@@ -148,6 +148,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
     bool SubmitPicaMemoryFill(
         const GfxNativePicaMemoryFillView& fill,
         std::string* error = nullptr) override;
+    bool SetPinnedPicaTextureCopies(
+        std::span<const Renderer3ds::PicaTextureCopyReference> copies,
+        std::string* error = nullptr) override;
     bool QueuePicaCompletion(
         uint64_t completionId, std::string* error = nullptr) override;
     std::vector<uint64_t> TakePicaCompletions() override;
@@ -185,6 +188,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
   private:
     void InitNativePica();
     void ShutdownNativePica() noexcept;
+    bool SubmitPicaRawTextureCopy(
+        const GfxNativePicaDisplayTransferView& transfer,
+        std::string* error);
     void InvalidateLegacyStateAfterPica() noexcept;
     // The PICA path leaves its VAO bound (config/gl_state_cache); legacy
     // calls that use vertex arrays restore the legacy one first.

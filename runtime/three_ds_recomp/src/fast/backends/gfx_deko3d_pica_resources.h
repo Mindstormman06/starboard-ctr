@@ -81,7 +81,8 @@ class PicaResources {
 
     // Everything a draw reads, recorded into the frame (uploads included).
     // False with an error on a draw the GL backend rejects too.
-    bool Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources& out, std::string* error);
+    bool Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources& out, std::string* error,
+                 const std::array<DkResHandle, 3>* preResolvedTextures = nullptr);
 
     // True once after new descriptors or images were written: the caller
     // issues dkCmdBufBarrier(..., DkInvalidateFlags_Descriptors |
@@ -104,7 +105,7 @@ class PicaResources {
             mImageSlots.Free(slot);
         }
     }
-    void WriteImageDescriptor(uint32_t slot, const DkImage& image);
+    void WriteImageDescriptor(uint32_t slot, const DkImage& image, bool forceAlphaOne = false);
     // The descriptor slot of a sampler state (deduplicated).
     uint32_t SamplerSlot(const PicaSamplerKey& key);
 

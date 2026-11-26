@@ -13,11 +13,15 @@
 
 #if defined(__SWITCH__)
 #include "fast/backends/gfx_deko3d_pica_pipeline.h"
+#include "fast/backends/gfx_pica_raw_texture_copy.h"
+#include "fast/renderer3ds/pica_texture_copy_pins.h"
 #include "gfx_deko3d_device.h"
 #include "gfx_deko3d_pica_resources.h"
 
 #include <cstdint>
 #include <map>
+#include <span>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -42,6 +46,7 @@ struct PicaTarget {
     // identity of the content a display copy read (GL: Id/Version).
     uint64_t Id = 0;
     uint64_t Version = 0;
+    uint64_t WriteSerial = 0;
 };
 
 struct PicaDisplayCopy {
@@ -73,6 +78,8 @@ struct PicaTargetStats {
     uint64_t TargetsCreated = 0;
     uint64_t TargetBytes = 0;
     uint64_t DisplaysCreated = 0;
+    uint64_t RawCopiesCaptured = 0;
+    uint64_t RawCopiesDerived = 0;
     uint64_t Failures = 0;
 };
 
@@ -91,6 +98,10 @@ class PicaTargets {
     // stencil 0) on first use; nullptr when the memory ran out. *created is
     // set for a new target (its clear is recorded, the target is bound).
     PicaTarget* Get(const PicaTargetKey& key, bool* created);
+    void BumpTargetWrite(PicaTarget& target) noexcept {
+        ++target.Version;
+        target.WriteSerial = mNextWriteSerial++;
+    }
     // The target a transfer or clear names: the smallest key (GL's std::map
     // order) of the namespace with that colour address.
     std::pair<const PicaTargetKey*, PicaTarget*> FindColor(uint64_t targetNamespace, uint32_t colorAddress);
@@ -109,6 +120,15 @@ class PicaTargets {
     PicaDisplay* GetDisplay(uint64_t targetNamespace, uint32_t outputAddress, uint32_t width, uint32_t height,
                             uint32_t allocWidth, uint32_t allocHeight);
 
+    void SetPinnedCopies(std::span<const Renderer3ds::PicaTextureCopyReference> copies);
+    bool PlanRawCopy(const GfxNativePicaDisplayTransferView& transfer, const PicaTargetKey*& sourceKey,
+                     PicaTarget*& sourceTarget, PicaRawCopy::RawCopyPlan& plan, bool& alreadyHandled,
+                     bool& needsGuestComplete, std::string* error);
+    bool CaptureRawCopy(const GfxNativePicaDisplayTransferView& transfer, const PicaTargetKey& sourceKey,
+                        const PicaTarget& sourceTarget, PicaRawCopy::RawCopyPlan&& plan, std::string* error);
+    DkResHandle ResolveCopyTexture(const GfxNativePicaTextureView& texture, uint64_t renderTargetNamespace,
+                                   bool* targetRebound);
+
     [[nodiscard]] float Scale() const noexcept { return mScale; }
     [[nodiscard]] float WidescreenFactor() const noexcept { return mWidescreenFactor; }
     [[nodiscard]] const PicaTargetStats& Stats() const noexcept { return mStats; }
@@ -119,16 +139,39 @@ class PicaTargets {
         uint32_t ImageSlot = 0;
         uint64_t Frame = 0;
     };
+    struct PicaCopySurface {
+        DkMemBlock Memory = nullptr;
+        DkImage Image{};
+        DkImageView View{};
+        uint32_t ImageSlot = PicaResources::kMaxImages;
+        PicaRawCopy::CopySurfaceMeta Meta;
+    };
+    struct PicaDerivedCopy {
+        DkMemBlock Memory = nullptr;
+        DkImage Image{};
+        DkImageView View{};
+        uint32_t ImageSlot = PicaResources::kMaxImages;
+        uint64_t LastUsedFrame = 0;
+        std::vector<uint64_t> ProducerIdentities;
+    };
     void DestroyTarget(PicaTarget& target) noexcept;
+    void RetireCopySurface(uint64_t identity);
 
     Device* mDevice = nullptr;
     PicaResources* mResources = nullptr;
     float mScale = 1.0F;
     float mWidescreenFactor = 1.0F;
     uint64_t mNextId = 1;
+    uint64_t mNextWriteSerial = 1;
+    uint64_t mNextCopyIdentity = 1;
     uint64_t mFrame = 0;
     std::unordered_map<PicaTargetKey, PicaTarget, PicaTargetKeyHash> mTargets;
     std::map<std::pair<uint64_t, uint32_t>, PicaDisplay> mDisplays;
+    std::map<uint64_t, PicaCopySurface> mCopySurfaces;
+    std::map<PicaRawCopy::ProducerKey, uint64_t> mCopyProducers;
+    std::map<std::pair<uint64_t, uint32_t>, std::pair<uint64_t, bool>> mHandledRawCopies;
+    std::map<uint64_t, PicaDerivedCopy> mDerivedCopies;
+    Renderer3ds::PicaTextureCopyPins mCopyPins;
     std::vector<Retired> mRetired;
     PicaTargetStats mStats{};
 };

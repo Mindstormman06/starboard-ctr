@@ -163,9 +163,12 @@ void PicaResources::Shutdown() noexcept {
     mDevice = nullptr;
 }
 
-void PicaResources::WriteImageDescriptor(uint32_t slot, const DkImage& image) {
+void PicaResources::WriteImageDescriptor(uint32_t slot, const DkImage& image, bool forceAlphaOne) {
     DkImageView view;
     dkImageViewDefaults(&view, &image);
+    if (forceAlphaOne) {
+        view.swizzle[3] = DkImageSwizzle_One;
+    }
     DkImageDescriptor descriptor;
     dkImageDescriptorInitialize(&descriptor, &view, false, false);
     std::memcpy(&mImageDescriptors[slot], &descriptor, sizeof(descriptor));
@@ -509,7 +512,8 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     return dkMakeTextureHandle(inserted->second.ImageSlot, kNearestSampler);
 }
 
-bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources& out, std::string* error) {
+bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources& out, std::string* error,
+                            const std::array<DkResHandle, 3>* preResolvedTextures) {
     const auto fail = [&](const char* why) {
         if (error != nullptr) {
             *error = why;
@@ -531,7 +535,13 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
                 ++mStats.ShadowFallbacks;
                 out.Textures[texture.Slot] = dkMakeTextureHandle(kFallbackIntegerImage, kNearestSampler);
                 break;
-            case PicaTextureUse::Color: out.Textures[texture.Slot] = TextureHandle(texture); break;
+            case PicaTextureUse::Color:
+                if (preResolvedTextures != nullptr && (*preResolvedTextures)[texture.Slot] != 0U) {
+                    out.Textures[texture.Slot] = (*preResolvedTextures)[texture.Slot];
+                } else {
+                    out.Textures[texture.Slot] = TextureHandle(texture);
+                }
+                break;
         }
     }
     out.LightingLut = draw.LightingLut.PackedEntries.empty()

@@ -4,10 +4,13 @@
 #include "gfx_deko3d_pica_targets.h"
 
 #include "fast/backends/gl_pica_dynamic_scale.h"
+#include "fast/oot3d/pica_texture_predecode.h"
 #include "gfx_opengl_pica_scale.h"
+#include "oot3d/renderer/pica_texture_decode.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <tuple>
 
 namespace Fast::Deko3d {
@@ -70,6 +73,32 @@ void PicaTargets::DestroyTarget(PicaTarget& target) noexcept {
     }
 }
 
+void PicaTargets::RetireCopySurface(uint64_t identity) {
+    const auto found = mCopySurfaces.find(identity);
+    if (found == mCopySurfaces.end()) {
+        return;
+    }
+    for (auto derived = mDerivedCopies.begin(); derived != mDerivedCopies.end();) {
+        const auto& producers = derived->second.ProducerIdentities;
+        if (std::find(producers.begin(), producers.end(), identity) != producers.end()) {
+            mRetired.push_back({derived->second.Memory, derived->second.ImageSlot, derived->second.LastUsedFrame});
+            derived = mDerivedCopies.erase(derived);
+        } else {
+            ++derived;
+        }
+    }
+    const uint64_t lastFrame = std::max(found->second.Meta.CapturedFrame, found->second.Meta.LastUsedFrame);
+    mRetired.push_back({found->second.Memory, found->second.ImageSlot, lastFrame});
+    for (auto producer = mCopyProducers.begin(); producer != mCopyProducers.end();) {
+        if (producer->second == identity) {
+            producer = mCopyProducers.erase(producer);
+        } else {
+            ++producer;
+        }
+    }
+    mCopySurfaces.erase(found);
+}
+
 void PicaTargets::Reset() noexcept {
     for (auto& [key, target] : mTargets) {
         DestroyTarget(target);
@@ -84,8 +113,31 @@ void PicaTargets::Reset() noexcept {
         }
     }
     mDisplays.clear();
+    for (auto& [identity, surface] : mCopySurfaces) {
+        if (surface.Memory != nullptr) {
+            dkMemBlockDestroy(surface.Memory);
+        }
+        if (mResources != nullptr) {
+            mResources->FreeImageSlot(surface.ImageSlot);
+        }
+    }
+    mCopySurfaces.clear();
+    mCopyProducers.clear();
+    mHandledRawCopies.clear();
+    mCopyPins.Clear();
+    for (auto& [identity, derived] : mDerivedCopies) {
+        if (derived.Memory != nullptr) {
+            dkMemBlockDestroy(derived.Memory);
+        }
+        if (mResources != nullptr) {
+            mResources->FreeImageSlot(derived.ImageSlot);
+        }
+    }
+    mDerivedCopies.clear();
     for (const Retired& retired : mRetired) {
-        dkMemBlockDestroy(retired.Memory);
+        if (retired.Memory != nullptr) {
+            dkMemBlockDestroy(retired.Memory);
+        }
         if (mResources != nullptr) {
             mResources->FreeImageSlot(retired.ImageSlot);
         }
@@ -102,12 +154,30 @@ void PicaTargets::Shutdown() noexcept {
 
 void PicaTargets::BeginFrame(uint64_t frame) {
     mFrame = frame;
+    if (frame >= kFramesInFlight && !mCopySurfaces.empty()) {
+        std::vector<uint64_t> retiredCopies;
+        PicaRawCopy::CollectRetiredCopySurfaces(mCopySurfaces, mCopyPins, mHandledRawCopies, frame - kFramesInFlight,
+                                                retiredCopies);
+        for (const uint64_t identity : retiredCopies) {
+            RetireCopySurface(identity);
+        }
+    }
+    for (auto derived = mDerivedCopies.begin(); derived != mDerivedCopies.end();) {
+        if (derived->second.LastUsedFrame + 120U < frame) {
+            mRetired.push_back({derived->second.Memory, derived->second.ImageSlot, derived->second.LastUsedFrame});
+            derived = mDerivedCopies.erase(derived);
+        } else {
+            ++derived;
+        }
+    }
     // BeginFrame waited for the slot of frame - kFramesInFlight: anything
     // retired at or before it is no longer read.
     auto keep = mRetired.begin();
     for (auto it = mRetired.begin(); it != mRetired.end(); ++it) {
         if (it->Frame + kFramesInFlight <= frame) {
-            dkMemBlockDestroy(it->Memory);
+            if (it->Memory != nullptr) {
+                dkMemBlockDestroy(it->Memory);
+            }
             mResources->FreeImageSlot(it->ImageSlot);
         } else {
             *keep++ = *it;
@@ -163,7 +233,7 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
     dkCmdBufSetScissors(cmd, 0, &scissor, 1);
     dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0F, 0.0F, 0.0F, 0.0F);
     dkCmdBufClearDepthStencil(cmd, true, 1.0F, 0xFF, 0);
-    ++stored.Version;
+    BumpTargetWrite(stored);
     if (mStats.TargetsCreated <= 32U) {
         Log("targets: %ux%u (native %ux%u, ns %llu, colour %08x, depth %08x%s), %llu KiB", stored.Extent.Width,
             stored.Extent.Height, key.Width, key.Height, static_cast<unsigned long long>(key.Namespace),
@@ -227,7 +297,7 @@ bool PicaTargets::ApplyDynamicScale(const PicaTargetKey& key, PicaTarget& target
     const DkScissor scissor = {0, 0, target.Alloc.Width, target.Alloc.Height};
     dkCmdBufSetScissors(cmd, 0, &scissor, 1);
     dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0F, 0.0F, 0.0F, 1.0F);
-    ++target.Version;
+    BumpTargetWrite(target);
     PicaGlDynamicScale::gState.Applied.fetch_add(1U, std::memory_order_relaxed);
     PicaGlDynamicScale::gState.AppliedAtDraw.fetch_add(1U, std::memory_order_relaxed);
     return true;
@@ -272,6 +342,291 @@ PicaDisplay* PicaTargets::GetDisplay(uint64_t targetNamespace, uint32_t outputAd
     Log("targets: display image %ux%u (native %ux%u, ns %llu, output %08x)", allocWidth, allocHeight, width, height,
         static_cast<unsigned long long>(targetNamespace), outputAddress);
     return &display;
+}
+
+void PicaTargets::SetPinnedCopies(std::span<const Renderer3ds::PicaTextureCopyReference> copies) {
+    mCopyPins.Declare(copies);
+}
+
+bool PicaTargets::PlanRawCopy(const GfxNativePicaDisplayTransferView& transfer, const PicaTargetKey*& sourceKey,
+                              PicaTarget*& sourceTarget, PicaRawCopy::RawCopyPlan& plan, bool& alreadyHandled,
+                              bool& needsGuestComplete, std::string* error) {
+    sourceKey = nullptr;
+    sourceTarget = nullptr;
+    alreadyHandled = false;
+    needsGuestComplete = false;
+
+    const PicaRawCopy::ProducerKey producerKey{
+        transfer.RenderTargetNamespace,
+        transfer.CompletionId,
+        transfer.AfterDrawSubmissionId,
+    };
+    const auto previous = mHandledRawCopies.find({transfer.RenderTargetNamespace, transfer.OutputPhysicalAddress});
+    const auto existingProducer = mCopyProducers.find(producerKey);
+    if (previous != mHandledRawCopies.end() && previous->second.first == transfer.CompletionId &&
+        existingProducer != mCopyProducers.end()) {
+        if (const auto hit = mCopySurfaces.find(existingProducer->second); hit != mCopySurfaces.end()) {
+            hit->second.Meta.LastUsedFrame = mFrame;
+        }
+        if (transfer.MaterializeGuest && !previous->second.second) {
+            needsGuestComplete = true;
+            previous->second.second = true;
+        }
+        alreadyHandled = true;
+        return true;
+    }
+
+    std::vector<PicaRawCopy::TargetCandidate> candidates;
+    std::vector<std::unordered_map<PicaTargetKey, PicaTarget, PicaTargetKeyHash>::iterator> iterators;
+    candidates.reserve(mTargets.size());
+    iterators.reserve(mTargets.size());
+    for (auto entry = mTargets.begin(); entry != mTargets.end(); ++entry) {
+        candidates.push_back({
+            iterators.size(),
+            entry->first.Namespace,
+            entry->first.ColorAddress,
+            entry->first.Width,
+            entry->first.Height,
+            entry->first.ColorFormat,
+            entry->second.WriteSerial,
+        });
+        iterators.push_back(entry);
+    }
+
+    if (!PicaRawCopy::PlanRawTextureCopy(transfer, candidates, transfer.MaterializeGuest, plan, error)) {
+        return false;
+    }
+    auto sourceEntry = iterators.at(plan.SourceTargetIndex);
+    sourceKey = &sourceEntry->first;
+    sourceTarget = &sourceEntry->second;
+    return true;
+}
+
+bool PicaTargets::CaptureRawCopy(const GfxNativePicaDisplayTransferView& transfer, const PicaTargetKey& sourceKey,
+                                 const PicaTarget& sourceTarget, PicaRawCopy::RawCopyPlan&& plan,
+                                 std::string* error) {
+    if (sourceTarget.Extent.Width == 0U || sourceTarget.Extent.Height == 0U || sourceTarget.Memory == nullptr) {
+        if (error != nullptr) {
+            *error = "raw PICA copy source target has no image";
+        }
+        return false;
+    }
+    ImagePlacement image{MakeLayout(mDevice->Handle(), DkImageFormat_RGBA8_Unorm, kRenderFlags,
+                                    sourceTarget.Extent.Width, sourceTarget.Extent.Height)};
+    uint64_t bytes = 0U;
+    const uint32_t slot = mResources->AllocateImageSlot();
+    DkMemBlock memory = nullptr;
+    if (slot >= PicaResources::kMaxImages || !Place({&image}, bytes) ||
+        (memory = mDevice->MakeBlock(static_cast<uint32_t>(bytes),
+                                     DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, "copy surface")) == nullptr) {
+        if (slot < PicaResources::kMaxImages) {
+            mResources->FreeImageSlot(slot);
+        }
+        ++mStats.Failures;
+        if (error != nullptr) {
+            *error = "deko3d copy surface memory";
+        }
+        return false;
+    }
+
+    const uint64_t identity = mNextCopyIdentity++;
+    PicaCopySurface local;
+    local.Memory = memory;
+    local.ImageSlot = slot;
+    local.Meta.Identity = identity;
+    local.Meta.Namespace = transfer.RenderTargetNamespace;
+    local.Meta.CompletionId = transfer.CompletionId;
+    local.Meta.AfterDrawSubmissionId = transfer.AfterDrawSubmissionId;
+    local.Meta.DestinationAddress = transfer.OutputPhysicalAddress;
+    local.Meta.SourceAddress = sourceKey.ColorAddress;
+    local.Meta.SourceWidth = sourceKey.Width;
+    local.Meta.SourceHeight = sourceKey.Height;
+    local.Meta.SourceFormat = sourceKey.ColorFormat;
+    local.Meta.ImageWidth = sourceTarget.Extent.Width;
+    local.Meta.ImageHeight = sourceTarget.Extent.Height;
+    local.Meta.CapturedFrame = mFrame;
+    local.Meta.LastUsedFrame = mFrame;
+    local.Meta.Spans = std::move(plan.Spans);
+
+    auto& stored = mCopySurfaces.emplace(identity, std::move(local)).first->second;
+    dkImageInitialize(&stored.Image, &image.Layout, stored.Memory, image.Offset);
+    dkImageViewDefaults(&stored.View, &stored.Image);
+    mResources->WriteImageDescriptor(slot, stored.Image,
+                                     !PicaRawCopy::FramebufferFormatCarriesAlpha(sourceKey.ColorFormat));
+
+    DkCmdBuf cmd = mDevice->Cmd();
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    const DkImageRect srcRect = {0U, 0U, 0U, sourceTarget.Extent.Width, sourceTarget.Extent.Height, 1U};
+    const DkImageRect dstRect = {0U, 0U, 0U, stored.Meta.ImageWidth, stored.Meta.ImageHeight, 1U};
+    dkCmdBufBlitImage(cmd, &sourceTarget.ColorView, &srcRect, &stored.View, &dstRect,
+                      DkBlitFlag_FlipY | DkBlitFlag_FilterNearest, 0);
+    dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
+    mDevice->Checkpoint("rawcopy", stored.Meta.ImageWidth, stored.Meta.ImageHeight);
+
+    const PicaRawCopy::ProducerKey producerKey{
+        transfer.RenderTargetNamespace,
+        transfer.CompletionId,
+        transfer.AfterDrawSubmissionId,
+    };
+    mCopyProducers[producerKey] = identity;
+    mHandledRawCopies.insert_or_assign({transfer.RenderTargetNamespace, transfer.OutputPhysicalAddress},
+                                       std::pair{transfer.CompletionId, transfer.MaterializeGuest});
+    ++mStats.RawCopiesCaptured;
+    if (mStats.RawCopiesCaptured <= 8U) {
+        Log("targets: raw copy %llu (%ux%u, native %ux%u, ns %llu, %08x -> %08x)",
+            static_cast<unsigned long long>(transfer.CompletionId), stored.Meta.ImageWidth, stored.Meta.ImageHeight,
+            sourceKey.Width, sourceKey.Height, static_cast<unsigned long long>(transfer.RenderTargetNamespace),
+            transfer.InputPhysicalAddress, transfer.OutputPhysicalAddress);
+    }
+    return true;
+}
+
+DkResHandle PicaTargets::ResolveCopyTexture(const GfxNativePicaTextureView& texture, uint64_t renderTargetNamespace,
+                                            bool* targetRebound) {
+    const uint32_t mipLevels = Oot3d::PicaTextureMipCount(texture.Width, texture.Height, texture.MaxMipLevel);
+    PicaRawCopy::CopyConsumerResolution resolution;
+    std::string resolveError;
+    const auto findSurface = [&](const PicaRawCopy::ProducerKey& key) -> const PicaRawCopy::CopySurfaceMeta* {
+        return PicaRawCopy::FindCopyProducerSurface(mCopyProducers, mCopySurfaces, key);
+    };
+    if (!PicaRawCopy::ResolveCopyConsumer(texture, renderTargetNamespace, mipLevels, findSurface, resolution,
+                                          &resolveError)) {
+        static bool reported = false;
+        if (!reported) {
+            reported = true;
+            Log("targets: copy consumer miss: %s", resolveError.c_str());
+        }
+        return 0U;
+    }
+
+    const uint32_t samplerSlot = mResources->SamplerSlot(MakePicaSamplerKey(texture, 1U));
+    if (resolution.DirectBind) {
+        auto& surface = mCopySurfaces.at(resolution.DirectSurfaceIdentity);
+        surface.Meta.LastUsedFrame = mFrame;
+        return dkMakeTextureHandle(surface.ImageSlot, samplerSlot);
+    }
+
+    for (const auto& group : resolution.Groups) {
+        if (const auto hit = mCopySurfaces.find(group.SurfaceIdentity); hit != mCopySurfaces.end()) {
+            hit->second.Meta.LastUsedFrame = mFrame;
+        }
+    }
+    if (const auto cached = mDerivedCopies.find(resolution.ReferenceIdentity); cached != mDerivedCopies.end()) {
+        cached->second.LastUsedFrame = mFrame;
+        return dkMakeTextureHandle(cached->second.ImageSlot, samplerSlot);
+    }
+
+    ImagePlacement image{MakeLayout(mDevice->Handle(), DkImageFormat_RGBA8_Unorm, kRenderFlags, resolution.ImageWidth,
+                                    resolution.ImageHeight)};
+    uint64_t bytes = 0U;
+    const uint32_t slot = mResources->AllocateImageSlot();
+    DkMemBlock memory = nullptr;
+    if (slot >= PicaResources::kMaxImages || !Place({&image}, bytes) ||
+        (memory = mDevice->MakeBlock(static_cast<uint32_t>(bytes),
+                                     DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, "derived copy")) == nullptr) {
+        if (slot < PicaResources::kMaxImages) {
+            mResources->FreeImageSlot(slot);
+        }
+        ++mStats.Failures;
+        return 0U;
+    }
+
+    PicaDerivedCopy local;
+    local.Memory = memory;
+    local.ImageSlot = slot;
+    local.LastUsedFrame = mFrame;
+    local.ProducerIdentities.reserve(resolution.Groups.size());
+    for (const auto& group : resolution.Groups) {
+        local.ProducerIdentities.push_back(group.SurfaceIdentity);
+    }
+    auto& stored = mDerivedCopies.emplace(resolution.ReferenceIdentity, std::move(local)).first->second;
+    dkImageInitialize(&stored.Image, &image.Layout, stored.Memory, image.Offset);
+    dkImageViewDefaults(&stored.View, &stored.Image);
+    const bool carriesAlpha = PicaRawCopy::TextureFormatCarriesAlpha(texture.NativeFormat);
+    mResources->WriteImageDescriptor(slot, stored.Image, !carriesAlpha);
+
+    DkCmdBuf cmd = mDevice->Cmd();
+    if (!resolution.CoversDeclaredLayout) {
+        bool uploadedBase = false;
+        const auto encoded = Oot3d::PicaTextureEncodedMipSize(texture.NativeFormat, texture.Width, texture.Height);
+        if (encoded.has_value() && *encoded <= texture.NativeBytes.size()) {
+            const auto baseBytes = texture.NativeBytes.first(*encoded);
+            const bool anyNonZero = std::any_of(baseBytes.begin(), baseBytes.end(), [](uint8_t b) { return b != 0U; });
+            if (anyNonZero) {
+                std::vector<uint8_t> rgba8;
+                if (::Oot3d::Renderer::DecodePicaTextureRgba8(texture.NativeFormat, texture.Width, texture.Height,
+                                                              baseBytes, rgba8, nullptr)) {
+                    const StreamSpan staging = mDevice->Stream(static_cast<uint32_t>(rgba8.size()), 256U);
+                    if (staging.Cpu != nullptr) {
+                        std::memcpy(staging.Cpu, rgba8.data(), rgba8.size());
+                        const DkCopyBuf copyBuf = {staging.Gpu, 0U, 0U};
+                        if (resolution.ImageWidth == texture.Width && resolution.ImageHeight == texture.Height) {
+                            const DkImageRect fullRect = {0U, 0U, 0U, texture.Width, texture.Height, 1U};
+                            dkCmdBufCopyBufferToImage(cmd, &copyBuf, &stored.View, &fullRect, 0U);
+                            uploadedBase = true;
+                        } else {
+                            ImagePlacement basePlacement{MakeLayout(mDevice->Handle(), DkImageFormat_RGBA8_Unorm,
+                                                                    DkImageFlags_Usage2DEngine, texture.Width,
+                                                                    texture.Height)};
+                            uint64_t baseImageBytes = 0U;
+                            if (Place({&basePlacement}, baseImageBytes)) {
+                                if (DkMemBlock baseMem = mDevice->MakeBlock(
+                                        static_cast<uint32_t>(baseImageBytes),
+                                        DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, "derived base")) {
+                                    DkImage baseImage{};
+                                    DkImageView baseView{};
+                                    dkImageInitialize(&baseImage, &basePlacement.Layout, baseMem, basePlacement.Offset);
+                                    dkImageViewDefaults(&baseView, &baseImage);
+                                    const DkImageRect srcFull = {0U, 0U, 0U, texture.Width, texture.Height, 1U};
+                                    const DkImageRect dstFull = {0U, 0U, 0U, resolution.ImageWidth,
+                                                                 resolution.ImageHeight, 1U};
+                                    dkCmdBufCopyBufferToImage(cmd, &copyBuf, &baseView, &srcFull, 0U);
+                                    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+                                    dkCmdBufBlitImage(cmd, &baseView, &srcFull, &stored.View, &dstFull,
+                                                      DkBlitFlag_FilterNearest, 0);
+                                    mRetired.push_back({baseMem, PicaResources::kMaxImages, mFrame});
+                                    uploadedBase = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!uploadedBase) {
+            if (targetRebound != nullptr) {
+                *targetRebound = true;
+            }
+            const DkImageView* colors[] = {&stored.View};
+            dkCmdBufBindRenderTargets(cmd, colors, 1, nullptr);
+            const DkScissor scissor = {0U, 0U, resolution.ImageWidth, resolution.ImageHeight};
+            dkCmdBufSetScissors(cmd, 0, &scissor, 1);
+            dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0F, 0.0F, 0.0F, carriesAlpha ? 0.0F : 1.0F);
+        }
+    }
+
+    dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+    for (const auto& group : resolution.Groups) {
+        const auto& producer = mCopySurfaces.at(group.SurfaceIdentity);
+        for (const auto& region : group.Regions) {
+            const auto rect = PicaRawCopy::ScaleCopyRegion(region, producer.Meta, texture.Width, texture.Height,
+                                                           resolution.ImageWidth, resolution.ImageHeight);
+            if (rect.SourceX1 <= rect.SourceX0 || rect.SourceY1 <= rect.SourceY0 ||
+                rect.DestinationX1 <= rect.DestinationX0 || rect.DestinationY1 <= rect.DestinationY0) {
+                continue;
+            }
+            const DkImageRect srcRect = {rect.SourceX0, rect.SourceY0, 0U, rect.SourceX1 - rect.SourceX0,
+                                         rect.SourceY1 - rect.SourceY0, 1U};
+            const DkImageRect dstRect = {rect.DestinationX0, rect.DestinationY0, 0U,
+                                         rect.DestinationX1 - rect.DestinationX0,
+                                         rect.DestinationY1 - rect.DestinationY0, 1U};
+            dkCmdBufBlitImage(cmd, &producer.View, &srcRect, &stored.View, &dstRect, DkBlitFlag_FilterNearest, 0);
+        }
+    }
+    dkCmdBufBarrier(cmd, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors);
+    mDevice->Checkpoint("derivedcopy", resolution.ImageWidth, resolution.ImageHeight);
+    ++mStats.RawCopiesDerived;
+    return dkMakeTextureHandle(stored.ImageSlot, samplerSlot);
 }
 
 } // namespace Fast::Deko3d

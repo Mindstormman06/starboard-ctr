@@ -244,7 +244,7 @@ void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fil
     if (coverage.Color) {
         const auto color = DecodePicaClearColor(fill, key.ColorFormat);
         dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, color[0], color[1], color[2], color[3]);
-        ++target.Version;
+        mTargets.BumpTargetWrite(target);
     }
     if (coverage.Depth) {
         const auto [depth, stencil] = DecodePicaClearDepthStencil(fill, key.DepthFormat);
@@ -414,8 +414,25 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         ++mCounters.PicaDrawsSkipped;
         return true;
     }
+    std::array<DkResHandle, 3> copiedTextures{};
+    bool hasCopiedTextures = false;
+    bool targetRebound = false;
+    for (const auto& texture : draw.Textures) {
+        if (texture.Slot < copiedTextures.size() && ClassifyPicaTexture(texture) == PicaTextureUse::Color &&
+            !texture.CopyReferences.empty()) {
+            const DkResHandle resolved = mTargets.ResolveCopyTexture(texture, draw.RenderTargetNamespace,
+                                                                     &targetRebound);
+            if (resolved != 0U) {
+                copiedTextures[texture.Slot] = resolved;
+                hasCopiedTextures = true;
+            }
+        }
+    }
+    if (targetRebound) {
+        mBoundTarget = nullptr;
+    }
     std::string why;
-    if (!mResources.Prepare(draw, mDrawResources, &why)) {
+    if (!mResources.Prepare(draw, mDrawResources, &why, hasCopiedTextures ? &copiedTextures : nullptr)) {
         if (mCounters.PicaDrawsRejected++ < 10U) {
             Deko3d::Log("draw rejected: %s", why.c_str());
         }
@@ -452,7 +469,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
     FlushPicaInvalidations();
     mDevice.Checkpoint("draw.barrier");
     BindPicaTarget(target);
-    ++target.Version;
+    mTargets.BumpTargetWrite(target);
     mDevice.Checkpoint("draw.target");
 
     const DkShader* shaders[] = {program.Vertex, program.Fragment};
@@ -640,8 +657,68 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
     return true;
 }
 
+bool GfxRenderingAPIDeko3d::SubmitPicaRawTextureCopy(const GfxNativePicaDisplayTransferView& transfer,
+                                                     std::string* error) {
+    ++mCalls.Transfers;
+    if (!mDeviceReady) {
+        if (transfer.MaterializeGuest && mPhysicalMemoryComplete && !mPhysicalMemoryComplete(transfer.CompletionId)) {
+            if (error != nullptr) {
+                *error = "raw PICA copy completion failed";
+            }
+            return false;
+        }
+        return true;
+    }
+    EnsureFrame();
+    const PicaTargetKey* sourceKey = nullptr;
+    PicaTarget* sourceTarget = nullptr;
+    PicaRawCopy::RawCopyPlan plan;
+    bool alreadyHandled = false;
+    bool needsGuestComplete = false;
+    std::string why;
+    if (!mTargets.PlanRawCopy(transfer, sourceKey, sourceTarget, plan, alreadyHandled, needsGuestComplete, &why)) {
+        if (mCounters.PicaTransfersRejected++ < 10U) {
+            Deko3d::Log("raw copy rejected: %s", why.c_str());
+        }
+        if (error != nullptr) {
+            *error = why;
+        }
+        return false;
+    }
+    if (alreadyHandled) {
+        if (needsGuestComplete && mPhysicalMemoryComplete && !mPhysicalMemoryComplete(transfer.CompletionId)) {
+            if (error != nullptr) {
+                *error = "raw PICA copy completion failed";
+            }
+            return false;
+        }
+        return true;
+    }
+    ApplyPendingPicaFills(*sourceKey, *sourceTarget);
+    if (!mTargets.CaptureRawCopy(transfer, *sourceKey, *sourceTarget, std::move(plan), &why)) {
+        if (mCounters.PicaTransfersRejected++ < 10U) {
+            Deko3d::Log("raw copy failed: %s", why.c_str());
+        }
+        if (error != nullptr) {
+            *error = why;
+        }
+        return false;
+    }
+    if (transfer.MaterializeGuest && mPhysicalMemoryComplete && !mPhysicalMemoryComplete(transfer.CompletionId)) {
+        if (error != nullptr) {
+            *error = "raw PICA copy completion failed";
+        }
+        return false;
+    }
+    ++mCounters.PicaTransfers;
+    return true;
+}
+
 bool GfxRenderingAPIDeko3d::SubmitPicaDisplayTransfer(const GfxNativePicaDisplayTransferView& transfer,
                                                       std::string* error) {
+    if (transfer.TextureCopyBytes != 0U) {
+        return SubmitPicaRawTextureCopy(transfer, error);
+    }
     const auto reject = [&](const char* why) {
         if (mCounters.PicaTransfersRejected++ < 10U) {
             Deko3d::Log("transfer rejected: %s", why);
@@ -845,7 +922,7 @@ bool GfxRenderingAPIDeko3d::ClearPicaRenderTarget(uint64_t renderTargetNamespace
         dkCmdBufSetScissors(cmd, 0, &scissor, 1);
         dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0F, 0.0F, 0.0F, 0.0F);
         dkCmdBufClearDepthStencil(cmd, true, 1.0F, 0xFF, 0);
-        ++target.Version;
+        mTargets.BumpTargetWrite(target);
         ++mCounters.PicaClears;
         mDevice.Checkpoint("clear", key.ColorAddress, key.DepthAddress);
     });
@@ -880,6 +957,12 @@ bool GfxRenderingAPIDeko3d::SubmitPicaMemoryFill(const GfxNativePicaMemoryFillVi
         mPendingFills.push_back(fill);
     }
     mTargets.ForEach([&](const PicaTargetKey& key, PicaTarget& target) { ApplyPendingPicaFills(key, target); });
+    return true;
+}
+
+bool GfxRenderingAPIDeko3d::SetPinnedPicaTextureCopies(
+    std::span<const Renderer3ds::PicaTextureCopyReference> copies, std::string*) {
+    mTargets.SetPinnedCopies(copies);
     return true;
 }
 
