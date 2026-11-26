@@ -62,8 +62,8 @@ std::optional<std::string> ReadFirstLine(const char* path) {
 
 // Same files and limits as the GL backend's ReadPicaGlResolutionScale.
 float ReadResolutionScale() {
-    const auto docked = ReadFirstLine("sdmc:/switch/oot3dre/config/resolution_scale_docked");
-    const auto common = ReadFirstLine("sdmc:/switch/oot3dre/config/resolution_scale");
+    const auto docked = ReadFirstLine("sdmc:/switch/sm3dl/config/resolution_scale_docked");
+    const auto common = ReadFirstLine("sdmc:/switch/sm3dl/config/resolution_scale");
     const float scale = PicaGlScale::SelectResolutionScale(docked ? &*docked : nullptr, common ? &*common : nullptr,
                                                            appletGetOperationMode() == AppletOperationMode_Console);
     return PicaGlScale::FitResolutionScale(scale, 16384);
@@ -167,16 +167,16 @@ void GfxRenderingAPIDeko3d::InitPica() {
         widescreen = Oot3d::GlWidescreenFactor(mDevice.Width(), mDevice.Height());
     }
     mTargets.Init(mDevice, mResources, ReadResolutionScale(), widescreen);
-    if (const auto lean = ReadFirstLine("sdmc:/switch/oot3dre/config/gl_lean")) {
+    if (const auto lean = ReadFirstLine("sdmc:/switch/sm3dl/config/gl_lean")) {
         mPicaLean = PicaGlScale::ParseLeanSetting(*lean, true);
     }
-    if (const auto invert = ReadFirstLine("sdmc:/switch/oot3dre/config/deko3d_cull_invert")) {
+    if (const auto invert = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_cull_invert")) {
         mCullInvert = invert->empty() || (*invert)[0] != '0';
     }
-    if (const auto flip = ReadFirstLine("sdmc:/switch/oot3dre/config/deko3d_flip_y")) {
+    if (const auto flip = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_flip_y")) {
         mFlipY = flip->empty() || (*flip)[0] != '0';
     }
-    if (const auto barrier = ReadFirstLine("sdmc:/switch/oot3dre/config/deko3d_barrier")) {
+    if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_barrier")) {
         mImageBarrierMode = DkBarrier_None;
         mImageBarrierFlags = 0U;
         const auto has = [&](const char* word) { return barrier->find(word) != std::string::npos; };
@@ -290,8 +290,8 @@ void LogFailedPicaDraw(const GfxNativePicaDrawView& draw, const Deko3d::PicaDraw
             std::fclose(file);
         }
     };
-    save("sdmc:/switch/oot3dre/logs/deko3d_failed_draw.vert", draw.VertexShaderSource);
-    save("sdmc:/switch/oot3dre/logs/deko3d_failed_draw.frag", draw.FragmentShaderSource);
+    save("sdmc:/switch/sm3dl/logs/deko3d_failed_draw.vert", draw.VertexShaderSource);
+    save("sdmc:/switch/sm3dl/logs/deko3d_failed_draw.frag", draw.FragmentShaderSource);
     Log("failed draw: vs %016llx fs %016llx topology %u indexed %d (16-bit %d, %u index bytes, base %d) vertices %u",
         static_cast<unsigned long long>(draw.VertexShaderKey), static_cast<unsigned long long>(draw.FragmentShaderKey),
         static_cast<unsigned>(draw.Topology), draw.Indexed ? 1 : 0, draw.IndicesAre16Bit ? 1 : 0, res.IndexBytes,

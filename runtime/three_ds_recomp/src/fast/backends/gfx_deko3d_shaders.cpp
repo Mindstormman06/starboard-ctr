@@ -12,8 +12,8 @@
 
 namespace Fast::Deko3d {
 namespace {
-constexpr const char* kPackPath = "sdmc:/switch/oot3dre/shadercache/deko3d.pack";
-constexpr const char* kMissingDirectory = "sdmc:/switch/oot3dre/logs/deko3d_shaders";
+constexpr const char* kPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pack";
+constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/logs/deko3d_shaders";
 } // namespace
 
 bool ShaderStore::Init(Device& device) {

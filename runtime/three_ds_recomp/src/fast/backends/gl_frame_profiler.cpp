@@ -577,7 +577,7 @@ bool InstallHooks() {
 
 std::optional<std::string> ReadConfig() {
 #if defined(__SWITCH__)
-    std::ifstream stream("sdmc:/switch/oot3dre/config/gpu_timing");
+    std::ifstream stream("sdmc:/switch/sm3dl/config/gpu_timing");
     if (!stream) return std::nullopt;
     std::string text;
     std::getline(stream, text);

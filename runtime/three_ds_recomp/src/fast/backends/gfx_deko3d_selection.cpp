@@ -11,7 +11,7 @@ namespace Fast {
 bool Deko3dRendererSelected() {
 #if defined(__SWITCH__)
     static const bool selected = [] {
-        std::ifstream file("sdmc:/switch/oot3dre/config/renderer");
+        std::ifstream file("sdmc:/switch/sm3dl/config/renderer");
         if (!file) {
             return false;
         }

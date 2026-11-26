@@ -16,7 +16,9 @@ endif()
 # The portlibs package does not currently export a tinyxml2 CMake target.
 set(tinyxml2_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 find_package(tinyxml2 QUIET)
-if(NOT tinyxml2_FOUND)
+# Newer portlibs ship a tinyxml2 6.0 package that only exports tinyxml2_static;
+# without the namespaced target it is the wrong package for this build.
+if(NOT tinyxml2_FOUND OR NOT TARGET tinyxml2::tinyxml2)
     FetchContent_Declare(
         tinyxml2
         GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git

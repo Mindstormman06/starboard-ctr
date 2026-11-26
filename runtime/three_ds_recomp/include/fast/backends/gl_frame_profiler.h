@@ -2,7 +2,7 @@
 
 // Perfil por etapa da render thread do backend OpenGL (Switch: Mesa/nouveau).
 //
-// Ligado só pelo arquivo sdmc:/switch/oot3dre/config/gpu_timing (desktop:
+// Ligado só pelo arquivo sdmc:/switch/sm3dl/config/gpu_timing (desktop:
 // TRIAEVUM_GL_GPU_TIMING). O conteúdo opcional é N, a amostragem da GPU
 // (1 quadro a cada N, padrão 30). Sem o arquivo, cada ponto de marcação é uma
 // carga atômica e um desvio; os contadores de chamadas GL nem existem

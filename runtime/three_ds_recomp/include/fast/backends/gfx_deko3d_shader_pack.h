@@ -1,7 +1,7 @@
 #pragma once
 
 // Precompiled deko3d shaders (DKSH, from devkitPro's uam) packed in one file,
-// sdmc:/switch/oot3dre/shadercache/deko3d.pack, made offline by
+// sdmc:/switch/sm3dl/shadercache/deko3d.pack, made offline by
 // tools/oot3d/deko3d_shader_pack.py. Each entry is one shader stage, keyed
 // by ShaderTextKey of the GLSL text the backend compiles (the OpenGL 4.3
 // translation of the PICA program, the same text the GL backend gives Mesa).

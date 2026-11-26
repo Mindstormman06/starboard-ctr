@@ -1177,10 +1177,10 @@ void GfxRenderingAPIOGL::Init() {
     InitNativePica();
     GlPerf::Init(); // config/gpu_timing; absent: no cost
 #if defined(__SWITCH__)
-    mDeferWindowClear = !std::ifstream("sdmc:/switch/oot3dre/config/gl_eager_clear").good();
-    mFlushBeforeAcquire = !std::ifstream("sdmc:/switch/oot3dre/config/gl_acquire_noflush").good();
+    mDeferWindowClear = !std::ifstream("sdmc:/switch/sm3dl/config/gl_eager_clear").good();
+    mFlushBeforeAcquire = !std::ifstream("sdmc:/switch/sm3dl/config/gl_acquire_noflush").good();
     gAcquireStampBeforeFlush =
-        std::ifstream("sdmc:/switch/oot3dre/config/gl_acquire_stamp_before_flush").good();
+        std::ifstream("sdmc:/switch/sm3dl/config/gl_acquire_stamp_before_flush").good();
 #endif
     gWindowClearOwner = this;
 }

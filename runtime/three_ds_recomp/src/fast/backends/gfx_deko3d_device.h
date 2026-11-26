@@ -66,7 +66,7 @@ constexpr uint32_t AlignUp(uint32_t value, uint32_t alignment) {
     return (value + alignment - 1U) & ~(alignment - 1U);
 }
 
-// sdmc:/switch/oot3dre/logs/deko3d.txt (truncated by Device::Create).
+// sdmc:/switch/sm3dl/logs/deko3d.txt (truncated by Device::Create).
 void Log(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Writes the queued log lines and stops the writer thread (Device::Destroy).
 void FlushLog();

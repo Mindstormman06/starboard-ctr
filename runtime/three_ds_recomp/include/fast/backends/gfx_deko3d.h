@@ -1,7 +1,7 @@
 #pragma once
 
 // deko3d rendering backend (Switch): selected at run time by
-// sdmc:/switch/oot3dre/config/renderer containing "deko3d". Without the file
+// sdmc:/switch/sm3dl/config/renderer containing "deko3d". Without the file
 // (or with "gl") the OpenGL/Mesa backend stays in use, unchanged.
 // docs/DEKO3D_PROGRESSO.md has the design and the package status.
 
