@@ -337,6 +337,11 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
         while (std::fscanf(file, "%63s", word) == 1) {
             if (std::strcmp(word, "nowait") == 0) {
                 mSyncNoWait = true;
+            } else if (std::strncmp(word, "trace_from=", 11) == 0) {
+                // Name each checkpoint in the log before waiting on it, from
+                // this frame on: a wait that never returns leaves its name as
+                // the last line.
+                mSyncTraceFrom = std::strtoull(word + 11, nullptr, 10);
             } else {
                 mSyncPoints.emplace_back(word);
             }
@@ -1025,14 +1030,23 @@ bool Device::Checkpoint(const char* what, uint64_t a, uint64_t b) {
         return false;
     }
     ++mCheckpoints;
+    char name[128];
+    std::snprintf(name, sizeof(name), "%s(%llu, %llu)", what, static_cast<unsigned long long>(a),
+                  static_cast<unsigned long long>(b));
+    if (mSyncTraceFrom != 0U && mFrame >= mSyncTraceFrom) {
+        Log("sync trace: frame %llu checkpoint %llu %s", static_cast<unsigned long long>(mFrame),
+            static_cast<unsigned long long>(mCheckpoints), name);
+    }
     Submit();
     if (mSyncNoWait) {
         return false;
     }
+    const uint64_t waitBegin = NowNanoseconds();
     dkQueueWaitIdle(mQueue);
-    char name[128];
-    std::snprintf(name, sizeof(name), "%s(%llu, %llu)", what, static_cast<unsigned long long>(a),
-                  static_cast<unsigned long long>(b));
+    const uint64_t waitMs = (NowNanoseconds() - waitBegin) / 1000000U;
+    if (mSyncTraceFrom != 0U && waitMs >= 200U) {
+        Log("sync trace: %s took %llu ms", name, static_cast<unsigned long long>(waitMs));
+    }
     if (dkQueueIsInErrorState(mQueue)) {
         mSyncFailed = true;
         mSyncFailurePending = true;

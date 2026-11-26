@@ -224,6 +224,7 @@ class Device {
     // "nowait" only splits the command list there (no wait for the GPU).
     std::vector<std::string> mSyncPoints;
     bool mSyncNoWait = false;
+    uint64_t mSyncTraceFrom = 0; // config/deko3d_sync_check word trace_from=N
     bool mPresentThreaded = false;
     bool mLogAlwaysDirect = false; // config/deko3d_log_sync
     std::thread mPresentThread;
