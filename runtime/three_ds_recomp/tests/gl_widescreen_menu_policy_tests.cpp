@@ -345,6 +345,21 @@ TEST(GlWidescreenMenuPolicy, RelocatedMenuSitsInTheCanvas) {
     EXPECT_EQ(axis.ScissorEnd, 826);
 }
 
+TEST(GlWidescreenMenuPolicy, ExplicitCanvasMovesToEitherSide) {
+    // A title whose own layer places each draw: the native canvas (800 of
+    // the target's 853 pixels) at the start, the middle or the end.
+    const auto input = ConsoleAxis(0.0F, 400.0F);
+    const auto begin = ResolveGlWidescreenPresentedAxis(ExplicitGlWidescreenPlacement(2U, -1.0F), input);
+    EXPECT_EQ(begin, (GlWidescreenPresentedAxis{0, 800, 0, 800}));
+    const auto middle = ResolveGlWidescreenPresentedAxis(ExplicitGlWidescreenPlacement(2U, 0.0F), input);
+    EXPECT_EQ(middle, (GlWidescreenPresentedAxis{26, 826, 26, 826}));
+    const auto end = ResolveGlWidescreenPresentedAxis(ExplicitGlWidescreenPlacement(2U, 1.0F), input);
+    EXPECT_EQ(end, (GlWidescreenPresentedAxis{53, 853, 53, 853}));
+    // Stretched like the scene.
+    const auto stretched = ResolveGlWidescreenPresentedAxis(ExplicitGlWidescreenPlacement(1U, 1.0F), input);
+    EXPECT_EQ(stretched, (GlWidescreenPresentedAxis{0, 853, 0, 853}));
+}
+
 TEST(GlWidescreenMenuPolicy, CompensatedModelIsClippedAtItsNativeViewport) {
     // Modelo 3D de menu no viewport realocado: perspectiva alargada pelo hook,
     // viewport alargado em torno do centro (85..767). O recorte fica no

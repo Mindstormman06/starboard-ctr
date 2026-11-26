@@ -2328,6 +2328,10 @@ void LogPicaGlWidescreenPlacement(const std::string& path,
 // coverage proof runs only for the few draws that need it.
 Oot3d::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
     const GfxNativePicaDrawView& draw, float widescreenFactor) {
+    if (draw.WidescreenPlacement != 0U) {
+        return Oot3d::ExplicitGlWidescreenPlacement(
+            draw.WidescreenPlacement, draw.WidescreenCanvasShift);
+    }
     const bool menus = Oot3d::GlWidescreenMenusEnabled();
     Oot3d::GlWidescreenDrawEvidence evidence;
     evidence.UiDomain =
@@ -2576,7 +2580,7 @@ PicaGlTarget& GetPicaGlTarget(
     // Widescreen: only the top LCD target (480x400 stored rotated; its
     // 400-pixel axis is the presented width) grows, by the window's aspect
     // over 5:3, matching the frustum widening of the projection hook.
-    if (key.Width == Oot3d::kNativeTopScreenPhysicalWidth &&
+    if (key.Width == Oot3d::NativeTopScreenTargetWidth() &&
         key.Height == Oot3d::kNativeTopScreenPhysicalHeight) {
         const float factor = ResolvePicaGlWidescreenFactor();
         if (factor > 1.0F) {
@@ -2594,7 +2598,7 @@ PicaGlTarget& GetPicaGlTarget(
     target.AllocScaleY = target.ScaleY;
     target.DynamicEligible =
         namespaceScale == state.NamespaceScales.end() &&
-        key.Width == Oot3d::kNativeTopScreenPhysicalWidth &&
+        key.Width == Oot3d::NativeTopScreenTargetWidth() &&
         key.Height == Oot3d::kNativeTopScreenPhysicalHeight;
     try {
         glGenTextures(1, &target.Color);

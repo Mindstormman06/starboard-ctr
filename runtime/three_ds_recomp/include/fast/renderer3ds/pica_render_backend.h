@@ -75,6 +75,13 @@ struct PicaDrawView {
     float ViewportY = 0.0F;
     float ViewportWidth = 0.0F;
     float ViewportHeight = 0.0F;
+    // Placement on a widened (widescreen) top-screen target chosen by the
+    // title's own layer (the single-screen composer): 0 = the backend's own
+    // rules, 1 = stretched over the widened axis like the scene, 2 = native
+    // proportions on a canvas of the native size, moved along the target's Y
+    // by WidescreenCanvasShift (-1 = at Y 0, 0 = centred, +1 = at the end).
+    uint8_t WidescreenPlacement = 0;
+    float WidescreenCanvasShift = 0.0F;
     float DepthRange = 0.0F;
     float NearPlane = 0.0F;
     bool WBuffering = false;

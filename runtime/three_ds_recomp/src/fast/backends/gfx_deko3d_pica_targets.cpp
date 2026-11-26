@@ -4,6 +4,7 @@
 #include "gfx_deko3d_pica_targets.h"
 
 #include "fast/backends/gl_pica_dynamic_scale.h"
+#include "fast/oot3d/scene_presentation_policy.h"
 #include "fast/oot3d/pica_texture_predecode.h"
 #include "gfx_opengl_pica_scale.h"
 #include "oot3d/renderer/pica_texture_decode.h"
@@ -194,8 +195,8 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
         return &found->second;
     }
     PicaTarget target;
-    target.Extent = PlanPicaTargetExtent(key.Width, key.Height, mScale, mWidescreenFactor, kTopScreenPhysicalWidth,
-                                         kTopScreenPhysicalHeight);
+    target.Extent = PlanPicaTargetExtent(key.Width, key.Height, mScale, mWidescreenFactor,
+                                         Oot3d::NativeTopScreenTargetWidth(), kTopScreenPhysicalHeight);
     ImagePlacement color{MakeLayout(mDevice->Handle(), DkImageFormat_RGBA8_Unorm, kRenderFlags, target.Extent.Width,
                                     target.Extent.Height)};
     ImagePlacement depth{MakeLayout(mDevice->Handle(), DkImageFormat_Z24S8,
@@ -213,7 +214,8 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
         return nullptr;
     }
     target.Alloc = target.Extent;
-    target.DynamicEligible = key.Width == kTopScreenPhysicalWidth && key.Height == kTopScreenPhysicalHeight;
+    target.DynamicEligible =
+        key.Width == Oot3d::NativeTopScreenTargetWidth() && key.Height == kTopScreenPhysicalHeight;
     target.Id = mNextId++;
     mStats.TargetBytes += bytes;
     ++mStats.TargetsCreated;

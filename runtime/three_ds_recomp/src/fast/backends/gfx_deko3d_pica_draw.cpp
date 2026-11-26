@@ -110,6 +110,9 @@ DkScissor ToDkScissor(const PicaRect& rect, uint32_t width, uint32_t height) {
 // log (config/widescreen_menus_log) and without the corner passes.
 Oot3d::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaDrawView& draw,
                                                             float widescreenFactor) {
+    if (draw.WidescreenPlacement != 0U) {
+        return Oot3d::ExplicitGlWidescreenPlacement(draw.WidescreenPlacement, draw.WidescreenCanvasShift);
+    }
     const bool menus = Oot3d::GlWidescreenMenusEnabled();
     Oot3d::GlWidescreenDrawEvidence evidence;
     evidence.UiDomain = draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui;
