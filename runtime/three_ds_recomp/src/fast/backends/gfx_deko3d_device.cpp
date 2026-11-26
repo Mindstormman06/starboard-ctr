@@ -162,12 +162,26 @@ void DebugCallback(void*, const char* context, DkResult result, const char* mess
 }
 } // namespace
 
+// Lines are written by the caller itself (no writer thread) until the 60th
+// frame is presented, or always with config/deko3d_log_sync: a start-up that
+// stalls must leave its last step in the file, which a writer thread that never
+// got scheduled did not (Eden, 2026-11-26).
+std::atomic<bool> gLogDirect{true};
+
 void Log(const char* format, ...) {
     char line[512];
     va_list args;
     va_start(args, format);
     std::vsnprintf(line, sizeof(line), format, args);
     va_end(args);
+    if (gLogDirect.load(std::memory_order_relaxed)) {
+        const std::lock_guard lock(gLogMutex);
+        if (!gLogThread.joinable()) {
+            gLogQueue.emplace_back(line);
+            WriteLogLines(gLogQueue);
+            return;
+        }
+    }
     {
         const std::lock_guard lock(gLogMutex);
         gLogQueue.emplace_back(line);
@@ -228,6 +242,11 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     if (mDevice == nullptr) {
         return fail("dkDeviceCreate");
     }
+    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_log_sync", "rb")) {
+        std::fclose(file);
+        mLogAlwaysDirect = true;
+    }
+    Log("deko3d: device created");
 
     // Window images: render target + present, compressed (not on the
     // present thread: dkQueuePresentImage decompresses them, nwindow alone
@@ -281,6 +300,7 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
         return fail("dkSwapchainCreate");
     }
     dkSwapchainSetSwapInterval(mSwapchain, 1);
+    Log("deko3d: swapchain of %u images", mSwapchainCount);
 
     // One queue; zcull off (it lost tiles of decals in Aurora's renderer).
     DkQueueMaker queueMaker;
@@ -295,6 +315,7 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     if (mQueue == nullptr) {
         return fail("dkQueueCreate");
     }
+    Log("deko3d: queue created");
 
     mCommandMemory = MakeBlock(kCommandSliceBytes * kFramesInFlight,
                                DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, "command memory");
@@ -334,6 +355,7 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
         return fail("present mailbox");
     }
     if (mPresentThreaded) {
+        Log("deko3d: starting the present thread");
         StartPresentThread();
         Log("present thread on (config/deko3d_present_thread)%s",
             mMailbox ? ", mailbox (config/deko3d_present_mailbox)" : "");
@@ -514,7 +536,13 @@ const DkImageView& Device::AcquireWindow(AcquireHook hook) {
         gLastSwap.WaitPresentMs = static_cast<float>(static_cast<double>(presentDone - begin) / 1.0e6);
         gLastSwap.QueueBufferMs = static_cast<float>(
             static_cast<double>(gLastQueueBufferNs.load(std::memory_order_relaxed)) / 1.0e6);
+        if (mFrame < 2U) {
+            Log("frame %llu: acquiring a window image", static_cast<unsigned long long>(mFrame + 1U));
+        }
         mWindowSlot = dkQueueAcquireImage(mQueue, mSwapchain);
+        if (mFrame < 2U) {
+            Log("frame %llu: window image %d", static_cast<unsigned long long>(mFrame + 1U), mWindowSlot);
+        }
         gLastSwap.AcquireMs = static_cast<float>(static_cast<double>(NowNanoseconds() - presentDone) / 1.0e6);
         }
         if (mTimestamps != nullptr) {
@@ -586,6 +614,9 @@ void Device::EndFrame(AcquireHook hook) {
     mFrameOpen = false;
     ++mFrame;
     ++mStats.Frames;
+    if (mFrame == 60U && !mLogAlwaysDirect) {
+        gLogDirect.store(false, std::memory_order_relaxed);
+    }
     if (Deko3dFrameLogDue(mFrame)) {
         Log("frame %llu presented (submits %llu, acquire %.2f ms total, command %llu KiB, stream %llu KiB, "
             "overflows %llu)",

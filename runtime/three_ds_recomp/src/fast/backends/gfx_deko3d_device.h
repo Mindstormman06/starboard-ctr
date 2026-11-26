@@ -220,6 +220,7 @@ class Device {
     std::vector<std::string> mSyncPoints;
     bool mSyncNoWait = false;
     bool mPresentThreaded = false;
+    bool mLogAlwaysDirect = false; // config/deko3d_log_sync
     std::thread mPresentThread;
     std::mutex mPresentMutex;
     std::condition_variable mPresentReady;
