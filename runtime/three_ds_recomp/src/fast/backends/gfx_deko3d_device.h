@@ -120,6 +120,10 @@ class Device {
     // so the scene runs while the render thread waits.
     const DkImageView& AcquireWindow(AcquireHook hook);
     [[nodiscard]] bool WindowAcquired() const noexcept { return mWindowSlot >= 0; }
+    // Screenshots: the window image of the frame being recorded, as RGB8 rows
+    // from the top, width x height (cut or padded with black). Submits what
+    // was recorded and waits for the GPU; false if no window image was drawn.
+    bool ReadWindowRgb8(uint32_t width, uint32_t height, uint8_t* rgb);
     [[nodiscard]] bool Mailbox() const noexcept { return mMailbox; }
     // FinishRender acquired it (no draw reached the window before the pacer).
     void CountSwapAcquire();
@@ -197,6 +201,7 @@ class Device {
     DkMemBlock mCommandMemory = nullptr;
     DkMemBlock mSwapchainMemory = nullptr;
     DkMemBlock mTimestamps = nullptr; // two reports per slot
+    DkMemBlock mReadback = nullptr;   // screenshots (ReadWindowRgb8), made at the first one
     DkSwapchain mSwapchain = nullptr;
     std::array<DkImage, kMaxSwapchainImages> mSwapchainImages{};
     std::array<DkImageView, kMaxSwapchainImages> mSwapchainViews{};

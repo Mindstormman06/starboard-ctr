@@ -367,11 +367,55 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     return true;
 }
 
+bool Device::ReadWindowRgb8(uint32_t width, uint32_t height, uint8_t* rgb) {
+    if (mDevice == nullptr || mWindowSlot < 0 || rgb == nullptr || width == 0U || height == 0U) {
+        return false;
+    }
+    if (mReadback == nullptr) {
+        mReadback = MakeBlock(AlignUp(mWidth * mHeight * 4U, DK_MEMBLOCK_ALIGNMENT),
+                              DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, "screenshot readback");
+        if (mReadback == nullptr) {
+            return false;
+        }
+    }
+    const DkImageView& view = mMailbox ? mMailboxViews[static_cast<size_t>(mWindowSlot)]
+                                       : mSwapchainViews[static_cast<size_t>(mWindowSlot)];
+    // The frame's draws into the window image finish before the copy, and the
+    // copy leaves the GPU caches before the CPU reads it.
+    dkCmdBufBarrier(mCmd, DkBarrier_Full, 0);
+    const DkImageRect rect{0, 0, 0, mWidth, mHeight, 1};
+    const DkCopyBuf destination{dkMemBlockGetGpuAddr(mReadback), 0, 0};
+    dkCmdBufCopyImageToBuffer(mCmd, &view, &rect, &destination, 0);
+    dkCmdBufBarrier(mCmd, DkBarrier_Full, DkInvalidateFlags_L2Cache);
+    Submit();
+    dkQueueWaitIdle(mQueue);
+    const auto* source = static_cast<const uint8_t*>(dkMemBlockGetCpuAddr(mReadback));
+    for (uint32_t y = 0; y < height; ++y) {
+        uint8_t* row = rgb + static_cast<size_t>(y) * width * 3U;
+        for (uint32_t x = 0; x < width; ++x) {
+            uint8_t* pixel = row + static_cast<size_t>(x) * 3U;
+            if (x < mWidth && y < mHeight) {
+                const uint8_t* texel = source + (static_cast<size_t>(y) * mWidth + x) * 4U;
+                pixel[0] = texel[0];
+                pixel[1] = texel[1];
+                pixel[2] = texel[2];
+            } else {
+                pixel[0] = pixel[1] = pixel[2] = 0U;
+            }
+        }
+    }
+    return true;
+}
+
 void Device::Destroy() noexcept {
     StopPresentThread();
     FlushLog();
     if (mQueue != nullptr) {
         dkQueueWaitIdle(mQueue);
+    }
+    if (mReadback != nullptr) {
+        dkMemBlockDestroy(mReadback);
+        mReadback = nullptr;
     }
     DestroyMailbox();
     if (mCmd != nullptr) {
@@ -464,16 +508,27 @@ void Device::BeginFrame() {
     FrameSlot& slot = mSlots[mSlot];
     if (slot.Fenced) {
         const uint64_t fenceBegin = NowNanoseconds();
-        for (int waited = 0; waited < 5; ++waited) {
+        // The slot's command and stream memory is rewritten below: it must not
+        // be reused while the GPU may still read it, however long that takes
+        // (an emulator that compiles shaders or waits for its display took more
+        // than 10 s, and reusing the memory then made the GPU run garbage).
+        // Only a queue in error state, which will never finish, stops the wait.
+        for (int waited = 0;; ++waited) {
             const DkResult result = dkFenceWait(&slot.Fence, 2'000'000'000LL);
             if (result == DkResult_Success) {
                 break;
             }
             ++mStats.FenceTimeouts;
-            Log("frame %llu: the GPU has not finished frame %llu after %d s (result %d)%s",
-                static_cast<unsigned long long>(mFrame), static_cast<unsigned long long>(mFrame - kFramesInFlight),
-                (waited + 1) * 2, static_cast<int>(result),
-                dkQueueIsInErrorState(mQueue) ? "; queue in error state" : "");
+            const bool failed = dkQueueIsInErrorState(mQueue);
+            if (waited < 5 || waited % 15 == 0 || failed) {
+                Log("frame %llu: the GPU has not finished frame %llu after %d s (result %d)%s",
+                    static_cast<unsigned long long>(mFrame),
+                    static_cast<unsigned long long>(mFrame - kFramesInFlight), (waited + 1) * 2,
+                    static_cast<int>(result), failed ? "; queue in error state, not waiting" : "");
+            }
+            if (failed) {
+                break;
+            }
         }
         slot.Fenced = false;
         gLastFenceNs = NowNanoseconds() - fenceBegin;

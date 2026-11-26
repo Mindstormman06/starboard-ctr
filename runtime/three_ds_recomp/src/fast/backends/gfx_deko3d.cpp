@@ -276,6 +276,11 @@ void GfxRenderingAPIDeko3d::ReadFramebufferToCPU(int, uint32_t width, uint32_t h
     }
 }
 
+// --screenshot with a .png path: the window image of this frame.
+bool GfxRenderingAPIDeko3d::ReadFramebufferRgb8ToCPU(uint32_t width, uint32_t height, uint8_t* rgb) {
+    return mDevice.ReadWindowRgb8(width, height, rgb);
+}
+
 void GfxRenderingAPIDeko3d::ResolveMSAAColorBuffer(int, int) {
 }
 
