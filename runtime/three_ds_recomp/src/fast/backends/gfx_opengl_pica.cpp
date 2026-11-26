@@ -828,6 +828,45 @@ void StartPicaGlWarmup() {
 }
 #endif
 
+#if !defined(__SWITCH__)
+// TRIAEVUM_SHADER_RECORD_DIR=<dir>: every program linked on the desktop is
+// written there as <key>.src in the Switch shadercache format (PGS1 + the GL
+// 4.3 texts). The texts are the ones the deko3d backend looks up, so a fast
+// desktop run collects the sources for tools/oot3d/deko3d_shader_pack.py.
+void RecordPicaGlProgramSourceForPack(std::string_view vertex, std::string_view fragment) {
+    static const std::string directory = [] {
+        const char* value = std::getenv("TRIAEVUM_SHADER_RECORD_DIR");
+        return std::string(value != nullptr ? value : "");
+    }();
+    if (directory.empty()) {
+        return;
+    }
+    uint64_t key = 1469598103934665603ULL;
+    for (const std::string_view text : {vertex, fragment}) {
+        for (const unsigned char byte : text) {
+            key ^= byte;
+            key *= 1099511628211ULL;
+        }
+        key ^= 0xFFU;
+        key *= 1099511628211ULL;
+    }
+    char name[32];
+    std::snprintf(name, sizeof(name), "/%016llx.src", static_cast<unsigned long long>(key));
+    const std::string path = directory + name;
+    std::error_code error;
+    if (std::filesystem::exists(path, error)) {
+        return;
+    }
+    std::filesystem::create_directories(directory, error);
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    const uint32_t header[3] = {0x31534750U, static_cast<uint32_t>(vertex.size()),
+                                static_cast<uint32_t>(fragment.size())};
+    file.write(reinterpret_cast<const char*>(header), sizeof(header));
+    file.write(vertex.data(), static_cast<std::streamsize>(vertex.size()));
+    file.write(fragment.data(), static_cast<std::streamsize>(fragment.size()));
+}
+#endif
+
 PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     std::string vertexSource;
     std::string fragmentSource;
@@ -879,6 +918,8 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     BindPicaGlProgramSamplers(program);
 #if defined(__SWITCH__)
     RecordPicaGlProgramSource(cacheKey, vertexSource, fragmentSource);
+#else
+    RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
 #endif
     const auto usage = PicaGlUniformTrim::ProgramUsedBytes(vertexSource, fragmentSource);
     return {program, PicaGlGpuLean::ClassifyFragmentSource(fragmentSource),
