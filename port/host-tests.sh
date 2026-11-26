@@ -47,6 +47,8 @@ NEIGHBOURS=(
   oot3d_native_pica_frontend_tests
   oot3d_native_a32_input_tests
   oot3d_deko3d_backend_tests
+  oot3d_native_pica_transfer_tests
+  oot3d_native_pica_program_descriptor_tests
 )
 
 mkdir -p "$BUILD"
