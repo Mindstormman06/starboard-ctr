@@ -37,6 +37,7 @@ done
 # Tests written for the single-screen work.
 TESTS=(
   oot3d_pica_vertex_program_cpu_tests
+  ctr_single_screen_layout_tests
 )
 # Existing tests of the code the single-screen work touches.
 NEIGHBOURS=(
