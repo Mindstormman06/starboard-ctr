@@ -1,0 +1,574 @@
+#pragma once
+// Pure planning, lookup and retirement rules for GPU-backed raw PICA
+// TextureCopy operations on the OpenGL and deko3d backends. Tested on the host
+// without a GL context or Switch GPU in oot3d_pica_raw_texture_copy_tests.
+
+#include "fast/renderer3ds/pica_native_state.h"
+#include "fast/renderer3ds/pica_render_backend.h"
+#include "fast/renderer3ds/pica_texture_copy_pins.h"
+#include "fast/renderer3ds/pica_texture_copy_plan.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace Fast::PicaRawCopy {
+
+[[nodiscard]] constexpr uint32_t ColorBytesPerPixel(uint8_t framebufferFormat) noexcept {
+    return framebufferFormat == 0U ? 4U : (framebufferFormat == 1U ? 3U : 2U);
+}
+
+// Framebuffer formats 2 and 3 swap RGB565 and RGBA5551 relative to PICA
+// texture formats; their byte size is 2 bytes per pixel in both encodings.
+[[nodiscard]] constexpr uint8_t TextureFormatFromFramebufferFormat(uint8_t framebufferFormat) noexcept {
+    constexpr std::array<uint8_t, 5> kFormats{0U, 1U, 3U, 2U, 4U};
+    return framebufferFormat < kFormats.size() ? kFormats[framebufferFormat] : 0xFFU;
+}
+
+[[nodiscard]] constexpr bool FramebufferFormatMatchesTextureFormat(uint8_t framebufferFormat,
+                                                                   uint8_t textureFormat) noexcept {
+    return TextureFormatFromFramebufferFormat(framebufferFormat) == textureFormat;
+}
+
+[[nodiscard]] constexpr bool FramebufferFormatCarriesAlpha(uint8_t framebufferFormat) noexcept {
+    return framebufferFormat == 0U || framebufferFormat == 3U || framebufferFormat == 4U;
+}
+
+[[nodiscard]] constexpr bool TextureFormatCarriesAlpha(uint8_t textureFormat) noexcept {
+    return textureFormat == 0U || textureFormat == 2U || textureFormat == 4U;
+}
+
+[[nodiscard]] constexpr std::optional<uint64_t> TextureBaseLevelBytes(uint8_t textureFormat, uint32_t width,
+                                                                      uint32_t height) noexcept {
+    if (width == 0U || height == 0U || width % 8U != 0U || height % 8U != 0U || textureFormat > 4U) {
+        return std::nullopt;
+    }
+    const uint64_t bpp = textureFormat == 0U ? 4U : (textureFormat == 1U ? 3U : 2U);
+    return uint64_t{width} * height * bpp;
+}
+
+// Config-file parser for sdmc:/switch/sm3dl/config/gpu_raw_copies: an empty
+// file or any first non-space character other than '0' enables the option.
+[[nodiscard]] constexpr bool ParseGpuRawCopiesConfig(std::string_view text) noexcept {
+    for (const char ch : text) {
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+            continue;
+        }
+        return ch != '0';
+    }
+    return true;
+}
+
+inline bool WalkRawCopySpans(const Renderer3ds::PicaDisplayTransferView& transfer,
+                             std::vector<Renderer3ds::PicaRawCopySpan>& spans, uint64_t& inputEnd,
+                             uint64_t& outputEnd, std::string* error = nullptr) {
+    spans.clear();
+    inputEnd = 0U;
+    outputEnd = 0U;
+    const auto fail = [&](const char* message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+    if (transfer.TextureCopyBytes == 0U) {
+        return fail("raw PICA copy has zero byte count");
+    }
+    if (transfer.Present) {
+        return fail("raw PICA copy cannot present a scanout");
+    }
+    if (transfer.CompletionId == 0U) {
+        return fail("raw PICA copy has no completion identity");
+    }
+    if (transfer.InputPhysicalAddress == 0U || transfer.OutputPhysicalAddress == 0U) {
+        return fail("raw PICA copy has a null physical address");
+    }
+    const uint32_t size = transfer.TextureCopyBytes & ~15U;
+    const uint32_t inputGap = uint32_t{transfer.InputHeight} * 16U;
+    const uint32_t outputGap = uint32_t{transfer.OutputHeight} * 16U;
+    const uint32_t inputWidth = inputGap == 0U ? size : uint32_t{transfer.InputWidth} * 16U;
+    const uint32_t outputWidth = outputGap == 0U ? size : uint32_t{transfer.OutputWidth} * 16U;
+    if (size == 0U || inputWidth == 0U || outputWidth == 0U) {
+        return fail("raw PICA copy has zero size or strided width");
+    }
+    inputEnd = uint64_t{transfer.InputPhysicalAddress} + size + uint64_t{(size - 1U) / inputWidth} * inputGap;
+    outputEnd = uint64_t{transfer.OutputPhysicalAddress} + size + uint64_t{(size - 1U) / outputWidth} * outputGap;
+    if (inputEnd > (uint64_t{1} << 32U) || outputEnd > (uint64_t{1} << 32U)) {
+        return fail("raw PICA copy wraps physical addresses");
+    }
+    uint64_t input = transfer.InputPhysicalAddress;
+    uint64_t output = transfer.OutputPhysicalAddress;
+    uint32_t left = size;
+    uint32_t inputLeft = inputWidth;
+    uint32_t outputLeft = outputWidth;
+    while (left != 0U) {
+        const uint32_t count = std::min({left, inputLeft, outputLeft});
+        spans.push_back({static_cast<uint32_t>(input), static_cast<uint32_t>(output), count});
+        left -= count;
+        inputLeft -= count;
+        outputLeft -= count;
+        input += count;
+        output += count;
+        if (inputLeft == 0U) {
+            input += inputGap;
+            inputLeft = inputWidth;
+        }
+        if (outputLeft == 0U) {
+            output += outputGap;
+            outputLeft = outputWidth;
+        }
+    }
+    return !spans.empty();
+}
+
+// On a 3DS tiled colour target (8x8 Morton tiles), 8 native rows across the
+// target's full width form one contiguous tile-row of Width * 8 * bpp bytes.
+// Adjacent source spans are coalesced first so a strided destination
+// (for example 240-wide rows written into a 256-wide texture with a 2-tile
+// output gap per strip) still counts as covering whole source rows.
+[[nodiscard]] inline bool CoversWholeSourceRows(std::span<const Renderer3ds::PicaRawCopySpan> spans,
+                                                uint32_t sourceAddress, uint32_t sourceWidth, uint32_t sourceHeight,
+                                                uint8_t sourceColorFormat) noexcept {
+    if (spans.empty() || sourceWidth == 0U || sourceHeight == 0U || sourceWidth % 8U != 0U ||
+        sourceHeight % 8U != 0U || sourceColorFormat > 4U) {
+        return false;
+    }
+    const uint64_t bpp = ColorBytesPerPixel(sourceColorFormat);
+    const uint64_t tileRowBytes = uint64_t{sourceWidth} * 8U * bpp;
+    const uint64_t sourceEnd = uint64_t{sourceAddress} + uint64_t{sourceWidth} * sourceHeight * bpp;
+    if (tileRowBytes == 0U || sourceEnd > (uint64_t{1} << 32U)) {
+        return false;
+    }
+    uint64_t runStart = spans.front().SourceAddress;
+    uint64_t runEnd = runStart;
+    for (const auto& span : spans) {
+        if (span.ByteCount == 0U || span.SourceAddress < sourceAddress) {
+            return false;
+        }
+        const uint64_t spanStart = span.SourceAddress;
+        const uint64_t spanEnd = spanStart + span.ByteCount;
+        if (spanEnd > sourceEnd || spanStart < runEnd) {
+            return false;
+        }
+        if (spanStart == runEnd) {
+            runEnd = spanEnd;
+            continue;
+        }
+        if ((runStart - sourceAddress) % tileRowBytes != 0U || (runEnd - runStart) % tileRowBytes != 0U) {
+            return false;
+        }
+        runStart = spanStart;
+        runEnd = spanEnd;
+    }
+    return runEnd > runStart && (runStart - sourceAddress) % tileRowBytes == 0U &&
+           (runEnd - runStart) % tileRowBytes == 0U;
+}
+
+struct TargetCandidate {
+    size_t Index = 0;
+    uint64_t Namespace = 0;
+    uint32_t ColorAddress = 0;
+    uint16_t Width = 0;
+    uint16_t Height = 0;
+    uint8_t ColorFormat = 0;
+    uint64_t Version = 0;
+};
+
+struct RawCopyPlan {
+    size_t SourceTargetIndex = 0;
+    std::vector<Renderer3ds::PicaRawCopySpan> Spans;
+    uint64_t InputEnd = 0;
+    uint64_t OutputEnd = 0;
+};
+
+inline bool PlanRawTextureCopy(const Renderer3ds::PicaDisplayTransferView& transfer,
+                               std::span<const TargetCandidate> targets, bool allowCrossNamespaceFallback,
+                               RawCopyPlan& out, std::string* error = nullptr) {
+    out = {};
+    const auto fail = [&](const char* message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+    if (!WalkRawCopySpans(transfer, out.Spans, out.InputEnd, out.OutputEnd, error)) {
+        return false;
+    }
+
+    const auto sameColourBuffer = [](const TargetCandidate& a, const TargetCandidate& b) {
+        return a.ColorAddress == b.ColorAddress && a.Width == b.Width && a.Height == b.Height &&
+               a.ColorFormat == b.ColorFormat;
+    };
+    const auto pickFromNamespace = [&](bool matchingNamespace, const TargetCandidate*& chosen, bool& ambiguous) {
+        chosen = nullptr;
+        ambiguous = false;
+        for (const auto& candidate : targets) {
+            const bool inNamespace = candidate.Namespace == transfer.RenderTargetNamespace;
+            if (inNamespace != matchingNamespace) {
+                continue;
+            }
+            if (candidate.Width == 0U || candidate.Height == 0U || candidate.ColorFormat > 4U) {
+                continue;
+            }
+            const uint64_t bpp = ColorBytesPerPixel(candidate.ColorFormat);
+            const uint64_t end = uint64_t{candidate.ColorAddress} + uint64_t{candidate.Width} * candidate.Height * bpp;
+            if (transfer.InputPhysicalAddress < candidate.ColorAddress || out.InputEnd > end) {
+                continue;
+            }
+            if (chosen == nullptr) {
+                chosen = &candidate;
+                continue;
+            }
+            if (!sameColourBuffer(*chosen, candidate)) {
+                ambiguous = true;
+                return;
+            }
+            if (candidate.Version > chosen->Version) {
+                chosen = &candidate;
+            }
+        }
+    };
+
+    const TargetCandidate* source = nullptr;
+    bool ambiguous = false;
+    pickFromNamespace(true, source, ambiguous);
+    if (!ambiguous && source == nullptr && allowCrossNamespaceFallback) {
+        pickFromNamespace(false, source, ambiguous);
+    }
+    if (ambiguous) {
+        return fail("raw PICA copy source ownership is ambiguous");
+    }
+    if (source == nullptr) {
+        return fail("raw PICA copy has no coherent GPU source");
+    }
+
+    for (const auto& candidate : targets) {
+        if (candidate.Namespace != transfer.RenderTargetNamespace || candidate.Width == 0U ||
+            candidate.Height == 0U || candidate.ColorFormat > 4U) {
+            continue;
+        }
+        const uint64_t bpp = ColorBytesPerPixel(candidate.ColorFormat);
+        const uint64_t end = uint64_t{candidate.ColorAddress} + uint64_t{candidate.Width} * candidate.Height * bpp;
+        if (candidate.ColorAddress < out.OutputEnd && end > transfer.OutputPhysicalAddress) {
+            return fail("raw PICA copy destination aliases an active GPU attachment");
+        }
+    }
+
+    if (!CoversWholeSourceRows(out.Spans, source->ColorAddress, source->Width, source->Height, source->ColorFormat)) {
+        return fail("raw PICA copy does not cover whole rows of its source target");
+    }
+
+    out.SourceTargetIndex = source->Index;
+    if (error != nullptr) {
+        error->clear();
+    }
+    return true;
+}
+
+struct ProducerKey {
+    uint64_t Namespace = 0;
+    uint64_t CompletionId = 0;
+    uint64_t AfterDrawSubmissionId = 0;
+
+    bool operator<(const ProducerKey& other) const noexcept {
+        return std::tie(Namespace, CompletionId, AfterDrawSubmissionId) <
+               std::tie(other.Namespace, other.CompletionId, other.AfterDrawSubmissionId);
+    }
+    bool operator==(const ProducerKey&) const = default;
+};
+
+struct CopySurfaceMeta {
+    uint64_t Identity = 0;
+    uint64_t Namespace = 0;
+    uint64_t CompletionId = 0;
+    uint64_t AfterDrawSubmissionId = 0;
+    uint32_t DestinationAddress = 0;
+    uint32_t SourceAddress = 0;
+    uint16_t SourceWidth = 0;
+    uint16_t SourceHeight = 0;
+    uint8_t SourceFormat = 0;
+    uint32_t ImageWidth = 0;
+    uint32_t ImageHeight = 0;
+    uint64_t CapturedFrame = 0;
+    uint64_t LastUsedFrame = 0;
+    std::vector<Renderer3ds::PicaRawCopySpan> Spans;
+};
+
+// Prefers the producer captured in key.Namespace; falls back to another
+// namespace's capture of the same (CompletionId, AfterDrawSubmissionId) when a
+// superseded 30 fps frame ran DependencyFlush in namespace 1 without replaying
+// in the visual namespace.
+template <typename ProducerMap, typename SurfaceMap>
+[[nodiscard]] inline const CopySurfaceMeta* FindCopyProducerSurface(const ProducerMap& producers,
+                                                                    const SurfaceMap& surfaces,
+                                                                    const ProducerKey& key) {
+    if (const auto exact = producers.find(key); exact != producers.end()) {
+        const auto surface = surfaces.find(exact->second);
+        if (surface != surfaces.end()) {
+            return &surface->second.Meta;
+        }
+    }
+    for (const auto& [candidateKey, identity] : producers) {
+        if (candidateKey.CompletionId == key.CompletionId &&
+            candidateKey.AfterDrawSubmissionId == key.AfterDrawSubmissionId) {
+            const auto surface = surfaces.find(identity);
+            if (surface != surfaces.end()) {
+                return &surface->second.Meta;
+            }
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] inline uint64_t ComputeCopyReferenceIdentity(const Renderer3ds::PicaTextureView& texture,
+                                                           uint64_t renderTargetNamespace) {
+    std::vector<std::array<uint64_t, 4>> entries;
+    entries.reserve(texture.CopyReferences.size());
+    for (const auto& reference : texture.CopyReferences) {
+        entries.push_back({reference.CompletionId, reference.AfterDrawSubmissionId, reference.PhysicalAddress,
+                           reference.ByteCount});
+    }
+    std::sort(entries.begin(), entries.end());
+    uint64_t hash = 1469598103934665603ULL;
+    const auto mix = [&hash](uint64_t value) {
+        for (uint32_t byte = 0U; byte < 8U; ++byte) {
+            hash ^= (value >> (byte * 8U)) & 0xFFULL;
+            hash *= 1099511628211ULL;
+        }
+    };
+    mix(renderTargetNamespace);
+    mix(texture.PhysicalAddress);
+    mix(texture.Width);
+    mix(texture.Height);
+    mix(texture.NativeFormat);
+    for (const auto& entry : entries) {
+        for (const uint64_t value : entry) {
+            mix(value);
+        }
+    }
+    return hash == 0U ? 1U : hash;
+}
+
+struct CopyRegionGroup {
+    uint64_t SurfaceIdentity = 0;
+    std::vector<Renderer3ds::PicaTextureCopyRegion> Regions;
+};
+
+struct CopyConsumerResolution {
+    // True when the texture's whole layout comes 1:1 from one copy surface at
+    // the same native dimensions, so the backend can bind that surface without
+    // allocating a derived image.
+    bool DirectBind = false;
+    uint64_t DirectSurfaceIdentity = 0;
+    uint64_t ReferenceIdentity = 0;
+    uint32_t ImageWidth = 0;
+    uint32_t ImageHeight = 0;
+    bool CoversDeclaredLayout = false;
+    std::vector<CopyRegionGroup> Groups;
+};
+
+struct ScaledBlitRect {
+    uint32_t SourceX0 = 0;
+    uint32_t SourceY0 = 0;
+    uint32_t SourceX1 = 0;
+    uint32_t SourceY1 = 0;
+    uint32_t DestinationX0 = 0;
+    uint32_t DestinationY0 = 0;
+    uint32_t DestinationX1 = 0;
+    uint32_t DestinationY1 = 0;
+};
+
+// Maps a native-memory region onto a copy surface that was captured with its
+// rows already flipped into native memory order (row 0 = top window row).
+[[nodiscard]] inline ScaledBlitRect ScaleCopyRegion(const Renderer3ds::PicaTextureCopyRegion& region,
+                                                    const CopySurfaceMeta& surface, uint32_t destinationNativeWidth,
+                                                    uint32_t destinationNativeHeight, uint32_t destinationImageWidth,
+                                                    uint32_t destinationImageHeight) noexcept {
+    const auto scaleEdge = [](uint32_t edge, uint32_t imageExtent, uint32_t nativeExtent) -> uint32_t {
+        if (nativeExtent == 0U) {
+            return 0U;
+        }
+        const uint64_t scaled = (uint64_t{edge} * imageExtent + nativeExtent / 2U) / nativeExtent;
+        return static_cast<uint32_t>(std::min<uint64_t>(scaled, imageExtent));
+    };
+    ScaledBlitRect rect;
+    rect.SourceX0 = scaleEdge(region.SourceX, surface.ImageWidth, surface.SourceWidth);
+    rect.SourceY0 = scaleEdge(region.SourceY, surface.ImageHeight, surface.SourceHeight);
+    rect.SourceX1 = scaleEdge(region.SourceX + region.Width, surface.ImageWidth, surface.SourceWidth);
+    rect.SourceY1 = scaleEdge(region.SourceY + region.Height, surface.ImageHeight, surface.SourceHeight);
+    rect.DestinationX0 = scaleEdge(region.DestinationX, destinationImageWidth, destinationNativeWidth);
+    rect.DestinationY0 = scaleEdge(region.DestinationY, destinationImageHeight, destinationNativeHeight);
+    rect.DestinationX1 = scaleEdge(region.DestinationX + region.Width, destinationImageWidth, destinationNativeWidth);
+    rect.DestinationY1 = scaleEdge(region.DestinationY + region.Height, destinationImageHeight, destinationNativeHeight);
+    return rect;
+}
+
+template <typename FindSurfaceFn>
+inline bool ResolveCopyConsumer(const Renderer3ds::PicaTextureView& texture, uint64_t renderTargetNamespace,
+                                uint32_t mipLevels, FindSurfaceFn&& findSurface, CopyConsumerResolution& out,
+                                std::string* error = nullptr) {
+    out = {};
+    const auto fail = [&](const std::string& message) {
+        if (error != nullptr) {
+            *error = message;
+        }
+        return false;
+    };
+    if (texture.CopyReferences.empty()) {
+        return fail("texture view carries no copy references");
+    }
+    if (texture.Width == 0U || texture.Height == 0U) {
+        return fail("copied texture has zero extent");
+    }
+    if (mipLevels != 1U) {
+        return fail("mipmapped copied texture is unsupported");
+    }
+    const auto encodedBytes = TextureBaseLevelBytes(texture.NativeFormat, texture.Width, texture.Height);
+    if (!encodedBytes.has_value() || *encodedBytes == 0U) {
+        return fail("copied texture has an unsupported format or alignment");
+    }
+
+    std::vector<std::vector<Renderer3ds::PicaRawCopySpan>> groupedSpans;
+    std::vector<const CopySurfaceMeta*> groupedSurfaces;
+    for (const auto& reference : texture.CopyReferences) {
+        if (reference.ByteCount == 0U || reference.PhysicalAddress < texture.PhysicalAddress ||
+            uint64_t{reference.PhysicalAddress} + reference.ByteCount >
+                uint64_t{texture.PhysicalAddress} + *encodedBytes) {
+            return fail("copy reference lies outside the sampled texture");
+        }
+        const CopySurfaceMeta* candidate =
+            findSurface(ProducerKey{renderTargetNamespace, reference.CompletionId, reference.AfterDrawSubmissionId});
+        if (candidate == nullptr) {
+            return fail("copy producer version is not registered in this namespace");
+        }
+        if (candidate->ImageWidth == 0U || candidate->ImageHeight == 0U || candidate->SourceWidth == 0U ||
+            candidate->SourceHeight == 0U) {
+            return fail("copy producer surface has no captured image");
+        }
+        if (!FramebufferFormatMatchesTextureFormat(candidate->SourceFormat, texture.NativeFormat)) {
+            return fail("copied texture format differs from its source target");
+        }
+        Renderer3ds::PicaRawCopySpan mapped{};
+        bool matchedSpan = false;
+        for (const auto& span : candidate->Spans) {
+            if (reference.PhysicalAddress < span.DestinationAddress ||
+                uint64_t{reference.PhysicalAddress} + reference.ByteCount >
+                    uint64_t{span.DestinationAddress} + span.ByteCount) {
+                continue;
+            }
+            if (matchedSpan) {
+                return fail("copy reference overlaps multiple producer spans");
+            }
+            mapped.SourceAddress = span.SourceAddress + (reference.PhysicalAddress - span.DestinationAddress);
+            mapped.DestinationAddress = reference.PhysicalAddress;
+            mapped.ByteCount = reference.ByteCount;
+            matchedSpan = true;
+        }
+        if (!matchedSpan) {
+            return fail("copy reference does not lie in a producer span");
+        }
+        const auto existing = std::find(groupedSurfaces.begin(), groupedSurfaces.end(), candidate);
+        size_t groupIndex = 0U;
+        if (existing == groupedSurfaces.end()) {
+            groupIndex = out.Groups.size();
+            out.Groups.push_back({candidate->Identity, {}});
+            groupedSpans.emplace_back();
+            groupedSurfaces.push_back(candidate);
+        } else {
+            groupIndex = static_cast<size_t>(std::distance(groupedSurfaces.begin(), existing));
+        }
+        groupedSpans[groupIndex].push_back(mapped);
+    }
+
+    uint32_t imageWidth = texture.Width;
+    uint32_t imageHeight = texture.Height;
+    uint64_t coveredTexels = 0U;
+    for (size_t index = 0U; index < out.Groups.size(); ++index) {
+        const CopySurfaceMeta& producer = *groupedSurfaces[index];
+        const uint32_t bpp = ColorBytesPerPixel(producer.SourceFormat);
+        const Renderer3ds::PicaTiledCopySurface source{producer.SourceAddress, producer.SourceWidth,
+                                                       producer.SourceHeight, bpp, producer.SourceFormat};
+        const Renderer3ds::PicaTiledCopySurface destination{texture.PhysicalAddress, texture.Width, texture.Height,
+                                                            bpp, producer.SourceFormat};
+        std::sort(groupedSpans[index].begin(), groupedSpans[index].end(),
+                  [](const auto& a, const auto& b) { return a.DestinationAddress < b.DestinationAddress; });
+        std::vector<Renderer3ds::PicaTextureCopyRegion> regions;
+        std::string planError;
+        if (!Renderer3ds::BuildPicaTiledTextureCopyRegions(groupedSpans[index], source, destination, regions,
+                                                           &planError) ||
+            regions.empty()) {
+            return fail("copy spans do not map onto tiled regions: " + planError);
+        }
+        for (const auto& region : regions) {
+            coveredTexels += uint64_t{region.Width} * region.Height;
+        }
+        out.Groups[index].Regions = std::move(regions);
+        const uint64_t scaledWidth =
+            (uint64_t{texture.Width} * producer.ImageWidth + producer.SourceWidth - 1U) / producer.SourceWidth;
+        const uint64_t scaledHeight =
+            (uint64_t{texture.Height} * producer.ImageHeight + producer.SourceHeight - 1U) / producer.SourceHeight;
+        imageWidth = std::max(imageWidth, static_cast<uint32_t>(scaledWidth));
+        imageHeight = std::max(imageHeight, static_cast<uint32_t>(scaledHeight));
+    }
+
+    out.ReferenceIdentity = ComputeCopyReferenceIdentity(texture, renderTargetNamespace);
+    out.ImageWidth = imageWidth;
+    out.ImageHeight = imageHeight;
+    out.CoversDeclaredLayout = coveredTexels >= uint64_t{texture.Width} * texture.Height;
+
+    if (out.Groups.size() == 1U && out.Groups.front().Regions.size() == 1U) {
+        const CopySurfaceMeta& onlySurface = *groupedSurfaces.front();
+        const auto& region = out.Groups.front().Regions.front();
+        if (region.SourceX == 0U && region.SourceY == 0U && region.DestinationX == 0U && region.DestinationY == 0U &&
+            region.Width == onlySurface.SourceWidth && region.Height == onlySurface.SourceHeight &&
+            texture.Width == onlySurface.SourceWidth && texture.Height == onlySurface.SourceHeight) {
+            out.DirectBind = true;
+            out.DirectSurfaceIdentity = onlySurface.Identity;
+        }
+    }
+    if (error != nullptr) {
+        error->clear();
+    }
+    return true;
+}
+
+// Collects the identities of copy surfaces that are older than completedFrame,
+// were not used after completedFrame, and are no longer retained by explicit
+// pins (or, before any pin declaration, are no longer the latest copy at their
+// destination address in their namespace).
+template <typename SurfaceMap>
+inline void CollectRetiredCopySurfaces(
+    const SurfaceMap& surfaces, const Renderer3ds::PicaTextureCopyPins& pins,
+    const std::map<std::pair<uint64_t, uint32_t>, std::pair<uint64_t, bool>>& latestByDestination,
+    uint64_t completedFrame, std::vector<uint64_t>& retired) {
+    retired.clear();
+    for (const auto& [identity, entry] : surfaces) {
+        const CopySurfaceMeta& meta = entry.Meta;
+        if (meta.CapturedFrame > completedFrame || meta.LastUsedFrame > completedFrame) {
+            continue;
+        }
+        if (pins.Declared()) {
+            if (pins.Retains(meta.CompletionId)) {
+                continue;
+            }
+        } else {
+            const auto current = latestByDestination.find({meta.Namespace, meta.DestinationAddress});
+            if (current != latestByDestination.end() && current->second.first == meta.CompletionId) {
+                continue;
+            }
+        }
+        retired.push_back(identity);
+    }
+}
+
+} // namespace Fast::PicaRawCopy

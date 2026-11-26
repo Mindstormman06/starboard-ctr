@@ -34,17 +34,19 @@ for arg in "$@"; do
   esac
 done
 
-# Tests written for the single-screen work.
+# Tests written for the single-screen and raw-copy work.
 TESTS=(
   oot3d_pica_vertex_program_cpu_tests
   ctr_single_screen_layout_tests
   ctr_single_screen_tests
+  oot3d_pica_raw_texture_copy_tests
 )
-# Existing tests of the code the single-screen work touches.
+# Existing tests of the code the single-screen and raw-copy work touches.
 NEIGHBOURS=(
   oot3d_native_pica_submission_tests
   oot3d_native_pica_frontend_tests
   oot3d_native_a32_input_tests
+  oot3d_deko3d_backend_tests
 )
 
 mkdir -p "$BUILD"
@@ -74,8 +76,13 @@ if [ ! -f "$BUILD/build.ninja" ]; then
     > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }
 fi
 
-[ "$ALL" = 1 ] && TESTS+=("${NEIGHBOURS[@]}")
-ninja -C "$BUILD" -j "$JOBS" "${TESTS[@]}" > "$BUILD/build.log" 2>&1 || { grep -vE '^\[' "$BUILD/build.log" | tail -60; exit 1; }
+BUILD_TARGETS=()
+if [ "$ALL" = 1 ]; then
+  TESTS+=("${NEIGHBOURS[@]}")
+  # Compiles gfx_opengl_pica.cpp and the rest of the runtime library without the dump.
+  BUILD_TARGETS+=(three_ds_recomp_runtime)
+fi
+ninja -C "$BUILD" -j "$JOBS" "${TESTS[@]}" "${BUILD_TARGETS[@]}" > "$BUILD/build.log" 2>&1 || { grep -vE '^\[' "$BUILD/build.log" | tail -60; exit 1; }
 
 failed=0
 for test in "${TESTS[@]}"; do
