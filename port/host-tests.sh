@@ -52,6 +52,7 @@ NEIGHBOURS=(
   oot3d_native_a32_process_tests
   oot3d_native_load_boost_tests
   oot3d_native_half_step_tests
+  oot3d_switch_thread_layout_tests
   oot3d_native_pica_gx_worker_tests
   oot3d_native_a32_ctr_host_tests
 )

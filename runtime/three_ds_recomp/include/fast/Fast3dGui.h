@@ -198,4 +198,11 @@ class Fast3dGui : public Ship::Gui {
 
     std::unordered_map<std::string, Ship::GuiTextureMetadata> mGuiTextures; ///< Cached GPU texture registry.
 };
+
+// Render thread only. The overlay drawn through the renderer routing in the
+// frame being rendered can be drawn once more: an extra frame presented from
+// the same game pass (config/fps60_pair) would otherwise show no overlay, and
+// a frame counter would flicker. Reset at each frame begin.
+void ResetDeferredGuiReplay();
+void ReplayDeferredGui();
 } // namespace Fast

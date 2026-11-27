@@ -23,6 +23,7 @@ void FlushDeferredWindowClear(); // gfx_opengl.h (its GL headers stay out)
 #endif
 #if defined(__SWITCH__)
 #include "fast/oot3d/debug_menu.h"
+#include <functional>
 #include <algorithm>
 #include "fast/oot3d/graphics_settings_window.h"
 #endif
@@ -672,7 +673,20 @@ std::shared_ptr<ImDrawData> CloneImGuiDrawData(const ImDrawData* source) {
     return copy;
 }
 
+// Render thread only: what drew the overlay in the frame being rendered, kept
+// so an extra frame presented from the same game pass (the in-between
+// picture of config/fps60_pair) shows the overlay too.
+std::function<void()> gDeferredGuiReplay;
+
 } // namespace
+
+void ResetDeferredGuiReplay() {
+    gDeferredGuiReplay = nullptr;
+}
+
+void ReplayDeferredGui() {
+    if (gDeferredGuiReplay) gDeferredGuiReplay();
+}
 
 #ifdef ENABLE_OPENGL
 namespace {
@@ -810,8 +824,13 @@ void Fast3dGui::ImGuiRenderDrawData(ImDrawData* data) {
         // deko3d (package 6): a copy drawn on the render thread, in renderer
         // order, like the GL render worker below.
         if (mRendererRouting.Deferred && data != nullptr && data->TotalVtxCount > 0) {
-            mRendererRouting.Deferred(
-                [copy = CloneImGuiDrawData(data)] { Deko3dRenderImGuiDrawData(copy.get()); });
+            std::function<void()> draw = [copy = CloneImGuiDrawData(data)] {
+                Deko3dRenderImGuiDrawData(copy.get());
+            };
+            mRendererRouting.Deferred([draw = std::move(draw)] {
+                gDeferredGuiReplay = draw;
+                draw();
+            });
         }
         return;
     }
@@ -826,10 +845,14 @@ void Fast3dGui::ImGuiRenderDrawData(ImDrawData* data) {
                 // is current, in renderer order (before the swap). Only frames
                 // that draw something (config/fps_counter, an open window) pay
                 // for it; the backend's device objects are made there once.
-                mRendererRouting.Deferred([copy = CloneImGuiDrawData(data)] {
+                std::function<void()> draw = [copy = CloneImGuiDrawData(data)] {
                     FlushDeferredWindowClear();
                     ImGui_ImplOpenGL3_NewFrame();
                     ImGui_ImplOpenGL3_RenderDrawData(copy.get());
+                };
+                mRendererRouting.Deferred([draw = std::move(draw)] {
+                    gDeferredGuiReplay = draw;
+                    draw();
                 });
             }
             break;
