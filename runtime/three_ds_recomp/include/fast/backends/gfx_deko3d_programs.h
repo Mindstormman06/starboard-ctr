@@ -60,6 +60,11 @@ struct PicaShaderIdentityHash {
     }
 };
 
+template <typename T> struct PicaStageEntry {
+    const T* Shader = nullptr;
+    size_t UsedUniformBytes = static_cast<size_t>(-1);
+};
+
 // Stage resolutions by canonical source identity. T is the shader object
 // (DkShader on the console); nullptr results are cached as misses.
 template <typename T> class PicaStageCache {
@@ -67,13 +72,18 @@ template <typename T> class PicaStageCache {
     // resolve() runs only the first time an identity is seen.
     template <typename Resolve>
     const T* Get(const Renderer3ds::PicaShaderSourceIdentity& identity, Resolve&& resolve) {
+        return GetEntry(identity, [&]() -> PicaStageEntry<T> { return {resolve(), static_cast<size_t>(-1)}; }).Shader;
+    }
+
+    template <typename ResolveEntry>
+    PicaStageEntry<T> GetEntry(const Renderer3ds::PicaShaderSourceIdentity& identity, ResolveEntry&& resolve) {
         if (const auto found = mStages.find(identity); found != mStages.end()) {
             return found->second;
         }
         ++mResolutions;
-        const T* shader = resolve();
-        mStages.emplace(identity, shader);
-        return shader;
+        const PicaStageEntry<T> entry = resolve();
+        mStages.emplace(identity, entry);
+        return entry;
     }
 
     void Clear() noexcept {
@@ -88,7 +98,7 @@ template <typename T> class PicaStageCache {
     }
 
   private:
-    std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, const T*, PicaShaderIdentityHash> mStages;
+    std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PicaStageEntry<T>, PicaShaderIdentityHash> mStages;
     uint64_t mResolutions = 0;
 };
 

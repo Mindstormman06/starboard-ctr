@@ -128,6 +128,59 @@ constexpr uint8_t kDekoLogicOpCopy = 3U;
     return 4U; // DkPrimitive_Triangles
 }
 
+// ---- output merger (GPU lean: fold identity / no-op blend & logic ops) ------
+
+struct PicaOutputMergerPlan {
+    uint8_t ColorMask = 0;
+    bool BlendEnable = false;
+    uint8_t LogicOp = kDekoLogicOpCopy;
+    bool UsesConstantColor = false;
+};
+
+[[nodiscard]] constexpr bool PicaBlendFactorUsesConstant(Renderer3ds::NativeBlendFactor factor) noexcept {
+    using F = Renderer3ds::NativeBlendFactor;
+    return factor == F::ConstantColor || factor == F::OneMinusConstantColor || factor == F::ConstantAlpha ||
+           factor == F::OneMinusConstantAlpha;
+}
+
+[[nodiscard]] constexpr PicaOutputMergerPlan PlanPicaOutputMerger(
+    const Renderer3ds::NativeBlendState& blend, Renderer3ds::PicaLogicOperation logicOperation,
+    uint8_t colorWriteMask) noexcept {
+    using E = Renderer3ds::NativeBlendEquation;
+    using F = Renderer3ds::NativeBlendFactor;
+    PicaOutputMergerPlan plan;
+    const uint8_t mask = static_cast<uint8_t>(colorWriteMask & 0xFU);
+    if (mask == 0U) {
+        return plan;
+    }
+    if (blend.Enabled) {
+        const bool keepsDestination = blend.EquationRgb == E::Add && blend.EquationAlpha == E::Add &&
+                                      blend.SourceRgb == F::Zero && blend.DestRgb == F::One &&
+                                      blend.SourceAlpha == F::Zero && blend.DestAlpha == F::One;
+        if (keepsDestination) {
+            return plan;
+        }
+        const bool identity = blend.EquationRgb == E::Add && blend.EquationAlpha == E::Add &&
+                              blend.SourceRgb == F::One && blend.DestRgb == F::Zero &&
+                              blend.SourceAlpha == F::One && blend.DestAlpha == F::Zero;
+        plan.ColorMask = mask;
+        if (!identity) {
+            plan.BlendEnable = true;
+            plan.UsesConstantColor = PicaBlendFactorUsesConstant(blend.SourceRgb) ||
+                                     PicaBlendFactorUsesConstant(blend.DestRgb) ||
+                                     PicaBlendFactorUsesConstant(blend.SourceAlpha) ||
+                                     PicaBlendFactorUsesConstant(blend.DestAlpha);
+        }
+        return plan;
+    }
+    if (logicOperation == Renderer3ds::PicaLogicOperation::NoOp) {
+        return plan;
+    }
+    plan.ColorMask = mask;
+    plan.LogicOp = DekoLogicOp(logicOperation);
+    return plan;
+}
+
 // ---- cull -----------------------------------------------------------------
 
 struct PicaCullPlan {

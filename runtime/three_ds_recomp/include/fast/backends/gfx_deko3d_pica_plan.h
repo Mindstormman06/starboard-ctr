@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace Fast::Deko3d {
 
@@ -215,6 +217,120 @@ template <uint32_t Capacity> class DescriptorSlots {
     uint32_t mNext = 0;
 };
 
+// ---- slab sub-allocator ---------------------------------------------------
+
+struct SlabAllocation {
+    uint32_t SlabIndex = UINT32_MAX;
+    uint32_t Offset = 0;
+    uint32_t Size = 0;
+
+    [[nodiscard]] constexpr bool Valid() const noexcept {
+        return SlabIndex != UINT32_MAX && Size != 0U;
+    }
+};
+
+// Sub-allocates aligned byte ranges out of fixed-size GPU memory slabs and
+// coalesces freed neighbours on eviction so textures, LUTs, copy surfaces and
+// cached geometry do not hit nvdrv/nvmap IPC per allocation.
+class SlabPool {
+  public:
+    struct Range {
+        uint32_t Offset = 0;
+        uint32_t Size = 0;
+    };
+
+    explicit SlabPool(uint32_t defaultSlabBytes = 16U << 20) noexcept
+        : mDefaultSlabBytes(std::max<uint32_t>(defaultSlabBytes, 4096U)) {}
+
+    [[nodiscard]] uint32_t DefaultSlabBytes() const noexcept { return mDefaultSlabBytes; }
+    [[nodiscard]] size_t SlabCount() const noexcept { return mSlabs.size(); }
+    [[nodiscard]] uint64_t LiveBytes() const noexcept { return mLiveBytes; }
+
+    uint32_t AddSlab(uint32_t slabBytes = 0U) {
+        const uint32_t capacity = slabBytes != 0U ? slabBytes : mDefaultSlabBytes;
+        Slab slab;
+        slab.Capacity = capacity;
+        slab.Free.push_back({0U, capacity});
+        mSlabs.push_back(std::move(slab));
+        return static_cast<uint32_t>(mSlabs.size() - 1U);
+    }
+
+    [[nodiscard]] SlabAllocation TryAllocate(uint32_t size, uint32_t alignment) {
+        if (size == 0U) {
+            return {};
+        }
+        alignment = std::max<uint32_t>(alignment, 1U);
+        for (uint32_t slabIndex = 0U; slabIndex < mSlabs.size(); ++slabIndex) {
+            auto& freeList = mSlabs[slabIndex].Free;
+            for (size_t i = 0U; i < freeList.size(); ++i) {
+                const Range range = freeList[i];
+                const uint64_t aligned =
+                    (static_cast<uint64_t>(range.Offset) + alignment - 1U) / alignment * alignment;
+                const uint64_t end = static_cast<uint64_t>(range.Offset) + range.Size;
+                if (aligned + size > end) {
+                    continue;
+                }
+                const uint32_t headPad = static_cast<uint32_t>(aligned - range.Offset);
+                const uint32_t tailRem = static_cast<uint32_t>(end - (aligned + size));
+                if (headPad != 0U && tailRem != 0U) {
+                    freeList[i] = {range.Offset, headPad};
+                    freeList.insert(freeList.begin() + static_cast<std::ptrdiff_t>(i + 1U),
+                                    {static_cast<uint32_t>(aligned + size), tailRem});
+                } else if (headPad != 0U) {
+                    freeList[i] = {range.Offset, headPad};
+                } else if (tailRem != 0U) {
+                    freeList[i] = {static_cast<uint32_t>(aligned + size), tailRem};
+                } else {
+                    freeList.erase(freeList.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+                mLiveBytes += size;
+                return {slabIndex, static_cast<uint32_t>(aligned), size};
+            }
+        }
+        return {};
+    }
+
+    void Free(SlabAllocation alloc) {
+        if (!alloc.Valid() || alloc.SlabIndex >= mSlabs.size()) {
+            return;
+        }
+        mLiveBytes -= std::min<uint64_t>(mLiveBytes, alloc.Size);
+        auto& freeList = mSlabs[alloc.SlabIndex].Free;
+        const auto pos = std::lower_bound(
+            freeList.begin(), freeList.end(), alloc.Offset,
+            [](const Range& r, uint32_t offset) { return r.Offset < offset; });
+        auto inserted = freeList.insert(pos, {alloc.Offset, alloc.Size});
+        if (inserted != freeList.begin()) {
+            auto prev = inserted - 1;
+            if (prev->Offset + prev->Size == inserted->Offset) {
+                prev->Size += inserted->Size;
+                inserted = freeList.erase(inserted) - 1;
+            }
+        }
+        if (inserted + 1 != freeList.end()) {
+            auto next = inserted + 1;
+            if (inserted->Offset + inserted->Size == next->Offset) {
+                inserted->Size += next->Size;
+                freeList.erase(next);
+            }
+        }
+    }
+
+    void Clear() noexcept {
+        mSlabs.clear();
+        mLiveBytes = 0U;
+    }
+
+  private:
+    struct Slab {
+        uint32_t Capacity = 0;
+        std::vector<Range> Free;
+    };
+    uint32_t mDefaultSlabBytes = 16U << 20;
+    std::vector<Slab> mSlabs;
+    uint64_t mLiveBytes = 0U;
+};
+
 // ---- vertices -------------------------------------------------------------
 
 constexpr uint32_t kPicaVertexAttributeCount = 16U;
@@ -262,6 +378,10 @@ struct PicaVertexPlan {
     std::array<bool, kPicaVertexAttributeCount> BindingPerInstance{};
     uint16_t BindingMask = 0;
     uint16_t AttributeMask = 0;
+    // Compact constant-attribute slot right after the highest active binding
+    // so RecordPicaDraw binds ActiveBufferCount (typically 2-3) instead of 16.
+    uint8_t CompactConstantBinding = 0;
+    uint8_t ActiveBufferCount = 1;
     uint32_t StreamBytes = 0;
     const char* Error = nullptr;
 };
@@ -322,6 +442,13 @@ struct PicaVertexPlan {
         slot.Offset = attribute.ByteOffset;
         plan.AttributeMask |= static_cast<uint16_t>(1U << attribute.Location);
     }
+    const uint32_t nextBinding = plan.BindingMask == 0U
+                                     ? 0U
+                                     : (32U - static_cast<uint32_t>(std::countl_zero(uint32_t{plan.BindingMask})));
+    plan.CompactConstantBinding = static_cast<uint8_t>(std::min<uint32_t>(nextBinding, kPicaConstantVertexBinding));
+    const bool allAttributesPresent = (plan.AttributeMask & 0xFFFFU) == 0xFFFFU;
+    plan.ActiveBufferCount = static_cast<uint8_t>(
+        allAttributesPresent ? std::max<uint32_t>(nextBinding, 1U) : (uint32_t{plan.CompactConstantBinding} + 1U));
     return true;
 }
 
