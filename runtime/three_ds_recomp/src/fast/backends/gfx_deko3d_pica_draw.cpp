@@ -458,7 +458,12 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
     // GPU lean of the GL backend: a draw that can change no buffer is not
     // issued (blend/logic op are only "plain" when they change nothing too,
     // so only the masks decide here).
-    const uint8_t colorMask = static_cast<uint8_t>(draw.ColorWriteMask & 0xFU);
+    // The logic op NOOP leaves the colour buffer as it is (depth and stencil
+    // only: SM3DL's shadow volumes): drawn with the colour mask off and no
+    // raster op.
+    const bool logicNoOp =
+        !draw.Blend.Enabled && draw.LogicOperation == Renderer3ds::PicaLogicOperation::NoOp;
+    const uint8_t colorMask = logicNoOp ? uint8_t{0} : static_cast<uint8_t>(draw.ColorWriteMask & 0xFU);
     const bool stencilWrites = draw.Stencil.Enabled && draw.Stencil.WriteMask != 0U &&
                                !(draw.Stencil.Fail == Renderer3ds::PicaStencilAction::Keep &&
                                  draw.Stencil.DepthFail == Renderer3ds::PicaStencilAction::Keep &&
@@ -541,7 +546,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         dkCmdBufBindBlendState(cmd, 0, &blend);
         dkCmdBufSetBlendConst(cmd, draw.Blend.ConstantColor[0], draw.Blend.ConstantColor[1],
                               draw.Blend.ConstantColor[2], draw.Blend.ConstantColor[3]);
-    } else {
+    } else if (!logicNoOp) {
         colorState.logicOp = static_cast<DkLogicOp>(DekoLogicOp(draw.LogicOperation));
     }
     dkCmdBufBindColorState(cmd, &colorState);

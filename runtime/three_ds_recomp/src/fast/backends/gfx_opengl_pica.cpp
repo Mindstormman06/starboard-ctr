@@ -4159,7 +4159,15 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         const auto outputMerger = PicaGlGpuLean::ResolveOutputMerger(
             blendState, mNativePica->GpuLean);
         uint32_t perfBits = 0U;
-        if (shadowProducer) {
+        // The logic op NOOP leaves the colour buffer as it is (the PICA way
+        // to draw depth and stencil only: SM3DL's shadow volumes). Drawn
+        // with the colour mask instead of the raster op: the same pixels,
+        // and nothing depends on the driver's logic op (Eden drew the
+        // volumes as black boxes).
+        const bool logicNoOp =
+            !draw.Blend.Enabled &&
+            draw.LogicOperation == GfxNativePicaLogicOperation::NoOp;
+        if (shadowProducer || logicNoOp) {
             toggle(gl.Blend, GL_BLEND, false);
             toggle(gl.ColorLogicOp, GL_COLOR_LOGIC_OP, false);
             setColorMask(0U);
