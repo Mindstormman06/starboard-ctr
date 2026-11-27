@@ -87,6 +87,20 @@ struct PicaSamplerKeyHash {
     return key;
 }
 
+// Custom texture-pack replacements upload a single level; upscaled HD sheets
+// (such as 4x UI icons/fonts drawn at 3x handheld or 4.5x docked) promote
+// Nearest to Linear so non-integer scaling does not skip texels.
+[[nodiscard]] constexpr PicaSamplerKey MakePicaReplacementSamplerKey(const Renderer3ds::PicaTextureView& texture,
+                                                                     uint32_t replacementWidth,
+                                                                     uint32_t replacementHeight) noexcept {
+    PicaSamplerKey key = MakePicaSamplerKey(texture, 1U);
+    if (replacementWidth > texture.Width || replacementHeight > texture.Height) {
+        key.MinLinear = true;
+        key.MagLinear = true;
+    }
+    return key;
+}
+
 // ---- textures -------------------------------------------------------------
 
 // Same identity as the GL backend's PicaGlTextureKey: content, placement,

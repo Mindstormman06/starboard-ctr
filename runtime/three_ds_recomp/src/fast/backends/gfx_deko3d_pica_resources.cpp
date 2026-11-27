@@ -573,7 +573,7 @@ DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView&
     }
     std::memcpy(staging.Cpu, rgba->data(), bytes);
     UploadLevel(texture, 0U, replacement.Width, replacement.Height, staging.Gpu);
-    texture.SamplerSlot = SamplerSlot(MakePicaSamplerKey(view, 1U));
+    texture.SamplerSlot = SamplerSlot(MakePicaReplacementSamplerKey(view, replacement.Width, replacement.Height));
     DkImageView imageView;
     dkImageViewDefaults(&imageView, &texture.Image);
     DkImageDescriptor descriptor;
