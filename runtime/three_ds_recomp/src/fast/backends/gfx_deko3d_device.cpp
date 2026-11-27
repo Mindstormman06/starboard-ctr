@@ -302,10 +302,18 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     dkSwapchainSetSwapInterval(mSwapchain, 1);
     Log("deko3d: swapchain of %u images", mSwapchainCount);
 
-    // One queue; zcull off (it lost tiles of decals in Aurora's renderer).
+    // One queue; zcull off by default (it lost tiles of decals in Aurora's
+    // renderer; config/deko3d_zcull opts in on console).
+    bool enableZcull = false;
+    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_zcull", "rb")) {
+        const int first = std::fgetc(file);
+        std::fclose(file);
+        enableZcull = first != '0';
+    }
     DkQueueMaker queueMaker;
     dkQueueMakerDefaults(&queueMaker, mDevice);
-    queueMaker.flags = DkQueueFlags_Graphics | DkQueueFlags_MediumPrio | DkQueueFlags_DisableZcull;
+    queueMaker.flags = DkQueueFlags_Graphics | DkQueueFlags_MediumPrio |
+                       (enableZcull ? 0U : static_cast<uint32_t>(DkQueueFlags_DisableZcull));
     queueMaker.commandMemorySize = 1U << 20;
     queueMaker.flushThreshold = 128U << 10;
     // Shaders that spill need more than the default 2 KiB per warp
@@ -367,8 +375,86 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     }
     gPerfSyncCheck.store(mSyncCheck, std::memory_order_relaxed);
     gPerfLive.store(true, std::memory_order_release);
-    Log("deko3d: ready (window image %u KiB x %u, %u frames in flight)", imageSize >> 10, mSwapchainCount,
-        kFramesInFlight);
+    Log("deko3d: ready (window image %u KiB x %u, %u frames in flight, zcull %s)", imageSize >> 10, mSwapchainCount,
+        kFramesInFlight, enableZcull ? "on" : "off");
+    return true;
+}
+
+bool Device::Resize(uint32_t width, uint32_t height, std::string* error) {
+    if (mDevice == nullptr || width == 0U || height == 0U) {
+        return false;
+    }
+    if (mWidth == width && mHeight == height) {
+        return true;
+    }
+    if (mFrameOpen) {
+        Submit();
+        mFrameOpen = false;
+    }
+    StopPresentThread();
+    WaitIdle();
+    if (mReadback != nullptr) {
+        dkMemBlockDestroy(mReadback);
+        mReadback = nullptr;
+    }
+    DestroyMailbox();
+    if (mSwapchain != nullptr) {
+        dkSwapchainDestroy(mSwapchain);
+        mSwapchain = nullptr;
+    }
+    if (mSwapchainMemory != nullptr) {
+        dkMemBlockDestroy(mSwapchainMemory);
+        mSwapchainMemory = nullptr;
+    }
+    mWidth = width;
+    mHeight = height;
+    mWindowSlot = -1;
+    nwindowSetDimensions(nwindowGetDefault(), width, height);
+
+    DkImageLayoutMaker layoutMaker;
+    dkImageLayoutMakerDefaults(&layoutMaker, mDevice);
+    layoutMaker.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent;
+    if (!mPresentThreaded) {
+        layoutMaker.flags |= DkImageFlags_HwCompression;
+    }
+    if (mMailbox) {
+        layoutMaker.flags |= DkImageFlags_Usage2DEngine;
+    }
+    layoutMaker.format = DkImageFormat_RGBA8_Unorm;
+    layoutMaker.dimensions[0] = width;
+    layoutMaker.dimensions[1] = height;
+    DkImageLayout layout;
+    dkImageLayoutInitialize(&layout, &layoutMaker);
+    const uint32_t imageAlignment = dkImageLayoutGetAlignment(&layout);
+    const uint32_t imageSize = AlignUp(static_cast<uint32_t>(dkImageLayoutGetSize(&layout)), imageAlignment);
+    mSwapchainMemory = MakeBlock(imageSize * mSwapchainCount, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image,
+                                 "window images");
+    if (mSwapchainMemory == nullptr) {
+        if (error != nullptr) *error = "deko3d: resize window image memory";
+        return false;
+    }
+    std::array<const DkImage*, kMaxSwapchainImages> images{};
+    for (uint32_t index = 0; index < mSwapchainCount; ++index) {
+        dkImageInitialize(&mSwapchainImages[index], &layout, mSwapchainMemory, index * imageSize);
+        dkImageViewDefaults(&mSwapchainViews[index], &mSwapchainImages[index]);
+        images[index] = &mSwapchainImages[index];
+    }
+    DkSwapchainMaker swapchainMaker;
+    dkSwapchainMakerDefaults(&swapchainMaker, mDevice, nwindowGetDefault(), images.data(), mSwapchainCount);
+    mSwapchain = dkSwapchainCreate(&swapchainMaker);
+    if (mSwapchain == nullptr) {
+        if (error != nullptr) *error = "deko3d: resize dkSwapchainCreate";
+        return false;
+    }
+    dkSwapchainSetSwapInterval(mSwapchain, 1);
+    if (mMailbox && !CreateMailbox(layoutMaker)) {
+        if (error != nullptr) *error = "deko3d: resize mailbox";
+        return false;
+    }
+    if (mPresentThreaded) {
+        StartPresentThread();
+    }
+    Log("deko3d: resized window to %ux%u", width, height);
     return true;
 }
 
@@ -712,6 +798,10 @@ void Device::StopPresentThread() noexcept {
 }
 
 void Device::PresentLoop() {
+    // __wrap_pthread_create places unnamed std::threads at service priority
+    // (0x3B) on cores 1|2, where Render (0x2D) and PicaPlan (0x2E) starve them.
+    // 0x2C wakes immediately once per frame to run nwindowQueueBuffer and sleeps.
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2C);
     std::unique_lock<std::mutex> lock(mPresentMutex);
     for (;;) {
         mPresentReady.wait(lock, [this] { return mPresentPending || mPresentStop; });
@@ -760,6 +850,13 @@ void Device::QueuePresent(int windowSlot) {
 bool Device::CreateMailbox(const DkImageLayoutMaker& windowLayout) {
     DkImageLayoutMaker maker = windowLayout;
     maker.flags = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
+    if (std::FILE* comp = std::fopen("sdmc:/switch/sm3dl/config/deko3d_fb_compression", "rb")) {
+        const int first = std::fgetc(comp);
+        std::fclose(comp);
+        if (first != '0') {
+            maker.flags |= DkImageFlags_HwCompression;
+        }
+    }
     DkImageLayout layout;
     dkImageLayoutInitialize(&layout, &maker);
     const uint32_t alignment = dkImageLayoutGetAlignment(&layout);
@@ -860,6 +957,7 @@ void Device::QueueMailbox() {
 // Present thread: dequeue, copy the newest frame, queue. nwindow is used by
 // this thread alone (it lends one image at a time).
 void Device::MailboxLoop() {
+    svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2C);
     std::unique_lock<std::mutex> lock(mPresentMutex);
     for (;;) {
         mPresentReady.wait(lock, [this] { return mMailboxPending >= 0 || mPresentStop; });

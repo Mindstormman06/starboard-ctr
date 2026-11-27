@@ -179,6 +179,15 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto flip = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_flip_y")) {
         mFlipY = flip->empty() || (*flip)[0] != '0';
     }
+    if (const auto dock = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_dynamic_dock")) {
+        mDynamicDock = dock->empty() || (*dock)[0] != '0';
+    }
+    if (const auto leanBar = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_lean_barriers")) {
+        mLeanBarriers = leanBar->empty() || (*leanBar)[0] != '0';
+    }
+    if (const auto blitBar = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_blit_barrier")) {
+        mBlitBarrier = blitBar->empty() || (*blitBar)[0] != '0';
+    }
     if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_barrier")) {
         mImageBarrierMode = DkBarrier_None;
         mImageBarrierFlags = 0U;
@@ -220,13 +229,25 @@ void GfxRenderingAPIDeko3d::BindPicaTarget(PicaTarget& target) {
 void GfxRenderingAPIDeko3d::FlushPicaInvalidations() {
     uint32_t flags = 0U;
     DkBarrier mode = DkBarrier_None;
-    if (mResources.TakeInvalidate()) {
-        // New images were written by copies (or descriptors changed) since
-        // the last draw: wait for them, then drop stale cached lines. Once
-        // per frame at least (BeginFrame), which also covers the uniform
-        // cache over the reused stream memory.
-        mode = mImageBarrierMode;
-        flags |= mImageBarrierFlags;
+    const bool beginFrame = mResources.TakeBeginFrameInvalidate();
+    const bool descWritten = mResources.TakeDescriptorWritten();
+    const bool imageUploaded = mResources.TakeImageUploaded();
+    if (!mLeanBarriers) {
+        if (beginFrame || descWritten || imageUploaded) {
+            mode = mImageBarrierMode;
+            flags |= mImageBarrierFlags;
+        }
+    } else {
+        if (beginFrame) {
+            flags |= DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_Shader;
+        }
+        if (descWritten) {
+            flags |= DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors;
+        }
+        if (imageUploaded) {
+            mode = mImageBarrierMode;
+            flags |= mImageBarrierFlags;
+        }
     }
     if (mShaders.TakeCodeWritten()) {
         flags |= DkInvalidateFlags_Shader;
@@ -240,10 +261,14 @@ void GfxRenderingAPIDeko3d::FlushPicaInvalidations() {
 
 void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fill, const PicaTargetKey& key,
                                           PicaTarget& target, PicaFillCoverage coverage) {
+    if (coverage.Color) {
+        mTargets.ApplyDynamicScaleAtColorClear(key, target);
+    }
     BindPicaTarget(target);
     DkCmdBuf cmd = mDevice.Cmd();
     const DkScissor scissor = {0, 0, target.Extent.Width, target.Extent.Height};
     dkCmdBufSetScissors(cmd, 0, &scissor, 1);
+    mDrawState.ScissorValid = false;
     if (coverage.Color) {
         const auto color = DecodePicaClearColor(fill, key.ColorFormat);
         dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, color[0], color[1], color[2], color[3]);
@@ -393,6 +418,7 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
     PicaTarget* target = mTargets.Get(key, &created);
     if (created) {
         mBoundTarget = target;
+        mDrawState.ScissorValid = false;
     }
     if (target == nullptr) {
         ++mCounters.PicaDrawsSkipped;
@@ -400,6 +426,7 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
     }
     if (mTargets.ApplyDynamicScale(key, *target)) {
         mBoundTarget = target; // bound by the logical clear
+        mDrawState.ScissorValid = false;
     }
     ApplyPendingPicaFills(key, *target);
     if (draw.FragmentOperationMode == 3U) {
@@ -433,9 +460,11 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
     }
     if (targetRebound) {
         mBoundTarget = nullptr;
+        mDrawState.ScissorValid = false;
     }
     std::string why;
-    if (!mResources.Prepare(draw, mDrawResources, &why, hasCopiedTextures ? &copiedTextures : nullptr)) {
+    if (!mResources.Prepare(draw, mDrawResources, &why, hasCopiedTextures ? &copiedTextures : nullptr,
+                            mGeometryCacheEnabled, program.VertexUsedBytes, program.FragmentUsedBytes)) {
         if (mCounters.PicaDrawsRejected++ < 10U) {
             Deko3d::Log("draw rejected: %s", why.c_str());
         }
@@ -455,148 +484,20 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
 
 bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, const PicaProgram& program,
                                            const PicaTargetKey& key, PicaTarget& target) {
-    // GPU lean of the GL backend: a draw that can change no buffer is not
-    // issued (blend/logic op are only "plain" when they change nothing too,
-    // so only the masks decide here).
-    // The logic op NOOP leaves the colour buffer as it is (depth and stencil
-    // only: SM3DL's shadow volumes): drawn with the colour mask off and no
-    // raster op.
-    const bool logicNoOp =
-        !draw.Blend.Enabled && draw.LogicOperation == Renderer3ds::PicaLogicOperation::NoOp;
-    const uint8_t colorMask = logicNoOp ? uint8_t{0} : static_cast<uint8_t>(draw.ColorWriteMask & 0xFU);
+    // GPU lean of the GL backend: fold identity (One, Zero) and no-op
+    // ((Zero, One) / LogicOp::NoOp) output-merger states before issuing commands.
+    const PicaOutputMergerPlan merger = PlanPicaOutputMerger(draw.Blend, draw.LogicOperation, draw.ColorWriteMask);
     const bool stencilWrites = draw.Stencil.Enabled && draw.Stencil.WriteMask != 0U &&
                                !(draw.Stencil.Fail == Renderer3ds::PicaStencilAction::Keep &&
                                  draw.Stencil.DepthFail == Renderer3ds::PicaStencilAction::Keep &&
                                  draw.Stencil.Pass == Renderer3ds::PicaStencilAction::Keep);
-    if (colorMask == 0U && !draw.DepthWriteEnabled && !stencilWrites) {
+    if (merger.ColorMask == 0U && !draw.DepthWriteEnabled && !stencilWrites) {
         ++mCounters.PicaNoEffectSkipped;
         return false;
     }
 
-    DkCmdBuf cmd = mDevice.Cmd();
-    FlushPicaInvalidations();
-    mDevice.Checkpoint("draw.barrier");
-    BindPicaTarget(target);
-    mTargets.BumpTargetWrite(target);
-    mDevice.Checkpoint("draw.target");
-
-    const DkShader* shaders[] = {program.Vertex, program.Fragment};
-    dkCmdBufBindShaders(cmd, DkStageFlag_Vertex | DkStageFlag_Fragment, shaders, 2);
-    mDevice.Checkpoint("draw.shaders");
-    const PicaDrawResources& res = mDrawResources;
-    if (res.VertexUniforms != DK_GPU_ADDR_INVALID) {
-        dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, res.VertexUniforms, res.VertexUniformBytes);
-    }
-    if (res.FragmentUniforms != DK_GPU_ADDR_INVALID) {
-        dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 4, res.FragmentUniforms, res.FragmentUniformBytes);
-    }
-    dkCmdBufBindTextures(cmd, DkStage_Fragment, 1, res.Textures.data(), static_cast<uint32_t>(res.Textures.size()));
-    dkCmdBufBindTexture(cmd, DkStage_Fragment, 13, res.LightingLut);
-    mDevice.Checkpoint("draw.uniforms");
-
-    // Vertices: every binding in the draw's stream block, absent attributes
-    // on the constant (0, 0, 0, 1).
-    const PicaVertexPlan& plan = res.Vertices;
-    std::array<DkVtxAttribState, kPicaVertexAttributeCount> attributes{};
-    for (uint32_t location = 0U; location < kPicaVertexAttributeCount; ++location) {
-        const PicaAttributePlan& attribute = plan.Attributes[location];
-        DkVtxAttribState& state = attributes[location];
-        const bool present = (plan.AttributeMask & (1U << location)) != 0U;
-        state.bufferId = present ? attribute.Binding : kPicaConstantVertexBinding;
-        state.isFixed = 0;
-        state.offset = present ? attribute.Offset : 0U;
-        state.size = present ? AttributeSize(attribute.Kind, attribute.Components) : DkVtxAttribSize_4x32;
-        state.type = present ? AttributeType(attribute.Kind) : DkVtxAttribType_Float;
-        state.isBgra = 0;
-    }
-    std::array<DkVtxBufferState, kPicaVertexAttributeCount> buffers{};
-    std::array<DkBufExtents, kPicaVertexAttributeCount> extents{};
-    for (uint32_t binding = 0U; binding < kPicaVertexAttributeCount; ++binding) {
-        if (binding == kPicaConstantVertexBinding) {
-            // Per instance: every vertex of the (single) instance reads it.
-            buffers[binding] = {16U, 1U};
-            extents[binding] = {mResources.ConstantAttribute(), 16U};
-        } else if ((plan.BindingMask & (1U << binding)) != 0U && res.VertexStream != DK_GPU_ADDR_INVALID) {
-            buffers[binding] = {plan.BindingStride[binding], plan.BindingPerInstance[binding] ? 1U : 0U};
-            extents[binding] = {res.VertexStream + plan.BindingOffset[binding],
-                                plan.StreamBytes - plan.BindingOffset[binding]};
-        } else {
-            buffers[binding] = {16U, 0U};
-            extents[binding] = {mResources.ConstantAttribute(), 16U};
-        }
-    }
-    dkCmdBufBindVtxAttribState(cmd, attributes.data(), static_cast<uint32_t>(attributes.size()));
-    dkCmdBufBindVtxBufferState(cmd, buffers.data(), static_cast<uint32_t>(buffers.size()));
-    dkCmdBufBindVtxBuffers(cmd, 0, extents.data(), static_cast<uint32_t>(extents.size()));
-    mDevice.Checkpoint("draw.vertex");
-
-    // Output merger: blend, else the logic op (COPY = off).
-    DkColorState colorState;
-    dkColorStateDefaults(&colorState);
-    DkBlendState blend;
-    dkBlendStateDefaults(&blend);
-    if (draw.Blend.Enabled) {
-        dkColorStateSetBlendEnable(&colorState, 0, true);
-        blend.colorBlendOp = static_cast<DkBlendOp>(DekoBlendOp(draw.Blend.EquationRgb));
-        blend.alphaBlendOp = static_cast<DkBlendOp>(DekoBlendOp(draw.Blend.EquationAlpha));
-        blend.srcColorBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.SourceRgb));
-        blend.dstColorBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestRgb));
-        blend.srcAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.SourceAlpha));
-        blend.dstAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestAlpha));
-        dkCmdBufBindBlendState(cmd, 0, &blend);
-        dkCmdBufSetBlendConst(cmd, draw.Blend.ConstantColor[0], draw.Blend.ConstantColor[1],
-                              draw.Blend.ConstantColor[2], draw.Blend.ConstantColor[3]);
-    } else if (!logicNoOp) {
-        colorState.logicOp = static_cast<DkLogicOp>(DekoLogicOp(draw.LogicOperation));
-    }
-    dkCmdBufBindColorState(cmd, &colorState);
-    DkColorWriteState writeState;
-    dkColorWriteStateDefaults(&writeState);
-    dkColorWriteStateSetMask(&writeState, 0, colorMask);
-    dkCmdBufBindColorWriteState(cmd, &writeState);
-    mDevice.Checkpoint("draw.blend");
-
-    DkDepthStencilState depthStencil;
-    dkDepthStencilStateDefaults(&depthStencil);
-    depthStencil.depthTestEnable = draw.DepthTestEnabled || draw.DepthWriteEnabled;
-    depthStencil.depthWriteEnable = draw.DepthWriteEnabled;
-    depthStencil.depthCompareOp =
-        static_cast<DkCompareOp>(draw.DepthTestEnabled ? DekoCompareOp(draw.DepthCompare) : 8U);
-    depthStencil.stencilTestEnable = draw.Stencil.Enabled;
-    if (draw.Stencil.Enabled) {
-        const auto fail = static_cast<DkStencilOp>(DekoStencilOp(draw.Stencil.Fail));
-        const auto depthFail = static_cast<DkStencilOp>(DekoStencilOp(draw.Stencil.DepthFail));
-        const auto pass = static_cast<DkStencilOp>(DekoStencilOp(draw.Stencil.Pass));
-        const auto compare = static_cast<DkCompareOp>(DekoCompareOp(draw.Stencil.Compare));
-        depthStencil.stencilFrontFailOp = fail;
-        depthStencil.stencilFrontDepthFailOp = depthFail;
-        depthStencil.stencilFrontPassOp = pass;
-        depthStencil.stencilFrontCompareOp = compare;
-        depthStencil.stencilBackFailOp = fail;
-        depthStencil.stencilBackDepthFailOp = depthFail;
-        depthStencil.stencilBackPassOp = pass;
-        depthStencil.stencilBackCompareOp = compare;
-        dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, static_cast<uint8_t>(draw.Stencil.WriteMask),
-                           static_cast<uint8_t>(draw.Stencil.Reference),
-                           static_cast<uint8_t>(draw.Stencil.CompareMask));
-    }
-    dkCmdBufBindDepthStencilState(cmd, &depthStencil);
-
-    // Clip at near/far like the PICA (GL disables GL_DEPTH_CLAMP here).
-    DkRasterizerState rasterizer;
-    dkRasterizerStateDefaults(&rasterizer);
-    rasterizer.depthClampEnable = 0;
-    // p6 on the console (unflipped viewports): the sky dome was culled and the
-    // top scene, which OoT3D never clears, smeared. The flipped viewport
-    // mirrors the window-space winding, which is what fixes the culling;
-    // config/deko3d_cull_invert stays as the A/B switch.
-    const PicaCullPlan cull = PlanPicaCull(draw.CullMode, draw.FramebufferFlipped, mCullInvert);
-    rasterizer.cullMode = !cull.Enabled ? DkFace_None : (cull.CullFront ? DkFace_Front : DkFace_Back);
-    rasterizer.frontFace = cull.FrontCcw ? DkFrontFace_CCW : DkFrontFace_CW;
-    dkCmdBufBindRasterizerState(cmd, &rasterizer);
-    mDevice.Checkpoint("draw.raster");
-
-    // Viewport and scissor in host pixels of the target.
+    // Compute viewport and scissor up front so zero-area draws return before
+    // mutating bound GPU state.
     const float scale = target.Extent.Scale;
     PicaRect viewport;
     PicaRect scissor;
@@ -605,8 +506,6 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         scissor = PlanPicaScissor(draw.ScissorMode, draw.ScissorX1, draw.ScissorY1, draw.ScissorX2, draw.ScissorY2,
                                   scale, target.Extent.Width, target.Extent.Height);
     } else {
-        // Widescreen top target (GL: PicaGlTarget::Wide): the scene stretches
-        // over the widened axis, placed UI keeps a centred native canvas.
         const auto placement = ResolveWidescreenPlacement(draw, target.Extent.ScaleY / scale);
         Oot3d::GlWidescreenPresentedAxisInput axisInput;
         axisInput.ViewportY = draw.ViewportY;
@@ -637,26 +536,233 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         ++mCounters.PicaNoEffectSkipped;
         return false;
     }
-    ApplyDkViewport(cmd, static_cast<float>(viewport.X), static_cast<float>(viewport.Y),
-                    static_cast<float>(viewport.Width), static_cast<float>(viewport.Height));
     const DkScissor dkScissor = ToDkScissor(scissor, target.Extent.Width, target.Extent.Height);
     if (dkScissor.width == 0U || dkScissor.height == 0U) {
         ++mCounters.PicaNoEffectSkipped;
         return false;
     }
-    dkCmdBufSetScissors(cmd, 0, &dkScissor, 1);
+    const PicaDrawResources& res = mDrawResources;
+    const uint32_t indexSize = res.IndexIs16Bit ? 2U : 1U;
+    if (draw.Indexed && (res.IndexStream == DK_GPU_ADDR_INVALID || res.IndexBytes % indexSize != 0U)) {
+        if (mCounters.PicaDrawsRejected++ < 10U) {
+            Deko3d::Log("draw rejected: PICA indexed draw has no/partial indices");
+        }
+        return false;
+    }
+
+    DkCmdBuf cmd = mDevice.Cmd();
+    FlushPicaInvalidations();
+    mDevice.Checkpoint("draw.barrier");
+    BindPicaTarget(target);
+    if (merger.ColorMask != 0U) {
+        mTargets.BumpTargetWrite(target);
+    }
+    mDevice.Checkpoint("draw.target");
+
+    if (!mDrawState.ShadersValid || mDrawState.VertexShader != program.Vertex ||
+        mDrawState.FragmentShader != program.Fragment) {
+        const DkShader* shaders[] = {program.Vertex, program.Fragment};
+        dkCmdBufBindShaders(cmd, DkStageFlag_Vertex | DkStageFlag_Fragment, shaders, 2);
+        mDrawState.ShadersValid = true;
+        mDrawState.VertexShader = program.Vertex;
+        mDrawState.FragmentShader = program.Fragment;
+    }
+    mDevice.Checkpoint("draw.shaders");
+
+    if (res.VertexUniforms != DK_GPU_ADDR_INVALID &&
+        (!mDrawState.VertexUboValid || mDrawState.VertexUboGpu != res.VertexUniforms ||
+         mDrawState.VertexUboBytes != res.VertexUniformBytes)) {
+        dkCmdBufBindUniformBuffer(cmd, DkStage_Vertex, 0, res.VertexUniforms, res.VertexUniformBytes);
+        mDrawState.VertexUboValid = true;
+        mDrawState.VertexUboGpu = res.VertexUniforms;
+        mDrawState.VertexUboBytes = res.VertexUniformBytes;
+    }
+    if (res.FragmentUniforms != DK_GPU_ADDR_INVALID &&
+        (!mDrawState.FragmentUboValid || mDrawState.FragmentUboGpu != res.FragmentUniforms ||
+         mDrawState.FragmentUboBytes != res.FragmentUniformBytes)) {
+        dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 4, res.FragmentUniforms, res.FragmentUniformBytes);
+        mDrawState.FragmentUboValid = true;
+        mDrawState.FragmentUboGpu = res.FragmentUniforms;
+        mDrawState.FragmentUboBytes = res.FragmentUniformBytes;
+    }
+    if (!mDrawState.TexturesValid || mDrawState.Textures != res.Textures) {
+        dkCmdBufBindTextures(cmd, DkStage_Fragment, 1, res.Textures.data(), static_cast<uint32_t>(res.Textures.size()));
+        mDrawState.Textures = res.Textures;
+    }
+    if (!mDrawState.TexturesValid || mDrawState.LightingLut != res.LightingLut) {
+        dkCmdBufBindTexture(cmd, DkStage_Fragment, 13, res.LightingLut);
+        mDrawState.LightingLut = res.LightingLut;
+    }
+    mDrawState.TexturesValid = true;
+    mDevice.Checkpoint("draw.uniforms");
+
+    // Vertices: compact buffer slots [0 .. ActiveBufferCount), with absent
+    // attributes mapped to CompactConstantBinding instead of binding 16 slots.
+    const PicaVertexPlan& plan = res.Vertices;
+    const uint8_t constantSlot = plan.CompactConstantBinding;
+    const uint32_t bufferCount = std::clamp<uint32_t>(plan.ActiveBufferCount, 1U, kPicaVertexAttributeCount);
+    std::array<DkVtxAttribState, kPicaVertexAttributeCount> attributes{};
+    for (uint32_t location = 0U; location < kPicaVertexAttributeCount; ++location) {
+        const PicaAttributePlan& attribute = plan.Attributes[location];
+        DkVtxAttribState& state = attributes[location];
+        const bool present = (plan.AttributeMask & (1U << location)) != 0U;
+        state.bufferId = present ? attribute.Binding : constantSlot;
+        state.isFixed = 0;
+        state.offset = present ? attribute.Offset : 0U;
+        state.size = present ? AttributeSize(attribute.Kind, attribute.Components) : DkVtxAttribSize_4x32;
+        state.type = present ? AttributeType(attribute.Kind) : DkVtxAttribType_Float;
+        state.isBgra = 0;
+    }
+    std::array<DkVtxBufferState, kPicaVertexAttributeCount> buffers{};
+    std::array<DkBufExtents, kPicaVertexAttributeCount> extents{};
+    for (uint32_t binding = 0U; binding < bufferCount; ++binding) {
+        if (binding == constantSlot && (plan.BindingMask & (1U << binding)) == 0U) {
+            buffers[binding] = {16U, 1U};
+            extents[binding] = {mResources.ConstantAttribute(), 16U};
+        } else if ((plan.BindingMask & (1U << binding)) != 0U && res.VertexStream != DK_GPU_ADDR_INVALID) {
+            buffers[binding] = {plan.BindingStride[binding], plan.BindingPerInstance[binding] ? 1U : 0U};
+            extents[binding] = {res.VertexStream + plan.BindingOffset[binding],
+                                plan.StreamBytes - plan.BindingOffset[binding]};
+        } else {
+            buffers[binding] = {16U, 1U};
+            extents[binding] = {mResources.ConstantAttribute(), 16U};
+        }
+    }
+    if (!mDrawState.VertexInputValid || mDrawState.ActiveBufferCount != bufferCount ||
+        std::memcmp(mDrawState.Attribs.data(), attributes.data(), sizeof(attributes)) != 0 ||
+        std::memcmp(mDrawState.Buffers.data(), buffers.data(), bufferCount * sizeof(DkVtxBufferState)) != 0) {
+        dkCmdBufBindVtxAttribState(cmd, attributes.data(), static_cast<uint32_t>(attributes.size()));
+        dkCmdBufBindVtxBufferState(cmd, buffers.data(), bufferCount);
+        mDrawState.VertexInputValid = true;
+        mDrawState.Attribs = attributes;
+        mDrawState.Buffers = buffers;
+        mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
+    }
+    dkCmdBufBindVtxBuffers(cmd, 0, extents.data(), bufferCount);
+    mDevice.Checkpoint("draw.vertex");
+
+    // Output merger: blend, else the logic op (COPY = off).
+    DkBlendState blend{};
+    dkBlendStateDefaults(&blend);
+    if (merger.BlendEnable) {
+        blend.colorBlendOp = static_cast<DkBlendOp>(DekoBlendOp(draw.Blend.EquationRgb));
+        blend.alphaBlendOp = static_cast<DkBlendOp>(DekoBlendOp(draw.Blend.EquationAlpha));
+        blend.srcColorBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.SourceRgb));
+        blend.dstColorBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestRgb));
+        blend.srcAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.SourceAlpha));
+        blend.dstAlphaBlendFactor = static_cast<DkBlendFactor>(DekoBlendFactor(draw.Blend.DestAlpha));
+        if (!mDrawState.OutputMergerValid || !mDrawState.BlendEnable ||
+            std::memcmp(&mDrawState.Blend, &blend, sizeof(blend)) != 0) {
+            dkCmdBufBindBlendState(cmd, 0, &blend);
+            mDrawState.Blend = blend;
+        }
+        if (merger.UsesConstantColor &&
+            (!mDrawState.BlendConstValid ||
+             std::memcmp(mDrawState.BlendConst.data(), draw.Blend.ConstantColor,
+                         sizeof(draw.Blend.ConstantColor)) != 0)) {
+            dkCmdBufSetBlendConst(cmd, draw.Blend.ConstantColor[0], draw.Blend.ConstantColor[1],
+                                  draw.Blend.ConstantColor[2], draw.Blend.ConstantColor[3]);
+            mDrawState.BlendConstValid = true;
+            std::memcpy(mDrawState.BlendConst.data(), draw.Blend.ConstantColor,
+                        sizeof(draw.Blend.ConstantColor));
+        }
+    }
+    if (!mDrawState.OutputMergerValid || mDrawState.BlendEnable != merger.BlendEnable ||
+        mDrawState.LogicOp != merger.LogicOp) {
+        DkColorState colorState;
+        dkColorStateDefaults(&colorState);
+        if (merger.BlendEnable) {
+            dkColorStateSetBlendEnable(&colorState, 0, true);
+        } else {
+            colorState.logicOp = static_cast<DkLogicOp>(merger.LogicOp);
+        }
+        dkCmdBufBindColorState(cmd, &colorState);
+        mDrawState.BlendEnable = merger.BlendEnable;
+        mDrawState.LogicOp = merger.LogicOp;
+    }
+    if (!mDrawState.OutputMergerValid || mDrawState.ColorMask != merger.ColorMask) {
+        DkColorWriteState writeState;
+        dkColorWriteStateDefaults(&writeState);
+        dkColorWriteStateSetMask(&writeState, 0, merger.ColorMask);
+        dkCmdBufBindColorWriteState(cmd, &writeState);
+        mDrawState.ColorMask = merger.ColorMask;
+    }
+    mDrawState.OutputMergerValid = true;
+    mDevice.Checkpoint("draw.blend");
+
+    DkDepthStencilState depthStencil;
+    dkDepthStencilStateDefaults(&depthStencil);
+    depthStencil.depthTestEnable = draw.DepthTestEnabled || draw.DepthWriteEnabled;
+    depthStencil.depthWriteEnable = draw.DepthWriteEnabled;
+    depthStencil.depthCompareOp =
+        static_cast<DkCompareOp>(draw.DepthTestEnabled ? DekoCompareOp(draw.DepthCompare) : 8U);
+    depthStencil.stencilTestEnable = draw.Stencil.Enabled;
+    if (draw.Stencil.Enabled) {
+        const auto fail = static_cast<DkStencilOp>(DekoStencilOp(draw.Stencil.Fail));
+        const auto depthFail = static_cast<DkStencilOp>(DekoStencilOp(draw.Stencil.DepthFail));
+        const auto pass = static_cast<DkStencilOp>(DekoStencilOp(draw.Stencil.Pass));
+        const auto compare = static_cast<DkCompareOp>(DekoCompareOp(draw.Stencil.Compare));
+        depthStencil.stencilFrontFailOp = fail;
+        depthStencil.stencilFrontDepthFailOp = depthFail;
+        depthStencil.stencilFrontPassOp = pass;
+        depthStencil.stencilFrontCompareOp = compare;
+        depthStencil.stencilBackFailOp = fail;
+        depthStencil.stencilBackDepthFailOp = depthFail;
+        depthStencil.stencilBackPassOp = pass;
+        depthStencil.stencilBackCompareOp = compare;
+        const auto wm = static_cast<uint8_t>(draw.Stencil.WriteMask);
+        const auto ref = static_cast<uint8_t>(draw.Stencil.Reference);
+        const auto cm = static_cast<uint8_t>(draw.Stencil.CompareMask);
+        if (!mDrawState.StencilDynamicValid || mDrawState.StencilWriteMask != wm || mDrawState.StencilRef != ref ||
+            mDrawState.StencilCompareMask != cm) {
+            dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, wm, ref, cm);
+            mDrawState.StencilDynamicValid = true;
+            mDrawState.StencilWriteMask = wm;
+            mDrawState.StencilRef = ref;
+            mDrawState.StencilCompareMask = cm;
+        }
+    }
+    if (!mDrawState.DepthStencilValid ||
+        std::memcmp(&mDrawState.DepthStencil, &depthStencil, sizeof(depthStencil)) != 0) {
+        dkCmdBufBindDepthStencilState(cmd, &depthStencil);
+        mDrawState.DepthStencilValid = true;
+        mDrawState.DepthStencil = depthStencil;
+    }
+
+    // Clip at near/far like the PICA (GL disables GL_DEPTH_CLAMP here).
+    const PicaCullPlan cull = PlanPicaCull(draw.CullMode, draw.FramebufferFlipped, mCullInvert);
+    const DkFace dkCull = !cull.Enabled ? DkFace_None : (cull.CullFront ? DkFace_Front : DkFace_Back);
+    const DkFrontFace dkFront = cull.FrontCcw ? DkFrontFace_CCW : DkFrontFace_CW;
+    if (!mDrawState.RasterValid || mDrawState.CullMode != dkCull || mDrawState.FrontFace != dkFront) {
+        DkRasterizerState rasterizer;
+        dkRasterizerStateDefaults(&rasterizer);
+        rasterizer.depthClampEnable = 0;
+        rasterizer.cullMode = dkCull;
+        rasterizer.frontFace = dkFront;
+        dkCmdBufBindRasterizerState(cmd, &rasterizer);
+        mDrawState.RasterValid = true;
+        mDrawState.CullMode = dkCull;
+        mDrawState.FrontFace = dkFront;
+    }
+    mDevice.Checkpoint("draw.raster");
+
+    if (!mDrawState.ViewportValid || !(mDrawState.Viewport == viewport)) {
+        ApplyDkViewport(cmd, static_cast<float>(viewport.X), static_cast<float>(viewport.Y),
+                        static_cast<float>(viewport.Width), static_cast<float>(viewport.Height));
+        mDrawState.ViewportValid = true;
+        mDrawState.Viewport = viewport;
+    }
+    if (!mDrawState.ScissorValid || mDrawState.Scissor.x != dkScissor.x || mDrawState.Scissor.y != dkScissor.y ||
+        mDrawState.Scissor.width != dkScissor.width || mDrawState.Scissor.height != dkScissor.height) {
+        dkCmdBufSetScissors(cmd, 0, &dkScissor, 1);
+        mDrawState.ScissorValid = true;
+        mDrawState.Scissor = dkScissor;
+    }
     mDevice.Checkpoint("draw.viewport");
 
     const auto primitive = static_cast<DkPrimitive>(DekoPrimitive(draw.Topology));
     if (draw.Indexed) {
-        const uint32_t indexSize = draw.IndicesAre16Bit ? 2U : 1U;
-        if (res.IndexStream == DK_GPU_ADDR_INVALID || res.IndexBytes % indexSize != 0U) {
-            if (mCounters.PicaDrawsRejected++ < 10U) {
-                Deko3d::Log("draw rejected: PICA indexed draw has no/partial indices");
-            }
-            return false;
-        }
-        dkCmdBufBindIdxBuffer(cmd, draw.IndicesAre16Bit ? DkIdxFormat_Uint16 : DkIdxFormat_Uint8, res.IndexStream);
+        dkCmdBufBindIdxBuffer(cmd, res.IndexIs16Bit ? DkIdxFormat_Uint16 : DkIdxFormat_Uint8, res.IndexStream);
         dkCmdBufDrawIndexed(cmd, primitive, res.IndexBytes / indexSize, 1, 0, draw.BaseVertex, 0);
     } else {
         dkCmdBufDraw(cmd, primitive, draw.VertexCount, 1, 0, 0);
@@ -783,10 +889,9 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDisplayTransfer(const GfxNativePicaDisplay
         // A presentation re-submits the transfer its sample already ran.
         ++mCounters.PicaTransfersRepeated;
     } else {
-        // The source's fragments must be in memory before the 2D engine
-        // reads them; the copy must land before the scanout samples it and
-        // before later draws write the source again.
-        dkCmdBufBarrier(cmd, DkBarrier_Full, 0);
+        if (mBlitBarrier) {
+            dkCmdBufBarrier(cmd, DkBarrier_Fragments, 0);
+        }
         const DkImageRect sourceRect = {0, 0, 0, plan.SourceWidth, plan.SourceHeight, 1};
         const DkImageRect destRect = {0, 0, 0, plan.ContentWidth, plan.ContentHeight, 1};
         dkCmdBufBlitImage(cmd, &source->ColorView, &sourceRect, &display->View, &destRect,
@@ -901,6 +1006,9 @@ void GfxRenderingAPIDeko3d::DrawPicaScanout(const GfxNativePicaDisplayTransferVi
     dkCmdBufBindVtxAttribState(cmd, nullptr, 0);
     dkCmdBufBindVtxBufferState(cmd, nullptr, 0);
     dkCmdBufDraw(cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
+    const bool swizzleSet = mDrawState.ViewportSwizzleSet;
+    mDrawState.Reset();
+    mDrawState.ViewportSwizzleSet = swizzleSet;
     ++mCounters.PicaScanouts;
 }
 
@@ -928,6 +1036,7 @@ bool GfxRenderingAPIDeko3d::ClearPicaRenderTarget(uint64_t renderTargetNamespace
         DkCmdBuf cmd = mDevice.Cmd();
         const DkScissor scissor = {0, 0, target.Extent.Width, target.Extent.Height};
         dkCmdBufSetScissors(cmd, 0, &scissor, 1);
+        mDrawState.ScissorValid = false;
         dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0F, 0.0F, 0.0F, 0.0F);
         dkCmdBufClearDepthStencil(cmd, true, 1.0F, 0xFF, 0);
         mTargets.BumpTargetWrite(target);
@@ -985,9 +1094,24 @@ bool GfxRenderingAPIDeko3d::ResetPicaState(std::string*) {
     }
     mDevice.WaitIdle();
     mTargets.Reset();
+    mResources.ClearGeometryCache();
     mPendingFills.clear();
     mBoundTarget = nullptr;
+    mDrawState.Reset();
     return true;
+}
+
+float GfxRenderingAPIDeko3d::PicaNamespaceResolutionScale(uint64_t targetNamespace) const noexcept {
+    return mTargets.NamespaceScale(targetNamespace);
+}
+
+bool GfxRenderingAPIDeko3d::SetPicaNamespaceResolutionScale(uint64_t targetNamespace, float scale) {
+    if (!mDeviceReady) {
+        return false;
+    }
+    EnsureFrame();
+    mBoundTarget = nullptr;
+    return mTargets.SetNamespaceScale(targetNamespace, scale);
 }
 
 } // namespace Fast

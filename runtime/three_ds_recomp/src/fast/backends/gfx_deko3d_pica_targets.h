@@ -61,7 +61,7 @@ struct PicaDisplayCopy {
 };
 
 struct PicaDisplay {
-    DkMemBlock Memory = nullptr;
+    PicaResources::ImageSlabBlock Allocation;
     DkImage Image{};
     DkImageView View{};
     uint32_t ImageSlot = 0;
@@ -116,6 +116,10 @@ class PicaTargets {
     // requested scale and clears the colour (what the frame leaves undrawn is
     // black, not pixels at the other scale). True when the extent changed.
     bool ApplyDynamicScale(const PicaTargetKey& key, PicaTarget& target);
+    void ApplyDynamicScaleAtColorClear(const PicaTargetKey& key, PicaTarget& target);
+    [[nodiscard]] float NamespaceScale(uint64_t targetNamespace) const noexcept;
+    bool SetNamespaceScale(uint64_t targetNamespace, float scale);
+    void ReconfigureScale(float scale, float widescreenFactor);
 
     PicaDisplay* GetDisplay(uint64_t targetNamespace, uint32_t outputAddress, uint32_t width, uint32_t height,
                             uint32_t allocWidth, uint32_t allocHeight);
@@ -131,23 +135,25 @@ class PicaTargets {
 
     [[nodiscard]] float Scale() const noexcept { return mScale; }
     [[nodiscard]] float WidescreenFactor() const noexcept { return mWidescreenFactor; }
+    [[nodiscard]] size_t LiveTargets() const noexcept { return mTargets.size(); }
+    [[nodiscard]] size_t LiveDisplays() const noexcept { return mDisplays.size(); }
     [[nodiscard]] const PicaTargetStats& Stats() const noexcept { return mStats; }
 
   private:
     struct Retired {
-        DkMemBlock Memory = nullptr;
+        PicaResources::ImageSlabBlock Allocation;
         uint32_t ImageSlot = 0;
         uint64_t Frame = 0;
     };
     struct PicaCopySurface {
-        DkMemBlock Memory = nullptr;
+        PicaResources::ImageSlabBlock Allocation;
         DkImage Image{};
         DkImageView View{};
         uint32_t ImageSlot = PicaResources::kMaxImages;
         PicaRawCopy::CopySurfaceMeta Meta;
     };
     struct PicaDerivedCopy {
-        DkMemBlock Memory = nullptr;
+        PicaResources::ImageSlabBlock Allocation;
         DkImage Image{};
         DkImageView View{};
         uint32_t ImageSlot = PicaResources::kMaxImages;
@@ -159,8 +165,11 @@ class PicaTargets {
 
     Device* mDevice = nullptr;
     PicaResources* mResources = nullptr;
+    uint32_t mRenderFlags = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
+    bool mBlitBarrier = false;
     float mScale = 1.0F;
     float mWidescreenFactor = 1.0F;
+    std::unordered_map<uint64_t, float> mNamespaceScales;
     uint64_t mNextId = 1;
     uint64_t mNextWriteSerial = 1;
     uint64_t mNextCopyIdentity = 1;

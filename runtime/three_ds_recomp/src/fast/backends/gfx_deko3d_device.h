@@ -98,6 +98,7 @@ class Device {
     ~Device();
 
     bool Create(uint32_t width, uint32_t height, std::string* error);
+    bool Resize(uint32_t width, uint32_t height, std::string* error = nullptr);
     void Destroy() noexcept;
     [[nodiscard]] bool Valid() const noexcept { return mDevice != nullptr; }
 

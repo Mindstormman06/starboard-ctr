@@ -4,6 +4,7 @@
 
 #include "fast/oot3d/pica_texture_predecode.h"
 #include "gfx_opengl_pica_residency.h"
+#include "gfx_opengl_pica_uniform_trim.h"
 
 #include <algorithm>
 #include <cstring>
@@ -132,9 +133,45 @@ bool PicaResources::Init(Device& device) {
         mTexturePack = true;
         Log("resources: texture pack from %s", configuration.LoadDirectory.string().c_str());
     }
-    Log("resources: %u image / %u sampler descriptors, texture budget %llu MiB", kMaxImages, kMaxSamplers,
-        static_cast<unsigned long long>(mBudgetBytes >> 20));
+    if (std::ifstream trim("sdmc:/switch/sm3dl/config/gl_uniform_trim"); trim) {
+        std::string line;
+        if (std::getline(trim, line) && !line.empty() && line[0] == '0') {
+            mUniformTrim = false;
+        }
+    }
+    if (std::FILE* aniso = std::fopen("sdmc:/switch/sm3dl/config/deko3d_aniso", "rb")) {
+        const int first = std::fgetc(aniso);
+        std::fclose(aniso);
+        mAnisotropic = first != '0';
+    }
+    Log("resources: %u image / %u sampler descriptors, texture budget %llu MiB, uniform trim %d, aniso %s",
+        kMaxImages, kMaxSamplers, static_cast<unsigned long long>(mBudgetBytes >> 20), mUniformTrim ? 1 : 0,
+        mAnisotropic ? "4x" : "off");
     return true;
+}
+
+void PicaResources::ClearGeometryCache() noexcept {
+    for (auto& [id, entry] : mGeometryGpu) {
+        if (entry.DedicatedMemory != nullptr) {
+            dkMemBlockDestroy(entry.DedicatedMemory);
+        }
+    }
+    for (const RetiredGeometry& retired : mRetiredGeometry) {
+        if (retired.DedicatedMemory != nullptr) {
+            dkMemBlockDestroy(retired.DedicatedMemory);
+        }
+    }
+    mGeometryGpu.clear();
+    mRetiredGeometry.clear();
+    mGeometryRegistry.Clear();
+    for (DkMemBlock slab : mGeometrySlabs) {
+        if (slab != nullptr) {
+            dkMemBlockDestroy(slab);
+        }
+    }
+    mGeometrySlabs.clear();
+    mGeometrySlabPool.Clear();
+    mDedicatedGeometryBytes = 0U;
 }
 
 void PicaResources::Shutdown() noexcept {
@@ -147,6 +184,14 @@ void PicaResources::Shutdown() noexcept {
     }
     mLuts.clear();
     mSamplers.clear();
+    ClearGeometryCache();
+    for (DkMemBlock slab : mImageSlabs) {
+        if (slab != nullptr) {
+            dkMemBlockDestroy(slab);
+        }
+    }
+    mImageSlabs.clear();
+    mImageSlabPool.Clear();
     if (mFixed != nullptr) {
         dkMemBlockDestroy(mFixed);
         mFixed = nullptr;
@@ -163,6 +208,38 @@ void PicaResources::Shutdown() noexcept {
     mDevice = nullptr;
 }
 
+PicaResources::ImageSlabBlock PicaResources::AllocateImageBlock(uint32_t bytes, uint32_t alignment, const char* what) {
+    if (mDevice == nullptr || bytes == 0U) {
+        return {};
+    }
+    alignment = std::max<uint32_t>(alignment, 256U);
+    if (bytes <= kImageSlabMaxAlloc) {
+        SlabAllocation alloc = mImageSlabPool.TryAllocate(bytes, alignment);
+        if (!alloc.Valid()) {
+            DkMemBlock slab = mDevice->MakeBlock(kImageSlabBytes, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image,
+                                                 "image slab");
+            if (slab != nullptr) {
+                mImageSlabs.push_back(slab);
+                mImageSlabPool.AddSlab(kImageSlabBytes);
+                alloc = mImageSlabPool.TryAllocate(bytes, alignment);
+            }
+        }
+        if (alloc.Valid()) {
+            return {mImageSlabs[alloc.SlabIndex], alloc};
+        }
+    }
+    DkMemBlock dedicated = mDevice->MakeBlock(bytes, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, what);
+    return {dedicated, {}};
+}
+
+void PicaResources::FreeImageBlock(const ImageSlabBlock& block) noexcept {
+    if (block.Slab.Valid()) {
+        mImageSlabPool.Free(block.Slab);
+    } else if (block.Memory != nullptr) {
+        dkMemBlockDestroy(block.Memory);
+    }
+}
+
 void PicaResources::WriteImageDescriptor(uint32_t slot, const DkImage& image, bool forceAlphaOne) {
     DkImageView view;
     dkImageViewDefaults(&view, &image);
@@ -172,7 +249,7 @@ void PicaResources::WriteImageDescriptor(uint32_t slot, const DkImage& image, bo
     DkImageDescriptor descriptor;
     dkImageDescriptorInitialize(&descriptor, &view, false, false);
     std::memcpy(&mImageDescriptors[slot], &descriptor, sizeof(descriptor));
-    mInvalidate = true;
+    mDescriptorWritten = true;
 }
 
 uint32_t PicaResources::SamplerSlot(const PicaSamplerKey& key) {
@@ -194,6 +271,9 @@ uint32_t PicaResources::SamplerSlot(const PicaSamplerKey& key) {
     sampler.wrapMode[0] = ToDkWrap(key.WrapS);
     sampler.wrapMode[1] = ToDkWrap(key.WrapT);
     sampler.wrapMode[2] = DkWrapMode_ClampToEdge;
+    if (mAnisotropic && key.MinLinear && key.MagLinear && key.Mip == PicaMipFilter::Linear) {
+        sampler.maxAnisotropy = 4.0F;
+    }
     // The image view starts at MinLevel (GL_TEXTURE_BASE_LEVEL), so the LOD
     // range is relative to it, as in GL.
     sampler.lodClampMin = 0.0F;
@@ -204,7 +284,7 @@ uint32_t PicaResources::SamplerSlot(const PicaSamplerKey& key) {
     std::memcpy(&mSamplerDescriptors[slot], &descriptor, sizeof(descriptor));
     mSamplers.emplace(key, slot);
     mStats.Samplers = mSamplers.size();
-    mInvalidate = true;
+    mDescriptorWritten = true;
     return slot;
 }
 
@@ -219,22 +299,24 @@ bool PicaResources::CreateImage(Texture& texture, DkImageFormat format, uint32_t
     DkImageLayout layout;
     dkImageLayoutInitialize(&layout, &maker);
     const uint64_t size = dkImageLayoutGetSize(&layout);
+    const uint32_t alignment = dkImageLayoutGetAlignment(&layout);
     if (size > 0xFFFFFFFFULL - DK_MEMBLOCK_ALIGNMENT) {
         return false;
     }
-    texture.Memory = mDevice->MakeBlock(static_cast<uint32_t>(size), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image,
-                                        "texture");
-    if (texture.Memory == nullptr) {
+    texture.Allocation = AllocateImageBlock(static_cast<uint32_t>(size), alignment, "texture");
+    if (!texture.Allocation.Valid()) {
         return false;
     }
-    dkImageInitialize(&texture.Image, &layout, texture.Memory, 0U);
+    dkImageInitialize(&texture.Image, &layout, texture.Allocation.Memory, texture.Allocation.Offset());
     texture.ImageSlot = mImageSlots.Allocate();
     if (texture.ImageSlot >= kMaxImages) {
-        dkMemBlockDestroy(texture.Memory);
-        texture.Memory = nullptr;
+        FreeImageBlock(texture.Allocation);
+        texture.Allocation = {};
         return false;
     }
-    texture.Bytes = AlignUp(static_cast<uint32_t>(size), DK_MEMBLOCK_ALIGNMENT);
+    texture.Bytes = texture.Allocation.Slab.Valid()
+                        ? texture.Allocation.Slab.Size
+                        : AlignUp(static_cast<uint32_t>(size), DK_MEMBLOCK_ALIGNMENT);
     return true;
 }
 
@@ -247,23 +329,50 @@ void PicaResources::UploadLevel(const Texture& texture, uint32_t level, uint32_t
     const DkCopyBuf copy = {source, 0U, 0U};
     const DkImageRect rect = {0U, 0U, 0U, width, height, 1U};
     dkCmdBufCopyBufferToImage(mDevice->Cmd(), &copy, &view, &rect, 0U);
+    mImageUploaded = true;
     mDevice->Checkpoint("texture", (static_cast<uint64_t>(width) << 16U) | height, level);
 }
 
 void PicaResources::Destroy(Texture& texture) noexcept {
-    if (texture.Memory != nullptr) {
-        dkMemBlockDestroy(texture.Memory);
-        texture.Memory = nullptr;
-    }
+    FreeImageBlock(texture.Allocation);
+    texture.Allocation = {};
     if (texture.ImageSlot >= kReservedImages && texture.ImageSlot < kMaxImages) {
         mImageSlots.Free(texture.ImageSlot);
     }
     texture.ImageSlot = 0U;
 }
 
+void PicaResources::RetireGeometryEntry(GeometryGpuEntry& entry) {
+    if (entry.Slab.Valid() || entry.DedicatedMemory != nullptr) {
+        mRetiredGeometry.push_back({entry.Slab, entry.DedicatedMemory, entry.DedicatedBytes, mFrame});
+        entry.Slab = {};
+        entry.DedicatedMemory = nullptr;
+        entry.DedicatedBytes = 0U;
+    }
+}
+
+void PicaResources::CollectRetiredGeometry(uint64_t frame) {
+    auto keep = mRetiredGeometry.begin();
+    for (auto it = mRetiredGeometry.begin(); it != mRetiredGeometry.end(); ++it) {
+        if (it->Frame + kFramesInFlight <= frame) {
+            if (it->Slab.Valid()) {
+                mGeometrySlabPool.Free(it->Slab);
+            }
+            if (it->DedicatedMemory != nullptr) {
+                dkMemBlockDestroy(it->DedicatedMemory);
+                mDedicatedGeometryBytes -= std::min<uint64_t>(mDedicatedGeometryBytes, it->DedicatedBytes);
+            }
+        } else {
+            *keep++ = *it;
+        }
+    }
+    mRetiredGeometry.erase(keep, mRetiredGeometry.end());
+}
+
 void PicaResources::BeginFrame(uint64_t frame) {
     mFrame = frame;
     mReplacementBytesThisFrame = 0U;
+    CollectRetiredGeometry(frame);
     if (!mFallbacksUploaded) {
         // Fallback contents: white, and an empty Shadow2D texel.
         const StreamSpan staging = mDevice->Stream(2U * kStagingAlignment, kStagingAlignment);
@@ -278,14 +387,15 @@ void PicaResources::BeginFrame(uint64_t frame) {
             integer.Image = mFallbackInteger;
             UploadLevel(integer, 0U, 1U, 1U, staging.Gpu + kStagingAlignment);
             mFallbacksUploaded = true;
-            mInvalidate = true;
         }
     }
     DkCmdBuf cmd = mDevice->Cmd();
     dkCmdBufBindImageDescriptorSet(cmd, mImageDescriptorsGpu, kMaxImages);
     dkCmdBufBindSamplerDescriptorSet(cmd, mSamplerDescriptorsGpu, kMaxSamplers);
-    mInvalidate = true;
-    Evict();
+    mBeginFrameInvalidate = true;
+    if (mTextureBytes > mBudgetBytes || mLutBytes > (8ULL << 20) || (frame % 30U) == 0U) {
+        Evict();
+    }
 }
 
 void PicaResources::Evict() {
@@ -431,7 +541,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     DkImageDescriptor descriptor;
     dkImageDescriptorInitialize(&descriptor, &imageView, false, false);
     std::memcpy(&mImageDescriptors[texture.ImageSlot], &descriptor, sizeof(descriptor));
-    mInvalidate = true;
+    mDescriptorWritten = true;
     texture.LastUsedFrame = mFrame;
     mTextureBytes += texture.Bytes;
     mStats.TextureBytes = mTextureBytes;
@@ -469,7 +579,7 @@ DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView&
     DkImageDescriptor descriptor;
     dkImageDescriptorInitialize(&descriptor, &imageView, false, false);
     std::memcpy(&mImageDescriptors[texture.ImageSlot], &descriptor, sizeof(descriptor));
-    mInvalidate = true;
+    mDescriptorWritten = true;
     texture.LastUsedFrame = mFrame;
     mTextureBytes += texture.Bytes;
     mReplacementBytesThisFrame += bytes;
@@ -512,14 +622,147 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     return dkMakeTextureHandle(inserted->second.ImageSlot, kNearestSampler);
 }
 
+bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, PicaDrawResources& out) {
+    if (!draw.GeometryIdentityAvailable || draw.GeometryIdentity == 0U || draw.GeometryContentVersion == 0U) {
+        return false;
+    }
+    const auto toScalar = [](Renderer3ds::PicaVertexFormat fmt) {
+        switch (fmt) {
+            case Renderer3ds::PicaVertexFormat::SignedByte: return Oot3d::PicaNriVertexScalar::SignedByte;
+            case Renderer3ds::PicaVertexFormat::UnsignedByte: return Oot3d::PicaNriVertexScalar::UnsignedByte;
+            case Renderer3ds::PicaVertexFormat::SignedShort: return Oot3d::PicaNriVertexScalar::SignedShort;
+            case Renderer3ds::PicaVertexFormat::Float: break;
+        }
+        return Oot3d::PicaNriVertexScalar::Float;
+    };
+    mScratchStreams.clear();
+    mScratchStreams.reserve(draw.VertexBindings.size());
+    for (const auto& b : draw.VertexBindings) {
+        mScratchStreams.push_back({{b.Binding, b.ByteStride, b.PerInstance}, b.Bytes});
+    }
+    mScratchAttributes.clear();
+    mScratchAttributes.reserve(draw.VertexAttributes.size());
+    for (const auto& a : draw.VertexAttributes) {
+        mScratchAttributes.push_back({a.Location, a.Binding, toScalar(a.Format), a.ComponentCount, a.ByteOffset});
+    }
+    Oot3d::PicaGeometryRequest request;
+    request.Identity = draw.GeometryIdentity;
+    request.ContentVersion = draw.GeometryContentVersion;
+    request.IdentityAvailable = true;
+    request.FrameId = mFrame;
+    request.VertexStreams = mScratchStreams;
+    request.VertexAttributes = mScratchAttributes;
+    request.IndexBytes = draw.IndexBytes;
+    request.Indexed = draw.Indexed;
+    request.IndicesAre16Bit = draw.IndicesAre16Bit;
+    request.VertexCount = draw.VertexCount;
+    request.BuildPackedStreams = false;
+
+    const auto resolved = mGeometryRegistry.Resolve(request);
+    for (const uint64_t evictedId : mGeometryRegistry.TakeEvictedIdentities()) {
+        if (const auto it = mGeometryGpu.find(evictedId); it != mGeometryGpu.end()) {
+            RetireGeometryEntry(it->second);
+            mGeometryGpu.erase(it);
+        }
+    }
+    if (!resolved.Cacheable || resolved.Geometry == nullptr || resolved.Geometry->Payload.empty() ||
+        resolved.Geometry->Payload.size() > 0x7FFFFFFFULL) {
+        return false;
+    }
+    const auto& prepared = *resolved.Geometry;
+    auto gpuIt = mGeometryGpu.find(draw.GeometryIdentity);
+    if (resolved.CacheHit && gpuIt != mGeometryGpu.end() && gpuIt->second.ContentVersion == prepared.ContentVersion &&
+        gpuIt->second.StructuralSignature == prepared.StructuralSignature &&
+        gpuIt->second.BaseGpu != DK_GPU_ADDR_INVALID) {
+        const auto& cached = gpuIt->second;
+        out.Vertices = cached.Vertices;
+        out.VertexStream = cached.BaseGpu;
+        if (draw.Indexed) {
+            out.IndexStream = cached.BaseGpu + cached.IndexOffset;
+            out.IndexBytes = cached.IndexBytes;
+            out.IndexIs16Bit = true;
+        }
+        ++mStats.GeometryPersistentDraws;
+        return true;
+    }
+
+    if (gpuIt != mGeometryGpu.end()) {
+        RetireGeometryEntry(gpuIt->second);
+        mGeometryGpu.erase(gpuIt);
+    }
+
+    const auto payloadBytes = static_cast<uint32_t>(prepared.Payload.size());
+    GeometryGpuEntry entry;
+    entry.ContentVersion = prepared.ContentVersion;
+    entry.StructuralSignature = prepared.StructuralSignature;
+    entry.Vertices = out.Vertices;
+    void* dstCpu = nullptr;
+    if (payloadBytes <= kGeometrySlabMaxAlloc) {
+        entry.Slab = mGeometrySlabPool.TryAllocate(payloadBytes, kPicaVertexStreamAlignment);
+        if (!entry.Slab.Valid()) {
+            DkMemBlock slab =
+                mDevice->MakeBlock(kGeometrySlabBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached,
+                                   "geometry slab");
+            if (slab != nullptr) {
+                mGeometrySlabs.push_back(slab);
+                mGeometrySlabPool.AddSlab(kGeometrySlabBytes);
+                entry.Slab = mGeometrySlabPool.TryAllocate(payloadBytes, kPicaVertexStreamAlignment);
+            }
+        }
+        if (entry.Slab.Valid()) {
+            DkMemBlock block = mGeometrySlabs[entry.Slab.SlabIndex];
+            dstCpu = static_cast<uint8_t*>(dkMemBlockGetCpuAddr(block)) + entry.Slab.Offset;
+            entry.BaseGpu = dkMemBlockGetGpuAddr(block) + entry.Slab.Offset;
+        }
+    }
+    if (dstCpu == nullptr) {
+        entry.DedicatedMemory =
+            mDevice->MakeBlock(payloadBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached, "geometry");
+        if (entry.DedicatedMemory == nullptr) {
+            return false;
+        }
+        entry.DedicatedBytes = AlignUp(payloadBytes, DK_MEMBLOCK_ALIGNMENT);
+        mDedicatedGeometryBytes += entry.DedicatedBytes;
+        dstCpu = dkMemBlockGetCpuAddr(entry.DedicatedMemory);
+        entry.BaseGpu = dkMemBlockGetGpuAddr(entry.DedicatedMemory);
+    }
+    std::memcpy(dstCpu, prepared.Payload.data(), payloadBytes);
+    for (const auto& sourceBinding : prepared.SourceBindings) {
+        if (sourceBinding.Binding < kPicaConstantVertexBinding) {
+            entry.Vertices.BindingOffset[sourceBinding.Binding] = static_cast<uint32_t>(sourceBinding.Offset);
+        }
+    }
+    entry.Vertices.StreamBytes =
+        prepared.Indexed ? static_cast<uint32_t>(prepared.IndexOffset) : payloadBytes;
+    if (prepared.Indexed) {
+        entry.IndexOffset = prepared.IndexOffset;
+        entry.IndexBytes = prepared.VertexOrIndexCount * sizeof(uint16_t);
+    }
+
+    const auto& stored = mGeometryGpu.emplace(draw.GeometryIdentity, entry).first->second;
+    out.Vertices = stored.Vertices;
+    out.VertexStream = stored.BaseGpu;
+    if (draw.Indexed) {
+        out.IndexStream = stored.BaseGpu + stored.IndexOffset;
+        out.IndexBytes = stored.IndexBytes;
+        out.IndexIs16Bit = true;
+    }
+    ++mStats.GeometryPersistentDraws;
+    ++mStats.GeometryPersistentUploads;
+    mStats.GeometryPersistentUploadBytes += payloadBytes;
+    return true;
+}
+
 bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources& out, std::string* error,
-                            const std::array<DkResHandle, 3>* preResolvedTextures) {
+                            const std::array<DkResHandle, 3>* preResolvedTextures, bool geometryCacheEnabled,
+                            size_t vertexUsedBytes, size_t fragmentUsedBytes) {
     const auto fail = [&](const char* why) {
         if (error != nullptr) {
             *error = why;
         }
         return false;
     };
+    out = {};
     if (!PlanPicaVertices(draw.VertexBindings, draw.VertexAttributes, out.Vertices)) {
         return fail(out.Vertices.Error);
     }
@@ -548,43 +791,54 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
                           ? dkMakeTextureHandle(kFallbackIntegerImage, kNearestSampler)
                           : LightingLutHandle(draw.LightingLut);
 
-    // Vertex streams: all bindings in one block of this frame.
-    if (out.Vertices.StreamBytes != 0U) {
-        const StreamSpan stream = mDevice->Stream(out.Vertices.StreamBytes, kPicaVertexStreamAlignment);
-        if (stream.Cpu == nullptr) {
-            ++mStats.StreamFailures;
-            return fail("deko3d vertex stream memory");
+    // Persistent geometry cache first; dynamic/transient draws stream per frame.
+    if (!(geometryCacheEnabled && PrepareCachedGeometry(draw, out))) {
+        ++mStats.GeometryStreamingDraws;
+        if (out.Vertices.StreamBytes != 0U) {
+            const StreamSpan stream = mDevice->Stream(out.Vertices.StreamBytes, kPicaVertexStreamAlignment);
+            if (stream.Cpu == nullptr) {
+                ++mStats.StreamFailures;
+                return fail("deko3d vertex stream memory");
+            }
+            for (const auto& binding : draw.VertexBindings) {
+                std::memcpy(static_cast<uint8_t*>(stream.Cpu) + out.Vertices.BindingOffset[binding.Binding],
+                            binding.Bytes.data(), binding.Bytes.size());
+            }
+            out.VertexStream = stream.Gpu;
+            mStats.VertexBytes += out.Vertices.StreamBytes;
+            ++mStats.GeometryStreamingUploads;
+            mStats.GeometryStreamingUploadBytes += out.Vertices.StreamBytes;
         }
-        for (const auto& binding : draw.VertexBindings) {
-            std::memcpy(static_cast<uint8_t*>(stream.Cpu) + out.Vertices.BindingOffset[binding.Binding],
-                        binding.Bytes.data(), binding.Bytes.size());
+        if (draw.Indexed && !draw.IndexBytes.empty()) {
+            const StreamSpan stream = mDevice->Stream(static_cast<uint32_t>(draw.IndexBytes.size()), 4U);
+            if (stream.Cpu == nullptr) {
+                ++mStats.StreamFailures;
+                return fail("deko3d index stream memory");
+            }
+            std::memcpy(stream.Cpu, draw.IndexBytes.data(), draw.IndexBytes.size());
+            out.IndexStream = stream.Gpu;
+            out.IndexBytes = static_cast<uint32_t>(draw.IndexBytes.size());
+            out.IndexIs16Bit = draw.IndicesAre16Bit;
+            mStats.IndexBytes += out.IndexBytes;
+            mStats.GeometryStreamingUploadBytes += out.IndexBytes;
         }
-        out.VertexStream = stream.Gpu;
-        mStats.VertexBytes += out.Vertices.StreamBytes;
-    }
-    if (draw.Indexed && !draw.IndexBytes.empty()) {
-        const StreamSpan stream = mDevice->Stream(static_cast<uint32_t>(draw.IndexBytes.size()), 4U);
-        if (stream.Cpu == nullptr) {
-            ++mStats.StreamFailures;
-            return fail("deko3d index stream memory");
-        }
-        std::memcpy(stream.Cpu, draw.IndexBytes.data(), draw.IndexBytes.size());
-        out.IndexStream = stream.Gpu;
-        out.IndexBytes = static_cast<uint32_t>(draw.IndexBytes.size());
-        mStats.IndexBytes += out.IndexBytes;
     }
 
-    // Uniform blocks; a block equal to the stage's previous one this frame is
-    // bound again instead of copied (draws of one object share matrices).
-    const auto uniforms = [&](std::span<const uint8_t> bytes, LastUniforms& last, DkGpuAddr& address,
+    // Uniform blocks: trim to the prefix each shader stage actually reads
+    // (config/gl_uniform_trim, default on) and deduplicate over that prefix.
+    const auto uniforms = [&](std::span<const uint8_t> bytes, size_t usedBytes, LastUniforms& last, DkGpuAddr& address,
                               uint32_t& size) {
         if (bytes.empty()) {
             return true;
         }
-        size = PicaUniformBindBytes(bytes.size());
-        if (last.Frame == mFrame && last.Address != DK_GPU_ADDR_INVALID && last.Bytes.size() == bytes.size() &&
-            std::memcmp(last.Bytes.data(), bytes.data(), bytes.size()) == 0) {
+        const size_t send = PicaGlUniformTrim::SendBytes(mUniformTrim, usedBytes, bytes.size());
+        const uint32_t maxBind = PicaUniformBindBytes(bytes.size());
+        size = std::min<uint32_t>(maxBind, PicaUniformBindBytes(std::max<size_t>(send, 1U)));
+        if (last.Frame == mFrame && last.Address != DK_GPU_ADDR_INVALID && last.BlockBytes == bytes.size() &&
+            last.SentBytes >= send && last.BoundSize >= size && send <= last.Bytes.size() &&
+            (send == 0U || std::memcmp(last.Bytes.data(), bytes.data(), send) == 0)) {
             address = last.Address;
+            size = last.BoundSize;
             ++mStats.UniformReuses;
             return true;
         }
@@ -593,17 +847,28 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
             ++mStats.StreamFailures;
             return false;
         }
-        const size_t copy = std::min<size_t>(bytes.size(), size);
-        std::memcpy(stream.Cpu, bytes.data(), copy);
+        const size_t copy = std::min<size_t>(send, size);
+        if (copy != 0U) {
+            std::memcpy(stream.Cpu, bytes.data(), copy);
+        }
         address = stream.Gpu;
         last.Frame = mFrame;
         last.Address = stream.Gpu;
-        last.Bytes.assign(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(copy));
-        mStats.UniformBytes += size;
+        last.BoundSize = size;
+        last.BlockBytes = bytes.size();
+        last.SentBytes = copy;
+        if (copy <= last.Bytes.size() && copy != 0U) {
+            std::memcpy(last.Bytes.data(), bytes.data(), copy);
+        } else {
+            last.SentBytes = 0U;
+        }
+        ++mStats.UniformUploads;
+        mStats.UniformBytes += copy;
         return true;
     };
-    if (!uniforms(draw.VertexUniformBytes, mLastVertexUniforms, out.VertexUniforms, out.VertexUniformBytes) ||
-        !uniforms(draw.FragmentUniformBytes, mLastFragmentUniforms, out.FragmentUniforms,
+    if (!uniforms(draw.VertexUniformBytes, vertexUsedBytes, mLastVertexUniforms, out.VertexUniforms,
+                  out.VertexUniformBytes) ||
+        !uniforms(draw.FragmentUniformBytes, fragmentUsedBytes, mLastFragmentUniforms, out.FragmentUniforms,
                   out.FragmentUniformBytes)) {
         return fail("deko3d uniform stream memory");
     }

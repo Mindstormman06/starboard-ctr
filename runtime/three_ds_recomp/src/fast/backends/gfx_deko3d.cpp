@@ -4,12 +4,17 @@
 
 #if defined(__SWITCH__)
 #include "gfx_deko3d_api.h"
+#include "fast/oot3d/gl_widescreen_policy.h"
 #include "fast/renderer3ds/pica_gl_shader_dialect.h"
+#include "gfx_opengl_pica_scale.h"
+#include "gfx_opengl_pica_uniform_trim.h"
 
 #include <switch.h>
 
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <optional>
 #include <stdexcept>
 
 namespace Fast {
@@ -47,6 +52,7 @@ GfxClipParameters GfxRenderingAPIDeko3d::GetClipParameters() {
 
 void GfxRenderingAPIDeko3d::Init() {
     const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    mLastDocked = docked;
     const uint32_t width = docked ? 1920U : 1280U;
     const uint32_t height = docked ? 1080U : 720U;
     std::string error;
@@ -88,11 +94,52 @@ void GfxRenderingAPIDeko3d::Shutdown() {
 }
 
 void GfxRenderingAPIDeko3d::OnResize() {
+    if (!mDeviceReady) {
+        return;
+    }
+    const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    const uint32_t width = docked ? 1920U : 1280U;
+    const uint32_t height = docked ? 1080U : 720U;
+    if (width == mDevice.Width() && height == mDevice.Height() && docked == mLastDocked) {
+        return;
+    }
+    if (mDevice.Resize(width, height)) {
+        mLastDocked = docked;
+        if (!mFramebuffers.empty()) {
+            mFramebuffers[0].Width = width;
+            mFramebuffers[0].Height = height;
+        }
+        const auto readLine = [](const char* path) -> std::optional<std::string> {
+            std::ifstream f(path);
+            std::string line;
+            if (!f || !std::getline(f, line)) return std::nullopt;
+            return line;
+        };
+        const auto dockedCfg = readLine("sdmc:/switch/sm3dl/config/resolution_scale_docked");
+        const auto commonCfg = readLine("sdmc:/switch/sm3dl/config/resolution_scale");
+        const float newScale = PicaGlScale::FitResolutionScale(
+            PicaGlScale::SelectResolutionScale(dockedCfg ? &*dockedCfg : nullptr, commonCfg ? &*commonCfg : nullptr,
+                                               docked),
+            16384);
+        const float widescreen =
+            Oot3d::GlWidescreenEnabled() ? Oot3d::GlWidescreenFactor(width, height) : 1.0F;
+        mTargets.ReconfigureScale(newScale, widescreen);
+        mPendingFills.clear();
+        mBoundTarget = nullptr;
+        mDrawState.Reset();
+        mResourcesFrame = ~0ULL;
+    }
 }
 
 void GfxRenderingAPIDeko3d::StartFrame() {
     if (!mDeviceReady) {
         return;
+    }
+    if (mDynamicDock) {
+        const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+        if (docked != mLastDocked) {
+            OnResize();
+        }
     }
     EnsureFrame();
     mWindowBound = false;
@@ -108,6 +155,7 @@ void GfxRenderingAPIDeko3d::EnsureFrame() {
         CollectUiRetired();
         // A new command list: nothing is known to be bound.
         mBoundTarget = nullptr;
+        mDrawState.Reset();
     }
 }
 
@@ -127,12 +175,15 @@ void GfxRenderingAPIDeko3d::BindWindowTarget() {
         ApplyDkViewport(cmd, 0.0F, 0.0F, static_cast<float>(mDevice.Width()), static_cast<float>(mDevice.Height()));
         const DkScissor scissor = {0, 0, mDevice.Width(), mDevice.Height()};
         dkCmdBufSetScissors(cmd, 0, &scissor, 1);
+        mDrawState.ViewportValid = false;
+        mDrawState.ScissorValid = false;
         mBoundTarget = &mDevice;
     }
     if (mWindowClearPending) {
         mWindowClearPending = false;
         const DkScissor scissor = {0, 0, mDevice.Width(), mDevice.Height()};
         dkCmdBufSetScissors(cmd, 0, &scissor, 1);
+        mDrawState.ScissorValid = false;
         if (mWindowClearColor) {
             dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, mWindowClearRgba[0], mWindowClearRgba[1],
                                     mWindowClearRgba[2], mWindowClearRgba[3]);
@@ -326,6 +377,38 @@ GfxNativePicaBackendStats GfxRenderingAPIDeko3d::GetNativePicaBackendStats() con
     GfxNativePicaBackendStats stats;
     stats.Available = mDeviceReady;
     stats.GeometryCacheEnabled = mGeometryCacheEnabled;
+    if (mDeviceReady) {
+        const auto geom = mResources.GeometryStats();
+        const auto& res = mResources.Stats();
+        stats.GeometryRegistryHits = geom.Hits;
+        stats.GeometryRegistryMisses = geom.Misses;
+        stats.GeometryRegistryUpdates = geom.Updates;
+        stats.GeometryRegistryEvictions = geom.Evictions;
+        stats.GeometryRegistryEntries = geom.Entries;
+        stats.GeometryPersistentDraws = res.GeometryPersistentDraws;
+        stats.GeometryStreamingDraws = res.GeometryStreamingDraws;
+        stats.GeometryPersistentUploads = res.GeometryPersistentUploads;
+        stats.GeometryPersistentUploadBytes = res.GeometryPersistentUploadBytes;
+        stats.GeometryStreamingUploads = res.GeometryStreamingUploads;
+        stats.GeometryStreamingUploadBytes = res.GeometryStreamingUploadBytes;
+        stats.UniformUploads = res.UniformUploads;
+        stats.UniformUploadBytes = res.UniformBytes;
+        stats.TexturesLive = mResources.LiveTextures();
+        stats.TextureBytes = res.TextureBytes;
+        stats.TextureBudgetBytes = mResources.BudgetBytes();
+        stats.LutsLive = mResources.LiveLuts();
+        stats.LutBytes = mResources.LutBytes();
+        stats.ProgramsLive = mVertexStages.Size() + mFragmentStages.Size();
+        stats.TargetsLive = mTargets.LiveTargets();
+        stats.DisplaysLive = mTargets.LiveDisplays();
+        stats.GeometryBuffersLive = mResources.GeometryBuffersLive();
+        stats.GeometryBufferBytes = mResources.GeometryBufferBytes();
+        stats.TexturesCreated = res.TexturesCreated;
+        stats.TexturesEvicted = res.TexturesEvicted;
+        stats.OutOfMemoryEvents = res.StreamFailures + mTargets.Stats().Failures;
+        stats.PicaDraws = mCounters.PicaDrawsIssued;
+        stats.PicaPresents = mCalls.Presents;
+    }
     stats.SkippedDraws = mCounters.PicaDrawsSkipped;
     return stats;
 }
@@ -341,16 +424,16 @@ void GfxRenderingAPIDeko3d::PrepareNativePicaPrograms(std::span<const Renderer3d
                 static_cast<unsigned long long>(mShaders.Stats().PackEntries));
 }
 
-const DkShader* GfxRenderingAPIDeko3d::ResolvePicaStage(Deko3d::ShaderStage stage, std::string_view canonical,
-                                                        Renderer3ds::PicaShaderSourceIdentity identity) {
+Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
+    Deko3d::ShaderStage stage, std::string_view canonical, Renderer3ds::PicaShaderSourceIdentity identity) {
     if (canonical.empty()) {
-        return nullptr;
+        return {};
     }
     if (!identity.Available()) {
         identity = Renderer3ds::IdentifyPicaShaderSource(canonical);
     }
     auto& cache = stage == Deko3d::ShaderStage::Vertex ? mVertexStages : mFragmentStages;
-    return cache.Get(identity, [&]() -> const DkShader* {
+    return cache.GetEntry(identity, [&]() -> Deko3d::PicaStageEntry<DkShader> {
         // Same text as the GL backend's BuildPicaGlProgram, so the pack made
         // from its shadercache/*.src matches.
         std::string translated;
@@ -360,28 +443,37 @@ const DkShader* GfxRenderingAPIDeko3d::ResolvePicaStage(Deko3d::ShaderStage stag
                 Deko3d::Log("programs: %s translation failed: %s",
                             stage == Deko3d::ShaderStage::Vertex ? "vertex" : "fragment", error.c_str());
             }
-            return nullptr;
+            return {};
         }
-        return mShaders.Find(stage, translated);
+        const DkShader* shader = mShaders.Find(stage, translated);
+        const size_t usedBytes = stage == Deko3d::ShaderStage::Vertex
+                                     ? PicaGlUniformTrim::VertexUsedBytes(translated)
+                                     : PicaGlUniformTrim::FragmentUsedBytes(translated);
+        return {shader, usedBytes};
     });
 }
 
 GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(const GfxNativePicaDrawView& draw) {
     PicaProgram program;
-    program.Vertex = ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource,
-                                      draw.VertexShaderSourceIdentity);
-    const DkShader* specialized = nullptr;
-    const DkShader* uber = nullptr;
+    const auto vertex = ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource,
+                                         draw.VertexShaderSourceIdentity);
+    program.Vertex = vertex.Shader;
+    program.VertexUsedBytes = vertex.UsedUniformBytes;
+    Deko3d::PicaStageEntry<DkShader> specialized;
+    Deko3d::PicaStageEntry<DkShader> uber;
     if (program.Vertex != nullptr) {
         specialized = ResolvePicaStage(Deko3d::ShaderStage::Fragment, draw.FragmentShaderSource,
                                        draw.FragmentShaderSourceIdentity);
-        if (specialized == nullptr) {
+        if (specialized.Shader == nullptr) {
             uber = ResolvePicaStage(Deko3d::ShaderStage::Fragment, draw.UberFragmentShaderSource,
                                     draw.UberFragmentShaderSourceIdentity);
         }
     }
-    program.Pick = Deko3d::PickPicaProgram(program.Vertex != nullptr, specialized != nullptr, uber != nullptr);
-    program.Fragment = specialized != nullptr ? specialized : uber;
+    program.Pick =
+        Deko3d::PickPicaProgram(program.Vertex != nullptr, specialized.Shader != nullptr, uber.Shader != nullptr);
+    const auto& chosen = specialized.Shader != nullptr ? specialized : uber;
+    program.Fragment = chosen.Shader;
+    program.FragmentUsedBytes = chosen.UsedUniformBytes;
     mCounters.Programs.Count(program.Pick);
     return program;
 }

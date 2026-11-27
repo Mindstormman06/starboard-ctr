@@ -15,6 +15,7 @@
 #if defined(__SWITCH__)
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/gfx_rendering_api.h"
+#include "fast/oot3d/pica_geometry_registry.h"
 #include "gfx_deko3d_device.h"
 #include "oot3d/renderer/azahar_texture_pack.h"
 
@@ -45,6 +46,13 @@ struct PicaResourceStats {
     uint64_t StreamFailures = 0;
     uint64_t TextureReplacements = 0;    // texture pack images uploaded at their own size
     uint64_t TextureReplacementBytes = 0;
+    uint64_t GeometryPersistentDraws = 0;
+    uint64_t GeometryStreamingDraws = 0;
+    uint64_t GeometryPersistentUploads = 0;
+    uint64_t GeometryPersistentUploadBytes = 0;
+    uint64_t GeometryStreamingUploads = 0;
+    uint64_t GeometryStreamingUploadBytes = 0;
+    uint64_t UniformUploads = 0;
 };
 
 // What one draw binds: texture handles for bindings 1..3 and 13, the vertex
@@ -56,6 +64,7 @@ struct PicaDrawResources {
     DkGpuAddr VertexStream = DK_GPU_ADDR_INVALID;
     DkGpuAddr IndexStream = DK_GPU_ADDR_INVALID;
     uint32_t IndexBytes = 0;
+    bool IndexIs16Bit = false;
     DkGpuAddr VertexUniforms = DK_GPU_ADDR_INVALID;
     uint32_t VertexUniformBytes = 0;
     DkGpuAddr FragmentUniforms = DK_GPU_ADDR_INVALID;
@@ -66,14 +75,26 @@ class PicaResources {
   public:
     static constexpr uint32_t kMaxImages = 4096U;
     static constexpr uint32_t kMaxSamplers = 512U;
+    static constexpr uint32_t kImageSlabBytes = 16U << 20;
+    static constexpr uint32_t kImageSlabMaxAlloc = 8U << 20;
+    static constexpr uint32_t kGeometrySlabBytes = 16U << 20;
+    static constexpr uint32_t kGeometrySlabMaxAlloc = 8U << 20;
     // Fixed image slots.
     static constexpr uint32_t kFallbackColorImage = 0U; // white RGBA8 1x1
     static constexpr uint32_t kFallbackIntegerImage = 1U; // R32UI 1x1 0xFFFFFFFF
     static constexpr uint32_t kReservedImages = 2U;
     static constexpr uint32_t kNearestSampler = 0U;
 
+    struct ImageSlabBlock {
+        DkMemBlock Memory = nullptr;
+        SlabAllocation Slab;
+        [[nodiscard]] uint32_t Offset() const noexcept { return Slab.Valid() ? Slab.Offset : 0U; }
+        [[nodiscard]] bool Valid() const noexcept { return Memory != nullptr; }
+    };
+
     bool Init(Device& device);
     void Shutdown() noexcept;
+    void ClearGeometryCache() noexcept;
 
     // After Device::BeginFrame: binds the descriptor arrays for the frame's
     // commands and releases what the policy no longer keeps.
@@ -82,19 +103,42 @@ class PicaResources {
     // Everything a draw reads, recorded into the frame (uploads included).
     // False with an error on a draw the GL backend rejects too.
     bool Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources& out, std::string* error,
-                 const std::array<DkResHandle, 3>* preResolvedTextures = nullptr);
+                 const std::array<DkResHandle, 3>* preResolvedTextures = nullptr, bool geometryCacheEnabled = true,
+                 size_t vertexUsedBytes = static_cast<size_t>(-1),
+                 size_t fragmentUsedBytes = static_cast<size_t>(-1));
 
-    // True once after new descriptors or images were written: the caller
-    // issues dkCmdBufBarrier(..., DkInvalidateFlags_Descriptors |
-    // DkInvalidateFlags_Image) before the next draw.
-    bool TakeInvalidate() noexcept {
-        const bool pending = mInvalidate;
-        mInvalidate = false;
+    // Separated invalidations so steady-state frames without copy-engine image
+    // uploads never stall command-list prefetch behind DkBarrier_Full.
+    bool TakeBeginFrameInvalidate() noexcept {
+        const bool pending = mBeginFrameInvalidate;
+        mBeginFrameInvalidate = false;
+        return pending;
+    }
+    bool TakeImageUploaded() noexcept {
+        const bool pending = mImageUploaded;
+        mImageUploaded = false;
+        return pending;
+    }
+    bool TakeDescriptorWritten() noexcept {
+        const bool pending = mDescriptorWritten;
+        mDescriptorWritten = false;
         return pending;
     }
 
     [[nodiscard]] const PicaResourceStats& Stats() const noexcept { return mStats; }
+    [[nodiscard]] Oot3d::PicaGeometryRegistryStats GeometryStats() const { return mGeometryRegistry.Stats(); }
+    [[nodiscard]] size_t LiveTextures() const noexcept { return mTextures.size(); }
+    [[nodiscard]] size_t LiveLuts() const noexcept { return mLuts.size(); }
+    [[nodiscard]] uint64_t LutBytes() const noexcept { return mLutBytes; }
+    [[nodiscard]] uint64_t BudgetBytes() const noexcept { return mBudgetBytes; }
+    [[nodiscard]] size_t GeometryBuffersLive() const noexcept { return mGeometryGpu.size(); }
+    [[nodiscard]] uint64_t GeometryBufferBytes() const noexcept {
+        return mGeometrySlabPool.LiveBytes() + mDedicatedGeometryBytes;
+    }
     [[nodiscard]] DkGpuAddr ConstantAttribute() const noexcept { return mConstantGpu; }
+
+    ImageSlabBlock AllocateImageBlock(uint32_t bytes, uint32_t alignment, const char* what);
+    void FreeImageBlock(const ImageSlabBlock& block) noexcept;
 
     // Image descriptors owned by others (display images of package 5).
     // Allocate returns kMaxImages when full; Free only once no frame in
@@ -111,7 +155,7 @@ class PicaResources {
 
   private:
     struct Texture {
-        DkMemBlock Memory = nullptr;
+        ImageSlabBlock Allocation;
         DkImage Image{};
         uint32_t ImageSlot = 0;
         uint32_t SamplerSlot = 0;
@@ -121,18 +165,43 @@ class PicaResources {
         bool PackPending = false;
     };
 
+    struct GeometryGpuEntry {
+        uint64_t ContentVersion = 0;
+        uint64_t StructuralSignature = 0;
+        SlabAllocation Slab;
+        DkMemBlock DedicatedMemory = nullptr;
+        uint32_t DedicatedBytes = 0;
+        DkGpuAddr BaseGpu = DK_GPU_ADDR_INVALID;
+        PicaVertexPlan Vertices;
+        uint64_t IndexOffset = 0;
+        uint32_t IndexBytes = 0;
+    };
+
+    struct RetiredGeometry {
+        SlabAllocation Slab;
+        DkMemBlock DedicatedMemory = nullptr;
+        uint32_t DedicatedBytes = 0;
+        uint64_t Frame = 0;
+    };
+
     struct LastUniforms {
         uint64_t Frame = ~0ULL;
         DkGpuAddr Address = DK_GPU_ADDR_INVALID;
-        std::vector<uint8_t> Bytes;
+        uint32_t BoundSize = 0;
+        size_t BlockBytes = 0;
+        size_t SentBytes = 0;
+        std::array<uint8_t, 6144> Bytes{};
     };
 
     DkResHandle TextureHandle(const Renderer3ds::PicaTextureView& texture);
     DkResHandle LightingLutHandle(const Renderer3ds::PicaLightingLutView& lut);
-    // A sampled 2D image with its own memory block, its descriptor in `slot`.
+    // A sampled 2D image sub-allocated from image slabs (or its own block if oversized).
     bool CreateImage(Texture& texture, DkImageFormat format, uint32_t width, uint32_t height, uint32_t levels);
     void UploadLevel(const Texture& texture, uint32_t level, uint32_t width, uint32_t height, DkGpuAddr source);
     void Destroy(Texture& texture) noexcept;
+    bool PrepareCachedGeometry(const GfxNativePicaDrawView& draw, PicaDrawResources& out);
+    void RetireGeometryEntry(GeometryGpuEntry& entry);
+    void CollectRetiredGeometry(uint64_t frame);
     // The texture pack image (larger than the native one) under the replacement key; 0 when not now.
     DkResHandle UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
                                   const ::Oot3d::Renderer::AzaharTextureReplacement& replacement);
@@ -151,7 +220,19 @@ class PicaResources {
     DkGpuAddr mConstantGpu = DK_GPU_ADDR_INVALID;
     DescriptorSlots<kMaxImages> mImageSlots{kReservedImages};
     std::unordered_map<PicaSamplerKey, uint32_t, PicaSamplerKeyHash> mSamplers;
+    std::vector<DkMemBlock> mImageSlabs;
+    SlabPool mImageSlabPool{kImageSlabBytes};
+    std::vector<DkMemBlock> mGeometrySlabs;
+    SlabPool mGeometrySlabPool{kGeometrySlabBytes};
+    Oot3d::PicaGeometryRegistry mGeometryRegistry{2048U};
+    std::unordered_map<uint64_t, GeometryGpuEntry> mGeometryGpu;
+    std::vector<RetiredGeometry> mRetiredGeometry;
+    uint64_t mDedicatedGeometryBytes = 0;
+    std::vector<Oot3d::PicaNriSourceVertexStream> mScratchStreams;
+    std::vector<Oot3d::PicaNriSourceVertexAttribute> mScratchAttributes;
     bool mTexturePack = false;                 // config/texture_pack present
+    bool mUniformTrim = true;                  // config/gl_uniform_trim ("0" disables)
+    bool mAnisotropic = false;                 // config/deko3d_aniso enables 4x AF
     uint64_t mReplacementBytesThisFrame = 0;   // pack uploads are spread over frames
     std::unordered_map<PicaTextureKey, Texture, PicaTextureKeyHash> mTextures;
     std::unordered_map<uint64_t, Texture> mLuts;
@@ -161,7 +242,9 @@ class PicaResources {
     uint64_t mLutBytes = 0;
     uint64_t mFrame = 0;
     uint64_t mBudgetBytes = 0;
-    bool mInvalidate = false;
+    bool mBeginFrameInvalidate = false;
+    bool mImageUploaded = false;
+    bool mDescriptorWritten = false;
     bool mFallbacksUploaded = false;
     LastUniforms mLastVertexUniforms;
     LastUniforms mLastFragmentUniforms;

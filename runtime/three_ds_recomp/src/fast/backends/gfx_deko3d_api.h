@@ -144,6 +144,8 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     [[nodiscard]] bool PicaNativeNamespaceObservable() const override {
         return false;
     }
+    [[nodiscard]] float PicaNamespaceResolutionScale(uint64_t targetNamespace) const noexcept override;
+    bool SetPicaNamespaceResolutionScale(uint64_t targetNamespace, float scale) override;
 
     void StartDrawToFramebuffer(int fbId, float noiseScale) override;
     void CopyFramebuffer(int fbDstId, int fbSrcId, int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0,
@@ -181,11 +183,13 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         Deko3d::PicaProgramPick Pick = Deko3d::PicaProgramPick::NoVertex;
         const DkShader* Vertex = nullptr;
         const DkShader* Fragment = nullptr;
+        size_t VertexUsedBytes = static_cast<size_t>(-1);
+        size_t FragmentUsedBytes = static_cast<size_t>(-1);
     };
     // The shaders of a draw (package 3); no draw ever compiles.
     PicaProgram ResolvePicaProgram(const GfxNativePicaDrawView& draw);
-    const DkShader* ResolvePicaStage(Deko3d::ShaderStage stage, std::string_view canonical,
-                                     Renderer3ds::PicaShaderSourceIdentity identity);
+    Deko3d::PicaStageEntry<DkShader> ResolvePicaStage(Deko3d::ShaderStage stage, std::string_view canonical,
+                                                      Renderer3ds::PicaShaderSourceIdentity identity);
     void LogPicaProgramCounters(const char* when);
     // Package 5 (gfx_deko3d_pica_draw.cpp).
     void InitPica();
@@ -249,19 +253,68 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     DkBarrier mImageBarrierMode = DkBarrier_Full;
     uint32_t mImageBarrierFlags = DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_Shader;
     bool mFlipY = true;          // config/deko3d_flip_y ("0": the p6 orientation, upside down)
+    bool mDynamicDock = false;   // config/deko3d_dynamic_dock
+    bool mLeanBarriers = false;  // config/deko3d_lean_barriers
+    bool mBlitBarrier = false;   // config/deko3d_blit_barrier
+    bool mLastDocked = false;
+    struct Deko3dDrawStateCache {
+        bool ShadersValid = false;
+        const DkShader* VertexShader = nullptr;
+        const DkShader* FragmentShader = nullptr;
+        bool VertexUboValid = false;
+        DkGpuAddr VertexUboGpu = DK_GPU_ADDR_INVALID;
+        uint32_t VertexUboBytes = 0;
+        bool FragmentUboValid = false;
+        DkGpuAddr FragmentUboGpu = DK_GPU_ADDR_INVALID;
+        uint32_t FragmentUboBytes = 0;
+        bool TexturesValid = false;
+        std::array<DkResHandle, 3> Textures{};
+        DkResHandle LightingLut = 0;
+        bool VertexInputValid = false;
+        std::array<DkVtxAttribState, Deko3d::kPicaVertexAttributeCount> Attribs{};
+        std::array<DkVtxBufferState, Deko3d::kPicaVertexAttributeCount> Buffers{};
+        uint8_t ActiveBufferCount = 0;
+        bool OutputMergerValid = false;
+        bool BlendEnable = false;
+        uint8_t LogicOp = 0;
+        uint8_t ColorMask = 0;
+        DkBlendState Blend{};
+        bool BlendConstValid = false;
+        std::array<float, 4> BlendConst{};
+        bool DepthStencilValid = false;
+        DkDepthStencilState DepthStencil{};
+        bool StencilDynamicValid = false;
+        uint8_t StencilWriteMask = 0;
+        uint8_t StencilRef = 0;
+        uint8_t StencilCompareMask = 0;
+        bool RasterValid = false;
+        DkFace CullMode = DkFace_None;
+        DkFrontFace FrontFace = DkFrontFace_CCW;
+        bool ViewportValid = false;
+        Deko3d::PicaRect Viewport{};
+        bool ViewportSwizzleSet = false;
+        bool ScissorValid = false;
+        DkScissor Scissor{};
+
+        void Reset() noexcept { *this = Deko3dDrawStateCache{}; }
+    };
+    Deko3dDrawStateCache mDrawState;
     // Every viewport goes through here: deko3d 0.5.0 always flips clip-space
     // y in the viewport (y up, like GL) while OriginUpperLeft stores row 0 at
     // the top, so NDC -1 landed on the last row. A NegativeY viewport swizzle
     // undoes it before the viewport (p6b's negative-height viewport made the
     // hardware viewport clip rect garbage: black screen).
-    void ApplyDkViewport(DkCmdBuf cmd, float x, float y, float width, float height) const noexcept {
+    void ApplyDkViewport(DkCmdBuf cmd, float x, float y, float width, float height) noexcept {
         const DkViewport viewport = {x, y, width, height, 0.0F, 1.0F};
         dkCmdBufSetViewports(cmd, 0, &viewport, 1);
-        const DkViewportSwizzle swizzle = {DkSwizzle_PositiveX, Deko3d::ClipYSwizzleNegates(mFlipY)
-                                                                    ? DkSwizzle_NegativeY
-                                                                    : DkSwizzle_PositiveY,
-                                           DkSwizzle_PositiveZ, DkSwizzle_PositiveW};
-        dkCmdBufSetViewportSwizzles(cmd, 0, &swizzle, 1);
+        if (!mDrawState.ViewportSwizzleSet) {
+            const DkViewportSwizzle swizzle = {DkSwizzle_PositiveX, Deko3d::ClipYSwizzleNegates(mFlipY)
+                                                                        ? DkSwizzle_NegativeY
+                                                                        : DkSwizzle_PositiveY,
+                                               DkSwizzle_PositiveZ, DkSwizzle_PositiveW};
+            dkCmdBufSetViewportSwizzles(cmd, 0, &swizzle, 1);
+            mDrawState.ViewportSwizzleSet = true;
+        }
     }
     bool mPicaLean = true;       // config/gl_lean (identical display copies skipped)
     Deko3d::PicaStageCache<DkShader> mVertexStages;
