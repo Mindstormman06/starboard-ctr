@@ -81,6 +81,7 @@ std::atomic<uint64_t> gPerfWaitNs{0};
 std::atomic<uint64_t> gPerfTailNs{0};
 std::atomic<uint64_t> gPerfBusyMaxNs{0};
 std::atomic<uint64_t> gPerfSplitFrames{0};
+std::atomic<uint64_t> gPerfMarkNs[3] = {};
 // Render-thread (CPU) waits of the frame: the fence of the frame in flight,
 // the window acquire, the present; slow = over 4 ms (p6n: the swap took
 // 14-18 ms in the frames that missed a refresh).
@@ -149,7 +150,7 @@ constexpr uint32_t kTimestampBytes = 16U; // DkCounter report: value, timestamp
 // Per slot: frame top, scene end (before the acquire), after the acquire, frame end.
 // The acquire makes the GPU wait for the display to release the image; that wait
 // is not GPU work, so busy = scene + tail.
-constexpr uint32_t kTimestampSlotBytes = 4U * kTimestampBytes;
+constexpr uint32_t kTimestampSlotBytes = (4U + Device::kMaxGpuMarks) * kTimestampBytes;
 static_assert(kFramesInFlight * kTimestampSlotBytes <= DK_MEMBLOCK_ALIGNMENT, "timestamps fit one block");
 
 uint64_t NowNanoseconds() {
@@ -639,10 +640,25 @@ void Device::BeginFrame() {
         dkCmdBufReportCounter(mCmd, DkCounter_TimestampPipelineTop,
                               dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes);
     }
+    slot.MarkCount = 0;
     mWindowSlot = -1;
     mRecorded = false;
     mFrameOpen = true;
     mFrameStartSubmits = mStats.Submits;
+}
+
+void Device::Mark(GpuMark phase) {
+    if (mTimestamps == nullptr || !mFrameOpen || mWindowSlot >= 0) {
+        return; // no timer, or after the acquire (the tail has its own pair)
+    }
+    FrameSlot& slot = mSlots[mSlot];
+    if (slot.MarkCount >= kMaxGpuMarks) {
+        return;
+    }
+    dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
+                          dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes +
+                              (4U + slot.MarkCount) * kTimestampBytes);
+    slot.MarkKinds[slot.MarkCount++] = static_cast<uint8_t>(phase);
 }
 
 void Device::Submit() {
@@ -1106,6 +1122,22 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
     // behind it (NativeGpuFrameBusyTicks on GL).
     const uint64_t previousEnd = std::exchange(mPreviousGpuEnd, t[3]);
     const uint64_t start = previousEnd > t[0] && previousEnd < t[1] ? previousEnd : t[0];
+    // The scene split at its marks; what follows the last mark is draws.
+    {
+        uint64_t from = start;
+        for (uint32_t i = 0; i < slot.MarkCount && i < kMaxGpuMarks; ++i) {
+            uint64_t at = 0;
+            std::memcpy(&at, reports + (4U + i) * kTimestampBytes + 8U, sizeof(at));
+            if (at < from || at > t[1]) {
+                continue;
+            }
+            gPerfMarkNs[slot.MarkKinds[i] % 3U].fetch_add(GpuTicksToNs(at - from), std::memory_order_relaxed);
+            from = at;
+        }
+        if (t[1] > from) {
+            gPerfMarkNs[0].fetch_add(GpuTicksToNs(t[1] - from), std::memory_order_relaxed);
+        }
+    }
     if (slot.Tag.Set) {
         Fast::Deko3dGpuFrame frame;
         frame.Kind = slot.Tag.Kind;
@@ -1198,6 +1230,9 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << " scene_ms=" << static_cast<double>(sceneNs) / splitCount / 1.0e6
         << " acquire_wait_ms=" << static_cast<double>(waitNs) / splitCount / 1.0e6
         << " tail_ms=" << static_cast<double>(tailNs) / splitCount / 1.0e6
+        << " gpu_draw_ms=" << static_cast<double>(gPerfMarkNs[0].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
+        << " gpu_fill_ms=" << static_cast<double>(gPerfMarkNs[1].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
+        << " gpu_barrier_ms=" << static_cast<double>(gPerfMarkNs[2].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " submits_per_frame=" << static_cast<double>(submits) / count
         << " command_kib_per_frame=" << static_cast<double>(commandBytes) / count / 1024.0
         << CpuWaitReport("fence", gFenceWait) << CpuWaitReport("acquire", gAcquireWait)

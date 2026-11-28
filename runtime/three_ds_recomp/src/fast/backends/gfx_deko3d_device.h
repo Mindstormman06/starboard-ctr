@@ -160,6 +160,15 @@ class Device {
     static void AddCommandMemory(void* user, DkCmdBuf cmd, size_t minimumSize);
     void FeedCommandMemory(size_t minimumSize);
 
+    // Marks inside a frame's scene part (perf.txt gpu_fill_ms, gpu_draw_ms,
+    // gpu_barrier_ms): each is a GPU timestamp taken when the work recorded
+    // before it has finished, labelled with the phase that work was.
+  public:
+    enum class GpuMark : uint8_t { Draws = 0, Fill = 1, Barrier = 2 };
+    static constexpr uint32_t kMaxGpuMarks = 16U;
+    void Mark(GpuMark phase);
+
+  private:
     struct FrameSlot {
         uint32_t CommandUsed = 0;
         std::vector<std::pair<DkMemBlock, uint32_t>> CommandOverflow;
@@ -172,6 +181,9 @@ class Device {
         bool Fenced = false;
         bool Timed = false; // its frame top and end timestamps were recorded
         bool Split = false; // and the two around the acquire
+        // GPU marks of the scene (Mark): the phase each one ended.
+        uint8_t MarkKinds[kMaxGpuMarks] = {};
+        uint32_t MarkCount = 0;
         FrameTag Tag; // Deko3dTagFrame of the frame
     };
     void CollectTimestamps(uint32_t slot);

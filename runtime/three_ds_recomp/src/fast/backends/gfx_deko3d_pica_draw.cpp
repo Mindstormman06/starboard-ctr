@@ -194,7 +194,11 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto dedupe = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_depth_fill_dedupe")) {
         mDepthFillDedupe = dedupe->empty() || (*dedupe)[0] != '0';
     }
-    Deko3d::Log("pica: direct scanout %d, depth fill dedupe %d", mDirectScanout ? 1 : 0, mDepthFillDedupe ? 1 : 0);
+    if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_scanout_barrier")) {
+        mScanoutBarrier = barrier->find("fragments") != std::string::npos ? DkBarrier_Fragments : DkBarrier_Full;
+    }
+    Deko3d::Log("pica: direct scanout %d (barrier %d), depth fill dedupe %d", mDirectScanout ? 1 : 0,
+                static_cast<int>(mScanoutBarrier), mDepthFillDedupe ? 1 : 0);
     if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_barrier")) {
         mImageBarrierMode = DkBarrier_None;
         mImageBarrierFlags = 0U;
@@ -273,6 +277,7 @@ void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fil
     }
     BindPicaTarget(target);
     DkCmdBuf cmd = mDevice.Cmd();
+    mDevice.Mark(Deko3d::Device::GpuMark::Draws);
     const DkScissor scissor = {0, 0, target.Extent.Width, target.Extent.Height};
     dkCmdBufSetScissors(cmd, 0, &scissor, 1);
     mDrawState.ScissorValid = false;
@@ -304,6 +309,7 @@ void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fil
         }
     }
     ++mCounters.PicaFills;
+    mDevice.Mark(Deko3d::Device::GpuMark::Fill);
     mDevice.Checkpoint("fill", fill.StartPhysicalAddress, fill.EndPhysicalAddress);
 }
 
@@ -926,7 +932,9 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDisplayTransfer(const GfxNativePicaDisplay
             if (source->SampledVersion != source->Version) {
                 // Rendering into the image ends before it is sampled (the
                 // barrier the copy path issues after its blit).
-                dkCmdBufBarrier(mDevice.Cmd(), DkBarrier_Full, DkInvalidateFlags_Image);
+                mDevice.Mark(Deko3d::Device::GpuMark::Draws);
+                dkCmdBufBarrier(mDevice.Cmd(), mScanoutBarrier, DkInvalidateFlags_Image);
+                mDevice.Mark(Deko3d::Device::GpuMark::Barrier);
                 source->SampledVersion = source->Version;
             }
             PicaDisplay view;
