@@ -604,6 +604,23 @@ int main() try {
                     -kNativeStickMaximum,
             "host analog conversion does not preserve the native range");
 
+    {
+        const auto idle = ConvertHostStickToNativeRadial(2000, -1500, 10);
+        const auto cardinalPos = ConvertHostStickToNativeRadial(32767, 0, 10);
+        const auto cardinalNeg = ConvertHostStickToNativeRadial(-32768, 0, 10);
+        const auto diagonal = ConvertHostStickToNativeRadial(23170, 23170, 10);
+        const double diagRadius = std::hypot(
+            static_cast<double>(diagonal[0]), static_cast<double>(diagonal[1]));
+        const auto offCardinal = ConvertHostStickToNativeRadial(32000, 5000, 10);
+        Require(idle == std::array<std::int16_t, 2>{0, 0} &&
+                    cardinalPos == std::array<std::int16_t, 2>{kNativeStickMaximum, 0} &&
+                    cardinalNeg == std::array<std::int16_t, 2>{-kNativeStickMaximum, 0} &&
+                    diagonal[0] == 109 && diagonal[1] == 109 &&
+                    diagRadius >= 153.5 && diagRadius <= 155.0 &&
+                    offCardinal[0] > 145 && offCardinal[1] >= 22,
+                "radial Circle Pad conversion clipped diagonals or snapped off-cardinal steering");
+    }
+
     return 0;
 } catch (const std::exception& error) {
     std::cerr << "three_ds_recomp_input_tests: " << error.what() << '\n';

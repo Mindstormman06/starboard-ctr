@@ -392,7 +392,7 @@ struct PhysicalInputState {
 
 struct MappingConfig {
     AnalogStick CirclePadSource = AnalogStick::Left;
-    std::int32_t CirclePadDeadZonePercent = 18;
+    std::int32_t CirclePadDeadZonePercent = 10;
     std::int32_t CStickDeadZonePercent = 20;
     MotionSource NativeMotionSource = MotionSource::Automatic;
     MotionSource CStickSource = MotionSource::Mouse;
@@ -510,6 +510,9 @@ InputFrame ResolveInput(const MappingConfig& config,
 
 std::int16_t ConvertHostAxisToNative(std::int16_t value,
                                      std::int32_t deadZonePercent) noexcept;
+
+std::array<std::int16_t, 2> ConvertHostStickToNativeRadial(
+    std::int16_t x, std::int16_t y, std::int32_t deadZonePercent) noexcept;
 
 class AxisInputAccumulator {
   public:

@@ -1032,6 +1032,29 @@ std::int16_t ConvertHostAxisToNative(std::int16_t value,
     return static_cast<std::int16_t>(signedValue < 0 ? -scaled : scaled);
 }
 
+std::array<std::int16_t, 2> ConvertHostStickToNativeRadial(
+    std::int16_t x, std::int16_t y, std::int32_t deadZonePercent) noexcept {
+    constexpr double kHostAxisMaximum = 32767.0;
+    constexpr double kOuterRim = 0.98;
+    const double nx = std::clamp(static_cast<double>(x) / kHostAxisMaximum, -1.0, 1.0);
+    const double ny = std::clamp(static_cast<double>(y) / kHostAxisMaximum, -1.0, 1.0);
+    const double radius = std::hypot(nx, ny);
+    const double deadZone =
+        static_cast<double>(std::clamp(deadZonePercent, 0, 99)) / 100.0;
+    if (radius <= deadZone || radius == 0.0) {
+        return {0, 0};
+    }
+    const double effectiveMax = std::max(kOuterRim, deadZone + 0.01);
+    const double unitMagnitude =
+        std::clamp((radius - deadZone) / (effectiveMax - deadZone), 0.0, 1.0);
+    const double scale =
+        (unitMagnitude * static_cast<double>(kNativeStickMaximum)) / radius;
+    return {
+        ClampAbsoluteAxis(static_cast<float>(nx * scale)),
+        ClampAbsoluteAxis(static_cast<float>(ny * scale)),
+    };
+}
+
 InputFrame ResolveInput(const MappingConfig& config,
                         const PhysicalInputState& physical,
                         const DigitalState& digital,
@@ -1041,20 +1064,18 @@ InputFrame ResolveInput(const MappingConfig& config,
                         VirtualMotionState* virtualMotion) noexcept {
     InputFrame frame;
     const auto digitalChannels = ResolveDigitalChannels(digital);
-    const std::int16_t analogX = ConvertHostAxisToNative(
+    const auto analogStick = ConvertHostStickToNativeRadial(
         SelectConfiguredStickAxis(config.CirclePadSource,
                                   physical.LeftStickX,
                                   physical.RightStickX),
-        config.CirclePadDeadZonePercent);
-    const std::int16_t analogY = ConvertHostAxisToNative(
         SelectConfiguredStickAxis(config.CirclePadSource,
                                   physical.LeftStickY,
                                   physical.RightStickY),
         config.CirclePadDeadZonePercent);
     frame.Hid.CirclePadX = SelectAxisWithGreaterMagnitude(
-        digitalChannels.CirclePadX, analogX);
+        digitalChannels.CirclePadX, analogStick[0]);
     frame.Hid.CirclePadY = SelectAxisWithGreaterMagnitude(
-        digitalChannels.CirclePadY, analogY);
+        digitalChannels.CirclePadY, analogStick[1]);
     frame.Hid.Buttons = digitalChannels.Buttons;
 
     const auto rawCStick = ResolveRawCStick(config, physical);
