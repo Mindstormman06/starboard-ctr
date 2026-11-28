@@ -1149,12 +1149,35 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         }
     }
 #endif
+#if !defined(__SWITCH__)
+    RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
+    // TRIAEVUM_GL_KEY_COLOR=1 (diagnosis): every fragment program writes a
+    // colour made from its pack key instead of its result, so a screenshot
+    // tells which program drew a pixel (the key's low 24 bits as R, G, B; the
+    // mapping is logged to stderr).
+    static const bool keyColor = [] {
+        const char* value = std::getenv("TRIAEVUM_GL_KEY_COLOR");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (keyColor) {
+        const uint64_t key = Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource);
+        const size_t close = fragmentSource.rfind('}');
+        if (close != std::string::npos) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "    pica_color = vec4(%u.0/255.0, %u.0/255.0, %u.0/255.0, 1.0);\n",
+                          static_cast<unsigned>((key >> 16U) & 0xFFU), static_cast<unsigned>((key >> 8U) & 0xFFU),
+                          static_cast<unsigned>(key & 0xFFU));
+            std::fprintf(stderr, "TRIAEVUM_GL_KEY_COLOR frag=%016llx rgb=%u,%u,%u\n",
+                         static_cast<unsigned long long>(key), static_cast<unsigned>((key >> 16U) & 0xFFU),
+                         static_cast<unsigned>((key >> 8U) & 0xFFU), static_cast<unsigned>(key & 0xFFU));
+            fragmentSource.insert(close, line);
+        }
+    }
+#endif
     const GLuint program = LinkPicaGlProgram(vertexSource, fragmentSource);
     BindPicaGlProgramSamplers(program);
 #if defined(__SWITCH__)
     RecordPicaGlProgramSource(cacheKey, vertexSource, fragmentSource);
-#else
-    RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
 #endif
     const auto usage = PicaGlUniformTrim::ProgramUsedBytes(vertexSource, fragmentSource);
     PicaGlProgram built{program, PicaGlGpuLean::ClassifyFragmentSource(fragmentSource),
