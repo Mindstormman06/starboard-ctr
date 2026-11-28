@@ -2,6 +2,7 @@
 // gfx_deko3d_pica_targets.h.
 #if defined(__SWITCH__)
 #include "gfx_deko3d_pica_targets.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #include "fast/backends/gl_pica_dynamic_scale.h"
 #include "fast/oot3d/scene_presentation_policy.h"
@@ -69,6 +70,7 @@ bool PicaTargets::Init(Device& device, PicaResources& resources, float scale, fl
         std::fclose(blitBar);
         mBlitBarrier = first != '0';
     }
+    mCompressionConfigured = (mRenderFlags & DkImageFlags_HwCompression) != 0U;
     mScale = std::max(scale, 1.0F);
     mWidescreenFactor = std::max(widescreenFactor, 1.0F);
     Log("targets: resolution scale %.2f, widescreen factor %.3f, fb compression %s", static_cast<double>(mScale),
@@ -242,6 +244,26 @@ void PicaTargets::BeginFrame(uint64_t frame) {
         }
     }
     mRetired.erase(keep, mRetired.end());
+    // Comparison cycle (pica_ab_cycle.h): colour compression turned for the
+    // top-screen targets. They are made again (cleared) with the other flag
+    // at their next use; every picture clears and redraws them anyway.
+    const bool wantCompression =
+        mCompressionConfigured != PicaAbCycle::Toggled(PicaAbCycle::kFbCompression);
+    if (wantCompression != ((mRenderFlags & DkImageFlags_HwCompression) != 0U)) {
+        mRenderFlags ^= DkImageFlags_HwCompression;
+        for (auto it = mTargets.begin(); it != mTargets.end();) {
+            if (it->first.Width == Oot3d::NativeTopScreenTargetWidth() && it->first.Height == kTopScreenPhysicalHeight) {
+                if (it->second.Memory != nullptr) {
+                    mRetired.push_back({{it->second.Memory, {}}, it->second.ColorSlot, mFrame});
+                    it->second.Memory = nullptr;
+                }
+                it = mTargets.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        Log("targets: fb compression %s (comparison cycle)", wantCompression ? "on" : "off");
+    }
 }
 
 PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {

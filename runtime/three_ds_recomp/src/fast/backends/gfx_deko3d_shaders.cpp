@@ -1,6 +1,7 @@
 // deko3d shaders (Switch). See gfx_deko3d_shaders.h.
 #if defined(__SWITCH__)
 #include "gfx_deko3d_shaders.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #include <cstdio>
 #include <cstring>
@@ -34,25 +35,36 @@ bool ShaderStore::Init(Device& device) {
         flag.get(first);
         fast = first != '0';
     }
+    const auto loadPack = [](const char* path, ShaderPackIndex& pack) {
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        if (!file) {
+            Log("shaders: %s not found (every program of it will be missing)", path);
+            return;
+        }
+        // One read: the pack predicted from the CMB materials is several MiB, and a
+        // per-byte istreambuf_iterator copy over the SD card delays the boot.
+        std::vector<uint8_t> bytes(static_cast<size_t>(file.tellg()));
+        file.seekg(0);
+        if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
+            Log("shaders: %s could not be read", path);
+            return;
+        }
+        std::string error;
+        if (!pack.Parse(std::move(bytes), &error)) {
+            Log("shaders: %s rejected: %s", path, error.c_str());
+        }
+    };
     const char* const kPackPath = fast ? kFastPackPath : kExactPackPath;
     Log("shaders: fragment arithmetic %s, pack %s", fast ? "fast" : "exact", kPackPath);
-    std::ifstream file(kPackPath, std::ios::binary | std::ios::ate);
-    if (!file) {
-        Log("shaders: %s not found (every program will be missing)", kPackPath);
-        return true;
-    }
-    // One read: the pack predicted from the CMB materials is several MiB, and a
-    // per-byte istreambuf_iterator copy over the SD card delays the boot.
-    std::vector<uint8_t> bytes(static_cast<size_t>(file.tellg()));
-    file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
-        Log("shaders: %s could not be read", kPackPath);
-        return true;
-    }
-    std::string error;
-    if (!mPack.Parse(std::move(bytes), &error)) {
-        Log("shaders: %s rejected: %s", kPackPath, error.c_str());
-        return true;
+    loadPack(kPackPath, mPack);
+    // The comparison cycle (pica_ab_cycle.h) generates texts of the other
+    // arithmetic mode while its "shader" variant is active: their stages
+    // come from the other pack (the keys of the two packs do not overlap,
+    // a key is the hash of the text).
+    if (PicaAbCycle::GetConfig().Enabled && PicaAbCycle::GetConfig().UsesShader) {
+        const char* const kOtherPath = fast ? kExactPackPath : kFastPackPath;
+        loadPack(kOtherPath, mPackOther);
+        Log("shaders: comparison cycle, second pack %s with %zu stages", kOtherPath, mPackOther.Count());
     }
     mStats.PackEntries = mPack.Count();
     Log("shaders: %zu precompiled stages in the pack", mPack.Count());
@@ -77,7 +89,10 @@ const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::strin
         return found->second.get();
     }
     ShaderStage packedStage = stage;
-    const auto dksh = mPack.Find(key, &packedStage);
+    auto dksh = mPack.Find(key, &packedStage);
+    if (dksh.empty() && mPackOther.Count() != 0U) {
+        dksh = mPackOther.Find(key, &packedStage);
+    }
     if (dksh.empty() || packedStage != stage) {
         RecordMissing(stage, key, textForRecord);
         return nullptr;

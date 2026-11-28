@@ -62,6 +62,7 @@ class ShaderStore {
     uint32_t mCodeUsed = 0;
     bool mCodeWritten = false;
     ShaderPackIndex mPack;
+    ShaderPackIndex mPackOther; // comparison cycle: the other arithmetic mode's pack
     std::unordered_map<uint64_t, std::unique_ptr<DkShader>> mLoaded;
     std::unordered_set<uint64_t> mMissing;
     ShaderStoreStats mStats{};

@@ -1,0 +1,138 @@
+#pragma once
+
+// Comparison cycle (config/ab_cycle on the console, TRIAEVUM_AB_CYCLE on the
+// desktop): for the first minutes of a run the program turns one switch at a
+// time to the opposite of its configured value, a few seconds each, and
+// writes which variant was active into logs/perf.txt next to the GPU times.
+// One run on a console then measures every listed switch in the scenes the
+// player went through; no file has to be edited between runs.
+//
+// The switches a variant can turn (each site reads its configured value and
+// applies Toggled()):
+//   shader   fragment arithmetic exact <-> fast (both packs are loaded)
+//   clip     config/single_screen_clip
+//   alpha0   config/deko3d_alpha_zero_drop
+//   barrier  config/deko3d_scanout_barrier (full <-> fragments)
+//   fbc      config/deko3d_fb_compression (the top-screen targets are made
+//            again when it turns)
+//
+// The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
+// minutes, variants shader clip alpha0 barrier fbc. Variant 0 is always the
+// configured state ("base") and is visited between the others, so every
+// variant has base intervals next to it in time.
+//
+// The driver (oot3d_native_a32_window_frame.cpp) advances at the perf
+// window's boundaries, so one perf interval never mixes two variants.
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace Fast::PicaAbCycle {
+
+enum Bit : uint32_t {
+    kShader = 1U << 0,
+    kClip = 1U << 1,
+    kAlphaZero = 1U << 2,
+    kBarrier = 1U << 3,
+    kFbCompression = 1U << 4,
+};
+
+struct Variant {
+    const char* Name;
+    uint32_t Bits;
+};
+
+inline constexpr std::array<Variant, 5> kKnownVariants{{
+    {"shader", kShader},
+    {"clip", kClip},
+    {"alpha0", kAlphaZero},
+    {"barrier", kBarrier},
+    {"fbc", kFbCompression},
+}};
+
+struct Config {
+    bool Enabled = false;
+    double Minutes = 8.0;
+    std::vector<Variant> Variants; // without base
+    bool UsesShader = false;
+};
+
+inline Config ParseConfig(const std::string& text) {
+    Config config;
+    config.Enabled = true;
+    std::istringstream words(text);
+    std::string word;
+    bool first = true;
+    while (words >> word) {
+        if (first) {
+            first = false;
+            char* end = nullptr;
+            const double minutes = std::strtod(word.c_str(), &end);
+            if (end != word.c_str() && *end == '\0') {
+                if (minutes > 0.0) config.Minutes = minutes;
+                continue;
+            }
+        }
+        for (const auto& known : kKnownVariants) {
+            if (word == known.Name) {
+                config.Variants.push_back(known);
+            }
+        }
+    }
+    if (config.Variants.empty()) {
+        config.Variants.assign(kKnownVariants.begin(), kKnownVariants.end());
+    }
+    for (const auto& variant : config.Variants) {
+        config.UsesShader |= (variant.Bits & kShader) != 0U;
+    }
+    return config;
+}
+
+// Read once (any thread; the first caller reads the file).
+inline const Config& GetConfig() {
+    static const Config config = [] {
+#if defined(__SWITCH__)
+        std::ifstream file("sdmc:/switch/sm3dl/config/ab_cycle");
+        if (!file) return Config{};
+        std::stringstream text;
+        text << file.rdbuf();
+        return ParseConfig(text.str());
+#else
+        const char* value = std::getenv("TRIAEVUM_AB_CYCLE");
+        if (value == nullptr) return Config{};
+        return ParseConfig(value);
+#endif
+    }();
+    return config;
+}
+
+struct State {
+    std::atomic<uint32_t> Bits{0U};
+    // 0: base; n: Variants[n - 1]. For the log and the on-screen label.
+    std::atomic<uint32_t> Index{0U};
+    std::atomic<bool> Running{false};
+};
+inline State gState;
+
+[[nodiscard]] inline bool Toggled(uint32_t bit) noexcept {
+    return (gState.Bits.load(std::memory_order_relaxed) & bit) != 0U;
+}
+
+// The sequence base, v1, base, v2, ...: `step` counts variant slots.
+[[nodiscard]] inline uint32_t IndexOfStep(uint64_t step, size_t variantCount) noexcept {
+    if (variantCount == 0U || (step & 1U) == 0U) return 0U;
+    return static_cast<uint32_t>((step / 2U) % variantCount) + 1U;
+}
+
+[[nodiscard]] inline const char* NameOfIndex(const Config& config, uint32_t index) noexcept {
+    if (index == 0U || index > config.Variants.size()) return "base";
+    return config.Variants[index - 1U].Name;
+}
+
+} // namespace Fast::PicaAbCycle

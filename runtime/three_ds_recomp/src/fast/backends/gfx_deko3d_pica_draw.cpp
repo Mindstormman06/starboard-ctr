@@ -10,6 +10,7 @@
 // (FXAA/SMAA/EASU/RCAS), the widescreen menu corner passes and the
 // relocated-menu nearest sampling.
 #include "fast/backends/gfx_deko3d.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #if defined(__SWITCH__)
 #include "fast/oot3d/gl_widescreen_menu_policy.h"
@@ -705,7 +706,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
     // Fragments with alpha zero of an alpha-blended draw that writes neither
     // depth nor stencil change nothing; the alpha test drops them before the
     // blend touches the target.
-    const bool alphaZeroDrop = mAlphaZeroDrop && merger.BlendEnable && merger.AlphaZeroKeepsDestination &&
+    const bool alphaZeroDrop = (mAlphaZeroDrop != PicaAbCycle::Toggled(PicaAbCycle::kAlphaZero)) && merger.BlendEnable && merger.AlphaZeroKeepsDestination &&
                                !draw.DepthWriteEnabled && !draw.Stencil.Enabled && draw.FragmentOperationMode == 0U;
     if (alphaZeroDrop) {
         ++mCounters.PicaDrawsAlphaZeroDrop;
@@ -949,7 +950,12 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDisplayTransfer(const GfxNativePicaDisplay
                 // Rendering into the image ends before it is sampled (the
                 // barrier the copy path issues after its blit).
                 mDevice.Mark(Deko3d::Device::GpuMark::Draws);
-                dkCmdBufBarrier(mDevice.Cmd(), mScanoutBarrier, DkInvalidateFlags_Image);
+                // The comparison cycle turns full <-> fragments.
+                const DkBarrier scanoutBarrier =
+                    !PicaAbCycle::Toggled(PicaAbCycle::kBarrier)
+                        ? mScanoutBarrier
+                        : (mScanoutBarrier == DkBarrier_Full ? DkBarrier_Fragments : DkBarrier_Full);
+                dkCmdBufBarrier(mDevice.Cmd(), scanoutBarrier, DkInvalidateFlags_Image);
                 mDevice.Mark(Deko3d::Device::GpuMark::Barrier);
                 source->SampledVersion = source->Version;
             }

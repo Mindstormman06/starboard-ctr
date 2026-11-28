@@ -179,6 +179,7 @@ class PicaTargets {
     Device* mDevice = nullptr;
     PicaResources* mResources = nullptr;
     uint32_t mRenderFlags = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
+    bool mCompressionConfigured = false; // config/deko3d_fb_compression (the comparison cycle turns it)
     bool mBlitBarrier = false;
     float mScale = 1.0F;
     float mWidescreenFactor = 1.0F;
