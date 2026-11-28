@@ -4609,6 +4609,18 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                           std::array<int32_t, 4>{x, y, width, height})) {
                 glScissor(x, y, width, height);
             }
+#if !defined(__SWITCH__)
+            // TRIAEVUM_GL_FORCE_SCISSOR=1 (diagnosis): set the test and the
+            // rectangle on every draw, whatever the state cache holds.
+            static const bool forceScissor = [] {
+                const char* value = std::getenv("TRIAEVUM_GL_FORCE_SCISSOR");
+                return value != nullptr && value[0] == '1';
+            }();
+            if (forceScissor) {
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(x, y, width, height);
+            }
+#endif
         };
 
         // Guest viewport and scissor are in native pixels; the target holds
@@ -4863,7 +4875,15 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                               texture != nullptr ? texture->PhysicalAddress : 0U,
                               texture != nullptr ? texture->NativeFormat : 0U, constants[0], constants[1], constants[2],
                               constants[3], constants[4], constants[5], constants[6], constants[7]);
-                PicaGlFragmentCount::DumpInfo(line);
+                GLint box[4] = {};
+                glGetIntegerv(GL_SCISSOR_BOX, box);
+                GLint view[4] = {};
+                glGetIntegerv(GL_VIEWPORT, view);
+                char state[160];
+                std::snprintf(state, sizeof(state), " gl_scissor=%d:%d,%d,%dx%d gl_viewport=%d,%d,%dx%d wide=%d target=%ux%u",
+                              glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE ? 1 : 0, box[0], box[1], box[2], box[3], view[0],
+                              view[1], view[2], view[3], target.Wide ? 1 : 0, target.Width, target.Height);
+                PicaGlFragmentCount::DumpInfo(std::string(line) + state);
             }
         }
 #endif
