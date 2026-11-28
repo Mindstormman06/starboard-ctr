@@ -380,6 +380,7 @@ struct State {
     std::FILE* Dump = nullptr;
     uint64_t DumpKey = 0U;
     uint64_t DumpAt = 6000U;
+    uint64_t DumpCount = 2U; // TRIAEVUM_GL_DRAW_DUMP_COUNT: transfers to dump
     uint64_t TransfersSeen = 0U;
     std::string Path;
     bool NoDepth = false;
@@ -412,6 +413,9 @@ inline State& Get() {
                 }
                 if (const char* at = std::getenv("TRIAEVUM_GL_DRAW_DUMP_AT"); at != nullptr) {
                     made.DumpAt = std::strtoull(at, nullptr, 10);
+                }
+                if (const char* count = std::getenv("TRIAEVUM_GL_DRAW_DUMP_COUNT"); count != nullptr) {
+                    made.DumpCount = std::max<uint64_t>(1U, std::strtoull(count, nullptr, 10));
                 }
             }
         }
@@ -537,7 +541,7 @@ inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t v
 }
 inline bool DumpActive(uint64_t fragment) {
     const State& state = Get();
-    return state.Dump != nullptr && state.TransfersSeen >= state.DumpAt && state.TransfersSeen < state.DumpAt + 2U &&
+    return state.Dump != nullptr && state.TransfersSeen >= state.DumpAt && state.TransfersSeen < state.DumpAt + state.DumpCount &&
            (state.DumpKey == 0U || state.DumpKey == fragment);
 }
 inline void DumpInfo(std::string info) {
