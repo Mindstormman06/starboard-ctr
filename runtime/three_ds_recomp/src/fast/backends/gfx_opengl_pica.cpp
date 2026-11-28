@@ -1196,14 +1196,16 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
 #endif
 #if !defined(__SWITCH__)
     RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
-    // TRIAEVUM_GL_KEY_COLOR=1 (diagnosis): every fragment program writes a
-    // colour made from its pack key instead of its result, so a screenshot
-    // tells which program drew a pixel (the key's low 24 bits as R, G, B; the
-    // mapping is logged to stderr).
-    static const bool keyColor = [] {
-        const char* value = std::getenv("TRIAEVUM_GL_KEY_COLOR");
-        return value != nullptr && value[0] == '1';
+    // TRIAEVUM_GL_KEY_PAINT=<fragment pack key, hex> (diagnosis): the
+    // program with that key writes half-transparent magenta instead of its
+    // result, so a screenshot shows every pixel its draws rasterize (also
+    // the ones its texture leaves transparent).
+    static const uint64_t paintKey = [] {
+        const char* value = std::getenv("TRIAEVUM_GL_KEY_PAINT");
+        return value != nullptr ? std::strtoull(value, nullptr, 16) : 0ULL;
     }();
+    const bool paint =
+        paintKey != 0U && Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource) == paintKey;
     // The pack keys are those of the texts before any diagnostic edit below.
     const uint64_t packVertexKey =
         PicaGlFragmentCount::Enabled() ? Deko3d::ShaderTextKey(Deko3d::ShaderStage::Vertex, vertexSource) : 0U;
@@ -1227,6 +1229,12 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         if (firstLine != std::string::npos && close != std::string::npos && close > firstLine) {
             fragmentSource.insert(close, "    if (triaevum_alpha_zero_drop != 0 && pica_color.a <= 0.0) discard;\n");
             fragmentSource.insert(firstLine + 1U, "uniform int triaevum_alpha_zero_drop;\n");
+        }
+    }
+    if (paint) {
+        const size_t close = fragmentSource.rfind('}');
+        if (close != std::string::npos) {
+            fragmentSource.insert(close, "    pica_color = vec4(1.0, 0.0, 1.0, 0.5);\n");
         }
     }
 #endif
