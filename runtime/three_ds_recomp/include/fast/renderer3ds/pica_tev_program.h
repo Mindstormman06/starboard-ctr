@@ -42,11 +42,23 @@ struct PicaTevInputs {
 [[nodiscard]] std::array<float, 4> EvaluatePicaTevProgram(const PicaTevProgram& program,
                                                           const PicaTevInputs& inputs) noexcept;
 
+inline constexpr std::string_view PicaTevProgramDeclaration = R"glsl(
+struct PicaTevProgram {
+    uvec4 stages[6];
+    uvec4 control;
+};
+)glsl";
+
 // Immutable shader library: no per-draw generation, shaderc, texture sampling,
 // output attachments or composition policy. Call pica_evaluate_tev after the
 // native lighting and sampling stages and before alpha/depth/fog/composition.
 // pica_evaluate_tev_resolved accepts primary already quantized and processed by
 // authorized lighting hooks; it must not re-quantize those hook results.
 std::string_view PicaTevProgramGlsl() noexcept;
+
+// UBO-direct parametric evaluator reading fragment_uniforms.{tev_program,
+// tev_constants, combiner_buffer_color} without value-copying dynamically
+// indexed stage or constant arrays into thread-local scratch memory.
+std::string_view PicaTevFragmentUniformGlsl() noexcept;
 
 } // namespace Fast::Renderer3ds
