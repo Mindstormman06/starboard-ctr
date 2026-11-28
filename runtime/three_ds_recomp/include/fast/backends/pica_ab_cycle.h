@@ -17,7 +17,9 @@
 //            again when it turns)
 //
 // The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
-// minutes, variants shader clip alpha0 barrier fbc. Variant 0 is always the
+// minutes, variants shader clip alpha0 (barrier and fbc only by name: the
+// barrier costs under 0.1 ms on the console, and compression with picture
+// copies is untested on hardware). Variant 0 is always the
 // configured state ("base") and is visited between the others, so every
 // variant has base intervals next to it in time.
 //
@@ -86,7 +88,7 @@ inline Config ParseConfig(const std::string& text) {
         }
     }
     if (config.Variants.empty()) {
-        config.Variants.assign(kKnownVariants.begin(), kKnownVariants.end());
+        config.Variants.assign(kKnownVariants.begin(), kKnownVariants.begin() + 3);
     }
     for (const auto& variant : config.Variants) {
         config.UsesShader |= (variant.Bits & kShader) != 0U;
