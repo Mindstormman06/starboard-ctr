@@ -924,14 +924,13 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDisplayTransfer(const GfxNativePicaDisplay
     }
     // The display image is only ever read by the scanout of this call or of
     // a later call with the same copy identity, so it always equals the
-    // target's colour at that moment. When the copy would be 1:1 over the
-    // whole target, the scanout samples the target itself and the copy (one
-    // 2D-engine pass over the picture, 8 MiB read and 8 MiB written at
-    // 1080x1920) is not made. config/deko3d_direct_scanout "0" restores it.
-    if (mDirectScanout && source->ColorSlot < PicaResources::kMaxImages && plan.SourceWidth == plan.ContentWidth &&
-        plan.SourceHeight == plan.ContentHeight && plan.ContentWidth == plan.AllocWidth &&
-        plan.ContentHeight == plan.AllocHeight && plan.AllocWidth == source->Alloc.Width &&
-        plan.AllocHeight == source->Alloc.Height) {
+    // target's colour at that moment. When the copy is 1:1 (either the whole
+    // target or a dynamic-resolution sub-rectangle clamped in the scanout
+    // shader), the scanout samples the target itself and the copy (plus any
+    // dynamic-resolution border-replication blits) is not made.
+    // config/deko3d_direct_scanout "0" restores it.
+    if (CanDirectScanoutPicaTransfer(mDirectScanout, source->ColorSlot < PicaResources::kMaxImages, plan,
+                                     source->Alloc.Width, source->Alloc.Height)) {
         if (transfer.Present) {
             if (source->SampledVersion != source->Version) {
                 ++mCounters.PicaTransfersDirect;
@@ -1085,13 +1084,9 @@ void GfxRenderingAPIDeko3d::DrawPicaScanout(const GfxNativePicaDisplayTransferVi
     if (params.Cpu == nullptr) {
         return;
     }
-    const float values[4] = {
-        plan.Flip ? 1.0F : 0.0F, 0.0F,
-        display.AllocWidth != 0U ? static_cast<float>(display.ContentWidth) / static_cast<float>(display.AllocWidth)
-                                 : 1.0F,
-        display.AllocHeight != 0U ? static_cast<float>(display.ContentHeight) / static_cast<float>(display.AllocHeight)
-                                  : 1.0F};
-    std::memcpy(params.Cpu, values, sizeof(values));
+    const PicaScanoutUvParams uvParams = PlanPicaScanoutUv(
+        plan.Flip, display.ContentWidth, display.ContentHeight, display.AllocWidth, display.AllocHeight);
+    std::memcpy(params.Cpu, &uvParams, sizeof(uvParams));
     const DkShader* shaders[] = {mScanoutVertex, mScanoutFragment};
     dkCmdBufBindShaders(cmd, DkStageFlag_Vertex | DkStageFlag_Fragment, shaders, 2);
     dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, 0, params.Gpu, DK_UNIFORM_BUF_ALIGNMENT);

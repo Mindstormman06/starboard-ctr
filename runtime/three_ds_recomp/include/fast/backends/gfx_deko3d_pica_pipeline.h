@@ -548,4 +548,51 @@ struct PicaScanoutPlacement {
     return placement;
 }
 
+// Whether SubmitPicaDisplayTransfer can scan out `source->Color` directly
+// without copying into a separate PicaDisplay image (including when dynamic
+// resolution draws into a ContentWidth x ContentHeight sub-rectangle of the
+// AllocWidth x AllocHeight target; 2:1 box-filtered downsamples have
+// SourceWidth > ContentWidth and keep the 2D-engine blit).
+[[nodiscard]] constexpr bool CanDirectScanoutPicaTransfer(
+    bool directScanoutEnabled, bool hasValidSlot, const PicaTransferPlan& plan,
+    uint32_t sourceAllocWidth, uint32_t sourceAllocHeight) noexcept {
+    return directScanoutEnabled && hasValidSlot && plan.Valid && !plan.Linear &&
+           plan.ContentWidth > 0U && plan.ContentHeight > 0U &&
+           plan.SourceWidth == plan.ContentWidth && plan.SourceHeight == plan.ContentHeight &&
+           plan.ContentWidth <= plan.AllocWidth && plan.ContentHeight <= plan.AllocHeight &&
+           plan.AllocWidth == sourceAllocWidth && plan.AllocHeight == sourceAllocHeight;
+}
+
+struct PicaScanoutUvParams {
+    float Flip = 0.0F;
+    float Reserved = 0.0F;
+    float ScaleU = 1.0F;
+    float ScaleV = 1.0F;
+    float MaxU = 1.0F;
+    float MaxV = 1.0F;
+    float Pad0 = 0.0F;
+    float Pad1 = 0.0F;
+};
+static_assert(sizeof(PicaScanoutUvParams) == 32);
+
+// Uniform payload for tools/oot3d/deko3d_scanout/scanout_fsh.glsl: scales [0,1]
+// into the rendered sub-rectangle and clamps at the center of texel
+// (ContentWidth - 1, ContentHeight - 1) so bilinear filtering never samples
+// stale texels past ContentWidth/ContentHeight when Content < Alloc.
+[[nodiscard]] constexpr PicaScanoutUvParams PlanPicaScanoutUv(
+    bool flip, uint32_t contentWidth, uint32_t contentHeight,
+    uint32_t allocWidth, uint32_t allocHeight) noexcept {
+    PicaScanoutUvParams out;
+    out.Flip = flip ? 1.0F : 0.0F;
+    if (allocWidth != 0U && allocHeight != 0U) {
+        const uint32_t cw = std::clamp<uint32_t>(contentWidth, 1U, allocWidth);
+        const uint32_t ch = std::clamp<uint32_t>(contentHeight, 1U, allocHeight);
+        out.ScaleU = static_cast<float>(cw) / static_cast<float>(allocWidth);
+        out.ScaleV = static_cast<float>(ch) / static_cast<float>(allocHeight);
+        out.MaxU = (static_cast<float>(cw) - 0.5F) / static_cast<float>(allocWidth);
+        out.MaxV = (static_cast<float>(ch) - 0.5F) / static_cast<float>(allocHeight);
+    }
+    return out;
+}
+
 } // namespace Fast::Deko3d
