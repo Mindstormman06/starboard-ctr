@@ -16,6 +16,7 @@ namespace Fast::Deko3d {
 namespace {
 constexpr uint32_t kDescriptorBytes = 32U;
 constexpr uint32_t kStagingAlignment = 256U;
+constexpr uint64_t kTextureMaxIdleFrames = 18000U;
 constexpr const char* kBudgetPath = "sdmc:/switch/sm3dl/config/gl_texture_budget_mb";
 // Present = load the Azahar-style texture pack (tex1_WxH_HASH_fmt_mip0.png). First line: its folder.
 constexpr const char* kTexturePackPath = "sdmc:/switch/sm3dl/config/texture_pack";
@@ -399,7 +400,17 @@ void PicaResources::BeginFrame(uint64_t frame) {
 }
 
 void PicaResources::Evict() {
-    const PicaGlResidency::Policy policy{mBudgetBytes};
+    // Idle textures stay five minutes, not the GL backend's 30 seconds: the
+    // first console run re-created about 1,000 textures in 11 minutes while
+    // 3 to 10 MiB of the 96 MiB budget were in use (every return to the map
+    // or to a level decoded and uploaded its textures again). The budget
+    // still releases the oldest first when it is exceeded.
+    // The 30 seconds return while three quarters of the image descriptors
+    // are taken (many small textures fit the budget many times over).
+    PicaGlResidency::Policy policy{mBudgetBytes};
+    if (mTextures.size() + mLuts.size() < (kMaxImages / 4U) * 3U) {
+        policy.MaxIdleFrames = kTextureMaxIdleFrames;
+    }
     PicaGlResidency::CollectEvictions(mTextures, mFrame, mTextureBytes, policy, mTextureEvictions);
     for (const auto& key : mTextureEvictions) {
         const auto found = mTextures.find(key);

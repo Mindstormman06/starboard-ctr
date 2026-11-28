@@ -49,8 +49,10 @@ constexpr uint32_t kDkshMagic = 0x48534B44U;       // "DKSH"
 // (DkQueueMaker::perWarpScratchMemorySize, a multiple of 0x200): two
 // lighting fragment shaders of the pack need 4096 bytes (105 GPRs, spills),
 // above deko3d's default 2048. (Not the crash leaving Link's house, p6g:
-// that was the command memory, kCommandGuardBytes.)
-constexpr uint32_t kPerWarpScratchBytes = 8U << 10;
+// that was the command memory, kCommandGuardBytes.) The first console run
+// (2026-11-28) refused four general-purpose fragment stages that need
+// 10,240 bytes and skipped their 286 draws, so the queue now gives 16 KiB.
+constexpr uint32_t kPerWarpScratchBytes = 16U << 10;
 
 // The per-warp scratch a DKSH's first program needs (DkshHeader: magic,
 // header_sz, control_sz, code_sz, programs_off, num_programs; its

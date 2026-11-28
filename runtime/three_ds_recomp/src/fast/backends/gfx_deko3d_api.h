@@ -67,6 +67,8 @@ struct Deko3dBackendCounters {
     uint64_t PicaNoEffectSkipped = 0;
     uint64_t PicaTransfers = 0;
     uint64_t PicaTransfersRepeated = 0; // identical copy of an unchanged source (GL lean)
+    uint64_t PicaTransfersDirect = 0;   // no copy: the scanout samples the target itself
+    uint64_t PicaDepthFillsRepeated = 0; // a depth clear of a depth buffer that is already clear
     uint64_t PicaTransfersRejected = 0;
     uint64_t PicaScanouts = 0;
     uint64_t PicaFills = 0;
@@ -256,6 +258,8 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     bool mDynamicDock = false;   // config/deko3d_dynamic_dock
     bool mLeanBarriers = false;  // config/deko3d_lean_barriers
     bool mBlitBarrier = false;   // config/deko3d_blit_barrier
+    bool mDirectScanout = true;  // config/deko3d_direct_scanout ("0": copy to a display image first)
+    bool mDepthFillDedupe = true; // config/deko3d_depth_fill_dedupe ("0": every depth fill clears)
     bool mLastDocked = false;
     struct Deko3dDrawStateCache {
         bool ShadersValid = false;

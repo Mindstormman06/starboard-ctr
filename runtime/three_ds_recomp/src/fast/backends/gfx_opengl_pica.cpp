@@ -16,6 +16,7 @@
 #include "fast/backends/gfx_opengl_pica_gpu_lean.h"
 #include "fast/backends/gl_frame_profiler.h"
 #include "fast/backends/gfx_opengl_pica_residency.h"
+#include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "fast/backends/gfx_opengl_pica_scale.h"
 #include "fast/backends/gfx_pica_raw_texture_copy.h"
 #include "fast/backends/gl_pica_dynamic_scale.h"
@@ -319,7 +320,226 @@ struct PicaGlProgram {
     // (gfx_opengl_pica_uniform_trim.h; kAll: the whole block).
     size_t VertexUniformUsed = PicaGlUniformTrim::kAll;
     size_t FragmentUniformUsed = PicaGlUniformTrim::kAll;
+    // deko3d pack keys of the two GL 4.3 texts (desktop only, for
+    // TRIAEVUM_GL_FRAGMENT_COUNT).
+    uint64_t PackVertexKey = 0U;
+    uint64_t PackFragmentKey = 0U;
+    bool FragmentDiscards = false;
 };
+
+#if !defined(__SWITCH__) && !defined(USE_OPENGLES) && !defined(__APPLE__)
+// TRIAEVUM_GL_FRAGMENT_COUNT=<file>: a diagnosis of where a picture's GPU
+// work goes. Every PICA draw runs inside a samples-passed query and a
+// fragment-shader-invocations query; the results are summed per (target
+// extent, fragment pack key, vertex pack key) and appended to <file> every
+// TRIAEVUM_GL_FRAGMENT_COUNT_WINDOW display transfers (default 600).
+// TRIAEVUM_GL_FRAGMENT_COUNT_NODEPTH=1 turns the depth test off around each
+// draw, so the invocation count is every rasterized fragment (the picture
+// is wrong in that mode; the counts of each draw do not depend on it).
+// The queries are read back synchronously: the run is slow.
+namespace PicaGlFragmentCount {
+struct Key {
+    uint32_t Width = 0U;
+    uint32_t Height = 0U;
+    uint64_t Fragment = 0U;
+    uint64_t Vertex = 0U;
+    bool operator<(const Key& other) const noexcept {
+        return std::tie(Width, Height, Fragment, Vertex) <
+               std::tie(other.Width, other.Height, other.Fragment, other.Vertex);
+    }
+};
+struct Sum {
+    uint64_t Draws = 0U;
+    uint64_t Vertices = 0U;
+    uint64_t Samples = 0U;
+    uint64_t Invocations = 0U;
+    bool Discards = false;
+};
+struct Pending {
+    GLuint Samples = 0U;
+    GLuint Invocations = 0U;
+    Key Id;
+    uint64_t Vertices = 0U;
+    bool Discards = false;
+};
+struct State {
+    std::string Path;
+    bool NoDepth = false;
+    uint64_t Window = 600U;
+    std::vector<Pending> Open;
+    std::vector<GLuint> Free;
+    std::map<Key, Sum> Sums;
+    std::map<std::pair<uint32_t, uint32_t>, uint64_t> Transfers;
+    uint64_t TransferCount = 0U;
+    uint64_t WindowIndex = 0U;
+    bool Active = false;
+    bool DepthWasOn = false;
+};
+inline State& Get() {
+    static State state = [] {
+        State made;
+        if (const char* path = std::getenv("TRIAEVUM_GL_FRAGMENT_COUNT"); path != nullptr && path[0] != '\0') {
+            made.Path = path;
+            const char* noDepth = std::getenv("TRIAEVUM_GL_FRAGMENT_COUNT_NODEPTH");
+            made.NoDepth = noDepth != nullptr && noDepth[0] == '1';
+            if (const char* window = std::getenv("TRIAEVUM_GL_FRAGMENT_COUNT_WINDOW"); window != nullptr) {
+                made.Window = std::max<uint64_t>(1U, std::strtoull(window, nullptr, 10));
+            }
+        }
+        return made;
+    }();
+    return state;
+}
+inline bool Enabled() { return !Get().Path.empty(); }
+// TRIAEVUM_GL_SEQUENCE_TRACE=<file>: the order of fills, draws (as runs)
+// and transfers of 8 display transfers starting at transfer number
+// TRIAEVUM_GL_SEQUENCE_TRACE_AT (default 6000).
+struct Sequence {
+    std::FILE* File = nullptr;
+    uint64_t At = 6000U;
+    uint64_t Transfers = 0U;
+    uint64_t DrawRun = 0U;
+};
+inline Sequence& Seq() {
+    static Sequence sequence = [] {
+        Sequence made;
+        if (const char* path = std::getenv("TRIAEVUM_GL_SEQUENCE_TRACE"); path != nullptr && path[0] != '\0') {
+            made.File = std::fopen(path, "w");
+            if (const char* at = std::getenv("TRIAEVUM_GL_SEQUENCE_TRACE_AT"); at != nullptr) {
+                made.At = std::strtoull(at, nullptr, 10);
+            }
+        }
+        return made;
+    }();
+    return sequence;
+}
+inline bool SeqActive() {
+    const Sequence& sequence = Seq();
+    return sequence.File != nullptr && sequence.Transfers >= sequence.At && sequence.Transfers < sequence.At + 8U;
+}
+inline void SeqFlushDraws() {
+    Sequence& sequence = Seq();
+    if (sequence.DrawRun != 0U && SeqActive()) {
+        std::fprintf(sequence.File, "  draws x%llu\n", static_cast<unsigned long long>(sequence.DrawRun));
+    }
+    sequence.DrawRun = 0U;
+}
+inline void SeqDraw() {
+    if (Seq().File != nullptr) {
+        ++Seq().DrawRun;
+    }
+}
+inline void SeqFill(uint64_t ns, uint32_t start, uint32_t end, uint32_t value, uint32_t control) {
+    if (SeqActive()) {
+        SeqFlushDraws();
+        std::fprintf(Seq().File, "  fill ns=%llu %08x-%08x value=%08x control=%04x\n", static_cast<unsigned long long>(ns),
+                     start, end, value, control);
+    }
+}
+inline void SeqTransfer(uint64_t ns, uint32_t in, uint32_t out, uint32_t width, uint32_t height, bool present,
+                        uint32_t copyBytes) {
+    Sequence& sequence = Seq();
+    if (sequence.File == nullptr) {
+        return;
+    }
+    if (SeqActive()) {
+        SeqFlushDraws();
+        std::fprintf(sequence.File, "transfer %llu ns=%llu %08x -> %08x %ux%u present=%d texture_copy_bytes=%u\n",
+                     static_cast<unsigned long long>(sequence.Transfers), static_cast<unsigned long long>(ns), in, out,
+                     width, height, present ? 1 : 0, copyBytes);
+        std::fflush(sequence.File);
+    }
+    sequence.DrawRun = 0U;
+    ++sequence.Transfers;
+}
+inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t vertex, uint64_t vertices,
+                  bool discards) {
+    State& state = Get();
+    if (state.Path.empty()) {
+        return;
+    }
+    Pending pending;
+    for (GLuint* query : {&pending.Samples, &pending.Invocations}) {
+        if (state.Free.empty()) {
+            glGenQueries(1, query);
+        } else {
+            *query = state.Free.back();
+            state.Free.pop_back();
+        }
+    }
+    pending.Id = Key{width, height, fragment, vertex};
+    pending.Vertices = vertices;
+    pending.Discards = discards;
+    if (state.NoDepth) {
+        state.DepthWasOn = glIsEnabled(GL_DEPTH_TEST) == GL_TRUE;
+        if (state.DepthWasOn) {
+            glDisable(GL_DEPTH_TEST);
+        }
+    }
+    glBeginQuery(GL_SAMPLES_PASSED, pending.Samples);
+    glBeginQuery(0x82F4 /* GL_FRAGMENT_SHADER_INVOCATIONS */, pending.Invocations);
+    state.Open.push_back(pending);
+    state.Active = true;
+}
+inline void End() {
+    State& state = Get();
+    if (!state.Active) {
+        return;
+    }
+    state.Active = false;
+    glEndQuery(0x82F4);
+    glEndQuery(GL_SAMPLES_PASSED);
+    if (state.NoDepth && state.DepthWasOn) {
+        glEnable(GL_DEPTH_TEST);
+    }
+}
+inline void Transfer(uint32_t width, uint32_t height) {
+    State& state = Get();
+    if (state.Path.empty()) {
+        return;
+    }
+    ++state.Transfers[{width, height}];
+    for (const Pending& pending : state.Open) {
+        GLuint64 samples = 0U;
+        GLuint64 invocations = 0U;
+        glGetQueryObjectui64v(pending.Samples, GL_QUERY_RESULT, &samples);
+        glGetQueryObjectui64v(pending.Invocations, GL_QUERY_RESULT, &invocations);
+        Sum& sum = state.Sums[pending.Id];
+        ++sum.Draws;
+        sum.Vertices += pending.Vertices;
+        sum.Samples += samples;
+        sum.Invocations += invocations;
+        sum.Discards = pending.Discards;
+        state.Free.push_back(pending.Samples);
+        state.Free.push_back(pending.Invocations);
+    }
+    state.Open.clear();
+    if (++state.TransferCount % state.Window != 0U) {
+        return;
+    }
+    if (std::FILE* file = std::fopen(state.Path.c_str(), "a")) {
+        std::fprintf(file, "window %llu nodepth %d", static_cast<unsigned long long>(state.WindowIndex++),
+                     state.NoDepth ? 1 : 0);
+        for (const auto& [extent, count] : state.Transfers) {
+            std::fprintf(file, " transfers_%ux%u=%llu", extent.first, extent.second,
+                         static_cast<unsigned long long>(count));
+        }
+        std::fprintf(file, "\n");
+        for (const auto& [key, sum] : state.Sums) {
+            std::fprintf(file, "%ux%u frag=%016llx vert=%016llx discard=%d draws=%llu vertices=%llu samples=%llu invocations=%llu\n",
+                         key.Width, key.Height, static_cast<unsigned long long>(key.Fragment),
+                         static_cast<unsigned long long>(key.Vertex), sum.Discards ? 1 : 0,
+                         static_cast<unsigned long long>(sum.Draws), static_cast<unsigned long long>(sum.Vertices),
+                         static_cast<unsigned long long>(sum.Samples),
+                         static_cast<unsigned long long>(sum.Invocations));
+        }
+        std::fclose(file);
+    }
+    state.Sums.clear();
+    state.Transfers.clear();
+}
+}
+#endif
 
 struct PicaGlTarget {
     // Drawn extent: the key's native extent times Scale (and, for a
@@ -937,8 +1157,16 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
 #endif
     const auto usage = PicaGlUniformTrim::ProgramUsedBytes(vertexSource, fragmentSource);
-    return {program, PicaGlGpuLean::ClassifyFragmentSource(fragmentSource),
-            usage.Vertex, usage.Fragment};
+    PicaGlProgram built{program, PicaGlGpuLean::ClassifyFragmentSource(fragmentSource),
+                        usage.Vertex, usage.Fragment};
+#if !defined(__SWITCH__)
+    if (PicaGlFragmentCount::Enabled()) {
+        built.PackVertexKey = Deko3d::ShaderTextKey(Deko3d::ShaderStage::Vertex, vertexSource);
+        built.PackFragmentKey = Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource);
+        built.FragmentDiscards = fragmentSource.find("discard") != std::string::npos;
+    }
+#endif
+    return built;
 }
 
 GLenum ToPicaGlCompare(GfxNativePicaCompareFunction compare) {
@@ -4505,6 +4733,14 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         if (GlPerf::Enabled() && !skipDraw) {
             GlPerf::PhaseLap(GlPerf::Phase::State);
         }
+#if !defined(__SWITCH__)
+        if (!skipDraw && PicaGlFragmentCount::Enabled()) {
+            PicaGlFragmentCount::Begin(
+                target.Width, target.Height, program.PackFragmentKey, program.PackVertexKey,
+                draw.Indexed ? draw.IndexBytes.size() / (draw.IndicesAre16Bit ? 2U : 1U) : draw.VertexCount,
+                program.FragmentDiscards);
+        }
+#endif
         if (skipDraw) {
             // Nothing to draw: the uploads below are skipped as well (each
             // draw writes its own ring range; nothing later reads this one).
@@ -4593,6 +4829,10 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                              static_cast<GLsizei>(draw.VertexCount));
             });
         }
+#if !defined(__SWITCH__)
+        PicaGlFragmentCount::End();
+        PicaGlFragmentCount::SeqDraw();
+#endif
         GlPerf::PhaseLap(GlPerf::Phase::Draw);
         for (uint32_t slot = 0U; slot < 3U; ++slot) {
             if ((menuNearestUnits & (1U << slot)) != 0U) {
@@ -4833,6 +5073,11 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
     SetPicaGlError(error, "native PICA requires OpenGL 4.3");
     return false;
 #else
+#if !defined(__SWITCH__)
+    PicaGlFragmentCount::SeqTransfer(transfer.RenderTargetNamespace, transfer.InputPhysicalAddress,
+                                     transfer.OutputPhysicalAddress, transfer.InputWidth, transfer.InputHeight,
+                                     transfer.Present, transfer.TextureCopyBytes);
+#endif
     if (transfer.TextureCopyBytes != 0U) {
         return SubmitPicaRawTextureCopy(transfer, error);
     }
@@ -4863,6 +5108,9 @@ bool GfxRenderingAPIOGL::SubmitPicaDisplayTransfer(
             transfer.InputHeight > source->first.Height) {
             throw std::runtime_error("PICA display transfer exceeds its source");
         }
+#if !defined(__SWITCH__)
+        PicaGlFragmentCount::Transfer(source->second.Width, source->second.Height);
+#endif
 
         const uint32_t outputWidth = std::max<uint32_t>(1U,
             (static_cast<uint64_t>(transfer.OutputWidth) *
@@ -5149,6 +5397,10 @@ bool GfxRenderingAPIOGL::SubmitPicaMemoryFill(
         SetPicaGlError(error, "PICA memory fill is incomplete");
         return false;
     }
+#if !defined(__SWITCH__)
+    PicaGlFragmentCount::SeqFill(fill.RenderTargetNamespace, fill.StartPhysicalAddress, fill.EndPhysicalAddress,
+                                 fill.Value, fill.Control);
+#endif
     const auto previous = std::find_if(
         mNativePica->PendingFills.begin(),
         mNativePica->PendingFills.end(),

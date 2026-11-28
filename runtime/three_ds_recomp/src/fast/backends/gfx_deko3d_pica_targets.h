@@ -47,6 +47,19 @@ struct PicaTarget {
     uint64_t Id = 0;
     uint64_t Version = 0;
     uint64_t WriteSerial = 0;
+    // Image descriptor of Color, so the scanout can sample the target itself
+    // (kMaxImages: none); the Version the GPU was last told to sample.
+    uint32_t ColorSlot = PicaResources::kMaxImages;
+    uint64_t SampledVersion = ~0ULL;
+    // The depth/stencil clear nothing has drawn over yet: the game sends the
+    // same depth fill twice in a row before its 2D pass, and the second one
+    // clears what is already clear.
+    bool DepthClearValid = false;
+    float DepthClearDepth = 0.0F;
+    uint8_t DepthClearStencilMask = 0;
+    uint8_t DepthClearStencil = 0;
+    uint32_t DepthClearWidth = 0;
+    uint32_t DepthClearHeight = 0;
 };
 
 struct PicaDisplayCopy {

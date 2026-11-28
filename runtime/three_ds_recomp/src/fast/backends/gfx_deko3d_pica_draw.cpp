@@ -188,6 +188,13 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto blitBar = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_blit_barrier")) {
         mBlitBarrier = blitBar->empty() || (*blitBar)[0] != '0';
     }
+    if (const auto direct = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_direct_scanout")) {
+        mDirectScanout = direct->empty() || (*direct)[0] != '0';
+    }
+    if (const auto dedupe = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_depth_fill_dedupe")) {
+        mDepthFillDedupe = dedupe->empty() || (*dedupe)[0] != '0';
+    }
+    Deko3d::Log("pica: direct scanout %d, depth fill dedupe %d", mDirectScanout ? 1 : 0, mDepthFillDedupe ? 1 : 0);
     if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_barrier")) {
         mImageBarrierMode = DkBarrier_None;
         mImageBarrierFlags = 0U;
@@ -276,8 +283,25 @@ void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fil
     }
     if (coverage.Depth) {
         const auto [depth, stencil] = DecodePicaClearDepthStencil(fill, key.DepthFormat);
-        dkCmdBufClearDepthStencil(cmd, true, depth, PicaDepthFillClearsStencil(key.DepthFormat) ? 0xFF : 0x00,
-                                  stencil);
+        const uint8_t stencilMask = PicaDepthFillClearsStencil(key.DepthFormat) ? 0xFF : 0x00;
+        // Exactly the previous clear and no draw into the target since: the
+        // buffer already holds these values.
+        const bool repeated = mDepthFillDedupe && target.DepthClearValid &&
+                              std::memcmp(&target.DepthClearDepth, &depth, sizeof(depth)) == 0 &&
+                              target.DepthClearStencilMask == stencilMask && target.DepthClearStencil == stencil &&
+                              target.DepthClearWidth == target.Extent.Width &&
+                              target.DepthClearHeight == target.Extent.Height;
+        if (repeated) {
+            ++mCounters.PicaDepthFillsRepeated;
+        } else {
+            dkCmdBufClearDepthStencil(cmd, true, depth, stencilMask, stencil);
+            target.DepthClearValid = true;
+            target.DepthClearDepth = depth;
+            target.DepthClearStencilMask = stencilMask;
+            target.DepthClearStencil = stencil;
+            target.DepthClearWidth = target.Extent.Width;
+            target.DepthClearHeight = target.Extent.Height;
+        }
     }
     ++mCounters.PicaFills;
     mDevice.Checkpoint("fill", fill.StartPhysicalAddress, fill.EndPhysicalAddress);
@@ -554,6 +578,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
     FlushPicaInvalidations();
     mDevice.Checkpoint("draw.barrier");
     BindPicaTarget(target);
+    target.DepthClearValid = false;
     if (merger.ColorMask != 0U) {
         mTargets.BumpTargetWrite(target);
     }
@@ -874,6 +899,49 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDisplayTransfer(const GfxNativePicaDisplay
         }
         return reject(plan.Error);
     }
+    // The display image is only ever read by the scanout of this call or of
+    // a later call with the same copy identity, so it always equals the
+    // target's colour at that moment. When the copy would be 1:1 over the
+    // whole target, the scanout samples the target itself and the copy (one
+    // 2D-engine pass over the picture, 8 MiB read and 8 MiB written at
+    // 1080x1920) is not made. config/deko3d_direct_scanout "0" restores it.
+    if (mDirectScanout && source->ColorSlot < PicaResources::kMaxImages && plan.SourceWidth == plan.ContentWidth &&
+        plan.SourceHeight == plan.ContentHeight && plan.ContentWidth == plan.AllocWidth &&
+        plan.ContentHeight == plan.AllocHeight && plan.AllocWidth == source->Alloc.Width &&
+        plan.AllocHeight == source->Alloc.Height) {
+        if (transfer.Present) {
+            if (source->SampledVersion != source->Version) {
+                ++mCounters.PicaTransfersDirect;
+            } else {
+                ++mCounters.PicaTransfersRepeated;
+            }
+        }
+        if (transfer.Present && source->DynamicEligible) {
+            auto& dynamic = PicaGlDynamicScale::gState;
+            dynamic.PresentedFrames.fetch_add(1U, std::memory_order_relaxed);
+            dynamic.PresentedScaleMilli.fetch_add(
+                static_cast<uint64_t>(std::lround(source->Extent.Scale * 1000.0F)), std::memory_order_relaxed);
+        }
+        if (transfer.Present) {
+            if (source->SampledVersion != source->Version) {
+                // Rendering into the image ends before it is sampled (the
+                // barrier the copy path issues after its blit).
+                dkCmdBufBarrier(mDevice.Cmd(), DkBarrier_Full, DkInvalidateFlags_Image);
+                source->SampledVersion = source->Version;
+            }
+            PicaDisplay view;
+            view.ImageSlot = source->ColorSlot;
+            view.Width = plan.OutputWidth;
+            view.Height = plan.OutputHeight;
+            view.AllocWidth = plan.AllocWidth;
+            view.AllocHeight = plan.AllocHeight;
+            view.ContentWidth = plan.ContentWidth;
+            view.ContentHeight = plan.ContentHeight;
+            DrawPicaScanout(transfer, view, plan, source->Alloc.Scale);
+            mDevice.Checkpoint("scanout", transfer.OutputPhysicalAddress, 1);
+        }
+        return true;
+    }
     PicaDisplay* display = mTargets.GetDisplay(transfer.RenderTargetNamespace, transfer.OutputPhysicalAddress,
                                                plan.OutputWidth, plan.OutputHeight, plan.AllocWidth,
                                                plan.AllocHeight);
@@ -1039,6 +1107,7 @@ bool GfxRenderingAPIDeko3d::ClearPicaRenderTarget(uint64_t renderTargetNamespace
         mDrawState.ScissorValid = false;
         dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0F, 0.0F, 0.0F, 0.0F);
         dkCmdBufClearDepthStencil(cmd, true, 1.0F, 0xFF, 0);
+        target.DepthClearValid = false;
         mTargets.BumpTargetWrite(target);
         ++mCounters.PicaClears;
         mDevice.Checkpoint("clear", key.ColorAddress, key.DepthAddress);

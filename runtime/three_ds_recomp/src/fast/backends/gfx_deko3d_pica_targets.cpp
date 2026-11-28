@@ -100,7 +100,7 @@ bool PicaTargets::SetNamespaceScale(uint64_t targetNamespace, float scale) {
     for (auto it = mTargets.begin(); it != mTargets.end();) {
         if (it->first.Namespace == targetNamespace) {
             if (it->second.Memory != nullptr) {
-                mRetired.push_back({{it->second.Memory, {}}, PicaResources::kMaxImages, mFrame});
+                mRetired.push_back({{it->second.Memory, {}}, it->second.ColorSlot, mFrame});
                 it->second.Memory = nullptr;
             }
             it = mTargets.erase(it);
@@ -134,6 +134,10 @@ void PicaTargets::DestroyTarget(PicaTarget& target) noexcept {
         dkMemBlockDestroy(target.Memory);
         target.Memory = nullptr;
     }
+    if (mResources != nullptr) {
+        mResources->FreeImageSlot(target.ColorSlot);
+    }
+    target.ColorSlot = PicaResources::kMaxImages;
 }
 
 void PicaTargets::RetireCopySurface(uint64_t identity) {
@@ -281,6 +285,10 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
     dkImageInitialize(&stored.DepthStencil, &depth.Layout, stored.Memory, depth.Offset);
     dkImageViewDefaults(&stored.ColorView, &stored.Color);
     dkImageViewDefaults(&stored.DepthView, &stored.DepthStencil);
+    stored.ColorSlot = mResources->AllocateImageSlot();
+    if (stored.ColorSlot < PicaResources::kMaxImages) {
+        mResources->WriteImageDescriptor(stored.ColorSlot, stored.Color);
+    }
     // GL: a new target starts cleared (colour 0, depth 1, stencil 0).
     DkCmdBuf cmd = mDevice->Cmd();
     const DkImageView* colors[] = {&stored.ColorView};
