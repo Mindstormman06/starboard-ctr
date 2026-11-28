@@ -18,7 +18,7 @@
 //   tight    config/single_screen_clip 1 <-> 2 (clip at the element's bounds)
 //
 // The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
-// minutes, variants shader clip alpha0 (barrier and fbc only by name: the
+// minutes, variants shader clip alpha0 tight (barrier and fbc only by name: the
 // barrier costs under 0.1 ms on the console, and compression with picture
 // copies is untested on hardware). Variant 0 is always the
 // configured state ("base") and is visited between the others, so every
@@ -56,9 +56,9 @@ inline constexpr std::array<Variant, 6> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
+    {"tight", kTightClip},
     {"barrier", kBarrier},
     {"fbc", kFbCompression},
-    {"tight", kTightClip},
 }};
 
 struct Config {
@@ -91,7 +91,7 @@ inline Config ParseConfig(const std::string& text) {
         }
     }
     if (config.Variants.empty()) {
-        config.Variants.assign(kKnownVariants.begin(), kKnownVariants.begin() + 3);
+        config.Variants.assign(kKnownVariants.begin(), kKnownVariants.begin() + 4);
     }
     for (const auto& variant : config.Variants) {
         config.UsesShader |= (variant.Bits & kShader) != 0U;
