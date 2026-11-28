@@ -197,8 +197,12 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_scanout_barrier")) {
         mScanoutBarrier = barrier->find("fragments") != std::string::npos ? DkBarrier_Fragments : DkBarrier_Full;
     }
-    Deko3d::Log("pica: direct scanout %d (barrier %d), depth fill dedupe %d", mDirectScanout ? 1 : 0,
-                static_cast<int>(mScanoutBarrier), mDepthFillDedupe ? 1 : 0);
+    if (const auto drop = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_alpha_zero_drop")) {
+        mAlphaZeroDrop = drop->empty() || (*drop)[0] != '0';
+    }
+    Deko3d::Log("pica: direct scanout %d (barrier %d), depth fill dedupe %d, alpha zero drop %d",
+                mDirectScanout ? 1 : 0, static_cast<int>(mScanoutBarrier), mDepthFillDedupe ? 1 : 0,
+                mAlphaZeroDrop ? 1 : 0);
     if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_barrier")) {
         mImageBarrierMode = DkBarrier_None;
         mImageBarrierFlags = 0U;
@@ -698,8 +702,16 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
                         sizeof(draw.Blend.ConstantColor));
         }
     }
+    // Fragments with alpha zero of an alpha-blended draw that writes neither
+    // depth nor stencil change nothing; the alpha test drops them before the
+    // blend touches the target.
+    const bool alphaZeroDrop = mAlphaZeroDrop && merger.BlendEnable && merger.AlphaZeroKeepsDestination &&
+                               !draw.DepthWriteEnabled && !draw.Stencil.Enabled && draw.FragmentOperationMode == 0U;
+    if (alphaZeroDrop) {
+        ++mCounters.PicaDrawsAlphaZeroDrop;
+    }
     if (!mDrawState.OutputMergerValid || mDrawState.BlendEnable != merger.BlendEnable ||
-        mDrawState.LogicOp != merger.LogicOp) {
+        mDrawState.LogicOp != merger.LogicOp || mDrawState.AlphaZeroDrop != alphaZeroDrop) {
         DkColorState colorState;
         dkColorStateDefaults(&colorState);
         if (merger.BlendEnable) {
@@ -707,9 +719,14 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         } else {
             colorState.logicOp = static_cast<DkLogicOp>(merger.LogicOp);
         }
+        if (alphaZeroDrop) {
+            colorState.alphaCompareOp = DkCompareOp_Greater;
+            dkCmdBufSetAlphaRef(cmd, 0.0F);
+        }
         dkCmdBufBindColorState(cmd, &colorState);
         mDrawState.BlendEnable = merger.BlendEnable;
         mDrawState.LogicOp = merger.LogicOp;
+        mDrawState.AlphaZeroDrop = alphaZeroDrop;
     }
     if (!mDrawState.OutputMergerValid || mDrawState.ColorMask != merger.ColorMask) {
         DkColorWriteState writeState;

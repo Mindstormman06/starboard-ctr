@@ -135,6 +135,14 @@ struct PicaOutputMergerPlan {
     bool BlendEnable = false;
     uint8_t LogicOp = kDekoLogicOpCopy;
     bool UsesConstantColor = false;
+    // A fragment whose alpha is exactly zero leaves the colour target as it
+    // is: source colour times SourceAlpha is zero, the destination factor is
+    // one (One, or OneMinusSourceAlpha at alpha zero), and the same holds for
+    // the alpha channel when it is written. With no depth write and no
+    // stencil test such a fragment changes nothing at all, so it may be
+    // dropped by the fixed-function alpha test before the blend reads and
+    // writes the target (config/deko3d_alpha_zero_drop).
+    bool AlphaZeroKeepsDestination = false;
 };
 
 [[nodiscard]] constexpr bool PicaBlendFactorUsesConstant(Renderer3ds::NativeBlendFactor factor) noexcept {
@@ -170,6 +178,10 @@ struct PicaOutputMergerPlan {
                                      PicaBlendFactorUsesConstant(blend.DestRgb) ||
                                      PicaBlendFactorUsesConstant(blend.SourceAlpha) ||
                                      PicaBlendFactorUsesConstant(blend.DestAlpha);
+            plan.AlphaZeroKeepsDestination =
+                blend.EquationRgb == E::Add && blend.EquationAlpha == E::Add && blend.SourceRgb == F::SourceAlpha &&
+                (blend.DestRgb == F::One || blend.DestRgb == F::OneMinusSourceAlpha) &&
+                ((mask & 0x8U) == 0U || blend.DestAlpha == F::One || blend.DestAlpha == F::OneMinusSourceAlpha);
         }
         return plan;
     }

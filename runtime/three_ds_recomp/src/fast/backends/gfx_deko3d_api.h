@@ -69,6 +69,7 @@ struct Deko3dBackendCounters {
     uint64_t PicaTransfersRepeated = 0; // identical copy of an unchanged source (GL lean)
     uint64_t PicaTransfersDirect = 0;   // no copy: the scanout samples the target itself
     uint64_t PicaDepthFillsRepeated = 0; // a depth clear of a depth buffer that is already clear
+    uint64_t PicaDrawsAlphaZeroDrop = 0; // draws issued with the alpha test "greater than zero"
     uint64_t PicaTransfersRejected = 0;
     uint64_t PicaScanouts = 0;
     uint64_t PicaFills = 0;
@@ -264,6 +265,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // default the full barrier the copy path issues after its blit.
     DkBarrier mScanoutBarrier = DkBarrier_Full;
     bool mDepthFillDedupe = true; // config/deko3d_depth_fill_dedupe ("0": every depth fill clears)
+    // config/deko3d_alpha_zero_drop: alpha-blended draws without depth write
+    // or stencil test run with the alpha test "greater than zero"
+    // (PicaOutputMergerPlan::AlphaZeroKeepsDestination). Off by default.
+    bool mAlphaZeroDrop = false;
     bool mLastDocked = false;
     struct Deko3dDrawStateCache {
         bool ShadersValid = false;
@@ -284,6 +289,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         uint8_t ActiveBufferCount = 0;
         bool OutputMergerValid = false;
         bool BlendEnable = false;
+        bool AlphaZeroDrop = false;
         uint8_t LogicOp = 0;
         uint8_t ColorMask = 0;
         DkBlendState Blend{};

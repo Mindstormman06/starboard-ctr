@@ -16,6 +16,7 @@
 #include "fast/backends/gfx_opengl_pica_gpu_lean.h"
 #include "fast/backends/gl_frame_profiler.h"
 #include "fast/backends/gfx_opengl_pica_residency.h"
+#include "fast/backends/gfx_deko3d_pica_pipeline.h"
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "fast/backends/gfx_opengl_pica_scale.h"
 #include "fast/backends/gfx_pica_raw_texture_copy.h"
@@ -325,6 +326,8 @@ struct PicaGlProgram {
     uint64_t PackVertexKey = 0U;
     uint64_t PackFragmentKey = 0U;
     bool FragmentDiscards = false;
+    // Location of the TRIAEVUM_GL_ALPHA_ZERO_DROP switch uniform (-1: none).
+    GLint AlphaZeroDropLocation = -1;
 };
 
 #if !defined(__SWITCH__) && !defined(USE_OPENGLES) && !defined(__APPLE__)
@@ -345,7 +348,8 @@ struct Key {
     uint64_t Vertex = 0U;
     // Raster state of the draw: bits 0-2 depth compare, 3 depth test,
     // 4 depth write, 5 blend, 6 stencil test, 7 fragment writes depth,
-    // 8-11 colour write mask, 12 alpha test.
+    // 8-11 colour write mask, 12 alpha test, 16-19 / 20-23 source and
+    // destination colour blend factor, 24-27 / 28-31 the alpha ones.
     uint32_t State = 0U;
     bool operator<(const Key& other) const noexcept {
         return std::tie(Width, Height, Fragment, Vertex, State) <
@@ -365,8 +369,17 @@ struct Pending {
     Key Id;
     uint64_t Vertices = 0U;
     bool Discards = false;
+    std::string Info;
 };
 struct State {
+    // TRIAEVUM_GL_DRAW_DUMP=<file> with TRIAEVUM_GL_DRAW_DUMP_KEY=<fragment
+    // pack key, hex> and TRIAEVUM_GL_DRAW_DUMP_AT=<transfer number>: one line
+    // per draw of that fragment program during 2 transfers, with the draw's
+    // state and the fragments that passed.
+    std::FILE* Dump = nullptr;
+    uint64_t DumpKey = 0U;
+    uint64_t DumpAt = 6000U;
+    uint64_t TransfersSeen = 0U;
     std::string Path;
     bool NoDepth = false;
     uint64_t Window = 600U;
@@ -388,6 +401,15 @@ inline State& Get() {
             made.NoDepth = noDepth != nullptr && noDepth[0] == '1';
             if (const char* window = std::getenv("TRIAEVUM_GL_FRAGMENT_COUNT_WINDOW"); window != nullptr) {
                 made.Window = std::max<uint64_t>(1U, std::strtoull(window, nullptr, 10));
+            }
+            if (const char* dump = std::getenv("TRIAEVUM_GL_DRAW_DUMP"); dump != nullptr && dump[0] != '\0') {
+                made.Dump = std::fopen(dump, "w");
+                if (const char* key = std::getenv("TRIAEVUM_GL_DRAW_DUMP_KEY"); key != nullptr) {
+                    made.DumpKey = std::strtoull(key, nullptr, 16);
+                }
+                if (const char* at = std::getenv("TRIAEVUM_GL_DRAW_DUMP_AT"); at != nullptr) {
+                    made.DumpAt = std::strtoull(at, nullptr, 10);
+                }
             }
         }
         return made;
@@ -485,6 +507,17 @@ inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t v
     state.Open.push_back(pending);
     state.Active = true;
 }
+inline bool DumpActive(uint64_t fragment) {
+    const State& state = Get();
+    return state.Dump != nullptr && state.TransfersSeen >= state.DumpAt && state.TransfersSeen < state.DumpAt + 2U &&
+           (state.DumpKey == 0U || state.DumpKey == fragment);
+}
+inline void DumpInfo(std::string info) {
+    State& state = Get();
+    if (state.Active && !state.Open.empty()) {
+        state.Open.back().Info = std::move(info);
+    }
+}
 inline void End() {
     State& state = Get();
     if (!state.Active) {
@@ -503,11 +536,19 @@ inline void Transfer(uint32_t width, uint32_t height) {
         return;
     }
     ++state.Transfers[{width, height}];
+    ++state.TransfersSeen;
     for (const Pending& pending : state.Open) {
         GLuint64 samples = 0U;
         GLuint64 invocations = 0U;
         glGetQueryObjectui64v(pending.Samples, GL_QUERY_RESULT, &samples);
         glGetQueryObjectui64v(pending.Invocations, GL_QUERY_RESULT, &invocations);
+        if (state.Dump != nullptr && !pending.Info.empty()) {
+            std::fprintf(state.Dump, "transfer %llu %ux%u frag=%016llx samples=%llu %s\n",
+                         static_cast<unsigned long long>(state.TransfersSeen - 1U), pending.Id.Width, pending.Id.Height,
+                         static_cast<unsigned long long>(pending.Id.Fragment), static_cast<unsigned long long>(samples),
+                         pending.Info.c_str());
+            std::fflush(state.Dump);
+        }
         Sum& sum = state.Sums[pending.Id];
         ++sum.Draws;
         sum.Vertices += pending.Vertices;
@@ -530,7 +571,7 @@ inline void Transfer(uint32_t width, uint32_t height) {
         }
         std::fprintf(file, "\n");
         for (const auto& [key, sum] : state.Sums) {
-            std::fprintf(file, "%ux%u frag=%016llx vert=%016llx discard=%d state=%04x draws=%llu vertices=%llu samples=%llu invocations=%llu\n",
+            std::fprintf(file, "%ux%u frag=%016llx vert=%016llx discard=%d state=%08x draws=%llu vertices=%llu samples=%llu invocations=%llu\n",
                          key.Width, key.Height, static_cast<unsigned long long>(key.Fragment),
                          static_cast<unsigned long long>(key.Vertex), sum.Discards ? 1 : 0, key.State,
                          static_cast<unsigned long long>(sum.Draws), static_cast<unsigned long long>(sum.Vertices),
@@ -1163,18 +1204,29 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         const char* value = std::getenv("TRIAEVUM_GL_KEY_COLOR");
         return value != nullptr && value[0] == '1';
     }();
-    if (keyColor) {
-        const uint64_t key = Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource);
+    // The pack keys are those of the texts before any diagnostic edit below.
+    const uint64_t packVertexKey =
+        PicaGlFragmentCount::Enabled() ? Deko3d::ShaderTextKey(Deko3d::ShaderStage::Vertex, vertexSource) : 0U;
+    const uint64_t packFragmentKey =
+        PicaGlFragmentCount::Enabled() ? Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource) : 0U;
+    const bool fragmentDiscards = fragmentSource.find("discard") != std::string::npos;
+    // TRIAEVUM_GL_ALPHA_ZERO_DROP=1: the desktop form of the deko3d switch
+    // config/deko3d_alpha_zero_drop. Every fragment program gets a switch
+    // uniform; a draw whose alpha-zero fragments change nothing
+    // (Deko3d::PicaOutputMergerPlan::AlphaZeroKeepsDestination, no depth
+    // write, no stencil test) sets it and those fragments are discarded.
+    // The pictures must not change; the fragment counts show how many
+    // fragments it removes.
+    static const bool alphaZeroDrop = [] {
+        const char* value = std::getenv("TRIAEVUM_GL_ALPHA_ZERO_DROP");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (alphaZeroDrop) {
+        const size_t firstLine = fragmentSource.find('\n');
         const size_t close = fragmentSource.rfind('}');
-        if (close != std::string::npos) {
-            char line[160];
-            std::snprintf(line, sizeof(line), "    pica_color = vec4(%u.0/255.0, %u.0/255.0, %u.0/255.0, 1.0);\n",
-                          static_cast<unsigned>((key >> 16U) & 0xFFU), static_cast<unsigned>((key >> 8U) & 0xFFU),
-                          static_cast<unsigned>(key & 0xFFU));
-            std::fprintf(stderr, "TRIAEVUM_GL_KEY_COLOR frag=%016llx rgb=%u,%u,%u\n",
-                         static_cast<unsigned long long>(key), static_cast<unsigned>((key >> 16U) & 0xFFU),
-                         static_cast<unsigned>((key >> 8U) & 0xFFU), static_cast<unsigned>(key & 0xFFU));
-            fragmentSource.insert(close, line);
+        if (firstLine != std::string::npos && close != std::string::npos && close > firstLine) {
+            fragmentSource.insert(close, "    if (triaevum_alpha_zero_drop != 0 && pica_color.a <= 0.0) discard;\n");
+            fragmentSource.insert(firstLine + 1U, "uniform int triaevum_alpha_zero_drop;\n");
         }
     }
 #endif
@@ -1188,9 +1240,12 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
                         usage.Vertex, usage.Fragment};
 #if !defined(__SWITCH__)
     if (PicaGlFragmentCount::Enabled()) {
-        built.PackVertexKey = Deko3d::ShaderTextKey(Deko3d::ShaderStage::Vertex, vertexSource);
-        built.PackFragmentKey = Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource);
-        built.FragmentDiscards = fragmentSource.find("discard") != std::string::npos;
+        built.PackVertexKey = packVertexKey;
+        built.PackFragmentKey = packFragmentKey;
+        built.FragmentDiscards = fragmentDiscards;
+    }
+    if (alphaZeroDrop) {
+        built.AlphaZeroDropLocation = glGetUniformLocation(program, "triaevum_alpha_zero_drop");
     }
 #endif
     return built;
@@ -4761,6 +4816,13 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             GlPerf::PhaseLap(GlPerf::Phase::State);
         }
 #if !defined(__SWITCH__)
+        if (!skipDraw && program.AlphaZeroDropLocation >= 0) {
+            const Deko3d::PicaOutputMergerPlan merger =
+                Deko3d::PlanPicaOutputMerger(draw.Blend, draw.LogicOperation, draw.ColorWriteMask);
+            const bool drop = merger.BlendEnable && merger.AlphaZeroKeepsDestination && !draw.DepthWriteEnabled &&
+                              !draw.Stencil.Enabled && draw.FragmentOperationMode == 0U;
+            glProgramUniform1i(program.Handle, program.AlphaZeroDropLocation, drop ? 1 : 0);
+        }
         if (!skipDraw && PicaGlFragmentCount::Enabled()) {
             PicaGlFragmentCount::Begin(
                 target.Width, target.Height, program.PackFragmentKey, program.PackVertexKey,
@@ -4771,7 +4833,38 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                     (draw.Stencil.Enabled ? 64U : 0U) |
                     ((program.FragmentFeatures & PicaGlGpuLean::kFragmentWritesDepth) != 0U ? 128U : 0U) |
                     ((static_cast<uint32_t>(draw.ColorWriteMask) & 0xFU) << 8U) |
-                    (draw.AlphaTestEnabled ? 4096U : 0U));
+                    (draw.AlphaTestEnabled ? 4096U : 0U) |
+                    (draw.Blend.Enabled
+                         ? ((static_cast<uint32_t>(draw.Blend.SourceRgb) & 15U) << 16U) |
+                               ((static_cast<uint32_t>(draw.Blend.DestRgb) & 15U) << 20U) |
+                               ((static_cast<uint32_t>(draw.Blend.SourceAlpha) & 15U) << 24U) |
+                               ((static_cast<uint32_t>(draw.Blend.DestAlpha) & 15U) << 28U)
+                         : 0U));
+            if (PicaGlFragmentCount::DumpActive(program.PackFragmentKey)) {
+                char line[512];
+                float constants[8] = {};
+                if (draw.FragmentUniformBytes.size() >= 80U) {
+                    std::memcpy(constants, draw.FragmentUniformBytes.data() + 48U, sizeof(constants));
+                }
+                const auto* texture = draw.Textures.empty() ? nullptr : &draw.Textures[0];
+                std::snprintf(line, sizeof(line),
+                              "submission=%llu domain=%u vertices=%u indexed=%d viewport=%.0f,%.0f,%.0fx%.0f scissor=%u:%u,%u-%u,%u "
+                              "depth=%d/%u write=%d blend=%d src=%u,%u dst=%u,%u tex0=%ux%u@%08x fmt=%u "
+                              "c3=%.3f,%.3f,%.3f,%.3f c4=%.3f,%.3f,%.3f,%.3f",
+                              static_cast<unsigned long long>(draw.SubmissionId),
+                              static_cast<unsigned>(draw.CompositionDomain), draw.VertexCount, draw.Indexed ? 1 : 0,
+                              draw.ViewportX, draw.ViewportY, draw.ViewportWidth, draw.ViewportHeight,
+                              static_cast<unsigned>(draw.ScissorMode), draw.ScissorX1, draw.ScissorY1, draw.ScissorX2,
+                              draw.ScissorY2, draw.DepthTestEnabled ? 1 : 0, static_cast<unsigned>(draw.DepthCompare),
+                              draw.DepthWriteEnabled ? 1 : 0, draw.Blend.Enabled ? 1 : 0,
+                              static_cast<unsigned>(draw.Blend.SourceRgb), static_cast<unsigned>(draw.Blend.SourceAlpha),
+                              static_cast<unsigned>(draw.Blend.DestRgb), static_cast<unsigned>(draw.Blend.DestAlpha),
+                              texture != nullptr ? texture->Width : 0U, texture != nullptr ? texture->Height : 0U,
+                              texture != nullptr ? texture->PhysicalAddress : 0U,
+                              texture != nullptr ? texture->NativeFormat : 0U, constants[0], constants[1], constants[2],
+                              constants[3], constants[4], constants[5], constants[6], constants[7]);
+                PicaGlFragmentCount::DumpInfo(line);
+            }
         }
 #endif
         if (skipDraw) {
