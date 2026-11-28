@@ -369,6 +369,7 @@ struct Pending {
     Key Id;
     uint64_t Vertices = 0U;
     bool Discards = false;
+    bool Failed = false;
     std::string Info;
 };
 struct State {
@@ -385,10 +386,12 @@ struct State {
     uint64_t Window = 600U;
     std::vector<Pending> Open;
     std::vector<GLuint> Free;
+    std::vector<GLuint> FreeInvocations;
     std::map<Key, Sum> Sums;
     std::map<std::pair<uint32_t, uint32_t>, uint64_t> Transfers;
     uint64_t TransferCount = 0U;
     uint64_t WindowIndex = 0U;
+    uint64_t FailedQueries = 0U;
     bool Active = false;
     bool DepthWasOn = false;
 };
@@ -485,14 +488,21 @@ inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t v
         return;
     }
     Pending pending;
-    for (GLuint* query : {&pending.Samples, &pending.Invocations}) {
-        if (state.Free.empty()) {
-            glGenQueries(1, query);
+    // A query object belongs to the target it was first begun with, so the
+    // two kinds are recycled separately. (Until 2026-11-28 they shared one
+    // list and came back swapped every second time: glBeginQuery failed and
+    // the draw reported the count of the draw the object had measured
+    // before. Every count taken before that date is affected.)
+    const auto take = [](std::vector<GLuint>& free, GLuint& query) {
+        if (free.empty()) {
+            glGenQueries(1, &query);
         } else {
-            *query = state.Free.back();
-            state.Free.pop_back();
+            query = free.back();
+            free.pop_back();
         }
-    }
+    };
+    take(state.Free, pending.Samples);
+    take(state.FreeInvocations, pending.Invocations);
     pending.Id = Key{width, height, fragment, vertex, rasterState};
     pending.Vertices = vertices;
     pending.Discards = discards;
@@ -502,8 +512,26 @@ inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t v
             glDisable(GL_DEPTH_TEST);
         }
     }
+    // A query that could not begin keeps the result of the draw its object
+    // counted before (the objects are reused): the moved lower-screen draws
+    // of the single-screen layout reported the sky's counts that way. Such a
+    // draw is counted as a draw with unknown samples.
+    while (glGetError() != GL_NO_ERROR) {
+    }
     glBeginQuery(GL_SAMPLES_PASSED, pending.Samples);
     glBeginQuery(0x82F4 /* GL_FRAGMENT_SHADER_INVOCATIONS */, pending.Invocations);
+    const GLenum beginError = glGetError();
+    pending.Failed = beginError != GL_NO_ERROR;
+    if (pending.Failed) {
+        static int reported = 0;
+        if (reported++ < 6) {
+            GLint activeSamples = 0;
+            glGetQueryiv(GL_SAMPLES_PASSED, GL_CURRENT_QUERY, &activeSamples);
+            std::fprintf(stderr, "TRIAEVUM_GL_FRAGMENT_COUNT begin failed: error=0x%x was_active=%d current_query=%d ids=%u,%u %ux%u frag=%016llx\n",
+                         beginError, state.Active ? 1 : 0, activeSamples, pending.Samples, pending.Invocations, width, height,
+                         static_cast<unsigned long long>(fragment));
+        }
+    }
     state.Open.push_back(pending);
     state.Active = true;
 }
@@ -540,8 +568,12 @@ inline void Transfer(uint32_t width, uint32_t height) {
     for (const Pending& pending : state.Open) {
         GLuint64 samples = 0U;
         GLuint64 invocations = 0U;
-        glGetQueryObjectui64v(pending.Samples, GL_QUERY_RESULT, &samples);
-        glGetQueryObjectui64v(pending.Invocations, GL_QUERY_RESULT, &invocations);
+        if (pending.Failed) {
+            ++state.FailedQueries;
+        } else {
+            glGetQueryObjectui64v(pending.Samples, GL_QUERY_RESULT, &samples);
+            glGetQueryObjectui64v(pending.Invocations, GL_QUERY_RESULT, &invocations);
+        }
         if (state.Dump != nullptr && !pending.Info.empty()) {
             std::fprintf(state.Dump, "transfer %llu %ux%u frag=%016llx samples=%llu %s\n",
                          static_cast<unsigned long long>(state.TransfersSeen - 1U), pending.Id.Width, pending.Id.Height,
@@ -556,15 +588,16 @@ inline void Transfer(uint32_t width, uint32_t height) {
         sum.Invocations += invocations;
         sum.Discards = pending.Discards;
         state.Free.push_back(pending.Samples);
-        state.Free.push_back(pending.Invocations);
+        state.FreeInvocations.push_back(pending.Invocations);
     }
     state.Open.clear();
     if (++state.TransferCount % state.Window != 0U) {
         return;
     }
     if (std::FILE* file = std::fopen(state.Path.c_str(), "a")) {
-        std::fprintf(file, "window %llu nodepth %d", static_cast<unsigned long long>(state.WindowIndex++),
-                     state.NoDepth ? 1 : 0);
+        std::fprintf(file, "window %llu nodepth %d failed_queries %llu", static_cast<unsigned long long>(state.WindowIndex++),
+                     state.NoDepth ? 1 : 0, static_cast<unsigned long long>(state.FailedQueries));
+        state.FailedQueries = 0U;
         for (const auto& [extent, count] : state.Transfers) {
             std::fprintf(file, " transfers_%ux%u=%llu", extent.first, extent.second,
                          static_cast<unsigned long long>(count));
