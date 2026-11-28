@@ -15,6 +15,7 @@
 //   barrier  config/deko3d_scanout_barrier (full <-> fragments)
 //   fbc      config/deko3d_fb_compression (the top-screen targets are made
 //            again when it turns)
+//   tight    config/single_screen_clip 1 <-> 2 (clip at the element's bounds)
 //
 // The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
 // minutes, variants shader clip alpha0 (barrier and fbc only by name: the
@@ -43,6 +44,7 @@ enum Bit : uint32_t {
     kAlphaZero = 1U << 2,
     kBarrier = 1U << 3,
     kFbCompression = 1U << 4,
+    kTightClip = 1U << 5,
 };
 
 struct Variant {
@@ -50,12 +52,13 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 5> kKnownVariants{{
+inline constexpr std::array<Variant, 6> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
     {"barrier", kBarrier},
     {"fbc", kFbCompression},
+    {"tight", kTightClip},
 }};
 
 struct Config {
