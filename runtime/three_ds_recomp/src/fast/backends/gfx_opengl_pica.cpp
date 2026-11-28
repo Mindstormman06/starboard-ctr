@@ -343,9 +343,13 @@ struct Key {
     uint32_t Height = 0U;
     uint64_t Fragment = 0U;
     uint64_t Vertex = 0U;
+    // Raster state of the draw: bits 0-2 depth compare, 3 depth test,
+    // 4 depth write, 5 blend, 6 stencil test, 7 fragment writes depth,
+    // 8-11 colour write mask, 12 alpha test.
+    uint32_t State = 0U;
     bool operator<(const Key& other) const noexcept {
-        return std::tie(Width, Height, Fragment, Vertex) <
-               std::tie(other.Width, other.Height, other.Fragment, other.Vertex);
+        return std::tie(Width, Height, Fragment, Vertex, State) <
+               std::tie(other.Width, other.Height, other.Fragment, other.Vertex, other.State);
     }
 };
 struct Sum {
@@ -453,7 +457,7 @@ inline void SeqTransfer(uint64_t ns, uint32_t in, uint32_t out, uint32_t width, 
     ++sequence.Transfers;
 }
 inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t vertex, uint64_t vertices,
-                  bool discards) {
+                  bool discards, uint32_t rasterState) {
     State& state = Get();
     if (state.Path.empty()) {
         return;
@@ -467,7 +471,7 @@ inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t v
             state.Free.pop_back();
         }
     }
-    pending.Id = Key{width, height, fragment, vertex};
+    pending.Id = Key{width, height, fragment, vertex, rasterState};
     pending.Vertices = vertices;
     pending.Discards = discards;
     if (state.NoDepth) {
@@ -526,9 +530,9 @@ inline void Transfer(uint32_t width, uint32_t height) {
         }
         std::fprintf(file, "\n");
         for (const auto& [key, sum] : state.Sums) {
-            std::fprintf(file, "%ux%u frag=%016llx vert=%016llx discard=%d draws=%llu vertices=%llu samples=%llu invocations=%llu\n",
+            std::fprintf(file, "%ux%u frag=%016llx vert=%016llx discard=%d state=%04x draws=%llu vertices=%llu samples=%llu invocations=%llu\n",
                          key.Width, key.Height, static_cast<unsigned long long>(key.Fragment),
-                         static_cast<unsigned long long>(key.Vertex), sum.Discards ? 1 : 0,
+                         static_cast<unsigned long long>(key.Vertex), sum.Discards ? 1 : 0, key.State,
                          static_cast<unsigned long long>(sum.Draws), static_cast<unsigned long long>(sum.Vertices),
                          static_cast<unsigned long long>(sum.Samples),
                          static_cast<unsigned long long>(sum.Invocations));
@@ -4761,7 +4765,13 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             PicaGlFragmentCount::Begin(
                 target.Width, target.Height, program.PackFragmentKey, program.PackVertexKey,
                 draw.Indexed ? draw.IndexBytes.size() / (draw.IndicesAre16Bit ? 2U : 1U) : draw.VertexCount,
-                program.FragmentDiscards);
+                program.FragmentDiscards,
+                (static_cast<uint32_t>(draw.DepthCompare) & 7U) | (draw.DepthTestEnabled ? 8U : 0U) |
+                    (draw.DepthWriteEnabled ? 16U : 0U) | (draw.Blend.Enabled ? 32U : 0U) |
+                    (draw.Stencil.Enabled ? 64U : 0U) |
+                    ((program.FragmentFeatures & PicaGlGpuLean::kFragmentWritesDepth) != 0U ? 128U : 0U) |
+                    ((static_cast<uint32_t>(draw.ColorWriteMask) & 0xFU) << 8U) |
+                    (draw.AlphaTestEnabled ? 4096U : 0U));
         }
 #endif
         if (skipDraw) {

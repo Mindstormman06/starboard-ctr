@@ -12,7 +12,12 @@
 
 namespace Fast::Deko3d {
 namespace {
-constexpr const char* kPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pack";
+constexpr const char* kExactPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pack";
+// The pack of the fast fragment arithmetic (config/shader_fast, read the same
+// way by the fragment emitter: TevExpressions::FragmentFastMath). Its keys
+// are those of the fast texts, so the two packs are not interchangeable.
+constexpr const char* kFastPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack";
+constexpr const char* kFastSwitchPath = "sdmc:/switch/sm3dl/config/shader_fast";
 constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/logs/deko3d_shaders";
 } // namespace
 
@@ -23,6 +28,14 @@ bool ShaderStore::Init(Device& device) {
     if (mCode == nullptr) {
         return false;
     }
+    bool fast = false;
+    if (std::ifstream flag(kFastSwitchPath); flag) {
+        char first = '1';
+        flag.get(first);
+        fast = first != '0';
+    }
+    const char* const kPackPath = fast ? kFastPackPath : kExactPackPath;
+    Log("shaders: fragment arithmetic %s, pack %s", fast ? "fast" : "exact", kPackPath);
     std::ifstream file(kPackPath, std::ios::binary | std::ios::ate);
     if (!file) {
         Log("shaders: %s not found (every program will be missing)", kPackPath);
