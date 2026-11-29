@@ -18,6 +18,8 @@
 //   tight    config/single_screen_clip 1 <-> 2 (clip at the element's bounds)
 //   sky      config/sky_last (the sky issued after the opaque geometry)
 //   prepass  config/depth_prepass (a depth-only pass of the opaque geometry)
+//   lead     config/fps60_lead (60 pictures per second: the step picture is
+//            the newest step, the in-between picture half a step ahead)
 //
 // The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
 // minutes, variants shader clip alpha0 tight (barrier and fbc only by name: the
@@ -49,6 +51,7 @@ enum Bit : uint32_t {
     kTightClip = 1U << 5,
     kSkyLast = 1U << 6,
     kDepthPrepass = 1U << 7,
+    kLead = 1U << 8,
 };
 
 struct Variant {
@@ -56,7 +59,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 8> kKnownVariants{{
+inline constexpr std::array<Variant, 9> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -65,6 +68,7 @@ inline constexpr std::array<Variant, 8> kKnownVariants{{
     {"fbc", kFbCompression},
     {"sky", kSkyLast},
     {"prepass", kDepthPrepass},
+    {"lead", kLead},
 }};
 
 struct Config {
