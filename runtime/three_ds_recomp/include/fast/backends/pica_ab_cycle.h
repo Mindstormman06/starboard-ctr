@@ -57,6 +57,7 @@ enum Bit : uint32_t {
     kGxHold = 1U << 11,
     kHalfLead = 1U << 12,
     kFrameDelay = 1U << 13,
+    kFlat = 1U << 14,
 };
 
 struct Variant {
@@ -64,7 +65,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 14> kKnownVariants{{
+inline constexpr std::array<Variant, 15> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -79,6 +80,7 @@ inline constexpr std::array<Variant, 14> kKnownVariants{{
     {"gxhold", kGxHold},
     {"halflead", kHalfLead},
     {"framedelay", kFrameDelay},
+    {"flat", kFlat},
 }};
 
 struct Config {
