@@ -1276,6 +1276,25 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
             fragmentSource.insert(close, "    pica_color = vec4(1.0, 0.0, 1.0, 0.5);\n");
         }
     }
+    // TRIAEVUM_GL_KEY_COLOR=1 (diagnosis): every program writes an opaque
+    // colour made of the low 24 bits of its fragment pack key, so a
+    // screenshot names the program that drew each pixel last
+    // (port/key-color-name.py looks the colours up in recorded texts).
+    static const bool keyColor = [] {
+        const char* value = std::getenv("TRIAEVUM_GL_KEY_COLOR");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (keyColor && !draw.DepthOnly) {
+        const uint64_t key = Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource);
+        const size_t close = fragmentSource.rfind('}');
+        if (close != std::string::npos) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "    pica_color = vec4(%u.0 / 255.0, %u.0 / 255.0, %u.0 / 255.0, 1.0);\n",
+                          static_cast<unsigned>(key & 0xFFU), static_cast<unsigned>((key >> 8U) & 0xFFU),
+                          static_cast<unsigned>((key >> 16U) & 0xFFU));
+            fragmentSource.insert(close, line);
+        }
+    }
 #endif
 #if !defined(__SWITCH__)
     // config/depth_prepass: a draw and its depth-only copy are two programs
