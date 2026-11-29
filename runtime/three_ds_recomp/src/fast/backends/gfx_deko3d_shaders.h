@@ -63,6 +63,8 @@ class ShaderStore {
     bool mCodeWritten = false;
     ShaderPackIndex mPack;
     ShaderPackIndex mPackOther; // comparison cycle: the other arithmetic mode's pack
+    bool mFastConfigured = false;
+    bool mPackOtherTried = false; // loaded at start (cycle) or when the settings menu turns the mode
     std::unordered_map<uint64_t, std::unique_ptr<DkShader>> mLoaded;
     std::unordered_set<uint64_t> mMissing;
     ShaderStoreStats mStats{};

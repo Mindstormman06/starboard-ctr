@@ -20,6 +20,27 @@ constexpr const char* kExactPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pa
 constexpr const char* kFastPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack";
 constexpr const char* kFastSwitchPath = "sdmc:/switch/sm3dl/config/shader_fast";
 constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/logs/deko3d_shaders";
+
+void LoadPack(const char* path, ShaderPackIndex& pack) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        Log("shaders: %s not found (every program of it will be missing)", path);
+        return;
+    }
+    // One read: the pack predicted from the CMB materials is several MiB, and a
+    // per-byte istreambuf_iterator copy over the SD card delays the boot.
+    std::vector<uint8_t> bytes(static_cast<size_t>(file.tellg()));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
+        Log("shaders: %s could not be read", path);
+        return;
+    }
+    std::string error;
+    if (!pack.Parse(std::move(bytes), &error)) {
+        Log("shaders: %s rejected: %s", path, error.c_str());
+    }
+}
+
 } // namespace
 
 bool ShaderStore::Init(Device& device) {
@@ -35,36 +56,19 @@ bool ShaderStore::Init(Device& device) {
         flag.get(first);
         fast = first != '0';
     }
-    const auto loadPack = [](const char* path, ShaderPackIndex& pack) {
-        std::ifstream file(path, std::ios::binary | std::ios::ate);
-        if (!file) {
-            Log("shaders: %s not found (every program of it will be missing)", path);
-            return;
-        }
-        // One read: the pack predicted from the CMB materials is several MiB, and a
-        // per-byte istreambuf_iterator copy over the SD card delays the boot.
-        std::vector<uint8_t> bytes(static_cast<size_t>(file.tellg()));
-        file.seekg(0);
-        if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
-            Log("shaders: %s could not be read", path);
-            return;
-        }
-        std::string error;
-        if (!pack.Parse(std::move(bytes), &error)) {
-            Log("shaders: %s rejected: %s", path, error.c_str());
-        }
-    };
+    mFastConfigured = fast;
     const char* const kPackPath = fast ? kFastPackPath : kExactPackPath;
     Log("shaders: fragment arithmetic %s, pack %s", fast ? "fast" : "exact", kPackPath);
-    loadPack(kPackPath, mPack);
+    LoadPack(kPackPath, mPack);
     // The comparison cycle (pica_ab_cycle.h) generates texts of the other
     // arithmetic mode while its "shader" variant is active: their stages
     // come from the other pack (the keys of the two packs do not overlap,
     // a key is the hash of the text).
     if (PicaAbCycle::GetConfig().Enabled && PicaAbCycle::GetConfig().UsesShader) {
         const char* const kOtherPath = fast ? kExactPackPath : kFastPackPath;
-        loadPack(kOtherPath, mPackOther);
+        LoadPack(kOtherPath, mPackOther);
         Log("shaders: comparison cycle, second pack %s with %zu stages", kOtherPath, mPackOther.Count());
+        mPackOtherTried = true;
     }
     mStats.PackEntries = mPack.Count();
     Log("shaders: %zu precompiled stages in the pack", mPack.Count());
@@ -90,6 +94,16 @@ const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::strin
     }
     ShaderStage packedStage = stage;
     auto dksh = mPack.Find(key, &packedStage);
+    if (dksh.empty() && !mPackOtherTried &&
+        (PicaAbCycle::gState.MenuTouched.load(std::memory_order_relaxed) & PicaAbCycle::kShader) != 0U) {
+        // The settings menu turned the arithmetic mode: the texts of the
+        // other mode come from the other pack, read once now (a pause of
+        // about a second while the SD card is read).
+        mPackOtherTried = true;
+        const char* const otherPath = mFastConfigured ? kExactPackPath : kFastPackPath;
+        LoadPack(otherPath, mPackOther);
+        Log("shaders: settings menu, second pack %s with %zu stages", otherPath, mPackOther.Count());
+    }
     if (dksh.empty() && mPackOther.Count() != 0U) {
         dksh = mPackOther.Find(key, &packedStage);
     }

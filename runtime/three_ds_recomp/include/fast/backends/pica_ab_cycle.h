@@ -125,11 +125,20 @@ struct State {
     // 0: base; n: Variants[n - 1]. For the log and the on-screen label.
     std::atomic<uint32_t> Index{0U};
     std::atomic<bool> Running{false};
+    // The in-game settings menu (oot3d_native_settings_menu.h) turns the
+    // same switches: MenuBits are the bits it has turned from their
+    // configured state, MenuTouched the bits of every switch it changed in
+    // this run. The menu's choice wins over the cycle for those switches
+    // (the driver skips variants that use them).
+    std::atomic<uint32_t> MenuBits{0U};
+    std::atomic<uint32_t> MenuTouched{0U};
 };
 inline State gState;
 
 [[nodiscard]] inline bool Toggled(uint32_t bit) noexcept {
-    return (gState.Bits.load(std::memory_order_relaxed) & bit) != 0U;
+    const uint32_t cycle = gState.Bits.load(std::memory_order_relaxed) &
+                           ~gState.MenuTouched.load(std::memory_order_relaxed);
+    return ((cycle ^ gState.MenuBits.load(std::memory_order_relaxed)) & bit) != 0U;
 }
 
 // The sequence base, v1, base, v2, ...: `step` counts variant slots.
