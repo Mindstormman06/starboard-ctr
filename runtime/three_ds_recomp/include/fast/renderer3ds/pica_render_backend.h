@@ -112,7 +112,22 @@ struct PicaDrawView {
     // Explicit producer proof of a stationary world surface. Unknown/moving
     // draws must not inherit camera-only history after a correspondence miss.
     bool TemporalCameraOnly = false;
+    // Depth-only copy of an opaque draw (config/depth_prepass, issued by the
+    // presentation scheduler before the picture's draws): the backend runs a
+    // fragment program without outputs, writes no colour, pushes the depth
+    // back by a few depth units (polygon offset) and does not count the draw
+    // against the published composition sequence. The fragment source fields
+    // hold the depth-only text.
+    bool DepthOnly = false;
 };
+
+// The fragment text of a depth-only draw (PicaDrawView::DepthOnly): no
+// inputs, no outputs (canonical GLSL 4.50 like the generated texts; the
+// OpenGL backend translates it to 4.30).
+inline constexpr std::string_view kPicaDepthOnlyFragmentSource =
+    "#version 450\n// depth-only pass\nvoid main() {}\n";
+// Depth units the depth-only copy is pushed back by (polygon offset units).
+inline constexpr float kPicaDepthOnlyBiasUnits = 4.0F;
 
 // Projects the full transient draw facade into the compact ordered metadata
 // retained by the shared Nintendo 3DS composition scheduler.
@@ -362,6 +377,10 @@ class PicaRenderBackend {
     // prepared draw's fragment state ahead of native order (a native overlay's
     // output alpha) asks for it here.
     [[nodiscard]] virtual bool PicaSequenceDrawPreparationNeedsFragmentState() const {
+        return false;
+    }
+    // Whether the backend runs PicaDrawView::DepthOnly draws.
+    [[nodiscard]] virtual bool SupportsPicaDepthOnlyDraws() const {
         return false;
     }
     virtual bool SubmitPicaDisplayTransfer(

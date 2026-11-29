@@ -137,6 +137,7 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
     bool PublishPicaCompositionSequence(
         const Renderer3ds::PicaCompositionSequenceView& sequence,
         std::string* error = nullptr) override;
+    [[nodiscard]] bool SupportsPicaDepthOnlyDraws() const override { return true; }
     bool SubmitPicaDraw(const GfxNativePicaDrawView& draw,
                         std::string* error = nullptr) override;
     bool SubmitPicaDisplayTransfer(

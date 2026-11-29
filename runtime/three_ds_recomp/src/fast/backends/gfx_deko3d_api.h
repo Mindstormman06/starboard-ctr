@@ -65,6 +65,7 @@ struct Deko3dBackendCounters {
     uint64_t PicaDrawsRejected = 0; // what the GL backend rejects too
     uint64_t PicaShadowProducersSkipped = 0; // FragmentOperationMode 3 (no image store yet)
     uint64_t PicaNoEffectSkipped = 0;
+    uint64_t PicaDepthOnlyDraws = 0; // config/depth_prepass
     uint64_t PicaTransfers = 0;
     uint64_t PicaTransfersRepeated = 0; // identical copy of an unchanged source (GL lean)
     uint64_t PicaTransfersDirect = 0;   // no copy: the scanout samples the target itself
@@ -133,6 +134,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     GfxNativePicaBackendStats GetNativePicaBackendStats() const noexcept override;
     void SetNativePicaGeometryCacheEnabled(bool enabled) noexcept override;
 
+    [[nodiscard]] bool SupportsPicaDepthOnlyDraws() const override { return true; }
     bool SubmitPicaDraw(const GfxNativePicaDrawView& draw, std::string* error = nullptr) override;
     bool SubmitPicaDisplayTransfer(const GfxNativePicaDisplayTransferView& transfer,
                                    std::string* error = nullptr) override;
@@ -249,6 +251,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     const void* mBoundTarget = nullptr;
     const DkShader* mScanoutVertex = nullptr;
     const DkShader* mScanoutFragment = nullptr;
+    const DkShader* mDepthOnlyFragment = nullptr; // config/depth_prepass
     uint32_t mLinearClampSampler = 0;
     bool mCullInvert = false;    // config/deko3d_cull_invert
     // config/deko3d_barrier (diagnosis): the barrier after new images, as
@@ -302,6 +305,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         uint8_t StencilRef = 0;
         uint8_t StencilCompareMask = 0;
         bool RasterValid = false;
+        bool DepthBias = false; // rasterizer state with the depth-only bias bound
         DkFace CullMode = DkFace_None;
         DkFrontFace FrontFace = DkFrontFace_CCW;
         bool ViewportValid = false;

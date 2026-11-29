@@ -1232,7 +1232,9 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     }
 #endif
 #if !defined(__SWITCH__)
-    RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
+    // A depth-only copy (PicaDrawView::DepthOnly) is no pack entry and takes
+    // none of the diagnostic edits below.
+    if (!draw.DepthOnly) RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
     // TRIAEVUM_GL_KEY_PAINT=<fragment pack key, hex> (diagnosis): the
     // program with that key writes half-transparent magenta instead of its
     // result, so a screenshot shows every pixel its draws rasterize (also
@@ -1260,7 +1262,7 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         const char* value = std::getenv("TRIAEVUM_GL_ALPHA_ZERO_DROP");
         return value != nullptr && value[0] == '1';
     }();
-    if (alphaZeroDrop) {
+    if (alphaZeroDrop && !draw.DepthOnly) {
         const size_t firstLine = fragmentSource.find('\n');
         const size_t close = fragmentSource.rfind('}');
         if (firstLine != std::string::npos && close != std::string::npos && close > firstLine) {
@@ -1268,7 +1270,7 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
             fragmentSource.insert(firstLine + 1U, "uniform int triaevum_alpha_zero_drop;\n");
         }
     }
-    if (paint) {
+    if (paint && !draw.DepthOnly) {
         const size_t close = fragmentSource.rfind('}');
         if (close != std::string::npos) {
             fragmentSource.insert(close, "    pica_color = vec4(1.0, 0.0, 1.0, 0.5);\n");
@@ -4029,7 +4031,8 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         if (draw.FramebufferWidth == 0U || draw.FramebufferHeight == 0U) {
             throw std::runtime_error("PICA framebuffer has zero extent");
         }
-        if (mNativePica->Composition.Valid() &&
+        // A depth-only copy is no draw of the published sequence.
+        if (!draw.DepthOnly && mNativePica->Composition.Valid() &&
             !mNativePica->Composition.ConsumeDraw(
                 Renderer3ds::BuildPicaCompositionDrawReference(draw), error)) {
             return false;
@@ -4792,7 +4795,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             }
         }
         // Issues the draw call once, or once per corner pass.
-        const auto issuePasses = [&](const auto& issue) {
+        const auto issueCornerPasses = [&](const auto& issue) {
             if (cornerPassCount == 0U) {
                 issue();
                 return;
@@ -4805,6 +4808,26 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                            std::max<GLint>(0, pass.ScissorX1 - pass.ScissorX0),
                            std::max<GLint>(0, pass.ScissorY1 - pass.ScissorY0));
                 issue();
+            }
+        };
+        // A depth-only copy (PicaDrawView::DepthOnly) writes its depth
+        // pushed back by a few depth units, so its own draw passes later.
+        const auto issuePasses = [&](const auto& issue) {
+            if (draw.DepthOnly) {
+                // TRIAEVUM_DEPTH_PREPASS_BIAS=units (desktop test of the
+                // exactness argument: a large bias must not change the
+                // picture, a negative one must).
+                static const float biasUnits = [] {
+                    const char* value = std::getenv("TRIAEVUM_DEPTH_PREPASS_BIAS");
+                    return value != nullptr ? static_cast<float>(std::atof(value))
+                                            : Renderer3ds::kPicaDepthOnlyBiasUnits;
+                }();
+                glEnable(GL_POLYGON_OFFSET_FILL);
+                glPolygonOffset(0.0F, biasUnits);
+            }
+            issueCornerPasses(issue);
+            if (draw.DepthOnly) {
+                glDisable(GL_POLYGON_OFFSET_FILL);
             }
         };
 

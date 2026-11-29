@@ -459,6 +459,14 @@ GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(con
                                          draw.VertexShaderSourceIdentity);
     program.Vertex = vertex.Shader;
     program.VertexUsedBytes = vertex.UsedUniformBytes;
+    if (draw.DepthOnly) {
+        // Depth-only copy (config/depth_prepass): the embedded stage without
+        // outputs; not counted with the draws' own programs.
+        program.Fragment = program.Vertex != nullptr ? mDepthOnlyFragment : nullptr;
+        program.FragmentUsedBytes = 0U;
+        ++mCounters.PicaDepthOnlyDraws;
+        return program;
+    }
     Deko3d::PicaStageEntry<DkShader> specialized;
     Deko3d::PicaStageEntry<DkShader> uber;
     if (program.Vertex != nullptr) {
@@ -519,7 +527,7 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(mCalls.CompletionsTaken));
     Deko3d::Log("pica (%s): draws issued=%llu skipped=%llu shadow_producers=%llu no_effect=%llu; transfers=%llu "
                 "repeated=%llu direct=%llu rejected=%llu raw_copies=%llu derived=%llu scanouts=%llu fills=%llu "
-                "depth_fills_repeated=%llu alpha_zero_drop_draws=%llu clears=%llu; "
+                "depth_fills_repeated=%llu alpha_zero_drop_draws=%llu depth_only_draws=%llu clears=%llu; "
                 "targets=%llu (%llu MiB) displays=%llu failures=%llu",
                 when, static_cast<unsigned long long>(mCounters.PicaDrawsIssued),
                 static_cast<unsigned long long>(mCounters.PicaDrawsSkipped),
@@ -535,6 +543,7 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(mCounters.PicaFills),
                 static_cast<unsigned long long>(mCounters.PicaDepthFillsRepeated),
                 static_cast<unsigned long long>(mCounters.PicaDrawsAlphaZeroDrop),
+                static_cast<unsigned long long>(mCounters.PicaDepthOnlyDraws),
                 static_cast<unsigned long long>(mCounters.PicaClears),
                 static_cast<unsigned long long>(targets.TargetsCreated),
                 static_cast<unsigned long long>(targets.TargetBytes >> 20),

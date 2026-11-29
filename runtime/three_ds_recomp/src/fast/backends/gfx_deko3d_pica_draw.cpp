@@ -51,6 +51,7 @@ static_assert(DkPrimitive_Triangles == 4 && DkPrimitive_TriangleStrip == 5 && Dk
 // Keys of the built-in scanout stages in the ShaderStore (not text hashes).
 constexpr uint64_t kScanoutVertexKey = 0xDE0C3D5CA0000001ULL;
 constexpr uint64_t kScanoutFragmentKey = 0xDE0C3D5CA0000002ULL;
+constexpr uint64_t kDepthOnlyFragmentKey = 0xDE0C3D5CA0000003ULL;
 
 std::optional<std::string> ReadFirstLine(const char* path) {
     std::ifstream file(path);
@@ -228,6 +229,7 @@ void GfxRenderingAPIDeko3d::InitPica() {
     mLinearClampSampler = mResources.SamplerSlot(linear);
     mScanoutVertex = mShaders.Embedded(kScanoutVertexKey, std::span<const uint8_t>(kScanoutVertexDksh));
     mScanoutFragment = mShaders.Embedded(kScanoutFragmentKey, std::span<const uint8_t>(kScanoutFragmentDksh));
+    mDepthOnlyFragment = mShaders.Embedded(kDepthOnlyFragmentKey, std::span<const uint8_t>(kDepthOnlyFragmentDksh));
     Deko3d::Log("pica: scanout shaders %s, cull invert %d, flip y %d, lean %d",
                 mScanoutVertex != nullptr && mScanoutFragment != nullptr ? "ready" : "MISSING",
                 mCullInvert ? 1 : 0, mFlipY ? 1 : 0, mPicaLean ? 1 : 0);
@@ -446,7 +448,7 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         return reject("PICA framebuffer has zero extent");
     }
     EnsureFrame();
-    Deko3d::GrassObserveDraw(draw, mDevice.Frame()); // config/grass
+    if (!draw.DepthOnly) Deko3d::GrassObserveDraw(draw, mDevice.Frame()); // config/grass
 
     const PicaTargetKey key = MakePicaTargetKey(draw);
     bool created = false;
@@ -782,16 +784,24 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
     const PicaCullPlan cull = PlanPicaCull(draw.CullMode, draw.FramebufferFlipped, mCullInvert);
     const DkFace dkCull = !cull.Enabled ? DkFace_None : (cull.CullFront ? DkFace_Front : DkFace_Back);
     const DkFrontFace dkFront = cull.FrontCcw ? DkFrontFace_CCW : DkFrontFace_CW;
-    if (!mDrawState.RasterValid || mDrawState.CullMode != dkCull || mDrawState.FrontFace != dkFront) {
+    // A depth-only copy (PicaDrawView::DepthOnly, config/depth_prepass)
+    // writes its depth pushed back by a few depth units.
+    if (!mDrawState.RasterValid || mDrawState.CullMode != dkCull || mDrawState.FrontFace != dkFront ||
+        mDrawState.DepthBias != draw.DepthOnly) {
         DkRasterizerState rasterizer;
         dkRasterizerStateDefaults(&rasterizer);
         rasterizer.depthClampEnable = 0;
         rasterizer.cullMode = dkCull;
         rasterizer.frontFace = dkFront;
+        rasterizer.depthBiasEnableMask = draw.DepthOnly ? DkPolygonFlag_All : 0U;
         dkCmdBufBindRasterizerState(cmd, &rasterizer);
+        if (draw.DepthOnly) {
+            dkCmdBufSetDepthBias(cmd, Renderer3ds::kPicaDepthOnlyBiasUnits, 0.0F, 0.0F);
+        }
         mDrawState.RasterValid = true;
         mDrawState.CullMode = dkCull;
         mDrawState.FrontFace = dkFront;
+        mDrawState.DepthBias = draw.DepthOnly;
     }
     mDevice.Checkpoint("draw.raster");
 
