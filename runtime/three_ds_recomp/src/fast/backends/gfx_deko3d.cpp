@@ -591,7 +591,7 @@ void Deko3dRenderImGuiDrawData(const ImDrawData*) {
 std::string Deko3dPerfReport(unsigned long long) {
     return {};
 }
-void Deko3dTagFrame(uint8_t, double) {
+void Deko3dTagFrame(uint8_t, double, uint8_t) {
 }
 bool Deko3dTakeGpuFrame(Deko3dGpuFrame&) {
     return false;

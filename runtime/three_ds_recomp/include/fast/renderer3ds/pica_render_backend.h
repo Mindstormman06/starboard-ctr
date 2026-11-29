@@ -127,7 +127,13 @@ struct PicaDrawView {
 inline constexpr std::string_view kPicaDepthOnlyFragmentSource =
     "#version 450\n// depth-only pass\nvoid main() {}\n";
 // Depth units the depth-only copy is pushed back by (polygon offset units).
-inline constexpr float kPicaDepthOnlyBiasUnits = 4.0F;
+// 4 left a seam of pink pixels in a lava wall of the last castle (course
+// 0x41; two eligible draws, cause not found); 500 still did, 4,000 did not
+// (2026-11-29). 16,000 (about 0.1% of a 24-bit depth range) keeps the whole
+// saving: shaded layers at the start of World 3-2 7.0 -> 4.5 and World 6-1
+// 5.6 -> 2.0 with either 4 or 16,000. Copies of far geometry pushed past the
+// far plane are dropped, which only forgoes their part of the saving.
+inline constexpr float kPicaDepthOnlyBiasUnits = 16000.0F;
 
 // Projects the full transient draw facade into the compact ordered metadata
 // retained by the shared Nintendo 3DS composition scheduler.

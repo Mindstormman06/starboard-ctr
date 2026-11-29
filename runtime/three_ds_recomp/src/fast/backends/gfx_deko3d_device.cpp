@@ -1141,6 +1141,7 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
     if (slot.Tag.Set) {
         Fast::Deko3dGpuFrame frame;
         frame.Kind = slot.Tag.Kind;
+        frame.Variant = slot.Tag.Variant;
         frame.Milliseconds = static_cast<double>(GpuTicksToNs(t[1] - start) + tail) / 1.0e6;
         frame.CpuMilliseconds = slot.Tag.CpuMilliseconds;
         gGpuFrames[(gGpuFrameHead + gGpuFrameCount) % kGpuFrameRing] = frame;
@@ -1245,8 +1246,8 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << " build=" << kDeko3dBuildTag;
     return out.str();
 }
-void Deko3dTagFrame(uint8_t kind, double cpuMilliseconds) {
-    Deko3d::gPendingTag = {true, kind, cpuMilliseconds};
+void Deko3dTagFrame(uint8_t kind, double cpuMilliseconds, uint8_t variant) {
+    Deko3d::gPendingTag = {true, kind, cpuMilliseconds, variant};
 }
 
 Deko3dSwapTimes Deko3dLastSwapTimes() {

@@ -47,6 +47,7 @@ struct FrameTag {
     bool Set = false;
     uint8_t Kind = 0;
     double CpuMilliseconds = 0.0;
+    uint8_t Variant = 0;
 };
 constexpr uint32_t kSwapchainImages = 3;
 // config/deko3d_swapchain_images (2-4): more images keep the display queue

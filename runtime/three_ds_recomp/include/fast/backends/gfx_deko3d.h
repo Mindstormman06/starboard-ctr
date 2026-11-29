@@ -79,10 +79,12 @@ std::string Deko3dPerfReport(unsigned long long hostFrames);
 // later). Nothing elsewhere or without a deko3d device.
 struct Deko3dGpuFrame {
     uint8_t Kind = 0;
+    // How the frame was drawn (the caller's tag; 1 = with the depth-only pass).
+    uint8_t Variant = 0;
     double Milliseconds = 0.0;
     double CpuMilliseconds = 0.0;
 };
-void Deko3dTagFrame(uint8_t kind, double cpuMilliseconds);
+void Deko3dTagFrame(uint8_t kind, double cpuMilliseconds, uint8_t variant = 0);
 
 // Render-thread CPU time of the last swap (FinishRender) and of its parts, for
 // logs/spikes.txt (p6o: the swap took 12.7 ms in the frames that missed a
