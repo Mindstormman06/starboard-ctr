@@ -1277,6 +1277,24 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         }
     }
 #endif
+#if !defined(__SWITCH__)
+    // config/depth_prepass: a draw and its depth-only copy are two programs
+    // with the same vertex text. Without invariance the compiler may compute
+    // their positions differently, and a pixel at a silhouette edge was then
+    // covered by the copy and not by the draw (a hole showing what was drawn
+    // before; seen in course 0x41). deko3d binds the same compiled vertex
+    // stage to both and needs nothing. Only the linked text changes, not the
+    // recorded one (pack keys). TRIAEVUM_GL_INVARIANT_POSITION=1, set for both
+    // runs of a picture pair (it may change the generated code a little).
+    static const bool invariantPosition = [] {
+        const char* value = std::getenv("TRIAEVUM_GL_INVARIANT_POSITION");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (invariantPosition) {
+        const size_t firstLine = vertexSource.find('\n');
+        if (firstLine != std::string::npos) vertexSource.insert(firstLine + 1U, "invariant gl_Position;\n");
+    }
+#endif
     const GLuint program = LinkPicaGlProgram(vertexSource, fragmentSource);
     BindPicaGlProgramSamplers(program);
 #if defined(__SWITCH__)
