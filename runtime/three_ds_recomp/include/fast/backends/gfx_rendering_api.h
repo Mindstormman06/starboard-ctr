@@ -93,6 +93,11 @@ struct GfxNativePicaBackendStats {
     uint64_t GeometryBufferBytes = 0;
     uint64_t TexturesCreated = 0;
     uint64_t TexturesEvicted = 0;
+    // Render-thread time spent creating textures and loading programs, and
+    // textures decoded on the render thread (deko3d; totals).
+    uint64_t TextureCreateNanoseconds = 0;
+    uint64_t ProgramLoadNanoseconds = 0;
+    uint64_t TexturesDecodedOnRenderThread = 0;
     uint64_t StreamRingOrphans = 0;
     uint64_t OutOfMemoryEvents = 0;
     uint64_t SkippedDraws = 0;

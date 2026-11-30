@@ -9,6 +9,7 @@
 #include "gfx_opengl_pica_scale.h"
 #include "gfx_opengl_pica_uniform_trim.h"
 
+#include <chrono>
 #include <switch.h>
 
 #include <algorithm>
@@ -405,6 +406,9 @@ GfxNativePicaBackendStats GfxRenderingAPIDeko3d::GetNativePicaBackendStats() con
         stats.GeometryBufferBytes = mResources.GeometryBufferBytes();
         stats.TexturesCreated = res.TexturesCreated;
         stats.TexturesEvicted = res.TexturesEvicted;
+        stats.TextureCreateNanoseconds = res.TextureCreateNanoseconds;
+        stats.TexturesDecodedOnRenderThread = res.TexturesDecodedOnRenderThread;
+        stats.ProgramLoadNanoseconds = mCounters.ProgramLoadNanoseconds;
         stats.OutOfMemoryEvents = res.StreamFailures + mTargets.Stats().Failures;
         stats.PicaDraws = mCounters.PicaDrawsIssued;
         stats.PicaPresents = mCalls.Presents;
@@ -434,6 +438,16 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
     }
     auto& cache = stage == Deko3d::ShaderStage::Vertex ? mVertexStages : mFragmentStages;
     return cache.GetEntry(identity, [&]() -> Deko3d::PicaStageEntry<DkShader> {
+        // Render-thread time of a stage's first use (the hitch log's prog_ms).
+        struct LoadTimer {
+            uint64_t& Total;
+            std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+            ~LoadTimer() {
+                Total += static_cast<uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - Start)
+                        .count());
+            }
+        } loadTimer{mCounters.ProgramLoadNanoseconds};
         // Same text as the GL backend's BuildPicaGlProgram, so the pack made
         // from its shadercache/*.src matches.
         std::string translated;

@@ -7,6 +7,7 @@
 #include "gfx_opengl_pica_uniform_trim.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -471,6 +472,16 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
         }
         return dkMakeTextureHandle(native.ImageSlot, native.SamplerSlot);
     }
+    // Render-thread time of a new texture (the hitch log's tex_ms).
+    struct CreateTimer {
+        uint64_t& Total;
+        std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+        ~CreateTimer() {
+            Total += static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - Start)
+                    .count());
+        }
+    } createTimer{mStats.TextureCreateNanoseconds};
     const uint32_t levels = Oot3d::PicaTextureMipCount(view.Width, view.Height, view.MaxMipLevel);
     std::array<PicaMipPlan, kMaxPicaMipLevels> mips{};
     const uint32_t stagingBytes = PlanPicaRgba8Mips(view.Width, view.Height, levels, kStagingAlignment, mips);
@@ -493,6 +504,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     if (decoded != nullptr) {
         ++mStats.TexturesPredecoded;
     } else {
+        ++mStats.TexturesDecodedOnRenderThread;
         decoded = Oot3d::DecodePicaTextureMips(view.NativeFormat, view.Width, view.Height, view.MaxMipLevel,
                                                view.NativeBytes);
     }

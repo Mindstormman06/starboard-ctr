@@ -53,6 +53,8 @@ struct PicaResourceStats {
     uint64_t GeometryStreamingUploads = 0;
     uint64_t GeometryStreamingUploadBytes = 0;
     uint64_t UniformUploads = 0;
+    uint64_t TextureCreateNanoseconds = 0;      // render thread, new textures (hitch log tex_ms)
+    uint64_t TexturesDecodedOnRenderThread = 0; // not predecoded by the plan worker (tex_rt)
 };
 
 // What one draw binds: texture handles for bindings 1..3 and 13, the vertex
