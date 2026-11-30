@@ -297,6 +297,11 @@ bool PicaResources::CreateImage(Texture& texture, DkImageFormat format, uint32_t
     maker.dimensions[0] = width;
     maker.dimensions[1] = height;
     maker.mipLevels = levels;
+    // Heights 6 to 8: the block deko3d sizes the image with (PicaDekoTileHeightShift).
+    if (PicaDekoTileHeightShift(height) != PicaDekoDefaultTileHeightShift(height)) {
+        maker.flags |= DkImageFlags_CustomTileSize;
+        maker.tileSize = static_cast<DkTileSize>(PicaDekoTileHeightShift(height));
+    }
     DkImageLayout layout;
     dkImageLayoutInitialize(&layout, &maker);
     const uint64_t size = dkImageLayoutGetSize(&layout);

@@ -168,6 +168,33 @@ enum class PicaTextureUse : uint8_t {
 
 constexpr uint32_t kMaxPicaMipLevels = 16U;
 
+// The block height (in GOBs of 8 rows, as a power of two: DkTileSize) of a
+// 2D block-linear image of `height` rows that deko3d's own size computation
+// uses for level 0. dkImageLayoutInitialize picks the block from 1.5 times
+// the height (8 rows: 12, two GOBs) and keeps it in the layout, but
+// ImageLayout::calcLevelOffset shrinks it to the level's height (one GOB)
+// when it sizes the storage, while copies (ImageInfo::fromImageView) and
+// descriptors of level 0 use the unshrunk block. For heights 6 to 8 the two
+// differ: the image's second column of GOBs (pixels 16 to 31 of RGBA8) lies
+// past its storage, where the next image in the slab overwrites it. The world
+// map's selected tab base (32x8) lost its right half that way. Passing this
+// value as DkImageFlags_CustomTileSize makes all three use the same block; for
+// every other height it equals deko3d's own choice.
+[[nodiscard]] constexpr uint32_t PicaDekoTileHeightShift(uint32_t height) noexcept {
+    const uint32_t gobs = (height + height / 2U + 7U) / 8U;
+    uint32_t shift = gobs >= 16U ? 4U : gobs >= 8U ? 3U : gobs >= 4U ? 2U : gobs >= 2U ? 1U : 0U;
+    while (shift > 0U && (8U << (shift - 1U)) >= height) {
+        --shift;
+    }
+    return shift;
+}
+
+// deko3d's unshrunk choice (dkImageLayoutInitialize), for the tests.
+[[nodiscard]] constexpr uint32_t PicaDekoDefaultTileHeightShift(uint32_t height) noexcept {
+    const uint32_t gobs = (height + height / 2U + 7U) / 8U;
+    return gobs >= 16U ? 4U : gobs >= 8U ? 3U : gobs >= 4U ? 2U : gobs >= 2U ? 1U : 0U;
+}
+
 struct PicaMipPlan {
     uint32_t Width = 0;
     uint32_t Height = 0;
