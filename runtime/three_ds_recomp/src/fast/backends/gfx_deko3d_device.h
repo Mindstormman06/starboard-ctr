@@ -165,8 +165,12 @@ class Device {
     // gpu_barrier_ms): each is a GPU timestamp taken when the work recorded
     // before it has finished, labelled with the phase that work was.
   public:
-    enum class GpuMark : uint8_t { Draws = 0, Fill = 1, Barrier = 2 };
-    static constexpr uint32_t kMaxGpuMarks = 16U;
+    // Stencil: draws that test or write the stencil buffer (on Super Mario
+    // 3D Land the shadow volumes and the pass that darkens what they marked;
+    // perf.txt gpu_stencil_ms).
+    enum class GpuMark : uint8_t { Draws = 0, Fill = 1, Barrier = 2, Stencil = 3 };
+    static constexpr uint32_t kGpuMarkKinds = 4U;
+    static constexpr uint32_t kMaxGpuMarks = 32U;
     void Mark(GpuMark phase);
 
   private:

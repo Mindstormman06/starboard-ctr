@@ -318,6 +318,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         void Reset() noexcept { *this = Deko3dDrawStateCache{}; }
     };
     Deko3dDrawStateCache mDrawState;
+    // GPU marks: the draws recorded since the last mark tested stencil
+    // (Deko3d::Device::GpuMark::Stencil). MarkDrawRun closes the run.
+    bool mDrawRunStencil = false;
+    void MarkDrawRun();
     // Every viewport goes through here: deko3d 0.5.0 always flips clip-space
     // y in the viewport (y up, like GL) while OriginUpperLeft stores row 0 at
     // the top, so NDC -1 landed on the last row. A NegativeY viewport swizzle

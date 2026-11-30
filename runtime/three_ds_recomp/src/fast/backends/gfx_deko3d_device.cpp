@@ -81,7 +81,7 @@ std::atomic<uint64_t> gPerfWaitNs{0};
 std::atomic<uint64_t> gPerfTailNs{0};
 std::atomic<uint64_t> gPerfBusyMaxNs{0};
 std::atomic<uint64_t> gPerfSplitFrames{0};
-std::atomic<uint64_t> gPerfMarkNs[3] = {};
+std::atomic<uint64_t> gPerfMarkNs[Device::kGpuMarkKinds] = {};
 // Render-thread (CPU) waits of the frame: the fence of the frame in flight,
 // the window acquire, the present; slow = over 4 ms (p6n: the swap took
 // 14-18 ms in the frames that missed a refresh).
@@ -1131,7 +1131,7 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
             if (at < from || at > t[1]) {
                 continue;
             }
-            gPerfMarkNs[slot.MarkKinds[i] % 3U].fetch_add(GpuTicksToNs(at - from), std::memory_order_relaxed);
+            gPerfMarkNs[slot.MarkKinds[i] % kGpuMarkKinds].fetch_add(GpuTicksToNs(at - from), std::memory_order_relaxed);
             from = at;
         }
         if (t[1] > from) {
@@ -1234,6 +1234,7 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << " gpu_draw_ms=" << static_cast<double>(gPerfMarkNs[0].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " gpu_fill_ms=" << static_cast<double>(gPerfMarkNs[1].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " gpu_barrier_ms=" << static_cast<double>(gPerfMarkNs[2].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
+        << " gpu_stencil_ms=" << static_cast<double>(gPerfMarkNs[3].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " submits_per_frame=" << static_cast<double>(submits) / count
         << " command_kib_per_frame=" << static_cast<double>(commandBytes) / count / 1024.0
         << CpuWaitReport("fence", gFenceWait) << CpuWaitReport("acquire", gAcquireWait)

@@ -277,6 +277,11 @@ void GfxRenderingAPIDeko3d::FlushPicaInvalidations() {
     }
 }
 
+void GfxRenderingAPIDeko3d::MarkDrawRun() {
+    mDevice.Mark(mDrawRunStencil ? Deko3d::Device::GpuMark::Stencil : Deko3d::Device::GpuMark::Draws);
+    mDrawRunStencil = false;
+}
+
 void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fill, const PicaTargetKey& key,
                                           PicaTarget& target, PicaFillCoverage coverage) {
     if (coverage.Color) {
@@ -284,7 +289,7 @@ void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fil
     }
     BindPicaTarget(target);
     DkCmdBuf cmd = mDevice.Cmd();
-    mDevice.Mark(Deko3d::Device::GpuMark::Draws);
+    MarkDrawRun();
     const DkScissor scissor = {0, 0, target.Extent.Width, target.Extent.Height};
     dkCmdBufSetScissors(cmd, 0, &scissor, 1);
     mDrawState.ScissorValid = false;
@@ -819,6 +824,11 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
     }
     mDevice.Checkpoint("draw.viewport");
 
+    // GPU marks: a change between stencil draws and other draws ends a run.
+    if (draw.Stencil.Enabled != mDrawRunStencil) {
+        MarkDrawRun();
+        mDrawRunStencil = draw.Stencil.Enabled;
+    }
     const auto primitive = static_cast<DkPrimitive>(DekoPrimitive(draw.Topology));
     if (draw.Indexed) {
         dkCmdBufBindIdxBuffer(cmd, res.IndexIs16Bit ? DkIdxFormat_Uint16 : DkIdxFormat_Uint8, res.IndexStream);
@@ -959,7 +969,7 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDisplayTransfer(const GfxNativePicaDisplay
             if (source->SampledVersion != source->Version) {
                 // Rendering into the image ends before it is sampled (the
                 // barrier the copy path issues after its blit).
-                mDevice.Mark(Deko3d::Device::GpuMark::Draws);
+                MarkDrawRun();
                 // The comparison cycle turns full <-> fragments.
                 const DkBarrier scanoutBarrier =
                     !PicaAbCycle::Toggled(PicaAbCycle::kBarrier)
