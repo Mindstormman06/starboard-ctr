@@ -512,7 +512,7 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(shaders.CodeBytes >> 10));
     const auto& resources = mResources.Stats();
     Deko3d::Log("resources (%s): draws prepared=%llu rejected=%llu; textures created=%llu evicted=%llu "
-                "live=%llu MiB predecoded=%llu failures=%llu shadow_fallbacks=%llu unsupported_wraps=%llu "
+                "live=%llu MiB predecoded=%llu etc2=%llu failures=%llu shadow_fallbacks=%llu unsupported_wraps=%llu "
                 "luts=%llu samplers=%llu; streamed vertex=%llu index=%llu uniform=%llu KiB, uniform reuses=%llu, "
                 "stream failures=%llu",
                 when, static_cast<unsigned long long>(mCounters.PicaDrawsPrepared),
@@ -521,6 +521,7 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(resources.TexturesEvicted),
                 static_cast<unsigned long long>(resources.TextureBytes >> 20),
                 static_cast<unsigned long long>(resources.TexturesPredecoded),
+                static_cast<unsigned long long>(resources.TexturesEtc2),
                 static_cast<unsigned long long>(resources.TextureFailures),
                 static_cast<unsigned long long>(resources.ShadowFallbacks),
                 static_cast<unsigned long long>(resources.UnsupportedWraps),

@@ -34,6 +34,7 @@ struct PicaResourceStats {
     uint64_t TextureBytes = 0;     // live
     uint64_t TextureUploadBytes = 0;
     uint64_t TexturesPredecoded = 0; // mips from the plan worker
+    uint64_t TexturesEtc2 = 0;       // ETC1 uploaded as ETC2 (config/gl_etc2)
     uint64_t TextureFailures = 0;    // decode/allocation failures (fallback used)
     uint64_t ShadowFallbacks = 0;    // Shadow2D textures (not in the first version)
     uint64_t UnsupportedWraps = 0;   // clamp-to-border/asymmetric (clamp to edge used)
@@ -205,6 +206,9 @@ class PicaResources {
     void RetireGeometryEntry(GeometryGpuEntry& entry);
     void CollectRetiredGeometry(uint64_t frame);
     // The texture pack image (larger than the native one) under the replacement key; 0 when not now.
+    // config/gl_etc2: ETC1 (and fully opaque ETC1A4) uploaded as ETC2 blocks,
+    // every level or none (0: not taken, the RGBA8 path follows).
+    DkResHandle UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key, uint32_t levels);
     DkResHandle UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
                                   const ::Oot3d::Renderer::AzaharTextureReplacement& replacement);
     void Evict();

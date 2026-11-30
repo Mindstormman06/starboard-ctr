@@ -2,6 +2,7 @@
 #if defined(__SWITCH__)
 #include "gfx_deko3d_pica_resources.h"
 
+#include "fast/oot3d/pica_etc1_transcode.h"
 #include "fast/oot3d/pica_texture_predecode.h"
 #include "gfx_opengl_pica_residency.h"
 #include "gfx_opengl_pica_uniform_trim.h"
@@ -298,10 +299,12 @@ bool PicaResources::CreateImage(Texture& texture, DkImageFormat format, uint32_t
     maker.dimensions[0] = width;
     maker.dimensions[1] = height;
     maker.mipLevels = levels;
-    // Heights 6 to 8: the block deko3d sizes the image with (PicaDekoTileHeightShift).
-    if (PicaDekoTileHeightShift(height) != PicaDekoDefaultTileHeightShift(height)) {
+    // Heights 6 to 8 (rows of 4x4 blocks for ETC2): the block deko3d sizes the
+    // image with (PicaDekoTileHeightShift).
+    const uint32_t rows = format == DkImageFormat_RGB_ETC2 ? (height + 3U) / 4U : height;
+    if (PicaDekoTileHeightShift(rows) != PicaDekoDefaultTileHeightShift(rows)) {
         maker.flags |= DkImageFlags_CustomTileSize;
-        maker.tileSize = static_cast<DkTileSize>(PicaDekoTileHeightShift(height));
+        maker.tileSize = static_cast<DkTileSize>(PicaDekoTileHeightShift(rows));
     }
     DkImageLayout layout;
     dkImageLayoutInitialize(&layout, &maker);
@@ -533,6 +536,14 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
             }
         }
     }
+    // config/gl_etc2: after the texture pack had its look (its hash needs the
+    // decoded pixels), ETC1 goes to the GPU as ETC2 when every level can.
+    if ((view.NativeFormat == 12U || view.NativeFormat == 13U) && Oot3d::PicaEtc2UploadEnabled() &&
+        pack.State != ::Oot3d::Renderer::AzaharTextureResolveState::Pending) {
+        if (const DkResHandle handle = UploadEtc2(view, key, levels)) {
+            return handle;
+        }
+    }
     const StreamSpan staging = mDevice->Stream(stagingBytes, kStagingAlignment);
     if (staging.Cpu == nullptr) {
         ++mStats.StreamFailures;
@@ -575,6 +586,72 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     mStats.TextureBytes = mTextureBytes;
     mStats.TextureUploadBytes += stagingBytes;
     ++mStats.TexturesCreated;
+    const auto inserted = mTextures.emplace(key, texture).first;
+    return dkMakeTextureHandle(inserted->second.ImageSlot, inserted->second.SamplerSlot);
+}
+
+DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
+                                      uint32_t levels) {
+    if (levels == 0U || levels > kMaxPicaMipLevels) {
+        return 0U;
+    }
+    // The PICA's ETC1 re-laid as standard blocks (pica_etc1_transcode.h); a
+    // level it refuses (a side not a multiple of 8, an undefined differential
+    // block, alpha in ETC1A4) leaves the texture to the RGBA8 path.
+    std::array<std::vector<uint8_t>, kMaxPicaMipLevels> blocks;
+    std::array<uint32_t, kMaxPicaMipLevels> offsets{};
+    size_t source = 0U;
+    uint64_t total = 0U;
+    for (uint32_t level = 0U; level < levels; ++level) {
+        const uint32_t width = std::max(1U, static_cast<uint32_t>(view.Width) >> level);
+        const uint32_t height = std::max(1U, static_cast<uint32_t>(view.Height) >> level);
+        const auto encoded = Oot3d::PicaTextureEncodedMipSize(view.NativeFormat, width, height);
+        if (!encoded.has_value() || source + *encoded > view.NativeBytes.size() ||
+            !Oot3d::TranscodePicaEtc1ToEtc2(view.NativeBytes.subspan(source, *encoded), width, height,
+                                           view.NativeFormat == 13U, blocks[level])) {
+            return 0U;
+        }
+        source += *encoded;
+        total = (total + kStagingAlignment - 1U) / kStagingAlignment * kStagingAlignment;
+        offsets[level] = static_cast<uint32_t>(total);
+        total += blocks[level].size();
+    }
+    if (total == 0U || total > 0xFFFFFFFFULL) {
+        return 0U;
+    }
+    const StreamSpan staging = mDevice->Stream(static_cast<uint32_t>(total), kStagingAlignment);
+    if (staging.Cpu == nullptr) {
+        ++mStats.StreamFailures;
+        return 0U;
+    }
+    Texture texture;
+    if (!CreateImage(texture, DkImageFormat_RGB_ETC2, view.Width, view.Height, levels)) {
+        return 0U;
+    }
+    for (uint32_t level = 0U; level < levels; ++level) {
+        std::memcpy(static_cast<uint8_t*>(staging.Cpu) + offsets[level], blocks[level].data(), blocks[level].size());
+        UploadLevel(texture, level, std::max(1U, static_cast<uint32_t>(view.Width) >> level),
+                    std::max(1U, static_cast<uint32_t>(view.Height) >> level), staging.Gpu + offsets[level]);
+    }
+    PicaSamplerKey samplerKey = MakePicaSamplerKey(view, levels);
+    if (samplerKey.WrapS == PicaWrap::Unsupported || samplerKey.WrapT == PicaWrap::Unsupported) {
+        ++mStats.UnsupportedWraps;
+    }
+    texture.SamplerSlot = SamplerSlot(samplerKey);
+    DkImageView imageView;
+    dkImageViewDefaults(&imageView, &texture.Image);
+    imageView.mipLevelOffset = samplerKey.MinLevel;
+    imageView.mipLevelCount = static_cast<uint8_t>(samplerKey.MaxLevel - samplerKey.MinLevel + 1U);
+    DkImageDescriptor descriptor;
+    dkImageDescriptorInitialize(&descriptor, &imageView, false, false);
+    std::memcpy(&mImageDescriptors[texture.ImageSlot], &descriptor, sizeof(descriptor));
+    mDescriptorWritten = true;
+    texture.LastUsedFrame = mFrame;
+    mTextureBytes += texture.Bytes;
+    mStats.TextureBytes = mTextureBytes;
+    mStats.TextureUploadBytes += total;
+    ++mStats.TexturesCreated;
+    ++mStats.TexturesEtc2;
     const auto inserted = mTextures.emplace(key, texture).first;
     return dkMakeTextureHandle(inserted->second.ImageSlot, inserted->second.SamplerSlot);
 }
