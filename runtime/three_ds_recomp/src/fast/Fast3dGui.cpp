@@ -840,6 +840,14 @@ void Fast3dGui::ImGuiRenderDrawData(ImDrawData* data) {
             if (OpenGlContextCurrent()) {
                 FlushDeferredWindowClear();
                 ImGui_ImplOpenGL3_RenderDrawData(data);
+                // Desktop: the in-between picture of the same pass shows the
+                // overlay too, as with the render worker and deko3d (button
+                // hints blinked in every other picture of Linux flicker runs).
+                if (data != nullptr && data->TotalVtxCount > 0) {
+                    gDeferredGuiReplay = [copy = CloneImGuiDrawData(data)] {
+                        ImGui_ImplOpenGL3_RenderDrawData(copy.get());
+                    };
+                }
             } else if (mRendererRouting.Deferred && data != nullptr && data->TotalVtxCount > 0) {
                 // Render worker (Switch): the copy is drawn where the context
                 // is current, in renderer order (before the swap). Only frames
