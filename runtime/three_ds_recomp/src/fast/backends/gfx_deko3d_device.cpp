@@ -114,6 +114,17 @@ std::atomic<uint64_t> gPerfIdleNs{0};
 // even precedes t1. A gap under 0.2 ms counts as late.
 std::atomic<uint64_t> gPerfLateSceneFrames{0};
 constexpr uint64_t kLateSceneGapTicks = 122'880U; // 0.2 ms of the 614.4 MHz GPU clock
+// The same per kind of picture (Deko3dTagFrame: 1 is a step picture, anything
+// else here an in-between picture or a picture without a new game step):
+// frames, late ones, and the sum of the gaps. With pair presents the step
+// picture is recorded after the previous swap and the in-between picture
+// right after the step picture's swap, so the two kinds differ.
+struct SwapGap {
+    std::atomic<uint64_t> Frames{0};
+    std::atomic<uint64_t> Late{0};
+    std::atomic<uint64_t> GapNs{0};
+};
+SwapGap gPerfSwapGap[2]; // [0] step pictures, [1] the others
 // config/deko3d_present_thread: nwindowQueueBuffer on the present thread.
 CpuWait gQueueBufferWait;
 
@@ -1146,8 +1157,17 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
     const uint64_t ns = GpuTicksToNs(t[3] - t[0]);
     gPerfGpuNs.fetch_add(ns, std::memory_order_relaxed);
     StoreMax(gPerfGpuMaxNs, ns);
-    if (split && t[1] >= t[0] && t[3] >= t[2] && (t[2] < t[1] || t[2] - t[1] < kLateSceneGapTicks)) {
-        gPerfLateSceneFrames.fetch_add(1, std::memory_order_relaxed);
+    if (split && t[1] >= t[0] && t[3] >= t[2]) {
+        const bool late = t[2] < t[1] || t[2] - t[1] < kLateSceneGapTicks;
+        if (late) {
+            gPerfLateSceneFrames.fetch_add(1, std::memory_order_relaxed);
+        }
+        if (slot.Tag.Set) {
+            SwapGap& gap = gPerfSwapGap[slot.Tag.Kind == 1U ? 0U : 1U];
+            gap.Frames.fetch_add(1, std::memory_order_relaxed);
+            gap.Late.fetch_add(late ? 1U : 0U, std::memory_order_relaxed);
+            gap.GapNs.fetch_add(t[2] > t[1] ? GpuTicksToNs(t[2] - t[1]) : 0U, std::memory_order_relaxed);
+        }
     }
     if (!split || t[1] < t[0] || t[2] < t[1] || t[3] < t[2]) {
         return;
@@ -1249,6 +1269,21 @@ std::string CpuWaitReport(const char* name, Deko3d::CpuWait& wait) {
 }
 } // namespace
 
+namespace {
+// " <name>_frames=N <name>_late=N <name>_swap_gap_ms=X": tagged frames of a
+// kind, those not finished when their swap's commands arrived, and the mean
+// time between the scene's end and those commands.
+std::string SwapGapReport(const char* name, Deko3d::SwapGap& gap) {
+    const uint64_t frames = gap.Frames.exchange(0, std::memory_order_relaxed);
+    const uint64_t late = gap.Late.exchange(0, std::memory_order_relaxed);
+    const uint64_t ns = gap.GapNs.exchange(0, std::memory_order_relaxed);
+    std::ostringstream out;
+    out << ' ' << name << "_frames=" << frames << ' ' << name << "_late=" << late << ' ' << name
+        << "_swap_gap_ms=" << (frames != 0U ? static_cast<double>(ns) / static_cast<double>(frames) / 1.0e6 : 0.0);
+    return out.str();
+}
+} // namespace
+
 std::string Deko3dPerfReport(unsigned long long hostFrames) {
     using namespace Deko3d;
     if (!gPerfLive.load(std::memory_order_acquire)) {
@@ -1282,6 +1317,7 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << " gpu_idle_ms=" << static_cast<double>(gPerfIdleNs.exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " split_frames=" << split
         << " late_scene_frames=" << gPerfLateSceneFrames.exchange(0, std::memory_order_relaxed)
+        << SwapGapReport("step", gPerfSwapGap[0]) << SwapGapReport("inbetween", gPerfSwapGap[1])
         << " submits_per_frame=" << static_cast<double>(submits) / count
         << " command_kib_per_frame=" << static_cast<double>(commandBytes) / count / 1024.0
         << CpuWaitReport("fence", gFenceWait) << CpuWaitReport("acquire", gAcquireWait)
