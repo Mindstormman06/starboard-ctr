@@ -6,7 +6,10 @@
 # Steps: 1. a run without a shader pack, in which the renderer writes the three
 # stages' GL 4.3 texts to logs/deko3d_shaders/; 2. the pack from those texts
 # (tools/oot3d/deko3d_shader_pack.py with uam); 3. a run with the scene in
-# one piece; 4. a run with the scene in parts; 5. the two hash lists compared.
+# one piece; 4. a run with the scene in parts; 4b. a run with parts,
+# config/deko3d_early_tail and config/deko3d_window_compression = 0; 4c. the
+# depth test on, without and with depth-only copies (config/depth_prepass's
+# draws) and parts; 5. the hash lists compared.
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
@@ -59,9 +62,28 @@ echo "$VALUE" > "$SD/config/deko3d_early_submit"
 run parts
 rm -f "$SD/config/deko3d_early_submit"
 grep -o "part_submits_per_frame=[0-9.]*" "$WORK/parts.txt" | tail -1
+echo "== 4b. parts, the scanout sent before the pacer's wait, window images not compressed"
+echo "$VALUE" > "$SD/config/deko3d_early_submit"
+echo 1 > "$SD/config/deko3d_early_tail"
+echo 0 > "$SD/config/deko3d_window_compression"
+run tail
+rm -f "$SD/config/deko3d_early_submit" "$SD/config/deko3d_early_tail" "$SD/config/deko3d_window_compression"
+grep -o "early_tails=[0-9]*" "$WORK/tail.txt" | tail -1
+grep "window images" "$WORK/tail.deko3d.txt" | cut -c1-160
+echo "== 4c. the depth test on (config/dk3render_depth), without and with depth-only copies"
+: > "$SD/config/dk3render_depth"
+run depth
+: > "$SD/config/dk3render_prepass"
+echo "$VALUE" > "$SD/config/deko3d_early_submit"
+run prepass
+rm -f "$SD/config/dk3render_depth" "$SD/config/dk3render_prepass" "$SD/config/deko3d_early_submit"
+grep -o "depth_only_draws=[0-9]*" "$WORK/prepass.deko3d.txt" | tail -1
 echo "== 5. the pictures"
 grep "^hash" "$WORK/whole.txt" > "$WORK/whole.hashes"
+grep "^hash" "$WORK/depth.txt" > "$WORK/depth.hashes"
+grep "^hash" "$WORK/prepass.txt" > "$WORK/prepass.hashes"
 grep "^hash" "$WORK/parts.txt" > "$WORK/parts.hashes"
+grep "^hash" "$WORK/tail.txt" > "$WORK/tail.hashes"
 COUNT=$(grep -c "" "$WORK/whole.hashes")
 DISTINCT=$(awk '{print $4}' "$WORK/whole.hashes" | sort -u | grep -c "")
 if [ "$COUNT" -gt 0 ] && [ "$DISTINCT" -gt 1 ] && cmp -s "$WORK/whole.hashes" "$WORK/parts.hashes" &&
@@ -70,5 +92,26 @@ if [ "$COUNT" -gt 0 ] && [ "$DISTINCT" -gt 1 ] && cmp -s "$WORK/whole.hashes" "$
 else
   echo "FAIL: the hash lists differ, are empty or show one picture only, or a stage was missing"
   diff "$WORK/whole.hashes" "$WORK/parts.hashes" | head -10
+  exit 1
+fi
+if cmp -s "$WORK/whole.hashes" "$WORK/tail.hashes" &&
+   grep -q "window images uncompressed, scanout submitted before" "$WORK/tail.deko3d.txt" &&
+   grep -qE "early_tails=[1-9]" "$WORK/tail.txt"; then
+  echo "OK: the same pictures with config/deko3d_early_tail and config/deko3d_window_compression = 0"
+else
+  echo "FAIL: pictures differ with deko3d_early_tail and deko3d_window_compression = 0, or the switches were not read"
+  diff "$WORK/whole.hashes" "$WORK/tail.hashes" | head -10
+  exit 1
+fi
+# The depth-only copies: the depth test must have changed the pictures (else
+# it decided nothing and the comparison says nothing), and the copies must not.
+if [ -s "$WORK/depth.hashes" ] && ! cmp -s "$WORK/whole.hashes" "$WORK/depth.hashes" &&
+   cmp -s "$WORK/depth.hashes" "$WORK/prepass.hashes" &&
+   grep -qE "depth_only_draws=[1-9]" "$WORK/prepass.deko3d.txt" &&
+   grep -q "depth_only_draws=0 " "$WORK/depth.deko3d.txt"; then
+  echo "OK: the same pictures with depth-only copies drawn first (and in parts) as with the depth test alone"
+else
+  echo "FAIL: depth-only copies changed the pictures, were not drawn, or the depth test decided nothing"
+  diff "$WORK/depth.hashes" "$WORK/prepass.hashes" | head -10
   exit 1
 fi

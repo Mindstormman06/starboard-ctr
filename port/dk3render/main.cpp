@@ -128,13 +128,13 @@ struct Vertex {
 };
 
 // A unit quad as two triangles; `shade` varies the corner colours.
-std::array<Vertex, 6> Quad(float shade) {
+std::array<Vertex, 6> Quad(float shade, float z = -0.5F) {
     const float corners[4][2] = {{-1.0F, -1.0F}, {1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}};
     const uint8_t order[6] = {0, 1, 2, 0, 2, 3};
     std::array<Vertex, 6> quad{};
     for (size_t i = 0; i < 6; ++i) {
         const auto& corner = corners[order[i]];
-        quad[i] = {{corner[0], corner[1], -0.5F, 1.0F},
+        quad[i] = {{corner[0], corner[1], z, 1.0F},
                    {0.5F + 0.5F * shade, 0.75F + 0.25F * corner[0] * shade, 0.75F + 0.25F * corner[1] * shade, 1.0F}};
     }
     return quad;
@@ -203,7 +203,28 @@ int main(int argc, char** argv) {
         std::fclose(file);
     }
     uint32_t toggles = 0U;
-    const std::array<Vertex, 6> quads[2] = {Quad(0.0F), Quad(1.0F)};
+    // sdmc:/switch/sm3dl/config/dk3render_depth (any content): the depth buffer
+    // is cleared every frame, the cells are drawn with the depth test Less at
+    // two depths (the nearer cells first in every second column pair, so the
+    // test decides pictures the drawing order would not), opaque cells write
+    // depth. With dk3render_prepass (any content) as well, a depth-only copy
+    // of every opaque cell is drawn before the frame's draws, as
+    // config/depth_prepass does in the game (PicaDrawView::DepthOnly: the
+    // embedded stage without outputs, depth pushed back by the bias). The
+    // pictures must be the same with and without the copies.
+    const auto exists = [](const char* path) {
+        if (FILE* file = std::fopen(path, "rb")) {
+            std::fclose(file);
+            return true;
+        }
+        return false;
+    };
+    const bool depthMode = exists("sdmc:/switch/sm3dl/config/dk3render_depth");
+    const bool prepass = depthMode && exists("sdmc:/switch/sm3dl/config/dk3render_prepass");
+    Line("depth test %s, depth-only copies %s", depthMode ? "on" : "off", prepass ? "on" : "off");
+    uint32_t rejectedFills = 0U;
+    const std::array<Vertex, 6> quads[2] = {Quad(0.0F, depthMode ? -0.3F : -0.5F),
+                                            Quad(1.0F, depthMode ? -0.7F : -0.5F)};
     const std::array<uint8_t, 6> indices8 = {0, 1, 2, 3, 4, 5};
     std::vector<std::vector<uint8_t>> textures;
     for (uint32_t i = 0; i < 8U + kFrames / 16U + 1U; ++i) textures.push_back(MakeTexture(i));
@@ -227,7 +248,19 @@ int main(int argc, char** argv) {
             ++toggles;
         }
         api.StartFrame();
-        for (uint32_t draw = 0; draw <= kQuads; ++draw) {
+        if (depthMode) {
+            Fast::Renderer3ds::PicaMemoryFillView fill;
+            fill.RenderTargetNamespace = kNamespace;
+            fill.StartPhysicalAddress = kDepthAddress;
+            fill.EndPhysicalAddress = kDepthAddress + kTargetWidth * kTargetHeight * 4U;
+            fill.Value = 0x00FFFFFFU; // depth 1, stencil 0
+            fill.Control = 0x0201U;   // 32-bit elements, fill requested
+            std::string error;
+            if (!api.SubmitPicaMemoryFill(fill, &error) && rejectedFills++ < 3U) {
+                Line("depth fill of frame %u rejected: %s", frame, error.c_str());
+            }
+        }
+        const auto submitDraw = [&](uint32_t draw, bool depthOnly) {
             std::array<uint8_t, kVertexUniformBytes> vertexUniforms{};
             std::array<uint8_t, kFragmentUniformBytes> fragmentUniforms{};
             float f0[4], f1[4], tint[4];
@@ -306,6 +339,12 @@ int main(int argc, char** argv) {
             view.FramebufferDepthFormat = 3; // D24S8
             view.ColorWriteMask = 0xFU;
             view.Blend.Enabled = blended;
+            if (depthMode && !background) {
+                view.DepthTestEnabled = true;
+                view.DepthCompare = Fast::Renderer3ds::PicaCompareFunction::Less;
+                view.DepthWriteEnabled = !blended;
+            }
+            view.DepthOnly = depthOnly;
             if (blended) {
                 view.Blend.SourceRgb = Fast::Renderer3ds::NativeBlendFactor::SourceAlpha;
                 view.Blend.DestRgb = Fast::Renderer3ds::NativeBlendFactor::OneMinusSourceAlpha;
@@ -316,7 +355,13 @@ int main(int argc, char** argv) {
             if (!api.SubmitPicaDraw(view, &error)) {
                 if (rejectedDraws++ < 5U) Line("draw %u of frame %u rejected: %s", draw, frame, error.c_str());
             }
+        };
+        if (prepass) {
+            for (uint32_t draw = 1; draw <= kQuads; ++draw) {
+                if (((draw - 1U) % 5U) != 4U) submitDraw(draw, true); // the opaque cells
+            }
         }
+        for (uint32_t draw = 0; draw <= kQuads; ++draw) submitDraw(draw, false);
         Fast::Renderer3ds::PicaDisplayTransferView transfer;
         transfer.CompletionId = completion++;
         transfer.RenderTargetNamespace = kNamespace;
@@ -356,6 +401,7 @@ int main(int argc, char** argv) {
                 Line("frame %u: no window picture", frame);
             }
         }
+        api.EndFrame(); // the interpreter's order: EndFrame, the pacer's wait, FinishRender
         api.FinishRender();
     }
     const struct mallinfo after = mallinfo();
