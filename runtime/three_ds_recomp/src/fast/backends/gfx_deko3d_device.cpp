@@ -103,12 +103,17 @@ CpuWait gSubmitWait;
 // per window is the number of parts) and the GPU's waits between parts.
 CpuWait gPartSubmitWait;
 std::atomic<uint64_t> gPerfIdleNs{0};
-// Frames whose scene was still in the GPU's pipeline when the commands of
-// the swap (scanout, overlay) arrived: the stamp at the top of those commands
-// is earlier than the stamp at the end of the scene. Such a picture was not
-// finished when it was presented, and it is left out of the split times
-// below (as before); the count shows how often that happens.
+// Frames whose scene was not finished when the commands of the swap (scanout,
+// overlay) reached the GPU, i.e. pictures presented before they were done.
+// The stamp at the end of the scene (t1) and the stamp at the top of the
+// swap's commands (t2) tell: when the scene ended first, t2 - t1 is the time
+// the GPU then waited for the swap (the pacer's wait, perf.txt
+// acquire_wait_ms); when the scene was still running, the swap's commands
+// were queued behind it and t2 follows t1 at once (the renderer's full
+// barrier before the scanout makes the GPU finish the scene first), or t2
+// even precedes t1. A gap under 0.2 ms counts as late.
 std::atomic<uint64_t> gPerfLateSceneFrames{0};
+constexpr uint64_t kLateSceneGapTicks = 122'880U; // 0.2 ms of the 614.4 MHz GPU clock
 // config/deko3d_present_thread: nwindowQueueBuffer on the present thread.
 CpuWait gQueueBufferWait;
 
@@ -1141,7 +1146,7 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
     const uint64_t ns = GpuTicksToNs(t[3] - t[0]);
     gPerfGpuNs.fetch_add(ns, std::memory_order_relaxed);
     StoreMax(gPerfGpuMaxNs, ns);
-    if (split && t[1] >= t[0] && t[3] >= t[2] && t[2] < t[1]) {
+    if (split && t[1] >= t[0] && t[3] >= t[2] && (t[2] < t[1] || t[2] - t[1] < kLateSceneGapTicks)) {
         gPerfLateSceneFrames.fetch_add(1, std::memory_order_relaxed);
     }
     if (!split || t[1] < t[0] || t[2] < t[1] || t[3] < t[2]) {
