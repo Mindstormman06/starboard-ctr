@@ -36,6 +36,23 @@ if [ ${#TARGETS[@]} -eq 0 ]; then
   )
 fi
 
+# The runtime's CMake downloads stb_image.h from github.com/<repo>/raw/..., which
+# the cloud proxy refuses (an empty file is left behind and azahar_texture_pack.cpp
+# then fails on stbi_*); the same pinned file comes from raw.githubusercontent.com
+# (as in port/host-tests.sh).
+STB="$BUILD/_deps/stb/stb_image.h"
+STB_SHA256=c54b15a689e6a1f32c75e2ec23afa442e3e0e37e894b73c1974d08679b20dd5c
+if ! echo "$STB_SHA256  $STB" | sha256sum -c --quiet - 2>/dev/null; then
+  mkdir -p "$(dirname "$STB")"
+  if curl -fsS -o "$STB.part" \
+      "https://raw.githubusercontent.com/nothings/stb/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h" &&
+     echo "$STB_SHA256  $STB.part" | sha256sum -c --quiet -; then
+    mv "$STB.part" "$STB"
+  else
+    rm -f "$STB.part"
+  fi
+fi
+
 PROXY_ARGS=()
 if [ -n "${HTTPS_PROXY:-}" ]; then
   PROXY_ARGS+=(-e "HTTPS_PROXY=$HTTPS_PROXY" -e "https_proxy=$HTTPS_PROXY")
