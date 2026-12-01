@@ -13,6 +13,7 @@
 #include <switch.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <fstream>
 #include <optional>
@@ -50,6 +51,45 @@ GfxClipParameters GfxRenderingAPIDeko3d::GetClipParameters() {
                          mFramebuffers[static_cast<size_t>(mCurrentFramebuffer)].InvertY;
     return {false, invertY};
 }
+
+namespace {
+// config/deko3d_dock_test "FROM TO" (a test of the dock change in an emulator,
+// which cannot change the operation mode while a program runs): from device
+// frame FROM up to frame TO the operation mode reads as the opposite of the
+// real one. Only read with config/deko3d_dynamic_dock.
+struct DockTest {
+    bool Set = false;
+    uint64_t From = 0;
+    uint64_t To = 0;
+};
+
+const DockTest& ConfiguredDockTest() {
+    static const DockTest test = [] {
+        DockTest read;
+        std::ifstream file("sdmc:/switch/sm3dl/config/deko3d_dock_test");
+        unsigned long long from = 0;
+        unsigned long long to = 0;
+        char separator = ' ';
+        // "FROM TO", "FROM,TO" or "FROM-TO".
+        if (file && (file >> from) && (file >> std::ws) &&
+            (std::isdigit(file.peek()) != 0 || (file >> separator)) && (file >> to) && to > from) {
+            read = {true, from, to};
+        }
+        return read;
+    }();
+    return test;
+}
+
+// The operation mode the picture is sized for at device frame `frame`.
+bool ReadDocked(uint64_t frame) {
+    bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    const DockTest& test = ConfiguredDockTest();
+    if (test.Set && frame >= test.From && frame < test.To) {
+        docked = !docked;
+    }
+    return docked;
+}
+} // namespace
 
 void GfxRenderingAPIDeko3d::Init() {
     const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
@@ -98,13 +138,18 @@ void GfxRenderingAPIDeko3d::OnResize() {
     if (!mDeviceReady) {
         return;
     }
-    const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
+    const bool docked = ReadDocked(mDevice.Frame());
     const uint32_t width = docked ? 1920U : 1280U;
     const uint32_t height = docked ? 1080U : 720U;
     if (width == mDevice.Width() && height == mDevice.Height() && docked == mLastDocked) {
         return;
     }
-    if (mDevice.Resize(width, height)) {
+    std::string resizeError;
+    if (!mDevice.Resize(width, height, &resizeError)) {
+        Deko3d::Log("dock change: window resize to %ux%u failed: %s", width, height, resizeError.c_str());
+        return;
+    }
+    {
         mLastDocked = docked;
         if (!mFramebuffers.empty()) {
             mFramebuffers[0].Width = width;
@@ -125,6 +170,9 @@ void GfxRenderingAPIDeko3d::OnResize() {
         const float widescreen =
             Oot3d::GlWidescreenEnabled() ? Oot3d::GlWidescreenFactor(width, height) : 1.0F;
         mTargets.ReconfigureScale(newScale, widescreen);
+        Deko3d::Log("dock change at frame %llu: %s, window %ux%u, resolution scale %.2f, widescreen factor %.3f",
+                    static_cast<unsigned long long>(mDevice.Frame()), docked ? "docked" : "handheld", width, height,
+                    static_cast<double>(newScale), static_cast<double>(widescreen));
         mPendingFills.clear();
         mBoundTarget = nullptr;
         mDrawState.Reset();
@@ -137,8 +185,12 @@ void GfxRenderingAPIDeko3d::StartFrame() {
         return;
     }
     if (mDynamicDock) {
-        const bool docked = appletGetOperationMode() == AppletOperationMode_Console;
-        if (docked != mLastDocked) {
+        // config/deko3d_dynamic_dock: the picture follows the dock while the
+        // program runs. Without it a session started in the dock and carried
+        // on in the hand kept drawing 1800x1080 with the handheld GPU clock
+        // (the fourth console session: 14 to 18 ms per picture in World 3-2).
+        // Asked twice a second (one request to the applet service each time).
+        if (mDevice.Frame() % 30U == 0U && ReadDocked(mDevice.Frame()) != mLastDocked) {
             OnResize();
         }
     }
