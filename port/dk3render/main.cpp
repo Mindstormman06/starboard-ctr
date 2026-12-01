@@ -27,6 +27,7 @@
 #include "gfx_deko3d_api.h"
 
 #include "fast/backends/gfx_deko3d.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #include <malloc.h>
 
@@ -190,6 +191,18 @@ int main(int argc, char** argv) {
     constexpr uint32_t kColumns = 10U;
     constexpr uint32_t kRows = 20U;
     constexpr uint32_t kQuads = kColumns * kRows;
+    // sdmc:/switch/sm3dl/config/dk3render_toggle holds K: every K frames the
+    // early submit is turned to the opposite of its configured state, the way
+    // the comparison cycle and the settings menu turn it while the game runs.
+    uint32_t toggleEvery = 0U;
+    if (FILE* file = std::fopen("sdmc:/switch/sm3dl/config/dk3render_toggle", "rb")) {
+        unsigned long count = 0;
+        if (std::fscanf(file, "%lu", &count) == 1 && count >= 1U && count <= 100000U) {
+            toggleEvery = static_cast<uint32_t>(count);
+        }
+        std::fclose(file);
+    }
+    uint32_t toggles = 0U;
     const std::array<Vertex, 6> quads[2] = {Quad(0.0F), Quad(1.0F)};
     const std::array<uint8_t, 6> indices8 = {0, 1, 2, 3, 4, 5};
     std::vector<std::vector<uint8_t>> textures;
@@ -209,6 +222,10 @@ int main(int argc, char** argv) {
         // The heap is compared from frame 64 on: by then the slabs, stream
         // blocks and caches of a frame exist.
         if (frame == 64U) before = mallinfo();
+        if (toggleEvery != 0U && frame != 0U && frame % toggleEvery == 0U) {
+            Fast::PicaAbCycle::gState.Bits.fetch_xor(Fast::PicaAbCycle::kEarlySubmit, std::memory_order_relaxed);
+            ++toggles;
+        }
         api.StartFrame();
         for (uint32_t draw = 0; draw <= kQuads; ++draw) {
             std::array<uint8_t, kVertexUniformBytes> vertexUniforms{};
@@ -342,6 +359,7 @@ int main(int argc, char** argv) {
         api.FinishRender();
     }
     const struct mallinfo after = mallinfo();
+    if (toggleEvery != 0U) Line("early submit turned %u times (every %u frames)", toggles, toggleEvery);
     Line("frames %u, hashes %u, rejected draws %u, heap since frame 64 %+ld bytes", kFrames, hashes, rejectedDraws,
          static_cast<long>(after.uordblks) - static_cast<long>(before.uordblks));
     Line("%s", Fast::Deko3dPerfReport(kFrames).c_str());
