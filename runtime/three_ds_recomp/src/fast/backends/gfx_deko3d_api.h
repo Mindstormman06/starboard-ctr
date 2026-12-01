@@ -323,6 +323,14 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // (Deko3d::Device::GpuMark::Stencil). MarkDrawRun closes the run.
     bool mDrawRunStencil = false;
     void MarkDrawRun();
+    // config/deko3d_early_submit (off; the comparison cycle's "submit" and
+    // the settings menu turn it): draws per part of the scene handed to the
+    // GPU while the rest is recorded (Deko3d::ParseEarlySubmitDraws), the
+    // draws recorded since the last part, and the device frame they belong to.
+    uint32_t mEarlySubmitDraws = 0;
+    uint32_t mDrawsSincePart = 0;
+    uint64_t mPartFrame = ~uint64_t{0};
+    void MaybeSubmitScenePart();
     // Every viewport goes through here: deko3d 0.5.0 always flips clip-space
     // y in the viewport (y up, like GL) while OriginUpperLeft stores row 0 at
     // the top, so NDC -1 landed on the last row. A NegativeY viewport swizzle

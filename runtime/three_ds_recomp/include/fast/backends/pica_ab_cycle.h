@@ -20,6 +20,8 @@
 //   prepass  config/depth_prepass (a depth-only pass of the opaque geometry)
 //   lead     config/fps60_lead (60 pictures per second: the step picture is
 //            the newest step, the in-between picture half a step ahead)
+//   submit   config/deko3d_early_submit (the scene goes to the GPU in parts
+//            while the render thread records the rest)
 //
 // The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
 // minutes, variants shader clip alpha0 tight (barrier and fbc only by name: the
@@ -58,6 +60,7 @@ enum Bit : uint32_t {
     kHalfLead = 1U << 12,
     kFrameDelay = 1U << 13,
     kFlat = 1U << 14,
+    kEarlySubmit = 1U << 15,
 };
 
 struct Variant {
@@ -65,7 +68,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 15> kKnownVariants{{
+inline constexpr std::array<Variant, 16> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -81,6 +84,7 @@ inline constexpr std::array<Variant, 15> kKnownVariants{{
     {"halflead", kHalfLead},
     {"framedelay", kFrameDelay},
     {"flat", kFlat},
+    {"submit", kEarlySubmit},
 }};
 
 struct Config {

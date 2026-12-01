@@ -99,6 +99,10 @@ std::atomic<uint64_t> gSwapAcquires{0};
 std::atomic<uint64_t> gMailboxDropped{0};
 std::atomic<uint64_t> gMailboxCopies{0};
 CpuWait gSubmitWait;
+// config/deko3d_early_submit: the submits of the scene's parts (their count
+// per window is the number of parts) and the GPU's waits between parts.
+CpuWait gPartSubmitWait;
+std::atomic<uint64_t> gPerfIdleNs{0};
 // config/deko3d_present_thread: nwindowQueueBuffer on the present thread.
 CpuWait gQueueBufferWait;
 
@@ -671,6 +675,23 @@ void Device::Submit() {
     ++mStats.Submits;
 }
 
+bool Device::SubmitScenePart(GpuMark ended) {
+    if (mDevice == nullptr || !mFrameOpen || mWindowSlot >= 0) {
+        return false; // after the acquire the rest goes with EndFrame
+    }
+    if (mTimestamps != nullptr && !EarlySubmitMarksFit(mSlots[mSlot].MarkCount, kMaxGpuMarks)) {
+        return false; // the wait would be booked as GPU work
+    }
+    Mark(ended);
+    const uint64_t begin = NowNanoseconds();
+    Submit();
+    NoteCpuWait(gPartSubmitWait, NowNanoseconds() - begin);
+    // Reached by the GPU when this part's successor arrives: the time since
+    // the mark above is the GPU waiting for the render thread.
+    Mark(GpuMark::Idle);
+    return true;
+}
+
 const DkImageView& Device::AcquireWindow(AcquireHook hook) {
     BeginFrame();
     if (mWindowSlot < 0) {
@@ -1111,38 +1132,41 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
     if (!split || t[1] < t[0] || t[2] < t[1] || t[3] < t[2]) {
         return;
     }
-    const uint64_t scene = GpuTicksToNs(t[1] - t[0]);
     const uint64_t tail = GpuTicksToNs(t[3] - t[2]);
+    // The scene starts when the previous frame's work ends, if it was queued
+    // behind it (NativeGpuFrameBusyTicks on GL).
+    const uint64_t previousEnd = std::exchange(mPreviousGpuEnd, t[3]);
+    const uint64_t start = previousEnd > t[0] && previousEnd < t[1] ? previousEnd : t[0];
+    // The scene split at its marks; what follows the last mark is draws. The
+    // waits between submitted parts (SubmitScenePart) are not GPU work.
+    std::array<GpuSceneMark, kMaxGpuMarks> marks{};
+    const uint32_t markCount = std::min(slot.MarkCount, kMaxGpuMarks);
+    for (uint32_t i = 0; i < markCount; ++i) {
+        marks[i].Kind = slot.MarkKinds[i];
+        std::memcpy(&marks[i].At, reports + (4U + i) * kTimestampBytes + 8U, sizeof(marks[i].At));
+    }
+    const GpuSceneSplit parts = SplitGpuScene(start, t[1], std::span<const GpuSceneMark>(marks.data(), markCount));
+    for (uint32_t kind = 0; kind < kGpuMarkKinds; ++kind) {
+        if (kind != kGpuMarkIdle && parts.Ticks[kind] != 0U) {
+            gPerfMarkNs[kind].fetch_add(GpuTicksToNs(parts.Ticks[kind]), std::memory_order_relaxed);
+        }
+    }
+    const uint64_t idle = GpuTicksToNs(parts.Idle());
+    gPerfIdleNs.fetch_add(idle, std::memory_order_relaxed);
+    // scene_ms counts from the frame's own top (a wait behind the previous
+    // frame included, as before), without the waits between parts.
+    const uint64_t sceneAll = GpuTicksToNs(t[1] - t[0]);
+    const uint64_t scene = sceneAll > idle ? sceneAll - idle : 0U;
     gPerfSceneNs.fetch_add(scene, std::memory_order_relaxed);
     gPerfWaitNs.fetch_add(GpuTicksToNs(t[2] - t[1]), std::memory_order_relaxed);
     gPerfTailNs.fetch_add(tail, std::memory_order_relaxed);
     gPerfSplitFrames.fetch_add(1, std::memory_order_relaxed);
     StoreMax(gPerfBusyMaxNs, scene + tail);
-    // The scene starts when the previous frame's work ends, if it was queued
-    // behind it (NativeGpuFrameBusyTicks on GL).
-    const uint64_t previousEnd = std::exchange(mPreviousGpuEnd, t[3]);
-    const uint64_t start = previousEnd > t[0] && previousEnd < t[1] ? previousEnd : t[0];
-    // The scene split at its marks; what follows the last mark is draws.
-    {
-        uint64_t from = start;
-        for (uint32_t i = 0; i < slot.MarkCount && i < kMaxGpuMarks; ++i) {
-            uint64_t at = 0;
-            std::memcpy(&at, reports + (4U + i) * kTimestampBytes + 8U, sizeof(at));
-            if (at < from || at > t[1]) {
-                continue;
-            }
-            gPerfMarkNs[slot.MarkKinds[i] % kGpuMarkKinds].fetch_add(GpuTicksToNs(at - from), std::memory_order_relaxed);
-            from = at;
-        }
-        if (t[1] > from) {
-            gPerfMarkNs[0].fetch_add(GpuTicksToNs(t[1] - from), std::memory_order_relaxed);
-        }
-    }
     if (slot.Tag.Set) {
         Fast::Deko3dGpuFrame frame;
         frame.Kind = slot.Tag.Kind;
         frame.Variant = slot.Tag.Variant;
-        frame.Milliseconds = static_cast<double>(GpuTicksToNs(t[1] - start) + tail) / 1.0e6;
+        frame.Milliseconds = static_cast<double>(GpuTicksToNs(parts.Busy()) + tail) / 1.0e6;
         frame.CpuMilliseconds = slot.Tag.CpuMilliseconds;
         gGpuFrames[(gGpuFrameHead + gGpuFrameCount) % kGpuFrameRing] = frame;
         if (gGpuFrameCount < kGpuFrameRing) {
@@ -1235,10 +1259,13 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << " gpu_fill_ms=" << static_cast<double>(gPerfMarkNs[1].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " gpu_barrier_ms=" << static_cast<double>(gPerfMarkNs[2].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " gpu_stencil_ms=" << static_cast<double>(gPerfMarkNs[3].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
+        << " gpu_idle_ms=" << static_cast<double>(gPerfIdleNs.exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " submits_per_frame=" << static_cast<double>(submits) / count
         << " command_kib_per_frame=" << static_cast<double>(commandBytes) / count / 1024.0
         << CpuWaitReport("fence", gFenceWait) << CpuWaitReport("acquire", gAcquireWait)
         << CpuWaitReport("present", gPresentWait) << CpuWaitReport("submit", gSubmitWait)
+        << " part_submits_per_frame=" << static_cast<double>(gPartSubmitWait.Count.load(std::memory_order_relaxed)) / count
+        << CpuWaitReport("part_submit", gPartSubmitWait)
         << CpuWaitReport("queue_buffer", gQueueBufferWait)
         << " swap_acquires=" << gSwapAcquires.exchange(0, std::memory_order_relaxed)
         << " mailbox_copies=" << gMailboxCopies.exchange(0, std::memory_order_relaxed)

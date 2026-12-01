@@ -202,6 +202,12 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto drop = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_alpha_zero_drop")) {
         mAlphaZeroDrop = drop->empty() || (*drop)[0] != '0';
     }
+    {
+        const auto early = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_early_submit");
+        mEarlySubmitDraws = Deko3d::ParseEarlySubmitDraws(early.has_value(), early.has_value() ? *early : std::string());
+        Deko3d::Log("pica: early submit %u draws per part (0: the scene goes to the GPU in one piece)",
+                    mEarlySubmitDraws);
+    }
     Deko3d::Log("pica: direct scanout %d (barrier %d), depth fill dedupe %d, alpha zero drop %d",
                 mDirectScanout ? 1 : 0, static_cast<int>(mScanoutBarrier), mDepthFillDedupe ? 1 : 0,
                 mAlphaZeroDrop ? 1 : 0);
@@ -280,6 +286,29 @@ void GfxRenderingAPIDeko3d::FlushPicaInvalidations() {
 void GfxRenderingAPIDeko3d::MarkDrawRun() {
     mDevice.Mark(mDrawRunStencil ? Deko3d::Device::GpuMark::Stencil : Deko3d::Device::GpuMark::Draws);
     mDrawRunStencil = false;
+}
+
+// After a recorded draw: every N draws of a frame's scene the commands so far
+// go to the GPU (Device::SubmitScenePart). Everything a recorded draw reads
+// was written before its commands (stream memory, descriptors and geometry
+// in memory no earlier command of a frame in flight uses), which is what
+// already lets the GPU run one frame behind the render thread.
+void GfxRenderingAPIDeko3d::MaybeSubmitScenePart() {
+    const uint32_t perPart = Deko3d::EffectiveEarlySubmitDraws(
+        mEarlySubmitDraws, PicaAbCycle::Toggled(PicaAbCycle::kEarlySubmit));
+    if (perPart == 0U || mDevice.SyncCheck()) {
+        return; // off, or the sync check submits after every operation itself
+    }
+    if (mPartFrame != mDevice.Frame()) {
+        mPartFrame = mDevice.Frame();
+        mDrawsSincePart = 0U;
+    }
+    if (++mDrawsSincePart < perPart) {
+        return;
+    }
+    mDrawsSincePart = 0U;
+    // The run of draws goes on after the part: its kind is kept.
+    mDevice.SubmitScenePart(mDrawRunStencil ? Deko3d::Device::GpuMark::Stencil : Deko3d::Device::GpuMark::Draws);
 }
 
 void GfxRenderingAPIDeko3d::ApplyPicaFill(const GfxNativePicaMemoryFillView& fill, const PicaTargetKey& key,
@@ -521,6 +550,7 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
     if (mDevice.TakeSyncFailure()) {
         LogFailedPicaDraw(draw, mDrawResources, *target, mShaders.Stats().Loaded - shadersLoadedBefore);
     }
+    MaybeSubmitScenePart();
     return true;
 }
 

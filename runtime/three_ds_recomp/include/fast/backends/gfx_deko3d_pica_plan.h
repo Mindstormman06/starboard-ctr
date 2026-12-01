@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace Fast::Deko3d {
@@ -503,6 +504,113 @@ constexpr uint32_t kDekoUniformMaxBytes = 0x10000U;
     const uint64_t aligned = (static_cast<uint64_t>(bytes) + kDekoUniformAlignment - 1U) / kDekoUniformAlignment *
                              kDekoUniformAlignment;
     return static_cast<uint32_t>(std::min<uint64_t>(aligned, kDekoUniformMaxBytes));
+}
+
+// ---- early submit and the scene's GPU marks -------------------------------
+
+// config/deko3d_early_submit: the scene of a picture is handed to the GPU in
+// parts while the render thread still records the rest. Without it the GPU
+// receives a picture's scene in one piece, after its last draw was recorded,
+// so it sits idle for the whole recording (7 to 14 ms of the render thread
+// per step picture on the console) and each picture is finished that much
+// later than it could be.
+//
+// The setting's first line: "0" off; empty or "1" on with the default part
+// size; a number from 2 on is the number of draws per part (kept within
+// 4..512). No file: off.
+constexpr uint32_t kEarlySubmitDefaultDraws = 32U;
+constexpr uint32_t kEarlySubmitMinDraws = 4U;
+constexpr uint32_t kEarlySubmitMaxDraws = 512U;
+
+[[nodiscard]] constexpr uint32_t ParseEarlySubmitDraws(bool present, std::string_view firstLine) noexcept {
+    if (!present) {
+        return 0U;
+    }
+    uint64_t value = 0U;
+    bool digits = false;
+    for (const char c : firstLine) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            if (digits) break;
+            continue;
+        }
+        if (c < '0' || c > '9') {
+            // Not a number: any other content counts as "on".
+            return kEarlySubmitDefaultDraws;
+        }
+        digits = true;
+        value = std::min<uint64_t>(value * 10U + static_cast<uint64_t>(c - '0'), 1U << 20U);
+    }
+    if (!digits || value == 1U) {
+        return kEarlySubmitDefaultDraws;
+    }
+    if (value == 0U) {
+        return 0U;
+    }
+    return static_cast<uint32_t>(std::clamp<uint64_t>(value, kEarlySubmitMinDraws, kEarlySubmitMaxDraws));
+}
+
+// The comparison cycle and the settings menu turn the switch around: on
+// becomes off, and off becomes on with the default part size.
+[[nodiscard]] constexpr uint32_t EffectiveEarlySubmitDraws(uint32_t configured, bool toggled) noexcept {
+    if (!toggled) {
+        return configured;
+    }
+    return configured != 0U ? 0U : kEarlySubmitDefaultDraws;
+}
+
+// A GPU timestamp inside a frame's scene: taken when the work recorded
+// before it has finished, labelled with the kind of work that was.
+struct GpuSceneMark {
+    uint8_t Kind = 0;
+    uint64_t At = 0; // GPU ticks
+};
+
+// Mark kinds (Device::GpuMark). Idle: the time between the end of a submitted
+// part of the scene and the arrival of the next part (the GPU was waiting for
+// the render thread). It is not GPU work and is left out of the busy time.
+constexpr uint8_t kGpuMarkDraws = 0U;
+constexpr uint8_t kGpuMarkIdle = 4U;
+constexpr uint32_t kGpuMarkKindCount = 5U;
+
+struct GpuSceneSplit {
+    std::array<uint64_t, kGpuMarkKindCount> Ticks{}; // per kind, Idle included
+    [[nodiscard]] constexpr uint64_t Idle() const noexcept { return Ticks[kGpuMarkIdle]; }
+    [[nodiscard]] constexpr uint64_t Busy() const noexcept {
+        uint64_t busy = 0U;
+        for (uint32_t kind = 0U; kind < kGpuMarkKindCount; ++kind) {
+            if (kind != kGpuMarkIdle) busy += Ticks[kind];
+        }
+        return busy;
+    }
+};
+
+// Splits [start, end] at the marks. A mark before the running position or
+// after the end is ignored (a mark of work that was queued behind the
+// previous frame; a report the GPU has not written). What follows the last
+// mark is draws. Busy() + Idle() == end - start whenever end >= start.
+[[nodiscard]] constexpr GpuSceneSplit SplitGpuScene(uint64_t start, uint64_t end,
+                                                    std::span<const GpuSceneMark> marks) noexcept {
+    GpuSceneSplit split;
+    if (end <= start) {
+        return split;
+    }
+    uint64_t from = start;
+    for (const GpuSceneMark& mark : marks) {
+        if (mark.At < from || mark.At > end) {
+            continue;
+        }
+        split.Ticks[mark.Kind % kGpuMarkKindCount] += mark.At - from;
+        from = mark.At;
+    }
+    split.Ticks[kGpuMarkDraws] += end - from;
+    return split;
+}
+
+// Whether a part may be submitted now: both of its marks (the end of the
+// work before it and the end of the wait after it) must fit, or the wait
+// would be counted as GPU work.
+[[nodiscard]] constexpr bool EarlySubmitMarksFit(uint32_t marksUsed, uint32_t marksMax) noexcept {
+    return marksUsed + 2U <= marksMax;
 }
 
 } // namespace Fast::Deko3d

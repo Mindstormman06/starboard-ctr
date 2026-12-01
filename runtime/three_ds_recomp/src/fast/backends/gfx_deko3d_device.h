@@ -168,10 +168,21 @@ class Device {
     // Stencil: draws that test or write the stencil buffer (on Super Mario
     // 3D Land the shadow volumes and the pass that darkens what they marked;
     // perf.txt gpu_stencil_ms).
-    enum class GpuMark : uint8_t { Draws = 0, Fill = 1, Barrier = 2, Stencil = 3 };
-    static constexpr uint32_t kGpuMarkKinds = 4U;
-    static constexpr uint32_t kMaxGpuMarks = 32U;
+    // Idle: the GPU waited for the next part of the scene (SubmitScenePart);
+    // not GPU work, left out of the busy time (perf.txt gpu_idle_ms).
+    enum class GpuMark : uint8_t { Draws = 0, Fill = 1, Barrier = 2, Stencil = 3, Idle = kGpuMarkIdle };
+    static constexpr uint32_t kGpuMarkKinds = kGpuMarkKindCount;
+    static constexpr uint32_t kMaxGpuMarks = 64U;
     void Mark(GpuMark phase);
+
+    // config/deko3d_early_submit: hands the part of the scene recorded so far
+    // to the GPU, so it works on it while the render thread records the rest
+    // (the same submit AcquireWindow makes at the end of the scene). `ended`
+    // is the kind of work recorded last. Two marks go with it: the end of
+    // that work, and, first thing in the next part, the end of the GPU's wait
+    // for it. Does nothing (false) outside a frame's scene or when the marks
+    // would not fit.
+    bool SubmitScenePart(GpuMark ended);
 
   private:
     struct FrameSlot {
