@@ -274,6 +274,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // (PicaOutputMergerPlan::AlphaZeroKeepsDestination). Off by default.
     bool mAlphaZeroDrop = false;
     bool mLastDocked = false;
+    uint32_t mDockPollCalls = 0; // StartFrame calls since the dock state was last asked
     struct Deko3dDrawStateCache {
         bool ShadersValid = false;
         const DkShader* VertexShader = nullptr;
