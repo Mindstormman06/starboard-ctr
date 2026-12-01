@@ -8,9 +8,10 @@
 //   2. marks: the GPU's wait between two parts, as the port measures it (a
 //      bottom-of-pipeline timestamp at the end of a part, another one first
 //      thing in the next part), against the CPU's own sleep;
-//   3. top/bottom: whether a top-of-pipeline timestamp recorded right after
-//      busy work is earlier than the bottom timestamp at the end of that work
-//      (the port's late_scene_frames relies on it);
+//   3. top/bottom: a top-of-pipeline timestamp recorded right after busy work
+//      against the bottom timestamp at the end of that work, without and with
+//      a full barrier before the bottom stamp (the port's late_scene_frames
+//      reads the gap of the second form);
 //   4. cost: the CPU time of one finish-list + submit + flush;
 //   5. control memory: heap growth per frame with 12, 40 and 100 lists per
 //      frame (deko3d's dkCmdBufClear puts back only the newest chunk).
@@ -252,11 +253,15 @@ void TestIdle(Probe& p, uint32_t clears, uint32_t sleepMs) {
 
 // 3. A top-of-pipeline stamp in a list submitted right behind busy work,
 // against the bottom stamp at the end of that work.
-void TestTopBottom(Probe& p, uint32_t clears, uint32_t sleepMs) {
+// With `barrier` a full barrier is recorded before the bottom stamp, as the
+// renderer does before its scanout: the top stamp of the next list should
+// then never come before the bottom stamp (late_scene_frames relies on it).
+void TestTopBottom(Probe& p, uint32_t clears, uint32_t sleepMs, bool barrier) {
     p.Begin();
     p.BindFull();
     p.Stamp(0);
     p.Work(clears);
+    if (barrier) dkCmdBufBarrier(p.Cmd, DkBarrier_Full, DkInvalidateFlags_Image);
     p.Stamp(1); // bottom: the end of the work
     p.Submit();
     if (sleepMs != 0U) svcSleepThread(static_cast<int64_t>(sleepMs) * 1000000LL);
@@ -267,8 +272,9 @@ void TestTopBottom(Probe& p, uint32_t clears, uint32_t sleepMs) {
     p.Submit();
     dkQueueWaitIdle(p.Queue);
     if (p.Failed("the top/bottom test")) return;
-    Line("3 top stamp of the next list minus bottom stamp of the work (%.2f ms of work, CPU sleep %u ms): %+.3f ms",
-         TicksToMs(p.Read(1) - p.Read(0)), sleepMs, TicksToMs(p.Read(2) - p.Read(1)));
+    Line("3 top stamp of the next list minus bottom stamp of the work (%.2f ms of work, CPU sleep %u ms%s): %+.3f ms",
+         TicksToMs(p.Read(1) - p.Read(0)), sleepMs, barrier ? ", full barrier before the bottom stamp" : "",
+         TicksToMs(p.Read(2) - p.Read(1)));
 }
 
 // 4. CPU time of one finish-list + submit + flush (a list with one stamp).
@@ -343,17 +349,20 @@ int main(int argc, char** argv) {
         TestIdle(probe, clears, 0U);
         TestIdle(probe, clears, 5U);
         TestIdle(probe, clears, 30U);
-        TestTopBottom(probe, clears, 0U);
-        TestTopBottom(probe, clears, 30U);
+        TestTopBottom(probe, clears, 0U, false);
+        TestTopBottom(probe, clears, 30U, false);
+        TestTopBottom(probe, clears, 0U, true);
+        TestTopBottom(probe, clears, 30U, true);
         TestSubmitCost(probe);
         TestControlMemory(probe, 2U);
         TestControlMemory(probe, 12U);
         TestControlMemory(probe, 40U);
         TestControlMemory(probe, 100U);
         Line("how to read it: 1 must be OK. 2: the wait is about the CPU gap minus part 1 (0 when the gap is");
-        Line("shorter than part 1), and part 2 equals part 1. 3: negative at sleep 0 (the top stamp runs ahead");
-        Line("of the pipeline), positive at sleep 30. 5: 0 per frame at 2 and 12 lists; growth at 40 or 100");
-        Line("lists is deko3d's control memory not being put back.");
+        Line("shorter than part 1), and part 2 equals part 1. 3: without the barrier the top stamp may run");
+        Line("ahead of the pipeline at sleep 0 (negative); with the barrier it must be 0 or a little above at");
+        Line("sleep 0 and about 30 minus the work at sleep 30 (late_scene_frames reads that gap). 5: 0 per");
+        Line("frame at 2 and 12 lists; growth at 40 or 100 lists is deko3d's control memory not being put back.");
     }
     Teardown(probe);
     Line("done");
