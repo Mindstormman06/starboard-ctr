@@ -177,7 +177,16 @@ int main(int argc, char** argv) {
     Fast::GfxRenderingAPIDeko3d api;
     api.Init();
 
-    constexpr uint32_t kFrames = 200U;
+    // 200 frames; sdmc:/switch/sm3dl/config/dk3render_frames holds another count
+    // (a soak: the heap figure at the end shows what the run kept).
+    uint32_t kFrames = 200U;
+    if (FILE* file = std::fopen("sdmc:/switch/sm3dl/config/dk3render_frames", "rb")) {
+        unsigned long count = 0;
+        if (std::fscanf(file, "%lu", &count) == 1 && count >= 16U && count <= 1000000U) {
+            kFrames = static_cast<uint32_t>(count);
+        }
+        std::fclose(file);
+    }
     constexpr uint32_t kColumns = 10U;
     constexpr uint32_t kRows = 20U;
     constexpr uint32_t kQuads = kColumns * kRows;
@@ -194,9 +203,12 @@ int main(int argc, char** argv) {
     uint64_t submission = 1U;
     uint64_t completion = 1U;
     uint32_t rejectedDraws = 0U, hashes = 0U;
-    const struct mallinfo before = mallinfo();
+    struct mallinfo before = mallinfo();
 
     for (uint32_t frame = 0; frame < kFrames && appletMainLoop(); ++frame) {
+        // The heap is compared from frame 64 on: by then the slabs, stream
+        // blocks and caches of a frame exist.
+        if (frame == 64U) before = mallinfo();
         api.StartFrame();
         for (uint32_t draw = 0; draw <= kQuads; ++draw) {
             std::array<uint8_t, kVertexUniformBytes> vertexUniforms{};
@@ -330,7 +342,7 @@ int main(int argc, char** argv) {
         api.FinishRender();
     }
     const struct mallinfo after = mallinfo();
-    Line("frames %u, hashes %u, rejected draws %u, heap %+ld bytes", kFrames, hashes, rejectedDraws,
+    Line("frames %u, hashes %u, rejected draws %u, heap since frame 64 %+ld bytes", kFrames, hashes, rejectedDraws,
          static_cast<long>(after.uordblks) - static_cast<long>(before.uordblks));
     Line("%s", Fast::Deko3dPerfReport(kFrames).c_str());
     api.Shutdown();
