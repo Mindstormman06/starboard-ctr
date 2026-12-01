@@ -203,8 +203,12 @@ void GfxRenderingAPIDeko3d::InitPica() {
         mAlphaZeroDrop = drop->empty() || (*drop)[0] != '0';
     }
     {
+        // ReadFirstLine gives nothing for an empty file (the switches above
+        // need content; port/stage-switch.sh writes "1"). This one counts an
+        // empty file as on, as the guide says of it.
+        const bool present = std::ifstream("sdmc:/switch/sm3dl/config/deko3d_early_submit").good();
         const auto early = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_early_submit");
-        mEarlySubmitDraws = Deko3d::ParseEarlySubmitDraws(early.has_value(), early.has_value() ? *early : std::string());
+        mEarlySubmitDraws = Deko3d::ParseEarlySubmitDraws(present, early.has_value() ? *early : std::string());
         Deko3d::Log("pica: early submit %u draws per part (0: the scene goes to the GPU in one piece)",
                     mEarlySubmitDraws);
     }
