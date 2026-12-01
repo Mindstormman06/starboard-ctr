@@ -185,6 +185,15 @@ class Device {
     // would not fit.
     bool SubmitScenePart(GpuMark ended);
 
+    // config/deko3d_early_tail: hands what was drawn to the window image (the
+    // scanout and the overlay) to the GPU before the pacer's wait instead of
+    // after it, so a picture whose scene is done is complete at its swap. The
+    // frame's last timestamp goes with it, so tail_ms stays GPU time. Does
+    // nothing (false) before the window image was acquired, twice in a
+    // frame, or with the switch off.
+    bool SubmitTail();
+    [[nodiscard]] bool EarlyTail() const noexcept { return mEarlyTail; }
+
   private:
     struct FrameSlot {
         uint32_t CommandUsed = 0;
@@ -202,6 +211,7 @@ class Device {
         uint8_t MarkKinds[kMaxGpuMarks] = {};
         uint32_t MarkCount = 0;
         uint32_t PartSubmits = 0; // SubmitScenePart calls of the frame
+        bool TailStamped = false; // SubmitTail wrote the frame's last timestamp
         FrameTag Tag; // Deko3dTagFrame of the frame
     };
     void CollectTimestamps(uint32_t slot);
@@ -257,6 +267,8 @@ class Device {
     bool mSyncNoWait = false;
     uint64_t mSyncTraceFrom = 0; // config/deko3d_sync_check word trace_from=N
     bool mPresentThreaded = false;
+    bool mWindowCompression = true; // config/deko3d_window_compression "0": off
+    bool mEarlyTail = false; // config/deko3d_early_tail
     bool mLogAlwaysDirect = false; // config/deko3d_log_sync
     std::thread mPresentThread;
     std::mutex mPresentMutex;

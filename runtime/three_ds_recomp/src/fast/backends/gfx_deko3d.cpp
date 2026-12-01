@@ -251,6 +251,13 @@ void GfxRenderingAPIDeko3d::BindWindowTarget() {
 }
 
 void GfxRenderingAPIDeko3d::EndFrame() {
+    // Called before the window backend's pacing (Interpreter::EndFrame).
+    // config/deko3d_early_tail: the scanout and the overlay go to the GPU
+    // now; FinishRender, after the wait, adds only the fence and presents.
+    if (mDeviceReady && mDevice.EarlyTail() && mDevice.FrameOpen() && mDevice.WindowAcquired() &&
+        !mDevice.SyncCheck()) {
+        mDevice.SubmitTail();
+    }
 }
 
 void GfxRenderingAPIDeko3d::FinishRender() {

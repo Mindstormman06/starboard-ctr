@@ -102,6 +102,9 @@ CpuWait gSubmitWait;
 // config/deko3d_early_submit: the submits of the scene's parts (their count
 // per window is the number of parts) and the GPU's waits between parts.
 CpuWait gPartSubmitWait;
+// config/deko3d_early_tail: frames whose scanout went to the GPU before the
+// pacer's wait.
+std::atomic<uint64_t> gPerfEarlyTails{0};
 std::atomic<uint64_t> gPerfIdleNs{0};
 // Frames whose scene was not finished when the commands of the swap (scanout,
 // overlay) reached the GPU, i.e. pictures presented before they were done.
@@ -293,10 +296,30 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
         }
         std::fclose(file);
     }
+    // config/deko3d_window_compression containing 0: window images without
+    // hardware compression. dkQueuePresentImage runs a full-screen
+    // decompression pass over a compressed window image at every present
+    // (deko3d's Queue::decompressSurface), after the frame's last timestamp,
+    // so that pass is in no GPU time of perf.txt. The scanout writes every
+    // pixel once, so compression saves it little. Off = as with the present
+    // thread, whose images were never compressed.
+    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_window_compression", "rb")) {
+        if (std::fgetc(file) == '0') {
+            mWindowCompression = false;
+        }
+        std::fclose(file);
+    }
+    // config/deko3d_early_tail (any content but 0): see SubmitTail.
+    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_early_tail", "rb")) {
+        mEarlyTail = std::fgetc(file) != '0';
+        std::fclose(file);
+    }
+    Log("deko3d: window images %s, scanout submitted %s the pacer's wait",
+        mPresentThreaded || !mWindowCompression ? "uncompressed" : "compressed", mEarlyTail ? "before" : "after");
     DkImageLayoutMaker layoutMaker;
     dkImageLayoutMakerDefaults(&layoutMaker, mDevice);
     layoutMaker.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent;
-    if (!mPresentThreaded) {
+    if (!mPresentThreaded && mWindowCompression) {
         layoutMaker.flags |= DkImageFlags_HwCompression;
     }
     if (mMailbox) {
@@ -441,7 +464,7 @@ bool Device::Resize(uint32_t width, uint32_t height, std::string* error) {
     DkImageLayoutMaker layoutMaker;
     dkImageLayoutMakerDefaults(&layoutMaker, mDevice);
     layoutMaker.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent;
-    if (!mPresentThreaded) {
+    if (!mPresentThreaded && mWindowCompression) {
         layoutMaker.flags |= DkImageFlags_HwCompression;
     }
     if (mMailbox) {
@@ -668,6 +691,7 @@ void Device::BeginFrame() {
     }
     slot.MarkCount = 0;
     slot.PartSubmits = 0;
+    slot.TailStamped = false;
     mWindowSlot = -1;
     mRecorded = false;
     mFrameOpen = true;
@@ -717,6 +741,26 @@ bool Device::SubmitScenePart(GpuMark ended) {
     // Reached by the GPU when this part's successor arrives: the time since
     // the mark above is the GPU waiting for the render thread.
     Mark(GpuMark::Idle);
+    return true;
+}
+
+bool Device::SubmitTail() {
+    if (!mEarlyTail || mDevice == nullptr || !mFrameOpen || mWindowSlot < 0) {
+        return false;
+    }
+    FrameSlot& slot = mSlots[mSlot];
+    if (slot.TailStamped) {
+        return false;
+    }
+    // The frame's last timestamp here: what EndFrame adds after the pacer's
+    // wait is the fence, and a stamp there would count the wait as GPU time.
+    if (mTimestamps != nullptr) {
+        dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
+                              dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes + 3U * kTimestampBytes);
+    }
+    slot.TailStamped = true;
+    Submit();
+    gPerfEarlyTails.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
@@ -788,8 +832,11 @@ void Device::EndFrame(AcquireHook hook) {
     AcquireWindow(hook);
     FrameSlot& slot = mSlots[mSlot];
     if (mTimestamps != nullptr) {
-        dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
-                              dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes + 3U * kTimestampBytes);
+        if (!slot.TailStamped) {
+            dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
+                                  dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes +
+                                      3U * kTimestampBytes);
+        }
         slot.Timed = true;
         slot.Tag = std::exchange(gPendingTag, FrameTag{});
     }
@@ -1324,6 +1371,7 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << CpuWaitReport("present", gPresentWait) << CpuWaitReport("submit", gSubmitWait)
         << " part_submits_per_frame=" << static_cast<double>(gPartSubmitWait.Count.load(std::memory_order_relaxed)) / count
         << CpuWaitReport("part_submit", gPartSubmitWait)
+        << " early_tails=" << gPerfEarlyTails.exchange(0, std::memory_order_relaxed)
         << CpuWaitReport("queue_buffer", gQueueBufferWait)
         << " swap_acquires=" << gSwapAcquires.exchange(0, std::memory_order_relaxed)
         << " mailbox_copies=" << gMailboxCopies.exchange(0, std::memory_order_relaxed)
