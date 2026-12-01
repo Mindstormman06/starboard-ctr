@@ -103,6 +103,12 @@ CpuWait gSubmitWait;
 // per window is the number of parts) and the GPU's waits between parts.
 CpuWait gPartSubmitWait;
 std::atomic<uint64_t> gPerfIdleNs{0};
+// Frames whose scene was still in the GPU's pipeline when the commands of
+// the swap (scanout, overlay) arrived: the stamp at the top of those commands
+// is earlier than the stamp at the end of the scene. Such a picture was not
+// finished when it was presented, and it is left out of the split times
+// below (as before); the count shows how often that happens.
+std::atomic<uint64_t> gPerfLateSceneFrames{0};
 // config/deko3d_present_thread: nwindowQueueBuffer on the present thread.
 CpuWait gQueueBufferWait;
 
@@ -1129,6 +1135,9 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
     const uint64_t ns = GpuTicksToNs(t[3] - t[0]);
     gPerfGpuNs.fetch_add(ns, std::memory_order_relaxed);
     StoreMax(gPerfGpuMaxNs, ns);
+    if (split && t[1] >= t[0] && t[3] >= t[2] && t[2] < t[1]) {
+        gPerfLateSceneFrames.fetch_add(1, std::memory_order_relaxed);
+    }
     if (!split || t[1] < t[0] || t[2] < t[1] || t[3] < t[2]) {
         return;
     }
@@ -1260,6 +1269,8 @@ std::string Deko3dPerfReport(unsigned long long hostFrames) {
         << " gpu_barrier_ms=" << static_cast<double>(gPerfMarkNs[2].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " gpu_stencil_ms=" << static_cast<double>(gPerfMarkNs[3].exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
         << " gpu_idle_ms=" << static_cast<double>(gPerfIdleNs.exchange(0, std::memory_order_relaxed)) / splitCount / 1.0e6
+        << " split_frames=" << split
+        << " late_scene_frames=" << gPerfLateSceneFrames.exchange(0, std::memory_order_relaxed)
         << " submits_per_frame=" << static_cast<double>(submits) / count
         << " command_kib_per_frame=" << static_cast<double>(commandBytes) / count / 1024.0
         << CpuWaitReport("fence", gFenceWait) << CpuWaitReport("acquire", gAcquireWait)
