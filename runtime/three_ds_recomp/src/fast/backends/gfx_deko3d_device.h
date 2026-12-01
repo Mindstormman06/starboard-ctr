@@ -180,7 +180,8 @@ class Device {
     // (the same submit AcquireWindow makes at the end of the scene). `ended`
     // is the kind of work recorded last. Two marks go with it: the end of
     // that work, and, first thing in the next part, the end of the GPU's wait
-    // for it. Does nothing (false) outside a frame's scene or when the marks
+    // for it. Does nothing (false) outside a frame's scene, after
+    // kEarlySubmitMaxPartsPerFrame parts of the frame, or when the marks
     // would not fit.
     bool SubmitScenePart(GpuMark ended);
 
@@ -200,6 +201,7 @@ class Device {
         // GPU marks of the scene (Mark): the phase each one ended.
         uint8_t MarkKinds[kMaxGpuMarks] = {};
         uint32_t MarkCount = 0;
+        uint32_t PartSubmits = 0; // SubmitScenePart calls of the frame
         FrameTag Tag; // Deko3dTagFrame of the frame
     };
     void CollectTimestamps(uint32_t slot);

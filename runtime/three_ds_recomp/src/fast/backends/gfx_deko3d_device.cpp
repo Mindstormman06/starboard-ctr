@@ -651,6 +651,7 @@ void Device::BeginFrame() {
                               dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes);
     }
     slot.MarkCount = 0;
+    slot.PartSubmits = 0;
     mWindowSlot = -1;
     mRecorded = false;
     mFrameOpen = true;
@@ -685,9 +686,14 @@ bool Device::SubmitScenePart(GpuMark ended) {
     if (mDevice == nullptr || !mFrameOpen || mWindowSlot >= 0) {
         return false; // after the acquire the rest goes with EndFrame
     }
-    if (mTimestamps != nullptr && !EarlySubmitMarksFit(mSlots[mSlot].MarkCount, kMaxGpuMarks)) {
-        return false; // the wait would be booked as GPU work
+    FrameSlot& slot = mSlots[mSlot];
+    // Not past the parts a frame may have (the command buffer's control
+    // memory, kEarlySubmitMaxPartsPerFrame), and not when the two marks would
+    // not fit (the GPU's wait would be booked as GPU work).
+    if (!EarlySubmitPartAllowed(slot.PartSubmits, slot.MarkCount, kMaxGpuMarks, mTimestamps != nullptr)) {
+        return false;
     }
+    ++slot.PartSubmits;
     Mark(ended);
     const uint64_t begin = NowNanoseconds();
     Submit();

@@ -558,6 +558,26 @@ constexpr uint32_t kEarlySubmitMaxDraws = 512U;
     return configured != 0U ? 0U : kEarlySubmitDefaultDraws;
 }
 
+// Parts per frame are limited. Each submitted list takes control memory of
+// the command buffer (32 bytes, 48 when it crosses a command chunk), and
+// deko3d's dkCmdBufClear puts back only the newest chunk of control memory
+// (1 KiB each): a frame that needs a second chunk would lose the first one
+// for good, every frame. 12 parts are 384 to 576 bytes on top of the 150 to
+// 250 bytes a frame used before, inside one chunk.
+constexpr uint32_t kEarlySubmitMaxPartsPerFrame = 12U;
+
+// Draws per part for this frame: the configured size, or more when the
+// previous frame had so many draws that the parts would run out before its
+// end (the parts then spread over the whole frame).
+[[nodiscard]] constexpr uint32_t EarlySubmitPartDraws(uint32_t configured, uint32_t previousFrameDraws) noexcept {
+    if (configured == 0U) {
+        return 0U;
+    }
+    // floor(draws / size) <= max parts  <=>  size > draws / (max parts + 1).
+    const uint32_t spread = previousFrameDraws / (kEarlySubmitMaxPartsPerFrame + 1U) + 1U;
+    return std::max(configured, spread);
+}
+
 // A GPU timestamp inside a frame's scene: taken when the work recorded
 // before it has finished, labelled with the kind of work that was.
 struct GpuSceneMark {
@@ -611,6 +631,11 @@ struct GpuSceneSplit {
 // would be counted as GPU work.
 [[nodiscard]] constexpr bool EarlySubmitMarksFit(uint32_t marksUsed, uint32_t marksMax) noexcept {
     return marksUsed + 2U <= marksMax;
+}
+[[nodiscard]] constexpr bool EarlySubmitPartAllowed(uint32_t partsThisFrame, uint32_t marksUsed,
+                                                    uint32_t marksMax, bool timestamps) noexcept {
+    return partsThisFrame < kEarlySubmitMaxPartsPerFrame &&
+           (!timestamps || EarlySubmitMarksFit(marksUsed, marksMax));
 }
 
 } // namespace Fast::Deko3d

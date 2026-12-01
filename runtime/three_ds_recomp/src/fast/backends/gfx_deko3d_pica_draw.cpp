@@ -294,14 +294,18 @@ void GfxRenderingAPIDeko3d::MarkDrawRun() {
 // in memory no earlier command of a frame in flight uses), which is what
 // already lets the GPU run one frame behind the render thread.
 void GfxRenderingAPIDeko3d::MaybeSubmitScenePart() {
-    const uint32_t perPart = Deko3d::EffectiveEarlySubmitDraws(
-        mEarlySubmitDraws, PicaAbCycle::Toggled(PicaAbCycle::kEarlySubmit));
-    if (perPart == 0U || mDevice.SyncCheck()) {
-        return; // off, or the sync check submits after every operation itself
-    }
     if (mPartFrame != mDevice.Frame()) {
         mPartFrame = mDevice.Frame();
+        mDrawsPreviousFrame = mDrawsThisFrame;
+        mDrawsThisFrame = 0U;
         mDrawsSincePart = 0U;
+    }
+    ++mDrawsThisFrame;
+    const uint32_t perPart = Deko3d::EarlySubmitPartDraws(
+        Deko3d::EffectiveEarlySubmitDraws(mEarlySubmitDraws, PicaAbCycle::Toggled(PicaAbCycle::kEarlySubmit)),
+        mDrawsPreviousFrame);
+    if (perPart == 0U || mDevice.SyncCheck()) {
+        return; // off, or the sync check submits after every operation itself
     }
     if (++mDrawsSincePart < perPart) {
         return;
