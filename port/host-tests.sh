@@ -40,6 +40,8 @@ TESTS=(
   ctr_single_screen_layout_tests
   ctr_single_screen_tests
   oot3d_pica_raw_texture_copy_tests
+  ctr_right_eye_skip_tests
+  oot3d_native_settings_menu_tests
 )
 # Existing tests of the code the single-screen and raw-copy work touches.
 NEIGHBOURS=(

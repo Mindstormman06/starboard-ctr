@@ -61,6 +61,8 @@ enum Bit : uint32_t {
     kFrameDelay = 1U << 13,
     kFlat = 1U << 14,
     kEarlySubmit = 1U << 15,
+    // The game's right-eye draw list (ctr_right_eye_skip.h).
+    kRightEye = 1U << 16,
 };
 
 struct Variant {
@@ -68,7 +70,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 16> kKnownVariants{{
+inline constexpr std::array<Variant, 17> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -85,6 +87,7 @@ inline constexpr std::array<Variant, 16> kKnownVariants{{
     {"framedelay", kFrameDelay},
     {"flat", kFlat},
     {"submit", kEarlySubmit},
+    {"righteye", kRightEye},
 }};
 
 struct Config {
