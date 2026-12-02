@@ -48,7 +48,7 @@ if [ ! -f "$WORK/deko3d.pack" ] || [ "${REPACK:-0}" = 1 ]; then
     cp "$SD/logs/deko3d_shaders/"*.glsl "$WORK/texts/" 2>/dev/null
     ls "$WORK/texts"
     echo "== 2.$round the pack"
-    docker run --rm -v "$REPO:$REPO:ro" -v "$WORK:$WORK" "$IMAGE" python3 "$REPO/tools/oot3d/deko3d_shader_pack.py" \
+    docker run --rm -u "$(id -u):$(id -g)" -v "$REPO:$REPO:ro" -v "$WORK:$WORK" "$IMAGE" python3 "$REPO/tools/oot3d/deko3d_shader_pack.py" \
       --glsl "$WORK/texts" -o "$WORK/deko3d.pack" --uam /opt/devkitpro/tools/bin/uam -j 2 2>&1 | tail -4
     [ -f "$WORK/deko3d.pack" ] || { echo "no pack"; exit 1; }
     cp "$WORK/deko3d.pack" "$SD/shadercache/deko3d.pack"

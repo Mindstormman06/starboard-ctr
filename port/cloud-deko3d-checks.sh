@@ -22,7 +22,7 @@ OUT=${OUT:-$HOME/cloud-emu/nro}
 IMAGE=${IMAGE:-docker.io/devkitpro/devkita64:latest}
 WHAT=("$@"); [ ${#WHAT[@]} -eq 0 ] && WHAT=(parts device render)
 mkdir -p "$OUT"
-in_container() { docker run --rm -v "$REPO:$REPO:ro" -v "$BUILD:$BUILD" -v "$OUT:$OUT" -w "$OUT" "$IMAGE" "$@"; }
+in_container() { docker run --rm -u "$(id -u):$(id -g)" -v "$REPO:$REPO:ro" -v "$BUILD:$BUILD" -v "$OUT:$OUT" -w "$OUT" "$IMAGE" "$@"; }
 SD=$("$REPO/port/cloud-ryujinx.sh" --sd)/switch/sm3dl
 failed=0
 verdict() { if [ "$2" = 0 ]; then echo "  ok    $1"; else echo "  FAIL  $1"; failed=1; fi; }
