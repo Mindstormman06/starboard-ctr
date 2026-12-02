@@ -114,28 +114,40 @@ std::array<float, 4> EvaluatePicaTevProgram(const PicaTevProgram& program, const
 
 PicaTevDecodeError DecodePicaTevProgram(std::span<const uint32_t> registers,
                                       PicaTevProgram& output) noexcept {
-    output = {};
-    if (registers.size() <= 0xFC) return PicaTevDecodeError::TruncatedRegisters;
+    if (registers.size() <= 0xFC) {
+        output = {};
+        return PicaTevDecodeError::TruncatedRegisters;
+    }
     constexpr std::array<uint16_t, 6> bases{0xC0, 0xC8, 0xD0, 0xD8, 0xF0, 0xF8};
-    PicaTevProgram candidate;
+    uint32_t textureMask = 0U;
     for (size_t stage = 0; stage < bases.size(); ++stage) {
         const auto base = bases[stage];
-        auto& words = candidate.Stages[stage];
+        auto& words = output.Stages[stage];
         words = {registers[base], registers[base + 1], registers[base + 2], registers[base + 4]};
         for (uint32_t input = 0; input < 3; ++input) {
             for (const auto shift : {input * 4, 16 + input * 4}) {
                 const auto source = (words[0] >> shift) & 15;
-                if (source > 6 && source < 13) return PicaTevDecodeError::Source;
+                if (source > 6 && source < 13) {
+                    output = {};
+                    return PicaTevDecodeError::Source;
+                }
             }
             const auto operand = (words[1] >> (input * 4)) & 15;
-            if (operand == 6 || operand == 7 || operand == 10 || operand == 11 || operand > 13)
+            if (operand == 6 || operand == 7 || operand == 10 || operand == 11 || operand > 13) {
+                output = {};
                 return PicaTevDecodeError::ColorOperand;
+            }
         }
         const auto color = words[2] & 15;
         const auto alpha = (words[2] >> 16) & 15;
-        if (color > 9) return PicaTevDecodeError::ColorOperation;
-        if (color != 7 && (alpha > 9 || alpha == 6 || alpha == 7))
+        if (color > 9) {
+            output = {};
+            return PicaTevDecodeError::ColorOperation;
+        }
+        if (color != 7 && (alpha > 9 || alpha == 6 || alpha == 7)) {
+            output = {};
             return PicaTevDecodeError::AlphaOperation;
+        }
         const auto inputMask = [](uint32_t operation) {
             return operation == 0 ? 1U :
                    (operation == 4 || operation == 8 || operation == 9) ? 7U : 3U;
@@ -148,22 +160,21 @@ PicaTevDecodeError DecodePicaTevProgram(std::span<const uint32_t> registers,
                 auto source = (words[0] >> (channel * 16 + input * 4)) & 15;
                 if (stage == 0 && input < 2 && source == 15)
                     source = (words[0] >> (channel * 16 + 8)) & 15;
-                if (source >= 3 && source <= 6) candidate.Control[1] |= 1U << (source - 3);
+                if (source >= 3 && source <= 6) textureMask |= 1U << (source - 3);
             }
         }
     }
-    candidate.Control[0] = registers[0xE0] & 0xFF00;
     // Trailing REPLACE(PREVIOUS) stages at scale 1 return PREVIOUS unchanged
     // (it is already clamped and byte-rounded), so the parametric program can
     // stop before them. Stage 0 always runs: its PREVIOUS aliases source C.
-    candidate.Control[2] = 1;
+    uint32_t activeStages = 1U;
     for (uint32_t stage = 1; stage < bases.size(); ++stage) {
-        const auto& words = candidate.Stages[stage];
+        const auto& words = output.Stages[stage];
         const bool passThrough = (words[0] & 0x000F000FU) == 0x000F000FU && (words[1] & 0x0000F00FU) == 0U &&
                                  words[2] == 0U && words[3] == 0U;
-        if (!passThrough) candidate.Control[2] = stage + 1;
+        if (!passThrough) activeStages = stage + 1;
     }
-    output = candidate;
+    output.Control = {registers[0xE0] & 0xFF00U, textureMask, activeStages, 0U};
     return PicaTevDecodeError::None;
 }
 

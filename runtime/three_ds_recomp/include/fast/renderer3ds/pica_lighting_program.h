@@ -4,14 +4,21 @@
 #include <string_view>
 
 namespace Fast::Renderer3ds {
+#ifndef FAST_RENDERER3DS_PICA_UNINITIALIZED_TAG_DEFINED
+#define FAST_RENDERER3DS_PICA_UNINITIALIZED_TAG_DEFINED
+struct PicaUninitializedTag final {};
+#endif
+
 // std140 payload. LUT support is resolved by the canonical register decoder,
 // never by material names. Lights remain in native accumulation order.
 // Title-neutral: the decoded native state and its packing live in the title
 // adapter, which consumes this struct.
 struct alignas(16) PicaLightingProgram {
-    std::array<uint32_t, 4> Control{}; // count, environment, fresnel, flags
-    std::array<std::array<uint32_t, 4>, 8> Lights{}; // index, flags, reserved
-    std::array<std::array<float, 4>, 7> Luts{}; // input, absolute, scale, enabled
+    PicaLightingProgram() : Control{}, Lights{}, Luts{} {}
+    explicit PicaLightingProgram(PicaUninitializedTag) noexcept {}
+    std::array<uint32_t, 4> Control; // count, environment, fresnel, flags
+    std::array<std::array<uint32_t, 4>, 8> Lights; // index, flags, reserved
+    std::array<std::array<float, 4>, 7> Luts; // input, absolute, scale, enabled
     bool operator==(const PicaLightingProgram&) const = default;
 };
 static_assert(sizeof(PicaLightingProgram) == 256);

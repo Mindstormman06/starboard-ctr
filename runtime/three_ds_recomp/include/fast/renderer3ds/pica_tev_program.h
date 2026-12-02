@@ -7,13 +7,20 @@
 
 namespace Fast::Renderer3ds {
 
+#ifndef FAST_RENDERER3DS_PICA_UNINITIALIZED_TAG_DEFINED
+#define FAST_RENDERER3DS_PICA_UNINITIALIZED_TAG_DEFINED
+struct PicaUninitializedTag final {};
+#endif
+
 // std140/std430-compatible data. Material constants and sampled colors are
 // inputs, not part of a program/pipeline identity.
 struct alignas(16) PicaTevProgram {
-    std::array<std::array<uint32_t, 4>, 6> Stages{};
+    PicaTevProgram() : Stages{}, Control{} {}
+    explicit PicaTevProgram(PicaUninitializedTag) noexcept {}
+    std::array<std::array<uint32_t, 4>, 6> Stages;
     // Native buffer-update mask, effective texture-reference mask, stages up to
     // the last one that is not a PREVIOUS pass-through (0 = all six), reserved.
-    std::array<uint32_t, 4> Control{};
+    std::array<uint32_t, 4> Control;
 };
 static_assert(sizeof(PicaTevProgram) == 112);
 
