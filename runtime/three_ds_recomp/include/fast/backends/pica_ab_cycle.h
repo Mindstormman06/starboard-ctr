@@ -63,6 +63,8 @@ enum Bit : uint32_t {
     kEarlySubmit = 1U << 15,
     // The game's right-eye draw list (ctr_right_eye_skip.h).
     kRightEye = 1U << 16,
+    // Plan worker core mask 0|1|2 with ideal core 0 (oot3d_switch_threads.h).
+    kPlanCore0 = 1U << 17,
 };
 
 struct Variant {
@@ -70,7 +72,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 17> kKnownVariants{{
+inline constexpr std::array<Variant, 18> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -88,6 +90,7 @@ inline constexpr std::array<Variant, 17> kKnownVariants{{
     {"flat", kFlat},
     {"submit", kEarlySubmit},
     {"righteye", kRightEye},
+    {"plan0", kPlanCore0},
 }};
 
 struct Config {
