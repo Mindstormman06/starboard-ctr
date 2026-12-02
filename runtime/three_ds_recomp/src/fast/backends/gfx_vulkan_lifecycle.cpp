@@ -641,6 +641,12 @@ void GfxRenderingAPIVulkan::Shutdown() {
         WaitForAllPresents();
         StopPresentWorker();
         vkDeviceWaitIdle(mDevice);
+        // A frame left by an exception can still have its native PICA pass
+        // open. It is ended while the dynamic-rendering scope still knows it
+        // is active: after mPicaDynamicRenderingScope.Shutdown() the end
+        // would be recorded as vkCmdEndRenderPass on a dynamic-rendering
+        // command buffer, which crashed at exit (backlog B23).
+        EndNativePicaRenderPass();
         // Preparation still running finishes first: what it creates belongs
         // in the persisted pipeline caches.
         JoinStartupPreparation();
