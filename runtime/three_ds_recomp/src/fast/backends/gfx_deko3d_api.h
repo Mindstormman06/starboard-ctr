@@ -260,7 +260,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     DkBarrier mImageBarrierMode = DkBarrier_Full;
     uint32_t mImageBarrierFlags = DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_Shader;
     bool mFlipY = true;          // config/deko3d_flip_y ("0": the p6 orientation, upside down)
-    bool mDynamicDock = false;   // config/deko3d_dynamic_dock
+    bool mDynamicDock = true;    // config/deko3d_dynamic_dock containing 0 turns it off
     bool mLeanBarriers = false;  // config/deko3d_lean_barriers
     bool mBlitBarrier = false;   // config/deko3d_blit_barrier
     bool mDirectScanout = true;  // config/deko3d_direct_scanout ("0": copy to a display image first)

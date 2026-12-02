@@ -185,8 +185,10 @@ void GfxRenderingAPIDeko3d::StartFrame() {
         return;
     }
     if (mDynamicDock) {
-        // config/deko3d_dynamic_dock: the picture follows the dock while the
-        // program runs. Without it a session started in the dock and carried
+        // The picture follows the dock while the program runs (on since
+        // v57: the fifth console session changed dock four times without a
+        // fault; config/deko3d_dynamic_dock containing 0 turns it off).
+        // Without it a session started in the dock and carried
         // on in the hand kept drawing 1800x1080 with the handheld GPU clock
         // (the fourth console session: 14 to 18 ms per picture in World 3-2).
         // Asked every 16th call, two to four times a second (one request to
