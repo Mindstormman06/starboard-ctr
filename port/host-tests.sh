@@ -42,6 +42,7 @@ TESTS=(
   oot3d_pica_raw_texture_copy_tests
   ctr_right_eye_skip_tests
   oot3d_native_settings_menu_tests
+  oot3d_pica_draw_copy_equivalence_tests
 )
 # Existing tests of the code the single-screen and raw-copy work touches.
 NEIGHBOURS=(
@@ -58,6 +59,11 @@ NEIGHBOURS=(
   oot3d_switch_thread_layout_tests
   oot3d_native_pica_gx_worker_tests
   oot3d_native_a32_ctr_host_tests
+  oot3d_native_pica_deferred_plan_tests
+  oot3d_native_offload_tests
+  oot3d_native_pica_vulkan_bridge_tests
+  oot3d_native_pica_visual_savestate_tests
+  pica_fragment_lighting_memo_tests
 )
 
 mkdir -p "$BUILD"
