@@ -117,7 +117,8 @@ if [ "$WIRING" = 1 ]; then
             sed -e 's/^ccache //' -e 's/ -MD .*$//' || true)
   [ -n "$COMMAND" ] || { echo "cannot find the game target's compile command" >&2; exit 1; }
   for file in oot3d_native_a32_window.cpp oot3d_native_a32_window_setup.cpp \
-              oot3d_native_a32_window_frame.cpp oot3d_native_a32_window_input.cpp; do
+              oot3d_native_a32_window_frame.cpp oot3d_native_a32_window_input.cpp \
+              oot3d_native_a32_window_savestate.cpp; do
     if (cd "$BUILD" && eval "$COMMAND -DOOT3D_NATIVE_A32_WINDOW_AVAILABLE=1 \
           -I$REPO/tools/oot3d/ui_n64 -fsyntax-only \
           $REPO/tools/oot3d/native_game_runtime/$file") > "$BUILD/syntax-$file.log" 2>&1; then
