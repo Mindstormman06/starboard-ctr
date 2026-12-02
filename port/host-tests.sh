@@ -109,6 +109,11 @@ for test in "${TESTS[@]}"; do
     echo "  FAIL  $test"; tail -5 "$BUILD/$test.log" | sed 's/^/        /'; failed=1
   fi
 done
+if python3 "$REPO/port/console_log_tools_tests.py" > "$BUILD/console_log_tools_tests.log" 2>&1; then
+  echo "  ok    console_log_tools_tests.py"
+else
+  echo "  FAIL  console_log_tools_tests.py"; tail -10 "$BUILD/console_log_tools_tests.log" | sed 's/^/        /'; failed=1
+fi
 
 if [ "$WIRING" = 1 ]; then
   # The compile command of a source that is always part of oot3d_native_game.
