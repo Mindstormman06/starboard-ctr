@@ -3,6 +3,7 @@
 #include "pica_affine_uniform_layout.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -172,6 +173,7 @@ inline std::optional<PicaRigidMotionRows> PicaLeastResidualMotion(
         if (residual < bestResidual) {
             bestResidual = residual;
             best = motion;
+            if (bestResidual == 0.0) break;
         }
     }
     return best;
@@ -184,10 +186,10 @@ inline std::optional<PicaRigidMotionRows> PicaFactoredReferenceMotion(
     PicaAffineUniformGroup group, uint32_t selected) {
     using namespace PicaFactoredDetail;
     if (!ValidFactoredGroup(previous, current, group, selected)) return {};
-    std::array<PicaAffineEndpoints, 32> matrices{};
+    std::array<PicaAffineEndpoints, 32> matrices;
     size_t count = 0;
-    for (size_t slot = 0; slot < group.MatrixCount; ++slot) {
-        if (!(selected & (uint32_t{1} << slot))) continue;
+    for (uint32_t mask = selected; mask != 0U; mask &= mask - 1U) {
+        const size_t slot = static_cast<size_t>(std::countr_zero(mask));
         matrices[count++] = {GroupMatrix(previous, group, slot), GroupMatrix(current, group, slot)};
     }
     return PicaLeastResidualMotion({matrices.data(), count});
@@ -208,9 +210,9 @@ inline bool InterpolatePicaFactoredUniformGroup(
     using namespace PicaFactoredDetail;
     if (!ValidFactoredGroup(previous, current, group, selected) || output.size() < previous.size() ||
         !std::isfinite(alpha) || alpha < 0.0F || alpha > 1.0F) return false;
-    std::array<Rows, 32> before{}, after{};
-    for (size_t slot = 0; slot < group.MatrixCount; ++slot) {
-        if (!(selected & (uint32_t{1} << slot))) continue;
+    std::array<Rows, 32> before, after;
+    for (uint32_t mask = selected; mask != 0U; mask &= mask - 1U) {
+        const size_t slot = static_cast<size_t>(std::countr_zero(mask));
         before[slot] = GroupMatrix(previous, group, slot);
         after[slot] = GroupMatrix(current, group, slot);
         for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j)
@@ -220,13 +222,23 @@ inline bool InterpolatePicaFactoredUniformGroup(
     if (sharedMotion) {
         for (const auto& row : *sharedMotion) for (double x : row) if (!std::isfinite(x)) return false;
         delta = *sharedMotion;
+    } else if ((selected & (selected - 1U)) == 0U) {
+        const size_t slot = static_cast<size_t>(std::countr_zero(selected));
+        const PicaAffineEndpoints single{before[slot], after[slot]};
+        delta = PicaLeastResidualMotion({&single, 1U});
     } else {
-        delta = PicaFactoredReferenceMotion(previous, current, group, selected);
+        std::array<PicaAffineEndpoints, 32> matrices;
+        size_t count = 0;
+        for (uint32_t mask = selected; mask != 0U; mask &= mask - 1U) {
+            const size_t slot = static_cast<size_t>(std::countr_zero(mask));
+            matrices[count++] = {before[slot], after[slot]};
+        }
+        delta = PicaLeastResidualMotion({matrices.data(), count});
     }
     if (!delta) return false;
     const auto inverse = InverseRigid(*delta), motion = Screw(*delta,alpha);
-    for (size_t slot = 0; slot < group.MatrixCount; ++slot) {
-        if (!(selected & (uint32_t{1} << slot))) continue;
+    for (uint32_t mask = selected; mask != 0U; mask &= mask - 1U) {
+        const size_t slot = static_cast<size_t>(std::countr_zero(mask));
         Rows residual = Product(inverse,after[slot]);
         for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j)
             residual[i][j] = (1.0-double(alpha))*before[slot][i][j]+double(alpha)*residual[i][j];
@@ -234,12 +246,21 @@ inline bool InterpolatePicaFactoredUniformGroup(
         for (const auto& row : after[slot]) for (double x : row)
             if (!std::isfinite(x) || std::abs(x) > std::numeric_limits<float>::max()) return false;
     }
-    for (size_t slot = 0; slot < group.MatrixCount; ++slot) {
-        if (!(selected & (uint32_t{1} << slot))) continue;
-        for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j) {
+    const bool atStart = alpha == 0.0F;
+    const bool atEnd = alpha == 1.0F;
+    for (uint32_t mask = selected; mask != 0U; mask &= mask - 1U) {
+        const size_t slot = static_cast<size_t>(std::countr_zero(mask));
+        for (size_t i = 0; i < 3; ++i) {
             const size_t row = group.FirstUniform+3*slot+i;
-            output[row][j] = alpha == 0.0F ? previous[row][j] : alpha == 1.0F ? current[row][j]
-                : static_cast<float>(after[slot][i][j]);
+            if (atStart) {
+                output[row] = previous[row];
+            } else if (atEnd) {
+                output[row] = current[row];
+            } else {
+                for (size_t j = 0; j < 4; ++j) {
+                    output[row][j] = static_cast<float>(after[slot][i][j]);
+                }
+            }
         }
     }
     return true;
