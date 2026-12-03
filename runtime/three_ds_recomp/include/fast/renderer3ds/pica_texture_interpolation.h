@@ -43,7 +43,8 @@ inline void InterpolatePicaTextureTranslations(
     float alpha, std::span<std::array<float, 4>> output) {
     if (!(alpha > 0.0F && alpha < 1.0F) || previous.size() != current.size() ||
         output.size() < current.size()) return;
-    std::array<bool, 96U * 4U> visited{};
+    uint16_t visitedKeys[6];
+    size_t visitedCount = 0;
     const auto period = [](PicaTextureWrap wrap) {
         return wrap == PicaTextureWrap::Repeat ? 1.0 :
                wrap == PicaTextureWrap::MirroredRepeat ? 2.0 : 0.0;
@@ -51,9 +52,16 @@ inline void InterpolatePicaTextureTranslations(
     for (const auto& candidate : after) {
         if (!candidate.Available() || candidate.UniformRow >= current.size()) continue;
         const auto row = candidate.UniformRow, component = candidate.UniformComponent;
-        const size_t key = size_t(row) * 4U + component;
-        if (visited[key]) continue;
-        visited[key] = true;
+        const uint16_t key = static_cast<uint16_t>(size_t(row) * 4U + component);
+        bool seen = false;
+        for (size_t i = 0; i < visitedCount; ++i) {
+            if (visitedKeys[i] == key) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
+        visitedKeys[visitedCount++] = key;
         double commonPeriod = 0.0, biasDelta = 0.0;
         bool valid = true, first = true;
         for (size_t slot = 0; slot < after.size(); ++slot) {
