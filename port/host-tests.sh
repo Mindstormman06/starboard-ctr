@@ -63,6 +63,7 @@ NEIGHBOURS=(
   oot3d_native_offload_tests
   oot3d_native_pica_vulkan_bridge_tests
   oot3d_native_pica_visual_savestate_tests
+  oot3d_native_pica_weak_pairs_tests
   pica_fragment_lighting_memo_tests
 )
 
