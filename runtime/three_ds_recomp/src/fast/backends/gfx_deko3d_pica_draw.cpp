@@ -71,37 +71,6 @@ float ReadResolutionScale() {
     return PicaGlScale::FitResolutionScale(scale, 16384);
 }
 
-DkVtxAttribSize AttributeSize(PicaAttributeKind kind, uint8_t components) {
-    const uint32_t index = std::clamp<uint32_t>(components, 1U, 4U) - 1U;
-    static constexpr DkVtxAttribSize k32[] = {DkVtxAttribSize_1x32, DkVtxAttribSize_2x32, DkVtxAttribSize_3x32,
-                                              DkVtxAttribSize_4x32};
-    static constexpr DkVtxAttribSize k16[] = {DkVtxAttribSize_1x16, DkVtxAttribSize_2x16, DkVtxAttribSize_3x16,
-                                              DkVtxAttribSize_4x16};
-    static constexpr DkVtxAttribSize k8[] = {DkVtxAttribSize_1x8, DkVtxAttribSize_2x8, DkVtxAttribSize_3x8,
-                                             DkVtxAttribSize_4x8};
-    switch (kind) {
-        case PicaAttributeKind::SignedByte:
-        case PicaAttributeKind::UnsignedByte: return k8[index];
-        case PicaAttributeKind::SignedShort: return k16[index];
-        case PicaAttributeKind::Float:
-        case PicaAttributeKind::Constant: break;
-    }
-    return k32[index];
-}
-
-// glVertexAttribPointer(normalized = GL_FALSE): integers convert to float
-// unnormalized (scaled).
-DkVtxAttribType AttributeType(PicaAttributeKind kind) {
-    switch (kind) {
-        case PicaAttributeKind::SignedByte:
-        case PicaAttributeKind::SignedShort: return DkVtxAttribType_Sscaled;
-        case PicaAttributeKind::UnsignedByte: return DkVtxAttribType_Uscaled;
-        case PicaAttributeKind::Float:
-        case PicaAttributeKind::Constant: break;
-    }
-    return DkVtxAttribType_Float;
-}
-
 DkScissor ToDkScissor(const PicaRect& rect, uint32_t width, uint32_t height) {
     const PicaRect clipped = ClipPicaRect(rect, width, height);
     return {static_cast<uint32_t>(clipped.X), static_cast<uint32_t>(clipped.Y), static_cast<uint32_t>(clipped.Width),
@@ -423,11 +392,12 @@ void LogFailedPicaDraw(const GfxNativePicaDrawView& draw, const Deko3d::PicaDraw
         static_cast<unsigned>(draw.Stencil.Compare), draw.Stencil.Reference, draw.Stencil.CompareMask,
         draw.Stencil.WriteMask, static_cast<unsigned>(draw.Stencil.Fail), static_cast<unsigned>(draw.Stencil.DepthFail),
         static_cast<unsigned>(draw.Stencil.Pass), draw.AlphaTestEnabled ? 1 : 0);
+    const Deko3d::PicaVertexPlan& plan = res.VertexPlan();
     Log("failed draw: uniforms vs %u bytes @%010llx fs %u bytes @%010llx; textures %08x %08x %08x lut %08x; "
         "stream %u bytes @%010llx index @%010llx",
         res.VertexUniformBytes, static_cast<unsigned long long>(res.VertexUniforms), res.FragmentUniformBytes,
         static_cast<unsigned long long>(res.FragmentUniforms), res.Textures[0], res.Textures[1], res.Textures[2],
-        res.LightingLut, res.Vertices.StreamBytes, static_cast<unsigned long long>(res.VertexStream),
+        res.LightingLut, plan.StreamBytes, static_cast<unsigned long long>(res.VertexStream),
         static_cast<unsigned long long>(res.IndexStream));
     for (const auto& texture : draw.Textures) {
         Log("failed draw:   texture slot %u %ux%u format %u type %u mips %u-%u wrap %u/%u @%08x (%zu bytes)",
@@ -435,7 +405,6 @@ void LogFailedPicaDraw(const GfxNativePicaDrawView& draw, const Deko3d::PicaDraw
             texture.MaxMipLevel, texture.NativeWrapS, texture.NativeWrapT, texture.PhysicalAddress,
             texture.NativeBytes.size());
     }
-    const Deko3d::PicaVertexPlan& plan = res.Vertices;
     Log("failed draw: vertex bindings %04x attributes %04x (%zu bindings, %zu attributes in the view)",
         plan.BindingMask, plan.AttributeMask, draw.VertexBindings.size(), draw.VertexAttributes.size());
     for (uint32_t index = 0U; index < Deko3d::kPicaVertexAttributeCount; ++index) {
@@ -679,47 +648,45 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
 
     // Vertices: compact buffer slots [0 .. ActiveBufferCount), with absent
     // attributes mapped to CompactConstantBinding instead of binding 16 slots.
-    const PicaVertexPlan& plan = res.Vertices;
-    const uint8_t constantSlot = plan.CompactConstantBinding;
-    const uint32_t bufferCount = std::clamp<uint32_t>(plan.ActiveBufferCount, 1U, kPicaVertexAttributeCount);
-    std::array<DkVtxAttribState, kPicaVertexAttributeCount> attributes{};
-    for (uint32_t location = 0U; location < kPicaVertexAttributeCount; ++location) {
-        const PicaAttributePlan& attribute = plan.Attributes[location];
-        DkVtxAttribState& state = attributes[location];
-        const bool present = (plan.AttributeMask & (1U << location)) != 0U;
-        state.bufferId = present ? attribute.Binding : constantSlot;
-        state.isFixed = 0;
-        state.offset = present ? attribute.Offset : 0U;
-        state.size = present ? AttributeSize(attribute.Kind, attribute.Components) : DkVtxAttribSize_4x32;
-        state.type = present ? AttributeType(attribute.Kind) : DkVtxAttribType_Float;
-        state.isBgra = 0;
-    }
-    std::array<DkVtxBufferState, kPicaVertexAttributeCount> buffers{};
-    std::array<DkBufExtents, kPicaVertexAttributeCount> extents{};
-    for (uint32_t binding = 0U; binding < bufferCount; ++binding) {
-        if (binding == constantSlot && (plan.BindingMask & (1U << binding)) == 0U) {
-            buffers[binding] = {16U, 1U};
-            extents[binding] = {mResources.ConstantAttribute(), 16U};
-        } else if ((plan.BindingMask & (1U << binding)) != 0U && res.VertexStream != DK_GPU_ADDR_INVALID) {
-            buffers[binding] = {plan.BindingStride[binding], plan.BindingPerInstance[binding] ? 1U : 0U};
-            extents[binding] = {res.VertexStream + plan.BindingOffset[binding],
-                                plan.StreamBytes - plan.BindingOffset[binding]};
-        } else {
-            buffers[binding] = {16U, 1U};
-            extents[binding] = {mResources.ConstantAttribute(), 16U};
+    if (res.CachedGeometry != nullptr) {
+        const PicaCachedGeometry& cached = *res.CachedGeometry;
+        const uint32_t bufferCount = cached.DkBufferCount;
+        if (!mDrawState.VertexInputValid || mDrawState.VertexInputCacheRevision != cached.CacheRevision) {
+            if (!mDrawState.VertexInputValid || mDrawState.ActiveBufferCount != bufferCount ||
+                std::memcmp(mDrawState.Attribs.data(), cached.DkAttribs.data(), sizeof(cached.DkAttribs)) != 0 ||
+                std::memcmp(mDrawState.Buffers.data(), cached.DkBuffers.data(),
+                            bufferCount * sizeof(DkVtxBufferState)) != 0) {
+                dkCmdBufBindVtxAttribState(cmd, cached.DkAttribs.data(),
+                                           static_cast<uint32_t>(cached.DkAttribs.size()));
+                dkCmdBufBindVtxBufferState(cmd, cached.DkBuffers.data(), bufferCount);
+                mDrawState.VertexInputValid = true;
+                mDrawState.Attribs = cached.DkAttribs;
+                std::memcpy(mDrawState.Buffers.data(), cached.DkBuffers.data(),
+                            bufferCount * sizeof(DkVtxBufferState));
+                mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
+            }
+            mDrawState.VertexInputCacheRevision = cached.CacheRevision;
         }
+        dkCmdBufBindVtxBuffers(cmd, 0, cached.DkExtents.data(), bufferCount);
+    } else {
+        std::array<DkVtxAttribState, kPicaVertexAttributeCount> attributes;
+        std::array<DkVtxBufferState, kPicaVertexAttributeCount> buffers;
+        std::array<DkBufExtents, kPicaVertexAttributeCount> extents;
+        const uint32_t bufferCount = FillDkVertexInputState(
+            res.Vertices, res.VertexStream, mResources.ConstantAttribute(), attributes, buffers, extents);
+        if (!mDrawState.VertexInputValid || mDrawState.ActiveBufferCount != bufferCount ||
+            std::memcmp(mDrawState.Attribs.data(), attributes.data(), sizeof(attributes)) != 0 ||
+            std::memcmp(mDrawState.Buffers.data(), buffers.data(), bufferCount * sizeof(DkVtxBufferState)) != 0) {
+            dkCmdBufBindVtxAttribState(cmd, attributes.data(), static_cast<uint32_t>(attributes.size()));
+            dkCmdBufBindVtxBufferState(cmd, buffers.data(), bufferCount);
+            mDrawState.VertexInputValid = true;
+            mDrawState.VertexInputCacheRevision = 0U;
+            mDrawState.Attribs = attributes;
+            std::memcpy(mDrawState.Buffers.data(), buffers.data(), bufferCount * sizeof(DkVtxBufferState));
+            mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
+        }
+        dkCmdBufBindVtxBuffers(cmd, 0, extents.data(), bufferCount);
     }
-    if (!mDrawState.VertexInputValid || mDrawState.ActiveBufferCount != bufferCount ||
-        std::memcmp(mDrawState.Attribs.data(), attributes.data(), sizeof(attributes)) != 0 ||
-        std::memcmp(mDrawState.Buffers.data(), buffers.data(), bufferCount * sizeof(DkVtxBufferState)) != 0) {
-        dkCmdBufBindVtxAttribState(cmd, attributes.data(), static_cast<uint32_t>(attributes.size()));
-        dkCmdBufBindVtxBufferState(cmd, buffers.data(), bufferCount);
-        mDrawState.VertexInputValid = true;
-        mDrawState.Attribs = attributes;
-        mDrawState.Buffers = buffers;
-        mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
-    }
-    dkCmdBufBindVtxBuffers(cmd, 0, extents.data(), bufferCount);
     mDevice.Checkpoint("draw.vertex");
 
     // Output merger: blend, else the logic op (COPY = off).

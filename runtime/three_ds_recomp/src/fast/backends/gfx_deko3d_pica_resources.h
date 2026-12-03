@@ -58,11 +58,102 @@ struct PicaResourceStats {
     uint64_t TexturesDecodedOnRenderThread = 0; // not predecoded by the plan worker (tex_rt)
 };
 
+[[nodiscard]] inline DkVtxAttribSize DkPicaAttributeSize(PicaAttributeKind kind, uint8_t components) noexcept {
+    const uint32_t index = std::clamp<uint32_t>(components, 1U, 4U) - 1U;
+    static constexpr DkVtxAttribSize k32[] = {DkVtxAttribSize_1x32, DkVtxAttribSize_2x32, DkVtxAttribSize_3x32,
+                                              DkVtxAttribSize_4x32};
+    static constexpr DkVtxAttribSize k16[] = {DkVtxAttribSize_1x16, DkVtxAttribSize_2x16, DkVtxAttribSize_3x16,
+                                              DkVtxAttribSize_4x16};
+    static constexpr DkVtxAttribSize k8[] = {DkVtxAttribSize_1x8, DkVtxAttribSize_2x8, DkVtxAttribSize_3x8,
+                                             DkVtxAttribSize_4x8};
+    switch (kind) {
+        case PicaAttributeKind::SignedByte:
+        case PicaAttributeKind::UnsignedByte: return k8[index];
+        case PicaAttributeKind::SignedShort: return k16[index];
+        case PicaAttributeKind::Float:
+        case PicaAttributeKind::Constant: break;
+    }
+    return k32[index];
+}
+
+// glVertexAttribPointer(normalized = GL_FALSE): integers convert to float
+// unnormalized (scaled).
+[[nodiscard]] inline DkVtxAttribType DkPicaAttributeType(PicaAttributeKind kind) noexcept {
+    switch (kind) {
+        case PicaAttributeKind::SignedByte:
+        case PicaAttributeKind::SignedShort: return DkVtxAttribType_Sscaled;
+        case PicaAttributeKind::UnsignedByte: return DkVtxAttribType_Uscaled;
+        case PicaAttributeKind::Float:
+        case PicaAttributeKind::Constant: break;
+    }
+    return DkVtxAttribType_Float;
+}
+
+inline uint32_t FillDkVertexInputState(const PicaVertexPlan& plan, DkGpuAddr vertexStream, DkGpuAddr constantAttr,
+                                       std::array<DkVtxAttribState, kPicaVertexAttributeCount>& attributes,
+                                       std::array<DkVtxBufferState, kPicaVertexAttributeCount>& buffers,
+                                       std::array<DkBufExtents, kPicaVertexAttributeCount>& extents) noexcept {
+    const uint8_t constantSlot = plan.CompactConstantBinding;
+    const uint32_t bufferCount = std::clamp<uint32_t>(plan.ActiveBufferCount, 1U, kPicaVertexAttributeCount);
+    for (uint32_t location = 0U; location < kPicaVertexAttributeCount; ++location) {
+        const PicaAttributePlan& attribute = plan.Attributes[location];
+        DkVtxAttribState state{};
+        const bool present = (plan.AttributeMask & (1U << location)) != 0U;
+        state.bufferId = present ? attribute.Binding : constantSlot;
+        state.isFixed = 0;
+        state.offset = present ? attribute.Offset : 0U;
+        state.size = present ? DkPicaAttributeSize(attribute.Kind, attribute.Components) : DkVtxAttribSize_4x32;
+        state.type = present ? DkPicaAttributeType(attribute.Kind) : DkVtxAttribType_Float;
+        state.isBgra = 0;
+        attributes[location] = state;
+    }
+    for (uint32_t binding = 0U; binding < bufferCount; ++binding) {
+        if (binding == constantSlot && (plan.BindingMask & (1U << binding)) == 0U) {
+            buffers[binding] = {16U, 1U};
+            extents[binding] = {constantAttr, 16U};
+        } else if ((plan.BindingMask & (1U << binding)) != 0U && vertexStream != DK_GPU_ADDR_INVALID) {
+            buffers[binding] = {plan.BindingStride[binding], plan.BindingPerInstance[binding] ? 1U : 0U};
+            extents[binding] = {vertexStream + plan.BindingOffset[binding],
+                                plan.StreamBytes - plan.BindingOffset[binding]};
+        } else {
+            buffers[binding] = {16U, 1U};
+            extents[binding] = {constantAttr, 16U};
+        }
+    }
+    return bufferCount;
+}
+
+struct PicaCachedGeometry {
+    uint64_t CacheRevision = 0;
+    uint64_t ContentVersion = 0;
+    uint64_t StructuralSignature = 0;
+    SlabAllocation Slab;
+    DkMemBlock DedicatedMemory = nullptr;
+    uint32_t DedicatedBytes = 0;
+    DkGpuAddr BaseGpu = DK_GPU_ADDR_INVALID;
+    PicaVertexPlan Vertices;
+    uint64_t IndexOffset = 0;
+    uint32_t IndexBytes = 0;
+    bool Indexed = false;
+    bool IndicesAre16Bit = false;
+    bool FastMatchEligible = false;
+    uint32_t VertexCount = 0;
+    size_t SourceIndexBytes = 0;
+    uint8_t SourceBindingCount = 0;
+    uint8_t SourceAttributeCount = 0;
+    std::array<uint32_t, kPicaConstantVertexBinding> BindingByteSizes{};
+    std::array<DkVtxAttribState, kPicaVertexAttributeCount> DkAttribs{};
+    std::array<DkVtxBufferState, kPicaVertexAttributeCount> DkBuffers{};
+    std::array<DkBufExtents, kPicaVertexAttributeCount> DkExtents{};
+    uint32_t DkBufferCount = 1;
+};
+
 // What one draw binds: texture handles for bindings 1..3 and 13, the vertex
 // streams and the uniform blocks (vertex binding 0, fragment binding 4).
 struct PicaDrawResources {
     std::array<DkResHandle, 3> Textures{};
     DkResHandle LightingLut = 0;
+    const PicaCachedGeometry* CachedGeometry = nullptr;
     PicaVertexPlan Vertices;
     DkGpuAddr VertexStream = DK_GPU_ADDR_INVALID;
     DkGpuAddr IndexStream = DK_GPU_ADDR_INVALID;
@@ -72,6 +163,10 @@ struct PicaDrawResources {
     uint32_t VertexUniformBytes = 0;
     DkGpuAddr FragmentUniforms = DK_GPU_ADDR_INVALID;
     uint32_t FragmentUniformBytes = 0;
+
+    [[nodiscard]] const PicaVertexPlan& VertexPlan() const noexcept {
+        return CachedGeometry != nullptr ? CachedGeometry->Vertices : Vertices;
+    }
 };
 
 class PicaResources {
@@ -168,17 +263,14 @@ class PicaResources {
         bool PackPending = false;
     };
 
-    struct GeometryGpuEntry {
-        uint64_t ContentVersion = 0;
-        uint64_t StructuralSignature = 0;
-        SlabAllocation Slab;
-        DkMemBlock DedicatedMemory = nullptr;
-        uint32_t DedicatedBytes = 0;
-        DkGpuAddr BaseGpu = DK_GPU_ADDR_INVALID;
-        PicaVertexPlan Vertices;
-        uint64_t IndexOffset = 0;
-        uint32_t IndexBytes = 0;
+    struct TextureL1Entry {
+        bool Valid = false;
+        PicaTextureKey Key{};
+        DkResHandle Handle = 0;
+        Texture* Entry = nullptr;
     };
+
+    using GeometryGpuEntry = PicaCachedGeometry;
 
     struct RetiredGeometry {
         SlabAllocation Slab;
@@ -196,12 +288,22 @@ class PicaResources {
         std::array<uint8_t, 6144> Bytes{};
     };
 
+    void InvalidateL1Caches() noexcept {
+        for (auto& entry : mTextureL1) {
+            entry.Valid = false;
+            entry.Entry = nullptr;
+        }
+        mLastLutValid = false;
+        mLastLutEntry = nullptr;
+    }
+
     DkResHandle TextureHandle(const Renderer3ds::PicaTextureView& texture);
     DkResHandle LightingLutHandle(const Renderer3ds::PicaLightingLutView& lut);
     // A sampled 2D image sub-allocated from image slabs (or its own block if oversized).
     bool CreateImage(Texture& texture, DkImageFormat format, uint32_t width, uint32_t height, uint32_t levels);
     void UploadLevel(const Texture& texture, uint32_t level, uint32_t width, uint32_t height, DkGpuAddr source);
     void Destroy(Texture& texture) noexcept;
+    bool TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& draw, PicaDrawResources& out);
     bool PrepareCachedGeometry(const GfxNativePicaDrawView& draw, PicaDrawResources& out);
     void RetireGeometryEntry(GeometryGpuEntry& entry);
     void CollectRetiredGeometry(uint64_t frame);
@@ -232,6 +334,7 @@ class PicaResources {
     SlabPool mGeometrySlabPool{kGeometrySlabBytes};
     Oot3d::PicaGeometryRegistry mGeometryRegistry{2048U};
     std::unordered_map<uint64_t, GeometryGpuEntry> mGeometryGpu;
+    uint64_t mNextGeometryRevision = 1U;
     std::vector<RetiredGeometry> mRetiredGeometry;
     uint64_t mDedicatedGeometryBytes = 0;
     std::vector<Oot3d::PicaNriSourceVertexStream> mScratchStreams;
@@ -242,6 +345,11 @@ class PicaResources {
     uint64_t mReplacementBytesThisFrame = 0;   // pack uploads are spread over frames
     std::unordered_map<PicaTextureKey, Texture, PicaTextureKeyHash> mTextures;
     std::unordered_map<uint64_t, Texture> mLuts;
+    std::array<TextureL1Entry, 16> mTextureL1{};
+    bool mLastLutValid = false;
+    uint64_t mLastLutHash = 0;
+    DkResHandle mLastLutHandle = 0;
+    Texture* mLastLutEntry = nullptr;
     std::vector<PicaTextureKey> mTextureEvictions;
     std::vector<uint64_t> mLutEvictions;
     uint64_t mTextureBytes = 0;

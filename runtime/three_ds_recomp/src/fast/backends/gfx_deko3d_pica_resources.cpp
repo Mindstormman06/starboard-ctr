@@ -8,6 +8,7 @@
 #include "gfx_opengl_pica_uniform_trim.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -178,6 +179,7 @@ void PicaResources::ClearGeometryCache() noexcept {
 }
 
 void PicaResources::Shutdown() noexcept {
+    InvalidateL1Caches();
     for (auto& [key, texture] : mTextures) {
         Destroy(texture);
     }
@@ -421,6 +423,12 @@ void PicaResources::Evict() {
         policy.MaxIdleFrames = kTextureMaxIdleFrames;
     }
     PicaGlResidency::CollectEvictions(mTextures, mFrame, mTextureBytes, policy, mTextureEvictions);
+    if (!mTextureEvictions.empty()) {
+        for (auto& entry : mTextureL1) {
+            entry.Valid = false;
+            entry.Entry = nullptr;
+        }
+    }
     for (const auto& key : mTextureEvictions) {
         const auto found = mTextures.find(key);
         if (found == mTextures.end()) {
@@ -434,6 +442,10 @@ void PicaResources::Evict() {
     PicaGlResidency::Policy lutPolicy;
     lutPolicy.BudgetBytes = 8ULL << 20;
     PicaGlResidency::CollectEvictions(mLuts, mFrame, mLutBytes, lutPolicy, mLutEvictions);
+    if (!mLutEvictions.empty()) {
+        mLastLutValid = false;
+        mLastLutEntry = nullptr;
+    }
     for (const uint64_t key : mLutEvictions) {
         const auto found = mLuts.find(key);
         if (found == mLuts.end()) {
@@ -450,12 +462,19 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     const DkResHandle fallback = dkMakeTextureHandle(kFallbackColorImage, kNearestSampler);
     const uint64_t contentHash = view.NativeContentHashAvailable ? view.NativeContentHash : HashBytes(view.NativeBytes);
     const PicaTextureKey key = MakePicaTextureKey(view, contentHash);
+    const size_t l1Slot = static_cast<size_t>((contentHash ^ (contentHash >> 16U) ^ key.PhysicalAddress) & 15U);
+    if (mTextureL1[l1Slot].Valid && mTextureL1[l1Slot].Key == key) {
+        mTextureL1[l1Slot].Entry->LastUsedFrame = mFrame;
+        return mTextureL1[l1Slot].Handle;
+    }
     PicaTextureKey replacementKey = key;
     replacementKey.ContentHash ^= kReplacementKeySalt;
     if (mTexturePack) {
         if (const auto found = mTextures.find(replacementKey); found != mTextures.end()) {
             found->second.LastUsedFrame = mFrame;
-            return dkMakeTextureHandle(found->second.ImageSlot, found->second.SamplerSlot);
+            const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, found->second.SamplerSlot);
+            mTextureL1[l1Slot] = {true, key, handle, &found->second};
+            return handle;
         }
     }
     if (const auto found = mTextures.find(key); found != mTextures.end()) {
@@ -473,7 +492,11 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                 native.PackPending = false;
             }
         }
-        return dkMakeTextureHandle(native.ImageSlot, native.SamplerSlot);
+        const DkResHandle handle = dkMakeTextureHandle(native.ImageSlot, native.SamplerSlot);
+        if (!native.PackPending) {
+            mTextureL1[l1Slot] = {true, key, handle, &native};
+        }
+        return handle;
     }
     // Render-thread time of a new texture (the hitch log's tex_ms).
     struct CreateTimer {
@@ -693,6 +716,10 @@ DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView&
     mStats.TextureReplacementBytes += bytes;
     ++mStats.TextureReplacements;
     const auto inserted = mTextures.emplace(key, texture).first;
+    for (auto& entry : mTextureL1) {
+        entry.Valid = false;
+        entry.Entry = nullptr;
+    }
     return dkMakeTextureHandle(inserted->second.ImageSlot, inserted->second.SamplerSlot);
 }
 
@@ -701,9 +728,18 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     if (!lut.Valid()) {
         return fallback;
     }
+    if (mLastLutValid && mLastLutHash == lut.ContentHash) {
+        mLastLutEntry->LastUsedFrame = mFrame;
+        return mLastLutHandle;
+    }
     if (const auto found = mLuts.find(lut.ContentHash); found != mLuts.end()) {
         found->second.LastUsedFrame = mFrame;
-        return dkMakeTextureHandle(found->second.ImageSlot, kNearestSampler);
+        const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, kNearestSampler);
+        mLastLutValid = true;
+        mLastLutHash = lut.ContentHash;
+        mLastLutHandle = handle;
+        mLastLutEntry = &found->second;
+        return handle;
     }
     const uint32_t bytes = static_cast<uint32_t>(lut.PackedEntries.size_bytes());
     const StreamSpan staging = mDevice->Stream(bytes, kStagingAlignment);
@@ -724,7 +760,63 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     mLutBytes += texture.Bytes;
     ++mStats.LutsCreated;
     const auto inserted = mLuts.emplace(lut.ContentHash, texture).first;
-    return dkMakeTextureHandle(inserted->second.ImageSlot, kNearestSampler);
+    const DkResHandle handle = dkMakeTextureHandle(inserted->second.ImageSlot, kNearestSampler);
+    mLastLutValid = true;
+    mLastLutHash = lut.ContentHash;
+    mLastLutHandle = handle;
+    mLastLutEntry = &inserted->second;
+    return handle;
+}
+
+bool PicaResources::TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& draw, PicaDrawResources& out) {
+    if (!draw.GeometryIdentityAvailable || draw.GeometryIdentity == 0U || draw.GeometryContentVersion == 0U) {
+        return false;
+    }
+    const auto gpuIt = mGeometryGpu.find(draw.GeometryIdentity);
+    if (gpuIt == mGeometryGpu.end()) {
+        return false;
+    }
+    const GeometryGpuEntry& cached = gpuIt->second;
+    if (!cached.FastMatchEligible || cached.ContentVersion != draw.GeometryContentVersion ||
+        cached.BaseGpu == DK_GPU_ADDR_INVALID || cached.Indexed != draw.Indexed ||
+        cached.IndicesAre16Bit != draw.IndicesAre16Bit || cached.VertexCount != draw.VertexCount ||
+        cached.SourceIndexBytes != draw.IndexBytes.size() ||
+        cached.SourceBindingCount != draw.VertexBindings.size() ||
+        cached.SourceAttributeCount != draw.VertexAttributes.size()) {
+        return false;
+    }
+    for (const auto& b : draw.VertexBindings) {
+        if (b.Binding >= kPicaConstantVertexBinding ||
+            (cached.Vertices.BindingMask & (1U << b.Binding)) == 0U ||
+            cached.Vertices.BindingStride[b.Binding] != b.ByteStride ||
+            cached.Vertices.BindingPerInstance[b.Binding] != b.PerInstance ||
+            cached.BindingByteSizes[b.Binding] != b.Bytes.size()) {
+            return false;
+        }
+    }
+    for (const auto& a : draw.VertexAttributes) {
+        if (a.Location >= kPicaVertexAttributeCount ||
+            (cached.Vertices.AttributeMask & (1U << a.Location)) == 0U) {
+            return false;
+        }
+        const auto& slot = cached.Vertices.Attributes[a.Location];
+        if (slot.Binding != a.Binding || slot.Kind != ToPicaAttributeKind(a.Format) ||
+            slot.Components != a.ComponentCount || slot.Offset != a.ByteOffset) {
+            return false;
+        }
+    }
+    if (!mGeometryRegistry.TouchHit(draw.GeometryIdentity, draw.GeometryContentVersion, mFrame)) {
+        return false;
+    }
+    out.CachedGeometry = &cached;
+    out.VertexStream = cached.BaseGpu;
+    if (draw.Indexed) {
+        out.IndexStream = cached.BaseGpu + cached.IndexOffset;
+        out.IndexBytes = cached.IndexBytes;
+        out.IndexIs16Bit = true;
+    }
+    ++mStats.GeometryPersistentDraws;
+    return true;
 }
 
 bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, PicaDrawResources& out) {
@@ -780,7 +872,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
         gpuIt->second.StructuralSignature == prepared.StructuralSignature &&
         gpuIt->second.BaseGpu != DK_GPU_ADDR_INVALID) {
         const auto& cached = gpuIt->second;
-        out.Vertices = cached.Vertices;
+        out.CachedGeometry = &cached;
         out.VertexStream = cached.BaseGpu;
         if (draw.Indexed) {
             out.IndexStream = cached.BaseGpu + cached.IndexOffset;
@@ -798,9 +890,29 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
 
     const auto payloadBytes = static_cast<uint32_t>(prepared.Payload.size());
     GeometryGpuEntry entry;
+    entry.CacheRevision = mNextGeometryRevision++;
     entry.ContentVersion = prepared.ContentVersion;
     entry.StructuralSignature = prepared.StructuralSignature;
     entry.Vertices = out.Vertices;
+    entry.Indexed = draw.Indexed;
+    entry.IndicesAre16Bit = draw.IndicesAre16Bit;
+    entry.VertexCount = draw.VertexCount;
+    entry.SourceIndexBytes = draw.IndexBytes.size();
+    entry.SourceBindingCount = static_cast<uint8_t>(std::min<size_t>(draw.VertexBindings.size(), 255U));
+    entry.SourceAttributeCount = static_cast<uint8_t>(std::min<size_t>(draw.VertexAttributes.size(), 255U));
+    entry.FastMatchEligible =
+        draw.VertexBindings.size() <= 255U && draw.VertexAttributes.size() <= 255U &&
+        draw.VertexBindings.size() == static_cast<size_t>(std::popcount(entry.Vertices.BindingMask)) &&
+        draw.VertexAttributes.size() == static_cast<size_t>(std::popcount(entry.Vertices.AttributeMask));
+    for (const auto& b : draw.VertexBindings) {
+        if (b.Binding < kPicaConstantVertexBinding) {
+            if (b.Bytes.size() > UINT32_MAX) {
+                entry.FastMatchEligible = false;
+            } else {
+                entry.BindingByteSizes[b.Binding] = static_cast<uint32_t>(b.Bytes.size());
+            }
+        }
+    }
     void* dstCpu = nullptr;
     if (payloadBytes <= kGeometrySlabMaxAlloc) {
         entry.Slab = mGeometrySlabPool.TryAllocate(payloadBytes, kPicaVertexStreamAlignment);
@@ -843,9 +955,11 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
         entry.IndexOffset = prepared.IndexOffset;
         entry.IndexBytes = prepared.VertexOrIndexCount * sizeof(uint16_t);
     }
+    entry.DkBufferCount = FillDkVertexInputState(entry.Vertices, entry.BaseGpu, mConstantGpu, entry.DkAttribs,
+                                                 entry.DkBuffers, entry.DkExtents);
 
     const auto& stored = mGeometryGpu.emplace(draw.GeometryIdentity, entry).first->second;
-    out.Vertices = stored.Vertices;
+    out.CachedGeometry = &stored;
     out.VertexStream = stored.BaseGpu;
     if (draw.Indexed) {
         out.IndexStream = stored.BaseGpu + stored.IndexOffset;
@@ -867,8 +981,18 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         }
         return false;
     };
-    out = {};
-    if (!PlanPicaVertices(draw.VertexBindings, draw.VertexAttributes, out.Vertices)) {
+    out.CachedGeometry = nullptr;
+    out.VertexStream = DK_GPU_ADDR_INVALID;
+    out.IndexStream = DK_GPU_ADDR_INVALID;
+    out.IndexBytes = 0U;
+    out.IndexIs16Bit = false;
+    out.VertexUniforms = DK_GPU_ADDR_INVALID;
+    out.VertexUniformBytes = 0U;
+    out.FragmentUniforms = DK_GPU_ADDR_INVALID;
+    out.FragmentUniformBytes = 0U;
+
+    const bool fastGeometryHit = geometryCacheEnabled && TryPrepareCachedGeometryFast(draw, out);
+    if (!fastGeometryHit && !PlanPicaVertices(draw.VertexBindings, draw.VertexAttributes, out.Vertices)) {
         return fail(out.Vertices.Error);
     }
     // Textures first: an unsupported one rejects the draw before any upload.
@@ -897,7 +1021,7 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
                           : LightingLutHandle(draw.LightingLut);
 
     // Persistent geometry cache first; dynamic/transient draws stream per frame.
-    if (!(geometryCacheEnabled && PrepareCachedGeometry(draw, out))) {
+    if (!fastGeometryHit && !(geometryCacheEnabled && PrepareCachedGeometry(draw, out))) {
         ++mStats.GeometryStreamingDraws;
         if (out.Vertices.StreamBytes != 0U) {
             const StreamSpan stream = mDevice->Stream(out.Vertices.StreamBytes, kPicaVertexStreamAlignment);
