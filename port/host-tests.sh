@@ -65,6 +65,7 @@ NEIGHBOURS=(
   oot3d_native_pica_visual_savestate_tests
   oot3d_native_pica_weak_pairs_tests
   pica_fragment_lighting_memo_tests
+  oot3d_native_audio_mix_equivalence_tests
 )
 
 mkdir -p "$BUILD"
