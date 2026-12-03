@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -264,22 +265,58 @@ struct PicaNativeLightBinding {
             Water || RoomShadows) {
             return false;
         }
+        static_assert(offsetof(PicaNativeLightSource, UnattenuatedColor) ==
+                      offsetof(PicaNativeLightSource, PositionWorld) + 12U);
+        static_assert(offsetof(PicaNativeLightSource, ReferenceColor) ==
+                      offsetof(PicaNativeLightSource, UnattenuatedColor) + 12U);
+        static_assert(offsetof(PicaNativeLightSource, Radius) ==
+                      offsetof(PicaNativeLightSource, ReferenceColor) + 12U);
+        const uint64_t hdr =
+            static_cast<uint64_t>(Sources[0].Kind) | Sources[0].SourceIdentity |
+            static_cast<uint64_t>(Sources[1].Kind) | Sources[1].SourceIdentity |
+            static_cast<uint64_t>(Sources[2].Kind) | Sources[2].SourceIdentity;
+        if (hdr != 0U) {
+            return false;
+        }
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        uint8x16_t acc = vdupq_n_u8(0U);
+        for (const auto& source : Sources) {
+            const auto* p = reinterpret_cast<const uint8_t*>(
+                source.PositionWorld.data());
+            acc = vorrq_u8(acc, vld1q_u8(p));
+            acc = vorrq_u8(acc, vld1q_u8(p + 16U));
+            acc = vorrq_u8(acc, vld1q_u8(p + 24U));
+        }
+        return vmaxvq_u32(vreinterpretq_u32_u8(acc)) == 0U;
+#elif defined(__SSE2__)
+        __m128i acc = _mm_setzero_si128();
+        for (const auto& source : Sources) {
+            const auto* p = reinterpret_cast<const uint8_t*>(
+                source.PositionWorld.data());
+            acc = _mm_or_si128(
+                acc, _mm_loadu_si128(reinterpret_cast<const __m128i*>(p)));
+            acc = _mm_or_si128(
+                acc,
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 16U)));
+            acc = _mm_or_si128(
+                acc,
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 24U)));
+        }
+        return _mm_movemask_epi8(_mm_cmpeq_epi8(acc, _mm_setzero_si128())) ==
+               0xFFFF;
+#else
         uint64_t any = 0U;
         for (const auto& source : Sources) {
-            any |= static_cast<uint64_t>(source.Kind);
-            any |= source.SourceIdentity;
-            any |= std::bit_cast<uint32_t>(source.Radius);
-            any |= std::bit_cast<uint32_t>(source.PositionWorld[0]) |
-                   std::bit_cast<uint32_t>(source.PositionWorld[1]) |
-                   std::bit_cast<uint32_t>(source.PositionWorld[2]);
-            any |= std::bit_cast<uint32_t>(source.UnattenuatedColor[0]) |
-                   std::bit_cast<uint32_t>(source.UnattenuatedColor[1]) |
-                   std::bit_cast<uint32_t>(source.UnattenuatedColor[2]);
-            any |= std::bit_cast<uint32_t>(source.ReferenceColor[0]) |
-                   std::bit_cast<uint32_t>(source.ReferenceColor[1]) |
-                   std::bit_cast<uint32_t>(source.ReferenceColor[2]);
+            const auto* p = reinterpret_cast<const uint8_t*>(
+                source.PositionWorld.data());
+            for (size_t off = 0; off < 40U; off += 8U) {
+                uint64_t w = 0U;
+                std::memcpy(&w, p + off, 8U);
+                any |= w;
+            }
         }
         return any == 0U;
+#endif
     }
 
     bool operator==(const PicaNativeLightBinding& other) const noexcept {
