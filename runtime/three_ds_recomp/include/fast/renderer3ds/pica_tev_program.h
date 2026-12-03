@@ -1,5 +1,7 @@
 #pragma once
 
+#include "fast/renderer3ds/pica_paged_register_view.h"
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -27,6 +29,8 @@ static_assert(sizeof(PicaTevProgram) == 112);
 enum class PicaTevDecodeError { None, TruncatedRegisters, Source, ColorOperand, ColorOperation, AlphaOperation };
 
 PicaTevDecodeError DecodePicaTevProgram(std::span<const uint32_t> registers,
+                                      PicaTevProgram& output) noexcept;
+PicaTevDecodeError DecodePicaTevProgram(PicaPagedRegisterView registers,
                                       PicaTevProgram& output) noexcept;
 
 // Texture RGB that reaches the final color through native TEV dependencies.

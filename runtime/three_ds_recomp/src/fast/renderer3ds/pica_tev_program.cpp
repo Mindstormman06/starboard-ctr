@@ -112,8 +112,10 @@ std::array<float, 4> EvaluatePicaTevProgram(const PicaTevProgram& program, const
     return previous;
 }
 
-PicaTevDecodeError DecodePicaTevProgram(std::span<const uint32_t> registers,
-                                      PicaTevProgram& output) noexcept {
+namespace {
+template <typename RegisterSource>
+PicaTevDecodeError DecodePicaTevProgramImpl(const RegisterSource& registers,
+                                            PicaTevProgram& output) noexcept {
     if (registers.size() <= 0xFC) {
         output = {};
         return PicaTevDecodeError::TruncatedRegisters;
@@ -176,6 +178,21 @@ PicaTevDecodeError DecodePicaTevProgram(std::span<const uint32_t> registers,
     }
     output.Control = {registers[0xE0] & 0xFF00U, textureMask, activeStages, 0U};
     return PicaTevDecodeError::None;
+}
+} // namespace
+
+PicaTevDecodeError DecodePicaTevProgram(std::span<const uint32_t> registers,
+                                      PicaTevProgram& output) noexcept {
+    return DecodePicaTevProgramImpl(registers, output);
+}
+
+PicaTevDecodeError DecodePicaTevProgram(PicaPagedRegisterView registers,
+                                      PicaTevProgram& output) noexcept {
+    if (!registers.Valid()) {
+        output = {};
+        return PicaTevDecodeError::TruncatedRegisters;
+    }
+    return DecodePicaTevProgramImpl(registers, output);
 }
 
 uint8_t PicaTevMaterialTextureMask(const PicaTevProgram& program) noexcept {

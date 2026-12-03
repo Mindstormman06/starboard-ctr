@@ -1,4 +1,5 @@
 #pragma once
+#include "fast/renderer3ds/pica_paged_register_view.h"
 #include <array>
 #include <cstdint>
 #include <span>
@@ -11,7 +12,9 @@ struct PicaSurfaceColorResponse {
     bool Available = false;
     bool operator==(const PicaSurfaceColorResponse&) const = default;
 };
-inline PicaSurfaceColorResponse DecodePicaSurfaceColorResponse(std::span<const uint32_t> registers) {
+namespace Detail {
+template <typename RegisterSource>
+inline PicaSurfaceColorResponse DecodePicaSurfaceColorResponseImpl(const RegisterSource& registers) {
     constexpr std::array<uint16_t, 6> bases{0xc0, 0xc8, 0xd0, 0xd8, 0xf0, 0xf8};
     if (registers.size() <= bases.back() + 4U) return {};
     PicaSurfaceColorResponse result;
@@ -30,5 +33,13 @@ inline PicaSurfaceColorResponse DecodePicaSurfaceColorResponse(std::span<const u
     }
     result.Available = true;
     return result;
+}
+} // namespace Detail
+inline PicaSurfaceColorResponse DecodePicaSurfaceColorResponse(std::span<const uint32_t> registers) {
+    return Detail::DecodePicaSurfaceColorResponseImpl(registers);
+}
+inline PicaSurfaceColorResponse DecodePicaSurfaceColorResponse(PicaPagedRegisterView registers) {
+    return registers.Valid() ? Detail::DecodePicaSurfaceColorResponseImpl(registers)
+                             : PicaSurfaceColorResponse{};
 }
 } // namespace Fast::Renderer3ds
