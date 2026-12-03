@@ -7,11 +7,38 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace Fast::Renderer3ds {
+
+namespace PicaLightBindingDetail {
+inline bool FloatSlicesEqual(const float* a, const float* b, size_t count) noexcept {
+    size_t i = 0;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    for (; i + 4U <= count; i += 4U) {
+        if (vminvq_u32(vceqq_f32(vld1q_f32(a + i), vld1q_f32(b + i))) == 0U) return false;
+    }
+#elif defined(__SSE2__)
+    for (; i + 4U <= count; i += 4U) {
+        if (_mm_movemask_ps(_mm_cmpeq_ps(_mm_loadu_ps(a + i), _mm_loadu_ps(b + i))) != 0xF) {
+            return false;
+        }
+    }
+#endif
+    for (; i < count; ++i) {
+        if (!(a[i] == b[i])) return false;
+    }
+    return true;
+}
+} // namespace PicaLightBindingDetail
 
 // Supplemental source data for the lights already selected by native code.
 // Slot order agrees with the captured vertex-light uniforms. It never adds a
@@ -26,7 +53,19 @@ struct PicaNativeLightSource {
     std::array<float, 3> ReferenceColor{};
     float Radius = 0.0F;
 
-    bool operator==(const PicaNativeLightSource&) const = default;
+    bool operator==(const PicaNativeLightSource& other) const noexcept {
+        if (Kind != other.Kind || SourceIdentity != other.SourceIdentity) {
+            return false;
+        }
+        static_assert(offsetof(PicaNativeLightSource, UnattenuatedColor) ==
+                      offsetof(PicaNativeLightSource, PositionWorld) + 12U);
+        static_assert(offsetof(PicaNativeLightSource, ReferenceColor) ==
+                      offsetof(PicaNativeLightSource, UnattenuatedColor) + 12U);
+        static_assert(offsetof(PicaNativeLightSource, Radius) ==
+                      offsetof(PicaNativeLightSource, ReferenceColor) + 12U);
+        return PicaLightBindingDetail::FloatSlicesEqual(
+            PositionWorld.data(), other.PositionWorld.data(), 10U);
+    }
 };
 
 inline constexpr uint32_t kMaximumPicaScenePointLights = 32U;
@@ -243,7 +282,23 @@ struct PicaNativeLightBinding {
         return any == 0U;
     }
 
-    bool operator==(const PicaNativeLightBinding&) const = default;
+    bool operator==(const PicaNativeLightBinding& other) const noexcept {
+        if (ScenePoints != other.ScenePoints ||
+            SceneDirectionals != other.SceneDirectionals ||
+            Water != other.Water ||
+            RoomShadows != other.RoomShadows ||
+            WorldToView.has_value() != other.WorldToView.has_value()) {
+            return false;
+        }
+        if (WorldToView.has_value() &&
+            !PicaLightBindingDetail::FloatSlicesEqual(
+                WorldToView->data(), other.WorldToView->data(), 16U)) {
+            return false;
+        }
+        return Sources[0] == other.Sources[0] &&
+               Sources[1] == other.Sources[1] &&
+               Sources[2] == other.Sources[2];
+    }
 };
 
 } // namespace Fast::Renderer3ds
