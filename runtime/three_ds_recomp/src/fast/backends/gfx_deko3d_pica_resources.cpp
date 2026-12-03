@@ -165,6 +165,7 @@ void PicaResources::ClearGeometryCache() noexcept {
             dkMemBlockDestroy(retired.DedicatedMemory);
         }
     }
+    InvalidateGeometryL1();
     mGeometryGpu.clear();
     mRetiredGeometry.clear();
     mGeometryRegistry.Clear();
@@ -772,11 +773,18 @@ bool PicaResources::TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& dr
     if (!draw.GeometryIdentityAvailable || draw.GeometryIdentity == 0U || draw.GeometryContentVersion == 0U) {
         return false;
     }
-    const auto gpuIt = mGeometryGpu.find(draw.GeometryIdentity);
-    if (gpuIt == mGeometryGpu.end()) {
-        return false;
+    auto& l1 = mGeometryL1[GeometryL1Index(draw.GeometryIdentity)];
+    const GeometryGpuEntry* cachedPtr =
+        (l1.Identity == draw.GeometryIdentity) ? l1.Entry : nullptr;
+    if (cachedPtr == nullptr) {
+        const auto gpuIt = mGeometryGpu.find(draw.GeometryIdentity);
+        if (gpuIt == mGeometryGpu.end()) {
+            return false;
+        }
+        cachedPtr = &gpuIt->second;
+        l1 = {draw.GeometryIdentity, cachedPtr};
     }
-    const GeometryGpuEntry& cached = gpuIt->second;
+    const GeometryGpuEntry& cached = *cachedPtr;
     if (!cached.FastMatchEligible || cached.ContentVersion != draw.GeometryContentVersion ||
         cached.BaseGpu == DK_GPU_ADDR_INVALID || cached.Indexed != draw.Indexed ||
         cached.IndicesAre16Bit != draw.IndicesAre16Bit || cached.VertexCount != draw.VertexCount ||
@@ -858,6 +866,10 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     const auto resolved = mGeometryRegistry.Resolve(request);
     for (const uint64_t evictedId : mGeometryRegistry.TakeEvictedIdentities()) {
         if (const auto it = mGeometryGpu.find(evictedId); it != mGeometryGpu.end()) {
+            auto& evictedSlot = mGeometryL1[GeometryL1Index(evictedId)];
+            if (evictedSlot.Identity == evictedId) {
+                evictedSlot = {};
+            }
             RetireGeometryEntry(it->second);
             mGeometryGpu.erase(it);
         }
@@ -872,6 +884,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
         gpuIt->second.StructuralSignature == prepared.StructuralSignature &&
         gpuIt->second.BaseGpu != DK_GPU_ADDR_INVALID) {
         const auto& cached = gpuIt->second;
+        mGeometryL1[GeometryL1Index(draw.GeometryIdentity)] = {draw.GeometryIdentity, &cached};
         out.CachedGeometry = &cached;
         out.VertexStream = cached.BaseGpu;
         if (draw.Indexed) {
@@ -884,6 +897,10 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     }
 
     if (gpuIt != mGeometryGpu.end()) {
+        auto& slot = mGeometryL1[GeometryL1Index(draw.GeometryIdentity)];
+        if (slot.Identity == draw.GeometryIdentity) {
+            slot = {};
+        }
         RetireGeometryEntry(gpuIt->second);
         mGeometryGpu.erase(gpuIt);
     }
@@ -959,6 +976,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
                                                  entry.DkBuffers, entry.DkExtents);
 
     const auto& stored = mGeometryGpu.emplace(draw.GeometryIdentity, entry).first->second;
+    mGeometryL1[GeometryL1Index(draw.GeometryIdentity)] = {draw.GeometryIdentity, &stored};
     out.CachedGeometry = &stored;
     out.VertexStream = stored.BaseGpu;
     if (draw.Indexed) {

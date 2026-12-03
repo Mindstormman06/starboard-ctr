@@ -272,6 +272,15 @@ class PicaResources {
 
     using GeometryGpuEntry = PicaCachedGeometry;
 
+    struct GeometryL1Entry {
+        uint64_t Identity = 0U;
+        const GeometryGpuEntry* Entry = nullptr;
+    };
+    static constexpr size_t kGeometryL1Slots = 64U;
+    static size_t GeometryL1Index(uint64_t identity) noexcept {
+        return static_cast<size_t>((identity ^ (identity >> 16U) ^ (identity >> 32U)) & (kGeometryL1Slots - 1U));
+    }
+
     struct RetiredGeometry {
         SlabAllocation Slab;
         DkMemBlock DedicatedMemory = nullptr;
@@ -288,11 +297,16 @@ class PicaResources {
         std::array<uint8_t, 6144> Bytes{};
     };
 
+    void InvalidateGeometryL1() noexcept {
+        mGeometryL1.fill({});
+    }
+
     void InvalidateL1Caches() noexcept {
         for (auto& entry : mTextureL1) {
             entry.Valid = false;
             entry.Entry = nullptr;
         }
+        mGeometryL1.fill({});
         mLastLutValid = false;
         mLastLutEntry = nullptr;
     }
@@ -334,6 +348,7 @@ class PicaResources {
     SlabPool mGeometrySlabPool{kGeometrySlabBytes};
     Oot3d::PicaGeometryRegistry mGeometryRegistry{2048U};
     std::unordered_map<uint64_t, GeometryGpuEntry> mGeometryGpu;
+    std::array<GeometryL1Entry, kGeometryL1Slots> mGeometryL1{};
     uint64_t mNextGeometryRevision = 1U;
     std::vector<RetiredGeometry> mRetiredGeometry;
     uint64_t mDedicatedGeometryBytes = 0;

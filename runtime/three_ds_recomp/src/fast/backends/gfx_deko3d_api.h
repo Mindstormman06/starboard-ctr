@@ -298,11 +298,12 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         bool AlphaZeroDrop = false;
         uint8_t LogicOp = 0;
         uint8_t ColorMask = 0;
-        DkBlendState Blend{};
+        bool BlendStateValid = false;
+        uint64_t BlendKey = 0;
         bool BlendConstValid = false;
         std::array<float, 4> BlendConst{};
         bool DepthStencilValid = false;
-        DkDepthStencilState DepthStencil{};
+        uint64_t DepthStencilKey = 0;
         bool StencilDynamicValid = false;
         uint8_t StencilWriteMask = 0;
         uint8_t StencilRef = 0;
@@ -316,6 +317,9 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
         bool ViewportSwizzleSet = false;
         bool ScissorValid = false;
         DkScissor Scissor{};
+        bool IndexValid = false;
+        DkIdxFormat IndexFormat = DkIdxFormat_Uint16;
+        DkGpuAddr IndexStream = DK_GPU_ADDR_INVALID;
 
         void Reset() noexcept { *this = Deko3dDrawStateCache{}; }
     };
