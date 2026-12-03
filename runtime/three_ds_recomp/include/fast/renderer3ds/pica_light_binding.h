@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -218,6 +219,29 @@ struct PicaNativeLightBinding {
     std::shared_ptr<const PicaSceneDirectionalLights> SceneDirectionals;
     std::shared_ptr<const PicaSceneWaterBodies> Water;
     std::shared_ptr<const RoomShadowShellScene> RoomShadows;
+
+    [[nodiscard]] bool IsDefault() const noexcept {
+        if (WorldToView.has_value() || ScenePoints || SceneDirectionals ||
+            Water || RoomShadows) {
+            return false;
+        }
+        uint64_t any = 0U;
+        for (const auto& source : Sources) {
+            any |= static_cast<uint64_t>(source.Kind);
+            any |= source.SourceIdentity;
+            any |= std::bit_cast<uint32_t>(source.Radius);
+            any |= std::bit_cast<uint32_t>(source.PositionWorld[0]) |
+                   std::bit_cast<uint32_t>(source.PositionWorld[1]) |
+                   std::bit_cast<uint32_t>(source.PositionWorld[2]);
+            any |= std::bit_cast<uint32_t>(source.UnattenuatedColor[0]) |
+                   std::bit_cast<uint32_t>(source.UnattenuatedColor[1]) |
+                   std::bit_cast<uint32_t>(source.UnattenuatedColor[2]);
+            any |= std::bit_cast<uint32_t>(source.ReferenceColor[0]) |
+                   std::bit_cast<uint32_t>(source.ReferenceColor[1]) |
+                   std::bit_cast<uint32_t>(source.ReferenceColor[2]);
+        }
+        return any == 0U;
+    }
 
     bool operator==(const PicaNativeLightBinding&) const = default;
 };
