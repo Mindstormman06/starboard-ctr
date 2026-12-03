@@ -104,6 +104,7 @@ bool PicaTargets::SetNamespaceScale(uint64_t targetNamespace, float scale) {
     } else {
         mNamespaceScales[targetNamespace] = clamped;
     }
+    InvalidateTargetL1();
     for (auto it = mTargets.begin(); it != mTargets.end();) {
         if (it->first.Namespace == targetNamespace) {
             if (it->second.Memory != nullptr) {
@@ -178,6 +179,7 @@ void PicaTargets::Reset() noexcept {
         DestroyTarget(target);
     }
     mTargets.clear();
+    InvalidateTargetL1();
     for (auto& [key, display] : mDisplays) {
         if (mResources != nullptr) {
             mResources->FreeImageBlock(display.Allocation);
@@ -256,6 +258,7 @@ void PicaTargets::BeginFrame(uint64_t frame) {
         mCompressionConfigured != PicaAbCycle::Toggled(PicaAbCycle::kFbCompression);
     if (wantCompression != ((mRenderFlags & DkImageFlags_HwCompression) != 0U)) {
         mRenderFlags ^= DkImageFlags_HwCompression;
+        InvalidateTargetL1();
         for (auto it = mTargets.begin(); it != mTargets.end();) {
             if (it->first.Width == Oot3d::NativeTopScreenTargetWidth() && it->first.Height == kTopScreenPhysicalHeight) {
                 if (it->second.Memory != nullptr) {
@@ -275,8 +278,14 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
     if (created != nullptr) {
         *created = false;
     }
+    if (mLastTargetValid && mLastTargetKey == key) {
+        return mLastTarget;
+    }
     if (const auto found = mTargets.find(key); found != mTargets.end()) {
-        return &found->second;
+        mLastTargetKey = key;
+        mLastTarget = &found->second;
+        mLastTargetValid = true;
+        return mLastTarget;
     }
     PicaTarget target;
     const float nsScale = NamespaceScale(key.Namespace);
@@ -331,6 +340,9 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
             key.ColorAddress, key.DepthAddress, stored.Extent.Wide ? ", wide" : "",
             static_cast<unsigned long long>(bytes >> 10));
     }
+    mLastTargetKey = key;
+    mLastTarget = &stored;
+    mLastTargetValid = true;
     if (created != nullptr) {
         *created = true;
     }

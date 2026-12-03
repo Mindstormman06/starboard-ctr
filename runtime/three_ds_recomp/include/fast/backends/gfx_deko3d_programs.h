@@ -14,6 +14,7 @@
 
 #include "fast/renderer3ds/pica_shader_source_identity.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
@@ -77,17 +78,26 @@ template <typename T> class PicaStageCache {
 
     template <typename ResolveEntry>
     PicaStageEntry<T> GetEntry(const Renderer3ds::PicaShaderSourceIdentity& identity, ResolveEntry&& resolve) {
+        L1Entry& l1 = mL1[L1Slot(identity)];
+        if (l1.Valid && l1.Key == identity) {
+            return l1.Value;
+        }
         if (const auto found = mStages.find(identity); found != mStages.end()) {
+            l1 = {true, identity, found->second};
             return found->second;
         }
         ++mResolutions;
         const PicaStageEntry<T> entry = resolve();
         mStages.emplace(identity, entry);
+        l1 = {true, identity, entry};
         return entry;
     }
 
     void Clear() noexcept {
         mStages.clear();
+        for (auto& l1 : mL1) {
+            l1.Valid = false;
+        }
     }
 
     [[nodiscard]] size_t Size() const noexcept {
@@ -98,6 +108,19 @@ template <typename T> class PicaStageCache {
     }
 
   private:
+    static constexpr size_t kL1Size = 32;
+
+    struct L1Entry {
+        bool Valid = false;
+        Renderer3ds::PicaShaderSourceIdentity Key{};
+        PicaStageEntry<T> Value{};
+    };
+
+    [[nodiscard]] static constexpr size_t L1Slot(const Renderer3ds::PicaShaderSourceIdentity& identity) noexcept {
+        return static_cast<size_t>(identity.Id ^ (identity.Id >> 16U)) & (kL1Size - 1U);
+    }
+
+    std::array<L1Entry, kL1Size> mL1{};
     std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PicaStageEntry<T>, PicaShaderIdentityHash> mStages;
     uint64_t mResolutions = 0;
 };

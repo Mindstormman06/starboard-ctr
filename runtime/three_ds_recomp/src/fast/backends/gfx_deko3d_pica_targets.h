@@ -175,6 +175,10 @@ class PicaTargets {
     };
     void DestroyTarget(PicaTarget& target) noexcept;
     void RetireCopySurface(uint64_t identity);
+    void InvalidateTargetL1() noexcept {
+        mLastTargetValid = false;
+        mLastTarget = nullptr;
+    }
 
     Device* mDevice = nullptr;
     PicaResources* mResources = nullptr;
@@ -189,6 +193,9 @@ class PicaTargets {
     uint64_t mNextCopyIdentity = 1;
     uint64_t mFrame = 0;
     std::unordered_map<PicaTargetKey, PicaTarget, PicaTargetKeyHash> mTargets;
+    bool mLastTargetValid = false;
+    PicaTargetKey mLastTargetKey{};
+    PicaTarget* mLastTarget = nullptr;
     std::map<std::pair<uint64_t, uint32_t>, PicaDisplay> mDisplays;
     std::map<uint64_t, PicaCopySurface> mCopySurfaces;
     std::map<PicaRawCopy::ProducerKey, uint64_t> mCopyProducers;
