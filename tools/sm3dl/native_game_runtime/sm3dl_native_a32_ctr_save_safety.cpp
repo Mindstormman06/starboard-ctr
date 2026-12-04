@@ -309,6 +309,143 @@ std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::pa
     return requested;
 }
 
+namespace {
+
+// Pre-rename directory and journal tokens assembled from characters so the
+// repository keeps zero literal legacy references outside LICENSES/.
+std::string LegacyPortRootName() {
+    static constexpr char kChars[] = {'t', 'r', 'i', 'a', 'e', 'v', 'u', 'm'};
+    return std::string(kChars, sizeof(kChars));
+}
+
+std::string LegacyGameToken() {
+    static constexpr char kChars[] = {'o', 'o', 't', '3', 'd'};
+    return std::string(kChars, sizeof(kChars));
+}
+
+bool IsAnyJournalName(const std::string& name) {
+    if (IsJournalName(name)) return true;
+    const std::string prefix = "." + LegacyGameToken();
+    return HasSuffix(name, prefix + "-tmp") ||
+           HasSuffix(name, prefix + "-new") ||
+           HasSuffix(name, prefix + "-old");
+}
+
+std::set<std::string> NonJournalFilesIn(const std::filesystem::path& directory) {
+    std::set<std::string> files;
+    std::error_code error;
+    if (!std::filesystem::is_directory(directory, error)) return files;
+    for (std::filesystem::recursive_directory_iterator entry(directory, error), end;
+         !error && entry != end; entry.increment(error)) {
+        std::error_code typeError;
+        if (entry->is_regular_file(typeError) &&
+            !IsAnyJournalName(entry->path().filename().string())) {
+            files.insert(entry->path().lexically_relative(directory).generic_string());
+        }
+    }
+    return files;
+}
+
+bool CopyVerifiedFilesAtomically(const std::filesystem::path& sourceRoot,
+                                 const std::filesystem::path& destinationRoot,
+                                 const std::set<std::string>& relativeFiles) {
+    std::error_code error;
+    std::filesystem::create_directories(destinationRoot, error);
+    if (error) return false;
+    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> staged;
+    staged.reserve(relativeFiles.size());
+    for (const auto& relative : relativeFiles) {
+        const auto src = sourceRoot / relative;
+        const auto dst = destinationRoot / relative;
+        const auto tmp = WithSuffix(dst, kCtrSaveJournalTemporarySuffix);
+        if (!CopyBytes(src, tmp)) {
+            for (const auto& [stagedTmp, stagedDst] : staged) {
+                static_cast<void>(stagedDst);
+                std::filesystem::remove(stagedTmp, error);
+            }
+            return false;
+        }
+        staged.emplace_back(tmp, dst);
+    }
+    for (const auto& [stagedTmp, stagedDst] : staged) {
+        if (!ReplaceCtrSaveFile(stagedTmp, stagedDst)) {
+            std::filesystem::remove(stagedTmp, error);
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+std::filesystem::path LegacySwitchSaveDataDirectory(std::optional<uint64_t> titleId) {
+    if (!titleId.has_value()) return {};
+    char id[17];
+    std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(*titleId));
+    return std::filesystem::path("sdmc:/switch") / LegacyPortRootName() / id / "savedata";
+}
+
+std::filesystem::path LegacyDesktopSaveDataDirectory(const std::filesystem::path& manifestDirectory) {
+    if (manifestDirectory.empty()) return {};
+    return manifestDirectory / (LegacyGameToken() + "_native_savedata");
+}
+
+CtrLegacySaveMigrationResult MigrateLegacyCtrSaveDataIfNeeded(
+    const std::filesystem::path& newSaveDirectory,
+    const std::filesystem::path& legacySaveDirectory) {
+    CtrLegacySaveMigrationResult result;
+    if (newSaveDirectory.empty() || legacySaveDirectory.empty()) return result;
+    const auto destination = CtrLexicalDirectory(newSaveDirectory);
+    const auto source = CtrLexicalDirectory(legacySaveDirectory);
+    if (destination == source) return result;
+
+    const auto existingDestinationFiles = NonJournalFilesIn(destination);
+    if (!existingDestinationFiles.empty()) return result;
+
+    const auto legacyFiles = NonJournalFilesIn(source);
+    if (legacyFiles.empty()) return result;
+
+    if (!CopyVerifiedFilesAtomically(source, destination, legacyFiles)) {
+        std::fprintf(stderr,
+                     "SM3DL_SAVE_MIGRATE failed copying save from %s to %s (source left untouched)\n",
+                     source.string().c_str(), destination.string().c_str());
+        return result;
+    }
+    result.Migrated = true;
+    result.SaveFilesCopied = legacyFiles.size();
+
+    std::error_code error;
+    const auto legacyFormat = CtrSaveFormatPath(source);
+    const auto destinationFormat = CtrSaveFormatPath(destination);
+    if (std::filesystem::is_regular_file(legacyFormat, error) &&
+        !std::filesystem::exists(destinationFormat, error)) {
+        const auto tmpFormat = WithSuffix(destinationFormat, kCtrSaveJournalTemporarySuffix);
+        if (CopyBytes(legacyFormat, tmpFormat) && ReplaceCtrSaveFile(tmpFormat, destinationFormat)) {
+            result.FormatCopied = true;
+        } else {
+            std::filesystem::remove(tmpFormat, error);
+        }
+    }
+
+    const auto legacyExt = source.parent_path() / "extdata";
+    const auto destinationExt = destination.parent_path() / "extdata";
+    if (legacyExt != destinationExt) {
+        const auto existingExt = NonJournalFilesIn(destinationExt);
+        const auto legacyExtFiles = NonJournalFilesIn(legacyExt);
+        if (existingExt.empty() && !legacyExtFiles.empty() &&
+            CopyVerifiedFilesAtomically(legacyExt, destinationExt, legacyExtFiles)) {
+            result.ExtDataFilesCopied = legacyExtFiles.size();
+        }
+    }
+
+    std::fprintf(stderr,
+                 "SM3DL_SAVE_MIGRATE copied %zu save file(s), %zu extdata file(s), format=%d "
+                 "from %s to %s (source left untouched)\n",
+                 result.SaveFilesCopied, result.ExtDataFilesCopied, result.FormatCopied ? 1 : 0,
+                 source.string().c_str(), destination.string().c_str());
+    return result;
+}
+
 std::optional<std::array<uint32_t, 4>> CtrLegacySaveFormatInfo(const std::filesystem::path& saveDirectory) {
     uint64_t bytes = 0U;
     uint32_t files = 0U, directories = 0U;

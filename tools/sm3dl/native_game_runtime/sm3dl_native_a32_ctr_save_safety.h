@@ -64,6 +64,26 @@ std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::pa
                                                        bool sm3dlTitle,
                                                        std::optional<uint64_t> titleId);
 
+struct CtrLegacySaveMigrationResult {
+    bool Migrated = false;
+    size_t SaveFilesCopied = 0;
+    size_t ExtDataFilesCopied = 0;
+    bool FormatCopied = false;
+};
+
+// Pre-rename Switch save directory under sdmc:/switch/ for the given title ID
+// (empty if titleId is absent). Kept solely for one-time non-destructive copy.
+std::filesystem::path LegacySwitchSaveDataDirectory(std::optional<uint64_t> titleId);
+// Pre-rename desktop default save directory beside a process manifest folder.
+std::filesystem::path LegacyDesktopSaveDataDirectory(const std::filesystem::path& manifestDirectory);
+// If newSaveDirectory contains no non-journal save files and legacySaveDirectory
+// contains at least one, copy the save files (plus sibling .format and extdata/
+// when present and absent at the destination) with checksum verification.
+// Never modifies or deletes anything under legacySaveDirectory; logs to stderr.
+CtrLegacySaveMigrationResult MigrateLegacyCtrSaveDataIfNeeded(
+    const std::filesystem::path& newSaveDirectory,
+    const std::filesystem::path& legacySaveDirectory);
+
 // Pasta sem separador final, normalizada só lexicalmente (funciona com
 // "sdmc:/...", que o std::filesystem do devkitA64 trata como relativo).
 std::filesystem::path CtrLexicalDirectory(const std::filesystem::path& directory);

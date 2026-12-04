@@ -114,22 +114,18 @@ void EmitMouseAimTimeline(const std::filesystem::path& path, std::string_view ax
         {"frame_origin", "run"}, {"segments", segments}}.dump(2));
 }
 
-// A two-screen title presented on one screen: the generic title profile
-// (ctr_title_profile.h). The SM3DL profile must not gain any of it.
+// Single-screen input defaults from ctr_title_profile.h.
 void TestSingleScreenInput() {
-    const auto sm3dl = SelectCtrTitleProfile(std::nullopt);
-    const auto sm3dlEurope = SelectCtrTitleProfile(0x0004000000033600ULL);
-    Require(!sm3dl.SingleScreen && sm3dl.ReserveItemShortcut.ButtonMask == 0U &&
-                !sm3dlEurope.SingleScreen && sm3dlEurope.ReserveItemShortcut.ButtonMask == 0U,
-            "the SM3DL profile gained single-screen input");
-    const auto generic = SelectCtrTitleProfile(0x0004000000053F00ULL);
-    const auto& shortcut = generic.ReserveItemShortcut;
-    Require(generic.SingleScreen && shortcut.ButtonMask == NativeA32HidButtonMask(NativeA32HidButton::DpadUp) &&
+    const auto fallback = SelectCtrTitleProfile(std::nullopt);
+    const auto sm3dl = SelectCtrTitleProfile(0x0004000000053F00ULL);
+    const auto& shortcut = sm3dl.ReserveItemShortcut;
+    Require(fallback.SingleScreen && sm3dl.SingleScreen &&
+                shortcut.ButtonMask == NativeA32HidButtonMask(NativeA32HidButton::DpadUp) &&
                 shortcut.TouchX == 160U && shortcut.TouchY == 131U && shortcut.HoldRefreshes == 3U &&
                 !shortcut.ConsumeButton,
-            "the generic profile does not tap the reserve item at (160, 131) with D-pad Up");
-    Require(generic.ZlZrAsShoulders && !sm3dl.ZlZrAsShoulders,
-            "ZL/ZR as L/R must be on for the generic profile and off for SM3DL");
+            "the SM3DL profile does not tap the reserve item at (160, 131) with D-pad Up");
+    Require(sm3dl.ZlZrAsShoulders && fallback.ZlZrAsShoulders,
+            "ZL/ZR as L/R must be on for the SM3DL profile");
     {
         NativeA32InputFrame frame;
         frame.Hid.Buttons = NativeA32HidButtonMask(NativeA32HidButton::Zl) |
@@ -144,8 +140,8 @@ void TestSingleScreenInput() {
         Require((frame.Hid.Buttons & NativeA32HidButtonMask(NativeA32HidButton::R)) != 0U,
                 "ZR does not also press R");
     }
-    Require(generic.RightStickTurnsCamera && !sm3dl.RightStickTurnsCamera,
-            "right stick camera must be on for the generic profile and off for SM3DL");
+    Require(sm3dl.RightStickTurnsCamera && fallback.RightStickTurnsCamera,
+            "right stick camera must be on for the SM3DL profile");
     {
         const uint32_t left = NativeA32HidButtonMask(NativeA32HidButton::DpadLeft);
         const uint32_t right = NativeA32HidButtonMask(NativeA32HidButton::DpadRight);
@@ -189,8 +185,8 @@ void TestSingleScreenInput() {
                 "tap latch lost a press");
         Require(taps.Peek() == 0U, "tap latch not cleared by Take");
     }
-    Require(generic.CrouchJumpBuffer && !sm3dl.CrouchJumpBuffer,
-            "crouch-jump buffer must be on for the generic profile and off for SM3DL");
+    Require(sm3dl.CrouchJumpBuffer && fallback.CrouchJumpBuffer,
+            "crouch-jump buffer must be on for the SM3DL profile");
     {
         const uint32_t l = NativeA32HidButtonMask(NativeA32HidButton::L);
         const uint32_t b = NativeA32HidButtonMask(NativeA32HidButton::B);
@@ -253,10 +249,10 @@ void TestSingleScreenInput() {
         reset.Observe(false, 10.0, 0.0);
         Require(reset.NextDelayMs() == 0.0, "a pass that is not a pair resets the frame delay");
     }
-    const auto& character = generic.MapCharacterShortcut;
+    const auto& character = sm3dl.MapCharacterShortcut;
     Require(character.ButtonMask == NativeA32HidButtonMask(NativeA32HidButton::Select) && character.TouchX == 292U &&
                 character.TouchY == 192U && character.ConsumeButton,
-            "the generic profile does not turn Select on the map into the Mario/Luigi tap only");
+            "the SM3DL profile does not turn Select on the map into the Mario/Luigi tap only");
 
     // --- pointer on the presented upper screen ---
     // The mapper stands for CtrSingleScreenComposer::MapTouch: here one
@@ -406,12 +402,12 @@ void TestSingleScreenInput() {
         Require(frame.Hid.Buttons == (up | a), "the button was consumed although the shortcut is not allowed");
     }
     {
-        // No shortcut (SM3DL): nothing changes, whatever the arguments.
+        // No shortcut (disabled): nothing changes, whatever the arguments.
         CtrTouchShortcutState state;
-        const auto frame = sample(up | a, true, true, state, sm3dl.ReserveItemShortcut);
+        const auto frame = sample(up | a, true, true, state, decltype(sm3dl.ReserveItemShortcut){});
         Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == (up | a) && !state.ButtonHeld &&
                     state.RemainingRefreshes == 0U,
-                "a profile without a shortcut changed the input");
+                "a disabled shortcut changed the input");
     }
 }
 

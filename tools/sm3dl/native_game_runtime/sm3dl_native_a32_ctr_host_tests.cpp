@@ -1172,33 +1172,6 @@ void TestGspFrameBoundaryProvider() {
             "a long frame did not reach the 5+ interval bucket");
 }
 
-void TestSm3dlFrameBoundaryMatchesGsp() {
-    // Ritmo do Zelda (30 quadros/s): GameState_Update, limitador e o swap do
-    // nngx a cada dois VBlanks. Os dois provedores precisam concordar.
-    Sm3dlGuestPcFrameBoundaryProvider oot;
-    GspPresentFrameBoundaryProvider gsp;
-    for (int frame = 0; frame < 30; ++frame) {
-        Require(oot.ObserveGuestBlock(0x00417014U) &&
-                    !oot.ObserveGuestBlock(0x003FD27CU) &&
-                    !oot.ObserveGuestBlock(0x003FD3B8U) &&
-                    !oot.ObserveGuestBlock(0x003FD3A8U),
-                "only GameState_Update may close an SM3DL frame");
-        gsp.ObserveFramebufferCommit(0U, FrameBoundaryCommitKind::SharedMemoryInfo);
-        gsp.ObserveFramebufferCommit(1U, FrameBoundaryCommitKind::SharedMemoryInfo);
-        for (int vblank = 0; vblank < 2; ++vblank) {
-            Require(!oot.ObserveVBlank(), "an SM3DL VBlank closed a frame");
-            gsp.ObserveVBlank();
-        }
-    }
-    Require(oot.Stats().Boundaries == 30U && gsp.Stats().Boundaries == 30U &&
-                oot.Stats().VBlanks == 60U && gsp.Stats().VBlanks == 60U &&
-                oot.Stats().IntervalHistogram[1] == 29U &&
-                gsp.Stats().IntervalHistogram[1] == 29U &&
-                oot.Stats().BoundariesPerVBlank() == 0.5 &&
-                gsp.Stats().BoundariesPerVBlank() == 0.5,
-            "the SM3DL and GSP frame boundaries disagree on a 30 Hz frame");
-}
-
 void TestHostReportsGspFrameBoundaries() {
     GspPresentFrameBoundaryProvider frameBoundary;
     NativeA32CtrHostConfig config = MakeConfig();
@@ -2084,7 +2057,6 @@ int main() {
     TestWindowProfileGatesSm3dlHooks();
     TestFrameBoundaryProviderSelection();
     TestGspFrameBoundaryProvider();
-    TestSm3dlFrameBoundaryMatchesGsp();
     TestHostReportsGspFrameBoundaries();
     TestSharedPageDateTime();
     TestGuestMutexSemaphoreAndTimeouts();

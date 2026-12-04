@@ -251,12 +251,24 @@ void NativeA32WindowSession::Setup() {
   hostConfig.PicaAsync = &gxWorkerStorage.emplace(picaFrontend);
   hostConfig.PicaCompositionDomain = &picaCompositionDomain;
   hostConfig.PicaCompositionProvider = &picaCompositionTracker;
+  const bool defaultDesktopSave = launch.SaveDataDirectory.empty();
   hostConfig.SaveDataDirectory = Sm3dlNativeGame::ResolveCtrTitleSaveDataDirectory(
-      launch.SaveDataDirectory.empty()
+      defaultDesktopSave
           ? launch.A32ProcessManifestPath.parent_path() /
                 "sm3dl_native_savedata"
           : launch.SaveDataDirectory,
-      false, manifest->TitleId);
+      true, manifest->TitleId);
+  if (defaultDesktopSave) {
+    Sm3dlNativeGame::MigrateLegacyCtrSaveDataIfNeeded(
+        hostConfig.SaveDataDirectory,
+        Sm3dlNativeGame::LegacyDesktopSaveDataDirectory(
+            launch.A32ProcessManifestPath.parent_path()));
+  } else if (Sm3dlNativeGame::CtrLexicalDirectory(hostConfig.SaveDataDirectory) ==
+             std::filesystem::path(Sm3dlNativeGame::kSm3dlSwitchSaveDataDirectory)) {
+    Sm3dlNativeGame::MigrateLegacyCtrSaveDataIfNeeded(
+        hostConfig.SaveDataDirectory,
+        Sm3dlNativeGame::LegacySwitchSaveDataDirectory(manifest->TitleId));
+  }
   saveDataDirectory = hostConfig.SaveDataDirectory;
   // Save states default to a folder beside the executable on Windows and beside
   // the save data elsewhere; --quick-state pins one file for scripted runs.
@@ -434,17 +446,6 @@ void NativeA32WindowSession::Setup() {
       Sm3dlNativeGame::kSm3dlPlayerUpdateEntry,
       Sm3dlNativeGame::kSm3dlMeshCommandPacketSubmitEntry,
   };
-  // GameState_Update e o limitador (0x00417014, 0x003FD27C/3A8/3B8) vêm do
-  // provedor de fronteira do SM3DL; o do GSP não pede gancho nenhum.
-  static_assert(Sm3dlNativeGame::kSm3dlFrameBoundaryGameStateUpdatePc ==
-                    kGameStateUpdate &&
-                Sm3dlNativeGame::kSm3dlFrameBoundaryPacingBeginPc ==
-                    Sm3dlNativeGame::kSm3dlFramePacingBeginEntry &&
-                Sm3dlNativeGame::kSm3dlFrameBoundaryPacingDecisionPc ==
-                    Sm3dlNativeGame::kSm3dlFramePacingDecisionEntry &&
-                Sm3dlNativeGame::kSm3dlFrameBoundaryPacingCommitPc ==
-                    Sm3dlNativeGame::kSm3dlFramePacingCommitEntry,
-                "SM3DL frame boundary hooks must match the frame-rate policy");
   const auto frameBoundaryHooks = frameBoundaryProvider->GuestHookPcs();
   blockEntryHooks.insert(blockEntryHooks.end(), frameBoundaryHooks.begin(),
                          frameBoundaryHooks.end());

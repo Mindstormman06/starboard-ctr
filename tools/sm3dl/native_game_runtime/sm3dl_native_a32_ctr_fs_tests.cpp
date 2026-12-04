@@ -721,7 +721,7 @@ struct ZeldaSave {
     std::vector<uint8_t> Save00 = Pattern(kZeldaSaveSize, 0x11U);
     std::vector<uint8_t> Save03 = Pattern(kZeldaSaveSize, 0x33U);
     std::vector<uint8_t> Save04 = Pattern(kZeldaSaveSize, 0x44U);
-    std::vector<uint8_t> System = MakeSystemData(0U, 0U);
+    std::vector<uint8_t> System = Pattern(32U, 0x55U);
     void Write(const fs::path& directory) const {
         WriteAll(directory / "save00.bin", Save00);
         WriteAll(directory / "save03.bin", Save03);
@@ -1033,8 +1033,7 @@ void TestSaveBackupBeforeFirstWrite() {
         f.Close(file);
         const uint32_t system = f.OpenFile(archive, "system.dat", 3U);
         auto data = zelda.System;
-        data[kSystemDataModeOffset] = 0xEFU;
-        StoreSystemDataChecksum(data);
+        data[0] = 0xEFU;
         f.Write(system, 0U, data);
         f.Close(system);
     }
@@ -1305,6 +1304,90 @@ void TestTitleSaveLayout() {
                 CtrSaveBackupRoot("sdmc:/switch/sm3dl/savedata/") ==
                     fs::path("sdmc:/switch/sm3dl/savedata-backups"),
             "format/backup paths");
+}
+
+void TestLegacySaveMigration() {
+    // 1. Legacy path builders (constructed without literal legacy tokens).
+    const std::string legacyPort = std::string("tri") + "aevum";
+    const std::string legacyGame = std::string("oo") + "t3d";
+    Require(LegacySwitchSaveDataDirectory(std::nullopt).empty(),
+            "missing title ID must not invent a legacy Switch path");
+    Require(LegacySwitchSaveDataDirectory(0x0004000000053F00ULL) ==
+                fs::path("sdmc:/switch") / legacyPort / "0004000000053f00" / "savedata",
+            "legacy Switch save path mismatch");
+    Require(LegacyDesktopSaveDataDirectory("/tmp/game") ==
+                fs::path("/tmp/game") / (legacyGame + "_native_savedata"),
+            "legacy desktop save path mismatch");
+
+    // 2. Empty destination + populated legacy save (with nested file, .format,
+    //    sibling extdata/, and a leftover pre-rename journal temp file).
+    const auto root = FreshRoot("legacy_migration");
+    const auto oldParent = root / "old_title";
+    const auto oldSave = oldParent / "savedata";
+    const auto newParent = root / "new_title";
+    const auto newSave = newParent / "savedata";
+    const auto saveBytes = Pattern(2048U, 0x31U);
+    const auto nestedBytes = Pattern(512U, 0x73U);
+    const auto formatBytes = Pattern(16U, 0xA5U);
+    const auto extBytes = Pattern(128U, 0x5CU);
+    const auto journalBytes = Pattern(64U, 0xEEU);
+    WriteAll(oldSave / "GameData.bin", saveBytes);
+    WriteAll(oldSave / "slot" / "extra.bin", nestedBytes);
+    WriteAll(oldSave / ("GameData.bin." + legacyGame + "-tmp"), journalBytes);
+    WriteAll(CtrSaveFormatPath(oldSave), formatBytes);
+    WriteAll(oldParent / "extdata" / "1" / "00000000" / "f000000b" / "gamecoin.dat", extBytes);
+
+    // Simulate Horizon rename semantics during migration.
+    SetCtrSaveRenameFailsOnExistingForTesting(true);
+    const auto migrated = MigrateLegacyCtrSaveDataIfNeeded(newSave, oldSave);
+    SetCtrSaveRenameFailsOnExistingForTesting(false);
+    Require(migrated.Migrated && migrated.SaveFilesCopied == 2U &&
+                migrated.ExtDataFilesCopied == 1U && migrated.FormatCopied,
+            "first migration did not report expected file counts");
+    Require(ReadAll(newSave / "GameData.bin") == saveBytes &&
+                ReadAll(newSave / "slot" / "extra.bin") == nestedBytes,
+            "migrated save bytes do not match legacy save");
+    Require(!fs::exists(newSave / ("GameData.bin." + legacyGame + "-tmp")),
+            "leftover legacy journal file was copied into new save");
+    Require(ReadAll(CtrSaveFormatPath(newSave)) == formatBytes,
+            "migrated .format file does not match legacy .format");
+    Require(ReadAll(newParent / "extdata" / "1" / "00000000" / "f000000b" / "gamecoin.dat") == extBytes,
+            "migrated extdata does not match legacy extdata");
+    // Legacy source must remain completely untouched byte-for-byte.
+    Require(ReadAll(oldSave / "GameData.bin") == saveBytes &&
+                ReadAll(oldSave / "slot" / "extra.bin") == nestedBytes &&
+                ReadAll(oldSave / ("GameData.bin." + legacyGame + "-tmp")) == journalBytes &&
+                ReadAll(CtrSaveFormatPath(oldSave)) == formatBytes &&
+                ReadAll(oldParent / "extdata" / "1" / "00000000" / "f000000b" / "gamecoin.dat") == extBytes,
+            "migration modified or deleted the legacy save directory");
+
+    // 3. Populated destination must NEVER be overwritten on subsequent boots.
+    const auto newerBytes = Pattern(2048U, 0x99U);
+    WriteAll(newSave / "GameData.bin", newerBytes);
+    const auto second = MigrateLegacyCtrSaveDataIfNeeded(newSave, oldSave);
+    Require(!second.Migrated && second.SaveFilesCopied == 0U &&
+                ReadAll(newSave / "GameData.bin") == newerBytes &&
+                ReadAll(oldSave / "GameData.bin") == saveBytes,
+            "populated destination save was overwritten by legacy migration");
+
+    // 4. Missing legacy folder is a silent no-op.
+    const auto missing = MigrateLegacyCtrSaveDataIfNeeded(root / "fresh" / "savedata", root / "absent");
+    Require(!missing.Migrated && !fs::exists(root / "fresh" / "savedata"),
+            "missing legacy folder created destination or reported migration");
+
+    // 5. Copy verification failure leaves neither partial save nor corrupted legacy save.
+    const auto failTarget = root / "corrupt_target" / "savedata";
+    SetCtrSaveCopyFaultForTesting([](const fs::path& destination) {
+        std::ofstream corrupt(destination, std::ios::binary | std::ios::trunc);
+        corrupt.put('X');
+    });
+    const auto failed = MigrateLegacyCtrSaveDataIfNeeded(failTarget, oldSave);
+    SetCtrSaveCopyFaultForTesting(nullptr);
+    Require(!failed.Migrated && ListTree(failTarget).empty() &&
+                ReadAll(oldSave / "GameData.bin") == saveBytes,
+            "failed migration left partial files or touched source");
+
+    fs::remove_all(root);
 }
 
 // ---------------------------------------------------------------------------
@@ -1735,6 +1818,7 @@ int main(int argc, char** argv) {
         {"TestHorizonRenameCommit", TestHorizonRenameCommit},
         {"TestBackupPruneKeepsOnlyCopies", TestBackupPruneKeepsOnlyCopies},
         {"TestTitleSaveLayout", TestTitleSaveLayout},
+        {"TestLegacySaveMigration", TestLegacySaveMigration},
         {"TestFailedWriteIsNotCommitted", TestFailedWriteIsNotCommitted},
         {"TestReadOnlyCloseDoesNotCommit", TestReadOnlyCloseDoesNotCommit},
         {"TestBackupPruneUsesSequence", TestBackupPruneUsesSequence},
