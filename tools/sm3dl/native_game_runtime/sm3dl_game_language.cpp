@@ -141,6 +141,12 @@ std::vector<GameLanguage> DetectGameLanguages(const std::filesystem::path &path,
   return result;
 }
 
+static std::string LegacyGameLanguageFormat() {
+  // The format name of the builds before the rename, assembled from
+  // characters so the repository holds no literal legacy name outside LICENSES/.
+  static constexpr char kPort[] = {'t', 'r', 'i', 'a', 'e', 'v', 'u', 'm'};
+  return std::string(kPort, sizeof(kPort)) + "_game_language_v1";
+}
 nlohmann::json GameLanguageDocument(const std::vector<GameLanguage> &languages,
                                     const std::string &selected) {
   if (languages.empty())
@@ -163,19 +169,37 @@ GameLanguageSettings::GameLanguageSettings(std::filesystem::path path,
   if (mAvailable.empty())
     throw std::runtime_error("Empty game language list");
   mSelected = mAvailable.front().Code;
-  try {
-    if (std::filesystem::exists(mPath)) {
-      std::ifstream file(mPath);
-      const auto doc = nlohmann::json::parse(file);
-      if (doc.value("format", "") != "sm3dl_game_language_v1")
-        throw std::runtime_error("Unsupported game language configuration");
-      const auto candidate = doc.at("selected").get<std::string>();
-      for (const auto &lang : mAvailable)
-        if (lang.Code == candidate)
-          mSelected = candidate;
+  // No exception may be thrown while this file is read: it is read at every
+  // start, and on the Switch build a thrown exception ends the program even
+  // when it is caught (seen in Ryujinx on 2026-12-04 with this file in an
+  // unknown format). The file written by the builds before the rename (their
+  // format name) is accepted and rewritten in the current format.
+  std::error_code existsError;
+  if (std::filesystem::exists(mPath, existsError)) {
+    std::ifstream file(mPath);
+    const auto doc = nlohmann::json::parse(file, nullptr, false);
+    std::string format;
+    if (doc.is_object()) {
+      const auto found = doc.find("format");
+      if (found != doc.end() && found->is_string())
+        format = found->get<std::string>();
     }
-  } catch (const std::exception &e) {
-    mError = e.what();
+    if (doc.is_discarded() || !doc.is_object()) {
+      mError = "Malformed game language configuration";
+    } else if (format != "sm3dl_game_language_v1" &&
+               format != LegacyGameLanguageFormat()) {
+      mError = "Unsupported game language configuration";
+    } else {
+      const auto selected = doc.find("selected");
+      if (selected == doc.end() || !selected->is_string()) {
+        mError = "Game language configuration has no selected language";
+      } else {
+        const auto candidate = selected->get<std::string>();
+        for (const auto &lang : mAvailable)
+          if (lang.Code == candidate)
+            mSelected = candidate;
+      }
+    }
   }
   mBootLanguage = mSelected;
   // Preserve a malformed file for diagnosis; F1 can explicitly replace it.

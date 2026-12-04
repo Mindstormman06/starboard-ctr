@@ -60,6 +60,7 @@ NEIGHBOURS=(
   sm3dl_native_pica_gx_worker_tests
   sm3dl_native_a32_ctr_host_tests
   sm3dl_native_a32_ctr_fs_tests
+  sm3dl_game_language_tests
   sm3dl_native_pica_deferred_plan_tests
   sm3dl_native_offload_tests
   sm3dl_native_pica_vulkan_bridge_tests

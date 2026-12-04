@@ -292,6 +292,20 @@ target_include_directories(sm3dl_native_render_command_stream_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/three_ds_recomp/include)
 sm3dl_target_defaults(sm3dl_native_render_command_stream_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
+# The game language file (sm3dl_game_language.h): reading it never throws (a
+# thrown exception ends the Switch build) and the file of the builds before the
+# rename is accepted.
+add_executable(sm3dl_game_language_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_game_language_tests.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_game_language.cpp
+    runtime/three_ds_recomp/src/ship/config/ConfigPersistence.cpp
+)
+target_compile_features(sm3dl_game_language_tests PRIVATE cxx_std_20)
+target_include_directories(sm3dl_game_language_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/three_ds_recomp/include)
+target_link_libraries(sm3dl_game_language_tests PRIVATE nlohmann_json::nlohmann_json)
+sm3dl_target_defaults(sm3dl_game_language_tests NO_WARNING_OVERRIDE FOLDER Tests)
+
 # Lost wakeup / deadlock stress of the render command stream (run under TSan).
 add_executable(sm3dl_native_render_command_stream_stress_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_render_command_stream_stress_tests.cpp
