@@ -1258,9 +1258,18 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     const std::span<const std::array<std::array<float, 4>, 16>> gatheredSpan(mMeasureGathered);
     // A draw parked far outside the view (the title's layout panes): taken
     // from samples and not kept in the memo (the samples do not read every
-    // uniform row the other vertices would). Restricted to TriangleList: strip
-    // and fan topologies can put visible triangles between sampled vertices.
-    if (!cornersOnly && state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList &&
+    // uniform row the other vertices would). Allowed for TriangleList and for
+    // topology 3 (GeometryShader) when no geometry shader is enabled: all three
+    // backends (gfx_deko3d_pica_pipeline.h, gfx_opengl_pica.cpp,
+    // gfx_vulkan_pica_internal.h) assemble topology 3 as independent TRIANGLES
+    // and BuildSm3dlPicaVulkanDrawPlan rejects GeometryShaderEnabled == true.
+    // Strip and fan topologies stay excluded because vertices between samples
+    // can form visible triangles.
+    const bool farSampleableTopology =
+        state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList ||
+        (state.Topology == Sm3dlPicaPrimitiveTopology::GeometryShader &&
+         !state.ShaderInterface.GeometryShaderEnabled);
+    if (!cornersOnly && farSampleableTopology &&
         input.VertexCount > kFarSampleStride * 2U) {
         const NdcBounds far = MeasureNdcUncached(draw, state, false, nullptr, nullptr, true, gatheredSpan);
         if (far.FarOutside) return far;
@@ -1363,14 +1372,20 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
         if (std::fabs(w - 1.0F) > 1.0e-4F) perspective = true;
         return std::array<float, 2>{clip[position.Component[0]] / w, clip[position.Component[1]] / w};
     };
-    // A large orthographic TriangleList draw whose sample vertices all lie far
-    // beyond the same side of the view is taken as wholly there
-    // (NdcBounds::FarOutside). Not for strips/fans, perspective draws (where a
+    // A large orthographic independent-triangle draw (TriangleList, or topology
+    // 3 with GeometryShaderEnabled == false, which all backends assemble as
+    // independent TRIANGLES) whose sample vertices all lie far beyond the same
+    // side of the view is taken as wholly there (NdcBounds::FarOutside). Not
+    // for strips/fans, active geometry shaders, perspective draws (where a
     // vertex near w = 0+ projects far out while its triangle crosses the view),
     // the memo, corner tests or point lists. Non-multiples of 6 step by 3 so no
     // odd triangle is skipped.
+    const bool farSampleableTopology =
+        state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList ||
+        (state.Topology == Sm3dlPicaPrimitiveTopology::GeometryShader &&
+         !state.ShaderInterface.GeometryShaderEnabled);
     if ((farProbeOnly || input.VertexCount > kFarSampleMinimumVertices) &&
-        state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList && !cornersOnly &&
+        farSampleableTopology && !cornersOnly &&
         uniformReads == nullptr && points == nullptr && FarSamplingEnabled()) {
         const uint32_t stride = (input.VertexCount % kFarSampleStride == 0U) ? kFarSampleStride : 3U;
         NdcBounds sampled;

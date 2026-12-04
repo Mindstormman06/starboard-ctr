@@ -1171,6 +1171,87 @@ void TestFarOutsideUpperDraws() {
         Require(composer.FarSampledDraws() == before,
                 "a 15-vertex TriangleList with an in-view odd triangle (3..5) was taken as far outside");
     }
+
+    // B09: Topology 3 (GeometryShader) with GeometryShaderEnabled == false
+    // (register 0x229 != 2) is assembled as independent TRIANGLES by every
+    // backend, so title layout panes parked far outside must take the fast path
+    // (both 72-vertex and non-6-multiple 75-vertex draws, and memo-miss 36-vertex
+    // draws), while an in-view pane or an active geometry shader (0x229 == 2)
+    // must still measure in full.
+    {
+        const auto feedSingleUpper = [&](const Sm3dlPicaDrawPacket& upperDraw, unsigned frame) {
+            stream.Fill();
+            stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+            stream.Draw(upperDraw);
+            stream.Interrupt();
+            stream.Transfer(kColorOffset, kLeftFramebufferOffsets[frame & 1U], kUpperTransferSize);
+            stream.Fill();
+            for (const uint32_t sprite : kMenuSprites) stream.Draw(MakeDraw(sprite, Pass::Lower));
+            stream.Interrupt();
+            stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+            (void)fixture.Queue->TakePendingBatch();
+        };
+
+        for (const uint32_t count : {72U, 69U, 36U}) {
+            Sm3dlPicaDrawPacket gsTopo = MakeDraw(Far0, Pass::Upper);
+            gsTopo.Registers[0x228] = count;
+            gsTopo.Registers[0x25E] = 3U << 8U; // GeometryShader topology
+            gsTopo.Registers[0x229] = 0U;       // GeometryShaderEnabled == false
+            const uint64_t before = composer.FarSampledDraws();
+            feedSingleUpper(gsTopo, count & 1U);
+            Require(composer.FarSampledDraws() == before + 1U,
+                    "a far-outside topology-3 draw without a geometry shader did not take the fast path");
+        }
+
+        // Indexed 75-vertex (non-6-multiple) topology-3 draw far outside -> fast path.
+        {
+            constexpr uint32_t kIndexOffset = kTextureOffset + 512U;
+            std::array<uint16_t, 75> indices{};
+            for (size_t i = 0; i < indices.size(); ++i) {
+                indices[i] = static_cast<uint16_t>(Far0 * 6U + (i % 6U));
+            }
+            Require(fixture.Memory.WriteBytes(
+                        kGuestBase + kIndexOffset,
+                        {reinterpret_cast<const uint8_t*>(indices.data()), indices.size() * sizeof(uint16_t)}),
+                    "cannot write 75-vertex topology-3 index buffer");
+            Sm3dlPicaDrawPacket gs75 = MakeDraw(Far0, Pass::Upper);
+            gs75.Indexed = true;
+            gs75.Registers[0x227] = 0x80000000U | kIndexOffset;
+            gs75.Registers[0x228] = 75U;
+            gs75.Registers[0x22A] = 0U;
+            gs75.Registers[0x25E] = 3U << 8U;
+            gs75.Registers[0x229] = 0U;
+            const uint64_t before = composer.FarSampledDraws();
+            feedSingleUpper(gs75, 0U);
+            Require(composer.FarSampledDraws() == before + 1U,
+                    "an indexed 75-vertex far-outside topology-3 draw did not take the fast path");
+        }
+
+        // Topology 3 with one pane in view: must fall back to full measuring.
+        {
+            Sm3dlPicaDrawPacket gsInView = MakeDraw(Far0, Pass::Upper);
+            gsInView.Registers[0x228] = 72U;
+            gsInView.Registers[0x25E] = 3U << 8U;
+            gsInView.Registers[0x229] = 0U;
+            gsInView.VertexShader.FloatUniforms[kSpriteUniformBase + Far3] = {100.0F, 60.0F, 80.0F, 40.0F};
+            const uint64_t before = composer.FarSampledDraws();
+            feedSingleUpper(gsInView, 0U);
+            Require(composer.FarSampledDraws() == before,
+                    "a topology-3 draw with an in-view pane was taken as far outside");
+        }
+
+        // Topology 3 with GeometryShaderEnabled == true (0x229 == 2): must fall back.
+        {
+            Sm3dlPicaDrawPacket gsActive = MakeDraw(Far0, Pass::Upper);
+            gsActive.Registers[0x228] = 72U;
+            gsActive.Registers[0x25E] = 3U << 8U;
+            gsActive.Registers[0x229] = 2U; // GeometryShaderEnabled == true
+            const uint64_t before = composer.FarSampledDraws();
+            feedSingleUpper(gsActive, 1U);
+            Require(composer.FarSampledDraws() == before,
+                    "a draw with GeometryShaderEnabled == true took the far-outside sample shortcut");
+        }
+    }
 }
 
 // The upper screen's PAUSE title: moved up by the pause scene's rule once the
