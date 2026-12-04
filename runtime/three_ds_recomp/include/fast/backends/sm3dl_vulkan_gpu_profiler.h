@@ -1,9 +1,9 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/backends/oot3d_vulkan_diagnostics.h"
-#include "fast/oot3d/gpu_profile_plan.h"
+#include "fast/backends/sm3dl_vulkan_diagnostics.h"
+#include "fast/sm3dl/gpu_profile_plan.h"
 
 #include <vulkan/vulkan.h>
 
@@ -18,7 +18,7 @@
 namespace Fast {
 
 // Owns timestamp resources; the renderer only announces lifecycle boundaries.
-class Oot3dVulkanGpuProfiler {
+class Sm3dlVulkanGpuProfiler {
   public:
     static constexpr uint32_t kFramesInFlight = 2;
 
@@ -26,16 +26,16 @@ class Oot3dVulkanGpuProfiler {
                     uint32_t queueFamily, bool enabled);
     void Shutdown();
 
-    std::optional<Oot3dVulkanGpuTimings> BeginFrame(
+    std::optional<Sm3dlVulkanGpuTimings> BeginFrame(
         uint32_t slot, uint64_t frameIndex, VkCommandBuffer commandBuffer);
     void EndFrame(uint32_t slot, VkCommandBuffer);
 
-    void BeginScope(uint32_t slot, Oot3d::GpuProfileScope scope,
+    void BeginScope(uint32_t slot, Sm3dl::GpuProfileScope scope,
                     VkCommandBuffer commandBuffer);
-    void EndScope(uint32_t slot, Oot3d::GpuProfileScope scope,
+    void EndScope(uint32_t slot, Sm3dl::GpuProfileScope scope,
                   VkCommandBuffer commandBuffer);
 
-    // Developer timeline (TRIAEVUM_GPU_TIMELINE=1): a labelled timestamp;
+    // Developer timeline (SM3DL_GPU_TIMELINE=1): a labelled timestamp;
     // the label owns the GPU time until the frame's next mark. `label` must
     // be a string literal. Inert unless the timeline is enabled.
     void Mark(uint32_t slot, const char* label, VkCommandBuffer commandBuffer);
@@ -55,7 +55,7 @@ class Oot3dVulkanGpuProfiler {
     };
 
     struct FrameState {
-        Oot3d::GpuProfileFramePlan Plan;
+        Sm3dl::GpuProfileFramePlan Plan;
         bool Pending = false;
         std::vector<TimelineMark> TimelineLabels;
     };
@@ -71,12 +71,12 @@ class Oot3dVulkanGpuProfiler {
     void ReportTimeline();
 
     [[nodiscard]] uint32_t Query(
-        uint32_t slot, Oot3d::GpuProfileScope scope,
+        uint32_t slot, Sm3dl::GpuProfileScope scope,
         bool end) const;
     [[nodiscard]] std::optional<double> ReadMilliseconds(
-        uint32_t slot, Oot3d::GpuProfileScope scope) const;
+        uint32_t slot, Sm3dl::GpuProfileScope scope) const;
 
-    // Developer trace (TRIAEVUM_GPU_GAP_TRACE=1): the GPU's busy time per
+    // Developer trace (SM3DL_GPU_GAP_TRACE=1): the GPU's busy time per
     // frame and its idle time between consecutive frames.
     void TraceFrameGap(uint32_t slot);
 

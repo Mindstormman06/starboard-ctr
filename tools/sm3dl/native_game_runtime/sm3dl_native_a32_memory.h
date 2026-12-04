@@ -1,7 +1,7 @@
 #pragma once
 
 #include "recomp/a32_runtime.h"
-#include "oot3d_guest_fp_environment.h"
+#include "sm3dl_guest_fp_environment.h"
 
 #include <algorithm>
 #include <array>
@@ -27,24 +27,24 @@
 // forced inline: its unit-growth limits otherwise leave nearly every
 // generated access as an out-of-line call. Other compilers keep their own
 // inlining decisions (measured separately on Windows).
-#ifndef OOT3D_AOT_HOT
+#ifndef SM3DL_AOT_HOT
 #if defined(__GNUC__) && !defined(__clang__)
-#define OOT3D_AOT_HOT inline __attribute__((always_inline))
-#define OOT3D_AOT_COLD __attribute__((noinline, cold))
+#define SM3DL_AOT_HOT inline __attribute__((always_inline))
+#define SM3DL_AOT_COLD __attribute__((noinline, cold))
 #else
-#define OOT3D_AOT_HOT inline
-#define OOT3D_AOT_COLD
+#define SM3DL_AOT_HOT inline
+#define SM3DL_AOT_COLD
 #endif
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Typed guest accesses and type-based alias analysis (GCC).
 //
 // A guest store written as std::memcpy into uint8_t* is an access of the
 // "any type" alias set: GCC must assume it may modify every object, so after
 // each inlined guest store it reloads the guest registers it had in host
-// registers (Oot3dAotArchitecturalState::R, the lazy flags), the block
+// registers (Sm3dlAotArchitecturalState::R, the lazy flags), the block
 // budget, the memory object pointer, the page-table group pointers and the
 // generation counter. A guest load written as std::memcpy is a read of the
 // same set, so every pending store to that state has to be completed before
@@ -68,10 +68,10 @@ namespace Oot3dNativeGame {
 // std::memcpy, character types or std::byte, never through other typed
 // lvalues (a uint32_t* or float* into guest memory, for example), which GCC
 // would consider unrelated to the cell. Calls that are not inlined are
-// unaffected. Other compilers, or OOT3D_GUEST_ACCESS_MEMCPY, use
+// unaffected. Other compilers, or SM3DL_GUEST_ACCESS_MEMCPY, use
 // std::memcpy for every access.
-#if defined(__GNUC__) && !defined(__clang__) && !defined(OOT3D_GUEST_ACCESS_MEMCPY)
-#define OOT3D_GUEST_ACCESS_CELL 1
+#if defined(__GNUC__) && !defined(__clang__) && !defined(SM3DL_GUEST_ACCESS_MEMCPY)
+#define SM3DL_GUEST_ACCESS_CELL 1
 enum class GuestCell8 : uint8_t {};
 enum class GuestCell16 : uint16_t {};
 enum class GuestCell32 : uint32_t {};
@@ -88,10 +88,10 @@ static_assert(sizeof(GuestCell) == 8U && alignof(GuestCell) == 1U);
 // Stores `value` (little endian, any alignment) at `destination`: the same
 // bytes as std::memcpy(destination, &value, sizeof(T)).
 template <typename T>
-OOT3D_AOT_HOT void StoreGuestValue(uint8_t* destination, T value) noexcept {
+SM3DL_AOT_HOT void StoreGuestValue(uint8_t* destination, T value) noexcept {
     static_assert(std::is_integral_v<T> && std::is_unsigned_v<T>);
     static_assert(std::endian::native == std::endian::little);
-#if defined(OOT3D_GUEST_ACCESS_CELL)
+#if defined(SM3DL_GUEST_ACCESS_CELL)
     auto* cell = reinterpret_cast<GuestCell*>(destination);
     if constexpr (sizeof(T) == 1U) {
         cell->U8 = static_cast<GuestCell8>(value);
@@ -111,10 +111,10 @@ OOT3D_AOT_HOT void StoreGuestValue(uint8_t* destination, T value) noexcept {
 // Loads a T (little endian, any alignment) from `source`: the same value as
 // std::memcpy(&value, source, sizeof(T)).
 template <typename T>
-OOT3D_AOT_HOT T LoadGuestValue(const uint8_t* source) noexcept {
+SM3DL_AOT_HOT T LoadGuestValue(const uint8_t* source) noexcept {
     static_assert(std::is_integral_v<T> && std::is_unsigned_v<T>);
     static_assert(std::endian::native == std::endian::little);
-#if defined(OOT3D_GUEST_ACCESS_CELL)
+#if defined(SM3DL_GUEST_ACCESS_CELL)
     const auto* cell = reinterpret_cast<const GuestCell*>(source);
     if constexpr (sizeof(T) == 1U) {
         return static_cast<T>(cell->U8);
@@ -142,7 +142,7 @@ struct NativeA32MemoryRegionConfig {
     std::span<const uint8_t> InitialBytes;
 };
 
-class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
+class NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
   public:
     NativeA32Memory() = default;
     NativeA32Memory(const NativeA32Memory& other);
@@ -242,7 +242,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
         mWatchSuppressed = suppressed;
     }
     // True when the inline read table (mFlatRead) agrees with the page
-    // table for every page. For tests and TRIAEVUM_VERIFY_FLAT_READ.
+    // table for every page. For tests and SM3DL_VERIFY_FLAT_READ.
     [[nodiscard]] bool FlatReadTableConsistent() const noexcept;
     uint64_t ContentFingerprint() const;
     uint64_t StateFingerprint() const;
@@ -294,7 +294,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
     // the slow path and the span helpers), so the inline paths need no flag
     // test and a traced access still reaches the exact traced body.
     template <typename T>
-    OOT3D_AOT_HOT bool ReadFast(uint32_t address, T* value,
+    SM3DL_AOT_HOT bool ReadFast(uint32_t address, T* value,
                                 uint32_t* faultAddress = nullptr) const noexcept {
         static_assert(std::is_integral_v<T> && std::is_unsigned_v<T>);
         static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ||
@@ -314,7 +314,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
     }
 
     template <typename T>
-    OOT3D_AOT_HOT bool WriteFast(uint32_t address, T value,
+    SM3DL_AOT_HOT bool WriteFast(uint32_t address, T value,
                                  uint32_t* faultAddress = nullptr) noexcept {
         static_assert(std::is_integral_v<T> && std::is_unsigned_v<T>);
         static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ||
@@ -345,7 +345,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
     // page stamped with the generation of the last word. False means nothing
     // was read or written; the caller then uses the per-word path, which keeps
     // the exact fault order and partial-write behavior.
-    OOT3D_AOT_HOT bool ReadWordsFast(uint32_t address, uint32_t* values,
+    SM3DL_AOT_HOT bool ReadWordsFast(uint32_t address, uint32_t* values,
                                      uint32_t count) const noexcept {
         const size_t offset = address & PageMask;
         const size_t bytes = size_t{count} * 4U;
@@ -364,7 +364,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
         return true;
     }
 
-    OOT3D_AOT_HOT bool WriteWordsFast(uint32_t address, const uint32_t* values,
+    SM3DL_AOT_HOT bool WriteWordsFast(uint32_t address, const uint32_t* values,
                                       uint32_t count) noexcept {
         const size_t offset = address & PageMask;
         const size_t bytes = size_t{count} * 4U;
@@ -398,7 +398,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
     // Complete original typed-access bodies, reached only when the inline
     // fast path declines.
     template <typename T>
-    OOT3D_AOT_COLD bool ReadFastSlow(uint32_t address, T* value,
+    SM3DL_AOT_COLD bool ReadFastSlow(uint32_t address, T* value,
                                      uint32_t* faultAddress) const noexcept {
         static_assert(std::is_integral_v<T> && std::is_unsigned_v<T>);
         static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ||
@@ -433,7 +433,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
         }
         // Device and service handlers run under the host FPCR; the guest's
         // FPCR and accumulated FPSR flags are restored afterwards.
-        const Oot3dNativeGame::Oot3dGuestFpSlowPathScope hostFp;
+        const Sm3dlNativeGame::Sm3dlGuestFpSlowPathScope hostFp;
         uint64_t decoded = 0;
         if (!ReadSized(address, static_cast<uint8_t>(sizeof(T)), &decoded,
                        faultAddress)) {
@@ -444,7 +444,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
     }
 
     template <typename T>
-    OOT3D_AOT_COLD bool WriteFastSlow(uint32_t address, T value,
+    SM3DL_AOT_COLD bool WriteFastSlow(uint32_t address, T value,
                                       uint32_t* faultAddress) noexcept {
         static_assert(std::is_integral_v<T> && std::is_unsigned_v<T>);
         static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 ||
@@ -468,7 +468,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
                 return true;
             }
         }
-        const Oot3dNativeGame::Oot3dGuestFpSlowPathScope hostFp;
+        const Sm3dlNativeGame::Sm3dlGuestFpSlowPathScope hostFp;
         return WriteSized(address, static_cast<uint8_t>(sizeof(T)), value,
                           faultAddress);
     }
@@ -522,7 +522,7 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
                  uint32_t* faultAddress) override;
     bool LoadExclusive(uint32_t address, uint8_t size, uint64_t* value,
                        uint64_t* token, uint32_t* faultAddress) override;
-    oot3d::recomp::a32::ExclusiveStoreResult StoreExclusive(
+    sm3dl::recomp::a32::ExclusiveStoreResult StoreExclusive(
         uint32_t address, uint8_t size, uint64_t value, uint64_t token,
         uint32_t* faultAddress) override;
     bool AtomicSwap(uint32_t address, uint8_t size, uint32_t replacement,
@@ -737,4 +737,4 @@ class NativeA32Memory final : public oot3d::recomp::a32::MemoryBus {
     void ReleaseDeferredPageTraps() const;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

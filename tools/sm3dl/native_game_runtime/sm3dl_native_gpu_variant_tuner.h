@@ -40,7 +40,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class GpuVariantTuner {
   public:
@@ -251,4 +251,4 @@ class GpuVariantTuner {
     double mLastMeanB = 0.0;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_geometry_registry.h"
+#include "fast/sm3dl/pica_geometry_registry.h"
 
 #include <gtest/gtest.h>
 
@@ -6,27 +6,27 @@
 
 namespace {
 
-Fast::Oot3d::PicaGeometryRequest BuildRequest(uint64_t identity, uint64_t version, std::span<const uint8_t> indices,
-                                              std::span<const Fast::Oot3d::PicaNriSourceVertexStream> streams,
-                                              std::span<const Fast::Oot3d::PicaNriSourceVertexAttribute> attributes) {
+Fast::Sm3dl::PicaGeometryRequest BuildRequest(uint64_t identity, uint64_t version, std::span<const uint8_t> indices,
+                                              std::span<const Fast::Sm3dl::PicaNriSourceVertexStream> streams,
+                                              std::span<const Fast::Sm3dl::PicaNriSourceVertexAttribute> attributes) {
     return {
         identity, version, true, 7U, streams, attributes, indices, true, false, 3U, true,
     };
 }
 
-TEST(Oot3dPicaGeometryRegistry, ReusesPackedPayloadAndExpandsEightBitIndicesOnce) {
+TEST(Sm3dlPicaGeometryRegistry, ReusesPackedPayloadAndExpandsEightBitIndicesOnce) {
     const std::array<float, 9> vertexValues{ 0.0F, 1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 6.0F, 7.0F, 8.0F };
     const auto vertexBytes =
         std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(vertexValues.data()), sizeof(vertexValues));
     const std::array<uint8_t, 3> indices{ 0U, 2U, 1U };
-    const std::array<Fast::Oot3d::PicaNriSourceVertexStream, 1> streams{ {
+    const std::array<Fast::Sm3dl::PicaNriSourceVertexStream, 1> streams{ {
         { { 0U, 3U * sizeof(float), false }, vertexBytes },
     } };
-    const std::array<Fast::Oot3d::PicaNriSourceVertexAttribute, 1> attributes{ {
-        { 0U, 0U, Fast::Oot3d::PicaNriVertexScalar::Float, 3U, 0U },
+    const std::array<Fast::Sm3dl::PicaNriSourceVertexAttribute, 1> attributes{ {
+        { 0U, 0U, Fast::Sm3dl::PicaNriVertexScalar::Float, 3U, 0U },
     } };
 
-    Fast::Oot3d::PicaGeometryRegistry registry;
+    Fast::Sm3dl::PicaGeometryRegistry registry;
     const auto request = BuildRequest(31U, 41U, indices, streams, attributes);
     const auto first = registry.Resolve(request);
     ASSERT_NE(first.Geometry, nullptr);
@@ -49,19 +49,19 @@ TEST(Oot3dPicaGeometryRegistry, ReusesPackedPayloadAndExpandsEightBitIndicesOnce
     EXPECT_EQ(stats.Entries, 1U);
 }
 
-TEST(Oot3dPicaGeometryRegistry, ContentVersionUpdatesInPlaceAndCapacityEvictsByIdentity) {
+TEST(Sm3dlPicaGeometryRegistry, ContentVersionUpdatesInPlaceAndCapacityEvictsByIdentity) {
     const std::array<float, 3> vertexValues{ 0.0F, 1.0F, 2.0F };
     const auto vertexBytes =
         std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(vertexValues.data()), sizeof(vertexValues));
     const std::array<uint8_t, 1> indices{ 0U };
-    const std::array<Fast::Oot3d::PicaNriSourceVertexStream, 1> streams{ {
+    const std::array<Fast::Sm3dl::PicaNriSourceVertexStream, 1> streams{ {
         { { 0U, 3U * sizeof(float), false }, vertexBytes },
     } };
-    const std::array<Fast::Oot3d::PicaNriSourceVertexAttribute, 1> attributes{ {
-        { 0U, 0U, Fast::Oot3d::PicaNriVertexScalar::Float, 3U, 0U },
+    const std::array<Fast::Sm3dl::PicaNriSourceVertexAttribute, 1> attributes{ {
+        { 0U, 0U, Fast::Sm3dl::PicaNriVertexScalar::Float, 3U, 0U },
     } };
 
-    Fast::Oot3d::PicaGeometryRegistry registry(1U);
+    Fast::Sm3dl::PicaGeometryRegistry registry(1U);
     auto request = BuildRequest(3U, 5U, indices, streams, attributes);
     ASSERT_NE(registry.Resolve(request).Geometry, nullptr);
     request.ContentVersion = 6U;
@@ -82,19 +82,19 @@ TEST(Oot3dPicaGeometryRegistry, ContentVersionUpdatesInPlaceAndCapacityEvictsByI
     EXPECT_EQ(registry.Stats().Entries, 1U);
 }
 
-TEST(Oot3dPicaGeometryRegistry, TouchHitUpdatesStatsAndLruRetention) {
+TEST(Sm3dlPicaGeometryRegistry, TouchHitUpdatesStatsAndLruRetention) {
     const std::array<float, 3> vertexValues{ 0.0F, 1.0F, 2.0F };
     const auto vertexBytes =
         std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(vertexValues.data()), sizeof(vertexValues));
     const std::array<uint8_t, 1> indices{ 0U };
-    const std::array<Fast::Oot3d::PicaNriSourceVertexStream, 1> streams{ {
+    const std::array<Fast::Sm3dl::PicaNriSourceVertexStream, 1> streams{ {
         { { 0U, 3U * sizeof(float), false }, vertexBytes },
     } };
-    const std::array<Fast::Oot3d::PicaNriSourceVertexAttribute, 1> attributes{ {
-        { 0U, 0U, Fast::Oot3d::PicaNriVertexScalar::Float, 3U, 0U },
+    const std::array<Fast::Sm3dl::PicaNriSourceVertexAttribute, 1> attributes{ {
+        { 0U, 0U, Fast::Sm3dl::PicaNriVertexScalar::Float, 3U, 0U },
     } };
 
-    Fast::Oot3d::PicaGeometryRegistry registry(2U);
+    Fast::Sm3dl::PicaGeometryRegistry registry(2U);
     auto r1 = BuildRequest(10U, 100U, indices, streams, attributes);
     r1.FrameId = 1U;
     auto r2 = BuildRequest(20U, 200U, indices, streams, attributes);

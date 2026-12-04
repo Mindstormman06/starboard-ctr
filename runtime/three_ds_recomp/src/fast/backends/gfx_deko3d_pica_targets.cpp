@@ -5,10 +5,10 @@
 #include "fast/backends/pica_ab_cycle.h"
 
 #include "fast/backends/gl_pica_dynamic_scale.h"
-#include "fast/oot3d/scene_presentation_policy.h"
-#include "fast/oot3d/pica_texture_predecode.h"
+#include "fast/sm3dl/scene_presentation_policy.h"
+#include "fast/sm3dl/pica_texture_predecode.h"
 #include "gfx_opengl_pica_scale.h"
-#include "oot3d/renderer/pica_texture_decode.h"
+#include "sm3dl/renderer/pica_texture_decode.h"
 
 #include <algorithm>
 #include <cmath>
@@ -260,7 +260,7 @@ void PicaTargets::BeginFrame(uint64_t frame) {
         mRenderFlags ^= DkImageFlags_HwCompression;
         InvalidateTargetL1();
         for (auto it = mTargets.begin(); it != mTargets.end();) {
-            if (it->first.Width == Oot3d::NativeTopScreenTargetWidth() && it->first.Height == kTopScreenPhysicalHeight) {
+            if (it->first.Width == Sm3dl::NativeTopScreenTargetWidth() && it->first.Height == kTopScreenPhysicalHeight) {
                 if (it->second.Memory != nullptr) {
                     mRetired.push_back({{it->second.Memory, {}}, it->second.ColorSlot, mFrame});
                     it->second.Memory = nullptr;
@@ -290,7 +290,7 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
     PicaTarget target;
     const float nsScale = NamespaceScale(key.Namespace);
     target.Extent = PlanPicaTargetExtent(key.Width, key.Height, nsScale, mWidescreenFactor,
-                                         Oot3d::NativeTopScreenTargetWidth(), kTopScreenPhysicalHeight);
+                                         Sm3dl::NativeTopScreenTargetWidth(), kTopScreenPhysicalHeight);
     ImagePlacement color{MakeLayout(mDevice->Handle(), DkImageFormat_RGBA8_Unorm, mRenderFlags, target.Extent.Width,
                                     target.Extent.Height)};
     ImagePlacement depth{MakeLayout(mDevice->Handle(), DkImageFormat_Z24S8,
@@ -309,7 +309,7 @@ PicaTarget* PicaTargets::Get(const PicaTargetKey& key, bool* created) {
     }
     target.Alloc = target.Extent;
     target.DynamicEligible =
-        key.Width == Oot3d::NativeTopScreenTargetWidth() && key.Height == kTopScreenPhysicalHeight;
+        key.Width == Sm3dl::NativeTopScreenTargetWidth() && key.Height == kTopScreenPhysicalHeight;
     target.Id = mNextId++;
     mStats.TargetBytes += bytes;
     ++mStats.TargetsCreated;
@@ -619,7 +619,7 @@ bool PicaTargets::CaptureRawCopy(const GfxNativePicaDisplayTransferView& transfe
 
 DkResHandle PicaTargets::ResolveCopyTexture(const GfxNativePicaTextureView& texture, uint64_t renderTargetNamespace,
                                             bool* targetRebound) {
-    const uint32_t mipLevels = Oot3d::PicaTextureMipCount(texture.Width, texture.Height, texture.MaxMipLevel);
+    const uint32_t mipLevels = Sm3dl::PicaTextureMipCount(texture.Width, texture.Height, texture.MaxMipLevel);
     PicaRawCopy::CopyConsumerResolution resolution;
     std::string resolveError;
     const auto findSurface = [&](const PicaRawCopy::ProducerKey& key) -> const PicaRawCopy::CopySurfaceMeta* {
@@ -685,13 +685,13 @@ DkResHandle PicaTargets::ResolveCopyTexture(const GfxNativePicaTextureView& text
     DkCmdBuf cmd = mDevice->Cmd();
     if (!resolution.CoversDeclaredLayout) {
         bool uploadedBase = false;
-        const auto encoded = Oot3d::PicaTextureEncodedMipSize(texture.NativeFormat, texture.Width, texture.Height);
+        const auto encoded = Sm3dl::PicaTextureEncodedMipSize(texture.NativeFormat, texture.Width, texture.Height);
         if (encoded.has_value() && *encoded <= texture.NativeBytes.size()) {
             const auto baseBytes = texture.NativeBytes.first(*encoded);
             const bool anyNonZero = std::any_of(baseBytes.begin(), baseBytes.end(), [](uint8_t b) { return b != 0U; });
             if (anyNonZero) {
                 std::vector<uint8_t> rgba8;
-                if (::Oot3d::Renderer::DecodePicaTextureRgba8(texture.NativeFormat, texture.Width, texture.Height,
+                if (::Sm3dl::Renderer::DecodePicaTextureRgba8(texture.NativeFormat, texture.Width, texture.Height,
                                                               baseBytes, rgba8, nullptr)) {
                     const StreamSpan staging = mDevice->Stream(static_cast<uint32_t>(rgba8.size()), 256U);
                     if (staging.Cpu != nullptr) {

@@ -1,4 +1,4 @@
-"""Build a private TriAevum native-module container from a local native image."""
+"""Build a private Sm3dl native-module container from a local native image."""
 
 from __future__ import annotations
 
@@ -159,11 +159,11 @@ def build_tam(
         if not title_aot_bytes:
             raise ValueError("title AOT image is empty")
     metadata = {
-        "format": "triaevum_module_metadata_v1",
+        "format": "sm3dl_module_metadata_v1",
         "private_local_artifact": True,
         "redistributable": False,
         "runtime_abi": runtime_abi,
-        "query_symbol": "TriAevumQueryModuleV1",
+        "query_symbol": "Sm3dlQueryModuleV1",
         "recipe": recipe,
         "target_triple": target_triple,
         "source_identity_sha256": source_identity,

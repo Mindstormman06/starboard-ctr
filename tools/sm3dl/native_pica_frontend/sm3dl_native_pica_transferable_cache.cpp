@@ -1,10 +1,10 @@
-#include "oot3d_native_pica_transferable_cache.h"
+#include "sm3dl_native_pica_transferable_cache.h"
 
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 // Format references: Citra gl_shader_disk_cache.cpp (NativeVersion=1) and
 // gl_shader_gen.h before 50f22d1f5; Azahar shader/generator/shader_gen.h.
@@ -73,4 +73,4 @@ std::vector<PicaTransferableRecord> ReadPicaTransferableCache(
         throw std::runtime_error("transferable cache has no records");
     return records;
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,11 +1,11 @@
-#include "fast/oot3d/vulkan_adapter_policy.h"
+#include "fast/sm3dl/vulkan_adapter_policy.h"
 
 #include <charconv>
 #include <limits>
 #include <stdexcept>
 #include <system_error>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 VulkanQueueFamilySelection SelectVulkanQueueFamilies(
     const std::vector<VulkanQueueFamilyCandidate>& candidates) {
@@ -37,7 +37,7 @@ VulkanPresentDispatchMode ParseVulkanPresentDispatchMode(std::string_view value)
     if (value == "async") return VulkanPresentDispatchMode::Asynchronous;
     if (value == "inline") return VulkanPresentDispatchMode::Inline;
     if (value == "graphics") return VulkanPresentDispatchMode::GraphicsQueue;
-    throw std::invalid_argument("TRIAEVUM_VULKAN_PRESENT_DISPATCH must be auto, async, inline or graphics");
+    throw std::invalid_argument("SM3DL_VULKAN_PRESENT_DISPATCH must be auto, async, inline or graphics");
 }
 
 VulkanQueueTopologyPlan ResolveVulkanQueueTopology(
@@ -75,7 +75,7 @@ VulkanAdapterIndexParseResult ParseVulkanAdapterIndex(
     VulkanAdapterIndexParseResult result;
     if (value.empty()) {
         result.Reason =
-            "OOT3D_GRAPHICS_VULKAN_ADAPTER must be an enumerated "
+            "SM3DL_GRAPHICS_VULKAN_ADAPTER must be an enumerated "
             "numeric adapter index";
         return result;
     }
@@ -85,7 +85,7 @@ VulkanAdapterIndexParseResult ParseVulkanAdapterIndex(
     if (conversion.ec != std::errc{} ||
         conversion.ptr != value.data() + value.size()) {
         result.Reason =
-            "OOT3D_GRAPHICS_VULKAN_ADAPTER must be an enumerated "
+            "SM3DL_GRAPHICS_VULKAN_ADAPTER must be an enumerated "
             "numeric adapter index";
         return result;
     }
@@ -110,7 +110,7 @@ namespace {
 std::string OutdatedVulkanReason(const VulkanAdapterCandidate& candidate) {
     return "the graphics driver of " + candidate.Name + " supports Vulkan " +
            std::to_string(candidate.ApiMajor) + "." + std::to_string(candidate.ApiMinor) +
-           "; TriAevum needs Vulkan 1.2 or newer: update the graphics driver from the GPU maker's site";
+           "; Sm3dl needs Vulkan 1.2 or newer: update the graphics driver from the GPU maker's site";
 }
 
 bool PresentationCapable(const VulkanAdapterCandidate& candidate) {
@@ -177,4 +177,4 @@ VulkanAdapterSelection SelectVulkanAdapter(
     return selection;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

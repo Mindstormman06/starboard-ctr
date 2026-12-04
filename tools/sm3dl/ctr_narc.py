@@ -1,9 +1,9 @@
 # Yaz0 + NARC (Super Mario 3D Land e outros jogos da Nintendo EAD no 3DS):
 # lista, extrai e faz o censo dos arquivos dentro dos .szs do romfs.
 #
-#   python3 -I tools/oot3d/ctr_narc.py list <arquivo.szs>
-#   python3 -I tools/oot3d/ctr_narc.py extract <arquivo.szs> <pasta-saida>
-#   python3 -I tools/oot3d/ctr_narc.py census <pasta-romfs>
+#   python3 -I tools/sm3dl/ctr_narc.py list <arquivo.szs>
+#   python3 -I tools/sm3dl/ctr_narc.py extract <arquivo.szs> <pasta-saida>
+#   python3 -I tools/sm3dl/ctr_narc.py census <pasta-romfs>
 #
 # Os .szs do SM3DL não têm SARC: depois do Yaz0 vem um NARC little-endian
 # (validado em todos os 1681 .szs do romfs, 05/11):

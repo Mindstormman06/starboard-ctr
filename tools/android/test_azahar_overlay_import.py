@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTROLS = ROOT / "ports/android/controls"
-JAVA = CONTROLS / "src/main/java/org/triaevum/android/controls"
+JAVA = CONTROLS / "src/main/java/org/sm3dl/android/controls"
 
 
 class AzaharOverlayImportTests(unittest.TestCase):
@@ -31,8 +31,8 @@ class AzaharOverlayImportTests(unittest.TestCase):
         self.assertEqual({item.get("name") for item in values}, set(re.findall(r"R\.integer\.(\w+)", kotlin)))
 
     def test_adapter_bits_match_shared_native_3ds_service(self):
-        abi = (ROOT / "runtime/triaevum_module/include/triaevum/service_abi.h").read_text()
-        expected = dict(re.findall(r"TRIAEVUM_INPUT_BUTTON_(\w+)_V1 = 1U << (\d+)U", abi))
+        abi = (ROOT / "runtime/sm3dl_module/include/sm3dl/service_abi.h").read_text()
+        expected = dict(re.findall(r"SM3DL_INPUT_BUTTON_(\w+)_V1 = 1U << (\d+)U", abi))
         adapter = (JAVA / "AzaharInputAdapter.kt").read_text()
         found = dict(re.findall(r"AzaharButtonIds\.(\w+) -> (\d+)", adapter))
         found = {name.removeprefix("BUTTON_").removeprefix("TRIGGER_"): bit for name, bit in found.items()}

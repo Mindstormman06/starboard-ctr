@@ -88,8 +88,8 @@ target_link_libraries(three_ds_recomp_runtime
     PRIVATE
         ThreeDsRecomp::RendererExtensionCore
         ThreeDsRecomp::Renderer3dsPicaCore
-        oot3d_renderer_texture_decode
-        oot3d_renderer_fragment_lighting
+        sm3dl_renderer_texture_decode
+        sm3dl_renderer_fragment_lighting
 )
 if(TARGET renderer_3ds_nri_pica_execution)
     target_link_libraries(three_ds_recomp_runtime PRIVATE
@@ -167,8 +167,8 @@ target_link_libraries(three_ds_recomp_runtime PUBLIC prism monocypher)
 if(THREE_DS_RECOMP_ENABLE_VULKAN)
     target_sources(three_ds_recomp_runtime PRIVATE fast/renderer/shaderc_compiler.cpp)
     # Screen-space diffuse GI: the title-neutral module and runtime pass
-    # (docs/TRIAEVUM_SCREEN_SPACE_GI.md) behind the OOT3D provider
-    # (fast/oot3d/screen_space_gi_provider.cpp).
+    # (docs/SM3DL_SCREEN_SPACE_GI.md) behind the SM3DL provider
+    # (fast/sm3dl/screen_space_gi_provider.cpp).
     target_sources(three_ds_recomp_runtime PRIVATE
         fast/renderer/diffuse_gi_reference.cpp
         fast/renderer/diffuse_gi_gather.cpp
@@ -184,9 +184,9 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
         fast/renderer/diffuse_gi_pass.cpp)
     # Precompiled SPIR-V families, embedded from their packs.
     include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/spirv_pack.cmake)
-    foreach(_pack renderer/builtin_pass renderer3ds/pica_native_fragment oot3d/pica_temporal_fragment
-                  oot3d/pica_toon_fragment oot3d/pica_uber_fragment oot3d/pica_caster_fragment)
-        triaevum_add_spirv_pack(three_ds_recomp_runtime fast/${_pack}_binaries.cpp fast/${_pack}.spvpack)
+    foreach(_pack renderer/builtin_pass renderer3ds/pica_native_fragment sm3dl/pica_temporal_fragment
+                  sm3dl/pica_toon_fragment sm3dl/pica_uber_fragment sm3dl/pica_caster_fragment)
+        sm3dl_add_spirv_pack(three_ds_recomp_runtime fast/${_pack}_binaries.cpp fast/${_pack}.spvpack)
     endforeach()
     target_link_libraries(three_ds_recomp_runtime PRIVATE ${CMAKE_DL_LIBS})
     target_link_libraries(three_ds_recomp_runtime PUBLIC Vulkan::Vulkan PRIVATE three_ds_recomp_shaderc)
@@ -195,22 +195,22 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
     endif()
     if(THREE_DS_RECOMP_ENABLE_SSSR)
         target_link_libraries(three_ds_recomp_runtime PRIVATE
-            oot3d_ffx_sssr
-            oot3d_ffx_sssr_backend_vk)
+            sm3dl_ffx_sssr
+            sm3dl_ffx_sssr_backend_vk)
     endif()
     if(THREE_DS_RECOMP_ENABLE_BRIXELIZER_GI)
         target_link_libraries(three_ds_recomp_runtime PRIVATE
-            oot3d_ffx_brixelizergi)
+            sm3dl_ffx_brixelizergi)
         target_compile_definitions(three_ds_recomp_runtime PRIVATE
-            ENABLE_OOT3D_BRIXELIZER_GI)
+            ENABLE_SM3DL_BRIXELIZER_GI)
     endif()
     if(THREE_DS_RECOMP_OFFER_EXPERIMENTAL_GI)
         target_compile_definitions(three_ds_recomp_runtime PRIVATE
-            TRIAEVUM_OFFER_EXPERIMENTAL_GI)
+            SM3DL_OFFER_EXPERIMENTAL_GI)
     endif()
-    if(TARGET oot3d_cacao)
-        target_link_libraries(three_ds_recomp_runtime PRIVATE oot3d_cacao)
-        target_compile_definitions(three_ds_recomp_runtime PRIVATE ENABLE_OOT3D_CACAO)
+    if(TARGET sm3dl_cacao)
+        target_link_libraries(three_ds_recomp_runtime PRIVATE sm3dl_cacao)
+        target_compile_definitions(three_ds_recomp_runtime PRIVATE ENABLE_SM3DL_CACAO)
     endif()
     # The iMMERSE module is under its own licence (fast/immerse/LICENSE.md):
     # a separate shared library the runtime loads when it is installed.
@@ -241,11 +241,11 @@ target_compile_definitions(three_ds_recomp_runtime PRIVATE ${GBI_UCODE})
 # macros tied to the CMake options instead of the host platform so Linux builds
 # register the backend that was compiled and linked above.
 target_compile_definitions(three_ds_recomp_runtime PRIVATE
-    $<$<BOOL:${THREE_DS_RECOMP_ENABLE_VULKAN}>:ENABLE_OOT3D_VULKAN>
-    $<$<BOOL:${THREE_DS_RECOMP_ENABLE_NRI}>:ENABLE_OOT3D_NRI>
+    $<$<BOOL:${THREE_DS_RECOMP_ENABLE_VULKAN}>:ENABLE_SM3DL_VULKAN>
+    $<$<BOOL:${THREE_DS_RECOMP_ENABLE_NRI}>:ENABLE_SM3DL_NRI>
     $<$<BOOL:${THREE_DS_RECOMP_ENABLE_VULKAN}>:ENABLE_RENDERER3DS_VULKAN>
     $<$<BOOL:${THREE_DS_RECOMP_ENABLE_NRI}>:ENABLE_RENDERER3DS_NRI>
-    $<$<BOOL:${THREE_DS_RECOMP_ENABLE_D3D12_NGX_PROVIDER}>:ENABLE_OOT3D_D3D12_NGX_PROVIDER>
+    $<$<BOOL:${THREE_DS_RECOMP_ENABLE_D3D12_NGX_PROVIDER}>:ENABLE_SM3DL_D3D12_NGX_PROVIDER>
 )
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")

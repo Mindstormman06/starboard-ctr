@@ -1,86 +1,86 @@
-# Native runtime of the OoT3D executables: the application host and audio libraries, the A32 runtime and its
+# Native runtime of the SM3DL executables: the application host and audio libraries, the A32 runtime and its
 # whole-function, mass and true AOT variants, typed gameplay, the A32 process, and their tests.
 # Included from the root CMakeLists.txt, in its scope.
 
-add_library(oot3d_native_application_host STATIC EXCLUDE_FROM_ALL
-    tools/oot3d/native_demo_host/oot3d_demo_host_context.cpp
-    tools/oot3d/native_demo_host/oot3d_demo_host_io.cpp
-    tools/oot3d/native_demo_host/oot3d_demo_host_screenshot.cpp
-    tools/oot3d/native_demo_host/oot3d_demo_host_window_timing.cpp
+add_library(sm3dl_native_application_host STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_demo_host/sm3dl_demo_host_context.cpp
+    tools/sm3dl/native_demo_host/sm3dl_demo_host_io.cpp
+    tools/sm3dl/native_demo_host/sm3dl_demo_host_screenshot.cpp
+    tools/sm3dl/native_demo_host/sm3dl_demo_host_window_timing.cpp
 )
-target_include_directories(oot3d_native_application_host PUBLIC
-    tools/oot3d/native_demo_host
-    tools/oot3d/decomp_support/include
+target_include_directories(sm3dl_native_application_host PUBLIC
+    tools/sm3dl/native_demo_host
+    tools/sm3dl/decomp_support/include
 )
-target_link_libraries(oot3d_native_application_host PUBLIC three_ds_recomp_runtime)
-target_compile_options(oot3d_native_application_host PRIVATE
+target_link_libraries(sm3dl_native_application_host PUBLIC three_ds_recomp_runtime)
+target_compile_options(sm3dl_native_application_host PRIVATE
     "${WARNING_OVERRIDE}")
-oot3d_target_defaults(oot3d_native_application_host NO_WARNING_OVERRIDE FOLDER Tools)
+sm3dl_target_defaults(sm3dl_native_application_host NO_WARNING_OVERRIDE FOLDER Tools)
 
 # PNG das capturas (--screenshot quadro.png): só o io do host, sem o runtime.
-add_executable(oot3d_demo_host_png_tests EXCLUDE_FROM_ALL
-    tools/oot3d/native_demo_host/oot3d_demo_host_png_tests.cpp
-    tools/oot3d/native_demo_host/oot3d_demo_host_io.cpp
+add_executable(sm3dl_demo_host_png_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_demo_host/sm3dl_demo_host_png_tests.cpp
+    tools/sm3dl/native_demo_host/sm3dl_demo_host_io.cpp
 )
-target_compile_features(oot3d_demo_host_png_tests PRIVATE cxx_std_20)
-target_link_libraries(oot3d_demo_host_png_tests PRIVATE nlohmann_json::nlohmann_json)
-oot3d_target_defaults(oot3d_demo_host_png_tests NO_WARNING_OVERRIDE FOLDER Tests)
+target_compile_features(sm3dl_demo_host_png_tests PRIVATE cxx_std_20)
+target_link_libraries(sm3dl_demo_host_png_tests PRIVATE nlohmann_json::nlohmann_json)
+sm3dl_target_defaults(sm3dl_demo_host_png_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
-add_library(oot3d_native_audio STATIC EXCLUDE_FROM_ALL
-    tools/oot3d/native_game_runtime/oot3d_native_cseq.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_audio.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_audio_profiles.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_audio_mixer.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_audio_dsp.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_audio_resampler.cpp
-    tools/oot3d/native_game_runtime/oot3d_host_audio_resampler.cpp
-    tools/oot3d/native_game_runtime/oot3d_host_audio_stream.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_audio_service.cpp
+add_library(sm3dl_native_audio STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_native_cseq.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_audio.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_audio_profiles.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_audio_mixer.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_audio_dsp.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_audio_resampler.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_host_audio_resampler.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_host_audio_stream.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_audio_service.cpp
 )
-target_include_directories(oot3d_native_audio PUBLIC
-    tools/oot3d/native_game_runtime
+target_include_directories(sm3dl_native_audio PUBLIC
+    tools/sm3dl/native_game_runtime
 )
-oot3d_target_defaults(oot3d_native_audio FOLDER Tools)
+sm3dl_target_defaults(sm3dl_native_audio FOLDER Tools)
 
-set(OOT3D_PINNED_A32_ROOT
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/upstream")
-set(OOT3D_A32_AOT_GENERATED_DIR
-    "${CMAKE_BINARY_DIR}/oot3d_a32_generated"
-    CACHE PATH "Generated revision-pinned OoT3D A32 AOT shards")
-set(OOT3D_WHOLE_AOT_GENERATED_DIR
-    "${CMAKE_BINARY_DIR}/oot3d_whole_aot_cpp"
-    CACHE PATH "Generated whole-function OoT3D A32 C++ AOT shards")
-set(OOT3D_WHOLE_AOT_PROGRAM
-    "${CMAKE_BINARY_DIR}/oot3d_whole_aot/aot_program.json"
+set(SM3DL_PINNED_A32_ROOT
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/upstream")
+set(SM3DL_A32_AOT_GENERATED_DIR
+    "${CMAKE_BINARY_DIR}/sm3dl_a32_generated"
+    CACHE PATH "Generated revision-pinned SM3DL A32 AOT shards")
+set(SM3DL_WHOLE_AOT_GENERATED_DIR
+    "${CMAKE_BINARY_DIR}/sm3dl_whole_aot_cpp"
+    CACHE PATH "Generated whole-function SM3DL A32 C++ AOT shards")
+set(SM3DL_WHOLE_AOT_PROGRAM
+    "${CMAKE_BINARY_DIR}/sm3dl_whole_aot/aot_program.json"
     CACHE FILEPATH "Audited structural program consumed by whole-AOT codegen")
-set(OOT3D_WHOLE_AOT_SELECTION
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/whole_aot_functions.json"
+set(SM3DL_WHOLE_AOT_SELECTION
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_functions.json"
     CACHE FILEPATH "Byte-exact whole-AOT function selection")
-set(OOT3D_WHOLE_AOT_CODE_BIN "" CACHE FILEPATH
+set(SM3DL_WHOLE_AOT_CODE_BIN "" CACHE FILEPATH
     "Legally extracted code.bin used by the whole-AOT product audit")
-set(OOT3D_WHOLE_AOT_EXHEADER "" CACHE FILEPATH
+set(SM3DL_WHOLE_AOT_EXHEADER "" CACHE FILEPATH
     "Legally extracted ExHeader used by the whole-AOT product audit")
-set(OOT3D_WHOLE_AOT_PRODUCT_MANIFEST
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/whole_aot_product_manifest.json"
+set(SM3DL_WHOLE_AOT_PRODUCT_MANIFEST
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_product_manifest.json"
     CACHE FILEPATH "Immutable whole-AOT product closure contract")
-set(OOT3D_WHOLE_AOT_PREBUILT_LIBRARY
-    "${CMAKE_BINARY_DIR}/oot3d_native_whole_aot.lib"
-    CACHE FILEPATH "Prebuilt whole-function OoT3D A32 AOT archive")
-set(OOT3D_WHOLE_AOT_THINLTO_CACHE_DIR "" CACHE PATH
+set(SM3DL_WHOLE_AOT_PREBUILT_LIBRARY
+    "${CMAKE_BINARY_DIR}/sm3dl_native_whole_aot.lib"
+    CACHE FILEPATH "Prebuilt whole-function SM3DL A32 AOT archive")
+set(SM3DL_WHOLE_AOT_THINLTO_CACHE_DIR "" CACHE PATH
     "Persistent lld ThinLTO cache for whole-AOT consumer links")
-option(OOT3D_REBUILD_WHOLE_AOT
+option(SM3DL_REBUILD_WHOLE_AOT
     "Compile all generated whole-function AOT shards (expensive)" OFF)
-option(OOT3D_REGENERATE_WHOLE_AOT
+option(SM3DL_REGENERATE_WHOLE_AOT
     "Regenerate whole-AOT C++ before compiling the shards" ON)
-option(OOT3D_REQUIRE_WHOLE_AOT
+option(SM3DL_REQUIRE_WHOLE_AOT
     "Fail configuration when the whole-function AOT backend is unavailable" OFF)
-option(OOT3D_WHOLE_AOT_PRODUCT_MODE
+option(SM3DL_WHOLE_AOT_PRODUCT_MODE
     "Require audited zero-residual whole-AOT execution" OFF)
-option(OOT3D_DIRECT_AOT_PLUGIN
-    "Consume title code from the stable TriAevum direct-AOT plugin ABI" OFF)
-set(OOT3D_WHOLE_AOT_MAX_PARALLEL_COMPILES "2" CACHE STRING
+option(SM3DL_DIRECT_AOT_PLUGIN
+    "Consume title code from the stable Sm3dl direct-AOT plugin ABI" OFF)
+set(SM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES "2" CACHE STRING
     "Maximum concurrent whole-AOT shard compilations")
-set(OOT3D_WHOLE_AOT_SHARD_COUNT "256" CACHE STRING
+set(SM3DL_WHOLE_AOT_SHARD_COUNT "256" CACHE STRING
     "Generated whole-AOT C++ shard count")
 # affinity: distribuição por afinidade de chamadas, recalculada do zero a cada
 # geração (uma função a mais ou a menos na seleção remaneja ~30% dos shards).
@@ -88,9 +88,9 @@ set(OOT3D_WHOLE_AOT_SHARD_COUNT "256" CACHE STRING
 # preserva o shard de cada função existente (ver _affinity_incremental_buckets),
 # para o ccache acertar os shards não tocados. Os .gcda do PGO casam com o
 # C++ gerado, então só troque a estratégia antes de um treino de perfil.
-set(OOT3D_WHOLE_AOT_SHARD_STRATEGY "affinity" CACHE STRING
+set(SM3DL_WHOLE_AOT_SHARD_STRATEGY "affinity" CACHE STRING
     "Whole-AOT C++ shard strategy (affinity or affinity-incremental)")
-set_property(CACHE OOT3D_WHOLE_AOT_SHARD_STRATEGY PROPERTY STRINGS
+set_property(CACHE SM3DL_WHOLE_AOT_SHARD_STRATEGY PROPERTY STRINGS
     affinity affinity-incremental)
 # Tempo de compilação dos shards (medições no commit que criou estas opções): as funções
 # guest gigantes gastam 50-65% do tempo no sched1 e 15-45% no PRE/gcse do RTL.
@@ -102,162 +102,162 @@ set_property(CACHE OOT3D_WHOLE_AOT_SHARD_STRATEGY PROPERTY STRINGS
 # "use", -fprofile-partial-training otimiza para velocidade as funções que a
 # coleta não executou, então marque só as frias da coleta: gere a lista com
 # whole_aot_hot_from_gcda.py a partir dos .gcda e passe-a em
-# OOT3D_WHOLE_AOT_HOT_FUNCTIONS (as funções executadas saem byte a byte iguais).
-set(OOT3D_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS "0" CACHE STRING
+# SM3DL_WHOLE_AOT_HOT_FUNCTIONS (as funções executadas saem byte a byte iguais).
+set(SM3DL_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS "0" CACHE STRING
     "Marca funções com >= N instruções guest (exceto as quentes) sem sched1/gcse-after-reload; 0 desliga")
-set(OOT3D_WHOLE_AOT_HOT_FUNCTIONS "" CACHE FILEPATH
+set(SM3DL_WHOLE_AOT_HOT_FUNCTIONS "" CACHE FILEPATH
     "Lista de funções quentes (whole_aot_hot_functions.py ou whole_aot_hot_from_gcda.py) que nunca perdem otimizações")
-set(OOT3D_WHOLE_AOT_GCSE_MEMORY_KB "" CACHE STRING
+set(SM3DL_WHOLE_AOT_GCSE_MEMORY_KB "" CACHE STRING
     "--param=max-gcse-memory para os shards (GCC); só funções gigantes pulam o PRE do RTL; vazio = padrão do GCC")
-option(OOT3D_WHOLE_AOT_THINLTO
+option(SM3DL_WHOLE_AOT_THINLTO
     "Compile and link the whole-AOT archive with LLVM ThinLTO" OFF)
-set(OOT3D_WHOLE_AOT_PROFILE_MODE "none" CACHE STRING
+set(SM3DL_WHOLE_AOT_PROFILE_MODE "none" CACHE STRING
     "Whole-AOT profile mode: none, generate, use, or sample-use (LLVM); none, generate or use (GCC)")
-set_property(CACHE OOT3D_WHOLE_AOT_PROFILE_MODE PROPERTY STRINGS
+set_property(CACHE SM3DL_WHOLE_AOT_PROFILE_MODE PROPERTY STRINGS
     none generate use sample-use)
-set(OOT3D_WHOLE_AOT_PROFILE_FILE "" CACHE FILEPATH
+set(SM3DL_WHOLE_AOT_PROFILE_FILE "" CACHE FILEPATH
     "LLVM indexed or sample profile consumed by whole-AOT profile-use; with GCC, the directory holding the .gcda files")
-set(OOT3D_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR "sdmc:/switch/oot3dre/pgo" CACHE STRING
+set(SM3DL_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR "sdmc:/switch/sm3dl/pgo" CACHE STRING
     "GCC profile-generate: directory the instrumented program writes its .gcda files to")
-# Compiles out the per-call statistics of the generated code (OOT3D_AOT_STAT:
+# Compiles out the per-call statistics of the generated code (SM3DL_AOT_STAT:
 # direct/indirect/resolved-indirect call counters, reported only in the host
 # summary JSON). Guest state, scheduling, block budget and the boot-status
 # block-limit counter are unaffected.
-if (OOT3D_WHOLE_AOT_PRODUCT_MODE)
-    set(_oot3d_whole_aot_lean_stats_default ON)
+if (SM3DL_WHOLE_AOT_PRODUCT_MODE)
+    set(_sm3dl_whole_aot_lean_stats_default ON)
 else()
-    set(_oot3d_whole_aot_lean_stats_default OFF)
+    set(_sm3dl_whole_aot_lean_stats_default OFF)
 endif()
-option(OOT3D_WHOLE_AOT_LEAN_STATS
+option(SM3DL_WHOLE_AOT_LEAN_STATS
     "Compile out whole-AOT per-call statistics (summary-only counters)"
-    ${_oot3d_whole_aot_lean_stats_default})
-option(OOT3D_WHOLE_AOT_BLOCK_ENTRY_HOOKS
-    "Generated blocks test for a block-entry hook. OFF for a title that installs none (three instructions less per block); the window then refuses to start a run that needs one (guest profiler, block trace, OoT3D hooks)"
+    ${_sm3dl_whole_aot_lean_stats_default})
+option(SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS
+    "Generated blocks test for a block-entry hook. OFF for a title that installs none (three instructions less per block); the window then refuses to start a run that needs one (guest profiler, block trace, SM3DL hooks)"
     ON)
-option(OOT3D_WHOLE_AOT_NATIVE_VFP_AARCH64
+option(SM3DL_WHOLE_AOT_NATIVE_VFP_AARCH64
     "Regenerate whole-AOT C++ with native AArch64 VFP (generate_whole_aot_cpp.py --native-vfp-aarch64)" OFF)
-set(OOT3D_WHOLE_AOT_ORDER_FILE "" CACHE FILEPATH
+set(SM3DL_WHOLE_AOT_ORDER_FILE "" CACHE FILEPATH
     "Optional linker symbol order file for the final whole-AOT consumer")
-if (OOT3D_WHOLE_AOT_PRODUCT_MODE AND NOT OOT3D_DIRECT_AOT_PLUGIN)
-    set(OOT3D_REQUIRE_WHOLE_AOT ON CACHE BOOL
+if (SM3DL_WHOLE_AOT_PRODUCT_MODE AND NOT SM3DL_DIRECT_AOT_PLUGIN)
+    set(SM3DL_REQUIRE_WHOLE_AOT ON CACHE BOOL
         "Fail configuration when the whole-function AOT backend is unavailable"
         FORCE)
 endif()
-set(OOT3D_MASS_AOT_GENERATED_DIR "" CACHE PATH
-    "Generated mass-direct OoT3D C++ metadata directory")
-set(OOT3D_MASS_AOT_PREBUILT_LIBRARY "" CACHE FILEPATH
-    "Prebuilt mass-direct OoT3D C++ ThinLTO archive")
-add_library(oot3d_native_a32_runtime STATIC EXCLUDE_FROM_ALL
-    ${OOT3D_PINNED_A32_ROOT}/recomp/a32_core.cpp
-    ${OOT3D_PINNED_A32_ROOT}/recomp/a32_core_alu.cpp
-    ${OOT3D_PINNED_A32_ROOT}/recomp/a32_core_memory.cpp
-    ${OOT3D_PINNED_A32_ROOT}/recomp/a32_runtime.cpp
-    ${OOT3D_PINNED_A32_ROOT}/recomp/a32_vfp_binary64.cpp
-    tools/oot3d/native_a32_runtime/mass_cpp/recomp/a32_direct_runtime.cpp
-    tools/oot3d/native_a32_runtime/oot3d_native_a32_vfp_ops.cpp
-    ${OOT3D_PINNED_A32_ROOT}/recomp/a32_vfp_transport.cpp
+set(SM3DL_MASS_AOT_GENERATED_DIR "" CACHE PATH
+    "Generated mass-direct SM3DL C++ metadata directory")
+set(SM3DL_MASS_AOT_PREBUILT_LIBRARY "" CACHE FILEPATH
+    "Prebuilt mass-direct SM3DL C++ ThinLTO archive")
+add_library(sm3dl_native_a32_runtime STATIC EXCLUDE_FROM_ALL
+    ${SM3DL_PINNED_A32_ROOT}/recomp/a32_core.cpp
+    ${SM3DL_PINNED_A32_ROOT}/recomp/a32_core_alu.cpp
+    ${SM3DL_PINNED_A32_ROOT}/recomp/a32_core_memory.cpp
+    ${SM3DL_PINNED_A32_ROOT}/recomp/a32_runtime.cpp
+    ${SM3DL_PINNED_A32_ROOT}/recomp/a32_vfp_binary64.cpp
+    tools/sm3dl/native_a32_runtime/mass_cpp/recomp/a32_direct_runtime.cpp
+    tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_ops.cpp
+    ${SM3DL_PINNED_A32_ROOT}/recomp/a32_vfp_transport.cpp
 )
-target_include_directories(oot3d_native_a32_runtime PUBLIC
-    ${OOT3D_PINNED_A32_ROOT}
-    ${OOT3D_PINNED_A32_ROOT}/recomp
-    tools/oot3d/native_a32_runtime
-    tools/oot3d/native_a32_runtime/mass_cpp
+target_include_directories(sm3dl_native_a32_runtime PUBLIC
+    ${SM3DL_PINNED_A32_ROOT}
+    ${SM3DL_PINNED_A32_ROOT}/recomp
+    tools/sm3dl/native_a32_runtime
+    tools/sm3dl/native_a32_runtime/mass_cpp
 )
-target_compile_options(oot3d_native_a32_runtime PRIVATE "${WARNING_OVERRIDE}")
+target_compile_options(sm3dl_native_a32_runtime PRIVATE "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    target_compile_options(oot3d_native_a32_runtime PRIVATE
+    target_compile_options(sm3dl_native_a32_runtime PRIVATE
         $<$<CONFIG:RelWithDebInfo>:/Ob2>)
-    target_compile_definitions(oot3d_native_a32_runtime PRIVATE NOMINMAX)
-    set_property(TARGET oot3d_native_a32_runtime PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_definitions(sm3dl_native_a32_runtime PRIVATE NOMINMAX)
+    set_property(TARGET sm3dl_native_a32_runtime PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
-set_property(TARGET oot3d_native_a32_runtime PROPERTY FOLDER Tools)
+set_property(TARGET sm3dl_native_a32_runtime PROPERTY FOLDER Tools)
 
-if(OOT3D_WHOLE_AOT_PRODUCT_MODE)
+if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
     # The generated product still uses the guest-state and exact VFP ABI as
     # data contracts.  Keep those helpers separate so the decoded A32 core,
     # direct runtime, and interpreter cannot enter a whole-AOT product link.
-    add_library(oot3d_whole_aot_architecture_support STATIC EXCLUDE_FROM_ALL
-        ${OOT3D_PINNED_A32_ROOT}/recomp/a32_vfp_binary64.cpp
-        tools/oot3d/native_a32_runtime/oot3d_native_a32_vfp_ops.cpp
-        ${OOT3D_PINNED_A32_ROOT}/recomp/a32_vfp_transport.cpp)
-    target_include_directories(oot3d_whole_aot_architecture_support PUBLIC
-        ${OOT3D_PINNED_A32_ROOT}
-        ${OOT3D_PINNED_A32_ROOT}/recomp
-        tools/oot3d/native_a32_runtime
-        tools/oot3d/native_a32_runtime/mass_cpp)
+    add_library(sm3dl_whole_aot_architecture_support STATIC EXCLUDE_FROM_ALL
+        ${SM3DL_PINNED_A32_ROOT}/recomp/a32_vfp_binary64.cpp
+        tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_ops.cpp
+        ${SM3DL_PINNED_A32_ROOT}/recomp/a32_vfp_transport.cpp)
+    target_include_directories(sm3dl_whole_aot_architecture_support PUBLIC
+        ${SM3DL_PINNED_A32_ROOT}
+        ${SM3DL_PINNED_A32_ROOT}/recomp
+        tools/sm3dl/native_a32_runtime
+        tools/sm3dl/native_a32_runtime/mass_cpp)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(oot3d_whole_aot_architecture_support PRIVATE
+        target_compile_options(sm3dl_whole_aot_architecture_support PRIVATE
             -O2 -fno-fast-math -ffp-contract=off -fno-rtti)
     endif()
-    set_property(TARGET oot3d_whole_aot_architecture_support PROPERTY
+    set_property(TARGET sm3dl_whole_aot_architecture_support PROPERTY
         FOLDER Tools)
 
     # Title-neutral support linked into the private whole-AOT plugin produced
     # by Forge.  Keep this boundary narrow: generated title code needs only
     # the exact guest-memory and VFP semantics, never the host/game runtime.
-    include(tools/triaevum_release/cmake/TitleSupport.cmake)
-    triaevum_add_title_support("${CMAKE_CURRENT_SOURCE_DIR}" "${OOT3D_PINNED_A32_ROOT}")
-    target_compile_options(triaevum_title_whole_aot_support PRIVATE
+    include(tools/sm3dl_release/cmake/TitleSupport.cmake)
+    sm3dl_add_title_support("${CMAKE_CURRENT_SOURCE_DIR}" "${SM3DL_PINNED_A32_ROOT}")
+    target_compile_options(sm3dl_title_whole_aot_support PRIVATE
         "${WARNING_OVERRIDE}")
 endif()
 
-set(_oot3d_a32_generated_header
-    "${OOT3D_A32_AOT_GENERATED_DIR}/oot3d_a32_generated.h")
-set(_oot3d_a32_generated_registry
-    "${OOT3D_A32_AOT_GENERATED_DIR}/registry.cpp")
-set(_oot3d_a32_generated_true_aot_header
-    "${OOT3D_A32_AOT_GENERATED_DIR}/oot3d_a32_true_aot_generated.h")
-set(_oot3d_a32_generated_true_aot_source
-    "${OOT3D_A32_AOT_GENERATED_DIR}/oot3d_a32_true_aot_generated.cpp")
-if (EXISTS "${_oot3d_a32_generated_header}" AND
-    EXISTS "${_oot3d_a32_generated_registry}" AND
-    EXISTS "${_oot3d_a32_generated_true_aot_header}" AND
-    EXISTS "${_oot3d_a32_generated_true_aot_source}")
-    file(GLOB _oot3d_a32_generated_shards CONFIGURE_DEPENDS
-        "${OOT3D_A32_AOT_GENERATED_DIR}/shard_*.cpp")
-    add_library(oot3d_native_a32_aot STATIC EXCLUDE_FROM_ALL
-        ${_oot3d_a32_generated_header}
-        ${_oot3d_a32_generated_registry}
-        ${_oot3d_a32_generated_true_aot_header}
-        ${_oot3d_a32_generated_true_aot_source}
-        ${_oot3d_a32_generated_shards}
+set(_sm3dl_a32_generated_header
+    "${SM3DL_A32_AOT_GENERATED_DIR}/sm3dl_a32_generated.h")
+set(_sm3dl_a32_generated_registry
+    "${SM3DL_A32_AOT_GENERATED_DIR}/registry.cpp")
+set(_sm3dl_a32_generated_true_aot_header
+    "${SM3DL_A32_AOT_GENERATED_DIR}/sm3dl_a32_true_aot_generated.h")
+set(_sm3dl_a32_generated_true_aot_source
+    "${SM3DL_A32_AOT_GENERATED_DIR}/sm3dl_a32_true_aot_generated.cpp")
+if (EXISTS "${_sm3dl_a32_generated_header}" AND
+    EXISTS "${_sm3dl_a32_generated_registry}" AND
+    EXISTS "${_sm3dl_a32_generated_true_aot_header}" AND
+    EXISTS "${_sm3dl_a32_generated_true_aot_source}")
+    file(GLOB _sm3dl_a32_generated_shards CONFIGURE_DEPENDS
+        "${SM3DL_A32_AOT_GENERATED_DIR}/shard_*.cpp")
+    add_library(sm3dl_native_a32_aot STATIC EXCLUDE_FROM_ALL
+        ${_sm3dl_a32_generated_header}
+        ${_sm3dl_a32_generated_registry}
+        ${_sm3dl_a32_generated_true_aot_header}
+        ${_sm3dl_a32_generated_true_aot_source}
+        ${_sm3dl_a32_generated_shards}
     )
-    target_include_directories(oot3d_native_a32_aot PUBLIC
-        ${OOT3D_PINNED_A32_ROOT}
-        ${OOT3D_A32_AOT_GENERATED_DIR}
+    target_include_directories(sm3dl_native_a32_aot PUBLIC
+        ${SM3DL_PINNED_A32_ROOT}
+        ${SM3DL_A32_AOT_GENERATED_DIR}
     )
-    target_link_libraries(oot3d_native_a32_aot PUBLIC
-        oot3d_native_a32_runtime)
-    oot3d_target_defaults(oot3d_native_a32_aot FOLDER Tools)
+    target_link_libraries(sm3dl_native_a32_aot PUBLIC
+        sm3dl_native_a32_runtime)
+    sm3dl_target_defaults(sm3dl_native_a32_aot FOLDER Tools)
 endif()
 
-add_executable(oot3d_native_a32_runtime_tests EXCLUDE_FROM_ALL
-    tools/oot3d/native_a32_runtime/oot3d_native_a32_runtime_tests.cpp
+add_executable(sm3dl_native_a32_runtime_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_a32_runtime/sm3dl_native_a32_runtime_tests.cpp
 )
-target_link_libraries(oot3d_native_a32_runtime_tests PRIVATE
-    oot3d_native_a32_runtime)
-oot3d_target_defaults(oot3d_native_a32_runtime_tests FOLDER Tests)
+target_link_libraries(sm3dl_native_a32_runtime_tests PRIVATE
+    sm3dl_native_a32_runtime)
+sm3dl_target_defaults(sm3dl_native_a32_runtime_tests FOLDER Tests)
 
-add_executable(oot3d_native_a32_vfp_fast_tests EXCLUDE_FROM_ALL
-    tools/oot3d/native_a32_runtime/oot3d_native_a32_vfp_fast_tests.cpp
+add_executable(sm3dl_native_a32_vfp_fast_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_fast_tests.cpp
 )
-target_link_libraries(oot3d_native_a32_vfp_fast_tests PRIVATE
-    oot3d_native_a32_runtime)
-target_compile_options(oot3d_native_a32_vfp_fast_tests PRIVATE "${WARNING_OVERRIDE}"
+target_link_libraries(sm3dl_native_a32_vfp_fast_tests PRIVATE
+    sm3dl_native_a32_runtime)
+target_compile_options(sm3dl_native_a32_vfp_fast_tests PRIVATE "${WARNING_OVERRIDE}"
     $<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/fp:strict,-ffp-model=strict>)
-oot3d_target_defaults(oot3d_native_a32_vfp_fast_tests NO_WARNING_OVERRIDE FOLDER Tests)
+sm3dl_target_defaults(sm3dl_native_a32_vfp_fast_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 # Native AArch64 VFP (whole_aot_cpp.py --native-vfp-aarch64) against the
 # software implementation. Meaningful on AArch64 hosts (or qemu-aarch64);
 # elsewhere it checks the software fallbacks.
-add_executable(oot3d_native_a32_vfp_aarch64_tests EXCLUDE_FROM_ALL
-    tools/oot3d/native_a32_runtime/oot3d_native_a32_vfp_aarch64_tests.cpp
+add_executable(sm3dl_native_a32_vfp_aarch64_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_aarch64_tests.cpp
 )
-target_link_libraries(oot3d_native_a32_vfp_aarch64_tests PRIVATE
-    oot3d_native_a32_runtime)
-target_compile_options(oot3d_native_a32_vfp_aarch64_tests PRIVATE "${WARNING_OVERRIDE}"
+target_link_libraries(sm3dl_native_a32_vfp_aarch64_tests PRIVATE
+    sm3dl_native_a32_runtime)
+target_compile_options(sm3dl_native_a32_vfp_aarch64_tests PRIVATE "${WARNING_OVERRIDE}"
     $<IF:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,/fp:strict,-ffp-contract=off>)
-oot3d_target_defaults(oot3d_native_a32_vfp_aarch64_tests NO_WARNING_OVERRIDE FOLDER Tests)
+sm3dl_target_defaults(sm3dl_native_a32_vfp_aarch64_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 add_executable(pica_gi_geometry_tests EXCLUDE_FROM_ALL
     runtime/three_ds_recomp/tests/pica_gi_geometry_tests.cpp
@@ -266,264 +266,264 @@ add_executable(pica_gi_geometry_tests EXCLUDE_FROM_ALL
 target_include_directories(pica_gi_geometry_tests PRIVATE
     runtime/three_ds_recomp/include)
 target_compile_features(pica_gi_geometry_tests PRIVATE cxx_std_20)
-oot3d_target_defaults(pica_gi_geometry_tests NO_WARNING_OVERRIDE FOLDER Tests)
+sm3dl_target_defaults(pica_gi_geometry_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 add_executable(pica_fragment_lighting_memo_tests EXCLUDE_FROM_ALL
     runtime/three_ds_recomp/tests/pica_fragment_lighting_memo_tests.cpp
-    runtime/three_ds_recomp/src/fast/oot3d/pica_fragment_lighting.cpp
+    runtime/three_ds_recomp/src/fast/sm3dl/pica_fragment_lighting.cpp
 )
 target_include_directories(pica_fragment_lighting_memo_tests PRIVATE
     runtime/three_ds_recomp/include)
 target_compile_features(pica_fragment_lighting_memo_tests PRIVATE cxx_std_20)
-oot3d_target_defaults(pica_fragment_lighting_memo_tests NO_WARNING_OVERRIDE FOLDER Tests)
+sm3dl_target_defaults(pica_fragment_lighting_memo_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 if (NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json REQUIRED)
 endif()
 
-add_library(oot3d_typed_gameplay STATIC EXCLUDE_FROM_ALL
-    tools/oot3d/typed_gameplay/oot3d_gameplay_actor.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_animation.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_camera.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_camera_animation.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_cutscene.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_math.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_player.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_quake.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_skel_anime.cpp
-    tools/oot3d/typed_gameplay/oot3d_gameplay_time.cpp
+add_library(sm3dl_typed_gameplay STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_actor.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_animation.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_camera.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_camera_animation.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_cutscene.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_math.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_player.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_quake.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_skel_anime.cpp
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_time.cpp
 )
-target_include_directories(oot3d_typed_gameplay PUBLIC
-    tools/oot3d/typed_gameplay
+target_include_directories(sm3dl_typed_gameplay PUBLIC
+    tools/sm3dl/typed_gameplay
 )
-oot3d_target_defaults(oot3d_typed_gameplay FOLDER Tools)
+sm3dl_target_defaults(sm3dl_typed_gameplay FOLDER Tools)
 
-add_executable(oot3d_gameplay_time_tests EXCLUDE_FROM_ALL
-    tools/oot3d/typed_gameplay/oot3d_gameplay_time_tests.cpp
+add_executable(sm3dl_gameplay_time_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/typed_gameplay/sm3dl_gameplay_time_tests.cpp
 )
-target_link_libraries(oot3d_gameplay_time_tests PRIVATE
-    oot3d_typed_gameplay)
-target_compile_options(oot3d_gameplay_time_tests PRIVATE
+target_link_libraries(sm3dl_gameplay_time_tests PRIVATE
+    sm3dl_typed_gameplay)
+target_compile_options(sm3dl_gameplay_time_tests PRIVATE
     "${WARNING_OVERRIDE}")
-oot3d_target_defaults(oot3d_gameplay_time_tests NO_WARNING_OVERRIDE FOLDER Tests)
+sm3dl_target_defaults(sm3dl_gameplay_time_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
-add_library(oot3d_native_a32_process STATIC EXCLUDE_FROM_ALL
-    tools/oot3d/native_game_runtime/oot3d_native_a32_memory.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_a32_process.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_a32_registry.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_owner_call_adapter.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_compiled_functions.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_mass_aot.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_actor_lifecycle.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_actor_update_records.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_audio_request_callback.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_dyna_interaction_reset.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_game_state.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_pause_ui_alpha.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_player_lock_on.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_record_initializer.cpp
-    tools/oot3d/native_game_runtime/oot3d_typed_gameplay_bridge.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_true_aot_blocks.cpp
-    tools/oot3d/native_game_runtime/oot3d_native_whole_aot_runtime.cpp
+add_library(sm3dl_native_a32_process STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_process.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_registry.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_owner_call_adapter.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_mass_aot.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_actor_lifecycle.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_actor_update_records.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_audio_request_callback.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_dyna_interaction_reset.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_game_state.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_pause_ui_alpha.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_player_lock_on.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_record_initializer.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_typed_gameplay_bridge.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_true_aot_blocks.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_whole_aot_runtime.cpp
 )
-target_include_directories(oot3d_native_a32_process PUBLIC
-    tools/oot3d/native_game_runtime
+target_include_directories(sm3dl_native_a32_process PUBLIC
+    tools/sm3dl/native_game_runtime
 )
-target_link_libraries(oot3d_native_a32_process PUBLIC
-    oot3d_typed_gameplay
+target_link_libraries(sm3dl_native_a32_process PUBLIC
+    sm3dl_typed_gameplay
     nlohmann_json::nlohmann_json)
-if(OOT3D_WHOLE_AOT_PRODUCT_MODE)
-    if(OOT3D_DIRECT_AOT_PLUGIN)
-        target_sources(oot3d_native_a32_process PRIVATE
-            tools/oot3d/native_game_runtime/oot3d_native_direct_aot.cpp)
-        target_link_libraries(oot3d_native_a32_process PUBLIC
-            oot3d_native_a32_runtime ${CMAKE_DL_LIBS})
-        target_compile_definitions(oot3d_native_a32_process PRIVATE
-            OOT3D_NATIVE_DIRECT_AOT_PLUGIN=1
-            OOT3D_NATIVE_GENERATED_WHOLE_AOT=1
-            OOT3D_WHOLE_AOT_PRODUCT_MODE=1)
+if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
+    if(SM3DL_DIRECT_AOT_PLUGIN)
+        target_sources(sm3dl_native_a32_process PRIVATE
+            tools/sm3dl/native_game_runtime/sm3dl_native_direct_aot.cpp)
+        target_link_libraries(sm3dl_native_a32_process PUBLIC
+            sm3dl_native_a32_runtime ${CMAKE_DL_LIBS})
+        target_compile_definitions(sm3dl_native_a32_process PRIVATE
+            SM3DL_NATIVE_DIRECT_AOT_PLUGIN=1
+            SM3DL_NATIVE_GENERATED_WHOLE_AOT=1
+            SM3DL_WHOLE_AOT_PRODUCT_MODE=1)
     else()
-        target_sources(oot3d_native_a32_process PRIVATE
-            tools/oot3d/native_game_runtime/oot3d_memory_bus_abi.cpp)
-        target_link_libraries(oot3d_native_a32_process PUBLIC
-            oot3d_whole_aot_architecture_support)
+        target_sources(sm3dl_native_a32_process PRIVATE
+            tools/sm3dl/native_game_runtime/sm3dl_memory_bus_abi.cpp)
+        target_link_libraries(sm3dl_native_a32_process PUBLIC
+            sm3dl_whole_aot_architecture_support)
     endif()
 else()
-    target_link_libraries(oot3d_native_a32_process PUBLIC
-        oot3d_native_a32_runtime)
+    target_link_libraries(sm3dl_native_a32_process PUBLIC
+        sm3dl_native_a32_runtime)
 endif()
-if (TARGET oot3d_native_a32_aot)
-    target_include_directories(oot3d_native_a32_process PRIVATE
-        ${OOT3D_A32_AOT_GENERATED_DIR})
-    target_compile_definitions(oot3d_native_a32_process PRIVATE
-        OOT3D_NATIVE_GENERATED_TRUE_AOT=1)
+if (TARGET sm3dl_native_a32_aot)
+    target_include_directories(sm3dl_native_a32_process PRIVATE
+        ${SM3DL_A32_AOT_GENERATED_DIR})
+    target_compile_definitions(sm3dl_native_a32_process PRIVATE
+        SM3DL_NATIVE_GENERATED_TRUE_AOT=1)
 endif()
-set(_oot3d_whole_aot_generated_header
-    "${OOT3D_WHOLE_AOT_GENERATED_DIR}/oot3d_whole_aot_generated.h")
-set(_oot3d_whole_aot_generated_source
-    "${OOT3D_WHOLE_AOT_GENERATED_DIR}/oot3d_whole_aot_generated.cpp")
-set(_oot3d_whole_aot_generated_manifest
-    "${OOT3D_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json")
-if (OOT3D_WHOLE_AOT_PRODUCT_MODE AND NOT OOT3D_DIRECT_AOT_PLUGIN)
+set(_sm3dl_whole_aot_generated_header
+    "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_generated.h")
+set(_sm3dl_whole_aot_generated_source
+    "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_generated.cpp")
+set(_sm3dl_whole_aot_generated_manifest
+    "${SM3DL_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json")
+if (SM3DL_WHOLE_AOT_PRODUCT_MODE AND NOT SM3DL_DIRECT_AOT_PLUGIN)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    foreach(_oot3d_product_input IN ITEMS
-            "${OOT3D_WHOLE_AOT_PROGRAM}"
-            "${OOT3D_WHOLE_AOT_SELECTION}"
-            "${OOT3D_WHOLE_AOT_CODE_BIN}"
-            "${OOT3D_WHOLE_AOT_EXHEADER}"
-            "${OOT3D_WHOLE_AOT_PRODUCT_MANIFEST}"
-            "${_oot3d_whole_aot_generated_manifest}")
-        if (NOT EXISTS "${_oot3d_product_input}")
+    foreach(_sm3dl_product_input IN ITEMS
+            "${SM3DL_WHOLE_AOT_PROGRAM}"
+            "${SM3DL_WHOLE_AOT_SELECTION}"
+            "${SM3DL_WHOLE_AOT_CODE_BIN}"
+            "${SM3DL_WHOLE_AOT_EXHEADER}"
+            "${SM3DL_WHOLE_AOT_PRODUCT_MANIFEST}"
+            "${_sm3dl_whole_aot_generated_manifest}")
+        if (NOT EXISTS "${_sm3dl_product_input}")
             message(FATAL_ERROR
-                "Whole-AOT product input does not exist: ${_oot3d_product_input}. "
+                "Whole-AOT product input does not exist: ${_sm3dl_product_input}. "
                 "Run prepare_whole_aot_product.py before configuring.")
         endif()
     endforeach()
     execute_process(
         COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/audit_whole_aot_product.py"
-            --manifest "${OOT3D_WHOLE_AOT_PRODUCT_MANIFEST}"
-            --program "${OOT3D_WHOLE_AOT_PROGRAM}"
-            --selection "${OOT3D_WHOLE_AOT_SELECTION}"
-            --code "${OOT3D_WHOLE_AOT_CODE_BIN}"
-            --exheader "${OOT3D_WHOLE_AOT_EXHEADER}"
-            --generated-manifest "${_oot3d_whole_aot_generated_manifest}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/audit_whole_aot_product.py"
+            --manifest "${SM3DL_WHOLE_AOT_PRODUCT_MANIFEST}"
+            --program "${SM3DL_WHOLE_AOT_PROGRAM}"
+            --selection "${SM3DL_WHOLE_AOT_SELECTION}"
+            --code "${SM3DL_WHOLE_AOT_CODE_BIN}"
+            --exheader "${SM3DL_WHOLE_AOT_EXHEADER}"
+            --generated-manifest "${_sm3dl_whole_aot_generated_manifest}"
             --skip-generated-file-hashes
-        RESULT_VARIABLE _oot3d_product_audit_result
-        OUTPUT_VARIABLE _oot3d_product_audit_output
-        ERROR_VARIABLE _oot3d_product_audit_error)
-    if (NOT _oot3d_product_audit_result EQUAL 0)
+        RESULT_VARIABLE _sm3dl_product_audit_result
+        OUTPUT_VARIABLE _sm3dl_product_audit_output
+        ERROR_VARIABLE _sm3dl_product_audit_error)
+    if (NOT _sm3dl_product_audit_result EQUAL 0)
         message(FATAL_ERROR
             "Whole-AOT product audit failed during configure:\n"
-            "${_oot3d_product_audit_output}${_oot3d_product_audit_error}")
+            "${_sm3dl_product_audit_output}${_sm3dl_product_audit_error}")
     endif()
 endif()
-if (EXISTS "${_oot3d_whole_aot_generated_header}" AND
-    EXISTS "${_oot3d_whole_aot_generated_source}")
-    if (OOT3D_REBUILD_WHOLE_AOT)
-        file(GLOB _oot3d_whole_aot_generated_shards CONFIGURE_DEPENDS
-            "${OOT3D_WHOLE_AOT_GENERATED_DIR}/oot3d_whole_aot_shard_*.cpp")
+if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
+    EXISTS "${_sm3dl_whole_aot_generated_source}")
+    if (SM3DL_REBUILD_WHOLE_AOT)
+        file(GLOB _sm3dl_whole_aot_generated_shards CONFIGURE_DEPENDS
+            "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_shard_*.cpp")
         # As substituições nativas escritas à mão (guest_overrides.json,
         # ligadas nos shards por apply_guest_overrides.py) ficam no mesmo
         # arquivo que os shards que as chamam.
-        add_library(oot3d_native_whole_aot STATIC EXCLUDE_FROM_ALL
-            ${_oot3d_whole_aot_generated_header}
-            ${_oot3d_whole_aot_generated_source}
-            ${_oot3d_whole_aot_generated_shards}
-            tools/oot3d/native_game_runtime/oot3d_native_guest_overrides.cpp)
-        target_include_directories(oot3d_native_whole_aot PRIVATE
-            ${OOT3D_WHOLE_AOT_GENERATED_DIR}
-            tools/oot3d/native_game_runtime
-            ${OOT3D_PINNED_A32_ROOT}
-            tools/oot3d/native_a32_runtime)
-        if (OOT3D_WHOLE_AOT_PRODUCT_MODE)
+        add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
+            ${_sm3dl_whole_aot_generated_header}
+            ${_sm3dl_whole_aot_generated_source}
+            ${_sm3dl_whole_aot_generated_shards}
+            tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
+        target_include_directories(sm3dl_native_whole_aot PRIVATE
+            ${SM3DL_WHOLE_AOT_GENERATED_DIR}
+            tools/sm3dl/native_game_runtime
+            ${SM3DL_PINNED_A32_ROOT}
+            tools/sm3dl/native_a32_runtime)
+        if (SM3DL_WHOLE_AOT_PRODUCT_MODE)
             # Product builds consume only generated native functions plus the
             # architectural data/VFP ABI.  The decoded A32 runtime is a legacy
             # development dependency and must not enter the product closure.
-            target_link_libraries(oot3d_native_whole_aot PUBLIC
-                oot3d_whole_aot_architecture_support
+            target_link_libraries(sm3dl_native_whole_aot PUBLIC
+                sm3dl_whole_aot_architecture_support
                 nlohmann_json::nlohmann_json)
         else()
-            target_link_libraries(oot3d_native_whole_aot PUBLIC
-                oot3d_native_a32_runtime
+            target_link_libraries(sm3dl_native_whole_aot PUBLIC
+                sm3dl_native_a32_runtime
                 nlohmann_json::nlohmann_json)
         endif()
-        target_compile_options(oot3d_native_whole_aot PRIVATE
+        target_compile_options(sm3dl_native_whole_aot PRIVATE
             "${WARNING_OVERRIDE}")
-        if (OOT3D_WHOLE_AOT_LEAN_STATS)
-            target_compile_definitions(oot3d_native_whole_aot PRIVATE
-                OOT3D_WHOLE_AOT_LEAN_STATS=1)
+        if (SM3DL_WHOLE_AOT_LEAN_STATS)
+            target_compile_definitions(sm3dl_native_whole_aot PRIVATE
+                SM3DL_WHOLE_AOT_LEAN_STATS=1)
         endif()
-        if (NOT OOT3D_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
-            target_compile_definitions(oot3d_native_whole_aot PRIVATE
-                OOT3D_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
+        if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+            target_compile_definitions(sm3dl_native_whole_aot PRIVATE
+                SM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
         endif()
         if (NOT MSVC)
             # Affinity-sharded guest callees are deliberately colocated so
             # normal release builds can remove their translated call ABI.
-            target_compile_options(oot3d_native_whole_aot PRIVATE
+            target_compile_options(sm3dl_native_whole_aot PRIVATE
                 -finline-functions)
         endif()
-        if (OOT3D_WHOLE_AOT_GCSE_MEMORY_KB AND
+        if (SM3DL_WHOLE_AOT_GCSE_MEMORY_KB AND
             CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             # Funções cujo PRE/cprop/gcse-after-reload do RTL excederia esse
             # orçamento (blocos x pseudos) pulam essas passagens; as quentes são
             # pequenas e saem byte a byte iguais (medido com 32768).
-            target_compile_options(oot3d_native_whole_aot PRIVATE
-                "--param=max-gcse-memory=${OOT3D_WHOLE_AOT_GCSE_MEMORY_KB}")
+            target_compile_options(sm3dl_native_whole_aot PRIVATE
+                "--param=max-gcse-memory=${SM3DL_WHOLE_AOT_GCSE_MEMORY_KB}")
         endif()
         if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
             # The Switch release flags carry -ffast-math, which breaks the
             # exact VFP emulation of the generated code (cumulative IXC flags
             # diverge from the reference tests). Gameplay code stays exact.
-            target_compile_options(oot3d_native_whole_aot PRIVATE
+            target_compile_options(sm3dl_native_whole_aot PRIVATE
                 -fno-fast-math -ffp-contract=off)
         endif()
-        set(_oot3d_whole_aot_gcc_profile OFF)
-        if (OOT3D_WHOLE_AOT_THINLTO OR
-            NOT OOT3D_WHOLE_AOT_PROFILE_MODE STREQUAL "none")
+        set(_sm3dl_whole_aot_gcc_profile OFF)
+        if (SM3DL_WHOLE_AOT_THINLTO OR
+            NOT SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "none")
             if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
-                NOT OOT3D_WHOLE_AOT_THINLTO AND
-                OOT3D_WHOLE_AOT_PROFILE_MODE MATCHES "^(generate|use)$")
-                set(_oot3d_whole_aot_gcc_profile ON)
+                NOT SM3DL_WHOLE_AOT_THINLTO AND
+                SM3DL_WHOLE_AOT_PROFILE_MODE MATCHES "^(generate|use)$")
+                set(_sm3dl_whole_aot_gcc_profile ON)
             elseif (NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
                 message(FATAL_ERROR
                     "Whole-AOT ThinLTO/profile modes require clang-cl/LLVM; "
-                    "GCC supports OOT3D_WHOLE_AOT_PROFILE_MODE generate/use only")
+                    "GCC supports SM3DL_WHOLE_AOT_PROFILE_MODE generate/use only")
             endif()
         endif()
         if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
             execute_process(
                 COMMAND "${CMAKE_CXX_COMPILER}" /clang:--print-resource-dir
-                OUTPUT_VARIABLE _oot3d_clang_resource_dir
+                OUTPUT_VARIABLE _sm3dl_clang_resource_dir
                 OUTPUT_STRIP_TRAILING_WHITESPACE
                 COMMAND_ERROR_IS_FATAL ANY)
-            set(_oot3d_clang_builtins
-                "${_oot3d_clang_resource_dir}/lib/windows/clang_rt.builtins-x86_64.lib")
-            if (NOT EXISTS "${_oot3d_clang_builtins}")
+            set(_sm3dl_clang_builtins
+                "${_sm3dl_clang_resource_dir}/lib/windows/clang_rt.builtins-x86_64.lib")
+            if (NOT EXISTS "${_sm3dl_clang_builtins}")
                 message(FATAL_ERROR
-                    "LLVM builtins library does not exist: ${_oot3d_clang_builtins}")
+                    "LLVM builtins library does not exist: ${_sm3dl_clang_builtins}")
             endif()
-            target_link_libraries(oot3d_native_whole_aot INTERFACE
-                "${_oot3d_clang_builtins}")
+            target_link_libraries(sm3dl_native_whole_aot INTERFACE
+                "${_sm3dl_clang_builtins}")
         endif()
-        if (OOT3D_WHOLE_AOT_THINLTO)
-            target_compile_options(oot3d_native_whole_aot PRIVATE
+        if (SM3DL_WHOLE_AOT_THINLTO)
+            target_compile_options(sm3dl_native_whole_aot PRIVATE
                 -flto=thin)
         endif()
-        if (_oot3d_whole_aot_gcc_profile)
+        if (_sm3dl_whole_aot_gcc_profile)
             # GCC instrumentation (gcov) of the generated shards only. Both
             # builds name each .gcda by its object path relative to their own
             # build tree (-fprofile-prefix-path), so the instrumented and the
             # optimized build may live in different build directories, but
             # they must compile the same generated C++ from the same
-            # OOT3D_WHOLE_AOT_GENERATED_DIR path. Names are flat, e.g.
-            # CMakeFiles#oot3d_native_whole_aot.dir#home#...#oot3d_whole_aot_shard_000.gcda
-            if (OOT3D_WHOLE_AOT_PROFILE_MODE STREQUAL "generate")
-                target_compile_options(oot3d_native_whole_aot PRIVATE
-                    "-fprofile-generate=${OOT3D_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR}"
+            # SM3DL_WHOLE_AOT_GENERATED_DIR path. Names are flat, e.g.
+            # CMakeFiles#sm3dl_native_whole_aot.dir#home#...#sm3dl_whole_aot_shard_000.gcda
+            if (SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "generate")
+                target_compile_options(sm3dl_native_whole_aot PRIVATE
+                    "-fprofile-generate=${SM3DL_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR}"
                     "-fprofile-prefix-path=${CMAKE_BINARY_DIR}"
                     -fprofile-update=single)
                 # Links libgcov into the final executable.
-                target_link_options(oot3d_native_whole_aot INTERFACE
+                target_link_options(sm3dl_native_whole_aot INTERFACE
                     -fprofile-generate)
                 # Lets the program create the directory and flush counters
-                # before it is closed (oot3d_whole_aot_gcov.h).
-                set(OOT3D_WHOLE_AOT_GCOV_GENERATE ON)
-                target_compile_definitions(oot3d_native_whole_aot INTERFACE
-                    OOT3D_WHOLE_AOT_GCOV_GENERATE=1
-                    "OOT3D_WHOLE_AOT_GCOV_DIR=\"${OOT3D_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR}\"")
+                # before it is closed (sm3dl_whole_aot_gcov.h).
+                set(SM3DL_WHOLE_AOT_GCOV_GENERATE ON)
+                target_compile_definitions(sm3dl_native_whole_aot INTERFACE
+                    SM3DL_WHOLE_AOT_GCOV_GENERATE=1
+                    "SM3DL_WHOLE_AOT_GCOV_DIR=\"${SM3DL_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR}\"")
             else()
-                if (NOT IS_DIRECTORY "${OOT3D_WHOLE_AOT_PROFILE_FILE}")
+                if (NOT IS_DIRECTORY "${SM3DL_WHOLE_AOT_PROFILE_FILE}")
                     message(FATAL_ERROR
-                        "With GCC, OOT3D_WHOLE_AOT_PROFILE_FILE must be the "
+                        "With GCC, SM3DL_WHOLE_AOT_PROFILE_FILE must be the "
                         "directory holding the collected .gcda files")
                 endif()
                 # Functions the training never reached keep their normal
                 # optimization instead of being optimized for size; shards
                 # without a .gcda are compiled as without a profile.
-                target_compile_options(oot3d_native_whole_aot PRIVATE
-                    "-fprofile-use=${OOT3D_WHOLE_AOT_PROFILE_FILE}"
+                target_compile_options(sm3dl_native_whole_aot PRIVATE
+                    "-fprofile-use=${SM3DL_WHOLE_AOT_PROFILE_FILE}"
                     "-fprofile-prefix-path=${CMAKE_BINARY_DIR}"
                     -fprofile-partial-training
                     -Wno-missing-profile
@@ -533,283 +533,283 @@ if (EXISTS "${_oot3d_whole_aot_generated_header}" AND
                 # ccache refuses -fprofile-partial-training; the launcher
                 # hides it from ccache and hashes each shard's .gcda.
                 if (CMAKE_CXX_COMPILER_LAUNCHER MATCHES "ccache")
-                    set_property(TARGET oot3d_native_whole_aot PROPERTY
+                    set_property(TARGET sm3dl_native_whole_aot PROPERTY
                         CXX_COMPILER_LAUNCHER
                         "${CMAKE_CURRENT_SOURCE_DIR}/scripts/switch/ccache-pgo.sh"
-                        "${OOT3D_WHOLE_AOT_PROFILE_FILE}")
+                        "${SM3DL_WHOLE_AOT_PROFILE_FILE}")
                 endif()
             endif()
-        elseif (OOT3D_WHOLE_AOT_PROFILE_MODE STREQUAL "generate")
-            target_compile_options(oot3d_native_whole_aot PRIVATE
+        elseif (SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "generate")
+            target_compile_options(sm3dl_native_whole_aot PRIVATE
                 -fprofile-instr-generate)
-            set(_oot3d_clang_profile_runtime
-                "${_oot3d_clang_resource_dir}/lib/windows/clang_rt.profile-x86_64.lib")
-            if (NOT EXISTS "${_oot3d_clang_profile_runtime}")
+            set(_sm3dl_clang_profile_runtime
+                "${_sm3dl_clang_resource_dir}/lib/windows/clang_rt.profile-x86_64.lib")
+            if (NOT EXISTS "${_sm3dl_clang_profile_runtime}")
                 message(FATAL_ERROR
                     "LLVM profile runtime does not exist: "
-                    "${_oot3d_clang_profile_runtime}")
+                    "${_sm3dl_clang_profile_runtime}")
             endif()
-            target_link_libraries(oot3d_native_whole_aot INTERFACE
-                "${_oot3d_clang_profile_runtime}")
-        elseif (OOT3D_WHOLE_AOT_PROFILE_MODE STREQUAL "use" OR
-                OOT3D_WHOLE_AOT_PROFILE_MODE STREQUAL "sample-use")
-            if (NOT EXISTS "${OOT3D_WHOLE_AOT_PROFILE_FILE}")
+            target_link_libraries(sm3dl_native_whole_aot INTERFACE
+                "${_sm3dl_clang_profile_runtime}")
+        elseif (SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "use" OR
+                SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "sample-use")
+            if (NOT EXISTS "${SM3DL_WHOLE_AOT_PROFILE_FILE}")
                 message(FATAL_ERROR
-                    "OOT3D_WHOLE_AOT_PROFILE_FILE does not exist")
+                    "SM3DL_WHOLE_AOT_PROFILE_FILE does not exist")
             endif()
-            if (OOT3D_WHOLE_AOT_PROFILE_MODE STREQUAL "use")
-                set(_oot3d_whole_aot_profile_option
-                    "-fprofile-instr-use=${OOT3D_WHOLE_AOT_PROFILE_FILE}")
+            if (SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "use")
+                set(_sm3dl_whole_aot_profile_option
+                    "-fprofile-instr-use=${SM3DL_WHOLE_AOT_PROFILE_FILE}")
             else()
-                set(_oot3d_whole_aot_profile_option
-                    "-fprofile-sample-use=${OOT3D_WHOLE_AOT_PROFILE_FILE}")
+                set(_sm3dl_whole_aot_profile_option
+                    "-fprofile-sample-use=${SM3DL_WHOLE_AOT_PROFILE_FILE}")
             endif()
-            target_compile_options(oot3d_native_whole_aot PRIVATE
-                "${_oot3d_whole_aot_profile_option}")
-        elseif (NOT OOT3D_WHOLE_AOT_PROFILE_MODE STREQUAL "none")
+            target_compile_options(sm3dl_native_whole_aot PRIVATE
+                "${_sm3dl_whole_aot_profile_option}")
+        elseif (NOT SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "none")
             message(FATAL_ERROR
-                "Invalid OOT3D_WHOLE_AOT_PROFILE_MODE: "
-                "${OOT3D_WHOLE_AOT_PROFILE_MODE}")
+                "Invalid SM3DL_WHOLE_AOT_PROFILE_MODE: "
+                "${SM3DL_WHOLE_AOT_PROFILE_MODE}")
         endif()
-        if (OOT3D_WHOLE_AOT_ORDER_FILE)
-            if (NOT EXISTS "${OOT3D_WHOLE_AOT_ORDER_FILE}")
+        if (SM3DL_WHOLE_AOT_ORDER_FILE)
+            if (NOT EXISTS "${SM3DL_WHOLE_AOT_ORDER_FILE}")
                 message(FATAL_ERROR
-                    "OOT3D_WHOLE_AOT_ORDER_FILE does not exist")
+                    "SM3DL_WHOLE_AOT_ORDER_FILE does not exist")
             endif()
-            target_link_options(oot3d_native_whole_aot INTERFACE
-                "/ORDER:@${OOT3D_WHOLE_AOT_ORDER_FILE}")
+            target_link_options(sm3dl_native_whole_aot INTERFACE
+                "/ORDER:@${SM3DL_WHOLE_AOT_ORDER_FILE}")
         endif()
         set_property(GLOBAL APPEND PROPERTY JOB_POOLS
-            oot3d_whole_aot_compile=${OOT3D_WHOLE_AOT_MAX_PARALLEL_COMPILES})
-        set_property(TARGET oot3d_native_whole_aot PROPERTY
-            JOB_POOL_COMPILE oot3d_whole_aot_compile)
+            sm3dl_whole_aot_compile=${SM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES})
+        set_property(TARGET sm3dl_native_whole_aot PROPERTY
+            JOB_POOL_COMPILE sm3dl_whole_aot_compile)
         if (MSVC)
             # Generated shards do not share a compiler PDB. /Zi plus /FS
             # serialized otherwise independent translation units.
-            target_compile_options(oot3d_native_whole_aot PRIVATE /Z7)
-            set_property(TARGET oot3d_native_whole_aot PROPERTY
+            target_compile_options(sm3dl_native_whole_aot PRIVATE /Z7)
+            set_property(TARGET sm3dl_native_whole_aot PROPERTY
                 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
         endif()
-        if (OOT3D_REGENERATE_WHOLE_AOT)
+        if (SM3DL_REGENERATE_WHOLE_AOT)
             find_package(Python3 REQUIRED COMPONENTS Interpreter)
-            set(_oot3d_whole_aot_code_arguments)
-            set(_oot3d_whole_aot_code_dependencies)
-            if (OOT3D_WHOLE_AOT_CODE_BIN)
-                list(APPEND _oot3d_whole_aot_code_arguments
-                    --code "${OOT3D_WHOLE_AOT_CODE_BIN}")
-                list(APPEND _oot3d_whole_aot_code_dependencies
-                    "${OOT3D_WHOLE_AOT_CODE_BIN}")
+            set(_sm3dl_whole_aot_code_arguments)
+            set(_sm3dl_whole_aot_code_dependencies)
+            if (SM3DL_WHOLE_AOT_CODE_BIN)
+                list(APPEND _sm3dl_whole_aot_code_arguments
+                    --code "${SM3DL_WHOLE_AOT_CODE_BIN}")
+                list(APPEND _sm3dl_whole_aot_code_dependencies
+                    "${SM3DL_WHOLE_AOT_CODE_BIN}")
             endif()
-            set(_oot3d_whole_aot_hot_arguments)
-            if (OOT3D_WHOLE_AOT_HOT_FUNCTIONS)
-                set(_oot3d_whole_aot_hot_arguments
-                    --hot-functions "${OOT3D_WHOLE_AOT_HOT_FUNCTIONS}")
-                list(APPEND _oot3d_whole_aot_code_dependencies
-                    "${OOT3D_WHOLE_AOT_HOT_FUNCTIONS}")
+            set(_sm3dl_whole_aot_hot_arguments)
+            if (SM3DL_WHOLE_AOT_HOT_FUNCTIONS)
+                set(_sm3dl_whole_aot_hot_arguments
+                    --hot-functions "${SM3DL_WHOLE_AOT_HOT_FUNCTIONS}")
+                list(APPEND _sm3dl_whole_aot_code_dependencies
+                    "${SM3DL_WHOLE_AOT_HOT_FUNCTIONS}")
             endif()
-            set(_oot3d_whole_aot_generation_stamp
-                "${OOT3D_WHOLE_AOT_GENERATED_DIR}/generation.stamp")
+            set(_sm3dl_whole_aot_generation_stamp
+                "${SM3DL_WHOLE_AOT_GENERATED_DIR}/generation.stamp")
             add_custom_command(
-                OUTPUT "${_oot3d_whole_aot_generation_stamp}"
+                OUTPUT "${_sm3dl_whole_aot_generation_stamp}"
                 COMMAND ${Python3_EXECUTABLE}
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/generate_whole_aot_cpp.py"
-                    --program "${OOT3D_WHOLE_AOT_PROGRAM}"
-                    --selection "${OOT3D_WHOLE_AOT_SELECTION}"
-                    ${_oot3d_whole_aot_code_arguments}
-                    --output "${OOT3D_WHOLE_AOT_GENERATED_DIR}"
-                    --shards "${OOT3D_WHOLE_AOT_SHARD_COUNT}"
-                    --shard-strategy "${OOT3D_WHOLE_AOT_SHARD_STRATEGY}"
-                    --giant-function-instructions "${OOT3D_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS}"
-                    ${_oot3d_whole_aot_hot_arguments}
-                    $<$<BOOL:${OOT3D_WHOLE_AOT_NATIVE_VFP_AARCH64}>:--native-vfp-aarch64>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot_cpp.py"
+                    --program "${SM3DL_WHOLE_AOT_PROGRAM}"
+                    --selection "${SM3DL_WHOLE_AOT_SELECTION}"
+                    ${_sm3dl_whole_aot_code_arguments}
+                    --output "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
+                    --shards "${SM3DL_WHOLE_AOT_SHARD_COUNT}"
+                    --shard-strategy "${SM3DL_WHOLE_AOT_SHARD_STRATEGY}"
+                    --giant-function-instructions "${SM3DL_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS}"
+                    ${_sm3dl_whole_aot_hot_arguments}
+                    $<$<BOOL:${SM3DL_WHOLE_AOT_NATIVE_VFP_AARCH64}>:--native-vfp-aarch64>
                 COMMAND ${CMAKE_COMMAND} -E touch
-                    "${_oot3d_whole_aot_generation_stamp}"
+                    "${_sm3dl_whole_aot_generation_stamp}"
                 DEPENDS
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/generate_whole_aot_cpp.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/generate_whole_aot.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/generate_aot.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/whole_aot_cpp.py"
-                    "${OOT3D_WHOLE_AOT_SELECTION}"
-                    "${OOT3D_WHOLE_AOT_PROGRAM}"
-                    ${_oot3d_whole_aot_code_dependencies}
-                COMMENT "Regenerating ${OOT3D_WHOLE_AOT_SHARD_STRATEGY} whole-AOT C++ shards"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot_cpp.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_aot.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_cpp.py"
+                    "${SM3DL_WHOLE_AOT_SELECTION}"
+                    "${SM3DL_WHOLE_AOT_PROGRAM}"
+                    ${_sm3dl_whole_aot_code_dependencies}
+                COMMENT "Regenerating ${SM3DL_WHOLE_AOT_SHARD_STRATEGY} whole-AOT C++ shards"
                 VERBATIM)
-            add_custom_target(oot3d_generate_whole_aot_cpp
-                DEPENDS "${_oot3d_whole_aot_generation_stamp}")
-            add_dependencies(oot3d_native_whole_aot
-                oot3d_generate_whole_aot_cpp)
+            add_custom_target(sm3dl_generate_whole_aot_cpp
+                DEPENDS "${_sm3dl_whole_aot_generation_stamp}")
+            add_dependencies(sm3dl_native_whole_aot
+                sm3dl_generate_whole_aot_cpp)
         endif()
-        set_property(TARGET oot3d_native_whole_aot PROPERTY FOLDER Tools)
-    elseif (EXISTS "${OOT3D_WHOLE_AOT_PREBUILT_LIBRARY}")
-        add_library(oot3d_native_whole_aot STATIC IMPORTED GLOBAL)
-        set_target_properties(oot3d_native_whole_aot PROPERTIES
-            IMPORTED_LOCATION "${OOT3D_WHOLE_AOT_PREBUILT_LIBRARY}")
+        set_property(TARGET sm3dl_native_whole_aot PROPERTY FOLDER Tools)
+    elseif (EXISTS "${SM3DL_WHOLE_AOT_PREBUILT_LIBRARY}")
+        add_library(sm3dl_native_whole_aot STATIC IMPORTED GLOBAL)
+        set_target_properties(sm3dl_native_whole_aot PROPERTIES
+            IMPORTED_LOCATION "${SM3DL_WHOLE_AOT_PREBUILT_LIBRARY}")
         if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
             execute_process(
                 COMMAND "${CMAKE_CXX_COMPILER}" /clang:--print-resource-dir
-                OUTPUT_VARIABLE _oot3d_clang_resource_dir
+                OUTPUT_VARIABLE _sm3dl_clang_resource_dir
                 OUTPUT_STRIP_TRAILING_WHITESPACE
                 COMMAND_ERROR_IS_FATAL ANY)
-            set(_oot3d_clang_builtins
-                "${_oot3d_clang_resource_dir}/lib/windows/clang_rt.builtins-x86_64.lib")
-            if (NOT EXISTS "${_oot3d_clang_builtins}")
+            set(_sm3dl_clang_builtins
+                "${_sm3dl_clang_resource_dir}/lib/windows/clang_rt.builtins-x86_64.lib")
+            if (NOT EXISTS "${_sm3dl_clang_builtins}")
                 message(FATAL_ERROR
-                    "LLVM builtins library does not exist: ${_oot3d_clang_builtins}")
+                    "LLVM builtins library does not exist: ${_sm3dl_clang_builtins}")
             endif()
-            target_link_libraries(oot3d_native_whole_aot INTERFACE
-                "${_oot3d_clang_builtins}")
+            target_link_libraries(sm3dl_native_whole_aot INTERFACE
+                "${_sm3dl_clang_builtins}")
         endif()
         # Compile the small registry in the consumer so runtime dispatch
         # contracts can evolve without rebuilding every prebuilt AOT shard.
         # The archive registry member is then left unselected by the linker.
-        target_sources(oot3d_native_a32_process PRIVATE
-            "${_oot3d_whole_aot_generated_source}")
+        target_sources(sm3dl_native_a32_process PRIVATE
+            "${_sm3dl_whole_aot_generated_source}")
     endif()
-    if (TARGET oot3d_native_whole_aot)
-        if (OOT3D_WHOLE_AOT_PRODUCT_MODE)
-            add_custom_target(oot3d_audit_whole_aot_product
+    if (TARGET sm3dl_native_whole_aot)
+        if (SM3DL_WHOLE_AOT_PRODUCT_MODE)
+            add_custom_target(sm3dl_audit_whole_aot_product
                 COMMAND ${Python3_EXECUTABLE}
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/audit_whole_aot_product.py"
-                    --manifest "${OOT3D_WHOLE_AOT_PRODUCT_MANIFEST}"
-                    --program "${OOT3D_WHOLE_AOT_PROGRAM}"
-                    --selection "${OOT3D_WHOLE_AOT_SELECTION}"
-                    --code "${OOT3D_WHOLE_AOT_CODE_BIN}"
-                    --exheader "${OOT3D_WHOLE_AOT_EXHEADER}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/audit_whole_aot_product.py"
+                    --manifest "${SM3DL_WHOLE_AOT_PRODUCT_MANIFEST}"
+                    --program "${SM3DL_WHOLE_AOT_PROGRAM}"
+                    --selection "${SM3DL_WHOLE_AOT_SELECTION}"
+                    --code "${SM3DL_WHOLE_AOT_CODE_BIN}"
+                    --exheader "${SM3DL_WHOLE_AOT_EXHEADER}"
                     --generated-manifest
-                    "${_oot3d_whole_aot_generated_manifest}"
+                    "${_sm3dl_whole_aot_generated_manifest}"
                 DEPENDS
-                    "${OOT3D_WHOLE_AOT_PROGRAM}"
-                    "${OOT3D_WHOLE_AOT_SELECTION}"
-                    "${OOT3D_WHOLE_AOT_CODE_BIN}"
-                    "${OOT3D_WHOLE_AOT_EXHEADER}"
-                    "${OOT3D_WHOLE_AOT_PRODUCT_MANIFEST}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/native_a32_runtime/whole_aot_functions.json"
-                    "${_oot3d_whole_aot_generated_manifest}"
+                    "${SM3DL_WHOLE_AOT_PROGRAM}"
+                    "${SM3DL_WHOLE_AOT_SELECTION}"
+                    "${SM3DL_WHOLE_AOT_CODE_BIN}"
+                    "${SM3DL_WHOLE_AOT_EXHEADER}"
+                    "${SM3DL_WHOLE_AOT_PRODUCT_MANIFEST}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_functions.json"
+                    "${_sm3dl_whole_aot_generated_manifest}"
                 COMMENT "Auditing zero-residual whole-AOT product closure"
                 VERBATIM)
-            if (TARGET oot3d_generate_whole_aot_cpp)
-                add_dependencies(oot3d_audit_whole_aot_product
-                    oot3d_generate_whole_aot_cpp)
+            if (TARGET sm3dl_generate_whole_aot_cpp)
+                add_dependencies(sm3dl_audit_whole_aot_product
+                    sm3dl_generate_whole_aot_cpp)
             endif()
-            add_dependencies(oot3d_native_a32_process
-                oot3d_audit_whole_aot_product)
-            target_compile_definitions(oot3d_native_a32_process PRIVATE
-                OOT3D_WHOLE_AOT_PRODUCT_MODE=1)
+            add_dependencies(sm3dl_native_a32_process
+                sm3dl_audit_whole_aot_product)
+            target_compile_definitions(sm3dl_native_a32_process PRIVATE
+                SM3DL_WHOLE_AOT_PRODUCT_MODE=1)
         endif()
-        if (OOT3D_WHOLE_AOT_THINLTO_CACHE_DIR)
-            file(MAKE_DIRECTORY "${OOT3D_WHOLE_AOT_THINLTO_CACHE_DIR}")
-            target_link_options(oot3d_native_whole_aot INTERFACE
-                "/lldltocache:${OOT3D_WHOLE_AOT_THINLTO_CACHE_DIR}")
+        if (SM3DL_WHOLE_AOT_THINLTO_CACHE_DIR)
+            file(MAKE_DIRECTORY "${SM3DL_WHOLE_AOT_THINLTO_CACHE_DIR}")
+            target_link_options(sm3dl_native_whole_aot INTERFACE
+                "/lldltocache:${SM3DL_WHOLE_AOT_THINLTO_CACHE_DIR}")
         endif()
-        target_link_libraries(oot3d_native_a32_process PUBLIC
-            oot3d_native_whole_aot)
-        target_include_directories(oot3d_native_a32_process PRIVATE
-            ${OOT3D_WHOLE_AOT_GENERATED_DIR})
-        target_compile_definitions(oot3d_native_a32_process PRIVATE
-            OOT3D_NATIVE_GENERATED_WHOLE_AOT=1)
-        if (OOT3D_REBUILD_WHOLE_AOT)
-            target_compile_definitions(oot3d_native_whole_aot PRIVATE
-                OOT3D_NATIVE_GENERATED_WHOLE_AOT=1)
-            target_compile_definitions(oot3d_native_a32_process PRIVATE
-                OOT3D_GUEST_OVERRIDES=1)
+        target_link_libraries(sm3dl_native_a32_process PUBLIC
+            sm3dl_native_whole_aot)
+        target_include_directories(sm3dl_native_a32_process PRIVATE
+            ${SM3DL_WHOLE_AOT_GENERATED_DIR})
+        target_compile_definitions(sm3dl_native_a32_process PRIVATE
+            SM3DL_NATIVE_GENERATED_WHOLE_AOT=1)
+        if (SM3DL_REBUILD_WHOLE_AOT)
+            target_compile_definitions(sm3dl_native_whole_aot PRIVATE
+                SM3DL_NATIVE_GENERATED_WHOLE_AOT=1)
+            target_compile_definitions(sm3dl_native_a32_process PRIVATE
+                SM3DL_GUEST_OVERRIDES=1)
         endif()
     endif()
 endif()
-if (OOT3D_REQUIRE_WHOLE_AOT AND NOT TARGET oot3d_native_whole_aot AND
-    NOT OOT3D_DIRECT_AOT_PLUGIN)
+if (SM3DL_REQUIRE_WHOLE_AOT AND NOT TARGET sm3dl_native_whole_aot AND
+    NOT SM3DL_DIRECT_AOT_PLUGIN)
     message(FATAL_ERROR
-        "OOT3D_REQUIRE_WHOLE_AOT is ON, but no whole-AOT backend was "
+        "SM3DL_REQUIRE_WHOLE_AOT is ON, but no whole-AOT backend was "
         "configured. Generated metadata must exist in "
-        "${OOT3D_WHOLE_AOT_GENERATED_DIR} and either "
-        "OOT3D_REBUILD_WHOLE_AOT must be ON or "
-        "OOT3D_WHOLE_AOT_PREBUILT_LIBRARY must name an existing archive "
-        "(configured value: ${OOT3D_WHOLE_AOT_PREBUILT_LIBRARY}).")
+        "${SM3DL_WHOLE_AOT_GENERATED_DIR} and either "
+        "SM3DL_REBUILD_WHOLE_AOT must be ON or "
+        "SM3DL_WHOLE_AOT_PREBUILT_LIBRARY must name an existing archive "
+        "(configured value: ${SM3DL_WHOLE_AOT_PREBUILT_LIBRARY}).")
 endif()
-if (EXISTS "${OOT3D_MASS_AOT_GENERATED_DIR}/oot3d_mass_generated.h" AND
-    EXISTS "${OOT3D_MASS_AOT_GENERATED_DIR}/oot3d_mass_function_boundaries.h" AND
-    EXISTS "${OOT3D_MASS_AOT_PREBUILT_LIBRARY}")
-    add_library(oot3d_native_mass_aot STATIC IMPORTED GLOBAL)
-    set_target_properties(oot3d_native_mass_aot PROPERTIES
-        IMPORTED_LOCATION "${OOT3D_MASS_AOT_PREBUILT_LIBRARY}"
-        INTERFACE_INCLUDE_DIRECTORIES "${OOT3D_MASS_AOT_GENERATED_DIR}")
-    target_link_libraries(oot3d_native_a32_process PUBLIC
-        oot3d_native_mass_aot)
-    target_include_directories(oot3d_native_a32_process PRIVATE
-        ${OOT3D_MASS_AOT_GENERATED_DIR}
-        tools/oot3d/native_a32_runtime/mass_cpp)
-    target_compile_definitions(oot3d_native_a32_process PRIVATE
-        OOT3D_NATIVE_GENERATED_MASS_AOT=1)
+if (EXISTS "${SM3DL_MASS_AOT_GENERATED_DIR}/sm3dl_mass_generated.h" AND
+    EXISTS "${SM3DL_MASS_AOT_GENERATED_DIR}/sm3dl_mass_function_boundaries.h" AND
+    EXISTS "${SM3DL_MASS_AOT_PREBUILT_LIBRARY}")
+    add_library(sm3dl_native_mass_aot STATIC IMPORTED GLOBAL)
+    set_target_properties(sm3dl_native_mass_aot PROPERTIES
+        IMPORTED_LOCATION "${SM3DL_MASS_AOT_PREBUILT_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${SM3DL_MASS_AOT_GENERATED_DIR}")
+    target_link_libraries(sm3dl_native_a32_process PUBLIC
+        sm3dl_native_mass_aot)
+    target_include_directories(sm3dl_native_a32_process PRIVATE
+        ${SM3DL_MASS_AOT_GENERATED_DIR}
+        tools/sm3dl/native_a32_runtime/mass_cpp)
+    target_compile_definitions(sm3dl_native_a32_process PRIVATE
+        SM3DL_NATIVE_GENERATED_MASS_AOT=1)
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         execute_process(
             COMMAND "${CMAKE_CXX_COMPILER}" /clang:--print-resource-dir
-            OUTPUT_VARIABLE _oot3d_mass_clang_resource_dir
+            OUTPUT_VARIABLE _sm3dl_mass_clang_resource_dir
             OUTPUT_STRIP_TRAILING_WHITESPACE
             COMMAND_ERROR_IS_FATAL ANY)
-        set(_oot3d_mass_clang_builtins
-            "${_oot3d_mass_clang_resource_dir}/lib/windows/clang_rt.builtins-x86_64.lib")
-        if (NOT EXISTS "${_oot3d_mass_clang_builtins}")
+        set(_sm3dl_mass_clang_builtins
+            "${_sm3dl_mass_clang_resource_dir}/lib/windows/clang_rt.builtins-x86_64.lib")
+        if (NOT EXISTS "${_sm3dl_mass_clang_builtins}")
             message(FATAL_ERROR
-                "LLVM builtins library does not exist: ${_oot3d_mass_clang_builtins}")
+                "LLVM builtins library does not exist: ${_sm3dl_mass_clang_builtins}")
         endif()
-        target_link_libraries(oot3d_native_mass_aot INTERFACE
-            "${_oot3d_mass_clang_builtins}")
+        target_link_libraries(sm3dl_native_mass_aot INTERFACE
+            "${_sm3dl_mass_clang_builtins}")
     endif()
 endif()
 
-if (TARGET oot3d_native_a32_aot)
-    add_executable(oot3d_typed_gameplay_tests EXCLUDE_FROM_ALL
-        tools/oot3d/native_game_runtime/oot3d_typed_gameplay_tests.cpp
+if (TARGET sm3dl_native_a32_aot)
+    add_executable(sm3dl_typed_gameplay_tests EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_typed_gameplay_tests.cpp
     )
-    target_include_directories(oot3d_typed_gameplay_tests PRIVATE
-        ${OOT3D_A32_AOT_GENERATED_DIR}
+    target_include_directories(sm3dl_typed_gameplay_tests PRIVATE
+        ${SM3DL_A32_AOT_GENERATED_DIR}
     )
-    target_link_libraries(oot3d_typed_gameplay_tests PRIVATE
-        oot3d_native_a32_process
-        oot3d_native_a32_aot
+    target_link_libraries(sm3dl_typed_gameplay_tests PRIVATE
+        sm3dl_native_a32_process
+        sm3dl_native_a32_aot
     )
-    target_compile_options(oot3d_typed_gameplay_tests PRIVATE
+    target_compile_options(sm3dl_typed_gameplay_tests PRIVATE
         "${WARNING_OVERRIDE}")
-    oot3d_target_defaults(oot3d_typed_gameplay_tests NO_WARNING_OVERRIDE FOLDER Tests)
+    sm3dl_target_defaults(sm3dl_typed_gameplay_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
-    add_executable(oot3d_typed_player_gameplay_tests EXCLUDE_FROM_ALL
-        tools/oot3d/native_game_runtime/oot3d_typed_player_gameplay_tests.cpp
+    add_executable(sm3dl_typed_player_gameplay_tests EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_typed_player_gameplay_tests.cpp
     )
-    target_include_directories(oot3d_typed_player_gameplay_tests PRIVATE
-        ${OOT3D_A32_AOT_GENERATED_DIR}
+    target_include_directories(sm3dl_typed_player_gameplay_tests PRIVATE
+        ${SM3DL_A32_AOT_GENERATED_DIR}
     )
-    target_link_libraries(oot3d_typed_player_gameplay_tests PRIVATE
-        oot3d_native_a32_process
-        oot3d_native_a32_aot
+    target_link_libraries(sm3dl_typed_player_gameplay_tests PRIVATE
+        sm3dl_native_a32_process
+        sm3dl_native_a32_aot
     )
-    target_compile_options(oot3d_typed_player_gameplay_tests PRIVATE
+    target_compile_options(sm3dl_typed_player_gameplay_tests PRIVATE
         "${WARNING_OVERRIDE}")
-    oot3d_target_defaults(oot3d_typed_player_gameplay_tests NO_WARNING_OVERRIDE FOLDER Tests)
+    sm3dl_target_defaults(sm3dl_typed_player_gameplay_tests NO_WARNING_OVERRIDE FOLDER Tests)
 endif()
-target_compile_options(oot3d_native_a32_process PRIVATE "${WARNING_OVERRIDE}")
+target_compile_options(sm3dl_native_a32_process PRIVATE "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    target_compile_options(oot3d_native_a32_process PRIVATE
+    target_compile_options(sm3dl_native_a32_process PRIVATE
         $<$<CONFIG:RelWithDebInfo>:/Ob2>)
-    target_compile_definitions(oot3d_native_a32_process PRIVATE NOMINMAX)
-    set_property(TARGET oot3d_native_a32_process PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_definitions(sm3dl_native_a32_process PRIVATE NOMINMAX)
+    set_property(TARGET sm3dl_native_a32_process PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
-set_property(TARGET oot3d_native_a32_process PROPERTY FOLDER Tools)
+set_property(TARGET sm3dl_native_a32_process PROPERTY FOLDER Tools)
 
 # The mass-AOT tests compile against the generated A32 AOT header, so they exist
 # only in a tree configured with those generated inputs.
-if (TARGET oot3d_native_a32_aot)
-    add_executable(oot3d_native_mass_aot_tests EXCLUDE_FROM_ALL
-        tools/oot3d/native_game_runtime/oot3d_native_mass_aot_tests.cpp)
-    target_link_libraries(oot3d_native_mass_aot_tests PRIVATE
-        oot3d_native_a32_process
-        oot3d_native_a32_aot)
-    target_include_directories(oot3d_native_mass_aot_tests PRIVATE
-        ${OOT3D_A32_AOT_GENERATED_DIR})
-    if (TARGET oot3d_native_mass_aot)
-        target_include_directories(oot3d_native_mass_aot_tests PRIVATE
-            ${OOT3D_MASS_AOT_GENERATED_DIR}
-            tools/oot3d/native_a32_runtime/mass_cpp)
+if (TARGET sm3dl_native_a32_aot)
+    add_executable(sm3dl_native_mass_aot_tests EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_native_mass_aot_tests.cpp)
+    target_link_libraries(sm3dl_native_mass_aot_tests PRIVATE
+        sm3dl_native_a32_process
+        sm3dl_native_a32_aot)
+    target_include_directories(sm3dl_native_mass_aot_tests PRIVATE
+        ${SM3DL_A32_AOT_GENERATED_DIR})
+    if (TARGET sm3dl_native_mass_aot)
+        target_include_directories(sm3dl_native_mass_aot_tests PRIVATE
+            ${SM3DL_MASS_AOT_GENERATED_DIR}
+            tools/sm3dl/native_a32_runtime/mass_cpp)
     endif()
-    target_compile_options(oot3d_native_mass_aot_tests PRIVATE
+    target_compile_options(sm3dl_native_mass_aot_tests PRIVATE
         "${WARNING_OVERRIDE}")
-    oot3d_target_defaults(oot3d_native_mass_aot_tests NO_WARNING_OVERRIDE FOLDER Tests)
+    sm3dl_target_defaults(sm3dl_native_mass_aot_tests NO_WARNING_OVERRIDE FOLDER Tests)
 endif()

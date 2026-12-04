@@ -21,7 +21,7 @@ endif()
 string(FIND "${_source}" "${_old}" _patch_site)
 if(_patch_site EQUAL -1)
     message(FATAL_ERROR
-        "NRI ShaderMake Vulkan command changed; update the OOT3D patch")
+        "NRI ShaderMake Vulkan command changed; update the SM3DL patch")
 endif()
 string(REPLACE "${_old}" "${_new}" _source "${_source}")
 file(WRITE "${_cmake}" "${_source}")

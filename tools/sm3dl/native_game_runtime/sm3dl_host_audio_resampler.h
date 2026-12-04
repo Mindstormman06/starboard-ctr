@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Streaming stereo s16 resampler between the DSP HLE output (32728 Hz) and the
 // host audio device. Windowed-sinc (Kaiser) polyphase filter with every phase
@@ -49,4 +49,4 @@ class HostAudioResampler {
     std::vector<float> mRight;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Reusable compute-shader library for depth/normal toon outlines. The
 // caller supplies separate texture and sampler objects so the library stays
@@ -19,4 +19,4 @@ inline float ToonOutlineRenderWidth(float width, uint32_t renderWidth,
     return width * static_cast<float>(std::min(renderWidth, renderHeight)) / 1080.0F;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

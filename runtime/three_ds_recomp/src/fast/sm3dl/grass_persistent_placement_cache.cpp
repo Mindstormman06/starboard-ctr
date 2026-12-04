@@ -1,5 +1,5 @@
-#include "fast/oot3d/grass_persistent_placement_cache.h"
-#include "fast/oot3d/grass_overlay_mask.h"
+#include "fast/sm3dl/grass_persistent_placement_cache.h"
+#include "fast/sm3dl/grass_overlay_mask.h"
 #include <algorithm>
 #include <atomic>
 #ifdef _WIN32
@@ -15,7 +15,7 @@
 #include <unordered_set>
 #include <type_traits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr uint64_t kMaximumFileBytes = 512ULL * 1024 * 1024;
 constexpr uint64_t kMagic = 0x3145484341435247ULL;
@@ -379,4 +379,4 @@ bool GrassPersistentPlacementCache::Store(GrassPlacementDiskKey key, const Grass
         return true;
     } catch (const std::exception&) { return false; }
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

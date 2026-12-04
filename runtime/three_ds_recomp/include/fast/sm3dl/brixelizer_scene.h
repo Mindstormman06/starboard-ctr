@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #include "fast/renderer3ds/pica_gi_geometry.h"
 
@@ -11,7 +11,7 @@
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct BrixelizerSceneStats {
     uint64_t Updates = 0;
@@ -113,6 +113,6 @@ class BrixelizerScene final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

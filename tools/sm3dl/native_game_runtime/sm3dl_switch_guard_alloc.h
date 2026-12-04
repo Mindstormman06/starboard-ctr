@@ -38,7 +38,7 @@
 // escrita (ou leitura) num bloco liberado vira exceção no PC exato; o handler
 // de exceção grava em logs/hang.txt o PC, o endereço da falha, as pilhas de
 // alocação e de free do bloco atingido e o estado das threads
-// (oot3d_hang_watchdog). A página 1 existe porque o cabeçalho do chunk
+// (sm3dl_hang_watchdog). A página 1 existe porque o cabeçalho do chunk
 // seguinte do newlib fica 16 bytes antes do ponteiro alinhado dele: sem ela
 // cairia na página 0 (sem acesso) do bloco anterior. Não há página de guarda
 // para estouro: a corrupção vista é de uso após o free (fd intacto).
@@ -65,7 +65,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Oot3dNativeGame::GuardAlloc {
+namespace Sm3dlNativeGame::GuardAlloc {
 
 inline constexpr size_t kPageSize = 0x1000U;
 inline constexpr size_t kBlockPages = 2U;
@@ -269,4 +269,4 @@ void Start() noexcept;
 void Arm() noexcept;
 [[nodiscard]] Stats CurrentStats() noexcept;
 
-} // namespace Oot3dNativeGame::GuardAlloc
+} // namespace Sm3dlNativeGame::GuardAlloc

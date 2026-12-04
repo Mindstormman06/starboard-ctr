@@ -1,5 +1,5 @@
-// Watchdog de travamento: ver oot3d_hang_watchdog.h.
-#include "oot3d_hang_watchdog.h"
+// Watchdog de travamento: ver sm3dl_hang_watchdog.h.
+#include "sm3dl_hang_watchdog.h"
 
 #include <chrono>
 
@@ -10,10 +10,10 @@
 #include <cstdio>
 #include <thread>
 
-#include "oot3d_switch_threads.h"
+#include "sm3dl_switch_threads.h"
 #endif
 
-namespace Oot3dNativeGame::HangWatch {
+namespace Sm3dlNativeGame::HangWatch {
 
 // ---- relógio -----------------------------------------------------------------
 
@@ -389,7 +389,7 @@ void AppendHeader(Text& text, const char* title) {
     text.Str("uptime_ms=").Dec(UptimeMilliseconds()).Str(" relatorio=")
         .Dec(gReports.load(std::memory_order_relaxed) + 1U).Str(" nro_text=").Hex(gTextBegin)
         .Str("..").Hex(gTextEnd)
-        .Str(" (addr2line -e oot3d_native_game.elf <offset entre parênteses>)\n");
+        .Str(" (addr2line -e sm3dl_native_game.elf <offset entre parênteses>)\n");
 }
 
 bool AppendToFile(const char* data, size_t size) noexcept {
@@ -517,7 +517,7 @@ void Start(ExtraReporter extra, void* user) noexcept {
     gExtraUser = user;
     gStop.store(false, std::memory_order_release);
     try {
-        // Nasce como thread de serviço (0x3B, núcleos 1|2: oot3d_switch_threads.cpp).
+        // Nasce como thread de serviço (0x3B, núcleos 1|2: sm3dl_switch_threads.cpp).
         gThread = std::thread(WatchdogLoop);
         gRunning.store(true, std::memory_order_release);
     } catch (...) {
@@ -590,4 +590,4 @@ void AppendCodeAddress(Text& text, uint64_t address) noexcept {
 
 #endif
 
-} // namespace Oot3dNativeGame::HangWatch
+} // namespace Sm3dlNativeGame::HangWatch

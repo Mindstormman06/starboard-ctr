@@ -1,4 +1,4 @@
-"""Build and smoke-test the self-contained TriAevum Forge executable."""
+"""Build and smoke-test the self-contained Sm3dl Forge executable."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-A32_ROOT = REPO_ROOT / "tools/oot3d/native_a32_runtime"
-GAME_RUNTIME_ROOT = REPO_ROOT / "tools/oot3d/native_game_runtime"
+A32_ROOT = REPO_ROOT / "tools/sm3dl/native_a32_runtime"
+GAME_RUNTIME_ROOT = REPO_ROOT / "tools/sm3dl/native_game_runtime"
 
 
 def configured_tk_data() -> tuple[tuple[Path, str], ...]:
@@ -40,9 +40,9 @@ def configured_tk_data() -> tuple[tuple[Path, str], ...]:
 def _find_nlohmann_include(explicit: Path | None = None) -> Path:
     candidates = [
         explicit,
-        REPO_ROOT / "tools/triaevum_release/vendor/include",
-        Path(os.environ["TRIAEVUM_NLOHMANN_INCLUDE"])
-        if os.environ.get("TRIAEVUM_NLOHMANN_INCLUDE")
+        REPO_ROOT / "tools/sm3dl_release/vendor/include",
+        Path(os.environ["SM3DL_NLOHMANN_INCLUDE"])
+        if os.environ.get("SM3DL_NLOHMANN_INCLUDE")
         else None,
         Path(os.environ["VCPKG_ROOT"]) / "installed/x64-windows-static/include"
         if os.environ.get("VCPKG_ROOT")
@@ -64,28 +64,28 @@ def required_data(
 ) -> tuple[tuple[Path, str], ...]:
     items: list[tuple[Path, str]] = [
         (
-            REPO_ROOT / "tools/triaevum_release/input_coverage/coverage.json",
-            "tools/triaevum_release/input_coverage",
+            REPO_ROOT / "tools/sm3dl_release/input_coverage/coverage.json",
+            "tools/sm3dl_release/input_coverage",
         ),
         (
-            REPO_ROOT / "tools/triaevum_release/supported_revisions.json",
-            "tools/triaevum_release",
+            REPO_ROOT / "tools/sm3dl_release/supported_revisions.json",
+            "tools/sm3dl_release",
         ),
         (
-            REPO_ROOT / "tools/triaevum_release/whole_aot_source_backend.py",
-            "tools/triaevum_release",
+            REPO_ROOT / "tools/sm3dl_release/whole_aot_source_backend.py",
+            "tools/sm3dl_release",
         ),
         (
-            REPO_ROOT / "tools/triaevum_release/direct_aot_backend.py",
-            "tools/triaevum_release",
+            REPO_ROOT / "tools/sm3dl_release/direct_aot_backend.py",
+            "tools/sm3dl_release",
         ),
         (
             REPO_ROOT / "config/topscreen_ui.example.json",
             "config",
         ),
-        (REPO_ROOT / "tools/triaevum_release/toolchain_probe.cpp", "tools/triaevum_release"),
-        (REPO_ROOT / "tools/triaevum_release/whole_aot_abi_probe.cpp", "tools/triaevum_release"),
-        (REPO_ROOT / "tools/triaevum_release/whole_aot_plugin_backend.py", "tools/triaevum_release"),
+        (REPO_ROOT / "tools/sm3dl_release/toolchain_probe.cpp", "tools/sm3dl_release"),
+        (REPO_ROOT / "tools/sm3dl_release/whole_aot_abi_probe.cpp", "tools/sm3dl_release"),
+        (REPO_ROOT / "tools/sm3dl_release/whole_aot_plugin_backend.py", "tools/sm3dl_release"),
     ]
     for name in (
         "audit_whole_aot_product.py",
@@ -98,7 +98,7 @@ def required_data(
         "whole_aot_product_manifest.json",
         "whole_aot_functions.json",
     ):
-        items.append((A32_ROOT / name, "tools/oot3d/native_a32_runtime"))
+        items.append((A32_ROOT / name, "tools/sm3dl/native_a32_runtime"))
     for name in (
         "codebin_function_inventory.csv",
         "codebin_callable_boundary_residue_audit_166.csv",
@@ -106,36 +106,36 @@ def required_data(
         items.append(
             (
                 A32_ROOT / "upstream/analysis" / name,
-                "tools/oot3d/native_a32_runtime/upstream/analysis",
+                "tools/sm3dl/native_a32_runtime/upstream/analysis",
             )
         )
-    for source in sorted((A32_ROOT / "upstream/src/oot3d_pack").glob("*.py")):
+    for source in sorted((A32_ROOT / "upstream/src/sm3dl_pack").glob("*.py")):
         items.append(
             (
                 source,
-                "tools/oot3d/native_a32_runtime/upstream/src/oot3d_pack",
+                "tools/sm3dl/native_a32_runtime/upstream/src/sm3dl_pack",
             )
         )
     for source in sorted((A32_ROOT / "upstream/recomp").glob("*.h")):
         items.append(
             (
                 source,
-                "tools/oot3d/native_a32_runtime/upstream/recomp",
+                "tools/sm3dl/native_a32_runtime/upstream/recomp",
             )
         )
     for name in (
-        "oot3d_aot_architectural_state.h",
-        "oot3d_native_a32_vfp_ops.h",
+        "sm3dl_aot_architectural_state.h",
+        "sm3dl_native_a32_vfp_ops.h",
     ):
-        items.append((A32_ROOT / name, "tools/oot3d/native_a32_runtime"))
+        items.append((A32_ROOT / name, "tools/sm3dl/native_a32_runtime"))
     for name in (
-        "oot3d_native_a32_memory.h",
-        "oot3d_native_whole_aot_runtime.h",
-        "triaevum_title_aot_abi.h",
-        "triaevum_title_whole_aot_abi.h",
-        "triaevum_title_whole_aot_plugin.cpp",
+        "sm3dl_native_a32_memory.h",
+        "sm3dl_native_whole_aot_runtime.h",
+        "sm3dl_title_aot_abi.h",
+        "sm3dl_title_whole_aot_abi.h",
+        "sm3dl_title_whole_aot_plugin.cpp",
     ):
-        items.append((GAME_RUNTIME_ROOT / name, "tools/oot3d/native_game_runtime"))
+        items.append((GAME_RUNTIME_ROOT / name, "tools/sm3dl/native_game_runtime"))
     nlohmann = _find_nlohmann_include(nlohmann_include) / "nlohmann"
     for source in sorted(path for path in nlohmann.rglob("*") if path.is_file()):
         relative_parent = source.relative_to(nlohmann).parent.as_posix()
@@ -174,7 +174,7 @@ def build(
         "--clean",
         f"--{bundle_mode}",
         "--name",
-        "TriAevumForge",
+        "Sm3dlForge",
         "--distpath",
         str(output),
         "--workpath",
@@ -186,22 +186,22 @@ def build(
         "--hidden-import",
         "capstone",
         "--hidden-import",
-        "tools.triaevum_release.forge_gui",
+        "tools.sm3dl_release.forge_gui",
         "--hidden-import",
         "tkinter",
         "--copy-metadata",
         "certifi",
     ]
     if bundle_mode == "onefile" and sys.platform == "win32":
-        command.extend(("--runtime-tmpdir", ".triaevum-forge-runtime"))
+        command.extend(("--runtime-tmpdir", ".sm3dl-forge-runtime"))
     separator = ";" if sys.platform == "win32" else ":"
     for source, destination in (*required_data(nlohmann_include), *configured_tk_data()):
         command.extend(("--add-data", f"{source}{separator}{destination}"))
-    command.append(str(REPO_ROOT / "tools/triaevum_release/forge_entry.py"))
+    command.append(str(REPO_ROOT / "tools/sm3dl_release/forge_entry.py"))
     subprocess.run(command, cwd=REPO_ROOT, check=True)
-    executable_root = output / "TriAevumForge" if bundle_mode == "onedir" else output
+    executable_root = output / "Sm3dlForge" if bundle_mode == "onedir" else output
     executable = executable_root / (
-        "TriAevumForge.exe" if sys.platform == "win32" else "TriAevumForge"
+        "Sm3dlForge.exe" if sys.platform == "win32" else "Sm3dlForge"
     )
     completed = subprocess.run(
         [str(executable), "doctor", "--inventory"],

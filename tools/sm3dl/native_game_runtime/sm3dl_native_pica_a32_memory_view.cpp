@@ -1,14 +1,14 @@
-#include "oot3d_native_pica_submission.h"
+#include "sm3dl_native_pica_submission.h"
 
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_a32_memory.h"
 #include <algorithm>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-Oot3dPicaPhysicalMemoryView::Oot3dPicaPhysicalMemoryView(
+Sm3dlPicaPhysicalMemoryView::Sm3dlPicaPhysicalMemoryView(
     const NativeA32Memory& memory,
-    std::vector<Oot3dPicaPhysicalMemoryRegion> regions)
-    : Oot3dPicaPhysicalMemoryView(
+    std::vector<Sm3dlPicaPhysicalMemoryRegion> regions)
+    : Sm3dlPicaPhysicalMemoryView(
           std::move(regions),
           [&memory](uint32_t address, size_t size) {
               return memory.SynchronousReadView(address, size);
@@ -23,19 +23,19 @@ Oot3dPicaPhysicalMemoryView::Oot3dPicaPhysicalMemoryView(
     mNativeMemory = &memory;
 }
 
-std::span<const uint8_t> Oot3dPicaPhysicalMemoryView::NativeReadView(
+std::span<const uint8_t> Sm3dlPicaPhysicalMemoryView::NativeReadView(
     uint32_t guestAddress, size_t size) const {
     return mNativeMemory->SynchronousReadView(guestAddress, size);
 }
 
 std::optional<uint64_t>
-Oot3dPicaPhysicalMemoryView::NativeRangeWriteGeneration(
+Sm3dlPicaPhysicalMemoryView::NativeRangeWriteGeneration(
     uint32_t guestAddress, size_t size) const noexcept {
     return mNativeMemory->RangeWriteGeneration(guestAddress, size);
 }
 
 std::optional<uint64_t>
-Oot3dPicaPhysicalMemoryView::RangeWriteGeneration(uint32_t physicalAddress,
+Sm3dlPicaPhysicalMemoryView::RangeWriteGeneration(uint32_t physicalAddress,
                                                   size_t size) const {
     if (mNativeMemory != nullptr && !mHasPhysicalAliases) [[likely]] {
         if (size == 0U) [[unlikely]] {
@@ -71,12 +71,12 @@ Oot3dPicaPhysicalMemoryView::RangeWriteGeneration(uint32_t physicalAddress,
     return certified ? generation : std::nullopt;
 }
 
-bool Oot3dPicaPhysicalMemoryView::NativeIsMapped(
+bool Sm3dlPicaPhysicalMemoryView::NativeIsMapped(
     uint32_t guestAddress, size_t size) const noexcept {
     return mNativeMemory->IsMapped(guestAddress, size);
 }
 
-bool Oot3dPicaPhysicalMemoryView::SynchronizeGuestWrite(
+bool Sm3dlPicaPhysicalMemoryView::SynchronizeGuestWrite(
     NativeA32Memory& memory, uint32_t guestAddress, size_t size) const {
     const uint64_t end = uint64_t{guestAddress} + size;
     for (const auto& region : mRegions) {
@@ -96,4 +96,4 @@ bool Oot3dPicaPhysicalMemoryView::SynchronizeGuestWrite(
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

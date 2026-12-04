@@ -8,7 +8,7 @@
 #include "fast/renderer3ds/pica_lighting_program.h"
 #include "fast/renderer3ds/pica_paged_register_view.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr size_t kPicaLightingLutTableCount = 24U;
 inline constexpr size_t kPicaLightingLutEntryCount = 256U;
@@ -183,4 +183,4 @@ inline void PopulatePicaLightingProgram(
     return p;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

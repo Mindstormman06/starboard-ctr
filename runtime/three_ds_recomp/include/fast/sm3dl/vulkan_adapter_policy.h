@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class VulkanAdapterClass : uint8_t {
     Other,
@@ -107,4 +107,4 @@ struct VulkanAdapterSelection {
     const std::vector<VulkanAdapterCandidate>& candidates,
     std::optional<uint32_t> requestedEnumerationIndex = std::nullopt);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

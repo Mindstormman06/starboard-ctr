@@ -5,7 +5,7 @@
 #include <array>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 inline constexpr std::array<std::string_view, 7>
     kOfficialSmaaShaderSourceChunks{
 R"SMAA0(/**
@@ -1377,4 +1377,4 @@ void SMAASeparatePS(float4 position,
 #endif // SMAA_INCLUDE_PS
 )SMAA6"
 };
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

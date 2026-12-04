@@ -29,7 +29,7 @@ class IntroDataTests(unittest.TestCase):
             source, profile = self.fixture(root)
             output = root / "stage"
             prepare(source, profile, output)
-            result = json.loads((output / "TriAevum.android.launch.json").read_text())
+            result = json.loads((output / "Sm3dl.android.launch.json").read_text())
             self.assertNotIn("--title-plugin", result["arguments"])
             self.assertNotIn("--load-state", result["arguments"])
             self.assertIn("native30_no_interpolation", result["arguments"])
@@ -54,7 +54,7 @@ class IntroDataTests(unittest.TestCase):
             profile.write_text(json.dumps(data))
             output = root / "stage"
             prepare(source, profile, output, capture=True)
-            args = json.loads((output / "TriAevum.android.launch.json").read_text())["arguments"]
+            args = json.loads((output / "Sm3dl.android.launch.json").read_text())["arguments"]
             self.assertEqual(args[args.index("--pica-aot-shader-pack") + 1], "${profile_dir}/portable.o3ps")
             self.assertEqual(args[args.index("--renderer-cache-directory") + 1], "${profile_dir}/data/cache/renderer")
             self.assertEqual((output / "portable.o3ps").read_bytes(), b"opaque pack fixture")

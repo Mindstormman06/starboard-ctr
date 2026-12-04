@@ -4,34 +4,34 @@
 #include <string>
 #include <string_view>
 
-#include "oot3d_gameplay_time.h"
-#include "oot3d_native_cadence_governor.h"
+#include "sm3dl_gameplay_time.h"
+#include "sm3dl_native_cadence_governor.h"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 class MemoryBus;
 }
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // GameState update interception point used by the temporary A32 adapter.
-inline constexpr uint32_t kOot3dGameStateUpdateEntry = 0x00417014U;
+inline constexpr uint32_t kSm3dlGameStateUpdateEntry = 0x00417014U;
 // Authoritative timing state recovered from GameState_Init (0x00416F60) and
 // its store at 0x00417000. SkelAnime, Actor and Math helpers read this state.
-inline constexpr uint32_t kOot3dTimeStatePointerAddress = 0x0051B2F4U;
-inline constexpr uint32_t kOot3dTimeStateUpdateRateOffset = 0x110U;
+inline constexpr uint32_t kSm3dlTimeStatePointerAddress = 0x0051B2F4U;
+inline constexpr uint32_t kSm3dlTimeStateUpdateRateOffset = 0x110U;
 // Frame limiter commit block in the native presentation root at 0x003FD27C.
-inline constexpr uint32_t kOot3dFramePacingBeginEntry = 0x003FD27CU;
-inline constexpr uint32_t kOot3dFramePacingDecisionEntry = 0x003FD3A8U;
-inline constexpr uint32_t kOot3dFramePacingCommitEntry = 0x003FD3B8U;
-inline constexpr uint32_t kOot3dFramePacingMaximumIntervalOffset = 0x84U;
-inline constexpr uint32_t kOot3dFramePacingIntervalOffset = 0x88U;
-inline constexpr uint32_t kOot3dFramePacingDeadlineOffset = 0x8CU;
-inline constexpr uint32_t kOot3dVsyncCounterAddress = 0x0054CC3CU;
-inline constexpr uint32_t kOot3dOriginalSimulationRateHz = 30U;
-inline constexpr int16_t kOot3dOriginalUpdateRate = 2;
-inline constexpr uint32_t kOot3dNativeTimeUnitsPerSecond =
-    kOot3dOriginalSimulationRateHz * kOot3dOriginalUpdateRate;
-// Guest refreshes advance at kOot3dNativeTimeUnitsPerSecond (60 Hz) and the
+inline constexpr uint32_t kSm3dlFramePacingBeginEntry = 0x003FD27CU;
+inline constexpr uint32_t kSm3dlFramePacingDecisionEntry = 0x003FD3A8U;
+inline constexpr uint32_t kSm3dlFramePacingCommitEntry = 0x003FD3B8U;
+inline constexpr uint32_t kSm3dlFramePacingMaximumIntervalOffset = 0x84U;
+inline constexpr uint32_t kSm3dlFramePacingIntervalOffset = 0x88U;
+inline constexpr uint32_t kSm3dlFramePacingDeadlineOffset = 0x8CU;
+inline constexpr uint32_t kSm3dlVsyncCounterAddress = 0x0054CC3CU;
+inline constexpr uint32_t kSm3dlOriginalSimulationRateHz = 30U;
+inline constexpr int16_t kSm3dlOriginalUpdateRate = 2;
+inline constexpr uint32_t kSm3dlNativeTimeUnitsPerSecond =
+    kSm3dlOriginalSimulationRateHz * kSm3dlOriginalUpdateRate;
+// Guest refreshes advance at kSm3dlNativeTimeUnitsPerSecond (60 Hz) and the
 // game steps once every two of them. The Switch presents at 30 Hz, so a cap
 // of one refresh per presentation fed the game 30 refreshes a second and ran
 // it at half speed on the console (slow motion; Eden hid it). Two per
@@ -55,14 +55,14 @@ bool ParseGameplayTimingMode(std::string_view value,
 
 struct NativeFrameRateContract {
     GameplayTimingMode Mode = GameplayTimingMode::Native30Interpolated;
-    uint32_t SimulationRateHz = kOot3dOriginalSimulationRateHz;
+    uint32_t SimulationRateHz = kSm3dlOriginalSimulationRateHz;
     uint32_t PresentationRateHz = 60U;
     bool PresentationRateUnlimited = false;
-    double StepSeconds = 1.0 / kOot3dOriginalSimulationRateHz;
-    double NativeUpdateRate = kOot3dOriginalUpdateRate;
+    double StepSeconds = 1.0 / kSm3dlOriginalSimulationRateHz;
+    double NativeUpdateRate = kSm3dlOriginalUpdateRate;
     double NativeStepScale = 1.0;
     double LogicalFrameDelta = 1.0;
-    int16_t A32UpdateRate = kOot3dOriginalUpdateRate;
+    int16_t A32UpdateRate = kSm3dlOriginalUpdateRate;
     bool A32UpdateRateExact = true;
     bool VisualInterpolationAllowed = true;
 };
@@ -99,18 +99,18 @@ struct NativeGameplayClockState {
     double CurrentLogicalFrame = 0.0;
 };
 
-using Oot3dTimeContext = oot3d::gameplay::TimeContext;
+using Sm3dlTimeContext = sm3dl::gameplay::TimeContext;
 
 class NativeGameplayClock {
   public:
     explicit NativeGameplayClock(NativeFrameRateContract contract);
 
-    const Oot3dTimeContext& Advance();
+    const Sm3dlTimeContext& Advance();
     void Reset();
     bool Restore(const NativeGameplayClockState& state,
                  std::string* error = nullptr);
 
-    const Oot3dTimeContext& Context() const;
+    const Sm3dlTimeContext& Context() const;
     NativeGameplayClockState CaptureState() const;
 
   private:
@@ -118,7 +118,7 @@ class NativeGameplayClock {
 
     NativeFrameRateContract mContract;
     NativeGameplayClockState mState;
-    Oot3dTimeContext mContext;
+    Sm3dlTimeContext mContext;
 };
 
 // Visual interpolation intentionally presents one logical frame behind the
@@ -192,12 +192,12 @@ enum class NativeSimulationCatchUpPolicy : uint8_t {
 class NativePresentationScheduler {
   public:
     explicit NativePresentationScheduler(
-        uint32_t visualSampleRateHz = kOot3dNativeTimeUnitsPerSecond,
+        uint32_t visualSampleRateHz = kSm3dlNativeTimeUnitsPerSecond,
         NativeSimulationCatchUpPolicy catchUpPolicy =
             NativeSimulationCatchUpPolicy::DropExcess);
 
     NativePresentationStep Advance(double elapsedSeconds);
-    // config/fps60_mode (oot3d_native_cadence_governor.h): the refreshes of
+    // config/fps60_mode (sm3dl_native_cadence_governor.h): the refreshes of
     // this host frame are chosen by `plan` from the owed phase (one per host
     // frame at 60 with a refresh of debt, or two at the locked 30) instead
     // of every owed refresh up to two.
@@ -214,7 +214,7 @@ class NativePresentationScheduler {
 
   private:
     NativePresentationSchedulerStats mStats;
-    uint32_t mVisualSampleRateHz = kOot3dNativeTimeUnitsPerSecond;
+    uint32_t mVisualSampleRateHz = kSm3dlNativeTimeUnitsPerSecond;
     NativeSimulationCatchUpPolicy mCatchUpPolicy =
         NativeSimulationCatchUpPolicy::DropExcess;
     double mGuestRefreshPhase = 0.0;
@@ -257,12 +257,12 @@ class NativeFrameRatePolicy {
     explicit NativeFrameRatePolicy(NativeFrameRateContract contract);
 
     bool ApplyNativeTimeScaleAtGameStateUpdate(
-        uint32_t gameStateAddress, oot3d::recomp::a32::MemoryBus& memory);
+        uint32_t gameStateAddress, sm3dl::recomp::a32::MemoryBus& memory);
     void BeginFramePacing(uint32_t framePacingStateAddress);
     bool ApplyFramePacingInterval(uint32_t framePacingStateAddress,
-                                  oot3d::recomp::a32::MemoryBus& memory);
+                                  sm3dl::recomp::a32::MemoryBus& memory);
     bool ApplyFramePacingDeadline(uint32_t framePacingStateAddress,
-                                  oot3d::recomp::a32::MemoryBus& memory);
+                                  sm3dl::recomp::a32::MemoryBus& memory);
     void ResetGameplayClock();
     // Presentation-only changes preserve the native simulation clock.
     bool RestoreGameplayClock(GameplayTimingMode sourceMode,
@@ -287,4 +287,4 @@ class NativeFrameRatePolicy {
     bool mFramePacingDecisionPending = true;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

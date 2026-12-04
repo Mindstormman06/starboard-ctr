@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 constexpr std::uint32_t kFlagN = 1U << 31;
 constexpr std::uint32_t kFlagZ = 1U << 30;
@@ -111,7 +111,7 @@ struct GuestState {
     std::uint32_t cpsr{};
     std::uint32_t fpscr{};
     // CP15 TPIDRURW, initialized by the embedding runtime for each guest
-    // thread and read by the observed OoT3D synchronization helpers.
+    // thread and read by the observed SM3DL synchronization helpers.
     std::uint32_t thread_pointer{};
     // VFP11 D0-D15 alias consecutive pairs S[2*d], S[2*d+1].
     std::array<std::uint32_t, 32> vfp{};
@@ -274,4 +274,4 @@ ExecutionResult Dispatch(
     NativeBlockCallback native_block = nullptr,
     void* native_block_user = nullptr);
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

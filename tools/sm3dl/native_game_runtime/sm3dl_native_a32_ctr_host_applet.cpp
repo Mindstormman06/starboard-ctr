@@ -6,7 +6,7 @@
 // "registered && loaded", SendParameter(Request) recebe Response com o bloco
 // de captura, e StartLibraryApplet fecha o seletor na hora com WakeupByExit e
 // o Mii padrão (o frontend padrão do Azahar faz o mesmo).
-#include "oot3d_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -126,7 +126,7 @@ void NativeA32CtrHostServices::SendAptParameter(AptParameter parameter) {
 }
 
 std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     uint32_t commandBuffer, NativeA32CtrSvcEvent& event) {
     const uint32_t header = event.Detail;
     const uint32_t command = header >> 16U;
@@ -340,4 +340,4 @@ std::optional<NativeA32HostResult> NativeA32CtrHostServices::HandleAptAppletRequ
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

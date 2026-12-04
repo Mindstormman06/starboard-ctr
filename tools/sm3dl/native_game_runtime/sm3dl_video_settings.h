@@ -6,7 +6,7 @@
 // fps60 (present: logic at 30, interpolated to 60); upscaler and sharpen
 // (FSR EASU + RCAS 0.2 without them) and anisotropy (4x without it,
 // gfx_opengl_pica_post.h). The debug menu's video
-// tab (oot3d_video_settings_panel.cpp) writes the same files; like any edit
+// tab (sm3dl_video_settings_panel.cpp) writes the same files; like any edit
 // of them, the change applies on the next start of the game.
 
 #include <algorithm>
@@ -17,7 +17,7 @@
 #include <fstream>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct VideoSettings {
   static constexpr float kDefaultScale = 2.0F;
@@ -105,4 +105,4 @@ struct VideoSettings {
   }
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

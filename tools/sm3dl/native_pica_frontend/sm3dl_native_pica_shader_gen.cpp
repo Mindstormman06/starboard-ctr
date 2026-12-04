@@ -1,6 +1,6 @@
-#include "oot3d_native_pica_shader_gen.h"
-#include "oot3d_native_pica_affine_layout.h"
-#include "oot3d_translated_vertex_programs.h"
+#include "sm3dl_native_pica_shader_gen.h"
+#include "sm3dl_native_pica_affine_layout.h"
+#include "sm3dl_translated_vertex_programs.h"
 
 #include "nihstro/shader_bytecode.h"
 #include "video_core/shader/generator/glsl_shader_decompiler.h"
@@ -12,7 +12,7 @@
 #include <sstream>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 // Preserve the PICA multiplication semantics for NaN/zero combinations. This
@@ -107,7 +107,7 @@ struct ArithmeticInstructionView {
 };
 
 std::optional<ArithmeticInstructionView> DecodeArithmeticInstruction(
-    const Oot3dPicaDrawPacket& packet, size_t offset) {
+    const Sm3dlPicaDrawPacket& packet, size_t offset) {
     if (offset >= packet.VertexShader.ProgramWordCount) {
         return std::nullopt;
     }
@@ -182,7 +182,7 @@ struct CoordinateFeed {
 };
 
 std::optional<std::array<CoordinateFeed, 2U>> ResolveCoordinateOutputFeed(
-    const Oot3dPicaDrawPacket& packet,
+    const Sm3dlPicaDrawPacket& packet,
     const std::array<SemanticSource, 24U>& semantics) {
     if (!semantics[12U].Present || !semantics[13U].Present) {
         return std::nullopt;
@@ -239,7 +239,7 @@ struct MatrixFeed {
 };
 
 std::optional<MatrixFeed> DecodeMatrixFeed(
-    const Oot3dPicaDrawPacket& packet, size_t offset,
+    const Sm3dlPicaDrawPacket& packet, size_t offset,
     const CoordinateFeed& coordinate) {
     const auto instruction = DecodeArithmeticInstruction(packet, offset);
     if (!instruction.has_value() ||
@@ -284,7 +284,7 @@ std::optional<MatrixFeed> DecodeMatrixFeed(
 }
 
 std::optional<MatrixFeed> ResolveMatrixFeed(
-    const Oot3dPicaDrawPacket& packet,
+    const Sm3dlPicaDrawPacket& packet,
     const CoordinateFeed& coordinate) {
     MatrixFeed result{};
     for (size_t offset = 0U;
@@ -313,7 +313,7 @@ struct UniformMove {
 };
 
 std::optional<UniformMove> DecodeUniformBroadcastMove(
-    const Oot3dPicaDrawPacket& packet, size_t offset,
+    const Sm3dlPicaDrawPacket& packet, size_t offset,
     uint8_t firstDestinationComponent,
     uint8_t secondDestinationComponent) {
     const auto instruction = DecodeArithmeticInstruction(packet, offset);
@@ -352,7 +352,7 @@ struct UniformComparison {
 };
 
 std::optional<UniformComparison> DecodeEqualUniformComparison(
-    const Oot3dPicaDrawPacket& packet, size_t offset,
+    const Sm3dlPicaDrawPacket& packet, size_t offset,
     uint8_t temporary) {
     const auto instruction = DecodeArithmeticInstruction(packet, offset);
     if (!instruction.has_value() ||
@@ -394,7 +394,7 @@ std::optional<UniformComparison> DecodeEqualUniformComparison(
          SourceComponent(*instruction, uniformSource, 1U)}};
 }
 
-bool IsConditionalBranch(const Oot3dPicaDrawPacket& packet,
+bool IsConditionalBranch(const Sm3dlPicaDrawPacket& packet,
                          size_t offset, bool referenceX,
                          bool referenceY) {
     if (offset >= packet.VertexShader.ProgramWordCount) {
@@ -411,7 +411,7 @@ bool IsConditionalBranch(const Oot3dPicaDrawPacket& packet,
 }
 
 std::optional<uint8_t> FindEnclosingBooleanUniform(
-    const Oot3dPicaDrawPacket& packet, size_t enclosedOffset,
+    const Sm3dlPicaDrawPacket& packet, size_t enclosedOffset,
     size_t beginOffset = 0U) {
     std::optional<uint8_t> result;
     for (size_t offset = beginOffset; offset < enclosedOffset; ++offset) {
@@ -433,13 +433,13 @@ std::optional<uint8_t> FindEnclosingBooleanUniform(
 }
 
 struct CoordinateSourceRoute {
-    Oot3d::Renderer::PicaVertexTextureCoordinateSourceLayout Layout;
+    Sm3dl::Renderer::PicaVertexTextureCoordinateSourceLayout Layout;
     uint8_t HomogeneousUniform = 0xffU;
     uint8_t HomogeneousComponent = 0xffU;
 };
 
 std::optional<CoordinateSourceRoute> DecodeCoordinateSourceRoute(
-    const Oot3dPicaDrawPacket& packet, size_t beginOffset,
+    const Sm3dlPicaDrawPacket& packet, size_t beginOffset,
     size_t endOffset, uint8_t workingTemporary) {
     for (size_t offset = beginOffset; offset < endOffset; ++offset) {
         const auto instruction =
@@ -504,9 +504,9 @@ std::optional<CoordinateSourceRoute> DecodeCoordinateSourceRoute(
     return std::nullopt;
 }
 
-std::optional<Oot3d::Renderer::PicaVertexTextureCoordinateLayout>
+std::optional<Sm3dl::Renderer::PicaVertexTextureCoordinateLayout>
 DecodeCmbTextureCoordinate0Layout(
-    const Oot3dPicaDrawPacket& packet,
+    const Sm3dlPicaDrawPacket& packet,
     const std::array<SemanticSource, 24U>& semantics) {
     const auto outputFeed =
         ResolveCoordinateOutputFeed(packet, semantics);
@@ -624,8 +624,8 @@ DecodeCmbTextureCoordinate0Layout(
             continue;
         }
 
-        Oot3d::Renderer::PicaVertexTextureCoordinateLayout layout;
-        layout.Operation = Oot3d::Renderer::
+        Sm3dl::Renderer::PicaVertexTextureCoordinateLayout layout;
+        layout.Operation = Sm3dl::Renderer::
             PicaVertexTextureCoordinateOperation::CmbAffine;
         layout.EnableBooleanUniform = *coordinateEnable;
         layout.SourceSelectorUniform = selector->Uniform;
@@ -687,7 +687,7 @@ std::optional<uint8_t> SingleDestinationComponent(const ArithmeticInstructionVie
     return result;
 }
 
-std::optional<DotMatrixChain> DecodeDotMatrixChain(const Oot3dPicaDrawPacket& packet, size_t offset,
+std::optional<DotMatrixChain> DecodeDotMatrixChain(const Sm3dlPicaDrawPacket& packet, size_t offset,
                                                    nihstro::OpCode::Id opcode, uint8_t rowCount) {
     DotMatrixChain result;
     result.Offset = offset;
@@ -726,7 +726,7 @@ std::optional<DotMatrixChain> DecodeDotMatrixChain(const Oot3dPicaDrawPacket& pa
 }
 
 template <typename Predicate>
-std::optional<DotMatrixChain> FindConsistentDotMatrixChain(const Oot3dPicaDrawPacket& packet,
+std::optional<DotMatrixChain> FindConsistentDotMatrixChain(const Sm3dlPicaDrawPacket& packet,
                                                            nihstro::OpCode::Id opcode, uint8_t rowCount,
                                                            Predicate&& predicate) {
     std::optional<DotMatrixChain> result;
@@ -748,7 +748,7 @@ std::optional<DotMatrixChain> FindConsistentDotMatrixChain(const Oot3dPicaDrawPa
     return result;
 }
 
-std::optional<uint8_t> DecodeMovaTemporary(const Oot3dPicaDrawPacket& packet, size_t offset) {
+std::optional<uint8_t> DecodeMovaTemporary(const Sm3dlPicaDrawPacket& packet, size_t offset) {
     const auto instruction = DecodeArithmeticInstruction(packet, offset);
     if (!instruction.has_value() || instruction->Opcode != nihstro::OpCode::Id::MOVA ||
         instruction->Source1.GetRegisterType() != nihstro::RegisterType::Temporary || SourceNegated(*instruction, 1U) ||
@@ -764,7 +764,7 @@ struct InputMultiplyFeed {
     uint8_t DestinationMask = 0U;
 };
 
-std::optional<InputMultiplyFeed> DecodeInputMultiplyFeed(const Oot3dPicaDrawPacket& packet, size_t offset,
+std::optional<InputMultiplyFeed> DecodeInputMultiplyFeed(const Sm3dlPicaDrawPacket& packet, size_t offset,
                                                          uint8_t destinationTemporary) {
     const auto instruction = DecodeArithmeticInstruction(packet, offset);
     if (!instruction.has_value() || instruction->Opcode != nihstro::OpCode::Id::MUL ||
@@ -809,7 +809,7 @@ struct UniformBranch {
     uint8_t BooleanUniform = 0xffU;
 };
 
-std::optional<UniformBranch> DecodeUniformBranch(const Oot3dPicaDrawPacket& packet, size_t offset) {
+std::optional<UniformBranch> DecodeUniformBranch(const Sm3dlPicaDrawPacket& packet, size_t offset) {
     if (offset >= packet.VertexShader.ProgramWordCount) {
         return std::nullopt;
     }
@@ -832,11 +832,11 @@ bool Contains(size_t begin, size_t end, size_t offset) {
 }
 
 struct CmbTransformPrograms {
-    std::optional<Oot3d::Renderer::PicaVertexTransformLayout> Transform;
-    std::optional<Oot3d::Renderer::PicaVertexSkeletonLayout> Skeleton;
+    std::optional<Sm3dl::Renderer::PicaVertexTransformLayout> Transform;
+    std::optional<Sm3dl::Renderer::PicaVertexSkeletonLayout> Skeleton;
 };
 
-CmbTransformPrograms DecodeCmbTransformPrograms(const Oot3dPicaDrawPacket& packet,
+CmbTransformPrograms DecodeCmbTransformPrograms(const Sm3dlPicaDrawPacket& packet,
                                                 const std::array<SemanticSource, 24U>& semantics) {
     CmbTransformPrograms result;
     if (!semantics[0U].Present || !semantics[1U].Present || !semantics[2U].Present || !semantics[3U].Present) {
@@ -887,8 +887,8 @@ CmbTransformPrograms DecodeCmbTransformPrograms(const Oot3dPicaDrawPacket& packe
         return result;
     }
 
-    Oot3d::Renderer::PicaVertexTransformLayout transform;
-    transform.Operation = Oot3d::Renderer::PicaVertexTransformOperation::ModelViewProjection3x4;
+    Sm3dl::Renderer::PicaVertexTransformLayout transform;
+    transform.Operation = Sm3dl::Renderer::PicaVertexTransformOperation::ModelViewProjection3x4;
     transform.ProjectionFirstUniform = projection->FirstUniform;
     transform.ProjectionRowCount = 4U;
     transform.ViewFirstUniform = view->FirstUniform;
@@ -987,11 +987,11 @@ CmbTransformPrograms DecodeCmbTransformPrograms(const Oot3dPicaDrawPacket& packe
         return result;
     }
 
-    Oot3d::Renderer::PicaVertexSkeletonLayout skeleton;
-    skeleton.Operation = Oot3d::Renderer::PicaVertexSkeletonOperation::MatrixPalette3x4;
+    Sm3dl::Renderer::PicaVertexSkeletonLayout skeleton;
+    skeleton.Operation = Sm3dl::Renderer::PicaVertexSkeletonOperation::MatrixPalette3x4;
     skeleton.EnableBooleanUniform = *skeletonEnable;
     skeleton.MultipleInfluenceBooleanUniform =
-        multipleInfluenceEnable.value_or(Oot3d::Renderer::PicaVertexSkeletonLayout::Unavailable);
+        multipleInfluenceEnable.value_or(Sm3dl::Renderer::PicaVertexSkeletonLayout::Unavailable);
     skeleton.PaletteFirstUniform = model->FirstUniform;
     skeleton.RowsPerMatrix = 3U;
     skeleton.BoneIndexInputRegister = *boneIndexInput;
@@ -1032,7 +1032,7 @@ std::optional<Fast::Renderer3ds::PicaVertexUniformComponent> DecodeInputScale(
 }
 
 std::optional<Fast::Renderer3ds::PicaVertexSurfaceLayout> DecodeCmbSurface(
-    const Oot3dPicaDrawPacket& packet, const CmbTransformPrograms& transforms) {
+    const Sm3dlPicaDrawPacket& packet, const CmbTransformPrograms& transforms) {
     using namespace Fast::Renderer3ds;
     using Op = nihstro::OpCode::Id;
     using Reg = nihstro::RegisterType;
@@ -1176,8 +1176,8 @@ std::optional<Fast::Renderer3ds::PicaVertexSurfaceLayout> DecodeCmbSurface(
 
 } // namespace
 
-uint64_t ComputeOot3dPicaVertexShaderStateKey(
-    const Oot3dPicaDrawPacket& packet) {
+uint64_t ComputeSm3dlPicaVertexShaderStateKey(
+    const Sm3dlPicaDrawPacket& packet) {
     constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
     uint64_t key = HashWords(kFnvOffset, packet.VertexShader.Program.data(),
                              packet.VertexShader.ProgramWordCount);
@@ -1196,9 +1196,9 @@ uint64_t ComputeOot3dPicaVertexShaderStateKey(
     return HashWords(key, &arithmeticSemantics, 1U);
 }
 
-void PopulateOot3dPicaVertexUniformState(
-    const Oot3dPicaDrawPacket& packet,
-    Oot3dPicaVertexUniformState& uniforms,
+void PopulateSm3dlPicaVertexUniformState(
+    const Sm3dlPicaDrawPacket& packet,
+    Sm3dlPicaVertexUniformState& uniforms,
     int32_t flipViewport) noexcept {
     static_assert(sizeof(packet.VertexShader.BooleanUniforms) == 16U);
     uint64_t boolLo = 0U;
@@ -1239,17 +1239,17 @@ void PopulateOot3dPicaVertexUniformState(
     packet.VertexShader.FloatUniforms.CopyTo(uniforms.Floats);
 }
 
-Oot3dPicaVertexUniformState BuildOot3dPicaVertexUniformState(
-    const Oot3dPicaDrawPacket& packet) {
-    Oot3dPicaVertexUniformState uniforms(Oot3dPicaUninitializedTag{});
-    PopulateOot3dPicaVertexUniformState(packet, uniforms);
+Sm3dlPicaVertexUniformState BuildSm3dlPicaVertexUniformState(
+    const Sm3dlPicaDrawPacket& packet) {
+    Sm3dlPicaVertexUniformState uniforms(Sm3dlPicaUninitializedTag{});
+    PopulateSm3dlPicaVertexUniformState(packet, uniforms);
     return uniforms;
 }
 
-bool GenerateOot3dPicaVertexShader(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
-    Oot3dPicaGeneratedVertexShader& shader, std::string* error,
+bool GenerateSm3dlPicaVertexShader(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
+    Sm3dlPicaGeneratedVertexShader& shader, std::string* error,
     bool requireTranslatedProgram) {
     shader.StateKey = 0U;
     shader.Source.clear();
@@ -1292,11 +1292,11 @@ bool GenerateOot3dPicaVertexShader(
         return false;
     }
 
-    using Oot3d::Renderer::PicaVertexShaderHook;
-    using Oot3d::Renderer::PicaVertexShaderSemantic;
+    using Sm3dl::Renderer::PicaVertexShaderHook;
+    using Sm3dl::Renderer::PicaVertexShaderSemantic;
     auto temporalProgram =
-        std::make_shared<Oot3dPicaTemporalVertexProgram>();
-    temporalProgram->AffineLayout = DescribeOot3dAffineUniforms(packet, state);
+        std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+    temporalProgram->AffineLayout = DescribeSm3dlAffineUniforms(packet, state);
     {
         // DP4 (opcode 0x02) with source 1 a float uniform of c86..c89
         // (register indices 0x20 + 86 .. 0x20 + 89), in the code reachable
@@ -1350,7 +1350,7 @@ bool GenerateOot3dPicaVertexShader(
     }
     auto& hooks = temporalProgram->Hooks;
     hooks.SchemaVersion =
-        Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     hooks.Semantics =
         PicaVertexShaderSemantic::PicaRegisterState |
         PicaVertexShaderSemantic::VertexUniformState |
@@ -1483,10 +1483,10 @@ bool GenerateOot3dPicaVertexShader(
             StreamOffset(source));
     source << "}\n";
 
-    shader.StateKey = ComputeOot3dPicaVertexShaderStateKey(packet);
+    shader.StateKey = ComputeSm3dlPicaVertexShaderStateKey(packet);
     shader.Source = source.str();
     shader.SourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(shader.Source);
+        Sm3dl::Renderer::IdentifyPicaShaderSource(shader.Source);
     hooks.SourceSize = shader.Source.size();
     const std::string_view sourceView = shader.Source;
     if (!hooks.ValidFor(sourceView)) {
@@ -1507,9 +1507,9 @@ bool GenerateOot3dPicaVertexShader(
         sourceView.substr(mainBodyBegin,
                           mainBodyEnd - mainBodyBegin));
     shader.TemporalProgram = std::move(temporalProgram);
-    PopulateOot3dPicaVertexUniformState(
+    PopulateSm3dlPicaVertexUniformState(
         packet, shader.Uniforms, state.Framebuffer.Flipped ? 1 : 0);
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

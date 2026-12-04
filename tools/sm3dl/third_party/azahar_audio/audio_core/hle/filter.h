@@ -49,7 +49,7 @@ public:
      * @param frame Audio samples to process. Modified in-place.
      */
     void ProcessFrame(StereoFrame16& frame);
-    /// TriAevum test-only reference: original per-sample FilterFrame loop.
+    /// Sm3dl test-only reference: original per-sample FilterFrame loop.
     void ProcessFrameReference(StereoFrame16& frame);
 
     nlohmann::json CaptureState() const;

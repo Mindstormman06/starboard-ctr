@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/azahar_texture_pack_panel.h"
-#include "fast/oot3d/grass_settings_panel.h"
-#include "fast/oot3d/texture_catalog_selection.h"
-#include "fast/oot3d/graphics_preset_library.h"
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/pbr_material_editor.h"
+#include "fast/sm3dl/azahar_texture_pack_panel.h"
+#include "fast/sm3dl/grass_settings_panel.h"
+#include "fast/sm3dl/texture_catalog_selection.h"
+#include "fast/sm3dl/graphics_preset_library.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/pbr_material_editor.h"
 
 #include <memory>
 #include <array>
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Draw independently of F1 visibility, collapse state, tabs and scroll position.
 void DrawDisplayConfirmation();
@@ -79,7 +79,7 @@ class GraphicsSettingsPanel final {
     bool DrawShadowSettings(GraphicsSettings&, const GraphicsCapabilities&);
     bool DrawAmbientOcclusionSettings(GraphicsSettings&, const GraphicsCapabilities&);
     // MXAO's controls, labelled with the texts of the iMMERSE module
-    // (fast/oot3d/mxao_settings_panel.cpp); none without the module.
+    // (fast/sm3dl/mxao_settings_panel.cpp); none without the module.
     bool DrawMxaoSettings(EffectsSettings&);
     // MXAO's credit and licence exception, at the foot of Ambient Occlusion.
     void DrawMxaoCredits();
@@ -106,4 +106,4 @@ class GraphicsSettingsPanel final {
     bool mPresetStatusFailed = false;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

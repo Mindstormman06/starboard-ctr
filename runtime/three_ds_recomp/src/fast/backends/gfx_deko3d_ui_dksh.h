@@ -1,6 +1,6 @@
 #pragma once
-// Gerado por tools/oot3d/deko3d_ui/gen.py (uam) a partir de
-// tools/oot3d/deko3d_ui/ui_*.glsl. Não editar à mão.
+// Gerado por tools/sm3dl/deko3d_ui/gen.py (uam) a partir de
+// tools/sm3dl/deko3d_ui/ui_*.glsl. Não editar à mão.
 #include <cstdint>
 
 namespace Fast::Deko3d {

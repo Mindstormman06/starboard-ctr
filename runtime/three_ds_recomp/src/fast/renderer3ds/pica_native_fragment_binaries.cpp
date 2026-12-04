@@ -7,15 +7,15 @@
 
 namespace Fast::Renderer3ds {
 namespace {
-TRIAEVUM_SPIRV_PACK_EMBED_BEGIN
+SM3DL_SPIRV_PACK_EMBED_BEGIN
 alignas(16) const unsigned char kPack[] = {
-#if TRIAEVUM_SPIRV_PACK_EMBED
+#if SM3DL_SPIRV_PACK_EMBED
 #embed "pica_native_fragment.spvpack"
 #else
 #include "pica_native_fragment.spvpack.inc"
 #endif
 };
-TRIAEVUM_SPIRV_PACK_EMBED_END
+SM3DL_SPIRV_PACK_EMBED_END
 } // namespace
 
 std::span<const PicaFragmentArtifact> NativeFragmentArtifacts() {

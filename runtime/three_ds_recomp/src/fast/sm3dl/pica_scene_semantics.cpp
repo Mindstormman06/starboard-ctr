@@ -1,14 +1,14 @@
-#include "fast/oot3d/pica_scene_semantics.h"
+#include "fast/sm3dl/pica_scene_semantics.h"
 #include "fast/renderer/content_hash.h"
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr std::array<uint32_t, kPicaNativeLightCount>
@@ -488,4 +488,4 @@ bool DecodePicaNativeFogLut(
     return true;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -6,15 +6,15 @@
 
 namespace Fast::Renderer {
 namespace {
-TRIAEVUM_SPIRV_PACK_EMBED_BEGIN
+SM3DL_SPIRV_PACK_EMBED_BEGIN
 alignas(16) const unsigned char kPack[] = {
-#if TRIAEVUM_SPIRV_PACK_EMBED
+#if SM3DL_SPIRV_PACK_EMBED
 #embed "builtin_pass.spvpack"
 #else
 #include "builtin_pass.spvpack.inc"
 #endif
 };
-TRIAEVUM_SPIRV_PACK_EMBED_END
+SM3DL_SPIRV_PACK_EMBED_END
 } // namespace
 
 std::span<const PassShaderArtifact> BuiltinPassArtifacts() {

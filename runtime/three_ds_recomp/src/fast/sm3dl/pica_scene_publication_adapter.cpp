@@ -1,6 +1,6 @@
-#include "fast/oot3d/pica_scene_publication_adapter.h"
+#include "fast/sm3dl/pica_scene_publication_adapter.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using ::Fast::Renderer3ds::PicaSceneCapability;
@@ -102,4 +102,4 @@ PicaScenePublicationAdapter::ResolvePerspectiveCamera() const noexcept {
         ::Fast::Renderer3ds::kPicaPerspectiveCameraSchemaVersion);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

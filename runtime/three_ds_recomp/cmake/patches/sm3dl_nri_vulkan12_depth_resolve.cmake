@@ -16,11 +16,11 @@ set(_old [=[
             NRI_RETURN_ON_FAILURE(&m_Device, renderingDesc.depth.resolveOp == ResolveOp::AVERAGE, ReturnVoid(), "'features.resolveOpMinMax' is false");
 ]=])
 set(_new [=[
-        // OOT3D: Vulkan 1.2 attachment depth resolves, including the
+        // SM3DL: Vulkan 1.2 attachment depth resolves, including the
         // device-advertised MIN/MAX modes, do not require maintenance10.
 ]=])
 set(_partial [=[
-        // OOT3D: Vulkan 1.2 attachment resolves do not require maintenance10.
+        // SM3DL: Vulkan 1.2 attachment resolves do not require maintenance10.
         if (!deviceDesc.features.resolveOpMinMax)
             NRI_RETURN_ON_FAILURE(&m_Device, renderingDesc.depth.resolveOp == ResolveOp::AVERAGE, ReturnVoid(), "'features.resolveOpMinMax' is false");
 ]=])
@@ -38,7 +38,7 @@ endif()
 string(FIND "${_source}" "${_old}" _patch_site)
 if(_patch_site EQUAL -1)
     message(FATAL_ERROR
-        "NRI depth-resolve validation changed; update the OOT3D patch")
+        "NRI depth-resolve validation changed; update the SM3DL patch")
 endif()
 string(REPLACE "${_old}" "${_new}" _source "${_source}")
 file(WRITE "${_validation}" "${_source}")

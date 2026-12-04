@@ -21,7 +21,7 @@ struct Driver {
     std::set<VkPipeline> Live;
 } driver;
 static int failPart = -1;
-static triaevum_nri::DynamicPipelineState expectedDynamic;
+static sm3dl_nri::DynamicPipelineState expectedDynamic;
 static unsigned dynamicCalls = 0;
 static void TestDynamicBind() {
     auto& state = expectedDynamic;
@@ -148,7 +148,7 @@ int main() try {
     VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
     dynamic.dynamicStateCount = 2; dynamic.pDynamicStates = dynamicStates;
     std::array<uint32_t, 4> vertex{1, 2, 3, 4}, fragment{5, 6, 7, 8};
-    triaevum_nri::ProgramBytes programs[]{{vertex.data(), sizeof(vertex)}, {fragment.data(), sizeof(fragment)}};
+    sm3dl_nri::ProgramBytes programs[]{{vertex.data(), sizeof(vertex)}, {fragment.data(), sizeof(fragment)}};
     VkPipelineShaderStageCreateInfo stages[2]{};
     for (auto& stage : stages) {
         stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -161,7 +161,7 @@ int main() try {
     input.pRasterizationState = &rs; input.pMultisampleState = &ms; input.pDepthStencilState = &ds;
     input.pColorBlendState = &bs; input.pDynamicState = &dynamic;
     input.layout = Handle<VkPipelineLayout>(1000);
-    triaevum_nri::GraphicsPipelineLibraries pool;
+    sm3dl_nri::GraphicsPipelineLibraries pool;
     const auto build = [&] {
         VkPipeline out{};
         Check(pool.Create({}, Create, Destroy, nullptr, {}, input, programs, &out) == VK_SUCCESS,
@@ -179,8 +179,8 @@ int main() try {
     vertexCopy[0] = 9;
     build(); Check(driver.Parts == 7 && driver.PerPart[1] == 2, "changed vertex bytes not isolated");
     std::vector<VkDynamicState> expanded(std::begin(dynamicStates), std::end(dynamicStates));
-    expanded.insert(expanded.end(), triaevum_nri::DynamicPipelineState::States.begin(),
-                    triaevum_nri::DynamicPipelineState::States.end());
+    expanded.insert(expanded.end(), sm3dl_nri::DynamicPipelineState::States.begin(),
+                    sm3dl_nri::DynamicPipelineState::States.end());
     dynamic.dynamicStateCount = uint32_t(expanded.size()); dynamic.pDynamicStates = expanded.data();
     build();
     const auto dynamicParts = driver.Parts;
@@ -210,7 +210,7 @@ int main() try {
     pool.Clear({}, Destroy, nullptr);
     Check(driver.Live.empty(), "layout teardown leaked library handles");
     {
-        triaevum_nri::GraphicsPipelineLibraries failing;
+        sm3dl_nri::GraphicsPipelineLibraries failing;
         failPart = 1;
         Check(failing.Create({}, Create, Destroy, nullptr, {}, input, programs, &out) ==
               VK_ERROR_OUT_OF_HOST_MEMORY, "real driver OOM was hidden by fallback");

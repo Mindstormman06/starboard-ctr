@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/grass_types.h"
+#include "fast/sm3dl/grass_types.h"
 
 #include <array>
 #include <cstdint>
@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Twin textures: the same image stored more than once (another encoding, half
 // the size, another tint, a patch painted over part of it). A texture without
@@ -130,4 +130,4 @@ class GrassTwinRules final {
     std::unordered_map<uint64_t, Entry> mEntries;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

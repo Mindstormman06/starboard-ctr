@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fast/oot3d/display_effect_resources.h"
-#include "fast/oot3d/effect_graph.h"
+#include "fast/sm3dl/display_effect_resources.h"
+#include "fast/sm3dl/effect_graph.h"
 #include "fast/renderer/extension_resource_allocation.h"
 
 #include <array>
@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using EffectPhysicalResidency =
     ::Fast::Renderer::ExtensionResourceResidency;
@@ -216,4 +216,4 @@ BuildEffectTransientAllocationPlan(
     const CompiledEffectGraph& graph,
     std::span<const EffectTransientImageRequirement> requirements) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

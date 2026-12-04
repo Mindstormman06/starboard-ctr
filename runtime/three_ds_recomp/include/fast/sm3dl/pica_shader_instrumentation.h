@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/pica_ambient_occlusion_guide.h"
-#include "fast/oot3d/pica_directional_shadow_lighting.h"
-#include "fast/oot3d/pica_effect_decisions.h"
-#include "fast/oot3d/pica_reflection_material.h"
-#include "fast/oot3d/pica_reactive_mask.h"
-#include "fast/oot3d/pica_scene_domain_guide.h"
-#include "fast/oot3d/pica_toon_shader.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
+#include "fast/sm3dl/pica_ambient_occlusion_guide.h"
+#include "fast/sm3dl/pica_directional_shadow_lighting.h"
+#include "fast/sm3dl/pica_effect_decisions.h"
+#include "fast/sm3dl/pica_reflection_material.h"
+#include "fast/sm3dl/pica_reactive_mask.h"
+#include "fast/sm3dl/pica_scene_domain_guide.h"
+#include "fast/sm3dl/pica_toon_shader.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
 #include "fast/renderer3ds/pica_pbr_shading.h"
 
 #include <compare>
@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class PicaShaderInstrumentationFeature : uint32_t {
     None = 0,
@@ -68,11 +68,11 @@ constexpr bool HasPicaShaderInstrumentationFeature(PicaShaderInstrumentationFeat
     return (static_cast<uint32_t>(mask) & static_cast<uint32_t>(feature)) != 0U;
 }
 
-using PicaShaderHook = ::Oot3d::Renderer::PicaShaderHook;
-using PicaShaderHookLayout = ::Oot3d::Renderer::PicaShaderHookLayout;
-using PicaShaderSemantic = ::Oot3d::Renderer::PicaShaderSemantic;
+using PicaShaderHook = ::Sm3dl::Renderer::PicaShaderHook;
+using PicaShaderHookLayout = ::Sm3dl::Renderer::PicaShaderHookLayout;
+using PicaShaderSemantic = ::Sm3dl::Renderer::PicaShaderSemantic;
 using PicaTextureCoordinateOperation =
-    ::Oot3d::Renderer::PicaTextureCoordinateOperation;
+    ::Sm3dl::Renderer::PicaTextureCoordinateOperation;
 
 struct PicaFragmentInstrumentationDrawInfo {
     uint16_t FramebufferWidth = 0;
@@ -80,11 +80,11 @@ struct PicaFragmentInstrumentationDrawInfo {
     uint8_t FragmentOperationMode = 0;
     bool DepthTestEnabled = false;
     bool DepthWriteEnabled = false;
-    ::Oot3d::Renderer::NativeBlendState Blend;
+    ::Sm3dl::Renderer::NativeBlendState Blend;
     uint8_t ColorWriteMask = 0;
-    ::Oot3d::Renderer::PicaCompositionDomain CompositionDomain =
-        ::Oot3d::Renderer::PicaCompositionDomain::Unknown;
-    ::Oot3d::Renderer::PicaCompareFunction DepthCompare = ::Oot3d::Renderer::PicaCompareFunction::Less;
+    ::Sm3dl::Renderer::PicaCompositionDomain CompositionDomain =
+        ::Sm3dl::Renderer::PicaCompositionDomain::Unknown;
+    ::Sm3dl::Renderer::PicaCompareFunction DepthCompare = ::Sm3dl::Renderer::PicaCompareFunction::Less;
     bool PerspectiveProjection = false;
     // PicaShaderPipelineDrawInfo::IsolatedLighting.
     bool IsolatedLighting = false;
@@ -165,27 +165,27 @@ struct PicaFragmentInstrumentationResult {
 // Compatibility/audit path only. The native frontend publishes this contract
 // directly; the cache uses this parser once per canonical source to reject
 // accidental pre-cache MRT contamination.
-[[nodiscard]] ::Oot3d::Renderer::PicaFragmentOutputContract
+[[nodiscard]] ::Sm3dl::Renderer::PicaFragmentOutputContract
 AnalyzePicaFragmentOutputContract(std::string_view source) noexcept;
 
 // The native-view normal guide from view derivatives taken at the main
 // prologue, before the native alpha test can end an invocation of the quad.
 inline constexpr std::string_view kViewDerivativesPrologue =
-    "\n    vec3 oot3d_view_dx = dFdx(pica_view), oot3d_view_dy = dFdy(pica_view);\n";
+    "\n    vec3 sm3dl_view_dx = dFdx(pica_view), sm3dl_view_dy = dFdy(pica_view);\n";
 inline constexpr std::string_view kNormalGuideSurfaceFromDerivatives = R"glsl(
-vec3 oot3d_normal_guide_surface(vec4 q, vec3 to_eye, vec3 to_eye_dx, vec3 to_eye_dy) {
+vec3 sm3dl_normal_guide_surface(vec4 q, vec3 to_eye, vec3 to_eye_dx, vec3 to_eye_dy) {
     // Vertex-lit PICA programs can disable the normal-quaternion output.
     // Their view vector still describes geometry in the same camera basis.
     vec3 geometric = cross(to_eye_dx, to_eye_dy);
     float area = dot(geometric, geometric);
-    if (dot(q, q) >= 0.000001) return oot3d_normal_guide_rotate_z(q);
+    if (dot(q, q) >= 0.000001) return sm3dl_normal_guide_rotate_z(q);
     if (area <= 1.0e-20) return vec3(0.0, 0.0, 1.0);
     geometric *= inversesqrt(area);
     return dot(geometric, to_eye) < 0.0 ? -geometric : geometric;
 }
 )glsl";
 inline constexpr std::string_view kNativeViewNormalFromDerivatives =
-    "oot3d_normal_guide_surface(pica_normquat, pica_view, oot3d_view_dx, oot3d_view_dy)";
+    "sm3dl_normal_guide_surface(pica_normquat, pica_view, sm3dl_view_dx, sm3dl_view_dy)";
 
 // AO texture relief: the height/bend functions (gain as GLSL text: the
 // specialized literal or a uniform), the taps at the main prologue (texture
@@ -193,9 +193,9 @@ inline constexpr std::string_view kNativeViewNormalFromDerivatives =
 [[nodiscard]] std::string PicaTextureReliefDeclarations(std::string_view gain);
 [[nodiscard]] std::string PicaTextureReliefPrologue(std::string_view unit, std::string_view coordinate);
 inline constexpr std::string_view kPicaTextureReliefBend =
-    "    pica_normal_guide.rgb = oot3d_relief_normal(pica_normal_guide.rgb * 2.0 - 1.0,\n"
-    "        oot3d_relief_slope, oot3d_relief_dpdx, oot3d_relief_dpdy, oot3d_relief_duvdx,\n"
-    "        oot3d_relief_duvdy) * 0.5 + 0.5;\n";
+    "    pica_normal_guide.rgb = sm3dl_relief_normal(pica_normal_guide.rgb * 2.0 - 1.0,\n"
+    "        sm3dl_relief_slope, sm3dl_relief_dpdx, sm3dl_relief_dpdy, sm3dl_relief_duvdx,\n"
+    "        sm3dl_relief_duvdy) * 0.5 + 0.5;\n";
 
 // Resolves every auxiliary fragment output against one typed hook layout and
 // composes one variant. Native color and depth statements are copied without
@@ -203,4 +203,4 @@ inline constexpr std::string_view kPicaTextureReliefBend =
 [[nodiscard]] PicaFragmentInstrumentationResult
 BuildPicaFragmentInstrumentationVariant(const PicaFragmentInstrumentationRequest& request);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

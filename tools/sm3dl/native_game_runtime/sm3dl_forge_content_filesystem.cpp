@@ -1,4 +1,4 @@
-#include "triaevum_forge_content_filesystem.h"
+#include "sm3dl_forge_content_filesystem.h"
 
 #include <fstream>
 #include <limits>
@@ -7,7 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 using Json = nlohmann::json;
@@ -32,7 +32,7 @@ std::filesystem::path ReadIndexedPath(const Json& descriptor,
     return descriptor.at("path").get<std::string>();
 }
 
-void AddMapping(triaevum::module::RootedFilesystemConfigV1& config,
+void AddMapping(sm3dl::module::RootedFilesystemConfigV1& config,
                 std::string logicalPath, const Json& descriptor) {
     std::uint64_t expectedBytes = 0U;
     const auto hostPath = ReadIndexedPath(descriptor, &expectedBytes);
@@ -48,8 +48,8 @@ void AddMapping(triaevum::module::RootedFilesystemConfigV1& config,
 
 } // namespace
 
-std::unique_ptr<triaevum::module::RootedFilesystemBackendV1>
-CreateTriAevumForgeContentFilesystem(
+std::unique_ptr<sm3dl::module::RootedFilesystemBackendV1>
+CreateSm3dlForgeContentFilesystem(
     const std::filesystem::path& contentIndexPath,
     const std::filesystem::path& saveRootOverride, std::string* error) {
     try {
@@ -63,13 +63,13 @@ CreateTriAevumForgeContentFilesystem(
         std::ifstream stream(contentIndexPath, std::ios::binary);
         Json content;
         if (!stream || !(stream >> content) || !content.is_object() ||
-            content.value("format", "") != "triaevum_content_index_v1" ||
+            content.value("format", "") != "sm3dl_content_index_v1" ||
             !content.value("private_local_artifact", false) ||
             content.value("redistributable", true)) {
             throw std::runtime_error("private content index is invalid");
         }
 
-        triaevum::module::RootedFilesystemConfigV1 config;
+        sm3dl::module::RootedFilesystemConfigV1 config;
         const auto& inputs = content.at("inputs");
         if (!inputs.is_object() || inputs.empty()) {
             throw std::runtime_error("private content index has no inputs");
@@ -81,7 +81,7 @@ CreateTriAevumForgeContentFilesystem(
         config.saveRoot = saveRootOverride.empty()
                               ? contentIndexPath.parent_path() / "savedata"
                               : saveRootOverride;
-        auto backend = triaevum::module::RootedFilesystemBackendV1::Create(
+        auto backend = sm3dl::module::RootedFilesystemBackendV1::Create(
             std::move(config), error);
         if (backend == nullptr && error != nullptr && error->empty()) {
             *error = "rooted filesystem backend could not be created";
@@ -93,4 +93,4 @@ CreateTriAevumForgeContentFilesystem(
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

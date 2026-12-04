@@ -1,4 +1,4 @@
-#include "oot3d_graphics_settings_schedule.h"
+#include "sm3dl_graphics_settings_schedule.h"
 
 #include <iostream>
 #include <stdexcept>
@@ -13,7 +13,7 @@ void Expect(bool condition, const char* message) {
 
 bool Rejects(const char* text) {
     try {
-        (void)Oot3dNativeGame::GraphicsSettingsSchedule::Parse(
+        (void)Sm3dlNativeGame::GraphicsSettingsSchedule::Parse(
             nlohmann::json::parse(text));
     } catch (const std::runtime_error&) {
         return true;
@@ -24,13 +24,13 @@ bool Rejects(const char* text) {
 } // namespace
 
 int main() {
-    using Oot3dNativeGame::GraphicsSettingsSchedule;
+    using Sm3dlNativeGame::GraphicsSettingsSchedule;
     try {
         Expect(!GraphicsSettingsSchedule::LoadFile({}).Enabled(),
                "an empty path must disable the schedule");
 
         auto schedule = GraphicsSettingsSchedule::Parse(nlohmann::json::parse(R"({
-            "schema": "oot3d.graphics_settings_schedule.v1",
+            "schema": "sm3dl.graphics_settings_schedule.v1",
             "steps": [
                 {"frame": 10, "graphics": {"Effects": {"GlobalIllumination": {"Mode": "Off"}}}},
                 {"frame": 20, "graphics": {"Effects": {"GlobalIllumination": {"Mode": "BrixelizerGI"}}}}
@@ -45,7 +45,7 @@ int main() {
         Expect(schedule.TakeDue(25).size() == 1U,
                "a late frame returns the remaining step");
 
-        const auto merged = Oot3dNativeGame::MergeScheduledGraphics(
+        const auto merged = Sm3dlNativeGame::MergeScheduledGraphics(
             nlohmann::json::parse(R"({"SchemaVersion": 14, "Effects": {
                 "AmbientOcclusion": "Gtao",
                 "GlobalIllumination": {"Mode": "BrixelizerGI", "Resolution": "Half"}}})"),
@@ -58,18 +58,18 @@ int main() {
 
         Expect(Rejects(R"({"schema": "other", "steps": []})"),
                "an unknown schema must be rejected");
-        Expect(Rejects(R"({"schema": "oot3d.graphics_settings_schedule.v1",
+        Expect(Rejects(R"({"schema": "sm3dl.graphics_settings_schedule.v1",
                            "steps": [{"frame": 5}]})"),
                "a step without graphics must be rejected");
-        Expect(Rejects(R"({"schema": "oot3d.graphics_settings_schedule.v1",
+        Expect(Rejects(R"({"schema": "sm3dl.graphics_settings_schedule.v1",
                            "steps": [{"frame": 5, "graphics": {}},
                                      {"frame": 5, "graphics": {}}]})"),
                "frames must increase");
 
-        std::cout << "oot3d graphics settings schedule tests passed\n";
+        std::cout << "sm3dl graphics settings schedule tests passed\n";
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "oot3d graphics settings schedule tests failed: "
+        std::cerr << "sm3dl graphics settings schedule tests failed: "
                   << error.what() << '\n';
         return 1;
     }

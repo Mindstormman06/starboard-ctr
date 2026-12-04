@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/effect_graph.h"
+#include "fast/sm3dl/effect_graph.h"
 #include "fast/renderer3ds/pica_extension_schedule.h"
 
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using ::Fast::Renderer3ds::BuildPicaExtensionScheduleBoundary;
 using ::Fast::Renderer3ds::BuildPicaExtensionSurfaceIdentity;
@@ -17,4 +17,4 @@ BuildPicaEffectPassSchedulePlan(
     EffectContractKind expectedContract) noexcept;
 
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -127,7 +127,7 @@ DynarmicReplayResult Execute(void* replay, DynarmicReplayState* state, uint64_t 
     catch (...) { return {DynarmicReplayExit::Invalid, 0, 0}; }
 }
 }
-extern "C" __declspec(dllexport) const DynarmicReplayApi* triaevum_dynarmic_replay_api() noexcept {
+extern "C" __declspec(dllexport) const DynarmicReplayApi* sm3dl_dynarmic_replay_api() noexcept {
     static const DynarmicReplayApi api{1, Create, Destroy, Execute};
     return &api;
 }

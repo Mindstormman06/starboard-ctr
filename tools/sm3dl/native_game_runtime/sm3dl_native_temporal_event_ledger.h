@@ -1,7 +1,7 @@
 #pragma once
 
-#include "oot3d_gameplay_time.h"
-#include "oot3d_native_a32_timing_probe.h"
+#include "sm3dl_gameplay_time.h"
+#include "sm3dl_native_a32_timing_probe.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class NativeTemporalEventKind : uint8_t {
     PlayerActionTransition,
@@ -52,7 +52,7 @@ class NativeTemporalEventLedger final {
     explicit NativeTemporalEventLedger(size_t maximumRecordedEvents = 4096U);
 
     void ObservePlayer(
-        const oot3d::gameplay::TimeContext& time,
+        const sm3dl::gameplay::TimeContext& time,
         const NativeA32PlayerTimingSnapshot& player);
     void Reset();
 
@@ -63,7 +63,7 @@ class NativeTemporalEventLedger final {
     void EstablishPlayerBaseline(
         const NativeA32PlayerTimingSnapshot& player);
     void ObserveTransition(
-        const oot3d::gameplay::TimeContext& time,
+        const sm3dl::gameplay::TimeContext& time,
         NativeTemporalEventKind kind, uint32_t subjectAddress,
         uint64_t previousValue, uint64_t currentValue);
 
@@ -73,4 +73,4 @@ class NativeTemporalEventLedger final {
     std::vector<NativeTemporalEvent> mEvents;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,16 +1,16 @@
 // CTR host services of the native A32 process: SVC dispatch, handles and kernel objects, GSP
-// framebuffers and interrupts, memory, timing. Services: oot3d_native_a32_ctr_host_*.cpp.
-#include "oot3d_native_a32_ctr_host_internal.h"
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
-#include "oot3d_native_pica_gx_worker.h"
+// framebuffers and interrupts, memory, timing. Services: sm3dl_native_a32_ctr_host_*.cpp.
+#include "sm3dl_native_a32_ctr_host_internal.h"
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+#include "sm3dl_native_pica_gx_worker.h"
 #endif
-#include "oot3d_native_a32_ctr_save_safety.h"
-#include "oot3d_native_a32_ctr_system_archives.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
+#include "sm3dl_native_a32_ctr_system_archives.h"
 
 #include <algorithm>
 #include <cstdio>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 // Nome do SVC no log de "unimplemented" (tabela do kernel CTR / Azahar).
@@ -209,7 +209,7 @@ NativeA32CtrHostServices::NativeA32CtrHostServices(
       mLinearHeapCursor(mConfig.LinearHeapBaseAddress) {}
 
 bool NativeA32CtrHostServices::HasPicaBackend() const noexcept {
-#if defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     return mConfig.PicaBridge != nullptr;
 #else
     return mConfig.PicaFrontend != nullptr || mConfig.PicaBridge != nullptr;
@@ -219,7 +219,7 @@ bool NativeA32CtrHostServices::HasPicaBackend() const noexcept {
 bool NativeA32CtrHostServices::WritePicaHardwareRegisters(
     uint32_t base, std::span<const uint32_t> values,
     std::span<const uint32_t> masks, std::string* error) {
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     if (mConfig.PicaFrontend != nullptr) {
         return masks.empty()
                    ? mConfig.PicaFrontend->WriteHardwareRegisters(base, values,
@@ -239,7 +239,7 @@ bool NativeA32CtrHostServices::WritePicaHardwareRegisters(
 }
 
 bool NativeA32CtrHostServices::SubmitPicaGspCommand(
-    const Oot3dGspCommandPacket& packet, std::span<const uint32_t> commandWords,
+    const Sm3dlGspCommandPacket& packet, std::span<const uint32_t> commandWords,
     NativeA32CtrPicaSubmissionResult* result, std::string* error) {
     if (result == nullptr) {
         if (error != nullptr) {
@@ -248,7 +248,7 @@ bool NativeA32CtrHostServices::SubmitPicaGspCommand(
         return false;
     }
     *result = {};
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     if (mConfig.PicaFrontend != nullptr) {
         return mConfig.PicaFrontend->SubmitGspCommand(
             packet, commandWords, error, &result->DisplayTransferDeferredToGpu,
@@ -275,7 +275,7 @@ bool NativeA32CtrHostServices::TakePicaPendingInterrupts(
         return false;
     }
     interrupts->clear();
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     if (mConfig.PicaFrontend != nullptr) {
         for (const auto interrupt :
              mConfig.PicaFrontend->TakePendingInterrupts()) {
@@ -459,8 +459,8 @@ bool NativeA32CtrHostServices::QueueGspInterrupt(NativeA32Memory& memory,
         return false;
     }
     const bool isPdc =
-        interruptId == static_cast<uint8_t>(Oot3dPicaInterruptId::Pdc0) ||
-        interruptId == static_cast<uint8_t>(Oot3dPicaInterruptId::Pdc1);
+        interruptId == static_cast<uint8_t>(Sm3dlPicaInterruptId::Pdc0) ||
+        interruptId == static_cast<uint8_t>(Sm3dlPicaInterruptId::Pdc1);
     if (isPdc) {
         uint8_t config = 0;
         if (!memory.Read8(relay + 3U, &config)) {
@@ -472,7 +472,7 @@ bool NativeA32CtrHostServices::QueueGspInterrupt(NativeA32Memory& memory,
         constexpr uint8_t kStopQueuingPdcThreshold = 0x20U;
         if (count >= kStopQueuingPdcThreshold) {
             const uint32_t missedOffset =
-                interruptId == static_cast<uint8_t>(Oot3dPicaInterruptId::Pdc0)
+                interruptId == static_cast<uint8_t>(Sm3dlPicaInterruptId::Pdc0)
                     ? 4U
                     : 8U;
             uint32_t missed = 0;
@@ -501,7 +501,7 @@ bool NativeA32CtrHostServices::SetGspFramebuffer(
         shownBuffer >= 2U || stride == 0U || (format & 7U) > 4U) {
         return false;
     }
-#if defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     if (mConfig.PicaBridge != nullptr) {
 #else
     if (mConfig.PicaFrontend == nullptr && mConfig.PicaBridge != nullptr) {
@@ -568,7 +568,7 @@ bool NativeA32CtrHostServices::CloseHandle(uint32_t handle) {
             mHandles.erase(record);
             // svcCloseHandle do último handle de um arquivo do save sem
             // FSFILE_Close: conta como Close (confirma se era o último
-            // escritor da transação; oot3d_native_a32_ctr_save_safety.h).
+            // escritor da transação; sm3dl_native_a32_ctr_save_safety.h).
             if (object && object->Type == "client_session:file:savedata" && !object->FileClosed &&
                 object->SaveJournalWriter != 0U &&
                 std::none_of(mHandles.begin(), mHandles.end(),
@@ -584,7 +584,7 @@ bool NativeA32CtrHostServices::CloseHandle(uint32_t handle) {
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleResourceLimitValues(
-    bool current, oot3d::recomp::a32::GuestState& state,
+    bool current, sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory, NativeA32CtrSvcEvent event) {
     event.Handled = true;
     event.Name = current ? "GetResourceLimitCurrentValues"
@@ -618,7 +618,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleResourceLimitValues(
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleControlMemory(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32CtrSvcEvent event) {
     event.Name = "ControlMemory";
     const uint32_t operation = state.r[0];
@@ -674,9 +674,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleControlMemory(
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleSvc(
-    uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+    uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory, NativeA32HostContext& context) {
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     // GX worker: what it has finished reaches the guest at its next system
     // call (the interrupt thread then runs before this call's thread goes on).
     if (mConfig.PicaAsync != nullptr && mConfig.PicaAsync->FinishedPending()) {
@@ -704,7 +704,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvc(
             // Only a registered/intentional wait may park a guest. Unsupported
             // host emulation must produce a named fault, not an orphan waiter.
             std::ostringstream error;
-            error << "TRIAEVUM_HOST_REQUEST_UNSERVED svc=0x" << std::hex << immediate
+            error << "SM3DL_HOST_REQUEST_UNSERVED svc=0x" << std::hex << immediate
                   << " pc=0x" << state.r[15] << std::dec << " thread=" << context.ThreadId;
             if (event) error << " request=" << std::quoted(event->Name)
                              << " detail=0x" << std::hex << event->Detail;
@@ -716,7 +716,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvc(
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
-    uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+    uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory, NativeA32HostContext& context) {
     static_cast<void>(memory);
     NativeA32CtrSvcEvent event;
@@ -1396,13 +1396,13 @@ NativeA32HostResult NativeA32CtrHostServices::HandleSvcImpl(
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
-    uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+    uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory, NativeA32HostContext& context,
     NativeA32CtrSvcEvent event) {
     // 0x24 WaitSynchronization1(handle r0, timeout r3:r2) e
     // 0x25 WaitSynchronizationN(out r1, handles r1, count r2, all r3,
     // timeout r4:r0), como o svc.cpp do Azahar. O caminho sem
-    // KernelWaitTimeouts (OoT3D) é o de sempre: toda espera é infinita.
+    // KernelWaitTimeouts (SM3DL) é o de sempre: toda espera é infinita.
     const bool single = immediate == 0x24U;
     event.Name = single ? "WaitSynchronization1" : "WaitSynchronizationN";
     const uint32_t handlesAddress = state.r[1];
@@ -1513,9 +1513,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleWaitSynchronization(
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleKernelSyncObjectSvc(
-    uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+    uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     NativeA32HostContext& context, NativeA32CtrSvcEvent event) {
-    // Objetos de sincronização criados pelo guest (o OoT3D só usa eventos e
+    // Objetos de sincronização criados pelo guest (o SM3DL só usa eventos e
     // árbitros; um título da EAD usa mutex, semáforo e timer no boot).
     const auto resume = [&](uint32_t result) {
         state.r[0] = result;
@@ -1743,7 +1743,7 @@ void NativeA32CtrHostServices::ExpireSynchronizationTimeouts() {
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     const std::string& sessionType, uint32_t commandBuffer,
     NativeA32CtrSvcEvent event) {
     // Guia do primeiro boot de outro título: todo comando IPC sem HLE sai no
@@ -1797,9 +1797,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleStubServiceRequest(
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleFallback(
-    oot3d::recomp::a32::FallbackReason reason, uint32_t pc,
-    const oot3d::recomp::a32::PackedOp& op,
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory) {
+    sm3dl::recomp::a32::FallbackReason reason, uint32_t pc,
+    const sm3dl::recomp::a32::PackedOp& op,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory) {
     static_cast<void>(state);
     static_cast<void>(memory);
     mFallbackPc = pc;
@@ -1809,7 +1809,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFallback(
     detail << "boot reached an unimplemented A32 fallback at pc=0x" << std::hex
            << pc << ", raw=0x" << op.raw << std::dec
            << ", reason=" << static_cast<uint32_t>(reason);
-    if (reason == oot3d::recomp::a32::FallbackReason::MissingBlock) {
+    if (reason == sm3dl::recomp::a32::FallbackReason::MissingBlock) {
         // No ctr_title_boot_probe: nenhuma função do whole-AOT cobre este PC
         // (função não descoberta/não traduzida, ou salto para dado).
         detail << " (MissingBlock: no translated code at this PC)";
@@ -1819,7 +1819,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFallback(
 
 bool NativeA32CtrHostServices::CompleteSynchronousWait(
     uint32_t immediate, const NativeA32HostResult& waitResult,
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, std::string* error) {
     static_cast<void>(memory);
     if (immediate != 0x0AU || waitResult.Action != NativeA32HostAction::Wait) {
@@ -1894,7 +1894,7 @@ void NativeA32CtrHostServices::AdvanceSystemTicks(uint64_t ticks) {
                        ? std::numeric_limits<uint64_t>::max()
                        : mSystemTicks + ticks;
     WakeSleepWaiters();
-    // Ambos são no-op sem timers/prazos (o OoT3D não cria nenhum).
+    // Ambos são no-op sem timers/prazos (o SM3DL não cria nenhum).
     FireKernelTimers();
     ExpireSynchronizationTimeouts();
     if (!mDspAudioRunning || mNextDspAudioFrameTick == 0U ||
@@ -1958,7 +1958,7 @@ uint64_t NativeA32CtrHostServices::SystemTicks() const { return mSystemTicks; }
 
 uint32_t NativeA32CtrHostServices::FallbackPc() const { return mFallbackPc; }
 
-oot3d::recomp::a32::FallbackReason
+sm3dl::recomp::a32::FallbackReason
 NativeA32CtrHostServices::FallbackReason() const {
     return mFallbackReason;
 }
@@ -2030,8 +2030,8 @@ bool NativeA32CtrHostServices::SignalDspInterrupt(uint32_t type,
 }
 
 bool NativeA32CtrHostServices::SignalVBlank(NativeA32Memory& memory) {
-    if (!SignalPicaInterrupt(memory, Oot3dPicaInterruptId::Pdc0) ||
-        !SignalPicaInterrupt(memory, Oot3dPicaInterruptId::Pdc1)) {
+    if (!SignalPicaInterrupt(memory, Sm3dlPicaInterruptId::Pdc0) ||
+        !SignalPicaInterrupt(memory, Sm3dlPicaInterruptId::Pdc1)) {
         return false;
     }
     // Depois dos dois PDC: commits de topo e de baixo deste VBlank já
@@ -2071,19 +2071,19 @@ NativeA32CtrHostServices::BottomFramebuffer() const {
 }
 
 bool NativeA32CtrHostServices::SignalPicaInterrupt(
-    NativeA32Memory& memory, Oot3dPicaInterruptId interrupt) {
-    if (interrupt > Oot3dPicaInterruptId::Dma) {
+    NativeA32Memory& memory, Sm3dlPicaInterruptId interrupt) {
+    if (interrupt > Sm3dlPicaInterruptId::Dma) {
         return false;
     }
-    if (interrupt == Oot3dPicaInterruptId::Pdc0 &&
+    if (interrupt == Sm3dlPicaInterruptId::Pdc0 &&
         !ApplyGspFramebufferUpdate(memory, 0U)) {
         return false;
     }
-    if (interrupt == Oot3dPicaInterruptId::Pdc1 &&
+    if (interrupt == Sm3dlPicaInterruptId::Pdc1 &&
         !ApplyGspFramebufferUpdate(memory, 1U)) {
         return false;
     }
     return QueueGspInterrupt(memory, static_cast<uint8_t>(interrupt));
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

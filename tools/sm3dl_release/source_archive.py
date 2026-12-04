@@ -1,4 +1,4 @@
-"""Create deterministic, policy-filtered TriAevum corresponding source."""
+"""Create deterministic, policy-filtered Sm3dl corresponding source."""
 
 from __future__ import annotations
 
@@ -153,7 +153,7 @@ def create_source_archive(
     policy_path: Path = DEFAULT_POLICY,
 ) -> dict[str, Any]:
     policy = load_json_object(policy_path)
-    if policy.get("format") != "triaevum_public_release_policy_v1":
+    if policy.get("format") != "sm3dl_public_release_policy_v1":
         raise ValueError("unsupported release policy format")
     files, commits = collect_source_files(repository, source_commit)
     included = sorted(
@@ -181,7 +181,7 @@ def create_source_archive(
             mode = 0o100755 if item.mode == "100755" else 0o100644
             archive.writestr(_zip_info(item.archive_path, mode), contents)
         metadata = {
-            "format": "triaevum_corresponding_source_v1",
+            "format": "sm3dl_corresponding_source_v1",
             "source_commit": source_commit,
             "repositories": commits,
             "files": len(included),

@@ -1,8 +1,8 @@
-#include "fast/oot3d/scene_view_runtime.h"
+#include "fast/sm3dl/scene_view_runtime.h"
 
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 bool ValidPerspective(float left, float right, float bottom, float top, float nearPlane, float farPlane) {
@@ -182,4 +182,4 @@ void SceneViewRuntime::Reset() {
     mLatest.reset();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

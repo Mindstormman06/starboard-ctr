@@ -1,12 +1,12 @@
 #pragma once
 
-#include "oot3d/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class PicaReactiveCoverage : uint8_t {
     None = 0,
@@ -16,9 +16,9 @@ enum class PicaReactiveCoverage : uint8_t {
 };
 
 struct PicaReactiveDrawInfo {
-    ::Oot3d::Renderer::NativeBlendState Blend;
-    ::Oot3d::Renderer::PicaCompositionDomain CompositionDomain =
-        ::Oot3d::Renderer::PicaCompositionDomain::Unknown;
+    ::Sm3dl::Renderer::NativeBlendState Blend;
+    ::Sm3dl::Renderer::PicaCompositionDomain CompositionDomain =
+        ::Sm3dl::Renderer::PicaCompositionDomain::Unknown;
     uint8_t FragmentOperationMode = 0;
     bool DepthTestEnabled = false;
     uint8_t ColorWriteMask = 0;
@@ -57,4 +57,4 @@ struct PicaReactiveShaderVariant {
     std::string_view source, uint64_t fragmentKey,
     const PicaReactiveDrawInfo& draw);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

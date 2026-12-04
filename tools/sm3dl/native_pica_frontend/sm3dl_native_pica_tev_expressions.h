@@ -6,7 +6,7 @@
 
 #include "fast/backends/pica_ab_cycle.h"
 
-namespace Oot3dNativeGame::TevExpressions {
+namespace Sm3dlNativeGame::TevExpressions {
 inline constexpr const char* ByteRoundHelpers =
     "vec3 byteround3(vec3 value) { precise vec3 scaled=value*255.0; precise vec3 biased=scaled+0.5; return floor(biased)/255.0; }\n"
     "float byteround1(float value) { precise float scaled=value*255.0; precise float biased=scaled+0.5; return floor(biased)/255.0; }\n";
@@ -20,7 +20,7 @@ inline constexpr const char* ByteRoundHelpersFast =
     "vec3 byteround3(vec3 value) { return value; }\n"
     "float byteround1(float value) { precise float scaled=value*255.0; precise float biased=scaled+0.5; return floor(biased)/255.0; }\n";
 // Switch: the file config/shader_fast (not starting with '0'); desktop:
-// TRIAEVUM_SHADER_FAST=1. Read once; the deko3d backend reads the same file
+// SM3DL_SHADER_FAST=1. Read once; the deko3d backend reads the same file
 // to pick shadercache/deko3d-fast.pack.
 inline bool FragmentFastMathConfigured() {
     static const bool enabled = [] {
@@ -31,7 +31,7 @@ inline bool FragmentFastMathConfigured() {
         file.get(first);
         return first != '0';
 #else
-        const char* value = std::getenv("TRIAEVUM_SHADER_FAST");
+        const char* value = std::getenv("SM3DL_SHADER_FAST");
         return value != nullptr && value[0] == '1';
 #endif
     }();
@@ -151,4 +151,4 @@ inline std::string AlphaOperation(uint8_t operation, const std::string& a,
         return "0.0";
     }
 }
-} // namespace Oot3dNativeGame::TevExpressions
+} // namespace Sm3dlNativeGame::TevExpressions

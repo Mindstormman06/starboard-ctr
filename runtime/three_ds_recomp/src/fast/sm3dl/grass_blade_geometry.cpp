@@ -1,8 +1,8 @@
-#include "fast/oot3d/grass_blade_geometry.h"
+#include "fast/sm3dl/grass_blade_geometry.h"
 
 #include <algorithm>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 GrassBladeGeometryVertex BladeVertexAt(
@@ -71,4 +71,4 @@ void AppendGrassBladeGeometry(
     }
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

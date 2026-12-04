@@ -1,7 +1,7 @@
 #pragma once
 
 // Half-step presents (opt-in: config/fps60_half_step on the Switch,
-// TRIAEVUM_FPS60_HALF_STEP=1 on the desktop; only with 60 fps interpolation).
+// SM3DL_FPS60_HALF_STEP=1 on the desktop; only with 60 fps interpolation).
 //
 // With frame interpolation a game step gives two presented pictures: the
 // frame loop runs the refresh that holds the step's work in one pass and the
@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <optional>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeHalfStepPresents {
   public:
@@ -69,4 +69,4 @@ class NativeHalfStepPresents {
     double mHeavySeconds = 0.0;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,9 +1,9 @@
-#include "triaevum/module_abi.h"
-#include "triaevum/native_module_loader.h"
-#include "triaevum/runtime_session.h"
-#include "triaevum/tam_format.h"
+#include "sm3dl/module_abi.h"
+#include "sm3dl/native_module_loader.h"
+#include "sm3dl/runtime_session.h"
+#include "sm3dl/tam_format.h"
 
-#include "triaevum/sha256.h"
+#include "sm3dl/sha256.h"
 
 #include <algorithm>
 #include <chrono>
@@ -20,7 +20,7 @@
 
 namespace {
 
-using namespace triaevum::module;
+using namespace sm3dl::module;
 
 void Write16(std::vector<std::uint8_t> &bytes, std::size_t offset,
              std::uint16_t value) {
@@ -96,12 +96,12 @@ BuildTam(const std::vector<std::uint8_t> &nativeImage,
 #endif
   const std::string metadata =
       std::string("{\"forge_tool_version\":\"test\",") +
-      "\"format\":\"triaevum_module_metadata_v1\"," +
+      "\"format\":\"sm3dl_module_metadata_v1\"," +
       "\"native_image\":{\"bytes\":" +
       std::to_string(nativeImage.size() + (mismatchedNativeSize ? 1U : 0U)) +
       ",\"sha256\":\"" + nativeHash + "\"}," +
       "\"private_local_artifact\":true," +
-      "\"query_symbol\":\"TriAevumQueryModuleV1\"," +
+      "\"query_symbol\":\"Sm3dlQueryModuleV1\"," +
       "\"recipe\":\"fixture\",\"redistributable\":false," +
       "\"required_services\":[{\"id\":1413829460," +
       "\"schema_version\":1}]," +
@@ -120,7 +120,7 @@ BuildTam(const std::vector<std::uint8_t> &nativeImage,
   Write16(bytes, 10U, kTamFormatMinor);
   Write16(bytes, 12U, kTamHeaderSize);
   Write16(bytes, 14U, kTamSectionEntrySize);
-  Write32(bytes, 16U, TRIAEVUM_RUNTIME_ABI_V1);
+  Write32(bytes, 16U, SM3DL_RUNTIME_ABI_V1);
   Write32(bytes, 20U, 2U);
   Write64(bytes, 24U, bytes.size());
   Write64(bytes, 32U, kTamHeaderSize);
@@ -162,28 +162,28 @@ struct HostState {
   bool serviceInvoked = false;
 };
 
-void TRIAEVUM_ABI_CALL Log(void *, TriAevumLogLevelV1, const char *,
+void SM3DL_ABI_CALL Log(void *, Sm3dlLogLevelV1, const char *,
                            std::size_t) {}
 
-std::uint64_t TRIAEVUM_ABI_CALL MonotonicTime(void *) { return 1234U; }
+std::uint64_t SM3DL_ABI_CALL MonotonicTime(void *) { return 1234U; }
 
-TriAevumModuleStatusV1 TRIAEVUM_ABI_CALL
+Sm3dlModuleStatusV1 SM3DL_ABI_CALL
 InvokeService(void *context, std::uint32_t service, std::uint32_t operation,
-              TriAevumReadOnlyBytesV1, TriAevumMutableBytesV1,
+              Sm3dlReadOnlyBytesV1, Sm3dlMutableBytesV1,
               std::size_t *responseSize) {
   auto *state = static_cast<HostState *>(context);
   if (state == nullptr || service != 0x54455354U || operation != 1U ||
       responseSize == nullptr) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   state->serviceInvoked = true;
   *responseSize = 0;
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1 TRIAEVUM_ABI_CALL
+Sm3dlModuleStatusV1 SM3DL_ABI_CALL
 TestService(void *context, std::uint32_t operation,
-            TriAevumReadOnlyBytesV1 request, TriAevumMutableBytesV1 response,
+            Sm3dlReadOnlyBytesV1 request, Sm3dlMutableBytesV1 response,
             std::size_t *responseSize) {
   return InvokeService(context, 0x54455354U, operation, request, response,
                        responseSize);
@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
   const auto unique =
       std::chrono::steady_clock::now().time_since_epoch().count();
   const auto root = std::filesystem::temp_directory_path() /
-                    ("triaevum-module-test-" + std::to_string(unique));
+                    ("sm3dl-module-test-" + std::to_string(unique));
   const auto cache = root / "cache";
   const auto tamPath = root / "fixture.tam";
   const auto contentIndexPath = root / "content.tap";
@@ -212,7 +212,7 @@ int main(int argc, char **argv) {
   auto tam = BuildTam(nativeImage);
   ok &= Expect(WriteFile(tamPath, tam), "test TAM could not be written");
   const std::string contentIndex =
-      R"({"format":"triaevum_content_index_v1"})";
+      R"({"format":"sm3dl_content_index_v1"})";
   ok &= Expect(
       WriteFile(contentIndexPath,
                 std::span<const std::uint8_t>(
@@ -226,28 +226,28 @@ int main(int argc, char **argv) {
                "valid native module did not load: " + loadError.message);
   HostState hostState;
   if (module != nullptr) {
-    const TriAevumHostApiV1 host = {
-        sizeof(TriAevumHostApiV1),
-        TRIAEVUM_RUNTIME_ABI_V1,
+    const Sm3dlHostApiV1 host = {
+        sizeof(Sm3dlHostApiV1),
+        SM3DL_RUNTIME_ABI_V1,
         &hostState,
         Log,
         MonotonicTime,
         InvokeService,
     };
     ok &=
-        Expect(module->Initialize(host, "content.tap") == TRIAEVUM_MODULE_OK_V1,
+        Expect(module->Initialize(host, "content.tap") == SM3DL_MODULE_OK_V1,
                "mock module initialization failed");
     ok &= Expect(hostState.serviceInvoked,
                  "mock module did not cross the host service ABI");
-    const TriAevumGuestMemoryMapRequestV1 memoryRequest = {
-        sizeof(TriAevumGuestMemoryMapRequestV1),
-        TRIAEVUM_GUEST_MEMORY_READ_V1 | TRIAEVUM_GUEST_MEMORY_WRITE_V1,
+    const Sm3dlGuestMemoryMapRequestV1 memoryRequest = {
+        sizeof(Sm3dlGuestMemoryMapRequestV1),
+        SM3DL_GUEST_MEMORY_READ_V1 | SM3DL_GUEST_MEMORY_WRITE_V1,
         0x1010U,
         16U,
     };
-    TriAevumGuestMemoryViewV1 memoryView{};
+    Sm3dlGuestMemoryViewV1 memoryView{};
     ok &= Expect(module->MapGuestMemory(memoryRequest, &memoryView) ==
-                         TRIAEVUM_MODULE_OK_V1 &&
+                         SM3DL_MODULE_OK_V1 &&
                      memoryView.size >= memoryRequest.byte_count &&
                      memoryView.content_version != 0U,
                  "mock module did not expose checked guest memory");
@@ -256,21 +256,21 @@ int main(int argc, char **argv) {
     }
     ok &= Expect(module->UnmapGuestMemory(
                          memoryView.token,
-                         TRIAEVUM_GUEST_MEMORY_UNMAP_WRITTEN_V1) ==
-                     TRIAEVUM_MODULE_OK_V1,
+                         SM3DL_GUEST_MEMORY_UNMAP_WRITTEN_V1) ==
+                     SM3DL_MODULE_OK_V1,
                  "mock module guest memory did not unmap");
-    const TriAevumFrameInputV1 input = {
-        sizeof(TriAevumFrameInputV1), 0U, 100U, 16U, {nullptr, 0U},
+    const Sm3dlFrameInputV1 input = {
+        sizeof(Sm3dlFrameInputV1), 0U, 100U, 16U, {nullptr, 0U},
     };
-    ok &= Expect(module->RunFrame(input) == TRIAEVUM_MODULE_OK_V1,
+    ok &= Expect(module->RunFrame(input) == SM3DL_MODULE_OK_V1,
                  "mock module frame failed");
     std::vector<std::uint8_t> state;
-    ok &= Expect(module->SaveState(&state) == TRIAEVUM_MODULE_OK_V1 &&
+    ok &= Expect(module->SaveState(&state) == SM3DL_MODULE_OK_V1 &&
                      state.size() == sizeof(std::uint32_t),
                  "mock module state save failed");
     const std::uint32_t restored = 7U;
     std::memcpy(state.data(), &restored, sizeof(restored));
-    ok &= Expect(module->LoadState(state) == TRIAEVUM_MODULE_OK_V1,
+    ok &= Expect(module->LoadState(state) == SM3DL_MODULE_OK_V1,
                  "mock module state load failed");
     ok &= Expect(module->Metadata().recipe == "fixture",
                  "validated module metadata was not retained");
@@ -300,23 +300,23 @@ int main(int argc, char **argv) {
                "runtime session service could not be registered after load");
   ok &= Expect(session.Initialize(&sessionError),
                "runtime session did not initialize: " + sessionError.message);
-  const TriAevumFrameInputV1 sessionFrame = {
-      sizeof(TriAevumFrameInputV1), 0U, 200U, 16U, {nullptr, 0U},
+  const Sm3dlFrameInputV1 sessionFrame = {
+      sizeof(Sm3dlFrameInputV1), 0U, 200U, 16U, {nullptr, 0U},
   };
-  ok &= Expect(session.RunFrame(sessionFrame) == TRIAEVUM_MODULE_OK_V1,
+  ok &= Expect(session.RunFrame(sessionFrame) == SM3DL_MODULE_OK_V1,
                "runtime session did not execute a module frame");
-  const TriAevumGuestMemoryMapRequestV1 sessionMemoryRequest = {
-      sizeof(TriAevumGuestMemoryMapRequestV1),
-      TRIAEVUM_GUEST_MEMORY_READ_V1,
+  const Sm3dlGuestMemoryMapRequestV1 sessionMemoryRequest = {
+      sizeof(Sm3dlGuestMemoryMapRequestV1),
+      SM3DL_GUEST_MEMORY_READ_V1,
       0x1000U,
       4U,
   };
-  TriAevumGuestMemoryViewV1 sessionMemoryView{};
+  Sm3dlGuestMemoryViewV1 sessionMemoryView{};
   ok &= Expect(session.MapGuestMemory(sessionMemoryRequest,
                                       &sessionMemoryView) ==
-                         TRIAEVUM_MODULE_OK_V1 &&
+                         SM3DL_MODULE_OK_V1 &&
                      session.UnmapGuestMemory(sessionMemoryView.token, 0U) ==
-                         TRIAEVUM_MODULE_OK_V1,
+                         SM3DL_MODULE_OK_V1,
                  "runtime session did not bridge checked guest memory");
   ok &= Expect(session.IsRunning() && session.IsLoaded(),
                "runtime session did not expose its running module identity");

@@ -1,16 +1,16 @@
 #pragma once
 
-#include "oot3d/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <cstdint>
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 [[nodiscard]] constexpr bool IsGrassPrimitiveTopologySupported(
-    ::Oot3d::Renderer::PicaTopology topology) noexcept {
-    using Topology = ::Oot3d::Renderer::PicaTopology;
+    ::Sm3dl::Renderer::PicaTopology topology) noexcept {
+    using Topology = ::Sm3dl::Renderer::PicaTopology;
     switch (topology) {
         case Topology::TriangleList:
         case Topology::TriangleStrip:
@@ -26,6 +26,6 @@ namespace Fast::Oot3d {
 // assembled it as the same triangle-list stream used by the main renderer.
 [[nodiscard]] std::vector<uint32_t> ExpandGrassPrimitiveIndices(
     std::span<const uint32_t> source,
-    ::Oot3d::Renderer::PicaTopology topology);
+    ::Sm3dl::Renderer::PicaTopology topology);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

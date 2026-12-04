@@ -1,10 +1,10 @@
-#include "fast/oot3d/texture_assignment_model.h"
+#include "fast/sm3dl/texture_assignment_model.h"
 
 #include <algorithm>
 #include <limits>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 template <typename Rules>
@@ -222,4 +222,4 @@ bool RemoveTextureReflectionProfile(
     return effects.ReflectionMaterials.size() != previousSize;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

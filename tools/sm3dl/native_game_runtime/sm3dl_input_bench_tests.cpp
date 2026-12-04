@@ -1,6 +1,6 @@
-// The input bench (oot3d_input_bench.h): a recorded walk must replay frame
+// The input bench (sm3dl_input_bench.h): a recorded walk must replay frame
 // for frame from the same point after the boot warp, whatever the frame rate.
-#include "oot3d_input_bench.h"
+#include "sm3dl_input_bench.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -11,10 +11,10 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_input_bench_tests: " << message << '\n';
+    std::cerr << "sm3dl_input_bench_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -62,7 +62,7 @@ std::filesystem::path RecordWalk(uint64_t arrival) {
     Require(bench.Recording().EndFrame() == kWalkFrames, "recording does not hold the whole walk");
     Require(bench.Recording().SegmentCount() < kWalkFrames / 4U,
             "identical frames were not merged into segments");
-    const auto path = std::filesystem::temp_directory_path() / "oot3d_input_bench_tests.json";
+    const auto path = std::filesystem::temp_directory_path() / "sm3dl_input_bench_tests.json";
     std::ofstream(path) << bench.Recording().ToJson();
     return path;
 }
@@ -111,6 +111,6 @@ int main() {
     ReplayWalk(path, 100U);
     ReplayWalk(path, 437U);
     std::filesystem::remove(path);
-    std::cout << "oot3d_input_bench_tests: ok\n";
+    std::cout << "sm3dl_input_bench_tests: ok\n";
     return 0;
 }

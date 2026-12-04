@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class CtrLibraryNative : uint8_t {
     // unsigned long long __aeabi_f2ulz(float): r0 = bits do float; volta
@@ -201,4 +201,4 @@ uint32_t ExecuteCtrLibraryNative(CtrLibraryNative kind, GuestState& state) {
     return state.r[15];
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

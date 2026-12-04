@@ -1,4 +1,4 @@
-#include "oot3d_native_preparation_screen.h"
+#include "sm3dl_native_preparation_screen.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -7,7 +7,7 @@ namespace {
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_preparation_screen_tests: " << message << '\n';
+        std::cerr << "sm3dl_native_preparation_screen_tests: " << message << '\n';
         std::exit(1);
     }
 }
@@ -15,7 +15,7 @@ void Require(bool condition, const char* message) {
 } // namespace
 
 int main() {
-    using Oot3dNativeGame::NativePreparationScreen;
+    using Sm3dlNativeGame::NativePreparationScreen;
     using Clock = NativePreparationScreen::Clock;
     using std::chrono::milliseconds;
     const auto start = Clock::time_point{} + std::chrono::hours(1);
@@ -60,6 +60,6 @@ int main() {
     Require(slow.Done() && slow.FirstFramesSeconds() >= NativePreparationScreen::kFirstFramesLimitSeconds,
             "slow first frames held the screen past the limit");
 
-    std::cout << "oot3d_native_preparation_screen_tests: ok\n";
+    std::cout << "sm3dl_native_preparation_screen_tests: ok\n";
     return 0;
 }

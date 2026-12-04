@@ -1,6 +1,6 @@
 // Saves à prova de perda no backend de pasta (ver o .h e
 // docs/pesquisas/2026-11-05-saves-seguros.md).
-#include "oot3d_native_a32_ctr_save_safety.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -17,7 +17,7 @@
 #include <unistd.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -121,7 +121,7 @@ bool CopyBytes(const std::filesystem::path& source, const std::filesystem::path&
     const bool verified = ReadBytes(destination, copy) && copy.size() == bytes.size() &&
                           Checksum(copy) == Checksum(bytes);
     if (!verified) {
-        std::fprintf(stderr, "TRIAEVUM_SAVE_COPY_MISMATCH %s -> %s (%zu de %zu bytes; cópia descartada)\n",
+        std::fprintf(stderr, "SM3DL_SAVE_COPY_MISMATCH %s -> %s (%zu de %zu bytes; cópia descartada)\n",
                      source.string().c_str(), destination.string().c_str(), copy.size(), bytes.size());
         std::filesystem::remove(destination, error);
     }
@@ -145,8 +145,8 @@ bool SyncToDisk(const std::filesystem::path& path, bool directory) {
 #endif
 }
 
-// Cópia de backup: grava <destino>.triaevum-tmp, confere e só então dá o nome
-// final. Uma queda no meio deixa só o .triaevum-tmp, que o prune não conta.
+// Cópia de backup: grava <destino>.sm3dl-tmp, confere e só então dá o nome
+// final. Uma queda no meio deixa só o .sm3dl-tmp, que o prune não conta.
 bool CopyBackup(const std::filesystem::path& source, std::filesystem::path destination) {
     std::error_code error;
     if (std::filesystem::exists(destination, error))
@@ -192,7 +192,7 @@ std::optional<std::pair<std::string, unsigned>> ParseGeneration(const std::strin
 }
 
 // Arquivos de uma árvore. Sem withJournal, sobras do diário e de cópia
-// interrompida (*.triaevum-tmp/-new/-old) não contam.
+// interrompida (*.sm3dl-tmp/-new/-old) não contam.
 std::set<std::string> FilesIn(const std::filesystem::path& directory, bool withJournal) {
     std::set<std::string> files;
     std::error_code error;
@@ -232,7 +232,7 @@ void MoveAside(const std::filesystem::path& directory, const std::filesystem::pa
             moveError.clear();
             std::filesystem::remove(path, moveError);
         }
-        std::fprintf(stderr, "TRIAEVUM_SAVE_RECOVERED %s %s -> %s%s\n", reason, path.string().c_str(),
+        std::fprintf(stderr, "SM3DL_SAVE_RECOVERED %s %s -> %s%s\n", reason, path.string().c_str(),
                      destination.string().c_str(), moveError ? " (FALHOU)" : "");
     }
 }
@@ -284,23 +284,23 @@ bool CtrArchivePathContained(const std::filesystem::path& root, const std::files
     return true;
 }
 
-std::filesystem::path CtrSwitchSaveDataDirectory(bool oot3dTitle, std::optional<uint64_t> titleId) {
-    if (oot3dTitle) return std::filesystem::path(kOot3dSwitchSaveDataDirectory);
+std::filesystem::path CtrSwitchSaveDataDirectory(bool sm3dlTitle, std::optional<uint64_t> titleId) {
+    if (sm3dlTitle) return std::filesystem::path(kSm3dlSwitchSaveDataDirectory);
     char id[17];
     std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(titleId.value_or(0U)));
-    return std::filesystem::path(kTriAevumSwitchTitlesRoot) / id / "savedata";
+    return std::filesystem::path(kSm3dlSwitchTitlesRoot) / id / "savedata";
 }
 
 std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::path& requested,
-                                                       bool oot3dTitle,
+                                                       bool sm3dlTitle,
                                                        std::optional<uint64_t> titleId) {
-    if (oot3dTitle) return requested;
-    const std::filesystem::path oot3dSave(kOot3dSwitchSaveDataDirectory);
+    if (sm3dlTitle) return requested;
+    const std::filesystem::path sm3dlSave(kSm3dlSwitchSaveDataDirectory);
     const auto normal = CtrLexicalDirectory(requested);
-    if (normal == oot3dSave || CtrPathWithin(oot3dSave, normal) || CtrPathWithin(normal, oot3dSave)) {
+    if (normal == sm3dlSave || CtrPathWithin(sm3dlSave, normal) || CtrPathWithin(normal, sm3dlSave)) {
         const auto own = CtrSwitchSaveDataDirectory(false, titleId);
         std::fprintf(stderr,
-                     "TRIAEVUM_SAVE_LAYOUT título %016llx não usa a pasta de save do OoT3D (%s); "
+                     "SM3DL_SAVE_LAYOUT título %016llx não usa a pasta de save do SM3DL (%s); "
                      "usando %s\n",
                      static_cast<unsigned long long>(titleId.value_or(0U)), normal.string().c_str(),
                      own.string().c_str());
@@ -383,7 +383,7 @@ bool ReplaceCtrSaveFile(const std::filesystem::path& source, const std::filesyst
     RenamePath(source, destination, error);
     if (error == std::errc::file_exists) {
         // Horizon: rename por cima de arquivo existente dá EEXIST. Nunca
-        // remover o destino antes do novo entrar: ele vira <destino>.triaevum-old
+        // remover o destino antes do novo entrar: ele vira <destino>.sm3dl-old
         // e só sai depois; se o rename do novo falha, volta para o lugar.
         // Queda no meio: a recuperação instala o .new e devolve o .old.
         const auto previous = WithSuffix(destination, kCtrSaveJournalPreviousSuffix);
@@ -400,9 +400,9 @@ bool ReplaceCtrSaveFile(const std::filesystem::path& source, const std::filesyst
         if (error) {
             std::error_code backError;
             RenamePath(previous, destination, backError);
-            std::fprintf(stderr, "TRIAEVUM_SAVE_REPLACE_FAILED %s: %s\n", destination.string().c_str(),
-                         backError ? "versões em .triaevum-old e .triaevum-new até a recuperação"
-                                   : "versão anterior devolvida; a nova fica em .triaevum-new");
+            std::fprintf(stderr, "SM3DL_SAVE_REPLACE_FAILED %s: %s\n", destination.string().c_str(),
+                         backError ? "versões em .sm3dl-old e .sm3dl-new até a recuperação"
+                                   : "versão anterior devolvida; a nova fica em .sm3dl-new");
             return false;
         }
         std::error_code removeError;
@@ -450,16 +450,16 @@ void CtrSaveJournal::RecoverOnce() {
         if (HasSuffix(name, kCtrSaveJournalTemporarySuffix)) temporary.push_back(entry->path());
         if (HasSuffix(name, kCtrSaveJournalPreviousSuffix)) previous.push_back(entry->path());
     }
-    // <nome>.triaevum-new só existe depois que o temporário foi escrito por
+    // <nome>.sm3dl-new só existe depois que o temporário foi escrito por
     // inteiro: é a versão confirmada e termina a troca.
     for (const auto& path : committed) {
         const auto target = WithoutSuffix(path, kCtrSaveJournalCommittedSuffix);
         const bool finished = ReplaceCtrSaveFile(path, target);
         if (!finished) mStranded.insert(Key(target));  // a E/S lê o .new até instalar
-        std::fprintf(stderr, "TRIAEVUM_SAVE_RECOVERED troca interrompida de %s %s\n", target.string().c_str(),
-                     finished ? "concluída" : "FALHOU (lendo do .triaevum-new)");
+        std::fprintf(stderr, "SM3DL_SAVE_RECOVERED troca interrompida de %s %s\n", target.string().c_str(),
+                     finished ? "concluída" : "FALHOU (lendo do .sm3dl-new)");
     }
-    // <nome>.triaevum-old: versão anterior tirada do lugar por uma troca. Se o
+    // <nome>.sm3dl-old: versão anterior tirada do lugar por uma troca. Se o
     // arquivo sumiu (queda entre os dois renames, sem .new), ela volta; se o
     // arquivo está lá, ele é mais novo e o .old sobrou.
     for (const auto& path : previous) {
@@ -468,7 +468,7 @@ void CtrSaveJournal::RecoverOnce() {
         const bool present = std::filesystem::exists(target, fixError);
         if (present) std::filesystem::remove(path, fixError);
         else std::filesystem::rename(path, target, fixError);
-        std::fprintf(stderr, "TRIAEVUM_SAVE_RECOVERED %s %s%s\n", target.string().c_str(),
+        std::fprintf(stderr, "SM3DL_SAVE_RECOVERED %s %s%s\n", target.string().c_str(),
                      present ? "versão anterior que sobrou removida" : "versão anterior devolvida",
                      fixError ? " (FALHOU)" : "");
     }
@@ -504,7 +504,7 @@ bool CtrSaveJournal::Backup(const std::filesystem::path& file, bool beforeDelete
     // de antes da execução; a de agora (com o progresso da sessão) vai junto.
     if (already) destination = WithSuffix(destination, ".apagado");
     if (!CopyBackup(source, destination)) {
-        std::fprintf(stderr, "TRIAEVUM_SAVE_BACKUP_FAILED %s -> %s\n", source.string().c_str(),
+        std::fprintf(stderr, "SM3DL_SAVE_BACKUP_FAILED %s -> %s\n", source.string().c_str(),
                      destination.string().c_str());
         if (std::filesystem::is_empty(mGeneration, error) && !error) std::filesystem::remove(mGeneration, error);
         return false;
@@ -578,7 +578,7 @@ bool CtrSaveJournal::CommitNow(const std::string& key) {
     mPending.erase(pending);
     if (!ReplaceCtrSaveFile(committed, file)) {
         mStranded.insert(key);
-        std::fprintf(stderr, "TRIAEVUM_SAVE_COMMIT_FAILED %s (fica em %s até instalar)\n", file.string().c_str(),
+        std::fprintf(stderr, "SM3DL_SAVE_COMMIT_FAILED %s (fica em %s até instalar)\n", file.string().c_str(),
                      committed.string().c_str());
         return false;
     }
@@ -649,11 +649,11 @@ bool CtrSaveJournal::MoveSaveAsideForFormat() {
     // O .format anterior vai junto, ao lado da cópia (format-<data>.format).
     if (std::filesystem::is_regular_file(CtrSaveFormatPath(mDirectory), error))
         CopyBytes(CtrSaveFormatPath(mDirectory), CtrSaveFormatPath(destination));
-    std::fprintf(stderr, "TRIAEVUM_SAVE_FORMAT save anterior movido para %s\n", destination.string().c_str());
+    std::fprintf(stderr, "SM3DL_SAVE_FORMAT save anterior movido para %s\n", destination.string().c_str());
     mPending.clear();
     mStranded.clear();
     mBackedUp.clear();
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

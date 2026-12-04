@@ -1,14 +1,14 @@
-#ifndef TRIAEVUM_PICA_SCANOUT_STATE_H
-#define TRIAEVUM_PICA_SCANOUT_STATE_H
+#ifndef SM3DL_PICA_SCANOUT_STATE_H
+#define SM3DL_PICA_SCANOUT_STATE_H
 
-#include "triaevum/pica_service_adapter.h"
+#include "sm3dl/pica_service_adapter.h"
 
 #include <array>
 #include <cstdint>
 #include <mutex>
 #include <optional>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 struct PicaScanoutFramebufferV1 {
   std::uint32_t addressLeft = 0U;
@@ -22,11 +22,11 @@ struct PicaScanoutFramebufferV1 {
 // scanout surfaces. Renderer resources deliberately remain outside it.
 class PicaScanoutStateV1 final {
 public:
-  static TriAevumModuleStatusV1
+  static Sm3dlModuleStatusV1
   ValidateFramebuffer(const PicaFramebufferV1 &framebuffer);
 
-  TriAevumModuleStatusV1 SetFramebuffer(const PicaFramebufferV1 &framebuffer);
-  TriAevumModuleStatusV1 SetLcdForceBlack(bool forceBlack);
+  Sm3dlModuleStatusV1 SetFramebuffer(const PicaFramebufferV1 &framebuffer);
+  Sm3dlModuleStatusV1 SetLcdForceBlack(bool forceBlack);
 
   [[nodiscard]] std::optional<PicaScanoutFramebufferV1>
   Framebuffer(std::uint32_t screen) const;
@@ -58,6 +58,6 @@ private:
   std::uint64_t mRevision = 0U;
 };
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

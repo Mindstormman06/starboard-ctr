@@ -11,7 +11,7 @@
 //
 // Refreshes de um quadro = refreshes entre a imagem anterior e esta (1 = em
 // dia; 2 = a anterior ficou um refresh a mais, este quadro perdeu o vsync).
-// Com o relógio de vsync (oot3d_vsync_clock.h) usa o modelo de latch FIFO:
+// Com o relógio de vsync (sm3dl_vsync_clock.h) usa o modelo de latch FIFO:
 // o buffer entregue em t aparece no primeiro vsync depois de t e nunca antes
 // do vsync seguinte ao do buffer anterior (fila da swapchain). Sem ele,
 // arredonda o intervalo entre swaps pelo período nominal.
@@ -30,7 +30,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class SpikeFrameKind : uint8_t { Step, Interp, Hold };
 
@@ -276,4 +276,4 @@ inline int FormatFrameSpike(const FrameSpikeRecord &record, char *out, size_t si
       s.DkSubmitMs, s.DkPresentMs, s.DkWaitPresentMs, s.DkAcquireMs, s.DkQueueBufferMs);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

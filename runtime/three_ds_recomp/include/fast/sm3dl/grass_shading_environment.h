@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/pica_scene_semantics.h"
+#include "fast/sm3dl/pica_scene_semantics.h"
 #include "fast/renderer3ds/pica_scene_payloads.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr size_t kGrassNativeLightCount = kPicaNativeLightCount;
 inline constexpr size_t kGrassFogLutEntryCount =
@@ -60,4 +60,4 @@ struct GrassLightingResult {
 
 [[nodiscard]] float SampleGrassPicaFog(const GrassPicaFogState& fog, float picaDepth) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

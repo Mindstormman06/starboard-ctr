@@ -1,7 +1,7 @@
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_tev_expressions.h"
-#include "oot3d_native_pica_proctex.h"
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_tev_expressions.h"
+#include "sm3dl_native_pica_proctex.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 #include "fast/renderer3ds/pica_texture_program.h"
 
 #include <bit>
@@ -10,7 +10,7 @@
 #include <sstream>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr std::array<uint16_t, 6> kTevStageRegisters{
@@ -23,8 +23,8 @@ void SetError(std::string* error, const std::string& message) {
 }
 
 std::string DescribeUnsupportedTev(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state) {
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state) {
     for (size_t stage = 0; stage < kTevStageRegisters.size(); ++stage) {
         const uint16_t base = kTevStageRegisters[stage];
         const uint32_t sources = packet.Registers[base];
@@ -151,7 +151,7 @@ inline float DecodeFloat16(uint32_t raw) noexcept {
     return sign != 0U ? -value : value;
 }
 
-std::string Shadow2dHelpers(const Oot3dPicaDecodedDrawState& state) {
+std::string Shadow2dHelpers(const Sm3dlPicaDecodedDrawState& state) {
     if (!state.Textures[0].Enabled || state.Textures[0].Type != 2U) {
         return {};
     }
@@ -193,7 +193,7 @@ vec4 pica_sample_shadow2d(vec2 uv, float w) {
 )glsl";
 }
 
-std::string ShadowWriteHelpers(const Oot3dPicaDecodedDrawState& state) {
+std::string ShadowWriteHelpers(const Sm3dlPicaDecodedDrawState& state) {
     if (state.OutputMerger.FragmentOperationMode != 3U) {
         return {};
     }
@@ -220,7 +220,7 @@ uint pica_update_shadow2d(uint pixel, uint depth24, uint penumbra8) {
 }
 
 std::string TextureSampleExpression(
-    size_t texture, const Oot3dPicaDecodedDrawState& state,
+    size_t texture, const Sm3dlPicaDecodedDrawState& state,
     bool& supported) {
     if (texture >= state.Textures.size()) {
         supported = false;
@@ -253,7 +253,7 @@ std::string TextureSampleExpression(
 }
 
 std::string SourceExpression(uint8_t source, size_t stage,
-                             const Oot3dPicaDecodedDrawState& state,
+                             const Sm3dlPicaDecodedDrawState& state,
                              bool procTexEnabled, bool& supported,
                              bool hoistedSamples = false) {
     switch (source) {
@@ -352,7 +352,7 @@ uint8_t TevOperationInputMask(uint8_t operation) {
 
 uint8_t SampledTextureMask(
     const std::array<uint8_t, 3>& sources, uint8_t inputMask,
-    const Oot3dPicaDecodedDrawState& state) {
+    const Sm3dlPicaDecodedDrawState& state) {
     uint8_t result = 0U;
     for (size_t input = 0U; input < sources.size(); ++input) {
         if ((inputMask & (1U << input)) == 0U || sources[input] < 0x3U ||
@@ -388,31 +388,31 @@ size_t StreamOffset(std::ostringstream& stream) {
 
 } // namespace
 
-bool Oot3dPicaFragmentDepthIsRasterDepth(const Oot3dPicaDecodedDrawState& state, Oot3dPicaTevMode mode) {
+bool Sm3dlPicaFragmentDepthIsRasterDepth(const Sm3dlPicaDecodedDrawState& state, Sm3dlPicaTevMode mode) {
     // Z-buffering with scale -1 and offset 0 makes the PICA depth
     // (-z/w * -1 + 0) bit-identical to the rasterized depth, so a specialized
     // program leaves depth to fixed function and keeps early depth testing.
     // The parametric (always-available) programs keep their single explicit
     // form: it writes the same depth, and their built-in artifacts stay valid.
-    return mode == Oot3dPicaTevMode::Specialized && state.OutputMerger.FragmentOperationMode != 3U &&
+    return mode == Sm3dlPicaTevMode::Specialized && state.OutputMerger.FragmentOperationMode != 3U &&
            state.Viewport.ZBuffering && state.Viewport.DepthRange == -1.0F && state.Viewport.NearPlane == 0.0F;
 }
 
-uint64_t ComputeOot3dPicaFragmentShaderStateKey(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state, Oot3dPicaTevMode mode) {
+uint64_t ComputeSm3dlPicaFragmentShaderStateKey(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state, Sm3dlPicaTevMode mode) {
     constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
     // Version the compiler semantics, not just the input register values.
     uint64_t key = HashWord(kFnvOffset, 0x54455605U);
     key = HashWord(key, packet.Registers[0x080U]);
     key = HashWord(key, static_cast<uint32_t>(mode));
-    if (Oot3dPicaFragmentDepthIsRasterDepth(state, mode))
+    if (Sm3dlPicaFragmentDepthIsRasterDepth(state, mode))
         key = HashWord(key, 0x5A524153U);
     key = HashWord(key, packet.Registers[0x08FU]);
-    const bool lightingEnabled = Oot3dPicaFragmentLightingEnabled(packet);
+    const bool lightingEnabled = Sm3dlPicaFragmentLightingEnabled(packet);
     if (lightingEnabled) {
         const uint64_t lightingKey =
-            ComputeOot3dPicaFragmentLightingStructuralKey(packet);
+            ComputeSm3dlPicaFragmentLightingStructuralKey(packet);
         key = HashWord(key, static_cast<uint32_t>(lightingKey));
         key = HashWord(key, static_cast<uint32_t>(lightingKey >> 32U));
     }
@@ -430,11 +430,11 @@ uint64_t ComputeOot3dPicaFragmentShaderStateKey(
         bool shadowProcTexReferenced = false;
         if (lightingEnabled) {
             const auto& lighting =
-                Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
+                Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
             shadowProcTexReferenced =
                 lighting.ShadowFactorEnabled && lighting.ShadowTextureUnit == 3U;
         }
-        if (Oot3dPicaReferencesProceduralTexture(packet) ||
+        if (Sm3dlPicaReferencesProceduralTexture(packet) ||
             shadowProcTexReferenced) {
             for (uint16_t reg = 0x0A8U; reg <= 0x0ADU; ++reg) {
                 key = HashWord(key, packet.Registers[reg]);
@@ -454,15 +454,15 @@ uint64_t ComputeOot3dPicaFragmentShaderStateKey(
     return key;
 }
 
-void PopulateOot3dPicaFragmentUniformState(
-    const Oot3dPicaDrawPacket& packet,
-    Oot3dPicaFragmentUniformState& uniforms) {
-    PopulateOot3dPicaFragmentUniformState(packet, uniforms, nullptr, nullptr, 0U);
+void PopulateSm3dlPicaFragmentUniformState(
+    const Sm3dlPicaDrawPacket& packet,
+    Sm3dlPicaFragmentUniformState& uniforms) {
+    PopulateSm3dlPicaFragmentUniformState(packet, uniforms, nullptr, nullptr, 0U);
 }
 
-void PopulateOot3dPicaFragmentUniformState(
-    const Oot3dPicaDrawPacket& packet,
-    Oot3dPicaFragmentUniformState& uniforms,
+void PopulateSm3dlPicaFragmentUniformState(
+    const Sm3dlPicaDrawPacket& packet,
+    Sm3dlPicaFragmentUniformState& uniforms,
     const Fast::Renderer3ds::PicaTevProgram* cachedTevProgram,
     const Fast::Renderer3ds::PicaLightingProgram* cachedLightingProgram,
     uint64_t cachedProgramRevision) {
@@ -514,14 +514,14 @@ void PopulateOot3dPicaFragmentUniformState(
     } else {
         struct FogLutDecodeMemo {
             uint64_t RawIdentity = 0U;
-            Oot3dPicaFragmentUniformState::FogLutType Decoded;
+            Sm3dlPicaFragmentUniformState::FogLutType Decoded;
         };
         thread_local FogLutDecodeMemo fogMemo;
         const uint64_t rawIdentity = packet.FogLut.MutationIdentity();
         if (rawIdentity != 0U && fogMemo.RawIdentity == rawIdentity) {
             uniforms.FogLut = fogMemo.Decoded;
         } else {
-            Oot3dPicaFragmentUniformState::FogLutType decoded;
+            Sm3dlPicaFragmentUniformState::FogLutType decoded;
             const auto& rawLut = packet.FogLut.Values();
             auto& dstLut = decoded.Mutable();
             for (size_t index = 0; index < rawLut.size(); ++index) {
@@ -538,7 +538,7 @@ void PopulateOot3dPicaFragmentUniformState(
             }
             if (std::memcmp(
                     &dstLut,
-                    &Oot3dPicaFragmentUniformState::FogLutType::ZeroArray(),
+                    &Sm3dlPicaFragmentUniformState::FogLutType::ZeroArray(),
                     sizeof(dstLut)) == 0) {
                 decoded.ResetToZero();
             }
@@ -549,17 +549,17 @@ void PopulateOot3dPicaFragmentUniformState(
     }
     uint64_t lightingRevision = 0U;
     const auto& lighting =
-        Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers, lightingRevision);
+        Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers, lightingRevision);
     if (lightingRevision != 0U) {
         if (uniforms.LightingRevision != lightingRevision) {
             struct PackedLightingSlot {
                 uint64_t Revision = 0U;
-                Oot3dPicaFragmentLightingUniformState Packed{};
+                Sm3dlPicaFragmentLightingUniformState Packed{};
             };
             thread_local std::array<PackedLightingSlot, 4U> lightingMemo{};
             auto& slot = lightingMemo[lightingRevision & 3U];
             if (slot.Revision != lightingRevision) {
-                PopulateOot3dPicaFragmentLightingUniformState(lighting, slot.Packed);
+                PopulateSm3dlPicaFragmentLightingUniformState(lighting, slot.Packed);
                 slot.Revision = lightingRevision;
             }
             uniforms.Lighting = slot.Packed;
@@ -567,7 +567,7 @@ void PopulateOot3dPicaFragmentUniformState(
         }
     } else {
         uniforms.LightingRevision = 0U;
-        PopulateOot3dPicaFragmentLightingUniformState(lighting, uniforms.Lighting);
+        PopulateSm3dlPicaFragmentLightingUniformState(lighting, uniforms.Lighting);
     }
     const uint64_t newProgramRevision =
         (cachedTevProgram != nullptr && cachedLightingProgram != nullptr)
@@ -580,7 +580,7 @@ void PopulateOot3dPicaFragmentUniformState(
         if (cachedLightingProgram != nullptr) {
             uniforms.LightingProgram = *cachedLightingProgram;
         } else {
-            Fast::Oot3d::PopulatePicaLightingProgram(lighting, uniforms.LightingProgram);
+            Fast::Sm3dl::PopulatePicaLightingProgram(lighting, uniforms.LightingProgram);
         }
     }
     const uint32_t reg080 = page4[0x080U & 31U];
@@ -593,7 +593,7 @@ void PopulateOot3dPicaFragmentUniformState(
             page5[0xABU & 31U], page5[0xACU & 31U], page5[0xADU & 31U], 0U};
         uniforms.ProcTexProgram.Lut.ResetToZero();
     } else {
-        PopulateOot3dPicaProcTexUniformState(packet, uniforms.ProcTexProgram);
+        PopulateSm3dlPicaProcTexUniformState(packet, uniforms.ProcTexProgram);
     }
     if (!sameProgramRevision) {
         if (cachedTevProgram != nullptr) {
@@ -604,24 +604,24 @@ void PopulateOot3dPicaFragmentUniformState(
     }
 }
 
-Oot3dPicaFragmentUniformState BuildOot3dPicaFragmentUniformState(
-    const Oot3dPicaDrawPacket& packet) {
-    Oot3dPicaFragmentUniformState uniforms(Oot3dPicaUninitializedTag{});
-    PopulateOot3dPicaFragmentUniformState(packet, uniforms);
+Sm3dlPicaFragmentUniformState BuildSm3dlPicaFragmentUniformState(
+    const Sm3dlPicaDrawPacket& packet) {
+    Sm3dlPicaFragmentUniformState uniforms(Sm3dlPicaUninitializedTag{});
+    PopulateSm3dlPicaFragmentUniformState(packet, uniforms);
     return uniforms;
 }
 
-bool GenerateOot3dPicaFragmentShader(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
-    Oot3dPicaGeneratedFragmentShader& shader, std::string* error,
-    Oot3dPicaShaderBuildPurpose purpose, Oot3dPicaTevMode mode) {
+bool GenerateSm3dlPicaFragmentShader(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
+    Sm3dlPicaGeneratedFragmentShader& shader, std::string* error,
+    Sm3dlPicaShaderBuildPurpose purpose, Sm3dlPicaTevMode mode) {
     shader.StateKey = 0U;
     shader.Source.clear();
     shader.SourceIdentity = {};
     shader.Hooks = {};
     struct UniformGuard {
-        Oot3dPicaFragmentUniformState& Uniforms;
+        Sm3dlPicaFragmentUniformState& Uniforms;
         bool Populated = false;
         ~UniformGuard() {
             if (!Populated) {
@@ -629,7 +629,7 @@ bool GenerateOot3dPicaFragmentShader(
             }
         }
     } uniformGuard{shader.Uniforms};
-    const bool parametric = mode == Oot3dPicaTevMode::Parametric;
+    const bool parametric = mode == Sm3dlPicaTevMode::Parametric;
     // Disabled texture slots receive the backend's normalized-color fallback.
     // Only an enabled Shadow2D slot can require an integer image interface.
     const bool integerTexture0 = state.Textures[0].Type == 2U &&
@@ -642,37 +642,37 @@ bool GenerateOot3dPicaFragmentShader(
         return false;
     }
     const auto& lighting =
-        Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
+        Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
     const bool procTexEnabled =
         (packet.Registers[0x080U] & (1U << 10U)) != 0U;
     const bool shadowProcTexReferenced =
         lighting.Enabled && lighting.ShadowFactorEnabled &&
         lighting.ShadowTextureUnit == 3U;
     const bool procTexReferenced =
-        Oot3dPicaReferencesProceduralTexture(packet) ||
+        Sm3dlPicaReferencesProceduralTexture(packet) ||
         shadowProcTexReferenced;
     // Only the legacy emitter embeds procedural LUT values in source. The
     // parametric program receives them with the draw and can be built without them.
-    if (!parametric && purpose == Oot3dPicaShaderBuildPurpose::OfflineSource &&
+    if (!parametric && purpose == Sm3dlPicaShaderBuildPurpose::OfflineSource &&
         procTexReferenced && procTexEnabled) {
         SetError(error, "offline register-only shader input lacks procedural LUT payload");
         return false;
     }
     std::string procTexSource;
     if (parametric && procTexReferenced && procTexEnabled &&
-        !Oot3dPicaProceduralTextureConfigurationSupported(packet)) {
+        !Sm3dlPicaProceduralTextureConfigurationSupported(packet)) {
         SetError(error, "invalid native procedural texture configuration");
         return false;
     }
     if (!parametric && procTexReferenced && procTexEnabled &&
-        !GenerateOot3dPicaProceduralTextureSampler(
+        !GenerateSm3dlPicaProceduralTextureSampler(
             packet, procTexSource, error)) {
         return false;
     }
     bool bumpTextureSupported = true;
     std::string bumpTextureSample =
         lighting.Enabled &&
-                lighting.BumpMode != Fast::Oot3d::PicaLightingBumpMode::None
+                lighting.BumpMode != Fast::Sm3dl::PicaLightingBumpMode::None
             ? TextureSampleExpression(lighting.BumpTextureUnit, state,
                                       bumpTextureSupported)
             : std::string{};
@@ -704,13 +704,13 @@ bool GenerateOot3dPicaFragmentShader(
             "pica_native_texture((fragment_uniforms.lighting_program.control.w >> 11u) & 3u, "
             "pica_texcoord0, pica_texcoord1, pica_texcoord2) : vec4(1.0))";
     }
-    if (!GenerateOot3dPicaFragmentLightingSource(
+    if (!GenerateSm3dlPicaFragmentLightingSource(
             packet, bumpTextureSample, shadowTextureSample,
             lightingDeclarations,
             lightingMainBody, error, purpose, parametric)) {
         return false;
     }
-    const bool fragmentLighting = Oot3dPicaFragmentLightingEnabled(packet);
+    const bool fragmentLighting = Sm3dlPicaFragmentLightingEnabled(packet);
     const uint32_t fogMode = packet.Registers[0x0E0U] & 7U;
     if (fogMode != 0U && fogMode != 5U) {
         SetError(error, fogMode == 7U
@@ -721,29 +721,29 @@ bool GenerateOot3dPicaFragmentShader(
     std::ostringstream source;
     auto& hooks = shader.Hooks;
     hooks.SchemaVersion =
-        Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     hooks.Outputs = {
-        Oot3d::Renderer::kPicaFragmentOutputContractSchemaVersion,
+        Sm3dl::Renderer::kPicaFragmentOutputContractSchemaVersion,
         1U,
         0U,
-        state.OutputMerger.FragmentOperationMode == 3U || Oot3dPicaFragmentDepthIsRasterDepth(state, mode)
-            ? Oot3d::Renderer::PicaFragmentDepthOutput::FixedFunction
-            : Oot3d::Renderer::PicaFragmentDepthOutput::ExplicitNative,
+        state.OutputMerger.FragmentOperationMode == 3U || Sm3dlPicaFragmentDepthIsRasterDepth(state, mode)
+            ? Sm3dl::Renderer::PicaFragmentDepthOutput::FixedFunction
+            : Sm3dl::Renderer::PicaFragmentDepthOutput::ExplicitNative,
         false,
         false,
     };
     hooks.Semantics =
-        Oot3d::Renderer::PicaShaderSemantic::NormalQuaternion |
-        Oot3d::Renderer::PicaShaderSemantic::NativeColorOutput |
-        Oot3d::Renderer::PicaShaderSemantic::SecondaryFragmentColor |
-        Oot3d::Renderer::PicaShaderSemantic::PrimaryColorInput |
-        Oot3d::Renderer::PicaShaderSemantic::ViewVector |
-        Oot3d::Renderer::PicaShaderSemantic::CombinerOutput;
+        Sm3dl::Renderer::PicaShaderSemantic::NormalQuaternion |
+        Sm3dl::Renderer::PicaShaderSemantic::NativeColorOutput |
+        Sm3dl::Renderer::PicaShaderSemantic::SecondaryFragmentColor |
+        Sm3dl::Renderer::PicaShaderSemantic::PrimaryColorInput |
+        Sm3dl::Renderer::PicaShaderSemantic::ViewVector |
+        Sm3dl::Renderer::PicaShaderSemantic::CombinerOutput;
     if (fragmentLighting) {
         hooks.Semantics |=
-            Oot3d::Renderer::PicaShaderSemantic::MaterialNormal;
+            Sm3dl::Renderer::PicaShaderSemantic::MaterialNormal;
         if (lighting.BumpMode !=
-                Fast::Oot3d::PicaLightingBumpMode::None &&
+                Fast::Sm3dl::PicaLightingBumpMode::None &&
             lighting.BumpTextureUnit < hooks.TextureSamples.size() &&
             state.Textures[lighting.BumpTextureUnit].Enabled) {
             hooks.SampledTextureMask |= static_cast<uint8_t>(
@@ -858,7 +858,7 @@ bool GenerateOot3dPicaFragmentShader(
     }
     source << lightingDeclarations;
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::GlobalDeclarations)] =
+        Sm3dl::Renderer::PicaShaderHook::GlobalDeclarations)] =
         StreamOffset(source);
     source << "void main() {\n";
     const uint32_t alphaTest = packet.Registers[0x104U];
@@ -951,12 +951,12 @@ bool GenerateOot3dPicaFragmentShader(
         if (InputMaskReferencesSource(sp.ColorSources, sp.ColorInputMask, 0U) ||
             InputMaskReferencesSource(sp.AlphaSources, sp.AlphaInputMask, 0U)) {
             hooks.Semantics |=
-                Oot3d::Renderer::PicaShaderSemantic::PrimaryColorConsumed;
+                Sm3dl::Renderer::PicaShaderSemantic::PrimaryColorConsumed;
         }
         if (InputMaskReferencesSource(sp.ColorSources, sp.ColorInputMask, 2U) ||
             InputMaskReferencesSource(sp.AlphaSources, sp.AlphaInputMask, 2U)) {
             hooks.Semantics |=
-                Oot3d::Renderer::PicaShaderSemantic::SecondaryFragmentColorConsumed;
+                Sm3dl::Renderer::PicaShaderSemantic::SecondaryFragmentColorConsumed;
         }
         sp.ColorResult = ColorOperation(
             sp.ColorOperation, colorValues[0], colorValues[1], colorValues[2],
@@ -1101,14 +1101,14 @@ bool GenerateOot3dPicaFragmentShader(
         liveInitNextBufAlpha = liveNextBufAlpha;
         // Preserve AnalyzePicaFragmentShaderHooks occurrence check if an un-live
         // TEV stage still marked PrimaryColorConsumed in Hooks.Semantics.
-        if (hooks.Has(Oot3d::Renderer::PicaShaderSemantic::PrimaryColorConsumed) &&
+        if (hooks.Has(Sm3dl::Renderer::PicaShaderSemantic::PrimaryColorConsumed) &&
             !livePrimaryRgb && !livePrimaryAlpha) {
             livePrimaryAlpha = true;
         }
     }
 
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::MainPrologue)] =
+        Sm3dl::Renderer::PicaShaderHook::MainPrologue)] =
         StreamOffset(source);
     if (parametric || (livePrimaryRgb && livePrimaryAlpha)) {
         source << "    precise vec4 rounded_primary_color = vec4(byteround3(pica_primary_color.rgb), byteround1(pica_primary_color.a));\n";
@@ -1129,18 +1129,18 @@ bool GenerateOot3dPicaFragmentShader(
     }
     source << "    vec4 combiner_output = vec4(0.0);\n";
     source << lightingMainBody;
-    source << "    // OOT3D_PICA_LIGHTING_EXTENSION_POINT";
+    source << "    // SM3DL_PICA_LIGHTING_EXTENSION_POINT";
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::PicaLighting)] =
+        Sm3dl::Renderer::PicaShaderHook::PicaLighting)] =
         StreamOffset(source);
     hooks.Semantics |=
         fragmentLighting
-            ? Oot3d::Renderer::PicaShaderSemantic::MaterialLightingPoint
-            : Oot3d::Renderer::PicaShaderSemantic::VertexLightingPoint;
+            ? Sm3dl::Renderer::PicaShaderSemantic::MaterialLightingPoint
+            : Sm3dl::Renderer::PicaShaderSemantic::VertexLightingPoint;
     source << "\n";
 
     if (!parametric) {
-        if (hooks.Has(Oot3d::Renderer::PicaShaderSemantic::PrimaryColorConsumed) &&
+        if (hooks.Has(Sm3dl::Renderer::PicaShaderSemantic::PrimaryColorConsumed) &&
             !livePrimaryRgb && !livePrimaryAlpha &&
             lightingMainBody.find("rounded_primary_color") == std::string::npos) {
             // Keep rounded_primary_color referenced when an un-live TEV stage set PrimaryColorConsumed.
@@ -1227,7 +1227,7 @@ bool GenerateOot3dPicaFragmentShader(
         if (!supported) { SetError(error, "parametric TEV texture interface unsupported"); return false; }
     }
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::AfterNativeTev)] =
+        Sm3dl::Renderer::PicaShaderHook::AfterNativeTev)] =
         StreamOffset(source);
 
     for (uint8_t texture = 0U;
@@ -1240,12 +1240,12 @@ bool GenerateOot3dPicaFragmentShader(
             texture == 2U && state.Texture2UsesCoordinate1 ? 1U : texture;
         sample.Operation =
             texture == 0U && state.Textures[texture].Type == 2U
-                ? Oot3d::Renderer::
+                ? Sm3dl::Renderer::
                       PicaTextureCoordinateOperation::Shadow2DNative
             : texture == 0U && state.Textures[texture].Type == 3U
-                ? Oot3d::Renderer::
+                ? Sm3dl::Renderer::
                       PicaTextureCoordinateOperation::ProjectedNativeVFlip
-                : Oot3d::Renderer::
+                : Sm3dl::Renderer::
                       PicaTextureCoordinateOperation::NativeVFlip;
     }
 
@@ -1263,9 +1263,9 @@ bool GenerateOot3dPicaFragmentShader(
                << ") discard;\n";
     }
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::BeforeDepth)] =
+        Sm3dl::Renderer::PicaShaderHook::BeforeDepth)] =
         StreamOffset(source);
-    const bool rasterDepth = Oot3dPicaFragmentDepthIsRasterDepth(state, mode);
+    const bool rasterDepth = Sm3dlPicaFragmentDepthIsRasterDepth(state, mode);
     if (rasterDepth) {
         source << "    float pica_z_over_w = -gl_FragCoord.z;\n"
                   "    float pica_depth = gl_FragCoord.z;\n";
@@ -1277,7 +1277,7 @@ bool GenerateOot3dPicaFragmentShader(
     // The parametric program always provides fog_factor (1 when disabled).
     // Hooks describe its interface, not the first material cached with it.
     if (parametric || fogMode == 5U)
-        hooks.Semantics |= Oot3d::Renderer::PicaShaderSemantic::NativeFogFactor;
+        hooks.Semantics |= Sm3dl::Renderer::PicaShaderSemantic::NativeFogFactor;
     if (parametric) {
         source << "    float fog_factor = 1.0;\n"
                   "    if ((fragment_uniforms.fragment_control.x & 7u) == 5u) {\n"
@@ -1302,7 +1302,7 @@ bool GenerateOot3dPicaFragmentShader(
                   "    combiner_output.rgb = mix(fragment_uniforms.fog_color.rgb, combiner_output.rgb, fog_factor);\n";
     }
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::BeforeNativeColor)] =
+        Sm3dl::Renderer::PicaShaderHook::BeforeNativeColor)] =
         StreamOffset(source);
     if (state.OutputMerger.FragmentOperationMode == 3U) {
         source <<
@@ -1331,28 +1331,28 @@ bool GenerateOot3dPicaFragmentShader(
         }
     }
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::MainEpilogue)] =
+        Sm3dl::Renderer::PicaShaderHook::MainEpilogue)] =
         StreamOffset(source);
     source << "}\n";
 
-    if (purpose == Oot3dPicaShaderBuildPurpose::RuntimeDraw) {
-        PopulateOot3dPicaFragmentUniformState(packet, shader.Uniforms);
+    if (purpose == Sm3dlPicaShaderBuildPurpose::RuntimeDraw) {
+        PopulateSm3dlPicaFragmentUniformState(packet, shader.Uniforms);
         uniformGuard.Populated = true;
     }
-    shader.StateKey = ComputeOot3dPicaFragmentShaderStateKey(packet, state, mode);
+    shader.StateKey = ComputeSm3dlPicaFragmentShaderStateKey(packet, state, mode);
     shader.Source = source.str();
     shader.SourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(shader.Source);
+        Sm3dl::Renderer::IdentifyPicaShaderSource(shader.Source);
     hooks.SourceSize = shader.Source.size();
     return true;
 }
 
-bool GenerateOot3dPicaParametricBaseFragmentShader(
+bool GenerateSm3dlPicaParametricBaseFragmentShader(
     bool fragmentLighting, bool integerTexture0,
-    Oot3dPicaGeneratedFragmentShader& shader, std::string* error,
+    Sm3dlPicaGeneratedFragmentShader& shader, std::string* error,
     bool procTex, bool lightingUsesLuts) {
-    auto packet = std::make_unique<Oot3dPicaDrawPacket>();
-    Oot3dPicaDecodedDrawState state{};
+    auto packet = std::make_unique<Sm3dlPicaDrawPacket>();
+    Sm3dlPicaDecodedDrawState state{};
     packet->Registers[0x8FU] = fragmentLighting ? 1U : 0U;
     if (fragmentLighting && !lightingUsesLuts) {
         packet->Registers[0x1C4U] = 0xFFFFFFFFU;
@@ -1361,9 +1361,9 @@ bool GenerateOot3dPicaParametricBaseFragmentShader(
     packet->Registers[0x83U] = integerTexture0 ? 2U << 28U : 0U;
     state.Textures[0].Enabled = true;
     state.Textures[0].Type = integerTexture0 ? 2U : 0U;
-    return GenerateOot3dPicaFragmentShader(*packet, state, shader, error,
-                                           Oot3dPicaShaderBuildPurpose::OfflineSource,
-                                           Oot3dPicaTevMode::Parametric);
+    return GenerateSm3dlPicaFragmentShader(*packet, state, shader, error,
+                                           Sm3dlPicaShaderBuildPurpose::OfflineSource,
+                                           Sm3dlPicaTevMode::Parametric);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

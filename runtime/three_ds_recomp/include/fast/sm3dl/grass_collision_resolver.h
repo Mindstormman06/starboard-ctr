@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/grass_types.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/grass_types.h"
 
 #include <array>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassCollisionResult {
     std::array<float, 2> Bend{};
@@ -20,4 +20,4 @@ struct GrassCollisionResult {
     const GrassInteractor& interactor,
     const InteractiveGrassSettings& settings);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

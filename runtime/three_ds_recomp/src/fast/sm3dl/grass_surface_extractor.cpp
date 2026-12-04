@@ -1,8 +1,8 @@
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/grass_overlay_mask.h"
-#include "fast/oot3d/grass_parallel_work.h"
-#include "fast/oot3d/grass_surface_reference.h"
-#include "fast/oot3d/grass_visibility.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_overlay_mask.h"
+#include "fast/sm3dl/grass_parallel_work.h"
+#include "fast/sm3dl/grass_surface_reference.h"
+#include "fast/sm3dl/grass_visibility.h"
 
 #include <algorithm>
 #include <bit>
@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 uint32_t NextRandom(uint32_t& state) {
@@ -836,4 +836,4 @@ GrassPlacementSet BuildGrassPlacementSet(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

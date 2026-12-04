@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_rigid_motion.h"
+#include "fast/sm3dl/pica_rigid_motion.h"
 #include "fast/renderer3ds/pica_motion_provenance.h"
 #include "fast/renderer3ds/pica_vertex_surface.h"
 
@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr size_t kFloatUniformOffset = 16U + 4U * 4U * sizeof(uint32_t);
 constexpr size_t kVec4Bytes = 4U * sizeof(float);
@@ -109,9 +109,9 @@ PicaRigidMotionShaderVariant BuildPicaRigidMotionShaderVariant(
     result.Source=source;
     result.Source.insert(main,
         "layout(location=3) out vec4 pica_rigid_motion_guide;\n"
-        "layout(location=7) in vec4 oot3d_current_clip;\n"
-        "layout(location=8) in vec4 oot3d_previous_clip;\n"
-        "layout(push_constant) uniform Oot3dDrawState { vec4 rigid_motion; vec4 jitter; } oot3d_draw;\n");
+        "layout(location=7) in vec4 sm3dl_current_clip;\n"
+        "layout(location=8) in vec4 sm3dl_previous_clip;\n"
+        "layout(push_constant) uniform Sm3dlDrawState { vec4 rigid_motion; vec4 jitter; } sm3dl_draw;\n");
     const size_t adjustedEnd=result.Source.find_last_of('}');
     result.Source.insert(adjustedEnd,
         Renderer3ds::PicaMotionGuideAssignment);
@@ -122,9 +122,9 @@ PicaRigidMotionShaderVariant BuildPicaRigidMotionShaderVariant(
 
 static PicaRigidMotionShaderVariant BuildTemporalVertexVariantImpl(
     std::string_view source, uint64_t vertexKey,
-    const ::Oot3d::Renderer::PicaTemporalVertexProgramView* program,
+    const ::Sm3dl::Renderer::PicaTemporalVertexProgramView* program,
     bool allowCompatibilityAnalysis, bool temporal, bool surface) {
-    using ::Oot3d::Renderer::PicaVertexShaderHook;
+    using ::Sm3dl::Renderer::PicaVertexShaderHook;
 
     PicaRigidMotionShaderVariant result{};
     size_t state = std::string_view::npos;
@@ -192,26 +192,26 @@ static PicaRigidMotionShaderVariant BuildTemporalVertexVariantImpl(
     result.Source.append(prefix);
     result.Source.append(surfaceProgram.Declarations);
     if (temporal) result.Source.append(
-        "layout(location=7) out vec4 oot3d_current_clip;\n"
-        "layout(location=8) out vec4 oot3d_previous_clip;\n"
+        "layout(location=7) out vec4 sm3dl_current_clip;\n"
+        "layout(location=8) out vec4 sm3dl_previous_clip;\n"
         "layout(set=0,binding=6,std140) uniform PicaPreviousVertexUniforms {\n"
         "    uint b; int flip_viewport; uvec4 i[4]; vec4 f[96];\n"
         "} uniforms_previous;\n"
-        "layout(push_constant) uniform Oot3dDrawState { vec4 rigid_motion; vec4 jitter; } oot3d_draw;\n");
+        "layout(push_constant) uniform Sm3dlDrawState { vec4 rigid_motion; vec4 jitter; } sm3dl_draw;\n");
     result.Source.append(currentState);
     if (temporal) result.Source.append(previousState);
     result.Source.append("void main() {\n");
     if (temporal) {
         result.Source.append(previousMain);
-        result.Source.append("    vec4 oot3d_previous_position = gl_Position;\n");
+        result.Source.append("    vec4 sm3dl_previous_position = gl_Position;\n");
     }
     result.Source.append(currentMain);
     result.Source.append(surfaceProgram.MainBody);
     if (temporal) result.Source.append(
-        "    gl_Position.xy += oot3d_draw.jitter.xy * gl_Position.w;\n"
-        "    oot3d_previous_position.xy += oot3d_draw.jitter.zw * oot3d_previous_position.w;\n"
-        "    oot3d_current_clip = gl_Position;\n"
-        "    oot3d_previous_clip = oot3d_previous_position;\n");
+        "    gl_Position.xy += sm3dl_draw.jitter.xy * gl_Position.w;\n"
+        "    sm3dl_previous_position.xy += sm3dl_draw.jitter.zw * sm3dl_previous_position.w;\n"
+        "    sm3dl_current_clip = gl_Position;\n"
+        "    sm3dl_previous_clip = sm3dl_previous_position;\n");
     result.Source.append("}\n");
     result.FragmentKey = vertexKey ^ (temporal ? 0x54454d504a495454ULL : 0ULL) ^
                          (surfaceProgram.Available ? 0x5355524641434532ULL : 0ULL);
@@ -223,7 +223,7 @@ static PicaRigidMotionShaderVariant BuildTemporalVertexVariantImpl(
 
 PicaRigidMotionShaderVariant BuildPicaVertexInstrumentation(
     std::string_view source, uint64_t vertexKey,
-    const ::Oot3d::Renderer::PicaTemporalVertexProgramView& program,
+    const ::Sm3dl::Renderer::PicaTemporalVertexProgramView& program,
     bool temporal, bool surface) {
     return BuildTemporalVertexVariantImpl(
         source, vertexKey, &program, false, temporal, surface);
@@ -231,9 +231,9 @@ PicaRigidMotionShaderVariant BuildPicaVertexInstrumentation(
 
 PicaRigidMotionShaderVariant BuildPicaTemporalVertexVariant(
     std::string_view source, uint64_t vertexKey,
-    const ::Oot3d::Renderer::PicaTemporalVertexProgramView* program) {
+    const ::Sm3dl::Renderer::PicaTemporalVertexProgramView* program) {
     return BuildTemporalVertexVariantImpl(
         source, vertexKey, program, true, true, false);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

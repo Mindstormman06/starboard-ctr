@@ -14,23 +14,23 @@ $ErrorActionPreference = "Stop"
 
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$harness = Join-Path $rendererRoot "tools\Invoke-Oot3dRendererDev.ps1"
+$harness = Join-Path $rendererRoot "tools\Invoke-Sm3dlndererDev.ps1"
 $buildScript = Join-Path $rendererRoot `
-    "..\..\tools\oot3d\build_fast_dev.ps1"
+    "..\..\tools\sm3dl\build_fast_dev.ps1"
 $buildDirectory = Join-Path $rendererRoot ".renderer-dev\build"
 $foundationTests = Join-Path $buildDirectory `
-    "three_ds_recomp_runtime\tests\oot3d_graphics_foundation_tests.exe"
+    "three_ds_recomp_runtime\tests\sm3dl_graphics_foundation_tests.exe"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
 Import-Module (Join-Path $rendererRoot `
-    "tools\Oot3dFramebufferArtifact.psm1") -Force
+    "tools\Sm3dlFramebufferArtifact.psm1") -Force
 
 $environmentNames = @(
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_AO_QUALITY",
-    "OOT3D_GRAPHICS_AO_STRESS",
-    "OOT3D_VULKAN_VALIDATION"
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_AO_QUALITY",
+    "SM3DL_GRAPHICS_AO_STRESS",
+    "SM3DL_VULKAN_VALIDATION"
 )
 $previousEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -43,13 +43,13 @@ function Invoke-AoCase {
         [string]$Label,
         [bool]$Stress
     )
-    $env:OOT3D_GRAPHICS_AO = "1"
-    $env:OOT3D_GRAPHICS_AO_QUALITY = "1"
-    $env:OOT3D_VULKAN_VALIDATION = "1"
+    $env:SM3DL_GRAPHICS_AO = "1"
+    $env:SM3DL_GRAPHICS_AO_QUALITY = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
     if ($Stress) {
-        $env:OOT3D_GRAPHICS_AO_STRESS = "1"
+        $env:SM3DL_GRAPHICS_AO_STRESS = "1"
     } else {
-        Remove-Item Env:OOT3D_GRAPHICS_AO_STRESS `
+        Remove-Item Env:SM3DL_GRAPHICS_AO_STRESS `
             -ErrorAction SilentlyContinue
     }
     & $harness -SkipBuild -Frames $Frames -MaxSeconds $MaxSeconds |
@@ -97,8 +97,8 @@ function Invoke-AoCase {
     if ($aoPasses -eq 0U -or $normalPasses -ne $aoPasses) {
         throw "$Label did not execute medium-quality GTAO"
     }
-    $framebuffer = Read-Oot3dFramebufferBmp -Path $screenshotPath
-    $metrics = Get-Oot3dFramebufferMetrics -Framebuffer $framebuffer
+    $framebuffer = Read-Sm3dlFramebufferBmp -Path $screenshotPath
+    $metrics = Get-Sm3dlFramebufferMetrics -Framebuffer $framebuffer
     if ($metrics.UniqueColors -lt 32 -or
         $metrics.ChannelRange -lt 24) {
         throw "$Label produced a collapsed framebuffer"
@@ -113,18 +113,18 @@ function Invoke-AoCase {
 
 try {
     if (-not $SkipBuild) {
-        & $buildScript -Target oot3d_graphics_foundation_tests `
+        & $buildScript -Target sm3dl_graphics_foundation_tests `
             -BuildDirectory $buildDirectory -Parallel 2 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to build AO control contract tests"
         }
         & $foundationTests `
-            "--gtest_filter=Oot3dGraphicsSettingsPersistence.*:Oot3dAmbientOcclusionComposite.*" |
+            "--gtest_filter=Sm3dlGraphicsSettingsPersistence.*:Sm3dlAmbientOcclusionComposite.*" |
             Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "AO control contract tests failed"
         }
-        & $buildScript -Target oot3d_native_game `
+        & $buildScript -Target sm3dl_native_game `
             -BuildDirectory $buildDirectory -Parallel 2 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to build the native game"
@@ -137,7 +137,7 @@ try {
         $baseline.AmbientOcclusionPasses -ne $stress.AmbientOcclusionPasses) {
         throw "AO controls changed draw or pass coverage"
     }
-    $difference = Compare-Oot3dFramebufferBmp `
+    $difference = Compare-Sm3dlFramebufferBmp `
         -Reference $baseline.Framebuffer `
         -Candidate $stress.Framebuffer `
         -ChangedPixelThreshold 2

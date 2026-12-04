@@ -16,7 +16,7 @@ endif()
 string(REGEX MATCH "set\\(NGX_VERSION \"[0-9]+\\.[0-9]+\\.[0-9]+\"\\)"
     _existing "${_source}")
 if(NOT _existing)
-    message(FATAL_ERROR "NRI NGX version declaration changed; update the OOT3D patch")
+    message(FATAL_ERROR "NRI NGX version declaration changed; update the SM3DL patch")
 endif()
 string(REPLACE "${_existing}" "${_replacement}" _source "${_source}")
 file(WRITE "${_cmake}" "${_source}")

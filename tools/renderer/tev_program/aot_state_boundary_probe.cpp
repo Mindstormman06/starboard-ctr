@@ -1,15 +1,15 @@
-#include "triaevum_title_whole_aot_abi.h"
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_title_whole_aot_abi.h"
+#include "sm3dl_native_a32_memory.h"
 #include <windows.h>
 #include <iostream>
 #include <memory>
 #include <vector>
 
-using namespace Oot3dNativeGame;
-namespace a32 = oot3d::recomp::a32;
+using namespace Sm3dlNativeGame;
+namespace a32 = sm3dl::recomp::a32;
 
 struct Observer {
-    const Oot3dWholeAotProgramV2* Program;
+    const Sm3dlWholeAotProgramV2* Program;
     bool Exit;
     bool SawCalleeState = false;
 };
@@ -30,9 +30,9 @@ int wmain(int argc, wchar_t** argv) {
     const auto module = LoadLibraryExW(argv[1], nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!module) return 3;
-    const auto query = reinterpret_cast<const Oot3dWholeAotProgramV2* (*)(uint32_t) noexcept>(
-        GetProcAddress(module, "triaevum_title_whole_aot_query"));
-    const auto program = query ? query(kOot3dWholeAotPluginAbiV2) : nullptr;
+    const auto query = reinterpret_cast<const Sm3dlWholeAotProgramV2* (*)(uint32_t) noexcept>(
+        GetProcAddress(module, "sm3dl_title_whole_aot_query"));
+    const auto program = query ? query(kSm3dlWholeAotPluginAbiV2) : nullptr;
     if (!program || program->StructSize != sizeof(*program) ||
         program->MemoryWriteObservationVersion != NativeA32Memory::WriteObservationAbiVersion()) return 4;
     auto memory = std::make_unique<NativeA32Memory>();
@@ -50,7 +50,7 @@ int wmain(int argc, wchar_t** argv) {
         guest.r[3] = scenario == 3 ? 0 : 0x3000;
         guest.r[14] = 0x2000;
         a32::ExecutionResult result{};
-        Oot3dWholeAotStats stats{};
+        Sm3dlWholeAotStats stats{};
         uint32_t consumed = 0, stored = 0;
         const uint32_t observedPc = 0x1084;
         Observer observer{program, scenario == 2};
@@ -96,7 +96,7 @@ int wmain(int argc, wchar_t** argv) {
         guest.r[0] = input;
         guest.r[14] = 0x2000;
         a32::ExecutionResult result{};
-        Oot3dWholeAotStats stats{};
+        Sm3dlWholeAotStats stats{};
         uint32_t consumed = 0;
         const bool handled = program->Execute(0x10C0, guest, *memory, &result, &stats,
             nullptr, 64, &consumed, nullptr, nullptr, nullptr, 0, nullptr, false, 0x2000);
@@ -110,8 +110,8 @@ int wmain(int argc, wchar_t** argv) {
     // Budget exhaustion wins over notification. Skip-first applies only to
     // the first consumed block, and a filter collision is not an exact hook.
     uint32_t collision = 0x10C4;
-    while (Oot3dAotBlockEntryFilter::BitIndex(collision) !=
-           Oot3dAotBlockEntryFilter::BitIndex(0x10C0)) {
+    while (Sm3dlAotBlockEntryFilter::BitIndex(collision) !=
+           Sm3dlAotBlockEntryFilter::BitIndex(0x10C0)) {
         collision += 4;
     }
     struct HookCase {
@@ -133,10 +133,10 @@ int wmain(int argc, wchar_t** argv) {
         guest.r[0] = 2;
         guest.r[14] = 0x2000;
         a32::ExecutionResult result{};
-        Oot3dWholeAotStats stats{};
+        Sm3dlWholeAotStats stats{};
         uint32_t consumed = 0;
         std::vector<uint32_t> observed;
-        Oot3dAotBlockEntryFilter filter;
+        Sm3dlAotBlockEntryFilter filter;
         if (scenario.Filtered) filter.Insert(collision);
         const bool handled = program->Execute(
             0x10C0, guest, *memory, &result, &stats, nullptr,

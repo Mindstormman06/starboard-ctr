@@ -1,8 +1,8 @@
 // Developer-only title-derived experiment. Not registered in the game or release.
 // ARM 0040C744..0040C9CC: whole pose; 002BFCB4..002BFD74: triangle decoding.
 // Compute and validate before committing guest writes; no PICA arithmetic here.
-#include "triaevum_title_whole_aot_abi.h"
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_title_whole_aot_abi.h"
+#include "sm3dl_native_a32_memory.h"
 #include <windows.h>
 #include <immintrin.h>
 #include <array>
@@ -16,11 +16,11 @@
 #pragma float_control(except, on)
 #pragma fp_contract(off)
 
-using namespace Oot3dNativeGame;
-namespace a32 = oot3d::recomp::a32;
+using namespace Sm3dlNativeGame;
+namespace a32 = sm3dl::recomp::a32;
 
 namespace {
-const Oot3dWholeAotProgramV2* original;
+const Sm3dlWholeAotProgramV2* original;
 uint64_t acceptedInvocations=0;
 bool NormalOrZero(uint32_t bits) {
     const auto exponent=bits&0x7F800000U;
@@ -113,10 +113,10 @@ bool Bone(const uint32_t* pose, const uint8_t* table, const uint32_t* literals,
 }
 
 bool Skeleton(uint32_t pc,a32::GuestState& state,NativeA32Memory& memory,
-    a32::ExecutionResult* result,Oot3dWholeAotStats* stats,
-    Oot3dWholeAotExternalCall external,uint32_t budget,uint32_t* consumed,
+    a32::ExecutionResult* result,Sm3dlWholeAotStats* stats,
+    Sm3dlWholeAotExternalCall external,uint32_t budget,uint32_t* consumed,
     a32::BlockEntryCallback callback,void* user,const uint32_t* pcs,size_t count,
-    const Oot3dAotBlockEntryFilter* filter,bool skipFirst,uint32_t stop) {
+    const Sm3dlAotBlockEntryFilter* filter,bool skipFirst,uint32_t stop) {
     auto fallback=[&] { return original->Execute(pc,state,memory,result,stats,external,
         budget,consumed,callback,user,pcs,count,filter,skipFirst,stop); };
     if (pc!=0x0040C744 || stop!=state.r[14] || (stop&3U) || !result || !stats ||
@@ -178,10 +178,10 @@ bool Skeleton(uint32_t pc,a32::GuestState& state,NativeA32Memory& memory,
 }
 
 bool Triangle(uint32_t pc,a32::GuestState& state,NativeA32Memory& memory,
-    a32::ExecutionResult* result,Oot3dWholeAotStats* stats,
-    Oot3dWholeAotExternalCall external,uint32_t budget,uint32_t* consumed,
+    a32::ExecutionResult* result,Sm3dlWholeAotStats* stats,
+    Sm3dlWholeAotExternalCall external,uint32_t budget,uint32_t* consumed,
     a32::BlockEntryCallback callback,void* user,const uint32_t* pcs,size_t count,
-    const Oot3dAotBlockEntryFilter* filter,bool skipFirst,uint32_t stop) {
+    const Sm3dlAotBlockEntryFilter* filter,bool skipFirst,uint32_t stop) {
     auto fallback=[&] { return original->Execute(pc,state,memory,result,stats,external,
         budget,consumed,callback,user,pcs,count,filter,skipFirst,stop); };
     // 002BFCB4..002BFD74: unpack all three indexed signed-int16 vertices.
@@ -218,20 +218,20 @@ bool Triangle(uint32_t pc,a32::GuestState& state,NativeA32Memory& memory,
     return true;
 }
 bool Geometry(uint32_t pc,a32::GuestState& state,NativeA32Memory& memory,
-    a32::ExecutionResult* result,Oot3dWholeAotStats* stats,
-    Oot3dWholeAotExternalCall external,uint32_t budget,uint32_t* consumed,
+    a32::ExecutionResult* result,Sm3dlWholeAotStats* stats,
+    Sm3dlWholeAotExternalCall external,uint32_t budget,uint32_t* consumed,
     a32::BlockEntryCallback callback,void* user,const uint32_t* pcs,size_t count,
-    const Oot3dAotBlockEntryFilter* filter,bool skipFirst,uint32_t stop) {
+    const Sm3dlAotBlockEntryFilter* filter,bool skipFirst,uint32_t stop) {
     auto execute=pc==0x002BFCB4?Triangle:Skeleton;
     return execute(pc,state,memory,result,stats,external,budget,consumed,
         callback,user,pcs,count,filter,skipFirst,stop);
 }
 }
-#if !defined(TRIAEVUM_GEOMETRY_KERNEL_TEST)
+#if !defined(SM3DL_GEOMETRY_KERNEL_TEST)
 // Optional diagnostic selection only; never affects the running game's inputs.
-extern "C" __declspec(dllexport) bool triaevum_invocation_select_input(
+extern "C" __declspec(dllexport) bool sm3dl_invocation_select_input(
     const a32::GuestState* state,const NativeA32Memory* memory) noexcept {
-    const char* value=std::getenv("TRIAEVUM_SKELETON_MIN_BONES");
+    const char* value=std::getenv("SM3DL_SKELETON_MIN_BONES");
     if (!value || state->r[15]!=0x0040C744) return true;
     uint32_t minimum=static_cast<uint32_t>(std::strtoul(value,nullptr,10));
     uint32_t p=state->r[0];
@@ -243,20 +243,20 @@ extern "C" __declspec(dllexport) bool triaevum_invocation_select_input(
     }
     return p>=minimum && p<=0x7FFFFFFFU;
 }
-extern "C" __declspec(dllexport) uint64_t triaevum_invocation_candidate_hits() noexcept {
+extern "C" __declspec(dllexport) uint64_t sm3dl_invocation_candidate_hits() noexcept {
     return acceptedInvocations;
 }
-extern "C" __declspec(dllexport) const Oot3dWholeAotProgramV2*
-triaevum_title_whole_aot_query(uint32_t abi) noexcept {
-    if (abi!=kOot3dWholeAotPluginAbiV2) return nullptr;
-    static Oot3dWholeAotProgramV2 program{};
+extern "C" __declspec(dllexport) const Sm3dlWholeAotProgramV2*
+sm3dl_title_whole_aot_query(uint32_t abi) noexcept {
+    if (abi!=kSm3dlWholeAotPluginAbiV2) return nullptr;
+    static Sm3dlWholeAotProgramV2 program{};
     if (!program.Execute) {
-        const char* path=std::getenv("TRIAEVUM_INVOCATION_BASELINE");
+        const char* path=std::getenv("SM3DL_INVOCATION_BASELINE");
         if (!path) return nullptr;
         auto module=LoadLibraryExA(path,nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!module) return nullptr;
-        using Query=const Oot3dWholeAotProgramV2* (*)(uint32_t) noexcept;
-        auto query=reinterpret_cast<Query>(GetProcAddress(module,"triaevum_title_whole_aot_query"));
+        using Query=const Sm3dlWholeAotProgramV2* (*)(uint32_t) noexcept;
+        auto query=reinterpret_cast<Query>(GetProcAddress(module,"sm3dl_title_whole_aot_query"));
         original=query?query(abi):nullptr;
         if (!original || original->StructSize!=sizeof(program)) return nullptr;
         program=*original; program.Execute=Geometry;

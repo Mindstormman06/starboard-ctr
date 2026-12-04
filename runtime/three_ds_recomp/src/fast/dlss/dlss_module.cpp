@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// TriAevum DLSS module (LICENSE.md in this directory): DLSS Super Resolution
+// Sm3dl DLSS module (LICENSE.md in this directory): DLSS Super Resolution
 // through NVIDIA's NGX SDK on the host's Vulkan device. The NGX sequence
 // (initialization, capability parameters, feature creation and evaluation)
 // follows NRI's NGX upscaler, (c) NVIDIA Corporation, MIT
 // (Source/Shared/UpscalerInterface.hpp), so the frames match the NRI path the
 // module replaces.
 
-#include <triaevum/dlss_module.h>
+#include <sm3dl/dlss_module.h>
 
 #include <nvsdk_ngx_helpers_vk.h>
 #include <nvsdk_ngx_vk.h>
@@ -31,16 +31,16 @@
 #include <dlfcn.h>
 #endif
 
-#ifndef TRIAEVUM_NGX_VERSION
-#define TRIAEVUM_NGX_VERSION "unknown"
+#ifndef SM3DL_NGX_VERSION
+#define SM3DL_NGX_VERSION "unknown"
 #endif
 
-struct TriaevumDlssDevice {
+struct Sm3dlDlssDevice {
     VkDevice Device = VK_NULL_HANDLE;
 };
 
-struct TriaevumDlssFeature {
-    TriaevumDlssDevice* Device = nullptr;
+struct Sm3dlDlssFeature {
+    Sm3dlDlssDevice* Device = nullptr;
     NVSDK_NGX_Handle* Handle = nullptr;
     NVSDK_NGX_Parameter* Parameters = nullptr;
 };
@@ -98,7 +98,7 @@ std::filesystem::path ModuleDirectory() {
 #endif
 }
 
-int VulkanRequirements(TriaevumDlssVulkanRequirements* requirements, char* reason, size_t reasonBytes) {
+int VulkanRequirements(Sm3dlDlssVulkanRequirements* requirements, char* reason, size_t reasonBytes) {
     if (requirements == nullptr) {
         SetReason(reason, reasonBytes, "no requirements to fill");
         return 0;
@@ -121,7 +121,7 @@ int VulkanRequirements(TriaevumDlssVulkanRequirements* requirements, char* reaso
     return 1;
 }
 
-TriaevumDlssDevice* CreateDevice(const TriaevumDlssDeviceDesc* desc, char* reason, size_t reasonBytes) {
+Sm3dlDlssDevice* CreateDevice(const Sm3dlDlssDeviceDesc* desc, char* reason, size_t reasonBytes) {
     if (desc == nullptr || desc->Device == VK_NULL_HANDLE) {
         SetReason(reason, reasonBytes, "no Vulkan device");
         return nullptr;
@@ -140,10 +140,10 @@ TriaevumDlssDevice* CreateDevice(const TriaevumDlssDeviceDesc* desc, char* reaso
     }
     // NGX's folder for its temporary files: the user's temporary directory,
     // writable in every package, the Flatpak included.
-    // TRIAEVUM_NGX_LOG_DIRECTORY instead takes NGX's own verbose log there,
+    // SM3DL_NGX_LOG_DIRECTORY instead takes NGX's own verbose log there,
     // for a report of why DLSS is unavailable on a machine.
     std::filesystem::path data;
-    if (const char* logDirectory = std::getenv("TRIAEVUM_NGX_LOG_DIRECTORY");
+    if (const char* logDirectory = std::getenv("SM3DL_NGX_LOG_DIRECTORY");
         logDirectory != nullptr && *logDirectory != '\0') {
         data = logDirectory;
         common.LoggingInfo.LoggingCallback = nullptr;
@@ -153,7 +153,7 @@ TriaevumDlssDevice* CreateDevice(const TriaevumDlssDeviceDesc* desc, char* reaso
         std::error_code error;
         data = std::filesystem::temp_directory_path(error);
         if (!error)
-            data /= "TriAevum-NGX";
+            data /= "Sm3dl-NGX";
     }
     std::error_code created;
     std::filesystem::create_directories(data, created);
@@ -199,7 +199,7 @@ TriaevumDlssDevice* CreateDevice(const TriaevumDlssDeviceDesc* desc, char* reaso
         SetReason(reason, reasonBytes, unavailable);
         return nullptr;
     }
-    auto* device = new (std::nothrow) TriaevumDlssDevice{};
+    auto* device = new (std::nothrow) Sm3dlDlssDevice{};
     if (device == nullptr) {
         NVSDK_NGX_VULKAN_Shutdown1(desc->Device);
         SetReason(reason, reasonBytes, "out of memory");
@@ -209,7 +209,7 @@ TriaevumDlssDevice* CreateDevice(const TriaevumDlssDeviceDesc* desc, char* reaso
     return device;
 }
 
-void DestroyDevice(TriaevumDlssDevice* device) {
+void DestroyDevice(Sm3dlDlssDevice* device) {
     if (device == nullptr)
         return;
     {
@@ -222,19 +222,19 @@ void DestroyDevice(TriaevumDlssDevice* device) {
 // NRI's GetUpscalerProps: the render extent of each mode.
 float ScalingFactor(uint32_t mode) {
     switch (mode) {
-        case TRIAEVUM_DLSS_MODE_ULTRA_QUALITY: return 1.3F;
-        case TRIAEVUM_DLSS_MODE_QUALITY: return 1.5F;
-        case TRIAEVUM_DLSS_MODE_BALANCED: return 1.7F;
-        case TRIAEVUM_DLSS_MODE_PERFORMANCE: return 2.0F;
-        case TRIAEVUM_DLSS_MODE_ULTRA_PERFORMANCE: return 3.0F;
+        case SM3DL_DLSS_MODE_ULTRA_QUALITY: return 1.3F;
+        case SM3DL_DLSS_MODE_QUALITY: return 1.5F;
+        case SM3DL_DLSS_MODE_BALANCED: return 1.7F;
+        case SM3DL_DLSS_MODE_PERFORMANCE: return 2.0F;
+        case SM3DL_DLSS_MODE_ULTRA_PERFORMANCE: return 3.0F;
         default: return 1.0F;
     }
 }
 
-TriaevumDlssFeature* CreateFeature(TriaevumDlssDevice* device, VkCommandBuffer commandBuffer,
-                                   const TriaevumDlssFeatureDesc* desc, char* reason, size_t reasonBytes) {
+Sm3dlDlssFeature* CreateFeature(Sm3dlDlssDevice* device, VkCommandBuffer commandBuffer,
+                                   const Sm3dlDlssFeatureDesc* desc, char* reason, size_t reasonBytes) {
     if (device == nullptr || commandBuffer == VK_NULL_HANDLE || desc == nullptr || desc->OutputWidth == 0 ||
-        desc->OutputHeight == 0 || desc->Mode > TRIAEVUM_DLSS_MODE_ULTRA_PERFORMANCE) {
+        desc->OutputHeight == 0 || desc->Mode > SM3DL_DLSS_MODE_ULTRA_PERFORMANCE) {
         SetReason(reason, reasonBytes, "invalid DLSS feature description");
         return nullptr;
     }
@@ -247,20 +247,20 @@ TriaevumDlssFeature* CreateFeature(TriaevumDlssDevice* device, VkCommandBuffer c
     }
     NVSDK_NGX_PerfQuality_Value quality = NVSDK_NGX_PerfQuality_Value_UltraPerformance;
     switch (desc->Mode) {
-        case TRIAEVUM_DLSS_MODE_NATIVE:
+        case SM3DL_DLSS_MODE_NATIVE:
             quality = NVSDK_NGX_PerfQuality_Value_DLAA;
             NVSDK_NGX_Parameter_SetUI(parameters, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA, desc->Preset);
             break;
-        case TRIAEVUM_DLSS_MODE_ULTRA_QUALITY:
-        case TRIAEVUM_DLSS_MODE_QUALITY:
+        case SM3DL_DLSS_MODE_ULTRA_QUALITY:
+        case SM3DL_DLSS_MODE_QUALITY:
             quality = NVSDK_NGX_PerfQuality_Value_MaxQuality;
             NVSDK_NGX_Parameter_SetUI(parameters, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality, desc->Preset);
             break;
-        case TRIAEVUM_DLSS_MODE_BALANCED:
+        case SM3DL_DLSS_MODE_BALANCED:
             quality = NVSDK_NGX_PerfQuality_Value_Balanced;
             NVSDK_NGX_Parameter_SetUI(parameters, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced, desc->Preset);
             break;
-        case TRIAEVUM_DLSS_MODE_PERFORMANCE:
+        case SM3DL_DLSS_MODE_PERFORMANCE:
             quality = NVSDK_NGX_PerfQuality_Value_MaxPerf;
             NVSDK_NGX_Parameter_SetUI(parameters, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance,
                                       desc->Preset);
@@ -272,7 +272,7 @@ TriaevumDlssFeature* CreateFeature(TriaevumDlssDevice* device, VkCommandBuffer c
     }
     // Automatic exposure, render-resolution motion vectors without jitter.
     int flags = NVSDK_NGX_DLSS_Feature_Flags_AutoExposure | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
-    if ((desc->Flags & TRIAEVUM_DLSS_FLAG_HDR) != 0)
+    if ((desc->Flags & SM3DL_DLSS_FLAG_HDR) != 0)
         flags |= NVSDK_NGX_DLSS_Feature_Flags_IsHDR;
     const float scaling = ScalingFactor(desc->Mode);
     NVSDK_NGX_DLSS_Create_Params create{};
@@ -290,7 +290,7 @@ TriaevumDlssFeature* CreateFeature(TriaevumDlssDevice* device, VkCommandBuffer c
         SetReason(reason, reasonBytes, ResultText("DLSS feature creation", result));
         return nullptr;
     }
-    auto* feature = new (std::nothrow) TriaevumDlssFeature{device, handle, parameters};
+    auto* feature = new (std::nothrow) Sm3dlDlssFeature{device, handle, parameters};
     if (feature == nullptr) {
         NVSDK_NGX_VULKAN_ReleaseFeature(handle);
         NVSDK_NGX_VULKAN_DestroyParameters(parameters);
@@ -299,7 +299,7 @@ TriaevumDlssFeature* CreateFeature(TriaevumDlssDevice* device, VkCommandBuffer c
     return feature;
 }
 
-void DestroyFeature(TriaevumDlssFeature* feature) {
+void DestroyFeature(Sm3dlDlssFeature* feature) {
     if (feature == nullptr)
         return;
     {
@@ -310,13 +310,13 @@ void DestroyFeature(TriaevumDlssFeature* feature) {
     delete feature;
 }
 
-NVSDK_NGX_Resource_VK Resource(const TriaevumDlssImage& image, bool storage) {
+NVSDK_NGX_Resource_VK Resource(const Sm3dlDlssImage& image, bool storage) {
     const VkImageSubresourceRange range{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     return NVSDK_NGX_Create_ImageView_Resource_VK(image.View, image.Image, range, image.Format, image.Width,
                                                   image.Height, storage);
 }
 
-int Evaluate(TriaevumDlssFeature* feature, VkCommandBuffer commandBuffer, const TriaevumDlssEvaluateDesc* desc) {
+int Evaluate(Sm3dlDlssFeature* feature, VkCommandBuffer commandBuffer, const Sm3dlDlssEvaluateDesc* desc) {
     if (feature == nullptr || commandBuffer == VK_NULL_HANDLE || desc == nullptr ||
         desc->Color.View == VK_NULL_HANDLE || desc->Output.View == VK_NULL_HANDLE ||
         desc->Depth.View == VK_NULL_HANDLE || desc->Motion.View == VK_NULL_HANDLE)
@@ -345,9 +345,9 @@ int Evaluate(TriaevumDlssFeature* feature, VkCommandBuffer commandBuffer, const 
                : 0;
 }
 
-const TriaevumDlssModule kModule{
-    TRIAEVUM_DLSS_ABI_VERSION,
-    TRIAEVUM_NGX_VERSION,
+const Sm3dlDlssModule kModule{
+    SM3DL_DLSS_ABI_VERSION,
+    SM3DL_NGX_VERSION,
     "Upscaling by NVIDIA DLSS. NVIDIA and DLSS are trademarks and/or registered trademarks of NVIDIA "
     "Corporation.",
     VulkanRequirements,
@@ -359,6 +359,6 @@ const TriaevumDlssModule kModule{
 };
 } // namespace
 
-extern "C" TRIAEVUM_DLSS_EXPORT const TriaevumDlssModule* triaevum_dlss_module(uint32_t abiVersion) {
-    return abiVersion == TRIAEVUM_DLSS_ABI_VERSION ? &kModule : nullptr;
+extern "C" SM3DL_DLSS_EXPORT const Sm3dlDlssModule* sm3dl_dlss_module(uint32_t abiVersion) {
+    return abiVersion == SM3DL_DLSS_ABI_VERSION ? &kModule : nullptr;
 }

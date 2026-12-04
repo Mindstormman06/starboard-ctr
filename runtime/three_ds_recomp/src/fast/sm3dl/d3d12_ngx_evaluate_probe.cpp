@@ -1,6 +1,6 @@
 #include "d3d12_ngx_evaluate_probe.h"
 
-#if defined(_WIN32) && defined(ENABLE_OOT3D_VULKAN)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_VULKAN)
 
 #include <d3d12.h>
 #include <wrl/client.h>
@@ -9,7 +9,7 @@
 #include <iomanip>
 #include <sstream>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -301,6 +301,6 @@ bool RunD3d12NgxEvaluateProbe(
     return true;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "oot3d_native_a32_input.h"
+#include "sm3dl_native_a32_input.h"
 
 #include <cstdint>
 #include <optional>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // A walk through a scene, the same on every build: the input of a play
 // recorded frame by frame from the boot warp's arrival, then replayed from
@@ -98,4 +98,4 @@ class InputBench {
     bool mFinished = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

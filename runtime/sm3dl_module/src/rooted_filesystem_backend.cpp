@@ -1,4 +1,4 @@
-#include "triaevum/rooted_filesystem_backend.h"
+#include "sm3dl/rooted_filesystem_backend.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,7 +9,7 @@
 #include <system_error>
 #include <utility>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 namespace {
 
 void SetError(std::string *error, std::string message) {
@@ -67,24 +67,24 @@ std::uint64_t LastWriteTimeNs(const std::filesystem::path &path) {
 struct RootedFilesystemBackendV1::Impl {
   struct OpenFile {
     std::filesystem::path Path;
-    TriAevumFilesystemOpenFlagsV1 Flags = 0U;
+    Sm3dlFilesystemOpenFlagsV1 Flags = 0U;
     std::fstream Stream;
   };
 
-  std::optional<std::filesystem::path> Resolve(TriAevumFilesystemRootV1 root,
+  std::optional<std::filesystem::path> Resolve(Sm3dlFilesystemRootV1 root,
                                                std::string_view encoded,
                                                bool forCreation) const {
     const auto logical = NormalizeRelativePath(encoded);
     if (!logical.has_value()) {
       return std::nullopt;
     }
-    if (root == TRIAEVUM_FILESYSTEM_CONTENT_V1) {
+    if (root == SM3DL_FILESYSTEM_CONTENT_V1) {
       const auto mapped = ContentFiles.find(*logical);
       return mapped == ContentFiles.end()
                  ? std::nullopt
                  : std::optional<std::filesystem::path>(mapped->second);
     }
-    if (root != TRIAEVUM_FILESYSTEM_SAVE_V1) {
+    if (root != SM3DL_FILESYSTEM_SAVE_V1) {
       return std::nullopt;
     }
     const auto candidate = (SaveRoot / *logical).lexically_normal();
@@ -152,30 +152,30 @@ RootedFilesystemBackendV1::RootedFilesystemBackendV1(std::unique_ptr<Impl> impl)
 
 RootedFilesystemBackendV1::~RootedFilesystemBackendV1() = default;
 
-TriAevumModuleStatusV1 RootedFilesystemBackendV1::Open(
-    TriAevumFilesystemRootV1 root, std::string_view utf8Path,
-    TriAevumFilesystemOpenFlagsV1 flags, FilesystemOpenResultV1 *result) {
+Sm3dlModuleStatusV1 RootedFilesystemBackendV1::Open(
+    Sm3dlFilesystemRootV1 root, std::string_view utf8Path,
+    Sm3dlFilesystemOpenFlagsV1 flags, FilesystemOpenResultV1 *result) {
   if (result == nullptr) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
-  const bool writable = (flags & TRIAEVUM_FILESYSTEM_OPEN_WRITE_V1) != 0U;
-  const bool create = (flags & TRIAEVUM_FILESYSTEM_OPEN_CREATE_V1) != 0U;
-  const bool truncate = (flags & TRIAEVUM_FILESYSTEM_OPEN_TRUNCATE_V1) != 0U;
-  if (root == TRIAEVUM_FILESYSTEM_CONTENT_V1 &&
+  const bool writable = (flags & SM3DL_FILESYSTEM_OPEN_WRITE_V1) != 0U;
+  const bool create = (flags & SM3DL_FILESYSTEM_OPEN_CREATE_V1) != 0U;
+  const bool truncate = (flags & SM3DL_FILESYSTEM_OPEN_TRUNCATE_V1) != 0U;
+  if (root == SM3DL_FILESYSTEM_CONTENT_V1 &&
       (writable || create || truncate)) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   std::scoped_lock lock(mImpl->Mutex);
   auto path = mImpl->Resolve(root, utf8Path, create);
   if (!path.has_value()) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   std::error_code fileError;
   bool exists = std::filesystem::is_regular_file(*path, fileError);
   if (!exists && fileError == std::errc::no_such_file_or_directory) {
     fileError.clear();
   }
-  if (!exists && !fileError && create && root == TRIAEVUM_FILESYSTEM_SAVE_V1) {
+  if (!exists && !fileError && create && root == SM3DL_FILESYSTEM_SAVE_V1) {
     std::filesystem::create_directories(path->parent_path(), fileError);
     if (!fileError) {
       std::ofstream created(*path, std::ios::binary);
@@ -183,16 +183,16 @@ TriAevumModuleStatusV1 RootedFilesystemBackendV1::Open(
     }
   }
   if (!exists || fileError) {
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
   if (truncate) {
     std::ofstream truncated(*path, std::ios::binary | std::ios::trunc);
     if (!truncated) {
-      return TRIAEVUM_MODULE_HOST_ERROR_V1;
+      return SM3DL_MODULE_HOST_ERROR_V1;
     }
   }
   std::ios::openmode mode = std::ios::binary;
-  if ((flags & TRIAEVUM_FILESYSTEM_OPEN_READ_V1) != 0U || writable) {
+  if ((flags & SM3DL_FILESYSTEM_OPEN_READ_V1) != 0U || writable) {
     mode |= std::ios::in;
   }
   if (writable) {
@@ -200,11 +200,11 @@ TriAevumModuleStatusV1 RootedFilesystemBackendV1::Open(
   }
   Impl::OpenFile opened{*path, flags, std::fstream(*path, mode)};
   if (!opened.Stream) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   const std::uint64_t size = std::filesystem::file_size(*path, fileError);
   if (fileError) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   std::uint64_t handle = mImpl->NextHandle++;
   while (handle == 0U || mImpl->OpenFiles.contains(handle)) {
@@ -213,10 +213,10 @@ TriAevumModuleStatusV1 RootedFilesystemBackendV1::Open(
   mImpl->OpenFiles.emplace(handle, std::move(opened));
   ++mImpl->Statistics.opens;
   *result = {handle, size};
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 RootedFilesystemBackendV1::Read(std::uint64_t handle, std::uint64_t offset,
                                 std::span<std::uint8_t> destination,
                                 FilesystemReadResultV1 *result) {
@@ -225,40 +225,40 @@ RootedFilesystemBackendV1::Read(std::uint64_t handle, std::uint64_t offset,
                    std::numeric_limits<std::streamoff>::max()) ||
       destination.size() > static_cast<std::size_t>(
                                std::numeric_limits<std::streamsize>::max())) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   std::scoped_lock lock(mImpl->Mutex);
   const auto opened = mImpl->OpenFiles.find(handle);
   if (opened == mImpl->OpenFiles.end() ||
-      (opened->second.Flags & TRIAEVUM_FILESYSTEM_OPEN_READ_V1) == 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      (opened->second.Flags & SM3DL_FILESYSTEM_OPEN_READ_V1) == 0U) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   auto &stream = opened->second.Stream;
   stream.clear();
   stream.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
   if (!stream) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   stream.read(reinterpret_cast<char *>(destination.data()),
               static_cast<std::streamsize>(destination.size()));
   const std::streamsize count = stream.gcount();
   if (count < 0 || (!stream && !stream.eof())) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   std::error_code sizeError;
   const std::uint64_t size =
       std::filesystem::file_size(opened->second.Path, sizeError);
   if (sizeError) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   result->returnedSize = static_cast<std::uint32_t>(count);
   result->endOfFile = offset + static_cast<std::uint64_t>(count) >= size;
   ++mImpl->Statistics.reads;
   mImpl->Statistics.readBytes += static_cast<std::uint64_t>(count);
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 RootedFilesystemBackendV1::Write(std::uint64_t handle, std::uint64_t offset,
                                  std::span<const std::uint8_t> data,
                                  std::uint32_t *writtenSize) {
@@ -267,13 +267,13 @@ RootedFilesystemBackendV1::Write(std::uint64_t handle, std::uint64_t offset,
                    std::numeric_limits<std::streamoff>::max()) ||
       data.size() > static_cast<std::size_t>(
                         std::numeric_limits<std::streamsize>::max())) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   std::scoped_lock lock(mImpl->Mutex);
   const auto opened = mImpl->OpenFiles.find(handle);
   if (opened == mImpl->OpenFiles.end() ||
-      (opened->second.Flags & TRIAEVUM_FILESYSTEM_OPEN_WRITE_V1) == 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      (opened->second.Flags & SM3DL_FILESYSTEM_OPEN_WRITE_V1) == 0U) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   auto &stream = opened->second.Stream;
   stream.clear();
@@ -283,101 +283,101 @@ RootedFilesystemBackendV1::Write(std::uint64_t handle, std::uint64_t offset,
        !stream.write(reinterpret_cast<const char *>(data.data()),
                      static_cast<std::streamsize>(data.size()))) ||
       !stream.flush()) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   *writtenSize = static_cast<std::uint32_t>(data.size());
   ++mImpl->Statistics.writes;
   mImpl->Statistics.writtenBytes += data.size();
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1 RootedFilesystemBackendV1::Close(std::uint64_t handle) {
+Sm3dlModuleStatusV1 RootedFilesystemBackendV1::Close(std::uint64_t handle) {
   std::scoped_lock lock(mImpl->Mutex);
   if (mImpl->OpenFiles.erase(handle) != 1U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   ++mImpl->Statistics.closes;
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1 RootedFilesystemBackendV1::RemoveFile(
-    TriAevumFilesystemRootV1 root, std::string_view utf8Path, bool *removed) {
-  if (removed == nullptr || root != TRIAEVUM_FILESYSTEM_SAVE_V1)
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+Sm3dlModuleStatusV1 RootedFilesystemBackendV1::RemoveFile(
+    Sm3dlFilesystemRootV1 root, std::string_view utf8Path, bool *removed) {
+  if (removed == nullptr || root != SM3DL_FILESYSTEM_SAVE_V1)
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   *removed = false;
   std::scoped_lock lock(mImpl->Mutex);
   const auto path = mImpl->Resolve(root, utf8Path, false);
-  if (!path) return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+  if (!path) return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   std::error_code error;
   const auto status = std::filesystem::symlink_status(*path, error);
   if (status.type() == std::filesystem::file_type::not_found &&
       (!error || error == std::errc::no_such_file_or_directory))
-    return TRIAEVUM_MODULE_OK_V1;
-  if (error) return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_OK_V1;
+  if (error) return SM3DL_MODULE_HOST_ERROR_V1;
   if (!std::filesystem::is_regular_file(status))
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   for (const auto &[handle, file] : mImpl->OpenFiles)
-    if (file.Path == *path) return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    if (file.Path == *path) return SM3DL_MODULE_HOST_ERROR_V1;
   *removed = std::filesystem::remove(*path, error);
-  return error ? TRIAEVUM_MODULE_HOST_ERROR_V1 : TRIAEVUM_MODULE_OK_V1;
+  return error ? SM3DL_MODULE_HOST_ERROR_V1 : SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
-RootedFilesystemBackendV1::Stat(TriAevumFilesystemRootV1 root,
+Sm3dlModuleStatusV1
+RootedFilesystemBackendV1::Stat(Sm3dlFilesystemRootV1 root,
                                 std::string_view utf8Path,
                                 FilesystemStatV1 *result) {
   if (result == nullptr) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   std::scoped_lock lock(mImpl->Mutex);
   const auto path = mImpl->Resolve(root, utf8Path, false);
   if (!path.has_value()) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   std::error_code fileError;
   const bool regular = std::filesystem::is_regular_file(*path, fileError);
   const bool directory = !fileError && std::filesystem::is_directory(*path);
   if (fileError || (!regular && !directory)) {
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
   result->size = regular ? std::filesystem::file_size(*path, fileError) : 0U;
   if (fileError) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   result->modifiedTimeNs = LastWriteTimeNs(*path);
-  result->flags = regular ? TRIAEVUM_FILESYSTEM_STAT_REGULAR_FILE_V1
-                          : TRIAEVUM_FILESYSTEM_STAT_DIRECTORY_V1;
+  result->flags = regular ? SM3DL_FILESYSTEM_STAT_REGULAR_FILE_V1
+                          : SM3DL_FILESYSTEM_STAT_DIRECTORY_V1;
   ++mImpl->Statistics.stats;
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1 RootedFilesystemBackendV1::Resize(std::uint64_t handle,
+Sm3dlModuleStatusV1 RootedFilesystemBackendV1::Resize(std::uint64_t handle,
                                                          std::uint64_t size) {
   if (size > static_cast<std::uint64_t>(std::numeric_limits<std::streamoff>::max()))
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   std::scoped_lock lock(mImpl->Mutex);
   const auto opened = mImpl->OpenFiles.find(handle);
   if (opened == mImpl->OpenFiles.end() ||
-      (opened->second.Flags & TRIAEVUM_FILESYSTEM_OPEN_WRITE_V1) == 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      (opened->second.Flags & SM3DL_FILESYSTEM_OPEN_WRITE_V1) == 0U) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   auto &file = opened->second;
   // A successful short read sets eof/fail; it must not poison a later resize.
   file.Stream.clear();
   file.Stream.flush();
-  if (!file.Stream) return TRIAEVUM_MODULE_HOST_ERROR_V1;
+  if (!file.Stream) return SM3DL_MODULE_HOST_ERROR_V1;
   file.Stream.close();
-  if (file.Stream.fail()) return TRIAEVUM_MODULE_HOST_ERROR_V1;
+  if (file.Stream.fail()) return SM3DL_MODULE_HOST_ERROR_V1;
   file.Stream.clear();
   std::error_code resizeError;
   std::filesystem::resize_file(file.Path, size, resizeError);
   std::ios::openmode mode = std::ios::binary | std::ios::in | std::ios::out;
   file.Stream.open(file.Path, mode);
   if (resizeError || !file.Stream) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   ++mImpl->Statistics.resizes;
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
 RootedFilesystemStatsV1 RootedFilesystemBackendV1::Stats() const noexcept {
@@ -385,4 +385,4 @@ RootedFilesystemStatsV1 RootedFilesystemBackendV1::Stats() const noexcept {
   return mImpl->Statistics;
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

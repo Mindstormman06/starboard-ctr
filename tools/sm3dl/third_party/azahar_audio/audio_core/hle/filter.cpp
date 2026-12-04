@@ -22,7 +22,7 @@ void SetStateError(std::string* error, const char* message) {
     }
 }
 
-// TriAevum (B31): bit-identical per-frame filter implementations.
+// Sm3dl (B31): bit-identical per-frame filter implementations.
 // Original FilterFrame called ProcessSample sample-by-sample across both channels with member
 // reloads and std::clamp inside the IIR feedback chain. The helpers below keep the exact same
 // modulo-2^32 products/sums, arithmetic shifts and s16 clamping while:

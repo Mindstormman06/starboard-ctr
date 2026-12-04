@@ -1,7 +1,7 @@
 // M1 acceptance tests T01-T04 of the diffuse screen-space GI specification,
 // on synthetic angular fields (no depth buffer). Lines starting with
 // DGI_REPORT are the reproducible numbers quoted in
-// docs/TRIAEVUM_SCREEN_SPACE_GI.md.
+// docs/SM3DL_SCREEN_SPACE_GI.md.
 #include "fast/renderer/diffuse_gi_reference.h"
 
 #include <gtest/gtest.h>

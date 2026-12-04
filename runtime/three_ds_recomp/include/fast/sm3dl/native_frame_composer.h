@@ -2,7 +2,7 @@
 
 #include "fast/renderer3ds/pica_frame_timing.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using NativeVisualInterpolationMode =
     ::Fast::Renderer3ds::PicaVisualInterpolationMode;
@@ -32,4 +32,4 @@ BuildNativeFrameTemporalSample(
         continuityEpoch, alpha, adaptiveSampleDeltaSeconds);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

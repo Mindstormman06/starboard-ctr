@@ -1,5 +1,5 @@
-// Thread do vsync do display: ver oot3d_vsync_clock.h.
-#include "oot3d_vsync_clock.h"
+// Thread do vsync do display: ver sm3dl_vsync_clock.h.
+#include "sm3dl_vsync_clock.h"
 
 #include <chrono>
 #include <thread>
@@ -8,7 +8,7 @@
 #include <switch.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 #if defined(__SWITCH__)
 namespace {
@@ -114,4 +114,4 @@ SwitchVsyncClock::~SwitchVsyncClock() {
   Stop();
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

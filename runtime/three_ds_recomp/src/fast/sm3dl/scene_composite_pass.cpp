@@ -1,12 +1,12 @@
-#include "fast/oot3d/scene_composite_pass.h"
+#include "fast/sm3dl/scene_composite_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/scene_composite.h"
-#include "fast/oot3d/toon_outline_shader.h"
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/scene_composite.h"
+#include "fast/sm3dl/toon_outline_shader.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <array>
@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr uint32_t kFrameSlots = 2U;
 constexpr uint32_t kDescriptorSetsPerPool = 64U;
@@ -41,22 +41,22 @@ struct CompositePush {
 };
 static_assert(sizeof(CompositePush) == 96U);
 
-// Developer inspection (OOT3D_GRAPHICS_GI_DEBUG): 1 irradiance, 2 albedo,
+// Developer inspection (SM3DL_GRAPHICS_GI_DEBUG): 1 irradiance, 2 albedo,
 // 3 coverage, 4 the added bounce light, 5 the direct radiance it bounces. Replaces the composed colour.
 uint32_t GlobalIlluminationDebugView() {
-    const char* value = std::getenv("OOT3D_GRAPHICS_GI_DEBUG");
+    const char* value = std::getenv("SM3DL_GRAPHICS_GI_DEBUG");
     return value != nullptr ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : 0U;
 }
 
 std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders) {
-    return shaders.Resolve(BuildSceneCompositeComputeShader(), Renderer::SpirvStage::Compute, "oot3d_scene_composite.comp");
+    return shaders.Resolve(BuildSceneCompositeComputeShader(), Renderer::SpirvStage::Compute, "sm3dl_scene_composite.comp");
 }
 } // namespace
 
 struct SceneCompositePass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -120,7 +120,7 @@ bool SceneCompositePass::Initialize(VkPhysicalDevice physical, VkDevice device,
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physical;
     mImpl->Reason = "NRI scene composite support was not compiled";
     return false;
@@ -213,7 +213,7 @@ bool SceneCompositePass::Configure(
         mImpl->Width == output.Width && mImpl->Height == output.Height) {
         return true;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     InvalidateScreenResources();
@@ -255,7 +255,7 @@ bool SceneCompositePass::Execute(VkCommandBuffer command, uint32_t frameSlot, ui
         !barrierPlan.Valid() ||
         outputBarrier == nullptr || !outputBarrier->Managed())
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)command; (void)frameSlot; (void)colorFormat; (void)aoFormat;
     (void)frameId;
     (void)reflectionFormat; (void)materialFormat; (void)normalFormat;
@@ -390,7 +390,7 @@ void SceneCompositePass::InvalidateScreenResources() {
 
 void SceneCompositePass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         for (auto& frame : mImpl->Frames)
             for (const auto& block : frame.Pools)
@@ -412,7 +412,7 @@ bool SceneCompositePass::OutputOwnedByNri() const {
     return mImpl->Interop != nullptr && mImpl->Interop->OwnsTexture(mImpl->Image);
 }
 bool SceneCompositePass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Ready && mImpl->Pipeline != nullptr &&
            mImpl->Sampler != nullptr;
 #else
@@ -433,5 +433,5 @@ const std::string& SceneCompositePass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

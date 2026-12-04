@@ -26,7 +26,7 @@ def migrate_installation(installation: Path, title: Path, data_root: Path) -> di
         raise ValueError("Portable migration requires title and data inside the installation")
     context = InstallationContext(installation)
     platform = host_platform()
-    profile = installation / "TriAevum.launch.json"
+    profile = installation / "Sm3dl.launch.json"
     manifest_path = title / "process-manifest.json"
     state_path = title / "forge-state.json"
     index_path = title / "content.tap"

@@ -1,15 +1,15 @@
-#ifndef TRIAEVUM_MODULE_ABI_H
-#define TRIAEVUM_MODULE_ABI_H
+#ifndef SM3DL_MODULE_ABI_H
+#define SM3DL_MODULE_ABI_H
 
 #include <stddef.h>
 #include <stdint.h>
 
 #if defined(_WIN32)
-#define TRIAEVUM_ABI_CALL __cdecl
-#define TRIAEVUM_MODULE_EXPORT __declspec(dllexport)
+#define SM3DL_ABI_CALL __cdecl
+#define SM3DL_MODULE_EXPORT __declspec(dllexport)
 #else
-#define TRIAEVUM_ABI_CALL
-#define TRIAEVUM_MODULE_EXPORT __attribute__((visibility("default")))
+#define SM3DL_ABI_CALL
+#define SM3DL_MODULE_EXPORT __attribute__((visibility("default")))
 #endif
 
 #ifdef __cplusplus
@@ -17,152 +17,152 @@ extern "C" {
 #endif
 
 enum {
-  TRIAEVUM_RUNTIME_ABI_V1 = 1,
-  TRIAEVUM_MODULE_QUERY_ABI_V1 = 1,
+  SM3DL_RUNTIME_ABI_V1 = 1,
+  SM3DL_MODULE_QUERY_ABI_V1 = 1,
 };
 
-typedef uint32_t TriAevumLogLevelV1;
+typedef uint32_t Sm3dlLogLevelV1;
 enum {
-  TRIAEVUM_LOG_DEBUG_V1 = 0,
-  TRIAEVUM_LOG_INFO_V1 = 1,
-  TRIAEVUM_LOG_WARNING_V1 = 2,
-  TRIAEVUM_LOG_ERROR_V1 = 3,
+  SM3DL_LOG_DEBUG_V1 = 0,
+  SM3DL_LOG_INFO_V1 = 1,
+  SM3DL_LOG_WARNING_V1 = 2,
+  SM3DL_LOG_ERROR_V1 = 3,
 };
 
-typedef uint32_t TriAevumModuleStatusV1;
+typedef uint32_t Sm3dlModuleStatusV1;
 /* In C++ the status constants share the typedef's type so that
- * `cond ? TRIAEVUM_MODULE_X_V1 : status` has one type (GCC -Wextra otherwise
+ * `cond ? SM3DL_MODULE_X_V1 : status` has one type (GCC -Wextra otherwise
  * rejects mixing an anonymous enum with uint32_t). C keeps the plain enum;
  * values and ABI are unchanged. */
 #ifdef __cplusplus
-enum : TriAevumModuleStatusV1 {
+enum : Sm3dlModuleStatusV1 {
 #else
 enum {
 #endif
-  TRIAEVUM_MODULE_OK_V1 = 0,
-  TRIAEVUM_MODULE_INVALID_ARGUMENT_V1 = 1,
-  TRIAEVUM_MODULE_INCOMPATIBLE_ABI_V1 = 2,
-  TRIAEVUM_MODULE_HOST_ERROR_V1 = 3,
-  TRIAEVUM_MODULE_TITLE_ERROR_V1 = 4,
-  TRIAEVUM_MODULE_SERVICE_NOT_FOUND_V1 = 5,
-  TRIAEVUM_MODULE_OPERATION_NOT_SUPPORTED_V1 = 6,
-  TRIAEVUM_MODULE_MALFORMED_REQUEST_V1 = 7,
-  TRIAEVUM_MODULE_RESPONSE_TOO_SMALL_V1 = 8,
-  TRIAEVUM_MODULE_SERVICE_BUSY_V1 = 9,
+  SM3DL_MODULE_OK_V1 = 0,
+  SM3DL_MODULE_INVALID_ARGUMENT_V1 = 1,
+  SM3DL_MODULE_INCOMPATIBLE_ABI_V1 = 2,
+  SM3DL_MODULE_HOST_ERROR_V1 = 3,
+  SM3DL_MODULE_TITLE_ERROR_V1 = 4,
+  SM3DL_MODULE_SERVICE_NOT_FOUND_V1 = 5,
+  SM3DL_MODULE_OPERATION_NOT_SUPPORTED_V1 = 6,
+  SM3DL_MODULE_MALFORMED_REQUEST_V1 = 7,
+  SM3DL_MODULE_RESPONSE_TOO_SMALL_V1 = 8,
+  SM3DL_MODULE_SERVICE_BUSY_V1 = 9,
 };
 
-typedef struct TriAevumReadOnlyBytesV1 {
+typedef struct Sm3dlReadOnlyBytesV1 {
   const uint8_t *data;
   size_t size;
-} TriAevumReadOnlyBytesV1;
+} Sm3dlReadOnlyBytesV1;
 
-typedef struct TriAevumMutableBytesV1 {
+typedef struct Sm3dlMutableBytesV1 {
   uint8_t *data;
   size_t size;
-} TriAevumMutableBytesV1;
+} Sm3dlMutableBytesV1;
 
-typedef struct TriAevumFrameInputV1 {
+typedef struct Sm3dlFrameInputV1 {
   uint32_t struct_size;
   uint32_t flags;
   uint64_t presentation_time_ns;
   uint64_t simulation_step_ns;
-  TriAevumReadOnlyBytesV1 input_snapshot;
-} TriAevumFrameInputV1;
+  Sm3dlReadOnlyBytesV1 input_snapshot;
+} Sm3dlFrameInputV1;
 
-typedef uint32_t TriAevumGuestMemoryAccessV1;
+typedef uint32_t Sm3dlGuestMemoryAccessV1;
 enum {
-  TRIAEVUM_GUEST_MEMORY_READ_V1 = 1U << 0U,
-  TRIAEVUM_GUEST_MEMORY_WRITE_V1 = 1U << 1U,
+  SM3DL_GUEST_MEMORY_READ_V1 = 1U << 0U,
+  SM3DL_GUEST_MEMORY_WRITE_V1 = 1U << 1U,
 };
 
-typedef struct TriAevumGuestMemoryMapRequestV1 {
+typedef struct Sm3dlGuestMemoryMapRequestV1 {
   uint32_t struct_size;
-  TriAevumGuestMemoryAccessV1 access;
+  Sm3dlGuestMemoryAccessV1 access;
   uint32_t guest_address;
   uint32_t byte_count;
-} TriAevumGuestMemoryMapRequestV1;
+} Sm3dlGuestMemoryMapRequestV1;
 
-typedef struct TriAevumGuestMemoryViewV1 {
+typedef struct Sm3dlGuestMemoryViewV1 {
   uint32_t struct_size;
-  TriAevumGuestMemoryAccessV1 access;
+  Sm3dlGuestMemoryAccessV1 access;
   uint8_t *data;
   size_t size;
   uint64_t content_version;
   uint64_t token;
-} TriAevumGuestMemoryViewV1;
+} Sm3dlGuestMemoryViewV1;
 
-typedef uint32_t TriAevumGuestMemoryUnmapFlagsV1;
+typedef uint32_t Sm3dlGuestMemoryUnmapFlagsV1;
 enum {
-  TRIAEVUM_GUEST_MEMORY_UNMAP_WRITTEN_V1 = 1U << 0U,
+  SM3DL_GUEST_MEMORY_UNMAP_WRITTEN_V1 = 1U << 0U,
 };
 
-typedef void(TRIAEVUM_ABI_CALL *TriAevumLogFnV1)(void *host_context,
-                                                 TriAevumLogLevelV1 level,
+typedef void(SM3DL_ABI_CALL *Sm3dlLogFnV1)(void *host_context,
+                                                 Sm3dlLogLevelV1 level,
                                                  const char *message,
                                                  size_t message_size);
 
-typedef uint64_t(TRIAEVUM_ABI_CALL *TriAevumMonotonicTimeFnV1)(
+typedef uint64_t(SM3DL_ABI_CALL *Sm3dlMonotonicTimeFnV1)(
     void *host_context);
 
-typedef TriAevumModuleStatusV1(TRIAEVUM_ABI_CALL *TriAevumInvokeServiceFnV1)(
+typedef Sm3dlModuleStatusV1(SM3DL_ABI_CALL *Sm3dlInvokeServiceFnV1)(
     void *host_context, uint32_t service, uint32_t operation,
-    TriAevumReadOnlyBytesV1 request, TriAevumMutableBytesV1 response,
+    Sm3dlReadOnlyBytesV1 request, Sm3dlMutableBytesV1 response,
     size_t *response_size);
 
-typedef struct TriAevumHostApiV1 {
+typedef struct Sm3dlHostApiV1 {
   uint32_t struct_size;
   uint32_t abi_version;
   void *host_context;
-  TriAevumLogFnV1 log;
-  TriAevumMonotonicTimeFnV1 monotonic_time_ns;
-  TriAevumInvokeServiceFnV1 invoke_service;
-} TriAevumHostApiV1;
+  Sm3dlLogFnV1 log;
+  Sm3dlMonotonicTimeFnV1 monotonic_time_ns;
+  Sm3dlInvokeServiceFnV1 invoke_service;
+} Sm3dlHostApiV1;
 
-typedef TriAevumModuleStatusV1(TRIAEVUM_ABI_CALL *TriAevumInitializeFnV1)(
-    const TriAevumHostApiV1 *host, const char *private_content_index,
+typedef Sm3dlModuleStatusV1(SM3DL_ABI_CALL *Sm3dlInitializeFnV1)(
+    const Sm3dlHostApiV1 *host, const char *private_content_index,
     size_t private_content_index_size);
 
-typedef TriAevumModuleStatusV1(TRIAEVUM_ABI_CALL *TriAevumRunFrameFnV1)(
-    const TriAevumFrameInputV1 *input);
+typedef Sm3dlModuleStatusV1(SM3DL_ABI_CALL *Sm3dlRunFrameFnV1)(
+    const Sm3dlFrameInputV1 *input);
 
-typedef void(TRIAEVUM_ABI_CALL *TriAevumShutdownFnV1)(void);
+typedef void(SM3DL_ABI_CALL *Sm3dlShutdownFnV1)(void);
 
-typedef size_t(TRIAEVUM_ABI_CALL *TriAevumStateSizeFnV1)(void);
+typedef size_t(SM3DL_ABI_CALL *Sm3dlStateSizeFnV1)(void);
 
-typedef TriAevumModuleStatusV1(TRIAEVUM_ABI_CALL *TriAevumSaveStateFnV1)(
-    TriAevumMutableBytesV1 destination, size_t *written_size);
+typedef Sm3dlModuleStatusV1(SM3DL_ABI_CALL *Sm3dlSaveStateFnV1)(
+    Sm3dlMutableBytesV1 destination, size_t *written_size);
 
-typedef TriAevumModuleStatusV1(TRIAEVUM_ABI_CALL *TriAevumLoadStateFnV1)(
-    TriAevumReadOnlyBytesV1 source);
+typedef Sm3dlModuleStatusV1(SM3DL_ABI_CALL *Sm3dlLoadStateFnV1)(
+    Sm3dlReadOnlyBytesV1 source);
 
-typedef TriAevumModuleStatusV1(
-    TRIAEVUM_ABI_CALL *TriAevumMapGuestMemoryFnV1)(
-    const TriAevumGuestMemoryMapRequestV1 *request,
-    TriAevumGuestMemoryViewV1 *view);
+typedef Sm3dlModuleStatusV1(
+    SM3DL_ABI_CALL *Sm3dlMapGuestMemoryFnV1)(
+    const Sm3dlGuestMemoryMapRequestV1 *request,
+    Sm3dlGuestMemoryViewV1 *view);
 
-typedef TriAevumModuleStatusV1(
-    TRIAEVUM_ABI_CALL *TriAevumUnmapGuestMemoryFnV1)(uint64_t token,
+typedef Sm3dlModuleStatusV1(
+    SM3DL_ABI_CALL *Sm3dlUnmapGuestMemoryFnV1)(uint64_t token,
                                                      uint32_t flags);
 
-typedef struct TriAevumModuleApiV1 {
+typedef struct Sm3dlModuleApiV1 {
   uint32_t struct_size;
   uint32_t abi_version;
   uint8_t module_identity_sha256[32];
-  TriAevumInitializeFnV1 initialize;
-  TriAevumRunFrameFnV1 run_frame;
-  TriAevumShutdownFnV1 shutdown;
-  TriAevumStateSizeFnV1 state_size;
-  TriAevumSaveStateFnV1 save_state;
-  TriAevumLoadStateFnV1 load_state;
-  TriAevumMapGuestMemoryFnV1 map_guest_memory;
-  TriAevumUnmapGuestMemoryFnV1 unmap_guest_memory;
-} TriAevumModuleApiV1;
+  Sm3dlInitializeFnV1 initialize;
+  Sm3dlRunFrameFnV1 run_frame;
+  Sm3dlShutdownFnV1 shutdown;
+  Sm3dlStateSizeFnV1 state_size;
+  Sm3dlSaveStateFnV1 save_state;
+  Sm3dlLoadStateFnV1 load_state;
+  Sm3dlMapGuestMemoryFnV1 map_guest_memory;
+  Sm3dlUnmapGuestMemoryFnV1 unmap_guest_memory;
+} Sm3dlModuleApiV1;
 
-typedef const TriAevumModuleApiV1 *(
-    TRIAEVUM_ABI_CALL *TriAevumQueryModuleApiV1)(uint32_t query_abi,
+typedef const Sm3dlModuleApiV1 *(
+    SM3DL_ABI_CALL *Sm3dlQueryModuleApiV1)(uint32_t query_abi,
                                                  uint32_t runtime_abi);
 
-#define TRIAEVUM_MODULE_QUERY_SYMBOL_V1 "TriAevumQueryModuleV1"
+#define SM3DL_MODULE_QUERY_SYMBOL_V1 "Sm3dlQueryModuleV1"
 
 #ifdef __cplusplus
 }

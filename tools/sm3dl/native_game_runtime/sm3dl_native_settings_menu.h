@@ -15,8 +15,8 @@
 //
 // This header has no file, input or graphics calls: the window code feeds
 // it the buttons and carries out the changes it returns
-// (oot3d_native_settings_menu_runtime.cpp), so it has a unit test
-// (oot3d_native_settings_menu_tests.cpp).
+// (sm3dl_native_settings_menu_runtime.cpp), so it has a unit test
+// (sm3dl_native_settings_menu_tests.cpp).
 
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame::SettingsMenu {
+namespace Sm3dlNativeGame::SettingsMenu {
 
 enum class Applies : uint8_t { Now, NextStart };
 
@@ -231,4 +231,4 @@ class Menu {
     int mMoveRepeats = 0;
 };
 
-} // namespace Oot3dNativeGame::SettingsMenu
+} // namespace Sm3dlNativeGame::SettingsMenu

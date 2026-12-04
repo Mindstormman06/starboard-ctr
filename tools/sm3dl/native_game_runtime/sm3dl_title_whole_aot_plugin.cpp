@@ -1,52 +1,52 @@
-#include "triaevum_title_aot_abi.h"
-#include "triaevum_title_whole_aot_abi.h"
+#include "sm3dl_title_aot_abi.h"
+#include "sm3dl_title_whole_aot_abi.h"
 
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_whole_aot_generated.h"
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_whole_aot_generated.h"
 
 #if defined(_WIN32)
-#define TRIAEVUM_TITLE_AOT_EXPORT __declspec(dllexport)
+#define SM3DL_TITLE_AOT_EXPORT __declspec(dllexport)
 #else
-#define TRIAEVUM_TITLE_AOT_EXPORT __attribute__((visibility("default")))
+#define SM3DL_TITLE_AOT_EXPORT __attribute__((visibility("default")))
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
 bool PluginExecutionActive() noexcept {
-  return Oot3dWholeAotExecutionActive();
+  return Sm3dlWholeAotExecutionActive();
 }
 
 void PluginObservableExit(
-    uint32_t pc, const oot3d::recomp::a32::GuestState *state) {
+    uint32_t pc, const sm3dl::recomp::a32::GuestState *state) {
   if (state == nullptr) {
-    Oot3dWholeAotExitAt(pc);
+    Sm3dlWholeAotExitAt(pc);
   }
-  Oot3dWholeAotExitAt(pc, *state);
+  Sm3dlWholeAotExitAt(pc, *state);
 }
 
 } // namespace
 
-extern "C" TRIAEVUM_TITLE_AOT_EXPORT const Oot3dDirectAotProgramV1 *
-triaevum_title_aot_query(uint32_t) noexcept {
+extern "C" SM3DL_TITLE_AOT_EXPORT const Sm3dlDirectAotProgramV1 *
+sm3dl_title_aot_query(uint32_t) noexcept {
   return nullptr;
 }
 
-extern "C" TRIAEVUM_TITLE_AOT_EXPORT const Oot3dWholeAotProgramV2 *
-triaevum_title_whole_aot_query(uint32_t requestedAbi) noexcept {
-  if (requestedAbi != kOot3dWholeAotPluginAbiV2) {
+extern "C" SM3DL_TITLE_AOT_EXPORT const Sm3dlWholeAotProgramV2 *
+sm3dl_title_whole_aot_query(uint32_t requestedAbi) noexcept {
+  if (requestedAbi != kSm3dlWholeAotPluginAbiV2) {
     return nullptr;
   }
-  static const Oot3dWholeAotProgramV2 program = [] {
-    const auto entries = Oot3dWholeAotEntryPoints();
-    return Oot3dWholeAotProgramV2{
-        kOot3dWholeAotPluginAbiV2, sizeof(Oot3dWholeAotProgramV2),
-        entries.data(), entries.size(), ExecuteOot3dWholeAotFunction,
+  static const Sm3dlWholeAotProgramV2 program = [] {
+    const auto entries = Sm3dlWholeAotEntryPoints();
+    return Sm3dlWholeAotProgramV2{
+        kSm3dlWholeAotPluginAbiV2, sizeof(Sm3dlWholeAotProgramV2),
+        entries.data(), entries.size(), ExecuteSm3dlWholeAotFunction,
         PluginExecutionActive, PluginObservableExit,
         NativeA32Memory::WriteObservationAbiVersion()};
   }();
   return &program;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

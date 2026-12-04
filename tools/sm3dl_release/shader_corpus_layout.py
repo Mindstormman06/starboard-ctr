@@ -41,7 +41,7 @@ def read_pipeline_manifest(source: Path, schema: int):
     data = load_json_object(source)
     pipelines = data.get('pipelines')
     if (set(data) != {'format', 'schema_version', 'descriptor_schema_version', 'pipeline_count', 'pipelines'}
-            or data.get('format') != 'oot3d_pica_pipeline_manifest_v2'
+            or data.get('format') != 'sm3dl_pica_pipeline_manifest_v2'
             or data.get('schema_version') != 2
             or data.get('descriptor_schema_version') != schema
             or not isinstance(pipelines, list) or not pipelines
@@ -111,7 +111,7 @@ def bind_shader_corpus(catalog: dict, pack: Path, manifests: list[Path],
         pipeline_records.append(add(source, f'forge/shader-corpus/pipelines-{index}.json',
                                     'portable_pipeline_recipes'))
     suffix = '.exe' if platform == WINDOWS else ''
-    tool = add(helper, 'forge/oot3d_native_nri_pipeline_prepare' + suffix,
+    tool = add(helper, 'forge/sm3dl_native_nri_pipeline_prepare' + suffix,
                'shader_preparation_tool')
     libraries = [add(path, 'forge/' + path.name, 'forge_runtime_module') for path in dependencies]
     result = copy.deepcopy(catalog)

@@ -62,7 +62,7 @@ add_test(NAME ambient_occlusion_guide_tests COMMAND ambient_occlusion_guide_test
 
 add_executable(vulkan_present_dispatch_tests
     vulkan_present_dispatch_tests.cpp
-    ../src/fast/oot3d/vulkan_adapter_policy.cpp)
+    ../src/fast/sm3dl/vulkan_adapter_policy.cpp)
 target_compile_features(vulkan_present_dispatch_tests PRIVATE cxx_std_20)
 target_include_directories(vulkan_present_dispatch_tests PRIVATE ../include)
 add_test(NAME vulkan_present_dispatch_tests COMMAND vulkan_present_dispatch_tests)
@@ -144,17 +144,17 @@ add_executable(mouse_capture_policy_tests mouse_capture_policy_tests.cpp)
 add_test(NAME mouse_capture_policy_tests COMMAND mouse_capture_policy_tests)
 if(TARGET NRI)
     add_executable(nri_stage_scope_tests nri_stage_scope_tests.cpp)
-    target_compile_definitions(nri_stage_scope_tests PRIVATE ENABLE_OOT3D_NRI)
+    target_compile_definitions(nri_stage_scope_tests PRIVATE ENABLE_SM3DL_NRI)
     target_include_directories(nri_stage_scope_tests PRIVATE ../include)
     target_link_libraries(nri_stage_scope_tests PRIVATE NRI)
     add_test(NAME nri_stage_scope_tests COMMAND nri_stage_scope_tests)
 endif()
 
-add_executable(oot3d_vulkan_diagnostics_tests
-    oot3d_vulkan_diagnostics_tests.cpp
-    ../src/fast/backends/oot3d_vulkan_diagnostics.cpp
-    ../src/fast/oot3d/effect_geometry_provider_plan.cpp
-    ../src/fast/oot3d/effect_graph.cpp
+add_executable(sm3dl_vulkan_diagnostics_tests
+    sm3dl_vulkan_diagnostics_tests.cpp
+    ../src/fast/backends/sm3dl_vulkan_diagnostics.cpp
+    ../src/fast/sm3dl/effect_geometry_provider_plan.cpp
+    ../src/fast/sm3dl/effect_graph.cpp
 )
 if(NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json REQUIRED)
@@ -165,21 +165,21 @@ endif()
 if(NOT TARGET ZLIB::ZLIB)
     find_package(ZLIB REQUIRED)
 endif()
-set_property(TARGET oot3d_vulkan_diagnostics_tests PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_vulkan_diagnostics_tests PRIVATE
+set_property(TARGET sm3dl_vulkan_diagnostics_tests PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_vulkan_diagnostics_tests PRIVATE
     ../include
 )
-target_link_libraries(oot3d_vulkan_diagnostics_tests PRIVATE
+target_link_libraries(sm3dl_vulkan_diagnostics_tests PRIVATE
     gtest_main
     nlohmann_json::nlohmann_json
     ThreeDsRecomp::RendererExtensionCore
     ThreeDsRecomp::Renderer3dsPicaCore
 )
 if(MSVC)
-    target_compile_definitions(oot3d_vulkan_diagnostics_tests PRIVATE NOMINMAX)
-    target_compile_options(oot3d_vulkan_diagnostics_tests PRIVATE /utf-8)
+    target_compile_definitions(sm3dl_vulkan_diagnostics_tests PRIVATE NOMINMAX)
+    target_compile_options(sm3dl_vulkan_diagnostics_tests PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_vulkan_diagnostics_tests DISCOVERY_TIMEOUT 30)
+gtest_discover_tests(sm3dl_vulkan_diagnostics_tests DISCOVERY_TIMEOUT 30)
 
 add_executable(renderer3ds_point_shadow_map_tests
     renderer3ds_point_shadow_map_tests.cpp
@@ -194,119 +194,119 @@ if(MSVC)
 endif()
 gtest_discover_tests(renderer3ds_point_shadow_map_tests DISCOVERY_TIMEOUT 30)
 
-add_executable(oot3d_pica_scene_frame_tests
-    oot3d_pica_scene_frame_tests.cpp
-    ../src/fast/oot3d/directional_shadows.cpp
+add_executable(sm3dl_pica_scene_frame_tests
+    sm3dl_pica_scene_frame_tests.cpp
+    ../src/fast/sm3dl/directional_shadows.cpp
     ../src/fast/renderer3ds/virtual_shadow_map.cpp
-    ../src/fast/oot3d/native_scene_view.cpp
-    ../src/fast/oot3d/pica_directional_shadow_semantics.cpp
-    ../src/fast/oot3d/pica_scene_frame.cpp
-    ../src/fast/oot3d/pica_scene_publication_adapter.cpp
-    ../src/fast/oot3d/pica_scene_semantics.cpp
+    ../src/fast/sm3dl/native_scene_view.cpp
+    ../src/fast/sm3dl/pica_directional_shadow_semantics.cpp
+    ../src/fast/sm3dl/pica_scene_frame.cpp
+    ../src/fast/sm3dl/pica_scene_publication_adapter.cpp
+    ../src/fast/sm3dl/pica_scene_semantics.cpp
 )
-set_property(TARGET oot3d_pica_scene_frame_tests PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_pica_scene_frame_tests PRIVATE ../include)
-target_link_libraries(oot3d_pica_scene_frame_tests PRIVATE
+set_property(TARGET sm3dl_pica_scene_frame_tests PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_pica_scene_frame_tests PRIVATE ../include)
+target_link_libraries(sm3dl_pica_scene_frame_tests PRIVATE
     gtest_main
-    # The frame-evidence test calls the OOT3D renderer hash, which the runtime
-    # library compiles from fast/oot3d/*.cpp; without it the target cannot link.
+    # The frame-evidence test calls the SM3DL renderer hash, which the runtime
+    # library compiles from fast/sm3dl/*.cpp; without it the target cannot link.
     ThreeDsRecomp::Runtime
     ThreeDsRecomp::RendererExtensionCore
     ThreeDsRecomp::Renderer3dsPicaCore)
 if(MSVC)
-    target_compile_definitions(oot3d_pica_scene_frame_tests PRIVATE NOMINMAX)
-    target_compile_options(oot3d_pica_scene_frame_tests PRIVATE /utf-8)
+    target_compile_definitions(sm3dl_pica_scene_frame_tests PRIVATE NOMINMAX)
+    target_compile_options(sm3dl_pica_scene_frame_tests PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_pica_scene_frame_tests DISCOVERY_TIMEOUT 30)
+gtest_discover_tests(sm3dl_pica_scene_frame_tests DISCOVERY_TIMEOUT 30)
 
-add_executable(oot3d_pica_shader_pipeline_cache_tests
-    oot3d_pica_shader_pipeline_cache_tests.cpp
-    ../src/fast/oot3d/directional_shadows.cpp
+add_executable(sm3dl_pica_shader_pipeline_cache_tests
+    sm3dl_pica_shader_pipeline_cache_tests.cpp
+    ../src/fast/sm3dl/directional_shadows.cpp
     ../src/fast/renderer3ds/virtual_shadow_map.cpp
-    ../src/fast/oot3d/pica_ambient_occlusion_guide.cpp
-    ../src/fast/oot3d/pica_directional_shadow_caster.cpp
+    ../src/fast/sm3dl/pica_ambient_occlusion_guide.cpp
+    ../src/fast/sm3dl/pica_directional_shadow_caster.cpp
     ../src/fast/renderer3ds/pica_nri_shader_contract.cpp
-    ../src/fast/oot3d/pica_directional_shadow_lighting.cpp
-    ../src/fast/oot3d/pica_directional_shadow_semantics.cpp
-    ../src/fast/oot3d/pica_reactive_mask.cpp
-    ../src/fast/oot3d/pica_reflection_material.cpp
-    ../src/fast/oot3d/pica_rigid_motion.cpp
+    ../src/fast/sm3dl/pica_directional_shadow_lighting.cpp
+    ../src/fast/sm3dl/pica_directional_shadow_semantics.cpp
+    ../src/fast/sm3dl/pica_reactive_mask.cpp
+    ../src/fast/sm3dl/pica_reflection_material.cpp
+    ../src/fast/sm3dl/pica_rigid_motion.cpp
     ../src/fast/renderer3ds/pica_vertex_surface.cpp
     ../src/fast/renderer3ds/pica_surface_lighting.cpp
     ../src/fast/renderer3ds/point_shadow_map.cpp
     ../src/fast/renderer3ds/pica_pbr_shading.cpp
     ../src/fast/renderer3ds/pica_pbr_seam_shader.cpp
-    ../src/fast/oot3d/pica_scene_domain_guide.cpp
-    ../src/fast/oot3d/pica_shader_instrumentation.cpp
-    ../src/fast/oot3d/pica_shader_pipeline_cache.cpp
-    ../src/fast/oot3d/pica_toon_shader.cpp
-    ../src/fast/oot3d/pica_uber_effect_program.cpp
+    ../src/fast/sm3dl/pica_scene_domain_guide.cpp
+    ../src/fast/sm3dl/pica_shader_instrumentation.cpp
+    ../src/fast/sm3dl/pica_shader_pipeline_cache.cpp
+    ../src/fast/sm3dl/pica_toon_shader.cpp
+    ../src/fast/sm3dl/pica_uber_effect_program.cpp
 )
-set_property(TARGET oot3d_pica_shader_pipeline_cache_tests
+set_property(TARGET sm3dl_pica_shader_pipeline_cache_tests
     PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_pica_shader_pipeline_cache_tests
+target_include_directories(sm3dl_pica_shader_pipeline_cache_tests
     PRIVATE ../include)
-target_link_libraries(oot3d_pica_shader_pipeline_cache_tests
+target_link_libraries(sm3dl_pica_shader_pipeline_cache_tests
     PRIVATE gtest_main)
 if(TARGET three_ds_recomp_shaderc)
-    target_link_libraries(oot3d_pica_shader_pipeline_cache_tests
+    target_link_libraries(sm3dl_pica_shader_pipeline_cache_tests
         PRIVATE three_ds_recomp_shaderc)
-    target_compile_definitions(oot3d_pica_shader_pipeline_cache_tests
-        PRIVATE OOT3D_PIPELINE_CACHE_HAS_SHADERC=1)
+    target_compile_definitions(sm3dl_pica_shader_pipeline_cache_tests
+        PRIVATE SM3DL_PIPELINE_CACHE_HAS_SHADERC=1)
 endif()
 if(MSVC)
-    target_compile_definitions(oot3d_pica_shader_pipeline_cache_tests
+    target_compile_definitions(sm3dl_pica_shader_pipeline_cache_tests
         PRIVATE NOMINMAX)
-    target_compile_options(oot3d_pica_shader_pipeline_cache_tests
+    target_compile_options(sm3dl_pica_shader_pipeline_cache_tests
         PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_pica_shader_pipeline_cache_tests
+gtest_discover_tests(sm3dl_pica_shader_pipeline_cache_tests
     DISCOVERY_TIMEOUT 30)
 
 # Exercise all three source generators without a GPU. Optional argv[1]
 # exports shaders for offline glslang validation.
-get_target_property(_pica_motion_sources oot3d_pica_shader_pipeline_cache_tests SOURCES)
-list(REMOVE_ITEM _pica_motion_sources oot3d_pica_shader_pipeline_cache_tests.cpp)
+get_target_property(_pica_motion_sources sm3dl_pica_shader_pipeline_cache_tests SOURCES)
+list(REMOVE_ITEM _pica_motion_sources sm3dl_pica_shader_pipeline_cache_tests.cpp)
 add_executable(pica_motion_provenance_tests pica_motion_provenance_tests.cpp
-    ${_pica_motion_sources} ../src/fast/oot3d/motion_vectors.cpp)
+    ${_pica_motion_sources} ../src/fast/sm3dl/motion_vectors.cpp)
 target_compile_features(pica_motion_provenance_tests PRIVATE cxx_std_20)
 target_include_directories(pica_motion_provenance_tests PRIVATE ../include)
 add_test(NAME pica_motion_provenance_tests COMMAND pica_motion_provenance_tests)
 unset(_pica_motion_sources)
 
-add_executable(oot3d_pica_pipeline_manifest_tests
-    oot3d_pica_pipeline_manifest_tests.cpp
-    ../src/fast/oot3d/pica_aot_shader_pack.cpp
-    ../src/fast/oot3d/pica_pipeline_manifest.cpp)
-set_property(TARGET oot3d_pica_pipeline_manifest_tests PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_pica_pipeline_manifest_tests PRIVATE ../include)
-target_link_libraries(oot3d_pica_pipeline_manifest_tests PRIVATE
+add_executable(sm3dl_pica_pipeline_manifest_tests
+    sm3dl_pica_pipeline_manifest_tests.cpp
+    ../src/fast/sm3dl/pica_aot_shader_pack.cpp
+    ../src/fast/sm3dl/pica_pipeline_manifest.cpp)
+set_property(TARGET sm3dl_pica_pipeline_manifest_tests PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_pica_pipeline_manifest_tests PRIVATE ../include)
+target_link_libraries(sm3dl_pica_pipeline_manifest_tests PRIVATE
     gtest_main
     nlohmann_json::nlohmann_json)
 if(MSVC)
-    target_compile_definitions(oot3d_pica_pipeline_manifest_tests PRIVATE NOMINMAX)
-    target_compile_options(oot3d_pica_pipeline_manifest_tests PRIVATE /utf-8)
+    target_compile_definitions(sm3dl_pica_pipeline_manifest_tests PRIVATE NOMINMAX)
+    target_compile_options(sm3dl_pica_pipeline_manifest_tests PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_pica_pipeline_manifest_tests
+gtest_discover_tests(sm3dl_pica_pipeline_manifest_tests
     DISCOVERY_TIMEOUT 30)
 
-add_executable(oot3d_pica_grass_texture_coordinates_tests
-    oot3d_pica_grass_texture_coordinates_tests.cpp
-    ../src/fast/oot3d/pica_grass_texture_coordinates.cpp
+add_executable(sm3dl_pica_grass_texture_coordinates_tests
+    sm3dl_pica_grass_texture_coordinates_tests.cpp
+    ../src/fast/sm3dl/pica_grass_texture_coordinates.cpp
 )
-set_property(TARGET oot3d_pica_grass_texture_coordinates_tests
+set_property(TARGET sm3dl_pica_grass_texture_coordinates_tests
     PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_pica_grass_texture_coordinates_tests
+target_include_directories(sm3dl_pica_grass_texture_coordinates_tests
     PRIVATE ../include)
-target_link_libraries(oot3d_pica_grass_texture_coordinates_tests
+target_link_libraries(sm3dl_pica_grass_texture_coordinates_tests
     PRIVATE gtest_main)
 if(MSVC)
-    target_compile_definitions(oot3d_pica_grass_texture_coordinates_tests
+    target_compile_definitions(sm3dl_pica_grass_texture_coordinates_tests
         PRIVATE NOMINMAX)
-    target_compile_options(oot3d_pica_grass_texture_coordinates_tests
+    target_compile_options(sm3dl_pica_grass_texture_coordinates_tests
         PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_pica_grass_texture_coordinates_tests
+gtest_discover_tests(sm3dl_pica_grass_texture_coordinates_tests
     DISCOVERY_TIMEOUT 30)
 
 add_executable(renderer_extension_schedule_tests
@@ -501,36 +501,36 @@ if(MSVC)
         PRIVATE /utf-8)
 endif()
 
-add_executable(oot3d_effect_graph_tests
-    oot3d_effect_graph_tests.cpp
-    ../src/fast/oot3d/effect_geometry_provider_plan.cpp
-    ../src/fast/oot3d/effect_graph.cpp
-    ../src/fast/oot3d/effect_graph_pass_barriers.cpp
-    ../src/fast/oot3d/effect_graph_physical_plan.cpp
-    ../src/fast/oot3d/effect_transient_configuration_cache.cpp
-    ../src/fast/oot3d/hiz_depth_pyramid.cpp
-    ../src/fast/oot3d/display_effect_plan.cpp
-    ../src/fast/oot3d/display_effect_resources.cpp
-    ../src/fast/oot3d/pica_extension_schedule.cpp
-    ../src/fast/oot3d/pica_guide_sampling_barriers.cpp
-    ../src/fast/oot3d/upscaler_contract.cpp
+add_executable(sm3dl_effect_graph_tests
+    sm3dl_effect_graph_tests.cpp
+    ../src/fast/sm3dl/effect_geometry_provider_plan.cpp
+    ../src/fast/sm3dl/effect_graph.cpp
+    ../src/fast/sm3dl/effect_graph_pass_barriers.cpp
+    ../src/fast/sm3dl/effect_graph_physical_plan.cpp
+    ../src/fast/sm3dl/effect_transient_configuration_cache.cpp
+    ../src/fast/sm3dl/hiz_depth_pyramid.cpp
+    ../src/fast/sm3dl/display_effect_plan.cpp
+    ../src/fast/sm3dl/display_effect_resources.cpp
+    ../src/fast/sm3dl/pica_extension_schedule.cpp
+    ../src/fast/sm3dl/pica_guide_sampling_barriers.cpp
+    ../src/fast/sm3dl/upscaler_contract.cpp
 )
-set_property(TARGET oot3d_effect_graph_tests PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_effect_graph_tests PRIVATE ../include)
-target_link_libraries(oot3d_effect_graph_tests PRIVATE
+set_property(TARGET sm3dl_effect_graph_tests PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_effect_graph_tests PRIVATE ../include)
+target_link_libraries(sm3dl_effect_graph_tests PRIVATE
     gtest_main
     Vulkan::Vulkan
     ThreeDsRecomp::RendererExtensionCore
     ThreeDsRecomp::Renderer3dsPicaCore
 )
 if(MSVC)
-    target_compile_definitions(oot3d_effect_graph_tests PRIVATE NOMINMAX)
-    target_compile_options(oot3d_effect_graph_tests PRIVATE /utf-8)
+    target_compile_definitions(sm3dl_effect_graph_tests PRIVATE NOMINMAX)
+    target_compile_options(sm3dl_effect_graph_tests PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_effect_graph_tests DISCOVERY_TIMEOUT 30)
+gtest_discover_tests(sm3dl_effect_graph_tests DISCOVERY_TIMEOUT 30)
 
 # Diffuse GI reference integrator (M1) and screen-space gathering with sector
-# masks (M2), with the [B2] reintegration tests, docs/TRIAEVUM_SCREEN_SPACE_GI.md:
+# masks (M2), with the [B2] reintegration tests, docs/SM3DL_SCREEN_SPACE_GI.md:
 # title-neutral, no Vulkan, not yet part of any runtime library.
 add_executable(renderer_diffuse_gi_reference_tests
     renderer_diffuse_gi_reference_tests.cpp
@@ -550,7 +550,7 @@ endif()
 gtest_discover_tests(renderer_diffuse_gi_reference_tests DISCOVERY_TIMEOUT 30)
 
 # Diffuse GI temporal accumulation and a-trous filter (M3, T11-T16 and the
-# [B2]-derived requirements), docs/TRIAEVUM_SCREEN_SPACE_GI.md.
+# [B2]-derived requirements), docs/SM3DL_SCREEN_SPACE_GI.md.
 add_executable(renderer_diffuse_gi_temporal_tests
     renderer_diffuse_gi_temporal_tests.cpp
     ../src/fast/renderer/diffuse_gi_reference.cpp
@@ -570,7 +570,7 @@ gtest_discover_tests(renderer_diffuse_gi_temporal_tests DISCOVERY_TIMEOUT 30)
 
 # Diffuse GI optimizations (M4: depth hierarchy, radiance cache and SH
 # backend, metric radial distribution, guiding, blue noise; T10),
-# docs/TRIAEVUM_SCREEN_SPACE_GI.md.
+# docs/SM3DL_SCREEN_SPACE_GI.md.
 add_executable(renderer_diffuse_gi_m4_tests
     renderer_diffuse_gi_m4_tests.cpp
     ../src/fast/renderer/diffuse_gi_reference.cpp
@@ -592,7 +592,7 @@ endif()
 gtest_discover_tests(renderer_diffuse_gi_m4_tests DISCOVERY_TIMEOUT 60)
 
 # Diffuse GI smooth-shaded receivers (M8: shading-normal lobe, own smooth
-# surface, continuity across low-poly facets), docs/TRIAEVUM_SCREEN_SPACE_GI.md.
+# surface, continuity across low-poly facets), docs/SM3DL_SCREEN_SPACE_GI.md.
 add_executable(renderer_diffuse_gi_m8_tests
     renderer_diffuse_gi_m8_tests.cpp
     ../src/fast/renderer/diffuse_gi_reference.cpp
@@ -615,7 +615,7 @@ gtest_discover_tests(renderer_diffuse_gi_m8_tests DISCOVERY_TIMEOUT 60)
 
 # Diffuse GI runtime pass, CPU half (M5 Stage A: settings, reset rules,
 # resources, parameter blocks, frame plan, output twin),
-# docs/TRIAEVUM_SCREEN_SPACE_GI.md. The Vulkan half is tested by
+# docs/SM3DL_SCREEN_SPACE_GI.md. The Vulkan half is tested by
 # tools/renderer/tev_program/diffuse_gi_pass_gpu_tests.cpp.
 add_executable(renderer_diffuse_gi_pass_tests
     renderer_diffuse_gi_pass_tests.cpp
@@ -642,14 +642,14 @@ if(MSVC)
 endif()
 gtest_discover_tests(renderer_diffuse_gi_pass_tests DISCOVERY_TIMEOUT 30)
 
-# Screen-space diffuse GI, M5 Stage B (docs/TRIAEVUM_SCREEN_SPACE_GI.md): the
-# OOT3D settings mapping, the VRAM budget of the default work scale and the
+# Screen-space diffuse GI, M5 Stage B (docs/SM3DL_SCREEN_SPACE_GI.md): the
+# SM3DL settings mapping, the VRAM budget of the default work scale and the
 # adapter's guide decoding, camera and previous-view transform (no Vulkan).
-add_executable(oot3d_screen_space_gi_tests
-    oot3d_screen_space_gi_tests.cpp
-    ../src/fast/oot3d/diffuse_gi_adapter.cpp
-    ../src/fast/oot3d/diffuse_gi_adapter_shader.cpp
-    ../src/fast/oot3d/screen_space_gi_provider.cpp
+add_executable(sm3dl_screen_space_gi_tests
+    sm3dl_screen_space_gi_tests.cpp
+    ../src/fast/sm3dl/diffuse_gi_adapter.cpp
+    ../src/fast/sm3dl/diffuse_gi_adapter_shader.cpp
+    ../src/fast/sm3dl/screen_space_gi_provider.cpp
     ../src/fast/renderer/diffuse_gi_reference.cpp
     ../src/fast/renderer/diffuse_gi_gather.cpp
     ../src/fast/renderer/diffuse_gi_temporal.cpp
@@ -662,34 +662,34 @@ add_executable(oot3d_screen_space_gi_tests
     ../src/fast/renderer/diffuse_gi_pass_shader.cpp
     ../src/fast/renderer/diffuse_gi_pass_plan.cpp
 )
-set_property(TARGET oot3d_screen_space_gi_tests PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_screen_space_gi_tests PRIVATE ../include)
-target_link_libraries(oot3d_screen_space_gi_tests PRIVATE gtest_main)
+set_property(TARGET sm3dl_screen_space_gi_tests PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_screen_space_gi_tests PRIVATE ../include)
+target_link_libraries(sm3dl_screen_space_gi_tests PRIVATE gtest_main)
 if(MSVC)
-    target_compile_definitions(oot3d_screen_space_gi_tests PRIVATE NOMINMAX)
-    target_compile_options(oot3d_screen_space_gi_tests PRIVATE /utf-8)
+    target_compile_definitions(sm3dl_screen_space_gi_tests PRIVATE NOMINMAX)
+    target_compile_options(sm3dl_screen_space_gi_tests PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_screen_space_gi_tests DISCOVERY_TIMEOUT 30)
+gtest_discover_tests(sm3dl_screen_space_gi_tests DISCOVERY_TIMEOUT 30)
 
 # Precompiled SPIR-V packs: format, malformed packs and every embedded family.
 include(../cmake/spirv_pack.cmake)
 add_executable(renderer_spirv_pack_tests renderer_spirv_pack_tests.cpp)
-foreach(_pack renderer/builtin_pass renderer3ds/pica_native_fragment oot3d/pica_temporal_fragment
-              oot3d/pica_toon_fragment oot3d/pica_uber_fragment oot3d/pica_caster_fragment)
-    triaevum_add_spirv_pack(renderer_spirv_pack_tests ../src/fast/${_pack}_binaries.cpp ../src/fast/${_pack}.spvpack)
+foreach(_pack renderer/builtin_pass renderer3ds/pica_native_fragment sm3dl/pica_temporal_fragment
+              sm3dl/pica_toon_fragment sm3dl/pica_uber_fragment sm3dl/pica_caster_fragment)
+    sm3dl_add_spirv_pack(renderer_spirv_pack_tests ../src/fast/${_pack}_binaries.cpp ../src/fast/${_pack}.spvpack)
 endforeach()
 # The iMMERSE module's pack, when the module is built (src/fast/immerse/LICENSE.md).
 if(THREE_DS_RECOMP_ENABLE_IMMERSE)
-    triaevum_add_spirv_pack(renderer_spirv_pack_tests ../src/fast/immerse/mxao_pass_binaries.cpp
+    sm3dl_add_spirv_pack(renderer_spirv_pack_tests ../src/fast/immerse/mxao_pass_binaries.cpp
         ../src/fast/immerse/mxao_pass.spvpack)
     target_include_directories(renderer_spirv_pack_tests PRIVATE ../src)
-    target_compile_definitions(renderer_spirv_pack_tests PRIVATE ENABLE_OOT3D_IMMERSE)
+    target_compile_definitions(renderer_spirv_pack_tests PRIVATE ENABLE_SM3DL_IMMERSE)
 endif()
-triaevum_add_spirv_pack(renderer_spirv_pack_tests
-    ../../../tools/oot3d/native_pica_frontend/oot3d_native_vertex_binaries.cpp
-    ../../../tools/oot3d/native_pica_frontend/oot3d_native_vertex.spvpack)
+sm3dl_add_spirv_pack(renderer_spirv_pack_tests
+    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp
+    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex.spvpack)
 set_property(TARGET renderer_spirv_pack_tests PROPERTY CXX_STANDARD 20)
-target_include_directories(renderer_spirv_pack_tests PRIVATE ../include ../../../tools/oot3d/native_pica_frontend)
+target_include_directories(renderer_spirv_pack_tests PRIVATE ../include ../../../tools/sm3dl/native_pica_frontend)
 # The startup program parts (pica_startup_programs.h) are checked against the
 # embedded families: Vulkan types only, no device.
 target_compile_definitions(renderer_spirv_pack_tests PRIVATE ENABLE_RENDERER3DS_VULKAN)
@@ -700,101 +700,101 @@ if(MSVC)
 endif()
 gtest_discover_tests(renderer_spirv_pack_tests DISCOVERY_TIMEOUT 30)
 
-add_executable(oot3d_grass_midrange_clusters_tests oot3d_grass_midrange_clusters_tests.cpp
-    ../src/fast/oot3d/grass_visibility.cpp)
-target_include_directories(oot3d_grass_midrange_clusters_tests PRIVATE ../include)
-target_compile_features(oot3d_grass_midrange_clusters_tests PRIVATE cxx_std_20)
-add_test(NAME oot3d_grass_midrange_clusters_tests COMMAND oot3d_grass_midrange_clusters_tests)
+add_executable(sm3dl_grass_midrange_clusters_tests sm3dl_grass_midrange_clusters_tests.cpp
+    ../src/fast/sm3dl/grass_visibility.cpp)
+target_include_directories(sm3dl_grass_midrange_clusters_tests PRIVATE ../include)
+target_compile_features(sm3dl_grass_midrange_clusters_tests PRIVATE cxx_std_20)
+add_test(NAME sm3dl_grass_midrange_clusters_tests COMMAND sm3dl_grass_midrange_clusters_tests)
 
-add_executable(oot3d_graphics_foundation_tests
-    oot3d_graphics_foundation_tests.cpp
-    oot3d_azahar_texture_pack_tests.cpp
-    oot3d_graphics_settings_persistence_tests.cpp
-    oot3d_graphics_settings_runtime_tests.cpp
-    oot3d_grass_overlay_mask_tests.cpp
-    oot3d_grass_async_placement_builder_tests.cpp
-    oot3d_grass_draw_memo_tests.cpp
-    oot3d_grass_geometry_registry_tests.cpp
-    oot3d_grass_world_placement_cache_tests.cpp
-    oot3d_pica_display_transfer_tests.cpp
-    oot3d_pica_geometry_registry_tests.cpp
-    oot3d_pica_texture_decode_tests.cpp
-    oot3d_texture_assignment_tests.cpp
+add_executable(sm3dl_graphics_foundation_tests
+    sm3dl_graphics_foundation_tests.cpp
+    sm3dl_azahar_texture_pack_tests.cpp
+    sm3dl_graphics_settings_persistence_tests.cpp
+    sm3dl_graphics_settings_runtime_tests.cpp
+    sm3dl_grass_overlay_mask_tests.cpp
+    sm3dl_grass_async_placement_builder_tests.cpp
+    sm3dl_grass_draw_memo_tests.cpp
+    sm3dl_grass_geometry_registry_tests.cpp
+    sm3dl_grass_world_placement_cache_tests.cpp
+    sm3dl_pica_display_transfer_tests.cpp
+    sm3dl_pica_geometry_registry_tests.cpp
+    sm3dl_pica_texture_decode_tests.cpp
+    sm3dl_texture_assignment_tests.cpp
     config_atomic_save_tests.cpp
     ../src/ship/config/ConfigPersistence.cpp
-    ../src/fast/oot3d/effect_graph.cpp
-    ../src/fast/oot3d/display_effect_plan.cpp
-    ../src/fast/oot3d/display_effect_resources.cpp
-    ../src/fast/oot3d/ambient_occlusion_composite.cpp
-    ../src/fast/oot3d/azahar_texture_pack.cpp
-    ../src/fast/oot3d/azahar_pbr_materials.cpp
-    ../src/fast/oot3d/grass_persistent_placement_cache.cpp
-    ../src/fast/oot3d/grass_async_placement_builder.cpp
-    ../src/fast/oot3d/grass_static_placement_cache.cpp
-    ../src/fast/oot3d/grass_shader_sources.cpp
-    ../src/fast/oot3d/grass_blade_geometry.cpp
-    ../src/fast/oot3d/grass_collision_resolver.cpp
-    ../src/fast/oot3d/grass_draw_memo.cpp
-    ../src/fast/oot3d/grass_geometry_registry.cpp
-    ../src/fast/oot3d/grass_world_placement_cache.cpp
-    ../src/fast/oot3d/grass_shadow_refinement.cpp
-    ../src/fast/oot3d/grass_interaction_bridge.cpp
-    ../src/fast/oot3d/grass_interaction_field.cpp
-    ../src/fast/oot3d/grass_motion.cpp
-    ../src/fast/oot3d/grass_placement_cache.cpp
-    ../src/fast/oot3d/grass_primitive_topology.cpp
-    ../src/fast/oot3d/grass_render_telemetry.cpp
-    ../src/fast/oot3d/grass_scene_bridge.cpp
-    ../src/fast/oot3d/grass_shading_environment.cpp
-    ../src/fast/oot3d/pica_scene_semantics.cpp
-    ../src/fast/oot3d/grass_overlay_mask.cpp
-    ../src/fast/oot3d/grass_surface_extractor.cpp
-    ../src/fast/oot3d/grass_texture_source_cache.cpp
-    ../src/fast/oot3d/grass_texture_twins.cpp
-    ../src/fast/oot3d/grass_visibility.cpp
-    ../src/fast/oot3d/grass_wind.cpp
-    ../src/fast/oot3d/graphics_capabilities.cpp
-    ../src/fast/oot3d/graphics_settings.cpp
-    ../src/fast/oot3d/directional_shadows.cpp
-    ../src/fast/oot3d/contact_shadows.cpp
-    ../src/fast/oot3d/contact_shadow_shader.cpp
-    ../src/fast/oot3d/sample_view.cpp
+    ../src/fast/sm3dl/effect_graph.cpp
+    ../src/fast/sm3dl/display_effect_plan.cpp
+    ../src/fast/sm3dl/display_effect_resources.cpp
+    ../src/fast/sm3dl/ambient_occlusion_composite.cpp
+    ../src/fast/sm3dl/azahar_texture_pack.cpp
+    ../src/fast/sm3dl/azahar_pbr_materials.cpp
+    ../src/fast/sm3dl/grass_persistent_placement_cache.cpp
+    ../src/fast/sm3dl/grass_async_placement_builder.cpp
+    ../src/fast/sm3dl/grass_static_placement_cache.cpp
+    ../src/fast/sm3dl/grass_shader_sources.cpp
+    ../src/fast/sm3dl/grass_blade_geometry.cpp
+    ../src/fast/sm3dl/grass_collision_resolver.cpp
+    ../src/fast/sm3dl/grass_draw_memo.cpp
+    ../src/fast/sm3dl/grass_geometry_registry.cpp
+    ../src/fast/sm3dl/grass_world_placement_cache.cpp
+    ../src/fast/sm3dl/grass_shadow_refinement.cpp
+    ../src/fast/sm3dl/grass_interaction_bridge.cpp
+    ../src/fast/sm3dl/grass_interaction_field.cpp
+    ../src/fast/sm3dl/grass_motion.cpp
+    ../src/fast/sm3dl/grass_placement_cache.cpp
+    ../src/fast/sm3dl/grass_primitive_topology.cpp
+    ../src/fast/sm3dl/grass_render_telemetry.cpp
+    ../src/fast/sm3dl/grass_scene_bridge.cpp
+    ../src/fast/sm3dl/grass_shading_environment.cpp
+    ../src/fast/sm3dl/pica_scene_semantics.cpp
+    ../src/fast/sm3dl/grass_overlay_mask.cpp
+    ../src/fast/sm3dl/grass_surface_extractor.cpp
+    ../src/fast/sm3dl/grass_texture_source_cache.cpp
+    ../src/fast/sm3dl/grass_texture_twins.cpp
+    ../src/fast/sm3dl/grass_visibility.cpp
+    ../src/fast/sm3dl/grass_wind.cpp
+    ../src/fast/sm3dl/graphics_capabilities.cpp
+    ../src/fast/sm3dl/graphics_settings.cpp
+    ../src/fast/sm3dl/directional_shadows.cpp
+    ../src/fast/sm3dl/contact_shadows.cpp
+    ../src/fast/sm3dl/contact_shadow_shader.cpp
+    ../src/fast/sm3dl/sample_view.cpp
     ../src/fast/renderer3ds/virtual_shadow_map.cpp
     ../src/fast/renderer3ds/pica_shadow_geometry.cpp
-    ../src/fast/oot3d/graphics_settings_persistence.cpp
-    ../src/fast/oot3d/graphics_preset_library.cpp
-    ../src/fast/oot3d/graphics_settings_runtime.cpp
-    ../src/fast/oot3d/texture_assignment_model.cpp
-    ../src/fast/oot3d/texture_catalog_selection.cpp
-    ../src/fast/oot3d/texture_preview_artifact.cpp
-    ../src/fast/oot3d/gpu_profile_plan.cpp
-    ../src/fast/oot3d/presentation_settings_transaction.cpp
-    ../src/fast/oot3d/renderer_presentation_controller.cpp
-    ../src/fast/oot3d/renderer_validation_telemetry.cpp
-    ../src/fast/oot3d/reflection_ibl.cpp
-    ../src/fast/oot3d/reflection_debug.cpp
-    ../src/fast/oot3d/reflection_material_profile.cpp
-    ../src/fast/oot3d/reflection_provider.cpp
-    ../src/fast/oot3d/vulkan_adapter_policy.cpp
-    ../src/fast/oot3d/hiz_depth_pyramid.cpp
-    ../src/fast/oot3d/hiz_reflection.cpp
-    ../src/fast/oot3d/linear_scene_color.cpp
-    ../src/fast/oot3d/motion_vectors.cpp
-    ../src/fast/oot3d/pica_fragment_lighting.cpp
+    ../src/fast/sm3dl/graphics_settings_persistence.cpp
+    ../src/fast/sm3dl/graphics_preset_library.cpp
+    ../src/fast/sm3dl/graphics_settings_runtime.cpp
+    ../src/fast/sm3dl/texture_assignment_model.cpp
+    ../src/fast/sm3dl/texture_catalog_selection.cpp
+    ../src/fast/sm3dl/texture_preview_artifact.cpp
+    ../src/fast/sm3dl/gpu_profile_plan.cpp
+    ../src/fast/sm3dl/presentation_settings_transaction.cpp
+    ../src/fast/sm3dl/renderer_presentation_controller.cpp
+    ../src/fast/sm3dl/renderer_validation_telemetry.cpp
+    ../src/fast/sm3dl/reflection_ibl.cpp
+    ../src/fast/sm3dl/reflection_debug.cpp
+    ../src/fast/sm3dl/reflection_material_profile.cpp
+    ../src/fast/sm3dl/reflection_provider.cpp
+    ../src/fast/sm3dl/vulkan_adapter_policy.cpp
+    ../src/fast/sm3dl/hiz_depth_pyramid.cpp
+    ../src/fast/sm3dl/hiz_reflection.cpp
+    ../src/fast/sm3dl/linear_scene_color.cpp
+    ../src/fast/sm3dl/motion_vectors.cpp
+    ../src/fast/sm3dl/pica_fragment_lighting.cpp
     ../src/fast/renderer3ds/pica_nri_shader_contract.cpp
-    ../src/fast/oot3d/pica_nri_texture_upload.cpp
+    ../src/fast/sm3dl/pica_nri_texture_upload.cpp
     ../src/fast/renderer3ds/pica_nri_upload.cpp
-    ../src/fast/oot3d/pica_nri_vertex_input.cpp
-    ../src/fast/oot3d/pica_ambient_occlusion_guide.cpp
-    ../src/fast/oot3d/pica_grass_texture_coordinates.cpp
-    ../src/fast/oot3d/pica_scene_domain_guide.cpp
-    ../src/fast/oot3d/pica_display_transfer.cpp
-    ../src/fast/oot3d/pica_geometry_registry.cpp
-    ../src/fast/oot3d/pica_guide_sampling_barriers.cpp
-    ../src/fast/oot3d/perspective_fov_policy.cpp
-    ../src/fast/oot3d/pica_reactive_mask.cpp
-    ../src/fast/oot3d/pica_reflection_material.cpp
-    ../src/fast/oot3d/pica_rigid_motion.cpp
+    ../src/fast/sm3dl/pica_nri_vertex_input.cpp
+    ../src/fast/sm3dl/pica_ambient_occlusion_guide.cpp
+    ../src/fast/sm3dl/pica_grass_texture_coordinates.cpp
+    ../src/fast/sm3dl/pica_scene_domain_guide.cpp
+    ../src/fast/sm3dl/pica_display_transfer.cpp
+    ../src/fast/sm3dl/pica_geometry_registry.cpp
+    ../src/fast/sm3dl/pica_guide_sampling_barriers.cpp
+    ../src/fast/sm3dl/perspective_fov_policy.cpp
+    ../src/fast/sm3dl/pica_reactive_mask.cpp
+    ../src/fast/sm3dl/pica_reflection_material.cpp
+    ../src/fast/sm3dl/pica_rigid_motion.cpp
     ../src/fast/renderer3ds/pica_vertex_surface.cpp
     ../src/fast/renderer3ds/pica_surface_lighting.cpp
     ../src/fast/renderer3ds/pica_surface_emission.cpp
@@ -802,37 +802,37 @@ add_executable(oot3d_graphics_foundation_tests
     ../src/fast/renderer3ds/pica_pbr_shading.cpp
     ../src/fast/renderer3ds/pica_pbr_seam_shader.cpp
     ../src/fast/renderer3ds/pica_pbr_seams.cpp
-    ../src/fast/oot3d/pica_texture_decode.cpp
-    ../src/fast/oot3d/pica_toon_shader.cpp
-    ../src/fast/oot3d/pica_shader_instrumentation.cpp
-    ../src/fast/oot3d/pica_directional_shadow_lighting.cpp
-    ../src/fast/oot3d/pica_directional_shadow_semantics.cpp
-    ../src/fast/oot3d/pica_toon_telemetry.cpp
-    ../src/fast/oot3d/pica_scanout_effects.cpp
-    ../src/fast/oot3d/spatial_aa.cpp
-    ../src/fast/oot3d/temporal_history_manager.cpp
-    ../src/fast/oot3d/temporal_jitter.cpp
-    ../src/fast/oot3d/temporal_aa.cpp
-    ../src/fast/oot3d/upscaler_contract.cpp
-    ../src/fast/oot3d/upscaler_guides.cpp
-    ../src/fast/oot3d/upscaler_orientation.cpp
-    ../src/fast/oot3d/native_ui_overlay.cpp
-    ../src/fast/oot3d/pica_shadow2d.cpp
-    ../src/fast/oot3d/scene_view_bridge.cpp
-    ../src/fast/oot3d/scene_surface_registry.cpp
-    ../src/fast/oot3d/scene_composite.cpp
-    ../src/fast/oot3d/toon_outline_shader.cpp
-    ../src/fast/oot3d/resource_state_tracker.cpp
-    ../src/fast/oot3d/smaa_1x.cpp
-    ../src/fast/oot3d/smaa_lookup_data.cpp
-    ../src/fast/oot3d/visual_clock.cpp
+    ../src/fast/sm3dl/pica_texture_decode.cpp
+    ../src/fast/sm3dl/pica_toon_shader.cpp
+    ../src/fast/sm3dl/pica_shader_instrumentation.cpp
+    ../src/fast/sm3dl/pica_directional_shadow_lighting.cpp
+    ../src/fast/sm3dl/pica_directional_shadow_semantics.cpp
+    ../src/fast/sm3dl/pica_toon_telemetry.cpp
+    ../src/fast/sm3dl/pica_scanout_effects.cpp
+    ../src/fast/sm3dl/spatial_aa.cpp
+    ../src/fast/sm3dl/temporal_history_manager.cpp
+    ../src/fast/sm3dl/temporal_jitter.cpp
+    ../src/fast/sm3dl/temporal_aa.cpp
+    ../src/fast/sm3dl/upscaler_contract.cpp
+    ../src/fast/sm3dl/upscaler_guides.cpp
+    ../src/fast/sm3dl/upscaler_orientation.cpp
+    ../src/fast/sm3dl/native_ui_overlay.cpp
+    ../src/fast/sm3dl/pica_shadow2d.cpp
+    ../src/fast/sm3dl/scene_view_bridge.cpp
+    ../src/fast/sm3dl/scene_surface_registry.cpp
+    ../src/fast/sm3dl/scene_composite.cpp
+    ../src/fast/sm3dl/toon_outline_shader.cpp
+    ../src/fast/sm3dl/resource_state_tracker.cpp
+    ../src/fast/sm3dl/smaa_1x.cpp
+    ../src/fast/sm3dl/smaa_lookup_data.cpp
+    ../src/fast/sm3dl/visual_clock.cpp
 )
-set_property(TARGET oot3d_graphics_foundation_tests PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_graphics_foundation_tests PRIVATE ../include)
+set_property(TARGET sm3dl_graphics_foundation_tests PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_graphics_foundation_tests PRIVATE ../include)
 if(NOT TARGET Vulkan::Headers)
     find_package(Vulkan REQUIRED)
 endif()
-target_link_libraries(oot3d_graphics_foundation_tests PRIVATE
+target_link_libraries(sm3dl_graphics_foundation_tests PRIVATE
     Vulkan::Headers
     gtest_main
     nlohmann_json::nlohmann_json
@@ -843,16 +843,16 @@ target_link_libraries(oot3d_graphics_foundation_tests PRIVATE
     ZLIB::ZLIB
 )
 if(TARGET three_ds_recomp_shaderc)
-    target_link_libraries(oot3d_graphics_foundation_tests PRIVATE
+    target_link_libraries(sm3dl_graphics_foundation_tests PRIVATE
         three_ds_recomp_shaderc)
-    target_compile_definitions(oot3d_graphics_foundation_tests PRIVATE
-        OOT3D_FOUNDATION_HAS_SHADERC=1)
+    target_compile_definitions(sm3dl_graphics_foundation_tests PRIVATE
+        SM3DL_FOUNDATION_HAS_SHADERC=1)
 endif()
 if(MSVC)
-    target_compile_definitions(oot3d_graphics_foundation_tests PRIVATE NOMINMAX)
-    target_compile_options(oot3d_graphics_foundation_tests PRIVATE /utf-8)
+    target_compile_definitions(sm3dl_graphics_foundation_tests PRIVATE NOMINMAX)
+    target_compile_options(sm3dl_graphics_foundation_tests PRIVATE /utf-8)
 endif()
-gtest_discover_tests(oot3d_graphics_foundation_tests DISCOVERY_TIMEOUT 30)
+gtest_discover_tests(sm3dl_graphics_foundation_tests DISCOVERY_TIMEOUT 30)
 
 # Small GPU contract test: no runtime/title rebuild or game assets required.
 add_executable(pica_surface_calibration_trace_tests
@@ -866,7 +866,7 @@ gtest_discover_tests(pica_surface_calibration_trace_tests DISCOVERY_TIMEOUT 30)
 if(TARGET three_ds_recomp_shaderc AND TARGET Vulkan::Vulkan)
     add_executable(grass_lighting_gpu_tests
         grass_lighting_gpu_tests.cpp
-        ../src/fast/oot3d/grass_shader_sources.cpp
+        ../src/fast/sm3dl/grass_shader_sources.cpp
         ../src/fast/renderer3ds/pica_surface_lighting.cpp)
     target_compile_features(grass_lighting_gpu_tests PRIVATE cxx_std_20)
     target_include_directories(grass_lighting_gpu_tests PRIVATE ../include
@@ -893,15 +893,15 @@ if(TARGET three_ds_recomp_shaderc AND TARGET Vulkan::Vulkan)
         "${CMAKE_CURRENT_LIST_DIR}/../../../tools/renderer/tev_program")
     target_link_libraries(pica_rim_light_gpu_tests PRIVATE three_ds_recomp_shaderc Vulkan::Vulkan)
     add_test(NAME pica_rim_light_gpu_tests COMMAND pica_rim_light_gpu_tests)
-    add_executable(oot3d_toon_outline_gpu_tests
-        oot3d_toon_outline_gpu_tests.cpp
-        oot3d_grass_lod_gpu_tests.cpp
-        ../src/fast/oot3d/toon_outline_shader.cpp)
-    set_property(TARGET oot3d_toon_outline_gpu_tests PROPERTY CXX_STANDARD 20)
-    target_include_directories(oot3d_toon_outline_gpu_tests PRIVATE ../include)
-    target_link_libraries(oot3d_toon_outline_gpu_tests PRIVATE
+    add_executable(sm3dl_toon_outline_gpu_tests
+        sm3dl_toon_outline_gpu_tests.cpp
+        sm3dl_grass_lod_gpu_tests.cpp
+        ../src/fast/sm3dl/toon_outline_shader.cpp)
+    set_property(TARGET sm3dl_toon_outline_gpu_tests PROPERTY CXX_STANDARD 20)
+    target_include_directories(sm3dl_toon_outline_gpu_tests PRIVATE ../include)
+    target_link_libraries(sm3dl_toon_outline_gpu_tests PRIVATE
         gtest_main three_ds_recomp_shaderc Vulkan::Vulkan)
-    gtest_discover_tests(oot3d_toon_outline_gpu_tests
+    gtest_discover_tests(sm3dl_toon_outline_gpu_tests
         DISCOVERY_TIMEOUT 30 PROPERTIES LABELS "gpu;outline")
 endif()
 

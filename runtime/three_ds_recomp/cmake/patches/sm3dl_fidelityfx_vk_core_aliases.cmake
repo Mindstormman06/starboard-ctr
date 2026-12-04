@@ -35,7 +35,7 @@ endif()
 set(_fp16_anchor
 "            deviceCapabilities->fp16Supported = (bool)shaderFloat18Int8Features.shaderFloat16;")
 set(_fp16_patched
-"            // OOT3D's existing Vulkan device does not enable shaderFloat16.
+"            // SM3DL's existing Vulkan device does not enable shaderFloat16.
             // Physical support alone is not sufficient for valid SPIR-V use.
             deviceCapabilities->fp16Supported = false;")
 string(FIND "${_source}" "${_fp16_patched}" _fp16_done)

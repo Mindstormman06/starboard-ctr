@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
 #include "fast/renderer3ds/pica_native_state.h"
 #include "fast/renderer3ds/pica_tev_program.h"
 #include "fast/renderer3ds/pica_shader_hooks.h"
@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Static room coverage, evaluated at placement time. One world unit is 1 cm.
 inline constexpr float kGrassOverlayPlaneTolerance = 1.0F;
@@ -116,4 +116,4 @@ GrassOverlaysForTriangle(const std::array<std::array<float, 3>, 3>& source, cons
 [[nodiscard]] std::shared_ptr<const GrassOverlaySet>
 ResolveGrassOverlayTextures(std::shared_ptr<const GrassOverlaySet> set);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

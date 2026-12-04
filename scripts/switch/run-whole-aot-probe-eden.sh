@@ -17,7 +17,7 @@ fi
 
 data_root=${state_root}/data/eden
 sd_root=${data_root}/sdmc
-receipt=${sd_root}/switch/oot3dre/whole-aot-probe.txt
+receipt=${sd_root}/switch/sm3dl/whole-aot-probe.txt
 mkdir -p \
     "${data_root}/amiibo" \
     "${data_root}/dump" \
@@ -28,7 +28,7 @@ mkdir -p \
     "${data_root}/screenshots" \
     "${data_root}/shader" \
     "${data_root}/tas" \
-    "${sd_root}/switch/oot3dre" \
+    "${sd_root}/switch/sm3dl" \
     "${state_root}/config" \
     "${state_root}/cache"
 rm -f -- "${receipt}"

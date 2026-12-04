@@ -1,4 +1,4 @@
-// Clocks atuais para logs/perf.txt: ver oot3d_switch_clocks.h.
+// Clocks atuais para logs/perf.txt: ver sm3dl_switch_clocks.h.
 //
 // Por que o IPC do sys-clk e não clkrst/pcv: o sys-clk já mantém os clocks
 // (alvo e medidos) num contexto que o overlay dele lê pelo mesmo comando
@@ -15,10 +15,10 @@
 #include <string>
 #include <thread>
 
-#include "oot3d_switch_clocks.h"
-#include "oot3d_hang_watchdog.h"
+#include "sm3dl_switch_clocks.h"
+#include "sm3dl_hang_watchdog.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 // Layout do SysClkContext (retronx-team/sys-clk,
@@ -237,5 +237,5 @@ std::string SwitchClockPerfSummary() {
     return text + (busy ? " clk_busy=1" : " clk_busy=0");
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame
 #endif

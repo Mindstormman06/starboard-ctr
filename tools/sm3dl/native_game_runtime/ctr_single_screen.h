@@ -39,8 +39,8 @@
 // layout: which lower-screen region goes where (ctr_single_screen_layout.h).
 
 #include "ctr_single_screen_layout.h"
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_pica_submission.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_pica_submission.h"
 
 #include <array>
 #include <atomic>
@@ -51,7 +51,7 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct CtrSingleScreenStats {
     uint64_t Frames = 0;
@@ -84,7 +84,7 @@ struct CtrSingleScreenStats {
     CtrSingleScreenScene Scene = CtrSingleScreenScene::Unknown;
 };
 
-class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
+class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
   public:
     // A lower-pass draw of the last composed frame that was moved onto the
     // upper screen.
@@ -97,8 +97,8 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
         float PresentedShift = 0.0F;
     };
 
-    CtrSingleScreenComposer(Oot3dNativePicaSubmissionQueue& queue,
-                            const Oot3dPicaPhysicalMemoryView& memory);
+    CtrSingleScreenComposer(Sm3dlNativePicaSubmissionQueue& queue,
+                            const Sm3dlPicaPhysicalMemoryView& memory);
 
     void SetDropRightEye(bool enabled) noexcept { mDropRightEye = enabled; }
     void SetDebug(bool enabled) noexcept { mDebug = enabled; }
@@ -165,17 +165,17 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     // The scene whose layout is in use. Safe to call from another thread.
     [[nodiscard]] CtrSingleScreenScene Scene() const noexcept { return mPublishedScene.load(std::memory_order_relaxed); }
 
-    bool SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite& write,
+    bool SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite& write,
                                      std::string* error = nullptr) override;
-    bool SubmitDrawPacket(const Oot3dPicaDrawPacket& packet, std::string* error = nullptr) override;
-    bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& source,
+    bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet, std::string* error = nullptr) override;
+    bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& source,
                                 std::string* error = nullptr) override;
-    bool SubmitInterruptAfterGpuWork(Oot3dPicaInterruptId interrupt,
+    bool SubmitInterruptAfterGpuWork(Sm3dlPicaInterruptId interrupt,
                                      std::string* error = nullptr) override;
-    bool SubmitDisplayTransfer(const Oot3dPicaDisplayTransfer& transfer, bool* deferredToGpu,
+    bool SubmitDisplayTransfer(const Sm3dlPicaDisplayTransfer& transfer, bool* deferredToGpu,
                                std::string* error = nullptr,
                                bool* cpuCopySuppressed = nullptr) override;
-    bool SubmitMemoryFill(const Oot3dPicaMemoryFillCommand& command, bool* deferredToGpu,
+    bool SubmitMemoryFill(const Sm3dlPicaMemoryFillCommand& command, bool* deferredToGpu,
                           std::string* error = nullptr) override;
     void BeginCommandListBatch() override { mQueue.BeginCommandListBatch(); }
     void EndCommandListBatch() override { mQueue.EndCommandListBatch(); }
@@ -187,14 +187,14 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     enum class DrawAction : uint8_t { Forward, Drop, Compose, ComposeUpperSized };
 
     // Borrowed slices of a draw packet or draw packet source needed to decode
-    // and measure vertex bounds without constructing an 11 KiB Oot3dPicaDrawPacket.
+    // and measure vertex bounds without constructing an 11 KiB Sm3dlPicaDrawPacket.
     struct DrawView {
         const std::array<uint32_t, 0x300>& Registers;
-        const Oot3dPicaShaderState& VertexShader;
+        const Sm3dlPicaShaderState& VertexShader;
         const std::array<std::array<float, 4>, 96>& FloatUniforms;
         const std::array<std::array<float, 4>, 16>& DefaultAttributes;
         bool Indexed = false;
-        const Oot3dPicaRegisterFile* PagedRegisters = nullptr;
+        const Sm3dlPicaRegisterFile* PagedRegisters = nullptr;
     };
 
     [[nodiscard]] static DrawPass ClassifyPass(const std::array<uint32_t, 0x300>& registers) noexcept;
@@ -236,7 +236,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     // placed pieces stood over the black part (the item ring as a grey disc:
     // the owner's video of 2026-12-01 23:39:31). While the circle is drawn, a
     // placed piece whose middle lies outside the hole is left out
-    // (config/lower_iris, desktop TRIAEVUM_LOWER_IRIS; on unless it starts
+    // (config/lower_iris, desktop SM3DL_LOWER_IRIS; on unless it starts
     // with 0). Presented upper pixels; radius 0 = none in this frame.
     struct UpperIris {
         float CenterX = 0.0F;
@@ -246,20 +246,20 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     };
     UpperIris mUpperIris;
     [[nodiscard]] bool OutsideUpperIris(float presentedX, float presentedY) const noexcept;
-    void NoteUpperIris(const DrawView& draw, const Oot3dPicaDecodedDrawState& state, const CtrLowerScreenRect& upper);
+    void NoteUpperIris(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, const CtrLowerScreenRect& upper);
     // A frame copy was seen in a file select (or its dialog) frame: the fade
     // after a file is chosen (config/fade_capture). Cleared in any other scene.
     bool mFileSelectFade = false;
     bool mMeasureEveryUpperLayoutDraw = false;  // SetDebugUpperLayer
     // config/interp_flat: draws of the 2D layer carry row facts to the queue
-    // (Oot3dPicaDecodedDrawState::FlatRows) for the in-between sampler.
+    // (Sm3dlPicaDecodedDrawState::FlatRows) for the in-between sampler.
     bool mFlatRows = false;
     // mFlatRows, flipped by the comparison cycle's and the settings menu's
     // bit kFlat.
     [[nodiscard]] bool FlatRowsActive() const noexcept;
     // Set by PlaceUpperDraw: a draw of the upper screen's 2D layer.
     bool mUpperFlatCandidate = false;
-    void NoteFlatRows(const DrawView& draw, const Oot3dPicaDecodedDrawState& state);
+    void NoteFlatRows(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state);
     // Title demo parallax (config/title_parallax: the sway's amplitude in
     // stereo separations, 1 by default; 0 = off). In the title scene the
     // window sets the 3D slider to 1, so the game draws its right-eye pass
@@ -273,7 +273,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     std::optional<CameraRows> mLeftCamera;
     std::optional<CameraRows> mRightCamera;
     std::optional<CameraRows> mStereoOffset;
-    void CaptureStereoCamera(const Oot3dPicaShaderState& shader, const std::array<uint32_t, 0x300>& registers);
+    void CaptureStereoCamera(const Sm3dlPicaShaderState& shader, const std::array<uint32_t, 0x300>& registers);
 #if !defined(__SWITCH__)
     void DumpParticleRows(const DrawView& draw);
 #endif
@@ -291,7 +291,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
         std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
         std::array<bool, 16> BooleanUniforms{};
         std::vector<std::array<float, 4>> DiscreteValues;
-        Oot3dPicaFlatRowFacts Facts;
+        Sm3dlPicaFlatRowFacts Facts;
     };
     static constexpr size_t kFlatRowsMemoEntries = 96U;
     std::vector<FlatRowsMemo> mFlatRowsMemo;
@@ -300,7 +300,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     std::vector<std::array<std::array<float, 4>, 16>> mFlatGathered;
     uint64_t mFlatRowsMemoHits = 0;
     uint64_t mFlatRowsMemoMisses = 0;
-    void SetUpperViewport(const Oot3dPicaViewportState& original, const CtrSingleScreenViewport& moved);
+    void SetUpperViewport(const Sm3dlPicaViewportState& original, const CtrSingleScreenViewport& moved);
     bool MoveUpperLayoutDraw(const DrawView& draw, bool wide);
     void PlaceUpperDraw(const DrawView& draw);
     struct NdcBounds {
@@ -320,36 +320,36 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     };
     // cornersOnly: gives up (Known false) at the first vertex that is not on
     // the left or right side of the view.
-    [[nodiscard]] NdcBounds MeasureNdc(const DrawView& draw, const Oot3dPicaDecodedDrawState& state,
+    [[nodiscard]] NdcBounds MeasureNdc(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state,
                                        bool cornersOnly = false) const;
     // The float uniform components the draw's alpha output is proportional
     // to: per component (x, y, z, w), bit n for row n.
     using UniformComponents = std::array<std::array<uint64_t, 2>, 4>;
     [[nodiscard]] std::optional<UniformComponents> AlphaColorComponents(
-        const DrawView& draw, const Oot3dPicaDecodedDrawState& state) const;
+        const DrawView& draw, const Sm3dlPicaDecodedDrawState& state) const;
     // The colour output (semantics R, G, B, A) of the draw's first vertex.
     [[nodiscard]] std::optional<std::array<float, 4>> MeasureVertexColor(
-        const DrawView& draw, const Oot3dPicaDecodedDrawState& state) const;
+        const DrawView& draw, const Sm3dlPicaDecodedDrawState& state) const;
     [[nodiscard]] NdcBounds MeasureNdcUncached(
-        const DrawView& draw, const Oot3dPicaDecodedDrawState& state, bool cornersOnly,
+        const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, bool cornersOnly,
         std::array<uint64_t, 2>* uniformReads = nullptr,
         std::vector<std::array<float, 2>>* points = nullptr,
         bool farProbeOnly = false,
         std::span<const std::array<std::array<float, 4>, 16>> preGathered = {}) const;
-    [[nodiscard]] bool SamplesRawCopy(const Oot3dPicaDecodedDrawState& state) const noexcept;
+    [[nodiscard]] bool SamplesRawCopy(const Sm3dlPicaDecodedDrawState& state) const noexcept;
     [[nodiscard]] bool SamplesWithheldRawCopy(const std::array<uint32_t, 0x300>& registers) const noexcept;
     bool FlushWithheldRawCopies(std::string* error = nullptr);
     [[nodiscard]] CtrLowerScreenElement Measure(const DrawView& draw,
-                                                const Oot3dPicaDecodedDrawState& state) const;
+                                                const Sm3dlPicaDecodedDrawState& state) const;
     [[nodiscard]] bool IsKnownLeftEyeOutput(uint32_t guestAddress) const noexcept;
     void StartFrameAfterMissedLowerPass();
     void ResetPrediction();
     void ReleaseWithheldUpperTransfer();
     void DropWithheldUpperTransfer();
-    void FinishFrame(const Oot3dPicaDisplayTransfer& lowerTransfer);
+    void FinishFrame(const Sm3dlPicaDisplayTransfer& lowerTransfer);
 
-    Oot3dNativePicaSubmissionQueue& mQueue;
-    const Oot3dPicaPhysicalMemoryView& mMemory;
+    Sm3dlNativePicaSubmissionQueue& mQueue;
+    const Sm3dlPicaPhysicalMemoryView& mMemory;
     bool mDropRightEye = true;
     bool mDebug = false;
     float mWideFactor = 1.0F;
@@ -419,7 +419,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     mutable std::vector<std::array<float, 4>> mMeasureActiveInputs;
     mutable std::vector<std::array<std::array<float, 4>, 16>> mMeasureGathered;
     mutable std::vector<std::array<float, 4>> mFlatActiveInputs;
-    mutable const Oot3dPicaDecodedDrawState* mMeasureGatheredState = nullptr;
+    mutable const Sm3dlPicaDecodedDrawState* mMeasureGatheredState = nullptr;
     mutable uint32_t mMeasureGatheredVertexCount = 0;
     mutable uint16_t mMeasureGatheredActiveMask = 0;
     mutable uint8_t mMeasureGatheredActiveCount = 0;
@@ -438,7 +438,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     // Vertex programs evaluated on the CPU, by place (debug report).
     mutable std::array<uint64_t, 6> mEvaluations{};
     // Memo of AlphaColorComponents behind off-by-default config/fade_memo
-    // (desktop TRIAEVUM_FADE_MEMO=1), keyed by program, output semantics,
+    // (desktop SM3DL_FADE_MEMO=1), keyed by program, output semantics,
     // deduplicated vertex inputs and every float uniform row read.
     struct FadeMemo {
         uint64_t Key = 0;
@@ -467,7 +467,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     // had last time (0 = not learned yet: the stream passes through untouched).
     uint32_t mUpperTransfers = 0;
     uint32_t mUpperTransfersPerFrame = 0;
-    std::optional<Oot3dPicaDisplayTransfer> mFirstUpperTransfer;
+    std::optional<Sm3dlPicaDisplayTransfer> mFirstUpperTransfer;
     // Physical address of the colour buffer the first upper transfer read:
     // the target the frame is composed in.
     std::optional<uint32_t> mComposedTarget;
@@ -483,10 +483,10 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     bool mDroppedDrawsThisPass = false;
     // The frame's first upper transfer while it is withheld (see
     // SubmitDisplayTransfer), and whether the last finished frame was composed.
-    std::optional<Oot3dPicaDisplayTransfer> mWithheldLeftEye;
+    std::optional<Sm3dlPicaDisplayTransfer> mWithheldLeftEye;
     // Raw GSP TextureCopy commands out of *mComposedTarget withheld until
     // relocated lower draws finish so screen wipes capture the composed picture.
-    std::vector<Oot3dPicaDisplayTransfer> mWithheldRawCopies;
+    std::vector<Sm3dlPicaDisplayTransfer> mWithheldRawCopies;
     // A colour clear of the composed target that the queue runs on the GPU
     // arrived after the latest upper transfer (so a lower pass can be laid
     // over the upper image); whether the last finished frame's lower pass was
@@ -546,7 +546,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     std::atomic<bool> mLastPiecesPlaced{false};
     std::atomic<bool> mMapFadeHints{false};
     std::atomic<bool> mMapSettled{false};
-    // World map, world change (config/map_fade, on; desktop TRIAEVUM_MAP_FADE):
+    // World map, world change (config/map_fade, on; desktop SM3DL_MAP_FADE):
     // the lower screen then draws a copy of the last picture and over it a
     // white layer whose alpha rises to 1 in 20 game steps, while the upper
     // screen fades to white. The map's placed pieces are in that copy, so
@@ -566,7 +566,7 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     static constexpr uint32_t kMapAppearFrames = 10U;
     uint32_t mMapFrames = 0;
     template <typename SubmitFn>
-    bool DrawMapFadePatches(const DrawView& draw, const Oot3dPicaDecodedDrawState& state,
+    bool DrawMapFadePatches(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state,
                             const CtrSingleScreenPlacement& placement, bool copy, SubmitFn&& submit,
                             std::string* error);
     // The scene of the last composed frame (MapTouch's fallback to its rules).
@@ -576,9 +576,9 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     std::array<uint32_t, 0x300> mScratchRegisters{};
     std::array<std::array<float, 4>, 96> mScratchFloatUniforms{};
     // Reusable decoded draw state for the draw currently being processed so
-    // composer passes never zero-construct a fresh Oot3dPicaDecodedDrawState
+    // composer passes never zero-construct a fresh Sm3dlPicaDecodedDrawState
     // per draw and never decode the same draw more than once.
-    Oot3dPicaDecodedDrawState mScratchDecodedState{};
+    Sm3dlPicaDecodedDrawState mScratchDecodedState{};
     std::array<uint64_t, 8> mScratchDecodedPageIds{};
     bool mScratchDecodedCacheValid = false;
     bool mScratchDecodedValid = false;
@@ -596,4 +596,4 @@ class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
     LastProjectionLookup mLastProjectionLookup{};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

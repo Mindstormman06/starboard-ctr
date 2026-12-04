@@ -3,7 +3,7 @@
 #include <array>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class CacaoQuality : uint8_t { Low, Medium };
 
@@ -28,4 +28,4 @@ struct CacaoNormalInputDecision {
 [[nodiscard]] std::array<float, 16>
 CacaoViewSpaceNormalTransform(const std::array<float, 16>& projection) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,6 +1,6 @@
 // Vulkan backend: instance, devices, pipeline cache, the presentation worker, command submission
 // and the swapchain.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_internal.h"
 #include "fast/renderer3ds/vulkan_commands.h"
 
@@ -42,7 +42,7 @@ void GfxRenderingAPIVulkan::CreateInstance() {
     }
 #endif
 
-    const auto& ngxRequirements = Oot3d::GetNriNgxVulkanRequirements();
+    const auto& ngxRequirements = Sm3dl::GetNriNgxVulkanRequirements();
     mNgxVulkanRequirementsSatisfied = ngxRequirements.Available;
     mNgxVulkanUnavailableReason = ngxRequirements.Reason;
     const auto recordMissingNgxRequirement = [this](
@@ -132,7 +132,7 @@ void GfxRenderingAPIVulkan::PickPhysicalDevice() {
     CheckVk(vkEnumeratePhysicalDevices(mInstance, &deviceCount, devices.data()),
             "vkEnumeratePhysicalDevices");
 
-    std::vector<Oot3d::VulkanAdapterCandidate> candidates;
+    std::vector<Sm3dl::VulkanAdapterCandidate> candidates;
     candidates.reserve(devices.size());
     for (uint32_t index = 0; index < devices.size(); ++index) {
         const VkPhysicalDevice device = devices[index];
@@ -147,23 +147,23 @@ void GfxRenderingAPIVulkan::PickPhysicalDevice() {
         }
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(device, &properties);
-        Oot3d::VulkanAdapterClass adapterClass =
-            Oot3d::VulkanAdapterClass::Other;
+        Sm3dl::VulkanAdapterClass adapterClass =
+            Sm3dl::VulkanAdapterClass::Other;
         switch (properties.deviceType) {
             case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
                 adapterClass =
-                    Oot3d::VulkanAdapterClass::Integrated;
+                    Sm3dl::VulkanAdapterClass::Integrated;
                 break;
             case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
                 adapterClass =
-                    Oot3d::VulkanAdapterClass::Discrete;
+                    Sm3dl::VulkanAdapterClass::Discrete;
                 break;
             case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
                 adapterClass =
-                    Oot3d::VulkanAdapterClass::Virtual;
+                    Sm3dl::VulkanAdapterClass::Virtual;
                 break;
             case VK_PHYSICAL_DEVICE_TYPE_CPU:
-                adapterClass = Oot3d::VulkanAdapterClass::Cpu;
+                adapterClass = Sm3dl::VulkanAdapterClass::Cpu;
                 break;
             default:
                 break;
@@ -182,24 +182,24 @@ void GfxRenderingAPIVulkan::PickPhysicalDevice() {
             VK_VERSION_MINOR(properties.apiVersion),
         });
         SPDLOG_INFO(
-            "OOT3D Vulkan adapter [{}]: {} (suitable={}, score={})",
+            "SM3DL Vulkan adapter [{}]: {} (suitable={}, score={})",
             index, properties.deviceName,
-            Oot3d::IsVulkanAdapterSuitable(candidates.back()),
-            Oot3d::ScoreVulkanAdapter(candidates.back()));
+            Sm3dl::IsVulkanAdapterSuitable(candidates.back()),
+            Sm3dl::ScoreVulkanAdapter(candidates.back()));
     }
 
     std::optional<uint32_t> requestedAdapter;
     if (const char* requested =
-            std::getenv("OOT3D_GRAPHICS_VULKAN_ADAPTER");
+            std::getenv("SM3DL_GRAPHICS_VULKAN_ADAPTER");
         requested != nullptr && *requested != '\0') {
         const auto parsed =
-            Oot3d::ParseVulkanAdapterIndex(requested);
+            Sm3dl::ParseVulkanAdapterIndex(requested);
         if (!parsed.Valid())
             throw std::runtime_error(parsed.Reason);
         requestedAdapter = parsed.EnumerationIndex;
     }
     const auto selection =
-        Oot3d::SelectVulkanAdapter(candidates, requestedAdapter);
+        Sm3dl::SelectVulkanAdapter(candidates, requestedAdapter);
     if (!selection.CandidatePosition.has_value()) {
         throw std::runtime_error(selection.Reason);
     }
@@ -242,11 +242,11 @@ void GfxRenderingAPIVulkan::PickPhysicalDevice() {
                  std::max<VkDeviceSize>(16, properties.limits.minUniformBufferOffsetAlignment));
     // Release logs keep warnings only; the device is what a tester's report
     // needs first, so it is written at that level and to the console.
-    SPDLOG_WARN("OOT3D Vulkan device [{}]: {} (api {}.{}.{}, vendor 0x{:04X}, driver 0x{:08X})",
+    SPDLOG_WARN("SM3DL Vulkan device [{}]: {} (api {}.{}.{}, vendor 0x{:04X}, driver 0x{:08X})",
                 mVulkanAdapterIndex, properties.deviceName,
                 VK_VERSION_MAJOR(properties.apiVersion), VK_VERSION_MINOR(properties.apiVersion),
                 VK_VERSION_PATCH(properties.apiVersion), properties.vendorID, properties.driverVersion);
-    std::fprintf(stderr, "TRIAEVUM_VULKAN_DEVICE index=%u name=\"%s\" api=%u.%u.%u vendor=0x%04X driver=0x%08X\n",
+    std::fprintf(stderr, "SM3DL_VULKAN_DEVICE index=%u name=\"%s\" api=%u.%u.%u vendor=0x%04X driver=0x%08X\n",
                  mVulkanAdapterIndex, properties.deviceName, VK_VERSION_MAJOR(properties.apiVersion),
                  VK_VERSION_MINOR(properties.apiVersion), VK_VERSION_PATCH(properties.apiVersion),
                  properties.vendorID, properties.driverVersion);
@@ -263,11 +263,11 @@ void GfxRenderingAPIVulkan::CreateLogicalDevice() {
         mGraphicsQueueFamily < queueFamilyProperties.size()
             ? queueFamilyProperties[mGraphicsQueueFamily].queueCount
             : 0U;
-    const char* presentDispatch = std::getenv("TRIAEVUM_VULKAN_PRESENT_DISPATCH");
+    const char* presentDispatch = std::getenv("SM3DL_VULKAN_PRESENT_DISPATCH");
     const char* videoDriver = SDL_GetCurrentVideoDriver();
-    const auto queuePlan = Oot3d::ResolveVulkanQueueTopology(
+    const auto queuePlan = Sm3dl::ResolveVulkanQueueTopology(
         mGraphicsQueueFamily, mPresentQueueFamily,
-        graphicsQueueCount, Oot3d::ParseVulkanPresentDispatchMode(
+        graphicsQueueCount, Sm3dl::ParseVulkanPresentDispatchMode(
             presentDispatch ? presentDispatch : ""), videoDriver ? videoDriver : "");
     mNriSwapchainQueueEligible =
         queuePlan.NriSwapchainEligible;
@@ -299,7 +299,7 @@ void GfxRenderingAPIVulkan::CreateLogicalDevice() {
     VkPhysicalDeviceProperties deviceProperties{};
     vkGetPhysicalDeviceProperties(mPhysicalDevice, &deviceProperties);
     const auto& limits = deviceProperties.limits;
-    std::fprintf(stderr, "TRIAEVUM_VULKAN_LIMITS push_constants=%u color_attachments=%u sampled_images=%u samplers=%u uniform_buffers=%u storage_images=%u uniform_alignment=%llu storage_alignment=%llu\n",
+    std::fprintf(stderr, "SM3DL_VULKAN_LIMITS push_constants=%u color_attachments=%u sampled_images=%u samplers=%u uniform_buffers=%u storage_images=%u uniform_alignment=%llu storage_alignment=%llu\n",
         limits.maxPushConstantsSize, limits.maxColorAttachments,
         limits.maxPerStageDescriptorSampledImages, limits.maxPerStageDescriptorSamplers,
         limits.maxPerStageDescriptorUniformBuffers, limits.maxPerStageDescriptorStorageImages,
@@ -352,14 +352,14 @@ void GfxRenderingAPIVulkan::CreateLogicalDevice() {
     RequiredInstanceCommand<PFN_vkGetPhysicalDeviceProperties2>(mInstance, "vkGetPhysicalDeviceProperties2")(
         mPhysicalDevice, &properties2);
     const auto libraryPolicy = Renderer3ds::ResolvePicaPipelineLibraryPolicy(
-        std::getenv("TRIAEVUM_NRI_PIPELINE_LIBRARIES"),
+        std::getenv("SM3DL_NRI_PIPELINE_LIBRARIES"),
         librarySupported, mDynamicRenderingEnabled,
         mNativePicaPreparationMode == NativePicaPreparationMode::Hybrid ||
             mNativePicaPreparationMode == NativePicaPreparationMode::Uber,
         driverProperties.driverID);
     mGraphicsPipelineLibrariesEnabled = libraryPolicy.Enabled;
     mAllNativePipelinesUseLibraries = libraryPolicy.AllPipelines;
-    std::fprintf(stderr, "TRIAEVUM_NRI_GPL_CAPABILITY supported=%u requested=%u enabled=%u fast_link=%u independent_interpolation=%u driver_id=%u policy=%s\n",
+    std::fprintf(stderr, "SM3DL_NRI_GPL_CAPABILITY supported=%u requested=%u enabled=%u fast_link=%u independent_interpolation=%u driver_id=%u policy=%s\n",
         unsigned(librarySupported), unsigned(libraryPolicy.Requested), unsigned(libraryPolicy.Enabled),
         unsigned(libraryProperties.graphicsPipelineLibraryFastLinking),
         unsigned(libraryProperties.graphicsPipelineLibraryIndependentInterpolationDecoration),
@@ -371,7 +371,7 @@ void GfxRenderingAPIVulkan::CreateLogicalDevice() {
         extensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
     if (mDynamicRenderingEnabled)
         extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
     constexpr const char* kExternalMemoryWin32 =
         "VK_KHR_external_memory_win32";
     constexpr const char* kExternalSemaphoreWin32 =
@@ -388,7 +388,7 @@ void GfxRenderingAPIVulkan::CreateLogicalDevice() {
     if (hasExternalSemaphoreWin32)
         extensions.push_back(kExternalSemaphoreWin32);
 #endif
-    const auto& ngxRequirements = Oot3d::GetNriNgxVulkanRequirements();
+    const auto& ngxRequirements = Sm3dl::GetNriNgxVulkanRequirements();
     for (const std::string& required : ngxRequirements.DeviceExtensions) {
         const bool promotedBufferDeviceAddress =
             hasVulkan12 &&
@@ -486,7 +486,7 @@ void GfxRenderingAPIVulkan::CreatePipelineCache() {
                                             &mPipelineCache);
     if (result != VK_SUCCESS && !cachedData.empty()) {
         SPDLOG_WARN(
-            "OOT3D Vulkan rejected the persisted pipeline cache (VkResult {}); "
+            "SM3DL Vulkan rejected the persisted pipeline cache (VkResult {}); "
             "rebuilding it",
             static_cast<int>(result));
         createInfo.initialDataSize = 0;
@@ -498,7 +498,7 @@ void GfxRenderingAPIVulkan::CreatePipelineCache() {
                                        &mPipelineCache);
     }
     CheckVk(result, "vkCreatePipelineCache");
-    SPDLOG_INFO("OOT3D Vulkan pipeline cache: {}{}",
+    SPDLOG_INFO("SM3DL Vulkan pipeline cache: {}{}",
                 loaded ? "loaded " : "new",
                 loaded ? "(" + std::to_string(cachedData.size()) +
                              " bytes)"
@@ -516,15 +516,15 @@ void GfxRenderingAPIVulkan::StorePipelineCache() {
         {"owned_reuses", statistics.OwnedReuses},
         {"creation_nanoseconds", statistics.CreationNanoseconds}}).dump();
     // Release/mobile hosts may suppress INFO and have no per-frame diagnostics enabled.
-    std::fprintf(stderr, "TRIAEVUM_NRI_PIPELINE_CACHE %s\n", receipt.c_str());
-    std::fprintf(stderr, "TRIAEVUM_PICA_VULKAN_PIPELINES created=%llu\n",
+    std::fprintf(stderr, "SM3DL_NRI_PIPELINE_CACHE %s\n", receipt.c_str());
+    std::fprintf(stderr, "SM3DL_PICA_VULKAN_PIPELINES created=%llu\n",
                  static_cast<unsigned long long>(mNativePicaVulkanPipelineCreations));
-    std::fprintf(stderr, "TRIAEVUM_PICA_VULKAN_SHADER_PAIRS created=%llu\n",
+    std::fprintf(stderr, "SM3DL_PICA_VULKAN_SHADER_PAIRS created=%llu\n",
                  static_cast<unsigned long long>(mNativePicaVulkanShaderPairCreations));
     const auto& copySampler = mGpuTextureCopySamplerCost;
     if (copySampler.Resolutions != 0U) {
         std::fprintf(stderr,
-                     "TRIAEVUM_GPU_COPY_SAMPLER resolutions=%llu producer=%llu "
+                     "SM3DL_GPU_COPY_SAMPLER resolutions=%llu producer=%llu "
                      "gpu_bound=%llu gpu_bytes=%llu gpu_pixels=%llu native_pixels=%llu "
                      "regions=%llu producer_restores=%llu fallback_unknown=%llu "
                      "fallback_uncaptured=%llu fallback_layout=%llu fallback_mips=%llu "
@@ -546,13 +546,13 @@ void GfxRenderingAPIVulkan::StorePipelineCache() {
     }
     if (mRawCopyEncodeVerifyBytes != 0U) {
         std::fprintf(stderr,
-                     "TRIAEVUM_RAW_COPY_ENCODE_DIFF bytes=%llu mismatches=%llu\n",
+                     "SM3DL_RAW_COPY_ENCODE_DIFF bytes=%llu mismatches=%llu\n",
                      static_cast<unsigned long long>(mRawCopyEncodeVerifyBytes),
                      static_cast<unsigned long long>(mRawCopyEncodeVerifyMismatches));
     }
     const auto& copyTiming = mRawCopyTiming;
     std::fprintf(stderr,
-                 "TRIAEVUM_RAW_COPY copies=%llu spans=%llu invalidated_textures=%llu "
+                 "SM3DL_RAW_COPY copies=%llu spans=%llu invalidated_textures=%llu "
                  "readback_bytes=%llu writeback_bytes=%llu readback_ms=%.3f encode_ms=%.3f "
                  "invalidate_ms=%.3f span_ms=%.3f commit_ms=%.3f total_ms=%.3f\n",
                  static_cast<unsigned long long>(copyTiming.Copies),
@@ -567,7 +567,7 @@ void GfxRenderingAPIVulkan::StorePipelineCache() {
                      copyTiming.InvalidateSeconds + copyTiming.SpanSeconds +
                      copyTiming.CommitSeconds);
     std::fprintf(stderr,
-                 "TRIAEVUM_DEFERRED_COPY deferred=%llu materializations=%llu prefix_waits=%llu peak_producers=%llu\n",
+                 "SM3DL_DEFERRED_COPY deferred=%llu materializations=%llu prefix_waits=%llu peak_producers=%llu\n",
                  static_cast<unsigned long long>(copyTiming.DeferredCopies),
                  static_cast<unsigned long long>(copyTiming.Materializations),
                  static_cast<unsigned long long>(copyTiming.PrefixWaits),
@@ -585,15 +585,15 @@ void GfxRenderingAPIVulkan::StorePipelineCache() {
             // a cache of what it actually uses instead of loading a stale one.
             std::error_code removed;
             std::filesystem::remove(nriPath, removed);
-            std::fprintf(stderr, "TRIAEVUM_NRI_PIPELINE_CACHE_STORE result=dropped bytes=%zu limit=%llu\n",
+            std::fprintf(stderr, "SM3DL_NRI_PIPELINE_CACHE_STORE result=dropped bytes=%zu limit=%llu\n",
                          nriData.size(), static_cast<unsigned long long>(kMaximumNriPipelineCacheBytes));
             SPDLOG_WARN("NRI PICA pipeline cache: {} bytes over the limit, dropped", nriData.size());
         } else if (StorePipelineCacheData(nriPath, MakePipelineCacheHeader(properties), nriData, &error,
                                           kMaximumNriPipelineCacheBytes)) {
-            std::fprintf(stderr, "TRIAEVUM_NRI_PIPELINE_CACHE_STORE result=stored bytes=%zu\n", nriData.size());
+            std::fprintf(stderr, "SM3DL_NRI_PIPELINE_CACHE_STORE result=stored bytes=%zu\n", nriData.size());
             SPDLOG_INFO("NRI PICA pipeline cache: stored {} bytes", nriData.size());
         } else {
-            std::fprintf(stderr, "TRIAEVUM_NRI_PIPELINE_CACHE_STORE result=failed bytes=%zu error=%s\n",
+            std::fprintf(stderr, "SM3DL_NRI_PIPELINE_CACHE_STORE result=failed bytes=%zu error=%s\n",
                          nriData.size(), error.c_str());
             SPDLOG_WARN("NRI PICA pipeline cache: {}", error);
         }
@@ -608,7 +608,7 @@ void GfxRenderingAPIVulkan::StorePipelineCache() {
     if (result != VK_SUCCESS || dataSize == 0 ||
         dataSize > kMaximumPipelineCacheBytes) {
         SPDLOG_WARN(
-            "OOT3D Vulkan could not size the pipeline cache (VkResult {}, {} "
+            "SM3DL Vulkan could not size the pipeline cache (VkResult {}, {} "
             "bytes)",
             static_cast<int>(result), dataSize);
         return;
@@ -619,7 +619,7 @@ void GfxRenderingAPIVulkan::StorePipelineCache() {
                                     data.data());
     if (result != VK_SUCCESS || dataSize == 0 || dataSize > data.size()) {
         SPDLOG_WARN(
-            "OOT3D Vulkan could not read the pipeline cache (VkResult {}, {} "
+            "SM3DL Vulkan could not read the pipeline cache (VkResult {}, {} "
             "bytes)",
             static_cast<int>(result), dataSize);
         return;
@@ -631,13 +631,13 @@ void GfxRenderingAPIVulkan::StorePipelineCache() {
     const std::filesystem::path path = VulkanPipelineCachePath();
     std::string error;
     if (StorePipelineCacheData(path, MakePipelineCacheHeader(properties), data, &error))
-        SPDLOG_INFO("OOT3D Vulkan pipeline cache: stored {} bytes", data.size());
+        SPDLOG_INFO("SM3DL Vulkan pipeline cache: stored {} bytes", data.size());
     else
-        SPDLOG_WARN("OOT3D Vulkan pipeline cache: {}", error);
+        SPDLOG_WARN("SM3DL Vulkan pipeline cache: {}", error);
 }
 
 void GfxRenderingAPIVulkan::StartPresentWorker() {
-    if (!Oot3d::ShouldUseVulkanPresentWorker(
+    if (!Sm3dl::ShouldUseVulkanPresentWorker(
             mNriSwapchain.Active(), mAsyncPresentSupported) ||
         mPresentThread.joinable()) {
         return;
@@ -659,7 +659,7 @@ void GfxRenderingAPIVulkan::StopPresentWorker() {
 }
 
 void GfxRenderingAPIVulkan::WaitForFramePresent(uint32_t frameIndex) {
-    if (!Oot3d::ShouldUseVulkanPresentWorker(
+    if (!Sm3dl::ShouldUseVulkanPresentWorker(
             mNriSwapchain.Active(), mAsyncPresentSupported) ||
         frameIndex >= kFramesInFlight) {
         return;
@@ -672,7 +672,7 @@ void GfxRenderingAPIVulkan::WaitForFramePresent(uint32_t frameIndex) {
 }
 
 void GfxRenderingAPIVulkan::WaitForAllPresents() {
-    if (!Oot3d::ShouldUseVulkanPresentWorker(
+    if (!Sm3dl::ShouldUseVulkanPresentWorker(
             mNriSwapchain.Active(), mAsyncPresentSupported) ||
         !mPresentThread.joinable()) {
         return;
@@ -820,7 +820,7 @@ VkCommandBuffer GfxRenderingAPIVulkan::SplitFrameForExternalCompute(
         !mNriInterop.WrapFrameCommandBuffer(
             mCurrentFrame, continuation)) {
         SPDLOG_WARN(
-            "OOT3D Vulkan NRI could not wrap external-compute continuation {}",
+            "SM3DL Vulkan NRI could not wrap external-compute continuation {}",
             mCurrentFrame);
     }
     mFrameExternalComputeSplit = true;
@@ -914,7 +914,7 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
     if (support.Capabilities.maxImageCount > 0) {
         imageCount = std::min(imageCount, support.Capabilities.maxImageCount);
     }
-    const char* noPresent = std::getenv("TRIAEVUM_BENCHMARK_NO_PRESENT");
+    const char* noPresent = std::getenv("SM3DL_BENCHMARK_NO_PRESENT");
     mBenchmarkNoPresent = noPresent != nullptr && std::string_view(noPresent) == "1";
     const bool nriCreated =
         !mBenchmarkNoPresent && mNriSwapchain.Supported() &&
@@ -929,7 +929,7 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
         });
     if (nriCreated) {
         mDiagnostics.SetVulkanPresentationFallback(
-            Oot3dVulkanPresentationFallbackReason::None, {});
+            Sm3dlVulkanPresentationFallbackReason::None, {});
         for (VkSemaphore& semaphore : mImageAvailableSemaphores) {
             if (semaphore != VK_NULL_HANDLE)
                 vkDestroySemaphore(mDevice, semaphore, nullptr);
@@ -956,18 +956,18 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
             mRenderFinishedSemaphores[index] =
                 mNriSwapchain.ReleaseSemaphore(index);
     } else if (mBenchmarkNoPresent) {
-        SPDLOG_WARN("OOT3D Vulkan benchmark no-present mode: frames are rendered "
+        SPDLOG_WARN("SM3DL Vulkan benchmark no-present mode: frames are rendered "
                     "but never presented");
         CreateNoPresentTargets(surfaceFormat.format, extent);
         imageCount = static_cast<uint32_t>(mSwapchainImages.size());
     } else {
         if (mNriSwapchain.Supported()) {
             mDiagnostics.SetVulkanPresentationFallback(
-                Oot3dVulkanPresentationFallbackReason::
+                Sm3dlVulkanPresentationFallbackReason::
                     NriCreationFailed,
                 mNriSwapchain.UnavailableReason());
             SPDLOG_WARN(
-                "OOT3D NRI swapchain creation failed; using Vulkan: {}",
+                "SM3DL NRI swapchain creation failed; using Vulkan: {}",
                 mNriSwapchain.UnavailableReason());
         }
         VkSemaphoreCreateInfo semaphoreInfo{
@@ -1150,7 +1150,7 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
     mSwapchainSuboptimal.store(false);
     mSwapchainDirty = false;
     SPDLOG_INFO(
-        "OOT3D {} swapchain: {}x{}, {} images, format {}, present mode {}",
+        "SM3DL {} swapchain: {}x{}, {} images, format {}, present mode {}",
         nriCreated ? "NRI" : "Vulkan",
         mSwapchainExtent.width, mSwapchainExtent.height, imageCount,
         static_cast<int>(mSwapchainFormat),
@@ -1258,7 +1258,7 @@ void GfxRenderingAPIVulkan::RecreateSwapchain() {
     StartPresentWorker();
     if (mNriPicaScanoutPass.Available() &&
         !mNriPicaScanoutPass.Configure(mSwapchainFormat)) {
-        SPDLOG_WARN("OOT3D NRI scanout reconfigure failed: {}",
+        SPDLOG_WARN("SM3DL NRI scanout reconfigure failed: {}",
                     mNriPicaScanoutPass.UnavailableReason());
     }
 }
@@ -1269,7 +1269,7 @@ GfxRenderingAPIVulkan::FindQueueFamilies(VkPhysicalDevice device) const {
     vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
     std::vector<VkQueueFamilyProperties> properties(count);
     vkGetPhysicalDeviceQueueFamilyProperties(device, &count, properties.data());
-    std::vector<Oot3d::VulkanQueueFamilyCandidate> candidates;
+    std::vector<Sm3dl::VulkanQueueFamilyCandidate> candidates;
     candidates.reserve(properties.size());
     for (uint32_t index = 0; index < count; ++index) {
         VkBool32 present = VK_FALSE;
@@ -1284,7 +1284,7 @@ GfxRenderingAPIVulkan::FindQueueFamilies(VkPhysicalDevice device) const {
         });
     }
     const auto selected =
-        Oot3d::SelectVulkanQueueFamilies(candidates);
+        Sm3dl::SelectVulkanQueueFamilies(candidates);
     QueueFamilies result;
     result.Graphics = selected.GraphicsFamily;
     result.Present = selected.PresentFamily;
@@ -1370,8 +1370,8 @@ VkExtent2D GfxRenderingAPIVulkan::ChooseExtent(const VkSurfaceCapabilitiesKHR& c
 }
 
 VkFormat GfxRenderingAPIVulkan::FindDepthFormat() const {
-    const auto format = Oot3d::FindPicaDepthFormat(mPhysicalDevice);
-    std::fprintf(stderr, "TRIAEVUM_VULKAN_DEPTH_FORMAT format=%u\n", unsigned(format));
+    const auto format = Sm3dl::FindPicaDepthFormat(mPhysicalDevice);
+    std::fprintf(stderr, "SM3DL_VULKAN_DEPTH_FORMAT format=%u\n", unsigned(format));
     return format;
 }
 
@@ -1490,7 +1490,7 @@ void GfxRenderingAPIVulkan::CreateDepthResources() {
 }
 
 void GfxRenderingAPIVulkan::BeginRenderPassIfNeeded() {
-    if (!mFrameActive || mRenderPassActive || mOot3dShadow2dPassActive ||
+    if (!mFrameActive || mRenderPassActive || mSm3dlShadow2dPassActive ||
         mSwapchainFramebuffers.empty()) {
         return;
     }

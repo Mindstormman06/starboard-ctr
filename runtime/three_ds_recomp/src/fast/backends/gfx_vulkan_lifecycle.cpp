@@ -1,13 +1,13 @@
 // Vulkan backend: construction, Init and Shutdown, and the recorded DLSS feature.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_internal.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
 
 namespace Fast {
 
 GfxRenderingAPIVulkan::GfxRenderingAPIVulkan(GfxWindowBackendSDL2* windowBackend)
     : mWindowBackend(windowBackend),
-      mSceneSurfaces([this](const Oot3d::SceneSurface& surface) {
+      mSceneSurfaces([this](const Sm3dl::SceneSurface& surface) {
           if (surface.NativeImage != 0)
               mNriInterop.ForgetTexture(reinterpret_cast<VkImage>(surface.NativeImage));
           mResourceStates.Forget(surface.NativeImage);
@@ -19,22 +19,22 @@ GfxRenderingAPIVulkan::~GfxRenderingAPIVulkan() {
 }
 
 namespace {
-constexpr std::string_view kDlssFeatureRecordTag = "triaevum-dlss-features-v2";
+constexpr std::string_view kDlssFeatureRecordTag = "sm3dl-dlss-features-v2";
 // One feature of the first runs' records (the presentation's).
-constexpr std::string_view kDlssFeatureRecordTagV1 = "triaevum-dlss-feature-v1";
+constexpr std::string_view kDlssFeatureRecordTagV1 = "sm3dl-dlss-feature-v1";
 
 std::filesystem::path DlssFeatureRecordPath() {
     const auto directory = VulkanShaderCacheDirectory();
     return directory.empty() ? std::filesystem::path{} : directory / "dlss_feature.txt";
 }
 
-std::optional<Oot3d::NriDlssFeatureKey> ReadDlssFeatureKey(std::istream& input) {
+std::optional<Sm3dl::NriDlssFeatureKey> ReadDlssFeatureKey(std::istream& input) {
     uint32_t width = 0, height = 0, quality = 0, srgb = 0, preset = 0;
     if (!(input >> width >> height >> quality >> srgb >> preset) || width == 0U || height == 0U ||
-        quality > static_cast<uint32_t>(Oot3d::UpscalerQuality::UltraPerformance) || srgb > 1U ||
+        quality > static_cast<uint32_t>(Sm3dl::UpscalerQuality::UltraPerformance) || srgb > 1U ||
         preset > 0xFFU)
         return std::nullopt;
-    return Oot3d::NriDlssFeatureKey{width, height, static_cast<Oot3d::UpscalerQuality>(quality),
+    return Sm3dl::NriDlssFeatureKey{width, height, static_cast<Sm3dl::UpscalerQuality>(quality),
                                     srgb != 0U, static_cast<uint8_t>(preset)};
 }
 } // namespace
@@ -73,23 +73,23 @@ void GfxRenderingAPIVulkan::PrepareRecordedDlssFeature() {
     if (!mDlssPreparationPending.load()) return;
     // One attempt: a mismatch leaves the creation to the first dispatch.
     mDlssPreparationPending = false;
-    const auto settings = Oot3d::GraphicsSettingsRuntime::Instance().Snapshot();
+    const auto settings = Sm3dl::GraphicsSettingsRuntime::Instance().Snapshot();
     const auto& record = *mDlssFeatureRecord;
-    if (settings.AntiAliasing != Oot3d::AntiAliasingMode::Upscaler ||
-        settings.Upscaler != Oot3d::UpscalerProvider::Dlss ||
+    if (settings.AntiAliasing != Sm3dl::AntiAliasingMode::Upscaler ||
+        settings.Upscaler != Sm3dl::UpscalerProvider::Dlss ||
         mSwapchainExtent.width != record.SwapchainWidth ||
         mSwapchainExtent.height != record.SwapchainHeight)
         return;
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
     if (mD3d12NgxProvider.FrameDispatchRequested()) return;
 #endif
     for (const auto& key : record.Keys) {
         if (settings.UpscalerMode != key.Quality ||
-            Oot3d::DlssRenderPreset(settings.UpscalerDlssModel, settings.UpscalerMode) != key.Preset)
+            Sm3dl::DlssRenderPreset(settings.UpscalerDlssModel, settings.UpscalerMode) != key.Preset)
             continue;
         const auto start = std::chrono::steady_clock::now();
         const bool prepared = mNriInterop.PrepareDlss(mCurrentFrame, key);
-        std::fprintf(stderr, "TRIAEVUM_DLSS_FEATURE_PREPARED prepared=%d output=%ux%u ms=%.1f\n",
+        std::fprintf(stderr, "SM3DL_DLSS_FEATURE_PREPARED prepared=%d output=%ux%u ms=%.1f\n",
                      prepared ? 1 : 0, key.OutputWidth, key.OutputHeight,
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     }
@@ -135,7 +135,7 @@ void GfxRenderingAPIVulkan::Init() {
     mValidationTelemetry.Reset();
     ConfigureNativePicaAotShaders();
     {
-        const char* value = std::getenv("TRIAEVUM_SHADER_PREPARATION");
+        const char* value = std::getenv("SM3DL_SHADER_PREPARATION");
         // Every draw has an always-available program: specialized programs
         // are prepared in the background and swapped in when ready. `sync`
         // keeps the draw-time preparation for comparison.
@@ -162,7 +162,7 @@ void GfxRenderingAPIVulkan::Init() {
                                mVulkanValidation.Enabled()
                                    ? &mValidationTelemetry : nullptr,
                                mGraphicsPipelineLibrariesEnabled)) {
-        SPDLOG_INFO("OOT3D Vulkan NRI v180 interop enabled");
+        SPDLOG_INFO("SM3DL Vulkan NRI v180 interop enabled");
         // A pass replacing screen resources mid-frame may have recorded them
         // earlier in this frame: execute the recorded prefix, then everything
         // still in flight, and continue recording in the same frame.
@@ -171,10 +171,10 @@ void GfxRenderingAPIVulkan::Init() {
             return vkDeviceWaitIdle(mDevice) == VK_SUCCESS;
         });
     } else {
-        SPDLOG_INFO("OOT3D Vulkan NRI interop unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan NRI interop unavailable: {}",
                     mNriInterop.UnavailableReason());
     }
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
     const bool d3d12NgxReady = mD3d12NgxProvider.Initialize(mInstance, mPhysicalDevice, mDevice, mGraphicsQueueFamily,
                                                             kFramesInFlight, mD3d12InteropExtensionsEnabled);
     const auto& d3d12NgxStatus = mD3d12NgxProvider.Status();
@@ -202,50 +202,50 @@ void GfxRenderingAPIVulkan::Init() {
     });
     if (d3d12NgxReady) {
         const auto& status = mD3d12NgxProvider.Status();
-        SPDLOG_INFO("OOT3D D3D12 NGX provider ready on {} (vendor={:#06x}, device={:#06x}): {}", status.AdapterName,
+        SPDLOG_INFO("SM3DL D3D12 NGX provider ready on {} (vendor={:#06x}, device={:#06x}): {}", status.AdapterName,
                     status.VendorId, status.DeviceId, status.Detail);
     } else {
-        SPDLOG_INFO("OOT3D D3D12 NGX provider unavailable: {}", mD3d12NgxProvider.UnavailableReason());
+        SPDLOG_INFO("SM3DL D3D12 NGX provider unavailable: {}", mD3d12NgxProvider.UnavailableReason());
     }
 #endif
     if (!mNriSwapchainExtensionsEnabled) {
         constexpr const char* reason =
             "VK_KHR_get_surface_capabilities2 is unavailable";
         mDiagnostics.SetVulkanPresentationFallback(
-            Oot3dVulkanPresentationFallbackReason::
+            Sm3dlVulkanPresentationFallbackReason::
                 MissingSurfaceCapabilities2,
             reason);
-        SPDLOG_INFO("OOT3D Vulkan NRI swapchain unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan NRI swapchain unavailable: {}",
                     reason);
     } else if (!mNriSwapchainQueueEligible) {
         constexpr const char* reason =
             "graphics and presentation use separate queue families";
         mDiagnostics.SetVulkanPresentationFallback(
-            Oot3dVulkanPresentationFallbackReason::
+            Sm3dlVulkanPresentationFallbackReason::
                 SeparateQueueFamilies,
             reason);
-        SPDLOG_INFO("OOT3D Vulkan NRI swapchain unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan NRI swapchain unavailable: {}",
                     reason);
     } else if (!mNriSwapchain.Initialize(mNriInterop)) {
         mDiagnostics.SetVulkanPresentationFallback(
-            Oot3dVulkanPresentationFallbackReason::
+            Sm3dlVulkanPresentationFallbackReason::
                 NriInitializationFailed,
             mNriSwapchain.UnavailableReason());
-        SPDLOG_INFO("OOT3D Vulkan NRI swapchain unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan NRI swapchain unavailable: {}",
                     mNriSwapchain.UnavailableReason());
     } else {
         mDiagnostics.SetVulkanPresentationFallback(
-            Oot3dVulkanPresentationFallbackReason::None, {});
+            Sm3dlVulkanPresentationFallbackReason::None, {});
     }
     const char* nriPicaPipelines =
-        std::getenv("OOT3D_GRAPHICS_NRI_PICA_PIPELINES");
+        std::getenv("SM3DL_GRAPHICS_NRI_PICA_PIPELINES");
     const bool nriPicaPipelinesEnabled =
         nriPicaPipelines == nullptr ||
         std::string_view(nriPicaPipelines) != "0";
     if (!nriPicaPipelinesEnabled ||
         !mNriPicaPipelineBridge.Initialize(mNriInterop, mAllNativePipelinesUseLibraries,
                                            mGraphicsPipelineLibrariesEnabled)) {
-        SPDLOG_INFO("OOT3D Vulkan NRI PICA pipeline bridge unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan NRI PICA pipeline bridge unavailable: {}",
                     nriPicaPipelinesEnabled
                         ? mNriPicaPipelineBridge.UnavailableReason()
                         : "disabled by environment");
@@ -266,7 +266,7 @@ void GfxRenderingAPIVulkan::Init() {
     // Grass rule textures' signatures, for their twins in scenes that do not
     // draw them.
     if (const auto directory = VulkanShaderCacheDirectory(); !directory.empty())
-        Oot3d::GrassTextureSourceCache::Instance().SetSignatureStore(
+        Sm3dl::GrassTextureSourceCache::Instance().SetSignatureStore(
             directory / "grass_texture_signatures.bin");
     if ((mNativePicaPreparationMode == NativePicaPreparationMode::Hybrid ||
          mNativePicaPreparationMode == NativePicaPreparationMode::Uber) &&
@@ -279,7 +279,7 @@ void GfxRenderingAPIVulkan::Init() {
         mPreparationQueue = std::make_unique<Renderer3ds::PicaPreparationQueue>(
             std::clamp(hardware / 4U, 1U, 3U));
     }
-    std::fprintf(stderr, "TRIAEVUM_SHADER_PREPARATION mode=%s threads=%u libraries=%u all_libraries=%u\n",
+    std::fprintf(stderr, "SM3DL_SHADER_PREPARATION mode=%s threads=%u libraries=%u all_libraries=%u\n",
         mNativePicaPreparationMode == NativePicaPreparationMode::Synchronous ? "sync"
         : mNativePicaPreparationMode == NativePicaPreparationMode::Complete ? "complete"
         : mNativePicaPreparationMode == NativePicaPreparationMode::Hybrid ? "hybrid" : "uber",
@@ -287,45 +287,45 @@ void GfxRenderingAPIVulkan::Init() {
         unsigned(mGraphicsPipelineLibrariesEnabled), unsigned(mAllNativePipelinesUseLibraries));
     if (!mNriPicaTextureImageOwner.Initialize(mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA texture images unavailable: {}",
+            "SM3DL Vulkan NRI PICA texture images unavailable: {}",
             mNriPicaTextureImageOwner.UnavailableReason());
     }
     if (!mNriPicaDisplayImageOwner.Initialize(
             mNriInterop,
-            "OOT3D_GRAPHICS_NRI_PICA_DISPLAY_IMAGES",
+            "SM3DL_GRAPHICS_NRI_PICA_DISPLAY_IMAGES",
             "NRI PICA display image ownership")) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA display images unavailable: {}",
+            "SM3DL Vulkan NRI PICA display images unavailable: {}",
             mNriPicaDisplayImageOwner.UnavailableReason());
     }
     if (!mNriPicaRenderTargetOwner.Initialize(mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA render targets unavailable: {}",
+            "SM3DL Vulkan NRI PICA render targets unavailable: {}",
             mNriPicaRenderTargetOwner.UnavailableReason());
     }
     if (!mNriPicaRenderTargetInitPass.Initialize(mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA render-target initialization unavailable: {}",
+            "SM3DL Vulkan NRI PICA render-target initialization unavailable: {}",
             mNriPicaRenderTargetInitPass.UnavailableReason());
     }
     if (!mNriPicaDisplayCopyPass.Initialize(mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA display copies unavailable: {}",
+            "SM3DL Vulkan NRI PICA display copies unavailable: {}",
             mNriPicaDisplayCopyPass.UnavailableReason());
     }
     if (!mNriPicaTextureCopyCapturePass.Initialize(mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA raw-copy capture unavailable: {}",
+            "SM3DL Vulkan NRI PICA raw-copy capture unavailable: {}",
             mNriPicaTextureCopyCapturePass.UnavailableReason());
     }
     if (!mNriPicaTextureCopyDerivePass.Initialize(mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA raw-copy derivation unavailable: {}",
+            "SM3DL Vulkan NRI PICA raw-copy derivation unavailable: {}",
             mNriPicaTextureCopyDerivePass.UnavailableReason());
     }
     if (!mNriPicaMemoryFillClearPass.Initialize(mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA memory-fill clears unavailable: {}",
+            "SM3DL Vulkan NRI PICA memory-fill clears unavailable: {}",
             mNriPicaMemoryFillClearPass.UnavailableReason());
     }
     constexpr uint64_t kNriPicaTextureUploadBytesPerFrame =
@@ -333,123 +333,123 @@ void GfxRenderingAPIVulkan::Init() {
     if (!mNriPicaTextureUploadPass.Initialize(
             mNriInterop, kNriPicaTextureUploadBytesPerFrame)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan NRI PICA texture uploads unavailable: {}",
+            "SM3DL Vulkan NRI PICA texture uploads unavailable: {}",
             mNriPicaTextureUploadPass.UnavailableReason());
     }
     if (!mAmbientOcclusionPass.Initialize(mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan GTAO unavailable: {}", mAmbientOcclusionPass.UnavailableReason());
+        SPDLOG_INFO("SM3DL Vulkan GTAO unavailable: {}", mAmbientOcclusionPass.UnavailableReason());
     }
     if (!mCacaoPass.Initialize(mPhysicalDevice, mDevice, mNriInterop))
-        SPDLOG_INFO("OOT3D Vulkan CACAO unavailable: {}", mCacaoPass.UnavailableReason());
+        SPDLOG_INFO("SM3DL Vulkan CACAO unavailable: {}", mCacaoPass.UnavailableReason());
     if (!mMxaoPass.Initialize(mPhysicalDevice, mDevice, mNriInterop))
-        SPDLOG_INFO("OOT3D Vulkan MXAO unavailable: {}", mMxaoPass.UnavailableReason());
+        SPDLOG_INFO("SM3DL Vulkan MXAO unavailable: {}", mMxaoPass.UnavailableReason());
     if (!mHiZDepthPyramidPass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan Hi-Z unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan Hi-Z unavailable: {}",
                     mHiZDepthPyramidPass.UnavailableReason());
     }
     if (!mHiZReflectionPass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan SSR unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan SSR unavailable: {}",
                     mHiZReflectionPass.UnavailableReason());
     }
     if (!mFidelityFxSssrPass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan FidelityFX SSSR unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan FidelityFX SSSR unavailable: {}",
                     mFidelityFxSssrPass.UnavailableReason());
     }
     if (!mBrixelizerGiPass.Initialize(mPhysicalDevice, mDevice, mNriInterop, mBrixelizerScene)) {
-        SPDLOG_INFO("OOT3D Vulkan Brixelizer GI unavailable: {}", mBrixelizerGiPass.UnavailableReason());
+        SPDLOG_INFO("SM3DL Vulkan Brixelizer GI unavailable: {}", mBrixelizerGiPass.UnavailableReason());
     }
     // Screen-space GI creates its pipelines off the frame, the first time the
     // mode is requested.
     mScreenSpaceGi.Initialize(mPhysicalDevice, mDevice, mNriInterop, kFramesInFlight);
     if (!mReflectionIblPass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan reflection IBL unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan reflection IBL unavailable: {}",
                     mReflectionIblPass.UnavailableReason());
     }
     if (!mReflectionMaterialResolvePass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan reflection material resolve unavailable: {}",
+            "SM3DL Vulkan reflection material resolve unavailable: {}",
             mReflectionMaterialResolvePass.UnavailableReason());
     }
     if (!mLinearSceneColorPass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan linear scene color unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan linear scene color unavailable: {}",
                     mLinearSceneColorPass.UnavailableReason());
     }
     if (!mMotionVectorPass.Initialize(mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan motion vectors unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan motion vectors unavailable: {}",
                     mMotionVectorPass.UnavailableReason());
     }
     if (!mNriDirectionalShadowPass.Initialize(mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D NRI directional shadows unavailable: {}", mNriDirectionalShadowPass.UnavailableReason());
+        SPDLOG_INFO("SM3DL NRI directional shadows unavailable: {}", mNriDirectionalShadowPass.UnavailableReason());
     }
     if (!mTemporalAaPass.Initialize(mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan TAA unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan TAA unavailable: {}",
                     mTemporalAaPass.UnavailableReason());
     }
     if (!mNriEffectGraphTransientImageArena.Initialize(
             mDevice, mNriInterop)) {
         SPDLOG_INFO(
-            "OOT3D Vulkan effect-graph transient image arena unavailable: {}",
+            "SM3DL Vulkan effect-graph transient image arena unavailable: {}",
             mNriEffectGraphTransientImageArena.UnavailableReason());
     }
     if (!mSceneCompositePass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan scene composite unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan scene composite unavailable: {}",
                     mSceneCompositePass.UnavailableReason());
     }
     if (!mSmaa1xPass.Initialize(
             mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan SMAA 1x unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan SMAA 1x unavailable: {}",
                     mSmaa1xPass.UnavailableReason());
     }
     if (!mNriUpscalerPass.Initialize(mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan NIS unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan NIS unavailable: {}",
                     mNriUpscalerPass.UnavailableReason());
     }
     if (!mUpscalerGuidePass.Initialize(mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan upscaler guide resampling unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan upscaler guide resampling unavailable: {}",
                     mUpscalerGuidePass.UnavailableReason());
     }
     if (!mNativeUiOverlayPass.Initialize(mPhysicalDevice, mDevice, mNriInterop)) {
-        SPDLOG_INFO("OOT3D Vulkan native UI overlay unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan native UI overlay unavailable: {}",
                     mNativeUiOverlayPass.UnavailableReason());
     }
-    auto& settingsRuntime = Oot3d::GraphicsSettingsRuntime::Instance();
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::NriInterop,
+    auto& settingsRuntime = Sm3dl::GraphicsSettingsRuntime::Instance();
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::NriInterop,
                                   mNriInterop.Available(), mNriInterop.UnavailableReason());
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::NriDirectionalShadows,
+        Sm3dl::GraphicsCapability::NriDirectionalShadows,
         mNriDirectionalShadowPass.Available(),
         mNriDirectionalShadowPass.UnavailableReason());
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::SampledSceneColor, true);
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::SampledDepth, true);
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::NormalGuide, true);
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::MaterialGuide, true);
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::NativeSurfaceLighting, true);
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::FidelityFxCacao,
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::SampledSceneColor, true);
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::SampledDepth, true);
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::NormalGuide, true);
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::MaterialGuide, true);
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::NativeSurfaceLighting, true);
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::FidelityFxCacao,
                                   mCacaoPass.Available(), mCacaoPass.UnavailableReason());
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::ImmerseMxao,
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::ImmerseMxao,
                                   mMxaoPass.Available(), mMxaoPass.UnavailableReason());
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::MotionVectors,
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::MotionVectors,
                                   mMotionVectorPass.Available(),
                                   mMotionVectorPass.UnavailableReason());
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::TemporalHistory,
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::TemporalHistory,
                                   mMotionVectorPass.Available() &&
                                       mTemporalAaPass.Available(),
                                   mTemporalAaPass.Available()
                                       ? mMotionVectorPass.UnavailableReason()
                                        : mTemporalAaPass.UnavailableReason());
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::LinearHdrWorkingColor,
+        Sm3dl::GraphicsCapability::LinearHdrWorkingColor,
         mLinearSceneColorPass.Available(),
         mLinearSceneColorPass.UnavailableReason());
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::Smaa1x,
+        Sm3dl::GraphicsCapability::Smaa1x,
         mSmaa1xPass.Available(),
         mSmaa1xPass.UnavailableReason());
     const bool fidelityFxSssrAvailable =
@@ -475,22 +475,22 @@ void GfxRenderingAPIVulkan::Init() {
         fidelityFxSssrReason =
             mReflectionMaterialResolvePass.UnavailableReason();
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::FidelityFxSssr,
+        Sm3dl::GraphicsCapability::FidelityFxSssr,
         fidelityFxSssrAvailable, fidelityFxSssrReason);
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::NriNisUpscaler,
+        Sm3dl::GraphicsCapability::NriNisUpscaler,
         mNriUpscalerPass.Available(), mNriUpscalerPass.UnavailableReason());
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::NriFsrUpscaler,
+        Sm3dl::GraphicsCapability::NriFsrUpscaler,
         mNriUpscalerPass.FsrAvailable(),
         mNriInterop.FsrUnavailableReason());
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::NriXessUpscaler, false,
+        Sm3dl::GraphicsCapability::NriXessUpscaler, false,
         "NRI XeSS is unavailable on the Vulkan backend");
     const bool dlssAvailable = mNgxVulkanRequirementsSatisfied &&
         mNriUpscalerPass.DlssAvailable();
     const auto& ngxRequirements =
-        Oot3d::GetNriNgxVulkanRequirements();
+        Sm3dl::GetNriNgxVulkanRequirements();
     std::string dlssCapabilityDetail;
     if (!mNgxVulkanRequirementsSatisfied) {
         dlssCapabilityDetail = mNgxVulkanUnavailableReason.empty()
@@ -502,60 +502,60 @@ void GfxRenderingAPIVulkan::Init() {
         dlssCapabilityDetail = "Official NVIDIA NGX " +
             ngxRequirements.RuntimeVersion + " (DLSS SR / DLAA)";
     }
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
     dlssCapabilityDetail += mD3d12NgxProvider.Available()
         ? "; D3D12 NGX persistent per-frame bridge ready"
         : "; D3D12 NGX provider unavailable: " +
               mD3d12NgxProvider.UnavailableReason();
 #endif
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::NriDlssUpscaler,
+        Sm3dl::GraphicsCapability::NriDlssUpscaler,
         dlssAvailable, dlssCapabilityDetail);
     if (dlssAvailable) {
-        SPDLOG_INFO("OOT3D Vulkan DLSS ready: {}",
+        SPDLOG_INFO("SM3DL Vulkan DLSS ready: {}",
                     dlssCapabilityDetail);
     } else {
-        SPDLOG_INFO("OOT3D Vulkan DLSS unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan DLSS unavailable: {}",
                     dlssCapabilityDetail);
     }
     // What a tester's console shows of the upscalers this device offers.
     std::fprintf(stderr,
-                 "TRIAEVUM_UPSCALERS nis=%d fsr=%d dlss=%d nis_reason=\"%s\" fsr_reason=\"%s\" dlss_detail=\"%s\"\n",
+                 "SM3DL_UPSCALERS nis=%d fsr=%d dlss=%d nis_reason=\"%s\" fsr_reason=\"%s\" dlss_detail=\"%s\"\n",
                  mNriUpscalerPass.Available() ? 1 : 0, mNriUpscalerPass.FsrAvailable() ? 1 : 0,
                  dlssAvailable ? 1 : 0, mNriUpscalerPass.UnavailableReason().c_str(),
                  mNriInterop.FsrUnavailableReason().c_str(), dlssCapabilityDetail.c_str());
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::Msaa2x,
+        Sm3dl::GraphicsCapability::Msaa2x,
         (mNativePicaSupportedSampleCounts & VK_SAMPLE_COUNT_2_BIT) != 0U,
         "2x color/depth sampling is unavailable");
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::Msaa4x,
+        Sm3dl::GraphicsCapability::Msaa4x,
         (mNativePicaSupportedSampleCounts & VK_SAMPLE_COUNT_4_BIT) != 0U,
         "4x color/depth sampling is unavailable");
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::Msaa8x,
+        Sm3dl::GraphicsCapability::Msaa8x,
         (mNativePicaSupportedSampleCounts & VK_SAMPLE_COUNT_8_BIT) != 0U,
         "8x color/depth sampling is unavailable");
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::MultisampledDepthResolve,
+        Sm3dl::GraphicsCapability::MultisampledDepthResolve,
         mNativePicaDepthResolveMode != VK_RESOLVE_MODE_NONE,
         "multisampled depth resolve is unavailable");
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::PresentTearing,
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::PresentTearing,
                                   mWindowBackend->CanDisableVsync());
-    settingsRuntime.SetCapability(Oot3d::GraphicsCapability::ExclusiveFullscreen,
+    settingsRuntime.SetCapability(Sm3dl::GraphicsCapability::ExclusiveFullscreen,
                                   true);
     mVsyncEnabled = settingsRuntime.Snapshot().VSync;
     CreateSyncObjects();
     CreateSwapchainResources();
     if (!mNriPicaScanoutPass.Initialize(mDevice, mNriInterop) ||
         !mNriPicaScanoutPass.Configure(mSwapchainFormat)) {
-        SPDLOG_INFO("OOT3D Vulkan NRI PICA scanout unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan NRI PICA scanout unavailable: {}",
                     mNriPicaScanoutPass.UnavailableReason());
     }
     CreateShaderResources();
     bool picaDynamicRenderingEnabled = mDynamicRenderingEnabled;
     if (const char* overrideValue =
-            std::getenv("OOT3D_GRAPHICS_PICA_DYNAMIC_RENDERING");
+            std::getenv("SM3DL_GRAPHICS_PICA_DYNAMIC_RENDERING");
         overrideValue != nullptr &&
         std::string_view(overrideValue) == "0")
         picaDynamicRenderingEnabled = false;
@@ -563,13 +563,13 @@ void GfxRenderingAPIVulkan::Init() {
             mDevice, &mNriInterop, mDepthFormat,
             mNativePicaDepthResolveMode,
             picaDynamicRenderingEnabled)) {
-        SPDLOG_INFO("OOT3D Vulkan PICA dynamic rendering unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan PICA dynamic rendering unavailable: {}",
                     mPicaDynamicRenderingScope.UnavailableReason());
     }
     // Both GI modes are experimental: offered only by builds configured with
     // THREE_DS_RECOMP_OFFER_EXPERIMENTAL_GI. Elsewhere the settings keep them
     // Off and F1 shows why.
-#ifdef TRIAEVUM_OFFER_EXPERIMENTAL_GI
+#ifdef SM3DL_OFFER_EXPERIMENTAL_GI
     constexpr bool kOfferExperimentalGi = true;
 #else
     constexpr bool kOfferExperimentalGi = false;
@@ -579,7 +579,7 @@ void GfxRenderingAPIVulkan::Init() {
         // The GI albedo guide is an eighth colour attachment, bound only
         // through dynamic rendering.
         std::string reason;
-        bool supported = Oot3d::BrixelizerScene::Supported(mInstance, mPhysicalDevice, reason);
+        bool supported = Sm3dl::BrixelizerScene::Supported(mInstance, mPhysicalDevice, reason);
         if (supported && !mPicaDynamicRenderingScope.Available()) {
             supported = false;
             reason = "global illumination requires PICA dynamic rendering";
@@ -588,13 +588,13 @@ void GfxRenderingAPIVulkan::Init() {
             supported = false;
             reason = kExperimentalGiReason;
         }
-        Oot3d::GraphicsSettingsRuntime::Instance().SetCapability(
-            Oot3d::GraphicsCapability::BrixelizerGlobalIllumination, supported, reason);
+        Sm3dl::GraphicsSettingsRuntime::Instance().SetCapability(
+            Sm3dl::GraphicsCapability::BrixelizerGlobalIllumination, supported, reason);
     }
     {
         // The screen-space GI reads the same albedo guide (dynamic rendering).
         std::string reason;
-        bool supported = Oot3d::ScreenSpaceGiProvider::Supported(mPhysicalDevice, reason);
+        bool supported = Sm3dl::ScreenSpaceGiProvider::Supported(mPhysicalDevice, reason);
         if (supported && !mPicaDynamicRenderingScope.Available()) {
             supported = false;
             reason = "screen-space global illumination requires PICA dynamic rendering";
@@ -603,8 +603,8 @@ void GfxRenderingAPIVulkan::Init() {
             supported = false;
             reason = kExperimentalGiReason;
         }
-        Oot3d::GraphicsSettingsRuntime::Instance().SetCapability(
-            Oot3d::GraphicsCapability::ScreenSpaceGlobalIllumination, supported, reason);
+        Sm3dl::GraphicsSettingsRuntime::Instance().SetCapability(
+            Sm3dl::GraphicsCapability::ScreenSpaceGlobalIllumination, supported, reason);
     }
     if (!mInteractiveGrassPass.Initialize(mPhysicalDevice, mDevice,
                                           mNriInterop.Shaders(),
@@ -613,7 +613,7 @@ void GfxRenderingAPIVulkan::Init() {
                                           mNativePicaSampleCount,
                                           mPicaDynamicRenderingScope.Available(),
                                           mDepthFormat, mPipelineCache)) {
-        SPDLOG_INFO("OOT3D Vulkan interactive grass unavailable: {}",
+        SPDLOG_INFO("SM3DL Vulkan interactive grass unavailable: {}",
                     mInteractiveGrassPass.UnavailableReason());
     }
     mWorldDebugLinePass.Initialize(mPhysicalDevice, mDevice, mNriInterop.Shaders(),
@@ -697,7 +697,7 @@ void GfxRenderingAPIVulkan::Shutdown() {
         mNriPicaTextureImageOwner.Shutdown();
         DestroySwapchainResources();
         mNriSwapchain.Shutdown();
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
         for (uint32_t slot = 0U; slot < kFramesInFlight; ++slot) {
             const VkImage output =
                 mD3d12NgxProvider.FrameOutputImage(slot);
@@ -718,12 +718,12 @@ void GfxRenderingAPIVulkan::Shutdown() {
             DestroyTexture(texture);
         }
         mTextures.clear();
-        for (auto& [id, cached] : mOot3dCachedVertexBuffers) {
+        for (auto& [id, cached] : mSm3dlCachedVertexBuffers) {
             for (auto& buffer : cached.Buffers) {
                 DestroyBuffer(buffer);
             }
         }
-        mOot3dCachedVertexBuffers.clear();
+        mSm3dlCachedVertexBuffers.clear();
         DestroyTexture(mFallbackTexture);
         DestroyTexture(mGeometryGuideFallback);
         for (VkSampler sampler : mRetiredSamplers) {
@@ -773,9 +773,9 @@ void GfxRenderingAPIVulkan::Shutdown() {
         }
         DestroyGpuTextureCopySurfaces();
         DestroyRawCopyEncodeResources();
-        if (mOot3dShadow2dRenderPass != VK_NULL_HANDLE) {
-            vkDestroyRenderPass(mDevice, mOot3dShadow2dRenderPass, nullptr);
-            mOot3dShadow2dRenderPass = VK_NULL_HANDLE;
+        if (mSm3dlShadow2dRenderPass != VK_NULL_HANDLE) {
+            vkDestroyRenderPass(mDevice, mSm3dlShadow2dRenderPass, nullptr);
+            mSm3dlShadow2dRenderPass = VK_NULL_HANDLE;
         }
         if (mCommandPool != VK_NULL_HANDLE) {
             vkDestroyCommandPool(mDevice, mCommandPool, nullptr);
@@ -804,9 +804,9 @@ void GfxRenderingAPIVulkan::Shutdown() {
     mRenderPassActive = false;
     mOverlayRenderPassActive = false;
     mFrameSubmitted = false;
-    mOot3dShadow2dPassActive = false;
-    mActiveOot3dShadow2dFramebufferId = -1;
-    mBoundOot3dShadow2dFramebufferId = -1;
+    mSm3dlShadow2dPassActive = false;
+    mActiveSm3dlShadow2dFramebufferId = -1;
+    mBoundSm3dlShadow2dFramebufferId = -1;
 }
 
 } // namespace Fast

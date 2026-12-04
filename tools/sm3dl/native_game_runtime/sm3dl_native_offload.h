@@ -2,11 +2,11 @@
 
 // Work taken off the game thread (Switch core 0), each part switchable for
 // A/B on the console. Every part leaves the image, the audio and the order
-// the guest observes unchanged (tests: oot3d_native_offload_tests).
+// the guest observes unchanged (tests: sm3dl_native_offload_tests).
 //
 // Switch: sdmc:/switch/sm3dl/config/offload_<part>; absent = on, "0" = the
-// previous code path. Desktop: TRIAEVUM_OFFLOAD=1 turns every part on,
-// TRIAEVUM_OFFLOAD_<PART>=0/1 one part (all off by default off the Switch).
+// previous code path. Desktop: SM3DL_OFFLOAD=1 turns every part on,
+// SM3DL_OFFLOAD_<PART>=0/1 one part (all off by default off the Switch).
 //
 //  capture: PICA submission capture (inside the guest's GX commands): the
 //           draw packet is built where the queue keeps it (one ~11 KiB copy
@@ -35,7 +35,7 @@
 #include <string_view>
 #include <thread>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeOffloadOptions {
     bool Capture = false;
@@ -70,10 +70,10 @@ inline NativeOffloadOptions ReadNativeOffloadOptions() {
         return ParseOffloadSwitch(text);
     };
 #else
-    const char* all = std::getenv("TRIAEVUM_OFFLOAD");
+    const char* all = std::getenv("SM3DL_OFFLOAD");
     const bool allOn = all != nullptr && ParseOffloadSwitch(all) && std::string_view(all) != "";
     const auto part = [allOn](const char* name) {
-        std::string variable = "TRIAEVUM_OFFLOAD_";
+        std::string variable = "SM3DL_OFFLOAD_";
         for (const char* c = name; *c != '\0'; ++c)
             variable.push_back(static_cast<char>(*c >= 'a' && *c <= 'z' ? *c - 'a' + 'A' : *c));
         const char* value = std::getenv(variable.c_str());
@@ -199,4 +199,4 @@ class AsyncLineWriter final {
     std::atomic<uint64_t> mWriteNanoseconds{0};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

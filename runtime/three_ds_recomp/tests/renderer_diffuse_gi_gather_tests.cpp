@@ -3,7 +3,7 @@
 // order, plus the [B2] cross-check, the depth-derived geometric normal on a
 // sloped plane (M1 open point 3) and the sector-count study (M1 open point 5).
 // Lines starting with DGI_REPORT are the reproducible numbers quoted in
-// docs/TRIAEVUM_SCREEN_SPACE_GI.md.
+// docs/SM3DL_SCREEN_SPACE_GI.md.
 #include "fast/renderer/diffuse_gi_gather.h"
 #include "fast/renderer/diffuse_gi_scene.h"
 

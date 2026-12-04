@@ -4,7 +4,7 @@
 #include <optional>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 enum class SceneEnvironmentGroup : uint8_t { Indoor, TimeFlows, TimeAtEntry, FixedTime };
 inline constexpr std::array<const char*, 4> kEnvironmentGroupIds{
     "indoor", "outdoor-time-flows", "outdoor-time-at-entry", "outdoor-fixed-time"};
@@ -26,9 +26,9 @@ inline const char* EnvironmentSourceLabel(SceneEnvironmentSource source) {
   case SceneEnvironmentSource::Group: return "Group standard";
   case SceneEnvironmentSource::Base: return "Base";
   case SceneEnvironmentSource::Day: return "Day result";
-  case SceneEnvironmentSource::DefaultScene: return "TriAevum default (scene)";
-  case SceneEnvironmentSource::DefaultGroup: return "TriAevum default (group)";
+  case SceneEnvironmentSource::DefaultScene: return "Sm3dl default (scene)";
+  case SceneEnvironmentSource::DefaultGroup: return "Sm3dl default (group)";
   }
   return "Base";
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

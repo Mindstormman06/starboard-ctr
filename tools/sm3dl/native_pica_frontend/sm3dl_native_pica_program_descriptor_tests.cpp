@@ -1,14 +1,14 @@
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_program_descriptor.h"
-#include "oot3d_native_pica_canonical_hash.h"
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_program_descriptor.h"
+#include "sm3dl_native_pica_canonical_hash.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 
 #include <cstdlib>
 #include <iostream>
 #include <optional>
 #include <string>
 
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
 #include <shaderc/shaderc.hpp>
 #endif
 
@@ -16,13 +16,13 @@ namespace {
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_pica_program_descriptor_tests: " << message
+        std::cerr << "sm3dl_native_pica_program_descriptor_tests: " << message
                   << '\n';
         std::exit(1);
     }
 }
 
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
 void RequireFragmentShaderCompiles(const std::string& source) {
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
@@ -41,9 +41,9 @@ void RequireFragmentShaderCompiles(const std::string& source) {
 // The specialized program runs the parametric lighting text with its decoded
 // program as a constant: returns that program when the source carries it.
 std::optional<Fast::Renderer3ds::PicaLightingProgram> ConstantLightingProgram(
-    const std::string& source, const Oot3dNativeGame::Oot3dPicaDrawPacket& packet) {
-    const auto program = Fast::Oot3d::BuildPicaLightingProgram(
-        Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers));
+    const std::string& source, const Sm3dlNativeGame::Sm3dlPicaDrawPacket& packet) {
+    const auto program = Fast::Sm3dl::BuildPicaLightingProgram(
+        Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers));
     std::string control = "const PicaLightingProgram pica_lighting_constant_program = "
                           "PicaLightingProgram(uvec4(";
     for (size_t i = 0; i < program.Control.size(); ++i)
@@ -52,8 +52,8 @@ std::optional<Fast::Renderer3ds::PicaLightingProgram> ConstantLightingProgram(
     return program;
 }
 
-Oot3dNativeGame::Oot3dPicaDrawPacket MakePacket() {
-    Oot3dNativeGame::Oot3dPicaDrawPacket packet;
+Sm3dlNativeGame::Sm3dlPicaDrawPacket MakePacket() {
+    Sm3dlNativeGame::Sm3dlPicaDrawPacket packet;
     packet.VertexShader.ProgramWordCount = 2;
     packet.VertexShader.Program[0] = 0x12345678U;
     packet.VertexShader.Program[1] = 0x9ABCDEF0U;
@@ -74,15 +74,15 @@ Oot3dNativeGame::Oot3dPicaDrawPacket MakePacket() {
     return packet;
 }
 
-Oot3dNativeGame::Oot3dPicaDecodedDrawState MakeState() {
-    Oot3dNativeGame::Oot3dPicaDecodedDrawState state;
+Sm3dlNativeGame::Sm3dlPicaDecodedDrawState MakeState() {
+    Sm3dlNativeGame::Sm3dlPicaDecodedDrawState state;
     state.ShaderInterface.VertexMainOffset = 0U;
     state.ShaderInterface.MaximumInputAttribute = 0U;
     state.ShaderInterface.OutputMask = 1U;
     state.VertexInput.AttributeCount = 1U;
     state.VertexInput.Attributes[0].Default = false;
     state.VertexInput.Attributes[0].Format =
-        Oot3dNativeGame::Oot3dPicaVertexFormat::Float;
+        Sm3dlNativeGame::Sm3dlPicaVertexFormat::Float;
     state.VertexInput.Attributes[0].ComponentCount = 3U;
     state.VertexInput.Loaders[0].ByteStride = 12U;
     state.VertexInput.Loaders[0].ComponentCount = 1U;
@@ -97,7 +97,7 @@ Oot3dNativeGame::Oot3dPicaDecodedDrawState MakeState() {
 }
 
 void TestCanonicalHashZeroRuns() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     uint32_t random = 0x12345678U;
     const auto next = [&] {
         random ^= random << 13;
@@ -134,7 +134,7 @@ void TestCanonicalHashZeroRuns() {
                     reference = (reference ^ byte) * 1099511628211ULL;
                 }
                 if (reference == 0) reference = 1;
-                Require(HashOot3dPicaCanonicalBytes(view) == reference,
+                Require(HashSm3dlPicaCanonicalBytes(view) == reference,
                         "canonical byte hash differs from original bytewise algorithm");
                 ++byteCases;
             }
@@ -148,8 +148,8 @@ void TestCanonicalHashZeroRuns() {
 // value must still equal a bytewise FNV-1a of the whole file, whatever
 // changed in between.
 void TestIncrementalRegisterFileHash() {
-    using namespace Oot3dNativeGame;
-    const auto reference = [](const Oot3dPicaDrawPacket& packet) {
+    using namespace Sm3dlNativeGame;
+    const auto reference = [](const Sm3dlPicaDrawPacket& packet) {
         uint64_t hash = 1469598103934665603ULL;
         const auto appendByte = [&](uint8_t byte) {
             hash = (hash ^ byte) * 1099511628211ULL;
@@ -159,8 +159,8 @@ void TestIncrementalRegisterFileHash() {
                 appendByte(static_cast<uint8_t>(word >> shift));
             }
         };
-        constexpr std::string_view domain = "oot3d.pica.register_file";
-        appendWord(kOot3dPicaProgramDescriptorSchemaVersion);
+        constexpr std::string_view domain = "sm3dl.pica.register_file";
+        appendWord(kSm3dlPicaProgramDescriptorSchemaVersion);
         appendWord(static_cast<uint32_t>(domain.size()));
         for (const char c : domain) appendByte(static_cast<uint8_t>(c));
         appendWord(static_cast<uint32_t>(packet.Registers.size()));
@@ -197,7 +197,7 @@ void TestIncrementalRegisterFileHash() {
             }
             break;
         }
-        Require(BuildOot3dPicaCanonicalDrawIdentity(packet, state)
+        Require(BuildSm3dlPicaCanonicalDrawIdentity(packet, state)
                         .FullRegisterStateId == reference(packet),
                 "incremental register-file ID differs from a full bytewise hash");
     }
@@ -207,17 +207,17 @@ void TestIncrementalRegisterFileHash() {
 } // namespace
 
 int main() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     TestCanonicalHashZeroRuns();
     TestIncrementalRegisterFileHash();
     auto packet = MakePacket();
     auto state = MakeState();
-    const auto baseline = BuildOot3dPicaCanonicalDrawIdentity(packet, state);
+    const auto baseline = BuildSm3dlPicaCanonicalDrawIdentity(packet, state);
     const auto baselineFeatures =
-        AnalyzeOot3dPicaFragmentFeatures(packet, state);
+        AnalyzeSm3dlPicaFragmentFeatures(packet, state);
     Require(baselineFeatures.FullySupported(),
             "baseline fragment feature classification is unsupported");
-    Require(baseline == BuildOot3dPicaCanonicalDrawIdentity(packet, state),
+    Require(baseline == BuildSm3dlPicaCanonicalDrawIdentity(packet, state),
             "identity is not deterministic");
     Require(baseline.VertexProgramId != 0U &&
                 baseline.FragmentProgramId != 0U &&
@@ -227,10 +227,10 @@ int main() {
             "zero identity escaped the unavailable sentinel");
     // OpenGL and deko3d turn the two per-draw state ids off; the program
     // and pipeline ids must not change with them.
-    SetOot3dPicaCanonicalStateIdsEnabled(false);
+    SetSm3dlPicaCanonicalStateIdsEnabled(false);
     const auto withoutStateIds =
-        BuildOot3dPicaCanonicalDrawIdentity(packet, state);
-    SetOot3dPicaCanonicalStateIdsEnabled(true);
+        BuildSm3dlPicaCanonicalDrawIdentity(packet, state);
+    SetSm3dlPicaCanonicalStateIdsEnabled(true);
     Require(withoutStateIds.DynamicStateId == 0U &&
                 withoutStateIds.FullRegisterStateId == 0U &&
                 withoutStateIds.VertexProgramId == baseline.VertexProgramId &&
@@ -238,13 +238,13 @@ int main() {
                     baseline.FragmentProgramId &&
                 withoutStateIds.RasterStateId == baseline.RasterStateId &&
                 withoutStateIds.PipelineId == baseline.PipelineId &&
-                BuildOot3dPicaCanonicalDrawIdentity(packet, state) == baseline,
+                BuildSm3dlPicaCanonicalDrawIdentity(packet, state) == baseline,
             "turning the per-draw state ids off changed another id");
 
     auto uniformPacket = packet;
     uniformPacket.VertexShader.FloatUniforms[4][2] = 3.5F;
     const auto uniform =
-        BuildOot3dPicaCanonicalDrawIdentity(uniformPacket, state);
+        BuildSm3dlPicaCanonicalDrawIdentity(uniformPacket, state);
     Require(uniform.VertexProgramId == baseline.VertexProgramId &&
                 uniform.FragmentProgramId == baseline.FragmentProgramId &&
                 uniform.RasterStateId == baseline.RasterStateId &&
@@ -255,7 +255,7 @@ int main() {
 
     auto tevPacket = packet;
     tevPacket.Registers[0x0C2U] ^= 1U;
-    const auto tev = BuildOot3dPicaCanonicalDrawIdentity(tevPacket, state);
+    const auto tev = BuildSm3dlPicaCanonicalDrawIdentity(tevPacket, state);
     Require(tev.VertexProgramId == baseline.VertexProgramId &&
                 tev.FragmentProgramId != baseline.FragmentProgramId &&
                 tev.RasterStateId == baseline.RasterStateId &&
@@ -265,9 +265,9 @@ int main() {
     auto depthState = state;
     depthState.OutputMerger.Depth.TestEnabled = true;
     depthState.OutputMerger.Depth.WriteEnabled = true;
-    depthState.OutputMerger.Depth.Compare = Oot3dPicaCompareFunction::Less;
+    depthState.OutputMerger.Depth.Compare = Sm3dlPicaCompareFunction::Less;
     const auto depth =
-        BuildOot3dPicaCanonicalDrawIdentity(packet, depthState);
+        BuildSm3dlPicaCanonicalDrawIdentity(packet, depthState);
     Require(depth.VertexProgramId == baseline.VertexProgramId &&
                 depth.FragmentProgramId == baseline.FragmentProgramId &&
                 depth.RasterStateId != baseline.RasterStateId &&
@@ -277,11 +277,11 @@ int main() {
     auto unknownRegisterPacket = packet;
     unknownRegisterPacket.Registers[0x2F0U] = 0xBAADF00DU;
     const auto unknown =
-        BuildOot3dPicaCanonicalDrawIdentity(unknownRegisterPacket, state);
+        BuildSm3dlPicaCanonicalDrawIdentity(unknownRegisterPacket, state);
     Require(unknown.FullRegisterStateId != baseline.FullRegisterStateId,
             "full register collision guard ignored a register mutation");
 
-    Require(FormatOot3dPicaCanonicalId(baseline.VertexProgramId).size() == 18U,
+    Require(FormatSm3dlPicaCanonicalId(baseline.VertexProgramId).size() == 18U,
             "canonical ID text is not fixed-width hexadecimal");
 
     auto lightingPacket = packet;
@@ -290,8 +290,8 @@ int main() {
     lightingPacket.Registers[0x149U] = 1U;
     lightingPacket.Registers[0x142U] = 0x0FF00000U;
     const auto lighting =
-        AnalyzeOot3dPicaFragmentFeatures(lightingPacket, state);
-    Oot3dPicaGeneratedFragmentShader lightingShader;
+        AnalyzeSm3dlPicaFragmentFeatures(lightingPacket, state);
+    Sm3dlPicaGeneratedFragmentShader lightingShader;
     std::string lightingError;
     Require(lighting.FragmentLightingEnabled &&
                 lighting.FragmentLighting.Valid() &&
@@ -299,15 +299,15 @@ int main() {
                 lighting.FragmentLighting.LightPermutation[0] == 0U &&
                 lighting.FragmentLighting.Lights[0].Directional &&
                 lighting.FullySupported() &&
-                GenerateOot3dPicaFragmentShader(lightingPacket, state,
+                GenerateSm3dlPicaFragmentShader(lightingPacket, state,
                                                 lightingShader, &lightingError) &&
                 lightingShader.Source.find("pica_diffuse_sum") !=
                     std::string::npos &&
                 lightingShader.Hooks.Has(
-                    Oot3d::Renderer::PicaShaderSemantic::MaterialLightingPoint) &&
+                    Sm3dl::Renderer::PicaShaderSemantic::MaterialLightingPoint) &&
                 lightingShader.Uniforms.Lighting.Diffuse[0][0] == 1.0F,
             "direct native fragment lighting was not generated");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     auto shadowState = state;
@@ -324,11 +324,11 @@ int main() {
         (1U << 18U) | (1U << 19U);
     shadowPacket.Registers[0x1C4U] &= ~1U;
     const auto shadowFeatures =
-        AnalyzeOot3dPicaFragmentFeatures(shadowPacket, shadowState);
+        AnalyzeSm3dlPicaFragmentFeatures(shadowPacket, shadowState);
     Require(shadowFeatures.FullySupported() &&
                 shadowFeatures.Texture0Type == 2U &&
                 (shadowFeatures.ReferencedTextureMask & 1U) != 0U &&
-                GenerateOot3dPicaFragmentShader(
+                GenerateSm3dlPicaFragmentShader(
                     shadowPacket, shadowState, lightingShader,
                     &lightingError) &&
                 lightingShader.Source.find(
@@ -352,14 +352,14 @@ int main() {
                 lightingShader.Hooks.SamplesTexture(0U) &&
                 lightingShader.Hooks.TextureSample(0U) != nullptr &&
                 lightingShader.Hooks.TextureSample(0U)->Operation ==
-                    Oot3d::Renderer::
+                    Sm3dl::Renderer::
                         PicaTextureCoordinateOperation::Shadow2DNative &&
                 lightingShader.Uniforms.ShadowTextureBias == 0x0002468A &&
                 lightingShader.Uniforms.ShadowOrthographic == 1 &&
                 lightingShader.Uniforms.ShadowBiasConstant == 1.0F &&
                 lightingShader.Uniforms.ShadowBiasLinear == 0.5F,
             "native PICA Shadow2D sampling or lighting factor is wrong");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     auto shadowProducerState = state;
@@ -368,10 +368,10 @@ int main() {
     shadowProducerPacket.Registers[0x100U] = 3U;
     shadowProducerPacket.Registers[0x130U] = 0x38003C00U;
     const auto shadowProducerFeatures =
-        AnalyzeOot3dPicaFragmentFeatures(shadowProducerPacket,
+        AnalyzeSm3dlPicaFragmentFeatures(shadowProducerPacket,
                                          shadowProducerState);
     Require(shadowProducerFeatures.FullySupported() &&
-                GenerateOot3dPicaFragmentShader(
+                GenerateSm3dlPicaFragmentShader(
                     shadowProducerPacket, shadowProducerState,
                     lightingShader, &lightingError) &&
                 lightingShader.Source.find(
@@ -384,10 +384,10 @@ int main() {
                 lightingShader.Source.find("gl_FragDepth = pica_depth") ==
                     std::string::npos &&
                 lightingShader.Hooks.Outputs.Depth ==
-                    Oot3d::Renderer::
+                    Sm3dl::Renderer::
                         PicaFragmentDepthOutput::FixedFunction,
             "native PICA Shadow2D producer pass is wrong");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     auto bumpState = state;
@@ -396,16 +396,16 @@ int main() {
     bumpState.Textures[2].Height = 16U;
     bumpState.Texture2UsesCoordinate1 = true;
     auto bumpPacket =
-        std::make_unique<Oot3dPicaDrawPacket>(lightingPacket);
+        std::make_unique<Sm3dlPicaDrawPacket>(lightingPacket);
     bumpPacket->Registers[0x080U] |= (1U << 2U) | (1U << 13U);
     bumpPacket->Registers[0x1C3U] =
         (2U << 22U) | (1U << 28U);
     const auto normalMapFeatures =
-        AnalyzeOot3dPicaFragmentFeatures(*bumpPacket, bumpState);
+        AnalyzeSm3dlPicaFragmentFeatures(*bumpPacket, bumpState);
     Require(normalMapFeatures.FullySupported() &&
                 (normalMapFeatures.ReferencedTextureMask & (1U << 2U)) !=
                     0U &&
-                GenerateOot3dPicaFragmentShader(
+                GenerateSm3dlPicaFragmentShader(
                     *bumpPacket, bumpState, lightingShader,
                     &lightingError) &&
                 lightingShader.Source.find(
@@ -426,13 +426,13 @@ int main() {
                 lightingShader.Hooks.TextureSample(2U) != nullptr &&
                 lightingShader.Hooks.TextureSample(2U)->Coordinate == 1U &&
                 lightingShader.Hooks.Has(
-                    Oot3d::Renderer::PicaShaderSemantic::MaterialNormal),
+                    Sm3dl::Renderer::PicaShaderSemantic::MaterialNormal),
             "native PICA normal-map bump lighting was not generated");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     bumpPacket->Registers[0x1C3U] |= 1U << 30U;
-    Require(GenerateOot3dPicaFragmentShader(
+    Require(GenerateSm3dlPicaFragmentShader(
                 *bumpPacket, bumpState, lightingShader,
                 &lightingError) &&
                 lightingShader.Source.find(
@@ -442,7 +442,7 @@ int main() {
                     "pica_surface_normal.z = sqrt(max(1.0 -") ==
                     std::string::npos,
             "PICA disable-bump-renormalization bit was ignored");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     auto tangentState = state;
@@ -453,7 +453,7 @@ int main() {
     bumpPacket->Registers[0x080U] |= 1U << 1U;
     bumpPacket->Registers[0x1C3U] =
         (1U << 22U) | (2U << 28U);
-    Require(GenerateOot3dPicaFragmentShader(
+    Require(GenerateSm3dlPicaFragmentShader(
                 *bumpPacket, tangentState, lightingShader,
                 &lightingError) &&
                 lightingShader.Source.find(
@@ -463,35 +463,35 @@ int main() {
                     "pica_bump_sample.rgb - vec3(1.0)") != std::string::npos &&
                 lightingShader.Hooks.SamplesTexture(1U),
             "native PICA tangent-map bump lighting was not generated");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     *bumpPacket = lightingPacket;
     bumpPacket->Registers[0x1C3U] = 3U << 28U;
-    Require(!Oot3dPicaFragmentLightingConfigurationSupported(
+    Require(!Sm3dlPicaFragmentLightingConfigurationSupported(
                 *bumpPacket, &lightingError),
             "reserved PICA bump mode was accepted");
     bumpPacket->Registers[0x1C3U] =
         (3U << 22U) | (1U << 28U);
-    Require(!Oot3dPicaFragmentLightingConfigurationSupported(
+    Require(!Sm3dlPicaFragmentLightingConfigurationSupported(
                 *bumpPacket, &lightingError),
             "reserved PICA bump texture selector was accepted");
     auto lutLightingPacket = lightingPacket;
     lutLightingPacket.Registers[0x1C4U] &= ~(1U << 16U);
     const auto missingLutLighting =
-        AnalyzeOot3dPicaFragmentFeatures(lutLightingPacket, state);
+        AnalyzeSm3dlPicaFragmentFeatures(lutLightingPacket, state);
     Require(!missingLutLighting.FullySupported(),
             "fragment-lighting accepted unavailable LUT state");
-    auto lutState = std::make_shared<Oot3dPicaLightingLutState>();
+    auto lutState = std::make_shared<Sm3dlPicaLightingLutState>();
     lutState->PackedEntries.fill(0x00000FFFU);
     lutState->ContentHash =
-        ComputeOot3dPicaLightingLutContentHash(*lutState);
+        ComputeSm3dlPicaLightingLutContentHash(*lutState);
     lutState->ContentHashAvailable = true;
     lutLightingPacket.LightingLuts = lutState;
     const auto lutLighting =
-        AnalyzeOot3dPicaFragmentFeatures(lutLightingPacket, state);
+        AnalyzeSm3dlPicaFragmentFeatures(lutLightingPacket, state);
     Require(lutLighting.FullySupported() &&
-                GenerateOot3dPicaFragmentShader(
+                GenerateSm3dlPicaFragmentShader(
                     lutLightingPacket, state, lightingShader,
                     &lightingError) &&
                 lightingShader.Source.find(
@@ -501,27 +501,27 @@ int main() {
                     "pica_lighting_lut_unsigned(0,") !=
                     std::string::npos,
             "native fragment-lighting LUT shader was not generated");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     auto offlineLutPacket = lutLightingPacket;
     offlineLutPacket.LightingLuts.reset();
-    Oot3dPicaGeneratedFragmentShader offlineLutShader;
-    Require(!GenerateOot3dPicaFragmentShader(offlineLutPacket, state,
+    Sm3dlPicaGeneratedFragmentShader offlineLutShader;
+    Require(!GenerateSm3dlPicaFragmentShader(offlineLutPacket, state,
                 offlineLutShader, &lightingError),
             "runtime generation must still reject missing lighting LUTs");
-    Require(GenerateOot3dPicaFragmentShader(offlineLutPacket, state,
+    Require(GenerateSm3dlPicaFragmentShader(offlineLutPacket, state,
                 offlineLutShader, &lightingError,
-                Oot3dPicaShaderBuildPurpose::OfflineSource) &&
+                Sm3dlPicaShaderBuildPurpose::OfflineSource) &&
                 offlineLutShader.Source == lightingShader.Source &&
                 offlineLutShader.SourceIdentity == lightingShader.SourceIdentity,
             "offline preparation changed native lighting shader source");
     auto offlineProcPacket = offlineLutPacket;
     offlineProcPacket.Registers[0x080U] |= 1U << 10U;
     offlineProcPacket.Registers[0x0C0U] = 6U;
-    Require(!GenerateOot3dPicaFragmentShader(offlineProcPacket, state,
+    Require(!GenerateSm3dlPicaFragmentShader(offlineProcPacket, state,
                 offlineLutShader, &lightingError,
-                Oot3dPicaShaderBuildPurpose::OfflineSource) &&
+                Sm3dlPicaShaderBuildPurpose::OfflineSource) &&
                 lightingError.find("procedural LUT payload") != std::string::npos,
             "offline preparation fabricated an embedded procedural LUT");
     auto completeLutLightingPacket = lightingPacket;
@@ -530,9 +530,9 @@ int main() {
     completeLutLightingPacket.Registers[0x1C4U] = 0U;
     completeLutLightingPacket.LightingLuts = lutState;
     const auto completeLutLighting =
-        AnalyzeOot3dPicaFragmentFeatures(completeLutLightingPacket, state);
+        AnalyzeSm3dlPicaFragmentFeatures(completeLutLightingPacket, state);
     Require(completeLutLighting.FullySupported() &&
-                GenerateOot3dPicaFragmentShader(
+                GenerateSm3dlPicaFragmentShader(
                     completeLutLightingPacket, state, lightingShader,
                     &lightingError),
             "complete native fragment-lighting LUT configuration failed");
@@ -551,19 +551,19 @@ int main() {
         Require(lightingShader.Source.find(expectedLookup) != std::string::npos,
                 "complete native fragment-lighting LUT or attenuation path is missing");
     }
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(lightingShader.Source);
 #endif
     const auto lutIdentity =
-        BuildOot3dPicaCanonicalDrawIdentity(lutLightingPacket, state);
+        BuildSm3dlPicaCanonicalDrawIdentity(lutLightingPacket, state);
     auto changedLutState =
-        std::make_shared<Oot3dPicaLightingLutState>(*lutState);
+        std::make_shared<Sm3dlPicaLightingLutState>(*lutState);
     changedLutState->Entry(0U, 0U) ^= 1U;
     changedLutState->ContentHash =
-        ComputeOot3dPicaLightingLutContentHash(*changedLutState);
+        ComputeSm3dlPicaLightingLutContentHash(*changedLutState);
     lutLightingPacket.LightingLuts = changedLutState;
     const auto changedLutIdentity =
-        BuildOot3dPicaCanonicalDrawIdentity(lutLightingPacket, state);
+        BuildSm3dlPicaCanonicalDrawIdentity(lutLightingPacket, state);
     Require(changedLutIdentity.FragmentProgramId ==
                 lutIdentity.FragmentProgramId &&
                 changedLutIdentity.DynamicStateId !=
@@ -585,16 +585,16 @@ int main() {
     noLutLitB.Registers[0x1D2U] = 0x01117771U; // stale LUT scales
     noLutLitB.Registers[0x159U] = 0x0000000DU; // inactive light 1 config
     noLutLitB.Registers[0x1D9U] = 0x76543210U; // permutation for inactive slots 1..7
-    Oot3dPicaGeneratedFragmentShader noLutShaderA, noLutShaderB;
-    Require(GenerateOot3dPicaFragmentShader(noLutLitA, state, noLutShaderA, &lightingError) &&
-                GenerateOot3dPicaFragmentShader(noLutLitB, state, noLutShaderB, &lightingError) &&
+    Sm3dlPicaGeneratedFragmentShader noLutShaderA, noLutShaderB;
+    Require(GenerateSm3dlPicaFragmentShader(noLutLitA, state, noLutShaderA, &lightingError) &&
+                GenerateSm3dlPicaFragmentShader(noLutLitB, state, noLutShaderB, &lightingError) &&
                 noLutShaderA.Source == noLutShaderB.Source &&
                 noLutShaderA.StateKey == noLutShaderB.StateKey,
             "disabled LUT samplers or inactive lights leaked into shader source or key");
 
     auto fogPacket = packet;
     fogPacket.Registers[0x0E0U] = 5U | (1U << 16U);
-    const auto fog = AnalyzeOot3dPicaFragmentFeatures(fogPacket, state);
+    const auto fog = AnalyzeSm3dlPicaFragmentFeatures(fogPacket, state);
     Require(fog.FogEnabled && fog.FogFlip && fog.FogMode == 5U,
             "native fog mode and LUT direction were not classified");
 
@@ -602,7 +602,7 @@ int main() {
     proceduralPacket.Registers[0x080U] |= 1U << 10U;
     proceduralPacket.Registers[0x0C0U] = 0x00000F06U;
     const auto procedural =
-        AnalyzeOot3dPicaFragmentFeatures(proceduralPacket, state);
+        AnalyzeSm3dlPicaFragmentFeatures(proceduralPacket, state);
     Require(procedural.ProceduralTextureEnabled &&
                 procedural.ProceduralTextureReferenced &&
                 !procedural.FullySupported(),
@@ -616,22 +616,22 @@ int main() {
     rasterState.Viewport.ZBuffering = true;
     rasterState.Viewport.DepthRange = -1.0F;
     rasterState.Viewport.NearPlane = 0.0F;
-    Oot3dPicaGeneratedFragmentShader rasterShader;
+    Sm3dlPicaGeneratedFragmentShader rasterShader;
     std::string rasterError;
-    Require(Oot3dPicaFragmentDepthIsRasterDepth(rasterState) &&
-                GenerateOot3dPicaFragmentShader(packet, rasterState, rasterShader, &rasterError) &&
+    Require(Sm3dlPicaFragmentDepthIsRasterDepth(rasterState) &&
+                GenerateSm3dlPicaFragmentShader(packet, rasterState, rasterShader, &rasterError) &&
                 rasterShader.Source.find("gl_FragDepth") == std::string::npos &&
                 rasterShader.Source.find("float pica_depth = gl_FragCoord.z;") != std::string::npos &&
-                rasterShader.Hooks.Outputs.Depth == Oot3d::Renderer::PicaFragmentDepthOutput::FixedFunction,
+                rasterShader.Hooks.Outputs.Depth == Sm3dl::Renderer::PicaFragmentDepthOutput::FixedFunction,
             "raster-depth fragment program still writes its depth");
-    Oot3dPicaGeneratedFragmentShader parametricShader;
-    Require(!Oot3dPicaFragmentDepthIsRasterDepth(rasterState, Oot3dPicaTevMode::Parametric) &&
-                GenerateOot3dPicaFragmentShader(packet, rasterState, parametricShader, &rasterError,
-                                                Oot3dPicaShaderBuildPurpose::RuntimeDraw,
-                                                Oot3dPicaTevMode::Parametric) &&
+    Sm3dlPicaGeneratedFragmentShader parametricShader;
+    Require(!Sm3dlPicaFragmentDepthIsRasterDepth(rasterState, Sm3dlPicaTevMode::Parametric) &&
+                GenerateSm3dlPicaFragmentShader(packet, rasterState, parametricShader, &rasterError,
+                                                Sm3dlPicaShaderBuildPurpose::RuntimeDraw,
+                                                Sm3dlPicaTevMode::Parametric) &&
                 parametricShader.Source.find("gl_FragDepth = pica_depth;") != std::string::npos,
             "parametric program lost its explicit depth");
-#if defined(OOT3D_NATIVE_PICA_TEST_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_TEST_SHADERC)
     RequireFragmentShaderCompiles(rasterShader.Source);
 #endif
     for (int variant = 0; variant < 3; ++variant) {
@@ -639,15 +639,15 @@ int main() {
         if (variant == 0) explicitState.Viewport.NearPlane = -3.0517578125e-05F;
         if (variant == 1) explicitState.Viewport.DepthRange = -0.5F;
         if (variant == 2) explicitState.Viewport.ZBuffering = false;
-        Oot3dPicaGeneratedFragmentShader explicitShader;
-        Require(!Oot3dPicaFragmentDepthIsRasterDepth(explicitState) &&
-                    GenerateOot3dPicaFragmentShader(packet, explicitState, explicitShader, &rasterError) &&
+        Sm3dlPicaGeneratedFragmentShader explicitShader;
+        Require(!Sm3dlPicaFragmentDepthIsRasterDepth(explicitState) &&
+                    GenerateSm3dlPicaFragmentShader(packet, explicitState, explicitShader, &rasterError) &&
                     explicitShader.Source.find("gl_FragDepth = pica_depth;") != std::string::npos &&
                     explicitShader.Hooks.Outputs.Depth ==
-                        Oot3d::Renderer::PicaFragmentDepthOutput::ExplicitNative &&
+                        Sm3dl::Renderer::PicaFragmentDepthOutput::ExplicitNative &&
                     explicitShader.StateKey != rasterShader.StateKey,
                 "explicit-depth fragment program lost its depth write or key");
     }
-    std::cout << "oot3d_native_pica_program_descriptor_tests: ok\n";
+    std::cout << "sm3dl_native_pica_program_descriptor_tests: ok\n";
     return 0;
 }

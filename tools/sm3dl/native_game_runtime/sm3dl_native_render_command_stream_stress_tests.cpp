@@ -7,9 +7,9 @@
 // vigia aborta se nada andar por 20 s: um sinal perdido aparece como espera
 // eterna, não como corrida.
 //
-// Uso: oot3d_native_render_command_stream_stress_tests [comandos_por_config]
-#include "oot3d_hang_watchdog.h"
-#include "oot3d_native_render_command_stream.h"
+// Uso: sm3dl_native_render_command_stream_stress_tests [comandos_por_config]
+#include "sm3dl_hang_watchdog.h"
+#include "sm3dl_native_render_command_stream.h"
 
 #include <atomic>
 #include <chrono>
@@ -22,13 +22,13 @@
 
 namespace {
 
-using Oot3dNativeGame::NativeRenderCommandStream;
+using Sm3dlNativeGame::NativeRenderCommandStream;
 using Mode = NativeRenderCommandStream::Mode;
-namespace HangWatch = Oot3dNativeGame::HangWatch;
+namespace HangWatch = Sm3dlNativeGame::HangWatch;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::fprintf(stderr, "oot3d_native_render_command_stream_stress_tests: %s\n", message);
+        std::fprintf(stderr, "sm3dl_native_render_command_stream_stress_tests: %s\n", message);
         std::exit(1);
     }
 }
@@ -198,11 +198,11 @@ int main(int argc, char** argv) {
         argc > 1 ? std::strtoull(argv[1], nullptr, 10) : 2'000'000ULL;
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     HangWatch::Bind(HangWatch::Thread::Game, 1U);
-    std::printf("oot3d_native_render_command_stream_stress_tests: %llu commands per config\n",
+    std::printf("sm3dl_native_render_command_stream_stress_tests: %llu commands per config\n",
                 static_cast<unsigned long long>(commands));
     StressOrderAndWakeups(1U, commands, 1U);
     StressOrderAndWakeups(2U, commands, 2U);
     StressShutdownFromCommand(static_cast<uint32_t>(commands / 2000U + 50U), 3U);
-    std::puts("oot3d_native_render_command_stream_stress_tests: ok");
+    std::puts("sm3dl_native_render_command_stream_stress_tests: ok");
     return 0;
 }

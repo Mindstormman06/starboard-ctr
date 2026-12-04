@@ -1,20 +1,20 @@
 #pragma once
 
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/pica_grass_texture_coordinates.h"
-#include "oot3d/renderer/pica_render_backend.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/pica_grass_texture_coordinates.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassGeometryAttributeStream {
     std::span<const uint8_t> Bytes;
     uint32_t ByteStride = 0;
-    ::Oot3d::Renderer::PicaVertexFormat Format = ::Oot3d::Renderer::PicaVertexFormat::Float;
+    ::Sm3dl::Renderer::PicaVertexFormat Format = ::Sm3dl::Renderer::PicaVertexFormat::Float;
     uint8_t ComponentCount = 0;
     uint16_t ByteOffset = 0;
 };
@@ -31,7 +31,7 @@ struct GrassGeometryRequest {
     bool IndicesAre16Bit = false;
     int32_t BaseVertex = 0;
     uint32_t VertexCount = 0;
-    ::Oot3d::Renderer::PicaTopology Topology = ::Oot3d::Renderer::PicaTopology::TriangleList;
+    ::Sm3dl::Renderer::PicaTopology Topology = ::Sm3dl::Renderer::PicaTopology::TriangleList;
     PicaGrassTextureCoordinateTransform TextureCoordinates;
     // Optional native primary-alpha input, only requested by overlay capture.
     GrassGeometryAttributeStream Alpha;
@@ -79,4 +79,4 @@ class GrassGeometryRegistry final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

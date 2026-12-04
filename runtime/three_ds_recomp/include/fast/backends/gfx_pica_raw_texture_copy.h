@@ -1,7 +1,7 @@
 #pragma once
 // Pure planning, lookup and retirement rules for GPU-backed raw PICA
 // TextureCopy operations on the OpenGL and deko3d backends. Tested on the host
-// without a GL context or Switch GPU in oot3d_pica_raw_texture_copy_tests.
+// without a GL context or Switch GPU in sm3dl_pica_raw_texture_copy_tests.
 
 #include "fast/renderer3ds/pica_native_state.h"
 #include "fast/renderer3ds/pica_render_backend.h"

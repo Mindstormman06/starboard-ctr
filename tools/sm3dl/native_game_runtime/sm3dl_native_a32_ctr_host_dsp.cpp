@@ -1,11 +1,11 @@
 // CTR host services: the dsp::DSP session.
-#include "oot3d_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // SendSyncRequest on a client session of dsp::DSP.
 NativeA32HostResult NativeA32CtrHostServices::HandleDspRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     if (event.Detail == kDspLoadComponentRequest) {
@@ -311,4 +311,4 @@ NativeA32HostResult NativeA32CtrHostServices::HandleDspRequest(
     return {NativeA32HostAction::Wait};
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

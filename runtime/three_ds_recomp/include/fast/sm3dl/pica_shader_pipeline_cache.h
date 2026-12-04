@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/pica_ambient_occlusion_guide.h"
-#include "fast/oot3d/pica_reflection_material.h"
-#include "fast/oot3d/pica_reactive_mask.h"
-#include "fast/oot3d/pica_scene_domain_guide.h"
-#include "fast/oot3d/pica_shader_instrumentation.h"
-#include "fast/oot3d/pica_toon_shader.h"
-#include "oot3d/renderer/pica_shader_source_identity.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/pica_ambient_occlusion_guide.h"
+#include "fast/sm3dl/pica_reflection_material.h"
+#include "fast/sm3dl/pica_reactive_mask.h"
+#include "fast/sm3dl/pica_scene_domain_guide.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
+#include "fast/sm3dl/pica_toon_shader.h"
+#include "sm3dl/renderer/pica_shader_source_identity.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class PicaShaderDomain : uint8_t {
     Canonical,
@@ -30,13 +30,13 @@ struct PicaShaderPipelineDrawInfo {
     uint8_t FragmentOperationMode = 0;
     bool DepthTestEnabled = false;
     bool DepthWriteEnabled = false;
-    ::Oot3d::Renderer::NativeBlendState Blend;
+    ::Sm3dl::Renderer::NativeBlendState Blend;
     uint8_t ColorWriteMask = 0;
     bool PerspectiveProjection = false;
     bool DirectionalShadowReceiver = false;
-    ::Oot3d::Renderer::PicaCompositionDomain CompositionDomain =
-        ::Oot3d::Renderer::PicaCompositionDomain::Unknown;
-    ::Oot3d::Renderer::PicaCompareFunction DepthCompare = ::Oot3d::Renderer::PicaCompareFunction::Less;
+    ::Sm3dl::Renderer::PicaCompositionDomain CompositionDomain =
+        ::Sm3dl::Renderer::PicaCompositionDomain::Unknown;
+    ::Sm3dl::Renderer::PicaCompareFunction DepthCompare = ::Sm3dl::Renderer::PicaCompareFunction::Less;
     Renderer3ds::PicaCompositionLayer CompositionLayer = Renderer3ds::PicaCompositionLayer::Unknown;
     bool PointShadowReceiver = false;
     // PicaCompositionAttribution::IsolatedLighting, in the full per-pixel
@@ -53,11 +53,11 @@ struct PicaShaderPipelineRequest {
     bool TemporalMotionEnabled = false;
     std::optional<ReflectionMaterialParameters> ReflectionProfile;
     bool RequireNativeFidelity = false;
-    ::Oot3d::Renderer::PicaTemporalVertexProgramView
+    ::Sm3dl::Renderer::PicaTemporalVertexProgramView
         TemporalVertexProgram;
     PicaShaderHookLayout FragmentShaderHooks;
-    ::Oot3d::Renderer::PicaShaderSourceIdentity VertexShaderSourceIdentity;
-    ::Oot3d::Renderer::PicaShaderSourceIdentity FragmentShaderSourceIdentity;
+    ::Sm3dl::Renderer::PicaShaderSourceIdentity VertexShaderSourceIdentity;
+    ::Sm3dl::Renderer::PicaShaderSourceIdentity FragmentShaderSourceIdentity;
     bool SurfaceLightingAvailable = false;
     Renderer3ds::PicaPbrShaderOptions Pbr;
     // The texture unit whose colour the draw's TEV passes to its output, when
@@ -68,10 +68,10 @@ struct PicaShaderPipelineRequest {
 struct PicaShaderPipelineResult {
     std::string VertexShaderSource;
     uint64_t VertexShaderKey = 0;
-    ::Oot3d::Renderer::PicaShaderSourceIdentity VertexShaderSourceIdentity;
+    ::Sm3dl::Renderer::PicaShaderSourceIdentity VertexShaderSourceIdentity;
     std::string FragmentShaderSource;
     uint64_t FragmentShaderKey = 0;
-    ::Oot3d::Renderer::PicaShaderSourceIdentity FragmentShaderSourceIdentity;
+    ::Sm3dl::Renderer::PicaShaderSourceIdentity FragmentShaderSourceIdentity;
     PicaShaderDomain Domain = PicaShaderDomain::Canonical;
     PicaShaderInstrumentationFeature RequestedFeatures =
         PicaShaderInstrumentationFeature::None;
@@ -165,4 +165,4 @@ class PicaShaderPipelineCache final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

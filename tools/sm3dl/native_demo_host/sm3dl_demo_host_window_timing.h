@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "fast/Fast3dWindow.h"
-#include "oot3d_demo_host_types.h"
+#include "sm3dl_demo_host_types.h"
 
 struct WindowDemoFrameTiming {
     std::chrono::steady_clock::time_point Now{};

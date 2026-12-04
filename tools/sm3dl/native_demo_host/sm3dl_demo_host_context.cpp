@@ -1,4 +1,4 @@
-#include "oot3d_demo_host_context.h"
+#include "sm3dl_demo_host_context.h"
 
 #include <chrono>
 #include <cstdint>
@@ -67,14 +67,14 @@ void ArmLaunchMarker(const std::string& configurationPath) {
     marker += ".launching";
     if (std::filesystem::exists(marker, error)) {
 #if defined(_WIN32)
-        _putenv_s("TRIAEVUM_SAFE_PRESENTATION", "the previous launch ended within its first minute");
+        _putenv_s("SM3DL_SAFE_PRESENTATION", "the previous launch ended within its first minute");
 #else
-        setenv("TRIAEVUM_SAFE_PRESENTATION", "the previous launch ended within its first minute", 1);
+        setenv("SM3DL_SAFE_PRESENTATION", "the previous launch ended within its first minute", 1);
 #endif
     }
     if (!marker.parent_path().empty())
         std::filesystem::create_directories(marker.parent_path(), error);
-    std::ofstream(marker) << "TriAevum launch in progress\n";
+    std::ofstream(marker) << "Sm3dl launch in progress\n";
     LaunchMarker() = marker;
 #if defined(__SWITCH__)
     // devkitA64's newlib returns ENOSYS from pthread_detach, so
@@ -153,7 +153,7 @@ void InitContextForDemo(const Args& args) {
 
     auto window = std::make_shared<Fast::Fast3dWindow>(std::vector<std::shared_ptr<Ship::GuiWindow>>{});
     if (args.Renderer == "nri" || args.Renderer == "vulkan") {
-        window->EnableOot3dVulkanBackend();
+        window->EnableSm3dlVulkanBackend();
     }
     if (!context->InitWindow(window)) {
         throw std::runtime_error("failed to initialize Fast3dWindow");
@@ -193,7 +193,7 @@ void DestroyContextForDemo() noexcept {
 void LogFatalErrorForDemo(const char* message) noexcept {
     try {
         if (auto* context = Ship::Context::GetRawInstance(); context != nullptr && context->GetLogger() != nullptr) {
-            context->GetLogger()->critical("oot3d_native_game: {}", message != nullptr ? message : "unknown error");
+            context->GetLogger()->critical("sm3dl_native_game: {}", message != nullptr ? message : "unknown error");
             context->GetLogger()->flush();
         }
     } catch (...) {

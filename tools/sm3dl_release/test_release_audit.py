@@ -14,17 +14,17 @@ from test_vulkan_imports import pe_import_fixture
 
 
 FILES = {
-    "TriAevum.exe": ("runtime_executable", b"MZ generic runtime"),
-    "TriAevumForge.exe": ("forge_executable", b"MZ generic forge"),
-    "triaevum_title_aot.dll": ("runtime_library", b"MZ generic AOT stub"),
-    "forge/oot3d_game_module.dll": (
+    "Sm3dl.exe": ("runtime_executable", b"MZ generic runtime"),
+    "Sm3dlForge.exe": ("forge_executable", b"MZ generic forge"),
+    "sm3dl_title_aot.dll": ("runtime_library", b"MZ generic AOT stub"),
+    "forge/sm3dl_game_module.dll": (
         "forge_runtime_module",
         b"MZ generic game adapter",
     ),
     "forge/clang-cl.exe": ("forge_tool", b"MZ LLVM compiler fixture"),
     "forge/llvm-lib.exe": ("forge_tool", b"MZ LLVM archiver fixture"),
     "forge/lld-link.exe": ("forge_tool", b"MZ LLVM linker fixture"),
-    "forge/triaevum_title_whole_aot_support.lib": (
+    "forge/sm3dl_title_whole_aot_support.lib": (
         "forge_link_library",
         b"title-neutral support archive",
     ),
@@ -32,7 +32,7 @@ FILES = {
         "forge_tool_resource",
         b"LLVM builtins fixture",
     ),
-    "README.md": ("documentation", b"# TriAevum\n"),
+    "README.md": ("documentation", b"# Sm3dl\n"),
     "LICENSE_SCOPE.md": ("documentation", b"mixed license scope\n"),
     "THIRD_PARTY_NOTICES.md": ("documentation", b"third-party notices\n"),
     "SOURCE_OFFER.md": ("documentation", b"corresponding source included\n"),
@@ -57,14 +57,14 @@ FILES = {
     "LICENSES/LLVM-exception.txt": ("license", b"LLVM exception fixture\n"),
     "LICENSES/iMMERSE-MXAO.md": ("license", b"iMMERSE module exception fixture\n"),
     "LICENSES/iMMERSE-LICENSE.txt": ("license", b"iMMERSE license fixture\n"),
-    "triaevum_immerse.dll": ("separately_licensed_module", b"MZ iMMERSE module fixture"),
+    "sm3dl_immerse.dll": ("separately_licensed_module", b"MZ iMMERSE module fixture"),
     # The DLSS module is the one binary allowed to contain NGX code.
-    "triaevum_dlss.dll": ("separately_licensed_module", b"MZ DLSS module fixture NVSDK_NGX_VULKAN_Init"),
+    "sm3dl_dlss.dll": ("separately_licensed_module", b"MZ DLSS module fixture NVSDK_NGX_VULKAN_Init"),
     "nvngx_dlss.dll": ("separately_licensed_module", b"MZ NVIDIA DLSS runtime fixture"),
     "LICENSES/NVIDIA-DLSS-SDK-LICENSE.txt": ("license", b"NVIDIA RTX SDKs licence fixture\n"),
-    "LICENSES/TriAevum-DLSS-module.md": ("license", b"DLSS module boundary fixture\n"),
+    "LICENSES/Sm3dl-DLSS-module.md": ("license", b"DLSS module boundary fixture\n"),
     "resources/environments/scene-0043.environment.json": ("default_environment_profile", b"{}\n"),
-    "recipes/oot3d.json": ("revision_recipe", b'{"format":"recipe-test"}\n'),
+    "recipes/sm3dl.json": ("revision_recipe", b'{"format":"recipe-test"}\n'),
 }
 
 
@@ -94,13 +94,13 @@ def write_clean_package(root: Path) -> None:
                 "sha256": sha256_file(path),
             }
         )
-    source_archive = root / "source" / "TriAevum-source.zip"
+    source_archive = root / "source" / "Sm3dl-source.zip"
     source_archive.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(source_archive, "w") as archive:
         write_source_fixture(archive)
     inventory.append(
         {
-            "path": "source/TriAevum-source.zip",
+            "path": "source/Sm3dl-source.zip",
             "role": "corresponding_source",
             "bytes": source_archive.stat().st_size,
             "sha256": sha256_file(source_archive),
@@ -109,9 +109,9 @@ def write_clean_package(root: Path) -> None:
     atomic_write_json(
         root / "release-manifest.json",
         {
-            "format": "triaevum_public_release_manifest_v1",
+            "format": "sm3dl_public_release_manifest_v1",
             "release": {
-                "name": "TriAevum",
+                "name": "Sm3dl",
                 "version": "test",
                 "source_commit": "0" * 40,
                 "contains_title_code": False,
@@ -129,8 +129,8 @@ class PublicReleaseAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             write_clean_package(root)
-            path = root / "source/TriAevum-source.zip"
-            missing = "tools/oot3d/ui_contract/oot3d_ui/ui_primitives.h"
+            path = root / "source/Sm3dl-source.zip"
+            missing = "tools/sm3dl/ui_contract/sm3dl_ui/ui_primitives.h"
             with zipfile.ZipFile(path) as archive:
                 kept = {name: archive.read(name) for name in archive.namelist() if name != missing}
             with zipfile.ZipFile(path, "w") as archive:
@@ -166,8 +166,8 @@ class PublicReleaseAuditTests(unittest.TestCase):
             exe = root / "input.exe"
             exe.write_bytes(b"fixture")
             layout = root / "layout.json"
-            atomic_write_json(layout, {"format": "triaevum_public_release_layout_v1", "files": [
-                {"source": str(exe), "path": "TriAevum.exe", "role": "runtime_executable"}
+            atomic_write_json(layout, {"format": "sm3dl_public_release_layout_v1", "files": [
+                {"source": str(exe), "path": "Sm3dl.exe", "role": "runtime_executable"}
             ]})
             with patch("package_release.query_product", return_value={
                 "product": {"private_title_loaded": True}
@@ -185,7 +185,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
             manifest_path = root / "release-manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             for item in manifest["files"]:
-                if item["path"] == "triaevum_immerse.dll":
+                if item["path"] == "sm3dl_immerse.dll":
                     item["role"] = "runtime_library"
             atomic_write_json(manifest_path, manifest)
             result = audit_release(root)
@@ -193,7 +193,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
             self.assertTrue(any("separately licensed" in error for error in result.errors), result.errors)
 
     def test_dlss_module_and_nvidia_runtime_keep_their_role(self) -> None:
-        for relative in ("triaevum_dlss.dll", "nvngx_dlss.dll"):
+        for relative in ("sm3dl_dlss.dll", "nvngx_dlss.dll"):
             with self.subTest(path=relative), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 write_clean_package(root)
@@ -209,7 +209,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
                                     for error in result.errors), result.errors)
 
     def test_rejects_ngx_code_outside_the_dlss_module(self) -> None:
-        for relative in ("TriAevum.exe", "msvcp140.dll"):
+        for relative in ("Sm3dl.exe", "msvcp140.dll"):
             with self.subTest(path=relative), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 write_clean_package(root)
@@ -241,9 +241,9 @@ class PublicReleaseAuditTests(unittest.TestCase):
             write_clean_package(root)
             manifest_path = root / "release-manifest.json"
             manifest = json.loads(manifest_path.read_text())
-            runtime = next(item for item in manifest["files"] if item["path"] == "TriAevum.exe")
+            runtime = next(item for item in manifest["files"] if item["path"] == "Sm3dl.exe")
             # A runtime contract also binds the corresponding source to its commit.
-            source = root / "source/TriAevum-source.zip"
+            source = root / "source/Sm3dl-source.zip"
             with zipfile.ZipFile(source, "a") as archive:
                 archive.writestr("SOURCE_ARCHIVE_MANIFEST.json", json.dumps({"source_commit": "0" * 40}))
             item = next(item for item in manifest["files"] if item["role"] == "corresponding_source")
@@ -256,7 +256,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
                 if developer_tools is not None:
                     capabilities["developer_tools"] = developer_tools
                 product = {
-                    "format": "triaevum_product_info_v1", "runtime": "oot3d_native_game",
+                    "format": "sm3dl_product_info_v1", "runtime": "sm3dl_native_game",
                     "source_commit": "0" * 40, "whole_aot_plugin_abi": 2, "private_title_loaded": False,
                     "capabilities": capabilities,
                     "default_config": {"Graphics": {
@@ -282,18 +282,18 @@ class PublicReleaseAuditTests(unittest.TestCase):
             write_clean_package(root)
             manifest_path = root / "release-manifest.json"
             manifest = json.loads(manifest_path.read_text())
-            runtime = root / "TriAevum.exe"
+            runtime = root / "Sm3dl.exe"
 
             def audit(commands: list[str]) -> list[str]:
                 runtime.write_bytes(pe_import_fixture({"vulkan-1.dll": commands}))
-                item = next(item for item in manifest["files"] if item["path"] == "TriAevum.exe")
+                item = next(item for item in manifest["files"] if item["path"] == "Sm3dl.exe")
                 item.update(bytes=runtime.stat().st_size, sha256=sha256_file(runtime))
                 atomic_write_json(manifest_path, manifest)
                 return list(audit_release(root).errors)
 
             self.assertEqual(audit(["vkCreateInstance", "vkQueuePresentKHR"]), [])
             self.assertEqual(audit(["vkCreateInstance", "vkWaitSemaphores"]),
-                             ["TriAevum.exe imports Vulkan commands that older loaders lack: vkWaitSemaphores"])
+                             ["Sm3dl.exe imports Vulkan commands that older loaders lack: vkWaitSemaphores"])
 
     def test_on_demand_vulkan_runtime_may_import_newer_commands(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -318,7 +318,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             write_clean_package(root)
-            source_archive = root / "source" / "TriAevum-source.zip"
+            source_archive = root / "source" / "Sm3dl-source.zip"
             with zipfile.ZipFile(source_archive, "w") as archive:
                 archive.writestr("private/code.bin", b"not public")
             manifest_path = root / "release-manifest.json"
@@ -326,7 +326,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
             item = next(
                 entry
                 for entry in manifest["files"]
-                if entry["path"] == "source/TriAevum-source.zip"
+                if entry["path"] == "source/Sm3dl-source.zip"
             )
             item["bytes"] = source_archive.stat().st_size
             item["sha256"] = sha256_file(source_archive)
@@ -376,10 +376,10 @@ class PublicReleaseAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             write_clean_package(root)
-            (root / "TriAevum.exe").write_bytes(b"changed")
+            (root / "Sm3dl.exe").write_bytes(b"changed")
             result = audit_release(root)
             self.assertFalse(result.ok)
-            self.assertIn("SHA-256 mismatch: TriAevum.exe", result.errors)
+            self.assertIn("SHA-256 mismatch: Sm3dl.exe", result.errors)
 
     def test_rejects_private_json_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -421,14 +421,14 @@ class PublicReleaseAuditTests(unittest.TestCase):
                 layout_items.append(
                     {"source": relative, "path": relative, "role": role}
                 )
-            source_archive = source / "source" / "TriAevum-source.zip"
+            source_archive = source / "source" / "Sm3dl-source.zip"
             source_archive.parent.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(source_archive, "w") as archive:
                 write_source_fixture(archive)
             layout_items.append(
                 {
-                    "source": "source/TriAevum-source.zip",
-                    "path": "source/TriAevum-source.zip",
+                    "source": "source/Sm3dl-source.zip",
+                    "path": "source/Sm3dl-source.zip",
                     "role": "corresponding_source",
                 }
             )
@@ -436,7 +436,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
             atomic_write_json(
                 layout,
                 {
-                    "format": "triaevum_public_release_layout_v1",
+                    "format": "sm3dl_public_release_layout_v1",
                     "files": layout_items,
                 },
             )
@@ -461,7 +461,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
             atomic_write_json(
                 readiness,
                 {
-                    "format": "triaevum_release_readiness_v1",
+                    "format": "sm3dl_release_readiness_v1",
                     "gates": [
                         {"id": "blocked", "required": True, "status": "blocked"}
                     ],
@@ -471,11 +471,11 @@ class PublicReleaseAuditTests(unittest.TestCase):
             atomic_write_json(
                 layout,
                 {
-                    "format": "triaevum_public_release_layout_v1",
+                    "format": "sm3dl_public_release_layout_v1",
                     "files": [
                         {
                             "source": "missing",
-                            "path": "TriAevum.exe",
+                            "path": "Sm3dl.exe",
                             "role": "runtime_executable",
                         }
                     ],

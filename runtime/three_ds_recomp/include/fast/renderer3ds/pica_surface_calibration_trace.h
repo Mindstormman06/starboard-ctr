@@ -19,7 +19,7 @@ class PicaSurfaceCalibrationTrace {
 public:
     static constexpr size_t MaximumDraws = 24;
     static bool Requested(const char* value) noexcept { return value != nullptr && std::string_view(value) == "1"; }
-    explicit PicaSurfaceCalibrationTrace(bool enabled = Requested(std::getenv("TRIAEVUM_SURFACE_CALIBRATION_TRACE")))
+    explicit PicaSurfaceCalibrationTrace(bool enabled = Requested(std::getenv("SM3DL_SURFACE_CALIBRATION_TRACE")))
         : mEnabled(enabled) {}
 
     void BeginFrame(uint64_t frame) {
@@ -52,7 +52,7 @@ public:
         if (!mSampling) return {};
         mSampling = false;
         std::ostringstream text;
-        const auto prefix = "TRIAEVUM_SURFACE_CALIBRATION frame=" + std::to_string(mFrame);
+        const auto prefix = "SM3DL_SURFACE_CALIBRATION frame=" + std::to_string(mFrame);
         text << prefix << " kind=summary draws=" << mDrawCount << " largest=" << mLargest.size()
              << " period=120 " << context << '\n';
         for (const auto& [key, count] : mClasses)

@@ -1,11 +1,11 @@
 #pragma once
 
 // Perfil leve do código guest por função, para achar as funções que valem
-// uma substituição nativa (oot3d_native_guest_overrides).
+// uma substituição nativa (sm3dl_native_guest_overrides).
 //
 // Liga-se com um arquivo de configuração (no Switch,
 // sdmc:/switch/sm3dl/config/guest_profile; no desktop, o caminho em
-// TRIAEVUM_GUEST_PROFILE). Ligado, o callback de entrada de bloco passa a
+// SM3DL_GUEST_PROFILE). Ligado, o callback de entrada de bloco passa a
 // ser chamado em todos os blocos (modo "todos os blocos" que o runtime já
 // suporta): ele conta a entrada do bloco, soma ao bloco anterior o tempo
 // desde a última entrada (contador do sistema, 19,2 MHz no Switch) e repassa
@@ -31,7 +31,7 @@
 //   max_gap_us=200         intervalo maior que isso não é atribuído a bloco
 //                          (o guest saiu para o host: SVC, fim de quadro...)
 
-#include "oot3d_guest_spike_profile.h"
+#include "sm3dl_guest_spike_profile.h"
 #include "recomp/a32_runtime.h"
 
 #include <cstddef>
@@ -43,7 +43,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct GuestProfileOptions {
     uint32_t SampleEveryFrames = 4U;
@@ -68,7 +68,7 @@ public:
                uint32_t codeSize);
     ~GuestBlockProfiler();
 
-    // Perfil de pico (config/guest_spike_ms, oot3d_guest_spike_profile.h):
+    // Perfil de pico (config/guest_spike_ms, sm3dl_guest_spike_profile.h):
     // depois de Start; mede todos os quadros (sample_every vira 1) e grava
     // os picos em `log` (acrescenta) e o resumo em `summary` (reescreve) a
     // cada `flushFrames` quadros do host e no fim.
@@ -82,11 +82,11 @@ public:
 
     // Callback original e os PCs em que ele deve continuar sendo chamado.
     // forwardAll: o callback original já esperava todos os blocos.
-    void Chain(oot3d::recomp::a32::BlockEntryCallback callback, void* user,
+    void Chain(sm3dl::recomp::a32::BlockEntryCallback callback, void* user,
                std::span<const uint32_t> hooks, bool forwardAll);
 
-    static void OnBlockEntry(uint32_t pc, oot3d::recomp::a32::GuestState& state,
-                             oot3d::recomp::a32::MemoryBus& memory, void* user);
+    static void OnBlockEntry(uint32_t pc, sm3dl::recomp::a32::GuestState& state,
+                             sm3dl::recomp::a32::MemoryBus& memory, void* user);
 
     // Para as substituições nativas: o perfil repassaria algum PC de
     // [first, last] ao callback original? (então elas recusam). Senão a
@@ -137,7 +137,7 @@ private:
     uint64_t mLastDumpFrame = 0U;
     bool mFrameSeen = false;
 
-    oot3d::recomp::a32::BlockEntryCallback mCallback = nullptr;
+    sm3dl::recomp::a32::BlockEntryCallback mCallback = nullptr;
     void* mCallbackUser = nullptr;
     bool mForwardAll = false;
     std::vector<uint32_t> mHooks;
@@ -158,4 +158,4 @@ private:
     std::string mSpikeText;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

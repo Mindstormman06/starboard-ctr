@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_reflection_material.h"
+#include "fast/sm3dl/pica_reflection_material.h"
 
 #include <algorithm>
 #include <bit>
@@ -7,35 +7,35 @@
 #include <locale>
 #include <sstream>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr std::string_view kLightingEndMarker =
-    "    // OOT3D_PICA_MATERIAL_TOON_POINT";
+    "    // SM3DL_PICA_MATERIAL_TOON_POINT";
 constexpr std::string_view kGuideStart =
-    "    float oot3d_specular_signal = clamp(max(max("
+    "    float sm3dl_specular_signal = clamp(max(max("
     "secondary_fragment_color.r, secondary_fragment_color.g), "
     "secondary_fragment_color.b) * 4.0, 0.0, 1.0);\n";
 constexpr std::string_view kGuideAssignment =
-    "    pica_material_guide = vec4(oot3d_specular_signal, "
-    "clamp(1.0 - oot3d_specular_signal * 0.75, 0.08, 1.0), "
+    "    pica_material_guide = vec4(sm3dl_specular_signal, "
+    "clamp(1.0 - sm3dl_specular_signal * 0.75, 0.08, 1.0), "
     "1.0, 0.0);\n";
 constexpr std::string_view kCalibratedGuide =
-    "    float oot3d_specular_peak = max(max("
+    "    float sm3dl_specular_peak = max(max("
     "secondary_fragment_color.r, secondary_fragment_color.g), "
     "secondary_fragment_color.b);\n"
-    "    float oot3d_specular_energy = dot("
+    "    float sm3dl_specular_energy = dot("
     "secondary_fragment_color.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
-    "    float oot3d_specular_response = smoothstep("
-    "0.015, 0.300, max(oot3d_specular_peak, "
-    "oot3d_specular_energy));\n"
-    "    float oot3d_material_reflectivity = mix("
-    "0.120, 1.0, oot3d_specular_response);\n"
-    "    float oot3d_material_roughness = mix("
-    "0.720, 0.160, oot3d_specular_response);\n"
+    "    float sm3dl_specular_response = smoothstep("
+    "0.015, 0.300, max(sm3dl_specular_peak, "
+    "sm3dl_specular_energy));\n"
+    "    float sm3dl_material_reflectivity = mix("
+    "0.120, 1.0, sm3dl_specular_response);\n"
+    "    float sm3dl_material_roughness = mix("
+    "0.720, 0.160, sm3dl_specular_response);\n"
     "    pica_material_guide = vec4("
-    "oot3d_material_reflectivity, oot3d_material_roughness, "
-    "(127.0 / 255.0), 0.0); // OOT3D calibrated specular material\n";
+    "sm3dl_material_reflectivity, sm3dl_material_roughness, "
+    "(127.0 / 255.0), 0.0); // SM3DL calibrated specular material\n";
 
 bool TevConsumesSpecular(std::string_view source) {
     const size_t lightingEnd = source.find(kLightingEndMarker);
@@ -60,7 +60,7 @@ std::string BuildExplicitGuide(
            << profile.Reflectivity
            << ", "
            << profile.Roughness
-           << ", (127.0 / 255.0), 0.0); // OOT3D explicit texture material";
+           << ", (127.0 / 255.0), 0.0); // SM3DL explicit texture material";
     return stream.str();
 }
 
@@ -89,7 +89,7 @@ PicaReflectionMaterialEligibility ClassifyDrawState(
     if (!reflectionsEnabled)
         return PicaReflectionMaterialEligibility::Disabled;
     if (draw.CompositionDomain !=
-        ::Oot3d::Renderer::PicaCompositionDomain::Scene)
+        ::Sm3dl::Renderer::PicaCompositionDomain::Scene)
         return PicaReflectionMaterialEligibility::OutsideScene;
     if (draw.FragmentOperationMode != 0U)
         return PicaReflectionMaterialEligibility::NonColorOperation;
@@ -129,7 +129,7 @@ ClassifyPicaReflectionMaterialDraw(
 
 PicaReflectionMaterialEligibility
 ClassifyPicaReflectionMaterialDraw(
-    const ::Oot3d::Renderer::PicaShaderHookLayout& hooks,
+    const ::Sm3dl::Renderer::PicaShaderHookLayout& hooks,
     const PicaReflectionMaterialDrawInfo& draw,
     bool reflectionsEnabled,
     const ReflectionMaterialParameters* explicitProfile) {
@@ -141,7 +141,7 @@ ClassifyPicaReflectionMaterialDraw(
         return PicaReflectionMaterialEligibility::UnsupportedShader;
     if (explicitProfile != nullptr)
         return PicaReflectionMaterialEligibility::ExplicitTextureProfile;
-    if (!hooks.Has(::Oot3d::Renderer::PicaShaderSemantic::
+    if (!hooks.Has(::Sm3dl::Renderer::PicaShaderSemantic::
                        SecondaryFragmentColorConsumed)) {
         return PicaReflectionMaterialEligibility::NoSpecularTevUse;
     }
@@ -208,4 +208,4 @@ BuildPicaReflectionMaterialShaderVariant(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -4,7 +4,7 @@
 
 #include "a32_runtime.h"
 
-namespace oot3d::recomp::a32::internal {
+namespace sm3dl::recomp::a32::internal {
 
 ExecutionResult ExecuteCoreSystem(
     std::uint32_t raw,
@@ -25,4 +25,4 @@ ExecutionResult ExecuteCoreMemory(
     GuestState& state,
     MemoryBus& memory);
 
-}  // namespace oot3d::recomp::a32::internal
+}  // namespace sm3dl::recomp::a32::internal

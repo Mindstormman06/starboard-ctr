@@ -1,4 +1,4 @@
-// GPU twin of the M4 paths of the diffuse GI (docs/TRIAEVUM_SCREEN_SPACE_GI.md,
+// GPU twin of the M4 paths of the diffuse GI (docs/SM3DL_SCREEN_SPACE_GI.md,
 // "M4"): hierarchy level 0 and reduction with the radiance cache and SH sums,
 // the gather with the metric radial distribution, hierarchy footprints,
 // cache, guiding and blue-noise rotations, and the guide update. The GLSL

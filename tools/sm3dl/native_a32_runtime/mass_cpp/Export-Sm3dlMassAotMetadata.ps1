@@ -34,7 +34,7 @@ $lines.Add("")
 $lines.Add("#include <array>")
 $lines.Add("#include <cstdint>")
 $lines.Add("")
-$lines.Add("namespace oot3d::recomp::mass_metadata {")
+$lines.Add("namespace sm3dl::recomp::mass_metadata {")
 $lines.Add("")
 $lines.Add("struct FunctionBoundary {")
 $lines.Add("    std::uint32_t entry;")
@@ -49,9 +49,9 @@ foreach ($boundary in $boundaries) {
 }
 $lines.Add("}};")
 $lines.Add("")
-$lines.Add("} // namespace oot3d::recomp::mass_metadata")
+$lines.Add("} // namespace sm3dl::recomp::mass_metadata")
 
-$destination = Join-Path $outputPath "oot3d_mass_function_boundaries.h"
+$destination = Join-Path $outputPath "sm3dl_mass_function_boundaries.h"
 [System.IO.File]::WriteAllLines(
     $destination,
     $lines,

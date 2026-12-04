@@ -1,17 +1,17 @@
-#include "fast/oot3d/hiz_depth_pyramid_pass.h"
+#include "fast/sm3dl/hiz_depth_pyramid_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <array>
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 struct HiZPushConstants {
     uint32_t SourceWidth = 0, SourceHeight = 0;
@@ -22,14 +22,14 @@ struct HiZPushConstants {
 static_assert(sizeof(HiZPushConstants) == 32U);
 
 std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders) {
-    return shaders.Resolve(BuildHiZReductionComputeShader(), Renderer::SpirvStage::Compute, "oot3d_hiz_reduce.comp");
+    return shaders.Resolve(BuildHiZReductionComputeShader(), Renderer::SpirvStage::Compute, "sm3dl_hiz_reduce.comp");
 }
 } // namespace
 
 struct HiZDepthPyramidPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -50,7 +50,7 @@ struct HiZDepthPyramidPass::Impl {
     ResourceStateTracker* MipStates = nullptr;
     uint32_t MipStateCount = 0U;
     std::vector<ResourceTransition> WriteTransitions;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     std::vector<NriTextureTransitionDesc> ToCompute;
 #endif
     std::string Reason = "Hi-Z pass is not initialized";
@@ -78,7 +78,7 @@ bool HiZDepthPyramidPass::Initialize(VkPhysicalDevice physicalDevice,
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physicalDevice;
     mImpl->Reason = "NRI Hi-Z support was not compiled";
     return false;
@@ -170,7 +170,7 @@ bool HiZDepthPyramidPass::Configure(
             return false;
         }
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)output;
     (void)depthFormat;
     return false;
@@ -285,7 +285,7 @@ bool HiZDepthPyramidPass::Execute(VkCommandBuffer commandBuffer,
         !barrierPlan.Valid() || outputBarrier == nullptr ||
         !outputBarrier->Managed())
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)commandBuffer; (void)frameSlot; (void)convention;
     (void)barrierPlan;
     return false;
@@ -354,7 +354,7 @@ bool HiZDepthPyramidPass::Execute(VkCommandBuffer commandBuffer,
 }
 
 void HiZDepthPyramidPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr && mImpl->DescriptorPool != nullptr)
         mImpl->Core->DestroyDescriptorPool(mImpl->DescriptorPool);
     mImpl->DescriptorPool = nullptr;
@@ -378,14 +378,14 @@ void HiZDepthPyramidPass::InvalidateScreenResources() {
     mImpl->MipStates = nullptr;
     mImpl->MipStateCount = 0U;
     mImpl->WriteTransitions.clear();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     mImpl->ToCompute.clear();
 #endif
 }
 
 void HiZDepthPyramidPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->Sampler != nullptr) mImpl->Core->DestroyDescriptor(mImpl->Sampler);
         if (mImpl->Pipeline != nullptr) mImpl->Core->DestroyPipeline(mImpl->Pipeline);
@@ -407,7 +407,7 @@ bool HiZDepthPyramidPass::OutputOwnedByNri() const {
     return mImpl->Interop != nullptr && mImpl->Interop->OwnsTexture(mImpl->Image);
 }
 bool HiZDepthPyramidPass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Initialized && mImpl->Pipeline != nullptr &&
            mImpl->DescriptorPool != nullptr && mImpl->Sampler != nullptr;
 #else
@@ -425,5 +425,5 @@ const std::string& HiZDepthPyramidPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

@@ -15,9 +15,9 @@
 #if defined(__SWITCH__)
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/gfx_rendering_api.h"
-#include "fast/oot3d/pica_geometry_registry.h"
+#include "fast/sm3dl/pica_geometry_registry.h"
 #include "gfx_deko3d_device.h"
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 
 #include <array>
 #include <cstdint>
@@ -224,7 +224,7 @@ class PicaResources {
     }
 
     [[nodiscard]] const PicaResourceStats& Stats() const noexcept { return mStats; }
-    [[nodiscard]] Oot3d::PicaGeometryRegistryStats GeometryStats() const { return mGeometryRegistry.Stats(); }
+    [[nodiscard]] Sm3dl::PicaGeometryRegistryStats GeometryStats() const { return mGeometryRegistry.Stats(); }
     [[nodiscard]] size_t LiveTextures() const noexcept { return mTextures.size(); }
     [[nodiscard]] size_t LiveLuts() const noexcept { return mLuts.size(); }
     [[nodiscard]] uint64_t LutBytes() const noexcept { return mLutBytes; }
@@ -326,7 +326,7 @@ class PicaResources {
     // every level or none (0: not taken, the RGBA8 path follows).
     DkResHandle UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key, uint32_t levels);
     DkResHandle UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
-                                  const ::Oot3d::Renderer::AzaharTextureReplacement& replacement);
+                                  const ::Sm3dl::Renderer::AzaharTextureReplacement& replacement);
     void Evict();
 
     Device* mDevice = nullptr;
@@ -346,14 +346,14 @@ class PicaResources {
     SlabPool mImageSlabPool{kImageSlabBytes};
     std::vector<DkMemBlock> mGeometrySlabs;
     SlabPool mGeometrySlabPool{kGeometrySlabBytes};
-    Oot3d::PicaGeometryRegistry mGeometryRegistry{2048U};
+    Sm3dl::PicaGeometryRegistry mGeometryRegistry{2048U};
     std::unordered_map<uint64_t, GeometryGpuEntry> mGeometryGpu;
     std::array<GeometryL1Entry, kGeometryL1Slots> mGeometryL1{};
     uint64_t mNextGeometryRevision = 1U;
     std::vector<RetiredGeometry> mRetiredGeometry;
     uint64_t mDedicatedGeometryBytes = 0;
-    std::vector<Oot3d::PicaNriSourceVertexStream> mScratchStreams;
-    std::vector<Oot3d::PicaNriSourceVertexAttribute> mScratchAttributes;
+    std::vector<Sm3dl::PicaNriSourceVertexStream> mScratchStreams;
+    std::vector<Sm3dl::PicaNriSourceVertexAttribute> mScratchAttributes;
     bool mTexturePack = false;                 // config/texture_pack present
     bool mUniformTrim = true;                  // config/gl_uniform_trim ("0" disables)
     bool mAnisotropic = false;                 // config/deko3d_aniso enables 4x AF

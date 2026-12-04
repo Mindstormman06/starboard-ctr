@@ -1,10 +1,10 @@
 #pragma once
-#include "../../oot3d/native_pica_frontend/oot3d_native_pica_tev_expressions.h"
+#include "../../sm3dl/native_pica_frontend/sm3dl_native_pica_tev_expressions.h"
 #include <sstream>
 
 // Uses the production specialized expression emitters, not the scalar oracle.
 inline std::string CanonicalTev(const std::vector<Case>& tests) {
-    using namespace Oot3dNativeGame::TevExpressions;
+    using namespace Sm3dlNativeGame::TevExpressions;
     std::ostringstream s;
     s << ByteRoundHelpers << "vec4 canonical(uint index, PicaTevInputs inputs) {\n"
          "precise vec4 rounded_primary_color=vec4(byteround3(inputs.primary.rgb),byteround1(inputs.primary.a));\n"

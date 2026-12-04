@@ -1,20 +1,20 @@
 // Developer build: a finite interface family derived from the maintained PICA
 // equations. No ROM, register capture, gameplay inventory or driver cache input.
-#include "oot3d_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
 #include "fast/renderer3ds/pica_fragment_artifact.h"
 #include "fast/renderer3ds/pica_native_fragment_binaries.h"
 #include "fast/renderer3ds/pica_nri_shader_contract.h"
-#include "fast/oot3d/pica_directional_shadow_caster.h"
-#include "fast/oot3d/pica_shader_instrumentation.h"
-#include "fast/oot3d/pica_shader_pipeline_cache.h"
-#include "fast/oot3d/toon_surface_response.h"
-#include "fast/oot3d/pica_temporal_fragment_binaries.h"
-#include "fast/oot3d/pica_toon_fragment_artifact.h"
-#include "fast/oot3d/pica_uber_effect_program.h"
-#include "fast/oot3d/pica_uber_fragment_binaries.h"
-#include "fast/oot3d/pica_caster_fragment_binaries.h"
+#include "fast/sm3dl/pica_directional_shadow_caster.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
+#include "fast/sm3dl/pica_shader_pipeline_cache.h"
+#include "fast/sm3dl/toon_surface_response.h"
+#include "fast/sm3dl/pica_temporal_fragment_binaries.h"
+#include "fast/sm3dl/pica_toon_fragment_artifact.h"
+#include "fast/sm3dl/pica_uber_effect_program.h"
+#include "fast/sm3dl/pica_uber_fragment_binaries.h"
+#include "fast/sm3dl/pica_caster_fragment_binaries.h"
 #include "fast/renderer/pass_shader_artifact.h"
-#include "fast/oot3d/pica_nri_shader_contract.h"
+#include "fast/sm3dl/pica_nri_shader_contract.h"
 #include "spirv_pack_file.h"
 #include <shaderc/shaderc.hpp>
 #include <cstdlib>
@@ -25,18 +25,18 @@
 #include <vector>
 #include <unordered_set>
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 using namespace Fast::Renderer3ds;
 
 static void Check(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 
-static constexpr Fast::Oot3d::PicaReactiveCoverage kTemporalCoverage[]{
-    Fast::Oot3d::PicaReactiveCoverage::None, Fast::Oot3d::PicaReactiveCoverage::SourceAlpha,
-    Fast::Oot3d::PicaReactiveCoverage::SourceColor, Fast::Oot3d::PicaReactiveCoverage::Full};
+static constexpr Fast::Sm3dl::PicaReactiveCoverage kTemporalCoverage[]{
+    Fast::Sm3dl::PicaReactiveCoverage::None, Fast::Sm3dl::PicaReactiveCoverage::SourceAlpha,
+    Fast::Sm3dl::PicaReactiveCoverage::SourceColor, Fast::Sm3dl::PicaReactiveCoverage::Full};
 
-static void ConfigureTemporal(Fast::Oot3d::PicaFragmentInstrumentationRequest& request, unsigned kind) {
-    using namespace Fast::Oot3d;
-    using Factor = ::Oot3d::Renderer::NativeBlendFactor;
+static void ConfigureTemporal(Fast::Sm3dl::PicaFragmentInstrumentationRequest& request, unsigned kind) {
+    using namespace Fast::Sm3dl;
+    using Factor = ::Sm3dl::Renderer::NativeBlendFactor;
     request.RequestedFeatures |= PicaShaderInstrumentationFeature::RigidMotionGuide |
         PicaShaderInstrumentationFeature::ReactiveMask;
     request.Draw.Blend.Enabled = kind != 0;
@@ -63,11 +63,11 @@ static int BuildCasterFamily(int argc, char** argv) {
     unsigned modules = 0;
     for (unsigned lighting = 0; lighting < 2; ++lighting)
     for (unsigned integerTexture = 0; integerTexture < 2; ++integerTexture) {
-        Oot3dPicaGeneratedFragmentShader shader;
+        Sm3dlPicaGeneratedFragmentShader shader;
         std::string error;
-        Check(GenerateOot3dPicaParametricBaseFragmentShader(lighting != 0, integerTexture != 0, shader, &error),
+        Check(GenerateSm3dlPicaParametricBaseFragmentShader(lighting != 0, integerTexture != 0, shader, &error),
               error);
-        const auto caster = Fast::Oot3d::BuildPicaShadowCasterAlphaFragmentShader(
+        const auto caster = Fast::Sm3dl::BuildPicaShadowCasterAlphaFragmentShader(
             shader.Source, shader.StateKey, shader.Hooks);
         Check(caster.Applied(), "parametric alpha caster derivation failed");
         const auto compiled = compiler.CompileGlslToSpv(caster.Source, shaderc_fragment_shader,
@@ -75,7 +75,7 @@ static int BuildCasterFamily(int argc, char** argv) {
         Check(compiled.GetCompilationStatus() == shaderc_compilation_status_success, compiled.GetErrorMessage());
         if (verify) {
             const auto stored = Fast::Renderer::FindPassShaderArtifact(
-                Fast::Oot3d::CasterFragmentArtifacts(), caster.Source, Fast::Renderer::SpirvStage::Fragment, {});
+                Fast::Sm3dl::CasterFragmentArtifacts(), caster.Source, Fast::Renderer::SpirvStage::Fragment, {});
             Check(stored.size() == size_t(compiled.cend() - compiled.cbegin()) &&
                       std::equal(stored.begin(), stored.end(), compiled.cbegin()),
                   "stale/missing alpha caster: regenerate with --casters");
@@ -103,26 +103,26 @@ static int BuildUberFamily(int argc, char** argv) {
     unsigned modules = 0;
     for (unsigned lighting = 0; lighting < 2; ++lighting)
     for (unsigned integerTexture = 0; integerTexture < 2; ++integerTexture) {
-        Oot3dPicaGeneratedFragmentShader shader;
+        Sm3dlPicaGeneratedFragmentShader shader;
         std::string error;
-        Check(GenerateOot3dPicaParametricBaseFragmentShader(lighting != 0, integerTexture != 0, shader, &error),
+        Check(GenerateSm3dlPicaParametricBaseFragmentShader(lighting != 0, integerTexture != 0, shader, &error),
               error);
         // Surface programs with and without fragment primitive IDs (PBR seams).
         for (unsigned temporal = 0; temporal < 2; ++temporal)
         for (unsigned surface = 0; surface < 3; ++surface) {
-            const auto uber = Fast::Oot3d::BuildPicaUberEffectProgram({shader.Source, shader.Hooks,
+            const auto uber = Fast::Sm3dl::BuildPicaUberEffectProgram({shader.Source, shader.Hooks,
                 temporal != 0, surface != 0, surface == 2});
             Check(!uber.empty(), "uber effect composition rejected a parametric base");
-            const auto nri = Fast::Oot3d::BuildPicaNriFragmentShaderVariant(uber);
+            const auto nri = Fast::Sm3dl::BuildPicaNriFragmentShaderVariant(uber);
             Check(nri.Applied, nri.Error);
-            if (const char* dump = std::getenv("TRIAEVUM_UBER_SOURCES")) {
+            if (const char* dump = std::getenv("SM3DL_UBER_SOURCES")) {
                 std::ofstream file(std::filesystem::path(dump) / ("uber" + std::to_string(modules) + ".frag"));
                 file << nri.Source;
             }
             if (countOnly) { ++modules; continue; }
             const auto id = IdentifyPicaShaderSource(nri.Source);
             if (verify) {
-                Check(!FindPicaFragmentArtifact(Fast::Oot3d::UberFragmentArtifacts(), nri.Source, true).empty(),
+                Check(!FindPicaFragmentArtifact(Fast::Sm3dl::UberFragmentArtifacts(), nri.Source, true).empty(),
                       "uber effect source changed: regenerate artifacts");
                 ++modules;
                 continue;
@@ -167,8 +167,8 @@ int main(int argc, char** argv) try {
     options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
     options.SetOptimizationLevel(shaderc_optimization_level_performance);
     SpirvPackFile pack;
-    const std::span<const PicaFragmentArtifact> storedArtifacts = toon ? Fast::Oot3d::ToonFragmentArtifacts()
-        : temporal ? Fast::Oot3d::TemporalFragmentArtifacts() : NativeFragmentArtifacts();
+    const std::span<const PicaFragmentArtifact> storedArtifacts = toon ? Fast::Sm3dl::ToonFragmentArtifacts()
+        : temporal ? Fast::Sm3dl::TemporalFragmentArtifacts() : NativeFragmentArtifacts();
     std::unordered_set<std::string> emittedSources;
     unsigned modules = 0;
     unsigned materialCases = 0, toonStyleCases = 0;
@@ -177,18 +177,18 @@ int main(int argc, char** argv) try {
     for (unsigned integerTexture = 0; integerTexture < 2; ++integerTexture)
     for (unsigned shadowWrite = 0; shadowWrite < 2; ++shadowWrite) {
         if (toon && shadowWrite) continue;
-        auto packet = std::make_unique<Oot3dPicaDrawPacket>();
-        Oot3dPicaDecodedDrawState state{};
+        auto packet = std::make_unique<Sm3dlPicaDrawPacket>();
+        Sm3dlPicaDecodedDrawState state{};
         packet->Registers[0x8f] = lighting;
         packet->Registers[0x80] = 1;
         packet->Registers[0x83] = integerTexture ? 2U << 28 : 0;
         state.Textures[0].Enabled = true;
         state.Textures[0].Type = integerTexture ? 2 : 0;
         state.OutputMerger.FragmentOperationMode = shadowWrite ? 3 : 0;
-        Oot3dPicaGeneratedFragmentShader shader;
+        Sm3dlPicaGeneratedFragmentShader shader;
         std::string error;
-        Check(GenerateOot3dPicaFragmentShader(*packet, state, shader, &error,
-              Oot3dPicaShaderBuildPurpose::OfflineSource, Oot3dPicaTevMode::Parametric), error);
+        Check(GenerateSm3dlPicaFragmentShader(*packet, state, shader, &error,
+              Sm3dlPicaShaderBuildPurpose::OfflineSource, Sm3dlPicaTevMode::Parametric), error);
         // Check that material data does not silently introduce another program.
         for (unsigned variant = 0; variant < 16; ++variant) {
             ++materialCases;
@@ -197,17 +197,17 @@ int main(int argc, char** argv) try {
             packet->Registers[0xc0] = (variant & 1) ? 0x00030003 : 0;
             packet->Registers[0xc2] = (variant % 6) | (variant % 6) << 16;
             packet->Registers[0xc4] = (variant % 3) | (variant % 3) << 16;
-            Oot3dPicaGeneratedFragmentShader candidate;
-            Check(GenerateOot3dPicaFragmentShader(*packet, state, candidate, &error,
-                  Oot3dPicaShaderBuildPurpose::OfflineSource, Oot3dPicaTevMode::Parametric), error);
+            Sm3dlPicaGeneratedFragmentShader candidate;
+            Check(GenerateSm3dlPicaFragmentShader(*packet, state, candidate, &error,
+                  Sm3dlPicaShaderBuildPurpose::OfflineSource, Sm3dlPicaTevMode::Parametric), error);
             Check(candidate.Source == shader.Source, "material data changed finite fragment family");
-            Check(candidate.Hooks.Has(::Oot3d::Renderer::PicaShaderSemantic::NativeFogFactor) &&
-                  shader.Hooks.Has(::Oot3d::Renderer::PicaShaderSemantic::NativeFogFactor),
+            Check(candidate.Hooks.Has(::Sm3dl::Renderer::PicaShaderSemantic::NativeFogFactor) &&
+                  shader.Hooks.Has(::Sm3dl::Renderer::PicaShaderSemantic::NativeFogFactor),
                   "parametric fog hook changed with material activation");
         }
         if (verify && !temporal && !toon && !shadowWrite) {
             // Alpha-tested shadow casters run this program up to its alpha test.
-            const auto caster = Fast::Oot3d::BuildPicaShadowCasterAlphaFragmentShader(
+            const auto caster = Fast::Sm3dl::BuildPicaShadowCasterAlphaFragmentShader(
                 shader.Source, shader.StateKey, shader.Hooks);
             Check(caster.Applied(), "alpha-tested shadow caster variant was not built");
             const auto binary = compiler.CompileGlslToSpv(caster.Source, shaderc_fragment_shader,
@@ -218,7 +218,7 @@ int main(int argc, char** argv) try {
         if (toon && primaryColor != 0) {
             // Native TEV may omit vertex color. It is a discrete toon response
             // contract, independent of material identity and continuous style.
-            using Semantic = ::Oot3d::Renderer::PicaShaderSemantic;
+            using Semantic = ::Sm3dl::Renderer::PicaShaderSemantic;
             shader.Hooks.Semantics = static_cast<Semantic>(
                 static_cast<uint32_t>(shader.Hooks.Semantics) &
                 ~static_cast<uint32_t>(Semantic::PrimaryColorConsumed));
@@ -226,7 +226,7 @@ int main(int argc, char** argv) try {
         std::vector<std::string> sources;
         std::unordered_set<std::string> nriOnlySources;
         if (!temporal && !shadowWrite) {
-            using namespace Fast::Oot3d;
+            using namespace Fast::Sm3dl;
             ToonStyleSettings style;
             PicaFragmentInstrumentationRequest request;
             request.Source = shader.Source;
@@ -234,7 +234,7 @@ int main(int argc, char** argv) try {
             request.RequestedFeatures = PicaShaderInstrumentationFeature::Toon;
             request.Draw.DepthTestEnabled = request.Draw.DepthWriteEnabled = true;
             request.Draw.ColorWriteMask = 15;
-            request.Draw.CompositionDomain = ::Oot3d::Renderer::PicaCompositionDomain::Scene;
+            request.Draw.CompositionDomain = ::Sm3dl::Renderer::PicaCompositionDomain::Scene;
             request.Toon = ToonMode::PicaMaterial;
             request.ToonStyle = &style;
             request.ToonParametersUniform = true;
@@ -266,7 +266,7 @@ int main(int argc, char** argv) try {
             Check(!off.Applied(), "disabled toon changed the canonical shader");
         }
         if (toon) {
-            using namespace Fast::Oot3d;
+            using namespace Fast::Sm3dl;
             ToonStyleSettings style;
             for (auto mode : {ToonMode::PicaMaterial, ToonMode::PostProcessPreview}) {
                 PicaFragmentInstrumentationRequest request;
@@ -275,7 +275,7 @@ int main(int argc, char** argv) try {
                 request.RequestedFeatures = PicaShaderInstrumentationFeature::Toon;
                 request.Draw.DepthTestEnabled = request.Draw.DepthWriteEnabled = true;
                 request.Draw.ColorWriteMask = 15;
-                request.Draw.CompositionDomain = ::Oot3d::Renderer::PicaCompositionDomain::Scene;
+                request.Draw.CompositionDomain = ::Sm3dl::Renderer::PicaCompositionDomain::Scene;
                 request.Toon = mode;
                 request.ToonStyle = &style;
                 request.ToonParametersUniform = true;
@@ -314,16 +314,16 @@ int main(int argc, char** argv) try {
                 for (bool motion : {false, true}) {
                     auto outlined = request;
                     outlined.SceneDomainFeatures.Outline = true;
-                    outlined.Draw.CompositionDomain = bits & 1 ? ::Oot3d::Renderer::PicaCompositionDomain::Scene
-                        : ::Oot3d::Renderer::PicaCompositionDomain::Ui;
+                    outlined.Draw.CompositionDomain = bits & 1 ? ::Sm3dl::Renderer::PicaCompositionDomain::Scene
+                        : ::Sm3dl::Renderer::PicaCompositionDomain::Ui;
                     outlined.Draw.DepthTestEnabled = (bits & 2) != 0;
                     outlined.Draw.DepthWriteEnabled = (bits & 4) != 0;
                     outlined.Draw.ColorWriteMask = bits & 8 ? 15 : 0;
-                    outlined.Draw.DepthCompare = bits & 16 ? ::Oot3d::Renderer::PicaCompareFunction::Always
-                        : ::Oot3d::Renderer::PicaCompareFunction::Less;
+                    outlined.Draw.DepthCompare = bits & 16 ? ::Sm3dl::Renderer::PicaCompareFunction::Always
+                        : ::Sm3dl::Renderer::PicaCompareFunction::Less;
                     outlined.Draw.PerspectiveProjection = (bits & 32) != 0;
                     outlined.Draw.Blend = {};
-                    using Factor = ::Oot3d::Renderer::NativeBlendFactor;
+                    using Factor = ::Sm3dl::Renderer::NativeBlendFactor;
                     outlined.Draw.Blend.Enabled = blendKind != 0;
                     outlined.Draw.Blend.SourceRgb = blendKind == 2 ? Factor::SourceAlpha :
                         blendKind == 3 ? Factor::SourceColor : Factor::One;
@@ -342,7 +342,7 @@ int main(int argc, char** argv) try {
                     outlined.RequestedFeatures = ResolvePicaDrawInstrumentationFeatures(drawRequest, effects);
                     const auto outlinedShader = BuildPicaFragmentInstrumentationVariant(outlined);
                     Check(outlinedShader.UsedProvidedHooks, "outline family lost typed hooks");
-                    if (outlined.Draw.CompositionDomain == ::Oot3d::Renderer::PicaCompositionDomain::Ui)
+                    if (outlined.Draw.CompositionDomain == ::Sm3dl::Renderer::PicaCompositionDomain::Ui)
                         Check(!outlinedShader.Applied(), "offline effect preparation instrumented the UI");
                     if (!outlinedShader.Applied()) continue;
                     sources.push_back(outlinedShader.Source);
@@ -352,7 +352,7 @@ int main(int argc, char** argv) try {
         } else if (!temporal) {
             sources.push_back(shader.Source);
         } else {
-            using namespace Fast::Oot3d;
+            using namespace Fast::Sm3dl;
             // Temporal-only rendering always requests rigid motion and reactivity.
             // All native blend states reduce to these four coverage equations.
             for (unsigned kind = 0; kind < std::size(kTemporalCoverage); ++kind) {
@@ -362,7 +362,7 @@ int main(int argc, char** argv) try {
                 request.Draw.FragmentOperationMode = state.OutputMerger.FragmentOperationMode;
                 request.Draw.DepthTestEnabled = true;
                 request.Draw.ColorWriteMask = 15;
-                request.Draw.CompositionDomain = ::Oot3d::Renderer::PicaCompositionDomain::Scene;
+                request.Draw.CompositionDomain = ::Sm3dl::Renderer::PicaCompositionDomain::Scene;
                 ConfigureTemporal(request, kind);
                 const auto instrumented = BuildPicaFragmentInstrumentationVariant(request);
                 Check(instrumented.Applied() && instrumented.UsedProvidedHooks && instrumented.RigidMotionApplied,

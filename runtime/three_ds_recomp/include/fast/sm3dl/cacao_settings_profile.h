@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/cacao_normal_input.h"
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/cacao_normal_input.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct CacaoSettings {
     CacaoQuality Quality = CacaoQuality::Low;
@@ -38,4 +38,4 @@ struct CacaoSettings {
         effects.AoDetailStrength};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

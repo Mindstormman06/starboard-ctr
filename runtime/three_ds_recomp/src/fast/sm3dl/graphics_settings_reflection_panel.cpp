@@ -1,12 +1,12 @@
-#include "fast/oot3d/graphics_settings_window.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/settings_panel_widgets.h"
-#include "fast/oot3d/reflection_material_editor.h"
-#include "fast/oot3d/texture_assignment_model.h"
-#include "fast/oot3d/texture_catalog_viewer.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/settings_panel_widgets.h"
+#include "fast/sm3dl/reflection_material_editor.h"
+#include "fast/sm3dl/texture_assignment_model.h"
+#include "fast/sm3dl/texture_catalog_viewer.h"
 #include <cstdio>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 using SettingsUi::EnumCombo;
 
 bool GraphicsSettingsPanel::DrawReflectionSettings(GraphicsSettings& settings, const GraphicsCapabilities& capabilities) {
@@ -157,4 +157,4 @@ bool GraphicsSettingsPanel::DrawReflectionMaterialSettings(GraphicsSettings& set
 
     return changed;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

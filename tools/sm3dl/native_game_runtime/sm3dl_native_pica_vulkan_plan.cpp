@@ -1,7 +1,7 @@
-#include "oot3d_native_pica_vulkan_plan.h"
-#include "oot3d_cpu_phase_probe.h"
-#include "oot3d_native_pica_tev_expressions.h"
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
+#include "sm3dl_cpu_phase_probe.h"
+#include "sm3dl_native_pica_tev_expressions.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 
 #include <algorithm>
 #include <array>
@@ -15,10 +15,10 @@
 #include <span>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
-static_assert(sizeof(Oot3dPicaVulkanVertexAttribute) == 6U);
+static_assert(sizeof(Sm3dlPicaVulkanVertexAttribute) == 6U);
 
 uint64_t NextGlobalFragmentProgramRevision() noexcept {
     static std::atomic<uint64_t> counter{1U};
@@ -43,14 +43,14 @@ void SetError(std::string* error, const char* message) {
     }
 }
 
-size_t FormatByteSize(Oot3dPicaVertexFormat format) {
+size_t FormatByteSize(Sm3dlPicaVertexFormat format) {
     switch (format) {
-    case Oot3dPicaVertexFormat::SignedByte:
-    case Oot3dPicaVertexFormat::UnsignedByte:
+    case Sm3dlPicaVertexFormat::SignedByte:
+    case Sm3dlPicaVertexFormat::UnsignedByte:
         return 1U;
-    case Oot3dPicaVertexFormat::SignedShort:
+    case Sm3dlPicaVertexFormat::SignedShort:
         return 2U;
-    case Oot3dPicaVertexFormat::Float:
+    case Sm3dlPicaVertexFormat::Float:
         return 4U;
     }
     return 0U;
@@ -61,7 +61,7 @@ size_t AlignUp(size_t value, size_t alignment) {
 }
 
 template <typename Submission>
-auto FindResource(Submission& submission, Oot3dPicaResourceKind kind,
+auto FindResource(Submission& submission, Sm3dlPicaResourceKind kind,
                   uint8_t slot = 0) -> decltype(submission.Resources.data()) {
     for (auto& resource : submission.Resources) {
         if (resource.Kind == kind && resource.Slot == slot) {
@@ -170,20 +170,20 @@ uint64_t DefaultFixedBindingHash() noexcept {
 }
 
 void ResolveRasterAndPipelineIds(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId,
-    Oot3dPicaVulkanShaderSourceCache& shaderCache,
+    Sm3dlPicaVulkanShaderSourceCache& shaderCache,
     uint64_t& rasterStateIdOut,
     uint64_t& pipelineIdOut) {
-    static_assert(sizeof(Oot3dPicaVertexAttributeState) == 3U &&
-                  alignof(Oot3dPicaVertexAttributeState) == 1U);
+    static_assert(sizeof(Sm3dlPicaVertexAttributeState) == 3U &&
+                  alignof(Sm3dlPicaVertexAttributeState) == 1U);
     static_assert(sizeof(state.VertexInput.Attributes) == 48U);
-    static_assert(offsetof(Oot3dPicaVertexLoaderState, ComponentCount) ==
-                  offsetof(Oot3dPicaVertexLoaderState, ByteStride) + 1U);
-    static_assert(offsetof(Oot3dPicaVertexLoaderState, Components) ==
-                  offsetof(Oot3dPicaVertexLoaderState, ByteStride) + 2U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, ComponentCount) ==
+                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 1U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) ==
+                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 2U);
 
     const uint32_t* page8 = packet.Registers.PageData(0x100U >> 5U);
     std::array<uint64_t, 4> regs64;
@@ -224,7 +224,7 @@ void ResolveRasterAndPipelineIds(
         (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.SourceAlpha) & 0xFU) << 40U) |
         (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.DestinationAlpha) & 0xFU) << 44U);
 
-    const auto packTex = [](const Oot3dPicaTextureState& tex) noexcept -> uint64_t {
+    const auto packTex = [](const Sm3dlPicaTextureState& tex) noexcept -> uint64_t {
         return static_cast<uint64_t>(tex.WrapS) |
                (static_cast<uint64_t>(tex.WrapT) << 8U) |
                (static_cast<uint64_t>(tex.MinLinear ? 1U : 0U) << 16U) |
@@ -254,10 +254,10 @@ void ResolveRasterAndPipelineIds(
     h0 = (h0 ^ attrs64[5]) * kMul;
 
     static_assert(std::endian::native == std::endian::little);
-    static_assert(offsetof(Oot3dPicaVertexLoaderState, Components) + 12U ==
-                  offsetof(Oot3dPicaVertexLoaderState, ByteStride) + 14U);
-    const auto readLoaderWords = [](const Oot3dPicaVertexLoaderState& loader) noexcept
-        -> Oot3dPicaVulkanCachedRasterState::LoaderWords {
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) + 12U ==
+                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 14U);
+    const auto readLoaderWords = [](const Sm3dlPicaVertexLoaderState& loader) noexcept
+        -> Sm3dlPicaVulkanCachedRasterState::LoaderWords {
         const uint8_t* ptr = &loader.ByteStride;
         uint64_t lo = 0U;
         uint64_t hi = 0U;
@@ -279,7 +279,7 @@ void ResolveRasterAndPipelineIds(
                        ((h3 ^ nonZeroLoaderMask) * 0x94D049BB133111EBULL);
 
     auto& slot = shaderCache.RasterStateCache[
-        MixPlanHash64(h) & (Oot3dPicaVulkanShaderSourceCache::kRasterCacheSlots - 1U)];
+        MixPlanHash64(h) & (Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots - 1U)];
     const uint64_t diff =
         (slot.NonZeroLoaderMask ^ nonZeroLoaderMask) |
         (slot.Scalar0 ^ s0) | (slot.Scalar1 ^ s1) | (slot.Scalar2 ^ s2) |
@@ -314,7 +314,7 @@ void ResolveRasterAndPipelineIds(
                 return;
             }
         }
-        pipelineIdOut = BuildOot3dPicaCanonicalPipelineId(
+        pipelineIdOut = BuildSm3dlPicaCanonicalPipelineId(
             vertexProgramId, fragmentProgramId, rasterStateIdOut);
         slot.Pipelines[slot.NextPipeline & 3U] = {
             vertexProgramId, fragmentProgramId, pipelineIdOut};
@@ -322,8 +322,8 @@ void ResolveRasterAndPipelineIds(
         return;
     }
 
-    rasterStateIdOut = BuildOot3dPicaCanonicalRasterStateId(packet, state);
-    pipelineIdOut = BuildOot3dPicaCanonicalPipelineId(
+    rasterStateIdOut = BuildSm3dlPicaCanonicalRasterStateId(packet, state);
+    pipelineIdOut = BuildSm3dlPicaCanonicalPipelineId(
         vertexProgramId, fragmentProgramId, rasterStateIdOut);
     slot.Valid = true;
     slot.NonZeroLoaderMask = nonZeroLoaderMask;
@@ -343,7 +343,7 @@ void ResolveRasterAndPipelineIds(
 }
 
 bool ResolveTextureContentIdentity(
-    Oot3dPicaVulkanTextureBinding& texture, std::string* error) {
+    Sm3dlPicaVulkanTextureBinding& texture, std::string* error) {
     const auto bytes = texture.ResolvedNativeBytes();
     if (bytes.empty()) {
         SetError(error, "native PICA texture identity has no payload");
@@ -359,7 +359,7 @@ bool ResolveTextureContentIdentity(
         texture.NativeContentHashAvailable = true;
     }
     const auto baseLevelBytes =
-        Oot3dPicaTextureMipLevelByteSize(texture.State, 0U);
+        Sm3dlPicaTextureMipLevelByteSize(texture.State, 0U);
     if (!baseLevelBytes.has_value() || *baseLevelBytes > bytes.size()) {
         SetError(error, "native PICA texture base mip is truncated");
         return false;
@@ -379,9 +379,9 @@ bool ResolveTextureContentIdentity(
 }
 
 void FinalizeGeometryContract(
-    Oot3dPicaVulkanDrawPlan &plan,
-    Oot3dPicaPrimitiveTopology topology,
-    Oot3dPicaVulkanShaderSourceCache *shaderCache = nullptr) {
+    Sm3dlPicaVulkanDrawPlan &plan,
+    Sm3dlPicaPrimitiveTopology topology,
+    Sm3dlPicaVulkanShaderSourceCache *shaderCache = nullptr) {
   const size_t indexByteSize = plan.Indexed ? plan.ResolvedIndexBytes().size() : 0U;
   auto computeVersion = [&](uint64_t &finalVersionOut, bool &versionAvailableOut) {
     uint64_t version = kGeometryFnvOffset;
@@ -407,7 +407,7 @@ void FinalizeGeometryContract(
 
   if (shaderCache != nullptr && plan.VertexBindings.size() <= 4U &&
       plan.VertexAttributes.size() == 16U) {
-    static_assert(16U * sizeof(Oot3dPicaVulkanVertexAttribute) == 96U);
+    static_assert(16U * sizeof(Sm3dlPicaVulkanVertexAttribute) == 96U);
     uint64_t h = (static_cast<uint64_t>(plan.VertexCount) << 32U) ^
                  static_cast<uint64_t>(static_cast<uint32_t>(plan.BaseVertex)) ^
                  (static_cast<uint64_t>(plan.IndexPhysicalAddress) << 13U) ^
@@ -415,7 +415,7 @@ void FinalizeGeometryContract(
                  (static_cast<uint64_t>(static_cast<uint8_t>(topology)) << 3U) ^
                  (plan.Indexed ? 1ULL : 0ULL) ^
                  (plan.IndicesAre16Bit ? 2ULL : 0ULL);
-    Oot3dPicaVulkanCachedGeometryIdentity::BindingKey bkeys[4];
+    Sm3dlPicaVulkanCachedGeometryIdentity::BindingKey bkeys[4];
     uint64_t bVersions[4];
     uint8_t bAvailMask = 0U;
     const size_t bcount = plan.VertexBindings.size();
@@ -437,7 +437,7 @@ void FinalizeGeometryContract(
     }
     auto &slot = shaderCache->GeometryIdentityCache[
         MixPlanHash64(h) &
-        (Oot3dPicaVulkanShaderSourceCache::kGeometryIdentityCacheSlots - 1U)];
+        (Sm3dlPicaVulkanShaderSourceCache::kGeometryIdentityCacheSlots - 1U)];
     bool hit = slot.Valid &&
                slot.VertexCount == plan.VertexCount &&
                slot.BaseVertex == plan.BaseVertex &&
@@ -455,7 +455,7 @@ void FinalizeGeometryContract(
         }
       }
     }
-    if (hit && Oot3dPicaBytesEqualFixed16<96U>(slot.Attributes.data(),
+    if (hit && Sm3dlPicaBytesEqualFixed16<96U>(slot.Attributes.data(),
                                                plan.VertexAttributes.data())) {
       bool versionHit =
           slot.LastVersionValid &&
@@ -537,7 +537,7 @@ void FinalizeGeometryContract(
       slot.Bindings[i] = bkeys[i];
     }
     std::memcpy(slot.Attributes.data(), plan.VertexAttributes.data(),
-                16U * sizeof(Oot3dPicaVulkanVertexAttribute));
+                16U * sizeof(Sm3dlPicaVulkanVertexAttribute));
     slot.GeometryIdentity = finalIdentity;
     slot.LastVersionValid = true;
     slot.LastVersionAvailable = versionAvailable;
@@ -597,10 +597,10 @@ inline void AssignSharedPtr(std::shared_ptr<T>& dst,
 
 template <bool ConsumeResources, bool PreparationOnly = false,
           bool CopyState = true, typename Submission>
-bool BuildOot3dPicaVulkanDrawPlanImpl(
+bool BuildSm3dlPicaVulkanDrawPlanImpl(
     Submission& submission,
-    Oot3dPicaVulkanDrawPlan& plan, std::string* error,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache) {
+    Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache) {
     if (!plan.VertexShader.Source.empty()) plan.VertexShader.Source.clear();
     if (!plan.FragmentShader.Source.empty()) plan.FragmentShader.Source.clear();
     if (!plan.VertexBindings.empty()) plan.VertexBindings.clear();
@@ -609,7 +609,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
     if (!plan.Textures.empty()) plan.Textures.clear();
     if (plan.Deferred != nullptr) plan.Deferred.reset();
     struct ResetPlanOnFailure {
-        Oot3dPicaVulkanDrawPlan& Plan;
+        Sm3dlPicaVulkanDrawPlan& Plan;
         bool Succeeded = false;
         ~ResetPlanOnFailure() {
             if (!Succeeded) {
@@ -647,11 +647,11 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
     const auto& packet = submission.Packet;
     const bool parametricVertex =
         shaderCache != nullptr &&
-        shaderCache->TevMode == Oot3dPicaTevMode::Parametric;
-    Oot3dPicaVulkanCachedVertexStructuralState* vertexEntry = nullptr;
+        shaderCache->TevMode == Sm3dlPicaTevMode::Parametric;
+    Sm3dlPicaVulkanCachedVertexStructuralState* vertexEntry = nullptr;
     if (shaderCache != nullptr) {
-        Oot3dPicaVulkanVertexStructuralStateKey structuralKey(
-            kOot3dPicaUninitialized);
+        Sm3dlPicaVulkanVertexStructuralStateKey structuralKey(
+            kSm3dlPicaUninitialized);
         structuralKey.VertexProgramMutationIdentity =
             packet.VertexShader.Program.MutationIdentity();
         structuralKey.VertexSwizzleMutationIdentity =
@@ -679,17 +679,17 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
         structuralKey.InputRegisterByAttribute =
             submission.State.ShaderInterface.InputRegisterByAttribute;
         const size_t vL1Slot =
-            MixPlanHash64(Oot3dPicaVulkanVertexStructuralStateKeyHash{}(structuralKey)) &
-            (Oot3dPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U);
+            MixPlanHash64(Sm3dlPicaVulkanVertexStructuralStateKeyHash{}(structuralKey)) &
+            (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U);
         auto* vNode = shaderCache->VertexStructuralL1[vL1Slot];
         if (vNode == nullptr || !(vNode->first == structuralKey)) {
             auto cached = shaderCache->VertexStructuralStates.find(structuralKey);
             if (cached == shaderCache->VertexStructuralStates.end()) {
-                Oot3dPicaVulkanCachedVertexStructuralState cachedState;
+                Sm3dlPicaVulkanCachedVertexStructuralState cachedState;
                 cachedState.ShaderStateKey =
-                    ComputeOot3dPicaVertexShaderStateKey(submission.Packet);
+                    ComputeSm3dlPicaVertexShaderStateKey(submission.Packet);
                 cachedState.CanonicalProgramId =
-                    BuildOot3dPicaCanonicalVertexProgramId(
+                    BuildSm3dlPicaCanonicalVertexProgramId(
                         submission.Packet, submission.State);
                 cached = shaderCache->VertexStructuralStates.emplace(
                     std::move(structuralKey), std::move(cachedState)).first;
@@ -702,7 +702,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
         canonicalVertexProgramId = vertexEntry->CanonicalProgramId;
     } else {
         vertexShaderKey =
-            ComputeOot3dPicaVertexShaderStateKey(submission.Packet);
+            ComputeSm3dlPicaVertexShaderStateKey(submission.Packet);
     }
 
     if (vertexEntry != nullptr && vertexEntry->HasSource &&
@@ -712,7 +712,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
         plan.VertexShader.SourceIdentity = vertexEntry->Identity;
         AssignSharedPtr(plan.VertexShader.TemporalProgram,
                         vertexEntry->TemporalProgram);
-        PopulateOot3dPicaVertexUniformState(
+        PopulateSm3dlPicaVertexUniformState(
             submission.Packet, plan.VertexShader.Uniforms,
             submission.State.Framebuffer.Flipped ? 1 : 0);
         ++shaderCache->VertexHits;
@@ -743,12 +743,12 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                 vertexEntry->Identity = plan.VertexShader.SourceIdentity;
                 vertexEntry->TemporalProgram = plan.VertexShader.TemporalProgram;
             }
-            PopulateOot3dPicaVertexUniformState(
+            PopulateSm3dlPicaVertexUniformState(
                 submission.Packet, plan.VertexShader.Uniforms,
                 submission.State.Framebuffer.Flipped ? 1 : 0);
             ++shaderCache->VertexHits;
         } else {
-            if (!GenerateOot3dPicaVertexShader(
+            if (!GenerateSm3dlPicaVertexShader(
                     submission.Packet, submission.State, plan.VertexShader,
                     error, parametricVertex)) {
                 return false;
@@ -759,7 +759,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                         std::move(plan.VertexShader.Source));
                 shaderCache->VertexSources.emplace(
                     plan.VertexShader.StateKey,
-                    Oot3dPicaVulkanCachedShaderSource{
+                    Sm3dlPicaVulkanCachedShaderSource{
                         plan.SharedVertexShaderSource,
                         plan.VertexShader.SourceIdentity});
                 shaderCache->VertexTemporalPrograms.emplace(
@@ -781,13 +781,13 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
     }
 
     auto buildFragmentStructuralKey =
-        [&](Oot3dPicaVulkanFragmentStructuralStateKey& key) -> bool {
+        [&](Sm3dlPicaVulkanFragmentStructuralStateKey& key) -> bool {
         const auto& state = submission.State;
         if (state.Textures[0].Type >= 16U || state.Textures[1].Type >= 16U ||
             state.Textures[2].Type >= 16U) {
             return false;
         }
-        const Oot3dPicaTevMode tevMode = shaderCache->TevMode;
+        const Sm3dlPicaTevMode tevMode = shaderCache->TevMode;
         const bool fastMath = TevExpressions::FragmentFastMath();
         const bool hasValidLuts =
             packet.LightingLuts != nullptr &&
@@ -800,14 +800,14 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
         flags |= (static_cast<uint32_t>(state.Textures[0].Type) << 4U);
         flags |= (static_cast<uint32_t>(state.Textures[1].Type) << 8U);
         flags |= (static_cast<uint32_t>(state.Textures[2].Type) << 12U);
-        const bool specRasterDepth = Oot3dPicaFragmentDepthIsRasterDepth(
-            state, Oot3dPicaTevMode::Specialized);
+        const bool specRasterDepth = Sm3dlPicaFragmentDepthIsRasterDepth(
+            state, Sm3dlPicaTevMode::Specialized);
         if (specRasterDepth) {
             flags |= 1U << 16U;
         }
-        if (tevMode == Oot3dPicaTevMode::Specialized
+        if (tevMode == Sm3dlPicaTevMode::Specialized
                 ? specRasterDepth
-                : Oot3dPicaFragmentDepthIsRasterDepth(state, tevMode)) {
+                : Sm3dlPicaFragmentDepthIsRasterDepth(state, tevMode)) {
             flags |= 1U << 17U;
         }
         flags |= (static_cast<uint32_t>(tevMode) & 3U) << 18U;
@@ -884,15 +884,15 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
 
     uint64_t canonicalFragmentProgramId = 0U;
     bool fragmentStructuralHit = false;
-    Oot3dPicaVulkanFragmentStructuralStateKey fragStructuralKey(
-        kOot3dPicaUninitialized);
+    Sm3dlPicaVulkanFragmentStructuralStateKey fragStructuralKey(
+        kSm3dlPicaUninitialized);
     size_t fL1Slot = 0U;
     const bool fragCacheable =
         shaderCache != nullptr && buildFragmentStructuralKey(fragStructuralKey);
     if (fragCacheable) {
         fL1Slot =
-            MixPlanHash64(Oot3dPicaVulkanFragmentStructuralStateKeyHash{}(fragStructuralKey)) &
-            (Oot3dPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U);
+            MixPlanHash64(Sm3dlPicaVulkanFragmentStructuralStateKeyHash{}(fragStructuralKey)) &
+            (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U);
         auto* fNode = shaderCache->FragmentStructuralL1[fL1Slot];
         if (fNode == nullptr || !(fNode->first == fragStructuralKey)) {
             const auto fragIt =
@@ -926,7 +926,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                     plan.SharedUberFragmentShaderSource.reset();
                 }
             }
-            PopulateOot3dPicaFragmentUniformState(
+            PopulateSm3dlPicaFragmentUniformState(
                 submission.Packet, plan.FragmentShader.Uniforms,
                 &cached.TevProgram, &cached.LightingProgram,
                 cached.ProgramRevision);
@@ -938,16 +938,16 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
     if (!fragmentStructuralHit) {
         if (shaderCache != nullptr) {
             canonicalFragmentProgramId =
-                BuildOot3dPicaCanonicalFragmentProgramId(
+                BuildSm3dlPicaCanonicalFragmentProgramId(
                     submission.Packet, submission.State);
         }
-        plan.FragmentFeatures = AnalyzeOot3dPicaFragmentFeatures(
+        plan.FragmentFeatures = AnalyzeSm3dlPicaFragmentFeatures(
             submission.Packet, submission.State);
         const uint64_t fragmentShaderKey =
-            ComputeOot3dPicaFragmentShaderStateKey(
+            ComputeSm3dlPicaFragmentShaderStateKey(
                 submission.Packet, submission.State,
                 shaderCache ? shaderCache->TevMode
-                            : Oot3dPicaTevMode::Specialized);
+                            : Sm3dlPicaTevMode::Specialized);
         // The text depends on the fragment arithmetic mode as well, which the
         // comparison cycle can turn while the game runs: one cache entry per mode.
         const uint64_t fragmentCacheKey =
@@ -970,15 +970,15 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
             } else {
                 plan.FragmentShader.Hooks = {};
             }
-            PopulateOot3dPicaFragmentUniformState(
+            PopulateSm3dlPicaFragmentUniformState(
                 submission.Packet, plan.FragmentShader.Uniforms);
             ++shaderCache->FragmentHits;
         } else {
-            if (!GenerateOot3dPicaFragmentShader(
+            if (!GenerateSm3dlPicaFragmentShader(
                     submission.Packet, submission.State, plan.FragmentShader,
-                    error, Oot3dPicaShaderBuildPurpose::RuntimeDraw,
+                    error, Sm3dlPicaShaderBuildPurpose::RuntimeDraw,
                     shaderCache ? shaderCache->TevMode
-                                : Oot3dPicaTevMode::Specialized)) {
+                                : Sm3dlPicaTevMode::Specialized)) {
                 return false;
             }
             if (shaderCache != nullptr) {
@@ -987,7 +987,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                         std::move(plan.FragmentShader.Source));
                 shaderCache->FragmentSources.emplace(
                     fragmentCacheKey,
-                    Oot3dPicaVulkanCachedShaderSource{
+                    Sm3dlPicaVulkanCachedShaderSource{
                         plan.SharedFragmentShaderSource,
                         plan.FragmentShader.SourceIdentity});
                 shaderCache->FragmentHooks.emplace(
@@ -998,29 +998,29 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                 plan.SharedFragmentShaderSource.reset();
             }
         }
-        Oot3dPicaVulkanCachedUberFragment cachedUber;
+        Sm3dlPicaVulkanCachedUberFragment cachedUber;
         bool hasUber = false;
         bool uberAttached = false;
         if (shaderCache != nullptr && shaderCache->UberFragments) {
             auto uber = shaderCache->UberFragmentsBySpecializedKey.find(
                 fragmentCacheKey);
             if (uber == shaderCache->UberFragmentsBySpecializedKey.end()) {
-                Oot3dPicaVulkanCachedUberFragment entry;
-                Oot3dPicaGeneratedFragmentShader generated(
-                    Oot3dPicaUninitializedTag{});
+                Sm3dlPicaVulkanCachedUberFragment entry;
+                Sm3dlPicaGeneratedFragmentShader generated(
+                    Sm3dlPicaUninitializedTag{});
                 // A draw the parametric program cannot express keeps only its
                 // specialized program; that is reported by the backend.
                 std::string uberError;
-                entry.Available = GenerateOot3dPicaFragmentShader(
+                entry.Available = GenerateSm3dlPicaFragmentShader(
                     submission.Packet, submission.State, generated, &uberError,
-                    Oot3dPicaShaderBuildPurpose::RuntimeDraw,
-                    Oot3dPicaTevMode::Parametric);
+                    Sm3dlPicaShaderBuildPurpose::RuntimeDraw,
+                    Sm3dlPicaTevMode::Parametric);
                 static const bool diagnostics = [] {
-                    const char* value = std::getenv("TRIAEVUM_UBER_DIAGNOSTICS");
+                    const char* value = std::getenv("SM3DL_UBER_DIAGNOSTICS");
                     return value != nullptr && value[0] == '1';
                 }();
                 if (!entry.Available && diagnostics)
-                    std::fprintf(stderr, "TRIAEVUM_UBER_NO_PARAMETRIC key=%016llx error=%s\n",
+                    std::fprintf(stderr, "SM3DL_UBER_NO_PARAMETRIC key=%016llx error=%s\n",
                                  static_cast<unsigned long long>(fragmentShaderKey), uberError.c_str());
                 if (entry.Available) {
                     entry.StateKey = generated.StateKey;
@@ -1058,7 +1058,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                 shaderCache->FragmentStructuralStates.clear();
                 shaderCache->FragmentStructuralL1.Clear();
             }
-            Oot3dPicaVulkanCachedFragmentStructuralState entry;
+            Sm3dlPicaVulkanCachedFragmentStructuralState entry;
             entry.CanonicalProgramId = canonicalFragmentProgramId;
             entry.ShaderStateKey = fragmentShaderKey;
             entry.FragmentCacheKey = fragmentCacheKey;
@@ -1089,12 +1089,12 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
             submission.Packet, submission.State,
             canonicalVertexProgramId, canonicalFragmentProgramId,
             *shaderCache, rasterStateId, pipelineId);
-        plan.CanonicalIdentity = BuildOot3dPicaCanonicalDrawIdentity(
+        plan.CanonicalIdentity = BuildSm3dlPicaCanonicalDrawIdentity(
             submission.Packet, submission.State,
             canonicalVertexProgramId, canonicalFragmentProgramId,
             rasterStateId, pipelineId);
     } else {
-        plan.CanonicalIdentity = BuildOot3dPicaCanonicalDrawIdentity(
+        plan.CanonicalIdentity = BuildSm3dlPicaCanonicalDrawIdentity(
             submission.Packet, submission.State);
     }
 
@@ -1139,7 +1139,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                           : 0;
     if (plan.Indexed && !PreparationOnly) {
         auto* indices = FindResource(
-            submission, Oot3dPicaResourceKind::IndexBuffer);
+            submission, Sm3dlPicaResourceKind::IndexBuffer);
         if (indices == nullptr) {
             SetError(error, "native PICA Vulkan draw has no index snapshot");
             return false;
@@ -1180,7 +1180,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
         const size_t loaderIndex = static_cast<size_t>(std::countr_zero(loaderBits));
         const auto& loader = vertex.Loaders[loaderIndex];
         auto* resource = FindResource(
-            submission, Oot3dPicaResourceKind::VertexLoader,
+            submission, Sm3dlPicaResourceKind::VertexLoader,
             static_cast<uint8_t>(loaderIndex));
         if (resource == nullptr && !PreparationOnly) {
             SetError(error, "native PICA Vulkan draw has no vertex snapshot");
@@ -1214,7 +1214,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
                     return false;
                 }
                 plan.VertexAttributes[location] =
-                    Oot3dPicaVulkanVertexAttribute{
+                    Sm3dlPicaVulkanVertexAttribute{
                         location, binding, attribute.Format,
                         attribute.ComponentCount,
                         static_cast<uint16_t>(byteOffset)};
@@ -1234,7 +1234,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
           auto& vertexBinding = plan.VertexBindings.emplace_back();
           vertexBinding.Binding = binding;
           vertexBinding.ByteStride = loader.ByteStride;
-          vertexBinding.InputRate = Oot3dPicaVertexInputRate::PerVertex;
+          vertexBinding.InputRate = Sm3dlPicaVertexInputRate::PerVertex;
           if constexpr (!PreparationOnly) {
             vertexBinding.SourcePhysicalAddress = resource->PhysicalAddress;
             vertexBinding.ContentVersion = resource->ContentVersion;
@@ -1262,7 +1262,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
         static_cast<uint8_t>(plan.VertexBindings.size());
     auto& fixedBinding = plan.VertexBindings.emplace_back();
     fixedBinding.Binding = fixedBindingIndex;
-    fixedBinding.InputRate = Oot3dPicaVertexInputRate::PerInstance;
+    fixedBinding.InputRate = Sm3dlPicaVertexInputRate::PerInstance;
     FixedBindingScratch fixedBytes;
     bool hasCustomDefaults = false;
     for (size_t attributeIndex = 0;
@@ -1289,9 +1289,9 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
             return false;
         }
         plan.VertexAttributes[location] =
-            Oot3dPicaVulkanVertexAttribute{
+            Sm3dlPicaVulkanVertexAttribute{
                 location, fixedBindingIndex,
-                Oot3dPicaVertexFormat::Float, 4U,
+                Sm3dlPicaVertexFormat::Float, 4U,
                 static_cast<uint16_t>(byteOffset)};
         assignedLocations |= static_cast<uint16_t>(1U << location);
     }
@@ -1364,9 +1364,9 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
          unassigned != 0U; unassigned &= unassigned - 1U) {
         const uint8_t location = static_cast<uint8_t>(std::countr_zero(unassigned));
         plan.VertexAttributes[location] =
-            Oot3dPicaVulkanVertexAttribute{
+            Sm3dlPicaVulkanVertexAttribute{
                 location, fixedBindingIndex,
-                Oot3dPicaVertexFormat::Float, 4U, 0U};
+                Sm3dlPicaVertexFormat::Float, 4U, 0U};
     }
     if constexpr (PreparationOnly) {
         plan.GeometryIdentity = 0U;
@@ -1381,7 +1381,7 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
          texBits &= texBits - 1U) {
         const size_t texture = static_cast<size_t>(std::countr_zero(texBits));
         auto* resource = FindResource(
-            submission, Oot3dPicaResourceKind::Texture,
+            submission, Sm3dlPicaResourceKind::Texture,
             static_cast<uint8_t>(texture));
         if (resource == nullptr) {
             SetError(error, "native PICA Vulkan draw has no texture snapshot");
@@ -1427,50 +1427,50 @@ bool BuildOot3dPicaVulkanDrawPlanImpl(
 
 } // namespace
 
-bool ResolveOot3dPicaTextureContentIdentity(
-    Oot3dPicaVulkanTextureBinding& texture, std::string* error) {
+bool ResolveSm3dlPicaTextureContentIdentity(
+    Sm3dlPicaVulkanTextureBinding& texture, std::string* error) {
     return ResolveTextureContentIdentity(texture, error);
 }
 
-bool BuildOot3dPicaVulkanDrawPlan(
-    const Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan, std::string* error,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache) {
-    return BuildOot3dPicaVulkanDrawPlanImpl<false>(
+bool BuildSm3dlPicaVulkanDrawPlan(
+    const Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache) {
+    return BuildSm3dlPicaVulkanDrawPlanImpl<false>(
         submission, plan, error, shaderCache);
 }
 
-bool BuildOot3dPicaVulkanDrawPlanAndConsumeResources(
-    Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan, std::string* error,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache) {
+bool BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+    Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache) {
     CpuPhaseProbe::Scope cpuPlan(CpuPhaseProbe::Phase::PicaPlan);
-    return BuildOot3dPicaVulkanDrawPlanImpl<true>(
+    return BuildSm3dlPicaVulkanDrawPlanImpl<true>(
         submission, plan, error, shaderCache);
 }
 
-bool BuildOot3dPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
-    Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan, std::string* error,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache) {
+bool BuildSm3dlPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
+    Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache) {
     CpuPhaseProbe::Scope cpuPlan(CpuPhaseProbe::Phase::PicaPlan);
-    return BuildOot3dPicaVulkanDrawPlanImpl<true, false, false>(
+    return BuildSm3dlPicaVulkanDrawPlanImpl<true, false, false>(
         submission, plan, error, shaderCache);
 }
 
-void AttachOot3dPicaRestoredUberFragment(Oot3dPicaVulkanDrawPlan& plan) {
+void AttachSm3dlPicaRestoredUberFragment(Sm3dlPicaVulkanDrawPlan& plan) {
     struct Base {
         std::shared_ptr<const std::string> Source;
         uint64_t StateKey = 0;
-        Oot3d::Renderer::PicaShaderSourceIdentity Identity;
-        Oot3d::Renderer::PicaShaderHookLayout Hooks;
+        Sm3dl::Renderer::PicaShaderSourceIdentity Identity;
+        Sm3dl::Renderer::PicaShaderHookLayout Hooks;
     };
     // Four immutable programs, generated once on first use.
     static const std::array<Base, 4> bases = [] {
         std::array<Base, 4> result;
         for (unsigned index = 0; index < result.size(); ++index) {
-            Oot3dPicaGeneratedFragmentShader generated;
-            if (!GenerateOot3dPicaParametricBaseFragmentShader((index & 1U) != 0U, (index & 2U) != 0U, generated))
+            Sm3dlPicaGeneratedFragmentShader generated;
+            if (!GenerateSm3dlPicaParametricBaseFragmentShader((index & 1U) != 0U, (index & 2U) != 0U, generated))
                 continue;
             result[index].StateKey = generated.StateKey;
             result[index].Identity = generated.SourceIdentity;
@@ -1489,12 +1489,12 @@ void AttachOot3dPicaRestoredUberFragment(Oot3dPicaVulkanDrawPlan& plan) {
     plan.SharedUberFragmentShaderSource = base.Source;
 }
 
-bool BuildOot3dPicaVulkanPipelinePlan(
-    const Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan, std::string* error,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache) {
-    return BuildOot3dPicaVulkanDrawPlanImpl<false, true>(
+bool BuildSm3dlPicaVulkanPipelinePlan(
+    const Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache) {
+    return BuildSm3dlPicaVulkanDrawPlanImpl<false, true>(
         submission, plan, error, shaderCache);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

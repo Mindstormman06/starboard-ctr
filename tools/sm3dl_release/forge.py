@@ -1,4 +1,4 @@
-"""Verify user-owned title inputs and prepare a private TriAevum content index."""
+"""Verify user-owned title inputs and prepare a private Sm3dl content index."""
 
 from __future__ import annotations
 
@@ -93,14 +93,14 @@ except ImportError:
 
 
 REPO_ROOT = distribution_root()
-ROOT = distribution_path("tools/triaevum_release")
+ROOT = distribution_path("tools/sm3dl_release")
 DEFAULT_RECIPES = distribution_path(
-    "tools/triaevum_release/supported_revisions.json"
+    "tools/sm3dl_release/supported_revisions.json"
 )
 # The package owns its supported inputs; embedded recipes are the source-tool
 # fallback. Every packaged recipe is still checked against the title catalog.
-if installation_path("recipes/oot3d.json").is_file():
-    DEFAULT_RECIPES = installation_path("recipes/oot3d.json")
+if installation_path("recipes/sm3dl.json").is_file():
+    DEFAULT_RECIPES = installation_path("recipes/sm3dl.json")
 
 
 class ForgeError(RuntimeError):
@@ -161,7 +161,7 @@ def default_runtime_plugin_path() -> Path:
 
 
 def default_runtime_launch_profile_path() -> Path:
-    return activation_path("TriAevum.launch.json")
+    return activation_path("Sm3dl.launch.json")
 
 
 class HashCache:
@@ -172,7 +172,7 @@ class HashCache:
         if enabled and path.is_file():
             try:
                 payload = load_json_object(path)
-                if payload.get("format") == "triaevum_forge_hash_cache_v1":
+                if payload.get("format") == "sm3dl_forge_hash_cache_v1":
                     raw_entries = payload.get("entries", {})
                     if isinstance(raw_entries, dict):
                         self.entries = {
@@ -222,13 +222,13 @@ class HashCache:
         if self.enabled:
             atomic_write_json(
                 self.path,
-                {"format": "triaevum_forge_hash_cache_v1", "entries": self.entries},
+                {"format": "sm3dl_forge_hash_cache_v1", "entries": self.entries},
             )
 
 
 def load_recipe(path: Path, recipe_id: str) -> dict[str, Any]:
     payload = load_json_object(path)
-    if payload.get("format") != "triaevum_supported_revisions_v1":
+    if payload.get("format") != "sm3dl_supported_revisions_v1":
         raise ForgeError("unsupported supported-revision recipe format")
     recipes = payload.get("recipes")
     if not isinstance(recipes, list):
@@ -319,7 +319,7 @@ def verify_sources(
 
 def content_key(recipe: dict[str, Any], verified: dict[str, VerifiedInput]) -> str:
     digest = hashlib.sha256()
-    digest.update(b"triaevum-private-content-v1\0")
+    digest.update(b"sm3dl-private-content-v1\0")
     digest.update(str(recipe["id"]).encode("utf-8"))
     for kind in ("code", "exheader", "romfs"):
         digest.update(b"\0")
@@ -333,7 +333,7 @@ def _build_process_manifest(
     repository_root = REPO_ROOT
     if str(repository_root) not in sys.path:
         sys.path.insert(0, str(repository_root))
-    from tools.oot3d.native_a32_runtime.build_process_manifest import build_manifest
+    from tools.sm3dl.native_a32_runtime.build_process_manifest import build_manifest
 
     return build_manifest(exheader_path, code_path, romfs_path)
 
@@ -345,7 +345,7 @@ def _validate_process_manifest(
 ) -> list[dict[str, int]]:
     if not isinstance(manifest, dict):
         raise ForgeError("process manifest builder did not return an object")
-    if manifest.get("format") != "oot3d_native_process_manifest_v1":
+    if manifest.get("format") != "sm3dl_native_process_manifest_v1":
         raise ForgeError("process manifest builder returned an unsupported format")
     source = manifest.get("source")
     process = manifest.get("process")
@@ -461,7 +461,7 @@ def prepare_content(
         json.dumps(process_manifest, indent=2, sort_keys=True) + "\n"
     ).encode("utf-8")
     index = {
-        "format": "triaevum_content_index_v1",
+        "format": "sm3dl_content_index_v1",
         "private_local_artifact": True,
         "redistributable": False,
         "recipe": str(recipe["id"]),
@@ -486,7 +486,7 @@ def prepare_content(
                 descriptor["path"] = context.reference(source_path, title_root)
                 descriptor["path_scope"] = context.scope(source_path, title_root)
     state = {
-        "format": "triaevum_forge_state_v1",
+        "format": "sm3dl_forge_state_v1",
         "tool_version": TOOL_VERSION,
         "recipe": str(recipe["id"]),
         "content_key": key,
@@ -571,10 +571,10 @@ def load_prepared_content(
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         raise ForgeError(f"prepared Forge output is incomplete: {exc}") from exc
     if (
-        index.get("format") != "triaevum_content_index_v1"
+        index.get("format") != "sm3dl_content_index_v1"
         or index.get("private_local_artifact") is not True
         or index.get("redistributable") is not False
-        or state.get("format") != "triaevum_forge_state_v1"
+        or state.get("format") != "sm3dl_forge_state_v1"
     ):
         raise ForgeError("prepared Forge output has an unsupported format")
     if (
@@ -644,7 +644,7 @@ def activate_prepared_title(
         raise ForgeError("only a title with a verified private module can be active")
     active_path = active_title_state.expanduser().resolve()
     active = {
-        "format": "triaevum_active_title_v1",
+        "format": "sm3dl_active_title_v1",
         "directory": InstallationContext(active_path.parent).reference(prepared.directory, active_path.parent),
         "directory_scope": InstallationContext(active_path.parent).scope(prepared.directory),
         "recipe": prepared.index.get("recipe"),
@@ -949,7 +949,7 @@ def publish_private_runtime(
     config_root = private_root / "config"
     config_root.mkdir(parents=True, exist_ok=True)
     topscreen_config = config_root / "topscreen_ui.json"
-    runtime_config = config_root / "TriAevum.json"
+    runtime_config = config_root / "Sm3dl.json"
     # Validate both existing user files before changing any installed title file.
     for user_config in (topscreen_config, runtime_config):
         if user_config.exists():
@@ -967,7 +967,7 @@ def publish_private_runtime(
     savedata.mkdir(parents=True, exist_ok=True)
     output = private_root / "runtime-state.json"
     profile = {
-        "format": "oot3d_native_game_launch_profile_v1",
+        "format": "sm3dl_native_game_launch_profile_v1",
         "arguments": [
             "--title-plugin",
             str(destination),
@@ -1153,7 +1153,7 @@ def package_private_module(
     )
     module_cache_key = hashlib.sha256(
         (
-            "triaevum-private-module-v1\0"
+            "sm3dl-private-module-v1\0"
             + target_triple
             + "\0"
             + str(metadata["translator_identity_sha256"])
@@ -1267,7 +1267,7 @@ def build_private_title(
     with activation_transaction(runtime_plugin.resolve().parent, [
         runtime_plugin, launch_profile, active_title_state,
         prepared.directory / "forge-state.json",
-        data_root / "config" / "TriAevum.json",
+        data_root / "config" / "Sm3dl.json",
         data_root / "config" / "topscreen_ui.json",
     ]):
         packaged = package_private_module(
@@ -1339,7 +1339,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--active-title-state",
         type=Path,
         default=default_active_title_state_path(),
-        help="publish this verified module as the title used by TriAevum",
+        help="publish this verified module as the title used by Sm3dl",
     )
     activate_parser = subparsers.add_parser(
         "activate", help="select an already prepared private title for play"
@@ -1490,7 +1490,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "direct_game_module_backend": "generated_cpp_whole_aot_plugin_v2",
                 "direct_aot_tools": {
                     "whole_aot_builder_available": distribution_path(
-                        "tools/triaevum_release/whole_aot_plugin_backend.py"
+                        "tools/sm3dl_release/whole_aot_plugin_backend.py"
                     ).is_file(),
                     "llc": str(default_forge_support_path("llc.exe")),
                     "llc_available": default_forge_support_path(
@@ -1501,10 +1501,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "lld-link.exe"
                     ).is_file(),
                     "game_module": str(
-                        default_forge_support_path("oot3d_game_module.dll")
+                        default_forge_support_path("sm3dl_game_module.dll")
                     ),
                     "game_module_available": default_forge_support_path(
-                        "oot3d_game_module.dll"
+                        "sm3dl_game_module.dll"
                     ).is_file(),
                     "compiler": str(
                         default_forge_support_path("clang-cl.exe")
@@ -1519,7 +1519,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         "llvm-lib.exe"
                     ).is_file(),
                     "whole_aot_support_available": default_forge_support_path(
-                        "triaevum_title_whole_aot_support.lib"
+                        "sm3dl_title_whole_aot_support.lib"
                     ).is_file(),
                     "compiler_headers": str(default_forge_include_path()),
                     "compiler_headers_available": (
@@ -1538,7 +1538,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 result["toolchain_probe"] = probe_toolchain(
                     default_forge_support_path("clang-cl.exe"),
                     default_forge_support_path("llvm-lib.exe"),
-                    default_forge_support_path("triaevum_title_whole_aot_support.lib"),
+                    default_forge_support_path("sm3dl_title_whole_aot_support.lib"),
                     default_forge_include_path(),
                 )
                 result["status"] = "ok"

@@ -7,7 +7,7 @@
 // This test counts, per simulated frame, the allocations, their bytes and the
 // large ones (>= 256 KiB) after a warm-up, and requires the large ones to be
 // gone in steady state and the traffic not to grow with time.
-#include "oot3d_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_visual_frame.h"
 
 #include <algorithm>
 #include <atomic>
@@ -46,10 +46,10 @@ void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer)
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_visual_frame_soak_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_pica_visual_frame_soak_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -81,11 +81,11 @@ struct Scene {
     }
 };
 
-Oot3dPicaVulkanDrawPlan MakePlan(const Scene& scene, size_t index, uint64_t id,
+Sm3dlPicaVulkanDrawPlan MakePlan(const Scene& scene, size_t index, uint64_t id,
                                  uint64_t frame) {
-    Oot3dPicaVulkanDrawPlan plan;
+    Sm3dlPicaVulkanDrawPlan plan;
     plan.SubmissionId = id;
-    plan.CompositionDomain = Oot3dPicaCompositionDomain::Scene;
+    plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
     plan.VertexShader.StateKey = 1U + index % 12U;
     plan.FragmentShader.StateKey = 100U + index % 9U;
     plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
@@ -107,23 +107,23 @@ Oot3dPicaVulkanDrawPlan MakePlan(const Scene& scene, size_t index, uint64_t id,
                 std::sin(phase + static_cast<float>(row * 4U + column));
         }
     }
-    Oot3dPicaVulkanVertexBinding binding;
+    Sm3dlPicaVulkanVertexBinding binding;
     binding.Binding = 0U;
     binding.ByteStride = 32U;
     binding.SharedBytes = scene.Vertices[index % scene.Vertices.size()];
     plan.VertexBindings.push_back(std::move(binding));
     if (index % 10U == 0U) {
         // A CPU-animated mesh: its vertices are this frame's own bytes.
-        Oot3dPicaVulkanVertexBinding animated;
+        Sm3dlPicaVulkanVertexBinding animated;
         animated.Binding = 1U;
         animated.ByteStride = 16U;
         animated.Bytes.assign(6144U, static_cast<uint8_t>(frame));
         plan.VertexBindings.push_back(std::move(animated));
     }
-    plan.VertexAttributes.push_back({0U, 0U, Oot3dPicaVertexFormat::Float, 3U, 0U});
-    plan.VertexAttributes.push_back({1U, 0U, Oot3dPicaVertexFormat::Float, 2U, 12U});
+    plan.VertexAttributes.push_back({0U, 0U, Sm3dlPicaVertexFormat::Float, 3U, 0U});
+    plan.VertexAttributes.push_back({1U, 0U, Sm3dlPicaVertexFormat::Float, 2U, 12U});
     plan.SharedIndexBytes = scene.Indices[index % scene.Indices.size()];
-    Oot3dPicaVulkanTextureBinding texture;
+    Sm3dlPicaVulkanTextureBinding texture;
     texture.Slot = 0U;
     texture.State.PhysicalAddress =
         0x21000000U + static_cast<uint32_t>(index % 32U) * 0x4000U;
@@ -144,11 +144,11 @@ struct Window {
 
 int main() {
     Scene scene;
-    Oot3dPicaVisualFrameAccumulator accumulator;
-    Oot3dPicaPreparedVisualTransition transition;
-    Oot3dPicaVisualFrameViewSample sample;
-    std::optional<Oot3dPicaVisualFrame> previous;
-    std::optional<Oot3dPicaVisualFrame> latest;
+    Sm3dlPicaVisualFrameAccumulator accumulator;
+    Sm3dlPicaPreparedVisualTransition transition;
+    Sm3dlPicaVisualFrameViewSample sample;
+    std::optional<Sm3dlPicaVisualFrame> previous;
+    std::optional<Sm3dlPicaVisualFrame> latest;
     uint64_t nextId = 1U;
     uint64_t nextCompletion = 1U;
     size_t matched = 0U;
@@ -171,7 +171,7 @@ int main() {
         for (size_t index = 0; index < draws; ++index) {
             accumulator.Append(MakePlan(scene, index, nextId++, frame));
         }
-        Oot3dPicaDisplayTransferSubmission top;
+        Sm3dlPicaDisplayTransferSubmission top;
         top.CompletionId = nextCompletion++;
         top.AfterDrawSubmissionId = nextId - 1U;
         top.InputPhysicalAddress = kTopColor;
@@ -188,9 +188,9 @@ int main() {
         // Render thread: native view, matching against the latest frame,
         // two interpolated samples (fps60), then the frame becomes the latest
         // and the previous one is dropped.
-        std::optional<Oot3dPicaVisualFrame> current(std::move(finished.back()));
+        std::optional<Sm3dlPicaVisualFrame> current(std::move(finished.back()));
         finished.clear();
-        (void)ViewOot3dPicaVisualFrame(*current, sample, true);
+        (void)ViewSm3dlPicaVisualFrame(*current, sample, true);
         if (latest.has_value() && transition.Prepare(*latest, *current)) {
             matched += transition.Stats().MatchedDraws;
             for (int step = 0; step < 2; ++step) {
@@ -199,7 +199,7 @@ int main() {
                 }
             }
         }
-        (void)ViewOot3dPicaVisualFrame(*current, sample);
+        (void)ViewSm3dlPicaVisualFrame(*current, sample);
         transition.Reset();
         if (latest.has_value()) previous = std::move(latest);
         latest = std::move(current);
@@ -243,6 +243,6 @@ int main() {
             "heap traffic per frame grows with time");
     Require(last.Allocations <= first.Allocations + first.Allocations / 20U,
             "allocations per frame grow with time");
-    std::puts("oot3d_native_pica_visual_frame_soak_tests: ok");
+    std::puts("sm3dl_native_pica_visual_frame_soak_tests: ok");
     return 0;
 }

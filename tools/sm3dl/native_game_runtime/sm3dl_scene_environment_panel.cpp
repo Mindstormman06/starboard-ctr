@@ -1,23 +1,23 @@
-#include "oot3d_key_hint.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/settings_panel_widgets.h"
-#include "oot3d_scene_environment.h"
+#include "sm3dl_key_hint.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/settings_panel_widgets.h"
+#include "sm3dl_scene_environment.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <imgui.h>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
-class EnvironmentPanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
+class EnvironmentPanel final : public Fast::Sm3dl::GraphicsSettingsPanelTab {
 public:
   explicit EnvironmentPanel(std::shared_ptr<SceneEnvironmentRuntime> runtime)
       : mRuntime(std::move(runtime)) {}
   // A section of Lighting > Lights & Shadows, above the shadow settings.
   const char *Label() const noexcept override { return "Scene lights"; }
   const char *Group() const noexcept override {
-    return Fast::Oot3d::kLightingSettingsGroup;
+    return Fast::Sm3dl::kLightingSettingsGroup;
   }
   void EndPreview() override { mRuntime->EndPreview(); }
   void Draw() override {
@@ -67,21 +67,21 @@ private:
       ImGui::TextWrapped("Source file: %s", state.SourcePaths[state.EditingNight ? 1 : 0].string().c_str());
     ImGui::TextWrapped("Save writes %s for this scene only.", state.Path.filename().string().c_str());
     auto value = state.Profile;
-    auto &graphics = Fast::Oot3d::GraphicsSettingsRuntime::Instance();
+    auto &graphics = Fast::Sm3dl::GraphicsSettingsRuntime::Instance();
     const auto settings = graphics.Snapshot();
     const bool supported =
         graphics.Capabilities()
-            .Get(Fast::Oot3d::GraphicsCapability::NativeSurfaceLighting)
+            .Get(Fast::Sm3dl::GraphicsCapability::NativeSurfaceLighting)
             .Available;
     ImGui::BeginDisabled(!supported && !value.Enabled);
     bool changed = ImGui::Checkbox("Use scene environment", &value.Enabled);
     ImGui::EndDisabled();
     if (!supported ||
-        !Fast::Oot3d::UsesFullSceneLighting(settings.Effects.SurfaceLighting) ||
-        settings.Preset == Fast::Oot3d::GraphicsPreset::Authentic ||
+        !Fast::Sm3dl::UsesFullSceneLighting(settings.Effects.SurfaceLighting) ||
+        settings.Preset == Fast::Sm3dl::GraphicsPreset::Authentic ||
         graphics.NativePresentationOverrideActive())
       ImGui::TextWrapped(
-          "Inactive: needs the Modern lighting model, " TRIAEVUM_KEY_HINT("native override", "F2 native override") " off "
+          "Inactive: needs the Modern lighting model, " SM3DL_KEY_HINT("native override", "F2 native override") " off "
           "and a supported renderer.");
     ImGui::BeginDisabled(!value.Enabled || !supported);
     changed |= ImGui::Checkbox("Preserve scene brightness", &value.PreserveSceneBrightness);
@@ -535,7 +535,7 @@ private:
     ImGui::Text("Applied: day %.0f%% / night %.0f%%", (1 - applied.AppliedNightWeight) * 100,
                  applied.AppliedNightWeight * 100);
     if (applied.ForcedWeight) ImGui::TextUnformatted("Lab weight override active (process environment).");
-    ImGui::TextWrapped(TRIAEVUM_KEY_HINT("Edit either tab at any time. Auto follows native dawn and dusk; forced preview ends when the menu closes.",
+    ImGui::TextWrapped(SM3DL_KEY_HINT("Edit either tab at any time. Auto follows native dawn and dusk; forced preview ends when the menu closes.",
                                         "Edit either tab at any time. Auto follows native dawn and dusk; forced preview ends on F2 or closing F1."));
     if (!state.NightProfileExists) {
       ImGui::TextWrapped("Day applies at all times until a night profile is created.");
@@ -573,8 +573,8 @@ private:
   std::shared_ptr<SceneEnvironmentRuntime> mRuntime;
 };
 } // namespace
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateSceneEnvironmentPanel(std::shared_ptr<SceneEnvironmentRuntime> runtime) {
   return std::make_shared<EnvironmentPanel>(std::move(runtime));
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -2,9 +2,9 @@
 
 #include "fast/renderer3ds/nri_pica_pipeline_bridge.h"
 #include "fast/renderer3ds/pica_render_backend.h"
-#include "fast/oot3d/pica_shader_instrumentation.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 VkFormat FindPicaDepthFormat(VkPhysicalDevice physicalDevice);
 VkCompareOp ToNativeVkCompare(Renderer3ds::PicaCompareFunction value);
 VkStencilOp ToNativeVkStencil(Renderer3ds::PicaStencilAction value);
@@ -22,4 +22,4 @@ Renderer3ds::NriPicaGraphicsPipelineDesc BuildPicaNriPipelineState(
     Renderer3ds::PicaAttachmentRequirements attachments,
     VkSampleCountFlagBits samples, VkFormat depthFormat,
     bool writesReactiveMask = false, bool outlineOcclusionOnly = false);
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

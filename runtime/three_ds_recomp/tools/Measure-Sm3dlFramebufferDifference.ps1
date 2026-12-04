@@ -13,11 +13,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$module = Join-Path $PSScriptRoot "Oot3dFramebufferArtifact.psm1"
+$module = Join-Path $PSScriptRoot "Sm3dlFramebufferArtifact.psm1"
 Import-Module $module -Force
-$reference = Read-Oot3dFramebufferBmp -Path $ReferencePath
-$candidate = Read-Oot3dFramebufferBmp -Path $CandidatePath
-Compare-Oot3dFramebufferBmp `
+$reference = Read-Sm3dlFramebufferBmp -Path $ReferencePath
+$candidate = Read-Sm3dlFramebufferBmp -Path $CandidatePath
+Compare-Sm3dlFramebufferBmp `
     -Reference $reference `
     -Candidate $candidate `
     -ChangedPixelThreshold $ChangedPixelThreshold `

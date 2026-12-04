@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <array>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Returns world-XZ bend as a fraction of blade height.
 [[nodiscard]] std::array<float, 2> EvaluateGrassWind(
@@ -12,4 +12,4 @@ namespace Fast::Oot3d {
     const std::array<float, 3>& worldPosition, float anchorPhase,
     double visualSeconds);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

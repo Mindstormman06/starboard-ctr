@@ -1,5 +1,5 @@
-#include "oot3d_native_pica_submission.h"
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_pica_submission.h"
+#include "sm3dl_native_a32_memory.h"
 
 #include <nlohmann/json.hpp>
 
@@ -12,7 +12,7 @@
 namespace {
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_submission_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_pica_submission_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -25,53 +25,53 @@ void Require(bool condition, std::string_view message) {
 } // namespace
 
 void TestMovedScissor() {
-    using namespace Oot3dNativeGame;
-    Oot3dPicaViewportState lower;
+    using namespace Sm3dlNativeGame;
+    Sm3dlPicaViewportState lower;
     lower.HalfWidth = 120.0F;
     lower.HalfHeight = 160.0F;
-    Oot3dPicaScissorState guest;
-    guest.Mode = Oot3dPicaScissorMode::Include;
+    Sm3dlPicaScissorState guest;
+    guest.Mode = Sm3dlPicaScissorMode::Include;
     guest.X2 = 239U;
     guest.Y2 = 319U;
     // The lower screen at 0.6 with its corner at (68, 204): 144 x 192.
-    Oot3dPicaViewportState placed;
+    Sm3dlPicaViewportState placed;
     placed.HalfWidth = 72.0F;
     placed.HalfHeight = 96.0F;
     placed.CornerX = 68;
     placed.CornerY = 204;
-    const auto moved = MoveOot3dPicaScissor(guest, lower, placed);
-    Require(moved.Mode == Oot3dPicaScissorMode::Include && moved.X1 == 68U && moved.Y1 == 204U && moved.X2 == 211U &&
+    const auto moved = MoveSm3dlPicaScissor(guest, lower, placed);
+    Require(moved.Mode == Sm3dlPicaScissorMode::Include && moved.X1 == 68U && moved.Y1 == 204U && moved.X2 == 211U &&
                 moved.Y2 == 395U,
             "a full-screen scissor becomes the placed image of the screen");
     // A corner outside the target is cut at 0; fractions round outwards.
     placed.CornerX = -30;
     placed.HalfWidth = 90.5F;
-    const auto cut = MoveOot3dPicaScissor(guest, lower, placed);
-    Require(cut.Mode == Oot3dPicaScissorMode::Include && cut.X1 == 0U && cut.X2 == 150U,
+    const auto cut = MoveSm3dlPicaScissor(guest, lower, placed);
+    Require(cut.Mode == Sm3dlPicaScissorMode::Include && cut.X1 == 0U && cut.X2 == 150U,
             "negative corner cut at 0, far edge rounded outwards");
     // An image entirely outside the target, a disabled scissor and an
     // excluding one are not moved (the draw keeps today's behaviour).
     placed.CornerX = -400;
-    Require(MoveOot3dPicaScissor(guest, lower, placed).Mode == Oot3dPicaScissorMode::Disabled, "image left of the target");
+    Require(MoveSm3dlPicaScissor(guest, lower, placed).Mode == Sm3dlPicaScissorMode::Disabled, "image left of the target");
     placed.CornerX = 68;
-    guest.Mode = Oot3dPicaScissorMode::Disabled;
-    Require(MoveOot3dPicaScissor(guest, lower, placed).Mode == Oot3dPicaScissorMode::Disabled, "disabled stays disabled");
-    guest.Mode = Oot3dPicaScissorMode::Exclude;
-    Require(MoveOot3dPicaScissor(guest, lower, placed).Mode == Oot3dPicaScissorMode::Disabled, "exclude is not moved");
+    guest.Mode = Sm3dlPicaScissorMode::Disabled;
+    Require(MoveSm3dlPicaScissor(guest, lower, placed).Mode == Sm3dlPicaScissorMode::Disabled, "disabled stays disabled");
+    guest.Mode = Sm3dlPicaScissorMode::Exclude;
+    Require(MoveSm3dlPicaScissor(guest, lower, placed).Mode == Sm3dlPicaScissorMode::Disabled, "exclude is not moved");
     // A partial scissor keeps its place relative to the viewport.
-    guest.Mode = Oot3dPicaScissorMode::Include;
+    guest.Mode = Sm3dlPicaScissorMode::Include;
     guest.X1 = 120U;
     guest.X2 = 239U;
     guest.Y1 = 0U;
     guest.Y2 = 159U;
     placed.HalfWidth = 72.0F;
-    const auto part = MoveOot3dPicaScissor(guest, lower, placed);
+    const auto part = MoveSm3dlPicaScissor(guest, lower, placed);
     Require(part.X1 == 140U && part.X2 == 211U && part.Y1 == 204U && part.Y2 == 299U, "partial scissor scaled and moved");
 }
 
 int main() {
     TestMovedScissor();
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Require(memory.MapRegion({"linear", 0x14000000U, 0x2000U, true, false, {}},
                              &error),
@@ -95,13 +95,13 @@ int main() {
     Require(memory.WriteBytes(0x14000B00U, mipTexture),
             "cannot write synthetic native mip chain");
 
-    Oot3dNativeGame::Oot3dPicaPhysicalMemoryView physicalMemory(
+    Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView physicalMemory(
         memory, {{0x20000000U, 0x14000000U, 0x2000U}});
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue queue(
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue queue(
         std::move(physicalMemory), true);
     std::uint32_t transformedTextures = 0U;
     queue.SetTexturePayloadTransform(
-        [&](const Oot3dNativeGame::Oot3dPicaTextureState& state,
+        [&](const Sm3dlNativeGame::Sm3dlPicaTextureState& state,
             std::span<std::uint8_t> payload) {
             Require(state.PhysicalAddress == 0x20000A00U &&
                         state.Width == 8U && state.Height == 8U &&
@@ -110,7 +110,7 @@ int main() {
             payload.front() = 0xA5U;
             ++transformedTextures;
         });
-    Oot3dNativeGame::Oot3dPicaDrawPacket packet{};
+    Sm3dlNativeGame::Sm3dlPicaDrawPacket packet{};
     packet.Indexed = true;
     packet.Registers[0x200] = 0x04000000U;
     packet.Registers[0x201] = 0x00000003U;
@@ -133,13 +133,13 @@ int main() {
             submission.MaximumVertexIndex == 5U && transformedTextures == 1U &&
             submission.Resources.size() == 3U &&
             submission.Resources[0].Kind ==
-                Oot3dNativeGame::Oot3dPicaResourceKind::IndexBuffer &&
+                Sm3dlNativeGame::Sm3dlPicaResourceKind::IndexBuffer &&
             std::equal(submission.Resources[0].ResolvedBytes().begin(),
                        submission.Resources[0].ResolvedBytes().end(),
                        indices.begin(), indices.end()) &&
             submission.Resources[0].ContentVersionAvailable &&
             submission.Resources[1].Kind ==
-                Oot3dNativeGame::Oot3dPicaResourceKind::VertexLoader &&
+                Sm3dlNativeGame::Sm3dlPicaResourceKind::VertexLoader &&
             submission.Resources[1].PhysicalAddress == 0x20000108U &&
             submission.Resources[1].FirstElement == 2U &&
             submission.Resources[1].ResolvedBytes().size() == 16U &&
@@ -147,7 +147,7 @@ int main() {
             submission.Resources[1].ResolvedBytes().back() == 24U &&
             submission.Resources[1].ContentVersionAvailable &&
             submission.Resources[2].Kind ==
-                Oot3dNativeGame::Oot3dPicaResourceKind::Texture &&
+                Sm3dlNativeGame::Sm3dlPicaResourceKind::Texture &&
             submission.Resources[2].PhysicalAddress == 0x20000A00U &&
             submission.Resources[2].ResolvedBytes().size() == texture.size() &&
             submission.Resources[2].ResolvedBytes().front() == 0xA5U &&
@@ -158,14 +158,14 @@ int main() {
             "draw submission queue did not drain");
 
     Require(queue.SubmitInterruptAfterGpuWork(
-                Oot3dNativeGame::Oot3dPicaInterruptId::P3d, &error),
+                Sm3dlNativeGame::Sm3dlPicaInterruptId::P3d, &error),
             error);
     Require(queue.PendingCompletions().size() == 1U &&
                 queue.PendingCompletions()[0].Id == 1U &&
                 queue.PendingCompletions()[0].AfterDrawSubmissionId ==
                     taken[0].Id &&
                 queue.PendingCompletions()[0].Interrupt ==
-                    Oot3dNativeGame::Oot3dPicaInterruptId::P3d,
+                    Sm3dlNativeGame::Sm3dlPicaInterruptId::P3d,
             "PICA completion was not ordered after the captured draw");
     const auto completions = queue.TakePendingCompletions();
     Require(completions.size() == 1U && queue.PendingCompletions().empty(),
@@ -196,7 +196,7 @@ int main() {
                 !deferredToGpu,
             "non-render-target transfer must remain on the CTR CPU path");
 
-    Oot3dNativeGame::Oot3dPicaMemoryFillCommand fillCommand;
+    Sm3dlNativeGame::Sm3dlPicaMemoryFillCommand fillCommand;
     fillCommand.Fills[0] =
         {0x14000600U, 0x14000700U, 0xAABBCCDDU, 0x0201U};
     fillCommand.Fills[1] =
@@ -212,7 +212,7 @@ int main() {
                 !fills[0].Interrupt.has_value() &&
                 fills[1].CompletionId == 3U &&
                 fills[1].Interrupt ==
-                    Oot3dNativeGame::Oot3dPicaInterruptId::Psc0,
+                    Sm3dlNativeGame::Sm3dlPicaInterruptId::Psc0,
             "dual PICA memory fill ordering or PSC0 completion is wrong");
     const auto takenFills = queue.TakePendingMemoryFills();
     Require(takenFills.size() == 2U && queue.PendingMemoryFills().empty(),
@@ -220,7 +220,7 @@ int main() {
 
     Require(queue.SubmitDrawPacket(packet, &error), error);
     Require(queue.SubmitInterruptAfterGpuWork(
-                Oot3dNativeGame::Oot3dPicaInterruptId::P3d, &error),
+                Sm3dlNativeGame::Sm3dlPicaInterruptId::P3d, &error),
             error);
     Require(queue.SubmitDisplayTransfer(
                 {0x14000200U, 0x14000300U, 0x00100010U, 0x00100010U, 0U},
@@ -281,13 +281,13 @@ int main() {
 
     const auto savedSubmissionState = queue.CaptureState();
     Require(savedSubmissionState.at("format") ==
-                "oot3d_native_pica_submission_state_v4" &&
+                "sm3dl_native_pica_submission_state_v4" &&
                 !savedSubmissionState.at("geometry_snapshot_cache").empty() &&
                 !savedSubmissionState.at("texture_snapshot_cache").empty(),
             "portable PICA snapshot caches were not captured");
-    Oot3dNativeGame::Oot3dPicaPhysicalMemoryView snapshottedMemory(
+    Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView snapshottedMemory(
         memory, {{0x20000000U, 0x14000000U, 0x2000U}});
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue snapshottedQueue(
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue snapshottedQueue(
         std::move(snapshottedMemory), true);
     Require(snapshottedQueue.RestoreState(savedSubmissionState, &error),
             error);
@@ -305,12 +305,12 @@ int main() {
                 snapshottedQueue.PendingDisplayTransfers().size() == 1U,
             "restored GPU snapshot did not reacquire transfer ownership");
 
-    Oot3dNativeGame::Oot3dPicaPhysicalMemoryView restoredMemory(
+    Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView restoredMemory(
         memory, {{0x20000000U, 0x14000000U, 0x2000U}});
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue restoredQueue(
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue restoredQueue(
         std::move(restoredMemory), true);
     restoredQueue.SetTexturePayloadTransform(
-        [](const Oot3dNativeGame::Oot3dPicaTextureState&,
+        [](const Sm3dlNativeGame::Sm3dlPicaTextureState&,
            std::span<std::uint8_t> payload) { payload.front() = 0xA5U; });
     Require(restoredQueue.RestoreState(savedSubmissionState, &error), error);
     deferredToGpu = true;
@@ -345,9 +345,9 @@ int main() {
                 restoredQueue.PendingDisplayTransfers()[0].SignalInterrupt,
             "post-restore draw did not re-establish GPU transfer ownership");
 
-    Oot3dNativeGame::Oot3dPicaPhysicalMemoryView mipMemory(
+    Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView mipMemory(
         memory, {{0x20000000U, 0x14000000U, 0x2000U}});
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue mipQueue(
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue mipQueue(
         std::move(mipMemory), true);
     auto mipPacket = packet;
     mipPacket.Registers[0x082] = (16U << 16U) | 16U;
@@ -363,7 +363,7 @@ int main() {
     Require(mipState.MipLinear && mipState.LodBiasRaw == -256 &&
                 mipState.MinMipLevel == 1U &&
                 mipState.MaxMipLevel == 1U &&
-                Oot3dNativeGame::Oot3dPicaTextureMipLevelCount(mipState) ==
+                Sm3dlNativeGame::Sm3dlPicaTextureMipLevelCount(mipState) ==
                     2U &&
                 mipResource.ResolvedBytes().size() == mipTexture.size() &&
                 mipResource.ResolvedBytes()[1023] == 0x31U &&
@@ -399,13 +399,13 @@ int main() {
     Require(mipQueue.PendingDraws().front().Resources.back().BaseLevelContentHash != baseHash,
             "changed mip payload retained a stale base identity");
 
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue copyQueue(
-        Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(memory, {{0x20000000U, 0x14000000U, 0x2000U}}), true);
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue copyQueue(
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(memory, {{0x20000000U, 0x14000000U, 0x2000U}}), true);
     copyQueue.BindGuestWriteObservation(
         [](uint32_t, size_t) { return true; });
     Require(copyQueue.SubmitDrawPacket(packet, &error), error);
-    Oot3dNativeGame::Oot3dNativePicaFrontend copyFrontend(&copyQueue);
-    const Oot3dNativeGame::Oot3dGspCommandPacket rawCopy{
+    Sm3dlNativeGame::Sm3dlNativePicaFrontend copyFrontend(&copyQueue);
+    const Sm3dlNativeGame::Sm3dlGspCommandPacket rawCopy{
         4U, {0x14000200U, 0x14000500U, 64U, 0U, 0x00010002U, 12U, 0U}};
     Require(copyFrontend.SubmitGspCommand(rawCopy, {}, &error, &deferredToGpu) &&
                 deferredToGpu,
@@ -417,11 +417,11 @@ int main() {
             "raw copy lost its operation or command ordering");
     // --- raw copy provenance: explicit producers through snapshot and restore ---
     const auto textureReferences =
-        [](const Oot3dNativeGame::Oot3dPicaDrawSubmission& draw) {
+        [](const Sm3dlNativeGame::Sm3dlPicaDrawSubmission& draw) {
             return draw.Resources.back().CopyReferences;
         };
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue provenanceQueue(
-        Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue provenanceQueue(
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(
             memory, {{0x20000000U, 0x14000000U, 0x2000U}}),
         true);
     bool observationAvailable = true;
@@ -508,12 +508,12 @@ int main() {
             "live copy ownership did not follow the newest producers");
     const auto provenanceState = provenanceQueue.CaptureState();
     Require(provenanceState.at("format") ==
-                    "oot3d_native_pica_submission_state_v4" &&
+                    "sm3dl_native_pica_submission_state_v4" &&
                 provenanceState.at("raw_copy_producers").size() == 2U,
             "raw copy ownership was not persisted with the submission state");
 
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue unobservedProvenanceQueue(
-        Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue unobservedProvenanceQueue(
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(
             memory, {{0x20000000U, 0x14000000U, 0x2000U}}),
         true);
     Require(!unobservedProvenanceQueue.RestoreState(provenanceState, &error) &&
@@ -542,8 +542,8 @@ int main() {
             "a raw copy destination that cannot be observed was accepted");
     observationAvailable = true;
 
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue unbindableQueue(
-        Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue unbindableQueue(
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(
             memory, {{0x20000000U, 0x14000000U, 0x2000U}}),
         true);
     Require(unbindableQueue.SubmitDrawPacket(packet, &error), error);
@@ -558,13 +558,13 @@ int main() {
     // Cache identity follows observed physical bytes, not unrelated guest
     // writes. Escaped pointers and device materialization must never go stale.
     {
-        using namespace Oot3dNativeGame;
+        using namespace Sm3dlNativeGame;
         NativeA32Memory observed(memory);
         Require(observed.MapRegion({"alias", 0x15000000U, 0x2000U, true, false, {}}, &error), error);
-        Oot3dPicaPhysicalMemoryView view(observed, {
+        Sm3dlPicaPhysicalMemoryView view(observed, {
             {0x20000000U, 0x14000000U, 0x2000U},
             {0x20000000U, 0x15000000U, 0x2000U}});
-        Oot3dNativePicaSubmissionQueue cached(view, true);
+        Sm3dlNativePicaSubmissionQueue cached(view, true);
         const auto observer = [&](uint32_t address, size_t size) {
             Require(view.SynchronizeGuestWrite(observed, address, size), "snapshot alias visibility");
             cached.NotifyGuestWrite(address, size);
@@ -632,13 +632,13 @@ int main() {
     // Real guarded memory, two virtual aliases, and an actual consumer
     // snapshot: submission must not force CPU visibility for GPU sampling.
     {
-        using namespace Oot3dNativeGame;
+        using namespace Sm3dlNativeGame;
         NativeA32Memory guarded(memory);
         Require(guarded.MapRegion({"alias", 0x15000000U, 0x2000U, true, false, {}}, &error), error);
-        Oot3dPicaPhysicalMemoryView view(guarded, {
+        Sm3dlPicaPhysicalMemoryView view(guarded, {
             {0x20000000U, 0x14000000U, 0x2000U},
             {0x20000000U, 0x15000000U, 0x2000U}});
-        Oot3dNativePicaSubmissionQueue deviceQueue(view, true);
+        Sm3dlNativePicaSubmissionQueue deviceQueue(view, true);
         guarded.SetWriteObserver([&](uint32_t address, size_t size) {
             Require(view.SynchronizeGuestWrite(guarded, address, size), "alias write visibility");
             deviceQueue.NotifyGuestWrite(address, size);
@@ -688,16 +688,16 @@ int main() {
     {
         // CMDBUF_JUMP lê por endereço físico: FCRAM 0x2000xxxx vira o guest
         // 0x1400xxxx; fora das regiões ou tamanho torto = falha.
-        Oot3dNativeGame::NativeA32Memory jumpMemory;
+        Sm3dlNativeGame::NativeA32Memory jumpMemory;
         Require(jumpMemory.MapRegion(
                     {"linear", 0x14000000U, 0x2000U, true, false, {}}, &error) &&
                     jumpMemory.Write32(0x14000800U, 0xAABBCCDDU) &&
                     jumpMemory.Write32(0x14000804U, 0x000F0041U),
                 "cannot map the command buffer jump memory");
-        const Oot3dNativeGame::Oot3dPicaPhysicalMemoryView jumpView(
+        const Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView jumpView(
             jumpMemory, {{0x20000000U, 0x14000000U, 0x2000U}});
         const auto reader =
-            Oot3dNativeGame::MakeOot3dPicaCommandBufferReader(jumpView);
+            Sm3dlNativeGame::MakeSm3dlPicaCommandBufferReader(jumpView);
         std::vector<uint32_t> words;
         uint32_t guest = 0;
         Require(reader(0x20000800U, 8U, words, guest) && guest == 0x14000800U &&
@@ -713,8 +713,8 @@ int main() {
         // over guest memory, also a 64x64 target the game had abandoned and
         // reused as heap, and the restored game called a "vtable" made of
         // pixels. A target the CPU wrote after its last draw is not the GPU's.
-        Oot3dNativeGame::Oot3dNativePicaSubmissionQueue targetQueue(
-            Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue targetQueue(
+            Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(
                 memory, {{0x20000000U, 0x14000000U, 0x2000U}}),
             true);
         auto targetPacket = packet;
@@ -741,15 +741,15 @@ int main() {
         // of the top render target and transferred from 80 lines in. A source
         // inside a known target is that target's sub-rectangle (Citra's
         // surface cache does the same); without the profile option it stays
-        // on the CPU path, as before (OoT3D).
+        // on the CPU path, as before (SM3DL).
         auto subRectPacket = packet;
         subRectPacket.Registers[0x11E] = (15U << 12U) | 8U;  // 8x16 RGBA8
         subRectPacket.Registers[0x11C] = 0x04000300U;        // depth 0x20001800
-        const Oot3dNativeGame::Oot3dPicaDisplayTransfer lowerLines{
+        const Sm3dlNativeGame::Sm3dlPicaDisplayTransfer lowerLines{
             0x14000300U, 0x14000600U, 0x00100008U, 0x00080008U, 4U};
         for (const bool subRect : {false, true}) {
-            Oot3dNativeGame::Oot3dNativePicaSubmissionQueue subRectQueue(
-                Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(
+            Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue subRectQueue(
+                Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(
                     memory, {{0x20000000U, 0x14000000U, 0x2000U}}),
                 true);
             subRectQueue.SetSubRectDisplayTransfers(subRect);
@@ -770,11 +770,11 @@ int main() {
             // Inside a tile row, past the target, or another width: no line
             // of the target starts there, so the CPU path keeps it.
             for (const auto& odd : {
-                     Oot3dNativeGame::Oot3dPicaDisplayTransfer{
+                     Sm3dlNativeGame::Sm3dlPicaDisplayTransfer{
                          0x14000220U, 0x14000600U, 0x00100008U, 0x00080008U, 4U},
-                     Oot3dNativeGame::Oot3dPicaDisplayTransfer{
+                     Sm3dlNativeGame::Sm3dlPicaDisplayTransfer{
                          0x14000400U, 0x14000600U, 0x00100008U, 0x00080008U, 4U},
-                     Oot3dNativeGame::Oot3dPicaDisplayTransfer{
+                     Sm3dlNativeGame::Sm3dlPicaDisplayTransfer{
                          0x14000300U, 0x14000600U, 0x00100010U, 0x00080010U, 4U}}) {
                 deferred = true;
                 Require(subRectQueue.SubmitDisplayTransfer(odd, &deferred, &error) &&
@@ -788,7 +788,7 @@ int main() {
         // ViewWithGuest, 16-bit index min/max scan, and L1 snapshot cache
         // invalidation across memory writes, payload transform resets, and
         // savestate restore.
-        Oot3dNativeGame::Oot3dPicaPhysicalMemoryView view(
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView view(
             memory, {{0x20000000U, 0x14000000U, 0x2000U},
                      {0xFFFFF000U, 0x14000000U, 0x2000U}}); // overflowing region filtered out
         const auto resolved = view.ViewWithGuest(0x20000080U, 3U);
@@ -810,7 +810,7 @@ int main() {
         Require(memory.WriteBytes(0x14000100U + 300U * 4U, verts16),
                 "cannot write 16-bit indexed vertices");
 
-        Oot3dNativeGame::Oot3dNativePicaSubmissionQueue l1Queue(std::move(view), true);
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue l1Queue(std::move(view), true);
         l1Queue.SetLeanCapture(true);
         auto p16 = packet;
         p16.Registers[0x227] = 0x80000090U; // 16-bit indices at +0x90
@@ -843,7 +843,7 @@ int main() {
 
         // Replacing texture payload transform clears texture L1 without dangling pointers.
         l1Queue.SetTexturePayloadTransform(
-            [](const Oot3dNativeGame::Oot3dPicaTextureState&, std::span<std::uint8_t> bytes) {
+            [](const Sm3dlNativeGame::Sm3dlPicaTextureState&, std::span<std::uint8_t> bytes) {
                 bytes.front() = 0x5AU;
             });
         Require(l1Queue.SubmitDrawPacket(p16, &error), error);
@@ -861,6 +861,6 @@ int main() {
                 "draw after RestoreState failed L1 cache reload");
     }
 
-    std::cout << "oot3d_native_pica_submission_tests: ok\n";
+    std::cout << "sm3dl_native_pica_submission_tests: ok\n";
     return 0;
 }

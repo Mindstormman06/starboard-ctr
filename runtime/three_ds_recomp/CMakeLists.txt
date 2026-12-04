@@ -23,20 +23,20 @@ project(three_ds_recomp_runtime LANGUAGES C CXX)
 set(THREE_DS_RECOMP_CMAKE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/cmake"
 	CACHE INTERNAL "three_ds_recomp CMake module directory")
 
-add_library(oot3d_renderer_contracts INTERFACE)
-target_include_directories(oot3d_renderer_contracts INTERFACE
+add_library(sm3dl_renderer_contracts INTERFACE)
+target_include_directories(sm3dl_renderer_contracts INTERFACE
 	"${CMAKE_CURRENT_SOURCE_DIR}/include")
 
-add_library(oot3d_renderer_texture_decode STATIC
-	src/fast/oot3d/pica_texture_decode.cpp)
-set_property(TARGET oot3d_renderer_texture_decode PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_renderer_texture_decode PUBLIC
+add_library(sm3dl_renderer_texture_decode STATIC
+	src/fast/sm3dl/pica_texture_decode.cpp)
+set_property(TARGET sm3dl_renderer_texture_decode PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_renderer_texture_decode PUBLIC
 	"${CMAKE_CURRENT_SOURCE_DIR}/include")
 
-add_library(oot3d_renderer_fragment_lighting STATIC
-	src/fast/oot3d/pica_fragment_lighting.cpp)
-set_property(TARGET oot3d_renderer_fragment_lighting PROPERTY CXX_STANDARD 20)
-target_include_directories(oot3d_renderer_fragment_lighting PUBLIC
+add_library(sm3dl_renderer_fragment_lighting STATIC
+	src/fast/sm3dl/pica_fragment_lighting.cpp)
+set_property(TARGET sm3dl_renderer_fragment_lighting PROPERTY CXX_STANDARD 20)
+target_include_directories(sm3dl_renderer_fragment_lighting PUBLIC
 	"${CMAKE_CURRENT_SOURCE_DIR}/include")
 
 add_library(renderer_3ds_tev_program STATIC src/fast/renderer3ds/pica_tev_program.cpp)
@@ -74,13 +74,13 @@ option(THREE_DS_RECOMP_ENABLE_NRI "Enable NVIDIA NRI interop for the native 3DS 
 cmake_dependent_option(THREE_DS_RECOMP_ENABLE_NRI_UPSCALER_SDKS
 	"Compile the optional NRI desktop upscaler SDK integrations" ON "NOT ANDROID" OFF)
 # DLSS (NVIDIA's NGX SDK, under NVIDIA's licence) lives only in the DLSS module
-# (src/fast/dlss/LICENSE.md): its own shared library, triaevum_dlss, which the
+# (src/fast/dlss/LICENSE.md): its own shared library, sm3dl_dlss, which the
 # runtime loads when installed beside it with NVIDIA's DLSS runtime. The
 # runtime itself links nothing of NGX and is complete without the module.
 cmake_dependent_option(THREE_DS_RECOMP_ENABLE_DLSS_MODULE
 	"Build the DLSS module (NVIDIA NGX SDK), under its own licence" ON
 	"THREE_DS_RECOMP_ENABLE_VULKAN;THREE_DS_RECOMP_ENABLE_NRI;THREE_DS_RECOMP_ENABLE_NRI_UPSCALER_SDKS" OFF)
-# Developer experiment (docs/OOT3D_D3D12_NGX_COMPATIBILITY.md): links NGX into
+# Developer experiment (docs/SM3DL_D3D12_NGX_COMPATIBILITY.md): links NGX into
 # the runtime through NRI's D3D12 backend, so it is never part of a release.
 cmake_dependent_option(
 	THREE_DS_RECOMP_ENABLE_D3D12_NGX_PROVIDER
@@ -91,10 +91,10 @@ cmake_dependent_option(
 option(THREE_DS_RECOMP_ENABLE_SSSR "Enable FidelityFX SSSR for the native 3DS Vulkan backend" ${THREE_DS_RECOMP_ENABLE_NRI})
 option(THREE_DS_RECOMP_ENABLE_CACAO "Enable original FidelityFX CACAO alongside GTAO" ${THREE_DS_RECOMP_ENABLE_NRI})
 # The iMMERSE module (src/fast/immerse: MXAO by Pascal Gilcher) is not covered
-# by TriAevum's GPL: it stays under the original iMMERSE licence and is used
-# under the author's explicit permission, granted exclusively to TriAevum (see
+# by Sm3dl's GPL: it stays under the original iMMERSE licence and is used
+# under the author's explicit permission, granted exclusively to Sm3dl (see
 # src/fast/immerse/LICENSE.md). ON builds it as its own shared library,
-# triaevum_immerse, which the runtime loads when installed; the runtime is the
+# sm3dl_immerse, which the runtime loads when installed; the runtime is the
 # same either way and complete without it.
 cmake_dependent_option(THREE_DS_RECOMP_ENABLE_IMMERSE
 	"Build the iMMERSE module (MXAO), under its own licence" ON
@@ -105,7 +105,7 @@ cmake_dependent_option(THREE_DS_RECOMP_ENABLE_IMMERSE
 # Global illumination (Brixelizer GI and the screen-space GI) is experimental:
 # both are built and tested, but a build offers them only with this option.
 # Release builds leave it OFF; their GI capabilities report "experimental, not
-# part of this build" (docs/TRIAEVUM_WINDOWS_RELEASE_QUALIFICATION.md, section 6).
+# part of this build" (docs/SM3DL_WINDOWS_RELEASE_QUALIFICATION.md, section 6).
 option(THREE_DS_RECOMP_OFFER_EXPERIMENTAL_GI "Offer the experimental global illumination modes" OFF)
 cmake_dependent_option(THREE_DS_RECOMP_ENABLE_BRIXELIZER_GI
 	"Enable FidelityFX Brixelizer GI for the native 3DS Vulkan backend"
@@ -212,22 +212,22 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=${THREE_DS_RECOMP_NRI_SOURCE_DIR}
 					-DNGX_VERSION=${THREE_DS_RECOMP_NGX_VERSION}
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_ngx_version.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_ngx_version.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=${THREE_DS_RECOMP_NRI_SOURCE_DIR}
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_dlss_capability.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_dlss_capability.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=${THREE_DS_RECOMP_NRI_SOURCE_DIR}
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_vulkan12_shaders.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_vulkan12_shaders.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=${THREE_DS_RECOMP_NRI_SOURCE_DIR}
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_vulkan12_depth_resolve.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_vulkan12_depth_resolve.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=${THREE_DS_RECOMP_NRI_SOURCE_DIR}
 					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nri_graphics_pipeline_libraries.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=${THREE_DS_RECOMP_NRI_SOURCE_DIR}
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_storage_view_sampled.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_storage_view_sampled.cmake
 				COMMAND_ERROR_IS_FATAL ANY)
 		else()
 			FetchContent_Declare(nri
@@ -240,22 +240,22 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=<SOURCE_DIR>
 					-DNGX_VERSION=${THREE_DS_RECOMP_NGX_VERSION}
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_ngx_version.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_ngx_version.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=<SOURCE_DIR>
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_dlss_capability.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_dlss_capability.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=<SOURCE_DIR>
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_vulkan12_shaders.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_vulkan12_shaders.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=<SOURCE_DIR>
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_vulkan12_depth_resolve.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_vulkan12_depth_resolve.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=<SOURCE_DIR>
 					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/nri_graphics_pipeline_libraries.cmake
 				COMMAND ${CMAKE_COMMAND}
 					-DNRI_SOURCE_DIR=<SOURCE_DIR>
-					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/oot3d_nri_storage_view_sampled.cmake
+					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patches/sm3dl_nri_storage_view_sampled.cmake
 			)
 		endif()
 		FetchContent_MakeAvailable(nri)
@@ -264,11 +264,11 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
 			# static archive also makes Ninja depend on the caller's ambient
 			# Windows SDK INCLUDE environment, which is absent in hermetic
 			# clang-cl builds.
-			get_target_property(_oot3d_nri_sources NRI SOURCES)
-			list(FILTER _oot3d_nri_sources EXCLUDE REGEX "NRI\\.rc$")
+			get_target_property(_sm3dl_nri_sources NRI SOURCES)
+			list(FILTER _sm3dl_nri_sources EXCLUDE REGEX "NRI\\.rc$")
 			set_property(TARGET NRI PROPERTY SOURCES
-				"${_oot3d_nri_sources}")
-			unset(_oot3d_nri_sources)
+				"${_sm3dl_nri_sources}")
+			unset(_sm3dl_nri_sources)
 		endif()
 		if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND TARGET NRI_Shared)
 			# NRI enables /WX for clang-cl after its Clang suppressions.
@@ -283,16 +283,16 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
 			target_compile_options(NRI_Shared PUBLIC -Wno-error=maybe-uninitialized)
 		endif()
 		if(THREE_DS_RECOMP_ENABLE_SSSR)
-			include(cmake/dependencies/oot3d-sssr.cmake)
+			include(cmake/dependencies/sm3dl-sssr.cmake)
 		endif()
 		if(THREE_DS_RECOMP_ENABLE_CACAO)
-			include(cmake/dependencies/oot3d-cacao.cmake)
+			include(cmake/dependencies/sm3dl-cacao.cmake)
 		endif()
 		if(WIN32 AND NRI_ENABLE_FFX_SDK)
 			FetchContent_GetProperties(ffx)
 			set(THREE_DS_RECOMP_FFX_VK_DLL
 				"${ffx_SOURCE_DIR}/PrebuiltSignedDLL/amd_fidelityfx_vk.dll"
-				CACHE INTERNAL "OOT3D FidelityFX Vulkan runtime")
+				CACHE INTERNAL "SM3DL FidelityFX Vulkan runtime")
 		endif()
 		if(THREE_DS_RECOMP_ENABLE_DLSS_MODULE OR NRI_ENABLE_NGX_SDK)
 			# NVIDIA's DLSS SDK as NVIDIA publishes it (NRI declares the same
@@ -301,28 +301,28 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
 				URL https://github.com/NVIDIA/DLSS/archive/refs/tags/v${THREE_DS_RECOMP_NGX_VERSION}.zip)
 			FetchContent_MakeAvailable(ngx)
 			set(THREE_DS_RECOMP_NGX_SOURCE_DIR "${ngx_SOURCE_DIR}"
-				CACHE INTERNAL "OOT3D NGX SDK directory")
+				CACHE INTERNAL "SM3DL NGX SDK directory")
 			set(THREE_DS_RECOMP_NGX_INCLUDE_DIR "${ngx_SOURCE_DIR}/include"
-				CACHE INTERNAL "OOT3D NGX SDK include directory")
+				CACHE INTERNAL "SM3DL NGX SDK include directory")
 			if(THREE_DS_RECOMP_DLSS_RUNTIME)
-				get_filename_component(_oot3d_dlss_runtime
+				get_filename_component(_sm3dl_dlss_runtime
 					"${THREE_DS_RECOMP_DLSS_RUNTIME}" ABSOLUTE)
 			elseif(WIN32)
-				set(_oot3d_dlss_runtime
+				set(_sm3dl_dlss_runtime
 					"${ngx_SOURCE_DIR}/lib/Windows_x86_64/rel/nvngx_dlss.dll")
 			else()
-				set(_oot3d_dlss_runtime
+				set(_sm3dl_dlss_runtime
 					"${ngx_SOURCE_DIR}/lib/Linux_x86_64/rel/libnvidia-ngx-dlss.so.${THREE_DS_RECOMP_NGX_VERSION}")
 			endif()
 			execute_process(
 				COMMAND ${CMAKE_COMMAND}
-					-DRUNTIME_PATH=${_oot3d_dlss_runtime}
+					-DRUNTIME_PATH=${_sm3dl_dlss_runtime}
 					-DEXPECTED_VERSION=${THREE_DS_RECOMP_NGX_VERSION}
 					-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateNvidiaDlssRuntime.cmake
 				COMMAND_ERROR_IS_FATAL ANY)
-			set(THREE_DS_RECOMP_DLSS_VK_DLL "${_oot3d_dlss_runtime}"
-				CACHE INTERNAL "OOT3D DLSS Vulkan runtime" FORCE)
-			unset(_oot3d_dlss_runtime)
+			set(THREE_DS_RECOMP_DLSS_VK_DLL "${_sm3dl_dlss_runtime}"
+				CACHE INTERNAL "SM3DL DLSS Vulkan runtime" FORCE)
+			unset(_sm3dl_dlss_runtime)
 		endif()
 	endif()
 	function(three_ds_recomp_deploy_nri_runtime target_name)

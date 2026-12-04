@@ -1,6 +1,6 @@
-#include "fast/oot3d/upscaler_orientation.h"
+#include "fast/sm3dl/upscaler_orientation.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // The texel mappings below are UprightToSurfaceTexel / SurfaceToUprightTexel
 // and the motion turn is UprightOffset; the tests hold the three together.
@@ -57,4 +57,4 @@ void main(){
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,6 +1,6 @@
 // Vulkan backend: frame resources, Shadow2D targets, buffers, texture images, descriptor sets
 // and graphics pipelines.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_internal.h"
 
 namespace Fast {
@@ -116,8 +116,8 @@ void GfxRenderingAPIVulkan::CreateFallbackTexture() {
     guide.Uploaded = true;
 }
 
-void GfxRenderingAPIVulkan::CreateOot3dShadow2dRenderPass() {
-    if (mOot3dShadow2dRenderPass != VK_NULL_HANDLE) {
+void GfxRenderingAPIVulkan::CreateSm3dlShadow2dRenderPass() {
+    if (mSm3dlShadow2dRenderPass != VK_NULL_HANDLE) {
         return;
     }
 
@@ -182,8 +182,8 @@ void GfxRenderingAPIVulkan::CreateOot3dShadow2dRenderPass() {
     renderPassInfo.dependencyCount = static_cast<uint32_t>(dependencies.size());
     renderPassInfo.pDependencies = dependencies.data();
     CheckVk(vkCreateRenderPass(mDevice, &renderPassInfo, nullptr,
-                               &mOot3dShadow2dRenderPass),
-            "vkCreateRenderPass(OOT3D Shadow2D)");
+                               &mSm3dlShadow2dRenderPass),
+            "vkCreateRenderPass(SM3DL Shadow2D)");
 }
 
 void GfxRenderingAPIVulkan::DestroyOffscreenFramebuffer(
@@ -219,13 +219,13 @@ void GfxRenderingAPIVulkan::DestroyOffscreenFramebuffer(
     framebuffer = {};
 }
 
-bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
+bool GfxRenderingAPIVulkan::CreateSm3dlShadow2dFramebuffer(
     OffscreenFramebufferRecord& framebuffer, uint32_t width, uint32_t height,
     bool hasDepthBuffer) {
-    if (!hasDepthBuffer || !SupportsOot3dShadow2dR32uiPipeline()) {
+    if (!hasDepthBuffer || !SupportsSm3dlShadow2dR32uiPipeline()) {
         return false;
     }
-    CreateOot3dShadow2dRenderPass();
+    CreateSm3dlShadow2dRenderPass();
 
     const auto createImage = [&](VkFormat format, VkImageUsageFlags usage, VkImage& image,
                                  VkDeviceMemory& memory) {
@@ -241,7 +241,7 @@ bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
         imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
         imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         CheckVk(vkCreateImage(mDevice, &imageInfo, nullptr, &image),
-                "vkCreateImage(OOT3D Shadow2D)");
+                "vkCreateImage(SM3DL Shadow2D)");
         VkMemoryRequirements requirements{};
         vkGetImageMemoryRequirements(mDevice, image, &requirements);
         VkMemoryAllocateInfo allocationInfo{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
@@ -249,9 +249,9 @@ bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
         allocationInfo.memoryTypeIndex =
             FindMemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         CheckVk(vkAllocateMemory(mDevice, &allocationInfo, nullptr, &memory),
-                "vkAllocateMemory(OOT3D Shadow2D)");
+                "vkAllocateMemory(SM3DL Shadow2D)");
         CheckVk(vkBindImageMemory(mDevice, image, memory, 0),
-                "vkBindImageMemory(OOT3D Shadow2D)");
+                "vkBindImageMemory(SM3DL Shadow2D)");
     };
 
     createImage(VK_FORMAT_R32_UINT,
@@ -266,7 +266,7 @@ bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
     colorViewInfo.subresourceRange.levelCount = 1;
     colorViewInfo.subresourceRange.layerCount = 1;
     CheckVk(vkCreateImageView(mDevice, &colorViewInfo, nullptr, &framebuffer.ColorView),
-            "vkCreateImageView(OOT3D Shadow2D color)");
+            "vkCreateImageView(SM3DL Shadow2D color)");
 
     VkSamplerCreateInfo samplerInfo{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
     samplerInfo.magFilter = VK_FILTER_NEAREST;
@@ -278,7 +278,7 @@ bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
     samplerInfo.minLod = 0.0f;
     samplerInfo.maxLod = 0.0f;
     CheckVk(vkCreateSampler(mDevice, &samplerInfo, nullptr, &framebuffer.ColorSampler),
-            "vkCreateSampler(OOT3D Shadow2D)");
+            "vkCreateSampler(SM3DL Shadow2D)");
 
     TransitionImageLayout(framebuffer.ColorImage, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -310,13 +310,13 @@ bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
     depthViewInfo.subresourceRange.levelCount = 1;
     depthViewInfo.subresourceRange.layerCount = 1;
     CheckVk(vkCreateImageView(mDevice, &depthViewInfo, nullptr, &framebuffer.DepthView),
-            "vkCreateImageView(OOT3D Shadow2D depth)");
+            "vkCreateImageView(SM3DL Shadow2D depth)");
 
     const std::array<VkImageView, 2> attachments = {
         framebuffer.ColorView, framebuffer.DepthView
     };
     VkFramebufferCreateInfo framebufferInfo{ VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO };
-    framebufferInfo.renderPass = mOot3dShadow2dRenderPass;
+    framebufferInfo.renderPass = mSm3dlShadow2dRenderPass;
     framebufferInfo.attachmentCount = static_cast<uint32_t>(attachments.size());
     framebufferInfo.pAttachments = attachments.data();
     framebufferInfo.width = width;
@@ -324,7 +324,7 @@ bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
     framebufferInfo.layers = 1;
     CheckVk(vkCreateFramebuffer(mDevice, &framebufferInfo, nullptr,
                                 &framebuffer.Framebuffer),
-            "vkCreateFramebuffer(OOT3D Shadow2D)");
+            "vkCreateFramebuffer(SM3DL Shadow2D)");
     framebuffer.Width = width;
     framebuffer.Height = height;
     framebuffer.ColorFormat = GfxFramebufferColorFormat::R32ui;
@@ -332,11 +332,11 @@ bool GfxRenderingAPIVulkan::CreateOot3dShadow2dFramebuffer(
     return true;
 }
 
-void GfxRenderingAPIVulkan::CreateOot3dShadow2dDepthEncodePipeline() {
-    if (mOot3dShadow2dDepthEncodePipeline != VK_NULL_HANDLE) {
+void GfxRenderingAPIVulkan::CreateSm3dlShadow2dDepthEncodePipeline() {
+    if (mSm3dlShadow2dDepthEncodePipeline != VK_NULL_HANDLE) {
         return;
     }
-    CreateOot3dShadow2dRenderPass();
+    CreateSm3dlShadow2dRenderPass();
     static constexpr const char* vertexSource = R"glsl(
 #version 450
 layout(location = 0) in vec4 aPosition;
@@ -354,11 +354,11 @@ void main() {
 )glsl";
 
     VkShaderModule vertexShader =
-        CompileShaderModule(vertexSource, true, "oot3d_shadow2d_depth_encode.vert");
+        CompileShaderModule(vertexSource, true, "sm3dl_shadow2d_depth_encode.vert");
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
     try {
         fragmentShader =
-            CompileShaderModule(fragmentSource, false, "oot3d_shadow2d_depth_encode.frag");
+            CompileShaderModule(fragmentSource, false, "sm3dl_shadow2d_depth_encode.frag");
     } catch (...) {
         vkDestroyShaderModule(mDevice, vertexShader, nullptr);
         throw;
@@ -440,14 +440,14 @@ void main() {
     pipelineInfo.pColorBlendState = &colorBlend;
     pipelineInfo.pDynamicState = &dynamicState;
     pipelineInfo.layout = mPipelineLayout;
-    pipelineInfo.renderPass = mOot3dShadow2dRenderPass;
+    pipelineInfo.renderPass = mSm3dlShadow2dRenderPass;
     pipelineInfo.subpass = 0;
     const VkResult result = vkCreateGraphicsPipelines(
         mDevice, mPipelineCache, 1, &pipelineInfo, nullptr,
-        &mOot3dShadow2dDepthEncodePipeline);
+        &mSm3dlShadow2dDepthEncodePipeline);
     vkDestroyShaderModule(mDevice, vertexShader, nullptr);
     vkDestroyShaderModule(mDevice, fragmentShader, nullptr);
-    CheckVk(result, "vkCreateGraphicsPipelines(OOT3D Shadow2D depth encode)");
+    CheckVk(result, "vkCreateGraphicsPipelines(SM3DL Shadow2D depth encode)");
 }
 
 GfxRenderingAPIVulkan::BufferAllocation GfxRenderingAPIVulkan::CreateBuffer(
@@ -554,7 +554,7 @@ void GfxRenderingAPIVulkan::TransitionImageLayout(VkImage image, uint32_t baseMi
         sourceStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
         destinationStage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     } else {
-        throw std::runtime_error("unsupported OOT3D Vulkan image layout transition");
+        throw std::runtime_error("unsupported SM3DL Vulkan image layout transition");
     }
     vkCmdPipelineBarrier(commandBuffer, sourceStage, destinationStage, 0, 0, nullptr, 0,
                          nullptr, 1, &barrier);
@@ -842,7 +842,7 @@ VkPipeline GfxRenderingAPIVulkan::GetOrCreatePipeline(const VulkanShaderProgram&
     for (uint32_t input = 0; input < shader.NumInputs; ++input) {
         if (input >= shader.InputOffsets.size() ||
             shader.InputOffsets[input] == VulkanShaderProgram::kAbsentAttribute) {
-            throw std::runtime_error("OOT3D Vulkan shader exceeds supported vertex input count");
+            throw std::runtime_error("SM3DL Vulkan shader exceeds supported vertex input count");
         }
         attributes.push_back({ 6 + input, 0,
                                shader.HasAlpha ? VK_FORMAT_R32G32B32A32_SFLOAT
@@ -967,9 +967,9 @@ void GfxRenderingAPIVulkan::DestroyGraphicsPipelines() {
     DestroyPresentationPipelines();
     if (mDevice == VK_NULL_HANDLE) return;
     DestroyNativePicaPipelines();
-    if (mOot3dShadow2dDepthEncodePipeline != VK_NULL_HANDLE) {
-        vkDestroyPipeline(mDevice, mOot3dShadow2dDepthEncodePipeline, nullptr);
-        mOot3dShadow2dDepthEncodePipeline = VK_NULL_HANDLE;
+    if (mSm3dlShadow2dDepthEncodePipeline != VK_NULL_HANDLE) {
+        vkDestroyPipeline(mDevice, mSm3dlShadow2dDepthEncodePipeline, nullptr);
+        mSm3dlShadow2dDepthEncodePipeline = VK_NULL_HANDLE;
     }
 }
 

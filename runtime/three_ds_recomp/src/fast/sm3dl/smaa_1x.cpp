@@ -1,10 +1,10 @@
-#include "fast/oot3d/smaa_1x.h"
+#include "fast/sm3dl/smaa_1x.h"
 
-#include "fast/oot3d/smaa_official_shader_source.h"
+#include "fast/sm3dl/smaa_official_shader_source.h"
 
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 void ReplaceAll(
@@ -185,4 +185,4 @@ std::string BuildSmaa1xComputeShader(Smaa1xStage stage) {
     return {};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

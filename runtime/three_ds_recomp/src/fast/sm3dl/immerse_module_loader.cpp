@@ -1,4 +1,4 @@
-#include "fast/oot3d/immerse_module_loader.h"
+#include "fast/sm3dl/immerse_module_loader.h"
 
 #include <filesystem>
 #include <vector>
@@ -11,10 +11,10 @@
 #include <dlfcn.h>
 #endif
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 struct LoadedModule {
-    const TriaevumImmerseModule* Module = nullptr;
+    const Sm3dlImmerseModule* Module = nullptr;
     std::string Reason;
 };
 
@@ -43,9 +43,9 @@ LoadedModule Load() {
         loaded.Reason = "the runtime directory is unknown";
         return loaded;
     }
-    std::vector<std::filesystem::path> candidates{ directory / TRIAEVUM_IMMERSE_LIBRARY };
+    std::vector<std::filesystem::path> candidates{ directory / SM3DL_IMMERSE_LIBRARY };
 #if !defined(_WIN32)
-    candidates.push_back(directory / "lib" / TRIAEVUM_IMMERSE_LIBRARY);
+    candidates.push_back(directory / "lib" / SM3DL_IMMERSE_LIBRARY);
 #endif
     for (const auto& path : candidates) {
         std::error_code error;
@@ -54,17 +54,17 @@ LoadedModule Load() {
 #if defined(_WIN32)
         HMODULE library = LoadLibraryExW(path.c_str(), nullptr,
                                          LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-        const auto entry = library ? reinterpret_cast<TriaevumImmerseEntryPoint>(
-                                         GetProcAddress(library, TRIAEVUM_IMMERSE_ENTRY_POINT))
+        const auto entry = library ? reinterpret_cast<Sm3dlImmerseEntryPoint>(
+                                         GetProcAddress(library, SM3DL_IMMERSE_ENTRY_POINT))
                                    : nullptr;
 #else
         void* library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-        const auto entry = library ? reinterpret_cast<TriaevumImmerseEntryPoint>(
-                                         dlsym(library, TRIAEVUM_IMMERSE_ENTRY_POINT))
+        const auto entry = library ? reinterpret_cast<Sm3dlImmerseEntryPoint>(
+                                         dlsym(library, SM3DL_IMMERSE_ENTRY_POINT))
                                    : nullptr;
 #endif
-        const TriaevumImmerseModule* module = entry ? entry(TRIAEVUM_IMMERSE_ABI_VERSION) : nullptr;
-        if (module != nullptr && module->AbiVersion == TRIAEVUM_IMMERSE_ABI_VERSION) {
+        const Sm3dlImmerseModule* module = entry ? entry(SM3DL_IMMERSE_ABI_VERSION) : nullptr;
+        if (module != nullptr && module->AbiVersion == SM3DL_IMMERSE_ABI_VERSION) {
             // Kept loaded: its tables are used for the process lifetime.
             loaded.Module = module;
             return loaded;
@@ -80,7 +80,7 @@ LoadedModule Load() {
 #endif
         return loaded;
     }
-    loaded.Reason = "the iMMERSE module (" TRIAEVUM_IMMERSE_LIBRARY ") is not installed";
+    loaded.Reason = "the iMMERSE module (" SM3DL_IMMERSE_LIBRARY ") is not installed";
     return loaded;
 }
 
@@ -90,7 +90,7 @@ const LoadedModule& Loaded() {
 }
 } // namespace
 
-const TriaevumImmerseModule* ImmerseModule() {
+const Sm3dlImmerseModule* ImmerseModule() {
     return Loaded().Module;
 }
 
@@ -98,4 +98,4 @@ const std::string& ImmerseModuleUnavailableReason() {
     return Loaded().Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

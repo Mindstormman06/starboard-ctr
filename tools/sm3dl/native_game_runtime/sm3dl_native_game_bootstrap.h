@@ -7,13 +7,13 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-#include "oot3d_demo_host_types.h"
-#include "oot3d_native_control_config.h"
-#include "oot3d_native_frame_rate.h"
-#include "oot3d_top_screen_config.h"
-#include "oot3d_top_screen_mod_profile.h"
+#include "sm3dl_demo_host_types.h"
+#include "sm3dl_native_control_config.h"
+#include "sm3dl_native_frame_rate.h"
+#include "sm3dl_top_screen_config.h"
+#include "sm3dl_top_screen_mod_profile.h"
 
-struct Oot3dNativeGameLaunch {
+struct Sm3dlNativeGameLaunch {
     Args Host;
     std::filesystem::path A32ProcessManifestPath;
     std::filesystem::path TopScreenTextureOverridePackPath;
@@ -43,22 +43,22 @@ struct Oot3dNativeGameLaunch {
     bool LoadStateWithSettings = false;
     bool SaveStateWithSettings = false;
     std::string ScenarioId;
-    Oot3dNativeGame::Oot3dUiProfile UiProfile =
-        Oot3dNativeGame::Oot3dUiProfile::Oot3d;
-    Oot3dNativeGame::TopScreenUiConfig TopScreenConfig;
-    Oot3dNativeGame::NativeControlConfig ControlConfig =
-        Oot3dNativeGame::NativeControlDefaults();
+    Sm3dlNativeGame::Sm3dlUiProfile UiProfile =
+        Sm3dlNativeGame::Sm3dlUiProfile::Sm3dl;
+    Sm3dlNativeGame::TopScreenUiConfig TopScreenConfig;
+    Sm3dlNativeGame::NativeControlConfig ControlConfig =
+        Sm3dlNativeGame::NativeControlDefaults();
     bool ExtendedDiagnostics = false;
     // Presents frame N on a render thread while the guest simulates N+1.
     // --serial-presentation restores the single-threaded loop.
     bool ParallelPresentation = true;
-    Oot3dNativeGame::GameplayTimingMode GameplayTiming =
-        Oot3dNativeGame::GameplayTimingMode::Native30Interpolated;
+    Sm3dlNativeGame::GameplayTimingMode GameplayTiming =
+        Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated;
     // Legacy aliases retained for existing launch scripts. Parsing resolves
     // them into GameplayTiming before the runtime starts.
     bool DisableVisualInterpolation = false;
     uint32_t SimulationRateHz =
-        Oot3dNativeGame::kOot3dOriginalSimulationRateHz;
+        Sm3dlNativeGame::kSm3dlOriginalSimulationRateHz;
     // Zero selects presentation as fast as the active swapchain permits.
     uint32_t PresentationRateHz = 60U;
     bool ProfileA32Blocks = false;
@@ -102,5 +102,5 @@ struct Oot3dNativeGameLaunch {
     std::vector<ScriptedSavestateAction> SavestateActions;
 };
 
-bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& launch);
-void PrintOot3dNativeGameUsage();
+bool ParseSm3dlNativeGameArgs(int argc, char** argv, Sm3dlNativeGameLaunch& launch);
+void PrintSm3dlNativeGameUsage();

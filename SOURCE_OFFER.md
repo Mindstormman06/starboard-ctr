@@ -1,6 +1,6 @@
 # Corresponding source
 
-Every TriAevum binary release must include the exact corresponding source used
+Every the port binary release must include the exact corresponding source used
 to build it under `source/`, together with its source commit and dependency
 identities in `release-manifest.json`. Build and installation instructions must
 be sufficient to recreate the distributed runtime and Forge binaries without
@@ -18,12 +18,12 @@ decompiled title source. CMake reads the recorded source commit from
 `SOURCE_ARCHIVE_MANIFEST.json`, excludes development-only evidence targets when
 their inputs are absent, and still builds the distributed runtime, Forge-facing
 generic module and their verification tests. Developer title rebuilding is
-documented in `docs/TRIAEVUM_PRECOMPILED_RELEASE.md`; users never perform it.
+documented in `docs/SM3DL_PRECOMPILED_RELEASE.md`; users never perform it.
 
 Public releases and their matching source archives are published at
-https://github.com/coccofresco/TriAevum/releases. Source is supplied directly
+https://github.com/coccofresco/Sm3dl/releases. Source is supplied directly
 inside every binary package under `source/`; no separate request is required.
-The public source repository is https://github.com/coccofresco/TriAevum.
+The public source repository is https://github.com/coccofresco/Sm3dl.
 
 The public repository starts from a policy-filtered source snapshot rather than
 the private development history. `SOURCE_ARCHIVE_MANIFEST.json` records the

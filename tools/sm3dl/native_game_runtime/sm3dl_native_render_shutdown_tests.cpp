@@ -20,7 +20,7 @@
 // The session releases everything right after StopRendering, so a command
 // that still ran would touch freed memory or a null buffer: run under ASan
 // and TSan.
-#include "oot3d_native_render_command_stream.h"
+#include "sm3dl_native_render_command_stream.h"
 
 #include <algorithm>
 #include <atomic>
@@ -41,11 +41,11 @@
 
 namespace {
 
-using Oot3dNativeGame::NativeRenderCommandStream;
+using Sm3dlNativeGame::NativeRenderCommandStream;
 
 void Require(bool condition, std::string_view message) {
     if (!condition) {
-        std::cerr << "oot3d_native_render_shutdown_tests: " << message << '\n';
+        std::cerr << "sm3dl_native_render_shutdown_tests: " << message << '\n';
         std::exit(1);
     }
 }
@@ -61,7 +61,7 @@ struct Plan {
 };
 
 // One drain pass of deferred plans, recycled with its capacity (the shape of
-// Oot3dPicaDeferredPlanBatch).
+// Sm3dlPicaDeferredPlanBatch).
 struct Batch {
     uint64_t Sequence = 0U;
     std::vector<Plan> Plans;
@@ -406,6 +406,6 @@ int main() {
         TestGuestThreadCloses();
         TestExceptionUnwindsWithQueuedFrames();
     }
-    std::cout << "oot3d_native_render_shutdown_tests: ok\n";
+    std::cout << "sm3dl_native_render_shutdown_tests: ok\n";
     return 0;
 }

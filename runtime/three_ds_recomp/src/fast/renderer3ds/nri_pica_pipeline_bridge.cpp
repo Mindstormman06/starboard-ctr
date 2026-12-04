@@ -14,8 +14,8 @@
 #include "nri_pica_upload_arena.h"
 #include <Extensions/NRIHelper.h>
 #include <NRI.h>
-#if !defined(TRIAEVUM_NRI_GPL_ABI) || TRIAEVUM_NRI_GPL_ABI != 1
-#error "Apply the pinned TriAevum NRI graphics pipeline library ABI patch before building"
+#if !defined(SM3DL_NRI_GPL_ABI) || SM3DL_NRI_GPL_ABI != 1
+#error "Apply the pinned Sm3dl NRI graphics pipeline library ABI patch before building"
 #endif
 #endif
 
@@ -472,7 +472,7 @@ uint64_t NriPicaTraceProgramHash(std::span<const uint32_t> words) noexcept {
 
 bool NriPicaPipelineTraceEnabled() noexcept {
     static const bool enabled = [] {
-        const char* value = std::getenv("TRIAEVUM_NRI_PIPELINE_TRACE");
+        const char* value = std::getenv("SM3DL_NRI_PIPELINE_TRACE");
         return value != nullptr && value[0] == '1';
     }();
     return enabled;
@@ -480,13 +480,13 @@ bool NriPicaPipelineTraceEnabled() noexcept {
 
 #ifdef ENABLE_RENDERER3DS_NRI
 namespace {
-// TRIAEVUM_NRI_PIPELINE_TRACE=1: one line per created pipeline with the full
+// SM3DL_NRI_PIPELINE_TRACE=1: one line per created pipeline with the full
 // creation input (programs by content hash), so a prepared cache can be
 // compared field by field with what a game session creates.
 void TracePipelineCreation(const NriPicaGraphicsPipelineDesc& desc, bool libraries, long long nanoseconds) {
     if (!NriPicaPipelineTraceEnabled())
         return;
-    std::string line = "TRIAEVUM_NRI_PIPELINE_CREATE";
+    std::string line = "SM3DL_NRI_PIPELINE_CREATE";
     char buffer[160];
     std::snprintf(buffer, sizeof(buffer), " vs=%016llx fs=%016llx libraries=%u ms=%.3f",
                   static_cast<unsigned long long>(NriPicaTraceProgramHash(desc.VertexSpirv)),

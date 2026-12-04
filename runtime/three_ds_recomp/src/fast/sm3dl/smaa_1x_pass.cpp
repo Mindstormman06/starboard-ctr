@@ -1,15 +1,15 @@
-#include "fast/oot3d/smaa_1x_pass.h"
+#include "fast/sm3dl/smaa_1x_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_pica_texture_upload_pass.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/smaa_1x.h"
-#include "fast/oot3d/smaa_lookup_data.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_pica_texture_upload_pass.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/smaa_1x.h"
+#include "fast/sm3dl/smaa_lookup_data.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 
@@ -18,7 +18,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kFrameSlots = 2U;
@@ -45,7 +45,7 @@ struct Smaa1xPass::Impl {
     std::unique_ptr<NriPicaTextureUploadPass> LookupUpload =
         std::make_unique<NriPicaTextureUploadPass>();
     SmaaLookupData LookupData;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     std::array<nri::Pipeline*, kStageCount> Pipelines{};
@@ -84,7 +84,7 @@ bool Smaa1xPass::Initialize(VkPhysicalDevice physicalDevice,
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physicalDevice;
     mImpl->Reason = "NRI SMAA 1x support was not compiled";
     return false;
@@ -150,9 +150,9 @@ bool Smaa1xPass::Initialize(VkPhysicalDevice physicalDevice,
             Smaa1xStage::NeighborhoodBlending,
         };
         const std::array<const char*, kStageCount> names{
-            "oot3d_smaa_edges.comp",
-            "oot3d_smaa_blend_weights.comp",
-            "oot3d_smaa_neighborhood.comp",
+            "sm3dl_smaa_edges.comp",
+            "sm3dl_smaa_blend_weights.comp",
+            "sm3dl_smaa_neighborhood.comp",
         };
         for (uint32_t i = 0; i < kStageCount; ++i) {
             const auto shader = Compile(interop.Shaders(), stages[i], names[i]);
@@ -252,7 +252,7 @@ bool Smaa1xPass::Configure(
         mImpl->OutputStates == output.StateTracker) {
         return true;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     if (mImpl->Width != 0U &&
@@ -331,7 +331,7 @@ bool Smaa1xPass::Execute(
         !barrierPlan.Valid() || outputBarrier == nullptr ||
         !outputBarrier->Managed())
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)commandBuffer;
     (void)frameSlot;
     (void)frameId;
@@ -538,7 +538,7 @@ bool Smaa1xPass::Execute(
 }
 
 void Smaa1xPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr && mImpl->Pool != nullptr)
         mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
     mImpl->Pool = nullptr;
@@ -566,7 +566,7 @@ void Smaa1xPass::Shutdown() {
         for (VkImage image : mImpl->LookupImages)
             mImpl->Interop->DestroyOwnedTexture(image);
     }
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->LinearSampler != nullptr)
             mImpl->Core->DestroyDescriptor(
@@ -616,7 +616,7 @@ bool Smaa1xPass::LookupsOwnedByNri() const {
 }
 
 bool Smaa1xPass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!mImpl->Ready || mImpl->Pool == nullptr ||
         mImpl->PipelineLayout == nullptr ||
         mImpl->LinearSampler == nullptr ||
@@ -655,6 +655,6 @@ const std::string& Smaa1xPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

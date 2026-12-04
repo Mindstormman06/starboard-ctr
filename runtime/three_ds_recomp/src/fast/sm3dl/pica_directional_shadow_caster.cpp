@@ -1,8 +1,8 @@
-#include "fast/oot3d/pica_directional_shadow_caster.h"
+#include "fast/sm3dl/pica_directional_shadow_caster.h"
 
 #include "fast/renderer3ds/pica_nri_shader_contract.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint64_t kDirectionalShadowCasterKey =
@@ -12,30 +12,30 @@ constexpr uint64_t kAlphaShadowCasterKey =
 
 constexpr std::string_view kShadowTransformDeclaration =
     "layout(set=0,binding=30,std140) uniform "
-    "Oot3dDirectionalShadowTransform {\n"
+    "Sm3dlDirectionalShadowTransform {\n"
     "    mat4 view_to_world;\n"
     "    mat4 world_to_light_clip;\n"
-    "} oot3d_shadow;\n"
-    "layout(push_constant) uniform Oot3dVirtualShadowPage {\n"
+    "} sm3dl_shadow;\n"
+    "layout(push_constant) uniform Sm3dlVirtualShadowPage {\n"
     "    vec4 scale_offset;\n"
-    "} oot3d_shadow_page;\n";
+    "} sm3dl_shadow_page;\n";
 
 constexpr uint64_t kPointShadowCasterKey =
     0x50545348444f5731ULL;
 
 constexpr std::string_view kPointTransformDeclaration =
     "layout(set=0,binding=30,std140) uniform "
-    "Oot3dDirectionalShadowTransform {\n"
+    "Sm3dlDirectionalShadowTransform {\n"
     "    mat4 view_to_world;\n"
     "    mat4 world_to_light_clip;\n"
-    "} oot3d_shadow;\n"
-    "layout(push_constant) uniform Oot3dPointShadowFace {\n"
+    "} sm3dl_shadow;\n"
+    "layout(push_constant) uniform Sm3dlPointShadowFace {\n"
     "    mat4 world_to_face_clip;\n"
-    "} oot3d_point_face;\n";
+    "} sm3dl_point_face;\n";
 
 constexpr std::string_view kPointPositionOverride =
-    "    gl_Position = oot3d_point_face.world_to_face_clip *\n"
-    "        (oot3d_shadow.view_to_world * vec4(-pica_view, 1.0));\n";
+    "    gl_Position = sm3dl_point_face.world_to_face_clip *\n"
+    "        (sm3dl_shadow.view_to_world * vec4(-pica_view, 1.0));\n";
 
 PicaDirectionalShadowCasterShader BuildCasterVariant(
     std::string_view source, uint64_t key, uint64_t salt,
@@ -75,10 +75,10 @@ constexpr std::string_view kNativeColorOutputDeclaration =
 constexpr std::string_view kPrivateColorDeclaration = "vec4 pica_color;";
 
 constexpr std::string_view kShadowPositionOverride =
-    "    gl_Position = oot3d_shadow.world_to_light_clip *\n"
-    "        (oot3d_shadow.view_to_world * vec4(-pica_view, 1.0));\n"
-    "    gl_Position.xy = gl_Position.xy * oot3d_shadow_page.scale_offset.xy +\n"
-    "        oot3d_shadow_page.scale_offset.zw * gl_Position.w;\n";
+    "    gl_Position = sm3dl_shadow.world_to_light_clip *\n"
+    "        (sm3dl_shadow.view_to_world * vec4(-pica_view, 1.0));\n"
+    "    gl_Position.xy = gl_Position.xy * sm3dl_shadow_page.scale_offset.xy +\n"
+    "        sm3dl_shadow_page.scale_offset.zw * gl_Position.w;\n";
 
 } // namespace
 
@@ -192,4 +192,4 @@ BuildPicaShadowCasterAlphaFragmentShader(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -2,8 +2,8 @@
 // varredura limitada dos bins do malloc do newlib. Rode também com ASan:
 // a varredura nunca pode ler fora do heap sintético, nem com elos
 // corrompidos ao acaso.
-#include "oot3d_hang_watchdog.h"
-#include "oot3d_heap_bin_check.h"
+#include "sm3dl_hang_watchdog.h"
+#include "sm3dl_heap_bin_check.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -16,13 +16,13 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 using HangWatch::StallTracker;
 using HangWatch::Thread;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::fprintf(stderr, "oot3d_hang_watchdog_tests: %s\n", message);
+        std::fprintf(stderr, "sm3dl_hang_watchdog_tests: %s\n", message);
         std::exit(1);
     }
 }
@@ -302,6 +302,6 @@ int main() {
     TestHeapWalkMatchesMallinfo();
     TestHeapWalkStopsOnCorruption();
     TestHeapWalkFuzz();
-    std::puts("oot3d_hang_watchdog_tests: ok");
+    std::puts("sm3dl_hang_watchdog_tests: ok");
     return 0;
 }

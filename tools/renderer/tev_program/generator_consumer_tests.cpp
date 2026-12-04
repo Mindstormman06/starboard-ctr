@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
 #include <shaderc/shaderc.hpp>
 #include <iostream>
 #include <memory>
@@ -6,7 +6,7 @@
 #include <cstring>
 #include <vector>
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 void Check(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 void CheckStaticTevSlots(const std::string& source) {
     // Dynamic local operand/sampler arrays caused a measured GPU regression.
@@ -48,8 +48,8 @@ void CheckUniformOffset(const shaderc::SpvCompilationResult& result, const char*
 }
 int main() {
     try {
-        auto packet = std::make_unique<Oot3dPicaDrawPacket>();
-        Oot3dPicaDecodedDrawState state{};
+        auto packet = std::make_unique<Sm3dlPicaDrawPacket>();
+        Sm3dlPicaDecodedDrawState state{};
         shaderc::Compiler compiler;
         shaderc::CompileOptions options;
         options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
@@ -63,18 +63,18 @@ int main() {
                 packet->Registers[base+4] = (n%3) | ((n%3)<<16);
             }
             packet->Registers[0xE0] = (n&1) ? 0xFF00 : 0;
-            Oot3dPicaGeneratedFragmentShader dynamic, specialized;
+            Sm3dlPicaGeneratedFragmentShader dynamic, specialized;
             std::string error;
-            Check(GenerateOot3dPicaFragmentShader(*packet,state,dynamic,&error,
-                Oot3dPicaShaderBuildPurpose::RuntimeDraw,Oot3dPicaTevMode::Parametric),error);
-            Check(GenerateOot3dPicaFragmentShader(*packet,state,specialized,&error),error);
+            Check(GenerateSm3dlPicaFragmentShader(*packet,state,dynamic,&error,
+                Sm3dlPicaShaderBuildPurpose::RuntimeDraw,Sm3dlPicaTevMode::Parametric),error);
+            Check(GenerateSm3dlPicaFragmentShader(*packet,state,specialized,&error),error);
             Check(dynamic.StateKey != specialized.StateKey,"mode key collision");
             Check(dynamic.Source.find("tev_inputs.primary = rounded_primary_color") != std::string::npos,
                   "authorized primary lighting hook bypassed");
             Check(dynamic.Uniforms.TevProgram.Stages[0][2] == packet->Registers[0xC2],"draw program lost");
             Check(dynamic.Hooks.SampledTextureMask == specialized.Hooks.SampledTextureMask,"texture hooks changed");
             Check(dynamic.Hooks.Semantics == (specialized.Hooks.Semantics |
-                Oot3d::Renderer::PicaShaderSemantic::NativeFogFactor),"effect semantics changed");
+                Sm3dl::Renderer::PicaShaderSemantic::NativeFogFactor),"effect semantics changed");
             if (n==0) {
                 baseline=dynamic.Source;
                 CheckStaticTevSlots(baseline);
@@ -107,18 +107,18 @@ int main() {
                 packet->Registers[base+2]=0;
                 packet->Registers[base+4]=0;
             }
-            for(auto mode:{Oot3dPicaTevMode::Specialized,Oot3dPicaTevMode::Parametric}) {
-                Oot3dPicaGeneratedFragmentShader shader;
+            for(auto mode:{Sm3dlPicaTevMode::Specialized,Sm3dlPicaTevMode::Parametric}) {
+                Sm3dlPicaGeneratedFragmentShader shader;
                 std::string error;
-                Check(GenerateOot3dPicaFragmentShader(*packet,state,shader,&error,
-                    Oot3dPicaShaderBuildPurpose::OfflineSource,mode),error);
+                Check(GenerateSm3dlPicaFragmentShader(*packet,state,shader,&error,
+                    Sm3dlPicaShaderBuildPurpose::OfflineSource,mode),error);
                 auto result=compiler.CompileGlslToSpv(shader.Source,shaderc_fragment_shader,"sampler_lighting",options);
                 Check(result.GetCompilationStatus()==shaderc_compilation_status_success,result.GetErrorMessage());
             }
         }
         // All structural lighting choices below must be uniform data, not
         // newly compiled source. Sampler/bump interfaces are held fixed.
-        packet = std::make_unique<Oot3dPicaDrawPacket>();
+        packet = std::make_unique<Sm3dlPicaDrawPacket>();
         state = {};
         packet->Registers[0x08F] = 1;
         baseline.clear();
@@ -136,17 +136,17 @@ int main() {
             for(unsigned light=0;light<8;++light) packet->Registers[0x149+light*16]=(input+light)&15;
             packet->Registers[0xE0] = input&1 ? 0x10005 : 0;
             packet->Registers[0x104] = ((count-1)<<4) | (input&1);
-            Oot3dPicaGeneratedFragmentShader dynamic, specialized;
+            Sm3dlPicaGeneratedFragmentShader dynamic, specialized;
             std::string error;
-            Check(GenerateOot3dPicaFragmentShader(*packet,state,dynamic,&error,
-                Oot3dPicaShaderBuildPurpose::OfflineSource,Oot3dPicaTevMode::Parametric),error);
-            Check(GenerateOot3dPicaFragmentShader(*packet,state,specialized,&error,
-                Oot3dPicaShaderBuildPurpose::OfflineSource),error);
+            Check(GenerateSm3dlPicaFragmentShader(*packet,state,dynamic,&error,
+                Sm3dlPicaShaderBuildPurpose::OfflineSource,Sm3dlPicaTevMode::Parametric),error);
+            Check(GenerateSm3dlPicaFragmentShader(*packet,state,specialized,&error,
+                Sm3dlPicaShaderBuildPurpose::OfflineSource),error);
             if(baseline.empty()) baseline=dynamic.Source;
             Check(dynamic.Source==baseline,"lighting/fog/alpha values changed parametric source");
             Check(dynamic.Hooks.Semantics==(specialized.Hooks.Semantics |
-                Oot3d::Renderer::PicaShaderSemantic::NativeFogFactor),"lighting hooks changed");
-            auto uniforms=BuildOot3dPicaFragmentUniformState(*packet);
+                Sm3dl::Renderer::PicaShaderSemantic::NativeFogFactor),"lighting hooks changed");
+            auto uniforms=BuildSm3dlPicaFragmentUniformState(*packet);
             Check(uniforms.LightingProgram.Control[0]==count,"active lights lost");
             Check(uniforms.LightingProgram.Control[1]==environment,"environment lost");
             for(unsigned slot=0;slot<count;++slot) {
@@ -158,7 +158,7 @@ int main() {
         auto lightingSpv=compiler.CompileGlslToSpv(baseline,shaderc_fragment_shader,"parametric_lights",options);
         Check(lightingSpv.GetCompilationStatus()==shaderc_compilation_status_success,lightingSpv.GetErrorMessage());
         std::cout << lightingCases << " lighting/fog/alpha configurations share one source\n";
-        packet = std::make_unique<Oot3dPicaDrawPacket>();
+        packet = std::make_unique<Sm3dlPicaDrawPacket>();
         state = {};
         baseline.clear();
         unsigned textureCases=0;
@@ -172,11 +172,11 @@ int main() {
             for(unsigned t=0;t<3;++t)state.Textures[t].Enabled=(mask&(1u<<t))!=0;
             for(auto base:bases)packet->Registers[base]=0x000F000F;
             packet->Registers[0xC0]=sourceIndex==3 ? 0x00000000 : (sourceIndex+3)*0x00010001;
-            Oot3dPicaGeneratedFragmentShader dynamic,specialized;
+            Sm3dlPicaGeneratedFragmentShader dynamic,specialized;
             std::string error;
-            Check(GenerateOot3dPicaFragmentShader(*packet,state,dynamic,&error,
-                Oot3dPicaShaderBuildPurpose::RuntimeDraw,Oot3dPicaTevMode::Parametric),error);
-            Check(GenerateOot3dPicaFragmentShader(*packet,state,specialized,&error),error);
+            Check(GenerateSm3dlPicaFragmentShader(*packet,state,dynamic,&error,
+                Sm3dlPicaShaderBuildPurpose::RuntimeDraw,Sm3dlPicaTevMode::Parametric),error);
+            Check(GenerateSm3dlPicaFragmentShader(*packet,state,specialized,&error),error);
             if(baseline.empty())baseline=dynamic.Source;
             Check(dynamic.Source==baseline,"texture selection changed float sampler source");
             Check(dynamic.Hooks.SampledTextureMask==specialized.Hooks.SampledTextureMask,"texture hooks changed");
@@ -188,7 +188,7 @@ int main() {
         auto textureSpv=compiler.CompileGlslToSpv(baseline,shaderc_fragment_shader,"texture_selection",options);
         Check(textureSpv.GetCompilationStatus()==shaderc_compilation_status_success,textureSpv.GetErrorMessage());
         std::cout << textureCases << " texture enable/reference/UV/type configurations share one source\n";
-        packet = std::make_unique<Oot3dPicaDrawPacket>(); state={}; baseline.clear();
+        packet = std::make_unique<Sm3dlPicaDrawPacket>(); state={}; baseline.clear();
         for(unsigned n=0;n<120;++n) {
             packet->Registers[0x80]=(n%4)<<8 | ((n&1)<<10);
             packet->Registers[0xA8]=(n%5) | (((n/5)%5)<<3) | ((n%10)<<6) | (((n/3)%10)<<10) |
@@ -196,9 +196,9 @@ int main() {
             packet->Registers[0xAC]=(n%6) | (6<<7) | (128<<11);
             packet->Registers[0xC0]=0x60006;
             packet->ProcTexLuts.Color[n%256]=n*987654;
-            Oot3dPicaGeneratedFragmentShader dynamic; std::string error;
-            Check(GenerateOot3dPicaFragmentShader(*packet,state,dynamic,&error,
-                Oot3dPicaShaderBuildPurpose::OfflineSource,Oot3dPicaTevMode::Parametric),error);
+            Sm3dlPicaGeneratedFragmentShader dynamic; std::string error;
+            Check(GenerateSm3dlPicaFragmentShader(*packet,state,dynamic,&error,
+                Sm3dlPicaShaderBuildPurpose::OfflineSource,Sm3dlPicaTevMode::Parametric),error);
             if(baseline.empty())baseline=dynamic.Source;
             Check(dynamic.Source==baseline,"procedural registers/LUT changed source");
         }

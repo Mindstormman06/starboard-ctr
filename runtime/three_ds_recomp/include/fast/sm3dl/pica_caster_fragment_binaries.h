@@ -4,6 +4,6 @@
 // tools/renderer/tev_program/build_fragment_artifacts --casters.
 #include "fast/renderer/pass_shader_artifact.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 std::span<const Renderer::PassShaderArtifact> CasterFragmentArtifacts();
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

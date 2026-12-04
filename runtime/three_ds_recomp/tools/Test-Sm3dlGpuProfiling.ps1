@@ -15,20 +15,20 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $rendererRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$harness = Join-Path $rendererRoot "tools\Invoke-Oot3dRendererDev.ps1"
+$harness = Join-Path $rendererRoot "tools\Invoke-Sm3dlndererDev.ps1"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
 $profileEnvironment = @(
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_HIZ",
-    "OOT3D_GRAPHICS_SSSR",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_GRAPHICS_GRASS_AUTO",
-    "OOT3D_GRAPHICS_TOON_MATERIAL",
-    "OOT3D_GRAPHICS_NIS",
-    "OOT3D_GRAPHICS_FSR",
-    "OOT3D_GRAPHICS_DLSS"
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_HIZ",
+    "SM3DL_GRAPHICS_SSSR",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_GRAPHICS_GRASS_AUTO",
+    "SM3DL_GRAPHICS_TOON_MATERIAL",
+    "SM3DL_GRAPHICS_NIS",
+    "SM3DL_GRAPHICS_FSR",
+    "SM3DL_GRAPHICS_DLSS"
 )
 
 function Get-TimingAverage {
@@ -110,13 +110,13 @@ function Invoke-ProfileCase {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
     if ($Mode -eq "Advanced") {
-        $env:OOT3D_GRAPHICS_AO = "1"
-        $env:OOT3D_GRAPHICS_HIZ = "1"
-        $env:OOT3D_GRAPHICS_TAA = "1"
-        $env:OOT3D_GRAPHICS_GRASS_AUTO = "1"
-        $env:OOT3D_GRAPHICS_TOON_MATERIAL = "1"
+        $env:SM3DL_GRAPHICS_AO = "1"
+        $env:SM3DL_GRAPHICS_HIZ = "1"
+        $env:SM3DL_GRAPHICS_TAA = "1"
+        $env:SM3DL_GRAPHICS_GRASS_AUTO = "1"
+        $env:SM3DL_GRAPHICS_TOON_MATERIAL = "1"
     } elseif ($Mode -eq "Upscaler") {
-        $env:OOT3D_GRAPHICS_NIS = "1"
+        $env:SM3DL_GRAPHICS_NIS = "1"
     }
 
     $arguments = @{

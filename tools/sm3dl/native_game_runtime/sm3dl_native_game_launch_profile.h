@@ -4,10 +4,10 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 inline constexpr const char* kNativeGameLaunchProfileFormat =
-    "oot3d_native_game_launch_profile_v1";
+    "sm3dl_native_game_launch_profile_v1";
 
 std::filesystem::path DefaultNativeGameLaunchProfilePath(
     const std::filesystem::path& executablePath);
@@ -15,4 +15,4 @@ std::filesystem::path DefaultNativeGameLaunchProfilePath(
 std::vector<std::string> LoadNativeGameLaunchProfile(
     const std::filesystem::path& profilePath);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

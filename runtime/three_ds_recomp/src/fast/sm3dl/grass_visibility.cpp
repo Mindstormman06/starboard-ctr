@@ -1,13 +1,13 @@
-#include "fast/oot3d/grass_visibility.h"
-#include "fast/oot3d/grass_world_placement_cache.h"
-#include "fast/oot3d/grass_distant_tuft.h"
-#include "fast/oot3d/grass_cluster_order.h"
+#include "fast/sm3dl/grass_visibility.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_distant_tuft.h"
+#include "fast/sm3dl/grass_cluster_order.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::array<float, 4> TransformClip(const std::array<float, 16>& matrix, const std::array<float, 3>& point) {
@@ -467,4 +467,4 @@ GrassLodDecision ResolveGrassLod(const InteractiveGrassSettings& settings, float
     return ResolveGrassLodWithStableVisibility(settings, distance, GrassStableVisibilityValue(stableId));
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

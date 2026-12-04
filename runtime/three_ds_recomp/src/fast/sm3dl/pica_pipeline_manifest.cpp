@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_pipeline_manifest.h"
+#include "fast/sm3dl/pica_pipeline_manifest.h"
 
 #include <nlohmann/json.hpp>
 
@@ -10,7 +10,7 @@
 #include <system_error>
 #include <type_traits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr size_t kMaximumPipelineCount = 65536U;
@@ -343,11 +343,11 @@ bool ReadEntry(const nlohmann::json& value,
          !ReadBool(value, "outline_occlusion_only", entry.OutlineOcclusionOnly)) ||
         !value.contains("topology") ||
         !ReadEnum(value["topology"],
-                  ::Oot3d::Renderer::PicaTopology::GeometryShader,
+                  ::Sm3dl::Renderer::PicaTopology::GeometryShader,
                   entry.Topology) ||
         !value.contains("cull_mode") ||
         !ReadEnum(value["cull_mode"],
-                  ::Oot3d::Renderer::NativeCullMode::KeepCounterClockwise,
+                  ::Sm3dl::Renderer::NativeCullMode::KeepCounterClockwise,
                   entry.CullMode) ||
         !ReadBool(value, "framebuffer_flipped",
                   entry.FramebufferFlipped) ||
@@ -356,14 +356,14 @@ bool ReadEntry(const nlohmann::json& value,
                       entry.FragmentOperationMode) ||
         !value.contains("logic_operation") ||
         !ReadEnum(value["logic_operation"],
-                  ::Oot3d::Renderer::PicaLogicOperation::OrInverted,
+                  ::Sm3dl::Renderer::PicaLogicOperation::OrInverted,
                   entry.LogicOperation) ||
         !ReadBool(value, "alpha_test_enabled", entry.AlphaTestEnabled) ||
         !ReadBool(value, "depth_test_enabled", entry.DepthTestEnabled) ||
         !ReadBool(value, "depth_write_enabled", entry.DepthWriteEnabled) ||
         !value.contains("depth_compare") ||
         !ReadEnum(value["depth_compare"],
-                  ::Oot3d::Renderer::PicaCompareFunction::GreaterOrEqual,
+                  ::Sm3dl::Renderer::PicaCompareFunction::GreaterOrEqual,
                   entry.DepthCompare)) {
         return false;
     }
@@ -393,7 +393,7 @@ bool ReadEntry(const nlohmann::json& value,
             !ReadUnsigned(source, "binding", attribute.Binding) ||
             !source.contains("format") ||
             !ReadEnum(source["format"],
-                      ::Oot3d::Renderer::PicaVertexFormat::Float,
+                      ::Sm3dl::Renderer::PicaVertexFormat::Float,
                       attribute.Format) ||
             !ReadUnsigned(source, "component_count",
                           attribute.ComponentCount) ||
@@ -407,27 +407,27 @@ bool ReadEntry(const nlohmann::json& value,
         !ReadBool(value["blend"], "enabled", entry.Blend.Enabled) ||
         !value["blend"].contains("equation_rgb") ||
         !ReadEnum(value["blend"]["equation_rgb"],
-                  ::Oot3d::Renderer::NativeBlendEquation::Max,
+                  ::Sm3dl::Renderer::NativeBlendEquation::Max,
                   entry.Blend.EquationRgb) ||
         !value["blend"].contains("equation_alpha") ||
         !ReadEnum(value["blend"]["equation_alpha"],
-                  ::Oot3d::Renderer::NativeBlendEquation::Max,
+                  ::Sm3dl::Renderer::NativeBlendEquation::Max,
                   entry.Blend.EquationAlpha) ||
         !value["blend"].contains("source_rgb") ||
         !ReadEnum(value["blend"]["source_rgb"],
-                  ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate,
+                  ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate,
                   entry.Blend.SourceRgb) ||
         !value["blend"].contains("dest_rgb") ||
         !ReadEnum(value["blend"]["dest_rgb"],
-                  ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate,
+                  ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate,
                   entry.Blend.DestRgb) ||
         !value["blend"].contains("source_alpha") ||
         !ReadEnum(value["blend"]["source_alpha"],
-                  ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate,
+                  ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate,
                   entry.Blend.SourceAlpha) ||
         !value["blend"].contains("dest_alpha") ||
         !ReadEnum(value["blend"]["dest_alpha"],
-                  ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate,
+                  ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate,
                   entry.Blend.DestAlpha)) {
         return false;
     }
@@ -435,7 +435,7 @@ bool ReadEntry(const nlohmann::json& value,
         !ReadBool(value["stencil"], "enabled", entry.Stencil.Enabled) ||
         !value["stencil"].contains("compare") ||
         !ReadEnum(value["stencil"]["compare"],
-                  ::Oot3d::Renderer::PicaCompareFunction::GreaterOrEqual,
+                  ::Sm3dl::Renderer::PicaCompareFunction::GreaterOrEqual,
                   entry.Stencil.Compare) ||
         !ReadUnsigned(value["stencil"], "reference",
                       entry.Stencil.Reference) ||
@@ -445,15 +445,15 @@ bool ReadEntry(const nlohmann::json& value,
                       entry.Stencil.WriteMask) ||
         !value["stencil"].contains("fail") ||
         !ReadEnum(value["stencil"]["fail"],
-                  ::Oot3d::Renderer::PicaStencilAction::DecrementWrap,
+                  ::Sm3dl::Renderer::PicaStencilAction::DecrementWrap,
                   entry.Stencil.Fail) ||
         !value["stencil"].contains("depth_fail") ||
         !ReadEnum(value["stencil"]["depth_fail"],
-                  ::Oot3d::Renderer::PicaStencilAction::DecrementWrap,
+                  ::Sm3dl::Renderer::PicaStencilAction::DecrementWrap,
                   entry.Stencil.DepthFail) ||
         !value["stencil"].contains("pass") ||
         !ReadEnum(value["stencil"]["pass"],
-                  ::Oot3d::Renderer::PicaStencilAction::DecrementWrap,
+                  ::Sm3dl::Renderer::PicaStencilAction::DecrementWrap,
                   entry.Stencil.Pass)) {
         return false;
     }
@@ -511,7 +511,7 @@ bool LoadManifestJson(const std::filesystem::path& path,
     }
     if (!root.is_object() ||
         root.value("format", std::string{}) !=
-            "oot3d_pica_pipeline_manifest_v2" ||
+            "sm3dl_pica_pipeline_manifest_v2" ||
         root.value("schema_version", 0U) !=
             kPicaGraphicsPipelineManifestSchemaVersion ||
         !root.contains("descriptor_schema_version") ||
@@ -591,44 +591,44 @@ bool PicaGraphicsPipelineManifestEntry::Valid() const noexcept {
          SampleCount != 8U) ||
         !EnumAtMost(Domain, PicaGraphicsPipelineDomain::Instrumented) ||
         !EnumAtMost(Topology,
-                    ::Oot3d::Renderer::PicaTopology::GeometryShader) ||
+                    ::Sm3dl::Renderer::PicaTopology::GeometryShader) ||
         !EnumAtMost(
             CullMode,
-            ::Oot3d::Renderer::NativeCullMode::KeepCounterClockwise) ||
+            ::Sm3dl::Renderer::NativeCullMode::KeepCounterClockwise) ||
         !EnumAtMost(
             LogicOperation,
-            ::Oot3d::Renderer::PicaLogicOperation::OrInverted) ||
+            ::Sm3dl::Renderer::PicaLogicOperation::OrInverted) ||
         !EnumAtMost(Blend.EquationRgb,
-                    ::Oot3d::Renderer::NativeBlendEquation::Max) ||
+                    ::Sm3dl::Renderer::NativeBlendEquation::Max) ||
         !EnumAtMost(Blend.EquationAlpha,
-                    ::Oot3d::Renderer::NativeBlendEquation::Max) ||
+                    ::Sm3dl::Renderer::NativeBlendEquation::Max) ||
         !EnumAtMost(
             Blend.SourceRgb,
-            ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
+            ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
         !EnumAtMost(
             Blend.DestRgb,
-            ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
+            ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
         !EnumAtMost(
             Blend.SourceAlpha,
-            ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
+            ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
         !EnumAtMost(
             Blend.DestAlpha,
-            ::Oot3d::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
+            ::Sm3dl::Renderer::NativeBlendFactor::SourceAlphaSaturate) ||
         !EnumAtMost(
             DepthCompare,
-            ::Oot3d::Renderer::PicaCompareFunction::GreaterOrEqual) ||
+            ::Sm3dl::Renderer::PicaCompareFunction::GreaterOrEqual) ||
         !EnumAtMost(
             Stencil.Compare,
-            ::Oot3d::Renderer::PicaCompareFunction::GreaterOrEqual) ||
+            ::Sm3dl::Renderer::PicaCompareFunction::GreaterOrEqual) ||
         !EnumAtMost(
             Stencil.Fail,
-            ::Oot3d::Renderer::PicaStencilAction::DecrementWrap) ||
+            ::Sm3dl::Renderer::PicaStencilAction::DecrementWrap) ||
         !EnumAtMost(
             Stencil.DepthFail,
-            ::Oot3d::Renderer::PicaStencilAction::DecrementWrap) ||
+            ::Sm3dl::Renderer::PicaStencilAction::DecrementWrap) ||
         !EnumAtMost(
             Stencil.Pass,
-            ::Oot3d::Renderer::PicaStencilAction::DecrementWrap) ||
+            ::Sm3dl::Renderer::PicaStencilAction::DecrementWrap) ||
         VertexBindings.empty() || VertexBindings.size() > 16U ||
         VertexAttributes.empty() || VertexAttributes.size() > 16U) {
         return false;
@@ -646,7 +646,7 @@ bool PicaGraphicsPipelineManifestEntry::Valid() const noexcept {
             attribute.ComponentCount == 0U ||
             attribute.ComponentCount > 4U ||
             !EnumAtMost(attribute.Format,
-                        ::Oot3d::Renderer::PicaVertexFormat::Float) ||
+                        ::Sm3dl::Renderer::PicaVertexFormat::Float) ||
             !locations.insert(attribute.Location).second) {
             return false;
         }
@@ -810,7 +810,7 @@ bool WritePicaGraphicsPipelineManifest(
         pipelines.push_back(EntryJson(entry));
     }
     const nlohmann::json root = {
-        {"format", "oot3d_pica_pipeline_manifest_v2"},
+        {"format", "sm3dl_pica_pipeline_manifest_v2"},
         {"schema_version", kPicaGraphicsPipelineManifestSchemaVersion},
         {"descriptor_schema_version", descriptorSchemaVersion},
         {"pipeline_count", pipelines.size()},
@@ -1023,4 +1023,4 @@ PicaGraphicsPipelineManifestEntry DescribePicaGraphicsPipelineDraw(
     return entry;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

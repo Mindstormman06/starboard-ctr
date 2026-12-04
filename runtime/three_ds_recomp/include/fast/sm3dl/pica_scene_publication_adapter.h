@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/native_scene_view.h"
+#include "fast/sm3dl/native_scene_view.h"
 #include "fast/renderer3ds/pica_scene_capabilities.h"
 
 #include <array>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
-// OOT3D owns concrete scene payloads; this adapter exposes only the common
+// SM3DL owns concrete scene payloads; this adapter exposes only the common
 // PICA capabilities needed by cross-title 3DS renderer providers.
 class PicaScenePublicationAdapter final {
   public:
@@ -39,9 +39,9 @@ class PicaScenePublicationAdapter final {
 
 [[nodiscard]] inline std::array<
     ::Fast::Renderer::ExtensionSceneCapabilityRequirement, 3U>
-BuildOot3dGeometryProviderSceneRequirements() noexcept {
+BuildSm3dlGeometryProviderSceneRequirements() noexcept {
     return ::Fast::Renderer3ds::
         BuildPicaGeometryProviderSceneRequirements();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

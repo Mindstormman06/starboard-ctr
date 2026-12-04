@@ -1,6 +1,6 @@
-#include "oot3d_native_controller_tap_latch.h"
-#include "oot3d_native_a32_input.h"
-#include "oot3d_native_input_frame_delay.h"
+#include "sm3dl_native_controller_tap_latch.h"
+#include "sm3dl_native_a32_input.h"
+#include "sm3dl_native_input_frame_delay.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,10 +14,10 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_a32_input_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_a32_input_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -110,26 +110,26 @@ void EmitMouseAimTimeline(const std::filesystem::path& path, std::string_view ax
             {"gyroscope_dps", mapped.Hid.GyroscopeDegreesPerSecond},
             {"accelerometer_g", mapped.Hid.Accelerometer}});
     }
-    WriteText(path, nlohmann::json{{"schema", "oot3d.native_game.input_timeline.v1"},
+    WriteText(path, nlohmann::json{{"schema", "sm3dl.native_game.input_timeline.v1"},
         {"frame_origin", "run"}, {"segments", segments}}.dump(2));
 }
 
 // A two-screen title presented on one screen: the generic title profile
-// (ctr_title_profile.h). The OoT3D profile must not gain any of it.
+// (ctr_title_profile.h). The SM3DL profile must not gain any of it.
 void TestSingleScreenInput() {
-    const auto oot3d = SelectCtrTitleProfile(std::nullopt);
-    const auto oot3dEurope = SelectCtrTitleProfile(0x0004000000033600ULL);
-    Require(!oot3d.SingleScreen && oot3d.ReserveItemShortcut.ButtonMask == 0U &&
-                !oot3dEurope.SingleScreen && oot3dEurope.ReserveItemShortcut.ButtonMask == 0U,
-            "the OoT3D profile gained single-screen input");
+    const auto sm3dl = SelectCtrTitleProfile(std::nullopt);
+    const auto sm3dlEurope = SelectCtrTitleProfile(0x0004000000033600ULL);
+    Require(!sm3dl.SingleScreen && sm3dl.ReserveItemShortcut.ButtonMask == 0U &&
+                !sm3dlEurope.SingleScreen && sm3dlEurope.ReserveItemShortcut.ButtonMask == 0U,
+            "the SM3DL profile gained single-screen input");
     const auto generic = SelectCtrTitleProfile(0x0004000000053F00ULL);
     const auto& shortcut = generic.ReserveItemShortcut;
     Require(generic.SingleScreen && shortcut.ButtonMask == NativeA32HidButtonMask(NativeA32HidButton::DpadUp) &&
                 shortcut.TouchX == 160U && shortcut.TouchY == 131U && shortcut.HoldRefreshes == 3U &&
                 !shortcut.ConsumeButton,
             "the generic profile does not tap the reserve item at (160, 131) with D-pad Up");
-    Require(generic.ZlZrAsShoulders && !oot3d.ZlZrAsShoulders,
-            "ZL/ZR as L/R must be on for the generic profile and off for OoT3D");
+    Require(generic.ZlZrAsShoulders && !sm3dl.ZlZrAsShoulders,
+            "ZL/ZR as L/R must be on for the generic profile and off for SM3DL");
     {
         NativeA32InputFrame frame;
         frame.Hid.Buttons = NativeA32HidButtonMask(NativeA32HidButton::Zl) |
@@ -144,8 +144,8 @@ void TestSingleScreenInput() {
         Require((frame.Hid.Buttons & NativeA32HidButtonMask(NativeA32HidButton::R)) != 0U,
                 "ZR does not also press R");
     }
-    Require(generic.RightStickTurnsCamera && !oot3d.RightStickTurnsCamera,
-            "right stick camera must be on for the generic profile and off for OoT3D");
+    Require(generic.RightStickTurnsCamera && !sm3dl.RightStickTurnsCamera,
+            "right stick camera must be on for the generic profile and off for SM3DL");
     {
         const uint32_t left = NativeA32HidButtonMask(NativeA32HidButton::DpadLeft);
         const uint32_t right = NativeA32HidButtonMask(NativeA32HidButton::DpadRight);
@@ -189,8 +189,8 @@ void TestSingleScreenInput() {
                 "tap latch lost a press");
         Require(taps.Peek() == 0U, "tap latch not cleared by Take");
     }
-    Require(generic.CrouchJumpBuffer && !oot3d.CrouchJumpBuffer,
-            "crouch-jump buffer must be on for the generic profile and off for OoT3D");
+    Require(generic.CrouchJumpBuffer && !sm3dl.CrouchJumpBuffer,
+            "crouch-jump buffer must be on for the generic profile and off for SM3DL");
     {
         const uint32_t l = NativeA32HidButtonMask(NativeA32HidButton::L);
         const uint32_t b = NativeA32HidButtonMask(NativeA32HidButton::B);
@@ -406,9 +406,9 @@ void TestSingleScreenInput() {
         Require(frame.Hid.Buttons == (up | a), "the button was consumed although the shortcut is not allowed");
     }
     {
-        // No shortcut (OoT3D): nothing changes, whatever the arguments.
+        // No shortcut (SM3DL): nothing changes, whatever the arguments.
         CtrTouchShortcutState state;
-        const auto frame = sample(up | a, true, true, state, oot3d.ReserveItemShortcut);
+        const auto frame = sample(up | a, true, true, state, sm3dl.ReserveItemShortcut);
         Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == (up | a) && !state.ButtonHeld &&
                     state.RemainingRefreshes == 0U,
                 "a profile without a shortcut changed the input");
@@ -565,7 +565,7 @@ int main(int argc, char** argv) {
             ++nativeDigitalActions;
             Require(ThreeDsRecomp::Input::NativeRouteFor(control).Channel !=
                         ThreeDsRecomp::Input::NativeChannelKind::None,
-                    "an OoT3D binding targets no native 3DS channel");
+                    "an SM3DL binding targets no native 3DS channel");
             NativeControlHostInputState host;
             host.Actions[index] = true;
             auto frame = MapNativeControlInput(keyboardMouse, host);
@@ -587,12 +587,12 @@ int main(int argc, char** argv) {
         Require(page != NativeA32TopScreenPage::None && expected.Pressed &&
                     frame.Hid.TouchPressed && frame.Hid.TouchX == expected.X &&
                     frame.Hid.TouchY == expected.Y,
-                "an OoT3D convenience binding did not synthesize native touch");
+                "an SM3DL convenience binding did not synthesize native touch");
     }
     Require(nativeDigitalActions ==
                 ThreeDsRecomp::Input::kDigitalControlCount &&
                 nativeTouchShortcuts == 3U,
-            "OoT3D actions are duplicated or missing from native routes");
+            "SM3DL actions are duplicated or missing from native routes");
 
     NativeControlHostInputState mappedHost;
     mappedHost.Actions[static_cast<size_t>(
@@ -772,7 +772,7 @@ int main(int argc, char** argv) {
             controlsError);
     NativeControlConfig parsedControls;
     Require(ParseNativeControlConfigText(
-                R"({"schema":"oot3d_native_controls_v1","profile":"controller","controller_guid":"legacy"})",
+                R"({"schema":"sm3dl_native_controls_v1","profile":"controller","controller_guid":"legacy"})",
                 &parsedControls, &controlsError) &&
                 parsedControls.PreferredControllerGuid == "legacy" &&
                 parsedControls.PreferredControllerSerial.empty(),
@@ -794,7 +794,7 @@ int main(int argc, char** argv) {
     }
 
     Require(ParseNativeControlConfigText(
-                R"({"schema":"oot3d_native_controls_v1","profile":"controller","free_camera":{"source":"controller_motion","motion_sensitivity":4}})",
+                R"({"schema":"sm3dl_native_controls_v1","profile":"controller","free_camera":{"source":"controller_motion","motion_sensitivity":4}})",
                 &parsedControls, &controlsError) &&
                 parsedControls.FreeCameraSource == NativeMotionSource::RightStick,
             "legacy motion camera profile was not migrated");
@@ -1186,9 +1186,9 @@ int main(int argc, char** argv) {
     }
 
     const auto path = std::filesystem::temp_directory_path() /
-                      "oot3d_native_a32_input_timeline.json";
+                      "sm3dl_native_a32_input_timeline.json";
     const auto controlsPath = std::filesystem::temp_directory_path() /
-                              "oot3d_native_controls_test.json";
+                              "sm3dl_native_controls_test.json";
     std::filesystem::remove(controlsPath);
     {
         NativeControlConfigRuntime runtime(controlsPath, keyboardMouse);
@@ -1251,7 +1251,7 @@ int main(int argc, char** argv) {
         Require(!ValidateNativeControlConfig(invalidTouch, &controlsError), "invalid touchpad index accepted");
     }
     WriteText(path, R"json({
-  "schema": "oot3d.native_game.input_timeline.v1",
+  "schema": "sm3dl.native_game.input_timeline.v1",
   "segments": [
     {
       "start_frame": 3,
@@ -1313,7 +1313,7 @@ int main(int argc, char** argv) {
             "native input diagnostics did not preserve sampled states");
 
     WriteText(path, R"json({
-  "schema": "oot3d.native_game.input_timeline.v1",
+  "schema": "sm3dl.native_game.input_timeline.v1",
   "frame_origin": "run",
   "segments": [{"start_frame": 3, "end_frame_exclusive": 4,
                 "buttons": ["a"]}]
@@ -1326,7 +1326,7 @@ int main(int argc, char** argv) {
             "run-relative input timeline used the guest frame");
 
     WriteText(path, R"json({
-      "schema": "oot3d.native_game.input_timeline.v1",
+      "schema": "sm3dl.native_game.input_timeline.v1",
       "segments": [{"start_frame": 0, "end_frame_exclusive": 2,
         "buttons": ["zr", "zl"], "gyroscope_dps": [10, -20, 30],
         "accelerometer_g": [0.5, -1, 0.25]}]
@@ -1342,7 +1342,7 @@ int main(int argc, char** argv) {
             !sensorTimeline.Sample(2, 2).Hid.GyroscopeValid,
             "timeline sensor units or sample lifetime changed");
     WriteText(path, R"json({
-      "schema": "oot3d.native_game.input_timeline.v1",
+      "schema": "sm3dl.native_game.input_timeline.v1",
       "segments": [{"start_frame": 0, "end_frame_exclusive": 2, "gyroscope_dps": [1, 2]}]
     })json");
     bool rejectedMotion = false;
@@ -1351,7 +1351,7 @@ int main(int argc, char** argv) {
     Require(rejectedMotion, "malformed timeline motion vector was accepted");
 
     WriteText(path, R"json({
-  "schema": "oot3d.native_game.input_timeline.v1",
+  "schema": "sm3dl.native_game.input_timeline.v1",
   "frame_origin": "invalid",
   "segments": [{"start_frame": 0, "end_frame_exclusive": 1}]
 })json");
@@ -1365,7 +1365,7 @@ int main(int argc, char** argv) {
             "unknown native input timeline frame origin was accepted");
 
     WriteText(path, R"json({
-  "schema": "oot3d.native_game.input_timeline.v1",
+  "schema": "sm3dl.native_game.input_timeline.v1",
   "segments": [{"start_frame": 0, "end_frame_exclusive": 1,
                 "buttons": ["unknown"]}]
 })json");
@@ -1382,6 +1382,6 @@ int main(int argc, char** argv) {
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
     std::filesystem::remove(controlsPath, ignored);
-    std::cout << "oot3d_native_a32_input_tests: ok\n";
+    std::cout << "sm3dl_native_a32_input_tests: ok\n";
     return 0;
 }

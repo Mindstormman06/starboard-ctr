@@ -1,7 +1,7 @@
-#include "fast/oot3d/graphics_settings_window.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/settings_panel_widgets.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/settings_panel_widgets.h"
 #include <algorithm>
 #include <chrono>
 #include <iterator>
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 std::mutex& PanelTabMutex() {
     static std::mutex mutex;
@@ -126,7 +126,7 @@ void DrawHostNotice() {
     constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-    if (ImGui::Begin("##TriAevumHostNotice", nullptr, flags)) {
+    if (ImGui::Begin("##Sm3dlHostNotice", nullptr, flags)) {
         if (notice.Failure) {
             ImGui::TextColored(ImVec4(1.0F, 0.45F, 0.4F, 1.0F), "%s", notice.Text.c_str());
         } else {
@@ -247,7 +247,7 @@ void GraphicsSettingsPanel::Draw() {
         tab->Draw();
         ImGui::PopID();
     };
-    if (ImGui::BeginTabBar("##Oot3dSettingsTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+    if (ImGui::BeginTabBar("##Sm3dlSettingsTabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
         if (ImGui::BeginTabItem("Display")) {
             DrawSettingsPage("##DisplayContent", {&GraphicsSettingsPanel::DrawDisplaySettings,
                                                   &GraphicsSettingsPanel::DrawAntialiasingSettings,
@@ -486,4 +486,4 @@ void GraphicsSettingsPanel::DrawMaterialsTab() {
     }
     ImGui::EndTabBar();
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

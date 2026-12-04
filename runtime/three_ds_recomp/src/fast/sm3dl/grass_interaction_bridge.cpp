@@ -1,9 +1,9 @@
-#include "fast/oot3d/grass_interaction_bridge.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 GrassInteractionBridge& GrassInteractionBridge::Instance() {
     static GrassInteractionBridge bridge;
@@ -150,4 +150,4 @@ std::vector<GrassInteractor> GrassInteractionBridge::LatestActors() const {
     return mActors;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

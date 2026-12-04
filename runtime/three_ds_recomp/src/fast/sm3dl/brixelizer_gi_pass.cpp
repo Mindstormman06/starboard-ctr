@@ -1,21 +1,21 @@
-#include "fast/oot3d/brixelizer_gi_prepare_shader.h"
-#include "fast/oot3d/brixelizer_gi_pass.h"
+#include "fast/sm3dl/brixelizer_gi_prepare_shader.h"
+#include "fast/sm3dl/brixelizer_gi_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/brixelizer_scene.h"
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/nri_storage_clear_binding.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/brixelizer_scene.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/nri_storage_clear_binding.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-#if defined(ENABLE_OOT3D_NRI) && defined(ENABLE_OOT3D_BRIXELIZER_GI) && \
+#if defined(ENABLE_SM3DL_NRI) && defined(ENABLE_SM3DL_BRIXELIZER_GI) && \
     __has_include(<FidelityFX/host/backends/vk/ffx_vk.h>) && __has_include(<FidelityFX/host/ffx_brixelizergi.h>)
-#define OOT3D_HAS_BRIXELIZER_GI_PASS 1
+#define SM3DL_HAS_BRIXELIZER_GI_PASS 1
 #include "brixelizer_gi_access.h"
 #include "nri_interop_internal.h"
 #else
-#define OOT3D_HAS_BRIXELIZER_GI_PASS 0
+#define SM3DL_HAS_BRIXELIZER_GI_PASS 0
 #endif
 
 #include <algorithm>
@@ -30,7 +30,7 @@
 #include <tuple>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 // Linear direct radiance, depth and world normals of one presented sample:
@@ -92,7 +92,7 @@ struct BrixelizerGiInstance {
     uint64_t LastUsedFrame = 0;
     uint64_t LastTracedFrame = 0;
     bool Traced = false;
-#if OOT3D_HAS_BRIXELIZER_GI_PASS
+#if SM3DL_HAS_BRIXELIZER_GI_PASS
     nri::DescriptorPool* Pool = nullptr;
     std::array<nri::DescriptorSet*, 2> Sets{};
     FfxBrixelizerGIContext Context{};
@@ -115,8 +115,8 @@ struct BrixelizerGiPass::Impl {
     std::string Reason = "Brixelizer GI is not initialized";
     VkPhysicalDevice Physical = VK_NULL_HANDLE;
 
-    // Developer dump, off unless OOT3D_GRAPHICS_BRIXELIZER_GI_DUMP=<dir> is set
-    // (OOT3D_GRAPHICS_BRIXELIZER_GI_DUMP_FRAME=<n>, default 300): the diffuse
+    // Developer dump, off unless SM3DL_GRAPHICS_BRIXELIZER_GI_DUMP=<dir> is set
+    // (SM3DL_GRAPHICS_BRIXELIZER_GI_DUMP_FRAME=<n>, default 300): the diffuse
     // GI output and the prepared inputs (native depth, world normals from the
     // normal guide, linear direct radiance) of the first traced frame at or
     // after n, at the surface extent in storage order, for comparisons outside
@@ -183,13 +183,13 @@ struct BrixelizerGiPass::Impl {
                       m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
         meta << text;
         ok = ok && meta.good();
-        std::fprintf(stderr, "TRIAEVUM_GLOBAL_ILLUMINATION dump frame=%llu extent=%ux%u written=%d dir=%s\n",
+        std::fprintf(stderr, "SM3DL_GLOBAL_ILLUMINATION dump frame=%llu extent=%ux%u written=%d dir=%s\n",
                      static_cast<unsigned long long>(Dump->RecordedFrame), Dump->Width, Dump->Height, ok ? 1 : 0,
                      Dump->Directory.c_str());
         ReleaseDump();
         Dump.reset();
     }
-#if OOT3D_HAS_BRIXELIZER_GI_PASS
+#if SM3DL_HAS_BRIXELIZER_GI_PASS
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* Layout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -292,15 +292,15 @@ bool BrixelizerGiPass::Initialize(VkPhysicalDevice physicalDevice, VkDevice devi
     mImpl->Interop = &interop;
     mImpl->Scene = &scene;
     mImpl->Physical = physicalDevice;
-    if (const char* dump = std::getenv("OOT3D_GRAPHICS_BRIXELIZER_GI_DUMP"); dump != nullptr && *dump != '\0') {
+    if (const char* dump = std::getenv("SM3DL_GRAPHICS_BRIXELIZER_GI_DUMP"); dump != nullptr && *dump != '\0') {
         mImpl->Dump = std::make_unique<Impl::DumpState>();
         mImpl->Dump->Directory = dump;
-        if (const char* frame = std::getenv("OOT3D_GRAPHICS_BRIXELIZER_GI_DUMP_FRAME"); frame != nullptr)
+        if (const char* frame = std::getenv("SM3DL_GRAPHICS_BRIXELIZER_GI_DUMP_FRAME"); frame != nullptr)
             mImpl->Dump->Frame = std::strtoull(frame, nullptr, 10);
-        std::fprintf(stderr, "TRIAEVUM_GLOBAL_ILLUMINATION developer dump=%s frame=%llu\n", dump,
+        std::fprintf(stderr, "SM3DL_GLOBAL_ILLUMINATION developer dump=%s frame=%llu\n", dump,
                      static_cast<unsigned long long>(mImpl->Dump->Frame));
     }
-#if !OOT3D_HAS_BRIXELIZER_GI_PASS
+#if !SM3DL_HAS_BRIXELIZER_GI_PASS
     (void)physicalDevice;
     mImpl->Reason = "Brixelizer GI is not built into this renderer";
     return false;
@@ -376,7 +376,7 @@ bool BrixelizerGiPass::Configure(uint64_t frameId, const BrixelizerGiInputs& inp
             return true;
         }
     }
-#if !OOT3D_HAS_BRIXELIZER_GI_PASS
+#if !SM3DL_HAS_BRIXELIZER_GI_PASS
     (void)frameId;
     return false;
 #else
@@ -438,7 +438,7 @@ bool BrixelizerGiPass::Execute(VkCommandBuffer commandBuffer, uint32_t frameSlot
                                const NriEffectGraphTransientImageBinding* specularOutput,
                                const std::array<float, 3>& environment, const EffectPassBarrierPlan& barriers) {
     mImpl->LastBarriers = {};
-#if !OOT3D_HAS_BRIXELIZER_GI_PASS
+#if !SM3DL_HAS_BRIXELIZER_GI_PASS
     (void)commandBuffer, (void)frameSlot, (void)frameId, (void)temporal, (void)view, (void)coordinates, (void)output,
         (void)specularOutput, (void)barriers;
     return false;
@@ -523,7 +523,7 @@ bool BrixelizerGiPass::Execute(VkCommandBuffer commandBuffer, uint32_t frameSlot
             vkAllocateMemory(mImpl->Device, &allocation, nullptr, &d.Memory) != VK_SUCCESS ||
             vkBindBufferMemory(mImpl->Device, d.Buffer, d.Memory, 0) != VK_SUCCESS ||
             vkMapMemory(mImpl->Device, d.Memory, 0, VK_WHOLE_SIZE, 0, &d.Mapped) != VK_SUCCESS) {
-            std::fprintf(stderr, "TRIAEVUM_GLOBAL_ILLUMINATION dump failed: host memory\n");
+            std::fprintf(stderr, "SM3DL_GLOBAL_ILLUMINATION dump failed: host memory\n");
             mImpl->ReleaseDump();
             return;
         }
@@ -571,7 +571,7 @@ bool BrixelizerGiPass::Execute(VkCommandBuffer commandBuffer, uint32_t frameSlot
 #endif
 }
 
-#if OOT3D_HAS_BRIXELIZER_GI_PASS
+#if SM3DL_HAS_BRIXELIZER_GI_PASS
 template <typename Transition>
 bool BrixelizerGiPass::Trace(BrixelizerGiInstance& instance, VkCommandBuffer commandBuffer, uint32_t frameSlot,
                              uint64_t frameId, const TemporalViewState& temporal, const PerspectiveViewState& view,
@@ -632,22 +632,22 @@ bool BrixelizerGiPass::Trace(BrixelizerGiInstance& instance, VkCommandBuffer com
                         ImageInfo(in.Width, in.Height, format, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT),
                         name, state);
     };
-    dispatch.depth = owned(instance.Depth[current], VK_FORMAT_R32_SFLOAT, L"OOT3D_GI_Depth");
-    dispatch.historyDepth = owned(instance.Depth[history], VK_FORMAT_R32_SFLOAT, L"OOT3D_GI_HistoryDepth");
-    dispatch.normal = owned(instance.Normal[current], VK_FORMAT_R16G16B16A16_SFLOAT, L"OOT3D_GI_Normal");
+    dispatch.depth = owned(instance.Depth[current], VK_FORMAT_R32_SFLOAT, L"SM3DL_GI_Depth");
+    dispatch.historyDepth = owned(instance.Depth[history], VK_FORMAT_R32_SFLOAT, L"SM3DL_GI_HistoryDepth");
+    dispatch.normal = owned(instance.Normal[current], VK_FORMAT_R16G16B16A16_SFLOAT, L"SM3DL_GI_Normal");
     dispatch.historyNormal =
-        owned(instance.Normal[history], VK_FORMAT_R16G16B16A16_SFLOAT, L"OOT3D_GI_HistoryNormal");
-    dispatch.prevLitOutput = owned(instance.Lit[history], VK_FORMAT_R16G16B16A16_SFLOAT, L"OOT3D_GI_PrevLit");
+        owned(instance.Normal[history], VK_FORMAT_R16G16B16A16_SFLOAT, L"SM3DL_GI_HistoryNormal");
+    dispatch.prevLitOutput = owned(instance.Lit[history], VK_FORMAT_R16G16B16A16_SFLOAT, L"SM3DL_GI_PrevLit");
     dispatch.roughness = resource(in.MaterialGuide,
                                   ImageInfo(in.Width, in.Height, in.MaterialGuideFormat, VK_IMAGE_USAGE_SAMPLED_BIT),
-                                  L"OOT3D_GI_Material");
+                                  L"SM3DL_GI_Material");
     dispatch.motionVectors = resource(in.Motion,
                                       ImageInfo(in.Width, in.Height, in.MotionFormat,
                                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT),
-                                      L"OOT3D_GI_Motion");
-    dispatch.outputDiffuseGI = owned(instance.Output, VK_FORMAT_R16G16B16A16_SFLOAT, L"OOT3D_GI_Diffuse",
+                                      L"SM3DL_GI_Motion");
+    dispatch.outputDiffuseGI = owned(instance.Output, VK_FORMAT_R16G16B16A16_SFLOAT, L"SM3DL_GI_Diffuse",
                                      FFX_RESOURCE_STATE_UNORDERED_ACCESS);
-    dispatch.outputSpecularGI = owned(instance.SpecularOutput, VK_FORMAT_R16G16B16A16_SFLOAT, L"OOT3D_GI_Specular",
+    dispatch.outputSpecularGI = owned(instance.SpecularOutput, VK_FORMAT_R16G16B16A16_SFLOAT, L"SM3DL_GI_Specular",
                                       FFX_RESOURCE_STATE_UNORDERED_ACCESS);
 
     const auto projection = coordinates.FidelityFxClip(view.Projection);
@@ -690,7 +690,7 @@ bool BrixelizerGiPass::ClearOutput(uint32_t frameSlot, const NriEffectGraphTrans
                                    const NriEffectGraphTransientImageBinding* specularOutput,
                                    const EffectPassBarrierPlan& barriers) {
     mImpl->LastBarriers = {};
-#if !OOT3D_HAS_BRIXELIZER_GI_PASS
+#if !SM3DL_HAS_BRIXELIZER_GI_PASS
     (void)frameSlot, (void)output, (void)specularOutput, (void)barriers;
     return false;
 #else
@@ -719,7 +719,7 @@ bool BrixelizerGiPass::ClearOutput(uint32_t frameSlot, const NriEffectGraphTrans
 }
 
 void BrixelizerGiPass::InvalidateScreenResources() {
-#if OOT3D_HAS_BRIXELIZER_GI_PASS
+#if SM3DL_HAS_BRIXELIZER_GI_PASS
     for (auto& instance : mImpl->Instances) mImpl->Destroy(*instance);
 #endif
     mImpl->Instances.clear();
@@ -740,7 +740,7 @@ void BrixelizerGiPass::Shutdown() {
     mImpl->ReleaseDump();
     InvalidateScreenResources();
     mImpl->Clear.Shutdown();
-#if OOT3D_HAS_BRIXELIZER_GI_PASS
+#if SM3DL_HAS_BRIXELIZER_GI_PASS
     if (mImpl->Core != nullptr) {
         if (mImpl->Pipeline != nullptr) mImpl->Core->DestroyPipeline(mImpl->Pipeline);
         if (mImpl->Layout != nullptr) mImpl->Core->DestroyPipelineLayout(mImpl->Layout);
@@ -754,6 +754,6 @@ const BrixelizerGiStats& BrixelizerGiPass::Stats() const { return mImpl->Stats; 
 const EffectPassBarrierExecution& BrixelizerGiPass::LastBarrierExecution() const { return mImpl->LastBarriers; }
 const std::string& BrixelizerGiPass::UnavailableReason() const { return mImpl->Reason; }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -1,6 +1,6 @@
-#include "fast/oot3d/pica_aot_shader_pack.h"
-#include "fast/oot3d/pica_scanout_effects.h"
-#include "fast/oot3d/builtin_pass_shaders.h"
+#include "fast/sm3dl/pica_aot_shader_pack.h"
+#include "fast/sm3dl/pica_scanout_effects.h"
+#include "fast/sm3dl/builtin_pass_shaders.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -30,7 +30,7 @@ struct Options {
 
 void PrintUsage() {
     std::cerr
-        << "usage: oot3d_native_pica_aot_compiler "
+        << "usage: sm3dl_native_pica_aot_compiler "
            "--inventory <file> [--inventory <file> ...] "
            "--pack <file> --manifest <file> "
            "[--merged-inventory <file>]\n"
@@ -84,13 +84,13 @@ uint64_t HashWords(std::span<const uint32_t> words) {
 
 std::vector<uint32_t> CompileShader(
     shaderc::Compiler& compiler, const std::string& source,
-    Fast::Oot3d::PicaAotShaderStage stage,
+    Fast::Sm3dl::PicaAotShaderStage stage,
     const std::string& sourceName) {
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
                                  shaderc_env_version_vulkan_1_1);
     options.SetOptimizationLevel(shaderc_optimization_level_performance);
-    const auto kind = stage == Fast::Oot3d::PicaAotShaderStage::Vertex
+    const auto kind = stage == Fast::Sm3dl::PicaAotShaderStage::Vertex
                           ? shaderc_vertex_shader
                           : shaderc_fragment_shader;
     const auto result = compiler.CompileGlslToSpv(
@@ -130,7 +130,7 @@ void WriteJsonAtomically(const std::filesystem::path& path,
 } // namespace
 
 int main(int argc, char** argv) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     try {
         Options options;
         if (!ParseOptions(argc, argv, options)) {
@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
                 compiler.Resolve(shader.Source, shader.Stage, shader.Name, shader.Defines);
             const auto stats = compiler.Stats();
             WriteJsonAtomically(options.Manifest, {
-                {"format", "triaevum_renderer_shader_preparation_v1"},
+                {"format", "sm3dl_renderer_shader_preparation_v1"},
                 {"modules", shaders.size()},
                 {"hits", stats.Hits + compiler.BuiltinArtifactHits()},
                 {"builtin_hits", compiler.BuiltinArtifactHits()}, {"compiled", stats.Compilations},
@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
         for (const auto& inventoryPath : options.Inventories) {
             const auto inventory = ReadJson(inventoryPath);
             if (inventory.value("format", std::string{}) !=
-                    "oot3d_pica_effective_shader_inventory_v1" ||
+                    "sm3dl_pica_effective_shader_inventory_v1" ||
                 !inventory.contains("shaders") ||
                 !inventory.at("shaders").is_array()) {
                 throw std::runtime_error(
@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
         });
         if (!options.MergedInventory.empty()) {
             const nlohmann::json merged = {
-                {"format", "oot3d_pica_effective_shader_inventory_v1"},
+                {"format", "sm3dl_pica_effective_shader_inventory_v1"},
                 {"descriptor_schema_version", schema},
                 {"shader_count", inputs.size()},
                 {"shaders", inputs},
@@ -309,7 +309,7 @@ int main(int argc, char** argv) {
         for (const auto& inventoryPath : options.Inventories)
             inventoryPaths.push_back(inventoryPath.string());
         const nlohmann::json manifest = {
-            {"format", "oot3d_pica_aot_shader_pack_manifest_v1"},
+            {"format", "sm3dl_pica_aot_shader_pack_manifest_v1"},
             {"pack_format_version", kPicaAotShaderPackVersion},
             {"descriptor_schema_version", schema},
             {"inventories", std::move(inventoryPaths)},
@@ -328,7 +328,7 @@ int main(int argc, char** argv) {
                   << options.Pack.string() << '\n';
         return 0;
     } catch (const std::exception& exception) {
-        std::cerr << "oot3d_native_pica_aot_compiler: "
+        std::cerr << "sm3dl_native_pica_aot_compiler: "
                   << exception.what() << '\n';
         return 1;
     }

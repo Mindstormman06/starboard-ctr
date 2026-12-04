@@ -23,24 +23,24 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-struct Oot3dPicaUninitializedTag final {};
+struct Sm3dlPicaUninitializedTag final {};
 
 // Shader programs are uploaded rarely and then referenced by every draw.
 // Copy-on-write storage keeps each submitted packet as an immutable snapshot
 // without copying the complete 16 KiB backing array on the hot draw path.
 template <typename Value, size_t Size>
-class Oot3dPicaSharedArray final {
+class Sm3dlPicaSharedArray final {
   public:
     using Array = std::array<Value, Size>;
 
-    Oot3dPicaSharedArray() : mStorage(std::make_shared<Storage>()) {}
+    Sm3dlPicaSharedArray() : mStorage(std::make_shared<Storage>()) {}
 
-    explicit Oot3dPicaSharedArray(Array values)
+    explicit Sm3dlPicaSharedArray(Array values)
         : mStorage(std::make_shared<Storage>(std::move(values))) {}
 
-    Oot3dPicaSharedArray& operator=(Array values) {
+    Sm3dlPicaSharedArray& operator=(Array values) {
         mStorage = std::make_shared<Storage>(std::move(values));
         return *this;
     }
@@ -100,13 +100,13 @@ class Oot3dPicaSharedArray final {
     std::shared_ptr<Storage> mStorage;
 };
 
-struct Oot3dPicaHardwareRegisterWrite {
+struct Sm3dlPicaHardwareRegisterWrite {
     uint32_t Offset = 0;
     uint32_t PhysicalAddress = 0;
     uint32_t Value = 0;
 };
 
-enum class Oot3dGspCommandId : uint8_t {
+enum class Sm3dlGspCommandId : uint8_t {
     RequestDma = 0,
     SubmitCommandList = 1,
     MemoryFill = 2,
@@ -115,7 +115,7 @@ enum class Oot3dGspCommandId : uint8_t {
     CacheFlush = 5,
 };
 
-enum class Oot3dPicaInterruptId : uint8_t {
+enum class Sm3dlPicaInterruptId : uint8_t {
     Psc0 = 0,
     Psc1 = 1,
     Pdc0 = 2,
@@ -129,7 +129,7 @@ enum class Oot3dPicaInterruptId : uint8_t {
 // submission time. It is intentionally independent from shaders, textures,
 // and render-target addresses so renderer extensions can respect the native
 // scene/UI boundary without asset-specific classification.
-enum class Oot3dPicaCompositionDomain : uint8_t {
+enum class Sm3dlPicaCompositionDomain : uint8_t {
     Unknown = 0,
     Scene = 1,
     Ui = 2,
@@ -138,7 +138,7 @@ enum class Oot3dPicaCompositionDomain : uint8_t {
 // Draw ordering inside the scene remains a native composition concern, not a
 // material heuristic. Unknown is a first-class value for native paths whose
 // ownership boundary has not been demonstrated yet.
-enum class Oot3dPicaCompositionLayer : uint8_t {
+enum class Sm3dlPicaCompositionLayer : uint8_t {
     Unknown = 0,
     OpaqueWorld = 1,
     TransparentWorld = 2,
@@ -146,18 +146,18 @@ enum class Oot3dPicaCompositionLayer : uint8_t {
     Ui = 4,
 };
 
-enum class Oot3dPicaCompositionProvenance : uint8_t {
+enum class Sm3dlPicaCompositionProvenance : uint8_t {
     Unknown = 0,
     NativeCmbDrawPass = 1,
     NativeControlFlow = 2,
     NativeUiLifecycle = 3,
 };
 
-struct Oot3dPicaCompositionAttribution {
-    Oot3dPicaCompositionLayer Layer =
-        Oot3dPicaCompositionLayer::Unknown;
-    Oot3dPicaCompositionProvenance Provenance =
-        Oot3dPicaCompositionProvenance::Unknown;
+struct Sm3dlPicaCompositionAttribution {
+    Sm3dlPicaCompositionLayer Layer =
+        Sm3dlPicaCompositionLayer::Unknown;
+    Sm3dlPicaCompositionProvenance Provenance =
+        Sm3dlPicaCompositionProvenance::Unknown;
     uint32_t SourcePc = 0;
     uint32_t NativeValue = 0;
     bool NativeProjectedShadow = false;
@@ -170,34 +170,34 @@ struct Oot3dPicaCompositionAttribution {
     // trigger offset. Cleared before publishing a draw packet.
     uint32_t TemporalPacketBeginAddress = 0;
 
-    bool operator==(const Oot3dPicaCompositionAttribution&) const = default;
+    bool operator==(const Sm3dlPicaCompositionAttribution&) const = default;
 };
 
 // Absolute guest-memory byte range emitted by one demonstrated native pass.
 // The end is exclusive. Ranges are attached to exactly one subsequent GSP
 // command-list submission and never inferred from the resulting PICA state.
-struct Oot3dPicaCommandListCompositionSpan {
+struct Sm3dlPicaCommandListCompositionSpan {
     uint32_t BeginAddress = 0;
     uint32_t EndAddress = 0;
-    Oot3dPicaCompositionAttribution Attribution;
+    Sm3dlPicaCompositionAttribution Attribution;
     Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
 };
 
-class Oot3dPicaCommandListCompositionProvider {
+class Sm3dlPicaCommandListCompositionProvider {
   public:
-    virtual ~Oot3dPicaCommandListCompositionProvider() = default;
+    virtual ~Sm3dlPicaCommandListCompositionProvider() = default;
     virtual bool TakeCommandListCompositionSpans(
         uint32_t commandListAddress, uint32_t commandListSize,
-        std::vector<Oot3dPicaCommandListCompositionSpan>& spans,
+        std::vector<Sm3dlPicaCommandListCompositionSpan>& spans,
         std::string* error = nullptr) = 0;
 };
 
-struct Oot3dGspCommandPacket {
+struct Sm3dlGspCommandPacket {
     uint32_t Control = 0;
     std::array<uint32_t, 7> Parameters{};
 };
 
-struct Oot3dPicaDisplayTransfer {
+struct Sm3dlPicaDisplayTransfer {
     uint32_t InputAddress = 0;
     uint32_t OutputAddress = 0;
     uint32_t InputSize = 0;
@@ -208,18 +208,18 @@ struct Oot3dPicaDisplayTransfer {
     uint32_t TextureCopyBytes = 0;
 };
 
-struct Oot3dPicaMemoryFill {
+struct Sm3dlPicaMemoryFill {
     uint32_t StartAddress = 0;
     uint32_t EndAddress = 0;
     uint32_t Value = 0;
     uint16_t Control = 0;
 };
 
-struct Oot3dPicaMemoryFillCommand {
-    std::array<Oot3dPicaMemoryFill, 2> Fills{};
+struct Sm3dlPicaMemoryFillCommand {
+    std::array<Sm3dlPicaMemoryFill, 2> Fills{};
 };
 
-struct Oot3dPicaRegisterWrite {
+struct Sm3dlPicaRegisterWrite {
     uint32_t CommandListAddress = 0;
     uint32_t CommandListOffsetWords = 0;
     uint16_t RegisterId = 0;
@@ -244,7 +244,7 @@ struct Oot3dPicaRegisterWrite {
 // written once before publication and never mutated afterward; mutating a page
 // on a pooled handle allocates a new disjoint slot atomically via CAS.
 template <typename Value, size_t Size, size_t PageSize>
-class Oot3dPicaPagedArray final {
+class Sm3dlPicaPagedArray final {
   public:
     static_assert((Size % PageSize) == 0U);
     static_assert((PageSize & (PageSize - 1U)) == 0U);
@@ -374,7 +374,7 @@ class Oot3dPicaPagedArray final {
         using iterator_category = std::forward_iterator_tag;
 
         const_iterator() = default;
-        const_iterator(const Oot3dPicaPagedArray* owner, size_t index) noexcept
+        const_iterator(const Sm3dlPicaPagedArray* owner, size_t index) noexcept
             : mOwner(owner), mIndex(index) {}
 
         [[nodiscard]] const Value& operator*() const noexcept { return (*mOwner)[mIndex]; }
@@ -392,7 +392,7 @@ class Oot3dPicaPagedArray final {
         }
 
       private:
-        const Oot3dPicaPagedArray* mOwner = nullptr;
+        const Sm3dlPicaPagedArray* mOwner = nullptr;
         size_t mIndex = 0;
     };
 
@@ -401,7 +401,7 @@ class Oot3dPicaPagedArray final {
     // only mutating operations allocate a copy-on-write page.
     class MutableElement final {
       public:
-        MutableElement(Oot3dPicaPagedArray& owner, size_t index) noexcept
+        MutableElement(Sm3dlPicaPagedArray& owner, size_t index) noexcept
             : mOwner(owner), mIndex(index) {}
 
         operator const Value&() const noexcept {
@@ -455,7 +455,7 @@ class Oot3dPicaPagedArray final {
 
         class MutableComponent final {
           public:
-            MutableComponent(Oot3dPicaPagedArray& owner, size_t index, size_t sub) noexcept
+            MutableComponent(Sm3dlPicaPagedArray& owner, size_t index, size_t sub) noexcept
                 : mOwner(owner), mIndex(index), mSub(sub) {}
 
             operator float() const noexcept
@@ -493,7 +493,7 @@ class Oot3dPicaPagedArray final {
             }
 
           private:
-            Oot3dPicaPagedArray& mOwner;
+            Sm3dlPicaPagedArray& mOwner;
             size_t mIndex = 0;
             size_t mSub = 0;
         };
@@ -532,7 +532,7 @@ class Oot3dPicaPagedArray final {
         }
 
       private:
-        Oot3dPicaPagedArray& mOwner;
+        Sm3dlPicaPagedArray& mOwner;
         size_t mIndex = 0;
     };
 
@@ -544,7 +544,7 @@ class Oot3dPicaPagedArray final {
         // draw. Reuses `target.mSlab` without refcount traffic when the active
         // slab did not roll over.
         void SnapshotInto(const Array& flat, uint32_t& dirtyMask,
-                          Oot3dPicaPagedArray& target) {
+                          Sm3dlPicaPagedArray& target) {
             if (mSlab == nullptr) {
                 ResetToNewSlab(flat);
                 dirtyMask = 0U;
@@ -578,9 +578,9 @@ class Oot3dPicaPagedArray final {
             target.mSlots = mSlots;
         }
 
-        [[nodiscard]] Oot3dPicaPagedArray Snapshot(const Array& flat,
+        [[nodiscard]] Sm3dlPicaPagedArray Snapshot(const Array& flat,
                                                    uint32_t& dirtyMask) {
-            Oot3dPicaPagedArray out;
+            Sm3dlPicaPagedArray out;
             SnapshotInto(flat, dirtyMask, out);
             return out;
         }
@@ -620,11 +620,11 @@ class Oot3dPicaPagedArray final {
         uint64_t mPagesCopied = 0U;
     };
 
-    Oot3dPicaPagedArray() = default;
+    Sm3dlPicaPagedArray() = default;
 
-    Oot3dPicaPagedArray(const Array& values) { *this = values; }
+    Sm3dlPicaPagedArray(const Array& values) { *this = values; }
 
-    Oot3dPicaPagedArray& operator=(const Array& values) {
+    Sm3dlPicaPagedArray& operator=(const Array& values) {
         std::shared_ptr<Slab> slab;
         std::array<uint16_t, PageCount> slots{};
         for (size_t page = 0; page < PageCount; ++page) {
@@ -749,7 +749,7 @@ class Oot3dPicaPagedArray final {
         return out;
     }
 
-    [[nodiscard]] bool BitEquals(const Oot3dPicaPagedArray& other) const noexcept {
+    [[nodiscard]] bool BitEquals(const Sm3dlPicaPagedArray& other) const noexcept {
         for (size_t page = 0; page < PageCount; ++page) {
             const Value* a = PageData(page);
             const Value* b = other.PageData(page);
@@ -760,7 +760,7 @@ class Oot3dPicaPagedArray final {
         return true;
     }
 
-    [[nodiscard]] bool operator==(const Oot3dPicaPagedArray& other) const noexcept {
+    [[nodiscard]] bool operator==(const Sm3dlPicaPagedArray& other) const noexcept {
         for (size_t page = 0; page < PageCount; ++page) {
             const Value* a = PageData(page);
             const Value* b = other.PageData(page);
@@ -792,7 +792,7 @@ class Oot3dPicaPagedArray final {
     }
 
     [[nodiscard]] friend bool operator==(const Array& lhs,
-                                         const Oot3dPicaPagedArray& rhs) noexcept {
+                                         const Sm3dlPicaPagedArray& rhs) noexcept {
         return rhs == lhs;
     }
 
@@ -807,18 +807,18 @@ class Oot3dPicaPagedArray final {
     std::array<uint16_t, PageCount> mSlots{};
 };
 
-using Oot3dPicaRegisterFile = Oot3dPicaPagedArray<uint32_t, 0x300, 32>;
-using Oot3dPicaFloatUniformTable =
-    Oot3dPicaPagedArray<std::array<float, 4>, 96, 4>;
+using Sm3dlPicaRegisterFile = Sm3dlPicaPagedArray<uint32_t, 0x300, 32>;
+using Sm3dlPicaFloatUniformTable =
+    Sm3dlPicaPagedArray<std::array<float, 4>, 96, 4>;
 
-struct Oot3dPicaShaderState {
+struct Sm3dlPicaShaderState {
     static constexpr size_t MaximumProgramWords = 4096;
     static constexpr size_t MaximumSwizzleWords = 4096;
     static constexpr size_t FloatUniformCount = 96;
 
-    Oot3dPicaSharedArray<uint32_t, MaximumProgramWords> Program;
-    Oot3dPicaSharedArray<uint32_t, MaximumSwizzleWords> Swizzles;
-    Oot3dPicaFloatUniformTable FloatUniforms;
+    Sm3dlPicaSharedArray<uint32_t, MaximumProgramWords> Program;
+    Sm3dlPicaSharedArray<uint32_t, MaximumSwizzleWords> Swizzles;
+    Sm3dlPicaFloatUniformTable FloatUniforms;
     std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
     std::array<bool, 16> BooleanUniforms{};
     size_t ProgramWordCount = 0;
@@ -829,18 +829,18 @@ struct Oot3dPicaShaderState {
 // table represented by nullptr (no allocation, memset or refcount traffic
 // while untouched).
 template <typename Value, size_t Size>
-class Oot3dPicaZeroDefaultArray final {
+class Sm3dlPicaZeroDefaultArray final {
   public:
     using Array = std::array<Value, Size>;
     static_assert(std::is_trivially_copyable_v<Array>);
 
-    Oot3dPicaZeroDefaultArray() = default;
+    Sm3dlPicaZeroDefaultArray() = default;
 
-    Oot3dPicaZeroDefaultArray(const Array& values) {
+    Sm3dlPicaZeroDefaultArray(const Array& values) {
         *this = values;
     }
 
-    Oot3dPicaZeroDefaultArray& operator=(const Array& values) {
+    Sm3dlPicaZeroDefaultArray& operator=(const Array& values) {
         if (std::memcmp(&values, &kZero, sizeof(Array)) == 0) {
             mStorage.reset();
         } else {
@@ -856,7 +856,7 @@ class Oot3dPicaZeroDefaultArray final {
     }
     [[nodiscard]] bool IsZero() const noexcept { return mStorage == nullptr; }
     [[nodiscard]] bool SameStorage(
-        const Oot3dPicaZeroDefaultArray& other) const noexcept {
+        const Sm3dlPicaZeroDefaultArray& other) const noexcept {
         return mStorage == other.mStorage;
     }
     // 0 when untouched/zero; otherwise a monotonic process-wide identity
@@ -902,7 +902,7 @@ class Oot3dPicaZeroDefaultArray final {
     }
 
     [[nodiscard]] bool operator==(
-        const Oot3dPicaZeroDefaultArray& other) const noexcept {
+        const Sm3dlPicaZeroDefaultArray& other) const noexcept {
         if (mStorage == nullptr && other.mStorage == nullptr) {
             return true;
         }
@@ -919,7 +919,7 @@ class Oot3dPicaZeroDefaultArray final {
     }
 
     [[nodiscard]] friend bool operator==(
-        const Array& lhs, const Oot3dPicaZeroDefaultArray& rhs) noexcept {
+        const Array& lhs, const Sm3dlPicaZeroDefaultArray& rhs) noexcept {
         return lhs == rhs.Values();
     }
 
@@ -941,14 +941,14 @@ class Oot3dPicaZeroDefaultArray final {
     std::shared_ptr<Storage> mStorage;
 };
 
-using Oot3dPicaFogLutState = Oot3dPicaZeroDefaultArray<uint32_t, 128>;
+using Sm3dlPicaFogLutState = Sm3dlPicaZeroDefaultArray<uint32_t, 128>;
 
-struct Oot3dPicaProcTexLutState {
-    Oot3dPicaZeroDefaultArray<uint32_t, 128> Noise;
-    Oot3dPicaZeroDefaultArray<uint32_t, 128> ColorMap;
-    Oot3dPicaZeroDefaultArray<uint32_t, 128> AlphaMap;
-    Oot3dPicaZeroDefaultArray<uint32_t, 256> Color;
-    Oot3dPicaZeroDefaultArray<uint32_t, 256> ColorDifference;
+struct Sm3dlPicaProcTexLutState {
+    Sm3dlPicaZeroDefaultArray<uint32_t, 128> Noise;
+    Sm3dlPicaZeroDefaultArray<uint32_t, 128> ColorMap;
+    Sm3dlPicaZeroDefaultArray<uint32_t, 128> AlphaMap;
+    Sm3dlPicaZeroDefaultArray<uint32_t, 256> Color;
+    Sm3dlPicaZeroDefaultArray<uint32_t, 256> ColorDifference;
 
     [[nodiscard]] bool IsAllZero() const noexcept {
         return Noise.IsZero() && ColorMap.IsZero() && AlphaMap.IsZero() &&
@@ -956,7 +956,7 @@ struct Oot3dPicaProcTexLutState {
     }
 };
 
-struct Oot3dPicaLightingLutState {
+struct Sm3dlPicaLightingLutState {
     static constexpr size_t TableCount = 24U;
     static constexpr size_t EntryCount = 256U;
     static constexpr size_t PackedEntryCount = TableCount * EntryCount;
@@ -974,17 +974,17 @@ struct Oot3dPicaLightingLutState {
     }
 };
 
-[[nodiscard]] uint64_t ComputeOot3dPicaLightingLutContentHash(
-    const Oot3dPicaLightingLutState& state);
+[[nodiscard]] uint64_t ComputeSm3dlPicaLightingLutContentHash(
+    const Sm3dlPicaLightingLutState& state);
 
 // The frontend state a draw packet is made of, by reference: a sink that
 // keeps packets constructs one directly where it stores it.
-struct Oot3dPicaDrawPacketSource {
+struct Sm3dlPicaDrawPacketSource {
     uint32_t CommandListAddress = 0;
     uint32_t CommandListOffsetWords = 0;
-    Oot3dPicaCompositionDomain CompositionDomain =
-        Oot3dPicaCompositionDomain::Unknown;
-    Oot3dPicaCompositionAttribution Composition;
+    Sm3dlPicaCompositionDomain CompositionDomain =
+        Sm3dlPicaCompositionDomain::Unknown;
+    Sm3dlPicaCompositionAttribution Composition;
     // nullptr: the packet keeps its default light binding.
     const Fast::Renderer3ds::PicaNativeLightBinding* LightBinding = nullptr;
     bool Indexed = false;
@@ -992,21 +992,21 @@ struct Oot3dPicaDrawPacketSource {
     // for zero-copy composer reads; optional when PagedRegisters is set.
     const std::array<uint32_t, 0x300>* Registers = nullptr;
     // Pre-snapped paged register file (copied into the queued packet in 72 B).
-    const Oot3dPicaRegisterFile* PagedRegisters = nullptr;
-    const Oot3dPicaShaderState* VertexShader = nullptr;
+    const Sm3dlPicaRegisterFile* PagedRegisters = nullptr;
+    const Sm3dlPicaShaderState* VertexShader = nullptr;
     // Optional flat vertex float uniforms for zero-copy composer reads.
     const std::array<std::array<float, 4>, 96>* VertexFloatUniforms = nullptr;
-    const Oot3dPicaShaderState* GeometryShader = nullptr;
-    const Oot3dPicaFogLutState* FogLut = nullptr;
-    const Oot3dPicaProcTexLutState* ProcTexLuts = nullptr;
-    std::shared_ptr<const Oot3dPicaLightingLutState> LightingLuts;
+    const Sm3dlPicaShaderState* GeometryShader = nullptr;
+    const Sm3dlPicaFogLutState* FogLut = nullptr;
+    const Sm3dlPicaProcTexLutState* ProcTexLuts = nullptr;
+    std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
     const std::array<std::array<float, 4>, 16>* DefaultAttributes = nullptr;
 };
 
-struct Oot3dPicaDrawPacket {
-    Oot3dPicaDrawPacket() = default;
+struct Sm3dlPicaDrawPacket {
+    Sm3dlPicaDrawPacket() = default;
 
-    explicit Oot3dPicaDrawPacket(const Oot3dPicaDrawPacketSource& source)
+    explicit Sm3dlPicaDrawPacket(const Sm3dlPicaDrawPacketSource& source)
         : CommandListAddress(source.CommandListAddress),
           CommandListOffsetWords(source.CommandListOffsetWords),
           CompositionDomain(source.CompositionDomain),
@@ -1014,7 +1014,7 @@ struct Oot3dPicaDrawPacket {
           Indexed(source.Indexed),
           Registers(source.PagedRegisters != nullptr
                         ? *source.PagedRegisters
-                        : Oot3dPicaRegisterFile(*source.Registers)),
+                        : Sm3dlPicaRegisterFile(*source.Registers)),
           VertexShader(*source.VertexShader),
           GeometryShader(*source.GeometryShader),
           FogLut(*source.FogLut),
@@ -1026,16 +1026,16 @@ struct Oot3dPicaDrawPacket {
         }
     }
 
-    Oot3dPicaDrawPacket(
+    Sm3dlPicaDrawPacket(
         uint32_t commandListAddress, uint32_t commandListOffsetWords,
-        Oot3dPicaCompositionDomain compositionDomain,
-        Oot3dPicaCompositionAttribution composition, bool indexed,
-        const Oot3dPicaRegisterFile& registers,
-        const Oot3dPicaShaderState& vertexShader,
-        const Oot3dPicaShaderState& geometryShader,
-        const Oot3dPicaFogLutState& fogLut,
-        const Oot3dPicaProcTexLutState& procTexLuts,
-        std::shared_ptr<const Oot3dPicaLightingLutState> lightingLuts,
+        Sm3dlPicaCompositionDomain compositionDomain,
+        Sm3dlPicaCompositionAttribution composition, bool indexed,
+        const Sm3dlPicaRegisterFile& registers,
+        const Sm3dlPicaShaderState& vertexShader,
+        const Sm3dlPicaShaderState& geometryShader,
+        const Sm3dlPicaFogLutState& fogLut,
+        const Sm3dlPicaProcTexLutState& procTexLuts,
+        std::shared_ptr<const Sm3dlPicaLightingLutState> lightingLuts,
         const std::array<std::array<float, 4>, 16>& defaultAttributes)
         : CommandListAddress(commandListAddress),
           CommandListOffsetWords(commandListOffsetWords),
@@ -1045,16 +1045,16 @@ struct Oot3dPicaDrawPacket {
           ProcTexLuts(procTexLuts), LightingLuts(std::move(lightingLuts)),
           DefaultAttributes(defaultAttributes) {}
 
-    Oot3dPicaDrawPacket(
+    Sm3dlPicaDrawPacket(
         uint32_t commandListAddress, uint32_t commandListOffsetWords,
-        Oot3dPicaCompositionDomain compositionDomain,
-        Oot3dPicaCompositionAttribution composition, bool indexed,
+        Sm3dlPicaCompositionDomain compositionDomain,
+        Sm3dlPicaCompositionAttribution composition, bool indexed,
         const std::array<uint32_t, 0x300>& registers,
-        const Oot3dPicaShaderState& vertexShader,
-        const Oot3dPicaShaderState& geometryShader,
-        const Oot3dPicaFogLutState& fogLut,
-        const Oot3dPicaProcTexLutState& procTexLuts,
-        std::shared_ptr<const Oot3dPicaLightingLutState> lightingLuts,
+        const Sm3dlPicaShaderState& vertexShader,
+        const Sm3dlPicaShaderState& geometryShader,
+        const Sm3dlPicaFogLutState& fogLut,
+        const Sm3dlPicaProcTexLutState& procTexLuts,
+        std::shared_ptr<const Sm3dlPicaLightingLutState> lightingLuts,
         const std::array<std::array<float, 4>, 16>& defaultAttributes)
         : CommandListAddress(commandListAddress),
           CommandListOffsetWords(commandListOffsetWords),
@@ -1066,43 +1066,43 @@ struct Oot3dPicaDrawPacket {
 
     uint32_t CommandListAddress = 0;
     uint32_t CommandListOffsetWords = 0;
-    Oot3dPicaCompositionDomain CompositionDomain =
-        Oot3dPicaCompositionDomain::Unknown;
-    Oot3dPicaCompositionAttribution Composition;
+    Sm3dlPicaCompositionDomain CompositionDomain =
+        Sm3dlPicaCompositionDomain::Unknown;
+    Sm3dlPicaCompositionAttribution Composition;
     Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
     bool Indexed = false;
-    Oot3dPicaRegisterFile Registers;
-    Oot3dPicaShaderState VertexShader;
-    Oot3dPicaShaderState GeometryShader;
-    Oot3dPicaFogLutState FogLut;
-    Oot3dPicaProcTexLutState ProcTexLuts;
-    std::shared_ptr<const Oot3dPicaLightingLutState> LightingLuts;
+    Sm3dlPicaRegisterFile Registers;
+    Sm3dlPicaShaderState VertexShader;
+    Sm3dlPicaShaderState GeometryShader;
+    Sm3dlPicaFogLutState FogLut;
+    Sm3dlPicaProcTexLutState ProcTexLuts;
+    std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
     std::array<std::array<float, 4>, 16> DefaultAttributes{};
 };
 
-class Oot3dPicaPacketSink {
+class Sm3dlPicaPacketSink {
   public:
-    virtual ~Oot3dPicaPacketSink() = default;
+    virtual ~Sm3dlPicaPacketSink() = default;
     virtual bool SubmitHardwareRegisterWrite(
-        const Oot3dPicaHardwareRegisterWrite& write,
+        const Sm3dlPicaHardwareRegisterWrite& write,
         std::string* error = nullptr) = 0;
-    virtual bool SubmitDrawPacket(const Oot3dPicaDrawPacket& packet,
+    virtual bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet,
                                   std::string* error = nullptr) = 0;
     // The same draw from the frontend state itself; a sink that stores
     // packets may construct it in place (one copy less per draw).
-    virtual bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& source,
+    virtual bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& source,
                                         std::string* error = nullptr) {
-        const Oot3dPicaDrawPacket packet(source);
+        const Sm3dlPicaDrawPacket packet(source);
         return SubmitDrawPacket(packet, error);
     }
     virtual bool SubmitInterruptAfterGpuWork(
-        Oot3dPicaInterruptId interrupt, std::string* error = nullptr) {
+        Sm3dlPicaInterruptId interrupt, std::string* error = nullptr) {
         (void)interrupt;
         (void)error;
         return true;
     }
     virtual bool SubmitDisplayTransfer(
-        const Oot3dPicaDisplayTransfer&, bool* deferredToGpu,
+        const Sm3dlPicaDisplayTransfer&, bool* deferredToGpu,
         std::string* error = nullptr,
         bool* cpuCopySuppressed = nullptr) {
         if (deferredToGpu != nullptr) {
@@ -1115,7 +1115,7 @@ class Oot3dPicaPacketSink {
         return true;
     }
     virtual bool SubmitMemoryFill(
-        const Oot3dPicaMemoryFillCommand&, bool* deferredToGpu,
+        const Sm3dlPicaMemoryFillCommand&, bool* deferredToGpu,
         std::string* error = nullptr) {
         if (deferredToGpu != nullptr) {
             *deferredToGpu = false;
@@ -1132,36 +1132,36 @@ class Oot3dPicaPacketSink {
 // Lê um command buffer da PICA pelo endereço FÍSICO (CMDBUF_ADDRn * 8) para
 // CMDBUF_JUMP0/1: devolve as palavras e o endereço do guest onde o buffer
 // está mapeado (atribuição das escritas). False = faixa sem mapa.
-using Oot3dPicaCommandBufferReader = std::function<bool(
+using Sm3dlPicaCommandBufferReader = std::function<bool(
     uint32_t physicalAddress, uint32_t byteSize, std::vector<uint32_t>& words,
     uint32_t& guestAddress)>;
 
-using Oot3dPicaCommandBufferViewReader = std::function<bool(
+using Sm3dlPicaCommandBufferViewReader = std::function<bool(
     uint32_t physicalAddress, uint32_t byteSize,
     std::span<const uint32_t>& words, uint32_t& guestAddress)>;
 
-class Oot3dNativePicaFrontend {
+class Sm3dlNativePicaFrontend {
   public:
-    explicit Oot3dNativePicaFrontend(
-        Oot3dPicaPacketSink* packetSink = nullptr);
-    void SetPacketSink(Oot3dPicaPacketSink* packetSink);
+    explicit Sm3dlNativePicaFrontend(
+        Sm3dlPicaPacketSink* packetSink = nullptr);
+    void SetPacketSink(Sm3dlPicaPacketSink* packetSink);
     void SetDiagnosticHistoryEnabled(bool enabled);
     // config/offload_capture: without diagnostic history, draws reach the
     // sink as SubmitDrawPacketSource (built in place by the queue).
     void SetInPlaceDrawPackets(bool enabled) noexcept {
         mInPlaceDrawPackets = enabled;
     }
-    void SetCommandBufferReader(Oot3dPicaCommandBufferReader reader) {
+    void SetCommandBufferReader(Sm3dlPicaCommandBufferReader reader) {
         mCommandBufferReader = std::move(reader);
     }
-    void SetCommandBufferViewReader(Oot3dPicaCommandBufferViewReader reader) {
+    void SetCommandBufferViewReader(Sm3dlPicaCommandBufferViewReader reader) {
         mCommandBufferViewReader = std::move(reader);
     }
     void SetCommandListCompositionDomain(
-        Oot3dPicaCompositionDomain domain) noexcept;
+        Sm3dlPicaCompositionDomain domain) noexcept;
     bool SetNextCommandListCompositionSpans(
         uint32_t commandListAddress, uint32_t commandListSize,
-        std::span<const Oot3dPicaCommandListCompositionSpan> spans,
+        std::span<const Sm3dlPicaCommandListCompositionSpan> spans,
         std::string* error = nullptr);
 
     bool WriteHardwareRegisters(uint32_t baseOffset,
@@ -1170,7 +1170,7 @@ class Oot3dNativePicaFrontend {
     bool WriteHardwareRegistersWithMask(
         uint32_t baseOffset, std::span<const uint32_t> values,
         std::span<const uint32_t> masks, std::string* error = nullptr);
-    bool SubmitGspCommand(const Oot3dGspCommandPacket& command,
+    bool SubmitGspCommand(const Sm3dlGspCommandPacket& command,
                           std::span<const uint32_t> commandListWords = {},
                           std::string* error = nullptr,
                           bool* displayTransferDeferredToGpu = nullptr,
@@ -1178,13 +1178,13 @@ class Oot3dNativePicaFrontend {
                           bool* displayTransferCpuCopySuppressed = nullptr);
     std::optional<uint32_t> ReadHardwareRegister(uint32_t offset) const;
     size_t HardwareWriteCount() const;
-    std::span<const Oot3dPicaHardwareRegisterWrite> PendingWrites() const;
-    std::vector<Oot3dPicaHardwareRegisterWrite> TakePendingWrites();
+    std::span<const Sm3dlPicaHardwareRegisterWrite> PendingWrites() const;
+    std::vector<Sm3dlPicaHardwareRegisterWrite> TakePendingWrites();
     std::optional<uint32_t> ReadPicaRegister(uint16_t registerId) const;
-    std::span<const Oot3dGspCommandPacket> PendingGspCommands() const;
-    std::span<const Oot3dPicaRegisterWrite> PendingRegisterWrites() const;
-    std::span<const Oot3dPicaDrawPacket> PendingDrawPackets() const;
-    std::vector<Oot3dPicaInterruptId> TakePendingInterrupts();
+    std::span<const Sm3dlGspCommandPacket> PendingGspCommands() const;
+    std::span<const Sm3dlPicaRegisterWrite> PendingRegisterWrites() const;
+    std::span<const Sm3dlPicaDrawPacket> PendingDrawPackets() const;
+    std::vector<Sm3dlPicaInterruptId> TakePendingInterrupts();
     nlohmann::json CaptureState() const;
     bool RestoreState(const nlohmann::json& state,
                       std::string* error = nullptr);
@@ -1217,7 +1217,7 @@ class Oot3dNativePicaFrontend {
         const uint32_t old = mPicaRegisters[id];
         mPicaRegisters[id] = value;
         mDirtyRegisterPagesMask |=
-            static_cast<uint32_t>(value != old) << (id >> Oot3dPicaRegisterFile::PageShift);
+            static_cast<uint32_t>(value != old) << (id >> Sm3dlPicaRegisterFile::PageShift);
     }
     void SetVertexFloatUniform(size_t index,
                                const std::array<float, 4>& value) noexcept {
@@ -1228,7 +1228,7 @@ class Oot3dNativePicaFrontend {
         const bool changed =
             ((oldBits[0] ^ newBits[0]) | (oldBits[1] ^ newBits[1])) != 0U;
         mDirtyVertexFloatPagesMask |=
-            static_cast<uint32_t>(changed) << (index >> Oot3dPicaFloatUniformTable::PageShift);
+            static_cast<uint32_t>(changed) << (index >> Sm3dlPicaFloatUniformTable::PageShift);
     }
     void SetGeometryFloatUniform(size_t index,
                                  const std::array<float, 4>& value) noexcept {
@@ -1239,7 +1239,7 @@ class Oot3dNativePicaFrontend {
         const bool changed =
             ((oldBits[0] ^ newBits[0]) | (oldBits[1] ^ newBits[1])) != 0U;
         mDirtyGeometryFloatPagesMask |=
-            static_cast<uint32_t>(changed) << (index >> Oot3dPicaFloatUniformTable::PageShift);
+            static_cast<uint32_t>(changed) << (index >> Sm3dlPicaFloatUniformTable::PageShift);
     }
     void MaterializeGeometryShaderIfMirrored();
 
@@ -1284,7 +1284,7 @@ class Oot3dNativePicaFrontend {
     // advances; the geometry shader's table too when it mirrors.
     void ApplyProgramTableWords(bool program, std::span<const uint32_t> head,
                                 std::span<const uint32_t> extras);
-    using ProgramTable = Oot3dPicaSharedArray<uint32_t, 4096>;
+    using ProgramTable = Sm3dlPicaSharedArray<uint32_t, 4096>;
     void ApplyProgramTableRun(ProgramTable& table, size_t index,
                               std::span<const uint32_t> head,
                               std::span<const uint32_t> extras);
@@ -1304,51 +1304,51 @@ class Oot3dNativePicaFrontend {
     void ApplyLightingLutWordsNow(size_t table, size_t index,
                                   std::span<const uint32_t> values);
     void FlushPendingLightingLutRuns();
-    [[nodiscard]] std::array<uint32_t, Oot3dPicaLightingLutState::PackedEntryCount>
+    [[nodiscard]] std::array<uint32_t, Sm3dlPicaLightingLutState::PackedEntryCount>
     LightingLutEntriesWithPending() const;
     void ApplyShaderRegisterSideEffects(uint16_t registerId,
                                         uint32_t writeValue);
     void ApplyShaderStageRegisterSideEffects(
         uint16_t registerId, uint32_t writeValue, uint16_t stageBase,
-        Oot3dPicaShaderState& shader, PackedAttributeQueue& uniformQueue,
+        Sm3dlPicaShaderState& shader, PackedAttributeQueue& uniformQueue,
         bool mirrorToGeometryShader);
 
-    Oot3dPicaPacketSink* mPacketSink = nullptr;
-    Oot3dPicaCommandBufferReader mCommandBufferReader;
-    Oot3dPicaCommandBufferViewReader mCommandBufferViewReader;
+    Sm3dlPicaPacketSink* mPacketSink = nullptr;
+    Sm3dlPicaCommandBufferReader mCommandBufferReader;
+    Sm3dlPicaCommandBufferViewReader mCommandBufferViewReader;
     std::unordered_map<uint32_t, uint32_t> mHardwareRegisters;
-    std::vector<Oot3dPicaHardwareRegisterWrite> mPendingWrites;
+    std::vector<Sm3dlPicaHardwareRegisterWrite> mPendingWrites;
     std::array<uint32_t, 0x300> mPicaRegisters{};
-    Oot3dPicaRegisterFile::Writer mRegisterWriter;
-    Oot3dPicaRegisterFile mPagedRegisters;
+    Sm3dlPicaRegisterFile::Writer mRegisterWriter;
+    Sm3dlPicaRegisterFile mPagedRegisters;
     uint32_t mDirtyRegisterPagesMask = 0xFFFFFFU;
-    std::vector<Oot3dGspCommandPacket> mPendingGspCommands;
-    std::vector<Oot3dPicaRegisterWrite> mPendingRegisterWrites;
-    std::vector<Oot3dPicaDrawPacket> mPendingDrawPackets;
-    std::vector<Oot3dPicaInterruptId> mPendingInterrupts;
+    std::vector<Sm3dlGspCommandPacket> mPendingGspCommands;
+    std::vector<Sm3dlPicaRegisterWrite> mPendingRegisterWrites;
+    std::vector<Sm3dlPicaDrawPacket> mPendingDrawPackets;
+    std::vector<Sm3dlPicaInterruptId> mPendingInterrupts;
     // Command lists reached through CMDBUF_JUMP (SubmitGspCommand).
     std::array<std::vector<uint32_t>, 2> mJumpListWords;
     uint32_t mJumpListNext = 0;
-    Oot3dPicaShaderState mVertexShader;
-    Oot3dPicaShaderState mGeometryShader;
+    Sm3dlPicaShaderState mVertexShader;
+    Sm3dlPicaShaderState mGeometryShader;
     std::array<std::array<float, 4>, 96> mVertexFloatUniforms{};
-    Oot3dPicaFloatUniformTable::Writer mVertexFloatWriter;
+    Sm3dlPicaFloatUniformTable::Writer mVertexFloatWriter;
     uint32_t mDirtyVertexFloatPagesMask = 0U;
     std::array<std::array<float, 4>, 96> mGeometryFloatUniforms{};
-    Oot3dPicaFloatUniformTable::Writer mGeometryFloatWriter;
+    Sm3dlPicaFloatUniformTable::Writer mGeometryFloatWriter;
     uint32_t mDirtyGeometryFloatPagesMask = 0U;
     // True while mGeometryShader is logically identical to mVertexShader
     // (100% of draws when the geometry shader is not configured separately).
     bool mGeometryShaderMirrored = true;
-    Oot3dPicaFogLutState mFogLut;
-    Oot3dPicaProcTexLutState mProcTexLuts;
-    std::shared_ptr<Oot3dPicaLightingLutState> mLightingLuts =
-        std::make_shared<Oot3dPicaLightingLutState>();
+    Sm3dlPicaFogLutState mFogLut;
+    Sm3dlPicaProcTexLutState mProcTexLuts;
+    std::shared_ptr<Sm3dlPicaLightingLutState> mLightingLuts =
+        std::make_shared<Sm3dlPicaLightingLutState>();
     // Snapshots hashed recently, immutable while held here (a write to the
     // tables copies a snapshot that anything else holds).
     struct LightingLutHashMemo {
         uint64_t Prefilter = 0;
-        std::shared_ptr<const Oot3dPicaLightingLutState> State;
+        std::shared_ptr<const Sm3dlPicaLightingLutState> State;
     };
     std::array<LightingLutHashMemo, 16> mLightingLutHashMemo{};
     size_t mLightingLutHashMemoNext = 0;
@@ -1369,11 +1369,11 @@ class Oot3dNativePicaFrontend {
     bool mLightingLutsCanonical = false;
     // From a snapshot, a sequence of uploads, to the snapshot it gives.
     struct LightingLutTransition {
-        std::shared_ptr<const Oot3dPicaLightingLutState> From;
+        std::shared_ptr<const Sm3dlPicaLightingLutState> From;
         uint64_t Key = 0;
         std::vector<LightingLutRun> Runs;
         std::vector<uint32_t> Words;
-        std::shared_ptr<Oot3dPicaLightingLutState> To;
+        std::shared_ptr<Sm3dlPicaLightingLutState> To;
         std::array<uint64_t, 4> ToLanes{};
     };
     std::array<LightingLutTransition, 48> mLutTransitions{};
@@ -1415,17 +1415,17 @@ class Oot3dNativePicaFrontend {
     size_t mHardwareWriteCount = 0;
     bool mDiagnosticHistoryEnabled = true;
     bool mInPlaceDrawPackets = false;
-    Oot3dPicaCompositionDomain mCommandListCompositionDomain =
-        Oot3dPicaCompositionDomain::Unknown;
+    Sm3dlPicaCompositionDomain mCommandListCompositionDomain =
+        Sm3dlPicaCompositionDomain::Unknown;
     uint32_t mCompositionSpanCommandListAddress = 0;
     uint32_t mCompositionSpanCommandListSize = 0;
-    std::vector<Oot3dPicaCommandListCompositionSpan>
+    std::vector<Sm3dlPicaCommandListCompositionSpan>
         mNextCommandListCompositionSpans;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame
 
 template <typename Value, size_t Size, size_t PageSize>
 struct std::tuple_size<
-    Oot3dNativeGame::Oot3dPicaPagedArray<Value, Size, PageSize>>
+    Sm3dlNativeGame::Sm3dlPicaPagedArray<Value, Size, PageSize>>
     : std::integral_constant<size_t, Size> {};

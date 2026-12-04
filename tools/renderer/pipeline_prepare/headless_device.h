@@ -14,7 +14,7 @@
 #include <iostream>
 #include <stdexcept>
 
-namespace TriAevum::Tools {
+namespace Sm3dl::Tools {
 
 class HeadlessDevice final : public Fast::Renderer3ds::NriPicaInterop {
   public:
@@ -119,11 +119,11 @@ class HeadlessDevice final : public Fast::Renderer3ds::NriPicaInterop {
         driverProperties.pNext = &libraryProperties;
         getProperties2(physical, &properties);
         const auto policy = Fast::Renderer3ds::ResolvePicaPipelineLibraryPolicy(
-            std::getenv("TRIAEVUM_NRI_PIPELINE_LIBRARIES"), librarySupported, dynamic.dynamicRendering,
+            std::getenv("SM3DL_NRI_PIPELINE_LIBRARIES"), librarySupported, dynamic.dynamicRendering,
             true, driverProperties.driverID);
         PipelineLibraries = policy.Enabled;
         AllPipelinesUseLibraries = policy.AllPipelines;
-        std::fprintf(stderr, "TRIAEVUM_NRI_GPL_CAPABILITY supported=%u requested=%u enabled=%u fast_link=%u independent_interpolation=%u driver_id=%u policy=%s\n",
+        std::fprintf(stderr, "SM3DL_NRI_GPL_CAPABILITY supported=%u requested=%u enabled=%u fast_link=%u independent_interpolation=%u driver_id=%u policy=%s\n",
             unsigned(librarySupported), unsigned(policy.Requested), unsigned(policy.Enabled),
             unsigned(libraryProperties.graphicsPipelineLibraryFastLinking),
             unsigned(libraryProperties.graphicsPipelineLibraryIndependentInterpolationDecoration),
@@ -194,4 +194,4 @@ class HeadlessDevice final : public Fast::Renderer3ds::NriPicaInterop {
     std::string Reason = "headless NRI device unavailable";
 };
 
-} // namespace TriAevum::Tools
+} // namespace Sm3dl::Tools

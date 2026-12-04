@@ -24,10 +24,10 @@ static void Identity(std::ostream& out, PicaShaderSourceIdentity id) {
 int main(int argc, char** argv) try {
     if (argc < 3) throw std::runtime_error("usage: export_vertex_programs output.h input.shbin [...]");
     std::ostringstream output;
-    output << "// Generated translated OOT3D title shader source. Do not classify as title-neutral.\n"
-              "// Translator: TriAevum / Citra-Azahar GLSL decompiler (GPL-2.0-or-later).\n"
+    output << "// Generated translated SM3DL title shader source. Do not classify as title-neutral.\n"
+              "// Translator: Sm3dl / Citra-Azahar GLSL decompiler (GPL-2.0-or-later).\n"
               "#pragma once\n#include \"fast/renderer3ds/pica_vertex_program.h\"\n"
-              "namespace Oot3dNativeGame {\ninline const Fast::Renderer3ds::PicaTranslatedVertexProgram kTranslatedVertexPrograms[] = {\n";
+              "namespace Sm3dlNativeGame {\ninline const Fast::Renderer3ds::PicaTranslatedVertexProgram kTranslatedVertexPrograms[] = {\n";
     size_t entries = 0;
     for (int arg = 2; arg < argc; ++arg) {
         std::ifstream input(argv[arg], std::ios::binary);
@@ -73,7 +73,7 @@ int main(int argc, char** argv) try {
             ++entries;
         }
     }
-    output << "};\n} // namespace Oot3dNativeGame\n";
+    output << "};\n} // namespace Sm3dlNativeGame\n";
     std::ofstream file(argv[1], std::ios::binary | std::ios::trunc);
     if (!file || !(file << output.str())) throw std::runtime_error("cannot write translated source");
     std::cout << "translated_vertex_entries=" << entries << '\n';

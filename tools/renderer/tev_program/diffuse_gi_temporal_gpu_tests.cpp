@@ -1,5 +1,5 @@
 // GPU twin of the diffuse GI temporal accumulation and a-trous filter
-// (milestone M3, docs/TRIAEVUM_SCREEN_SPACE_GI.md): the GLSL kernels compiled at
+// (milestone M3, docs/SM3DL_SCREEN_SPACE_GI.md): the GLSL kernels compiled at
 // run time run over frame sequences and are compared with the FP32 CPU twin,
 // which reads the same constant blocks. T16: odd extents and partial 8 x 8
 // workgroups, extreme counts, poisoned history at reset and non-finite inputs,

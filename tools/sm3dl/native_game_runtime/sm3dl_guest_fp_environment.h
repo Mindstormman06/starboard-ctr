@@ -10,13 +10,13 @@
 // with the guest's FPSCR mode in FPCR and lets the hardware accumulate the
 // guest's flags in FPSR, as Dynarmic's arm64 backend does:
 //
-// - Oot3dGuestFpScope (entry of ExecuteOot3dWholeAotFunction) saves the host
+// - Sm3dlGuestFpScope (entry of ExecuteSm3dlWholeAotFunction) saves the host
 //   FPCR/FPSR, loads FPCR from the guest FPSCR and clears FPSR. On exit it
 //   ORs FPSR into the guest FPSCR and restores the host registers.
-// - Oot3dGuestFpHostCallScope (external calls and block-entry callbacks)
+// - Sm3dlGuestFpHostCallScope (external calls and block-entry callbacks)
 //   folds FPSR into the guest FPSCR and runs the callee under the host FPCR;
 //   afterwards it reloads FPCR from the (possibly changed) guest FPSCR.
-// - Oot3dGuestFpSlowPathScope (memory slow paths) runs host code under the
+// - Sm3dlGuestFpSlowPathScope (memory slow paths) runs host code under the
 //   host FPCR and restores the guest FPCR and FPSR untouched afterwards.
 //
 // All scopes are no-ops unless a guest scope is active on this thread, and
@@ -26,115 +26,115 @@
 #include <cstdint>
 
 #if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
-#define OOT3D_GUEST_FP_AARCH64 1
+#define SM3DL_GUEST_FP_AARCH64 1
 #else
-#define OOT3D_GUEST_FP_AARCH64 0
+#define SM3DL_GUEST_FP_AARCH64 0
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-inline constexpr std::uint32_t kOot3dGuestFpControlMask = 0x03C00000U;  // DN|FZ|RMode
-inline constexpr std::uint32_t kOot3dGuestFpFlagMask = 0x0000009FU;     // IDC|IXC..IOC
+inline constexpr std::uint32_t kSm3dlGuestFpControlMask = 0x03C00000U;  // DN|FZ|RMode
+inline constexpr std::uint32_t kSm3dlGuestFpFlagMask = 0x0000009FU;     // IDC|IXC..IOC
 
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
 
-[[nodiscard]] inline std::uint64_t Oot3dReadFpcr() noexcept {
+[[nodiscard]] inline std::uint64_t Sm3dladFpcr() noexcept {
     std::uint64_t value;
     asm volatile("mrs %0, fpcr" : "=r"(value));
     return value;
 }
 
-inline void Oot3dWriteFpcr(std::uint64_t value) noexcept {
+inline void Sm3dlWriteFpcr(std::uint64_t value) noexcept {
     asm volatile("msr fpcr, %0" : : "r"(value));
 }
 
-[[nodiscard]] inline std::uint64_t Oot3dReadFpsr() noexcept {
+[[nodiscard]] inline std::uint64_t Sm3dladFpsr() noexcept {
     std::uint64_t value;
     asm volatile("mrs %0, fpsr" : "=r"(value));
     return value;
 }
 
-inline void Oot3dWriteFpsr(std::uint64_t value) noexcept {
+inline void Sm3dlWriteFpsr(std::uint64_t value) noexcept {
     asm volatile("msr fpsr, %0" : : "r"(value));
 }
 
-[[nodiscard]] constexpr std::uint64_t Oot3dGuestFpcr(
+[[nodiscard]] constexpr std::uint64_t Sm3dlGuestFpcr(
     std::uint64_t hostFpcr, std::uint32_t fpscr) noexcept {
-    return (hostFpcr & ~std::uint64_t{kOot3dGuestFpControlMask}) |
-           (fpscr & kOot3dGuestFpControlMask);
+    return (hostFpcr & ~std::uint64_t{kSm3dlGuestFpControlMask}) |
+           (fpscr & kSm3dlGuestFpControlMask);
 }
 
-struct Oot3dGuestFpThreadState final {
+struct Sm3dlGuestFpThreadState final {
     bool Active = false;
     std::uint64_t HostFpcr = 0;
 };
 
-inline thread_local Oot3dGuestFpThreadState gOot3dGuestFp{};
+inline thread_local Sm3dlGuestFpThreadState gSm3dlGuestFp{};
 
 // FPSR -> guest FPSCR cumulative flags (VMRS and every observable exit).
-inline void Oot3dGuestFpFoldFlags(std::uint32_t& fpscr) noexcept {
-    fpscr |= static_cast<std::uint32_t>(Oot3dReadFpsr()) & kOot3dGuestFpFlagMask;
+inline void Sm3dlGuestFpFoldFlags(std::uint32_t& fpscr) noexcept {
+    fpscr |= static_cast<std::uint32_t>(Sm3dladFpsr()) & kSm3dlGuestFpFlagMask;
 }
 
 // VMSR: the new FPSCR replaces mode and cumulative flags.
-inline void Oot3dGuestFpLoadControl(std::uint32_t fpscr) noexcept {
-    Oot3dWriteFpcr(Oot3dGuestFpcr(gOot3dGuestFp.HostFpcr, fpscr));
-    Oot3dWriteFpsr(0U);
+inline void Sm3dlGuestFpLoadControl(std::uint32_t fpscr) noexcept {
+    Sm3dlWriteFpcr(Sm3dlGuestFpcr(gSm3dlGuestFp.HostFpcr, fpscr));
+    Sm3dlWriteFpsr(0U);
 }
 
-class Oot3dGuestFpScope final {
+class Sm3dlGuestFpScope final {
 public:
-    explicit Oot3dGuestFpScope(std::uint32_t& fpscr) noexcept
+    explicit Sm3dlGuestFpScope(std::uint32_t& fpscr) noexcept
         : mFpscr(fpscr),
-          mPrevious(gOot3dGuestFp),
-          mHostFpcr(Oot3dReadFpcr()),
-          mHostFpsr(Oot3dReadFpsr()) {
-        gOot3dGuestFp = {true, mHostFpcr};
-        const std::uint64_t guest = Oot3dGuestFpcr(mHostFpcr, fpscr);
+          mPrevious(gSm3dlGuestFp),
+          mHostFpcr(Sm3dladFpcr()),
+          mHostFpsr(Sm3dladFpsr()) {
+        gSm3dlGuestFp = {true, mHostFpcr};
+        const std::uint64_t guest = Sm3dlGuestFpcr(mHostFpcr, fpscr);
         if (guest != mHostFpcr) {
-            Oot3dWriteFpcr(guest);
+            Sm3dlWriteFpcr(guest);
         }
-        Oot3dWriteFpsr(0U);
+        Sm3dlWriteFpsr(0U);
     }
 
-    Oot3dGuestFpScope(const Oot3dGuestFpScope&) = delete;
-    Oot3dGuestFpScope& operator=(const Oot3dGuestFpScope&) = delete;
+    Sm3dlGuestFpScope(const Sm3dlGuestFpScope&) = delete;
+    Sm3dlGuestFpScope& operator=(const Sm3dlGuestFpScope&) = delete;
 
-    ~Oot3dGuestFpScope() noexcept {
-        Oot3dGuestFpFoldFlags(mFpscr);
-        if (Oot3dReadFpcr() != mHostFpcr) {
-            Oot3dWriteFpcr(mHostFpcr);
+    ~Sm3dlGuestFpScope() noexcept {
+        Sm3dlGuestFpFoldFlags(mFpscr);
+        if (Sm3dladFpcr() != mHostFpcr) {
+            Sm3dlWriteFpcr(mHostFpcr);
         }
-        Oot3dWriteFpsr(mHostFpsr);
-        gOot3dGuestFp = mPrevious;
+        Sm3dlWriteFpsr(mHostFpsr);
+        gSm3dlGuestFp = mPrevious;
     }
 
 private:
     std::uint32_t& mFpscr;
-    Oot3dGuestFpThreadState mPrevious;
+    Sm3dlGuestFpThreadState mPrevious;
     std::uint64_t mHostFpcr;
     std::uint64_t mHostFpsr;
 };
 
-class Oot3dGuestFpHostCallScope final {
+class Sm3dlGuestFpHostCallScope final {
 public:
-    explicit Oot3dGuestFpHostCallScope(std::uint32_t& fpscr) noexcept
-        : mFpscr(fpscr), mActive(gOot3dGuestFp.Active) {
+    explicit Sm3dlGuestFpHostCallScope(std::uint32_t& fpscr) noexcept
+        : mFpscr(fpscr), mActive(gSm3dlGuestFp.Active) {
         if (mActive) [[unlikely]] {
-            Oot3dGuestFpFoldFlags(fpscr);
-            Oot3dWriteFpcr(gOot3dGuestFp.HostFpcr);
-            Oot3dWriteFpsr(0U);
-            gOot3dGuestFp.Active = false;
+            Sm3dlGuestFpFoldFlags(fpscr);
+            Sm3dlWriteFpcr(gSm3dlGuestFp.HostFpcr);
+            Sm3dlWriteFpsr(0U);
+            gSm3dlGuestFp.Active = false;
         }
     }
 
-    Oot3dGuestFpHostCallScope(const Oot3dGuestFpHostCallScope&) = delete;
-    Oot3dGuestFpHostCallScope& operator=(const Oot3dGuestFpHostCallScope&) = delete;
+    Sm3dlGuestFpHostCallScope(const Sm3dlGuestFpHostCallScope&) = delete;
+    Sm3dlGuestFpHostCallScope& operator=(const Sm3dlGuestFpHostCallScope&) = delete;
 
-    ~Oot3dGuestFpHostCallScope() noexcept {
+    ~Sm3dlGuestFpHostCallScope() noexcept {
         if (mActive) [[unlikely]] {
-            gOot3dGuestFp.Active = true;
-            Oot3dGuestFpLoadControl(mFpscr);
+            gSm3dlGuestFp.Active = true;
+            Sm3dlGuestFpLoadControl(mFpscr);
         }
     }
 
@@ -143,25 +143,25 @@ private:
     bool mActive;
 };
 
-class Oot3dGuestFpSlowPathScope final {
+class Sm3dlGuestFpSlowPathScope final {
 public:
-    Oot3dGuestFpSlowPathScope() noexcept : mActive(gOot3dGuestFp.Active) {
+    Sm3dlGuestFpSlowPathScope() noexcept : mActive(gSm3dlGuestFp.Active) {
         if (mActive) [[unlikely]] {
-            mGuestFpcr = Oot3dReadFpcr();
-            mGuestFpsr = Oot3dReadFpsr();
-            Oot3dWriteFpcr(gOot3dGuestFp.HostFpcr);
-            gOot3dGuestFp.Active = false;
+            mGuestFpcr = Sm3dladFpcr();
+            mGuestFpsr = Sm3dladFpsr();
+            Sm3dlWriteFpcr(gSm3dlGuestFp.HostFpcr);
+            gSm3dlGuestFp.Active = false;
         }
     }
 
-    Oot3dGuestFpSlowPathScope(const Oot3dGuestFpSlowPathScope&) = delete;
-    Oot3dGuestFpSlowPathScope& operator=(const Oot3dGuestFpSlowPathScope&) = delete;
+    Sm3dlGuestFpSlowPathScope(const Sm3dlGuestFpSlowPathScope&) = delete;
+    Sm3dlGuestFpSlowPathScope& operator=(const Sm3dlGuestFpSlowPathScope&) = delete;
 
-    ~Oot3dGuestFpSlowPathScope() noexcept {
+    ~Sm3dlGuestFpSlowPathScope() noexcept {
         if (mActive) [[unlikely]] {
-            gOot3dGuestFp.Active = true;
-            Oot3dWriteFpcr(mGuestFpcr);
-            Oot3dWriteFpsr(mGuestFpsr);
+            gSm3dlGuestFp.Active = true;
+            Sm3dlWriteFpcr(mGuestFpcr);
+            Sm3dlWriteFpsr(mGuestFpsr);
         }
     }
 
@@ -173,30 +173,30 @@ private:
 
 #else
 
-inline void Oot3dGuestFpFoldFlags(std::uint32_t&) noexcept {
+inline void Sm3dlGuestFpFoldFlags(std::uint32_t&) noexcept {
 }
 
-inline void Oot3dGuestFpLoadControl(std::uint32_t) noexcept {
+inline void Sm3dlGuestFpLoadControl(std::uint32_t) noexcept {
 }
 
-class Oot3dGuestFpScope final {
+class Sm3dlGuestFpScope final {
 public:
-    explicit Oot3dGuestFpScope(std::uint32_t&) noexcept {
+    explicit Sm3dlGuestFpScope(std::uint32_t&) noexcept {
     }
 };
 
-class Oot3dGuestFpHostCallScope final {
+class Sm3dlGuestFpHostCallScope final {
 public:
-    explicit Oot3dGuestFpHostCallScope(std::uint32_t&) noexcept {
+    explicit Sm3dlGuestFpHostCallScope(std::uint32_t&) noexcept {
     }
 };
 
-class Oot3dGuestFpSlowPathScope final {
+class Sm3dlGuestFpSlowPathScope final {
 public:
-    Oot3dGuestFpSlowPathScope() noexcept {
+    Sm3dlGuestFpSlowPathScope() noexcept {
     }
 };
 
 #endif
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

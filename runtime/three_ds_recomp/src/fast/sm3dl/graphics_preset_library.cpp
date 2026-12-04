@@ -1,13 +1,13 @@
-#include "fast/oot3d/graphics_preset_library.h"
+#include "fast/sm3dl/graphics_preset_library.h"
 
-#include "fast/oot3d/graphics_settings_persistence.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
 
 #include <algorithm>
 #include <array>
 
 #include <nlohmann/json.hpp>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 bool SameName(std::string_view left, std::string_view right) {
@@ -159,7 +159,7 @@ GraphicsPresetLibrary GraphicsPresetLibrary::Deserialize(const nlohmann::json& b
         return library;
     }
     if (version->get<uint64_t>() > kGraphicsPresetLibrarySchemaVersion) {
-        library.mReadOnlyReason = "The graphics presets were saved by a newer version of TriAevum.";
+        library.mReadOnlyReason = "The graphics presets were saved by a newer version of Sm3dl.";
         report("GraphicsPresets: " + library.mReadOnlyReason);
         return library;
     }
@@ -201,4 +201,4 @@ GraphicsPresetLibrary GraphicsPresetLibrary::Deserialize(const nlohmann::json& b
     return library;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

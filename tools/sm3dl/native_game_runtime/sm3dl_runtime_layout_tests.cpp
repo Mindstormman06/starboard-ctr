@@ -1,4 +1,4 @@
-#include "triaevum_runtime_layout.h"
+#include "sm3dl_runtime_layout.h"
 
 #include <chrono>
 #include <filesystem>
@@ -20,7 +20,7 @@ public:
   TemporaryDirectory() {
     const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
     mPath = std::filesystem::temp_directory_path() /
-            ("triaevum-runtime-layout-" + std::to_string(nonce));
+            ("sm3dl-runtime-layout-" + std::to_string(nonce));
     std::filesystem::create_directories(mPath);
   }
   ~TemporaryDirectory() { std::filesystem::remove_all(mPath); }
@@ -43,20 +43,20 @@ void TestInstalledLayout() {
   TemporaryDirectory temporary;
   const auto install = temporary.Path() / "install";
   const auto data = temporary.Path() / "data";
-  const auto title = data / "titles" / "oot3d" / "012345";
-  Write(install / "TriAevum.exe", "runtime");
+  const auto title = data / "titles" / "sm3dl" / "012345";
+  Write(install / "Sm3dl.exe", "runtime");
   Write(title / "content.tap", "content");
   Write(title / "modules" / "game.tam", "module");
   Write(title / "forge-state.json",
-        R"({"format":"triaevum_forge_state_v1","content_key":"012345","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"modules/game.tam"}})");
+        R"({"format":"sm3dl_forge_state_v1","content_key":"012345","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"modules/game.tam"}})");
   Write(data / "active-title.json",
-        std::string("{\"format\":\"triaevum_active_title_v1\",\"directory\":\"") +
+        std::string("{\"format\":\"sm3dl_active_title_v1\",\"directory\":\"") +
             title.generic_string() + "\"}");
 
-  Oot3dNativeGame::TriAevumRuntimePathOverrides overrides;
-  overrides.ExecutablePath = install / "TriAevum.exe";
+  Sm3dlNativeGame::Sm3dlRuntimePathOverrides overrides;
+  overrides.ExecutablePath = install / "Sm3dl.exe";
   overrides.DataRoot = data;
-  const auto result = Oot3dNativeGame::ResolveTriAevumRuntimeLayout(overrides);
+  const auto result = Sm3dlNativeGame::ResolveSm3dlRuntimeLayout(overrides);
   Expect(result.ModulePath == title / "modules" / "game.tam",
          "module was not resolved from Forge state");
   Expect(result.ContentIndexPath == title / "content.tap",
@@ -75,13 +75,13 @@ void TestDirectDevelopmentLayout() {
   const auto content = temporary.Path() / "private" / "content.tap";
   Write(module, "module");
   Write(content, "content");
-  Oot3dNativeGame::TriAevumRuntimePathOverrides overrides;
-  overrides.ExecutablePath = temporary.Path() / "TriAevum.exe";
+  Sm3dlNativeGame::Sm3dlRuntimePathOverrides overrides;
+  overrides.ExecutablePath = temporary.Path() / "Sm3dl.exe";
   overrides.DataRoot = temporary.Path() / "data";
   overrides.ModulePath = module;
   overrides.ContentIndexPath = content;
   overrides.ResourceRoot = temporary.Path() / "resources";
-  const auto result = Oot3dNativeGame::ResolveTriAevumRuntimeLayout(overrides);
+  const auto result = Sm3dlNativeGame::ResolveSm3dlRuntimeLayout(overrides);
   Expect(result.TitleDirectory == content.parent_path(),
          "direct development inputs did not infer a title directory");
 }
@@ -90,21 +90,21 @@ void TestPortableForgeLayout() {
   TemporaryDirectory temporary;
   const auto install = temporary.Path() / "install";
   const auto data = install / "data";
-  const auto title = data / "titles" / "oot3d" / "portable";
-  Write(install / "TriAevum.exe", "runtime");
+  const auto title = data / "titles" / "sm3dl" / "portable";
+  Write(install / "Sm3dl.exe", "runtime");
   Write(title / "content.tap", "content");
   Write(title / "modules" / "game.tam", "module");
   Write(
       title / "forge-state.json",
-      R"({"format":"triaevum_forge_state_v1","content_key":"portable","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"modules/game.tam"}})");
+      R"({"format":"sm3dl_forge_state_v1","content_key":"portable","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"modules/game.tam"}})");
   Write(
       data / "active-title.json",
-      std::string("{\"format\":\"triaevum_active_title_v1\",\"directory\":\"") +
+      std::string("{\"format\":\"sm3dl_active_title_v1\",\"directory\":\"") +
           title.generic_string() + "\"}");
 
-  Oot3dNativeGame::TriAevumRuntimePathOverrides overrides;
-  overrides.ExecutablePath = install / "TriAevum.exe";
-  const auto result = Oot3dNativeGame::ResolveTriAevumRuntimeLayout(overrides);
+  Sm3dlNativeGame::Sm3dlRuntimePathOverrides overrides;
+  overrides.ExecutablePath = install / "Sm3dl.exe";
+  const auto result = Sm3dlNativeGame::ResolveSm3dlRuntimeLayout(overrides);
   Expect(result.DataRoot == data,
          "runtime did not discover Forge data beside the executable");
   Expect(result.ModulePath == title / "modules" / "game.tam",
@@ -115,27 +115,27 @@ void TestPortableDefaultsAndRelocation() {
   TemporaryDirectory temporary;
   const auto original = temporary.Path() / "original package";
   const auto moved = temporary.Path() / "moved package";
-  const auto executable = original / "TriAevum.exe";
-  Expect(Oot3dNativeGame::DefaultTriAevumDataRoot(executable) == original / "data",
+  const auto executable = original / "Sm3dl.exe";
+  Expect(Sm3dlNativeGame::DefaultSm3dlDataRoot(executable) == original / "data",
          "first-run data default must not fall back to a user profile");
-  Expect(Oot3dNativeGame::DefaultTriAevumActiveTitleState(executable) ==
+  Expect(Sm3dlNativeGame::DefaultSm3dlActiveTitleState(executable) ==
              original / "data" / "active-title.json",
          "active title must use the same portable root");
   const auto title = original / "data" / "titles" / "portable";
   Write(title / "forge-state.json",
-        R"({"format":"triaevum_forge_state_v1","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"modules/game.tam"}})");
+        R"({"format":"sm3dl_forge_state_v1","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"modules/game.tam"}})");
   Write(original / "data" / "active-title.json",
-        R"({"format":"triaevum_active_title_v1","directory":"titles/portable"})");
+        R"({"format":"sm3dl_active_title_v1","directory":"titles/portable"})");
   Write(original / "data" / "config" / "controls.json", "{}");
   std::filesystem::rename(original, moved);
-  Oot3dNativeGame::TriAevumRuntimePathOverrides overrides;
-  overrides.ExecutablePath = moved / "TriAevum.exe";
-  const auto result = Oot3dNativeGame::ResolveTriAevumRuntimeLayout(overrides);
+  Sm3dlNativeGame::Sm3dlRuntimePathOverrides overrides;
+  overrides.ExecutablePath = moved / "Sm3dl.exe";
+  const auto result = Sm3dlNativeGame::ResolveSm3dlRuntimeLayout(overrides);
   Expect(result.TitleDirectory == moved / "data" / "titles" / "portable",
          "active-title relative path was resolved against the working directory");
   Expect(result.ControlConfigPath == moved / "data" / "config" / "controls.json",
          "controls did not follow the moved package");
-  Expect(result.ConfigurationPath == moved / "data" / "config" / "TriAevum.json",
+  Expect(result.ConfigurationPath == moved / "data" / "config" / "Sm3dl.json",
          "configuration did not follow the moved package");
 }
 
@@ -144,14 +144,14 @@ void TestEscapingModuleIsRejected() {
   const auto title = temporary.Path() / "title";
   Write(title / "content.tap", "content");
   Write(title / "forge-state.json",
-        R"({"format":"triaevum_forge_state_v1","content_key":"bad","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"../outside.tam"}})");
-  Oot3dNativeGame::TriAevumRuntimePathOverrides overrides;
-  overrides.ExecutablePath = temporary.Path() / "TriAevum.exe";
+        R"({"format":"sm3dl_forge_state_v1","content_key":"bad","content":{"status":"ready","index":"content.tap"},"module":{"status":"ready","container":"../outside.tam"}})");
+  Sm3dlNativeGame::Sm3dlRuntimePathOverrides overrides;
+  overrides.ExecutablePath = temporary.Path() / "Sm3dl.exe";
   overrides.DataRoot = temporary.Path() / "data";
   overrides.TitleDirectory = title;
   try {
     static_cast<void>(
-        Oot3dNativeGame::ResolveTriAevumRuntimeLayout(overrides));
+        Sm3dlNativeGame::ResolveSm3dlRuntimeLayout(overrides));
   } catch (const std::runtime_error &) {
     return;
   }
@@ -167,7 +167,7 @@ int main() {
     TestPortableForgeLayout();
     TestPortableDefaultsAndRelocation();
     TestEscapingModuleIsRejected();
-    std::cout << "TriAevum runtime layout tests passed\n";
+    std::cout << "Sm3dl runtime layout tests passed\n";
     return 0;
   } catch (const std::exception &exception) {
     std::cerr << exception.what() << '\n';

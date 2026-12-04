@@ -1,13 +1,13 @@
-#include "fast/oot3d/nri_pica_texture_image_owner.h"
+#include "fast/sm3dl/nri_pica_texture_image_owner.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
 #include <cstdlib>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 bool NriPicaTextureImageOwner::Initialize(
     NriInteropContext& interop, const char* environmentVariable,
@@ -88,6 +88,6 @@ NriPicaTextureImageOwner::UnavailableReason() const {
     return mReason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

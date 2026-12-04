@@ -5,7 +5,7 @@
 #include <istream>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Both dialects used header version 1; the file cannot identify its enum order.
 enum class PicaTransferableDialect { CitraLegacy, Azahar };
@@ -23,4 +23,4 @@ struct PicaTransferableRecord {
 std::vector<PicaTransferableRecord> ReadPicaTransferableCache(
     std::istream& input, PicaTransferableDialect dialect);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

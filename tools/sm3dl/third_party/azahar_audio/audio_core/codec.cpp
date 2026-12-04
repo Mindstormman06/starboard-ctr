@@ -71,7 +71,7 @@ inline bool DecodeFrameUnclamped(Sample* __restrict output, const u8* __restrict
         asm("" : "+r"(base));
 #endif
         const s32 value = static_cast<s32>(base + c1 * y1) >> 11;
-        // TriAevum (B31): value is in [-2^20, 2^20 - 1], so (value + 32768) has upper 16 bits
+        // Sm3dl (B31): value is in [-2^20, 2^20 - 1], so (value + 32768) has upper 16 bits
         // zero iff value fits in s16; checking (outside >> 16) once per frame saves 14 compares.
         outside |= static_cast<u32>(value + 32768);
         y2 = y1;

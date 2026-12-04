@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/grass_visibility.h"
+#include "fast/sm3dl/grass_visibility.h"
 
 #include <optional>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassSelectionView {
     std::array<float, 16> PositionToClip{};
@@ -36,4 +36,4 @@ class GrassSelectionCache {
     std::optional<GrassSelectionKey> mKey;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

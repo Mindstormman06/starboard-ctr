@@ -1,7 +1,7 @@
-// Perfil de pico do guest (oot3d_guest_spike_profile.h): limite, agregação
+// Perfil de pico do guest (sm3dl_guest_spike_profile.h): limite, agregação
 // por função, top N, anel, resumo, carregamentos, overflow e o parser de
 // config/guest_spike_ms.
-#include "oot3d_guest_spike_profile.h"
+#include "sm3dl_guest_spike_profile.h"
 
 #include <cmath>
 #include <cstdio>
@@ -10,7 +10,7 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 int gFailures = 0;
 

@@ -1,5 +1,5 @@
 #pragma once
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include <vulkan/vulkan.h>
 #include <cstdint>
 #include <fstream>

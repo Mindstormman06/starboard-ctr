@@ -19,7 +19,7 @@ int AttachController() {
     descriptor.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
     descriptor.axis_mask = (1U << SDL_CONTROLLER_AXIS_MAX) - 1;
     descriptor.button_mask = (1U << SDL_CONTROLLER_BUTTON_MAX) - 1;
-    descriptor.name = "TriAevum virtual controller regression test";
+    descriptor.name = "Sm3dl virtual controller regression test";
     const int index = SDL_JoystickAttachVirtualEx(&descriptor);
     Require(index >= 0, "attach virtual gamepad");
     return index;

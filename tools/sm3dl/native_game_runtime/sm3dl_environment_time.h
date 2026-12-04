@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include "oot3d_environment_group.h"
+#include "sm3dl_environment_group.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct SceneEnvironmentTime {
   bool TimeDriven = false;
@@ -47,4 +47,4 @@ template <class Memory>
   return result;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

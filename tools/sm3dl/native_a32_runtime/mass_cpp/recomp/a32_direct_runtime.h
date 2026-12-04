@@ -7,7 +7,7 @@
 #include "a32_vfp_scalar.h"
 #include "a32_vfp_transport.h"
 
-namespace oot3d::recomp::a32::direct {
+namespace sm3dl::recomp::a32::direct {
 
 struct ExecutionCursor;
 
@@ -759,4 +759,4 @@ inline ExecutionResult ExecuteVfpScalarExact(
     return result;
 }
 
-}  // namespace oot3d::recomp::a32::direct
+}  // namespace sm3dl::recomp::a32::direct

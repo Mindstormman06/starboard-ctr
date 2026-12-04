@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <cstddef>
 #include <nlohmann/json_fwd.hpp>
@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr uint32_t kGraphicsPresetLibrarySchemaVersion = 1U;
 inline constexpr size_t kMaximumGraphicsPresetNameLength = 40U;
@@ -67,4 +67,4 @@ class GraphicsPresetLibrary {
     std::string mReadOnlyReason;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

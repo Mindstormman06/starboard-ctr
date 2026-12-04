@@ -1,4 +1,4 @@
-#include "fast/oot3d/grass_interaction_field.h"
+#include "fast/sm3dl/grass_interaction_field.h"
 
 #include <algorithm>
 #include <bit>
@@ -6,7 +6,7 @@
 #include <limits>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr float kNoInteractionHeight =
@@ -390,4 +390,4 @@ void GrassInteractionField::Reset() {
     mPreviousActors.clear();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

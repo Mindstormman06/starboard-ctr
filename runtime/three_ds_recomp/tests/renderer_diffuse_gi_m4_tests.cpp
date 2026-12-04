@@ -2,7 +2,7 @@
 // T10, 12): depth hierarchy, radiance cache and SH backend, metric radial
 // distribution, guiding, blue-noise masks, and the T10 comparison of every
 // optimization with the M1-M3 baseline. Lines starting with DGI_M4 are the
-// reproducible numbers quoted in docs/TRIAEVUM_SCREEN_SPACE_GI.md ("M4").
+// reproducible numbers quoted in docs/SM3DL_SCREEN_SPACE_GI.md ("M4").
 #include "fast/renderer/diffuse_gi_gather.h"
 #include "fast/renderer/diffuse_gi_guiding.h"
 #include "fast/renderer/diffuse_gi_hierarchy.h"

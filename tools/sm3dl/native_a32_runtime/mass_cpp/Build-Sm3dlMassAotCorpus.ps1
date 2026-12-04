@@ -4,7 +4,7 @@ param(
     [string]$GeneratedDirectory,
     [Parameter(Mandatory = $true)]
     [string]$BuildDirectory,
-    [string]$LlvmRoot = "I:\oot3dre_tools\llvm-22.1.6",
+    [string]$LlvmRoot = "I:\sm3dl_tools\llvm-22.1.6",
     [int]$Parallel = 12,
     [switch]$ThinLto
 )
@@ -39,12 +39,12 @@ $thinLtoValue = if ($ThinLto) { "ON" } else { "OFF" }
     "-DCMAKE_LINKER=$linker" `
     "-DCMAKE_AR=$archiver" `
     "-DCMAKE_RC_COMPILER=$resourceCompiler" `
-    "-DOOT3D_MASS_AOT_GENERATED_DIR=$generated" `
-    "-DOOT3D_MASS_AOT_RUNTIME_ROOT=$runtimeRoot" `
-    "-DOOT3D_MASS_AOT_ENABLE_THINLTO=$thinLtoValue"
+    "-DSM3DL_MASS_AOT_GENERATED_DIR=$generated" `
+    "-DSM3DL_MASS_AOT_RUNTIME_ROOT=$runtimeRoot" `
+    "-DSM3DL_MASS_AOT_ENABLE_THINLTO=$thinLtoValue"
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-& $cmake --build $build --target oot3d_mass_aot_corpus --parallel $Parallel
+& $cmake --build $build --target sm3dl_mass_aot_corpus --parallel $Parallel
 exit $LASTEXITCODE

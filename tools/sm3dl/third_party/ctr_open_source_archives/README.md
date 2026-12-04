@@ -1,7 +1,7 @@
 # Substitutos open source dos system data archives do 3DS
 
 Alguns títulos abrem arquivos de sistema do console (fonte compartilhada,
-recursos do Mii, lista de países, lista de palavras proibidas). O TriAevum não
+recursos do Mii, lista de países, lista de palavras proibidas). O the port não
 pede dump do console: serve estes substitutos livres, os mesmos que o
 Citra/Azahar embutem quando o arquivo original falta.
 
@@ -28,8 +28,8 @@ ao título ao abrir a RomFS do archive `0x2345678A`).
   `e9b14fd1d9a115b21d3321b6f967407582d2c08c` (arrays `xxd -i` convertidos de
   volta para binário; o tamanho confere com `*_len`).
 - No build, `embed_romfs.cmake` transforma cada `.romfs` em array C++
-  (`CMake/oot3d/host_services.cmake`); quem usa é
-  `tools/oot3d/native_game_runtime/oot3d_native_a32_ctr_system_archives.cpp`.
+  (`CMake/sm3dl/host_services.cmake`); quem usa é
+  `tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_system_archives.cpp`.
 
 ## Licenças
 
@@ -37,7 +37,7 @@ ao título ao abrir a RomFS do archive `0x2345678A`).
   `country.json`, glifos desenhados em `reserved_unicode_chars`, ferramentas):
   GNU GPL v2 (`LICENSE-GPL-2.0.txt`, cópia do `license.txt` de lá); as
   ferramentas declaram "GPLv2 or any later version", e o Azahar distribui
-  estes dados como parte do seu programa GPL-2.0-or-later. O TriAevum os
+  estes dados como parte do seu programa GPL-2.0-or-later. O the port os
   usa nos mesmos termos, sob a opção "or later", dentro do produto
   GPL-3.0-or-later (ver `LICENSE_SCOPE.md`).
 - Glifos da fonte compartilhada, rasterizados de:
@@ -64,6 +64,6 @@ Nenhum byte destes arquivos vem de um console ou de software da Nintendo.
 ## Limitações
 
 - A fonte só cobre o conjunto JPN/EUR/USA; CHN/KOR/TWN recebem a mesma fonte
-  (o host avisa em `TRIAEVUM_SYSTEM_ARCHIVE`) e ideogramas da região faltam.
+  (o host avisa em `SM3DL_SYSTEM_ARCHIVE`) e ideogramas da região faltam.
 - O desenho dos glifos e as partes do Mii são outros: texto e Miis aparecem
   com outra aparência que no console.

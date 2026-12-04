@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
 #include "fast/renderer3ds/virtual_shadow_map.h"
 
 #include <array>
@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr uint32_t kGrassShadowRefinementPointBudget = 4096;
 inline constexpr uint32_t kGrassShadowRefinementPatchesPerActor = 128;
@@ -45,4 +45,4 @@ void BuildGrassShadowRefinement(std::span<const GrassShadowSurface> surfaces,
                                 const std::array<Renderer3ds::ShadowBounds, 2>& focus,
                                 const Renderer3ds::ShadowVector& directionTowardLight, GrassShadowRefinement& output);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

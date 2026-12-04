@@ -1,22 +1,22 @@
-#include "triaevum_title_aot_abi.h"
-#include "triaevum_title_whole_aot_abi.h"
+#include "sm3dl_title_aot_abi.h"
+#include "sm3dl_title_whole_aot_abi.h"
 
 #if defined(_WIN32)
-#define TRIAEVUM_TITLE_AOT_EXPORT __declspec(dllexport)
+#define SM3DL_TITLE_AOT_EXPORT __declspec(dllexport)
 #else
-#define TRIAEVUM_TITLE_AOT_EXPORT __attribute__((visibility("default")))
+#define SM3DL_TITLE_AOT_EXPORT __attribute__((visibility("default")))
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-extern "C" TRIAEVUM_TITLE_AOT_EXPORT const Oot3dDirectAotProgramV1 *
-triaevum_title_aot_query(uint32_t) noexcept {
+extern "C" SM3DL_TITLE_AOT_EXPORT const Sm3dlDirectAotProgramV1 *
+sm3dl_title_aot_query(uint32_t) noexcept {
   return nullptr;
 }
 
-extern "C" TRIAEVUM_TITLE_AOT_EXPORT const Oot3dWholeAotProgramV2 *
-triaevum_title_whole_aot_query(uint32_t) noexcept {
+extern "C" SM3DL_TITLE_AOT_EXPORT const Sm3dlWholeAotProgramV2 *
+sm3dl_title_whole_aot_query(uint32_t) noexcept {
   return nullptr;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

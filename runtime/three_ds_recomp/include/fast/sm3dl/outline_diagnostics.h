@@ -5,17 +5,17 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Bounded, opt-in trace of the effective backend draws, including visual replays.
 inline void TraceOutlineDraw(uint64_t frame, const Renderer3ds::PicaDrawView& draw,
                              bool perspective, bool writesGuide) {
     static const uint64_t first = [] {
-        const char* value = std::getenv("TRIAEVUM_OUTLINE_TRACE_FIRST");
+        const char* value = std::getenv("SM3DL_OUTLINE_TRACE_FIRST");
         return value ? std::strtoull(value, nullptr, 10) : UINT64_MAX;
     }();
     static const uint64_t last = [] {
-        const char* value = std::getenv("TRIAEVUM_OUTLINE_TRACE_LAST");
+        const char* value = std::getenv("SM3DL_OUTLINE_TRACE_LAST");
         return value ? std::strtoull(value, nullptr, 10) : 0;
     }();
     if (frame < first || frame > last) return;
@@ -34,4 +34,4 @@ inline void TraceOutlineDraw(uint64_t frame, const Renderer3ds::PicaDrawView& dr
         static_cast<unsigned long long>(draw.FragmentShaderKey));
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

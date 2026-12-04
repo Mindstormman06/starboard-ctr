@@ -2,7 +2,7 @@
 
 #include "fast/renderer3ds/pica_nri_shader_contract.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using Renderer3ds::kPicaNriDescriptorBindings;
 using Renderer3ds::PicaNriDescriptorBinding;
@@ -17,4 +17,4 @@ inline PicaNriFragmentShaderVariant BuildPicaNriFragmentShaderVariant(
         source, { "pica_vsm_atlas", "pica_point_shadow_atlas", "pica_contact_shadow" });
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

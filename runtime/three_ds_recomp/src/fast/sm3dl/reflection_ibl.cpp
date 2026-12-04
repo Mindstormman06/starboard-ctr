@@ -1,15 +1,15 @@
-#include "fast/oot3d/reflection_ibl.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
+#include "fast/sm3dl/reflection_ibl.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
 #include "fast/renderer3ds/pica_material_guide.h"
 
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::array<float, 3> ReadColor(std::span<const uint8_t> bytes,
@@ -274,7 +274,7 @@ vec3 cube_direction(uint face,vec2 uv) {
     return normalize(vec3(-p.x,-p.y,-1.0));
 }
 
-vec3 sample_oot3d_environment(vec3 direction) {
+vec3 sample_sm3dl_environment(vec3 direction) {
     float up=clamp(direction.y,0.0,1.0);
     float down=clamp(-direction.y,0.0,1.0);
     vec3 upper=mix(state.horizon.rgb,state.sky.rgb,
@@ -307,7 +307,7 @@ void main() {
     vec3 normal=cube_direction(face,uv);
     float roughness=state.mip_count>1u
         ? float(state.mip_level)/float(state.mip_count-1u):0.0;
-    vec3 color=sample_oot3d_environment(normal);
+    vec3 color=sample_sm3dl_environment(normal);
     if(roughness>0.0001){
         vec3 sum=vec3(0.0);
         float weight=0.0;
@@ -318,7 +318,7 @@ void main() {
             vec3 light=normalize(reflect(-normal,half_vector));
             float n_dot_l=max(dot(normal,light),0.0);
             if(n_dot_l>0.0){
-                sum+=sample_oot3d_environment(light)*n_dot_l;
+                sum+=sample_sm3dl_environment(light)*n_dot_l;
                 weight+=n_dot_l;
             }
         }
@@ -430,7 +430,7 @@ void main() {
     vec4 material=texture(sampler2D(material_guide,resolve_sampler),uv);
     vec3 normal=normalize(texture(sampler2D(
         normal_guide,resolve_sampler),uv).xyz*2.0-1.0);
-    vec2 ndc=oot3d_surface_view_ndc(uv,state.surface_orientation);
+    vec2 ndc=sm3dl_surface_view_ndc(uv,state.surface_orientation);
     vec4 view_h=state.inverse_projection*vec4(ndc,1.0,1.0);
     vec3 view_direction=normalize(view_h.xyz/max(abs(view_h.w),0.000001));
     float n_dot_v=clamp(dot(normal,-view_direction),0.0001,1.0);
@@ -462,4 +462,4 @@ void main() {
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

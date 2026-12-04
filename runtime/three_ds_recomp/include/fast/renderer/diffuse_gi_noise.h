@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI, milestone M4: own generator of spatiotemporal
-// blue-noise masks (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M4"; specification
+// blue-noise masks (docs/SM3DL_SCREEN_SPACE_GI.md, "M4"; specification
 // section 6 "Rumore" and section 12).
 //
 // Construction from the description in [B4] (Wolfe, Morrical,

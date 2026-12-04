@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class GrassSampleChannel : uint8_t { Red, Green, Blue, Alpha, Luminance };
 enum class GrassWrapOverride : uint8_t { Material, Clamp, Repeat, Mirror };
@@ -103,4 +103,4 @@ struct GrassInteractor {
     bool Teleported = false;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

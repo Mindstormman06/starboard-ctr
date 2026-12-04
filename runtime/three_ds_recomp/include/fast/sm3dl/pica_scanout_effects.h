@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/linear_scene_color.h"
-#include "fast/oot3d/scene_view_runtime.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/linear_scene_color.h"
+#include "fast/sm3dl/scene_view_runtime.h"
 
 #include <cstdint>
 #include <optional>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaScanoutPushConstants {
     uint32_t FlipY = 0;
@@ -80,4 +80,4 @@ enum class PicaScanoutOrientation : uint8_t {
     PicaScanoutOrientation orientation =
         PicaScanoutOrientation::PhysicalScreen);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

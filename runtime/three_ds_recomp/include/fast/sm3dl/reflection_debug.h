@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 [[nodiscard]] std::array<float, 3> ResolveReflectionDebugColor(
     uint32_t mode, const std::array<float, 4>& material,
@@ -12,4 +12,4 @@ namespace Fast::Oot3d {
 
 [[nodiscard]] std::string ReflectionDebugShaderLibrary();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

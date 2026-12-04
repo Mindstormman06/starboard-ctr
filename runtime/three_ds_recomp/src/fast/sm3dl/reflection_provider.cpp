@@ -1,6 +1,6 @@
-#include "fast/oot3d/reflection_provider.h"
+#include "fast/sm3dl/reflection_provider.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 ReflectionProvider SelectReflectionProvider(
     ReflectionMode requested,
@@ -19,4 +19,4 @@ ReflectionProvider SelectReflectionProvider(
                             : ReflectionProvider::Off;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

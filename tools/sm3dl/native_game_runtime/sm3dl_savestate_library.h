@@ -14,9 +14,9 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-inline constexpr const char* kSavestateExtension = ".oot3dsav";
+inline constexpr const char* kSavestateExtension = ".sm3dlsav";
 
 // The default save-state folder. The portable Windows layout keeps it next to
 // the executable. The Linux packages run from a read-only image (the AppImage
@@ -110,4 +110,4 @@ class SavestateLibrary final {
   std::string mPreferencesError;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

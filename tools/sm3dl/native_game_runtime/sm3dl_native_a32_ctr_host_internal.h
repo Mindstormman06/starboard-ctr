@@ -1,15 +1,15 @@
 #pragma once
 
-// Private to the oot3d_native_a32_ctr_host*.cpp units: their includes, the service constants and
+// Private to the sm3dl_native_a32_ctr_host*.cpp units: their includes, the service constants and
 // helpers they share (file-local to each unit) and the RomFS backing file.
-#include "oot3d_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_ctr_host.h"
 #include "ctr_frame_boundary.h"
-#include "oot3d_cpu_phase_probe.h"
+#include "sm3dl_cpu_phase_probe.h"
 
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
-#include "oot3d_native_pica_frontend.h"
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+#include "sm3dl_native_pica_frontend.h"
 #endif
-#include "oot3d_native_pica_transfer.h"
+#include "sm3dl_native_pica_transfer.h"
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +27,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -585,4 +585,4 @@ struct NativeA32CtrHostServices::RomFsBackingFile {
     std::mutex Mutex;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI, milestone M4: geometric hierarchy and radiance
-// cache (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M4"; specification section 5).
+// cache (docs/SM3DL_SCREEN_SPACE_GI.md, "M4"; specification section 5).
 //
 // Title-neutral and Vulkan-free; own construction from the specification
 // (no hierarchical depth, mip, SPD or SH code of the repository or of any

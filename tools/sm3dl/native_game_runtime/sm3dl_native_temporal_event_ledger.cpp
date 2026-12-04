@@ -1,9 +1,9 @@
-#include "oot3d_native_temporal_event_ledger.h"
+#include "sm3dl_native_temporal_event_ledger.h"
 
 #include <cmath>
 #include <stdexcept>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint64_t kFnv1aOffset = 14695981039346656037ULL;
@@ -46,7 +46,7 @@ NativeTemporalEventLedger::NativeTemporalEventLedger(
 }
 
 void NativeTemporalEventLedger::ObservePlayer(
-    const oot3d::gameplay::TimeContext& time,
+    const sm3dl::gameplay::TimeContext& time,
     const NativeA32PlayerTimingSnapshot& player) {
     ++mStats.PlayerObservations;
     if (!mPreviousPlayer.has_value() ||
@@ -111,7 +111,7 @@ void NativeTemporalEventLedger::EstablishPlayerBaseline(
 }
 
 void NativeTemporalEventLedger::ObserveTransition(
-    const oot3d::gameplay::TimeContext& time,
+    const sm3dl::gameplay::TimeContext& time,
     NativeTemporalEventKind kind, uint32_t subjectAddress,
     uint64_t previousValue, uint64_t currentValue) {
     if (previousValue == currentValue) {
@@ -142,4 +142,4 @@ void NativeTemporalEventLedger::ObserveTransition(
     ++mStats.EventsRecorded;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

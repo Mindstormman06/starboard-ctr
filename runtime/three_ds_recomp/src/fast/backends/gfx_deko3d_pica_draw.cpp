@@ -13,9 +13,9 @@
 #include "fast/backends/pica_ab_cycle.h"
 
 #if defined(__SWITCH__)
-#include "fast/oot3d/gl_widescreen_menu_policy.h"
-#include "fast/oot3d/gl_widescreen_policy.h"
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/gl_widescreen_menu_policy.h"
+#include "fast/sm3dl/gl_widescreen_policy.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 #include "fast/renderer3ds/pica_draw_coverage.h"
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "gfx_deko3d_api.h"
@@ -79,13 +79,13 @@ DkScissor ToDkScissor(const PicaRect& rect, uint32_t width, uint32_t height) {
 
 // ResolvePicaGlWidescreenPlacement of the GL backend without its diagnostic
 // log (config/widescreen_menus_log) and without the corner passes.
-Oot3d::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaDrawView& draw,
+Sm3dl::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaDrawView& draw,
                                                             float widescreenFactor) {
     if (draw.WidescreenPlacement != 0U) {
-        return Oot3d::ExplicitGlWidescreenPlacement(draw.WidescreenPlacement, draw.WidescreenCanvasShift);
+        return Sm3dl::ExplicitGlWidescreenPlacement(draw.WidescreenPlacement, draw.WidescreenCanvasShift);
     }
-    const bool menus = Oot3d::GlWidescreenMenusEnabled();
-    Oot3d::GlWidescreenDrawEvidence evidence;
+    const bool menus = Sm3dl::GlWidescreenMenusEnabled();
+    Sm3dl::GlWidescreenDrawEvidence evidence;
     evidence.UiDomain = draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui;
     evidence.Atmosphere = draw.Composition.Layer == Renderer3ds::PicaCompositionLayer::Atmosphere;
     evidence.ViewportSpansPresentedWidth =
@@ -95,13 +95,13 @@ Oot3d::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaD
                                     draw.ViewportX + draw.ViewportWidth >= static_cast<float>(draw.FramebufferWidth) &&
                                     draw.ViewportY + draw.ViewportHeight >= static_cast<float>(draw.FramebufferHeight);
     const bool uniformsAvailable =
-        draw.VertexUniformBytes.size() >= Oot3d::kPicaPackedVertexFloatOffset + 4U * Oot3d::kPicaPackedVec4Bytes;
+        draw.VertexUniformBytes.size() >= Sm3dl::kPicaPackedVertexFloatOffset + 4U * Sm3dl::kPicaPackedVec4Bytes;
     if (menus && uniformsAvailable) {
         std::array<float, 16> rows{};
-        std::memcpy(rows.data(), draw.VertexUniformBytes.data() + Oot3d::kPicaPackedVertexFloatOffset, sizeof(rows));
-        const auto projection = Oot3d::DecodeGlProjection(rows);
+        std::memcpy(rows.data(), draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexFloatOffset, sizeof(rows));
+        const auto projection = Sm3dl::DecodeGlProjection(rows);
         evidence.Projection = projection.Shape;
-        evidence.PixelAnisotropy = Oot3d::GlNativePixelAnisotropy(projection, draw.ViewportWidth,
+        evidence.PixelAnisotropy = Sm3dl::GlNativePixelAnisotropy(projection, draw.ViewportWidth,
                                                                   draw.ViewportHeight, draw.FramebufferWidth);
     }
     if (menus && !evidence.UiDomain) {
@@ -113,21 +113,21 @@ Oot3d::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaD
         evidence.Untextured = draw.Textures.empty();
         evidence.GuestScissor = draw.ScissorMode != 0U;
     }
-    const bool relocatedFill = menus && Oot3d::GlWidescreenRelocatedFillCandidate(evidence);
+    const bool relocatedFill = menus && Sm3dl::GlWidescreenRelocatedFillCandidate(evidence);
     const bool needsCoverage = uniformsAvailable && ((evidence.UiDomain && evidence.ViewportCoversTarget) ||
-                                                     (menus && Oot3d::GlWidescreenOrthographicPanelCandidate(evidence)) ||
+                                                     (menus && Sm3dl::GlWidescreenOrthographicPanelCandidate(evidence)) ||
                                                      relocatedFill);
     if (needsCoverage) {
         uint32_t booleanUniforms = 0U;
-        std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() + Oot3d::kPicaPackedVertexBooleanMaskOffset,
+        std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                     sizeof(booleanUniforms));
         const auto bounds = Renderer3ds::PicaDrawGeometryNdcBounds(
-            draw, booleanUniforms, draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset));
+            draw, booleanUniforms, draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset));
         const float horizontal =
-            relocatedFill ? Oot3d::GlWidescreenNativeHorizontalExtent(evidence, widescreenFactor) : 1.0F;
+            relocatedFill ? Sm3dl::GlWidescreenNativeHorizontalExtent(evidence, widescreenFactor) : 1.0F;
         evidence.GeometryCoversViewport = bounds.has_value() && bounds->Reaches({1.0F, horizontal});
     }
-    auto placement = Oot3d::ResolveGlWidescreenDrawPlacement(evidence, widescreenFactor, menus);
+    auto placement = Sm3dl::ResolveGlWidescreenDrawPlacement(evidence, widescreenFactor, menus);
     // The corner passes need the game side's pointer remap, which is only
     // active with the GL backend (WidescreenMenuCornersActive).
     placement.SplitCorners = false;
@@ -137,8 +137,8 @@ Oot3d::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaD
 
 void GfxRenderingAPIDeko3d::InitPica() {
     float widescreen = 1.0F;
-    if (Oot3d::GlWidescreenEnabled()) {
-        widescreen = Oot3d::GlWidescreenFactor(mDevice.Width(), mDevice.Height());
+    if (Sm3dl::GlWidescreenEnabled()) {
+        widescreen = Sm3dl::GlWidescreenFactor(mDevice.Width(), mDevice.Height());
     }
     mTargets.Init(mDevice, mResources, ReadResolutionScale(), widescreen);
     if (const auto lean = ReadFirstLine("sdmc:/switch/sm3dl/config/gl_lean")) {
@@ -556,7 +556,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
                                   scale, target.Extent.Width, target.Extent.Height);
     } else {
         const auto placement = ResolveWidescreenPlacement(draw, target.Extent.ScaleY / scale);
-        Oot3d::GlWidescreenPresentedAxisInput axisInput;
+        Sm3dl::GlWidescreenPresentedAxisInput axisInput;
         axisInput.ViewportY = draw.ViewportY;
         axisInput.ViewportHeight = draw.ViewportHeight;
         axisInput.GuestScissor = draw.ScissorMode == 3U;
@@ -566,7 +566,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         axisInput.TargetHeight = target.Extent.Height;
         axisInput.ResolutionScale = scale;
         axisInput.TargetScaleY = target.Extent.ScaleY;
-        const auto axis = Oot3d::ResolveGlWidescreenPresentedAxis(placement, axisInput);
+        const auto axis = Sm3dl::ResolveGlWidescreenPresentedAxis(placement, axisInput);
         const auto edgeX = [&](float native) { return static_cast<int32_t>(std::lround(native * scale)); };
         const int32_t viewportX0 = edgeX(draw.ViewportX);
         viewport = {viewportX0, axis.ViewportBegin,

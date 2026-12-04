@@ -1,20 +1,20 @@
-#include "fast/oot3d/cacao_pass.h"
+#include "fast/sm3dl/cacao_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
 #include <cstdlib>
 #include <cstring>
 
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
 #define FFX_CACAO_ENABLE_VULKAN
 #include <ffx_cacao.h>
 #include <ffx_cacao_impl.h>
 #endif
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct CacaoPass::Impl {
     VkPhysicalDevice PhysicalDevice = VK_NULL_HANDLE;
@@ -34,7 +34,7 @@ struct CacaoPass::Impl {
     bool ScreenConfigured = false;
     EffectPassBarrierExecution LastBarrierExecution;
     std::string Reason = "FidelityFX CACAO support was not compiled into this build";
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
     FFX_CACAO_VkContext* Context = nullptr;
 #endif
 };
@@ -45,7 +45,7 @@ CacaoPass::~CacaoPass() { Shutdown(); }
 bool CacaoPass::Initialize(VkPhysicalDevice physicalDevice, VkDevice device,
                            NriInteropContext& interop) {
     Shutdown();
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
     mImpl->PhysicalDevice = physicalDevice;
     mImpl->Device = device;
     mImpl->Interop = &interop;
@@ -86,7 +86,7 @@ bool CacaoPass::Configure(
     const NriEffectGraphTransientImageBinding& output,
     VkImageView depthView, VkImageView picaNormalGuideView,
     const CacaoSettings& settings) {
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
     if (!Available()) return false;
     constexpr VkImageUsageFlags requiredUsage =
         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
@@ -190,7 +190,7 @@ bool CacaoPass::Configure(
 }
 
 void CacaoPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
     if (mImpl->ScreenConfigured && mImpl->Context) {
         FFX_CACAO_VkDestroyScreenSizeDependentResources(mImpl->Context);
     }
@@ -213,7 +213,7 @@ bool CacaoPass::Execute(VkCommandBuffer commandBuffer,
                         const EffectPassBarrierPlan& barrierPlan,
                         std::optional<PicaSurfaceCoordinates> coordinates) {
     mImpl->LastBarrierExecution = {};
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
     const auto* outputBarrier = barrierPlan.Find(
         EffectResource::AmbientOcclusion);
     if (!mImpl->ScreenConfigured || mImpl->OutputStates == nullptr ||
@@ -273,7 +273,7 @@ bool CacaoPass::Execute(VkCommandBuffer commandBuffer,
 }
 
 void CacaoPass::Shutdown() {
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
     InvalidateScreenResources();
     if (mImpl->Context) { FFX_CACAO_VkDestroyContext(mImpl->Context); std::free(mImpl->Context); }
     mImpl->Context = nullptr;
@@ -286,7 +286,7 @@ void CacaoPass::Shutdown() {
 }
 
 bool CacaoPass::Available() const {
-#ifdef ENABLE_OOT3D_CACAO
+#ifdef ENABLE_SM3DL_CACAO
     return mImpl->Context != nullptr;
 #else
     return false;
@@ -308,6 +308,6 @@ const EffectPassBarrierExecution& CacaoPass::LastBarrierExecution() const {
 }
 const std::string& CacaoPass::UnavailableReason() const { return mImpl->Reason; }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

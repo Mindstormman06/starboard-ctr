@@ -15,17 +15,17 @@ try:
     from .common import atomic_write_json, load_json_object, sha256_file
     from .ctr_rom import ExtractedFile, ExtractedTitleInputs
     from .input_copy_adapter import normalize_file, validate_program
-    from .oot3d_region_assets import ALGORITHM, normalize_romfs
+    from .sm3dl_region_assets import ALGORITHM, normalize_romfs
     from .precompiled_titles import checked_file
 except ImportError:
     from common import atomic_write_json, load_json_object, sha256_file
     from ctr_rom import ExtractedFile, ExtractedTitleInputs
     from input_copy_adapter import normalize_file, validate_program
-    from oot3d_region_assets import ALGORITHM, normalize_romfs
+    from sm3dl_region_assets import ALGORITHM, normalize_romfs
     from precompiled_titles import checked_file
 
 
-FORMAT = "triaevum_revision_input_adapter_v1"
+FORMAT = "sm3dl_revision_input_adapter_v1"
 KINDS = ("code", "exheader", "romfs")
 RECEIPT = "input-adaptation.json"
 
@@ -113,7 +113,7 @@ def adapt_extracted_inputs(extracted: ExtractedTitleInputs, recipe: dict, *, roo
             if recipe.get('data_compatibility') is None:
                 raise ValueError("Normalized input identity mismatch; title was not activated")
             verify(recipe, {kind: item.path for kind, item in files.items()}, phase='execution')
-        receipt = {"format": "triaevum_input_adaptation_receipt_v1", "recipe": recipe["id"],
+        receipt = {"format": "sm3dl_input_adaptation_receipt_v1", "recipe": recipe["id"],
                    "program_id": f"{extracted.program_id:016X}",
                    "source_inputs": original, "execution_inputs": actual,
                    "adapter": adapter, "resources": resources, "objects_compiled": 0}

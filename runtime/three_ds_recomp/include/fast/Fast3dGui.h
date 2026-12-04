@@ -182,10 +182,10 @@ class Fast3dGui : public Ship::Gui {
     RendererRouting mRendererRouting;        ///< Optional host render-thread routing.
 
   private:
-    void SyncOot3dVulkanMousePosition();
-    /** @brief Toggles the consolidated OOT3D settings window from a key event. */
-    void ToggleOot3dGraphicsWindow();
-    bool mOot3dGraphicsWindowVisible = false;
+    void SyncSm3dlVulkanMousePosition();
+    /** @brief Toggles the consolidated SM3DL settings window from a key event. */
+    void ToggleSm3dlGraphicsWindow();
+    bool mSm3dlGraphicsWindowVisible = false;
 
     /** @brief Applies any pending resolution or MSAA changes to the render target. */
     void ApplyResolutionChanges();

@@ -6,7 +6,7 @@
 #include <mutex>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // A line in the title's world coordinates, drawn over the scene with its
 // depth: the parts in front of the scene's surfaces at full colour, the parts
@@ -65,4 +65,4 @@ inline constexpr size_t kMaximumWorldDebugLines = 16384U;
     const WorldDebugLineSet& lines, const std::array<float, 16>& worldToClip,
     const std::array<float, 2>& jitterNdc = {});
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

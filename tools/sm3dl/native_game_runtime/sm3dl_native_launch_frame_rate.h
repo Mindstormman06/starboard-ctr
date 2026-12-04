@@ -1,12 +1,12 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "oot3d_native_frame_rate.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "sm3dl_native_frame_rate.h"
 
 #include <cstdint>
 #include <optional>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // The presentation cadence of a launch whose command line fixes it.
 //
@@ -19,10 +19,10 @@ namespace Oot3dNativeGame {
 // second (each running two 60 Hz guest refreshes) and never drew the
 // interpolated samples. This maps such a launch onto the FrameRate mode that
 // presents at its rate. No value: keep the graphics settings.
-[[nodiscard]] inline std::optional<Fast::Oot3d::FrameRateMode>
+[[nodiscard]] inline std::optional<Fast::Sm3dl::FrameRateMode>
 ResolveLaunchFrameRateMode(GameplayTimingMode mode,
                            uint32_t presentationRateHz) noexcept {
-    using Fast::Oot3d::FrameRateMode;
+    using Fast::Sm3dl::FrameRateMode;
     switch (mode) {
     case GameplayTimingMode::Native30NoInterpolation:
         return FrameRateMode::Original30;
@@ -49,4 +49,4 @@ ResolveLaunchFrameRateMode(GameplayTimingMode mode,
     return std::nullopt;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

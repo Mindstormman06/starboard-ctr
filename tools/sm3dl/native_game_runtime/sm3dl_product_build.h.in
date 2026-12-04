@@ -1,7 +1,7 @@
 #pragma once
 
-inline constexpr const char* kTriAevumSourceCommit = "@GIT_COMMIT_HASH@";
-inline constexpr bool kTriAevumProductPlugin = @TRIAEVUM_PRODUCT_PLUGIN@ != 0;
-inline constexpr bool kTriAevumProductNri = @TRIAEVUM_PRODUCT_NRI@ != 0;
-inline constexpr bool kTriAevumProductExperimentalGi = @TRIAEVUM_PRODUCT_EXPERIMENTAL_GI@ != 0;
-inline constexpr bool kTriAevumProductDeveloperTools = @TRIAEVUM_PRODUCT_DEVELOPER_TOOLS@ != 0;
+inline constexpr const char* kSm3dlSourceCommit = "@GIT_COMMIT_HASH@";
+inline constexpr bool kSm3dlProductPlugin = @SM3DL_PRODUCT_PLUGIN@ != 0;
+inline constexpr bool kSm3dlProductNri = @SM3DL_PRODUCT_NRI@ != 0;
+inline constexpr bool kSm3dlProductExperimentalGi = @SM3DL_PRODUCT_EXPERIMENTAL_GI@ != 0;
+inline constexpr bool kSm3dlProductDeveloperTools = @SM3DL_PRODUCT_DEVELOPER_TOOLS@ != 0;

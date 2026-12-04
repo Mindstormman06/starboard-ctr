@@ -1,10 +1,10 @@
-#include "fast/oot3d/grass_world_placement_cache.h"
-#include "fast/oot3d/grass_visibility.h"
-#include "fast/oot3d/grass_distant_tuft.h"
-#include "fast/oot3d/grass_indexed_topology.h"
-#include "fast/oot3d/grass_selection_cache.h"
-#include "fast/oot3d/grass_selection_budget.h"
-#include "fast/oot3d/grass_surface_reference.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_visibility.h"
+#include "fast/sm3dl/grass_distant_tuft.h"
+#include "fast/sm3dl/grass_indexed_topology.h"
+#include "fast/sm3dl/grass_selection_cache.h"
+#include "fast/sm3dl/grass_selection_budget.h"
+#include "fast/sm3dl/grass_surface_reference.h"
 #include "fast/renderer3ds/pica_surface_lighting_shader.h"
 #include "fast/renderer3ds/pica_surface_color_response.h"
 
@@ -16,9 +16,9 @@
 
 namespace {
 
-Fast::Oot3d::GrassWorldPlacementRequest BaseRequest(std::span<const Fast::Oot3d::GrassAnchor> anchors,
-                                                    std::span<const Fast::Oot3d::GrassAnchorCluster> clusters) {
-    Fast::Oot3d::GrassWorldPlacementRequest request;
+Fast::Sm3dl::GrassWorldPlacementRequest BaseRequest(std::span<const Fast::Sm3dl::GrassAnchor> anchors,
+                                                    std::span<const Fast::Sm3dl::GrassAnchorCluster> clusters) {
+    Fast::Sm3dl::GrassWorldPlacementRequest request;
     request.Identity = 41U;
     request.ContentVersion = 7U;
     request.FrameId = 10U;
@@ -34,8 +34,8 @@ Fast::Oot3d::GrassWorldPlacementRequest BaseRequest(std::span<const Fast::Oot3d:
 
 } // namespace
 
-TEST(Oot3dGrassSurfaceReference, PreservesNativeIndicesAndNormalizedWeights) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassSurfaceReference, PreservesNativeIndicesAndNormalizedWeights) {
+    using namespace Fast::Sm3dl;
     const auto reference = PackGrassSurfaceReference({0, 65535, 12345}, 0.25F, 0.5F);
     EXPECT_EQ(reference[0] & 65535U, 0U);
     EXPECT_EQ(reference[0] >> 16U, 65535U);
@@ -47,7 +47,7 @@ TEST(Oot3dGrassSurfaceReference, PreservesNativeIndicesAndNormalizedWeights) {
     EXPECT_EQ(corner[1] >> 24U, 0U);
 }
 
-TEST(Oot3dGrassSurfaceLighting, DecodesMaterialScalesWithoutSceneExceptions) {
+TEST(Sm3dlGrassSurfaceLighting, DecodesMaterialScalesWithoutSceneExceptions) {
     using namespace Fast::Renderer3ds;
     std::array<uint32_t, 0x300> registers{};
     registers[0xc0] = 0x30;
@@ -71,14 +71,14 @@ TEST(Oot3dGrassSurfaceLighting, DecodesMaterialScalesWithoutSceneExceptions) {
     EXPECT_FALSE(DecodePicaSurfaceColorResponse({}).Available);
 }
 
-TEST(Oot3dGrassSurfaceLighting, RejectsMissingNativeShaderHooks) {
+TEST(Sm3dlGrassSurfaceLighting, RejectsMissingNativeShaderHooks) {
     EXPECT_TRUE(Fast::Renderer3ds::BuildPicaSurfaceLightingVertexShader(
         "void main() {}", {}, false).empty());
 }
 
 
-TEST(Oot3dGrassSurfaceReference, SubdivisionRetainsOriginalTriangleCoordinates) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassSurfaceReference, SubdivisionRetainsOriginalTriangleCoordinates) {
+    using namespace Fast::Sm3dl;
     std::array<GrassSourceVertex, 3> vertices{};
     vertices[1].Position = {1000, 0, 0};
     vertices[2].Position = {0, 0, 1000};
@@ -106,8 +106,8 @@ TEST(Oot3dGrassSurfaceReference, SubdivisionRetainsOriginalTriangleCoordinates) 
     }
 }
 
-TEST(Oot3dGrassIndexedTopology, PreservesEveryExpandedTriangleAndWinding) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassIndexedTopology, PreservesEveryExpandedTriangleAndWinding) {
+    using namespace Fast::Sm3dl;
     const auto topology = BuildGrassIndexedTopology();
     for (uint8_t segments = 1; segments <= kMaximumGrassBladeSegments; ++segments) {
         std::vector<GrassBladeGeometryVertex> expanded;
@@ -144,8 +144,8 @@ TEST(Oot3dGrassIndexedTopology, PreservesEveryExpandedTriangleAndWinding) {
         }
 }
 
-TEST(Oot3dGrassSelectionCache, ReusesOnlyIdenticalSelectionInputs) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassSelectionCache, ReusesOnlyIdenticalSelectionInputs) {
+    using namespace Fast::Sm3dl;
     GrassSelectionCache cache;
     GrassSelectionKey key{1, BuildGrassLodPolicy(InteractiveGrassSettings{}), 3, 500000, true,
         {GrassSelectionView{}}};
@@ -178,8 +178,8 @@ TEST(Oot3dGrassSelectionCache, ReusesOnlyIdenticalSelectionInputs) {
     EXPECT_FALSE(cache.Matches(key));
 }
 
-TEST(Oot3dGrassSelectionBudget, ParallelBinsKeepExactlyTheSerialPrefixAtEveryBudget) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassSelectionBudget, ParallelBinsKeepExactlyTheSerialPrefixAtEveryBudget) {
+    using namespace Fast::Sm3dl;
     constexpr size_t binCount = 25;
     std::vector<uint32_t> all;
     for(uint32_t i=0;i<400;++i) if(i%7!=0) all.push_back(10000+i*11);
@@ -201,8 +201,8 @@ TEST(Oot3dGrassSelectionBudget, ParallelBinsKeepExactlyTheSerialPrefixAtEveryBud
     }
 }
 
-TEST(Oot3dGrassSurfaceColor, WorldAnchorsRetainGridColorsWithoutChangingPlacement) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassSurfaceColor, WorldAnchorsRetainGridColorsWithoutChangingPlacement) {
+    using namespace Fast::Sm3dl;
     std::array<GrassAnchor, 2> anchors{};
     anchors[0].LocalPosition = {1, 2, 3};
     anchors[1].LocalPosition = {4, 5, 6};
@@ -225,8 +225,8 @@ TEST(Oot3dGrassSurfaceColor, WorldAnchorsRetainGridColorsWithoutChangingPlacemen
     }
 }
 
-TEST(Oot3dGrassSurfaceColor, RebuildsColorsWhenPresentGridChanges) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassSurfaceColor, RebuildsColorsWhenPresentGridChanges) {
+    using namespace Fast::Sm3dl;
     std::array<GrassAnchor, 1> anchors{};
     anchors[0].Uv = {0.125F, 0.125F};
     auto request = BaseRequest(anchors, {});
@@ -248,8 +248,8 @@ TEST(Oot3dGrassSurfaceColor, RebuildsColorsWhenPresentGridChanges) {
     EXPECT_EQ(cache.Resolve(request), second);
 }
 
-TEST(Oot3dGrassAnchorCodec, DirectionsRoundTripAcrossBothHemispheres) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassAnchorCodec, DirectionsRoundTripAcrossBothHemispheres) {
+    using namespace Fast::Sm3dl;
     EXPECT_EQ(sizeof(GrassWorldAnchor), 48U);
     for (int x = -10; x <= 10; ++x) for (int y = -10; y <= 10; ++y) for (int z = -10; z <= 10; ++z) {
         const float length = std::sqrt(static_cast<float>(x*x+y*y+z*z));
@@ -263,8 +263,8 @@ TEST(Oot3dGrassAnchorCodec, DirectionsRoundTripAcrossBothHemispheres) {
     }
 }
 
-TEST(Oot3dGrassVisibility, DistantClusterWorkOnlyContainsLodPrefix) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, DistantClusterWorkOnlyContainsLodPrefix) {
+    using namespace Fast::Sm3dl;
     GrassWorldPlacement placement;
     placement.Clusters.push_back({.FirstAnchor=0,.AnchorCount=1000,.Center={0,0,-2000}});
     for (size_t i=0;i<1000;++i) placement.CullingAnchors.push_back({{0,0,-2000},static_cast<float>(i)/1000});
@@ -289,8 +289,8 @@ TEST(Oot3dGrassVisibility, DistantClusterWorkOnlyContainsLodPrefix) {
     EXPECT_TRUE(work.empty());
 }
 
-TEST(Oot3dGrassVisibility, LongerVisibilityDoesNotIncreaseExistingDetail) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, LongerVisibilityDoesNotIncreaseExistingDetail) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.FarTuftsEnabled=false;
     settings.DrawDistance=5000;
@@ -311,8 +311,8 @@ TEST(Oot3dGrassVisibility, LongerVisibilityDoesNotIncreaseExistingDetail) {
     EXPECT_FLOAT_EQ(GrassLodRetention(settings,20001),0.0F);
 }
 
-TEST(Oot3dGrassVisibility, DistantTuftsTradeInstancesForCoverageWithoutChangingNearLod) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, DistantTuftsTradeInstancesForCoverageWithoutChangingNearLod) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings detailed;
     detailed.DrawDistance=10000;
     detailed.LodReferenceDistance=1000;
@@ -349,8 +349,8 @@ TEST(Oot3dGrassVisibility, DistantTuftsTradeInstancesForCoverageWithoutChangingN
     EXPECT_FLOAT_EQ(GrassLodRetention(tufts,2000),GrassLodRetention(detailed,2000)/5.0F);
 }
 
-TEST(Oot3dGrassVisibility, DistantTuftClusterPrefixMatchesPerInstanceRetention) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, DistantTuftClusterPrefixMatchesPerInstanceRetention) {
+    using namespace Fast::Sm3dl;
     GrassWorldPlacement placement;
     placement.Clusters.push_back({.FirstAnchor=0,.AnchorCount=1000,.Center={0,0,-2000}});
     for (size_t i=0;i<1000;++i) placement.CullingAnchors.push_back({{0,0,-2000},static_cast<float>(i)/1000});
@@ -373,8 +373,8 @@ TEST(Oot3dGrassVisibility, DistantTuftClusterPrefixMatchesPerInstanceRetention) 
     }
 }
 
-TEST(Oot3dGrassVisibility, TuftTransitionMixesStableTopologiesWithoutADistanceRing) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, TuftTransitionMixesStableTopologiesWithoutADistanceRing) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.DrawDistance = 5000;
     settings.LodReferenceDistance = 1000;
@@ -394,8 +394,8 @@ TEST(Oot3dGrassVisibility, TuftTransitionMixesStableTopologiesWithoutADistanceRi
     EXPECT_LT(tufts, 5300U);
 }
 
-TEST(Oot3dGrassVisibility, IncreasedTuftDensityKeepsConservativeClusterBounds) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, IncreasedTuftDensityKeepsConservativeClusterBounds) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.DrawDistance = 5000;
     settings.LodReferenceDistance = 1000;
@@ -415,8 +415,8 @@ TEST(Oot3dGrassVisibility, IncreasedTuftDensityKeepsConservativeClusterBounds) {
     }
 }
 
-TEST(Oot3dGrassVisibility, FadeHasContinuousEndpointsAndDoesNotEraseSparseFarGrass) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, FadeHasContinuousEndpointsAndDoesNotEraseSparseFarGrass) {
+    using namespace Fast::Sm3dl;
     EXPECT_FLOAT_EQ(GrassDistanceFade(800, 1000, 0.2F), 1);
     EXPECT_NEAR(GrassDistanceFade(900, 1000, 0.2F), 0.5F, 1.0e-6F);
     EXPECT_FLOAT_EQ(GrassDistanceFade(1000, 1000, 0.2F), 0);
@@ -429,8 +429,8 @@ TEST(Oot3dGrassVisibility, FadeHasContinuousEndpointsAndDoesNotEraseSparseFarGra
     EXPECT_FLOAT_EQ(GrassVisibilityFade(0.2F, 0.21F, 0.1F), 0);
 }
 
-TEST(Oot3dGrassVisibility, SegmentTransitionSpreadsChangesWithoutAddingTopologyBins) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, SegmentTransitionSpreadsChangesWithoutAddingTopologyBins) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.DrawDistance = 5000;
     settings.Appearance.BladeSegments = 12;
@@ -453,8 +453,8 @@ TEST(Oot3dGrassVisibility, SegmentTransitionSpreadsChangesWithoutAddingTopologyB
     EXPECT_LT(middleAtBoundary, 570U);
 }
 
-TEST(Oot3dGrassVisibility, SoftLodSettingsClampInvalidRanges) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, SoftLodSettingsClampInvalidRanges) {
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings;
     settings.Preset = GraphicsPreset::Custom;
     settings.Grass.Quality = GrassQuality::Custom;
@@ -473,8 +473,8 @@ TEST(Oot3dGrassVisibility, SoftLodSettingsClampInvalidRanges) {
     EXPECT_FLOAT_EQ(value.SegmentLodSoftness, 0);
 }
 
-TEST(Oot3dGrassWorldPlacementCache, ReusesWorldAnchorsAndAppliesNativeTransformOnce) {
-    const std::vector<Fast::Oot3d::GrassAnchor> anchors{ {
+TEST(Sm3dlGrassWorldPlacementCache, ReusesWorldAnchorsAndAppliesNativeTransformOnce) {
+    const std::vector<Fast::Sm3dl::GrassAnchor> anchors{ {
         .LocalPosition = { 1.0F, 2.0F, 3.0F },
         .LocalNormal = { 0.0F, 1.0F, 0.0F },
         .BladeHeight = 8.0F,
@@ -483,7 +483,7 @@ TEST(Oot3dGrassWorldPlacementCache, ReusesWorldAnchorsAndAppliesNativeTransformO
         .WidthAxis = { 0.0F, 1.0F },
         .StableId = 99U,
     } };
-    const std::vector<Fast::Oot3d::GrassAnchorCluster> clusters{ {
+    const std::vector<Fast::Sm3dl::GrassAnchorCluster> clusters{ {
         .FirstAnchor = 0U,
         .AnchorCount = 1U,
         .LocalCenter = { 1.0F, 2.0F, 3.0F },
@@ -491,17 +491,17 @@ TEST(Oot3dGrassWorldPlacementCache, ReusesWorldAnchorsAndAppliesNativeTransformO
         .MaximumBladeHeight = 8.0F,
     } };
     auto request = BaseRequest(anchors, clusters);
-    Fast::Oot3d::GrassWorldPlacementCache cache;
+    Fast::Sm3dl::GrassWorldPlacementCache cache;
     const auto first = cache.Resolve(request);
     ASSERT_NE(first, nullptr);
     ASSERT_EQ(first->Anchors.size(), 1U);
     EXPECT_EQ(first->Anchors.front().BaseHeight, (std::array<float, 4>{ 12.0F, 28.0F, 36.0F, 4.0F }));
-    EXPECT_EQ(Fast::Oot3d::UnpackGrassNormal(first->Anchors.front().PackedWorldNormal),
+    EXPECT_EQ(Fast::Sm3dl::UnpackGrassNormal(first->Anchors.front().PackedWorldNormal),
               (std::array<float, 4>{ 0.0F, 1.0F, 0.0F, 0.0F }));
     EXPECT_EQ(first->Anchors.front().StableId, 99U);
     ASSERT_EQ(first->CullingAnchors.size(), 1U);
     EXPECT_EQ(first->CullingAnchors.front().Position, (std::array<float, 3>{ 12.0F, 28.0F, 36.0F }));
-    EXPECT_FLOAT_EQ(first->CullingAnchors.front().StableVisibility, Fast::Oot3d::GrassStableVisibilityValue(99U));
+    EXPECT_FLOAT_EQ(first->CullingAnchors.front().StableVisibility, Fast::Sm3dl::GrassStableVisibilityValue(99U));
     ASSERT_EQ(first->Clusters.size(), 1U);
     EXPECT_FLOAT_EQ(first->Clusters.front().Radius, 18.0F);
     EXPECT_FLOAT_EQ(first->Clusters.front().MaximumBladeHeight, 4.0F);
@@ -513,11 +513,11 @@ TEST(Oot3dGrassWorldPlacementCache, ReusesWorldAnchorsAndAppliesNativeTransformO
     EXPECT_EQ(cache.Stats().Misses, 1U);
 }
 
-TEST(Oot3dGrassWorldPlacementCache, RebuildsOnContentOrTransformChange) {
-    const std::vector<Fast::Oot3d::GrassAnchor> anchors(1U);
-    const std::vector<Fast::Oot3d::GrassAnchorCluster> clusters(1U);
+TEST(Sm3dlGrassWorldPlacementCache, RebuildsOnContentOrTransformChange) {
+    const std::vector<Fast::Sm3dl::GrassAnchor> anchors(1U);
+    const std::vector<Fast::Sm3dl::GrassAnchorCluster> clusters(1U);
     auto request = BaseRequest(anchors, clusters);
-    Fast::Oot3d::GrassWorldPlacementCache cache;
+    Fast::Sm3dl::GrassWorldPlacementCache cache;
     const auto first = cache.Resolve(request);
     ASSERT_NE(first, nullptr);
     request.ContentVersion = 8U;
@@ -533,21 +533,21 @@ TEST(Oot3dGrassWorldPlacementCache, RebuildsOnContentOrTransformChange) {
     EXPECT_EQ(cache.Stats().Entries, 2U);
 }
 
-TEST(Oot3dGrassWorldPlacementCache, SmallModelScaleDoesNotShrinkWorldHeightBounds) {
-    const std::vector<Fast::Oot3d::GrassAnchor> anchors{{.BladeHeight = 10.0F}};
-    const std::vector<Fast::Oot3d::GrassAnchorCluster> clusters{{
+TEST(Sm3dlGrassWorldPlacementCache, SmallModelScaleDoesNotShrinkWorldHeightBounds) {
+    const std::vector<Fast::Sm3dl::GrassAnchor> anchors{{.BladeHeight = 10.0F}};
+    const std::vector<Fast::Sm3dl::GrassAnchorCluster> clusters{{
         .AnchorCount = 1U, .LocalRadius = 1.0F, .MaximumBladeHeight = 10.0F}};
     auto request = BaseRequest(anchors, clusters);
     request.ModelToWorld = {0.01F,0,0,0, 0,0.01F,0,0, 0,0,0.01F,0, 0,0,0,1};
     request.HeightScale = 1.0F;
-    const auto world = Fast::Oot3d::BuildGrassWorldPlacement(request);
+    const auto world = Fast::Sm3dl::BuildGrassWorldPlacement(request);
     ASSERT_EQ(world.Clusters.size(), 1U);
     EXPECT_NEAR(world.Clusters.front().Radius, 12.01F, 0.0001F);
     EXPECT_FLOAT_EQ(world.Clusters.front().MaximumBladeHeight, 10.0F);
 }
 
-TEST(Oot3dGrassVisibility, CameraComesFromRenderedProjectionNotNextGameplayTick) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, CameraComesFromRenderedProjectionNotNextGameplayTick) {
+    using namespace Fast::Sm3dl;
     // Perspective looking down -Z, with eye (100,50,25), stored column-major.
     std::array<float, 16> matrix{1,0,0,0, 0,2,0,0, 0,0,-1,-1, -100,-100,24,25};
     const std::array<float, 3> expected{100,50,25};
@@ -568,8 +568,8 @@ TEST(Oot3dGrassVisibility, CameraComesFromRenderedProjectionNotNextGameplayTick)
     EXPECT_FALSE(GrassCameraFromProjection(matrix).has_value());
 }
 
-TEST(Oot3dGrassVisibility, SpatialQueryMatchesExhaustiveCullingWithoutChangingAnchors) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, SpatialQueryMatchesExhaustiveCullingWithoutChangingAnchors) {
+    using namespace Fast::Sm3dl;
     std::vector<GrassAnchor> anchors;
     std::vector<GrassAnchorCluster> clusters;
     for (uint32_t i = 0; i < 4096U; ++i) {

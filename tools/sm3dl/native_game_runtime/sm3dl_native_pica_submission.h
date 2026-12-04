@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_native_pica_draw_state.h"
+#include "sm3dl_native_pica_draw_state.h"
 
 #include "fast/renderer3ds/pica_native_state.h"
 
@@ -22,9 +22,9 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-inline uint64_t HashOot3dPicaSnapshot(std::span<const uint8_t> bytes) {
+inline uint64_t HashSm3dlPicaSnapshot(std::span<const uint8_t> bytes) {
     uint64_t hash = 1469598103934665603ULL;
     for (const auto value : bytes) hash = (hash ^ value) * 1099511628211ULL;
     return hash;
@@ -32,13 +32,13 @@ inline uint64_t HashOot3dPicaSnapshot(std::span<const uint8_t> bytes) {
 
 class NativeA32Memory;
 
-struct Oot3dPicaPhysicalMemoryRegion {
+struct Sm3dlPicaPhysicalMemoryRegion {
     uint32_t PhysicalBaseAddress = 0;
     uint32_t GuestBaseAddress = 0;
     size_t Size = 0;
 };
 
-class Oot3dPicaPhysicalMemoryView {
+class Sm3dlPicaPhysicalMemoryView {
   public:
     using ReadView = std::function<std::span<const uint8_t>(
         uint32_t guestAddress, size_t size)>;
@@ -47,11 +47,11 @@ class Oot3dPicaPhysicalMemoryView {
     using MappingCheck = std::function<bool(uint32_t guestAddress, size_t size)>;
     using GuestAliasVisitor = std::function<bool(uint32_t guestAddress, size_t size)>;
 
-    Oot3dPicaPhysicalMemoryView(
+    Sm3dlPicaPhysicalMemoryView(
         const NativeA32Memory& memory,
-        std::vector<Oot3dPicaPhysicalMemoryRegion> regions);
-    Oot3dPicaPhysicalMemoryView(
-        std::vector<Oot3dPicaPhysicalMemoryRegion> regions,
+        std::vector<Sm3dlPicaPhysicalMemoryRegion> regions);
+    Sm3dlPicaPhysicalMemoryView(
+        std::vector<Sm3dlPicaPhysicalMemoryRegion> regions,
         ReadView readView, WriteGeneration writeGeneration = {},
         MappingCheck mappingCheck = {}, bool stableViews = false);
 
@@ -105,8 +105,8 @@ class Oot3dPicaPhysicalMemoryView {
         uint32_t guestAddress, size_t size) const noexcept;
     bool NativeIsMapped(uint32_t guestAddress, size_t size) const noexcept;
 
-    std::vector<Oot3dPicaPhysicalMemoryRegion> mRegions;
-    std::vector<Oot3dPicaPhysicalMemoryRegion> mValidRegions;
+    std::vector<Sm3dlPicaPhysicalMemoryRegion> mRegions;
+    std::vector<Sm3dlPicaPhysicalMemoryRegion> mValidRegions;
     ReadView mReadView;
     WriteGeneration mWriteGeneration;
     MappingCheck mMappingCheck;
@@ -117,24 +117,24 @@ class Oot3dPicaPhysicalMemoryView {
 
 // Leitor de CMDBUF_JUMP0/1 do frontend sobre esta visão: endereço físico ->
 // palavras e endereço do guest. A visão precisa viver mais que o frontend.
-Oot3dPicaCommandBufferReader MakeOot3dPicaCommandBufferReader(
-    const Oot3dPicaPhysicalMemoryView& view);
-Oot3dPicaCommandBufferViewReader MakeOot3dPicaCommandBufferViewReader(
-    const Oot3dPicaPhysicalMemoryView& view);
+Sm3dlPicaCommandBufferReader MakeSm3dlPicaCommandBufferReader(
+    const Sm3dlPicaPhysicalMemoryView& view);
+Sm3dlPicaCommandBufferViewReader MakeSm3dlPicaCommandBufferViewReader(
+    const Sm3dlPicaPhysicalMemoryView& view);
 
-enum class Oot3dPicaResourceKind : uint8_t {
+enum class Sm3dlPicaResourceKind : uint8_t {
     IndexBuffer,
     VertexLoader,
     Texture,
 };
 
-struct Oot3dPicaResourceSnapshot {
-    Oot3dPicaResourceSnapshot() noexcept = default;
+struct Sm3dlPicaResourceSnapshot {
+    Sm3dlPicaResourceSnapshot() noexcept = default;
 
     // Fast-hit constructor for cached geometry snapshots (avoids zeroing
     // fields and overwriting them immediately after).
-    Oot3dPicaResourceSnapshot(
-        Oot3dPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
+    Sm3dlPicaResourceSnapshot(
+        Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
         uint32_t firstElement,
         const std::shared_ptr<const std::vector<uint8_t>>& sharedBytes,
         uint64_t contentVersion) noexcept
@@ -147,8 +147,8 @@ struct Oot3dPicaResourceSnapshot {
           ContentVersionAvailable(true) {}
 
     // Fast-hit constructor for cached texture snapshots.
-    Oot3dPicaResourceSnapshot(
-        Oot3dPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
+    Sm3dlPicaResourceSnapshot(
+        Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
         const std::shared_ptr<const std::vector<uint8_t>>& sharedBytes,
         uint64_t contentHash, uint64_t baseLevelContentHash) noexcept
         : SharedBytes(sharedBytes),
@@ -174,7 +174,7 @@ struct Oot3dPicaResourceSnapshot {
     // Optional presentation texture extent; native decoded PICA state stays intact.
     uint16_t ReplacementWidth = 0;
     uint16_t ReplacementHeight = 0;
-    Oot3dPicaResourceKind Kind = Oot3dPicaResourceKind::VertexLoader;
+    Sm3dlPicaResourceKind Kind = Sm3dlPicaResourceKind::VertexLoader;
     uint8_t Slot = 0;
     bool ContentHashAvailable = false;
     bool ContentVersionAvailable = false;
@@ -186,13 +186,13 @@ struct Oot3dPicaResourceSnapshot {
                    : std::span<const uint8_t>(Bytes);
     }
 };
-static_assert(std::is_nothrow_move_constructible_v<Oot3dPicaResourceSnapshot>);
+static_assert(std::is_nothrow_move_constructible_v<Sm3dlPicaResourceSnapshot>);
 
 // Inline-storage small vector for non-trivial elements: holds up to InlineCap
 // entries inside the object with no heap allocation or zero-initialization of
 // unused slots, spilling to a heap allocation when a draw exceeds InlineCap.
 template <typename T, size_t InlineCap>
-class Oot3dPicaSmallVector {
+class Sm3dlPicaSmallVector {
     static_assert(InlineCap > 0U);
     static_assert(std::is_nothrow_move_constructible_v<T>);
     static_assert(std::is_nothrow_move_assignable_v<T>);
@@ -203,17 +203,17 @@ class Oot3dPicaSmallVector {
     using iterator = T*;
     using const_iterator = const T*;
 
-    Oot3dPicaSmallVector() noexcept
+    Sm3dlPicaSmallVector() noexcept
         : mData(InlinePtr()), mSize(0U), mCapacity(InlineCap) {}
 
-    ~Oot3dPicaSmallVector() noexcept {
+    ~Sm3dlPicaSmallVector() noexcept {
         std::destroy_n(mData, mSize);
         if (!IsInline()) {
             std::allocator<T>{}.deallocate(mData, mCapacity);
         }
     }
 
-    Oot3dPicaSmallVector(const Oot3dPicaSmallVector& other)
+    Sm3dlPicaSmallVector(const Sm3dlPicaSmallVector& other)
         : mData(InlinePtr()), mSize(0U), mCapacity(InlineCap) {
         if (other.mSize > InlineCap) {
             mData = std::allocator<T>{}.allocate(other.mSize);
@@ -232,7 +232,7 @@ class Oot3dPicaSmallVector {
         }
     }
 
-    Oot3dPicaSmallVector& operator=(const Oot3dPicaSmallVector& other) {
+    Sm3dlPicaSmallVector& operator=(const Sm3dlPicaSmallVector& other) {
         if (this == &other) return *this;
         clear();
         if (other.mSize > mCapacity) {
@@ -243,7 +243,7 @@ class Oot3dPicaSmallVector {
         return *this;
     }
 
-    Oot3dPicaSmallVector(Oot3dPicaSmallVector&& other) noexcept {
+    Sm3dlPicaSmallVector(Sm3dlPicaSmallVector&& other) noexcept {
         if (!other.IsInline()) {
             mData = other.mData;
             mSize = other.mSize;
@@ -261,7 +261,7 @@ class Oot3dPicaSmallVector {
         }
     }
 
-    Oot3dPicaSmallVector& operator=(Oot3dPicaSmallVector&& other) noexcept {
+    Sm3dlPicaSmallVector& operator=(Sm3dlPicaSmallVector&& other) noexcept {
         if (this == &other) return *this;
         clear();
         if (!other.IsInline()) {
@@ -366,64 +366,64 @@ class Oot3dPicaSmallVector {
     alignas(T) std::byte mInline[InlineCap * sizeof(T)];
 };
 
-struct Oot3dPicaDrawSubmission {
-    Oot3dPicaDrawSubmission() = default;
+struct Sm3dlPicaDrawSubmission {
+    Sm3dlPicaDrawSubmission() = default;
 
-    Oot3dPicaDrawSubmission(uint64_t id,
-                            const Oot3dPicaDrawPacket& packet)
+    Sm3dlPicaDrawSubmission(uint64_t id,
+                            const Sm3dlPicaDrawPacket& packet)
         : Id(id), Packet(packet) {
     }
 
-    Oot3dPicaDrawSubmission(uint64_t id,
-                            const Oot3dPicaDrawPacketSource& source)
+    Sm3dlPicaDrawSubmission(uint64_t id,
+                            const Sm3dlPicaDrawPacketSource& source)
         : Id(id), Packet(source) {
     }
 
-    Oot3dPicaDrawSubmission(uint64_t id,
-                            const Oot3dPicaDrawPacket& packet,
-                            Oot3dPicaUninitializedTag tag)
+    Sm3dlPicaDrawSubmission(uint64_t id,
+                            const Sm3dlPicaDrawPacket& packet,
+                            Sm3dlPicaUninitializedTag tag)
         : Id(id), Packet(packet), State(tag) {
     }
 
-    Oot3dPicaDrawSubmission(uint64_t id,
-                            const Oot3dPicaDrawPacketSource& source,
-                            Oot3dPicaUninitializedTag tag)
+    Sm3dlPicaDrawSubmission(uint64_t id,
+                            const Sm3dlPicaDrawPacketSource& source,
+                            Sm3dlPicaUninitializedTag tag)
         : Id(id), Packet(source), State(tag) {
     }
 
-    Oot3dPicaDrawSubmission(uint64_t id,
-                            const Oot3dPicaDrawPacket& packet,
-                            const Oot3dPicaDecodedDrawState& predecodedState)
+    Sm3dlPicaDrawSubmission(uint64_t id,
+                            const Sm3dlPicaDrawPacket& packet,
+                            const Sm3dlPicaDecodedDrawState& predecodedState)
         : Id(id), Packet(packet), State(predecodedState) {
     }
 
-    Oot3dPicaDrawSubmission(uint64_t id,
-                            const Oot3dPicaDrawPacketSource& source,
-                            const Oot3dPicaDecodedDrawState& predecodedState)
+    Sm3dlPicaDrawSubmission(uint64_t id,
+                            const Sm3dlPicaDrawPacketSource& source,
+                            const Sm3dlPicaDecodedDrawState& predecodedState)
         : Id(id), Packet(source), State(predecodedState) {
     }
 
     uint64_t Id = 0;
-    Oot3dPicaDrawPacket Packet;
-    Oot3dPicaDecodedDrawState State;
+    Sm3dlPicaDrawPacket Packet;
+    Sm3dlPicaDecodedDrawState State;
     uint32_t MinimumVertexIndex = 0;
     uint32_t MaximumVertexIndex = 0;
-    Oot3dPicaSmallVector<Oot3dPicaResourceSnapshot, 5> Resources;
+    Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> Resources;
 };
-static_assert(std::is_nothrow_move_constructible_v<Oot3dPicaDrawSubmission>);
+static_assert(std::is_nothrow_move_constructible_v<Sm3dlPicaDrawSubmission>);
 
-struct Oot3dPicaCompletionSubmission {
+struct Sm3dlPicaCompletionSubmission {
     uint64_t Id = 0;
     uint64_t AfterDrawSubmissionId = 0;
-    Oot3dPicaInterruptId Interrupt = Oot3dPicaInterruptId::P3d;
+    Sm3dlPicaInterruptId Interrupt = Sm3dlPicaInterruptId::P3d;
 };
 
-struct Oot3dPicaDisplayTransferSubmission {
+struct Sm3dlPicaDisplayTransferSubmission {
     uint64_t CompletionId = 0;
     uint64_t AfterDrawSubmissionId = 0;
     uint32_t InputPhysicalAddress = 0;
     uint32_t OutputPhysicalAddress = 0;
-    Oot3dPicaDisplayTransfer Transfer;
+    Sm3dlPicaDisplayTransfer Transfer;
     // A restored render target may need one GPU replay after its portable CPU
     // fallback already delivered the guest PPF interrupt.
     bool SignalInterrupt = true;
@@ -432,21 +432,21 @@ struct Oot3dPicaDisplayTransferSubmission {
     uint16_t InputLineOffset = 0;
 };
 
-struct Oot3dPicaMemoryFillSubmission {
+struct Sm3dlPicaMemoryFillSubmission {
     uint64_t CompletionId = 0;
     uint64_t BeforeDrawSubmissionId = 0;
     uint32_t StartPhysicalAddress = 0;
     uint32_t EndPhysicalAddress = 0;
     uint32_t Value = 0;
     uint16_t Control = 0;
-    std::optional<Oot3dPicaInterruptId> Interrupt;
+    std::optional<Sm3dlPicaInterruptId> Interrupt;
 };
 
-struct Oot3dPicaSubmissionBatch {
-    std::vector<Oot3dPicaDrawSubmission> Draws;
-    std::vector<Oot3dPicaCompletionSubmission> Completions;
-    std::vector<Oot3dPicaDisplayTransferSubmission> DisplayTransfers;
-    std::vector<Oot3dPicaMemoryFillSubmission> MemoryFills;
+struct Sm3dlPicaSubmissionBatch {
+    std::vector<Sm3dlPicaDrawSubmission> Draws;
+    std::vector<Sm3dlPicaCompletionSubmission> Completions;
+    std::vector<Sm3dlPicaDisplayTransferSubmission> DisplayTransfers;
+    std::vector<Sm3dlPicaMemoryFillSubmission> MemoryFills;
 
     bool Empty() const noexcept {
         return Draws.empty() && Completions.empty() &&
@@ -454,7 +454,7 @@ struct Oot3dPicaSubmissionBatch {
     }
 };
 
-struct Oot3dPicaSubmissionRuntimeProfile {
+struct Sm3dlPicaSubmissionRuntimeProfile {
     uint64_t DrawCalls = 0;
     uint64_t TotalNanoseconds = 0;
     uint64_t PacketCopyNanoseconds = 0;
@@ -479,19 +479,19 @@ struct Oot3dPicaSubmissionRuntimeProfile {
     uint64_t TextureCopyReferencedBytes = 0;
 };
 
-class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
+class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
   public:
     using TexturePayloadTransform =
-        std::function<void(const Oot3dPicaTextureState&,
+        std::function<void(const Sm3dlPicaTextureState&,
                            std::span<std::uint8_t>)>;
     using TextureSnapshotTransform = std::function<void(
-        const Oot3dPicaTextureState&, Oot3dPicaResourceSnapshot&)>;
+        const Sm3dlPicaTextureState&, Sm3dlPicaResourceSnapshot&)>;
     void SetTextureSnapshotTransform(TextureSnapshotTransform transform) {
         mTextureSnapshotTransform = std::move(transform);
     }
 
-    explicit Oot3dNativePicaSubmissionQueue(
-        Oot3dPicaPhysicalMemoryView memory,
+    explicit Sm3dlNativePicaSubmissionQueue(
+        Sm3dlPicaPhysicalMemoryView memory,
         bool deferGpuBackedDisplayTransfers = false);
     void SetRuntimeProfilingEnabled(bool enabled);
     // config/offload_capture: texture hashes in one pass over the bytes,
@@ -518,7 +518,7 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     // takes this viewport instead of the one its registers decode to (the
     // PICA viewport corner is unsigned 10-bit; a relocated element may need a
     // corner outside the target).
-    void SetNextDrawViewport(const Oot3dPicaViewportState& viewport) {
+    void SetNextDrawViewport(const Sm3dlPicaViewportState& viewport) {
         mNextDrawViewport = viewport;
         mNextDrawOverrideMask |= kOverrideViewport;
     }
@@ -526,7 +526,7 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     // (pixels, inclusive, before the move) outside which the draw shows
     // nothing: the element's measured bounds. Used by the tight clip
     // (config/single_screen_clip containing 2).
-    void SetNextDrawSourceClip(const Oot3dPicaScissorState& clip) {
+    void SetNextDrawSourceClip(const Sm3dlPicaScissorState& clip) {
         mNextDrawSourceClip = clip;
         mNextDrawOverrideMask |= kOverrideSourceClip;
     }
@@ -534,17 +534,17 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     // is drawn to (PICA framebuffer pixels, inclusive), whatever its own
     // scissor and viewport give: a piece of a full-screen draw (the world
     // map's fade, ctr_single_screen.cpp).
-    void SetNextDrawTargetClip(const Oot3dPicaScissorState& clip) {
+    void SetNextDrawTargetClip(const Sm3dlPicaScissorState& clip) {
         mNextDrawTargetClip = clip;
         mNextDrawOverrideMask |= kOverrideTargetClip;
     }
     // Widescreen (ctr_single_screen.h). The next submitted draw carries this
     // placement on the widened top-screen target
-    // (Oot3dPicaViewportState::WidePlacement), with or without a viewport of
+    // (Sm3dlPicaViewportState::WidePlacement), with or without a viewport of
     // SetNextDrawViewport.
     // The next submitted draw carries these row facts
-    // (Oot3dPicaDecodedDrawState::FlatRows, config/interp_flat).
-    void SetNextDrawFlatRows(const Oot3dPicaFlatRowFacts& facts) noexcept {
+    // (Sm3dlPicaDecodedDrawState::FlatRows, config/interp_flat).
+    void SetNextDrawFlatRows(const Sm3dlPicaFlatRowFacts& facts) noexcept {
         mNextDrawFlatRows = facts;
         mNextDrawOverrideMask |= kOverrideFlatRows;
     }
@@ -581,9 +581,9 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     }
     // The next submitted draw reuses this already-decoded state (produced by
     // the single-screen composer from the exact same registers and Indexed
-    // flag) instead of running DecodeOot3dPicaDrawState a second time.
+    // flag) instead of running DecodeSm3dlPicaDrawState a second time.
     // Consumed on the next SubmitDrawPacket/SubmitDrawPacketSource call.
-    void SetNextDrawDecodedState(const Oot3dPicaDecodedDrawState* state) noexcept {
+    void SetNextDrawDecodedState(const Sm3dlPicaDecodedDrawState* state) noexcept {
         mNextDrawDecodedState = state;
     }
     // The next display transfer raises no guest interrupt when it executes:
@@ -618,7 +618,7 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
         return mCounters;
     }
     void SetTexturePayloadTransform(TexturePayloadTransform transform);
-    Oot3dPicaSubmissionRuntimeProfile RuntimeProfile() const noexcept;
+    Sm3dlPicaSubmissionRuntimeProfile RuntimeProfile() const noexcept;
 
     // Guest-write observation for raw copy destinations. `registrar` traps
     // future writes into [guestAddress, guestAddress + byteCount) and returns
@@ -643,48 +643,48 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
         std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
 
     bool SubmitHardwareRegisterWrite(
-        const Oot3dPicaHardwareRegisterWrite& write,
+        const Sm3dlPicaHardwareRegisterWrite& write,
         std::string* error = nullptr) override;
-    bool SubmitDrawPacket(const Oot3dPicaDrawPacket& packet,
+    bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet,
                           std::string* error = nullptr) override;
     // The packet is constructed in the queue's own submission (one copy of
     // the frontend state instead of two).
-    bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& source,
+    bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& source,
                                 std::string* error = nullptr) override;
     bool SubmitInterruptAfterGpuWork(
-        Oot3dPicaInterruptId interrupt,
+        Sm3dlPicaInterruptId interrupt,
         std::string* error = nullptr) override;
     bool SubmitDisplayTransfer(
-        const Oot3dPicaDisplayTransfer& transfer, bool* deferredToGpu,
+        const Sm3dlPicaDisplayTransfer& transfer, bool* deferredToGpu,
         std::string* error = nullptr,
         bool* cpuCopySuppressed = nullptr) override;
     bool SubmitMemoryFill(
-        const Oot3dPicaMemoryFillCommand& command, bool* deferredToGpu,
+        const Sm3dlPicaMemoryFillCommand& command, bool* deferredToGpu,
         std::string* error = nullptr) override;
     void BeginCommandListBatch() override;
     void EndCommandListBatch() override;
 
-    std::span<const Oot3dPicaDrawSubmission> PendingDraws() const;
-    std::vector<Oot3dPicaDrawSubmission> TakePendingDraws();
+    std::span<const Sm3dlPicaDrawSubmission> PendingDraws() const;
+    std::vector<Sm3dlPicaDrawSubmission> TakePendingDraws();
     void TakePendingDraws(
-        std::vector<Oot3dPicaDrawSubmission>& destination);
-    std::span<const Oot3dPicaCompletionSubmission> PendingCompletions() const;
+        std::vector<Sm3dlPicaDrawSubmission>& destination);
+    std::span<const Sm3dlPicaCompletionSubmission> PendingCompletions() const;
     // All four pending lists in one step: with the GX worker adding to the
     // queue from its own thread, separate takes could split a draw from the
     // completion or transfer that follows it.
     void TakePendingAll(
-        std::vector<Oot3dPicaDrawSubmission>& draws,
-        std::vector<Oot3dPicaCompletionSubmission>& completions,
-        std::vector<Oot3dPicaDisplayTransferSubmission>& displayTransfers,
-        std::vector<Oot3dPicaMemoryFillSubmission>& memoryFills);
-    std::vector<Oot3dPicaCompletionSubmission> TakePendingCompletions();
-    std::span<const Oot3dPicaDisplayTransferSubmission>
+        std::vector<Sm3dlPicaDrawSubmission>& draws,
+        std::vector<Sm3dlPicaCompletionSubmission>& completions,
+        std::vector<Sm3dlPicaDisplayTransferSubmission>& displayTransfers,
+        std::vector<Sm3dlPicaMemoryFillSubmission>& memoryFills);
+    std::vector<Sm3dlPicaCompletionSubmission> TakePendingCompletions();
+    std::span<const Sm3dlPicaDisplayTransferSubmission>
     PendingDisplayTransfers() const;
-    std::vector<Oot3dPicaDisplayTransferSubmission>
+    std::vector<Sm3dlPicaDisplayTransferSubmission>
     TakePendingDisplayTransfers();
-    std::span<const Oot3dPicaMemoryFillSubmission> PendingMemoryFills() const;
-    std::vector<Oot3dPicaMemoryFillSubmission> TakePendingMemoryFills();
-    Oot3dPicaSubmissionBatch TakePendingBatch();
+    std::span<const Sm3dlPicaMemoryFillSubmission> PendingMemoryFills() const;
+    std::vector<Sm3dlPicaMemoryFillSubmission> TakePendingMemoryFills();
+    Sm3dlPicaSubmissionBatch TakePendingBatch();
     bool IsQuiescent() const noexcept;
     void RestoreGpuColorRenderTargetOwnership(
         std::span<const uint32_t> colorPhysicalAddresses);
@@ -703,7 +703,7 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     }
 
     struct GeometrySnapshotKey {
-      Oot3dPicaResourceKind Kind = Oot3dPicaResourceKind::VertexLoader;
+      Sm3dlPicaResourceKind Kind = Sm3dlPicaResourceKind::VertexLoader;
       uint8_t Slot = 0;
       uint32_t PhysicalAddress = 0;
       size_t Size = 0;
@@ -831,18 +831,18 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
         uint64_t drawSubmissionId, uint32_t physicalAddress, size_t byteCount,
         std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
 
-    bool CaptureIndexAndVertexResources(Oot3dPicaDrawSubmission &submission,
+    bool CaptureIndexAndVertexResources(Sm3dlPicaDrawSubmission &submission,
                                         std::string *error);
     bool CaptureGeometryResource(
-        Oot3dPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
+        Sm3dlPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
         uint32_t firstElement, size_t byteCount,
-        Oot3dPicaSmallVector<Oot3dPicaResourceSnapshot, 5> &resources,
+        Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
         std::string *error, GeometrySnapshotCacheEntry **entry = nullptr);
     bool SubmitDrawLocked(
-        Oot3dPicaDrawSubmission& submission, bool statePredecoded,
+        Sm3dlPicaDrawSubmission& submission, bool statePredecoded,
         const std::array<uint32_t, 0x300>* rawRegisters, std::string* error);
     void FlushPendingRenderTargetStampsLocked();
-    bool CaptureTextureResources(Oot3dPicaDrawSubmission &submission,
+    bool CaptureTextureResources(Sm3dlPicaDrawSubmission &submission,
                                  std::string *error);
 
     static constexpr uint8_t kOverrideViewport = 1U << 0U;
@@ -859,13 +859,13 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
         kOverrideViewport | kOverrideTargetClip | kOverrideFlatRows |
         kOverrideWidescreen;
 
-    Oot3dPicaPhysicalMemoryView mMemory;
+    Sm3dlPicaPhysicalMemoryView mMemory;
     mutable std::mutex mQueueMutex;
-    std::vector<Oot3dPicaHardwareRegisterWrite> mHardwareWrites;
-    std::vector<Oot3dPicaDrawSubmission> mPendingDraws;
-    std::vector<Oot3dPicaCompletionSubmission> mPendingCompletions;
-    std::vector<Oot3dPicaDisplayTransferSubmission> mPendingDisplayTransfers;
-    std::vector<Oot3dPicaMemoryFillSubmission> mPendingMemoryFills;
+    std::vector<Sm3dlPicaHardwareRegisterWrite> mHardwareWrites;
+    std::vector<Sm3dlPicaDrawSubmission> mPendingDraws;
+    std::vector<Sm3dlPicaCompletionSubmission> mPendingCompletions;
+    std::vector<Sm3dlPicaDisplayTransferSubmission> mPendingDisplayTransfers;
+    std::vector<Sm3dlPicaMemoryFillSubmission> mPendingMemoryFills;
     std::unordered_set<uint32_t> mKnownColorRenderTargets;
     std::unordered_set<uint32_t> mInvalidatedColorRenderTargets;
     // Write generation of each color/depth target at its last draw. A save
@@ -878,7 +878,7 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
         uint32_t BytesPerPixel = 0;
     };
     std::unordered_map<uint32_t, RenderTargetStamp> mRenderTargetStamps;
-    std::vector<Oot3dPicaDisplayTransferSubmission>
+    std::vector<Sm3dlPicaDisplayTransferSubmission>
         mRestoredDisplayTransfersAwaitingTarget;
     std::vector<RawCopyProducer> mRawCopyProducers;
     GuestWriteRegistrar mGuestWriteRegistrar;
@@ -886,11 +886,11 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     bool mSubRectDisplayTransfers = false;
     bool mGpuRawTextureCopies = true;
     uint8_t mNextDrawOverrideMask = 0U;
-    Oot3dPicaViewportState mNextDrawViewport{};
-    Oot3dPicaScissorState mNextDrawSourceClip{};
-    Oot3dPicaScissorState mNextDrawTargetClip{};
+    Sm3dlPicaViewportState mNextDrawViewport{};
+    Sm3dlPicaScissorState mNextDrawSourceClip{};
+    Sm3dlPicaScissorState mNextDrawTargetClip{};
     uint8_t mNextDrawWidePlacement = 0;
-    Oot3dPicaFlatRowFacts mNextDrawFlatRows;
+    Sm3dlPicaFlatRowFacts mNextDrawFlatRows;
     float mNextDrawWideCanvasShift = 0.0F;
     uint8_t mNextDrawUniformRow = 0xFFU;
     uint8_t mNextDrawRowAddFirst = 0xFFU;
@@ -898,10 +898,10 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     float mNextDrawUniformRowScale = 1.0F;
     std::array<std::array<uint64_t, 2>, 4> mNextDrawScaledComponents{};
     float mNextDrawComponentScale = 1.0F;
-    const Oot3dPicaDecodedDrawState* mNextDrawDecodedState = nullptr;
+    const Sm3dlPicaDecodedDrawState* mNextDrawDecodedState = nullptr;
     bool mNextDisplayTransferSilent = false;
     std::optional<uint32_t> mHoldFillGuestStart;
-    std::optional<Oot3dPicaMemoryFillSubmission> mHeldColorFill;
+    std::optional<Sm3dlPicaMemoryFillSubmission> mHeldColorFill;
     bool mRuntimeProfilingEnabled = false;
     bool mLeanCapture = false;
     CaptureCounters mCounters;
@@ -920,7 +920,7 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
         mTextureSnapshotL1{};
     std::array<GeometrySnapshotCacheMap::value_type*, kSnapshotL1Slots>
         mGeometrySnapshotL1{};
-    Oot3dPicaSubmissionRuntimeProfile mRuntimeProfile;
+    Sm3dlPicaSubmissionRuntimeProfile mRuntimeProfile;
     uint64_t mNextGeometryContentVersion = 1;
     uint64_t mGeometrySnapshotSequence = 0;
     uint64_t mNextSubmissionId = 1;
@@ -949,9 +949,9 @@ class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
     uint32_t mCommandListBatchDepth = 0U;
     PendingRenderTargetStamp mPendingColorStamp{};
     PendingRenderTargetStamp mPendingDepthStamp{};
-    Oot3dPicaDecodedDrawState mCachedDecodedState{};
+    Sm3dlPicaDecodedDrawState mCachedDecodedState{};
     std::array<uint64_t, 8> mCachedDecodedPageIds{};
     bool mCachedDecodedStateValid = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

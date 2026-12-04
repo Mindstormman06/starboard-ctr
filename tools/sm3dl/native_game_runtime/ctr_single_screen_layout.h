@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 inline constexpr float kCtrLowerScreenWidth = 320.0F;
 inline constexpr float kCtrLowerScreenHeight = 240.0F;
@@ -199,7 +199,7 @@ struct CtrSingleScreenSceneLayout {
 // The placement of the scene's item box (the rule named reserve_item), if the
 // scene has one: the stored item's 3D model is placed with it.
 [[nodiscard]] const CtrSingleScreenPlacement* CtrSingleScreenReserveItemPlacement(CtrSingleScreenScene scene) noexcept;
-// Off by default (TRIAEVUM_FADE_CAPTURE=1, config/fade_capture): a frame copy
+// Off by default (SM3DL_FADE_CAPTURE=1, config/fade_capture): a frame copy
 // is placed over the upper picture (lower x -80 at upper x 0, stretched with
 // 16:9) and a full-screen layer after it over the whole upper picture, in any
 // scene, so such a fade shows what the screen showed (the file rows). Raw
@@ -362,4 +362,4 @@ struct CtrButtonHint {
 // and Luigi (the button exists once Luigi is unlocked).
 [[nodiscard]] CtrScreenPoint CtrMapCharacterButtonTouchPoint() noexcept;
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

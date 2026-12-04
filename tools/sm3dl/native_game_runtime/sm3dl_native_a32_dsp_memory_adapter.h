@@ -1,14 +1,14 @@
 #pragma once
 
-#include "oot3d_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_dsp_hle.h"
 
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeA32ProcessImageManifest;
 
 std::vector<NativeA32DspPhysicalRegion>
 BuildNativeA32DspPhysicalRegions(const NativeA32ProcessImageManifest &manifest);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

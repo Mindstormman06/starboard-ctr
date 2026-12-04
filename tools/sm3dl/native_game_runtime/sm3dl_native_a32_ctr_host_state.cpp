@@ -1,11 +1,11 @@
 // CTR host services: savestate capture and restore of the host service state.
-#include "oot3d_native_a32_ctr_host_internal.h"
-#include "oot3d_native_a32_ctr_system_archives.h"
-#include "oot3d_native_a32_ctr_save_safety.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_system_archives.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
 
 #include <set>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -133,7 +133,7 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
             if (object.SaveJournalWriter != 0U) encodedObject["save_journal_writer"] = object.SaveJournalWriter;
         }
         // Só objetos criados pelo guest de outro título têm estes campos; o
-        // estado do OoT3D continua com as mesmas chaves.
+        // estado do SM3DL continua com as mesmas chaves.
         if (object.MaximumCount != 0) {
             encodedObject["maximum_count"] = object.MaximumCount;
         }
@@ -228,7 +228,7 @@ nlohmann::json NativeA32CtrHostServices::CaptureState() const {
     }
 
     return {
-        {"format", "oot3d_native_a32_ctr_host_state_v1"},
+        {"format", "sm3dl_native_a32_ctr_host_state_v1"},
         {"kernel_objects", std::move(encodedObjects)},
         {"handles", std::move(handles)},
         {"arbiter_waiters", std::move(arbiterWaiters)},
@@ -336,7 +336,7 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
                                             std::string* error) {
     try {
         if (!state.is_object() || state.value("format", std::string{}) !=
-                                      "oot3d_native_a32_ctr_host_state_v1") {
+                                      "sm3dl_native_a32_ctr_host_state_v1") {
             if (error != nullptr) {
                 *error = "native CTR host state format is invalid";
             }
@@ -631,11 +631,11 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
             state.at("fallback_reason").get<uint32_t>();
         if (fallbackReason >
             static_cast<uint32_t>(
-                oot3d::recomp::a32::FallbackReason::MissingBlock)) {
+                sm3dl::recomp::a32::FallbackReason::MissingBlock)) {
             throw std::runtime_error("fallback reason is invalid");
         }
         staged.mFallbackReason =
-            static_cast<oot3d::recomp::a32::FallbackReason>(fallbackReason);
+            static_cast<sm3dl::recomp::a32::FallbackReason>(fallbackReason);
         staged.mFallbackRawOperation =
             state.at("fallback_raw_operation").get<uint32_t>();
         staged.mLinearHeapCursor =
@@ -877,4 +877,4 @@ bool NativeA32CtrHostServices::RestoreState(const nlohmann::json& state,
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

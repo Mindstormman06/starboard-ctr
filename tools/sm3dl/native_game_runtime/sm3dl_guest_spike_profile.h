@@ -8,7 +8,7 @@
 // (guest_ms 20-26 contra 8-11 de média). spikes.txt diz QUANDO; este perfil
 // diz QUAL código do jogo pesou naqueles quadros.
 //
-// Em cima do GuestBlockProfiler (oot3d_native_guest_profile.h, modo "todos
+// Em cima do GuestBlockProfiler (sm3dl_native_guest_profile.h, modo "todos
 // os blocos", relógio cntpct_el0): cada intervalo atribuído a um bloco
 // também entra no acumulador do quadro (Add, caminho quente: um uint32 por
 // bloco do texto e uma lista de blocos tocados, ambos alocados uma vez). No
@@ -32,7 +32,7 @@
 // limite em ms (padrão 14) e corte de carregamento em ms (padrão 50; quadros
 // acima dele vão para o log com load=1 mas não para o resumo).
 //
-// Lógica pura (sem arquivo, sem relógio): oot3d_guest_spike_profile_tests.cpp.
+// Lógica pura (sem arquivo, sem relógio): sm3dl_guest_spike_profile_tests.cpp.
 
 #include <algorithm>
 #include <array>
@@ -46,7 +46,7 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 inline constexpr uint32_t kGuestSpikeMaxTop = 16U;
 
@@ -249,7 +249,7 @@ public:
     char line[320];
     std::snprintf(
         line, sizeof(line),
-        "# triaevum guest_spikes v1\n"
+        "# sm3dl guest_spikes v1\n"
         "# limite_ms=%.2f corte_carregamento_ms=%.2f quadros=%" PRIu64
         " picos=%" PRIu64 " picos_carregamento=%" PRIu64 "\n"
         "# guest_ms_medio=%.3f guest_ms_medio_pico=%.3f anel_descartados=%" PRIu64
@@ -392,4 +392,4 @@ private:
   GuestSpikeTotals mTotals{};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

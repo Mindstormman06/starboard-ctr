@@ -88,7 +88,7 @@ def require_coverage(catalog, recipes, *, root=ROOT):
 
 def build_overlay(package, output):
     catalog = load_catalog(package)
-    recipes = load_json_object(package / "recipes/oot3d.json")
+    recipes = load_json_object(package / "recipes/sm3dl.json")
     for recipe in recipes["recipes"]:
         validate_title(package, recipe, catalog=catalog)
     catalog, recipes, files = bind(catalog, recipes)
@@ -100,7 +100,7 @@ def build_overlay(package, output):
         shutil.copyfile(item["source"], target)
         item["source"] = str(target.resolve())
     for path, data, role in (
-        ("recipes/oot3d.json", recipes, "revision_recipe"),
+        ("recipes/sm3dl.json", recipes, "revision_recipe"),
         (CATALOG, catalog, "precompiled_catalog"),
     ):
         atomic_write_json(output / path, data)

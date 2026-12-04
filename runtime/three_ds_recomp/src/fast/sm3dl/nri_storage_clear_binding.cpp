@@ -1,10 +1,10 @@
-#include "fast/oot3d/nri_storage_clear_binding.h"
+#include "fast/sm3dl/nri_storage_clear_binding.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 
 #include <NRI.h>
@@ -12,7 +12,7 @@
 
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kMaxStorageClearBindings = 128U;
@@ -23,7 +23,7 @@ struct NriStorageClearBinding::Impl {
     NriInteropContext* Interop = nullptr;
     std::string Reason =
         "NRI storage-clear binding is not initialized";
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* Layout = nullptr;
     nri::DescriptorPool* Pool = nullptr;
@@ -49,7 +49,7 @@ bool NriStorageClearBinding::Initialize(
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     mImpl->Reason = "NRI storage-clear binding was not compiled";
     return false;
 #else
@@ -101,7 +101,7 @@ bool NriStorageClearBinding::Initialize(
 
 bool NriStorageClearBinding::ClearUint32(
     uint32_t frameIndex, VkImage image, uint32_t value) {
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameIndex;
     (void)image;
     (void)value;
@@ -149,7 +149,7 @@ bool NriStorageClearBinding::ClearUint32(
 }
 
 void NriStorageClearBinding::Shutdown() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->Pool != nullptr)
             mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
@@ -163,7 +163,7 @@ void NriStorageClearBinding::Shutdown() {
 }
 
 bool NriStorageClearBinding::Available() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Reason.empty() && mImpl->Interop != nullptr &&
            mImpl->Core != nullptr && mImpl->Layout != nullptr &&
            mImpl->Pool != nullptr &&
@@ -178,6 +178,6 @@ NriStorageClearBinding::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

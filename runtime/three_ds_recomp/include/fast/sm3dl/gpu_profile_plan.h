@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class GpuProfileScope : uint8_t {
     Frame = 0,
@@ -58,4 +58,4 @@ class GpuProfileFramePlan {
     std::array<bool, kGpuProfileScopeCount> mWritten{};
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

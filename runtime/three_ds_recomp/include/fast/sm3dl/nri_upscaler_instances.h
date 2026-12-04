@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include <algorithm>
 #include <cstddef>
 #include <tuple>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Live instances of one temporal upscaler, one per output contract: a native
 // boundary composed at its scene target's extent and the presentation at the
@@ -111,5 +111,5 @@ class UpscalerInstances {
     Handle mLastDispatched = nullptr;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

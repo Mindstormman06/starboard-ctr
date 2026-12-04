@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // An upscaler changes the extent, so it cannot resolve the scene before native
 // UI the way TAA and SMAA do. When the display also carries its scene before
@@ -41,4 +41,4 @@ static_assert(sizeof(NativeUiOverlayConstants) == 32);
 // (sampled); 3 RGBA16F composed colour (storage); 4 sampler.
 [[nodiscard]] std::string BuildNativeUiOverlayShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

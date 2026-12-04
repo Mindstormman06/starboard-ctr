@@ -3,7 +3,7 @@
 #include <array>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct CameraMotionSample {
     std::array<float, 2> MotionUv{};
@@ -19,4 +19,4 @@ struct CameraMotionSample {
 
 [[nodiscard]] std::string BuildCameraMotionComputeShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

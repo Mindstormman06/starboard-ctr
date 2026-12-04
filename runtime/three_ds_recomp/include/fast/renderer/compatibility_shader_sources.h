@@ -4,11 +4,11 @@
 #include <sstream>
 #include <string>
 namespace Fast::Renderer {
-inline bool IsOot3dPicaTexture2Shader(int16_t shaderId) {
+inline bool IsSm3dlPicaTexture2Shader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_TEXTURE2_MULT_ADD;
 }
 
-inline bool IsOot3dShadow2dShader(int16_t shaderId) {
+inline bool IsSm3dlShadow2dShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_TEXTURE_ENV_SHADOW2D;
 }
 
@@ -23,12 +23,12 @@ inline bool IsPicaTextureEnvPostMultiplyShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_TEXTURE_ENV_POST_MULTIPLY;
 }
 
-inline bool IsOot3dPicaFogShader(int16_t shaderId) {
+inline bool IsSm3dlPicaFogShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_FOG || IsPicaTextureEnvShader(shaderId);
 }
 
-inline bool IsOot3dPicaAlphaTestShader(int16_t shaderId) {
-    return shaderId == SHADER_ID_PICA_ALPHA_TEST || IsOot3dPicaFogShader(shaderId);
+inline bool IsSm3dlPicaAlphaTestShader(int16_t shaderId) {
+    return shaderId == SHADER_ID_PICA_ALPHA_TEST || IsSm3dlPicaFogShader(shaderId);
 }
 
 inline std::string ShaderInputName(uint32_t item) {
@@ -144,7 +144,7 @@ inline std::string BuildCompatibilityVertexShader(const CCFeatures& features) {
         source << "layout(location = 2) in vec2 aTexCoord1;\n"
                   "layout(location = 1) out vec2 vTexCoord1;\n";
     }
-    if (IsOot3dPicaTexture2Shader(features.shader_id)) {
+    if (IsSm3dlPicaTexture2Shader(features.shader_id)) {
         source << "layout(location = 3) in vec2 aTexCoord2;\n"
                   "layout(location = 2) out vec2 vTexCoord2;\n";
     }
@@ -162,7 +162,7 @@ inline std::string BuildCompatibilityVertexShader(const CCFeatures& features) {
                << "layout(location = " << (5 + input) << ") out vec"
                << (features.opt_alpha ? 4 : 3) << " vInput" << (input + 1) << ";\n";
     }
-    if (IsOot3dShadow2dShader(features.shader_id)) {
+    if (IsSm3dlShadow2dShader(features.shader_id)) {
         source << "layout(location = 14) in vec3 aShadowCoordinate;\n"
                   "layout(location = 13) out vec3 vShadowCoordinate;\n";
     }
@@ -174,7 +174,7 @@ inline std::string BuildCompatibilityVertexShader(const CCFeatures& features) {
     if (features.usedTextures[1]) {
         source << "    vTexCoord1 = aTexCoord1;\n";
     }
-    if (IsOot3dPicaTexture2Shader(features.shader_id)) {
+    if (IsSm3dlPicaTexture2Shader(features.shader_id)) {
         source << "    vTexCoord2 = aTexCoord2;\n";
     }
     if (features.opt_fog) {
@@ -186,7 +186,7 @@ inline std::string BuildCompatibilityVertexShader(const CCFeatures& features) {
     for (uint32_t input = 0; input < features.numInputs; ++input) {
         source << "    vInput" << (input + 1) << " = aInput" << (input + 1) << ";\n";
     }
-    if (IsOot3dShadow2dShader(features.shader_id)) {
+    if (IsSm3dlShadow2dShader(features.shader_id)) {
         source << "    vShadowCoordinate = aShadowCoordinate;\n";
     }
     source << "}\n";
@@ -197,11 +197,11 @@ inline std::string BuildCompatibilityFragmentShader(const CCFeatures& features, 
     const bool picaTextureEnv = IsPicaTextureEnvShader(features.shader_id);
     const bool picaPostMultiply =
         IsPicaTextureEnvPostMultiplyShader(features.shader_id);
-    const bool picaTexture2 = IsOot3dPicaTexture2Shader(features.shader_id);
-    const bool picaShadow2d = IsOot3dShadow2dShader(features.shader_id);
-    const bool picaFog = features.opt_fog && IsOot3dPicaFogShader(features.shader_id);
+    const bool picaTexture2 = IsSm3dlPicaTexture2Shader(features.shader_id);
+    const bool picaShadow2d = IsSm3dlShadow2dShader(features.shader_id);
+    const bool picaFog = features.opt_fog && IsSm3dlPicaFogShader(features.shader_id);
     const bool picaAlphaTest =
-        features.opt_alpha_threshold && IsOot3dPicaAlphaTestShader(features.shader_id);
+        features.opt_alpha_threshold && IsSm3dlPicaAlphaTestShader(features.shader_id);
 
     std::ostringstream source;
     source << "#version 450\n";
@@ -218,7 +218,7 @@ inline std::string BuildCompatibilityFragmentShader(const CCFeatures& features, 
                   "layout(location = 2) in vec2 vTexCoord2;\n";
     }
     if (picaShadow2d) {
-        source << "layout(set = 0, binding = 3) uniform usampler2D uOot3dShadow2d;\n";
+        source << "layout(set = 0, binding = 3) uniform usampler2D uSm3dlShadow2d;\n";
     }
     if (features.opt_fog) {
         source << "layout(location = 3) in vec4 vFog;\n";
@@ -230,7 +230,7 @@ inline std::string BuildCompatibilityFragmentShader(const CCFeatures& features, 
         source << "layout(location = " << (5 + input) << ") in vec"
                << (features.opt_alpha ? 4 : 3) << " vInput" << (input + 1) << ";\n";
     }
-    if (IsOot3dShadow2dShader(features.shader_id)) {
+    if (IsSm3dlShadow2dShader(features.shader_id)) {
         source << "layout(location = 13) in vec3 vShadowCoordinate;\n";
     }
     source << R"glsl(
@@ -295,42 +295,42 @@ float samplePicaFogFactor() {
     if (picaShadow2d) {
         source << R"glsl(
 
-float compareOot3dShadow2d(uint pixel, uint z) {
+float compareSm3dlShadow2d(uint pixel, uint z) {
     uint depth24 = pixel >> 8u;
     uint alpha8 = pixel & 0xFFu;
     return depth24 <= z ? 0.0 : float(alpha8) * (1.0 / 255.0);
 }
 
-float sampleOot3dShadow2dTap(ivec2 uv, uint z) {
-    ivec2 size = textureSize(uOot3dShadow2d, 0);
+float sampleSm3dlShadow2dTap(ivec2 uv, uint z) {
+    ivec2 size = textureSize(uSm3dlShadow2d, 0);
     if (any(lessThan(uv, ivec2(0))) || any(greaterThanEqual(uv, size))) {
         return 1.0;
     }
-    return compareOot3dShadow2d(texelFetch(uOot3dShadow2d, uv, 0).x, z);
+    return compareSm3dlShadow2d(texelFetch(uSm3dlShadow2d, uv, 0).x, z);
 }
 
-float mixOot3dShadow2d(vec4 samples, vec2 factor) {
+float mixSm3dlShadow2d(vec4 samples, vec2 factor) {
     vec2 vertical = mix(samples.xy, samples.zw, factor.yy);
     return mix(vertical.x, vertical.y, factor.x);
 }
 
-vec3 sampleOot3dShadow2d(vec2 uv, float w) {
+vec3 sampleSm3dlShadow2d(vec2 uv, float w) {
     if (draw.shadowOrthographic == 0) {
         uv /= w;
     }
     uint z = uint(max(0, int(min(abs(w), 1.0) * 16777215.0) -
                           draw.shadowTextureBias));
-    ivec2 size = textureSize(uOot3dShadow2d, 0);
+    ivec2 size = textureSize(uSm3dlShadow2d, 0);
     vec2 coordinate = vec2(size) * uv - vec2(0.5);
     vec2 coordinateFloor = floor(coordinate);
     vec2 factor = coordinate - coordinateFloor;
     ivec2 base = ivec2(coordinateFloor);
     vec4 samples = vec4(
-        sampleOot3dShadow2dTap(base, z),
-        sampleOot3dShadow2dTap(base + ivec2(1, 0), z),
-        sampleOot3dShadow2dTap(base + ivec2(0, 1), z),
-        sampleOot3dShadow2dTap(base + ivec2(1, 1), z));
-    float value = mixOot3dShadow2d(samples, factor);
+        sampleSm3dlShadow2dTap(base, z),
+        sampleSm3dlShadow2dTap(base + ivec2(1, 0), z),
+        sampleSm3dlShadow2dTap(base + ivec2(0, 1), z),
+        sampleSm3dlShadow2dTap(base + ivec2(1, 1), z));
+    float value = mixSm3dlShadow2d(samples, factor);
     if (draw.shadowInvert != 0) {
         value = 1.0 - value;
     }
@@ -354,11 +354,11 @@ void main() {
         if (input == 0 && picaShadow2d) {
             if (features.opt_alpha) {
                 source << "    vec4 shadowedInput1 = vec4(vInput1.rgb * "
-                          "sampleOot3dShadow2d(vShadowCoordinate.xy, vShadowCoordinate.z), "
+                          "sampleSm3dlShadow2d(vShadowCoordinate.xy, vShadowCoordinate.z), "
                           "vInput1.a);\n";
             } else {
                 source << "    vec3 shadowedInput1 = vInput1 * "
-                          "sampleOot3dShadow2d(vShadowCoordinate.xy, vShadowCoordinate.z);\n";
+                          "sampleSm3dlShadow2d(vShadowCoordinate.xy, vShadowCoordinate.z);\n";
             }
             source << "    vec" << (features.opt_alpha ? 4 : 3)
                    << " input1 = picaByteRound(shadowedInput1);\n";

@@ -1,9 +1,9 @@
-#include "oot3d_native_direct_aot.h"
+#include "sm3dl_native_direct_aot.h"
 
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_a32_memory.h"
 #include "recomp/a32_runtime.h"
-#include "triaevum_title_whole_aot_abi.h"
-#include "triaevum_title_plugin_loader.h"
+#include "sm3dl_title_whole_aot_abi.h"
+#include "sm3dl_title_plugin_loader.h"
 #include <stdexcept>
 #if defined(_WIN32)
 #include <windows.h>
@@ -17,10 +17,10 @@
 #include <exception>
 #include <span>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
-namespace a32 = oot3d::recomp::a32;
+namespace a32 = sm3dl::recomp::a32;
 
 #if defined(_WIN32) || defined(__linux__)
 std::filesystem::path SelectedPlugin;
@@ -36,7 +36,7 @@ HMODULE TitleModule() noexcept {
         wchar_t executable[32768];
         const DWORD length = GetModuleFileNameW(nullptr, executable, 32768);
         if (length == 0 || length == 32768) return nullptr;
-        path = std::filesystem::path(executable).parent_path() / L"triaevum_title_aot.dll";
+        path = std::filesystem::path(executable).parent_path() / L"sm3dl_title_aot.dll";
       }
       return LoadLibraryExW(path.c_str(), nullptr,
           LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
@@ -55,7 +55,7 @@ void* TitleModule() noexcept {
       auto path = SelectedPlugin;
       if (path.empty()) {
         path = std::filesystem::read_symlink("/proc/self/exe").parent_path() /
-               "triaevum_title_aot.so";
+               "sm3dl_title_aot.so";
       }
       return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     } catch (...) {
@@ -80,26 +80,26 @@ const Result* QueryTitle(const char* name, uint32_t abi) noexcept {
 }
 #endif
 
-const Oot3dWholeAotProgramV2 *WholeAotProgram() noexcept {
-  static const Oot3dWholeAotProgramV2 *program = []() noexcept {
-    const Oot3dWholeAotProgramV2 *candidate =
+const Sm3dlWholeAotProgramV2 *WholeAotProgram() noexcept {
+  static const Sm3dlWholeAotProgramV2 *program = []() noexcept {
+    const Sm3dlWholeAotProgramV2 *candidate =
 #if defined(_WIN32) || defined(__linux__)
-        QueryTitle<Oot3dWholeAotProgramV2>("triaevum_title_whole_aot_query", kOot3dWholeAotPluginAbiV2);
+        QueryTitle<Sm3dlWholeAotProgramV2>("sm3dl_title_whole_aot_query", kSm3dlWholeAotPluginAbiV2);
 #else
-        triaevum_title_whole_aot_query(kOot3dWholeAotPluginAbiV2);
+        sm3dl_title_whole_aot_query(kSm3dlWholeAotPluginAbiV2);
 #endif
     if (candidate == nullptr ||
-        candidate->AbiVersion != kOot3dWholeAotPluginAbiV2 ||
-        candidate->StructSize < sizeof(Oot3dWholeAotProgramV2) ||
+        candidate->AbiVersion != kSm3dlWholeAotPluginAbiV2 ||
+        candidate->StructSize < sizeof(Sm3dlWholeAotProgramV2) ||
         candidate->MemoryWriteObservationVersion != NativeA32Memory::WriteObservationAbiVersion() ||
         candidate->EntryPoints == nullptr || candidate->EntryPointCount == 0U ||
         candidate->Execute == nullptr || candidate->ExecutionActive == nullptr ||
         candidate->ObservableExit == nullptr) {
-      return static_cast<const Oot3dWholeAotProgramV2 *>(nullptr);
+      return static_cast<const Sm3dlWholeAotProgramV2 *>(nullptr);
     }
     for (size_t index = 1U; index < candidate->EntryPointCount; ++index) {
       if (candidate->EntryPoints[index - 1U] >= candidate->EntryPoints[index]) {
-        return static_cast<const Oot3dWholeAotProgramV2 *>(nullptr);
+        return static_cast<const Sm3dlWholeAotProgramV2 *>(nullptr);
       }
     }
     return candidate;
@@ -107,29 +107,29 @@ const Oot3dWholeAotProgramV2 *WholeAotProgram() noexcept {
   return program;
 }
 
-const Oot3dDirectAotProgramV1 *DirectAotProgram() noexcept {
-  static const Oot3dDirectAotProgramV1 *program = []() noexcept {
-    const Oot3dDirectAotProgramV1 *candidate =
+const Sm3dlDirectAotProgramV1 *DirectAotProgram() noexcept {
+  static const Sm3dlDirectAotProgramV1 *program = []() noexcept {
+    const Sm3dlDirectAotProgramV1 *candidate =
 #if defined(_WIN32) || defined(__linux__)
-        QueryTitle<Oot3dDirectAotProgramV1>("triaevum_title_aot_query", kOot3dDirectAotPluginAbiV1);
+        QueryTitle<Sm3dlDirectAotProgramV1>("sm3dl_title_aot_query", kSm3dlDirectAotPluginAbiV1);
 #else
-        triaevum_title_aot_query(kOot3dDirectAotPluginAbiV1);
+        sm3dl_title_aot_query(kSm3dlDirectAotPluginAbiV1);
 #endif
     if (candidate == nullptr ||
-        candidate->AbiVersion != kOot3dDirectAotPluginAbiV1 ||
-        candidate->StructSize < sizeof(Oot3dDirectAotProgramV1) ||
+        candidate->AbiVersion != kSm3dlDirectAotPluginAbiV1 ||
+        candidate->StructSize < sizeof(Sm3dlDirectAotProgramV1) ||
         candidate->DispatchPcs == nullptr ||
         candidate->DispatchFunctionIndices == nullptr ||
         candidate->DispatchCount == 0U || candidate->Functions == nullptr ||
         candidate->FunctionCount == 0U) {
-      return static_cast<const Oot3dDirectAotProgramV1 *>(nullptr);
+      return static_cast<const Sm3dlDirectAotProgramV1 *>(nullptr);
     }
     for (size_t index = 0U; index < candidate->DispatchCount; ++index) {
       if (candidate->DispatchFunctionIndices[index] >=
               candidate->FunctionCount ||
           (index != 0U && candidate->DispatchPcs[index - 1U] >=
                               candidate->DispatchPcs[index])) {
-        return static_cast<const Oot3dDirectAotProgramV1 *>(nullptr);
+        return static_cast<const Sm3dlDirectAotProgramV1 *>(nullptr);
       }
     }
     return candidate;
@@ -137,8 +137,8 @@ const Oot3dDirectAotProgramV1 *DirectAotProgram() noexcept {
   return program;
 }
 
-const Oot3dDirectAotFunctionV1 *
-FindDirectAotFunction(const Oot3dDirectAotProgramV1 &program,
+const Sm3dlDirectAotFunctionV1 *
+FindDirectAotFunction(const Sm3dlDirectAotProgramV1 &program,
                       uint32_t pc) noexcept {
   const uint32_t *begin = program.DispatchPcs;
   const uint32_t *end = begin + program.DispatchCount;
@@ -150,19 +150,19 @@ FindDirectAotFunction(const Oot3dDirectAotProgramV1 &program,
   return &program.Functions[program.DispatchFunctionIndices[index]];
 }
 
-void ExecuteDirectAotBlock(Oot3dWholeAotFlow *output, Oot3dWholeAotFrame *frame,
-                           Oot3dWholeAotContext *context, uint32_t pc,
+void ExecuteDirectAotBlock(Sm3dlWholeAotFlow *output, Sm3dlWholeAotFrame *frame,
+                           Sm3dlWholeAotContext *context, uint32_t pc,
                            const a32::PackedOp *operations,
                            uint32_t operationCount) {
   if (output == nullptr || frame == nullptr || context == nullptr ||
       operations == nullptr || operationCount == 0U) {
     if (output != nullptr) {
-      *output = {Oot3dWholeAotFlowKind::Unsupported, pc, 0U};
+      *output = {Sm3dlWholeAotFlowKind::Unsupported, pc, 0U};
     }
     return;
   }
-  if (!Oot3dAotEnterBlock(*context, *frame, pc)) {
-    *output = Oot3dAotBlockLimit(*context, pc);
+  if (!Sm3dlAotEnterBlock(*context, *frame, pc)) {
+    *output = Sm3dlAotBlockLimit(*context, pc);
     return;
   }
 
@@ -172,31 +172,31 @@ void ExecuteDirectAotBlock(Oot3dWholeAotFlow *output, Oot3dWholeAotFrame *frame,
   switch (result.kind) {
   case a32::ExitKind::Fallthrough:
   case a32::ExitKind::Branch:
-    *output = Oot3dAotBranch(result.pc);
+    *output = Sm3dlAotBranch(result.pc);
     return;
   case a32::ExitKind::Svc:
-    *output = Oot3dAotSvc(*context, result.pc, result.detail);
+    *output = Sm3dlAotSvc(*context, result.pc, result.detail);
     return;
   case a32::ExitKind::MemoryFault:
-    *output = Oot3dAotMemoryFault(*context, result.pc, result.detail);
+    *output = Sm3dlAotMemoryFault(*context, result.pc, result.detail);
     return;
   case a32::ExitKind::BlockLimit:
-    *output = Oot3dAotBlockLimit(*context, result.pc);
+    *output = Sm3dlAotBlockLimit(*context, result.pc);
     return;
   case a32::ExitKind::Wait:
   case a32::ExitKind::MissingBlock:
   case a32::ExitKind::Fallback:
   case a32::ExitKind::Unsupported:
-    *output = {Oot3dWholeAotFlowKind::Unsupported, result.pc, result.detail};
+    *output = {Sm3dlWholeAotFlowKind::Unsupported, result.pc, result.detail};
     return;
   }
-  *output = {Oot3dWholeAotFlowKind::Unsupported, pc, 0U};
+  *output = {Sm3dlWholeAotFlowKind::Unsupported, pc, 0U};
 }
 
-bool DispatchDirectAot(const Oot3dDirectAotProgramV1 &program, uint32_t pc,
-                       Oot3dWholeAotFrame &frame, Oot3dWholeAotContext &context,
-                       Oot3dWholeAotFlow *output) {
-  const Oot3dDirectAotFunctionV1 *function = FindDirectAotFunction(program, pc);
+bool DispatchDirectAot(const Sm3dlDirectAotProgramV1 &program, uint32_t pc,
+                       Sm3dlWholeAotFrame &frame, Sm3dlWholeAotContext &context,
+                       Sm3dlWholeAotFlow *output) {
+  const Sm3dlDirectAotFunctionV1 *function = FindDirectAotFunction(program, pc);
   if (function == nullptr || *function == nullptr) {
     return false;
   }
@@ -217,58 +217,58 @@ void ConfigureTitlePlugin(const std::filesystem::path& path) {
 #endif
 }
 
-bool Oot3dWholeAotPluginV2Available() noexcept {
+bool Sm3dlWholeAotPluginV2Available() noexcept {
   return WholeAotProgram() != nullptr;
 }
 
-bool Oot3dWholeAotPluginObservesMemoryWrites() noexcept {
+bool Sm3dlWholeAotPluginObservesMemoryWrites() noexcept {
   const auto* program = WholeAotProgram();
   if (program == nullptr) return DirectAotProgram() != nullptr;
-  return program->StructSize >= sizeof(Oot3dWholeAotProgramV2) &&
+  return program->StructSize >= sizeof(Sm3dlWholeAotProgramV2) &&
          program->MemoryWriteObservationVersion == NativeA32Memory::WriteObservationAbiVersion();
 }
 
-bool Oot3dWholeAotPluginExecutionActive() noexcept {
-  const Oot3dWholeAotProgramV2 *program = WholeAotProgram();
+bool Sm3dlWholeAotPluginExecutionActive() noexcept {
+  const Sm3dlWholeAotProgramV2 *program = WholeAotProgram();
   return program != nullptr && program->ExecutionActive();
 }
 
-[[noreturn]] void Oot3dWholeAotPluginObservableExit(
+[[noreturn]] void Sm3dlWholeAotPluginObservableExit(
     uint32_t pc, const a32::GuestState &state) {
-  const Oot3dWholeAotProgramV2 *program = WholeAotProgram();
+  const Sm3dlWholeAotProgramV2 *program = WholeAotProgram();
   if (program != nullptr) {
     program->ObservableExit(pc, &state);
   }
   std::terminate();
 }
 
-std::span<const uint32_t> Oot3dWholeAotEntryPoints() noexcept {
-  if (const Oot3dWholeAotProgramV2 *program = WholeAotProgram();
+std::span<const uint32_t> Sm3dlWholeAotEntryPoints() noexcept {
+  if (const Sm3dlWholeAotProgramV2 *program = WholeAotProgram();
       program != nullptr) {
     return {program->EntryPoints, program->EntryPointCount};
   }
-  const Oot3dDirectAotProgramV1 *program = DirectAotProgram();
+  const Sm3dlDirectAotProgramV1 *program = DirectAotProgram();
   return program == nullptr ? std::span<const uint32_t>{}
                             : std::span<const uint32_t>(program->DispatchPcs,
                                                         program->DispatchCount);
 }
 
-bool ExecuteOot3dWholeAotFunction(
+bool ExecuteSm3dlWholeAotFunction(
     uint32_t pc, a32::GuestState &state, NativeA32Memory &memory,
-    a32::ExecutionResult *result, Oot3dWholeAotStats *stats,
-    Oot3dWholeAotExternalCall externalCall, uint32_t blockBudget,
+    a32::ExecutionResult *result, Sm3dlWholeAotStats *stats,
+    Sm3dlWholeAotExternalCall externalCall, uint32_t blockBudget,
     uint32_t *blocksConsumed, a32::BlockEntryCallback blockEntry,
     void *blockEntryUser, const uint32_t *blockEntryPcs,
-    size_t blockEntryPcCount, const Oot3dAotBlockEntryFilter *blockEntryFilter,
+    size_t blockEntryPcCount, const Sm3dlAotBlockEntryFilter *blockEntryFilter,
     bool skipFirstBlockEntry, uint32_t stopPc) {
-  if (const Oot3dWholeAotProgramV2 *program = WholeAotProgram();
+  if (const Sm3dlWholeAotProgramV2 *program = WholeAotProgram();
       program != nullptr) {
     return program->Execute(pc, state, memory, result, stats, externalCall,
                             blockBudget, blocksConsumed, blockEntry,
                             blockEntryUser, blockEntryPcs, blockEntryPcCount,
                             blockEntryFilter, skipFirstBlockEntry, stopPc);
   }
-  const Oot3dDirectAotProgramV1 *program = DirectAotProgram();
+  const Sm3dlDirectAotProgramV1 *program = DirectAotProgram();
   if (program == nullptr || result == nullptr || stats == nullptr ||
       blockBudget == 0U) {
     return false;
@@ -277,33 +277,33 @@ bool ExecuteOot3dWholeAotFunction(
     *blocksConsumed = 0U;
   }
 
-  Oot3dWholeAotFrame frame(state);
-  Oot3dWholeAotContext context{memory,           memory,
+  Sm3dlWholeAotFrame frame(state);
+  Sm3dlWholeAotContext context{memory,           memory,
                                *stats,           externalCall,
                                blockEntry,       blockEntryUser,
                                blockEntryPcs,    blockEntryPcCount,
                                blockEntryFilter, skipFirstBlockEntry,
                                blockBudget};
-  Oot3dWholeAotFlow flow{};
+  Sm3dlWholeAotFlow flow{};
   a32::GuestState observableExitState{};
   bool restoreObservableExitState = false;
   try {
-    Oot3dWholeAotExecutionScope executionScope;
+    Sm3dlWholeAotExecutionScope executionScope;
     if (!DispatchDirectAot(*program, pc, frame, context, &flow)) {
       return false;
     }
-    while ((flow.Kind == Oot3dWholeAotFlowKind::Returned ||
-            flow.Kind == Oot3dWholeAotFlowKind::Branch) &&
+    while ((flow.Kind == Sm3dlWholeAotFlowKind::Returned ||
+            flow.Kind == Sm3dlWholeAotFlowKind::Branch) &&
            flow.Pc != stopPc && context.BlocksRemaining != 0U) {
       if (!DispatchDirectAot(*program, flow.Pc, frame, context, &flow)) {
         break;
       }
       ++context.Stats.ResolvedIndirectCalls;
     }
-  } catch (const Oot3dWholeAotObservableExit &exit) {
+  } catch (const Sm3dlWholeAotObservableExit &exit) {
     restoreObservableExitState =
-        Oot3dWholeAotTakeObservableExitSnapshot(exit.Pc, &observableExitState);
-    flow = Oot3dAotBranch(exit.Pc);
+        Sm3dlWholeAotTakeObservableExitSnapshot(exit.Pc, &observableExitState);
+    flow = Sm3dlAotBranch(exit.Pc);
   }
   if (restoreObservableExitState) {
     state = observableExitState;
@@ -315,23 +315,23 @@ bool ExecuteOot3dWholeAotFunction(
         context.BlocksConsumed() != 0U ? context.BlocksConsumed() : 1U;
   }
   switch (flow.Kind) {
-  case Oot3dWholeAotFlowKind::Returned:
-  case Oot3dWholeAotFlowKind::Branch:
+  case Sm3dlWholeAotFlowKind::Returned:
+  case Sm3dlWholeAotFlowKind::Branch:
     *result = {a32::ExitKind::Branch, flow.Pc, a32::FallbackReason::None, 0U};
     return true;
-  case Oot3dWholeAotFlowKind::Svc:
+  case Sm3dlWholeAotFlowKind::Svc:
     *result = {a32::ExitKind::Svc, flow.Pc, a32::FallbackReason::None,
                flow.Detail};
     return true;
-  case Oot3dWholeAotFlowKind::BlockLimit:
+  case Sm3dlWholeAotFlowKind::BlockLimit:
     *result = {a32::ExitKind::BlockLimit, flow.Pc, a32::FallbackReason::None,
                context.BlocksConsumed()};
     return true;
-  case Oot3dWholeAotFlowKind::MemoryFault:
+  case Sm3dlWholeAotFlowKind::MemoryFault:
     *result = {a32::ExitKind::MemoryFault, flow.Pc, a32::FallbackReason::None,
                flow.Detail};
     return true;
-  case Oot3dWholeAotFlowKind::Unsupported:
+  case Sm3dlWholeAotFlowKind::Unsupported:
     ++stats->UnsupportedExits;
     *result = {a32::ExitKind::Unsupported, flow.Pc,
                a32::FallbackReason::Unsupported, flow.Detail};
@@ -340,4 +340,4 @@ bool ExecuteOot3dWholeAotFunction(
   return false;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

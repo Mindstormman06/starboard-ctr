@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
 
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassPlacementKey {
     uint64_t GeometryId = 0;
@@ -37,4 +37,4 @@ class GrassPlacementCache final {
                        GrassPlacementKeyHash> mEntries;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

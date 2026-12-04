@@ -1,6 +1,6 @@
-// Alocador com páginas de guarda (oot3d_switch_guard_alloc.h): leitura de
+// Alocador com páginas de guarda (sm3dl_switch_guard_alloc.h): leitura de
 // config/guard_alloc, posição do objeto na página e a quarentena FIFO.
-#include "oot3d_switch_guard_alloc.h"
+#include "sm3dl_switch_guard_alloc.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -8,11 +8,11 @@
 
 namespace {
 
-using namespace Oot3dNativeGame::GuardAlloc;
+using namespace Sm3dlNativeGame::GuardAlloc;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_switch_guard_alloc_tests: " << message << '\n';
+        std::cerr << "sm3dl_switch_guard_alloc_tests: " << message << '\n';
         std::exit(1);
     }
 }
@@ -137,6 +137,6 @@ int main() {
     TestLayout();
     TestQuarantine();
     TestCanary();
-    std::cout << "oot3d_switch_guard_alloc_tests: ok\n";
+    std::cout << "sm3dl_switch_guard_alloc_tests: ok\n";
     return 0;
 }

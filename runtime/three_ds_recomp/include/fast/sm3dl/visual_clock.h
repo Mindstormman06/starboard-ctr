@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <mutex>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct VisualClockState {
     double Seconds = 0.0;
@@ -31,4 +31,4 @@ class VisualClock final {
     bool mHasSequence = false;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

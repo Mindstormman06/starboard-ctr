@@ -13,7 +13,7 @@
 //     função traduzida roda então inteira, inalterada;
 //   - true: executou e deixou registradores, flags (com as mesmas máscaras de
 //     liveness do código gerado), VFP, FPSCR, memória, gerações de escrita,
-//     BlocksRemaining/BlocksConsumed e o Oot3dWholeAotFlow exatamente como a
+//     BlocksRemaining/BlocksConsumed e o Sm3dlWholeAotFlow exatamente como a
 //     versão traduzida deixaria.
 //
 // Substituições de bloco (Override_<BLOCO> com resumePc): chamadas pelo
@@ -27,25 +27,25 @@
 // C++ gerado; uma substituição só entra em guest_overrides.json depois de
 // passar sem nenhuma diferença.
 
-#include "oot3d_native_whole_aot_runtime.h"
-#include "oot3d_aot_architectural_state.h"
+#include "sm3dl_native_whole_aot_runtime.h"
+#include "sm3dl_aot_architectural_state.h"
 
 #include <cstddef>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Liga/desliga em tempo de execução (padrão: ligado). Desligado, o prólogo
 // gerado cai direto na tradução, o que permite A/B no console sem recompilar.
-extern bool gOot3dGuestOverridesEnabled;
+extern bool gSm3dlGuestOverridesEnabled;
 
-inline bool Oot3dGuestOverridesEnabled() noexcept {
-    return gOot3dGuestOverridesEnabled;
+inline bool Sm3dlGuestOverridesEnabled() noexcept {
+    return gSm3dlGuestOverridesEnabled;
 }
 
-void SetOot3dGuestOverridesEnabled(bool enabled) noexcept;
+void SetSm3dlGuestOverridesEnabled(bool enabled) noexcept;
 
-// Perfil guest (oot3d_native_guest_profile.cpp). Nos quadros medidos o
+// Perfil guest (sm3dl_native_guest_profile.cpp). Nos quadros medidos o
 // callback de entrada de bloco é o do perfil, chamado em todos os blocos, mas
 // ele só repassa ao callback original os PCs do filtro original. Sem este
 // registro as substituições viam "gancho em todos os blocos" e recusavam em
@@ -54,18 +54,18 @@ void SetOot3dGuestOverridesEnabled(bool enabled) noexcept;
 // substituição só recusa se o perfil repassaria algum PC do seu intervalo;
 // senão ela roda e marca no perfil a própria entrada (o tempo nativo fica no
 // bloco de entrada). Preenchido pelo perfil; vazio, nada muda.
-struct Oot3dGuestOverrideProfileHook {
+struct Sm3dlGuestOverrideProfileHook {
     // Callback que o perfil instala (GuestBlockProfiler::OnBlockEntry).
-    oot3d::recomp::a32::BlockEntryCallback Callback = nullptr;
+    sm3dl::recomp::a32::BlockEntryCallback Callback = nullptr;
     // O perfil repassaria ao callback original algum PC em [first, last]?
     bool (*Forwards)(const void* user, uint32_t first, uint32_t last) noexcept = nullptr;
     // Conta uma entrada em `pc` e passa a atribuir o tempo a ele.
     void (*Mark)(void* user, uint32_t pc) noexcept = nullptr;
 };
 
-extern Oot3dGuestOverrideProfileHook gOot3dGuestOverrideProfileHook;
+extern Sm3dlGuestOverrideProfileHook gSm3dlGuestOverrideProfileHook;
 
-struct Oot3dGuestOverrideInfo {
+struct Sm3dlGuestOverrideInfo {
     uint32_t Entry = 0;
     const char* Name = "";
     uint64_t Calls = 0;     // vezes em que a versão nativa executou
@@ -73,52 +73,52 @@ struct Oot3dGuestOverrideInfo {
 };
 
 // Tabela estática das substituições compiladas, com contadores.
-size_t Oot3dGuestOverrideCount() noexcept;
-const Oot3dGuestOverrideInfo* Oot3dGuestOverrideTable() noexcept;
+size_t Sm3dlGuestOverrideCount() noexcept;
+const Sm3dlGuestOverrideInfo* Sm3dlGuestOverrideTable() noexcept;
 
 namespace GuestOverrides {
 
-#define OOT3D_GUEST_OVERRIDE_DECLARE(entry)                                   \
-    bool Override_##entry(Oot3dWholeAotFrame& frame,                          \
-                          Oot3dWholeAotContext& context,                      \
-                          Oot3dAotArchitecturalState& state,                  \
-                          Oot3dWholeAotFlow& flow) noexcept;
+#define SM3DL_GUEST_OVERRIDE_DECLARE(entry)                                   \
+    bool Override_##entry(Sm3dlWholeAotFrame& frame,                          \
+                          Sm3dlWholeAotContext& context,                      \
+                          Sm3dlAotArchitecturalState& state,                  \
+                          Sm3dlWholeAotFlow& flow) noexcept;
 
-OOT3D_GUEST_OVERRIDE_DECLARE(00372070) // oot3d_translate_mtx3x4_local
-OOT3D_GUEST_OVERRIDE_DECLARE(002CDE90)
-OOT3D_GUEST_OVERRIDE_DECLARE(003094CC)
-OOT3D_GUEST_OVERRIDE_DECLARE(002F9430) // PauseRenderBuffer_SetVec2Range
-OOT3D_GUEST_OVERRIDE_DECLARE(0036E168) // Math_SmoothStepToF (nome do inventário)
-OOT3D_GUEST_OVERRIDE_DECLARE(003325F0) // Math3D_CylOutsideCylDist
-OOT3D_GUEST_OVERRIDE_DECLARE(00307C94) // PicaCommandWriter_UploadVertexFloatUniforms
-OOT3D_GUEST_OVERRIDE_DECLARE(003727F0) // Math_SinF
-OOT3D_GUEST_OVERRIDE_DECLARE(004A022C) // efeito de áudio: atraso de 4 canais
-OOT3D_GUEST_OVERRIDE_DECLARE(004A0338) // efeito de áudio: reverberação estéreo
-OOT3D_GUEST_OVERRIDE_DECLARE(00371738) // Runtime_Memcpy
-OOT3D_GUEST_OVERRIDE_DECLARE(0047AF24) // busca em 50 entradas
-OOT3D_GUEST_OVERRIDE_DECLARE(00307B50) // PicaTev_ConvertSource
-OOT3D_GUEST_OVERRIDE_DECLARE(00307DC8) // PicaCompare_ConvertFunction
-OOT3D_GUEST_OVERRIDE_DECLARE(002BBB14) // Math3D_CirSquareVsTriSquare
-OOT3D_GUEST_OVERRIDE_DECLARE(002DCEF4) // Mtx3x3_Multiply
+SM3DL_GUEST_OVERRIDE_DECLARE(00372070) // sm3dl_translate_mtx3x4_local
+SM3DL_GUEST_OVERRIDE_DECLARE(002CDE90)
+SM3DL_GUEST_OVERRIDE_DECLARE(003094CC)
+SM3DL_GUEST_OVERRIDE_DECLARE(002F9430) // PauseRenderBuffer_SetVec2Range
+SM3DL_GUEST_OVERRIDE_DECLARE(0036E168) // Math_SmoothStepToF (nome do inventário)
+SM3DL_GUEST_OVERRIDE_DECLARE(003325F0) // Math3D_CylOutsideCylDist
+SM3DL_GUEST_OVERRIDE_DECLARE(00307C94) // PicaCommandWriter_UploadVertexFloatUniforms
+SM3DL_GUEST_OVERRIDE_DECLARE(003727F0) // Math_SinF
+SM3DL_GUEST_OVERRIDE_DECLARE(004A022C) // efeito de áudio: atraso de 4 canais
+SM3DL_GUEST_OVERRIDE_DECLARE(004A0338) // efeito de áudio: reverberação estéreo
+SM3DL_GUEST_OVERRIDE_DECLARE(00371738) // Runtime_Memcpy
+SM3DL_GUEST_OVERRIDE_DECLARE(0047AF24) // busca em 50 entradas
+SM3DL_GUEST_OVERRIDE_DECLARE(00307B50) // PicaTev_ConvertSource
+SM3DL_GUEST_OVERRIDE_DECLARE(00307DC8) // PicaCompare_ConvertFunction
+SM3DL_GUEST_OVERRIDE_DECLARE(002BBB14) // Math3D_CirSquareVsTriSquare
+SM3DL_GUEST_OVERRIDE_DECLARE(002DCEF4) // Mtx3x3_Multiply
 
-#define OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(entry)                             \
-    bool Override_##entry(Oot3dWholeAotFrame& frame,                          \
-                          Oot3dWholeAotContext& context,                      \
-                          Oot3dAotArchitecturalState& state,                  \
-                          Oot3dWholeAotFlow& flow,                            \
+#define SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(entry)                             \
+    bool Override_##entry(Sm3dlWholeAotFrame& frame,                          \
+                          Sm3dlWholeAotContext& context,                      \
+                          Sm3dlAotArchitecturalState& state,                  \
+                          Sm3dlWholeAotFlow& flow,                            \
                           uint32_t& resumePc) noexcept;
 
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(00466E68) // MeshCommandPacket_Submit: cópia
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(003247B0) // BgCheck_LineTestImpl: zera marcas
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(002FA674) // CalculateGyroscopeAxisStatus: média
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(00308920) // NativeCurve_SampleFloat: busca
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(00308604) // CsabCurve_SampleRotation: busca
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(00303C78) // FUN_00303b24: cópia de 64 bytes
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(0046700C) // MeshCommandPacket_PatchBoneUniforms: cópia
-OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE(003563E0) // FUN_003562c0: percurso da lista
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(00466E68) // MeshCommandPacket_Submit: cópia
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(003247B0) // BgCheck_LineTestImpl: zera marcas
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(002FA674) // CalculateGyroscopeAxisStatus: média
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(00308920) // NativeCurve_SampleFloat: busca
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(00308604) // CsabCurve_SampleRotation: busca
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(00303C78) // FUN_00303b24: cópia de 64 bytes
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(0046700C) // MeshCommandPacket_PatchBoneUniforms: cópia
+SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE(003563E0) // FUN_003562c0: percurso da lista
 
-#undef OOT3D_GUEST_BLOCK_OVERRIDE_DECLARE
-#undef OOT3D_GUEST_OVERRIDE_DECLARE
+#undef SM3DL_GUEST_BLOCK_OVERRIDE_DECLARE
+#undef SM3DL_GUEST_OVERRIDE_DECLARE
 
 } // namespace GuestOverrides
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -6,7 +6,7 @@
 using namespace Fast::Renderer;
 int main() {
     const auto directory = std::filesystem::temp_directory_path() /
-        ("triaevum-shaderc-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("sm3dl-shaderc-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     if (!std::filesystem::create_directory(directory)) return 1;
     int result = 0;
     try {

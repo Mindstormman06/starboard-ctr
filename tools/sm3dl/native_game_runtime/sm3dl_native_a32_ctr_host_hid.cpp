@@ -1,11 +1,11 @@
 // CTR host services: the hid:USER session and the HID shared-memory samples.
-#include "oot3d_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // SendSyncRequest on a client session of hid:USER.
 NativeA32HostResult NativeA32CtrHostServices::HandleHidRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     if (event.Detail == kHidGetIpcHandlesRequest) {
@@ -413,4 +413,4 @@ NativeA32CtrHidUpdateResult NativeA32CtrHostServices::AdvanceHidToCurrentTick(
     return result;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

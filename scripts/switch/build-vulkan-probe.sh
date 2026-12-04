@@ -3,7 +3,7 @@ set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd -- "${script_dir}/../.." && pwd)
-build_dir=${OOT3D_SWITCH_VULKAN_PROBE_BUILD_DIR:-"${repo_root}/build-switch-vulkan-probe"}
+build_dir=${SM3DL_SWITCH_VULKAN_PROBE_BUILD_DIR:-"${repo_root}/build-switch-vulkan-probe"}
 
 if [[ $# -ne 1 ]]; then
     printf 'usage: %s /absolute/path/to/nxvk\n' "$0" >&2
@@ -20,8 +20,8 @@ nxvk_root=$(cd -- "${nxvk_root}" && pwd)
 if [[ -z ${DEVKITPRO:-} ]]; then
     if [[ -f /opt/devkitpro/cmake/Switch.cmake ]]; then
         export DEVKITPRO=/opt/devkitpro
-    elif [[ -f ${HOME}/.local/oot3dre-devkitpro-root/opt/devkitpro/cmake/Switch.cmake ]]; then
-        export DEVKITPRO=${HOME}/.local/oot3dre-devkitpro-root/opt/devkitpro
+    elif [[ -f ${HOME}/.local/sm3dl-devkitpro-root/opt/devkitpro/cmake/Switch.cmake ]]; then
+        export DEVKITPRO=${HOME}/.local/sm3dl-devkitpro-root/opt/devkitpro
     else
         printf 'DEVKITPRO is unset and Switch.cmake was not found.\n' >&2
         exit 2
@@ -34,14 +34,14 @@ export PATH="${DEVKITA64}/bin:${DEVKITPRO}/tools/bin:${PATH}"
 cmake -S "${repo_root}/ports/switch_vulkan_probe" -B "${build_dir}" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="${DEVKITPRO}/cmake/Switch.cmake" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DOOT3D_NXVK_ROOT="${nxvk_root}"
+    -DSM3DL_NXVK_ROOT="${nxvk_root}"
 
 cmake --build "${build_dir}" \
-    --target oot3d_switch_vulkan_probe_nro \
+    --target sm3dl_switch_vulkan_probe_nro \
     -j "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 
-nro=${build_dir}/oot3d_switch_vulkan_probe.nro
-elf=${build_dir}/oot3d_switch_vulkan_probe.elf
+nro=${build_dir}/sm3dl_switch_vulkan_probe.nro
+elf=${build_dir}/sm3dl_switch_vulkan_probe.elf
 if [[ ! -s ${nro} || ! -s ${elf} ]]; then
     printf 'Switch Vulkan probe outputs are missing.\n' >&2
     exit 1

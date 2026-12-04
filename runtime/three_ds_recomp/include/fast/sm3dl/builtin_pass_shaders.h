@@ -1,7 +1,7 @@
 #pragma once
 #include "fast/renderer/shaderc_compiler.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 struct BuiltinPassShader {
     const char* Name;
     Renderer::SpirvStage Stage;

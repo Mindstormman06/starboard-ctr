@@ -1,4 +1,4 @@
-#include "oot3d_native_game_bootstrap.h"
+#include "sm3dl_native_game_bootstrap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +12,7 @@
 #include "fast/Fast3dWindow.h"
 #include "ship/Context.h"
 
-#include "oot3d_native_frame_rate.h"
+#include "sm3dl_native_frame_rate.h"
 
 namespace {
 
@@ -46,15 +46,15 @@ nlohmann::json ReadJson(const std::filesystem::path& path) {
 
 } // namespace
 
-void PrintOot3dNativeGameUsage() {
-    std::cerr << "usage: oot3d_native_game [--launch-profile <profile.json>] "
+void PrintSm3dlNativeGameUsage() {
+    std::cerr << "usage: sm3dl_native_game [--launch-profile <profile.json>] "
                  "[overrides]\n"
-                 "       oot3d_native_game --a32-process-manifest <manifest.json> "
+                 "       sm3dl_native_game --a32-process-manifest <manifest.json> "
                  "--resource-root <directory> "
-                 "[--ui-profile <oot3d|topscreen>] "
+                 "[--ui-profile <sm3dl|topscreen>] "
                  "[--topscreen-texture-overrides <textures.o3tu>] "
                  "[--topscreen-config <topscreen_ui.json>] "
-                 "[--controls-config <oot3d_controls.json>] "
+                 "[--controls-config <sm3dl_controls.json>] "
                  "[--save-data <directory>] "
                  "[--output <summary.json>] [--screenshot "
                  "<capture.bmp>] "
@@ -91,13 +91,13 @@ void PrintOot3dNativeGameUsage() {
                  "[--enable-mass-aot|--disable-mass-aot] "
                  "[--disable-audio] "
                  "[--audio-pcm-dump <capture.wav>] "
-                 "[--load-state <checkpoint.oot3dsav> [--load-state-with-settings]] "
-                 "[--quick-state <checkpoint.oot3dsav>] "
-                 "[--save-state <checkpoint.oot3dsav> [--save-state-with-settings] "
+                 "[--load-state <checkpoint.sm3dlsav> [--load-state-with-settings]] "
+                 "[--quick-state <checkpoint.sm3dlsav>] "
+                 "[--save-state <checkpoint.sm3dlsav> [--save-state-with-settings] "
                  "--save-state-frame <frame>] "
-                 "[--convert-state <new.oot3dsav>] "
+                 "[--convert-state <new.sm3dlsav>] "
                  "[--renderer <nri|opengl>] "
-                 "[--config <oot3d_native_game.json>] "
+                 "[--config <sm3dl_native_game.json>] "
                  "[--frames <count>] [--benchmark-warmup-frames <count>] "
                  "[--throughput-benchmark] "
                  "[--max-seconds <seconds>] "
@@ -107,11 +107,11 @@ void PrintOot3dNativeGameUsage() {
                  "<pixels>] [--height <pixels>]\n";
 }
 
-bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& launch) {
-    // The window title: the Ocarina of Time 3D project of TriAevum (UTF-8).
-    launch.Host.ApplicationName = "TriAevum \xE2\x80\x94 Echoes of Time";
-    launch.Host.ApplicationId = "oot3d_native_game";
-    launch.Host.ConfigurationPath = "oot3d_native_game.json";
+bool ParseSm3dlNativeGameArgs(int argc, char** argv, Sm3dlNativeGameLaunch& launch) {
+    // The window title: the Ocarina of Time 3D project of Sm3dl (UTF-8).
+    launch.Host.ApplicationName = "Sm3dl \xE2\x80\x94 Echoes of Time";
+    launch.Host.ApplicationId = "sm3dl_native_game";
+    launch.Host.ConfigurationPath = "sm3dl_native_game.json";
     launch.Host.BackendId = 2;
     bool gameplayTimingExplicit = false;
     bool simulationRateExplicit = false;
@@ -127,7 +127,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
         } else if (arg == "--a32-process-manifest" && index + 1 < argc) {
             launch.A32ProcessManifestPath = argv[++index];
         } else if (arg == "--ui-profile" && index + 1 < argc) {
-            if (!Oot3dNativeGame::ParseOot3dUiProfile(
+            if (!Sm3dlNativeGame::ParseSm3dlUiProfile(
                     argv[++index], &launch.UiProfile)) {
                 return false;
             }
@@ -157,10 +157,10 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
         } else if (arg == "--serial-presentation") {
             launch.ParallelPresentation = false;
         } else if (arg == "--gameplay-timing" && index + 1 < argc) {
-            if (!Oot3dNativeGame::ParseGameplayTimingMode(
+            if (!Sm3dlNativeGame::ParseGameplayTimingMode(
                     argv[++index], &launch.GameplayTiming)) {
                 throw std::runtime_error(
-                    "unknown OOT3D gameplay timing mode");
+                    "unknown SM3DL gameplay timing mode");
             }
             gameplayTimingExplicit = true;
         } else if (arg == "--simulation-rate" && index + 1 < argc) {
@@ -177,7 +177,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
                                 : ParseU32(value, "presentation rate");
             if (launch.PresentationRateHz != 0U &&
                 launch.PresentationRateHz <
-                    Oot3dNativeGame::kOot3dOriginalSimulationRateHz) {
+                    Sm3dlNativeGame::kSm3dlOriginalSimulationRateHz) {
                 throw std::runtime_error(
                     "presentation rates below the native 30 Hz simulation "
                     "clock are not supported yet");
@@ -284,7 +284,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
                 first + 1U, second == std::string::npos
                                 ? std::string::npos
                                 : second - first - 1U);
-            Oot3dNativeGameLaunch::ScriptedSavestateAction scripted;
+            Sm3dlNativeGameLaunch::ScriptedSavestateAction scripted;
             scripted.RunFrame =
                 ParseU32(value.substr(0, first).c_str(), "savestate action frame");
             scripted.Load = action == "load" || action == "load+settings";
@@ -362,8 +362,8 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
             "--scenario-auto-exit requires a structural scenario");
     }
 
-    Oot3dNativeGame::GameplayTimingMode configuredGameplayTiming =
-        Oot3dNativeGame::GameplayTimingMode::Native30Interpolated;
+    Sm3dlNativeGame::GameplayTimingMode configuredGameplayTiming =
+        Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated;
     bool configuredGameplayTimingAvailable = false;
     const std::filesystem::path runtimeConfigPath(
         launch.Host.ConfigurationPath);
@@ -373,7 +373,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
         if (timing != runtimeConfig.end()) {
             if (!timing->is_object() || !timing->contains("mode") ||
                 !timing->at("mode").is_string() ||
-                !Oot3dNativeGame::ParseGameplayTimingMode(
+                !Sm3dlNativeGame::ParseGameplayTimingMode(
                     timing->at("mode").get_ref<const std::string&>(),
                     &configuredGameplayTiming)) {
                 throw std::runtime_error(
@@ -387,17 +387,17 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
     }
 
     if (simulationRateExplicit) {
-        Oot3dNativeGame::GameplayTimingMode legacyMode{};
+        Sm3dlNativeGame::GameplayTimingMode legacyMode{};
         if (launch.SimulationRateHz ==
-            Oot3dNativeGame::kOot3dOriginalSimulationRateHz) {
+            Sm3dlNativeGame::kSm3dlOriginalSimulationRateHz) {
             legacyMode = disableVisualInterpolationExplicit
-                             ? Oot3dNativeGame::GameplayTimingMode::
+                             ? Sm3dlNativeGame::GameplayTimingMode::
                                    Native30NoInterpolation
-                             : Oot3dNativeGame::GameplayTimingMode::
+                             : Sm3dlNativeGame::GameplayTimingMode::
                                    Native30Interpolated;
         } else if (launch.SimulationRateHz ==
-                   Oot3dNativeGame::kOot3dNativeTimeUnitsPerSecond) {
-            legacyMode = Oot3dNativeGame::GameplayTimingMode::Enhanced60;
+                   Sm3dlNativeGame::kSm3dlNativeTimeUnitsPerSecond) {
+            legacyMode = Sm3dlNativeGame::GameplayTimingMode::Enhanced60;
         } else {
             throw std::runtime_error(
                 "--simulation-rate supports only 30 or 60; use "
@@ -411,10 +411,10 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
         launch.GameplayTiming = legacyMode;
     } else if (disableVisualInterpolationExplicit &&
                launch.GameplayTiming ==
-                   Oot3dNativeGame::GameplayTimingMode::
+                   Sm3dlNativeGame::GameplayTimingMode::
                        Native30Interpolated) {
         launch.GameplayTiming =
-            Oot3dNativeGame::GameplayTimingMode::Native30NoInterpolation;
+            Sm3dlNativeGame::GameplayTimingMode::Native30NoInterpolation;
     }
 
     if (launch.Host.ThroughputBenchmark) {
@@ -429,7 +429,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
     }
 
     const auto timingContract =
-        Oot3dNativeGame::ResolveNativeFrameRateContract(
+        Sm3dlNativeGame::ResolveNativeFrameRateContract(
             launch.GameplayTiming, launch.PresentationRateHz);
     if (launch.Host.ThroughputBenchmark) {
         if (launch.Host.FixedDeltaSeconds > 0.0 &&
@@ -444,10 +444,10 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
     launch.SimulationRateHz = timingContract.SimulationRateHz;
     launch.DisableVisualInterpolation =
         launch.GameplayTiming !=
-        Oot3dNativeGame::GameplayTimingMode::Native30Interpolated;
+        Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated;
 
     if (!launch.TopScreenTextureOverridePackPath.empty()) {
-        if (launch.UiProfile != Oot3dNativeGame::Oot3dUiProfile::TopScreen) {
+        if (launch.UiProfile != Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
             throw std::runtime_error(
                 "--topscreen-texture-overrides requires --ui-profile "
                 "topscreen");
@@ -461,7 +461,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
     }
 
     if (!launch.TopScreenConfigPath.empty()) {
-        if (launch.UiProfile != Oot3dNativeGame::Oot3dUiProfile::TopScreen) {
+        if (launch.UiProfile != Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
             throw std::runtime_error(
                 "--topscreen-config requires --ui-profile topscreen");
         }
@@ -471,7 +471,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
                 launch.TopScreenConfigPath.string());
         }
         std::string configError;
-        if (!Oot3dNativeGame::LoadTopScreenUiConfig(
+        if (!Sm3dlNativeGame::LoadTopScreenUiConfig(
                 launch.TopScreenConfigPath, &launch.TopScreenConfig,
                 &configError)) {
             throw std::runtime_error(configError);
@@ -481,15 +481,15 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
     if (launch.ControlConfigPath.empty()) {
         std::filesystem::path runtimePath(launch.Host.ConfigurationPath);
         if (runtimePath.empty()) {
-            runtimePath = "oot3d_native_game.json";
+            runtimePath = "sm3dl_native_game.json";
         }
         runtimePath = std::filesystem::absolute(runtimePath).lexically_normal();
         launch.ControlConfigPath =
-            runtimePath.parent_path() / "oot3d_controls.json";
+            runtimePath.parent_path() / "sm3dl_controls.json";
     }
     if (std::filesystem::is_regular_file(launch.ControlConfigPath)) {
         std::string configError;
-        if (!Oot3dNativeGame::LoadNativeControlConfig(
+        if (!Sm3dlNativeGame::LoadNativeControlConfig(
                 launch.ControlConfigPath, &launch.ControlConfig,
                 &configError)) {
             throw std::runtime_error(configError);
@@ -499,7 +499,7 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
     if (launch.Host.Renderer == "opengl") {
         launch.Host.BackendId = Fast::WindowBackend::FAST3D_SDL_OPENGL;
     } else if (launch.Host.Renderer == "nri" || launch.Host.Renderer == "vulkan") {
-        launch.Host.BackendId = Fast::WindowBackend::FAST3D_SDL_OOT3D_VULKAN;
+        launch.Host.BackendId = Fast::WindowBackend::FAST3D_SDL_SM3DL_VULKAN;
     } else {
         return false;
     }

@@ -1,6 +1,6 @@
-#include "oot3d_native_pica_composition.h"
+#include "sm3dl_native_pica_composition.h"
 
-#include "oot3d_typed_gameplay_bridge.h"
+#include "sm3dl_typed_gameplay_bridge.h"
 #include "recomp/a32_runtime.h"
 
 #include <algorithm>
@@ -8,12 +8,12 @@
 #include <limits>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kPicaCommandListCursorAddress = 0x0054CC4CU;
 constexpr uint32_t kMeshPacketByteCountOffset = 0x10U;
-// Proven ABI: oot3d_typed_actor_lifecycle.cpp reads actor r0 at destroy
+// Proven ABI: sm3dl_typed_actor_lifecycle.cpp reads actor r0 at destroy
 // entry and actor r4 at the UpdateAll init-callback dispatch.
 constexpr uint32_t kTemporalActorDestroy = 0x002D644CU;
 constexpr uint32_t kTemporalActorInit = 0x004615D8U;
@@ -56,7 +56,7 @@ struct AtmosphereScopeDescriptor {
     std::span<const uint32_t> ReturnPcs;
 };
 
-constexpr std::array kObjectKankyoReturnPcs{kOot3dActorDrawCallbackReturn};
+constexpr std::array kObjectKankyoReturnPcs{kSm3dlActorDrawCallbackReturn};
 constexpr std::array kSceneRendererReturnPcs{
     0x002E2B8CU, 0x002E2BB8U, 0x0045D3E8U};
 constexpr std::array kGameplayFadeReturnPcs{0x002E2BD0U};
@@ -77,35 +77,35 @@ constexpr std::array kPrimitivePacketReturnPcs{
     0x003FB984U, 0x003FB998U, 0x004527BCU};
 
 constexpr std::array kAtmosphereScopes{
-    AtmosphereScopeDescriptor{kOot3dObjectKankyoDrawEntry,
+    AtmosphereScopeDescriptor{kSm3dlObjectKankyoDrawEntry,
                               kObjectKankyoReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dSceneRendererSubmitConfiguredModelPassEntry,
+        kSm3dlSceneRendererSubmitConfiguredModelPassEntry,
         kSceneRendererReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dEnvironmentRendererUpdateGameplayFadeLayersEntry,
+        kSm3dlEnvironmentRendererUpdateGameplayFadeLayersEntry,
         kGameplayFadeReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dEnvironmentRendererUpdateRandomizedOverlayEntry,
+        kSm3dlEnvironmentRendererUpdateRandomizedOverlayEntry,
         kRandomizedOverlayReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawRandomizedTextureStageModelsEntry,
+        kSm3dlGameplayDrawRandomizedTextureStageModelsEntry,
         kRandomizedModelsReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawPrecipitationEffectsEntry,
+        kSm3dlGameplayDrawPrecipitationEffectsEntry,
         kPrecipitationReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawCosineScaledOverlayEntry,
+        kSm3dlGameplayDrawCosineScaledOverlayEntry,
         kCosineOverlayReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawConfiguredProjectedOverlayEntry,
+        kSm3dlGameplayDrawConfiguredProjectedOverlayEntry,
         kProjectedOverlayReturnPcs},
     AtmosphereScopeDescriptor{
-        kOot3dEnvironmentRendererSubmitNormalizedColor4Entry,
+        kSm3dlEnvironmentRendererSubmitNormalizedColor4Entry,
         kNormalizedColorReturnPcs},
-    AtmosphereScopeDescriptor{kOot3dRendererCommandListExecuteEntry,
+    AtmosphereScopeDescriptor{kSm3dlndererCommandListExecuteEntry,
                               kGameplayAtmosphereQueueReturnPcs},
-    AtmosphereScopeDescriptor{kOot3dKankyoEffectPrimitiveDrawEntry,
+    AtmosphereScopeDescriptor{kSm3dlKankyoEffectPrimitiveDrawEntry,
                               kKankyoEffectPrimitiveReturnPcs},
 };
 
@@ -129,12 +129,12 @@ constexpr auto BuildCompositionHookPcs() {
         hooks[cursor++] = entry;
         hooks[cursor++] = returnPc;
     }
-    hooks[cursor++] = kOot3dCmbRendererSubmitDrawHandleEntry;
-    hooks[cursor++] = kOot3dMeshCommandPacketSubmitEntry;
-    hooks[cursor++] = kOot3dGameplayDrawEntry;
-    hooks[cursor++] = kOot3dModelQueueSubmitEntry;
-    hooks[cursor++] = kOot3dModelQueueSetSlotEntry;
-    hooks[cursor++] = kOot3dActorDrawEntry;
+    hooks[cursor++] = kSm3dlCmbRendererSubmitDrawHandleEntry;
+    hooks[cursor++] = kSm3dlMeshCommandPacketSubmitEntry;
+    hooks[cursor++] = kSm3dlGameplayDrawEntry;
+    hooks[cursor++] = kSm3dlModelQueueSubmitEntry;
+    hooks[cursor++] = kSm3dlModelQueueSetSlotEntry;
+    hooks[cursor++] = kSm3dlActorDrawEntry;
     hooks[cursor++] = kTemporalActorDestroy;
     hooks[cursor++] = kTemporalActorInit;
     for (const auto pc : kCmbReturnPcs) {
@@ -146,7 +146,7 @@ constexpr auto BuildCompositionHookPcs() {
             hooks[cursor++] = pc;
         }
     }
-    hooks[cursor++] = kOot3dPicaPrimitivePacketBuilderEntry;
+    hooks[cursor++] = kSm3dlPicaPrimitivePacketBuilderEntry;
     for (const auto pc : kPrimitivePacketReturnPcs) {
         hooks[cursor++] = pc;
     }
@@ -164,24 +164,24 @@ void SetError(std::string* error, std::string_view message) {
     }
 }
 
-Oot3dPicaCompositionAttribution AttributionForCmbPass(uint8_t pass) {
+Sm3dlPicaCompositionAttribution AttributionForCmbPass(uint8_t pass) {
     // CmbRenderer_SubmitDrawHandle stores this byte at renderer+0x15 and uses
     // it to split MSHS meshes at the native +0x0C boundary. Native control
     // flow submits pass 0 before pass 1 throughout the model-list owners.
     return {
-        pass == 0U ? Oot3dPicaCompositionLayer::OpaqueWorld
-                   : Oot3dPicaCompositionLayer::TransparentWorld,
-        Oot3dPicaCompositionProvenance::NativeCmbDrawPass,
-        kOot3dCmbRendererSubmitDrawHandleEntry,
+        pass == 0U ? Sm3dlPicaCompositionLayer::OpaqueWorld
+                   : Sm3dlPicaCompositionLayer::TransparentWorld,
+        Sm3dlPicaCompositionProvenance::NativeCmbDrawPass,
+        kSm3dlCmbRendererSubmitDrawHandleEntry,
         pass,
     };
 }
 
-Oot3dPicaCompositionAttribution AttributionForAtmosphere(
+Sm3dlPicaCompositionAttribution AttributionForAtmosphere(
     uint32_t sourcePc, uint32_t nativeValue) {
     return {
-        Oot3dPicaCompositionLayer::Atmosphere,
-        Oot3dPicaCompositionProvenance::NativeControlFlow,
+        Sm3dlPicaCompositionLayer::Atmosphere,
+        Sm3dlPicaCompositionProvenance::NativeControlFlow,
         sourcePc,
         nativeValue,
     };
@@ -199,17 +199,17 @@ bool Contains(std::span<const uint32_t> values, uint32_t value) {
 }
 
 uint32_t AtmosphereNativeValue(
-    uint32_t sourcePc, const oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory,
-    Oot3dNativePicaCompositionStats& stats) {
-    if (sourcePc == kOot3dObjectKankyoDrawEntry) {
+    uint32_t sourcePc, const sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory,
+    Sm3dlNativePicaCompositionStats& stats) {
+    if (sourcePc == kSm3dlObjectKankyoDrawEntry) {
         uint16_t selector = std::numeric_limits<uint16_t>::max();
         if (!memory.Read16(state.r[0] + 0x1CU, &selector)) {
             ++stats.AtmosphereSelectorReadFailures;
         }
         return selector;
     }
-    if (sourcePc == kOot3dSceneRendererSubmitConfiguredModelPassEntry) {
+    if (sourcePc == kSm3dlSceneRendererSubmitConfiguredModelPassEntry) {
         // The sky model selector. r3 is the sky blend, which the game steps
         // every few frames as the sky colour changes: a draw parameter, not an
         // identity. Keeping it here made the same sky a new draw at each step,
@@ -219,22 +219,22 @@ uint32_t AtmosphereNativeValue(
     return 0U;
 }
 
-bool SameAttribution(const Oot3dPicaCompositionAttribution& left,
-                     const Oot3dPicaCompositionAttribution& right) {
+bool SameAttribution(const Sm3dlPicaCompositionAttribution& left,
+                     const Sm3dlPicaCompositionAttribution& right) {
     return left == right;
 }
 
 } // namespace
 
-std::span<const uint32_t> Oot3dNativePicaCompositionHookPcs() noexcept {
+std::span<const uint32_t> Sm3dlNativePicaCompositionHookPcs() noexcept {
     return kCompositionHookPcs;
 }
 
-bool Oot3dNativePicaCompositionTracker::RecordPendingSpan(
-    Oot3dPicaCommandListCompositionSpan span) {
+bool Sm3dlNativePicaCompositionTracker::RecordPendingSpan(
+    Sm3dlPicaCommandListCompositionSpan span) {
     // Reject a crossing owner before erasing nested spans. Otherwise an invalid
     // UI range could destroy valid scene attribution even though it is rejected.
-    if (span.Attribution.Layer == Oot3dPicaCompositionLayer::Ui) {
+    if (span.Attribution.Layer == Sm3dlPicaCompositionLayer::Ui) {
         for (const auto& pending : mPendingSpans) {
             const bool overlaps = span.BeginAddress < pending.EndAddress &&
                                   pending.BeginAddress < span.EndAddress;
@@ -251,7 +251,7 @@ bool Oot3dNativePicaCompositionTracker::RecordPendingSpan(
                               it->BeginAddress < span.EndAddress;
         const bool adjacent = span.EndAddress == it->BeginAddress ||
                               it->EndAddress == span.BeginAddress;
-        if (span.Attribution.Layer == Oot3dPicaCompositionLayer::Ui &&
+        if (span.Attribution.Layer == Sm3dlPicaCompositionLayer::Ui &&
             span.BeginAddress <= it->BeginAddress && span.EndAddress >= it->EndAddress) {
             // A model inside a UI view is UI, not opaque world geometry.
             it = mPendingSpans.erase(it);
@@ -279,15 +279,15 @@ bool Oot3dNativePicaCompositionTracker::RecordPendingSpan(
     return true;
 }
 
-void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
-    uint32_t pc, const oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory) {
+void Sm3dlNativePicaCompositionTracker::ObserveBlockEntry(
+    uint32_t pc, const sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory) {
     mLighting.ObserveBlockEntry(pc, state, memory);
     if (pc == kTemporalActorDestroy || pc == kTemporalActorInit)
         mActorLifetimes.erase(pc == kTemporalActorDestroy ? state.r[0] : state.r[4]);
     // Actor_Draw(play, actor) invokes actor+140 and resumes at 002D6314.
     // Tag the producer's queue slots; rigid actor meshes are not static world.
-    if (pc == kOot3dActorDrawEntry) {
+    if (pc == kSm3dlActorDrawEntry) {
         uint16_t actorId = 0;
         uint64_t identity = 0;
         if (memory.Read16(state.r[1], &actorId))
@@ -299,15 +299,15 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             mActorLifetimes.emplace(state.r[1], mNextTemporalLifetime);
         }
         mActorDrawStack.push_back(identity);
-    } else if (pc == kOot3dActorDrawCallbackReturn && !mActorDrawStack.empty()) {
+    } else if (pc == kSm3dlActorDrawCallbackReturn && !mActorDrawStack.empty()) {
         mActorDrawStack.pop_back();
     }
-    if (pc == kOot3dGameplayDrawEntry) {
+    if (pc == kSm3dlGameplayDrawEntry) {
         mProjectedShadowRenderers.clear();
         mQueuedComposition.clear();
         mActorDrawStack.clear();
         mLighting.CaptureSceneLights(state.r[0], memory);
-    } else if (pc == kOot3dModelQueueSubmitEntry &&
+    } else if (pc == kSm3dlModelQueueSubmitEntry &&
                (state.r[14] == 0x001D04DCU || state.r[14] == 0x0033E684U ||
                 state.r[14] == 0x0033EA3CU)) {
         // Exact BL continuations in ActorShadow_SubmitFootModel,
@@ -329,7 +329,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             }
         }
     }
-    if (pc == kOot3dModelQueueSetSlotEntry) {
+    if (pc == kSm3dlModelQueueSetSlotEntry) {
         // 0031487C stores model r2 in the exact eight-byte queue slot r1.
         // Keep the producer's ownership on that slot, not on the model: the
         // same model may also be submitted by an unrelated world/UI owner.
@@ -338,7 +338,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         if ((mActiveAtmosphereScope || !mActorDrawStack.empty()) && !mActiveUiScope && state.r[2] != 0) {
             auto attribution = mActiveAtmosphereScope
                 ? AttributionForAtmosphere(mActiveAtmosphereScope->SourcePc, mActiveAtmosphereScope->NativeValue)
-                : Oot3dPicaCompositionAttribution{};
+                : Sm3dlPicaCompositionAttribution{};
             attribution.NativeActorGeometry = !mActorDrawStack.empty();
             attribution.NativeActorIdentity = mActorDrawStack.empty() ? 0 : mActorDrawStack.back();
             attribution.TemporalIdentity.Lifetime = ActorTemporalLifetime(attribution.NativeActorIdentity);
@@ -369,7 +369,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         if (scope.BeginAddressValid && memory.Read32(kPicaCommandListCursorAddress, &end) &&
             end > scope.BeginAddress && !(end & 7U) && !(scope.BeginAddress & 7U)) {
             if (RecordPendingSpan({scope.BeginAddress, end,
-                    {Oot3dPicaCompositionLayer::Ui, Oot3dPicaCompositionProvenance::NativeUiLifecycle,
+                    {Sm3dlPicaCompositionLayer::Ui, Sm3dlPicaCompositionProvenance::NativeUiLifecycle,
                      scope.SourcePc, 0U}})) ++mStats.UiCommandSpans;
         }
         ++mStats.UiScopeExits;
@@ -385,7 +385,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             return;
         }
         if (!Contains(descriptor->ReturnPcs, state.r[14])) {
-            if (pc == kOot3dRendererCommandListExecuteEntry) {
+            if (pc == kSm3dlndererCommandListExecuteEntry) {
                 ++mStats.IgnoredUnrelatedCommandListExecutions;
             } else {
                 ++mStats.InvalidAtmosphereReturnAddresses;
@@ -423,7 +423,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         }
         bool directSpanRecorded = false;
         if (rangeValid && endAddress > scope.BeginAddress) {
-            Oot3dPicaCommandListCompositionSpan span{
+            Sm3dlPicaCommandListCompositionSpan span{
                 scope.BeginAddress, endAddress,
                 AttributionForAtmosphere(scope.SourcePc,
                                          scope.NativeValue)};
@@ -457,7 +457,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         return;
     }
 
-    if (pc == kOot3dCmbRendererSubmitDrawHandleEntry) {
+    if (pc == kSm3dlCmbRendererSubmitDrawHandleEntry) {
         const uint32_t pass = state.r[1];
         if (pass > 1U || !Contains(kCmbReturnPcs, state.r[14])) {
             mActiveCmbPass.reset();
@@ -490,7 +490,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             const auto at = std::lower_bound(mQueuedComposition.begin(), mQueuedComposition.end(), slot,
                 [](const QueuedComposition& entry, uint64_t address) { return entry.SlotAddress < address; });
             if (at != mQueuedComposition.end() && at->SlotAddress == slot) {
-                if (at->Attribution.Layer != Oot3dPicaCompositionLayer::Unknown)
+                if (at->Attribution.Layer != Sm3dlPicaCompositionLayer::Unknown)
                     mActiveCmbAttribution = at->Attribution;
                 else {
                     mActiveCmbAttribution.NativeActorGeometry = at->Attribution.NativeActorGeometry;
@@ -540,7 +540,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         ++mStats.UnmatchedPrimitivePacketExits;
         return;
     }
-    if (pc == kOot3dPicaPrimitivePacketBuilderEntry) {
+    if (pc == kSm3dlPicaPrimitivePacketBuilderEntry) {
         if (mActivePrimitivePacket.has_value()) {
             ++mStats.NestedPrimitivePacketEntries;
             return;
@@ -562,8 +562,8 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         }
         if (mActiveUiScope) {
             packet.Attribution = {
-                Oot3dPicaCompositionLayer::Ui,
-                Oot3dPicaCompositionProvenance::NativeUiLifecycle,
+                Sm3dlPicaCompositionLayer::Ui,
+                Sm3dlPicaCompositionProvenance::NativeUiLifecycle,
                 mActiveUiScope->SourcePc, 0U};
         } else if (mActiveAtmosphereScope.has_value()) {
             packet.Attribution = AttributionForAtmosphere(
@@ -577,9 +577,9 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             packet.LightBinding = mLighting.CaptureRenderer(mActiveCmbRenderer, memory);
         } else {
             packet.Attribution = {
-                Oot3dPicaCompositionLayer::Unknown,
-                Oot3dPicaCompositionProvenance::NativeControlFlow,
-                kOot3dPicaPrimitivePacketBuilderEntry,
+                Sm3dlPicaCompositionLayer::Unknown,
+                Sm3dlPicaCompositionProvenance::NativeControlFlow,
+                kSm3dlPicaPrimitivePacketBuilderEntry,
                 state.r[14],
             };
         }
@@ -587,7 +587,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         ++mStats.PrimitivePacketEntries;
         return;
     }
-    if (pc != kOot3dMeshCommandPacketSubmitEntry) {
+    if (pc != kSm3dlMeshCommandPacketSubmitEntry) {
         return;
     }
 
@@ -616,7 +616,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         return;
     }
 
-    Oot3dPicaCommandListCompositionSpan span{
+    Sm3dlPicaCommandListCompositionSpan span{
         cursor, static_cast<uint32_t>(end), {}};
     if (mActiveAtmosphereScope.has_value()) {
         span.Attribution = AttributionForAtmosphere(
@@ -654,9 +654,9 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
     }
 }
 
-bool Oot3dNativePicaCompositionTracker::TakeCommandListCompositionSpans(
+bool Sm3dlNativePicaCompositionTracker::TakeCommandListCompositionSpans(
     uint32_t commandListAddress, uint32_t commandListSize,
-    std::vector<Oot3dPicaCommandListCompositionSpan>& spans,
+    std::vector<Sm3dlPicaCommandListCompositionSpan>& spans,
     std::string* error) {
     spans.clear();
     const uint64_t end64 =
@@ -692,7 +692,7 @@ bool Oot3dNativePicaCompositionTracker::TakeCommandListCompositionSpans(
     return true;
 }
 
-void Oot3dNativePicaCompositionTracker::Reset() noexcept {
+void Sm3dlNativePicaCompositionTracker::Reset() noexcept {
     if (++mNextTemporalLifetime == 0) ++mNextTemporalLifetime;
     mWorldTemporalLifetime = mNextTemporalLifetime;
     mActorLifetimes.clear();
@@ -711,9 +711,9 @@ void Oot3dNativePicaCompositionTracker::Reset() noexcept {
     mStats = {};
 }
 
-const Oot3dNativePicaCompositionStats&
-Oot3dNativePicaCompositionTracker::Stats() const noexcept {
+const Sm3dlNativePicaCompositionStats&
+Sm3dlNativePicaCompositionTracker::Stats() const noexcept {
     return mStats;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

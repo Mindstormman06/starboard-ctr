@@ -1,18 +1,18 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "oot3d/renderer/pica_render_backend.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "sm3dl/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaToonDrawInfo {
-    ::Oot3d::Renderer::PicaCompositionDomain CompositionDomain =
-        ::Oot3d::Renderer::PicaCompositionDomain::Unknown;
+    ::Sm3dl::Renderer::PicaCompositionDomain CompositionDomain =
+        ::Sm3dl::Renderer::PicaCompositionDomain::Unknown;
     bool DepthTestEnabled = false;
     bool DepthWriteEnabled = false;
     bool BlendEnabled = false;
@@ -44,8 +44,8 @@ struct PicaToonInstrumentation {
     std::string Declarations;
     std::string Body;
     uint64_t FragmentKey = 0;
-    ::Oot3d::Renderer::PicaShaderHook InsertionHook =
-        ::Oot3d::Renderer::PicaShaderHook::BeforeDepth;
+    ::Sm3dl::Renderer::PicaShaderHook InsertionHook =
+        ::Sm3dl::Renderer::PicaShaderHook::BeforeDepth;
     PicaToonEligibility Eligibility = PicaToonEligibility::Disabled;
     bool MaterialPath = false;
 
@@ -55,7 +55,7 @@ struct PicaToonInstrumentation {
 };
 
 [[nodiscard]] // Toon declarations of the always-available program: parametersBlock declares
-// oot3d_uber (with a ToonSurfaceParameters toon member) after the parameter
+// sm3dl_uber (with a ToonSurfaceParameters toon member) after the parameter
 // structure; vertexLighting is the GLSL value of flags.y.
 [[nodiscard]] std::string PicaToonUberDeclarations(std::string_view parametersBlock,
                                                    std::string_view vertexLighting);
@@ -71,7 +71,7 @@ PicaToonEligibility ClassifyPicaToonDraw(
 [[nodiscard]] PicaToonInstrumentation BuildPicaToonInstrumentation(
     uint64_t originalFragmentKey, const PicaToonDrawInfo& draw,
     ToonMode mode, const ToonStyleSettings& style,
-    const ::Oot3d::Renderer::PicaShaderHookLayout& hooks,
+    const ::Sm3dl::Renderer::PicaShaderHookLayout& hooks,
     bool uniformParameters = false);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

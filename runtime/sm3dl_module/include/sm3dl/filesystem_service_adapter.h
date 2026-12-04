@@ -1,30 +1,30 @@
-#ifndef TRIAEVUM_FILESYSTEM_SERVICE_ADAPTER_H
-#define TRIAEVUM_FILESYSTEM_SERVICE_ADAPTER_H
+#ifndef SM3DL_FILESYSTEM_SERVICE_ADAPTER_H
+#define SM3DL_FILESYSTEM_SERVICE_ADAPTER_H
 
-#include "triaevum/filesystem_service.h"
+#include "sm3dl/filesystem_service.h"
 
 #include <cstddef>
 #include <cstdint>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 class FilesystemHostServiceAdapterV1 final {
 public:
   explicit FilesystemHostServiceAdapterV1(FilesystemServiceBackendV1 &backend);
 
-  static TriAevumModuleStatusV1 TRIAEVUM_ABI_CALL Invoke(
-      void *context, std::uint32_t operation, TriAevumReadOnlyBytesV1 request,
-      TriAevumMutableBytesV1 response, std::size_t *responseSize);
+  static Sm3dlModuleStatusV1 SM3DL_ABI_CALL Invoke(
+      void *context, std::uint32_t operation, Sm3dlReadOnlyBytesV1 request,
+      Sm3dlMutableBytesV1 response, std::size_t *responseSize);
 
 private:
-  TriAevumModuleStatusV1 Dispatch(std::uint32_t operation,
-                                  TriAevumReadOnlyBytesV1 request,
-                                  TriAevumMutableBytesV1 response,
+  Sm3dlModuleStatusV1 Dispatch(std::uint32_t operation,
+                                  Sm3dlReadOnlyBytesV1 request,
+                                  Sm3dlMutableBytesV1 response,
                                   std::size_t *responseSize);
 
   FilesystemServiceBackendV1 &mBackend;
 };
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

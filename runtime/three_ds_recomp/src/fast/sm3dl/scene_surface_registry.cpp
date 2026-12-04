@@ -1,6 +1,6 @@
-#include "fast/oot3d/scene_surface_registry.h"
+#include "fast/sm3dl/scene_surface_registry.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 size_t SceneSurfaceKeyHash::operator()(const SceneSurfaceKey& key) const noexcept {
     size_t hash = std::hash<uint64_t>{}(key.TargetNamespace);
@@ -57,4 +57,4 @@ void SceneSurfaceRegistry::NotifyRetired(const SceneSurface& surface) {
     if (mRetire) mRetire(surface);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,13 +1,13 @@
-#include "fast/oot3d/nri_pica_render_target_init_pass.h"
-#include "fast/oot3d/pica_attachment_contract.h"
+#include "fast/sm3dl/nri_pica_render_target_init_pass.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/nri_storage_clear_binding.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/nri_storage_clear_binding.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 
 #include <NRI.h>
@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct NriPicaRenderTargetInitPass::Impl {
     NriInteropContext* Interop = nullptr;
@@ -26,7 +26,7 @@ struct NriPicaRenderTargetInitPass::Impl {
     uint32_t LastClearedImageCount = 0;
     std::string Reason =
         "NRI PICA render-target initialization is not initialized";
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     std::unique_ptr<NriStorageClearBinding> StorageClear;
 #endif
@@ -43,7 +43,7 @@ bool NriPicaRenderTargetInitPass::Initialize(
     NriInteropContext& interop) {
     Shutdown();
     if (const char* enabled = std::getenv(
-            "OOT3D_GRAPHICS_NRI_PICA_RENDER_TARGET_INITIALIZATION");
+            "SM3DL_GRAPHICS_NRI_PICA_RENDER_TARGET_INITIALIZATION");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mImpl->Reason =
             "NRI PICA render-target initialization disabled by environment";
@@ -53,7 +53,7 @@ bool NriPicaRenderTargetInitPass::Initialize(
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     mImpl->Reason =
         "NRI PICA render-target initialization was not compiled";
     return false;
@@ -81,7 +81,7 @@ bool NriPicaRenderTargetInitPass::Execute(
     const NriPicaRenderTargetInitDesc& desc) {
     mImpl->LastBarrierCount = 0;
     mImpl->LastClearedImageCount = 0;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -302,7 +302,7 @@ void NriPicaRenderTargetInitPass::Shutdown() {
 }
 
 bool NriPicaRenderTargetInitPass::Available() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Reason.empty() && mImpl->Interop != nullptr &&
            mImpl->Core != nullptr && mImpl->Interop->Available();
 #else
@@ -323,6 +323,6 @@ NriPicaRenderTargetInitPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

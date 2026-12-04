@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/grass_shading_environment.h"
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/grass_overlay_mask.h"
+#include "fast/sm3dl/grass_shading_environment.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_overlay_mask.h"
 
-#include "fast/oot3d/world_debug_lines.h"
+#include "fast/sm3dl/world_debug_lines.h"
 #include <array>
 #include <chrono>
 #include <future>
@@ -16,7 +16,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassSceneMesh {
     uint64_t SubmissionId = 0;
@@ -156,4 +156,4 @@ class GrassSceneBridge final {
         mInstancesByTexture;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

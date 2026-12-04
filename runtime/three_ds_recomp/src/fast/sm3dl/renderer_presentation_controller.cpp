@@ -1,6 +1,6 @@
-#include "fast/oot3d/renderer_presentation_controller.h"
+#include "fast/sm3dl/renderer_presentation_controller.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 std::optional<RendererPresentationRequest>
 ResolveRendererPresentationRequest(
@@ -32,4 +32,4 @@ ResolveRendererPresentationRequest(
     return std::nullopt;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

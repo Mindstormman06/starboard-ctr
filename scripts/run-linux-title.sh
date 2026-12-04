@@ -14,9 +14,9 @@ if [[ ! "$seconds" =~ ^[1-9][0-9]*$ ]]; then
   printf 'SECONDS must be a positive integer\n' >&2
   exit 2
 fi
-test -x "$runtime/TriAevum"
-test -f "$title/triaevum_title_aot.so"
-test -f "$installation/TriAevum.launch.json"
+test -x "$runtime/Sm3dl"
+test -f "$title/sm3dl_title_aot.so"
+test -f "$installation/Sm3dl.launch.json"
 
 # SSH has no desktop environment. Import only display/session routing, never eval.
 while IFS= read -r assignment; do
@@ -29,26 +29,26 @@ if [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
   printf 'No active desktop display; log into the Linux desktop first\n' >&2
   exit 2
 fi
-python3 "$root/tools/triaevum_release/linux_desktop.py"
+python3 "$root/tools/sm3dl_release/linux_desktop.py"
 
 cd "$installation"
 mkdir -p linux-captures
-python3 "$root/tools/triaevum_release/prepare_linux_launch.py" \
-  "$installation" "$title/triaevum_title_aot.so"
+python3 "$root/tools/sm3dl_release/prepare_linux_launch.py" \
+  "$installation" "$title/sm3dl_title_aot.so"
 shader_args=()
-if [[ -f "$runtime/oot3d_pica_default.o3ps" ]]; then
-  shader_args+=(--pica-aot-shader-pack "$runtime/oot3d_pica_default.o3ps")
+if [[ -f "$runtime/sm3dl_pica_default.o3ps" ]]; then
+  shader_args+=(--pica-aot-shader-pack "$runtime/sm3dl_pica_default.o3ps")
 fi
 capture_args=()
 # Readback deliberately stalls the device. Interactive previews must not pay
 # for periodic captures; opt in explicitly when collecting image evidence.
-if [[ "${TRIAEVUM_CAPTURE_FRAMES:-0}" == 1 ]]; then
+if [[ "${SM3DL_CAPTURE_FRAMES:-0}" == 1 ]]; then
   capture_args+=(--screenshot "$installation/linux-captures/framebuffer.bmp"
     --screenshot-start-frame 120 --screenshot-interval 300 --screenshot-sequence)
 fi
 # Keep the copied Windows profile unchanged; duplicate plugin options are forbidden.
 timeout --signal=TERM --kill-after=5 "$((seconds + 30))" \
-  "$runtime/TriAevum" --launch-profile "$installation/TriAevum.linux.launch.json" \
+  "$runtime/Sm3dl" --launch-profile "$installation/Sm3dl.linux.launch.json" \
   "${shader_args[@]}" \
   --frames 0 --max-seconds "$seconds" \
   --output "$installation/linux-captures/runtime.json" \

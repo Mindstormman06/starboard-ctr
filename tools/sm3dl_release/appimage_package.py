@@ -15,7 +15,7 @@ from .linux_elf_audit import audit_native_elfs
 
 
 ASSETS = Path(__file__).resolve().parent / "appimage"
-APP_ID = "io.github.coccofresco.TriAevum"
+APP_ID = "io.github.coccofresco.Sm3dl"
 EXECUTABLE_ROLES = {"runtime_executable", "forge_executable", "forge_tool", "shader_preparation_tool"}
 
 
@@ -33,7 +33,7 @@ def stage_appimage(package: Path, output: Path, *, policy_path: Path = DEFAULT_P
     audit_native_elfs(package)
     output.mkdir(parents=True)
     try:
-        payload = output / "usr/lib/triaevum"
+        payload = output / "usr/lib/sm3dl"
         for entry in [*manifest["files"], {"path": "release-manifest.json", "role": "manifest"}]:
             destination = payload / entry["path"]
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -60,7 +60,7 @@ def main() -> int:
     try:
         print(stage_appimage(args.package, args.output))
     except (OSError, ValueError) as exc:
-        parser.exit(1, f"TriAevum AppImage staging failed: {exc}\n")
+        parser.exit(1, f"Sm3dl AppImage staging failed: {exc}\n")
     return 0
 
 

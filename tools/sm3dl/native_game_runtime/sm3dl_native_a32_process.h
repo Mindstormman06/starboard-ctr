@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_a32_memory.h"
 
 #include <array>
 #include <atomic>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32Process;
 
@@ -38,18 +38,18 @@ class NativeA32HostServices {
   public:
     virtual ~NativeA32HostServices() = default;
     virtual NativeA32HostResult HandleSvc(
-        uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+        uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
         NativeA32Memory& memory, NativeA32HostContext& context) = 0;
     virtual NativeA32HostResult HandleFallback(
-        oot3d::recomp::a32::FallbackReason reason, uint32_t pc,
-        const oot3d::recomp::a32::PackedOp& op,
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory);
+        sm3dl::recomp::a32::FallbackReason reason, uint32_t pc,
+        const sm3dl::recomp::a32::PackedOp& op,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory);
     // Completes a finite wait that can be resolved atomically while an
     // InvokeFunctionWithState caller remains on the native C++ stack.
     // Synchronization waits requiring another guest thread must return false.
     virtual bool CompleteSynchronousWait(
         uint32_t immediate, const NativeA32HostResult& waitResult,
-        oot3d::recomp::a32::GuestState& state,
+        sm3dl::recomp::a32::GuestState& state,
         NativeA32Memory& memory, NativeA32HostContext& context,
         std::string* error = nullptr);
 };
@@ -94,7 +94,7 @@ enum class NativeA32ProcessRunKind : uint8_t {
 
 struct NativeA32ProcessRunResult {
     NativeA32ProcessRunKind Kind = NativeA32ProcessRunKind::Faulted;
-    oot3d::recomp::a32::ExecutionResult Exit;
+    sm3dl::recomp::a32::ExecutionResult Exit;
     uint32_t HostTransitions = 0;
     std::string Error;
 };
@@ -123,7 +123,7 @@ inline constexpr size_t kNativeA32ThreadTimeSlots = 16U;
 
 class NativeA32Process {
   public:
-    NativeA32Process(const oot3d::recomp::a32::Registry& registry,
+    NativeA32Process(const sm3dl::recomp::a32::Registry& registry,
                      NativeA32HostServices& hostServices);
 
     bool MapRegion(const NativeA32MemoryRegionConfig& config,
@@ -166,25 +166,25 @@ class NativeA32Process {
     // the ABI-complete path used by source-owner adapters for VFP and stack
     // arguments; scheduler-owned thread registers remain untouched.
     bool InvokeFunctionWithState(
-        uint32_t entryAddress, oot3d::recomp::a32::GuestState& state,
+        uint32_t entryAddress, sm3dl::recomp::a32::GuestState& state,
         uint32_t returnAddress, std::string* error = nullptr,
         uint32_t blockLimitPerDispatch = 1'000'000U,
         uint32_t maxHostTransitions = 1024U);
     // Invokes one host SVC against a caller-owned register image without
     // mutating scheduler-owned thread registers.
     bool InvokeSvcWithState(
-        uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+        uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
         std::string* error = nullptr);
     void SetBlockEntryCallback(
-        oot3d::recomp::a32::BlockEntryCallback callback,
+        sm3dl::recomp::a32::BlockEntryCallback callback,
         void* user = nullptr,
         std::vector<uint32_t> filterPcs = {});
     void SetNativeFunctionCallback(
-        oot3d::recomp::a32::NativeFunctionCallback callback,
+        sm3dl::recomp::a32::NativeFunctionCallback callback,
         void* user = nullptr,
         std::vector<uint32_t> functionPcs = {});
     void SetNativeBlockCallback(
-        oot3d::recomp::a32::NativeBlockCallback callback,
+        sm3dl::recomp::a32::NativeBlockCallback callback,
         void* user = nullptr);
     void SetTimingEnabled(bool enabled) noexcept;
     NativeA32ProcessTimingStats TimingStats() const noexcept;
@@ -201,16 +201,16 @@ class NativeA32Process {
 
     NativeA32Memory& Memory();
     const NativeA32Memory& Memory() const;
-    oot3d::recomp::a32::GuestState& PrimaryThreadState();
-    const oot3d::recomp::a32::GuestState& PrimaryThreadState() const;
+    sm3dl::recomp::a32::GuestState& PrimaryThreadState();
+    const sm3dl::recomp::a32::GuestState& PrimaryThreadState() const;
     NativeA32ThreadStatus PrimaryThreadStatus() const;
     bool OnlyBackgroundThreadsReady() const;
     uint32_t DispatchBlockBudget(uint32_t requested) const;
     size_t ThreadCount() const;
     // The thread the last Run call ran last (0: the primary thread).
     uint32_t CurrentThreadId() const noexcept { return mCurrentThreadId; }
-    const oot3d::recomp::a32::GuestState* ThreadState(uint32_t threadId) const;
-    oot3d::recomp::a32::GuestState* ThreadState(uint32_t threadId);
+    const sm3dl::recomp::a32::GuestState* ThreadState(uint32_t threadId) const;
+    sm3dl::recomp::a32::GuestState* ThreadState(uint32_t threadId);
     NativeA32ThreadStatus ThreadStatus(uint32_t threadId) const;
     std::optional<uint32_t> ThreadPriority(uint32_t threadId) const;
     bool SetThreadPriority(uint32_t threadId, uint32_t priority);
@@ -221,22 +221,22 @@ class NativeA32Process {
     struct PendingFallback {
         bool Active = false;
         NativeA32HostResult Result;
-        oot3d::recomp::a32::ExecutionResult Exit;
+        sm3dl::recomp::a32::ExecutionResult Exit;
     };
 
-    static oot3d::recomp::a32::ExecutionResult DispatchFallback(
-        oot3d::recomp::a32::FallbackReason reason, uint32_t pc,
-        const oot3d::recomp::a32::PackedOp& op,
-        oot3d::recomp::a32::GuestState& state,
-        oot3d::recomp::a32::MemoryBus& memory, void* user);
+    static sm3dl::recomp::a32::ExecutionResult DispatchFallback(
+        sm3dl::recomp::a32::FallbackReason reason, uint32_t pc,
+        const sm3dl::recomp::a32::PackedOp& op,
+        sm3dl::recomp::a32::GuestState& state,
+        sm3dl::recomp::a32::MemoryBus& memory, void* user);
     NativeA32ProcessRunResult ApplyHostResult(
         NativeA32HostResult hostResult,
-        const oot3d::recomp::a32::ExecutionResult& exit,
+        const sm3dl::recomp::a32::ExecutionResult& exit,
         uint32_t defaultResumePc, uint32_t hostTransitions);
     NativeA32ProcessRunResult Fault(
-        const oot3d::recomp::a32::ExecutionResult& exit,
+        const sm3dl::recomp::a32::ExecutionResult& exit,
         uint32_t hostTransitions, std::string error);
-    oot3d::recomp::a32::GuestState& CurrentThreadState();
+    sm3dl::recomp::a32::GuestState& CurrentThreadState();
     NativeA32ThreadStatus& CurrentThreadStatus();
     bool SelectReadyThread();
     bool HasReadyThread() const;
@@ -248,15 +248,15 @@ class NativeA32Process {
         uint32_t Priority = 0;
         uint32_t EntryAddress = 0;
         uint32_t Argument = 0;
-        oot3d::recomp::a32::GuestState State;
+        sm3dl::recomp::a32::GuestState State;
         NativeA32ThreadStatus Status = NativeA32ThreadStatus::Empty;
     };
 
     const std::atomic<bool>* mHostAttention = nullptr;
-    const oot3d::recomp::a32::Registry& mRegistry;
+    const sm3dl::recomp::a32::Registry& mRegistry;
     NativeA32HostServices& mHostServices;
     NativeA32Memory mMemory;
-    oot3d::recomp::a32::GuestState mPrimaryThreadState;
+    sm3dl::recomp::a32::GuestState mPrimaryThreadState;
     NativeA32ThreadStatus mPrimaryThreadStatus = NativeA32ThreadStatus::Empty;
     uint32_t mPrimaryThreadPriority = 0;
     uint32_t mPrimaryThreadEntryAddress = 0;
@@ -267,14 +267,14 @@ class NativeA32Process {
     size_t mNextTlsOffset = 0;
     std::deque<SecondaryThread> mSecondaryThreads;
     PendingFallback mPendingFallback;
-    oot3d::recomp::a32::BlockEntryCallback mBlockEntryCallback = nullptr;
+    sm3dl::recomp::a32::BlockEntryCallback mBlockEntryCallback = nullptr;
     void* mBlockEntryUser = nullptr;
     std::vector<uint32_t> mBlockEntryFilterPcs;
-    oot3d::recomp::a32::NativeFunctionCallback mNativeFunctionCallback =
+    sm3dl::recomp::a32::NativeFunctionCallback mNativeFunctionCallback =
         nullptr;
     void* mNativeFunctionUser = nullptr;
     std::vector<uint32_t> mNativeFunctionPcs;
-    oot3d::recomp::a32::NativeBlockCallback mNativeBlockCallback = nullptr;
+    sm3dl::recomp::a32::NativeBlockCallback mNativeBlockCallback = nullptr;
     void* mNativeBlockUser = nullptr;
     bool mTimingEnabled = false;
     NativeA32ProcessTimingStats mTimingStats;
@@ -282,4 +282,4 @@ class NativeA32Process {
     std::array<NativeA32ThreadTime, kNativeA32ThreadTimeSlots> mThreadTimes{};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

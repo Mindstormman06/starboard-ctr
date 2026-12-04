@@ -1,4 +1,4 @@
-#include "fast/oot3d/effect_graph.h"
+#include "fast/sm3dl/effect_graph.h"
 #include "fast/renderer3ds/pica_ui_canvas.h"
 #include "fast/renderer3ds/pica_draw_coverage.h"
 #include "fast/renderer3ds/pica_shadow_geometry.h"
@@ -6,109 +6,109 @@
 #include "fast/renderer3ds/pica_scene_light_continuity.h"
 #include "fast/renderer3ds/virtual_shadow_keyframes.h"
 #include "fast/renderer3ds/pica_geometry_guide.h"
-#include "fast/oot3d/pica_directional_shadow_lighting.h"
-#include "oot3d/renderer/ui_presentation_layout.h"
+#include "fast/sm3dl/pica_directional_shadow_lighting.h"
+#include "sm3dl/renderer/ui_presentation_layout.h"
 #include "fast/renderer3ds/pica_surface_passthrough_scale.h"
-#include "fast/oot3d/display_effect_plan.h"
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/contact_shadows.h"
-#include "fast/oot3d/sample_view.h"
-#include "fast/oot3d/ambient_occlusion_composite.h"
-#include "fast/oot3d/anti_aliasing_frame_policy.h"
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/graphics_settings_persistence.h"
+#include "fast/sm3dl/display_effect_plan.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/contact_shadows.h"
+#include "fast/sm3dl/sample_view.h"
+#include "fast/sm3dl/ambient_occlusion_composite.h"
+#include "fast/sm3dl/anti_aliasing_frame_policy.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
 #include <nlohmann/json.hpp>
-#include "fast/oot3d/gpu_profile_plan.h"
-#include "fast/oot3d/hiz_depth_pyramid.h"
-#include "fast/oot3d/hiz_reflection.h"
-#include "fast/oot3d/linear_scene_color.h"
-#include "fast/oot3d/motion_vectors.h"
-#include "fast/oot3d/grass_blade_geometry.h"
-#include "fast/oot3d/grass_blade_shape.h"
-#include "fast/oot3d/grass_collision_resolver.h"
-#include "fast/oot3d/grass_interaction_bridge.h"
-#include "fast/oot3d/grass_interaction_field.h"
-#include "fast/oot3d/grass_motion.h"
-#include "fast/oot3d/grass_placement_cache.h"
-#include "fast/oot3d/grass_primitive_topology.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/grass_shading_environment.h"
-#include "fast/oot3d/grass_surface_eligibility.h"
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/grass_mask_interior.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
-#include "fast/oot3d/grass_texture_twins.h"
-#include "fast/oot3d/grass_visibility.h"
-#include "fast/oot3d/pica_shader_instrumentation.h"
-#include "fast/oot3d/outline_occlusion_pass.h"
-#include "fast/oot3d/grass_wind.h"
-#include "fast/oot3d/scene_view_bridge.h"
-#include "fast/oot3d/scene_surface_registry.h"
-#include "fast/oot3d/scene_composite.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/smaa_1x.h"
-#include "fast/oot3d/smaa_lookup_data.h"
-#include "fast/oot3d/visual_clock.h"
-#include "fast/oot3d/temporal_history_manager.h"
-#include "fast/oot3d/temporal_jitter.h"
-#include "fast/oot3d/temporal_aa.h"
-#include "fast/oot3d/texture_preview_artifact.h"
-#include "fast/oot3d/pica_toon_shader.h"
-#include "fast/oot3d/toon_surface_response.h"
-#include "fast/oot3d/grass_draw_state.h"
-#include "fast/oot3d/grass_shader_sources.h"
-#include "fast/oot3d/renderer_validation_telemetry.h"
-#include "fast/oot3d/reflection_ibl.h"
-#include "fast/oot3d/pica_uniform_layout.h"
-#include "fast/oot3d/reflection_debug.h"
-#include "fast/oot3d/reflection_provider.h"
-#include "fast/oot3d/pica_scanout_effects.h"
-#include "fast/oot3d/pica_nri_shader_contract.h"
-#include "fast/oot3d/pica_nri_draw_ownership.h"
-#include "fast/oot3d/pica_nri_texture_upload.h"
-#include "fast/oot3d/pica_nri_upload.h"
-#include "fast/oot3d/pica_nri_vertex_input.h"
-#include "fast/oot3d/pica_ambient_occlusion_guide.h"
-#include "fast/oot3d/pica_grass_texture_coordinates.h"
-#include "fast/oot3d/pica_scene_domain_guide.h"
-#include "fast/oot3d/perspective_fov_policy.h"
-#include "fast/oot3d/presentation_pacing_policy.h"
-#include "fast/oot3d/render_resolution_policy.h"
-#include "oot3d/renderer/ui_presentation_layout.h"
-#ifndef ENABLE_OOT3D_VULKAN
-#define OOT3D_TEST_DEFINED_VULKAN
-#define ENABLE_OOT3D_VULKAN
+#include "fast/sm3dl/gpu_profile_plan.h"
+#include "fast/sm3dl/hiz_depth_pyramid.h"
+#include "fast/sm3dl/hiz_reflection.h"
+#include "fast/sm3dl/linear_scene_color.h"
+#include "fast/sm3dl/motion_vectors.h"
+#include "fast/sm3dl/grass_blade_geometry.h"
+#include "fast/sm3dl/grass_blade_shape.h"
+#include "fast/sm3dl/grass_collision_resolver.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
+#include "fast/sm3dl/grass_interaction_field.h"
+#include "fast/sm3dl/grass_motion.h"
+#include "fast/sm3dl/grass_placement_cache.h"
+#include "fast/sm3dl/grass_primitive_topology.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/grass_shading_environment.h"
+#include "fast/sm3dl/grass_surface_eligibility.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_mask_interior.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_texture_twins.h"
+#include "fast/sm3dl/grass_visibility.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
+#include "fast/sm3dl/outline_occlusion_pass.h"
+#include "fast/sm3dl/grass_wind.h"
+#include "fast/sm3dl/scene_view_bridge.h"
+#include "fast/sm3dl/scene_surface_registry.h"
+#include "fast/sm3dl/scene_composite.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/smaa_1x.h"
+#include "fast/sm3dl/smaa_lookup_data.h"
+#include "fast/sm3dl/visual_clock.h"
+#include "fast/sm3dl/temporal_history_manager.h"
+#include "fast/sm3dl/temporal_jitter.h"
+#include "fast/sm3dl/temporal_aa.h"
+#include "fast/sm3dl/texture_preview_artifact.h"
+#include "fast/sm3dl/pica_toon_shader.h"
+#include "fast/sm3dl/toon_surface_response.h"
+#include "fast/sm3dl/grass_draw_state.h"
+#include "fast/sm3dl/grass_shader_sources.h"
+#include "fast/sm3dl/renderer_validation_telemetry.h"
+#include "fast/sm3dl/reflection_ibl.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
+#include "fast/sm3dl/reflection_debug.h"
+#include "fast/sm3dl/reflection_provider.h"
+#include "fast/sm3dl/pica_scanout_effects.h"
+#include "fast/sm3dl/pica_nri_shader_contract.h"
+#include "fast/sm3dl/pica_nri_draw_ownership.h"
+#include "fast/sm3dl/pica_nri_texture_upload.h"
+#include "fast/sm3dl/pica_nri_upload.h"
+#include "fast/sm3dl/pica_nri_vertex_input.h"
+#include "fast/sm3dl/pica_ambient_occlusion_guide.h"
+#include "fast/sm3dl/pica_grass_texture_coordinates.h"
+#include "fast/sm3dl/pica_scene_domain_guide.h"
+#include "fast/sm3dl/perspective_fov_policy.h"
+#include "fast/sm3dl/presentation_pacing_policy.h"
+#include "fast/sm3dl/render_resolution_policy.h"
+#include "sm3dl/renderer/ui_presentation_layout.h"
+#ifndef ENABLE_SM3DL_VULKAN
+#define SM3DL_TEST_DEFINED_VULKAN
+#define ENABLE_SM3DL_VULKAN
 #endif
-#include "fast/oot3d/pica_dynamic_rendering_scope.h"
-#include "fast/oot3d/pica_alpha_coverage_policy.h"
-#include "fast/oot3d/pica_guide_sampling_barriers.h"
-#include "fast/oot3d/nri_pica_display_copy_pass.h"
-#include "fast/oot3d/nri_pica_memory_fill_clear_pass.h"
-#include "fast/oot3d/nri_pica_render_target_init_pass.h"
-#include "fast/oot3d/nri_pica_render_target_owner.h"
-#include "fast/oot3d/nri_swapchain.h"
-#include "fast/oot3d/nri_upscaler_instances.h"
-#include "fast/oot3d/presentation_settings_transaction.h"
-#include "fast/oot3d/renderer_presentation_controller.h"
-#include "fast/oot3d/vulkan_adapter_policy.h"
-#ifdef OOT3D_TEST_DEFINED_VULKAN
-#undef ENABLE_OOT3D_VULKAN
-#undef OOT3D_TEST_DEFINED_VULKAN
+#include "fast/sm3dl/pica_dynamic_rendering_scope.h"
+#include "fast/sm3dl/pica_alpha_coverage_policy.h"
+#include "fast/sm3dl/pica_guide_sampling_barriers.h"
+#include "fast/sm3dl/nri_pica_display_copy_pass.h"
+#include "fast/sm3dl/nri_pica_memory_fill_clear_pass.h"
+#include "fast/sm3dl/nri_pica_render_target_init_pass.h"
+#include "fast/sm3dl/nri_pica_render_target_owner.h"
+#include "fast/sm3dl/nri_swapchain.h"
+#include "fast/sm3dl/nri_upscaler_instances.h"
+#include "fast/sm3dl/presentation_settings_transaction.h"
+#include "fast/sm3dl/renderer_presentation_controller.h"
+#include "fast/sm3dl/vulkan_adapter_policy.h"
+#ifdef SM3DL_TEST_DEFINED_VULKAN
+#undef ENABLE_SM3DL_VULKAN
+#undef SM3DL_TEST_DEFINED_VULKAN
 #endif
-#include "fast/oot3d/pica_shadow2d.h"
-#include "fast/oot3d/pica_fragment_lighting.h"
-#include "fast/oot3d/pica_reactive_mask.h"
-#include "fast/oot3d/pica_rigid_motion.h"
-#include "fast/oot3d/pica_reflection_material.h"
-#include "fast/oot3d/reflection_material_profile.h"
-#include "fast/oot3d/toon_outline_shader.h"
-#include "fast/oot3d/upscaler_guides.h"
-#include "fast/oot3d/upscaler_orientation.h"
-#include "fast/oot3d/upscaler_descriptor_key.h"
-#include "fast/oot3d/native_ui_overlay.h"
+#include "fast/sm3dl/pica_shadow2d.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
+#include "fast/sm3dl/pica_reactive_mask.h"
+#include "fast/sm3dl/pica_rigid_motion.h"
+#include "fast/sm3dl/pica_reflection_material.h"
+#include "fast/sm3dl/reflection_material_profile.h"
+#include "fast/sm3dl/toon_outline_shader.h"
+#include "fast/sm3dl/upscaler_guides.h"
+#include "fast/sm3dl/upscaler_orientation.h"
+#include "fast/sm3dl/upscaler_descriptor_key.h"
+#include "fast/sm3dl/native_ui_overlay.h"
 
 #include <gtest/gtest.h>
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
 #include <shaderc/shaderc.hpp>
 #endif
 
@@ -127,8 +127,8 @@
 
 namespace {
 
-TEST(Oot3dUiPresentationLayout, FitsNativeTopScreenAtCommonOutputAspects) {
-    using Oot3d::Renderer::FitUiPresentationViewport;
+TEST(Sm3dlUiPresentationLayout, FitsNativeTopScreenAtCommonOutputAspects) {
+    using Sm3dl::Renderer::FitUiPresentationViewport;
 
     const auto widescreen =
         FitUiPresentationViewport(1280U, 720U, 400.0F, 240.0F);
@@ -152,8 +152,8 @@ TEST(Oot3dUiPresentationLayout, FitsNativeTopScreenAtCommonOutputAspects) {
     EXPECT_EQ(ultrawide.Height, 1440U);
 }
 
-TEST(Oot3dUiPresentationLayout, KeepsWidescreenCanvasIndependent) {
-    const auto viewport = Oot3d::Renderer::FitUiPresentationViewport(
+TEST(Sm3dlUiPresentationLayout, KeepsWidescreenCanvasIndependent) {
+    const auto viewport = Sm3dl::Renderer::FitUiPresentationViewport(
         1024U, 768U, 1280.0F / 3.0F, 240.0F);
     EXPECT_EQ(viewport.X, 0U);
     EXPECT_EQ(viewport.Y, 96U);
@@ -161,10 +161,10 @@ TEST(Oot3dUiPresentationLayout, KeepsWidescreenCanvasIndependent) {
     EXPECT_EQ(viewport.Height, 576U);
 }
 
-TEST(Oot3dPicaRasterCanvas, EachScreenContentHasItsMappingAndPlacedUiKeepsNativeFit) {
+TEST(Sm3dlPicaRasterCanvas, EachScreenContentHasItsMappingAndPlacedUiKeepsNativeFit) {
     using Fast::Renderer3ds::PicaCompositionDomain;
     using Fast::Renderer3ds::PicaScreenContent;
-    using ::Oot3d::Renderer::ResolvePicaRasterCanvas;
+    using ::Sm3dl::Renderer::ResolvePicaRasterCanvas;
 
     for (const auto [width, height] : {std::pair{1280U, 720U}, std::pair{960U, 720U},
                                        std::pair{1720U, 720U}}) {
@@ -222,11 +222,11 @@ TEST(Oot3dPicaRasterCanvas, EachScreenContentHasItsMappingAndPlacedUiKeepsNative
     }
 }
 
-TEST(Oot3dPicaRasterCanvas, PresentedDensityTopTargetKeepsThePresentedProportions) {
+TEST(Sm3dlPicaRasterCanvas, PresentedDensityTopTargetKeepsThePresentedProportions) {
     using Fast::Renderer3ds::PicaCompositionDomain;
     using Fast::Renderer3ds::PicaScreenContent;
-    using namespace Fast::Oot3d;
-    using ::Oot3d::Renderer::ResolvePicaRasterCanvas;
+    using namespace Fast::Sm3dl;
+    using ::Sm3dl::Renderer::ResolvePicaRasterCanvas;
 
     // The same output with the former 2x top target and the presented-density
     // one: placed UI and pictures land on the same presented rectangle (half
@@ -260,11 +260,11 @@ TEST(Oot3dPicaRasterCanvas, PresentedDensityTopTargetKeepsThePresentedProportion
     EXPECT_FLOAT_EQ(NativeTopScreenStorageSamplingX({240U, 320U}, {3840U, 2160U}), 1.0F);
 }
 
-TEST(Oot3dPicaRasterCanvas, SurroundCoversEveryPixelOutsideTheFittedPicture) {
+TEST(Sm3dlPicaRasterCanvas, SurroundCoversEveryPixelOutsideTheFittedPicture) {
     using Fast::Renderer3ds::PicaCompositionDomain;
     using Fast::Renderer3ds::PicaScreenContent;
     using Fast::Renderer3ds::SurroundPicaCanvas;
-    using ::Oot3d::Renderer::ResolvePicaRasterCanvas;
+    using ::Sm3dl::Renderer::ResolvePicaRasterCanvas;
 
     struct Case {
         uint32_t Width, Height, Bars;
@@ -310,7 +310,7 @@ TEST(Oot3dPicaRasterCanvas, SurroundCoversEveryPixelOutsideTheFittedPicture) {
     EXPECT_EQ(surround.Rects[1].Width, 40U);
 }
 
-TEST(Oot3dPicaRasterCanvas, OnlyContentCoveringTheFrameIsScreenContent) {
+TEST(Sm3dlPicaRasterCanvas, OnlyContentCoveringTheFrameIsScreenContent) {
     using Fast::Renderer3ds::PicaCompositionDomain;
     using Fast::Renderer3ds::PicaScreenContent;
     using Fast::Renderer3ds::PicaUiFrameContent;
@@ -446,7 +446,7 @@ constexpr std::array<float, 12> kIdentityModel{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 
 
 } // namespace
 
-TEST(Oot3dPicaDrawCoverage, ProvesFullScreenQuadsAndRejectsPlacedElements) {
+TEST(Sm3dlPicaDrawCoverage, ProvesFullScreenQuadsAndRejectsPlacedElements) {
     // The copied-frame redraw: the native screen rectangle itself.
     EXPECT_TRUE(CoverageDraw({0, 0, 0, 400, 0, 0, 0, 240, 0, 400, 240, 0},
                              kIdentityModel)
@@ -488,17 +488,17 @@ TEST(Oot3dPicaDrawCoverage, ProvesFullScreenQuadsAndRejectsPlacedElements) {
     EXPECT_FALSE(truncated.Covers());
 }
 
-TEST(Oot3dUiPresentationLayout, RejectsInvalidExtents) {
-    EXPECT_FALSE(Oot3d::Renderer::FitUiPresentationViewport(
+TEST(Sm3dlUiPresentationLayout, RejectsInvalidExtents) {
+    EXPECT_FALSE(Sm3dl::Renderer::FitUiPresentationViewport(
                      0U, 720U, 400.0F, 240.0F)
                      .Valid());
-    EXPECT_FALSE(Oot3d::Renderer::FitUiPresentation(
+    EXPECT_FALSE(Sm3dl::Renderer::FitUiPresentation(
                      1280U, 720U, 0.0F, 240.0F)
                      .Valid());
 }
 
-TEST(Oot3dUiPresentationLayout, MapsTargetPointsIntoLogicalCanvas) {
-    using Oot3d::Renderer::MapUiPresentationPoint;
+TEST(Sm3dlUiPresentationLayout, MapsTargetPointsIntoLogicalCanvas) {
+    using Sm3dl::Renderer::MapUiPresentationPoint;
 
     const auto widescreenOrigin =
         MapUiPresentationPoint(1280U, 720U, 400.0F, 240.0F, 40.0F, 0.0F);
@@ -526,8 +526,8 @@ TEST(Oot3dUiPresentationLayout, MapsTargetPointsIntoLogicalCanvas) {
                      .Inside);
 }
 
-TEST(Oot3dDirectionalShadows, RejectsMissingDirectionAndDisabledMode) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlDirectionalShadows, RejectsMissingDirectionAndDisabledMode) {
+    using namespace Fast::Sm3dl;
     DirectionalShadowFrameInput input;
     EXPECT_EQ(BuildDirectionalShadowFramePlan(input).Status, DirectionalShadowPlanStatus::Disabled);
 
@@ -535,8 +535,8 @@ TEST(Oot3dDirectionalShadows, RejectsMissingDirectionAndDisabledMode) {
     EXPECT_EQ(BuildDirectionalShadowFramePlan(input).Status, DirectionalShadowPlanStatus::InvalidLightDirection);
 }
 
-TEST(Oot3dContactShadows, ProjectsNativeViewToReverseZ) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlContactShadows, ProjectsNativeViewToReverseZ) {
+    using namespace Fast::Sm3dl;
     // A native perspective (column-major): x and y scales, w = -z_view.
     DirectionalShadowMatrix projection{};
     projection[0] = 1.5F;
@@ -564,8 +564,8 @@ TEST(Oot3dContactShadows, ProjectsNativeViewToReverseZ) {
     EXPECT_FALSE(BuildContactShadowProjection(singular, IdentityDirectionalShadowMatrix()).has_value());
 }
 
-TEST(Oot3dContactShadows, ResolvesGodotDispatchForConvergingDivergingAndParallelLight) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlContactShadows, ResolvesGodotDispatchForConvergingDivergingAndParallelLight) {
+    using namespace Fast::Sm3dl;
     DirectionalShadowMatrix projection{};
     projection[0] = 1.0F;
     projection[5] = 1.0F;
@@ -607,8 +607,8 @@ TEST(Oot3dContactShadows, ResolvesGodotDispatchForConvergingDivergingAndParallel
     EXPECT_FALSE(ResolveContactShadowDispatch(projection, { 0.0F, 0.0F, 0.0F }, 1920U, 1080U, settings, 7U).Valid());
 }
 
-TEST(Oot3dContactShadows, ClampsShaderParameters) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlContactShadows, ClampsShaderParameters) {
+    using namespace Fast::Sm3dl;
     DirectionalShadowMatrix projection{};
     projection[0] = 1.0F;
     projection[5] = 1.0F;
@@ -625,13 +625,13 @@ TEST(Oot3dContactShadows, ClampsShaderParameters) {
     EXPECT_FLOAT_EQ(dispatch.Constants.FrameCount, 0.0F);
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dContactShadows, ComputeShadersCompileForEveryLength) {
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlContactShadows, ComputeShadersCompileForEveryLength) {
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
-    for (uint32_t length = 0; length < Fast::Oot3d::kContactShadowLengthCount; ++length) {
-        const auto source = Fast::Oot3d::ContactShadowComputeShader(length);
+    for (uint32_t length = 0; length < Fast::Sm3dl::kContactShadowLengthCount; ++length) {
+        const auto source = Fast::Sm3dl::ContactShadowComputeShader(length);
         EXPECT_NE(source.find("#define READ_COUNT " + std::to_string(2U + length)), std::string::npos);
         const auto result = compiler.CompileGlslToSpv(source, shaderc_compute_shader, "contact_shadows.comp", options);
         EXPECT_EQ(result.GetCompilationStatus(), shaderc_compilation_status_success) << result.GetErrorMessage();
@@ -734,7 +734,7 @@ TEST(Renderer3dsShadowGeometry, BoundsFixedSkinnedInputsInCapturedWorldSpace) {
         {0, 0, 32, 16}, {1, 32, 16, 16}, {2, 48, 16, 16}}};
     const std::array<PicaNriPackedVertexAttribute, 3> attributes{{{0, 0, 0}, {6, 1, 0}, {7, 2, 0}}};
     const std::array<PicaNriPackedVertexBinding, 3> inputs{{{0, 16, false}, {1, 16, true}, {2, 16, true}}};
-    auto viewToWorld = Fast::Oot3d::IdentityDirectionalShadowMatrix();
+    auto viewToWorld = Fast::Sm3dl::IdentityDirectionalShadowMatrix();
     viewToWorld[12] = -100;
     PicaShadowCasterCache cache;
     const PicaShadowGeometryView geometry{
@@ -763,8 +763,8 @@ TEST(Renderer3dsShadowGeometry, BoundsFixedSkinnedInputsInCapturedWorldSpace) {
     EXPECT_LT(partialWeights.WorldBounds.Maximum[0], -92.5F);
 }
 
-TEST(Oot3dDirectionalShadows, RejectsOrthographicScreenDrawsAsCasters) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlDirectionalShadows, RejectsOrthographicScreenDrawsAsCasters) {
+    using namespace Fast::Sm3dl;
     constexpr size_t floatOffset = 80U;
     constexpr size_t vec4Bytes = 4U * sizeof(float);
     std::vector<uint8_t> uniforms(floatOffset + 96U * vec4Bytes);
@@ -786,14 +786,14 @@ layout(location=0) out vec4 pica_color;
 layout(location=2) out vec4 pica_material_guide;
 void main() {
     vec4 secondary_fragment_color=vec4(0.25,0.1,0.05,1.0);
-    // OOT3D_PICA_MATERIAL_TOON_POINT
+    // SM3DL_PICA_MATERIAL_TOON_POINT
     vec4 combiner_output=)glsl";
     shader += consumesSpecular
         ? "secondary_fragment_color;\n"
         : "vec4(1.0);\n";
     shader += R"glsl(    pica_color=texture(source_texture,vec2(0.5))*combiner_output;
-    float oot3d_specular_signal = clamp(max(max(secondary_fragment_color.r, secondary_fragment_color.g), secondary_fragment_color.b) * 4.0, 0.0, 1.0);
-    pica_material_guide = vec4(oot3d_specular_signal, clamp(1.0 - oot3d_specular_signal * 0.75, 0.08, 1.0), 1.0, 0.0);
+    float sm3dl_specular_signal = clamp(max(max(secondary_fragment_color.r, secondary_fragment_color.g), secondary_fragment_color.b) * 4.0, 0.0, 1.0);
+    pica_material_guide = vec4(sm3dl_specular_signal, clamp(1.0 - sm3dl_specular_signal * 0.75, 0.08, 1.0), 1.0, 0.0);
 }
 )glsl";
     return shader;
@@ -811,9 +811,9 @@ void main() {
 )glsl";
 }
 
-TEST(Oot3dReflectionMaterialProfile,
+TEST(Sm3dlflectionMaterialProfile,
      ResolvesExactHashDimensionsAndLowestMapperSlot) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     ReflectionMaterialRule water;
     water.RuleId = 4U;
     water.Target = {0x1122U, 64U, 32U, 0x07U};
@@ -842,9 +842,9 @@ TEST(Oot3dReflectionMaterialProfile,
     EXPECT_FLOAT_EQ(resolved->Parameters.Roughness, 0.22F);
 }
 
-TEST(Oot3dReflectionMaterialProfile,
+TEST(Sm3dlflectionMaterialProfile,
      RejectsDimensionAndMapperMismatches) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     ReflectionMaterialRule rule;
     rule.RuleId = 1U;
     rule.Target = {0xAABBCCDDU, 32U, 32U, 0x01U};
@@ -860,55 +860,55 @@ TEST(Oot3dReflectionMaterialProfile,
             .has_value());
 }
 
-TEST(Oot3dReflectionMaterial, RequiresWorldDepthAndOriginalTevSpecularUse) {
-    Fast::Oot3d::PicaReflectionMaterialDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+TEST(Sm3dlflectionMaterial, RequiresWorldDepthAndOriginalTevSpecularUse) {
+    Fast::Sm3dl::PicaReflectionMaterialDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         0U, true, true, 0xFU};
     EXPECT_EQ(
-        Fast::Oot3d::ClassifyPicaReflectionMaterialDraw(
+        Fast::Sm3dl::ClassifyPicaReflectionMaterialDraw(
             ReflectionMaterialShader(true), draw, true),
-        Fast::Oot3d::PicaReflectionMaterialEligibility::Eligible);
+        Fast::Sm3dl::PicaReflectionMaterialEligibility::Eligible);
     EXPECT_EQ(
-        Fast::Oot3d::ClassifyPicaReflectionMaterialDraw(
+        Fast::Sm3dl::ClassifyPicaReflectionMaterialDraw(
             ReflectionMaterialShader(false), draw, true),
-        Fast::Oot3d::PicaReflectionMaterialEligibility::
+        Fast::Sm3dl::PicaReflectionMaterialEligibility::
             NoSpecularTevUse);
     draw.DepthWriteEnabled = false;
     EXPECT_EQ(
-        Fast::Oot3d::ClassifyPicaReflectionMaterialDraw(
+        Fast::Sm3dl::ClassifyPicaReflectionMaterialDraw(
             ReflectionMaterialShader(true), draw, true),
-        Fast::Oot3d::PicaReflectionMaterialEligibility::NoDepth);
+        Fast::Sm3dl::PicaReflectionMaterialEligibility::NoDepth);
     draw.DepthWriteEnabled = true;
     draw.CompositionDomain =
-        Oot3d::Renderer::PicaCompositionDomain::Ui;
+        Sm3dl::Renderer::PicaCompositionDomain::Ui;
     EXPECT_EQ(
-        Fast::Oot3d::ClassifyPicaReflectionMaterialDraw(
+        Fast::Sm3dl::ClassifyPicaReflectionMaterialDraw(
             ReflectionMaterialShader(true), draw, true),
-        Fast::Oot3d::PicaReflectionMaterialEligibility::OutsideScene);
+        Fast::Sm3dl::PicaReflectionMaterialEligibility::OutsideScene);
 }
 
-TEST(Oot3dReflectionMaterial, ChangesCacheIdentityForCalibratedGuide) {
+TEST(Sm3dlflectionMaterial, ChangesCacheIdentityForCalibratedGuide) {
     const std::string source = ReflectionMaterialShader(true);
     const auto variant =
-        Fast::Oot3d::BuildPicaReflectionMaterialShaderVariant(
+        Fast::Sm3dl::BuildPicaReflectionMaterialShaderVariant(
             source, 19U,
-            {Oot3d::Renderer::PicaCompositionDomain::Scene,
+            {Sm3dl::Renderer::PicaCompositionDomain::Scene,
              0U, true, true, 0xFU},
             true);
     ASSERT_TRUE(variant.Applied());
     EXPECT_NE(variant.FragmentKey, 19U);
 }
 
-TEST(Oot3dReflectionMaterial,
+TEST(Sm3dlflectionMaterial,
      ExplicitTextureProfileCalibratesVertexLitGuideOnly) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const std::string source = VertexLitReflectionMaterialShader();
     const auto profile = DefaultReflectionMaterialParameters(
         ReflectionMaterialProfile::Water);
     const auto variant =
         BuildPicaReflectionMaterialShaderVariant(
             source, 23U,
-            {Oot3d::Renderer::PicaCompositionDomain::Scene,
+            {Sm3dl::Renderer::PicaCompositionDomain::Scene,
              0U, true, true, 0xFU},
             true,
             &profile);
@@ -919,9 +919,9 @@ TEST(Oot3dReflectionMaterial,
             ExplicitTextureProfile);
 }
 
-TEST(Oot3dReflectionMaterial,
+TEST(Sm3dlflectionMaterial,
      ExplicitProfileParametersProduceDistinctShaderVariants) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const ReflectionMaterialParameters glossy{
         0.90F, 0.08F};
     const ReflectionMaterialParameters rough{
@@ -929,14 +929,14 @@ TEST(Oot3dReflectionMaterial,
     const auto glossyVariant =
         BuildPicaReflectionMaterialShaderVariant(
             VertexLitReflectionMaterialShader(), 41U,
-            {Oot3d::Renderer::PicaCompositionDomain::Scene,
+            {Sm3dl::Renderer::PicaCompositionDomain::Scene,
              0U, true, true, 0xFU},
             true,
             &glossy);
     const auto roughVariant =
         BuildPicaReflectionMaterialShaderVariant(
             VertexLitReflectionMaterialShader(), 41U,
-            {Oot3d::Renderer::PicaCompositionDomain::Scene,
+            {Sm3dl::Renderer::PicaCompositionDomain::Scene,
              0U, true, true, 0xFU},
             true,
             &rough);
@@ -946,12 +946,12 @@ TEST(Oot3dReflectionMaterial,
               roughVariant.FragmentKey);
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dReflectionMaterial, CalibratedFragmentShaderCompiles) {
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlflectionMaterial, CalibratedFragmentShaderCompiles) {
     const auto variant =
-        Fast::Oot3d::BuildPicaReflectionMaterialShaderVariant(
+        Fast::Sm3dl::BuildPicaReflectionMaterialShaderVariant(
             ReflectionMaterialShader(true), 3U,
-            {Oot3d::Renderer::PicaCompositionDomain::Scene,
+            {Sm3dl::Renderer::PicaCompositionDomain::Scene,
              0U, true, true, 0xFU},
             true);
     ASSERT_TRUE(variant.Applied());
@@ -964,15 +964,15 @@ TEST(Oot3dReflectionMaterial, CalibratedFragmentShaderCompiles) {
         << result.GetErrorMessage();
 }
 
-TEST(Oot3dReflectionMaterial,
+TEST(Sm3dlflectionMaterial,
      ExplicitVertexLitFragmentShaderCompiles) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto profile = DefaultReflectionMaterialParameters(
         ReflectionMaterialProfile::Polished);
     const auto variant =
         BuildPicaReflectionMaterialShaderVariant(
             VertexLitReflectionMaterialShader(), 5U,
-            {Oot3d::Renderer::PicaCompositionDomain::Scene,
+            {Sm3dl::Renderer::PicaCompositionDomain::Scene,
              0U, true, true, 0xFU},
             true,
             &profile);
@@ -987,21 +987,21 @@ TEST(Oot3dReflectionMaterial,
 }
 #endif
 
-TEST(Oot3dReflectionIbl, DerivesStableEnvironmentFromPicaUniforms) {
+TEST(Sm3dlflectionIbl, DerivesStableEnvironmentFromPicaUniforms) {
     std::vector<uint8_t> uniforms(
-        Fast::Oot3d::kPicaPackedFragmentUniformSize, 0U);
+        Fast::Sm3dl::kPicaPackedFragmentUniformSize, 0U);
     const std::array<float, 4> fog{0.4F, 0.5F, 0.6F, 1.0F};
     const std::array<float, 4> ambient{0.2F, 0.3F, 0.4F, 1.0F};
     std::memcpy(uniforms.data() +
-                    Fast::Oot3d::kPicaPackedFragmentFogColorOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentFogColorOffset,
                 fog.data(), sizeof(fog));
     std::memcpy(uniforms.data() +
-                    Fast::Oot3d::
+                    Fast::Sm3dl::
                         kPicaPackedFragmentLightingGlobalAmbientOffset,
                 ambient.data(),
                 sizeof(ambient));
 
-    Fast::Oot3d::PicaReflectionEnvironmentAccumulator accumulator;
+    Fast::Sm3dl::PicaReflectionEnvironmentAccumulator accumulator;
     accumulator.Observe(
         7U, "fog_factor lighting_global_ambient", uniforms, true);
     const auto profile = accumulator.Resolve(7U);
@@ -1029,18 +1029,18 @@ TEST(Oot3dReflectionIbl, DerivesStableEnvironmentFromPicaUniforms) {
 
     // A program key analyzes its source once: the keyed path gives the same
     // profile, and a later draw of that program reuses the terms.
-    Fast::Oot3d::PicaReflectionEnvironmentAccumulator keyed;
+    Fast::Sm3dl::PicaReflectionEnvironmentAccumulator keyed;
     keyed.Observe(7U, "fog_factor lighting_global_ambient", uniforms, true, 0x1234U);
     EXPECT_EQ(keyed.Resolve(7U).Signature, profile.Signature);
     keyed.Observe(10U, "", uniforms, true, 0x1234U);
     EXPECT_EQ(keyed.Resolve(10U).ObservationCount, 2U);
 }
 
-TEST(Oot3dReflectionIbl, SplitSumBrdfIsFiniteAndMaterialDependent) {
+TEST(Sm3dlflectionIbl, SplitSumBrdfIsFiniteAndMaterialDependent) {
     const auto smooth =
-        Fast::Oot3d::IntegrateReflectionBrdf(0.8F, 0.1F, 512U);
+        Fast::Sm3dl::IntegrateReflectionBrdf(0.8F, 0.1F, 512U);
     const auto rough =
-        Fast::Oot3d::IntegrateReflectionBrdf(0.3F, 0.9F, 512U);
+        Fast::Sm3dl::IntegrateReflectionBrdf(0.3F, 0.9F, 512U);
     for (float value :
          {smooth.Scale, smooth.Bias, rough.Scale, rough.Bias}) {
         EXPECT_TRUE(std::isfinite(value));
@@ -1051,9 +1051,9 @@ TEST(Oot3dReflectionIbl, SplitSumBrdfIsFiniteAndMaterialDependent) {
     EXPECT_NE(smooth.Scale, rough.Scale);
 }
 
-TEST(Oot3dReflectionDebug,
+TEST(Sm3dlflectionDebug,
      SeparatesReflectionWeightFromTemporalReactiveAlpha) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const std::array<float, 4> material{
         0.60F, 0.25F, 0.75F, 1.0F};
     const std::array<float, 4> reflection{
@@ -1078,18 +1078,18 @@ TEST(Oot3dReflectionDebug,
         (std::array<float, 3>{0.40F, 0.40F, 0.40F}));
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dReflectionIbl, ComputeShadersCompile) {
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlflectionIbl, ComputeShadersCompile) {
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(
         shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
     const std::array<std::pair<std::string, const char*>, 3> shaders{{
-        {Fast::Oot3d::BuildReflectionEnvironmentComputeShader(),
+        {Fast::Sm3dl::BuildReflectionEnvironmentComputeShader(),
          "reflection_environment.comp"},
-        {Fast::Oot3d::BuildReflectionBrdfComputeShader(),
+        {Fast::Sm3dl::BuildReflectionBrdfComputeShader(),
          "reflection_brdf.comp"},
-        {Fast::Oot3d::BuildReflectionMaterialResolveComputeShader(),
+        {Fast::Sm3dl::BuildReflectionMaterialResolveComputeShader(),
          "reflection_material_resolve.comp"},
     }};
     for (const auto& [source, name] : shaders) {
@@ -1103,8 +1103,8 @@ TEST(Oot3dReflectionIbl, ComputeShadersCompile) {
 }
 #endif
 
-TEST(Oot3dGrassDepth, RasterDepthProgramOnlyWhereDepthIsUnchanged) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassDepth, RasterDepthProgramOnlyWhereDepthIsUnchanged) {
+    using namespace Fast::Sm3dl;
     GrassPushConstants push;
     EXPECT_TRUE(GrassDepthIsRasterDepth(push));  // no PICA depth mapping
     push.Flags[0] = 1U;
@@ -1123,14 +1123,14 @@ TEST(Oot3dGrassDepth, RasterDepthProgramOnlyWhereDepthIsUnchanged) {
     EXPECT_EQ(rasterDepth.rfind("#version 450\n#define GRASS_RASTER_DEPTH 1\n", 0), 0U);
 }
 
-TEST(Oot3dGrassMotion, RequiresConsecutiveMatchingTopology) {
-    EXPECT_TRUE(Fast::Oot3d::GrassMotionHistoryMatches(10U,11U,180U,180U));
-    EXPECT_FALSE(Fast::Oot3d::GrassMotionHistoryMatches(10U,12U,180U,180U));
-    EXPECT_FALSE(Fast::Oot3d::GrassMotionHistoryMatches(10U,11U,180U,162U));
+TEST(Sm3dlGrassMotion, RequiresConsecutiveMatchingTopology) {
+    EXPECT_TRUE(Fast::Sm3dl::GrassMotionHistoryMatches(10U,11U,180U,180U));
+    EXPECT_FALSE(Fast::Sm3dl::GrassMotionHistoryMatches(10U,12U,180U,180U));
+    EXPECT_FALSE(Fast::Sm3dl::GrassMotionHistoryMatches(10U,11U,180U,162U));
 }
 
-TEST(Oot3dGrassQuality, PresetsAlwaysRestoreCoherentPerformanceValues) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassQuality, PresetsAlwaysRestoreCoherentPerformanceValues) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.MaxInstancesPerRoom = 499999U;
     settings.DrawDistance = 4999.0F;
@@ -1149,8 +1149,8 @@ TEST(Oot3dGrassQuality, PresetsAlwaysRestoreCoherentPerformanceValues) {
               settings.LodEndFraction);
 }
 
-TEST(Oot3dGrassDensity, SupportsAndValidates4096BladesPerSquareMetre) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassDensity, SupportsAndValidates4096BladesPerSquareMetre) {
+    using namespace Fast::Sm3dl;
     EXPECT_FLOAT_EQ(
         kMaximumGrassInstancesPerSquareMeter, 4096.0F);
     GraphicsSettings settings;
@@ -1168,8 +1168,8 @@ TEST(Oot3dGrassDensity, SupportsAndValidates4096BladesPerSquareMetre) {
         4096.0F);
 }
 
-TEST(Oot3dGrassShape, BoundsStaticCurvatureAndDynamicBendingTogether) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassShape, BoundsStaticCurvatureAndDynamicBendingTogether) {
+    using namespace Fast::Sm3dl;
     EXPECT_FLOAT_EQ(GrassBladeRadiusScale(0.0F, 0.0F, 0.0F), 1.0F);
     EXPECT_GT(GrassBladeRadiusScale(2.0F, 1.0F, 0.0F), 4.35F);
     EXPECT_GT(GrassBladeRadiusScale(2.0F, 1.0F, 2.0F),
@@ -1187,8 +1187,8 @@ TEST(Oot3dGrassShape, BoundsStaticCurvatureAndDynamicBendingTogether) {
     EXPECT_FLOAT_EQ(shape.BladeTwistDegrees, 180.0F);
 }
 
-TEST(Oot3dPicaToon, UsesOneIsotropicKernelAndResolutionIndependentWidth) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaToon, UsesOneIsotropicKernelAndResolutionIndependentWidth) {
+    using namespace Fast::Sm3dl;
     const auto kernel = ToonOutlineShaderLibrary();
     EXPECT_NE(BuildSceneCompositeComputeShader().find(kernel), std::string::npos);
     EXPECT_NE(BuildPicaScanoutFragmentShader().find(kernel), std::string::npos);
@@ -1200,69 +1200,69 @@ TEST(Oot3dPicaToon, UsesOneIsotropicKernelAndResolutionIndependentWidth) {
     EXPECT_FLOAT_EQ(ToonOutlineRenderWidth(3.0F, 960, 540), 1.5F);
 }
 
-TEST(Oot3dGrassSurfaceEligibility,
+TEST(Sm3dlGrassSurfaceEligibility,
      RejectsNonWorldAndTranslucentTextureDraws) {
-    Fast::Oot3d::GrassSurfaceDrawInfo draw{
+    Fast::Sm3dl::GrassSurfaceDrawInfo draw{
         true, true, true, true, true, true,
         true, true, false, true, true, false, true};
     EXPECT_TRUE(
-        Fast::Oot3d::IsGrassSurfaceDrawEligible(draw));
+        Fast::Sm3dl::IsGrassSurfaceDrawEligible(draw));
     draw.WorldSurface = false;
     EXPECT_FALSE(
-        Fast::Oot3d::IsGrassSurfaceDrawEligible(draw));
+        Fast::Sm3dl::IsGrassSurfaceDrawEligible(draw));
     draw.WorldSurface = true;
     draw.DepthWrite = false;
     EXPECT_FALSE(
-        Fast::Oot3d::IsGrassSurfaceDrawEligible(draw));
+        Fast::Sm3dl::IsGrassSurfaceDrawEligible(draw));
     draw.DepthWrite = true;
     draw.TranslucentBlend = true;
     EXPECT_FALSE(
-        Fast::Oot3d::IsGrassSurfaceDrawEligible(draw));
+        Fast::Sm3dl::IsGrassSurfaceDrawEligible(draw));
     draw.TranslucentBlend = false;
     draw.PerspectiveProjection = false;
     EXPECT_FALSE(
-        Fast::Oot3d::IsGrassSurfaceDrawEligible(draw));
+        Fast::Sm3dl::IsGrassSurfaceDrawEligible(draw));
     EXPECT_FALSE(
-        Fast::Oot3d::PicaFragmentSamplesGrassTexture0(
+        Fast::Sm3dl::PicaFragmentSamplesGrassTexture0(
             "layout(binding=1) uniform sampler2D pica_texture0;"));
     EXPECT_TRUE(
-        Fast::Oot3d::PicaFragmentSamplesGrassTexture0(
+        Fast::Sm3dl::PicaFragmentSamplesGrassTexture0(
             "vec4 c = texture(pica_texture0, uv);"));
     EXPECT_TRUE(
-        Fast::Oot3d::PicaFragmentSamplesGrassTexture0(
+        Fast::Sm3dl::PicaFragmentSamplesGrassTexture0(
             "vec4 c = textureProj(pica_texture0, uvw);"));
 }
 
-TEST(Oot3dGrassPrimitiveTopology,
+TEST(Sm3dlGrassPrimitiveTopology,
      ExpandsEveryPicaWorldTopologyForSurfaceExtraction) {
-    using Topology = Oot3d::Renderer::PicaTopology;
+    using Topology = Sm3dl::Renderer::PicaTopology;
     const std::vector<uint32_t> source{0U, 1U, 2U, 3U};
 
     EXPECT_EQ(
-        Fast::Oot3d::ExpandGrassPrimitiveIndices(
+        Fast::Sm3dl::ExpandGrassPrimitiveIndices(
             source, Topology::TriangleList),
         (std::vector<uint32_t>{0U, 1U, 2U}));
     EXPECT_EQ(
-        Fast::Oot3d::ExpandGrassPrimitiveIndices(
+        Fast::Sm3dl::ExpandGrassPrimitiveIndices(
             source, Topology::TriangleStrip),
         (std::vector<uint32_t>{
             0U, 1U, 2U, 2U, 1U, 3U}));
     EXPECT_EQ(
-        Fast::Oot3d::ExpandGrassPrimitiveIndices(
+        Fast::Sm3dl::ExpandGrassPrimitiveIndices(
             source, Topology::TriangleFan),
         (std::vector<uint32_t>{
             0U, 1U, 2U, 0U, 2U, 3U}));
     EXPECT_EQ(
-        Fast::Oot3d::ExpandGrassPrimitiveIndices(
+        Fast::Sm3dl::ExpandGrassPrimitiveIndices(
             source, Topology::GeometryShader),
         (std::vector<uint32_t>{0U, 1U, 2U}));
     EXPECT_TRUE(
-        Fast::Oot3d::IsGrassPrimitiveTopologySupported(
+        Fast::Sm3dl::IsGrassPrimitiveTopologySupported(
             Topology::GeometryShader));
 }
 
-TEST(Oot3dGrassTextureWrap, HonorsMaterialAndOverrideModes) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassTextureWrap, HonorsMaterialAndOverrideModes) {
+    using namespace Fast::Sm3dl;
     EXPECT_EQ(
         ResolveGrassTextureWrap(
             GrassWrapOverride::Material,
@@ -1291,9 +1291,9 @@ TEST(Oot3dGrassTextureWrap, HonorsMaterialAndOverrideModes) {
         0.25F);
 }
 
-TEST(Oot3dGrassMaskLevels,
+TEST(Sm3dlGrassMaskLevels,
      RemapsSelectedChannelToContinuousPlacementProbability) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GrassPlacementRule rule;
     rule.InputBlack = 0.25F;
     rule.InputWhite = 0.75F;
@@ -1310,9 +1310,9 @@ TEST(Oot3dGrassMaskLevels,
     EXPECT_FLOAT_EQ(EvaluateGrassMaskLevel(0.75F, rule), 0.1F);
 }
 
-TEST(Oot3dGrassMaskLevels,
+TEST(Sm3dlGrassMaskLevels,
      TreatsPreviewBlackAsExactAbsence) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GrassPlacementRule rule;
     rule.InputBlack = 0.0F;
     rule.InputWhite = 1.0F;
@@ -1328,9 +1328,9 @@ TEST(Oot3dGrassMaskLevels,
         0.0F);
 }
 
-TEST(Oot3dGrassMaskLevels,
+TEST(Sm3dlGrassMaskLevels,
      ActiveRectanglesKeepTheMaskOnlyInsideThem) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GrassPlacementRule rule;
     rule.InputBlack = 0.0F;
     rule.InputWhite = 1.0F;
@@ -1393,9 +1393,9 @@ std::vector<uint8_t> GrassTwinHalf(const std::vector<uint8_t>& rgba, uint32_t si
     return half;
 }
 
-class FakeGrassSignatures final : public Fast::Oot3d::GrassTextureSignatureSource {
+class FakeGrassSignatures final : public Fast::Sm3dl::GrassTextureSignatureSource {
   public:
-    std::shared_ptr<const Fast::Oot3d::GrassTextureSignature> Find(uint64_t hash, bool persist) override {
+    std::shared_ptr<const Fast::Sm3dl::GrassTextureSignature> Find(uint64_t hash, bool persist) override {
         ++Finds;
         if (persist) Persisted.push_back(hash);
         const auto found = Signatures.find(hash);
@@ -1403,11 +1403,11 @@ class FakeGrassSignatures final : public Fast::Oot3d::GrassTextureSignatureSourc
     }
     uint64_t Generation() const override { return Serial; }
     void Add(uint64_t hash, uint32_t side, const std::vector<uint8_t>& rgba) {
-        Signatures[hash] = std::make_shared<const Fast::Oot3d::GrassTextureSignature>(
-            Fast::Oot3d::ComputeGrassTextureSignature(uint16_t(side), uint16_t(side), rgba));
+        Signatures[hash] = std::make_shared<const Fast::Sm3dl::GrassTextureSignature>(
+            Fast::Sm3dl::ComputeGrassTextureSignature(uint16_t(side), uint16_t(side), rgba));
         ++Serial;
     }
-    std::unordered_map<uint64_t, std::shared_ptr<const Fast::Oot3d::GrassTextureSignature>> Signatures;
+    std::unordered_map<uint64_t, std::shared_ptr<const Fast::Sm3dl::GrassTextureSignature>> Signatures;
     std::vector<uint64_t> Persisted;
     uint64_t Serial = 1U;
     size_t Finds = 0U;
@@ -1415,8 +1415,8 @@ class FakeGrassSignatures final : public Fast::Oot3d::GrassTextureSignatureSourc
 
 } // namespace
 
-TEST(Oot3dGrassTextureTwins, SameImageScoresAboveDifferentImages) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassTextureTwins, SameImageScoresAboveDifferentImages) {
+    using namespace Fast::Sm3dl;
     const auto original = GrassTwinPattern(11U, 128U);
     const auto sig = ComputeGrassTextureSignature(128U, 128U, original);
     // Another tint, half the size, a patch painted over: the same image.
@@ -1440,8 +1440,8 @@ TEST(Oot3dGrassTextureTwins, SameImageScoresAboveDifferentImages) {
     EXPECT_EQ(GrassTextureTwinScore(sig, wide), -1.0F);
 }
 
-TEST(Oot3dGrassTextureTwins, InheritedRuleMapsTheTwinsTintOntoTheSource) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassTextureTwins, InheritedRuleMapsTheTwinsTintOntoTheSource) {
+    using namespace Fast::Sm3dl;
     const auto source = ComputeGrassTextureSignature(128U, 128U, GrassTwinPattern(5U, 128U));
     const auto twin = ComputeGrassTextureSignature(128U, 128U, GrassTwinPattern(5U, 128U, 0.5F));
     GrassPlacementRule rule;
@@ -1476,8 +1476,8 @@ TEST(Oot3dGrassTextureTwins, InheritedRuleMapsTheTwinsTintOntoTheSource) {
     }
 }
 
-TEST(Oot3dGrassTextureTwins, SignatureStoreRoundTrips) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassTextureTwins, SignatureStoreRoundTrips) {
+    using namespace Fast::Sm3dl;
     const auto a = ComputeGrassTextureSignature(128U, 128U, GrassTwinPattern(1U, 128U));
     const auto b = ComputeGrassTextureSignature(64U, 64U, GrassTwinPattern(2U, 64U));
     std::stringstream stream;
@@ -1495,8 +1495,8 @@ TEST(Oot3dGrassTextureTwins, SignatureStoreRoundTrips) {
     EXPECT_EQ(ReadGrassTextureSignatures(truncated).size(), 1U);
 }
 
-TEST(Oot3dGrassTextureTwins, TexturesWithoutTheirOwnRuleInheritTheirTwinsRule) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassTextureTwins, TexturesWithoutTheirOwnRuleInheritTheirTwinsRule) {
+    using namespace Fast::Sm3dl;
     FakeGrassSignatures signatures;
     auto& twins = GrassTwinRules::Instance();
     twins.SetSource(&signatures);
@@ -1539,9 +1539,9 @@ TEST(Oot3dGrassTextureTwins, TexturesWithoutTheirOwnRuleInheritTheirTwinsRule) {
     twins.SetSource(nullptr);
 }
 
-TEST(Oot3dGrassTextureCoordinates,
+TEST(Sm3dlGrassTextureCoordinates,
      DecodesCmbUvScaleMatrixAndNativeVFlip) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr std::string_view vertexSource = R"glsl(
 void main() {
     reg_tmp10.xy = (uniforms.f[91].xxxx * pica_input3.xyyy).xy;
@@ -1592,9 +1592,9 @@ void main() {
         0U);
 }
 
-TEST(Oot3dGrassTextureCoordinates,
+TEST(Sm3dlGrassTextureCoordinates,
      DeclinesProceduralAndProjectiveCoordinates) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr std::string_view vertexSource = R"glsl(
 void main() {
     reg_tmp10.xy = (uniforms.f[91].xxxx * pica_input3.xyyy).xy;
@@ -1646,9 +1646,9 @@ void main() {
             UnsupportedFragmentSampling);
 }
 
-TEST(Oot3dGrassTextureCoordinates,
+TEST(Sm3dlGrassTextureCoordinates,
      VersionCanonicalizesSignedZero) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaGrassTextureCoordinateTransform positiveZero;
     positiveZero.RawToSample = {
         1.0F, 0.0F, 0.0F,
@@ -1668,17 +1668,17 @@ TEST(Oot3dGrassTextureCoordinates,
         PicaGrassTextureCoordinateTransformVersion(negativeZero));
 }
 
-TEST(Oot3dGrassMotion, ComputesPreviousMinusCurrentUv) {
-    const auto motion=Fast::Oot3d::ComputeGrassMotionUv(
+TEST(Sm3dlGrassMotion, ComputesPreviousMinusCurrentUv) {
+    const auto motion=Fast::Sm3dl::ComputeGrassMotionUv(
         {0.4F,-0.2F,0,2.0F},{0.0F,0.2F,0,1.0F},true);
     EXPECT_NEAR(motion[0],-0.1F,1.0e-6F);
     EXPECT_NEAR(motion[1],0.15F,1.0e-6F);
-    EXPECT_EQ(Fast::Oot3d::ComputeGrassMotionUv(
+    EXPECT_EQ(Fast::Sm3dl::ComputeGrassMotionUv(
         {0,0,0,1},{0,0,0,1},false),(std::array<float,2>{}));
 }
 
-TEST(Oot3dGrassBladeGeometry, HonorsSegmentCountAndEndpoints) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassBladeGeometry, HonorsSegmentCountAndEndpoints) {
+    using namespace Fast::Sm3dl;
     for (const uint8_t segments : {1U, 2U, 5U, 12U}) {
         std::vector<GrassBladeGeometryVertex> vertices;
         AppendGrassBladeGeometry(
@@ -1695,23 +1695,23 @@ TEST(Oot3dGrassBladeGeometry, HonorsSegmentCountAndEndpoints) {
     }
 }
 
-TEST(Oot3dGrassPlacementCache,
+TEST(Sm3dlGrassPlacementCache,
      FingerprintIncludesUnifiedGenerationSettings) {
-    Fast::Oot3d::GrassPlacementRule rule;
-    Fast::Oot3d::GrassGenerationSettings generation;
+    Fast::Sm3dl::GrassPlacementRule rule;
+    Fast::Sm3dl::GrassGenerationSettings generation;
     const uint64_t baseline =
-        Fast::Oot3d::GrassPlacementRuleVersion(
+        Fast::Sm3dl::GrassPlacementRuleVersion(
             rule, generation);
     generation.BladeHeightMax += 1.0F;
     EXPECT_NE(
-        Fast::Oot3d::GrassPlacementRuleVersion(
+        Fast::Sm3dl::GrassPlacementRuleVersion(
             rule, generation),
         baseline);
 }
 
-TEST(Oot3dGrassPlacement,
+TEST(Sm3dlGrassPlacement,
      EnforcesSpacingAndBuildsDeterministicSpatialClusters) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const std::array<GrassSourceVertex, 3> vertices{{
         {{0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F},
          {0.0F, 0.0F}},
@@ -1789,9 +1789,9 @@ TEST(Oot3dGrassPlacement,
     }
 }
 
-TEST(Oot3dGrassPlacement,
+TEST(Sm3dlGrassPlacement,
      ProducesNoAnchorsFromAnExactBlackMask) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const std::array<GrassSourceVertex, 3> vertices{{
         {{0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F},
          {0.0F, 0.0F}},
@@ -1823,9 +1823,9 @@ TEST(Oot3dGrassPlacement,
             .empty());
 }
 
-TEST(Oot3dGrassPlacementCache,
+TEST(Sm3dlGrassPlacementCache,
      ReplacesSupersededVersionsOfTheSameSurfaceRule) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GrassPlacementCache cache;
     const GrassPlacementKey first{
         11U, 101U, 22U, 7U};
@@ -1842,9 +1842,9 @@ TEST(Oot3dGrassPlacementCache,
     EXPECT_NE(cache.Find(replacement), nullptr);
 }
 
-TEST(Oot3dGrassPlacement,
+TEST(Sm3dlGrassPlacement,
      SeparatesIndividualJitterFromGroupDistribution) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const std::array<GrassSourceVertex, 3> vertices{{
         {{0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F},
          {0.0F, 0.0F}},
@@ -1907,9 +1907,9 @@ TEST(Oot3dGrassPlacement,
             source, clusteredGeneration));
 }
 
-TEST(Oot3dGrassTextureColor, UsesAlphaWeightedAverage) {
+TEST(Sm3dlGrassTextureColor, UsesAlphaWeightedAverage) {
     auto& cache =
-        Fast::Oot3d::GrassTextureSourceCache::Instance();
+        Fast::Sm3dl::GrassTextureSourceCache::Instance();
     cache.Clear();
     const std::array<uint8_t, 8> pixels{
         255U, 32U, 16U, 255U,
@@ -1917,10 +1917,10 @@ TEST(Oot3dGrassTextureColor, UsesAlphaWeightedAverage) {
     cache.ObserveDecoded(91U, 2U, 1U, pixels);
     const auto redMask =
         cache.AcquireMaskShared(
-            91U, Fast::Oot3d::GrassSampleChannel::Red);
+            91U, Fast::Sm3dl::GrassSampleChannel::Red);
     const auto redMaskAgain =
         cache.AcquireMaskShared(
-            91U, Fast::Oot3d::GrassSampleChannel::Red);
+            91U, Fast::Sm3dl::GrassSampleChannel::Red);
     ASSERT_NE(redMask, nullptr);
     EXPECT_EQ(redMask, redMaskAgain);
     EXPECT_EQ(
@@ -1934,8 +1934,8 @@ TEST(Oot3dGrassTextureColor, UsesAlphaWeightedAverage) {
     cache.Clear();
 }
 
-TEST(Oot3dGrassTextureColor, GridUsesOnlyTwoNearestDistanceWeightedPoints) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassTextureColor, GridUsesOnlyTwoNearestDistanceWeightedPoints) {
+    using namespace Fast::Sm3dl;
     auto grid = std::make_shared<GrassTextureColorGrid>();
     for (auto& rgb : grid->Rgb) rgb = {0, 255, 255};
     grid->Rgb[0] = {0, 0, 0};
@@ -1954,8 +1954,8 @@ TEST(Oot3dGrassTextureColor, GridUsesOnlyTwoNearestDistanceWeightedPoints) {
     EXPECT_EQ(GrassTextureColorSource{}.SamplePacked(0, 0, GrassTextureWrap::Repeat, GrassTextureWrap::Repeat), 0U);
 }
 
-TEST(Oot3dGrassTextureColor, GridIsSharedAndSurvivesSourceCacheReset) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassTextureColor, GridIsSharedAndSurvivesSourceCacheReset) {
+    using namespace Fast::Sm3dl;
     auto& cache = GrassTextureSourceCache::Instance();
     cache.Clear();
     std::vector<uint8_t> pixels(8U * 8U * 4U);
@@ -1977,8 +1977,8 @@ TEST(Oot3dGrassTextureColor, GridIsSharedAndSurvivesSourceCacheReset) {
     cache.Clear();
 }
 
-TEST(Oot3dGrassVisibility, CullsOutsideAndReducesFarGeometry) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, CullsOutsideAndReducesFarGeometry) {
+    using namespace Fast::Sm3dl;
     const std::array<float, 16> identity{
         1, 0, 0, 0, 0, 1, 0, 0,
         0, 0, 1, 0, 0, 0, 0, 1};
@@ -2060,8 +2060,8 @@ TEST(Oot3dGrassVisibility, CullsOutsideAndReducesFarGeometry) {
         GrassLodRetention(settings, 500.0F));
 }
 
-TEST(Oot3dGrassVisibility, SegmentDistancesAreIndependentOfDensityAndDrawRange) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, SegmentDistancesAreIndependentOfDensityAndDrawRange) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.DrawDistance = 5000.0F;
     settings.Appearance.BladeSegments = 8U;
@@ -2080,8 +2080,8 @@ TEST(Oot3dGrassVisibility, SegmentDistancesAreIndependentOfDensityAndDrawRange) 
     EXPECT_EQ(ResolveGrassLod(settings, 101.0F, 1U).BladeSegments, 2U);
 }
 
-TEST(Oot3dGrassVisibility, UsesAtMostThreeOrderedTopologyBandsAcrossSupportedLodPolicies) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, UsesAtMostThreeOrderedTopologyBandsAcrossSupportedLodPolicies) {
+    using namespace Fast::Sm3dl;
     constexpr float drawDistance = 4096.0F;
     constexpr float lodStart = 0.23F;
     constexpr float lodEnd = 0.91F;
@@ -2115,8 +2115,8 @@ TEST(Oot3dGrassVisibility, UsesAtMostThreeOrderedTopologyBandsAcrossSupportedLod
     }
 }
 
-TEST(Oot3dGrassVisibility, DistantDensityFallsQuarticallyWithoutAffectingNearCoverage) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassVisibility, DistantDensityFallsQuarticallyWithoutAffectingNearCoverage) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.FarTuftsEnabled = false;
     settings.DrawDistance = 1000;
@@ -2134,8 +2134,8 @@ TEST(Oot3dGrassVisibility, DistantDensityFallsQuarticallyWithoutAffectingNearCov
     }
 }
 
-TEST(Oot3dGrassShading, SamplesNativeFogAndCmbLights) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassShading, SamplesNativeFogAndCmbLights) {
+    using namespace Fast::Sm3dl;
     std::vector<uint8_t> vertexUniforms(
         80U + (0x56U + 3U) * 16U, 0U);
     const uint32_t lightingEnabled = 1U << 9U;
@@ -2188,7 +2188,7 @@ TEST(Oot3dGrassShading, SamplesNativeFogAndCmbLights) {
     const auto environment =
         DecodeGrassShadingEnvironment(
             vertexUniforms, fragmentUniforms,
-            {Oot3d::Renderer::kPicaFragmentFeatureSchemaVersion,
+            {Sm3dl::Renderer::kPicaFragmentFeatureSchemaVersion,
              false, true, false, 5U},
             viewToWorld);
     ASSERT_EQ(environment.ActiveLightCount, 1U);
@@ -2205,39 +2205,39 @@ TEST(Oot3dGrassShading, SamplesNativeFogAndCmbLights) {
         0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 100, 200, 300, 1};
     const auto rolled = DecodeGrassShadingEnvironment(
         vertexUniforms, fragmentUniforms,
-        {Oot3d::Renderer::kPicaFragmentFeatureSchemaVersion, false, true, false, 5U},
+        {Sm3dl::Renderer::kPicaFragmentFeatureSchemaVersion, false, true, false, 5U},
         rolledViewToWorld);
     const auto rolledLit = EvaluateGrassLighting(rolled, {-1.0F, 0.0F, 0.0F});
     for (size_t channel = 0; channel < 3; ++channel)
         EXPECT_NEAR(rolledLit.Rgb[channel], lit.Rgb[channel], 1.0e-6F);
 }
 
-TEST(Oot3dGrassWind, RandomnessControlsPerBladePhase) {
-    Fast::Oot3d::InteractiveGrassSettings settings;
+TEST(Sm3dlGrassWind, RandomnessControlsPerBladePhase) {
+    Fast::Sm3dl::InteractiveGrassSettings settings;
     settings.WindStrength = 1.0F;
     settings.WindSpeed = 1.0F;
     settings.MaximumBend = 4.0F;
     settings.WindRandomness = 0.0F;
     const std::array<float, 3> position{100.0F, 0.0F, 200.0F};
     const auto uniformA =
-        Fast::Oot3d::EvaluateGrassWind(
+        Fast::Sm3dl::EvaluateGrassWind(
             settings, position, 0.25F, 2.0);
     const auto uniformB =
-        Fast::Oot3d::EvaluateGrassWind(
+        Fast::Sm3dl::EvaluateGrassWind(
             settings, position, 4.25F, 2.0);
     EXPECT_FLOAT_EQ(uniformA[0], uniformB[0]);
     EXPECT_FLOAT_EQ(uniformA[1], uniformB[1]);
 
     settings.WindRandomness = 1.0F;
     const auto randomized =
-        Fast::Oot3d::EvaluateGrassWind(
+        Fast::Sm3dl::EvaluateGrassWind(
             settings, position, 4.25F, 2.0);
     EXPECT_TRUE(randomized[0] != uniformA[0] ||
                 randomized[1] != uniformA[1]);
 }
 
-TEST(Oot3dRigidMotion, TracksConsecutiveInstanceMotionAndRejectsGaps) {
-    Fast::Oot3d::PicaRigidMotionTracker tracker;
+TEST(Sm3dlRigidMotion, TracksConsecutiveInstanceMotionAndRejectsGaps) {
+    Fast::Sm3dl::PicaRigidMotionTracker tracker;
     EXPECT_FALSE(tracker.Track(7U, 10U, {0,0,0,1}, {}).Valid);
     const auto moved=tracker.Track(7U,11U,{0.2F,-0.4F,0,1},{});
     ASSERT_TRUE(moved.Valid);
@@ -2246,7 +2246,7 @@ TEST(Oot3dRigidMotion, TracksConsecutiveInstanceMotionAndRejectsGaps) {
     EXPECT_FALSE(tracker.Track(7U,13U,{0.3F,-0.4F,0,1},{}).Valid);
 }
 
-TEST(Oot3dRigidMotion, DecodesCommonRigidUniformOrigin) {
+TEST(Sm3dlRigidMotion, DecodesCommonRigidUniformOrigin) {
     std::vector<uint8_t> bytes(448U, 0U);
     const std::array<float,16> identity{
         1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
@@ -2255,14 +2255,14 @@ TEST(Oot3dRigidMotion, DecodesCommonRigidUniformOrigin) {
     std::memcpy(bytes.data()+floats+4U*16U,identity.data(),3U*16U);
     std::memcpy(bytes.data()+floats+20U*16U,identity.data(),3U*16U);
     std::array<float,4> clip{};
-    ASSERT_TRUE(Fast::Oot3d::DecodeCommonRigidOriginClip(bytes,false,clip));
+    ASSERT_TRUE(Fast::Sm3dl::DecodeCommonRigidOriginClip(bytes,false,clip));
     EXPECT_FLOAT_EQ(clip[0],0.0F);
     EXPECT_FLOAT_EQ(clip[1],0.0F);
     EXPECT_FLOAT_EQ(clip[3],1.0F);
 }
 
-TEST(Oot3dRigidMotion, ShaderVariantAddsGuideWithoutChangingTextures) {
-    const auto variant=Fast::Oot3d::BuildPicaRigidMotionShaderVariant(
+TEST(Sm3dlRigidMotion, ShaderVariantAddsGuideWithoutChangingTextures) {
+    const auto variant=Fast::Sm3dl::BuildPicaRigidMotionShaderVariant(
         "#version 450\nlayout(location=0) out vec4 color;\nvoid main(){color=vec4(1);}\n",9U);
     ASSERT_TRUE(variant.Applied);
     EXPECT_NE(variant.FragmentKey,9U);
@@ -2270,8 +2270,8 @@ TEST(Oot3dRigidMotion, ShaderVariantAddsGuideWithoutChangingTextures) {
     EXPECT_NE(variant.Source.find("pica_rigid_motion_guide ="),std::string::npos);
 }
 
-TEST(Oot3dRigidMotion, VertexVariantAddsHomogeneousJitter) {
-    const auto variant=Fast::Oot3d::BuildPicaTemporalVertexVariant(
+TEST(Sm3dlRigidMotion, VertexVariantAddsHomogeneousJitter) {
+    const auto variant=Fast::Sm3dl::BuildPicaTemporalVertexVariant(
         "#version 450\nlayout(set=0,binding=0) uniform U{vec4 f[96];} uniforms;\n"
         "vec4 pica_output0 = vec4(0);\nvoid exec_shader(){}\n"
         "void main(){exec_shader();gl_Position=pica_output0;}\n",11U);
@@ -2280,43 +2280,43 @@ TEST(Oot3dRigidMotion, VertexVariantAddsHomogeneousJitter) {
     EXPECT_NE(variant.FragmentKey,11U);
 }
 
-TEST(Oot3dTemporalJitter, IsBoundedDeterministicAndRepeatsAfterEightFrames) {
+TEST(Sm3dlTemporalJitter, IsBoundedDeterministicAndRepeatsAfterEightFrames) {
     for (uint64_t frame = 0; frame < 8; ++frame) {
-        const auto sample = Fast::Oot3d::TemporalJitterForFrame(frame);
+        const auto sample = Fast::Sm3dl::TemporalJitterForFrame(frame);
         EXPECT_GE(sample.PixelOffset[0], -0.5F);
         EXPECT_LT(sample.PixelOffset[0], 0.5F);
         EXPECT_GE(sample.PixelOffset[1], -0.5F);
         EXPECT_LT(sample.PixelOffset[1], 0.5F);
         EXPECT_EQ(sample.PixelOffset,
-                  Fast::Oot3d::TemporalJitterForFrame(frame + 8)
+                  Fast::Sm3dl::TemporalJitterForFrame(frame + 8)
                       .PixelOffset);
     }
 }
 
-TEST(Oot3dTemporalJitter, SupportsProviderSpecificPhaseCount) {
+TEST(Sm3dlTemporalJitter, SupportsProviderSpecificPhaseCount) {
     for (uint64_t frame = 0; frame < 18U; ++frame) {
-        EXPECT_EQ(Fast::Oot3d::TemporalJitterForFrame(frame, 18U).PixelOffset,
-                  Fast::Oot3d::TemporalJitterForFrame(frame + 18U, 18U)
+        EXPECT_EQ(Fast::Sm3dl::TemporalJitterForFrame(frame, 18U).PixelOffset,
+                  Fast::Sm3dl::TemporalJitterForFrame(frame + 18U, 18U)
                       .PixelOffset);
     }
-    EXPECT_NE(Fast::Oot3d::TemporalJitterForFrame(0U, 18U).PixelOffset,
-              Fast::Oot3d::TemporalJitterForFrame(8U, 18U).PixelOffset);
+    EXPECT_NE(Fast::Sm3dl::TemporalJitterForFrame(0U, 18U).PixelOffset,
+              Fast::Sm3dl::TemporalJitterForFrame(8U, 18U).PixelOffset);
 }
 
-TEST(Oot3dTemporalJitter, AppliesClipSpaceOffsetThroughHomogeneousW) {
+TEST(Sm3dlTemporalJitter, AppliesClipSpaceOffsetThroughHomogeneousW) {
     const std::array<float, 16> matrix{
         1, 0, 0, 0, 0, 1, 0, 0,
         0, 0, 1, -1, 0, 0, 0, 0};
-    const auto jittered = Fast::Oot3d::ApplyTemporalJitterToClipMatrix(
+    const auto jittered = Fast::Sm3dl::ApplyTemporalJitterToClipMatrix(
         matrix, {0.5F, -0.25F}, 400.0F, 200.0F);
     EXPECT_FLOAT_EQ(jittered[8], -0.0025F);
     EXPECT_FLOAT_EQ(jittered[9], 0.0025F);
-    EXPECT_TRUE(Fast::Oot3d::HasPerspectiveClipW(matrix));
+    EXPECT_TRUE(Fast::Sm3dl::HasPerspectiveClipW(matrix));
 }
 
-TEST(Oot3dPerspectiveFov,
+TEST(Sm3dlPerspectiveFov,
      ScalesBothAxesAndPreservesOpticalCenters) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const PerspectiveFovInput input{
         {-2.0F, 4.0F, -1.0F, 3.0F, 2.0F, 1000.0F},
         1.5F, ResolveScenePresentationPolicy(400U, 240U), true};
@@ -2343,9 +2343,9 @@ TEST(Oot3dPerspectiveFov,
                 result.PerspectiveScale, 1.0e-6F);
 }
 
-TEST(Oot3dPerspectiveFov,
+TEST(Sm3dlPerspectiveFov,
      LeavesOrthographicProjectionUntouched) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const PerspectiveFovInput input{
         {-2.0F, 4.0F, -1.0F, 3.0F, 2.0F, 1000.0F},
         1.5F, ResolveScenePresentationPolicy(1280U, 720U), false};
@@ -2357,9 +2357,9 @@ TEST(Oot3dPerspectiveFov,
     EXPECT_FLOAT_EQ(result.Frustum.Top, input.Frustum.Top);
 }
 
-TEST(Oot3dPerspectiveFov,
+TEST(Sm3dlPerspectiveFov,
      ExtendsHorizontalAt16x9AndVerticalAt4x3) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const PerspectiveFrustum native{
         -2.0F, 2.0F, -1.0F, 1.0F, 2.0F, 1000.0F};
 
@@ -2393,9 +2393,9 @@ TEST(Oot3dPerspectiveFov,
     EXPECT_FLOAT_EQ(standard.Frustum.Top, 1.25F);
 }
 
-TEST(Oot3dPerspectiveFov,
+TEST(Sm3dlPerspectiveFov,
      ComposesGeneralMultiplierWithAspectWithoutMovingOpticalCenter) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto result = ResolvePerspectiveFov({
         {-2.0F, 4.0F, -1.0F, 3.0F, 2.0F, 1000.0F},
         1.25F,
@@ -2413,9 +2413,9 @@ TEST(Oot3dPerspectiveFov,
                 result.PerspectiveScale * 1.25F, 1.0e-6F);
 }
 
-TEST(Oot3dPresentationPacing,
+TEST(Sm3dlPresentationPacing,
      MapsSettingsWithoutChangingSimulationPolicy) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto original =
         ResolvePresentationPacingPolicy(FrameRateMode::Original30);
     EXPECT_TRUE(original.Enabled);
@@ -2463,9 +2463,9 @@ TEST(Oot3dPresentationPacing,
     EXPECT_FLOAT_EQ(x3Sample.SampleDeltaSeconds, 1.0F / 90.0F);
 }
 
-TEST(Oot3dRenderResolution,
+TEST(Sm3dlnderResolution,
      SeparatesOutputAndScaledNativePicaExtent) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto ordinary = ResolveNativePicaRenderExtent(
         {320U, 240U}, {1920U, 1080U}, 1.5F);
     EXPECT_EQ(ordinary.Width, 480U);
@@ -2495,9 +2495,9 @@ TEST(Oot3dRenderResolution,
     EXPECT_EQ(nativeTopScreen.Height, 400U);
 }
 
-TEST(Oot3dRenderResolution,
+TEST(Sm3dlnderResolution,
      UpscalerQualityOverridesButPreservesUserScale) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings;
     settings.InternalResolutionScale = 1.75F;
     EXPECT_FLOAT_EQ(ResolveInternalResolutionScale(settings), 1.75F);
@@ -2532,9 +2532,9 @@ TEST(Oot3dRenderResolution,
     EXPECT_FLOAT_EQ(ResolveInternalResolutionScale(settings), 0.5F);
 }
 
-TEST(Oot3dAntiAliasingFramePolicy,
+TEST(Sm3dlAntiAliasingFramePolicy,
      KeepsSpatialTemporalAndMultisampleModesExclusive) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings;
     const AntiAliasingFrameCapabilities capabilities{
         true, true, true, false};
@@ -2603,8 +2603,8 @@ TEST(Oot3dAntiAliasingFramePolicy,
             .MinimumJitterPhases);
 }
 
-TEST(Oot3dUpscalerGuides, CoverTheDisplayTransferFootprint) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerGuides, CoverTheDisplayTransferFootprint) {
+    using namespace Fast::Sm3dl;
     // The native top-screen transfer halves the target's first axis: each
     // colour texel covers two guide texels, the second axis maps 1:1.
     for (uint32_t pixel = 0U; pixel < 640U; ++pixel) {
@@ -2661,7 +2661,7 @@ Fast::Renderer3ds::PicaTevProgram FadedGlowProgram() {
 }
 } // namespace
 
-TEST(Oot3dSurfaceEmission, FollowsTheCombinerConstant) {
+TEST(Sm3dlSurfaceEmission, FollowsTheCombinerConstant) {
     using namespace Fast::Renderer3ds;
     NativeBlendState additive;
     additive.Enabled = true;
@@ -2688,7 +2688,7 @@ TEST(Oot3dSurfaceEmission, FollowsTheCombinerConstant) {
     EXPECT_NEAR(out[3], 0.6F, 1.0F / 255.0F);
 }
 
-TEST(Oot3dSurfaceEmission, StrengthIsHowTheLastFrameDrewTheSurface) {
+TEST(Sm3dlSurfaceEmission, StrengthIsHowTheLastFrameDrewTheSurface) {
     using namespace Fast::Renderer3ds;
     constexpr uint64_t halo = 0x264dcff34c144b3dULL, other = 0x1234U;
     PicaSurfaceEmissionRegistry registry;
@@ -2715,8 +2715,8 @@ TEST(Oot3dSurfaceEmission, StrengthIsHowTheLastFrameDrewTheSurface) {
     EXPECT_FALSE(registry.Follows(halo));
 }
 
-TEST(Oot3dUpscalerGuides, MotionLeavesTheJitterOut) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerGuides, MotionLeavesTheJitterOut) {
+    using namespace Fast::Sm3dl;
     const std::array<float, 2> current{0.25F / 480.0F, -0.125F / 853.0F};
     const std::array<float, 2> previous{-0.375F / 480.0F, 0.3F / 853.0F};
     const auto correction = UpscalerMotionJitterCorrection(current, previous);
@@ -2737,8 +2737,8 @@ TEST(Oot3dUpscalerGuides, MotionLeavesTheJitterOut) {
     EXPECT_FLOAT_EQ(sky[1], 0.0F);
 }
 
-TEST(Oot3dUpscalerDescriptors, RecycledImageCannotSelectRetiredViews) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerDescriptors, RecycledImageCannotSelectRetiredViews) {
+    using namespace Fast::Sm3dl;
     // Same image values, formats and extents after guide recreation. Only the
     // owner's lifetime distinguishes the new views from the retired set.
     std::array<UpscalerDescriptorBinding, 2> bindings{{{0x10U, 1U, false}, {0x20U, 2U, true}}};
@@ -2760,8 +2760,8 @@ TEST(Oot3dUpscalerDescriptors, RecycledImageCannotSelectRetiredViews) {
     EXPECT_EQ(sets.find(*BuildUpscalerDescriptorKey(true, bindings)), sets.end());
 }
 
-TEST(Oot3dUpscalerDescriptors, MissingLifetimeAndDifferentBindingContractsCannotHit) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerDescriptors, MissingLifetimeAndDifferentBindingContractsCannotHit) {
+    using namespace Fast::Sm3dl;
     std::array<UpscalerDescriptorBinding, 1> bindings{{{0x10U, 1U, false}}};
     const auto sampled = BuildUpscalerDescriptorKey(true, bindings);
     ASSERT_TRUE(sampled);
@@ -2775,8 +2775,8 @@ TEST(Oot3dUpscalerDescriptors, MissingLifetimeAndDifferentBindingContractsCannot
     EXPECT_FALSE(BuildUpscalerDescriptorKey(true, {}));
 }
 
-TEST(Oot3dUpscalerInstances, SpareCapacityDoesNotDrainRecordedWork) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerInstances, SpareCapacityDoesNotDrainRecordedWork) {
+    using namespace Fast::Sm3dl;
     UpscalerInstances<int*> instances;
     int a = 0, b = 0;
     const NriDlssFeatureKey keyA{3840U, 2160U};
@@ -2792,8 +2792,8 @@ TEST(Oot3dUpscalerInstances, SpareCapacityDoesNotDrainRecordedWork) {
     EXPECT_EQ(instances.Find(keyB), &b);
 }
 
-TEST(Oot3dUpscalerInstances, FailedCompletionPreservesFeaturesAndHistory) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerInstances, FailedCompletionPreservesFeaturesAndHistory) {
+    using namespace Fast::Sm3dl;
     UpscalerInstances<int*> instances;
     int a = 0, b = 0, c = 0;
     const NriDlssFeatureKey keyA{3840U, 2160U}, keyB{3840U, 4320U}, keyC{1920U, 1080U};
@@ -2814,8 +2814,8 @@ TEST(Oot3dUpscalerInstances, FailedCompletionPreservesFeaturesAndHistory) {
     EXPECT_FALSE(instances.Resumes(&a));
 }
 
-TEST(Oot3dUpscalerInstances, EvictionCompletesPrefixBeforeReleasingTheLeastRecentlyUsedFeature) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerInstances, EvictionCompletesPrefixBeforeReleasingTheLeastRecentlyUsedFeature) {
+    using namespace Fast::Sm3dl;
     UpscalerInstances<int*> instances;
     int a = 0, b = 0, c = 0;
     const NriDlssFeatureKey keyA{3840U, 2160U}, keyB{3840U, 4320U}, keyC{1920U, 1080U};
@@ -2840,8 +2840,8 @@ TEST(Oot3dUpscalerInstances, EvictionCompletesPrefixBeforeReleasingTheLeastRecen
     EXPECT_EQ(instances.Find(keyC), &c);
 }
 
-TEST(Oot3dUpscalerInstances, SettingsRetirementCompletesOnceBeforeAllReleases) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerInstances, SettingsRetirementCompletesOnceBeforeAllReleases) {
+    using namespace Fast::Sm3dl;
     UpscalerInstances<int*> instances;
     int a = 0, b = 0;
     instances.Add({3840U, 2160U}, &a);
@@ -2861,8 +2861,8 @@ TEST(Oot3dUpscalerInstances, SettingsRetirementCompletesOnceBeforeAllReleases) {
 // The upscaler sees the surface the way the screen shows it: an upright texel
 // is the surface texel PresentationToStorage names at its centre, for both
 // display-transfer flips, and the output turn is the exact inverse.
-TEST(Oot3dUpscalerOrientation, UprightTexelsAreThePresentedSurface) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscalerOrientation, UprightTexelsAreThePresentedSurface) {
+    using namespace Fast::Sm3dl;
     constexpr uint32_t width = 720U, height = 1280U;
     const auto upright = UprightExtent(width, height);
     EXPECT_EQ(upright[0], 1280U);
@@ -2897,31 +2897,31 @@ TEST(Oot3dUpscalerOrientation, UprightTexelsAreThePresentedSurface) {
     }
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dUpscalerOrientation, ShadersCompile) {
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlUpscalerOrientation, ShadersCompile) {
     shaderc::Compiler compiler;
     for (const auto& [source, name] :
-         {std::pair{Fast::Oot3d::BuildUpscalerUprightInputShader(), "oot3d_upscaler_upright_inputs.comp"},
-          std::pair{Fast::Oot3d::BuildUpscalerUprightOutputShader(), "oot3d_upscaler_upright_output.comp"}}) {
+         {std::pair{Fast::Sm3dl::BuildUpscalerUprightInputShader(), "sm3dl_upscaler_upright_inputs.comp"},
+          std::pair{Fast::Sm3dl::BuildUpscalerUprightOutputShader(), "sm3dl_upscaler_upright_output.comp"}}) {
         const auto result = compiler.CompileGlslToSpv(source, shaderc_compute_shader, name);
         EXPECT_EQ(result.GetCompilationStatus(), shaderc_compilation_status_success) << result.GetErrorMessage();
     }
 }
 #endif
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dUpscalerGuides, ResampleShaderCompiles) {
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlUpscalerGuides, ResampleShaderCompiles) {
     shaderc::Compiler compiler;
     const auto result = compiler.CompileGlslToSpv(
-        Fast::Oot3d::BuildUpscalerGuideResampleShader(), shaderc_compute_shader,
-        "oot3d_upscaler_guides.comp");
+        Fast::Sm3dl::BuildUpscalerGuideResampleShader(), shaderc_compute_shader,
+        "sm3dl_upscaler_guides.comp");
     EXPECT_EQ(result.GetCompilationStatus(), shaderc_compilation_status_success)
         << result.GetErrorMessage();
 }
 #endif
 
-TEST(Oot3dNativeUiOverlay, MapsTheUpscaledTexelOntoItsDisplayFootprint) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlNativeUiOverlay, MapsTheUpscaledTexelOntoItsDisplayFootprint) {
+    using namespace Fast::Sm3dl;
     // An identity extent lands on the texel itself with no neighbour weight.
     for (uint32_t pixel = 0U; pixel < 16U; ++pixel) {
         const auto tap = ResolveNativeUiOverlayTap(pixel, 16U, 16U);
@@ -2946,20 +2946,20 @@ TEST(Oot3dNativeUiOverlay, MapsTheUpscaledTexelOntoItsDisplayFootprint) {
     EXPECT_NEAR(exact.Fraction, 0.5F, 1.0e-6F);
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dNativeUiOverlay, ShaderCompiles) {
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlNativeUiOverlay, ShaderCompiles) {
     shaderc::Compiler compiler;
     const auto result = compiler.CompileGlslToSpv(
-        Fast::Oot3d::BuildNativeUiOverlayShader(), shaderc_compute_shader,
-        "oot3d_native_ui_overlay.comp");
+        Fast::Sm3dl::BuildNativeUiOverlayShader(), shaderc_compute_shader,
+        "sm3dl_native_ui_overlay.comp");
     EXPECT_EQ(result.GetCompilationStatus(), shaderc_compilation_status_success)
         << result.GetErrorMessage();
 }
 #endif
 
-TEST(Oot3dPicaAlphaCoveragePolicy,
+TEST(Sm3dlPicaAlphaCoveragePolicy,
      EnablesOnlyMultisampledOpaqueAlphaTestedWorldDraws) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
 
     const auto enabled = ResolvePicaAlphaCoveragePolicy(
         VK_SAMPLE_COUNT_4_BIT, true, true, true, false, 0xFU);
@@ -2976,9 +2976,9 @@ TEST(Oot3dPicaAlphaCoveragePolicy,
         VK_SAMPLE_COUNT_4_BIT, false, true, true, false, 0xFU).AlphaTested);
 }
 
-TEST(Oot3dAmbientOcclusionComposite,
+TEST(Sm3dlAmbientOcclusionComposite,
      AttenuatesOnlyTheEncodedAmbientResponse) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     EXPECT_FLOAT_EQ(EncodeAmbientOcclusionResponse(0.0F), 0.5F);
     EXPECT_FLOAT_EQ(EncodeAmbientOcclusionResponse(1.0F), 1.0F);
     EXPECT_FLOAT_EQ(
@@ -3002,9 +3002,9 @@ TEST(Oot3dAmbientOcclusionComposite,
         1.0F);
 }
 
-TEST(Oot3dAmbientOcclusionComposite,
+TEST(Sm3dlAmbientOcclusionComposite,
      ResolvesExactRgbResponseWithLegacyFallback) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto exact = ResolveAmbientOcclusionVisibilityRgb(
         0.2F, 1.0F, {0.0F, 0.5F, 1.0F, 1.0F});
     EXPECT_FLOAT_EQ(exact[0], 1.0F);
@@ -3019,15 +3019,15 @@ TEST(Oot3dAmbientOcclusionComposite,
 
     const auto library = AmbientOcclusionCompositeShaderLibrary();
     EXPECT_NE(library.find(
-                  "oot3d_ambient_occlusion_visibility_rgb"),
+                  "sm3dl_ambient_occlusion_visibility_rgb"),
               std::string_view::npos);
     EXPECT_NE(library.find("ambient_guide.a >= 0.5"),
               std::string_view::npos);
 }
 
-TEST(Oot3dAmbientOcclusionComposite,
+TEST(Sm3dlAmbientOcclusionComposite,
      AppliesAcrossSceneCoverageOnly) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     EXPECT_FLOAT_EQ(
         ResolveSceneAmbientOcclusionVisibility(0.2F, 0.0F),
         1.0F);
@@ -3044,20 +3044,20 @@ TEST(Oot3dAmbientOcclusionComposite,
 }
 
 
-TEST(Oot3dPicaAmbientOcclusionGuide,
+TEST(Sm3dlPicaAmbientOcclusionGuide,
      PreservesNormalGuideAndMarksSceneCoverage) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr std::string_view source = R"glsl(#version 450
 layout(set=0,binding=0) uniform sampler2D source_texture;
 layout(location=0) out vec4 pica_color;
 layout(location=1) out vec4 pica_normal_guide;
 void main() {
-    vec3 oot3d_normal_guide=vec3(0.0,0.0,1.0);
-    float oot3d_ao_response=0.25;
-    vec3 oot3d_ao_response_rgb=vec3(0.1,0.25,0.75);
-    // OOT3D_PICA_AMBIENT_OCCLUSION_GUIDE_READY
+    vec3 sm3dl_normal_guide=vec3(0.0,0.0,1.0);
+    float sm3dl_ao_response=0.25;
+    vec3 sm3dl_ao_response_rgb=vec3(0.1,0.25,0.75);
+    // SM3DL_PICA_AMBIENT_OCCLUSION_GUIDE_READY
     pica_color=texture(source_texture,vec2(0.5));
-    pica_normal_guide = vec4(oot3d_normal_guide * 0.5 + 0.5, 1.0);
+    pica_normal_guide = vec4(sm3dl_normal_guide * 0.5 + 0.5, 1.0);
 }
 )glsl";
     const auto disabled =
@@ -3081,11 +3081,11 @@ void main() {
               std::string::npos);
     EXPECT_NE(variant.Source.find(
                   "pica_ambient_guide = vec4(clamp("
-                  "oot3d_ao_response_rgb"),
+                  "sm3dl_ao_response_rgb"),
               std::string::npos);
     EXPECT_NE(variant.Source.find(
                   "pica_normal_guide = vec4("
-                  "oot3d_normal_guide * 0.5 + 0.5, 1.0)"),
+                  "sm3dl_normal_guide * 0.5 + 0.5, 1.0)"),
               std::string::npos);
 
     const auto fallback =
@@ -3102,9 +3102,9 @@ void main() {
               std::string::npos);
 }
 
-TEST(Oot3dPicaSceneDomainGuide,
+TEST(Sm3dlPicaSceneDomainGuide,
      AttenuatesGuidesOnlyForSceneDomainOverlays) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr std::string_view source = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
 layout(location=1) out vec4 pica_normal_guide;
@@ -3114,7 +3114,7 @@ void main() {
 }
 )glsl";
     PicaSceneDomainDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         0U, true, true, 0xFU};
     const PicaSceneDomainGuideFeatures features{true, true};
     const auto world = BuildPicaSceneDomainGuideVariant(
@@ -3157,7 +3157,7 @@ void main() {
         std::string::npos);
 
     draw.CompositionDomain =
-        Oot3d::Renderer::PicaCompositionDomain::Ui;
+        Sm3dl::Renderer::PicaCompositionDomain::Ui;
     const auto ui = BuildPicaSceneDomainGuideVariant(
         source, 41U, draw, features);
     EXPECT_FALSE(ui.Applied());
@@ -3166,7 +3166,7 @@ void main() {
         PicaSceneDomainGuideEligibility::OutsideScene);
 }
 
-TEST(Oot3dOutlineGeometryGuide, OcclusionPassCannotWriteSceneDepthColorOrGeometryGuides) {
+TEST(Sm3dlOutlineGeometryGuide, OcclusionPassCannotWriteSceneDepthColorOrGeometryGuides) {
     VkPipelineDepthStencilStateCreateInfo depth{};
     depth.depthTestEnable = depth.depthWriteEnable = VK_TRUE;
     depth.stencilTestEnable = VK_TRUE;
@@ -3175,7 +3175,7 @@ TEST(Oot3dOutlineGeometryGuide, OcclusionPassCannotWriteSceneDepthColorOrGeometr
     depth.front.compareOp = depth.back.compareOp = VK_COMPARE_OP_EQUAL;
     std::array<VkPipelineColorBlendAttachmentState, Fast::Renderer3ds::kPicaColorAttachmentCount> colors{};
     for (auto& color : colors) color.colorWriteMask = 15;
-    Fast::Oot3d::ConfigureOutlineOcclusionPass(depth, colors);
+    Fast::Sm3dl::ConfigureOutlineOcclusionPass(depth, colors);
     EXPECT_FALSE(depth.depthTestEnable);
     EXPECT_FALSE(depth.depthWriteEnable);
     EXPECT_TRUE(depth.stencilTestEnable);
@@ -3192,9 +3192,9 @@ TEST(Oot3dOutlineGeometryGuide, OcclusionPassCannotWriteSceneDepthColorOrGeometr
     }
 }
 
-TEST(Oot3dOutlineGeometryGuide, ExtensionCoverageKeepsNearestDepthAndReplacesMotionOnly) {
+TEST(Sm3dlOutlineGeometryGuide, ExtensionCoverageKeepsNearestDepthAndReplacesMotionOnly) {
     VkPipelineColorBlendAttachmentState color{};
-    Fast::Oot3d::ConfigureOutlineCoverageBlend(color,
+    Fast::Sm3dl::ConfigureOutlineCoverageBlend(color,
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT);
     EXPECT_EQ(color.colorWriteMask, 15U);
     EXPECT_TRUE(color.blendEnable);
@@ -3204,7 +3204,7 @@ TEST(Oot3dOutlineGeometryGuide, ExtensionCoverageKeepsNearestDepthAndReplacesMot
     EXPECT_EQ(color.alphaBlendOp, VK_BLEND_OP_MAX);
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
 TEST(Renderer3dsGeometryGuide, OctahedralNormalsKeepTheirDirection) {
     using namespace Fast::Renderer3ds;
     EXPECT_EQ(EncodePicaGeometryGuideNormal({0.0F, 0.0F, 0.0F}), 0U);
@@ -3230,15 +3230,15 @@ TEST(Renderer3dsGeometryGuide, OctahedralNormalsKeepTheirDirection) {
     EXPECT_EQ(DecodePicaGeometryGuideDepth(kPicaGeometryGuideClear[3]), 1.0F);
 }
 
-TEST(Oot3dOutlineGeometryGuide, FaceNormalFollowsDepthWritingDraws) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlOutlineGeometryGuide, FaceNormalFollowsDepthWritingDraws) {
+    using namespace Fast::Sm3dl;
     shaderc::Compiler compiler;
     PicaFragmentInstrumentationRequest request;
     request.Source = "#version 450\nlayout(location=5) in vec4 pica_normquat;\n"
                      "layout(location=6) in vec3 pica_view;\n"
                      "layout(location=0) out vec4 pica_color;\n"
                      "void main() { pica_color=vec4(0.2,0.4,0.8,1.0);\n}\n";
-    request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Scene;
+    request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Scene;
     request.Draw.DepthTestEnabled = true;
     request.Draw.ColorWriteMask = 0xFU;
     request.Draw.DepthWriteEnabled = true;
@@ -3252,27 +3252,27 @@ TEST(Oot3dOutlineGeometryGuide, FaceNormalFollowsDepthWritingDraws) {
     EXPECT_EQ(compiled.GetCompilationStatus(), shaderc_compilation_status_success) << compiled.GetErrorMessage();
     // Blended depth writers follow the depth too; the outline does not.
     request.Draw.Blend.Enabled = true;
-    request.Draw.Blend.SourceRgb = Oot3d::Renderer::NativeBlendFactor::SourceAlpha;
-    request.Draw.Blend.DestRgb = Oot3d::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
+    request.Draw.Blend.SourceRgb = Sm3dl::Renderer::NativeBlendFactor::SourceAlpha;
+    request.Draw.Blend.DestRgb = Sm3dl::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
     EXPECT_TRUE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesFaceNormalGuide);
     request.Draw.Blend = {};
     // Nothing without a depth write, outside the scene or for shadow producers.
     request.Draw.DepthWriteEnabled = false;
     EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesFaceNormalGuide);
     request.Draw.DepthWriteEnabled = true;
-    request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Ui;
+    request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Ui;
     EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesFaceNormalGuide);
-    request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Scene;
+    request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Scene;
     request.Draw.FragmentOperationMode = 3U;
     EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesFaceNormalGuide);
     request.Draw.FragmentOperationMode = 0U;
     // A raster initializer stores no surface.
-    request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Always;
+    request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Always;
     const auto initializer = BuildPicaFragmentInstrumentationVariant(request);
     EXPECT_TRUE(initializer.Outputs.WritesFaceNormalGuide);
     EXPECT_EQ(initializer.Source.find("pica_geometry_guide.b = 1u;"), std::string::npos);
     // Requested together with the outline: one output, both channel pairs.
-    request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Less;
+    request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Less;
     request.RequestedFeatures |= PicaShaderInstrumentationFeature::OutlineGeometryGuide;
     const auto both = BuildPicaFragmentInstrumentationVariant(request);
     EXPECT_TRUE(both.Outputs.WritesFaceNormalGuide && both.Outputs.WritesOutlineGeometryGuide);
@@ -3283,8 +3283,8 @@ TEST(Oot3dOutlineGeometryGuide, FaceNormalFollowsDepthWritingDraws) {
         << compiledBoth.GetErrorMessage();
 }
 
-TEST(Oot3dOutlineGeometryGuide, PreservesNativeDepthAndColorInBothDepthModes) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlOutlineGeometryGuide, PreservesNativeDepthAndColorInBothDepthModes) {
+    using namespace Fast::Sm3dl;
     shaderc::Compiler compiler;
     for (bool explicitDepth : { false, true }) {
         const std::string source = std::string("#version 450\nlayout(location=5) in vec4 pica_normquat;\n"
@@ -3293,7 +3293,7 @@ TEST(Oot3dOutlineGeometryGuide, PreservesNativeDepthAndColorInBothDepthModes) {
                                    (explicitDepth ? "gl_FragDepth=0.625;\n" : "") + "}\n";
         PicaFragmentInstrumentationRequest request;
         request.Source = source;
-        request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Scene;
+        request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Scene;
         request.Draw.DepthTestEnabled = true;
         request.Draw.ColorWriteMask = 0xFU;
         request.Draw.DepthWriteEnabled = true;
@@ -3308,17 +3308,17 @@ TEST(Oot3dOutlineGeometryGuide, PreservesNativeDepthAndColorInBothDepthModes) {
         const auto compiled =
             compiler.CompileGlslToSpv(variant.Source, shaderc_fragment_shader, "outline_native_geometry.frag");
         EXPECT_EQ(compiled.GetCompilationStatus(), shaderc_compilation_status_success) << compiled.GetErrorMessage();
-        request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Always;
+        request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Always;
         const auto clear = BuildPicaFragmentInstrumentationVariant(request);
         // A raster initializer stores the cleared value: no surface, depth 1.
         EXPECT_NE(clear.Source.find("pica_geometry_guide = uvec4(0u, 0u, 0u, 0x3F800000u)"), std::string::npos);
         EXPECT_EQ(clear.Source.find("pica_geometry_guide.r ="), std::string::npos);
         EXPECT_NE(clear.FragmentKey, variant.FragmentKey);
-        request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Less;
+        request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Less;
         request.Draw.Blend.Enabled = true;
         EXPECT_TRUE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesOutlineGeometryGuide);
-        request.Draw.Blend.SourceRgb = Oot3d::Renderer::NativeBlendFactor::SourceAlpha;
-        request.Draw.Blend.DestRgb = Oot3d::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
+        request.Draw.Blend.SourceRgb = Sm3dl::Renderer::NativeBlendFactor::SourceAlpha;
+        request.Draw.Blend.DestRgb = Sm3dl::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
         EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesOutlineGeometryGuide);
         request.Draw.Blend = {};
         request.Draw.DepthTestEnabled = false;
@@ -3327,23 +3327,23 @@ TEST(Oot3dOutlineGeometryGuide, PreservesNativeDepthAndColorInBothDepthModes) {
         request.Draw.DepthWriteEnabled = false;
         EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesOutlineGeometryGuide);
         request.Draw.DepthWriteEnabled = true;
-        request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Ui;
+        request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Ui;
         EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesOutlineGeometryGuide);
-        request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Scene;
+        request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Scene;
         request.RequestedFeatures = PicaShaderInstrumentationFeature::None;
         EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Applied());
     }
 }
 
-TEST(Oot3dDiffuseAlbedoGuide, DepthWritingSceneSurfacesPublishItAndOverlaysLeaveIt) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlDiffuseAlbedoGuide, DepthWritingSceneSurfacesPublishItAndOverlaysLeaveIt) {
+    using namespace Fast::Sm3dl;
     shaderc::Compiler compiler;
     const std::string source = "#version 450\nlayout(location=5) in vec4 pica_normquat;\n"
                                "layout(location=0) out vec4 pica_color;\n"
                                "void main() { pica_color=vec4(0.2,0.4,0.8,1.0);\n}\n";
     PicaFragmentInstrumentationRequest request;
     request.Source = source;
-    request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Scene;
+    request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Scene;
     request.Draw.DepthTestEnabled = true;
     request.Draw.DepthWriteEnabled = true;
     request.Draw.ColorWriteMask = 0xFU;
@@ -3359,8 +3359,8 @@ TEST(Oot3dDiffuseAlbedoGuide, DepthWritingSceneSurfacesPublishItAndOverlaysLeave
     // A blended surface that writes depth (a fading NPC) owns the depth and
     // normal the trace reads: it replaces the guide below it.
     request.Draw.Blend.Enabled = true;
-    request.Draw.Blend.SourceRgb = Oot3d::Renderer::NativeBlendFactor::SourceAlpha;
-    request.Draw.Blend.DestRgb = Oot3d::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
+    request.Draw.Blend.SourceRgb = Sm3dl::Renderer::NativeBlendFactor::SourceAlpha;
+    request.Draw.Blend.DestRgb = Sm3dl::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
     const auto blended = BuildPicaFragmentInstrumentationVariant(request);
     EXPECT_TRUE(blended.Outputs.WritesDiffuseAlbedoGuide);
     EXPECT_FALSE(blended.Outputs.SceneDomainAlbedoOverlay);
@@ -3373,15 +3373,15 @@ TEST(Oot3dDiffuseAlbedoGuide, DepthWritingSceneSurfacesPublishItAndOverlaysLeave
     EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesDiffuseAlbedoGuide);
     request.Draw.DepthWriteEnabled = true;
     request.Draw.Blend = {};
-    request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Ui;
+    request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Ui;
     EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesDiffuseAlbedoGuide);
-    request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Scene;
+    request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Scene;
     request.Draw.DepthWriteEnabled = false;
     EXPECT_FALSE(BuildPicaFragmentInstrumentationVariant(request).Outputs.WritesDiffuseAlbedoGuide);
 }
 
-TEST(Oot3dNativeFogGuide, CopiesNativeFogResultWithoutChangingNativeColorOrDepth) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlNativeFogGuide, CopiesNativeFogResultWithoutChangingNativeColorOrDepth) {
+    using namespace Fast::Sm3dl;
     constexpr std::string_view source = R"glsl(#version 450
 layout(set=0,binding=0,std140) uniform F { vec4 fog_color; } fragment_uniforms;
 layout(location=0) out vec4 pica_color;
@@ -3411,8 +3411,8 @@ void main() {
     EXPECT_FALSE(disabled.Outputs.WritesFogGuide);
 }
 
-TEST(Oot3dNativeFogGuide, NativeFogDisabledWritesNeutralGuide) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlNativeFogGuide, NativeFogDisabledWritesNeutralGuide) {
+    using namespace Fast::Sm3dl;
     PicaFragmentInstrumentationRequest request;
     request.Source = "#version 450\nlayout(location=0) out vec4 pica_color;\n"
                      "void main() { pica_color=vec4(1); }\n";
@@ -3427,13 +3427,13 @@ TEST(Oot3dNativeFogGuide, NativeFogDisabledWritesNeutralGuide) {
         << compiled.GetErrorMessage();
 }
 
-TEST(Oot3dRigidMotion, TemporalShaderVariantsCompile) {
+TEST(Sm3dlRigidMotion, TemporalShaderVariantsCompile) {
     shaderc::Compiler compiler;
-    const auto vertex=Fast::Oot3d::BuildPicaTemporalVertexVariant(
+    const auto vertex=Fast::Sm3dl::BuildPicaTemporalVertexVariant(
         "#version 450\nlayout(set=0,binding=0,std140) uniform U{uint b;int flip_viewport;uvec4 i[4];vec4 f[96];} uniforms;\n"
         "vec4 pica_output0 = vec4(0,0,0,1);\nvoid exec_shader(){}\n"
         "void main(){exec_shader();gl_Position=pica_output0;}\n",1U);
-    const auto fragment=Fast::Oot3d::BuildPicaRigidMotionShaderVariant(
+    const auto fragment=Fast::Sm3dl::BuildPicaRigidMotionShaderVariant(
         "#version 450\nlayout(location=0) out vec4 color;\nvoid main(){color=vec4(1);}\n",2U);
     const auto vertexResult=compiler.CompileGlslToSpv(
         vertex.Source,shaderc_vertex_shader,"rigid_motion.vert");
@@ -3445,23 +3445,23 @@ TEST(Oot3dRigidMotion, TemporalShaderVariantsCompile) {
         << fragmentResult.GetErrorMessage();
 }
 
-TEST(Oot3dPicaAmbientOcclusionGuide,
+TEST(Sm3dlPicaAmbientOcclusionGuide,
      AmbientGuideFragmentVariantCompiles) {
     constexpr std::string_view source = R"glsl(#version 450
 layout(set=0,binding=0) uniform sampler2D source_texture;
 layout(location=0) out vec4 pica_color;
 layout(location=1) out vec4 pica_normal_guide;
 void main() {
-    vec3 oot3d_normal_guide=vec3(0.0,0.0,1.0);
-    float oot3d_ao_response=0.25;
-    vec3 oot3d_ao_response_rgb=vec3(0.1,0.25,0.75);
-    // OOT3D_PICA_AMBIENT_OCCLUSION_GUIDE_READY
+    vec3 sm3dl_normal_guide=vec3(0.0,0.0,1.0);
+    float sm3dl_ao_response=0.25;
+    vec3 sm3dl_ao_response_rgb=vec3(0.1,0.25,0.75);
+    // SM3DL_PICA_AMBIENT_OCCLUSION_GUIDE_READY
     pica_color=texture(source_texture,vec2(0.5));
-    pica_normal_guide = vec4(oot3d_normal_guide * 0.5 + 0.5, 1.0);
+    pica_normal_guide = vec4(sm3dl_normal_guide * 0.5 + 0.5, 1.0);
 }
 )glsl";
     const auto variant =
-        Fast::Oot3d::BuildPicaAmbientOcclusionGuideVariant(
+        Fast::Sm3dl::BuildPicaAmbientOcclusionGuideVariant(
             source, 33U, true);
     ASSERT_TRUE(variant.Applied());
     shaderc::Compiler compiler;
@@ -3473,7 +3473,7 @@ void main() {
         << result.GetErrorMessage();
 }
 
-TEST(Oot3dPicaSceneDomainGuide,
+TEST(Sm3dlPicaSceneDomainGuide,
      OverlayFragmentVariantCompiles) {
     constexpr std::string_view source = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
@@ -3484,9 +3484,9 @@ void main() {
 }
 )glsl";
     const auto variant =
-        Fast::Oot3d::BuildPicaSceneDomainGuideVariant(
+        Fast::Sm3dl::BuildPicaSceneDomainGuideVariant(
             source, 42U,
-            {Oot3d::Renderer::PicaCompositionDomain::Scene,
+            {Sm3dl::Renderer::PicaCompositionDomain::Scene,
              0U, false, true, 0xFU},
             {true, true});
     ASSERT_TRUE(variant.Applied());
@@ -3499,9 +3499,9 @@ void main() {
         << result.GetErrorMessage();
 }
 
-TEST(Oot3dSceneComposite, ComputeShaderCompiles) {
+TEST(Sm3dlSceneComposite, ComputeShaderCompiles) {
     const std::string shader =
-        Fast::Oot3d::BuildSceneCompositeComputeShader();
+        Fast::Sm3dl::BuildSceneCompositeComputeShader();
     EXPECT_NE(shader.find("binding=4) uniform texture2D normal_guide"),
               std::string::npos);
     EXPECT_NE(shader.find("binding=5) uniform texture2D depth_guide"),
@@ -3510,9 +3510,9 @@ TEST(Oot3dSceneComposite, ComputeShaderCompiles) {
               std::string::npos);
     EXPECT_NE(shader.find("binding=8) uniform sampler"), std::string::npos);
     EXPECT_NE(shader.find(
-                  "oot3d_scene_ambient_occlusion_visibility"),
+                  "sm3dl_scene_ambient_occlusion_visibility"),
               std::string::npos);
-    EXPECT_NE(shader.find("oot3d_toon_outline_edge"),
+    EXPECT_NE(shader.find("sm3dl_toon_outline_edge"),
               std::string::npos);
     shaderc::Compiler compiler;
     const auto result = compiler.CompileGlslToSpv(
@@ -3523,36 +3523,36 @@ TEST(Oot3dSceneComposite, ComputeShaderCompiles) {
         << result.GetErrorMessage();
 }
 
-TEST(Oot3dLinearSceneColor, TransferFunctionsAndShaderAreExplicit) {
+TEST(Sm3dlLinearSceneColor, TransferFunctionsAndShaderAreExplicit) {
     const auto unknownPolicy =
-        Fast::Oot3d::BuildLinearSceneColorPolicy(
-            Fast::Oot3d::SceneColorEncoding::Unknown);
+        Fast::Sm3dl::BuildLinearSceneColorPolicy(
+            Fast::Sm3dl::SceneColorEncoding::Unknown);
     EXPECT_FALSE(unknownPolicy.Valid);
     const auto linearPolicy =
-        Fast::Oot3d::BuildLinearSceneColorPolicy(
-            Fast::Oot3d::SceneColorEncoding::Linear);
+        Fast::Sm3dl::BuildLinearSceneColorPolicy(
+            Fast::Sm3dl::SceneColorEncoding::Linear);
     EXPECT_EQ(linearPolicy.Source,
-              Fast::Oot3d::SceneColorEncoding::Linear);
+              Fast::Sm3dl::SceneColorEncoding::Linear);
     EXPECT_TRUE(linearPolicy.Valid);
     EXPECT_FALSE(linearPolicy.DecodeSrgb);
     const auto srgbPolicy =
-        Fast::Oot3d::BuildLinearSceneColorPolicy(
-            Fast::Oot3d::NativePicaSceneColorEncoding());
+        Fast::Sm3dl::BuildLinearSceneColorPolicy(
+            Fast::Sm3dl::NativePicaSceneColorEncoding());
     EXPECT_EQ(srgbPolicy.Source,
-              Fast::Oot3d::SceneColorEncoding::Srgb);
+              Fast::Sm3dl::SceneColorEncoding::Srgb);
     EXPECT_TRUE(srgbPolicy.Valid);
     EXPECT_TRUE(srgbPolicy.DecodeSrgb);
-    EXPECT_NEAR(Fast::Oot3d::SrgbToLinear(0.04045F),
+    EXPECT_NEAR(Fast::Sm3dl::SrgbToLinear(0.04045F),
                 0.0031308F, 1.0e-6F);
-    EXPECT_NEAR(Fast::Oot3d::SrgbToLinear(0.5F),
+    EXPECT_NEAR(Fast::Sm3dl::SrgbToLinear(0.5F),
                 0.214041F, 1.0e-5F);
     EXPECT_NEAR(
-        Fast::Oot3d::LinearToSrgb(
-            Fast::Oot3d::SrgbToLinear(0.5F)),
+        Fast::Sm3dl::LinearToSrgb(
+            Fast::Sm3dl::SrgbToLinear(0.5F)),
         0.5F, 1.0e-5F);
     shaderc::Compiler compiler;
     const auto result = compiler.CompileGlslToSpv(
-        Fast::Oot3d::BuildLinearSceneColorComputeShader(),
+        Fast::Sm3dl::BuildLinearSceneColorComputeShader(),
         shaderc_compute_shader, "linear_scene_color.comp");
     EXPECT_EQ(result.GetCompilationStatus(),
               shaderc_compilation_status_success)
@@ -3560,9 +3560,9 @@ TEST(Oot3dLinearSceneColor, TransferFunctionsAndShaderAreExplicit) {
 }
 #endif
 
-TEST(Oot3dTemporalHistory, PreservesPreviousViewAndDeduplicatesSceneFrame) {
-    Fast::Oot3d::TemporalHistoryManager history;
-    Fast::Oot3d::TemporalViewInput input{};
+TEST(Sm3dlTemporalHistory, PreservesPreviousViewAndDeduplicatesSceneFrame) {
+    Fast::Sm3dl::TemporalHistoryManager history;
+    Fast::Sm3dl::TemporalViewInput input{};
     input.Key = {1U, 2U, 3U};
     input.RenderedFrameId = 10U;
     input.Width = 1280U;
@@ -3573,7 +3573,7 @@ TEST(Oot3dTemporalHistory, PreservesPreviousViewAndDeduplicatesSceneFrame) {
     auto first = history.Prepare(input);
     EXPECT_TRUE(first.CameraCut);
     EXPECT_EQ(first.ResetReason,
-              Fast::Oot3d::TemporalResetReason::FirstFrame);
+              Fast::Sm3dl::TemporalResetReason::FirstFrame);
 
     input.RenderedFrameId = 11U;
     input.WorldToClip[12] = 0.25F;
@@ -3588,9 +3588,9 @@ TEST(Oot3dTemporalHistory, PreservesPreviousViewAndDeduplicatesSceneFrame) {
     EXPECT_FLOAT_EQ(duplicate.PreviousWorldToClip[12], 0.0F);
 }
 
-TEST(Oot3dTemporalHistory, InvalidatesOnProjectionResizeTeleportAndReset) {
-    Fast::Oot3d::TemporalHistoryManager history;
-    Fast::Oot3d::TemporalViewInput input{};
+TEST(Sm3dlTemporalHistory, InvalidatesOnProjectionResizeTeleportAndReset) {
+    Fast::Sm3dl::TemporalHistoryManager history;
+    Fast::Sm3dl::TemporalViewInput input{};
     input.Key = {4U, 5U, 6U};
     input.Width = 640U;
     input.Height = 480U;
@@ -3604,16 +3604,16 @@ TEST(Oot3dTemporalHistory, InvalidatesOnProjectionResizeTeleportAndReset) {
     input.RenderedFrameId++;
     input.Width = 800U;
     EXPECT_EQ(history.Prepare(input).ResetReason,
-              Fast::Oot3d::TemporalResetReason::ResolutionChanged);
+              Fast::Sm3dl::TemporalResetReason::ResolutionChanged);
     input.RenderedFrameId++;
     input.Projection[0] = 1.2F;
     input.WorldToClip[0] = 1.2F;
     EXPECT_EQ(history.Prepare(input).ResetReason,
-              Fast::Oot3d::TemporalResetReason::ProjectionChanged);
+              Fast::Sm3dl::TemporalResetReason::ProjectionChanged);
     input.RenderedFrameId++;
     input.Eye[0] = 500.0F;
     EXPECT_EQ(history.Prepare(input).ResetReason,
-              Fast::Oot3d::TemporalResetReason::CameraTeleport);
+              Fast::Sm3dl::TemporalResetReason::CameraTeleport);
     const uint64_t oldEpoch = history.Epoch();
     history.Reset();
     EXPECT_GT(history.Epoch(), oldEpoch);
@@ -3621,9 +3621,9 @@ TEST(Oot3dTemporalHistory, InvalidatesOnProjectionResizeTeleportAndReset) {
     EXPECT_TRUE(history.Prepare(input).CameraCut);
 }
 
-TEST(Oot3dTemporalHistory, RejectsNonInvertibleViewProjection) {
-    Fast::Oot3d::TemporalHistoryManager history;
-    Fast::Oot3d::TemporalViewInput input{};
+TEST(Sm3dlTemporalHistory, RejectsNonInvertibleViewProjection) {
+    Fast::Sm3dl::TemporalHistoryManager history;
+    Fast::Sm3dl::TemporalViewInput input{};
     input.Key = {7U, 8U, 9U};
     input.RenderedFrameId = 1U;
     input.Width = 320U;
@@ -3631,13 +3631,13 @@ TEST(Oot3dTemporalHistory, RejectsNonInvertibleViewProjection) {
     const auto state = history.Prepare(input);
     EXPECT_FALSE(state.HistoryValid);
     EXPECT_EQ(state.ResetReason,
-              Fast::Oot3d::TemporalResetReason::NonInvertibleViewProjection);
+              Fast::Sm3dl::TemporalResetReason::NonInvertibleViewProjection);
 }
 
-TEST(Oot3dMotionVectors, StaticCameraProducesZeroHistoryOffset) {
+TEST(Sm3dlMotionVectors, StaticCameraProducesZeroHistoryOffset) {
     const std::array<float, 16> identity{
         1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-    const auto motion = Fast::Oot3d::ComputeCameraMotionUv(
+    const auto motion = Fast::Sm3dl::ComputeCameraMotionUv(
         {0.25F, 0.75F}, 1.0F, identity, identity,
         {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, true);
     EXPECT_FALSE(motion.Disoccluded);
@@ -3645,27 +3645,27 @@ TEST(Oot3dMotionVectors, StaticCameraProducesZeroHistoryOffset) {
     EXPECT_NEAR(motion.MotionUv[1], 0.0F, 1.0e-6F);
 }
 
-TEST(Oot3dMotionVectors, InvalidHistoryEmitsDisocclusion) {
+TEST(Sm3dlMotionVectors, InvalidHistoryEmitsDisocclusion) {
     const std::array<float, 16> identity{
         1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-    const auto motion = Fast::Oot3d::ComputeCameraMotionUv(
+    const auto motion = Fast::Sm3dl::ComputeCameraMotionUv(
         {0.5F, 0.5F}, 1.0F, identity, identity,
         {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, false);
     EXPECT_TRUE(motion.Disoccluded);
 }
 
-TEST(Oot3dMotionVectors,
+TEST(Sm3dlMotionVectors,
      ReactiveVariantFollowsNativeBlendAndCompositionSemantics) {
-    using namespace Fast::Oot3d;
-    using BlendEquation = Oot3d::Renderer::NativeBlendEquation;
-    using BlendFactor = Oot3d::Renderer::NativeBlendFactor;
-    using CompositionDomain = Oot3d::Renderer::PicaCompositionDomain;
+    using namespace Fast::Sm3dl;
+    using BlendEquation = Sm3dl::Renderer::NativeBlendEquation;
+    using BlendFactor = Sm3dl::Renderer::NativeBlendFactor;
+    using CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain;
     const std::string source =
         "layout(location=0) out vec4 pica_color;\n"
         "layout(location=2) out vec4 pica_material_guide;\n"
         "void main(){ pica_color=vec4(0.5); "
         "pica_material_guide=vec4(0.0); }\n";
-    Oot3d::Renderer::NativeBlendState alphaBlend;
+    Sm3dl::Renderer::NativeBlendState alphaBlend;
     alphaBlend.Enabled = true;
     alphaBlend.SourceRgb = BlendFactor::SourceAlpha;
     alphaBlend.DestRgb = BlendFactor::OneMinusSourceAlpha;
@@ -3711,20 +3711,20 @@ TEST(Oot3dMotionVectors,
     EXPECT_FALSE(ResolvePicaReactiveMaskPlan(noDepth).Reactive());
 }
 
-TEST(Oot3dTemporalAa, RejectsHistoryForDisocclusionAndReactivePixels) {
-    EXPECT_FLOAT_EQ(Fast::Oot3d::TemporalHistoryWeight(
+TEST(Sm3dlTemporalAa, RejectsHistoryForDisocclusionAndReactivePixels) {
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::TemporalHistoryWeight(
                         0.9F, 0.0F, 0.0F, false), 0.0F);
-    EXPECT_FLOAT_EQ(Fast::Oot3d::TemporalHistoryWeight(
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::TemporalHistoryWeight(
                         0.9F, 1.0F, 0.0F, true), 0.0F);
-    EXPECT_FLOAT_EQ(Fast::Oot3d::TemporalHistoryWeight(
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::TemporalHistoryWeight(
                         0.9F, 0.0F, 1.0F, true), 0.0F);
-    EXPECT_NEAR(Fast::Oot3d::TemporalHistoryWeight(
+    EXPECT_NEAR(Fast::Sm3dl::TemporalHistoryWeight(
                     0.9F, 0.25F, 0.5F, true), 0.3375F, 1.0e-6F);
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dTemporalAa, ComputeShaderCompilesWithClampAndReactiveRejection) {
-    const std::string shader = Fast::Oot3d::BuildTemporalAaComputeShader();
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlTemporalAa, ComputeShaderCompilesWithClampAndReactiveRejection) {
+    const std::string shader = Fast::Sm3dl::BuildTemporalAaComputeShader();
     EXPECT_NE(shader.find("minimum_color-span"), std::string::npos);
     EXPECT_NE(shader.find("motion.a"), std::string::npos);
     EXPECT_NE(shader.find("edge_support"), std::string::npos);
@@ -3739,9 +3739,9 @@ TEST(Oot3dTemporalAa, ComputeShaderCompilesWithClampAndReactiveRejection) {
 }
 #endif
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dMotionVectors, ComputeShaderCompilesAndDeclaresReactiveContract) {
-    const std::string shader = Fast::Oot3d::BuildCameraMotionComputeShader();
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlMotionVectors, ComputeShaderCompilesAndDeclaresReactiveContract) {
+    const std::string shader = Fast::Sm3dl::BuildCameraMotionComputeShader();
     EXPECT_NE(shader.find("previous_uv-uv"), std::string::npos);
     EXPECT_NE(shader.find("disocclusion"), std::string::npos);
     EXPECT_NE(shader.find("material_guide,source_sampler"), std::string::npos);
@@ -3756,7 +3756,7 @@ TEST(Oot3dMotionVectors, ComputeShaderCompilesAndDeclaresReactiveContract) {
 }
 #endif
 
-TEST(Oot3dPicaLighting, DecodesStructuralAndDynamicRegisters) {
+TEST(Sm3dlPicaLighting, DecodesStructuralAndDynamicRegisters) {
     std::array<uint32_t, 0x300> registers{};
     registers[0x08F] = 1U;
     registers[0x1C6] = 0U;
@@ -3779,7 +3779,7 @@ TEST(Oot3dPicaLighting, DecodesStructuralAndDynamicRegisters) {
     registers[0x1D1] = 3U;       // D0 uses L dot N
     registers[0x1D2] = 2U;       // D0 scale 4
 
-    const auto state = Fast::Oot3d::DecodePicaFragmentLighting(registers);
+    const auto state = Fast::Sm3dl::DecodePicaFragmentLighting(registers);
     ASSERT_TRUE(state.Enabled);
     EXPECT_EQ(state.ActiveLightCount, 2U);
     EXPECT_EQ(state.LightPermutation[0], 3U);
@@ -3788,7 +3788,7 @@ TEST(Oot3dPicaLighting, DecodesStructuralAndDynamicRegisters) {
     EXPECT_NEAR(state.GlobalAmbient.Rgb[1], 128.0F / 255.0F, 1.0e-6F);
     EXPECT_EQ(state.EnvironmentConfiguration, 5U);
     EXPECT_EQ(state.FresnelSelector, 2U);
-    EXPECT_EQ(state.BumpMode, Fast::Oot3d::PicaLightingBumpMode::NormalMap);
+    EXPECT_EQ(state.BumpMode, Fast::Sm3dl::PicaLightingBumpMode::NormalMap);
     EXPECT_EQ(state.BumpTextureUnit, 2U);
     EXPECT_TRUE(state.ClampHighlights);
     EXPECT_TRUE(state.ShadowPrimary);
@@ -3810,52 +3810,52 @@ TEST(Oot3dPicaLighting, DecodesStructuralAndDynamicRegisters) {
     EXPECT_FALSE(light.DistanceAttenuationEnabled);
     EXPECT_FALSE(state.LutSamplers[0].AbsoluteInput);
     EXPECT_EQ(state.LutSamplers[0].Input,
-              Fast::Oot3d::PicaLightingLutInput::LightNormal);
+              Fast::Sm3dl::PicaLightingLutInput::LightNormal);
     EXPECT_FLOAT_EQ(state.LutSamplers[0].Scale, 4.0F);
 }
 
-TEST(Oot3dPicaLighting, DecodesLutCursorEntriesAndValidTables) {
-    const auto cursor = Fast::Oot3d::DecodePicaLightingLutWriteCursor(
+TEST(Sm3dlPicaLighting, DecodesLutCursorEntriesAndValidTables) {
+    const auto cursor = Fast::Sm3dl::DecodePicaLightingLutWriteCursor(
         (17U << 8U) | 231U);
     EXPECT_EQ(cursor.Index, 231U);
     EXPECT_EQ(cursor.Table, 17U);
-    const auto increasing = Fast::Oot3d::DecodePicaLightingLutEntry(
+    const auto increasing = Fast::Sm3dl::DecodePicaLightingLutEntry(
         2048U | (1024U << 12U));
     EXPECT_NEAR(increasing.Value, 2048.0F / 4095.0F, 1.0e-6F);
     EXPECT_NEAR(increasing.Delta, 1024.0F / 2047.0F, 1.0e-6F);
-    const auto decreasing = Fast::Oot3d::DecodePicaLightingLutEntry(
+    const auto decreasing = Fast::Sm3dl::DecodePicaLightingLutEntry(
         4095U | (0xC00U << 12U));
     EXPECT_FLOAT_EQ(decreasing.Value, 1.0F);
     EXPECT_NEAR(decreasing.Delta, -1024.0F / 2047.0F, 1.0e-6F);
-    EXPECT_TRUE(Fast::Oot3d::IsPicaLightingLutTableValid(0U));
-    EXPECT_TRUE(Fast::Oot3d::IsPicaLightingLutTableValid(23U));
-    EXPECT_FALSE(Fast::Oot3d::IsPicaLightingLutTableValid(2U));
-    EXPECT_FALSE(Fast::Oot3d::IsPicaLightingLutTableValid(24U));
-    EXPECT_TRUE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(0U, 0U));
-    EXPECT_FALSE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(1U, 0U));
-    EXPECT_FALSE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(3U, 8U));
-    EXPECT_TRUE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(4U, 8U));
-    EXPECT_TRUE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(8U, 4U));
-    EXPECT_FALSE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(0U, 4U));
-    EXPECT_TRUE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(0U, 16U));
-    EXPECT_FALSE(Fast::Oot3d::IsPicaLightingLutSamplerSupported(7U, 16U));
+    EXPECT_TRUE(Fast::Sm3dl::IsPicaLightingLutTableValid(0U));
+    EXPECT_TRUE(Fast::Sm3dl::IsPicaLightingLutTableValid(23U));
+    EXPECT_FALSE(Fast::Sm3dl::IsPicaLightingLutTableValid(2U));
+    EXPECT_FALSE(Fast::Sm3dl::IsPicaLightingLutTableValid(24U));
+    EXPECT_TRUE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(0U, 0U));
+    EXPECT_FALSE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(1U, 0U));
+    EXPECT_FALSE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(3U, 8U));
+    EXPECT_TRUE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(4U, 8U));
+    EXPECT_TRUE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(8U, 4U));
+    EXPECT_FALSE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(0U, 4U));
+    EXPECT_TRUE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(0U, 16U));
+    EXPECT_FALSE(Fast::Sm3dl::IsPicaLightingLutSamplerSupported(7U, 16U));
 }
 
-TEST(Oot3dPicaLighting, StructuralKeyIgnoresDynamicLightValues) {
+TEST(Sm3dlPicaLighting, StructuralKeyIgnoresDynamicLightValues) {
     std::array<uint32_t, 0x300> first{};
     first[0x08F] = 1U;
     first[0x1C6] = 0U;
     auto second = first;
     second[0x140] = 0x0FF000FFU;
     second[0x144] = 0x3C003C00U;
-    EXPECT_EQ(Fast::Oot3d::ComputePicaFragmentLightingStructuralKey(first),
-              Fast::Oot3d::ComputePicaFragmentLightingStructuralKey(second));
+    EXPECT_EQ(Fast::Sm3dl::ComputePicaFragmentLightingStructuralKey(first),
+              Fast::Sm3dl::ComputePicaFragmentLightingStructuralKey(second));
     second[0x149] = 1U;
-    EXPECT_NE(Fast::Oot3d::ComputePicaFragmentLightingStructuralKey(first),
-              Fast::Oot3d::ComputePicaFragmentLightingStructuralKey(second));
+    EXPECT_NE(Fast::Sm3dl::ComputePicaFragmentLightingStructuralKey(first),
+              Fast::Sm3dl::ComputePicaFragmentLightingStructuralKey(second));
 }
 
-TEST(Oot3dPicaShadow2d, DetilesPackedDepthAndComparesPenumbra) {
+TEST(Sm3dlPicaShadow2d, DetilesPackedDepthAndComparesPenumbra) {
     std::vector<uint8_t> tiled(8U * 8U * sizeof(uint32_t));
     const uint32_t packed = (0x654321U << 8U) | 0x80U;
     const size_t mortonX3Y2 = 13U;
@@ -3863,42 +3863,42 @@ TEST(Oot3dPicaShadow2d, DetilesPackedDepthAndComparesPenumbra) {
                 &packed, sizeof(packed));
     std::vector<uint32_t> linear;
     std::string error;
-    ASSERT_TRUE(Fast::Oot3d::DetilePicaShadow2d(
+    ASSERT_TRUE(Fast::Sm3dl::DetilePicaShadow2d(
         tiled, 5U, 4U, linear, &error)) << error;
     ASSERT_EQ(linear.size(), 20U);
     EXPECT_EQ(linear[2U * 5U + 3U], packed);
-    EXPECT_FLOAT_EQ(Fast::Oot3d::ComparePicaShadow2d(
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::ComparePicaShadow2d(
                         packed, 0x654321U), 0.0F);
-    EXPECT_NEAR(Fast::Oot3d::ComparePicaShadow2d(
+    EXPECT_NEAR(Fast::Sm3dl::ComparePicaShadow2d(
                     packed, 0x123456U), 128.0F / 255.0F, 1.0e-6F);
-    EXPECT_FALSE(Fast::Oot3d::DetilePicaShadow2d(
+    EXPECT_FALSE(Fast::Sm3dl::DetilePicaShadow2d(
         std::span<const uint8_t>(tiled).first(12U), 5U, 4U,
         linear, &error));
 }
 
-TEST(Oot3dPicaShadow2d, PacksAndUpdatesDepthPenumbraAtomically) {
-    EXPECT_FLOAT_EQ(Fast::Oot3d::DecodePicaFloat16(0x3C00U), 1.0F);
-    EXPECT_FLOAT_EQ(Fast::Oot3d::DecodePicaFloat16(0x3800U), 0.5F);
-    EXPECT_EQ(Fast::Oot3d::PackPicaShadow2d(0x123456U, 0x80U),
+TEST(Sm3dlPicaShadow2d, PacksAndUpdatesDepthPenumbraAtomically) {
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::DecodePicaFloat16(0x3C00U), 1.0F);
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::DecodePicaFloat16(0x3800U), 0.5F);
+    EXPECT_EQ(Fast::Sm3dl::PackPicaShadow2d(0x123456U, 0x80U),
               0x12345680U);
 
-    const uint32_t initial = Fast::Oot3d::PackPicaShadow2d(0xF00000U, 200U);
-    EXPECT_EQ(Fast::Oot3d::UpdatePicaShadow2d(
+    const uint32_t initial = Fast::Sm3dl::PackPicaShadow2d(0xF00000U, 200U);
+    EXPECT_EQ(Fast::Sm3dl::UpdatePicaShadow2d(
                   initial, 0xE00000U, 0U, 1.0F, 0.0F),
-              Fast::Oot3d::PackPicaShadow2d(0xE00000U, 200U));
-    EXPECT_EQ(Fast::Oot3d::UpdatePicaShadow2d(
+              Fast::Sm3dl::PackPicaShadow2d(0xE00000U, 200U));
+    EXPECT_EQ(Fast::Sm3dl::UpdatePicaShadow2d(
                   initial, 0xE00000U, 100U, 1.0F, 0.0F),
-              Fast::Oot3d::PackPicaShadow2d(0xF00000U, 100U));
-    EXPECT_EQ(Fast::Oot3d::UpdatePicaShadow2d(
+              Fast::Sm3dl::PackPicaShadow2d(0xF00000U, 100U));
+    EXPECT_EQ(Fast::Sm3dl::UpdatePicaShadow2d(
                   initial, 0xF10000U, 1U, 1.0F, 0.0F),
               initial);
 }
 
-TEST(Oot3dPicaToon, ToonPresetKeepsApprovedStyleDefaults) {
-    const auto preset = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Toon);
+TEST(Sm3dlPicaToon, ToonPresetKeepsApprovedStyleDefaults) {
+    const auto preset = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Toon);
     EXPECT_EQ(preset.Effects.Toon,
-              Fast::Oot3d::ToonMode::PostProcessPreview);
+              Fast::Sm3dl::ToonMode::PostProcessPreview);
     EXPECT_EQ(preset.Effects.ToonStyle.LightBands, 4U);
     EXPECT_FLOAT_EQ(preset.Effects.ToonStyle.BandSoftness, 0.228F);
     EXPECT_FLOAT_EQ(preset.Effects.ToonStyle.Saturation, 1.09F);
@@ -3907,119 +3907,119 @@ TEST(Oot3dPicaToon, ToonPresetKeepsApprovedStyleDefaults) {
     EXPECT_FLOAT_EQ(preset.Effects.ToonStyle.RimWidth, 3.17F);
 }
 
-TEST(Oot3dPicaToon, ScanoutComposesOutlineBeforeFxaaOnly) {
-    const auto shader = Fast::Oot3d::BuildPicaScanoutFragmentShader();
+TEST(Sm3dlPicaToon, ScanoutComposesOutlineBeforeFxaaOnly) {
+    const auto shader = Fast::Sm3dl::BuildPicaScanoutFragmentShader();
     const auto ao = shader.find(
-        "color.rgb *= oot3d_scene_ambient_occlusion_visibility");
+        "color.rgb *= sm3dl_scene_ambient_occlusion_visibility");
     const auto outline = shader.find(
         "color.rgb = mix(color.rgb, outline_color");
-    const auto fxaa = shader.find("oot3d_fxaa(source_uv, center)");
+    const auto fxaa = shader.find("sm3dl_fxaa(source_uv, center)");
     ASSERT_NE(ao, std::string::npos);
     ASSERT_NE(outline, std::string::npos);
     ASSERT_NE(fxaa, std::string::npos);
     EXPECT_EQ(
-        shader.find("oot3d_smaa1x(source_uv, center)"),
+        shader.find("sm3dl_smaa1x(source_uv, center)"),
         std::string::npos);
     EXPECT_LT(ao, outline);
     EXPECT_LT(outline, fxaa);
     EXPECT_NE(shader.find("texelFetch(scene_depth"), std::string::npos);
     EXPECT_NE(shader.find("texelFetch(outline_geometry_guide"), std::string::npos);
     EXPECT_NE(shader.find("outline_normal_sensitivity"), std::string::npos);
-    EXPECT_NE(shader.find("oot3d_outline_excluded"), std::string::npos);
+    EXPECT_NE(shader.find("sm3dl_outline_excluded"), std::string::npos);
     EXPECT_NE(shader.find("dot(center_guide.xyz, center_guide.xyz) < 0.000001"), std::string::npos);
     EXPECT_EQ(shader.find("luma_center", 0, outline), std::string::npos)
         << "outline eligibility must not use HUD or texture color edges";
 }
 
-TEST(Oot3dPicaToon, OutlineRestoresSceneGuidesWithNativeWidthProtection) {
+TEST(Sm3dlPicaToon, OutlineRestoresSceneGuidesWithNativeWidthProtection) {
     const auto shader =
-        Fast::Oot3d::ToonOutlineComputeShaderLibrary();
+        Fast::Sm3dl::ToonOutlineComputeShaderLibrary();
     EXPECT_NE(
         shader.find("sampler2D(depth_guide,composite_sampler)"),
         std::string::npos);
-    EXPECT_NE(shader.find("oot3d_outline_excluded(center_guide.a)"), std::string::npos);
+    EXPECT_NE(shader.find("sm3dl_outline_excluded(center_guide.a)"), std::string::npos);
     EXPECT_NE(shader.find("!excluded || center_depth + 0.0000001 < depth"), std::string::npos);
     // The integer geometry guide is fetched without the linear sampler.
     EXPECT_NE(shader.find("texelFetch(outline_geometry_guide,"), std::string::npos);
     EXPECT_EQ(shader.find("sampler2D(outline_geometry_guide,"), std::string::npos);
     EXPECT_NE(shader.find("sampler2D(normal_guide,composite_sampler)"), std::string::npos);
     const auto gather = shader.substr(shader.find("for (int index = 0; index < 8; ++index)"));
-    EXPECT_NE(gather.find("oot3d_outline_sample_geometry(neighbor_uv)"), std::string::npos);
-    EXPECT_NE(gather.find("oot3d_outline_world_depth(neighbor_uv, guide.a)"), std::string::npos);
-    EXPECT_NE(shader.find("oot3d_outline_excluded(guide_alpha) ? oot3d_outline_sample_scene_depth(uv)"),
+    EXPECT_NE(gather.find("sm3dl_outline_sample_geometry(neighbor_uv)"), std::string::npos);
+    EXPECT_NE(gather.find("sm3dl_outline_world_depth(neighbor_uv, guide.a)"), std::string::npos);
+    EXPECT_NE(shader.find("sm3dl_outline_excluded(guide_alpha) ? sm3dl_outline_sample_scene_depth(uv)"),
               std::string::npos);
     EXPECT_NE(gather.find("if (extension_in_footprint)"), std::string::npos);
     EXPECT_NE(gather.find("if (native_contour.x > 0.0) contour = native_contour"), std::string::npos);
 }
 
-TEST(Oot3dPicaToon, CoverageOnlyHidesFinishedNativeContours) {
-    const auto kernel = Fast::Oot3d::ToonOutlineShaderLibrary();
-    const auto visibility = kernel.find("float oot3d_toon_outline_edge(");
+TEST(Sm3dlPicaToon, CoverageOnlyHidesFinishedNativeContours) {
+    const auto kernel = Fast::Sm3dl::ToonOutlineShaderLibrary();
+    const auto visibility = kernel.find("float sm3dl_toon_outline_edge(");
     ASSERT_NE(visibility, std::string::npos);
     const auto detector = kernel.substr(0, visibility);
-    EXPECT_NE(detector.find("oot3d_toon_outline_native_edge"), std::string::npos);
-    EXPECT_NE(detector.find("oot3d_toon_outline_scene_edge"), std::string::npos);
+    EXPECT_NE(detector.find("sm3dl_toon_outline_native_edge"), std::string::npos);
+    EXPECT_NE(detector.find("sm3dl_toon_outline_scene_edge"), std::string::npos);
     const auto composite = kernel.substr(visibility);
     EXPECT_NE(composite.find("1.0 - occlusion < contour.y - 0.00001 ? 0.0 : contour.x"), std::string::npos);
-    EXPECT_EQ(composite.find("oot3d_outline_sample_geometry(uv).a"), std::string::npos);
+    EXPECT_EQ(composite.find("sm3dl_outline_sample_geometry(uv).a"), std::string::npos);
     EXPECT_EQ(composite.find("neighbor_uv"), std::string::npos);
 }
 
-TEST(Oot3dPicaScanout, PolicySuppressesAllEffectsAlreadyComposited) {
-    Fast::Oot3d::PicaScanoutPolicyInput input;
+TEST(Sm3dlPicaScanout, PolicySuppressesAllEffectsAlreadyComposited) {
+    Fast::Sm3dl::PicaScanoutPolicyInput input;
     input.Width = 960;
     input.Height = 540;
-    EXPECT_FALSE(Fast::Oot3d::ValidatePicaScanoutPolicyInput(input));
-    input.InputEncoding = Fast::Oot3d::SceneColorEncoding::Srgb;
-    EXPECT_TRUE(Fast::Oot3d::ValidatePicaScanoutPolicyInput(input));
+    EXPECT_FALSE(Fast::Sm3dl::ValidatePicaScanoutPolicyInput(input));
+    input.InputEncoding = Fast::Sm3dl::SceneColorEncoding::Srgb;
+    EXPECT_TRUE(Fast::Sm3dl::ValidatePicaScanoutPolicyInput(input));
     input.AmbientOcclusionAvailable = true;
     input.OutlineAvailable = true;
     input.ReflectionsAvailable = true;
     input.TemporalOutput = true;
     input.EffectsComposited = true;
-    auto output = Fast::Oot3d::BuildPicaScanoutPushConstants(input);
+    auto output = Fast::Sm3dl::BuildPicaScanoutPushConstants(input);
     EXPECT_EQ(output.AmbientOcclusion, 0U);
     EXPECT_EQ(output.Reflections, 0U);
     EXPECT_EQ(output.Outline, 0U);
 
     input.EffectsComposited = false;
-    output = Fast::Oot3d::BuildPicaScanoutPushConstants(input);
+    output = Fast::Sm3dl::BuildPicaScanoutPushConstants(input);
     EXPECT_EQ(output.AmbientOcclusion, 1U);
     EXPECT_EQ(output.Reflections, 1U);
     EXPECT_EQ(output.Outline, 1U);
 
     // An MXAO debug view is shown only by the scene composite, never applied
     // as occlusion at scanout.
-    input.Effects.AmbientOcclusion = Fast::Oot3d::AmbientOcclusionMode::Mxao;
-    input.Effects.MxaoDebug = Fast::Oot3d::MxaoDebugView::DepthNormals;
-    EXPECT_EQ(Fast::Oot3d::BuildPicaScanoutPushConstants(input).AmbientOcclusion, 0U);
-    input.Effects.MxaoDebug = Fast::Oot3d::MxaoDebugView::Off;
-    EXPECT_EQ(Fast::Oot3d::BuildPicaScanoutPushConstants(input).AmbientOcclusion, 1U);
+    input.Effects.AmbientOcclusion = Fast::Sm3dl::AmbientOcclusionMode::Mxao;
+    input.Effects.MxaoDebug = Fast::Sm3dl::MxaoDebugView::DepthNormals;
+    EXPECT_EQ(Fast::Sm3dl::BuildPicaScanoutPushConstants(input).AmbientOcclusion, 0U);
+    input.Effects.MxaoDebug = Fast::Sm3dl::MxaoDebugView::Off;
+    EXPECT_EQ(Fast::Sm3dl::BuildPicaScanoutPushConstants(input).AmbientOcclusion, 1U);
 
-    input.InputEncoding = Fast::Oot3d::SceneColorEncoding::Linear;
+    input.InputEncoding = Fast::Sm3dl::SceneColorEncoding::Linear;
     input.TargetSrgb = false;
-    output = Fast::Oot3d::BuildPicaScanoutPushConstants(input);
+    output = Fast::Sm3dl::BuildPicaScanoutPushConstants(input);
     EXPECT_EQ(output.InputLinear, 1U);
     EXPECT_EQ(output.EncodeSrgb, 1U);
     input.TargetSrgb = true;
-    output = Fast::Oot3d::BuildPicaScanoutPushConstants(input);
+    output = Fast::Sm3dl::BuildPicaScanoutPushConstants(input);
     EXPECT_EQ(output.InputLinear, 1U);
     EXPECT_EQ(output.EncodeSrgb, 0U)
         << "an sRGB attachment performs the final encode";
 }
 
-TEST(Oot3dPicaScanout, PolicyCopiesViewAndArtSettings) {
-    Fast::Oot3d::PicaScanoutPolicyInput input;
+TEST(Sm3dlPicaScanout, PolicyCopiesViewAndArtSettings) {
+    Fast::Sm3dl::PicaScanoutPolicyInput input;
     input.TransferFlags = 1U;
     input.AaMode = 2U;
     input.Width = 1280U;
     input.Height = 720U;
-    input.InputEncoding = Fast::Oot3d::SceneColorEncoding::Srgb;
+    input.InputEncoding = Fast::Sm3dl::SceneColorEncoding::Srgb;
     input.HiZMipCount = 11U;
     input.Effects.ToonStyle.OutlineWidth = 2.5F;
     input.Effects.ToonStyle.OutlineTint = {0.2F, 0.3F, 0.4F};
     input.Effects.ReflectionStrength = 0.75F;
-    Fast::Oot3d::PerspectiveViewState perspective;
+    Fast::Sm3dl::PerspectiveViewState perspective;
     perspective.Projection[0] = 1.25F;
     perspective.Projection[5] = 2.0F;
     perspective.Projection[8] = 0.1F;
@@ -4029,7 +4029,7 @@ TEST(Oot3dPicaScanout, PolicyCopiesViewAndArtSettings) {
     input.Perspective = perspective;
 
     const auto output =
-        Fast::Oot3d::BuildPicaScanoutPushConstants(input);
+        Fast::Sm3dl::BuildPicaScanoutPushConstants(input);
     EXPECT_EQ(output.FlipY, 0U);
     EXPECT_EQ(output.AaMode, 2U);
     EXPECT_FLOAT_EQ(output.InvWidth, 1.0F / 1280.0F);
@@ -4046,10 +4046,10 @@ TEST(Oot3dPicaScanout, PolicyCopiesViewAndArtSettings) {
     EXPECT_FLOAT_EQ(output.FarPlane, 900.0F);
 }
 
-TEST(Oot3dPicaScanout, NriShaderUsesSeparateTexturesAndSampler) {
-    const auto vertex = Fast::Oot3d::BuildPicaScanoutVertexShader();
+TEST(Sm3dlPicaScanout, NriShaderUsesSeparateTexturesAndSampler) {
+    const auto vertex = Fast::Sm3dl::BuildPicaScanoutVertexShader();
     const auto fragment =
-        Fast::Oot3d::BuildPicaScanoutFragmentShader(true);
+        Fast::Sm3dl::BuildPicaScanoutFragmentShader(true);
     EXPECT_NE(vertex.find("gl_VertexIndex"), std::string::npos);
     EXPECT_NE(fragment.find("uniform texture2D physical_scanout"),
               std::string::npos);
@@ -4065,7 +4065,7 @@ TEST(Oot3dPicaScanout, NriShaderUsesSeparateTexturesAndSampler) {
     EXPECT_NE(fragment.find("binding = 10) uniform utexture2D outline_geometry_guide"), std::string::npos);
     EXPECT_NE(fragment.find("texelFetch(outline_geometry_guide,"), std::string::npos);
     EXPECT_EQ(fragment.find("usampler2D(outline_geometry_guide"), std::string::npos);
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
@@ -4084,7 +4084,7 @@ TEST(Oot3dPicaScanout, NriShaderUsesSeparateTexturesAndSampler) {
 #endif
 }
 
-TEST(Oot3dPicaNri, CompilesMixedSamplerTypesUnderTheNriContract) {
+TEST(Sm3dlPicaNri, CompilesMixedSamplerTypesUnderTheNriContract) {
     const std::string source =
         "#version 450\n"
         "layout(set=0,binding=1) uniform usampler2D pica_texture0;\n"
@@ -4096,10 +4096,10 @@ TEST(Oot3dPicaNri, CompilesMixedSamplerTypesUnderTheNriContract) {
         "ivec2 s=textureSize(pica_texture2,0);"
         "color=vec4(a)+b+vec4(s,0,0);}\n";
     const auto variant =
-        Fast::Oot3d::BuildPicaNriFragmentShaderVariant(source);
+        Fast::Sm3dl::BuildPicaNriFragmentShaderVariant(source);
     ASSERT_TRUE(variant.Applied) << variant.Error;
-    EXPECT_TRUE(Fast::Oot3d::ValidatePicaNriDescriptorContract());
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
+    EXPECT_TRUE(Fast::Sm3dl::ValidatePicaNriDescriptorContract());
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
@@ -4113,7 +4113,7 @@ TEST(Oot3dPicaNri, CompilesMixedSamplerTypesUnderTheNriContract) {
 #endif
 }
 
-TEST(Oot3dPicaNri, PreservesNativeShadowStorageImageWithUnsignedSampler) {
+TEST(Sm3dlPicaNri, PreservesNativeShadowStorageImageWithUnsignedSampler) {
     const std::string source =
         "#version 450\n"
         "layout(set=0,binding=1) uniform usampler2D pica_texture0;\n"
@@ -4126,7 +4126,7 @@ TEST(Oot3dPicaNri, PreservesNativeShadowStorageImageWithUnsignedSampler) {
         "color=vec4(texelFetch(pica_texture0,p,0))+vec4(seen)"
         "+texture(pica_texture1,vec2(0))+texture(pica_texture2,vec2(0));}\n";
     const auto variant =
-        Fast::Oot3d::BuildPicaNriFragmentShaderVariant(source);
+        Fast::Sm3dl::BuildPicaNriFragmentShaderVariant(source);
     ASSERT_TRUE(variant.Applied) << variant.Error;
     EXPECT_NE(variant.Source.find(
                   "binding=1) uniform utexture2D pica_texture0_image"),
@@ -4136,7 +4136,7 @@ TEST(Oot3dPicaNri, PreservesNativeShadowStorageImageWithUnsignedSampler) {
               std::string::npos);
     EXPECT_NE(variant.Source.find("imageAtomicCompSwap(pica_shadow_buffer"),
               std::string::npos);
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
@@ -4151,7 +4151,7 @@ TEST(Oot3dPicaNri, PreservesNativeShadowStorageImageWithUnsignedSampler) {
 }
 
 
-TEST(Oot3dPicaNri, ConvertsNativeLightingLutSamplerWhenPresent) {
+TEST(Sm3dlPicaNri, ConvertsNativeLightingLutSamplerWhenPresent) {
     const std::string source =
         "#version 450\n"
         "layout(set=0,binding=1) uniform sampler2D pica_texture0;\n"
@@ -4163,7 +4163,7 @@ TEST(Oot3dPicaNri, ConvertsNativeLightingLutSamplerWhenPresent) {
         "color=vec4(v)+texture(pica_texture0,vec2(0))"
         "+texture(pica_texture1,vec2(0))+texture(pica_texture2,vec2(0));}\n";
     const auto variant =
-        Fast::Oot3d::BuildPicaNriFragmentShaderVariant(source);
+        Fast::Sm3dl::BuildPicaNriFragmentShaderVariant(source);
     ASSERT_TRUE(variant.Applied) << variant.Error;
     EXPECT_NE(variant.Source.find(
                   "binding=13) uniform utexture2D pica_lighting_lut_image"),
@@ -4174,7 +4174,7 @@ TEST(Oot3dPicaNri, ConvertsNativeLightingLutSamplerWhenPresent) {
     EXPECT_NE(variant.Source.find(
                   "#define pica_lighting_lut usampler2D(pica_lighting_lut_image,pica_lighting_lut_sampler)"),
               std::string::npos);
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
@@ -4188,20 +4188,20 @@ TEST(Oot3dPicaNri, ConvertsNativeLightingLutSamplerWhenPresent) {
 #endif
 }
 
-TEST(Oot3dPicaNri, RejectsIncompleteContractForVulkanFallback) {
+TEST(Sm3dlPicaNri, RejectsIncompleteContractForVulkanFallback) {
     const std::string source =
         "#version 450\n"
         "layout(set=0,binding=1) uniform sampler2D pica_texture0;\n"
         "void main(){}\n";
     const auto variant =
-        Fast::Oot3d::BuildPicaNriFragmentShaderVariant(source);
+        Fast::Sm3dl::BuildPicaNriFragmentShaderVariant(source);
     EXPECT_FALSE(variant.Applied);
     EXPECT_FALSE(variant.Error.empty());
     EXPECT_EQ(variant.Source, source);
 }
 
-TEST(Oot3dPicaNri, CanonicalVertexInputPreservesScaledValuesAndDefaults) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaNri, CanonicalVertexInputPreservesScaledValuesAndDefaults) {
+    using namespace Fast::Sm3dl;
     const std::array<PicaNriSourceVertexBinding, 1> bindings{{
         {2U, 8U, false},
     }};
@@ -4242,8 +4242,8 @@ TEST(Oot3dPicaNri, CanonicalVertexInputPreservesScaledValuesAndDefaults) {
     EXPECT_FLOAT_EQ(values[7], 1.0F);
 }
 
-TEST(Oot3dPicaNri, VertexInputLayoutOrdersBindingsAndRejectsDuplicates) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaNri, VertexInputLayoutOrdersBindingsAndRejectsDuplicates) {
+    using namespace Fast::Sm3dl;
     const std::array<PicaNriSourceVertexBinding, 2> bindings{{
         {3U, 12U, false},
         {1U, 4U, true},
@@ -4283,8 +4283,8 @@ TEST(Oot3dPicaNri, VertexInputLayoutOrdersBindingsAndRejectsDuplicates) {
               "invalid PICA vertex attribute");
 }
 
-TEST(Oot3dPicaNri, BuildsCanonicalVertexStreamsForSubmission) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaNri, BuildsCanonicalVertexStreamsForSubmission) {
+    using namespace Fast::Sm3dl;
     const std::array<uint8_t, 8> source{{
         0xFEU, 0x03U, 0x04U, 0x00U,
         0x05U, 0x06U, 0x07U, 0x00U,
@@ -4317,24 +4317,24 @@ TEST(Oot3dPicaNri, BuildsCanonicalVertexStreamsForSubmission) {
     EXPECT_FLOAT_EQ(values[7], 1.0F);
 }
 
-TEST(Oot3dPicaRendering, ValidatesSingleAndMultisampleAttachmentContracts) {
-    EXPECT_EQ(Fast::Oot3d::kPicaColorAttachmentCount, 8U);
-    EXPECT_EQ(Fast::Oot3d::kPicaBaseInstrumentedColorAttachmentCount, 7U);
-    EXPECT_EQ(Fast::Oot3d::PicaAttachmentIndex(Fast::Oot3d::PicaColorAttachment::DiffuseAlbedoGuide), 7U);
-    EXPECT_EQ(Fast::Oot3d::PicaAttachmentIndex(Fast::Oot3d::PicaColorAttachment::FogGuide), 5U);
-    EXPECT_EQ(Fast::Oot3d::PicaAttachmentIndex(
-                  Fast::Oot3d::PicaColorAttachment::AmbientGuide),
+TEST(Sm3dlPicaRendering, ValidatesSingleAndMultisampleAttachmentContracts) {
+    EXPECT_EQ(Fast::Sm3dl::kPicaColorAttachmentCount, 8U);
+    EXPECT_EQ(Fast::Sm3dl::kPicaBaseInstrumentedColorAttachmentCount, 7U);
+    EXPECT_EQ(Fast::Sm3dl::PicaAttachmentIndex(Fast::Sm3dl::PicaColorAttachment::DiffuseAlbedoGuide), 7U);
+    EXPECT_EQ(Fast::Sm3dl::PicaAttachmentIndex(Fast::Sm3dl::PicaColorAttachment::FogGuide), 5U);
+    EXPECT_EQ(Fast::Sm3dl::PicaAttachmentIndex(
+                  Fast::Sm3dl::PicaColorAttachment::AmbientGuide),
               4U);
     const auto view =
         reinterpret_cast<VkImageView>(static_cast<uintptr_t>(1U));
-    Fast::Oot3d::PicaDynamicRenderingTarget target;
+    Fast::Sm3dl::PicaDynamicRenderingTarget target;
     target.Colors.fill(view);
     target.Depth = view;
     target.Width = 1280U;
     target.Height = 720U;
-    EXPECT_TRUE(Fast::Oot3d::ValidatePicaDynamicRenderingTarget(
+    EXPECT_TRUE(Fast::Sm3dl::ValidatePicaDynamicRenderingTarget(
         target, VK_RESOLVE_MODE_NONE));
-    EXPECT_FALSE(Fast::Oot3d::ValidatePicaNriRenderingTarget(
+    EXPECT_FALSE(Fast::Sm3dl::ValidatePicaNriRenderingTarget(
         target, VK_RESOLVE_MODE_NONE));
     target.ColorImages.fill(
         reinterpret_cast<VkImage>(static_cast<uintptr_t>(2U)));
@@ -4342,11 +4342,11 @@ TEST(Oot3dPicaRendering, ValidatesSingleAndMultisampleAttachmentContracts) {
     target.DepthImage =
         reinterpret_cast<VkImage>(static_cast<uintptr_t>(3U));
     target.DepthFormat = VK_FORMAT_D32_SFLOAT;
-    EXPECT_TRUE(Fast::Oot3d::ValidatePicaNriRenderingTarget(
+    EXPECT_TRUE(Fast::Sm3dl::ValidatePicaNriRenderingTarget(
         target, VK_RESOLVE_MODE_NONE));
 
     target.Samples = VK_SAMPLE_COUNT_4_BIT;
-    EXPECT_FALSE(Fast::Oot3d::ValidatePicaDynamicRenderingTarget(
+    EXPECT_FALSE(Fast::Sm3dl::ValidatePicaDynamicRenderingTarget(
         target, VK_RESOLVE_MODE_MIN_BIT));
     target.Resolves.fill(view);
     target.ResolveImages.fill(
@@ -4354,24 +4354,24 @@ TEST(Oot3dPicaRendering, ValidatesSingleAndMultisampleAttachmentContracts) {
     target.DepthResolve = view;
     target.DepthResolveImage =
         reinterpret_cast<VkImage>(static_cast<uintptr_t>(5U));
-    EXPECT_FALSE(Fast::Oot3d::ValidatePicaDynamicRenderingTarget(
+    EXPECT_FALSE(Fast::Sm3dl::ValidatePicaDynamicRenderingTarget(
         target, VK_RESOLVE_MODE_NONE));
-    EXPECT_TRUE(Fast::Oot3d::ValidatePicaDynamicRenderingTarget(
+    EXPECT_TRUE(Fast::Sm3dl::ValidatePicaDynamicRenderingTarget(
         target, VK_RESOLVE_MODE_MIN_BIT));
-    EXPECT_TRUE(Fast::Oot3d::ValidatePicaNriRenderingTarget(
+    EXPECT_TRUE(Fast::Sm3dl::ValidatePicaNriRenderingTarget(
         target, VK_RESOLVE_MODE_MIN_BIT));
     target.Resolves[2] = VK_NULL_HANDLE;
-    EXPECT_FALSE(Fast::Oot3d::ValidatePicaDynamicRenderingTarget(
+    EXPECT_FALSE(Fast::Sm3dl::ValidatePicaDynamicRenderingTarget(
         target, VK_RESOLVE_MODE_MIN_BIT));
-    EXPECT_FALSE(Fast::Oot3d::ValidatePicaNriRenderingTarget(
+    EXPECT_FALSE(Fast::Sm3dl::ValidatePicaNriRenderingTarget(
         target, VK_RESOLVE_MODE_MIN_BIT));
 }
 
-TEST(Oot3dPicaNriDrawOwnership,
+TEST(Sm3dlPicaNriDrawOwnership,
      PreparesBeforeAndFinalizesAgainstTheCurrentRenderingScope) {
-    using Fast::Oot3d::FinalizePicaNriDrawOwnership;
-    using Fast::Oot3d::PicaNriVulkanFallbackAllowed;
-    using Fast::Oot3d::PreparePicaNriDrawOwnership;
+    using Fast::Sm3dl::FinalizePicaNriDrawOwnership;
+    using Fast::Sm3dl::PicaNriVulkanFallbackAllowed;
+    using Fast::Sm3dl::PreparePicaNriDrawOwnership;
 
     const auto beforeScope =
         PreparePicaNriDrawOwnership(true, true);
@@ -4405,9 +4405,9 @@ TEST(Oot3dPicaNriDrawOwnership,
     EXPECT_FALSE(explicitVulkanScope.SubmitOwned);
 }
 
-TEST(Oot3dPicaGuideSamplingBarriers,
+TEST(Sm3dlPicaGuideSamplingBarriers,
       CoversFiveGuidesAndComputeConsumersBidirectionally) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -4507,11 +4507,11 @@ TEST(Oot3dPicaGuideSamplingBarriers,
               reinterpret_cast<VkImage>(5U));
 }
 
-TEST(Oot3dPicaNriRenderTargets, ValidatesTransactionalAttachmentBundles) {
+TEST(Sm3dlPicaNriRenderTargets, ValidatesTransactionalAttachmentBundles) {
     const auto image = [](uintptr_t value) {
         return reinterpret_cast<VkImage>(value);
     };
-    Fast::Oot3d::NriPicaRenderTargetImages target;
+    Fast::Sm3dl::NriPicaRenderTargetImages target;
     target.Color = image(1U);
     target.NormalGuide = image(2U);
     target.MaterialGuide = image(3U);
@@ -4521,10 +4521,10 @@ TEST(Oot3dPicaNriRenderTargets, ValidatesTransactionalAttachmentBundles) {
     target.OutlineGeometryGuide = image(16U);
     target.Shadow = image(6U);
     target.Depth = image(7U);
-    EXPECT_TRUE(Fast::Oot3d::ValidateNriPicaRenderTargetImages(
+    EXPECT_TRUE(Fast::Sm3dl::ValidateNriPicaRenderTargetImages(
         target, VK_SAMPLE_COUNT_1_BIT));
-    EXPECT_EQ(Fast::Oot3d::CountNriPicaRenderTargetImages(target), 9U);
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriPicaRenderTargetImages(
+    EXPECT_EQ(Fast::Sm3dl::CountNriPicaRenderTargetImages(target), 9U);
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriPicaRenderTargetImages(
         target, VK_SAMPLE_COUNT_4_BIT));
 
     target.MsaaColor = image(8U);
@@ -4535,19 +4535,19 @@ TEST(Oot3dPicaNriRenderTargets, ValidatesTransactionalAttachmentBundles) {
     target.MsaaFogGuide = image(15U);
     target.MsaaOutlineGeometryGuide = image(17U);
     target.MsaaDepth = image(13U);
-    EXPECT_TRUE(Fast::Oot3d::ValidateNriPicaRenderTargetImages(
+    EXPECT_TRUE(Fast::Sm3dl::ValidateNriPicaRenderTargetImages(
         target, VK_SAMPLE_COUNT_4_BIT));
-    EXPECT_EQ(Fast::Oot3d::CountNriPicaRenderTargetImages(target), 17U);
+    EXPECT_EQ(Fast::Sm3dl::CountNriPicaRenderTargetImages(target), 17U);
     target.MsaaDepth = VK_NULL_HANDLE;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriPicaRenderTargetImages(
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriPicaRenderTargetImages(
         target, VK_SAMPLE_COUNT_4_BIT));
 }
 
-TEST(Oot3dPicaNriDisplayCopy, RejectsInvalidOrAliasedCopies) {
+TEST(Sm3dlPicaNriDisplayCopy, RejectsInvalidOrAliasedCopies) {
     const auto image = [](uintptr_t value) {
         return reinterpret_cast<VkImage>(value);
     };
-    Fast::Oot3d::NriPicaDisplayCopyDesc desc;
+    Fast::Sm3dl::NriPicaDisplayCopyDesc desc;
     desc.SourceImage = image(1U);
     desc.DestinationImage = image(2U);
     desc.Format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -4555,76 +4555,76 @@ TEST(Oot3dPicaNriDisplayCopy, RejectsInvalidOrAliasedCopies) {
     desc.Plan.SourceHeight = 240U;
     desc.Plan.DestinationWidth = 400U;
     desc.Plan.DestinationHeight = 240U;
-    EXPECT_TRUE(Fast::Oot3d::ValidateNriPicaDisplayCopyDesc(desc));
+    EXPECT_TRUE(Fast::Sm3dl::ValidateNriPicaDisplayCopyDesc(desc));
     desc.DestinationColorAttachment = true;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriPicaDisplayCopyDesc(desc));
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriPicaDisplayCopyDesc(desc));
     desc.DestinationInitialized = true;
-    EXPECT_TRUE(Fast::Oot3d::ValidateNriPicaDisplayCopyDesc(desc));
+    EXPECT_TRUE(Fast::Sm3dl::ValidateNriPicaDisplayCopyDesc(desc));
     desc.Plan.SourceWidth = 800U;
     desc.Plan.HorizontalSamples = 2U;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriPicaDisplayCopyDesc(desc));
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriPicaDisplayCopyDesc(desc));
     desc.DestinationColorAttachment = false;
-    EXPECT_TRUE(Fast::Oot3d::ValidateNriPicaDisplayCopyDesc(desc));
+    EXPECT_TRUE(Fast::Sm3dl::ValidateNriPicaDisplayCopyDesc(desc));
     desc.DestinationImage = desc.SourceImage;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriPicaDisplayCopyDesc(desc));
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriPicaDisplayCopyDesc(desc));
     desc.DestinationImage = image(2U);
     desc.Plan.SourceWidth = 0U;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriPicaDisplayCopyDesc(desc));
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriPicaDisplayCopyDesc(desc));
 }
 
-TEST(Oot3dPicaNriMemoryFillClear, RequiresImagesAndOwnedRenderingScopes) {
+TEST(Sm3dlPicaNriMemoryFillClear, RequiresImagesAndOwnedRenderingScopes) {
     const auto image = [](uintptr_t value) {
         return reinterpret_cast<VkImage>(value);
     };
-    Fast::Oot3d::NriPicaShadowClearDesc shadow;
+    Fast::Sm3dl::NriPicaShadowClearDesc shadow;
     shadow.Image = image(1U);
     shadow.Width = 400U;
     shadow.Height = 240U;
-    EXPECT_TRUE(Fast::Oot3d::ValidateNriPicaShadowClearDesc(shadow));
+    EXPECT_TRUE(Fast::Sm3dl::ValidateNriPicaShadowClearDesc(shadow));
     shadow.Image = VK_NULL_HANDLE;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriPicaShadowClearDesc(shadow));
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriPicaShadowClearDesc(shadow));
 
-    Fast::Oot3d::NriPicaAttachmentClearDesc attachments;
+    Fast::Sm3dl::NriPicaAttachmentClearDesc attachments;
     attachments.Width = 400U;
     attachments.Height = 240U;
     attachments.ClearColor = true;
     attachments.NriRenderingScope = true;
     EXPECT_TRUE(
-        Fast::Oot3d::ValidateNriPicaAttachmentClearDesc(attachments));
+        Fast::Sm3dl::ValidateNriPicaAttachmentClearDesc(attachments));
     attachments.NriRenderingScope = false;
     EXPECT_FALSE(
-        Fast::Oot3d::ValidateNriPicaAttachmentClearDesc(attachments));
+        Fast::Sm3dl::ValidateNriPicaAttachmentClearDesc(attachments));
     attachments.NriRenderingScope = true;
     attachments.ClearColor = false;
     EXPECT_FALSE(
-        Fast::Oot3d::ValidateNriPicaAttachmentClearDesc(attachments));
+        Fast::Sm3dl::ValidateNriPicaAttachmentClearDesc(attachments));
 }
 
-TEST(Oot3dNriSwapchain, ValidatesAtomicOwnershipAndWorkerPolicy) {
-    Fast::Oot3d::NriSwapchainDesc desc;
+TEST(Sm3dlNriSwapchain, ValidatesAtomicOwnershipAndWorkerPolicy) {
+    Fast::Sm3dl::NriSwapchainDesc desc;
     desc.NativeWindow = reinterpret_cast<void*>(1U);
     desc.Width = 1280U;
     desc.Height = 720U;
     desc.DesiredImageCount = 3U;
     desc.FrameCount = 2U;
-    EXPECT_TRUE(Fast::Oot3d::ValidateNriSwapchainDesc(desc));
+    EXPECT_TRUE(Fast::Sm3dl::ValidateNriSwapchainDesc(desc));
     desc.NativeWindow = nullptr;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriSwapchainDesc(desc));
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriSwapchainDesc(desc));
     desc.NativeWindow = reinterpret_cast<void*>(1U);
     desc.DesiredImageCount = 1U;
-    EXPECT_FALSE(Fast::Oot3d::ValidateNriSwapchainDesc(desc));
+    EXPECT_FALSE(Fast::Sm3dl::ValidateNriSwapchainDesc(desc));
 
-    EXPECT_FALSE(Fast::Oot3d::ShouldUseVulkanPresentWorker(true, true));
-    EXPECT_TRUE(Fast::Oot3d::ShouldUseVulkanPresentWorker(false, true));
-    EXPECT_FALSE(Fast::Oot3d::ShouldUseVulkanPresentWorker(false, false));
+    EXPECT_FALSE(Fast::Sm3dl::ShouldUseVulkanPresentWorker(true, true));
+    EXPECT_TRUE(Fast::Sm3dl::ShouldUseVulkanPresentWorker(false, true));
+    EXPECT_FALSE(Fast::Sm3dl::ShouldUseVulkanPresentWorker(false, false));
 }
 
-TEST(Oot3dPicaNriRenderTargetInitialization,
+TEST(Sm3dlPicaNriRenderTargetInitialization,
      RequiresCompleteMatchingBundle) {
     const auto image = [](uintptr_t value) {
         return reinterpret_cast<VkImage>(value);
     };
-    Fast::Oot3d::NriPicaRenderTargetInitDesc desc;
+    Fast::Sm3dl::NriPicaRenderTargetInitDesc desc;
     desc.Width = 400U;
     desc.Height = 240U;
     desc.DepthFormat = VK_FORMAT_D32_SFLOAT;
@@ -4638,26 +4638,26 @@ TEST(Oot3dPicaNriRenderTargetInitialization,
     desc.Images.Shadow = image(6U);
     desc.Images.Depth = image(7U);
     EXPECT_TRUE(
-        Fast::Oot3d::ValidateNriPicaRenderTargetInitDesc(desc));
+        Fast::Sm3dl::ValidateNriPicaRenderTargetInitDesc(desc));
     desc.Samples = VK_SAMPLE_COUNT_4_BIT;
     EXPECT_FALSE(
-        Fast::Oot3d::ValidateNriPicaRenderTargetInitDesc(desc));
+        Fast::Sm3dl::ValidateNriPicaRenderTargetInitDesc(desc));
     desc.Samples = VK_SAMPLE_COUNT_1_BIT;
     desc.Height = 0U;
     EXPECT_FALSE(
-        Fast::Oot3d::ValidateNriPicaRenderTargetInitDesc(desc));
+        Fast::Sm3dl::ValidateNriPicaRenderTargetInitDesc(desc));
 }
 
-TEST(Oot3dPicaNriUpload, CopiesSparseRangesTransactionally) {
+TEST(Sm3dlPicaNriUpload, CopiesSparseRangesTransactionally) {
     std::array<uint8_t, 32> source{};
     std::array<uint8_t, 32> destination{};
     for (size_t index = 0; index < source.size(); ++index)
         source[index] = static_cast<uint8_t>(index + 1U);
-    const std::array<Fast::Oot3d::PicaNriUploadRange, 2> ranges{{
+    const std::array<Fast::Sm3dl::PicaNriUploadRange, 2> ranges{{
         {2U, 5U}, {20U, 4U},
     }};
     uint64_t copied = 0;
-    ASSERT_TRUE(Fast::Oot3d::CopyPicaNriUploadRanges(
+    ASSERT_TRUE(Fast::Sm3dl::CopyPicaNriUploadRanges(
         source, destination, ranges, &copied));
     EXPECT_EQ(copied, 9U);
     EXPECT_TRUE(std::equal(
@@ -4670,18 +4670,18 @@ TEST(Oot3dPicaNriUpload, CopiesSparseRangesTransactionally) {
     EXPECT_EQ(destination[7], 0U);
 
     const auto before = destination;
-    const std::array<Fast::Oot3d::PicaNriUploadRange, 2> invalid{{
+    const std::array<Fast::Sm3dl::PicaNriUploadRange, 2> invalid{{
         {4U, 2U}, {31U, 2U},
     }};
     copied = 99U;
-    EXPECT_FALSE(Fast::Oot3d::CopyPicaNriUploadRanges(
+    EXPECT_FALSE(Fast::Sm3dl::CopyPicaNriUploadRanges(
         source, destination, invalid, &copied));
     EXPECT_EQ(copied, 0U);
     EXPECT_EQ(destination, before);
 }
 
-TEST(Oot3dPicaNriTextureUpload, AlignsAndPacksRowsWithoutTouchingPadding) {
-    const auto layout = Fast::Oot3d::PlanPicaNriTextureUpload(
+TEST(Sm3dlPicaNriTextureUpload, AlignsAndPacksRowsWithoutTouchingPadding) {
+    const auto layout = Fast::Sm3dl::PlanPicaNriTextureUpload(
         3U, 128U, 3U, 2U, 4U, 16U, 32U);
     ASSERT_TRUE(layout.has_value());
     EXPECT_EQ(layout->Offset, 32U);
@@ -4694,7 +4694,7 @@ TEST(Oot3dPicaNriTextureUpload, AlignsAndPacksRowsWithoutTouchingPadding) {
         pixels[i] = static_cast<uint8_t>(i + 1U);
     std::array<uint8_t, 128> destination{};
     destination.fill(0xCDU);
-    ASSERT_TRUE(Fast::Oot3d::PackPicaNriTextureUpload(
+    ASSERT_TRUE(Fast::Sm3dl::PackPicaNriTextureUpload(
         pixels, 3U, 2U, 4U, *layout, destination));
     EXPECT_TRUE(std::equal(
         pixels.begin(), pixels.begin() + 12,
@@ -4707,23 +4707,23 @@ TEST(Oot3dPicaNriTextureUpload, AlignsAndPacksRowsWithoutTouchingPadding) {
     EXPECT_EQ(destination[47], 0xCDU);
     EXPECT_EQ(destination[60], 0xCDU);
 
-    EXPECT_FALSE(Fast::Oot3d::PlanPicaNriTextureUpload(
+    EXPECT_FALSE(Fast::Sm3dl::PlanPicaNriTextureUpload(
         3U, 63U, 3U, 2U, 4U, 16U, 32U).has_value());
     const auto before = destination;
-    EXPECT_FALSE(Fast::Oot3d::PackPicaNriTextureUpload(
+    EXPECT_FALSE(Fast::Sm3dl::PackPicaNriTextureUpload(
         std::span<const uint8_t>(pixels).first(23),
         3U, 2U, 4U, *layout, destination));
     EXPECT_EQ(destination, before);
 }
 
-TEST(Oot3dPicaNriTextureUpload,
+TEST(Sm3dlPicaNriTextureUpload,
      PlansFreshSegmentWhenA4kTextureCannotShareTheBaseArena) {
     constexpr uint64_t capacity = 64ULL * 1024ULL * 1024ULL;
-    EXPECT_FALSE(Fast::Oot3d::PlanPicaNriTextureUpload(
+    EXPECT_FALSE(Fast::Sm3dl::PlanPicaNriTextureUpload(
                      16U, capacity, 4096U, 4096U, 4U, 256U, 512U)
                      .has_value());
 
-    const auto fresh = Fast::Oot3d::PlanPicaNriTextureUpload(
+    const auto fresh = Fast::Sm3dl::PlanPicaNriTextureUpload(
         0U, capacity, 4096U, 4096U, 4U, 256U, 512U);
     ASSERT_TRUE(fresh.has_value());
     EXPECT_EQ(fresh->Offset, 0U);
@@ -4731,8 +4731,8 @@ TEST(Oot3dPicaNriTextureUpload,
 }
 
 
-TEST(Oot3dSmaa1x, DecodesOfficialLookupTexturesExactly) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlSmaa1x, DecodesOfficialLookupTexturesExactly) {
+    using namespace Fast::Sm3dl;
     const auto lookups = DecodeSmaaLookupData();
     ASSERT_TRUE(lookups.Valid());
     const auto fnv1a = [](const std::vector<uint8_t>& bytes) {
@@ -4753,8 +4753,8 @@ TEST(Oot3dSmaa1x, DecodesOfficialLookupTexturesExactly) {
               0x00A22028DB3F6325ULL);
 }
 
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
-TEST(Oot3dSmaa1x, OfficialThreeStageComputeShadersCompile) {
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
+TEST(Sm3dlSmaa1x, OfficialThreeStageComputeShadersCompile) {
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(
@@ -4763,17 +4763,17 @@ TEST(Oot3dSmaa1x, OfficialThreeStageComputeShadersCompile) {
     options.SetOptimizationLevel(
         shaderc_optimization_level_performance);
     for (const auto stage : {
-             Fast::Oot3d::Smaa1xStage::EdgeDetection,
-             Fast::Oot3d::Smaa1xStage::BlendWeightCalculation,
-             Fast::Oot3d::Smaa1xStage::NeighborhoodBlending}) {
+             Fast::Sm3dl::Smaa1xStage::EdgeDetection,
+             Fast::Sm3dl::Smaa1xStage::BlendWeightCalculation,
+             Fast::Sm3dl::Smaa1xStage::NeighborhoodBlending}) {
         const std::string source =
-            Fast::Oot3d::BuildSmaa1xComputeShader(stage);
+            Fast::Sm3dl::BuildSmaa1xComputeShader(stage);
         ASSERT_NE(
             source.find("SMAABlendingWeightCalculationPS"),
             std::string::npos);
         const auto result = compiler.CompileGlslToSpv(
             source, shaderc_compute_shader,
-            "oot3d_smaa_1x_test.comp", options);
+            "sm3dl_smaa_1x_test.comp", options);
         EXPECT_EQ(
             result.GetCompilationStatus(),
             shaderc_compilation_status_success)
@@ -4785,8 +4785,8 @@ TEST(Oot3dSmaa1x, OfficialThreeStageComputeShadersCompile) {
 // Two selectable lighting models: Native (NativePbr) and Modern (PerPixelPbr).
 // Saved Per-pixel becomes Modern and plain native shading becomes Native;
 // plain native shading stays the capability fallback and the Authentic look.
-TEST(Oot3dGraphicsSettings, LightingModelsAreNativeAndModern) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, LightingModelsAreNativeAndModern) {
+    using namespace Fast::Sm3dl;
     GraphicsCapabilities capabilities;
     capabilities.Set(GraphicsCapability::NativeSurfaceLighting, true);
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
@@ -4805,51 +4805,51 @@ TEST(Oot3dGraphicsSettings, LightingModelsAreNativeAndModern) {
               SurfaceLightingMode::Native);
 }
 
-TEST(Oot3dGraphicsSettings, GatesSmaaOnThreeStageNriCapability) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    auto settings = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Custom);
-    settings.AntiAliasing = Fast::Oot3d::AntiAliasingMode::Smaa1x;
+TEST(Sm3dlGraphicsSettings, GatesSmaaOnThreeStageNriCapability) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    auto settings = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Custom);
+    settings.AntiAliasing = Fast::Sm3dl::AntiAliasingMode::Smaa1x;
     settings.MsaaSamples = 8U;
-    auto result = Fast::Oot3d::GraphicsSettingsService::Validate(
+    auto result = Fast::Sm3dl::GraphicsSettingsService::Validate(
         settings, capabilities);
     EXPECT_EQ(result.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Off);
+              Fast::Sm3dl::AntiAliasingMode::Off);
     capabilities.Set(
-        Fast::Oot3d::GraphicsCapability::Smaa1x, true);
-    result = Fast::Oot3d::GraphicsSettingsService::Validate(
+        Fast::Sm3dl::GraphicsCapability::Smaa1x, true);
+    result = Fast::Sm3dl::GraphicsSettingsService::Validate(
         settings, capabilities);
     EXPECT_EQ(result.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Smaa1x);
+              Fast::Sm3dl::AntiAliasingMode::Smaa1x);
     EXPECT_EQ(result.Value.MsaaSamples, 1U);
 }
 
-TEST(Oot3dGraphicsSettings, GatesMsaaOnSampleAndDepthResolveCapabilities) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    capabilities.Set(Fast::Oot3d::GraphicsCapability::Msaa4x, true);
+TEST(Sm3dlGraphicsSettings, GatesMsaaOnSampleAndDepthResolveCapabilities) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    capabilities.Set(Fast::Sm3dl::GraphicsCapability::Msaa4x, true);
     capabilities.Set(
-        Fast::Oot3d::GraphicsCapability::MultisampledDepthResolve, true);
-    auto settings = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Custom);
-    settings.AntiAliasing = Fast::Oot3d::AntiAliasingMode::Msaa;
+        Fast::Sm3dl::GraphicsCapability::MultisampledDepthResolve, true);
+    auto settings = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Custom);
+    settings.AntiAliasing = Fast::Sm3dl::AntiAliasingMode::Msaa;
     settings.MsaaSamples = 4U;
-    auto result = Fast::Oot3d::GraphicsSettingsService::Validate(
+    auto result = Fast::Sm3dl::GraphicsSettingsService::Validate(
         settings, capabilities);
     EXPECT_EQ(result.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Msaa);
+              Fast::Sm3dl::AntiAliasingMode::Msaa);
     EXPECT_EQ(result.Value.MsaaSamples, 4U);
 
     capabilities.Set(
-        Fast::Oot3d::GraphicsCapability::MultisampledDepthResolve, false);
-    result = Fast::Oot3d::GraphicsSettingsService::Validate(
+        Fast::Sm3dl::GraphicsCapability::MultisampledDepthResolve, false);
+    result = Fast::Sm3dl::GraphicsSettingsService::Validate(
         settings, capabilities);
     EXPECT_EQ(result.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Off);
+              Fast::Sm3dl::AntiAliasingMode::Off);
     EXPECT_EQ(result.Value.MsaaSamples, 1U);
 }
 
-TEST(Oot3dGraphicsSettings, VisualPresetsPreserveHostAndContentIdentityState) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, VisualPresetsPreserveHostAndContentIdentityState) {
+    using namespace Fast::Sm3dl;
     auto current = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     current.Window = WindowMode::Borderless;
     current.DisplayIndex = 2U;
@@ -4889,8 +4889,8 @@ TEST(Oot3dGraphicsSettings, VisualPresetsPreserveHostAndContentIdentityState) {
     EXPECT_EQ(toon.Effects.ReflectionMaterials.front().RuleId, 23U);
 }
 
-TEST(Oot3dGraphicsSettings, AuthenticModeDisablesEffectsWithoutErasingAssignments) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, AuthenticModeDisablesEffectsWithoutErasingAssignments) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     settings.Preset = GraphicsPreset::Authentic;
     settings.Grass.Quality = GrassQuality::High;
@@ -4910,8 +4910,8 @@ TEST(Oot3dGraphicsSettings, AuthenticModeDisablesEffectsWithoutErasingAssignment
     EXPECT_EQ(result.Value.Effects.ReflectionMaterials.front().RuleId, 37U);
 }
 
-TEST(Oot3dGraphicsSettings, GatesDirectionalShadowsOnTheirBackendOwner) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, GatesDirectionalShadowsOnTheirBackendOwner) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     settings.Effects.DirectionalShadows.Mode =
         DirectionalShadowMode::VirtualShadowMaps;
@@ -4927,8 +4927,8 @@ TEST(Oot3dGraphicsSettings, GatesDirectionalShadowsOnTheirBackendOwner) {
               DirectionalShadowMode::VirtualShadowMaps);
 }
 
-TEST(Oot3dGraphicsSettings, EnhancedIsTheCapturedProfileAndToonKeepsItsBase) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, EnhancedIsTheCapturedProfileAndToonKeepsItsBase) {
+    using namespace Fast::Sm3dl;
     const auto enhanced = GraphicsSettingsService::Preset(GraphicsPreset::Enhanced);
     EXPECT_EQ(enhanced.Preset, GraphicsPreset::Enhanced);
     EXPECT_EQ(enhanced.Effects.SurfaceLighting, SurfaceLightingMode::PerPixelPbr);
@@ -4984,8 +4984,8 @@ TEST(Oot3dGraphicsSettings, EnhancedIsTheCapturedProfileAndToonKeepsItsBase) {
     EXPECT_EQ(toon.Effects.SurfaceLighting, SurfaceLightingMode::Native);
 }
 
-TEST(Oot3dGraphicsSettings, ClampsTheOriginalMxaoOptions) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, ClampsTheOriginalMxaoOptions) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     EXPECT_EQ(settings.Effects.MxaoNormals, MxaoNormalSource::Geometry);
     EXPECT_EQ(settings.Effects.MxaoDebug, MxaoDebugView::Off);
@@ -5010,8 +5010,8 @@ TEST(Oot3dGraphicsSettings, ClampsTheOriginalMxaoOptions) {
     EXPECT_EQ(face.MxaoDebug, MxaoDebugView::FaceDisagreement);
 }
 
-TEST(Oot3dGraphicsSettings, GatesAndClampsPointShadows) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, GatesAndClampsPointShadows) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     EXPECT_EQ(settings.Effects.PointShadows.Mode, PointShadowMode::Off);
     settings.Effects.PointShadows.Mode = PointShadowMode::CubeMaps;
@@ -5034,8 +5034,8 @@ TEST(Oot3dGraphicsSettings, GatesAndClampsPointShadows) {
     EXPECT_FLOAT_EQ(points.Strength, 1.0F);
 }
 
-TEST(Oot3dSampleView, UsesTheRenderedCameraAndTheMajorityView) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlSampleView, UsesTheRenderedCameraAndTheMajorityView) {
+    using namespace Fast::Sm3dl;
     // Guest camera: eye (0,0,10) looking at the origin, one step ahead.
     PerspectiveViewState guest{};
     guest.Serial = 7U;
@@ -5074,9 +5074,9 @@ TEST(Oot3dSampleView, UsesTheRenderedCameraAndTheMajorityView) {
     EXPECT_EQ(sample.Projection, guest.Projection);
 }
 
-TEST(Oot3dSampleView, NativeDrawsSetTheProjectionScale) {
-    using namespace Fast::Oot3d;
-    // OOT3D's projection rows c0-c3, rotated with the framebuffer: the Kokiri
+TEST(Sm3dlSampleView, NativeDrawsSetTheProjectionScale) {
+    using namespace Fast::Sm3dl;
+    // SM3DL's projection rows c0-c3, rotated with the framebuffer: the Kokiri
     // walk's draws (clip x from view y, clip y from view x).
     std::vector<uint8_t> uniforms(kPicaPackedVertexUniformSize);
     const std::array<float, 16> rotated{ 0, 2.0503F, 0, 0, -1.1533F, 0, 0, 0, 0, 0, 1.0001F, 7.0009F, 0, 0, -1, 0 };
@@ -5124,8 +5124,8 @@ TEST(Oot3dSampleView, NativeDrawsSetTheProjectionScale) {
     EXPECT_EQ(ApplySampleProjection(guest, { 50.0F, 90.0F }).Projection, guest.Projection);
 }
 
-TEST(Oot3dGraphicsSettings, GatesGlobalIlluminationOnItsInputsAndProvider) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, GatesGlobalIlluminationOnItsInputsAndProvider) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     settings.Effects.GlobalIllumination.Mode = GlobalIlluminationMode::BrixelizerGi;
     settings.Effects.GlobalIllumination.DiffuseIntensity = 9.0F; // above the 8 limit
@@ -5155,8 +5155,8 @@ TEST(Oot3dGraphicsSettings, GatesGlobalIlluminationOnItsInputsAndProvider) {
 // Screen-space GI: its own provider capability (the normal and material
 // guides are not its inputs), capability-safe Off, and its parameters kept on
 // the pass's supported grid.
-TEST(Oot3dGraphicsSettings, GatesScreenSpaceGlobalIlluminationAndClampsItsParameters) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, GatesScreenSpaceGlobalIlluminationAndClampsItsParameters) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     auto& gi = settings.Effects.GlobalIllumination;
     gi.Mode = GlobalIlluminationMode::ScreenSpace;
@@ -5211,8 +5211,8 @@ TEST(Oot3dGraphicsSettings, GatesScreenSpaceGlobalIlluminationAndClampsItsParame
 // The screen-space mode has no ray that leaves the scene: no sky source, and
 // the sky gain never raises the composition gain. The face normal is its
 // geometric normal.
-TEST(Oot3dGraphicsSettings, ScreenSpaceGlobalIlluminationHasNoSkySource) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, ScreenSpaceGlobalIlluminationHasNoSkySource) {
+    using namespace Fast::Sm3dl;
     GlobalIlluminationSettings gi;
     gi.SkyLight = 4.0F;
     gi.Mode = GlobalIlluminationMode::BrixelizerGi;
@@ -5225,8 +5225,8 @@ TEST(Oot3dGraphicsSettings, ScreenSpaceGlobalIlluminationHasNoSkySource) {
     EXPECT_TRUE(GlobalIlluminationReadsFaceNormal(gi));
 }
 
-TEST(Oot3dGraphicsSettings, GlobalIlluminationSourcesSplitIntoWeightsAndGain) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, GlobalIlluminationSourcesSplitIntoWeightsAndGain) {
+    using namespace Fast::Sm3dl;
     GlobalIlluminationSettings gi;
     auto mix = ResolveGlobalIlluminationSources(gi);
     EXPECT_FLOAT_EQ(mix.Gain, 1.0F);
@@ -5258,8 +5258,8 @@ TEST(Oot3dGraphicsSettings, GlobalIlluminationSourcesSplitIntoWeightsAndGain) {
     EXPECT_EQ(mix.Weights, (std::array<float, 4>{}));
 }
 
-TEST(Oot3dGraphicsSettings, GlobalIlluminationHistoryRestartsOnlyWhereBlendingWouldLinger) {
-    using Fast::Oot3d::RestartsGlobalIlluminationHistory;
+TEST(Sm3dlGraphicsSettings, GlobalIlluminationHistoryRestartsOnlyWhereBlendingWouldLinger) {
+    using Fast::Sm3dl::RestartsGlobalIlluminationHistory;
     using Weights = std::array<float, 4>;
     EXPECT_FALSE(RestartsGlobalIlluminationHistory({1.0F, 0.5F, 0.0F}, {1.0F, 0.5F, 0.0F}));
     // Light returning to an empty history.
@@ -5272,17 +5272,17 @@ TEST(Oot3dGraphicsSettings, GlobalIlluminationHistoryRestartsOnlyWhereBlendingWo
     EXPECT_FALSE(RestartsGlobalIlluminationHistory({1.0F, 0.0F, 0.0F}, {0.5F, 0.0F, 1.0F}));
 }
 
-TEST(Oot3dPicaToon, ValidationClampsOutlineControls) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    auto settings = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Custom);
+TEST(Sm3dlPicaToon, ValidationClampsOutlineControls) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    auto settings = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Custom);
     settings.Effects.ToonStyle.OutlineWidth = 100.0F;
     settings.Effects.ToonStyle.OutlineSoftness = -2.0F;
     settings.Effects.ToonStyle.OutlineDepthSensitivity = -1.0F;
     settings.Effects.ToonStyle.OutlineNormalSensitivity = 100.0F;
     settings.Effects.ToonStyle.OutlineTint = { -1.0F, 0.5F, 4.0F };
     settings.Effects.ToonStyle.OutlineOpacity = 2.0F;
-    const auto validated = Fast::Oot3d::GraphicsSettingsService::Validate(
+    const auto validated = Fast::Sm3dl::GraphicsSettingsService::Validate(
         settings, capabilities).Value.Effects.ToonStyle;
     EXPECT_FLOAT_EQ(validated.OutlineWidth, 12.0F);
     EXPECT_FLOAT_EQ(validated.OutlineSoftness, 0.0F);
@@ -5294,16 +5294,16 @@ TEST(Oot3dPicaToon, ValidationClampsOutlineControls) {
     EXPECT_FLOAT_EQ(validated.OutlineOpacity, 1.0F);
 }
 
-TEST(Oot3dPicaToon, ValidatesCustomLightBandProfile) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    auto settings = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Custom);
+TEST(Sm3dlPicaToon, ValidatesCustomLightBandProfile) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    auto settings = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Custom);
     auto& toon = settings.Effects.ToonStyle;
     toon.LightBands = 4U;
     toon.CustomLightBands = true;
     toon.LightBandLevels = {-1.0F, 0.25F, 2.0F, 0.8F, 1.0F, 1.0F};
     toon.LightBandThresholds = {0.9F, 0.2F, 0.5F, 1.0F, 1.0F};
-    const auto validated = Fast::Oot3d::GraphicsSettingsService::Validate(
+    const auto validated = Fast::Sm3dl::GraphicsSettingsService::Validate(
         settings, capabilities).Value.Effects.ToonStyle;
     EXPECT_FLOAT_EQ(validated.LightBandLevels[0], 0.0F);
     EXPECT_FLOAT_EQ(validated.LightBandLevels[1], 0.25F);
@@ -5315,10 +5315,10 @@ TEST(Oot3dPicaToon, ValidatesCustomLightBandProfile) {
               validated.LightBandThresholds[2]);
 }
 
-TEST(Oot3dPicaToon, ResetsLightBandsToEqualQuantization) {
-    Fast::Oot3d::ToonStyleSettings style;
+TEST(Sm3dlPicaToon, ResetsLightBandsToEqualQuantization) {
+    Fast::Sm3dl::ToonStyleSettings style;
     style.LightBands = 5U;
-    Fast::Oot3d::ResetToonLightBandProfile(style);
+    Fast::Sm3dl::ResetToonLightBandProfile(style);
     EXPECT_FLOAT_EQ(style.LightBandLevels[0], 0.0F);
     EXPECT_FLOAT_EQ(style.LightBandLevels[1], 0.25F);
     EXPECT_FLOAT_EQ(style.LightBandLevels[4], 1.0F);
@@ -5326,7 +5326,7 @@ TEST(Oot3dPicaToon, ResetsLightBandsToEqualQuantization) {
     EXPECT_FLOAT_EQ(style.LightBandThresholds[3], 0.875F);
 }
 
-TEST(Oot3dPicaToon, PreservesAlphaAndFogOrdering) {
+TEST(Sm3dlPicaToon, PreservesAlphaAndFogOrdering) {
     const std::string source =
         "layout(location=5) in vec4 pica_normquat;\n"
         "layout(location=6) in vec3 pica_view;\n"
@@ -5338,15 +5338,15 @@ TEST(Oot3dPicaToon, PreservesAlphaAndFogOrdering) {
         "    float pica_z_over_w = -gl_FragCoord.z;\n"
         "    float fog_index = pica_z_over_w * 128.0;\n"
         "    pica_color = combiner_output;\n}\n";
-    Fast::Oot3d::PicaToonDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+    Fast::Sm3dl::PicaToonDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         true, true, false, 0xFU };
-    Fast::Oot3d::ToonStyleSettings style;
-    const auto variant = Fast::Oot3d::BuildPicaToonShaderVariant(
-        source, 42U, draw, Fast::Oot3d::ToonMode::PostProcessPreview, style);
+    Fast::Sm3dl::ToonStyleSettings style;
+    const auto variant = Fast::Sm3dl::BuildPicaToonShaderVariant(
+        source, 42U, draw, Fast::Sm3dl::ToonMode::PostProcessPreview, style);
     ASSERT_TRUE(variant.Applied());
     const auto alpha = variant.Source.find("discard");
-    const auto toon = variant.Source.find("combiner_output.rgb = oot3d_apply_toon");
+    const auto toon = variant.Source.find("combiner_output.rgb = sm3dl_apply_toon");
     const auto fog = variant.Source.find("float fog_index");
     ASSERT_NE(alpha, std::string::npos);
     ASSERT_NE(toon, std::string::npos);
@@ -5362,69 +5362,69 @@ TEST(Oot3dPicaToon, PreservesAlphaAndFogOrdering) {
     EXPECT_NE(variant.FragmentKey, 42U);
 }
 
-TEST(Oot3dPicaToon, UsesDepthWriteToSeparateWorldFromOverlays) {
-    Fast::Oot3d::PicaToonDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+TEST(Sm3dlPicaToon, UsesDepthWriteToSeparateWorldFromOverlays) {
+    Fast::Sm3dl::PicaToonDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         true, true, true, 0xFU };
-    EXPECT_EQ(Fast::Oot3d::ClassifyPicaToonDraw(
-                  draw, Fast::Oot3d::ToonMode::PostProcessPreview),
-              Fast::Oot3d::PicaToonEligibility::Eligible);
+    EXPECT_EQ(Fast::Sm3dl::ClassifyPicaToonDraw(
+                  draw, Fast::Sm3dl::ToonMode::PostProcessPreview),
+              Fast::Sm3dl::PicaToonEligibility::Eligible);
     draw.DepthWriteEnabled = false;
-    EXPECT_EQ(Fast::Oot3d::ClassifyPicaToonDraw(
-                  draw, Fast::Oot3d::ToonMode::PostProcessPreview),
-              Fast::Oot3d::PicaToonEligibility::NoDepth);
+    EXPECT_EQ(Fast::Sm3dl::ClassifyPicaToonDraw(
+                  draw, Fast::Sm3dl::ToonMode::PostProcessPreview),
+              Fast::Sm3dl::PicaToonEligibility::NoDepth);
 }
 
-TEST(Oot3dPicaToon, UsesTypedSceneDomainInsteadOfTargetExtent) {
-    Fast::Oot3d::PicaToonDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+TEST(Sm3dlPicaToon, UsesTypedSceneDomainInsteadOfTargetExtent) {
+    Fast::Sm3dl::PicaToonDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         true, true, false, 0xFU };
-    EXPECT_EQ(Fast::Oot3d::ClassifyPicaToonDraw(
-                  draw, Fast::Oot3d::ToonMode::PostProcessPreview),
-              Fast::Oot3d::PicaToonEligibility::Eligible);
+    EXPECT_EQ(Fast::Sm3dl::ClassifyPicaToonDraw(
+                  draw, Fast::Sm3dl::ToonMode::PostProcessPreview),
+              Fast::Sm3dl::PicaToonEligibility::Eligible);
     draw.CompositionDomain =
-        Oot3d::Renderer::PicaCompositionDomain::Ui;
-    EXPECT_EQ(Fast::Oot3d::ClassifyPicaToonDraw(
-                  draw, Fast::Oot3d::ToonMode::PostProcessPreview),
-              Fast::Oot3d::PicaToonEligibility::OutsideScene);
+        Sm3dl::Renderer::PicaCompositionDomain::Ui;
+    EXPECT_EQ(Fast::Sm3dl::ClassifyPicaToonDraw(
+                  draw, Fast::Sm3dl::ToonMode::PostProcessPreview),
+              Fast::Sm3dl::PicaToonEligibility::OutsideScene);
 }
 
-TEST(Oot3dPicaToon, SettingsChangeShaderVariantKey) {
+TEST(Sm3dlPicaToon, SettingsChangeShaderVariantKey) {
     const std::string source = "void main() {\n    float pica_z_over_w = -gl_FragCoord.z;\n}";
-    Fast::Oot3d::PicaToonDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+    Fast::Sm3dl::PicaToonDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         true, true, false, 0x7U };
-    Fast::Oot3d::ToonStyleSettings fourBands;
+    Fast::Sm3dl::ToonStyleSettings fourBands;
     auto sixBands = fourBands;
     sixBands.LightBands = 6;
-    const auto first = Fast::Oot3d::BuildPicaToonShaderVariant(
-        source, 8U, draw, Fast::Oot3d::ToonMode::PostProcessPreview, fourBands);
-    const auto second = Fast::Oot3d::BuildPicaToonShaderVariant(
-        source, 8U, draw, Fast::Oot3d::ToonMode::PostProcessPreview, sixBands);
+    const auto first = Fast::Sm3dl::BuildPicaToonShaderVariant(
+        source, 8U, draw, Fast::Sm3dl::ToonMode::PostProcessPreview, fourBands);
+    const auto second = Fast::Sm3dl::BuildPicaToonShaderVariant(
+        source, 8U, draw, Fast::Sm3dl::ToonMode::PostProcessPreview, sixBands);
     ASSERT_TRUE(first.Applied());
     ASSERT_TRUE(second.Applied());
     EXPECT_NE(first.FragmentKey, second.FragmentKey);
 }
 
-TEST(Oot3dPicaToon, CustomBandValuesChangeShaderAndVariantKey) {
+TEST(Sm3dlPicaToon, CustomBandValuesChangeShaderAndVariantKey) {
     const std::string source =
         "void main() {\n"
         "    float pica_z_over_w = -gl_FragCoord.z;\n"
         "}";
-    Fast::Oot3d::PicaToonDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+    Fast::Sm3dl::PicaToonDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         true, true, false, 0x7U };
-    Fast::Oot3d::ToonStyleSettings firstStyle;
+    Fast::Sm3dl::ToonStyleSettings firstStyle;
     firstStyle.CustomLightBands = true;
-    Fast::Oot3d::ResetToonLightBandProfile(firstStyle);
+    Fast::Sm3dl::ResetToonLightBandProfile(firstStyle);
     auto secondStyle = firstStyle;
     secondStyle.LightBandLevels[1] = 0.2F;
     secondStyle.LightBandThresholds[0] = 0.12F;
-    const auto first = Fast::Oot3d::BuildPicaToonShaderVariant(
-        source, 9U, draw, Fast::Oot3d::ToonMode::PostProcessPreview,
+    const auto first = Fast::Sm3dl::BuildPicaToonShaderVariant(
+        source, 9U, draw, Fast::Sm3dl::ToonMode::PostProcessPreview,
         firstStyle);
-    const auto second = Fast::Oot3d::BuildPicaToonShaderVariant(
-        source, 9U, draw, Fast::Oot3d::ToonMode::PostProcessPreview,
+    const auto second = Fast::Sm3dl::BuildPicaToonShaderVariant(
+        source, 9U, draw, Fast::Sm3dl::ToonMode::PostProcessPreview,
         secondStyle);
     ASSERT_TRUE(first.Applied());
     ASSERT_TRUE(second.Applied());
@@ -5433,12 +5433,12 @@ TEST(Oot3dPicaToon, CustomBandValuesChangeShaderAndVariantKey) {
                   "vec4(0.120000,"),
               std::string::npos);
     EXPECT_NE(second.Source.find(
-                  "float oot3d_toon_band_luminance"),
+                  "float sm3dl_toon_band_luminance"),
               std::string::npos);
 }
 
 
-TEST(Oot3dGrassToon, CollapsedNativeScalePreservesEveryByteAndValidStageCombination) {
+TEST(Sm3dlGrassToon, CollapsedNativeScalePreservesEveryByteAndValidStageCombination) {
     for (uint32_t combination = 0; combination < 729; ++combination) {
         uint32_t remaining = combination, packed = 0;
         for (uint32_t stage = 0; stage < 6; ++stage) {
@@ -5458,8 +5458,8 @@ TEST(Oot3dGrassToon, CollapsedNativeScalePreservesEveryByteAndValidStageCombinat
 }
 
 
-TEST(Oot3dGrassToon, RimDistanceValidationKeepsSmoothstepEdgesOrdered) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassToon, RimDistanceValidationKeepsSmoothstepEdgesOrdered) {
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings;
     settings.Preset = GraphicsPreset::Custom;
     settings.Grass.Appearance.ToonRimFadeStart = 1000;
@@ -5474,8 +5474,8 @@ TEST(Oot3dGrassToon, RimDistanceValidationKeepsSmoothstepEdgesOrdered) {
     EXPECT_EQ(zero.ToonRimFadeEnd, 1);
 }
 
-TEST(Oot3dGrassToon, PacksTheExistingStyleAndKeepsOffAndLightingIndependent) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassToon, PacksTheExistingStyleAndKeepsOffAndLightingIndependent) {
+    using namespace Fast::Sm3dl;
     ToonStyleSettings style;
     style.LightBands = 6;
     style.CustomLightBands = true;
@@ -5502,7 +5502,7 @@ TEST(Oot3dGrassToon, PacksTheExistingStyleAndKeepsOffAndLightingIndependent) {
     EXPECT_EQ(packed.Rim, outlineOnly.Rim);
 }
 
-TEST(Oot3dPicaToon, MaterialModeInjectsBeforeTevAndNeverPostprocessesTexels) {
+TEST(Sm3dlPicaToon, MaterialModeInjectsBeforeTevAndNeverPostprocessesTexels) {
     const std::string source =
         "layout(location=5) in vec4 pica_normquat;\n"
         "layout(location=6) in vec3 pica_view;\n"
@@ -5510,29 +5510,29 @@ TEST(Oot3dPicaToon, MaterialModeInjectsBeforeTevAndNeverPostprocessesTexels) {
         "    vec3 normal = vec3(0.0, 0.0, 1.0);\n"
         "    vec4 primary_fragment_color = vec4(0.4);\n"
         "    vec4 secondary_fragment_color = vec4(0.2);\n"
-        "    // OOT3D_PICA_MATERIAL_TOON_POINT\n"
+        "    // SM3DL_PICA_MATERIAL_TOON_POINT\n"
         "    vec4 combiner_output = primary_fragment_color;\n"
         "    float pica_z_over_w = -gl_FragCoord.z;\n}\n";
-    Fast::Oot3d::PicaToonDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+    Fast::Sm3dl::PicaToonDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         true, true, false, 0xFU };
-    const auto variant = Fast::Oot3d::BuildPicaToonShaderVariant(
-        source, 91U, draw, Fast::Oot3d::ToonMode::PicaMaterial,
-        Fast::Oot3d::ToonStyleSettings{});
+    const auto variant = Fast::Sm3dl::BuildPicaToonShaderVariant(
+        source, 91U, draw, Fast::Sm3dl::ToonMode::PicaMaterial,
+        Fast::Sm3dl::ToonStyleSettings{});
     ASSERT_TRUE(variant.Applied());
     EXPECT_TRUE(variant.MaterialPath);
     const auto material = variant.Source.find(
-        "primary_fragment_color.rgb = oot3d_material_bands");
+        "primary_fragment_color.rgb = sm3dl_material_bands");
     const auto tev = variant.Source.find("vec4 combiner_output");
     ASSERT_NE(material, std::string::npos);
     ASSERT_NE(tev, std::string::npos);
     EXPECT_LT(material, tev);
     EXPECT_EQ(variant.Source.find(
-                  "combiner_output.rgb = oot3d_apply_toon"),
+                  "combiner_output.rgb = sm3dl_apply_toon"),
               std::string::npos);
 }
 
-TEST(Oot3dPicaToon, MaterialModeFallsBackForVertexLitPicaShaders) {
+TEST(Sm3dlPicaToon, MaterialModeFallsBackForVertexLitPicaShaders) {
     const std::string source =
         "layout(location=5) in vec4 pica_normquat;\n"
         "layout(location=6) in vec3 pica_view;\n"
@@ -5540,63 +5540,63 @@ TEST(Oot3dPicaToon, MaterialModeFallsBackForVertexLitPicaShaders) {
         "    vec4 rounded_primary_color = pica_primary_color;\n"
         "    vec4 combiner_output = rounded_primary_color;\n"
         "    float pica_z_over_w = -gl_FragCoord.z;\n}\n";
-    Fast::Oot3d::PicaToonDrawInfo draw{
-        Oot3d::Renderer::PicaCompositionDomain::Scene,
+    Fast::Sm3dl::PicaToonDrawInfo draw{
+        Sm3dl::Renderer::PicaCompositionDomain::Scene,
         true, true, false, 0xFU };
-    const auto variant = Fast::Oot3d::BuildPicaToonShaderVariant(
-        source, 92U, draw, Fast::Oot3d::ToonMode::PicaMaterial,
-        Fast::Oot3d::ToonStyleSettings{});
+    const auto variant = Fast::Sm3dl::BuildPicaToonShaderVariant(
+        source, 92U, draw, Fast::Sm3dl::ToonMode::PicaMaterial,
+        Fast::Sm3dl::ToonStyleSettings{});
     ASSERT_TRUE(variant.Applied());
     EXPECT_FALSE(variant.MaterialPath);
     EXPECT_NE(variant.Source.find(
-                  "combiner_output.rgb = oot3d_apply_toon"),
+                  "combiner_output.rgb = sm3dl_apply_toon"),
               std::string::npos);
 }
 
-TEST(Oot3dGraphicsSettings, AuthenticForcesCompatibilityDefaults) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    auto candidate = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Enhanced);
-    candidate.Preset = Fast::Oot3d::GraphicsPreset::Authentic;
+TEST(Sm3dlGraphicsSettings, AuthenticForcesCompatibilityDefaults) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    auto candidate = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Enhanced);
+    candidate.Preset = Fast::Sm3dl::GraphicsPreset::Authentic;
     candidate.FovMultiplier = 1.5F;
     candidate.ExtendedDrawDistance = true;
-    const auto result = Fast::Oot3d::GraphicsSettingsService::Validate(
+    const auto result = Fast::Sm3dl::GraphicsSettingsService::Validate(
         candidate, capabilities);
     EXPECT_TRUE(result.Accepted());
     EXPECT_FALSE(result.Value.ExtendedDrawDistance);
     EXPECT_EQ(result.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Off);
+              Fast::Sm3dl::AntiAliasingMode::Off);
     EXPECT_EQ(result.Value.FrameRate,
-              Fast::Oot3d::FrameRateMode::Original30);
+              Fast::Sm3dl::FrameRateMode::Original30);
     EXPECT_FLOAT_EQ(result.Value.FovMultiplier, 1.0F);
     EXPECT_EQ(result.Value.Effects.AmbientOcclusion,
-              Fast::Oot3d::AmbientOcclusionMode::Off);
+              Fast::Sm3dl::AmbientOcclusionMode::Off);
 }
 
-TEST(Oot3dGraphicsSettings, CapabilityGatesInvalidCombinations) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    capabilities.Set(Fast::Oot3d::GraphicsCapability::ExclusiveFullscreen,
+TEST(Sm3dlGraphicsSettings, CapabilityGatesInvalidCombinations) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    capabilities.Set(Fast::Sm3dl::GraphicsCapability::ExclusiveFullscreen,
                      false, "exclusive mode unavailable");
-    capabilities.Set(Fast::Oot3d::GraphicsCapability::PresentTearing,
+    capabilities.Set(Fast::Sm3dl::GraphicsCapability::PresentTearing,
                      false, "tearing unavailable");
-    auto candidate = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Custom);
-    candidate.Window = Fast::Oot3d::WindowMode::ExclusiveFullscreen;
-    candidate.FrameRate = Fast::Oot3d::FrameRateMode::Uncapped;
+    auto candidate = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Custom);
+    candidate.Window = Fast::Sm3dl::WindowMode::ExclusiveFullscreen;
+    candidate.FrameRate = Fast::Sm3dl::FrameRateMode::Uncapped;
     candidate.VSync = false;
     candidate.Effects.AmbientOcclusion =
-        Fast::Oot3d::AmbientOcclusionMode::Gtao;
-    const auto result = Fast::Oot3d::GraphicsSettingsService::Validate(
+        Fast::Sm3dl::AmbientOcclusionMode::Gtao;
+    const auto result = Fast::Sm3dl::GraphicsSettingsService::Validate(
         candidate, capabilities);
-    EXPECT_EQ(result.Value.Window, Fast::Oot3d::WindowMode::Borderless);
+    EXPECT_EQ(result.Value.Window, Fast::Sm3dl::WindowMode::Borderless);
     EXPECT_TRUE(result.Value.VSync);
     EXPECT_EQ(result.Value.Effects.AmbientOcclusion,
-              Fast::Oot3d::AmbientOcclusionMode::Off);
+              Fast::Sm3dl::AmbientOcclusionMode::Off);
     EXPECT_EQ(result.Issues.size(), 3U);
 }
 
-TEST(Oot3dGraphicsSettings, MxaoRequiresItsProviderAndClampsItsControls) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, MxaoRequiresItsProviderAndClampsItsControls) {
+    using namespace Fast::Sm3dl;
     GraphicsCapabilities capabilities;
     for (const auto capability : {GraphicsCapability::NriInterop, GraphicsCapability::SampledDepth,
                                   GraphicsCapability::NormalGuide, GraphicsCapability::ValidViewMetadata,
@@ -5620,8 +5620,8 @@ TEST(Oot3dGraphicsSettings, MxaoRequiresItsProviderAndClampsItsControls) {
     }));
 }
 
-TEST(Oot3dGraphicsSettings, AoTextureReliefKeepsItsLevelAndResetsUnknownOnes) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettings, AoTextureReliefKeepsItsLevelAndResetsUnknownOnes) {
+    using namespace Fast::Sm3dl;
     GraphicsCapabilities capabilities;
     for (const auto capability : {GraphicsCapability::NriInterop, GraphicsCapability::SampledDepth,
                                   GraphicsCapability::NormalGuide, GraphicsCapability::ValidViewMetadata})
@@ -5639,9 +5639,9 @@ TEST(Oot3dGraphicsSettings, AoTextureReliefKeepsItsLevelAndResetsUnknownOnes) {
     EXPECT_LT(AoTextureReliefGain(AoTextureRelief::Medium), AoTextureReliefGain(AoTextureRelief::Strong));
 }
 
-TEST(Oot3dGraphicsSettings, AcceptsHiZOnlyWithMaterialAndViewContract) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    using Capability = Fast::Oot3d::GraphicsCapability;
+TEST(Sm3dlGraphicsSettings, AcceptsHiZOnlyWithMaterialAndViewContract) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    using Capability = Fast::Sm3dl::GraphicsCapability;
     for (const auto capability : {Capability::NriInterop,
                                   Capability::SampledSceneColor,
                                   Capability::SampledDepth,
@@ -5650,52 +5650,52 @@ TEST(Oot3dGraphicsSettings, AcceptsHiZOnlyWithMaterialAndViewContract) {
                                   Capability::ValidViewMetadata}) {
         capabilities.Set(capability, true);
     }
-    auto candidate = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Custom);
-    candidate.Effects.Reflections = Fast::Oot3d::ReflectionMode::HiZ;
+    auto candidate = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Custom);
+    candidate.Effects.Reflections = Fast::Sm3dl::ReflectionMode::HiZ;
     candidate.Effects.ReflectionMaxSteps = 255U;
     candidate.Effects.ReflectionThickness = -2.0F;
-    const auto accepted = Fast::Oot3d::GraphicsSettingsService::Validate(
+    const auto accepted = Fast::Sm3dl::GraphicsSettingsService::Validate(
         candidate, capabilities);
     EXPECT_EQ(accepted.Value.Effects.Reflections,
-              Fast::Oot3d::ReflectionMode::HiZ);
+              Fast::Sm3dl::ReflectionMode::HiZ);
     EXPECT_EQ(accepted.Value.Effects.ReflectionMaxSteps, 64U);
     EXPECT_FLOAT_EQ(accepted.Value.Effects.ReflectionThickness, 0.1F);
 
     capabilities.Set(Capability::MaterialGuide, false);
-    const auto rejected = Fast::Oot3d::GraphicsSettingsService::Validate(
+    const auto rejected = Fast::Sm3dl::GraphicsSettingsService::Validate(
         candidate, capabilities);
     EXPECT_EQ(rejected.Value.Effects.Reflections,
-              Fast::Oot3d::ReflectionMode::Off);
+              Fast::Sm3dl::ReflectionMode::Off);
 }
 
-TEST(Oot3dReflections, SelectsFidelityFxAndFallsBackDeterministically) {
-    using Fast::Oot3d::ReflectionMode;
-    using Fast::Oot3d::ReflectionProvider;
-    Fast::Oot3d::ReflectionProviderAvailability available{
+TEST(Sm3dlflections, SelectsFidelityFxAndFallsBackDeterministically) {
+    using Fast::Sm3dl::ReflectionMode;
+    using Fast::Sm3dl::ReflectionProvider;
+    Fast::Sm3dl::ReflectionProviderAvailability available{
         true, true, true, true, true, true};
-    EXPECT_EQ(Fast::Oot3d::SelectReflectionProvider(
+    EXPECT_EQ(Fast::Sm3dl::SelectReflectionProvider(
                   ReflectionMode::FidelityFxSssr, available),
               ReflectionProvider::FidelityFxSssr);
 
     available.PerspectiveDepth = false;
-    EXPECT_EQ(Fast::Oot3d::SelectReflectionProvider(
+    EXPECT_EQ(Fast::Sm3dl::SelectReflectionProvider(
                   ReflectionMode::FidelityFxSssr, available),
               ReflectionProvider::HiZ);
 
     available.HiZ = false;
-    EXPECT_EQ(Fast::Oot3d::SelectReflectionProvider(
+    EXPECT_EQ(Fast::Sm3dl::SelectReflectionProvider(
                   ReflectionMode::FidelityFxSssr, available),
               ReflectionProvider::Off);
-    EXPECT_EQ(Fast::Oot3d::SelectReflectionProvider(
+    EXPECT_EQ(Fast::Sm3dl::SelectReflectionProvider(
                   ReflectionMode::Off,
                   {true, true, true, true, true, true}),
               ReflectionProvider::Off);
 }
 
-TEST(Oot3dGraphicsSettings,
+TEST(Sm3dlGraphicsSettings,
      NormalizesReflectionMaterialRulesWithoutDroppingSelections) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     auto settings =
         GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     ReflectionMaterialRule first;
@@ -5730,9 +5730,9 @@ TEST(Oot3dGraphicsSettings,
     EXPECT_FLOAT_EQ(normalized[1].Roughness, 0.22F);
 }
 
-TEST(Oot3dGraphicsSettings, AcceptsFidelityFxOnlyWithTemporalProvider) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    using Capability = Fast::Oot3d::GraphicsCapability;
+TEST(Sm3dlGraphicsSettings, AcceptsFidelityFxOnlyWithTemporalProvider) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    using Capability = Fast::Sm3dl::GraphicsCapability;
     for (const auto capability : {
              Capability::NriInterop, Capability::SampledSceneColor,
              Capability::SampledDepth,
@@ -5743,31 +5743,31 @@ TEST(Oot3dGraphicsSettings, AcceptsFidelityFxOnlyWithTemporalProvider) {
              Capability::FidelityFxSssr}) {
         capabilities.Set(capability, true);
     }
-    auto candidate = Fast::Oot3d::GraphicsSettingsService::Preset(
-        Fast::Oot3d::GraphicsPreset::Custom);
+    auto candidate = Fast::Sm3dl::GraphicsSettingsService::Preset(
+        Fast::Sm3dl::GraphicsPreset::Custom);
     candidate.Effects.Reflections =
-        Fast::Oot3d::ReflectionMode::FidelityFxSssr;
-    EXPECT_EQ(Fast::Oot3d::GraphicsSettingsService::Validate(
+        Fast::Sm3dl::ReflectionMode::FidelityFxSssr;
+    EXPECT_EQ(Fast::Sm3dl::GraphicsSettingsService::Validate(
                   candidate, capabilities).Value.Effects.Reflections,
-              Fast::Oot3d::ReflectionMode::FidelityFxSssr);
+              Fast::Sm3dl::ReflectionMode::FidelityFxSssr);
 
     capabilities.Set(Capability::MotionVectors, false);
-    EXPECT_EQ(Fast::Oot3d::GraphicsSettingsService::Validate(
+    EXPECT_EQ(Fast::Sm3dl::GraphicsSettingsService::Validate(
                   candidate, capabilities).Value.Effects.Reflections,
-              Fast::Oot3d::ReflectionMode::HiZ);
+              Fast::Sm3dl::ReflectionMode::HiZ);
 
     capabilities.Set(Capability::MotionVectors, true);
     capabilities.Set(Capability::LinearHdrWorkingColor, false);
-    EXPECT_EQ(Fast::Oot3d::GraphicsSettingsService::Validate(
+    EXPECT_EQ(Fast::Sm3dl::GraphicsSettingsService::Validate(
                   candidate, capabilities).Value.Effects.Reflections,
-              Fast::Oot3d::ReflectionMode::HiZ);
+              Fast::Sm3dl::ReflectionMode::HiZ);
 }
 
-TEST(Oot3dGraphicsSettings, TransactionCanConfirmAndRollback) {
-    Fast::Oot3d::GraphicsCapabilities capabilities;
-    Fast::Oot3d::GraphicsSettingsService service;
+TEST(Sm3dlGraphicsSettings, TransactionCanConfirmAndRollback) {
+    Fast::Sm3dl::GraphicsCapabilities capabilities;
+    Fast::Sm3dl::GraphicsSettingsService service;
     auto custom = service.Current();
-    custom.Preset = Fast::Oot3d::GraphicsPreset::Custom;
+    custom.Preset = Fast::Sm3dl::GraphicsPreset::Custom;
     custom.FovMultiplier = 1.25F;
     EXPECT_TRUE(service.Stage(custom, capabilities).Accepted());
     EXPECT_TRUE(service.ApplyPending());
@@ -5779,37 +5779,37 @@ TEST(Oot3dGraphicsSettings, TransactionCanConfirmAndRollback) {
     EXPECT_FLOAT_EQ(service.Current().FovMultiplier, 1.25F);
 }
 
-TEST(Oot3dPresentationTransaction,
+TEST(Sm3dlPresentationTransaction,
      RequiresBackendAcknowledgementBeforeConfirmation) {
-    Fast::Oot3d::PresentationSettingsTransaction transaction(1000U);
-    Fast::Oot3d::PresentationSettingsValue original;
-    Fast::Oot3d::PresentationSettingsValue requested = original;
-    requested.Window = Fast::Oot3d::WindowMode::Borderless;
+    Fast::Sm3dl::PresentationSettingsTransaction transaction(1000U);
+    Fast::Sm3dl::PresentationSettingsValue original;
+    Fast::Sm3dl::PresentationSettingsValue requested = original;
+    requested.Window = Fast::Sm3dl::WindowMode::Borderless;
 
     EXPECT_TRUE(transaction.Begin(original, requested));
     EXPECT_EQ(
         transaction.Status(100U).Phase,
-        Fast::Oot3d::PresentationTransactionPhase::ApplyRequested);
+        Fast::Sm3dl::PresentationTransactionPhase::ApplyRequested);
     EXPECT_FALSE(transaction.Confirm());
     EXPECT_TRUE(transaction.MarkApplied(requested, 100U));
     const auto awaiting = transaction.Status(100U);
     EXPECT_EQ(
         awaiting.Phase,
-        Fast::Oot3d::PresentationTransactionPhase::AwaitingConfirmation);
+        Fast::Sm3dl::PresentationTransactionPhase::AwaitingConfirmation);
     EXPECT_EQ(awaiting.RemainingMilliseconds, 1000U);
     EXPECT_TRUE(transaction.Confirm());
     EXPECT_EQ(
         transaction.Status(101U).Phase,
-        Fast::Oot3d::PresentationTransactionPhase::Idle);
+        Fast::Sm3dl::PresentationTransactionPhase::Idle);
     EXPECT_EQ(transaction.LastKnownGood(), requested);
 }
 
-TEST(Oot3dPresentationTransaction,
+TEST(Sm3dlPresentationTransaction,
      TimeoutRequestsAndCompletesExactRollback) {
-    Fast::Oot3d::PresentationSettingsTransaction transaction(500U);
-    Fast::Oot3d::PresentationSettingsValue original;
-    Fast::Oot3d::PresentationSettingsValue requested = original;
-    requested.Window = Fast::Oot3d::WindowMode::ExclusiveFullscreen;
+    Fast::Sm3dl::PresentationSettingsTransaction transaction(500U);
+    Fast::Sm3dl::PresentationSettingsValue original;
+    Fast::Sm3dl::PresentationSettingsValue requested = original;
+    requested.Window = Fast::Sm3dl::WindowMode::ExclusiveFullscreen;
     requested.Width = 1920U;
     requested.Height = 1080U;
     requested.VSync = false;
@@ -5820,39 +5820,39 @@ TEST(Oot3dPresentationTransaction,
     EXPECT_TRUE(transaction.Advance(700U));
     EXPECT_EQ(
         transaction.Status(700U).Phase,
-        Fast::Oot3d::PresentationTransactionPhase::RollbackRequested);
+        Fast::Sm3dl::PresentationTransactionPhase::RollbackRequested);
     EXPECT_EQ(transaction.Target(), original);
     EXPECT_TRUE(transaction.MarkApplied(original, 700U));
     EXPECT_EQ(
         transaction.Status(700U).Phase,
-        Fast::Oot3d::PresentationTransactionPhase::Idle);
+        Fast::Sm3dl::PresentationTransactionPhase::Idle);
 }
 
-TEST(Oot3dPresentationTransaction,
+TEST(Sm3dlPresentationTransaction,
      WindowedResolutionCommitsWithoutSilentTimeoutRollback) {
-    Fast::Oot3d::PresentationSettingsTransaction transaction(500U);
-    Fast::Oot3d::PresentationSettingsValue original;
-    Fast::Oot3d::PresentationSettingsValue requested = original;
+    Fast::Sm3dl::PresentationSettingsTransaction transaction(500U);
+    Fast::Sm3dl::PresentationSettingsValue original;
+    Fast::Sm3dl::PresentationSettingsValue requested = original;
     requested.Width = 1920U;
     requested.Height = 1080U;
 
     ASSERT_TRUE(transaction.Begin(original, requested));
     ASSERT_TRUE(transaction.MarkApplied(requested, 200U));
     EXPECT_EQ(transaction.Status(200U).Phase,
-              Fast::Oot3d::PresentationTransactionPhase::Idle);
+              Fast::Sm3dl::PresentationTransactionPhase::Idle);
     EXPECT_EQ(transaction.LastKnownGood(), requested);
     EXPECT_FALSE(transaction.Advance(1000U));
 }
 
-TEST(Oot3dPresentationTransaction,
+TEST(Sm3dlPresentationTransaction,
      RetargetPreservesOriginalLastKnownGood) {
-    Fast::Oot3d::PresentationSettingsTransaction transaction;
-    Fast::Oot3d::PresentationSettingsValue original;
-    Fast::Oot3d::PresentationSettingsValue borderless = original;
-    borderless.Window = Fast::Oot3d::WindowMode::Borderless;
-    Fast::Oot3d::PresentationSettingsValue fullscreen = borderless;
+    Fast::Sm3dl::PresentationSettingsTransaction transaction;
+    Fast::Sm3dl::PresentationSettingsValue original;
+    Fast::Sm3dl::PresentationSettingsValue borderless = original;
+    borderless.Window = Fast::Sm3dl::WindowMode::Borderless;
+    Fast::Sm3dl::PresentationSettingsValue fullscreen = borderless;
     fullscreen.Window =
-        Fast::Oot3d::WindowMode::ExclusiveFullscreen;
+        Fast::Sm3dl::WindowMode::ExclusiveFullscreen;
 
     ASSERT_TRUE(transaction.Begin(original, borderless));
     ASSERT_TRUE(transaction.MarkApplied(borderless, 10U));
@@ -5861,62 +5861,62 @@ TEST(Oot3dPresentationTransaction,
     ASSERT_TRUE(transaction.Begin(fullscreen, original));
     EXPECT_EQ(
         transaction.Status(20U).Phase,
-        Fast::Oot3d::PresentationTransactionPhase::RollbackRequested);
+        Fast::Sm3dl::PresentationTransactionPhase::RollbackRequested);
     EXPECT_EQ(transaction.Target(), original);
 }
 
-TEST(Oot3dRendererPresentationController,
+TEST(Sm3dlndererPresentationController,
      AppliesInitialSettingsAndOnlyPendingTransactionsAfterwards) {
-    Fast::Oot3d::GraphicsSettings settings;
-    settings.Window = Fast::Oot3d::WindowMode::Borderless;
+    Fast::Sm3dl::GraphicsSettings settings;
+    settings.Window = Fast::Sm3dl::WindowMode::Borderless;
     settings.OutputWidth = 1920U;
     settings.OutputHeight = 1080U;
     settings.VSync = false;
-    Fast::Oot3d::PresentationTransactionStatus idle;
+    Fast::Sm3dl::PresentationTransactionStatus idle;
 
     const auto initial =
-        Fast::Oot3d::ResolveRendererPresentationRequest(
+        Fast::Sm3dl::ResolveRendererPresentationRequest(
             settings, idle, false);
     ASSERT_TRUE(initial.has_value());
     EXPECT_EQ(initial->Kind,
-              Fast::Oot3d::RendererPresentationRequestKind::Initial);
+              Fast::Sm3dl::RendererPresentationRequestKind::Initial);
     EXPECT_EQ(initial->Value,
-              Fast::Oot3d::GetPresentationSettings(settings));
+              Fast::Sm3dl::GetPresentationSettings(settings));
     EXPECT_FALSE(initial->RequiresAcknowledgement());
     EXPECT_FALSE(
-        Fast::Oot3d::ResolveRendererPresentationRequest(
+        Fast::Sm3dl::ResolveRendererPresentationRequest(
             settings, idle, true).has_value());
 
-    Fast::Oot3d::PresentationTransactionStatus candidate;
+    Fast::Sm3dl::PresentationTransactionStatus candidate;
     candidate.Phase =
-        Fast::Oot3d::PresentationTransactionPhase::ApplyRequested;
+        Fast::Sm3dl::PresentationTransactionPhase::ApplyRequested;
     candidate.Requested = initial->Value;
     candidate.Requested.Width = 2560U;
     candidate.Requested.Height = 1440U;
     const auto apply =
-        Fast::Oot3d::ResolveRendererPresentationRequest(
+        Fast::Sm3dl::ResolveRendererPresentationRequest(
             settings, candidate, true);
     ASSERT_TRUE(apply.has_value());
     EXPECT_EQ(apply->Kind,
-              Fast::Oot3d::RendererPresentationRequestKind::Candidate);
+              Fast::Sm3dl::RendererPresentationRequestKind::Candidate);
     EXPECT_EQ(apply->Value, candidate.Requested);
     EXPECT_TRUE(apply->RequiresAcknowledgement());
 
     candidate.Phase =
-        Fast::Oot3d::PresentationTransactionPhase::RollbackRequested;
+        Fast::Sm3dl::PresentationTransactionPhase::RollbackRequested;
     candidate.LastKnownGood = initial->Value;
     const auto rollback =
-        Fast::Oot3d::ResolveRendererPresentationRequest(
+        Fast::Sm3dl::ResolveRendererPresentationRequest(
             settings, candidate, true);
     ASSERT_TRUE(rollback.has_value());
     EXPECT_EQ(rollback->Kind,
-              Fast::Oot3d::RendererPresentationRequestKind::Rollback);
+              Fast::Sm3dl::RendererPresentationRequestKind::Rollback);
     EXPECT_EQ(rollback->Value, candidate.LastKnownGood);
 }
 
-TEST(Oot3dSceneViewBridge, TracksHistoryPerViewAndTarget) {
-    Fast::Oot3d::SceneViewBridge bridge;
-    Fast::Oot3d::SceneViewInfo first;
+TEST(Sm3dlSceneViewBridge, TracksHistoryPerViewAndTarget) {
+    Fast::Sm3dl::SceneViewBridge bridge;
+    Fast::Sm3dl::SceneViewInfo first;
     first.ViewId = 7;
     first.Target = { 1, 2, 3 };
     first.ViewProjectionMatrix[0] = 10.0F;
@@ -5931,8 +5931,8 @@ TEST(Oot3dSceneViewBridge, TracksHistoryPerViewAndTarget) {
     EXPECT_FLOAT_EQ(resolved->ViewProjectionMatrix[0], 20.0F);
 }
 
-TEST(Oot3dEffectGraph, CompilesDependenciesAndRejectsCycles) {
-    Fast::Oot3d::EffectGraph graph;
+TEST(Sm3dlEffectGraph, CompilesDependenciesAndRejectsCycles) {
+    Fast::Sm3dl::EffectGraph graph;
     EXPECT_TRUE(graph.Add({ "depth", {} }));
     EXPECT_TRUE(graph.Add({ "ao", { "depth" } }));
     EXPECT_TRUE(graph.Add({ "composite", { "ao" } }));
@@ -5948,9 +5948,9 @@ TEST(Oot3dEffectGraph, CompilesDependenciesAndRejectsCycles) {
     EXPECT_FALSE(graph.Compile().Valid());
 }
 
-TEST(Oot3dDisplayEffectPlan,
+TEST(Sm3dlDisplayEffectPlan,
      BuildsDeterministicAdvancedDependencies) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -5972,9 +5972,9 @@ TEST(Oot3dDisplayEffectPlan,
     EXPECT_EQ(plan.Graph.Order, expected);
 }
 
-TEST(Oot3dDisplayEffectPlan,
+TEST(Sm3dlDisplayEffectPlan,
      SuppressesOverlayAndCapabilityGatesSmaa) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     DisplayEffectPlanInput input;
     input.AlphaOverlay = true;
     input.PerspectiveAvailable = true;
@@ -5999,9 +5999,9 @@ TEST(Oot3dDisplayEffectPlan,
               (std::vector<std::string>{"SMAA", "Scanout"}));
 }
 
-TEST(Oot3dDisplayEffectPlan,
+TEST(Sm3dlDisplayEffectPlan,
      SeparatesSpatialAndTemporalUpscalerRequirements) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.AntiAliasing = AntiAliasingMode::Upscaler;
@@ -6027,11 +6027,11 @@ TEST(Oot3dDisplayEffectPlan,
                   "TemporalUpscaler", "Scanout"}));
 }
 
-TEST(Oot3dSceneSurfaces, ReplacementRetiresOldGeneration) {
+TEST(Sm3dlSceneSurfaces, ReplacementRetiresOldGeneration) {
     uint32_t retired = 0;
-    Fast::Oot3d::SceneSurfaceRegistry registry(
-        [&](const Fast::Oot3d::SceneSurface&) { ++retired; });
-    Fast::Oot3d::SceneSurface surface{ { 4, 8, Fast::Oot3d::SceneSurfaceKind::Depth },
+    Fast::Sm3dl::SceneSurfaceRegistry registry(
+        [&](const Fast::Sm3dl::SceneSurface&) { ++retired; });
+    Fast::Sm3dl::SceneSurface surface{ { 4, 8, Fast::Sm3dl::SceneSurfaceKind::Depth },
                                        100, 320, 240, 1, 0, true };
     const auto firstGeneration = registry.Publish(surface).Generation;
     EXPECT_EQ(registry.Publish(surface).Generation, firstGeneration);
@@ -6040,39 +6040,39 @@ TEST(Oot3dSceneSurfaces, ReplacementRetiresOldGeneration) {
     EXPECT_EQ(retired, 1U);
 }
 
-TEST(Oot3dSceneSurfaces, EncodingParticipatesInSurfaceIdentity) {
+TEST(Sm3dlSceneSurfaces, EncodingParticipatesInSurfaceIdentity) {
     uint32_t retired = 0;
-    Fast::Oot3d::SceneSurfaceRegistry registry(
-        [&](const Fast::Oot3d::SceneSurface&) { ++retired; });
-    Fast::Oot3d::SceneSurface surface{
-        {4, 8, Fast::Oot3d::SceneSurfaceKind::Composite},
+    Fast::Sm3dl::SceneSurfaceRegistry registry(
+        [&](const Fast::Sm3dl::SceneSurface&) { ++retired; });
+    Fast::Sm3dl::SceneSurface surface{
+        {4, 8, Fast::Sm3dl::SceneSurfaceKind::Composite},
         100, 320, 240, 97, 0, true,
-        Fast::Oot3d::SceneColorEncoding::Srgb};
+        Fast::Sm3dl::SceneColorEncoding::Srgb};
     const auto srgbGeneration = registry.Publish(surface).Generation;
     EXPECT_EQ(registry.Publish(surface).Generation, srgbGeneration);
-    surface.ColorEncoding = Fast::Oot3d::SceneColorEncoding::Linear;
+    surface.ColorEncoding = Fast::Sm3dl::SceneColorEncoding::Linear;
     EXPECT_GT(registry.Publish(surface).Generation, srgbGeneration);
     EXPECT_EQ(retired, 1U);
 }
 
-TEST(Oot3dResourceStates, EmitsOnlyRealTransitions) {
-    Fast::Oot3d::ResourceStateTracker tracker;
-    const Fast::Oot3d::ResourceState sampled{ Fast::Oot3d::ResourceAccess::ShaderRead, 2 };
+TEST(Sm3dlsourceStates, EmitsOnlyRealTransitions) {
+    Fast::Sm3dl::ResourceStateTracker tracker;
+    const Fast::Sm3dl::ResourceState sampled{ Fast::Sm3dl::ResourceAccess::ShaderRead, 2 };
     const auto planned = tracker.PlanTransition(55, sampled);
     EXPECT_TRUE(planned.Required());
     EXPECT_FALSE(tracker.Find(55).has_value());
     tracker.Commit(planned);
     ASSERT_TRUE(tracker.Find(55).has_value());
     EXPECT_EQ(tracker.Find(55)->Access,
-              Fast::Oot3d::ResourceAccess::ShaderRead);
+              Fast::Sm3dl::ResourceAccess::ShaderRead);
     EXPECT_FALSE(tracker.Transition(55, sampled).Required());
-    EXPECT_TRUE(tracker.Transition(55, { Fast::Oot3d::ResourceAccess::ComputeWrite, 2 }).Required());
+    EXPECT_TRUE(tracker.Transition(55, { Fast::Sm3dl::ResourceAccess::ComputeWrite, 2 }).Required());
 }
 
-TEST(Oot3dGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
-    auto& bridge = Fast::Oot3d::GrassSceneBridge::Instance();
+TEST(Sm3dlGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
+    auto& bridge = Fast::Sm3dl::GrassSceneBridge::Instance();
     bridge.Clear();
-    Fast::Oot3d::GrassSceneMesh mesh;
+    Fast::Sm3dl::GrassSceneMesh mesh;
     mesh.GeometryId = 10U;
     mesh.InstanceId = 20U;
     mesh.RenderTargetNamespace = 7U;
@@ -6090,7 +6090,7 @@ TEST(Oot3dGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
     mesh.TransformBakedIntoVertices = false;
     mesh.PreserveWorldAnchor = true;
     mesh.Vertices = std::make_shared<const std::vector<
-        Fast::Oot3d::GrassSourceVertex>>(3U);
+        Fast::Sm3dl::GrassSourceVertex>>(3U);
     mesh.Indices = std::make_shared<const std::vector<uint32_t>>(
         std::initializer_list<uint32_t>{0U, 1U, 2U});
     bridge.Publish(mesh);
@@ -6099,11 +6099,11 @@ TEST(Oot3dGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
     mesh.ModelToWorld[3] = 100.0F;
     mesh.PicaModelToClip[3] = 2.0F;
     bridge.Publish(mesh);
-    Fast::Oot3d::GrassTextureSelector selector;
+    Fast::Sm3dl::GrassTextureSelector selector;
     selector.Rgba8Hash = 30U;
     selector.Width = 1U;
     selector.Height = 1U;
-    const Fast::Oot3d::GrassSceneScope currentScope{
+    const Fast::Sm3dl::GrassSceneScope currentScope{
         101U, 7U, 0x123400U};
     const auto continuous =
         bridge.Matching(selector, &currentScope);
@@ -6114,11 +6114,11 @@ TEST(Oot3dGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
     EXPECT_EQ(indexed.ScopedMeshes.size(), 1U);
     EXPECT_FLOAT_EQ(continuous.front().ModelToWorld[3], 10.0F);
     EXPECT_FLOAT_EQ(continuous.front().PicaModelToClip[3], 2.0F);
-    const Fast::Oot3d::GrassSceneScope staleScope{
+    const Fast::Sm3dl::GrassSceneScope staleScope{
         100U, 7U, 0x123400U};
     EXPECT_TRUE(
         bridge.Matching(selector, &staleScope).empty());
-    const Fast::Oot3d::GrassSceneScope otherTarget{
+    const Fast::Sm3dl::GrassSceneScope otherTarget{
         101U, 7U, 0x567800U};
     EXPECT_TRUE(
         bridge.Matching(selector, &otherTarget).empty());
@@ -6127,9 +6127,9 @@ TEST(Oot3dGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
     mesh.ContentVersion = 2U;
     mesh.ModelToWorld[3] = 200.0F;
     mesh.Vertices = std::make_shared<const std::vector<
-        Fast::Oot3d::GrassSourceVertex>>(4U);
+        Fast::Sm3dl::GrassSourceVertex>>(4U);
     bridge.Publish(mesh);
-    const Fast::Oot3d::GrassSceneScope refreshedScope{
+    const Fast::Sm3dl::GrassSceneScope refreshedScope{
         102U, 7U, 0x123400U};
     const auto refreshed =
         bridge.Matching(selector, &refreshedScope);
@@ -6144,7 +6144,7 @@ TEST(Oot3dGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
     mesh.FrameId = 105U;
     mesh.ModelToWorld[3] = 100.0F;
     bridge.Publish(mesh);
-    const Fast::Oot3d::GrassSceneScope afterGapScope{
+    const Fast::Sm3dl::GrassSceneScope afterGapScope{
         105U, 7U, 0x123400U};
     const auto afterGap =
         bridge.Matching(selector, &afterGapScope);
@@ -6179,13 +6179,13 @@ TEST(Oot3dGrassSceneBridge, PreservesStaticAnchorAcrossPresentationGaps) {
     bridge.Clear();
 }
 
-TEST(Oot3dGrassSceneBridge, KeepsWorldAnchorWhenRedrawnIntoAnotherTarget) {
+TEST(Sm3dlGrassSceneBridge, KeepsWorldAnchorWhenRedrawnIntoAnotherTarget) {
     // A pause page redraws the scene into another framebuffer: the same world
     // instance must keep its anchor there instead of re-deriving the matrix
     // from that target's projection, while target scoping stays per target.
-    auto& bridge = Fast::Oot3d::GrassSceneBridge::Instance();
+    auto& bridge = Fast::Sm3dl::GrassSceneBridge::Instance();
     bridge.Clear();
-    Fast::Oot3d::GrassSceneMesh mesh;
+    Fast::Sm3dl::GrassSceneMesh mesh;
     mesh.GeometryId = 10U;
     mesh.InstanceId = 20U;
     mesh.WorldInstanceId = 99U;
@@ -6201,7 +6201,7 @@ TEST(Oot3dGrassSceneBridge, KeepsWorldAnchorWhenRedrawnIntoAnotherTarget) {
     mesh.TransformBakedIntoVertices = false;
     mesh.PreserveWorldAnchor = true;
     mesh.Vertices = std::make_shared<const std::vector<
-        Fast::Oot3d::GrassSourceVertex>>(3U);
+        Fast::Sm3dl::GrassSourceVertex>>(3U);
     mesh.Indices = std::make_shared<const std::vector<uint32_t>>(
         std::initializer_list<uint32_t>{0U, 1U, 2U});
     bridge.Publish(mesh);
@@ -6212,16 +6212,16 @@ TEST(Oot3dGrassSceneBridge, KeepsWorldAnchorWhenRedrawnIntoAnotherTarget) {
     mesh.FrameId = 101U;
     mesh.ModelToWorld[3] = 10.00006F;
     bridge.Publish(mesh);
-    Fast::Oot3d::GrassTextureSelector selector;
+    Fast::Sm3dl::GrassTextureSelector selector;
     selector.Rgba8Hash = 30U;
     selector.Width = 1U;
     selector.Height = 1U;
-    const Fast::Oot3d::GrassSceneScope redrawn{101U, 8U, 0x567800U};
+    const Fast::Sm3dl::GrassSceneScope redrawn{101U, 8U, 0x567800U};
     const auto scoped = bridge.Matching(selector, &redrawn);
     ASSERT_EQ(scoped.size(), 1U);
     EXPECT_EQ(scoped.front().InstanceId, 21U);
     EXPECT_FLOAT_EQ(scoped.front().ModelToWorld[3], 10.0F);
-    const Fast::Oot3d::GrassSceneScope original{101U, 7U, 0x123400U};
+    const Fast::Sm3dl::GrassSceneScope original{101U, 7U, 0x123400U};
     EXPECT_TRUE(bridge.Matching(selector, &original).empty());
 
     // Without a world instance the anchor stays per render target.
@@ -6230,15 +6230,15 @@ TEST(Oot3dGrassSceneBridge, KeepsWorldAnchorWhenRedrawnIntoAnotherTarget) {
     mesh.FrameId = 102U;
     mesh.ModelToWorld[3] = 10.00006F;
     bridge.Publish(mesh);
-    const Fast::Oot3d::GrassSceneScope legacy{102U, 8U, 0x567800U};
+    const Fast::Sm3dl::GrassSceneScope legacy{102U, 8U, 0x567800U};
     const auto unanchored = bridge.Matching(selector, &legacy);
     ASSERT_EQ(unanchored.size(), 1U);
     EXPECT_FLOAT_EQ(unanchored.front().ModelToWorld[3], 10.00006F);
     bridge.Clear();
 }
 
-TEST(Oot3dVisualClock, AdvancesOncePerPresentationAndFreezesOnPause) {
-    auto& clock = Fast::Oot3d::VisualClock::Instance();
+TEST(Sm3dlVisualClock, AdvancesOncePerPresentationAndFreezesOnPause) {
+    auto& clock = Fast::Sm3dl::VisualClock::Instance();
     clock.Reset();
     clock.Publish(0.02, false, 10U);
     const auto first = clock.Snapshot();
@@ -6258,8 +6258,8 @@ TEST(Oot3dVisualClock, AdvancesOncePerPresentationAndFreezesOnPause) {
     clock.Reset();
 }
 
-TEST(Oot3dGrassInteractionBridge, PreservesSweepAndDetectsTeleport) {
-    auto& bridge = Fast::Oot3d::GrassInteractionBridge::Instance();
+TEST(Sm3dlGrassInteractionBridge, PreservesSweepAndDetectsTeleport) {
+    auto& bridge = Fast::Sm3dl::GrassInteractionBridge::Instance();
     bridge.Reset();
     bridge.PublishLink({0.0F, 0.0F, 0.0F}, {10.0F, 0.0F, 0.0F},
                        35.0F, 85.0F, 100U, 7U, 9U);
@@ -6281,8 +6281,8 @@ TEST(Oot3dGrassInteractionBridge, PreservesSweepAndDetectsTeleport) {
     bridge.Reset();
 }
 
-TEST(Oot3dGrassInteractionBridge, SamplesAllActorsOnTheGeometryClockAndRemovesDespawnedActors) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassInteractionBridge, SamplesAllActorsOnTheGeometryClockAndRemovesDespawnedActors) {
+    using namespace Fast::Sm3dl;
     auto& bridge = GrassInteractionBridge::Instance();
     bridge.Reset();
     std::array<GrassInteractor, 2> actors;
@@ -6326,8 +6326,8 @@ TEST(Oot3dGrassInteractionBridge, SamplesAllActorsOnTheGeometryClockAndRemovesDe
     bridge.Reset();
 }
 
-TEST(Oot3dGrassInteractionBridge, TeleportsDoNotSweepAcrossTheScene) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassInteractionBridge, TeleportsDoNotSweepAcrossTheScene) {
+    using namespace Fast::Sm3dl;
     auto& bridge = GrassInteractionBridge::Instance();
     bridge.Reset();
     GrassInteractor actor;
@@ -6350,8 +6350,8 @@ TEST(Oot3dGrassInteractionBridge, TeleportsDoNotSweepAcrossTheScene) {
     bridge.Reset();
 }
 
-TEST(Oot3dGrassInteractionField, MultipleActorsStampOnceWithoutClearingEachOthersTrail) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassInteractionField, MultipleActorsStampOnceWithoutClearingEachOthersTrail) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.InteractionFieldResolution = 64;
     settings.InteractionFieldRadius = 160;
@@ -6382,57 +6382,57 @@ TEST(Oot3dGrassInteractionField, MultipleActorsStampOnceWithoutClearingEachOther
     EXPECT_EQ(field.Sample(5, 10, 200, 5), (std::array<float, 2>{}));
 }
 
-TEST(Oot3dGrassCollision, SweptCapsuleCatchesMotionAndRejectsOtherFloors) {
-    Fast::Oot3d::InteractiveGrassSettings settings;
+TEST(Sm3dlGrassCollision, SweptCapsuleCatchesMotionAndRejectsOtherFloors) {
+    Fast::Sm3dl::InteractiveGrassSettings settings;
     settings.CollisionPush = 1.0F;
     settings.MaximumBend = 1.0F;
     settings.InteractionVerticalMargin = 5.0F;
-    Fast::Oot3d::GrassInteractor link;
+    Fast::Sm3dl::GrassInteractor link;
     link.PreviousPosition = {0.0F, 0.0F, 0.0F};
     link.Position = {100.0F, 0.0F, 0.0F};
     link.Velocity = {100.0F, 0.0F, 0.0F};
     link.Radius = 10.0F;
     link.HalfHeight = 40.0F;
-    const auto swept = Fast::Oot3d::ResolveGrassCollision(
+    const auto swept = Fast::Sm3dl::ResolveGrassCollision(
         {50.0F, 0.0F, 5.0F}, 20.0F, link, settings);
     EXPECT_TRUE(swept.VerticalOverlap);
     EXPECT_GT(swept.Weight, 0.0F);
     EXPECT_GT(swept.Bend[1], 0.0F);
 
-    const auto otherFloor = Fast::Oot3d::ResolveGrassCollision(
+    const auto otherFloor = Fast::Sm3dl::ResolveGrassCollision(
         {50.0F, 250.0F, 5.0F}, 20.0F, link, settings);
     EXPECT_FALSE(otherFloor.VerticalOverlap);
     EXPECT_FLOAT_EQ(otherFloor.Weight, 0.0F);
 }
 
-TEST(Oot3dGrassCollision, DirectPushDoesNotDropWhenTheActorStops) {
-    Fast::Oot3d::InteractiveGrassSettings settings;
+TEST(Sm3dlGrassCollision, DirectPushDoesNotDropWhenTheActorStops) {
+    Fast::Sm3dl::InteractiveGrassSettings settings;
     settings.CollisionPush = 1.0F;
     settings.CollisionVelocityResponse = 3.0F;
     settings.MaximumBend = 1.0F;
-    Fast::Oot3d::GrassInteractor link;
+    Fast::Sm3dl::GrassInteractor link;
     link.PreviousPosition = {0.0F, 0.0F, 0.0F};
     link.Position = {0.0F, 0.0F, 0.0F};
     link.Velocity = {600.0F, 0.0F, 0.0F};
     link.Radius = 10.0F;
     link.HalfHeight = 40.0F;
-    const auto running = Fast::Oot3d::ResolveGrassCollision({5.0F, 0.0F, 0.0F}, 20.0F, link, settings);
+    const auto running = Fast::Sm3dl::ResolveGrassCollision({5.0F, 0.0F, 0.0F}, 20.0F, link, settings);
     link.Velocity = {};
-    const auto stopped = Fast::Oot3d::ResolveGrassCollision({5.0F, 0.0F, 0.0F}, 20.0F, link, settings);
+    const auto stopped = Fast::Sm3dl::ResolveGrassCollision({5.0F, 0.0F, 0.0F}, 20.0F, link, settings);
     EXPECT_FLOAT_EQ(running.Weight, 0.5F);
     EXPECT_FLOAT_EQ(stopped.Weight, running.Weight);
     EXPECT_EQ(stopped.Bend, running.Bend);
 }
 
-TEST(Oot3dGrassInteractionField, KeepsTrailAtWorldCoordinatesWhenRecentering) {
-    Fast::Oot3d::InteractiveGrassSettings settings;
+TEST(Sm3dlGrassInteractionField, KeepsTrailAtWorldCoordinatesWhenRecentering) {
+    Fast::Sm3dl::InteractiveGrassSettings settings;
     settings.InteractionFieldResolution = 32;
     settings.InteractionFieldRadius = 160.0F;
     settings.CollisionPush = 1.0F;
     settings.MaximumBend = 2.0F;
     settings.RecoverySeconds = 10.0F;
-    Fast::Oot3d::GrassInteractionField field;
-    Fast::Oot3d::GrassInteractor link;
+    Fast::Sm3dl::GrassInteractionField field;
+    Fast::Sm3dl::GrassInteractor link;
     link.StableId = 3U;
     link.PreviousPosition = {-40.0F, 0.0F, 0.0F};
     link.Position = {40.0F, 0.0F, 0.0F};
@@ -6456,8 +6456,8 @@ TEST(Oot3dGrassInteractionField, KeepsTrailAtWorldCoordinatesWhenRecentering) {
     EXPECT_FLOAT_EQ(otherFloor[1], 0.0F);
 }
 
-TEST(Oot3dGrassInteractionField, KeepsLinksTrailWhenHeStopsAndAFarActorMoves) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGrassInteractionField, KeepsLinksTrailWhenHeStopsAndAFarActorMoves) {
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings settings;
     settings.InteractionFieldResolution = 32;
     settings.InteractionFieldRadius = 160.0F;
@@ -6498,8 +6498,8 @@ TEST(Oot3dGrassInteractionField, KeepsLinksTrailWhenHeStopsAndAFarActorMoves) {
     EXPECT_NEAR(after[1], before[1], 1.0e-5F);
 }
 
-TEST(Oot3dHiZ, BuildsCompleteOddSizedPyramid) {
-    const auto layout = Fast::Oot3d::BuildHiZPyramidLayout(5U, 3U);
+TEST(Sm3dlHiZ, BuildsCompleteOddSizedPyramid) {
+    const auto layout = Fast::Sm3dl::BuildHiZPyramidLayout(5U, 3U);
     ASSERT_EQ(layout.Mips.size(), 3U);
     EXPECT_EQ(layout.Mips[0].Width, 5U);
     EXPECT_EQ(layout.Mips[0].Height, 3U);
@@ -6511,51 +6511,51 @@ TEST(Oot3dHiZ, BuildsCompleteOddSizedPyramid) {
     EXPECT_EQ(layout.R32ByteSize(), 72U);
 }
 
-TEST(Oot3dHiZ, LinearizesNormalReversedAndWBufferDepth) {
-    using Fast::Oot3d::DepthConvention;
+TEST(Sm3dlHiZ, LinearizesNormalReversedAndWBufferDepth) {
+    using Fast::Sm3dl::DepthConvention;
     constexpr float nearPlane = 1.0F;
     constexpr float farPlane = 101.0F;
-    EXPECT_NEAR(Fast::Oot3d::LinearizeDepth(
+    EXPECT_NEAR(Fast::Sm3dl::LinearizeDepth(
                     0.0F, nearPlane, farPlane, DepthConvention::Perspective),
                 nearPlane, 1.0e-5F);
-    EXPECT_NEAR(Fast::Oot3d::LinearizeDepth(
+    EXPECT_NEAR(Fast::Sm3dl::LinearizeDepth(
                     1.0F, nearPlane, farPlane, DepthConvention::Perspective),
                 farPlane, 1.0e-3F);
-    EXPECT_NEAR(Fast::Oot3d::LinearizeDepth(
+    EXPECT_NEAR(Fast::Sm3dl::LinearizeDepth(
                     1.0F, nearPlane, farPlane,
                     DepthConvention::ReversedPerspective),
                 nearPlane, 1.0e-5F);
-    EXPECT_NEAR(Fast::Oot3d::LinearizeDepth(
+    EXPECT_NEAR(Fast::Sm3dl::LinearizeDepth(
                     0.0F, nearPlane, farPlane,
                     DepthConvention::ReversedPerspective),
                 farPlane, 1.0e-3F);
-    EXPECT_FLOAT_EQ(Fast::Oot3d::LinearizeDepth(
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::LinearizeDepth(
                         0.25F, nearPlane, farPlane,
                         DepthConvention::WBuffer),
                     26.0F);
-    EXPECT_FLOAT_EQ(Fast::Oot3d::LinearizeDepth(
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::LinearizeDepth(
                         0.25F, nearPlane, farPlane,
                         DepthConvention::ReversedWBuffer),
                     76.0F);
-    EXPECT_FLOAT_EQ(Fast::Oot3d::ReduceHiZClosest(8.0F, 3.0F, 7.0F, 4.0F),
+    EXPECT_FLOAT_EQ(Fast::Sm3dl::ReduceHiZClosest(8.0F, 3.0F, 7.0F, 4.0F),
                     3.0F);
 }
 
-TEST(Oot3dHiZ, EmitsBoundedComputeReductionShader) {
-    const auto shader = Fast::Oot3d::BuildHiZReductionComputeShader();
+TEST(Sm3dlHiZ, EmitsBoundedComputeReductionShader) {
+    const auto shader = Fast::Sm3dl::BuildHiZReductionComputeShader();
     EXPECT_NE(shader.find("local_size_x = 8"), std::string::npos);
     EXPECT_NE(shader.find("source_is_raw"), std::string::npos);
     EXPECT_NE(shader.find("binding = 2) uniform sampler"), std::string::npos);
     EXPECT_NE(shader.find("texelFetch"), std::string::npos);
     EXPECT_NE(shader.find("imageStore"), std::string::npos);
     EXPECT_NE(shader.find("greaterThanEqual"), std::string::npos);
-#ifdef OOT3D_FOUNDATION_HAS_SHADERC
+#ifdef SM3DL_FOUNDATION_HAS_SHADERC
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
                                  shaderc_env_version_vulkan_1_2);
     const auto spirv = compiler.CompileGlslToSpv(
-        shader, shaderc_compute_shader, "oot3d_hiz_reduce.comp", options);
+        shader, shaderc_compute_shader, "sm3dl_hiz_reduce.comp", options);
     EXPECT_EQ(spirv.GetCompilationStatus(),
               shaderc_compilation_status_success)
         << spirv.GetErrorMessage();
@@ -6563,8 +6563,8 @@ TEST(Oot3dHiZ, EmitsBoundedComputeReductionShader) {
 }
 
 
-TEST(Oot3dUpscaler, ResolvesNriQualityContractDeterministically) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscaler, ResolvesNriQualityContractDeterministically) {
+    using namespace Fast::Sm3dl;
     const auto contract = ResolveUpscalerContract(
         UpscalerProvider::Nis, UpscalerQuality::Quality, 1920U, 1080U);
     EXPECT_EQ(contract.Output, (UpscalerExtent{1920U, 1080U}));
@@ -6574,8 +6574,8 @@ TEST(Oot3dUpscaler, ResolvesNriQualityContractDeterministically) {
     EXPECT_FALSE(contract.Temporal);
 }
 
-TEST(Oot3dUpscaler, SettingsGateProviderAndApplyRenderScale) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscaler, SettingsGateProviderAndApplyRenderScale) {
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings = GraphicsSettingsService::Preset(
         GraphicsPreset::Custom);
     settings.AntiAliasing = AntiAliasingMode::Upscaler;
@@ -6592,8 +6592,8 @@ TEST(Oot3dUpscaler, SettingsGateProviderAndApplyRenderScale) {
                     settings.InternalResolutionScale);
 }
 
-TEST(Oot3dUpscaler, FsrRequiresProviderAndAllTemporalGuides) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscaler, FsrRequiresProviderAndAllTemporalGuides) {
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings = GraphicsSettingsService::Preset(
         GraphicsPreset::Custom);
     settings.AntiAliasing = AntiAliasingMode::Upscaler;
@@ -6612,8 +6612,8 @@ TEST(Oot3dUpscaler, FsrRequiresProviderAndAllTemporalGuides) {
     EXPECT_TRUE(IsTemporalUpscaler(ready.Value.Upscaler));
 }
 
-TEST(Oot3dUpscaler, DlssUsesAnIndependentTemporalCapability) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlUpscaler, DlssUsesAnIndependentTemporalCapability) {
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings = GraphicsSettingsService::Preset(
         GraphicsPreset::Custom);
     settings.AntiAliasing = AntiAliasingMode::Upscaler;
@@ -6633,8 +6633,8 @@ TEST(Oot3dUpscaler, DlssUsesAnIndependentTemporalCapability) {
     EXPECT_EQ(ready.Value.Upscaler, UpscalerProvider::Dlss);
 }
 
-TEST(Oot3dVulkanAdapter, ResolvesSharedAndSeparateQueueTopologies) {
-    using Fast::Oot3d::ResolveVulkanQueueTopology;
+TEST(Sm3dlVulkanAdapter, ResolvesSharedAndSeparateQueueTopologies) {
+    using Fast::Sm3dl::ResolveVulkanQueueTopology;
 
     const auto dualQueue = ResolveVulkanQueueTopology(3U, 3U, 2U);
     EXPECT_TRUE(dualQueue.SharedFamily);
@@ -6659,8 +6659,8 @@ TEST(Oot3dVulkanAdapter, ResolvesSharedAndSeparateQueueTopologies) {
     EXPECT_FALSE(separateFamilies.NriSwapchainEligible);
 }
 
-TEST(Oot3dGpuProfile, AssignsTwoQueriesPerScopeWithoutOverlap) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGpuProfile, AssignsTwoQueriesPerScopeWithoutOverlap) {
+    using namespace Fast::Sm3dl;
     std::array<bool, kGpuProfileQueriesPerFrame> used{};
     for (size_t index = 0; index < kGpuProfileScopeCount; ++index) {
         const auto range =
@@ -6676,8 +6676,8 @@ TEST(Oot3dGpuProfile, AssignsTwoQueriesPerScopeWithoutOverlap) {
         used.begin(), used.end(), [](bool value) { return value; }));
 }
 
-TEST(Oot3dGpuProfile, TracksOneClosedIntervalPerScopeAndFrame) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGpuProfile, TracksOneClosedIntervalPerScopeAndFrame) {
+    using namespace Fast::Sm3dl;
     GpuProfileFramePlan plan;
 
     EXPECT_TRUE(plan.Begin(GpuProfileScope::Frame));
@@ -6698,8 +6698,8 @@ TEST(Oot3dGpuProfile, TracksOneClosedIntervalPerScopeAndFrame) {
     EXPECT_TRUE(plan.Begin(GpuProfileScope::AmbientOcclusion));
 }
 
-TEST(Oot3dRendererValidation, SeparatesThreadSafeApiCounters) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlndererValidation, SeparatesThreadSafeApiCounters) {
+    using namespace Fast::Sm3dl;
     RendererValidationTelemetry telemetry;
     telemetry.SetEnabled(RendererValidationSource::Vulkan, true);
     telemetry.SetEnabled(RendererValidationSource::Nri, true);
@@ -6734,8 +6734,8 @@ TEST(Oot3dRendererValidation, SeparatesThreadSafeApiCounters) {
     EXPECT_EQ(reset.NriErrorCount, 0U);
 }
 
-TEST(Oot3dVulkanAdapter, PrefersACompleteSharedQueueFamily) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlVulkanAdapter, PrefersACompleteSharedQueueFamily) {
+    using namespace Fast::Sm3dl;
     const std::vector<VulkanQueueFamilyCandidate> candidates = {
         { 0U, 2U, true, false },
         { 1U, 1U, false, true },
@@ -6748,8 +6748,8 @@ TEST(Oot3dVulkanAdapter, PrefersACompleteSharedQueueFamily) {
     EXPECT_EQ(*selected.PresentFamily, 2U);
 }
 
-TEST(Oot3dVulkanAdapter, FallsBackToSeparateQueueFamilies) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlVulkanAdapter, FallsBackToSeparateQueueFamilies) {
+    using namespace Fast::Sm3dl;
     const std::vector<VulkanQueueFamilyCandidate> candidates = {
         { 0U, 0U, true, true },
         { 3U, 4U, true, false },
@@ -6762,8 +6762,8 @@ TEST(Oot3dVulkanAdapter, FallsBackToSeparateQueueFamilies) {
     EXPECT_EQ(*selected.PresentFamily, 6U);
 }
 
-TEST(Oot3dVulkanAdapter, RejectsAnIncompleteQueueTopology) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlVulkanAdapter, RejectsAnIncompleteQueueTopology) {
+    using namespace Fast::Sm3dl;
     const std::vector<VulkanQueueFamilyCandidate> candidates = {
         { 4U, 1U, true, false },
     };
@@ -6774,8 +6774,8 @@ TEST(Oot3dVulkanAdapter, RejectsAnIncompleteQueueTopology) {
     EXPECT_FALSE(selected.PresentFamily.has_value());
 }
 
-TEST(Oot3dVulkanAdapter, ParsesOnlyCanonicalEnumeratedIndices) {
-    using Fast::Oot3d::ParseVulkanAdapterIndex;
+TEST(Sm3dlVulkanAdapter, ParsesOnlyCanonicalEnumeratedIndices) {
+    using Fast::Sm3dl::ParseVulkanAdapterIndex;
 
     const auto zero = ParseVulkanAdapterIndex("0");
     ASSERT_TRUE(zero.Valid());
@@ -6794,8 +6794,8 @@ TEST(Oot3dVulkanAdapter, ParsesOnlyCanonicalEnumeratedIndices) {
     }
 }
 
-TEST(Oot3dVulkanAdapter, AutoSelectionPrefersSuitableDiscreteAdapter) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlVulkanAdapter, AutoSelectionPrefersSuitableDiscreteAdapter) {
+    using namespace Fast::Sm3dl;
     const std::vector<VulkanAdapterCandidate> candidates = {
         { 0U, "integrated", VulkanAdapterClass::Integrated, 16384U,
           true, true, true, true, true },
@@ -6812,8 +6812,8 @@ TEST(Oot3dVulkanAdapter, AutoSelectionPrefersSuitableDiscreteAdapter) {
     EXPECT_TRUE(selected.Reason.empty());
 }
 
-TEST(Oot3dVulkanAdapter, ExplicitSelectionIsStrictAndDeterministic) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlVulkanAdapter, ExplicitSelectionIsStrictAndDeterministic) {
+    using namespace Fast::Sm3dl;
     const std::vector<VulkanAdapterCandidate> candidates = {
         { 3U, "suitable", VulkanAdapterClass::Integrated, 8192U,
           true, true, true, true, true },
@@ -6839,8 +6839,8 @@ TEST(Oot3dVulkanAdapter, ExplicitSelectionIsStrictAndDeterministic) {
 // A driver below Vulkan 1.2 is never selected (the renderer would fail at its
 // first render pass), and the refusal names the device, its version and the
 // remedy instead of a missing entry point.
-TEST(Oot3dVulkanAdapter, RequiresVulkan12AndExplainsAnOutdatedDriver) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlVulkanAdapter, RequiresVulkan12AndExplainsAnOutdatedDriver) {
+    using namespace Fast::Sm3dl;
     const std::vector<VulkanAdapterCandidate> candidates = {
         { 0U, "old integrated", VulkanAdapterClass::Integrated, 16384U, true, true, true, true, true, 1U, 1U },
         { 1U, "current discrete", VulkanAdapterClass::Discrete, 8192U, true, true, true, true, true, 1U, 3U },
@@ -6861,13 +6861,13 @@ TEST(Oot3dVulkanAdapter, RequiresVulkan12AndExplainsAnOutdatedDriver) {
     EXPECT_NE(explicitRefusal.Reason.find("Vulkan 1.2 or newer"), std::string::npos);
 }
 
-TEST(Oot3dTexturePreviewArtifact,
+TEST(Sm3dlTexturePreviewArtifact,
      EncodesTopDownBgraBmpWithoutChangingSourcePixels) {
     const std::array<uint8_t, 8> rgba{
         1U, 2U, 3U, 4U,
         10U, 20U, 30U, 40U};
     const auto bmp =
-        Fast::Oot3d::EncodeTexturePreviewBmp(
+        Fast::Sm3dl::EncodeTexturePreviewBmp(
             2U, 1U, rgba);
     ASSERT_EQ(bmp.size(), 62U);
     EXPECT_EQ(bmp[0], 'B');
@@ -6886,11 +6886,11 @@ TEST(Oot3dTexturePreviewArtifact,
             3U, 2U, 1U, 4U,
             30U, 20U, 10U, 40U}));
     EXPECT_TRUE(
-        Fast::Oot3d::EncodeTexturePreviewBmp(
+        Fast::Sm3dl::EncodeTexturePreviewBmp(
             2U, 2U, rgba).empty());
 }
 
-// Continuous scene light (docs/TRIAEVUM_ANIMATED_LIGHTING_STRATEGY.md).
+// Continuous scene light (docs/SM3DL_ANIMATED_LIGHTING_STRATEGY.md).
 Fast::Renderer3ds::PicaSceneDirectionalLights SunAndMoon(float sunElevationDegrees, bool sky,
                                                          std::array<float, 3> sunColor = {1.0F, 0.9F, 0.8F},
                                                          std::array<float, 3> moonColor = {0.3F, 0.3F, 0.5F}) {
@@ -7324,8 +7324,8 @@ TEST(Renderer3dsVirtualShadowKeyframes, WithoutAnAtlasForThreeLayoutsTheLayoutSt
     EXPECT_LE(cuts, 8U);
 }
 
-TEST(Oot3dDirectionalShadowReceiver, PacksTheOlderLayoutOnlyWhileItDissolves) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlDirectionalShadowReceiver, PacksTheOlderLayoutOnlyWhileItDissolves) {
+    using namespace Fast::Sm3dl;
     const auto identity = IdentityDirectionalShadowMatrix();
     PicaDirectionalShadowHistoryState history;
     history.ProducedFrameId = 1U;

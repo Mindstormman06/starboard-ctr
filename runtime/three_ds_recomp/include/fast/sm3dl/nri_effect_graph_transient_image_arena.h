@@ -1,10 +1,10 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/effect_graph_physical_plan.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/effect_graph_physical_plan.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
 #include <vulkan/vulkan.h>
 
@@ -12,7 +12,7 @@
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct NriEffectGraphTransientImageBinding {
     EffectResource Resource = EffectResource::Count;
@@ -105,6 +105,6 @@ class NriEffectGraphTransientImageArena final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -4,12 +4,12 @@
 // follow Bend Studio's screen space shadows. Godot Engine is MIT licensed
 // (Copyright (c) 2014-present Godot Engine contributors, (c) 2007-2014 Juan
 // Linietsky, Ariel Manzur); see THIRD_PARTY_NOTICES.md.
-#include "fast/oot3d/contact_shadows.h"
+#include "fast/sm3dl/contact_shadows.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using Matrix = DirectionalShadowMatrix;
@@ -98,4 +98,4 @@ ContactShadowDispatch ResolveContactShadowDispatch(const DirectionalShadowMatrix
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

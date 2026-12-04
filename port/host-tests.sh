@@ -16,8 +16,8 @@
 # archives from github.com at configure time, which that session's proxy refused.
 # The tests below do not use it. On the laptop the normal build keeps it ON.
 #
-# The game executable (oot3d_native_game) cannot be built without the C++ generated
-# from the dump, and the window sources (oot3d_native_a32_window*.cpp) are only added
+# The game executable (sm3dl_native_game) cannot be built without the C++ generated
+# from the dump, and the window sources (sm3dl_native_a32_window*.cpp) are only added
 # to that target when the generated code exists. --wiring compiles those files
 # stand-alone (-fsyntax-only) with the game target's own flags and include paths.
 set -euo pipefail
@@ -36,36 +36,36 @@ done
 
 # Tests written for the single-screen and raw-copy work.
 TESTS=(
-  oot3d_pica_vertex_program_cpu_tests
+  sm3dl_pica_vertex_program_cpu_tests
   ctr_single_screen_layout_tests
   ctr_single_screen_tests
-  oot3d_pica_raw_texture_copy_tests
+  sm3dl_pica_raw_texture_copy_tests
   ctr_right_eye_skip_tests
-  oot3d_native_settings_menu_tests
-  oot3d_pica_draw_copy_equivalence_tests
+  sm3dl_native_settings_menu_tests
+  sm3dl_pica_draw_copy_equivalence_tests
 )
 # Existing tests of the code the single-screen and raw-copy work touches.
 NEIGHBOURS=(
-  oot3d_native_pica_submission_tests
-  oot3d_native_pica_frontend_tests
-  oot3d_native_a32_input_tests
-  oot3d_deko3d_backend_tests
-  oot3d_native_pica_transfer_tests
-  oot3d_native_pica_program_descriptor_tests
-  oot3d_native_a32_process_tests
-  oot3d_native_load_boost_tests
-  oot3d_native_load_cpu_boost_tests
-  oot3d_native_half_step_tests
-  oot3d_switch_thread_layout_tests
-  oot3d_native_pica_gx_worker_tests
-  oot3d_native_a32_ctr_host_tests
-  oot3d_native_pica_deferred_plan_tests
-  oot3d_native_offload_tests
-  oot3d_native_pica_vulkan_bridge_tests
-  oot3d_native_pica_visual_savestate_tests
-  oot3d_native_pica_weak_pairs_tests
+  sm3dl_native_pica_submission_tests
+  sm3dl_native_pica_frontend_tests
+  sm3dl_native_a32_input_tests
+  sm3dl_deko3d_backend_tests
+  sm3dl_native_pica_transfer_tests
+  sm3dl_native_pica_program_descriptor_tests
+  sm3dl_native_a32_process_tests
+  sm3dl_native_load_boost_tests
+  sm3dl_native_load_cpu_boost_tests
+  sm3dl_native_half_step_tests
+  sm3dl_switch_thread_layout_tests
+  sm3dl_native_pica_gx_worker_tests
+  sm3dl_native_a32_ctr_host_tests
+  sm3dl_native_pica_deferred_plan_tests
+  sm3dl_native_offload_tests
+  sm3dl_native_pica_vulkan_bridge_tests
+  sm3dl_native_pica_visual_savestate_tests
+  sm3dl_native_pica_weak_pairs_tests
   pica_fragment_lighting_memo_tests
-  oot3d_native_audio_mix_equivalence_tests
+  sm3dl_native_audio_mix_equivalence_tests
 )
 
 mkdir -p "$BUILD"
@@ -90,7 +90,7 @@ command -v ccache >/dev/null && LAUNCHER=(-DCMAKE_CXX_COMPILER_LAUNCHER=ccache -
 if [ ! -f "$BUILD/build.ninja" ]; then
   cmake -S "$REPO" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
     "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g0" "-DCMAKE_C_FLAGS_DEBUG=-O1 -g0" "${LAUNCHER[@]}" \
-    -DOOT3D_ENABLE_VULKAN_RENDERER=OFF \
+    -DSM3DL_ENABLE_VULKAN_RENDERER=OFF \
     -DTHREE_DS_RECOMP_ENABLE_SSSR=OFF -DTHREE_DS_RECOMP_ENABLE_CACAO=OFF \
     > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }
 fi
@@ -118,17 +118,17 @@ else
 fi
 
 if [ "$WIRING" = 1 ]; then
-  # The compile command of a source that is always part of oot3d_native_game.
-  ninja -C "$BUILD" -t commands oot3d_native_game > "$BUILD/game-commands.txt"
-  COMMAND=$(grep -m1 'oot3d_game_language.cpp' "$BUILD/game-commands.txt" |
+  # The compile command of a source that is always part of sm3dl_native_game.
+  ninja -C "$BUILD" -t commands sm3dl_native_game > "$BUILD/game-commands.txt"
+  COMMAND=$(grep -m1 'sm3dl_game_language.cpp' "$BUILD/game-commands.txt" |
             sed -e 's/^ccache //' -e 's/ -MD .*$//' || true)
   [ -n "$COMMAND" ] || { echo "cannot find the game target's compile command" >&2; exit 1; }
-  for file in oot3d_native_a32_window.cpp oot3d_native_a32_window_setup.cpp \
-              oot3d_native_a32_window_frame.cpp oot3d_native_a32_window_input.cpp \
-              oot3d_native_a32_window_savestate.cpp; do
-    if (cd "$BUILD" && eval "$COMMAND -DOOT3D_NATIVE_A32_WINDOW_AVAILABLE=1 \
-          -I$REPO/tools/oot3d/ui_n64 -fsyntax-only \
-          $REPO/tools/oot3d/native_game_runtime/$file") > "$BUILD/syntax-$file.log" 2>&1; then
+  for file in sm3dl_native_a32_window.cpp sm3dl_native_a32_window_setup.cpp \
+              sm3dl_native_a32_window_frame.cpp sm3dl_native_a32_window_input.cpp \
+              sm3dl_native_a32_window_savestate.cpp; do
+    if (cd "$BUILD" && eval "$COMMAND -DSM3DL_NATIVE_A32_WINDOW_AVAILABLE=1 \
+          -I$REPO/tools/sm3dl/ui_n64 -fsyntax-only \
+          $REPO/tools/sm3dl/native_game_runtime/$file") > "$BUILD/syntax-$file.log" 2>&1; then
       echo "  ok    syntax $file"
     else
       echo "  FAIL  syntax $file"; grep -E 'error' "$BUILD/syntax-$file.log" | head -10 | sed 's/^/        /'; failed=1

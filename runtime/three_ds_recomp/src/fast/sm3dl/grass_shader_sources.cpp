@@ -1,15 +1,15 @@
-#include "fast/oot3d/grass_shader_sources.h"
-#include "fast/oot3d/grass_blade_shape.h"
-#include "fast/oot3d/grass_distant_tuft.h"
-#include "fast/oot3d/grass_indexed_topology.h"
-#include "fast/oot3d/grass_instance_layout.h"
-#include "fast/oot3d/grass_world_placement_cache.h"
-#include "fast/oot3d/toon_surface_response.h"
+#include "fast/sm3dl/grass_shader_sources.h"
+#include "fast/sm3dl/grass_blade_shape.h"
+#include "fast/sm3dl/grass_distant_tuft.h"
+#include "fast/sm3dl/grass_indexed_topology.h"
+#include "fast/sm3dl/grass_instance_layout.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
+#include "fast/sm3dl/toon_surface_response.h"
 #include "fast/renderer3ds/pica_geometry_guide.h"
 #include "fast/renderer3ds/pica_surface_lighting_shader.h"
 #include "fast/renderer3ds/virtual_shadow_receiver_shader.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr char kGrassShadowRefinementShader[] = R"glsl(
 struct GrassShadowVisibility { float visibility; uint patches; };
@@ -468,7 +468,7 @@ void main() {
     // linear in color, so it commutes with perspective interpolation.
     ToonSurfaceParameters toon = environment_state.records[grass.flags.w].toon;
     if (toon.flags.x > 0.5)
-        blade_color.rgb = oot3d_toon_banded_color(blade_color.rgb, lighting, toon.flags.y, true, toon);
+        blade_color.rgb = sm3dl_toon_banded_color(blade_color.rgb, lighting, toon.flags.y, true, toon);
     vec3 view_side =
         environment_state.records[
             grass.flags.w].view_side.xyz;
@@ -585,7 +585,7 @@ void main() {
         resolved_color.rgb = clamp(resolved_color.rgb, 0.0, 1.0);
     if (toon.flags.x > 0.5 && blade_rim_weight > 0.0)
         resolved_color.rgb = clamp(resolved_color.rgb + blade_lit_ceiling * blade_rim_weight *
-            oot3d_toon_rim(blade_normal_guide.xyz * 2.0 - 1.0, blade_view_direction, toon), 0.0, 1.0);
+            sm3dl_toon_rim(blade_normal_guide.xyz * 2.0 - 1.0, blade_view_direction, toon), 0.0, 1.0);
     resolved_color.rgb = min(resolved_color.rgb, blade_lit_ceiling);
 #if GRASS_AUXILIARY_OUTPUTS
     out_normal_guide = blade_normal_guide;

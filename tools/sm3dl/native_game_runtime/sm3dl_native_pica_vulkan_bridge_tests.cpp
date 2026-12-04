@@ -1,11 +1,11 @@
-#include "oot3d_native_pica_vulkan_bridge.h"
-#include "oot3d_native_pica_presentation_scheduler.h"
+#include "sm3dl_native_pica_vulkan_bridge.h"
+#include "sm3dl_native_pica_presentation_scheduler.h"
 
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 #include "fast/renderer3ds/pica_texture_copy_pins.h"
 #include "fast/renderer3ds/pica_vulkan_device_profile.h"
-#include "fast/oot3d/pica_display_transfer.h"
-#include "oot3d/renderer/ui_presentation_layout.h"
+#include "fast/sm3dl/pica_display_transfer.h"
+#include "sm3dl/renderer/ui_presentation_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -20,7 +20,7 @@
 namespace {
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_vulkan_bridge_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_pica_vulkan_bridge_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -30,10 +30,10 @@ void Require(bool condition, std::string_view message) {
     }
 }
 
-class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
+class RecordingBackend final : public Sm3dl::Renderer::PicaRenderBackend {
   public:
     bool PublishPicaCompositionSequence(
-        const Oot3d::Renderer::PicaCompositionSequenceView& sequence,
+        const Sm3dl::Renderer::PicaCompositionSequenceView& sequence,
         std::string*) override {
         Operations.push_back(
             "composition:" + std::to_string(sequence.SequenceId) + ":" +
@@ -45,7 +45,7 @@ class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     }
 
     bool SubmitPicaDraw(
-        const Oot3d::Renderer::PicaDrawView& draw,
+        const Sm3dl::Renderer::PicaDrawView& draw,
         std::string*) override {
         Operations.push_back("draw:" + std::to_string(draw.SubmissionId));
         DrawCalled = true;
@@ -83,7 +83,7 @@ class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     }
 
     bool WantsPicaSequenceDrawPreparation(
-        const Oot3d::Renderer::PicaCompositionDrawReference& draw) const override {
+        const Sm3dl::Renderer::PicaCompositionDrawReference& draw) const override {
         return PreparedLayer.has_value() && draw.Composition.Layer == *PreparedLayer;
     }
 
@@ -92,7 +92,7 @@ class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     }
 
     bool PreparePicaSequenceDraw(
-        const Oot3d::Renderer::PicaDrawView& draw, std::string*) override {
+        const Sm3dl::Renderer::PicaDrawView& draw, std::string*) override {
         Operations.push_back("prepare:" + std::to_string(draw.SubmissionId));
         PreparedVertexUniformBytes = draw.VertexUniformBytes.size();
         PreparedFragmentUniformBytes = draw.FragmentUniformBytes.size();
@@ -103,7 +103,7 @@ class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     }
 
     bool SubmitPicaDisplayTransfer(
-        const Oot3d::Renderer::PicaDisplayTransferView& transfer,
+        const Sm3dl::Renderer::PicaDisplayTransferView& transfer,
         std::string*) override {
         Operations.push_back(
             std::string(transfer.Present ? "present:" : "transfer:") +
@@ -125,7 +125,7 @@ class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     }
 
     bool SubmitPicaMemoryFill(
-        const Oot3d::Renderer::PicaMemoryFillView& fill,
+        const Sm3dl::Renderer::PicaMemoryFillView& fill,
         std::string*) override {
         Operations.push_back("fill:" +
                              std::to_string(fill.StartPhysicalAddress));
@@ -137,14 +137,14 @@ class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     bool DrawCalled = false;
     uint64_t DrawSubmissionId = 0;
     uint32_t DrawCommandListAddress = 0;
-    Oot3d::Renderer::PicaCompositionDomain DrawCompositionDomain =
-        Oot3d::Renderer::PicaCompositionDomain::Unknown;
-    Oot3d::Renderer::PicaCompositionAttribution DrawComposition;
-    Oot3d::Renderer::PicaTopology DrawTopology =
-        Oot3d::Renderer::PicaTopology::TriangleList;
+    Sm3dl::Renderer::PicaCompositionDomain DrawCompositionDomain =
+        Sm3dl::Renderer::PicaCompositionDomain::Unknown;
+    Sm3dl::Renderer::PicaCompositionAttribution DrawComposition;
+    Sm3dl::Renderer::PicaTopology DrawTopology =
+        Sm3dl::Renderer::PicaTopology::TriangleList;
     uint32_t DrawVertexCount = 0;
     bool DrawWBuffering = false;
-    Oot3d::Renderer::PicaFragmentFeatureView DrawFragmentFeatures;
+    Sm3dl::Renderer::PicaFragmentFeatureView DrawFragmentFeatures;
     std::vector<uint8_t> DrawFragmentUniformBytes;
     std::vector<uint8_t> DrawVertexBytes;
     std::vector<uint8_t> DrawTextureBytes;
@@ -160,26 +160,26 @@ class RecordingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     bool DrawAlphaTestEnabled = false;
     std::shared_ptr<const Fast::Renderer3ds::RoomShadowShellScene> DrawRoomShadows;
     std::shared_ptr<const Fast::Renderer3ds::RoomShadowShellScene> PreparedRoomShadows;
-    Oot3d::Renderer::PicaCompareFunction DrawAlphaCompare =
-        Oot3d::Renderer::PicaCompareFunction::Always;
+    Sm3dl::Renderer::PicaCompareFunction DrawAlphaCompare =
+        Sm3dl::Renderer::PicaCompareFunction::Always;
     uint8_t DrawAlphaReference = 0U;
-    std::optional<Oot3d::Renderer::PicaCompositionLayer> PreparedLayer;
+    std::optional<Sm3dl::Renderer::PicaCompositionLayer> PreparedLayer;
     bool PreparationNeedsFragmentState = false;
     size_t PreparedVertexUniformBytes = 0U;
     size_t PreparedFragmentUniformBytes = 0U;
     size_t PreparedTextureCount = 0U;
     bool PreparedAlphaTestEnabled = false;
     bool TransferCalled = false;
-    Oot3d::Renderer::PicaDisplayTransferView Transfer;
+    Sm3dl::Renderer::PicaDisplayTransferView Transfer;
     uint64_t GuestCopyCompletions = 0U;
     bool ClearCalled = false;
     uint64_t ClearNamespace = 0;
     uint32_t ClearAddress = 0;
     bool FillCalled = false;
-    Oot3d::Renderer::PicaMemoryFillView Fill;
+    Sm3dl::Renderer::PicaMemoryFillView Fill;
     std::vector<std::string> Operations;
     uint64_t CompositionSequenceId = 0U;
-    std::vector<Oot3d::Renderer::PicaCompositionDrawReference>
+    std::vector<Sm3dl::Renderer::PicaCompositionDrawReference>
         CompositionDraws;
 };
 
@@ -226,7 +226,7 @@ void TestPicaTextureCopyPinCoversLaterVersions() {
     Require(!pins.Declared() && !pins.Retains(2040U), "clearing must drop the pins");
 }
 
-// The 3DS lower screen of a non-OoT3D title (SM3DL, 2026-11-06) is shown as
+// The 3DS lower screen of a non-SM3DL title (SM3DL, 2026-11-06) is shown as
 // picture-in-picture over the top screen: a third of the window height at
 // native proportions, bottom-right, with a margin of 2% of the height.
 void TestDisplayTransferSourceRows() {
@@ -234,22 +234,22 @@ void TestDisplayTransferSourceRows() {
     // target and the transfer crops 320 of them. Memory line y is attachment
     // row height - 1 - y (pica_framebuffer_encode.h), so those are attachment
     // rows [0, 320).
-    const auto bottom = Fast::Oot3d::PicaDisplayTransferSourceRowsFor(400U, 400U, 80U);
+    const auto bottom = Fast::Sm3dl::PicaDisplayTransferSourceRowsFor(400U, 400U, 80U);
     Require(bottom.has_value() && bottom->First == 0U && bottom->Count == 320U,
             "the bottom screen's lines are not attachment rows [0, 320)");
-    const auto middle = Fast::Oot3d::PicaDisplayTransferSourceRowsFor(400U, 160U, 80U);
+    const auto middle = Fast::Sm3dl::PicaDisplayTransferSourceRowsFor(400U, 160U, 80U);
     Require(middle.has_value() && middle->First == 160U && middle->Count == 160U,
             "160 lines from line 80 are not attachment rows [160, 320)");
-    // No offset keeps the whole target, as before (OoT3D).
-    const auto whole = Fast::Oot3d::PicaDisplayTransferSourceRowsFor(400U, 240U, 0U);
+    // No offset keeps the whole target, as before (SM3DL).
+    const auto whole = Fast::Sm3dl::PicaDisplayTransferSourceRowsFor(400U, 240U, 0U);
     Require(whole.has_value() && whole->First == 0U && whole->Count == 400U,
             "a transfer from the target's start no longer reads the whole target");
-    Require(!Fast::Oot3d::PicaDisplayTransferSourceRowsFor(400U, 400U, 400U).has_value(),
+    Require(!Fast::Sm3dl::PicaDisplayTransferSourceRowsFor(400U, 400U, 400U).has_value(),
             "a source past the target's last line was accepted");
 }
 
 void TestBottomScreenPictureInPictureLayout() {
-    using Oot3d::Renderer::PlaceUiPictureInPicture;
+    using Sm3dl::Renderer::PlaceUiPictureInPicture;
     const auto wide = PlaceUiPictureInPicture(1280U, 720U, 320.0F, 240.0F);
     const auto near = [](float a, float b) { return std::abs(a - b) < 0.01F; };
     Require(near(wide.Width, 320.0F) && near(wide.Height, 240.0F),
@@ -270,17 +270,17 @@ int main() {
     TestDisplayTransferSourceRows();
     TestBottomScreenPictureInPictureLayout();
     RecordingBackend backend;
-    Oot3dNativeGame::Oot3dPicaVulkanDrawPlan plan;
+    Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan plan;
     plan.SubmissionId = 17;
     auto roomShadows = std::make_shared<Fast::Renderer3ds::RoomShadowShellScene>();
     roomShadows->ScopeIdentity = 123;
     plan.LightBinding.RoomShadows = roomShadows;
     plan.CommandListAddress = 0x14003000U;
     plan.CompositionDomain =
-        Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene;
+        Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Scene;
     plan.Composition = {
-        Oot3dNativeGame::Oot3dPicaCompositionLayer::TransparentWorld,
-        Oot3dNativeGame::Oot3dPicaCompositionProvenance::NativeCmbDrawPass,
+        Sm3dlNativeGame::Sm3dlPicaCompositionLayer::TransparentWorld,
+        Sm3dlNativeGame::Sm3dlPicaCompositionProvenance::NativeCmbDrawPass,
         0x0030F4D0U,
         1U,
     };
@@ -291,7 +291,7 @@ int main() {
     plan.FragmentFeatures.FogMode = 5U;
     plan.FragmentFeatures.FragmentLightingEnabled = true;
     plan.FragmentFeatures.FragmentLighting.SchemaVersion =
-        Oot3d::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
+        Sm3dl::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
     plan.FragmentFeatures.FragmentLighting.ActiveLightCount = 2U;
     plan.FragmentFeatures.FragmentLighting.LightPermutation[0] = 3U;
     plan.FragmentFeatures.FragmentLighting.LightPermutation[1] = 5U;
@@ -307,7 +307,7 @@ int main() {
     // Register 0x104: alpha test enabled, Greater (6), reference 0x7F.
     plan.FragmentShader.Uniforms.FragmentControl[1] = 0x7F61U;
     plan.State.Topology =
-        Oot3dNativeGame::Oot3dPicaPrimitiveTopology::TriangleStrip;
+        Sm3dlNativeGame::Sm3dlPicaPrimitiveTopology::TriangleStrip;
     plan.State.Framebuffer.ColorPhysicalAddress = 0x18000000U;
     plan.State.Framebuffer.DepthPhysicalAddress = 0x18080000U;
     plan.State.Framebuffer.Width = 400U;
@@ -315,11 +315,11 @@ int main() {
     plan.State.Framebuffer.ColorFormat = 0U;
     plan.State.Framebuffer.DepthFormat = 2U;
     plan.VertexBindings.push_back(
-        {2, 12, Oot3dNativeGame::Oot3dPicaVertexInputRate::PerVertex,
+        {2, 12, Sm3dlNativeGame::Sm3dlPicaVertexInputRate::PerVertex,
          {1, 2, 3, 4}});
     plan.VertexAttributes.push_back(
-        {0, 2, Oot3dNativeGame::Oot3dPicaVertexFormat::Float, 3, 0});
-    Oot3dNativeGame::Oot3dPicaVulkanTextureBinding texture;
+        {0, 2, Sm3dlNativeGame::Sm3dlPicaVertexFormat::Float, 3, 0});
+    Sm3dlNativeGame::Sm3dlPicaVulkanTextureBinding texture;
     texture.Slot = 1;
     texture.State.Width = 2;
     texture.State.Height = 2;
@@ -338,15 +338,15 @@ int main() {
     };
     plan.Textures.push_back(std::move(texture));
 
-    const auto alphaTest = Oot3dNativeGame::DecodeOot3dPicaAlphaTest(0x7F61U);
-    const auto alphaTestDisabled = Oot3dNativeGame::DecodeOot3dPicaAlphaTest(0xFF10U);
+    const auto alphaTest = Sm3dlNativeGame::DecodeSm3dlPicaAlphaTest(0x7F61U);
+    const auto alphaTestDisabled = Sm3dlNativeGame::DecodeSm3dlPicaAlphaTest(0xFF10U);
     Require(alphaTest.Enabled && alphaTest.Compare == 6U && alphaTest.Reference == 0x7FU &&
                 !alphaTestDisabled.Enabled && alphaTestDisabled.Compare == 1U &&
                 alphaTestDisabled.Reference == 0xFFU,
             "PICA alpha-test register was decoded incorrectly");
 
     std::string error;
-    Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(
+    Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(
                 backend, plan, &error, 9),
             error);
     Require(backend.DrawRoomShadows == roomShadows, "draw bridge lost room shell publication");
@@ -359,48 +359,48 @@ int main() {
     float packedShadowBiasConstant = 0.0F;
     float packedShadowBiasLinear = 0.0F;
     Require(backend.DrawFragmentUniformBytes.size() ==
-                Fast::Oot3d::kPicaPackedFragmentUniformSize,
+                Fast::Sm3dl::kPicaPackedFragmentUniformSize,
             "native fragment uniform block size is incorrect");
     std::memcpy(&packedDiffuse,
                 backend.DrawFragmentUniformBytes.data() +
-                    Fast::Oot3d::kPicaPackedFragmentLightingDiffuseOffset +
+                    Fast::Sm3dl::kPicaPackedFragmentLightingDiffuseOffset +
                     (3U * 4U + 2U) * sizeof(float),
                 sizeof(packedDiffuse));
     std::memcpy(&packedGlobalAmbient,
                 backend.DrawFragmentUniformBytes.data() +
-                    Fast::Oot3d::
+                    Fast::Sm3dl::
                         kPicaPackedFragmentLightingGlobalAmbientOffset +
                     sizeof(float),
                 sizeof(packedGlobalAmbient));
     std::memcpy(&packedShadowTextureBias,
                 backend.DrawFragmentUniformBytes.data() +
-                    Fast::Oot3d::kPicaPackedFragmentShadowTextureBiasOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset,
                 sizeof(packedShadowTextureBias));
     std::memcpy(&packedShadowOrthographic,
                 backend.DrawFragmentUniformBytes.data() +
-                    Fast::Oot3d::kPicaPackedFragmentShadowOrthographicOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentShadowOrthographicOffset,
                 sizeof(packedShadowOrthographic));
     std::memcpy(&packedShadowBiasConstant,
                 backend.DrawFragmentUniformBytes.data() +
-                    Fast::Oot3d::kPicaPackedFragmentShadowBiasConstantOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentShadowBiasConstantOffset,
                 sizeof(packedShadowBiasConstant));
     std::memcpy(&packedShadowBiasLinear,
                 backend.DrawFragmentUniformBytes.data() +
-                    Fast::Oot3d::kPicaPackedFragmentShadowBiasLinearOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentShadowBiasLinearOffset,
                 sizeof(packedShadowBiasLinear));
     Require(backend.DrawCalled && backend.DrawSubmissionId == 17 &&
                 backend.DrawCommandListAddress == 0x14003000U &&
                 backend.DrawCompositionDomain ==
-                    Oot3d::Renderer::PicaCompositionDomain::Scene &&
+                    Sm3dl::Renderer::PicaCompositionDomain::Scene &&
                 backend.DrawComposition.Layer ==
-                    Oot3d::Renderer::PicaCompositionLayer::TransparentWorld &&
+                    Sm3dl::Renderer::PicaCompositionLayer::TransparentWorld &&
                 backend.DrawComposition.Provenance ==
-                    Oot3d::Renderer::PicaCompositionProvenance::
+                    Sm3dl::Renderer::PicaCompositionProvenance::
                         NativeCmbDrawPass &&
                 backend.DrawComposition.SourcePc == 0x0030F4D0U &&
                 backend.DrawComposition.NativeValue == 1U &&
                 backend.DrawTopology ==
-                    Oot3d::Renderer::PicaTopology::TriangleStrip &&
+                    Sm3dl::Renderer::PicaTopology::TriangleStrip &&
                 backend.DrawVertexCount == 3 &&
                 backend.DrawWBuffering &&
                 backend.DrawVertexBytes == std::vector<uint8_t>({1, 2, 3, 4}) &&
@@ -425,7 +425,7 @@ int main() {
                 backend.DrawTextureCopyReferences[1].ByteCount == 16U &&
                 backend.DrawFragmentFeatures.Valid() &&
                 backend.DrawFragmentFeatures.SchemaVersion ==
-                    Oot3d::Renderer::kPicaFragmentFeatureSchemaVersion &&
+                    Sm3dl::Renderer::kPicaFragmentFeatureSchemaVersion &&
                 backend.DrawFragmentFeatures.FragmentLightingEnabled &&
                 backend.DrawFragmentFeatures.FragmentLighting.Valid() &&
                 backend.DrawFragmentFeatures.FragmentLighting
@@ -444,11 +444,11 @@ int main() {
                 packedShadowBiasLinear == 0.125F &&
                 backend.DrawAlphaTestEnabled &&
                 backend.DrawAlphaCompare ==
-                    Oot3d::Renderer::PicaCompareFunction::Greater &&
+                    Sm3dl::Renderer::PicaCompareFunction::Greater &&
                 backend.DrawAlphaReference == 0x7FU,
             "native draw plan was not translated through the neutral backend");
 
-    Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission transfer;
+    Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission transfer;
     transfer.CompletionId = 23;
     transfer.InputPhysicalAddress = 0x18000000;
     transfer.OutputPhysicalAddress = 0x18100000;
@@ -456,9 +456,9 @@ int main() {
     transfer.Transfer.OutputSize = 400U | (240U << 16U);
     transfer.Transfer.Flags = 1U << 24U;
     transfer.InputLineOffset = 80U;
-    Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDisplayTransfer(
+    Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDisplayTransfer(
                 backend, transfer, true, &error, 11, false,
-                Oot3d::Renderer::PicaPresentationMode::AlphaOverlay),
+                Sm3dl::Renderer::PicaPresentationMode::AlphaOverlay),
             error);
     Require(backend.TransferCalled && backend.Transfer.CompletionId == 23 &&
                 backend.Transfer.RenderTargetNamespace == 11 &&
@@ -467,19 +467,19 @@ int main() {
                 backend.Transfer.InputLineOffset == 80U &&
                 !backend.Transfer.MaterializeGuest &&
                 backend.Transfer.PresentationMode ==
-                    Oot3d::Renderer::PicaPresentationMode::AlphaOverlay,
+                    Sm3dl::Renderer::PicaPresentationMode::AlphaOverlay,
             "native display transfer lost its source contract");
 
     // Only the real ordered execution of a raw copy materializes guest memory;
     // an interpolated or repeated replay recreates the GPU version only.
-    Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission rawTransfer;
+    Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission rawTransfer;
     rawTransfer.CompletionId = 24;
     rawTransfer.SignalInterrupt = true;
     rawTransfer.InputPhysicalAddress = 0x18000000;
     rawTransfer.OutputPhysicalAddress = 0x18100000;
     rawTransfer.Transfer.OutputSize = 0x00000002U;
     rawTransfer.Transfer.TextureCopyBytes = 32U;
-    Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDisplayTransfer(
+    Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDisplayTransfer(
                 backend, rawTransfer, false, &error, 11, true),
             error);
     Require(backend.TransferCalled && backend.Transfer.MaterializeGuest &&
@@ -488,18 +488,18 @@ int main() {
                 backend.Transfer.OutputWidth == 2U &&
                 backend.Transfer.OutputHeight == 0U,
             "real raw copy execution did not request guest materialization");
-    Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDisplayTransfer(
+    Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDisplayTransfer(
                 backend, rawTransfer, false, &error, 11, false),
             error);
     Require(!backend.Transfer.MaterializeGuest,
             "a replayed raw copy asked to materialize guest memory again");
 
-    Oot3dNativeGame::Oot3dPicaMemoryFillSubmission fill;
+    Sm3dlNativeGame::Sm3dlPicaMemoryFillSubmission fill;
     fill.StartPhysicalAddress = 0x18200000;
     fill.EndPhysicalAddress = 0x18201000;
     fill.Value = 0x44332211;
     fill.Control = 0x101;
-    Require(Oot3dNativeGame::SubmitOot3dPicaVulkanMemoryFill(
+    Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanMemoryFill(
                 backend, fill, &error, 13),
             error);
     Require(backend.FillCalled &&
@@ -510,7 +510,7 @@ int main() {
                 backend.Fill.Control == 0x101,
             "native memory fill lost its source contract");
 
-    Require(Oot3dNativeGame::ClearOot3dPicaVulkanRenderTarget(
+    Require(Sm3dlNativeGame::ClearSm3dlPicaVulkanRenderTarget(
                 backend, 15, 0x18300000, &error),
             error);
     Require(backend.ClearCalled && backend.ClearNamespace == 15 &&
@@ -518,24 +518,24 @@ int main() {
             "native render-target clear lost its source contract");
 
     backend.Operations.clear();
-    Oot3dNativeGame::Oot3dPicaPresentationScheduler scheduler;
+    Sm3dlNativeGame::Sm3dlPicaPresentationScheduler scheduler;
     auto firstPlan = plan;
     firstPlan.SubmissionId = 31U;
     auto secondPlan = plan;
     secondPlan.SubmissionId = 32U;
-    Oot3dNativeGame::Oot3dPicaMemoryFillSubmission scheduledFill;
+    Sm3dlNativeGame::Sm3dlPicaMemoryFillSubmission scheduledFill;
     scheduledFill.BeforeDrawSubmissionId = firstPlan.SubmissionId;
     scheduledFill.StartPhysicalAddress = 0x18400000U;
     scheduledFill.EndPhysicalAddress = 0x18401000U;
     scheduledFill.Control = 1U;
-    Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission intermediateTransfer;
+    Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission intermediateTransfer;
     intermediateTransfer.CompletionId = 40U;
     intermediateTransfer.AfterDrawSubmissionId = firstPlan.SubmissionId;
     intermediateTransfer.InputPhysicalAddress = 0x18000000U;
     intermediateTransfer.OutputPhysicalAddress = 0x18500000U;
     intermediateTransfer.Transfer.InputSize = 240U | (400U << 16U);
     intermediateTransfer.Transfer.OutputSize = 400U | (240U << 16U);
-    Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission topTransfer =
+    Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission topTransfer =
         intermediateTransfer;
     topTransfer.CompletionId = 41U;
     topTransfer.AfterDrawSubmissionId = secondPlan.SubmissionId;
@@ -549,7 +549,7 @@ int main() {
     auto scheduledFrame = scheduler.FinishFrame(topTransfer);
     Require(scheduledFrame.has_value(),
             "presentation scheduler did not close a captured visual frame");
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample scheduledSample;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample scheduledSample;
     scheduledSample.TopTransfer = scheduledFrame->TopTransfer;
     scheduledSample.MemoryFills = scheduledFrame->MemoryFills;
     scheduledSample.DisplayTransfers = scheduledFrame->DisplayTransfers;
@@ -559,7 +559,7 @@ int main() {
     scheduler.BeginPresentation(100U);
     Require(scheduler.Execute(
                 backend, scheduledSample, 7U,
-                Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::
+                Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::
                     CurrentFrame,
                 true, &error),
             error);
@@ -582,14 +582,14 @@ int main() {
                 backend.CompositionDraws[0].Target.FramebufferWidth == 400U &&
                 backend.CompositionDraws[0].Target.FramebufferHeight == 240U &&
                 backend.CompositionDraws[0].Domain ==
-                    Oot3d::Renderer::PicaCompositionDomain::Scene &&
+                    Sm3dl::Renderer::PicaCompositionDomain::Scene &&
                 backend.CompositionDraws[0].Composition ==
                     backend.DrawComposition,
             "presentation scheduler lost the exact composition sequence");
     const size_t operationCount = backend.Operations.size();
     Require(!scheduler.Execute(
                 backend, scheduledSample, 7U,
-                Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::
+                Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::
                     RepeatedFrame,
                 true, &error) &&
                 backend.Operations.size() == operationCount,
@@ -599,7 +599,7 @@ int main() {
                 backend.Operations.back() == "present:41",
             "presentation scheduler did not reuse an executed snapshot");
     Require(backend.Transfer.PresentationMode ==
-                Oot3d::Renderer::PicaPresentationMode::Replace,
+                Sm3dl::Renderer::PicaPresentationMode::Replace,
             "the top screen must replace the window");
 
     auto replacementTransfer = topTransfer;
@@ -609,7 +609,7 @@ int main() {
     replacementFrame.DisplayTransfers = {replacementTransfer};
     replacementFrame.Draws[0].SubmissionId = 33U;
     replacementFrame.Draws.resize(1U);
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample replacementSample;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample replacementSample;
     replacementSample.TopTransfer = replacementFrame.TopTransfer;
     replacementSample.MemoryFills = replacementFrame.MemoryFills;
     replacementSample.DisplayTransfers = replacementFrame.DisplayTransfers;
@@ -618,7 +618,7 @@ int main() {
     scheduler.BeginPresentation(102U);
     Require(scheduler.Execute(
                 backend, replacementSample, 7U,
-                Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::
+                Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::
                     CurrentFrame,
                 false, &error),
             error);
@@ -641,10 +641,10 @@ int main() {
     // A generic title's lower screen goes over the frame as picture-in-picture.
     Require(scheduler.PresentExisting(
                 backend, replacementTransfer, 7U, &error,
-                Oot3d::Renderer::PicaPresentationMode::PictureInPicture) &&
+                Sm3dl::Renderer::PicaPresentationMode::PictureInPicture) &&
                 backend.Operations.back() == "present:42" &&
                 backend.Transfer.PresentationMode ==
-                    Oot3d::Renderer::PicaPresentationMode::PictureInPicture,
+                    Sm3dl::Renderer::PicaPresentationMode::PictureInPicture,
             "the picture-in-picture presentation lost its mode");
     // SM3DL, 2026-11-06: with visual interpolation the executed sample is a
     // guest frame behind the latest captured transfer, so its completion id
@@ -664,7 +664,7 @@ int main() {
     auto opaquePlan = plan;
     opaquePlan.SubmissionId = 61U;
     opaquePlan.Composition.Layer =
-        Oot3dNativeGame::Oot3dPicaCompositionLayer::OpaqueWorld;
+        Sm3dlNativeGame::Sm3dlPicaCompositionLayer::OpaqueWorld;
     auto transparentPlan = plan;
     transparentPlan.SubmissionId = 62U;
     auto preparedTop = topTransfer;
@@ -672,16 +672,16 @@ int main() {
     preparedTop.AfterDrawSubmissionId = transparentPlan.SubmissionId;
     const auto executePrepared =
         [&](RecordingBackend& target,
-            Oot3dNativeGame::Oot3dPicaPresentationExecutionKind kind,
+            Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind kind,
             bool present, uint64_t& preparedDraws) {
-            Oot3dNativeGame::Oot3dPicaPresentationScheduler preparing;
+            Sm3dlNativeGame::Sm3dlPicaPresentationScheduler preparing;
             preparing.Capture(opaquePlan);
             preparing.Capture(transparentPlan);
             preparing.Capture(preparedTop);
             const auto frame = preparing.FinishFrame(preparedTop);
-            Oot3dNativeGame::Oot3dPicaVisualFrameViewSample sample;
+            Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample sample;
             Require(frame.has_value() &&
-                        Oot3dNativeGame::ViewOot3dPicaVisualFrame(*frame, sample),
+                        Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(*frame, sample),
                     "preparation fixture has no visual sample");
             preparing.BeginPresentation(300U);
             Require(preparing.Execute(target, sample, 7U, kind, present, &error),
@@ -690,10 +690,10 @@ int main() {
         };
     RecordingBackend preparingBackend;
     preparingBackend.PreparedLayer =
-        Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld;
+        Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld;
     uint64_t preparedDraws = 0U;
     executePrepared(preparingBackend,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     true, preparedDraws);
     Require(preparingBackend.Operations ==
                     std::vector<std::string>{"composition:1:2", "prepare:61",
@@ -705,20 +705,20 @@ int main() {
     // preparation carries the fragment uniforms and textures.
     Require(preparingBackend.PreparedVertexUniformBytes != 0U &&
                 preparingBackend.PreparedFragmentUniformBytes ==
-                    Fast::Oot3d::kPicaPackedFragmentUniformSize &&
+                    Fast::Sm3dl::kPicaPackedFragmentUniformSize &&
                 preparingBackend.PreparedTextureCount == plan.Textures.size() &&
                 preparingBackend.PreparedAlphaTestEnabled,
             "an alpha-tested prepared draw lost its fragment state or alpha test");
     opaquePlan.FragmentShader.Uniforms.FragmentControl[1] = 0x7F60U;
     RecordingBackend opaqueBackend;
     opaqueBackend.PreparedLayer =
-        Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld;
+        Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld;
     executePrepared(opaqueBackend,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     true, preparedDraws);
     Require(preparedDraws == 1U &&
                 opaqueBackend.PreparedVertexUniformBytes != 0U &&
-                opaqueBackend.PreparedFragmentUniformBytes == Fast::Oot3d::kPicaPackedFragmentUniformSize &&
+                opaqueBackend.PreparedFragmentUniformBytes == Fast::Sm3dl::kPicaPackedFragmentUniformSize &&
                 opaqueBackend.PreparedTextureCount == plan.Textures.size() &&
                 !opaqueBackend.PreparedAlphaTestEnabled,
             "an opaque prepared draw lost source-classification fragment state");
@@ -726,14 +726,14 @@ int main() {
     // fragment state of draws without an alpha test too.
     RecordingBackend overlayBackend;
     overlayBackend.PreparedLayer =
-        Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld;
+        Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld;
     overlayBackend.PreparationNeedsFragmentState = true;
     executePrepared(overlayBackend,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     true, preparedDraws);
     Require(preparedDraws == 1U &&
                 overlayBackend.PreparedFragmentUniformBytes ==
-                    Fast::Oot3d::kPicaPackedFragmentUniformSize &&
+                    Fast::Sm3dl::kPicaPackedFragmentUniformSize &&
                 overlayBackend.PreparedTextureCount == plan.Textures.size() &&
                 !overlayBackend.PreparedAlphaTestEnabled,
             "a prepared draw lost the fragment state its backend asked for");
@@ -741,9 +741,9 @@ int main() {
             "presentation preparation or submission lost room shell publication");
     RecordingBackend nativeMemoryBackend;
     nativeMemoryBackend.PreparedLayer =
-        Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld;
+        Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld;
     executePrepared(nativeMemoryBackend,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::NativeFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::NativeFrame,
                     false, preparedDraws);
     Require(preparedDraws == 0U &&
                 std::none_of(nativeMemoryBackend.Operations.begin(),
@@ -753,12 +753,12 @@ int main() {
                              }),
             "native-memory execution prepared a draw");
 
-    Oot3dNativeGame::Oot3dPicaPresentationScheduler dependencyScheduler;
+    Sm3dlNativeGame::Sm3dlPicaPresentationScheduler dependencyScheduler;
     auto copy = topTransfer;
     copy.CompletionId = 51U;
     copy.Transfer = {0x1F2447C0U, 0x1F3E3300U, 0x3C0U, 0x4003C0U, 12U, 768000U};
     dependencyScheduler.Capture(copy);
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample dependencySample;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample dependencySample;
     Require(dependencyScheduler.ViewDependencyWork(dependencySample) &&
                 dependencySample.Draws.empty() &&
                 dependencySample.DisplayTransfers.size() == 1,
@@ -766,7 +766,7 @@ int main() {
     dependencyScheduler.BeginPresentation(1U);
     backend.Operations.clear();
     Require(dependencyScheduler.Execute(backend, dependencySample, 7U,
-                Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::DependencyFlush, false, &error), error);
+                Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::DependencyFlush, false, &error), error);
     Require(backend.Operations == std::vector<std::string>{"composition:1:0", "transfer:51"} &&
                 backend.Transfer.TextureCopyBytes == 768000U && backend.Transfer.InputWidth == 960U &&
                 backend.Transfer.InputHeight == 0U && backend.Transfer.OutputWidth == 960U &&
@@ -776,7 +776,7 @@ int main() {
             "dependency executed twice");
     // A native copy may unblock the guest in the middle of a frame. Its source
     // must still participate in interpolation, without another guest write.
-    Oot3dNativeGame::Oot3dPicaPresentationScheduler splitScheduler;
+    Sm3dlNativeGame::Sm3dlPicaPresentationScheduler splitScheduler;
     RecordingBackend splitBackend;
     splitScheduler.BeginPresentation(200U);
     splitScheduler.Capture(firstPlan);
@@ -784,7 +784,7 @@ int main() {
     splitScheduler.Capture(copy);
     Require(splitScheduler.ViewDependencyWork(dependencySample), "missing native prefix");
     Require(splitScheduler.Execute(splitBackend, dependencySample, 1U,
-                Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::DependencyFlush,
+                Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::DependencyFlush,
                 false, &error), error);
     Require(splitBackend.GuestCopyCompletions == 1U &&
                 !splitScheduler.HasPendingRawCopyCompletion(),
@@ -803,20 +803,20 @@ int main() {
                 completeFrame->Draws.front().SubmissionId == firstPlan.SubmissionId &&
                 completeFrame->Draws.back().SubmissionId == secondPlan.SubmissionId,
             "dependency execution consumed the interpolation source");
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample nativeRemainder;
-    Require(Oot3dNativeGame::ViewOot3dPicaVisualFrame(
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample nativeRemainder;
+    Require(Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
                 *completeFrame, nativeRemainder, true) &&
                 nativeRemainder.Draws.size() == 1U &&
                 nativeRemainder.Draws.front().BasePlan->SubmissionId == secondPlan.SubmissionId,
             "native continuation would redraw an already executed prefix");
     Require(splitScheduler.Execute(splitBackend, nativeRemainder, 1U,
-                Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::NativeFrame,
+                Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::NativeFrame,
                 false, &error), error);
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample fullSample;
-    Require(Oot3dNativeGame::ViewOot3dPicaVisualFrame(*completeFrame, fullSample),
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample fullSample;
+    Require(Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(*completeFrame, fullSample),
             "complete visual sample missing");
     Require(splitScheduler.Execute(splitBackend, fullSample, 2U,
-                Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::InterpolatedFrame,
+                Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::InterpolatedFrame,
                 true, &error), error);
     Require(splitBackend.GuestCopyCompletions == 1U &&
                 splitScheduler.Stats().DuplicateDrawAttempts == 0U,
@@ -827,7 +827,7 @@ int main() {
         // copy before the host closed the selected frame. Closing it splits the
         // next frame off together with the copy, and neither part may execute
         // the flushed prefix again (the Sheik revelation under Original30).
-        Oot3dNativeGame::Oot3dPicaPresentationScheduler aheadScheduler;
+        Sm3dlNativeGame::Sm3dlPicaPresentationScheduler aheadScheduler;
         RecordingBackend aheadBackend;
         aheadScheduler.BeginPresentation(300U);
         auto selectedWorld = firstPlan;
@@ -855,7 +855,7 @@ int main() {
                     dependencySample.Draws.size() == 2U,
                 "the copy's dependency did not cover both frames' draws");
         Require(aheadScheduler.Execute(aheadBackend, dependencySample, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::DependencyFlush,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::DependencyFlush,
                     false, &error), error);
         aheadScheduler.Capture(nextEffect);
         aheadScheduler.Capture(nextTop);
@@ -864,28 +864,28 @@ int main() {
         Require(frames.size() == 1U && frames[0].Draws.size() == 1U &&
                     frames[0].Draws[0].SubmissionId == selectedWorld.SubmissionId,
                 "the selected frame did not keep only its own draw");
-        Oot3dNativeGame::Oot3dPicaVisualFrameViewSample remainder;
-        (void)Oot3dNativeGame::ViewOot3dPicaVisualFrame(frames[0], remainder, true);
+        Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample remainder;
+        (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(frames[0], remainder, true);
         Require(remainder.Draws.empty() && remainder.DisplayTransfers.empty(),
                 "the selected frame would redraw work its next frame's copy flushed");
         Require(aheadScheduler.Execute(aheadBackend, remainder, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::NativeFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::NativeFrame,
                     false, &error), error);
-        Oot3dNativeGame::Oot3dPicaVisualFrameViewSample whole;
-        Require(Oot3dNativeGame::ViewOot3dPicaVisualFrame(frames[0], whole) &&
+        Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample whole;
+        Require(Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(frames[0], whole) &&
                     whole.Draws.size() == 1U && whole.DisplayTransfers.size() == 1U,
                 "the presented frame lost its flushed work");
         frames = aheadScheduler.FinishFrames(nextTop, outputs);
         Require(frames.size() == 1U && frames[0].Draws.size() == 2U,
                 "the next frame did not keep the work split off with its copy");
-        (void)Oot3dNativeGame::ViewOot3dPicaVisualFrame(frames[0], remainder, true);
+        (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(frames[0], remainder, true);
         Require(remainder.Draws.size() == 1U &&
                     remainder.Draws[0].BasePlan->SubmissionId == nextEffect.SubmissionId &&
                     remainder.DisplayTransfers.size() == 1U &&
                     remainder.DisplayTransfers[0].CompletionId == nextTop.CompletionId,
                 "the next frame would redraw its flushed prefix or lose its suffix");
         Require(aheadScheduler.Execute(aheadBackend, remainder, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::NativeFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::NativeFrame,
                     false, &error), error);
         Require(aheadScheduler.Stats().DuplicateDrawAttempts == 0U &&
                     aheadBackend.GuestCopyCompletions == 1U,
@@ -894,7 +894,7 @@ int main() {
     {
         // Out-of-order draws, non-adjacent duplicates, cross-Execute duplicates,
         // and clean rollback when a duplicate sample is rejected.
-        Oot3dNativeGame::Oot3dPicaPresentationScheduler dupScheduler;
+        Sm3dlNativeGame::Sm3dlPicaPresentationScheduler dupScheduler;
         RecordingBackend dupBackend;
         dupScheduler.BeginPresentation(400U);
         auto p10 = firstPlan; p10.SubmissionId = 10U;
@@ -903,10 +903,10 @@ int main() {
         auto p15 = firstPlan; p15.SubmissionId = 15U;
         auto p25 = firstPlan; p25.SubmissionId = 25U;
 
-        auto makeSample = [](std::initializer_list<const Oot3dNativeGame::Oot3dPicaVulkanDrawPlan*> plans) {
-            Oot3dNativeGame::Oot3dPicaVisualFrameViewSample s;
+        auto makeSample = [](std::initializer_list<const Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan*> plans) {
+            Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample s;
             for (const auto* p : plans) {
-                Oot3dNativeGame::Oot3dPicaVisualDrawView dv;
+                Sm3dlNativeGame::Sm3dlPicaVisualDrawView dv;
                 dv.BasePlan = p;
                 s.Draws.push_back(dv);
             }
@@ -917,7 +917,7 @@ int main() {
         const auto badWithin = makeSample({&p30, &p10, &p20, &p30});
         Require(!dupScheduler.Execute(
                     dupBackend, badWithin, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     false, &error) &&
                     dupScheduler.Stats().DuplicateDrawAttempts == 1U,
                 "non-adjacent duplicate draw inside one sample was not rejected");
@@ -926,7 +926,7 @@ int main() {
         const auto validOutOrder = makeSample({&p30, &p10});
         Require(dupScheduler.Execute(
                     dupBackend, validOutOrder, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     false, &error),
                 error);
 
@@ -934,7 +934,7 @@ int main() {
         const auto validInterleaved = makeSample({&p15, &p25});
         Require(dupScheduler.Execute(
                     dupBackend, validInterleaved, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     false, &error),
                 error);
 
@@ -942,7 +942,7 @@ int main() {
         const auto badCross = makeSample({&p20, &p15});
         Require(!dupScheduler.Execute(
                     dupBackend, badCross, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     false, &error) &&
                     dupScheduler.Stats().DuplicateDrawAttempts == 2U,
                 "cross-Execute duplicate draw was not rejected");
@@ -952,30 +952,30 @@ int main() {
         const auto just20 = makeSample({&p20});
         Require(dupScheduler.Execute(
                     dupBackend, just20, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     false, &error),
                 error);
         const auto allFive = makeSample({&p10, &p15, &p20, &p25, &p30});
         Require(dupScheduler.Execute(
                     dupBackend, allFive, 2U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     false, &error),
                 error);
         dupScheduler.BeginPresentation(401U);
         Require(dupScheduler.Execute(
                     dupBackend, allFive, 1U,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     false, &error),
                 error);
     }
     // Zero-copy packed vertex uniforms (FlipViewport match vs fallback) and
     // LightingRevision-cached fragment packing must emit identical bytes.
     {
-        struct CaptureBytesBackend final : Oot3d::Renderer::PicaRenderBackend {
+        struct CaptureBytesBackend final : Sm3dl::Renderer::PicaRenderBackend {
             std::vector<uint8_t> Vertex;
             std::vector<uint8_t> Fragment;
             const uint8_t* VertexPtr = nullptr;
-            bool SubmitPicaDraw(const Oot3d::Renderer::PicaDrawView& draw,
+            bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw,
                                 std::string*) override {
                 VertexPtr = draw.VertexUniformBytes.data();
                 Vertex.assign(draw.VertexUniformBytes.begin(),
@@ -987,10 +987,10 @@ int main() {
             bool ClearPicaRenderTarget(uint64_t, uint32_t,
                                        std::string*) override { return true; }
             bool SubmitPicaMemoryFill(
-                const Oot3d::Renderer::PicaMemoryFillView&,
+                const Sm3dl::Renderer::PicaMemoryFillView&,
                 std::string*) override { return true; }
             bool SubmitPicaDisplayTransfer(
-                const Oot3d::Renderer::PicaDisplayTransferView&,
+                const Sm3dl::Renderer::PicaDisplayTransferView&,
                 std::string*) override { return true; }
         } cap;
 
@@ -1003,7 +1003,7 @@ int main() {
         planA.FragmentShader.Uniforms.Lighting.Diffuse[1] = {0.2F, 0.4F, 0.6F, 0.8F};
         planA.FragmentShader.Uniforms.Lighting.GlobalAmbient = {0.1F, 0.2F, 0.3F, 1.0F};
         planA.FragmentShader.Uniforms.LightingRevision = 0U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, planA, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, planA, &error), error);
         const auto refVertex = cap.Vertex;
         const auto refFragA = cap.Fragment;
         Require(cap.VertexPtr != reinterpret_cast<const uint8_t*>(&planA.VertexShader.Uniforms),
@@ -1013,7 +1013,7 @@ int main() {
         planA.VertexShader.Uniforms.FlipViewport = 1;
         planA.VertexShader.Uniforms.PaddingZero = 0U;
         planA.FragmentShader.Uniforms.LightingRevision = 9001U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, planA, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, planA, &error), error);
         Require(cap.VertexPtr == reinterpret_cast<const uint8_t*>(&planA.VertexShader.Uniforms),
                 "matching FlipViewport did not use zero-copy vertex span");
         Require(cap.Vertex == refVertex && cap.Fragment == refFragA,
@@ -1021,12 +1021,12 @@ int main() {
 
         // Mismatched Flipped falls back cleanly to scratch and updates FlipViewport word.
         planA.State.Framebuffer.Flipped = false;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, planA, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, planA, &error), error);
         Require(cap.VertexPtr != reinterpret_cast<const uint8_t*>(&planA.VertexShader.Uniforms),
                 "mismatched Flipped unexpectedly used zero-copy vertex span");
         int32_t packedFlip = -1;
         std::memcpy(&packedFlip,
-                    cap.Vertex.data() + Fast::Oot3d::kPicaPackedVertexFlipViewportOffset,
+                    cap.Vertex.data() + Fast::Sm3dl::kPicaPackedVertexFlipViewportOffset,
                     sizeof(packedFlip));
         Require(packedFlip == 0, "fallback packed vertex flip word was not updated to 0");
 
@@ -1034,16 +1034,16 @@ int main() {
         auto planB = planA;
         planB.FragmentShader.Uniforms.Lighting.Diffuse[1] = {0.9F, 0.8F, 0.7F, 0.6F};
         planB.FragmentShader.Uniforms.LightingRevision = 9002U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, planB, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, planB, &error), error);
         const auto fragB = cap.Fragment;
         Require(fragB != refFragA, "distinct LightingRevision failed to update fragment lighting bytes");
         auto planC = planB;
         planC.FragmentShader.Uniforms.Lighting.GlobalAmbient = {0.5F, 0.5F, 0.5F, 1.0F};
         planC.FragmentShader.Uniforms.LightingRevision = 0U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, planC, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, planC, &error), error);
         Require(cap.Fragment != fragB, "LightingRevision=0 failed to overwrite cached lighting bytes");
         // Returning to rev 9002 after rev 0 must reload planB's lighting bytes!
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, planB, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, planB, &error), error);
         Require(cap.Fragment == fragB, "returning to rev 9002 after rev 0 produced stale lighting bytes");
 
         // ProgramRevision-cached fragment packing: hit, FragmentControl update on hit,
@@ -1053,19 +1053,19 @@ int main() {
         progA.FragmentShader.Uniforms.LightingProgram.Control = {1U, 2U, 3U, 4U};
         progA.FragmentShader.Uniforms.FragmentControl = {0x10U, 0x20U, 0x30U, 0x40U};
         progA.FragmentShader.Uniforms.ProgramRevision = 0U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progA, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progA, &error), error);
         const auto refProgA = cap.Fragment;
 
         progA.FragmentShader.Uniforms.ProgramRevision = 7001U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progA, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progA, &error), error);
         Require(cap.Fragment == refProgA, "ProgramRevision initial load differed from reference");
         // Hit with same ProgramRevision and changed FragmentControl must update FragmentControl bytes.
         auto progACtrl = progA;
         progACtrl.FragmentShader.Uniforms.FragmentControl = {0xAAU, 0xBBU, 0xCCU, 0xDDU};
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progACtrl, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progACtrl, &error), error);
         const auto hitProgACtrl = cap.Fragment;
         progACtrl.FragmentShader.Uniforms.ProgramRevision = 0U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progACtrl, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progACtrl, &error), error);
         Require(hitProgACtrl == cap.Fragment,
                 "ProgramRevision hit failed to update FragmentControl bytes");
 
@@ -1073,37 +1073,37 @@ int main() {
         progB.FragmentShader.Uniforms.TevProgram.Stages[0] = {0x55555555U, 0x66666666U, 0x77777777U, 0x88888888U};
         progB.FragmentShader.Uniforms.LightingProgram.Control = {5U, 6U, 7U, 8U};
         progB.FragmentShader.Uniforms.ProgramRevision = 7002U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progB, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progB, &error), error);
         const auto fragProgB = cap.Fragment;
         Require(fragProgB != refProgA, "distinct ProgramRevision failed to update program bytes");
         auto progC = progB;
         progC.FragmentShader.Uniforms.TevProgram.Stages[1] = {0x99999999U, 0U, 0U, 0U};
         progC.FragmentShader.Uniforms.ProgramRevision = 0U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progC, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progC, &error), error);
         Require(cap.Fragment != fragProgB, "ProgramRevision=0 failed to overwrite cached program bytes");
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progB, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progB, &error), error);
         Require(cap.Fragment == fragProgB, "returning to rev 7002 after rev 0 produced stale program bytes");
 
         // Same-slot eviction (slot 0: 7000 -> 0 -> 7000 -> 7004 -> 7000) and
         // interleaved reuse across slots (7001 <-> 7002).
         auto progSlot0A = progA;
         progSlot0A.FragmentShader.Uniforms.ProgramRevision = 7000U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
         Require(cap.Fragment == refProgA, "slot 0 rev 7000 differed from reference");
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progC, &error), error);
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progC, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
         Require(cap.Fragment == refProgA, "returning to slot 0 rev 7000 after rev 0 was stale");
         auto progSlot0B = progB;
         progSlot0B.FragmentShader.Uniforms.ProgramRevision = 7004U;
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progSlot0B, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0B, &error), error);
         Require(cap.Fragment == fragProgB, "same-slot eviction rev 7004 differed from reference");
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
         Require(cap.Fragment == refProgA, "reloading rev 7000 after rev 7004 eviction was stale");
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progA, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progA, &error), error);
         Require(cap.Fragment == refProgA, "interleaved slot 1 rev 7001 differed");
-        Require(Oot3dNativeGame::SubmitOot3dPicaVulkanDrawPlan(cap, progB, &error), error);
+        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progB, &error), error);
         Require(cap.Fragment == fragProgB, "interleaved slot 2 rev 7002 differed");
     }
-    std::cout << "oot3d_native_pica_vulkan_bridge_tests: ok\n";
+    std::cout << "sm3dl_native_pica_vulkan_bridge_tests: ok\n";
     return 0;
 }

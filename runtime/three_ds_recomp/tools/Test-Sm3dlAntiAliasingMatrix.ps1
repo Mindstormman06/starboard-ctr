@@ -12,25 +12,25 @@ $ErrorActionPreference = "Stop"
 
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$harness = Join-Path $rendererRoot "tools\Invoke-Oot3dRendererDev.ps1"
+$harness = Join-Path $rendererRoot "tools\Invoke-Sm3dlndererDev.ps1"
 $buildScript = Join-Path $rendererRoot `
-    "..\..\tools\oot3d\build_fast_dev.ps1"
+    "..\..\tools\sm3dl\build_fast_dev.ps1"
 $buildDirectory = Join-Path $rendererRoot ".renderer-dev\build"
 $foundationTests = Join-Path $buildDirectory `
-    "three_ds_recomp_runtime\tests\oot3d_graphics_foundation_tests.exe"
+    "three_ds_recomp_runtime\tests\sm3dl_graphics_foundation_tests.exe"
 $diagnosticsPath = Join-Path $rendererRoot `
     ".renderer-dev\artifacts\vulkan-diagnostics.json"
 
 $environmentNames = @(
-    "OOT3D_GRAPHICS_FXAA",
-    "OOT3D_GRAPHICS_SMAA",
-    "OOT3D_GRAPHICS_MSAA",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_GRAPHICS_NIS",
-    "OOT3D_GRAPHICS_FSR",
-    "OOT3D_GRAPHICS_DLSS",
-    "OOT3D_GRAPHICS_PICA_DYNAMIC_RENDERING",
-    "OOT3D_VULKAN_VALIDATION"
+    "SM3DL_GRAPHICS_FXAA",
+    "SM3DL_GRAPHICS_SMAA",
+    "SM3DL_GRAPHICS_MSAA",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_GRAPHICS_NIS",
+    "SM3DL_GRAPHICS_FSR",
+    "SM3DL_GRAPHICS_DLSS",
+    "SM3DL_GRAPHICS_PICA_DYNAMIC_RENDERING",
+    "SM3DL_VULKAN_VALIDATION"
 )
 $previousEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -47,18 +47,18 @@ function Invoke-AntiAliasingCase {
     foreach ($name in $environmentNames) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
-    $env:OOT3D_VULKAN_VALIDATION = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
     switch ($Mode) {
-        "FXAA" { $env:OOT3D_GRAPHICS_FXAA = "1" }
-        "SMAA" { $env:OOT3D_GRAPHICS_SMAA = "1" }
-        "MSAA2" { $env:OOT3D_GRAPHICS_MSAA = "2" }
-        "MSAA4" { $env:OOT3D_GRAPHICS_MSAA = "4" }
-        "MSAA8" { $env:OOT3D_GRAPHICS_MSAA = "8" }
+        "FXAA" { $env:SM3DL_GRAPHICS_FXAA = "1" }
+        "SMAA" { $env:SM3DL_GRAPHICS_SMAA = "1" }
+        "MSAA2" { $env:SM3DL_GRAPHICS_MSAA = "2" }
+        "MSAA4" { $env:SM3DL_GRAPHICS_MSAA = "4" }
+        "MSAA8" { $env:SM3DL_GRAPHICS_MSAA = "8" }
         "MSAA4VulkanFallback" {
-            $env:OOT3D_GRAPHICS_MSAA = "4"
-            $env:OOT3D_GRAPHICS_PICA_DYNAMIC_RENDERING = "0"
+            $env:SM3DL_GRAPHICS_MSAA = "4"
+            $env:SM3DL_GRAPHICS_PICA_DYNAMIC_RENDERING = "0"
         }
-        "TAA" { $env:OOT3D_GRAPHICS_TAA = "1" }
+        "TAA" { $env:SM3DL_GRAPHICS_TAA = "1" }
     }
     & $harness -SkipBuild -Frames $Frames -MaxSeconds $MaxSeconds |
         Out-Host
@@ -189,18 +189,18 @@ function Invoke-AntiAliasingCase {
 
 try {
     if (-not $SkipBuild) {
-        & $buildScript -Target oot3d_graphics_foundation_tests `
+        & $buildScript -Target sm3dl_graphics_foundation_tests `
             -BuildDirectory $buildDirectory -Parallel 2 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to build AA policy tests"
         }
         & $foundationTests `
-            "--gtest_filter=Oot3dAntiAliasingFramePolicy.*:Oot3dPicaAlphaCoveragePolicy.*:Oot3dDisplayEffectPlan.*" |
+            "--gtest_filter=Sm3dlAntiAliasingFramePolicy.*:Sm3dlPicaAlphaCoveragePolicy.*:Sm3dlDisplayEffectPlan.*" |
             Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "AA policy tests failed"
         }
-        & $buildScript -Target oot3d_native_game `
+        & $buildScript -Target sm3dl_native_game `
             -BuildDirectory $buildDirectory -Parallel 2 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to build the native game"

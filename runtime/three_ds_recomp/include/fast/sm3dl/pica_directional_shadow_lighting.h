@@ -1,16 +1,16 @@
 #pragma once
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/pica_directional_shadow_semantics.h"
-#include "fast/oot3d/pica_scene_semantics.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/pica_directional_shadow_semantics.h"
+#include "fast/sm3dl/pica_scene_semantics.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
 
 #include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr uint32_t kPicaDirectionalShadowTextureBinding = 10U;
 inline constexpr uint32_t kPicaDirectionalShadowSamplerBinding = 11U;
@@ -133,7 +133,7 @@ struct PicaDirectionalShadowLightingInstrumentation {
 [[nodiscard]] PicaDirectionalShadowLightingInstrumentation
 BuildPicaDirectionalShadowLightingInstrumentation(
     uint64_t originalFragmentKey, bool enabled,
-    const ::Oot3d::Renderer::PicaShaderHookLayout& hooks);
+    const ::Sm3dl::Renderer::PicaShaderHookLayout& hooks);
 
 [[nodiscard]] PicaDirectionalShadowReceiverUniforms PackPicaDirectionalShadowReceiverUniforms(
     const DirectionalShadowMatrix& viewToWorld, const PicaDirectionalShadowHistoryState& history) noexcept;
@@ -149,4 +149,4 @@ BuildPicaSurfaceShadowReceiverBinding(
     std::span<const PicaSurfaceShadowLight> lights,
     const PicaDirectionalShadowHistoryState& history) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

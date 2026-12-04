@@ -93,7 +93,7 @@
     "source": "independent"
   },
   "sceneId": 5,
-  "schema": "triaevum.scene-environment",
+  "schema": "sm3dl.scene-environment",
   "shadowCasterFaces": "interiorShells",
   "version": 5
 }

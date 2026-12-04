@@ -36,7 +36,7 @@
 #include <span>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Optional row tracking (the in-between sampler's 2D layer rule): for every
 // register component, the float uniform rows its value was computed from.
@@ -70,7 +70,7 @@ struct PicaVertexProgramCpuInput {
     // evaluation.
     PicaVertexProgramCpuTaint* Taint = nullptr;
     // Optional exact mutation identities (for example
-    // Oot3dPicaSharedArray::MutationIdentity()). When non-zero, a decoded
+    // Sm3dlPicaSharedArray::MutationIdentity()). When non-zero, a decoded
     // cache slot with the same identities and word counts skips memcmp.
     uint64_t ProgramIdentity = 0;
     uint64_t SwizzleIdentity = 0;
@@ -1264,4 +1264,4 @@ inline bool EvaluateWithTaint(const PicaVertexProgramCpuInput& input, const Deco
     return result;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

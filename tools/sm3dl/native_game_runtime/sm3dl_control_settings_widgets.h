@@ -5,7 +5,7 @@
 #include <cstring>
 #include <string>
 
-namespace Oot3dNativeGame::ControlWidgets {
+namespace Sm3dlNativeGame::ControlWidgets {
 
 // Labels above full-width fields avoid a label/slider overflow at narrow widths.
 inline std::string Field(const char* label) {
@@ -51,4 +51,4 @@ inline bool Contains(const std::string& value, const char* filter) {
     return haystack.find(needle) != std::string::npos;
 }
 
-} // namespace Oot3dNativeGame::ControlWidgets
+} // namespace Sm3dlNativeGame::ControlWidgets

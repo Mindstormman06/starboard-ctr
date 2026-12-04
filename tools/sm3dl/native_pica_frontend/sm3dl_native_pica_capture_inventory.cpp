@@ -1,10 +1,10 @@
-#include "oot3d_native_pica_azahar_capture.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_program_descriptor.h"
-#include "oot3d_native_pica_shader_gen.h"
+#include "sm3dl_native_pica_azahar_capture.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_program_descriptor.h"
+#include "sm3dl_native_pica_shader_gen.h"
 #include "fast/renderer3ds/pica_nri_shader_contract.h"
-#include "fast/oot3d/pica_pipeline_manifest.h"
-#include "oot3d_native_pica_vulkan_bridge.h"
+#include "fast/sm3dl/pica_pipeline_manifest.h"
+#include "sm3dl_native_pica_vulkan_bridge.h"
 
 #include <filesystem>
 #include <fstream>
@@ -17,24 +17,24 @@
 
 namespace {
 using Json = nlohmann::json;
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
-class PipelineRecorder final : public Oot3d::Renderer::PicaRenderBackend {
+class PipelineRecorder final : public Sm3dl::Renderer::PicaRenderBackend {
   public:
-    Fast::Oot3d::PicaGraphicsPipelineInventory Inventory;
-    bool SubmitPicaDraw(const Oot3d::Renderer::PicaDrawView& draw, std::string* error) override {
-        auto entry = Fast::Oot3d::DescribePicaGraphicsPipelineDraw(draw);
-        entry.VertexSource = Fast::Oot3d::IdentifyPicaAotShaderSource(draw.VertexShaderSource);
-        entry.FragmentSource = Fast::Oot3d::IdentifyPicaAotShaderSource(draw.FragmentShaderSource);
+    Fast::Sm3dl::PicaGraphicsPipelineInventory Inventory;
+    bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw, std::string* error) override {
+        auto entry = Fast::Sm3dl::DescribePicaGraphicsPipelineDraw(draw);
+        entry.VertexSource = Fast::Sm3dl::IdentifyPicaAotShaderSource(draw.VertexShaderSource);
+        entry.FragmentSource = Fast::Sm3dl::IdentifyPicaAotShaderSource(draw.FragmentShaderSource);
         const auto nri = Fast::Renderer3ds::BuildPicaNriFragmentShaderVariant(draw.FragmentShaderSource);
         if (!nri.Applied) { if (error) *error = nri.Error; return false; }
-        entry.NriFragmentSource = Fast::Oot3d::IdentifyPicaAotShaderSource(nri.Source);
+        entry.NriFragmentSource = Fast::Sm3dl::IdentifyPicaAotShaderSource(nri.Source);
         entry.NriFragmentAvailable = true;
         Inventory.Observe(std::move(entry), draw.CanonicalPipelineId, 0);
         return true;
     }
-    bool SubmitPicaDisplayTransfer(const Oot3d::Renderer::PicaDisplayTransferView&, std::string*) override { return false; }
-    bool SubmitPicaMemoryFill(const Oot3d::Renderer::PicaMemoryFillView&, std::string*) override { return false; }
+    bool SubmitPicaDisplayTransfer(const Sm3dl::Renderer::PicaDisplayTransferView&, std::string*) override { return false; }
+    bool SubmitPicaMemoryFill(const Sm3dl::Renderer::PicaMemoryFillView&, std::string*) override { return false; }
     bool ClearPicaRenderTarget(uint64_t, uint32_t, std::string*) override { return false; }
 };
 
@@ -52,9 +52,9 @@ ProgramKey Key(const Json& payload) {
 
 struct Collector {
     PipelineRecorder PipelineOutput;
-    Oot3dPicaVulkanShaderSourceCache PipelineShaderCache;
+    Sm3dlPicaVulkanShaderSourceCache PipelineShaderCache;
     std::set<std::string> PreparedRecipes;
-    std::map<ProgramKey, Oot3dPicaShaderState> Programs;
+    std::map<ProgramKey, Sm3dlPicaShaderState> Programs;
     std::map<std::pair<std::string, std::string>, Json> Shaders;
     std::map<uint64_t, std::string> VertexSources;
     std::map<std::pair<uint64_t, bool>, std::pair<std::string, std::string>> FragmentSources;
@@ -70,8 +70,8 @@ struct Collector {
             if (line.size() > 16U * 1024U * 1024U) throw std::runtime_error("oversized capture record");
             const auto event = Json::parse(line);
             if (event.value("event", "") != "shader_seed_program") continue;
-            Oot3dPicaShaderState shader;
-            if (!DecodeOot3dAzaharShaderSeedProgram(event, shader, &error)) throw std::runtime_error(error);
+            Sm3dlPicaShaderState shader;
+            if (!DecodeSm3dlAzaharShaderSeedProgram(event, shader, &error)) throw std::runtime_error(error);
             const auto [it, added] = Programs.emplace(Key(event), shader);
             if (!added && (it->second.Program.Values() != shader.Program.Values() ||
                            it->second.Swizzles.Values() != shader.Swizzles.Values()))
@@ -80,10 +80,10 @@ struct Collector {
     }
 
     std::string Add(const std::string& stage, const std::string& source) {
-        const auto id = Oot3d::Renderer::IdentifyPicaShaderSource(source);
-        const auto name = FormatOot3dPicaCanonicalId(id.Id);
+        const auto id = Sm3dl::Renderer::IdentifyPicaShaderSource(source);
+        const auto name = FormatSm3dlPicaCanonicalId(id.Id);
         const Json entry = {{"stage", stage}, {"source_id", name},
-            {"secondary_hash", FormatOot3dPicaCanonicalId(id.SecondaryHash)},
+            {"secondary_hash", FormatSm3dlPicaCanonicalId(id.SecondaryHash)},
             {"source_size", id.Size}, {"source", source}};
         const auto [it, inserted] = Shaders.emplace(std::pair{stage, name}, entry);
         if (!inserted && it->second != entry) throw std::runtime_error("source identity collision");
@@ -93,7 +93,7 @@ struct Collector {
     void Frame(const std::filesystem::path& path, const std::string& scenario) {
         std::ifstream input(path, std::ios::binary);
         if (!input) throw std::runtime_error("missing corpus frame " + path.string());
-        Oot3dPicaDrawPacket lutPacket;
+        Sm3dlPicaDrawPacket lutPacket;
         bool begun = false, ended = false, lutsAvailable = false;
         uint64_t draws = 0, complete = 0, missing = 0, failures = 0;
         Json errors = Json::array();
@@ -114,19 +114,19 @@ struct Collector {
                 continue;
             }
             if (type == "shader_seed_luts") {
-                if (!DecodeOot3dAzaharShaderSeedLuts(event, lutPacket, &error))
+                if (!DecodeSm3dlAzaharShaderSeedLuts(event, lutPacket, &error))
                     throw std::runtime_error(error);
                 lutsAvailable = true; continue;
             }
             if (type != "draw_begin") continue;
             ++draws;
-            Oot3dPicaDrawPacket packet;
-            Oot3dAzaharPicaDrawMetadata metadata;
+            Sm3dlPicaDrawPacket packet;
+            Sm3dlAzaharPicaDrawMetadata metadata;
             const auto fail = [&](const std::string& message) {
                 ++failures;
                 if (errors.size() < 32) errors.push_back({{"draw", metadata.DrawIndex}, {"error", message}});
             };
-            if (!DecodeOot3dAzaharPicaDraw(event, packet, metadata, &error)) { fail(error); continue; }
+            if (!DecodeSm3dlAzaharPicaDraw(event, packet, metadata, &error)) { fail(error); continue; }
             const bool seeded = event.value("shader_seed_resources", false);
             if (seeded) ++SeededDraws;
             if (seeded && !lutsAvailable) { fail("missing referenced LUT snapshot"); continue; }
@@ -146,15 +146,15 @@ struct Collector {
                 packet.VertexShader.ProgramWordCount = vertex->second.ProgramWordCount;
                 packet.VertexShader.SwizzleWordCount = vertex->second.SwizzleWordCount;
             }
-            Oot3dPicaDecodedDrawState state;
-            if (!DecodeOot3dPicaDrawState(packet, state, &error)) { fail(error); continue; }
-            const auto fragmentKey = std::pair{ComputeOot3dPicaFragmentShaderStateKey(packet, state), seeded};
+            Sm3dlPicaDecodedDrawState state;
+            if (!DecodeSm3dlPicaDrawState(packet, state, &error)) { fail(error); continue; }
+            const auto fragmentKey = std::pair{ComputeSm3dlPicaFragmentShaderStateKey(packet, state), seeded};
             auto fragment = FragmentSources.find(fragmentKey);
             if (fragment == FragmentSources.end()) {
-                Oot3dPicaGeneratedFragmentShader shader;
-                const auto purpose = seeded ? Oot3dPicaShaderBuildPurpose::RuntimeDraw
-                                            : Oot3dPicaShaderBuildPurpose::OfflineSource;
-                if (!GenerateOot3dPicaFragmentShader(packet, state, shader, &error, purpose)) {
+                Sm3dlPicaGeneratedFragmentShader shader;
+                const auto purpose = seeded ? Sm3dlPicaShaderBuildPurpose::RuntimeDraw
+                                            : Sm3dlPicaShaderBuildPurpose::OfflineSource;
+                if (!GenerateSm3dlPicaFragmentShader(packet, state, shader, &error, purpose)) {
                     fail(error); continue;
                 }
                 const auto nri = Fast::Renderer3ds::BuildPicaNriFragmentShaderVariant(shader.Source);
@@ -164,22 +164,22 @@ struct Collector {
             }
             if (!hasVertex) continue;
             if (metadata.GeometryShaderEnabled) { fail("native geometry shader seed lowering unavailable"); continue; }
-            const auto vertexKey = ComputeOot3dPicaVertexShaderStateKey(packet);
+            const auto vertexKey = ComputeSm3dlPicaVertexShaderStateKey(packet);
             auto vertexSource = VertexSources.find(vertexKey);
             if (vertexSource == VertexSources.end()) {
-                Oot3dPicaGeneratedVertexShader shader;
-                if (!GenerateOot3dPicaVertexShader(packet, state, shader, &error)) { fail(error); continue; }
+                Sm3dlPicaGeneratedVertexShader shader;
+                if (!GenerateSm3dlPicaVertexShader(packet, state, shader, &error)) { fail(error); continue; }
                 vertexSource = VertexSources.emplace(vertexKey, Add("vertex", shader.Source)).first;
             }
-            const auto identity = BuildOot3dPicaCanonicalDrawIdentity(packet, state);
-            const std::string recipeId = FormatOot3dPicaCanonicalId(identity.PipelineId);
+            const auto identity = BuildSm3dlPicaCanonicalDrawIdentity(packet, state);
+            const std::string recipeId = FormatSm3dlPicaCanonicalId(identity.PipelineId);
             if (seeded && PipelineOutput.Inventory.Enabled() && !PreparedRecipes.contains(recipeId)) {
-                Oot3dPicaDrawSubmission submission;
+                Sm3dlPicaDrawSubmission submission;
                 submission.Packet = packet;
                 submission.State = state;
-                Oot3dPicaVulkanDrawPlan plan;
-                if (!BuildOot3dPicaVulkanPipelinePlan(submission, plan, &error, &PipelineShaderCache) ||
-                    !SubmitOot3dPicaVulkanDrawPlan(PipelineOutput, plan, &error)) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                if (!BuildSm3dlPicaVulkanPipelinePlan(submission, plan, &error, &PipelineShaderCache) ||
+                    !SubmitSm3dlPicaVulkanDrawPlan(PipelineOutput, plan, &error)) {
                     fail("pipeline metadata: " + error);
                     continue;
                 }
@@ -187,7 +187,7 @@ struct Collector {
             }
             const auto [it, added] = Recipes.try_emplace(recipeId, Json{
                 {"native_pipeline_id", recipeId},
-                {"native_raster_state_id", FormatOot3dPicaCanonicalId(identity.RasterStateId)},
+                {"native_raster_state_id", FormatSm3dlPicaCanonicalId(identity.RasterStateId)},
                 {"vertex_source_id", vertexSource->second},
                 {"fragment_source_id", fragment->second.first},
                 {"nri_fragment_source_id", fragment->second.second},
@@ -236,9 +236,9 @@ int main(int argc, char** argv) {
             else throw std::runtime_error("unknown option " + arg);
         }
         if (manifest.empty() || output.empty())
-            throw std::runtime_error("usage: oot3d_native_pica_capture_inventory --manifest corpus.json --output inventory.json");
+            throw std::runtime_error("usage: sm3dl_native_pica_capture_inventory --manifest corpus.json --output inventory.json");
         const auto corpus = ReadJson(manifest);
-        if (corpus.value("format", "") != "oot3d_pica_capture_corpus_v1")
+        if (corpus.value("format", "") != "sm3dl_pica_capture_corpus_v1")
             throw std::runtime_error("unsupported capture corpus manifest");
         if (std::filesystem::weakly_canonical(manifest) == std::filesystem::weakly_canonical(output))
             throw std::runtime_error("output overlaps manifest");
@@ -273,8 +273,8 @@ int main(int argc, char** argv) {
             {"failures", collector.Failures}, {"observed_native_pipeline_recipes", recipes.size()},
             {"device_pipeline_prewarm", false}, {"game_coverage_proven", false},
             {"complete_import", collector.Draws > 0 && collector.CompleteDraws == collector.Draws}};
-        const Json inventory = {{"format", "oot3d_pica_effective_shader_inventory_v1"},
-            {"descriptor_schema_version", kOot3dPicaProgramDescriptorSchemaVersion},
+        const Json inventory = {{"format", "sm3dl_pica_effective_shader_inventory_v1"},
+            {"descriptor_schema_version", kSm3dlPicaProgramDescriptorSchemaVersion},
             {"shader_count", shaders.size()}, {"shaders", shaders},
             {"capture_import", report}, {"native_pipeline_recipes", recipes}};
         if (!output.parent_path().empty()) std::filesystem::create_directories(output.parent_path());

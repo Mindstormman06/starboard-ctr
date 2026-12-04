@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Visibility traversal is spatial, but budget admission must remain in original
 // cluster-index order. Large moving views should not pay comparison-sort costs.
@@ -40,4 +40,4 @@ void OrderGrassClusters(std::vector<T>& values, Key key) {
     if (source != values.data()) std::copy_n(source, values.size(), values.begin());
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

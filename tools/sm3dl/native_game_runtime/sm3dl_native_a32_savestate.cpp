@@ -1,10 +1,10 @@
-#include "oot3d_native_a32_savestate.h"
+#include "sm3dl_native_a32_savestate.h"
 
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_dsp_hle.h"
-#include "oot3d_native_a32_process.h"
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_pica_submission.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_process.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_pica_submission.h"
 #include "fast/renderer3ds/pica_guest_extent_snapshot.h"
 
 #include <array>
@@ -30,7 +30,7 @@
 #include <Windows.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 nlohmann::json EncodeProjection(const TopScreenPauseProjectionState& state) {
@@ -114,7 +114,7 @@ std::optional<uint64_t> PicaDecodedMipChainBytes(
     return bytes;
 }
 
-bool ValidCopyProducer(const Oot3d::Renderer::PicaTextureCacheEntrySnapshot& texture) {
+bool ValidCopyProducer(const Sm3dl::Renderer::PicaTextureCacheEntrySnapshot& texture) {
     if (!texture.HasCopyProducer) return true;
     const auto& producer = texture.CopyProducer;
     if (producer.CompletionId == 0U || producer.SourceWidth == 0U ||
@@ -122,7 +122,7 @@ bool ValidCopyProducer(const Oot3d::Renderer::PicaTextureCacheEntrySnapshot& tex
         producer.SourceHeight > UINT16_MAX || producer.SourceNativeFormat > 4U ||
         producer.Spans.empty() || producer.Spans.size() > 4096U ||
         producer.ColorEncoding > 2U || texture.MipLevels != 1U ||
-        texture.ImageFormat != Oot3d::Renderer::PicaTextureSnapshotFormat::Rgba8) {
+        texture.ImageFormat != Sm3dl::Renderer::PicaTextureSnapshotFormat::Rgba8) {
         return false;
     }
     const uint32_t bytesPerPixel = producer.SourceNativeFormat == 0U ? 4U :
@@ -151,7 +151,7 @@ void SetError(std::string* error, const std::string& message) {
 }
 
 bool IsGuestExtentPicaColorTarget(
-    const Oot3d::Renderer::PicaRenderTargetColorSnapshot& target) {
+    const Sm3dl::Renderer::PicaRenderTargetColorSnapshot& target) {
     return target.RenderScalePermille ==
            Fast::Renderer3ds::kPicaGuestExtentRenderScalePermille;
 }
@@ -160,7 +160,7 @@ bool IsGuestExtentPicaColorTarget(
 // mask (they belong to the restoring renderer's settings); a legacy target
 // saved at a renderer's internal extent carries all of them.
 bool PicaColorTargetGuidesValid(
-    const Oot3d::Renderer::PicaRenderTargetColorSnapshot& target) {
+    const Sm3dl::Renderer::PicaRenderTargetColorSnapshot& target) {
     if (IsGuestExtentPicaColorTarget(target)) {
         return target.ImageWidth == target.FramebufferWidth &&
                target.ImageHeight == target.FramebufferHeight &&
@@ -283,8 +283,8 @@ bool SaveNativeA32State(
     const NativeA32SavestateRuntimeState& runtime,
     const NativeA32Process& process,
     const NativeA32CtrHostServices& host,
-    const Oot3dNativePicaFrontend& picaFrontend,
-    const Oot3dNativePicaSubmissionQueue& submissionQueue,
+    const Sm3dlNativePicaFrontend& picaFrontend,
+    const Sm3dlNativePicaSubmissionQueue& submissionQueue,
     const NativeA32DspHle& dspHle,
     NativeA32SavestateIoResult* result,
     std::string* error) {
@@ -334,15 +334,15 @@ bool SaveNativeA32State(
                 texture.ImageWidth == 0U || texture.ImageHeight == 0U ||
                 texture.MipLevels == 0U || !expectedBytes.has_value() ||
                 imageFormat > static_cast<uint8_t>(
-                                  Oot3d::Renderer::
+                                  Sm3dl::Renderer::
                                       PicaTextureSnapshotFormat::R32Uint) ||
                 (texture.ImageFormat ==
-                         Oot3d::Renderer::
+                         Sm3dl::Renderer::
                              PicaTextureSnapshotFormat::R32Uint &&
                  (texture.NativeType != 2U ||
                   texture.CustomReplacement)) ||
                 (texture.ImageFormat ==
-                         Oot3d::Renderer::
+                         Sm3dl::Renderer::
                              PicaTextureSnapshotFormat::R32Uint &&
                  texture.MipLevels != 1U) ||
                 *expectedBytes != texture.PixelBytes.size() ||
@@ -677,7 +677,7 @@ bool SaveNativeA32State(
                       transfer.PresentationMode)}});
         }
         nlohmann::json document{
-            {"format", "oot3d_native_a32_savestate_v1"},
+            {"format", "sm3dl_native_a32_savestate_v1"},
             {"compatibility",
              {{"runtime_state_abi", NativeA32SavestateRuntimeAbi},
               {"code_bin_sha256", compatibility.CodeBinSha256},
@@ -1000,7 +1000,7 @@ bool ReadNativeA32StateDocument(const std::filesystem::path& path,
         document = nlohmann::json::from_msgpack(documentBytes);
         if (!document.is_object() ||
             document.value("format", std::string{}) !=
-                "oot3d_native_a32_savestate_v1") {
+                "sm3dl_native_a32_savestate_v1") {
             SetError(error, "savestate document format is not supported");
             return false;
         }
@@ -1024,8 +1024,8 @@ bool LoadNativeA32State(
     NativeA32SavestateRuntimeState& runtime,
     NativeA32Process& process,
     NativeA32CtrHostServices& host,
-    Oot3dNativePicaFrontend& picaFrontend,
-    Oot3dNativePicaSubmissionQueue& submissionQueue,
+    Sm3dlNativePicaFrontend& picaFrontend,
+    Sm3dlNativePicaSubmissionQueue& submissionQueue,
     NativeA32DspHle& dspHle,
     NativeA32SavestateIoResult* result,
     std::string* error) {
@@ -1223,7 +1223,7 @@ bool LoadNativeA32State(
             std::set<PicaTextureSnapshotIdentity> identities;
             std::set<std::tuple<uint64_t, uint64_t, uint64_t>> producerIdentities;
             for (const auto& encoded : entries) {
-                Oot3d::Renderer::PicaTextureCacheEntrySnapshot texture;
+                Sm3dl::Renderer::PicaTextureCacheEntrySnapshot texture;
                 texture.ContentHash =
                     encoded.at("content_hash").get<uint64_t>();
                 texture.ReplacementGeneration = encoded.at(
@@ -1265,7 +1265,7 @@ bool LoadNativeA32State(
                 const uint8_t imageFormat =
                     encoded.at("image_format").get<uint8_t>();
                 texture.ImageFormat = static_cast<
-                    Oot3d::Renderer::PicaTextureSnapshotFormat>(
+                    Sm3dl::Renderer::PicaTextureSnapshotFormat>(
                         imageFormat);
                 texture.CustomReplacementHash = encoded.at(
                     "custom_replacement_hash").get<uint64_t>();
@@ -1348,15 +1348,15 @@ bool LoadNativeA32State(
                     texture.MipLevels == 0U ||
                     !expectedBytes.has_value() ||
                     imageFormat > static_cast<uint8_t>(
-                                      Oot3d::Renderer::
+                                      Sm3dl::Renderer::
                                           PicaTextureSnapshotFormat::R32Uint) ||
                     (texture.ImageFormat ==
-                             Oot3d::Renderer::
+                             Sm3dl::Renderer::
                                  PicaTextureSnapshotFormat::R32Uint &&
                      (texture.NativeType != 2U ||
                       texture.CustomReplacement)) ||
                     (texture.ImageFormat ==
-                             Oot3d::Renderer::
+                             Sm3dl::Renderer::
                                  PicaTextureSnapshotFormat::R32Uint &&
                      texture.MipLevels != 1U) ||
                     *expectedBytes != texture.PixelBytes.size() ||
@@ -1401,7 +1401,7 @@ bool LoadNativeA32State(
                 return false;
             }
             for (const auto& encoded : targets) {
-                Oot3d::Renderer::PicaRenderTargetColorSnapshot target;
+                Sm3dl::Renderer::PicaRenderTargetColorSnapshot target;
                 target.RenderTargetNamespace = encoded.at("render_target_namespace").get<uint64_t>();
                 target.ColorPhysicalAddress = encoded.at("color_physical_address").get<uint32_t>();
                 target.DepthPhysicalAddress = encoded.at("depth_physical_address").get<uint32_t>();
@@ -1442,7 +1442,7 @@ bool LoadNativeA32State(
                                 uint16_t, uint8_t, uint8_t, uint16_t>>
                 identities;
             for (const auto& encoded : targets) {
-                Oot3d::Renderer::PicaRenderTargetColorSnapshot target;
+                Sm3dl::Renderer::PicaRenderTargetColorSnapshot target;
                 target.RenderTargetNamespace = encoded.at(
                     "render_target_namespace").get<uint64_t>();
                 target.ColorPhysicalAddress = encoded.at(
@@ -1670,7 +1670,7 @@ bool LoadNativeA32State(
             uint64_t totalBytes = 0U;
             std::set<std::pair<uint64_t, uint32_t>> identities;
             for (const auto& encoded : images) {
-                Oot3d::Renderer::PicaDisplayImageColorSnapshot image;
+                Sm3dl::Renderer::PicaDisplayImageColorSnapshot image;
                 image.RenderTargetNamespace = encoded.at(
                     "render_target_namespace").get<uint64_t>();
                 image.OutputPhysicalAddress = encoded.at(
@@ -1746,7 +1746,7 @@ bool LoadNativeA32State(
                 encodedPicaPresentationState->at(
                     "last_presented_transfer");
             if (encodedLast.value("available", false)) {
-                Oot3d::Renderer::PicaDisplayTransferView transfer;
+                Sm3dl::Renderer::PicaDisplayTransferView transfer;
                 transfer.CompletionId =
                     encodedLast.at("completion_id").get<uint64_t>();
                 transfer.RenderTargetNamespace = encodedLast.at(
@@ -1768,7 +1768,7 @@ bool LoadNativeA32State(
                 const uint8_t presentationMode = encodedLast.at(
                     "presentation_mode").get<uint8_t>();
                 transfer.PresentationMode = static_cast<
-                    Oot3d::Renderer::PicaPresentationMode>(
+                    Sm3dl::Renderer::PicaPresentationMode>(
                         presentationMode);
                 const auto display = std::find_if(
                     restoredRuntime.PicaPresentationState
@@ -1861,4 +1861,4 @@ bool LoadNativeA32State(
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

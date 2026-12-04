@@ -2,7 +2,7 @@
 
 // Gathering and sector masks of the diffuse screen-space GI (milestone M2).
 // Every rule here is taken from the specification (sections 1, 4, 9, 10) or
-// derived in docs/TRIAEVUM_SCREEN_SPACE_GI.md. The template core runs in
+// derived in docs/SM3DL_SCREEN_SPACE_GI.md. The template core runs in
 // double (reference) and in float (twin of the GPU kernel, same operation
 // order); see diffuse_gi_gather_shader.cpp for the GLSL counterpart.
 // M4 adds, behind switches that default to off, the metric radial

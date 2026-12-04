@@ -1,6 +1,6 @@
 """Developer-only union of qualified portable PICA packs, never driver caches.
 
-Wire format belongs to fast/oot3d/pica_aot_shader_pack.cpp (O3PSAOT v1).
+Wire format belongs to fast/sm3dl/pica_aot_shader_pack.cpp (O3PSAOT v1).
 No title, GPU, scene or compiler selection occurs here. Different descriptor
 schemas or different binaries for the same complete source identity fail closed.
 """
@@ -100,7 +100,7 @@ def merge(inputs, output, receipt):
         sources.append(dict(path=str(path), sha256=hashlib.sha256(data).hexdigest(),
                             modules=len(incoming), added=added))
     data = encode(schema, modules)
-    result = dict(format="triaevum_private_shader_pack_union_v1", inputs=sources,
+    result = dict(format="sm3dl_private_shader_pack_union_v1", inputs=sources,
                   descriptor_schema_version=schema, modules=len(modules),
                   stages={str(stage): sum(key[0] == stage for key in modules) for stage in (1, 2, 3)},
                   pack_sha256=hashlib.sha256(data).hexdigest(),

@@ -7,7 +7,7 @@
 #include "fast/renderer3ds/pica_composition.h"
 #include "fast/renderer3ds/pica_ui_canvas.h"
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 
 struct UiPresentationRect {
     float X = 0.0F;
@@ -61,7 +61,7 @@ struct UiPresentationPoint {
 
 // A second screen shown as picture-in-picture over the main one: a third of
 // the target height at native proportions, bottom-right, with a margin of 2%
-// of the height (the 3DS lower screen in non-OoT3D titles).
+// of the height (the 3DS lower screen in non-SM3DL titles).
 [[nodiscard]] inline UiPresentationRect PlaceUiPictureInPicture(
     std::uint32_t targetWidth, std::uint32_t targetHeight, float logicalWidth,
     float logicalHeight) noexcept {
@@ -225,4 +225,4 @@ struct UiPresentationPoint {
             static_cast<float>(targetHeight) / nativeHeight};
 }
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

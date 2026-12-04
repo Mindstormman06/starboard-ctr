@@ -1,4 +1,4 @@
-#include "oot3d_native_a32_scene_view.h"
+#include "sm3dl_native_a32_scene_view.h"
 
 #include "a32_runtime.h"
 
@@ -10,7 +10,7 @@
 
 namespace {
 
-class SceneViewMemoryBus final : public oot3d::recomp::a32::MemoryBus {
+class SceneViewMemoryBus final : public sm3dl::recomp::a32::MemoryBus {
 public:
   bool Read32(uint32_t address, uint32_t *value) override {
     if (value == nullptr || address + sizeof(uint32_t) > Bytes.size()) {
@@ -51,7 +51,7 @@ void ExpectNear(float actual, float expected, const char *role) {
 } // namespace
 
 void RunNativeA32SceneViewProbeTests() {
-  Oot3dNativeGame::NativeA32SceneViewProbe probe;
+  Sm3dlNativeGame::NativeA32SceneViewProbe probe;
   SceneViewMemoryBus memory;
   if (probe.Capture(memory).has_value()) {
     throw std::runtime_error("scene-view probe captured without evidence");

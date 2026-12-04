@@ -4,7 +4,7 @@
 
 #include "a32_runtime.h"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 struct VfpBinary32Result {
     std::uint32_t value{};
@@ -37,4 +37,4 @@ ExecutionResult ExecuteVfpScalar(
     std::uint32_t pc,
     GuestState& state);
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

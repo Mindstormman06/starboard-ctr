@@ -2,7 +2,7 @@
 
 // Screen-space diffuse GI provider of the GlobalIllumination display pass
 // (Graphics.Effects.GlobalIllumination.Mode = ScreenSpace;
-// docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5"). OOT3D glue around the
+// docs/SM3DL_SCREEN_SPACE_GI.md, "M5"). SM3DL glue around the
 // title-neutral pass (fast/renderer/diffuse_gi_pass.h):
 // - pipelines are created off the frame, once per device, on a worker thread
 //   started by the first frame that requests the mode; until they are ready
@@ -18,13 +18,13 @@
 //   transitions follow the graph's barrier plan and state tracker (NRI), the
 //   pass records only its private barriers; A is not composed (no consumer).
 
-#include "fast/oot3d/diffuse_gi_adapter.h"
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/diffuse_gi_adapter.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // The runtime pass settings of the persisted screen-space GI settings.
 [[nodiscard]] Renderer::DiffuseGi::PassSettings ScreenSpaceGiPassSettings(const GlobalIlluminationSettings& settings);
@@ -36,7 +36,7 @@ namespace Fast::Oot3d {
 // (392 bytes per work pixel, a sixteenth of the guide texels) plus the two
 // images the upsampler needs at the guide extent (output guide 8,
 // DiffuseIllumination 8), with room for the rounding of odd extents
-// (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5 Stage C", open point 24). Half needs
+// (docs/SM3DL_SCREEN_SPACE_GI.md, "M5 Stage C", open point 24). Half needs
 // 114, the full-extent pass 404.
 inline constexpr uint32_t kScreenSpaceGiDefaultBudgetBytesPerTexel = 48U;
 
@@ -45,11 +45,11 @@ inline constexpr uint32_t kScreenSpaceGiDefaultBudgetBytesPerTexel = 48U;
 [[nodiscard]] uint64_t ScreenSpaceGiSurfaceBytes(uint32_t width, uint32_t height,
                                                  const GlobalIlluminationSettings& settings);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
 
 #include <array>
 #include <future>
@@ -57,7 +57,7 @@ inline constexpr uint32_t kScreenSpaceGiDefaultBudgetBytesPerTexel = 48U;
 #include <vector>
 #include <vulkan/vulkan.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 struct NriEffectGraphTransientImageBinding;
@@ -133,11 +133,11 @@ class ScreenSpaceGiProvider final {
   private:
     struct Instance;
     // Developer options (environment, read at Initialize; never persisted):
-    //   OOT3D_GRAPHICS_SSGI_KERNEL_TIMING=1  per-kernel GPU timing on stderr
-    //   OOT3D_GRAPHICS_SSGI_WORK_FACTOR=1|2|4  overrides the work scale
-    //   OOT3D_GRAPHICS_SSGI_RECEIVERS=face  the M7 receivers (face-normal lobe and edge tests)
-    //   OOT3D_GRAPHICS_SSGI_DUMP=<dir>, OOT3D_GRAPHICS_SSGI_DUMP_FRAME=<n>,
-    //   OOT3D_GRAPHICS_SSGI_DUMP_COUNT=<c>
+    //   SM3DL_GRAPHICS_SSGI_KERNEL_TIMING=1  per-kernel GPU timing on stderr
+    //   SM3DL_GRAPHICS_SSGI_WORK_FACTOR=1|2|4  overrides the work scale
+    //   SM3DL_GRAPHICS_SSGI_RECEIVERS=face  the M7 receivers (face-normal lobe and edge tests)
+    //   SM3DL_GRAPHICS_SSGI_DUMP=<dir>, SM3DL_GRAPHICS_SSGI_DUMP_FRAME=<n>,
+    //   SM3DL_GRAPHICS_SSGI_DUMP_COUNT=<c>
     //     writes the pass inputs (the adapter's decoding of the guides) and the
     //     frame declarations (camera, jitter, camera cut, camera transform to
     //     the previous view) of frame n to <dir> for offline measurements;
@@ -147,7 +147,7 @@ class ScreenSpaceGiProvider final {
                     const Renderer::DiffuseGi::PassFrame& passFrame);
     void FinishDump(uint64_t frameId);
     bool mKernelTiming = false;
-    bool mFaceReceivers = false; // OOT3D_GRAPHICS_SSGI_RECEIVERS=face: the M7 receivers (developer A/B)
+    bool mFaceReceivers = false; // SM3DL_GRAPHICS_SSGI_RECEIVERS=face: the M7 receivers (developer A/B)
     uint32_t mWorkFactorOverride = 0;
     std::unique_ptr<DumpState> mDump;
     Instance* InstanceFor(const ScreenSpaceGiFrame& frame);
@@ -172,6 +172,6 @@ class ScreenSpaceGiProvider final {
     std::string mReason = "not initialized";
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

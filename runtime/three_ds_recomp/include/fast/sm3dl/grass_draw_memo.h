@@ -1,11 +1,11 @@
 #pragma once
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/graphics_settings.h"
 #include "fast/renderer3ds/pica_render_backend.h"
 #include <optional>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 struct GrassDrawMemoKey {
     uint64_t Geometry = 0, Content = 0, Texture = 0, Material = 0, Uniforms = 0, Rules = 0, Textures = 0;
     bool MasksOnly = false;
@@ -54,4 +54,4 @@ class GrassDrawMemo {
 // retained only when the current captured camera predicts the same rigid draw.
 [[nodiscard]] bool RefreshGrassMemoDraw(GrassSceneMesh& mesh, const Renderer3ds::PicaDrawView& draw,
                                         const std::array<float, 16>* cameraInverse = nullptr);
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

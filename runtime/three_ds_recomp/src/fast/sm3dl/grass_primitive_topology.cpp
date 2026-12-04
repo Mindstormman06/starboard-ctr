@@ -1,11 +1,11 @@
-#include "fast/oot3d/grass_primitive_topology.h"
+#include "fast/sm3dl/grass_primitive_topology.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 std::vector<uint32_t> ExpandGrassPrimitiveIndices(
     std::span<const uint32_t> source,
-    ::Oot3d::Renderer::PicaTopology topology) {
-    using Topology = ::Oot3d::Renderer::PicaTopology;
+    ::Sm3dl::Renderer::PicaTopology topology) {
+    using Topology = ::Sm3dl::Renderer::PicaTopology;
     std::vector<uint32_t> result;
     if (source.size() < 3U) {
         return result;
@@ -44,4 +44,4 @@ std::vector<uint32_t> ExpandGrassPrimitiveIndices(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

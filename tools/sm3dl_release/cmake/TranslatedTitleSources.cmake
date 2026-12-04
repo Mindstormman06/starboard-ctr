@@ -1,10 +1,10 @@
 # Both desktop and mobile consume the same verified translated source inventory.
 # This is publisher tooling, never an end-user ROM preparation step.
-function(triaevum_translated_title_sources directory output)
+function(sm3dl_translated_title_sources directory output)
     set(manifest "${directory}/TITLE_SOURCE_MANIFEST.json")
     file(READ "${manifest}" metadata)
     string(JSON format GET "${metadata}" format)
-    if(NOT format STREQUAL "triaevum_translated_title_source_v1")
+    if(NOT format STREQUAL "sm3dl_translated_title_source_v1")
         message(FATAL_ERROR "Unsupported translated source manifest")
     endif()
     string(JSON count LENGTH "${metadata}" files)

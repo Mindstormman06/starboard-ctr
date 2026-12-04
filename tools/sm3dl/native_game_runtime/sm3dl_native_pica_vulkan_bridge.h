@@ -1,69 +1,69 @@
 #pragma once
 
-#include "oot3d/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 #include "fast/renderer/pass_shader_artifact.h"
-#include "oot3d_native_pica_submission.h"
-#include "oot3d_native_pica_vulkan_plan.h"
+#include "sm3dl_native_pica_submission.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
 
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 std::span<const Fast::Renderer3ds::PicaVertexArtifact> NativePicaVertexProgramFamily();
 // Shadow-caster and surface-lighting vertex programs derived from the family.
 std::span<const Fast::Renderer::PassShaderArtifact> NativePicaTitlePassPrograms();
 
-struct Oot3dPicaVulkanDrawBridgeTiming {
+struct Sm3dlPicaVulkanDrawBridgeTiming {
     double UniformPackingSeconds = 0.0;
     double ViewConstructionSeconds = 0.0;
     double BackendSubmissionSeconds = 0.0;
 };
 
 // PICA alpha-test register (0x104): enable bit, compare function, reference.
-struct Oot3dPicaAlphaTest {
+struct Sm3dlPicaAlphaTest {
     bool Enabled = false;
     uint8_t Compare = 1U; // Always
     uint8_t Reference = 0U;
 };
-Oot3dPicaAlphaTest DecodeOot3dPicaAlphaTest(uint32_t alphaTestRegister);
+Sm3dlPicaAlphaTest DecodeSm3dlPicaAlphaTest(uint32_t alphaTestRegister);
 
-bool SubmitOot3dPicaVulkanDrawPlan(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaVulkanDrawPlan& plan,
+bool SubmitSm3dlPicaVulkanDrawPlan(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaVulkanDrawPlan& plan,
     std::string* error = nullptr,
     uint64_t renderTargetNamespace = 0,
-    const Oot3dPicaVulkanDrawOverrides* overrides = nullptr,
-    Oot3dPicaVulkanDrawBridgeTiming* timing = nullptr);
+    const Sm3dlPicaVulkanDrawOverrides* overrides = nullptr,
+    Sm3dlPicaVulkanDrawBridgeTiming* timing = nullptr);
 
 // Hands a draw of the published sequence to the backend ahead of execution
 // (vertex side; fragment uniforms and textures too when the alpha test is
 // enabled or the backend asks for them); the draw is still submitted later
 // in native order.
-bool PrepareOot3dPicaVulkanSequenceDraw(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaVulkanDrawPlan& plan,
+bool PrepareSm3dlPicaVulkanSequenceDraw(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaVulkanDrawPlan& plan,
     std::string* error = nullptr,
     uint64_t renderTargetNamespace = 0,
-    const Oot3dPicaVulkanDrawOverrides* overrides = nullptr);
+    const Sm3dlPicaVulkanDrawOverrides* overrides = nullptr);
 
-bool SubmitOot3dPicaVulkanDisplayTransfer(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaDisplayTransferSubmission& transfer,
+bool SubmitSm3dlPicaVulkanDisplayTransfer(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaDisplayTransferSubmission& transfer,
     bool present,
     std::string* error = nullptr,
     uint64_t renderTargetNamespace = 0,
     bool materializeGuest = false,
-    Oot3d::Renderer::PicaPresentationMode presentationMode =
-        Oot3d::Renderer::PicaPresentationMode::Replace);
+    Sm3dl::Renderer::PicaPresentationMode presentationMode =
+        Sm3dl::Renderer::PicaPresentationMode::Replace);
 
-bool ClearOot3dPicaVulkanRenderTarget(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
+bool ClearSm3dlPicaVulkanRenderTarget(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
     uint64_t renderTargetNamespace,
     uint32_t colorPhysicalAddress, std::string* error = nullptr);
 
-bool SubmitOot3dPicaVulkanMemoryFill(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaMemoryFillSubmission& fill,
+bool SubmitSm3dlPicaVulkanMemoryFill(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaMemoryFillSubmission& fill,
     std::string* error = nullptr,
     uint64_t renderTargetNamespace = 0);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

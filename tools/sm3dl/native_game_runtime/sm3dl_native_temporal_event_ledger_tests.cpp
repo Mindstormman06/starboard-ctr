@@ -1,4 +1,4 @@
-#include "oot3d_native_temporal_event_ledger.h"
+#include "sm3dl_native_temporal_event_ledger.h"
 
 #include <stdexcept>
 
@@ -13,8 +13,8 @@ void Expect(bool condition, const char* message) {
 } // namespace
 
 void RunNativeTemporalEventLedgerTests() {
-    Oot3dNativeGame::NativeTemporalEventLedger ledger(2U);
-    Oot3dNativeGame::NativeA32PlayerTimingSnapshot player;
+    Sm3dlNativeGame::NativeTemporalEventLedger ledger(2U);
+    Sm3dlNativeGame::NativeA32PlayerTimingSnapshot player;
     player.PlayerAddress = 0x1000U;
     player.ActionFunction = 0x2000U;
     player.AnimationResource = 0x3000U;
@@ -22,7 +22,7 @@ void RunNativeTemporalEventLedgerTests() {
     player.StateFlags1 = 2U;
     player.StateFlags2 = 3U;
 
-    oot3d::gameplay::TimeContext time;
+    sm3dl::gameplay::TimeContext time;
     ledger.ObservePlayer(time, player);
     Expect(ledger.Stats().PlayerObservations == 1U &&
                ledger.Stats().EventsObserved == 0U &&
@@ -35,7 +35,7 @@ void RunNativeTemporalEventLedgerTests() {
     ledger.ObservePlayer(time, player);
     Expect(ledger.Events().size() == 1U &&
                ledger.Events().front().Kind ==
-                   Oot3dNativeGame::NativeTemporalEventKind::
+                   Sm3dlNativeGame::NativeTemporalEventKind::
                        PlayerActionTransition &&
                ledger.Events().front().LogicalFrame == 0.5,
            "temporal ledger action transition mismatch");
@@ -51,7 +51,7 @@ void RunNativeTemporalEventLedgerTests() {
                ledger.Stats().EventsDropped == 1U,
            "temporal ledger bounded recording mismatch");
 
-    Oot3dNativeGame::NativeTemporalEventLedger equivalent;
+    Sm3dlNativeGame::NativeTemporalEventLedger equivalent;
     auto baselinePlayer = player;
     baselinePlayer.ActionFunction = 0x2000U;
     baselinePlayer.AnimationResource = 0x3000U;

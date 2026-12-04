@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_transfer.h"
+#include "sm3dl_native_pica_transfer.h"
 #include "fast/renderer3ds/pica_texture_copy_plan.h"
 #include "fast/renderer3ds/pica_framebuffer_encode.h"
 
@@ -12,7 +12,7 @@
 namespace {
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_transfer_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_pica_transfer_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -31,7 +31,7 @@ uint32_t TiledPixelOffset(uint32_t x, uint32_t y, uint32_t width) {
     return ((y / 8) * (width / 8) + x / 8) * 64 + morton;
 }
 
-void VerifyImageRegions(const Oot3dNativeGame::Oot3dPicaTextureCopyPlan& plan) {
+void VerifyImageRegions(const Sm3dlNativeGame::Sm3dlPicaTextureCopyPlan& plan) {
     using namespace Fast::Renderer3ds;
     std::vector<PicaRawCopySpan> spans;
     std::array<uint32_t, 1600> expected{}, actual{};
@@ -83,7 +83,7 @@ int main() {
                     "scaled framebuffer writeback samples wrong native texel");
         }
     }
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Require(memory.MapRegion({"source", 0x10000000U, 0x1000U, true,
                               false, {}}, &error) &&
@@ -93,17 +93,17 @@ int main() {
     constexpr std::array<uint8_t, 2> redRgba4{0x0F, 0xF0};
     Require(memory.WriteBytes(0x10000000U, redRgba4),
             "cannot seed tiled RGBA4 source");
-    const Oot3dNativeGame::Oot3dPicaDisplayTransfer transfer{
+    const Sm3dlNativeGame::Sm3dlPicaDisplayTransfer transfer{
         0x10000000U, 0x10001000U, 0x00080008U, 0x00080008U,
         0x00004400U};
-    Require(Oot3dNativeGame::ExecuteOot3dPicaDisplayTransfer(
+    Require(Sm3dlNativeGame::ExecuteSm3dlPicaDisplayTransfer(
                 transfer, memory, &error),
             error);
     std::array<uint8_t, 2> output{};
     Require(memory.ReadBytes(0x10001000U, output) && output == redRgba4,
             "tiled-to-linear RGBA4 transfer changed the first texel");
 
-    Require(Oot3dNativeGame::ExecuteOot3dPicaMemoryFill(
+    Require(Sm3dlNativeGame::ExecuteSm3dlPicaMemoryFill(
                 {0x10001100U, 0x1000110CU, 0x00332211U, 0x0101U},
                 memory, &error),
             error);
@@ -125,7 +125,7 @@ int main() {
         std::array<uint8_t, 15> before{};
         before.fill(0xEEU);
         Require(memory.WriteBytes(0x10001200U, before), "cannot seed the fill");
-        Require(Oot3dNativeGame::ExecuteOot3dPicaMemoryFill(
+        Require(Sm3dlNativeGame::ExecuteSm3dlPicaMemoryFill(
                     {0x10001200U, 0x1000120DU, 0x44332211U, control}, memory, &error),
                 error);
         std::array<uint8_t, 15> filled{};
@@ -143,7 +143,7 @@ int main() {
          {std::pair<uint32_t, uint32_t>{0x44332211U, 0x1000130CU},
           std::pair<uint32_t, uint32_t>{0x0A0B0C0DU, 0x10001320U},
           std::pair<uint32_t, uint32_t>{0x44332211U, 0x10001322U}}) {
-        Require(Oot3dNativeGame::ExecuteOot3dPicaMemoryFill(
+        Require(Sm3dlNativeGame::ExecuteSm3dlPicaMemoryFill(
                     {0x10001300U, end, value, 0x0201U}, memory, &error),
                 error);
         std::array<uint8_t, 0x22> filled{};
@@ -158,11 +158,11 @@ int main() {
         }
     }
 
-    using namespace Oot3dNativeGame;
-    Oot3dPicaTextureCopyPlan plan;
-    Oot3dGspCommandPacket copy{4U, {0x10000000U, 0x10001000U, 79U,
+    using namespace Sm3dlNativeGame;
+    Sm3dlPicaTextureCopyPlan plan;
+    Sm3dlGspCommandPacket copy{4U, {0x10000000U, 0x10001000U, 79U,
                                   0x00010002U, 0x00020001U, 12U, 0U}};
-    Require(BuildOot3dPicaTextureCopyPlan(copy, plan, &error), error);
+    Require(BuildSm3dlPicaTextureCopyPlan(copy, plan, &error), error);
     Require(plan.Size == 64U && plan.Spans.size() == 4U,
             "texture copy must align size down and split both strides");
     std::array<uint8_t, 128> source{}, target{};
@@ -170,7 +170,7 @@ int main() {
     target.fill(0xDDU);
     Require(memory.WriteBytes(0x10000000U, source) &&
                 memory.WriteBytes(0x10001000U, target), "cannot seed raw copy");
-    Require(ExecuteOot3dPicaTextureCopy(plan, memory, &error), error);
+    Require(ExecuteSm3dlPicaTextureCopy(plan, memory, &error), error);
     std::array<uint8_t, 160> actual{};
     Require(memory.ReadBytes(0x10001000U, actual), "cannot read raw copy");
     for (size_t row = 0; row < 4; ++row) {
@@ -183,20 +183,20 @@ int main() {
         Require(actual[x] == 0xDDU, "raw copy overwrote destination gap");
 
     copy.Parameters[3] = copy.Parameters[4] = 0U;
-    Require(BuildOot3dPicaTextureCopyPlan(copy, plan, &error) &&
+    Require(BuildSm3dlPicaTextureCopyPlan(copy, plan, &error) &&
                 plan.Spans.size() == 1U && plan.Spans[0].Size == 64U,
             "zero gaps must ignore zero widths");
     copy.Parameters[3] = 0x00010000U;
-    Require(!BuildOot3dPicaTextureCopyPlan(copy, plan, &error) && plan.Spans.empty(),
+    Require(!BuildSm3dlPicaTextureCopyPlan(copy, plan, &error) && plan.Spans.empty(),
             "zero width with nonzero gap must fail without stale plan");
     copy.Parameters[3] = 0;
     copy.Parameters[0] = 0xFFFFFFF0U;
-    Require(!BuildOot3dPicaTextureCopyPlan(copy, plan, &error), "address wrap accepted");
+    Require(!BuildSm3dlPicaTextureCopyPlan(copy, plan, &error), "address wrap accepted");
 
     // Captured native packet from #45: raw data, not a scene-specific path.
     copy = {0x01000104U, {0x1F2447C0U, 0x1F3E3300U, 0xBB800U,
                           0x3C0U, 0x4003C0U, 12U, 0U}};
-    Require(BuildOot3dPicaTextureCopyPlan(copy, plan, &error), error);
+    Require(BuildSm3dlPicaTextureCopyPlan(copy, plan, &error), error);
     Require(plan.Spans.size() == 50U && plan.Size == 768000U &&
                 plan.Spans[1].InputAddress == 0x1F2483C0U &&
                 plan.Spans[1].OutputAddress == 0x1F3E7300U,
@@ -218,7 +218,7 @@ int main() {
     plan = {32U, {{0x10000000U, 0x10001000U, 16U},
                   {0xDEAD0000U, 0x10001010U, 16U}}};
     Require(memory.WriteBytes(0x10001000U, target), "cannot reset raw copy target");
-    Require(!ExecuteOot3dPicaTextureCopy(plan, memory, &error), "unmapped row accepted");
+    Require(!ExecuteSm3dlPicaTextureCopy(plan, memory, &error), "unmapped row accepted");
     Require(memory.ReadBytes(0x10001000U, source) && source == target,
             "invalid copy partially changed destination");
 
@@ -232,7 +232,7 @@ int main() {
                         copy = {4U, {0x10000000U, 0x10001000U, blocks * 16U + 7U,
                                       iw | (ig << 16U), ow | (og << 16U), 12U, 0U}};
                         const bool valid = (iw != 0 || ig == 0) && (ow != 0 || og == 0);
-                        Require(BuildOot3dPicaTextureCopyPlan(copy, plan, &error) == valid,
+                        Require(BuildSm3dlPicaTextureCopyPlan(copy, plan, &error) == valid,
                                 "raw copy validity disagrees with width/gap contract");
                         if (!valid) continue;
                         uint32_t copied = 0;
@@ -260,6 +260,6 @@ int main() {
                 partialTexel, {0x10000000U, 32, 32, 4}, {0x10001000U, 40, 40, 4}, regions, &error) && regions.empty(),
             "GPU image path must not round away partial texels");
 
-    std::cout << "oot3d_native_pica_transfer_tests: ok\n";
+    std::cout << "sm3dl_native_pica_transfer_tests: ok\n";
     return 0;
 }

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/grass_visibility.h"
-#include "fast/oot3d/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_visibility.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
 #include <type_traits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Cluster ownership precedes root density selection. The original accepted
 // roots remain the only geometric source, including partial masks and seams.
@@ -93,4 +93,4 @@ uint32_t SelectGrassDrawableClusters(const GrassWorldPlacement& world, const std
     return visible;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

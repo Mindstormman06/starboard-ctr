@@ -7,7 +7,7 @@
 #include <mutex>
 #include <optional>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using PerspectiveViewState =
     ::Fast::Renderer3ds::PicaPerspectiveCameraState;
@@ -32,4 +32,4 @@ class SceneViewRuntime final {
     std::optional<PerspectiveViewState> mLatest;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

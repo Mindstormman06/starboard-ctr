@@ -41,7 +41,7 @@ endif()
 
 if(NOT THREE_DS_RECOMP_ENABLE_VULKAN)
     list(FILTER Source_Files__Graphic EXCLUDE REGEX
-        "^backends/(gfx_vulkan|oot3d_vulkan_(gpu_profiler|validation)).*")
+        "^backends/(gfx_vulkan|sm3dl_vulkan_(gpu_profiler|validation)).*")
 endif()
 
 source_group("graphic" FILES ${Source_Files__Graphic})
@@ -110,7 +110,7 @@ foreach(renderer_3ds_pica_core_direct_link
     string(TOLOWER "${renderer_3ds_pica_core_direct_link}"
         renderer_3ds_pica_core_direct_link_lower)
     if(renderer_3ds_pica_core_direct_link STREQUAL "three_ds_recomp_runtime" OR
-       renderer_3ds_pica_core_direct_link_lower MATCHES "oot3d")
+       renderer_3ds_pica_core_direct_link_lower MATCHES "sm3dl")
         message(FATAL_ERROR
             "renderer_3ds_pica_core must not link a title-specific or monolithic target: ${renderer_3ds_pica_core_direct_link}")
     endif()
@@ -159,26 +159,26 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
         FILES ${Source_Files__Renderer3dsNriPica})
 endif()
 
-#=================== OOT3D renderer modules ===================
+#=================== SM3DL renderer modules ===================
 
-file(GLOB Source_Files__Oot3dRenderer CONFIGURE_DEPENDS
-    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "oot3d/*.cpp")
-list(FILTER Source_Files__Oot3dRenderer EXCLUDE REGEX
-    "^oot3d/(pica_texture_decode|pica_fragment_lighting)\\.cpp$")
+file(GLOB Source_Files__Sm3dlnderer CONFIGURE_DEPENDS
+    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "sm3dl/*.cpp")
+list(FILTER Source_Files__Sm3dlnderer EXCLUDE REGEX
+    "^sm3dl/(pica_texture_decode|pica_fragment_lighting)\\.cpp$")
 # SPIR-V pack sources are added with their packs (src/CMakeLists.txt).
-list(FILTER Source_Files__Oot3dRenderer EXCLUDE REGEX "^oot3d/.*_binaries\\.cpp$")
+list(FILTER Source_Files__Sm3dlnderer EXCLUDE REGEX "^sm3dl/.*_binaries\\.cpp$")
 if(NOT THREE_DS_RECOMP_ENABLE_VULKAN)
     # This translation unit is Vulkan-only and deliberately has no stub
     # implementation.  Keep Vulkan headers out of OpenGL-only ports such as
     # Nintendo Switch.
-    list(REMOVE_ITEM Source_Files__Oot3dRenderer
-        "oot3d/pica_nri_pipeline_state.cpp"
-        "oot3d/pica_pipeline_preparation.cpp"
-        "oot3d/pica_builtin_fragment_families.cpp"
-        "oot3d/pica_guide_sampling_barriers.cpp"
-        "oot3d/dlss_module_loader.cpp"
-        "oot3d/nri_ngx_vulkan_requirements.cpp"
-        "oot3d/immerse_module_loader.cpp")
+    list(REMOVE_ITEM Source_Files__Sm3dlnderer
+        "sm3dl/pica_nri_pipeline_state.cpp"
+        "sm3dl/pica_pipeline_preparation.cpp"
+        "sm3dl/pica_builtin_fragment_families.cpp"
+        "sm3dl/pica_guide_sampling_barriers.cpp"
+        "sm3dl/dlss_module_loader.cpp"
+        "sm3dl/nri_ngx_vulkan_requirements.cpp"
+        "sm3dl/immerse_module_loader.cpp")
 endif()
-source_group("oot3d" FILES ${Source_Files__Oot3dRenderer})
-target_sources(three_ds_recomp_runtime PRIVATE ${Source_Files__Oot3dRenderer})
+source_group("sm3dl" FILES ${Source_Files__Sm3dlnderer})
+target_sources(three_ds_recomp_runtime PRIVATE ${Source_Files__Sm3dlnderer})

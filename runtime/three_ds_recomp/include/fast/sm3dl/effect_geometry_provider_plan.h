@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/effect_graph.h"
+#include "fast/sm3dl/effect_graph.h"
 #include "fast/renderer/extension_scene_publication.h"
 #include "fast/renderer3ds/pica_geometry_provider_authorization.h"
 
 #include <cstdint>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class EffectGeometryProviderInvocationKind : uint8_t {
     DeclaredBoundary,
@@ -118,4 +118,4 @@ class EffectGeometryProviderExecutionLedger final {
     EffectGeometryProviderExecutionSummary mSummary;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

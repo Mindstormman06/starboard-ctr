@@ -1,5 +1,5 @@
 // GPU test of the M5 runtime pass of the diffuse screen-space GI
-// (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5"). The pass object
+// (docs/SM3DL_SCREEN_SPACE_GI.md, "M5"). The pass object
 // (fast/renderer/diffuse_gi_pass.h) runs the precompiled kernels of
 // builtin_pass.spvpack on synthetic sequences and is compared
 //   - stage by stage with the FP32 twins, each fed with the GPU's own inputs
@@ -15,7 +15,7 @@
 // installed. Lines starting with DGI_GPU_M5 are quoted in the document.
 // Stage B adds the kernels created on a worker thread and shared, the work
 // scale (Half, Quarter) against the FP32 twin of the upsampler and against the
-// full-extent pass, and the OOT3D adapter kernel against its FP32 twin.
+// full-extent pass, and the SM3DL adapter kernel against its FP32 twin.
 #include "fast/renderer/diffuse_gi_gather.h"
 #include "fast/renderer/diffuse_gi_guiding.h"
 #include "fast/renderer/diffuse_gi_hierarchy.h"
@@ -28,11 +28,11 @@
 #include "fast/renderer/diffuse_gi_temporal.h"
 #include "fast/renderer/diffuse_gi_temporal_shader.h"
 #include "fast/renderer/shaderc_compiler.h"
-// The OOT3D adapter kernel (M5 Stage B) with its Vulkan recording.
-#ifndef ENABLE_OOT3D_VULKAN
-#define ENABLE_OOT3D_VULKAN 1
+// The SM3DL adapter kernel (M5 Stage B) with its Vulkan recording.
+#ifndef ENABLE_SM3DL_VULKAN
+#define ENABLE_SM3DL_VULKAN 1
 #endif
-#include "fast/oot3d/diffuse_gi_adapter.h"
+#include "fast/sm3dl/diffuse_gi_adapter.h"
 #include "fast/renderer3ds/pica_geometry_guide.h"
 
 #include <vulkan/vulkan.h>
@@ -861,7 +861,7 @@ void RequireTotals(const Totals& t) {
 }
 
 // ---------------------------------------------------------------------------
-// M5 Stage B: work scale, upsampler, OOT3D adapter.
+// M5 Stage B: work scale, upsampler, SM3DL adapter.
 
 // The work image of an output-resolution input: the output texels
 // (o + f i, o + f j), as the adapter samples them.
@@ -959,7 +959,7 @@ std::vector<uint8_t> Bytes(const std::vector<T>& values) {
     return out;
 }
 
-// The adapter inputs of a work image (what oot3d_diffuse_gi_inputs.comp writes;
+// The adapter inputs of a work image (what sm3dl_diffuse_gi_inputs.comp writes;
 // M8: the shading normals and the output guide's shading codes when given).
 std::vector<std::pair<PassResourceId, std::vector<uint8_t>>> WorkParts(const GatherInput& w,
                                                                         const std::vector<uint32_t>& guide,
@@ -1177,7 +1177,7 @@ Device::Image MakeSampled(Device& d, VkFormat format, uint32_t width, uint32_t h
 
 // ---------------------------------------------------------------------------
 // M5 Stage C: settings study on a developer dump of the game's pass inputs
-// (OOT3D_GRAPHICS_SSGI_DUMP with OOT3D_GRAPHICS_SSGI_WORK_FACTOR=1): GPU time
+// (SM3DL_GRAPHICS_SSGI_DUMP with SM3DL_GRAPHICS_SSGI_WORK_FACTOR=1): GPU time
 // per kernel (p50 / p95 over interleaved runs) and quality against a
 // full-quality reference on the same real buffers.
 
@@ -1626,8 +1626,8 @@ int Study(Device& d, const PassDevice& passDevice, std::shared_ptr<DiffuseGiKern
 }
 
 // ---------------------------------------------------------------------------
-// M7: temporal quality on a captured sequence (OOT3D_GRAPHICS_SSGI_DUMP with
-// OOT3D_GRAPHICS_SSGI_DUMP_COUNT at work factor 1): every frame's adapter
+// M7: temporal quality on a captured sequence (SM3DL_GRAPHICS_SSGI_DUMP with
+// SM3DL_GRAPHICS_SSGI_DUMP_COUNT at work factor 1): every frame's adapter
 // inputs with its real motion vectors, camera transform and TAA jitter.
 
 struct CapturedFrame {
@@ -2393,7 +2393,7 @@ int main(int argc, char** argv) try {
         runner.Release(probe);
     }
 
-    // --- Sequence twins: FlowAndDepth (the OoT3D adapter's mode) with the
+    // --- Sequence twins: FlowAndDepth (the SM3DL adapter's mode) with the
     // pack and the runtime-compiled kernels in lockstep, then PreviousPosition
     // with surface ids.
     for (const HistoryValidation mode : {HistoryValidation::FlowAndDepth, HistoryValidation::PreviousPosition}) {
@@ -3119,12 +3119,12 @@ int main(int argc, char** argv) try {
         for (auto& run : runs) ReleaseScaled(device, run);
     }
 
-    // --- The OOT3D adapter kernel against its FP32 twin (open point 25):
+    // --- The SM3DL adapter kernel against its FP32 twin (open point 25):
     // synthetic guides with sky, invalid, unknown-normal and kind-0 texels;
     // then with the M8 normal guide (uncovered, degenerate and back-facing
     // shading normals).
     for (const bool m8 : {false, true}) {
-        using namespace Fast::Oot3d;
+        using namespace Fast::Sm3dl;
         const uint32_t W = 13, H = 9;
         const PassExtent e = MakeWorkScaleExtent(W, H, 2);
         DepthCamera camera;
@@ -3161,7 +3161,7 @@ int main(int argc, char** argv) try {
         }
         DiffuseGiAdapterKernel adapter;
         const auto spirv =
-            shaders.Resolve(BuildDiffuseGiAdapterShader(), Fast::Renderer::SpirvStage::Compute, "oot3d_diffuse_gi_inputs.comp");
+            shaders.Resolve(BuildDiffuseGiAdapterShader(), Fast::Renderer::SpirvStage::Compute, "sm3dl_diffuse_gi_inputs.comp");
         Require(shaders.Stats().Requests == 0, "the adapter kernel was compiled at run time (not in the pack)");
         Require(adapter.Create(device.Handle, spirv), "adapter pipeline");
         ScaledRun run; // output images and the pass buffers only

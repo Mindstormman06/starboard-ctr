@@ -1,4 +1,4 @@
-// TriAevum NRI integration. Generic Vulkan state, no title or asset identities.
+// Sm3dl NRI integration. Generic Vulkan state, no title or asset identities.
 #pragma once
 #include <vulkan/vulkan.h>
 #include "PipelineLibraryMemoryVK.h"
@@ -12,7 +12,7 @@
 #include <mutex>
 #include <vector>
 
-namespace triaevum_nri {
+namespace sm3dl_nri {
 
 struct ProgramBytes { const void* Data; size_t Size; };
 
@@ -274,7 +274,7 @@ class GraphicsPipelineLibraries {
             lock.unlock();
             mPartReady.notify_all();
             if (result == VK_SUCCESS && (p == 1 || p == 2))
-                std::fprintf(stderr, "TRIAEVUM_NRI_GPL_SHADER_PART_CREATED part=%zu ms=%.1f rss_before=%llu rss_after=%llu\n", p,
+                std::fprintf(stderr, "SM3DL_NRI_GPL_SHADER_PART_CREATED part=%zu ms=%.1f rss_before=%llu rss_after=%llu\n", p,
                              static_cast<double>(elapsed) / 1.0e6,
                              static_cast<unsigned long long>(rssBefore), static_cast<unsigned long long>(rssAfter));
         }
@@ -330,10 +330,10 @@ class GraphicsPipelineLibraries {
         std::lock_guard<std::mutex> lock(mMutex);
         if (mLinks || mRejected) {
             for (size_t p = 0; p < 4; ++p)
-                std::fprintf(stderr, "TRIAEVUM_NRI_GPL_PART part=%zu created=%llu reused=%llu ns=%llu\n", p,
+                std::fprintf(stderr, "SM3DL_NRI_GPL_PART part=%zu created=%llu reused=%llu ns=%llu\n", p,
                     static_cast<unsigned long long>(mCreated[p]), static_cast<unsigned long long>(mReused[p]),
                     static_cast<unsigned long long>(mNanoseconds[p]));
-            std::fprintf(stderr, "TRIAEVUM_NRI_GPL_LINK count=%llu ns=%llu max_ns=%llu rejected=%llu\n",
+            std::fprintf(stderr, "SM3DL_NRI_GPL_LINK count=%llu ns=%llu max_ns=%llu rejected=%llu\n",
                 static_cast<unsigned long long>(mLinks), static_cast<unsigned long long>(mLinkNanoseconds),
                 static_cast<unsigned long long>(mMaxLinkNanoseconds), static_cast<unsigned long long>(mRejected));
         }
@@ -345,4 +345,4 @@ class GraphicsPipelineLibraries {
         mPrograms.clear();
     }
 };
-} // namespace triaevum_nri
+} // namespace sm3dl_nri

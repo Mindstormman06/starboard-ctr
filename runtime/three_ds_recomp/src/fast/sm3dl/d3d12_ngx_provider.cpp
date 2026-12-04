@@ -1,8 +1,8 @@
-#include "fast/oot3d/d3d12_ngx_provider.h"
+#include "fast/sm3dl/d3d12_ngx_provider.h"
 #include "d3d12_ngx_evaluate_probe.h"
 #include "d3d12_ngx_frame_bridge.h"
 
-#if defined(_WIN32) && defined(ENABLE_OOT3D_VULKAN)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_VULKAN)
 
 #include <NRI.h>
 #include <Extensions/NRIUpscaler.h>
@@ -27,7 +27,7 @@
 #include <sstream>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -114,9 +114,9 @@ bool D3d12NgxProvider::Initialize(VkInstance instance, VkPhysicalDevice physical
                                   uint32_t graphicsQueueFamily, uint32_t frameSlotCount,
                                   bool externalInteropExtensionsEnabled) {
     Shutdown();
-    if (const char* enabled = std::getenv("OOT3D_NGX_D3D12_PROVIDER");
+    if (const char* enabled = std::getenv("SM3DL_NGX_D3D12_PROVIDER");
         enabled != nullptr && std::string_view(enabled) == "0") {
-        mImpl->Status.Detail = "D3D12 NGX provider disabled by OOT3D_NGX_D3D12_PROVIDER";
+        mImpl->Status.Detail = "D3D12 NGX provider disabled by SM3DL_NGX_D3D12_PROVIDER";
         return false;
     }
     if (physicalDevice == VK_NULL_HANDLE || device == VK_NULL_HANDLE) {
@@ -323,7 +323,7 @@ bool D3d12NgxProvider::Available() const {
 }
 
 bool D3d12NgxProvider::FrameDispatchRequested() const {
-    const char* value = std::getenv("OOT3D_NGX_D3D12_PER_FRAME");
+    const char* value = std::getenv("SM3DL_NGX_D3D12_PER_FRAME");
     return value != nullptr &&
            (std::string_view(value) == "1" || std::string_view(value) == "d3d12" || std::string_view(value) == "D3D12");
 }
@@ -389,6 +389,6 @@ const std::string& D3d12NgxProvider::UnavailableReason() const {
     return mImpl->Status.Detail;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

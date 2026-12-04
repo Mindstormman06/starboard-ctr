@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <compare>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class UpscalerProvider : uint8_t { Nis, Fsr, Xess, Dlss };
 enum class UpscalerQuality : uint8_t {
@@ -46,4 +46,4 @@ struct UpscalerContract {
 // NGX render preset (0 default, 1 = A ... 11 = K) of a model at a quality.
 [[nodiscard]] uint8_t DlssRenderPreset(DlssModel model, UpscalerQuality quality);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

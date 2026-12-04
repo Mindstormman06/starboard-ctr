@@ -1,4 +1,4 @@
-#include "oot3d_cpu_phase_probe.h"
+#include "sm3dl_cpu_phase_probe.h"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
@@ -6,7 +6,7 @@
 #include <cmath>
 
 int main() {
-    using namespace Oot3dNativeGame::CpuPhaseProbe;
+    using namespace Sm3dlNativeGame::CpuPhaseProbe;
     Ledger ledger;
     ledger.StartAt({10, 3, 2, 100, true});
     ledger.ChangeAt(Phase::Aot, {11, 3.5, 2.1, 150, true});

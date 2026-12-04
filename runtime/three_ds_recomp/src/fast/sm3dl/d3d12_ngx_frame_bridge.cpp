@@ -1,6 +1,6 @@
 #include "d3d12_ngx_frame_bridge.h"
 
-#if defined(_WIN32) && defined(ENABLE_OOT3D_VULKAN)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_VULKAN)
 
 #include <NRI.h>
 #include <Extensions/NRIUpscaler.h>
@@ -27,7 +27,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -147,7 +147,7 @@ bool CompileComputeShader(std::vector<uint32_t>& spirv, std::string& error) {
     options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
     options.SetOptimizationLevel(shaderc_optimization_level_performance);
     const auto result = compiler.CompileGlslToSpv(BuildInputConversionShader(), shaderc_compute_shader,
-                                                  "oot3d_d3d12_ngx_frame_bridge.comp", options);
+                                                  "sm3dl_d3d12_ngx_frame_bridge.comp", options);
     if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
         error = "D3D12 NGX bridge shader compilation failed: " + result.GetErrorMessage();
         return false;
@@ -1090,6 +1090,6 @@ const std::string& D3d12NgxFrameBridge::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

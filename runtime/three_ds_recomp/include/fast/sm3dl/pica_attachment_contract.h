@@ -2,7 +2,7 @@
 
 #include "fast/renderer3ds/pica_attachment_contract.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using Renderer3ds::PicaAttachmentFeatureRequests;
 using Renderer3ds::PicaAttachmentIndex;
@@ -16,4 +16,4 @@ using Renderer3ds::kPicaColorAttachmentCount;
 using Renderer3ds::operator|;
 using Renderer3ds::operator|=;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <array>
 #include <cstdint>
@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassWorldPlacement;
 struct GrassLodPolicy;
@@ -152,4 +152,4 @@ BuildGrassFrustumRadiusScale(
 [[nodiscard]] GrassLodDecision ResolveGrassLodWithStableVisibility(const GrassLodPolicy& policy, float distance,
                                                                    float stableVisibility) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

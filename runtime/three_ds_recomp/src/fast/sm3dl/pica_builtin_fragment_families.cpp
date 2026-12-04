@@ -1,9 +1,9 @@
-#include "fast/oot3d/pica_builtin_fragment_families.h"
-#include "fast/oot3d/pica_temporal_fragment_binaries.h"
-#include "fast/oot3d/pica_toon_fragment_artifact.h"
+#include "fast/sm3dl/pica_builtin_fragment_families.h"
+#include "fast/sm3dl/pica_temporal_fragment_binaries.h"
+#include "fast/sm3dl/pica_toon_fragment_artifact.h"
 #include "fast/renderer3ds/pica_native_fragment_binaries.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 std::span<const uint32_t> FindPicaBuiltInFragmentSpirv(
     const Renderer3ds::PicaShaderSourceIdentity& source, bool separateSamplers) {
     if (!source.Available()) return {};
@@ -15,4 +15,4 @@ std::span<const uint32_t> FindPicaBuiltInFragmentSpirv(
                 return artifact.Spirv;
     return {};
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

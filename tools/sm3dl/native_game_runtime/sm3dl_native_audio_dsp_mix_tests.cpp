@@ -1,20 +1,20 @@
 // DSP HLE mix (NativeA32DspHle::ProcessFrame: 24 sources, mixers, aux, final samples): bit
 // identity against the pre-optimization code and cost.
 //
-//   oot3d_native_audio_dsp_mix_tests            random titles: digest of everything the guest
+//   sm3dl_native_audio_dsp_mix_tests            random titles: digest of everything the guest
 //                                               observes (both shared-memory regions after every
 //                                               frame), the PCM handed to the host and the
 //                                               savestates (msgpack bytes), with save/restore
 //                                               round trips in the middle of playback
-//   oot3d_native_audio_dsp_mix_tests --bench    also time a realistic OoT3D-like frame
-//   oot3d_native_audio_dsp_mix_tests --digest   only print the digests
-//   oot3d_native_audio_dsp_mix_tests --bench-only
+//   sm3dl_native_audio_dsp_mix_tests --bench    also time a realistic SM3DL-like frame
+//   sm3dl_native_audio_dsp_mix_tests --digest   only print the digests
+//   sm3dl_native_audio_dsp_mix_tests --bench-only
 //
 // kExpected below holds the digests of the original code (topscreen-3.0) for the host build
 // (x86-64, -O3 -ffast-math) and for the Switch flags (devkitA64 -O3 -ffast-math -mtune=cortex-a57,
 // run under qemu-aarch64 by run_audio_dsp_mix_tests_qemu.sh). The same file built against the old
 // audio_core prints the reference values.
-#include "oot3d_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_dsp_hle.h"
 
 #include "audio_core/hle/shared_memory.h"
 #include "audio_core/interpolate.h"
@@ -35,8 +35,8 @@ namespace {
 using namespace AudioCore;
 using namespace AudioCore::HLE;
 using Configuration = SourceConfiguration::Configuration;
-using Oot3dNativeGame::NativeA32DspHle;
-using Oot3dNativeGame::NativeDspMemoryAccess;
+using Sm3dlNativeGame::NativeA32DspHle;
+using Sm3dlNativeGame::NativeDspMemoryAccess;
 
 bool gFailed = false;
 void Check(bool condition, const char* message) {
@@ -388,7 +388,7 @@ u64 RunTitle(u32 seed, unsigned frames, std::size_t* restoreCount) {
     }
 
     auto hle = std::make_unique<NativeA32DspHle>(
-        std::vector<Oot3dNativeGame::NativeA32DspPhysicalRegion>{{kSampleBase, 0, kSampleBytes}});
+        std::vector<Sm3dlNativeGame::NativeA32DspPhysicalRegion>{{kSampleBase, 0, kSampleBytes}});
     Digest digest;
     u16 nextId = 1;
     std::vector<int16_t> pcm;
@@ -437,7 +437,7 @@ u64 RunTitle(u32 seed, unsigned frames, std::size_t* restoreCount) {
             const auto packed = nlohmann::json::to_msgpack(snapshot);
             digest.Bytes(packed.data(), packed.size());
             auto restored = std::make_unique<NativeA32DspHle>(
-                std::vector<Oot3dNativeGame::NativeA32DspPhysicalRegion>{{kSampleBase, 0, kSampleBytes}});
+                std::vector<Sm3dlNativeGame::NativeA32DspPhysicalRegion>{{kSampleBase, 0, kSampleBytes}});
             Check(restored->RestoreState(nlohmann::json::from_msgpack(packed), &error), "restore");
             Check(restored->CaptureState() == snapshot, "save/restore round trip differs");
             hle = std::move(restored);
@@ -465,14 +465,14 @@ constexpr Expected kExpected[] = {
 
 // ----- cost --------------------------------------------------------------------------------------
 
-#if !defined(__SWITCH__) && !defined(OOT3D_QEMU_AARCH64_TEST)
+#if !defined(__SWITCH__) && !defined(SM3DL_QEMU_AARCH64_TEST)
 double ThreadSeconds() {
     timespec time{};
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
     return static_cast<double>(time.tv_sec) + time.tv_nsec * 1e-9;
 }
 
-// An OoT3D-like frame: sequenced music (looping ADPCM instrument samples at varied pitch), a
+// An SM3DL-like frame: sequenced music (looping ADPCM instrument samples at varied pitch), a
 // stereo PCM16 stream, sound effects retriggered from time to time, a few filtered voices, the
 // reverb send on aux 0 and the guest's aux return.
 void Benchmark() {
@@ -576,7 +576,7 @@ void Benchmark() {
 } // namespace
 
 int main(int argc, char** argv) {
-#if defined(OOT3D_QEMU_AARCH64_TEST)
+#if defined(SM3DL_QEMU_AARCH64_TEST)
     argc = 1; // The qemu runtime calls main() without arguments.
 #endif
     const bool digestOnly = argc > 1 && std::string(argv[1]) == "--digest";
@@ -601,7 +601,7 @@ int main(int argc, char** argv) {
         if (!digestOnly && reference != 0) Check(digest == reference, "digest differs from the original code");
     }
     std::printf("savestate round trips: %zu\n", restores);
-#if !defined(__SWITCH__) && !defined(OOT3D_QEMU_AARCH64_TEST)
+#if !defined(__SWITCH__) && !defined(SM3DL_QEMU_AARCH64_TEST)
     if (argc > 1 && (std::string(argv[1]) == "--bench" || benchOnly)) Benchmark();
 #endif
     AudioInterp::OverrideQuality(std::nullopt);

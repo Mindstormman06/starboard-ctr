@@ -1,10 +1,10 @@
-#include "fast/oot3d/pica_nri_pipeline_state.h"
-#include "fast/oot3d/pica_alpha_coverage_policy.h"
-#include "fast/oot3d/outline_occlusion_pass.h"
+#include "fast/sm3dl/pica_nri_pipeline_state.h"
+#include "fast/sm3dl/pica_alpha_coverage_policy.h"
+#include "fast/sm3dl/outline_occlusion_pass.h"
 #include "fast/renderer3ds/pica_vulkan_device_profile.h"
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 using Renderer3ds::kPicaColorAttachmentCount;
 VkFormat FindPicaDepthFormat(VkPhysicalDevice physicalDevice) {
     const auto format = Renderer3ds::ChoosePicaDepthFormat([physicalDevice](VkFormat candidate) {
@@ -348,4 +348,4 @@ Renderer3ds::NriPicaGraphicsPipelineDesc BuildPicaNriPipelineState(
     result.DepthStencilFormat = depthFormat;
     return result;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

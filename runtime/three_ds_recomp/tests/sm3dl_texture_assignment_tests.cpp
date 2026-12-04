@@ -1,14 +1,14 @@
-#include "fast/oot3d/texture_assignment_model.h"
-#include "fast/oot3d/texture_catalog_selection.h"
+#include "fast/sm3dl/texture_assignment_model.h"
+#include "fast/sm3dl/texture_catalog_selection.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <vector>
 
-TEST(Oot3dTextureAssignments,
+TEST(Sm3dlTextureAssignments,
      SharesOneSelectionAcrossGrassAndReflection) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     auto settings =
         GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     const TextureCatalogEntry texture{
@@ -37,9 +37,9 @@ TEST(Oot3dTextureAssignments,
         0.78F);
 }
 
-TEST(Oot3dTextureAssignments,
+TEST(Sm3dlTextureAssignments,
      ReassignsProfileWithoutDuplicatingOrRemovingGrass) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings;
     settings.Preset = GraphicsPreset::Custom;
     const TextureCatalogEntry texture{
@@ -72,9 +72,9 @@ TEST(Oot3dTextureAssignments,
                      .Assigned());
 }
 
-TEST(Oot3dTextureAssignments,
+TEST(Sm3dlTextureAssignments,
      RefreshesExistingGrassMetadataWithoutDuplicatingRule) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings grass;
     GrassPlacementRule rule;
     rule.RuleId = 7U;
@@ -92,9 +92,9 @@ TEST(Oot3dTextureAssignments,
     EXPECT_FALSE(AssignTextureToGrass(grass, texture));
 }
 
-TEST(Oot3dTextureAssignments,
+TEST(Sm3dlTextureAssignments,
      AllocatesStableRuleIdsIntoAvailableGaps) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     InteractiveGrassSettings grass;
     GrassPlacementRule first;
     first.RuleId = 1U;
@@ -110,9 +110,9 @@ TEST(Oot3dTextureAssignments,
     EXPECT_EQ(grass.Rules.back().RuleId, 2U);
 }
 
-TEST(Oot3dTextureAssignments,
+TEST(Sm3dlTextureAssignments,
      DistinguishesEqualHashesWithDifferentDimensions) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings;
     const TextureCatalogEntry small{
         0xABCDEFU, 0U, 32U, 32U, 4U, 1U};
@@ -170,9 +170,9 @@ TEST(Oot3dTextureAssignments,
             .Reflection.has_value());
 }
 
-TEST(Oot3dTextureCatalogSelection,
+TEST(Sm3dlTextureCatalogSelection,
      SortsAssignedFirstAndKeepsAStablePreferredSelection) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     std::vector<TextureCatalogEntry> entries{
         {30U, 0U, 16U, 16U, 0U, 100U},
         {10U, 0U, 8U, 8U, 0U, 1U},
@@ -198,9 +198,9 @@ TEST(Oot3dTextureCatalogSelection,
     EXPECT_EQ(retained->ContentHash, 20U);
 }
 
-TEST(Oot3dTextureCatalogSelection,
+TEST(Sm3dlTextureCatalogSelection,
      ActivatesRowsByCompleteIdentityAndRetainsTheExactEntry) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const std::array<TextureCatalogEntry, 3> entries{{
         {7U, 0U, 32U, 32U, 1U, 4U},
         {7U, 0U, 64U, 32U, 1U, 3U},
@@ -227,9 +227,9 @@ TEST(Oot3dTextureCatalogSelection,
     EXPECT_EQ(changed->NativeFormat, 2U);
 }
 
-TEST(Oot3dTextureCatalogSelection,
+TEST(Sm3dlTextureCatalogSelection,
      NavigatesForwardAndBackwardWithWraparound) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const std::array<TextureCatalogEntry, 3> entries{{
         {1U, 0U, 16U, 16U, 1U, 1U},
         {2U, 0U, 32U, 16U, 1U, 1U},

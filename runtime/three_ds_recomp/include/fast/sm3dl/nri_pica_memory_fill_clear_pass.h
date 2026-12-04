@@ -1,8 +1,8 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/pica_attachment_contract.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
 #include <vulkan/vulkan.h>
 
 #include <array>
@@ -10,7 +10,7 @@
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 
@@ -90,6 +90,6 @@ class NriPicaMemoryFillClearPass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

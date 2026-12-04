@@ -1,7 +1,7 @@
 #include "recomp/a32_runtime.h"
-#include "oot3d_aot_architectural_state.h"
-#include "oot3d_native_a32_vfp_ops.h"
-#include "../native_game_runtime/oot3d_native_whole_aot_runtime.h"
+#include "sm3dl_aot_architectural_state.h"
+#include "sm3dl_native_a32_vfp_ops.h"
+#include "../native_game_runtime/sm3dl_native_whole_aot_runtime.h"
 
 #include <array>
 #include <cstdint>
@@ -12,7 +12,7 @@
 
 namespace {
 
-class WordMemory final : public oot3d::recomp::a32::MemoryBus {
+class WordMemory final : public sm3dl::recomp::a32::MemoryBus {
   public:
     bool Read32(std::uint32_t address, std::uint32_t* value) override {
         if ((address & 3U) != 0 || address / 4U >= mWords.size()) {
@@ -34,38 +34,38 @@ class WordMemory final : public oot3d::recomp::a32::MemoryBus {
     std::array<std::uint32_t, 16> mWords{};
 };
 
-oot3d::recomp::a32::ExecutionResult ObserveFallbackPc(
-    oot3d::recomp::a32::FallbackReason,
+sm3dl::recomp::a32::ExecutionResult ObserveFallbackPc(
+    sm3dl::recomp::a32::FallbackReason,
     std::uint32_t pc,
-    const oot3d::recomp::a32::PackedOp&,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus&,
+    const sm3dl::recomp::a32::PackedOp&,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus&,
     void* user) {
     *static_cast<bool*>(user) = state.r[15] == pc;
-    return {oot3d::recomp::a32::ExitKind::Fallthrough, pc + 4U,
-            oot3d::recomp::a32::FallbackReason::None, 0U};
+    return {sm3dl::recomp::a32::ExitKind::Fallthrough, pc + 4U,
+            sm3dl::recomp::a32::FallbackReason::None, 0U};
 }
 
 bool ExecuteNativeProbe(
     std::uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus&,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus&,
+    sm3dl::recomp::a32::ExecutionResult* result,
     void*) {
     if (pc != 0x00103100U || result == nullptr) {
         return false;
     }
     state.r[0] = 0xC0DEF00DU;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[14],
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, state.r[14],
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     return true;
 }
 
 bool ExecuteRegistrylessNativeProbe(
     std::uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus&,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus&,
+    sm3dl::recomp::a32::ExecutionResult* result,
     std::uint32_t blockBudget,
     std::uint32_t* blocksConsumed,
     void* user) {
@@ -75,8 +75,8 @@ bool ExecuteRegistrylessNativeProbe(
     *static_cast<bool*>(user) = true;
     state.r[0] = 0xA07A07U;
     *blocksConsumed = 2U;
-    *result = {oot3d::recomp::a32::ExitKind::Svc, pc,
-               oot3d::recomp::a32::FallbackReason::None, 0x42U};
+    *result = {sm3dl::recomp::a32::ExitKind::Svc, pc,
+               sm3dl::recomp::a32::FallbackReason::None, 0x42U};
     return true;
 }
 
@@ -84,7 +84,7 @@ bool ExecuteRegistrylessNativeProbe(
 
 int main() {
     {
-        Oot3dNativeGame::Oot3dAotBlockEntryFilter filter;
+        Sm3dlNativeGame::Sm3dlAotBlockEntryFilter filter;
         constexpr std::array<std::uint32_t, 4> hookPcs{
             0x00100000U, 0x00123454U, 0x00567898U, 0x00ABCDF0U};
         for (const std::uint32_t pc : hookPcs) {
@@ -99,15 +99,15 @@ int main() {
     }
 
     {
-        using Oot3dNativeGame::Oot3dAotExternalStateAccessFor;
+        using Sm3dlNativeGame::Sm3dlAotExternalStateAccessFor;
         constexpr auto pica =
-            Oot3dAotExternalStateAccessFor(0x00307BD8U);
+            Sm3dlAotExternalStateAccessFor(0x00307BD8U);
         constexpr auto multiply =
-            Oot3dAotExternalStateAccessFor(0x0036C174U);
+            Sm3dlAotExternalStateAccessFor(0x0036C174U);
         constexpr auto copy =
-            Oot3dAotExternalStateAccessFor(0x00372224U);
+            Sm3dlAotExternalStateAccessFor(0x00372224U);
         constexpr auto conservative =
-            Oot3dAotExternalStateAccessFor(0x00100000U);
+            Sm3dlAotExternalStateAccessFor(0x00100000U);
         if (pica.InputGprs != 0x600FU || pica.OutputGprs != 0U ||
             pica.InputFlags || pica.OutputFlags ||
             multiply.InputGprs != 0x4007U ||
@@ -123,15 +123,15 @@ int main() {
     }
 
 
-    oot3d::recomp::a32::GuestState observableState{};
+    sm3dl::recomp::a32::GuestState observableState{};
     observableState.r[0] = 0x51A7E123U;
     try {
-        Oot3dNativeGame::Oot3dWholeAotExitAt(
+        Sm3dlNativeGame::Sm3dlWholeAotExitAt(
             0x00123450U, observableState);
-    } catch (const Oot3dNativeGame::Oot3dWholeAotObservableExit& exit) {
-        oot3d::recomp::a32::GuestState restoredState{};
+    } catch (const Sm3dlNativeGame::Sm3dlWholeAotObservableExit& exit) {
+        sm3dl::recomp::a32::GuestState restoredState{};
         if (exit.Pc != 0x00123450U ||
-            !Oot3dNativeGame::Oot3dWholeAotTakeObservableExitSnapshot(
+            !Sm3dlNativeGame::Sm3dlWholeAotTakeObservableExitSnapshot(
                 exit.Pc, &restoredState) ||
             restoredState.r[0] != observableState.r[0]) {
             std::cerr << "AOT observable exit lost materialized guest state\n";
@@ -139,7 +139,7 @@ int main() {
         }
     }
 
-    using namespace oot3d::recomp::a32;
+    using namespace sm3dl::recomp::a32;
     constexpr PackedOp ops[] = {
         {0xE3A0002AU, EncodeMetadata(Opcode::MovImm, Condition::Al, Immediate)},
         {0xE2800001U, EncodeMetadata(Opcode::Add, Condition::Al, Immediate)},
@@ -148,15 +148,15 @@ int main() {
     GuestState state{};
     WordMemory memory;
     {
-        using namespace Oot3dNativeGame;
+        using namespace Sm3dlNativeGame;
         GuestState promotedGuest{};
         promotedGuest.r[0] = 7U;
         promotedGuest.cpsr = kFlagC | (1U << 27U);
-        Oot3dAotArchitecturalState promoted(promotedGuest);
+        Sm3dlAotArchitecturalState promoted(promotedGuest);
         promoted.R[0] = 9U;
         promoted.Flags.SetAdd(
             0x7FFFFFFFU, 1U,
-            Oot3dAotFlagMask::N | Oot3dAotFlagMask::V);
+            Sm3dlAotFlagMask::N | Sm3dlAotFlagMask::V);
         if (promotedGuest.r[0] != 7U ||
             promotedGuest.cpsr != (kFlagC | (1U << 27U))) {
             std::cerr << "promoted state became observable before flush\n";
@@ -179,17 +179,17 @@ int main() {
             return 1;
         }
 
-        Oot3dAotLazyFlags shiftFlags(kFlagZ | kFlagC);
+        Sm3dlAotLazyFlags shiftFlags(kFlagZ | kFlagC);
         uint32_t nonZeroBitCount = 0U;
-        Oot3dAotSetLogicalFlags(
+        Sm3dlAotSetLogicalFlags(
             shiftFlags, 0x7FU & 1U, shiftFlags.C(),
-            Oot3dAotFlagMask::Z);
+            Sm3dlAotFlagMask::Z);
         if (!shiftFlags.Z()) {
             ++nonZeroBitCount;
         }
-        Oot3dAotSetSubtractFlags(
+        Sm3dlAotSetSubtractFlags(
             shiftFlags, 1U, 1U,
-            Oot3dAotFlagMask::C | Oot3dAotFlagMask::Z);
+            Sm3dlAotFlagMask::C | Sm3dlAotFlagMask::Z);
         if (nonZeroBitCount != 1U || !shiftFlags.Z() || !shiftFlags.C()) {
             std::cerr << "partial flags sequence failed\n";
             return 1;

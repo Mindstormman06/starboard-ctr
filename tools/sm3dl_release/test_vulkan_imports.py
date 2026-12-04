@@ -42,7 +42,7 @@ def pe_import_fixture(imports: dict[str, list[str]]) -> bytes:
 class VulkanImportTests(unittest.TestCase):
     def check(self, image: bytes, **options) -> list[str]:
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "TriAevum.exe"
+            path = Path(folder) / "Sm3dl.exe"
             path.write_bytes(image)
             return vulkan_import_errors(path, **options)
 
@@ -59,7 +59,7 @@ class VulkanImportTests(unittest.TestCase):
             "KERNEL32.dll": ["Sleep"],
             "vulkan-1.dll": ["vkCreateInstance", "vkWaitSemaphores", "vkGetPhysicalDeviceFeatures2"],
         }))
-        self.assertEqual(errors, ["TriAevum.exe imports Vulkan commands that older loaders lack: "
+        self.assertEqual(errors, ["Sm3dl.exe imports Vulkan commands that older loaders lack: "
                                   "vkGetPhysicalDeviceFeatures2, vkWaitSemaphores"])
 
     def test_the_device_group_swapchain_commands_are_not_baseline(self):
@@ -70,7 +70,7 @@ class VulkanImportTests(unittest.TestCase):
         self.assertEqual(self.check(pe_import_fixture({"d3d12.dll": ["D3D12CreateDevice"]})), [])
 
     def test_a_file_that_is_not_a_pe_image(self):
-        self.assertEqual(self.check(b"MZ generic runtime"), ["TriAevum.exe is not a PE image"])
+        self.assertEqual(self.check(b"MZ generic runtime"), ["Sm3dl.exe is not a PE image"])
         self.assertEqual(self.check(b"MZ generic runtime", require_pe=False), [])
 
 

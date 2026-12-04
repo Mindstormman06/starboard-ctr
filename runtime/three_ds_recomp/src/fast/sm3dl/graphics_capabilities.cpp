@@ -1,6 +1,6 @@
-#include "fast/oot3d/graphics_capabilities.h"
+#include "fast/sm3dl/graphics_capabilities.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 const GraphicsCapabilityState kUnavailable{ false, "capability not reported" };
 }
@@ -20,4 +20,4 @@ GraphicsCapabilities::Get(GraphicsCapability capability) const {
     return found == mStates.end() ? kUnavailable : found->second;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

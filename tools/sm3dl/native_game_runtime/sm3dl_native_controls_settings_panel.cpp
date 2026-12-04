@@ -1,6 +1,6 @@
-#include "oot3d_key_hint.h"
-#include "oot3d_native_controls_settings_panel.h"
-#include "oot3d_top_screen_control_widgets.h"
+#include "sm3dl_key_hint.h"
+#include "sm3dl_native_controls_settings_panel.h"
+#include "sm3dl_top_screen_control_widgets.h"
 
 #include <imgui.h>
 
@@ -10,7 +10,7 @@
 #include <string>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 template <typename Enum, std::size_t Size>
@@ -193,7 +193,7 @@ bool SourceUses(NativeMotionSource configured,
 }
 
 class NativeControlsSettingsPanel final
-    : public Fast::Oot3d::GraphicsSettingsPanelTab {
+    : public Fast::Sm3dl::GraphicsSettingsPanelTab {
  public:
   NativeControlsSettingsPanel(
       std::shared_ptr<NativeControlConfigRuntime> controls,
@@ -469,7 +469,7 @@ class NativeControlsSettingsPanel final
       MarkCustom(mControlDraft, mControlDirty);
     }
     if (mBindingDevice == BindingDevice::Controller && ImGui::IsItemHovered()) {
-      ImGui::SetTooltip(TRIAEVUM_KEY_HINT("Exchange both pairs of controller bindings.",
+      ImGui::SetTooltip(SM3DL_KEY_HINT("Exchange both pairs of controller bindings.",
                                         "Exchange both pairs of controller bindings. Keyboard and mouse bindings are unchanged."));
     }
     ImGui::PushID(static_cast<int>(mBindingDevice));
@@ -776,7 +776,7 @@ class NativeControlsSettingsPanel final
 
 } // namespace
 
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateNativeControlsSettingsPanel(
     std::shared_ptr<NativeControlConfigRuntime> controls,
     std::shared_ptr<TopScreenUiConfigRuntime> topScreen) {
@@ -784,4 +784,4 @@ CreateNativeControlsSettingsPanel(
       std::move(controls), std::move(topScreen));
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

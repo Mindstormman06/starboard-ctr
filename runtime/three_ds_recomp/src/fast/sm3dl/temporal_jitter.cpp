@@ -1,9 +1,9 @@
-#include "fast/oot3d/temporal_jitter.h"
+#include "fast/sm3dl/temporal_jitter.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 float RadicalInverse(uint32_t index, uint32_t base) {
@@ -50,4 +50,4 @@ bool HasPerspectiveClipW(const std::array<float, 16>& matrix) {
                std::abs(matrix[11]) > 1.0e-6F;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

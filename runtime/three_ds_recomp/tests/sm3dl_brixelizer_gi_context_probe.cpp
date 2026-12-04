@@ -15,7 +15,7 @@
 namespace {
 
 [[noreturn]] void Fail(const char* message, long code = 0) {
-    std::fprintf(stderr, "oot3d_brixelizer_gi_context_probe: %s (%ld)\n", message, code);
+    std::fprintf(stderr, "sm3dl_brixelizer_gi_context_probe: %s (%ld)\n", message, code);
     std::exit(1);
 }
 
@@ -31,7 +31,7 @@ struct Device {
 
 bool CreateDevice(Device& device) {
     VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    application.pApplicationName = "oot3d_brixelizer_gi_context_probe";
+    application.pApplicationName = "sm3dl_brixelizer_gi_context_probe";
     application.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instanceInfo.pApplicationInfo = &application;
@@ -87,7 +87,7 @@ bool CreateDevice(Device& device) {
 int main() {
     Device device;
     if (!CreateDevice(device)) {
-        std::puts("oot3d_brixelizer_gi_context_probe: skipped, no Vulkan 1.3 device");
+        std::puts("sm3dl_brixelizer_gi_context_probe: skipped, no Vulkan 1.3 device");
         return 77;
     }
     constexpr size_t contexts = FFX_BRIXELIZER_CONTEXT_COUNT + FFX_BRIXELIZER_GI_CONTEXT_COUNT;
@@ -124,6 +124,6 @@ int main() {
 
     if (ffxBrixelizerGIContextDestroy(gi.get()) != FFX_OK) Fail("Brixelizer GI destroy");
     if (ffxBrixelizerContextDestroy(brixelizer.get()) != FFX_OK) Fail("Brixelizer destroy");
-    std::puts("oot3d_brixelizer_gi_context_probe: ok");
+    std::puts("sm3dl_brixelizer_gi_context_probe: ok");
     return 0;
 }

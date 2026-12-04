@@ -91,9 +91,9 @@ inline constexpr float kPicaWaterSurfaceMinimumCoverage = 0.5F;
 }
 
 // The title's water textures: a local catalog the installer generates from
-// the user's RomFS (tools/triaevum_release/water_textures.py), keyed like
+// the user's RomFS (tools/sm3dl_release/water_textures.py), keyed like
 // texture materials by the base level's content hash and size. Text format:
-// a "triaevum-water-textures 1" line, then "<hash hex> <width> <height>
+// a "sm3dl-water-textures 1" line, then "<hash hex> <width> <height>
 // <role mask>" lines.
 enum PicaWaterTextureRole : uint8_t {
     kPicaWaterTextureSurface = 1U,
@@ -116,7 +116,7 @@ public:
             if (!result.empty() && result.back() == '\r') result.remove_suffix(1);
             return result;
         };
-        if (line() != "triaevum-water-textures 1") return std::nullopt;
+        if (line() != "sm3dl-water-textures 1") return std::nullopt;
         PicaWaterTextureCatalog catalog;
         while (!text.empty()) {
             const auto entry = line();

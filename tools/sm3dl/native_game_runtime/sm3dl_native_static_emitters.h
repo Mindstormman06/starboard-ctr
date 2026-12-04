@@ -1,7 +1,7 @@
 #pragma once
 
 // The architecture's own light: emitters found in the room geometry by the
-// installer (tools/triaevum_release/scene_lights.py over the room CMBs:
+// installer (tools/sm3dl_release/scene_lights.py over the room CMBs:
 // lava and fire surfaces, windows, light shafts, magic glows, and the lamps
 // interiors draw as glow cards or glowing bodies), published as scene point lights of the rooms the title has
 // loaded. ROM-derived data, kept with the user's other generated files;
@@ -24,11 +24,11 @@
 #include <tuple>
 #include <vector>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 class MemoryBus;
-} // namespace oot3d::recomp::a32
+} // namespace sm3dl::recomp::a32
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class NativeStaticEmitterCategory : uint8_t { FireLava, WindowLamp, LightShaft, MagicGlow, Lamp, Doorway };
 
@@ -51,12 +51,12 @@ inline constexpr uint32_t kNativeRoomFingerprintBytes = 128U;
 
 class NativeStaticEmitterCatalog {
 public:
-    // A triaevum.scene-lights version 1 catalog.
+    // A sm3dl.scene-lights version 1 catalog.
     [[nodiscard]] static std::shared_ptr<const NativeStaticEmitterCatalog> Parse(std::string_view text,
                                                                                  std::string* error = nullptr);
     [[nodiscard]] static std::shared_ptr<const NativeStaticEmitterCatalog> LoadFile(
         const std::filesystem::path& path, std::string* error = nullptr);
-    // TRIAEVUM_SCENE_LIGHT_CATALOG names the catalog (the launcher's
+    // SM3DL_SCENE_LIGHT_CATALOG names the catalog (the launcher's
     // --scene-light-catalog); none: no catalog.
     [[nodiscard]] static std::shared_ptr<const NativeStaticEmitterCatalog> FromEnvironment();
     // The emitters of the room file with this fingerprint; none for a file
@@ -80,7 +80,7 @@ struct NativeLoadedRoom {
 // its command list +0x4FFC, previous room s8 +0x500C with +0x53D8; a room is
 // loaded once its commands are installed) and their files' fingerprints.
 [[nodiscard]] std::vector<NativeLoadedRoom> NativeLoadedRooms(uint32_t playState,
-                                                              oot3d::recomp::a32::MemoryBus& memory);
+                                                              sm3dl::recomp::a32::MemoryBus& memory);
 
 // Appends the lights of the loaded rooms of the scene (group 3). Identities
 // are synthetic (0xA5 in the top byte, then scene, room and index): no guest
@@ -92,4 +92,4 @@ void CaptureStaticEmitters(const NativeStaticEmitterCatalog& catalog, uint16_t s
                            std::vector<Fast::Renderer3ds::PicaScenePointLight>& lights,
                            Fast::Renderer3ds::PicaSurfaceEmissionRegistry* emission = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

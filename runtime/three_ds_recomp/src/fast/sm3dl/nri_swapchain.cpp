@@ -1,10 +1,10 @@
-#include "fast/oot3d/nri_swapchain.h"
+#include "fast/sm3dl/nri_swapchain.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 
 #include <NRI.h>
@@ -17,10 +17,10 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 VkFormat ToVkSwapchainFormat(nri::Format format) {
     switch (format) {
         case nri::Format::BGRA8_UNORM:
@@ -58,7 +58,7 @@ struct NriSwapchain::Impl {
     uint32_t AcquiredImage = UINT32_MAX;
     bool Initialized = false;
     std::string Reason = "NRI swapchain is not initialized";
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::Device* Device = nullptr;
     nri::CoreInterface* Core = nullptr;
     nri::WrapperVKInterface Wrapper{};
@@ -82,7 +82,7 @@ NriSwapchain::~NriSwapchain() {
 bool NriSwapchain::Initialize(NriInteropContext& interop) {
     Shutdown();
     if (const char* enabled =
-            std::getenv("OOT3D_GRAPHICS_NRI_SWAPCHAIN");
+            std::getenv("SM3DL_GRAPHICS_NRI_SWAPCHAIN");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mImpl->Reason = "NRI swapchain disabled by environment";
         return false;
@@ -92,7 +92,7 @@ bool NriSwapchain::Initialize(NriInteropContext& interop) {
     mImpl->Reason =
         "NRI swapchain ownership is currently supported on Windows";
     return false;
-#elif !defined(ENABLE_OOT3D_NRI)
+#elif !defined(ENABLE_SM3DL_NRI)
     (void)interop;
     mImpl->Reason = "NRI swapchain was not compiled";
     return false;
@@ -140,7 +140,7 @@ bool NriSwapchain::Initialize(NriInteropContext& interop) {
 
 bool NriSwapchain::Create(const NriSwapchainDesc& desc) {
     Destroy();
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -297,7 +297,7 @@ bool NriSwapchain::Create(const NriSwapchainDesc& desc) {
 }
 
 void NriSwapchain::Destroy() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         for (nri::Fence* fence : mImpl->ReleaseFences)
             if (fence != nullptr) mImpl->Core->DestroyFence(fence);
@@ -341,7 +341,7 @@ void NriSwapchain::Shutdown() {
 
 NriSwapchainOperationResult NriSwapchain::Acquire(
     uint32_t frameIndex, uint32_t& imageIndex) {
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameIndex;
     (void)imageIndex;
     return NriSwapchainOperationResult::Failure;
@@ -364,7 +364,7 @@ NriSwapchainOperationResult NriSwapchain::Acquire(
 
 NriSwapchainOperationResult NriSwapchain::Present(
     uint32_t imageIndex) {
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)imageIndex;
     return NriSwapchainOperationResult::Failure;
 #else
@@ -384,7 +384,7 @@ NriSwapchainOperationResult NriSwapchain::Present(
 }
 
 bool NriSwapchain::Supported() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Initialized && mImpl->Device != nullptr &&
            mImpl->Core != nullptr && mImpl->Queue != nullptr &&
            mImpl->Interop != nullptr && mImpl->Interop->Available();
@@ -394,7 +394,7 @@ bool NriSwapchain::Supported() const {
 }
 
 bool NriSwapchain::Active() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return Supported() && mImpl->Swapchain != nullptr &&
            !mImpl->Images.empty();
 #else
@@ -434,6 +434,6 @@ const std::string& NriSwapchain::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

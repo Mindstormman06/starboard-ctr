@@ -1,9 +1,9 @@
 // Optional per-source interpolation (config/audio_interpolation): equivalence, quality and cost.
 //
-//   oot3d_native_audio_interpolation_tests            run every check
-//   oot3d_native_audio_interpolation_tests --bench    also time 24 voices per DSP frame
+//   sm3dl_native_audio_interpolation_tests            run every check
+//   sm3dl_native_audio_interpolation_tests --bench    also time 24 voices per DSP frame
 //
-// Built with -DTRIAEVUM_INTERPOLATION_REFERENCE against the pre-option audio_core sources it only
+// Built with -DSM3DL_INTERPOLATION_REFERENCE against the pre-option audio_core sources it only
 // prints the original-mode digest, which is how kOriginalDigest below was obtained.
 #include "audio_core/hle/source.h"
 #include "audio_core/interpolate.h"
@@ -214,11 +214,11 @@ u64 OriginalDigest() {
     return all.value;
 }
 
-#if !defined(TRIAEVUM_INTERPOLATION_REFERENCE)
+#if !defined(SM3DL_INTERPOLATION_REFERENCE)
 using AudioInterp::Quality;
 
 // Digest of OriginalDigest() produced by the audio_core sources before the option existed
-// (topscreen-3.0, built with -DTRIAEVUM_INTERPOLATION_REFERENCE).
+// (topscreen-3.0, built with -DSM3DL_INTERPOLATION_REFERENCE).
 constexpr u64 kOriginalDigest = 0x26605ac4f22ad8d8ULL;
 
 void OriginalModeIsUnchanged() {
@@ -488,7 +488,7 @@ void SavestateTests() {
 // ----- cost --------------------------------------------------------------------------------------
 
 void Benchmark() {
-    // 24 voices as in OoT3D: mostly mono ADPCM, a few stereo PCM16 (music/ambience), varied pitch.
+    // 24 voices as in SM3DL: mostly mono ADPCM, a few stereo PCM16 (music/ambience), varied pitch.
     std::vector<u8> memory(kMemoryBytes);
     std::mt19937 random(9);
     for (auto& byte : memory) byte = static_cast<u8>(random());
@@ -560,7 +560,7 @@ void Benchmark() {
 
 int main(int argc, char** argv) {
     try {
-#if defined(TRIAEVUM_INTERPOLATION_REFERENCE)
+#if defined(SM3DL_INTERPOLATION_REFERENCE)
         (void)argc;
         (void)argv;
         std::printf("%016llx\n", static_cast<unsigned long long>(OriginalDigest()));

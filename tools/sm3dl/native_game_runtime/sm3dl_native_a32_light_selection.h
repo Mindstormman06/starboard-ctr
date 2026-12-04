@@ -16,7 +16,7 @@
 #include <span>
 #include <unordered_map>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeSceneLightSelectionSettings {
     // Added lights per frame (of the renderer's 32 slots).
@@ -73,4 +73,4 @@ private:
 [[nodiscard]] float ScenePointLightAt(const Fast::Renderer3ds::PicaScenePointLight& light,
                                       const std::array<float, 3>& at) noexcept;
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

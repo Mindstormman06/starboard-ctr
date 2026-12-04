@@ -1,9 +1,9 @@
-#include "fast/oot3d/perspective_fov_policy.h"
+#include "fast/sm3dl/perspective_fov_policy.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 PerspectiveFovResult ResolvePerspectiveFov(
     const PerspectiveFovInput& input) noexcept {
@@ -69,4 +69,4 @@ PerspectiveFovResult ResolvePerspectiveFov(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,13 +1,13 @@
 #include <unordered_map>
-#include "fast/oot3d/grass_overlay_mask.h"
-#include "fast/oot3d/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_overlay_mask.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 using Point = std::array<float, 3>;
 Point Sub(const Point& a, const Point& b) {
@@ -473,4 +473,4 @@ std::shared_ptr<const GrassOverlaySet> ResolveGrassOverlayTextures(std::shared_p
         }
     return copy;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/texture_catalog_runtime.h"
+#include "fast/sm3dl/texture_catalog_runtime.h"
 
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class TextureCatalogSortMode : uint8_t {
     MostObserved,
@@ -61,4 +61,4 @@ MoveTextureCatalogSelection(
     std::span<const TextureCatalogEntry> entries,
     int offset);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

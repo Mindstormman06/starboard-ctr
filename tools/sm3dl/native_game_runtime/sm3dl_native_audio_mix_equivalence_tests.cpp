@@ -2,15 +2,15 @@
 // vendored Azahar DSP audio mixer (SimpleFilter, BiquadFilter, AudioInterp::Linear,
 // DecodeADPCMInto, Source::MixInto).
 //
-//   oot3d_native_audio_mix_equivalence_tests          sample-for-sample tests vs reference
-//   oot3d_native_audio_mix_equivalence_tests --bench  tests + ns/sample benchmark
+//   sm3dl_native_audio_mix_equivalence_tests          sample-for-sample tests vs reference
+//   sm3dl_native_audio_mix_equivalence_tests --bench  tests + ns/sample benchmark
 #include "audio_core/codec.h"
 #include "audio_core/hle/filter.h"
 #include "audio_core/hle/mixers.h"
 #include "audio_core/hle/shared_memory.h"
 #include "audio_core/hle/source.h"
 #include "audio_core/interpolate.h"
-#include "oot3d_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_dsp_hle.h"
 
 #include <nlohmann/json.hpp>
 
@@ -348,7 +348,7 @@ void TestMixersAndDspSliceIoEquivalence() {
     std::vector<u8> samples(4096U, 0x11U);
     std::size_t bytesRead = 0;
     std::size_t bytesWritten = 0;
-    Oot3dNativeGame::NativeDspMemoryAccess access;
+    Sm3dlNativeGame::NativeDspMemoryAccess access;
     access.Read = [&](u32 addr, std::span<u8> out) {
         if (addr < kDspBase || addr - kDspBase + out.size() > dsp.size()) return false;
         std::memcpy(out.data(), dsp.data() + (addr - kDspBase), out.size());
@@ -387,7 +387,7 @@ void TestMixersAndDspSliceIoEquivalence() {
     regionAt(0).source_configurations.config[0].buffers[0].physical_address = 0x20000000U;
     regionAt(0).source_configurations.config[0].buffers[0].length = 320U;
 
-    Oot3dNativeGame::NativeA32DspHle hle({{0x20000000U, 0x14000000U, samples.size()}});
+    Sm3dlNativeGame::NativeA32DspHle hle({{0x20000000U, 0x14000000U, samples.size()}});
     std::vector<int16_t> pcm;
     std::string error;
     Require(hle.ProcessFrame(access, pcm, &error), "NativeA32DspHle initial frame failed");
@@ -703,7 +703,7 @@ int main(int argc, char** argv) {
         TestAdpcmDecodeEquivalence();
         TestSourceMixIntoEquivalence();
         TestMixersAndDspSliceIoEquivalence();
-        std::puts("oot3d_native_audio_mix_equivalence_tests: ok");
+        std::puts("sm3dl_native_audio_mix_equivalence_tests: ok");
     }
     if (bench || benchOnly) {
         RunBenchmark();

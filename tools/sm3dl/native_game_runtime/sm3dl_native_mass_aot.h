@@ -7,11 +7,11 @@
 #include <span>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32Memory;
 
-struct Oot3dMassAotStats {
+struct Sm3dlMassAotStats {
     uint64_t Calls = 0;
     uint64_t Blocks = 0;
     uint64_t RegionExits = 0;
@@ -23,32 +23,32 @@ struct Oot3dMassAotStats {
     uint64_t UnsupportedExits = 0;
 };
 
-struct Oot3dMassAotPcFilter {
+struct Sm3dlMassAotPcFilter {
     uint32_t BasePc = 0;
     size_t SlotCount = 0;
     std::vector<uint64_t> Words;
     bool MatchAll = false;
 };
 
-bool Oot3dMassAotAvailable() noexcept;
-std::span<const uint32_t> Oot3dMassAotBlockEntryPoints() noexcept;
-size_t Oot3dMassAotExcludedBoundaryCount() noexcept;
-Oot3dMassAotPcFilter BuildOot3dMassAotPcFilter(
+bool Sm3dlMassAotAvailable() noexcept;
+std::span<const uint32_t> Sm3dlMassAotBlockEntryPoints() noexcept;
+size_t Sm3dlMassAotExcludedBoundaryCount() noexcept;
+Sm3dlMassAotPcFilter BuildSm3dlMassAotPcFilter(
     std::span<const uint32_t> pcs, bool matchAllWhenEmpty);
-void ResetOot3dMassAotStats() noexcept;
-Oot3dMassAotStats GetOot3dMassAotStats() noexcept;
+void ResetSm3dlMassAotStats() noexcept;
+Sm3dlMassAotStats GetSm3dlMassAotStats() noexcept;
 
-bool ExecuteOot3dMassAot(
+bool ExecuteSm3dlMassAot(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::ExecutionResult* result,
     uint32_t blockBudget,
     uint32_t* blocksConsumed,
-    oot3d::recomp::a32::BlockEntryCallback blockEntry,
+    sm3dl::recomp::a32::BlockEntryCallback blockEntry,
     void* blockEntryUser,
-    const Oot3dMassAotPcFilter& blockEntryFilter,
-    const Oot3dMassAotPcFilter& observableExitFilter,
+    const Sm3dlMassAotPcFilter& blockEntryFilter,
+    const Sm3dlMassAotPcFilter& observableExitFilter,
     bool skipFirstBlockEntry);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

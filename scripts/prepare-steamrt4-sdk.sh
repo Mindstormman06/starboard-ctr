@@ -17,7 +17,7 @@ if [[ "$sdk" == / || "$work" == / || "$sdk/" == "$work/"* ||
   printf 'SDK, work and repository must be separate directories.\n' >&2
   exit 2
 fi
-stamp="$sdk/.triaevum-steamrt4-sdk"
+stamp="$sdk/.sm3dl-steamrt4-sdk"
 recipe="$(sha256sum "$root/scripts/steamrt4-sdk-dependencies.sh" | cut -d ' ' -f 1)"
 identity="$expected:$recipe"
 if [[ -f "$stamp" && "$(<"$stamp")" == "$identity" ]]; then
@@ -44,6 +44,6 @@ staging="$(mktemp -d "$work/sdk-dependencies.XXXXXX")"
 bash "$root/scripts/run-in-steamrt4.sh" "$sdk" "$work" \
   bash /home/src/scripts/steamrt4-sdk-dependencies.sh "/home/work/$(basename -- "$staging")"
 cp -a "$staging/root/usr/." "$sdk/usr/"
-cp "$staging/SHA256SUMS" "$sdk/.triaevum-dependency-sha256sums"
+cp "$staging/SHA256SUMS" "$sdk/.sm3dl-dependency-sha256sums"
 printf '%s\n' "$identity" > "$stamp"
 printf 'Prepared Steam Runtime %s SDK: %s\n' "$version" "$sdk"

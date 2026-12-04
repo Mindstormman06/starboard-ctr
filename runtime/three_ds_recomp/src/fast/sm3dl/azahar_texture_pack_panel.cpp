@@ -1,10 +1,10 @@
-#include "fast/oot3d/azahar_texture_pack_panel.h"
+#include "fast/sm3dl/azahar_texture_pack_panel.h"
 
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 
 #include <imgui.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 int ResizeStringInput(ImGuiInputTextCallbackData* data) {
@@ -66,7 +66,7 @@ bool DrawAzaharTexturePackPanel(AzaharTexturePackSettings& settings, AzaharTextu
         changed = true;
     }
 
-    auto& texturePacks = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();
+    auto& texturePacks = ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance();
     if (ImGui::Button("Reload custom textures")) {
         texturePacks.Reload();
         state.Status = "Custom texture and material reload requested";
@@ -96,4 +96,4 @@ bool DrawAzaharTexturePackPanel(AzaharTexturePackSettings& settings, AzaharTextu
     return changed;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

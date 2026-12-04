@@ -1,9 +1,9 @@
-#include "fast/oot3d/grass_collision_resolver.h"
+#include "fast/sm3dl/grass_collision_resolver.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 float Length2(float x, float z) { return std::sqrt(x * x + z * z); }
@@ -86,4 +86,4 @@ GrassCollisionResult ResolveGrassCollision(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

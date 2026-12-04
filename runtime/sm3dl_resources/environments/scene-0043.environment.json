@@ -415,7 +415,7 @@
     "source": "independent"
   },
   "sceneId": 67,
-  "schema": "triaevum.scene-environment",
+  "schema": "sm3dl.scene-environment",
   "shadowCasterFaces": "both",
   "version": 5
 }

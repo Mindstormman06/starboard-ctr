@@ -1,6 +1,6 @@
 #pragma once
 
-// Comparison cycle (config/ab_cycle on the console, TRIAEVUM_AB_CYCLE on the
+// Comparison cycle (config/ab_cycle on the console, SM3DL_AB_CYCLE on the
 // desktop): for the first minutes of a run the program turns one switch at a
 // time to the opposite of its configured value, a few seconds each, and
 // writes which variant was active into logs/perf.txt next to the GPU times.
@@ -30,7 +30,7 @@
 // configured state ("base") and is visited between the others, so every
 // variant has base intervals next to it in time.
 //
-// The driver (oot3d_native_a32_window_frame.cpp) advances at the perf
+// The driver (sm3dl_native_a32_window_frame.cpp) advances at the perf
 // window's boundaries, so one perf interval never mixes two variants.
 
 #include <array>
@@ -63,7 +63,7 @@ enum Bit : uint32_t {
     kEarlySubmit = 1U << 15,
     // The game's right-eye draw list (ctr_right_eye_skip.h).
     kRightEye = 1U << 16,
-    // Plan worker core mask 0|1|2 with ideal core 0 (oot3d_switch_threads.h).
+    // Plan worker core mask 0|1|2 with ideal core 0 (sm3dl_switch_threads.h).
     kPlanCore0 = 1U << 17,
 };
 
@@ -141,7 +141,7 @@ inline const Config& GetConfig() {
         text << file.rdbuf();
         return ParseConfig(text.str());
 #else
-        const char* value = std::getenv("TRIAEVUM_AB_CYCLE");
+        const char* value = std::getenv("SM3DL_AB_CYCLE");
         if (value == nullptr) return Config{};
         return ParseConfig(value);
 #endif
@@ -154,7 +154,7 @@ struct State {
     // 0: base; n: Variants[n - 1]. For the log and the on-screen label.
     std::atomic<uint32_t> Index{0U};
     std::atomic<bool> Running{false};
-    // The in-game settings menu (oot3d_native_settings_menu.h) turns the
+    // The in-game settings menu (sm3dl_native_settings_menu.h) turns the
     // same switches: MenuBits are the bits it has turned from their
     // configured state, MenuTouched the bits of every switch it changed in
     // this run. The menu's choice wins over the cycle for those switches

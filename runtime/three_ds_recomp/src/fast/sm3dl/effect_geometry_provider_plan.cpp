@@ -1,11 +1,11 @@
-#include "fast/oot3d/effect_geometry_provider_plan.h"
-#include "fast/oot3d/pica_scene_publication_adapter.h"
+#include "fast/sm3dl/effect_geometry_provider_plan.h"
+#include "fast/sm3dl/pica_scene_publication_adapter.h"
 
 #include <algorithm>
 #include <array>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] constexpr uint64_t ResourceBit(
@@ -164,7 +164,7 @@ EffectGeometryProviderPlan BuildEffectGeometryProviderPlan(
     plan.mExportsExtensionGeometry =
         graph.ExportsResource(EffectResource::ExtensionGeometry);
     const auto sceneRequirements =
-        BuildOot3dGeometryProviderSceneRequirements();
+        BuildSm3dlGeometryProviderSceneRequirements();
     std::array<::Fast::Renderer::ExtensionSceneCapabilityRequirement, 3U>
         selectedRequirements{};
     size_t selectedRequirementCount = 0U;
@@ -256,4 +256,4 @@ EffectGeometryProviderExecutionLedger::Summary() const noexcept {
     return mSummary;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

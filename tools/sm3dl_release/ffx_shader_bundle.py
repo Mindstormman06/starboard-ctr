@@ -33,7 +33,7 @@ def export(sdk, generated, output):
     if not headers or not any(p.name.endswith('_permutations.h') for p in headers):
         raise ValueError('No generated shader permutation headers')
     overlay = generated / 'source/sssr/ffx_sssr_callbacks_glsl.h'
-    manifest = dict(format='triaevum_ffx_vulkan_shader_bundle_v1',
+    manifest = dict(format='sm3dl_ffx_vulkan_shader_bundle_v1',
         inputs=inputs(sdk), overlay_sha256=digest(overlay, text=True),
         headers={p.name: digest(p) for p in headers})
     output.mkdir(parents=True)
@@ -44,7 +44,7 @@ def export(sdk, generated, output):
 
 def install(sdk, bundle, overlay, output):
     manifest = json.loads((bundle / 'manifest.json').read_text())
-    if (manifest.get('format') != 'triaevum_ffx_vulkan_shader_bundle_v1' or
+    if (manifest.get('format') != 'sm3dl_ffx_vulkan_shader_bundle_v1' or
             manifest.get('inputs') != inputs(sdk) or
             manifest.get('overlay_sha256') != digest(overlay, text=True)):
         raise ValueError('FidelityFX bundle does not match shader inputs/overlay')

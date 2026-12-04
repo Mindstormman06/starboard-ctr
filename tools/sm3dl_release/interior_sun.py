@@ -19,7 +19,7 @@ except ImportError:
     from precompiled_titles import checked_file
     from native_process import run_native, native_helper_environment
 
-FORMAT = "triaevum_interior_sun_v1"
+FORMAT = "sm3dl_interior_sun_v1"
 CRITERION_VERSION = 3
 
 

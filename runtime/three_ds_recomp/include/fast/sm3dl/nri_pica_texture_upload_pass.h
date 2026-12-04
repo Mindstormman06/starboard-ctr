@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #include <vulkan/vulkan.h>
 
@@ -9,7 +9,7 @@
 #include <span>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 
@@ -52,6 +52,6 @@ class NriPicaTextureUploadPass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

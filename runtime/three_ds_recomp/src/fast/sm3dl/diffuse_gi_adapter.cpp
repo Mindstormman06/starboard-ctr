@@ -1,6 +1,6 @@
-#include "fast/oot3d/diffuse_gi_adapter.h"
+#include "fast/sm3dl/diffuse_gi_adapter.h"
 
-// OOT3D adapter of the screen-space diffuse GI: own code. The conventions are
+// SM3DL adapter of the screen-space diffuse GI: own code. The conventions are
 // the renderer's declared guide contracts (pica_geometry_guide.h, the surface
 // guide of the per-pixel lighting, the motion vectors, the sample
 // perspective); nothing here is a GI algorithm.
@@ -15,7 +15,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using Renderer::DiffuseGi::DepthCamera;
@@ -173,10 +173,10 @@ DiffuseGiAdapterTexel DiffuseGiAdapterTexelF32(const DiffuseGiAdapterParams& p, 
     return out;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
-#ifdef ENABLE_OOT3D_VULKAN
-namespace Fast::Oot3d {
+#ifdef ENABLE_SM3DL_VULKAN
+namespace Fast::Sm3dl {
 
 DiffuseGiAdapterKernel::~DiffuseGiAdapterKernel() { Destroy(); }
 
@@ -301,5 +301,5 @@ bool RecordDiffuseGiAdapter(VkDevice device, VkCommandBuffer command, const Diff
     return true;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

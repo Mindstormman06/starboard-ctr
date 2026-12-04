@@ -1,17 +1,17 @@
 // System data archives substitutos (fonte compartilhada, Mii, países, NG word)
-// e a fonte do APT:GetSharedFont. Ver oot3d_native_a32_ctr_system_archives.h.
+// e a fonte do APT:GetSharedFont. Ver sm3dl_native_a32_ctr_system_archives.h.
 //
 // DecompressCtrLz11 e RelocateCtrSharedFont adaptam, com checagem de limites,
 // DecompressLZ11 (src/core/hle/service/apt/apt.cpp) e
 // BCFNT::RelocateSharedFont (src/core/hle/service/apt/bcfnt/bcfnt.cpp) do
 // Azahar: Copyright 2016 Citra Emulator Project, GPL-2.0-or-later.
-#include "oot3d_native_a32_ctr_system_archives.h"
+#include "sm3dl_native_a32_ctr_system_archives.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Gerados no build a partir de third_party/ctr_open_source_archives/data
 // (embed_romfs.cmake).
@@ -288,4 +288,4 @@ bool NativeA32CtrMemoryFile::Read(uint64_t offset, std::span<uint8_t> destinatio
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,13 +1,13 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
 #include <NRI.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct NriTextureTransitionDesc {
     VkImage Image = VK_NULL_HANDLE;
@@ -72,6 +72,6 @@ class NriInteropAccess final {
                                   nri::PipelineCache* cache);
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

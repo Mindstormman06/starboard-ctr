@@ -6,7 +6,7 @@
 // (fields only the second state has, section format names) and guest memory
 // inside the render targets
 // the second state declares (native_pica_guest_framebuffers).
-#include "oot3d_native_a32_savestate.h"
+#include "sm3dl_native_a32_savestate.h"
 
 #include <nlohmann/json.hpp>
 
@@ -111,16 +111,16 @@ void CompareValues(const Json& a, const Json& b, const std::string& path, Json& 
 
 int main(int argc, char** argv) {
     if (argc != 3) {
-        std::cerr << "usage: oot3d_native_a32_savestate_diff <first.oot3dsav> <second.oot3dsav>\n"
-                     "       oot3d_native_a32_savestate_diff --describe <state.oot3dsav>\n";
+        std::cerr << "usage: sm3dl_native_a32_savestate_diff <first.sm3dlsav> <second.sm3dlsav>\n"
+                     "       sm3dl_native_a32_savestate_diff --describe <state.sm3dlsav>\n";
         return 2;
     }
     Json first;
     Json second;
     std::string error;
     if (std::string_view(argv[1]) == "--describe") {
-        Oot3dNativeGame::NativeA32SavestateIoResult io;
-        if (!Oot3dNativeGame::ReadNativeA32StateDocument(argv[2], first, &io, &error)) {
+        Sm3dlNativeGame::NativeA32SavestateIoResult io;
+        if (!Sm3dlNativeGame::ReadNativeA32StateDocument(argv[2], first, &io, &error)) {
             std::cerr << error << '\n';
             return 2;
         }
@@ -135,14 +135,14 @@ int main(int argc, char** argv) {
             {"frame_count", runtime.at("frame_count")},
             {"timing_mode", clock != runtime.end() ? clock->value("timing_mode", Json()) : Json()},
             {"graphics_free", runtime.contains("native_pica_guest_framebuffers")},
-            {"ui_profile", topScreenProfile ? "topscreen" : "oot3d"},
+            {"ui_profile", topScreenProfile ? "topscreen" : "sm3dl"},
             {"host_settings", first.contains("host_settings")},
             {"compatibility", first.at("compatibility")},
         }.dump() << '\n';
         return 0;
     }
-    if (!Oot3dNativeGame::ReadNativeA32StateDocument(argv[1], first, nullptr, &error) ||
-        !Oot3dNativeGame::ReadNativeA32StateDocument(argv[2], second, nullptr, &error)) {
+    if (!Sm3dlNativeGame::ReadNativeA32StateDocument(argv[1], first, nullptr, &error) ||
+        !Sm3dlNativeGame::ReadNativeA32StateDocument(argv[2], second, nullptr, &error)) {
         std::cerr << error << '\n';
         return 2;
     }

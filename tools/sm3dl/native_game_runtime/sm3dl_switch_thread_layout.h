@@ -1,8 +1,8 @@
 #pragma once
 
 // Distribuição das threads do processo pelos núcleos do Switch (Horizon).
-// Só a política: puro e testável no host (oot3d_switch_thread_layout_tests);
-// quem aplica é oot3d_switch_threads.cpp.
+// Só a política: puro e testável no host (sm3dl_switch_thread_layout_tests);
+// quem aplica é sm3dl_switch_threads.cpp.
 //
 // Regras do escalonador do Horizon que a política respeita:
 // - prioridade menor = mais urgente; só a 0x3B reveza tempo entre threads de
@@ -33,7 +33,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class SwitchThreadLayout : uint8_t { Fixed, Float, Legacy, PlanCore0 };
 
@@ -41,7 +41,7 @@ enum class SwitchThreadRole : uint8_t {
     Game,       // thread principal: o jogo (CPU guest, DSP HLE, submissão)
     Render,     // NativeRenderCommandStream: todo o GL
     PicaPlan,   // pré-montagem dos planos PICA
-    PicaFrontend, // GX requests off the game thread (oot3d_native_pica_gx_worker.h)
+    PicaFrontend, // GX requests off the game thread (sm3dl_native_pica_gx_worker.h)
     HostAudio,  // HostAudioStream: stretch, reamostragem, fila do SDL
     SdlAudio,   // thread de áudio do SDL (audren)
     Service,    // qualquer outra pthread (log, Mesa, recursos, carregadores)
@@ -243,4 +243,4 @@ struct SwitchThreadLayoutConfig {
                                         processMask);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

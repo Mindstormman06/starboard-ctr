@@ -1,9 +1,9 @@
-#include "oot3d_native_a32_dsp_memory_adapter.h"
+#include "sm3dl_native_a32_dsp_memory_adapter.h"
 
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_native_a32_process_image.h"
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_native_a32_process_image.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 std::vector<NativeA32DspPhysicalRegion>
 BuildNativeA32DspPhysicalRegions(
@@ -45,4 +45,4 @@ bool NativeA32DspHle::ProcessFrame(
     return ProcessFrame(access, interleavedStereo, error);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

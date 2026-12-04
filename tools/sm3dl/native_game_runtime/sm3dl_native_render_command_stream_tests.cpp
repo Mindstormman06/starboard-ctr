@@ -1,4 +1,4 @@
-#include "oot3d_native_render_command_stream.h"
+#include "sm3dl_native_render_command_stream.h"
 
 #include <atomic>
 #include <chrono>
@@ -11,12 +11,12 @@
 
 namespace {
 
-using Oot3dNativeGame::NativeRenderCommandStream;
+using Sm3dlNativeGame::NativeRenderCommandStream;
 using Mode = NativeRenderCommandStream::Mode;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_render_command_stream_tests: " << message << '\n';
+        std::cerr << "sm3dl_native_render_command_stream_tests: " << message << '\n';
         std::exit(1);
     }
 }
@@ -307,6 +307,6 @@ int main() {
     TestWaitStatsAndSkippedSignals();
     TestFrameSlotsFull();
     TestEarlyFrameSlotRelease();
-    std::cout << "oot3d_native_render_command_stream_tests: ok\n";
+    std::cout << "sm3dl_native_render_command_stream_tests: ok\n";
     return 0;
 }

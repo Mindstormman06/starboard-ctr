@@ -1,6 +1,6 @@
-#include "fast/oot3d/cacao_normal_input.h"
+#include "fast/sm3dl/cacao_normal_input.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 CacaoNormalInputDecision ResolveCacaoNormalInput(
     CacaoQuality quality, bool picaNormalGuideAvailable) noexcept {
@@ -23,4 +23,4 @@ std::array<float, 16> CacaoViewSpaceNormalTransform(
     };
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

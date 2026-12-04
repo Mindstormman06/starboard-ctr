@@ -1,7 +1,7 @@
-#include "fast/oot3d/diffuse_gi_adapter.h"
+#include "fast/sm3dl/diffuse_gi_adapter.h"
 
-// GLSL of the OOT3D adapter kernel of the screen-space diffuse GI (own code;
-// precompiled in builtin_pass.spvpack as oot3d_diffuse_gi_inputs.comp). A
+// GLSL of the SM3DL adapter kernel of the screen-space diffuse GI (own code;
+// precompiled in builtin_pass.spvpack as sm3dl_diffuse_gi_inputs.comp). A
 // translation unit of its own so the pass shader sources (pack builder, AOT
 // compiler, GPU tests) take only the shader text.
 
@@ -10,7 +10,7 @@
 
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr const char* kAdapterHead = R"glsl(#version 450
@@ -100,4 +100,4 @@ std::string BuildDiffuseGiAdapterShader() {
            Renderer::DiffuseGi::DiffuseGiNormalCodecGlsl() + kAdapterMain;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

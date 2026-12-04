@@ -5,14 +5,14 @@
 //     or Yaz0-compressed .szs) are supplied, every PICA vertex DVLE found in
 //     them, as vert_<key>.glsl.
 //
-// Tools/oot3d/deko3d_shader_pack.py --glsl <dir> then compiles both into
+// Tools/sm3dl/deko3d_shader_pack.py --glsl <dir> then compiles both into
 // shadercache/deko3d.pack so neither vertex nor fragment stages miss at runtime.
 //
-//   oot3d_deko3d_parametric_glsl_dump <dir> [dvlb_or_szs_file ...]
+//   sm3dl_deko3d_parametric_glsl_dump <dir> [dvlb_or_szs_file ...]
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "fast/renderer3ds/pica_gl_shader_dialect.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_shader_gen.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_shader_gen.h"
 #include "pica_dvlb_extract.h"
 
 #include <cstdio>
@@ -36,9 +36,9 @@ int main(int argc, char** argv) {
         const bool integerTex0 = index >= 8U ? ((index - 8U) & 1U) != 0U : (index & 2U) != 0U;
         const bool procTex = index >= 8U ? ((index - 8U) & 2U) != 0U : (index & 4U) != 0U;
         const bool usesLuts = index < 8U;
-        Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader generated;
+        Sm3dlNativeGame::Sm3dlPicaGeneratedFragmentShader generated;
         std::string error;
-        if (!Oot3dNativeGame::GenerateOot3dPicaParametricBaseFragmentShader(
+        if (!Sm3dlNativeGame::GenerateSm3dlPicaParametricBaseFragmentShader(
                 lighting, integerTex0, generated, &error, procTex, usesLuts)) {
             std::fprintf(stderr, "base %u: sem programa paramétrico (%s)\n", index, error.c_str());
             continue;
@@ -75,17 +75,17 @@ int main(int argc, char** argv) {
             (std::istreambuf_iterator<char>(input)),
             std::istreambuf_iterator<char>());
         const std::vector<uint8_t> raw =
-            Oot3dNativeGame::DecompressYaz0IfNeeded(fileBytes);
+            Sm3dlNativeGame::DecompressYaz0IfNeeded(fileBytes);
         if (raw.empty() && !fileBytes.empty()) {
             std::fprintf(stderr, "erro ao descomprimir Yaz0: %s\n", argv[argIndex]);
             return 1;
         }
         const auto extracted =
-            Oot3dNativeGame::ExtractPicaDvlbVertexPrograms(raw, true);
+            Sm3dlNativeGame::ExtractPicaDvlbVertexPrograms(raw, true);
         for (const auto& entry : extracted) {
-            Oot3dNativeGame::Oot3dPicaGeneratedVertexShader generated;
+            Sm3dlNativeGame::Sm3dlPicaGeneratedVertexShader generated;
             std::string error;
-            if (!Oot3dNativeGame::GenerateOot3dPicaVertexShader(
+            if (!Sm3dlNativeGame::GenerateSm3dlPicaVertexShader(
                     entry.Packet, entry.State, generated, &error)) {
                 std::fprintf(stderr,
                              "aviso: %s@0x%zx dvle[%u] mask=0x%x ignorado (%s)\n",

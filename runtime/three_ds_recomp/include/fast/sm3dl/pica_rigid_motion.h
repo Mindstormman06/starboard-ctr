@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d/renderer/pica_shader_hooks.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
 
 #include <array>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct RigidMotionSample {
     std::array<float, 2> MotionUv{};
@@ -50,18 +50,18 @@ struct PicaRigidMotionShaderVariant {
 [[nodiscard]] PicaRigidMotionShaderVariant
 BuildPicaVertexInstrumentation(
     std::string_view source, uint64_t vertexKey,
-    const ::Oot3d::Renderer::PicaTemporalVertexProgramView& program,
+    const ::Sm3dl::Renderer::PicaTemporalVertexProgramView& program,
     bool temporal, bool surface);
 
 // Legacy compatibility/test API. Production instrumentation must use the
 // typed frontend program overload above and may not analyze generated GLSL.
 [[nodiscard]] PicaRigidMotionShaderVariant BuildPicaTemporalVertexVariant(
     std::string_view source, uint64_t vertexKey,
-    const ::Oot3d::Renderer::PicaTemporalVertexProgramView* program =
+    const ::Sm3dl::Renderer::PicaTemporalVertexProgramView* program =
         nullptr);
 
 // Legacy compatibility/test API retained for source-equivalence coverage.
 [[nodiscard]] PicaRigidMotionShaderVariant BuildPicaRigidMotionShaderVariant(
     std::string_view source, uint64_t fragmentKey);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

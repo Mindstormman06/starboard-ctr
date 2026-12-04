@@ -3,7 +3,7 @@
 layout(location = 0) in vec4 ui_position;
 layout(location = 1) in vec4 ui_color;
 layout(std140, binding = 0) uniform UiParams {
-    mat4 ui_transform; // SetOot3dNativeTransform, row-major: position * matrix
+    mat4 ui_transform; // SetSm3dlNativeTransform, row-major: position * matrix
     vec4 ui_params;    // x: clip-space y scale (UiClipYScale)
 };
 layout(location = 0) out vec4 ui_shade;

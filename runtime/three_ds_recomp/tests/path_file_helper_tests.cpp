@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
 
 TEST(ContextPathResolution, PreservesAbsoluteApplicationPaths) {
     const fs::path absolute =
-        (fs::temp_directory_path() / "oot3d_graphics.json")
+        (fs::temp_directory_path() / "sm3dl_graphics.json")
             .lexically_normal();
     EXPECT_EQ(
         fs::path(Ship::Context::GetPathRelativeToAppDirectory(

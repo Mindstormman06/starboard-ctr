@@ -22,7 +22,7 @@
 #include <mutex>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class InputLatencyRecorder {
   public:
@@ -105,4 +105,4 @@ class InputLatencyRecorder {
     bool mPendingFull = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

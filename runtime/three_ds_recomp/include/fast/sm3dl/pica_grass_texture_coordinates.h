@@ -1,13 +1,13 @@
 #pragma once
 
-#include "oot3d/renderer/pica_shader_hooks.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class PicaGrassTextureCoordinateEligibility : uint8_t {
     Applied,
@@ -38,7 +38,7 @@ struct PicaGrassTextureCoordinateTransform {
     }
 };
 
-// Decodes the common OoT3D CMB texture-coordinate path from the same PICA
+// Decodes the common SM3DL CMB texture-coordinate path from the same PICA
 // program and uniform payload used for the draw. Unsupported procedural or
 // projective paths are declined so grass is never placed with guessed UVs.
 [[nodiscard]] PicaGrassTextureCoordinateTransform
@@ -47,9 +47,9 @@ DecodePicaGrassTextureCoordinateTransform(
     std::string_view fragmentShaderSource,
     std::span<const uint8_t> vertexUniformBytes,
     uint8_t texCoord0InputLocation,
-    const ::Oot3d::Renderer::PicaVertexShaderHookLayout*
+    const ::Sm3dl::Renderer::PicaVertexShaderHookLayout*
         vertexShaderHooks = nullptr,
-    const ::Oot3d::Renderer::PicaShaderHookLayout*
+    const ::Sm3dl::Renderer::PicaShaderHookLayout*
         fragmentShaderHooks = nullptr) noexcept;
 
 [[nodiscard]] std::array<float, 2>
@@ -61,4 +61,4 @@ ApplyPicaGrassTextureCoordinateTransform(
 PicaGrassTextureCoordinateTransformVersion(
     const PicaGrassTextureCoordinateTransform& transform) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

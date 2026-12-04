@@ -1,9 +1,9 @@
 #pragma once
 
-// OOT3D adapter of the screen-space diffuse GI (docs/TRIAEVUM_SCREEN_SPACE_GI.md,
+// SM3DL adapter of the screen-space diffuse GI (docs/SM3DL_SCREEN_SPACE_GI.md,
 // "M5", adapter contract): the declared conventions of this renderer's guides
 // turned into the module's inputs. Title-specific glue; the module itself
-// (fast/renderer/diffuse_gi_*) knows nothing of PICA or OOT3D.
+// (fast/renderer/diffuse_gi_*) knows nothing of PICA or SM3DL.
 //
 // Conventions declared here (never inferred by the module):
 // - Depth: the native depth of the guide target, perspective D3D [0, 1]
@@ -33,9 +33,9 @@
 //   turned to the face normal's side; none (zero) without coverage or for a
 //   degenerate (resolve-blended, length below 1/4) vector.
 
-#include "fast/oot3d/pica_surface_coordinates.h"
-#include "fast/oot3d/scene_view_runtime.h"
-#include "fast/oot3d/temporal_history_manager.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
+#include "fast/sm3dl/scene_view_runtime.h"
+#include "fast/sm3dl/temporal_history_manager.h"
 #include "fast/renderer/diffuse_gi_pass_plan.h"
 
 #include <array>
@@ -44,7 +44,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // The guide target's camera in the module's form (see above).
 [[nodiscard]] Renderer::DiffuseGi::DepthCamera DiffuseGiGuideCamera(const PerspectiveViewState& view,
@@ -73,7 +73,7 @@ static_assert(sizeof(DiffuseGiAdapterParams) == 64);
                                                                 bool shading = false) noexcept;
 
 // GLSL of the adapter kernel (precompiled in builtin_pass.spvpack as
-// oot3d_diffuse_gi_inputs.comp). One invocation per guide texel: every texel
+// sm3dl_diffuse_gi_inputs.comp). One invocation per guide texel: every texel
 // writes its output-guide entry; the texels of the work grid also write the
 // module's work inputs. Set 0: 0 native depth, 1 geometry guide (uint),
 // 2 surface guide, 3 motion vectors (sampled images, texelFetch); 4-9 the
@@ -99,14 +99,14 @@ struct DiffuseGiAdapterTexel {
                                                              const std::array<float, 2>& motion,
                                                              const std::array<float, 4>& normalGuide = {}) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "fast/renderer/diffuse_gi_pass.h"
 
 #include <vulkan/vulkan.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // The adapter kernel: one pipeline per device, one descriptor set per pass
 // instance and frame slot (rewritten when that slot records again).
@@ -148,5 +148,5 @@ bool RecordDiffuseGiAdapter(VkDevice device, VkCommandBuffer command, const Diff
                             VkDescriptorSet set, const DiffuseGiGuideViews& guides,
                             const Renderer::DiffuseGi::DiffuseGiPass& pass, const DiffuseGiAdapterParams& params);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

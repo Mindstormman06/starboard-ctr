@@ -1,9 +1,9 @@
-#include "fast/oot3d/upscaler_contract.h"
+#include "fast/sm3dl/upscaler_contract.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 float UpscalerScalingFactor(UpscalerQuality quality) {
     switch (quality) {
@@ -68,4 +68,4 @@ UpscalerContract ResolveUpscalerContractFromRender(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

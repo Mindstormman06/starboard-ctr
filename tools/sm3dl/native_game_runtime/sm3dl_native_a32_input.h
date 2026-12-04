@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ctr_title_profile.h"
-#include "oot3d_native_control_config.h"
+#include "sm3dl_native_control_config.h"
 
 #include <array>
 #include <cstddef>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 inline constexpr uint16_t NativeA32TouchWidth =
     ThreeDsRecomp::Input::kTouchWidth;
@@ -110,7 +110,7 @@ enum class NativeA32TopScreenPage : uint8_t {
 NativeA32TouchMapping MapTopScreenPageShortcutToNativeTouch(
     NativeA32TopScreenPage page) noexcept;
 
-// OoT3D convenience bindings are adapters, not additional gameplay inputs.
+// SM3DL convenience bindings are adapters, not additional gameplay inputs.
 // The regular actions resolve to DigitalControl; Gear/Map/Items synthesize
 // the title's native lower-screen touch targets.
 [[nodiscard]] bool MapNativeControlActionToThreeDsControl(
@@ -158,7 +158,7 @@ void ReleaseTopScreenStartRoutingLatch(
     bool physicalStartHeld, TopScreenStartRoutingState& state) noexcept;
 
 // TopScreen keeps pointer ownership only for actual pause pages and native
-// frontends. The broad OoT3D touch-presentation flag is still authoritative
+// frontends. The broad SM3DL touch-presentation flag is still authoritative
 // for the unchanged default two-screen profile.
 bool ResolveNativeA32TouchInputEnabled(
     bool topScreenProfile, bool nativeTouchPresentationActive,
@@ -456,4 +456,4 @@ class NativeA32InputRecorder {
     std::vector<Segment> mSegments;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

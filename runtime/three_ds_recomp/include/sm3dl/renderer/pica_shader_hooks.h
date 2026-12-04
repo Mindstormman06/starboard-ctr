@@ -2,7 +2,7 @@
 
 #include "fast/renderer3ds/pica_shader_hooks.h"
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 
 using ::Fast::Renderer3ds::kPicaFragmentOutputContractSchemaVersion;
 using ::Fast::Renderer3ds::kPicaShaderHookSchemaVersion;
@@ -27,4 +27,4 @@ using ::Fast::Renderer3ds::PicaVertexTransformOperation;
 using ::Fast::Renderer3ds::operator|;
 using ::Fast::Renderer3ds::operator|=;
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

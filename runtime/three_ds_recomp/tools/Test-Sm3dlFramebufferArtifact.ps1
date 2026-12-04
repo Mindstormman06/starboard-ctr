@@ -13,10 +13,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$module = Join-Path $PSScriptRoot "Oot3dFramebufferArtifact.psm1"
+$module = Join-Path $PSScriptRoot "Sm3dlFramebufferArtifact.psm1"
 Import-Module $module -Force
-$framebuffer = Read-Oot3dFramebufferBmp -Path $Path
-$metrics = Get-Oot3dFramebufferMetrics -Framebuffer $framebuffer
+$framebuffer = Read-Sm3dlFramebufferBmp -Path $Path
+$metrics = Get-Sm3dlFramebufferMetrics -Framebuffer $framebuffer
 if ($metrics.UniqueColors -lt $MinimumUniqueColors -or
     $metrics.ChannelRange -lt $MinimumChannelRange -or
     $metrics.ChromaticFraction -lt $MinimumChromaticFraction) {

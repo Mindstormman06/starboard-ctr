@@ -1,13 +1,13 @@
 #pragma once
 
 #include <string_view>
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <cstdint>
 #include <nlohmann/json_fwd.hpp>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr uint32_t kGraphicsSettingsSchemaVersion = 15U;
 
@@ -61,4 +61,4 @@ void ClearTitleGrassRuleDefaults();
     bool environmentOverridesActive,
     bool presentationTransactionActive) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

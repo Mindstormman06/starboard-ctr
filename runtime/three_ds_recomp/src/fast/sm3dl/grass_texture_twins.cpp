@@ -1,5 +1,5 @@
-#include "fast/oot3d/grass_texture_twins.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_texture_twins.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
 
 #include <algorithm>
 #include <bit>
@@ -7,7 +7,7 @@
 #include <istream>
 #include <ostream>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kSide = GrassTextureSignature::Side;
@@ -359,4 +359,4 @@ std::vector<GrassPlacementRule> GrassTwinRules::AllInherited(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

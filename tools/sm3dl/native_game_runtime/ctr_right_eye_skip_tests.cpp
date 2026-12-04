@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <unordered_map>
 
-using Oot3dNativeGame::CtrRightEyeSkip;
+using Sm3dlNativeGame::CtrRightEyeSkip;
 
 namespace {
 int gFailures = 0;

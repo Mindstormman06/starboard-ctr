@@ -7,8 +7,8 @@ import sys
 from typing import Mapping
 
 
-FLATPAK_ID = "io.github.coccofresco.TriAevum"
-APPIMAGE_PAYLOAD = ("usr", "lib", "triaevum")
+FLATPAK_ID = "io.github.coccofresco.Sm3dl"
+APPIMAGE_PAYLOAD = ("usr", "lib", "sm3dl")
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ def for_package(package: Path, *, environ: Mapping[str, str] | None = None,
             if not home or not Path(home).is_absolute():
                 raise ValueError("AppImage requires an absolute HOME or XDG_DATA_HOME")
             data_home = str(Path(home) / ".local/share")
-        activation = (Path(data_home) / "TriAevum").resolve()
+        activation = (Path(data_home) / "Sm3dl").resolve()
         if activation.is_relative_to(appdir):
             raise ValueError("AppImage activation must be outside the read-only package")
         return HostLayout(package, activation)
@@ -64,7 +64,7 @@ def for_package(package: Path, *, environ: Mapping[str, str] | None = None,
     data_home = env.get("XDG_DATA_HOME", "")
     if not data_home or not Path(data_home).is_absolute():
         raise ValueError("Flatpak did not provide an absolute XDG_DATA_HOME")
-    activation = (Path(data_home) / "TriAevum").resolve()
+    activation = (Path(data_home) / "Sm3dl").resolve()
     if activation.is_relative_to(package):
         raise ValueError("Flatpak activation must be outside the read-only package")
     return HostLayout(package, activation, use_file_portal=True)

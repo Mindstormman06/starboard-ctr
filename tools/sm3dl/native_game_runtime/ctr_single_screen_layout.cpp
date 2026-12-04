@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdlib>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 // =============================================================================
@@ -728,10 +728,10 @@ bool IsCtrLowerScreenWindowPiece(const CtrLowerScreenElement& element) noexcept 
 #if defined(__SWITCH__)
     constexpr float closeSlide = kWindowCloseSlide;
 #else
-    // TRIAEVUM_WINDOW_CLOSE_SLIDE=pixels (desktop A/B test; 3 = the rule
+    // SM3DL_WINDOW_CLOSE_SLIDE=pixels (desktop A/B test; 3 = the rule
     // before 2026-11-29).
     static const float closeSlide = [] {
-        const char* value = std::getenv("TRIAEVUM_WINDOW_CLOSE_SLIDE");
+        const char* value = std::getenv("SM3DL_WINDOW_CLOSE_SLIDE");
         return value != nullptr ? static_cast<float>(std::atof(value)) : kWindowCloseSlide;
     }();
 #endif
@@ -1147,4 +1147,4 @@ CtrWidescreenPlacement PlaceCtrWidescreenElement(bool known, float left, float r
     return placement;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

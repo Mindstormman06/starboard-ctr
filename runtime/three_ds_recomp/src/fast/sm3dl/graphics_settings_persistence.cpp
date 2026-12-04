@@ -1,4 +1,4 @@
-#include "fast/oot3d/graphics_settings_persistence.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using Json = nlohmann::json;
@@ -2368,4 +2368,4 @@ bool ShouldPersistGraphicsSettings(
         !presentationTransactionActive;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

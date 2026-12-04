@@ -5,7 +5,7 @@
 #include <optional>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Color, depth and MRT guides share physical PICA texel coordinates. Their
 // normals remain in the unrotated camera basis; storage rotation is not a
@@ -58,16 +58,16 @@ struct PicaSurfaceCoordinates {
 };
 
 inline constexpr std::string_view EffectSurfaceCoordinateShaderLibrary = R"glsl(
-vec2 oot3d_surface_view_ndc(vec2 uv, uint orientation) {
+vec2 sm3dl_surface_view_ndc(vec2 uv, uint orientation) {
     if ((orientation & 1u) == 0u) return uv * 2.0 - 1.0;
     float x = (orientation & 2u) != 0u ? 1.0 - uv.y : uv.y;
     return vec2(x, uv.x) * 2.0 - 1.0;
 }
-vec2 oot3d_view_ndc_surface_uv(vec2 ndc, uint orientation) {
+vec2 sm3dl_view_ndc_surface_uv(vec2 ndc, uint orientation) {
     vec2 uv = ndc * 0.5 + 0.5;
     if ((orientation & 1u) == 0u) return uv;
     return vec2(uv.y, (orientation & 2u) != 0u ? 1.0 - uv.x : uv.x);
 }
 )glsl";
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,6 +1,6 @@
-#include "fast/oot3d/pica_extension_schedule.h"
+#include "fast/sm3dl/pica_extension_schedule.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 ::Fast::Renderer::ExtensionPassSchedulePlan
 BuildPicaEffectPassSchedulePlan(
@@ -17,4 +17,4 @@ BuildPicaEffectPassSchedulePlan(
         ::Fast::Renderer::StableExtensionPassId(pass->Name), pass->Stage, pass->FallbackStage);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

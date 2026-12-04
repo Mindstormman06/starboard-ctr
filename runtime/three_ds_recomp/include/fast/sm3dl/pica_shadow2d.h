@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 bool DetilePicaShadow2d(std::span<const uint8_t> tiledBytes,
                         uint32_t width, uint32_t height,
@@ -23,4 +23,4 @@ bool DetilePicaShadow2d(std::span<const uint8_t> tiledBytes,
 [[nodiscard]] float ComparePicaShadow2d(uint32_t packedPixel,
                                         uint32_t fragmentDepth24);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Image handles may be recycled after destruction. The interop owner supplies
 // a new generation whenever it registers a texture (owned or borrowed).
@@ -30,4 +30,4 @@ struct UpscalerDescriptorBinding {
     return key;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

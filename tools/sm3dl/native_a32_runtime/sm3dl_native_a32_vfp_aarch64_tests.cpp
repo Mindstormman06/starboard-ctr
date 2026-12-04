@@ -1,5 +1,5 @@
 // Differential test: the native AArch64 VFP operations of
-// oot3d_native_a32_vfp_aarch64.h, run with FPCR loaded from the guest FPSCR
+// sm3dl_native_a32_vfp_aarch64.h, run with FPCR loaded from the guest FPSCR
 // exactly as generated code runs them, must produce the same value and the
 // same cumulative flags (hardware FPSR plus any software fallback flags) as
 // the software implementation, for every operation, in all 16 combinations of
@@ -9,7 +9,7 @@
 // hosts the entry points are the software operations and the test passes
 // trivially.
 
-#include "oot3d_native_a32_vfp_aarch64.h"
+#include "sm3dl_native_a32_vfp_aarch64.h"
 
 #include <array>
 #include <cstdint>
@@ -19,15 +19,15 @@
 
 namespace {
 
-namespace a32 = oot3d::recomp::a32;
-using namespace Oot3dNativeGame;
+namespace a32 = sm3dl::recomp::a32;
+using namespace Sm3dlNativeGame;
 
 int gFailures = 0;
 std::uint64_t gChecks = 0;
 // Hot-path coverage: add/multiply results under FZ=1 that the native
 // instruction keeps (nonzero, non-NaN).
 std::uint64_t gNativeKept = 0;
-// Zero-aware coverage: zero results under FZ=1 that the Oot3dVfpZeroAware*
+// Zero-aware coverage: zero results under FZ=1 that the Sm3dlVfpZeroAware*
 // entry points keep on the native path (exact zeros), per operation family.
 std::uint64_t gZeroKept = 0;
 // Zero results under FZ=1 that are NOT exact (flushed underflow, denormal
@@ -40,19 +40,19 @@ struct Observed {
     std::uint32_t flags;
 };
 
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
 std::uint64_t gHostFpcr = 0;
 
 void EnterMode(std::uint32_t fpscr) {
-    Oot3dWriteFpcr(Oot3dGuestFpcr(gHostFpcr, fpscr));
+    Sm3dlWriteFpcr(Sm3dlGuestFpcr(gHostFpcr, fpscr));
 }
 
 void ClearFlags() {
-    Oot3dWriteFpsr(0U);
+    Sm3dlWriteFpsr(0U);
 }
 
 std::uint32_t HardwareFlags() {
-    return static_cast<std::uint32_t>(Oot3dReadFpsr()) & kOot3dGuestFpFlagMask;
+    return static_cast<std::uint32_t>(Sm3dladFpsr()) & kSm3dlGuestFpFlagMask;
 }
 #else
 void EnterMode(std::uint32_t) {
@@ -86,8 +86,8 @@ Observed RunBinary(Operation operation, std::uint32_t a, std::uint32_t b,
     std::uint32_t destination = 0xDEADBEEFU;
     ClearFlags();
     operation(destination, a, b, fpscr);
-    const std::uint32_t flags = HardwareFlags() | (fpscr & kOot3dGuestFpFlagMask);
-    if ((fpscr & ~kOot3dGuestFpFlagMask) != mode) {
+    const std::uint32_t flags = HardwareFlags() | (fpscr & kSm3dlGuestFpFlagMask);
+    if ((fpscr & ~kSm3dlGuestFpFlagMask) != mode) {
         return {0xBADBADU, 0xFFU};
     }
     return {destination, flags};
@@ -100,8 +100,8 @@ Observed RunTernary(Operation operation, std::uint32_t accumulator, std::uint32_
     std::uint32_t destination = 0xDEADBEEFU;
     ClearFlags();
     operation(destination, accumulator, a, b, fpscr);
-    const std::uint32_t flags = HardwareFlags() | (fpscr & kOot3dGuestFpFlagMask);
-    if ((fpscr & ~kOot3dGuestFpFlagMask) != mode) {
+    const std::uint32_t flags = HardwareFlags() | (fpscr & kSm3dlGuestFpFlagMask);
+    if ((fpscr & ~kSm3dlGuestFpFlagMask) != mode) {
         return {0xBADBADU, 0xFFU};
     }
     return {destination, flags};
@@ -113,8 +113,8 @@ Observed RunUnary(Operation operation, std::uint32_t a, std::uint32_t mode) {
     std::uint32_t destination = 0xDEADBEEFU;
     ClearFlags();
     operation(destination, a, fpscr);
-    const std::uint32_t flags = HardwareFlags() | (fpscr & kOot3dGuestFpFlagMask);
-    if ((fpscr & ~kOot3dGuestFpFlagMask) != mode) {
+    const std::uint32_t flags = HardwareFlags() | (fpscr & kSm3dlGuestFpFlagMask);
+    if ((fpscr & ~kSm3dlGuestFpFlagMask) != mode) {
         return {0xBADBADU, 0xFFU};
     }
     return {destination, flags};
@@ -125,8 +125,8 @@ void CheckCompare(std::uint32_t a, std::uint32_t b, bool signalAllNans,
     // Preexisting NZCV bits must be replaced, other FPSCR bits kept.
     std::uint32_t fpscr = mode | 0x50000000U;
     ClearFlags();
-    Oot3dVfpNativeCompare(a, b, signalAllNans, fpscr);
-    const std::uint32_t flags = HardwareFlags() | (fpscr & kOot3dGuestFpFlagMask);
+    Sm3dlVfpNativeCompare(a, b, signalAllNans, fpscr);
+    const std::uint32_t flags = HardwareFlags() | (fpscr & kSm3dlGuestFpFlagMask);
     const a32::VfpBinary32Result reference =
         a32::VfpBinary32Compare(a, b, signalAllNans);
     Observed observed{fpscr & 0xF0000000U, flags};
@@ -147,35 +147,35 @@ void CheckZeroAware(std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint
     };
     const a32::VfpBinary32Result add = a32::VfpBinary32Add(a, b, mode);
     count(add, NativeVfpDetail::ExactZeroSum(a, b));
-    Expect("za_add", RunBinary(Oot3dVfpZeroAwareAdd, a, b, mode), add, a, b, c, mode);
+    Expect("za_add", RunBinary(Sm3dlVfpZeroAwareAdd, a, b, mode), add, a, b, c, mode);
     const a32::VfpBinary32Result sub = a32::VfpBinary32Subtract(a, b, mode);
     count(sub, NativeVfpDetail::ExactZeroSum(a, b ^ 0x80000000U));
-    Expect("za_sub", RunBinary(Oot3dVfpZeroAwareSubtract, a, b, mode), sub, a, b, c, mode);
+    Expect("za_sub", RunBinary(Sm3dlVfpZeroAwareSubtract, a, b, mode), sub, a, b, c, mode);
     const a32::VfpBinary32Result mul = a32::VfpBinary32Multiply(a, b, mode);
     count(mul, NativeVfpDetail::ExactZeroProduct(a, b));
-    Expect("za_mul", RunBinary(Oot3dVfpZeroAwareMultiply, a, b, mode), mul, a, b, c, mode);
-    Expect("za_nmul", RunBinary(Oot3dVfpZeroAwareNegativeMultiply, a, b, mode),
+    Expect("za_mul", RunBinary(Sm3dlVfpZeroAwareMultiply, a, b, mode), mul, a, b, c, mode);
+    Expect("za_nmul", RunBinary(Sm3dlVfpZeroAwareNegativeMultiply, a, b, mode),
            a32::VfpBinary32NegativeMultiply(a, b, mode), a, b, c, mode);
-    Expect("za_div", RunBinary(Oot3dVfpZeroAwareDivide, a, b, mode),
+    Expect("za_div", RunBinary(Sm3dlVfpZeroAwareDivide, a, b, mode),
            a32::VfpBinary32Divide(a, b, mode), a, b, c, mode);
     const a32::VfpBinary32Result mla = a32::VfpBinary32MultiplyAccumulate(c, a, b, mode);
     const std::uint32_t product = a32::VfpBinary32Multiply(a, b, mode).value;
     count(mla, NativeVfpDetail::ExactZeroSum(c, product) &&
                    NativeVfpDetail::ProductAgrees(product, a, b));
-    Expect("za_mla", RunTernary(Oot3dVfpZeroAwareMultiplyAccumulate, c, a, b, mode),
+    Expect("za_mla", RunTernary(Sm3dlVfpZeroAwareMultiplyAccumulate, c, a, b, mode),
            mla, a, b, c, mode);
     const a32::VfpBinary32Result mls = a32::VfpBinary32MultiplySubtract(c, a, b, mode);
     count(mls, NativeVfpDetail::ExactZeroSum(c, product ^ 0x80000000U) &&
                    NativeVfpDetail::ProductAgrees(product, a, b));
-    Expect("za_mls", RunTernary(Oot3dVfpZeroAwareMultiplySubtract, c, a, b, mode),
+    Expect("za_mls", RunTernary(Sm3dlVfpZeroAwareMultiplySubtract, c, a, b, mode),
            mls, a, b, c, mode);
     Expect("za_nmla",
-           RunTernary(Oot3dVfpZeroAwareNegativeMultiplyAccumulate, c, a, b, mode),
+           RunTernary(Sm3dlVfpZeroAwareNegativeMultiplyAccumulate, c, a, b, mode),
            a32::VfpBinary32NegativeMultiplyAccumulate(c, a, b, mode), a, b, c, mode);
     Expect("za_nmls",
-           RunTernary(Oot3dVfpZeroAwareNegativeMultiplySubtract, c, a, b, mode),
+           RunTernary(Sm3dlVfpZeroAwareNegativeMultiplySubtract, c, a, b, mode),
            a32::VfpBinary32NegativeMultiplySubtract(c, a, b, mode), a, b, c, mode);
-    Expect("za_sqrt", RunUnary(Oot3dVfpZeroAwareSquareRoot, a, mode),
+    Expect("za_sqrt", RunUnary(Sm3dlVfpZeroAwareSquareRoot, a, mode),
            a32::VfpBinary32SquareRoot(a, mode), a, b, c, mode);
 }
 
@@ -188,33 +188,33 @@ void CheckAll(std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint32_t m
     };
     const a32::VfpBinary32Result add = a32::VfpBinary32Add(a, b, mode);
     kept(add.value);
-    Expect("add", RunBinary(Oot3dVfpNativeAdd, a, b, mode), add, a, b, c, mode);
-    Expect("sub", RunBinary(Oot3dVfpNativeSubtract, a, b, mode),
+    Expect("add", RunBinary(Sm3dlVfpNativeAdd, a, b, mode), add, a, b, c, mode);
+    Expect("sub", RunBinary(Sm3dlVfpNativeSubtract, a, b, mode),
            a32::VfpBinary32Subtract(a, b, mode), a, b, c, mode);
     const a32::VfpBinary32Result mul = a32::VfpBinary32Multiply(a, b, mode);
     kept(mul.value);
-    Expect("mul", RunBinary(Oot3dVfpNativeMultiply, a, b, mode), mul, a, b, c, mode);
-    Expect("nmul", RunBinary(Oot3dVfpNativeNegativeMultiply, a, b, mode),
+    Expect("mul", RunBinary(Sm3dlVfpNativeMultiply, a, b, mode), mul, a, b, c, mode);
+    Expect("nmul", RunBinary(Sm3dlVfpNativeNegativeMultiply, a, b, mode),
            a32::VfpBinary32NegativeMultiply(a, b, mode), a, b, c, mode);
-    Expect("div", RunBinary(Oot3dVfpNativeDivide, a, b, mode),
+    Expect("div", RunBinary(Sm3dlVfpNativeDivide, a, b, mode),
            a32::VfpBinary32Divide(a, b, mode), a, b, c, mode);
-    Expect("mla", RunTernary(Oot3dVfpNativeMultiplyAccumulate, c, a, b, mode),
+    Expect("mla", RunTernary(Sm3dlVfpNativeMultiplyAccumulate, c, a, b, mode),
            a32::VfpBinary32MultiplyAccumulate(c, a, b, mode), a, b, c, mode);
-    Expect("mls", RunTernary(Oot3dVfpNativeMultiplySubtract, c, a, b, mode),
+    Expect("mls", RunTernary(Sm3dlVfpNativeMultiplySubtract, c, a, b, mode),
            a32::VfpBinary32MultiplySubtract(c, a, b, mode), a, b, c, mode);
-    Expect("nmla", RunTernary(Oot3dVfpNativeNegativeMultiplyAccumulate, c, a, b, mode),
+    Expect("nmla", RunTernary(Sm3dlVfpNativeNegativeMultiplyAccumulate, c, a, b, mode),
            a32::VfpBinary32NegativeMultiplyAccumulate(c, a, b, mode), a, b, c, mode);
-    Expect("nmls", RunTernary(Oot3dVfpNativeNegativeMultiplySubtract, c, a, b, mode),
+    Expect("nmls", RunTernary(Sm3dlVfpNativeNegativeMultiplySubtract, c, a, b, mode),
            a32::VfpBinary32NegativeMultiplySubtract(c, a, b, mode), a, b, c, mode);
-    Expect("sqrt", RunUnary(Oot3dVfpNativeSquareRoot, a, mode),
+    Expect("sqrt", RunUnary(Sm3dlVfpNativeSquareRoot, a, mode),
            a32::VfpBinary32SquareRoot(a, mode), a, b, c, mode);
-    Expect("from_signed", RunUnary(Oot3dVfpNativeFromSigned, a, mode),
+    Expect("from_signed", RunUnary(Sm3dlVfpNativeFromSigned, a, mode),
            a32::VfpBinary32FromSigned(a, mode), a, b, c, mode);
-    Expect("from_unsigned", RunUnary(Oot3dVfpNativeFromUnsigned, a, mode),
+    Expect("from_unsigned", RunUnary(Sm3dlVfpNativeFromUnsigned, a, mode),
            a32::VfpBinary32FromUnsigned(a, mode), a, b, c, mode);
-    Expect("to_signed", RunUnary(Oot3dVfpNativeToSigned, a, mode),
+    Expect("to_signed", RunUnary(Sm3dlVfpNativeToSigned, a, mode),
            a32::VfpBinary32ToSigned(a, mode), a, b, c, mode);
-    Expect("to_unsigned", RunUnary(Oot3dVfpNativeToUnsigned, a, mode),
+    Expect("to_unsigned", RunUnary(Sm3dlVfpNativeToUnsigned, a, mode),
            a32::VfpBinary32ToUnsigned(a, mode), a, b, c, mode);
     CheckCompare(a, b, false, mode);
     CheckCompare(a, b, true, mode);
@@ -345,18 +345,18 @@ void RunUnarySweep() {
                      fraction += step) {
                     for (const std::uint32_t edge : {fraction, 0x007FFFFFU - fraction}) {
                         const std::uint32_t value = (sign << 31U) | (exponent << 23U) | edge;
-                        Expect("sqrt", RunUnary(Oot3dVfpNativeSquareRoot, value, mode),
+                        Expect("sqrt", RunUnary(Sm3dlVfpNativeSquareRoot, value, mode),
                                a32::VfpBinary32SquareRoot(value, mode), value, 0, 0, mode);
-                        Expect("za_sqrt", RunUnary(Oot3dVfpZeroAwareSquareRoot, value, mode),
+                        Expect("za_sqrt", RunUnary(Sm3dlVfpZeroAwareSquareRoot, value, mode),
                                a32::VfpBinary32SquareRoot(value, mode), value, 0, 0, mode);
-                        Expect("to_signed", RunUnary(Oot3dVfpNativeToSigned, value, mode),
+                        Expect("to_signed", RunUnary(Sm3dlVfpNativeToSigned, value, mode),
                                a32::VfpBinary32ToSigned(value, mode), value, 0, 0, mode);
-                        Expect("to_unsigned", RunUnary(Oot3dVfpNativeToUnsigned, value, mode),
+                        Expect("to_unsigned", RunUnary(Sm3dlVfpNativeToUnsigned, value, mode),
                                a32::VfpBinary32ToUnsigned(value, mode), value, 0, 0, mode);
-                        Expect("from_signed", RunUnary(Oot3dVfpNativeFromSigned, value, mode),
+                        Expect("from_signed", RunUnary(Sm3dlVfpNativeFromSigned, value, mode),
                                a32::VfpBinary32FromSigned(value, mode), value, 0, 0, mode);
                         Expect("from_unsigned",
-                               RunUnary(Oot3dVfpNativeFromUnsigned, value, mode),
+                               RunUnary(Sm3dlVfpNativeFromUnsigned, value, mode),
                                a32::VfpBinary32FromUnsigned(value, mode), value, 0, 0, mode);
                     }
                 }
@@ -389,11 +389,11 @@ void RunSpecialGrid() {
 } // namespace
 
 int main() {
-#if OOT3D_GUEST_FP_AARCH64
-    gHostFpcr = Oot3dReadFpcr();
+#if SM3DL_GUEST_FP_AARCH64
+    gHostFpcr = Sm3dladFpcr();
 #endif
     RunSpecialGrid();
-#if defined(OOT3D_VFP_TEST_QUICK)
+#if defined(SM3DL_VFP_TEST_QUICK)
     // Só para as mutações (run_vfp_zero_aware_mutations.sh): grade especial
     // e uma campanha curta; o teste completo é o de baixo.
     RunCampaign(0x0A32F00DULL, 20000U);
@@ -402,9 +402,9 @@ int main() {
     RunCampaign(0x0A32F00DULL, 400000U);
     RunCampaign(0xA64E5ULL, 200000U);
 #endif
-#if OOT3D_GUEST_FP_AARCH64
-    Oot3dWriteFpcr(gHostFpcr);
-#if defined(OOT3D_VFP_TEST_QUICK)
+#if SM3DL_GUEST_FP_AARCH64
+    Sm3dlWriteFpcr(gHostFpcr);
+#if defined(SM3DL_VFP_TEST_QUICK)
     if (gNativeKept < 100000U) {
 #else
     if (gNativeKept < 1000000U) {
@@ -413,7 +413,7 @@ int main() {
                     static_cast<unsigned long long>(gNativeKept));
         return 1;
     }
-#if defined(OOT3D_VFP_TEST_QUICK)
+#if defined(SM3DL_VFP_TEST_QUICK)
     if (gZeroKept < 1000U || gZeroRejected < 100U) {
 #else
     if (gZeroKept < 100000U || gZeroRejected < 10000U) {
@@ -437,6 +437,6 @@ int main() {
                 static_cast<unsigned long long>(gNativeKept),
                 static_cast<unsigned long long>(gZeroKept),
                 static_cast<unsigned long long>(gZeroRejected),
-                OOT3D_GUEST_FP_AARCH64);
+                SM3DL_GUEST_FP_AARCH64);
     return 0;
 }

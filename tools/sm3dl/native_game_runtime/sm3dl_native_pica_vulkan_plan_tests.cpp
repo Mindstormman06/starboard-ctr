@@ -1,7 +1,7 @@
-#include "oot3d_native_pica_visual_frame.h"
-#include "oot3d_native_pica_vulkan_plan.h"
+#include "sm3dl_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
 #include "fast/renderer3ds/pica_camera_temporal_policy.h"
-#include "oot3d_native_pica_affine_layout.h"
+#include "sm3dl_native_pica_affine_layout.h"
 #include <limits>
 
 #include <algorithm>
@@ -15,7 +15,7 @@
 namespace {
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_vulkan_plan_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_pica_vulkan_plan_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -44,7 +44,7 @@ uint64_t HashBytes(std::span<const uint8_t> bytes) {
 }
 
 void TestFactoredCmbUniformInterpolation() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     using Rows = std::array<std::array<float,4>,3>;
     const Rows identity{{{1,0,0,0},{0,1,0,0},{0,0,1,0}}};
     const Rows turn{{{-1,0,0,200},{0,-1,0,40},{0,0,1,12}}};
@@ -52,19 +52,19 @@ void TestFactoredCmbUniformInterpolation() {
         for (size_t i=0; i<3; ++i) plan.VertexShader.Uniforms.Floats[first+i]=rows[i];
     };
     const auto make = [&] {
-        Oot3dPicaVulkanDrawPlan plan;
-        auto program = std::make_shared<Oot3dPicaTemporalVertexProgram>();
+        Sm3dlPicaVulkanDrawPlan plan;
+        auto program = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
         // Exercise the consumer with the adapter's typed contract. Actual
         // SHBIN -> generator recognition is covered by the frontend suite.
-        program->AffineLayout = kOot3dCmbAffineLayout;
+        program->AffineLayout = kSm3dlCmbAffineLayout;
         plan.VertexShader.TemporalProgram = program;
         plan.VertexShader.StateKey = 17;
         plan.VertexShader.Uniforms.BooleanMask = 4;
         plan.VertexShader.Uniforms.Floats[93] = {0,1,2,3};
         plan.VertexShader.Uniforms.Floats[95] = {3,4,5,32};
         plan.VertexCount = 10;
-        plan.VertexAttributes.push_back({6,0,Oot3dPicaVertexFormat::UnsignedByte,1,0});
-        Oot3dPicaVulkanVertexBinding binding;
+        plan.VertexAttributes.push_back({6,0,Sm3dlPicaVertexFormat::UnsignedByte,1,0});
+        Sm3dlPicaVulkanVertexBinding binding;
         binding.ByteStride = 1;
         for (uint8_t i=0;i<10;++i) binding.Bytes.push_back(i);
         plan.VertexBindings.push_back(binding);
@@ -73,8 +73,8 @@ void TestFactoredCmbUniformInterpolation() {
         return plan;
     };
     const auto sample = [&](const auto& a, const auto& b, float alpha) {
-        Oot3dPicaVulkanDrawPlan out;
-        Require(InterpolateOot3dPicaVisualDraw(a,b,alpha,out),"factored draws incompatible");
+        Sm3dlPicaVulkanDrawPlan out;
+        Require(InterpolateSm3dlPicaVisualDraw(a,b,alpha,out),"factored draws incompatible");
         return out.VertexShader.Uniforms.Floats;
     };
     const auto near = [](float a,float b) { return std::abs(a-b)<0.0003F; };
@@ -93,18 +93,18 @@ void TestFactoredCmbUniformInterpolation() {
         before.VertexShader.Uniforms.Floats[r]={1,2,3,4};
         after.VertexShader.Uniforms.Floats[r]={-1,6,-3,8};
     }
-    Oot3dPicaVisualFrame aFrame,bFrame;
+    Sm3dlPicaVisualFrame aFrame,bFrame;
     aFrame.Sequence=1; bFrame.Sequence=2;
     aFrame.Draws.push_back(before); bFrame.Draws.push_back(after);
-    Oot3dPicaPreparedVisualTransition prepared;
+    Sm3dlPicaPreparedVisualTransition prepared;
     Require(prepared.Prepare(aFrame,bFrame),"factored transition prepare failed");
     for(float alpha : {0.0F,1.0F/3,0.5F,2.0F/3,1.0F}) {
         const auto values=sample(before,after,alpha);
-        Oot3dPicaVisualFrameViewSample view;
-        Oot3dPicaVisualFrameSample frame;
+        Sm3dlPicaVisualFrameViewSample view;
+        Sm3dlPicaVisualFrameSample frame;
         Require(prepared.Sample(aFrame,bFrame,alpha,view) && view.Draws.size()==1,
                 "factored prepared sample failed");
-        Require(SampleOot3dPicaVisualFrame(aFrame,bFrame,alpha,frame) && frame.Draws.size()==1,
+        Require(SampleSm3dlPicaVisualFrame(aFrame,bFrame,alpha,frame) && frame.Draws.size()==1,
                 "factored full-frame sample failed");
         const auto& vu=view.Draws[0].VertexUniforms ? *view.Draws[0].VertexUniforms
             : view.Draws[0].BasePlan->VertexShader.Uniforms;
@@ -290,7 +290,7 @@ void TestFactoredCmbUniformInterpolation() {
 // Draws of one actor share the body's motion; without actor evidence each
 // draw keeps its own.
 void TestSharedActorPaletteMotion() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     using Rows = std::array<std::array<float,4>,3>;
     const Rows identity{{{1,0,0,0},{0,1,0,0},{0,0,1,0}}};
     const Rows quarter{{{0,-1,0,0},{1,0,0,0},{0,0,1,0}}};
@@ -298,17 +298,17 @@ void TestSharedActorPaletteMotion() {
         for (size_t i=0; i<3; ++i) plan.VertexShader.Uniforms.Floats[first+i]=rows[i];
     };
     const auto make = [&](std::vector<uint8_t> bones, uint64_t owner, uint64_t slot) {
-        Oot3dPicaVulkanDrawPlan plan;
-        auto program = std::make_shared<Oot3dPicaTemporalVertexProgram>();
-        program->AffineLayout = kOot3dCmbAffineLayout;
+        Sm3dlPicaVulkanDrawPlan plan;
+        auto program = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+        program->AffineLayout = kSm3dlCmbAffineLayout;
         plan.VertexShader.TemporalProgram = program;
         plan.VertexShader.StateKey = 17;
         plan.VertexShader.Uniforms.BooleanMask = 4;
         plan.VertexShader.Uniforms.Floats[93] = {0,1,2,3};
         plan.VertexShader.Uniforms.Floats[95] = {3,4,5,32};
         plan.VertexCount = static_cast<uint32_t>(bones.size());
-        plan.VertexAttributes.push_back({6,0,Oot3dPicaVertexFormat::UnsignedByte,1,0});
-        Oot3dPicaVulkanVertexBinding binding;
+        plan.VertexAttributes.push_back({6,0,Sm3dlPicaVertexFormat::UnsignedByte,1,0});
+        Sm3dlPicaVulkanVertexBinding binding;
         binding.ByteStride = 1;
         binding.Bytes = bones;
         plan.VertexBindings.push_back(binding);
@@ -323,15 +323,15 @@ void TestSharedActorPaletteMotion() {
         auto bodyAfter = body, handAfter = hand;
         put(bodyAfter,23,quarter);   // arm bone: body slot 1
         put(handAfter,20,quarter);   // same bone: hand slot 0
-        Oot3dPicaVisualFrame aFrame,bFrame;
+        Sm3dlPicaVisualFrame aFrame,bFrame;
         aFrame.Sequence=1; bFrame.Sequence=2;
         aFrame.Draws={body,hand}; bFrame.Draws={bodyAfter,handAfter};
-        Oot3dPicaPreparedVisualTransition prepared;
+        Sm3dlPicaPreparedVisualTransition prepared;
         Require(prepared.Prepare(aFrame,bFrame),"actor transition prepare failed");
         for (float alpha : {0.25F,0.5F,0.75F}) {
-            Oot3dPicaVisualFrameSample frame;
-            Oot3dPicaVisualFrameViewSample view;
-            Require(SampleOot3dPicaVisualFrame(aFrame,bFrame,alpha,frame) && frame.Draws.size()==2,
+            Sm3dlPicaVisualFrameSample frame;
+            Sm3dlPicaVisualFrameViewSample view;
+            Require(SampleSm3dlPicaVisualFrame(aFrame,bFrame,alpha,frame) && frame.Draws.size()==2,
                     "actor full-frame sample failed");
             Require(prepared.Sample(aFrame,bFrame,alpha,view) && view.Draws.size()==2,
                     "actor prepared sample failed");
@@ -363,14 +363,14 @@ void TestSharedActorPaletteMotion() {
         auto bodyAfter = body;
         put(bodyAfter,23,quarter);
         put(closedHand,20,quarter);
-        Oot3dPicaVisualFrame aFrame,bFrame;
+        Sm3dlPicaVisualFrame aFrame,bFrame;
         aFrame.Sequence=1; bFrame.Sequence=2;
         aFrame.Draws={body,openHand}; bFrame.Draws={bodyAfter,closedHand};
-        Oot3dPicaPreparedVisualTransition prepared;
+        Sm3dlPicaPreparedVisualTransition prepared;
         Require(prepared.Prepare(aFrame,bFrame),"swapped-piece transition prepare failed");
-        Oot3dPicaVisualFrameSample frame;
-        Oot3dPicaVisualFrameViewSample view;
-        Require(SampleOot3dPicaVisualFrame(aFrame,bFrame,0.5F,frame) && frame.Draws.size()==2,
+        Sm3dlPicaVisualFrameSample frame;
+        Sm3dlPicaVisualFrameViewSample view;
+        Require(SampleSm3dlPicaVisualFrame(aFrame,bFrame,0.5F,frame) && frame.Draws.size()==2,
                 "swapped-piece full-frame sample failed");
         Require(prepared.Sample(aFrame,bFrame,0.5F,view) && view.Draws.size()==2,
                 "swapped-piece prepared sample failed");
@@ -418,11 +418,11 @@ void TestPeriodicTextureInterpolationContract() {
 // A captured CMB board draw: clouds use c10.w as a post-matrix UV
 // translation. 0.99888891 -> 0 is a repeat seam, not a half-texture pan.
 void TestPeriodicTextureTranslationSampling() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     const auto make = [] {
-        Oot3dPicaVulkanDrawPlan plan;
-        auto program = std::make_shared<Oot3dPicaTemporalVertexProgram>();
-        program->AffineLayout = kOot3dCmbAffineLayout;
+        Sm3dlPicaVulkanDrawPlan plan;
+        auto program = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+        program->AffineLayout = kSm3dlCmbAffineLayout;
         program->CmbTextureCoordinates = {true, true, true};
         plan.VertexShader.TemporalProgram = program;
         plan.VertexShader.StateKey = 0x0F8A8E0C7D2C1963ULL;
@@ -442,8 +442,8 @@ void TestPeriodicTextureTranslationSampling() {
         plan.State.Textures[0].Enabled = true;
         plan.State.Textures[0].WrapS = plan.State.Textures[0].WrapT = 2;
         plan.Textures.push_back({.Slot=0, .State=plan.State.Textures[0]});
-        plan.VertexAttributes.push_back({2,2,Oot3dPicaVertexFormat::UnsignedByte,4,0});
-        Oot3dPicaVulkanVertexBinding colors;
+        plan.VertexAttributes.push_back({2,2,Sm3dlPicaVertexFormat::UnsignedByte,4,0});
+        Sm3dlPicaVulkanVertexBinding colors;
         colors.Binding = 2; colors.ByteStride = 4; colors.Bytes = {100,110,120,255};
         plan.VertexBindings.push_back(colors);
         plan.VertexCount = 1;
@@ -451,7 +451,7 @@ void TestPeriodicTextureTranslationSampling() {
     };
     // liftedEnd is a known equivalent endpoint, not an implementation of the
     // wrap algorithm. For a seam 0.9989 -> 0 the visible path ends at 1.
-    const auto check = [&](Oot3dPicaVulkanDrawPlan a, Oot3dPicaVulkanDrawPlan b,
+    const auto check = [&](Sm3dlPicaVulkanDrawPlan a, Sm3dlPicaVulkanDrawPlan b,
                            size_t row, float liftedEnd, const char* message) {
         // The bridge consumes these copies of the decoded sampler state.
         for (auto* plan : {&a,&b}) {
@@ -461,17 +461,17 @@ void TestPeriodicTextureTranslationSampling() {
                     plan->Textures.push_back({.Slot=unit, .State=plan->State.Textures[unit]});
         }
         const auto aFloats = a.VertexShader.Uniforms.Floats, bFloats = b.VertexShader.Uniforms.Floats;
-        Oot3dPicaVisualFrame before, after;
+        Sm3dlPicaVisualFrame before, after;
         before.Sequence = 915; after.Sequence = 916;
         before.Draws = {a}; after.Draws = {b};
-        Oot3dPicaPreparedVisualTransition prepared;
+        Sm3dlPicaPreparedVisualTransition prepared;
         Require(prepared.Prepare(before,after), "texture transition prepare failed");
-        Oot3dPicaVisualFrameViewSample view; // deliberately reused after alpha 0
+        Sm3dlPicaVisualFrameViewSample view; // deliberately reused after alpha 0
         for (float alpha : {0.0F,0.5F,1.0F/3.0F,2.0F/3.0F,1.0F,0.5F,0.0F}) {
-            Oot3dPicaVulkanDrawPlan draw;
-            Oot3dPicaVisualFrameSample frame;
-            Require(InterpolateOot3dPicaVisualDraw(a,b,alpha,draw) &&
-                    SampleOot3dPicaVisualFrame(before,after,alpha,frame) &&
+            Sm3dlPicaVulkanDrawPlan draw;
+            Sm3dlPicaVisualFrameSample frame;
+            Require(InterpolateSm3dlPicaVisualDraw(a,b,alpha,draw) &&
+                    SampleSm3dlPicaVisualFrame(before,after,alpha,frame) &&
                     prepared.Sample(before,after,alpha,view), "texture sample failed");
             Require(frame.MatchedDraws == 1 && view.MatchedDraws == 1 && view.Draws.size() == 1,
                     "texture test lost native matching");
@@ -538,7 +538,7 @@ void TestPeriodicTextureTranslationSampling() {
     from=a; to=b; from.VertexShader.TemporalProgram.reset(); to.VertexShader.TemporalProgram.reset();
     check(from,to,10,0,"unknown shader acquired CMB translation semantics");
     from=a; to=b;
-    auto unproven=std::make_shared<Oot3dPicaTemporalVertexProgram>(*a.VertexShader.TemporalProgram);
+    auto unproven=std::make_shared<Sm3dlPicaTemporalVertexProgram>(*a.VertexShader.TemporalProgram);
     unproven->CmbTextureCoordinates={};
     from.VertexShader.TemporalProgram=to.VertexShader.TemporalProgram=unproven;
     check(from,to,10,0,"unproven output mapping acquired translation semantics");
@@ -609,7 +609,7 @@ int main() {
     TestPeriodicTextureTranslationSampling();
     TestFactoredCmbUniformInterpolation();
     TestSharedActorPaletteMotion();
-    Oot3dNativeGame::Oot3dPicaShaderState mutableShader;
+    Sm3dlNativeGame::Sm3dlPicaShaderState mutableShader;
     mutableShader.Program[0] = 0x88000000U;
     const uint64_t sharedProgramIdentity =
         mutableShader.Program.MutationIdentity();
@@ -627,7 +627,7 @@ int main() {
                 shaderSnapshot.Program.Values()[0] == 0x88000000U,
             "PICA shader copy-on-write mutation changed an existing snapshot");
 
-    Oot3dNativeGame::Oot3dPicaDrawSubmission submission;
+    Sm3dlNativeGame::Sm3dlPicaDrawSubmission submission;
     submission.Id = 9U;
     submission.MinimumVertexIndex = 2U;
     submission.MaximumVertexIndex = 5U;
@@ -635,10 +635,10 @@ int main() {
     submission.Packet.CommandListAddress = 0x14001200U;
     submission.Packet.CommandListOffsetWords = 0x34U;
     submission.Packet.CompositionDomain =
-        Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene;
+        Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Scene;
     submission.Packet.Composition = {
-        Oot3dNativeGame::Oot3dPicaCompositionLayer::OpaqueWorld,
-        Oot3dNativeGame::Oot3dPicaCompositionProvenance::NativeCmbDrawPass,
+        Sm3dlNativeGame::Sm3dlPicaCompositionLayer::OpaqueWorld,
+        Sm3dlNativeGame::Sm3dlPicaCompositionProvenance::NativeCmbDrawPass,
         0x0030F4D0U,
         0U,
     };
@@ -660,9 +660,9 @@ int main() {
     state.VertexInput.VertexCount = 3U;
     state.VertexInput.AttributeCount = 2U;
     state.VertexInput.Attributes[0] = {
-        Oot3dNativeGame::Oot3dPicaVertexFormat::Float, 3U, false};
+        Sm3dlNativeGame::Sm3dlPicaVertexFormat::Float, 3U, false};
     state.VertexInput.Attributes[1] = {
-        Oot3dNativeGame::Oot3dPicaVertexFormat::Float, 4U, true};
+        Sm3dlNativeGame::Sm3dlPicaVertexFormat::Float, 4U, true};
     state.VertexInput.Loaders[0].ByteStride = 12U;
     state.VertexInput.Loaders[0].ComponentCount = 1U;
     state.VertexInput.Loaders[0].Components[0] = 0U;
@@ -680,19 +680,19 @@ int main() {
     semanticState.ShaderInterface.InputRegisterByAttribute[3] = 7U;
     semanticState.ShaderInterface.InputRegisterByAttribute[4] = 9U;
     const auto semantics =
-        Oot3dNativeGame::ResolveOot3dCmbVertexSemanticLocations(
+        Sm3dlNativeGame::ResolveSm3dlCmbVertexSemanticLocations(
             semanticState);
     Require(semantics.Position == 5U && semantics.TexCoord0 == 7U,
             "CMB vertex semantics did not follow the PICA input map");
 
-    Oot3dNativeGame::Oot3dPicaResourceSnapshot indices;
-    indices.Kind = Oot3dNativeGame::Oot3dPicaResourceKind::IndexBuffer;
+    Sm3dlNativeGame::Sm3dlPicaResourceSnapshot indices;
+    indices.Kind = Sm3dlNativeGame::Sm3dlPicaResourceKind::IndexBuffer;
     indices.Bytes = {2U, 5U, 3U};
     indices.ContentVersion = 11U;
     indices.ContentVersionAvailable = true;
     submission.Resources.push_back(indices);
-    Oot3dNativeGame::Oot3dPicaResourceSnapshot vertices;
-    vertices.Kind = Oot3dNativeGame::Oot3dPicaResourceKind::VertexLoader;
+    Sm3dlNativeGame::Sm3dlPicaResourceSnapshot vertices;
+    vertices.Kind = Sm3dlNativeGame::Sm3dlPicaResourceKind::VertexLoader;
     vertices.Slot = 0U;
     vertices.FirstElement = 2U;
     vertices.Bytes.resize(48U);
@@ -701,20 +701,20 @@ int main() {
     submission.Resources.push_back(vertices);
 
     std::string error;
-    Oot3dNativeGame::Oot3dPicaVulkanShaderSourceCache shaderCache;
-    Oot3dNativeGame::Oot3dPicaVulkanDrawPlan plan;
-    Require(Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
+    Sm3dlNativeGame::Sm3dlPicaVulkanShaderSourceCache shaderCache;
+    Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan plan;
+    Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
                 submission, plan, &error, &shaderCache),
             error);
     Require(plan.LightBinding.RoomShadows == roomPending, "draw plan lost the room snapshot");
     Require(plan.SubmissionId == 9U && plan.CommandListAddress == 0x14001200U &&
                 plan.CommandListOffsetWords == 0x34U && plan.Indexed &&
                 plan.CompositionDomain ==
-                    Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene &&
+                    Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Scene &&
                 plan.Composition.Layer ==
-                    Oot3dNativeGame::Oot3dPicaCompositionLayer::OpaqueWorld &&
+                    Sm3dlNativeGame::Sm3dlPicaCompositionLayer::OpaqueWorld &&
                 plan.Composition.Provenance ==
-                    Oot3dNativeGame::Oot3dPicaCompositionProvenance::
+                    Sm3dlNativeGame::Sm3dlPicaCompositionProvenance::
                         NativeCmbDrawPass &&
                 plan.Composition.SourcePc == 0x0030F4D0U &&
                 plan.Composition.NativeValue == 0U &&
@@ -724,7 +724,7 @@ int main() {
                 plan.VertexBindings[0].ByteStride == 12U &&
                 plan.VertexBindings[0].ResolvedBytes().size() == 48U &&
                 plan.VertexBindings[1].InputRate ==
-                    Oot3dNativeGame::Oot3dPicaVertexInputRate::PerInstance &&
+                    Sm3dlNativeGame::Sm3dlPicaVertexInputRate::PerInstance &&
                 plan.VertexBindings[1].ResolvedBytes().size() == 32U &&
                 plan.VertexAttributes.size() == 16U &&
                 plan.VertexAttributes[0].Binding == 0U &&
@@ -738,10 +738,10 @@ int main() {
                 plan.VertexShader.StateKey != 0U &&
                 plan.FragmentShader.StateKey != 0U &&
                 plan.VertexShader.SourceIdentity ==
-                    Oot3d::Renderer::IdentifyPicaShaderSource(
+                    Sm3dl::Renderer::IdentifyPicaShaderSource(
                         plan.ResolvedVertexShaderSource()) &&
                 plan.FragmentShader.SourceIdentity ==
-                    Oot3d::Renderer::IdentifyPicaShaderSource(
+                    Sm3dl::Renderer::IdentifyPicaShaderSource(
                         plan.ResolvedFragmentShaderSource()) &&
                 plan.VertexShader.TemporalProgram != nullptr &&
                 plan.VertexShader.TemporalProgram->Hooks.ValidFor(
@@ -753,9 +753,9 @@ int main() {
     {
         auto metadata = submission;
         metadata.Resources.clear();
-        Oot3dNativeGame::Oot3dPicaVulkanDrawPlan prepared, rejectedDraw;
-        Require(Oot3dNativeGame::BuildOot3dPicaVulkanPipelinePlan(metadata, prepared, &error), error);
-        Require(!Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(metadata, rejectedDraw, &error),
+        Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan prepared, rejectedDraw;
+        Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanPipelinePlan(metadata, prepared, &error), error);
+        Require(!Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(metadata, rejectedDraw, &error),
                 "pipeline preparation must not make resource-less draws executable");
         Require(prepared.ResolvedVertexShaderSource() == plan.ResolvedVertexShaderSource() &&
                 prepared.ResolvedFragmentShaderSource() == plan.ResolvedFragmentShaderSource() &&
@@ -786,8 +786,8 @@ int main() {
     submission.Packet.Registers[0x0C3U] = 0x44332211U;
     auto roomPublished = std::make_shared<Fast::Renderer3ds::RoomShadowShellScene>(*roomPending);
     submission.Packet.LightBinding.RoomShadows = roomPublished;
-    Oot3dNativeGame::Oot3dPicaVulkanDrawPlan cachedPlan;
-    Require(Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
+    Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan cachedPlan;
+    Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
                 submission, cachedPlan, &error, &shaderCache),
             error);
     Require(cachedPlan.LightBinding.RoomShadows == roomPublished,
@@ -820,8 +820,8 @@ int main() {
     Require(submission.Packet.VertexShader.Program.MutationIdentity() !=
                 cachedProgramIdentity,
             "PICA shader mutation did not invalidate structural identity");
-    Oot3dNativeGame::Oot3dPicaVulkanDrawPlan invalidatedStructuralPlan;
-    Require(Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
+    Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan invalidatedStructuralPlan;
+    Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
                 submission, invalidatedStructuralPlan, &error, &shaderCache),
             error);
     Require(shaderCache.VertexStructuralStates.size() == 2U &&
@@ -838,8 +838,8 @@ int main() {
     consumingSubmission.State.Textures[0].Width = 16U;
     consumingSubmission.State.Textures[0].Height = 16U;
     consumingSubmission.State.Textures[0].MaxMipLevel = 1U;
-    Oot3dNativeGame::Oot3dPicaResourceSnapshot texture;
-    texture.Kind = Oot3dNativeGame::Oot3dPicaResourceKind::Texture;
+    Sm3dlNativeGame::Sm3dlPicaResourceSnapshot texture;
+    texture.Kind = Sm3dlNativeGame::Sm3dlPicaResourceKind::Texture;
     texture.Slot = 0U;
     texture.Bytes.resize(1280U, 0x22U);
     std::fill_n(texture.Bytes.begin(), 1024U, 0x11U);
@@ -850,9 +850,9 @@ int main() {
     texture.ContentHash = expectedResourceHash;
     texture.ContentHashAvailable = true;
     consumingSubmission.Resources.push_back(texture);
-    Oot3dNativeGame::Oot3dPicaVulkanDrawPlan consumingPlan;
-    Require(Oot3dNativeGame::
-                BuildOot3dPicaVulkanDrawPlanAndConsumeResources(
+    Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan consumingPlan;
+    Require(Sm3dlNativeGame::
+                BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
                     consumingSubmission, consumingPlan, &error,
                     &shaderCache),
             error);
@@ -877,14 +877,14 @@ int main() {
                             }),
             "consuming Vulkan plan retained copied resource snapshots");
 
-    Oot3dNativeGame::Oot3dPicaVulkanTextureBinding singleMipTexture;
+    Sm3dlNativeGame::Sm3dlPicaVulkanTextureBinding singleMipTexture;
     singleMipTexture.State.Enabled = true;
     singleMipTexture.State.Width = 8U;
     singleMipTexture.State.Height = 8U;
     singleMipTexture.NativeBytes.resize(256U, 0x5AU);
     singleMipTexture.NativeContentHash = 0x123456789ABCDEF0ULL;
     singleMipTexture.NativeContentHashAvailable = true;
-    Require(Oot3dNativeGame::ResolveOot3dPicaTextureContentIdentity(
+    Require(Sm3dlNativeGame::ResolveSm3dlPicaTextureContentIdentity(
                 singleMipTexture, &error) &&
                 singleMipTexture.NativeBaseLevelContentHashAvailable &&
                 singleMipTexture.NativeBaseLevelContentHash ==
@@ -933,10 +933,10 @@ int main() {
     directionsAfter->Lights[1].Color = {0,1,0};
     plan.LightBinding.SceneDirectionals = directionsBefore;
     cachedPlan.LightBinding.SceneDirectionals = directionsAfter;
-    Oot3dNativeGame::Oot3dPicaVulkanDrawPlan interpolated;
-    Require(Oot3dNativeGame::AreOot3dPicaVisualDrawsCompatible(
+    Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan interpolated;
+    Require(Sm3dlNativeGame::AreSm3dlPicaVisualDrawsCompatible(
                 plan, cachedPlan) &&
-                Oot3dNativeGame::InterpolateOot3dPicaVisualDraw(
+                Sm3dlNativeGame::InterpolateSm3dlPicaVisualDraw(
                     plan, cachedPlan, 0.5F, interpolated),
             "compatible native PICA draws were not interpolated");
     Require(interpolated.VertexShader.Uniforms.Floats[0][0] == 4.0F &&
@@ -970,7 +970,7 @@ int main() {
 
     auto atlasPrevious = plan;
     auto atlasCurrent = cachedPlan;
-    auto atlasProgram = std::make_shared<Oot3dNativeGame::Oot3dPicaTemporalVertexProgram>();
+    auto atlasProgram = std::make_shared<Sm3dlNativeGame::Sm3dlPicaTemporalVertexProgram>();
     auto& coordinate = atlasProgram->Hooks.TextureCoordinates[0];
     coordinate.Operation = Fast::Renderer3ds::PicaVertexTextureCoordinateOperation::CmbAffine;
     coordinate.SourceCount = 1;
@@ -978,7 +978,7 @@ int main() {
     atlasPrevious.VertexShader.TemporalProgram = atlasProgram;
     atlasCurrent.VertexShader.TemporalProgram = atlasProgram;
     for (const float alpha : {0.0F, 1.0F / 3.0F, 0.5F, 2.0F / 3.0F, 1.0F}) {
-        Require(Oot3dNativeGame::InterpolateOot3dPicaVisualDraw(
+        Require(Sm3dlNativeGame::InterpolateSm3dlPicaVisualDraw(
                     atlasPrevious, atlasCurrent, alpha, interpolated) &&
                     ReadFloat(interpolated.VertexBindings[0].ResolvedBytes(), 0U) == 6.0F &&
                     std::abs(ReadFloat(interpolated.VertexBindings[1].ResolvedBytes(), 16U) -
@@ -989,28 +989,28 @@ int main() {
     auto unsignedPrevious = plan;
     auto unsignedCurrent = cachedPlan;
     unsignedPrevious.VertexAttributes[0].Format =
-        Oot3dNativeGame::Oot3dPicaVertexFormat::UnsignedByte;
+        Sm3dlNativeGame::Sm3dlPicaVertexFormat::UnsignedByte;
     unsignedCurrent.VertexAttributes[0].Format =
-        Oot3dNativeGame::Oot3dPicaVertexFormat::UnsignedByte;
+        Sm3dlNativeGame::Sm3dlPicaVertexFormat::UnsignedByte;
     unsignedPrevious.VertexAttributes[0].ComponentCount = 1U;
     unsignedCurrent.VertexAttributes[0].ComponentCount = 1U;
     unsignedPrevious.VertexBindings[0].MutableBytes()[0] = 7U;
     unsignedCurrent.VertexBindings[0].MutableBytes()[0] = 19U;
-    Require(Oot3dNativeGame::InterpolateOot3dPicaVisualDraw(
+    Require(Sm3dlNativeGame::InterpolateSm3dlPicaVisualDraw(
                 unsignedPrevious, unsignedCurrent, 0.5F, interpolated) &&
                 interpolated.VertexBindings[0].Bytes[0] == 19U,
             "discrete unsigned vertex data was interpolated");
 
-    Oot3dNativeGame::Oot3dPicaVisualFrameAccumulator accumulator;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameAccumulator accumulator;
     plan.State.Framebuffer.ColorPhysicalAddress = 0x18000000U;
     cachedPlan.State.Framebuffer.ColorPhysicalAddress = 0x18000000U;
-    Oot3dNativeGame::Oot3dPicaMemoryFillSubmission fill;
+    Sm3dlNativeGame::Sm3dlPicaMemoryFillSubmission fill;
     fill.StartPhysicalAddress = 0x18000000U;
     fill.EndPhysicalAddress = 0x18010000U;
     fill.Control = 1U;
     accumulator.Append(fill);
     accumulator.Append(plan);
-    Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission transfer;
+    Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission transfer;
     transfer.CompletionId = 3U;
     transfer.InputPhysicalAddress = 0x18000000U;
     transfer.AfterDrawSubmissionId = plan.SubmissionId;
@@ -1029,12 +1029,12 @@ int main() {
         // Two guest frames accumulated before the host selected the second:
         // one visual frame each, split at the earlier snapshot into a known
         // display framebuffer; a capture into another buffer stays in its frame.
-        Oot3dNativeGame::Oot3dPicaVisualFrameAccumulator behind;
+        Sm3dlNativeGame::Sm3dlPicaVisualFrameAccumulator behind;
         auto first = plan;
         first.SubmissionId = 100U;
         auto second = cachedPlan;
         second.SubmissionId = 101U;
-        Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission firstTop;
+        Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission firstTop;
         firstTop.CompletionId = 10U;
         firstTop.InputPhysicalAddress = 0x18000000U;
         firstTop.OutputPhysicalAddress = 0x18460000U;
@@ -1118,14 +1118,14 @@ int main() {
         // upper snapshot. On a continuation canvas that work completes the
         // snapshot's frame, also an earlier one; the next frame still starts
         // at its first other draw into the source.
-        Oot3dNativeGame::Oot3dPicaViewportState sceneCanvas;
+        Sm3dlNativeGame::Sm3dlPicaViewportState sceneCanvas;
         sceneCanvas.HalfWidth = 240.0F;
         sceneCanvas.HalfHeight = 200.0F;
-        Oot3dNativeGame::Oot3dPicaViewportState menuCanvas = sceneCanvas;
+        Sm3dlNativeGame::Sm3dlPicaViewportState menuCanvas = sceneCanvas;
         menuCanvas.CornerY = 40;
         menuCanvas.HalfHeight = 160.0F;
-        const std::array<Oot3dNativeGame::Oot3dPicaViewportState, 1> continuation{menuCanvas};
-        const auto sourceDraw = [&](uint64_t id, const Oot3dNativeGame::Oot3dPicaViewportState& viewport) {
+        const std::array<Sm3dlNativeGame::Sm3dlPicaViewportState, 1> continuation{menuCanvas};
+        const auto sourceDraw = [&](uint64_t id, const Sm3dlNativeGame::Sm3dlPicaViewportState& viewport) {
             auto draw = cachedPlan;
             draw.SubmissionId = id;
             draw.State.Framebuffer.ColorPhysicalAddress = firstTop.InputPhysicalAddress;
@@ -1191,7 +1191,7 @@ int main() {
                 "an earlier guest frame lost its relocated menu");
     }
     const auto transition =
-        Oot3dNativeGame::AnalyzeOot3dPicaVisualTransition(
+        Sm3dlNativeGame::AnalyzeSm3dlPicaVisualTransition(
             *previousFrame, *currentFrame);
     Require(transition.PreviousDraws == 1U &&
                 transition.CurrentDraws == 1U &&
@@ -1206,7 +1206,7 @@ int main() {
                 transition.MedianNormalizedContinuousDelta > 0.6 &&
                 transition.P90NormalizedContinuousDelta > 0.6,
             "native PICA visual transition coverage is incorrect");
-    Oot3dNativeGame::Oot3dPicaVisualContinuityTracker continuity;
+    Sm3dlNativeGame::Sm3dlPicaVisualContinuityTracker continuity;
     auto smoothTransition = transition;
     smoothTransition.MedianNormalizedContinuousDelta = 0.2;
     Require(continuity.Accept(smoothTransition) &&
@@ -1222,7 +1222,7 @@ int main() {
     cutTransition.MatchedDraws = 1U;
     cutTransition.MatchedDrawCoverage = 0.25;
     cutTransition.MedianNormalizedContinuousDelta = 1.2;
-    Oot3dNativeGame::Oot3dPicaVisualContinuityTracker cutContinuity;
+    Sm3dlNativeGame::Sm3dlPicaVisualContinuityTracker cutContinuity;
     Require(cutContinuity.Accept(smoothTransition) &&
                 !cutContinuity.Accept(cutTransition) &&
                 cutContinuity.Accept(smoothTransition),
@@ -1230,8 +1230,8 @@ int main() {
             "reset history");
     {
         auto before = *previousFrame, after = *previousFrame;
-        before.Draws[0].Composition.Layer = Oot3dNativeGame::Oot3dPicaCompositionLayer::OpaqueWorld;
-        auto program = std::make_shared<Oot3dNativeGame::Oot3dPicaTemporalVertexProgram>();
+        before.Draws[0].Composition.Layer = Sm3dlNativeGame::Sm3dlPicaCompositionLayer::OpaqueWorld;
+        auto program = std::make_shared<Sm3dlNativeGame::Sm3dlPicaTemporalVertexProgram>();
         before.Draws[0].VertexShader.TemporalProgram = program;
         auto& layout = program->Hooks.Transform;
         layout.Operation = Fast::Renderer3ds::PicaVertexTransformOperation::ModelViewProjection3x4;
@@ -1255,8 +1255,8 @@ int main() {
         after.Draws[0].LightBinding.WorldToView = std::array<float, 16>{
             0,0,-1,0, 0,1,0,0, 1,0,0,0, -11,5,7,1};
         for (float alpha : {0.0F, 0.5F, 1.0F}) {
-            Oot3dNativeGame::Oot3dPicaVulkanDrawPlan sampled;
-            Require(Oot3dNativeGame::InterpolateOot3dPicaVisualDraw(
+            Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan sampled;
+            Require(Sm3dlNativeGame::InterpolateSm3dlPicaVisualDraw(
                         before.Draws[0], after.Draws[0], alpha, sampled),
                     "static geometry could not be sampled");
             Require(sampled.LightBinding.WorldToView.has_value(), "sample lost its world/view anchor");
@@ -1277,8 +1277,8 @@ int main() {
         auto camera = Fast::Renderer3ds::MeasurePicaCameraTemporalDelta(layout, floats, next);
         Require(camera && !camera->Discontinuous(), "ordinary camera translation was rejected");
         next[16] = {-1,0,0,0}; next[18] = {0,0,-1,0};
-        const auto sameSceneCut = Oot3dNativeGame::AnalyzeOot3dPicaVisualTransition(before, after);
-        Oot3dNativeGame::Oot3dPicaVisualContinuityTracker cameraTracker;
+        const auto sameSceneCut = Sm3dlNativeGame::AnalyzeSm3dlPicaVisualTransition(before, after);
+        Sm3dlNativeGame::Sm3dlPicaVisualContinuityTracker cameraTracker;
         Require(sameSceneCut.MatchedDrawCoverage == 1 && sameSceneCut.CameraDiscontinuousDraws == 1 &&
                     !cameraTracker.Accept(sameSceneCut), "same-geometry camera cut was interpolated");
         next = floats;
@@ -1293,7 +1293,7 @@ int main() {
         Require(camera && camera->Discontinuous(), "precomposed rigid view cut was missed");
         next = floats;
         next[20] = {-1,0,0,0}; next[22] = {0,0,-1,0};
-        const auto precomposedCut = Oot3dNativeGame::AnalyzeOot3dPicaVisualTransition(before, after);
+        const auto precomposedCut = Sm3dlNativeGame::AnalyzeSm3dlPicaVisualTransition(before, after);
         Require(precomposedCut.CameraDiscontinuousDraws == 1 && !cameraTracker.Accept(precomposedCut),
                 "camera precomposed in model rows was not consumed");
         auto isolatedObject = smoothTransition;
@@ -1319,8 +1319,8 @@ int main() {
         Require(!Fast::Renderer3ds::MeasurePicaCameraTemporalDelta(layout, floats, next),
                 "singular view matrix was accepted");
     }
-    Oot3dNativeGame::Oot3dPicaVisualFrameSample sample;
-    Require(Oot3dNativeGame::SampleOot3dPicaVisualFrame(
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameSample sample;
+    Require(Sm3dlNativeGame::SampleSm3dlPicaVisualFrame(
                 *previousFrame, *currentFrame, 0.5F, sample) &&
                 sample.Draws.size() == 1U && sample.MatchedDraws == 1U &&
                 sample.InterpolatedDraws == 1U &&
@@ -1329,9 +1329,9 @@ int main() {
                 sample.MemoryFills.size() == 1U &&
                 sample.DisplayTransfers.size() == 1U,
             "native PICA full-frame visual sample is incorrect");
-    Oot3dNativeGame::Oot3dPicaVisualTransitionStats combinedTransition;
-    Oot3dNativeGame::Oot3dPicaVisualFrameSample combinedSample;
-    Require(Oot3dNativeGame::AnalyzeAndSampleOot3dPicaVisualFrame(*previousFrame, *currentFrame, 0.5F,
+    Sm3dlNativeGame::Sm3dlPicaVisualTransitionStats combinedTransition;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameSample combinedSample;
+    Require(Sm3dlNativeGame::AnalyzeAndSampleSm3dlPicaVisualFrame(*previousFrame, *currentFrame, 0.5F,
                                                                   combinedTransition, combinedSample) &&
                 combinedTransition.MatchedDraws == transition.MatchedDraws &&
                 combinedTransition.ChangedContinuousDraws == transition.ChangedContinuousDraws &&
@@ -1341,9 +1341,9 @@ int main() {
                 combinedSample.Draws[0].VertexShader.Uniforms.Floats[0][0] ==
                     sample.Draws[0].VertexShader.Uniforms.Floats[0][0],
             "combined native PICA analysis changed transition or sample semantics");
-    Oot3dNativeGame::Oot3dPicaVisualTransitionStats viewTransition;
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample viewSample;
-    Require(Oot3dNativeGame::AnalyzeAndSampleOot3dPicaVisualFrameView(*previousFrame, *currentFrame, 0.5F,
+    Sm3dlNativeGame::Sm3dlPicaVisualTransitionStats viewTransition;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample viewSample;
+    Require(Sm3dlNativeGame::AnalyzeAndSampleSm3dlPicaVisualFrameView(*previousFrame, *currentFrame, 0.5F,
                                                                       viewTransition, viewSample) &&
                 viewSample.Draws.size() == 1U && viewSample.Draws[0].BasePlan == &currentFrame->Draws[0] &&
                 viewSample.InterpolatedDraws == sample.InterpolatedDraws &&
@@ -1359,8 +1359,8 @@ int main() {
                 viewSample.Draws[0].VertexBindings[0].Bytes == sample.Draws[0].VertexBindings[0].Bytes,
             "non-owning native PICA visual sample changed interpolation semantics");
 
-    Oot3dNativeGame::Oot3dPicaPreparedVisualTransition preparedTransition;
-    Oot3dNativeGame::Oot3dPicaVisualInterpolationTiming preparedTiming;
+    Sm3dlNativeGame::Sm3dlPicaPreparedVisualTransition preparedTransition;
+    Sm3dlNativeGame::Sm3dlPicaVisualInterpolationTiming preparedTiming;
     Require(preparedTransition.Prepare(*previousFrame, *currentFrame,
                                        &preparedTiming) &&
                 preparedTransition.Ready() &&
@@ -1371,8 +1371,8 @@ int main() {
         preparedTiming.MatchingNanoseconds;
     const uint64_t preparedAnalysisNanoseconds =
         preparedTiming.AnalysisNanoseconds;
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample x3FirstSample;
-    Oot3dNativeGame::Oot3dPicaVisualFrameViewSample x3SecondSample;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample x3FirstSample;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample x3SecondSample;
     Require(preparedTransition.Sample(*previousFrame, *currentFrame,
                                       1.0F / 3.0F, x3FirstSample,
                                       &preparedTiming) &&
@@ -1395,15 +1395,15 @@ int main() {
             "prepared visual transition reset retained stale state");
 
     cachedPlan.CommandListOffsetWords += 1U;
-    Require(Oot3dNativeGame::AreOot3dPicaVisualDrawsCompatible(
+    Require(Sm3dlNativeGame::AreSm3dlPicaVisualDrawsCompatible(
                 plan, cachedPlan),
             "volatile native command-list storage broke draw identity");
     cachedPlan.State.VertexInput.Loaders[0].PhysicalAddress += 0x40U;
     cachedPlan.State.VertexInput.PhysicalBaseAddress += 0x40U;
     cachedPlan.State.VertexInput.IndexPhysicalAddress += 0x40U;
-    Require(Oot3dNativeGame::AreOot3dPicaVisualDrawsCompatible(
+    Require(Sm3dlNativeGame::AreSm3dlPicaVisualDrawsCompatible(
                 plan, cachedPlan) &&
-                Oot3dNativeGame::InterpolateOot3dPicaVisualDraw(
+                Sm3dlNativeGame::InterpolateSm3dlPicaVisualDraw(
                     plan, cachedPlan, 0.5F, interpolated),
             "rotating native buffer addresses broke structural identity");
 
@@ -1415,14 +1415,14 @@ int main() {
     repeatedPreviousB.VertexShader.Uniforms.Floats[0][0] = 20.0F;
     repeatedCurrentA.VertexShader.Uniforms.Floats[0][0] = 6.0F;
     repeatedCurrentB.VertexShader.Uniforms.Floats[0][0] = 28.0F;
-    Oot3dNativeGame::Oot3dPicaVisualFrame repeatedPreviousFrame;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrame repeatedPreviousFrame;
     repeatedPreviousFrame.TopTransfer = transfer;
     repeatedPreviousFrame.Draws = {repeatedPreviousA, repeatedPreviousB};
-    Oot3dNativeGame::Oot3dPicaVisualFrame repeatedCurrentFrame;
+    Sm3dlNativeGame::Sm3dlPicaVisualFrame repeatedCurrentFrame;
     repeatedCurrentFrame.TopTransfer = transfer;
     repeatedCurrentFrame.Draws = {repeatedCurrentA, repeatedCurrentB};
-    Oot3dNativeGame::Oot3dPicaVisualFrameSample repeatedSample;
-    Require(Oot3dNativeGame::SampleOot3dPicaVisualFrame(
+    Sm3dlNativeGame::Sm3dlPicaVisualFrameSample repeatedSample;
+    Require(Sm3dlNativeGame::SampleSm3dlPicaVisualFrame(
                 repeatedPreviousFrame, repeatedCurrentFrame, 0.5F,
                 repeatedSample) &&
                 repeatedSample.MatchedDraws == 2U &&
@@ -1446,7 +1446,7 @@ int main() {
         }
     }
     repeatedCurrentFrame.Draws = {relocatedCurrentA, relocatedCurrentB};
-    Require(Oot3dNativeGame::SampleOot3dPicaVisualFrame(
+    Require(Sm3dlNativeGame::SampleSm3dlPicaVisualFrame(
                 repeatedPreviousFrame, repeatedCurrentFrame, 0.5F,
                 repeatedSample) &&
                 repeatedSample.MatchedDraws == 2U &&
@@ -1463,7 +1463,7 @@ int main() {
     newlyVisibleDraw.VertexShader.Uniforms.Floats[0][0] = 100.0F;
     repeatedCurrentFrame.Draws.push_back(newlyVisibleDraw);
     const auto changedCardinality =
-        Oot3dNativeGame::AnalyzeOot3dPicaVisualTransition(
+        Sm3dlNativeGame::AnalyzeSm3dlPicaVisualTransition(
             repeatedPreviousFrame, repeatedCurrentFrame);
     Require(changedCardinality.MatchedDraws == 2U &&
                 changedCardinality.StructuralOrdinalMatchedDraws == 2U &&
@@ -1473,18 +1473,18 @@ int main() {
 
     auto incompatibleGeometry = relocatedCurrentA;
     incompatibleGeometry.VertexCount += 1U;
-    Require(!Oot3dNativeGame::AreOot3dPicaVisualDrawsCompatible(
+    Require(!Sm3dlNativeGame::AreSm3dlPicaVisualDrawsCompatible(
                 plan, incompatibleGeometry) &&
-                !Oot3dNativeGame::InterpolateOot3dPicaVisualDraw(
+                !Sm3dlNativeGame::InterpolateSm3dlPicaVisualDraw(
                     plan, incompatibleGeometry, 0.5F, interpolated),
             "different native pipeline layout was treated as one visual draw");
 
     auto uiDomainDraw = plan;
     uiDomainDraw.CompositionDomain =
-        Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui;
-    Require(!Oot3dNativeGame::AreOot3dPicaVisualDrawsCompatible(
+        Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Ui;
+    Require(!Sm3dlNativeGame::AreSm3dlPicaVisualDrawsCompatible(
                 plan, uiDomainDraw) &&
-                !Oot3dNativeGame::InterpolateOot3dPicaVisualDraw(
+                !Sm3dlNativeGame::InterpolateSm3dlPicaVisualDraw(
                     plan, uiDomainDraw, 0.5F, interpolated),
             "scene and UI draws shared one interpolation identity");
 
@@ -1494,7 +1494,7 @@ int main() {
     changedNativeGeometry.GeometryIdentityAvailable = false;
     repeatedPreviousFrame.Draws = {repeatedPreviousA};
     repeatedCurrentFrame.Draws = {changedNativeGeometry};
-    Require(Oot3dNativeGame::SampleOot3dPicaVisualFrame(
+    Require(Sm3dlNativeGame::SampleSm3dlPicaVisualFrame(
                 repeatedPreviousFrame, repeatedCurrentFrame, 0.5F,
                 repeatedSample) &&
                 repeatedSample.PipelineOrdinalMatchedDraws == 1U &&
@@ -1502,6 +1502,6 @@ int main() {
                     changedNativeGeometry.IndexBytes,
             "discrete native geometry change blocked continuous transforms");
 
-    std::cout << "oot3d_native_pica_vulkan_plan_tests: ok\n";
+    std::cout << "sm3dl_native_pica_vulkan_plan_tests: ok\n";
     return 0;
 }

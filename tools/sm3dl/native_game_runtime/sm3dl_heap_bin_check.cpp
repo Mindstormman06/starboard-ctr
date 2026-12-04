@@ -1,12 +1,12 @@
-// Varredura limitada dos bins do malloc do newlib: ver oot3d_heap_bin_check.h.
-#include "oot3d_heap_bin_check.h"
+// Varredura limitada dos bins do malloc do newlib: ver sm3dl_heap_bin_check.h.
+#include "sm3dl_heap_bin_check.h"
 
 #if defined(__SWITCH__)
 #include <malloc.h>
 #include <reent.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 struct Chunk {
@@ -163,4 +163,4 @@ HeapBinCheckResult CheckSwitchMallocHeap(uint64_t* usedBytes) noexcept {
 }
 #endif
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

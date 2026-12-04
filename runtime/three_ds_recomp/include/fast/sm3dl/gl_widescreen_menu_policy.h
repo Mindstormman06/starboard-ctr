@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fast/oot3d/gl_widescreen_policy.h"
-#include "fast/oot3d/scene_presentation_policy.h"
+#include "fast/sm3dl/gl_widescreen_policy.h"
+#include "fast/sm3dl/scene_presentation_policy.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 #include <fstream>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Menus e textos 2D no widescreen do backend OpenGL (ver gl_widescreen_policy.h).
 //
@@ -42,7 +42,7 @@ namespace Fast::Oot3d {
 //
 // Lido uma vez: no Switch de sdmc:/switch/sm3dl/config/widescreen_menus
 // ("0" desliga; sem o arquivo, ligado); fora dele da variável
-// TRIAEVUM_GL_WIDESCREEN_MENUS (sem ela, ligado). Só tem efeito com o
+// SM3DL_GL_WIDESCREEN_MENUS (sem ela, ligado). Só tem efeito com o
 // widescreen ligado.
 [[nodiscard]] inline bool GlWidescreenMenusEnabled() {
     static const bool enabled = [] {
@@ -54,7 +54,7 @@ namespace Fast::Oot3d {
             return kDefault;
         return ParseGlWidescreenSetting(text, kDefault);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_WIDESCREEN_MENUS");
+        const char* value = std::getenv("SM3DL_GL_WIDESCREEN_MENUS");
         return value == nullptr ? kDefault : ParseGlWidescreenSetting(value, kDefault);
 #endif
     }();
@@ -67,7 +67,7 @@ enum class GlProjectionShape : std::uint8_t {
     Perspective,
 };
 
-// Escalas x/y da projeção que os programas do OoT3D leem de c0-c3 (linhas,
+// Escalas x/y da projeção que os programas do SM3DL leem de c0-c3 (linhas,
 // girada com o framebuffer: a linha 0 dá o clip x = eixo vertical apresentado,
 // a linha 1 o clip y = eixo horizontal apresentado). Para não depender do
 // sentido da rotação, a escala de cada linha é o módulo das colunas 0 e 1.
@@ -238,7 +238,7 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
 // draw é repetido por recortes: o meio no lugar, cada canto deslocado pela
 // margem até a borda do alvo alargado.
 // Lido uma vez: Switch, config/widescreen_menu_corners ("0" desliga; sem o
-// arquivo, ligado); fora dele, TRIAEVUM_GL_WIDESCREEN_MENU_CORNERS.
+// arquivo, ligado); fora dele, SM3DL_GL_WIDESCREEN_MENU_CORNERS.
 [[nodiscard]] inline bool GlWidescreenMenuCornersEnabled() {
     static const bool enabled = [] {
         constexpr bool kDefault = true;
@@ -249,7 +249,7 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
             return kDefault;
         return ParseGlWidescreenSetting(text, kDefault);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_WIDESCREEN_MENU_CORNERS");
+        const char* value = std::getenv("SM3DL_GL_WIDESCREEN_MENU_CORNERS");
         return value == nullptr ? kDefault : ParseGlWidescreenSetting(value, kDefault);
 #endif
     }();
@@ -329,7 +329,7 @@ inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // linhas
 // continua linear. Escala fracionária (1,5×) fica linear: o nearest daria
 // texels de larguras desiguais.
 // Lido uma vez: Switch, config/menu_nearest ("0" desliga; sem o arquivo,
-// ligado); fora dele, TRIAEVUM_GL_MENU_NEAREST.
+// ligado); fora dele, SM3DL_GL_MENU_NEAREST.
 [[nodiscard]] inline bool GlMenuNearestEnabled() {
     static const bool enabled = [] {
         constexpr bool kDefault = true;
@@ -340,7 +340,7 @@ inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // linhas
             return kDefault;
         return ParseGlWidescreenSetting(text, kDefault);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_MENU_NEAREST");
+        const char* value = std::getenv("SM3DL_GL_MENU_NEAREST");
         return value == nullptr ? kDefault : ParseGlWidescreenSetting(value, kDefault);
 #endif
     }();
@@ -539,7 +539,7 @@ struct GlWidescreenPointer {
 
 // Diagnóstico da classificação (desligado sem o arquivo): com
 // sdmc:/switch/sm3dl/config/widescreen_menus_log presente (desktop: variável
-// TRIAEVUM_GL_WIDESCREEN_MENUS_LOG com o caminho do arquivo de saída), o
+// SM3DL_GL_WIDESCREEN_MENUS_LOG com o caminho do arquivo de saída), o
 // backend grava em logs/widescreen_menus.txt uma linha por assinatura distinta
 // de draw no alvo alargado (viewport, projeção, cobertura, domínio, camada,
 // textura, decisão), até um teto. Serve para conferir no console o que caiu no
@@ -675,11 +675,11 @@ struct GlWidescreenDrawLogFacts {
             return {};
         return "sdmc:/switch/sm3dl/logs/widescreen_menus.txt";
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_WIDESCREEN_MENUS_LOG");
+        const char* value = std::getenv("SM3DL_GL_WIDESCREEN_MENUS_LOG");
         return value == nullptr ? std::string{} : std::string(value);
 #endif
     }();
     return path;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

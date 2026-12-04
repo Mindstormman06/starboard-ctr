@@ -1,7 +1,7 @@
 #pragma once
 
 // Controller tap latch (config/input_tap_latch, off; desktop
-// TRIAEVUM_INPUT_TAP_LATCH=1). The game reads the controller once per pass
+// SM3DL_INPUT_TAP_LATCH=1). The game reads the controller once per pass
 // (a game step, 33 ms at 60 pictures per second), and the poll reads SDL's
 // current controller state: a button pressed and released between two polls
 // was never seen. SDL reports each press as an event when it updates the
@@ -15,7 +15,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class ControllerTapLatch {
   public:
@@ -62,4 +62,4 @@ class ControllerTapLatch {
     std::atomic<int16_t> mTriggerThreshold{0};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

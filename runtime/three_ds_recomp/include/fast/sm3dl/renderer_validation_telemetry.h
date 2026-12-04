@@ -3,7 +3,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class RendererValidationSource : uint8_t {
     Vulkan,
@@ -49,4 +49,4 @@ class RendererValidationTelemetry final {
     std::atomic_uint64_t mNriErrorCount = 0;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

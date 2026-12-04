@@ -2,10 +2,10 @@
 
 #include <atomic>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Debug menu on the console (like Ship of Harkinian's): both stick buttons
-// (L3+R3, unused by OoT3D) open and close a window with the application
+// (L3+R3, unused by SM3DL) open and close a window with the application
 // settings tabs (Dev Tools warp, savestates, ...). While it is open the game
 // gets no input and the controller drives ImGui.
 class DebugMenuCombo {
@@ -37,4 +37,4 @@ inline void ToggleDebugMenu() noexcept {
     }
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

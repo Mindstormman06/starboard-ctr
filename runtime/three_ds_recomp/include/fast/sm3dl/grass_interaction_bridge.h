@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/grass_types.h"
+#include "fast/sm3dl/grass_types.h"
 #include "fast/renderer3ds/pica_frame_timing.h"
 
 #include <mutex>
@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class GrassInteractionBridge final {
   public:
@@ -40,4 +40,4 @@ class GrassInteractionBridge final {
     uint64_t mPresentationId = 0;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

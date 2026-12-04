@@ -1,6 +1,6 @@
-#include "fast/oot3d/grass_world_placement_cache.h"
-#include "fast/oot3d/grass_parallel_work.h"
-#include "fast/oot3d/grass_visibility.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_parallel_work.h"
+#include "fast/sm3dl/grass_visibility.h"
 
 #include <algorithm>
 #include <bit>
@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint64_t kFnvOffset = 14695981039346656037ULL;
@@ -376,7 +376,7 @@ GrassWorldPlacement BuildPlacement(const GrassWorldPlacementRequest& request, ui
                 // Only excluded texels mark a boundary for geometric grouping.
                 return EvaluateGrassMaskLevel(sample/255.0F,*request.MidrangeMaskRule) > 0.0F;
             }, [&](float u, float v) { return GrassMaskPositionActive(*request.MidrangeMaskRule, u, v); });
-            if (std::getenv("OOT3D_GRASS_DIAGNOSTICS")) {
+            if (std::getenv("SM3DL_GRASS_DIAGNOSTICS")) {
                 std::array<uint64_t,256> histogram{};
                 for (uint8_t sample : mask.Samples) ++histogram[sample];
                 uint64_t zero=0,partial=0,full=0;
@@ -506,4 +506,4 @@ void GrassWorldPlacementCache::Clear() {
     mImpl->Statistics = {};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

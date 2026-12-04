@@ -1,6 +1,6 @@
 // Stress of the reduced in-between path (config/interp_scale) on the CPU
 // side, with the session's threads: a plan worker builds whole guest frames
-// (real Oot3dPicaVisualFrame / Oot3dPicaVulkanDrawPlan) and hands them over
+// (real Sm3dlPicaVisualFrame / Sm3dlPicaVulkanDrawPlan) and hands them over
 // through a bounded queue; the render thread keeps the previous/latest frame
 // as the session does, views the in-between sample (plan pointers and the
 // fill span of the latest frame), lets the governor pick full / reduced /
@@ -8,7 +8,7 @@
 // perf counters under a mutex that a guest thread reads and copies, like the
 // perf.txt block. Costs alternate between regimes so the level changes
 // thousands of times. Run under ASan and under TSan.
-#include "oot3d_native_reduced_replay.h"
+#include "sm3dl_native_reduced_replay.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -23,7 +23,7 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 struct PerfCounters {
   uint64_t Decisions = 0;
@@ -38,9 +38,9 @@ struct PerfCounters {
 // One guest frame: a scene target (colour + depth) and a few UI/offscreen
 // targets; some frames clear everything with fills, some do not (frozen
 // background), some clear after the first draw.
-Oot3dPicaVisualFrame BuildFrame(std::mt19937 &random, uint64_t sequence,
+Sm3dlPicaVisualFrame BuildFrame(std::mt19937 &random, uint64_t sequence,
                                 uint64_t &nextSubmission) {
-  Oot3dPicaVisualFrame frame;
+  Sm3dlPicaVisualFrame frame;
   frame.Sequence = sequence;
   const uint32_t targets = 1U + random() % 40U; // past the 32-entry sets too
   const uint32_t draws = 1U + random() % 400U;
@@ -50,7 +50,7 @@ Oot3dPicaVisualFrame BuildFrame(std::mt19937 &random, uint64_t sequence,
     const uint32_t color = 0x18000000U + target * 0x80000U;
     const uint32_t depth = color + 0x40000U;
     if (mode == 0 || (mode == 2 && target % 2U == 0U)) {
-      Oot3dPicaMemoryFillSubmission fill;
+      Sm3dlPicaMemoryFillSubmission fill;
       fill.BeforeDrawSubmissionId = mode == 2 ? first + 5U : first;
       fill.StartPhysicalAddress = color;
       fill.EndPhysicalAddress = color + 240U * 400U * 4U;
@@ -62,7 +62,7 @@ Oot3dPicaVisualFrame BuildFrame(std::mt19937 &random, uint64_t sequence,
   }
   frame.Draws.reserve(draws);
   for (uint32_t index = 0; index < draws; ++index) {
-    Oot3dPicaVulkanDrawPlan plan;
+    Sm3dlPicaVulkanDrawPlan plan;
     plan.SubmissionId = nextSubmission++;
     const uint32_t target = random() % targets;
     auto &framebuffer = plan.State.Framebuffer;
@@ -88,7 +88,7 @@ int main() {
   constexpr uint64_t kFrames = 6000U;
   std::mutex queueMutex;
   std::condition_variable queueChanged;
-  std::deque<Oot3dPicaVisualFrame> queue;
+  std::deque<Sm3dlPicaVisualFrame> queue;
   bool producerDone = false;
   std::mutex perfMutex;
   PerfCounters perf;
@@ -130,13 +130,13 @@ int main() {
     InterpolationPacingGovernor governor;
     governor.Configure(config, 2000.0 / 60.0, 2.0F, true);
     ReducedReplayScratch scratch;
-    std::optional<Oot3dPicaVisualFrame> previous;
-    std::optional<Oot3dPicaVisualFrame> latest;
-    Oot3dPicaVisualFrameViewSample sample;
+    std::optional<Sm3dlPicaVisualFrame> previous;
+    std::optional<Sm3dlPicaVisualFrame> latest;
+    Sm3dlPicaVisualFrameViewSample sample;
     std::mt19937 random(99U);
     uint64_t frames = 0U;
     for (;;) {
-      Oot3dPicaVisualFrame frame;
+      Sm3dlPicaVisualFrame frame;
       {
         std::unique_lock lock(queueMutex);
         queueChanged.wait(lock, [&] { return !queue.empty() || producerDone; });
@@ -202,9 +202,9 @@ int main() {
               static_cast<unsigned long long>(perf.LevelChanges));
   if (!ok || perf.Reduced == 0U || perf.Refused == 0U || perf.Dropped == 0U ||
       perf.LevelChanges < 100U) {
-    std::fprintf(stderr, "oot3d_native_reduced_replay_stress_tests: FAIL\n");
+    std::fprintf(stderr, "sm3dl_native_reduced_replay_stress_tests: FAIL\n");
     return EXIT_FAILURE;
   }
-  std::puts("oot3d_native_reduced_replay_stress_tests: ok");
+  std::puts("sm3dl_native_reduced_replay_stress_tests: ok");
   return EXIT_SUCCESS;
 }

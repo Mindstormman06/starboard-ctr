@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 namespace {
 
 constexpr std::uint32_t kConditionMask = 0xF0000000U;
@@ -370,4 +370,4 @@ ExecutionResult ExecuteVfpTransport(
     return Unsupported(state, raw, pc);
 }
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

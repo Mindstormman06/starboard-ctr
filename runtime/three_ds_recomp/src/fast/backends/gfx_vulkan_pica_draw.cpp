@@ -1,15 +1,15 @@
 // Native PICA on Vulkan: draw submission, composition anchors, interactive grass and shadow maps.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 #include "fast/renderer3ds/pica_draw_coverage.h"
 #include "fast/renderer3ds/pica_surface_appearance.h"
-#include "fast/oot3d/pica_rim_light.h"
+#include "fast/sm3dl/pica_rim_light.h"
 #include "fast/renderer3ds/pica_surface_debug.h"
 #include "fast/renderer3ds/pica_surface_emission.h"
-#include "fast/oot3d/grass_interaction_bridge.h"
-#include "fast/oot3d/grass_texture_twins.h"
-#include "fast/oot3d/grass_overlay_mask.h"
-#include "fast/oot3d/grass_stage_profile.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
+#include "fast/sm3dl/grass_texture_twins.h"
+#include "fast/sm3dl/grass_overlay_mask.h"
+#include "fast/sm3dl/grass_stage_profile.h"
 
 #include <filesystem>
 #include <fstream>
@@ -19,9 +19,9 @@ namespace Fast {
 
 bool PublishNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t frameId,
                                    std::unordered_map<uint64_t, uint32_t>& occurrences,
-                                   const Oot3d::InteractiveGrassSettings& settings, bool worldSurface,
+                                   const Sm3dl::InteractiveGrassSettings& settings, bool worldSurface,
                                    bool fragmentUsesTexture0, bool perspectiveProjection,
-                                   Oot3d::GrassGeometryRegistry& geometryRegistry, Oot3d::GrassDrawMemo& memo,
+                                   Sm3dl::GrassGeometryRegistry& geometryRegistry, Sm3dl::GrassDrawMemo& memo,
                                    uint64_t sequenceId, uint64_t drawOrder, bool masksOnly = false);
 
 bool GfxRenderingAPIVulkan::PublishPicaCompositionSequence(
@@ -45,7 +45,7 @@ bool GfxRenderingAPIVulkan::PublishPicaCompositionSequence(
             }
         }
 
-        Oot3d::PicaCompositionSchedule compiled;
+        Sm3dl::PicaCompositionSchedule compiled;
         std::string compileError;
         if (!compiled.Compile(sequence, &compileError)) {
             throw std::runtime_error(
@@ -54,7 +54,7 @@ bool GfxRenderingAPIVulkan::PublishPicaCompositionSequence(
         }
         if (mTemporalMotionEnabled && !mPicaTemporalHistory.PrepareSequence(sequence, mFrameCounter) &&
             mPicaTemporalHistory.DuplicateTargetSequences == 1U)
-            std::fprintf(stderr, "TRIAEVUM_TEMPORAL_DUPLICATE_TARGET frame=%llu: a target was presented twice in one "
+            std::fprintf(stderr, "SM3DL_TEMPORAL_DUPLICATE_TARGET frame=%llu: a target was presented twice in one "
                          "host frame; its second sequence draws without motion history\n",
                          static_cast<unsigned long long>(mFrameCounter));
         mNativePicaCompositionSchedule = std::move(compiled);
@@ -85,11 +85,11 @@ void GfxRenderingAPIVulkan::ExecuteNativePicaBeforeDrawAnchors(
     const bool timed = mDiagnostics.Enabled();
     using Clock = std::chrono::steady_clock;
     auto begin = timed ? Clock::now() : Clock::time_point{};
-    if (const auto* anchor = Oot3d::FindPicaEffectPassAnchor(
+    if (const auto* anchor = Sm3dl::FindPicaEffectPassAnchor(
             mNativePicaCompositionSchedule, mDirectionalShadowSchedulePlan, reference.Target);
         anchor != nullptr && !anchor->AtTargetEnd && anchor->BeforeSubmissionId == draw.SubmissionId)
         TryRenderDirectionalShadowMap(target, mFrameGraphicsSettings, *anchor);
-    if (const auto* anchor = Oot3d::FindPicaEffectPassAnchor(
+    if (const auto* anchor = Sm3dl::FindPicaEffectPassAnchor(
             mNativePicaCompositionSchedule, mPointShadowSchedulePlan, reference.Target);
         anchor != nullptr && !anchor->AtTargetEnd && anchor->BeforeSubmissionId == draw.SubmissionId)
         TryRenderPointShadowMaps(target, mFrameGraphicsSettings, *anchor);
@@ -103,16 +103,16 @@ void GfxRenderingAPIVulkan::ExecuteNativePicaBeforeDrawAnchors(
     if (grassAnchor != nullptr && !grassAnchor->AtTargetEnd &&
         grassAnchor->BeforeSubmissionId == draw.SubmissionId)
         TryRenderInteractiveGrass(target, mFrameGraphicsSettings,
-            Oot3d::EffectGeometryProviderInvocationKind::DeclaredBoundary);
+            Sm3dl::EffectGeometryProviderInvocationKind::DeclaredBoundary);
     if (timed)
         grassMilliseconds += std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
     const auto& effects = mFrameGraphicsSettings.Effects;
     // Scene stages, same-extent anti-aliasing included: it resolves the scene
     // here so the UI that follows is drawn over the result, never through it.
-    const bool sceneEffects = effects.AmbientOcclusion != Oot3d::AmbientOcclusionMode::Off ||
-        effects.Reflections != Oot3d::ReflectionMode::Off ||
-        effects.GlobalIllumination.Mode != Oot3d::GlobalIlluminationMode::Off ||
-        (effects.Toon != Oot3d::ToonMode::Off && effects.ToonStyle.OutlineEnabled) ||
+    const bool sceneEffects = effects.AmbientOcclusion != Sm3dl::AmbientOcclusionMode::Off ||
+        effects.Reflections != Sm3dl::ReflectionMode::Off ||
+        effects.GlobalIllumination.Mode != Sm3dl::GlobalIlluminationMode::Off ||
+        (effects.Toon != Sm3dl::ToonMode::Off && effects.ToonStyle.OutlineEnabled) ||
         mSceneAntiAliasing;
     // Presentation stages (AA, upscalers) read the display's world surface.
     // When native UI reaches the target before its transfer, that surface is
@@ -120,7 +120,7 @@ void GfxRenderingAPIVulkan::ExecuteNativePicaBeforeDrawAnchors(
     if (!mNativeFidelityProfile && (sceneEffects || mPresentationWorldSurface) &&
         draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui) {
         const auto* beforeUi = mNativePicaCompositionSchedule.FindAnchorBeforeDraw(
-            Oot3d::EffectStage::BeforeUi, reference.Target, draw.SubmissionId);
+            Sm3dl::EffectStage::BeforeUi, reference.Target, draw.SubmissionId);
         if (beforeUi != nullptr) {
             GpuTextureCopySourceImport composed;
             if (sceneEffects) {
@@ -173,13 +173,13 @@ void GfxRenderingAPIVulkan::ExecuteNativePicaBeforeDrawAnchors(
     // consumed/published the clean scene, including the upscaler snapshot.
     // Native UI is submitted afterwards, so it remains above the wireframe.
     if (!mNativeFidelityProfile && draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui &&
-        mNativePicaCompositionSchedule.FindAnchorBeforeDraw(Oot3d::EffectStage::BeforeUi, reference.Target,
+        mNativePicaCompositionSchedule.FindAnchorBeforeDraw(Sm3dl::EffectStage::BeforeUi, reference.Target,
                                                             draw.SubmissionId) != nullptr)
         TryRenderWorldDebugLines(target);
 }
 
 GfxRenderingAPIVulkan::NativePicaGeometryPlacement GfxRenderingAPIVulkan::PlaceNativePicaGeometry(
-    const Oot3d::PicaGeometryResolveResult& resolution, Oot3dVulkanNativePicaCpuTimings* cpuTimings) {
+    const Sm3dl::PicaGeometryResolveResult& resolution, Sm3dlVulkanNativePicaCpuTimings* cpuTimings) {
     const auto& geometry = *resolution.Geometry;
     auto& frame = mFrameResources[mCurrentFrame];
     if (resolution.Cacheable) {
@@ -232,10 +232,10 @@ bool GfxRenderingAPIVulkan::WantsPicaSequenceDrawPreparation(
     // this sample, so they need its opaque world before native order reaches it.
     const bool directionalMap =
         mDirectionalShadowMapBarrierPlan.Valid() && mDirectionalShadowSchedulePlan.Valid() &&
-        Oot3d::PicaExtensionPassEnabled(mPicaExtensionGraph, Oot3d::PicaExtensionPass::DirectionalShadowLighting);
+        Sm3dl::PicaExtensionPassEnabled(mPicaExtensionGraph, Sm3dl::PicaExtensionPass::DirectionalShadowLighting);
     const bool pointMaps =
         mPointShadowMapBarrierPlan.Valid() && mPointShadowSchedulePlan.Valid() &&
-        Oot3d::PicaExtensionPassEnabled(mPicaExtensionGraph, Oot3d::PicaExtensionPass::PointShadowLighting);
+        Sm3dl::PicaExtensionPassEnabled(mPicaExtensionGraph, Sm3dl::PicaExtensionPass::PointShadowLighting);
     return mFrameActive && mNativePicaCompositionSchedule.Valid() &&
            mNativePicaCompositionSchedule.Purpose() == Renderer3ds::PicaCompositionPurpose::Presentation &&
            (directionalMap || pointMaps || mInteractiveGrassProviderPlan.Valid()) &&
@@ -249,7 +249,7 @@ bool GfxRenderingAPIVulkan::WantsPicaSequenceDrawPreparation(
 const Renderer3ds::PicaWaterTextureCatalog* GfxRenderingAPIVulkan::WaterTextureCatalog() {
     if (!mWaterTextureCatalogLoaded) {
         mWaterTextureCatalogLoaded = true;
-        if (const char* path = std::getenv("TRIAEVUM_WATER_TEXTURE_CATALOG"); path != nullptr && *path != '\0') {
+        if (const char* path = std::getenv("SM3DL_WATER_TEXTURE_CATALOG"); path != nullptr && *path != '\0') {
             std::ifstream stream(std::filesystem::u8path(path), std::ios::binary);
             const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
             mWaterTextureCatalog = Renderer3ds::PicaWaterTextureCatalog::Parse(text);
@@ -267,7 +267,7 @@ GfxRenderingAPIVulkan::AdvanceWaterRipples(const Renderer3ds::PicaSceneWaterBodi
     if (mWaterRipplesFrame != mFrameCounter) {
         mWaterRipplesFrame = mFrameCounter;
         // The actors of the native frame on screen (the grass interactors).
-        const auto actors = Oot3d::GrassInteractionBridge::Instance().LatestActors();
+        const auto actors = Sm3dl::GrassInteractionBridge::Instance().LatestActors();
         std::vector<Renderer3ds::PicaWaterMover> movers;
         movers.reserve(actors.size());
         for (const auto& actor : actors)
@@ -291,15 +291,15 @@ GfxRenderingAPIVulkan::NativePicaWaterSurface GfxRenderingAPIVulkan::ResolveNati
                     roles |= catalog->Roles(*hash, texture.Width, texture.Height);
     const bool catalogWater = (roles & Renderer3ds::kPicaWaterTextureWater) != 0U;
     const bool bodies = draw.LightBinding.Water && draw.LightBinding.Water->Count != 0U;
-    Oot3d::DirectionalShadowMatrix viewToWorld;
+    Sm3dl::DirectionalShadowMatrix viewToWorld;
     if ((!bodies && !catalogWater) || !draw.GeometryIdentityAvailable ||
         draw.VertexCount == 0U || draw.VertexBindings.empty() || draw.VertexAttributes.empty() ||
-        draw.VertexUniformBytes.size() < Oot3d::kPicaPackedVertexFloatOffset || !draw.LightBinding.WorldToView ||
-        !Oot3d::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, viewToWorld))
+        draw.VertexUniformBytes.size() < Sm3dl::kPicaPackedVertexFloatOffset || !draw.LightBinding.WorldToView ||
+        !Sm3dl::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, viewToWorld))
         return result;
-    std::vector<Oot3d::PicaNriSourceVertexStream> streams;
-    std::vector<Oot3d::PicaNriSourceVertexBinding> sourceBindings;
-    std::vector<Oot3d::PicaNriSourceVertexAttribute> attributes;
+    std::vector<Sm3dl::PicaNriSourceVertexStream> streams;
+    std::vector<Sm3dl::PicaNriSourceVertexBinding> sourceBindings;
+    std::vector<Sm3dl::PicaNriSourceVertexAttribute> attributes;
     streams.reserve(draw.VertexBindings.size());
     sourceBindings.reserve(draw.VertexBindings.size());
     for (const auto& binding : draw.VertexBindings) {
@@ -309,9 +309,9 @@ GfxRenderingAPIVulkan::NativePicaWaterSurface GfxRenderingAPIVulkan::ResolveNati
     attributes.reserve(draw.VertexAttributes.size());
     for (const auto& attribute : draw.VertexAttributes)
         attributes.push_back({ attribute.Location, attribute.Binding,
-                               static_cast<Oot3d::PicaNriVertexScalar>(attribute.Format),
+                               static_cast<Sm3dl::PicaNriVertexScalar>(attribute.Format),
                                attribute.ComponentCount, attribute.ByteOffset });
-    const auto layout = Oot3d::BuildPicaNriVertexInputLayout(sourceBindings, attributes);
+    const auto layout = Sm3dl::BuildPicaNriVertexInputLayout(sourceBindings, attributes);
     if (!layout.Valid() || layout.Bindings.empty() || layout.Attributes.empty()) return result;
     // The ordered submission resolves the same geometry again: a cache hit.
     const auto resolution = mPicaGeometryRegistry.Resolve({
@@ -322,12 +322,12 @@ GfxRenderingAPIVulkan::NativePicaWaterSurface GfxRenderingAPIVulkan::ResolveNati
     for (const uint64_t evicted : mPicaGeometryRegistry.TakeEvictedIdentities()) RetireNativePicaGeometry(evicted);
     const auto& geometry = *resolution.Geometry;
     if (!resolution.Cacheable || !geometry.PackedValid) return result;
-    std::vector<Oot3d::PicaSceneVertexBufferBinding> bindings;
+    std::vector<Sm3dl::PicaSceneVertexBufferBinding> bindings;
     bindings.reserve(geometry.PackedBindings.size());
     for (const auto& binding : geometry.PackedBindings)
         bindings.push_back({ binding.Binding, binding.Offset, binding.Size, binding.Stride });
     uint32_t booleanUniforms = 0;
-    std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() + Oot3d::kPicaPackedVertexBooleanMaskOffset,
+    std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                 sizeof(booleanUniforms));
     // The scene distance field's cache: one mesh per geometry version.
     const uint64_t version = geometry.ContentVersion ^ (geometry.StructuralSignature * 0x9e3779b97f4a7c15ULL) ^
@@ -336,7 +336,7 @@ GfxRenderingAPIVulkan::NativePicaWaterSurface GfxRenderingAPIVulkan::ResolveNati
         { geometry.Payload, bindings, layout.Attributes, layout.Bindings, 0, geometry.IndexOffset,
           geometry.VertexOrIndexCount, draw.BaseVertex, geometry.Indexed },
         ToPicaSceneTopology(draw.Topology), draw.TemporalVertexProgram.Hooks, booleanUniforms,
-        draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset), viewToWorld, version,
+        draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset), viewToWorld, version,
         mNativePicaGeometryBuffers[geometry.Identity].GiGeometry);
     if (!instance.Valid()) return result;
     result.WorldBounds = instance.WorldBounds;
@@ -387,13 +387,13 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
         // All masks of this sample must be available before grass is inserted
         // at the opaque boundary. This preparation never submits native draws.
         if (mInteractiveGrassProviderPlan.Valid() && !draw.Composition.NativeActorGeometry) {
-            static const bool maskDiagnostics = std::getenv("TRIAEVUM_GRASS_MASK_DIAGNOSTICS") != nullptr;
+            static const bool maskDiagnostics = std::getenv("SM3DL_GRASS_MASK_DIAGNOSTICS") != nullptr;
             const auto begin =
                 maskDiagnostics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
             const bool captured = PublishNativePicaGrassSurface(
                 draw, mFrameCounter, mGrassOverlayOccurrences, mFrameGraphicsSettings.Grass, true,
                 draw.FragmentShaderHooks.SamplesTexture(0),
-                Oot3d::UsesPicaPerspectiveProjection(draw.VertexUniformBytes), mGrassGeometryRegistry, mGrassDrawMemo,
+                Sm3dl::UsesPicaPerspectiveProjection(draw.VertexUniformBytes), mGrassGeometryRegistry, mGrassDrawMemo,
                 mNativePicaCompositionSchedule.SequenceId(), mGrassDrawOrdinals.at(draw.SubmissionId), true);
             if (maskDiagnostics) {
                 static uint64_t frame = 0;
@@ -402,7 +402,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
                 if (frame != mFrameCounter) {
                     if (attempts)
                         std::fprintf(stderr,
-                                     "TRIAEVUM_GRASS_MASK frame=%llu preparation_draws=%zu captured=%zu cpu_ms=%.3f\n",
+                                     "SM3DL_GRASS_MASK frame=%llu preparation_draws=%zu captured=%zu cpu_ms=%.3f\n",
                                      static_cast<unsigned long long>(frame), attempts, captures, milliseconds);
                     frame = mFrameCounter;
                     attempts = captures = 0;
@@ -416,30 +416,30 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
         }
         const bool shadowPreparation =
             (mDirectionalShadowMapBarrierPlan.Valid() && mDirectionalShadowSchedulePlan.Valid() &&
-             Oot3d::PicaExtensionPassEnabled(mPicaExtensionGraph,
-                                             Oot3d::PicaExtensionPass::DirectionalShadowLighting)) ||
+             Sm3dl::PicaExtensionPassEnabled(mPicaExtensionGraph,
+                                             Sm3dl::PicaExtensionPass::DirectionalShadowLighting)) ||
             (mPointShadowMapBarrierPlan.Valid() && mPointShadowSchedulePlan.Valid() &&
-             Oot3d::PicaExtensionPassEnabled(mPicaExtensionGraph, Oot3d::PicaExtensionPass::PointShadowLighting));
+             Sm3dl::PicaExtensionPassEnabled(mPicaExtensionGraph, Sm3dl::PicaExtensionPass::PointShadowLighting));
         if (!shadowPreparation || draw.Composition.Layer != Renderer3ds::PicaCompositionLayer::OpaqueWorld)
             return true;
         // Caster admission: depth-writing perspective geometry with its
         // captured view; an alpha-tested caster also needs its alpha test.
-        Oot3d::DirectionalShadowMatrix viewToWorld;
+        Sm3dl::DirectionalShadowMatrix viewToWorld;
         const bool admitted =
             AdmitsShadowCasterGeometry(draw) &&
             draw.Topology != GfxNativePicaTopology::TriangleFan && !draw.VertexShaderSource.empty() &&
             !draw.FragmentShaderSource.empty() && draw.VertexCount != 0U && !draw.VertexBindings.empty() &&
-            !draw.VertexAttributes.empty() && draw.VertexUniformBytes.size() >= Oot3d::kPicaPackedVertexFloatOffset &&
-            Oot3d::UsesPicaPerspectiveProjection(draw.VertexUniformBytes) && draw.LightBinding.WorldToView &&
-            Oot3d::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, viewToWorld);
+            !draw.VertexAttributes.empty() && draw.VertexUniformBytes.size() >= Sm3dl::kPicaPackedVertexFloatOffset &&
+            Sm3dl::UsesPicaPerspectiveProjection(draw.VertexUniformBytes) && draw.LightBinding.WorldToView &&
+            Sm3dl::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, viewToWorld);
         if (!admitted) {
             mDiagnostics.RecordNriDirectionalShadowPreparation(false, false);
             return true;
         }
 
-        std::vector<Oot3d::PicaNriSourceVertexStream> streams;
-        std::vector<Oot3d::PicaNriSourceVertexBinding> sourceBindings;
-        std::vector<Oot3d::PicaNriSourceVertexAttribute> attributes;
+        std::vector<Sm3dl::PicaNriSourceVertexStream> streams;
+        std::vector<Sm3dl::PicaNriSourceVertexBinding> sourceBindings;
+        std::vector<Sm3dl::PicaNriSourceVertexAttribute> attributes;
         streams.reserve(draw.VertexBindings.size());
         sourceBindings.reserve(draw.VertexBindings.size());
         for (const auto& binding : draw.VertexBindings) {
@@ -449,10 +449,10 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
         attributes.reserve(draw.VertexAttributes.size());
         for (const auto& attribute : draw.VertexAttributes) {
             attributes.push_back({ attribute.Location, attribute.Binding,
-                                   static_cast<Oot3d::PicaNriVertexScalar>(attribute.Format),
+                                   static_cast<Sm3dl::PicaNriVertexScalar>(attribute.Format),
                                    attribute.ComponentCount, attribute.ByteOffset });
         }
-        const auto layout = Oot3d::BuildPicaNriVertexInputLayout(sourceBindings, attributes);
+        const auto layout = Sm3dl::BuildPicaNriVertexInputLayout(sourceBindings, attributes);
         const auto resolution = mPicaGeometryRegistry.Resolve({
             draw.GeometryIdentity,
             draw.GeometryContentVersion,
@@ -511,7 +511,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
             return true;
         }
         const auto placement = PlaceNativePicaGeometry(resolution, nullptr);
-        std::vector<Oot3d::PicaSceneVertexBufferBinding> bindings;
+        std::vector<Sm3dl::PicaSceneVertexBufferBinding> bindings;
         bindings.reserve(geometry.PackedBindings.size());
         for (const auto& binding : geometry.PackedBindings) {
             bindings.push_back({ binding.Binding, placement.BaseOffset + binding.Offset, binding.Size, binding.Stride });
@@ -535,7 +535,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
         const VkDeviceSize fragmentUniformOffset = alphaTested ? uploadUniform(draw.FragmentUniformBytes) : 0U;
 
         uint32_t booleanUniforms = 0;
-        std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() + Oot3d::kPicaPackedVertexBooleanMaskOffset,
+        std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                     sizeof(booleanUniforms));
         Renderer3ds::PicaShadowCasterCache transientCache;
         auto& shadowCache = resolution.Cacheable
@@ -547,11 +547,11 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
             {geometry.Payload, bindings, layout.Attributes, layout.Bindings, placement.BaseOffset,
              geometry.IndexOffset, geometry.VertexOrIndexCount, draw.BaseVertex, geometry.Indexed},
             draw.TemporalVertexProgram.Hooks, booleanUniforms,
-            draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset), viewToWorld, version, shadowCache);
+            draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset), viewToWorld, version, shadowCache);
         shadowCaster.Dynamic = draw.Composition.NativeActorGeometry;
         shadowCaster.OwnerIdentity = draw.Composition.NativeActorIdentity;
-        std::array<Oot3d::PicaSceneTextureBinding, 3> sceneTextures{};
-        Oot3d::PicaSceneTextureBinding sceneLightingLut;
+        std::array<Sm3dl::PicaSceneTextureBinding, 3> sceneTextures{};
+        Sm3dl::PicaSceneTextureBinding sceneLightingLut;
         if (alphaTested) {
             std::array<uint64_t, 3> replacementHashes{};
             for (size_t slot = 0; slot < sceneTextures.size(); ++slot) {
@@ -590,7 +590,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
                 sceneLightingLut.ImageWidth = casterLightingLut->Width;
                 sceneLightingLut.ImageHeight = casterLightingLut->Height;
                 sceneLightingLut.MipLevels = 1U;
-                sceneLightingLut.ImageFormat = Oot3d::PicaSceneTextureImageFormat::R32Uint;
+                sceneLightingLut.ImageFormat = Sm3dl::PicaSceneTextureImageFormat::R32Uint;
                 sceneLightingLut.Bound = true;
             }
             // The cutout is part of the caster's content: a changed texture or
@@ -605,7 +605,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
         // in for the effective ones. Fragment state and textures are recorded
         // for an alpha-tested caster only; no resolved raster/target value is
         // known before the ordered submission.
-        Oot3d::PicaSceneDrawRecordDesc record{
+        Sm3dl::PicaSceneDrawRecordDesc record{
             .SubmissionId = draw.SubmissionId,
             .CommandListAddress = draw.CommandListAddress,
             .CommandListOffsetWords = draw.CommandListOffsetWords,
@@ -618,7 +618,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
             .NativeLightSources = draw.LightBinding.Sources,
             .ShadowCaster = shadowCaster,
             .Raster = {
-                .SchemaVersion = Oot3d::kPicaSceneResolvedRasterStateSchemaVersion,
+                .SchemaVersion = Sm3dl::kPicaSceneResolvedRasterStateSchemaVersion,
                 .NativeViewportX = draw.ViewportX,
                 .NativeViewportY = draw.ViewportY,
                 .NativeViewportWidth = draw.ViewportWidth,
@@ -634,7 +634,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
                 .FramebufferFlipped = draw.FramebufferFlipped,
             },
             .RenderTarget = {
-                .SchemaVersion = Oot3d::kPicaSceneRenderTargetStateSchemaVersion,
+                .SchemaVersion = Sm3dl::kPicaSceneRenderTargetStateSchemaVersion,
                 .RenderTargetNamespace = draw.RenderTargetNamespace,
                 .ColorPhysicalAddress = draw.FramebufferColorPhysicalAddress,
                 .DepthPhysicalAddress = draw.FramebufferDepthPhysicalAddress,
@@ -665,7 +665,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
             .VertexLayoutBindings = layout.Bindings,
             .VertexLayoutAttributes = layout.Attributes,
             .Material = {
-                .SchemaVersion = Oot3d::kPicaSceneResolvedMaterialStateSchemaVersion,
+                .SchemaVersion = Sm3dl::kPicaSceneResolvedMaterialStateSchemaVersion,
                 .Topology = ToPicaSceneTopology(draw.Topology),
                 .CullMode = ToPicaSceneCullMode(draw),
                 .FrontFace = ToPicaSceneFrontFace(draw),
@@ -728,7 +728,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
             }
         }
         const auto status = mPreparedShadowCasterFrame.Record(record);
-        const bool caster = status == Oot3d::PicaSceneRecordStatus::Recorded &&
+        const bool caster = status == Sm3dl::PicaSceneRecordStatus::Recorded &&
             mPreparedShadowCasterFrame.DirectionalShadowCaster(mPreparedShadowCasterFrame.Draws().size() - 1U);
         if (caster) {
             mPreparedShadowCasters.insert_or_assign(draw.SubmissionId, shadowCaster);
@@ -749,7 +749,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         using CpuClock = std::chrono::steady_clock;
         auto cpuStart = CpuClock::time_point{};
         auto cpuStageStart = CpuClock::time_point{};
-        Oot3dVulkanNativePicaCpuTimings cpuTimings;
+        Sm3dlVulkanNativePicaCpuTimings cpuTimings;
         if (collectCpuTimings) {
             cpuStart = CpuClock::now();
             cpuStageStart = cpuStart;
@@ -812,18 +812,18 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         }
         const bool sceneDraw =
             draw.CompositionDomain ==
-                ::Oot3d::Renderer::PicaCompositionDomain::Scene;
+                ::Sm3dl::Renderer::PicaCompositionDomain::Scene;
         const bool opaqueWorldDraw =
             sceneDraw &&
             draw.Composition.Layer ==
-                ::Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld;
+                ::Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld;
         const bool nativeMemoryOnly = mNativePicaCompositionSchedule.Purpose() ==
             Renderer3ds::PicaCompositionPurpose::NativeMemory;
 
         const auto& graphicsSettings = mFrameGraphicsSettings;
         if (!nativeMemoryOnly && !mNativeFidelityProfile && sceneDraw &&
             draw.Composition.NativeProjectedShadow &&
-            Oot3d::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting)) {
+            Sm3dl::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting)) {
             // Consume native ordering and its graph boundaries, but do not
             // rasterize the legacy projected shadow into presentation or guides.
             // The canonical native-memory replay remains untouched.
@@ -840,11 +840,11 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         // (Brixelizer GI: a reflection source resolved through the same guide).
         const bool reflectionsEnabled = !nativeMemoryOnly &&
             (graphicsSettings.Effects.Reflections !=
-                 Oot3d::ReflectionMode::Off ||
+                 Sm3dl::ReflectionMode::Off ||
              (graphicsSettings.Effects.GlobalIllumination.Mode ==
-                  Oot3d::GlobalIlluminationMode::BrixelizerGi &&
+                  Sm3dl::GlobalIlluminationMode::BrixelizerGi &&
               graphicsSettings.Effects.GlobalIllumination.Specular));
-        std::array<Oot3d::ReflectionMaterialTextureIdentity, 3U>
+        std::array<Sm3dl::ReflectionMaterialTextureIdentity, 3U>
             reflectionTextureIdentities{};
         size_t reflectionTextureCount = 0U;
         if (reflectionsEnabled) {
@@ -866,33 +866,33 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 };
             }
         }
-        std::optional<Oot3d::ResolvedReflectionMaterialProfile>
+        std::optional<Sm3dl::ResolvedReflectionMaterialProfile>
             resolvedReflectionMaterial;
         if (reflectionsEnabled) {
             resolvedReflectionMaterial =
-                Oot3d::ResolveReflectionMaterialProfile(
+                Sm3dl::ResolveReflectionMaterialProfile(
                     graphicsSettings.Effects.ReflectionMaterials,
                     std::span(
                         reflectionTextureIdentities.data(),
                         reflectionTextureCount));
         }
         const bool grassPerspectiveProjection =
-            Oot3d::UsesPicaPerspectiveProjection(
+            Sm3dl::UsesPicaPerspectiveProjection(
                 draw.VertexUniformBytes);
         // A draw the title lights as an object of its own keeps its native
         // lights in the full per-pixel model and receives none of the scene's
         // environment profile, shadows, GI or ambient occlusion.
         const bool isolatedLighting = !nativeMemoryOnly && draw.Composition.IsolatedLighting &&
-            Oot3d::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting);
+            Sm3dl::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting);
         // Authored appearance (additive light, colour no light produced) is
         // never relit or shadowed (pica_surface_appearance.h). Vertex lighting
         // is the typed surface program's boolean; unknown counts as lit.
         bool nativeVertexLighting = true;
         if (const auto* surfaceProgram = draw.TemporalVertexProgram.Hooks.SurfaceProgram();
             surfaceProgram != nullptr &&
-            draw.VertexUniformBytes.size() >= Oot3d::kPicaPackedVertexBooleanMaskOffset + sizeof(uint32_t)) {
+            draw.VertexUniformBytes.size() >= Sm3dl::kPicaPackedVertexBooleanMaskOffset + sizeof(uint32_t)) {
             uint32_t vertexBooleans = 0U;
-            std::memcpy(&vertexBooleans, draw.VertexUniformBytes.data() + Oot3d::kPicaPackedVertexBooleanMaskOffset,
+            std::memcpy(&vertexBooleans, draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                         sizeof(vertexBooleans));
             nativeVertexLighting = ((vertexBooleans >> surfaceProgram->LightingBooleanUniform) & 1U) != 0U;
         }
@@ -904,30 +904,30 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         // fragments are found in the surface shader (AssignPicaSurfaceWater).
         NativePicaWaterSurface waterSurface;
         if (!nativeMemoryOnly && !mNativeFidelityProfile &&
-            Oot3d::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
+            Sm3dl::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
             surfaceAppearance == Renderer3ds::PicaSurfaceAppearance::Relightable &&
             draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Scene &&
             Renderer3ds::PicaCompositionReceivesSurfaceLighting(draw.Composition.Layer) && grassPerspectiveProjection)
             waterSurface = ResolveNativePicaWaterSurface(draw);
-        const bool authoredAppearance = Oot3d::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
+        const bool authoredAppearance = Sm3dl::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
             surfaceAppearance != Renderer3ds::PicaSurfaceAppearance::Relightable;
         const bool directionalShadowReceiver = !nativeMemoryOnly && !isolatedLighting && !authoredAppearance &&
-            Oot3d::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
+            Sm3dl::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
             mDirectionalShadowMapBarrierPlan.Valid() &&
-            Oot3d::PicaExtensionPassEnabled(
+            Sm3dl::PicaExtensionPassEnabled(
                 mPicaExtensionGraph,
-                Oot3d::PicaExtensionPass::DirectionalShadowLighting) &&
+                Sm3dl::PicaExtensionPass::DirectionalShadowLighting) &&
             grassPerspectiveProjection;
         // Point lights with a cube map: only NRI-owned draws bind the atlas.
         const bool pointShadowReceiver = !nativeMemoryOnly && !mNativeFidelityProfile && !isolatedLighting &&
             !authoredAppearance &&
-            graphicsSettings.Effects.PointShadows.Mode == Oot3d::PointShadowMode::CubeMaps &&
-            Oot3d::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
+            graphicsSettings.Effects.PointShadows.Mode == Sm3dl::PointShadowMode::CubeMaps &&
+            Sm3dl::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) &&
             mPointShadowMapBarrierPlan.Valid() &&
-            Oot3d::PicaExtensionPassEnabled(
-                mPicaExtensionGraph, Oot3d::PicaExtensionPass::PointShadowLighting) &&
+            Sm3dl::PicaExtensionPassEnabled(
+                mPicaExtensionGraph, Sm3dl::PicaExtensionPass::PointShadowLighting) &&
             mNriPicaPipelineBridge.OwnedDrawsEnabled() && grassPerspectiveProjection;
-        Oot3d::NriPointShadowHistorySnapshot pointShadowHistory;
+        Sm3dl::NriPointShadowHistorySnapshot pointShadowHistory;
         Renderer3ds::PicaPointShadowAssignment pointShadowAssignment;
         if (pointShadowReceiver) {
             pointShadowHistory = mNriDirectionalShadowPass.FindLatestPointHistory(
@@ -949,14 +949,14 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         std::optional<Renderer3ds::PicaSurfaceLightingUniforms> surfaceLighting;
         const auto* environmentWorldToView = draw.LightBinding.WorldToView
             ? &*draw.LightBinding.WorldToView : nullptr;
-        Oot3d::DirectionalShadowMatrix environmentViewToWorld{};
+        Sm3dl::DirectionalShadowMatrix environmentViewToWorld{};
         const bool surfaceCandidate = !nativeMemoryOnly && !mNativeFidelityProfile &&
-            graphicsSettings.Effects.SurfaceLighting != Oot3d::SurfaceLightingMode::Native &&
+            graphicsSettings.Effects.SurfaceLighting != Sm3dl::SurfaceLightingMode::Native &&
             draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Scene &&
             Renderer3ds::PicaCompositionReceivesSurfaceLighting(draw.Composition.Layer) &&
             grassPerspectiveProjection && draw.FragmentOperationMode != 3U &&
-            draw.VertexUniformBytes.size() >= Oot3d::kPicaPackedVertexFloatOffset;
-#if defined(TRIAEVUM_RENDERER_DEVELOPER_TOOLS)
+            draw.VertexUniformBytes.size() >= Sm3dl::kPicaPackedVertexFloatOffset;
+#if defined(SM3DL_RENDERER_DEVELOPER_TOOLS)
         // Developer lab: candidates are numbered per frame; a debug range keeps
         // its native appearance (finding the draw an effect belongs to).
         auto& surfaceDebug = Renderer3ds::PicaSurfaceDebug::Instance();
@@ -966,9 +966,9 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             // Every draw: what it samples, how it blends, its TEV constants.
             Renderer3ds::PicaTevProgram tev{};
             const bool tevKnown = draw.FragmentUniformBytes.size() >=
-                Oot3d::kPicaPackedFragmentTevProgramOffset + sizeof(tev);
+                Sm3dl::kPicaPackedFragmentTevProgramOffset + sizeof(tev);
             if (tevKnown)
-                std::memcpy(&tev, draw.FragmentUniformBytes.data() + Oot3d::kPicaPackedFragmentTevProgramOffset,
+                std::memcpy(&tev, draw.FragmentUniformBytes.data() + Sm3dl::kPicaPackedFragmentTevProgramOffset,
                             sizeof(tev));
             char head[320];
             std::snprintf(head, sizeof(head),
@@ -1000,7 +1000,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             record += "],\"tevConstants\":[";
             for (size_t stage = 0; stage < 6U; ++stage) {
                 float colour[4] = {};
-                const size_t offset = Oot3d::kPicaPackedFragmentTevConstantsOffset + stage * sizeof(colour);
+                const size_t offset = Sm3dl::kPicaPackedFragmentTevConstantsOffset + stage * sizeof(colour);
                 if (draw.FragmentUniformBytes.size() >= offset + sizeof(colour))
                     std::memcpy(colour, draw.FragmentUniformBytes.data() + offset, sizeof(colour));
                 char entry[64];
@@ -1020,7 +1020,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         if (surfaceCandidate && !surfaceExempt && !authoredAppearance) {
             uint32_t booleanUniforms = 0U;
             std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() +
-                        Oot3d::kPicaPackedVertexBooleanMaskOffset, sizeof(booleanUniforms));
+                        Sm3dl::kPicaPackedVertexBooleanMaskOffset, sizeof(booleanUniforms));
             if (environmentWorldToView &&
                 (!mSurfaceLightingView || mSurfaceLightingView->WorldToView != *environmentWorldToView))
                 mSurfaceLightingView = Renderer3ds::BuildPicaSurfaceLightingView(*environmentWorldToView);
@@ -1030,22 +1030,22 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             isolatedEnvironment.Enabled = false;
             surfaceLighting = Renderer3ds::BuildPicaSurfaceLightingUniforms(
                 draw.TemporalVertexProgram.Hooks, booleanUniforms,
-                draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset),
+                draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset),
                 draw.LightBinding, isolatedLighting ? isolatedEnvironment : mFrameEnvironment,
                 environmentWorldToView && mSurfaceLightingView ? &*mSurfaceLightingView : nullptr,
                 pointShadowHistory.Valid() ? &pointShadowAssignment : nullptr);
             if (surfaceLighting) {
-                if (!Oot3d::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) ||
+                if (!Sm3dl::UsesFullSceneLighting(graphicsSettings.Effects.SurfaceLighting) ||
                     isolatedLighting || draw.FragmentFeatures.FragmentLightingEnabled)
                     surfaceLighting->BakedReferenceUp = {};
-                if (Oot3d::PicaDrawReceivesRimLight(mFrameEnvironment, draw.CompositionDomain,
+                if (Sm3dl::PicaDrawReceivesRimLight(mFrameEnvironment, draw.CompositionDomain,
                         draw.Composition, draw.Blend, surfaceAppearance,
                         draw.DepthTestEnabled, draw.DepthWriteEnabled, draw.FragmentOperationMode))
                     Renderer3ds::AssignPicaSurfaceRim(*surfaceLighting, mFrameEnvironment.Rim);
                 // Relative source weights (the guide's 8-bit radiance would
                 // clip gains above one); the gain applies when GI is composed.
                 const auto sources =
-                    Oot3d::ResolveGlobalIlluminationSources(graphicsSettings.Effects.GlobalIllumination);
+                    Sm3dl::ResolveGlobalIlluminationSources(graphicsSettings.Effects.GlobalIllumination);
                 surfaceLighting->GlobalIlluminationSources = isolatedLighting
                     ? std::array<float, 4>{}
                     : std::array<float, 4>{sources.Weights[0], sources.Weights[1], sources.Weights[2], 0.0F};
@@ -1081,7 +1081,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             if (surfaceLighting && surfaceLighting->WaterViewTranslation[3] > 0.0F) {
                 const auto& sample = mPicaSceneFrame.TemporalSample();
                 const auto* coordinate = draw.TemporalVertexProgram.Hooks.TextureCoordinate(0);
-                const auto floats = draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset);
+                const auto floats = draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset);
                 const auto translation = [&](uint8_t uniform, float& value) {
                     const size_t offset = static_cast<size_t>(uniform) * 16U + 12U;
                     if (offset + sizeof(float) > floats.size()) return false;
@@ -1100,18 +1100,18 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                         surfaceLighting->WaterFlow = {track.Velocity[0], track.Velocity[1], 1.0F, 0.0F};
                 }
                 surfaceLighting->WaterFlow[3] =
-                    graphicsSettings.Effects.Reflections == Oot3d::ReflectionMode::HiZ ? 1.0F : 0.0F;
+                    graphicsSettings.Effects.Reflections == Sm3dl::ReflectionMode::HiZ ? 1.0F : 0.0F;
             }
-#if defined(TRIAEVUM_RENDERER_DEVELOPER_TOOLS)
+#if defined(SM3DL_RENDERER_DEVELOPER_TOOLS)
             // Developer view: water fragments in magenta (1), their ripple
             // slope (2), their flow (3: blue calm, red fast, green unknown) or their
             // reflection flag and reflectance (4: red, green).
-            if (const char* debug = std::getenv("TRIAEVUM_DEV_WATER_DEBUG");
+            if (const char* debug = std::getenv("SM3DL_DEV_WATER_DEBUG");
                 debug != nullptr && surfaceLighting && surfaceLighting->WaterViewTranslation[3] > 0.0F)
                 surfaceLighting->WaterOptics[3] = -static_cast<float>(std::clamp(std::atoi(debug), 1, 4));
 #endif
             if (surfaceLighting && environmentWorldToView && directionalShadowReceiver &&
-                !Oot3d::InvertDirectionalShadowMatrix(*environmentWorldToView, environmentViewToWorld))
+                !Sm3dl::InvertDirectionalShadowMatrix(*environmentWorldToView, environmentViewToWorld))
                 surfaceLighting.reset();
         }
         std::array<TextureRecord*, 3> textures{
@@ -1183,24 +1183,24 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         pbrTextures.fill(&mFallbackTexture);
         VkSampler pbrSampler = mFallbackTexture.Sampler;
         if (surfaceLighting &&
-            Oot3d::UsesPbrMaterials(graphicsSettings.Effects.SurfaceLighting) &&
+            Sm3dl::UsesPbrMaterials(graphicsSettings.Effects.SurfaceLighting) &&
             draw.FragmentShaderHooks.ValidFor(draw.FragmentShaderSource) &&
             draw.FragmentShaderHooks.Supports(Renderer3ds::PicaShaderHook::AfterNativeTev) &&
             (!draw.FragmentFeatures.FragmentLightingEnabled ||
              (draw.FragmentFeatures.FragmentLighting.Valid() &&
-              draw.FragmentUniformBytes.size() >= Oot3d::kPicaPackedFragmentLightingProgramOffset +
+              draw.FragmentUniformBytes.size() >= Sm3dl::kPicaPackedFragmentLightingProgramOffset +
                   sizeof(Renderer3ds::PicaLightingProgram))) &&
-            draw.FragmentUniformBytes.size() >= Oot3d::kPicaPackedFragmentTevProgramOffset +
+            draw.FragmentUniformBytes.size() >= Sm3dl::kPicaPackedFragmentTevProgramOffset +
                 sizeof(Renderer3ds::PicaTevProgram)) {
             Renderer3ds::PicaTevProgram tev;
             std::memcpy(&tev, draw.FragmentUniformBytes.data() +
-                Oot3d::kPicaPackedFragmentTevProgramOffset, sizeof(tev));
+                Sm3dl::kPicaPackedFragmentTevProgramOffset, sizeof(tev));
             const uint8_t colorMask = Renderer3ds::PicaTevMaterialTextureMask(tev) & 7U;
             uint8_t automaticMask = colorMask;
             if (draw.FragmentFeatures.FragmentLighting.BumpMode != Renderer3ds::PicaFragmentLightingBumpMode::None)
                 automaticMask &= static_cast<uint8_t>(
                     ~(1U << draw.FragmentFeatures.FragmentLighting.BumpTextureUnit));
-            std::shared_ptr<const ::Oot3d::Renderer::AzaharPbrMaterial> selected;
+            std::shared_ptr<const ::Sm3dl::Renderer::AzaharPbrMaterial> selected;
             uint8_t selectedSlot = 0xffU;
             for (uint8_t slot = 0; slot < 3U; ++slot) {
                 const auto* sample = draw.FragmentShaderHooks.TextureSample(slot);
@@ -1209,7 +1209,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     (sample->Operation != Renderer3ds::PicaTextureCoordinateOperation::NativeVFlip &&
                      sample->Operation != Renderer3ds::PicaTextureCoordinateOperation::ProjectedNativeVFlip))
                     continue;
-                const auto resolved = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().
+                const auto resolved = ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().
                     ResolveMaterialOrQueue(textures[slot]->CustomReplacementHash, azaharTextureGeneration);
                 if (!resolved.Material) continue;
                 const uint8_t explicitSlot = resolved.Preview
@@ -1234,9 +1234,9 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     pbrOptions.NativeAttenuationLuts |= light.SpotAttenuationEnabled || light.DistanceAttenuationEnabled;
                 }
                 Renderer3ds::PicaLightingProgram lighting;
-                if (draw.FragmentUniformBytes.size() >= Oot3d::kPicaPackedFragmentLightingProgramOffset + sizeof(lighting))
+                if (draw.FragmentUniformBytes.size() >= Sm3dl::kPicaPackedFragmentLightingProgramOffset + sizeof(lighting))
                     std::memcpy(&lighting, draw.FragmentUniformBytes.data() +
-                        Oot3d::kPicaPackedFragmentLightingProgramOffset, sizeof(lighting));
+                        Sm3dl::kPicaPackedFragmentLightingProgramOffset, sizeof(lighting));
                 uint8_t mapMask = 0U;
                 for (size_t role = 0; role < pbrTextures.size(); ++role) {
                     if (!pbrMaterial->Material->Textures[role]) continue;
@@ -1253,7 +1253,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 resolvedReflectionMaterial.reset();
             }
         }
-        if (graphicsSettings.Effects.SurfaceLighting == Oot3d::SurfaceLightingMode::NativePbr &&
+        if (graphicsSettings.Effects.SurfaceLighting == Sm3dl::SurfaceLightingMode::NativePbr &&
             pbrMaterial == nullptr)
             surfaceLighting.reset();
         // AO texture relief reads the one texture whose colour the draw's TEV
@@ -1261,13 +1261,13 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         // textures leave the draw without relief rather than guess a layer.
         uint8_t reliefTexture = 0xffU;
         if (!nativeMemoryOnly && sceneDraw && draw.DepthWriteEnabled &&
-            graphicsSettings.Effects.AmbientOcclusion != Oot3d::AmbientOcclusionMode::Off &&
-            graphicsSettings.Effects.AoRelief != Oot3d::AoTextureRelief::Off &&
-            draw.FragmentUniformBytes.size() >= Oot3d::kPicaPackedFragmentTevProgramOffset +
+            graphicsSettings.Effects.AmbientOcclusion != Sm3dl::AmbientOcclusionMode::Off &&
+            graphicsSettings.Effects.AoRelief != Sm3dl::AoTextureRelief::Off &&
+            draw.FragmentUniformBytes.size() >= Sm3dl::kPicaPackedFragmentTevProgramOffset +
                 sizeof(Renderer3ds::PicaTevProgram)) {
             Renderer3ds::PicaTevProgram tev;
             std::memcpy(&tev, draw.FragmentUniformBytes.data() +
-                Oot3d::kPicaPackedFragmentTevProgramOffset, sizeof(tev));
+                Sm3dl::kPicaPackedFragmentTevProgramOffset, sizeof(tev));
             uint8_t colorTextures = Renderer3ds::PicaTevMaterialTextureMask(tev) & 7U;
             if (draw.FragmentFeatures.FragmentLighting.BumpMode != Renderer3ds::PicaFragmentLightingBumpMode::None)
                 colorTextures &= static_cast<uint8_t>(
@@ -1286,7 +1286,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         finishCpuStage(cpuTimings.TextureMilliseconds);
         // Nor does it reflect: its colour is not a surface's.
         if (authoredAppearance) resolvedReflectionMaterial.reset();
-        const Oot3d::PicaShaderPipelineRequest variantRequest{
+        const Sm3dl::PicaShaderPipelineRequest variantRequest{
             draw.VertexShaderSource,
             draw.VertexShaderKey,
             draw.FragmentShaderSource,
@@ -1312,7 +1312,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             },
             mTemporalMotionEnabled && !nativeMemoryOnly,
             resolvedReflectionMaterial.has_value()
-                ? std::optional<Oot3d::ReflectionMaterialParameters>(
+                ? std::optional<Sm3dl::ReflectionMaterialParameters>(
                       resolvedReflectionMaterial->Parameters)
                 : std::nullopt,
             mNativeFidelityProfile || nativeMemoryOnly,
@@ -1324,26 +1324,26 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             pbrOptions,
             reliefTexture,
         };
-        static const Oot3d::EffectsSettings nativeMemoryEffects;
+        static const Sm3dl::EffectsSettings nativeMemoryEffects;
         bool variantCacheHit = false;
         const auto& shaderVariant =
             mPicaShaderPipelineCache.Resolve(
                 variantRequest,
                 nativeMemoryOnly ? nativeMemoryEffects : graphicsSettings.Effects,
                 &variantCacheHit);
-#if defined(TRIAEVUM_RENDERER_DEVELOPER_TOOLS)
+#if defined(SM3DL_RENDERER_DEVELOPER_TOOLS)
         if (surfaceCandidate && surfaceDebug.Tracing()) {
             // One candidate: its native colour computation and what Modern did.
             Renderer3ds::PicaTevProgram tev{};
             const bool tevKnown = draw.FragmentUniformBytes.size() >=
-                Oot3d::kPicaPackedFragmentTevProgramOffset + sizeof(tev);
+                Sm3dl::kPicaPackedFragmentTevProgramOffset + sizeof(tev);
             if (tevKnown)
-                std::memcpy(&tev, draw.FragmentUniformBytes.data() + Oot3d::kPicaPackedFragmentTevProgramOffset,
+                std::memcpy(&tev, draw.FragmentUniformBytes.data() + Sm3dl::kPicaPackedFragmentTevProgramOffset,
                             sizeof(tev));
-            const bool pbrApplied = Oot3d::HasPicaShaderInstrumentationFeature(
-                shaderVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::PbrMaterial);
-            const bool perPixelApplied = Oot3d::HasPicaShaderInstrumentationFeature(
-                shaderVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::NativePerPixelLighting);
+            const bool pbrApplied = Sm3dl::HasPicaShaderInstrumentationFeature(
+                shaderVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::PbrMaterial);
+            const bool perPixelApplied = Sm3dl::HasPicaShaderInstrumentationFeature(
+                shaderVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::NativePerPixelLighting);
             const bool vertexLightingKnown = draw.TemporalVertexProgram.Hooks.SurfaceProgram() != nullptr;
             char line[1024];
             std::snprintf(line, sizeof(line),
@@ -1372,8 +1372,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             {
                 // Texture-matrix translations (row U/V .w) of each coordinate:
                 // two traced frames give scrolling speed (flowing water, lava).
-                const auto floats = draw.VertexUniformBytes.size() > Oot3d::kPicaPackedVertexFloatOffset
-                    ? draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset)
+                const auto floats = draw.VertexUniformBytes.size() > Sm3dl::kPicaPackedVertexFloatOffset
+                    ? draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset)
                     : std::span<const uint8_t>{};
                 const auto readW = [&](uint8_t uniform, float& value) {
                     const size_t offset = static_cast<size_t>(uniform) * 16U + 12U;
@@ -1446,15 +1446,15 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         }
 #endif
         if (pbrMaterial != nullptr && pbrMaterial->Material->ColorReplacement &&
-            Oot3d::HasPicaShaderInstrumentationFeature(
-                shaderVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::PbrMaterial))
+            Sm3dl::HasPicaShaderInstrumentationFeature(
+                shaderVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::PbrMaterial))
             textures[pbrOptions.TextureSlot] = &pbrMaterial->Images[Renderer3ds::kPicaPbrTextureCount];
         const auto variantCacheStats =
             mPicaShaderPipelineCache.Stats();
         mDiagnostics.RecordPicaShaderSelection(
             shaderVariant.IsCanonical(),
             shaderVariant.RequestedFeatures !=
-                Oot3d::PicaShaderInstrumentationFeature::None,
+                Sm3dl::PicaShaderInstrumentationFeature::None,
             static_cast<uint32_t>(std::min<size_t>(
                 variantCacheStats.CanonicalEntries,
                 std::numeric_limits<uint32_t>::max())),
@@ -1462,9 +1462,9 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 variantCacheStats.InstrumentationEntries,
                 std::numeric_limits<uint32_t>::max())),
             shaderVariant.DirectFragmentHooksUsed,
-            Oot3d::HasPicaShaderInstrumentationFeature(
+            Sm3dl::HasPicaShaderInstrumentationFeature(
                 shaderVariant.RequestedFeatures,
-                Oot3d::PicaShaderInstrumentationFeature::TemporalVertex),
+                Sm3dl::PicaShaderInstrumentationFeature::TemporalVertex),
             shaderVariant.DirectTemporalVertexProgramUsed,
             static_cast<uint32_t>(std::min<uint64_t>(
                 variantCacheStats.CanonicalOutputAudits,
@@ -1501,25 +1501,25 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         effectiveDraw.FragmentShaderSourceIdentity =
             shaderVariant.FragmentShaderSourceIdentity;
         mPicaEffectiveShaderInventory.Observe(
-            Oot3d::PicaAotShaderStage::Vertex,
+            Sm3dl::PicaAotShaderStage::Vertex,
             effectiveDraw.VertexShaderSource,
             effectiveDraw.CanonicalDescriptorSchemaVersion,
             effectiveDraw.CanonicalPipelineId,
             effectiveDraw.VertexShaderKey,
             mFrameGraphicsSettingsRevision);
         mPicaEffectiveShaderInventory.Observe(
-            Oot3d::PicaAotShaderStage::Fragment,
+            Sm3dl::PicaAotShaderStage::Fragment,
             effectiveDraw.FragmentShaderSource,
             effectiveDraw.CanonicalDescriptorSchemaVersion,
             effectiveDraw.CanonicalPipelineId,
             effectiveDraw.FragmentShaderKey,
             mFrameGraphicsSettingsRevision);
 
-        Oot3d::TraceOutlineDraw(mFrameCounter, draw, grassPerspectiveProjection,
+        Sm3dl::TraceOutlineDraw(mFrameCounter, draw, grassPerspectiveProjection,
                                shaderVariant.FragmentOutputs.WritesOutlineGeometryGuide);
         static const bool toonDiagnosticsEnabled = [] {
             const char* value =
-                std::getenv("OOT3D_GRAPHICS_TOON_DIAGNOSTICS");
+                std::getenv("SM3DL_GRAPHICS_TOON_DIAGNOSTICS");
             return value != nullptr &&
                    std::string_view(value) == "1";
         }();
@@ -1527,7 +1527,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             static uint32_t diagnosticDrawCount = 0;
             if (diagnosticDrawCount++ < 24U) {
                 std::fprintf(stderr,
-                             "OOT3D_TOON draw=%u mode=%u target=%ux%u depth=%u/%u blend=%u mask=%02x eligibility=%u "
+                             "SM3DL_TOON draw=%u mode=%u target=%ux%u depth=%u/%u blend=%u mask=%02x eligibility=%u "
                              "applied=%u\n",
                     diagnosticDrawCount,
                     static_cast<unsigned>(graphicsSettings.Effects.Toon),
@@ -1538,17 +1538,17 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     static_cast<unsigned>(
                         shaderVariant.ToonEligibility),
                     shaderVariant.ToonEligibility ==
-                            Oot3d::PicaToonEligibility::Eligible
+                            Sm3dl::PicaToonEligibility::Eligible
                         ? 1U
                         : 0U);
             }
         }
-        if (graphicsSettings.Effects.Toon != Oot3d::ToonMode::Off) {
-            auto& telemetry = Oot3d::PicaToonTelemetry::Instance();
+        if (graphicsSettings.Effects.Toon != Sm3dl::ToonMode::Off) {
+            auto& telemetry = Sm3dl::PicaToonTelemetry::Instance();
             const uint64_t telemetryTotal =
                 telemetry.Record(shaderVariant.ToonEligibility);
             if (shaderVariant.ToonEligibility ==
-                Oot3d::PicaToonEligibility::Eligible) {
+                Sm3dl::PicaToonEligibility::Eligible) {
                 mDiagnostics.RecordToonDraw(
                     shaderVariant.ToonMaterialPath);
             }
@@ -1556,29 +1556,29 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 const auto snapshot = telemetry.Snapshot();
                 spdlog::info(
                     "PICA toon classifier: applied={}, outside-scene={}, no-depth={}, blended={}, no-rgb={}, unsupported={}",
-                    snapshot.Count(Oot3d::PicaToonEligibility::Eligible),
-                    snapshot.Count(Oot3d::PicaToonEligibility::OutsideScene),
-                    snapshot.Count(Oot3d::PicaToonEligibility::NoDepth),
-                    snapshot.Count(Oot3d::PicaToonEligibility::Blended),
-                    snapshot.Count(Oot3d::PicaToonEligibility::NoRgbOutput),
-                    snapshot.Count(Oot3d::PicaToonEligibility::UnsupportedShader));
+                    snapshot.Count(Sm3dl::PicaToonEligibility::Eligible),
+                    snapshot.Count(Sm3dl::PicaToonEligibility::OutsideScene),
+                    snapshot.Count(Sm3dl::PicaToonEligibility::NoDepth),
+                    snapshot.Count(Sm3dl::PicaToonEligibility::Blended),
+                    snapshot.Count(Sm3dl::PicaToonEligibility::NoRgbOutput),
+                    snapshot.Count(Sm3dl::PicaToonEligibility::UnsupportedShader));
             }
         }
-        if (Oot3d::HasPicaShaderInstrumentationFeature(
-                shaderVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::NormalGuide))
+        if (Sm3dl::HasPicaShaderInstrumentationFeature(
+                shaderVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::NormalGuide))
             mDiagnostics.RecordNormalGuideDraw(
                 shaderVariant.TypedNormalGuide,
-                Oot3d::HasPicaShaderInstrumentationFeature(
-                    shaderVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::NormalGuideTextureRelief));
+                Sm3dl::HasPicaShaderInstrumentationFeature(
+                    shaderVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::NormalGuideTextureRelief));
         if (shaderVariant.AmbientGuideEligibility ==
-                Oot3d::PicaAmbientOcclusionGuideEligibility::
+                Sm3dl::PicaAmbientOcclusionGuideEligibility::
                     AppliedExact ||
             shaderVariant.AmbientGuideEligibility ==
-                Oot3d::PicaAmbientOcclusionGuideEligibility::
+                Sm3dl::PicaAmbientOcclusionGuideEligibility::
                     AppliedFallback) {
             mDiagnostics.RecordAmbientOcclusionAmbientGuideDraw(
                 shaderVariant.AmbientGuideEligibility ==
-                    Oot3d::PicaAmbientOcclusionGuideEligibility::
+                    Sm3dl::PicaAmbientOcclusionGuideEligibility::
                         AppliedExact);
         }
         if (reflectionsEnabled) {
@@ -1586,31 +1586,31 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 shaderVariant.ReflectionEligibility;
             const bool profiled =
                 eligibility ==
-                Oot3d::PicaReflectionMaterialEligibility::
+                Sm3dl::PicaReflectionMaterialEligibility::
                     ExplicitTextureProfile;
             mDiagnostics.RecordReflectionMaterialDraw(
                 eligibility ==
-                        Oot3d::PicaReflectionMaterialEligibility::
+                        Sm3dl::PicaReflectionMaterialEligibility::
                             Eligible ||
                     profiled,
                 profiled,
                 eligibility ==
-                    Oot3d::PicaReflectionMaterialEligibility::
+                    Sm3dl::PicaReflectionMaterialEligibility::
                         NoSpecularTevUse,
                 eligibility ==
-                    Oot3d::PicaReflectionMaterialEligibility::
+                    Sm3dl::PicaReflectionMaterialEligibility::
                         UnsupportedShader);
             const bool worldMaterialCandidate =
                 eligibility ==
-                    Oot3d::PicaReflectionMaterialEligibility::Eligible ||
+                    Sm3dl::PicaReflectionMaterialEligibility::Eligible ||
                 eligibility ==
-                    Oot3d::PicaReflectionMaterialEligibility::
+                    Sm3dl::PicaReflectionMaterialEligibility::
                         ExplicitTextureProfile ||
                 eligibility ==
-                    Oot3d::PicaReflectionMaterialEligibility::
+                    Sm3dl::PicaReflectionMaterialEligibility::
                         NoSpecularTevUse ||
                 eligibility ==
-                    Oot3d::PicaReflectionMaterialEligibility::
+                    Sm3dl::PicaReflectionMaterialEligibility::
                         UnsupportedShader;
             if (worldMaterialCandidate) {
                 for (size_t textureIndex = 0U;
@@ -1650,7 +1650,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             }
             // Read once: the CRT environment lookup locks and scans per call.
             static const bool reflectionMaterialDiagnostics = [] {
-                const char* value = std::getenv("OOT3D_GRAPHICS_REFLECTION_MATERIAL_DIAGNOSTICS");
+                const char* value = std::getenv("SM3DL_GRAPHICS_REFLECTION_MATERIAL_DIAGNOSTICS");
                 return value != nullptr && std::string_view(value) == "1";
             }();
             if (reflectionMaterialDiagnostics) {
@@ -1663,7 +1663,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                         effectiveDraw.FragmentShaderSource;
                     std::fprintf(
                         stderr,
-                        "OOT3D_REFLECTION_MATERIAL draw=%u eligibility=%u "
+                        "SM3DL_REFLECTION_MATERIAL draw=%u eligibility=%u "
                         "target=%ux%u depth=%u/%u mask=%02x guide=%u "
                         "signal=%u marker=%u secondary=%u "
                         "profile_matched=%u profile_applied=%u "
@@ -1676,10 +1676,10 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                         draw.ColorWriteMask,
                         shader.find("pica_material_guide") !=
                             std::string_view::npos,
-                        shader.find("oot3d_specular_signal") !=
+                        shader.find("sm3dl_specular_signal") !=
                             std::string_view::npos,
                         shader.find(
-                            "OOT3D_PICA_MATERIAL_TOON_POINT") !=
+                            "SM3DL_PICA_MATERIAL_TOON_POINT") !=
                             std::string_view::npos,
                         shader.find("secondary_fragment_color") !=
                             std::string_view::npos,
@@ -1711,9 +1711,9 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         auto shaderIt = nativeShaderCache.find(shaderKey);
         if (shaderIt == nativeShaderCache.end()) {
             NativePicaShaderProgram shader;
-            shader.VertexSource = Oot3d::IdentifyPicaAotShaderSource(
+            shader.VertexSource = Sm3dl::IdentifyPicaAotShaderSource(
                 effectiveDraw.VertexShaderSource);
-            shader.FragmentSource = Oot3d::IdentifyPicaAotShaderSource(
+            shader.FragmentSource = Sm3dl::IdentifyPicaAotShaderSource(
                 effectiveDraw.FragmentShaderSource);
             shader.FragmentOutputs = shaderVariant.FragmentOutputs;
             auto preparation = std::make_shared<NativePicaProgramPreparation>();
@@ -1755,13 +1755,13 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
 
         if (!nativeMemoryOnly && mInteractiveGrassProviderPlan.Valid() && opaqueWorldDraw) {
             auto latestGrassPerspective =
-                Oot3d::SceneViewRuntime::Instance()
+                Sm3dl::SceneViewRuntime::Instance()
                     .LatestPerspective();
             if (latestGrassPerspective)
-                if (const auto projection = Oot3d::DecodePicaPerspectiveProjection(draw.VertexUniformBytes))
-                    latestGrassPerspective = Oot3d::ApplySampleProjection(*latestGrassPerspective, *projection);
+                if (const auto projection = Sm3dl::DecodePicaPerspectiveProjection(draw.VertexUniformBytes))
+                    latestGrassPerspective = Sm3dl::ApplySampleProjection(*latestGrassPerspective, *projection);
             if (latestGrassPerspective && draw.LightBinding.WorldToView)
-                latestGrassPerspective = Oot3d::ResolveSamplePerspective(
+                latestGrassPerspective = Sm3dl::ResolveSamplePerspective(
                     *latestGrassPerspective, *draw.LightBinding.WorldToView);
             (void)mNativeSceneView.Publish(
                 mFrameCounter, mPicaSceneFrame,
@@ -1806,7 +1806,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             cpuTimings.DirectionalShadowMilliseconds +
             cpuTimings.GrassRenderMilliseconds +
             cpuTimings.ReflectionEnvironmentMilliseconds;
-        Oot3d::RigidMotionSample rigidMotion{};
+        Sm3dl::RigidMotionSample rigidMotion{};
         const std::array<float, 2> jitterUv = mTemporalJitterEnabled && !nativeMemoryOnly
             ? std::array<float, 2>{
                   mTemporalJitterPixels[0] /
@@ -1834,10 +1834,10 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             temporalMatch.Reason == Renderer3ds::PicaTemporalMatchReason::Ambiguous;
         const bool rigidEligible = temporalEligible && temporalMatch.Exact() &&
             draw.TemporalVertexProgram.Hooks.TransformProgram() != nullptr &&
-            Oot3d::DecodeCommonRigidOriginClip(draw.VertexUniformBytes, draw.FramebufferFlipped, rigidOriginClip);
+            Sm3dl::DecodeCommonRigidOriginClip(draw.VertexUniformBytes, draw.FramebufferFlipped, rigidOriginClip);
         if (rigidEligible) {
             std::array<float, 4> previousClip{};
-            if (Oot3d::DecodeCommonRigidOriginClip(previousVertexUniformBytes, draw.FramebufferFlipped, previousClip) &&
+            if (Sm3dl::DecodeCommonRigidOriginClip(previousVertexUniformBytes, draw.FramebufferFlipped, previousClip) &&
                 rigidOriginClip[3] > 1.0e-7F && previousClip[3] > 1.0e-7F) {
                 for (size_t axis = 0; axis < 2; ++axis)
                     rigidMotion.MotionUv[axis] = (previousClip[axis] / previousClip[3] -
@@ -1862,7 +1862,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         // A draw with neither completes its specialized program here.
         const auto backgroundAcquisition = mPreparationQueue
             ? NativePicaPipelineAcquisition::Background : NativePicaPipelineAcquisition::Blocking;
-        const Oot3d::PicaShaderPipelineResult* selectedVariant = &shaderVariant;
+        const Sm3dl::PicaShaderPipelineResult* selectedVariant = &shaderVariant;
         NativePicaShaderProgram* selectedProgram = &shaderIt->second;
         Renderer3ds::PicaDevicePipelineRecord* selectedPipeline = nullptr;
         GfxNativePicaDrawView uberDraw;
@@ -1912,12 +1912,12 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             }
             if (selectedPipeline == nullptr && unavailable == NativePicaUberUnavailable::NoParametricProgram) {
                 static const bool diagnostics = [] {
-                    const char* value = std::getenv("TRIAEVUM_UBER_DIAGNOSTICS");
+                    const char* value = std::getenv("SM3DL_UBER_DIAGNOSTICS");
                     return value != nullptr && value[0] == '1';
                 }();
                 if (diagnostics)
                     std::fprintf(stderr,
-                        "TRIAEVUM_UBER_NO_PAIR fragment=%016llx bytes=%zu domain=%u op=%u memory_only=%u requested=%08x\n",
+                        "SM3DL_UBER_NO_PAIR fragment=%016llx bytes=%zu domain=%u op=%u memory_only=%u requested=%08x\n",
                         static_cast<unsigned long long>(draw.FragmentShaderKey), draw.FragmentShaderSource.size(),
                         static_cast<unsigned>(draw.CompositionDomain), static_cast<unsigned>(draw.FragmentOperationMode),
                         nativeMemoryOnly ? 1U : 0U, static_cast<unsigned>(shaderVariant.RequestedFeatures));
@@ -1928,10 +1928,10 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 auto& counters = mNativePicaPreparationCounters;
                 const auto& decisions = shaderVariant.Decisions;
                 ++counters.UberDraws;
-                counters.UberSurfaceDraws += decisions.Has(Oot3d::PicaEffectDecisions::SurfaceLighting) ? 1U : 0U;
-                counters.UberPbrDraws += decisions.Has(Oot3d::PicaEffectDecisions::Pbr) ? 1U : 0U;
-                counters.UberReliefDraws += decisions.Has(Oot3d::PicaEffectDecisions::Relief) ? 1U : 0U;
-                counters.UberToonDraws += decisions.Has(Oot3d::PicaEffectDecisions::Toon) ? 1U : 0U;
+                counters.UberSurfaceDraws += decisions.Has(Sm3dl::PicaEffectDecisions::SurfaceLighting) ? 1U : 0U;
+                counters.UberPbrDraws += decisions.Has(Sm3dl::PicaEffectDecisions::Pbr) ? 1U : 0U;
+                counters.UberReliefDraws += decisions.Has(Sm3dl::PicaEffectDecisions::Relief) ? 1U : 0U;
+                counters.UberToonDraws += decisions.Has(Sm3dl::PicaEffectDecisions::Toon) ? 1U : 0U;
             }
         }
         if (selectedPipeline == nullptr) {
@@ -1970,11 +1970,11 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             mNriPicaPipelineBridge.OwnedDrawsEnabled();
         const bool nriOwnedPipelineReady =
             mNriPicaPipelineBridge.OwnedPipelineReady(pipelineRecord.Id);
-        auto nriDrawOwnership = Oot3d::PreparePicaNriDrawOwnership(
+        auto nriDrawOwnership = Sm3dl::PreparePicaNriDrawOwnership(
             nriOwnedDrawsEnabled, nriOwnedPipelineReady);
-        std::vector<Oot3d::PicaNriSourceVertexStream>
+        std::vector<Sm3dl::PicaNriSourceVertexStream>
             nriDrawSourceStreams;
-        std::vector<Oot3d::PicaNriSourceVertexAttribute>
+        std::vector<Sm3dl::PicaNriSourceVertexAttribute>
             nriDrawSourceAttributes;
         nriDrawSourceStreams.reserve(draw.VertexBindings.size());
         for (const auto& binding : draw.VertexBindings) {
@@ -1984,14 +1984,14 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         nriDrawSourceAttributes.reserve(draw.VertexAttributes.size());
         for (const auto& attribute : draw.VertexAttributes) {
             nriDrawSourceAttributes.push_back({ attribute.Location, attribute.Binding,
-                                                static_cast<Oot3d::PicaNriVertexScalar>(attribute.Format),
+                                                static_cast<Sm3dl::PicaNriVertexScalar>(attribute.Format),
                                                 attribute.ComponentCount, attribute.ByteOffset });
         }
         const bool directionalShadowGeometry =
             mDirectionalShadowMapBarrierPlan.Valid() &&
-            Oot3d::PicaExtensionPassEnabled(
+            Sm3dl::PicaExtensionPassEnabled(
                 mPicaExtensionGraph,
-                Oot3d::PicaExtensionPass::DirectionalShadowLighting);
+                Sm3dl::PicaExtensionPass::DirectionalShadowLighting);
         const auto geometryResolution = mPicaGeometryRegistry.Resolve({
             draw.GeometryIdentity,
             draw.GeometryContentVersion,
@@ -2018,14 +2018,14 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         Renderer3ds::PicaPbrSeamCache transientSeams;
         const Renderer3ds::PicaPbrSeamData* seamData = nullptr;
         if (pbrOptions.SeamSoftening && geometry.PackedValid &&
-            Oot3d::HasPicaShaderInstrumentationFeature(
-                drawVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::PbrMaterial)) {
-            std::array<Oot3d::PicaNriSourceVertexBinding, 16> sourceBindings{};
+            Sm3dl::HasPicaShaderInstrumentationFeature(
+                drawVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::PbrMaterial)) {
+            std::array<Sm3dl::PicaNriSourceVertexBinding, 16> sourceBindings{};
             if (nriDrawSourceStreams.size() > sourceBindings.size())
                 throw std::runtime_error("PICA seam input exceeds native binding count");
             for (size_t i = 0; i < nriDrawSourceStreams.size(); ++i)
                 sourceBindings[i] = nriDrawSourceStreams[i].Binding;
-            const auto layout = Oot3d::BuildPicaNriVertexInputLayout(
+            const auto layout = Sm3dl::BuildPicaNriVertexInputLayout(
                 std::span(sourceBindings).first(nriDrawSourceStreams.size()), nriDrawSourceAttributes);
             std::array<Renderer3ds::PicaSceneVertexBufferBinding, 16> bindings{};
             if (geometry.PackedBindings.size() > bindings.size())
@@ -2040,11 +2040,11 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 geometry.VertexOrIndexCount, draw.BaseVertex, geometry.Indexed};
             uint32_t booleans = 0;
             std::memcpy(&booleans, draw.VertexUniformBytes.data() +
-                Oot3d::kPicaPackedVertexBooleanMaskOffset, sizeof(booleans));
+                Sm3dl::kPicaPackedVertexBooleanMaskOffset, sizeof(booleans));
             auto& cache = geometryResolution.Cacheable
                 ? mNativePicaGeometryBuffers[geometry.Identity].Seams : transientSeams;
             seamData = &cache.Resolve(view, draw.TemporalVertexProgram.Hooks, booleans,
-                draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset),
+                draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset),
                 draw.FragmentShaderHooks.TextureSample(pbrOptions.TextureSlot)->Coordinate,
                 draw.Topology == GfxNativePicaTopology::TriangleStrip,
                 geometryResolution.Cacheable ? geometry.ContentVersion ^
@@ -2060,7 +2060,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     ? "Inactive: selected channels have no loaded auxiliary maps"
                 : seamData ? std::string_view(seamData->Status)
                 : "Unavailable: native geometry or shader contract is incompatible";
-            ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().ReportMaterialSeams(
+            ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().ReportMaterialSeams(
                 pbrMaterial->Material->Identity.NativeHash, pbrMaterial->Material->Generation, status);
         }
         const auto geometryStats = mPicaGeometryRegistry.Stats();
@@ -2085,7 +2085,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         for (const auto& binding : geometry.SourceBindings) {
             bindingOffsets.emplace_back(binding.Binding, geometryBaseOffset + binding.Offset);
         }
-        std::vector<Oot3d::NriPicaVertexBufferBindingDesc>
+        std::vector<Sm3dl::NriPicaVertexBufferBindingDesc>
             nriVertexBindings;
         if (geometry.PackedValid) {
             nriVertexBindings.reserve(geometry.PackedBindings.size());
@@ -2102,15 +2102,15 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         const VkDeviceSize indexOffset = geometryBaseOffset + geometry.IndexOffset;
         const uint32_t indexCount = geometry.Indexed ? geometry.VertexOrIndexCount : 0U;
 
-        Oot3d::NriDirectionalShadowHistorySnapshot
+        Sm3dl::NriDirectionalShadowHistorySnapshot
             directionalShadowHistory;
-        Oot3d::PicaDirectionalShadowReceiverBinding
+        Sm3dl::PicaDirectionalShadowReceiverBinding
             directionalShadowBinding{};
         const bool directionalShadowShaderApplied =
             drawVariant.DirectionalShadowEligibility ==
-                Oot3d::PicaDirectionalShadowLightingEligibility::VertexPrimary ||
+                Sm3dl::PicaDirectionalShadowLightingEligibility::VertexPrimary ||
             drawVariant.DirectionalShadowEligibility ==
-                Oot3d::PicaDirectionalShadowLightingEligibility::FragmentPrimary;
+                Sm3dl::PicaDirectionalShadowLightingEligibility::FragmentPrimary;
         if (directionalShadowReceiver &&
             directionalShadowShaderApplied) {
             directionalShadowHistory =
@@ -2120,21 +2120,21 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     mFrameCounter);
             if (directionalShadowHistory.Valid()) {
                 const auto nativeEnvironment =
-                    Oot3d::DecodePicaNativeDrawEnvironment(
+                    Sm3dl::DecodePicaNativeDrawEnvironment(
                         draw.VertexUniformBytes,
                         draw.FragmentUniformBytes,
                         draw.FragmentFeatures);
-                Oot3d::DirectionalShadowMatrix receiverViewToWorld;
+                Sm3dl::DirectionalShadowMatrix receiverViewToWorld;
                 if (draw.LightBinding.WorldToView &&
-                    Oot3d::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, receiverViewToWorld)) {
+                    Sm3dl::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, receiverViewToWorld)) {
                     if (surfaceLighting &&
-                        Oot3d::HasPicaShaderInstrumentationFeature(drawVariant.AppliedFeatures,
-                            Oot3d::PicaShaderInstrumentationFeature::NativePerPixelLighting) &&
+                        Sm3dl::HasPicaShaderInstrumentationFeature(drawVariant.AppliedFeatures,
+                            Sm3dl::PicaShaderInstrumentationFeature::NativePerPixelLighting) &&
                         (surfaceLighting->EnvironmentParameters[3] != 0.0F ||
                          surfaceLighting->Control[0] != 0U ||
                          surfaceLighting->Control[2] != 0U ||
                          (pbrMaterial != nullptr && pbrOptions.NativeFragmentLighting))) {
-                        std::array<Oot3d::PicaSurfaceShadowLight, 12> lights{};
+                        std::array<Sm3dl::PicaSurfaceShadowLight, 12> lights{};
                         if (pbrMaterial != nullptr && pbrOptions.NativeFragmentLighting) {
                             const auto& native = nativeEnvironment.FragmentLighting;
                             for (size_t index = 0; index < native.Lights.size(); ++index) {
@@ -2167,7 +2167,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                             lights[10 + slot].ShaderSlot = static_cast<uint8_t>(10 + slot);
                             lights[10 + slot].Enabled = true;
                         }
-                        directionalShadowBinding = Oot3d::BuildPicaSurfaceShadowReceiverBinding(
+                        directionalShadowBinding = Sm3dl::BuildPicaSurfaceShadowReceiverBinding(
                             receiverViewToWorld,
                             lights, directionalShadowHistory.State);
                     }
@@ -2181,43 +2181,43 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         mDiagnostics.RecordNriDirectionalShadowReceiver(
             directionalShadowReceiver && directionalShadowShaderApplied,
             directionalShadowReceiverClass !=
-                Oot3d::PicaDirectionalShadowReceiverClass::LightingUnavailable,
+                Sm3dl::PicaDirectionalShadowReceiverClass::LightingUnavailable,
             directionalShadowReceiverClass !=
-                    Oot3d::PicaDirectionalShadowReceiverClass::LightingUnavailable &&
+                    Sm3dl::PicaDirectionalShadowReceiverClass::LightingUnavailable &&
                 directionalShadowReceiverClass !=
-                    Oot3d::PicaDirectionalShadowReceiverClass::LightingDisabled,
+                    Sm3dl::PicaDirectionalShadowReceiverClass::LightingDisabled,
             directionalShadowReceiverClass ==
-                Oot3d::PicaDirectionalShadowReceiverClass::AmbientOnly,
+                Sm3dl::PicaDirectionalShadowReceiverClass::AmbientOnly,
             directionalShadowReceiverClass ==
-                Oot3d::PicaDirectionalShadowReceiverClass::DirectUnmatched,
+                Sm3dl::PicaDirectionalShadowReceiverClass::DirectUnmatched,
             directionalShadowReceiverClass ==
-                Oot3d::PicaDirectionalShadowReceiverClass::DirectMatched,
+                Sm3dl::PicaDirectionalShadowReceiverClass::DirectMatched,
             directionalShadowHistoryBound);
         const auto& directionalShadowUniforms =
             directionalShadowBinding.Uniforms;
-        const auto toonUniforms = Oot3d::PackToonSurfaceParameters(
+        const auto toonUniforms = Sm3dl::PackToonSurfaceParameters(
             graphicsSettings.Effects.Toon, graphicsSettings.Effects.ToonStyle, false);
         // The superset effect program reads its decisions (and the toon
         // parameters) from the toon binding.
-        std::optional<Oot3d::PicaUberEffectBlock> effectBlock;
+        std::optional<Sm3dl::PicaUberEffectBlock> effectBlock;
         if (selectedProgram->EffectBlock) {
             std::array<float, 32> toon{};
             static_assert(sizeof(toonUniforms) == sizeof(toon));
             std::memcpy(toon.data(), &toonUniforms, sizeof(toon));
-            effectBlock = Oot3d::PackPicaUberEffectBlock(drawVariant.Decisions, toon);
+            effectBlock = Sm3dl::PackPicaUberEffectBlock(drawVariant.Decisions, toon);
         }
 
-        const bool uniformToon = effectBlock.has_value() || Oot3d::HasPicaShaderInstrumentationFeature(
-            drawVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::Toon);
+        const bool uniformToon = effectBlock.has_value() || Sm3dl::HasPicaShaderInstrumentationFeature(
+            drawVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::Toon);
         const std::span<const uint8_t> toonBytes = effectBlock
             ? std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&*effectBlock), sizeof(*effectBlock))
             : std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&toonUniforms), sizeof(toonUniforms));
-        const bool uniformSurface = Oot3d::HasPicaShaderInstrumentationFeature(
-            drawVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::NativePerPixelLighting);
-        const bool uniformPbr = Oot3d::HasPicaShaderInstrumentationFeature(
-            drawVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::PbrMaterial);
-        const bool uniformShadow = Oot3d::HasPicaShaderInstrumentationFeature(
-            drawVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::DirectionalShadowLighting);
+        const bool uniformSurface = Sm3dl::HasPicaShaderInstrumentationFeature(
+            drawVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::NativePerPixelLighting);
+        const bool uniformPbr = Sm3dl::HasPicaShaderInstrumentationFeature(
+            drawVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::PbrMaterial);
+        const bool uniformShadow = Sm3dl::HasPicaShaderInstrumentationFeature(
+            drawVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::DirectionalShadowLighting);
         // Without a dissolve the receiver never reads the older layout: its
         // range ends before it.
         const VkDeviceSize directionalShadowUniformSize = uniformShadow
@@ -2412,12 +2412,12 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         // finalized only after the current target's scope has been opened;
         // checking the previous scope here used to force its first draw
         // through the Vulkan fallback.
-        nriDrawOwnership = Oot3d::FinalizePicaNriDrawOwnership(
+        nriDrawOwnership = Sm3dl::FinalizePicaNriDrawOwnership(
             nriDrawOwnership,
             mPicaDynamicRenderingScope.ActiveOwnedByNri());
         nriOwnedDraw = nriDrawOwnership.SubmitOwned;
         if (!nriOwnedDraw &&
-            !Oot3d::PicaNriVulkanFallbackAllowed(
+            !Sm3dl::PicaNriVulkanFallbackAllowed(
                 nriDrawOwnership)) {
             throw std::runtime_error(
                 "NRI PICA draw ownership is unavailable in an "
@@ -2478,17 +2478,17 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                                      texture.NativeFormat);
                              });
             if (draw.VertexUniformBytes.size() >=
-                Oot3d::kPicaPackedVertexFloatOffset) {
+                Sm3dl::kPicaPackedVertexFloatOffset) {
                 uint32_t booleanUniforms = 0;
                 std::memcpy(&booleanUniforms,
                             draw.VertexUniformBytes.data() +
-                                Oot3d::kPicaPackedVertexBooleanMaskOffset,
+                                Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                             sizeof(booleanUniforms));
                 frameContent.GeometryCoversViewport =
                     Renderer3ds::PicaDrawGeometryCoversViewport(
                         draw, booleanUniforms,
                         draw.VertexUniformBytes.subspan(
-                            Oot3d::kPicaPackedVertexFloatOffset));
+                            Sm3dl::kPicaPackedVertexFloatOffset));
             }
         }
         const auto frameContentResolution =
@@ -2500,11 +2500,11 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 compositionDomain ==
                 Renderer3ds::PicaCompositionDomain::Screen);
         }
-        const auto rasterCanvas = ::Oot3d::Renderer::ResolvePicaRasterCanvas(
+        const auto rasterCanvas = ::Sm3dl::Renderer::ResolvePicaRasterCanvas(
             compositionDomain, frameContentResolution.Content,
             draw.FramebufferWidth, draw.FramebufferHeight, renderTarget.Width,
             renderTarget.Height,
-            Oot3d::NativeTopScreenStorageSamplingX(
+            Sm3dl::NativeTopScreenStorageSamplingX(
                 {draw.FramebufferWidth, draw.FramebufferHeight},
                 {mSwapchainExtent.width, mSwapchainExtent.height}));
         const float framebufferScaleX = rasterCanvas.ScaleX;
@@ -2640,8 +2640,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 exactMotionHistory && !rigidEligible, repeatedTemporalIdentity);
         }
 
-        Oot3d::NriPicaOwnedDrawDesc nriDraw;
-        Oot3d::PicaNriVertexInputLayout sceneVertexLayout;
+        Sm3dl::NriPicaOwnedDrawDesc nriDraw;
+        Sm3dl::PicaNriVertexInputLayout sceneVertexLayout;
         if (nriOwnedDraw) {
             nriDraw.FrameIndex = mCurrentFrame;
             nriDraw.FrameId = mFrameCounter;
@@ -2674,7 +2674,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             nriDraw.VertexOrIndexCount =
                 draw.Indexed ? indexCount : draw.VertexCount;
             nriDraw.BaseVertex = draw.BaseVertex;
-            const auto bindTexture = [](Oot3d::NriPicaTextureBindingDesc& destination,
+            const auto bindTexture = [](Sm3dl::NriPicaTextureBindingDesc& destination,
                                         const TextureRecord& texture, const TextureRecord& sampler,
                                         VkFormat format, bool integer) {
                 destination.Image = texture.NriImage;
@@ -2755,8 +2755,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             {
                 // The cube atlas only where the variant reads it.
                 const bool pointShadowBound = pointShadowHistory.Valid() &&
-                    Oot3d::HasPicaShaderInstrumentationFeature(
-                        drawVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::PointShadowLighting);
+                    Sm3dl::HasPicaShaderInstrumentationFeature(
+                        drawVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::PointShadowLighting);
                 if (pointShadowReceiver)
                     mDiagnostics.RecordNriPointShadowReceiver(pointShadowBound);
                 auto& destination = nriDraw.PointShadowTexture;
@@ -2814,8 +2814,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             // sky, backdrops and effects drawn without depth) moves by the
             // same sub-pixel step through its viewport.
             if (sceneDraw && (jitterUv[0] != 0.0F || jitterUv[1] != 0.0F) &&
-                !Oot3d::HasPicaShaderInstrumentationFeature(
-                    drawVariant.AppliedFeatures, Oot3d::PicaShaderInstrumentationFeature::TemporalVertex)) {
+                !Sm3dl::HasPicaShaderInstrumentationFeature(
+                    drawVariant.AppliedFeatures, Sm3dl::PicaShaderInstrumentationFeature::TemporalVertex)) {
                 nriDraw.Viewport.x += jitterUv[0] * nriDraw.Viewport.width;
                 nriDraw.Viewport.y += jitterUv[1] * nriDraw.Viewport.height;
             }
@@ -2826,25 +2826,25 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             nriDraw.StencilTest = draw.Stencil.Enabled;
             nriDraw.StencilReference = draw.Stencil.Reference;
 
-            std::vector<Oot3d::PicaNriSourceVertexBinding> shadowSourceBindings;
+            std::vector<Sm3dl::PicaNriSourceVertexBinding> shadowSourceBindings;
             shadowSourceBindings.reserve(draw.VertexBindings.size());
             for (const auto& binding : draw.VertexBindings) {
                 shadowSourceBindings.push_back({ binding.Binding, binding.ByteStride, binding.PerInstance });
             }
             sceneVertexLayout =
-                Oot3d::BuildPicaNriVertexInputLayout(shadowSourceBindings, nriDrawSourceAttributes);
+                Sm3dl::BuildPicaNriVertexInputLayout(shadowSourceBindings, nriDrawSourceAttributes);
         }
         const bool directionalShadowCaster =
             nriOwnedDraw && opaqueWorldDraw && sceneVertexLayout.Valid() &&
             !sceneVertexLayout.Bindings.empty() &&
             !sceneVertexLayout.Attributes.empty() &&
             mDirectionalShadowMapBarrierPlan.Valid() &&
-            Oot3d::PicaExtensionPassEnabled(
+            Sm3dl::PicaExtensionPassEnabled(
                 mPicaExtensionGraph,
-                Oot3d::PicaExtensionPass::DirectionalShadowLighting) &&
+                Sm3dl::PicaExtensionPass::DirectionalShadowLighting) &&
             AdmitsOpaqueSceneGeometry(draw);
         if (nriOwnedDraw && !nativeMemoryOnly) {
-            std::vector<Oot3d::PicaSceneVertexBufferBinding>
+            std::vector<Sm3dl::PicaSceneVertexBufferBinding>
                 sceneVertexBindings;
             sceneVertexBindings.reserve(nriVertexBindings.size());
             for (const auto& binding : nriVertexBindings) {
@@ -2853,18 +2853,18 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                       binding.Stride });
             }
             Renderer3ds::VirtualShadowCaster shadowCaster;
-            Oot3d::DirectionalShadowMatrix shadowViewToWorld;
+            Sm3dl::DirectionalShadowMatrix shadowViewToWorld;
             const auto prepared = mPreparedShadowCasters.find(draw.SubmissionId);
             if (directionalShadowCaster && prepared != mPreparedShadowCasters.end()) {
                 // Prepared from the same inputs for this sample's map.
                 shadowCaster = prepared->second;
                 mDiagnostics.RecordNriDirectionalShadowPreparedReuse();
             } else if (directionalShadowCaster && draw.LightBinding.WorldToView &&
-                draw.VertexUniformBytes.size() >= Oot3d::kPicaPackedVertexFloatOffset &&
-                Oot3d::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, shadowViewToWorld)) {
+                draw.VertexUniformBytes.size() >= Sm3dl::kPicaPackedVertexFloatOffset &&
+                Sm3dl::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, shadowViewToWorld)) {
                 uint32_t booleanUniforms = 0;
                 std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() +
-                            Oot3d::kPicaPackedVertexBooleanMaskOffset, sizeof(booleanUniforms));
+                            Sm3dl::kPicaPackedVertexBooleanMaskOffset, sizeof(booleanUniforms));
                 Renderer3ds::PicaShadowCasterCache transientCache;
                 auto& shadowCache = geometryResolution.Cacheable
                     ? mNativePicaGeometryBuffers.at(geometry.Identity).ShadowCaster : transientCache;
@@ -2876,7 +2876,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                      geometryBaseOffset, geometry.IndexOffset, geometry.VertexOrIndexCount,
                      draw.BaseVertex, geometry.Indexed},
                     draw.TemporalVertexProgram.Hooks, booleanUniforms,
-                    draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset),
+                    draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset),
                     shadowViewToWorld, version, shadowCache);
             }
             shadowCaster.Dynamic = draw.Composition.NativeActorGeometry;
@@ -2913,31 +2913,31 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 mReflectableWaterFrame = mFrameCounter;
             }
             if (opaqueWorldDraw)
-                if (const auto projection = Oot3d::DecodePicaPerspectiveProjection(draw.VertexUniformBytes))
+                if (const auto projection = Sm3dl::DecodePicaPerspectiveProjection(draw.VertexUniformBytes))
                     renderTarget.SampleProjection.Observe(mFrameCounter, *projection);
             // Native frame geometry for the scene distance field: the shadow
             // caster admission, from the first non-synthetic execution.
             const bool sceneDistanceFieldGeometry =
-                Oot3d::PicaExtensionPassEnabled(
-                    mPicaExtensionGraph, Oot3d::PicaExtensionPass::SceneDistanceField) &&
+                Sm3dl::PicaExtensionPassEnabled(
+                    mPicaExtensionGraph, Sm3dl::PicaExtensionPass::SceneDistanceField) &&
                 opaqueWorldDraw && sceneVertexLayout.Valid() && !sceneVertexLayout.Bindings.empty() &&
                 AdmitsOpaqueSceneGeometry(draw) && draw.LightBinding.WorldToView &&
-                draw.VertexUniformBytes.size() >= Oot3d::kPicaPackedVertexFloatOffset;
+                draw.VertexUniformBytes.size() >= Sm3dl::kPicaPackedVertexFloatOffset;
             if (sceneDistanceFieldGeometry) {
                 if (!mBrixelizerScene.Available() && !mBrixelizerInitializationAttempted) {
                     mBrixelizerInitializationAttempted = true;
                     if (!mBrixelizerScene.Initialize(mPhysicalDevice, mDevice, kFramesInFlight))
-                        std::fprintf(stderr, "TRIAEVUM_SCENE_DISTANCE_FIELD unavailable=\"%s\"\n",
+                        std::fprintf(stderr, "SM3DL_SCENE_DISTANCE_FIELD unavailable=\"%s\"\n",
                                      mBrixelizerScene.UnavailableReason().c_str());
                 }
                 const auto& sample = mPicaSceneFrame.TemporalSample();
-                Oot3d::DirectionalShadowMatrix giViewToWorld;
+                Sm3dl::DirectionalShadowMatrix giViewToWorld;
                 if (!sample.Synthetic &&
                     mBrixelizerScene.AcceptsExecution(sample.CurrentSourceFrameId, draw.RenderTargetNamespace) &&
-                    Oot3d::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, giViewToWorld)) {
+                    Sm3dl::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, giViewToWorld)) {
                     uint32_t booleanUniforms = 0;
                     std::memcpy(&booleanUniforms, draw.VertexUniformBytes.data() +
-                                Oot3d::kPicaPackedVertexBooleanMaskOffset, sizeof(booleanUniforms));
+                                Sm3dl::kPicaPackedVertexBooleanMaskOffset, sizeof(booleanUniforms));
                     Renderer3ds::PicaGiGeometryCache transientGiCache;
                     auto& giCache = geometryResolution.Cacheable
                         ? mNativePicaGeometryBuffers.at(geometry.Identity).GiGeometry : transientGiCache;
@@ -2949,12 +2949,12 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                          sceneVertexLayout.Bindings, geometryBaseOffset, geometry.IndexOffset,
                          geometry.VertexOrIndexCount, draw.BaseVertex, geometry.Indexed},
                         ToPicaSceneTopology(draw.Topology), draw.TemporalVertexProgram.Hooks, booleanUniforms,
-                        draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset),
+                        draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset),
                         giViewToWorld, giVersion, giCache);
                     mBrixelizerScene.Submit(giInstance);
                 }
             }
-            std::array<Oot3d::PicaSceneTextureBinding, 3>
+            std::array<Sm3dl::PicaSceneTextureBinding, 3>
                 sceneTextures{};
             for (size_t slot = 0; slot < sceneTextures.size(); ++slot) {
                 const auto* texture = textures[slot];
@@ -2968,8 +2968,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 destination.MipLevels = texture->UploadedMipLevels;
                 destination.Slot = static_cast<uint8_t>(slot);
                 destination.ImageFormat = integerTextures[slot]
-                    ? Oot3d::PicaSceneTextureImageFormat::R32Uint
-                    : Oot3d::PicaSceneTextureImageFormat::Rgba8;
+                    ? Sm3dl::PicaSceneTextureImageFormat::R32Uint
+                    : Sm3dl::PicaSceneTextureImageFormat::Rgba8;
                 destination.CustomReplacement =
                     texture->CustomReplacementApplied;
             }
@@ -3021,12 +3021,12 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     std::array<std::array<float, 4>, 6> constants{};
                     std::array<float, 4> bufferColor{};
                     const auto& bytes = draw.FragmentUniformBytes;
-                    if (bytes.size() >= Oot3d::kPicaPackedFragmentTevProgramOffset + sizeof(tev) &&
-                        bytes.size() >= Oot3d::kPicaPackedFragmentCombinerBufferOffset + sizeof(bufferColor)) {
-                        std::memcpy(&tev, bytes.data() + Oot3d::kPicaPackedFragmentTevProgramOffset, sizeof(tev));
-                        std::memcpy(constants.data(), bytes.data() + Oot3d::kPicaPackedFragmentTevConstantsOffset,
+                    if (bytes.size() >= Sm3dl::kPicaPackedFragmentTevProgramOffset + sizeof(tev) &&
+                        bytes.size() >= Sm3dl::kPicaPackedFragmentCombinerBufferOffset + sizeof(bufferColor)) {
+                        std::memcpy(&tev, bytes.data() + Sm3dl::kPicaPackedFragmentTevProgramOffset, sizeof(tev));
+                        std::memcpy(constants.data(), bytes.data() + Sm3dl::kPicaPackedFragmentTevConstantsOffset,
                                     sizeof(constants));
-                        std::memcpy(bufferColor.data(), bytes.data() + Oot3d::kPicaPackedFragmentCombinerBufferOffset,
+                        std::memcpy(bufferColor.data(), bytes.data() + Sm3dl::kPicaPackedFragmentCombinerBufferOffset,
                                     sizeof(bufferColor));
                         surfaceEmission = Renderer3ds::PicaUnitSurfaceEmission(tev, constants, bufferColor, draw.Blend);
                     } else {
@@ -3035,17 +3035,17 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 }
                 surfaceEmissions.Observe(texture.NativeBaseLevelContentHash, *surfaceEmission);
             }
-            Oot3d::PicaSceneTextureBinding orderedLightingLut;
+            Sm3dl::PicaSceneTextureBinding orderedLightingLut;
             if (lightingLutInteger) {
                 orderedLightingLut.NativeImageHandle = ToPicaSceneNativeHandle(lightingLutTexture->NriImage);
                 orderedLightingLut.ImageWidth = lightingLutTexture->Width;
                 orderedLightingLut.ImageHeight = lightingLutTexture->Height;
                 orderedLightingLut.MipLevels = 1U;
-                orderedLightingLut.ImageFormat = Oot3d::PicaSceneTextureImageFormat::R32Uint;
+                orderedLightingLut.ImageFormat = Sm3dl::PicaSceneTextureImageFormat::R32Uint;
                 orderedLightingLut.Bound = true;
             }
-            const Oot3d::PicaSceneCullMode sceneCull = ToPicaSceneCullMode(draw);
-            const Oot3d::PicaSceneFrontFace sceneFront = ToPicaSceneFrontFace(draw);
+            const Sm3dl::PicaSceneCullMode sceneCull = ToPicaSceneCullMode(draw);
+            const Sm3dl::PicaSceneFrontFace sceneFront = ToPicaSceneFrontFace(draw);
             mPicaSceneFrame.Record({
                 .SubmissionId = draw.SubmissionId,
                 .CommandListAddress = draw.CommandListAddress,
@@ -3060,7 +3060,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 .ShadowCaster = shadowCaster,
                 .Raster = {
                     .SchemaVersion =
-                        Oot3d::kPicaSceneResolvedRasterStateSchemaVersion,
+                        Sm3dl::kPicaSceneResolvedRasterStateSchemaVersion,
                     .NativeViewportX = draw.ViewportX,
                     .NativeViewportY = draw.ViewportY,
                     .NativeViewportWidth = draw.ViewportWidth,
@@ -3085,7 +3085,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 },
                 .RenderTarget = {
                     .SchemaVersion =
-                        Oot3d::kPicaSceneRenderTargetStateSchemaVersion,
+                        Sm3dl::kPicaSceneRenderTargetStateSchemaVersion,
                     .RenderTargetNamespace =
                         draw.RenderTargetNamespace,
                     .ColorPhysicalAddress =
@@ -3156,7 +3156,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 .VertexLayoutAttributes = sceneVertexLayout.Attributes,
                 .Material = {
                     .SchemaVersion =
-                        Oot3d::kPicaSceneResolvedMaterialStateSchemaVersion,
+                        Sm3dl::kPicaSceneResolvedMaterialStateSchemaVersion,
                     .Topology = ToPicaSceneTopology(draw.Topology),
                     .CullMode = sceneCull,
                     .FrontFace = sceneFront,
@@ -3323,7 +3323,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             }
         }
         if (draw.CompositionDomain ==
-                ::Oot3d::Renderer::PicaCompositionDomain::Scene &&
+                ::Sm3dl::Renderer::PicaCompositionDomain::Scene &&
             draw.DepthWriteEnabled) {
             ++mNativePicaDepthWritingDrawsThisFrame;
         }
@@ -3336,7 +3336,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             draw.FramebufferHeight, draw.DepthRange, draw.NearPlane,
             draw.DepthTestEnabled, draw.DepthWriteEnabled,
             draw.AlphaTestEnabled,
-            Oot3d::ResolvePicaAlphaCoveragePolicy(
+            Sm3dl::ResolvePicaAlphaCoveragePolicy(
                 mNativePicaSampleCount, draw.AlphaTestEnabled,
                 draw.DepthTestEnabled,
                 draw.DepthWriteEnabled, UsesTranslucentBlend(draw.Blend),
@@ -3349,8 +3349,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
 }
 
 void GfxRenderingAPIVulkan::TryRenderWorldDebugLines(NativePicaRenderTarget& target) {
-    const auto lights = Oot3d::WorldDebugLineRuntime::Instance().Latest();
-    auto combined = Oot3d::GrassSceneBridge::Instance().MaskHighlight(
+    const auto lights = Sm3dl::WorldDebugLineRuntime::Instance().Latest();
+    auto combined = Sm3dl::GrassSceneBridge::Instance().MaskHighlight(
         { mFrameCounter, target.Key.RenderTargetNamespace, target.Key.ColorPhysicalAddress });
     if (lights) {
         combined.WidthPixels = lights->WidthPixels;
@@ -3376,15 +3376,15 @@ void GfxRenderingAPIVulkan::TryRenderWorldDebugLines(NativePicaRenderTarget& tar
     static bool reported = false;
     if (!reported && (drawn || !mWorldDebugLinePass.UnavailableReason().empty())) {
         reported = true;
-        std::fprintf(stderr, "TRIAEVUM_WORLD_DEBUG_LINES drawn=%d lines=%zu target=%ux%u reason=%s\n", drawn ? 1 : 0,
+        std::fprintf(stderr, "SM3DL_WORLD_DEBUG_LINES drawn=%d lines=%zu target=%ux%u reason=%s\n", drawn ? 1 : 0,
                      lines->Lines.size(), target.Width, target.Height, mWorldDebugLinePass.UnavailableReason().c_str());
     }
 }
 
 bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
     NativePicaRenderTarget& target,
-    const Oot3d::GraphicsSettings& settings,
-    Oot3d::EffectGeometryProviderInvocationKind invocationKind) {
+    const Sm3dl::GraphicsSettings& settings,
+    Sm3dl::EffectGeometryProviderInvocationKind invocationKind) {
     Renderer3ds::SlowStepScope slowStep("interactive_grass");
     const auto latestPerspective = SamplePerspective(&target);
     (void)mNativeSceneView.Publish(
@@ -3393,9 +3393,9 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
         mFrameCounter, mPicaSceneFrame, mNativeSceneView);
     const auto* perspective =
         mPicaScenePublications.ResolvePerspectiveCamera();
-    const Oot3d::EffectGeometryProviderInvocation invocation{
+    const Sm3dl::EffectGeometryProviderInvocation invocation{
         invocationKind,
-        Oot3d::EffectStage::BeforeTransparent,
+        Sm3dl::EffectStage::BeforeTransparent,
         {
             mPicaScenePublications.View(),
         },
@@ -3406,7 +3406,7 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
     if (!decision.Authorized() || perspective == nullptr) {
         mInteractiveGrassProviderExecution.RecordInvocation(
             invocationKind, decision,
-            Oot3d::EffectGeometryProviderExecutionOutcome::Skipped);
+            Sm3dl::EffectGeometryProviderExecutionOutcome::Skipped);
         return false;
     }
     if (!mGrassInsertionAttemptedTargetsThisFrame
@@ -3417,17 +3417,17 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
         mInteractiveGrassProviderExecution.RecordInvocation(
             invocationKind, decision,
             reused
-                ? Oot3d::EffectGeometryProviderExecutionOutcome::Reused
-                : Oot3d::EffectGeometryProviderExecutionOutcome::Skipped);
+                ? Sm3dl::EffectGeometryProviderExecutionOutcome::Reused
+                : Sm3dl::EffectGeometryProviderExecutionOutcome::Skipped);
         return reused;
     }
     EndNativePicaRenderPass();
     mGpuProfiler.BeginScope(
-        mCurrentFrame, Oot3d::GpuProfileScope::Grass,
+        mCurrentFrame, Sm3dl::GpuProfileScope::Grass,
         mCommandBuffers[mCurrentFrame]);
-    Oot3d::NriDirectionalShadowHistorySnapshot grassShadowHistory;
+    Sm3dl::NriDirectionalShadowHistorySnapshot grassShadowHistory;
     if (settings.Grass.Appearance.ReceiveLighting &&
-        mInteractiveGrassProviderPlan.Requires(Oot3d::EffectResource::DirectionalShadowHistory)) {
+        mInteractiveGrassProviderPlan.Requires(Sm3dl::EffectResource::DirectionalShadowHistory)) {
         // Resolve atlas and page-table version together at the declared native
         // insertion anchor, just like other receivers at this boundary.
         grassShadowHistory = mNriDirectionalShadowPass.FindLatestHistory(
@@ -3435,28 +3435,28 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
     }
     const bool prepared = mInteractiveGrassPass.Prepare(
         mCommandBuffers[mCurrentFrame], target.Width, target.Height, *perspective, settings.Grass,
-        Oot3d::PackToonSurfaceParameters(settings.Effects.Toon, settings.Effects.ToonStyle, false),
+        Sm3dl::PackToonSurfaceParameters(settings.Effects.Toon, settings.Effects.ToonStyle, false),
         mPicaSceneFrame.ResolvedDrawStream(), mFrameCounter, target.Key.RenderTargetNamespace,
         target.Key.ColorPhysicalAddress, mCurrentFrame, mInteractiveGrassProviderPlan, grassShadowHistory,
         mTemporalJitterPixels, mTemporalJitterEnabled, mTemporalMotionEnabled,
-        Oot3d::GrassStageProfileEnabled() ? &mGpuProfiler : nullptr);
+        Sm3dl::GrassStageProfileEnabled() ? &mGpuProfiler : nullptr);
     bool executed = false;
     if (prepared) {
         BeginNativePicaRenderPass(target);
         mGpuProfiler.Mark(mCurrentFrame, "grass_draw", mCommandBuffers[mCurrentFrame]);
-        Oot3d::GrassStageTimer drawTimer(Oot3d::GrassStage::Draw);
-        if (Oot3d::GrassStageProfileEnabled())
-            mGpuProfiler.BeginScope(mCurrentFrame, Oot3d::GpuProfileScope::GrassBlades, mCommandBuffers[mCurrentFrame]);
+        Sm3dl::GrassStageTimer drawTimer(Sm3dl::GrassStage::Draw);
+        if (Sm3dl::GrassStageProfileEnabled())
+            mGpuProfiler.BeginScope(mCurrentFrame, Sm3dl::GpuProfileScope::GrassBlades, mCommandBuffers[mCurrentFrame]);
         executed = mInteractiveGrassPass.DrawPrepared(
             mCommandBuffers[mCurrentFrame],
             target.Width, target.Height,
             mInteractiveGrassProviderPlan,
             mFramePicaAttachmentRequirements);
-        if (Oot3d::GrassStageProfileEnabled())
-            mGpuProfiler.EndScope(mCurrentFrame, Oot3d::GpuProfileScope::GrassBlades, mCommandBuffers[mCurrentFrame]);
+        if (Sm3dl::GrassStageProfileEnabled())
+            mGpuProfiler.EndScope(mCurrentFrame, Sm3dl::GpuProfileScope::GrassBlades, mCommandBuffers[mCurrentFrame]);
     }
     mGpuProfiler.EndScope(
-        mCurrentFrame, Oot3d::GpuProfileScope::Grass,
+        mCurrentFrame, Sm3dl::GpuProfileScope::Grass,
         mCommandBuffers[mCurrentFrame]);
     mGrassExecutedThisFrame |= executed;
     if (executed) {
@@ -3465,25 +3465,25 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
             mInteractiveGrassPass.LastMotionBladeCount());
     }
     const auto grassTelemetry =
-        Oot3d::GrassRenderTelemetry::Instance().Snapshot();
+        Sm3dl::GrassRenderTelemetry::Instance().Snapshot();
     const bool failed =
-        grassTelemetry.Status == Oot3d::GrassRenderStatus::Error ||
+        grassTelemetry.Status == Sm3dl::GrassRenderStatus::Error ||
         (prepared && !executed);
     mInteractiveGrassProviderExecution.RecordInvocation(
         invocationKind, decision,
         executed
-            ? Oot3d::EffectGeometryProviderExecutionOutcome::Executed
+            ? Sm3dl::EffectGeometryProviderExecutionOutcome::Executed
             : failed
-                  ? Oot3d::EffectGeometryProviderExecutionOutcome::Failed
-                  : Oot3d::EffectGeometryProviderExecutionOutcome::Skipped);
+                  ? Sm3dl::EffectGeometryProviderExecutionOutcome::Failed
+                  : Sm3dl::EffectGeometryProviderExecutionOutcome::Skipped);
 
-    if (std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr ||
-        std::getenv("OOT3D_GRAPHICS_GRASS_AUTO") != nullptr) {
+    if (std::getenv("SM3DL_GRASS_DIAGNOSTICS") != nullptr ||
+        std::getenv("SM3DL_GRAPHICS_GRASS_AUTO") != nullptr) {
         static uint32_t grassSmokeReports = 0U;
         static uint64_t lastGrassSmokeFrame = 0U;
-        static auto lastGrassSmokeStatus = Oot3d::GrassRenderStatus::Disabled;
+        static auto lastGrassSmokeStatus = Sm3dl::GrassRenderStatus::Disabled;
         const auto telemetry =
-            Oot3d::GrassRenderTelemetry::Instance().Snapshot();
+            Sm3dl::GrassRenderTelemetry::Instance().Snapshot();
         const bool initialReport = grassSmokeReports < 3U;
         const bool periodicReport =
             telemetry.FrameId >= lastGrassSmokeFrame + 15U;
@@ -3498,7 +3498,7 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
             lastGrassSmokeStatus = telemetry.Status;
             std::fprintf(
                 stderr,
-                "OOT3D grass smoke: frame=%llu status=%s camera=%d meshes=%zu "
+                "SM3DL grass smoke: frame=%llu status=%s camera=%d meshes=%zu "
                 "textures=%zu rules=%zu masks=%zu matches=%zu "
                 "scoped=%zu placements=%zu cache=%zu/%zu pending=%zu clusters=%zu "
                 "visibility_nodes=%llu candidate_clusters=%llu "
@@ -3510,7 +3510,7 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
                 "cpu_ms=%.3f miss_geometry=%llx miss_content=%llx "
                 "reason=%s\n",
                 static_cast<unsigned long long>(telemetry.FrameId),
-                Oot3d::GrassRenderStatusName(telemetry.Status),
+                Sm3dl::GrassRenderStatusName(telemetry.Status),
                 perspective->CameraAvailable ? 1 : 0,
                 telemetry.AvailableMeshes,
                 telemetry.AvailableTextures,
@@ -3560,7 +3560,7 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
     static bool grassPassReported = false;
     if (mGrassExecutedThisFrame && !grassPassReported) {
         SPDLOG_INFO(
-            "OOT3D Vulkan interactive grass drew {} blades",
+            "SM3DL Vulkan interactive grass drew {} blades",
             mInteractiveGrassPass.LastBladeCount());
         grassPassReported = true;
     }
@@ -3569,10 +3569,10 @@ bool GfxRenderingAPIVulkan::TryRenderInteractiveGrass(
 
 bool GfxRenderingAPIVulkan::TryRenderDirectionalShadowMap(
     NativePicaRenderTarget& target,
-    const Oot3d::GraphicsSettings& settings,
-    const Oot3d::PicaCompositionStageAnchor& anchor) {
+    const Sm3dl::GraphicsSettings& settings,
+    const Sm3dl::PicaCompositionStageAnchor& anchor) {
     Renderer3ds::SlowStepScope slowStep("directional_shadows");
-    const auto boundary = Oot3d::BuildPicaExtensionScheduleBoundary(
+    const auto boundary = Sm3dl::BuildPicaExtensionScheduleBoundary(
         mNativePicaCompositionSchedule, anchor);
     const auto decision = mDirectionalShadowSchedulePlan.Resolve(boundary);
     if (!decision.Authorized()) {
@@ -3604,7 +3604,7 @@ bool GfxRenderingAPIVulkan::TryRenderDirectionalShadowMap(
     (void)mPreparedShadowCasterView.Publish(
         mFrameCounter, mPreparedShadowCasterFrame, latestPerspective);
     mDiagnostics.RecordNriDirectionalShadowPreparedMap(
-        boundary.Stage == Oot3d::EffectStage::BeforeOpaque);
+        boundary.Stage == Sm3dl::EffectStage::BeforeOpaque);
     EndNativePicaRenderPass();
     if (mRenderPassActive) {
         vkCmdEndRenderPass(mCommandBuffers[mCurrentFrame]);
@@ -3687,10 +3687,10 @@ bool GfxRenderingAPIVulkan::TryRenderDirectionalShadowMap(
 
 bool GfxRenderingAPIVulkan::TryRenderPointShadowMaps(
     NativePicaRenderTarget& target,
-    const Oot3d::GraphicsSettings& settings,
-    const Oot3d::PicaCompositionStageAnchor& anchor) {
+    const Sm3dl::GraphicsSettings& settings,
+    const Sm3dl::PicaCompositionStageAnchor& anchor) {
     Renderer3ds::SlowStepScope slowStep("point_shadows");
-    const auto boundary = Oot3d::BuildPicaExtensionScheduleBoundary(
+    const auto boundary = Sm3dl::BuildPicaExtensionScheduleBoundary(
         mNativePicaCompositionSchedule, anchor);
     const auto decision = mPointShadowSchedulePlan.Resolve(boundary);
     if (!decision.Authorized() ||
@@ -3757,13 +3757,13 @@ static uint64_t GrassTargetOccurrenceKey(uint64_t drawIdentity, uint64_t renderT
 
 bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t frameId,
                                    std::unordered_map<uint64_t, uint32_t>& occurrences,
-                                   const Oot3d::InteractiveGrassSettings& settings, bool worldSurface,
+                                   const Sm3dl::InteractiveGrassSettings& settings, bool worldSurface,
                                    bool fragmentUsesTexture0, bool perspectiveProjection,
-                                   Oot3d::GrassGeometryRegistry& geometryRegistry, uint64_t sequenceId,
-                                   uint64_t drawOrder, bool masksOnly, Oot3d::GrassSceneMesh& resolved,
+                                   Sm3dl::GrassGeometryRegistry& geometryRegistry, uint64_t sequenceId,
+                                   uint64_t drawOrder, bool masksOnly, Sm3dl::GrassSceneMesh& resolved,
                                    bool& cacheable) {
     cacheable = true;
-    Oot3d::GrassStageTimer eligibilityTimer(Oot3d::GrassStage::Eligibility);
+    Sm3dl::GrassStageTimer eligibilityTimer(Sm3dl::GrassStage::Eligibility);
     if (settings.Rules.empty() ||
         (masksOnly && (draw.Composition.NativeActorGeometry || draw.Composition.NativeProjectedShadow ||
                        !draw.GeometryIdentityAvailable || draw.Stencil.Enabled))) {
@@ -3772,7 +3772,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
     const auto texture = std::find_if(
         draw.Textures.begin(), draw.Textures.end(),
         [](const auto& value) { return value.Slot == 0U; });
-    const Oot3d::GrassSurfaceDrawInfo eligibility{
+    const Sm3dl::GrassSurfaceDrawInfo eligibility{
         draw.FragmentOperationMode == 0U,
         worldSurface,
         texture != draw.Textures.end(),
@@ -3786,13 +3786,13 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
         perspectiveProjection,
         (draw.ColorWriteMask & 0x7U) != 0U,
         UsesTranslucentBlend(draw.Blend),
-        Oot3d::IsGrassPrimitiveTopologySupported(
+        Sm3dl::IsGrassPrimitiveTopologySupported(
             draw.Topology),
     };
     const bool eligible =
-        Oot3d::IsGrassSurfaceDrawEligible(eligibility);
+        Sm3dl::IsGrassSurfaceDrawEligible(eligibility);
     static const bool diagnostics =
-        std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr;
+        std::getenv("SM3DL_GRASS_DIAGNOSTICS") != nullptr;
     const bool maskCandidate = masksOnly && eligibility.ColorOperation && worldSurface && eligibility.HasPosition &&
                                eligibility.DepthTest && !eligibility.DepthCompareAlways &&
                                draw.DepthCompare != GfxNativePicaCompareFunction::Never && perspectiveProjection &&
@@ -3801,7 +3801,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
         return false;
     }
     eligibilityTimer.Stop();
-    Oot3d::GrassStageTimer hashTimer(Oot3d::GrassStage::TextureHash);
+    Sm3dl::GrassStageTimer hashTimer(Sm3dl::GrassStage::TextureHash);
     const auto textureHash = texture != draw.Textures.end() ? ResolveNativeTextureBaseLevelContentHash(*texture)
                                                             : std::optional<uint64_t>(0);
     hashTimer.Stop();
@@ -3812,34 +3812,34 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
     // needs its native signature before it can be classified as an overlay.
     // Keep that signature locally so subsequent scene-entry cache hits require
     // no grass texture decode merely to repeat the source/neither decision.
-    Oot3d::GrassStageTimer ruleEligibilityTimer(Oot3d::GrassStage::Eligibility);
+    Sm3dl::GrassStageTimer ruleEligibilityTimer(Sm3dl::GrassStage::Eligibility);
     if (eligible && texture != draw.Textures.end() && texture->NativeType == 0 && texture->CopyReferences.empty() &&
         texture->Width >= 16 && texture->Height >= 16 &&
-        !Oot3d::GrassTextureSourceCache::Instance().Find(*textureHash, false)) {
+        !Sm3dl::GrassTextureSourceCache::Instance().Find(*textureHash, false)) {
         const auto size = NativePicaEncodedMipSize(texture->NativeFormat, texture->Width, texture->Height);
         std::vector<uint8_t> rgba;
         if (size && *size <= texture->NativeBytes.size() &&
-            Oot3d::DecodePicaTextureRgba8(texture->NativeFormat, texture->Width, texture->Height,
+            Sm3dl::DecodePicaTextureRgba8(texture->NativeFormat, texture->Width, texture->Height,
                                           texture->NativeBytes.first(*size), rgba, nullptr)) {
-            auto& cache = Oot3d::GrassTextureSourceCache::Instance();
+            auto& cache = Sm3dl::GrassTextureSourceCache::Instance();
             cache.ObserveDecoded(*textureHash, texture->Width, texture->Height, rgba);
             (void)cache.Find(*textureHash, true);
         }
     }
     const uint64_t observedTextureHash = texture == draw.Textures.end()
                                              ? 0
-                                             : Oot3d::GrassTextureSourceCache::Instance().ResolveObservedHash(
+                                             : Sm3dl::GrassTextureSourceCache::Instance().ResolveObservedHash(
                                                    *textureHash, texture->Width, texture->Height);
     // Its own rule, or the rule of a texture it is the same image as.
     const bool configuredSource = texture != draw.Textures.end() &&
-                                  Oot3d::GrassTwinRules::Instance().Configured(settings.Rules, observedTextureHash,
+                                  Sm3dl::GrassTwinRules::Instance().Configured(settings.Rules, observedTextureHash,
                                                                                texture->Width, texture->Height, 0U);
     if (diagnostics && texture != draw.Textures.end()) {
         static uint32_t sourceDrawReports = 0U;
         if (sourceDrawReports++ < 128U) {
             std::fprintf(
                 stderr,
-                "OOT3D grass source draw: hash=%016llx observed=%016llx slot=%u size=%ux%u configured=%d eligible=%d "
+                "SM3DL grass source draw: hash=%016llx observed=%016llx slot=%u size=%ux%u configured=%d eligible=%d "
                 "op=%d world=%d tex0=%d sample0=%d "
                 "pos=%d uv=%d depth=%d/%d cmpalways=%d perspective=%d rgb=%d translucent=%d topology=%d\n",
                 static_cast<unsigned long long>(*textureHash),
@@ -3866,12 +3866,12 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
     }
     ruleEligibilityTimer.Stop();
     const auto rejectConfiguredSource = [&](const char* reason) {
-        if (masksOnly && std::getenv("TRIAEVUM_GRASS_MASK_DIAGNOSTICS")) {
+        if (masksOnly && std::getenv("SM3DL_GRASS_MASK_DIAGNOSTICS")) {
             static std::unordered_set<uint64_t> reported;
             const uint64_t key = draw.GeometryIdentity ^ std::hash<std::string_view>{}(reason);
             if (reported.size() < 4096 && reported.insert(key).second)
                 std::fprintf(
-                    stderr, "TRIAEVUM_GRASS_MASK excluded=%s order=%llu native=%016llx rule_hash=%016llx\n", reason,
+                    stderr, "SM3DL_GRASS_MASK excluded=%s order=%llu native=%016llx rule_hash=%016llx\n", reason,
                     static_cast<unsigned long long>(drawOrder),
                     static_cast<unsigned long long>(texture == draw.Textures.end() ? 0 : texture->NativeContentHash),
                     static_cast<unsigned long long>(observedTextureHash));
@@ -3881,20 +3881,20 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
             if (rejectionReports++ < 64U) {
                 std::fprintf(
                     stderr,
-                    "OOT3D grass configured source rejected: hash=%016llx reason=%s\n",
+                    "SM3DL grass configured source rejected: hash=%016llx reason=%s\n",
                     static_cast<unsigned long long>(*textureHash), reason);
             }
         }
         return false;
     };
-    Oot3d::GrassStageTimer tevTimer(Oot3d::GrassStage::Tev);
-    std::shared_ptr<Oot3d::GrassOverlayAlpha> overlay;
-    Oot3d::GrassOverlayAlphaInputs alphaInputs;
+    Sm3dl::GrassStageTimer tevTimer(Sm3dl::GrassStage::Tev);
+    std::shared_ptr<Sm3dl::GrassOverlayAlpha> overlay;
+    Sm3dl::GrassOverlayAlphaInputs alphaInputs;
     if (masksOnly) {
-        overlay = std::make_shared<Oot3d::GrassOverlayAlpha>();
+        overlay = std::make_shared<Sm3dl::GrassOverlayAlpha>();
         if (texture != draw.Textures.end()) {
             if (const auto* rule =
-                    Oot3d::FindGrassMaskRule(settings.Masks, observedTextureHash, texture->Width, texture->Height))
+                    Sm3dl::FindGrassMaskRule(settings.Masks, observedTextureHash, texture->Width, texture->Height))
                 overlay->Rule = *rule;
             overlay->Rule.Coverage.Target = { "", observedTextureHash, texture->Width, texture->Height };
         }
@@ -3909,17 +3909,17 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
         overlay->Reference = draw.AlphaReference;
         if (overlay->Translucent || overlay->AlphaTest) {
             if (draw.FragmentUniformBytes.size() <
-                Oot3d::kPicaPackedFragmentTevProgramOffset + sizeof(overlay->Program)) {
+                Sm3dl::kPicaPackedFragmentTevProgramOffset + sizeof(overlay->Program)) {
                 overlay->NativeSupported = false;
             } else {
                 std::memcpy(&overlay->Program,
-                            draw.FragmentUniformBytes.data() + Oot3d::kPicaPackedFragmentTevProgramOffset,
+                            draw.FragmentUniformBytes.data() + Sm3dl::kPicaPackedFragmentTevProgramOffset,
                             sizeof(overlay->Program));
                 std::memcpy(overlay->Constants.data(), draw.FragmentUniformBytes.data(), sizeof(overlay->Constants));
                 std::memcpy(overlay->Buffer.data(),
-                            draw.FragmentUniformBytes.data() + Oot3d::kPicaPackedFragmentCombinerBufferOffset,
+                            draw.FragmentUniformBytes.data() + Sm3dl::kPicaPackedFragmentCombinerBufferOffset,
                             sizeof(overlay->Buffer));
-                alphaInputs = Oot3d::GrassOverlayRequiredAlphaInputs(*overlay);
+                alphaInputs = Sm3dl::GrassOverlayRequiredAlphaInputs(*overlay);
                 overlay->NativeSupported &= alphaInputs.Supported;
             }
         }
@@ -3931,9 +3931,9 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
         (texture == draw.Textures.end() || texture->NativeType != 0 || !texture->CopyReferences.empty()))
         return rejectConfiguredSource("mask requires an immutable 2D texture");
     const auto materialWrapS =
-        needsTexture ? DecodeNativePicaGrassWrap(texture->NativeWrapS) : std::optional(Oot3d::GrassTextureWrap::Repeat);
+        needsTexture ? DecodeNativePicaGrassWrap(texture->NativeWrapS) : std::optional(Sm3dl::GrassTextureWrap::Repeat);
     const auto materialWrapT =
-        needsTexture ? DecodeNativePicaGrassWrap(texture->NativeWrapT) : std::optional(Oot3d::GrassTextureWrap::Repeat);
+        needsTexture ? DecodeNativePicaGrassWrap(texture->NativeWrapT) : std::optional(Sm3dl::GrassTextureWrap::Repeat);
     if (!materialWrapS || !materialWrapT)
         return rejectConfiguredSource("unsupported texture wrap");
     const auto* position = FindNativeAttribute(draw, draw.PositionAttributeLocation);
@@ -3944,18 +3944,18 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
     const auto* uvBinding = FindNativeBinding(draw, uv->Binding);
     if (!positionBinding || !uvBinding || positionBinding->PerInstance || uvBinding->PerInstance)
         return rejectConfiguredSource("invalid vertex bindings");
-    auto textureCoordinateTransform = needsTexture ? Oot3d::DecodePicaGrassTextureCoordinateTransform(
+    auto textureCoordinateTransform = needsTexture ? Sm3dl::DecodePicaGrassTextureCoordinateTransform(
                                                          draw.VertexShaderSource, draw.FragmentShaderSource,
                                                          draw.VertexUniformBytes, draw.TexCoord0AttributeLocation,
                                                          &draw.TemporalVertexProgram.Hooks, &draw.FragmentShaderHooks)
-                                                   : Oot3d::PicaGrassTextureCoordinateTransform{};
+                                                   : Sm3dl::PicaGrassTextureCoordinateTransform{};
     if (!needsTexture) {
         textureCoordinateTransform.RawToSample = {};
-        textureCoordinateTransform.Eligibility = Oot3d::PicaGrassTextureCoordinateEligibility::Applied;
+        textureCoordinateTransform.Eligibility = Sm3dl::PicaGrassTextureCoordinateEligibility::Applied;
     }
     if (!textureCoordinateTransform.Applied())
         return rejectConfiguredSource(
-            Oot3d::PicaGrassTextureCoordinateEligibilityName(textureCoordinateTransform.Eligibility));
+            Sm3dl::PicaGrassTextureCoordinateEligibilityName(textureCoordinateTransform.Eligibility));
     if (overlay) {
         overlay->WrapS = *materialWrapS;
         overlay->WrapT = *materialWrapT;
@@ -3970,28 +3970,28 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
                                                                             texture->NativeBytes.begin() + *size);
             overlay->LoadTextures = [bytes, hash = *textureHash, format = texture->NativeFormat, width = texture->Width,
                                      height = texture->Height, alphaInputs](auto& alpha) {
-                auto& cache = Oot3d::GrassTextureSourceCache::Instance();
+                auto& cache = Sm3dl::GrassTextureSourceCache::Instance();
                 if (!cache.Contains(hash)) {
                     std::vector<uint8_t> rgba;
-                    if (Oot3d::DecodePicaTextureRgba8(format, width, height, *bytes, rgba, nullptr))
+                    if (Sm3dl::DecodePicaTextureRgba8(format, width, height, *bytes, rgba, nullptr))
                         cache.ObserveDecoded(hash, width, height, rgba);
                 }
                 for (size_t c = 0; c < 4; ++c)
                     if ((alphaInputs.TextureChannels & (1U << c)) || c == 3) {
-                        alpha.Texture[c] = cache.AcquireMaskShared(hash, static_cast<Oot3d::GrassSampleChannel>(c));
+                        alpha.Texture[c] = cache.AcquireMaskShared(hash, static_cast<Sm3dl::GrassSampleChannel>(c));
                         if (!alpha.Texture[c])
                             alpha.NativeSupported = false;
                     }
-                if (alpha.Rule.Mode == Oot3d::GrassMaskMode::Custom)
+                if (alpha.Rule.Mode == Sm3dl::GrassMaskMode::Custom)
                     alpha.CustomMask = cache.AcquireMaskShared(hash, alpha.Rule.Coverage.Channel);
             };
         }
     }
 
     tevTimer.Stop();
-    Oot3d::GrassStageTimer worldTimer(Oot3d::GrassStage::World);
+    Sm3dl::GrassStageTimer worldTimer(Sm3dl::GrassStage::World);
     cacheable = false; // Transient camera/transform failures must be retried.
-    // OoT3D's common rigid CMB vertex program transforms attribute 0 through
+    // SM3DL's common rigid CMB vertex program transforms attribute 0 through
     // f[20..22], then f[4..6], and finally projection f[0..3]. Preserve that
     // exact model-to-clip path for rendering. A separately reconstructed
     // model-to-world anchor is used only for placement and interaction.
@@ -4068,9 +4068,9 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
     }
     const auto modelToView = multiply(viewTransform, modelTransform);
 
-    Oot3d::DirectionalShadowMatrix capturedViewToWorld;
+    Sm3dl::DirectionalShadowMatrix capturedViewToWorld;
     if (!draw.LightBinding.WorldToView ||
-        !Oot3d::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, capturedViewToWorld)) {
+        !Sm3dl::InvertDirectionalShadowMatrix(*draw.LightBinding.WorldToView, capturedViewToWorld)) {
         return rejectConfiguredSource("captured camera unavailable");
     }
     // Placement and lighting must undo the camera paired with these exact
@@ -4100,8 +4100,8 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
 
     worldTimer.Stop();
     cacheable = true;
-    Oot3d::GrassStageTimer geometryTimer(Oot3d::GrassStage::Geometry);
-    Oot3d::GrassGeometryRequest geometryRequest{
+    Sm3dl::GrassStageTimer geometryTimer(Sm3dl::GrassStage::Geometry);
+    Sm3dl::GrassGeometryRequest geometryRequest{
         draw.GeometryIdentity,
         draw.GeometryContentVersion,
         draw.GeometryIdentityAvailable,
@@ -4130,7 +4130,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
     };
     if (overlay && alphaInputs.Primary) {
         const auto primary =
-            Oot3d::DecodeGrassOverlayPrimaryAlpha(draw.TemporalVertexProgram.Hooks, draw.VertexUniformBytes);
+            Sm3dl::DecodeGrassOverlayPrimaryAlpha(draw.TemporalVertexProgram.Hooks, draw.VertexUniformBytes);
         overlay->NativeSupported &= primary.Valid;
         if (primary.Valid && primary.InputRegister != 0xff) {
             const auto* color = FindNativeAttribute(draw, primary.InputRegister);
@@ -4149,14 +4149,14 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
             geometryRequest.AlphaScale = primary.Scale;
     }
     if (overlay)
-        overlay->Version = Oot3d::GrassOverlayAlphaVersion(*overlay, *textureHash);
+        overlay->Version = Sm3dl::GrassOverlayAlphaVersion(*overlay, *textureHash);
     const auto grassGeometryResolution = geometryRegistry.Resolve(geometryRequest);
     if (grassGeometryResolution.Geometry == nullptr) {
         return rejectConfiguredSource("geometry extraction failed");
     }
     geometryTimer.Stop();
     const auto& grassGeometry = *grassGeometryResolution.Geometry;
-    if (overlay && std::getenv("TRIAEVUM_GRASS_MASK_DIAGNOSTICS")) {
+    if (overlay && std::getenv("SM3DL_GRASS_MASK_DIAGNOSTICS")) {
         static std::unordered_set<uint64_t> reported;
         const auto key = overlay->Version ^ grassGeometry.ContentVersion;
         if (reported.size() < 4096 && reported.insert(key).second) {
@@ -4169,7 +4169,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
             }
             std::fprintf(
                 stderr,
-                "TRIAEVUM_GRASS_MASK program native=%016llx rgba8=%016llx order=%llu supported=%d translucent=%d "
+                "SM3DL_GRASS_MASK program native=%016llx rgba8=%016llx order=%llu supported=%d translucent=%d "
                 "alpha_test=%d compare=%u reference=%u primary=[%.9g,%.9g] buffer=[%.9g,%.9g,%.9g,%.9g] control=%08x\n",
                 static_cast<unsigned long long>(texture == draw.Textures.end() ? 0 : texture->NativeContentHash),
                 static_cast<unsigned long long>(observedTextureHash), static_cast<unsigned long long>(drawOrder),
@@ -4178,7 +4178,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
                 overlay->Buffer[1], overlay->Buffer[2], overlay->Buffer[3], overlay->Program.Control[0]);
             const auto& uvRows = geometryRequest.TextureCoordinates.RawToSample;
             std::fprintf(stderr,
-                         "TRIAEVUM_GRASS_MASK geometry draw_content=%016llx geometry=%016llx alpha_scale=%.9g "
+                         "SM3DL_GRASS_MASK geometry draw_content=%016llx geometry=%016llx alpha_scale=%.9g "
                          "uv=[%.9g,%.9g,%.9g,%.9g,%.9g,%.9g]\n",
                          static_cast<unsigned long long>(draw.GeometryContentVersion),
                          static_cast<unsigned long long>(grassGeometry.ContentVersion), geometryRequest.AlphaScale,
@@ -4188,19 +4188,19 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
                 const auto& c = overlay->Constants[stage];
                 std::fprintf(
                     stderr,
-                    "TRIAEVUM_GRASS_MASK tev stage=%zu words=[%08x,%08x,%08x,%08x] constant=[%.9g,%.9g,%.9g,%.9g]\n",
+                    "SM3DL_GRASS_MASK tev stage=%zu words=[%08x,%08x,%08x,%08x] constant=[%.9g,%.9g,%.9g,%.9g]\n",
                     stage, w[0], w[1], w[2], w[3], c[0], c[1], c[2], c[3]);
             }
         }
     }
-    Oot3d::GrassSceneMesh mesh;
+    Sm3dl::GrassSceneMesh mesh;
     mesh.SubmissionId = draw.SubmissionId;
     mesh.DrawOrder = drawOrder;
     mesh.SequenceId = sequenceId;
     mesh.Overlay = overlay;
     mesh.NativeTextureIdentity = texture == draw.Textures.end() ? 0 : texture->NativeContentHash;
     if (!masksOnly) {
-        const auto inherited = Oot3d::GrassTwinRules::Instance().Inherited(settings.Rules, observedTextureHash,
+        const auto inherited = Sm3dl::GrassTwinRules::Instance().Inherited(settings.Rules, observedTextureHash,
                                                                            texture->Width, texture->Height);
         const auto rule = std::find_if(settings.Rules.begin(), settings.Rules.end(), [&](const auto& r) {
             return inherited ? r.RuleId == inherited->RuleId : r.Target.Rgba8Hash == observedTextureHash;
@@ -4210,12 +4210,12 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
             mesh.ConfiguredRuleHash = rule->Target.Rgba8Hash;
         }
     }
-    mesh.CoordinateVersion = Oot3d::PicaGrassTextureCoordinateTransformVersion(textureCoordinateTransform);
+    mesh.CoordinateVersion = Sm3dl::PicaGrassTextureCoordinateTransformVersion(textureCoordinateTransform);
     mesh.Alphas = grassGeometry.Alphas;
     mesh.GeometryId = grassGeometry.GeometryId;
     mesh.AnchorVersion = grassGeometry.AnchorVersion;
     mesh.ContentVersion = grassGeometry.ContentVersion;
-    if (std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr) {
+    if (std::getenv("SM3DL_GRASS_DIAGNOSTICS") != nullptr) {
         static uint32_t coordinateReports = 0U;
         if (coordinateReports < 48U) {
             ++coordinateReports;
@@ -4223,7 +4223,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
                 textureCoordinateTransform.RawToSample;
             std::fprintf(
                 stderr,
-                "OOT3D grass UV: frame=%llu geometry=%016llx "
+                "SM3DL grass UV: frame=%llu geometry=%016llx "
                 "texture=%016llx version=%016llx "
                 "transform=[%.9g %.9g %.9g %.9g %.9g %.9g]\n",
                 static_cast<unsigned long long>(frameId),
@@ -4278,7 +4278,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
         }
     }
     mesh.PicaModelToClipAvailable = true;
-    mesh.Shading = Oot3d::DecodeGrassShadingEnvironment(
+    mesh.Shading = Sm3dl::DecodeGrassShadingEnvironment(
         draw.VertexUniformBytes, draw.FragmentUniformBytes,
         draw.FragmentFeatures, capturedViewToWorld);
     mesh.Vertices = grassGeometry.Vertices;
@@ -4292,14 +4292,14 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
 
 bool PublishNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t frameId,
                                    std::unordered_map<uint64_t, uint32_t>& occurrences,
-                                   const Oot3d::InteractiveGrassSettings& settings, bool worldSurface,
+                                   const Sm3dl::InteractiveGrassSettings& settings, bool worldSurface,
                                    bool fragmentUsesTexture0, bool perspectiveProjection,
-                                   Oot3d::GrassGeometryRegistry& geometryRegistry, Oot3d::GrassDrawMemo& memo,
+                                   Sm3dl::GrassGeometryRegistry& geometryRegistry, Sm3dl::GrassDrawMemo& memo,
                                    uint64_t sequenceId, uint64_t drawOrder, bool masksOnly) {
-    using namespace Oot3d;
+    using namespace Sm3dl;
     GrassStageTimer total(masksOnly ? GrassStage::Overlay : GrassStage::Source);
     static const bool bypass = [] {
-        const auto* p = std::getenv("TRIAEVUM_GRASS_DRAW_MEMO");
+        const auto* p = std::getenv("SM3DL_GRASS_DRAW_MEMO");
         return p && std::string_view(p) == "0";
     }();
     GrassStageTimer lookup(GrassStage::Memo);

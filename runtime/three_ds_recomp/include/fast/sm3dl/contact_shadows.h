@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/directional_shadows.h"
+#include "fast/sm3dl/directional_shadows.h"
 
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Screen-space contact shadows of the directional shadow light, ported from
 // Godot 4.8 (pull request 118045, after Bend Studio's screen space shadows):
@@ -63,4 +63,4 @@ ResolveContactShadowDispatch(const DirectionalShadowMatrix& projection,
 // The compute shader for a length (READ_COUNT 2 + length).
 [[nodiscard]] std::string ContactShadowComputeShader(uint32_t length);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

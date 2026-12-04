@@ -1,14 +1,14 @@
-#include "oot3d_game_language_panel.h"
+#include "sm3dl_game_language_panel.h"
 #include <imgui.h>
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
-class LanguagePanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
+class LanguagePanel final : public Fast::Sm3dl::GraphicsSettingsPanelTab {
 public:
   explicit LanguagePanel(std::shared_ptr<GameLanguageSettings> settings)
       : mSettings(std::move(settings)) {}
   const char *Label() const noexcept override { return "Language"; }
   const char *Group() const noexcept override {
-    return Fast::Oot3d::kGameSettingsGroup;
+    return Fast::Sm3dl::kGameSettingsGroup;
   }
   void Draw() override {
     const char *label = mSettings->Selected().c_str();
@@ -38,8 +38,8 @@ private:
   std::shared_ptr<GameLanguageSettings> mSettings;
 };
 } // namespace
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateGameLanguagePanel(std::shared_ptr<GameLanguageSettings> settings) {
   return std::make_shared<LanguagePanel>(std::move(settings));
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

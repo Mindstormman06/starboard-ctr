@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(TriAevumShaderCacheTests LANGUAGES CXX)
+project(Sm3dlShaderCacheTests LANGUAGES CXX)
 enable_testing()
 find_package(Threads REQUIRED)
 get_filename_component(runtime "${CMAKE_CURRENT_LIST_DIR}/../../../runtime/three_ds_recomp" ABSOLUTE)
@@ -18,7 +18,7 @@ if(TEST_SHADERC_COMPILER)
     find_library(SHADERC_LIBRARY NAMES shaderc_shared shaderc HINTS "$ENV{VULKAN_SDK}" PATH_SUFFIXES lib Lib REQUIRED)
     add_executable(shaderc_cache_tests shaderc_tests.cpp "${runtime}/src/fast/renderer/shaderc_compiler.cpp")
     include("${runtime}/cmake/spirv_pack.cmake")
-    triaevum_add_spirv_pack(shaderc_cache_tests "${runtime}/src/fast/renderer/builtin_pass_binaries.cpp"
+    sm3dl_add_spirv_pack(shaderc_cache_tests "${runtime}/src/fast/renderer/builtin_pass_binaries.cpp"
         "${runtime}/src/fast/renderer/builtin_pass.spvpack")
     target_include_directories(shaderc_cache_tests PRIVATE "${SHADERC_INCLUDE_DIR}")
     target_link_libraries(shaderc_cache_tests PRIVATE shader_cache "${SHADERC_LIBRARY}" ${CMAKE_DL_LIBS})

@@ -46,7 +46,7 @@ Vec4 PicaClip(float x, float y, float depth) {
 }
 
 // The canonical vertex epilogue of the PICA shader generator
-// (oot3d_native_pica_shader_gen.cpp), fed straight from the attribute.
+// (sm3dl_native_pica_shader_gen.cpp), fed straight from the attribute.
 const char* kCanonicalVertex =
     "#version 450\n"
     "layout(location=0) in vec4 pica_input;\n"

@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct CtrFontGlyph {
     uint32_t Code = 0;
@@ -65,4 +65,4 @@ struct CtrFont {
     const std::filesystem::path& image, uint64_t offset, uint64_t size,
     std::string_view archivePath, std::string_view fontName, std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

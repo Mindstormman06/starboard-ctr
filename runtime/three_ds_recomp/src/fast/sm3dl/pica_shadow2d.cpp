@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_shadow2d.h"
+#include "fast/sm3dl/pica_shadow2d.h"
 
 #include <algorithm>
 #include <bit>
@@ -6,7 +6,7 @@
 #include <cstring>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 uint32_t Morton8(uint32_t x, uint32_t y) {
@@ -120,4 +120,4 @@ float ComparePicaShadow2d(uint32_t packedPixel,
     return static_cast<float>(packedPixel & 0xFFU) / 255.0F;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

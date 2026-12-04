@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Conservative summed-area table of non-interior tiles. One failed texel
 // invalidates its tile; coarse tiles can prevent merging, never fill a hole.
@@ -67,4 +67,4 @@ struct GrassUnknownMaskInterior {
     bool operator()(std::array<float,2>,std::array<float,2>) const noexcept { return false; }
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

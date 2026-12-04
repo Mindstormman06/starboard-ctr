@@ -1,5 +1,5 @@
 {
-  "schema": "oot3d_native_controls_v1",
+  "schema": "sm3dl_native_controls_v1",
   "profile": "controller",
   "devices": {
     "keyboard": false,

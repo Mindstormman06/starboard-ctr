@@ -1,6 +1,6 @@
 #pragma once
 
-// Clocks atuais do console para logs/perf.txt (oot3d_switch_clocks.cpp).
+// Clocks atuais do console para logs/perf.txt (sm3dl_switch_clocks.cpp).
 //
 // Somente leitura: os MHz vêm do IPC público do sys-clk ("sys:clk",
 // GetCurrentContext), o modo portátil/dock e o modo de desempenho vêm do
@@ -12,7 +12,7 @@
 
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 #if defined(__SWITCH__)
 // " clocks: cpu_mhz=1785 gpu_mhz=768 mem_mhz=1600 clk_src=sysclk_real
@@ -27,4 +27,4 @@ std::string SwitchClockPerfSummary();
 inline std::string SwitchClockPerfSummary() { return {}; }
 #endif
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

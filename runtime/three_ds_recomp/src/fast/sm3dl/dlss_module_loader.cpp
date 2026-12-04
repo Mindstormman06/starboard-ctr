@@ -1,4 +1,4 @@
-#include "fast/oot3d/dlss_module_loader.h"
+#include "fast/sm3dl/dlss_module_loader.h"
 
 #include <filesystem>
 #include <vector>
@@ -11,10 +11,10 @@
 #include <dlfcn.h>
 #endif
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 struct LoadedModule {
-    const TriaevumDlssModule* Module = nullptr;
+    const Sm3dlDlssModule* Module = nullptr;
     std::string Reason;
 };
 
@@ -43,9 +43,9 @@ LoadedModule Load() {
         loaded.Reason = "the runtime directory is unknown";
         return loaded;
     }
-    std::vector<std::filesystem::path> candidates{ directory / TRIAEVUM_DLSS_LIBRARY };
+    std::vector<std::filesystem::path> candidates{ directory / SM3DL_DLSS_LIBRARY };
 #if !defined(_WIN32)
-    candidates.push_back(directory / "lib" / TRIAEVUM_DLSS_LIBRARY);
+    candidates.push_back(directory / "lib" / SM3DL_DLSS_LIBRARY);
 #endif
     for (const auto& path : candidates) {
         std::error_code error;
@@ -54,17 +54,17 @@ LoadedModule Load() {
 #if defined(_WIN32)
         HMODULE library = LoadLibraryExW(path.c_str(), nullptr,
                                          LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-        const auto entry = library ? reinterpret_cast<TriaevumDlssEntryPoint>(
-                                         GetProcAddress(library, TRIAEVUM_DLSS_ENTRY_POINT))
+        const auto entry = library ? reinterpret_cast<Sm3dlDlssEntryPoint>(
+                                         GetProcAddress(library, SM3DL_DLSS_ENTRY_POINT))
                                    : nullptr;
 #else
         void* library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-        const auto entry = library ? reinterpret_cast<TriaevumDlssEntryPoint>(
-                                         dlsym(library, TRIAEVUM_DLSS_ENTRY_POINT))
+        const auto entry = library ? reinterpret_cast<Sm3dlDlssEntryPoint>(
+                                         dlsym(library, SM3DL_DLSS_ENTRY_POINT))
                                    : nullptr;
 #endif
-        const TriaevumDlssModule* module = entry ? entry(TRIAEVUM_DLSS_ABI_VERSION) : nullptr;
-        if (module != nullptr && module->AbiVersion == TRIAEVUM_DLSS_ABI_VERSION) {
+        const Sm3dlDlssModule* module = entry ? entry(SM3DL_DLSS_ABI_VERSION) : nullptr;
+        if (module != nullptr && module->AbiVersion == SM3DL_DLSS_ABI_VERSION) {
             // Kept loaded: NGX and its features live for the process lifetime.
             loaded.Module = module;
             return loaded;
@@ -80,7 +80,7 @@ LoadedModule Load() {
 #endif
         return loaded;
     }
-    loaded.Reason = "the DLSS module (" TRIAEVUM_DLSS_LIBRARY ") is not installed";
+    loaded.Reason = "the DLSS module (" SM3DL_DLSS_LIBRARY ") is not installed";
     return loaded;
 }
 
@@ -90,7 +90,7 @@ const LoadedModule& Loaded() {
 }
 } // namespace
 
-const TriaevumDlssModule* DlssModule() {
+const Sm3dlDlssModule* DlssModule() {
     return Loaded().Module;
 }
 
@@ -98,4 +98,4 @@ const std::string& DlssModuleUnavailableReason() {
     return Loaded().Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

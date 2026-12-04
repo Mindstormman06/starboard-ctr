@@ -1,11 +1,11 @@
-#include "fast/oot3d/grass_shading_environment.h"
+#include "fast/sm3dl/grass_shading_environment.h"
 
-#include "fast/oot3d/directional_shadows.h"
+#include "fast/sm3dl/directional_shadows.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::array<float, 3> Normalize(std::array<float, 3> value) {
@@ -133,4 +133,4 @@ float SampleGrassPicaFog(const GrassPicaFogState& fog, float picaDepth) noexcept
     return std::clamp(fog.Lut[entry][0] + fog.Lut[entry][1] * (fogIndex - floorIndex), 0.0F, 1.0F);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,17 +1,17 @@
-#include "fast/oot3d/temporal_aa_pass.h"
+#include "fast/sm3dl/temporal_aa_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/temporal_aa.h"
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/temporal_aa.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <array>
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr uint32_t kFrameSlots = 2U;
 struct TemporalPush {
@@ -27,14 +27,14 @@ struct TemporalPush {
 static_assert(sizeof(TemporalPush) == 32U);
 
 std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders) {
-    return shaders.Resolve(BuildTemporalAaComputeShader(), Renderer::SpirvStage::Compute, "oot3d_temporal_aa.comp");
+    return shaders.Resolve(BuildTemporalAaComputeShader(), Renderer::SpirvStage::Compute, "sm3dl_temporal_aa.comp");
 }
 } // namespace
 
 struct TemporalAaPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -70,7 +70,7 @@ bool TemporalAaPass::Initialize(VkPhysicalDevice physical, VkDevice device,
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physical;
     mImpl->Reason = "NRI TAA support was not compiled";
     return false;
@@ -153,7 +153,7 @@ bool TemporalAaPass::Initialize(VkPhysicalDevice physical, VkDevice device,
 bool TemporalAaPass::Configure(uint32_t width, uint32_t height) {
     if (!mImpl->Ready || width == 0U || height == 0U) return false;
     if (mImpl->Width == width && mImpl->Height == height) return true;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     if (mImpl->Width != 0U && !mImpl->Interop->CompleteRecordedWork())
@@ -216,7 +216,7 @@ bool TemporalAaPass::Execute(
         !barrierPlan.Valid() ||
         outputBarrier == nullptr || !outputBarrier->Managed())
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)command; (void)frameSlot; (void)renderedFrameId;
     (void)currentColorFormat; (void)motionFormat; (void)historyValid;
     (void)motionWidth; (void)motionHeight;
@@ -329,14 +329,14 @@ void TemporalAaPass::ResetHistory() {
 }
 
 void TemporalAaPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr && mImpl->Pool != nullptr)
         mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
 #endif
     if (mImpl->Interop != nullptr)
         for (VkImage image : mImpl->Images)
             mImpl->Interop->DestroyOwnedTexture(image);
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     mImpl->Pool = nullptr;
     mImpl->Sets = {};
 #endif
@@ -355,7 +355,7 @@ void TemporalAaPass::InvalidateScreenResources() {
 
 void TemporalAaPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->Sampler != nullptr)
             mImpl->Core->DestroyDescriptor(mImpl->Sampler);
@@ -388,7 +388,7 @@ bool TemporalAaPass::HistoryOwnedByNri() const {
            mImpl->Interop->OwnsTexture(mImpl->Images[1]);
 }
 bool TemporalAaPass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Ready && mImpl->Pipeline != nullptr &&
            mImpl->Pool != nullptr && mImpl->Sampler != nullptr;
 #else
@@ -415,5 +415,5 @@ const std::string& TemporalAaPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

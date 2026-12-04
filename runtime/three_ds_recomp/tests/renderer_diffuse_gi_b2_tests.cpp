@@ -10,7 +10,7 @@
 // and texel enumeration; it shares with M2 only the declared inputs and the
 // specification's rules (q from the continuous line UV and the texel depth,
 // self-intersection tolerances). Lines starting with DGI_REPORT are quoted in
-// docs/TRIAEVUM_SCREEN_SPACE_GI.md, section "[B2] reintegration".
+// docs/SM3DL_SCREEN_SPACE_GI.md, section "[B2] reintegration".
 #include "fast/renderer/diffuse_gi_gather.h"
 #include "fast/renderer/diffuse_gi_reference.h"
 #include "fast/renderer/diffuse_gi_scene.h"

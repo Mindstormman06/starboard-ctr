@@ -1,10 +1,10 @@
 #pragma once
-#include "fast/oot3d/graphics_settings_window.h"
+#include "fast/sm3dl/graphics_settings_window.h"
 #include <filesystem>
 #include <memory>
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 // Debug menu tab "Video": resolution (dock and handheld) and frame rate,
-// saved to `config` (oot3d_video_settings.h) for the next start.
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+// saved to `config` (sm3dl_video_settings.h) for the next start.
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateVideoSettingsPanel(std::filesystem::path config);
 }

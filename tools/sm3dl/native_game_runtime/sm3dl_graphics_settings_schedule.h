@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Developer qualification input (--graphics-settings-schedule): at a run
 // frame, a partial "Graphics" block is merged onto the current settings and
@@ -15,7 +15,7 @@ namespace Oot3dNativeGame {
 // It lets deterministic runs switch effects on and off mid-run; the settings
 // runtime stays the only owner of the values.
 //
-// { "schema": "oot3d.graphics_settings_schedule.v1",
+// { "schema": "sm3dl.graphics_settings_schedule.v1",
 //   "steps": [ { "frame": 300,
 //                "graphics": { "Effects": { "GlobalIllumination": { "Mode": "Off" } } } } ] }
 struct GraphicsSettingsScheduleStep {
@@ -25,7 +25,7 @@ struct GraphicsSettingsScheduleStep {
 
 class GraphicsSettingsSchedule {
 public:
-  static constexpr const char *kSchema = "oot3d.graphics_settings_schedule.v1";
+  static constexpr const char *kSchema = "sm3dl.graphics_settings_schedule.v1";
 
   // An empty path disables the schedule. Throws on malformed documents:
   // unknown schema, missing or non-object "graphics", frames not strictly
@@ -53,4 +53,4 @@ private:
 [[nodiscard]] nlohmann::json
 MergeScheduledGraphics(nlohmann::json current, const nlohmann::json &patch);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

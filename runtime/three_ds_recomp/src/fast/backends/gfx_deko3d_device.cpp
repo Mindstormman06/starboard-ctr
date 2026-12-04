@@ -25,7 +25,7 @@
 namespace Fast::Deko3d {
 namespace {
 // logs/deko3d.txt: Log() only queues the line; a writer thread (service
-// priority, oot3d_switch_threads.cpp) does the fopen/write/fclose. Written on
+// priority, sm3dl_switch_threads.cpp) does the fopen/write/fclose. Written on
 // the render thread it cost 14-18 ms every 1800 frames (the PICA counters and
 // the frame line at 300, 1800, 3600...: 12 of the 56 spikes out of loading in
 // the p6q tour, all with dk_finish_ms 14-18).

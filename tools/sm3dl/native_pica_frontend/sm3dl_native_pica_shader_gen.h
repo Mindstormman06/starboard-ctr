@@ -1,35 +1,35 @@
 #pragma once
 
-#include "oot3d_native_pica_draw_state.h"
-#include "oot3d_native_pica_texture_interpolation.h"
+#include "sm3dl_native_pica_draw_state.h"
+#include "sm3dl_native_pica_texture_interpolation.h"
 #include "fast/renderer3ds/pica_affine_uniform_layout.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
-#include "oot3d/renderer/pica_shader_source_identity.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
+#include "sm3dl/renderer/pica_shader_source_identity.h"
 
 #include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-struct Oot3dPicaVertexUniformState {
-    Oot3dPicaVertexUniformState()
+struct Sm3dlPicaVertexUniformState {
+    Sm3dlPicaVertexUniformState()
         : BooleanMask(0), FlipViewport(-1), PaddingZero(0), Integers{}, Floats{} {}
-    explicit Oot3dPicaVertexUniformState(Oot3dPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaVertexUniformState(Sm3dlPicaUninitializedTag) noexcept {}
     uint32_t BooleanMask;
-    // Matches Fast::Oot3d::kPicaPackedVertexFlipViewportOffset when 0 or 1;
-    // -1 marks an unset/custom state so WithOot3dPicaVulkanDrawView packs it.
+    // Matches Fast::Sm3dl::kPicaPackedVertexFlipViewportOffset when 0 or 1;
+    // -1 marks an unset/custom state so WithSm3dlPicaVulkanDrawView packs it.
     int32_t FlipViewport;
     uint64_t PaddingZero;
     std::array<std::array<uint32_t, 4>, 4> Integers;
     std::array<std::array<float, 4>, 96> Floats;
 };
 
-struct Oot3dPicaTemporalVertexProgram {
-    Oot3d::Renderer::PicaVertexShaderHookLayout Hooks;
+struct Sm3dlPicaTemporalVertexProgram {
+    Sm3dl::Renderer::PicaVertexShaderHookLayout Hooks;
     Fast::Renderer3ds::PicaAffineUniformLayout AffineLayout;
-    Oot3dCmbTextureCoordinates CmbTextureCoordinates{};
+    Sm3dlCmbTextureCoordinates CmbTextureCoordinates{};
     std::string PreviousRegisterState;
     std::string PreviousMainBody;
     // The program multiplies a vector by the rows c86-c89 (DP4): on titles
@@ -52,34 +52,34 @@ struct Oot3dPicaTemporalVertexProgram {
     std::shared_ptr<const std::vector<uint32_t>> ProgramWords;
 };
 
-struct Oot3dPicaGeneratedVertexShader {
-    Oot3dPicaGeneratedVertexShader() = default;
-    explicit Oot3dPicaGeneratedVertexShader(Oot3dPicaUninitializedTag tag)
+struct Sm3dlPicaGeneratedVertexShader {
+    Sm3dlPicaGeneratedVertexShader() = default;
+    explicit Sm3dlPicaGeneratedVertexShader(Sm3dlPicaUninitializedTag tag)
         : Uniforms(tag) {}
     uint64_t StateKey = 0;
     std::string Source;
-    Oot3d::Renderer::PicaShaderSourceIdentity SourceIdentity;
-    std::shared_ptr<const Oot3dPicaTemporalVertexProgram>
+    Sm3dl::Renderer::PicaShaderSourceIdentity SourceIdentity;
+    std::shared_ptr<const Sm3dlPicaTemporalVertexProgram>
         TemporalProgram;
-    Oot3dPicaVertexUniformState Uniforms;
+    Sm3dlPicaVertexUniformState Uniforms;
 };
 
-uint64_t ComputeOot3dPicaVertexShaderStateKey(
-    const Oot3dPicaDrawPacket& packet);
+uint64_t ComputeSm3dlPicaVertexShaderStateKey(
+    const Sm3dlPicaDrawPacket& packet);
 
-void PopulateOot3dPicaVertexUniformState(
-    const Oot3dPicaDrawPacket& packet,
-    Oot3dPicaVertexUniformState& uniforms,
+void PopulateSm3dlPicaVertexUniformState(
+    const Sm3dlPicaDrawPacket& packet,
+    Sm3dlPicaVertexUniformState& uniforms,
     int32_t flipViewport = -1) noexcept;
 
-Oot3dPicaVertexUniformState BuildOot3dPicaVertexUniformState(
-    const Oot3dPicaDrawPacket& packet);
+Sm3dlPicaVertexUniformState BuildSm3dlPicaVertexUniformState(
+    const Sm3dlPicaDrawPacket& packet);
 
-bool GenerateOot3dPicaVertexShader(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
-    Oot3dPicaGeneratedVertexShader& shader,
+bool GenerateSm3dlPicaVertexShader(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
+    Sm3dlPicaGeneratedVertexShader& shader,
     std::string* error = nullptr,
     bool requireTranslatedProgram = false);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

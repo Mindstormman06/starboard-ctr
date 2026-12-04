@@ -1,4 +1,4 @@
-#include "fast/oot3d/directional_shadows.h"
+#include "fast/sm3dl/directional_shadows.h"
 
 #include <algorithm>
 #include <array>
@@ -6,7 +6,7 @@
 #include <cstring>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr float kEpsilon = 1.0e-5F;
@@ -232,4 +232,4 @@ std::string_view DirectionalShadowPlanStatusName(DirectionalShadowPlanStatus sta
     return "unknown";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

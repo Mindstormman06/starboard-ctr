@@ -1,4 +1,4 @@
-#include "oot3d_native_game_launch_profile.h"
+#include "sm3dl_native_game_launch_profile.h"
 
 #include <chrono>
 #include <filesystem>
@@ -30,21 +30,21 @@ int main() {
                            .time_since_epoch()
                            .count();
     const auto root = std::filesystem::temp_directory_path() /
-                      ("oot3d_launch_profile_" + std::to_string(nonce));
+                      ("sm3dl_launch_profile_" + std::to_string(nonce));
     try {
         std::filesystem::create_directories(root);
 
         const auto defaultPath =
-            Oot3dNativeGame::DefaultNativeGameLaunchProfilePath(
-                root / "oot3d_native_game.exe");
-        Expect(defaultPath == root / "oot3d_native_game.launch.json",
+            Sm3dlNativeGame::DefaultNativeGameLaunchProfilePath(
+                root / "sm3dl_native_game.exe");
+        Expect(defaultPath == root / "sm3dl_native_game.launch.json",
                "default profile path did not follow the executable");
 
         const auto profilePath = root / "custom.launch.json";
         WriteText(
             profilePath,
             R"json({
-  "format": "oot3d_native_game_launch_profile_v1",
+  "format": "sm3dl_native_game_launch_profile_v1",
   "variables": {
     "data_root": "${profile_dir}/data"
   },
@@ -52,11 +52,11 @@ int main() {
     "--resource-root",
     "${data_root}/resources",
     "--config",
-    "${executable_dir}/oot3d_native_game.json"
+    "${executable_dir}/sm3dl_native_game.json"
   ]
 })json");
         const auto arguments =
-            Oot3dNativeGame::LoadNativeGameLaunchProfile(profilePath);
+            Sm3dlNativeGame::LoadNativeGameLaunchProfile(profilePath);
         Expect(arguments.size() == 4U,
                "launch profile returned the wrong argument count");
         Expect(arguments[0] == "--resource-root",
@@ -65,19 +65,19 @@ int main() {
                    (root / "data/resources").generic_string(),
                "launch profile did not expand a declared variable");
         Expect(arguments[3] ==
-                   (root / "oot3d_native_game.json").generic_string(),
+                   (root / "sm3dl_native_game.json").generic_string(),
                "launch profile did not expand its directory");
 
         const auto recursivePath = root / "recursive.launch.json";
         WriteText(
             recursivePath,
             R"json({
-  "format": "oot3d_native_game_launch_profile_v1",
+  "format": "sm3dl_native_game_launch_profile_v1",
   "arguments": ["--launch-profile", "other.json"]
 })json");
         bool rejectedRecursiveProfile = false;
         try {
-            (void)Oot3dNativeGame::LoadNativeGameLaunchProfile(recursivePath);
+            (void)Sm3dlNativeGame::LoadNativeGameLaunchProfile(recursivePath);
         } catch (const std::runtime_error&) {
             rejectedRecursiveProfile = true;
         }
@@ -85,11 +85,11 @@ int main() {
                "recursive launch profile was not rejected");
 
         std::filesystem::remove_all(root);
-        std::cout << "oot3d native game launch profile tests passed\n";
+        std::cout << "sm3dl native game launch profile tests passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::filesystem::remove_all(root);
-        std::cerr << "oot3d native game launch profile tests failed: "
+        std::cerr << "sm3dl native game launch profile tests failed: "
                   << error.what() << '\n';
         return 1;
     }

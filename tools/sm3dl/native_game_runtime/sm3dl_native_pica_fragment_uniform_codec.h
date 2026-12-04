@@ -1,10 +1,10 @@
 #pragma once
-#include "../native_pica_frontend/oot3d_native_pica_fragment_shader_gen.h"
+#include "../native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.h"
 
-namespace Oot3dNativeGame::FragmentUniformCodec {
+namespace Sm3dlNativeGame::FragmentUniformCodec {
 template<class Writer>
 void WriteFragmentUniforms(Writer& writer,
-                           const Oot3dPicaFragmentUniformState& value) {
+                           const Sm3dlPicaFragmentUniformState& value) {
     for (const auto& vector : value.TevConstants) {
         for (const float component : vector) writer.Float(component);
     }
@@ -51,7 +51,7 @@ void WriteFragmentUniforms(Writer& writer,
 
 template<class Reader>
 bool ReadFragmentUniforms(Reader& reader,
-                          Oot3dPicaFragmentUniformState& value,
+                          Sm3dlPicaFragmentUniformState& value,
                           bool extended, bool fragmentLighting,
                           bool shadowUniforms, bool tevProgram, bool lightingProgram = false,
                           bool procTexProgram = false) {
@@ -69,7 +69,7 @@ bool ReadFragmentUniforms(Reader& reader,
     for (auto& component : value.FogColor) {
         if (!reader.Float(component)) return false;
     }
-    Oot3dPicaFragmentUniformState::FogLutArray fogLut{};
+    Sm3dlPicaFragmentUniformState::FogLutArray fogLut{};
     for (auto& pair : fogLut) {
         if (!reader.Float(pair[0]) || !reader.Float(pair[1])) return false;
     }
@@ -118,11 +118,11 @@ bool ReadFragmentUniforms(Reader& reader,
     if (procTexProgram) {
         for (auto& vector : value.ProcTexProgram.Registers)
             for (auto& word : vector) if (!reader.U32(word)) return false;
-        Oot3dPicaProcTexUniformState::LutTable lut{};
+        Sm3dlPicaProcTexUniformState::LutTable lut{};
         for (auto& vector : lut)
             for (auto& word : vector) if (!reader.U32(word)) return false;
         value.ProcTexProgram.Lut = lut;
     }
     return true;
 }
-} // namespace Oot3dNativeGame::FragmentUniformCodec
+} // namespace Sm3dlNativeGame::FragmentUniformCodec

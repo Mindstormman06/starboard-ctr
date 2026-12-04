@@ -1,9 +1,9 @@
-#include "fast/oot3d/presentation_settings_transaction.h"
+#include "fast/sm3dl/presentation_settings_transaction.h"
 
 #include <algorithm>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 PresentationSettingsValue GetPresentationSettings(
     const GraphicsSettings& settings) {
@@ -156,4 +156,4 @@ void PresentationSettingsTransaction::CompleteRollback() {
     mDeadlineMilliseconds = 0;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

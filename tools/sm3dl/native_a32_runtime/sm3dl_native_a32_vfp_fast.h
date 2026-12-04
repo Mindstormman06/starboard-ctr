@@ -2,7 +2,7 @@
 
 // Inline host-float fast paths for the scalar binary32 VFP operations that
 // dominate translated title code. Each returns exactly what the authoritative
-// software implementation in oot3d_native_a32_vfp_ops.h returns, value and
+// software implementation in sm3dl_native_a32_vfp_ops.h returns, value and
 // cumulative FPSCR flags, and calls it for every case outside the fast path.
 //
 // The fast path requires round-to-nearest and operands that are +/-0 or
@@ -20,24 +20,24 @@
 // Requires strict floating-point code generation (/fp:strict), which every
 // translated-title build uses; value-changing reassociation would break TwoSum.
 
-#include "oot3d_native_a32_vfp_ops.h"
+#include "sm3dl_native_a32_vfp_ops.h"
 
 #include <bit>
 #include <cstdint>
 
 // GCC leaves these small fast paths out of line in the large generated
 // functions unless forced; the software fallbacks stay out of line.
-#ifndef OOT3D_AOT_HOT
+#ifndef SM3DL_AOT_HOT
 #if defined(__GNUC__) && !defined(__clang__)
-#define OOT3D_AOT_HOT inline __attribute__((always_inline))
-#define OOT3D_AOT_COLD __attribute__((noinline, cold))
+#define SM3DL_AOT_HOT inline __attribute__((always_inline))
+#define SM3DL_AOT_COLD __attribute__((noinline, cold))
 #else
-#define OOT3D_AOT_HOT inline
-#define OOT3D_AOT_COLD
+#define SM3DL_AOT_HOT inline
+#define SM3DL_AOT_COLD
 #endif
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace VfpFastDetail {
 
@@ -68,9 +68,9 @@ inline constexpr std::uint32_t kIxc = 1U << 4U;
 
 // Round-to-nearest product with its IXC flag. False leaves the operation to
 // the software implementation.
-[[nodiscard]] OOT3D_AOT_HOT bool Multiply(
+[[nodiscard]] SM3DL_AOT_HOT bool Multiply(
     std::uint32_t left, std::uint32_t right,
-    oot3d::recomp::a32::VfpBinary32Result& result) noexcept {
+    sm3dl::recomp::a32::VfpBinary32Result& result) noexcept {
     if (!OperandEligible(left) || !OperandEligible(right)) {
         return false;
     }
@@ -89,9 +89,9 @@ inline constexpr std::uint32_t kIxc = 1U << 4U;
     return true;
 }
 
-[[nodiscard]] OOT3D_AOT_HOT bool Add(
+[[nodiscard]] SM3DL_AOT_HOT bool Add(
     std::uint32_t left, std::uint32_t right,
-    oot3d::recomp::a32::VfpBinary32Result& result) noexcept {
+    sm3dl::recomp::a32::VfpBinary32Result& result) noexcept {
     if (!OperandEligible(left) || !OperandEligible(right)) {
         return false;
     }
@@ -111,12 +111,12 @@ inline constexpr std::uint32_t kIxc = 1U << 4U;
 
 // Multiply-accumulate forms round the product, then the sum, and report the
 // union of both steps' flags.
-[[nodiscard]] OOT3D_AOT_HOT bool MultiplyThenAdd(
+[[nodiscard]] SM3DL_AOT_HOT bool MultiplyThenAdd(
     std::uint32_t accumulator, std::uint32_t left, std::uint32_t right,
     std::uint32_t negateAccumulator, std::uint32_t negateProduct,
-    oot3d::recomp::a32::VfpBinary32Result& result) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result product{};
-    oot3d::recomp::a32::VfpBinary32Result sum{};
+    sm3dl::recomp::a32::VfpBinary32Result& result) noexcept {
+    sm3dl::recomp::a32::VfpBinary32Result product{};
+    sm3dl::recomp::a32::VfpBinary32Result sum{};
     if (!Multiply(left, right, product) ||
         !Add(accumulator ^ negateAccumulator, product.value ^ negateProduct, sum)) {
         return false;
@@ -127,104 +127,104 @@ inline constexpr std::uint32_t kIxc = 1U << 4U;
 
 } // namespace VfpFastDetail
 
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpAdd(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpAdd(
     std::uint32_t left, std::uint32_t right, std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::Add(left, right, result)) [[likely]] {
         return result;
     }
-    return oot3d::recomp::a32::VfpBinary32Add(left, right, fpscr);
+    return sm3dl::recomp::a32::VfpBinary32Add(left, right, fpscr);
 }
 
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpSubtract(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpSubtract(
     std::uint32_t left, std::uint32_t right, std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::Add(left, right ^ 0x80000000U, result)) [[likely]] {
         return result;
     }
-    return oot3d::recomp::a32::VfpBinary32Subtract(left, right, fpscr);
+    return sm3dl::recomp::a32::VfpBinary32Subtract(left, right, fpscr);
 }
 
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpMultiply(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpMultiply(
     std::uint32_t left, std::uint32_t right, std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::Multiply(left, right, result)) [[likely]] {
         return result;
     }
-    return oot3d::recomp::a32::VfpBinary32Multiply(left, right, fpscr);
+    return sm3dl::recomp::a32::VfpBinary32Multiply(left, right, fpscr);
 }
 
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpNegativeMultiply(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpNegativeMultiply(
     std::uint32_t left, std::uint32_t right, std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::Multiply(left, right, result)) [[likely]] {
         return {result.value ^ 0x80000000U, result.exception_flags};
     }
-    return oot3d::recomp::a32::VfpBinary32NegativeMultiply(left, right, fpscr);
+    return sm3dl::recomp::a32::VfpBinary32NegativeMultiply(left, right, fpscr);
 }
 
 // VMLA: accumulator + product.
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpMultiplyAccumulate(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpMultiplyAccumulate(
     std::uint32_t accumulator, std::uint32_t left, std::uint32_t right,
     std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::MultiplyThenAdd(accumulator, left, right, 0U, 0U, result))
         [[likely]] {
         return result;
     }
-    return oot3d::recomp::a32::VfpBinary32MultiplyAccumulate(
+    return sm3dl::recomp::a32::VfpBinary32MultiplyAccumulate(
         accumulator, left, right, fpscr);
 }
 
 // VMLS: accumulator - product.
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpMultiplySubtract(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpMultiplySubtract(
     std::uint32_t accumulator, std::uint32_t left, std::uint32_t right,
     std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::MultiplyThenAdd(
             accumulator, left, right, 0U, 0x80000000U, result)) [[likely]] {
         return result;
     }
-    return oot3d::recomp::a32::VfpBinary32MultiplySubtract(
+    return sm3dl::recomp::a32::VfpBinary32MultiplySubtract(
         accumulator, left, right, fpscr);
 }
 
 // VNMLA: -accumulator - product.
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpNegativeMultiplyAccumulate(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpNegativeMultiplyAccumulate(
     std::uint32_t accumulator, std::uint32_t left, std::uint32_t right,
     std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::MultiplyThenAdd(
             accumulator, left, right, 0x80000000U, 0x80000000U, result)) [[likely]] {
         return result;
     }
-    return oot3d::recomp::a32::VfpBinary32NegativeMultiplyAccumulate(
+    return sm3dl::recomp::a32::VfpBinary32NegativeMultiplyAccumulate(
         accumulator, left, right, fpscr);
 }
 
 // VNMLS: -accumulator + product.
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpNegativeMultiplySubtract(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpNegativeMultiplySubtract(
     std::uint32_t accumulator, std::uint32_t left, std::uint32_t right,
     std::uint32_t fpscr) noexcept {
-    oot3d::recomp::a32::VfpBinary32Result result{};
+    sm3dl::recomp::a32::VfpBinary32Result result{};
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U &&
         VfpFastDetail::MultiplyThenAdd(
             accumulator, left, right, 0x80000000U, 0U, result)) [[likely]] {
         return result;
     }
-    return oot3d::recomp::a32::VfpBinary32NegativeMultiplySubtract(
+    return sm3dl::recomp::a32::VfpBinary32NegativeMultiplySubtract(
         accumulator, left, right, fpscr);
 }
 
 // VCVT.F32.S32: exact unless |value| needs more than 24 significant bits.
-OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpFromSigned(
+SM3DL_AOT_HOT sm3dl::recomp::a32::VfpBinary32Result Sm3dlVfpFromSigned(
     std::uint32_t value, std::uint32_t fpscr) noexcept {
     if ((fpscr & VfpFastDetail::kRoundingModeMask) == 0U) [[likely]] {
         const std::int32_t integer = static_cast<std::int32_t>(value);
@@ -233,7 +233,7 @@ OOT3D_AOT_HOT oot3d::recomp::a32::VfpBinary32Result Oot3dVfpFromSigned(
                 static_cast<double>(converted) == static_cast<double>(integer)
                     ? 0U : VfpFastDetail::kIxc};
     }
-    return oot3d::recomp::a32::VfpBinary32FromSigned(value, fpscr);
+    return sm3dl::recomp::a32::VfpBinary32FromSigned(value, fpscr);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

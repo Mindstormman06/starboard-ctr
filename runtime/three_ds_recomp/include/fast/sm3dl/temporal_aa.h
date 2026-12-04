@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 [[nodiscard]] float TemporalHistoryWeight(float configuredWeight,
                                           float disocclusion,
@@ -10,4 +10,4 @@ namespace Fast::Oot3d {
                                           bool historyValid);
 [[nodiscard]] std::string BuildTemporalAaComputeShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

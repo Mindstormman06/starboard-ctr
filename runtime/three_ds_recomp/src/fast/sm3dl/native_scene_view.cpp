@@ -1,8 +1,8 @@
-#include "fast/oot3d/native_scene_view.h"
+#include "fast/sm3dl/native_scene_view.h"
 
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] bool SamePerspectiveState(const PerspectiveViewState& left, const PerspectiveViewState& right) noexcept {
@@ -223,4 +223,4 @@ NativeSceneView::DescribeDraw(size_t drawIndex) const noexcept {
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

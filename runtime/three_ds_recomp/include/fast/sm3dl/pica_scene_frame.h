@@ -1,8 +1,8 @@
 #pragma once
 
-#include "fast/oot3d/native_frame_composer.h"
-#include "fast/oot3d/pica_nri_vertex_input.h"
-#include "fast/oot3d/pica_scene_semantics.h"
+#include "fast/sm3dl/native_frame_composer.h"
+#include "fast/sm3dl/pica_nri_vertex_input.h"
+#include "fast/sm3dl/pica_scene_semantics.h"
 #include "fast/renderer3ds/pica_resolved_draw_stream.h"
 #include "fast/renderer3ds/pica_shader_source_identity.h"
 
@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using ::Fast::Renderer3ds::PicaSceneBufferResource;
 using ::Fast::Renderer3ds::PicaSceneCullMode;
@@ -216,4 +216,4 @@ class PicaSceneFrame final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

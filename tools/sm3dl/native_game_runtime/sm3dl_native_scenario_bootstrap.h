@@ -8,7 +8,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32Process;
 
@@ -161,4 +161,4 @@ private:
   bool mReachedTarget = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

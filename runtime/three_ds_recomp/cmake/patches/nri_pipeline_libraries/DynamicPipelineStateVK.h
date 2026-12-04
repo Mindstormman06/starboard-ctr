@@ -1,9 +1,9 @@
-// TriAevum: pipeline-owned native values for Vulkan dynamic raster/depth state.
+// Sm3dl: pipeline-owned native values for Vulkan dynamic raster/depth state.
 #pragma once
 #include <vulkan/vulkan.h>
 #include <array>
 
-namespace triaevum_nri {
+namespace sm3dl_nri {
 struct DynamicPipelineState {
     bool Enabled = false;
     VkCullModeFlags Cull = 0;
@@ -32,19 +32,19 @@ struct DynamicPipelineState {
     bool Capture(VkDevice device, PFN_vkGetDeviceProcAddr get,
                  const VkPipelineRasterizationStateCreateInfo& raster,
                  const VkPipelineDepthStencilStateCreateInfo& depth) {
-#define TRIAEVUM_LOAD(field, type, name) field = reinterpret_cast<type>(get(device, name))
-        TRIAEVUM_LOAD(CullMode, PFN_vkCmdSetCullModeEXT, "vkCmdSetCullModeEXT");
-        TRIAEVUM_LOAD(FrontFace, PFN_vkCmdSetFrontFaceEXT, "vkCmdSetFrontFaceEXT");
-        TRIAEVUM_LOAD(DepthTest, PFN_vkCmdSetDepthTestEnableEXT, "vkCmdSetDepthTestEnableEXT");
-        TRIAEVUM_LOAD(DepthWrite, PFN_vkCmdSetDepthWriteEnableEXT, "vkCmdSetDepthWriteEnableEXT");
-        TRIAEVUM_LOAD(DepthCompare, PFN_vkCmdSetDepthCompareOpEXT, "vkCmdSetDepthCompareOpEXT");
-        TRIAEVUM_LOAD(DepthBoundsTest, PFN_vkCmdSetDepthBoundsTestEnableEXT, "vkCmdSetDepthBoundsTestEnableEXT");
-        TRIAEVUM_LOAD(StencilTest, PFN_vkCmdSetStencilTestEnableEXT, "vkCmdSetStencilTestEnableEXT");
-        TRIAEVUM_LOAD(StencilOp, PFN_vkCmdSetStencilOpEXT, "vkCmdSetStencilOpEXT");
-        TRIAEVUM_LOAD(StencilCompareMask, PFN_vkCmdSetStencilCompareMask, "vkCmdSetStencilCompareMask");
-        TRIAEVUM_LOAD(StencilWriteMask, PFN_vkCmdSetStencilWriteMask, "vkCmdSetStencilWriteMask");
-        TRIAEVUM_LOAD(StencilReference, PFN_vkCmdSetStencilReference, "vkCmdSetStencilReference");
-#undef TRIAEVUM_LOAD
+#define SM3DL_LOAD(field, type, name) field = reinterpret_cast<type>(get(device, name))
+        SM3DL_LOAD(CullMode, PFN_vkCmdSetCullModeEXT, "vkCmdSetCullModeEXT");
+        SM3DL_LOAD(FrontFace, PFN_vkCmdSetFrontFaceEXT, "vkCmdSetFrontFaceEXT");
+        SM3DL_LOAD(DepthTest, PFN_vkCmdSetDepthTestEnableEXT, "vkCmdSetDepthTestEnableEXT");
+        SM3DL_LOAD(DepthWrite, PFN_vkCmdSetDepthWriteEnableEXT, "vkCmdSetDepthWriteEnableEXT");
+        SM3DL_LOAD(DepthCompare, PFN_vkCmdSetDepthCompareOpEXT, "vkCmdSetDepthCompareOpEXT");
+        SM3DL_LOAD(DepthBoundsTest, PFN_vkCmdSetDepthBoundsTestEnableEXT, "vkCmdSetDepthBoundsTestEnableEXT");
+        SM3DL_LOAD(StencilTest, PFN_vkCmdSetStencilTestEnableEXT, "vkCmdSetStencilTestEnableEXT");
+        SM3DL_LOAD(StencilOp, PFN_vkCmdSetStencilOpEXT, "vkCmdSetStencilOpEXT");
+        SM3DL_LOAD(StencilCompareMask, PFN_vkCmdSetStencilCompareMask, "vkCmdSetStencilCompareMask");
+        SM3DL_LOAD(StencilWriteMask, PFN_vkCmdSetStencilWriteMask, "vkCmdSetStencilWriteMask");
+        SM3DL_LOAD(StencilReference, PFN_vkCmdSetStencilReference, "vkCmdSetStencilReference");
+#undef SM3DL_LOAD
         Enabled = CullMode && FrontFace && DepthTest && DepthWrite && DepthCompare &&
             DepthBoundsTest && StencilTest && StencilOp && StencilCompareMask && StencilWriteMask && StencilReference;
         Cull = raster.cullMode; Front = raster.frontFace; Depth = depth; Depth.pNext = nullptr;
@@ -67,4 +67,4 @@ struct DynamicPipelineState {
         face(VK_STENCIL_FACE_BACK_BIT, Depth.back);
     }
 };
-} // namespace triaevum_nri
+} // namespace sm3dl_nri

@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI, milestone M3: stratum reconstruction, temporal
-// accumulation and the edge-aware a-trous filter (docs/TRIAEVUM_SCREEN_SPACE_GI.md,
+// accumulation and the edge-aware a-trous filter (docs/SM3DL_SCREEN_SPACE_GI.md,
 // "M3"; specification sections 7, 8, 9 and 11, tests T11-T16).
 //
 // Title-neutral and Vulkan-free. Precision::Double is the reference;

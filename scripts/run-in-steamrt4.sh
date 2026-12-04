@@ -28,8 +28,8 @@ for link in bin sbin lib lib32 lib64 libx32; do
   test -L "$sdk/$link"
   bindings+=(--symlink "$(readlink "$sdk/$link")" "/$link")
 done
-if [[ -n "${TRIAEVUM_TRANSLATED_TITLE_DIR:-}" ]]; then
-  title="$(realpath "$TRIAEVUM_TRANSLATED_TITLE_DIR")"
+if [[ -n "${SM3DL_TRANSLATED_TITLE_DIR:-}" ]]; then
+  title="$(realpath "$SM3DL_TRANSLATED_TITLE_DIR")"
   test -f "$title/TITLE_SOURCE_MANIFEST.json"
   bindings+=(--ro-bind "$title" /home/title-source)
 fi

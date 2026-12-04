@@ -1,6 +1,6 @@
 #include "ctr_single_screen.h"
 
-#include "oot3d_native_pica_draw_state.h"
+#include "sm3dl_native_pica_draw_state.h"
 #include "pica_vertex_program_cpu.h"
 #include "fast/backends/pica_ab_cycle.h"
 
@@ -14,7 +14,7 @@
 #include <cstring>
 #include <new>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint16_t kViewportWidthRegister = 0x41U;
@@ -39,10 +39,10 @@ constexpr uint32_t kFarSampleStride = 6U;
 // memory fills to hang the prediction on.
 constexpr uint32_t kMissedLowerPassesBeforeReset = 3U;
 constexpr uint32_t kUpperFramesBeforeReset = 3U;
-// Frames between two debug reports (TRIAEVUM_SINGLE_SCREEN_DEBUG_INTERVAL on
+// Frames between two debug reports (SM3DL_SINGLE_SCREEN_DEBUG_INTERVAL on
 // the desktop).
 const uint64_t kDebugReportInterval = [] {
-    const char* value = std::getenv("TRIAEVUM_SINGLE_SCREEN_DEBUG_INTERVAL");
+    const char* value = std::getenv("SM3DL_SINGLE_SCREEN_DEBUG_INTERVAL");
     const long interval = value != nullptr ? std::atol(value) : 0L;
     return interval > 1L ? static_cast<uint64_t>(interval) : uint64_t{120};
 }();
@@ -60,7 +60,7 @@ inline float Float24(uint32_t raw) noexcept {
 uint32_t TransferHeight(uint32_t size) noexcept { return size >> 16U; }
 
 template <typename T>
-bool ReadValue(const Oot3dPicaPhysicalMemoryView& memory, uint32_t address, T& value) {
+bool ReadValue(const Sm3dlPicaPhysicalMemoryView& memory, uint32_t address, T& value) {
     const auto view = memory.View(address, sizeof(T));
     if (!view.has_value() || view->size() != sizeof(T)) return false;
     std::memcpy(&value, view->data(), sizeof(T));
@@ -70,7 +70,7 @@ bool ReadValue(const Oot3dPicaPhysicalMemoryView& memory, uint32_t address, T& v
 // One vertex's 16 shader input registers, from the loaders and the fixed
 // attributes, exactly as the PICA assembles them.
 bool FetchVertex(const std::array<std::array<float, 4>, 16>& defaultAttributes,
-                 const Oot3dPicaDecodedDrawState& state, const Oot3dPicaPhysicalMemoryView& memory, uint32_t vertex,
+                 const Sm3dlPicaDecodedDrawState& state, const Sm3dlPicaPhysicalMemoryView& memory, uint32_t vertex,
                  std::array<std::array<float, 4>, 16>& inputs) {
     const auto& input = state.VertexInput;
     std::array<std::array<float, 4>, 16> attributes{};
@@ -95,8 +95,8 @@ bool FetchVertex(const std::array<std::array<float, 4>, 16>& defaultAttributes,
                 continue;
             }
             const auto& attribute = input.Attributes[id];
-            const uint32_t elementSize = attribute.Format == Oot3dPicaVertexFormat::Float ? 4U
-                : attribute.Format == Oot3dPicaVertexFormat::SignedShort ? 2U : 1U;
+            const uint32_t elementSize = attribute.Format == Sm3dlPicaVertexFormat::Float ? 4U
+                : attribute.Format == Sm3dlPicaVertexFormat::SignedShort ? 2U : 1U;
             offset = (offset + elementSize - 1U) & ~(elementSize - 1U);
             const uint32_t elementCount = std::min<uint32_t>(attribute.ComponentCount, 4U);
             const bool insideLoader =
@@ -109,16 +109,16 @@ bool FetchVertex(const std::array<std::array<float, 4>, 16>& defaultAttributes,
                 if (insideLoader) {
                     const uint8_t* ptr = loaderBytes + offset + element * elementSize;
                     switch (attribute.Format) {
-                    case Oot3dPicaVertexFormat::Float:
+                    case Sm3dlPicaVertexFormat::Float:
                         std::memcpy(&value, ptr, sizeof(float));
                         break;
-                    case Oot3dPicaVertexFormat::SignedShort: {
+                    case Sm3dlPicaVertexFormat::SignedShort: {
                         int16_t raw = 0;
                         std::memcpy(&raw, ptr, sizeof(int16_t));
                         value = raw;
                         break;
                     }
-                    case Oot3dPicaVertexFormat::UnsignedByte:
+                    case Sm3dlPicaVertexFormat::UnsignedByte:
                         value = ptr[0];
                         break;
                     default:
@@ -128,10 +128,10 @@ bool FetchVertex(const std::array<std::array<float, 4>, 16>& defaultAttributes,
                 } else {
                     const uint32_t at = address + element * elementSize;
                     switch (attribute.Format) {
-                    case Oot3dPicaVertexFormat::Float: if (!ReadValue(memory, at, value)) return false; break;
-                    case Oot3dPicaVertexFormat::SignedShort: {
+                    case Sm3dlPicaVertexFormat::Float: if (!ReadValue(memory, at, value)) return false; break;
+                    case Sm3dlPicaVertexFormat::SignedShort: {
                         int16_t raw = 0; if (!ReadValue(memory, at, raw)) return false; value = raw; break; }
-                    case Oot3dPicaVertexFormat::UnsignedByte: {
+                    case Sm3dlPicaVertexFormat::UnsignedByte: {
                         uint8_t raw = 0; if (!ReadValue(memory, at, raw)) return false; value = raw; break; }
                     default: {
                         int8_t raw = 0; if (!ReadValue(memory, at, raw)) return false; value = raw; break; }
@@ -151,7 +151,7 @@ bool FetchVertex(const std::array<std::array<float, 4>, 16>& defaultAttributes,
 
 // Per-draw vertex fetcher: parses the active loaders and attribute map once
 // and optionally maps the index buffer and each loader's contiguous vertex
-// span in a single Oot3dPicaPhysicalMemoryView::View call instead of calling
+// span in a single Sm3dlPicaPhysicalMemoryView::View call instead of calling
 // View/FindRegion on every index and vertex. Any unusual layout or unmapped
 // span falls back to FetchVertex / ReadValue with identical results.
 struct DrawVertexFetcher {
@@ -165,7 +165,7 @@ struct DrawVertexFetcher {
         uint8_t InputReg;
         uint8_t ActiveSlot;
         uint8_t ElementCount;
-        Oot3dPicaVertexFormat Format;
+        Sm3dlPicaVertexFormat Format;
         uint16_t ByteOffset;
     };
 
@@ -188,7 +188,7 @@ struct DrawVertexFetcher {
     bool IndexBatchReady = false;
 
     void Init(const std::array<std::array<float, 4>, 16>& defaultAttributes,
-              const Oot3dPicaDecodedDrawState& state,
+              const Sm3dlPicaDecodedDrawState& state,
               bool needFullBase = true) noexcept {
         const auto& input = state.VertexInput;
         const size_t attrLimit = std::min<size_t>(input.AttributeCount, 16U);
@@ -248,8 +248,8 @@ struct DrawVertexFetcher {
                 }
                 const auto& attribute = input.Attributes[id];
                 const uint32_t elementSize =
-                    attribute.Format == Oot3dPicaVertexFormat::Float ? 4U
-                    : attribute.Format == Oot3dPicaVertexFormat::SignedShort ? 2U : 1U;
+                    attribute.Format == Sm3dlPicaVertexFormat::Float ? 4U
+                    : attribute.Format == Sm3dlPicaVertexFormat::SignedShort ? 2U : 1U;
                 offset = (offset + elementSize - 1U) & ~(elementSize - 1U);
                 const uint32_t elementCount = std::min<uint32_t>(attribute.ComponentCount, 4U);
                 if (offset > loader.ByteStride ||
@@ -279,8 +279,8 @@ struct DrawVertexFetcher {
         FastLayout = true;
     }
 
-    void PrepareBatch(const Oot3dPicaDecodedDrawState& state,
-                      const Oot3dPicaPhysicalMemoryView& memory,
+    void PrepareBatch(const Sm3dlPicaDecodedDrawState& state,
+                      const Sm3dlPicaPhysicalMemoryView& memory,
                       uint32_t vertexCount) noexcept {
         BatchReady = false;
         IndexBatchReady = false;
@@ -340,8 +340,8 @@ struct DrawVertexFetcher {
         BatchReady = true;
     }
 
-    bool VertexIndex(const Oot3dPicaDecodedDrawState& state,
-                     const Oot3dPicaPhysicalMemoryView& memory,
+    bool VertexIndex(const Sm3dlPicaDecodedDrawState& state,
+                     const Sm3dlPicaPhysicalMemoryView& memory,
                      uint32_t index, uint32_t& vertexOut) const noexcept {
         const auto& input = state.VertexInput;
         if (!input.Indexed) {
@@ -373,7 +373,7 @@ struct DrawVertexFetcher {
     static inline void DecodeField(const uint8_t* ptr, const Field& field,
                                    std::array<float, 4>& dst) noexcept {
         switch (field.Format) {
-        case Oot3dPicaVertexFormat::Float:
+        case Sm3dlPicaVertexFormat::Float:
             switch (field.ElementCount) {
             case 4U:
                 std::memcpy(&dst[0], ptr, 16U);
@@ -392,14 +392,14 @@ struct DrawVertexFetcher {
                 break;
             }
             break;
-        case Oot3dPicaVertexFormat::SignedShort:
+        case Sm3dlPicaVertexFormat::SignedShort:
             for (uint32_t e = 0; e < field.ElementCount; ++e) {
                 int16_t raw = 0;
                 std::memcpy(&raw, ptr + static_cast<size_t>(e) * 2U, 2U);
                 dst[e] = static_cast<float>(raw);
             }
             break;
-        case Oot3dPicaVertexFormat::UnsignedByte:
+        case Sm3dlPicaVertexFormat::UnsignedByte:
             for (uint32_t e = 0; e < field.ElementCount; ++e) {
                 dst[e] = static_cast<float>(ptr[e]);
             }
@@ -413,8 +413,8 @@ struct DrawVertexFetcher {
     }
 
     bool FetchActive(const std::array<std::array<float, 4>, 16>& defaultAttributes,
-                     const Oot3dPicaDecodedDrawState& state,
-                     const Oot3dPicaPhysicalMemoryView& memory,
+                     const Sm3dlPicaDecodedDrawState& state,
+                     const Sm3dlPicaPhysicalMemoryView& memory,
                      uint32_t vertex,
                      std::array<float, 4>* outActive) const noexcept {
         if (BatchReady && vertex >= BatchMinVertex && vertex <= BatchMaxVertex) {
@@ -464,8 +464,8 @@ struct DrawVertexFetcher {
     }
 
     bool Fetch(const std::array<std::array<float, 4>, 16>& defaultAttributes,
-               const Oot3dPicaDecodedDrawState& state,
-               const Oot3dPicaPhysicalMemoryView& memory,
+               const Sm3dlPicaDecodedDrawState& state,
+               const Sm3dlPicaPhysicalMemoryView& memory,
                uint32_t vertex,
                std::array<std::array<float, 4>, 16>& inputs) const noexcept {
         if (FullBaseReady && BatchReady && vertex >= BatchMinVertex && vertex <= BatchMaxVertex) {
@@ -531,7 +531,7 @@ struct PositionOutput {
 };
 
 PositionOutput FindPositionOutput(const std::array<uint32_t, 0x300>& registers,
-                                  const Oot3dPicaDecodedDrawState& state) {
+                                  const Sm3dlPicaDecodedDrawState& state) {
     PositionOutput result;
     unsigned mapIndex = 0;
     for (unsigned reg = 0; reg < 16U; ++reg) {
@@ -647,7 +647,7 @@ ProjectionRowsFound FindProjectionRows(std::span<const uint32_t> program, std::s
 } // namespace
 
 namespace {
-// config/fade_capture (Switch) or TRIAEVUM_FADE_CAPTURE (desktop): lower-
+// config/fade_capture (Switch) or SM3DL_FADE_CAPTURE (desktop): lower-
 // screen fades that draw a copy of the frame show it over the upper picture
 // (ctr_single_screen_layout.h, SetCtrSingleScreenFadeCapture), and raw copies
 // of the composed target are withheld until the lower pass has drawn. On
@@ -665,15 +665,15 @@ bool FadeCaptureConfigured() {
         }
         return true;
 #else
-        const char* value = std::getenv("TRIAEVUM_FADE_CAPTURE");
+        const char* value = std::getenv("SM3DL_FADE_CAPTURE");
         return value == nullptr || value[0] != '0';
 #endif
     }();
     return configured;
 }
 
-// config/interp_flat (Switch) or TRIAEVUM_INTERP_FLAT (desktop), read here
-// and by the in-between sampler (oot3d_native_pica_visual_frame.cpp). On
+// config/interp_flat (Switch) or SM3DL_INTERP_FLAT (desktop), read here
+// and by the in-between sampler (sm3dl_native_pica_visual_frame.cpp). On
 // unless it starts with '0' (default since 2026-11-29 night).
 bool FlatRowsConfigured() {
     static const bool configured = [] {
@@ -685,7 +685,7 @@ bool FlatRowsConfigured() {
         }
         return true;
 #else
-        const char* value = std::getenv("TRIAEVUM_INTERP_FLAT");
+        const char* value = std::getenv("SM3DL_INTERP_FLAT");
         return value == nullptr || value[0] != '0';
 #endif
     }();
@@ -695,7 +695,7 @@ bool FlatRowsConfigured() {
 
 namespace {
 // config/title_parallax (Switch: the amplitude as a number, an empty file 1,
-// 0 off; no file: 1) or TRIAEVUM_TITLE_PARALLAX (desktop, the amplitude;
+// 0 off; no file: 1) or SM3DL_TITLE_PARALLAX (desktop, the amplitude;
 // unset: off, so the picture gates keep the title as it was).
 float TitleParallaxConfigured() {
 #if defined(__SWITCH__)
@@ -708,19 +708,19 @@ float TitleParallaxConfigured() {
     }
     return 1.0F;
 #else
-    const char* value = std::getenv("TRIAEVUM_TITLE_PARALLAX");
+    const char* value = std::getenv("SM3DL_TITLE_PARALLAX");
     return value != nullptr ? std::clamp(std::strtof(value, nullptr), 0.0F, 3.0F) : 0.0F;
 #endif
 }
 
 // A 3D draw: c86-c89 hold a perspective projection (its w row has x, y or z).
-bool HasPerspectiveCamera(const Oot3dPicaShaderState& shader) {
+bool HasPerspectiveCamera(const Sm3dlPicaShaderState& shader) {
     const auto& row = shader.FloatUniforms[89];
     return row[0] != 0.0F || row[1] != 0.0F || row[2] != 0.0F;
 }
 } // namespace
 
-void CtrSingleScreenComposer::CaptureStereoCamera(const Oot3dPicaShaderState& shader,
+void CtrSingleScreenComposer::CaptureStereoCamera(const Sm3dlPicaShaderState& shader,
                                                   const std::array<uint32_t, 0x300>& registers) {
     if (!TitleParallaxActive() || ClassifyPass(registers) != DrawPass::Upper || !HasPerspectiveCamera(shader)) return;
     auto& target = RightEyePassActive() ? mRightCamera : mLeftCamera;
@@ -730,8 +730,8 @@ void CtrSingleScreenComposer::CaptureStereoCamera(const Oot3dPicaShaderState& sh
     target = rows;
 }
 
-CtrSingleScreenComposer::CtrSingleScreenComposer(Oot3dNativePicaSubmissionQueue& queue,
-                                                 const Oot3dPicaPhysicalMemoryView& memory)
+CtrSingleScreenComposer::CtrSingleScreenComposer(Sm3dlNativePicaSubmissionQueue& queue,
+                                                 const Sm3dlPicaPhysicalMemoryView& memory)
     : mQueue(queue), mMemory(memory) {
     mFlatRows = FlatRowsConfigured();
     mTitleParallax = TitleParallaxConfigured();
@@ -760,12 +760,12 @@ bool CtrSingleScreenComposer::RightEyePassActive() const noexcept {
     return mDropRightEye && mUpperTransfersPerFrame == 2U && mUpperTransfers == 1U;
 }
 
-bool CtrSingleScreenComposer::SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite& write,
+bool CtrSingleScreenComposer::SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite& write,
                                                           std::string* error) {
     return mQueue.SubmitHardwareRegisterWrite(write, error);
 }
 
-bool CtrSingleScreenComposer::SubmitInterruptAfterGpuWork(Oot3dPicaInterruptId interrupt,
+bool CtrSingleScreenComposer::SubmitInterruptAfterGpuWork(Sm3dlPicaInterruptId interrupt,
                                                           std::string* error) {
     return mQueue.SubmitInterruptAfterGpuWork(interrupt, error);
 }
@@ -903,10 +903,10 @@ CtrSingleScreenComposer::DrawAction CtrSingleScreenComposer::ReceiveDraw(
     if (pass == DrawPass::Lower && composedTarget) return DrawAction::Compose;
     if (pass == DrawPass::Upper && composedTarget && mComposingLowerPass) {
 #if !defined(__SWITCH__)
-        // Desktop picture gates: TRIAEVUM_UPPER_SIZED_LOWER=forward draws such
+        // Desktop picture gates: SM3DL_UPPER_SIZED_LOWER=forward draws such
         // a draw where the game put it (the behaviour before 2026-11-29).
         static const bool forward = [] {
-            const char* value = std::getenv("TRIAEVUM_UPPER_SIZED_LOWER");
+            const char* value = std::getenv("SM3DL_UPPER_SIZED_LOWER");
             return value != nullptr && std::string_view(value) == "forward";
         }();
         if (forward) return DrawAction::Forward;
@@ -918,11 +918,11 @@ CtrSingleScreenComposer::DrawAction CtrSingleScreenComposer::ReceiveDraw(
 
 #if !defined(__SWITCH__)
 namespace {
-// Desktop diagnostics: TRIAEVUM_STEREO_DEBUG=1 prints the camera rows
+// Desktop diagnostics: SM3DL_STEREO_DEBUG=1 prints the camera rows
 // (c86-c92) of the first 3D draw of each upper pass, left eye and dropped
 // right eye, for 40 frames.
-void DebugStereoRows(const Oot3dPicaShaderState& shader, bool rightEye) {
-    static const bool on = std::getenv("TRIAEVUM_STEREO_DEBUG") != nullptr;
+void DebugStereoRows(const Sm3dlPicaShaderState& shader, bool rightEye) {
+    static const bool on = std::getenv("SM3DL_STEREO_DEBUG") != nullptr;
     static int printed = 0;
     static bool leftDone = false;
     static bool rightDone = false;
@@ -933,7 +933,7 @@ void DebugStereoRows(const Oot3dPicaShaderState& shader, bool rightEye) {
     const auto& f = shader.FloatUniforms;
     if (f[89][0] == 0.0F && f[89][1] == 0.0F && f[89][2] == 0.0F) return;
     done = true;
-    std::fprintf(stderr, "TRIAEVUM_STEREO %s c86=(%.3f %.3f %.3f %.3f) c87=(%.3f %.3f %.3f %.3f) c90=(%.3f %.3f %.3f %.3f) c91w=%.3f c92w=%.3f\n",
+    std::fprintf(stderr, "SM3DL_STEREO %s c86=(%.3f %.3f %.3f %.3f) c87=(%.3f %.3f %.3f %.3f) c90=(%.3f %.3f %.3f %.3f) c91w=%.3f c92w=%.3f\n",
                  rightEye ? "right" : "left", f[86][0], f[86][1], f[86][2], f[86][3], f[87][0], f[87][1], f[87][2],
                  f[87][3], f[90][0], f[90][1], f[90][2], f[90][3], f[91][3], f[92][3]);
     ++printed;
@@ -962,31 +962,31 @@ bool CtrSingleScreenComposer::EnsureScratchDecoded(const DrawView& draw) {
             const uint64_t p21 = pageId(21U);
             uint8_t dirtyGroups = 0U;
             if (!mScratchDecodedCacheValid) {
-                dirtyGroups = Oot3dPicaDrawStateDirtyGroup::kAll;
+                dirtyGroups = Sm3dlPicaDrawStateDirtyGroup::kAll;
             } else {
                 const auto& prev = mScratchDecodedPageIds;
                 if (((p2 ^ prev[0]) | (p3 ^ prev[1])) != 0U) {
                     dirtyGroups |=
-                        Oot3dPicaDrawStateDirtyGroup::kViewportScissor;
+                        Sm3dlPicaDrawStateDirtyGroup::kViewportScissor;
                 }
                 if (p4 != prev[2]) {
-                    dirtyGroups |= Oot3dPicaDrawStateDirtyGroup::kTextures;
+                    dirtyGroups |= Sm3dlPicaDrawStateDirtyGroup::kTextures;
                 }
                 if (p8 != prev[3]) {
                     dirtyGroups |=
-                        Oot3dPicaDrawStateDirtyGroup::kFramebufferOutput;
+                        Sm3dlPicaDrawStateDirtyGroup::kFramebufferOutput;
                 }
                 if (p16 != prev[4]) {
-                    dirtyGroups |= Oot3dPicaDrawStateDirtyGroup::kVertexInput;
+                    dirtyGroups |= Sm3dlPicaDrawStateDirtyGroup::kVertexInput;
                 } else if (p17 != prev[5]) {
-                    dirtyGroups |= Oot3dPicaDrawStateDirtyGroup::kVertexPage17;
+                    dirtyGroups |= Sm3dlPicaDrawStateDirtyGroup::kVertexPage17;
                 }
                 if (p18 != prev[6]) {
-                    dirtyGroups |= Oot3dPicaDrawStateDirtyGroup::kTopology;
+                    dirtyGroups |= Sm3dlPicaDrawStateDirtyGroup::kTopology;
                 }
                 if (p21 != prev[7]) {
                     dirtyGroups |=
-                        Oot3dPicaDrawStateDirtyGroup::kShaderInterface;
+                        Sm3dlPicaDrawStateDirtyGroup::kShaderInterface;
                 }
             }
             if (dirtyGroups == 0U) {
@@ -994,7 +994,7 @@ bool CtrSingleScreenComposer::EnsureScratchDecoded(const DrawView& draw) {
                 mScratchDecodedValid = true;
                 return true;
             }
-            if (!DecodeOot3dPicaDrawStatePartial(draw.Registers, draw.Indexed,
+            if (!DecodeSm3dlPicaDrawStatePartial(draw.Registers, draw.Indexed,
                                                  dirtyGroups,
                                                  mScratchDecodedState,
                                                  nullptr)) {
@@ -1010,11 +1010,11 @@ bool CtrSingleScreenComposer::EnsureScratchDecoded(const DrawView& draw) {
     }
     mScratchDecodedCacheValid = false;
     mScratchDecodedValid =
-        DecodeOot3dPicaDrawState(draw.Registers, draw.Indexed, mScratchDecodedState, nullptr);
+        DecodeSm3dlPicaDrawState(draw.Registers, draw.Indexed, mScratchDecodedState, nullptr);
     return mScratchDecodedValid;
 }
 
-bool CtrSingleScreenComposer::SubmitDrawPacket(const Oot3dPicaDrawPacket& packet, std::string* error) {
+bool CtrSingleScreenComposer::SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet, std::string* error) {
     mScratchDecodedValid = false;
     mMeasureGatheredValid = false;
     packet.Registers.CopyTo(mScratchRegisters);
@@ -1053,7 +1053,7 @@ bool CtrSingleScreenComposer::SubmitDrawPacket(const Oot3dPicaDrawPacket& packet
     }
 }
 
-bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& source,
+bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& source,
                                                      std::string* error) {
     mScratchDecodedValid = false;
     mMeasureGatheredValid = false;
@@ -1102,7 +1102,7 @@ bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Oot3dPicaDrawPacketSo
     }
 }
 
-// config/far_sampling (desktop TRIAEVUM_FAR_SAMPLING): on unless it starts
+// config/far_sampling (desktop SM3DL_FAR_SAMPLING): on unless it starts
 // with 0. See NdcBounds::FarOutside.
 static bool FarSamplingEnabled() {
     static const bool enabled = [] {
@@ -1114,21 +1114,21 @@ static bool FarSamplingEnabled() {
         }
         return true;
 #else
-        const char* value = std::getenv("TRIAEVUM_FAR_SAMPLING");
+        const char* value = std::getenv("SM3DL_FAR_SAMPLING");
         return value == nullptr || value[0] != '0';
 #endif
     }();
     return enabled;
 }
 
-// Desktop TRIAEVUM_MEASURE_CORNER_MEMO=1: corner-only measurements go through
+// Desktop SM3DL_MEASURE_CORNER_MEMO=1: corner-only measurements go through
 // the memo as before 2026-12-02 (for comparisons).
 static bool MeasureCornerMemoEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
         return false;
 #else
-        const char* value = std::getenv("TRIAEVUM_MEASURE_CORNER_MEMO");
+        const char* value = std::getenv("SM3DL_MEASURE_CORNER_MEMO");
         return value != nullptr && value[0] == '1';
 #endif
     }();
@@ -1139,7 +1139,7 @@ static bool MeasureCornerMemoEnabled() {
 // program, uniforms and vertices frame after frame, and evaluating its vertex
 // program on the CPU costs far more than comparing those inputs.
 CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
-    const DrawView& draw, const Oot3dPicaDecodedDrawState& state, bool cornersOnly) const {
+    const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, bool cornersOnly) const {
     mMeasureGatheredValid = false;
     constexpr uint32_t kMaximumMemoVertices = 64U;
     const auto& input = state.VertexInput;
@@ -1260,7 +1260,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     // from samples and not kept in the memo (the samples do not read every
     // uniform row the other vertices would). Restricted to TriangleList: strip
     // and fan topologies can put visible triangles between sampled vertices.
-    if (!cornersOnly && state.Topology == Oot3dPicaPrimitiveTopology::TriangleList &&
+    if (!cornersOnly && state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList &&
         input.VertexCount > kFarSampleStride * 2U) {
         const NdcBounds far = MeasureNdcUncached(draw, state, false, nullptr, nullptr, true, gatheredSpan);
         if (far.FarOutside) return far;
@@ -1304,7 +1304,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
 }
 
 CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
-    const DrawView& draw, const Oot3dPicaDecodedDrawState& state, bool cornersOnly,
+    const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, bool cornersOnly,
     std::array<uint64_t, 2>* uniformReads, std::vector<std::array<float, 2>>* points, bool farProbeOnly,
     std::span<const std::array<std::array<float, 4>, 16>> preGathered) const {
     // farProbeOnly: only the sample test below; bounds with FarOutside when
@@ -1370,7 +1370,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
     // the memo, corner tests or point lists. Non-multiples of 6 step by 3 so no
     // odd triangle is skipped.
     if ((farProbeOnly || input.VertexCount > kFarSampleMinimumVertices) &&
-        state.Topology == Oot3dPicaPrimitiveTopology::TriangleList && !cornersOnly &&
+        state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList && !cornersOnly &&
         uniformReads == nullptr && points == nullptr && FarSamplingEnabled()) {
         const uint32_t stride = (input.VertexCount % kFarSampleStride == 0U) ? kFarSampleStride : 3U;
         NdcBounds sampled;
@@ -1456,7 +1456,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
     return bounds;
 }
 
-// config/lower_fade (desktop TRIAEVUM_LOWER_FADE): on unless it starts with 0.
+// config/lower_fade (desktop SM3DL_LOWER_FADE): on unless it starts with 0.
 static bool LowerFadeEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
@@ -1467,14 +1467,14 @@ static bool LowerFadeEnabled() {
         }
         return true;
 #else
-        const char* value = std::getenv("TRIAEVUM_LOWER_FADE");
+        const char* value = std::getenv("SM3DL_LOWER_FADE");
         return value == nullptr || value[0] != '0';
 #endif
     }();
     return enabled;
 }
 
-// config/map_fade (desktop TRIAEVUM_MAP_FADE): on unless it starts with 0.
+// config/map_fade (desktop SM3DL_MAP_FADE): on unless it starts with 0.
 static bool MapFadeEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
@@ -1485,14 +1485,14 @@ static bool MapFadeEnabled() {
         }
         return true;
 #else
-        const char* value = std::getenv("TRIAEVUM_MAP_FADE");
+        const char* value = std::getenv("SM3DL_MAP_FADE");
         return value == nullptr || value[0] != '0';
 #endif
     }();
     return enabled;
 }
 
-// config/lower_iris (desktop TRIAEVUM_LOWER_IRIS): on unless it starts with 0.
+// config/lower_iris (desktop SM3DL_LOWER_IRIS): on unless it starts with 0.
 static bool LowerIrisEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
@@ -1503,7 +1503,7 @@ static bool LowerIrisEnabled() {
         }
         return true;
 #else
-        const char* value = std::getenv("TRIAEVUM_LOWER_IRIS");
+        const char* value = std::getenv("SM3DL_LOWER_IRIS");
         return value == nullptr || value[0] != '0';
 #endif
     }();
@@ -1511,11 +1511,11 @@ static bool LowerIrisEnabled() {
 }
 
 // The circle's radius as a part of the hole's half width (desktop
-// TRIAEVUM_LOWER_IRIS_RATIO to try another).
+// SM3DL_LOWER_IRIS_RATIO to try another).
 static float UpperIrisHoleRatio() {
     static const float ratio = [] {
 #if !defined(__SWITCH__)
-        if (const char* value = std::getenv("TRIAEVUM_LOWER_IRIS_RATIO")) return std::strtof(value, nullptr);
+        if (const char* value = std::getenv("SM3DL_LOWER_IRIS_RATIO")) return std::strtof(value, nullptr);
 #endif
         return 1.0F;
     }();
@@ -1526,7 +1526,7 @@ static float UpperIrisHoleRatio() {
 // wider than the screen: four black quads around a square hole that holds
 // the circle. The hole is the second and the second-last distinct coordinate
 // of the vertices on each axis.
-void CtrSingleScreenComposer::NoteUpperIris(const DrawView& draw, const Oot3dPicaDecodedDrawState& state,
+void CtrSingleScreenComposer::NoteUpperIris(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state,
                                            const CtrLowerScreenRect& upper) {
     if (state.VertexInput.VertexCount != 24U || !LowerIrisEnabled()) return;
     const float width = upper.Right - upper.Left;
@@ -1569,7 +1569,7 @@ void CtrSingleScreenComposer::NoteUpperIris(const DrawView& draw, const Oot3dPic
     mUpperIris.RadiusX = (right - left) * 0.5F * UpperIrisHoleRatio() * wideFactor;
     if (mDebug) {
         std::fprintf(stderr,
-                     "TRIAEVUM_UPPER_IRIS frame=%llu hole=(%.1f,%.1f)-(%.1f,%.1f) centre=(%.1f,%.1f) radius=%.1f "
+                     "SM3DL_UPPER_IRIS frame=%llu hole=(%.1f,%.1f)-(%.1f,%.1f) centre=(%.1f,%.1f) radius=%.1f "
                      "outer width=%.1f\n",
                      static_cast<unsigned long long>(mStats.Frames), left, top, right, bottom, mUpperIris.CenterX,
                      mUpperIris.CenterY, mUpperIris.RadiusY, width);
@@ -1625,7 +1625,7 @@ float CtrSingleScreenComposer::LowerFadeFor(const CtrLowerScreenElement& element
     return fade;
 }
 
-// config/fade_memo (desktop TRIAEVUM_FADE_MEMO): off unless it starts with 1
+// config/fade_memo (desktop SM3DL_FADE_MEMO): off unless it starts with 1
 // (an empty file on Switch also turns it on). Deduplicates repeated quad
 // vertices in AlphaColorComponents and caches its result per (program,
 // deduplicated inputs, all read float uniform rows including index rows).
@@ -1641,7 +1641,7 @@ static bool FadeMemoEnabled() {
     }();
     return enabled;
 #else
-    const char* value = std::getenv("TRIAEVUM_FADE_MEMO");
+    const char* value = std::getenv("SM3DL_FADE_MEMO");
     return value != nullptr && value[0] == '1';
 #endif
 }
@@ -1653,7 +1653,7 @@ static bool FadeMemoEnabled() {
 // component whose halving halves the alpha of every vertex. On the title
 // prompt: one component of each corner colour row.
 std::optional<CtrSingleScreenComposer::UniformComponents> CtrSingleScreenComposer::AlphaColorComponents(
-    const DrawView& draw, const Oot3dPicaDecodedDrawState& state) const {
+    const DrawView& draw, const Sm3dlPicaDecodedDrawState& state) const {
     const auto& input = state.VertexInput;
     if (input.VertexCount == 0U || input.VertexCount > 64U) return std::nullopt;
     int alphaRegister = -1;
@@ -1935,7 +1935,7 @@ std::optional<CtrSingleScreenComposer::UniformComponents> CtrSingleScreenCompose
 }
 
 std::optional<std::array<float, 4>> CtrSingleScreenComposer::MeasureVertexColor(
-    const DrawView& draw, const Oot3dPicaDecodedDrawState& state) const {
+    const DrawView& draw, const Sm3dlPicaDecodedDrawState& state) const {
     const auto& input = state.VertexInput;
     if (input.VertexCount == 0U) return std::nullopt;
     // The output register and component of each colour semantic (8 to 11).
@@ -1988,24 +1988,24 @@ std::optional<std::array<float, 4>> CtrSingleScreenComposer::MeasureVertexColor(
 }
 
 #if !defined(__SWITCH__)
-// Desktop diagnostics: TRIAEVUM_PARTICLE_ROWS_DUMP=<file> lists, for 3D draws
+// Desktop diagnostics: SM3DL_PARTICLE_ROWS_DUMP=<file> lists, for 3D draws
 // with at most 3 vertex attributes (the effect system's particle batches),
 // the float uniform rows each vertex's position is computed from (row
-// tracking), for the first 400 such draws after TRIAEVUM_PARTICLE_ROWS_FROM
+// tracking), for the first 400 such draws after SM3DL_PARTICLE_ROWS_FROM
 // of them.
 void CtrSingleScreenComposer::DumpParticleRows(const DrawView& draw) {
     static std::FILE* const file = [] {
-        const char* path = std::getenv("TRIAEVUM_PARTICLE_ROWS_DUMP");
+        const char* path = std::getenv("SM3DL_PARTICLE_ROWS_DUMP");
         return path != nullptr ? std::fopen(path, "w") : nullptr;
     }();
     if (file == nullptr) return;
     static const unsigned long from = [] {
-        const char* value = std::getenv("TRIAEVUM_PARTICLE_ROWS_FROM");
+        const char* value = std::getenv("SM3DL_PARTICLE_ROWS_FROM");
         return value != nullptr ? std::strtoul(value, nullptr, 10) : 0UL;
     }();
     static unsigned long seen = 0;
-    Oot3dPicaDecodedDrawState state;
-    if (!DecodeOot3dPicaDrawState(draw.Registers, draw.Indexed, state, nullptr)) return;
+    Sm3dlPicaDecodedDrawState state;
+    if (!DecodeSm3dlPicaDrawState(draw.Registers, draw.Indexed, state, nullptr)) return;
     const auto& input = state.VertexInput;
     if (input.AttributeCount > 3U || input.VertexCount < 4U || input.VertexCount > 600U) return;
     if (seen++ < from || seen > from + 400UL) return;
@@ -2066,7 +2066,7 @@ bool CtrSingleScreenComposer::FlatRowsActive() const noexcept {
     return mFlatRows != Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kFlat);
 }
 
-void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Oot3dPicaDecodedDrawState& state) {
+void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state) {
     // Every vertex with row tracking; the rows of the position components
     // against those of every other output component the output map uses.
     // Text draws have up to about 40 glyphs (6 vertices each). Behind a memo
@@ -2223,7 +2223,7 @@ void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Oot3dPica
         add(discrete, taint.Discrete);
         add(read, taint.Read);
     }
-    Oot3dPicaFlatRowFacts facts;
+    Sm3dlPicaFlatRowFacts facts;
     for (size_t word = 0; word < 2U; ++word) facts.PositionOnly[word] = positionRows[word] & ~otherRows[word] & ~discrete[word];
     facts.Read = read;
     facts.Discrete = discrete;
@@ -2296,7 +2296,7 @@ void CtrSingleScreenComposer::ClearLowerElements() noexcept {
 }
 
 CtrLowerScreenElement CtrSingleScreenComposer::Measure(const DrawView& draw,
-                                                       const Oot3dPicaDecodedDrawState& state) const {
+                                                       const Sm3dlPicaDecodedDrawState& state) const {
     CtrLowerScreenElement element;
     for (const auto& texture : state.Textures) {
         if (texture.Enabled) {
@@ -2317,7 +2317,7 @@ CtrLowerScreenElement CtrSingleScreenComposer::Measure(const DrawView& draw,
     return element;
 }
 
-bool CtrSingleScreenComposer::SamplesRawCopy(const Oot3dPicaDecodedDrawState& state) const noexcept {
+bool CtrSingleScreenComposer::SamplesRawCopy(const Sm3dlPicaDecodedDrawState& state) const noexcept {
     for (const auto& texture : state.Textures) {
         if (!texture.Enabled) continue;
         for (const auto& [start, bytes] : mRawCopyOutputs) {
@@ -2329,9 +2329,9 @@ bool CtrSingleScreenComposer::SamplesRawCopy(const Oot3dPicaDecodedDrawState& st
     return false;
 }
 
-void CtrSingleScreenComposer::SetUpperViewport(const Oot3dPicaViewportState& original,
+void CtrSingleScreenComposer::SetUpperViewport(const Sm3dlPicaViewportState& original,
                                                const CtrSingleScreenViewport& moved) {
-    Oot3dPicaViewportState viewport = original;
+    Sm3dlPicaViewportState viewport = original;
     viewport.HalfWidth = moved.HalfWidth;
     viewport.HalfHeight = moved.HalfHeight;
     viewport.CornerX = moved.CornerX;
@@ -2345,7 +2345,7 @@ void CtrSingleScreenComposer::SetUpperViewport(const Oot3dPicaViewportState& ori
 // stretched over the widened target with its projection narrowed.
 bool CtrSingleScreenComposer::MoveUpperLayoutDraw(const DrawView& draw, bool wide) {
     if (!EnsureScratchDecoded(draw)) return false;
-    const Oot3dPicaDecodedDrawState& state = mScratchDecodedState;
+    const Sm3dlPicaDecodedDrawState& state = mScratchDecodedState;
     const NdcBounds bounds = MeasureNdc(draw, state);
     if (!bounds.Known) return false;
     const CtrLowerScreenRect upper{
@@ -2448,7 +2448,7 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
                 mProjectionRows.push_back(rows);
                 if (mDebug) {
                     std::fprintf(stderr,
-                                 "TRIAEVUM_SINGLE_SCREEN vertex program words=%zu entry=%u: projection rows %s c%u\n",
+                                 "SM3DL_SINGLE_SCREEN vertex program words=%zu entry=%u: projection rows %s c%u\n",
                                  words, entryPoint, rows.Found ? "at" : "not found,", rows.FirstRow);
                 }
             }
@@ -2481,17 +2481,17 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
             }
 #if !defined(__SWITCH__)
             if (!mUpperFlatCandidate) DumpParticleRows(draw);
-            // TRIAEVUM_UPPER_DRAW_DUMP=1: the viewport, scissor and vertex
+            // SM3DL_UPPER_DRAW_DUMP=1: the viewport, scissor and vertex
             // count of every perspective draw of the upper pass on the map,
             // each distinct combination once (to find a model the game draws
             // into a piece of its 2D layer, like the stored item's).
             static const bool dumpUpper = [] {
-                const char* value = std::getenv("TRIAEVUM_UPPER_DRAW_DUMP");
+                const char* value = std::getenv("SM3DL_UPPER_DRAW_DUMP");
                 return value != nullptr && value[0] == '1';
             }();
             if (dumpUpper && mUpperScene == CtrSingleScreenScene::Map) {
-                Oot3dPicaDecodedDrawState dumped;
-                if (DecodeOot3dPicaDrawState(registers, draw.Indexed, dumped, nullptr)) {
+                Sm3dlPicaDecodedDrawState dumped;
+                if (DecodeSm3dlPicaDrawState(registers, draw.Indexed, dumped, nullptr)) {
                     static std::vector<std::array<int, 10>> seen;
                     const std::array<int, 10> key{
                         static_cast<int>(dumped.Viewport.HalfWidth), static_cast<int>(dumped.Viewport.HalfHeight),
@@ -2508,7 +2508,7 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
                     if (std::find(seen.begin(), seen.end(), key) == seen.end() && seen.size() < 200U) {
                         seen.push_back(key);
                         std::fprintf(stderr,
-                                     "TRIAEVUM_UPPER_DRAW viewport half=%dx%d corner=(%d,%d) scissor mode=%d "
+                                     "SM3DL_UPPER_DRAW viewport half=%dx%d corner=(%d,%d) scissor mode=%d "
                                      "(%d,%d)-(%d,%d) projection_row=%d vertices=%u\n",
                                      key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7], key[8], key[9],
                                      static_cast<unsigned>(dumped.VertexInput.VertexCount));
@@ -2529,7 +2529,7 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
                         if (rows.FirstRow >= 4U && left > 280.0F && bottom < 130.0F && right < 420.0F && top > 0.0F) {
                             ++printed;
                             std::fprintf(stderr,
-                                         "TRIAEVUM_UPPER_DRAW corner piece rect=(%.1f,%.1f)-(%.1f,%.1f) vertices=%u "
+                                         "SM3DL_UPPER_DRAW corner piece rect=(%.1f,%.1f)-(%.1f,%.1f) vertices=%u "
                                          "program_words=%zu entry=%u tex0=%ux%u depth_test=%d\n",
                                          left, top, right, bottom,
                                          static_cast<unsigned>(dumped.VertexInput.VertexCount), words, entryPoint,
@@ -2612,7 +2612,7 @@ void CtrSingleScreenComposer::PlaceUpperDraw(const DrawView& draw) {
         if (wide) mQueue.SetNextDrawWidescreen(2U, 0.0F);
         return;
     }
-    const Oot3dPicaDecodedDrawState& state = mScratchDecodedState;
+    const Sm3dlPicaDecodedDrawState& state = mScratchDecodedState;
     placed.VertexCount = state.VertexInput.VertexCount;
     mUpperFlatCandidate = true;
     if (SamplesRawCopy(state)) {
@@ -2687,7 +2687,7 @@ bool CtrSingleScreenComposer::HandleLowerDraw(const DrawView& draw, bool compose
         if (SamplesWithheldRawCopy(draw.Registers) && !FlushWithheldRawCopies(error)) return false;
         return submit(error);
     }
-    const Oot3dPicaDecodedDrawState& state = mScratchDecodedState;
+    const Sm3dlPicaDecodedDrawState& state = mScratchDecodedState;
     auto element = Measure(draw, state);
     mLowerViewportCornerX = state.Viewport.CornerX;
     mLowerViewportCornerY = state.Viewport.CornerY;
@@ -2743,7 +2743,7 @@ bool CtrSingleScreenComposer::HandleLowerDraw(const DrawView& draw, bool compose
             }
             mMapFadeOtherPiece = true;
             if (mDebug) {
-                std::fprintf(stderr, "TRIAEVUM_MAP_FADE other piece: after_capture=%d color_known=%d layer=%d tex=%ux%u\n",
+                std::fprintf(stderr, "SM3DL_MAP_FADE other piece: after_capture=%d color_known=%d layer=%d tex=%ux%u\n",
                              element.AfterFrameCapture ? 1 : 0, element.ColorKnown ? 1 : 0,
                              IsCtrLowerScreenFadeLayer(element) ? 1 : 0, static_cast<unsigned>(element.TextureWidth),
                              static_cast<unsigned>(element.TextureHeight));
@@ -2813,7 +2813,7 @@ bool CtrSingleScreenComposer::HandleLowerDraw(const DrawView& draw, bool compose
     }
     if (SamplesWithheldRawCopy(draw.Registers) && !FlushWithheldRawCopies(error)) return false;
     const auto placed = CtrSingleScreenViewportFor(placement);
-    Oot3dPicaViewportState viewport = state.Viewport;
+    Sm3dlPicaViewportState viewport = state.Viewport;
     viewport.HalfWidth = placed.HalfWidth;
     viewport.HalfHeight = placed.HalfHeight;
     viewport.CornerX = placed.CornerX;
@@ -2842,8 +2842,8 @@ bool CtrSingleScreenComposer::HandleLowerDraw(const DrawView& draw, bool compose
         const auto pixel = [](float value, float limit) {
             return static_cast<uint16_t>(std::clamp(value, 0.0F, limit));
         };
-        Oot3dPicaScissorState clip;
-        clip.Mode = Oot3dPicaScissorMode::Include;
+        Sm3dlPicaScissorState clip;
+        clip.Mode = Sm3dlPicaScissorMode::Include;
         clip.X1 = pixel(std::floor(kCtrLowerScreenHeight - element.Bounds.Bottom - kMargin), kCtrLowerScreenHeight - 1.0F);
         clip.X2 = pixel(std::ceil(kCtrLowerScreenHeight - element.Bounds.Top + kMargin), kCtrLowerScreenHeight - 1.0F);
         clip.Y1 = pixel(std::floor(kCtrLowerScreenWidth - element.Bounds.Right - kMargin), kCtrLowerScreenWidth - 1.0F);
@@ -2875,7 +2875,7 @@ bool CtrSingleScreenComposer::HandleLowerDraw(const DrawView& draw, bool compose
 // picture, as the file select's fade places it) or the white layer after it
 // (over the whole picture), cut to the patch.
 template <typename SubmitFn>
-bool CtrSingleScreenComposer::DrawMapFadePatches(const DrawView& draw, const Oot3dPicaDecodedDrawState& state,
+bool CtrSingleScreenComposer::DrawMapFadePatches(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state,
                                                  const CtrSingleScreenPlacement& placement, bool copy,
                                                  SubmitFn&& submit, std::string* error) {
     if (SamplesWithheldRawCopy(draw.Registers) && !FlushWithheldRawCopies(error)) return false;
@@ -2886,11 +2886,11 @@ bool CtrSingleScreenComposer::DrawMapFadePatches(const DrawView& draw, const Oot
     if (copy && !widen && mDebug) {
         // The copy is then cut at the lower viewport: the world list's patch
         // (from x 6) would stay empty (cloud review B08, item 2).
-        std::fprintf(stderr, "TRIAEVUM_MAP_FADE copy without its clip row frame=%llu\n",
+        std::fprintf(stderr, "SM3DL_MAP_FADE copy without its clip row frame=%llu\n",
                      static_cast<unsigned long long>(mStats.Frames));
     }
     for (const auto& patch : mMapFadePatches) {
-        Oot3dPicaViewportState viewport = state.Viewport;
+        Sm3dlPicaViewportState viewport = state.Viewport;
         if (copy) {
             viewport.HalfWidth = placed.HalfWidth;
             viewport.HalfHeight = placed.HalfHeight;
@@ -2922,8 +2922,8 @@ bool CtrSingleScreenComposer::DrawMapFadePatches(const DrawView& draw, const Oot
         const auto line = [](float value, float last) {
             return static_cast<uint16_t>(std::clamp(value, 0.0F, last));
         };
-        Oot3dPicaScissorState clip;
-        clip.Mode = Oot3dPicaScissorMode::Include;
+        Sm3dlPicaScissorState clip;
+        clip.Mode = Sm3dlPicaScissorMode::Include;
         clip.X1 = line(std::floor(kCtrUpperScreenHeight - patch.Bottom), kCtrUpperScreenHeight - 1.0F);
         clip.X2 = line(std::ceil(kCtrUpperScreenHeight - patch.Top) - 1.0F, kCtrUpperScreenHeight - 1.0F);
         clip.Y1 = line(std::floor(kCtrUpperScreenWidth - patch.Right / wide), kCtrUpperScreenWidth - 1.0F);
@@ -2952,7 +2952,7 @@ bool CtrSingleScreenComposer::HandleUpperSizedLowerDraw(const DrawView& draw, Su
         ++mStats.HiddenDraws;
         return true;
     }
-    const Oot3dPicaDecodedDrawState& state = mScratchDecodedState;
+    const Sm3dlPicaDecodedDrawState& state = mScratchDecodedState;
     if (mUpperIris.RadiusY > 0.0F) {
         // With its ring: left out once the ring's middle is outside the upper
         // screen's circle (see mUpperIris).
@@ -2971,7 +2971,7 @@ bool CtrSingleScreenComposer::HandleUpperSizedLowerDraw(const DrawView& draw, Su
     // P + s (c - C) with half h * s.
     const auto placed = CtrSingleScreenViewportFor(*placement);
     const float scale = placed.Scale;
-    Oot3dPicaViewportState viewport = state.Viewport;
+    Sm3dlPicaViewportState viewport = state.Viewport;
     viewport.CornerX = static_cast<int16_t>(std::lround(
         static_cast<float>(placed.CornerX) +
         scale * static_cast<float>(state.Viewport.CornerX - mLowerViewportCornerX)));
@@ -2988,7 +2988,7 @@ bool CtrSingleScreenComposer::HandleUpperSizedLowerDraw(const DrawView& draw, Su
     return true;
 }
 
-bool CtrSingleScreenComposer::SubmitMemoryFill(const Oot3dPicaMemoryFillCommand& command,
+bool CtrSingleScreenComposer::SubmitMemoryFill(const Sm3dlPicaMemoryFillCommand& command,
                                                bool* deferredToGpu, std::string* error) {
     HeldFill predicted = HeldFill::None;
     if (mHeldFill == HeldFill::None && mFirstUpperTransfer.has_value() && mComposedTarget.has_value()) {
@@ -3014,7 +3014,7 @@ bool CtrSingleScreenComposer::SubmitMemoryFill(const Oot3dPicaMemoryFillCommand&
     return submitted;
 }
 
-bool CtrSingleScreenComposer::SubmitDisplayTransfer(const Oot3dPicaDisplayTransfer& transfer,
+bool CtrSingleScreenComposer::SubmitDisplayTransfer(const Sm3dlPicaDisplayTransfer& transfer,
                                                     bool* deferredToGpu, std::string* error,
                                                     bool* cpuCopySuppressed) {
     if (transfer.TextureCopyBytes != 0U) {
@@ -3028,13 +3028,13 @@ bool CtrSingleScreenComposer::SubmitDisplayTransfer(const Oot3dPicaDisplayTransf
         // has drawn its relocated pieces into it, withhold the raw copy until
         // right after the lower draws (or release it with mWithheldLeftEye if
         // the frame turns out not to be composed).
-        // Off unless TRIAEVUM_WITHHOLD_RAW_COPIES=1 (2026-11-27): it mends a
+        // Off unless SM3DL_WITHHOLD_RAW_COPIES=1 (2026-11-27): it mends a
         // one-frame flaw (the file rows are missing from the copy a fade
         // uses), the caller is told the copy was not deferred (so no
         // deferred write covers its destination), and it has not been run on
         // deko3d with 60 fps. Checked on Linux Vulkan at 30 fps only.
         static const bool withholdRawCopies = [] {
-            const char* value = std::getenv("TRIAEVUM_WITHHOLD_RAW_COPIES");
+            const char* value = std::getenv("SM3DL_WITHHOLD_RAW_COPIES");
             return (value != nullptr && value[0] == '1') || FadeCaptureConfigured();
         }();
         if (withholdRawCopies && mWithheldLeftEye.has_value() && mComposedTarget.has_value() &&
@@ -3152,7 +3152,7 @@ bool CtrSingleScreenComposer::SubmitDisplayTransfer(const Oot3dPicaDisplayTransf
     return mQueue.SubmitDisplayTransfer(transfer, deferredToGpu, error, cpuCopySuppressed);
 }
 
-void CtrSingleScreenComposer::FinishFrame(const Oot3dPicaDisplayTransfer& lowerTransfer) {
+void CtrSingleScreenComposer::FinishFrame(const Sm3dlPicaDisplayTransfer& lowerTransfer) {
     ++mStats.Frames;
     mLastLowerFadedOut.store(mLowerFadeMeasured > 0.5F, std::memory_order_relaxed);
     {
@@ -3186,7 +3186,7 @@ void CtrSingleScreenComposer::FinishFrame(const Oot3dPicaDisplayTransfer& lowerT
             mMapFadeArmed = false;
         }
         if (mDebug && (mapFade || mMapFadeThisFrame || mMapFadeOtherPiece)) {
-            std::fprintf(stderr, "TRIAEVUM_MAP_FADE frame=%llu armed=%d this=%d other=%d alpha=%.3f patches=%zu elements=%zu\n",
+            std::fprintf(stderr, "SM3DL_MAP_FADE frame=%llu armed=%d this=%d other=%d alpha=%.3f patches=%zu elements=%zu\n",
                          static_cast<unsigned long long>(mStats.Frames), mMapFadeArmed ? 1 : 0,
                          mMapFadeThisFrame ? 1 : 0, mMapFadeOtherPiece ? 1 : 0, mMapFadeAlpha,
                          mMapFadePatches.size(), mElements.size());
@@ -3233,7 +3233,7 @@ void CtrSingleScreenComposer::FinishFrame(const Oot3dPicaDisplayTransfer& lowerT
     mUpperIris = {};
     if (mDebug && (mWideFactor > 1.0F || !mUpperPlaced.empty()) && (mStats.Frames % kDebugReportInterval) == 1U) {
         std::fprintf(stderr,
-                     "TRIAEVUM_WIDESCREEN frame=%llu factor=%.4f perspective_draws=%llu view_filling_quads=%llu "
+                     "SM3DL_WIDESCREEN frame=%llu factor=%.4f perspective_draws=%llu view_filling_quads=%llu "
                      "unknown_program_draws=%llu upper_2d=%zu\n",
                      static_cast<unsigned long long>(mStats.Frames), static_cast<double>(mWideFactor),
                      static_cast<unsigned long long>(mWidePerspectiveDraws),
@@ -3255,7 +3255,7 @@ void CtrSingleScreenComposer::FinishFrame(const Oot3dPicaDisplayTransfer& lowerT
         const std::string_view sceneName = CtrSingleScreenSceneName(mScene);
         const std::string_view shownName = CtrSingleScreenSceneName(shown);
         std::fprintf(stderr,
-                     "TRIAEVUM_SINGLE_SCREEN frame=%llu layout_scene=%.*s this_frame_scene=%.*s forced=%d "
+                     "SM3DL_SINGLE_SCREEN frame=%llu layout_scene=%.*s this_frame_scene=%.*s forced=%d "
                      "upper_transfers=%u composed=%d elements=%zu relocated=%llu hidden=%llu unknown=%llu "
                      "right_eye_dropped=%llu missed_lower=%llu resets=%llu cutscene_bar_frames=%llu\n",
                      static_cast<unsigned long long>(mStats.Frames), static_cast<int>(sceneName.size()),
@@ -3459,4 +3459,4 @@ std::optional<std::pair<uint16_t, uint16_t>> CtrSingleScreenComposer::MapTouch(f
         static_cast<uint16_t>(std::clamp(lower.Y, 0.0F, kCtrLowerScreenHeight - 1.0F))};
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

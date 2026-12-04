@@ -18,16 +18,16 @@ $ErrorActionPreference = "Stop"
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $harness = Join-Path $rendererRoot `
-    "tools\Invoke-Oot3dRendererDev.ps1"
+    "tools\Invoke-Sm3dlndererDev.ps1"
 $buildScript = Join-Path $rendererRoot `
-    "..\..\tools\oot3d\build_fast_dev.ps1"
+    "..\..\tools\sm3dl\build_fast_dev.ps1"
 $buildDirectory = Join-Path $rendererRoot ".renderer-dev\build"
 $foundationTests = Join-Path $buildDirectory `
-    "three_ds_recomp_runtime\tests\oot3d_graphics_foundation_tests.exe"
+    "three_ds_recomp_runtime\tests\sm3dl_graphics_foundation_tests.exe"
 $fragmentLightingTests = Join-Path $buildDirectory `
-    "oot3d_native_pica_fragment_lighting_tests.exe"
+    "sm3dl_native_pica_fragment_lighting_tests.exe"
 $framebufferModule = Join-Path $rendererRoot `
-    "tools\Oot3dFramebufferArtifact.psm1"
+    "tools\Sm3dlFramebufferArtifact.psm1"
 Import-Module $framebufferModule -Force
 
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
@@ -35,29 +35,29 @@ $diagnosticsPath = Join-Path $artifactRoot `
     "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
 $environmentNames = @(
-    "OOT3D_VULKAN_VALIDATION",
-    "OOT3D_GRAPHICS_FOV_MULTIPLIER",
-    "OOT3D_GRAPHICS_FXAA",
-    "OOT3D_GRAPHICS_SMAA",
-    "OOT3D_GRAPHICS_MSAA",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_GRAPHICS_NIS",
-    "OOT3D_GRAPHICS_FSR",
-    "OOT3D_GRAPHICS_DLSS",
-    "OOT3D_GRAPHICS_GRASS_AUTO",
-    "OOT3D_GRAPHICS_GRASS_HASH",
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_AO_QUALITY",
-    "OOT3D_GRAPHICS_HIZ",
-    "OOT3D_GRAPHICS_SSSR",
-    "OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH",
-    "OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
-    "OOT3D_GRAPHICS_HIZ_DEBUG",
-    "OOT3D_GRAPHICS_TOON",
-    "OOT3D_GRAPHICS_TOON_STRESS",
-    "OOT3D_GRAPHICS_TOON_MATERIAL",
-    "OOT3D_GRAPHICS_TOON_OUTLINE",
-    "OOT3D_GRAPHICS_TOON_OUTLINE_STRESS"
+    "SM3DL_VULKAN_VALIDATION",
+    "SM3DL_GRAPHICS_FOV_MULTIPLIER",
+    "SM3DL_GRAPHICS_FXAA",
+    "SM3DL_GRAPHICS_SMAA",
+    "SM3DL_GRAPHICS_MSAA",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_GRAPHICS_NIS",
+    "SM3DL_GRAPHICS_FSR",
+    "SM3DL_GRAPHICS_DLSS",
+    "SM3DL_GRAPHICS_GRASS_AUTO",
+    "SM3DL_GRAPHICS_GRASS_HASH",
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_AO_QUALITY",
+    "SM3DL_GRAPHICS_HIZ",
+    "SM3DL_GRAPHICS_SSSR",
+    "SM3DL_GRAPHICS_REFLECTION_TEXTURE_HASH",
+    "SM3DL_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
+    "SM3DL_GRAPHICS_HIZ_DEBUG",
+    "SM3DL_GRAPHICS_TOON",
+    "SM3DL_GRAPHICS_TOON_STRESS",
+    "SM3DL_GRAPHICS_TOON_MATERIAL",
+    "SM3DL_GRAPHICS_TOON_OUTLINE",
+    "SM3DL_GRAPHICS_TOON_OUTLINE_STRESS"
 )
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -71,8 +71,8 @@ function Clear-ToonGateEnvironment {
     }
     # A neutral override suppresses persisted graphics settings and starts
     # every case from the same Custom/off renderer profile.
-    $env:OOT3D_GRAPHICS_FOV_MULTIPLIER = "1"
-    $env:OOT3D_VULKAN_VALIDATION = "1"
+    $env:SM3DL_GRAPHICS_FOV_MULTIPLIER = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
 }
 
 function Invoke-ToonCase {
@@ -86,12 +86,12 @@ function Invoke-ToonCase {
 
     Clear-ToonGateEnvironment
     if ($Name -eq "default") {
-        $env:OOT3D_GRAPHICS_TOON = "1"
+        $env:SM3DL_GRAPHICS_TOON = "1"
     } elseif ($Name -eq "stress") {
-        $env:OOT3D_GRAPHICS_TOON_STRESS = "1"
+        $env:SM3DL_GRAPHICS_TOON_STRESS = "1"
     } elseif ($Name -eq "outline") {
-        $env:OOT3D_GRAPHICS_TOON_STRESS = "1"
-        $env:OOT3D_GRAPHICS_TOON_OUTLINE_STRESS = "1"
+        $env:SM3DL_GRAPHICS_TOON_STRESS = "1"
+        $env:SM3DL_GRAPHICS_TOON_OUTLINE_STRESS = "1"
     }
 
     $arguments = @{
@@ -170,9 +170,9 @@ function Invoke-ToonCase {
     Copy-Item -LiteralPath $diagnosticsPath `
         -Destination $diagnosticsDestination -Force
     $framebuffer =
-        Read-Oot3dFramebufferBmp -Path $imageDestination
+        Read-Sm3dlFramebufferBmp -Path $imageDestination
     $metrics =
-        Get-Oot3dFramebufferMetrics -Framebuffer $framebuffer
+        Get-Sm3dlFramebufferMetrics -Framebuffer $framebuffer
     if ($metrics.UniqueColors -lt 32 -or
         $metrics.ChannelRange -lt 24 -or
         $metrics.ChromaticFraction -lt 0.01) {
@@ -198,7 +198,7 @@ function Assert-VisibleDifference {
         [string]$Label
     )
 
-    $difference = Compare-Oot3dFramebufferBmp `
+    $difference = Compare-Sm3dlFramebufferBmp `
         -Reference $Reference.Framebuffer `
         -Candidate $Candidate.Framebuffer `
         -ChangedPixelThreshold 2
@@ -218,14 +218,14 @@ function Assert-VisibleDifference {
 function Invoke-ToonContractTests {
     if (-not $SkipBuild) {
         & $buildScript `
-            -Target oot3d_graphics_foundation_tests `
+            -Target sm3dl_graphics_foundation_tests `
             -BuildDirectory $buildDirectory -Parallel 2 |
             Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to build the toon foundation tests"
         }
         & $buildScript `
-            -Target oot3d_native_pica_fragment_lighting_tests `
+            -Target sm3dl_native_pica_fragment_lighting_tests `
             -BuildDirectory $buildDirectory -Parallel 2 |
             Out-Host
         if ($LASTEXITCODE -ne 0) {
@@ -240,7 +240,7 @@ function Invoke-ToonContractTests {
         throw "Toon contract tests are missing; rerun without -SkipBuild"
     }
     & $foundationTests `
-        "--gtest_filter=Oot3dPicaToon.*:Oot3dSceneComposite.*" |
+        "--gtest_filter=Sm3dlPicaToon.*:Sm3dlSceneComposite.*" |
         Out-Host
     if ($LASTEXITCODE -ne 0) {
         throw "Toon shader/composite contract tests failed"

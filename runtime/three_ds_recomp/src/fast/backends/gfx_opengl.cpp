@@ -36,9 +36,9 @@ namespace {
 // config/gl_acquire_stamp_before_flush (read at Init, Switch): see
 // FlushDeferredWindowClear.
 bool gAcquireStampBeforeFlush = false;
-constexpr uint32_t kOot3dShadow2dTextureUnit = 6;
-constexpr size_t kOot3dPicaFogLutEntryCount = 128;
-constexpr size_t kOot3dCachedVertexBufferLimit = 1024;
+constexpr uint32_t kSm3dlShadow2dTextureUnit = 6;
+constexpr size_t kSm3dlPicaFogLutEntryCount = 128;
+constexpr size_t kSm3dlCachedVertexBufferLimit = 1024;
 
 bool IsPicaTextureEnvShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_TEXTURE_ENV ||
@@ -47,7 +47,7 @@ bool IsPicaTextureEnvShader(int16_t shaderId) {
            shaderId == SHADER_ID_PICA_TEXTURE2_MULT_ADD;
 }
 
-bool IsOot3dPicaShadow2dShader(int16_t shaderId) {
+bool IsSm3dlPicaShadow2dShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_TEXTURE_ENV_SHADOW2D;
 }
 
@@ -55,20 +55,20 @@ bool IsPicaTextureEnvPostMultiplyShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_TEXTURE_ENV_POST_MULTIPLY;
 }
 
-bool IsOot3dPicaTexture2MultAddShader(int16_t shaderId) {
+bool IsSm3dlPicaTexture2MultAddShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_TEXTURE2_MULT_ADD;
 }
 
-bool IsOot3dPicaFogShader(int16_t shaderId) {
+bool IsSm3dlPicaFogShader(int16_t shaderId) {
     return shaderId == SHADER_ID_PICA_FOG || IsPicaTextureEnvShader(shaderId);
 }
 
-bool IsOot3dPicaAlphaTestShader(int16_t shaderId) {
-    return shaderId == SHADER_ID_PICA_ALPHA_TEST || IsOot3dPicaFogShader(shaderId);
+bool IsSm3dlPicaAlphaTestShader(int16_t shaderId) {
+    return shaderId == SHADER_ID_PICA_ALPHA_TEST || IsSm3dlPicaFogShader(shaderId);
 }
 
-bool IsOot3dNativeTransformShader(int16_t shaderId) {
-    return shaderId == SHADER_ID_OOT3D_NATIVE_DEFAULT ||
+bool IsSm3dlNativeTransformShader(int16_t shaderId) {
+    return shaderId == SHADER_ID_SM3DL_NATIVE_DEFAULT ||
            shaderId == SHADER_ID_PICA_TEXTURE_ENV ||
            shaderId == SHADER_ID_PICA_TEXTURE_ENV_SHADOW2D ||
            shaderId == SHADER_ID_PICA_TEXTURE_ENV_POST_MULTIPLY ||
@@ -368,13 +368,13 @@ std::string GfxRenderingAPIOGL::BuildFsShader(const CCFeatures& cc_features) {
         { "o_pica_texture_env_clamp", IsPicaTextureEnvShader(cc_features.shader_id) },
         { "o_pica_texture_env_post_multiply",
           IsPicaTextureEnvPostMultiplyShader(cc_features.shader_id) },
-        { "o_oot3d_pica_texture2_mult_add",
-          IsOot3dPicaTexture2MultAddShader(cc_features.shader_id) },
-        { "o_oot3d_pica_shadow2d", IsOot3dPicaShadow2dShader(cc_features.shader_id) },
-        { "o_oot3d_pica_fog",
-          cc_features.opt_fog && IsOot3dPicaFogShader(cc_features.shader_id) },
-        { "o_oot3d_pica_alpha_test",
-          cc_features.opt_alpha_threshold && IsOot3dPicaAlphaTestShader(cc_features.shader_id) },
+        { "o_sm3dl_pica_texture2_mult_add",
+          IsSm3dlPicaTexture2MultAddShader(cc_features.shader_id) },
+        { "o_sm3dl_pica_shadow2d", IsSm3dlPicaShadow2dShader(cc_features.shader_id) },
+        { "o_sm3dl_pica_fog",
+          cc_features.opt_fog && IsSm3dlPicaFogShader(cc_features.shader_id) },
+        { "o_sm3dl_pica_alpha_test",
+          cc_features.opt_alpha_threshold && IsSm3dlPicaAlphaTestShader(cc_features.shader_id) },
         { "FILTER_THREE_POINT", FILTER_THREE_POINT },
         { "FILTER_LINEAR", FILTER_LINEAR },
         { "FILTER_NONE", FILTER_NONE },
@@ -470,14 +470,14 @@ static std::string BuildVsShader(const CCFeatures& cc_features) {
                                        IsPicaTextureEnvShader(cc_features.shader_id) },
                                      { "o_pica_texture_env_post_multiply",
                                        IsPicaTextureEnvPostMultiplyShader(cc_features.shader_id) },
-                                     { "o_oot3d_pica_texture2_mult_add",
-                                       IsOot3dPicaTexture2MultAddShader(cc_features.shader_id) },
-                                     { "o_oot3d_pica_shadow2d",
-                                       IsOot3dPicaShadow2dShader(cc_features.shader_id) },
-                                     { "o_oot3d_pica_fog",
-                                       cc_features.opt_fog && IsOot3dPicaFogShader(cc_features.shader_id) },
-                                     { "o_oot3d_native_transform",
-                                       IsOot3dNativeTransformShader(cc_features.shader_id) },
+                                     { "o_sm3dl_pica_texture2_mult_add",
+                                       IsSm3dlPicaTexture2MultAddShader(cc_features.shader_id) },
+                                     { "o_sm3dl_pica_shadow2d",
+                                       IsSm3dlPicaShadow2dShader(cc_features.shader_id) },
+                                     { "o_sm3dl_pica_fog",
+                                       cc_features.opt_fog && IsSm3dlPicaFogShader(cc_features.shader_id) },
+                                     { "o_sm3dl_native_transform",
+                                       IsSm3dlNativeTransformShader(cc_features.shader_id) },
                                      { "update_floats", (InvokeFunc)UpdateFloats },
 #if defined(__APPLE__) || defined(__SWITCH__)
                                      { "GLSL_VERSION", "#version 410 core" },
@@ -600,8 +600,8 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
         }
     }
 
-    if (IsOot3dPicaTexture2MultAddShader(cc_features.shader_id)) {
-        prg->attribLocations[cnt] = glGetAttribLocation(shader_program, "aOot3dPicaTexCoord2");
+    if (IsSm3dlPicaTexture2MultAddShader(cc_features.shader_id)) {
+        prg->attribLocations[cnt] = glGetAttribLocation(shader_program, "aSm3dlPicaTexCoord2");
         prg->attribSizes[cnt] = 2;
         ++cnt;
     }
@@ -626,8 +626,8 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
         ++cnt;
     }
 
-    if (IsOot3dPicaShadow2dShader(cc_features.shader_id)) {
-        prg->attribLocations[cnt] = glGetAttribLocation(shader_program, "aOot3dShadowTexCoord");
+    if (IsSm3dlPicaShadow2dShader(cc_features.shader_id)) {
+        prg->attribLocations[cnt] = glGetAttribLocation(shader_program, "aSm3dlShadowTexCoord");
         prg->attribSizes[cnt] = 3;
         ++cnt;
     }
@@ -649,26 +649,26 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
     prg->texture_width_location = glGetUniformLocation(shader_program, "texture_width");
     prg->texture_height_location = glGetUniformLocation(shader_program, "texture_height");
     prg->texture_filtering_location = glGetUniformLocation(shader_program, "texture_filtering");
-    prg->oot3d_shadow2d_texture_bias_location =
-        glGetUniformLocation(shader_program, "oot3d_shadow2d_texture_bias");
-    prg->oot3d_shadow2d_orthographic_location =
-        glGetUniformLocation(shader_program, "oot3d_shadow2d_orthographic");
-    prg->oot3d_shadow2d_invert_location =
-        glGetUniformLocation(shader_program, "oot3d_shadow2d_invert");
-    prg->oot3d_pica_fog_lut_location =
-        glGetUniformLocation(shader_program, "oot3d_pica_fog_lut");
-    prg->oot3d_pica_fog_flip_location =
-        glGetUniformLocation(shader_program, "oot3d_pica_fog_flip");
-    prg->oot3d_pica_alpha_test_enabled_location =
-        glGetUniformLocation(shader_program, "oot3d_pica_alpha_test_enabled");
-    prg->oot3d_pica_alpha_test_func_location =
-        glGetUniformLocation(shader_program, "oot3d_pica_alpha_test_func");
-    prg->oot3d_pica_alpha_test_ref_location =
-        glGetUniformLocation(shader_program, "oot3d_pica_alpha_test_ref");
-    prg->oot3d_native_transform_location =
-        glGetUniformLocation(shader_program, "uOot3dModelViewProjection");
-    prg->oot3d_pica_fog_state_key = 0;
-    prg->oot3d_pica_fog_state_key_valid = false;
+    prg->sm3dl_shadow2d_texture_bias_location =
+        glGetUniformLocation(shader_program, "sm3dl_shadow2d_texture_bias");
+    prg->sm3dl_shadow2d_orthographic_location =
+        glGetUniformLocation(shader_program, "sm3dl_shadow2d_orthographic");
+    prg->sm3dl_shadow2d_invert_location =
+        glGetUniformLocation(shader_program, "sm3dl_shadow2d_invert");
+    prg->sm3dl_pica_fog_lut_location =
+        glGetUniformLocation(shader_program, "sm3dl_pica_fog_lut");
+    prg->sm3dl_pica_fog_flip_location =
+        glGetUniformLocation(shader_program, "sm3dl_pica_fog_flip");
+    prg->sm3dl_pica_alpha_test_enabled_location =
+        glGetUniformLocation(shader_program, "sm3dl_pica_alpha_test_enabled");
+    prg->sm3dl_pica_alpha_test_func_location =
+        glGetUniformLocation(shader_program, "sm3dl_pica_alpha_test_func");
+    prg->sm3dl_pica_alpha_test_ref_location =
+        glGetUniformLocation(shader_program, "sm3dl_pica_alpha_test_ref");
+    prg->sm3dl_native_transform_location =
+        glGetUniformLocation(shader_program, "uSm3dlModelViewProjection");
+    prg->sm3dl_pica_fog_state_key = 0;
+    prg->sm3dl_pica_fog_state_key_valid = false;
 
     LoadShader(prg);
 
@@ -680,8 +680,8 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
         GLint sampler_location = glGetUniformLocation(shader_program, "uTex1");
         glUniform1i(sampler_location, 1);
     }
-    if (IsOot3dPicaTexture2MultAddShader(cc_features.shader_id)) {
-        GLint sampler_location = glGetUniformLocation(shader_program, "uOot3dPicaTex2");
+    if (IsSm3dlPicaTexture2MultAddShader(cc_features.shader_id)) {
+        GLint sampler_location = glGetUniformLocation(shader_program, "uSm3dlPicaTex2");
         glUniform1i(sampler_location, 2);
     }
     if (cc_features.used_masks[0]) {
@@ -700,9 +700,9 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
         GLint sampler_location = glGetUniformLocation(shader_program, "uTexBlend1");
         glUniform1i(sampler_location, 5);
     }
-    if (IsOot3dPicaShadow2dShader(cc_features.shader_id)) {
-        GLint sampler_location = glGetUniformLocation(shader_program, "uOot3dShadow2d");
-        glUniform1i(sampler_location, kOot3dShadow2dTextureUnit);
+    if (IsSm3dlPicaShadow2dShader(cc_features.shader_id)) {
+        GLint sampler_location = glGetUniformLocation(shader_program, "uSm3dlShadow2d");
+        glUniform1i(sampler_location, kSm3dlShadow2dTextureUnit);
     }
 
     return prg;
@@ -946,9 +946,9 @@ bool GfxRenderingAPIOGL::SetNativeCullMode(GfxNativeCullMode mode) {
     return true;
 }
 
-bool GfxRenderingAPIOGL::SetOot3dNativeTransform(const float* row_major_matrix) {
+bool GfxRenderingAPIOGL::SetSm3dlNativeTransform(const float* row_major_matrix) {
     if (mCurrentShaderProgram == nullptr ||
-        mCurrentShaderProgram->oot3d_native_transform_location < 0) {
+        mCurrentShaderProgram->sm3dl_native_transform_location < 0) {
         return false;
     }
 
@@ -958,7 +958,7 @@ bool GfxRenderingAPIOGL::SetOot3dNativeTransform(const float* row_major_matrix) 
             columnMajorMatrix[column * 4 + row] = row_major_matrix[row * 4 + column];
         }
     }
-    glUniformMatrix4fv(mCurrentShaderProgram->oot3d_native_transform_location, 1, GL_FALSE,
+    glUniformMatrix4fv(mCurrentShaderProgram->sm3dl_native_transform_location, 1, GL_FALSE,
                        columnMajorMatrix);
     return true;
 }
@@ -1097,26 +1097,26 @@ bool GfxRenderingAPIOGL::DrawTrianglesCached(uint64_t cache_id, uint64_t content
         return false;
     }
 
-    auto cacheIt = mOot3dCachedVertexBuffers.find(cache_id);
-    if (cacheIt == mOot3dCachedVertexBuffers.end()) {
-        if (mOot3dCachedVertexBuffers.size() >= kOot3dCachedVertexBufferLimit) {
+    auto cacheIt = mSm3dlCachedVertexBuffers.find(cache_id);
+    if (cacheIt == mSm3dlCachedVertexBuffers.end()) {
+        if (mSm3dlCachedVertexBuffers.size() >= kSm3dlCachedVertexBufferLimit) {
             const auto oldest = std::min_element(
-                mOot3dCachedVertexBuffers.begin(), mOot3dCachedVertexBuffers.end(),
+                mSm3dlCachedVertexBuffers.begin(), mSm3dlCachedVertexBuffers.end(),
                 [](const auto& left, const auto& right) {
                     return left.second.LastUsedFrame < right.second.LastUsedFrame;
                 });
-            if (oldest != mOot3dCachedVertexBuffers.end()) {
+            if (oldest != mSm3dlCachedVertexBuffers.end()) {
                 if (mCurrentArrayBuffer == oldest->second.Buffer) {
                     BindArrayBufferForCurrentShader(mOpenglVbo);
                 }
                 glDeleteBuffers(1, &oldest->second.Buffer);
-                mOot3dCachedVertexBuffers.erase(oldest);
+                mSm3dlCachedVertexBuffers.erase(oldest);
             }
         }
 
         CachedVertexBuffer cached;
         glGenBuffers(1, &cached.Buffer);
-        cacheIt = mOot3dCachedVertexBuffers.emplace(cache_id, cached).first;
+        cacheIt = mSm3dlCachedVertexBuffers.emplace(cache_id, cached).first;
     }
 
     auto& cached = cacheIt->second;
@@ -1354,7 +1354,7 @@ bool GfxRenderingAPIOGL::UpdateFramebufferParametersWithColorFormat(
     return complete;
 }
 
-bool GfxRenderingAPIOGL::SupportsOot3dShadow2dR32uiPipeline() const {
+bool GfxRenderingAPIOGL::SupportsSm3dlShadow2dR32uiPipeline() const {
 #if defined(USE_OPENGLES)
     return false;
 #else
@@ -1362,10 +1362,10 @@ bool GfxRenderingAPIOGL::SupportsOot3dShadow2dR32uiPipeline() const {
 #endif
 }
 
-bool GfxRenderingAPIOGL::BindOot3dShadow2dTexture(int fb_id, uint32_t texture_unit) {
+bool GfxRenderingAPIOGL::BindSm3dlShadow2dTexture(int fb_id, uint32_t texture_unit) {
     MarkPicaGlStateForeign();
     if (fb_id <= 0 || fb_id >= static_cast<int>(mFrameBuffers.size()) ||
-        texture_unit != kOot3dShadow2dTextureUnit) {
+        texture_unit != kSm3dlShadow2dTextureUnit) {
         return false;
     }
     const auto& fb = mFrameBuffers[fb_id];
@@ -1385,77 +1385,77 @@ bool GfxRenderingAPIOGL::BindOot3dShadow2dTexture(int fb_id, uint32_t texture_un
     return true;
 }
 
-bool GfxRenderingAPIOGL::SetOot3dShadow2dShaderParameters(uint32_t texture_bias, bool orthographic, bool invert) {
+bool GfxRenderingAPIOGL::SetSm3dlShadow2dShaderParameters(uint32_t texture_bias, bool orthographic, bool invert) {
     MarkPicaGlStateForeign();
     if (mCurrentShaderProgram == nullptr ||
-        mCurrentShaderProgram->oot3d_shadow2d_texture_bias_location < 0) {
+        mCurrentShaderProgram->sm3dl_shadow2d_texture_bias_location < 0) {
         return false;
     }
-    glUniform1i(mCurrentShaderProgram->oot3d_shadow2d_texture_bias_location,
+    glUniform1i(mCurrentShaderProgram->sm3dl_shadow2d_texture_bias_location,
                 static_cast<GLint>(texture_bias));
-    glUniform1i(mCurrentShaderProgram->oot3d_shadow2d_orthographic_location,
+    glUniform1i(mCurrentShaderProgram->sm3dl_shadow2d_orthographic_location,
                 orthographic ? 1 : 0);
-    glUniform1i(mCurrentShaderProgram->oot3d_shadow2d_invert_location,
+    glUniform1i(mCurrentShaderProgram->sm3dl_shadow2d_invert_location,
                 invert ? 1 : 0);
     return true;
 }
 
-bool GfxRenderingAPIOGL::SupportsOot3dPicaFogLut() const {
+bool GfxRenderingAPIOGL::SupportsSm3dlPicaFogLut() const {
     return true;
 }
 
-bool GfxRenderingAPIOGL::SetOot3dPicaFogShaderParameters(const uint32_t* lut_words,
+bool GfxRenderingAPIOGL::SetSm3dlPicaFogShaderParameters(const uint32_t* lut_words,
                                                          size_t lut_word_count, bool flip,
                                                          uint64_t state_key) {
     MarkPicaGlStateForeign();
     if (mCurrentShaderProgram == nullptr || lut_words == nullptr ||
-        lut_word_count != kOot3dPicaFogLutEntryCount ||
-        mCurrentShaderProgram->oot3d_pica_fog_lut_location < 0 ||
-        mCurrentShaderProgram->oot3d_pica_fog_flip_location < 0) {
+        lut_word_count != kSm3dlPicaFogLutEntryCount ||
+        mCurrentShaderProgram->sm3dl_pica_fog_lut_location < 0 ||
+        mCurrentShaderProgram->sm3dl_pica_fog_flip_location < 0) {
         return false;
     }
-    if (!mCurrentShaderProgram->oot3d_pica_fog_state_key_valid ||
-        mCurrentShaderProgram->oot3d_pica_fog_state_key != state_key) {
-        glUniform1uiv(mCurrentShaderProgram->oot3d_pica_fog_lut_location,
+    if (!mCurrentShaderProgram->sm3dl_pica_fog_state_key_valid ||
+        mCurrentShaderProgram->sm3dl_pica_fog_state_key != state_key) {
+        glUniform1uiv(mCurrentShaderProgram->sm3dl_pica_fog_lut_location,
                      static_cast<GLsizei>(lut_word_count),
                      reinterpret_cast<const GLuint*>(lut_words));
-        glUniform1i(mCurrentShaderProgram->oot3d_pica_fog_flip_location, flip ? 1 : 0);
-        mCurrentShaderProgram->oot3d_pica_fog_state_key = state_key;
-        mCurrentShaderProgram->oot3d_pica_fog_state_key_valid = true;
+        glUniform1i(mCurrentShaderProgram->sm3dl_pica_fog_flip_location, flip ? 1 : 0);
+        mCurrentShaderProgram->sm3dl_pica_fog_state_key = state_key;
+        mCurrentShaderProgram->sm3dl_pica_fog_state_key_valid = true;
     }
     return true;
 }
 
-bool GfxRenderingAPIOGL::SetOot3dPicaAlphaTestShaderParameters(bool enabled,
+bool GfxRenderingAPIOGL::SetSm3dlPicaAlphaTestShaderParameters(bool enabled,
                                                                uint32_t compare_func,
                                                                uint8_t reference) {
     MarkPicaGlStateForeign();
     if (mCurrentShaderProgram == nullptr ||
-        mCurrentShaderProgram->oot3d_pica_alpha_test_enabled_location < 0 ||
-        mCurrentShaderProgram->oot3d_pica_alpha_test_func_location < 0 ||
-        mCurrentShaderProgram->oot3d_pica_alpha_test_ref_location < 0 ||
+        mCurrentShaderProgram->sm3dl_pica_alpha_test_enabled_location < 0 ||
+        mCurrentShaderProgram->sm3dl_pica_alpha_test_func_location < 0 ||
+        mCurrentShaderProgram->sm3dl_pica_alpha_test_ref_location < 0 ||
         compare_func > 7) {
         return false;
     }
-    glUniform1i(mCurrentShaderProgram->oot3d_pica_alpha_test_enabled_location,
+    glUniform1i(mCurrentShaderProgram->sm3dl_pica_alpha_test_enabled_location,
                 enabled ? 1 : 0);
-    glUniform1i(mCurrentShaderProgram->oot3d_pica_alpha_test_func_location,
+    glUniform1i(mCurrentShaderProgram->sm3dl_pica_alpha_test_func_location,
                 static_cast<GLint>(compare_func));
-    glUniform1i(mCurrentShaderProgram->oot3d_pica_alpha_test_ref_location,
+    glUniform1i(mCurrentShaderProgram->sm3dl_pica_alpha_test_ref_location,
                 static_cast<GLint>(reference));
     return true;
 }
 
-bool GfxRenderingAPIOGL::SupportsOot3dPicaTexture2() const {
+bool GfxRenderingAPIOGL::SupportsSm3dlPicaTexture2() const {
     return true;
 }
 
-bool GfxRenderingAPIOGL::EnsureOot3dShadow2dDepthEncodeProgram() {
+bool GfxRenderingAPIOGL::EnsureSm3dlShadow2dDepthEncodeProgram() {
     MarkPicaGlStateForeign();
 #if defined(USE_OPENGLES)
     return false;
 #else
-    if (mOot3dShadow2dDepthEncodeProgram != 0) {
+    if (mSm3dlShadow2dDepthEncodeProgram != 0) {
         return true;
     }
 
@@ -1487,7 +1487,7 @@ void main() {
             char errorLog[1024];
             glGetShaderInfoLog(shader, std::min<GLint>(maxLength, static_cast<GLint>(sizeof(errorLog))),
                                &maxLength, errorLog);
-            fprintf(stderr, "OOT3D Shadow2D shader compilation failed\n%s\n", errorLog);
+            fprintf(stderr, "SM3DL Shadow2D shader compilation failed\n%s\n", errorLog);
             glDeleteShader(shader);
             return static_cast<GLuint>(0);
         }
@@ -1519,22 +1519,22 @@ void main() {
         char errorLog[1024];
         glGetProgramInfoLog(program, std::min<GLint>(maxLength, static_cast<GLint>(sizeof(errorLog))),
                             &maxLength, errorLog);
-        fprintf(stderr, "OOT3D Shadow2D depth encode program link failed\n%s\n", errorLog);
+        fprintf(stderr, "SM3DL Shadow2D depth encode program link failed\n%s\n", errorLog);
         glDeleteProgram(program);
         return false;
     }
 
-    mOot3dShadow2dDepthEncodeProgram = program;
-    mOot3dShadow2dDepthEncodePositionLocation = glGetAttribLocation(program, "aVtxPos");
-    return mOot3dShadow2dDepthEncodePositionLocation >= 0;
+    mSm3dlShadow2dDepthEncodeProgram = program;
+    mSm3dlShadow2dDepthEncodePositionLocation = glGetAttribLocation(program, "aVtxPos");
+    return mSm3dlShadow2dDepthEncodePositionLocation >= 0;
 #endif
 }
 
-bool GfxRenderingAPIOGL::StartOot3dShadow2dDepthEncodePass(int fb_id, uint32_t clear_value) {
+bool GfxRenderingAPIOGL::StartSm3dlShadow2dDepthEncodePass(int fb_id, uint32_t clear_value) {
     MarkPicaGlStateForeign();
-    if (!SupportsOot3dShadow2dR32uiPipeline() || fb_id <= 0 ||
+    if (!SupportsSm3dlShadow2dR32uiPipeline() || fb_id <= 0 ||
         fb_id >= static_cast<int>(mFrameBuffers.size()) ||
-        !EnsureOot3dShadow2dDepthEncodeProgram()) {
+        !EnsureSm3dlShadow2dDepthEncodeProgram()) {
         return false;
     }
     const auto& fb = mFrameBuffers[fb_id];
@@ -1545,7 +1545,7 @@ bool GfxRenderingAPIOGL::StartOot3dShadow2dDepthEncodePass(int fb_id, uint32_t c
     if (mLastLoadedShader != nullptr) {
         UnloadShader(mLastLoadedShader);
     }
-    glUseProgram(mOot3dShadow2dDepthEncodeProgram);
+    glUseProgram(mSm3dlShadow2dDepthEncodeProgram);
     glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
     mCurrentFrameBuffer = fb_id;
     glViewport(0, 0, fb.width, fb.height);
@@ -1569,17 +1569,17 @@ bool GfxRenderingAPIOGL::StartOot3dShadow2dDepthEncodePass(int fb_id, uint32_t c
     return true;
 }
 
-void GfxRenderingAPIOGL::EndOot3dShadow2dDepthEncodePass() {
+void GfxRenderingAPIOGL::EndSm3dlShadow2dDepthEncodePass() {
     MarkPicaGlStateForeign();
     glBindFramebuffer(GL_FRAMEBUFFER, mFrameBuffers[mCurrentFrameBuffer].fbo);
 }
 
-bool GfxRenderingAPIOGL::DrawOot3dShadow2dDepthEncodedTriangles(float buf_vbo[], size_t buf_vbo_len,
+bool GfxRenderingAPIOGL::DrawSm3dlShadow2dDepthEncodedTriangles(float buf_vbo[], size_t buf_vbo_len,
                                                                 size_t buf_vbo_num_tris) {
     RestoreLegacyVertexArray();
     MarkPicaGlStateForeign();
-    if (mOot3dShadow2dDepthEncodeProgram == 0 ||
-        mOot3dShadow2dDepthEncodePositionLocation < 0 ||
+    if (mSm3dlShadow2dDepthEncodeProgram == 0 ||
+        mSm3dlShadow2dDepthEncodePositionLocation < 0 ||
         buf_vbo_len != buf_vbo_num_tris * 3 * 4) {
         return false;
     }
@@ -1588,11 +1588,11 @@ bool GfxRenderingAPIOGL::DrawOot3dShadow2dDepthEncodedTriangles(float buf_vbo[],
         mCurrentArrayBuffer = mOpenglVbo;
     }
     glBufferData(GL_ARRAY_BUFFER, sizeof(float) * buf_vbo_len, buf_vbo, GL_STREAM_DRAW);
-    glEnableVertexAttribArray(mOot3dShadow2dDepthEncodePositionLocation);
-    glVertexAttribPointer(mOot3dShadow2dDepthEncodePositionLocation, 4, GL_FLOAT, GL_FALSE,
+    glEnableVertexAttribArray(mSm3dlShadow2dDepthEncodePositionLocation);
+    glVertexAttribPointer(mSm3dlShadow2dDepthEncodePositionLocation, 4, GL_FLOAT, GL_FALSE,
                           4 * sizeof(float), reinterpret_cast<void*>(0));
     glDrawArrays(GL_TRIANGLES, 0, 3 * buf_vbo_num_tris);
-    glDisableVertexAttribArray(mOot3dShadow2dDepthEncodePositionLocation);
+    glDisableVertexAttribArray(mSm3dlShadow2dDepthEncodePositionLocation);
     return true;
 }
 

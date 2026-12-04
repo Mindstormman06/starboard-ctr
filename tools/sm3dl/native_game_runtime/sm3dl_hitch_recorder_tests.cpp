@@ -1,4 +1,4 @@
-#include "oot3d_hitch_recorder.h"
+#include "sm3dl_hitch_recorder.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -16,7 +16,7 @@ void Require(bool condition, const char *message) {
 } // namespace
 
 int main() {
-  using namespace Oot3dNativeGame;
+  using namespace Sm3dlNativeGame;
   constexpr double kTarget = 1000.0 / 30.0;
   {
     // 30 FPS cravados: nenhum engasgo.

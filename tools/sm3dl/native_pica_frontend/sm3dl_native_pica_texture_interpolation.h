@@ -1,18 +1,18 @@
 #pragma once
 
-#include "oot3d_native_pica_affine_layout.h"
+#include "sm3dl_native_pica_affine_layout.h"
 #include "fast/renderer3ds/pica_texture_interpolation.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // A source-fingerprinted CMB coordinate output with its canonical S/T mapping.
 // Kept on the cached temporal program; dynamic branch/wrap state is NOT cached.
-using Oot3dCmbTextureCoordinates = std::array<bool, 3>;
+using Sm3dlCmbTextureCoordinates = std::array<bool, 3>;
 
-inline Oot3dCmbTextureCoordinates DescribeOot3dCmbTextureCoordinates(
-    const Oot3dPicaDrawPacket& packet, const Oot3dPicaDecodedDrawState& state) {
-    Oot3dCmbTextureCoordinates result{};
-    if (DescribeOot3dAffineUniforms(packet, state) != kOot3dCmbAffineLayout) return result;
+inline Sm3dlCmbTextureCoordinates DescribeSm3dlCmbTextureCoordinates(
+    const Sm3dlPicaDrawPacket& packet, const Sm3dlPicaDecodedDrawState& state) {
+    Sm3dlCmbTextureCoordinates result{};
+    if (DescribeSm3dlAffineUniforms(packet, state) != kSm3dlCmbAffineLayout) return result;
     // Match the generator's effective semantic map (including last assignment).
     std::array<std::array<uint8_t, 2>, 24> sources;
     for (auto& source : sources) source = {0xffU, 0xffU};
@@ -39,10 +39,10 @@ inline Oot3dCmbTextureCoordinates DescribeOot3dCmbTextureCoordinates(
     return result;
 }
 
-inline Fast::Renderer3ds::PicaTextureTranslations DescribeOot3dTextureTranslations(
-    const Oot3dCmbTextureCoordinates& proven,
+inline Fast::Renderer3ds::PicaTextureTranslations DescribeSm3dlTextureTranslations(
+    const Sm3dlCmbTextureCoordinates& proven,
     std::span<const std::array<float, 4>> floats, uint32_t booleans,
-    const Oot3dPicaDecodedDrawState& state, uint32_t textureControl) {
+    const Sm3dlPicaDecodedDrawState& state, uint32_t textureControl) {
     using namespace Fast::Renderer3ds;
     PicaTextureTranslations result{};
     // Procedural texture evaluation is another consumer of the coordinates;
@@ -101,4 +101,4 @@ inline Fast::Renderer3ds::PicaTextureTranslations DescribeOot3dTextureTranslatio
     return result;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

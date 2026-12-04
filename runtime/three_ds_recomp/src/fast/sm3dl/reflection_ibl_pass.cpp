@@ -1,11 +1,11 @@
-#include "fast/oot3d/reflection_ibl_pass.h"
+#include "fast/sm3dl/reflection_ibl_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 struct EnvironmentPush {
@@ -47,7 +47,7 @@ std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders, std::
 struct ReflectionIblPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* EnvironmentLayout = nullptr;
     nri::PipelineLayout* BrdfLayout = nullptr;
@@ -86,7 +86,7 @@ bool ReflectionIblPass::Initialize(
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physicalDevice;
     mImpl->Reason = "NRI reflection IBL support was not compiled";
     return false;
@@ -159,11 +159,11 @@ bool ReflectionIblPass::Initialize(
         createPipeline(
             mImpl->EnvironmentLayout,
             BuildReflectionEnvironmentComputeShader(),
-            "oot3d_reflection_environment.comp",
+            "sm3dl_reflection_environment.comp",
             mImpl->EnvironmentPipeline);
         createPipeline(
             mImpl->BrdfLayout, BuildReflectionBrdfComputeShader(),
-            "oot3d_reflection_brdf.comp", mImpl->BrdfPipeline);
+            "sm3dl_reflection_brdf.comp", mImpl->BrdfPipeline);
 
         NriOwnedTexture2DDesc environment{};
         environment.Width = EnvironmentSize;
@@ -262,7 +262,7 @@ bool ReflectionIblPass::Execute(
     mImpl->ProfileUpdated = false;
     mImpl->LastBarrierExecution = {};
     if (!mImpl->Ready) return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameIndex;
     (void)profile;
     return false;
@@ -378,7 +378,7 @@ void ReflectionIblPass::InvalidateProfile() {
 }
 
 void ReflectionIblPass::Shutdown() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->Pool != nullptr)
             mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
@@ -424,7 +424,7 @@ bool ReflectionIblPass::BrdfOwnedByNri() const {
            mImpl->Interop->OwnsTexture(mImpl->Brdf.Image);
 }
 bool ReflectionIblPass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Ready && mImpl->EnvironmentPipeline != nullptr &&
            mImpl->BrdfPipeline != nullptr && mImpl->Pool != nullptr;
 #else
@@ -448,6 +448,6 @@ const std::string& ReflectionIblPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

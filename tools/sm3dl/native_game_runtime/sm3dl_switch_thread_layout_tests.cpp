@@ -1,6 +1,6 @@
-// Política de threads do Switch (oot3d_switch_thread_layout.h): papel ->
+// Política de threads do Switch (sm3dl_switch_thread_layout.h): papel ->
 // prioridade/núcleos por layout, leitura de config/thread_layout.
-#include "oot3d_switch_thread_layout.h"
+#include "sm3dl_switch_thread_layout.h"
 #include "../../../runtime/three_ds_recomp/include/fast/backends/pica_ab_cycle.h"
 
 #include <cstdlib>
@@ -9,11 +9,11 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_switch_thread_layout_tests: " << message << '\n';
+        std::cerr << "sm3dl_switch_thread_layout_tests: " << message << '\n';
         std::exit(1);
     }
 }
@@ -196,6 +196,6 @@ int main() {
     TestLayouts();
     TestProcessMask();
     TestAbCyclePlan0();
-    std::cout << "oot3d_switch_thread_layout_tests: ok\n";
+    std::cout << "sm3dl_switch_thread_layout_tests: ok\n";
     return 0;
 }

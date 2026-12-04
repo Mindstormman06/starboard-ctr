@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class PicaAmbientOcclusionGuideEligibility : uint8_t {
     AppliedExact,
@@ -40,4 +40,4 @@ BuildPicaAmbientOcclusionGuideVariant(
     uint64_t originalFragmentKey,
     bool enabled);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

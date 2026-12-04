@@ -1,7 +1,7 @@
 #pragma once
 
 // GX requests off the game thread (opt-in: config/gx_worker on the Switch,
-// TRIAEVUM_GX_WORKER=1 on the desktop).
+// SM3DL_GX_WORKER=1 on the desktop).
 //
 // On the 3DS the GPU works through a command list while the game goes on, and
 // the game waits for the completion interrupt before it reuses the list or
@@ -17,15 +17,15 @@
 // What the worker touches: the frontend, the packet sink behind it (the
 // single-screen composer and the submission queue, which has its own mutex)
 // and guest memory through the three read-only calls of
-// Oot3dPicaPhysicalMemoryView. It never writes guest memory, never changes
+// Sm3dlPicaPhysicalMemoryView. It never writes guest memory, never changes
 // the memory object's tables and never signals a guest event. The game thread
 // keeps to that from its side: it waits for the worker (WaitIdle) before
 // anything else uses the frontend (a request kind that stays synchronous, a
 // hardware register write, a savestate) and before it changes the layout of
-// guest memory (GuestMemoryExclusiveAccess in oot3d_native_a32_memory.cpp).
+// guest memory (GuestMemoryExclusiveAccess in sm3dl_native_a32_memory.cpp).
 
-#include "oot3d_native_a32_ctr_pica_bridge.h"
-#include "oot3d_native_pica_frontend.h"
+#include "sm3dl_native_a32_ctr_pica_bridge.h"
+#include "sm3dl_native_pica_frontend.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -37,16 +37,16 @@
 #include <thread>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativePicaGxJob {
-    Oot3dGspCommandPacket Packet{};
+    Sm3dlGspCommandPacket Packet{};
     std::vector<uint32_t> CommandList;
     // The composition domain the host would have set before this request,
     // and for a command list the spans its provider gave for it.
-    std::optional<Oot3dPicaCompositionDomain> CompositionDomain;
+    std::optional<Sm3dlPicaCompositionDomain> CompositionDomain;
     bool HasCompositionSpans = false;
-    std::vector<Oot3dPicaCommandListCompositionSpan> CompositionSpans;
+    std::vector<Sm3dlPicaCommandListCompositionSpan> CompositionSpans;
     // A memory fill's write to guest memory was done when the request was
     // queued, in the guest's order: the queue compares the memory's write
     // generation with the one stamped when a target was drawn to, and a fill
@@ -57,7 +57,7 @@ struct NativePicaGxJob {
 };
 
 struct NativePicaGxFinishedJob {
-    Oot3dGspCommandPacket Packet{};
+    Sm3dlGspCommandPacket Packet{};
     // The game thread already wrote this memory fill to guest memory when it
     // queued the request (NativePicaGxJob::CpuFillDone).
     bool CpuFillDone = false;
@@ -104,7 +104,7 @@ struct NativePicaGxWorkerStats {
 
 class NativePicaGxWorker final : public NativeA32CtrPicaAsync {
   public:
-    explicit NativePicaGxWorker(Oot3dNativePicaFrontend& frontend);
+    explicit NativePicaGxWorker(Sm3dlNativePicaFrontend& frontend);
     ~NativePicaGxWorker() override;
     NativePicaGxWorker(const NativePicaGxWorker&) = delete;
     NativePicaGxWorker& operator=(const NativePicaGxWorker&) = delete;
@@ -177,7 +177,7 @@ class NativePicaGxWorker final : public NativeA32CtrPicaAsync {
   private:
     void Loop();
 
-    Oot3dNativePicaFrontend& mFrontend;
+    Sm3dlNativePicaFrontend& mFrontend;
     mutable std::mutex mMutex;
     std::condition_variable mWork;
     std::condition_variable mIdle;
@@ -200,4 +200,4 @@ class NativePicaGxWorker final : public NativeA32CtrPicaAsync {
     std::thread::id mThreadId;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

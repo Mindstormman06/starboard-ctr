@@ -24,7 +24,7 @@ except ImportError:
     from native_process import popen_native, native_helper_environment
     from precompiled_titles import checked_file
 
-FORMAT = "triaevum_device_pipeline_preparation_v1"
+FORMAT = "sm3dl_device_pipeline_preparation_v1"
 CACHE_FILENAME = "nri_pipeline_cache.bin"
 
 
@@ -35,16 +35,16 @@ def installation_cache_directory(data_root: Path) -> Path:
 
 
 def renderer_cache_directory() -> Path:
-    """Match SDL_GetPrefPath(nullptr, 'oot3d_native_vulkan')/shader_cache.
+    """Match SDL_GetPrefPath(nullptr, 'sm3dl_native_vulkan')/shader_cache.
 
     Android's in-process host supplies its app-private directory instead. Under
     Flatpak these environment paths already refer to the sandbox's data area.
     """
-    override = os.environ.get("TRIAEVUM_RENDERER_CACHE_DIR")
+    override = os.environ.get("SM3DL_RENDERER_CACHE_DIR")
     if override:
         directory = Path(override)
         if not directory.is_absolute():
-            raise ValueError("TRIAEVUM_RENDERER_CACHE_DIR must be absolute")
+            raise ValueError("SM3DL_RENDERER_CACHE_DIR must be absolute")
         return directory
     if sys.platform == "win32":
         base = os.environ.get("APPDATA")
@@ -57,7 +57,7 @@ def renderer_cache_directory() -> Path:
         raise ValueError("This host must supply the renderer cache directory")
     if not root.is_absolute():
         raise ValueError("Renderer cache directory must be absolute")
-    return root / "oot3d_native_vulkan" / "shader_cache"
+    return root / "sm3dl_native_vulkan" / "shader_cache"
 
 
 def adopt_existing_cache(destination: Path, *, source: Path | None = None,

@@ -132,7 +132,7 @@ int main(int argc, char** argv) {
                 sourceDirectory = argv[++index];
             } else {
                 throw std::runtime_error(
-                    "usage: oot3d_native_pica_trace_inventory --trace "
+                    "usage: sm3dl_native_pica_trace_inventory --trace "
                     "<trace.jsonl> --output <inventory.json> "
                     "[--source-dir <directory>]");
             }
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
                     std::to_string(lineNumber) + ": " + exception.what());
             }
             if (event.value("format", std::string{}) !=
-                "oot3d_pica_semantic_trace_v1") {
+                "sm3dl_pica_semantic_trace_v1") {
                 throw std::runtime_error(
                     "unsupported semantic trace format at line " +
                     std::to_string(lineNumber));
@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
         for (const auto& [name, count] : unsupportedFeatureDrawCounts)
             unsupportedCounts[name] = count;
         const nlohmann::json inventory = {
-            {"format", "oot3d_pica_shader_inventory_v1"},
+            {"format", "sm3dl_pica_shader_inventory_v1"},
             {"descriptor_schema_version", descriptorSchemaVersion},
             {"source_trace", tracePath.generic_string()},
             {"source_directory", sourceDirectory.generic_string()},
@@ -393,7 +393,7 @@ int main(int argc, char** argv) {
                   << " source modules\n";
         return 0;
     } catch (const std::exception& exception) {
-        std::cerr << "oot3d_native_pica_trace_inventory: "
+        std::cerr << "sm3dl_native_pica_trace_inventory: "
                   << exception.what() << '\n';
         return 1;
     }

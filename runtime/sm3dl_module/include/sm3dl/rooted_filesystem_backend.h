@@ -1,7 +1,7 @@
-#ifndef TRIAEVUM_ROOTED_FILESYSTEM_BACKEND_H
-#define TRIAEVUM_ROOTED_FILESYSTEM_BACKEND_H
+#ifndef SM3DL_ROOTED_FILESYSTEM_BACKEND_H
+#define SM3DL_ROOTED_FILESYSTEM_BACKEND_H
 
-#include "triaevum/filesystem_service.h"
+#include "sm3dl/filesystem_service.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -9,7 +9,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 struct RootedFilesystemConfigV1 {
   std::unordered_map<std::string, std::filesystem::path> contentFiles;
@@ -37,23 +37,23 @@ public:
   RootedFilesystemBackendV1 &
   operator=(const RootedFilesystemBackendV1 &) = delete;
 
-  TriAevumModuleStatusV1 Open(TriAevumFilesystemRootV1 root,
+  Sm3dlModuleStatusV1 Open(Sm3dlFilesystemRootV1 root,
                               std::string_view utf8Path,
-                              TriAevumFilesystemOpenFlagsV1 flags,
+                              Sm3dlFilesystemOpenFlagsV1 flags,
                               FilesystemOpenResultV1 *result) override;
-  TriAevumModuleStatusV1 Read(std::uint64_t handle, std::uint64_t offset,
+  Sm3dlModuleStatusV1 Read(std::uint64_t handle, std::uint64_t offset,
                               std::span<std::uint8_t> destination,
                               FilesystemReadResultV1 *result) override;
-  TriAevumModuleStatusV1 Write(std::uint64_t handle, std::uint64_t offset,
+  Sm3dlModuleStatusV1 Write(std::uint64_t handle, std::uint64_t offset,
                                std::span<const std::uint8_t> data,
                                std::uint32_t *writtenSize) override;
-  TriAevumModuleStatusV1 Close(std::uint64_t handle) override;
-  TriAevumModuleStatusV1 Stat(TriAevumFilesystemRootV1 root,
+  Sm3dlModuleStatusV1 Close(std::uint64_t handle) override;
+  Sm3dlModuleStatusV1 Stat(Sm3dlFilesystemRootV1 root,
                               std::string_view utf8Path,
                               FilesystemStatV1 *result) override;
-  TriAevumModuleStatusV1 Resize(std::uint64_t handle,
+  Sm3dlModuleStatusV1 Resize(std::uint64_t handle,
                                 std::uint64_t size) override;
-  TriAevumModuleStatusV1 RemoveFile(TriAevumFilesystemRootV1 root,
+  Sm3dlModuleStatusV1 RemoveFile(Sm3dlFilesystemRootV1 root,
                                     std::string_view utf8Path, bool *removed) override;
 
   [[nodiscard]] RootedFilesystemStatsV1 Stats() const noexcept;
@@ -65,6 +65,6 @@ private:
   std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

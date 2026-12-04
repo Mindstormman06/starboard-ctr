@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_demo_host_types.h"
+#include "sm3dl_demo_host_types.h"
 
 namespace Fast {
 class Fast3dWindow;

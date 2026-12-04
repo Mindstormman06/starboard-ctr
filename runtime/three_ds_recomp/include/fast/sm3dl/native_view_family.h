@@ -1,9 +1,9 @@
 #pragma once
 
-#include "fast/oot3d/scene_view_runtime.h"
+#include "fast/sm3dl/scene_view_runtime.h"
 #include "fast/renderer3ds/pica_view_family.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using NativeFrameViewRole = ::Fast::Renderer3ds::PicaFrameViewRole;
 using NativeFrameView = ::Fast::Renderer3ds::PicaFrameView;
@@ -23,4 +23,4 @@ inline constexpr std::size_t kMaximumNativeViewFamilyViews =
         perspective, familyId, viewId);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

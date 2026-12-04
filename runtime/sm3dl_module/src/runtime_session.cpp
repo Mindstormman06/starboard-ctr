@@ -1,4 +1,4 @@
-#include "triaevum/runtime_session.h"
+#include "sm3dl/runtime_session.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 namespace {
 
 constexpr std::uint64_t kMaximumPrivateContentIndexBytes = 4U * 1024U * 1024U;
@@ -135,8 +135,8 @@ bool RuntimeSession::Initialize(RuntimeSessionError *error) {
   const std::string_view content(
       reinterpret_cast<const char *>(mPrivateContentIndex.data()),
       mPrivateContentIndex.size());
-  const TriAevumModuleStatusV1 status = mModule->Initialize(mHostApi, content);
-  if (status != TRIAEVUM_MODULE_OK_V1) {
+  const Sm3dlModuleStatusV1 status = mModule->Initialize(mHostApi, content);
+  if (status != SM3DL_MODULE_OK_V1) {
     SetError(error, RuntimeSessionErrorCode::ModuleInitialize,
              "private game module initialization failed");
     mPrivateContentIndex.clear();
@@ -178,36 +178,36 @@ const TamModuleMetadataV1 *RuntimeSession::Metadata() const {
   return mModule == nullptr ? nullptr : &mModule->Metadata();
 }
 
-TriAevumModuleStatusV1
-RuntimeSession::RunFrame(const TriAevumFrameInputV1 &input) {
-  return mModule == nullptr ? TRIAEVUM_MODULE_INVALID_ARGUMENT_V1
+Sm3dlModuleStatusV1
+RuntimeSession::RunFrame(const Sm3dlFrameInputV1 &input) {
+  return mModule == nullptr ? SM3DL_MODULE_INVALID_ARGUMENT_V1
                             : mModule->RunFrame(input);
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 RuntimeSession::SaveState(std::vector<std::uint8_t> *state) const {
-  return mModule == nullptr ? TRIAEVUM_MODULE_INVALID_ARGUMENT_V1
+  return mModule == nullptr ? SM3DL_MODULE_INVALID_ARGUMENT_V1
                             : mModule->SaveState(state);
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 RuntimeSession::LoadState(std::span<const std::uint8_t> state) {
-  return mModule == nullptr ? TRIAEVUM_MODULE_INVALID_ARGUMENT_V1
+  return mModule == nullptr ? SM3DL_MODULE_INVALID_ARGUMENT_V1
                             : mModule->LoadState(state);
 }
 
-TriAevumModuleStatusV1 RuntimeSession::MapGuestMemory(
-    const TriAevumGuestMemoryMapRequestV1 &request,
-    TriAevumGuestMemoryViewV1 *view) const {
-  return mModule == nullptr ? TRIAEVUM_MODULE_INVALID_ARGUMENT_V1
+Sm3dlModuleStatusV1 RuntimeSession::MapGuestMemory(
+    const Sm3dlGuestMemoryMapRequestV1 &request,
+    Sm3dlGuestMemoryViewV1 *view) const {
+  return mModule == nullptr ? SM3DL_MODULE_INVALID_ARGUMENT_V1
                             : mModule->MapGuestMemory(request, view);
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 RuntimeSession::UnmapGuestMemory(std::uint64_t token,
                                  std::uint32_t flags) const {
-  return mModule == nullptr ? TRIAEVUM_MODULE_INVALID_ARGUMENT_V1
+  return mModule == nullptr ? SM3DL_MODULE_INVALID_ARGUMENT_V1
                             : mModule->UnmapGuestMemory(token, flags);
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

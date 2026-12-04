@@ -1,18 +1,18 @@
-#ifndef TRIAEVUM_INPUT_SERVICE_ADAPTER_H
-#define TRIAEVUM_INPUT_SERVICE_ADAPTER_H
+#ifndef SM3DL_INPUT_SERVICE_ADAPTER_H
+#define SM3DL_INPUT_SERVICE_ADAPTER_H
 
-#include "triaevum/input_service.h"
+#include "sm3dl/input_service.h"
 
 #include <cstddef>
 #include <cstdint>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 class InputServiceBackendV1 {
 public:
   virtual ~InputServiceBackendV1() = default;
 
-  virtual TriAevumModuleStatusV1 ReadState(std::uint32_t playerIndex,
+  virtual Sm3dlModuleStatusV1 ReadState(std::uint32_t playerIndex,
                                            InputStateV1 *state) = 0;
 };
 
@@ -20,19 +20,19 @@ class InputHostServiceAdapterV1 final {
 public:
   explicit InputHostServiceAdapterV1(InputServiceBackendV1 &backend);
 
-  static TriAevumModuleStatusV1 TRIAEVUM_ABI_CALL Invoke(
-      void *context, std::uint32_t operation, TriAevumReadOnlyBytesV1 request,
-      TriAevumMutableBytesV1 response, std::size_t *responseSize);
+  static Sm3dlModuleStatusV1 SM3DL_ABI_CALL Invoke(
+      void *context, std::uint32_t operation, Sm3dlReadOnlyBytesV1 request,
+      Sm3dlMutableBytesV1 response, std::size_t *responseSize);
 
 private:
-  TriAevumModuleStatusV1 Dispatch(std::uint32_t operation,
-                                  TriAevumReadOnlyBytesV1 request,
-                                  TriAevumMutableBytesV1 response,
+  Sm3dlModuleStatusV1 Dispatch(std::uint32_t operation,
+                                  Sm3dlReadOnlyBytesV1 request,
+                                  Sm3dlMutableBytesV1 response,
                                   std::size_t *responseSize);
 
   InputServiceBackendV1 &mBackend;
 };
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

@@ -22,7 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class InputFrameDelay {
   public:
@@ -64,4 +64,4 @@ class InputFrameDelay {
     uint32_t mCooldown = 0U;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

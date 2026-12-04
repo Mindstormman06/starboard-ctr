@@ -4,7 +4,7 @@
 #include <mutex>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct TextureCatalogEntry {
     uint64_t ContentHash = 0;
@@ -33,4 +33,4 @@ class TextureCatalogRuntime final {
     std::vector<TextureCatalogEntry> mEntries;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

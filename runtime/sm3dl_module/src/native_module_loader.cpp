@@ -1,8 +1,8 @@
-#include "triaevum/native_module_loader.h"
+#include "sm3dl/native_module_loader.h"
 
-#include "triaevum/sha256.h"
-#include "triaevum/tam_metadata.h"
-#include "triaevum/tam_reader.h"
+#include "sm3dl/sha256.h"
+#include "sm3dl/tam_metadata.h"
+#include "sm3dl/tam_reader.h"
 
 #include <algorithm>
 #include <array>
@@ -31,7 +31,7 @@
 #include <unistd.h>
 #endif
 
-namespace triaevum::module {
+namespace sm3dl::module {
 namespace {
 
 void SetError(ModuleLoadError *error, ModuleLoadErrorCode code,
@@ -275,7 +275,7 @@ std::filesystem::path ExtractImage(const TamSectionView &image,
   return output;
 }
 
-bool HasNonzeroIdentity(const TriAevumModuleApiV1 &api) {
+bool HasNonzeroIdentity(const Sm3dlModuleApiV1 &api) {
   return std::any_of(std::begin(api.module_identity_sha256),
                      std::end(api.module_identity_sha256),
                      [](std::uint8_t value) { return value != 0U; });
@@ -287,7 +287,7 @@ struct LoadedNativeModule::Impl {
   std::filesystem::path extractedImage;
   std::filesystem::path extractedTitleAot;
   TamModuleMetadataV1 metadata;
-  const TriAevumModuleApiV1 *api = nullptr;
+  const Sm3dlModuleApiV1 *api = nullptr;
   bool initialized = false;
 #if defined(_WIN32)
   HMODULE library = nullptr;
@@ -328,7 +328,7 @@ LoadedNativeModule::Load(const std::filesystem::path &tamPath,
     return nullptr;
   }
   const TamParseResult parsed =
-      ParseTam(mapped->Bytes(), TRIAEVUM_RUNTIME_ABI_V1);
+      ParseTam(mapped->Bytes(), SM3DL_RUNTIME_ABI_V1);
   if (!parsed.Ok()) {
     SetError(error, ModuleLoadErrorCode::InvalidContainer,
              parsed.error.message);
@@ -381,14 +381,14 @@ LoadedNativeModule::Load(const std::filesystem::path &tamPath,
          BundleCacheKey(nativeImage->sha256, titleAotImage->sha256));
     extractedTitleAot = ExtractImage(
         *titleAotImage,
-        bundleDirectory / ("triaevum_title_aot" + std::string(extension)),
+        bundleDirectory / ("sm3dl_title_aot" + std::string(extension)),
         error);
     if (extractedTitleAot.empty()) {
       return nullptr;
     }
     extracted = ExtractImage(*nativeImage,
                              bundleDirectory /
-                                 ("oot3d_game_module" + std::string(extension)),
+                                 ("sm3dl_game_module" + std::string(extension)),
                              error);
   } else {
     extracted = ExtractImage(
@@ -415,30 +415,30 @@ LoadedNativeModule::Load(const std::filesystem::path &tamPath,
                  std::to_string(GetLastError()));
     return nullptr;
   }
-  const auto query = reinterpret_cast<TriAevumQueryModuleApiV1>(
-      GetProcAddress(impl->library, TRIAEVUM_MODULE_QUERY_SYMBOL_V1));
+  const auto query = reinterpret_cast<Sm3dlQueryModuleApiV1>(
+      GetProcAddress(impl->library, SM3DL_MODULE_QUERY_SYMBOL_V1));
 #else
   impl->library = dlopen(extracted.c_str(), RTLD_NOW | RTLD_LOCAL);
   if (impl->library == nullptr) {
     SetError(error, ModuleLoadErrorCode::DynamicLibrary, dlerror());
     return nullptr;
   }
-  const auto query = reinterpret_cast<TriAevumQueryModuleApiV1>(
-      dlsym(impl->library, TRIAEVUM_MODULE_QUERY_SYMBOL_V1));
+  const auto query = reinterpret_cast<Sm3dlQueryModuleApiV1>(
+      dlsym(impl->library, SM3DL_MODULE_QUERY_SYMBOL_V1));
 #endif
   if (query == nullptr) {
     SetError(error, ModuleLoadErrorCode::MissingQueryExport,
-             "native module has no TriAevumQueryModuleV1 export");
+             "native module has no Sm3dlQueryModuleV1 export");
     return nullptr;
   }
-  impl->api = query(TRIAEVUM_MODULE_QUERY_ABI_V1, TRIAEVUM_RUNTIME_ABI_V1);
+  impl->api = query(SM3DL_MODULE_QUERY_ABI_V1, SM3DL_RUNTIME_ABI_V1);
   if (impl->api == nullptr ||
-      impl->api->abi_version != TRIAEVUM_RUNTIME_ABI_V1) {
+      impl->api->abi_version != SM3DL_RUNTIME_ABI_V1) {
     SetError(error, ModuleLoadErrorCode::IncompatibleModuleAbi,
              "native module rejected the runtime ABI");
     return nullptr;
   }
-  if (impl->api->struct_size < sizeof(TriAevumModuleApiV1) ||
+  if (impl->api->struct_size < sizeof(Sm3dlModuleApiV1) ||
       impl->api->initialize == nullptr || impl->api->run_frame == nullptr ||
       impl->api->shutdown == nullptr || impl->api->state_size == nullptr ||
       impl->api->save_state == nullptr || impl->api->load_state == nullptr ||
@@ -460,7 +460,7 @@ LoadedNativeModule::Load(const std::filesystem::path &tamPath,
       new LoadedNativeModule(std::move(impl)));
 }
 
-const TriAevumModuleApiV1 &LoadedNativeModule::Api() const {
+const Sm3dlModuleApiV1 &LoadedNativeModule::Api() const {
   return *mImpl->api;
 }
 
@@ -478,88 +478,88 @@ const std::filesystem::path &LoadedNativeModule::ExtractedTitleAotPath() const {
 
 bool LoadedNativeModule::IsInitialized() const { return mImpl->initialized; }
 
-TriAevumModuleStatusV1
-LoadedNativeModule::Initialize(const TriAevumHostApiV1 &host,
+Sm3dlModuleStatusV1
+LoadedNativeModule::Initialize(const Sm3dlHostApiV1 &host,
                                std::string_view privateContentIndex) {
-  if (mImpl->initialized || host.struct_size < sizeof(TriAevumHostApiV1) ||
-      host.abi_version != TRIAEVUM_RUNTIME_ABI_V1 || host.log == nullptr ||
+  if (mImpl->initialized || host.struct_size < sizeof(Sm3dlHostApiV1) ||
+      host.abi_version != SM3DL_RUNTIME_ABI_V1 || host.log == nullptr ||
       host.monotonic_time_ns == nullptr || host.invoke_service == nullptr) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
-  const TriAevumModuleStatusV1 status = mImpl->api->initialize(
+  const Sm3dlModuleStatusV1 status = mImpl->api->initialize(
       &host, privateContentIndex.data(), privateContentIndex.size());
-  mImpl->initialized = status == TRIAEVUM_MODULE_OK_V1;
+  mImpl->initialized = status == SM3DL_MODULE_OK_V1;
   return status;
 }
 
-TriAevumModuleStatusV1
-LoadedNativeModule::RunFrame(const TriAevumFrameInputV1 &input) {
-  if (!mImpl->initialized || input.struct_size < sizeof(TriAevumFrameInputV1)) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+Sm3dlModuleStatusV1
+LoadedNativeModule::RunFrame(const Sm3dlFrameInputV1 &input) {
+  if (!mImpl->initialized || input.struct_size < sizeof(Sm3dlFrameInputV1)) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   return mImpl->api->run_frame(&input);
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 LoadedNativeModule::SaveState(std::vector<std::uint8_t> *state) const {
   if (!mImpl->initialized || state == nullptr) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   const std::size_t size = mImpl->api->state_size();
   state->assign(size, 0U);
   std::size_t written = 0;
-  const TriAevumModuleStatusV1 status =
+  const Sm3dlModuleStatusV1 status =
       mImpl->api->save_state({state->data(), state->size()}, &written);
-  if (status != TRIAEVUM_MODULE_OK_V1 || written > state->size()) {
+  if (status != SM3DL_MODULE_OK_V1 || written > state->size()) {
     state->clear();
-    return status == TRIAEVUM_MODULE_OK_V1 ? TRIAEVUM_MODULE_TITLE_ERROR_V1
+    return status == SM3DL_MODULE_OK_V1 ? SM3DL_MODULE_TITLE_ERROR_V1
                                            : status;
   }
   state->resize(written);
   return status;
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 LoadedNativeModule::LoadState(std::span<const std::uint8_t> state) {
   if (!mImpl->initialized) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   return mImpl->api->load_state({state.data(), state.size()});
 }
 
-TriAevumModuleStatusV1 LoadedNativeModule::MapGuestMemory(
-    const TriAevumGuestMemoryMapRequestV1 &request,
-    TriAevumGuestMemoryViewV1 *view) const {
+Sm3dlModuleStatusV1 LoadedNativeModule::MapGuestMemory(
+    const Sm3dlGuestMemoryMapRequestV1 &request,
+    Sm3dlGuestMemoryViewV1 *view) const {
   if (view == nullptr ||
-      request.struct_size < sizeof(TriAevumGuestMemoryMapRequestV1) ||
+      request.struct_size < sizeof(Sm3dlGuestMemoryMapRequestV1) ||
       request.byte_count == 0U ||
-      (request.access & ~(TRIAEVUM_GUEST_MEMORY_READ_V1 |
-                          TRIAEVUM_GUEST_MEMORY_WRITE_V1)) != 0U ||
+      (request.access & ~(SM3DL_GUEST_MEMORY_READ_V1 |
+                          SM3DL_GUEST_MEMORY_WRITE_V1)) != 0U ||
       request.access == 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   *view = {};
-  view->struct_size = sizeof(TriAevumGuestMemoryViewV1);
-  const TriAevumModuleStatusV1 status =
+  view->struct_size = sizeof(Sm3dlGuestMemoryViewV1);
+  const Sm3dlModuleStatusV1 status =
       mImpl->api->map_guest_memory(&request, view);
-  if (status != TRIAEVUM_MODULE_OK_V1) {
+  if (status != SM3DL_MODULE_OK_V1) {
     *view = {};
     return status;
   }
-  if (view->struct_size < sizeof(TriAevumGuestMemoryViewV1) ||
+  if (view->struct_size < sizeof(Sm3dlGuestMemoryViewV1) ||
       view->data == nullptr || view->size < request.byte_count ||
       view->token == 0U || (view->access & request.access) != request.access) {
     *view = {};
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 LoadedNativeModule::UnmapGuestMemory(std::uint64_t token,
                                      std::uint32_t flags) const {
-  if (token == 0U || (flags & ~TRIAEVUM_GUEST_MEMORY_UNMAP_WRITTEN_V1) != 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+  if (token == 0U || (flags & ~SM3DL_GUEST_MEMORY_UNMAP_WRITTEN_V1) != 0U) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   return mImpl->api->unmap_guest_memory(token, flags);
 }
@@ -571,4 +571,4 @@ void LoadedNativeModule::Shutdown() {
   }
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

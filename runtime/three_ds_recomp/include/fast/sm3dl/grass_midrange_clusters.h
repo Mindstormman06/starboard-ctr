@@ -1,6 +1,6 @@
 #pragma once
-#include "fast/oot3d/grass_mask_interior.h"
-#include "fast/oot3d/grass_cluster_limits.h"
+#include "fast/sm3dl/grass_mask_interior.h"
+#include "fast/sm3dl/grass_cluster_limits.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 #include <tuple>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 
 struct GrassMidrangeRoot {
@@ -323,4 +323,4 @@ inline GrassMidrangeTopology BuildGrassMidrangeTopology(uint32_t segments) {
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

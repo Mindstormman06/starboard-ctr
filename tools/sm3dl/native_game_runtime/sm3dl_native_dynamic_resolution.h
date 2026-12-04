@@ -12,7 +12,7 @@
 //
 // The controller watches the GPU time of the step frames (the same
 // stall-free GL_TIMESTAMP measure the governor learns,
-// oot3d_native_gpu_frame_timer.h; no render-thread time: a smaller image
+// sm3dl_native_gpu_frame_timer.h; no render-thread time: a smaller image
 // only saves GPU work) and moves the scale in steps of 0.25 between
 // MaxScale (config/resolution_scale) and MinScale:
 //   down - the pair (twice the step frame while interpolating: both are one
@@ -50,7 +50,7 @@
 // 13-28% at 28-30 and 33-80% above. Down at pair + 3 > 28.3 (pair > 25.3),
 // up when the pair predicted at the scale above + 3 <= 26.7 (pair <= 23.7).
 //
-// Pure logic (no GL, no clock): oot3d_native_dynamic_resolution_tests.cpp.
+// Pure logic (no GL, no clock): sm3dl_native_dynamic_resolution_tests.cpp.
 
 #include <algorithm>
 #include <array>
@@ -59,7 +59,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct DynamicResolutionConfig {
   // config/resolution_scale (the allocated images) and the lowest scale.
@@ -313,4 +313,4 @@ private:
   DynamicResolutionStats mStats{};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

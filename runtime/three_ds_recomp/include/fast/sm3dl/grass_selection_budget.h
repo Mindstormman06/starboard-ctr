@@ -6,7 +6,7 @@
 #include <limits>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Worker bins are sorted subsequences of the original anchor traversal, with
 // each anchor in exactly one bin. Keep the same prefix a serial budget would
@@ -41,4 +41,4 @@ uint32_t LimitGrassSelectionBins(std::array<std::vector<uint32_t>, N>& bins, uin
     return budget;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,7 +1,7 @@
-diff --git a/src/video_core/pica/oot3d_pica_frame_dump.cpp b/src/video_core/pica/oot3d_pica_frame_dump.cpp
+diff --git a/src/video_core/pica/sm3dl_pica_frame_dump.cpp b/src/video_core/pica/sm3dl_pica_frame_dump.cpp
 index 84c130b83..54a9b67b4 100644
---- a/src/video_core/pica/oot3d_pica_frame_dump.cpp
-+++ b/src/video_core/pica/oot3d_pica_frame_dump.cpp
+--- a/src/video_core/pica/sm3dl_pica_frame_dump.cpp
++++ b/src/video_core/pica/sm3dl_pica_frame_dump.cpp
 @@ -13,6 +13,8 @@
  #include <filesystem>
  #include <fstream>
@@ -37,13 +37,13 @@ index 84c130b83..54a9b67b4 100644
  
  std::string ToLower(std::string_view value) {
 @@ -139,6 +145,7 @@ Config ReadConfig() {
-             : config.dump_dir / "oot3d_pica_register_watch.jsonl";
+             : config.dump_dir / "sm3dl_pica_register_watch.jsonl";
  
-     config.frames_per_trigger = std::max<u32>(1, EnvU32("OOT3D_PICA_DUMP_FRAMES", 1));
-+    config.shader_seed = EnvFlag("OOT3D_PICA_DUMP_SHADER_SEED");
+     config.frames_per_trigger = std::max<u32>(1, EnvU32("SM3DL_PICA_DUMP_FRAMES", 1));
++    config.shader_seed = EnvFlag("SM3DL_PICA_DUMP_SHADER_SEED");
      config.max_vertices_per_draw =
-         std::max<u32>(1, EnvU32("OOT3D_PICA_DUMP_MAX_VERTICES", 16384));
-     config.immediate = EnvFlag("OOT3D_PICA_DUMP_IMMEDIATE");
+         std::max<u32>(1, EnvU32("SM3DL_PICA_DUMP_MAX_VERTICES", 16384));
+     config.immediate = EnvFlag("SM3DL_PICA_DUMP_IMMEDIATE");
 @@ -371,6 +378,8 @@ bool OpenCapture(State& state) {
      state.current_draw_vertex_index = 0;
      state.current_draw_vertices_truncated = false;
@@ -199,18 +199,18 @@ index 84c130b83..54a9b67b4 100644
 +    return state.active && !state.config.shader_seed;
  }
  
- } // namespace Pica::Oot3dPicaFrameDump
-diff --git a/src/video_core/pica/oot3d_pica_frame_dump.h b/src/video_core/pica/oot3d_pica_frame_dump.h
+ } // namespace Pica::Sm3dlPicaFrameDump
+diff --git a/src/video_core/pica/sm3dl_pica_frame_dump.h b/src/video_core/pica/sm3dl_pica_frame_dump.h
 index c7589512a..15532e47f 100644
---- a/src/video_core/pica/oot3d_pica_frame_dump.h
-+++ b/src/video_core/pica/oot3d_pica_frame_dump.h
+--- a/src/video_core/pica/sm3dl_pica_frame_dump.h
++++ b/src/video_core/pica/sm3dl_pica_frame_dump.h
 @@ -9,6 +9,8 @@
  #include "video_core/pica/regs_internal.h"
  #include "video_core/pica/shader_setup.h"
  
 +namespace Pica { class PicaCore; }
 +
- namespace Pica::Oot3dPicaFrameDump {
+ namespace Pica::Sm3dlPicaFrameDump {
  
  void PollTrigger();
 @@ -28,7 +30,7 @@ void RecordShaderUniformUpload(PAddr cmd_list_addr, u32 cmd_list_offset_words, c
@@ -229,18 +229,18 @@ index 5007e2aaa..924ca6cf1 100644
 @@ -1163,7 +1163,7 @@ void PicaCore::SubmitImmediate(u32 value) {
  void PicaCore::DrawImmediate() {
      ProjectionMatrixPatchGuard projection_patch{vs_setup, regs, true};
-     Oot3dPicaFrameDump::BeginDraw(regs.internal, vs_setup, gs_setup, cmd_list.addr,
+     Sm3dlPicaFrameDump::BeginDraw(regs.internal, vs_setup, gs_setup, cmd_list.addr,
 -                                  cmd_list.current_index, false, "immediate");
 +                                  cmd_list.current_index, false, "immediate", *this);
-     SCOPE_EXIT({ Oot3dPicaFrameDump::EndDraw(); });
+     SCOPE_EXIT({ Sm3dlPicaFrameDump::EndDraw(); });
      rasterizer->SetPCVRDrawContext(cmd_list.current_index, false, false);
      RecordCullingProbeDraw(memory, regs, vs_setup, gs_setup, cmd_list, "immediate", false,
 @@ -1331,7 +1331,7 @@ void PicaCore::DrawArrays(bool is_indexed) {
  
      ProjectionMatrixPatchGuard projection_patch{vs_setup, regs, true};
-     Oot3dPicaFrameDump::BeginDraw(regs.internal, vs_setup, gs_setup, cmd_list.addr,
+     Sm3dlPicaFrameDump::BeginDraw(regs.internal, vs_setup, gs_setup, cmd_list.addr,
 -                                  cmd_list.current_index, is_indexed, "arrays");
 +                                  cmd_list.current_index, is_indexed, "arrays", *this);
-     SCOPE_EXIT({ Oot3dPicaFrameDump::EndDraw(); });
+     SCOPE_EXIT({ Sm3dlPicaFrameDump::EndDraw(); });
      pcvr_draw_arrays_vertex_output_control_active = false;
      pcvr_current_draw_vertex_output_scale_requested = false;

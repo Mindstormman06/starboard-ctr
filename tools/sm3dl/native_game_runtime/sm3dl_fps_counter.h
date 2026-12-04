@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Contador de FPS na tela (config/fps_counter). Conta os quadros apresentados,
 // inclusive os interpolados do fps60, e fecha uma média a cada `windowSeconds`;
@@ -49,4 +49,4 @@ private:
   char mText[48] = "-- FPS";
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

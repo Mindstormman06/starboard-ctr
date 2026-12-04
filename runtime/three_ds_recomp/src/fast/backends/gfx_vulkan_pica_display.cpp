@@ -1,6 +1,6 @@
 // Native PICA on Vulkan: display transfers, the display-effect graph, scene composition for copies,
 // clears, overlays and memory fills.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 #include "fast/renderer3ds/pica_surface_debug.h"
 
@@ -14,8 +14,8 @@ namespace {
 // the same scene, so the providers and their anchors live here once instead of
 // in two lists.
 struct NativePicaTargetEndDispatch {
-    const Oot3d::PicaCompositionStageAnchor* ShadowAnchor = nullptr;
-    const Oot3d::PicaCompositionStageAnchor* PointShadowAnchor = nullptr;
+    const Sm3dl::PicaCompositionStageAnchor* ShadowAnchor = nullptr;
+    const Sm3dl::PicaCompositionStageAnchor* PointShadowAnchor = nullptr;
     bool DispatchGeometry = false;
 };
 
@@ -27,11 +27,11 @@ struct NativePicaTargetEndDispatch {
 // once the sequence has passed its insertion point - including a target-end
 // anchor, which is reached only after every draw of the sequence.
 [[nodiscard]] NativePicaTargetEndDispatch ResolveNativePicaTargetEndDispatch(
-    const Oot3d::PicaCompositionSchedule& schedule,
+    const Sm3dl::PicaCompositionSchedule& schedule,
     const ::Fast::Renderer::ExtensionPassSchedulePlan& shadowSchedule,
     const ::Fast::Renderer::ExtensionPassSchedulePlan& pointShadowSchedule,
     bool geometryProviderValid,
-    const ::Oot3d::Renderer::PicaCompositionTargetReference& target,
+    const ::Sm3dl::Renderer::PicaCompositionTargetReference& target,
     uint64_t submissionId, bool geometryTargetPublished,
     bool geometryAlreadyAttempted) {
     NativePicaTargetEndDispatch dispatch;
@@ -39,14 +39,14 @@ struct NativePicaTargetEndDispatch {
         return dispatch;
     }
     if (shadowSchedule.Valid()) {
-        const auto* anchor = Oot3d::FindPicaEffectPassAnchor(schedule, shadowSchedule, target);
+        const auto* anchor = Sm3dl::FindPicaEffectPassAnchor(schedule, shadowSchedule, target);
         if (anchor != nullptr && schedule.Reached(*anchor) &&
             (submissionId != 0U || anchor->AtTargetEnd)) {
             dispatch.ShadowAnchor = anchor;
         }
     }
     if (pointShadowSchedule.Valid()) {
-        const auto* anchor = Oot3d::FindPicaEffectPassAnchor(schedule, pointShadowSchedule, target);
+        const auto* anchor = Sm3dl::FindPicaEffectPassAnchor(schedule, pointShadowSchedule, target);
         if (anchor != nullptr && schedule.Reached(*anchor) &&
             (submissionId != 0U || anchor->AtTargetEnd)) {
             dispatch.PointShadowAnchor = anchor;
@@ -104,7 +104,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             }
             // A source inside the target (InputLineOffset) reads only its
             // rows; the host image may hold the target at a render scale.
-            const auto sourceRows = Oot3d::PicaDisplayTransferSourceRowsFor(
+            const auto sourceRows = Sm3dl::PicaDisplayTransferSourceRowsFor(
                 source->Key.Height, transfer.InputHeight, transfer.InputLineOffset);
             if (!sourceRows.has_value()) {
                 throw std::runtime_error(
@@ -117,7 +117,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             const uint32_t sourceFirstRow = hostRows(sourceRows->First);
             std::string transferPlanError;
             const auto transferPlan =
-                Oot3d::BuildPicaDisplayTransferPlan({
+                Sm3dl::BuildPicaDisplayTransferPlan({
                     transfer.InputWidth,
                     transfer.InputLineOffset != 0U ? sourceRows->Count : transfer.InputHeight,
                     transfer.OutputWidth,
@@ -127,8 +127,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
                     transfer.Flags,
                     // Target extents follow this policy for the acquired
                     // swapchain (stale targets are rebuilt at frame start).
-                    Oot3d::IsNativeTopScreenTarget({source->Key.Width, source->Key.Height}) &&
-                        Oot3d::NativeTopScreenAtPresentedDensity(
+                    Sm3dl::IsNativeTopScreenTarget({source->Key.Width, source->Key.Height}) &&
+                        Sm3dl::NativeTopScreenAtPresentedDensity(
                             {mSwapchainExtent.width, mSwapchainExtent.height}),
                 }, &transferPlanError);
             if (!transferPlan.has_value()) {
@@ -137,9 +137,9 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
                     transferPlanError);
             }
             if (transfer.InputLineOffset == 0U &&
-                source->Key.Width == Oot3d::kNativeTopScreenPhysicalWidth &&
-                source->Key.Height == Oot3d::kNativeTopScreenPhysicalHeight) {
-                Oot3d::GraphicsSettingsRuntime::Instance().PublishSceneExtent(
+                source->Key.Width == Sm3dl::kNativeTopScreenPhysicalWidth &&
+                source->Key.Height == Sm3dl::kNativeTopScreenPhysicalHeight) {
+                Sm3dl::GraphicsSettingsRuntime::Instance().PublishSceneExtent(
                     transferPlan->DestinationHeight, transferPlan->DestinationWidth);
             }
 
@@ -148,7 +148,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             const auto perspective = SamplePerspective(source);
             (void)mNativeSceneView.Publish(
                 mFrameCounter, mPicaSceneFrame, perspective);
-            const ::Oot3d::Renderer::PicaCompositionTargetReference
+            const ::Sm3dl::Renderer::PicaCompositionTargetReference
                 compositionTarget{
                     source->Key.RenderTargetNamespace,
                     source->Key.ColorPhysicalAddress,
@@ -178,7 +178,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             if (targetEnd.DispatchGeometry) {
                 TryRenderInteractiveGrass(
                     *source, graphicsSettings,
-                    Oot3d::EffectGeometryProviderInvocationKind::DeclaredBoundary);
+                    Sm3dl::EffectGeometryProviderInvocationKind::DeclaredBoundary);
             }
             EndNativePicaRenderPass();
             if (mRenderPassActive) {
@@ -197,7 +197,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
                 transfer.RenderTargetNamespace,
                 transfer.OutputPhysicalAddress);
             const auto displayComposition =
-                Oot3d::ResolvePicaDisplayComposition(
+                Sm3dl::ResolvePicaDisplayComposition(
                     mNativePicaCompositionSchedule,
                     compositionTarget);
             display.CompositionDomain = displayComposition.Domain;
@@ -227,7 +227,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             }
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::DisplayTransfer,
+                Sm3dl::GpuProfileScope::DisplayTransfer,
                 mCommandBuffers[mCurrentFrame]);
             const VkImage displayCopySource = source->ColorImage;
             // The NRI pass reads from row 0; a lower origin takes the blit.
@@ -374,7 +374,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDisplayTransfer(
             }
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::DisplayTransfer,
+                Sm3dl::GpuProfileScope::DisplayTransfer,
                 mCommandBuffers[mCurrentFrame]);
             display.Initialized = true;
             mDiagnostics.RecordDisplayTransfer(false);
@@ -417,7 +417,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // The traced GI light carries the sources' relative weights; their
         // largest gain applies when it is composed.
         const auto giSources =
-            Oot3d::ResolveGlobalIlluminationSources(presentationSettings.Effects.GlobalIllumination);
+            Sm3dl::ResolveGlobalIlluminationSources(presentationSettings.Effects.GlobalIllumination);
         // The camera of the scene this boundary or transfer composes.
         const NativePicaRenderTarget* sceneViewTarget = copySource;
         if (copyOutput == nullptr) {
@@ -467,7 +467,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         };
         const bool worldSurface =
             display.CompositionDomain ==
-                ::Oot3d::Renderer::PicaCompositionDomain::Scene &&
+                ::Sm3dl::Renderer::PicaCompositionDomain::Scene &&
             (display.SceneResolved || display.SceneEffectsResolved);
         // The scene before native UI transferred beside this display.
         const NativePicaDisplayImage* sceneBeforeUi = nullptr;
@@ -483,9 +483,9 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // frame composes its other scene stages without them.
         const bool antiAliasingAvailableHere = [&] {
             if (!copyBoundary || !beforeNativeUi || copySource == nullptr) return true;
-            const Oot3d::SceneSurfaceKey surface{
+            const Sm3dl::SceneSurfaceKey surface{
                 transfer.RenderTargetNamespace, copySource->Key.ColorPhysicalAddress,
-                Oot3d::SceneSurfaceKind::Output};
+                Sm3dl::SceneSurfaceKind::Output};
             const bool taaTaken = mTaaExecutedThisFrame && mTaaSurface.has_value() &&
                 *mTaaSurface != surface;
             const bool smaaTaken = mSmaaExecutedThisFrame &&
@@ -496,52 +496,52 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // Screen-space GI joins the plan once its pipelines (created off the
         // frame) are ready; until then the boundary composes no GI.
         const bool screenSpaceGiRequested = presentationSettings.Effects.GlobalIllumination.Mode ==
-                                            Oot3d::GlobalIlluminationMode::ScreenSpace;
+                                            Sm3dl::GlobalIlluminationMode::ScreenSpace;
         const bool screenSpaceGiReady = screenSpaceGiRequested && mScreenSpaceGi.Prepare();
         PublishGlobalIlluminationStatus(presentationSettings.Effects.GlobalIllumination.Mode);
         // Only a provider that can execute is planned: one that is missing or
         // was withdrawn after a failure leaves the display unscaled.
         const bool upscalerAvailable = [&] {
             switch (presentationSettings.Upscaler) {
-                case Oot3d::UpscalerProvider::Nis:
+                case Sm3dl::UpscalerProvider::Nis:
                     return mNriUpscalerPass.Available();
-                case Oot3d::UpscalerProvider::Fsr:
+                case Sm3dl::UpscalerProvider::Fsr:
                     return mNriUpscalerPass.FsrAvailable();
-                case Oot3d::UpscalerProvider::Dlss:
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+                case Sm3dl::UpscalerProvider::Dlss:
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
                     if (mD3d12NgxProvider.Available()) return true;
 #endif
                     return mNriUpscalerPass.DlssAvailable();
-                case Oot3d::UpscalerProvider::Xess:
+                case Sm3dl::UpscalerProvider::Xess:
                     return false;
             }
             return false;
         }();
-        const auto effectPlan = Oot3d::BuildDisplayEffectPlan({
+        const auto effectPlan = Sm3dl::BuildDisplayEffectPlan({
             .AlphaOverlay = alphaOverlay,
             .WorldSurface = worldSurface,
             .PerspectiveAvailable = presentationPerspective.has_value(),
             .CameraAvailable = presentationPerspective.has_value() &&
                 presentationPerspective->CameraAvailable,
             .SmaaAvailable = mSmaa1xPass.Available(),
-            .ForceTaa = environmentEnabled("OOT3D_GRAPHICS_TAA"),
-            .ForceMotion = environmentEnabled("OOT3D_GRAPHICS_MOTION"),
+            .ForceTaa = environmentEnabled("SM3DL_GRAPHICS_TAA"),
+            .ForceMotion = environmentEnabled("SM3DL_GRAPHICS_MOTION"),
             .AmbientOcclusion =
                 presentationSettings.Effects.AmbientOcclusion,
             .AmbientOcclusionTemporal =
-                presentationSettings.Effects.AmbientOcclusion == Oot3d::AmbientOcclusionMode::Mxao &&
+                presentationSettings.Effects.AmbientOcclusion == Sm3dl::AmbientOcclusionMode::Mxao &&
                 presentationSettings.Effects.MxaoTemporal && mMxaoPass.Available(),
             .AmbientOcclusionFaceNormal =
-                Oot3d::EffectsReadFaceNormal(presentationSettings.Effects) && mMxaoPass.Available(),
+                Sm3dl::EffectsReadFaceNormal(presentationSettings.Effects) && mMxaoPass.Available(),
             // A water-only trace reflects only the water this frame drew (the
             // title's bodies, catalog planes); without any it writes zero
             // everywhere, so the frame plans no reflection, Hi-Z included.
             .Reflections = mWaterOnlyReflections && mReflectableWaterFrame != mFrameCounter
-                ? Oot3d::ReflectionMode::Off
+                ? Sm3dl::ReflectionMode::Off
                 : presentationSettings.Effects.Reflections,
             .GlobalIllumination =
                 (presentationSettings.Effects.GlobalIllumination.Mode ==
-                     Oot3d::GlobalIlluminationMode::BrixelizerGi &&
+                     Sm3dl::GlobalIlluminationMode::BrixelizerGi &&
                  mBrixelizerGiPass.Available() && mBrixelizerScene.Available()) ||
                 screenSpaceGiReady,
             .GlobalIlluminationSpecular = presentationSettings.Effects.GlobalIllumination.Specular,
@@ -552,7 +552,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             .AntiAliasing = presentationSettings.AntiAliasing,
             .Upscaler = presentationSettings.Upscaler,
             .UpscalerAvailable = upscalerAvailable,
-            .GuideDiagnostics = Oot3d::PicaGuideDiagnosticMode() != 0,
+            .GuideDiagnostics = Sm3dl::PicaGuideDiagnosticMode() != 0,
             .NativeSceneBoundary = copyBoundary,
             .BeforeNativeUi = copyBoundary && beforeNativeUi && antiAliasingAvailableHere,
             .SceneEffectsResolved = display.SceneEffectsResolved,
@@ -560,97 +560,97 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             .Purpose = mNativePicaCompositionSchedule.Purpose(),
         });
         const auto motionBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::Motion));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::Motion));
         const auto aoBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::AmbientOcclusion));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::AmbientOcclusion));
         const auto hiZBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::HiZ));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::HiZ));
         const auto workingColorBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::WorkingColor));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::WorkingColor));
         const auto reflectionBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::Reflections));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::Reflections));
         const auto compositeBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::Composite));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::Composite));
         const auto globalIlluminationBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::GlobalIllumination));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::GlobalIllumination));
         const auto taaBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::Taa));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::Taa));
         const auto temporalUpscalerBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::TemporalUpscaler));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::TemporalUpscaler));
         const auto nisBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::Nis));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::Nis));
         const auto smaaBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::Smaa));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::Smaa));
         const auto scanoutBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::Scanout));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::Scanout));
         const auto sceneCompositionBarrierPlan =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 effectPlan.Graph,
-                Oot3d::DisplayEffectPassName(
-                    Oot3d::DisplayEffectPass::SceneComposition));
+                Sm3dl::DisplayEffectPassName(
+                    Sm3dl::DisplayEffectPass::SceneComposition));
         if (!effectPlan.Graph.Valid()) {
             throw std::runtime_error(
                 "display effect graph is invalid: " +
                 effectPlan.Graph.Error);
         }
         const auto recordEffectPassTransitions =
-            [this](const Oot3d::EffectPassBarrierExecution& execution) {
+            [this](const Sm3dl::EffectPassBarrierExecution& execution) {
                 mDiagnostics.RecordEffectGraphInternalImageTransitions(
                     execution.PlannedGraphTransitionCount(),
                     execution.EmittedGraphTransitionCount(),
                     execution.PlannedPrivateTransitionCount(),
                     execution.EmittedPrivateTransitionCount());
             };
-        Oot3d::DisplayEffectExecutionLedger effectExecution(effectPlan);
-        using EffectOutcome = Oot3d::DisplayEffectExecutionOutcome;
+        Sm3dl::DisplayEffectExecutionLedger effectExecution(effectPlan);
+        using EffectOutcome = Sm3dl::DisplayEffectExecutionOutcome;
         // Every declared pass of this boundary is accounted for exactly once,
         // including the boundary composition that a native consumer samples.
-        const auto recordDeclared = [&](Oot3d::DisplayEffectPass pass,
+        const auto recordDeclared = [&](Sm3dl::DisplayEffectPass pass,
                                         EffectOutcome outcome) {
-            slowSteps.Mark(Oot3d::DisplayEffectPassName(pass));
-            mGpuProfiler.MarkCompleted(mCurrentFrame, Oot3d::DisplayEffectPassName(pass).data(),
+            slowSteps.Mark(Sm3dl::DisplayEffectPassName(pass));
+            mGpuProfiler.MarkCompleted(mCurrentFrame, Sm3dl::DisplayEffectPassName(pass).data(),
                                        mCommandBuffers[mCurrentFrame]);
             if (effectPlan.Enabled(pass) &&
                 !effectExecution.Record(pass, outcome)) {
                 throw std::runtime_error(
                     "display effect execution ledger rejected " +
-                    std::string(Oot3d::DisplayEffectPassName(pass)));
+                    std::string(Sm3dl::DisplayEffectPassName(pass)));
             }
         };
         const auto producedOutcome = [](bool attempted, bool produced,
@@ -675,35 +675,35 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 std::numeric_limits<uint32_t>::max())),
             static_cast<uint32_t>(effectPlan.Graph.Barriers.size()));
         const bool wantsAmbientOcclusion = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::AmbientOcclusion);
+            Sm3dl::DisplayEffectPass::AmbientOcclusion);
         const bool wantsOutline = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::Outline);
+            Sm3dl::DisplayEffectPass::Outline);
         const bool wantsReflections = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::Reflections);
+            Sm3dl::DisplayEffectPass::Reflections);
         const bool wantsHiZ = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::HiZ);
+            Sm3dl::DisplayEffectPass::HiZ);
         const bool wantsWorkingColor = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::WorkingColor);
+            Sm3dl::DisplayEffectPass::WorkingColor);
         const bool wantsFidelityFxSssr =
             wantsReflections && effectPlan.ReflectionProvider ==
-                Oot3d::ReflectionMode::FidelityFxSssr;
+                Sm3dl::ReflectionMode::FidelityFxSssr;
         const bool wantsTemporalMetadata = effectPlan.TemporalMetadata;
         const bool wantsTaa = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::Taa);
+            Sm3dl::DisplayEffectPass::Taa);
         const bool wantsSmaa = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::Smaa);
+            Sm3dl::DisplayEffectPass::Smaa);
         const bool wantsNis = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::Nis);
+            Sm3dl::DisplayEffectPass::Nis);
         const bool wantsTemporalUpscaler = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::TemporalUpscaler);
+            Sm3dl::DisplayEffectPass::TemporalUpscaler);
         const bool wantsFsr = wantsTemporalUpscaler &&
-            effectPlan.Upscaler == Oot3d::UpscalerProvider::Fsr;
+            effectPlan.Upscaler == Sm3dl::UpscalerProvider::Fsr;
         const bool wantsDlss = wantsTemporalUpscaler &&
-            effectPlan.Upscaler == Oot3d::UpscalerProvider::Dlss;
+            effectPlan.Upscaler == Sm3dl::UpscalerProvider::Dlss;
         const bool wantsMotionVectors = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::Motion);
+            Sm3dl::DisplayEffectPass::Motion);
         const bool wantsGlobalIllumination = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::GlobalIllumination);
+            Sm3dl::DisplayEffectPass::GlobalIllumination);
         NativePicaRenderTarget* effectGuideTarget = nullptr;
         if (copyBoundary) {
             // A boundary declares its own source: the target whose scene it
@@ -727,30 +727,30 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 }
             }
         }
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientMotionOutput = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientReactiveOutput = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientAmbientOcclusionOutput = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientHiZOutput = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientLinearWorkingColor = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientReflectionOutput = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientDiffuseIllumination = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientSpecularIllumination = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientCompositeOutput = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientAntiAliasedOutput = nullptr;
-        const Oot3d::NriEffectGraphTransientImageBinding*
+        const Sm3dl::NriEffectGraphTransientImageBinding*
             transientUpscaledOutput = nullptr;
         const bool smaaReadsComposite = effectPlan.Enabled(
-            Oot3d::DisplayEffectPass::Composite);
+            Sm3dl::DisplayEffectPass::Composite);
         const uint32_t plannedSmaaWidth =
             smaaReadsComposite && effectGuideTarget != nullptr
                 ? effectGuideTarget->Width
@@ -771,47 +771,47 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // An upscaler's render resolution is its colour input's extent: the
         // display (SceneColor), the working colour, or a composition
         // allocated on the scene target.
-        const auto colorInput = [&effectPlan](Oot3d::DisplayEffectPass pass) {
+        const auto colorInput = [&effectPlan](Sm3dl::DisplayEffectPass pass) {
             for (const auto& use : effectPlan.Bindings(pass)) {
-                if (Oot3d::ReadsEffectResource(use.Access) &&
-                    Oot3d::EffectResourceCarriesColor(use.Resource))
+                if (Sm3dl::ReadsEffectResource(use.Access) &&
+                    Sm3dl::EffectResourceCarriesColor(use.Resource))
                     return use.Resource;
             }
-            return Oot3d::EffectResource::SceneColor;
+            return Sm3dl::EffectResource::SceneColor;
         };
         const auto upscalerColor = colorInput(wantsTemporalUpscaler
-            ? Oot3d::DisplayEffectPass::TemporalUpscaler
-            : Oot3d::DisplayEffectPass::Nis);
+            ? Sm3dl::DisplayEffectPass::TemporalUpscaler
+            : Sm3dl::DisplayEffectPass::Nis);
         // The display and its scene before native UI share the display's
         // extent; the working colour has its planned one; a composition on the
         // scene target has the target's.
         const bool upscalerReadsGuideDomain = effectGuideTarget != nullptr &&
             (wantsTemporalUpscaler || wantsNis) &&
-            upscalerColor != Oot3d::EffectResource::SceneColor &&
-            upscalerColor != Oot3d::EffectResource::SceneBeforeUi &&
-            upscalerColor != Oot3d::EffectResource::LinearWorkingColor;
+            upscalerColor != Sm3dl::EffectResource::SceneColor &&
+            upscalerColor != Sm3dl::EffectResource::SceneBeforeUi &&
+            upscalerColor != Sm3dl::EffectResource::LinearWorkingColor;
         const uint32_t plannedUpscalerInputWidth = upscalerReadsGuideDomain
             ? effectGuideTarget->Width
-            : upscalerColor == Oot3d::EffectResource::LinearWorkingColor
+            : upscalerColor == Sm3dl::EffectResource::LinearWorkingColor
                 ? plannedWorkingColorWidth : display.Width;
         const uint32_t plannedUpscalerInputHeight = upscalerReadsGuideDomain
             ? effectGuideTarget->Height
-            : upscalerColor == Oot3d::EffectResource::LinearWorkingColor
+            : upscalerColor == Sm3dl::EffectResource::LinearWorkingColor
                 ? plannedWorkingColorHeight : display.Height;
         const auto plannedUpscalerContract =
-            Oot3d::ResolveUpscalerContractFromRender(
+            Sm3dl::ResolveUpscalerContractFromRender(
                 effectPlan.Upscaler, presentationSettings.UpscalerMode,
                 plannedUpscalerInputWidth, plannedUpscalerInputHeight);
         const uint32_t plannedUpscalerWidth =
             plannedUpscalerContract.Output.Width;
         const uint32_t plannedUpscalerHeight =
             plannedUpscalerContract.Output.Height;
-        std::array<Oot3d::EffectTransientImageRequirement, 11U>
+        std::array<Sm3dl::EffectTransientImageRequirement, 11U>
             requirements{};
         size_t requirementCount = 0U;
         const auto requireImageWithMips = [
             &requirements, &requirementCount](
-                Oot3d::EffectResource resource,
+                Sm3dl::EffectResource resource,
                 VkFormat format, uint32_t width, uint32_t height,
                 uint32_t mipLevels) {
             requirements[requirementCount++] = {
@@ -828,74 +828,74 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             };
         };
         const auto requireImage = [&requireImageWithMips](
-            Oot3d::EffectResource resource, VkFormat format,
+            Sm3dl::EffectResource resource, VkFormat format,
             uint32_t width, uint32_t height) {
             requireImageWithMips(resource, format, width, height, 1U);
         };
         const auto requireRgba16f = [&requireImage](
-            Oot3d::EffectResource resource,
+            Sm3dl::EffectResource resource,
             uint32_t width, uint32_t height) {
             requireImage(resource, VK_FORMAT_R16G16B16A16_SFLOAT,
                          width, height);
         };
         if (wantsMotionVectors && effectGuideTarget != nullptr) {
             requireRgba16f(
-                Oot3d::EffectResource::MotionVectors,
+                Sm3dl::EffectResource::MotionVectors,
                 effectGuideTarget->Width, effectGuideTarget->Height);
             requireImage(
-                Oot3d::EffectResource::ReactiveMask,
+                Sm3dl::EffectResource::ReactiveMask,
                 VK_FORMAT_R16_SFLOAT,
                 effectGuideTarget->Width, effectGuideTarget->Height);
         }
         if (wantsAmbientOcclusion && effectGuideTarget != nullptr) {
             requireImage(
-                Oot3d::EffectResource::AmbientOcclusion,
+                Sm3dl::EffectResource::AmbientOcclusion,
                 VK_FORMAT_R32_SFLOAT,
                 effectGuideTarget->Width, effectGuideTarget->Height);
         }
         if (wantsHiZ && effectGuideTarget != nullptr) {
             requireImageWithMips(
-                Oot3d::EffectResource::HierarchicalDepth,
+                Sm3dl::EffectResource::HierarchicalDepth,
                 VK_FORMAT_R32_SFLOAT,
                 effectGuideTarget->Width, effectGuideTarget->Height,
-                Oot3d::ResolveHiZMipCount(
+                Sm3dl::ResolveHiZMipCount(
                     effectGuideTarget->Width,
                     effectGuideTarget->Height));
         }
         if (wantsWorkingColor && effectGuideTarget != nullptr) {
             requireRgba16f(
-                Oot3d::EffectResource::LinearWorkingColor,
+                Sm3dl::EffectResource::LinearWorkingColor,
                 plannedWorkingColorWidth, plannedWorkingColorHeight);
         }
         if (wantsReflections && effectGuideTarget != nullptr) {
             requireRgba16f(
-                Oot3d::EffectResource::ReflectionColor,
+                Sm3dl::EffectResource::ReflectionColor,
                 effectGuideTarget->Width, effectGuideTarget->Height);
         }
         if (wantsGlobalIllumination && effectGuideTarget != nullptr) {
             requireRgba16f(
-                Oot3d::EffectResource::DiffuseIllumination,
+                Sm3dl::EffectResource::DiffuseIllumination,
                 effectGuideTarget->Width, effectGuideTarget->Height);
             if (effectPlan.ReflectionsFromGlobalIllumination ||
                 effectPlan.ReflectionMissesFromGlobalIllumination)
                 requireRgba16f(
-                    Oot3d::EffectResource::SpecularIllumination,
+                    Sm3dl::EffectResource::SpecularIllumination,
                     effectGuideTarget->Width, effectGuideTarget->Height);
         }
-        if (effectPlan.Enabled(Oot3d::DisplayEffectPass::Composite) &&
+        if (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Composite) &&
             effectGuideTarget != nullptr) {
             requireRgba16f(
-                Oot3d::EffectResource::CompositeColor,
+                Sm3dl::EffectResource::CompositeColor,
                 effectGuideTarget->Width, effectGuideTarget->Height);
         }
         if (wantsSmaa) {
             requireRgba16f(
-                Oot3d::EffectResource::AntiAliasedColor,
+                Sm3dl::EffectResource::AntiAliasedColor,
                 plannedSmaaWidth, plannedSmaaHeight);
         }
         if (wantsTemporalUpscaler || wantsNis) {
             requireRgba16f(
-                Oot3d::EffectResource::UpscaledColor,
+                Sm3dl::EffectResource::UpscaledColor,
                 plannedUpscalerWidth, plannedUpscalerHeight);
         }
         // An inactive graph declares no new bindings; it does not retire the
@@ -906,10 +906,10 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // cannot authorize it: it first completes the recorded frame prefix
         // and releases the providers' descriptors.
         if (requirementCount != 0U) {
-            const std::span<const Oot3d::EffectTransientImageRequirement>
+            const std::span<const Sm3dl::EffectTransientImageRequirement>
                 activeRequirements(requirements.data(), requirementCount);
             const auto allocationPlan =
-                Oot3d::BuildEffectTransientAllocationPlan(
+                Sm3dl::BuildEffectTransientAllocationPlan(
                     effectPlan.Graph, activeRequirements);
             if (mNriEffectGraphTransientImageArena.ReplacesConfigurationFor(
                     allocationPlan)) {
@@ -929,77 +929,77 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             if (arenaConfigured) {
                 transientMotionOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::MotionVectors);
+                        Sm3dl::EffectResource::MotionVectors);
                 transientReactiveOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::ReactiveMask);
+                        Sm3dl::EffectResource::ReactiveMask);
                 transientAmbientOcclusionOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::AmbientOcclusion);
+                        Sm3dl::EffectResource::AmbientOcclusion);
                 transientHiZOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::HierarchicalDepth);
+                        Sm3dl::EffectResource::HierarchicalDepth);
                 transientLinearWorkingColor =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::LinearWorkingColor);
+                        Sm3dl::EffectResource::LinearWorkingColor);
                 transientReflectionOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::ReflectionColor);
+                        Sm3dl::EffectResource::ReflectionColor);
                 transientDiffuseIllumination =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::DiffuseIllumination);
+                        Sm3dl::EffectResource::DiffuseIllumination);
                 transientSpecularIllumination =
                     effectPlan.ReflectionsFromGlobalIllumination ||
                             effectPlan.ReflectionMissesFromGlobalIllumination
                         ? mNriEffectGraphTransientImageArena.Find(
-                              Oot3d::EffectResource::SpecularIllumination)
+                              Sm3dl::EffectResource::SpecularIllumination)
                         : nullptr;
                 transientCompositeOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::CompositeColor);
+                        Sm3dl::EffectResource::CompositeColor);
                 transientAntiAliasedOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::AntiAliasedColor);
+                        Sm3dl::EffectResource::AntiAliasedColor);
                 transientUpscaledOutput =
                     mNriEffectGraphTransientImageArena.Find(
-                        Oot3d::EffectResource::UpscaledColor);
+                        Sm3dl::EffectResource::UpscaledColor);
             }
         }
         bool guidesMaterialized = effectGuideTarget != nullptr;
         if (guidesMaterialized) {
             for (const auto& binding : effectPlan.Bindings(
-                     Oot3d::DisplayEffectPass::Guides)) {
-                if (!Oot3d::WritesEffectResource(binding.Access)) {
+                     Sm3dl::DisplayEffectPass::Guides)) {
+                if (!Sm3dl::WritesEffectResource(binding.Access)) {
                     continue;
                 }
                 switch (binding.Resource) {
-                    case Oot3d::EffectResource::NormalGuide:
+                    case Sm3dl::EffectResource::NormalGuide:
                         guidesMaterialized =
                             effectGuideTarget->NormalGuideView !=
                             VK_NULL_HANDLE;
                         break;
-                    case Oot3d::EffectResource::MaterialGuide:
+                    case Sm3dl::EffectResource::MaterialGuide:
                         guidesMaterialized =
                             effectGuideTarget->MaterialGuideView !=
                             VK_NULL_HANDLE;
                         break;
-                    case Oot3d::EffectResource::RigidMotionGuide:
+                    case Sm3dl::EffectResource::RigidMotionGuide:
                         guidesMaterialized =
                             effectGuideTarget->RigidMotionGuideView !=
                             VK_NULL_HANDLE;
                         break;
-                    case Oot3d::EffectResource::AmbientGuide:
+                    case Sm3dl::EffectResource::AmbientGuide:
                         guidesMaterialized =
                             effectGuideTarget->AmbientGuideView !=
                             VK_NULL_HANDLE;
                         break;
-                    case Oot3d::EffectResource::FogGuide:
+                    case Sm3dl::EffectResource::FogGuide:
                         guidesMaterialized = effectGuideTarget->FogGuideView != VK_NULL_HANDLE;
                         break;
-                    case Oot3d::EffectResource::OutlineGeometryGuide:
+                    case Sm3dl::EffectResource::OutlineGeometryGuide:
                         guidesMaterialized = effectGuideTarget->OutlineGeometryGuideView != VK_NULL_HANDLE;
                         break;
-                    case Oot3d::EffectResource::DiffuseAlbedoGuide:
+                    case Sm3dl::EffectResource::DiffuseAlbedoGuide:
                         guidesMaterialized = effectGuideTarget->DiffuseAlbedoGuideView != VK_NULL_HANDLE;
                         break;
                     default:
@@ -1011,13 +1011,13 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 }
             }
         }
-        Oot3d::DisplayEffectResourceTable effectResources;
+        Sm3dl::DisplayEffectResourceTable effectResources;
         const auto bindEffectImage = [&effectResources, this](
-            Oot3d::EffectResource resource, VkImage image,
+            Sm3dl::EffectResource resource, VkImage image,
             VkImageView view, VkFormat format, uint32_t width,
             uint32_t height,
-            Oot3d::SceneColorEncoding colorEncoding =
-                Oot3d::SceneColorEncoding::Unknown) {
+            Sm3dl::SceneColorEncoding colorEncoding =
+                Sm3dl::SceneColorEncoding::Unknown) {
             if (!effectResources.BindImage(
                     resource, reinterpret_cast<uintptr_t>(image),
                     reinterpret_cast<uintptr_t>(view),
@@ -1028,7 +1028,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             }
         };
         const auto bindEffectSemanticObject = [&effectResources](
-            Oot3d::EffectResource resource, const void* object,
+            Sm3dl::EffectResource resource, const void* object,
             uint32_t schemaVersion, uint64_t generation) {
             if (!effectResources.BindSemanticObject(
                     resource, object, schemaVersion, generation)) {
@@ -1037,46 +1037,46 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             }
         };
         bindEffectImage(
-            Oot3d::EffectResource::SceneColor,
+            Sm3dl::EffectResource::SceneColor,
             display.Image, display.View,
             VK_FORMAT_R8G8B8A8_UNORM,
             display.Width, display.Height,
-            Oot3d::NativePicaSceneColorEncoding());
+            Sm3dl::NativePicaSceneColorEncoding());
         if (sceneBeforeUi != nullptr) {
             bindEffectImage(
-                Oot3d::EffectResource::SceneBeforeUi,
+                Sm3dl::EffectResource::SceneBeforeUi,
                 sceneBeforeUi->Image, sceneBeforeUi->View,
                 VK_FORMAT_R8G8B8A8_UNORM,
                 sceneBeforeUi->Width, sceneBeforeUi->Height,
-                Oot3d::NativePicaSceneColorEncoding());
+                Sm3dl::NativePicaSceneColorEncoding());
         }
         bindEffectImage(
-            Oot3d::EffectResource::PresentationOutput,
+            Sm3dl::EffectResource::PresentationOutput,
             mSwapchainImages[mCurrentImage],
             mSwapchainImageViews[mCurrentImage], mSwapchainFormat,
             mSwapchainExtent.width, mSwapchainExtent.height);
         if (mPicaSceneFrame.Active() &&
             mPicaSceneFrame.FrameId() != 0U) {
             bindEffectSemanticObject(
-                Oot3d::EffectResource::PicaSceneFrame,
+                Sm3dl::EffectResource::PicaSceneFrame,
                 &mPicaSceneFrame,
-                Oot3d::PicaSceneFrame::kSchemaVersion,
+                Sm3dl::PicaSceneFrame::kSchemaVersion,
                 mPicaSceneFrame.FrameId());
         }
         if (mNativeSceneView.Active()) {
             bindEffectSemanticObject(
-                Oot3d::EffectResource::NativeSceneView,
+                Sm3dl::EffectResource::NativeSceneView,
                 &mNativeSceneView,
-                Oot3d::NativeSceneView::kSchemaVersion,
+                Sm3dl::NativeSceneView::kSchemaVersion,
                 mNativeSceneView.Generation());
         }
         if (effectGuideTarget != nullptr) {
             bindEffectImage(
-                Oot3d::EffectResource::NativeDepth,
+                Sm3dl::EffectResource::NativeDepth,
                 effectGuideTarget->DepthImage,
                 effectGuideTarget->DepthView, mDepthFormat,
                 effectGuideTarget->Width, effectGuideTarget->Height);
-            const auto bindGuide = [&](Oot3d::EffectResource resource,
+            const auto bindGuide = [&](Sm3dl::EffectResource resource,
                                        VkImage image, VkImageView view,
                                        VkFormat format) {
                 if (image != VK_NULL_HANDLE && view != VK_NULL_HANDLE) {
@@ -1087,36 +1087,36 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 }
             };
             bindGuide(
-                Oot3d::EffectResource::NormalGuide,
+                Sm3dl::EffectResource::NormalGuide,
                 effectGuideTarget->NormalGuideImage,
                 effectGuideTarget->NormalGuideView,
                 VK_FORMAT_R8G8B8A8_UNORM);
             bindGuide(
-                Oot3d::EffectResource::MaterialGuide,
+                Sm3dl::EffectResource::MaterialGuide,
                 effectGuideTarget->MaterialGuideImage,
                 effectGuideTarget->MaterialGuideView,
                 VK_FORMAT_R8G8B8A8_UNORM);
             bindGuide(
-                Oot3d::EffectResource::RigidMotionGuide,
+                Sm3dl::EffectResource::RigidMotionGuide,
                 effectGuideTarget->RigidMotionGuideImage,
                 effectGuideTarget->RigidMotionGuideView,
                 VK_FORMAT_R16G16B16A16_SFLOAT);
             bindGuide(
-                Oot3d::EffectResource::AmbientGuide,
+                Sm3dl::EffectResource::AmbientGuide,
                 effectGuideTarget->AmbientGuideImage,
                 effectGuideTarget->AmbientGuideView,
                 VK_FORMAT_R8G8B8A8_UNORM);
-            bindGuide(Oot3d::EffectResource::FogGuide,
+            bindGuide(Sm3dl::EffectResource::FogGuide,
                 effectGuideTarget->FogGuideImage, effectGuideTarget->FogGuideView,
                 VK_FORMAT_R8G8B8A8_UNORM);
-            bindGuide(Oot3d::EffectResource::OutlineGeometryGuide, effectGuideTarget->OutlineGeometryGuideImage,
+            bindGuide(Sm3dl::EffectResource::OutlineGeometryGuide, effectGuideTarget->OutlineGeometryGuideImage,
                       effectGuideTarget->OutlineGeometryGuideView, VK_FORMAT_R32G32B32A32_UINT);
-            bindGuide(Oot3d::EffectResource::DiffuseAlbedoGuide, effectGuideTarget->DiffuseAlbedoGuideImage,
+            bindGuide(Sm3dl::EffectResource::DiffuseAlbedoGuide, effectGuideTarget->DiffuseAlbedoGuideImage,
                       effectGuideTarget->DiffuseAlbedoGuideView, VK_FORMAT_R16G16B16A16_UNORM);
         }
         const auto resolveEffectPassReads = [
             &effectPlan, &effectResources, this](
-                Oot3d::DisplayEffectPass pass) {
+                Sm3dl::DisplayEffectPass pass) {
             auto reads = effectResources.ResolveReads(
                 effectPlan.Bindings(pass));
             mDiagnostics.RecordDisplayEffectGraphBindings(
@@ -1124,30 +1124,30 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             if (!reads.Complete()) {
                 throw std::runtime_error(
                     "display effect pass has unresolved declared reads: " +
-                    std::string(Oot3d::DisplayEffectPassName(pass)));
+                    std::string(Sm3dl::DisplayEffectPassName(pass)));
             }
             return reads;
         };
         const auto requireEffectImageRead = [](
-            const Oot3d::EffectResourceReadSet& reads,
-            Oot3d::EffectResource resource)
-                -> const Oot3d::EffectResourceBinding& {
+            const Sm3dl::EffectResourceReadSet& reads,
+            Sm3dl::EffectResource resource)
+                -> const Sm3dl::EffectResourceBinding& {
             const auto* binding = reads.Find(resource);
             if (binding == nullptr ||
                 binding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "display effect pass used an undeclared or non-image read");
             }
             return *binding;
         };
         const auto findEffectColorRead = [&effectPlan](
-            const Oot3d::EffectResourceReadSet& reads,
-            Oot3d::DisplayEffectPass pass)
-                -> const Oot3d::EffectResourceBinding* {
+            const Sm3dl::EffectResourceReadSet& reads,
+            Sm3dl::DisplayEffectPass pass)
+                -> const Sm3dl::EffectResourceBinding* {
             return reads.FindFirstColorRead(effectPlan.Bindings(pass));
         };
-        std::optional<Oot3d::TemporalViewState> temporalState;
+        std::optional<Sm3dl::TemporalViewState> temporalState;
         // A native boundary resolves the same temporal state the display that
         // presents this view will use: TemporalHistoryManager::Prepare is keyed
         // by view and frame, so it returns that frame's state instead of
@@ -1155,7 +1155,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // vectors (SSSR) therefore executes at the boundary with the frame's own
         // jitter, and the presentation keeps its history untouched.
         if (wantsTemporalMetadata && effectGuideTarget != nullptr) {
-            Oot3d::TemporalViewInput temporalInput{};
+            Sm3dl::TemporalViewInput temporalInput{};
             temporalInput.Key = {
                 effectGuideTarget->Key.RenderTargetNamespace,
                 effectGuideTarget->Key.ColorPhysicalAddress,
@@ -1193,13 +1193,13 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         uint64_t guideSampledResourceMask = 0U;
         const auto transitionEffectPassGuides = [
             &effectPlan, &effectResources, &guideSampledResourceMask,
-            &command, this](Oot3d::DisplayEffectPass pass) {
+            &command, this](Sm3dl::DisplayEffectPass pass) {
             const auto* compiledPass = effectPlan.FindPass(pass);
             if (compiledPass == nullptr) {
                 return;
             }
             const auto guideBarriers =
-                Oot3d::BuildPicaGuideSamplingBarriers(
+                Sm3dl::BuildPicaGuideSamplingBarriers(
                     *compiledPass, effectResources,
                     guideSampledResourceMask);
             if (!guideBarriers.Complete()) {
@@ -1230,7 +1230,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 return;
             }
             const auto guideBarriers =
-                Oot3d::BuildPicaGuideAttachmentBarriers(
+                Sm3dl::BuildPicaGuideAttachmentBarriers(
                     effectResources, guideSampledResourceMask);
             if (!guideBarriers.Complete()) {
                 throw std::runtime_error(
@@ -1259,13 +1259,13 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             std::any_of(
                 effectPlan.Graph.Passes.begin(),
                 effectPlan.Graph.Passes.end(),
-                [](const Oot3d::CompiledEffectPass& pass) {
+                [](const Sm3dl::CompiledEffectPass& pass) {
                     return std::any_of(
                         pass.Resources.begin(), pass.Resources.end(),
-                        [](const Oot3d::EffectResourceUse& use) {
+                        [](const Sm3dl::EffectResourceUse& use) {
                             return use.Resource ==
-                                       Oot3d::EffectResource::SceneColor &&
-                                   Oot3d::ReadsEffectResource(use.Access);
+                                       Sm3dl::EffectResource::SceneColor &&
+                                   Sm3dl::ReadsEffectResource(use.Access);
                         });
                 });
         const auto setSourceColorLayout = [&command, this](
@@ -1314,8 +1314,8 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         };
         if (presentationPerspective.has_value() && !mSceneDistanceFieldUpdatedThisFrame &&
             mBrixelizerScene.Available() &&
-            Oot3d::PicaExtensionPassEnabled(
-                mPicaExtensionGraph, Oot3d::PicaExtensionPass::SceneDistanceField)) {
+            Sm3dl::PicaExtensionPassEnabled(
+                mPicaExtensionGraph, Sm3dl::PicaExtensionPass::SceneDistanceField)) {
             mSceneDistanceFieldUpdatedThisFrame = true;
             if (mTitleWorldChanged) {
                 // Another world: the field and every GI history start over
@@ -1324,22 +1324,22 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mBrixelizerGiPass.ResetHistory();
                 mBrixelizerScene.Reset();
             }
-            // Developer inspection: OOT3D_GRAPHICS_BRIXELIZER_DEBUG=<directory>
+            // Developer inspection: SM3DL_GRAPHICS_BRIXELIZER_DEBUG=<directory>
             // writes the field's debug view every 150 updates, in the storage
-            // orientation of the scene guides (OOT3D_GRAPHICS_BRIXELIZER_DEBUG_MODE,
+            // orientation of the scene guides (SM3DL_GRAPHICS_BRIXELIZER_DEBUG_MODE,
             // FFX_BRIXELIZER_TRACE_DEBUG_MODE_*, default 3 = normals).
-            std::optional<Oot3d::BrixelizerDebugView> debugView;
-            if (const char* directory = std::getenv("OOT3D_GRAPHICS_BRIXELIZER_DEBUG");
+            std::optional<Sm3dl::BrixelizerDebugView> debugView;
+            if (const char* directory = std::getenv("SM3DL_GRAPHICS_BRIXELIZER_DEBUG");
                 directory != nullptr && *directory != '\0' && transfer.InputWidth != 0U &&
                 (mBrixelizerScene.Stats().Updates + 1U) % 150U == 0U) {
-                const auto coordinates = Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags);
+                const auto coordinates = Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags);
                 auto& view = debugView.emplace();
                 view.Projection = coordinates.FidelityFxClip(presentationPerspective->Projection);
                 view.WorldToClip = coordinates.FidelityFxClip(presentationPerspective->WorldToClip);
                 // Native storage extent at 3x (scene guides may not exist).
                 view.Width = transfer.InputWidth * 3U;
                 view.Height = transfer.InputHeight * 3U;
-                if (const char* mode = std::getenv("OOT3D_GRAPHICS_BRIXELIZER_DEBUG_MODE"); mode != nullptr)
+                if (const char* mode = std::getenv("SM3DL_GRAPHICS_BRIXELIZER_DEBUG_MODE"); mode != nullptr)
                     view.Mode = static_cast<uint32_t>(std::strtoul(mode, nullptr, 10));
                 view.Path = std::string(directory) + "/sdf-u" +
                     std::to_string(mBrixelizerScene.Stats().Updates + 1U) + "-m" + std::to_string(view.Mode) + ".ppm";
@@ -1349,7 +1349,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 const auto& field = mBrixelizerScene.Stats();
                 if (field.Updates % 150U == 1U) {
                     std::fprintf(stderr,
-                        "TRIAEVUM_SCENE_DISTANCE_FIELD update=%llu collected=%llu rejected=%llu static=%u "
+                        "SM3DL_SCENE_DISTANCE_FIELD update=%llu collected=%llu rejected=%llu static=%u "
                         "created=%llu evicted=%llu dynamic=%u dynamic_triangles=%llu meshes=%u "
                         "arena_vertex_kib=%llu arena_index_kib=%llu scratch_mib=%llu free_bricks=%u "
                         "static_bricks=%u dynamic_bricks=%u peak_references=%u peak_triangles=%u "
@@ -1368,19 +1368,19 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         field.GpuMillisecondsMax);
                 }
             } else if (!mBrixelizerScene.UnavailableReason().empty()) {
-                std::fprintf(stderr, "TRIAEVUM_SCENE_DISTANCE_FIELD error=\"%s\"\n",
+                std::fprintf(stderr, "SM3DL_SCENE_DISTANCE_FIELD error=\"%s\"\n",
                              mBrixelizerScene.UnavailableReason().c_str());
             }
         }
         // Motion vectors precede the scene stages that read them: temporal AO
         // and GI reproject their history with this frame's motion.
         bool motionNriWrapped = false;
-        std::optional<Oot3d::SceneSurfaceKey> motionKey;
+        std::optional<Sm3dl::SceneSurfaceKey> motionKey;
         if (effectGuideTarget != nullptr) {
-            motionKey = Oot3d::SceneSurfaceKey{
+            motionKey = Sm3dl::SceneSurfaceKey{
                 transfer.RenderTargetNamespace,
                 effectGuideTarget->Key.ColorPhysicalAddress,
-                Oot3d::SceneSurfaceKind::Motion};
+                Sm3dl::SceneSurfaceKind::Motion};
         }
         // Every graph execution that runs a reader of motion computes it. The
         // vectors are a transient of the executing plan, whose slot the plan's
@@ -1388,12 +1388,12 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // Plan), so another execution of the frame (a native boundary before
         // its presentation) cannot read them: they read as no motion.
         constexpr bool canReuseMotion = false;
-        std::optional<Oot3d::SceneSurfaceKey> taaKey;
+        std::optional<Sm3dl::SceneSurfaceKey> taaKey;
         if (effectGuideTarget != nullptr) {
-            taaKey = Oot3d::SceneSurfaceKey{
+            taaKey = Sm3dl::SceneSurfaceKey{
                 transfer.RenderTargetNamespace,
                 effectGuideTarget->Key.ColorPhysicalAddress,
-                Oot3d::SceneSurfaceKind::Output};
+                Sm3dl::SceneSurfaceKind::Output};
         }
         const bool canReuseTaa =
             wantsTaa && mTaaExecutedThisFrame && mTaaOutputValid &&
@@ -1407,17 +1407,17 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 transfer.RenderTargetNamespace &&
             mUpscalerDisplayPhysicalAddress ==
                 transfer.OutputPhysicalAddress;
-        const auto aoBindings = effectPlan.Bindings(Oot3d::DisplayEffectPass::AmbientOcclusion);
+        const auto aoBindings = effectPlan.Bindings(Sm3dl::DisplayEffectPass::AmbientOcclusion);
         const bool aoReadsMotion = std::any_of(
-            aoBindings.begin(), aoBindings.end(), [](const Oot3d::EffectResourceUse& use) {
-                return Oot3d::ReadsEffectResource(use.Access) &&
-                       use.Resource == Oot3d::EffectResource::MotionVectors;
+            aoBindings.begin(), aoBindings.end(), [](const Sm3dl::EffectResourceUse& use) {
+                return Sm3dl::ReadsEffectResource(use.Access) &&
+                       use.Resource == Sm3dl::EffectResource::MotionVectors;
             });
         const bool sssrReflectionReusable =
             mReflectionExecutedThisFrame && mHiZReflectionSurface.has_value() &&
-            *mHiZReflectionSurface == Oot3d::SceneSurfaceKey{transfer.RenderTargetNamespace,
+            *mHiZReflectionSurface == Sm3dl::SceneSurfaceKey{transfer.RenderTargetNamespace,
                                                              transfer.OutputPhysicalAddress,
-                                                             Oot3d::SceneSurfaceKind::Reflection};
+                                                             Sm3dl::SceneSurfaceKind::Reflection};
         // A later execution of the same plan in the frame (a frame without
         // native UI presents it twice) reuses its readers' results; computing
         // motion there would only overwrite the slot it shares with an output
@@ -1431,25 +1431,25 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         const bool motionAttempted = motionForDisplay;
         // Where motion is computed anyway, an output of an earlier execution
         // that shares its slot is not reused but computed again.
-        const auto motionOverwrites = [&](const Oot3d::NriEffectGraphTransientImageBinding* output) {
-            const auto shares = [output](const Oot3d::NriEffectGraphTransientImageBinding* motion) {
+        const auto motionOverwrites = [&](const Sm3dl::NriEffectGraphTransientImageBinding* output) {
+            const auto shares = [output](const Sm3dl::NriEffectGraphTransientImageBinding* motion) {
                 return motion != nullptr && motion->Slot == output->Slot;
             };
-            return motionAttempted && output != nullptr && output->Slot != Oot3d::kNoEffectAliasSlot &&
+            return motionAttempted && output != nullptr && output->Slot != Sm3dl::kNoEffectAliasSlot &&
                    (shares(transientMotionOutput) || shares(transientReactiveOutput));
         };
         if (motionForDisplay) {
             const auto motionReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::Motion);
+                Sm3dl::DisplayEffectPass::Motion);
             const auto& motionDepthBinding = requireEffectImageRead(
                 motionReads,
-                Oot3d::EffectResource::NativeDepth);
+                Sm3dl::EffectResource::NativeDepth);
             const auto& motionMaterialBinding = requireEffectImageRead(
                 motionReads,
-                Oot3d::EffectResource::MaterialGuide);
+                Sm3dl::EffectResource::MaterialGuide);
             const auto& motionRigidBinding = requireEffectImageRead(
                 motionReads,
-                Oot3d::EffectResource::RigidMotionGuide);
+                Sm3dl::EffectResource::RigidMotionGuide);
             const VkImage motionDepthImage =
                 reinterpret_cast<VkImage>(motionDepthBinding.NativeImage);
             const VkFormat motionDepthFormat =
@@ -1468,13 +1468,13 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mMotionSurface.reset();
             }
             const auto convention = effectGuideTarget->WBuffering
-                ? Oot3d::DepthConvention::WBuffer
-                : Oot3d::DepthConvention::Perspective;
+                ? Sm3dl::DepthConvention::WBuffer
+                : Sm3dl::DepthConvention::Perspective;
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::Motion);
+                Sm3dl::DisplayEffectPass::Motion);
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::MotionVectors,
+                Sm3dl::GpuProfileScope::MotionVectors,
                 command);
             motionForDisplay =
                 transientMotionOutput != nullptr &&
@@ -1487,10 +1487,10 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mMotionVectorPass.Execute(command, mCurrentFrame,
                     *temporalState, *presentationPerspective, convention,
                     motionBarrierPlan,
-                    Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
+                    Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::MotionVectors,
+                Sm3dl::GpuProfileScope::MotionVectors,
                 command);
             if (motionForDisplay) {
                 const VkImage motionImage = mMotionVectorPass.OutputImage();
@@ -1520,20 +1520,20 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             motionForDisplay || canReuseMotion;
         if (motionAvailableForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::MotionVectors,
+                Sm3dl::EffectResource::MotionVectors,
                 mMotionVectorPass.OutputImage(),
                 mMotionVectorPass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
                 effectGuideTarget->Width, effectGuideTarget->Height);
             bindEffectImage(
-                Oot3d::EffectResource::ReactiveMask,
+                Sm3dl::EffectResource::ReactiveMask,
                 mMotionVectorPass.ReactiveImage(),
                 mMotionVectorPass.ReactiveView(),
                 VK_FORMAT_R16_SFLOAT,
                 effectGuideTarget->Width, effectGuideTarget->Height);
         }
-        const bool cacao = presentationSettings.Effects.AmbientOcclusion == Oot3d::AmbientOcclusionMode::Cacao;
-        const bool mxao = presentationSettings.Effects.AmbientOcclusion == Oot3d::AmbientOcclusionMode::Mxao;
+        const bool cacao = presentationSettings.Effects.AmbientOcclusion == Sm3dl::AmbientOcclusionMode::Cacao;
+        const bool mxao = presentationSettings.Effects.AmbientOcclusion == Sm3dl::AmbientOcclusionMode::Mxao;
         bool aoAttempted = false;
         bool aoExecutedNow = false;
         // An AO that declares the motion vectors (temporal MXAO) runs with them.
@@ -1543,17 +1543,17 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             aoAttempted = true;
             mAmbientOcclusionExecutedThisFrame = true;
             const auto aoReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::AmbientOcclusion);
+                Sm3dl::DisplayEffectPass::AmbientOcclusion);
             const auto& aoDepthBinding = requireEffectImageRead(
                 aoReads,
-                Oot3d::EffectResource::NativeDepth);
+                Sm3dl::EffectResource::NativeDepth);
             const auto& aoNormalBinding = requireEffectImageRead(
                 aoReads,
-                Oot3d::EffectResource::NormalGuide);
+                Sm3dl::EffectResource::NormalGuide);
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::AmbientOcclusion);
+                Sm3dl::DisplayEffectPass::AmbientOcclusion);
             mGpuProfiler.BeginScope(
-                mCurrentFrame, Oot3d::GpuProfileScope::AmbientOcclusion,
+                mCurrentFrame, Sm3dl::GpuProfileScope::AmbientOcclusion,
                 command);
             mAmbientOcclusionOutputValid = transientAmbientOcclusionOutput != nullptr;
             if (mAmbientOcclusionOutputValid && cacao) {
@@ -1561,27 +1561,27 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     mCacaoPass.Configure(*transientAmbientOcclusionOutput,
                         reinterpret_cast<VkImageView>(aoDepthBinding.NativeView),
                         reinterpret_cast<VkImageView>(aoNormalBinding.NativeView),
-                        Oot3d::ResolveCacaoSettings(presentationSettings.Effects)) &&
+                        Sm3dl::ResolveCacaoSettings(presentationSettings.Effects)) &&
                     mCacaoPass.Execute(command, presentationPerspective->Projection, aoBarrierPlan,
-                        Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
+                        Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
             } else if (mAmbientOcclusionOutputValid && mxao) {
                 // Temporal MXAO reprojects its history with the declared
                 // motion vectors of this frame.
-                const auto* aoMotion = aoReads.Find(Oot3d::EffectResource::MotionVectors);
+                const auto* aoMotion = aoReads.Find(Sm3dl::EffectResource::MotionVectors);
                 const bool mxaoTemporal = aoMotion != nullptr &&
-                    aoMotion->Kind == Oot3d::EffectResourceBindingKind::Image && temporalState.has_value();
-                const Oot3d::MxaoMotionInput mxaoMotion = mxaoTemporal
-                    ? Oot3d::MxaoMotionInput{reinterpret_cast<VkImage>(aoMotion->NativeImage),
+                    aoMotion->Kind == Sm3dl::EffectResourceBindingKind::Image && temporalState.has_value();
+                const Sm3dl::MxaoMotionInput mxaoMotion = mxaoTemporal
+                    ? Sm3dl::MxaoMotionInput{reinterpret_cast<VkImage>(aoMotion->NativeImage),
                                              static_cast<VkFormat>(aoMotion->Format), aoMotion->Width,
                                              aoMotion->Height}
-                    : Oot3d::MxaoMotionInput{};
-                const Oot3d::MxaoTemporalFrame mxaoFrame{mxaoTemporal ? &*temporalState : nullptr, mFrameCounter};
+                    : Sm3dl::MxaoMotionInput{};
+                const Sm3dl::MxaoTemporalFrame mxaoFrame{mxaoTemporal ? &*temporalState : nullptr, mFrameCounter};
                 // Face normals come from the declared geometry guide; without
                 // it the shader reads the cleared fallback (no face normal).
                 const VkImage aoGeometry =
-                    aoReads.Declares(Oot3d::EffectResource::OutlineGeometryGuide)
+                    aoReads.Declares(Sm3dl::EffectResource::OutlineGeometryGuide)
                         ? reinterpret_cast<VkImage>(
-                              requireEffectImageRead(aoReads, Oot3d::EffectResource::OutlineGeometryGuide).NativeImage)
+                              requireEffectImageRead(aoReads, Sm3dl::EffectResource::OutlineGeometryGuide).NativeImage)
                         : mGeometryGuideFallback.Image;
                 mAmbientOcclusionOutputValid =
                     mMxaoPass.Configure(*transientAmbientOcclusionOutput,
@@ -1592,7 +1592,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         aoGeometry, mxaoTemporal ? &mxaoMotion : nullptr) &&
                     mMxaoPass.Execute(mCurrentFrame, mFrameCounter, *presentationPerspective,
                         effectGuideTarget->WBuffering, presentationSettings.Effects, aoBarrierPlan,
-                        Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags),
+                        Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags),
                         mxaoTemporal ? &mxaoFrame : nullptr);
                 mDiagnostics.RecordMxaoTemporal(mxaoTemporal, mMxaoPass.LastHistoryValid());
             } else if (mAmbientOcclusionOutputValid) {
@@ -1604,10 +1604,10 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         static_cast<VkFormat>(aoNormalBinding.Format)) &&
                     mAmbientOcclusionPass.Execute(mCurrentFrame, *presentationPerspective,
                         effectGuideTarget->WBuffering, presentationSettings.Effects, aoBarrierPlan,
-                        Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
+                        Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
             }
             mGpuProfiler.EndScope(
-                mCurrentFrame, Oot3d::GpuProfileScope::AmbientOcclusion,
+                mCurrentFrame, Sm3dl::GpuProfileScope::AmbientOcclusion,
                 command);
             aoExecutedNow = mAmbientOcclusionOutputValid;
             if (mAmbientOcclusionOutputValid) {
@@ -1632,7 +1632,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             mAmbientOcclusionDisplayPhysicalAddress == transfer.OutputPhysicalAddress;
         if (aoForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::AmbientOcclusion,
+                Sm3dl::EffectResource::AmbientOcclusion,
                 cacao  ? mCacaoPass.OutputImage()
                 : mxao ? mMxaoPass.OutputImage()
                        : mAmbientOcclusionPass.OutputImage(),
@@ -1653,7 +1653,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             transientDiffuseIllumination != nullptr) {
             const bool giAttempted =
                 motionAvailableForDisplay && temporalState.has_value() && presentationPerspective.has_value();
-            Oot3d::ScreenSpaceGiFrame giFrame;
+            Sm3dl::ScreenSpaceGiFrame giFrame;
             giFrame.FrameId = mFrameCounter;
             giFrame.FrameSlot = mCurrentFrame;
             giFrame.Surface = {effectGuideTarget->Key.RenderTargetNamespace,
@@ -1662,41 +1662,41 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             giFrame.Width = effectGuideTarget->Width;
             giFrame.Height = effectGuideTarget->Height;
             giFrame.WBuffer = effectGuideTarget->WBuffering;
-            giFrame.Coordinates = Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags);
+            giFrame.Coordinates = Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags);
             const auto& giSettings = presentationSettings.Effects.GlobalIllumination;
             if (giAttempted) {
                 giFrame.View = &*presentationPerspective;
                 giFrame.Temporal = &*temporalState;
                 giFrame.JitterUv = temporalState->CurrentJitterUv;
-                const auto giReads = resolveEffectPassReads(Oot3d::DisplayEffectPass::GlobalIllumination);
-                const auto& depth = requireEffectImageRead(giReads, Oot3d::EffectResource::NativeDepth);
-                const auto view = [&](Oot3d::EffectResource resource) {
+                const auto giReads = resolveEffectPassReads(Sm3dl::DisplayEffectPass::GlobalIllumination);
+                const auto& depth = requireEffectImageRead(giReads, Sm3dl::EffectResource::NativeDepth);
+                const auto view = [&](Sm3dl::EffectResource resource) {
                     return reinterpret_cast<VkImageView>(requireEffectImageRead(giReads, resource).NativeView);
                 };
                 giFrame.Guides.Depth = mScreenSpaceGi.SampledDepthView(
                     reinterpret_cast<VkImage>(depth.NativeImage), static_cast<VkFormat>(depth.Format),
                     depth.Width, depth.Height);
-                giFrame.Guides.Geometry = view(Oot3d::EffectResource::OutlineGeometryGuide);
-                giFrame.Guides.Surface = view(Oot3d::EffectResource::DiffuseAlbedoGuide);
-                giFrame.Guides.Motion = view(Oot3d::EffectResource::MotionVectors);
-                giFrame.Guides.Normal = view(Oot3d::EffectResource::NormalGuide);
-                transitionEffectPassGuides(Oot3d::DisplayEffectPass::GlobalIllumination);
+                giFrame.Guides.Geometry = view(Sm3dl::EffectResource::OutlineGeometryGuide);
+                giFrame.Guides.Surface = view(Sm3dl::EffectResource::DiffuseAlbedoGuide);
+                giFrame.Guides.Motion = view(Sm3dl::EffectResource::MotionVectors);
+                giFrame.Guides.Normal = view(Sm3dl::EffectResource::NormalGuide);
+                transitionEffectPassGuides(Sm3dl::DisplayEffectPass::GlobalIllumination);
                 // Another world, or a source switched off or returning: the
                 // histories start over (the same rules as the traced GI).
                 if (mTitleWorldIdentity != mScreenSpaceGiWorldIdentity ||
-                    Oot3d::RestartsGlobalIlluminationHistory(mScreenSpaceGiSourceWeights, giSources.Weights))
+                    Sm3dl::RestartsGlobalIlluminationHistory(mScreenSpaceGiSourceWeights, giSources.Weights))
                     mScreenSpaceGi.ResetHistory();
                 mScreenSpaceGiWorldIdentity = mTitleWorldIdentity;
                 mScreenSpaceGiSourceWeights = giSources.Weights;
-                mGpuProfiler.BeginScope(mCurrentFrame, Oot3d::GpuProfileScope::GlobalIllumination, command);
+                mGpuProfiler.BeginScope(mCurrentFrame, Sm3dl::GpuProfileScope::GlobalIllumination, command);
                 giForDisplay = mScreenSpaceGi.Execute(command, giFrame, giSettings, *transientDiffuseIllumination,
                                                       globalIlluminationBarrierPlan);
-                mGpuProfiler.EndScope(mCurrentFrame, Oot3d::GpuProfileScope::GlobalIllumination, command);
+                mGpuProfiler.EndScope(mCurrentFrame, Sm3dl::GpuProfileScope::GlobalIllumination, command);
             }
             if (!giForDisplay) {
                 static uint64_t screenSpaceGiFallbacks = 0;
                 if (screenSpaceGiFallbacks++ % 300U == 0U)
-                    std::fprintf(stderr, "TRIAEVUM_SCREEN_SPACE_GI fallback=%llu reason=\"%s\"\n",
+                    std::fprintf(stderr, "SM3DL_SCREEN_SPACE_GI fallback=%llu reason=\"%s\"\n",
                                  (unsigned long long)screenSpaceGiFallbacks,
                                  !giAttempted ? "motion vectors or temporal view unavailable"
                                               : mScreenSpaceGi.UnavailableReason().c_str());
@@ -1711,20 +1711,20 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 gi.HistoryResets != mReportedScreenSpaceGi.HistoryResets) {
                 mReportedScreenSpaceGi = gi;
                 std::fprintf(stderr,
-                             "TRIAEVUM_SCREEN_SPACE_GI frame=%llu surface=%ux%u factor=%u instances=%u "
+                             "SM3DL_SCREEN_SPACE_GI frame=%llu surface=%ux%u factor=%u instances=%u "
                              "buffer_bytes=%llu executions=%llu republications=%llu clears=%llu "
                              "reconfigurations=%llu history_resets=%llu reset_frames=%llu last_reset=0x%x allocation_ms=%.1f\n",
                              (unsigned long long)mFrameCounter, giFrame.Width, giFrame.Height,
-                             Oot3d::ScreenSpaceGiWorkFactor(giSettings.ScreenSpace.WorkScale), gi.Instances,
+                             Sm3dl::ScreenSpaceGiWorkFactor(giSettings.ScreenSpace.WorkScale), gi.Instances,
                              (unsigned long long)gi.BufferBytes, (unsigned long long)gi.Executions,
                              (unsigned long long)gi.Republications, (unsigned long long)gi.Clears,
                              (unsigned long long)gi.Reconfigurations, (unsigned long long)gi.HistoryResets,
                              (unsigned long long)gi.ResetFrames, gi.LastResetReasons, gi.AllocationMilliseconds);
             }
             recordEffectPassTransitions(mScreenSpaceGi.LastBarrierExecution());
-            recordDeclared(Oot3d::DisplayEffectPass::GlobalIllumination,
+            recordDeclared(Sm3dl::DisplayEffectPass::GlobalIllumination,
                            giForDisplay ? EffectOutcome::Executed : EffectOutcome::Skipped);
-            bindEffectImage(Oot3d::EffectResource::DiffuseIllumination,
+            bindEffectImage(Sm3dl::EffectResource::DiffuseIllumination,
                             transientDiffuseIllumination->Texture.Image,
                             transientDiffuseIllumination->Texture.SampledView,
                             VK_FORMAT_R16G16B16A16_SFLOAT, effectGuideTarget->Width,
@@ -1736,32 +1736,32 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
          transientSpecularIllumination != nullptr)) {
             const bool giAttempted = motionAvailableForDisplay && temporalState.has_value() &&
                                      !effectGuideTarget->WBuffering;
-            const auto giCoordinates = Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags);
+            const auto giCoordinates = Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags);
             if (giAttempted) {
-                const auto giReads = resolveEffectPassReads(Oot3d::DisplayEffectPass::GlobalIllumination);
-                const auto image = [&](Oot3d::EffectResource resource) {
+                const auto giReads = resolveEffectPassReads(Sm3dl::DisplayEffectPass::GlobalIllumination);
+                const auto image = [&](Sm3dl::EffectResource resource) {
                     const auto& binding = requireEffectImageRead(giReads, resource);
                     return std::pair{reinterpret_cast<VkImage>(binding.NativeImage),
                                      static_cast<VkFormat>(binding.Format)};
                 };
-                Oot3d::BrixelizerGiInputs giInputs{};
+                Sm3dl::BrixelizerGiInputs giInputs{};
                 giInputs.Width = effectGuideTarget->Width;
                 giInputs.Height = effectGuideTarget->Height;
                 std::tie(giInputs.SurfaceGuide, giInputs.SurfaceGuideFormat) =
-                    image(Oot3d::EffectResource::DiffuseAlbedoGuide);
-                std::tie(giInputs.Depth, giInputs.DepthFormat) = image(Oot3d::EffectResource::NativeDepth);
-                std::tie(giInputs.NormalGuide, giInputs.NormalGuideFormat) = image(Oot3d::EffectResource::NormalGuide);
+                    image(Sm3dl::EffectResource::DiffuseAlbedoGuide);
+                std::tie(giInputs.Depth, giInputs.DepthFormat) = image(Sm3dl::EffectResource::NativeDepth);
+                std::tie(giInputs.NormalGuide, giInputs.NormalGuideFormat) = image(Sm3dl::EffectResource::NormalGuide);
                 std::tie(giInputs.MaterialGuide, giInputs.MaterialGuideFormat) =
-                    image(Oot3d::EffectResource::MaterialGuide);
-                std::tie(giInputs.Motion, giInputs.MotionFormat) = image(Oot3d::EffectResource::MotionVectors);
-                transitionEffectPassGuides(Oot3d::DisplayEffectPass::GlobalIllumination);
+                    image(Sm3dl::EffectResource::MaterialGuide);
+                std::tie(giInputs.Motion, giInputs.MotionFormat) = image(Sm3dl::EffectResource::MotionVectors);
+                transitionEffectPassGuides(Sm3dl::DisplayEffectPass::GlobalIllumination);
                 // Sky light: rays leaving the scene receive the native sky
                 // colour (linear) at its source weight.
                 std::array<float, 3> giSky{};
                 const auto sky = effectGuideTarget->ReflectionEnvironment.Resolve(mFrameCounter).Sky;
                 for (size_t channel = 0; channel < giSky.size(); ++channel)
                     giSky[channel] = giSources.Weights[3] * std::pow(std::clamp(sky[channel], 0.0F, 1.0F), 2.2F);
-                mGpuProfiler.BeginScope(mCurrentFrame, Oot3d::GpuProfileScope::GlobalIllumination, command);
+                mGpuProfiler.BeginScope(mCurrentFrame, Sm3dl::GpuProfileScope::GlobalIllumination, command);
                 giForDisplay =
                     mBrixelizerGiPass.Configure(mFrameCounter, giInputs,
                                                 presentationSettings.Effects.GlobalIllumination.Resolution,
@@ -1770,12 +1770,12 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                                               *presentationPerspective, giCoordinates,
                                               *transientDiffuseIllumination, transientSpecularIllumination,
                                               giSky, globalIlluminationBarrierPlan);
-                mGpuProfiler.EndScope(mCurrentFrame, Oot3d::GpuProfileScope::GlobalIllumination, command);
+                mGpuProfiler.EndScope(mCurrentFrame, Sm3dl::GpuProfileScope::GlobalIllumination, command);
             }
             if (!giForDisplay) {
                 static uint64_t giFallbacks = 0;
                 if (giFallbacks++ % 300U == 0U)
-                    std::fprintf(stderr, "TRIAEVUM_GLOBAL_ILLUMINATION fallback=%llu reason=\"%s\"\n",
+                    std::fprintf(stderr, "SM3DL_GLOBAL_ILLUMINATION fallback=%llu reason=\"%s\"\n",
                                  (unsigned long long)giFallbacks,
                                  !giAttempted ? (effectGuideTarget->WBuffering ? "W-buffer depth"
                                                                                : "motion vectors unavailable")
@@ -1791,22 +1791,22 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mReportedGiResets = gi.WorldResets;
                 mReportedGiCreationFailures = gi.CreationFailures;
                 std::fprintf(stderr,
-                             "TRIAEVUM_GLOBAL_ILLUMINATION frame=%llu instances_created=%llu retired=%llu "
+                             "SM3DL_GLOBAL_ILLUMINATION frame=%llu instances_created=%llu retired=%llu "
                              "world_resets=%llu source_resets=%llu creation_failures=%llu\n",
                              (unsigned long long)mFrameCounter, (unsigned long long)gi.InstancesCreated,
                              (unsigned long long)gi.InstancesRetired, (unsigned long long)gi.WorldResets,
                              (unsigned long long)gi.SourceResets, (unsigned long long)gi.CreationFailures);
             }
             recordEffectPassTransitions(mBrixelizerGiPass.LastBarrierExecution());
-            recordDeclared(Oot3d::DisplayEffectPass::GlobalIllumination,
+            recordDeclared(Sm3dl::DisplayEffectPass::GlobalIllumination,
                            giForDisplay ? EffectOutcome::Executed : EffectOutcome::Skipped);
-            bindEffectImage(Oot3d::EffectResource::DiffuseIllumination,
+            bindEffectImage(Sm3dl::EffectResource::DiffuseIllumination,
                             transientDiffuseIllumination->Texture.Image,
                             transientDiffuseIllumination->Texture.SampledView,
                             VK_FORMAT_R16G16B16A16_SFLOAT, effectGuideTarget->Width,
                             effectGuideTarget->Height);
             if (transientSpecularIllumination != nullptr)
-                bindEffectImage(Oot3d::EffectResource::SpecularIllumination,
+                bindEffectImage(Sm3dl::EffectResource::SpecularIllumination,
                                 transientSpecularIllumination->Texture.Image,
                                 transientSpecularIllumination->Texture.SampledView,
                                 VK_FORMAT_R16G16B16A16_SFLOAT, effectGuideTarget->Width,
@@ -1826,19 +1826,19 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         bool hiZExecutedNow = false;
         if (hiZAttempted) {
             const auto hiZReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::HiZ);
+                Sm3dl::DisplayEffectPass::HiZ);
             const auto& hiZDepthBinding = requireEffectImageRead(
                 hiZReads,
-                Oot3d::EffectResource::NativeDepth);
+                Sm3dl::EffectResource::NativeDepth);
             const VkImage hiZDepthImage =
                 reinterpret_cast<VkImage>(hiZDepthBinding.NativeImage);
             const VkFormat hiZDepthFormat =
                 static_cast<VkFormat>(hiZDepthBinding.Format);
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::HiZ);
+                Sm3dl::DisplayEffectPass::HiZ);
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::DepthPreparation,
+                Sm3dl::GpuProfileScope::DepthPreparation,
                 command);
             mHiZOutputValid = transientHiZOutput != nullptr &&
                 mHiZDepthPyramidPass.Configure(
@@ -1849,12 +1849,12 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     presentationPerspective->NearPlane,
                     presentationPerspective->FarPlane,
                     effectGuideTarget->WBuffering
-                        ? Oot3d::DepthConvention::WBuffer
-                        : Oot3d::DepthConvention::Perspective,
+                        ? Sm3dl::DepthConvention::WBuffer
+                        : Sm3dl::DepthConvention::Perspective,
                     hiZBarrierPlan);
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::DepthPreparation,
+                Sm3dl::GpuProfileScope::DepthPreparation,
                 command);
             if (mHiZOutputValid) {
                 hiZExecutedNow = true;
@@ -1864,9 +1864,9 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mDiagnostics.RecordHiZPass(
                     mHiZDepthPyramidPass.MipCount(),
                     effectGuideTarget->WBuffering
-                        ? static_cast<uint32_t>(Oot3d::DepthConvention::WBuffer)
+                        ? static_cast<uint32_t>(Sm3dl::DepthConvention::WBuffer)
                         : static_cast<uint32_t>(
-                              Oot3d::DepthConvention::Perspective),
+                              Sm3dl::DepthConvention::Perspective),
                     mHiZDepthPyramidPass.OutputOwnedByNri(),
                     mHiZDepthPyramidPass.ComputeOwnedByNri(),
                     mHiZDepthPyramidPass.BarriersOwnedByNri());
@@ -1882,20 +1882,20 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         linearDepthForFsr = linearDepthForFsr && hiZForDisplay;
         if (hiZForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::HierarchicalDepth,
+                Sm3dl::EffectResource::HierarchicalDepth,
                 mHiZDepthPyramidPass.OutputImage(),
                 mHiZDepthPyramidPass.OutputView(),
                 VK_FORMAT_R32_SFLOAT, effectGuideTarget->Width,
                 effectGuideTarget->Height);
         }
-        std::optional<Oot3d::SceneSurfaceKey> linearKey;
+        std::optional<Sm3dl::SceneSurfaceKey> linearKey;
         if (effectGuideTarget != nullptr) {
-            linearKey = Oot3d::SceneSurfaceKey{
+            linearKey = Sm3dl::SceneSurfaceKey{
                 transfer.RenderTargetNamespace,
                 effectGuideTarget->Key.ColorPhysicalAddress,
                 copyBoundary
-                    ? Oot3d::SceneSurfaceKind::BoundaryWorkingColor
-                    : Oot3d::SceneSurfaceKind::LinearWorkingColor};
+                    ? Sm3dl::SceneSurfaceKind::BoundaryWorkingColor
+                    : Sm3dl::SceneSurfaceKind::LinearWorkingColor};
         }
         const bool canReuseWorkingColor =
             wantsWorkingColor && mLinearColorExecutedThisFrame &&
@@ -1910,12 +1910,12 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         bool linearWorkingColorForDisplay = canReuseWorkingColor;
         if (workingColorAttempted) {
             const auto workingColorReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::WorkingColor);
+                Sm3dl::DisplayEffectPass::WorkingColor);
             const auto* workingColorSourceRead = findEffectColorRead(
-                workingColorReads, Oot3d::DisplayEffectPass::WorkingColor);
+                workingColorReads, Sm3dl::DisplayEffectPass::WorkingColor);
             if (workingColorSourceRead == nullptr ||
                 workingColorSourceRead->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "working colour pass has no declared color input");
             }
@@ -1930,7 +1930,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             const uint32_t workingColorSourceHeight =
                 workingColorSourceBinding.Height;
             const auto linearColorPolicy =
-                Oot3d::BuildLinearSceneColorPolicy(
+                Sm3dl::BuildLinearSceneColorPolicy(
                     workingColorSourceBinding.ColorEncoding);
             linearWorkingColorForDisplay =
                 linearColorPolicy.Valid &&
@@ -1961,7 +1961,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     mLinearSceneColorPass.Height(),
                     static_cast<uint32_t>(
                         VK_FORMAT_R16G16B16A16_SFLOAT),
-                    0, true, Oot3d::SceneColorEncoding::Linear});
+                    0, true, Sm3dl::SceneColorEncoding::Linear});
                 mLinearColorSurface = *linearKey;
                 mLinearColorExecutedThisFrame = true;
                 mDiagnostics.RecordLinearWorkingColor(
@@ -1973,26 +1973,26 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (linearWorkingColorForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::LinearWorkingColor,
+                Sm3dl::EffectResource::LinearWorkingColor,
                 mLinearSceneColorPass.OutputImage(),
                 mLinearSceneColorPass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
                 mLinearSceneColorPass.Width(),
                 mLinearSceneColorPass.Height(),
-                Oot3d::SceneColorEncoding::Linear);
+                Sm3dl::SceneColorEncoding::Linear);
         }
         VkImage activeReflectionImage = VK_NULL_HANDLE;
         VkImageView activeReflectionView = VK_NULL_HANDLE;
-        Oot3d::SceneColorEncoding reflectionOutputEncoding =
-            Oot3d::SceneColorEncoding::Unknown;
-        Oot3d::ReflectionProvider activeReflectionProvider =
-            Oot3d::ReflectionProvider::Off;
-        std::optional<Oot3d::SceneSurfaceKey> reflectionKey;
+        Sm3dl::SceneColorEncoding reflectionOutputEncoding =
+            Sm3dl::SceneColorEncoding::Unknown;
+        Sm3dl::ReflectionProvider activeReflectionProvider =
+            Sm3dl::ReflectionProvider::Off;
+        std::optional<Sm3dl::SceneSurfaceKey> reflectionKey;
         if (effectGuideTarget != nullptr) {
-            reflectionKey = Oot3d::SceneSurfaceKey{
+            reflectionKey = Sm3dl::SceneSurfaceKey{
                 transfer.RenderTargetNamespace,
                 transfer.OutputPhysicalAddress,
-                Oot3d::SceneSurfaceKind::Reflection};
+                Sm3dl::SceneSurfaceKind::Reflection};
         }
         const bool reflectionRequestedForDisplay =
             reflectionsForDisplay;
@@ -2009,15 +2009,15 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             reflectionOutputEncoding =
                 mReflectionOutputEncodingThisFrame;
             if (activeReflectionProvider ==
-                    Oot3d::ReflectionProvider::FidelityFxSssr ||
+                    Sm3dl::ReflectionProvider::FidelityFxSssr ||
                 activeReflectionProvider ==
-                    Oot3d::ReflectionProvider::GlobalIllumination) {
+                    Sm3dl::ReflectionProvider::GlobalIllumination) {
                 activeReflectionImage =
                     mReflectionMaterialResolvePass.OutputImage();
                 activeReflectionView =
                     mReflectionMaterialResolvePass.OutputView();
             } else if (activeReflectionProvider ==
-                           Oot3d::ReflectionProvider::HiZ) {
+                           Sm3dl::ReflectionProvider::HiZ) {
                 activeReflectionImage =
                     mHiZReflectionPass.OutputImage();
                 activeReflectionView =
@@ -2025,7 +2025,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             }
             reflectionsForDisplay =
                 activeReflectionProvider !=
-                    Oot3d::ReflectionProvider::Off &&
+                    Sm3dl::ReflectionProvider::Off &&
                 activeReflectionImage != VK_NULL_HANDLE &&
                 activeReflectionView != VK_NULL_HANDLE;
         } else if (reflectionsAttempted && giReflections) {
@@ -2038,15 +2038,15 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mHiZReflectionSurface.reset();
             }
             const auto reflectionReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::Reflections);
+                Sm3dl::DisplayEffectPass::Reflections);
             const auto& normalBinding = requireEffectImageRead(
-                reflectionReads, Oot3d::EffectResource::NormalGuide);
+                reflectionReads, Sm3dl::EffectResource::NormalGuide);
             const auto& materialBinding = requireEffectImageRead(
-                reflectionReads, Oot3d::EffectResource::MaterialGuide);
+                reflectionReads, Sm3dl::EffectResource::MaterialGuide);
             const auto& specularBinding = requireEffectImageRead(
-                reflectionReads, Oot3d::EffectResource::SpecularIllumination);
-            transitionEffectPassGuides(Oot3d::DisplayEffectPass::Reflections);
-            mGpuProfiler.BeginScope(mCurrentFrame, Oot3d::GpuProfileScope::Reflection, command);
+                reflectionReads, Sm3dl::EffectResource::SpecularIllumination);
+            transitionEffectPassGuides(Sm3dl::DisplayEffectPass::Reflections);
+            mGpuProfiler.BeginScope(mCurrentFrame, Sm3dl::GpuProfileScope::Reflection, command);
             const bool iblExecuted =
                 giForDisplay && mReflectionIblPass.Available() &&
                 mReflectionIblPass.Execute(
@@ -2067,13 +2067,13 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     static_cast<VkFormat>(materialBinding.Format),
                     mReflectionIblPass.BrdfImage(), VK_FORMAT_R16G16_SFLOAT,
                     *presentationPerspective, 0.0F, reflectionBarrierPlan,
-                    Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
+                    Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
             if (resolved) {
                 recordEffectPassTransitions(mReflectionMaterialResolvePass.LastBarrierExecution());
-                activeReflectionProvider = Oot3d::ReflectionProvider::GlobalIllumination;
+                activeReflectionProvider = Sm3dl::ReflectionProvider::GlobalIllumination;
                 activeReflectionImage = mReflectionMaterialResolvePass.OutputImage();
                 activeReflectionView = mReflectionMaterialResolvePass.OutputView();
-                reflectionOutputEncoding = Oot3d::SceneColorEncoding::Linear;
+                reflectionOutputEncoding = Sm3dl::SceneColorEncoding::Linear;
             } else if (!giForDisplay && transientReflectionOutput != nullptr &&
                        mReflectionMaterialResolvePass.Configure(*transientReflectionOutput) &&
                        mReflectionMaterialResolvePass.ClearOutput(mCurrentFrame, reflectionBarrierPlan)) {
@@ -2085,11 +2085,11 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 recordEffectPassTransitions(mReflectionMaterialResolvePass.LastBarrierExecution());
                 activeReflectionImage = mReflectionMaterialResolvePass.OutputImage();
                 activeReflectionView = mReflectionMaterialResolvePass.OutputView();
-                reflectionOutputEncoding = Oot3d::SceneColorEncoding::Linear;
+                reflectionOutputEncoding = Sm3dl::SceneColorEncoding::Linear;
                 reflectionsSkipped = true;
             }
             reflectionsForDisplay = resolved;
-            mGpuProfiler.EndScope(mCurrentFrame, Oot3d::GpuProfileScope::Reflection, command);
+            mGpuProfiler.EndScope(mCurrentFrame, Sm3dl::GpuProfileScope::Reflection, command);
             if (reflectionsForDisplay) {
                 mSceneSurfaces.Publish({*reflectionKey,
                     reinterpret_cast<uintptr_t>(activeReflectionImage),
@@ -2112,37 +2112,37 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mHiZReflectionSurface.reset();
             }
             const auto reflectionReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::Reflections);
+                Sm3dl::DisplayEffectPass::Reflections);
             const auto* reflectionSceneBinding = findEffectColorRead(
                 reflectionReads,
-                Oot3d::DisplayEffectPass::Reflections);
+                Sm3dl::DisplayEffectPass::Reflections);
             if (reflectionSceneBinding == nullptr ||
                 reflectionSceneBinding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "reflection pass has no declared color input");
             }
             const auto& reflectionNormalBinding = requireEffectImageRead(
                 reflectionReads,
-                Oot3d::EffectResource::NormalGuide);
+                Sm3dl::EffectResource::NormalGuide);
             const auto& reflectionMaterialBinding = requireEffectImageRead(
                 reflectionReads,
-                Oot3d::EffectResource::MaterialGuide);
+                Sm3dl::EffectResource::MaterialGuide);
             const auto& reflectionHiZBinding = requireEffectImageRead(
                 reflectionReads,
-                Oot3d::EffectResource::HierarchicalDepth);
+                Sm3dl::EffectResource::HierarchicalDepth);
             const bool sssrContract =
                 effectPlan.ReflectionProvider ==
-                    Oot3d::ReflectionMode::FidelityFxSssr;
+                    Sm3dl::ReflectionMode::FidelityFxSssr;
             const auto* reflectionDepthBinding = sssrContract
                 ? &requireEffectImageRead(
                       reflectionReads,
-                      Oot3d::EffectResource::NativeDepth)
+                      Sm3dl::EffectResource::NativeDepth)
                 : nullptr;
             const auto* reflectionMotionBinding = sssrContract
                 ? &requireEffectImageRead(
                       reflectionReads,
-                      Oot3d::EffectResource::MotionVectors)
+                      Sm3dl::EffectResource::MotionVectors)
                 : nullptr;
             const VkImage reflectionSceneImage =
                 reinterpret_cast<VkImage>(
@@ -2183,12 +2183,12 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     ? VK_FORMAT_UNDEFINED
                     : static_cast<VkFormat>(reflectionMotionBinding->Format);
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::Reflections);
+                Sm3dl::DisplayEffectPass::Reflections);
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::Reflection,
+                Sm3dl::GpuProfileScope::Reflection,
                 command);
-            activeReflectionProvider = Oot3d::SelectReflectionProvider(
+            activeReflectionProvider = Sm3dl::SelectReflectionProvider(
                 presentationSettings.Effects.Reflections,
                 {
                     mHiZReflectionPass.Available() && mHiZOutputValid,
@@ -2201,9 +2201,9 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     mLinearSceneColorPass.Available(),
                 });
             if (presentationSettings.Effects.Reflections ==
-                    Oot3d::ReflectionMode::FidelityFxSssr &&
+                    Sm3dl::ReflectionMode::FidelityFxSssr &&
                 activeReflectionProvider !=
-                    Oot3d::ReflectionProvider::FidelityFxSssr) {
+                    Sm3dl::ReflectionProvider::FidelityFxSssr) {
                 const std::string fallbackReason =
                     !mFidelityFxSssrPass.Available()
                         ? mFidelityFxSssrPass.UnavailableReason()
@@ -2222,7 +2222,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     fallbackReason);
             }
             if (activeReflectionProvider ==
-                Oot3d::ReflectionProvider::FidelityFxSssr) {
+                Sm3dl::ReflectionProvider::FidelityFxSssr) {
                 const auto reflectionEnvironment =
                     effectGuideTarget->ReflectionEnvironment.Resolve(
                         mFrameCounter);
@@ -2233,17 +2233,17 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     reflectionIblExecuted &&
                     mFidelityFxSssrPass.SetIblResources(
                         mReflectionIblPass.EnvironmentImage(),
-                        Oot3d::ReflectionIblPass::EnvironmentSize,
-                        Oot3d::ReflectionIblPass::EnvironmentMipCount,
+                        Sm3dl::ReflectionIblPass::EnvironmentSize,
+                        Sm3dl::ReflectionIblPass::EnvironmentMipCount,
                         mReflectionIblPass.BrdfImage(),
-                        Oot3d::ReflectionIblPass::BrdfSize);
+                        Sm3dl::ReflectionIblPass::BrdfSize);
                 if (reflectionIblExecuted) {
                     recordEffectPassTransitions(
                         mReflectionIblPass.LastBarrierExecution());
                     mDiagnostics.RecordReflectionIbl(
                         mReflectionIblPass.ProfileUpdatedLastExecute(),
                         mReflectionIblPass.PicaDerivedLastExecute(),
-                        Oot3d::ReflectionIblPass::EnvironmentMipCount,
+                        Sm3dl::ReflectionIblPass::EnvironmentMipCount,
                         mReflectionIblPass.EnvironmentOwnedByNri(),
                         mReflectionIblPass.BrdfOwnedByNri(),
                         mReflectionIblPass.ComputeOwnedByNri(),
@@ -2272,7 +2272,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         command, *temporalState,
                         *presentationPerspective,
                         presentationSettings.Effects, mCurrentFrame,
-                        Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
+                        Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
                 const bool fidelityFxExecuted =
                     rawFidelityFxExecuted &&
                     transientReflectionOutput != nullptr &&
@@ -2292,7 +2292,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         presentationSettings.Effects
                             .ReflectionRoughnessBias,
                         reflectionBarrierPlan,
-                        Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
+                        Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
                 if (rawFidelityFxExecuted) {
                     recordEffectPassTransitions(
                         mFidelityFxSssrPass.LastBarrierExecution());
@@ -2310,7 +2310,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         mReflectionMaterialResolvePass.ComputeOwnedByNri(),
                         mReflectionMaterialResolvePass.BarriersOwnedByNri());
                     reflectionOutputEncoding =
-                        Oot3d::SceneColorEncoding::Linear;
+                        Sm3dl::SceneColorEncoding::Linear;
                 } else {
                     mDiagnostics.RecordFidelityFxSssrFallback(
                         !reflectionIblExecuted
@@ -2324,13 +2324,13 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                             : mReflectionMaterialResolvePass
                                   .UnavailableReason());
                     activeReflectionProvider =
-                        Oot3d::ReflectionProvider::HiZ;
+                        Sm3dl::ReflectionProvider::HiZ;
                     reflectionOutputEncoding =
-                        Oot3d::SceneColorEncoding::Unknown;
+                        Sm3dl::SceneColorEncoding::Unknown;
                 }
             }
             if (activeReflectionProvider ==
-                Oot3d::ReflectionProvider::HiZ) {
+                Sm3dl::ReflectionProvider::HiZ) {
                 // The drawn water's map: rebuilt when the pieces on screen
                 // change (their keys, in order).
                 const Renderer3ds::PicaWaterMap* waterMap = nullptr;
@@ -2348,7 +2348,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         ++mWaterMapVersion;
                     }
                     waterMap = &mWaterMap;
-#if defined(TRIAEVUM_RENDERER_DEVELOPER_TOOLS)
+#if defined(SM3DL_RENDERER_DEVELOPER_TOOLS)
                     // The lab frames every piece and landing of the map.
                     if (Renderer3ds::PicaSurfaceDebug::Instance().Tracing()) {
                         std::string line = "{\"waterMap\":[";
@@ -2384,7 +2384,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         *presentationPerspective,
                         presentationSettings.Effects,
                         reflectionBarrierPlan,
-                        Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags),
+                        Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags),
                         [&] {
                             // Water surfaces the trace finds itself (the
                             // title's transparent water writes no depth).
@@ -2402,7 +2402,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                                     bodies.Bodies[bodies.Count++] = planes.Bodies[i];
                             }
                             const bool water = bodies.Count != 0U && worldToView;
-                            return Oot3d::BuildHiZWaterUniforms(
+                            return Sm3dl::BuildHiZWaterUniforms(
                                 water ? &*worldToView : nullptr,
                                 water ? &bodies : nullptr,
                                 std::chrono::duration<float>(std::chrono::steady_clock::now() - mWaterEpoch).count(),
@@ -2419,7 +2419,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         mHiZReflectionPass.OutputView();
                     reflectionOutputEncoding =
                         reflectionSceneBinding == nullptr
-                            ? Oot3d::NativePicaSceneColorEncoding()
+                            ? Sm3dl::NativePicaSceneColorEncoding()
                             : reflectionSceneBinding->ColorEncoding;
                     // GI specular fills what the screen-space trace missed,
                     // in place, weighted by the same material resolve.
@@ -2427,7 +2427,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         mReflectionIblPass.Available() &&
                         mReflectionMaterialResolvePass.Available()) {
                         const auto& specularBinding = requireEffectImageRead(
-                            reflectionReads, Oot3d::EffectResource::SpecularIllumination);
+                            reflectionReads, Sm3dl::EffectResource::SpecularIllumination);
                         const bool iblExecuted = mReflectionIblPass.Execute(
                             mCurrentFrame,
                             effectGuideTarget->ReflectionEnvironment.Resolve(mFrameCounter));
@@ -2445,29 +2445,29 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                                 reflectionMaterialImage, reflectionMaterialFormat,
                                 mReflectionIblPass.BrdfImage(), VK_FORMAT_R16G16_SFLOAT,
                                 *presentationPerspective, 0.0F, reflectionBarrierPlan,
-                                Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags),
+                                Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags),
                                 {true,
                                  presentationSettings.Effects.GlobalIllumination.SpecularIntensity *
                                      giSources.Gain / screenSpaceStrength,
-                                 reflectionOutputEncoding == Oot3d::SceneColorEncoding::Srgb}))
+                                 reflectionOutputEncoding == Sm3dl::SceneColorEncoding::Srgb}))
                             recordEffectPassTransitions(
                                 mReflectionMaterialResolvePass.LastBarrierExecution());
                     }
                 } else {
                     activeReflectionProvider =
-                        Oot3d::ReflectionProvider::Off;
+                        Sm3dl::ReflectionProvider::Off;
                     reflectionOutputEncoding =
-                        Oot3d::SceneColorEncoding::Unknown;
+                        Sm3dl::SceneColorEncoding::Unknown;
                 }
             }
             reflectionsForDisplay =
                 activeReflectionProvider !=
-                    Oot3d::ReflectionProvider::Off &&
+                    Sm3dl::ReflectionProvider::Off &&
                 activeReflectionImage != VK_NULL_HANDLE &&
                 activeReflectionView != VK_NULL_HANDLE;
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::Reflection,
+                Sm3dl::GpuProfileScope::Reflection,
                 command);
             if (reflectionsForDisplay) {
                 mSceneSurfaces.Publish({*reflectionKey,
@@ -2491,26 +2491,26 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (reflectionsForDisplay || reflectionsSkipped) {
             bindEffectImage(
-                Oot3d::EffectResource::ReflectionColor,
+                Sm3dl::EffectResource::ReflectionColor,
                 activeReflectionImage, activeReflectionView,
                 VK_FORMAT_R16G16B16A16_SFLOAT,
                 effectGuideTarget->Width, effectGuideTarget->Height,
                 reflectionOutputEncoding);
         }
-        std::optional<Oot3d::SceneSurfaceKey> compositeKey;
+        std::optional<Sm3dl::SceneSurfaceKey> compositeKey;
         if (effectGuideTarget != nullptr) {
-            compositeKey = Oot3d::SceneSurfaceKey{
+            compositeKey = Sm3dl::SceneSurfaceKey{
                 transfer.RenderTargetNamespace,
                 effectGuideTarget->Key.ColorPhysicalAddress,
                 // A boundary composes the source's own domain, so its result is
                 // not the presentation's composite: reusing it for a later
                 // display of this target would scan out the pre-consumer scene.
                 copyBoundary
-                    ? Oot3d::SceneSurfaceKind::BoundaryComposition
-                    : Oot3d::SceneSurfaceKind::Composite};
+                    ? Sm3dl::SceneSurfaceKind::BoundaryComposition
+                    : Sm3dl::SceneSurfaceKind::Composite};
         }
         const bool canReuseComposite =
-            effectPlan.Enabled(Oot3d::DisplayEffectPass::Composite) &&
+            effectPlan.Enabled(Sm3dl::DisplayEffectPass::Composite) &&
             mCompositeExecutedThisFrame && compositeKey.has_value() &&
             !motionOverwrites(transientCompositeOutput) &&
             mCompositeSurface.has_value() &&
@@ -2531,19 +2531,19 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
              outlineForDisplay || giComposed) &&
             mSceneCompositePass.Available();
         const bool compositeAttempted = compositeForTaa;
-        Oot3d::SceneColorEncoding compositeInputEncoding =
+        Sm3dl::SceneColorEncoding compositeInputEncoding =
             linearWorkingColorForDisplay
-                ? Oot3d::SceneColorEncoding::Linear
-                : Oot3d::NativePicaSceneColorEncoding();
+                ? Sm3dl::SceneColorEncoding::Linear
+                : Sm3dl::NativePicaSceneColorEncoding();
         if (compositeForTaa) {
             const auto compositeReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::Composite);
+                Sm3dl::DisplayEffectPass::Composite);
             const auto* compositeColorBinding = findEffectColorRead(
                 compositeReads,
-                Oot3d::DisplayEffectPass::Composite);
+                Sm3dl::DisplayEffectPass::Composite);
             if (compositeColorBinding == nullptr ||
                 compositeColorBinding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "composite pass has no declared color input");
             }
@@ -2556,7 +2556,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 compositeColorBinding->ColorEncoding;
             const auto optionalCompositeImage = [
                 &compositeReads, &requireEffectImageRead,
-                compositeColorImage](Oot3d::EffectResource resource) {
+                compositeColorImage](Sm3dl::EffectResource resource) {
                 return compositeReads.Declares(resource)
                     ? reinterpret_cast<VkImage>(
                           requireEffectImageRead(
@@ -2565,7 +2565,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             };
             const auto optionalCompositeFormat = [
                 &compositeReads, &requireEffectImageRead,
-                compositeColorFormat](Oot3d::EffectResource resource) {
+                compositeColorFormat](Sm3dl::EffectResource resource) {
                 return compositeReads.Declares(resource)
                     ? static_cast<VkFormat>(
                           requireEffectImageRead(
@@ -2573,41 +2573,41 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     : compositeColorFormat;
             };
             const VkImage compositeAoImage = optionalCompositeImage(
-                Oot3d::EffectResource::AmbientOcclusion);
+                Sm3dl::EffectResource::AmbientOcclusion);
             const VkFormat compositeAoFormat = optionalCompositeFormat(
-                Oot3d::EffectResource::AmbientOcclusion);
+                Sm3dl::EffectResource::AmbientOcclusion);
             const VkImage compositeReflectionImage = optionalCompositeImage(
-                Oot3d::EffectResource::ReflectionColor);
+                Sm3dl::EffectResource::ReflectionColor);
             const VkFormat compositeReflectionFormat =
                 optionalCompositeFormat(
-                    Oot3d::EffectResource::ReflectionColor);
+                    Sm3dl::EffectResource::ReflectionColor);
             const VkImage compositeMaterialImage = optionalCompositeImage(
-                Oot3d::EffectResource::MaterialGuide);
+                Sm3dl::EffectResource::MaterialGuide);
             const VkFormat compositeMaterialFormat = optionalCompositeFormat(
-                Oot3d::EffectResource::MaterialGuide);
+                Sm3dl::EffectResource::MaterialGuide);
             const VkImage compositeNormalImage = optionalCompositeImage(
-                Oot3d::EffectResource::NormalGuide);
+                Sm3dl::EffectResource::NormalGuide);
             const VkFormat compositeNormalFormat = optionalCompositeFormat(
-                Oot3d::EffectResource::NormalGuide);
+                Sm3dl::EffectResource::NormalGuide);
             const VkImage compositeTransparentDepthImage =
                 optionalCompositeImage(
-                    Oot3d::EffectResource::RigidMotionGuide);
+                    Sm3dl::EffectResource::RigidMotionGuide);
             const VkFormat compositeTransparentDepthFormat =
                 optionalCompositeFormat(
-                    Oot3d::EffectResource::RigidMotionGuide);
+                    Sm3dl::EffectResource::RigidMotionGuide);
             const VkImage compositeAmbientImage = optionalCompositeImage(
-                Oot3d::EffectResource::AmbientGuide);
+                Sm3dl::EffectResource::AmbientGuide);
             const VkFormat compositeAmbientFormat = optionalCompositeFormat(
-                Oot3d::EffectResource::AmbientGuide);
+                Sm3dl::EffectResource::AmbientGuide);
             const VkImage compositeDepthImage = optionalCompositeImage(
-                Oot3d::EffectResource::NativeDepth);
+                Sm3dl::EffectResource::NativeDepth);
             const VkFormat compositeDepthFormat = optionalCompositeFormat(
-                Oot3d::EffectResource::NativeDepth);
+                Sm3dl::EffectResource::NativeDepth);
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::Composite);
+                Sm3dl::DisplayEffectPass::Composite);
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::SceneComposite,
+                Sm3dl::GpuProfileScope::SceneComposite,
                 command);
             slowSteps.Mark("scene_effects");
             compositeForTaa =
@@ -2618,16 +2618,16 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     compositeMaterialFormat, compositeNormalImage, compositeNormalFormat,
                     compositeTransparentDepthImage, compositeTransparentDepthFormat, compositeAmbientImage,
                     compositeAmbientFormat, compositeDepthImage, compositeDepthFormat,
-                    optionalCompositeImage(Oot3d::EffectResource::FogGuide),
-                    optionalCompositeFormat(Oot3d::EffectResource::FogGuide),
-                    compositeReads.Declares(Oot3d::EffectResource::OutlineGeometryGuide)
-                        ? optionalCompositeImage(Oot3d::EffectResource::OutlineGeometryGuide)
+                    optionalCompositeImage(Sm3dl::EffectResource::FogGuide),
+                    optionalCompositeFormat(Sm3dl::EffectResource::FogGuide),
+                    compositeReads.Declares(Sm3dl::EffectResource::OutlineGeometryGuide)
+                        ? optionalCompositeImage(Sm3dl::EffectResource::OutlineGeometryGuide)
                         : mGeometryGuideFallback.Image,
                     VK_FORMAT_R32G32B32A32_UINT,
-                    optionalCompositeImage(Oot3d::EffectResource::DiffuseIllumination),
-                    optionalCompositeFormat(Oot3d::EffectResource::DiffuseIllumination),
-                    optionalCompositeImage(Oot3d::EffectResource::DiffuseAlbedoGuide),
-                    optionalCompositeFormat(Oot3d::EffectResource::DiffuseAlbedoGuide), giForDisplay,
+                    optionalCompositeImage(Sm3dl::EffectResource::DiffuseIllumination),
+                    optionalCompositeFormat(Sm3dl::EffectResource::DiffuseIllumination),
+                    optionalCompositeImage(Sm3dl::EffectResource::DiffuseAlbedoGuide),
+                    optionalCompositeFormat(Sm3dl::EffectResource::DiffuseAlbedoGuide), giForDisplay,
                     // Screen-space GI validation composes J at the sources'
                     // gain only (no artistic intensity).
                     (screenSpaceGiRequested && presentationSettings.Effects.GlobalIllumination.ScreenSpace.Validation
@@ -2635,7 +2635,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                          : presentationSettings.Effects.GlobalIllumination.DiffuseIntensity) *
                         giSources.Gain,
                     aoForDisplay,
-                    presentationSettings.Effects.AmbientOcclusion == Oot3d::AmbientOcclusionMode::Mxao
+                    presentationSettings.Effects.AmbientOcclusion == Sm3dl::AmbientOcclusionMode::Mxao
                         ? static_cast<uint32_t>(presentationSettings.Effects.MxaoDebug) : 0U,
                     reflectionsForDisplay,
                     giReflections ? presentationSettings.Effects.GlobalIllumination.SpecularIntensity * giSources.Gain
@@ -2644,7 +2644,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     presentationSettings.Effects.ToonStyle, compositeInputEncoding, compositeBarrierPlan);
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::SceneComposite,
+                Sm3dl::GpuProfileScope::SceneComposite,
                 command);
             if (compositeForTaa) {
                 if (mCompositeSurface.has_value() &&
@@ -2675,7 +2675,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 recordEffectPassTransitions(
                     mSceneCompositePass.LastBarrierExecution());
                 bindEffectImage(
-                    Oot3d::EffectResource::CompositeColor,
+                    Sm3dl::EffectResource::CompositeColor,
                     mSceneCompositePass.OutputImage(),
                     mSceneCompositePass.OutputView(),
                     VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -2691,18 +2691,18 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             temporalState.has_value() && !mTaaExecutedThisFrame) {
             taaAttempted = true;
             const auto taaReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::Taa);
+                Sm3dl::DisplayEffectPass::Taa);
             const auto* colorBinding = findEffectColorRead(
-                taaReads, Oot3d::DisplayEffectPass::Taa);
+                taaReads, Sm3dl::DisplayEffectPass::Taa);
             if (colorBinding == nullptr ||
                 colorBinding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "TAA pass has no declared color input");
             }
             const auto& motionBinding = requireEffectImageRead(
                 taaReads,
-                Oot3d::EffectResource::MotionVectors);
+                Sm3dl::EffectResource::MotionVectors);
             const VkImage taaInputImage =
                 reinterpret_cast<VkImage>(colorBinding->NativeImage);
             const VkFormat taaInputFormat =
@@ -2711,17 +2711,17 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 reinterpret_cast<VkImage>(motionBinding.NativeImage);
             const VkFormat taaMotionFormat =
                 static_cast<VkFormat>(motionBinding.Format);
-            const Oot3d::SceneColorEncoding taaInputEncoding =
+            const Sm3dl::SceneColorEncoding taaInputEncoding =
                 colorBinding->ColorEncoding;
             if (mTaaSurface.has_value() && *mTaaSurface != *taaKey) {
                 mSceneSurfaces.Retire(*mTaaSurface);
                 mTaaSurface.reset();
             }
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::Taa);
+                Sm3dl::DisplayEffectPass::Taa);
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::AntiAliasing,
+                Sm3dl::GpuProfileScope::AntiAliasing,
                 command);
             // TAA resolves its colour input, which a native display
             // transfer may have downscaled from the scene target.
@@ -2740,7 +2740,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     taaBarrierPlan);
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::AntiAliasing,
+                Sm3dl::GpuProfileScope::AntiAliasing,
                 command);
             if (taaForDisplay) {
                 const VkImage taaImage = mTemporalAaPass.OutputImage();
@@ -2763,7 +2763,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 recordEffectPassTransitions(
                     mTemporalAaPass.LastBarrierExecution());
                 bindEffectImage(
-                    Oot3d::EffectResource::TemporalColor,
+                    Sm3dl::EffectResource::TemporalColor,
                     mTemporalAaPass.OutputImage(),
                     mTemporalAaPass.OutputView(),
                     VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -2780,7 +2780,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (canReuseTaa) {
             bindEffectImage(
-                Oot3d::EffectResource::TemporalColor,
+                Sm3dl::EffectResource::TemporalColor,
                 mTemporalAaPass.OutputImage(),
                 mTemporalAaPass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -2788,7 +2788,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mTaaOutputEncodingThisFrame);
         }
         const auto retainUpscalerOutput = [this, &effectPlan, &transfer](
-            Oot3d::SceneColorEncoding outputEncoding,
+            Sm3dl::SceneColorEncoding outputEncoding,
             bool effectsComposited,
             uint32_t width, uint32_t height) {
             mUpscalerExecutedThisFrame = true;
@@ -2807,13 +2807,13 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // extent, and the jitter (applied in target pixels) is given in input
         // pixels. Its motion is taken without the jitter (upscaler_guides.h),
         // so the guides are prepared for every dispatch.
-        const auto prepareUpscalerGuides = [&](Oot3d::NriTemporalUpscaleDispatchDesc& desc,
-                                               const Oot3d::TemporalViewState& temporal) {
+        const auto prepareUpscalerGuides = [&](Sm3dl::NriTemporalUpscaleDispatchDesc& desc,
+                                               const Sm3dl::TemporalViewState& temporal) {
             const uint32_t guideWidth = effectGuideTarget->Width;
             const uint32_t guideHeight = effectGuideTarget->Height;
-            desc.JitterPixels = Oot3d::UpscalerJitterInInputPixels(
+            desc.JitterPixels = Sm3dl::UpscalerJitterInInputPixels(
                 mTemporalJitterPixels, guideWidth, guideHeight, desc.InputWidth, desc.InputHeight);
-            const bool resample = Oot3d::UpscalerGuidesNeedResample(
+            const bool resample = Sm3dl::UpscalerGuidesNeedResample(
                 desc.InputWidth, desc.InputHeight, guideWidth, guideHeight);
             mDiagnostics.RecordUpscalerGuides(resample, guideWidth, guideHeight);
             if (!mUpscalerGuidePass.Execute(
@@ -2821,7 +2821,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     {desc.DepthImage, desc.DepthFormat, desc.MotionImage, desc.MotionFormat,
                      desc.ReactiveImage, desc.ReactiveFormat, guideWidth, guideHeight},
                     desc.InputWidth, desc.InputHeight,
-                    Oot3d::UpscalerMotionJitterCorrection(temporal.CurrentJitterUv, temporal.PreviousJitterUv)))
+                    Sm3dl::UpscalerMotionJitterCorrection(temporal.CurrentJitterUv, temporal.PreviousJitterUv)))
                 return false;
             recordEffectPassTransitions(mUpscalerGuidePass.LastBarrierExecution());
             desc.DepthImage = mUpscalerGuidePass.DepthImage();
@@ -2843,26 +2843,26 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             !mUpscalerExecutedThisFrame && mNriUpscalerPass.FsrAvailable()) {
             fsrAttempted = true;
             const auto fsrReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::TemporalUpscaler);
+                Sm3dl::DisplayEffectPass::TemporalUpscaler);
             const auto* fsrInputBinding = findEffectColorRead(
                 fsrReads,
-                Oot3d::DisplayEffectPass::TemporalUpscaler);
+                Sm3dl::DisplayEffectPass::TemporalUpscaler);
             if (fsrInputBinding == nullptr ||
                 fsrInputBinding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "FSR pass has no declared color input");
             }
             const auto& fsrDepthBinding = requireEffectImageRead(
                 fsrReads,
-                Oot3d::EffectResource::HierarchicalDepth);
+                Sm3dl::EffectResource::HierarchicalDepth);
             const auto& fsrMotionBinding = requireEffectImageRead(
                 fsrReads,
-                Oot3d::EffectResource::MotionVectors);
+                Sm3dl::EffectResource::MotionVectors);
             const auto& fsrReactiveBinding = requireEffectImageRead(
                 fsrReads,
-                Oot3d::EffectResource::ReactiveMask);
-            Oot3d::NriTemporalUpscaleDispatchDesc fsr;
+                Sm3dl::EffectResource::ReactiveMask);
+            Sm3dl::NriTemporalUpscaleDispatchDesc fsr;
             fsr.FrameIndex = mCurrentFrame;
             fsr.InputImage = reinterpret_cast<VkImage>(
                 fsrInputBinding->NativeImage);
@@ -2899,10 +2899,10 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             fsr.ResetHistory = !temporalState->HistoryValid ||
                                temporalState->CameraCut;
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::TemporalUpscaler);
+                Sm3dl::DisplayEffectPass::TemporalUpscaler);
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::Upscaler,
+                Sm3dl::GpuProfileScope::Upscaler,
                 command);
             fsrForDisplay = transientUpscaledOutput != nullptr &&
                 prepareUpscalerGuides(fsr, *temporalState) &&
@@ -2911,7 +2911,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     command, fsr, temporalUpscalerBarrierPlan);
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::Upscaler,
+                Sm3dl::GpuProfileScope::Upscaler,
                 command);
             if (fsrForDisplay) {
                 recordEffectPassTransitions(mNriUpscalerPass.LastBarrierExecution());
@@ -2928,7 +2928,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         uint32_t dlssOutputWidth = canReuseUpscaler ? mUpscalerOutputWidth : plannedUpscalerWidth;
         uint32_t dlssOutputHeight = canReuseUpscaler ? mUpscalerOutputHeight : plannedUpscalerHeight;
         slowSteps.Mark("composite_taa");
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
         const bool d3d12FrameDlssRequested = mD3d12NgxProvider.FrameDispatchRequested() &&
                                              mD3d12NgxProvider.Available() && !mNativePicaPresentedThisFrame &&
                                              !mFrameExternalComputeSplit;
@@ -2940,15 +2940,15 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             effectGuideTarget != nullptr && !effectGuideTarget->WBuffering && !mUpscalerExecutedThisFrame &&
             dlssImplementationAvailable) {
             dlssAttempted = true;
-            const auto dlssReads = resolveEffectPassReads(Oot3d::DisplayEffectPass::TemporalUpscaler);
-            const auto* dlssInputBinding = findEffectColorRead(dlssReads, Oot3d::DisplayEffectPass::TemporalUpscaler);
-            if (dlssInputBinding == nullptr || dlssInputBinding->Kind != Oot3d::EffectResourceBindingKind::Image) {
+            const auto dlssReads = resolveEffectPassReads(Sm3dl::DisplayEffectPass::TemporalUpscaler);
+            const auto* dlssInputBinding = findEffectColorRead(dlssReads, Sm3dl::DisplayEffectPass::TemporalUpscaler);
+            if (dlssInputBinding == nullptr || dlssInputBinding->Kind != Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error("DLSS pass has no declared color input");
             }
-            const auto& dlssDepthBinding = requireEffectImageRead(dlssReads, Oot3d::EffectResource::NativeDepth);
-            const auto& dlssMotionBinding = requireEffectImageRead(dlssReads, Oot3d::EffectResource::MotionVectors);
-            const auto& dlssReactiveBinding = requireEffectImageRead(dlssReads, Oot3d::EffectResource::ReactiveMask);
-            Oot3d::NriTemporalUpscaleDispatchDesc dlss;
+            const auto& dlssDepthBinding = requireEffectImageRead(dlssReads, Sm3dl::EffectResource::NativeDepth);
+            const auto& dlssMotionBinding = requireEffectImageRead(dlssReads, Sm3dl::EffectResource::MotionVectors);
+            const auto& dlssReactiveBinding = requireEffectImageRead(dlssReads, Sm3dl::EffectResource::ReactiveMask);
+            Sm3dl::NriTemporalUpscaleDispatchDesc dlss;
             dlss.FrameIndex = mCurrentFrame;
             dlss.InputImage = reinterpret_cast<VkImage>(dlssInputBinding->NativeImage);
             dlss.InputFormat = static_cast<VkFormat>(dlssInputBinding->Format);
@@ -2965,9 +2965,9 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             dlss.InputHeight = dlssInputBinding->Height;
             dlss.Quality = presentationSettings.UpscalerMode;
             dlss.ResetHistory = !temporalState->HistoryValid || temporalState->CameraCut;
-            dlss.DlssPreset = Oot3d::DlssRenderPreset(presentationSettings.UpscalerDlssModel,
+            dlss.DlssPreset = Sm3dl::DlssRenderPreset(presentationSettings.UpscalerDlssModel,
                                                       presentationSettings.UpscalerMode);
-            transitionEffectPassGuides(Oot3d::DisplayEffectPass::TemporalUpscaler);
+            transitionEffectPassGuides(Sm3dl::DisplayEffectPass::TemporalUpscaler);
             const bool dlssGuidesReady = prepareUpscalerGuides(dlss, *temporalState);
             bool d3d12FrameDlss = false;
             bool d3d12FrameContractReady = false;
@@ -2976,18 +2976,18 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             bool d3d12FrameQueued = false;
             bool d3d12OutputAcquired = false;
             uint64_t d3d12FrameDispatchCount = 0U;
-#if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
             if (d3d12FrameDlssRequested && dlssGuidesReady) {
                 const bool dlssGuidesPrepared =
                     dlss.DepthImage != reinterpret_cast<VkImage>(dlssDepthBinding.NativeImage);
-                const Oot3d::D3d12NgxFrameContract contract{
+                const Sm3dl::D3d12NgxFrameContract contract{
                     dlss.InputWidth,
                     dlss.InputHeight,
                     dlssOutputWidth,
                     dlssOutputHeight,
                     kFramesInFlight,
                     dlss.Quality,
-                    Oot3d::SceneColorIsSrgb(dlss.InputEncoding),
+                    Sm3dl::SceneColorIsSrgb(dlss.InputEncoding),
                 };
                 if (!mD3d12NgxProvider.ConfiguredForFrameContract(contract)) {
                     CheckNativeVk(vkDeviceWaitIdle(mDevice), "vkDeviceWaitIdle(D3D12 NGX frame contract)");
@@ -2999,7 +2999,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     mD3d12NgxProvider.ConfigureFrameContract(contract);
                 }
                 d3d12FrameContractReady = mD3d12NgxProvider.ConfiguredForFrameContract(contract);
-                Oot3d::D3d12NgxFrameInputs bridgeInputs{
+                Sm3dl::D3d12NgxFrameInputs bridgeInputs{
                     reinterpret_cast<VkImageView>(dlssInputBinding->NativeView),
                     dlssGuidesPrepared ? mUpscalerGuidePass.DepthView()
                                         : reinterpret_cast<VkImageView>(dlssDepthBinding.NativeView),
@@ -3015,7 +3015,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     dlss.JitterPixels,
                     dlss.ResetHistory,
                 };
-                Oot3d::D3d12NgxFrameSynchronization synchronization;
+                Sm3dl::D3d12NgxFrameSynchronization synchronization;
                 if (d3d12FrameContractReady) {
                     d3d12FramePrepared =
                         mD3d12NgxProvider.PrepareFrame(command, mCurrentFrame, bridgeInputs, synchronization);
@@ -3039,27 +3039,27 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             dlssForDisplay = d3d12FrameDlss;
             if (!dlssForDisplay && dlssGuidesReady && mNriUpscalerPass.DlssAvailable()) {
                 // DLSS reconstructs the frame upright, as the screen shows it
-                // (upscaler_orientation.h); TRIAEVUM_DLSS_UPRIGHT=0 keeps the
+                // (upscaler_orientation.h); SM3DL_DLSS_UPRIGHT=0 keeps the
                 // stored orientation for comparison.
                 static const bool uprightDisabled = [] {
-                    const char* value = std::getenv("TRIAEVUM_DLSS_UPRIGHT");
+                    const char* value = std::getenv("SM3DL_DLSS_UPRIGHT");
                     return value != nullptr && value[0] == '0';
                 }();
                 const auto dlssUpright = uprightDisabled
                     ? std::nullopt
-                    : std::optional(Oot3d::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
-                mGpuProfiler.BeginScope(mCurrentFrame, Oot3d::GpuProfileScope::Upscaler, command);
+                    : std::optional(Sm3dl::PicaSurfaceCoordinates::FromTransferFlags(transfer.Flags));
+                mGpuProfiler.BeginScope(mCurrentFrame, Sm3dl::GpuProfileScope::Upscaler, command);
                 dlssForDisplay = transientUpscaledOutput != nullptr &&
                                  mNriUpscalerPass.Configure(*transientUpscaledOutput) &&
                                  mNriUpscalerPass.ExecuteDlss(command, dlss, temporalUpscalerBarrierPlan, dlssUpright);
                 static bool uprightReported = false;
                 if (dlssForDisplay && !uprightReported) {
                     uprightReported = true;
-                    std::fprintf(stderr, "TRIAEVUM_DLSS_ORIENTATION upright=%d flip_y=%d input=%ux%u\n",
+                    std::fprintf(stderr, "SM3DL_DLSS_ORIENTATION upright=%d flip_y=%d input=%ux%u\n",
                                  mNriUpscalerPass.LastDispatchUpright() ? 1 : 0,
                                  dlssUpright && dlssUpright->FlipY ? 1 : 0, dlss.InputWidth, dlss.InputHeight);
                 }
-                mGpuProfiler.EndScope(mCurrentFrame, Oot3d::GpuProfileScope::Upscaler, command);
+                mGpuProfiler.EndScope(mCurrentFrame, Sm3dl::GpuProfileScope::Upscaler, command);
             }
             if (dlssForDisplay) {
                 mUpscalerUsedD3d12ThisFrame = d3d12FrameDlss;
@@ -3088,12 +3088,12 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             mNriUpscalerPass.Available()) {
             nisAttempted = true;
             const auto nisReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::Nis);
+                Sm3dl::DisplayEffectPass::Nis);
             const auto* nisInputBinding = findEffectColorRead(
-                nisReads, Oot3d::DisplayEffectPass::Nis);
+                nisReads, Sm3dl::DisplayEffectPass::Nis);
             if (nisInputBinding == nullptr ||
                 nisInputBinding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "NIS pass has no declared color input");
             }
@@ -3101,7 +3101,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 nisInputBinding->NativeImage);
             const VkFormat nisInputFormat =
                 static_cast<VkFormat>(nisInputBinding->Format);
-            const Oot3d::SceneColorEncoding nisInputEncoding =
+            const Sm3dl::SceneColorEncoding nisInputEncoding =
                 nisInputBinding->ColorEncoding;
             const uint32_t nisInputWidth = nisInputBinding->Width;
             const uint32_t nisInputHeight = nisInputBinding->Height;
@@ -3110,7 +3110,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             // output regardless of either target's dimensions.
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::Upscaler,
+                Sm3dl::GpuProfileScope::Upscaler,
                 command);
             nisForDisplay = transientUpscaledOutput != nullptr &&
                 mNriUpscalerPass.Configure(*transientUpscaledOutput) &&
@@ -3124,7 +3124,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     nisInputEncoding);
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::Upscaler,
+                Sm3dl::GpuProfileScope::Upscaler,
                 command);
             if (nisForDisplay) {
                 recordEffectPassTransitions(
@@ -3155,22 +3155,22 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             mSmaaHeight == plannedSmaaHeight;
         bool smaaForDisplay = canReuseSmaa;
         bool smaaAttempted = false;
-        Oot3d::SceneColorEncoding smaaInputEncoding = canReuseSmaa
+        Sm3dl::SceneColorEncoding smaaInputEncoding = canReuseSmaa
             ? mSmaaOutputEncodingThisFrame
             : compositeForTaa
                 ? mSceneCompositePass.OutputEncoding()
-                : Oot3d::NativePicaSceneColorEncoding();
+                : Sm3dl::NativePicaSceneColorEncoding();
         if (!smaaForDisplay && wantsSmaa &&
             !mSmaaExecutedThisFrame &&
             (!smaaEffectsNeedComposite || compositeForTaa)) {
             smaaAttempted = true;
             const auto smaaReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::Smaa);
+                Sm3dl::DisplayEffectPass::Smaa);
             const auto* smaaInputBinding = findEffectColorRead(
-                smaaReads, Oot3d::DisplayEffectPass::Smaa);
+                smaaReads, Sm3dl::DisplayEffectPass::Smaa);
             if (smaaInputBinding == nullptr ||
                 smaaInputBinding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "SMAA pass has no declared color input");
             }
@@ -3183,7 +3183,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             smaaInputEncoding = smaaInputBinding->ColorEncoding;
             mGpuProfiler.BeginScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::AntiAliasing,
+                Sm3dl::GpuProfileScope::AntiAliasing,
                 command);
             smaaForDisplay = transientAntiAliasedOutput != nullptr &&
                 transientAntiAliasedOutput->Width == smaaInputWidth &&
@@ -3196,7 +3196,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     smaaBarrierPlan);
             mGpuProfiler.EndScope(
                 mCurrentFrame,
-                Oot3d::GpuProfileScope::AntiAliasing,
+                Sm3dl::GpuProfileScope::AntiAliasing,
                 command);
             if (smaaForDisplay) {
                 recordEffectPassTransitions(
@@ -3226,33 +3226,33 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             // the boundary's declared output is what the native consumer
             // samples. Upscaling and scanout belong to the display that later
             // presents this scene, and this frame never presents.
-            if (effectPlan.Enabled(Oot3d::DisplayEffectPass::Guides)) {
-                recordDeclared(Oot3d::DisplayEffectPass::Guides,
+            if (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Guides)) {
+                recordDeclared(Sm3dl::DisplayEffectPass::Guides,
                                guidesMaterialized ? EffectOutcome::Fused
                                                   : EffectOutcome::Failed);
             }
             recordDeclared(
-                Oot3d::DisplayEffectPass::WorkingColor,
+                Sm3dl::DisplayEffectPass::WorkingColor,
                 producedOutcome(workingColorAttempted,
                                 linearWorkingColorForDisplay,
                                 canReuseWorkingColor));
             recordDeclared(
-                Oot3d::DisplayEffectPass::AmbientOcclusion,
+                Sm3dl::DisplayEffectPass::AmbientOcclusion,
                 producedOutcome(aoAttempted, aoForDisplay));
             recordDeclared(
-                Oot3d::DisplayEffectPass::HiZ,
+                Sm3dl::DisplayEffectPass::HiZ,
                 producedOutcome(hiZAttempted, hiZExecutedNow, canReuseHiZ));
             recordDeclared(
-                Oot3d::DisplayEffectPass::Reflections,
+                Sm3dl::DisplayEffectPass::Reflections,
                 reflectionsSkipped
                     ? EffectOutcome::Skipped
                     : producedOutcome(reflectionsAttempted, reflectionsForDisplay,
                                       canReuseReflections));
             recordDeclared(
-                Oot3d::DisplayEffectPass::Motion,
+                Sm3dl::DisplayEffectPass::Motion,
                 producedOutcome(motionAttempted, motionForDisplay,
                                 canReuseMotion));
-            if (effectPlan.Enabled(Oot3d::DisplayEffectPass::Outline)) {
+            if (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Outline)) {
                 // The outline is fused into the composition at a boundary:
                 // there is no presentation pass left to apply it in.
                 EffectOutcome outlineOutcome = EffectOutcome::Skipped;
@@ -3261,18 +3261,18 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 } else if (outlineForDisplay && compositeForTaa) {
                     outlineOutcome = EffectOutcome::Fused;
                 }
-                recordDeclared(Oot3d::DisplayEffectPass::Outline,
+                recordDeclared(Sm3dl::DisplayEffectPass::Outline,
                                outlineOutcome);
             }
             recordDeclared(
-                Oot3d::DisplayEffectPass::Composite,
+                Sm3dl::DisplayEffectPass::Composite,
                 producedOutcome(compositeAttempted, compositeForTaa,
                                 canReuseComposite));
             recordDeclared(
-                Oot3d::DisplayEffectPass::Taa,
+                Sm3dl::DisplayEffectPass::Taa,
                 producedOutcome(taaAttempted, taaForDisplay, canReuseTaa));
             recordDeclared(
-                Oot3d::DisplayEffectPass::Smaa,
+                Sm3dl::DisplayEffectPass::Smaa,
                 producedOutcome(smaaAttempted, smaaForDisplay, canReuseSmaa));
             if (beforeNativeUi) {
                 mDiagnostics.RecordBeforeUiAntiAliasing(
@@ -3284,15 +3284,15 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             // colour target. GI-sourced reflections without GI for this sample
             // produced theirs (no reflection), like the GI's zero irradiance.
             const bool declaredSceneStageFailed =
-                (effectPlan.Enabled(Oot3d::DisplayEffectPass::AmbientOcclusion) &&
+                (effectPlan.Enabled(Sm3dl::DisplayEffectPass::AmbientOcclusion) &&
                  !aoForDisplay) ||
-                (effectPlan.Enabled(Oot3d::DisplayEffectPass::Reflections) &&
+                (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Reflections) &&
                  !reflectionsForDisplay && !reflectionsSkipped) ||
-                (effectPlan.Enabled(Oot3d::DisplayEffectPass::Outline) &&
+                (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Outline) &&
                  !outlineForDisplay) ||
-                (effectPlan.Enabled(Oot3d::DisplayEffectPass::WorkingColor) &&
+                (effectPlan.Enabled(Sm3dl::DisplayEffectPass::WorkingColor) &&
                  !linearWorkingColorForDisplay) ||
-                (effectPlan.Enabled(Oot3d::DisplayEffectPass::Composite) &&
+                (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Composite) &&
                  !compositeForTaa) ||
                 (wantsTaa && !taaForDisplay) ||
                 (wantsSmaa && !smaaForDisplay);
@@ -3313,30 +3313,30 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             // this boundary composed anything: when no scene stage applies, the
             // native target already is the composed scene.
             const bool composedScene =
-                effectPlan.SceneOutput != Oot3d::EffectResource::SceneColor;
+                effectPlan.SceneOutput != Sm3dl::EffectResource::SceneColor;
             const auto compositionPass = effectPlan.FindPass(
-                Oot3d::DisplayEffectPass::SceneComposition);
+                Sm3dl::DisplayEffectPass::SceneComposition);
             if (compositionPass == nullptr || copySource == nullptr) {
                 throw std::runtime_error(
                     "native scene boundary has no declared composition pass");
             }
             if (smaaForDisplay) {
                 bindEffectImage(
-                    Oot3d::EffectResource::AntiAliasedColor,
+                    Sm3dl::EffectResource::AntiAliasedColor,
                     mSmaa1xPass.OutputImage(), mSmaa1xPass.OutputView(),
                     VK_FORMAT_R16G16B16A16_SFLOAT,
                     mSmaaWidth, mSmaaHeight,
                     mSmaaOutputEncodingThisFrame);
             }
             const auto compositionReads = resolveEffectPassReads(
-                Oot3d::DisplayEffectPass::SceneComposition);
+                Sm3dl::DisplayEffectPass::SceneComposition);
             const auto* compositionSource = findEffectColorRead(
                 compositionReads,
-                Oot3d::DisplayEffectPass::SceneComposition);
+                Sm3dl::DisplayEffectPass::SceneComposition);
             if (compositionSource == nullptr ||
                 compositionSource->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image ||
-                !Oot3d::IsKnownSceneColorEncoding(
+                    Sm3dl::EffectResourceBindingKind::Image ||
+                !Sm3dl::IsKnownSceneColorEncoding(
                     compositionSource->ColorEncoding)) {
                 throw std::runtime_error(
                     "native scene boundary composition source is incomplete");
@@ -3353,14 +3353,14 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 // carries them. The identity import of that target is the
                 // composed scene, and it keeps the version's own provenance so
                 // a consumer of this copy does not resolve the scene again.
-                recordDeclared(Oot3d::DisplayEffectPass::SceneComposition,
+                recordDeclared(Sm3dl::DisplayEffectPass::SceneComposition,
                                EffectOutcome::Skipped);
                 copyOutput->Image = copySource->ColorImage;
                 copyOutput->Format = VK_FORMAT_R8G8B8A8_UNORM;
                 copyOutput->Width = compositionWidth;
                 copyOutput->Height = compositionHeight;
                 copyOutput->ShaderRead = false;
-                copyOutput->Encoding = Oot3d::NativePicaSceneColorEncoding();
+                copyOutput->Encoding = Sm3dl::NativePicaSceneColorEncoding();
                 copyOutput->SceneEffectsResolved =
                     display.SceneEffectsResolved;
                 mDiagnostics.RecordDisplayEffectGraphExecution(
@@ -3390,7 +3390,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         mNativePicaSceneCopyCanvas.Image);
                     mNativePicaSceneCopyCanvas = {};
                 }
-                Oot3d::NriOwnedTexture2DDesc canvas{};
+                Sm3dl::NriOwnedTexture2DDesc canvas{};
                 canvas.Width = compositionWidth;
                 canvas.Height = compositionHeight;
                 canvas.Format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -3406,7 +3406,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 mNativePicaSceneCopyCanvasHeight = compositionHeight;
             }
             bindEffectImage(
-                Oot3d::EffectResource::SceneComposition,
+                Sm3dl::EffectResource::SceneComposition,
                 mNativePicaSceneCopyCanvas.Image,
                 mNativePicaSceneCopyCanvas.ColorAttachmentView,
                 VK_FORMAT_R8G8B8A8_UNORM, compositionWidth,
@@ -3422,7 +3422,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             // The integer geometry guide cannot fall back to the color source.
             compositionImages[10] = mGeometryGuideFallback.Image;
             compositionFormats[10] = VK_FORMAT_R32G32B32A32_UINT;
-            Oot3d::PicaScanoutPolicyInput compositionPolicy{};
+            Sm3dl::PicaScanoutPolicyInput compositionPolicy{};
             compositionPolicy.TransferFlags = 0U;
             compositionPolicy.AaMode = 0U;
             compositionPolicy.Width = compositionWidth;
@@ -3431,18 +3431,18 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             compositionPolicy.InputEncoding =
                 compositionSource->ColorEncoding;
             compositionPolicy.TargetSrgb = false;
-            if (!Oot3d::ValidatePicaScanoutPolicyInput(compositionPolicy)) {
+            if (!Sm3dl::ValidatePicaScanoutPolicyInput(compositionPolicy)) {
                 throw std::runtime_error(
                     "native scene composition color policy is invalid");
             }
-            const Oot3d::PicaScanoutPushConstants composition =
-                Oot3d::BuildPicaScanoutPushConstants(compositionPolicy);
+            const Sm3dl::PicaScanoutPushConstants composition =
+                Sm3dl::BuildPicaScanoutPushConstants(compositionPolicy);
             // The composition samples the same guide attachments the scene
             // stages do, through the same declared graph edges.
             transitionEffectPassGuides(
-                Oot3d::DisplayEffectPass::SceneComposition);
+                Sm3dl::DisplayEffectPass::SceneComposition);
             mGpuProfiler.BeginScope(
-                mCurrentFrame, Oot3d::GpuProfileScope::SceneComposite,
+                mCurrentFrame, Sm3dl::GpuProfileScope::SceneComposite,
                 command);
             const bool nriComposition =
                 mNriPicaScanoutPass.ConfigureOffscreen(
@@ -3477,7 +3477,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     },
                     sceneCompositionBarrierPlan);
             mGpuProfiler.EndScope(
-                mCurrentFrame, Oot3d::GpuProfileScope::SceneComposite,
+                mCurrentFrame, Sm3dl::GpuProfileScope::SceneComposite,
                 command);
             if (!nriComposition) {
                 // Without the materialization there is no composed source, and
@@ -3489,7 +3489,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     error, "native scene composition pass is unavailable");
                 return false;
             }
-            recordDeclared(Oot3d::DisplayEffectPass::SceneComposition,
+            recordDeclared(Sm3dl::DisplayEffectPass::SceneComposition,
                            EffectOutcome::Executed);
             recordEffectPassTransitions(
                 mNriPicaScanoutPass.LastBarrierExecution());
@@ -3500,7 +3500,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             copyOutput->ShaderRead = true;
             // The materialization wrote the encoded display domain: the
             // composed colour is what a display-encoded native target holds.
-            copyOutput->Encoding = Oot3d::NativePicaSceneColorEncoding();
+            copyOutput->Encoding = Sm3dl::NativePicaSceneColorEncoding();
             copyOutput->SceneEffectsResolved = true;
             mDiagnostics.RecordDisplayEffectGraphExecution(
                 effectExecution.Summary());
@@ -3519,17 +3519,17 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
 
         if (linearWorkingColorForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::LinearWorkingColor,
+                Sm3dl::EffectResource::LinearWorkingColor,
                 mLinearSceneColorPass.OutputImage(),
                 mLinearSceneColorPass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
                 mLinearSceneColorPass.Width(),
                 mLinearSceneColorPass.Height(),
-                Oot3d::SceneColorEncoding::Linear);
+                Sm3dl::SceneColorEncoding::Linear);
         }
         if (aoForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::AmbientOcclusion,
+                Sm3dl::EffectResource::AmbientOcclusion,
                 cacao  ? mCacaoPass.OutputImage()
                 : mxao ? mMxaoPass.OutputImage()
                        : mAmbientOcclusionPass.OutputImage(),
@@ -3543,7 +3543,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             mHiZRenderTargetNamespace == transfer.RenderTargetNamespace &&
             mHiZDisplayPhysicalAddress == transfer.OutputPhysicalAddress) {
             bindEffectImage(
-                Oot3d::EffectResource::HierarchicalDepth,
+                Sm3dl::EffectResource::HierarchicalDepth,
                 mHiZDepthPyramidPass.OutputImage(),
                 mHiZDepthPyramidPass.OutputView(),
                 VK_FORMAT_R32_SFLOAT, effectGuideTarget->Width,
@@ -3551,7 +3551,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (reflectionsForDisplay || reflectionsSkipped) {
             bindEffectImage(
-                Oot3d::EffectResource::ReflectionColor,
+                Sm3dl::EffectResource::ReflectionColor,
                 activeReflectionImage, activeReflectionView,
                 VK_FORMAT_R16G16B16A16_SFLOAT,
                 effectGuideTarget->Width, effectGuideTarget->Height,
@@ -3559,7 +3559,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (compositeForTaa || canReuseComposite) {
             bindEffectImage(
-                Oot3d::EffectResource::CompositeColor,
+                Sm3dl::EffectResource::CompositeColor,
                 mSceneCompositePass.OutputImage(),
                 mSceneCompositePass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -3570,7 +3570,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (motionAvailableForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::MotionVectors,
+                Sm3dl::EffectResource::MotionVectors,
                 mMotionVectorPass.OutputImage(),
                 mMotionVectorPass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -3578,7 +3578,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (taaForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::TemporalColor,
+                Sm3dl::EffectResource::TemporalColor,
                 mTemporalAaPass.OutputImage(),
                 mTemporalAaPass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -3594,7 +3594,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 : dlssForDisplay ? dlssOutputHeight : nisOutputHeight;
             VkImage upscaledImage = mNriUpscalerPass.OutputImage();
             VkImageView upscaledView = mNriUpscalerPass.OutputView();
-            #if defined(_WIN32) && defined(ENABLE_OOT3D_D3D12_NGX_PROVIDER)
+            #if defined(_WIN32) && defined(ENABLE_SM3DL_D3D12_NGX_PROVIDER)
             if (dlssForDisplay && mUpscalerUsedD3d12ThisFrame) {
                 upscaledImage =
                     mD3d12NgxProvider.FrameOutputImage(mCurrentFrame);
@@ -3608,14 +3608,14 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 bool overlaid = canReuseUpscaler && mNativeUiOverlayExecutedThisFrame;
                 if (!overlaid) {
                     const auto overlayReads = resolveEffectPassReads(
-                        wantsNis ? Oot3d::DisplayEffectPass::Nis
-                                 : Oot3d::DisplayEffectPass::TemporalUpscaler);
+                        wantsNis ? Sm3dl::DisplayEffectPass::Nis
+                                 : Sm3dl::DisplayEffectPass::TemporalUpscaler);
                     const auto& shown = requireEffectImageRead(
-                        overlayReads, Oot3d::EffectResource::SceneColor);
+                        overlayReads, Sm3dl::EffectResource::SceneColor);
                     const auto* beforeUiBinding = &requireEffectImageRead(
-                        overlayReads, Oot3d::EffectResource::SceneBeforeUi);
+                        overlayReads, Sm3dl::EffectResource::SceneBeforeUi);
                     mGpuProfiler.BeginScope(
-                        mCurrentFrame, Oot3d::GpuProfileScope::Upscaler, command);
+                        mCurrentFrame, Sm3dl::GpuProfileScope::Upscaler, command);
                     overlaid = mNativeUiOverlayPass.Execute(
                         mCurrentFrame, mFrameCounter,
                         {reinterpret_cast<VkImage>(shown.NativeImage),
@@ -3625,9 +3625,9 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                          shown.Width, shown.Height,
                          upscaledImage, VK_FORMAT_R16G16B16A16_SFLOAT,
                          outputWidth, outputHeight,
-                         Oot3d::SceneColorIsLinear(mUpscalerOutputEncodingThisFrame)});
+                         Sm3dl::SceneColorIsLinear(mUpscalerOutputEncodingThisFrame)});
                     mGpuProfiler.EndScope(
-                        mCurrentFrame, Oot3d::GpuProfileScope::Upscaler, command);
+                        mCurrentFrame, Sm3dl::GpuProfileScope::Upscaler, command);
                     if (!overlaid) {
                         throw std::runtime_error(
                             "native UI overlay failed: " +
@@ -3642,7 +3642,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 upscaledView = mNativeUiOverlayPass.OutputView();
             }
             bindEffectImage(
-                Oot3d::EffectResource::UpscaledColor,
+                Sm3dl::EffectResource::UpscaledColor,
                 upscaledImage, upscaledView,
                 VK_FORMAT_R16G16B16A16_SFLOAT,
                 outputWidth, outputHeight,
@@ -3650,7 +3650,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (smaaForDisplay) {
             bindEffectImage(
-                Oot3d::EffectResource::AntiAliasedColor,
+                Sm3dl::EffectResource::AntiAliasedColor,
                 mSmaa1xPass.OutputImage(), mSmaa1xPass.OutputView(),
                 VK_FORMAT_R16G16B16A16_SFLOAT,
                 mSmaaWidth, mSmaaHeight,
@@ -3664,26 +3664,26 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         // writes to the scanout's fragment reads. A provider that failed is
         // withdrawn (its capability with it), so later frames plan without it.
         if ((wantsTemporalUpscaler || wantsNis) &&
-            effectResources.Find(Oot3d::EffectResource::UpscaledColor) == nullptr) {
-            const auto imageBinding = [&](Oot3d::EffectResource resource)
-                -> const Oot3d::EffectResourceBinding* {
+            effectResources.Find(Sm3dl::EffectResource::UpscaledColor) == nullptr) {
+            const auto imageBinding = [&](Sm3dl::EffectResource resource)
+                -> const Sm3dl::EffectResourceBinding* {
                 const auto* binding = effectResources.Find(resource);
                 return binding != nullptr &&
-                               binding->Kind == Oot3d::EffectResourceBindingKind::Image
+                               binding->Kind == Sm3dl::EffectResourceBindingKind::Image
                            ? binding : nullptr;
             };
             // Over the native UI the display's own colour carries the UI the
             // overlay would have laid over the upscaled scene.
             const auto* shown = imageBinding(effectPlan.NativeUiOverlay
-                                                 ? Oot3d::EffectResource::SceneColor
+                                                 ? Sm3dl::EffectResource::SceneColor
                                                  : upscalerColor);
             if (shown == nullptr)
-                shown = imageBinding(Oot3d::EffectResource::SceneColor);
+                shown = imageBinding(Sm3dl::EffectResource::SceneColor);
             if (shown == nullptr) {
                 throw std::runtime_error(
                     "display effect upscaler fallback has no colour to show");
             }
-            const Oot3d::EffectResourceBinding unscaled = *shown;
+            const Sm3dl::EffectResourceBinding unscaled = *shown;
             VkMemoryBarrier visible{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             visible.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
             visible.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -3691,7 +3691,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1,
                                  &visible, 0, nullptr, 0, nullptr);
             bindEffectImage(
-                Oot3d::EffectResource::UpscaledColor,
+                Sm3dl::EffectResource::UpscaledColor,
                 reinterpret_cast<VkImage>(unscaled.NativeImage),
                 reinterpret_cast<VkImageView>(unscaled.NativeView),
                 static_cast<VkFormat>(unscaled.Format),
@@ -3699,27 +3699,27 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             WithdrawFailedUpscaler(presentationSettings.Upscaler);
         }
 
-        transitionEffectPassGuides(Oot3d::DisplayEffectPass::Scanout);
+        transitionEffectPassGuides(Sm3dl::DisplayEffectPass::Scanout);
         const auto physicalEffectPlan =
-            Oot3d::BuildEffectGraphPhysicalPlan(
+            Sm3dl::BuildEffectGraphPhysicalPlan(
                 effectPlan.Graph, effectResources);
         mDiagnostics.RecordDisplayEffectPhysicalPlan(
             physicalEffectPlan.Summary());
 
         const auto* scanoutPass = effectPlan.FindPass(
-            Oot3d::DisplayEffectPass::Scanout);
+            Sm3dl::DisplayEffectPass::Scanout);
         if (scanoutPass == nullptr) {
             throw std::runtime_error(
                 "display effect graph has no compiled scanout pass");
         }
         const auto scanoutReads = resolveEffectPassReads(
-            Oot3d::DisplayEffectPass::Scanout);
+            Sm3dl::DisplayEffectPass::Scanout);
         const auto* graphScanoutSource = findEffectColorRead(
-            scanoutReads, Oot3d::DisplayEffectPass::Scanout);
+            scanoutReads, Sm3dl::DisplayEffectPass::Scanout);
         if (graphScanoutSource == nullptr ||
             graphScanoutSource->Kind !=
-                Oot3d::EffectResourceBindingKind::Image ||
-            !Oot3d::IsKnownSceneColorEncoding(
+                Sm3dl::EffectResourceBindingKind::Image ||
+            !Sm3dl::IsKnownSceneColorEncoding(
                 graphScanoutSource->ColorEncoding)) {
             throw std::runtime_error(
                 "display effect scanout source contract is incomplete");
@@ -3731,7 +3731,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             graphScanoutSource->NativeView);
         const VkFormat scanoutFormat =
             static_cast<VkFormat>(graphScanoutSource->Format);
-        const Oot3d::SceneColorEncoding scanoutInputEncoding =
+        const Sm3dl::SceneColorEncoding scanoutInputEncoding =
             graphScanoutSource->ColorEncoding;
 
         std::array<VkImage, 11> scanoutImages{};
@@ -3747,18 +3747,18 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         scanoutImages[10] = mGeometryGuideFallback.Image;
         scanoutFormats[10] = VK_FORMAT_R32G32B32A32_UINT;
         imageInfos[10].imageView = mGeometryGuideFallback.View;
-        constexpr std::array<Oot3d::EffectResource, 11> scanoutSlotResources{
-            Oot3d::EffectResource::Count,
-            Oot3d::EffectResource::AmbientOcclusion,
-            Oot3d::EffectResource::NativeDepth,
-            Oot3d::EffectResource::NormalGuide,
-            Oot3d::EffectResource::HierarchicalDepth,
-            Oot3d::EffectResource::MaterialGuide,
-            Oot3d::EffectResource::ReflectionColor,
-            Oot3d::EffectResource::AmbientGuide,
-            Oot3d::EffectResource::RigidMotionGuide,
-            Oot3d::EffectResource::FogGuide,
-            Oot3d::EffectResource::OutlineGeometryGuide,
+        constexpr std::array<Sm3dl::EffectResource, 11> scanoutSlotResources{
+            Sm3dl::EffectResource::Count,
+            Sm3dl::EffectResource::AmbientOcclusion,
+            Sm3dl::EffectResource::NativeDepth,
+            Sm3dl::EffectResource::NormalGuide,
+            Sm3dl::EffectResource::HierarchicalDepth,
+            Sm3dl::EffectResource::MaterialGuide,
+            Sm3dl::EffectResource::ReflectionColor,
+            Sm3dl::EffectResource::AmbientGuide,
+            Sm3dl::EffectResource::RigidMotionGuide,
+            Sm3dl::EffectResource::FogGuide,
+            Sm3dl::EffectResource::OutlineGeometryGuide,
         };
         for (size_t slot = 1; slot < scanoutSlotResources.size(); ++slot) {
             if (!scanoutPass->ReadsResource(scanoutSlotResources[slot])) {
@@ -3767,7 +3767,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             const auto* binding =
                 scanoutReads.Find(scanoutSlotResources[slot]);
             if (binding == nullptr || binding->Kind !=
-                    Oot3d::EffectResourceBindingKind::Image) {
+                    Sm3dl::EffectResourceBindingKind::Image) {
                 throw std::runtime_error(
                     "display effect scanout used a non-image read");
             }
@@ -3793,7 +3793,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                                descriptorWrites.data(), 0, nullptr);
 
         const auto presentation = pictureInPicture
-            ? ::Oot3d::Renderer::PlaceUiPictureInPicture(
+            ? ::Sm3dl::Renderer::PlaceUiPictureInPicture(
                   mSwapchainExtent.width, mSwapchainExtent.height,
                   static_cast<float>(display.Height),
                   static_cast<float>(display.Width))
@@ -3820,7 +3820,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             {scissorLeft, scissorTop},
             {static_cast<uint32_t>(scissorRight - scissorLeft),
              static_cast<uint32_t>(scissorBottom - scissorTop)}};
-        const Oot3d::PicaScanoutPolicyInput scanoutPolicy{
+        const Sm3dl::PicaScanoutPolicyInput scanoutPolicy{
                 transfer.Flags,
                 wantsSmaa ? 0U : mSpatialAaMode,
                 display.Width,
@@ -3836,14 +3836,14 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                     mSwapchainFormat == VK_FORMAT_R8G8B8A8_SRGB,
                 presentationSettings.Effects,
                 presentationPerspective};
-        if (!Oot3d::ValidatePicaScanoutPolicyInput(scanoutPolicy)) {
+        if (!Sm3dl::ValidatePicaScanoutPolicyInput(scanoutPolicy)) {
             throw std::runtime_error(
                 "PICA scanout color policy is invalid");
         }
-        const Oot3d::PicaScanoutPushConstants scanout =
-            Oot3d::BuildPicaScanoutPushConstants(scanoutPolicy);
+        const Sm3dl::PicaScanoutPushConstants scanout =
+            Sm3dl::BuildPicaScanoutPushConstants(scanoutPolicy);
         mGpuProfiler.BeginScope(
-            mCurrentFrame, Oot3d::GpuProfileScope::Scanout,
+            mCurrentFrame, Sm3dl::GpuProfileScope::Scanout,
             command);
         const bool nriScanout = mNriPicaScanoutPass.Execute({
             mCurrentFrame,
@@ -3909,7 +3909,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             mOverlayRenderPassActive = false;
         }
         mGpuProfiler.EndScope(
-            mCurrentFrame, Oot3d::GpuProfileScope::Scanout,
+            mCurrentFrame, Sm3dl::GpuProfileScope::Scanout,
             command);
         if (scanout.InputLinear != 0U) {
             mDiagnostics.RecordLinearScanout(
@@ -3920,9 +3920,9 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             mDiagnostics.RecordAmbientOcclusionAmbientComposite();
         }
 
-        if (effectPlan.Enabled(Oot3d::DisplayEffectPass::Guides)) {
+        if (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Guides)) {
             recordDeclared(
-                Oot3d::DisplayEffectPass::Guides,
+                Sm3dl::DisplayEffectPass::Guides,
                 guidesMaterialized
                     ? displayEffectsPreviouslyPresented
                         ? EffectOutcome::Reused
@@ -3932,26 +3932,26 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                         : EffectOutcome::Skipped);
         }
         recordDeclared(
-            Oot3d::DisplayEffectPass::WorkingColor,
+            Sm3dl::DisplayEffectPass::WorkingColor,
             producedOutcome(
                 workingColorAttempted,
                 linearWorkingColorForDisplay,
                 canReuseWorkingColor));
         recordDeclared(
-            Oot3d::DisplayEffectPass::AmbientOcclusion,
+            Sm3dl::DisplayEffectPass::AmbientOcclusion,
             producedOutcome(aoAttempted, aoForDisplay));
         recordDeclared(
-            Oot3d::DisplayEffectPass::HiZ,
+            Sm3dl::DisplayEffectPass::HiZ,
             producedOutcome(hiZAttempted, hiZExecutedNow,
                             canReuseHiZ));
         recordDeclared(
-            Oot3d::DisplayEffectPass::Reflections,
+            Sm3dl::DisplayEffectPass::Reflections,
             reflectionsSkipped
                 ? EffectOutcome::Skipped
                 : producedOutcome(reflectionsAttempted,
                                   reflectionsForDisplay,
                                   canReuseReflections));
-        if (effectPlan.Enabled(Oot3d::DisplayEffectPass::Outline)) {
+        if (effectPlan.Enabled(Sm3dl::DisplayEffectPass::Outline)) {
             EffectOutcome outlineOutcome = EffectOutcome::Skipped;
             if (outlineForDisplay && !guidesMaterialized) {
                 outlineOutcome = EffectOutcome::Failed;
@@ -3962,33 +3962,33 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                        (compositeForTaa || scanout.Outline != 0U)) {
                 outlineOutcome = EffectOutcome::Fused;
             }
-            recordDeclared(Oot3d::DisplayEffectPass::Outline,
+            recordDeclared(Sm3dl::DisplayEffectPass::Outline,
                            outlineOutcome);
         }
         recordDeclared(
-            Oot3d::DisplayEffectPass::Composite,
+            Sm3dl::DisplayEffectPass::Composite,
             producedOutcome(
                 compositeAttempted, compositeForTaa,
                 canReuseComposite));
         recordDeclared(
-            Oot3d::DisplayEffectPass::Motion,
+            Sm3dl::DisplayEffectPass::Motion,
             producedOutcome(motionAttempted, motionForDisplay,
                             canReuseMotion));
         recordDeclared(
-            Oot3d::DisplayEffectPass::Taa,
+            Sm3dl::DisplayEffectPass::Taa,
             producedOutcome(taaAttempted, taaForDisplay));
         recordDeclared(
-            Oot3d::DisplayEffectPass::TemporalUpscaler,
+            Sm3dl::DisplayEffectPass::TemporalUpscaler,
             producedOutcome(fsrAttempted || dlssAttempted,
                             fsrForDisplay || dlssForDisplay));
         recordDeclared(
-            Oot3d::DisplayEffectPass::Nis,
+            Sm3dl::DisplayEffectPass::Nis,
             producedOutcome(nisAttempted, nisForDisplay));
         recordDeclared(
-            Oot3d::DisplayEffectPass::Smaa,
+            Sm3dl::DisplayEffectPass::Smaa,
             producedOutcome(smaaAttempted, smaaForDisplay,
                             canReuseSmaa));
-        recordDeclared(Oot3d::DisplayEffectPass::Scanout,
+        recordDeclared(Sm3dl::DisplayEffectPass::Scanout,
                        EffectOutcome::Executed);
         mDiagnostics.RecordDisplayEffectGraphExecution(
             effectExecution.Summary());
@@ -4000,9 +4000,9 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         mNativePicaPresentedThisFrame = true;
         if (reflectionsForDisplay && reflectionsAttempted &&
-            activeReflectionProvider != Oot3d::ReflectionProvider::GlobalIllumination) {
+            activeReflectionProvider != Sm3dl::ReflectionProvider::GlobalIllumination) {
             if (activeReflectionProvider ==
-                Oot3d::ReflectionProvider::HiZ) {
+                Sm3dl::ReflectionProvider::HiZ) {
                 mDiagnostics.RecordHiZReflection(
                     true,
                     presentationSettings.Effects.ReflectionDebugView,
@@ -4046,7 +4046,7 @@ bool GfxRenderingAPIVulkan::ComposeNativePicaSceneForCopy(
     const auto perspective = SamplePerspective(&source);
     (void)mNativeSceneView.Publish(
         mFrameCounter, mPicaSceneFrame, perspective);
-    const ::Oot3d::Renderer::PicaCompositionTargetReference compositionTarget{
+    const ::Sm3dl::Renderer::PicaCompositionTargetReference compositionTarget{
         source.Key.RenderTargetNamespace,
         source.Key.ColorPhysicalAddress,
         source.Key.DepthPhysicalAddress,
@@ -4055,11 +4055,11 @@ bool GfxRenderingAPIVulkan::ComposeNativePicaSceneForCopy(
         source.Key.ColorFormat,
         source.Key.DepthFormat,
     };
-    const auto composition = Oot3d::ResolvePicaDisplayComposition(
+    const auto composition = Sm3dl::ResolvePicaDisplayComposition(
         mNativePicaCompositionSchedule, compositionTarget);
     if (beforeUi != nullptr &&
         (beforeUi != mNativePicaCompositionSchedule.FindAnchorBeforeDraw(
-             Oot3d::EffectStage::BeforeUi, compositionTarget, afterDrawSubmissionId) ||
+             Sm3dl::EffectStage::BeforeUi, compositionTarget, afterDrawSubmissionId) ||
          !mNativePicaCompositionSchedule.Reached(*beforeUi))) {
         SetNativeError(error, "native pre-UI composition has no reached schedule anchor");
         return false;
@@ -4090,7 +4090,7 @@ bool GfxRenderingAPIVulkan::ComposeNativePicaSceneForCopy(
     if (presentation && targetEnd.DispatchGeometry) {
         TryRenderInteractiveGrass(
             source, mFrameGraphicsSettings,
-            Oot3d::EffectGeometryProviderInvocationKind::DeclaredBoundary);
+            Sm3dl::EffectGeometryProviderInvocationKind::DeclaredBoundary);
     }
     // The boundary is described by the target it composes, not by a display
     // transfer: the copy's own order, the source's own surface coordinates and
@@ -4284,7 +4284,7 @@ bool GfxRenderingAPIVulkan::PrepareOverlay(
     vkCmdBeginRenderPass(mCommandBuffers[mCurrentFrame], &begin,
                          VK_SUBPASS_CONTENTS_INLINE);
     mGpuProfiler.BeginScope(
-        mCurrentFrame, Oot3d::GpuProfileScope::Overlay,
+        mCurrentFrame, Sm3dl::GpuProfileScope::Overlay,
         mCommandBuffers[mCurrentFrame]);
     mRenderPassActive = true;
     mOverlayRenderPassActive = true;

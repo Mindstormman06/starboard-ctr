@@ -33,6 +33,6 @@ export LD_LIBRARY_PATH="$output/deps/usr/lib/x86_64-linux-gnu"
 export TCL_LIBRARY="$output/deps/usr/share/tcltk/tcl8.6"
 export TK_LIBRARY="$output/deps/usr/share/tcltk/tk8.6"
 python3 -c 'import tkinter, capstone, msgpack, PyInstaller; print("Forge SDK imports ready")'
-python3 /home/src/tools/triaevum_release/build_forge_binary.py \
+python3 /home/src/tools/sm3dl_release/build_forge_binary.py \
   --output "$output/dist" --work "$output/build" \
   --nlohmann-include /home/work/sdk-dependencies/root/usr/include

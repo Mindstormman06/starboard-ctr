@@ -2,24 +2,24 @@
 
 // Private to the gfx_vulkan*.cpp backend units (not the gfx_vulkan_pica*.cpp ones): their includes
 // and the helpers they share. The anonymous namespace keeps the helpers local to each unit.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #include "fast/backends/gfx_vulkan.h"
 #include "fast/renderer3ds/pica_geometry_guide.h"
 #include "fast/renderer3ds/pica_native_fragment_binaries.h"
-#include "fast/oot3d/pica_temporal_fragment_binaries.h"
-#include "fast/oot3d/pica_toon_fragment_artifact.h"
-#include "fast/oot3d/pica_nri_shader_contract.h"
-#include "fast/oot3d/pica_uber_effect_program.h"
-#include "fast/oot3d/pica_uber_fragment_binaries.h"
-#include "fast/oot3d/pica_caster_fragment_binaries.h"
+#include "fast/sm3dl/pica_temporal_fragment_binaries.h"
+#include "fast/sm3dl/pica_toon_fragment_artifact.h"
+#include "fast/sm3dl/pica_nri_shader_contract.h"
+#include "fast/sm3dl/pica_uber_effect_program.h"
+#include "fast/sm3dl/pica_uber_fragment_binaries.h"
+#include "fast/sm3dl/pica_caster_fragment_binaries.h"
 #include "fast/renderer/framebuffer_readback.h"
 #include "fast/renderer/shaderc_compiler.h"
 #include "fast/renderer/compatibility_shader_sources.h"
 #include "fast/renderer3ds/vulkan_pipeline_cache_store.h"
 #include "fast/renderer3ds/pica_vulkan_device_profile.h"
 #include "fast/renderer3ds/pica_startup_programs.h"
-#include "fast/oot3d/pica_nri_pipeline_state.h"
+#include "fast/sm3dl/pica_nri_pipeline_state.h"
 
 #include "fast/backends/gfx_sdl.h"
 #include "fast/interpreter.h"
@@ -32,17 +32,17 @@
 #include <spdlog/spdlog.h>
 #include <nlohmann/json.hpp>
 #include <imgui_impl_vulkan.h>
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/ambient_occlusion_diagnostics.h"
-#include "fast/oot3d/display_diagnostics.h"
-#include "fast/oot3d/anti_aliasing_frame_policy.h"
-#include "fast/oot3d/renderer_presentation_controller.h"
-#include "fast/oot3d/render_resolution_policy.h"
-#include "fast/oot3d/scene_view_runtime.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/nri_ngx_vulkan_requirements.h"
-#include "fast/oot3d/vulkan_adapter_policy.h"
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/ambient_occlusion_diagnostics.h"
+#include "fast/sm3dl/display_diagnostics.h"
+#include "fast/sm3dl/anti_aliasing_frame_policy.h"
+#include "fast/sm3dl/renderer_presentation_controller.h"
+#include "fast/sm3dl/render_resolution_policy.h"
+#include "fast/sm3dl/scene_view_runtime.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/nri_ngx_vulkan_requirements.h"
+#include "fast/sm3dl/vulkan_adapter_policy.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 
 #include <algorithm>
 #include <array>
@@ -63,7 +63,7 @@ namespace Fast {
 
 namespace {
 
-constexpr size_t kOot3dCachedVertexBufferLimit = 1024;
+constexpr size_t kSm3dlCachedVertexBufferLimit = 1024;
 constexpr uint32_t kSpirvMagic = 0x07230203U;
 constexpr uint64_t kMaximumPipelineCacheBytes = 64ULL * 1024ULL * 1024ULL;
 
@@ -86,17 +86,17 @@ void* ResolveNriNativeWindow(GfxWindowBackendSDL2* backend) {
 
 std::filesystem::path VulkanShaderCacheDirectory() {
 #ifdef _WIN32
-    const auto* overridePath = _wgetenv(L"TRIAEVUM_RENDERER_CACHE_DIR");
+    const auto* overridePath = _wgetenv(L"SM3DL_RENDERER_CACHE_DIR");
 #else
-    const auto* overridePath = std::getenv("TRIAEVUM_RENDERER_CACHE_DIR");
+    const auto* overridePath = std::getenv("SM3DL_RENDERER_CACHE_DIR");
 #endif
     if (overridePath != nullptr && *overridePath != 0) {
         const std::filesystem::path directory(overridePath);
         if (!directory.is_absolute())
-            throw std::runtime_error("TRIAEVUM_RENDERER_CACHE_DIR must be absolute");
+            throw std::runtime_error("SM3DL_RENDERER_CACHE_DIR must be absolute");
         return directory;
     }
-    char* prefPath = SDL_GetPrefPath(nullptr, "oot3d_native_vulkan");
+    char* prefPath = SDL_GetPrefPath(nullptr, "sm3dl_native_vulkan");
     if (prefPath == nullptr) {
         return {};
     }
@@ -129,8 +129,8 @@ bool HasStencil(VkFormat format) {
     return format == VK_FORMAT_D32_SFLOAT_S8_UINT || format == VK_FORMAT_D24_UNORM_S8_UINT;
 }
 
-using Renderer::IsOot3dPicaTexture2Shader;
-using Renderer::IsOot3dShadow2dShader;
+using Renderer::IsSm3dlPicaTexture2Shader;
+using Renderer::IsSm3dlShadow2dShader;
 
 VkBlendOp ToVulkanBlendOperation(GfxNativeBlendEquation equation) {
     switch (equation) {

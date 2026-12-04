@@ -1,12 +1,12 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/effect_geometry_provider_plan.h"
-#include "fast/oot3d/grass_interaction_field.h"
-#include "fast/oot3d/grass_placement_cache.h"
-#include "fast/oot3d/pica_attachment_contract.h"
-#include "fast/oot3d/toon_surface_response.h"
+#include "fast/sm3dl/effect_geometry_provider_plan.h"
+#include "fast/sm3dl/grass_interaction_field.h"
+#include "fast/sm3dl/grass_placement_cache.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
+#include "fast/sm3dl/toon_surface_response.h"
 #include "fast/renderer3ds/pica_resolved_draw_stream.h"
 #include "fast/renderer3ds/pica_scene_payloads.h"
 #include "fast/renderer/shaderc_compiler.h"
@@ -20,9 +20,9 @@
 #include <string>
 
 namespace Fast {
-class Oot3dVulkanGpuProfiler;
+class Sm3dlVulkanGpuProfiler;
 }
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct NriDirectionalShadowHistorySnapshot;
 
@@ -49,7 +49,7 @@ class InteractiveGrassPass final {
                  uint32_t frameSlot, const EffectGeometryProviderPlan& providerPlan,
                  const NriDirectionalShadowHistorySnapshot& shadowHistory,
                  const std::array<float, 2>& jitterPixels = {}, bool temporalJitter = false,
-                 bool temporalMotion = false, Fast::Oot3dVulkanGpuProfiler* profiler = nullptr);
+                 bool temporalMotion = false, Fast::Sm3dlVulkanGpuProfiler* profiler = nullptr);
     bool DrawPrepared(VkCommandBuffer commandBuffer, uint32_t width,
                       uint32_t height,
                       const EffectGeometryProviderPlan& providerPlan,
@@ -67,6 +67,6 @@ class InteractiveGrassPass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

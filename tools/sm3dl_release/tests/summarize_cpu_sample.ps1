@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)][string]$Capture,
-    [string]$RootSymbol = 'TriAevum!main',
+    [string]$RootSymbol = 'Sm3dl!main',
     [string]$Output
 )
 $ErrorActionPreference = 'Stop'

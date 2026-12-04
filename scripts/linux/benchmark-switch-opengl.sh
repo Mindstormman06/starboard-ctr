@@ -12,22 +12,22 @@ install_root=$(realpath -- "$1")
 frames=${2:-1200}
 warmup_frames=${3:-300}
 checkpoint=${4:-}
-whole_aot_block_budget=${OOT3D_WHOLE_AOT_BLOCK_BUDGET:-}
-disable_geometry_cache=${OOT3D_DISABLE_OPENGL_PICA_GEOMETRY_CACHE:-0}
+whole_aot_block_budget=${SM3DL_WHOLE_AOT_BLOCK_BUDGET:-}
+disable_geometry_cache=${SM3DL_DISABLE_OPENGL_PICA_GEOMETRY_CACHE:-0}
 if [[ -n ${checkpoint} ]]; then
     checkpoint=$(realpath -- "${checkpoint}")
 fi
 build_root=${repo_root}/build-linux-product
 run_root=${build_root}/throughput-opengl
-binary=${build_root}/oot3d_native_game
-manifest=${install_root}/game/oot3d_native_process_manifest.json
+binary=${build_root}/sm3dl_native_game
+manifest=${install_root}/game/sm3dl_native_process_manifest.json
 resources=${install_root}/resources.o2r
-controls=${install_root}/config/oot3d_controls.json
+controls=${install_root}/config/sm3dl_controls.json
 topscreen=${install_root}/config/topscreen_ui.json
 overrides=${install_root}/config/atlas_overrides.o3tu
-config_template=${repo_root}/config/oot3d_native_game.throughput.json
-config=${run_root}/oot3d_native_game.json
-summary=${run_root}/oot3d_switch_opengl_throughput.json
+config_template=${repo_root}/config/sm3dl_native_game.throughput.json
+config=${run_root}/sm3dl_native_game.json
+summary=${run_root}/sm3dl_switch_opengl_throughput.json
 tinyxml_lib=${repo_root}/build-linux-deps/tinyxml2/usr/lib
 
 if [[ ! ${frames} =~ ^[1-9][0-9]*$ ||
@@ -50,11 +50,11 @@ if [[ -n ${checkpoint} && ! -s ${checkpoint} ]]; then
 fi
 if [[ -n ${whole_aot_block_budget} &&
       ! ${whole_aot_block_budget} =~ ^[1-9][0-9]*$ ]]; then
-    printf 'OOT3D_WHOLE_AOT_BLOCK_BUDGET must be a positive integer.\n' >&2
+    printf 'SM3DL_WHOLE_AOT_BLOCK_BUDGET must be a positive integer.\n' >&2
     exit 2
 fi
 if [[ ${disable_geometry_cache} != 0 && ${disable_geometry_cache} != 1 ]]; then
-    printf 'OOT3D_DISABLE_OPENGL_PICA_GEOMETRY_CACHE must be 0 or 1.\n' >&2
+    printf 'SM3DL_DISABLE_OPENGL_PICA_GEOMETRY_CACHE must be 0 or 1.\n' >&2
     exit 2
 fi
 
@@ -70,7 +70,7 @@ arguments=(
     --topscreen-config "${topscreen}"
     --topscreen-texture-overrides "${overrides}"
     --save-data "${run_root}/savedata"
-    --quick-state "${run_root}/savedata/quick.oot3dsav"
+    --quick-state "${run_root}/savedata/quick.sm3dlsav"
     --renderer opengl
     --gameplay-timing native30_no_interpolation
     --throughput-benchmark
@@ -90,7 +90,7 @@ fi
 if [[ ${disable_geometry_cache} == 1 ]]; then
     arguments+=(--disable-opengl-pica-geometry-cache)
 fi
-if [[ ${OOT3D_THROUGHPUT_PROFILE:-0} == 1 ]]; then
+if [[ ${SM3DL_THROUGHPUT_PROFILE:-0} == 1 ]]; then
     # Runtime counters are intentionally independent from verbose diagnostic
     # histories: the latter builds large JSON/SVC strings in the hot path and
     # would distort the throughput profile it is meant to explain.
@@ -100,7 +100,7 @@ fi
 cd -- "${run_root}"
 env \
     LD_LIBRARY_PATH="${tinyxml_lib}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" \
-    OOT3D_GRAPHICS_FRAME_RATE=Uncapped \
+    SM3DL_GRAPHICS_FRAME_RATE=Uncapped \
     vblank_mode=0 \
     __GL_SYNC_TO_VBLANK=0 \
     "${binary}" "${arguments[@]}"

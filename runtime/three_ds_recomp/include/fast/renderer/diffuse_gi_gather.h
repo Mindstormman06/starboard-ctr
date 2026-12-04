@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI, milestone M2: gathering on a depth buffer and sector
-// masks (docs/TRIAEVUM_SCREEN_SPACE_GI.md; specification sections 1, 4, 9 and
+// masks (docs/SM3DL_SCREEN_SPACE_GI.md; specification sections 1, 4, 9 and
 // 10, tests T05-T09).
 //
 // Title-neutral and Vulkan-free. The double-precision functions are the
@@ -378,7 +378,7 @@ struct SectionResult {
                                       uint32_t y, const GatherSettings& settings);
 
 // ---------------------------------------------------------------------------
-// M4: optimization inputs of one frame (docs/TRIAEVUM_SCREEN_SPACE_GI.md,
+// M4: optimization inputs of one frame (docs/SM3DL_SCREEN_SPACE_GI.md,
 // "M4"). Built by the caller and frozen while the frame samples:
 // - Hierarchy: depth hierarchy and radiance cache of this frame's buffers
 //   (diffuse_gi_hierarchy.h), built from PrepareGeometry for the double path

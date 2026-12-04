@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_grass_texture_coordinates.h"
+#include "fast/sm3dl/pica_grass_texture_coordinates.h"
 #include "fast/renderer3ds/pica_texture_coordinates.h"
 
 #include <algorithm>
@@ -7,7 +7,7 @@
 #include <cstring>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr size_t kBooleanUniformOffset = 0U;
@@ -32,13 +32,13 @@ bool ContainsCmbUv0Contract(std::string_view source) {
 
 bool SamplesUv0WithNativeVFlip(
     std::string_view source,
-    const ::Oot3d::Renderer::PicaShaderHookLayout* hooks) {
+    const ::Sm3dl::Renderer::PicaShaderHookLayout* hooks) {
     if (hooks != nullptr && hooks->ValidFor(source)) {
         const auto* sample = hooks->TextureSample(0U);
         return hooks->SamplesTexture(0U) && sample != nullptr &&
                sample->Coordinate == 0U &&
                sample->Operation ==
-                   ::Oot3d::Renderer::
+                   ::Sm3dl::Renderer::
                        PicaTextureCoordinateOperation::NativeVFlip;
     }
     return source.find("texture(pica_texture0") !=
@@ -88,9 +88,9 @@ DecodePicaGrassTextureCoordinateTransform(
     std::string_view fragmentShaderSource,
     std::span<const uint8_t> vertexUniformBytes,
     uint8_t texCoord0InputLocation,
-    const ::Oot3d::Renderer::PicaVertexShaderHookLayout*
+    const ::Sm3dl::Renderer::PicaVertexShaderHookLayout*
         vertexShaderHooks,
-    const ::Oot3d::Renderer::PicaShaderHookLayout*
+    const ::Sm3dl::Renderer::PicaShaderHookLayout*
         fragmentShaderHooks) noexcept {
     PicaGrassTextureCoordinateTransform result;
     const bool typedVertexProgram =
@@ -102,11 +102,11 @@ DecodePicaGrassTextureCoordinateTransform(
             : nullptr;
     if (typedVertexProgram &&
         (!vertexShaderHooks->Has(
-             ::Oot3d::Renderer::PicaVertexShaderSemantic::
+             ::Sm3dl::Renderer::PicaVertexShaderSemantic::
                  TextureCoordinateProgram) ||
          vertexLayout == nullptr ||
          vertexLayout->Operation !=
-             ::Oot3d::Renderer::
+             ::Sm3dl::Renderer::
                  PicaVertexTextureCoordinateOperation::CmbAffine)) {
         result.Eligibility =
             PicaGrassTextureCoordinateEligibility::
@@ -271,4 +271,4 @@ uint64_t PicaGrassTextureCoordinateTransformVersion(
     return hash;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

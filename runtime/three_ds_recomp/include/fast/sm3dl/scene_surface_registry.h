@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/linear_scene_color.h"
+#include "fast/sm3dl/linear_scene_color.h"
 
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class SceneSurfaceKind : uint8_t {
     Color,
@@ -72,4 +72,4 @@ class SceneSurfaceRegistry final {
     uint64_t mNextGeneration = 1;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

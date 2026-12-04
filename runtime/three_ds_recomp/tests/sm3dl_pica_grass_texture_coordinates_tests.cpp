@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_grass_texture_coordinates.h"
+#include "fast/sm3dl/pica_grass_texture_coordinates.h"
 
 #include <gtest/gtest.h>
 
@@ -30,23 +30,23 @@ std::vector<uint8_t> BuildTextureCoordinateUniforms() {
     return bytes;
 }
 
-Oot3d::Renderer::PicaShaderHookLayout BuildFragmentHooks(
+Sm3dl::Renderer::PicaShaderHookLayout BuildFragmentHooks(
     std::string_view source,
-    Oot3d::Renderer::PicaTextureCoordinateOperation operation) {
-    Oot3d::Renderer::PicaShaderHookLayout hooks;
+    Sm3dl::Renderer::PicaTextureCoordinateOperation operation) {
+    Sm3dl::Renderer::PicaShaderHookLayout hooks;
     hooks.SchemaVersion =
-        Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     hooks.SourceSize = source.size();
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::GlobalDeclarations)] = 0U;
+        Sm3dl::Renderer::PicaShaderHook::GlobalDeclarations)] = 0U;
     hooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::MainEpilogue)] =
+        Sm3dl::Renderer::PicaShaderHook::MainEpilogue)] =
         source.find_last_of('}');
     hooks.Outputs = {
-        Oot3d::Renderer::kPicaFragmentOutputContractSchemaVersion,
+        Sm3dl::Renderer::kPicaFragmentOutputContractSchemaVersion,
         1U,
         0U,
-        Oot3d::Renderer::PicaFragmentDepthOutput::FixedFunction,
+        Sm3dl::Renderer::PicaFragmentDepthOutput::FixedFunction,
         false,
         false,
     };
@@ -55,9 +55,9 @@ Oot3d::Renderer::PicaShaderHookLayout BuildFragmentHooks(
     return hooks;
 }
 
-Oot3d::Renderer::PicaVertexShaderHookLayout BuildVertexHooks(
+Sm3dl::Renderer::PicaVertexShaderHookLayout BuildVertexHooks(
     std::string_view source) {
-    using namespace Oot3d::Renderer;
+    using namespace Sm3dl::Renderer;
     PicaVertexShaderHookLayout hooks;
     hooks.SchemaVersion = kPicaShaderHookSchemaVersion;
     hooks.SourceSize = source.size();
@@ -91,9 +91,9 @@ Oot3d::Renderer::PicaVertexShaderHookLayout BuildVertexHooks(
 
 } // namespace
 
-TEST(Oot3dPicaGrassTextureCoordinates,
+TEST(Sm3dlPicaGrassTextureCoordinates,
      UsesTypedNativeVFlipContractForCanonicalSamplerHelpers) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kVertex =
         "canonical vertex program; no GLSL contract parsing required";
     static constexpr std::string_view kFragment = R"glsl(
@@ -106,7 +106,7 @@ void main() {
     const auto vertexHooks = BuildVertexHooks(kVertex);
     const auto fragmentHooks = BuildFragmentHooks(
         kFragment,
-        Oot3d::Renderer::PicaTextureCoordinateOperation::NativeVFlip);
+        Sm3dl::Renderer::PicaTextureCoordinateOperation::NativeVFlip);
     const auto transform = DecodePicaGrassTextureCoordinateTransform(
         kVertex, kFragment, uniforms, 3U,
         &vertexHooks, &fragmentHooks);
@@ -117,9 +117,9 @@ void main() {
     EXPECT_FLOAT_EQ(uv[1], 0.375F);
 }
 
-TEST(Oot3dPicaGrassTextureCoordinates,
+TEST(Sm3dlPicaGrassTextureCoordinates,
      RejectsTypedProjectiveSamplingWithoutGuessing) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kVertex =
         "canonical vertex program; no GLSL contract parsing required";
     static constexpr std::string_view kFragment =
@@ -129,7 +129,7 @@ TEST(Oot3dPicaGrassTextureCoordinates,
     const auto vertexHooks = BuildVertexHooks(kVertex);
     const auto fragmentHooks = BuildFragmentHooks(
         kFragment,
-        Oot3d::Renderer::
+        Sm3dl::Renderer::
             PicaTextureCoordinateOperation::ProjectedNativeVFlip);
     EXPECT_EQ(
         DecodePicaGrassTextureCoordinateTransform(

@@ -1,13 +1,13 @@
-#include "fast/oot3d/reflection_material_editor.h"
+#include "fast/sm3dl/reflection_material_editor.h"
 
-#include "fast/oot3d/texture_assignment_model.h"
+#include "fast/sm3dl/texture_assignment_model.h"
 
 #include <imgui.h>
 
 #include <array>
 #include <cstdio>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 bool DrawReflectionMaterialControls(
     const TextureCatalogEntry& texture,
@@ -67,4 +67,4 @@ bool DrawReflectionMaterialControls(
     return changed;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "fast/oot3d/effect_graph_physical_plan.h"
+#include "fast/sm3dl/effect_graph_physical_plan.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Equal slots and resources (formats, extents, lifetimes and alias slots):
 // the same images serve both plans.
@@ -59,4 +59,4 @@ class EffectTransientConfigurationCache final {
     uint64_t mClock = 0U;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

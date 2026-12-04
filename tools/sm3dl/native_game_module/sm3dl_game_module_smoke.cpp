@@ -1,10 +1,10 @@
-#include "triaevum/audio_service_adapter.h"
-#include "triaevum/filesystem_service_adapter.h"
-#include "triaevum/input_service_adapter.h"
-#include "triaevum/pica_service_adapter.h"
-#include "triaevum/runtime_session.h"
-#include "triaevum/service_abi.h"
-#include "triaevum_forge_content_filesystem.h"
+#include "sm3dl/audio_service_adapter.h"
+#include "sm3dl/filesystem_service_adapter.h"
+#include "sm3dl/input_service_adapter.h"
+#include "sm3dl/pica_service_adapter.h"
+#include "sm3dl/runtime_session.h"
+#include "sm3dl/service_abi.h"
+#include "sm3dl_forge_content_filesystem.h"
 
 #include <array>
 #include <chrono>
@@ -20,7 +20,7 @@
 
 namespace {
 
-using namespace triaevum::module;
+using namespace sm3dl::module;
 
 struct SmokeState {
   std::uint64_t RegisterWrites = 0U;
@@ -34,7 +34,7 @@ struct SmokeState {
   std::uint64_t InputReads = 0U;
 };
 
-void TRIAEVUM_ABI_CALL Log(void *, TriAevumLogLevelV1 level,
+void SM3DL_ABI_CALL Log(void *, Sm3dlLogLevelV1 level,
                            const char *message, std::size_t messageSize) {
   std::cerr << "module[" << level << "]: ";
   if (message != nullptr) {
@@ -43,7 +43,7 @@ void TRIAEVUM_ABI_CALL Log(void *, TriAevumLogLevelV1 level,
   std::cerr << '\n';
 }
 
-std::uint64_t TRIAEVUM_ABI_CALL MonotonicTime(void *) {
+std::uint64_t SM3DL_ABI_CALL MonotonicTime(void *) {
   return static_cast<std::uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now().time_since_epoch())
@@ -54,20 +54,20 @@ class SmokePicaBackend final : public PicaServiceBackendV1 {
 public:
   explicit SmokePicaBackend(SmokeState &state) : mState(state) {}
 
-  TriAevumModuleStatusV1
+  Sm3dlModuleStatusV1
   WriteRegisters(std::uint32_t, std::span<const std::uint32_t>,
                  std::span<const std::uint32_t>) override {
     ++mState.RegisterWrites;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1
+  Sm3dlModuleStatusV1
   SubmitGspCommand(std::uint64_t, std::uint32_t control,
                    const std::array<std::uint32_t, 7> &,
                    std::span<const std::uint32_t>, std::uint64_t *submissionId,
-                   TriAevumPicaSubmissionFlagsV1 *flags) override {
+                   Sm3dlPicaSubmissionFlagsV1 *flags) override {
     if (submissionId == nullptr || flags == nullptr) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
     ++mState.GspCommands;
     *submissionId = ++mLastSubmission;
@@ -82,37 +82,37 @@ public:
     default:
       break;
     }
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1 SetFramebuffer(const PicaFramebufferV1 &) override {
+  Sm3dlModuleStatusV1 SetFramebuffer(const PicaFramebufferV1 &) override {
     ++mState.FramebufferUpdates;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1 SetLcdForceBlack(bool) override {
+  Sm3dlModuleStatusV1 SetLcdForceBlack(bool) override {
     ++mState.ForceBlackUpdates;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1
+  Sm3dlModuleStatusV1
   TakeInterrupts(std::vector<std::uint8_t> *interrupts) override {
     if (interrupts == nullptr) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
     *interrupts = std::move(mPendingInterrupts);
     mPendingInterrupts.clear();
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1 Flush(std::uint64_t,
+  Sm3dlModuleStatusV1 Flush(std::uint64_t,
                                std::uint64_t *completedSubmissionId) override {
     if (completedSubmissionId == nullptr) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
     ++mState.Flushes;
     *completedSubmissionId = mLastSubmission;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
 private:
@@ -125,25 +125,25 @@ class SmokeAudioBackend final : public AudioServiceBackendV1 {
 public:
   explicit SmokeAudioBackend(SmokeState &state) : mState(state) {}
 
-  TriAevumModuleStatusV1 SubmitPcm(const AudioPcmSubmissionV1 &submission,
+  Sm3dlModuleStatusV1 SubmitPcm(const AudioPcmSubmissionV1 &submission,
                                    std::uint32_t *acceptedFrameCount,
                                    std::uint32_t *queuedFrameCount) override {
     if (acceptedFrameCount == nullptr || queuedFrameCount == nullptr ||
-        submission.sampleFormat != TRIAEVUM_AUDIO_S16_V1 ||
+        submission.sampleFormat != SM3DL_AUDIO_S16_V1 ||
         submission.channelCount != 2U || submission.sampleRateHz != 32728U) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
     ++mState.AudioSubmissions;
     mState.AudioFrames += submission.frameCount;
     *acceptedFrameCount = submission.frameCount;
     *queuedFrameCount = 0U;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1 SetStreamState(std::uint32_t,
-                                        TriAevumAudioStreamStateV1) override {
+  Sm3dlModuleStatusV1 SetStreamState(std::uint32_t,
+                                        Sm3dlAudioStreamStateV1) override {
     ++mState.AudioStateChanges;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
 private:
@@ -154,19 +154,19 @@ class SmokeInputBackend final : public InputServiceBackendV1 {
 public:
   explicit SmokeInputBackend(SmokeState &state) : mState(state) {}
 
-  TriAevumModuleStatusV1 ReadState(std::uint32_t playerIndex,
+  Sm3dlModuleStatusV1 ReadState(std::uint32_t playerIndex,
                                    InputStateV1 *state) override {
     if (playerIndex != 0U || state == nullptr) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
     ++mState.InputReads;
     state->sampleSequence = mState.InputReads;
     state->buttons =
-        (mState.InputReads & 1U) != 0U ? TRIAEVUM_INPUT_BUTTON_A_V1 : 0U;
+        (mState.InputReads & 1U) != 0U ? SM3DL_INPUT_BUTTON_A_V1 : 0U;
     state->leftStickX = 0.25F;
     state->accelerometerY = -1.0F;
-    state->flags = TRIAEVUM_INPUT_ACCELEROMETER_VALID_V1;
-    return TRIAEVUM_MODULE_OK_V1;
+    state->flags = SM3DL_INPUT_ACCELEROMETER_VALID_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
 private:
@@ -193,23 +193,23 @@ bool ParseFrameCount(const char *value, std::uint32_t *frames) {
 
 int main(int argc, char **argv) {
   // Without arguments the inputs come from a Forge-built installation:
-  // OOT3D_TEST_GAME_TAM and OOT3D_TEST_CONTENT_TAP name its module and content
+  // SM3DL_TEST_GAME_TAM and SM3DL_TEST_CONTENT_TAP name its module and content
   // descriptor, and the module cache is a fresh directory under the system
   // temporary directory. Without them the smoke reports itself skipped (exit
-  // 77, CMake/oot3d/tests.cmake): those files are user data, never in a tree.
+  // 77, CMake/sm3dl/tests.cmake): those files are user data, never in a tree.
   std::array<std::string, 4> defaultInputs;
   std::array<char *, 4> defaultArgv{};
   if (argc == 1) {
-    const char *module = std::getenv("OOT3D_TEST_GAME_TAM");
-    const char *content = std::getenv("OOT3D_TEST_CONTENT_TAP");
+    const char *module = std::getenv("SM3DL_TEST_GAME_TAM");
+    const char *content = std::getenv("SM3DL_TEST_CONTENT_TAP");
     if (module == nullptr || *module == '\0' || content == nullptr ||
         *content == '\0') {
-      std::cerr << "oot3d_game_module_smoke: skipped, needs a Forge-built "
-                   "installation (OOT3D_TEST_GAME_TAM, OOT3D_TEST_CONTENT_TAP)\n";
+      std::cerr << "sm3dl_game_module_smoke: skipped, needs a Forge-built "
+                   "installation (SM3DL_TEST_GAME_TAM, SM3DL_TEST_CONTENT_TAP)\n";
       return 77;
     }
     const auto cache = std::filesystem::temp_directory_path() /
-                       "oot3d_game_module_smoke_cache";
+                       "sm3dl_game_module_smoke_cache";
     std::error_code ignored;
     std::filesystem::remove_all(cache, ignored);
     std::filesystem::create_directories(cache, ignored);
@@ -220,7 +220,7 @@ int main(int argc, char **argv) {
     argv = defaultArgv.data();
   }
   if (argc < 4 || argc > 5) {
-    std::cerr << "usage: oot3d_game_module_smoke <game.tam> <cache-directory> "
+    std::cerr << "usage: sm3dl_game_module_smoke <game.tam> <cache-directory> "
                  "<content.tap> [frames]\n";
     return 2;
   }
@@ -247,34 +247,34 @@ int main(int argc, char **argv) {
   }
   std::string filesystemError;
   auto filesystemBackend =
-      Oot3dNativeGame::CreateTriAevumForgeContentFilesystem(
+      Sm3dlNativeGame::CreateSm3dlForgeContentFilesystem(
           std::filesystem::path(argv[3]), {}, &filesystemError);
   if (filesystemBackend == nullptr) {
     std::cerr << "filesystem smoke backend failed: " << filesystemError << '\n';
     return 1;
   }
   FilesystemHostServiceAdapterV1 filesystemService(*filesystemBackend);
-  if (session.RegisterService(TRIAEVUM_SERVICE_FILESYSTEM_V1,
+  if (session.RegisterService(SM3DL_SERVICE_FILESYSTEM_V1,
                               FilesystemHostServiceAdapterV1::Invoke,
                               &filesystemService) !=
       ServiceRegistrationResult::Registered) {
     std::cerr << "filesystem smoke service registration failed\n";
     return 1;
   }
-  if (session.RegisterService(TRIAEVUM_SERVICE_PICA_V1,
+  if (session.RegisterService(SM3DL_SERVICE_PICA_V1,
                               PicaHostServiceAdapterV1::Invoke, &picaService) !=
       ServiceRegistrationResult::Registered) {
     std::cerr << "PICA smoke service registration failed\n";
     return 1;
   }
   if (session.RegisterService(
-          TRIAEVUM_SERVICE_AUDIO_V1, AudioHostServiceAdapterV1::Invoke,
+          SM3DL_SERVICE_AUDIO_V1, AudioHostServiceAdapterV1::Invoke,
           &audioService) != ServiceRegistrationResult::Registered) {
     std::cerr << "audio smoke service registration failed\n";
     return 1;
   }
   if (session.RegisterService(
-          TRIAEVUM_SERVICE_INPUT_V1, InputHostServiceAdapterV1::Invoke,
+          SM3DL_SERVICE_INPUT_V1, InputHostServiceAdapterV1::Invoke,
           &inputService) != ServiceRegistrationResult::Registered) {
     std::cerr << "input smoke service registration failed\n";
     return 1;
@@ -285,15 +285,15 @@ int main(int argc, char **argv) {
   }
 
   for (std::uint32_t frame = 0U; frame < frameCount; ++frame) {
-    const TriAevumFrameInputV1 input = {
-        sizeof(TriAevumFrameInputV1),
+    const Sm3dlFrameInputV1 input = {
+        sizeof(Sm3dlFrameInputV1),
         0U,
         static_cast<std::uint64_t>(frame + 1U) * 16'666'667ULL,
         16'666'667ULL,
         {nullptr, 0U},
     };
-    const TriAevumModuleStatusV1 status = session.RunFrame(input);
-    if (status != TRIAEVUM_MODULE_OK_V1) {
+    const Sm3dlModuleStatusV1 status = session.RunFrame(input);
+    if (status != SM3DL_MODULE_OK_V1) {
       std::cerr << "module frame " << frame << " failed with status " << status
                 << '\n';
       return 1;
@@ -301,23 +301,23 @@ int main(int argc, char **argv) {
   }
 
   std::vector<std::uint8_t> savedState;
-  if (session.SaveState(&savedState) != TRIAEVUM_MODULE_OK_V1 ||
+  if (session.SaveState(&savedState) != SM3DL_MODULE_OK_V1 ||
       savedState.empty() ||
-      session.LoadState(savedState) != TRIAEVUM_MODULE_OK_V1) {
+      session.LoadState(savedState) != SM3DL_MODULE_OK_V1) {
     std::cerr << "module save-state round trip failed\n";
     return 1;
   }
 
-  const TriAevumGuestMemoryMapRequestV1 request = {
-      sizeof(TriAevumGuestMemoryMapRequestV1),
-      TRIAEVUM_GUEST_MEMORY_READ_V1,
+  const Sm3dlGuestMemoryMapRequestV1 request = {
+      sizeof(Sm3dlGuestMemoryMapRequestV1),
+      SM3DL_GUEST_MEMORY_READ_V1,
       0x00100000U,
       4U,
   };
-  TriAevumGuestMemoryViewV1 view{};
-  if (session.MapGuestMemory(request, &view) != TRIAEVUM_MODULE_OK_V1 ||
+  Sm3dlGuestMemoryViewV1 view{};
+  if (session.MapGuestMemory(request, &view) != SM3DL_MODULE_OK_V1 ||
       view.data == nullptr || view.size != request.byte_count ||
-      session.UnmapGuestMemory(view.token, 0U) != TRIAEVUM_MODULE_OK_V1) {
+      session.UnmapGuestMemory(view.token, 0U) != SM3DL_MODULE_OK_V1) {
     std::cerr << "module guest-memory lease round trip failed\n";
     return 1;
   }
@@ -334,7 +334,7 @@ int main(int argc, char **argv) {
                  "boundaries\n";
     return 1;
   }
-  std::cout << "TriAevum OoT3D module smoke passed: frames=" << frameCount
+  std::cout << "Sm3dl SM3DL module smoke passed: frames=" << frameCount
             << " pica_calls=" << picaCalls
             << " register_writes=" << state.RegisterWrites
             << " gsp_commands=" << state.GspCommands

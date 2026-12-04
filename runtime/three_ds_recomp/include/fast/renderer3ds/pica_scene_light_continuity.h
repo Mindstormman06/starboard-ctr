@@ -10,7 +10,7 @@
 namespace Fast::Renderer3ds {
 
 // Continuous scene light from a title's stepped native values, advanced once
-// per guest frame (docs/TRIAEVUM_ANIMATED_LIGHTING_STRATEGY.md, 5.2-5.4).
+// per guest frame (docs/SM3DL_ANIMATED_LIGHTING_STRATEGY.md, 5.2-5.4).
 // The state belongs to the title's capture; a discontinuity (scene,
 // environment, state load) restarts it.
 

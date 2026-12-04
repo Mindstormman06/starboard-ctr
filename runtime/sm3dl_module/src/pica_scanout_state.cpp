@@ -1,21 +1,21 @@
-#include "triaevum/pica_scanout_state.h"
+#include "sm3dl/pica_scanout_state.h"
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 PicaScanoutStateV1::ValidateFramebuffer(const PicaFramebufferV1 &framebuffer) {
   if (framebuffer.screen >= 2U || framebuffer.activeBuffer >= 2U ||
       framebuffer.shownBuffer >= 2U || framebuffer.stride == 0U ||
       (framebuffer.format & 7U) > 4U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
+Sm3dlModuleStatusV1
 PicaScanoutStateV1::SetFramebuffer(const PicaFramebufferV1 &framebuffer) {
-  const TriAevumModuleStatusV1 status = ValidateFramebuffer(framebuffer);
-  if (status != TRIAEVUM_MODULE_OK_V1) {
+  const Sm3dlModuleStatusV1 status = ValidateFramebuffer(framebuffer);
+  if (status != SM3DL_MODULE_OK_V1) {
     return status;
   }
 
@@ -30,16 +30,16 @@ PicaScanoutStateV1::SetFramebuffer(const PicaFramebufferV1 &framebuffer) {
   };
   screen.shownBuffer = framebuffer.shownBuffer;
   ++mRevision;
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1 PicaScanoutStateV1::SetLcdForceBlack(bool forceBlack) {
+Sm3dlModuleStatusV1 PicaScanoutStateV1::SetLcdForceBlack(bool forceBlack) {
   std::lock_guard lock(mMutex);
   if (mLcdForceBlack != forceBlack) {
     mLcdForceBlack = forceBlack;
     ++mRevision;
   }
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
 std::optional<PicaScanoutFramebufferV1>
@@ -85,4 +85,4 @@ std::uint64_t PicaScanoutStateV1::Revision() const {
   return mRevision;
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

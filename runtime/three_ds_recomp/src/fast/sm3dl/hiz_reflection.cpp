@@ -1,12 +1,12 @@
-#include "fast/oot3d/hiz_reflection.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
+#include "fast/sm3dl/hiz_reflection.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
 #include "fast/renderer3ds/pica_material_guide.h"
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 namespace {
 constexpr const char* kPushBlock = R"glsl(
@@ -88,7 +88,7 @@ vec2 hiz_water_map_sample(vec2 xz, float height) {
     return result;
 }
 vec3 hiz_water_view_direction(vec2 uv) {
-    vec2 ndc = oot3d_surface_view_ndc(uv, pc.surface_orientation);
+    vec2 ndc = sm3dl_surface_view_ndc(uv, pc.surface_orientation);
     return vec3((ndc.x + pc.projection_offset_x) / pc.projection_scale_x,
                 (ndc.y + pc.projection_offset_y) / pc.projection_scale_y, -1.0);
 }
@@ -289,7 +289,7 @@ layout(set = 0, binding = 6) uniform sampler nearest_sampler;
     source += kWaterLibrary;
     source += R"glsl(
 vec3 view_position(vec2 uv, float view_depth) {
-    vec2 ndc = oot3d_surface_view_ndc(uv, pc.surface_orientation);
+    vec2 ndc = sm3dl_surface_view_ndc(uv, pc.surface_orientation);
     return vec3((ndc.x + pc.projection_offset_x) * view_depth /
                     pc.projection_scale_x,
                 (ndc.y + pc.projection_offset_y) * view_depth /
@@ -304,7 +304,7 @@ vec2 project_view(vec3 position) {
             pc.projection_offset_x,
         pc.projection_scale_y * position.y * inverse_w -
             pc.projection_offset_y);
-    return oot3d_view_ndc_surface_uv(ndc, pc.surface_orientation);
+    return sm3dl_view_ndc_surface_uv(ndc, pc.surface_orientation);
 }
 
 void main() {
@@ -457,7 +457,7 @@ vec2 water_project(vec3 position) {
     float inverse_w = 1.0 / max(-position.z, 1.0e-5);
     vec2 ndc = vec2(pc.projection_scale_x * position.x * inverse_w - pc.projection_offset_x,
                     pc.projection_scale_y * position.y * inverse_w - pc.projection_offset_y);
-    return oot3d_view_ndc_surface_uv(ndc, pc.surface_orientation);
+    return sm3dl_view_ndc_surface_uv(ndc, pc.surface_orientation);
 }
 // A drifting pattern in [0, 1] (world units): warped directional sines, no
 // lattice (cell noise shows square tiles).
@@ -724,4 +724,4 @@ HiZWaterUniforms BuildHiZWaterUniforms(const std::array<float, 16>* worldToView,
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

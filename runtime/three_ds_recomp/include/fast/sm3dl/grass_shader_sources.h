@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 std::string BuildGrassVertexShader();
 // rasterDepth: the blades' PICA depth equals the rasterized depth, so the
 // program leaves depth to fixed function and keeps early depth testing.

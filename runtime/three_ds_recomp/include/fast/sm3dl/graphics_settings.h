@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/graphics_capabilities.h"
-#include "fast/oot3d/point_shadows.h"
-#include "fast/oot3d/grass_types.h"
-#include "fast/oot3d/reflection_material_profile.h"
-#include "fast/oot3d/upscaler_contract.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/graphics_capabilities.h"
+#include "fast/sm3dl/point_shadows.h"
+#include "fast/sm3dl/grass_types.h"
+#include "fast/sm3dl/reflection_material_profile.h"
+#include "fast/sm3dl/upscaler_contract.h"
 #include "fast/renderer3ds/pica_pbr_material.h"
 
 #include <array>
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class GraphicsPreset : uint8_t { Authentic, Enhanced, Toon, Custom };
 enum class WindowMode : uint8_t { Windowed, Borderless, ExclusiveFullscreen };
@@ -85,12 +85,12 @@ enum class GrassQuality : uint8_t { Off, Low, Medium, High, Custom };
 // Dynamic diffuse global illumination. Per-pixel lighting modes only.
 // BrixelizerGi: from the scene's distance field (FidelityFX Brixelizer GI).
 // ScreenSpace: the screen-space diffuse GI of the native depth and guides
-// (docs/TRIAEVUM_SCREEN_SPACE_GI.md).
+// (docs/SM3DL_SCREEN_SPACE_GI.md).
 enum class GlobalIlluminationMode : uint8_t { Off, BrixelizerGi, ScreenSpace };
 // Internal resolution of the GI solve relative to the scene guides.
 enum class GlobalIlluminationResolution : uint8_t { Half, Quarter };
 
-// Screen-space GI transport and quality (docs/TRIAEVUM_SCREEN_SPACE_GI.md,
+// Screen-space GI transport and quality (docs/SM3DL_SCREEN_SPACE_GI.md,
 // "M5"): per pixel and frame Sections stratified sections of Sectors visibility
 // sectors, RadialCandidates per side on the metric radial schedule; radius R and
 // thickness tau in OoT scene units (provisional until open point 2 measures
@@ -416,4 +416,4 @@ class GraphicsSettingsService {
     std::optional<GraphicsSettings> mPending;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

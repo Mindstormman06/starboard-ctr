@@ -20,7 +20,7 @@ printf '%s  %s\n' \
     a6d71e2b6cd66f8e8d16c37ad164658985e0cf5fcaa950c90a482890cb9d13e0 "$tool" \
     1cc49bcf1e2ccd593c379adb17c9f85a36d619088296504de95b1d06215aebbf "$runtime" | sha256sum --check --strict
 export PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}"
-python3 -m tools.triaevum_release.appimage_package --package "$package" --output "$appdir"
+python3 -m tools.sm3dl_release.appimage_package --package "$package" --output "$appdir"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream \
     --runtime-file "$runtime" --mksquashfs-opt -processors --mksquashfs-opt 2 \
     "$appdir" "$output"

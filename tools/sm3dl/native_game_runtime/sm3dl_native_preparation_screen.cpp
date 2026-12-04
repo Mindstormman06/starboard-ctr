@@ -1,4 +1,4 @@
-#include "oot3d_native_preparation_screen.h"
+#include "sm3dl_native_preparation_screen.h"
 
 #include <imgui.h>
 
@@ -6,7 +6,7 @@
 #include <cfloat>
 #include <cstdio>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 void NativePreparationScreen::Draw(const Fast::Renderer3ds::PicaPreparationStatus& status) const {
     if (!CoversFrame()) return;
@@ -52,4 +52,4 @@ void NativePreparationScreen::Draw(const Fast::Renderer3ds::PicaPreparationStatu
                         IM_COL32(200, 200, 200, 255));
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

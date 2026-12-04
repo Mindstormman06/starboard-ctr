@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI, milestone M4: optional guiding of the section
-// angle phi per screen region (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M4";
+// angle phi per screen region (docs/SM3DL_SCREEN_SPACE_GI.md, "M4";
 // specification section 6, formula p(phi) = (1 - eta) / pi + eta g(phi) with
 // integral_0^pi g = 1, 0 <= eta < 1). Own construction; no path-guiding,
 // reservoir or proprietary distribution is used.

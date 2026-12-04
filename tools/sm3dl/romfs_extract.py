@@ -1,4 +1,4 @@
-# Uso: python3 tools/oot3d/romfs_extract.py <romfs.bin> <pasta-fora-do-repo>
+# Uso: python3 tools/sm3dl/romfs_extract.py <romfs.bin> <pasta-fora-do-repo>
 # Extrai um romfs.bin (IVFC) do 3DS para uma pasta.
 import struct, sys, os
 src, out = sys.argv[1], sys.argv[2]

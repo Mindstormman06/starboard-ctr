@@ -1,7 +1,7 @@
-#include "oot3d_native_a32_process.h"
-#include "oot3d_cpu_phase_probe.h"
+#include "sm3dl_native_a32_process.h"
+#include "sm3dl_cpu_phase_probe.h"
 
-#include "oot3d_native_compiled_functions.h"
+#include "sm3dl_native_compiled_functions.h"
 
 #include <algorithm>
 #include <chrono>
@@ -11,7 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kFallbackBoundaryDetail = 0x41333248U;
@@ -23,17 +23,17 @@ uint64_t ElapsedNanoseconds(TimingClock::time_point start) {
             TimingClock::now() - start).count());
 }
 
-#if defined(OOT3D_WHOLE_AOT_PRODUCT_MODE)
-oot3d::recomp::a32::ExecutionResult DispatchWholeAotProduct(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+#if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
+sm3dl::recomp::a32::ExecutionResult DispatchWholeAotProduct(
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     uint32_t blockLimit,
-    oot3d::recomp::a32::BlockEntryCallback blockEntry,
+    sm3dl::recomp::a32::BlockEntryCallback blockEntry,
     void* blockEntryUser, const uint32_t* blockEntryPcs,
     size_t blockEntryPcCount, std::optional<uint32_t> stopPc,
-    oot3d::recomp::a32::NativeBlockCallback productMod, void* productModUser) {
-    using oot3d::recomp::a32::ExecutionResult;
-    using oot3d::recomp::a32::ExitKind;
-    using oot3d::recomp::a32::FallbackReason;
+    sm3dl::recomp::a32::NativeBlockCallback productMod, void* productModUser) {
+    using sm3dl::recomp::a32::ExecutionResult;
+    using sm3dl::recomp::a32::ExitKind;
+    using sm3dl::recomp::a32::FallbackReason;
 
     uint32_t consumedTotal = 0U;
     while (consumedTotal < blockLimit) {
@@ -47,7 +47,7 @@ oot3d::recomp::a32::ExecutionResult DispatchWholeAotProduct(
         const uint32_t remaining = blockLimit - consumedTotal;
         const bool modHandled = productMod != nullptr && productMod(
             state.r[15], state, memory, &result, remaining, &consumed, productModUser);
-        const bool handled = modHandled || ExecuteOot3dCompiledFunction(
+        const bool handled = modHandled || ExecuteSm3dlCompiledFunction(
             state.r[15], state, memory, &result, remaining, &consumed,
             blockEntry, blockEntryUser, blockEntryPcs, blockEntryPcCount,
             false, true, true, stopPc.value_or(0U));
@@ -89,14 +89,14 @@ bool RangeFits(uint32_t baseAddress, size_t size) {
 
 struct SynchronousInvokeCallbackContext {
     uint32_t ReturnAddress = 0U;
-    oot3d::recomp::a32::NativeFunctionCallback Delegate = nullptr;
+    sm3dl::recomp::a32::NativeFunctionCallback Delegate = nullptr;
     void* DelegateUser = nullptr;
 };
 
 bool StopSynchronousInvokeAtReturn(
-    uint32_t pc, oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory,
-    oot3d::recomp::a32::ExecutionResult* result, void* user) {
+    uint32_t pc, sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory,
+    sm3dl::recomp::a32::ExecutionResult* result, void* user) {
     auto& context =
         *static_cast<SynchronousInvokeCallbackContext*>(user);
     if (pc == context.ReturnAddress) {
@@ -104,9 +104,9 @@ bool StopSynchronousInvokeAtReturn(
             return false;
         }
         *result = {
-            oot3d::recomp::a32::ExitKind::MissingBlock,
+            sm3dl::recomp::a32::ExitKind::MissingBlock,
             pc,
-            oot3d::recomp::a32::FallbackReason::None,
+            sm3dl::recomp::a32::FallbackReason::None,
             0U,
         };
         return true;
@@ -123,7 +123,7 @@ void SetError(std::string* error, const char* message) {
 }
 
 nlohmann::json EncodeGuestState(
-    const oot3d::recomp::a32::GuestState& state) {
+    const sm3dl::recomp::a32::GuestState& state) {
     return {
         {"r", state.r},
         {"cpsr", state.cpsr},
@@ -138,7 +138,7 @@ nlohmann::json EncodeGuestState(
 }
 
 bool DecodeGuestState(const nlohmann::json& encoded,
-                      oot3d::recomp::a32::GuestState& state) {
+                      sm3dl::recomp::a32::GuestState& state) {
     if (!encoded.is_object()) {
         return false;
     }
@@ -170,9 +170,9 @@ bool DecodeEnum(const nlohmann::json& encoded, Enum maximum, Enum& output) {
 } // namespace
 
 NativeA32HostResult NativeA32HostServices::HandleFallback(
-    oot3d::recomp::a32::FallbackReason reason, uint32_t pc,
-    const oot3d::recomp::a32::PackedOp& op,
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory) {
+    sm3dl::recomp::a32::FallbackReason reason, uint32_t pc,
+    const sm3dl::recomp::a32::PackedOp& op,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory) {
     static_cast<void>(reason);
     static_cast<void>(pc);
     static_cast<void>(op);
@@ -184,7 +184,7 @@ NativeA32HostResult NativeA32HostServices::HandleFallback(
 
 bool NativeA32HostServices::CompleteSynchronousWait(
     uint32_t immediate, const NativeA32HostResult& waitResult,
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, std::string* error) {
     static_cast<void>(immediate);
     static_cast<void>(waitResult);
@@ -196,7 +196,7 @@ bool NativeA32HostServices::CompleteSynchronousWait(
 }
 
 NativeA32Process::NativeA32Process(
-    const oot3d::recomp::a32::Registry& registry,
+    const sm3dl::recomp::a32::Registry& registry,
     NativeA32HostServices& hostServices)
     : mRegistry(registry), mHostServices(hostServices) {
 }
@@ -370,7 +370,7 @@ std::optional<uint32_t> NativeA32Process::CreateThread(
     return id;
 }
 
-oot3d::recomp::a32::GuestState& NativeA32Process::CurrentThreadState() {
+sm3dl::recomp::a32::GuestState& NativeA32Process::CurrentThreadState() {
     if (mCurrentThreadId == 0) {
         return mPrimaryThreadState;
     }
@@ -448,14 +448,14 @@ bool NativeA32Process::AllThreadsTerminated() const {
     return true;
 }
 
-oot3d::recomp::a32::ExecutionResult NativeA32Process::DispatchFallback(
-    oot3d::recomp::a32::FallbackReason reason, uint32_t pc,
-    const oot3d::recomp::a32::PackedOp& op,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory, void* user) {
+sm3dl::recomp::a32::ExecutionResult NativeA32Process::DispatchFallback(
+    sm3dl::recomp::a32::FallbackReason reason, uint32_t pc,
+    const sm3dl::recomp::a32::PackedOp& op,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory, void* user) {
     auto* process = static_cast<NativeA32Process*>(user);
     if (process == nullptr) {
-        return {oot3d::recomp::a32::ExitKind::Fallback, pc, reason, op.raw};
+        return {sm3dl::recomp::a32::ExitKind::Fallback, pc, reason, op.raw};
     }
     auto& nativeMemory = static_cast<NativeA32Memory&>(memory);
 
@@ -470,15 +470,15 @@ oot3d::recomp::a32::ExecutionResult NativeA32Process::DispatchFallback(
             ElapsedNanoseconds(hostStart);
     }
     if (hostResult.Action == NativeA32HostAction::Resume) {
-        if (reason == oot3d::recomp::a32::FallbackReason::MissingBlock &&
+        if (reason == sm3dl::recomp::a32::FallbackReason::MissingBlock &&
             !hostResult.ResumePc.has_value()) {
             hostResult.Action = NativeA32HostAction::Fault;
             hostResult.Error = "missing-block fallback supplied no resume PC";
         } else {
             const uint32_t resumePc =
                 hostResult.ResumePc.value_or(pc + 4U);
-            return {oot3d::recomp::a32::ExitKind::Fallthrough, resumePc,
-                    oot3d::recomp::a32::FallbackReason::None,
+            return {sm3dl::recomp::a32::ExitKind::Fallthrough, resumePc,
+                    sm3dl::recomp::a32::FallbackReason::None,
                     hostResult.Detail};
         }
     }
@@ -486,13 +486,13 @@ oot3d::recomp::a32::ExecutionResult NativeA32Process::DispatchFallback(
     process->mPendingFallback.Active = true;
     process->mPendingFallback.Result = std::move(hostResult);
     process->mPendingFallback.Exit = {
-        oot3d::recomp::a32::ExitKind::Wait, pc, reason,
+        sm3dl::recomp::a32::ExitKind::Wait, pc, reason,
         kFallbackBoundaryDetail};
     return process->mPendingFallback.Exit;
 }
 
 NativeA32ProcessRunResult NativeA32Process::Fault(
-    const oot3d::recomp::a32::ExecutionResult& exit,
+    const sm3dl::recomp::a32::ExecutionResult& exit,
     uint32_t hostTransitions, std::string error) {
     CurrentThreadStatus() = NativeA32ThreadStatus::Faulted;
     return {NativeA32ProcessRunKind::Faulted, exit, hostTransitions,
@@ -501,7 +501,7 @@ NativeA32ProcessRunResult NativeA32Process::Fault(
 
 NativeA32ProcessRunResult NativeA32Process::ApplyHostResult(
     NativeA32HostResult hostResult,
-    const oot3d::recomp::a32::ExecutionResult& exit,
+    const sm3dl::recomp::a32::ExecutionResult& exit,
     uint32_t defaultResumePc, uint32_t hostTransitions) {
     const uint32_t resumePc = hostResult.ResumePc.value_or(defaultResumePc);
     auto& state = CurrentThreadState();
@@ -561,14 +561,14 @@ NativeA32ProcessRunResult NativeA32Process::Run(
                                          : TimingClock::time_point{};
         CpuPhaseProbe::Scope cpuDispatch(CpuPhaseProbe::Phase::Aot);
         const auto exit =
-#if defined(OOT3D_WHOLE_AOT_PRODUCT_MODE)
+#if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
             DispatchWholeAotProduct(
                 state, mMemory, dispatchBudget,
                 mBlockEntryCallback, mBlockEntryUser,
                 mBlockEntryFilterPcs.data(), mBlockEntryFilterPcs.size(), std::nullopt,
                 mNativeBlockCallback, mNativeBlockUser);
 #else
-            oot3d::recomp::a32::Dispatch(
+            sm3dl::recomp::a32::Dispatch(
             mRegistry, state.r[15], state, mMemory,
             &NativeA32Process::DispatchFallback, this,
             dispatchBudget, mBlockEntryCallback, mBlockEntryUser,
@@ -614,7 +614,7 @@ NativeA32ProcessRunResult NativeA32Process::Run(
             continue;
         }
 
-        if (exit.kind == oot3d::recomp::a32::ExitKind::Svc) {
+        if (exit.kind == sm3dl::recomp::a32::ExitKind::Svc) {
             NativeA32HostContext context{*this, mCurrentThreadId};
             const auto svcStart = timed ? TimingClock::now()
                                         : TimingClock::time_point{};
@@ -664,11 +664,11 @@ NativeA32ProcessRunResult NativeA32Process::Run(
             SelectReadyThread();
             continue;
         }
-        if (exit.kind == oot3d::recomp::a32::ExitKind::BlockLimit) {
+        if (exit.kind == sm3dl::recomp::a32::ExitKind::BlockLimit) {
             CurrentThreadStatus() = NativeA32ThreadStatus::Ready;
             return {NativeA32ProcessRunKind::Yielded, exit, transitions, {}};
         }
-        if (exit.kind == oot3d::recomp::a32::ExitKind::Wait) {
+        if (exit.kind == sm3dl::recomp::a32::ExitKind::Wait) {
             CurrentThreadStatus() = NativeA32ThreadStatus::Waiting;
             if (SelectReadyThread()) {
                 continue;
@@ -700,9 +700,9 @@ NativeA32ProcessRunResult NativeA32Process::Run(
 
     CurrentThreadStatus() = NativeA32ThreadStatus::Ready;
     return {NativeA32ProcessRunKind::Yielded,
-            {oot3d::recomp::a32::ExitKind::BlockLimit,
+            {sm3dl::recomp::a32::ExitKind::BlockLimit,
              CurrentThreadState().r[15],
-             oot3d::recomp::a32::FallbackReason::None,
+             sm3dl::recomp::a32::FallbackReason::None,
              maxHostTransitions},
             maxHostTransitions, {}};
 }
@@ -740,7 +740,7 @@ bool NativeA32Process::InvokeFunctionWithResult(
 }
 
 bool NativeA32Process::InvokeFunctionWithState(
-    uint32_t entryAddress, oot3d::recomp::a32::GuestState& state,
+    uint32_t entryAddress, sm3dl::recomp::a32::GuestState& state,
     uint32_t returnAddress, std::string* error,
     uint32_t blockLimitPerDispatch, uint32_t maxHostTransitions) {
     CpuPhaseProbe::Scope cpuInvoke(CpuPhaseProbe::Phase::GuestScheduler);
@@ -776,14 +776,14 @@ bool NativeA32Process::InvokeFunctionWithState(
          ++transition) {
         CpuPhaseProbe::Scope cpuDispatch(CpuPhaseProbe::Phase::Aot);
         const auto exit =
-#if defined(OOT3D_WHOLE_AOT_PRODUCT_MODE)
+#if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
             DispatchWholeAotProduct(
                 state, mMemory, blockLimitPerDispatch,
                 mBlockEntryCallback, mBlockEntryUser,
                 mBlockEntryFilterPcs.data(), mBlockEntryFilterPcs.size(),
                 returnAddress, mNativeBlockCallback, mNativeBlockUser);
 #else
-            oot3d::recomp::a32::Dispatch(
+            sm3dl::recomp::a32::Dispatch(
             mRegistry, state.r[15], state, mMemory, nullptr, nullptr,
             blockLimitPerDispatch, mBlockEntryCallback, mBlockEntryUser,
             mBlockEntryFilterPcs.data(), mBlockEntryFilterPcs.size(),
@@ -792,19 +792,19 @@ bool NativeA32Process::InvokeFunctionWithState(
             mNativeBlockCallback, mNativeBlockUser);
 #endif
         cpuDispatch.Stop();
-#if defined(OOT3D_WHOLE_AOT_PRODUCT_MODE)
-        if ((exit.kind == oot3d::recomp::a32::ExitKind::Branch ||
-             exit.kind == oot3d::recomp::a32::ExitKind::Fallthrough) &&
+#if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
+        if ((exit.kind == sm3dl::recomp::a32::ExitKind::Branch ||
+             exit.kind == sm3dl::recomp::a32::ExitKind::Fallthrough) &&
             exit.pc == returnAddress) {
             return true;
         }
 #else
-        if (exit.kind == oot3d::recomp::a32::ExitKind::MissingBlock &&
+        if (exit.kind == sm3dl::recomp::a32::ExitKind::MissingBlock &&
             exit.pc == returnAddress) {
             return true;
         }
 #endif
-        if (exit.kind == oot3d::recomp::a32::ExitKind::Svc) {
+        if (exit.kind == sm3dl::recomp::a32::ExitKind::Svc) {
             NativeA32HostContext context{*this, mCurrentThreadId};
             CpuPhaseProbe::Scope cpuSvc(CpuPhaseProbe::Phase::Svc);
             auto hostResult =
@@ -839,7 +839,7 @@ bool NativeA32Process::InvokeFunctionWithState(
             }
             return false;
         }
-        if (exit.kind == oot3d::recomp::a32::ExitKind::BlockLimit) {
+        if (exit.kind == sm3dl::recomp::a32::ExitKind::BlockLimit) {
             state.r[15] = exit.pc;
             continue;
         }
@@ -857,7 +857,7 @@ bool NativeA32Process::InvokeFunctionWithState(
 }
 
 bool NativeA32Process::InvokeSvcWithState(
-    uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+    uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
     std::string* error) {
     NativeA32HostContext context{*this, mCurrentThreadId};
     const auto svcStart =
@@ -892,7 +892,7 @@ bool NativeA32Process::InvokeSvcWithState(
 }
 
 void NativeA32Process::SetBlockEntryCallback(
-    oot3d::recomp::a32::BlockEntryCallback callback, void* user,
+    sm3dl::recomp::a32::BlockEntryCallback callback, void* user,
     std::vector<uint32_t> filterPcs) {
     mBlockEntryCallback = callback;
     mBlockEntryUser = callback != nullptr ? user : nullptr;
@@ -906,7 +906,7 @@ void NativeA32Process::SetBlockEntryCallback(
 }
 
 void NativeA32Process::SetNativeFunctionCallback(
-    oot3d::recomp::a32::NativeFunctionCallback callback, void* user,
+    sm3dl::recomp::a32::NativeFunctionCallback callback, void* user,
     std::vector<uint32_t> functionPcs) {
     mNativeFunctionCallback = callback;
     mNativeFunctionUser = callback != nullptr ? user : nullptr;
@@ -919,7 +919,7 @@ void NativeA32Process::SetNativeFunctionCallback(
 }
 
 void NativeA32Process::SetNativeBlockCallback(
-    oot3d::recomp::a32::NativeBlockCallback callback, void* user) {
+    sm3dl::recomp::a32::NativeBlockCallback callback, void* user) {
     mNativeBlockCallback = callback;
     mNativeBlockUser = callback != nullptr ? user : nullptr;
 }
@@ -963,7 +963,7 @@ uint64_t NativeA32Process::StateFingerprint() const {
         }
     };
     const auto appendGuestState = [&](
-                                      const oot3d::recomp::a32::GuestState& state) {
+                                      const sm3dl::recomp::a32::GuestState& state) {
         append(state.r.data(), state.r.size() * sizeof(state.r[0]));
         append(&state.cpsr, sizeof(state.cpsr));
         append(&state.fpscr, sizeof(state.fpscr));
@@ -1042,7 +1042,7 @@ nlohmann::json NativeA32Process::CaptureState() const {
         {"exit_detail", mPendingFallback.Exit.detail},
     };
     return {
-        {"format", "oot3d_native_a32_process_state_v1"},
+        {"format", "sm3dl_native_a32_process_state_v1"},
         {"memory", mMemory.CaptureState()},
         {"primary_thread_state", EncodeGuestState(mPrimaryThreadState)},
         {"primary_thread_status",
@@ -1064,7 +1064,7 @@ bool NativeA32Process::RestoreState(const nlohmann::json& state,
     try {
         if (!state.is_object() ||
             state.value("format", std::string{}) !=
-                "oot3d_native_a32_process_state_v1") {
+                "sm3dl_native_a32_process_state_v1") {
             SetError(error, "native A32 process state format is invalid");
             return false;
         }
@@ -1072,7 +1072,7 @@ bool NativeA32Process::RestoreState(const nlohmann::json& state,
         if (!stagedMemory.RestoreState(state.at("memory"), error)) {
             return false;
         }
-        oot3d::recomp::a32::GuestState primaryState;
+        sm3dl::recomp::a32::GuestState primaryState;
         if (!DecodeGuestState(state.at("primary_thread_state"),
                               primaryState)) {
             SetError(error, "native A32 primary thread state is invalid");
@@ -1146,10 +1146,10 @@ bool NativeA32Process::RestoreState(const nlohmann::json& state,
         pendingFallback.Result.Error =
             encodedFallback.at("error").get<std::string>();
         if (!DecodeEnum(encodedFallback.at("exit_kind"),
-                        oot3d::recomp::a32::ExitKind::Unsupported,
+                        sm3dl::recomp::a32::ExitKind::Unsupported,
                         pendingFallback.Exit.kind) ||
             !DecodeEnum(encodedFallback.at("exit_reason"),
-                        oot3d::recomp::a32::FallbackReason::MissingBlock,
+                        sm3dl::recomp::a32::FallbackReason::MissingBlock,
                         pendingFallback.Exit.fallback)) {
             SetError(error, "native A32 pending exit state is invalid");
             return false;
@@ -1194,11 +1194,11 @@ const NativeA32Memory& NativeA32Process::Memory() const {
     return mMemory;
 }
 
-oot3d::recomp::a32::GuestState& NativeA32Process::PrimaryThreadState() {
+sm3dl::recomp::a32::GuestState& NativeA32Process::PrimaryThreadState() {
     return mPrimaryThreadState;
 }
 
-const oot3d::recomp::a32::GuestState&
+const sm3dl::recomp::a32::GuestState&
 NativeA32Process::PrimaryThreadState() const {
     return mPrimaryThreadState;
 }
@@ -1213,7 +1213,7 @@ size_t NativeA32Process::ThreadCount() const {
                : 1U + mSecondaryThreads.size();
 }
 
-const oot3d::recomp::a32::GuestState* NativeA32Process::ThreadState(
+const sm3dl::recomp::a32::GuestState* NativeA32Process::ThreadState(
     uint32_t threadId) const {
     if (threadId == 0) {
         return mPrimaryThreadStatus == NativeA32ThreadStatus::Empty
@@ -1226,9 +1226,9 @@ const oot3d::recomp::a32::GuestState* NativeA32Process::ThreadState(
                : nullptr;
 }
 
-oot3d::recomp::a32::GuestState* NativeA32Process::ThreadState(
+sm3dl::recomp::a32::GuestState* NativeA32Process::ThreadState(
     uint32_t threadId) {
-    return const_cast<oot3d::recomp::a32::GuestState*>(
+    return const_cast<sm3dl::recomp::a32::GuestState*>(
         std::as_const(*this).ThreadState(threadId));
 }
 
@@ -1293,4 +1293,4 @@ std::optional<uint32_t> NativeA32Process::ThreadArgument(
                : std::nullopt;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

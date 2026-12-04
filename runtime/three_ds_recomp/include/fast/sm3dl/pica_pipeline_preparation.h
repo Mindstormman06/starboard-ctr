@@ -1,9 +1,9 @@
 #pragma once
-#include "fast/oot3d/pica_pipeline_manifest.h"
-#include "fast/oot3d/pica_nri_pipeline_state.h"
+#include "fast/sm3dl/pica_pipeline_manifest.h"
+#include "fast/sm3dl/pica_nri_pipeline_state.h"
 #include "fast/renderer3ds/pica_shader_source_identity.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 struct PicaPipelinePreparationItem {
     Renderer3ds::NriPicaGraphicsPipelineDesc Descriptor;
     std::vector<VkVertexInputBindingDescription> Bindings;
@@ -24,4 +24,4 @@ PicaPipelinePreparationItem ResolvePicaPipelinePreparationItem(
     const PicaGraphicsPipelineManifestEntry& entry,
     const PicaAotShaderPack& pack, VkFormat depthFormat,
     PicaBuiltInFragmentLookup builtIn = nullptr);
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 
 #include <array>
 #include <filesystem>
@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 
 
 [[nodiscard]] std::optional<uint64_t> ParseAzaharTextureFilenameHash(const std::filesystem::path& path);
@@ -22,4 +22,4 @@ namespace Oot3d::Renderer {
     const std::filesystem::path& root, std::span<const std::filesystem::path> files,
     const std::unordered_map<std::string, std::vector<uint64_t>>& mappedHashes);
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

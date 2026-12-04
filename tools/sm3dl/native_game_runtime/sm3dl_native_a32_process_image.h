@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_native_a32_process.h"
+#include "sm3dl_native_a32_process.h"
 
 #include <array>
 #include <cstddef>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeA32ProcessImageSegment {
     std::string Name;
@@ -43,10 +43,10 @@ struct NativeA32ProcessImageManifest {
     uint64_t RomFsImageOffset = 0;
     uint64_t RomFsImageSize = 0;
     // Opcional (source.exefs_directory): seções icon/banner/logo do ExeFS para
-    // o archive SelfNCCH. Ausente nos manifestos do OoT3D.
+    // o archive SelfNCCH. Ausente nos manifestos do SM3DL.
     std::filesystem::path ExeFsDirectory;
     std::string ProcessName;
-    // Program id do ExHeader (0x200); ausente nos manifestos antigos do OoT3D.
+    // Program id do ExHeader (0x200); ausente nos manifestos antigos do SM3DL.
     // Escolhe o perfil de título (ctr_title_profile.h).
     std::optional<uint64_t> TitleId;
     uint32_t EntryAddress = 0;
@@ -80,4 +80,4 @@ bool MountNativeA32ProcessImage(NativeA32Process& process,
                                 std::span<const uint8_t> codeBin,
                                 std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,6 +1,6 @@
 #pragma once
 
-// Run statistics of the A32 window (RunOot3dNativeA32Window), grouped by subsystem.
+// Run statistics of the A32 window (RunSm3dlNativeA32Window), grouped by subsystem.
 
 #include "fast/renderer/frame_time_distribution.h"
 #include "fast/renderer/slow_frame_samples.h"
@@ -9,7 +9,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 // Savestate saves and loads: counts, bytes, phase times and the legacy-format restores.
 struct NativeA32SavestateStats {
@@ -126,4 +126,4 @@ struct NativeA32BenchmarkWindow {
     Fast::Renderer::SlowFrameSamples<15> SlowFrames;
 };
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

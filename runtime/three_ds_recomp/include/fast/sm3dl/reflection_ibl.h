@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct ReflectionEnvironmentProfile {
     // Native ambient light of opaque world draws (fragment-lighting global
@@ -24,7 +24,7 @@ struct ReflectionEnvironmentProfile {
 
 // Accumulates the packed fragment uniforms of opaque PICA world draws. The
 // profile is low-frequency by design: original fog and global ambient colors
-// drive the fallback probe without inventing a PBR sky for OoT3D.
+// drive the fallback probe without inventing a PBR sky for SM3DL.
 class PicaReflectionEnvironmentAccumulator final {
   public:
     // `sourceKey` identifies the fragment program (0: none); the uniform
@@ -67,4 +67,4 @@ struct IntegratedBrdf {
 [[nodiscard]] std::string BuildReflectionBrdfComputeShader();
 [[nodiscard]] std::string BuildReflectionMaterialResolveComputeShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 
 #include <algorithm>
 #include <atomic>
@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr size_t kRegisterCount = 0x300U;
@@ -484,4 +484,4 @@ uint64_t ComputePicaFragmentLightingStructuralKey(
         DecodePicaFragmentLighting(registers), key);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

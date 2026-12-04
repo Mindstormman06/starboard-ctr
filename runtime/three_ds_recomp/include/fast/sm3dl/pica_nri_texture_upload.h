@@ -4,7 +4,7 @@
 #include <optional>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaNriTextureUploadLayout {
     uint64_t Offset = 0;
@@ -25,4 +25,4 @@ bool PackPicaNriTextureUpload(
     const PicaNriTextureUploadLayout& layout,
     std::span<uint8_t> destination);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

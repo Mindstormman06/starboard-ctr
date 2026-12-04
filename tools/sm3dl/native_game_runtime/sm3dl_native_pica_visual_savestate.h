@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_native_pica_presentation_scheduler.h"
+#include "sm3dl_native_pica_presentation_scheduler.h"
 
 #include <cstdint>
 #include <map>
@@ -9,26 +9,26 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-struct Oot3dPicaVisualReplayState {
-    Oot3dPicaPresentationSchedulerState Scheduler;
-    Oot3dPicaVisualContinuityTrackerState Continuity;
-    std::optional<Oot3dPicaVisualFrame> PreviousFrame;
-    std::optional<Oot3dPicaVisualFrame> LatestFrame;
+struct Sm3dlPicaVisualReplayState {
+    Sm3dlPicaPresentationSchedulerState Scheduler;
+    Sm3dlPicaVisualContinuityTrackerState Continuity;
+    std::optional<Sm3dlPicaVisualFrame> PreviousFrame;
+    std::optional<Sm3dlPicaVisualFrame> LatestFrame;
     bool LatestTransitionContinuous = false;
-    std::map<uint32_t, Oot3dPicaDisplayTransferSubmission>
+    std::map<uint32_t, Sm3dlPicaDisplayTransferSubmission>
         DisplayTransfersByOutput;
     uint64_t LastSelectedTopTransferCompletionId = 0;
     uint64_t LastSubmittedDrawId = 0;
 };
 
-bool EncodeOot3dPicaVisualReplayState(
-    const Oot3dPicaVisualReplayState& state,
+bool EncodeSm3dlPicaVisualReplayState(
+    const Sm3dlPicaVisualReplayState& state,
     std::vector<uint8_t>& output, std::string* error = nullptr);
 
-bool DecodeOot3dPicaVisualReplayState(
+bool DecodeSm3dlPicaVisualReplayState(
     std::span<const uint8_t> bytes,
-    Oot3dPicaVisualReplayState& state, std::string* error = nullptr);
+    Sm3dlPicaVisualReplayState& state, std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

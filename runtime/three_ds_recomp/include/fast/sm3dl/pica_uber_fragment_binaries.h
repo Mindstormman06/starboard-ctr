@@ -4,6 +4,6 @@
 // tools/renderer/tev_program/build_fragment_artifacts --uber.
 #include "fast/renderer3ds/pica_fragment_artifact.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 std::span<const Renderer3ds::PicaFragmentArtifact> UberFragmentArtifacts();
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,4 +1,4 @@
-#include "triaevum/pica_scanout_state.h"
+#include "sm3dl/pica_scanout_state.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -20,7 +20,7 @@ void Require(bool condition, std::string_view message) {
 } // namespace
 
 int main() {
-  using namespace triaevum::module;
+  using namespace sm3dl::module;
   PicaScanoutStateV1 state;
   PicaFramebufferV1 framebuffer;
   framebuffer.screen = 0U;
@@ -31,7 +31,7 @@ int main() {
   framebuffer.format = 0U;
   framebuffer.shownBuffer = 0U;
 
-  Require(state.SetFramebuffer(framebuffer) == TRIAEVUM_MODULE_OK_V1 &&
+  Require(state.SetFramebuffer(framebuffer) == SM3DL_MODULE_OK_V1 &&
               !state.Framebuffer(0U).has_value() && state.Revision() == 1U,
           "hidden framebuffer slot was selected before configuration");
 
@@ -39,7 +39,7 @@ int main() {
   framebuffer.addressLeft = 0x14001000U;
   framebuffer.addressRight = 0x14001000U;
   framebuffer.shownBuffer = 1U;
-  Require(state.SetFramebuffer(framebuffer) == TRIAEVUM_MODULE_OK_V1 &&
+  Require(state.SetFramebuffer(framebuffer) == SM3DL_MODULE_OK_V1 &&
               state.Framebuffer(0U).has_value() &&
               state.Framebuffer(0U)->addressLeft == 0x14002000U &&
               state.Framebuffer(0U)->bufferIndex == 1U &&
@@ -48,17 +48,17 @@ int main() {
               !state.ShouldPresent(0U, 0x14001000U),
           "shown CTR framebuffer did not follow its selected slot");
 
-  Require(state.SetLcdForceBlack(true) == TRIAEVUM_MODULE_OK_V1 &&
+  Require(state.SetLcdForceBlack(true) == SM3DL_MODULE_OK_V1 &&
               state.LcdForceBlack() && !state.ShouldPresent(0U, 0x14002000U),
           "LCD force-black did not suppress scanout");
-  Require(state.SetLcdForceBlack(false) == TRIAEVUM_MODULE_OK_V1 &&
+  Require(state.SetLcdForceBlack(false) == SM3DL_MODULE_OK_V1 &&
               !state.LcdForceBlack() && state.ShouldPresent(0U, 0x14002000U),
           "clearing LCD force-black did not restore scanout");
 
   const std::uint64_t revision = state.Revision();
   framebuffer.screen = 2U;
   Require(state.SetFramebuffer(framebuffer) ==
-                  TRIAEVUM_MODULE_INVALID_ARGUMENT_V1 &&
+                  SM3DL_MODULE_INVALID_ARGUMENT_V1 &&
               state.Revision() == revision &&
               !state.Framebuffer(2U).has_value(),
           "invalid CTR framebuffer mutated scanout state");

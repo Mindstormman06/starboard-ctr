@@ -43,8 +43,8 @@ except ImportError:
     )
 
 
-FORMAT = "triaevum_whole_aot_object_cache_v1"
-GENERATED_FORMAT = "oot3d_whole_aot_cpp_v1"
+FORMAT = "sm3dl_whole_aot_object_cache_v1"
+GENERATED_FORMAT = "sm3dl_whole_aot_cpp_v1"
 PROFILE = release_platform.WINDOWS.profile
 
 
@@ -245,19 +245,19 @@ def default_dependency_files(
     nlohmann = nlohmann_include.expanduser().resolve()
     manifest = load_json_object(generated / "whole_aot_cpp_manifest.json")
     memory_headers = (
-        (repo / "tools/oot3d/native_game_runtime/oot3d_native_a32_memory_region.h",)
+        (repo / "tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory_region.h",)
         if manifest.get("memory_regions") else ()
     )
     candidates = (
-        repo / "tools/oot3d/native_game_runtime/oot3d_native_whole_aot_runtime.h",
-        repo / "tools/oot3d/native_game_runtime/oot3d_native_a32_memory.h",
+        repo / "tools/sm3dl/native_game_runtime/sm3dl_native_whole_aot_runtime.h",
+        repo / "tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.h",
         *memory_headers,
-        repo / "tools/oot3d/native_a32_runtime/oot3d_aot_architectural_state.h",
-        repo / "tools/oot3d/native_a32_runtime/oot3d_native_a32_vfp_ops.h",
-        repo / "tools/oot3d/native_a32_runtime/oot3d_native_a32_vfp_fast.h",
-        repo / "tools/oot3d/native_a32_runtime/oot3d_native_a32_vfp_aarch64.h",
-        repo / "tools/oot3d/native_game_runtime/oot3d_guest_fp_environment.h",
-        *(repo / "tools/oot3d/native_a32_runtime/upstream/recomp").glob("*.h"),
+        repo / "tools/sm3dl/native_a32_runtime/sm3dl_aot_architectural_state.h",
+        repo / "tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_ops.h",
+        repo / "tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_fast.h",
+        repo / "tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_aarch64.h",
+        repo / "tools/sm3dl/native_game_runtime/sm3dl_guest_fp_environment.h",
+        *(repo / "tools/sm3dl/native_a32_runtime/upstream/recomp").glob("*.h"),
         *(generated.glob("*.h")),
         *((nlohmann / "nlohmann").rglob("*.hpp")),
     )
@@ -284,9 +284,9 @@ def _compile_arguments(
 ) -> tuple[str, ...]:
     include_roots = (
         generated_directory,
-        repo_root / "tools/oot3d/native_game_runtime",
-        repo_root / "tools/oot3d/native_a32_runtime",
-        repo_root / "tools/oot3d/native_a32_runtime/upstream",
+        repo_root / "tools/sm3dl/native_game_runtime",
+        repo_root / "tools/sm3dl/native_a32_runtime",
+        repo_root / "tools/sm3dl/native_a32_runtime/upstream",
         nlohmann_include,
     )
     if release_platform.is_windows(toolchain.platform):
@@ -310,7 +310,7 @@ def _compile_arguments(
             "-flto=thin",
             *_profile_arguments(toolchain),
             "/DNOMINMAX",
-            "/DOOT3D_NATIVE_GENERATED_WHOLE_AOT=1",
+            "/DSM3DL_NATIVE_GENERATED_WHOLE_AOT=1",
             *(f"/I{path.resolve()}" for path in include_roots),
             "/c",
         )
@@ -329,7 +329,7 @@ def _compile_arguments(
         "-flto=thin",
         *_profile_arguments(toolchain),
         "-DNOMINMAX",
-        "-DOOT3D_NATIVE_GENERATED_WHOLE_AOT=1",
+        "-DSM3DL_NATIVE_GENERATED_WHOLE_AOT=1",
         *(f"-I{path.resolve()}" for path in include_roots),
         "-c",
     )

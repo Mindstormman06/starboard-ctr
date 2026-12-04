@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 // Native geometry has at most 65536 vertices. Two byte barycentric weights
 // keep this reference at eight bytes; no lighting value is baked into roots.
 inline std::array<uint32_t, 2> PackGrassSurfaceReference(
@@ -17,4 +17,4 @@ inline std::array<uint32_t, 2> PackGrassSurfaceReference(
         static_cast<uint32_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)));
     return {indices[0] | (indices[1] << 16U), indices[2] | (pu << 16U) | (pv << 24U)};
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

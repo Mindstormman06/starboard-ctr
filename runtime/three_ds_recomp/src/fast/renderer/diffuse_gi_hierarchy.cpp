@@ -2,7 +2,7 @@
 
 // Depth hierarchy, radiance cache and SH backend of the diffuse screen-space
 // GI (milestone M4). Own code from the specification (section 5) and the
-// derivations of docs/TRIAEVUM_SCREEN_SPACE_GI.md ("M4"); the SH conventions
+// derivations of docs/SM3DL_SCREEN_SPACE_GI.md ("M4"); the SH conventions
 // and the clamped-cosine coefficients are those of [B5] eqs. 3, 6 and 8. The
 // template core runs in double (reference) and float (twin of the GLSL
 // kernels in diffuse_gi_m4_shader.cpp, same operation order).

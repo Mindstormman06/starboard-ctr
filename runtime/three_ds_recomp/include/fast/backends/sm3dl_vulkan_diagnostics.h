@@ -2,12 +2,12 @@
 
 #include "fast/renderer3ds/pica_temporal_identity.h"
 
-#include "fast/oot3d/display_effect_plan.h"
-#include "fast/oot3d/display_effect_resources.h"
-#include "fast/oot3d/effect_geometry_provider_plan.h"
-#include "fast/oot3d/effect_graph_physical_plan.h"
-#include "fast/oot3d/renderer_validation_telemetry.h"
-#include "oot3d/renderer/pica_render_backend.h"
+#include "fast/sm3dl/display_effect_plan.h"
+#include "fast/sm3dl/display_effect_resources.h"
+#include "fast/sm3dl/effect_geometry_provider_plan.h"
+#include "fast/sm3dl/effect_graph_physical_plan.h"
+#include "fast/sm3dl/renderer_validation_telemetry.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <chrono>
 #include <cstddef>
@@ -19,7 +19,7 @@
 
 namespace Fast {
 
-namespace Oot3d {
+namespace Sm3dl {
 struct PicaSceneFrameStats;
 }
 namespace Renderer3ds {
@@ -27,7 +27,7 @@ struct PicaCompositionScheduleStats;
 struct VirtualShadowPageStatistics;
 }
 
-struct Oot3dVulkanDiagnosticsConfig {
+struct Sm3dlVulkanDiagnosticsConfig {
     std::filesystem::path OutputPath;
     size_t MaximumFrames = 240;
     // Default capture is memory-only until an explicit Flush (also at shutdown).
@@ -35,10 +35,10 @@ struct Oot3dVulkanDiagnosticsConfig {
     size_t FlushIntervalFrames = 0;
 
     [[nodiscard]] bool Enabled() const;
-    static Oot3dVulkanDiagnosticsConfig FromEnvironment();
+    static Sm3dlVulkanDiagnosticsConfig FromEnvironment();
 };
 
-struct Oot3dVulkanGpuTimings {
+struct Sm3dlVulkanGpuTimings {
     std::optional<double> FrameMilliseconds;
     std::optional<double> NativePicaMilliseconds;
     std::optional<double> ToonRasterMilliseconds;
@@ -58,7 +58,7 @@ struct Oot3dVulkanGpuTimings {
     std::optional<double> OverlayMilliseconds;
 };
 
-struct Oot3dVulkanNativePicaCpuTimings {
+struct Sm3dlVulkanNativePicaCpuTimings {
     uint32_t DrawCount = 0;
     double TotalMilliseconds = 0.0;
     double ShaderVariantMilliseconds = 0.0;
@@ -92,7 +92,7 @@ struct Oot3dVulkanNativePicaCpuTimings {
     uint64_t GeometryTransientUploadBytes = 0;
 };
 
-enum class Oot3dVulkanPresentationFallbackReason : uint8_t {
+enum class Sm3dlVulkanPresentationFallbackReason : uint8_t {
     None = 0,
     MissingSurfaceCapabilities2,
     SeparateQueueFamilies,
@@ -100,7 +100,7 @@ enum class Oot3dVulkanPresentationFallbackReason : uint8_t {
     NriCreationFailed,
 };
 
-struct Oot3dVulkanAdapterDiagnostics {
+struct Sm3dlVulkanAdapterDiagnostics {
     uint32_t AdapterCount = 0;
     uint32_t AdapterIndex = 0;
     uint32_t VendorId = 0;
@@ -114,7 +114,7 @@ struct Oot3dVulkanAdapterDiagnostics {
     bool NriSwapchainQueueEligible = false;
 };
 
-struct Oot3dD3d12NgxProviderDiagnostics {
+struct Sm3dlD3d12NgxProviderDiagnostics {
     bool AdapterMatched = false;
     bool DeviceReady = false;
     bool NriReady = false;
@@ -137,7 +137,7 @@ struct Oot3dD3d12NgxProviderDiagnostics {
     uint64_t FrameDispatchCount = 0;
 };
 
-struct Oot3dVulkanPresentationStateDiagnostics {
+struct Sm3dlVulkanPresentationStateDiagnostics {
     bool Applied = false;
     uint8_t WindowMode = 0;
     uint32_t RequestedWidth = 0;
@@ -147,7 +147,7 @@ struct Oot3dVulkanPresentationStateDiagnostics {
     bool VSync = true;
 };
 
-struct Oot3dReflectionTextureUsageDiagnostics {
+struct Sm3dlflectionTextureUsageDiagnostics {
     uint64_t ContentHash = 0;
     uint16_t Width = 0;
     uint16_t Height = 0;
@@ -160,10 +160,10 @@ struct Oot3dReflectionTextureUsageDiagnostics {
     float Roughness = 1.0F;
 };
 
-struct Oot3dVulkanFrameDiagnostics {
+struct Sm3dlVulkanFrameDiagnostics {
     uint64_t FrameIndex = 0;
     double CpuFrameMilliseconds = 0.0;
-    Oot3dVulkanGpuTimings Gpu;
+    Sm3dlVulkanGpuTimings Gpu;
     uint32_t VulkanAdapterCount = 0;
     uint32_t VulkanAdapterIndex = 0;
     uint32_t VulkanAdapterVendorId = 0;
@@ -280,7 +280,7 @@ struct Oot3dVulkanFrameDiagnostics {
     uint32_t PicaCanonicalOutputContractRejectCount = 0;
     uint32_t PicaCanonicalCompatibilityAnalysisCount = 0;
     uint32_t PicaTypedInstrumentationContractRejectCount = 0;
-    Oot3dVulkanNativePicaCpuTimings NativePicaCpu;
+    Sm3dlVulkanNativePicaCpuTimings NativePicaCpu;
     uint32_t NativePicaDynamicRenderingCount = 0;
     bool NriPicaRenderingScopeOwned = false;
     uint32_t NriPicaGlobalBarrierCount = 0;
@@ -467,7 +467,7 @@ struct Oot3dVulkanFrameDiagnostics {
     uint32_t ReflectionMaterialProfiledDrawCount = 0;
     uint32_t ReflectionMaterialNoSpecularTevDrawCount = 0;
     uint32_t ReflectionMaterialUnsupportedDrawCount = 0;
-    std::vector<Oot3dReflectionTextureUsageDiagnostics>
+    std::vector<Sm3dlflectionTextureUsageDiagnostics>
         ReflectionTextureUsages;
     uint32_t ReflectionTextureUsageOverflowCount = 0;
     uint32_t LinearWorkingColorCount = 0;
@@ -639,22 +639,22 @@ struct Oot3dVulkanFrameDiagnostics {
     bool SawDepthWrite = false;
 };
 
-class Oot3dVulkanDiagnostics {
+class Sm3dlVulkanDiagnostics {
   public:
-    explicit Oot3dVulkanDiagnostics(Oot3dVulkanDiagnosticsConfig config = {});
+    explicit Sm3dlVulkanDiagnostics(Sm3dlVulkanDiagnosticsConfig config = {});
 
     [[nodiscard]] bool Enabled() const;
     void ReloadFromEnvironment();
-    void SetVulkanAdapter(Oot3dVulkanAdapterDiagnostics adapter);
+    void SetVulkanAdapter(Sm3dlVulkanAdapterDiagnostics adapter);
     void SetNriPipelineStatistics(uint64_t initialCacheBytes, uint64_t attempts,
                                   uint64_t created, uint64_t nanoseconds);
-    void SetD3d12NgxProvider(Oot3dD3d12NgxProviderDiagnostics provider);
+    void SetD3d12NgxProvider(Sm3dlD3d12NgxProviderDiagnostics provider);
     void SetVulkanPresentationFallback(
-        Oot3dVulkanPresentationFallbackReason reason,
+        Sm3dlVulkanPresentationFallbackReason reason,
         std::string detail);
     void BeginFrame(uint64_t frameIndex);
     void RecordRendererValidation(
-        const Oot3d::RendererValidationSnapshot& snapshot);
+        const Sm3dl::RendererValidationSnapshot& snapshot);
     void RecordNativePicaDraw(uint64_t submissionId,
                               uint64_t renderTargetNamespace,
                               uint32_t vertexCount, bool indexed,
@@ -666,7 +666,7 @@ class Oot3dVulkanDiagnostics {
                               bool depthWrite, bool alphaTest,
                               bool alphaToCoverage = false);
     void RecordNativePicaCpuTimings(
-        const Oot3dVulkanNativePicaCpuTimings& timings);
+        const Sm3dlVulkanNativePicaCpuTimings& timings);
     void RecordPicaShaderProfile(bool nativeFidelity);
     void RecordPicaAttachmentContract(
         uint32_t colorAttachmentCount, uint32_t auxiliaryOutputMask);
@@ -683,16 +683,16 @@ class Oot3dVulkanDiagnostics {
         uint32_t privatePlanned = 0U,
         uint32_t privateEmitted = 0U);
     void RecordEffectGeometryProvider(
-        const Oot3d::EffectGeometryProviderExecutionSummary& summary);
+        const Sm3dl::EffectGeometryProviderExecutionSummary& summary);
     void RecordDisplayEffectGraphExecution(
-        const Oot3d::DisplayEffectExecutionSummary& summary);
+        const Sm3dl::DisplayEffectExecutionSummary& summary);
     void RecordDisplayEffectGraphBindings(
-        const Oot3d::EffectResourceBindingValidation& validation,
+        const Sm3dl::EffectResourceBindingValidation& validation,
         bool compatibilityFallback);
     void RecordDisplayEffectPhysicalPlan(
-        const Oot3d::EffectPhysicalPlanSummary& summary);
+        const Sm3dl::EffectPhysicalPlanSummary& summary);
     void RecordEffectTransientImageArena(
-        const Oot3d::EffectTransientAllocationSummary& summary,
+        const Sm3dl::EffectTransientAllocationSummary& summary,
         bool configured, uint32_t allocatedSlotCount,
         bool reusedConfiguration);
     void RecordPicaShaderSelection(
@@ -720,10 +720,10 @@ class Oot3dVulkanDiagnostics {
         const Renderer3ds::PicaCompositionScheduleStats& stats);
     void RecordPicaCompositionScheduleDraw(bool matched);
     void RecordPicaDisplayComposition(
-        ::Oot3d::Renderer::PicaCompositionDomain domain,
+        ::Sm3dl::Renderer::PicaCompositionDomain domain,
         bool sceneResolved);
     void RecordPicaSceneFrame(
-        const Oot3d::PicaSceneFrameStats& stats);
+        const Sm3dl::PicaSceneFrameStats& stats);
     void RecordNriPicaTextureUpload(bool executed,
                                     uint64_t uploadBytes = 0);
     void RecordNriPicaTextureImage(bool owned);
@@ -885,7 +885,7 @@ class Oot3dVulkanDiagnostics {
                                        bool success,
                                        bool automaticRollback);
     void SetPresentationState(
-        Oot3dVulkanPresentationStateDiagnostics state);
+        Sm3dlVulkanPresentationStateDiagnostics state);
     void RecordTemporalDraw(bool rigidMotionValid, bool exactMotionValid,
                             bool deformedMotionValid, bool repeatedIdentity = false);
     void RecordTemporalCorrespondence(uint32_t reason, uint32_t provenance);
@@ -894,30 +894,30 @@ class Oot3dVulkanDiagnostics {
     void RecordAoReliefDraw(bool reliefTexture);
     void EndFrame();
     void SetGpuTimings(uint64_t frameIndex,
-                       const Oot3dVulkanGpuTimings& timings);
+                       const Sm3dlVulkanGpuTimings& timings);
     void Flush() const;
 
-    [[nodiscard]] const std::vector<Oot3dVulkanFrameDiagnostics>&
+    [[nodiscard]] const std::vector<Sm3dlVulkanFrameDiagnostics>&
     Frames() const;
 
   private:
-    Oot3dVulkanFrameDiagnostics* FindFrame(uint64_t frameIndex);
+    Sm3dlVulkanFrameDiagnostics* FindFrame(uint64_t frameIndex);
 
-    Oot3dVulkanDiagnosticsConfig mConfig;
-    std::vector<Oot3dVulkanFrameDiagnostics> mFrames;
-    std::optional<Oot3dVulkanFrameDiagnostics> mActiveFrame;
+    Sm3dlVulkanDiagnosticsConfig mConfig;
+    std::vector<Sm3dlVulkanFrameDiagnostics> mFrames;
+    std::optional<Sm3dlVulkanFrameDiagnostics> mActiveFrame;
     std::chrono::steady_clock::time_point mFrameStart{};
-    Oot3dVulkanAdapterDiagnostics mVulkanAdapter;
+    Sm3dlVulkanAdapterDiagnostics mVulkanAdapter;
     uint64_t mNriInitialCacheBytes = 0;
     uint64_t mNriPipelineAttempts = 0;
     uint64_t mNriPipelinesCreated = 0;
     uint64_t mNriPipelineCreationNanoseconds = 0;
-    Oot3dD3d12NgxProviderDiagnostics mD3d12NgxProvider;
-    Oot3dVulkanPresentationFallbackReason
+    Sm3dlD3d12NgxProviderDiagnostics mD3d12NgxProvider;
+    Sm3dlVulkanPresentationFallbackReason
         mNriSwapchainFallbackReason =
-            Oot3dVulkanPresentationFallbackReason::None;
+            Sm3dlVulkanPresentationFallbackReason::None;
     std::string mNriSwapchainFallbackDetail;
-    Oot3dVulkanPresentationStateDiagnostics mPresentationState;
+    Sm3dlVulkanPresentationStateDiagnostics mPresentationState;
     uint32_t mPendingPresentationApplyCount = 0;
     uint32_t mPendingPresentationRollbackCount = 0;
     uint32_t mPendingPresentationApplyFailureCount = 0;

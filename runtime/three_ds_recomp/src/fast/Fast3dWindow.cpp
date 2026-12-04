@@ -1,5 +1,5 @@
 #include "fast/Fast3dWindow.h"
-#include "fast/oot3d/graphics_settings_window.h"
+#include "fast/sm3dl/graphics_settings_window.h"
 
 #include "ship/Context.h"
 #include "ship/utils/ShutdownRequest.h"
@@ -14,9 +14,9 @@
 #include "fast/backends/gfx_metal.h"
 #include "fast/backends/gfx_direct3d_common.h"
 #include "fast/backends/gfx_direct3d11.h"
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "fast/backends/gfx_vulkan.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
 #endif
 #include "fast/backends/gfx_window_manager_api.h"
 
@@ -177,10 +177,10 @@ void Fast3dWindow::InitWindowManager() {
             mWindowManagerApi = new GfxWindowBackendSDL2();
             break;
 #endif
-#ifdef ENABLE_OOT3D_VULKAN
-        case WindowBackend::FAST3D_SDL_OOT3D_VULKAN:
-            if (!mOot3dVulkanEnabled) {
-                SPDLOG_ERROR("OOT3D Vulkan backend was selected without native-host opt-in");
+#ifdef ENABLE_SM3DL_VULKAN
+        case WindowBackend::FAST3D_SDL_SM3DL_VULKAN:
+            if (!mSm3dlVulkanEnabled) {
+                SPDLOG_ERROR("SM3DL Vulkan backend was selected without native-host opt-in");
                 break;
             }
             mWindowManagerApi = new GfxWindowBackendSDL2();
@@ -255,14 +255,14 @@ GfxRenderingAPI* Fast3dWindow::GetCurrentRenderingAPI() {
     return mInterpreter != nullptr ? mInterpreter->GetCurrentRenderingAPI() : mRenderingApi;
 }
 
-void Fast3dWindow::EnableOot3dVulkanBackend() {
-#ifdef ENABLE_OOT3D_VULKAN
-    if (!mOot3dVulkanEnabled) {
-        mOot3dVulkanEnabled = true;
-        AddAvailableWindowBackend(WindowBackend::FAST3D_SDL_OOT3D_VULKAN);
+void Fast3dWindow::EnableSm3dlVulkanBackend() {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (!mSm3dlVulkanEnabled) {
+        mSm3dlVulkanEnabled = true;
+        AddAvailableWindowBackend(WindowBackend::FAST3D_SDL_SM3DL_VULKAN);
     }
 #else
-    SPDLOG_ERROR("OOT3D Vulkan backend was requested but not built");
+    SPDLOG_ERROR("SM3DL Vulkan backend was requested but not built");
 #endif
 }
 
@@ -396,11 +396,11 @@ void Fast3dWindow::SetMsaaLevel(uint32_t value) {
 }
 
 void Fast3dWindow::SetFullscreen(bool isFullscreen) {
-#ifdef ENABLE_OOT3D_VULKAN
-    if (GetWindowBackend() == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
-        auto& runtime = Oot3d::GraphicsSettingsRuntime::Instance();
+#ifdef ENABLE_SM3DL_VULKAN
+    if (GetWindowBackend() == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
+        auto& runtime = Sm3dl::GraphicsSettingsRuntime::Instance();
         auto settings = runtime.Snapshot();
-        settings.Window = isFullscreen ? Oot3d::WindowMode::Borderless : Oot3d::WindowMode::Windowed;
+        settings.Window = isFullscreen ? Sm3dl::WindowMode::Borderless : Sm3dl::WindowMode::Windowed;
         runtime.Apply(settings);
         return;
     }
@@ -437,9 +437,9 @@ bool Fast3dWindow::KeyUp(int32_t scancode) {
     sPressedKeys.erase(scancode);
     if (scancode == Ship::LUS_KB_ESCAPE) return true;
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
     if (Ship::Context::GetRawInstance()->GetWindow()->GetWindowBackend() ==
-            WindowBackend::FAST3D_SDL_OOT3D_VULKAN &&
+            WindowBackend::FAST3D_SDL_SM3DL_VULKAN &&
         scancode == Ship::KbScancode::LUS_KB_F2) {
         // F2 belongs to the renderer, including when legacy configs bind mouse capture to it.
         return true;
@@ -474,12 +474,12 @@ bool Fast3dWindow::KeyDown(int32_t scancode) {
         return true;
     }
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
     if (Ship::Context::GetRawInstance()->GetWindow()->GetWindowBackend() ==
-            WindowBackend::FAST3D_SDL_OOT3D_VULKAN &&
+            WindowBackend::FAST3D_SDL_SM3DL_VULKAN &&
         scancode == Ship::KbScancode::LUS_KB_F2) {
         // Event-driven: keep short taps and reject key repeat, independent of guest/presentation rate.
-        if (firstPress) Oot3d::ToggleGraphicsNativePresentation();
+        if (firstPress) Sm3dl::ToggleGraphicsNativePresentation();
         return true;
     }
 #endif
@@ -540,8 +540,8 @@ std::string Fast3dWindow::GetWindowBackendName() {
             return "OpenGL";
         case WindowBackend::FAST3D_SDL_METAL:
             return "Metal";
-        case WindowBackend::FAST3D_SDL_OOT3D_VULKAN:
-            return "Vulkan (OOT3D)";
+        case WindowBackend::FAST3D_SDL_SM3DL_VULKAN:
+            return "Vulkan (SM3DL)";
         default:
             return "";
     }

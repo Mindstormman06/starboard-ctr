@@ -2,7 +2,7 @@
 
 // Guiding of the section angle (milestone M4). Own code from the
 // specification (section 6, p(phi) = (1 - eta) / pi + eta g(phi)) and the
-// derivations of docs/TRIAEVUM_SCREEN_SPACE_GI.md ("M4"). The update runs in
+// derivations of docs/SM3DL_SCREEN_SPACE_GI.md ("M4"). The update runs in
 // double (reference) or float (twin of the GLSL update kernel).
 
 #include <algorithm>

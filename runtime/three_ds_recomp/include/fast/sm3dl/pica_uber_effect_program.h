@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/pica_effect_decisions.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
+#include "fast/sm3dl/pica_effect_decisions.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
 
 #include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // The always-available program of one parametric structural configuration:
 // every effect composition branch, taken per draw from PicaEffectDecisions
@@ -23,7 +23,7 @@ inline constexpr unsigned kPicaUberNormalShift = 0U, kPicaUberNormalAtShift = 4U
 
 struct PicaUberEffectProgramRequest {
     std::string_view BaseSource;
-    ::Oot3d::Renderer::PicaShaderHookLayout BaseHooks;
+    ::Sm3dl::Renderer::PicaShaderHookLayout BaseHooks;
     // The paired vertex program writes the temporal clip positions (7, 8)
     // and the surface normal and tint (9, 10).
     bool TemporalInputs = false;
@@ -54,4 +54,4 @@ struct alignas(16) PicaUberEffectBlock {
 [[nodiscard]] PicaUberEffectBlock PackPicaUberEffectBlock(
     const PicaEffectDecisions& decisions, const std::array<float, 32>& toon) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

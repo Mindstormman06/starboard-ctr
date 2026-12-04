@@ -1,11 +1,11 @@
-#include "fast/oot3d/effect_graph_physical_plan.h"
+#include "fast/sm3dl/effect_graph_physical_plan.h"
 
 #include <algorithm>
 #include <limits>
 #include <optional>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] constexpr uint64_t ResourceBit(
@@ -13,9 +13,9 @@ namespace {
     return uint64_t{1} << static_cast<uint32_t>(resource);
 }
 
-inline constexpr uint64_t kOot3dTransientStorageNamespace =
-    0x4F4F543344535443ULL; // OOT3DSTC
-inline constexpr uint32_t kOot3dTransientStorageSchemaVersion = 1U;
+inline constexpr uint64_t kSm3dlTransientStorageNamespace =
+    0x4F4F543344535443ULL; // SM3DLSTC
+inline constexpr uint32_t kSm3dlTransientStorageSchemaVersion = 1U;
 
 [[nodiscard]] constexpr
 ::Fast::Renderer::ExtensionStorageClassIdentity
@@ -25,9 +25,9 @@ BuildTransientStorageIdentity(
         return {};
     }
     return {
-        kOot3dTransientStorageNamespace,
+        kSm3dlTransientStorageNamespace,
         static_cast<uint64_t>(storageClass),
-        kOot3dTransientStorageSchemaVersion,
+        kSm3dlTransientStorageSchemaVersion,
     };
 }
 
@@ -35,9 +35,9 @@ BuildTransientStorageIdentity(
 ResolveTransientStorageIdentity(
     const ::Fast::Renderer::ExtensionStorageClassIdentity& identity)
     noexcept {
-    if (identity.Namespace != kOot3dTransientStorageNamespace ||
+    if (identity.Namespace != kSm3dlTransientStorageNamespace ||
         identity.SchemaVersion !=
-            kOot3dTransientStorageSchemaVersion ||
+            kSm3dlTransientStorageSchemaVersion ||
         identity.Class == 0U ||
         identity.Class > static_cast<uint64_t>(
                              EffectTransientStorageClass::ShadowDepth)) {
@@ -191,7 +191,7 @@ EffectGraphPhysicalPlan BuildEffectGraphPhysicalPlan(
         const auto storageClass =
             ClassifyEffectTransientStorage(lifetime.Resource);
         policies[policyCount++] = {
-            BuildOot3dEffectResourceIdentity(lifetime.Resource),
+            BuildSm3dlEffectResourceIdentity(lifetime.Resource),
             ClassifyEffectResourceResidency(lifetime.Resource),
             BuildTransientStorageIdentity(storageClass),
         };
@@ -243,7 +243,7 @@ EffectGraphPhysicalPlan BuildEffectGraphPhysicalPlan(
 
     for (size_t index = 0U; index < portable.ResourceCount; ++index) {
         const auto& portableResource = portableResources[index];
-        const auto resource = ResolveOot3dEffectResourceIdentity(
+        const auto resource = ResolveSm3dlEffectResourceIdentity(
             portableResource.Resource);
         if (!resource.has_value() ||
             plan.mResourceCount >= plan.mResources.size()) {
@@ -303,7 +303,7 @@ EffectGraphPhysicalPlan BuildEffectGraphPhysicalPlan(
             if (portableResource.AliasSlot != slotIndex) {
                 continue;
             }
-            const auto resource = ResolveOot3dEffectResourceIdentity(
+            const auto resource = ResolveSm3dlEffectResourceIdentity(
                 portableResource.Resource);
             if (resource.has_value()) {
                 destination.ResourceMask |= ResourceBit(*resource);
@@ -382,7 +382,7 @@ EffectTransientAllocationPlan BuildEffectTransientAllocationPlan(
             ? ClassifyEffectTransientStorage(requirement.Resource)
             : EffectTransientStorageClass::None;
         portableRequirements.push_back({
-            BuildOot3dEffectResourceIdentity(requirement.Resource),
+            BuildSm3dlEffectResourceIdentity(requirement.Resource),
             residency,
             BuildTransientStorageIdentity(storageClass),
             requirement.Format,
@@ -416,21 +416,21 @@ EffectTransientAllocationPlan BuildEffectTransientAllocationPlan(
 
     for (const auto& identity : portable.MissingLifetimes) {
         const auto resource =
-            ResolveOot3dEffectResourceIdentity(identity);
+            ResolveSm3dlEffectResourceIdentity(identity);
         if (resource.has_value()) {
             plan.mSummary.MissingLifetimeMask |= ResourceBit(*resource);
         }
     }
     for (const auto& identity : portable.InvalidRequirements) {
         const auto resource =
-            ResolveOot3dEffectResourceIdentity(identity);
+            ResolveSm3dlEffectResourceIdentity(identity);
         if (resource.has_value()) {
             plan.mSummary.InvalidRequirementMask |= ResourceBit(*resource);
         }
     }
 
     for (const auto& portableResource : portable.Resources) {
-        const auto resource = ResolveOot3dEffectResourceIdentity(
+        const auto resource = ResolveSm3dlEffectResourceIdentity(
             portableResource.Requirement.Resource);
         const auto storageClass = ResolveTransientStorageIdentity(
             portableResource.Requirement.StorageClass);
@@ -485,7 +485,7 @@ EffectTransientAllocationPlan BuildEffectTransientAllocationPlan(
         destination.LastUse = portableSlot.LastUse;
         for (const auto& identity : portableSlot.Resources) {
             const auto resource =
-                ResolveOot3dEffectResourceIdentity(identity);
+                ResolveSm3dlEffectResourceIdentity(identity);
             if (!resource.has_value()) {
                 ++plan.mSummary.InvalidRequirementCount;
                 continue;
@@ -497,4 +497,4 @@ EffectTransientAllocationPlan BuildEffectTransientAllocationPlan(
     return plan;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

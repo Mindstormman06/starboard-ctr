@@ -26,14 +26,14 @@ struct State {
     std::array<s16, 2> xn2 = {}; ///< x[n-2]
     /// Current fractional position.
     u64 fposition = 0;
-    /// TriAevum: samples preceding xn2 (history[kHistorySamples - 1] is x[n-3]).
+    /// Sm3dl: samples preceding xn2 (history[kHistorySamples - 1] is x[n-3]).
     /// Only the optional high-quality interpolators read or write it; the
     /// original None/Linear paths never touch it, so it stays zero there.
     std::array<std::array<s16, 2>, kHistorySamples> history = {};
 };
 
 /**
- * TriAevum host option: interpolation quality used for the per-source resampling.
+ * Sm3dl host option: interpolation quality used for the per-source resampling.
  * Original reproduces Citra/Azahar bit for bit. Cubic and Sinc only change sample values: the
  * stepping (positions, consumed samples, xn1/xn2, fposition) is the original one.
  */
@@ -43,8 +43,8 @@ enum class Quality : u8 { Original = 0, Cubic = 1, Sinc = 2 };
 std::optional<Quality> ParseQuality(std::string_view text);
 const char* QualityName(Quality quality);
 
-/// The configured quality: sdmc:/switch/oot3dre/config/audio_interpolation on the Switch, the
-/// TRIAEVUM_AUDIO_INTERPOLATION environment variable elsewhere. Read once; absent = Original.
+/// The configured quality: sdmc:/switch/sm3dl/config/audio_interpolation on the Switch, the
+/// SM3DL_AUDIO_INTERPOLATION environment variable elsewhere. Read once; absent = Original.
 Quality ActiveQuality();
 /// Replaces the configured quality (tests and benchmarks). std::nullopt restores the configuration.
 void OverrideQuality(std::optional<Quality> quality);
@@ -88,7 +88,7 @@ void None(State& state, StereoBuffer16& input, float rate, StereoFrame16& output
 void Linear(State& state, StereoBuffer16& input, float rate, StereoFrame16& output,
             std::size_t& outputi);
 
-/// TriAevum test-only reference: original StepOverSamples linear interpolation.
+/// Sm3dl test-only reference: original StepOverSamples linear interpolation.
 void LinearReference(State& state, StereoBuffer16& input, float rate, StereoFrame16& output,
                      std::size_t& outputi);
 

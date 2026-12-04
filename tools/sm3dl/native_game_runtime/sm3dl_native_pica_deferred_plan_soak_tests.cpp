@@ -4,7 +4,7 @@
 // checking that per-frame cost, heap traffic and every structure size stay
 // constant. On the console the first version's per-frame cost grew without
 // bound; this test pins the steady state.
-#include "oot3d_native_pica_deferred_plan.h"
+#include "sm3dl_native_pica_deferred_plan.h"
 
 #include <algorithm>
 #include <atomic>
@@ -44,11 +44,11 @@ void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer)
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 using Clock = std::chrono::steady_clock;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_deferred_plan_soak_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_pica_deferred_plan_soak_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -65,14 +65,14 @@ constexpr size_t kWindow = 200U;
 // time, like the frontend's copy-on-write storage), shared snapshot buffers
 // like the submission queue's caches.
 struct Frontend {
-    Oot3dPicaDrawPacket Live;
+    Sm3dlPicaDrawPacket Live;
     std::vector<std::shared_ptr<const std::vector<uint8_t>>> Vertices;
     std::vector<std::shared_ptr<const std::vector<uint8_t>>> Textures;
     uint64_t NextId = 1U;
 
     Frontend() {
         Live.Indexed = true;
-        Live.CompositionDomain = Oot3dPicaCompositionDomain::Scene;
+        Live.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
         Live.VertexShader.Program[0] = 0x88000000U;
         Live.VertexShader.ProgramWordCount = 1U;
         Live.VertexShader.SwizzleWordCount = 1U;
@@ -93,10 +93,10 @@ struct Frontend {
         Live.Registers[0x0C3U] = static_cast<uint32_t>(frame);
     }
 
-    Oot3dPicaDrawSubmission Submit(size_t draw) {
+    Sm3dlPicaDrawSubmission Submit(size_t draw) {
         Live.VertexShader.FloatUniforms[3] = {static_cast<float>(draw), 0.5F, 0.25F, 1.0F};
         Live.Registers[0x0C3U + 1U] = static_cast<uint32_t>(draw % 7U);
-        Oot3dPicaDrawSubmission submission(NextId++, Live);
+        Sm3dlPicaDrawSubmission submission(NextId++, Live);
         auto& state = submission.State;
         state.Framebuffer.ColorPhysicalAddress = draw % 9U == 8U ? 0x1F200000U : 0x1F000000U;
         state.Viewport.HalfWidth = 200.0F;
@@ -104,8 +104,8 @@ struct Frontend {
         state.VertexInput.Indexed = true;
         state.VertexInput.VertexCount = 3U;
         state.VertexInput.AttributeCount = 2U;
-        state.VertexInput.Attributes[0] = {Oot3dPicaVertexFormat::Float, 3U, false};
-        state.VertexInput.Attributes[1] = {Oot3dPicaVertexFormat::Float, 4U, true};
+        state.VertexInput.Attributes[0] = {Sm3dlPicaVertexFormat::Float, 3U, false};
+        state.VertexInput.Attributes[1] = {Sm3dlPicaVertexFormat::Float, 4U, true};
         state.VertexInput.Loaders[0].ByteStride = 12U;
         state.VertexInput.Loaders[0].ComponentCount = 1U;
         state.VertexInput.Loaders[0].Components[0] = 0U;
@@ -114,14 +114,14 @@ struct Frontend {
         submission.MinimumVertexIndex = 0U;
         submission.MaximumVertexIndex = 3U;
 
-        Oot3dPicaResourceSnapshot indices;
-        indices.Kind = Oot3dPicaResourceKind::IndexBuffer;
+        Sm3dlPicaResourceSnapshot indices;
+        indices.Kind = Sm3dlPicaResourceKind::IndexBuffer;
         indices.Bytes = {0U, 1U, 2U};
         indices.ContentVersion = 5U;
         indices.ContentVersionAvailable = true;
         submission.Resources.push_back(std::move(indices));
-        Oot3dPicaResourceSnapshot vertices;
-        vertices.Kind = Oot3dPicaResourceKind::VertexLoader;
+        Sm3dlPicaResourceSnapshot vertices;
+        vertices.Kind = Sm3dlPicaResourceKind::VertexLoader;
         vertices.SharedBytes = Vertices[draw % Vertices.size()];
         vertices.ContentVersion = 100U + draw % Vertices.size();
         vertices.ContentVersionAvailable = true;
@@ -131,8 +131,8 @@ struct Frontend {
             state.Textures[0].Width = 32U;
             state.Textures[0].Height = 32U;
             state.Textures[0].PhysicalAddress = 0x18000000U + static_cast<uint32_t>(draw % 8U) * 0x1000U;
-            Oot3dPicaResourceSnapshot texture;
-            texture.Kind = Oot3dPicaResourceKind::Texture;
+            Sm3dlPicaResourceSnapshot texture;
+            texture.Kind = Sm3dlPicaResourceKind::Texture;
             texture.SharedBytes = Textures[draw % Textures.size()];
             texture.ContentHash = 0x1234U + draw % Textures.size();
             texture.ContentHashAvailable = true;
@@ -157,7 +157,7 @@ class RenderThread {
         mWake.notify_all();
         mThread.join();
     }
-    void Submit(Oot3dPicaVisualFrame frame) {
+    void Submit(Sm3dlPicaVisualFrame frame) {
         std::unique_lock lock(mMutex);
         mIdle.wait(lock, [&] { return mQueue.empty(); });
         mQueue.push_back(std::move(frame));
@@ -182,7 +182,7 @@ class RenderThread {
             lock.unlock();
             const auto started = Clock::now();
             std::string error;
-            if (!ResolveOot3dPicaDeferredVisualFrame(frame, &error)) mError = error;
+            if (!ResolveSm3dlPicaDeferredVisualFrame(frame, &error)) mError = error;
             for (const auto& draw : frame.Draws) {
                 if (draw.Deferred != nullptr || draw.VertexBindings.empty())
                     mError = "render thread received an unresolved plan";
@@ -200,12 +200,12 @@ class RenderThread {
     std::mutex mMutex;
     std::condition_variable mWake;
     std::condition_variable mIdle;
-    std::deque<Oot3dPicaVisualFrame> mQueue;
+    std::deque<Sm3dlPicaVisualFrame> mQueue;
     bool mBusy = false;
     bool mStop = false;
     std::string mError;
-    std::optional<Oot3dPicaVisualFrame> mLatest;
-    std::optional<Oot3dPicaVisualFrame> mPrevious;
+    std::optional<Sm3dlPicaVisualFrame> mLatest;
+    std::optional<Sm3dlPicaVisualFrame> mPrevious;
     std::atomic<uint64_t> mNanoseconds{0};
     std::thread mThread;
 };
@@ -219,7 +219,7 @@ struct FrameSample {
 
 struct RunResult {
     std::vector<FrameSample> Frames;
-    Oot3dPicaDeferredPlanStats Stats;
+    Sm3dlPicaDeferredPlanStats Stats;
     double RenderResolveMicroseconds = 0.0;
 };
 
@@ -229,17 +229,17 @@ double Median(std::vector<double> values) {
 }
 
 RunResult Run(bool deferred, bool worker) {
-    Oot3dPicaVulkanShaderSourceCache cache;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
     builder.Configure(deferred, worker);
     Frontend frontend;
-    Oot3dPicaVisualFrameAccumulator accumulator;
-    // TRIAEVUM_SOAK_MOVE_FREE=0: frames closed plan by plan (config/offload_plan off).
-    if (const char* moveFree = std::getenv("TRIAEVUM_SOAK_MOVE_FREE"))
+    Sm3dlPicaVisualFrameAccumulator accumulator;
+    // SM3DL_SOAK_MOVE_FREE=0: frames closed plan by plan (config/offload_plan off).
+    if (const char* moveFree = std::getenv("SM3DL_SOAK_MOVE_FREE"))
         accumulator.SetMoveFreeFinish(std::string_view(moveFree) != "0");
-    std::vector<Oot3dPicaDrawSubmission> queue;    // the submission queue's vector
-    std::vector<Oot3dPicaDrawSubmission> drained;  // the session's drainedDraws
-    std::vector<std::weak_ptr<Oot3dPicaDeferredPlanBatch>> batches;
+    std::vector<Sm3dlPicaDrawSubmission> queue;    // the submission queue's vector
+    std::vector<Sm3dlPicaDrawSubmission> drained;  // the session's drainedDraws
+    std::vector<std::weak_ptr<Sm3dlPicaDeferredPlanBatch>> batches;
     RunResult result;
     std::string error;
     {
@@ -279,7 +279,7 @@ RunResult Run(bool deferred, bool worker) {
                 builder.Publish(std::move(batch));
             } else {
                 for (auto& submission : drained) {
-                    Oot3dPicaVulkanDrawPlan plan;
+                    Sm3dlPicaVulkanDrawPlan plan;
                     Require(builder.Build(submission, plan, &error), error);
                     accumulator.Append(std::move(plan));
                 }
@@ -293,13 +293,13 @@ RunResult Run(bool deferred, bool worker) {
                     : accumulator.PendingDraws()[accumulator.PendingDraws().size() / 2U].SubmissionId;
                 Require(accumulator.ResolveDeferredDraws(
                             through,
-                            [&](Oot3dPicaVulkanDrawPlan& plan) {
-                                return ResolveOot3dPicaDeferredDrawPlan(plan, &error);
+                            [&](Sm3dlPicaVulkanDrawPlan& plan) {
+                                return ResolveSm3dlPicaDeferredDrawPlan(plan, &error);
                             }),
                         error);
             }
             // PresentVisualFrame: close the frame, hand it to the renderer.
-            Oot3dPicaDisplayTransferSubmission top;
+            Sm3dlPicaDisplayTransferSubmission top;
             top.CompletionId = completion++;
             top.AfterDrawSubmissionId = frontend.NextId - 1U;
             top.InputPhysicalAddress = 0x1F000000U;
@@ -400,6 +400,6 @@ int main() {
                         kFrames * kDrawsPerFrame,
                 "every deferred draw is built exactly once");
     }
-    std::cout << "oot3d_native_pica_deferred_plan_soak_tests: ok\n";
+    std::cout << "sm3dl_native_pica_deferred_plan_soak_tests: ok\n";
     return 0;
 }

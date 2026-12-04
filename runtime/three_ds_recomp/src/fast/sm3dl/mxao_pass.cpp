@@ -1,36 +1,36 @@
-// TriAevum's side of the iMMERSE MXAO provider: loads the separately licensed
-// module (triaevum/immerse_module.h) and serves it the renderer's NRI device,
+// Sm3dl's side of the iMMERSE MXAO provider: loads the separately licensed
+// module (sm3dl/immerse_module.h) and serves it the renderer's NRI device,
 // textures, programs and barriers. MXAO itself, its parameter mapping and its
 // programs are in the module (fast/immerse, under its own licence); without
 // the module's library MXAO is unavailable.
-#include "fast/oot3d/mxao_pass.h"
+#include "fast/sm3dl/mxao_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/ambient_occlusion_composite.h"
-#include "fast/oot3d/immerse_module_loader.h"
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/temporal_history_manager.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/ambient_occlusion_composite.h"
+#include "fast/sm3dl/immerse_module_loader.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/temporal_history_manager.h"
 #include "fast/renderer/pass_shader_artifact.h"
 #include "fast/renderer3ds/pica_geometry_guide.h"
-#ifdef ENABLE_OOT3D_NRI
-#include "fast/oot3d/nri_interop_internal.h"
+#ifdef ENABLE_SM3DL_NRI
+#include "fast/sm3dl/nri_interop_internal.h"
 #endif
 #include <algorithm>
 #include <map>
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 // The pass's state, which the module's host table reaches as its context.
 struct MxaoHostState {
     VkPhysicalDevice Physical = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-    const TriaevumImmerseModule* Module = nullptr;
-    TriaevumImmerseMxao* Instance = nullptr;
-    TriaevumImmerseHost Host{};
+    const Sm3dlImmerseModule* Module = nullptr;
+    Sm3dlImmerseMxao* Instance = nullptr;
+    Sm3dlImmerseHost Host{};
     std::string GeometryGlsl;
     std::string DebugGlsl;
     // The module's SPIR-V packs, read once (the module stays loaded).
@@ -50,15 +50,15 @@ struct MxaoHostState {
 
 struct MxaoPass::Impl : MxaoHostState {};
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 namespace {
 MxaoHostState& Self(void* context) {
     return *static_cast<MxaoHostState*>(context);
 }
 
-TriaevumImmerseHost MakeHost(MxaoHostState& impl) {
-    TriaevumImmerseHost host{};
-    host.AbiVersion = TRIAEVUM_IMMERSE_ABI_VERSION;
+Sm3dlImmerseHost MakeHost(MxaoHostState& impl) {
+    Sm3dlImmerseHost host{};
+    host.AbiVersion = SM3DL_IMMERSE_ABI_VERSION;
     host.Context = static_cast<MxaoHostState*>(&impl);
     host.NriCore = NriInteropAccess::Core(*impl.Interop);
     host.NriDevice = NriInteropAccess::Device(*impl.Interop);
@@ -118,14 +118,14 @@ TriaevumImmerseHost MakeHost(MxaoHostState& impl) {
     };
     host.Transition = [](void* context, uint32_t frameSlot, VkImage image, uint32_t state) -> int {
         auto& impl = Self(context);
-        const bool output = state == TRIAEVUM_IMMERSE_OUTPUT_DISPATCH || state == TRIAEVUM_IMMERSE_OUTPUT_COMPLETION;
+        const bool output = state == SM3DL_IMMERSE_OUTPUT_DISPATCH || state == SM3DL_IMMERSE_OUTPUT_COMPLETION;
         if (output && (impl.OutputStates == nullptr || impl.OutputBarrier == nullptr))
             return 0;
         auto& states = output ? *impl.OutputStates : impl.PrivateStates;
-        const ResourceAccess access = state == TRIAEVUM_IMMERSE_OUTPUT_DISPATCH ? impl.OutputBarrier->DispatchAccess
-                                      : state == TRIAEVUM_IMMERSE_OUTPUT_COMPLETION
+        const ResourceAccess access = state == SM3DL_IMMERSE_OUTPUT_DISPATCH ? impl.OutputBarrier->DispatchAccess
+                                      : state == SM3DL_IMMERSE_OUTPUT_COMPLETION
                                           ? impl.OutputBarrier->CompletionAccess
-                                      : state == TRIAEVUM_IMMERSE_PRIVATE_COMPUTE_WRITE ? ResourceAccess::ComputeWrite
+                                      : state == SM3DL_IMMERSE_PRIVATE_COMPUTE_WRITE ? ResourceAccess::ComputeWrite
                                                                                        : ResourceAccess::ShaderRead;
         const auto change = states.PlanTransition(reinterpret_cast<uintptr_t>(image), { access, 0 });
         if (!NriInteropAccess::CmdTextureBarrier(*impl.Interop, frameSlot, image, change))
@@ -141,8 +141,8 @@ TriaevumImmerseHost MakeHost(MxaoHostState& impl) {
     return host;
 }
 
-TriaevumMxaoSettings ModuleSettings(const EffectsSettings& settings) {
-    TriaevumMxaoSettings result{};
+Sm3dlMxaoSettings ModuleSettings(const EffectsSettings& settings) {
+    Sm3dlMxaoSettings result{};
     result.Method = uint32_t(settings.MxaoMethod);
     result.Quality = settings.MxaoQuality;
     result.ShadingRate = settings.MxaoShadingRate;
@@ -160,10 +160,10 @@ TriaevumMxaoSettings ModuleSettings(const EffectsSettings& settings) {
     result.FadeDistance = settings.MxaoFadeDistance;
     return result;
 }
-static_assert(uint32_t(MxaoDebugView::UnfilteredOcclusion) == TRIAEVUM_MXAO_DEBUG_UNFILTERED &&
-              uint32_t(MxaoDebugView::Normals) == TRIAEVUM_MXAO_DEBUG_NORMALS &&
-              uint32_t(MxaoDebugView::HistoryLength) == TRIAEVUM_MXAO_DEBUG_HISTORY_LENGTH &&
-              uint32_t(MxaoDebugView::FaceDisagreement) + 1U == TRIAEVUM_MXAO_DEBUG_COUNT);
+static_assert(uint32_t(MxaoDebugView::UnfilteredOcclusion) == SM3DL_MXAO_DEBUG_UNFILTERED &&
+              uint32_t(MxaoDebugView::Normals) == SM3DL_MXAO_DEBUG_NORMALS &&
+              uint32_t(MxaoDebugView::HistoryLength) == SM3DL_MXAO_DEBUG_HISTORY_LENGTH &&
+              uint32_t(MxaoDebugView::FaceDisagreement) + 1U == SM3DL_MXAO_DEBUG_COUNT);
 static_assert(uint32_t(MxaoNormalSource::Depth) == 0U && uint32_t(MxaoNormalSource::Geometry) == 2U);
 } // namespace
 #endif
@@ -176,7 +176,7 @@ MxaoPass::~MxaoPass() {
 
 bool MxaoPass::Initialize(VkPhysicalDevice physical, VkDevice, NriInteropContext& interop) {
     Shutdown();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     mImpl->Physical = physical;
     mImpl->Interop = &interop;
     if (!interop.Available()) {
@@ -216,7 +216,7 @@ bool MxaoPass::Configure(const NriEffectGraphTransientImageBinding& output, VkIm
         output.Texture.SampledView == VK_NULL_HANDLE || output.Texture.StorageView == VK_NULL_HANDLE ||
         depth == VK_NULL_HANDLE || normal == VK_NULL_HANDLE || geometry == VK_NULL_HANDLE)
         return false;
-    TriaevumMxaoTargets targets{};
+    Sm3dlMxaoTargets targets{};
     targets.Output = output.Texture.Image;
     targets.OutputIdentity = reinterpret_cast<uintptr_t>(output.StateTracker);
     targets.Width = output.Width;
@@ -250,13 +250,13 @@ bool MxaoPass::Execute(uint32_t frameSlot, uint64_t frameId, const PerspectiveVi
                        PicaSurfaceCoordinates coordinates, const MxaoTemporalFrame* temporal) {
     mImpl->LastBarriers = {};
     mImpl->LastHistoryValid = false;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const auto* output = barriers.Find(EffectResource::AmbientOcclusion);
     if (!Available() || !barriers.Valid() || !output || !output->Managed() || !mImpl->OutputStates ||
         output->DispatchAccess != ResourceAccess::ComputeWrite ||
         output->CompletionAccess != ResourceAccess::ShaderRead || !output->DownstreamRead)
         return false;
-    TriaevumMxaoFrame frame{};
+    Sm3dlMxaoFrame frame{};
     frame.FrameSlot = frameSlot;
     frame.FrameId = frameId;
     std::copy(view.Projection.begin(), view.Projection.end(), frame.Projection);
@@ -331,5 +331,5 @@ const std::string& MxaoPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

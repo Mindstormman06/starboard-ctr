@@ -1,10 +1,10 @@
-#include "fast/oot3d/grass_wind.h"
+#include "fast/sm3dl/grass_wind.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 std::array<float, 2> EvaluateGrassWind(
     const InteractiveGrassSettings& settings,
@@ -52,4 +52,4 @@ std::array<float, 2> EvaluateGrassWind(
     return {bendX, bendZ};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,5 +1,5 @@
-#include "triaevum_title_whole_aot_abi.h"
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_title_whole_aot_abi.h"
+#include "sm3dl_native_a32_memory.h"
 #if defined(_WIN32)
 #include <windows.h>
 #else
@@ -10,11 +10,11 @@
 #include <algorithm>
 #include <array>
 
-using namespace Oot3dNativeGame;
-namespace a32 = oot3d::recomp::a32;
+using namespace Sm3dlNativeGame;
+namespace a32 = sm3dl::recomp::a32;
 
 struct CallbackState {
-    const Oot3dWholeAotProgramV2* Program;
+    const Sm3dlWholeAotProgramV2* Program;
     unsigned Calls = 0;
     bool Active = false;
     bool Exit = false;
@@ -37,17 +37,17 @@ int wmain(int argc, wchar_t** argv) {
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!module) return 3;
     const auto symbol = reinterpret_cast<void*>(
-        GetProcAddress(module, "triaevum_title_whole_aot_query"));
+        GetProcAddress(module, "sm3dl_title_whole_aot_query"));
 #else
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const auto module = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!module) return 3;
-    const auto symbol = dlsym(module, "triaevum_title_whole_aot_query");
+    const auto symbol = dlsym(module, "sm3dl_title_whole_aot_query");
 #endif
-    const auto query = reinterpret_cast<const Oot3dWholeAotProgramV2* (*)(uint32_t) noexcept>(symbol);
+    const auto query = reinterpret_cast<const Sm3dlWholeAotProgramV2* (*)(uint32_t) noexcept>(symbol);
     if (!query || query(1) != nullptr) return 4;
-    const auto program = query(kOot3dWholeAotPluginAbiV2);
+    const auto program = query(kSm3dlWholeAotPluginAbiV2);
     if (!program || program->StructSize != sizeof(*program) || program->EntryPointCount != 1 ||
         program->EntryPoints[0] != 0x1000 || !program->Execute || !program->ExecutionActive ||
         !program->ObservableExit || program->ExecutionActive()) return 5;
@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
     guest.r[1] = 0x2000;
     guest.r[14] = 0x4000;
     a32::ExecutionResult result;
-    Oot3dWholeAotStats stats;
+    Sm3dlWholeAotStats stats;
     uint32_t consumed = 0;
     const uint32_t block = 0x1000;
     CallbackState callbacks{program};

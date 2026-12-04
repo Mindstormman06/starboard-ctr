@@ -28,7 +28,7 @@ Omit `THREE_DS_RECOMP_DLSS_RUNTIME` to use the runtime supplied by the pinned of
 Run the automated NRI/Vulkan gate after building:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/Test-Oot3dDlssUpscaler.ps1 -SkipBuild -BuildDirectory <build-directory> -Frames 120 -MaxSeconds 60
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/Test-Sm3dlDlssUpscaler.ps1 -SkipBuild -BuildDirectory <build-directory> -Frames 120 -MaxSeconds 60
 ```
 
 The gate verifies the deployed DLL identity, Vulkan/NGX capability discovery, scene-resolved DLSS dispatches, motion-vector and history inputs, NRI output ownership, barriers, and validation-layer errors.

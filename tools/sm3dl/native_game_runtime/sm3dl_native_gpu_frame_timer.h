@@ -38,7 +38,7 @@
 #include <glad/glad.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // GPU ticks of one frame: from its begin (or the previous frame's end, when
 // it was queued behind it) to its end, minus the idle gap around the window
@@ -340,4 +340,4 @@ private:
   uint64_t mLost = 0U;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

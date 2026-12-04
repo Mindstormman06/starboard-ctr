@@ -1,7 +1,7 @@
-#include "oot3d_native_frame_rate.h"
-#include "oot3d_native_launch_frame_rate.h"
-#include "oot3d_native_presentation_pacer.h"
-#include "fast/oot3d/presentation_pacing_policy.h"
+#include "sm3dl_native_frame_rate.h"
+#include "sm3dl_native_launch_frame_rate.h"
+#include "sm3dl_native_presentation_pacer.h"
+#include "fast/sm3dl/presentation_pacing_policy.h"
 
 #include "a32_runtime.h"
 
@@ -14,17 +14,17 @@
 
 namespace {
 
-class TestMemoryBus final : public oot3d::recomp::a32::MemoryBus {
+class TestMemoryBus final : public sm3dl::recomp::a32::MemoryBus {
   public:
     bool Read32(uint32_t address, uint32_t* value) override {
         if (value == nullptr) {
             return false;
         }
-        if (address == Oot3dNativeGame::kOot3dVsyncCounterAddress) {
+        if (address == Sm3dlNativeGame::kSm3dlVsyncCounterAddress) {
             *value = VsyncCounter;
             return true;
         }
-        if (address == Oot3dNativeGame::kOot3dTimeStatePointerAddress) {
+        if (address == Sm3dlNativeGame::kSm3dlTimeStatePointerAddress) {
             *value = TimeStateAddress;
             return true;
         }
@@ -39,11 +39,11 @@ class TestMemoryBus final : public oot3d::recomp::a32::MemoryBus {
     }
 
     bool Write32(uint32_t address, uint32_t value) override {
-        if (address == Oot3dNativeGame::kOot3dVsyncCounterAddress) {
+        if (address == Sm3dlNativeGame::kSm3dlVsyncCounterAddress) {
             VsyncCounter = value;
             return true;
         }
-        if (address == Oot3dNativeGame::kOot3dTimeStatePointerAddress) {
+        if (address == Sm3dlNativeGame::kSm3dlTimeStatePointerAddress) {
             TimeStateAddress = value;
             return true;
         }
@@ -72,31 +72,31 @@ void ExpectNear(double actual, double expected, const char* role) {
 
 void RunNativeFrameRateTests() {
     using namespace std::chrono_literals;
-    using Oot3dNativeGame::NativePacerDeadlineAction;
-    if (Oot3dNativeGame::ResolveNativePacerDeadlineAction(
+    using Sm3dlNativeGame::NativePacerDeadlineAction;
+    if (Sm3dlNativeGame::ResolveNativePacerDeadlineAction(
             -1ns, 16666667ns) != NativePacerDeadlineAction::Wait ||
-        Oot3dNativeGame::ResolveNativePacerDeadlineAction(
+        Sm3dlNativeGame::ResolveNativePacerDeadlineAction(
             8ms, 16666667ns) != NativePacerDeadlineAction::CarryDebt ||
-        Oot3dNativeGame::ResolveNativePacerDeadlineAction(
+        Sm3dlNativeGame::ResolveNativePacerDeadlineAction(
             34ms, 16666667ns) != NativePacerDeadlineAction::Resync ||
-        Oot3dNativeGame::ResolveNativePacerDeadlineAction(
+        Sm3dlNativeGame::ResolveNativePacerDeadlineAction(
             200ms, 16666667ns, 15U) !=
             NativePacerDeadlineAction::CarryDebt ||
-        Oot3dNativeGame::ResolveNativePacerDeadlineAction(
+        Sm3dlNativeGame::ResolveNativePacerDeadlineAction(
             300ms, 16666667ns, 15U) !=
             NativePacerDeadlineAction::Resync) {
         throw std::runtime_error(
             "presentation pacer bounded-debt policy mismatch");
     }
 
-    const Oot3dNativeGame::NativeFrameRateContract defaultContract;
+    const Sm3dlNativeGame::NativeFrameRateContract defaultContract;
     if (defaultContract.Mode !=
-            Oot3dNativeGame::GameplayTimingMode::Native30Interpolated ||
+            Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated ||
         defaultContract.SimulationRateHz !=
-            Oot3dNativeGame::kOot3dOriginalSimulationRateHz ||
+            Sm3dlNativeGame::kSm3dlOriginalSimulationRateHz ||
         defaultContract.PresentationRateHz != 60U ||
         defaultContract.A32UpdateRate !=
-            Oot3dNativeGame::kOot3dOriginalUpdateRate ||
+            Sm3dlNativeGame::kSm3dlOriginalUpdateRate ||
         !defaultContract.VisualInterpolationAllowed) {
         throw std::runtime_error(
             "default frame-rate contract must preserve native gameplay timing");
@@ -108,15 +108,15 @@ void RunNativeFrameRateTests() {
     ExpectNear(defaultContract.LogicalFrameDelta, 1.0,
                "default logical-frame delta mismatch");
 
-    Oot3dNativeGame::GameplayTimingMode parsedMode{};
-    if (!Oot3dNativeGame::ParseGameplayTimingMode(
+    Sm3dlNativeGame::GameplayTimingMode parsedMode{};
+    if (!Sm3dlNativeGame::ParseGameplayTimingMode(
             "native30_interpolated", &parsedMode) ||
         parsedMode !=
-            Oot3dNativeGame::GameplayTimingMode::Native30Interpolated ||
-        !Oot3dNativeGame::ParseGameplayTimingMode("enhanced60",
+            Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated ||
+        !Sm3dlNativeGame::ParseGameplayTimingMode("enhanced60",
                                                   &parsedMode) ||
-        parsedMode != Oot3dNativeGame::GameplayTimingMode::Enhanced60 ||
-        Oot3dNativeGame::ParseGameplayTimingMode("arbitrary120",
+        parsedMode != Sm3dlNativeGame::GameplayTimingMode::Enhanced60 ||
+        Sm3dlNativeGame::ParseGameplayTimingMode("arbitrary120",
                                                  &parsedMode)) {
         throw std::runtime_error("gameplay timing mode parsing mismatch");
     }
@@ -124,9 +124,9 @@ void RunNativeFrameRateTests() {
     {
         // The Switch launch (config/fps60) must pace at its presentation
         // rate and interpolate; the plain launch keeps 30 Hz.
-        using Fast::Oot3d::FrameRateMode;
-        using Oot3dNativeGame::GameplayTimingMode;
-        using Oot3dNativeGame::ResolveLaunchFrameRateMode;
+        using Fast::Sm3dl::FrameRateMode;
+        using Sm3dlNativeGame::GameplayTimingMode;
+        using Sm3dlNativeGame::ResolveLaunchFrameRateMode;
         const auto fps60 = ResolveLaunchFrameRateMode(
             GameplayTimingMode::Native30Interpolated, 60U);
         const auto fps30 = ResolveLaunchFrameRateMode(
@@ -149,21 +149,21 @@ void RunNativeFrameRateTests() {
                 FrameRateMode::Interpolated2x) {
             throw std::runtime_error("launch frame-rate mapping mismatch");
         }
-        const auto pacing60 = Fast::Oot3d::ResolvePresentationPacingPolicy(*fps60);
-        const auto pacing30 = Fast::Oot3d::ResolvePresentationPacingPolicy(*fps30);
+        const auto pacing60 = Fast::Sm3dl::ResolvePresentationPacingPolicy(*fps60);
+        const auto pacing30 = Fast::Sm3dl::ResolvePresentationPacingPolicy(*fps30);
         if (!pacing60.Enabled || pacing60.TargetRateHz != 60U ||
             pacing60.Composition.Interpolation !=
-                Fast::Oot3d::NativeVisualInterpolationMode::Fixed2x ||
+                Fast::Sm3dl::NativeVisualInterpolationMode::Fixed2x ||
             pacing30.TargetRateHz != 30U ||
             pacing30.Composition.Interpolation !=
-                Fast::Oot3d::NativeVisualInterpolationMode::Disabled) {
+                Fast::Sm3dl::NativeVisualInterpolationMode::Disabled) {
             throw std::runtime_error("launch pacing policy mismatch");
         }
         // 60 Hz presentation runs one 60 Hz guest refresh per frame (the
         // game steps every second one) and alternates new and interpolated
         // samples.
-        Oot3dNativeGame::NativePresentationScheduler scheduler(
-            Oot3dNativeGame::kOot3dOriginalSimulationRateHz);
+        Sm3dlNativeGame::NativePresentationScheduler scheduler(
+            Sm3dlNativeGame::kSm3dlOriginalSimulationRateHz);
         (void)scheduler.Advance(0.0);
         uint32_t refreshes = 0U;
         for (int frame = 0; frame < 60; ++frame) {
@@ -178,7 +178,7 @@ void RunNativeFrameRateTests() {
             throw std::runtime_error(
                 "60 Hz presentation must keep 60 guest refreshes a second");
         }
-        Oot3dNativeGame::NativeVisualSampleCadence cadence(
+        Sm3dlNativeGame::NativeVisualSampleCadence cadence(
             pacing60.Composition.FixedSampleMultiplier);
         if (cadence.Resolve(true, 0.0F) != 0.0F ||
             cadence.Resolve(false, 0.0F) != 0.5F) {
@@ -188,49 +188,49 @@ void RunNativeFrameRateTests() {
     }
 
     const auto native30 =
-        Oot3dNativeGame::ResolveNativeFrameRateContract(
-            Oot3dNativeGame::GameplayTimingMode::Native30Interpolated, 60);
+        Sm3dlNativeGame::ResolveNativeFrameRateContract(
+            Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated, 60);
     if (!native30.A32UpdateRateExact || native30.A32UpdateRate != 2 ||
         !native30.VisualInterpolationAllowed ||
-        !Oot3dNativeGame::ShouldUseNativeVisualInterpolation(native30, true) ||
-        Oot3dNativeGame::ShouldUseNativeVisualInterpolation(native30, false)) {
+        !Sm3dlNativeGame::ShouldUseNativeVisualInterpolation(native30, true) ||
+        Sm3dlNativeGame::ShouldUseNativeVisualInterpolation(native30, false)) {
         throw std::runtime_error("native 30 Hz frame-rate contract mismatch");
     }
     ExpectNear(native30.StepSeconds, 1.0 / 30.0, "native 30 Hz step mismatch");
     ExpectNear(native30.NativeStepScale, 1.0, "native 30 Hz scale mismatch");
 
     const auto native30Direct =
-        Oot3dNativeGame::ResolveNativeFrameRateContract(
-            Oot3dNativeGame::GameplayTimingMode::Native30NoInterpolation,
+        Sm3dlNativeGame::ResolveNativeFrameRateContract(
+            Sm3dlNativeGame::GameplayTimingMode::Native30NoInterpolation,
             120);
     if (native30Direct.VisualInterpolationAllowed ||
-        Oot3dNativeGame::ShouldUseNativeVisualInterpolation(native30Direct,
+        Sm3dlNativeGame::ShouldUseNativeVisualInterpolation(native30Direct,
                                                             true)) {
         throw std::runtime_error(
             "native 30 Hz diagnostic mode enabled visual interpolation");
     }
 
     ExpectNear(
-        Oot3dNativeGame::ResolveDelayedVisualSampleAlpha(true, 1.0F), 0.0,
+        Sm3dlNativeGame::ResolveDelayedVisualSampleAlpha(true, 1.0F), 0.0,
         "new visual frame must begin at the previous logical sample");
     ExpectNear(
-        Oot3dNativeGame::ResolveDelayedVisualSampleAlpha(false, 0.5F), 0.5,
+        Sm3dlNativeGame::ResolveDelayedVisualSampleAlpha(false, 0.5F), 0.5,
         "repeated visual frame did not advance the delayed transition");
     ExpectNear(
-        Oot3dNativeGame::ResolveDelayedVisualSampleAlpha(false, -1.0F), 0.0,
+        Sm3dlNativeGame::ResolveDelayedVisualSampleAlpha(false, -1.0F), 0.0,
         "delayed visual interpolation did not clamp its lower bound");
     ExpectNear(
-        Oot3dNativeGame::ResolveDelayedVisualSampleAlpha(false, 2.0F), 1.0,
+        Sm3dlNativeGame::ResolveDelayedVisualSampleAlpha(false, 2.0F), 1.0,
         "delayed visual interpolation did not clamp its upper bound");
 
-    Oot3dNativeGame::NativeVisualSampleCadence x2Cadence(2U);
+    Sm3dlNativeGame::NativeVisualSampleCadence x2Cadence(2U);
     ExpectNear(x2Cadence.Resolve(true, 0.91F), 0.0,
                "x2 cadence did not start from the previous source frame");
     ExpectNear(x2Cadence.Resolve(false, 0.13F), 0.5,
                "x2 cadence depended on wall-clock jitter");
     ExpectNear(x2Cadence.Resolve(false, 0.97F), 0.5,
                "x2 cadence advanced past its fixed sample lattice");
-    Oot3dNativeGame::NativeVisualSampleCadence x3Cadence(3U);
+    Sm3dlNativeGame::NativeVisualSampleCadence x3Cadence(3U);
     constexpr std::array<float, 3> kExpectedX3Cadence{
         0.0F, 1.0F / 3.0F, 2.0F / 3.0F};
     ExpectNear(x3Cadence.Resolve(true, 0.44F), kExpectedX3Cadence[0],
@@ -248,8 +248,8 @@ void RunNativeFrameRateTests() {
                "fixed cadence mode change retained the old multiplier");
 
     const auto native60 =
-        Oot3dNativeGame::ResolveNativeFrameRateContract(
-            Oot3dNativeGame::GameplayTimingMode::Enhanced60, 60);
+        Sm3dlNativeGame::ResolveNativeFrameRateContract(
+            Sm3dlNativeGame::GameplayTimingMode::Enhanced60, 60);
     if (!native60.A32UpdateRateExact || native60.A32UpdateRate != 1 ||
         native60.VisualInterpolationAllowed) {
         throw std::runtime_error("native 60 Hz frame-rate contract mismatch");
@@ -258,18 +258,18 @@ void RunNativeFrameRateTests() {
     ExpectNear(native60.NativeStepScale, 0.5, "native 60 Hz scale mismatch");
     ExpectNear(native60.LogicalFrameDelta, 0.5,
                "native 60 Hz logical-frame delta mismatch");
-    if (Oot3dNativeGame::ShouldUseNativeVisualInterpolation(native60, false) ||
-        Oot3dNativeGame::ShouldUseNativeVisualInterpolation(native60, true)) {
+    if (Sm3dlNativeGame::ShouldUseNativeVisualInterpolation(native60, false) ||
+        Sm3dlNativeGame::ShouldUseNativeVisualInterpolation(native60, true)) {
         throw std::runtime_error(
             "enhanced 60 Hz mode allowed renderer-driven interpolation");
     }
 
     const auto earlyDeadline =
-        Oot3dNativeGame::ResolveNativeGuestClockDeadline(100U, 140U);
+        Sm3dlNativeGame::ResolveNativeGuestClockDeadline(100U, 140U);
     const auto exactDeadline =
-        Oot3dNativeGame::ResolveNativeGuestClockDeadline(140U, 140U);
+        Sm3dlNativeGame::ResolveNativeGuestClockDeadline(140U, 140U);
     const auto lateDeadline =
-        Oot3dNativeGame::ResolveNativeGuestClockDeadline(165U, 140U);
+        Sm3dlNativeGame::ResolveNativeGuestClockDeadline(165U, 140U);
     if (earlyDeadline.AdvanceTicks != 40U ||
         earlyDeadline.OvershootTicks != 0U ||
         exactDeadline.AdvanceTicks != 0U ||
@@ -281,14 +281,14 @@ void RunNativeFrameRateTests() {
     }
 
     try {
-        (void)Oot3dNativeGame::ResolveNativeFrameRateContract(120, 120);
+        (void)Sm3dlNativeGame::ResolveNativeFrameRateContract(120, 120);
         throw std::runtime_error("unsupported arbitrary timing rate accepted");
     } catch (const std::invalid_argument&) {
     }
 
     const auto unlimited60 =
-        Oot3dNativeGame::ResolveNativeFrameRateContract(
-            Oot3dNativeGame::GameplayTimingMode::Enhanced60, 0);
+        Sm3dlNativeGame::ResolveNativeFrameRateContract(
+            Sm3dlNativeGame::GameplayTimingMode::Enhanced60, 0);
     if (!unlimited60.PresentationRateUnlimited ||
         unlimited60.VisualInterpolationAllowed ||
         unlimited60.PresentationRateHz != 0U) {
@@ -296,14 +296,14 @@ void RunNativeFrameRateTests() {
             "unlimited presentation frame-rate contract mismatch");
     }
     const auto unlimited30 =
-        Oot3dNativeGame::ResolveNativeFrameRateContract(
-            Oot3dNativeGame::GameplayTimingMode::Native30Interpolated, 0);
+        Sm3dlNativeGame::ResolveNativeFrameRateContract(
+            Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated, 0);
     if (!unlimited30.VisualInterpolationAllowed) {
         throw std::runtime_error(
             "native 30 Hz unlimited presentation lost interpolation");
     }
 
-    Oot3dNativeGame::NativePresentationScheduler presentationScheduler;
+    Sm3dlNativeGame::NativePresentationScheduler presentationScheduler;
     auto presentationStep = presentationScheduler.Advance(0.0);
     if (presentationStep.GuestRefreshesDue != 1U ||
         presentationStep.DroppedGuestRefreshes != 0U ||
@@ -347,9 +347,9 @@ void RunNativeFrameRateTests() {
             "presentation scheduler diagnostics mismatch");
     }
 
-    Oot3dNativeGame::NativePresentationScheduler debtPreservingScheduler(
+    Sm3dlNativeGame::NativePresentationScheduler debtPreservingScheduler(
         60U,
-        Oot3dNativeGame::NativeSimulationCatchUpPolicy::
+        Sm3dlNativeGame::NativeSimulationCatchUpPolicy::
             PreserveBoundedDebt);
     (void)debtPreservingScheduler.Advance(0.0);
     presentationStep = debtPreservingScheduler.Advance(0.05);
@@ -369,10 +369,10 @@ void RunNativeFrameRateTests() {
     presentationStep = debtPreservingScheduler.Advance(1.0);
     if (presentationStep.GuestRefreshesDue != 2U ||
         presentationStep.DeferredGuestRefreshes !=
-            Oot3dNativeGame::kMaximumDeferredGuestRefreshes ||
+            Sm3dlNativeGame::kMaximumDeferredGuestRefreshes ||
         presentationStep.DroppedGuestRefreshes !=
-            60U - Oot3dNativeGame::kMaximumGuestRefreshesPerPresentation -
-                Oot3dNativeGame::kMaximumDeferredGuestRefreshes) {
+            60U - Sm3dlNativeGame::kMaximumGuestRefreshesPerPresentation -
+                Sm3dlNativeGame::kMaximumDeferredGuestRefreshes) {
         throw std::runtime_error(
             "enhanced scheduler protective debt bound mismatch");
     }
@@ -383,7 +383,7 @@ void RunNativeFrameRateTests() {
     } catch (const std::invalid_argument&) {
     }
 
-    Oot3dNativeGame::NativePresentationScheduler capped30Presentation;
+    Sm3dlNativeGame::NativePresentationScheduler capped30Presentation;
     (void)capped30Presentation.Advance(0.0);
     presentationStep = capped30Presentation.Advance(1.0 / 30.0);
     if (presentationStep.GuestRefreshesDue != 2U ||
@@ -392,7 +392,7 @@ void RunNativeFrameRateTests() {
             "30 Hz presentation did not preserve both CTR refreshes");
     }
 
-    Oot3dNativeGame::NativePresentationScheduler native30Presentation(30U);
+    Sm3dlNativeGame::NativePresentationScheduler native30Presentation(30U);
     presentationStep = native30Presentation.Advance(0.0);
     ExpectNear(presentationStep.InterpolationAlpha, 1.0,
                "30 Hz visual scheduler prime mismatch");
@@ -404,7 +404,7 @@ void RunNativeFrameRateTests() {
                    "30-to-120 Hz visual interpolation phase mismatch");
     }
 
-    Oot3dNativeGame::NativePresentationScheduler native90Presentation(30U);
+    Sm3dlNativeGame::NativePresentationScheduler native90Presentation(30U);
     (void)native90Presentation.Advance(0.0);
     constexpr std::array<double, 3> kExpected90HzAlphas{
         1.0 / 3.0, 2.0 / 3.0, 1.0};
@@ -418,7 +418,7 @@ void RunNativeFrameRateTests() {
                "30 Hz visual interpolation phase moved backwards");
     const auto capturedPresentationState =
         native30Presentation.CaptureState();
-    Oot3dNativeGame::NativePresentationScheduler restoredPresentation(30U);
+    Sm3dlNativeGame::NativePresentationScheduler restoredPresentation(30U);
     std::string presentationRestoreError;
     if (!restoredPresentation.Restore(capturedPresentationState,
                                       &presentationRestoreError)) {
@@ -466,7 +466,7 @@ void RunNativeFrameRateTests() {
             "invalid presentation scheduler state was accepted");
     }
     try {
-        Oot3dNativeGame::NativePresentationScheduler invalidScheduler(0U);
+        Sm3dlNativeGame::NativePresentationScheduler invalidScheduler(0U);
         (void)invalidScheduler;
         throw std::runtime_error("zero visual sample rate was accepted");
     } catch (const std::invalid_argument&) {
@@ -476,9 +476,9 @@ void RunNativeFrameRateTests() {
     constexpr uint32_t gameState = 0x80U;
     constexpr uint32_t timeState = 0x40U;
     constexpr uint32_t updateRate =
-        timeState + Oot3dNativeGame::kOot3dTimeStateUpdateRateOffset;
+        timeState + Sm3dlNativeGame::kSm3dlTimeStateUpdateRateOffset;
     constexpr uint32_t unrelatedGameStateField =
-        gameState + Oot3dNativeGame::kOot3dTimeStateUpdateRateOffset;
+        gameState + Sm3dlNativeGame::kSm3dlTimeStateUpdateRateOffset;
     memory.Bytes[updateRate - 1U] = 0xA5U;
     memory.Bytes[updateRate] = 2U;
     memory.Bytes[updateRate + 1U] = 0U;
@@ -486,7 +486,7 @@ void RunNativeFrameRateTests() {
     memory.Bytes[unrelatedGameStateField] = 0xC3U;
     memory.Bytes[unrelatedGameStateField + 1U] = 0x3CU;
 
-    Oot3dNativeGame::NativeFrameRatePolicy policy(native60);
+    Sm3dlNativeGame::NativeFrameRatePolicy policy(native60);
     if (!policy.ApplyNativeTimeScaleAtGameStateUpdate(gameState, memory) ||
         memory.Bytes[updateRate] != 1U || memory.Bytes[updateRate + 1U] != 0U ||
         memory.Bytes[updateRate - 1U] != 0xA5U ||
@@ -530,19 +530,19 @@ void RunNativeFrameRateTests() {
     }
 
     for (const auto sourceMode : {
-             Oot3dNativeGame::GameplayTimingMode::Native30NoInterpolation,
-             Oot3dNativeGame::GameplayTimingMode::Native30Interpolated}) {
+             Sm3dlNativeGame::GameplayTimingMode::Native30NoInterpolation,
+             Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated}) {
         const auto destinationMode =
             sourceMode ==
-                    Oot3dNativeGame::GameplayTimingMode::Native30NoInterpolation
-                ? Oot3dNativeGame::GameplayTimingMode::Native30Interpolated
-                : Oot3dNativeGame::GameplayTimingMode::Native30NoInterpolation;
-        Oot3dNativeGame::NativeGameplayClock sourceClock(
-            Oot3dNativeGame::ResolveNativeFrameRateContract(sourceMode, 60U));
+                    Sm3dlNativeGame::GameplayTimingMode::Native30NoInterpolation
+                ? Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated
+                : Sm3dlNativeGame::GameplayTimingMode::Native30NoInterpolation;
+        Sm3dlNativeGame::NativeGameplayClock sourceClock(
+            Sm3dlNativeGame::ResolveNativeFrameRateContract(sourceMode, 60U));
         sourceClock.Advance();
         sourceClock.Advance();
-        Oot3dNativeGame::NativeFrameRatePolicy restoredPolicy(
-            Oot3dNativeGame::ResolveNativeFrameRateContract(destinationMode, 60U));
+        Sm3dlNativeGame::NativeFrameRatePolicy restoredPolicy(
+            Sm3dlNativeGame::ResolveNativeFrameRateContract(destinationMode, 60U));
         TestMemoryBus restoredMemory;
         restoredMemory.Bytes[updateRate] = 2U;
         if (!restoredPolicy.RestoreGameplayClock(
@@ -586,7 +586,7 @@ void RunNativeFrameRateTests() {
     }
 
     memory.Bytes[updateRate] = 2U;
-    Oot3dNativeGame::NativeFrameRatePolicy native30Policy(native30);
+    Sm3dlNativeGame::NativeFrameRatePolicy native30Policy(native30);
     if (!native30Policy.ApplyNativeTimeScaleAtGameStateUpdate(gameState,
                                                               memory) ||
         memory.Bytes[updateRate] != 2U ||
@@ -599,23 +599,23 @@ void RunNativeFrameRateTests() {
 
     constexpr uint32_t pacingState = 0x20U;
     memory.Write32(pacingState +
-                       Oot3dNativeGame::kOot3dFramePacingMaximumIntervalOffset,
+                       Sm3dlNativeGame::kSm3dlFramePacingMaximumIntervalOffset,
                    2U);
     memory.Write32(
-        pacingState + Oot3dNativeGame::kOot3dFramePacingIntervalOffset, 2U);
+        pacingState + Sm3dlNativeGame::kSm3dlFramePacingIntervalOffset, 2U);
     memory.Write32(
-        pacingState + Oot3dNativeGame::kOot3dFramePacingDeadlineOffset, 102U);
-    memory.Write32(Oot3dNativeGame::kOot3dVsyncCounterAddress, 102U);
+        pacingState + Sm3dlNativeGame::kSm3dlFramePacingDeadlineOffset, 102U);
+    memory.Write32(Sm3dlNativeGame::kSm3dlVsyncCounterAddress, 102U);
     if (!policy.ApplyFramePacingInterval(pacingState, memory)) {
         throw std::runtime_error("A32 frame-pacing policy failed");
     }
     uint32_t maximumInterval = 0;
     uint32_t interval = 0;
     memory.Read32(pacingState +
-                      Oot3dNativeGame::kOot3dFramePacingMaximumIntervalOffset,
+                      Sm3dlNativeGame::kSm3dlFramePacingMaximumIntervalOffset,
                   &maximumInterval);
     memory.Read32(pacingState +
-                      Oot3dNativeGame::kOot3dFramePacingIntervalOffset,
+                      Sm3dlNativeGame::kSm3dlFramePacingIntervalOffset,
                   &interval);
     if (maximumInterval != 1U || interval != 1U ||
         policy.Stats().FramePacingCommitsObserved != 1U ||
@@ -625,34 +625,34 @@ void RunNativeFrameRateTests() {
         throw std::runtime_error("A32 frame-pacing contract mismatch");
     }
     memory.Write32(
-        pacingState + Oot3dNativeGame::kOot3dFramePacingDeadlineOffset, 104U);
+        pacingState + Sm3dlNativeGame::kSm3dlFramePacingDeadlineOffset, 104U);
     policy.BeginFramePacing(pacingState);
     if (!policy.ApplyFramePacingDeadline(pacingState, memory)) {
         throw std::runtime_error("A32 frame-pacing deadline policy failed");
     }
     uint32_t deadline = 0;
     memory.Read32(pacingState +
-                      Oot3dNativeGame::kOot3dFramePacingDeadlineOffset,
+                      Sm3dlNativeGame::kSm3dlFramePacingDeadlineOffset,
                   &deadline);
     if (deadline != 102U || policy.Stats().FramePacingDecisionsObserved != 1U ||
         policy.Stats().FramePacingDeadlineWrites != 1U) {
         throw std::runtime_error("A32 frame-pacing deadline mismatch");
     }
     const auto capturedTemporalState = policy.CaptureTemporalState();
-    Oot3dNativeGame::NativeFrameRatePolicy restoredPolicy(native60);
+    Sm3dlNativeGame::NativeFrameRatePolicy restoredPolicy(native60);
     std::string temporalRestoreError;
     if (!restoredPolicy.RestoreTemporalState(capturedTemporalState,
                                              &temporalRestoreError)) {
         throw std::runtime_error(temporalRestoreError);
     }
     memory.Write32(
-        pacingState + Oot3dNativeGame::kOot3dFramePacingDeadlineOffset, 103U);
+        pacingState + Sm3dlNativeGame::kSm3dlFramePacingDeadlineOffset, 103U);
     if (!restoredPolicy.ApplyFramePacingDeadline(pacingState, memory)) {
         throw std::runtime_error(
             "restored A32 frame-pacing decision failed");
     }
     memory.Read32(pacingState +
-                      Oot3dNativeGame::kOot3dFramePacingDeadlineOffset,
+                      Sm3dlNativeGame::kSm3dlFramePacingDeadlineOffset,
                   &deadline);
     if (deadline != 103U) {
         throw std::runtime_error(
@@ -665,12 +665,12 @@ void RunNativeFrameRateTests() {
             "invalid frame-rate policy temporal state was accepted");
     }
     memory.Write32(
-        pacingState + Oot3dNativeGame::kOot3dFramePacingDeadlineOffset, 103U);
+        pacingState + Sm3dlNativeGame::kSm3dlFramePacingDeadlineOffset, 103U);
     if (!policy.ApplyFramePacingDeadline(pacingState, memory)) {
         throw std::runtime_error("A32 repeated frame-pacing decision failed");
     }
     memory.Read32(pacingState +
-                      Oot3dNativeGame::kOot3dFramePacingDeadlineOffset,
+                      Sm3dlNativeGame::kSm3dlFramePacingDeadlineOffset,
                   &deadline);
     if (deadline != 103U || policy.Stats().FramePacingFramesObserved != 1U ||
         policy.Stats().FramePacingDecisionsObserved != 2U ||
@@ -679,32 +679,32 @@ void RunNativeFrameRateTests() {
             "A32 repeated frame-pacing decision was not stable");
     }
 
-    // config/fps60_mode (oot3d_native_cadence_governor.h): refreshes chosen
+    // config/fps60_mode (sm3dl_native_cadence_governor.h): refreshes chosen
     // by a plan. At 60 a late host frame carries one refresh of debt instead
     // of running two; the locked 30 runs both refreshes of a step together
     // and may borrow one ahead, which a captured state never shows.
     {
         constexpr double kRefresh = 1.0 / 60.0;
-        Oot3dNativeGame::NativePresentationScheduler planned;
-        (void)planned.AdvancePlanned(0.0, &Oot3dNativeGame::PlanSixtyRefreshes);
+        Sm3dlNativeGame::NativePresentationScheduler planned;
+        (void)planned.AdvancePlanned(0.0, &Sm3dlNativeGame::PlanSixtyRefreshes);
         auto step = planned.AdvancePlanned(
-            2.2 * kRefresh, &Oot3dNativeGame::PlanSixtyRefreshes);
+            2.2 * kRefresh, &Sm3dlNativeGame::PlanSixtyRefreshes);
         if (step.GuestRefreshesDue != 1U || step.DroppedGuestRefreshes != 0U) {
             throw std::runtime_error("planned 60 batched a late host frame");
         }
         ExpectNear(step.GuestRefreshPhase, 1.2, "planned 60 debt");
         step = planned.AdvancePlanned(kRefresh,
-                                      &Oot3dNativeGame::PlanSixtyRefreshes);
+                                      &Sm3dlNativeGame::PlanSixtyRefreshes);
         if (step.GuestRefreshesDue != 1U) {
             throw std::runtime_error("planned 60 skipped a refresh");
         }
         step = planned.AdvancePlanned(kRefresh,
-                                      &Oot3dNativeGame::PlanThirtyRefreshes);
+                                      &Sm3dlNativeGame::PlanThirtyRefreshes);
         if (step.GuestRefreshesDue != 2U) {
             throw std::runtime_error("planned 30 did not run a pair");
         }
         step = planned.AdvancePlanned(1.5 * kRefresh,
-                                      &Oot3dNativeGame::PlanThirtyRefreshes);
+                                      &Sm3dlNativeGame::PlanThirtyRefreshes);
         if (step.GuestRefreshesDue != 2U || !(step.GuestRefreshPhase < 0.0)) {
             throw std::runtime_error("planned 30 did not borrow");
         }
@@ -718,13 +718,13 @@ void RunNativeFrameRateTests() {
         }
         // A stall at 60 catches up as before (loading).
         step = planned.AdvancePlanned(6.0 * kRefresh,
-                                      &Oot3dNativeGame::PlanSixtyRefreshes);
+                                      &Sm3dlNativeGame::PlanSixtyRefreshes);
         if (step.GuestRefreshesDue != 2U || step.DroppedGuestRefreshes != 4U) {
             throw std::runtime_error("planned 60 did not catch up a stall");
         }
     }
     {
-        Oot3dNativeGame::NativeRealtimeRefreshPacer pacer(true, 60U);
+        Sm3dlNativeGame::NativeRealtimeRefreshPacer pacer(true, 60U);
         pacer.SetMaximumSpin(0ns);
         pacer.WaitForNextRefresh();
         const auto start = std::chrono::steady_clock::now();

@@ -1,11 +1,11 @@
-// The GX worker (oot3d_native_pica_gx_worker.h) against a real frontend and a
+// The GX worker (sm3dl_native_pica_gx_worker.h) against a real frontend and a
 // sink that records what reaches it: order, the finished records, the
 // game-thread side of the hand-over (WaitIdle, attention, the hold after a raw
 // texture copy) and the guest-memory hook. Synthetic requests, no game data.
 
-#include "oot3d_native_pica_gx_worker.h"
+#include "sm3dl_native_pica_gx_worker.h"
 
-#include "oot3d_native_guest_memory_exclusive.h"
+#include "sm3dl_native_guest_memory_exclusive.h"
 
 #include <atomic>
 #include <chrono>
@@ -17,22 +17,22 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_pica_gx_worker_tests: " << message << '\n';
+        std::cerr << "sm3dl_native_pica_gx_worker_tests: " << message << '\n';
         std::exit(1);
     }
 }
 
 // Records memory fills in the order the frontend submits them. A fill can be
 // made slow, to keep the worker busy while the game thread does something.
-class RecordingSink final : public Oot3dPicaPacketSink {
+class RecordingSink final : public Sm3dlPicaPacketSink {
   public:
-    bool SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite&, std::string*) override { return true; }
-    bool SubmitDrawPacket(const Oot3dPicaDrawPacket&, std::string*) override { return true; }
-    bool SubmitMemoryFill(const Oot3dPicaMemoryFillCommand& command, bool* deferredToGpu, std::string*) override {
+    bool SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite&, std::string*) override { return true; }
+    bool SubmitDrawPacket(const Sm3dlPicaDrawPacket&, std::string*) override { return true; }
+    bool SubmitMemoryFill(const Sm3dlPicaMemoryFillCommand& command, bool* deferredToGpu, std::string*) override {
         if (SlowMilliseconds != 0) std::this_thread::sleep_for(std::chrono::milliseconds(SlowMilliseconds));
         if (command.Fills[0].Value == kThrowingValue) throw std::runtime_error("sink failure");
         {
@@ -53,7 +53,7 @@ class RecordingSink final : public Oot3dPicaPacketSink {
 
 NativePicaGxJob FillJob(uint32_t value) {
     NativePicaGxJob job;
-    job.Packet.Control = static_cast<uint32_t>(Oot3dGspCommandId::MemoryFill);
+    job.Packet.Control = static_cast<uint32_t>(Sm3dlGspCommandId::MemoryFill);
     job.Packet.Parameters = {0x14000100U, value, 0x14000200U, 0U, 0U, 0U, 0x00000201U};
     return job;
 }
@@ -62,7 +62,7 @@ NativePicaGxJob FillJob(uint32_t value) {
 
 int main() {
     RecordingSink sink;
-    auto frontend = std::make_unique<Oot3dNativePicaFrontend>(&sink);
+    auto frontend = std::make_unique<Sm3dlNativePicaFrontend>(&sink);
     {
         NativePicaGxWorker worker(*frontend);
 
@@ -176,6 +176,6 @@ int main() {
         for (uint32_t index = 0; index < 4U; ++index) worker.Submit(FillJob(3000U + index));
     }
     sink.SlowMilliseconds = 0;
-    std::cout << "oot3d_native_pica_gx_worker_tests: ok\n";
+    std::cout << "sm3dl_native_pica_gx_worker_tests: ok\n";
     return 0;
 }

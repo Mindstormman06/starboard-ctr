@@ -1,7 +1,7 @@
-diff --git a/tools/oot3d/native_game_runtime/oot3d_native_pica_visual_frame.cpp b/tools/oot3d/native_game_runtime/oot3d_native_pica_visual_frame.cpp
+diff --git a/tools/sm3dl/native_game_runtime/sm3dl_native_pica_visual_frame.cpp b/tools/sm3dl/native_game_runtime/sm3dl_native_pica_visual_frame.cpp
 index 79eab1f07..81bbe4a55 100644
---- a/tools/oot3d/native_game_runtime/oot3d_native_pica_visual_frame.cpp
-+++ b/tools/oot3d/native_game_runtime/oot3d_native_pica_visual_frame.cpp
+--- a/tools/sm3dl/native_game_runtime/sm3dl_native_pica_visual_frame.cpp
++++ b/tools/sm3dl/native_game_runtime/sm3dl_native_pica_visual_frame.cpp
 @@ -239,7 +239,25 @@ bool ContinuousFragmentUniformValuesDiffer(
             previous.FragmentShader.Uniforms.FogColor !=
                 current.FragmentShader.Uniforms.FogColor ||
@@ -49,27 +49,27 @@ index 79eab1f07..81bbe4a55 100644
 +            }
 +        }
 +    };
-+    interpolateLightArray(&Oot3dPicaFragmentLightingUniforms::Specular0);
-+    interpolateLightArray(&Oot3dPicaFragmentLightingUniforms::Specular1);
-+    interpolateLightArray(&Oot3dPicaFragmentLightingUniforms::Diffuse);
-+    interpolateLightArray(&Oot3dPicaFragmentLightingUniforms::Ambient);
-+    interpolateLightArray(&Oot3dPicaFragmentLightingUniforms::Position);
-+    interpolateLightArray(&Oot3dPicaFragmentLightingUniforms::SpotDirection);
-+    interpolateLightArray(&Oot3dPicaFragmentLightingUniforms::Attenuation);
++    interpolateLightArray(&Sm3dlPicaFragmentLightingUniforms::Specular0);
++    interpolateLightArray(&Sm3dlPicaFragmentLightingUniforms::Specular1);
++    interpolateLightArray(&Sm3dlPicaFragmentLightingUniforms::Diffuse);
++    interpolateLightArray(&Sm3dlPicaFragmentLightingUniforms::Ambient);
++    interpolateLightArray(&Sm3dlPicaFragmentLightingUniforms::Position);
++    interpolateLightArray(&Sm3dlPicaFragmentLightingUniforms::SpotDirection);
++    interpolateLightArray(&Sm3dlPicaFragmentLightingUniforms::Attenuation);
  }
 
  void InterpolateVisualViewport(
-diff --git a/tools/oot3d/native_game_runtime/oot3d_native_pica_vulkan_bridge.cpp b/tools/oot3d/native_game_runtime/oot3d_native_pica_vulkan_bridge.cpp
+diff --git a/tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_bridge.cpp b/tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_bridge.cpp
 index 480dee9aa..d9fcc5062 100644
---- a/tools/oot3d/native_game_runtime/oot3d_native_pica_vulkan_bridge.cpp
-+++ b/tools/oot3d/native_game_runtime/oot3d_native_pica_vulkan_bridge.cpp
+--- a/tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_bridge.cpp
++++ b/tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_bridge.cpp
 @@ -3,6 +3,7 @@
  #include <algorithm>
  #include <array>
  #include <cstring>
 +#include <vector>
 
- namespace Oot3dNativeGame {
+ namespace Sm3dlNativeGame {
  namespace {
 @@ -12,11 +13,25 @@ constexpr size_t kPackedVertexFloatOffset =
      kPackedVertexIntegerOffset + 4U * 4U * sizeof(uint32_t);
@@ -89,7 +89,7 @@ index 480dee9aa..d9fcc5062 100644
 +constexpr size_t kPackedFragmentLightingUniformSize =
 +    kPackedFragmentBaseUniformSize +
 +    16U + 7U * 8U * 4U * sizeof(float) +
-+    kOot3dPicaPackedLightingLutCount * 256U * sizeof(uint32_t);
++    kSm3dlPicaPackedLightingLutCount * 256U * sizeof(uint32_t);
 +constexpr size_t kPackedFragmentLightingGlobalOffset =
 +    kPackedFragmentBaseUniformSize;
 +constexpr size_t kPackedFragmentLightingArraysOffset =
@@ -105,8 +105,8 @@ index 480dee9aa..d9fcc5062 100644
 
 -std::array<uint8_t, kPackedFragmentUniformSize> PackFragmentUniforms(
 +std::vector<uint8_t> PackFragmentUniforms(
-     const Oot3dPicaFragmentUniformState& uniforms,
-     const Oot3dPicaViewportState& viewport) {
+     const Sm3dlPicaFragmentUniformState& uniforms,
+     const Sm3dlPicaViewportState& viewport) {
      constexpr size_t kConstantsOffset = 0U;
 @@ -48,7 +63,9 @@ std::array<uint8_t, kPackedFragmentUniformSize> PackFragmentUniforms(
      constexpr size_t kDepthScaleOffset = kAlphaReferenceOffset + sizeof(int32_t);
@@ -162,9 +162,9 @@ index 480dee9aa..d9fcc5062 100644
 +    copyLightArray(uniforms.Lighting.Attenuation);
 +    if (uniforms.Lighting.LutTables != nullptr) {
 +        for (size_t slot = 0;
-+             slot < kOot3dPicaPackedLightingLutTables.size(); ++slot) {
++             slot < kSm3dlPicaPackedLightingLutTables.size(); ++slot) {
 +            const auto& table = (*uniforms.Lighting.LutTables)
-+                [kOot3dPicaPackedLightingLutTables[slot]];
++                [kSm3dlPicaPackedLightingLutTables[slot]];
 +            std::memcpy(bytes.data() + kPackedFragmentLightingLutOffset +
 +                            slot * table.size() * sizeof(uint32_t),
 +                        table.data(), table.size() * sizeof(uint32_t));
@@ -173,7 +173,7 @@ index 480dee9aa..d9fcc5062 100644
      return bytes;
  }
 
-@@ -162,6 +219,14 @@ bool SubmitOot3dPicaVulkanDrawPlan(
+@@ -162,6 +219,14 @@ bool SubmitSm3dlPicaVulkanDrawPlan(
      draw.VertexAttributes =
          std::span<const Fast::GfxNativePicaVertexAttributeView>(
              attributes.data(), attributeCount);
@@ -188,7 +188,7 @@ index 480dee9aa..d9fcc5062 100644
      draw.IndexBytes = plan.IndexBytes;
      draw.Indexed = plan.Indexed;
      draw.IndicesAre16Bit = plan.IndicesAre16Bit;
-@@ -179,6 +244,7 @@ bool SubmitOot3dPicaVulkanDrawPlan(
+@@ -179,6 +244,7 @@ bool SubmitSm3dlPicaVulkanDrawPlan(
      draw.ViewportHeight = viewport.HalfHeight * 2.0F;
      draw.DepthRange = viewport.DepthRange;
      draw.NearPlane = viewport.NearPlane;
@@ -196,18 +196,18 @@ index 480dee9aa..d9fcc5062 100644
      draw.FramebufferFlipped = plan.State.Framebuffer.Flipped;
      draw.FramebufferWidth = plan.State.Framebuffer.Width;
      draw.FramebufferHeight = plan.State.Framebuffer.Height;
-diff --git a/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.cpp b/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.cpp
+diff --git a/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.cpp b/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.cpp
 index 17d98f9b7..1add85577 100644
---- a/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.cpp
-+++ b/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.cpp
+--- a/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.cpp
++++ b/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.cpp
 @@ -1,5 +1,7 @@
- #include "oot3d_native_pica_fragment_shader_gen.h"
+ #include "sm3dl_native_pica_fragment_shader_gen.h"
 
 +#include <cmath>
 +#include <limits>
  #include <sstream>
 
- namespace Oot3dNativeGame {
+ namespace Sm3dlNativeGame {
 @@ -32,6 +34,22 @@ std::array<float, 4> DecodeColor(uint32_t value) {
      };
  }
@@ -229,14 +229,14 @@ index 17d98f9b7..1add85577 100644
 +}
 +
  std::string SourceExpression(uint8_t source, size_t stage,
-                              const Oot3dPicaDecodedDrawState& state,
+                              const Sm3dlPicaDecodedDrawState& state,
                               bool& supported) {
 @@ -57,7 +75,7 @@ std::string SourceExpression(uint8_t source, size_t stage,
                     "pica_texcoord0_w))";
          }
          if (texture == 0U && state.Textures[texture].Type == 5U) {
 -            return "vec4(0.0)";
-+            return "oot3d_sample_shadow2d(pica_texcoord0, pica_texcoord0_w)";
++            return "sm3dl_sample_shadow2d(pica_texcoord0, pica_texcoord0_w)";
          }
          if (texture == 0U && state.Textures[texture].Type != 0U) {
              supported = false;
@@ -244,24 +244,24 @@ index 17d98f9b7..1add85577 100644
      }
  }
 
-+std::string Shadow2dHelpers(const Oot3dPicaDecodedDrawState& state) {
++std::string Shadow2dHelpers(const Sm3dlPicaDecodedDrawState& state) {
 +    if (!state.Textures[0].Enabled || state.Textures[0].Type != 5U)
 +        return {};
 +    return R"glsl(
-+float oot3d_compare_shadow2d(uint pixel, uint z) {
++float sm3dl_compare_shadow2d(uint pixel, uint z) {
 +    uint depth24 = pixel >> 8u;
 +    uint penumbra = pixel & 0xffu;
 +    return depth24 <= z ? 0.0 : float(penumbra) * (1.0 / 255.0);
 +}
 +
-+float oot3d_shadow2d_tap(ivec2 coordinate, uint z) {
++float sm3dl_shadow2d_tap(ivec2 coordinate, uint z) {
 +    ivec2 size = textureSize(pica_texture0, 0);
 +    if (any(lessThan(coordinate, ivec2(0))) ||
 +        any(greaterThanEqual(coordinate, size))) return 1.0;
-+    return oot3d_compare_shadow2d(
++    return sm3dl_compare_shadow2d(
 +        texelFetch(pica_texture0, coordinate, 0).x, z);
 +}
-+vec4 oot3d_sample_shadow2d(vec2 uv, float w) {
++vec4 sm3dl_sample_shadow2d(vec2 uv, float w) {
 +    if (fragment_uniforms.shadow_orthographic == 0) uv /= w;
 +    uint z = uint(max(0, int(min(abs(w), 1.0) * 16777215.0) -
 +                          fragment_uniforms.shadow_texture_bias));
@@ -269,23 +269,23 @@ index 17d98f9b7..1add85577 100644
 +    ivec2 base = ivec2(floor(coordinate));
 +    vec2 factor = fract(coordinate);
 +    vec4 samples = vec4(
-+        oot3d_shadow2d_tap(base, z),
-+        oot3d_shadow2d_tap(base + ivec2(1, 0), z),
-+        oot3d_shadow2d_tap(base + ivec2(0, 1), z),
-+        oot3d_shadow2d_tap(base + ivec2(1, 1), z));
++        sm3dl_shadow2d_tap(base, z),
++        sm3dl_shadow2d_tap(base + ivec2(1, 0), z),
++        sm3dl_shadow2d_tap(base + ivec2(0, 1), z),
++        sm3dl_shadow2d_tap(base + ivec2(1, 1), z));
 +    vec2 vertical = mix(samples.xy, samples.zw, factor.yy);
 +    return vec4(mix(vertical.x, vertical.y, factor.x));
 +}
 +)glsl";
 +}
 +
-+std::string ShadowWriteHelpers(const Oot3dPicaDecodedDrawState& state) {
++std::string ShadowWriteHelpers(const Sm3dlPicaDecodedDrawState& state) {
 +    if (state.OutputMerger.FragmentOperationMode != 3U) return {};
 +    return R"glsl(
-+uint oot3d_encode_shadow(uvec2 pixel) {
++uint sm3dl_encode_shadow(uvec2 pixel) {
 +    return (pixel.x << 8u) | pixel.y;
 +}
-+uint oot3d_update_shadow(uint pixel, uint depth24, uint penumbra8) {
++uint sm3dl_update_shadow(uint pixel, uint depth24, uint penumbra8) {
 +    uvec2 reference = uvec2(pixel >> 8u, pixel & 0xffu);
 +    if (depth24 < reference.x) {
 +        if (penumbra8 == 0u) {
@@ -298,7 +298,7 @@ index 17d98f9b7..1add85577 100644
 +            reference.y = min(penumbra8, reference.y);
 +        }
 +    }
-+    return oot3d_encode_shadow(reference);
++    return sm3dl_encode_shadow(reference);
 +}
 +)glsl";
 +}
@@ -306,7 +306,7 @@ index 17d98f9b7..1add85577 100644
  std::string ColorModifier(const std::string& source, uint8_t modifier,
                            bool& supported) {
      switch (modifier) {
-@@ -227,6 +304,7 @@ uint64_t ComputeOot3dPicaFragmentShaderStateKey(
+@@ -227,6 +304,7 @@ uint64_t ComputeSm3dlPicaFragmentShaderStateKey(
      key = HashWord(key, packet.Registers[0x08FU]);
      key = HashWord(key, packet.Registers[0x0E0U]);
      key = HashWord(key, packet.Registers[0x104U] & 0x71U);
@@ -314,7 +314,7 @@ index 17d98f9b7..1add85577 100644
      for (uint16_t base : kTevStageRegisters) {
          key = HashWord(key, packet.Registers[base]);
          key = HashWord(key, packet.Registers[base + 1U]);
-@@ -247,6 +325,14 @@ Oot3dPicaFragmentUniformState BuildOot3dPicaFragmentUniformState(
+@@ -247,6 +325,14 @@ Sm3dlPicaFragmentUniformState BuildSm3dlPicaFragmentUniformState(
      uniforms.CombinerBufferColor = DecodeColor(packet.Registers[0x0FDU]);
      uniforms.AlphaReference =
          static_cast<int32_t>((packet.Registers[0x104U] >> 8U) & 0xFFU);
@@ -329,18 +329,18 @@ index 17d98f9b7..1add85577 100644
      uniforms.FogColor = DecodeColor(packet.Registers[0x0E1U]);
      for (size_t index = 0; index < packet.FogLut.size(); ++index) {
          const uint32_t raw = packet.FogLut[index];
-@@ -268,8 +354,8 @@ bool GenerateOot3dPicaFragmentShader(
-     const Oot3dPicaDecodedDrawState& state,
-     Oot3dPicaGeneratedFragmentShader& shader, std::string* error) {
+@@ -268,8 +354,8 @@ bool GenerateSm3dlPicaFragmentShader(
+     const Sm3dlPicaDecodedDrawState& state,
+     Sm3dlPicaGeneratedFragmentShader& shader, std::string* error) {
      shader = {};
 -    if ((packet.Registers[0x08FU] & 1U) != 0U) {
 -        SetError(error, "PICA fragment lighting shader path is not connected");
-+    Oot3dPicaFragmentLightingShader lighting;
-+    if (!BuildOot3dPicaFragmentLightingShader(packet, state, lighting, error)) {
++    Sm3dlPicaFragmentLightingShader lighting;
++    if (!BuildSm3dlPicaFragmentLightingShader(packet, state, lighting, error)) {
          return false;
      }
      const uint32_t fogMode = packet.Registers[0x0E0U] & 7U;
-@@ -288,10 +374,14 @@ bool GenerateOot3dPicaFragmentShader(
+@@ -288,10 +374,14 @@ bool GenerateSm3dlPicaFragmentShader(
                "layout(location=3) in vec2 pica_texcoord2;\n"
                "layout(location=4) in float pica_texcoord0_w;\n"
                "layout(location=5) in vec4 pica_normquat;\n"
@@ -357,7 +357,7 @@ index 17d98f9b7..1add85577 100644
                "layout(set=0,binding=4,std140) uniform PicaFragmentUniforms {\n"
                "    vec4 tev_constants[6];\n"
                "    vec4 combiner_buffer_color;\n"
-@@ -299,19 +389,33 @@ bool GenerateOot3dPicaFragmentShader(
+@@ -299,19 +389,33 @@ bool GenerateSm3dlPicaFragmentShader(
                "    float depth_scale;\n"
                "    float depth_offset;\n"
                "    int w_buffering;\n"
@@ -388,14 +388,14 @@ index 17d98f9b7..1add85577 100644
                "    vec4 next_combiner_buffer = fragment_uniforms.combiner_buffer_color;\n"
 -              "    vec4 combiner_output = vec4(0.0);\n";
 +              "    vec4 combiner_output = vec4(0.0);\n"
-+              "    float oot3d_normquat_length = length(pica_normquat);\n"
-+              "    vec4 oot3d_guide_quat = oot3d_normquat_length > 0.000001 ? pica_normquat / oot3d_normquat_length : vec4(0.0, 0.0, 0.0, 1.0);\n"
-+              "    vec3 oot3d_normal_guide = normalize(vec3(2.0 * (oot3d_guide_quat.x * oot3d_guide_quat.z + oot3d_guide_quat.w * oot3d_guide_quat.y), 2.0 * (oot3d_guide_quat.y * oot3d_guide_quat.z - oot3d_guide_quat.w * oot3d_guide_quat.x), 1.0 - 2.0 * (oot3d_guide_quat.x * oot3d_guide_quat.x + oot3d_guide_quat.y * oot3d_guide_quat.y)));\n";
++              "    float sm3dl_normquat_length = length(pica_normquat);\n"
++              "    vec4 sm3dl_guide_quat = sm3dl_normquat_length > 0.000001 ? pica_normquat / sm3dl_normquat_length : vec4(0.0, 0.0, 0.0, 1.0);\n"
++              "    vec3 sm3dl_normal_guide = normalize(vec3(2.0 * (sm3dl_guide_quat.x * sm3dl_guide_quat.z + sm3dl_guide_quat.w * sm3dl_guide_quat.y), 2.0 * (sm3dl_guide_quat.y * sm3dl_guide_quat.z - sm3dl_guide_quat.w * sm3dl_guide_quat.x), 1.0 - 2.0 * (sm3dl_guide_quat.x * sm3dl_guide_quat.x + sm3dl_guide_quat.y * sm3dl_guide_quat.y)));\n";
 +    source << lighting.Body;
 
      bool supported = true;
      for (size_t stage = 0; stage < kTevStageRegisters.size(); ++stage) {
-@@ -417,12 +521,46 @@ bool GenerateOot3dPicaFragmentShader(
+@@ -417,12 +521,46 @@ bool GenerateSm3dlPicaFragmentShader(
                    "    float fog_factor = clamp(fog_entry.x + fog_entry.y * (fog_index - fog_i), 0.0, 1.0);\n"
                    "    combiner_output.rgb = mix(fragment_uniforms.fog_color.rgb, combiner_output.rgb, fog_factor);\n";
      }
@@ -412,7 +412,7 @@ index 17d98f9b7..1add85577 100644
 +            "    uint shadow_new;\n"
 +            "    uint shadow_observed;\n"
 +            "    do {\n"
-+            "        shadow_new = oot3d_update_shadow(shadow_old, shadow_depth, shadow_penumbra);\n"
++            "        shadow_new = sm3dl_update_shadow(shadow_old, shadow_depth, shadow_penumbra);\n"
 +            "        shadow_observed = imageAtomicCompSwap(pica_shadow_buffer, shadow_coordinate, shadow_old, shadow_new);\n"
 +            "        if (shadow_observed == shadow_old) break;\n"
 +            "        shadow_old = shadow_observed;\n"
@@ -423,21 +423,21 @@ index 17d98f9b7..1add85577 100644
 +    } else {
 +        source <<
 +            "    pica_color = vec4(byteround3(combiner_output.rgb), byteround1(combiner_output.a));\n"
-+            "    pica_normal_guide = vec4(oot3d_normal_guide * 0.5 + 0.5, 1.0);\n";
++            "    pica_normal_guide = vec4(sm3dl_normal_guide * 0.5 + 0.5, 1.0);\n";
 +        if (lighting.Enabled) {
 +            source <<
-+                "    float oot3d_specular_signal = clamp(max(max(secondary_fragment_color.r, secondary_fragment_color.g), secondary_fragment_color.b) * 4.0, 0.0, 1.0);\n"
-+                "    pica_material_guide = vec4(oot3d_specular_signal, clamp(1.0 - oot3d_specular_signal * 0.75, 0.08, 1.0), 1.0, 0.0);\n";
++                "    float sm3dl_specular_signal = clamp(max(max(secondary_fragment_color.r, secondary_fragment_color.g), secondary_fragment_color.b) * 4.0, 0.0, 1.0);\n"
++                "    pica_material_guide = vec4(sm3dl_specular_signal, clamp(1.0 - sm3dl_specular_signal * 0.75, 0.08, 1.0), 1.0, 0.0);\n";
 +        } else {
 +            source << "    pica_material_guide = vec4(0.0);\n";
 +        }
 +    }
 +    source << "}\n";
 
-     shader.Uniforms = BuildOot3dPicaFragmentUniformState(packet);
+     shader.Uniforms = BuildSm3dlPicaFragmentUniformState(packet);
 +    shader.Uniforms.LightingEnabled = lighting.Enabled;
 +    shader.Uniforms.Lighting = lighting.Uniforms;
-     shader.StateKey = ComputeOot3dPicaFragmentShaderStateKey(packet, state);
+     shader.StateKey = ComputeSm3dlPicaFragmentShaderStateKey(packet, state);
 +    shader.StateKey = HashWord(shader.StateKey,
 +                               static_cast<uint32_t>(lighting.StructuralKey));
 +    shader.StateKey = HashWord(
@@ -445,22 +445,22 @@ index 17d98f9b7..1add85577 100644
      shader.Source = source.str();
      return true;
  }
-diff --git a/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.h b/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.h
+diff --git a/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.h b/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.h
 index 0344511c4..dbc348746 100644
---- a/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.h
-+++ b/tools/oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.h
+--- a/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.h
++++ b/tools/sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.h
 @@ -1,6 +1,7 @@
  #pragma once
 
- #include "oot3d_native_pica_draw_state.h"
-+#include "oot3d_native_pica_fragment_lighting.h"
+ #include "sm3dl_native_pica_draw_state.h"
++#include "sm3dl_native_pica_fragment_lighting.h"
 
  #include <array>
  #include <cstdint>
 @@ -9,11 +10,17 @@
- namespace Oot3dNativeGame {
+ namespace Sm3dlNativeGame {
 
- struct Oot3dPicaFragmentUniformState {
+ struct Sm3dlPicaFragmentUniformState {
 +    bool LightingEnabled = false;
      std::array<std::array<float, 4>, 6> TevConstants{};
      std::array<float, 4> CombinerBufferColor{};
@@ -471,7 +471,7 @@ index 0344511c4..dbc348746 100644
 +    float ShadowBiasLinear = 0.0F;
      std::array<float, 4> FogColor{};
      std::array<std::array<float, 2>, 128> FogLut{};
-+    Oot3dPicaFragmentLightingUniforms Lighting;
++    Sm3dlPicaFragmentLightingUniforms Lighting;
  };
 
- struct Oot3dPicaGeneratedFragmentShader {
+ struct Sm3dlPicaGeneratedFragmentShader {

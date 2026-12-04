@@ -1,9 +1,9 @@
-#include "oot3d_native_presentation_pacer.h"
+#include "sm3dl_native_presentation_pacer.h"
 #include <chrono>
 #include <thread>
 
 int main() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     using namespace std::chrono_literals;
     for (unsigned rate : {30U, 60U, 90U}) {
         const auto period = std::chrono::nanoseconds(1'000'000'000 / rate);

@@ -4,7 +4,7 @@
 #include <optional>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class ResourceAccess : uint8_t {
     Undefined, ColorAttachment, DepthAttachment, ShaderRead, ComputeWrite, TransferRead,
@@ -37,4 +37,4 @@ class ResourceStateTracker final {
     std::unordered_map<uintptr_t, ResourceState> mStates;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

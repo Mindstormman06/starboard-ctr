@@ -2,10 +2,10 @@
 
 // Precompiled deko3d shaders (DKSH, from devkitPro's uam) packed in one file,
 // sdmc:/switch/sm3dl/shadercache/deko3d.pack, made offline by
-// tools/oot3d/deko3d_shader_pack.py. Each entry is one shader stage, keyed
+// tools/sm3dl/deko3d_shader_pack.py. Each entry is one shader stage, keyed
 // by ShaderTextKey of the GLSL text the backend compiles (the OpenGL 4.3
 // translation of the PICA program, the same text the GL backend gives Mesa).
-// Pure code: tested on the host (oot3d_deko3d_backend_tests).
+// Pure code: tested on the host (sm3dl_deko3d_backend_tests).
 //
 // Layout (little endian):
 //   header  { u32 magic "DKP1"; u32 version (1); u32 count; u32 reserved }

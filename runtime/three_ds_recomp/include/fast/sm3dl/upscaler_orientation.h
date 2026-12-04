@@ -1,12 +1,12 @@
 #pragma once
 
-#include "fast/oot3d/pica_surface_coordinates.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
 
 #include <array>
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // PICA surfaces are stored a quarter turn from the screen (and mirrored when
 // the display transfer flips Y; PicaSurfaceCoordinates). A temporal upscaler is
@@ -63,4 +63,4 @@ static_assert(sizeof(UpscalerOrientationConstants) == 32);
 // colour (storage), 2 sampler.
 [[nodiscard]] std::string BuildUpscalerUprightOutputShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -25,7 +25,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeLoadBoost {
   public:
@@ -87,4 +87,4 @@ class NativeLoadBoost {
     return static_cast<double>(whole);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

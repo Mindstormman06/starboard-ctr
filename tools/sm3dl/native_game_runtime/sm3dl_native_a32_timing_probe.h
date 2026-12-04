@@ -4,17 +4,17 @@
 #include <optional>
 #include <string>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 class MemoryBus;
 struct GuestState;
-} // namespace oot3d::recomp::a32
+} // namespace sm3dl::recomp::a32
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Native entry and field offsets recovered from code.bin. These belong to the
 // A32 compatibility layer; source-recompiled gameplay must expose typed state
 // instead of depending on them.
-inline constexpr uint32_t kOot3dPlayerUpdateEntry = 0x001E1B54U;
+inline constexpr uint32_t kSm3dlPlayerUpdateEntry = 0x001E1B54U;
 
 struct NativeA32PlayerTimingSnapshot {
     uint32_t PlayerAddress = 0;
@@ -73,9 +73,9 @@ struct NativeA32PlayerTimingProbeStats {
 
 class NativeA32PlayerTimingProbe {
   public:
-    void ObserveUpdateEntry(const oot3d::recomp::a32::GuestState& state);
+    void ObserveUpdateEntry(const sm3dl::recomp::a32::GuestState& state);
     std::optional<NativeA32PlayerTimingSnapshot>
-    Capture(oot3d::recomp::a32::MemoryBus& memory);
+    Capture(sm3dl::recomp::a32::MemoryBus& memory);
 
     const NativeA32PlayerTimingProbeStats& Stats() const;
     const std::string& LastError() const;
@@ -85,4 +85,4 @@ class NativeA32PlayerTimingProbe {
     std::string mLastError;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

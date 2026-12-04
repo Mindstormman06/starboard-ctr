@@ -192,7 +192,7 @@ bool Context::InitLogging(spdlog::level::level_enum debugBuildLogLevel,
         mLogThreadPool = std::make_shared<spdlog::details::thread_pool>(8192, 1);
 #if defined(__SWITCH__)
         // The writer runs as a service thread (priority 0x3B, below the game's
-        // threads; oot3d_switch_thread_layout.h): with a full queue the game
+        // threads; sm3dl_switch_thread_layout.h): with a full queue the game
         // must drop the oldest line instead of blocking on it.
         constexpr auto kLogOverflowPolicy = spdlog::async_overflow_policy::overrun_oldest;
 #else

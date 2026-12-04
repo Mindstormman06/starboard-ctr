@@ -3,14 +3,14 @@
 #include <cmath>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr std::uint32_t kNativeTopScreenLogicalWidth = 400U;
 inline constexpr std::uint32_t kNativeTopScreenLogicalHeight = 240U;
 inline constexpr std::uint32_t kNativeTopScreenPhysicalWidth = 480U;
 inline constexpr std::uint32_t kNativeTopScreenPhysicalHeight = 400U;
 // Width of the rotated top-screen colour target the title renders into: 480
-// for OoT3D (the 3DS 2x-wide mode), 240 for titles in the normal mode
+// for SM3DL (the 3DS 2x-wide mode), 240 for titles in the normal mode
 // (Super Mario 3D Land). Set once at start-up, before any target exists; the
 // OpenGL and deko3d backends widen only this target for widescreen.
 inline std::uint32_t& NativeTopScreenTargetWidthStorage() noexcept {
@@ -74,4 +74,4 @@ struct ScenePresentationPolicy {
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/grass_blade_geometry.h"
-#include "fast/oot3d/grass_cluster_limits.h"
+#include "fast/sm3dl/grass_blade_geometry.h"
+#include "fast/sm3dl/grass_cluster_limits.h"
 
 #include <algorithm>
 #include <array>
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassIndexRange {
     uint32_t First = 0;
@@ -76,4 +76,4 @@ void grass_indexed_vertex(uint vertex, uint segments, bool tuft,
 }
 )glsl";
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

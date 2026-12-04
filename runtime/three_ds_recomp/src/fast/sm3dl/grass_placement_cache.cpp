@@ -1,6 +1,6 @@
-#include "fast/oot3d/grass_placement_cache.h"
+#include "fast/sm3dl/grass_placement_cache.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 size_t GrassPlacementKeyHash::operator()(
     const GrassPlacementKey& key) const noexcept {
@@ -48,4 +48,4 @@ void GrassPlacementCache::Clear() {
     mEntries.clear();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

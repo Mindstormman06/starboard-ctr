@@ -1,17 +1,17 @@
-#include "fast/oot3d/pica_scanout_effects.h"
+#include "fast/sm3dl/pica_scanout_effects.h"
 
 #include "fast/renderer3ds/pica_geometry_guide.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
-#include "fast/oot3d/pica_guide_diagnostics.h"
-#include "fast/oot3d/toon_outline_shader.h"
-#include "fast/oot3d/ambient_occlusion_composite.h"
-#include "fast/oot3d/reflection_debug.h"
-#include "fast/oot3d/spatial_aa.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
+#include "fast/sm3dl/pica_guide_diagnostics.h"
+#include "fast/sm3dl/toon_outline_shader.h"
+#include "fast/sm3dl/ambient_occlusion_composite.h"
+#include "fast/sm3dl/reflection_debug.h"
+#include "fast/sm3dl/spatial_aa.h"
 
 #include <algorithm>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 bool ValidatePicaScanoutPolicyInput(
     const PicaScanoutPolicyInput& input) noexcept {
@@ -134,7 +134,7 @@ layout(push_constant) uniform ScanoutState {
 layout(location = 0) in vec2 output_uv;
 layout(location = 0) out vec4 output_color;
 
-vec3 oot3d_srgb_to_linear(vec3 value) {
+vec3 sm3dl_srgb_to_linear(vec3 value) {
     value=max(value,vec3(0.0));
     bvec3 cutoff=lessThanEqual(value,vec3(0.04045));
     vec3 lower=value/12.92;
@@ -142,7 +142,7 @@ vec3 oot3d_srgb_to_linear(vec3 value) {
     return mix(higher,lower,cutoff);
 }
 
-vec3 oot3d_linear_to_srgb(vec3 value) {
+vec3 sm3dl_linear_to_srgb(vec3 value) {
     value=max(value,vec3(0.0));
     bvec3 cutoff=lessThanEqual(value,vec3(0.0031308));
     vec3 lower=value*12.92;
@@ -152,20 +152,20 @@ vec3 oot3d_linear_to_srgb(vec3 value) {
 )glsl";
     source += Renderer3ds::PicaGeometryGuideShaderLibrary();
     source += R"glsl(
-float oot3d_outline_sample_scene_depth(vec2 uv) {
+float sm3dl_outline_sample_scene_depth(vec2 uv) {
     ivec2 size=textureSize(scene_depth,0);
     return texelFetch(scene_depth,clamp(ivec2(uv*vec2(size)),ivec2(0),size-1),0).r;
 }
-vec4 oot3d_outline_sample_normal(vec2 uv) {
+vec4 sm3dl_outline_sample_normal(vec2 uv) {
     ivec2 size=textureSize(normal_guide,0);
     return texelFetch(normal_guide,clamp(ivec2(uv*vec2(size)),ivec2(0),size-1),0);
 }
-vec4 oot3d_outline_sample_geometry(vec2 uv) {
+vec4 sm3dl_outline_sample_geometry(vec2 uv) {
     ivec2 size=textureSize(outline_geometry_guide,0);
     uvec4 geometry=texelFetch(outline_geometry_guide,clamp(ivec2(uv*vec2(size)),ivec2(0),size-1),0);
     return vec4(pica_geometry_decode_normal(geometry.r),uintBitsToFloat(geometry.a));
 }
-float oot3d_outline_sample_occlusion(vec2 uv) {
+float sm3dl_outline_sample_occlusion(vec2 uv) {
     ivec2 size=textureSize(transparent_depth_guide,0);
     return texelFetch(transparent_depth_guide,clamp(ivec2(uv*vec2(size)),ivec2(0),size-1),0).a;
 }
@@ -175,33 +175,33 @@ float oot3d_outline_sample_occlusion(vec2 uv) {
     source += ReflectionDebugShaderLibrary();
     source += R"glsl(
 
-vec4 oot3d_compose_at(vec2 uv) {
+vec4 sm3dl_compose_at(vec2 uv) {
     vec4 color = texture(physical_scanout, uv);
     if (scanout.ambient_occlusion != 0u) {
         float ao_value = texture(ao_visibility, uv).r;
         float scene_coverage = texture(ambient_guide, uv).a;
-        color.rgb *= oot3d_scene_ambient_occlusion_visibility(
+        color.rgb *= sm3dl_scene_ambient_occlusion_visibility(
             ao_value, scene_coverage);
     }
     if (scanout.reflections != 0u) {
         vec4 reflection = texture(filtered_reflection, uv);
         if (scanout.reflection_debug != 0u) {
             vec4 material = texture(material_guide, uv);
-            color.rgb = oot3d_reflection_debug_color(
+            color.rgb = sm3dl_reflection_debug_color(
                 scanout.reflection_debug, material, reflection);
         } else
             color.rgb = mix(color.rgb, reflection.rgb,
                 clamp(reflection.a * scanout.reflection_strength, 0.0, 1.0));
     }
     if (scanout.outline != 0u) {
-    float edge = oot3d_toon_outline_edge(
+    float edge = sm3dl_toon_outline_edge(
         uv, scanout.inverse_size, scanout.outline_width,
         scanout.outline_depth_sensitivity, scanout.outline_normal_sensitivity,
         scanout.outline_softness) * scanout.outline_opacity;
     vec4 fog=texture(fog_guide,uv);
     vec3 native_tint=mix(fog.rgb,scanout.outline_color,fog.a);
     vec3 outline_color=scanout.input_linear!=0u
-        ? oot3d_srgb_to_linear(native_tint) : native_tint;
+        ? sm3dl_srgb_to_linear(native_tint) : native_tint;
     color.rgb = mix(color.rgb, outline_color, edge);
     }
     return color;
@@ -214,17 +214,17 @@ vec4 oot3d_compose_at(vec2 uv) {
     source += R"glsl(
 
 void main() {
-    vec2 source_uv = OOT3D_SCANOUT_SOURCE_UV;
-    if (OOT3D_SCANOUT_FLIP_Y) source_uv.y = 1.0 - source_uv.y;
-    if(oot3d_guide_diagnostic_mode!=0 && (scanout.ambient_occlusion!=0u || scanout.outline!=0u)) {
-        output_color=vec4(oot3d_guide_diagnostic(source_uv),1.0);
+    vec2 source_uv = SM3DL_SCANOUT_SOURCE_UV;
+    if (SM3DL_SCANOUT_FLIP_Y) source_uv.y = 1.0 - source_uv.y;
+    if(sm3dl_guide_diagnostic_mode!=0 && (scanout.ambient_occlusion!=0u || scanout.outline!=0u)) {
+        output_color=vec4(sm3dl_guide_diagnostic(source_uv),1.0);
         return;
     }
-    vec4 center = oot3d_compose_at(source_uv);
-    if (scanout.aa_mode == 1u) output_color = oot3d_fxaa(source_uv, center);
+    vec4 center = sm3dl_compose_at(source_uv);
+    if (scanout.aa_mode == 1u) output_color = sm3dl_fxaa(source_uv, center);
     else output_color = center;
     if(scanout.encode_srgb!=0u)
-        output_color.rgb=oot3d_linear_to_srgb(output_color.rgb);
+        output_color.rgb=sm3dl_linear_to_srgb(output_color.rgb);
 }
 )glsl";
     if (separateSampler) {
@@ -271,16 +271,16 @@ void main() {
     // The source pixel domain is declared by the caller and baked here; an
     // unreplaced marker fails shader compilation instead of sampling wrongly.
     static constexpr std::string_view kSourceUvMarker =
-        "OOT3D_SCANOUT_SOURCE_UV";
+        "SM3DL_SCANOUT_SOURCE_UV";
     const bool physical =
         orientation == PicaScanoutOrientation::PhysicalScreen;
     source.replace(
         source.find(kSourceUvMarker), kSourceUvMarker.size(),
         physical ? "vec2(1.0 - output_uv.y, output_uv.x)" : "output_uv");
-    static constexpr std::string_view kFlipMarker = "OOT3D_SCANOUT_FLIP_Y";
+    static constexpr std::string_view kFlipMarker = "SM3DL_SCANOUT_FLIP_Y";
     source.replace(source.find(kFlipMarker), kFlipMarker.size(),
                    physical ? "scanout.flip_y != 0u" : "false");
     return source;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

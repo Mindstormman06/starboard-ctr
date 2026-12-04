@@ -2,7 +2,7 @@
 
 #include "fast/renderer3ds/pica_vertex_input_layout.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using ::Fast::Renderer3ds::PicaNriPackedVertexAttribute;
 using ::Fast::Renderer3ds::PicaNriPackedVertexBinding;
@@ -29,4 +29,4 @@ bool BuildPicaNriPackedVertexStreams(
     std::vector<PicaNriPackedVertexStream>& packed,
     std::string* error = nullptr);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

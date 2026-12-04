@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr uint8_t kMinimumGrassBladeSegments = 1U;
 inline constexpr uint8_t kMaximumGrassBladeSegments = 12U;
@@ -29,4 +29,4 @@ void AppendGrassBladeGeometry(
     std::vector<GrassBladeGeometryVertex>& vertices,
     const GrassBladeGeometryInput& input);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

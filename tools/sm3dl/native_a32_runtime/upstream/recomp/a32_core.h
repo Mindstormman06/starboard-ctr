@@ -4,7 +4,7 @@
 
 #include "a32_runtime.h"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 // Execute one instruction from the conservative ARM core subset already
 // accepted by the pinned Python classifier.  ExecuteBlock evaluates the A32
@@ -15,4 +15,4 @@ ExecutionResult ExecuteCore(
     GuestState& state,
     MemoryBus& memory);
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

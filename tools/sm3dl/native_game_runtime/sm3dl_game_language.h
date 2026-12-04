@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 struct GameLanguage {
   std::string Code;
   std::string Label;
@@ -37,4 +37,4 @@ private:
   std::vector<GameLanguage> mAvailable;
   std::string mSelected, mBootLanguage, mError;
 };
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

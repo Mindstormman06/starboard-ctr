@@ -120,7 +120,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     bool SetNativeBlendState(const GfxNativeBlendState& state) override;
     bool SetNativeCullMode(GfxNativeCullMode mode) override;
     bool SetNativeSamplerParameters(int sampler, const GfxNativeSamplerState& state) override;
-    bool SetOot3dNativeTransform(const float* row_major_matrix) override;
+    bool SetSm3dlNativeTransform(const float* row_major_matrix) override;
     void DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) override;
     void Init() override;
     void Shutdown() override;

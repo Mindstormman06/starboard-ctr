@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct SmaaLookupData {
     static constexpr uint32_t AreaWidth = 160U;
@@ -22,4 +22,4 @@ struct SmaaLookupData {
 // affecting FXAA, MSAA, TAA or Authentic.
 [[nodiscard]] SmaaLookupData DecodeSmaaLookupData() noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

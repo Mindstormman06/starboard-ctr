@@ -1,9 +1,9 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/texture_catalog_runtime.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/texture_catalog_runtime.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Draws profile parameters for the reflection rule assigned to the exact
 // catalog identity.
@@ -12,4 +12,4 @@ bool DrawReflectionMaterialControls(
     const TextureCatalogEntry& texture,
     EffectsSettings& effects);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

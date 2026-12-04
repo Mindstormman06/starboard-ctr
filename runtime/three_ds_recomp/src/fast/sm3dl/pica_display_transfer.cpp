@@ -1,9 +1,9 @@
-#include "fast/oot3d/pica_display_transfer.h"
+#include "fast/sm3dl/pica_display_transfer.h"
 
 #include <algorithm>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 void SetError(std::string* error, const char* message) {
@@ -125,4 +125,4 @@ void main() {
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

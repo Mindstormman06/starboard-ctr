@@ -4,7 +4,7 @@
 
 #include "a32_runtime.h"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 // Execute one instruction from the exact bit-preserving VFP transport subset,
 // including the observed S/D register and core-pair transfers.
@@ -18,4 +18,4 @@ ExecutionResult ExecuteVfpTransport(
     GuestState& state,
     MemoryBus& memory);
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

@@ -1,7 +1,7 @@
 #pragma once
 
 // Uniforms enxutos do caminho PICA (config/gl_uniform_trim, ligado por
-// padrao; arquivo com "0" desliga; desktop: TRIAEVUM_GL_UNIFORM_TRIM).
+// padrao; arquivo com "0" desliga; desktop: SM3DL_GL_UNIFORM_TRIM).
 //
 // Cada draw manda dois blocos std140 ao anel de uniforms: o de vertice
 // (1616 bytes: b, flip_viewport, i[4], f[96]) e o de fragmento (6112 bytes,
@@ -35,7 +35,7 @@
 #include <string_view>
 #include <vector>
 
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 
 namespace Fast::PicaGlUniformTrim {
 
@@ -57,46 +57,46 @@ struct Member {
 
 namespace detail {
 
-constexpr size_t kVec4 = Oot3d::kPicaPackedVec4Bytes;
+constexpr size_t kVec4 = Sm3dl::kPicaPackedVec4Bytes;
 
 inline constexpr std::array<Member, 4> kVertexMembers{{
-    {"b", Oot3d::kPicaPackedVertexBooleanMaskOffset, 4U, 0U},
-    {"flip_viewport", Oot3d::kPicaPackedVertexFlipViewportOffset, 4U, 0U},
-    {"i", Oot3d::kPicaPackedVertexIntegerOffset, kVec4, 4U},
-    {"f", Oot3d::kPicaPackedVertexFloatOffset, kVec4, 96U},
+    {"b", Sm3dl::kPicaPackedVertexBooleanMaskOffset, 4U, 0U},
+    {"flip_viewport", Sm3dl::kPicaPackedVertexFlipViewportOffset, 4U, 0U},
+    {"i", Sm3dl::kPicaPackedVertexIntegerOffset, kVec4, 4U},
+    {"f", Sm3dl::kPicaPackedVertexFloatOffset, kVec4, 96U},
 }};
 
 inline constexpr std::array<Member, 25> kFragmentMembers{{
-    {"tev_constants", Oot3d::kPicaPackedFragmentTevConstantsOffset, kVec4, 6U},
-    {"combiner_buffer_color", Oot3d::kPicaPackedFragmentCombinerBufferOffset, kVec4, 0U},
-    {"alpha_reference", Oot3d::kPicaPackedFragmentAlphaReferenceOffset, 4U, 0U},
-    {"depth_scale", Oot3d::kPicaPackedFragmentDepthScaleOffset, 4U, 0U},
-    {"depth_offset", Oot3d::kPicaPackedFragmentDepthOffsetOffset, 4U, 0U},
-    {"w_buffering", Oot3d::kPicaPackedFragmentWBufferingOffset, 4U, 0U},
-    {"fog_color", Oot3d::kPicaPackedFragmentFogColorOffset, kVec4, 0U},
-    {"fog_lut", Oot3d::kPicaPackedFragmentFogLutOffset, kVec4, 64U},
-    {"texture_lod_bias", Oot3d::kPicaPackedFragmentTextureLodBiasOffset, kVec4, 0U},
-    {"lighting_specular0", Oot3d::kPicaPackedFragmentLightingSpecular0Offset, kVec4, 8U},
-    {"lighting_specular1", Oot3d::kPicaPackedFragmentLightingSpecular1Offset, kVec4, 8U},
-    {"lighting_diffuse", Oot3d::kPicaPackedFragmentLightingDiffuseOffset, kVec4, 8U},
-    {"lighting_ambient", Oot3d::kPicaPackedFragmentLightingAmbientOffset, kVec4, 8U},
-    {"lighting_position", Oot3d::kPicaPackedFragmentLightingPositionOffset, kVec4, 8U},
-    {"lighting_spot_direction", Oot3d::kPicaPackedFragmentLightingSpotDirectionOffset, kVec4, 8U},
-    {"lighting_attenuation", Oot3d::kPicaPackedFragmentLightingAttenuationOffset, kVec4, 8U},
-    {"lighting_global_ambient", Oot3d::kPicaPackedFragmentLightingGlobalAmbientOffset, kVec4, 0U},
-    {"shadow_texture_bias", Oot3d::kPicaPackedFragmentShadowTextureBiasOffset, 4U, 0U},
-    {"shadow_orthographic", Oot3d::kPicaPackedFragmentShadowOrthographicOffset, 4U, 0U},
-    {"shadow_bias_constant", Oot3d::kPicaPackedFragmentShadowBiasConstantOffset, 4U, 0U},
-    {"shadow_bias_linear", Oot3d::kPicaPackedFragmentShadowBiasLinearOffset, 4U, 0U},
+    {"tev_constants", Sm3dl::kPicaPackedFragmentTevConstantsOffset, kVec4, 6U},
+    {"combiner_buffer_color", Sm3dl::kPicaPackedFragmentCombinerBufferOffset, kVec4, 0U},
+    {"alpha_reference", Sm3dl::kPicaPackedFragmentAlphaReferenceOffset, 4U, 0U},
+    {"depth_scale", Sm3dl::kPicaPackedFragmentDepthScaleOffset, 4U, 0U},
+    {"depth_offset", Sm3dl::kPicaPackedFragmentDepthOffsetOffset, 4U, 0U},
+    {"w_buffering", Sm3dl::kPicaPackedFragmentWBufferingOffset, 4U, 0U},
+    {"fog_color", Sm3dl::kPicaPackedFragmentFogColorOffset, kVec4, 0U},
+    {"fog_lut", Sm3dl::kPicaPackedFragmentFogLutOffset, kVec4, 64U},
+    {"texture_lod_bias", Sm3dl::kPicaPackedFragmentTextureLodBiasOffset, kVec4, 0U},
+    {"lighting_specular0", Sm3dl::kPicaPackedFragmentLightingSpecular0Offset, kVec4, 8U},
+    {"lighting_specular1", Sm3dl::kPicaPackedFragmentLightingSpecular1Offset, kVec4, 8U},
+    {"lighting_diffuse", Sm3dl::kPicaPackedFragmentLightingDiffuseOffset, kVec4, 8U},
+    {"lighting_ambient", Sm3dl::kPicaPackedFragmentLightingAmbientOffset, kVec4, 8U},
+    {"lighting_position", Sm3dl::kPicaPackedFragmentLightingPositionOffset, kVec4, 8U},
+    {"lighting_spot_direction", Sm3dl::kPicaPackedFragmentLightingSpotDirectionOffset, kVec4, 8U},
+    {"lighting_attenuation", Sm3dl::kPicaPackedFragmentLightingAttenuationOffset, kVec4, 8U},
+    {"lighting_global_ambient", Sm3dl::kPicaPackedFragmentLightingGlobalAmbientOffset, kVec4, 0U},
+    {"shadow_texture_bias", Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset, 4U, 0U},
+    {"shadow_orthographic", Sm3dl::kPicaPackedFragmentShadowOrthographicOffset, 4U, 0U},
+    {"shadow_bias_constant", Sm3dl::kPicaPackedFragmentShadowBiasConstantOffset, 4U, 0U},
+    {"shadow_bias_linear", Sm3dl::kPicaPackedFragmentShadowBiasLinearOffset, 4U, 0U},
     // Programa parametrico: structs (tamanho = distancia ao proximo membro).
-    {"tev_program", Oot3d::kPicaPackedFragmentTevProgramOffset,
-     Oot3d::kPicaPackedFragmentLightingProgramOffset - Oot3d::kPicaPackedFragmentTevProgramOffset, 0U},
-    {"lighting_program", Oot3d::kPicaPackedFragmentLightingProgramOffset,
-     Oot3d::kPicaPackedFragmentControlOffset - Oot3d::kPicaPackedFragmentLightingProgramOffset, 0U},
-    {"fragment_control", Oot3d::kPicaPackedFragmentControlOffset,
-     Oot3d::kPicaPackedFragmentProcTexOffset - Oot3d::kPicaPackedFragmentControlOffset, 0U},
-    {"proctex_program", Oot3d::kPicaPackedFragmentProcTexOffset,
-     Oot3d::kPicaPackedFragmentUniformSize - Oot3d::kPicaPackedFragmentProcTexOffset, 0U},
+    {"tev_program", Sm3dl::kPicaPackedFragmentTevProgramOffset,
+     Sm3dl::kPicaPackedFragmentLightingProgramOffset - Sm3dl::kPicaPackedFragmentTevProgramOffset, 0U},
+    {"lighting_program", Sm3dl::kPicaPackedFragmentLightingProgramOffset,
+     Sm3dl::kPicaPackedFragmentControlOffset - Sm3dl::kPicaPackedFragmentLightingProgramOffset, 0U},
+    {"fragment_control", Sm3dl::kPicaPackedFragmentControlOffset,
+     Sm3dl::kPicaPackedFragmentProcTexOffset - Sm3dl::kPicaPackedFragmentControlOffset, 0U},
+    {"proctex_program", Sm3dl::kPicaPackedFragmentProcTexOffset,
+     Sm3dl::kPicaPackedFragmentUniformSize - Sm3dl::kPicaPackedFragmentProcTexOffset, 0U},
 }};
 
 constexpr bool IsIdent(char c) noexcept {

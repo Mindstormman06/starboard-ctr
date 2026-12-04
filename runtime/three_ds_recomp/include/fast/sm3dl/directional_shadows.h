@@ -7,7 +7,7 @@
 #include <span>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class DirectionalShadowMode : uint8_t {
     Off,
@@ -114,4 +114,4 @@ TransformPicaLightDirectionToWorld(
 
 [[nodiscard]] std::string_view DirectionalShadowPlanStatusName(DirectionalShadowPlanStatus status) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

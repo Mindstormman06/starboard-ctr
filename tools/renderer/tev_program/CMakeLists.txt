@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(TriAevumTevProgramTests LANGUAGES CXX)
+project(Sm3dlTevProgramTests LANGUAGES CXX)
 enable_testing()
 add_executable(frame_time_distribution_tests frame_time_distribution_tests.cpp)
 target_compile_features(frame_time_distribution_tests PRIVATE cxx_std_20)
@@ -7,29 +7,29 @@ target_include_directories(frame_time_distribution_tests PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../../../runtime/three_ds_recomp/include")
 add_test(NAME frame_time_distribution COMMAND frame_time_distribution_tests)
 add_executable(presentation_pacer_tests presentation_pacer_tests.cpp
-    "${CMAKE_CURRENT_LIST_DIR}/../../oot3d/native_game_runtime/oot3d_native_presentation_pacer.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl/native_game_runtime/sm3dl_native_presentation_pacer.cpp")
 target_compile_features(presentation_pacer_tests PRIVATE cxx_std_20)
 target_include_directories(presentation_pacer_tests PRIVATE
-    "${CMAKE_CURRENT_LIST_DIR}/../../oot3d/native_game_runtime")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl/native_game_runtime")
 add_test(NAME presentation_pacer COMMAND presentation_pacer_tests)
 find_package(Vulkan REQUIRED)
 find_path(SHADERC_INCLUDE_DIR shaderc/shaderc.hpp HINTS "$ENV{VULKAN_SDK}" PATH_SUFFIXES include Include REQUIRED)
 find_library(SHADERC_LIBRARY NAMES shaderc_shared shaderc HINTS "$ENV{VULKAN_SDK}" PATH_SUFFIXES lib Lib REQUIRED)
 get_filename_component(runtime "${CMAKE_CURRENT_LIST_DIR}/../../../runtime/three_ds_recomp" ABSOLUTE)
 add_executable(texture_source_cache_tests texture_source_cache_tests.cpp
-    "${runtime}/src/fast/oot3d/grass_texture_source_cache.cpp"
-    "${runtime}/src/fast/oot3d/grass_texture_twins.cpp"
-    "${runtime}/src/fast/oot3d/texture_preview_artifact.cpp"
-    "${runtime}/src/fast/oot3d/grass_surface_extractor.cpp"
-    "${runtime}/src/fast/oot3d/grass_overlay_mask.cpp"
-    "${runtime}/src/fast/oot3d/grass_visibility.cpp")
+    "${runtime}/src/fast/sm3dl/grass_texture_source_cache.cpp"
+    "${runtime}/src/fast/sm3dl/grass_texture_twins.cpp"
+    "${runtime}/src/fast/sm3dl/texture_preview_artifact.cpp"
+    "${runtime}/src/fast/sm3dl/grass_surface_extractor.cpp"
+    "${runtime}/src/fast/sm3dl/grass_overlay_mask.cpp"
+    "${runtime}/src/fast/sm3dl/grass_visibility.cpp")
 target_compile_features(texture_source_cache_tests PRIVATE cxx_std_20)
 target_include_directories(texture_source_cache_tests PRIVATE "${runtime}/include")
 add_test(NAME texture_source_cache COMMAND texture_source_cache_tests)
 add_executable(grass_spacing_tests grass_spacing_tests.cpp
-    "${runtime}/src/fast/oot3d/grass_surface_extractor.cpp"
-    "${runtime}/src/fast/oot3d/grass_overlay_mask.cpp"
-    "${runtime}/src/fast/oot3d/grass_visibility.cpp")
+    "${runtime}/src/fast/sm3dl/grass_surface_extractor.cpp"
+    "${runtime}/src/fast/sm3dl/grass_overlay_mask.cpp"
+    "${runtime}/src/fast/sm3dl/grass_visibility.cpp")
 target_compile_features(grass_spacing_tests PRIVATE cxx_std_20)
 target_include_directories(grass_spacing_tests PRIVATE "${runtime}/include")
 add_test(NAME grass_spacing COMMAND grass_spacing_tests)
@@ -38,7 +38,7 @@ target_compile_features(grass_cluster_order_tests PRIVATE cxx_std_20)
 target_include_directories(grass_cluster_order_tests PRIVATE "${runtime}/include")
 add_test(NAME grass_cluster_order COMMAND grass_cluster_order_tests)
 add_executable(grass_partition_tests grass_partition_tests.cpp
-    "${runtime}/src/fast/oot3d/grass_visibility.cpp")
+    "${runtime}/src/fast/sm3dl/grass_visibility.cpp")
 target_compile_features(grass_partition_tests PRIVATE cxx_std_20)
 target_include_directories(grass_partition_tests PRIVATE "${runtime}/include")
 add_test(NAME grass_partition COMMAND grass_partition_tests)
@@ -47,10 +47,10 @@ target_include_directories(pica_tev_program PUBLIC "${runtime}/include")
 target_compile_features(pica_tev_program PUBLIC cxx_std_20)
 add_executable(pica_tev_gpu_tests tev_gpu_tests.cpp)
 add_library(canonical_fragment_compile_check OBJECT
-    "${CMAKE_CURRENT_LIST_DIR}/../../oot3d/native_pica_frontend/oot3d_native_pica_fragment_shader_gen.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl/native_pica_frontend/sm3dl_native_pica_fragment_shader_gen.cpp")
 target_compile_features(canonical_fragment_compile_check PRIVATE cxx_std_20)
 target_include_directories(canonical_fragment_compile_check PRIVATE "${runtime}/include"
-    "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 target_include_directories(pica_tev_gpu_tests PRIVATE "${SHADERC_INCLUDE_DIR}")
 target_link_libraries(pica_tev_gpu_tests PRIVATE pica_tev_program Vulkan::Vulkan "${SHADERC_LIBRARY}")
 if(WIN32)
@@ -59,41 +59,41 @@ if(WIN32)
         "${SHADERC_RUNTIME}" "$<TARGET_FILE_DIR:pica_tev_gpu_tests>")
 endif()
 add_test(NAME pica_tev_gpu COMMAND pica_tev_gpu_tests)
-get_filename_component(frontend "${CMAKE_CURRENT_LIST_DIR}/../../oot3d/native_pica_frontend" ABSOLUTE)
-get_filename_component(game_runtime "${CMAKE_CURRENT_LIST_DIR}/../../oot3d/native_game_runtime" ABSOLUTE)
+get_filename_component(frontend "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl/native_pica_frontend" ABSOLUTE)
+get_filename_component(game_runtime "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl/native_game_runtime" ABSOLUTE)
 add_executable(tev_generator_consumer_tests generator_consumer_tests.cpp
-    "${frontend}/oot3d_native_pica_fragment_shader_gen.cpp"
-    "${frontend}/oot3d_native_pica_fragment_lighting_gen.cpp"
-    "${frontend}/oot3d_native_pica_proctex.cpp"
-    "${runtime}/src/fast/oot3d/pica_fragment_lighting.cpp")
+    "${frontend}/sm3dl_native_pica_fragment_shader_gen.cpp"
+    "${frontend}/sm3dl_native_pica_fragment_lighting_gen.cpp"
+    "${frontend}/sm3dl_native_pica_proctex.cpp"
+    "${runtime}/src/fast/sm3dl/pica_fragment_lighting.cpp")
 target_include_directories(tev_generator_consumer_tests PRIVATE "${frontend}" "${runtime}/include"
-    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 target_link_libraries(tev_generator_consumer_tests PRIVATE pica_tev_program "${SHADERC_LIBRARY}")
 if(WIN32)
     add_custom_command(TARGET tev_generator_consumer_tests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${SHADERC_RUNTIME}" "$<TARGET_FILE_DIR:tev_generator_consumer_tests>")
 endif()
 add_library(tev_consumer_compile_check OBJECT
-    "${game_runtime}/oot3d_native_pica_vulkan_plan.cpp"
-    "${game_runtime}/oot3d_native_pica_vulkan_bridge.cpp"
-    "${game_runtime}/oot3d_native_pica_visual_savestate.cpp")
+    "${game_runtime}/sm3dl_native_pica_vulkan_plan.cpp"
+    "${game_runtime}/sm3dl_native_pica_vulkan_bridge.cpp"
+    "${game_runtime}/sm3dl_native_pica_visual_savestate.cpp")
 target_compile_features(tev_consumer_compile_check PRIVATE cxx_std_20)
 target_include_directories(tev_consumer_compile_check PRIVATE "${frontend}" "${runtime}/include"
-    "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 add_test(NAME tev_generator_consumer COMMAND tev_generator_consumer_tests)
 set_tests_properties(tev_generator_consumer PROPERTIES TIMEOUT 60)
 add_executable(tev_uniform_codec_tests uniform_codec_tests.cpp)
 target_compile_features(tev_uniform_codec_tests PRIVATE cxx_std_20)
 target_include_directories(tev_uniform_codec_tests PRIVATE "${frontend}" "${game_runtime}" "${runtime}/include"
-    "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 add_test(NAME tev_uniform_codec COMMAND tev_uniform_codec_tests)
 set_tests_properties(pica_tev_gpu PROPERTIES TIMEOUT 180)
 add_executable(pica_lighting_gpu_tests lighting_gpu_tests.cpp
-    "${frontend}/oot3d_native_pica_fragment_lighting_gen.cpp"
-    "${runtime}/src/fast/oot3d/pica_fragment_lighting.cpp")
+    "${frontend}/sm3dl_native_pica_fragment_lighting_gen.cpp"
+    "${runtime}/src/fast/sm3dl/pica_fragment_lighting.cpp")
 target_compile_features(pica_lighting_gpu_tests PRIVATE cxx_std_20)
 target_include_directories(pica_lighting_gpu_tests PRIVATE "${frontend}" "${runtime}/include"
-    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 target_link_libraries(pica_lighting_gpu_tests PRIVATE Vulkan::Vulkan "${SHADERC_LIBRARY}")
 if(WIN32)
     add_custom_command(TARGET pica_lighting_gpu_tests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -184,7 +184,7 @@ endif()
 add_test(NAME diffuse_gi_m4_gpu COMMAND diffuse_gi_m4_gpu_tests)
 set_tests_properties(diffuse_gi_m4_gpu PROPERTIES TIMEOUT 300)
 add_executable(scene_coverage_gpu_tests scene_coverage_gpu_tests.cpp
-    "${runtime}/src/fast/oot3d/pica_nri_pipeline_state.cpp")
+    "${runtime}/src/fast/sm3dl/pica_nri_pipeline_state.cpp")
 target_compile_features(scene_coverage_gpu_tests PRIVATE cxx_std_20)
 target_compile_definitions(scene_coverage_gpu_tests PRIVATE ENABLE_RENDERER3DS_VULKAN)
 target_include_directories(scene_coverage_gpu_tests PRIVATE "${runtime}/include" "${SHADERC_INCLUDE_DIR}")
@@ -206,10 +206,10 @@ if(WIN32)
 endif()
 add_test(NAME pica_texture_copy_derive_gpu COMMAND pica_texture_copy_derive_gpu_tests)
 set_tests_properties(pica_texture_copy_derive_gpu PROPERTIES TIMEOUT 60)
-add_executable(pica_proctex_gpu_tests proctex_gpu_tests.cpp "${frontend}/oot3d_native_pica_proctex.cpp")
+add_executable(pica_proctex_gpu_tests proctex_gpu_tests.cpp "${frontend}/sm3dl_native_pica_proctex.cpp")
 target_compile_features(pica_proctex_gpu_tests PRIVATE cxx_std_20)
 target_include_directories(pica_proctex_gpu_tests PRIVATE "${frontend}" "${runtime}/include"
-    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 target_link_libraries(pica_proctex_gpu_tests PRIVATE Vulkan::Vulkan "${SHADERC_LIBRARY}")
 if(WIN32)
     add_custom_command(TARGET pica_proctex_gpu_tests POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -236,14 +236,14 @@ target_include_directories(pica_preparation_queue_tests PRIVATE "${runtime}/incl
 add_test(NAME pica_preparation_queue COMMAND pica_preparation_queue_tests)
 
 add_executable(build_fragment_artifacts build_fragment_artifacts.cpp
-    "${frontend}/oot3d_native_pica_fragment_shader_gen.cpp"
-    "${frontend}/oot3d_native_pica_fragment_lighting_gen.cpp"
-    "${frontend}/oot3d_native_pica_proctex.cpp"
-    "${runtime}/src/fast/oot3d/pica_fragment_lighting.cpp"
+    "${frontend}/sm3dl_native_pica_fragment_shader_gen.cpp"
+    "${frontend}/sm3dl_native_pica_fragment_lighting_gen.cpp"
+    "${frontend}/sm3dl_native_pica_proctex.cpp"
+    "${runtime}/src/fast/sm3dl/pica_fragment_lighting.cpp"
     "${runtime}/src/fast/renderer3ds/pica_nri_shader_contract.cpp")
 target_compile_features(build_fragment_artifacts PRIVATE cxx_std_20)
 target_include_directories(build_fragment_artifacts PRIVATE "${frontend}" "${runtime}/include"
-    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${SHADERC_INCLUDE_DIR}" "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 target_link_libraries(build_fragment_artifacts PRIVATE pica_tev_program "${SHADERC_LIBRARY}")
 target_sources(build_fragment_artifacts PRIVATE
     "${runtime}/src/fast/renderer3ds/pica_pbr_seam_shader.cpp"
@@ -252,21 +252,21 @@ target_sources(build_fragment_artifacts PRIVATE
     "${runtime}/src/fast/renderer3ds/point_shadow_map.cpp"
     "${runtime}/src/fast/renderer3ds/pica_vertex_surface.cpp"
     "${runtime}/src/fast/renderer3ds/virtual_shadow_map.cpp"
-    "${runtime}/src/fast/oot3d/directional_shadows.cpp"
-    "${runtime}/src/fast/oot3d/pica_directional_shadow_caster.cpp"
-    "${runtime}/src/fast/oot3d/pica_uber_effect_program.cpp"
-    "${runtime}/src/fast/oot3d/pica_directional_shadow_lighting.cpp"
-    "${runtime}/src/fast/oot3d/pica_directional_shadow_semantics.cpp"
-    "${runtime}/src/fast/oot3d/pica_reactive_mask.cpp"
-    "${runtime}/src/fast/oot3d/pica_reflection_material.cpp"
-    "${runtime}/src/fast/oot3d/pica_toon_shader.cpp"
-    "${runtime}/src/fast/oot3d/pica_shader_pipeline_cache.cpp"
-    "${runtime}/src/fast/oot3d/pica_rigid_motion.cpp"
-    "${runtime}/src/fast/oot3d/pica_shader_instrumentation.cpp")
+    "${runtime}/src/fast/sm3dl/directional_shadows.cpp"
+    "${runtime}/src/fast/sm3dl/pica_directional_shadow_caster.cpp"
+    "${runtime}/src/fast/sm3dl/pica_uber_effect_program.cpp"
+    "${runtime}/src/fast/sm3dl/pica_directional_shadow_lighting.cpp"
+    "${runtime}/src/fast/sm3dl/pica_directional_shadow_semantics.cpp"
+    "${runtime}/src/fast/sm3dl/pica_reactive_mask.cpp"
+    "${runtime}/src/fast/sm3dl/pica_reflection_material.cpp"
+    "${runtime}/src/fast/sm3dl/pica_toon_shader.cpp"
+    "${runtime}/src/fast/sm3dl/pica_shader_pipeline_cache.cpp"
+    "${runtime}/src/fast/sm3dl/pica_rigid_motion.cpp"
+    "${runtime}/src/fast/sm3dl/pica_shader_instrumentation.cpp")
 include("${runtime}/cmake/spirv_pack.cmake")
-foreach(_pack renderer3ds/pica_native_fragment oot3d/pica_temporal_fragment oot3d/pica_toon_fragment
-              oot3d/pica_uber_fragment oot3d/pica_caster_fragment)
-    triaevum_add_spirv_pack(build_fragment_artifacts "${runtime}/src/fast/${_pack}_binaries.cpp"
+foreach(_pack renderer3ds/pica_native_fragment sm3dl/pica_temporal_fragment sm3dl/pica_toon_fragment
+              sm3dl/pica_uber_fragment sm3dl/pica_caster_fragment)
+    sm3dl_add_spirv_pack(build_fragment_artifacts "${runtime}/src/fast/${_pack}_binaries.cpp"
         "${runtime}/src/fast/${_pack}.spvpack")
 endforeach()
 add_test(NAME pica_fragment_artifacts COMMAND build_fragment_artifacts --check)
@@ -284,7 +284,7 @@ endif()
 find_package(spdlog CONFIG REQUIRED)
 include("${runtime}/cmake/pass_shader_sources.cmake")
 add_executable(build_pass_artifacts build_pass_artifacts.cpp)
-triaevum_add_pass_shader_sources(build_pass_artifacts)
+sm3dl_add_pass_shader_sources(build_pass_artifacts)
 target_compile_features(build_pass_artifacts PRIVATE cxx_std_20)
 target_include_directories(build_pass_artifacts PRIVATE "${runtime}/include" "${SHADERC_INCLUDE_DIR}")
 target_link_libraries(build_pass_artifacts PRIVATE "${SHADERC_LIBRARY}" ${CMAKE_DL_LIBS})
@@ -303,11 +303,11 @@ if(THREE_DS_RECOMP_ENABLE_IMMERSE)
 endif()
 
 add_executable(grass_motion_gpu_tests grass_motion_gpu_tests.cpp
-    "${runtime}/src/fast/oot3d/grass_gpu_instance_compactor.cpp"
-    "${runtime}/src/fast/oot3d/grass_interaction_field.cpp")
-triaevum_add_pass_shader_sources(grass_motion_gpu_tests)
+    "${runtime}/src/fast/sm3dl/grass_gpu_instance_compactor.cpp"
+    "${runtime}/src/fast/sm3dl/grass_interaction_field.cpp")
+sm3dl_add_pass_shader_sources(grass_motion_gpu_tests)
 target_compile_features(grass_motion_gpu_tests PRIVATE cxx_std_20)
-target_compile_definitions(grass_motion_gpu_tests PRIVATE ENABLE_OOT3D_VULKAN)
+target_compile_definitions(grass_motion_gpu_tests PRIVATE ENABLE_SM3DL_VULKAN)
 target_include_directories(grass_motion_gpu_tests PRIVATE "${runtime}/include" "${SHADERC_INCLUDE_DIR}")
 target_link_libraries(grass_motion_gpu_tests PRIVATE Vulkan::Vulkan "${SHADERC_LIBRARY}" ${CMAKE_DL_LIBS})
 if(WIN32)
@@ -319,7 +319,7 @@ set_tests_properties(grass_motion_gpu PROPERTIES TIMEOUT 120)
 
 # Diffuse GI runtime pass (M5 Stage A): the pass object runs the precompiled
 # kernels of builtin_pass.spvpack against the FP32 twins
-# (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5"). The pass shader sources bring the
+# (docs/SM3DL_SCREEN_SPACE_GI.md, "M5"). The pass shader sources bring the
 # pack, its catalogue and the GI module code the kernels' parameters use.
 add_executable(diffuse_gi_pass_gpu_tests diffuse_gi_pass_gpu_tests.cpp
     "${runtime}/src/fast/renderer/diffuse_gi_scene.cpp"
@@ -327,11 +327,11 @@ add_executable(diffuse_gi_pass_gpu_tests diffuse_gi_pass_gpu_tests.cpp
     "${runtime}/src/fast/renderer/diffuse_gi_temporal.cpp"
     "${runtime}/src/fast/renderer/diffuse_gi_pass_plan.cpp"
     "${runtime}/src/fast/renderer/diffuse_gi_pass.cpp"
-    "${runtime}/src/fast/oot3d/diffuse_gi_adapter.cpp")
-# M5 Stage B: the OOT3D adapter kernel with its Vulkan recording.
-set_source_files_properties("${runtime}/src/fast/oot3d/diffuse_gi_adapter.cpp" PROPERTIES
-    COMPILE_DEFINITIONS ENABLE_OOT3D_VULKAN)
-triaevum_add_pass_shader_sources(diffuse_gi_pass_gpu_tests)
+    "${runtime}/src/fast/sm3dl/diffuse_gi_adapter.cpp")
+# M5 Stage B: the SM3DL adapter kernel with its Vulkan recording.
+set_source_files_properties("${runtime}/src/fast/sm3dl/diffuse_gi_adapter.cpp" PROPERTIES
+    COMPILE_DEFINITIONS ENABLE_SM3DL_VULKAN)
+sm3dl_add_pass_shader_sources(diffuse_gi_pass_gpu_tests)
 target_compile_features(diffuse_gi_pass_gpu_tests PRIVATE cxx_std_20)
 target_include_directories(diffuse_gi_pass_gpu_tests PRIVATE "${runtime}/include" "${SHADERC_INCLUDE_DIR}")
 target_link_libraries(diffuse_gi_pass_gpu_tests PRIVATE Vulkan::Vulkan "${SHADERC_LIBRARY}" ${CMAKE_DL_LIBS})
@@ -343,8 +343,8 @@ add_test(NAME diffuse_gi_pass_gpu COMMAND diffuse_gi_pass_gpu_tests)
 set_tests_properties(diffuse_gi_pass_gpu PROPERTIES TIMEOUT 300)
 
 add_executable(reflection_weight_gpu_tests reflection_weight_gpu_tests.cpp
-    "${runtime}/src/fast/oot3d/hiz_reflection.cpp"
-    "${runtime}/src/fast/oot3d/reflection_ibl.cpp")
+    "${runtime}/src/fast/sm3dl/hiz_reflection.cpp"
+    "${runtime}/src/fast/sm3dl/reflection_ibl.cpp")
 target_compile_features(reflection_weight_gpu_tests PRIVATE cxx_std_20)
 target_include_directories(reflection_weight_gpu_tests PRIVATE "${runtime}/include" "${SHADERC_INCLUDE_DIR}")
 target_link_libraries(reflection_weight_gpu_tests PRIVATE Vulkan::Vulkan "${SHADERC_LIBRARY}")
@@ -371,24 +371,24 @@ endif()
 add_test(NAME pbr_seam_gpu_tests COMMAND pbr_seam_gpu_tests)
 set_tests_properties(pbr_seam_gpu_tests PROPERTIES TIMEOUT 120)
 add_executable(build_vertex_artifacts build_vertex_artifacts.cpp
-    "${runtime}/src/fast/oot3d/pica_rigid_motion.cpp"
-    "${frontend}/oot3d_native_pica_shader_gen.cpp"
+    "${runtime}/src/fast/sm3dl/pica_rigid_motion.cpp"
+    "${frontend}/sm3dl_native_pica_shader_gen.cpp"
     "${frontend}/../third_party/azahar_pica/video_core/shader/generator/glsl_shader_decompiler.cpp"
     "${runtime}/src/fast/renderer3ds/pica_vertex_surface.cpp"
-    "${runtime}/src/fast/oot3d/pica_directional_shadow_caster.cpp"
+    "${runtime}/src/fast/sm3dl/pica_directional_shadow_caster.cpp"
     "${runtime}/src/fast/renderer3ds/pica_nri_shader_contract.cpp"
     "${runtime}/src/fast/renderer3ds/pica_surface_lighting.cpp")
-triaevum_add_spirv_pack(build_vertex_artifacts "${frontend}/oot3d_native_vertex_binaries.cpp"
-    "${frontend}/oot3d_native_vertex.spvpack")
+sm3dl_add_spirv_pack(build_vertex_artifacts "${frontend}/sm3dl_native_vertex_binaries.cpp"
+    "${frontend}/sm3dl_native_vertex.spvpack")
 target_compile_features(build_vertex_artifacts PRIVATE cxx_std_20)
 target_include_directories(build_vertex_artifacts PRIVATE "${frontend}" "${runtime}/include"
     "${frontend}/../third_party/azahar_pica" "${SHADERC_INCLUDE_DIR}"
-    "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 target_link_libraries(build_vertex_artifacts PRIVATE spdlog::spdlog "${SHADERC_LIBRARY}")
-set(OOT3D_SHADER_TEST_ROMFS "" CACHE PATH "Private extracted ROMFS for offline vertex artifact validation")
-if(OOT3D_SHADER_TEST_ROMFS)
+set(SM3DL_SHADER_TEST_ROMFS "" CACHE PATH "Private extracted ROMFS for offline vertex artifact validation")
+if(SM3DL_SHADER_TEST_ROMFS)
     add_test(NAME pica_vertex_artifacts COMMAND build_vertex_artifacts --check
-        "${OOT3D_SHADER_TEST_ROMFS}/CmbVShader.shbin" "${OOT3D_SHADER_TEST_ROMFS}/profile.shbin")
+        "${SM3DL_SHADER_TEST_ROMFS}/CmbVShader.shbin" "${SM3DL_SHADER_TEST_ROMFS}/profile.shbin")
     set_tests_properties(pica_vertex_artifacts PROPERTIES TIMEOUT 120)
 endif()
 if(MSVC)
@@ -411,7 +411,7 @@ add_executable(export_vertex_programs export_vertex_programs.cpp
 target_compile_features(export_vertex_programs PRIVATE cxx_std_20)
 target_include_directories(export_vertex_programs PRIVATE "${runtime}/include"
     "${frontend}/../third_party/azahar_pica"
-    "${CMAKE_CURRENT_LIST_DIR}/../../triaevum_release/vendor/include")
+    "${CMAKE_CURRENT_LIST_DIR}/../../sm3dl_release/vendor/include")
 target_link_libraries(export_vertex_programs PRIVATE spdlog::spdlog)
 if(MSVC)
     set_property(TARGET export_vertex_programs PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

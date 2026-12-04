@@ -5,15 +5,15 @@
 // docs/pesquisas/2026-11-05-saves-seguros.md.
 //
 // - Escrita atômica: a primeira escrita de uma transação copia o arquivo para
-//   <nome>.triaevum-tmp e toda E/S vai para essa cópia. Regra de commit (por
+//   <nome>.sm3dl-tmp e toda E/S vai para essa cópia. Regra de commit (por
 //   transação e handle): a transação de um arquivo é confirmada quando o
 //   ÚLTIMO handle que escreveu nela dá Flush ou fecha (FSFILE_Close ou
 //   svcCloseHandle), ou no ControlArchive (commit do archive inteiro, como o
 //   commit de save com journaling do 3DS). Handle só de leitura nunca
 //   confirma. Write/SetSize que falha (SD cheio) marca a transação como
 //   falha: ela nunca é instalada; vai para <save>-backups/incompleto-*.
-//   Confirmar = tmp -> <nome>.triaevum-new -> <nome>. O rename do Horizon
-//   não sobrescreve (EEXIST): o destino vira <nome>.triaevum-old, o novo
+//   Confirmar = tmp -> <nome>.sm3dl-new -> <nome>. O rename do Horizon
+//   não sobrescreve (EEXIST): o destino vira <nome>.sm3dl-old, o novo
 //   entra, e só então o .old sai; se o rename do novo falha, o .old volta.
 //   A recuperação (primeiro acesso ao save da execução: OpenArchive,
 //   OpenFile, E/S, GetFormatInfo ou restore de savestate) instala o .new,
@@ -22,9 +22,9 @@
 // - Backup rotativo: antes da primeira escrita (ou do DeleteFile) de cada
 //   arquivo numa execução, a versão anterior vai para
 //   <save>-backups/<AAAAMMDD-HHMMSS>/. A cópia é gravada como
-//   <nome>.triaevum-tmp, conferida (tamanho + checksum contra a origem) e só
+//   <nome>.sm3dl-tmp, conferida (tamanho + checksum contra a origem) e só
 //   então renomeada; cópia que não confere é descartada e não conta como
-//   cópia. A ordem das gerações vem de <save>-backups/.triaevum-geracoes
+//   cópia. A ordem das gerações vem de <save>-backups/.sm3dl-geracoes
 //   (ordem de criação), não da data no nome (o relógio do console pode
 //   voltar). Ficam as últimas kCtrSaveBackupGenerations, sem apagar uma
 //   geração que tenha a única cópia de um arquivo nem a recém-criada.
@@ -41,27 +41,27 @@
 #include <string>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-inline constexpr std::string_view kCtrSaveJournalTemporarySuffix = ".triaevum-tmp";
-inline constexpr std::string_view kCtrSaveJournalCommittedSuffix = ".triaevum-new";
-inline constexpr std::string_view kCtrSaveJournalPreviousSuffix = ".triaevum-old";
+inline constexpr std::string_view kCtrSaveJournalTemporarySuffix = ".sm3dl-tmp";
+inline constexpr std::string_view kCtrSaveJournalCommittedSuffix = ".sm3dl-new";
+inline constexpr std::string_view kCtrSaveJournalPreviousSuffix = ".sm3dl-old";
 // Ordem de criação das gerações (um nome por linha), dentro de <save>-backups.
-inline constexpr std::string_view kCtrSaveBackupOrderFile = ".triaevum-geracoes";
+inline constexpr std::string_view kCtrSaveBackupOrderFile = ".sm3dl-geracoes";
 inline constexpr size_t kCtrSaveBackupGenerations = 20U;
 
-// Layout do Switch. O OoT3D fica EXATAMENTE onde sempre esteve (o argv padrão
-// de oot3d_native_game.cpp usa o mesmo literal; guarda em test_bug_guards.py).
-inline constexpr std::string_view kOot3dSwitchSaveDataDirectory = "sdmc:/switch/sm3dl/savedata";
-inline constexpr std::string_view kTriAevumSwitchTitlesRoot = "sdmc:/switch/triaevum";
+// Layout do Switch. O SM3DL fica EXATAMENTE onde sempre esteve (o argv padrão
+// de sm3dl_native_game.cpp usa o mesmo literal; guarda em test_bug_guards.py).
+inline constexpr std::string_view kSm3dlSwitchSaveDataDirectory = "sdmc:/switch/sm3dl/savedata";
+inline constexpr std::string_view kSm3dlSwitchTitlesRoot = "sdmc:/switch/sm3dl";
 
-// sdmc:/switch/sm3dl/savedata para o OoT3D; sdmc:/switch/triaevum/<id de 16
+// sdmc:/switch/sm3dl/savedata para o SM3DL; sdmc:/switch/sm3dl/<id de 16
 // dígitos hex>/savedata para qualquer outro título.
-std::filesystem::path CtrSwitchSaveDataDirectory(bool oot3dTitle, std::optional<uint64_t> titleId);
-// A pasta pedida, exceto quando um título que não é o OoT3D cairia dentro da
-// pasta de save do OoT3D (argv padrão do NRO): aí vai para a pasta do título.
+std::filesystem::path CtrSwitchSaveDataDirectory(bool sm3dlTitle, std::optional<uint64_t> titleId);
+// A pasta pedida, exceto quando um título que não é o SM3DL cairia dentro da
+// pasta de save do SM3DL (argv padrão do NRO): aí vai para a pasta do título.
 std::filesystem::path ResolveCtrTitleSaveDataDirectory(const std::filesystem::path& requested,
-                                                       bool oot3dTitle,
+                                                       bool sm3dlTitle,
                                                        std::optional<uint64_t> titleId);
 
 // Pasta sem separador final, normalizada só lexicalmente (funciona com
@@ -85,11 +85,11 @@ std::optional<std::array<uint32_t, 4>> CtrLegacySaveFormatInfo(const std::filesy
 // tenha a única cópia de algum arquivo nem keepGeneration (a recém-criada).
 // Só toca pastas AAAAMMDD-HHMMSS[-n]. Ordem: as que não estão em
 // kCtrSaveBackupOrderFile (anteriores ao arquivo de ordem) por nome, depois
-// as listadas na ordem do arquivo. Sobra de cópia (*.triaevum-tmp) não conta.
+// as listadas na ordem do arquivo. Sobra de cópia (*.sm3dl-tmp) não conta.
 void PruneCtrSaveBackups(const std::filesystem::path& backupRoot, size_t keep,
                          const std::filesystem::path& keepGeneration = {});
 // Troca destination por source. Tenta rename; se o destino existe e o rename
-// não sobrescreve (Horizon: EEXIST), o destino vira <destino>.triaevum-old, o
+// não sobrescreve (Horizon: EEXIST), o destino vira <destino>.sm3dl-old, o
 // source entra e o .old é removido; se o rename do source falha, o .old volta
 // para o lugar. destination nunca fica sem nenhuma das duas versões no disco.
 bool ReplaceCtrSaveFile(const std::filesystem::path& source, const std::filesystem::path& destination);
@@ -116,7 +116,7 @@ class CtrSaveJournal {
     // seja, no primeiro acesso ao save da execução (inclusive restore).
     void RecoverOnce();
     // Onde ler/escrever agora: o temporário se há escrita pendente; o
-    // .triaevum-new se a troca desta execução não conseguiu instalá-lo.
+    // .sm3dl-new se a troca desta execução não conseguiu instalá-lo.
     std::filesystem::path ActivePath(const std::filesystem::path& file) const;
     // Antes de escrever/redimensionar: backup (1x por execução), cópia para o
     // temporário (1x por transação) e registro do handle como escritor.
@@ -148,7 +148,7 @@ class CtrSaveJournal {
     std::filesystem::path Generation();
     // Confirma a transação (ou, se falhou, põe o temporário de lado).
     bool CommitNow(const std::string& key);
-    // Termina a instalação de um .triaevum-new que ficou para trás.
+    // Termina a instalação de um .sm3dl-new que ficou para trás.
     bool InstallStranded(const std::string& key);
 
     std::filesystem::path mDirectory;
@@ -162,4 +162,4 @@ class CtrSaveJournal {
     bool mRecovered = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

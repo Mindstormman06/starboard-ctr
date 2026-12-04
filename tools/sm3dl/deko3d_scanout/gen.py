@@ -2,7 +2,7 @@
 """Compila os shaders do scanout do deko3d com o uam e gera o cabeçalho
 runtime/three_ds_recomp/src/fast/backends/gfx_deko3d_scanout_dksh.h.
 
-Uso: python3 tools/oot3d/deko3d_scanout/gen.py [--uam /opt/devkitpro/tools/bin/uam]
+Uso: python3 tools/sm3dl/deko3d_scanout/gen.py [--uam /opt/devkitpro/tools/bin/uam]
 """
 import argparse
 import subprocess
@@ -38,8 +38,8 @@ def main():
         depth = compile_stage(args.uam, "frag", HERE / "depthonly_fsh.glsl", workdir)
     text = "\n".join([
         "#pragma once",
-        "// Gerado por tools/oot3d/deko3d_scanout/gen.py (uam) a partir de",
-        "// tools/oot3d/deko3d_scanout/scanout_{vsh,fsh}.glsl e depthonly_fsh.glsl. Não editar à mão.",
+        "// Gerado por tools/sm3dl/deko3d_scanout/gen.py (uam) a partir de",
+        "// tools/sm3dl/deko3d_scanout/scanout_{vsh,fsh}.glsl e depthonly_fsh.glsl. Não editar à mão.",
         "#include <cstdint>",
         "",
         "namespace Fast::Deko3d {",

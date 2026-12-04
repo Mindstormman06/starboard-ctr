@@ -186,7 +186,7 @@ class GfxRenderingAPI : public ::Fast::Renderer3ds::PicaRenderBackend {
     virtual bool SetNativeCullMode(GfxNativeCullMode mode) {
         return mode == GfxNativeCullMode::KeepAll;
     }
-    virtual bool SetOot3dNativeTransform(const float*) {
+    virtual bool SetSm3dlNativeTransform(const float*) {
         return false;
     }
     virtual bool DrawTrianglesCached(uint64_t, uint64_t, const float*, size_t, size_t) {
@@ -218,25 +218,25 @@ class GfxRenderingAPI : public ::Fast::Renderer3ds::PicaRenderBackend {
                                     has_depth_buffer, can_extract_depth);
         return true;
     }
-    virtual bool SupportsOot3dShadow2dR32uiPipeline() const {
+    virtual bool SupportsSm3dlShadow2dR32uiPipeline() const {
         return false;
     }
-    virtual bool BindOot3dShadow2dTexture(int, uint32_t) {
+    virtual bool BindSm3dlShadow2dTexture(int, uint32_t) {
         return false;
     }
-    virtual bool SetOot3dShadow2dShaderParameters(uint32_t, bool, bool) {
+    virtual bool SetSm3dlShadow2dShaderParameters(uint32_t, bool, bool) {
         return false;
     }
-    virtual bool SupportsOot3dPicaFogLut() const {
+    virtual bool SupportsSm3dlPicaFogLut() const {
         return false;
     }
-    virtual bool SetOot3dPicaFogShaderParameters(const uint32_t*, size_t, bool, uint64_t) {
+    virtual bool SetSm3dlPicaFogShaderParameters(const uint32_t*, size_t, bool, uint64_t) {
         return false;
     }
-    virtual bool SetOot3dPicaAlphaTestShaderParameters(bool, uint32_t, uint8_t) {
+    virtual bool SetSm3dlPicaAlphaTestShaderParameters(bool, uint32_t, uint8_t) {
         return false;
     }
-    virtual bool SupportsOot3dPicaTexture2() const {
+    virtual bool SupportsSm3dlPicaTexture2() const {
         return false;
     }
     virtual GfxNativePicaBackendStats GetNativePicaBackendStats() const noexcept {
@@ -274,12 +274,12 @@ class GfxRenderingAPI : public ::Fast::Renderer3ds::PicaRenderBackend {
         }
         return false;
     }
-    virtual bool StartOot3dShadow2dDepthEncodePass(int, uint32_t) {
+    virtual bool StartSm3dlShadow2dDepthEncodePass(int, uint32_t) {
         return false;
     }
-    virtual void EndOot3dShadow2dDepthEncodePass() {
+    virtual void EndSm3dlShadow2dDepthEncodePass() {
     }
-    virtual bool DrawOot3dShadow2dDepthEncodedTriangles(float[], size_t, size_t) {
+    virtual bool DrawSm3dlShadow2dDepthEncodedTriangles(float[], size_t, size_t) {
         return false;
     }
     virtual void StartDrawToFramebuffer(int fbId, float noiseScale) = 0;

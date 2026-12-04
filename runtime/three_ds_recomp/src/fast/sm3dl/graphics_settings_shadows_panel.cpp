@@ -1,8 +1,8 @@
-#include "fast/oot3d/graphics_settings_window.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/settings_panel_widgets.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/settings_panel_widgets.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 bool DrawDirectionalShadows(GraphicsSettings& settings, const GraphicsCapabilities& capabilities) {
     bool changed = false;
@@ -178,4 +178,4 @@ bool GraphicsSettingsPanel::DrawShadowSettings(GraphicsSettings& settings, const
     changed |= DrawPointShadows(settings, shadowCapabilities);
     return changed;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

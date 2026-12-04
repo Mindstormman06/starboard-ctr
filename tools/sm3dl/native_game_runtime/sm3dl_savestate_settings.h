@@ -11,9 +11,9 @@
 #include <string>
 #include <vector>
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class TopScreenUiConfigRuntime;
 class NativeControlConfigRuntime;
@@ -41,8 +41,8 @@ struct SavestateSettingsApplyResult {
 
 // The graphics candidate a saved block produces: the saved values over the
 // current ones, keeping the current display mode.
-[[nodiscard]] Fast::Oot3d::GraphicsSettings MergeSavedGraphicsSettings(
-    const Fast::Oot3d::GraphicsSettings& saved,
-    const Fast::Oot3d::GraphicsSettings& current);
+[[nodiscard]] Fast::Sm3dl::GraphicsSettings MergeSavedGraphicsSettings(
+    const Fast::Sm3dl::GraphicsSettings& saved,
+    const Fast::Sm3dl::GraphicsSettings& current);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

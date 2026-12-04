@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_directional_shadow_semantics.h"
+#include "fast/sm3dl/pica_directional_shadow_semantics.h"
 
 #include <algorithm>
 #include <array>
@@ -6,7 +6,7 @@
 #include <iterator>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr float kMinimumLightEnergy = 1.0e-6F;
@@ -243,4 +243,4 @@ uint16_t ResolvePicaSurfaceDirectionalShadowMask(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

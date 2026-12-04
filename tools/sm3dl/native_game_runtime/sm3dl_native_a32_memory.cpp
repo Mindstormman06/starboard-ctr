@@ -1,7 +1,7 @@
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_native_deferred_read_stats.h"
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_native_deferred_read_stats.h"
 
-#include "oot3d_native_guest_memory_exclusive.h"
+#include "sm3dl_native_guest_memory_exclusive.h"
 
 #include <algorithm>
 #include <atomic>
@@ -10,7 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 bool RangeFits(uint32_t baseAddress, size_t size) {
@@ -591,7 +591,7 @@ nlohmann::json NativeA32Memory::CaptureState() const {
         });
     }
     return {
-        {"format", "oot3d_native_a32_memory_state_v1"},
+        {"format", "sm3dl_native_a32_memory_state_v1"},
         {"write_generation", WriteGeneration()},
         {"regions", std::move(regions)},
     };
@@ -602,7 +602,7 @@ bool NativeA32Memory::RestoreState(const nlohmann::json& state,
     try {
         if (!state.is_object() ||
             state.value("format", std::string{}) !=
-                "oot3d_native_a32_memory_state_v1" ||
+                "sm3dl_native_a32_memory_state_v1" ||
             !state.contains("regions") || !state["regions"].is_array()) {
             SetError(error, "native A32 memory state format is invalid");
             return false;
@@ -1204,16 +1204,16 @@ bool NativeA32Memory::LoadExclusive(uint32_t address, uint8_t size,
     return true;
 }
 
-oot3d::recomp::a32::ExclusiveStoreResult NativeA32Memory::StoreExclusive(
+sm3dl::recomp::a32::ExclusiveStoreResult NativeA32Memory::StoreExclusive(
     uint32_t address, uint8_t size, uint64_t value, uint64_t token,
     uint32_t* faultAddress) {
     if (token != WriteGeneration()) {
-        return oot3d::recomp::a32::ExclusiveStoreResult::ReservationLost;
+        return sm3dl::recomp::a32::ExclusiveStoreResult::ReservationLost;
     }
     if (!WriteSized(address, size, value, faultAddress)) {
-        return oot3d::recomp::a32::ExclusiveStoreResult::MemoryFault;
+        return sm3dl::recomp::a32::ExclusiveStoreResult::MemoryFault;
     }
-    return oot3d::recomp::a32::ExclusiveStoreResult::Success;
+    return sm3dl::recomp::a32::ExclusiveStoreResult::Success;
 }
 
 bool NativeA32Memory::AtomicSwap(uint32_t address, uint8_t size,
@@ -1228,4 +1228,4 @@ bool NativeA32Memory::AtomicSwap(uint32_t address, uint8_t size,
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

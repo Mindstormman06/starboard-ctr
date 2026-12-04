@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_texture_decode.h"
+#include "fast/sm3dl/pica_texture_decode.h"
 
 #include <gtest/gtest.h>
 
@@ -16,10 +16,10 @@ struct TextureCase {
     std::array<uint8_t, 4> Expected;
 };
 
-class Oot3dPicaTextureDecodeTest
+class Sm3dlPicaTextureDecodeTest
     : public testing::TestWithParam<TextureCase> {};
 
-TEST_P(Oot3dPicaTextureDecodeTest, DecodesNativeFirstTexel) {
+TEST_P(Sm3dlPicaTextureDecodeTest, DecodesNativeFirstTexel) {
     const auto& test = GetParam();
     std::vector<uint8_t> encoded(test.EncodedSize);
     std::copy(test.FirstBytes.begin(), test.FirstBytes.end(),
@@ -27,7 +27,7 @@ TEST_P(Oot3dPicaTextureDecodeTest, DecodesNativeFirstTexel) {
     std::vector<uint8_t> rgba8;
     std::string error;
 
-    ASSERT_TRUE(Fast::Oot3d::DecodePicaTextureRgba8(
+    ASSERT_TRUE(Fast::Sm3dl::DecodePicaTextureRgba8(
         test.Format, 1U, 1U, encoded, rgba8, &error))
         << error;
     ASSERT_EQ(rgba8.size(), 4U);
@@ -38,7 +38,7 @@ TEST_P(Oot3dPicaTextureDecodeTest, DecodesNativeFirstTexel) {
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    NativeFormats, Oot3dPicaTextureDecodeTest,
+    NativeFormats, Sm3dlPicaTextureDecodeTest,
     testing::Values(
         TextureCase{0U, 256U, {40U, 30U, 20U, 10U},
                     {10U, 20U, 30U, 40U}},
@@ -63,13 +63,13 @@ INSTANTIATE_TEST_SUITE_P(
         TextureCase{12U, 32U, {}, {2U, 2U, 2U, 255U}},
         TextureCase{13U, 64U, {}, {2U, 2U, 2U, 0U}}));
 
-TEST(Oot3dPicaTextureDecode, RejectsTruncatedAndUnknownFormats) {
+TEST(Sm3dlPicaTextureDecode, RejectsTruncatedAndUnknownFormats) {
     std::vector<uint8_t> rgba8;
     std::string error;
-    EXPECT_FALSE(Fast::Oot3d::DecodePicaTextureRgba8(
+    EXPECT_FALSE(Fast::Sm3dl::DecodePicaTextureRgba8(
         0U, 1U, 1U, {}, rgba8, &error));
     EXPECT_FALSE(error.empty());
-    EXPECT_FALSE(Fast::Oot3d::DecodePicaTextureRgba8(
+    EXPECT_FALSE(Fast::Sm3dl::DecodePicaTextureRgba8(
         14U, 1U, 1U, {}, rgba8, &error));
     EXPECT_FALSE(error.empty());
 }

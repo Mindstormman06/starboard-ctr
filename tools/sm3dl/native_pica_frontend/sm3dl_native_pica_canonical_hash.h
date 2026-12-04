@@ -5,7 +5,7 @@
 #include <cstring>
 #include <span>
 
-namespace Oot3dNativeGame::CanonicalHashDetail {
+namespace Sm3dlNativeGame::CanonicalHashDetail {
 
 inline constexpr uint64_t OffsetBasis = 1469598103934665603ULL;
 inline constexpr uint64_t Prime = 1099511628211ULL;
@@ -44,4 +44,4 @@ inline uint64_t AppendBytes(uint64_t hash, std::span<const uint8_t> bytes) noexc
     return hash;
 }
 
-} // namespace Oot3dNativeGame::CanonicalHashDetail
+} // namespace Sm3dlNativeGame::CanonicalHashDetail

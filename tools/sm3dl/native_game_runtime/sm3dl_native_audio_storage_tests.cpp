@@ -2,8 +2,8 @@
 #include "audio_core/codec.h"
 #include "audio_core/hle/source.h"
 #include "audio_core/interpolate.h"
-#include "oot3d_native_a32_dsp_hle.h"
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_memory.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <deque>
@@ -184,7 +184,7 @@ void SourceStateTest() {
 // Keep the first byte resident and the remainder device-owned so a one-byte
 // pointer observation produces observably wrong source playback state.
 void DeferredDspBufferTest() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     using Configuration = AudioCore::HLE::SourceConfiguration::Configuration;
     struct Case {
         Configuration::Format Format;
@@ -286,7 +286,7 @@ nlohmann::json ReadDspSnapshot(const char* path) {
 
 int main(int argc, char** argv) {
     try {
-        Require(argc == 1 || argc == 3, "usage: audio_storage_tests [before.oot3dsav after.oot3dsav]");
+        Require(argc == 1 || argc == 3, "usage: audio_storage_tests [before.sm3dlsav after.sm3dlsav]");
         QueueTest();
         CodecTests();
         const auto calls = ResamplerTests();

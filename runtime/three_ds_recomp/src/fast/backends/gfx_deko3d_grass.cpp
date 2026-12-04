@@ -8,10 +8,10 @@
 #include "fast/backends/gfx_deko3d.h"
 
 #if defined(__SWITCH__)
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/graphics_settings_persistence.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/pica_grass_source.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/pica_grass_source.h"
 #include "gfx_deko3d_api.h"
 #include "gfx_deko3d_device.h"
 
@@ -31,9 +31,9 @@ constexpr uint32_t kMaxBladesPerRoom = 20000U;
 constexpr uint64_t kLogEveryFrames = 600U;
 
 struct GrassState {
-    Oot3d::InteractiveGrassSettings Settings;
-    Oot3d::PicaGrassSourceState Sources;
-    Oot3d::PicaGrassPlacements Placements;
+    Sm3dl::InteractiveGrassSettings Settings;
+    Sm3dl::PicaGrassSourceState Sources;
+    Sm3dl::PicaGrassPlacements Placements;
     uint64_t DrawOrder = 0;
     uint64_t DrawFrame = ~0ULL;
     // Accumulated between logs.
@@ -67,9 +67,9 @@ void Deko3dConfigureGrass(std::string_view graphicsJson) {
     std::fclose(file);
     auto state = std::make_unique<GrassState>();
     try {
-        auto document = Oot3d::SerializeGraphicsSettings(Oot3d::GraphicsSettings{});
+        auto document = Sm3dl::SerializeGraphicsSettings(Sm3dl::GraphicsSettings{});
         document.merge_patch(nlohmann::json::parse(graphicsJson));
-        state->Settings = Oot3d::DeserializeGraphicsSettings(document).Value.Grass;
+        state->Settings = Sm3dl::DeserializeGraphicsSettings(document).Value.Grass;
     } catch (const std::exception& exception) {
         Deko3d::Log("grass: preset unreadable (%s); off", exception.what());
         return;
@@ -101,7 +101,7 @@ void GrassObserveDraw(const GfxNativePicaDrawView& draw, uint64_t frame) {
     }
     const auto begin = std::chrono::steady_clock::now();
     try {
-        if (Oot3d::PublishPicaGrassSource(draw, frame, state->Settings, state->Sources, frame, state->DrawOrder++)) {
+        if (Sm3dl::PublishPicaGrassSource(draw, frame, state->Settings, state->Sources, frame, state->DrawOrder++)) {
             ++state->Published;
         }
     } catch (const std::exception& exception) {
@@ -132,7 +132,7 @@ void GrassEndFrame(uint64_t frame) {
         }
     }
     if (frame > 3U) {
-        Oot3d::GrassSceneBridge::Instance().PruneBeforeFrame(frame - 2U);
+        Sm3dl::GrassSceneBridge::Instance().PruneBeforeFrame(frame - 2U);
     }
     const double ms = MillisecondsSince(begin);
     state->UpdateMs += ms;

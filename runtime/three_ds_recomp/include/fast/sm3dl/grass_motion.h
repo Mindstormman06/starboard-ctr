@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 [[nodiscard]] bool GrassMotionHistoryMatches(
     uint64_t previousFrame, uint64_t currentFrame,
@@ -14,4 +14,4 @@ namespace Fast::Oot3d {
     const std::array<float, 4>& currentClip,
     const std::array<float, 4>& previousClip, bool historyValid);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

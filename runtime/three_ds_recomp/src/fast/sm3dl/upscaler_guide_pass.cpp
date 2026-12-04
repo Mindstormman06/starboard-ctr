@@ -1,20 +1,20 @@
-#include "fast/oot3d/upscaler_guide_pass.h"
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/upscaler_guides.h"
-#ifdef ENABLE_OOT3D_NRI
+#include "fast/sm3dl/upscaler_guide_pass.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/upscaler_guides.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <array>
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct UpscalerGuidePass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* Layout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -30,7 +30,7 @@ struct UpscalerGuidePass::Impl {
     bool Ready = false;
     ResourceStateTracker States;
     EffectPassBarrierExecution LastBarriers;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     std::string Reason = "upscaler guide resampling is not initialized";
 #else
     std::string Reason = "upscaler guide resampling requires NRI";
@@ -53,7 +53,7 @@ UpscalerGuidePass::~UpscalerGuidePass() {
 
 bool UpscalerGuidePass::Initialize(VkPhysicalDevice physical, VkDevice device, NriInteropContext& interop) {
     Shutdown();
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physical;
     (void)device;
     (void)interop;
@@ -103,7 +103,7 @@ bool UpscalerGuidePass::Initialize(VkPhysicalDevice physical, VkDevice device, N
         if (mImpl->Core->CreatePipelineLayout(*nriDevice, layout, mImpl->Layout) != nri::Result::SUCCESS)
             throw std::runtime_error("upscaler guide pipeline layout failed");
         const auto spirv = interop.Shaders().Resolve(BuildUpscalerGuideResampleShader(), Renderer::SpirvStage::Compute,
-                                                     "oot3d_upscaler_guides.comp");
+                                                     "sm3dl_upscaler_guides.comp");
         nri::ComputePipelineDesc pipeline{};
         pipeline.pipelineLayout = mImpl->Layout;
         pipeline.shader.stage = nri::StageBits::COMPUTE_SHADER;
@@ -134,7 +134,7 @@ bool UpscalerGuidePass::Execute(uint32_t frameSlot, const Guides& guides, uint32
     if (!Available() || guides.Depth == VK_NULL_HANDLE || guides.Motion == VK_NULL_HANDLE ||
         guides.Reactive == VK_NULL_HANDLE || guides.Width == 0U || guides.Height == 0U || width == 0U || height == 0U)
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameSlot;
     (void)motionCorrection;
     return false;
@@ -230,7 +230,7 @@ bool UpscalerGuidePass::Execute(uint32_t frameSlot, const Guides& guides, uint32
 }
 
 void UpscalerGuidePass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core && mImpl->Pool)
         mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
     mImpl->Pool = nullptr;
@@ -252,7 +252,7 @@ void UpscalerGuidePass::InvalidateScreenResources() {
 
 void UpscalerGuidePass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core) {
         if (mImpl->Sampler)
             mImpl->Core->DestroyDescriptor(mImpl->Sampler);
@@ -292,5 +292,5 @@ const EffectPassBarrierExecution& UpscalerGuidePass::LastBarrierExecution() cons
 const std::string& UpscalerGuidePass::UnavailableReason() const {
     return mImpl->Reason;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

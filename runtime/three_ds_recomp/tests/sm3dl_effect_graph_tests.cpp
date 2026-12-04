@@ -1,17 +1,17 @@
-#include "fast/oot3d/display_effect_plan.h"
-#include "fast/oot3d/display_effect_resources.h"
-#include "fast/oot3d/effect_geometry_provider_plan.h"
-#include "fast/oot3d/effect_graph.h"
-#include "fast/oot3d/effect_graph_pass_barriers.h"
-#include "fast/oot3d/effect_graph_physical_plan.h"
-#include "fast/oot3d/effect_transient_configuration_cache.h"
-#include "fast/oot3d/hiz_depth_pyramid.h"
-#include "fast/oot3d/pica_composition_schedule.h"
-#include "fast/oot3d/pica_display_composition.h"
-#include "fast/oot3d/pica_extension_schedule.h"
-#include "fast/oot3d/pica_guide_sampling_barriers.h"
-#include "fast/oot3d/pica_scene_publication_adapter.h"
-#include "fast/oot3d/upscaler_contract.h"
+#include "fast/sm3dl/display_effect_plan.h"
+#include "fast/sm3dl/display_effect_resources.h"
+#include "fast/sm3dl/effect_geometry_provider_plan.h"
+#include "fast/sm3dl/effect_graph.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/effect_graph_physical_plan.h"
+#include "fast/sm3dl/effect_transient_configuration_cache.h"
+#include "fast/sm3dl/hiz_depth_pyramid.h"
+#include "fast/sm3dl/pica_composition_schedule.h"
+#include "fast/sm3dl/pica_display_composition.h"
+#include "fast/sm3dl/pica_extension_schedule.h"
+#include "fast/sm3dl/pica_guide_sampling_barriers.h"
+#include "fast/sm3dl/pica_scene_publication_adapter.h"
+#include "fast/sm3dl/upscaler_contract.h"
 
 #include <gtest/gtest.h>
 
@@ -21,13 +21,13 @@
 
 namespace {
 
-using namespace Fast::Oot3d;
+using namespace Fast::Sm3dl;
 
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaCompositionSchedule,
+              Fast::Sm3dl::PicaCompositionSchedule,
               Fast::Renderer3ds::PicaCompositionSchedule>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaDisplayComposition,
+              Fast::Sm3dl::PicaDisplayComposition,
               Fast::Renderer3ds::PicaDisplayComposition>);
 
 [[nodiscard]] EffectResourceUse Read(EffectResource resource) {
@@ -87,13 +87,13 @@ struct GeometryProviderSceneFixture {
     }
 };
 
-[[nodiscard]] ::Oot3d::Renderer::PicaCompositionDrawReference
+[[nodiscard]] ::Sm3dl::Renderer::PicaCompositionDrawReference
 CompositionDraw(
     uint64_t submissionId,
-    const ::Oot3d::Renderer::PicaCompositionTargetReference& target,
-    ::Oot3d::Renderer::PicaCompositionDomain domain,
-    ::Oot3d::Renderer::PicaCompositionLayer layer,
-    ::Oot3d::Renderer::PicaCompositionProvenance provenance,
+    const ::Sm3dl::Renderer::PicaCompositionTargetReference& target,
+    ::Sm3dl::Renderer::PicaCompositionDomain domain,
+    ::Sm3dl::Renderer::PicaCompositionLayer layer,
+    ::Sm3dl::Renderer::PicaCompositionProvenance provenance,
     uint32_t sourcePc, uint32_t nativeValue = 0U) {
     return {
         submissionId,
@@ -103,9 +103,9 @@ CompositionDraw(
     };
 }
 
-[[nodiscard]] ::Oot3d::Renderer::PicaDrawView DrawViewFor(
-    const ::Oot3d::Renderer::PicaCompositionDrawReference& draw) {
-    ::Oot3d::Renderer::PicaDrawView view;
+[[nodiscard]] ::Sm3dl::Renderer::PicaDrawView DrawViewFor(
+    const ::Sm3dl::Renderer::PicaCompositionDrawReference& draw) {
+    ::Sm3dl::Renderer::PicaDrawView view;
     view.SubmissionId = draw.SubmissionId;
     view.RenderTargetNamespace = draw.Target.RenderTargetNamespace;
     view.FramebufferColorPhysicalAddress =
@@ -121,7 +121,7 @@ CompositionDraw(
     return view;
 }
 
-TEST(Oot3dEffectGraph, PreservesDependencyOrderForUntypedConsumers) {
+TEST(Sm3dlEffectGraph, PreservesDependencyOrderForUntypedConsumers) {
     EffectGraph graph;
     EXPECT_TRUE(graph.Add({ "depth", {} }));
     EXPECT_TRUE(graph.Add({ "ao", { "depth" } }));
@@ -136,7 +136,7 @@ TEST(Oot3dEffectGraph, PreservesDependencyOrderForUntypedConsumers) {
     EXPECT_FALSE(graph.Compile().Valid());
 }
 
-TEST(Oot3dEffectGraph, CompilesTypedStagesResourcesAndLifetimes) {
+TEST(Sm3dlEffectGraph, CompilesTypedStagesResourcesAndLifetimes) {
     EffectGraph graph;
     graph.Add({ .Name = "guides",
                 .Stage = EffectStage::NativeLighting,
@@ -188,7 +188,7 @@ TEST(Oot3dEffectGraph, CompilesTypedStagesResourcesAndLifetimes) {
     EXPECT_EQ(depthBarrier->ConsumerPass, 1U);
 }
 
-TEST(Oot3dEffectGraph, RejectsContractAndResourceHazardViolations) {
+TEST(Sm3dlEffectGraph, RejectsContractAndResourceHazardViolations) {
     EffectGraph observer;
     observer.Add({ .Name = "observer",
                    .Stage = EffectStage::SceneResolved,
@@ -249,7 +249,7 @@ TEST(Oot3dEffectGraph, RejectsContractAndResourceHazardViolations) {
     EXPECT_FALSE(lightingWritingImage.Compile().Valid());
 }
 
-TEST(Oot3dUpscalerContract, PreservesTheActualPicaInputDomain) {
+TEST(Sm3dlUpscalerContract, PreservesTheActualPicaInputDomain) {
     const auto displayDomain = ResolveUpscalerContractFromRender(
         UpscalerProvider::Nis, UpscalerQuality::Quality, 480U, 853U);
     EXPECT_EQ(displayDomain.Render, (UpscalerExtent{480U, 853U}));
@@ -261,7 +261,7 @@ TEST(Oot3dUpscalerContract, PreservesTheActualPicaInputDomain) {
     EXPECT_EQ(guideDomain.Output, (UpscalerExtent{1440U, 1280U}));
 }
 
-TEST(Oot3dEffectGraph, ExportsExtensionOwnedAuxiliaryOutputs) {
+TEST(Sm3dlEffectGraph, ExportsExtensionOwnedAuxiliaryOutputs) {
     EffectGraph graph;
     graph.Add({ .Name = "shadow-map",
                 .Stage = EffectStage::AfterOpaque,
@@ -289,7 +289,7 @@ TEST(Oot3dEffectGraph, ExportsExtensionOwnedAuxiliaryOutputs) {
     EXPECT_FALSE(graph.Compile().Valid());
 }
 
-TEST(Oot3dEffectGraph, FallbackProducerAtOpaqueBoundaryReadsOnlyImports) {
+TEST(Sm3dlEffectGraph, FallbackProducerAtOpaqueBoundaryReadsOnlyImports) {
     const auto compile = [](EffectStage stage, EffectResource read) {
         EffectGraph graph;
         graph.Add({ .Name = "early-producer",
@@ -306,7 +306,7 @@ TEST(Oot3dEffectGraph, FallbackProducerAtOpaqueBoundaryReadsOnlyImports) {
     EXPECT_FALSE(compile(EffectStage::BeforeOpaque, EffectResource::AmbientOcclusion).Valid());
 }
 
-TEST(Oot3dEffectGraph, CompiledPassReportsOnlyDeclaredReads) {
+TEST(Sm3dlEffectGraph, CompiledPassReportsOnlyDeclaredReads) {
     EffectGraph graph;
     graph.Add({ .Name = "producer",
                 .Stage = EffectStage::AfterOpaque,
@@ -333,7 +333,7 @@ TEST(Oot3dEffectGraph, CompiledPassReportsOnlyDeclaredReads) {
         EffectResource::NativeDepth));
 }
 
-TEST(Oot3dEffectGraph, DerivesFrameAttachmentsFromExtensionContracts) {
+TEST(Sm3dlEffectGraph, DerivesFrameAttachmentsFromExtensionContracts) {
     const auto canonical = BuildPicaExtensionGraph({});
     ASSERT_TRUE(canonical.Valid()) << canonical.Error;
     EXPECT_TRUE(canonical.Order.empty());
@@ -438,7 +438,7 @@ TEST(Oot3dEffectGraph, DerivesFrameAttachmentsFromExtensionContracts) {
         EffectResource::ExtensionGeometry));
 }
 
-TEST(Oot3dGeometryProviderPlan,
+TEST(Sm3dlGeometryProviderPlan,
      AuthorizesOnlyTheCompiledStageAndDeclaredInputs) {
     const auto graph = BuildPicaExtensionGraph({
         .InteractiveGrass = true,
@@ -503,7 +503,7 @@ TEST(Oot3dGeometryProviderPlan,
               EffectGeometryProviderDecisionReason::SceneCapabilitySchemaMismatch);
 }
 
-TEST(Oot3dGeometryProviderPlan,
+TEST(Sm3dlGeometryProviderPlan,
      DisabledSettingsCannotAuthorizeAnAbsentCompiledPass) {
     const auto graph = BuildPicaExtensionGraph({});
     ASSERT_TRUE(graph.Valid()) << graph.Error;
@@ -523,7 +523,7 @@ TEST(Oot3dGeometryProviderPlan,
     }).Authorized());
 }
 
-TEST(Oot3dGeometryProviderPlan,
+TEST(Sm3dlGeometryProviderPlan,
      AccountsDeclaredAndFallbackExecutionWithoutAllocationState) {
     const auto graph = BuildPicaExtensionGraph({
         .InteractiveGrass = true,
@@ -572,7 +572,7 @@ TEST(Oot3dGeometryProviderPlan,
     EXPECT_TRUE(summary.Successful());
 }
 
-TEST(Oot3dDisplayEffectPlan, GlobalIlluminationComposesThroughTheSceneComposite) {
+TEST(Sm3dlDisplayEffectPlan, GlobalIlluminationComposesThroughTheSceneComposite) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -616,7 +616,7 @@ TEST(Oot3dDisplayEffectPlan, GlobalIlluminationComposesThroughTheSceneComposite)
 // declared inputs (the geometry guide's face normal and, M8, the normal
 // guide's shading normal; no material guide), with no specular term and no
 // scene distance field.
-TEST(Oot3dDisplayEffectPlan, ScreenSpaceGlobalIlluminationReadsOnlyItsDeclaredInputs) {
+TEST(Sm3dlDisplayEffectPlan, ScreenSpaceGlobalIlluminationReadsOnlyItsDeclaredInputs) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -674,7 +674,7 @@ TEST(Oot3dDisplayEffectPlan, ScreenSpaceGlobalIlluminationReadsOnlyItsDeclaredIn
                                          PicaExtensionPass::SceneDistanceField));
 }
 
-TEST(Oot3dEffectGraph, FaceNormalReadersAllocateTheGeometryGuide) {
+TEST(Sm3dlEffectGraph, FaceNormalReadersAllocateTheGeometryGuide) {
     const auto ao = BuildPicaExtensionGraph({ .AmbientOcclusion = true });
     ASSERT_TRUE(ao.Valid()) << ao.Error;
     EXPECT_FALSE(ao.Attachments.Requires(PicaAuxiliaryOutput::OutlineGeometryGuide));
@@ -685,7 +685,7 @@ TEST(Oot3dEffectGraph, FaceNormalReadersAllocateTheGeometryGuide) {
     EXPECT_FALSE(face.Attachments.Requires(PicaAuxiliaryOutput::FogGuide));
 }
 
-TEST(Oot3dDisplayEffectPlan, FaceNormalAmbientOcclusionReadsTheGeometryGuide) {
+TEST(Sm3dlDisplayEffectPlan, FaceNormalAmbientOcclusionReadsTheGeometryGuide) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -714,7 +714,7 @@ TEST(Oot3dDisplayEffectPlan, FaceNormalAmbientOcclusionReadsTheGeometryGuide) {
     EXPECT_FALSE(BuildDisplayEffectPlan(input).Graph.Attachments.Requires(PicaAuxiliaryOutput::OutlineGeometryGuide));
 }
 
-TEST(Oot3dDisplayEffectPlan, TemporalAmbientOcclusionReadsTheBoundaryMotion) {
+TEST(Sm3dlDisplayEffectPlan, TemporalAmbientOcclusionReadsTheBoundaryMotion) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -761,7 +761,7 @@ TEST(Oot3dDisplayEffectPlan, TemporalAmbientOcclusionReadsTheBoundaryMotion) {
     EXPECT_FALSE(noCamera.Enabled(DisplayEffectPass::Motion));
 }
 
-TEST(Oot3dDisplayEffectPlan, GlobalIlluminationSpecularIsAReflectionSource) {
+TEST(Sm3dlDisplayEffectPlan, GlobalIlluminationSpecularIsAReflectionSource) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -824,7 +824,7 @@ TEST(Oot3dDisplayEffectPlan, GlobalIlluminationSpecularIsAReflectionSource) {
     EXPECT_FALSE(diffuse.ReflectionsFromGlobalIllumination);
 }
 
-TEST(Oot3dDisplayEffectPlan, DeclaresItsActualTypedInputs) {
+TEST(Sm3dlDisplayEffectPlan, DeclaresItsActualTypedInputs) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -949,7 +949,7 @@ TEST(Oot3dDisplayEffectPlan, DeclaresItsActualTypedInputs) {
     EXPECT_TRUE(overlay.Bindings(DisplayEffectPass::AmbientOcclusion).empty());
 }
 
-TEST(Oot3dDisplayEffectPlan, AccountsForEveryDeclaredExecutionOutcome) {
+TEST(Sm3dlDisplayEffectPlan, AccountsForEveryDeclaredExecutionOutcome) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -1008,7 +1008,7 @@ TEST(Oot3dDisplayEffectPlan, AccountsForEveryDeclaredExecutionOutcome) {
     EXPECT_EQ(invalid.DuplicateRecordCount, 1U);
 }
 
-TEST(Oot3dDisplayEffectPlan, DeclaresFsrDepthPreparation) {
+TEST(Sm3dlDisplayEffectPlan, DeclaresFsrDepthPreparation) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -1044,7 +1044,7 @@ TEST(Oot3dDisplayEffectPlan, DeclaresFsrDepthPreparation) {
 // A selected upscaler whose provider cannot execute (missing, or withdrawn
 // after a failure) is not planned: nothing declares an UpscaledColor that no
 // pass writes, and the scanout reads the colour it would have upscaled.
-TEST(Oot3dDisplayEffectPlan, PlansNoUpscalerWithoutItsProvider) {
+TEST(Sm3dlDisplayEffectPlan, PlansNoUpscalerWithoutItsProvider) {
     for (const auto provider : {UpscalerProvider::Nis, UpscalerProvider::Fsr, UpscalerProvider::Dlss}) {
         DisplayEffectPlanInput input;
         input.WorldSurface = true;
@@ -1072,7 +1072,7 @@ TEST(Oot3dDisplayEffectPlan, PlansNoUpscalerWithoutItsProvider) {
     }
 }
 
-TEST(Oot3dDisplayEffectPlan, KeepsNonWorldDisplaysCanonical) {
+TEST(Sm3dlDisplayEffectPlan, KeepsNonWorldDisplaysCanonical) {
     DisplayEffectPlanInput input;
     input.PerspectiveAvailable = true;
     input.CameraAvailable = true;
@@ -1090,7 +1090,7 @@ TEST(Oot3dDisplayEffectPlan, KeepsNonWorldDisplaysCanonical) {
     EXPECT_TRUE(plan.Graph.Attachments.NativeColorOnly());
 }
 
-TEST(Oot3dDisplayEffectResources, ValidatesConcretePassReads) {
+TEST(Sm3dlDisplayEffectResources, ValidatesConcretePassReads) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -1145,7 +1145,7 @@ TEST(Oot3dDisplayEffectResources, ValidatesConcretePassReads) {
     EXPECT_EQ(resources.BoundCount(), 4U);
 }
 
-TEST(Oot3dDisplayEffectResources,
+TEST(Sm3dlDisplayEffectResources,
      ResolvedReadSetExposesOnlyDeclaredInputs) {
     DisplayEffectResourceTable resources;
     ASSERT_TRUE(resources.BindImage(
@@ -1182,9 +1182,9 @@ TEST(Oot3dDisplayEffectResources,
     EXPECT_EQ(resolved.Validation.MissingReadCount, 1U);
 }
 
-TEST(Oot3dCompositionSchedule,
+TEST(Sm3dlCompositionSchedule,
      PreservesNativeRunsAndPublishesOnlyProvenWorldBoundaries) {
-    using namespace ::Oot3d::Renderer;
+    using namespace ::Sm3dl::Renderer;
     const PicaCompositionTargetReference world{
         7U, 0x18000000U, 0x18100000U, 400U, 240U, 0U, 3U};
     const PicaCompositionTargetReference ui{
@@ -1307,9 +1307,9 @@ TEST(Oot3dCompositionSchedule,
     EXPECT_EQ(stats.ExecutionMismatchCount, 0U);
 }
 
-TEST(Oot3dCompositionSchedule,
+TEST(Sm3dlCompositionSchedule,
      WithholdsAmbiguousWorldAnchorsInsteadOfInferringFromRenderState) {
-    using namespace ::Oot3d::Renderer;
+    using namespace ::Sm3dl::Renderer;
     const PicaCompositionTargetReference target{
         3U, 0x19000000U, 0x19100000U, 400U, 240U, 0U, 3U};
     std::vector<PicaCompositionDrawReference> draws{
@@ -1432,9 +1432,9 @@ TEST(Oot3dCompositionSchedule,
               nullptr);
 }
 
-TEST(Oot3dCompositionSchedule,
+TEST(Sm3dlCompositionSchedule,
      RepresentsAProvenBoundaryAtTargetEndWithoutFabricatingANextDraw) {
-    using namespace ::Oot3d::Renderer;
+    using namespace ::Sm3dl::Renderer;
     const PicaCompositionTargetReference target{
         5U, 0x1A000000U, 0x1A100000U, 400U, 240U, 0U, 3U};
     const std::vector<PicaCompositionDrawReference> draws{
@@ -1476,9 +1476,9 @@ TEST(Oot3dCompositionSchedule,
     EXPECT_TRUE(resolved.SceneResolved);
 }
 
-TEST(Oot3dCompositionSchedule,
+TEST(Sm3dlCompositionSchedule,
      AdaptsOnlyTheExactNativeAnchorToThePortablePassContract) {
-    using namespace ::Oot3d::Renderer;
+    using namespace ::Sm3dl::Renderer;
     const PicaCompositionTargetReference target{
         9U, 0x1B000000U, 0x1B100000U, 400U, 240U, 0U, 3U};
     const std::vector<PicaCompositionDrawReference> draws{
@@ -1534,7 +1534,7 @@ TEST(Oot3dCompositionSchedule,
                      .StructurallyValid());
 }
 
-TEST(Oot3dDisplayEffectResources,
+TEST(Sm3dlDisplayEffectResources,
      ResolvedReadSetPreservesDeclaredColorPriority) {
     DisplayEffectResourceTable resources;
     ASSERT_TRUE(resources.BindImage(
@@ -1557,7 +1557,7 @@ TEST(Oot3dDisplayEffectResources,
     EXPECT_EQ(color->Resource, EffectResource::LinearWorkingColor);
 }
 
-TEST(Oot3dDisplayEffectResources, ResolvesMotionImageAndSceneViewReads) {
+TEST(Sm3dlDisplayEffectResources, ResolvesMotionImageAndSceneViewReads) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -1626,7 +1626,7 @@ TEST(Oot3dDisplayEffectResources, ResolvesMotionImageAndSceneViewReads) {
     EXPECT_EQ(fsrValidation.ResolvedReadCount, 5U);
 }
 
-TEST(Oot3dDisplayEffectResources, ResolvesSssrContractAndLinearOutput) {
+TEST(Sm3dlDisplayEffectResources, ResolvesSssrContractAndLinearOutput) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -1679,7 +1679,7 @@ TEST(Oot3dDisplayEffectResources, ResolvesSssrContractAndLinearOutput) {
     EXPECT_EQ(scanoutValidation.ResolvedReadCount, 3U);
 }
 
-TEST(Oot3dEffectGraphPhysicalPlan, ClassifiesResolvedTaaResources) {
+TEST(Sm3dlEffectGraphPhysicalPlan, ClassifiesResolvedTaaResources) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -1742,7 +1742,7 @@ TEST(Oot3dEffectGraphPhysicalPlan, ClassifiesResolvedTaaResources) {
     EXPECT_EQ(history->AliasSlot, kNoEffectAliasSlot);
 }
 
-TEST(Oot3dEffectGraphPhysicalPlan, ProposesOnlyCompatibleNonOverlappingAliases) {
+TEST(Sm3dlEffectGraphPhysicalPlan, ProposesOnlyCompatibleNonOverlappingAliases) {
     EffectGraph graph;
     graph.Add({ .Name = "reflection-write",
                 .Stage = EffectStage::AfterOpaque,
@@ -1796,7 +1796,7 @@ TEST(Oot3dEffectGraphPhysicalPlan, ProposesOnlyCompatibleNonOverlappingAliases) 
     EXPECT_EQ(physical.Summary().AliasEligibleResourceCount, 1U);
 }
 
-TEST(Oot3dDisplayEffectResources, RejectsAmbiguousColorBindings) {
+TEST(Sm3dlDisplayEffectResources, RejectsAmbiguousColorBindings) {
     DisplayEffectResourceTable resources;
     EXPECT_FALSE(resources.BindImage(
         EffectResource::SceneColor, 0x100U, 0x101U, 37U,
@@ -1812,7 +1812,7 @@ TEST(Oot3dDisplayEffectResources, RejectsAmbiguousColorBindings) {
         400U, 240U, 1U));
 }
 
-TEST(Oot3dEffectGraphPhysicalPlan,
+TEST(Sm3dlEffectGraphPhysicalPlan,
      BuildsPreDispatchAllocationSlotsFromDeclaredLifetimes) {
     EffectGraph graph;
     graph.Add({ .Name = "reflection-write",
@@ -1880,7 +1880,7 @@ TEST(Oot3dEffectGraphPhysicalPlan,
               0U);
 }
 
-TEST(Oot3dEffectGraphPhysicalPlan,
+TEST(Sm3dlEffectGraphPhysicalPlan,
      AcceptsAnEmptyPlanForCanonicalPresentation) {
     const auto display = BuildDisplayEffectPlan({
         .WorldSurface = true,
@@ -1897,7 +1897,7 @@ TEST(Oot3dEffectGraphPhysicalPlan,
     EXPECT_EQ(plan.Summary().PhysicalSlotCount, 0U);
 }
 
-TEST(Oot3dEffectGraphPhysicalPlan,
+TEST(Sm3dlEffectGraphPhysicalPlan,
      PreservesTheCompleteHiZMipContract) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
@@ -1932,7 +1932,7 @@ TEST(Oot3dEffectGraphPhysicalPlan,
     EXPECT_EQ(layout.Mips.back().Height, 1U);
 }
 
-TEST(Oot3dEffectGraphPhysicalPlan,
+TEST(Sm3dlEffectGraphPhysicalPlan,
      KeepsOverlappingImagesSeparateAndReportsMissingLifetimes) {
     EffectGraph graph;
     graph.Add({ .Name = "write-both",
@@ -2005,7 +2005,7 @@ EffectTransientAllocationPlan AlternatingPlan(
     return BuildEffectTransientAllocationPlan(graph, requirements);
 }
 
-TEST(Oot3dEffectTransientConfigurationCache,
+TEST(Sm3dlEffectTransientConfigurationCache,
      KeepsOneConfigurationPerRecurringPlan) {
     const auto graph = AlternatingPlansGraph();
     ASSERT_TRUE(graph.Valid()) << graph.Error;
@@ -2045,7 +2045,7 @@ TEST(Oot3dEffectTransientConfigurationCache,
     EXPECT_EQ(cache.Count(), 2U);
 }
 
-TEST(Oot3dEffectTransientConfigurationCache,
+TEST(Sm3dlEffectTransientConfigurationCache,
      ReplacesTheLeastRecentlyUsedPlanOnlyWhenFull) {
     const auto graph = AlternatingPlansGraph();
     ASSERT_TRUE(graph.Valid()) << graph.Error;
@@ -2085,7 +2085,7 @@ EffectTransientAllocationPlan BothPlan(const CompiledEffectGraph& graph, uint32_
     return BuildEffectTransientAllocationPlan(graph, requirements);
 }
 
-TEST(Oot3dEffectTransientConfigurationCache,
+TEST(Sm3dlEffectTransientConfigurationCache,
      ReusesACoveringConfigurationForAPlanThatDropsAResource) {
     // A pause page drops one scene effect: its plan is the gameplay plan
     // minus a resource and must keep the gameplay images, not allocate new
@@ -2131,7 +2131,7 @@ TEST(Oot3dEffectTransientConfigurationCache,
     EXPECT_EQ(selection.Index, other);
 }
 
-TEST(Oot3dEffectTransientConfigurationCache,
+TEST(Sm3dlEffectTransientConfigurationCache,
      DoesNotCoverResourcesThatOverlapWhereTheCachedPlanAliasedThem) {
     EffectGraph sequential;
     sequential.Add({ .Name = "ao", .Stage = EffectStage::AfterOpaque,
@@ -2157,7 +2157,7 @@ TEST(Oot3dEffectTransientConfigurationCache,
     EXPECT_TRUE(EffectTransientAllocationCovers(overlapping, aliased));
 }
 
-TEST(Oot3dEffectGraphPhysicalPlan,
+TEST(Sm3dlEffectGraphPhysicalPlan,
      AliasesActualSssrAndSmaaOutputsAcrossDisjointPasses) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
@@ -2211,7 +2211,7 @@ TEST(Oot3dEffectGraphPhysicalPlan,
     EXPECT_NE(reactive->Slot, motion->Slot);
 }
 
-TEST(Oot3dEffectPassBarrierPlan,
+TEST(Sm3dlEffectPassBarrierPlan,
      MapsDirectionalShadowHistoryAndDepthProduction) {
     const auto graph = BuildPicaExtensionGraph({
         .DirectionalShadows = true,
@@ -2249,7 +2249,7 @@ TEST(Oot3dEffectPassBarrierPlan,
     EXPECT_EQ(lighting.BeginExecution().PlannedGraphTransitionCount(), 0U);
 }
 
-TEST(Oot3dDisplayEffectResources, ResolvesTypedSemanticObjectsBySchema) {
+TEST(Sm3dlDisplayEffectResources, ResolvesTypedSemanticObjectsBySchema) {
     DisplayEffectResourceTable resources;
     const uint32_t sceneView = 73U;
     EXPECT_TRUE(resources.BindSemanticObject(
@@ -2274,7 +2274,7 @@ TEST(Oot3dDisplayEffectResources, ResolvesTypedSemanticObjectsBySchema) {
         EffectResource::NativeSceneView, &sceneView, 0U, 18U));
 }
 
-TEST(Oot3dEffectPassBarrierPlan, KeepsUnusedReactiveMaskWriteOnlyForTaa) {
+TEST(Sm3dlEffectPassBarrierPlan, KeepsUnusedReactiveMaskWriteOnlyForTaa) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -2304,7 +2304,7 @@ TEST(Oot3dEffectPassBarrierPlan, KeepsUnusedReactiveMaskWriteOnlyForTaa) {
     EXPECT_FALSE(reactive->DownstreamRead);
 }
 
-TEST(Oot3dEffectPassBarrierPlan, MakesBothMotionOutputsReadableForFsr) {
+TEST(Sm3dlEffectPassBarrierPlan, MakesBothMotionOutputsReadableForFsr) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -2328,7 +2328,7 @@ TEST(Oot3dEffectPassBarrierPlan, MakesBothMotionOutputsReadableForFsr) {
               ResourceAccess::ShaderRead);
 }
 
-TEST(Oot3dEffectPassBarrierPlan, MapsScanoutOutputToPresentation) {
+TEST(Sm3dlEffectPassBarrierPlan, MapsScanoutOutputToPresentation) {
     const auto displayPlan = BuildDisplayEffectPlan({});
     ASSERT_TRUE(displayPlan.Graph.Valid()) << displayPlan.Graph.Error;
 
@@ -2341,7 +2341,7 @@ TEST(Oot3dEffectPassBarrierPlan, MapsScanoutOutputToPresentation) {
     EXPECT_EQ(output->CompletionAccess, ResourceAccess::Present);
 }
 
-TEST(Oot3dEffectPassBarrierPlan,
+TEST(Sm3dlEffectPassBarrierPlan,
      MapsCompositeAndTemporalOutputsToTheirConsumers) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
@@ -2377,7 +2377,7 @@ TEST(Oot3dEffectPassBarrierPlan,
               ResourceAccess::ShaderRead);
 }
 
-TEST(Oot3dEffectPassBarrierPlan,
+TEST(Sm3dlEffectPassBarrierPlan,
      MapsAmbientOcclusionOutputToProviderContract) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
@@ -2405,7 +2405,7 @@ TEST(Oot3dEffectPassBarrierPlan,
         2U);
 }
 
-TEST(Oot3dEffectPassBarrierPlan,
+TEST(Sm3dlEffectPassBarrierPlan,
      MapsSpatialAndTemporalReconstructionOutputs) {
     const auto expectReadableOutput = [](
         const DisplayEffectPlan& displayPlan,
@@ -2449,7 +2449,7 @@ TEST(Oot3dEffectPassBarrierPlan,
         EffectResource::AntiAliasedColor);
 }
 
-TEST(Oot3dEffectPassBarrierPlan,
+TEST(Sm3dlEffectPassBarrierPlan,
      MapsHiZSubresourcesAndReflectionProviderOutputs) {
     DisplayEffectPlanInput hiZInput;
     hiZInput.WorldSurface = true;
@@ -2511,7 +2511,7 @@ TEST(Oot3dEffectPassBarrierPlan,
         2U);
 }
 
-TEST(Oot3dEffectPassBarrierExecution,
+TEST(Sm3dlEffectPassBarrierExecution,
      SeparatesGraphAndProviderPrivateTransitions) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
@@ -2552,7 +2552,7 @@ TEST(Oot3dEffectPassBarrierExecution,
     EXPECT_EQ(execution.ElidedPrivateTransitionCount(), 1U);
 }
 
-TEST(Oot3dEffectGraph, SelectsOnlyDeclaredPicaGuideSamplingBarriers) {
+TEST(Sm3dlEffectGraph, SelectsOnlyDeclaredPicaGuideSamplingBarriers) {
     DisplayEffectPlanInput input;
     input.WorldSurface = true;
     input.PerspectiveAvailable = true;
@@ -2663,7 +2663,7 @@ TEST(Oot3dEffectGraph, SelectsOnlyDeclaredPicaGuideSamplingBarriers) {
 // scene stage is scheduled and nothing at or after the UI domain is. The
 // projection is by stage and resource reachability, not by effect name: a new
 // ordinary scene pass lands inside the boundary without a whitelist entry.
-TEST(Oot3dSceneBoundary,
+TEST(Sm3dlSceneBoundary,
      NativeBoundarySchedulesEverySceneStageAndNoPresentation) {
     auto input = BoundarySceneEffectInput();
     const auto display = BuildDisplayEffectPlan(input);
@@ -2735,7 +2735,7 @@ TEST(Oot3dSceneBoundary,
 // never anti-aliased (or reprojected) with the scene; the presentation of that
 // scene then leaves it alone. Upscalers change the extent and stay with the
 // presentation.
-TEST(Oot3dSceneBoundary, BoundaryBeforeNativeUiResolvesSameExtentAntiAliasing) {
+TEST(Sm3dlSceneBoundary, BoundaryBeforeNativeUiResolvesSameExtentAntiAliasing) {
     auto input = BoundarySceneEffectInput();
     input.NativeSceneBoundary = true;
     input.BeforeNativeUi = true;
@@ -2810,7 +2810,7 @@ TEST(Oot3dSceneBoundary, BoundaryBeforeNativeUiResolvesSameExtentAntiAliasing) {
     EXPECT_EQ(upscaled.SceneOutput, EffectResource::CompositeColor);
 }
 
-TEST(Oot3dSceneBoundary, NativeMemoryKeepsCanonicalBytesAndVisualEffectsSeparate) {
+TEST(Sm3dlSceneBoundary, NativeMemoryKeepsCanonicalBytesAndVisualEffectsSeparate) {
     auto input = BoundarySceneEffectInput();
     input.NativeSceneBoundary = true;
     input.ForceTaa = true;
@@ -2839,7 +2839,7 @@ TEST(Oot3dSceneBoundary, NativeMemoryKeepsCanonicalBytesAndVisualEffectsSeparate
 // A display whose scene stages were already resolved by a declared boundary
 // runs only the presentation stages, and they read the resolved colour: the
 // scene effects are not applied a second time.
-TEST(Oot3dSceneBoundary,
+TEST(Sm3dlSceneBoundary,
      ResolvedScenePresentationKeepsOnlyPresentationStages) {
     auto input = BoundarySceneEffectInput();
     const auto unresolved = BuildDisplayEffectPlan(input);
@@ -2895,7 +2895,7 @@ TEST(Oot3dSceneBoundary,
 // An upscaler changes the extent, so it runs at presentation. When the display
 // carries its resolved scene before native UI, the upscaler reconstructs that
 // scene and reads the display only to lay its UI over the output.
-TEST(Oot3dSceneBoundary, UpscalersReconstructTheSceneBeforeNativeUi) {
+TEST(Sm3dlSceneBoundary, UpscalersReconstructTheSceneBeforeNativeUi) {
     const auto firstColorRead = [](const DisplayEffectPlan& plan,
                                    DisplayEffectPass pass) {
         for (const auto& use : plan.Bindings(pass)) {
@@ -2979,7 +2979,7 @@ TEST(Oot3dSceneBoundary, UpscalersReconstructTheSceneBeforeNativeUi) {
 
 // An ordinary display with no boundary inputs keeps its canonical shape: one
 // scanout pass over the native scene colour, no boundary composition.
-TEST(Oot3dSceneBoundary, OrdinaryDisplayIsUnchanged) {
+TEST(Sm3dlSceneBoundary, OrdinaryDisplayIsUnchanged) {
     const auto plan = BuildDisplayEffectPlan({ .WorldSurface = true });
     ASSERT_TRUE(plan.Graph.Valid()) << plan.Graph.Error;
     EXPECT_EQ(plan.Graph.Order, (std::vector<std::string>{ "Scanout" }));
@@ -3004,7 +3004,7 @@ TEST(Oot3dSceneBoundary, OrdinaryDisplayIsUnchanged) {
 // A pass joins a domain by declaring its stage and resources: nothing is
 // selected by name, so a new scene stage is resolved at a boundary and leaves a
 // resolved presentation without being listed anywhere.
-TEST(Oot3dSceneBoundary, ProjectsADeclaredDomainWithoutNamingPasses) {
+TEST(Sm3dlSceneBoundary, ProjectsADeclaredDomainWithoutNamingPasses) {
     EffectGraph graph;
     graph.Add({ .Name = "Guides",
                 .Stage = EffectStage::NativeLighting,

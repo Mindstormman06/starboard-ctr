@@ -1,9 +1,9 @@
 #pragma once
 
-#include "oot3d_native_bottom_screen_skip.h"
+#include "sm3dl_native_bottom_screen_skip.h"
 
-#include "oot3d_native_pica_visual_frame.h"
-#include "oot3d/renderer/pica_render_backend.h"
+#include "sm3dl_native_pica_visual_frame.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <array>
 #include <atomic>
@@ -18,9 +18,9 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-enum class Oot3dPicaPresentationExecutionKind : uint8_t {
+enum class Sm3dlPicaPresentationExecutionKind : uint8_t {
   CurrentFrame,
   InterpolatedFrame,
   RepeatedFrame,
@@ -28,7 +28,7 @@ enum class Oot3dPicaPresentationExecutionKind : uint8_t {
   NativeFrame,
 };
 
-struct Oot3dPicaPresentationSchedulerStats {
+struct Sm3dlPicaPresentationSchedulerStats {
   uint64_t ProducedGuestDraws = 0;
   uint64_t CapturedMemoryFills = 0;
   uint64_t CapturedDisplayTransfers = 0;
@@ -68,7 +68,7 @@ struct Oot3dPicaPresentationSchedulerStats {
   uint64_t DepthPrepassDraws = 0;
 };
 
-struct Oot3dPicaPresentationSchedulerTimings {
+struct Sm3dlPicaPresentationSchedulerTimings {
   bool Enabled = false;
   double ExecuteSeconds = 0.0;
   double ValidationSeconds = 0.0;
@@ -84,8 +84,8 @@ struct Oot3dPicaPresentationSchedulerTimings {
   double PresentExistingSeconds = 0.0;
 };
 
-struct Oot3dPicaPresentationSchedulerState {
-  Oot3dPicaVisualFrameAccumulatorState Accumulator;
+struct Sm3dlPicaPresentationSchedulerState {
+  Sm3dlPicaVisualFrameAccumulatorState Accumulator;
   std::map<std::pair<uint64_t, uint32_t>, uint64_t> SnapshotCompletions;
 };
 
@@ -93,58 +93,58 @@ struct Oot3dPicaPresentationSchedulerState {
 // A draw plan is captured once. Native dependency execution and visual samples
 // use distinct target namespaces; each executes a draw at most once per host
 // presentation. Raw-copy completion belongs only to the native dependency.
-class Oot3dPicaPresentationScheduler final {
+class Sm3dlPicaPresentationScheduler final {
 public:
-  void Capture(Oot3dPicaVulkanDrawPlan plan);
+  void Capture(Sm3dlPicaVulkanDrawPlan plan);
   // A plan appended in place for the caller to fill (deferred placeholders,
   // config/offload_plan): valid until the next Capture or FinishFrames.
-  Oot3dPicaVulkanDrawPlan &CaptureInPlace();
+  Sm3dlPicaVulkanDrawPlan &CaptureInPlace();
   void SetMoveFreeFinish(bool enabled) noexcept {
     mAccumulator.SetMoveFreeFinish(enabled);
   }
-  void Capture(Oot3dPicaMemoryFillSubmission fill);
-  void Capture(Oot3dPicaDisplayTransferSubmission transfer);
+  void Capture(Sm3dlPicaMemoryFillSubmission fill);
+  void Capture(Sm3dlPicaDisplayTransferSubmission transfer);
 
-  std::optional<Oot3dPicaVisualFrame>
-  FinishFrame(const Oot3dPicaDisplayTransferSubmission &topTransfer);
+  std::optional<Sm3dlPicaVisualFrame>
+  FinishFrame(const Sm3dlPicaDisplayTransferSubmission &topTransfer);
   // One visual frame per guest frame completed since the last call, oldest
-  // first (see Oot3dPicaVisualFrameAccumulator::FinishFrames).
-  std::vector<Oot3dPicaVisualFrame>
-  FinishFrames(const Oot3dPicaDisplayTransferSubmission &topTransfer,
+  // first (see Sm3dlPicaVisualFrameAccumulator::FinishFrames).
+  std::vector<Sm3dlPicaVisualFrame>
+  FinishFrames(const Sm3dlPicaDisplayTransferSubmission &topTransfer,
                std::span<const uint32_t> displayOutputs,
-               std::span<const Oot3dPicaViewportState> continuationViewports = {});
+               std::span<const Sm3dlPicaViewportState> continuationViewports = {});
   // GPU completion may precede scanout. Retain the native prefix in the complete
   // frame rather than consuming the only interpolation source.
-  bool ViewDependencyWork(Oot3dPicaVisualFrameViewSample& output);
+  bool ViewDependencyWork(Sm3dlPicaVisualFrameViewSample& output);
 
   void BeginPresentation(uint64_t presentationSerial);
 
-  bool Execute(Oot3d::Renderer::PicaRenderBackend &backend,
-               const Oot3dPicaVisualFrameViewSample &sample,
+  bool Execute(Sm3dl::Renderer::PicaRenderBackend &backend,
+               const Sm3dlPicaVisualFrameViewSample &sample,
                uint64_t renderTargetNamespace,
-               Oot3dPicaPresentationExecutionKind kind, bool present,
+               Sm3dlPicaPresentationExecutionKind kind, bool present,
                std::string *error = nullptr);
 
-  bool PresentExisting(Oot3d::Renderer::PicaRenderBackend &backend,
-                       const Oot3dPicaDisplayTransferSubmission &transfer,
+  bool PresentExisting(Sm3dl::Renderer::PicaRenderBackend &backend,
+                       const Sm3dlPicaDisplayTransferSubmission &transfer,
                        uint64_t renderTargetNamespace,
                        std::string *error = nullptr,
-                       Oot3d::Renderer::PicaPresentationMode mode =
-                           Oot3d::Renderer::PicaPresentationMode::Replace);
+                       Sm3dl::Renderer::PicaPresentationMode mode =
+                           Sm3dl::Renderer::PicaPresentationMode::Replace);
 
-  bool HasSnapshot(const Oot3dPicaDisplayTransferSubmission &transfer,
+  bool HasSnapshot(const Sm3dlPicaDisplayTransferSubmission &transfer,
                    uint64_t renderTargetNamespace) const;
   // Completion id of the last snapshot executed into this transfer's output,
   // whichever transfer it was (the lower-screen picture-in-picture shows the
   // one the delayed visual sample executed).
   std::optional<uint64_t>
-  LatestSnapshotCompletion(const Oot3dPicaDisplayTransferSubmission &transfer,
+  LatestSnapshotCompletion(const Sm3dlPicaDisplayTransferSubmission &transfer,
                            uint64_t renderTargetNamespace) const;
 
   void SetTimingEnabled(bool enabled) noexcept;
   // config/skip_bottom_screen (TopScreen profile): presentation samples
   // leave out what only draws the 3DS's lower screen
-  // (oot3d_native_bottom_screen_skip.h). Native-memory work is untouched.
+  // (sm3dl_native_bottom_screen_skip.h). Native-memory work is untouched.
   void SetSkipBottomScreen(bool enabled) noexcept {
     mSkipBottomScreen = enabled;
   }
@@ -170,12 +170,12 @@ public:
     return out;
   }
   void Reset();
-  Oot3dPicaPresentationSchedulerState CaptureState() const;
-  bool RestoreState(Oot3dPicaPresentationSchedulerState state);
+  Sm3dlPicaPresentationSchedulerState CaptureState() const;
+  bool RestoreState(Sm3dlPicaPresentationSchedulerState state);
   size_t PendingDrawCount() const;
   // Live plans not yet published as a frame: their copy references still pin
   // the GPU copy versions they sampled.
-  [[nodiscard]] std::span<const Oot3dPicaVulkanDrawPlan> PendingDraws()
+  [[nodiscard]] std::span<const Sm3dlPicaVulkanDrawPlan> PendingDraws()
       const noexcept {
     return mAccumulator.PendingDraws();
   }
@@ -183,37 +183,37 @@ public:
   // are replaced by their built plans in place (views stay valid).
   bool ResolveDeferredDraws(
       uint64_t throughSubmissionId,
-      const std::function<bool(Oot3dPicaVulkanDrawPlan &)> &resolve) {
+      const std::function<bool(Sm3dlPicaVulkanDrawPlan &)> &resolve) {
     return mAccumulator.ResolveDeferredDraws(throughSubmissionId, resolve);
   }
   // True while an ordered raw TextureCopy still owes the guest a PPF
   // completion and therefore needs a dependency flush.
   bool HasPendingRawCopyCompletion() const;
-  const Oot3dPicaPresentationSchedulerStats &Stats() const noexcept;
-  const Oot3dPicaPresentationSchedulerTimings &Timings() const noexcept;
+  const Sm3dlPicaPresentationSchedulerStats &Stats() const noexcept;
+  const Sm3dlPicaPresentationSchedulerTimings &Timings() const noexcept;
 
 private:
   void CountBottomSkip(BottomSkipReason reason) noexcept {
     mBottomSkipSamples[static_cast<size_t>(reason)].fetch_add(
         1U, std::memory_order_relaxed);
   }
-  void PlanBottomSkip(const Oot3dPicaVisualFrameViewSample &sample,
+  void PlanBottomSkip(const Sm3dlPicaVisualFrameViewSample &sample,
                       uint64_t renderTargetNamespace, bool presentation);
 
   using SnapshotTarget = std::pair<uint64_t, uint32_t>;
 
   static SnapshotTarget
-  MakeSnapshotTarget(const Oot3dPicaDisplayTransferSubmission &transfer,
+  MakeSnapshotTarget(const Sm3dlPicaDisplayTransferSubmission &transfer,
                      uint64_t renderTargetNamespace);
 
-  Oot3dPicaVisualFrameAccumulator mAccumulator;
-  Oot3dPicaPresentationSchedulerStats mStats;
-  Oot3dPicaPresentationSchedulerTimings mTimings;
+  Sm3dlPicaVisualFrameAccumulator mAccumulator;
+  Sm3dlPicaPresentationSchedulerStats mStats;
+  Sm3dlPicaPresentationSchedulerTimings mTimings;
   std::optional<uint64_t> mPresentationSerial;
   uint64_t mNextCompositionSequenceId = 1U;
   std::map<uint64_t, std::vector<uint64_t>>
       mExecutedDrawsThisPresentation;
-  std::vector<Oot3d::Renderer::PicaCompositionDrawReference>
+  std::vector<Sm3dl::Renderer::PicaCompositionDrawReference>
       mCompositionDrawScratch;
   std::map<SnapshotTarget, uint64_t> mSnapshotCompletions;
   bool mSkipBottomScreen = false;
@@ -244,12 +244,12 @@ private:
 
 // config/depth_prepass = auto (the default on the Switch): the depth-only
 // pass is chosen per scene by the GPU time the console measures for pictures
-// with and without it (oot3d_native_gpu_variant_tuner.h). Render thread.
-[[nodiscard]] bool Oot3dPicaLastPictureUsedDepthPrepass() noexcept;
-void ObserveOot3dPicaDepthPrepassGpuTime(bool usedPrepass, double gpuMs);
-[[nodiscard]] std::string Oot3dPicaDepthPrepassAutoReport();
+// with and without it (sm3dl_native_gpu_variant_tuner.h). Render thread.
+[[nodiscard]] bool Sm3dlPicaLastPictureUsedDepthPrepass() noexcept;
+void ObserveSm3dlPicaDepthPrepassGpuTime(bool usedPrepass, double gpuMs);
+[[nodiscard]] std::string Sm3dlPicaDepthPrepassAutoReport();
 // The settings menu's row "Depth-only pass first": 0 auto, 1 off, 2 on.
-[[nodiscard]] int Oot3dPicaConfiguredDepthPrepassMenuValue();
-void SetOot3dPicaDepthPrepassMenuValue(int value);
+[[nodiscard]] int Sm3dlPicaConfiguredDepthPrepassMenuValue();
+void SetSm3dlPicaDepthPrepassMenuValue(int value);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

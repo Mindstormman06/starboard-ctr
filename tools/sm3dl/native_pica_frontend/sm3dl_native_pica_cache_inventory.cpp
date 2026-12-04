@@ -1,6 +1,6 @@
-#include "oot3d_native_pica_transferable_cache.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_program_descriptor.h"
+#include "sm3dl_native_pica_transferable_cache.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_program_descriptor.h"
 #include "fast/renderer3ds/pica_nri_shader_contract.h"
 
 #include <filesystem>
@@ -14,7 +14,7 @@
 // Offline ingestion only: no game execution, Vulkan device, or Citra shader
 // binary is used. The exact runtime frontend remains the shader authority.
 int main(int argc, char** argv) {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     try {
         std::vector<std::filesystem::path> sources;
         std::filesystem::path output;
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
         }
         if (sources.empty() || output.empty() ||
             (dialectName != "citra-legacy-v1" && dialectName != "azahar-v1"))
-            throw std::runtime_error("usage: oot3d_native_pica_cache_inventory --input <transferable.bin> "
+            throw std::runtime_error("usage: sm3dl_native_pica_cache_inventory --input <transferable.bin> "
                 "[--input <other.bin>] --dialect <citra-legacy-v1|azahar-v1> --output <inventory.json>");
         const auto dialect = dialectName == "citra-legacy-v1"
             ? PicaTransferableDialect::CitraLegacy : PicaTransferableDialect::Azahar;
@@ -39,11 +39,11 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("output must not overwrite an input cache");
         std::map<std::pair<std::string, std::string>, nlohmann::json> shaders;
         const auto add = [&](const char* stage, const std::string& source) {
-            const auto id = Oot3d::Renderer::IdentifyPicaShaderSource(source);
-            const auto key = std::pair{std::string(stage), FormatOot3dPicaCanonicalId(id.Id)};
+            const auto id = Sm3dl::Renderer::IdentifyPicaShaderSource(source);
+            const auto key = std::pair{std::string(stage), FormatSm3dlPicaCanonicalId(id.Id)};
             const nlohmann::json shader = {
                 {"stage", stage}, {"source_id", key.second},
-                {"secondary_hash", FormatOot3dPicaCanonicalId(id.SecondaryHash)},
+                {"secondary_hash", FormatSm3dlPicaCanonicalId(id.SecondaryHash)},
                 {"source_size", id.Size}, {"source", source}};
             const auto [found, inserted] = shaders.emplace(key, shader);
             if (!inserted && found->second != shader)
@@ -60,22 +60,22 @@ int main(int argc, char** argv) {
             for (const auto& record : records) {
                 if (record.Stage == PicaTransferableStage::Vertex) { ++vertex; continue; }
                 if (record.Stage == PicaTransferableStage::Geometry) { ++geometry; continue; }
-                Oot3dPicaDrawPacket packet;
+                Sm3dlPicaDrawPacket packet;
                 packet.Registers = record.Registers;
-                Oot3dPicaDecodedDrawState state;
-                Oot3dPicaGeneratedFragmentShader shader;
+                Sm3dlPicaDecodedDrawState state;
+                Sm3dlPicaGeneratedFragmentShader shader;
                 std::string error;
-                if (!DecodeOot3dPicaDrawState(packet, state, &error) ||
-                    !GenerateOot3dPicaFragmentShader(packet, state, shader, &error,
-                        Oot3dPicaShaderBuildPurpose::OfflineSource)) {
-                    failures.push_back({{"source_id", FormatOot3dPicaCanonicalId(record.SourceIdentifier)},
+                if (!DecodeSm3dlPicaDrawState(packet, state, &error) ||
+                    !GenerateSm3dlPicaFragmentShader(packet, state, shader, &error,
+                        Sm3dlPicaShaderBuildPurpose::OfflineSource)) {
+                    failures.push_back({{"source_id", FormatSm3dlPicaCanonicalId(record.SourceIdentifier)},
                                         {"error", error}});
                     continue;
                 }
                 add("fragment", shader.Source);
                 const auto nri = Fast::Renderer3ds::BuildPicaNriFragmentShaderVariant(shader.Source);
                 if (!nri.Applied) {
-                    failures.push_back({{"source_id", FormatOot3dPicaCanonicalId(record.SourceIdentifier)},
+                    failures.push_back({{"source_id", FormatSm3dlPicaCanonicalId(record.SourceIdentifier)},
                                         {"error", nri.Error}});
                     continue;
                 }
@@ -90,8 +90,8 @@ int main(int argc, char** argv) {
         nlohmann::json entries = nlohmann::json::array();
         for (const auto& [key, shader] : shaders) entries.push_back(shader);
         const nlohmann::json inventory = {
-            {"format", "oot3d_pica_effective_shader_inventory_v1"},
-            {"descriptor_schema_version", kOot3dPicaProgramDescriptorSchemaVersion},
+            {"format", "sm3dl_pica_effective_shader_inventory_v1"},
+            {"descriptor_schema_version", kSm3dlPicaProgramDescriptorSchemaVersion},
             {"shader_count", entries.size()}, {"shaders", entries},
             {"transferable_import", {{"dialect", dialectName}, {"inputs", reports},
                 {"complete_import", !incomplete}, {"scope", "canonical_fragment_modules_only"},

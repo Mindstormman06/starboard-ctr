@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/scene_view_runtime.h"
+#include "fast/sm3dl/scene_view_runtime.h"
 
 #include <array>
 #include <cstddef>
@@ -8,7 +8,7 @@
 #include <optional>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using SampleViewMatrix = std::array<float, 16>;
 
@@ -34,7 +34,7 @@ class SampleViewAccumulator final {
     uint32_t mCount = 0;
 };
 
-// The x and y scales of the projection the native draws apply: OOT3D's
+// The x and y scales of the projection the native draws apply: SM3DL's
 // programs read their projection from vertex float uniforms c0-c3, rotated
 // with the 3DS framebuffer. The game adjusts the x and y rows of the matrix it
 // builds from the frustum its camera requests, so that frustum alone does not
@@ -81,4 +81,4 @@ class SampleProjectionAccumulator final {
 [[nodiscard]] PerspectiveViewState ResolveSamplePerspective(const PerspectiveViewState& guest,
                                                             const SampleViewMatrix& worldToView) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

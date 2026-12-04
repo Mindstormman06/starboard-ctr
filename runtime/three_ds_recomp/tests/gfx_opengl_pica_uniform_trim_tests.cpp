@@ -16,7 +16,7 @@ using PicaGlUniformTrim::FragmentUsedBytes;
 using PicaGlUniformTrim::kAll;
 using PicaGlUniformTrim::VertexUsedBytes;
 
-// Cabecalho igual ao do gerador (oot3d_native_pica_shader_gen.cpp) depois
+// Cabecalho igual ao do gerador (sm3dl_native_pica_shader_gen.cpp) depois
 // de TranslatePicaShaderToOpenGl43.
 const std::string kVertexHead =
     "#version 430\n"
@@ -33,8 +33,8 @@ const std::string kOffsetHelper =
 const std::string kVertexMain =
     "void main() {\n    if (uniforms.flip_viewport != 0) gl_Position.y = 1.0;\n}\n";
 
-constexpr size_t kVertexBlock = Oot3d::kPicaPackedVertexUniformSize;      // 1616
-constexpr size_t kFragmentBlock = Oot3d::kPicaPackedFragmentUniformSize;  // 6112
+constexpr size_t kVertexBlock = Sm3dl::kPicaPackedVertexUniformSize;      // 1616
+constexpr size_t kFragmentBlock = Sm3dl::kPicaPackedFragmentUniformSize;  // 6112
 
 TEST(PicaGlUniformTrim, VertexLiteralRegistersGiveTheHighestOneRead) {
     const std::string source = kVertexHead +

@@ -1,9 +1,9 @@
-#include "fast/oot3d/visual_clock.h"
+#include "fast/sm3dl/visual_clock.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 VisualClock& VisualClock::Instance() {
     static VisualClock clock;
@@ -46,4 +46,4 @@ void VisualClock::Reset() {
     mHasSequence = false;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

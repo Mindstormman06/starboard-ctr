@@ -15,8 +15,8 @@ def prepare(installation: Path, plugin: Path) -> Path:
     plugin = plugin.resolve(strict=True)
     if not plugin.is_file() or plugin.suffix != ".so":
         raise ValueError("Expected a Linux title shared library")
-    profile = load_json_object(installation / "TriAevum.launch.json")
-    if profile.get("format") != "oot3d_native_game_launch_profile_v1":
+    profile = load_json_object(installation / "Sm3dl.launch.json")
+    if profile.get("format") != "sm3dl_native_game_launch_profile_v1":
         raise ValueError("Unsupported launch profile")
     arguments = profile.get("arguments")
     if not isinstance(arguments, list) or arguments.count("--title-plugin") != 1:
@@ -26,7 +26,7 @@ def prepare(installation: Path, plugin: Path) -> Path:
         raise ValueError("Missing title plugin argument")
     arguments[index] = str(plugin)
     profile.setdefault("path_scopes", {})["--title-plugin"] = "absolute"
-    destination = installation / "TriAevum.linux.launch.json"
+    destination = installation / "Sm3dl.linux.launch.json"
     atomic_write_json(destination, profile)
     return destination
 

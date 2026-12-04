@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_pipeline_manifest.h"
+#include "fast/sm3dl/pica_pipeline_manifest.h"
 
 #include <filesystem>
 #include <iostream>
@@ -23,7 +23,7 @@ Options ParseOptions(int argc, char** argv) {
             result.Output = argv[++index];
         } else {
             throw std::runtime_error(
-                "usage: oot3d_native_pica_pipeline_manifest "
+                "usage: sm3dl_native_pica_pipeline_manifest "
                 "--inventory <capture.json> [--inventory <capture.json>...] "
                 "--output <manifest.json>");
         }
@@ -41,9 +41,9 @@ int main(int argc, char** argv) {
     try {
         const auto options = ParseOptions(argc, argv);
         uint32_t descriptorSchemaVersion = 0U;
-        std::vector<Fast::Oot3d::PicaGraphicsPipelineManifestEntry> entries;
+        std::vector<Fast::Sm3dl::PicaGraphicsPipelineManifestEntry> entries;
         for (const auto& input : options.Inputs) {
-            Fast::Oot3d::PicaGraphicsPipelineManifest manifest;
+            Fast::Sm3dl::PicaGraphicsPipelineManifest manifest;
             std::string error;
             if (!manifest.Load(input, &error)) {
                 throw std::runtime_error(error);
@@ -60,11 +60,11 @@ int main(int argc, char** argv) {
                            manifest.Entries().end());
         }
         std::string error;
-        if (!Fast::Oot3d::WritePicaGraphicsPipelineManifest(
+        if (!Fast::Sm3dl::WritePicaGraphicsPipelineManifest(
                 options.Output, descriptorSchemaVersion, entries, &error)) {
             throw std::runtime_error(error);
         }
-        Fast::Oot3d::PicaGraphicsPipelineManifest merged;
+        Fast::Sm3dl::PicaGraphicsPipelineManifest merged;
         if (!merged.Load(options.Output, &error)) {
             throw std::runtime_error(error);
         }
@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
                   << options.Output.string() << '\n';
         return 0;
     } catch (const std::exception& exception) {
-        std::cerr << "oot3d_native_pica_pipeline_manifest: "
+        std::cerr << "sm3dl_native_pica_pipeline_manifest: "
                   << exception.what() << '\n';
         return 1;
     }

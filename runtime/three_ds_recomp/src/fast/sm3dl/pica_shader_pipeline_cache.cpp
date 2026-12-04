@@ -1,6 +1,6 @@
-#include "fast/oot3d/pica_shader_pipeline_cache.h"
+#include "fast/sm3dl/pica_shader_pipeline_cache.h"
 
-#include "fast/oot3d/pica_rigid_motion.h"
+#include "fast/sm3dl/pica_rigid_motion.h"
 
 #include <cstdlib>
 #include <bit>
@@ -12,11 +12,11 @@
 #include <utility>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 bool FaceNormalGuideDiagnosticRequested() {
     static const bool requested = [] {
-        const char* value = std::getenv("OOT3D_GRAPHICS_FACE_NORMAL_GUIDE");
+        const char* value = std::getenv("SM3DL_GRAPHICS_FACE_NORMAL_GUIDE");
         return value != nullptr && value[0] == '1';
     }();
     return requested;
@@ -30,8 +30,8 @@ void HashCombine(size_t& seed, size_t value) noexcept {
 struct CanonicalKey {
     uint64_t VertexShaderKey = 0;
     uint64_t FragmentShaderKey = 0;
-    ::Oot3d::Renderer::PicaShaderSourceIdentity VertexSource;
-    ::Oot3d::Renderer::PicaShaderSourceIdentity FragmentSource;
+    ::Sm3dl::Renderer::PicaShaderSourceIdentity VertexSource;
+    ::Sm3dl::Renderer::PicaShaderSourceIdentity FragmentSource;
 
     bool operator==(const CanonicalKey&) const = default;
 };
@@ -54,8 +54,8 @@ struct CanonicalKeyHash {
 
 CanonicalKey BuildCanonicalKey(
     const PicaShaderPipelineRequest& request,
-    const ::Oot3d::Renderer::PicaShaderSourceIdentity& vertexSource,
-    const ::Oot3d::Renderer::PicaShaderSourceIdentity& fragmentSource) noexcept {
+    const ::Sm3dl::Renderer::PicaShaderSourceIdentity& vertexSource,
+    const ::Sm3dl::Renderer::PicaShaderSourceIdentity& fragmentSource) noexcept {
     return {
         request.VertexShaderKey,
         request.FragmentShaderKey,
@@ -117,7 +117,7 @@ PicaShaderInstrumentationFeature ResolvePicaDrawInstrumentationFeatures(
         PicaShaderInstrumentationFeature::None;
     const bool sceneDraw =
         request.Draw.CompositionDomain ==
-        ::Oot3d::Renderer::PicaCompositionDomain::Scene;
+        ::Sm3dl::Renderer::PicaCompositionDomain::Scene;
     if (sceneDraw && Renderer3ds::PicaCompositionReceivesSurfaceLighting(request.Draw.CompositionLayer) &&
         request.Draw.FragmentOperationMode != 3U &&
         request.Draw.PerspectiveProjection && request.SurfaceLightingAvailable &&
@@ -203,7 +203,7 @@ PicaShaderInstrumentationFeature ResolvePicaDrawInstrumentationFeatures(
             PicaShaderInstrumentationFeature::NativeFogGuide | PicaShaderInstrumentationFeature::OutlineGeometryGuide;
     }
     // The face normal of the visible surface, for its readers;
-    // OOT3D_GRAPHICS_FACE_NORMAL_GUIDE=1 also publishes it (diagnostics) for
+    // SM3DL_GRAPHICS_FACE_NORMAL_GUIDE=1 also publishes it (diagnostics) for
     // draws that already publish guides.
     if (sceneDraw && request.Draw.DepthWriteEnabled && features != PicaShaderInstrumentationFeature::None &&
         (EffectsReadFaceNormal(effects) || GlobalIlluminationReadsFaceNormal(effects.GlobalIllumination) ||
@@ -378,10 +378,10 @@ PicaShaderPipelineResult BuildInstrumentedVariant(
         result.Domain = PicaShaderDomain::Instrumented;
     }
     result.VertexShaderSourceIdentity =
-        ::Oot3d::Renderer::IdentifyPicaShaderSource(
+        ::Sm3dl::Renderer::IdentifyPicaShaderSource(
             result.VertexShaderSource);
     result.FragmentShaderSourceIdentity =
-        ::Oot3d::Renderer::IdentifyPicaShaderSource(
+        ::Sm3dl::Renderer::IdentifyPicaShaderSource(
             result.FragmentShaderSource);
     return result;
 }
@@ -500,11 +500,11 @@ class PicaShaderPipelineCache::Impl final {
         }
         const auto vertexSource = suppliedVertexIdentity
             ? request.VertexShaderSourceIdentity
-            : ::Oot3d::Renderer::IdentifyPicaShaderSource(
+            : ::Sm3dl::Renderer::IdentifyPicaShaderSource(
                   request.VertexShaderSource);
         const auto fragmentSource = suppliedFragmentIdentity
             ? request.FragmentShaderSourceIdentity
-            : ::Oot3d::Renderer::IdentifyPicaShaderSource(
+            : ::Sm3dl::Renderer::IdentifyPicaShaderSource(
                   request.FragmentShaderSource);
         const CanonicalKey key =
             BuildCanonicalKey(request, vertexSource, fragmentSource);
@@ -543,7 +543,7 @@ class PicaShaderPipelineCache::Impl final {
 
         if (suppliedVertexIdentity) {
             ++CanonicalSourceIdentityAudits;
-            if (::Oot3d::Renderer::IdentifyPicaShaderSource(
+            if (::Sm3dl::Renderer::IdentifyPicaShaderSource(
                     request.VertexShaderSource) != vertexSource) {
                 ++CanonicalSourceIdentityRejects;
                 throw std::logic_error(
@@ -552,7 +552,7 @@ class PicaShaderPipelineCache::Impl final {
         }
         if (suppliedFragmentIdentity) {
             ++CanonicalSourceIdentityAudits;
-            if (::Oot3d::Renderer::IdentifyPicaShaderSource(
+            if (::Sm3dl::Renderer::IdentifyPicaShaderSource(
                     request.FragmentShaderSource) != fragmentSource) {
                 ++CanonicalSourceIdentityRejects;
                 throw std::logic_error(
@@ -636,7 +636,7 @@ const PicaShaderPipelineResult& PicaShaderPipelineCache::Resolve(
         ResolvePicaDrawInstrumentationFeatures(request, effects);
 
     if (request.TemporalMotionEnabled &&
-        request.Draw.CompositionDomain == ::Oot3d::Renderer::PicaCompositionDomain::Scene &&
+        request.Draw.CompositionDomain == ::Sm3dl::Renderer::PicaCompositionDomain::Scene &&
         !request.TemporalVertexProgram.ValidFor(
             request.VertexShaderSource)) {
         ++mImpl->TypedInstrumentationContractRejects;
@@ -738,4 +738,4 @@ void PicaShaderPipelineCache::Clear() {
     mImpl->RevisionInitialized = false;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

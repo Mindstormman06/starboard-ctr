@@ -1,6 +1,6 @@
-#include "fast/oot3d/grass_geometry_registry.h"
+#include "fast/sm3dl/grass_geometry_registry.h"
 
-#include "fast/oot3d/grass_primitive_topology.h"
+#include "fast/sm3dl/grass_primitive_topology.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
@@ -29,8 +29,8 @@ void HashBytes(uint64_t& hash, std::span<const uint8_t> bytes) noexcept {
     }
 }
 
-size_t ComponentBytes(::Oot3d::Renderer::PicaVertexFormat format) noexcept {
-    using Format = ::Oot3d::Renderer::PicaVertexFormat;
+size_t ComponentBytes(::Sm3dl::Renderer::PicaVertexFormat format) noexcept {
+    using Format = ::Sm3dl::Renderer::PicaVertexFormat;
     switch (format) {
         case Format::SignedByte:
         case Format::UnsignedByte:
@@ -43,8 +43,8 @@ size_t ComponentBytes(::Oot3d::Renderer::PicaVertexFormat format) noexcept {
     return 0U;
 }
 
-float ReadComponent(const uint8_t* source, ::Oot3d::Renderer::PicaVertexFormat format) noexcept {
-    using Format = ::Oot3d::Renderer::PicaVertexFormat;
+float ReadComponent(const uint8_t* source, ::Sm3dl::Renderer::PicaVertexFormat format) noexcept {
+    using Format = ::Sm3dl::Renderer::PicaVertexFormat;
     switch (format) {
         case Format::SignedByte:
             return static_cast<float>(static_cast<int8_t>(*source));
@@ -320,4 +320,4 @@ void GrassGeometryRegistry::Clear() {
     mImpl->Statistics = {};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

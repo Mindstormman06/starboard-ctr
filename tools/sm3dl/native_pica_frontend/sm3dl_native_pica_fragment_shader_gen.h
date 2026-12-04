@@ -1,35 +1,35 @@
 #pragma once
 
-#include "oot3d_native_pica_draw_state.h"
+#include "sm3dl_native_pica_draw_state.h"
 #include "fast/renderer3ds/pica_tev_program.h"
 #include "fast/renderer3ds/pica_lighting_program.h"
 #include "fast/renderer3ds/pica_proctex_program.h"
-#include "oot3d_native_pica_fragment_lighting_gen.h"
-#include "oot3d_native_pica_proctex.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
-#include "oot3d/renderer/pica_shader_source_identity.h"
+#include "sm3dl_native_pica_fragment_lighting_gen.h"
+#include "sm3dl_native_pica_proctex.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
+#include "sm3dl/renderer/pica_shader_source_identity.h"
 
 #include <array>
 #include <cstdint>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-enum class Oot3dPicaTevMode { Specialized, Parametric };
+enum class Sm3dlPicaTevMode { Specialized, Parametric };
 
-struct Oot3dPicaFragmentUniformState {
+struct Sm3dlPicaFragmentUniformState {
     using FogLutArray = std::array<std::array<float, 2>, 128>;
-    using FogLutType = Oot3dPicaZeroDefaultArray<std::array<float, 2>, 128>;
+    using FogLutType = Sm3dlPicaZeroDefaultArray<std::array<float, 2>, 128>;
 
-    Oot3dPicaFragmentUniformState()
+    Sm3dlPicaFragmentUniformState()
         : TevConstants{}, CombinerBufferColor{}, AlphaReference(0),
           FogColor{}, FogLut{}, TextureLodBias{}, Lighting{},
           ShadowTextureBias(0), ShadowOrthographic(0),
           ShadowBiasConstant(0.0F), ShadowBiasLinear(0.0F),
           TevProgram{}, LightingProgram{}, FragmentControl{},
           ProcTexProgram{}, LightingRevision(0U), ProgramRevision(0U) {}
-    explicit Oot3dPicaFragmentUniformState(
-        Oot3dPicaUninitializedTag tag) noexcept
+    explicit Sm3dlPicaFragmentUniformState(
+        Sm3dlPicaUninitializedTag tag) noexcept
         : Lighting(tag),
           TevProgram(Fast::Renderer3ds::PicaUninitializedTag{}),
           LightingProgram(Fast::Renderer3ds::PicaUninitializedTag{}),
@@ -42,7 +42,7 @@ struct Oot3dPicaFragmentUniformState {
     std::array<float, 4> FogColor;
     FogLutType FogLut;
     std::array<float, 4> TextureLodBias;
-    Oot3dPicaFragmentLightingUniformState Lighting;
+    Sm3dlPicaFragmentLightingUniformState Lighting;
     int32_t ShadowTextureBias;
     int32_t ShadowOrthographic;
     float ShadowBiasConstant;
@@ -50,7 +50,7 @@ struct Oot3dPicaFragmentUniformState {
     Fast::Renderer3ds::PicaTevProgram TevProgram;
     Fast::Renderer3ds::PicaLightingProgram LightingProgram;
     std::array<uint32_t, 4> FragmentControl; // native fog, alpha-test, texture main/config0
-    Oot3dPicaProcTexUniformState ProcTexProgram;
+    Sm3dlPicaProcTexUniformState ProcTexProgram;
     // Globally unique revision of Lighting when populated from cached decode
     // (0 when manually constructed, restored from savestate or interpolated).
     uint64_t LightingRevision;
@@ -59,58 +59,58 @@ struct Oot3dPicaFragmentUniformState {
     uint64_t ProgramRevision;
 };
 
-struct Oot3dPicaGeneratedFragmentShader {
-    Oot3dPicaGeneratedFragmentShader() = default;
-    explicit Oot3dPicaGeneratedFragmentShader(Oot3dPicaUninitializedTag tag)
+struct Sm3dlPicaGeneratedFragmentShader {
+    Sm3dlPicaGeneratedFragmentShader() = default;
+    explicit Sm3dlPicaGeneratedFragmentShader(Sm3dlPicaUninitializedTag tag)
         : Uniforms(tag) {}
     uint64_t StateKey = 0;
     std::string Source;
-    Oot3d::Renderer::PicaShaderSourceIdentity SourceIdentity;
-    Oot3d::Renderer::PicaShaderHookLayout Hooks;
-    Oot3dPicaFragmentUniformState Uniforms;
+    Sm3dl::Renderer::PicaShaderSourceIdentity SourceIdentity;
+    Sm3dl::Renderer::PicaShaderHookLayout Hooks;
+    Sm3dlPicaFragmentUniformState Uniforms;
 };
 
 // True when a specialized program's PICA depth equals the rasterized depth
 // exactly, so it leaves depth to fixed function.
-bool Oot3dPicaFragmentDepthIsRasterDepth(const Oot3dPicaDecodedDrawState& state,
-                                         Oot3dPicaTevMode mode = Oot3dPicaTevMode::Specialized);
+bool Sm3dlPicaFragmentDepthIsRasterDepth(const Sm3dlPicaDecodedDrawState& state,
+                                         Sm3dlPicaTevMode mode = Sm3dlPicaTevMode::Specialized);
 
-uint64_t ComputeOot3dPicaFragmentShaderStateKey(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
-    Oot3dPicaTevMode mode = Oot3dPicaTevMode::Specialized);
+uint64_t ComputeSm3dlPicaFragmentShaderStateKey(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
+    Sm3dlPicaTevMode mode = Sm3dlPicaTevMode::Specialized);
 
-void PopulateOot3dPicaFragmentUniformState(
-    const Oot3dPicaDrawPacket& packet,
-    Oot3dPicaFragmentUniformState& uniforms);
+void PopulateSm3dlPicaFragmentUniformState(
+    const Sm3dlPicaDrawPacket& packet,
+    Sm3dlPicaFragmentUniformState& uniforms);
 
-void PopulateOot3dPicaFragmentUniformState(
-    const Oot3dPicaDrawPacket& packet,
-    Oot3dPicaFragmentUniformState& uniforms,
+void PopulateSm3dlPicaFragmentUniformState(
+    const Sm3dlPicaDrawPacket& packet,
+    Sm3dlPicaFragmentUniformState& uniforms,
     const Fast::Renderer3ds::PicaTevProgram* cachedTevProgram,
     const Fast::Renderer3ds::PicaLightingProgram* cachedLightingProgram,
     uint64_t cachedProgramRevision = 0U);
 
-Oot3dPicaFragmentUniformState BuildOot3dPicaFragmentUniformState(
-    const Oot3dPicaDrawPacket& packet);
+Sm3dlPicaFragmentUniformState BuildSm3dlPicaFragmentUniformState(
+    const Sm3dlPicaDrawPacket& packet);
 
 // OfflineSource emits identical code without draw-time uniforms or resident
 // lighting LUTs. It rejects missing data that would be embedded into source.
-bool GenerateOot3dPicaFragmentShader(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
-    Oot3dPicaGeneratedFragmentShader& shader,
+bool GenerateSm3dlPicaFragmentShader(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
+    Sm3dlPicaGeneratedFragmentShader& shader,
     std::string* error = nullptr,
-    Oot3dPicaShaderBuildPurpose purpose = Oot3dPicaShaderBuildPurpose::RuntimeDraw,
-    Oot3dPicaTevMode mode = Oot3dPicaTevMode::Specialized);
+    Sm3dlPicaShaderBuildPurpose purpose = Sm3dlPicaShaderBuildPurpose::RuntimeDraw,
+    Sm3dlPicaTevMode mode = Sm3dlPicaTevMode::Specialized);
 
 // The parametric program of one structural configuration. Its text depends
 // only on native fragment lighting, an integer (shadow) texture 0 and the
 // procedural texture unit; every parametric draw program is one of these,
 // with draw-specific hooks.
-bool GenerateOot3dPicaParametricBaseFragmentShader(
+bool GenerateSm3dlPicaParametricBaseFragmentShader(
     bool fragmentLighting, bool integerTexture0,
-    Oot3dPicaGeneratedFragmentShader& shader, std::string* error = nullptr,
+    Sm3dlPicaGeneratedFragmentShader& shader, std::string* error = nullptr,
     bool procTex = true, bool lightingUsesLuts = true);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

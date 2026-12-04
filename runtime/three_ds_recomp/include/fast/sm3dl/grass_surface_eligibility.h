@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassSurfaceDrawInfo {
     bool ColorOperation = false;
@@ -45,4 +45,4 @@ struct GrassSurfaceDrawInfo {
            body.find("pica_sample_texture0(") != std::string_view::npos;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

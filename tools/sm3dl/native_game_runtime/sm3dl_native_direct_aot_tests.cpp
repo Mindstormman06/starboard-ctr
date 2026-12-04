@@ -1,12 +1,12 @@
 // Exercises the product title-plugin loader (ConfigureTitlePlugin + the ABI
-// query/validation in oot3d_native_direct_aot.cpp) against a real plugin
+// query/validation in sm3dl_native_direct_aot.cpp) against a real plugin
 // built by validate_whole_aot_toolchain.py. The synthetic plugin exposes one
 // entry point at 0x1000; a stub would report no program at all.
 //
-// usage: oot3d_native_direct_aot_tests <triaevum_title_aot.(dll|so)>
+// usage: sm3dl_native_direct_aot_tests <sm3dl_title_aot.(dll|so)>
 
-#include "oot3d_native_direct_aot.h"
-#include "triaevum_title_plugin_loader.h"
+#include "sm3dl_native_direct_aot.h"
+#include "sm3dl_title_plugin_loader.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -24,7 +24,7 @@ int Fail(const char* message) {
 
 int main(int argc, char** argv) {
   if (argc != 2 && (argc != 3 || std::string_view(argv[2]) != "--expect-empty")) return 2;
-  using namespace Oot3dNativeGame;
+  using namespace Sm3dlNativeGame;
 
   try {
     ConfigureTitlePlugin(std::filesystem::path(argv[1]) / "does-not-exist");
@@ -34,15 +34,15 @@ int main(int argc, char** argv) {
 
   ConfigureTitlePlugin(argv[1]);
   if (argc == 3) {
-    if (Oot3dWholeAotPluginV2Available() || !Oot3dWholeAotEntryPoints().empty())
+    if (Sm3dlWholeAotPluginV2Available() || !Sm3dlWholeAotEntryPoints().empty())
       return Fail("empty stub was accepted as a game title");
     std::puts("{\"empty_stub_rejected\":true}");
     return 0;
   }
-  if (!Oot3dWholeAotPluginV2Available()) return Fail("plugin V2 table was not accepted");
-  const auto entries = Oot3dWholeAotEntryPoints();
+  if (!Sm3dlWholeAotPluginV2Available()) return Fail("plugin V2 table was not accepted");
+  const auto entries = Sm3dlWholeAotEntryPoints();
   if (entries.size() != 1 || entries[0] != 0x1000) return Fail("unexpected entry points");
-  if (Oot3dWholeAotPluginExecutionActive()) return Fail("execution active before any call");
+  if (Sm3dlWholeAotPluginExecutionActive()) return Fail("execution active before any call");
 
   try {
     ConfigureTitlePlugin(argv[1]);

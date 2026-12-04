@@ -1,6 +1,6 @@
-#include "fast/oot3d/texture_catalog_viewer.h"
+#include "fast/sm3dl/texture_catalog_viewer.h"
 
-#include "fast/oot3d/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
 
 #include <imgui.h>
 
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::string TagsForHash(
@@ -213,4 +213,4 @@ TextureCatalogViewerResult DrawTextureCatalogViewer(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

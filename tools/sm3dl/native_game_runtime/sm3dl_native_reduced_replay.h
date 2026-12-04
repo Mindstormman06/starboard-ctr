@@ -2,17 +2,17 @@
 
 // Whether an in-between sample may be replayed at the reduced scale
 // (config/interp_scale): adapts a visual sample to SampleClearsEveryTarget
-// (oot3d_native_interpolation_pacing.h). Render thread only; the scratch
+// (sm3dl_native_interpolation_pacing.h). Render thread only; the scratch
 // vectors belong to the caller (the session), so nothing here is shared.
 
-#include "oot3d_native_interpolation_pacing.h"
-#include "oot3d_native_pica_visual_frame.h"
+#include "sm3dl_native_interpolation_pacing.h"
+#include "sm3dl_native_pica_visual_frame.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct ReducedReplayScratch {
   std::vector<ReducedReplayDraw> Draws;
@@ -27,7 +27,7 @@ struct ReducedReplayScratch {
 }
 
 [[nodiscard]] inline bool
-SampleSuitsReducedReplay(const Oot3dPicaVisualFrameViewSample &sample,
+SampleSuitsReducedReplay(const Sm3dlPicaVisualFrameViewSample &sample,
                          ReducedReplayScratch &scratch) {
   scratch.Draws.clear();
   scratch.Fills.clear();
@@ -67,4 +67,4 @@ SampleSuitsReducedReplay(const Oot3dPicaVisualFrameViewSample &sample,
   return SampleClearsEveryTarget(scratch.Draws, scratch.Fills);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

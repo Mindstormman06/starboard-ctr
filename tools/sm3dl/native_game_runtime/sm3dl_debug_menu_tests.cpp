@@ -1,4 +1,4 @@
-#include "fast/oot3d/debug_menu.h"
+#include "fast/sm3dl/debug_menu.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -15,7 +15,7 @@ void Require(bool condition, const char *message) {
 } // namespace
 
 int main() {
-  using namespace Fast::Oot3d;
+  using namespace Fast::Sm3dl;
   {
     // Segurar L3+R3 abre uma vez só (não pisca a cada quadro).
     DebugMenuCombo combo;

@@ -1,8 +1,8 @@
-#include "fast/backends/oot3d_vulkan_gpu_profiler.h"
+#include "fast/backends/sm3dl_vulkan_gpu_profiler.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/grass_stage_profile.h"
+#include "fast/sm3dl/grass_stage_profile.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -14,72 +14,72 @@ namespace Fast {
 
 namespace {
 
-void StoreTiming(Oot3dVulkanGpuTimings& timings,
-                 Oot3d::GpuProfileScope scope, double milliseconds) {
+void StoreTiming(Sm3dlVulkanGpuTimings& timings,
+                 Sm3dl::GpuProfileScope scope, double milliseconds) {
     switch (scope) {
-        case Oot3d::GpuProfileScope::Frame:
+        case Sm3dl::GpuProfileScope::Frame:
             timings.FrameMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::NativePica:
+        case Sm3dl::GpuProfileScope::NativePica:
             timings.NativePicaMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::ToonRaster:
+        case Sm3dl::GpuProfileScope::ToonRaster:
             timings.ToonRasterMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::Grass:
+        case Sm3dl::GpuProfileScope::Grass:
             timings.GrassMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::AmbientOcclusion:
+        case Sm3dl::GpuProfileScope::AmbientOcclusion:
             timings.AmbientOcclusionMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::DepthPreparation:
+        case Sm3dl::GpuProfileScope::DepthPreparation:
             timings.DepthPreparationMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::Reflection:
+        case Sm3dl::GpuProfileScope::Reflection:
             timings.ReflectionMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::MotionVectors:
+        case Sm3dl::GpuProfileScope::MotionVectors:
             timings.MotionVectorsMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::SceneComposite:
+        case Sm3dl::GpuProfileScope::SceneComposite:
             timings.SceneCompositeMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::AntiAliasing:
+        case Sm3dl::GpuProfileScope::AntiAliasing:
             timings.AntiAliasingMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::Upscaler:
+        case Sm3dl::GpuProfileScope::Upscaler:
             timings.UpscalerMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::DisplayTransfer:
+        case Sm3dl::GpuProfileScope::DisplayTransfer:
             timings.DisplayTransferMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::Scanout:
+        case Sm3dl::GpuProfileScope::Scanout:
             timings.ScanoutMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::Overlay:
+        case Sm3dl::GpuProfileScope::Overlay:
             timings.OverlayMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::GlobalIllumination:
+        case Sm3dl::GpuProfileScope::GlobalIllumination:
             timings.GlobalIlluminationMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::GrassCompaction:
+        case Sm3dl::GpuProfileScope::GrassCompaction:
             timings.GrassCompactionMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::GrassBlades:
+        case Sm3dl::GpuProfileScope::GrassBlades:
             timings.GrassBladesMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::GrassShadows:
+        case Sm3dl::GpuProfileScope::GrassShadows:
             timings.GrassShadowsMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::GrassLighting:
+        case Sm3dl::GpuProfileScope::GrassLighting:
             timings.GrassLightingMilliseconds = milliseconds;
             break;
-        case Oot3d::GpuProfileScope::Count:
+        case Sm3dl::GpuProfileScope::Count:
             break;
     }
 }
 
-constexpr std::array<const char*, Oot3d::kGpuProfileScopeCount> kScopeBeginLabels{ "frame",
+constexpr std::array<const char*, Sm3dl::kGpuProfileScopeCount> kScopeBeginLabels{ "frame",
                                                                                    "native_pica",
                                                                                    "toon_raster",
                                                                                    "grass",
@@ -98,7 +98,7 @@ constexpr std::array<const char*, Oot3d::kGpuProfileScopeCount> kScopeBeginLabel
                                                                                    "grass_blades",
                                                                                    "grass_shadows",
                                                                                    "grass_lighting" };
-constexpr std::array<const char*, Oot3d::kGpuProfileScopeCount> kScopeEndLabels{ "after frame",
+constexpr std::array<const char*, Sm3dl::kGpuProfileScopeCount> kScopeEndLabels{ "after frame",
                                                                                  "after native_pica",
                                                                                  "after toon_raster",
                                                                                  "after grass",
@@ -125,13 +125,13 @@ bool EnvironmentFlag(const char* name) {
 
 } // namespace
 
-void Oot3dVulkanGpuProfiler::Initialize(
+void Sm3dlVulkanGpuProfiler::Initialize(
     VkPhysicalDevice physicalDevice, VkDevice device,
     uint32_t queueFamily, bool enabled) {
     Shutdown();
     // Either developer trace enables the timestamps by itself.
-    const bool timeline = EnvironmentFlag("TRIAEVUM_GPU_TIMELINE");
-    if (!(enabled || timeline || EnvironmentFlag("TRIAEVUM_GPU_GAP_TRACE") || Oot3d::GrassStageProfileEnabled()) ||
+    const bool timeline = EnvironmentFlag("SM3DL_GPU_TIMELINE");
+    if (!(enabled || timeline || EnvironmentFlag("SM3DL_GPU_GAP_TRACE") || Sm3dl::GrassStageProfileEnabled()) ||
         physicalDevice == VK_NULL_HANDLE || device == VK_NULL_HANDLE) {
         return;
     }
@@ -154,7 +154,7 @@ void Oot3dVulkanGpuProfiler::Initialize(
         VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     info.queryType = VK_QUERY_TYPE_TIMESTAMP;
     info.queryCount =
-        kFramesInFlight * Oot3d::kGpuProfileQueriesPerFrame;
+        kFramesInFlight * Sm3dl::kGpuProfileQueriesPerFrame;
     if (vkCreateQueryPool(
             device, &info, nullptr, &mPool) != VK_SUCCESS) {
         mPool = VK_NULL_HANDLE;
@@ -162,7 +162,7 @@ void Oot3dVulkanGpuProfiler::Initialize(
     }
     mDevice = device;
     mNanosecondsPerTick = properties.limits.timestampPeriod;
-    const char* gapTrace = std::getenv("TRIAEVUM_GPU_GAP_TRACE");
+    const char* gapTrace = std::getenv("SM3DL_GPU_GAP_TRACE");
     mGapTrace = gapTrace != nullptr && std::string_view(gapTrace) == "1";
     if (timeline) {
         VkQueryPoolCreateInfo timelineInfo{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -173,17 +173,17 @@ void Oot3dVulkanGpuProfiler::Initialize(
     }
 }
 
-void Oot3dVulkanGpuProfiler::Mark(
+void Sm3dlVulkanGpuProfiler::Mark(
     uint32_t slot, const char* label, VkCommandBuffer commandBuffer) {
     WriteMark(slot, {label, false}, commandBuffer);
 }
 
-void Oot3dVulkanGpuProfiler::MarkCompleted(
+void Sm3dlVulkanGpuProfiler::MarkCompleted(
     uint32_t slot, const char* label, VkCommandBuffer commandBuffer) {
     WriteMark(slot, {label, true}, commandBuffer);
 }
 
-void Oot3dVulkanGpuProfiler::MarkNamed(
+void Sm3dlVulkanGpuProfiler::MarkNamed(
     uint32_t slot, const std::string& label, VkCommandBuffer commandBuffer) {
     if (mTimelinePool == VK_NULL_HANDLE) {
         return;
@@ -191,7 +191,7 @@ void Oot3dVulkanGpuProfiler::MarkNamed(
     WriteMark(slot, {mTimelineNames.insert(label).first->c_str(), false}, commandBuffer);
 }
 
-void Oot3dVulkanGpuProfiler::WriteMark(
+void Sm3dlVulkanGpuProfiler::WriteMark(
     uint32_t slot, TimelineMark mark, VkCommandBuffer commandBuffer) {
     if (mTimelinePool == VK_NULL_HANDLE || slot >= kFramesInFlight ||
         commandBuffer == VK_NULL_HANDLE || mark.Label == nullptr) {
@@ -206,7 +206,7 @@ void Oot3dVulkanGpuProfiler::WriteMark(
     labels.push_back(mark);
 }
 
-void Oot3dVulkanGpuProfiler::ReadTimeline(uint32_t slot) {
+void Sm3dlVulkanGpuProfiler::ReadTimeline(uint32_t slot) {
     const auto& labels = mFrames[slot].TimelineLabels;
     if (labels.size() < 2U) {
         return;
@@ -236,7 +236,7 @@ void Oot3dVulkanGpuProfiler::ReadTimeline(uint32_t slot) {
     }
 }
 
-void Oot3dVulkanGpuProfiler::ReportTimeline() {
+void Sm3dlVulkanGpuProfiler::ReportTimeline() {
     if (mTimelineFrames == 0U) {
         return;
     }
@@ -259,9 +259,9 @@ void Oot3dVulkanGpuProfiler::ReportTimeline() {
     mTimelineOverflowFrames = 0U;
 }
 
-void Oot3dVulkanGpuProfiler::TraceFrameGap(uint32_t slot) {
+void Sm3dlVulkanGpuProfiler::TraceFrameGap(uint32_t slot) {
     std::array<uint64_t, 2> ticks{};
-    if (vkGetQueryPoolResults(mDevice, mPool, Query(slot, Oot3d::GpuProfileScope::Frame, false), 2U,
+    if (vkGetQueryPoolResults(mDevice, mPool, Query(slot, Sm3dl::GpuProfileScope::Frame, false), 2U,
                               sizeof(ticks), ticks.data(), sizeof(uint64_t),
                               VK_QUERY_RESULT_64_BIT) != VK_SUCCESS || ticks[1] < ticks[0])
         return;
@@ -284,7 +284,7 @@ void Oot3dVulkanGpuProfiler::TraceFrameGap(uint32_t slot) {
     mGapTraceLastEnd = ticks[1];
 }
 
-void Oot3dVulkanGpuProfiler::Shutdown() {
+void Sm3dlVulkanGpuProfiler::Shutdown() {
     if (mDevice != VK_NULL_HANDLE && mPool != VK_NULL_HANDLE) {
         vkDestroyQueryPool(mDevice, mPool, nullptr);
     }
@@ -300,15 +300,15 @@ void Oot3dVulkanGpuProfiler::Shutdown() {
     mFrames = {};
 }
 
-uint32_t Oot3dVulkanGpuProfiler::Query(
-    uint32_t slot, Oot3d::GpuProfileScope scope, bool end) const {
-    const auto range = Oot3d::GpuProfileQueries(scope);
-    return slot * Oot3d::kGpuProfileQueriesPerFrame +
+uint32_t Sm3dlVulkanGpuProfiler::Query(
+    uint32_t slot, Sm3dl::GpuProfileScope scope, bool end) const {
+    const auto range = Sm3dl::GpuProfileQueries(scope);
+    return slot * Sm3dl::kGpuProfileQueriesPerFrame +
            (end ? range.End : range.Begin);
 }
 
-std::optional<double> Oot3dVulkanGpuProfiler::ReadMilliseconds(
-    uint32_t slot, Oot3d::GpuProfileScope scope) const {
+std::optional<double> Sm3dlVulkanGpuProfiler::ReadMilliseconds(
+    uint32_t slot, Sm3dl::GpuProfileScope scope) const {
     std::array<uint64_t, 2> ticks{};
     const VkResult result = vkGetQueryPoolResults(
         mDevice, mPool, Query(slot, scope, false),
@@ -322,8 +322,8 @@ std::optional<double> Oot3dVulkanGpuProfiler::ReadMilliseconds(
            mNanosecondsPerTick / kNanosecondsPerMillisecond;
 }
 
-std::optional<Oot3dVulkanGpuTimings>
-Oot3dVulkanGpuProfiler::BeginFrame(
+std::optional<Sm3dlVulkanGpuTimings>
+Sm3dlVulkanGpuProfiler::BeginFrame(
     uint32_t slot, uint64_t, VkCommandBuffer commandBuffer) {
     if (mPool == VK_NULL_HANDLE || slot >= kFramesInFlight ||
         commandBuffer == VK_NULL_HANDLE) {
@@ -331,14 +331,14 @@ Oot3dVulkanGpuProfiler::BeginFrame(
     }
 
     auto& frame = mFrames[slot];
-    std::optional<Oot3dVulkanGpuTimings> result;
+    std::optional<Sm3dlVulkanGpuTimings> result;
     if (frame.Pending) {
-        Oot3dVulkanGpuTimings timings;
+        Sm3dlVulkanGpuTimings timings;
         bool anyTiming = false;
         for (size_t index = 0;
-             index < Oot3d::kGpuProfileScopeCount; ++index) {
+             index < Sm3dl::kGpuProfileScopeCount; ++index) {
             const auto scope =
-                static_cast<Oot3d::GpuProfileScope>(index);
+                static_cast<Sm3dl::GpuProfileScope>(index);
             if (!frame.Plan.Written(scope)) {
                 continue;
             }
@@ -352,25 +352,25 @@ Oot3dVulkanGpuProfiler::BeginFrame(
         if (anyTiming) {
             result = timings;
         }
-        if (mGapTrace && frame.Plan.Written(Oot3d::GpuProfileScope::Frame)) TraceFrameGap(slot);
+        if (mGapTrace && frame.Plan.Written(Sm3dl::GpuProfileScope::Frame)) TraceFrameGap(slot);
         if (mTimelinePool != VK_NULL_HANDLE) ReadTimeline(slot);
     }
 
     frame = {};
     vkCmdResetQueryPool(
         commandBuffer, mPool,
-        slot * Oot3d::kGpuProfileQueriesPerFrame,
-        Oot3d::kGpuProfileQueriesPerFrame);
+        slot * Sm3dl::kGpuProfileQueriesPerFrame,
+        Sm3dl::kGpuProfileQueriesPerFrame);
     if (mTimelinePool != VK_NULL_HANDLE) {
         vkCmdResetQueryPool(commandBuffer, mTimelinePool, slot * kTimelineMarksPerFrame,
                             kTimelineMarksPerFrame);
     }
     BeginScope(
-        slot, Oot3d::GpuProfileScope::Frame, commandBuffer);
+        slot, Sm3dl::GpuProfileScope::Frame, commandBuffer);
     return result;
 }
 
-void Oot3dVulkanGpuProfiler::EndFrame(
+void Sm3dlVulkanGpuProfiler::EndFrame(
     uint32_t slot, VkCommandBuffer commandBuffer) {
     if (mPool == VK_NULL_HANDLE || slot >= kFramesInFlight ||
         commandBuffer == VK_NULL_HANDLE) {
@@ -378,22 +378,22 @@ void Oot3dVulkanGpuProfiler::EndFrame(
     }
     auto& frame = mFrames[slot];
     for (size_t index = 1;
-         index < Oot3d::kGpuProfileScopeCount; ++index) {
+         index < Sm3dl::kGpuProfileScopeCount; ++index) {
         const auto scope =
-            static_cast<Oot3d::GpuProfileScope>(index);
+            static_cast<Sm3dl::GpuProfileScope>(index);
         if (frame.Plan.Open(scope)) {
             EndScope(slot, scope, commandBuffer);
         }
     }
-    EndScope(slot, Oot3d::GpuProfileScope::Frame, commandBuffer);
+    EndScope(slot, Sm3dl::GpuProfileScope::Frame, commandBuffer);
     frame.Pending =
-        frame.Plan.Written(Oot3d::GpuProfileScope::Frame);
+        frame.Plan.Written(Sm3dl::GpuProfileScope::Frame);
 }
 
-void Oot3dVulkanGpuProfiler::BeginScope(
-    uint32_t slot, Oot3d::GpuProfileScope scope,
+void Sm3dlVulkanGpuProfiler::BeginScope(
+    uint32_t slot, Sm3dl::GpuProfileScope scope,
     VkCommandBuffer commandBuffer) {
-    if (static_cast<size_t>(scope) < Oot3d::kGpuProfileScopeCount) {
+    if (static_cast<size_t>(scope) < Sm3dl::kGpuProfileScopeCount) {
         Mark(slot, kScopeBeginLabels[static_cast<size_t>(scope)], commandBuffer);
     }
     if (mPool == VK_NULL_HANDLE || slot >= kFramesInFlight ||
@@ -406,10 +406,10 @@ void Oot3dVulkanGpuProfiler::BeginScope(
         mPool, Query(slot, scope, false));
 }
 
-void Oot3dVulkanGpuProfiler::EndScope(
-    uint32_t slot, Oot3d::GpuProfileScope scope,
+void Sm3dlVulkanGpuProfiler::EndScope(
+    uint32_t slot, Sm3dl::GpuProfileScope scope,
     VkCommandBuffer commandBuffer) {
-    if (static_cast<size_t>(scope) < Oot3d::kGpuProfileScopeCount) {
+    if (static_cast<size_t>(scope) < Sm3dl::kGpuProfileScopeCount) {
         Mark(slot, kScopeEndLabels[static_cast<size_t>(scope)], commandBuffer);
     }
     if (mPool == VK_NULL_HANDLE || slot >= kFramesInFlight ||

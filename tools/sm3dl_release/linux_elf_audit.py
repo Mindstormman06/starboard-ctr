@@ -127,14 +127,14 @@ def audit_native_elfs(package: Path) -> None:
         if not path.is_file():
             continue
         relative = path.relative_to(package).as_posix()
-        if relative.startswith(("_internal/", "source/", "resources/")) or relative == "TriAevumForge":
+        if relative.startswith(("_internal/", "source/", "resources/")) or relative == "Sm3dlForge":
             continue
         with path.open("rb") as stream:
             magic = stream.read(4)
         if magic == b"\x7fELF":
             objects[relative] = inspect_elf(path)
-    if "TriAevum" not in objects:
-        raise ValueError("AppImage ELF audit: TriAevum is not an ELF executable")
+    if "Sm3dl" not in objects:
+        raise ValueError("AppImage ELF audit: Sm3dl is not an ELF executable")
     errors = dependency_errors(objects)
     if errors:
         raise ValueError("AppImage ELF audit failed: " + "; ".join(errors))

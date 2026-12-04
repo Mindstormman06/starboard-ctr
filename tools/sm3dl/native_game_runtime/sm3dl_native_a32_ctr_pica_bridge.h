@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeA32CtrPicaFramebuffer {
     uint32_t Screen = 0;
@@ -41,4 +41,4 @@ class NativeA32CtrPicaBridge {
     virtual bool TakePendingInterrupts(std::vector<uint8_t>* interrupts, std::string* error) = 0;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

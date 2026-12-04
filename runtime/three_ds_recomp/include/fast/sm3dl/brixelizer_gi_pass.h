@@ -1,12 +1,12 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/effect_graph_pass_barriers.h"
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
-#include "fast/oot3d/scene_view_runtime.h"
-#include "fast/oot3d/temporal_history_manager.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
+#include "fast/sm3dl/scene_view_runtime.h"
+#include "fast/sm3dl/temporal_history_manager.h"
 
 #include <vulkan/vulkan.h>
 
@@ -15,7 +15,7 @@
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class BrixelizerScene;
 class NriInteropContext;
@@ -128,6 +128,6 @@ class BrixelizerGiPass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

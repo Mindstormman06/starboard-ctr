@@ -1,11 +1,11 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/effect_graph_pass_barriers.h"
-#include "fast/oot3d/linear_scene_color.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
-#include "fast/oot3d/upscaler_orientation_pass.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/linear_scene_color.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
+#include "fast/sm3dl/upscaler_orientation_pass.h"
 
 #include <vulkan/vulkan.h>
 
@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 struct NriEffectGraphTransientImageBinding;
@@ -85,6 +85,6 @@ class NriUpscalerPass final {
     std::string mUnavailableReason = "NRI upscaler is not initialized";
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -1,19 +1,19 @@
-#include "fast/oot3d/nri_pica_render_target_owner.h"
+#include "fast/sm3dl/nri_pica_render_target_owner.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
 #include <cstdlib>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 bool NriPicaRenderTargetOwner::Initialize(
     NriInteropContext& interop) {
     Shutdown();
     if (const char* enabled =
-            std::getenv("OOT3D_GRAPHICS_NRI_PICA_RENDER_TARGETS");
+            std::getenv("SM3DL_GRAPHICS_NRI_PICA_RENDER_TARGETS");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mReason =
             "NRI PICA render-target ownership disabled by environment";
@@ -140,6 +140,6 @@ NriPicaRenderTargetOwner::UnavailableReason() const {
     return mReason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

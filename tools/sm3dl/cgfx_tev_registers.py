@@ -4,7 +4,7 @@
 # sidecar <saida>.luz com os ids que ligam a luz de fragmento. Assim
 # deko3d_register_glsl_dump e deko3d_shader_predict.py funcionam sem mudança.
 #
-#   python3 -I tools/oot3d/cgfx_tev_registers.py <pasta-romfs> <saida.txt> [--census]
+#   python3 -I tools/sm3dl/cgfx_tev_registers.py <pasta-romfs> <saida.txt> [--census]
 #
 # Spike 05/11 (SM3DL): 1079 CGFX, 1066 modelos, 4579 materiais (4146 com luz de
 # fragmento), 332 programas TEV únicos, 395 materiais únicos (289 com luz) -> 333 GLSL.

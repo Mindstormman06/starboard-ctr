@@ -20,7 +20,7 @@ set(_new [=[
     usageInfo.usage = GetImageViewUsage(textureViewDesc.type);
     if (textureViewDesc.type == TextureView::COLOR_ATTACHMENT && (textureDesc.usage & TextureUsageBits::INPUT_ATTACHMENT))
         usageInfo.usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
-    // OOT3D: a storage view stays sampleable when its texture is (consumers layered on NGX read it).
+    // SM3DL: a storage view stays sampleable when its texture is (consumers layered on NGX read it).
     if ((textureViewDesc.type == TextureView::STORAGE_TEXTURE || textureViewDesc.type == TextureView::STORAGE_TEXTURE_ARRAY) &&
         (textureDesc.usage & TextureUsageBits::SHADER_RESOURCE))
         usageInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -32,7 +32,7 @@ if(NOT _already_patched EQUAL -1)
 endif()
 string(FIND "${_source}" "${_old}" _patch_site)
 if(_patch_site EQUAL -1)
-    message(FATAL_ERROR "NRI image view usage changed; update the OOT3D storage view patch")
+    message(FATAL_ERROR "NRI image view usage changed; update the SM3DL storage view patch")
 endif()
 string(REPLACE "${_old}" "${_new}" _source "${_source}")
 file(WRITE "${_descriptor}" "${_source}")

@@ -1,5 +1,5 @@
 // M8 acceptance tests of the diffuse screen-space GI: smooth-shaded receivers,
-// docs/TRIAEVUM_SCREEN_SPACE_GI.md "M8".
+// docs/SM3DL_SCREEN_SPACE_GI.md "M8".
 //
 // Low-poly meshes with interpolated vertex normals (the renderer's normal
 // guide) and one known source. The facet index FI of the M8 brief (mean log

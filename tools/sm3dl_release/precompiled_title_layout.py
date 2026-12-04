@@ -43,10 +43,10 @@ def title_layout(*, runtime: Path, native_module: Path, plugin_manifest: Path,
         if profile["sha256"] != profile_sha256:
             raise ValueError("Profile data differs from the one the title was built with")
     platform = for_target(build.get("target", WINDOWS.target))
-    if (build.get("format") != "triaevum_generated_cpp_whole_aot_plugin_v2"
+    if (build.get("format") != "sm3dl_generated_cpp_whole_aot_plugin_v2"
             or build.get("profile") != platform.profile
             or build.get("code_sha256") != recipe["inputs"]["code"]["sha256"]
-            or generated.get("format") != "oot3d_whole_aot_cpp_v1"
+            or generated.get("format") != "sm3dl_whole_aot_cpp_v1"
             or generated.get("code_sha256") != build["code_sha256"]
             or generated.get("program_sha256") != build.get("program_sha256")
             or generated.get("shard_count") != build.get("shards")
@@ -76,7 +76,7 @@ def title_layout(*, runtime: Path, native_module: Path, plugin_manifest: Path,
             if path.is_symlink() or sha256_file(path) != expected:
                 raise ValueError(f"Translated source changed since generation: {relative}")
             archive.write(path, relative)
-        manifest = {"format": "triaevum_translated_title_source_v1", "recipe": name,
+        manifest = {"format": "sm3dl_translated_title_source_v1", "recipe": name,
                     "build_source_commit": build_commit, "build": build, "files": files}
         if profile is not None:
             archive.write(profile_data, PROFILE_MEMBER)
@@ -86,8 +86,8 @@ def title_layout(*, runtime: Path, native_module: Path, plugin_manifest: Path,
             "This archive contains game-derived translated logic, not game assets.\n"
             "Use the paired title-build source archive for the ABI, support library,\n"
             "plugin wrapper and build scripts, and the release source for the current runtime.\n"
-            "See docs/TRIAEVUM_PRECOMPILED_RELEASE.md for developer rebuild instructions.\n"
-            "Original game rights are not relicensed by the TriAevum project license.\n"
+            "See docs/SM3DL_PRECOMPILED_RELEASE.md for developer rebuild instructions.\n"
+            "Original game rights are not relicensed by the Sm3dl project license.\n"
             + ("\n`title.profdata` is the LLVM instrumentation profile the module was\n"
                "optimized with (`-fprofile-instr-use`). It holds execution counters of the\n"
                "translated functions, not game data.\n" if profile is not None else ""))

@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $rendererRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$harness = Join-Path $rendererRoot "tools\Invoke-Oot3dRendererDev.ps1"
+$harness = Join-Path $rendererRoot "tools\Invoke-Sm3dlndererDev.ps1"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"

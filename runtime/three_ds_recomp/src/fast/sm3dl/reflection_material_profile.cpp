@@ -1,9 +1,9 @@
-#include "fast/oot3d/reflection_material_profile.h"
+#include "fast/sm3dl/reflection_material_profile.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 
@@ -98,4 +98,4 @@ ResolveReflectionMaterialProfile(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

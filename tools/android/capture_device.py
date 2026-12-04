@@ -81,8 +81,8 @@ def capture(args):
     serial = select_device(listed.stdout, args.serial)
     adb = [args.adb, "-s", serial]
     output = create_session(args.output)
-    remote = "/data/local/tmp/triaevum-capture-" + uuid.uuid4().hex + ".mp4"
-    manifest = {"format": "triaevum_android_capture_v1", "status": "running",
+    remote = "/data/local/tmp/sm3dl-capture-" + uuid.uuid4().hex + ".mp4"
+    manifest = {"format": "sm3dl_android_capture_v1", "status": "running",
                 "backend": args.backend, "duration_requested_seconds": args.seconds,
                 "audio_requested": args.audio, "package": args.package,
                 "scope": "device_display_capture_not_game_fps_or_renderer_depth_evidence",

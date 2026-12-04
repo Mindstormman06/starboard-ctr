@@ -1,36 +1,36 @@
-#include "oot3d_native_mass_aot.h"
+#include "sm3dl_native_mass_aot.h"
 
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_typed_gameplay_bridge.h"
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_typed_gameplay_bridge.h"
 
-#if defined(OOT3D_NATIVE_GENERATED_MASS_AOT)
-#include "oot3d_mass_function_boundaries.h"
-#include "oot3d_mass_generated.h"
+#if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
+#include "sm3dl_mass_function_boundaries.h"
+#include "sm3dl_mass_generated.h"
 #include "recomp/a32_direct_runtime.h"
 #endif
-#if defined(OOT3D_NATIVE_GENERATED_TRUE_AOT)
-#include "oot3d_a32_generated.h"
+#if defined(SM3DL_NATIVE_GENERATED_TRUE_AOT)
+#include "sm3dl_a32_generated.h"
 #endif
 
 #include <algorithm>
 #include <iterator>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
-Oot3dMassAotStats gStats;
+Sm3dlMassAotStats gStats;
 
-#if defined(OOT3D_NATIVE_GENERATED_MASS_AOT)
+#if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
 struct MassAotEntryCatalog {
     std::vector<uint32_t> Safe;
     std::vector<uint32_t> ExcludedBoundaries;
-    Oot3dMassAotPcFilter ExcludedFilter;
+    Sm3dlMassAotPcFilter ExcludedFilter;
 };
 
-Oot3dMassAotPcFilter MakePcFilter(
+Sm3dlMassAotPcFilter MakePcFilter(
     std::span<const uint32_t> pcs, bool matchAllWhenEmpty) {
-    Oot3dMassAotPcFilter result;
+    Sm3dlMassAotPcFilter result;
     if (pcs.empty()) {
         result.MatchAll = matchAllWhenEmpty;
         return result;
@@ -51,8 +51,8 @@ Oot3dMassAotPcFilter MakePcFilter(
     return result;
 }
 
-oot3d::recomp::a32::direct::PcFilterView ToView(
-    const Oot3dMassAotPcFilter& filter) noexcept {
+sm3dl::recomp::a32::direct::PcFilterView ToView(
+    const Sm3dlMassAotPcFilter& filter) noexcept {
     return {
         filter.BasePc,
         filter.SlotCount,
@@ -61,10 +61,10 @@ oot3d::recomp::a32::direct::PcFilterView ToView(
     };
 }
 
-const oot3d::recomp::mass_metadata::FunctionBoundary*
+const sm3dl::recomp::mass_metadata::FunctionBoundary*
 FindSemanticFunctionBoundary(uint32_t pc) {
     const auto& functions =
-        oot3d::recomp::mass_metadata::kFunctionBoundaries;
+        sm3dl::recomp::mass_metadata::kFunctionBoundaries;
     auto candidate = std::upper_bound(
         functions.begin(), functions.end(), pc,
         [](uint32_t value, const auto& function) {
@@ -82,7 +82,7 @@ FindSemanticFunctionBoundary(uint32_t pc) {
 const MassAotEntryCatalog& GetMassAotEntryCatalog() {
     static const MassAotEntryCatalog catalog = [] {
         MassAotEntryCatalog result;
-        const auto& massRegistry = oot3d::recomp::GetA32MassDirectRegistry();
+        const auto& massRegistry = sm3dl::recomp::GetA32MassDirectRegistry();
         size_t count = 0U;
         for (uint32_t index = 0U; index < massRegistry.shard_count; ++index) {
             count += massRegistry.shards[index].block_count;
@@ -98,8 +98,8 @@ const MassAotEntryCatalog& GetMassAotEntryCatalog() {
             }
         }
         std::sort(allEntries.begin(), allEntries.end());
-#if defined(OOT3D_NATIVE_GENERATED_TRUE_AOT)
-        const auto& packedRegistry = oot3d::recomp::GetA32GeneratedRegistry();
+#if defined(SM3DL_NATIVE_GENERATED_TRUE_AOT)
+        const auto& packedRegistry = sm3dl::recomp::GetA32GeneratedRegistry();
         for (uint32_t shardIndex = 0U;
              shardIndex < packedRegistry.shard_count; ++shardIndex) {
             const auto& shard = packedRegistry.shards[shardIndex];
@@ -135,7 +135,7 @@ const MassAotEntryCatalog& GetMassAotEntryCatalog() {
                         result.ExcludedBoundaries.end()),
             result.ExcludedBoundaries.end());
         const auto typedGameplayEntries =
-            Oot3dTypedGameplayEntryPoints();
+            Sm3dlTypedGameplayEntryPoints();
         result.ExcludedBoundaries.insert(
             result.ExcludedBoundaries.end(), typedGameplayEntries.begin(),
             typedGameplayEntries.end());
@@ -161,68 +161,68 @@ const MassAotEntryCatalog& GetMassAotEntryCatalog() {
 
 } // namespace
 
-bool Oot3dMassAotAvailable() noexcept {
-#if defined(OOT3D_NATIVE_GENERATED_MASS_AOT)
+bool Sm3dlMassAotAvailable() noexcept {
+#if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
     return true;
 #else
     return false;
 #endif
 }
 
-std::span<const uint32_t> Oot3dMassAotBlockEntryPoints() noexcept {
-#if defined(OOT3D_NATIVE_GENERATED_MASS_AOT)
+std::span<const uint32_t> Sm3dlMassAotBlockEntryPoints() noexcept {
+#if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
     return GetMassAotEntryCatalog().Safe;
 #else
     return {};
 #endif
 }
 
-size_t Oot3dMassAotExcludedBoundaryCount() noexcept {
-#if defined(OOT3D_NATIVE_GENERATED_MASS_AOT)
+size_t Sm3dlMassAotExcludedBoundaryCount() noexcept {
+#if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
     return GetMassAotEntryCatalog().ExcludedBoundaries.size();
 #else
     return 0U;
 #endif
 }
 
-Oot3dMassAotPcFilter BuildOot3dMassAotPcFilter(
+Sm3dlMassAotPcFilter BuildSm3dlMassAotPcFilter(
     std::span<const uint32_t> pcs, bool matchAllWhenEmpty) {
-#if defined(OOT3D_NATIVE_GENERATED_MASS_AOT)
+#if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
     return MakePcFilter(pcs, matchAllWhenEmpty);
 #else
     static_cast<void>(pcs);
-    Oot3dMassAotPcFilter result;
+    Sm3dlMassAotPcFilter result;
     result.MatchAll = matchAllWhenEmpty;
     return result;
 #endif
 }
 
-void ResetOot3dMassAotStats() noexcept {
+void ResetSm3dlMassAotStats() noexcept {
     gStats = {};
 }
 
-Oot3dMassAotStats GetOot3dMassAotStats() noexcept {
+Sm3dlMassAotStats GetSm3dlMassAotStats() noexcept {
     return gStats;
 }
 
-bool ExecuteOot3dMassAot(
+bool ExecuteSm3dlMassAot(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::ExecutionResult* result,
     uint32_t blockBudget,
     uint32_t* blocksConsumed,
-    oot3d::recomp::a32::BlockEntryCallback blockEntry,
+    sm3dl::recomp::a32::BlockEntryCallback blockEntry,
     void* blockEntryUser,
-    const Oot3dMassAotPcFilter& blockEntryFilter,
-    const Oot3dMassAotPcFilter& observableExitFilter,
+    const Sm3dlMassAotPcFilter& blockEntryFilter,
+    const Sm3dlMassAotPcFilter& observableExitFilter,
     bool skipFirstBlockEntry) {
-#if defined(OOT3D_NATIVE_GENERATED_MASS_AOT)
+#if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
     if (result == nullptr || blockBudget == 0U) {
         return false;
     }
-    const auto& registry = oot3d::recomp::GetA32MassDirectRegistry();
-    if (oot3d::recomp::a32::direct::FindBlock(registry, pc) == nullptr) {
+    const auto& registry = sm3dl::recomp::GetA32MassDirectRegistry();
+    if (sm3dl::recomp::a32::direct::FindBlock(registry, pc) == nullptr) {
         return false;
     }
     const auto& catalog = GetMassAotEntryCatalog();
@@ -231,7 +231,7 @@ bool ExecuteOot3dMassAot(
         return false;
     }
     uint32_t consumed = 0U;
-    *result = oot3d::recomp::a32::direct::DispatchObserved(
+    *result = sm3dl::recomp::a32::direct::DispatchObserved(
         registry, pc, state, memory, nullptr, nullptr, blockBudget,
         &consumed, blockEntry, blockEntryUser, ToView(blockEntryFilter),
         skipFirstBlockEntry, ToView(catalog.ExcludedFilter),
@@ -242,25 +242,25 @@ bool ExecuteOot3dMassAot(
     ++gStats.Calls;
     gStats.Blocks += consumed;
     switch (result->kind) {
-    case oot3d::recomp::a32::ExitKind::Branch:
+    case sm3dl::recomp::a32::ExitKind::Branch:
         ++gStats.RegionExits;
         break;
-    case oot3d::recomp::a32::ExitKind::Svc:
+    case sm3dl::recomp::a32::ExitKind::Svc:
         ++gStats.SvcExits;
         break;
-    case oot3d::recomp::a32::ExitKind::BlockLimit:
+    case sm3dl::recomp::a32::ExitKind::BlockLimit:
         ++gStats.BlockLimitExits;
         break;
-    case oot3d::recomp::a32::ExitKind::MemoryFault:
+    case sm3dl::recomp::a32::ExitKind::MemoryFault:
         ++gStats.MemoryFaults;
         break;
-    case oot3d::recomp::a32::ExitKind::MissingBlock:
+    case sm3dl::recomp::a32::ExitKind::MissingBlock:
         ++gStats.MissingBlocks;
         break;
-    case oot3d::recomp::a32::ExitKind::Fallback:
+    case sm3dl::recomp::a32::ExitKind::Fallback:
         ++gStats.FallbackExits;
         break;
-    case oot3d::recomp::a32::ExitKind::Unsupported:
+    case sm3dl::recomp::a32::ExitKind::Unsupported:
         ++gStats.UnsupportedExits;
         break;
     default:
@@ -283,4 +283,4 @@ bool ExecuteOot3dMassAot(
 #endif
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -5,7 +5,7 @@
 #include "fast/backends/gfx_deko3d.h"
 
 #if defined(ENABLE_OPENGL) && !defined(USE_OPENGLES) && !defined(__APPLE__)
-#define TRIAEVUM_GL_PERF_GPU 1
+#define SM3DL_GL_PERF_GPU 1
 #include "fast/backends/gfx_opengl.h"
 #endif
 
@@ -125,7 +125,7 @@ void Charge(State& state, uint64_t now) {
     state.LastNs = now;
 }
 
-#if defined(TRIAEVUM_GL_PERF_GPU)
+#if defined(SM3DL_GL_PERF_GPU)
 
 // ---------------------------------------------------------------- GPU ----
 constexpr size_t kSlots = 4;
@@ -270,7 +270,7 @@ void InitGpu(State&) {}
 void IssueTimestamp(Stage, bool) {}
 #endif
 
-#if defined(TRIAEVUM_GL_PERF_GPU) && defined(__SWITCH__)
+#if defined(SM3DL_GL_PERF_GPU) && defined(__SWITCH__)
 // ---------------------------------------------------- GL call counters ----
 // Hooks replace glad's function pointers only when the profiler is on.
 
@@ -353,74 +353,74 @@ GLuint gProgram = 0;
 // Each hook counts and forwards to the driver's original entry point. Every
 // use of the name is a token paste, so glad's "#define glX glad_glX" never
 // expands inside the macro.
-#define TRIAEVUM_GL_PERF_HOOK(fn, params, args, ...)                           \
+#define SM3DL_GL_PERF_HOOK(fn, params, args, ...)                           \
     decltype(glad_##fn) real_##fn = nullptr;                                   \
     auto hook_##fn params -> decltype(real_##fn args) {                        \
         __VA_ARGS__;                                                           \
         return real_##fn args;                                                 \
     }
 
-TRIAEVUM_GL_PERF_HOOK(glDrawArrays, (GLenum m, GLint f, GLsizei c), (m, f, c), Add(kDraws))
-TRIAEVUM_GL_PERF_HOOK(glDrawElements, (GLenum m, GLsizei c, GLenum t, const void* i),
+SM3DL_GL_PERF_HOOK(glDrawArrays, (GLenum m, GLint f, GLsizei c), (m, f, c), Add(kDraws))
+SM3DL_GL_PERF_HOOK(glDrawElements, (GLenum m, GLsizei c, GLenum t, const void* i),
                       (m, c, t, i), Add(kDraws))
-TRIAEVUM_GL_PERF_HOOK(glDrawElementsBaseVertex,
+SM3DL_GL_PERF_HOOK(glDrawElementsBaseVertex,
                       (GLenum m, GLsizei c, GLenum t, const void* i, GLint b),
                       (m, c, t, i, b), Add(kDraws))
-TRIAEVUM_GL_PERF_HOOK(glDrawArraysInstanced, (GLenum m, GLint f, GLsizei c, GLsizei n),
+SM3DL_GL_PERF_HOOK(glDrawArraysInstanced, (GLenum m, GLint f, GLsizei c, GLsizei n),
                       (m, f, c, n), Add(kDraws))
-TRIAEVUM_GL_PERF_HOOK(glDrawElementsInstanced,
+SM3DL_GL_PERF_HOOK(glDrawElementsInstanced,
                       (GLenum m, GLsizei c, GLenum t, const void* i, GLsizei n),
                       (m, c, t, i, n), Add(kDraws))
-TRIAEVUM_GL_PERF_HOOK(glDrawElementsInstancedBaseVertex,
+SM3DL_GL_PERF_HOOK(glDrawElementsInstancedBaseVertex,
                       (GLenum m, GLsizei c, GLenum t, const void* i, GLsizei n, GLint b),
                       (m, c, t, i, n, b), Add(kDraws))
-TRIAEVUM_GL_PERF_HOOK(glDrawRangeElements,
+SM3DL_GL_PERF_HOOK(glDrawRangeElements,
                       (GLenum m, GLuint s, GLuint e, GLsizei c, GLenum t, const void* i),
                       (m, s, e, c, t, i), Add(kDraws))
-TRIAEVUM_GL_PERF_HOOK(glClear, (GLbitfield mask), (mask), Add(kClears))
-TRIAEVUM_GL_PERF_HOOK(glClearBufferfv, (GLenum b, GLint d, const GLfloat* v), (b, d, v),
+SM3DL_GL_PERF_HOOK(glClear, (GLbitfield mask), (mask), Add(kClears))
+SM3DL_GL_PERF_HOOK(glClearBufferfv, (GLenum b, GLint d, const GLfloat* v), (b, d, v),
                       Add(kClears))
-TRIAEVUM_GL_PERF_HOOK(glClearBufferiv, (GLenum b, GLint d, const GLint* v), (b, d, v),
+SM3DL_GL_PERF_HOOK(glClearBufferiv, (GLenum b, GLint d, const GLint* v), (b, d, v),
                       Add(kClears))
-TRIAEVUM_GL_PERF_HOOK(glClearBufferuiv, (GLenum b, GLint d, const GLuint* v), (b, d, v),
+SM3DL_GL_PERF_HOOK(glClearBufferuiv, (GLenum b, GLint d, const GLuint* v), (b, d, v),
                       Add(kClears))
-TRIAEVUM_GL_PERF_HOOK(glClearBufferfi, (GLenum b, GLint d, GLfloat z, GLint s), (b, d, z, s),
+SM3DL_GL_PERF_HOOK(glClearBufferfi, (GLenum b, GLint d, GLfloat z, GLint s), (b, d, z, s),
                       Add(kClears))
-TRIAEVUM_GL_PERF_HOOK(glBindFramebuffer, (GLenum target, GLuint fb), (target, fb),
+SM3DL_GL_PERF_HOOK(glBindFramebuffer, (GLenum target, GLuint fb), (target, fb),
                       Add(kFboBinds);
                       if (target != GL_READ_FRAMEBUFFER && fb != gDrawFramebuffer) {
                           gDrawFramebuffer = fb;
                           Add(kFboChanges);
                       })
-TRIAEVUM_GL_PERF_HOOK(glBindTexture, (GLenum t, GLuint x), (t, x), Add(kTexBinds))
-TRIAEVUM_GL_PERF_HOOK(glBindImageTexture,
+SM3DL_GL_PERF_HOOK(glBindTexture, (GLenum t, GLuint x), (t, x), Add(kTexBinds))
+SM3DL_GL_PERF_HOOK(glBindImageTexture,
                       (GLuint u, GLuint x, GLint l, GLboolean y, GLint z, GLenum a, GLenum f),
                       (u, x, l, y, z, a, f), Add(kTexBinds))
-TRIAEVUM_GL_PERF_HOOK(glBindSampler, (GLuint u, GLuint s), (u, s), Add(kTexBinds))
-TRIAEVUM_GL_PERF_HOOK(glUseProgram, (GLuint program), (program),
+SM3DL_GL_PERF_HOOK(glBindSampler, (GLuint u, GLuint s), (u, s), Add(kTexBinds))
+SM3DL_GL_PERF_HOOK(glUseProgram, (GLuint program), (program),
                       Add(kProgramBinds);
                       if (program != gProgram) {
                           gProgram = program;
                           Add(kProgramChanges);
                       })
-TRIAEVUM_GL_PERF_HOOK(glBindVertexArray, (GLuint a), (a), Add(kVaoBinds))
-TRIAEVUM_GL_PERF_HOOK(glBindBufferBase, (GLenum t, GLuint i, GLuint b), (t, i, b),
+SM3DL_GL_PERF_HOOK(glBindVertexArray, (GLuint a), (a), Add(kVaoBinds))
+SM3DL_GL_PERF_HOOK(glBindBufferBase, (GLenum t, GLuint i, GLuint b), (t, i, b),
                       Add(kUboBinds))
-TRIAEVUM_GL_PERF_HOOK(glBindBufferRange,
+SM3DL_GL_PERF_HOOK(glBindBufferRange,
                       (GLenum t, GLuint i, GLuint b, GLintptr o, GLsizeiptr s),
                       (t, i, b, o, s), Add(kUboBinds))
-TRIAEVUM_GL_PERF_HOOK(glBufferData, (GLenum t, GLsizeiptr s, const void* d, GLenum u),
+SM3DL_GL_PERF_HOOK(glBufferData, (GLenum t, GLsizeiptr s, const void* d, GLenum u),
                       (t, s, d, u),
                       Add(kBufferReallocs); NoteBufferRealloc(t, s);
                       if (d != nullptr && s > 0) Add(kBufferUploadBytes, static_cast<uint64_t>(s)))
-TRIAEVUM_GL_PERF_HOOK(glBufferSubData, (GLenum t, GLintptr o, GLsizeiptr s, const void* d),
+SM3DL_GL_PERF_HOOK(glBufferSubData, (GLenum t, GLintptr o, GLsizeiptr s, const void* d),
                       (t, o, s, d),
                       if (s > 0) Add(kBufferUploadBytes, static_cast<uint64_t>(s)))
-TRIAEVUM_GL_PERF_HOOK(glMapBufferRange, (GLenum t, GLintptr o, GLsizeiptr s, GLbitfield a),
+SM3DL_GL_PERF_HOOK(glMapBufferRange, (GLenum t, GLintptr o, GLsizeiptr s, GLbitfield a),
                       (t, o, s, a),
                       if ((a & GL_MAP_WRITE_BIT) != 0U && s > 0)
                           Add(kMapBytes, static_cast<uint64_t>(s)))
-TRIAEVUM_GL_PERF_HOOK(glTexImage2D,
+SM3DL_GL_PERF_HOOK(glTexImage2D,
                       (GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f,
                        GLenum y, const void* p),
                       (t, l, i, w, h, b, f, y, p),
@@ -430,7 +430,7 @@ TRIAEVUM_GL_PERF_HOOK(glTexImage2D,
                           Add(kTextureUploadBytes, bytes);
                           NoteTexUpload(w, h, bytes);
                       })
-TRIAEVUM_GL_PERF_HOOK(glTexSubImage2D,
+SM3DL_GL_PERF_HOOK(glTexSubImage2D,
                       (GLenum t, GLint l, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f,
                        GLenum ty, const void* p),
                       (t, l, x, y, w, h, f, ty, p),
@@ -440,133 +440,133 @@ TRIAEVUM_GL_PERF_HOOK(glTexSubImage2D,
                           Add(kTextureUploadBytes, bytes);
                           NoteTexUpload(w, h, bytes);
                       })
-TRIAEVUM_GL_PERF_HOOK(glCompressedTexImage2D,
+SM3DL_GL_PERF_HOOK(glCompressedTexImage2D,
                       (GLenum t, GLint l, GLenum i, GLsizei w, GLsizei h, GLint b, GLsizei s,
                        const void* d),
                       (t, l, i, w, h, b, s, d),
                       if (d != nullptr && s > 0) Add(kTextureUploadBytes, static_cast<uint64_t>(s)))
-TRIAEVUM_GL_PERF_HOOK(glBlitFramebuffer,
+SM3DL_GL_PERF_HOOK(glBlitFramebuffer,
                       (GLint a, GLint b, GLint c, GLint d, GLint e, GLint f, GLint g, GLint h,
                        GLbitfield m, GLenum x),
                       (a, b, c, d, e, f, g, h, m, x), Add(kBlits))
-TRIAEVUM_GL_PERF_HOOK(glCopyImageSubData,
+SM3DL_GL_PERF_HOOK(glCopyImageSubData,
                       (GLuint a, GLenum b, GLint c, GLint d, GLint e, GLint f, GLuint g,
                        GLenum h, GLint i, GLint j, GLint k, GLint l, GLsizei m, GLsizei n,
                        GLsizei o),
                       (a, b, c, d, e, f, g, h, i, j, k, l, m, n, o), Add(kBlits))
-TRIAEVUM_GL_PERF_HOOK(glCopyTexSubImage2D,
+SM3DL_GL_PERF_HOOK(glCopyTexSubImage2D,
                       (GLenum t, GLint l, GLint a, GLint b, GLint x, GLint y, GLsizei w,
                        GLsizei h),
                       (t, l, a, b, x, y, w, h), Add(kBlits))
-TRIAEVUM_GL_PERF_HOOK(glMemoryBarrier, (GLbitfield b), (b), Add(kBarriers))
-TRIAEVUM_GL_PERF_HOOK(glFenceSync, (GLenum c, GLbitfield f), (c, f), Add(kSyncs))
-TRIAEVUM_GL_PERF_HOOK(glClientWaitSync, (GLsync s, GLbitfield f, GLuint64 t), (s, f, t),
+SM3DL_GL_PERF_HOOK(glMemoryBarrier, (GLbitfield b), (b), Add(kBarriers))
+SM3DL_GL_PERF_HOOK(glFenceSync, (GLenum c, GLbitfield f), (c, f), Add(kSyncs))
+SM3DL_GL_PERF_HOOK(glClientWaitSync, (GLsync s, GLbitfield f, GLuint64 t), (s, f, t),
                       Add(kSyncs))
-TRIAEVUM_GL_PERF_HOOK(glWaitSync, (GLsync s, GLbitfield f, GLuint64 t), (s, f, t),
+SM3DL_GL_PERF_HOOK(glWaitSync, (GLsync s, GLbitfield f, GLuint64 t), (s, f, t),
                       Add(kSyncs))
-TRIAEVUM_GL_PERF_HOOK(glFinish, (void), (), Add(kFinish))
-TRIAEVUM_GL_PERF_HOOK(glFlush, (void), (), Add(kFlush))
-TRIAEVUM_GL_PERF_HOOK(glGetError, (void), (), Add(kGetError))
-TRIAEVUM_GL_PERF_HOOK(glGetIntegerv, (GLenum p, GLint* d), (p, d), Add(kGets))
-TRIAEVUM_GL_PERF_HOOK(glGetFloatv, (GLenum p, GLfloat* d), (p, d), Add(kGets))
-TRIAEVUM_GL_PERF_HOOK(glGetBooleanv, (GLenum p, GLboolean* d), (p, d), Add(kGets))
-TRIAEVUM_GL_PERF_HOOK(glIsEnabled, (GLenum c), (c), Add(kGets))
-TRIAEVUM_GL_PERF_HOOK(glCheckFramebufferStatus, (GLenum t), (t), Add(kGets))
-TRIAEVUM_GL_PERF_HOOK(glReadPixels,
+SM3DL_GL_PERF_HOOK(glFinish, (void), (), Add(kFinish))
+SM3DL_GL_PERF_HOOK(glFlush, (void), (), Add(kFlush))
+SM3DL_GL_PERF_HOOK(glGetError, (void), (), Add(kGetError))
+SM3DL_GL_PERF_HOOK(glGetIntegerv, (GLenum p, GLint* d), (p, d), Add(kGets))
+SM3DL_GL_PERF_HOOK(glGetFloatv, (GLenum p, GLfloat* d), (p, d), Add(kGets))
+SM3DL_GL_PERF_HOOK(glGetBooleanv, (GLenum p, GLboolean* d), (p, d), Add(kGets))
+SM3DL_GL_PERF_HOOK(glIsEnabled, (GLenum c), (c), Add(kGets))
+SM3DL_GL_PERF_HOOK(glCheckFramebufferStatus, (GLenum t), (t), Add(kGets))
+SM3DL_GL_PERF_HOOK(glReadPixels,
                       (GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, void* p),
                       (x, y, w, h, f, t, p), Add(kReadbacks))
-TRIAEVUM_GL_PERF_HOOK(glGenTextures, (GLsizei n, GLuint* x), (n, x), Add(kGenDelete))
-TRIAEVUM_GL_PERF_HOOK(glDeleteTextures, (GLsizei n, const GLuint* x), (n, x), Add(kGenDelete))
-TRIAEVUM_GL_PERF_HOOK(glGenBuffers, (GLsizei n, GLuint* x), (n, x), Add(kGenDelete))
-TRIAEVUM_GL_PERF_HOOK(glDeleteBuffers, (GLsizei n, const GLuint* x), (n, x), Add(kGenDelete))
-TRIAEVUM_GL_PERF_HOOK(glGenFramebuffers, (GLsizei n, GLuint* x), (n, x), Add(kGenDelete))
-TRIAEVUM_GL_PERF_HOOK(glDeleteFramebuffers, (GLsizei n, const GLuint* x), (n, x),
+SM3DL_GL_PERF_HOOK(glGenTextures, (GLsizei n, GLuint* x), (n, x), Add(kGenDelete))
+SM3DL_GL_PERF_HOOK(glDeleteTextures, (GLsizei n, const GLuint* x), (n, x), Add(kGenDelete))
+SM3DL_GL_PERF_HOOK(glGenBuffers, (GLsizei n, GLuint* x), (n, x), Add(kGenDelete))
+SM3DL_GL_PERF_HOOK(glDeleteBuffers, (GLsizei n, const GLuint* x), (n, x), Add(kGenDelete))
+SM3DL_GL_PERF_HOOK(glGenFramebuffers, (GLsizei n, GLuint* x), (n, x), Add(kGenDelete))
+SM3DL_GL_PERF_HOOK(glDeleteFramebuffers, (GLsizei n, const GLuint* x), (n, x),
                       Add(kGenDelete))
-TRIAEVUM_GL_PERF_HOOK(glEnable, (GLenum c), (c), Add(kEnables))
-TRIAEVUM_GL_PERF_HOOK(glDisable, (GLenum c), (c), Add(kEnables))
-TRIAEVUM_GL_PERF_HOOK(glUniform1i, (GLint l, GLint a), (l, a), Add(kUniforms))
-TRIAEVUM_GL_PERF_HOOK(glUniform1f, (GLint l, GLfloat a), (l, a), Add(kUniforms))
-TRIAEVUM_GL_PERF_HOOK(glUniform2f, (GLint l, GLfloat a, GLfloat b), (l, a, b), Add(kUniforms))
-TRIAEVUM_GL_PERF_HOOK(glUniform4f, (GLint l, GLfloat a, GLfloat b, GLfloat c, GLfloat d),
+SM3DL_GL_PERF_HOOK(glEnable, (GLenum c), (c), Add(kEnables))
+SM3DL_GL_PERF_HOOK(glDisable, (GLenum c), (c), Add(kEnables))
+SM3DL_GL_PERF_HOOK(glUniform1i, (GLint l, GLint a), (l, a), Add(kUniforms))
+SM3DL_GL_PERF_HOOK(glUniform1f, (GLint l, GLfloat a), (l, a), Add(kUniforms))
+SM3DL_GL_PERF_HOOK(glUniform2f, (GLint l, GLfloat a, GLfloat b), (l, a, b), Add(kUniforms))
+SM3DL_GL_PERF_HOOK(glUniform4f, (GLint l, GLfloat a, GLfloat b, GLfloat c, GLfloat d),
                       (l, a, b, c, d), Add(kUniforms))
-TRIAEVUM_GL_PERF_HOOK(glUniform4ui, (GLint l, GLuint a, GLuint b, GLuint c, GLuint d),
+SM3DL_GL_PERF_HOOK(glUniform4ui, (GLint l, GLuint a, GLuint b, GLuint c, GLuint d),
                       (l, a, b, c, d), Add(kUniforms))
-TRIAEVUM_GL_PERF_HOOK(glUniform1iv, (GLint l, GLsizei n, const GLint* v), (l, n, v),
+SM3DL_GL_PERF_HOOK(glUniform1iv, (GLint l, GLsizei n, const GLint* v), (l, n, v),
                       Add(kUniforms))
-TRIAEVUM_GL_PERF_HOOK(glUniform1uiv, (GLint l, GLsizei n, const GLuint* v), (l, n, v),
+SM3DL_GL_PERF_HOOK(glUniform1uiv, (GLint l, GLsizei n, const GLuint* v), (l, n, v),
                       Add(kUniforms))
-TRIAEVUM_GL_PERF_HOOK(glUniformMatrix4fv,
+SM3DL_GL_PERF_HOOK(glUniformMatrix4fv,
                       (GLint l, GLsizei n, GLboolean t, const GLfloat* v), (l, n, t, v),
                       Add(kUniforms))
-#undef TRIAEVUM_GL_PERF_HOOK
+#undef SM3DL_GL_PERF_HOOK
 
 bool InstallHooks() {
     bool any = false;
-#define TRIAEVUM_GL_PERF_INSTALL(fn)                                           \
+#define SM3DL_GL_PERF_INSTALL(fn)                                           \
     if (glad_##fn != nullptr && real_##fn == nullptr) {                        \
         real_##fn = glad_##fn;                                                 \
         glad_##fn = hook_##fn;                                                 \
         any = true;                                                            \
     }
-    TRIAEVUM_GL_PERF_INSTALL(glDrawArrays)
-    TRIAEVUM_GL_PERF_INSTALL(glDrawElements)
-    TRIAEVUM_GL_PERF_INSTALL(glDrawElementsBaseVertex)
-    TRIAEVUM_GL_PERF_INSTALL(glDrawArraysInstanced)
-    TRIAEVUM_GL_PERF_INSTALL(glDrawElementsInstanced)
-    TRIAEVUM_GL_PERF_INSTALL(glDrawElementsInstancedBaseVertex)
-    TRIAEVUM_GL_PERF_INSTALL(glDrawRangeElements)
-    TRIAEVUM_GL_PERF_INSTALL(glClear)
-    TRIAEVUM_GL_PERF_INSTALL(glClearBufferfv)
-    TRIAEVUM_GL_PERF_INSTALL(glClearBufferiv)
-    TRIAEVUM_GL_PERF_INSTALL(glClearBufferuiv)
-    TRIAEVUM_GL_PERF_INSTALL(glClearBufferfi)
-    TRIAEVUM_GL_PERF_INSTALL(glBindFramebuffer)
-    TRIAEVUM_GL_PERF_INSTALL(glBindTexture)
-    TRIAEVUM_GL_PERF_INSTALL(glBindImageTexture)
-    TRIAEVUM_GL_PERF_INSTALL(glBindSampler)
-    TRIAEVUM_GL_PERF_INSTALL(glUseProgram)
-    TRIAEVUM_GL_PERF_INSTALL(glBindVertexArray)
-    TRIAEVUM_GL_PERF_INSTALL(glBindBufferBase)
-    TRIAEVUM_GL_PERF_INSTALL(glBindBufferRange)
-    TRIAEVUM_GL_PERF_INSTALL(glBufferData)
-    TRIAEVUM_GL_PERF_INSTALL(glBufferSubData)
-    TRIAEVUM_GL_PERF_INSTALL(glMapBufferRange)
-    TRIAEVUM_GL_PERF_INSTALL(glTexImage2D)
-    TRIAEVUM_GL_PERF_INSTALL(glTexSubImage2D)
-    TRIAEVUM_GL_PERF_INSTALL(glCompressedTexImage2D)
-    TRIAEVUM_GL_PERF_INSTALL(glBlitFramebuffer)
-    TRIAEVUM_GL_PERF_INSTALL(glCopyImageSubData)
-    TRIAEVUM_GL_PERF_INSTALL(glCopyTexSubImage2D)
-    TRIAEVUM_GL_PERF_INSTALL(glMemoryBarrier)
-    TRIAEVUM_GL_PERF_INSTALL(glFenceSync)
-    TRIAEVUM_GL_PERF_INSTALL(glClientWaitSync)
-    TRIAEVUM_GL_PERF_INSTALL(glWaitSync)
-    TRIAEVUM_GL_PERF_INSTALL(glFinish)
-    TRIAEVUM_GL_PERF_INSTALL(glFlush)
-    TRIAEVUM_GL_PERF_INSTALL(glGetError)
-    TRIAEVUM_GL_PERF_INSTALL(glGetIntegerv)
-    TRIAEVUM_GL_PERF_INSTALL(glGetFloatv)
-    TRIAEVUM_GL_PERF_INSTALL(glGetBooleanv)
-    TRIAEVUM_GL_PERF_INSTALL(glIsEnabled)
-    TRIAEVUM_GL_PERF_INSTALL(glCheckFramebufferStatus)
-    TRIAEVUM_GL_PERF_INSTALL(glReadPixels)
-    TRIAEVUM_GL_PERF_INSTALL(glGenTextures)
-    TRIAEVUM_GL_PERF_INSTALL(glDeleteTextures)
-    TRIAEVUM_GL_PERF_INSTALL(glGenBuffers)
-    TRIAEVUM_GL_PERF_INSTALL(glDeleteBuffers)
-    TRIAEVUM_GL_PERF_INSTALL(glGenFramebuffers)
-    TRIAEVUM_GL_PERF_INSTALL(glDeleteFramebuffers)
-    TRIAEVUM_GL_PERF_INSTALL(glEnable)
-    TRIAEVUM_GL_PERF_INSTALL(glDisable)
-    TRIAEVUM_GL_PERF_INSTALL(glUniform1i)
-    TRIAEVUM_GL_PERF_INSTALL(glUniform1f)
-    TRIAEVUM_GL_PERF_INSTALL(glUniform2f)
-    TRIAEVUM_GL_PERF_INSTALL(glUniform4f)
-    TRIAEVUM_GL_PERF_INSTALL(glUniform4ui)
-    TRIAEVUM_GL_PERF_INSTALL(glUniform1iv)
-    TRIAEVUM_GL_PERF_INSTALL(glUniform1uiv)
-    TRIAEVUM_GL_PERF_INSTALL(glUniformMatrix4fv)
-#undef TRIAEVUM_GL_PERF_INSTALL
+    SM3DL_GL_PERF_INSTALL(glDrawArrays)
+    SM3DL_GL_PERF_INSTALL(glDrawElements)
+    SM3DL_GL_PERF_INSTALL(glDrawElementsBaseVertex)
+    SM3DL_GL_PERF_INSTALL(glDrawArraysInstanced)
+    SM3DL_GL_PERF_INSTALL(glDrawElementsInstanced)
+    SM3DL_GL_PERF_INSTALL(glDrawElementsInstancedBaseVertex)
+    SM3DL_GL_PERF_INSTALL(glDrawRangeElements)
+    SM3DL_GL_PERF_INSTALL(glClear)
+    SM3DL_GL_PERF_INSTALL(glClearBufferfv)
+    SM3DL_GL_PERF_INSTALL(glClearBufferiv)
+    SM3DL_GL_PERF_INSTALL(glClearBufferuiv)
+    SM3DL_GL_PERF_INSTALL(glClearBufferfi)
+    SM3DL_GL_PERF_INSTALL(glBindFramebuffer)
+    SM3DL_GL_PERF_INSTALL(glBindTexture)
+    SM3DL_GL_PERF_INSTALL(glBindImageTexture)
+    SM3DL_GL_PERF_INSTALL(glBindSampler)
+    SM3DL_GL_PERF_INSTALL(glUseProgram)
+    SM3DL_GL_PERF_INSTALL(glBindVertexArray)
+    SM3DL_GL_PERF_INSTALL(glBindBufferBase)
+    SM3DL_GL_PERF_INSTALL(glBindBufferRange)
+    SM3DL_GL_PERF_INSTALL(glBufferData)
+    SM3DL_GL_PERF_INSTALL(glBufferSubData)
+    SM3DL_GL_PERF_INSTALL(glMapBufferRange)
+    SM3DL_GL_PERF_INSTALL(glTexImage2D)
+    SM3DL_GL_PERF_INSTALL(glTexSubImage2D)
+    SM3DL_GL_PERF_INSTALL(glCompressedTexImage2D)
+    SM3DL_GL_PERF_INSTALL(glBlitFramebuffer)
+    SM3DL_GL_PERF_INSTALL(glCopyImageSubData)
+    SM3DL_GL_PERF_INSTALL(glCopyTexSubImage2D)
+    SM3DL_GL_PERF_INSTALL(glMemoryBarrier)
+    SM3DL_GL_PERF_INSTALL(glFenceSync)
+    SM3DL_GL_PERF_INSTALL(glClientWaitSync)
+    SM3DL_GL_PERF_INSTALL(glWaitSync)
+    SM3DL_GL_PERF_INSTALL(glFinish)
+    SM3DL_GL_PERF_INSTALL(glFlush)
+    SM3DL_GL_PERF_INSTALL(glGetError)
+    SM3DL_GL_PERF_INSTALL(glGetIntegerv)
+    SM3DL_GL_PERF_INSTALL(glGetFloatv)
+    SM3DL_GL_PERF_INSTALL(glGetBooleanv)
+    SM3DL_GL_PERF_INSTALL(glIsEnabled)
+    SM3DL_GL_PERF_INSTALL(glCheckFramebufferStatus)
+    SM3DL_GL_PERF_INSTALL(glReadPixels)
+    SM3DL_GL_PERF_INSTALL(glGenTextures)
+    SM3DL_GL_PERF_INSTALL(glDeleteTextures)
+    SM3DL_GL_PERF_INSTALL(glGenBuffers)
+    SM3DL_GL_PERF_INSTALL(glDeleteBuffers)
+    SM3DL_GL_PERF_INSTALL(glGenFramebuffers)
+    SM3DL_GL_PERF_INSTALL(glDeleteFramebuffers)
+    SM3DL_GL_PERF_INSTALL(glEnable)
+    SM3DL_GL_PERF_INSTALL(glDisable)
+    SM3DL_GL_PERF_INSTALL(glUniform1i)
+    SM3DL_GL_PERF_INSTALL(glUniform1f)
+    SM3DL_GL_PERF_INSTALL(glUniform2f)
+    SM3DL_GL_PERF_INSTALL(glUniform4f)
+    SM3DL_GL_PERF_INSTALL(glUniform4ui)
+    SM3DL_GL_PERF_INSTALL(glUniform1iv)
+    SM3DL_GL_PERF_INSTALL(glUniform1uiv)
+    SM3DL_GL_PERF_INSTALL(glUniformMatrix4fv)
+#undef SM3DL_GL_PERF_INSTALL
     return any;
 }
 #else
@@ -583,7 +583,7 @@ std::optional<std::string> ReadConfig() {
     std::getline(stream, text);
     return text;
 #else
-    const char* value = std::getenv("TRIAEVUM_GL_GPU_TIMING");
+    const char* value = std::getenv("SM3DL_GL_GPU_TIMING");
     if (value == nullptr || value[0] == '\0' || std::string(value) == "0") {
         return std::nullopt;
     }
@@ -805,7 +805,7 @@ std::string TakeReport(uint64_t hostFrames) {
         << " gpu_timer=" << (state.GpuTimer ? 1 : 0) << " timer_bits=" << state.TimerBits
         << " gl_hooks=" << (state.Hooks ? 1 : 0) << " gpu_dropped=" << window.GpuDropped
         << " gpu_overflows=" << window.GpuOverflows << " unbalanced=" << window.Unbalanced;
-#if defined(TRIAEVUM_GL_PERF_GPU) && defined(__SWITCH__)
+#if defined(SM3DL_GL_PERF_GPU) && defined(__SWITCH__)
     if (state.Hooks) {
         const auto& probe = gUploadProbe;
         out << " tex_big=" << probe.TexW << 'x' << probe.TexH << '@'

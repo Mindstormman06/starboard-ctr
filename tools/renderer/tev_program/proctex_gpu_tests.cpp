@@ -1,12 +1,12 @@
 #include "vulkan_compute_test.h"
-#include "oot3d_native_pica_proctex.h"
+#include "sm3dl_native_pica_proctex.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <sstream>
 #include <iomanip>
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 using namespace Fast::Renderer3ds;
 int main() {
     try {
@@ -37,7 +37,7 @@ results[n]=vec4(pt_unorm(n&255u,8u),pt_unorm(n,12u),endpoint.r,endpoint.a);}
         for(unsigned batch=0;batch<10;++batch) {
         std::vector<PicaProcTexProgram> inputs(configs);
         std::vector<std::array<float,4>> outputs(configs*samples*2);
-        auto packet=std::make_unique<Oot3dPicaDrawPacket>();
+        auto packet=std::make_unique<Sm3dlPicaDrawPacket>();
         std::ostringstream canonical,dispatch;
         const char* symbols[]={"pica_proctex_value_lut","pica_proctex_color_lut","pica_proctex_color_diff_lut",
             "pica_proctex_lookup_value","pica_proctex_noise_f","pica_proctex_noise_a","pica_proctex_noise_p",
@@ -61,9 +61,9 @@ results[n]=vec4(pt_unorm(n&255u,8u),pt_unorm(n,12u),endpoint.r,endpoint.a);}
                 packet->ProcTexLuts.AlphaMap[i]=((i*19+n*7)%4096)|(((i&1)?4071:23)<<12);
             }
             for(unsigned i=0;i<256;++i){packet->ProcTexLuts.Color[i]=i*9876543u+n*1234567u;packet->ProcTexLuts.ColorDifference[i]=i*11111111u;}
-            inputs[local]=BuildOot3dPicaProcTexProgram(*packet);
+            inputs[local]=BuildSm3dlPicaProcTexProgram(*packet);
             std::string source,error;
-            Require(GenerateOot3dPicaProceduralTextureSampler(*packet,source,&error),error.c_str());
+            Require(GenerateSm3dlPicaProceduralTextureSampler(*packet,source,&error),error.c_str());
             // Namespacing the unmodified canonical emitter is test-only.
             for(auto symbol:symbols)canonical<<"#define "<<symbol<<' '<<symbol<<'_'<<n<<'\n';
             canonical<<source;

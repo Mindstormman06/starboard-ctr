@@ -35,7 +35,7 @@
 // 30 real frames a second presented irregularly.
 //
 // Pure logic (no GL, no clock): tested by
-// oot3d_native_interpolation_pacing_tests.cpp.
+// sm3dl_native_interpolation_pacing_tests.cpp.
 
 #include <algorithm>
 #include <array>
@@ -46,7 +46,7 @@
 #include <span>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class InterpolatedSampleLevel : uint8_t { Full = 0, Reduced = 1, Dropped = 2 };
 
@@ -316,7 +316,7 @@ public:
     return Commit(chosen, false);
   }
 
-  // config/fps60_mode (oot3d_native_cadence_governor.h): with "adaptive" the
+  // config/fps60_mode (sm3dl_native_cadence_governor.h): with "adaptive" the
   // cadence governor drops in-between frames as a whole (a locked 30) and
   // this governor only chooses full or reduced; "strict60" never drops.
   // Leaving the dropped level when dropping is withdrawn.
@@ -496,4 +496,4 @@ struct ReducedReplayFill {
   return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

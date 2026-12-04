@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct NriNgxVulkanRequirements {
     bool Available = false;
@@ -20,4 +20,4 @@ struct NriNgxVulkanRequirements {
 // offered.
 const NriNgxVulkanRequirements& GetNriNgxVulkanRequirements();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -10,8 +10,8 @@ eden=$1
 state_root=$2
 run_seconds=${3:-40}
 data_root=${state_root}/data/eden
-install_root=${data_root}/sdmc/switch/oot3dre
-nro=${install_root}/oot3d_native_game.nro
+install_root=${data_root}/sdmc/switch/sm3dl
+nro=${install_root}/sm3dl_native_game.nro
 receipt=${install_root}/boot-status.txt
 run_log=${state_root}/eden-product-run.log
 

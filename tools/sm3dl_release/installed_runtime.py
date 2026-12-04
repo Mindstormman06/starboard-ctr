@@ -34,7 +34,7 @@ def validate_installed_runtime(
         raise ValueError("The launch profile changed after activation; run Forge again")
     payload = load_json_object(profile)
     arguments = payload.get("arguments")
-    if (payload.get("format") != "oot3d_native_game_launch_profile_v1"
+    if (payload.get("format") != "sm3dl_native_game_launch_profile_v1"
             or not isinstance(arguments, list)
             or not all(isinstance(value, str) for value in arguments)):
         raise ValueError("Invalid installed launch profile")
@@ -50,7 +50,7 @@ def validate_installed_runtime(
     # routing arguments rather than validating one value and executing another.
     for option, expected in (
         ("--a32-process-manifest", title / "process-manifest.json"),
-        ("--config", data_root / "config" / "TriAevum.json"),
+        ("--config", data_root / "config" / "Sm3dl.json"),
         ("--topscreen-config", data_root / "config" / "topscreen_ui.json"),
         ("--save-data", data_root / "savedata"),
     ):

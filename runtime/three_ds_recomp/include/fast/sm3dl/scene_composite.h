@@ -2,8 +2,8 @@
 
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 [[nodiscard]] std::string BuildSceneCompositeComputeShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

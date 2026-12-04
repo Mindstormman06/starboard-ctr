@@ -1,4 +1,4 @@
-#include "oot3d_native_load_cpu_boost.h"
+#include "sm3dl_native_load_cpu_boost.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -7,7 +7,7 @@ namespace {
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::fprintf(stderr, "oot3d_native_load_cpu_boost_tests: %s\n", message);
+        std::fprintf(stderr, "sm3dl_native_load_cpu_boost_tests: %s\n", message);
         std::exit(1);
     }
 }
@@ -15,7 +15,7 @@ void Require(bool condition, const char* message) {
 } // namespace
 
 int main() {
-    using Oot3dNativeGame::NativeLoadCpuBoost;
+    using Sm3dlNativeGame::NativeLoadCpuBoost;
     NativeLoadCpuBoost boost;
     for (int refresh = 0; refresh < 100; ++refresh) {
         Require(!boost.Observe(true), "off: fast load was asked for");
@@ -45,6 +45,6 @@ int main() {
     Require(boost.Wanted(), "a new load after the limit does not get fast load");
     boost.SetEnabled(false);
     Require(!boost.Wanted() && !boost.Observe(true), "turned off: still wanted");
-    std::puts("oot3d_native_load_cpu_boost_tests: ok");
+    std::puts("sm3dl_native_load_cpu_boost_tests: ok");
     return 0;
 }

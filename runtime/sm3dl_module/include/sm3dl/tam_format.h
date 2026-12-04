@@ -1,11 +1,11 @@
-#ifndef TRIAEVUM_TAM_FORMAT_H
-#define TRIAEVUM_TAM_FORMAT_H
+#ifndef SM3DL_TAM_FORMAT_H
+#define SM3DL_TAM_FORMAT_H
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 inline constexpr std::array<std::uint8_t, 8> kTamMagic = {'T', 'R', 'I', 'A',
                                                           'E', 'V', 'M', '1'};
@@ -29,6 +29,6 @@ enum TamSectionFlags : std::uint32_t {
   TamSectionCompressed = 1U << 2U,
 };
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

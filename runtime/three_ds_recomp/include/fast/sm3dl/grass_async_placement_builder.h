@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fast/oot3d/grass_placement_cache.h"
-#include "fast/oot3d/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_placement_cache.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
 
 #include <array>
 #include <chrono>
@@ -12,7 +12,7 @@
 #include <memory>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class GrassAsyncPlacementState : uint8_t {
     Invalid,
@@ -110,4 +110,4 @@ class GrassAsyncPlacementBuilder final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

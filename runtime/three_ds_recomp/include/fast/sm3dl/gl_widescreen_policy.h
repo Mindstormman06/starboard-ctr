@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/scene_presentation_policy.h"
+#include "fast/sm3dl/scene_presentation_policy.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <fstream>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Widescreen do backend OpenGL (Switch e GL de desktop).
 //
@@ -24,7 +24,7 @@ namespace Fast::Oot3d {
 //
 // Lido uma vez: no Switch de sdmc:/switch/sm3dl/config/widescreen ("1" liga,
 // "0" desliga; sem o arquivo vale o padrão do console, ligado); fora dele da
-// variável TRIAEVUM_GL_WIDESCREEN (sem ela, desligado).
+// variável SM3DL_GL_WIDESCREEN (sem ela, desligado).
 [[nodiscard]] inline bool ParseGlWidescreenSetting(const std::string& text,
                                                    bool fallback) noexcept {
     for (const char c : text) {
@@ -48,7 +48,7 @@ namespace Fast::Oot3d {
             return kConsoleDefault;
         return ParseGlWidescreenSetting(text, kConsoleDefault);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_WIDESCREEN");
+        const char* value = std::getenv("SM3DL_GL_WIDESCREEN");
         return value != nullptr && ParseGlWidescreenSetting(value, false);
 #endif
     }();
@@ -69,4 +69,4 @@ namespace Fast::Oot3d {
     return std::min(aspect / kNativeTopScreenAspect, (21.0F / 9.0F) / kNativeTopScreenAspect);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

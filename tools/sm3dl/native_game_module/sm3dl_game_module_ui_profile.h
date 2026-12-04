@@ -3,19 +3,19 @@
 #include <cstdint>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32Process;
 
-enum class Oot3dGameModuleUiProfile : std::uint8_t {
+enum class Sm3dlGameModuleUiProfile : std::uint8_t {
   Native = 0U,
   TopScreen = 1U,
 };
 
-inline constexpr Oot3dGameModuleUiProfile kDefaultOot3dGameModuleUiProfile =
-    Oot3dGameModuleUiProfile::TopScreen;
+inline constexpr Sm3dlGameModuleUiProfile kDefaultSm3dlGameModuleUiProfile =
+    Sm3dlGameModuleUiProfile::TopScreen;
 
-struct Oot3dGameModuleUiProfileStats {
+struct Sm3dlGameModuleUiProfileStats {
   std::uint32_t LayoutContractsChecked = 0U;
   std::uint32_t LayoutWordsWritten = 0U;
   std::uint32_t LayoutWordsChanged = 0U;
@@ -24,21 +24,21 @@ struct Oot3dGameModuleUiProfileStats {
 };
 
 // Title-owned adapter for UI behavior reconstructed from TopScreen. The
-// common 3DS runtime and renderer remain unaware of OOT3D guest addresses.
-class Oot3dGameModuleUiProfileRuntime final {
+// common 3DS runtime and renderer remain unaware of SM3DL guest addresses.
+class Sm3dlGameModuleUiProfileRuntime final {
 public:
-  explicit Oot3dGameModuleUiProfileRuntime(
-      Oot3dGameModuleUiProfile profile = kDefaultOot3dGameModuleUiProfile)
+  explicit Sm3dlGameModuleUiProfileRuntime(
+      Sm3dlGameModuleUiProfile profile = kDefaultSm3dlGameModuleUiProfile)
       : mProfile(profile) {}
 
   [[nodiscard]] bool ApplyAfterMount(NativeA32Process &process,
                                      std::string *error = nullptr);
-  [[nodiscard]] Oot3dGameModuleUiProfile Profile() const noexcept;
-  [[nodiscard]] const Oot3dGameModuleUiProfileStats &Stats() const noexcept;
+  [[nodiscard]] Sm3dlGameModuleUiProfile Profile() const noexcept;
+  [[nodiscard]] const Sm3dlGameModuleUiProfileStats &Stats() const noexcept;
 
 private:
-  Oot3dGameModuleUiProfile mProfile;
-  Oot3dGameModuleUiProfileStats mStats;
+  Sm3dlGameModuleUiProfile mProfile;
+  Sm3dlGameModuleUiProfileStats mStats;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

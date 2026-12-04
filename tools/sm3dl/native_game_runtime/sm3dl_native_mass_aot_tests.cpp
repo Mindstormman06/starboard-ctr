@@ -1,7 +1,7 @@
-#include "oot3d_a32_generated.h"
-#include "oot3d_mass_generated.h"
-#include "oot3d_native_mass_aot.h"
-#include "oot3d_typed_gameplay_bridge.h"
+#include "sm3dl_a32_generated.h"
+#include "sm3dl_mass_generated.h"
+#include "sm3dl_native_mass_aot.h"
+#include "sm3dl_typed_gameplay_bridge.h"
 #include "recomp/a32_direct_runtime.h"
 
 #include <algorithm>
@@ -10,11 +10,11 @@
 #include <iostream>
 
 int main() {
-  if (!Oot3dNativeGame::Oot3dMassAotAvailable()) {
+  if (!Sm3dlNativeGame::Sm3dlMassAotAvailable()) {
     std::cerr << "mass AOT is not available\n";
     return 1;
   }
-  const auto entries = Oot3dNativeGame::Oot3dMassAotBlockEntryPoints();
+  const auto entries = Sm3dlNativeGame::Sm3dlMassAotBlockEntryPoints();
   constexpr std::array<uint32_t, 3> truncatedBoundaries{
       0x002E4348U,
       0x0044A248U,
@@ -22,15 +22,15 @@ int main() {
   };
   for (const uint32_t pc : truncatedBoundaries) {
     if (std::binary_search(entries.begin(), entries.end(), pc)) {
-      const auto *packed = oot3d::recomp::a32::FindBlock(
-          oot3d::recomp::GetA32GeneratedRegistry(), pc);
+      const auto *packed = sm3dl::recomp::a32::FindBlock(
+          sm3dl::recomp::GetA32GeneratedRegistry(), pc);
       std::cerr << "truncated mass-AOT boundary remains enabled: 0x" << std::hex
                 << pc << " packed_count="
                 << (packed == nullptr ? 0U : packed->op_count) << '\n';
       return 1;
     }
   }
-  for (const uint32_t pc : Oot3dNativeGame::Oot3dTypedGameplayEntryPoints()) {
+  for (const uint32_t pc : Sm3dlNativeGame::Sm3dlTypedGameplayEntryPoints()) {
     if (std::binary_search(entries.begin(), entries.end(), pc)) {
       std::cerr << "typed gameplay boundary remains enabled in mass "
                    "AOT: 0x"
@@ -39,6 +39,6 @@ int main() {
     }
   }
   std::cout << "safe_entries=" << entries.size() << " excluded_boundaries="
-            << Oot3dNativeGame::Oot3dMassAotExcludedBoundaryCount() << '\n';
+            << Sm3dlNativeGame::Sm3dlMassAotExcludedBoundaryCount() << '\n';
   return 0;
 }

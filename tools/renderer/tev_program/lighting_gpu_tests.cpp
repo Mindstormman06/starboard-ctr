@@ -1,6 +1,6 @@
 #include "vulkan_test_device.h"
-#include "oot3d_native_pica_fragment_lighting_gen.h"
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "sm3dl_native_pica_fragment_lighting_gen.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 #include "fast/renderer3ds/pica_lighting_program.h"
 #include <array>
 #include <cmath>
@@ -8,10 +8,10 @@
 #include <memory>
 #include <sstream>
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 using Fast::Renderer3ds::PicaLightingProgram;
 struct alignas(16) Uniforms {
-    Oot3dPicaFragmentLightingUniformState Values;
+    Sm3dlPicaFragmentLightingUniformState Values;
     PicaLightingProgram Program;
 };
 struct Result { std::array<float,4> Primary, Secondary; };
@@ -23,7 +23,7 @@ int main() {
         std::array<Uniforms,count> inputs{};
         std::ostringstream functions, dispatch;
         std::string common, dynamicBody;
-        auto packet=std::make_unique<Oot3dPicaDrawPacket>();
+        auto packet=std::make_unique<Sm3dlPicaDrawPacket>();
         constexpr unsigned environments[]{0,1,2,3,4,5,6,8};
         for(unsigned n=0;n<count;++n) {
             packet->Registers[0x08F]=1;
@@ -36,9 +36,9 @@ int main() {
             packet->Registers[0x1D1]=(n%6)*0x01111111;
             packet->Registers[0x1D2]=(n%4)*0x01111111;
             for(unsigned i=0;i<8;++i) packet->Registers[0x149+i*16]=(n+i)&15;
-            auto state=Fast::Oot3d::DecodePicaFragmentLighting(packet->Registers);
+            auto state=Fast::Sm3dl::DecodePicaFragmentLighting(packet->Registers);
             auto& u=inputs[n];
-            u.Program=Fast::Oot3d::BuildPicaLightingProgram(state);
+            u.Program=Fast::Sm3dl::BuildPicaLightingProgram(state);
             u.Values.GlobalAmbient={0.03F,0.04F,0.02F,0};
             for(unsigned i=0;i<8;++i) {
                 u.Values.Position[i]={0.2F+float(i)*0.1F,-0.3F,0.5F,0};
@@ -50,16 +50,16 @@ int main() {
                 u.Values.Specular1[i]={0.04F,0.01F,0.03F,0};
             }
             std::string decl, body, error;
-            Require(GenerateOot3dPicaFragmentLightingSource(*packet,"vec4(0.4)","vec4(0.3,0.6,0.9,0.7)",
-                decl,body,&error,Oot3dPicaShaderBuildPurpose::OfflineSource,false),error.c_str());
+            Require(GenerateSm3dlPicaFragmentLightingSource(*packet,"vec4(0.4)","vec4(0.3,0.6,0.9,0.7)",
+                decl,body,&error,Sm3dlPicaShaderBuildPurpose::OfflineSource,false),error.c_str());
             functions << "Result canonical_" << n << "() {\n" <<
                 "vec3 pica_view=vec3(0.2,-0.1,0.8); vec4 pica_normquat=vec4(0.1,0.2,0.3,0.9);\n"
                 "vec4 primary_fragment_color,secondary_fragment_color;\n" << body <<
                 "return Result(primary_fragment_color,secondary_fragment_color);}\n";
             dispatch << "case " << n << "u: expected=canonical_" << n << "(); break;\n";
             std::string currentBody;
-            Require(GenerateOot3dPicaFragmentLightingSource(*packet,"vec4(0.4)","vec4(0.3,0.6,0.9,0.7)",
-                common,currentBody,&error,Oot3dPicaShaderBuildPurpose::OfflineSource,true),error.c_str());
+            Require(GenerateSm3dlPicaFragmentLightingSource(*packet,"vec4(0.4)","vec4(0.3,0.6,0.9,0.7)",
+                common,currentBody,&error,Sm3dlPicaShaderBuildPurpose::OfflineSource,true),error.c_str());
             if(n==0) dynamicBody=currentBody;
             Require(currentBody==dynamicBody,"surface/light program specializes its source");
         }

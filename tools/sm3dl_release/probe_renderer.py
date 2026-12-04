@@ -39,7 +39,7 @@ def main():
     parser.add_argument("installation", type=Path)
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--profile", default="TriAevum.launch.json")
+    parser.add_argument("--profile", default="Sm3dl.launch.json")
     parser.add_argument("--seconds", type=int, default=45)
     parser.add_argument("--reflections", choices=["Off", "HiZ", "FidelityFXSSSR"])
     parser.add_argument("--material-hash", help="Diagnostic-only explicit reflective texture (16 hex digits)")
@@ -67,7 +67,7 @@ def main():
     parser.add_argument("--save-data-seed", type=Path,
                         help="Copy original persistent saves into private OUTPUT/savedata")
     parser.add_argument("--save-state-frame", type=int,
-                        help="Capture OUTPUT/checkpoint.oot3dsav at this run frame")
+                        help="Capture OUTPUT/checkpoint.sm3dlsav at this run frame")
     args = parser.parse_args()
     if args.seconds <= 0 or args.capture_interval <= 0 or args.frames < 0:
         parser.error("seconds and capture interval must be positive; frames cannot be negative")
@@ -111,7 +111,7 @@ def main():
     language_source = Path(arguments[config_index]).parent / "game_language.json"
     language = json.loads(language_source.read_text(encoding="utf-8-sig")) if language_source.exists() else None
     if args.game_language:
-        language = dict(language or {}, format="triaevum_game_language_v1", selected=args.game_language)
+        language = dict(language or {}, format="sm3dl_game_language_v1", selected=args.game_language)
     if language is not None:
         (output / "game_language.json").write_text(json.dumps(language), encoding="utf-8")
     config = json.loads(Path(arguments[config_index]).read_text(encoding="utf-8-sig"))
@@ -137,7 +137,7 @@ def main():
     if args.scenario:
         set_option("--scenario", args.scenario)
     if args.save_state_frame is not None:
-        set_option("--save-state", (output / "checkpoint.oot3dsav").as_posix())
+        set_option("--save-state", (output / "checkpoint.sm3dlsav").as_posix())
         set_option("--save-state-frame", args.save_state_frame)
     if args.save_data_seed:
         manifest = seed_save_data(args.save_data_seed, output / "savedata")
@@ -187,9 +187,9 @@ def main():
         arguments.append("--extended-diagnostics")
     environment = os.environ.copy()
     cache = (args.cache_directory or output / "cache").resolve()
-    environment["TRIAEVUM_RENDERER_CACHE_DIR"] = str(cache)
-    environment["OOT3D_VULKAN_DIAGNOSTICS_PATH"] = str(output / "gpu.json")
-    environment["OOT3D_VULKAN_DIAGNOSTICS_MAX_FRAMES"] = str(args.seconds * 120)
+    environment["SM3DL_RENDERER_CACHE_DIR"] = str(cache)
+    environment["SM3DL_VULKAN_DIAGNOSTICS_PATH"] = str(output / "gpu.json")
+    environment["SM3DL_VULKAN_DIAGNOSTICS_MAX_FRAMES"] = str(args.seconds * 120)
     (output / "invocation.json").write_text(json.dumps(
         {"executable": str(executable), "arguments": arguments,
          "executable_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),

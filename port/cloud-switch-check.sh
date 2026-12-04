@@ -5,10 +5,10 @@
 #   port/cloud-switch-check.sh TARGET...       other ninja targets of the Switch build
 #   BUILD=/path port/cloud-switch-check.sh     build directory (default ~/build-switch)
 #
-# The game itself (oot3d_native_game, the NRO) needs the C++ generated from the
+# The game itself (sm3dl_native_game, the NRO) needs the C++ generated from the
 # dump and cannot be built here. What this does: configures the Switch build
 # with devkitA64 (official image docker.io/devkitpro/devkita64, which carries
-# libnx, deko3d and the portlibs) with OOT3D_REQUIRE_WHOLE_AOT=OFF and compiles
+# libnx, deko3d and the portlibs) with SM3DL_REQUIRE_WHOLE_AOT=OFF and compiles
 # the objects named below with the real cross compiler, so code under
 # `#if defined(__SWITCH__)` is at least known to compile. It says nothing about
 # how the code behaves on a console or in an emulator.
@@ -72,8 +72,8 @@ docker run --rm --network host \
     if [ ! -f "$build/build.ninja" ]; then
       cmake -S "$repo" -B "$build" -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release \
-        -DOOT3D_ENABLE_VULKAN_RENDERER=OFF -DOOT3D_WHOLE_AOT_PRODUCT_MODE=OFF \
-        -DOOT3D_DIRECT_AOT_PLUGIN=OFF -DOOT3D_REQUIRE_WHOLE_AOT=OFF \
+        -DSM3DL_ENABLE_VULKAN_RENDERER=OFF -DSM3DL_WHOLE_AOT_PRODUCT_MODE=OFF \
+        -DSM3DL_DIRECT_AOT_PLUGIN=OFF -DSM3DL_REQUIRE_WHOLE_AOT=OFF \
         > "$build/configure.log" 2>&1 || { tail -30 "$build/configure.log"; exit 1; }
     fi
     ninja -C "$build" -j "$jobs" "$@" > "$build/build.log" 2>&1 ||

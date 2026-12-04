@@ -2,7 +2,7 @@
 
 // zlib-compressed RGBA8 expansion of the official SMAA 2.8
 // AreaTex (160x560, RG) and SearchTex (64x16, R) lookup data.
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 inline constexpr char kSmaaLookupRgbaZlibBase64[] =
     "eJzknfl/3WWZ/q+kWbq3abqke5s0aZqkWZvupTRNuu873TfaQmlpKdDSIowCIiAgyKaIuOCuo4OiKIKO4zYzOjPqqOP3+/r+Ldf3"
     "dZ1zPc2TDyfpck6axPnheTEOfJLzyf0+170893M/AIhs1vQsn89yTe/D3611+zJwxTKwLfpnWzf/u+06/n37FXDFAbBtB7hiM9i2"
@@ -726,4 +726,4 @@ inline constexpr char kSmaaLookupRgbaZlibBase64[] =
     "GW+R8+fs/t6Mt8j5c3Z/b8Zb5Pw5u7834y1y/pzd35vxFjl/zu7vzXiLnD9n9/dmvEXOn7P7ezPeIufP2f29KWAgNn8R8+fs/t4U"
     "MBCbv4j5c3Z/b8Zb5Pw5u783BQykgb9I+XN2f28KGEgDf5Hy5+z+3hQwEJu/iPlzdn9vChhIA3+R8ufs/t5vdvsnTf+5l1bM/xuu"
     "hX9b+Nxg/++fw3z2SL7Xfn98nr5pzfjP9vtvLdtjMFJWK/GZvRH5z/rvz3rL+vxn/fdbszEwBiSzY/D/gLDSQA==";
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

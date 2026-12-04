@@ -1,8 +1,8 @@
 #pragma once
-#include "fast/oot3d/graphics_settings_window.h"
-#include "oot3d_game_language.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#include "sm3dl_game_language.h"
 #include <memory>
-namespace Oot3dNativeGame {
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+namespace Sm3dlNativeGame {
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateGameLanguagePanel(std::shared_ptr<GameLanguageSettings> settings);
 }

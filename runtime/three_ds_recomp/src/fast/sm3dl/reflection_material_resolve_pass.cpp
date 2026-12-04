@@ -1,16 +1,16 @@
-#include "fast/oot3d/reflection_material_resolve_pass.h"
+#include "fast/sm3dl/reflection_material_resolve_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_storage_clear_binding.h"
-#include "fast/oot3d/reflection_ibl.h"
-#include "fast/oot3d/reflection_ibl_pass.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/temporal_history_manager.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_storage_clear_binding.h"
+#include "fast/sm3dl/reflection_ibl.h"
+#include "fast/sm3dl/reflection_ibl_pass.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/temporal_history_manager.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 
@@ -19,7 +19,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kFrameSlots = 2U;
@@ -38,7 +38,7 @@ struct ResolvePush {
 static_assert(sizeof(ResolvePush) == 96U);
 
 std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders) {
-    return shaders.Resolve(BuildReflectionMaterialResolveComputeShader(), Renderer::SpirvStage::Compute, "oot3d_reflection_material_resolve.comp");
+    return shaders.Resolve(BuildReflectionMaterialResolveComputeShader(), Renderer::SpirvStage::Compute, "sm3dl_reflection_material_resolve.comp");
 }
 
 } // namespace
@@ -46,7 +46,7 @@ std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders) {
 struct ReflectionMaterialResolvePass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* Layout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -82,7 +82,7 @@ bool ReflectionMaterialResolvePass::Initialize(
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physicalDevice;
     mImpl->Reason =
         "NRI reflection material resolve support was not compiled";
@@ -194,7 +194,7 @@ bool ReflectionMaterialResolvePass::Configure(
         mImpl->States == output.StateTracker) {
         return true;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     if (mImpl->Width != 0U &&
@@ -265,7 +265,7 @@ bool ReflectionMaterialResolvePass::Execute(
             "reflection material resolve inputs are unavailable";
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameIndex;
     (void)reflectionFormat;
     (void)normalFormat;
@@ -396,7 +396,7 @@ bool ReflectionMaterialResolvePass::ClearOutput(
             "reflection material resolve output is not configured";
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameIndex;
     return false;
 #else
@@ -429,7 +429,7 @@ bool ReflectionMaterialResolvePass::ClearOutput(
 }
 
 void ReflectionMaterialResolvePass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr && mImpl->Pool != nullptr)
         mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
     mImpl->Pool = nullptr;
@@ -446,7 +446,7 @@ void ReflectionMaterialResolvePass::InvalidateScreenResources() {
 void ReflectionMaterialResolvePass::Shutdown() {
     InvalidateScreenResources();
     mImpl->Clear.Shutdown();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->Sampler != nullptr)
             mImpl->Core->DestroyDescriptor(mImpl->Sampler);
@@ -473,7 +473,7 @@ bool ReflectionMaterialResolvePass::OutputOwnedByNri() const {
            mImpl->Interop->OwnsTexture(mImpl->Output.Image);
 }
 bool ReflectionMaterialResolvePass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Ready && mImpl->Pipeline != nullptr &&
            mImpl->Pool != nullptr && mImpl->Sampler != nullptr;
 #else
@@ -492,6 +492,6 @@ ReflectionMaterialResolvePass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -1,8 +1,8 @@
-#include "fast/oot3d/native_ui_overlay.h"
+#include "fast/sm3dl/native_ui_overlay.h"
 
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 NativeUiOverlayTap ResolveNativeUiOverlayTap(
     uint32_t pixel, uint32_t extent, uint32_t displayExtent) noexcept {
@@ -30,7 +30,7 @@ layout(push_constant) uniform OverlayState {
     uint reserved2;
 } pc;
 
-vec3 oot3d_srgb_to_linear(vec3 value) {
+vec3 sm3dl_srgb_to_linear(vec3 value) {
     value=max(value,vec3(0.0));
     bvec3 cutoff=lessThanEqual(value,vec3(0.04045));
     vec3 lower=value/12.92;
@@ -57,7 +57,7 @@ void main(){
             vec3 scene=texelFetch(sampler2D(display_scene,point_sampler),texel,0).rgb;
             if(any(notEqual(shown,scene))){
                 float weight=(x==0 ? 1.0-fraction.x : fraction.x)*(y==0 ? 1.0-fraction.y : fraction.y);
-                ui+=weight*(pc.linear_output!=0u ? oot3d_srgb_to_linear(shown) : shown);
+                ui+=weight*(pc.linear_output!=0u ? sm3dl_srgb_to_linear(shown) : shown);
                 coverage+=weight;
             }
         }
@@ -70,4 +70,4 @@ void main(){
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

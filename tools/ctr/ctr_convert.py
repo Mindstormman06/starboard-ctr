@@ -13,7 +13,7 @@ Etapas (cada uma pula se a saída já é mais nova que a entrada, salvo --force)
      --run roda o probe: <work>/build/title/{report.json,stderr.log}
      --complete-gpu-work conclui o trabalho da GPU sem desenhar (o jogo não
                fica parado esperando a P3D do primeiro quadro)
-  --window     em vez do probe, monta o executável com janela (oot3d_native_game,
+  --window     em vez do probe, monta o executável com janela (sm3dl_native_game,
                Vulkan, perfil de título pelo program id) com
                build_title_window.sh; com --run roda --window-seconds e grava
                PNGs do quadro apresentado em <work>/shots
@@ -33,7 +33,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-A32 = REPO / "tools/oot3d/native_a32_runtime"
+A32 = REPO / "tools/sm3dl/native_a32_runtime"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ncch_extract  # noqa: E402
 
@@ -87,7 +87,7 @@ def main() -> int:
                          "--output", extract / "inventory.csv", "--profile", "title",
                          "--program-output", program, "--selection-output", selection])
 
-    manifest = cpp / "oot3d_whole_aot_generated.cpp"
+    manifest = cpp / "sm3dl_whole_aot_generated.cpp"
     if args.force or not fresh([manifest], [program, selection, A32 / "whole_aot_cpp.py"]):
         run("generate", [sys.executable, "-E", "-s", A32 / "generate_whole_aot_cpp.py",
                          "--program", program, "--selection", selection, "--code", code,
@@ -110,9 +110,9 @@ def main() -> int:
     if args.shaders:
         files, shaders = args.work / "romfs", args.work / "shaders"
         if args.force or not (files.exists() and fresh([files], [romfs])):
-            run("romfs", [sys.executable, "-I", REPO / "tools/oot3d/romfs_extract.py", romfs, files])
+            run("romfs", [sys.executable, "-I", REPO / "tools/sm3dl/romfs_extract.py", romfs, files])
         shaders.mkdir(parents=True, exist_ok=True)
-        run("shaders", [sys.executable, "-I", REPO / "tools/oot3d/cgfx_tev_registers.py",
+        run("shaders", [sys.executable, "-I", REPO / "tools/sm3dl/cgfx_tev_registers.py",
                         files, shaders / "regs.txt", "--census"])
     return 0
 

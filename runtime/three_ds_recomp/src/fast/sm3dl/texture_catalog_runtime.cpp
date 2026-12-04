@@ -1,8 +1,8 @@
-#include "fast/oot3d/texture_catalog_runtime.h"
+#include "fast/sm3dl/texture_catalog_runtime.h"
 
 #include <algorithm>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 TextureCatalogRuntime& TextureCatalogRuntime::Instance() {
     static TextureCatalogRuntime runtime;
@@ -60,4 +60,4 @@ void TextureCatalogRuntime::Clear() {
     mEntries.clear();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

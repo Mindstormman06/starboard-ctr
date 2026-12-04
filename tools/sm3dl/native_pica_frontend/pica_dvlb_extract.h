@@ -2,12 +2,12 @@
 
 // Offline extractor for 3DS SHBIN (DVLB / DVLP / DVLE) vertex programs from raw
 // binaries, SARC/NARC containers, or Yaz0 (.szs) archives. Produces synthetic
-// Oot3dPicaDrawPacket + Oot3dPicaDecodedDrawState pairs so deko3d shader packs
+// Sm3dlPicaDrawPacket + Sm3dlPicaDecodedDrawState pairs so deko3d shader packs
 // can precompile every vertex stage of a title ahead of time without waiting to
 // encounter every scene at runtime.
 
-#include "oot3d_native_pica_draw_state.h"
-#include "oot3d_native_pica_frontend.h"
+#include "sm3dl_native_pica_draw_state.h"
+#include "sm3dl_native_pica_frontend.h"
 
 #include <algorithm>
 #include <array>
@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct ExtractedPicaDvlbVertexProgram {
     size_t DvlbOffset = 0;
@@ -26,8 +26,8 @@ struct ExtractedPicaDvlbVertexProgram {
     uint16_t MainOffset = 0;
     uint16_t OutputMask = 0;
     bool SubsetVariant = false;
-    Oot3dPicaDrawPacket Packet;
-    Oot3dPicaDecodedDrawState State;
+    Sm3dlPicaDrawPacket Packet;
+    Sm3dlPicaDecodedDrawState State;
 };
 
 namespace PicaDvlbDetail {
@@ -76,7 +76,7 @@ struct SemanticRange {
 }
 
 inline ExtractedPicaDvlbVertexProgram BuildExtractedProgram(
-    const Oot3dPicaShaderState& vertexShader, size_t dvlbOffset,
+    const Sm3dlPicaShaderState& vertexShader, size_t dvlbOffset,
     uint32_t dvleIndex, uint16_t mainOffset, uint16_t outMask,
     const std::array<uint32_t, 16>& registerOutmaps, bool subsetVariant) {
     ExtractedPicaDvlbVertexProgram item;
@@ -202,8 +202,8 @@ ExtractPicaDvlbVertexPrograms(std::span<const uint8_t> raw,
         // 3dbrew SHBIN DVLP: each operand descriptor entry is 8 bytes
         // ({uint32_t opdesc, uint32_t component_read_mask}).
         if (codeWords == 0U ||
-            codeWords > Oot3dPicaShaderState::MaximumProgramWords ||
-            swizWords > Oot3dPicaShaderState::MaximumSwizzleWords ||
+            codeWords > Sm3dlPicaShaderState::MaximumProgramWords ||
+            swizWords > Sm3dlPicaShaderState::MaximumSwizzleWords ||
             codeOffset > raw.size() - dvlpOffset ||
             static_cast<size_t>(codeWords) * 4U >
                 raw.size() - dvlpOffset - codeOffset ||
@@ -213,7 +213,7 @@ ExtractPicaDvlbVertexPrograms(std::span<const uint8_t> raw,
             continue;
         }
 
-        Oot3dPicaShaderState vertexShader;
+        Sm3dlPicaShaderState vertexShader;
         vertexShader.ProgramWordCount = codeWords;
         vertexShader.SwizzleWordCount = swizWords;
         std::memcpy(vertexShader.Program.data(),
@@ -358,4 +358,4 @@ ExtractPicaDvlbVertexPrograms(std::span<const uint8_t> raw,
     return results;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -3,7 +3,7 @@
 #include <cmath>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Bound the entire animated blade about its root, independently of LOD.
 inline float GrassBladeRadiusScale(float curvature, float variation,
@@ -31,4 +31,4 @@ vec3 grass_blade_shape(float t, float phase, vec2 root_axis,
 }
 )glsl";
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

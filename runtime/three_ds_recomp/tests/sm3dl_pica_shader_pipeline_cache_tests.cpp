@@ -1,15 +1,15 @@
-#include "fast/oot3d/pica_attachment_contract.h"
-#include "fast/oot3d/pica_directional_shadow_caster.h"
-#include "fast/oot3d/pica_directional_shadow_lighting.h"
-#include "fast/oot3d/pica_reactive_mask.h"
-#include "fast/oot3d/pica_rigid_motion.h"
-#include "fast/oot3d/pica_shader_pipeline_cache.h"
-#include "fast/oot3d/pica_rim_light.h"
-#include "fast/oot3d/pica_uber_effect_program.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
+#include "fast/sm3dl/pica_directional_shadow_caster.h"
+#include "fast/sm3dl/pica_directional_shadow_lighting.h"
+#include "fast/sm3dl/pica_reactive_mask.h"
+#include "fast/sm3dl/pica_rigid_motion.h"
+#include "fast/sm3dl/pica_shader_pipeline_cache.h"
+#include "fast/sm3dl/pica_rim_light.h"
+#include "fast/sm3dl/pica_uber_effect_program.h"
 #include "fast/renderer3ds/pica_surface_lighting.h"
 
 #include <gtest/gtest.h>
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
 #include <shaderc/shaderc.hpp>
 #endif
 
@@ -19,7 +19,7 @@
 
 namespace {
 
-TEST(Oot3dRimLight, ScopeUsesNativeActorOwnershipAndRejectsNonOpaquePasses) {
+TEST(Sm3dlRimLight, ScopeUsesNativeActorOwnershipAndRejectsNonOpaquePasses) {
     using namespace Fast::Renderer3ds;
     PicaEnvironmentLighting environment;
     environment.Enabled = environment.Rim.Enabled = true;
@@ -30,7 +30,7 @@ TEST(Oot3dRimLight, ScopeUsesNativeActorOwnershipAndRejectsNonOpaquePasses) {
     auto appearance = PicaSurfaceAppearance::Relightable;
     bool depthTest = true, depthWrite = true;
     uint8_t operation = 0;
-    const auto eligible = [&] { return Fast::Oot3d::PicaDrawReceivesRimLight(
+    const auto eligible = [&] { return Fast::Sm3dl::PicaDrawReceivesRimLight(
         environment, domain, composition, blend, appearance, depthTest, depthWrite, operation); };
     EXPECT_FALSE(eligible()); // A room material is not an actor, even with the same shader.
     composition.NativeActorGeometry = true;
@@ -69,7 +69,7 @@ TEST(Oot3dRimLight, ScopeUsesNativeActorOwnershipAndRejectsNonOpaquePasses) {
     environment.Rim.Enabled = false; EXPECT_FALSE(eligible());
 }
 
-TEST(Oot3dRimLight, DisabledAndInvalidSettingsPublishCanonicalZeroUniforms) {
+TEST(Sm3dlRimLight, DisabledAndInvalidSettingsPublishCanonicalZeroUniforms) {
     using namespace Fast::Renderer3ds;
     PicaSurfaceLightingUniforms uniforms;
     PicaRimLightSettings rim;
@@ -118,7 +118,7 @@ TEST(Oot3dRimLight, DisabledAndInvalidSettingsPublishCanonicalZeroUniforms) {
     EXPECT_EQ(uniforms.Rim, (std::array<float, 4>{}));
 }
 
-Oot3d::Renderer::PicaTemporalVertexProgramView
+Sm3dl::Renderer::PicaTemporalVertexProgramView
 BaseTemporalVertexProgram();
 
 constexpr std::string_view kShadowCasterVertexShader =
@@ -139,13 +139,13 @@ constexpr std::string_view kShadowCasterVertexShader =
     "}\n"
     "void helper_after_main() {}\n";
 
-Oot3d::Renderer::PicaVertexShaderHookLayout ShadowCasterHooks() {
-    using Oot3d::Renderer::PicaVertexShaderHook;
-    using Oot3d::Renderer::PicaVertexShaderHookLayout;
-    using Oot3d::Renderer::PicaVertexShaderSemantic;
+Sm3dl::Renderer::PicaVertexShaderHookLayout ShadowCasterHooks() {
+    using Sm3dl::Renderer::PicaVertexShaderHook;
+    using Sm3dl::Renderer::PicaVertexShaderHookLayout;
+    using Sm3dl::Renderer::PicaVertexShaderSemantic;
     PicaVertexShaderHookLayout hooks;
     hooks.SchemaVersion =
-        Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     hooks.SourceSize = kShadowCasterVertexShader.size();
     const size_t state =
         kShadowCasterVertexShader.find("vec4 pica_output0");
@@ -172,9 +172,9 @@ Oot3d::Renderer::PicaVertexShaderHookLayout ShadowCasterHooks() {
     return hooks;
 }
 
-Oot3d::Renderer::NativeBlendState SourceAlphaBlend() {
-    using Factor = Oot3d::Renderer::NativeBlendFactor;
-    Oot3d::Renderer::NativeBlendState blend;
+Sm3dl::Renderer::NativeBlendState SourceAlphaBlend() {
+    using Factor = Sm3dl::Renderer::NativeBlendFactor;
+    Sm3dl::Renderer::NativeBlendState blend;
     blend.Enabled = true;
     blend.SourceRgb = Factor::SourceAlpha;
     blend.DestRgb = Factor::OneMinusSourceAlpha;
@@ -183,7 +183,7 @@ Oot3d::Renderer::NativeBlendState SourceAlphaBlend() {
     return blend;
 }
 
-Fast::Oot3d::PicaShaderPipelineRequest BaseRequest() {
+Fast::Sm3dl::PicaShaderPipelineRequest BaseRequest() {
     static constexpr std::string_view kVertexShader =
         "#version 450\n"
         "vec4 pica_output0 = vec4(0.0);\n"
@@ -194,7 +194,7 @@ Fast::Oot3d::PicaShaderPipelineRequest BaseRequest() {
         "void main() {\n"
         "    pica_color = vec4(1.0);\n"
         "}\n";
-    Fast::Oot3d::PicaShaderPipelineRequest request;
+    Fast::Sm3dl::PicaShaderPipelineRequest request;
     request.VertexShaderSource = kVertexShader;
     request.VertexShaderKey = 11U;
     request.FragmentShaderSource = kFragmentShader;
@@ -206,18 +206,18 @@ Fast::Oot3d::PicaShaderPipelineRequest BaseRequest() {
     request.Draw.ColorWriteMask = 0xFU;
     request.Draw.PerspectiveProjection = true;
     request.Draw.CompositionDomain =
-        Oot3d::Renderer::PicaCompositionDomain::Scene;
+        Sm3dl::Renderer::PicaCompositionDomain::Scene;
     request.Draw.CompositionLayer = Fast::Renderer3ds::PicaCompositionLayer::OpaqueWorld;
     request.TemporalVertexProgram = BaseTemporalVertexProgram();
     request.FragmentShaderHooks =
-        Fast::Oot3d::AnalyzePicaFragmentShaderHooks(kFragmentShader);
+        Fast::Sm3dl::AnalyzePicaFragmentShaderHooks(kFragmentShader);
     return request;
 }
 
-Oot3d::Renderer::PicaTemporalVertexProgramView
+Sm3dl::Renderer::PicaTemporalVertexProgramView
 BaseTemporalVertexProgram() {
-    using Oot3d::Renderer::PicaVertexShaderHook;
-    using Oot3d::Renderer::PicaVertexShaderSemantic;
+    using Sm3dl::Renderer::PicaVertexShaderHook;
+    using Sm3dl::Renderer::PicaVertexShaderSemantic;
     static constexpr std::string_view kSource =
         "#version 450\n"
         "vec4 pica_output0 = vec4(0.0);\n"
@@ -230,9 +230,9 @@ BaseTemporalVertexProgram() {
     const size_t main = kSource.find("void main()");
     const size_t mainBody = kSource.find('{', main) + 1U;
     const size_t end = kSource.find_last_of('}');
-    Oot3d::Renderer::PicaVertexShaderHookLayout hooks;
+    Sm3dl::Renderer::PicaVertexShaderHookLayout hooks;
     hooks.SchemaVersion =
-        Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     hooks.SourceSize = kSource.size();
     hooks.Offsets[static_cast<size_t>(
         PicaVertexShaderHook::GlobalDeclarations)] = state;
@@ -251,9 +251,9 @@ BaseTemporalVertexProgram() {
     return {hooks, kPreviousState, kPreviousMain};
 }
 
-TEST(Oot3dPicaDirectionalShadowCaster,
+TEST(Sm3dlPicaDirectionalShadowCaster,
      UsesTypedVertexHooksInsteadOfTextualMainDiscovery) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto result = BuildPicaDirectionalShadowCasterShader(
         kShadowCasterVertexShader, 0x1234U, ShadowCasterHooks());
     ASSERT_TRUE(result.Applied());
@@ -261,19 +261,19 @@ TEST(Oot3dPicaDirectionalShadowCaster,
               PicaDirectionalShadowCasterShaderStatus::Applied);
     EXPECT_NE(result.Key, 0x1234U);
     const size_t overridePosition = result.Source.find(
-        "gl_Position = oot3d_shadow.world_to_light_clip");
+        "gl_Position = sm3dl_shadow.world_to_light_clip");
     const size_t helperPosition =
         result.Source.find("void helper_after_main");
     ASSERT_NE(overridePosition, std::string::npos);
     ASSERT_NE(helperPosition, std::string::npos);
     EXPECT_LT(overridePosition, helperPosition);
     EXPECT_EQ(result.Source.find(
-                  "gl_Position = oot3d_shadow.world_to_light_clip",
+                  "gl_Position = sm3dl_shadow.world_to_light_clip",
                   overridePosition + 1U),
               std::string::npos);
     EXPECT_TRUE(result.Source.ends_with(
         "void helper_after_main() {}\n"));
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     shaderc::Compiler compiler;
     const auto compiled = compiler.CompileGlslToSpv(
         result.Source, shaderc_vertex_shader,
@@ -284,15 +284,15 @@ TEST(Oot3dPicaDirectionalShadowCaster,
 #endif
 }
 
-TEST(Oot3dPicaDirectionalShadowCaster,
+TEST(Sm3dlPicaDirectionalShadowCaster,
      RejectsMissingOrStaleFrontendSemantics) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     auto hooks = ShadowCasterHooks();
     hooks.Semantics =
-        static_cast<Oot3d::Renderer::PicaVertexShaderSemantic>(
+        static_cast<Sm3dl::Renderer::PicaVertexShaderSemantic>(
             static_cast<uint32_t>(hooks.Semantics) &
             ~static_cast<uint32_t>(
-                Oot3d::Renderer::PicaVertexShaderSemantic::
+                Sm3dl::Renderer::PicaVertexShaderSemantic::
                     ViewPositionOutput));
     const auto missing = BuildPicaDirectionalShadowCasterShader(
         kShadowCasterVertexShader, 1U, hooks);
@@ -338,13 +338,13 @@ constexpr std::string_view kAlphaCasterFragmentShader =
     "    // EPILOGUE\n"
     "}\n";
 
-Oot3d::Renderer::PicaShaderHookLayout AlphaCasterFragmentHooks(std::string_view source) {
-    using Oot3d::Renderer::PicaShaderHook;
-    Oot3d::Renderer::PicaShaderHookLayout hooks;
-    hooks.SchemaVersion = Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+Sm3dl::Renderer::PicaShaderHookLayout AlphaCasterFragmentHooks(std::string_view source) {
+    using Sm3dl::Renderer::PicaShaderHook;
+    Sm3dl::Renderer::PicaShaderHookLayout hooks;
+    hooks.SchemaVersion = Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     hooks.SourceSize = source.size();
-    hooks.Outputs = {Oot3d::Renderer::kPicaFragmentOutputContractSchemaVersion, 1U, 0U,
-                     Oot3d::Renderer::PicaFragmentDepthOutput::ExplicitNative, false, false};
+    hooks.Outputs = {Sm3dl::Renderer::kPicaFragmentOutputContractSchemaVersion, 1U, 0U,
+                     Sm3dl::Renderer::PicaFragmentDepthOutput::ExplicitNative, false, false};
     const auto at = [&](PicaShaderHook hook, std::string_view marker) {
         hooks.Offsets[static_cast<size_t>(hook)] = source.find(marker);
     };
@@ -357,19 +357,19 @@ Oot3d::Renderer::PicaShaderHookLayout AlphaCasterFragmentHooks(std::string_view 
     return hooks;
 }
 
-TEST(Oot3dPicaDirectionalShadowCaster, CasterTransformLeavesTheNativeBindingsFree) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaDirectionalShadowCaster, CasterTransformLeavesTheNativeBindingsFree) {
+    using namespace Fast::Sm3dl;
     const auto result = BuildPicaDirectionalShadowCasterShader(
         kShadowCasterVertexShader, 0x1234U, ShadowCasterHooks());
     ASSERT_TRUE(result.Applied());
     EXPECT_EQ(kPicaShadowCasterTransformBinding, 30U);
-    EXPECT_NE(result.Source.find("layout(set=0,binding=30,std140) uniform Oot3dDirectionalShadowTransform"),
+    EXPECT_NE(result.Source.find("layout(set=0,binding=30,std140) uniform Sm3dlDirectionalShadowTransform"),
               std::string::npos);
     EXPECT_EQ(result.Source.find("binding=1,std140"), std::string::npos);
 }
 
-TEST(Oot3dPicaDirectionalShadowCaster, AlphaCasterRunsTheNativeProgramUpToItsAlphaTest) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaDirectionalShadowCaster, AlphaCasterRunsTheNativeProgramUpToItsAlphaTest) {
+    using namespace Fast::Sm3dl;
     const auto hooks = AlphaCasterFragmentHooks(kAlphaCasterFragmentShader);
     ASSERT_TRUE(hooks.ValidFor(kAlphaCasterFragmentShader));
     const auto result = BuildPicaShadowCasterAlphaFragmentShader(kAlphaCasterFragmentShader, 0x77U, hooks);
@@ -390,7 +390,7 @@ TEST(Oot3dPicaDirectionalShadowCaster, AlphaCasterRunsTheNativeProgramUpToItsAlp
     EXPECT_NE(result.Source.find("binding=7"), std::string::npos);
     EXPECT_NE(result.Source.find("layout(set=0,binding=4,std140) uniform PicaFragmentUniforms"),
               std::string::npos);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     shaderc::Compiler compiler;
     const auto compiled = compiler.CompileGlslToSpv(
         result.Source, shaderc_fragment_shader, "alpha_shadow_caster.frag");
@@ -399,13 +399,13 @@ TEST(Oot3dPicaDirectionalShadowCaster, AlphaCasterRunsTheNativeProgramUpToItsAlp
 #endif
 }
 
-TEST(Oot3dPicaDirectionalShadowCaster, AlphaCasterRequiresPublishedHooks) {
-    using namespace Fast::Oot3d;
-    using Oot3d::Renderer::PicaShaderHook;
+TEST(Sm3dlPicaDirectionalShadowCaster, AlphaCasterRequiresPublishedHooks) {
+    using namespace Fast::Sm3dl;
+    using Sm3dl::Renderer::PicaShaderHook;
     const std::string_view source = kAlphaCasterFragmentShader;
     auto hooks = AlphaCasterFragmentHooks(source);
     hooks.Offsets[static_cast<size_t>(PicaShaderHook::BeforeDepth)] =
-        Oot3d::Renderer::PicaShaderHookLayout::Unavailable;
+        Sm3dl::Renderer::PicaShaderHookLayout::Unavailable;
     EXPECT_EQ(BuildPicaShadowCasterAlphaFragmentShader(source, 1U, hooks).Status,
               PicaDirectionalShadowCasterShaderStatus::MissingAlphaTest);
 
@@ -439,17 +439,17 @@ TEST(Oot3dPicaDirectionalShadowCaster, AlphaCasterRequiresPublishedHooks) {
               PicaDirectionalShadowCasterShaderStatus::SamplerContract);
 }
 
-TEST(Oot3dPicaAttachmentContract, CanonicalRenderingDeclaresOnlyNativeColor) {
-    const Fast::Oot3d::PicaAttachmentRequirements requirements;
+TEST(Sm3dlPicaAttachmentContract, CanonicalRenderingDeclaresOnlyNativeColor) {
+    const Fast::Sm3dl::PicaAttachmentRequirements requirements;
     EXPECT_TRUE(requirements.NativeColorOnly());
     EXPECT_EQ(requirements.ColorAttachmentCount(), 1U);
     EXPECT_EQ(requirements.Key(), 0U);
 }
 
-TEST(Oot3dPicaAttachmentContract,
+TEST(Sm3dlPicaAttachmentContract,
      InstrumentedRenderingPreservesStableMrtAbi) {
-    using Fast::Oot3d::PicaAuxiliaryOutput;
-    const Fast::Oot3d::PicaAttachmentRequirements requirements{
+    using Fast::Sm3dl::PicaAuxiliaryOutput;
+    const Fast::Sm3dl::PicaAttachmentRequirements requirements{
         PicaAuxiliaryOutput::NormalGuide};
     EXPECT_FALSE(requirements.NativeColorOnly());
     EXPECT_TRUE(requirements.Requires(PicaAuxiliaryOutput::NormalGuide));
@@ -458,18 +458,18 @@ TEST(Oot3dPicaAttachmentContract,
         PicaAuxiliaryOutput::RigidMotionGuide));
     EXPECT_FALSE(requirements.Requires(PicaAuxiliaryOutput::AmbientGuide));
     EXPECT_EQ(requirements.ColorAttachmentCount(),
-              Fast::Oot3d::kPicaBaseInstrumentedColorAttachmentCount);
+              Fast::Sm3dl::kPicaBaseInstrumentedColorAttachmentCount);
     // The GI albedo guide extends the layout only while requested.
-    const Fast::Oot3d::PicaAttachmentRequirements withAlbedo{
+    const Fast::Sm3dl::PicaAttachmentRequirements withAlbedo{
         PicaAuxiliaryOutput::NormalGuide | PicaAuxiliaryOutput::DiffuseAlbedoGuide};
-    EXPECT_EQ(withAlbedo.ColorAttachmentCount(), Fast::Oot3d::kPicaColorAttachmentCount);
+    EXPECT_EQ(withAlbedo.ColorAttachmentCount(), Fast::Sm3dl::kPicaColorAttachmentCount);
     EXPECT_EQ(withAlbedo.BaseGuides(), requirements);
 }
 
-TEST(Oot3dPicaAttachmentContract,
+TEST(Sm3dlPicaAttachmentContract,
      ReportsTheExactDeclaredAuxiliaryMask) {
-    using Fast::Oot3d::PicaAuxiliaryOutput;
-    const Fast::Oot3d::PicaAttachmentRequirements requirements{
+    using Fast::Sm3dl::PicaAuxiliaryOutput;
+    const Fast::Sm3dl::PicaAttachmentRequirements requirements{
         PicaAuxiliaryOutput::NormalGuide |
         PicaAuxiliaryOutput::MaterialGuide |
         PicaAuxiliaryOutput::AmbientGuide};
@@ -480,10 +480,10 @@ TEST(Oot3dPicaAttachmentContract,
     EXPECT_TRUE(requirements.Requires(PicaAuxiliaryOutput::AmbientGuide));
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      CanonicalPathPreservesSourceAndSurvivesSettingsRevision) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     const auto request = BaseRequest();
     cache.BeginFrame(4U);
 
@@ -501,9 +501,9 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(first.VertexShaderKey, request.VertexShaderKey);
     EXPECT_EQ(first.FragmentShaderKey, request.FragmentShaderKey);
     EXPECT_EQ(first.RequestedFeatures,
-              Fast::Oot3d::PicaShaderInstrumentationFeature::None);
+              Fast::Sm3dl::PicaShaderInstrumentationFeature::None);
     EXPECT_EQ(first.AppliedFeatures,
-              Fast::Oot3d::PicaShaderInstrumentationFeature::None);
+              Fast::Sm3dl::PicaShaderInstrumentationFeature::None);
 
     cache.BeginFrame(5U);
     bool revisedHit = false;
@@ -519,10 +519,10 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(stats.InstrumentationInvalidations, 1U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      CanonicalIdentityIncludesExactSourceContent) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     cache.BeginFrame(7U);
     auto first = BaseRequest();
     auto second = BaseRequest();
@@ -543,16 +543,16 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(cache.Stats().CanonicalEntries, 2U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      AuditsPublishedSourceIdentityOnceAndUsesFastHits) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.VertexShaderSourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(
+        Sm3dl::Renderer::IdentifyPicaShaderSource(
             request.VertexShaderSource);
     request.FragmentShaderSourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(
+        Sm3dl::Renderer::IdentifyPicaShaderSource(
             request.FragmentShaderSource);
     cache.BeginFrame(8U);
 
@@ -569,16 +569,16 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(stats.CanonicalSourceIdentityRejects, 0U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      RejectsIncorrectPublishedSourceIdentity) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.VertexShaderSourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(
+        Sm3dl::Renderer::IdentifyPicaShaderSource(
             request.VertexShaderSource);
     request.FragmentShaderSourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(
+        Sm3dl::Renderer::IdentifyPicaShaderSource(
             request.FragmentShaderSource);
     ++request.FragmentShaderSourceIdentity.SecondaryHash;
     cache.BeginFrame(9U);
@@ -588,23 +588,23 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(cache.Stats().CanonicalSourceIdentityRejects, 1U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      InstrumentationInvalidatesWithoutDiscardingCanonicalShaders) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.TemporalMotionEnabled = true;
     cache.BeginFrame(9U);
 
     const auto& instrumented = cache.Resolve(request, effects);
     EXPECT_EQ(instrumented.Domain,
-              Fast::Oot3d::PicaShaderDomain::Instrumented);
-    EXPECT_TRUE(Fast::Oot3d::HasPicaShaderInstrumentationFeature(
+              Fast::Sm3dl::PicaShaderDomain::Instrumented);
+    EXPECT_TRUE(Fast::Sm3dl::HasPicaShaderInstrumentationFeature(
         instrumented.AppliedFeatures,
-        Fast::Oot3d::PicaShaderInstrumentationFeature::TemporalVertex));
-    EXPECT_TRUE(Fast::Oot3d::HasPicaShaderInstrumentationFeature(
+        Fast::Sm3dl::PicaShaderInstrumentationFeature::TemporalVertex));
+    EXPECT_TRUE(Fast::Sm3dl::HasPicaShaderInstrumentationFeature(
         instrumented.AppliedFeatures,
-        Fast::Oot3d::PicaShaderInstrumentationFeature::RigidMotionGuide));
+        Fast::Sm3dl::PicaShaderInstrumentationFeature::RigidMotionGuide));
     EXPECT_NE(instrumented.VertexShaderSource,
               request.VertexShaderSource);
     EXPECT_NE(instrumented.FragmentShaderSource,
@@ -617,10 +617,10 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(cache.Stats().InstrumentationEntries, 0U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      RejectsPreInstrumentedCanonicalFragmentSources) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     static constexpr std::string_view kContaminated =
         "#version 450\n"
@@ -632,7 +632,7 @@ TEST(Oot3dPicaShaderPipelineCache,
         "}\n";
     request.FragmentShaderSource = kContaminated;
     request.FragmentShaderHooks =
-        Fast::Oot3d::AnalyzePicaFragmentShaderHooks(kContaminated);
+        Fast::Sm3dl::AnalyzePicaFragmentShaderHooks(kContaminated);
     cache.BeginFrame(1U);
 
     EXPECT_THROW((void)cache.Resolve(request, effects),
@@ -643,10 +643,10 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(stats.CanonicalOutputContractRejects, 1U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      RejectsDuplicateCanonicalColorLocations) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     static constexpr std::string_view kDuplicateLocation =
         "#version 450\n"
@@ -658,7 +658,7 @@ TEST(Oot3dPicaShaderPipelineCache,
         "}\n";
     request.FragmentShaderSource = kDuplicateLocation;
     request.FragmentShaderHooks =
-        Fast::Oot3d::AnalyzePicaFragmentShaderHooks(
+        Fast::Sm3dl::AnalyzePicaFragmentShaderHooks(
             kDuplicateLocation);
     cache.BeginFrame(1U);
 
@@ -667,10 +667,10 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(cache.Stats().CanonicalOutputContractRejects, 1U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      AuditsLegacyCanonicalHooksOnceBeforeCaching) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.FragmentShaderHooks = {};
     cache.BeginFrame(1U);
@@ -686,9 +686,9 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(stats.CanonicalOutputContractRejects, 0U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      LiveTypedContractSupersedesReplayInferenceAndCachedVariants) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr std::string_view source = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
 void main() {
@@ -724,28 +724,28 @@ void main() {
         PicaShaderInstrumentationFeature::NormalGuide));
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      PublishesFallbackProvenanceWithoutTypedFrontendProgram) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.TemporalMotionEnabled = true;
     request.TemporalVertexProgram = {};
     cache.BeginFrame(1U);
 
     const auto& result = cache.Resolve(request, effects);
-    EXPECT_FALSE(Fast::Oot3d::HasPicaShaderInstrumentationFeature(
-        result.AppliedFeatures, Fast::Oot3d::PicaShaderInstrumentationFeature::TemporalVertex));
-    EXPECT_TRUE(Fast::Oot3d::HasPicaShaderInstrumentationFeature(
-        result.AppliedFeatures, Fast::Oot3d::PicaShaderInstrumentationFeature::RigidMotionGuide));
+    EXPECT_FALSE(Fast::Sm3dl::HasPicaShaderInstrumentationFeature(
+        result.AppliedFeatures, Fast::Sm3dl::PicaShaderInstrumentationFeature::TemporalVertex));
+    EXPECT_TRUE(Fast::Sm3dl::HasPicaShaderInstrumentationFeature(
+        result.AppliedFeatures, Fast::Sm3dl::PicaShaderInstrumentationFeature::RigidMotionGuide));
     EXPECT_EQ(result.FragmentShaderSource.find("layout(location=7) in"), std::string::npos);
-    EXPECT_NE(result.FragmentShaderSource.find("vec4(oot3d_draw.rigid_motion.xyz, 0.0)"), std::string::npos);
+    EXPECT_NE(result.FragmentShaderSource.find("vec4(sm3dl_draw.rigid_motion.xyz, 0.0)"), std::string::npos);
     EXPECT_EQ(cache.Stats().TypedInstrumentationContractRejects, 1U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      NativeLightingRejectsDirectionalShadowsEvenWhenRequested) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
 
     EffectsSettings disabledSettings;
     auto enabledRequest = BaseRequest();
@@ -773,13 +773,13 @@ TEST(Oot3dPicaShaderPipelineCache,
         PicaShaderInstrumentationFeature::DirectionalShadowLighting));
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      UsesFrontendFragmentHooksWhenTheyMatchCanonicalSource) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.FragmentShaderHooks =
-        Fast::Oot3d::AnalyzePicaFragmentShaderHooks(
+        Fast::Sm3dl::AnalyzePicaFragmentShaderHooks(
             request.FragmentShaderSource);
     request.TemporalMotionEnabled = true;
     cache.BeginFrame(11U);
@@ -790,14 +790,14 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_TRUE(instrumented.RigidMotionApplied);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      BuildsRequestedNormalGuideFromTypedMaterialNormal) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
 void main() {
     vec3 normal = normalize(vec3(0.25, 0.5, 1.0));
-    // OOT3D_PICA_MATERIAL_TOON_POINT
+    // SM3DL_PICA_MATERIAL_TOON_POINT
     pica_color = vec4(1.0);
 }
 )glsl";
@@ -826,7 +826,7 @@ void main() {
     EXPECT_NE(instrumented.FragmentShaderSource.find(
                   "pica_normal_guide = vec4(normal * 0.5 + 0.5, 1.0)"),
               std::string::npos);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     shaderc::Compiler compiler;
     const auto compiled = compiler.CompileGlslToSpv(
         instrumented.FragmentShaderSource, shaderc_fragment_shader,
@@ -850,8 +850,8 @@ vec4 pica_output0 = vec4(0.0);
 void main() { pica_output0 = pica_input0; gl_Position = pica_output0; }
 )glsl";
 
-Oot3d::Renderer::PicaTemporalVertexProgramView TypedVertexProgram() {
-    using namespace Oot3d::Renderer;
+Sm3dl::Renderer::PicaTemporalVertexProgramView TypedVertexProgram() {
+    using namespace Sm3dl::Renderer;
     const size_t state = kTypedVertexShader.find("vec4 pica_output0 =");
     const size_t main = kTypedVertexShader.find("void main()");
     PicaVertexShaderHookLayout hooks;
@@ -904,16 +904,16 @@ void main() {
 }
 )glsl";
 
-Fast::Oot3d::PicaShaderPipelineRequest VertexLitWorldRequest() {
+Fast::Sm3dl::PicaShaderPipelineRequest VertexLitWorldRequest() {
     auto request = BaseRequest();
     request.VertexShaderSource = kTypedVertexShader;
     request.TemporalVertexProgram = TypedVertexProgram();
     request.FragmentShaderSource = kVertexLitFragmentShader;
-    request.FragmentShaderHooks = Fast::Oot3d::AnalyzePicaFragmentShaderHooks(kVertexLitFragmentShader);
+    request.FragmentShaderHooks = Fast::Sm3dl::AnalyzePicaFragmentShaderHooks(kVertexLitFragmentShader);
     return request;
 }
 
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
 void ExpectCompiles(const std::string& source, shaderc_shader_kind kind, const char* name) {
     shaderc::Compiler compiler;
     const auto compiled = compiler.CompileGlslToSpv(source, kind, name);
@@ -921,8 +921,8 @@ void ExpectCompiles(const std::string& source, shaderc_shader_kind kind, const c
 }
 #endif
 
-TEST(Oot3dPicaUberEffectProgram, DecisionFieldsDecodeIndependently) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaUberEffectProgram, DecisionFieldsDecodeIndependently) {
+    using namespace Fast::Sm3dl;
     using Decision = PicaEffectDecisions;
     const auto decode = [](uint32_t packed, unsigned shift) {
         return (packed >> shift) & ((1U << kPicaUberFieldBits) - 1U);
@@ -951,8 +951,8 @@ TEST(Oot3dPicaUberEffectProgram, DecisionFieldsDecodeIndependently) {
     static_assert(sizeof(PicaUberEffectBlock) == 160U);
 }
 
-TEST(Oot3dPicaUberEffectProgram, DecisionsRecordTheDeclaredGuideOutputs) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaUberEffectProgram, DecisionsRecordTheDeclaredGuideOutputs) {
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.AmbientOcclusion = AmbientOcclusionMode::Mxao;
@@ -970,8 +970,8 @@ TEST(Oot3dPicaUberEffectProgram, DecisionsRecordTheDeclaredGuideOutputs) {
     EXPECT_NE(variant.Decisions.Outputs & (1U << 1U), 0U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache, NormalGuideReadsTheAuthoredVertexNormalInEveryLightingMode) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaShaderPipelineCache, NormalGuideReadsTheAuthoredVertexNormalInEveryLightingMode) {
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.AmbientOcclusion = AmbientOcclusionMode::Mxao;
@@ -986,12 +986,12 @@ TEST(Oot3dPicaShaderPipelineCache, NormalGuideReadsTheAuthoredVertexNormalInEver
     EXPECT_NE(typed.VertexShaderSource.find("layout(location=9) out vec3 pica_surface_normal"), std::string::npos);
     EXPECT_NE(typed.FragmentShaderSource.find("layout(location=9) in vec3 pica_surface_normal"), std::string::npos);
     EXPECT_NE(typed.FragmentShaderSource.find(
-                  "oot3d_normal_guide_typed(pica_surface_normal, oot3d_normal_guide_surface(pica_normquat, pica_view, "
-                  "oot3d_view_dx, oot3d_view_dy))"),
+                  "sm3dl_normal_guide_typed(pica_surface_normal, sm3dl_normal_guide_surface(pica_normquat, pica_view, "
+                  "sm3dl_view_dx, sm3dl_view_dy))"),
               std::string::npos);
     // The native colour path is untouched.
     EXPECT_NE(typed.FragmentShaderSource.find("pica_color = combiner_output;"), std::string::npos);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     ExpectCompiles(typed.VertexShaderSource, shaderc_vertex_shader, "typed_normal_guide.vert");
     ExpectCompiles(typed.FragmentShaderSource, shaderc_fragment_shader, "typed_normal_guide.frag");
 #endif
@@ -1003,8 +1003,8 @@ TEST(Oot3dPicaShaderPipelineCache, NormalGuideReadsTheAuthoredVertexNormalInEver
     const auto& fallback = cache.Resolve(untyped, effects);
     EXPECT_FALSE(fallback.TypedNormalGuide);
     EXPECT_NE(fallback.FragmentShaderSource.find(
-                  "pica_normal_guide = vec4(oot3d_normal_guide_surface(pica_normquat, pica_view, oot3d_view_dx, "
-                  "oot3d_view_dy) * 0.5 + 0.5, 1.0);"),
+                  "pica_normal_guide = vec4(sm3dl_normal_guide_surface(pica_normquat, pica_view, sm3dl_view_dx, "
+                  "sm3dl_view_dy) * 0.5 + 0.5, 1.0);"),
               std::string::npos);
     EXPECT_EQ(fallback.FragmentShaderSource.find("pica_surface_normal"), std::string::npos);
     const size_t derivatives = fallback.FragmentShaderSource.find(kViewDerivativesPrologue);
@@ -1021,8 +1021,8 @@ TEST(Oot3dPicaShaderPipelineCache, NormalGuideReadsTheAuthoredVertexNormalInEver
     EXPECT_EQ(canonical.VertexShaderSource, kTypedVertexShader);
 }
 
-TEST(Oot3dPicaShaderPipelineCache, FaceNormalReadersRequestTheGeometryGuide) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaShaderPipelineCache, FaceNormalReadersRequestTheGeometryGuide) {
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.AmbientOcclusion = AmbientOcclusionMode::Mxao;
@@ -1055,8 +1055,8 @@ TEST(Oot3dPicaShaderPipelineCache, FaceNormalReadersRequestTheGeometryGuide) {
     EXPECT_FALSE(EffectsReadFaceNormal(effects));
 }
 
-TEST(Oot3dPicaShaderPipelineCache, AoTextureReliefBendsTheGuideFromTheColourTexture) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaShaderPipelineCache, AoTextureReliefBendsTheGuideFromTheColourTexture) {
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.AmbientOcclusion = AmbientOcclusionMode::Gtao;
@@ -1068,9 +1068,9 @@ TEST(Oot3dPicaShaderPipelineCache, AoTextureReliefBendsTheGuideFromTheColourText
     ASSERT_TRUE(HasPicaShaderInstrumentationFeature(relief.AppliedFeatures,
                                                     PicaShaderInstrumentationFeature::NormalGuideTextureRelief));
     const auto& source = relief.FragmentShaderSource;
-    const size_t taps = source.find("// OOT3D_AO_TEXTURE_RELIEF");
+    const size_t taps = source.find("// SM3DL_AO_TEXTURE_RELIEF");
     const size_t alphaTest = source.find("discard;");
-    const size_t bend = source.find("pica_normal_guide.rgb = oot3d_relief_normal(");
+    const size_t bend = source.find("pica_normal_guide.rgb = sm3dl_relief_normal(");
     ASSERT_NE(taps, std::string::npos);
     ASSERT_NE(bend, std::string::npos);
     // Taps and derivatives precede the native alpha test; the bend follows
@@ -1079,7 +1079,7 @@ TEST(Oot3dPicaShaderPipelineCache, AoTextureReliefBendsTheGuideFromTheColourText
     EXPECT_LT(source.find("pica_normal_guide = vec4("), bend);
     EXPECT_NE(source.find("fragment_uniforms.texture_lod_bias[0]"), std::string::npos);
     EXPECT_NE(source.find("2.000000 *"), std::string::npos);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     ExpectCompiles(source, shaderc_fragment_shader, "ao_texture_relief.frag");
 #endif
 
@@ -1094,7 +1094,7 @@ TEST(Oot3dPicaShaderPipelineCache, AoTextureReliefBendsTheGuideFromTheColourText
     const auto off = cache.Resolve(request, effects);
     EXPECT_FALSE(HasPicaShaderInstrumentationFeature(off.RequestedFeatures,
                                                      PicaShaderInstrumentationFeature::NormalGuideTextureRelief));
-    EXPECT_EQ(off.FragmentShaderSource.find("oot3d_relief"), std::string::npos);
+    EXPECT_EQ(off.FragmentShaderSource.find("sm3dl_relief"), std::string::npos);
     effects.AoRelief = AoTextureRelief::Medium;
     cache.BeginFrame(4U);
     auto without = request;
@@ -1119,9 +1119,9 @@ TEST(Oot3dPicaShaderPipelineCache, AoTextureReliefBendsTheGuideFromTheColourText
                                                      PicaShaderInstrumentationFeature::NormalGuideTextureRelief));
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      OutlineFogGuideBelongsOnlyToDepthWritingWorldDraws) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.Toon = ToonMode::PostProcessPreview;
@@ -1138,11 +1138,11 @@ TEST(Oot3dPicaShaderPipelineCache,
     request.FragmentShaderHooks = AnalyzePicaFragmentShaderHooks(source);
     EXPECT_TRUE(cache.Resolve(request, effects).FragmentOutputs.WritesOutlineGeometryGuide);
     const auto geometryKey = cache.Resolve(request, effects).FragmentShaderKey;
-    request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Always;
+    request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Always;
     EXPECT_NE(cache.Resolve(request, effects).FragmentShaderKey, geometryKey);
     EXPECT_NE(cache.Resolve(request, effects).FragmentShaderSource.find("vec4(0.0, 0.0, 0.0, 1.0)"),
               std::string::npos);
-    request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Less;
+    request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Less;
     EXPECT_EQ(cache.Resolve(request, effects).FragmentShaderKey, geometryKey);
     request.Draw.Blend = SourceAlphaBlend();
     EXPECT_FALSE(cache.Resolve(request, effects).FragmentOutputs.WritesOutlineGeometryGuide);
@@ -1152,7 +1152,7 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_FALSE(cache.Resolve(request, effects).FragmentOutputs.WritesFogGuide);
     EXPECT_FALSE(cache.Resolve(request, effects).FragmentOutputs.WritesOutlineGeometryGuide);
     request.Draw.DepthWriteEnabled = true;
-    request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Ui;
+    request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Ui;
     EXPECT_FALSE(cache.Resolve(request, effects).FragmentOutputs.WritesFogGuide);
     EXPECT_FALSE(cache.Resolve(request, effects).FragmentOutputs.WritesOutlineGeometryGuide);
     request = BaseRequest();
@@ -1161,9 +1161,9 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_FALSE(cache.Resolve(request, effects).FragmentOutputs.WritesOutlineGeometryGuide);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      BuildsRequestedNormalGuideFromNativeNormalQuaternion) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=5) in vec4 pica_normquat;
 layout(location=0) out vec4 pica_color;
@@ -1188,9 +1188,9 @@ void main() {
         instrumented.AppliedFeatures,
         PicaShaderInstrumentationFeature::NormalGuide));
     EXPECT_NE(instrumented.FragmentShaderSource.find(
-                  "oot3d_normal_guide_rotate_z(pica_normquat)"),
+                  "sm3dl_normal_guide_rotate_z(pica_normquat)"),
               std::string::npos);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     shaderc::Compiler compiler;
     const auto compiled = compiler.CompileGlslToSpv(
         instrumented.FragmentShaderSource, shaderc_fragment_shader,
@@ -1201,9 +1201,9 @@ void main() {
 #endif
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      MaterialToonConsumesTheTypedPicaNormal) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=0) in vec4 pica_primary_color;
 layout(location=5) in vec4 pica_normquat;
@@ -1214,7 +1214,7 @@ void main() {
     vec4 primary_fragment_color = rounded_primary_color;
     vec4 secondary_fragment_color = vec4(0.25);
     vec3 normal = normalize(vec3(0.25, 0.5, 1.0));
-    // OOT3D_PICA_MATERIAL_TOON_POINT
+    // SM3DL_PICA_MATERIAL_TOON_POINT
     vec4 combiner_output = primary_fragment_color + secondary_fragment_color;
     float pica_z_over_w = -gl_FragCoord.z;
     pica_color = combiner_output;
@@ -1235,9 +1235,9 @@ void main() {
     EXPECT_TRUE(instrumented.DirectFragmentHooksUsed);
     EXPECT_TRUE(instrumented.ToonMaterialPath);
     EXPECT_NE(instrumented.FragmentShaderSource.find(
-                  "oot3d_material_rim(normal)"),
+                  "sm3dl_material_rim(normal)"),
               std::string::npos);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     shaderc::Compiler compiler;
     const auto compiled = compiler.CompileGlslToSpv(
         instrumented.FragmentShaderSource, shaderc_fragment_shader,
@@ -1248,12 +1248,12 @@ void main() {
 #endif
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      TypedTemporalVertexProgramPreservesLegacySourceAndKey) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
-    const auto legacy = Fast::Oot3d::BuildPicaTemporalVertexVariant(
+    const auto legacy = Fast::Sm3dl::BuildPicaTemporalVertexVariant(
         request.VertexShaderSource, request.VertexShaderKey);
     ASSERT_TRUE(legacy.Applied);
     request.TemporalVertexProgram = BaseTemporalVertexProgram();
@@ -1267,13 +1267,13 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(instrumented.VertexShaderKey, legacy.FragmentKey);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      RejectsStaleFrontendFragmentHooksAndFallsBackToAnalysis) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.FragmentShaderHooks =
-        Fast::Oot3d::AnalyzePicaFragmentShaderHooks(
+        Fast::Sm3dl::AnalyzePicaFragmentShaderHooks(
             request.FragmentShaderSource);
     ++request.FragmentShaderHooks.SourceSize;
     request.TemporalMotionEnabled = true;
@@ -1285,9 +1285,9 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_TRUE(instrumented.RigidMotionApplied);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      TypedToonCompositionUsesUniformParametersAndRasterEligibility) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=0) in vec4 pica_primary_color;
 layout(location=5) in vec4 pica_normquat;
@@ -1348,7 +1348,7 @@ void main() {
     request.Draw.DepthWriteEnabled = true;
     const auto& geometry = cache.Resolve(request, effects);
     EXPECT_EQ(geometry.ToonEligibility, PicaToonEligibility::Eligible);
-    request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Always;
+    request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Always;
     request.Draw.PerspectiveProjection = false;
     for (auto mode : {ToonMode::PostProcessPreview, ToonMode::PicaMaterial}) {
         effects.Toon = mode;
@@ -1362,10 +1362,10 @@ void main() {
     }
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      NativeFidelityRejectsRequestedInstrumentation) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.TemporalMotionEnabled = true;
     request.RequireNativeFidelity = true;
@@ -1379,10 +1379,10 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(stats.InstrumentationEntries, 0U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      ReactiveMaskIsPartOfTemporalInstrumentationOnly) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     auto request = BaseRequest();
     request.Draw.Blend = SourceAlphaBlend();
     cache.BeginFrame(15U);
@@ -1390,22 +1390,22 @@ TEST(Oot3dPicaShaderPipelineCache,
     const auto& canonical = cache.Resolve(request, effects);
     EXPECT_TRUE(canonical.IsCanonical());
     EXPECT_EQ(canonical.FragmentShaderSource.find(
-                  "OOT3D reactive world draw"),
+                  "SM3DL reactive world draw"),
               std::string::npos);
 
     request.TemporalMotionEnabled = true;
     const auto& temporal = cache.Resolve(request, effects);
-    EXPECT_TRUE(Fast::Oot3d::HasPicaShaderInstrumentationFeature(
+    EXPECT_TRUE(Fast::Sm3dl::HasPicaShaderInstrumentationFeature(
         temporal.AppliedFeatures,
-        Fast::Oot3d::PicaShaderInstrumentationFeature::ReactiveMask));
+        Fast::Sm3dl::PicaShaderInstrumentationFeature::ReactiveMask));
     EXPECT_NE(temporal.FragmentShaderSource.find(
-                  "OOT3D reactive world draw"),
+                  "SM3DL reactive world draw"),
               std::string::npos);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      TypedReflectionOwnsMaterialGuideOutsideCanonicalSource) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.Reflections = ReflectionMode::HiZ;
@@ -1435,16 +1435,16 @@ TEST(Oot3dPicaShaderPipelineCache,
                   "layout(location=2) out vec4 pica_material_guide"),
               std::string::npos);
     EXPECT_NE(reflected.FragmentShaderSource.find(
-                  "OOT3D calibrated specular material"),
+                  "SM3DL calibrated specular material"),
               std::string::npos);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      OpaqueGuideWritersOverwriteTheMaterialGuide) {
     // The material attachment is in every opaque guide writer's write mask;
     // a draw without reflectivity must still overwrite it, or an earlier
     // presented sample's values survive where it draws.
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.Reflections = ReflectionMode::HiZ;
@@ -1465,7 +1465,7 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_NE(opaque.ReflectionEligibility, PicaReflectionMaterialEligibility::Eligible);
     EXPECT_NE(opaque.FragmentShaderSource.find("layout(location=2) out vec4 pica_material_guide"),
               std::string::npos);
-    EXPECT_NE(opaque.FragmentShaderSource.find("OOT3D material guide baseline"), std::string::npos);
+    EXPECT_NE(opaque.FragmentShaderSource.find("SM3DL material guide baseline"), std::string::npos);
     const uint64_t opaqueKey = opaque.FragmentShaderKey;
 
     // Nothing to overwrite without depth writes; no material consumer, no output.
@@ -1479,9 +1479,9 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_NE(plain.FragmentShaderKey, opaqueKey);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      ExplicitReflectionProfileDoesNotRequireTevSpecular) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.Reflections = ReflectionMode::HiZ;
@@ -1498,14 +1498,14 @@ TEST(Oot3dPicaShaderPipelineCache,
                   "layout(location=2) out vec4 pica_material_guide"),
               std::string::npos);
     EXPECT_NE(reflected.FragmentShaderSource.find(
-                  "OOT3D explicit texture material"),
+                  "SM3DL explicit texture material"),
               std::string::npos);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      CanonicalMetadataClassifiesGrassWithoutShaderMutation) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     cache.BeginFrame(18U);
     auto request = BaseRequest();
     static constexpr std::string_view kGrassFragment =
@@ -1523,7 +1523,7 @@ TEST(Oot3dPicaShaderPipelineCache,
     request.FragmentShaderSource = kGrassFragment;
     request.FragmentShaderKey = 29U;
     request.FragmentShaderHooks =
-        Fast::Oot3d::AnalyzePicaFragmentShaderHooks(kGrassFragment);
+        Fast::Sm3dl::AnalyzePicaFragmentShaderHooks(kGrassFragment);
 
     const auto& result = cache.Resolve(request, effects);
     EXPECT_TRUE(result.IsCanonical());
@@ -1532,10 +1532,10 @@ TEST(Oot3dPicaShaderPipelineCache,
     EXPECT_EQ(cache.Stats().InstrumentationEntries, 0U);
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      TypedSamplerUsageIgnoresUncalledTextureHelpers) {
-    Fast::Oot3d::PicaShaderPipelineCache cache;
-    Fast::Oot3d::EffectsSettings effects;
+    Fast::Sm3dl::PicaShaderPipelineCache cache;
+    Fast::Sm3dl::EffectsSettings effects;
     cache.BeginFrame(19U);
     auto request = BaseRequest();
     static constexpr std::string_view kFragment =
@@ -1549,15 +1549,15 @@ TEST(Oot3dPicaShaderPipelineCache,
     request.FragmentShaderSource = kFragment;
     request.FragmentShaderKey = 31U;
     request.FragmentShaderHooks.SchemaVersion =
-        Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     request.FragmentShaderHooks.SourceSize = kFragment.size();
     request.FragmentShaderHooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::GlobalDeclarations)] = 0U;
+        Sm3dl::Renderer::PicaShaderHook::GlobalDeclarations)] = 0U;
     request.FragmentShaderHooks.Offsets[static_cast<size_t>(
-        Oot3d::Renderer::PicaShaderHook::MainEpilogue)] =
+        Sm3dl::Renderer::PicaShaderHook::MainEpilogue)] =
         kFragment.find_last_of('}');
     request.FragmentShaderHooks.Outputs =
-        Fast::Oot3d::AnalyzePicaFragmentOutputContract(kFragment);
+        Fast::Sm3dl::AnalyzePicaFragmentOutputContract(kFragment);
 
     const auto& unused = cache.Resolve(request, effects);
     EXPECT_FALSE(unused.GrassTexture0Sampled);
@@ -1566,14 +1566,14 @@ TEST(Oot3dPicaShaderPipelineCache,
     request.FragmentShaderHooks.SampledTextureMask = 1U;
     request.FragmentShaderHooks.TextureSamples[0] = {
         0U,
-        Oot3d::Renderer::PicaTextureCoordinateOperation::NativeVFlip};
+        Sm3dl::Renderer::PicaTextureCoordinateOperation::NativeVFlip};
     const auto& sampled = cache.Resolve(request, effects);
     EXPECT_TRUE(sampled.GrassTexture0Sampled);
 }
 
-TEST(Oot3dPicaShaderInstrumentation,
+TEST(Sm3dlPicaShaderInstrumentation,
      AnalyzesTextureRoutingOnlyFromTheMainProgram) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragment =
         "#version 450\n"
         "uniform sampler2D pica_texture0;\n"
@@ -1591,7 +1591,7 @@ TEST(Oot3dPicaShaderInstrumentation,
     EXPECT_TRUE(hooks.SamplesTexture(0U));
     EXPECT_EQ(sample->Coordinate, 0U);
     EXPECT_EQ(sample->Operation,
-              Oot3d::Renderer::
+              Sm3dl::Renderer::
                   PicaTextureCoordinateOperation::NativeVFlip);
 
     static constexpr std::string_view kUnusedHelper =
@@ -1607,14 +1607,14 @@ TEST(Oot3dPicaShaderInstrumentation,
     EXPECT_EQ(unused.TextureSample(0U), nullptr);
 }
 
-TEST(Oot3dPicaShaderInstrumentation,
+TEST(Sm3dlPicaShaderInstrumentation,
      OverlaysAttenuateTheGlobalIlluminationCoverage) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
 void main() {
     vec3 normal = vec3(0.0, 0.0, 1.0);
-    // OOT3D_PICA_MATERIAL_TOON_POINT
+    // SM3DL_PICA_MATERIAL_TOON_POINT
     pica_color = vec4(1.0, 1.0, 1.0, 0.5);
 }
 )glsl";
@@ -1624,7 +1624,7 @@ void main() {
         92U,
         PicaShaderInstrumentationFeature::SceneDomainGuide,
         {320U, 240U, 0U, true, false, SourceAlphaBlend(), 0x0fU,
-         Oot3d::Renderer::PicaCompositionDomain::Scene},
+         Sm3dl::Renderer::PicaCompositionDomain::Scene},
         {false, false, true},
         nullptr,
         &hooks,
@@ -1652,16 +1652,16 @@ void main() {
     EXPECT_EQ(ambientOnly.Source.find("pica_diffuse_albedo_guide"), std::string::npos);
 }
 
-TEST(Oot3dPicaShaderInstrumentation,
+TEST(Sm3dlPicaShaderInstrumentation,
      PublishesTypedSceneOverlayOutputs) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
 layout(location=1) out vec4 pica_normal_guide;
 layout(location=4) out vec4 pica_ambient_guide;
 void main() {
     vec3 normal = vec3(0.0, 0.0, 1.0);
-    // OOT3D_PICA_MATERIAL_TOON_POINT
+    // SM3DL_PICA_MATERIAL_TOON_POINT
     pica_color = vec4(1.0, 1.0, 1.0, 0.5);
     pica_normal_guide = vec4(normal, 1.0);
     pica_ambient_guide = vec4(1.0);
@@ -1673,7 +1673,7 @@ void main() {
         90U,
         PicaShaderInstrumentationFeature::SceneDomainGuide,
         {320U, 240U, 0U, true, false, SourceAlphaBlend(), 0x0fU,
-         Oot3d::Renderer::PicaCompositionDomain::Scene},
+         Sm3dl::Renderer::PicaCompositionDomain::Scene},
         {true, true},
         nullptr,
         &hooks,
@@ -1695,7 +1695,7 @@ void main() {
         91U,
         PicaShaderInstrumentationFeature::SceneDomainGuide,
         {400U, 240U, 0U, true, false, SourceAlphaBlend(), 0x0fU,
-         Oot3d::Renderer::PicaCompositionDomain::Ui},
+         Sm3dl::Renderer::PicaCompositionDomain::Ui},
         {true, true},
         nullptr,
         &hooks,
@@ -1705,15 +1705,15 @@ void main() {
               PicaSceneDomainGuideEligibility::OutsideScene);
 }
 
-TEST(Oot3dPicaShaderInstrumentation,
+TEST(Sm3dlPicaShaderInstrumentation,
      SharesRigidMotionOutputWithTransparentDepthGuide) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
 layout(location=1) out vec4 pica_normal_guide;
 void main() {
     vec3 normal = vec3(0.0, 0.0, 1.0);
-    // OOT3D_PICA_MATERIAL_TOON_POINT
+    // SM3DL_PICA_MATERIAL_TOON_POINT
     pica_color = vec4(1.0, 1.0, 1.0, 0.5);
     pica_normal_guide = vec4(normal, 1.0);
 }
@@ -1725,7 +1725,7 @@ void main() {
         PicaShaderInstrumentationFeature::SceneDomainGuide |
             PicaShaderInstrumentationFeature::RigidMotionGuide,
         {320U, 240U, 0U, true, false, SourceAlphaBlend(), 0x0fU,
-         Oot3d::Renderer::PicaCompositionDomain::Scene},
+         Sm3dl::Renderer::PicaCompositionDomain::Scene},
         {false, true},
         nullptr,
         &hooks,
@@ -1743,13 +1743,13 @@ void main() {
                                  firstLocation + 1U),
               std::string::npos);
     const size_t motionWrite = result.Source.find(
-        "pica_rigid_motion_guide = oot3d_motion");
+        "pica_rigid_motion_guide = sm3dl_motion");
     const size_t depthWrite = result.Source.find(
         "pica_rigid_motion_guide.a = pica_color.a");
     ASSERT_NE(motionWrite, std::string::npos);
     ASSERT_NE(depthWrite, std::string::npos);
     EXPECT_LT(motionWrite, depthWrite);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
     shaderc::Compiler compiler;
     const auto compiled = compiler.CompileGlslToSpv(
         result.Source, shaderc_fragment_shader,
@@ -1760,8 +1760,8 @@ void main() {
 #endif
 }
 
-TEST(Oot3dPicaShaderInstrumentation, NativeOutlineCoverageFollowsBlendAndWindowDepth) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaShaderInstrumentation, NativeOutlineCoverageFollowsBlendAndWindowDepth) {
+    using namespace Fast::Sm3dl;
     for (bool explicitDepth : {false, true}) {
         const std::string source = std::string(
             "#version 450\nlayout(location=5) in vec4 pica_normquat;\n"
@@ -1774,7 +1774,7 @@ TEST(Oot3dPicaShaderInstrumentation, NativeOutlineCoverageFollowsBlendAndWindowD
             PicaShaderInstrumentationFeature::OutlineGeometryGuide |
             PicaShaderInstrumentationFeature::SceneDomainGuide;
         request.SceneDomainFeatures = {false, true};
-        request.Draw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Scene;
+        request.Draw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Scene;
         request.Draw.DepthTestEnabled = true;
         request.Draw.DepthWriteEnabled = true;
         request.Draw.ColorWriteMask = 15U;
@@ -1795,10 +1795,10 @@ TEST(Oot3dPicaShaderInstrumentation, NativeOutlineCoverageFollowsBlendAndWindowD
         const auto screen = BuildPicaFragmentInstrumentationVariant(request);
         EXPECT_FALSE(screen.Outputs.SceneDomainTransparentDepthOverlay);
         request.Draw.DepthTestEnabled = true;
-        request.Draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Always;
+        request.Draw.DepthCompare = Sm3dl::Renderer::PicaCompareFunction::Always;
         const auto canvas = BuildPicaFragmentInstrumentationVariant(request);
         EXPECT_FALSE(canvas.Outputs.SceneDomainTransparentDepthOverlay);
-#ifdef OOT3D_PIPELINE_CACHE_HAS_SHADERC
+#ifdef SM3DL_PIPELINE_CACHE_HAS_SHADERC
         shaderc::Compiler compiler;
         for (const auto* result : {&opaque, &transparent, &screen, &canvas}) {
             const auto compiled = compiler.CompileGlslToSpv(result->Source, shaderc_fragment_shader,
@@ -1810,9 +1810,9 @@ TEST(Oot3dPicaShaderInstrumentation, NativeOutlineCoverageFollowsBlendAndWindowD
     }
 }
 
-TEST(Oot3dPicaShaderPipelineCache,
+TEST(Sm3dlPicaShaderPipelineCache,
      UiDomainCannotRequestSceneExtensionInstrumentation) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaShaderPipelineCache cache;
     EffectsSettings effects;
     effects.Toon = ToonMode::PicaMaterial;
@@ -1821,7 +1821,7 @@ TEST(Oot3dPicaShaderPipelineCache,
     effects.Reflections = ReflectionMode::FidelityFxSssr;
     auto request = BaseRequest();
     request.Draw.CompositionDomain =
-        Oot3d::Renderer::PicaCompositionDomain::Ui;
+        Sm3dl::Renderer::PicaCompositionDomain::Ui;
     request.Draw.DirectionalShadowReceiver = true;
     request.TemporalMotionEnabled = true;
 
@@ -1837,9 +1837,9 @@ TEST(Oot3dPicaShaderPipelineCache,
               PicaReflectionMaterialEligibility::Disabled);
 }
 
-TEST(Oot3dPicaShaderInstrumentation,
+TEST(Sm3dlPicaShaderInstrumentation,
      ResolvesStablePrewarmProfileFeatures) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     EffectsSettings effects;
     effects.Toon = ToonMode::PicaMaterial;
     effects.ToonStyle.OutlineEnabled = true;
@@ -1872,9 +1872,9 @@ TEST(Oot3dPicaShaderInstrumentation,
         features, PicaShaderInstrumentationFeature::NormalGuide));
 }
 
-TEST(Oot3dPicaShaderInstrumentation,
+TEST(Sm3dlPicaShaderInstrumentation,
      MainEpilogueHookIgnoresLaterFunctionsAndNestedBlocks) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=0) out vec4 pica_color;
 void main() {
@@ -1905,8 +1905,8 @@ void helper() { }
     EXPECT_LT(assignment, composedHelper);
 }
 
-TEST(Oot3dPicaShaderPipelineCache, AtmosphereDoesNotInheritWorldRelightingFromSharedPrograms) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaShaderPipelineCache, AtmosphereDoesNotInheritWorldRelightingFromSharedPrograms) {
+    using namespace Fast::Sm3dl;
     using namespace Fast::Renderer3ds;
     auto request = BaseRequest();
     request.SurfaceLightingAvailable = true;
@@ -1943,9 +1943,9 @@ TEST(Oot3dPicaShaderPipelineCache, AtmosphereDoesNotInheritWorldRelightingFromSh
     EXPECT_FALSE(relights());
 }
 
-TEST(Oot3dPicaShaderInstrumentation,
+TEST(Sm3dlPicaShaderInstrumentation,
      DirectionalShadowLightingCannotModifyBakedLighting) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     static constexpr std::string_view kFragmentShader = R"glsl(#version 450
 layout(location=5) in vec4 pica_normquat;
 layout(location=0) out vec4 pica_color;
@@ -1969,8 +1969,8 @@ void main() { pica_color = vec4(1.0); }
 
 
 
-TEST(Oot3dPicaShaderInstrumentation, SurfaceShadowsExcludePointsAndPreserveSelectedLightSlots) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaShaderInstrumentation, SurfaceShadowsExcludePointsAndPreserveSelectedLightSlots) {
+    using namespace Fast::Sm3dl;
     auto view = IdentityDirectionalShadowMatrix();
     view[0] = view[5] = 0.0F;
     view[1] = 1.0F;
@@ -1995,7 +1995,7 @@ TEST(Oot3dPicaShaderInstrumentation, SurfaceShadowsExcludePointsAndPreserveSelec
     EXPECT_FALSE(BuildPicaSurfaceShadowReceiverBinding(view, lights, history).Bound());
 }
 
-TEST(Oot3dPicaShaderInstrumentation, AuthoredLightStaysWorldFixedWithCameraFoldedIntoBones) {
+TEST(Sm3dlPicaShaderInstrumentation, AuthoredLightStaysWorldFixedWithCameraFoldedIntoBones) {
     using namespace Fast::Renderer3ds;
     auto hooks = ShadowCasterHooks();
     hooks.Transform = {PicaVertexTransformOperation::ModelViewProjection3x4,
@@ -2021,7 +2021,7 @@ TEST(Oot3dPicaShaderInstrumentation, AuthoredLightStaysWorldFixedWithCameraFolde
     // The native post-transform stays identity while the camera is baked into
     // the model/bone palette. A +X world-facing surface must remain fully lit.
     for (float yaw : {0.0F, 1.57079632679F, 3.14159265359F}) {
-        auto camera = Fast::Oot3d::IdentityDirectionalShadowMatrix();
+        auto camera = Fast::Sm3dl::IdentityDirectionalShadowMatrix();
         const float c = std::cos(yaw), s = std::sin(yaw);
         camera[0] = camera[10] = c;
         camera[2] = -s;
@@ -2035,22 +2035,22 @@ TEST(Oot3dPicaShaderInstrumentation, AuthoredLightStaysWorldFixedWithCameraFolde
         EXPECT_NEAR(diffuse, 1.0F, 1.0e-6F);
         // Shadow matching must recover the same world-space key, not a
         // camera-relative direction that changes with the actor's view.
-        Fast::Oot3d::DirectionalShadowMatrix inverse{};
-        ASSERT_TRUE(Fast::Oot3d::InvertDirectionalShadowMatrix(camera, inverse));
-        const std::array<Fast::Oot3d::PicaSurfaceShadowLight, 1> sources{{
+        Fast::Sm3dl::DirectionalShadowMatrix inverse{};
+        ASSERT_TRUE(Fast::Sm3dl::InvertDirectionalShadowMatrix(camera, inverse));
+        const std::array<Fast::Sm3dl::PicaSurfaceShadowLight, 1> sources{{
             {{direction[0], direction[1], direction[2]}, 8, true, false}}};
-        Fast::Oot3d::PicaDirectionalShadowHistoryState history;
+        Fast::Sm3dl::PicaDirectionalShadowHistoryState history;
         history.ProducedFrameId = 1;
         history.Virtual = Fast::Renderer3ds::BuildVirtualShadowLayout({}, {1, 0, 0}, 2048, 65536);
         history.WorldLightDirectionTowardSource = {1, 0, 0};
-        EXPECT_TRUE(Fast::Oot3d::BuildPicaSurfaceShadowReceiverBinding(inverse, sources, history).Bound());
+        EXPECT_TRUE(Fast::Sm3dl::BuildPicaSurfaceShadowReceiverBinding(inverse, sources, history).Bound());
     }
     EXPECT_FALSE(BuildPicaSurfaceLightingUniforms(hooks, 0, bytes, {}, environment, nullptr));
     environment.Enabled = false;
     EXPECT_TRUE(BuildPicaSurfaceLightingUniforms(hooks, 0, bytes, {}, environment, nullptr));
 }
 
-TEST(Oot3dPicaShaderInstrumentation, AuthoredLightingPreservesNativeMaterialReflectance) {
+TEST(Sm3dlPicaShaderInstrumentation, AuthoredLightingPreservesNativeMaterialReflectance) {
     using namespace Fast::Renderer3ds;
     auto hooks = ShadowCasterHooks();
     hooks.Transform = {PicaVertexTransformOperation::ModelViewProjection3x4,
@@ -2076,7 +2076,7 @@ TEST(Oot3dPicaShaderInstrumentation, AuthoredLightingPreservesNativeMaterialRefl
     environment.Lights[0].DirectionTowardSource = {1, 0, 0};
     environment.Lights[0].Color = {1.0F, 0.8F, 0.6F};
     environment.Lights[0].Intensity = 1.0F;
-    const auto view = BuildPicaSurfaceLightingView(Fast::Oot3d::IdentityDirectionalShadowMatrix());
+    const auto view = BuildPicaSurfaceLightingView(Fast::Sm3dl::IdentityDirectionalShadowMatrix());
     ASSERT_TRUE(view);
     const auto evaluate = [&] {
         const auto light = BuildPicaSurfaceLightingUniforms(hooks, 512U, bytes, {}, environment, &*view);

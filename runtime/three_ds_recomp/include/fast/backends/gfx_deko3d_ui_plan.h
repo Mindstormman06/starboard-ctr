@@ -64,7 +64,7 @@ struct UiRect {
 
 // ---- vertices ---------------------------------------------------------------
 
-// The two UI programs (oot3d_legacy_ui_adapters.cpp): solid = shade colour,
+// The two UI programs (sm3dl_legacy_ui_adapters.cpp): solid = shade colour,
 // textured = TEXEL0 * shade. Their DrawTriangles layouts: position xyzw,
 // [uv], rgba.
 enum class UiVertexLayout : uint8_t { Unsupported, Solid, Textured };

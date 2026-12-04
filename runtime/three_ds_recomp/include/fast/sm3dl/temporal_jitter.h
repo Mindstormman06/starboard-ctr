@@ -3,7 +3,7 @@
 #include <array>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct TemporalJitterSample {
     std::array<float, 2> PixelOffset{};
@@ -22,4 +22,4 @@ struct TemporalJitterSample {
 [[nodiscard]] bool HasPerspectiveClipW(
     const std::array<float, 16>& matrix);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,4 +1,4 @@
-#include "triaevum_runtime_layout.h"
+#include "sm3dl_runtime_layout.h"
 
 #include <fstream>
 #include <stdexcept>
@@ -6,7 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 using Json = nlohmann::json;
@@ -97,7 +97,7 @@ std::string RequiredString(const Json &object, const char *field,
 std::filesystem::path ResolveActiveTitle(
     const std::filesystem::path &activeTitleState) {
   const Json active = ReadJsonObject(activeTitleState, "active-title state");
-  if (active.value("format", "") != "triaevum_active_title_v1") {
+  if (active.value("format", "") != "sm3dl_active_title_v1") {
     throw std::runtime_error("unsupported active-title state format");
   }
   const std::filesystem::path directory(
@@ -109,24 +109,24 @@ std::filesystem::path ResolveActiveTitle(
 
 } // namespace
 
-std::filesystem::path DefaultTriAevumDataRoot(
+std::filesystem::path DefaultSm3dlDataRoot(
     const std::filesystem::path &executablePath) {
   return ResolveExecutableRoot(executablePath) / "data";
 }
 
-std::filesystem::path DefaultTriAevumActiveTitleState(
+std::filesystem::path DefaultSm3dlActiveTitleState(
     const std::filesystem::path &executablePath) {
-  return DefaultTriAevumDataRoot(executablePath) / "active-title.json";
+  return DefaultSm3dlDataRoot(executablePath) / "active-title.json";
 }
 
-TriAevumRuntimeLayout ResolveTriAevumRuntimeLayout(
-    const TriAevumRuntimePathOverrides &overrides) {
-  TriAevumRuntimeLayout result;
+Sm3dlRuntimeLayout ResolveSm3dlRuntimeLayout(
+    const Sm3dlRuntimePathOverrides &overrides) {
+  Sm3dlRuntimeLayout result;
   const auto executableRoot = ResolveExecutableRoot(overrides.ExecutablePath);
   if (!overrides.DataRoot.empty()) {
     result.DataRoot = AbsoluteNormalized(overrides.DataRoot);
   } else {
-    result.DataRoot = DefaultTriAevumDataRoot(overrides.ExecutablePath);
+    result.DataRoot = DefaultSm3dlDataRoot(overrides.ExecutablePath);
   }
 
   const bool hasDirectPair = !overrides.ModulePath.empty() &&
@@ -150,7 +150,7 @@ TriAevumRuntimeLayout ResolveTriAevumRuntimeLayout(
   if (needsForgeState) {
     forgeState = ReadJsonObject(result.TitleDirectory / "forge-state.json",
                                 "Forge state");
-    if (forgeState.value("format", "") != "triaevum_forge_state_v1") {
+    if (forgeState.value("format", "") != "sm3dl_forge_state_v1") {
       throw std::runtime_error("unsupported Forge state format");
     }
     contentKey = forgeState.value("content_key", contentKey);
@@ -163,7 +163,7 @@ TriAevumRuntimeLayout ResolveTriAevumRuntimeLayout(
     if (module == forgeState.end() || !module->is_object() ||
         module->value("status", "") != "ready") {
       throw std::runtime_error(
-          "the active title has no verified private module; run TriAevum Forge");
+          "the active title has no verified private module; run Sm3dl Forge");
     }
     result.ModulePath = ResolvePrivateChild(
         result.TitleDirectory,
@@ -192,7 +192,7 @@ TriAevumRuntimeLayout ResolveTriAevumRuntimeLayout(
                             ? executableRoot / "resources"
                             : AbsoluteNormalized(overrides.ResourceRoot);
   result.ConfigurationPath = overrides.ConfigurationPath.empty()
-                                 ? result.DataRoot / "config" / "TriAevum.json"
+                                 ? result.DataRoot / "config" / "Sm3dl.json"
                                  : AbsoluteNormalized(overrides.ConfigurationPath);
   result.ControlConfigPath = overrides.ControlConfigPath.empty()
                                  ? result.DataRoot / "config" / "controls.json"
@@ -204,4 +204,4 @@ TriAevumRuntimeLayout ResolveTriAevumRuntimeLayout(
   return result;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

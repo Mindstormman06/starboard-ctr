@@ -1,7 +1,7 @@
 #pragma once
 
 // GCC profile-generate support for the whole-AOT shards
-// (OOT3D_WHOLE_AOT_PROFILE_MODE=generate with GCC, see native_runtime.cmake).
+// (SM3DL_WHOLE_AOT_PROFILE_MODE=generate with GCC, see native_runtime.cmake).
 //
 // libgcov writes the .gcda files at normal process exit. A Switch homebrew
 // closed from the HOME menu may never reach exit, so the frame loop also
@@ -9,9 +9,9 @@
 // (adding to what is there) and __gcov_reset() starts the next interval, so
 // repeated flushes and the final exit-time write never double count.
 //
-// Without OOT3D_WHOLE_AOT_GCOV_GENERATE every function is an empty inline.
+// Without SM3DL_WHOLE_AOT_GCOV_GENERATE every function is an empty inline.
 
-#if defined(OOT3D_WHOLE_AOT_GCOV_GENERATE)
+#if defined(SM3DL_WHOLE_AOT_GCOV_GENERATE)
 #include <cerrno>
 #include <cstdio>
 #include <string>
@@ -23,22 +23,22 @@ extern "C" void __gcov_reset(void);
 
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-#if defined(OOT3D_WHOLE_AOT_GCOV_GENERATE)
+#if defined(SM3DL_WHOLE_AOT_GCOV_GENERATE)
 
-#ifndef OOT3D_WHOLE_AOT_GCOV_DIR
-#define OOT3D_WHOLE_AOT_GCOV_DIR "sdmc:/switch/oot3dre/pgo"
+#ifndef SM3DL_WHOLE_AOT_GCOV_DIR
+#define SM3DL_WHOLE_AOT_GCOV_DIR "sdmc:/switch/sm3dl/pgo"
 #endif
 
 // Host frames between flushes (3 to 6 minutes of play); each flush stalls
 // the game while a few hundred files are rewritten on the SD card.
-inline constexpr uint64_t kOot3dWholeAotGcovFlushFrames = 60U * 60U * 3U;
+inline constexpr uint64_t kSm3dlWholeAotGcovFlushFrames = 60U * 60U * 3U;
 
-// Creates every directory of OOT3D_WHOLE_AOT_GCOV_DIR so libgcov can open
+// Creates every directory of SM3DL_WHOLE_AOT_GCOV_DIR so libgcov can open
 // its files directly.
-inline void Oot3dWholeAotGcovInitialize() {
-    const std::string directory = OOT3D_WHOLE_AOT_GCOV_DIR;
+inline void Sm3dlWholeAotGcovInitialize() {
+    const std::string directory = SM3DL_WHOLE_AOT_GCOV_DIR;
     for (size_t slash = directory.find('/', 1); ; slash = directory.find('/', slash + 1)) {
         const std::string prefix = directory.substr(0, slash);
         if (!prefix.empty() && prefix.back() != ':' &&  // "sdmc:" is the device
@@ -51,28 +51,28 @@ inline void Oot3dWholeAotGcovInitialize() {
     }
 }
 
-inline void Oot3dWholeAotGcovFlush() {
+inline void Sm3dlWholeAotGcovFlush() {
     __gcov_dump();
     __gcov_reset();
 }
 
-inline void Oot3dWholeAotGcovFrame(uint64_t hostFrame) {
-    if (hostFrame != 0U && hostFrame % kOot3dWholeAotGcovFlushFrames == 0U) {
-        Oot3dWholeAotGcovFlush();
+inline void Sm3dlWholeAotGcovFrame(uint64_t hostFrame) {
+    if (hostFrame != 0U && hostFrame % kSm3dlWholeAotGcovFlushFrames == 0U) {
+        Sm3dlWholeAotGcovFlush();
     }
 }
 
 #else
 
-inline void Oot3dWholeAotGcovInitialize() {
+inline void Sm3dlWholeAotGcovInitialize() {
 }
 
-inline void Oot3dWholeAotGcovFlush() {
+inline void Sm3dlWholeAotGcovFlush() {
 }
 
-inline void Oot3dWholeAotGcovFrame(uint64_t) {
+inline void Sm3dlWholeAotGcovFrame(uint64_t) {
 }
 
 #endif
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

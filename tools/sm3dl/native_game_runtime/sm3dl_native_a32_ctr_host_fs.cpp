@@ -1,7 +1,7 @@
 // CTR host services: the fs:USER session and RomFS files.
-#include "oot3d_native_a32_ctr_host_internal.h"
-#include "oot3d_native_a32_ctr_system_archives.h"
-#include "oot3d_native_a32_ctr_save_safety.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_system_archives.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
 
 #include <array>
 #include <vector>
@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <fstream>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -64,12 +64,12 @@ CtrSaveJournal* NativeA32CtrHostServices::SaveJournal() {
 }
 
 void NativeA32CtrHostServices::WriteFsRequestSummary() const {
-    std::fprintf(stderr, "TRIAEVUM_FS_REQUEST_SUMMARY unserved=%llu\n",
+    std::fprintf(stderr, "SM3DL_FS_REQUEST_SUMMARY unserved=%llu\n",
                  static_cast<unsigned long long>(mRuntimeProfile.FsUnservedRequests));
 }
 
 NativeA32HostResult NativeA32CtrHostServices::FailFsRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     uint32_t commandBuffer, const std::optional<std::string>& sessionType,
     NativeA32CtrSvcEvent event, uint32_t result, std::string_view reason,
     uint64_t offset, uint64_t length) {
@@ -97,7 +97,7 @@ NativeA32HostResult NativeA32CtrHostServices::FailFsRequest(
     // First 8, then powers of two: bounded output even if the title retries.
     if (count <= 8U || (count & (count - 1U)) == 0U) {
         std::ostringstream diagnostic;
-        diagnostic << "TRIAEVUM_FS_REQUEST_UNSERVED count=" << count
+        diagnostic << "SM3DL_FS_REQUEST_UNSERVED count=" << count
                    << " session=" << sessionType.value_or("invalid")
                    << " header=0x" << std::hex << header
                    << " handle=0x" << state.r[0] << " pc=0x" << event.Pc
@@ -157,7 +157,7 @@ NativeA32HostResult NativeA32CtrHostServices::FailFsRequest(
 
 // SendSyncRequest on a client session of a RomFS file or archive session.
 NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     static_cast<void>(context);
@@ -178,8 +178,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
     const bool romfs = *sessionType == "client_session:file:romfs" ||
                        *sessionType == kCtrSystemArchiveFileType || exefs;
     // Arquivo do save no backend de pasta (NRO do Switch e PC): a E/S passa
-    // pelo diário (oot3d_native_a32_ctr_save_safety.h). A primeira escrita
-    // copia o arquivo para <nome>.triaevum-tmp, que recebe as escritas e as
+    // pelo diário (sm3dl_native_a32_ctr_save_safety.h). A primeira escrita
+    // copia o arquivo para <nome>.sm3dl-tmp, que recebe as escritas e as
     // leituras. Confirma o Flush/Close do último handle que escreveu, ou o
     // ControlArchive; handle só de leitura não confirma; escrita que falha
     // impede a confirmação. Extdata fica direto.
@@ -281,7 +281,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
                 stream.seekp(static_cast<std::streamoff>(offset));
                 if (length) stream.write(reinterpret_cast<const char*>(bytes.data()), length);
                 // Each write reaches the file it targets before replying. For
-                // save files that is the journal copy (<name>.triaevum-tmp);
+                // save files that is the journal copy (<name>.sm3dl-tmp);
                 // Flush/Close/ControlArchive swap it in. Extdata is direct.
                 stream.flush();
                 success = static_cast<bool>(stream);
@@ -383,7 +383,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
 // outros títulos (ou ExeFS) respondem "não encontrado", como o Azahar sem
 // NAND.
 NativeA32HostResult NativeA32CtrHostServices::OpenCtrSystemArchiveRomFs(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     uint32_t commandBuffer, const std::optional<std::string>& sessionType,
     NativeA32CtrSvcEvent event, const std::array<uint32_t, 12>& words) {
     std::array<uint8_t, 16> archivePath{};
@@ -422,7 +422,7 @@ NativeA32HostResult NativeA32CtrHostServices::OpenCtrSystemArchiveRomFs(
         memory.Write32(commandBuffer + 12U, handle)) {
         if (archive->Substitute) {
             std::fprintf(stderr,
-                         "TRIAEVUM_SYSTEM_ARCHIVE title=%016llx: fonte CHN/KOR/TWN ausente; "
+                         "SM3DL_SYSTEM_ARCHIVE title=%016llx: fonte CHN/KOR/TWN ausente; "
                          "servindo a substituta JPN/EUR/USA (ideogramas da região faltam)\n",
                          static_cast<unsigned long long>(titleId));
         }
@@ -476,7 +476,7 @@ std::optional<std::vector<uint8_t>> ReadCtrExeFsSection(const std::filesystem::p
 }
 
 NativeA32HostResult NativeA32CtrHostServices::OpenSelfNcchFile(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory, uint32_t commandBuffer,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory, uint32_t commandBuffer,
     NativeA32CtrSvcEvent event, uint32_t pathType, uint32_t pathSize, uint32_t pathAddress) {
     // Resposta de FS:OpenFile; erro do Azahar devolve handle nulo.
     const auto reply = [&](uint32_t result, uint32_t handle,
@@ -543,7 +543,7 @@ NativeA32HostResult NativeA32CtrHostServices::OpenSelfNcchFile(
 
 // SendSyncRequest on a client session of fs:USER.
 NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     // Validate before opening, creating, deleting, or resizing host files.
@@ -926,7 +926,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 } else {
                     const auto filePath = archive->Root / *relativePath;
                     // Diário antes de olhar o disco: recupera troca
-                    // interrompida e enxerga o .triaevum-new que ainda não
+                    // interrompida e enxerga o .sm3dl-new que ainda não
                     // entrou (nunca recria o arquivo vazio por cima dele).
                     auto* journal = archive->Id == kFsSaveDataArchiveId ? SaveJournal() : nullptr;
                     if (journal != nullptr && !journal->Covers(filePath)) journal = nullptr;
@@ -1150,7 +1150,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
             uint32_t result = archive == mArchives.end()
                                   ? kFsInvalidArchiveHandle
                                   : kResultSuccess;
-            // ControlArchive no save (o OoT3D chama ao salvar): confirma as
+            // ControlArchive no save (o SM3DL chama ao salvar): confirma as
             // escritas pendentes do diário.
             if (archive != mArchives.end() && archive->Id == kFsSaveDataArchiveId) {
                 if (auto* journal = SaveJournal(); journal != nullptr && !journal->CommitAll())
@@ -1344,7 +1344,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 if (const auto legacy = CtrLegacySaveFormatInfo(mConfig.SaveDataDirectory)) {
                     info = *legacy;
                     std::fprintf(stderr,
-                                 "TRIAEVUM_FS_SAVE_ADOPTED %s sem .format: formato sintetizado "
+                                 "SM3DL_FS_SAVE_ADOPTED %s sem .format: formato sintetizado "
                                  "(%u bytes, %u pastas, %u arquivos)\n",
                                  mConfig.SaveDataDirectory.string().c_str(), info[0], info[1], info[2]);
                 } else {
@@ -1377,4 +1377,4 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                          knownCommand ? "malformed-fs-request" : "unsupported-fs-command");
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

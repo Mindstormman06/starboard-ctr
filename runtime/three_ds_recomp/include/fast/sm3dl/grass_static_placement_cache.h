@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/grass_async_placement_builder.h"
+#include "fast/sm3dl/grass_async_placement_builder.h"
 #include <span>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Camera-independent scene distribution. Visibility and per-frame draw budgets
 // do not invalidate it; inactive rooms remain in the byte-bounded worker cache.
@@ -48,4 +48,4 @@ class GrassStaticPlacementCache final {
 
 [[nodiscard]] double MeasureGrassSurfaceCandidates(const GrassAsyncPlacementRequest& request);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,4 +1,4 @@
-// Teste diferencial de Mtx3x4MultiplyFast (oot3d_native_mtx3x4_kernel.h)
+// Teste diferencial de Mtx3x4MultiplyFast (sm3dl_native_mtx3x4_kernel.h)
 // contra Mtx3x4MultiplySoftware (VfpBinary32*, a semântica autoritativa):
 // as 12 saídas e as flags acumuladas precisam ser iguais bit a bit, nos 16
 // modos de arredondamento x FZ x DN, com matrizes de jogo, esparsas (zeros
@@ -6,14 +6,14 @@
 // minúsculos (subnormais e produtos que estouram para baixo), enormes
 // (estouro), infinitos e NaNs.
 //
-// No x86 exercita os caminhos de float do host (oot3d_native_a32_vfp_fast.h);
+// No x86 exercita os caminhos de float do host (sm3dl_native_a32_vfp_fast.h);
 // em AArch64 (nativo ou qemu-aarch64, ver run_vfp_aarch64_tests_qemu.sh) o
 // caminho nativo com o FPCR do guest.
 //
-// Matrizes por modo: OOT3D_MTX3X4_TRIALS (padrão 400000; o runtime mínimo do
+// Matrizes por modo: SM3DL_MTX3X4_TRIALS (padrão 400000; o runtime mínimo do
 // qemu não passa argumentos).
 
-#include "oot3d_native_mtx3x4_kernel.h"
+#include "sm3dl_native_mtx3x4_kernel.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -23,7 +23,7 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 struct Rng {
     std::mt19937_64 engine;
@@ -102,14 +102,14 @@ void Report(const char* why, std::uint32_t fpscr, const std::uint32_t* left,
     std::printf(" flags=%02X\n", fb);
 }
 
-// VMUL/VMLA isolados (Oot3dVfpZeroAwareMultiply/MultiplyAccumulate) no modo
+// VMUL/VMLA isolados (Sm3dlVfpZeroAwareMultiply/MultiplyAccumulate) no modo
 // em que o código gerado roda: FPCR com o modo guest, flags no FPSR mais as
 // das voltas ao software. Acumuladores escolhidos para cancelar o produto e
 // zeros forçados em parte dos casos.
 std::uint64_t gOpChecks = 0;
 
 void OperationTests(Rng& rng, std::uint64_t perMode) {
-    namespace a32 = oot3d::recomp::a32;
+    namespace a32 = sm3dl::recomp::a32;
     for (std::uint32_t mode = 0U; mode < 16U; ++mode) {
         const std::uint32_t control = ((mode & 3U) << 22U) | (((mode >> 2U) & 1U) << 24U) |
                                       (((mode >> 3U) & 1U) << 25U);
@@ -128,20 +128,20 @@ void OperationTests(Rng& rng, std::uint64_t perMode) {
             std::uint32_t mulValue = 0U, macValue = 0U;
             std::uint32_t mulFlags = control, macFlags = control;
             std::uint32_t mulHardware = 0U, macHardware = 0U;
-#if OOT3D_GUEST_FP_AARCH64
-            const std::uint64_t host = Oot3dReadFpcr();
-            Oot3dWriteFpcr(Oot3dGuestFpcr(host, control));
-            Oot3dWriteFpsr(0U);
-            Oot3dVfpZeroAwareMultiply(mulValue, left, right, mulFlags);
-            mulHardware = static_cast<std::uint32_t>(Oot3dReadFpsr());
-            Oot3dWriteFpsr(0U);
-            Oot3dVfpZeroAwareMultiplyAccumulate(macValue, accumulator, left, right, macFlags);
-            macHardware = static_cast<std::uint32_t>(Oot3dReadFpsr());
-            Oot3dWriteFpcr(host);
-            Oot3dWriteFpsr(0U);
+#if SM3DL_GUEST_FP_AARCH64
+            const std::uint64_t host = Sm3dladFpcr();
+            Sm3dlWriteFpcr(Sm3dlGuestFpcr(host, control));
+            Sm3dlWriteFpsr(0U);
+            Sm3dlVfpZeroAwareMultiply(mulValue, left, right, mulFlags);
+            mulHardware = static_cast<std::uint32_t>(Sm3dladFpsr());
+            Sm3dlWriteFpsr(0U);
+            Sm3dlVfpZeroAwareMultiplyAccumulate(macValue, accumulator, left, right, macFlags);
+            macHardware = static_cast<std::uint32_t>(Sm3dladFpsr());
+            Sm3dlWriteFpcr(host);
+            Sm3dlWriteFpsr(0U);
 #else
-            Oot3dVfpZeroAwareMultiply(mulValue, left, right, mulFlags);
-            Oot3dVfpZeroAwareMultiplyAccumulate(macValue, accumulator, left, right, macFlags);
+            Sm3dlVfpZeroAwareMultiply(mulValue, left, right, mulFlags);
+            Sm3dlVfpZeroAwareMultiplyAccumulate(macValue, accumulator, left, right, macFlags);
 #endif
             const auto mac = a32::VfpBinary32MultiplyAccumulate(accumulator, left, right, control);
             gOpChecks += 2U;
@@ -165,12 +165,12 @@ void OperationTests(Rng& rng, std::uint64_t perMode) {
 
 } // namespace
 
-#ifndef OOT3D_MTX3X4_TRIALS
-#define OOT3D_MTX3X4_TRIALS 400000
+#ifndef SM3DL_MTX3X4_TRIALS
+#define SM3DL_MTX3X4_TRIALS 400000
 #endif
 
 int main() {
-    const std::uint64_t perMode = OOT3D_MTX3X4_TRIALS;
+    const std::uint64_t perMode = SM3DL_MTX3X4_TRIALS;
     Rng rng(0x3A7C174ULL);
     for (std::uint32_t mode = 0U; mode < 16U; ++mode) {
         const std::uint32_t control = ((mode & 3U) << 22U) | (((mode >> 2U) & 1U) << 24U) |

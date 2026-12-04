@@ -1,10 +1,10 @@
 #pragma once
-#include "fast/oot3d/pica_surface_coordinates.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/effect_graph_pass_barriers.h"
-#include "fast/oot3d/scene_view_runtime.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/scene_view_runtime.h"
 
 #include <vulkan/vulkan.h>
 
@@ -12,7 +12,7 @@
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 struct NriEffectGraphTransientImageBinding;
@@ -77,6 +77,6 @@ class ReflectionMaterialResolvePass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

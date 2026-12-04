@@ -4,7 +4,7 @@
 #include <span>
 #include <string>
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 
 struct UiOverlayVertex {
     float X = 0.0F;
@@ -40,4 +40,4 @@ class UiRenderBackend {
                                  std::string* error = nullptr) = 0;
 };
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

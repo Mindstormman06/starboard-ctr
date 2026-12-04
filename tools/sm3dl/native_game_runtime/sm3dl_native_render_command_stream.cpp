@@ -1,13 +1,13 @@
-#include "oot3d_native_render_command_stream.h"
-#include "oot3d_switch_threads.h"
-#include "oot3d_hang_watchdog.h"
+#include "sm3dl_native_render_command_stream.h"
+#include "sm3dl_switch_threads.h"
+#include "sm3dl_hang_watchdog.h"
 #include "fast/backends/gl_frame_profiler.h"
 
 #include <chrono>
 #include <stdexcept>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 thread_local bool tInCommand = false;
@@ -292,7 +292,7 @@ void NativeRenderCommandStream::WorkerLoop() {
     // Switch: 0x2D, below the game (0x2C) and audio (0x2B) threads: Horizon
     // does not time-slice equal priorities, so a busy render worker sharing a
     // core with the audio thread starved it and the sound crackled. Core 2
-    // (layout fixed) or cores 1|2 (float): oot3d_switch_thread_layout.h.
+    // (layout fixed) or cores 1|2 (float): sm3dl_switch_thread_layout.h.
     PlaceSwitchThread(SwitchThreadRole::Render);
     std::unique_lock lock(mMutex);
     for (;;) {
@@ -353,4 +353,4 @@ void NativeRenderCommandStream::WorkerLoop() {
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

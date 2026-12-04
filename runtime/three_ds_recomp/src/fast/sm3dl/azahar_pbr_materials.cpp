@@ -9,7 +9,7 @@
 #include <fstream>
 #include <stdexcept>
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 namespace {
 
 std::string Lower(std::string value) {
@@ -129,7 +129,7 @@ void Finish(const std::filesystem::path& root, Candidate& candidate) {
         if (!stream) throw std::runtime_error("unable to open material JSON");
         document = nlohmann::json::parse(stream);
         Fields(document, {"schema", "version", "shading", "baseColor", "normal", "orm", "emissive", "height", "textureSlot", "specularLevel", "specularWeight", "screenSpaceReflectionWeight", "seamSoftening"});
-        if (document.at("schema") != "triaevum.pbr-material" || !document.at("version").is_number_integer() ||
+        if (document.at("schema") != "sm3dl.pbr-material" || !document.at("version").is_number_integer() ||
             document.at("version") != 1 || document.value("shading", "metallic_roughness") != "metallic_roughness")
             throw std::runtime_error("unsupported material schema, version or shading model");
     }
@@ -289,4 +289,4 @@ std::unordered_map<uint64_t, IndexedAzaharPbrMaterial> IndexAzaharPbrMaterials(
     return result;
 }
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

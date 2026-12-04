@@ -1,6 +1,6 @@
 #pragma once
 
-#if defined(_WIN32) && defined(ENABLE_OOT3D_VULKAN)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_VULKAN)
 
 #include <vulkan/vulkan.h>
 
@@ -9,9 +9,9 @@
 #include <memory>
 #include <string>
 
-#include "fast/oot3d/upscaler_contract.h"
+#include "fast/sm3dl/upscaler_contract.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct D3d12NgxProviderStatus {
     bool AdapterMatched = false;
@@ -107,6 +107,6 @@ class D3d12NgxProvider final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

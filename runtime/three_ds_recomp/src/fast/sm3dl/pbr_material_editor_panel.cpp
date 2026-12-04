@@ -1,6 +1,6 @@
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/pbr_material_editor.h"
-#include "fast/oot3d/texture_catalog_viewer.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/pbr_material_editor.h"
+#include "fast/sm3dl/texture_catalog_viewer.h"
 
 #include <algorithm>
 #include <cctype>
@@ -9,9 +9,9 @@
 #include <imgui.h>
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
-using namespace ::Oot3d::Renderer;
+using namespace ::Sm3dl::Renderer;
 constexpr std::array<const char *, 8> kImageNames{"Normal",    "Packed ORM", "Emissive",
                                                   "Height",    "Base color", "Occlusion",
                                                   "Roughness", "Metallic"};
@@ -513,4 +513,4 @@ void DrawPbrMaterialEditor(PbrMaterialEditorState &state) {
     DrawBrowser(state);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

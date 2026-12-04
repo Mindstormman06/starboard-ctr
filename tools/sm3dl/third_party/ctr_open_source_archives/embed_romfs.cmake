@@ -1,14 +1,14 @@
 # Gera um .cpp com os RomFS substitutos como arrays (cmake -P).
 #   -DOUTPUT=<arquivo .cpp> -DDATA_DIR=<pasta data/> -DNAMES=a;b;c
 # Cada data/<nome>.romfs vira kCtrOpenSourceArchive_<nome>[] e
-# kCtrOpenSourceArchive_<nome>_size, no namespace Oot3dNativeGame.
+# kCtrOpenSourceArchive_<nome>_size, no namespace Sm3dlNativeGame.
 if(NOT OUTPUT OR NOT DATA_DIR OR NOT NAMES)
     message(FATAL_ERROR "embed_romfs.cmake: OUTPUT, DATA_DIR e NAMES são obrigatórios")
 endif()
 string(REPLACE "," ";" _names "${NAMES}")
-set(_text "// Gerado por embed_romfs.cmake a partir de tools/oot3d/third_party/ctr_open_source_archives/data.\n")
+set(_text "// Gerado por embed_romfs.cmake a partir de tools/sm3dl/third_party/ctr_open_source_archives/data.\n")
 string(APPEND _text "// Dados: GPL-2.0-or-later / OFL-1.1; ver o README.md daquela pasta. Não editar.\n")
-string(APPEND _text "#include <cstddef>\n\nnamespace Oot3dNativeGame {\n")
+string(APPEND _text "#include <cstddef>\n\nnamespace Sm3dlNativeGame {\n")
 foreach(_name IN LISTS _names)
     set(_input "${DATA_DIR}/${_name}.romfs")
     file(SIZE "${_input}" _size)
@@ -21,6 +21,6 @@ foreach(_name IN LISTS _names)
     string(APPEND _text "alignas(16) const unsigned char kCtrOpenSourceArchive_${_name}[] = {\n${_bytes}\n};\n")
     string(APPEND _text "const std::size_t kCtrOpenSourceArchive_${_name}_size = ${_size};\n\n")
 endforeach()
-string(APPEND _text "} // namespace Oot3dNativeGame\n")
+string(APPEND _text "} // namespace Sm3dlNativeGame\n")
 file(WRITE "${OUTPUT}.tmp" "${_text}")
 file(RENAME "${OUTPUT}.tmp" "${OUTPUT}")

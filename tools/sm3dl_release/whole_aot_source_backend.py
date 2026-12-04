@@ -26,9 +26,9 @@ except ImportError:
 
 
 REPO_ROOT = distribution_root()
-ROOT = distribution_path("tools/triaevum_release")
-A32_ROOT = distribution_path("tools/oot3d/native_a32_runtime")
-CACHE_FORMAT = "triaevum_whole_aot_ir_cache_v1"
+ROOT = distribution_path("tools/sm3dl_release")
+A32_ROOT = distribution_path("tools/sm3dl/native_a32_runtime")
+CACHE_FORMAT = "sm3dl_whole_aot_ir_cache_v1"
 
 
 class WholeAotSourceError(ValueError):
@@ -77,7 +77,7 @@ def _translator_identity_files() -> tuple[tuple[str, Path], ...]:
         / "upstream/analysis/codebin_callable_boundary_residue_audit_166.csv",
         Path(__file__).resolve(),
     }
-    candidates.update((A32_ROOT / "upstream/src/oot3d_pack").glob("*.py"))
+    candidates.update((A32_ROOT / "upstream/src/sm3dl_pack").glob("*.py"))
     return tuple(
         (
             path.resolve().relative_to(REPO_ROOT.resolve()).as_posix(),

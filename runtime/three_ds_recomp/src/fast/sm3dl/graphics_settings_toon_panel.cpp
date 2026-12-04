@@ -1,9 +1,9 @@
-#include "fast/oot3d/graphics_settings_window.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/settings_panel_widgets.h"
-#include "fast/oot3d/pica_toon_telemetry.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/settings_panel_widgets.h"
+#include "fast/sm3dl/pica_toon_telemetry.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 using SettingsUi::EnumCombo;
 
 bool GraphicsSettingsPanel::DrawToonSettings(GraphicsSettings& settings, const GraphicsCapabilities&) {
@@ -105,4 +105,4 @@ bool GraphicsSettingsPanel::DrawToonSettings(GraphicsSettings& settings, const G
 
     return changed;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

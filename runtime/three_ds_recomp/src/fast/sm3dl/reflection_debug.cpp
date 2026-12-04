@@ -1,6 +1,6 @@
-#include "fast/oot3d/reflection_debug.h"
+#include "fast/sm3dl/reflection_debug.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 std::array<float, 3> ResolveReflectionDebugColor(
     uint32_t mode, const std::array<float, 4>& material,
@@ -23,7 +23,7 @@ std::array<float, 3> ResolveReflectionDebugColor(
 
 std::string ReflectionDebugShaderLibrary() {
     return R"glsl(
-vec3 oot3d_reflection_debug_color(
+vec3 sm3dl_reflection_debug_color(
     uint mode, vec4 material, vec4 reflection) {
     if (mode == 1u)
         return vec3(material.r, material.b, 0.0);
@@ -38,4 +38,4 @@ vec3 oot3d_reflection_debug_color(
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

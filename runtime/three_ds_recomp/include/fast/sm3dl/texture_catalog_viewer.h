@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/texture_catalog_selection.h"
+#include "fast/sm3dl/texture_catalog_selection.h"
 
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct TextureCatalogTag {
     uint64_t ContentHash = 0U;
@@ -32,4 +32,4 @@ struct TextureCatalogViewerResult {
 void DrawTexturePixelPreview(std::span<const uint8_t> rgba8, uint32_t width, uint32_t height,
                              float maximumWidth = 260.0F, float maximumHeight = 190.0F);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

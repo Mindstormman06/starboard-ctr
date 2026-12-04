@@ -3,7 +3,7 @@
 // libnx creates every pthread on the process's default core (core 0) at
 // priority 0x3B with a 128 KiB stack. Here every new pthread gets a 4 MiB
 // stack (Mesa's GLSL compiler) and starts as a service thread of the active
-// layout (oot3d_switch_thread_layout.h): by default priority 0x3B on cores
+// layout (sm3dl_switch_thread_layout.h): by default priority 0x3B on cores
 // 1|2, below everything that draws or plays sound, never on the game's core
 // 0. The threads that matter (render worker, PICA plan worker, host audio)
 // ask for their role when they start; SDL's audio thread is recognized by
@@ -27,8 +27,8 @@
 #include <sstream>
 #include <string>
 
-#include "oot3d_switch_threads.h"
-#include "oot3d_hang_watchdog.h"
+#include "sm3dl_switch_threads.h"
+#include "sm3dl_hang_watchdog.h"
 
 extern "C" int __real_pthread_create(pthread_t* thread, const pthread_attr_t* attr,
                                      void* (*start)(void*), void* arg);
@@ -36,7 +36,7 @@ extern "C" Result __real_threadCreate(Thread* t, ThreadFunc entry, void* arg, vo
                                       size_t stack_sz, int prio, int cpuid);
 extern "C" void* __aarch64_read_tp();
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr size_t kMinimumStackSize = 4U * 1024U * 1024U;
@@ -146,7 +146,7 @@ void RegisterCurrentThread(SwitchThreadRole role) {
             svcSetThreadCoreMask(self, planPlacement.IdealCore, planPlacement.CoreMask);
         }
     }
-    // Slot do watchdog de travamento (oot3d_hang_watchdog.h) para os papéis
+    // Slot do watchdog de travamento (sm3dl_hang_watchdog.h) para os papéis
     // que ele acompanha.
     switch (role) {
     case SwitchThreadRole::Game: HangWatch::Bind(HangWatch::Thread::Game, self); break;
@@ -330,9 +330,9 @@ std::string SwitchThreadPerfSummary() {
     return text.str();
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame
 
-using Oot3dNativeGame::ApplicationCoreMask;
+using Sm3dlNativeGame::ApplicationCoreMask;
 
 extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr,
                                      void* (*start)(void*), void* arg) {
@@ -342,9 +342,9 @@ extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* at
     if (attr != nullptr) {
         pthread_attr_getstacksize(attr, &stackSize);
     }
-    pthread_attr_setstacksize(&placed, stackSize > Oot3dNativeGame::kMinimumStackSize
+    pthread_attr_setstacksize(&placed, stackSize > Sm3dlNativeGame::kMinimumStackSize
                                            ? stackSize
-                                           : Oot3dNativeGame::kMinimumStackSize);
+                                           : Sm3dlNativeGame::kMinimumStackSize);
 
     // Legacy layout: alternate cores 1/2 by creation order (core 0 belongs to
     // the game thread). The other layouts ignore it.
@@ -352,16 +352,16 @@ extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* at
     int core = -1;
     if (cores != 0U) {
         for (int attempt = 0; attempt < 3; ++attempt) {
-            const int candidate = 1 + (Oot3dNativeGame::gNextCore.fetch_add(1) & 1);
+            const int candidate = 1 + (Sm3dlNativeGame::gNextCore.fetch_add(1) & 1);
             if ((cores & (1U << candidate)) != 0U) {
                 core = candidate;
                 break;
             }
         }
     }
-    auto* trampoline = new Oot3dNativeGame::Trampoline{start, arg, core};
+    auto* trampoline = new Sm3dlNativeGame::Trampoline{start, arg, core};
     const int result =
-        __real_pthread_create(thread, &placed, Oot3dNativeGame::RunPlaced, trampoline);
+        __real_pthread_create(thread, &placed, Sm3dlNativeGame::RunPlaced, trampoline);
     pthread_attr_destroy(&placed);
     if (result != 0) {
         delete trampoline;
@@ -371,8 +371,8 @@ extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* at
 
 extern "C" Result __wrap_threadCreate(Thread* t, ThreadFunc entry, void* arg, void* stack_mem,
                                       size_t stack_sz, int prio, int cpuid) {
-    auto* wrapped = new Oot3dNativeGame::ThreadEntry{entry, arg};
-    const Result result = __real_threadCreate(t, Oot3dNativeGame::RunThreadEntry, wrapped,
+    auto* wrapped = new Sm3dlNativeGame::ThreadEntry{entry, arg};
+    const Result result = __real_threadCreate(t, Sm3dlNativeGame::RunThreadEntry, wrapped,
                                               stack_mem, stack_sz, prio, cpuid);
     if (R_FAILED(result)) {
         delete wrapped;
@@ -392,7 +392,7 @@ extern "C" int __real_SDL_SetThreadPriority(int priority);
 extern "C" int __wrap_SDL_SetThreadPriority(int priority) {
     constexpr int kSdlThreadPriorityTimeCritical = 3;
     if (priority == kSdlThreadPriorityTimeCritical) {
-        Oot3dNativeGame::PlaceSwitchThread(Oot3dNativeGame::SwitchThreadRole::SdlAudio);
+        Sm3dlNativeGame::PlaceSwitchThread(Sm3dlNativeGame::SwitchThreadRole::SdlAudio);
         return 0;
     }
     return __real_SDL_SetThreadPriority(priority);
@@ -400,7 +400,7 @@ extern "C" int __wrap_SDL_SetThreadPriority(int priority) {
 
 // Called once from main: the game thread runs alone on core 0.
 void PlaceSwitchMainThread() {
-    Oot3dNativeGame::MirrorTlsPointer();
-    Oot3dNativeGame::PlaceSwitchThread(Oot3dNativeGame::SwitchThreadRole::Game);
+    Sm3dlNativeGame::MirrorTlsPointer();
+    Sm3dlNativeGame::PlaceSwitchThread(Sm3dlNativeGame::SwitchThreadRole::Game);
 }
 #endif

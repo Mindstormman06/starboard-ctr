@@ -12,9 +12,9 @@
 #include <windows.h>
 #endif
 
-namespace Oot3dNativeGame::CpuPhaseProbe {
+namespace Sm3dlNativeGame::CpuPhaseProbe {
 
-#if defined(TRIAEVUM_ENABLE_CPU_PHASE_PROBE) && defined(_WIN32)
+#if defined(SM3DL_ENABLE_CPU_PHASE_PROBE) && defined(_WIN32)
 inline constexpr bool BuildEnabled = true;
 #else
 inline constexpr bool BuildEnabled = false;
@@ -102,7 +102,7 @@ private:
 
 inline thread_local Ledger Thread;
 
-#if defined(TRIAEVUM_ENABLE_CPU_PHASE_PROBE) && defined(_WIN32)
+#if defined(SM3DL_ENABLE_CPU_PHASE_PROBE) && defined(_WIN32)
 class Scope {
 public:
     explicit Scope(Phase phase) : Previous(Thread.Current), Armed(Thread.Active) {
@@ -125,4 +125,4 @@ public:
     void Stop() {}
 };
 #endif
-} // namespace Oot3dNativeGame::CpuPhaseProbe
+} // namespace Sm3dlNativeGame::CpuPhaseProbe

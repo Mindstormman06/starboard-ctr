@@ -4,7 +4,7 @@
 
 #include "a32_runtime.h"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 // True for the scalar binary64 forms backed by the local integer-only
 // executor.  D16-D31 remain outside the guest register layout.
@@ -18,4 +18,4 @@ ExecutionResult ExecuteVfpBinary64(
     std::uint32_t pc,
     GuestState& state);
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

@@ -45,7 +45,7 @@ def build_environment() -> dict[str, str]:
 def load_sysroot(root: Path) -> WindowsSysroot:
     root = root.resolve(strict=True)
     manifest = load_json_object(root / "sysroot.json")
-    if manifest.get("format") != "triaevum_windows_sysroot_v1":
+    if manifest.get("format") != "sm3dl_windows_sysroot_v1":
         raise ValueError("Unsupported Forge Windows sysroot manifest")
     version = manifest.get("sdk_version")
     if not isinstance(version, str) or not version or any(

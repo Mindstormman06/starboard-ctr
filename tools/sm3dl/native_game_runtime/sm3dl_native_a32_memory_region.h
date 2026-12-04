@@ -1,17 +1,17 @@
 #pragma once
 
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_native_whole_aot_runtime.h"
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_native_whole_aot_runtime.h"
 
 #if defined(_MSC_VER)
-#define OOT3D_REGION_INLINE __forceinline
+#define SM3DL_REGION_INLINE __forceinline
 #elif defined(__GNUC__)
-#define OOT3D_REGION_INLINE inline __attribute__((always_inline))
+#define SM3DL_REGION_INLINE inline __attribute__((always_inline))
 #else
-#define OOT3D_REGION_INLINE inline
+#define SM3DL_REGION_INLINE inline
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeA32RegionCounters {
     uint64_t ReadHits = 0, WriteHits = 0, Resolutions = 0, CheckedAccesses = 0;
@@ -42,7 +42,7 @@ class NativeA32UnobservedMemory final {
     }
 
     template <typename T>
-    OOT3D_REGION_INLINE bool ReadFast(uint32_t address, T* value, uint32_t* fault = nullptr) noexcept {
+    SM3DL_REGION_INLINE bool ReadFast(uint32_t address, T* value, uint32_t* fault = nullptr) noexcept {
         static_assert(std::is_unsigned_v<T> && std::is_integral_v<T>);
         if (!value) return false;
         if (mEnabled) {
@@ -57,7 +57,7 @@ class NativeA32UnobservedMemory final {
     }
 
     template <typename T>
-    OOT3D_REGION_INLINE bool WriteFast(uint32_t address, T value, uint32_t* fault = nullptr) noexcept {
+    SM3DL_REGION_INLINE bool WriteFast(uint32_t address, T value, uint32_t* fault = nullptr) noexcept {
         static_assert(std::is_unsigned_v<T> && std::is_integral_v<T>);
         if (mEnabled) {
             if (auto* bytes = Resolve(address, sizeof(T), true)) {
@@ -76,12 +76,12 @@ class NativeA32UnobservedMemory final {
     // LDM/STM spans inside a region: publish the locally accumulated store
     // count first so generations keep their per-store order, then use the
     // ordinary span path (or let the caller fall back word by word).
-    OOT3D_REGION_INLINE bool ReadWordsFast(uint32_t address, uint32_t* values,
+    SM3DL_REGION_INLINE bool ReadWordsFast(uint32_t address, uint32_t* values,
                                            uint32_t count) noexcept {
         return mMemory.ReadWordsFast(address, values, count);
     }
 
-    OOT3D_REGION_INLINE bool WriteWordsFast(uint32_t address, const uint32_t* values,
+    SM3DL_REGION_INLINE bool WriteWordsFast(uint32_t address, const uint32_t* values,
                                             uint32_t count) noexcept {
         Commit();
         return mMemory.WriteWordsFast(address, values, count);
@@ -91,8 +91,8 @@ class NativeA32UnobservedMemory final {
     // well as the stores; retain instruction order in the scalar fallback.
     bool CopyPairs(uint32_t& source, uint32_t& destination, uint32_t& count,
                    uint32_t& carried, uint32_t& scratch,
-                   Oot3dAotLazyFlags& flags, Oot3dWholeAotContext& context,
-                   uint32_t pc, Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzcv) noexcept {
+                   Sm3dlAotLazyFlags& flags, Sm3dlWholeAotContext& context,
+                   uint32_t pc, Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzcv) noexcept {
         if (!Eligible(mMemory) || Observed(context, pc, pc)) {
             if (mCounters) ++mCounters->Observed;
             return false;
@@ -145,7 +145,7 @@ class NativeA32UnobservedMemory final {
         return true;
     }
 
-    static bool Observed(const Oot3dWholeAotContext& context,
+    static bool Observed(const Sm3dlWholeAotContext& context,
                          uint32_t first, uint32_t last) noexcept {
         if (!context.BlockEntry) return false;
         if (!context.BlockEntryPcCount) return true;
@@ -165,7 +165,7 @@ class NativeA32UnobservedMemory final {
         }
     };
 
-    OOT3D_REGION_INLINE uint8_t* Resolve(uint32_t address, size_t size, bool write) noexcept {
+    SM3DL_REGION_INLINE uint8_t* Resolve(uint32_t address, size_t size, bool write) noexcept {
         auto& view = write ? mWriteView : mReadView;
         if (view.Contains(address, size, write)) {
             if (mCounters) {
@@ -189,6 +189,6 @@ class NativeA32UnobservedMemory final {
     uint64_t mWrites = 0;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame
 
-#undef OOT3D_REGION_INLINE
+#undef SM3DL_REGION_INLINE

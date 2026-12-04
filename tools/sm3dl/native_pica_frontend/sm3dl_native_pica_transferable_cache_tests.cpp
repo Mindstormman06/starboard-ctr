@@ -1,11 +1,11 @@
-#include "oot3d_native_pica_transferable_cache.h"
+#include "sm3dl_native_pica_transferable_cache.h"
 
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 namespace {
 void Require(bool value) { if (!value) throw std::runtime_error("test failed"); }
 void U32(std::string& bytes, uint32_t value) {

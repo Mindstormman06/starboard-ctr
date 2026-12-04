@@ -1,11 +1,11 @@
-// M5 (Stage B) tests of the OOT3D side of the screen-space diffuse GI
-// (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5 Stage B"): the settings mapped onto
+// M5 (Stage B) tests of the SM3DL side of the screen-space diffuse GI
+// (docs/SM3DL_SCREEN_SPACE_GI.md, "M5 Stage B"): the settings mapped onto
 // the pass, the declared VRAM budget of the default work scale, the adapter's
 // decoding of the renderer's guides (FP32 twin of the adapter kernel), the
 // guide camera and the previous-view transform. Lines starting with DGI_M5B
 // are quoted in the document.
-#include "fast/oot3d/diffuse_gi_adapter.h"
-#include "fast/oot3d/screen_space_gi_provider.h"
+#include "fast/sm3dl/diffuse_gi_adapter.h"
+#include "fast/sm3dl/screen_space_gi_provider.h"
 #include "fast/renderer/diffuse_gi_pass_shader.h"
 #include "fast/renderer3ds/pica_geometry_guide.h"
 
@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-using namespace Fast::Oot3d;
+using namespace Fast::Sm3dl;
 namespace DGI = Fast::Renderer::DiffuseGi;
 
 namespace {
@@ -185,7 +185,7 @@ TEST(ScreenSpaceGi, DefaultFitsTheDeclaredVramBudget) {
 }
 
 // Open point 25: synthetic guide texels decoded against the declared
-// conventions (FP32 twin of oot3d_diffuse_gi_inputs.comp).
+// conventions (FP32 twin of sm3dl_diffuse_gi_inputs.comp).
 TEST(ScreenSpaceGi, AdapterDecodesTheDeclaredGuides) {
     DGI::DepthCamera camera;
     camera.Near = 10.0;

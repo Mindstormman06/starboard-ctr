@@ -1,5 +1,5 @@
-#ifndef TRIAEVUM_TAM_METADATA_H
-#define TRIAEVUM_TAM_METADATA_H
+#ifndef SM3DL_TAM_METADATA_H
+#define SM3DL_TAM_METADATA_H
 
 #include <array>
 #include <cstdint>
@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 enum class TamMetadataErrorCode {
   None,
@@ -65,6 +65,6 @@ ParseTamMetadataV1(std::span<const std::uint8_t> jsonBytes);
 
 [[nodiscard]] bool TamTargetMatchesCurrentProcess(std::string_view target);
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

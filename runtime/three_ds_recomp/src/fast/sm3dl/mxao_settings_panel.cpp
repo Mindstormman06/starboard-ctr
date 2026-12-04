@@ -1,17 +1,17 @@
 // The MXAO controls of the F1 Lighting tab and MXAO's credits. The labels,
 // option names, ranges and descriptions are the iMMERSE module's
-// (TriaevumMxaoUi, from the original); without the module MXAO cannot be
+// (Sm3dlMxaoUi, from the original); without the module MXAO cannot be
 // selected and nothing is drawn.
-#include "fast/oot3d/graphics_settings_window.h"
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/immerse_module_loader.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/immerse_module_loader.h"
 #endif
-#include "fast/oot3d/settings_panel_widgets.h"
+#include "fast/sm3dl/settings_panel_widgets.h"
 #include <type_traits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 bool GraphicsSettingsPanel::DrawMxaoSettings(EffectsSettings& effects) {
-#ifndef ENABLE_OOT3D_VULKAN
+#ifndef ENABLE_SM3DL_VULKAN
     // MXAO is a Vulkan pass; OpenGL-only ports such as Switch never offer it.
     (void)effects;
     return false;
@@ -21,7 +21,7 @@ bool GraphicsSettingsPanel::DrawMxaoSettings(EffectsSettings& effects) {
         return false;
     const auto& ui = *module->MxaoUi;
     bool changed = false;
-    const auto combo = [&](const TriaevumImmerseChoice& choice, auto& field) {
+    const auto combo = [&](const Sm3dlImmerseChoice& choice, auto& field) {
         int index = static_cast<int>(field);
         const int count = static_cast<int>(choice.Count);
         // Every entry visible: a scrolled list hides the first ones.
@@ -80,7 +80,7 @@ bool GraphicsSettingsPanel::DrawMxaoSettings(EffectsSettings& effects) {
 }
 
 void GraphicsSettingsPanel::DrawMxaoCredits() {
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
     const auto* module = ImmerseModule();
     if (module == nullptr || module->MxaoUi == nullptr)
         return;
@@ -89,4 +89,4 @@ void GraphicsSettingsPanel::DrawMxaoCredits() {
         ImGui::TextWrapped("%s", line);
 #endif
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,13 +1,13 @@
-#include "fast/oot3d/linear_scene_color_pass.h"
+#include "fast/sm3dl/linear_scene_color_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/linear_scene_color.h"
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/linear_scene_color.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 
@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kFrameSlots = 2U;
@@ -30,7 +30,7 @@ struct LinearSceneColorPush {
 static_assert(sizeof(LinearSceneColorPush) == 16U);
 
 std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders) {
-    return shaders.Resolve(BuildLinearSceneColorComputeShader(), Renderer::SpirvStage::Compute, "oot3d_linear_scene_color.comp");
+    return shaders.Resolve(BuildLinearSceneColorComputeShader(), Renderer::SpirvStage::Compute, "sm3dl_linear_scene_color.comp");
 }
 
 } // namespace
@@ -38,7 +38,7 @@ std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders) {
 struct LinearSceneColorPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -70,7 +70,7 @@ bool LinearSceneColorPass::Initialize(
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physical;
     mImpl->Reason = "NRI linear scene color support was not compiled";
     return false;
@@ -173,7 +173,7 @@ bool LinearSceneColorPass::Configure(
         mImpl->OutputStates == output.StateTracker) {
         return true;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     if (mImpl->Width != 0U &&
@@ -236,7 +236,7 @@ bool LinearSceneColorPass::Execute(
         mImpl->Reason = "linear scene color inputs are unavailable";
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)commandBuffer;
     (void)frameSlot;
     (void)sourceFormat;
@@ -325,7 +325,7 @@ bool LinearSceneColorPass::Execute(
 }
 
 void LinearSceneColorPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr && mImpl->Pool != nullptr)
         mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
     mImpl->Pool = nullptr;
@@ -342,7 +342,7 @@ void LinearSceneColorPass::InvalidateScreenResources() {
 
 void LinearSceneColorPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->Sampler != nullptr)
             mImpl->Core->DestroyDescriptor(mImpl->Sampler);
@@ -375,7 +375,7 @@ bool LinearSceneColorPass::OutputOwnedByNri() const {
            mImpl->Interop->OwnsTexture(mImpl->Output.Image);
 }
 bool LinearSceneColorPass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Ready && mImpl->Pipeline != nullptr &&
            mImpl->Pool != nullptr && mImpl->Sampler != nullptr;
 #else
@@ -396,6 +396,6 @@ const std::string& LinearSceneColorPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

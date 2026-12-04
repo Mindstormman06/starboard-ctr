@@ -1,15 +1,15 @@
-#include "oot3d_native_half_step.h"
+#include "sm3dl_native_half_step.h"
 
 #include <cstdlib>
 #include <iostream>
 
 namespace {
 
-using Oot3dNativeGame::NativeHalfStepPresents;
+using Sm3dlNativeGame::NativeHalfStepPresents;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_half_step_tests: " << message << '\n';
+        std::cerr << "sm3dl_native_half_step_tests: " << message << '\n';
         std::exit(1);
     }
 }
@@ -57,6 +57,6 @@ int main() {
     // Turned off: at once.
     presents.SetEnabled(false);
     Require(!presents.Active() && !presents.PauseAfterSeconds().has_value(), "turning the mode off did not stop it");
-    std::cout << "oot3d_native_half_step_tests: ok\n";
+    std::cout << "sm3dl_native_half_step_tests: ok\n";
     return 0;
 }

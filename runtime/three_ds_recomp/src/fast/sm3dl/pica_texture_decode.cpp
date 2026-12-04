@@ -1,4 +1,4 @@
-#include "oot3d/renderer/pica_texture_decode.h"
+#include "sm3dl/renderer/pica_texture_decode.h"
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <optional>
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 namespace {
 
 uint8_t Expand4To8(uint8_t value) {
@@ -496,7 +496,7 @@ std::optional<std::vector<uint8_t>> DecodeFast(uint8_t nativeFormat, uint32_t wi
     return output;
 }
 
-// config/texture_decode_fast (desktop TRIAEVUM_TEXTURE_DECODE_FAST): on
+// config/texture_decode_fast (desktop SM3DL_TEXTURE_DECODE_FAST): on
 // unless it starts with 0 (the reference path for every texture then).
 bool FastDecodeEnabled() {
     static const bool enabled = [] {
@@ -508,7 +508,7 @@ bool FastDecodeEnabled() {
         }
         return true;
 #else
-        const char* value = std::getenv("TRIAEVUM_TEXTURE_DECODE_FAST");
+        const char* value = std::getenv("SM3DL_TEXTURE_DECODE_FAST");
         return value == nullptr || value[0] != '0';
 #endif
     }();
@@ -670,4 +670,4 @@ bool DecodePicaTextureRgba8Reference(
     return DecodeChecked(nativeFormat, width, height, nativeBytes, rgba8, error, false);
 }
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

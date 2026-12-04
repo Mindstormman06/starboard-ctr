@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI: radiometric contract and independent reference
-// integrator (milestone M1 of docs/TRIAEVUM_SCREEN_SPACE_GI.md).
+// integrator (milestone M1 of docs/SM3DL_SCREEN_SPACE_GI.md).
 //
 // Title-neutral and Vulkan-free. Everything here follows the written
 // specification "Specifica per una GI diffusa in screen space" v1.2,

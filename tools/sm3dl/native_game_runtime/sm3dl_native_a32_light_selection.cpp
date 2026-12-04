@@ -1,10 +1,10 @@
-#include "oot3d_native_a32_light_selection.h"
+#include "sm3dl_native_a32_light_selection.h"
 
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 using Fast::Renderer3ds::PicaScenePointLight;
@@ -127,4 +127,4 @@ void NativeSceneLightSelector::Select(std::span<const PicaScenePointLight> candi
     mStats.Exposure = mExposure;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

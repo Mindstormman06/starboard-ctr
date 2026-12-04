@@ -1,10 +1,10 @@
-#include "fast/oot3d/hiz_depth_pyramid.h"
+#include "fast/sm3dl/hiz_depth_pyramid.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 float LinearizeDepth(float sample, float nearPlane, float farPlane,
                      DepthConvention convention) {
@@ -77,7 +77,7 @@ layout(push_constant) uniform HiZPush {
     uint source_is_raw;
 } pc;
 
-float oot3d_linearize_depth(float sample_value) {
+float sm3dl_linearize_depth(float sample_value) {
     float d = clamp(sample_value, 0.0, 1.0);
     float range = pc.far_plane - pc.near_plane;
     if (pc.depth_convention == 0u) {
@@ -93,10 +93,10 @@ float oot3d_linearize_depth(float sample_value) {
         : pc.far_plane - d * range;
 }
 
-float oot3d_source_depth(ivec2 coordinate) {
+float sm3dl_source_depth(ivec2 coordinate) {
     ivec2 bounded = clamp(coordinate, ivec2(0), ivec2(pc.source_extent) - 1);
     float value = texelFetch(sampler2D(source_depth,hiz_sampler), bounded, 0).r;
-    return pc.source_is_raw != 0u ? oot3d_linearize_depth(value) : value;
+    return pc.source_is_raw != 0u ? sm3dl_linearize_depth(value) : value;
 }
 
 void main() {
@@ -104,7 +104,7 @@ void main() {
     if (any(greaterThanEqual(destination, ivec2(pc.destination_extent)))) return;
     if (pc.source_is_raw != 0u) {
         imageStore(destination_hiz, destination,
-                   vec4(oot3d_source_depth(destination)));
+                   vec4(sm3dl_source_depth(destination)));
         return;
     }
     ivec2 source_begin = ivec2(
@@ -117,10 +117,10 @@ void main() {
     for (int y = source_begin.y; y < source_end.y; ++y)
         for (int x = source_begin.x; x < source_end.x; ++x)
             closest = min(
-                closest, oot3d_source_depth(ivec2(x, y)));
+                closest, sm3dl_source_depth(ivec2(x, y)));
     imageStore(destination_hiz, destination, vec4(closest));
 }
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,7 +1,7 @@
-#include "oot3d_native_a32_timing_probe.h"
+#include "sm3dl_native_a32_timing_probe.h"
 
 #include "a32_runtime.h"
-#include "oot3d_native_frame_rate.h"
+#include "sm3dl_native_frame_rate.h"
 
 #include <array>
 #include <bit>
@@ -11,13 +11,13 @@
 
 namespace {
 
-class TimingProbeMemoryBus final : public oot3d::recomp::a32::MemoryBus {
+class TimingProbeMemoryBus final : public sm3dl::recomp::a32::MemoryBus {
   public:
     bool Read32(uint32_t address, uint32_t* value) override {
         if (value == nullptr) {
             return false;
         }
-        if (address == Oot3dNativeGame::kOot3dTimeStatePointerAddress) {
+        if (address == Sm3dlNativeGame::kSm3dlTimeStatePointerAddress) {
             *value = TimeState;
             return true;
         }
@@ -32,7 +32,7 @@ class TimingProbeMemoryBus final : public oot3d::recomp::a32::MemoryBus {
     }
 
     bool Write32(uint32_t address, uint32_t value) override {
-        if (address == Oot3dNativeGame::kOot3dTimeStatePointerAddress) {
+        if (address == Sm3dlNativeGame::kSm3dlTimeStatePointerAddress) {
             TimeState = value;
             return true;
         }
@@ -65,7 +65,7 @@ void ExpectNear(float actual, float expected, const char* role) {
 } // namespace
 
 void RunNativeA32TimingProbeTests() {
-    Oot3dNativeGame::NativeA32PlayerTimingProbe probe;
+    Sm3dlNativeGame::NativeA32PlayerTimingProbe probe;
     TimingProbeMemoryBus memory;
     if (probe.Capture(memory).has_value()) {
         throw std::runtime_error("timing probe captured without Player_Update");
@@ -75,7 +75,7 @@ void RunNativeA32TimingProbeTests() {
     constexpr uint32_t playState = 0x3500U;
     constexpr uint32_t timeState = 0x3000U;
     constexpr uint32_t skelAnime = player + 0x254U;
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = player;
     state.r[1] = playState;
     probe.ObserveUpdateEntry(state);
@@ -126,9 +126,9 @@ void RunNativeA32TimingProbeTests() {
     memory.Bytes[player + 0xBEU] = 0x00U;
     memory.Bytes[player + 0xBFU] = 0xC0U;
     memory.Bytes[skelAnime + 0x71U] = 4U;
-    memory.Bytes[timeState + Oot3dNativeGame::kOot3dTimeStateUpdateRateOffset] =
+    memory.Bytes[timeState + Sm3dlNativeGame::kSm3dlTimeStateUpdateRateOffset] =
         2U;
-    memory.Write32(Oot3dNativeGame::kOot3dTimeStatePointerAddress, timeState);
+    memory.Write32(Sm3dlNativeGame::kSm3dlTimeStatePointerAddress, timeState);
 
     const auto snapshot = probe.Capture(memory);
     if (!snapshot.has_value() || snapshot->PlayerAddress != player ||

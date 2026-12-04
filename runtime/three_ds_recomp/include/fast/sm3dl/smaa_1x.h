@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class Smaa1xStage {
     EdgeDetection,
@@ -13,4 +13,4 @@ enum class Smaa1xStage {
 [[nodiscard]] std::string BuildSmaa1xComputeShader(
     Smaa1xStage stage);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,7 +1,7 @@
 // config/skip_bottom_screen: which draws, fills and transfers of a sample
-// only produce the 3DS's lower screen (oot3d_native_bottom_screen_skip.h).
+// only produce the 3DS's lower screen (sm3dl_native_bottom_screen_skip.h).
 
-#include "oot3d_native_bottom_screen_skip.h"
+#include "sm3dl_native_bottom_screen_skip.h"
 
 #include <cstdio>
 #include <string>
@@ -19,7 +19,7 @@ int gFailures = 0;
     }                                                                         \
   } while (false)
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 constexpr uint32_t kTopColor = 0x18000000U;
 constexpr uint32_t kTopDepth = 0x18100000U;
@@ -320,6 +320,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", gFailures);
     return 1;
   }
-  std::printf("oot3d_native_bottom_screen_skip_tests: ok\n");
+  std::printf("sm3dl_native_bottom_screen_skip_tests: ok\n");
   return 0;
 }

@@ -1,4 +1,4 @@
-#include "fast/oot3d/gl_widescreen_menu_policy.h"
+#include "fast/sm3dl/gl_widescreen_menu_policy.h"
 #include "fast/renderer3ds/pica_draw_coverage.h"
 
 #include <gtest/gtest.h>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr float kFactor169 = (16.0F / 9.0F) / (5.0F / 3.0F); // 1.0667
@@ -409,7 +409,7 @@ TEST(GlWidescreenMenuPolicy, RelocatedFadeFillsTheTarget) {
 }
 
 // Quad com transformação tipada (projeção c0-c3, view c4-c6, model c20-c22),
-// como o fixture de cobertura de oot3d_graphics_foundation_tests.
+// como o fixture de cobertura de sm3dl_graphics_foundation_tests.
 struct QuadDraw {
     std::vector<float> Positions;
     std::array<uint16_t, 4> Indices{0, 1, 2, 3};
@@ -654,4 +654,4 @@ TEST(GlWidescreenMenuPolicy, ParsesTheSwitch) {
 }
 
 } // namespace
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

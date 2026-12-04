@@ -2,56 +2,56 @@
 
 // Private to the gfx_vulkan_pica*.cpp units: their includes and the helpers they share. The anonymous
 // namespace keeps the helpers local to each unit, as when they lived in one file.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include <bit>
-#include "fast/oot3d/pica_guide_diagnostics.h"
-#include "fast/oot3d/outline_diagnostics.h"
-#include "fast/oot3d/outline_occlusion_pass.h"
+#include "fast/sm3dl/pica_guide_diagnostics.h"
+#include "fast/sm3dl/outline_diagnostics.h"
+#include "fast/sm3dl/outline_occlusion_pass.h"
 
 #include "fast/backends/gfx_vulkan.h"
-#include "oot3d/renderer/ui_presentation_layout.h"
-#include "fast/oot3d/pica_shadow2d.h"
-#include "fast/oot3d/pica_display_composition.h"
-#include "fast/oot3d/display_effect_plan.h"
-#include "fast/oot3d/display_effect_resources.h"
-#include "fast/oot3d/effect_graph_physical_plan.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/scene_view_runtime.h"
-#include "fast/oot3d/texture_catalog_runtime.h"
-#include "fast/oot3d/grass_interaction_bridge.h"
-#include "fast/oot3d/grass_primitive_topology.h"
-#include "fast/oot3d/grass_render_telemetry.h"
-#include "fast/oot3d/grass_surface_eligibility.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/visual_clock.h"
-#include "fast/oot3d/render_resolution_policy.h"
-#include "fast/oot3d/pica_toon_shader.h"
-#include "fast/oot3d/pica_toon_telemetry.h"
-#include "fast/oot3d/pica_scanout_effects.h"
-#include "fast/oot3d/pica_ambient_occlusion_guide.h"
-#include "fast/oot3d/pica_scene_domain_guide.h"
-#include "fast/oot3d/pica_grass_texture_coordinates.h"
-#include "fast/oot3d/pica_guide_sampling_barriers.h"
-#include "fast/oot3d/pica_reactive_mask.h"
-#include "fast/oot3d/pica_nri_shader_contract.h"
-#include "fast/oot3d/pica_uber_effect_program.h"
-#include "fast/oot3d/pica_nri_vertex_input.h"
-#include "fast/oot3d/pica_nri_pipeline_state.h"
+#include "sm3dl/renderer/ui_presentation_layout.h"
+#include "fast/sm3dl/pica_shadow2d.h"
+#include "fast/sm3dl/pica_display_composition.h"
+#include "fast/sm3dl/display_effect_plan.h"
+#include "fast/sm3dl/display_effect_resources.h"
+#include "fast/sm3dl/effect_graph_physical_plan.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/scene_view_runtime.h"
+#include "fast/sm3dl/texture_catalog_runtime.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
+#include "fast/sm3dl/grass_primitive_topology.h"
+#include "fast/sm3dl/grass_render_telemetry.h"
+#include "fast/sm3dl/grass_surface_eligibility.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/visual_clock.h"
+#include "fast/sm3dl/render_resolution_policy.h"
+#include "fast/sm3dl/pica_toon_shader.h"
+#include "fast/sm3dl/pica_toon_telemetry.h"
+#include "fast/sm3dl/pica_scanout_effects.h"
+#include "fast/sm3dl/pica_ambient_occlusion_guide.h"
+#include "fast/sm3dl/pica_scene_domain_guide.h"
+#include "fast/sm3dl/pica_grass_texture_coordinates.h"
+#include "fast/sm3dl/pica_guide_sampling_barriers.h"
+#include "fast/sm3dl/pica_reactive_mask.h"
+#include "fast/sm3dl/pica_nri_shader_contract.h"
+#include "fast/sm3dl/pica_uber_effect_program.h"
+#include "fast/sm3dl/pica_nri_vertex_input.h"
+#include "fast/sm3dl/pica_nri_pipeline_state.h"
 #include "fast/renderer3ds/pica_pipeline_identity.h"
 #include "fast/renderer3ds/pica_surface_lighting.h"
 #include "fast/renderer3ds/pica_tev_program.h"
-#include "fast/oot3d/pica_uniform_layout.h"
-#include "fast/oot3d/pica_nri_draw_ownership.h"
-#include "fast/oot3d/pica_directional_shadow_lighting.h"
-#include "fast/oot3d/pica_scene_semantics.h"
-#include "fast/oot3d/pica_alpha_coverage_policy.h"
-#include "fast/oot3d/linear_scene_color.h"
-#include "fast/oot3d/upscaler_guides.h"
-#include "fast/oot3d/pica_reflection_material.h"
-#include "fast/oot3d/reflection_provider.h"
-#include "fast/oot3d/pica_texture_decode.h"
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
+#include "fast/sm3dl/pica_nri_draw_ownership.h"
+#include "fast/sm3dl/pica_directional_shadow_lighting.h"
+#include "fast/sm3dl/pica_scene_semantics.h"
+#include "fast/sm3dl/pica_alpha_coverage_policy.h"
+#include "fast/sm3dl/linear_scene_color.h"
+#include "fast/sm3dl/upscaler_guides.h"
+#include "fast/sm3dl/pica_reflection_material.h"
+#include "fast/sm3dl/reflection_provider.h"
+#include "fast/sm3dl/pica_texture_decode.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 #include <spdlog/spdlog.h>
 #include "fast/backends/gfx_native_pica_layout.h"
 #include "fast/renderer3ds/pica_ui_canvas.h"
@@ -113,22 +113,22 @@ uint64_t HashNativeBytes(std::span<const uint8_t> bytes) {
     return hash;
 }
 
-using Oot3d::ToNativeVkCompare;
+using Sm3dl::ToNativeVkCompare;
 
-using Oot3d::ToNativeVkStencil;
+using Sm3dl::ToNativeVkStencil;
 
-using Oot3d::ToNativeVkLogic;
+using Sm3dl::ToNativeVkLogic;
 
-using Oot3d::ToNativeVkTopology;
+using Sm3dl::ToNativeVkTopology;
 
-Oot3d::PicaSceneTopology ToPicaSceneTopology(
+Sm3dl::PicaSceneTopology ToPicaSceneTopology(
     GfxNativePicaTopology topology) {
     switch (topology) {
         case GfxNativePicaTopology::TriangleList:
         case GfxNativePicaTopology::GeometryShader:
-            return Oot3d::PicaSceneTopology::TriangleList;
+            return Sm3dl::PicaSceneTopology::TriangleList;
         case GfxNativePicaTopology::TriangleStrip:
-            return Oot3d::PicaSceneTopology::TriangleStrip;
+            return Sm3dl::PicaSceneTopology::TriangleStrip;
         case GfxNativePicaTopology::TriangleFan:
             throw std::runtime_error(
                 "native PICA triangle fan requires index expansion");
@@ -136,15 +136,15 @@ Oot3d::PicaSceneTopology ToPicaSceneTopology(
     throw std::runtime_error("invalid native PICA topology");
 }
 
-Oot3d::PicaSceneCullMode ToPicaSceneCullMode(const GfxNativePicaDrawView& draw) noexcept {
-    return draw.CullMode == GfxNativeCullMode::KeepAll ? Oot3d::PicaSceneCullMode::None
-        : draw.FramebufferFlipped                      ? Oot3d::PicaSceneCullMode::Front
-                                                       : Oot3d::PicaSceneCullMode::Back;
+Sm3dl::PicaSceneCullMode ToPicaSceneCullMode(const GfxNativePicaDrawView& draw) noexcept {
+    return draw.CullMode == GfxNativeCullMode::KeepAll ? Sm3dl::PicaSceneCullMode::None
+        : draw.FramebufferFlipped                      ? Sm3dl::PicaSceneCullMode::Front
+                                                       : Sm3dl::PicaSceneCullMode::Back;
 }
 
-Oot3d::PicaSceneFrontFace ToPicaSceneFrontFace(const GfxNativePicaDrawView& draw) noexcept {
-    return draw.CullMode == GfxNativeCullMode::KeepCounterClockwise ? Oot3d::PicaSceneFrontFace::Clockwise
-                                                                     : Oot3d::PicaSceneFrontFace::CounterClockwise;
+Sm3dl::PicaSceneFrontFace ToPicaSceneFrontFace(const GfxNativePicaDrawView& draw) noexcept {
+    return draw.CullMode == GfxNativeCullMode::KeepCounterClockwise ? Sm3dl::PicaSceneFrontFace::Clockwise
+                                                                     : Sm3dl::PicaSceneFrontFace::CounterClockwise;
 }
 
 // Opaque-geometry admission from the draw's own state, shared by shadow
@@ -175,7 +175,7 @@ bool AdmitsShadowCasterGeometry(const GfxNativePicaDrawView& draw) noexcept {
            draw.FragmentShaderHooks.ValidFor(draw.FragmentShaderSource) &&
            draw.FragmentShaderHooks.Supports(Renderer3ds::PicaShaderHook::AfterNativeTev) &&
            draw.FragmentShaderHooks.Supports(Renderer3ds::PicaShaderHook::BeforeDepth) &&
-           draw.FragmentUniformBytes.size() == Oot3d::kPicaPackedFragmentUniformSize &&
+           draw.FragmentUniformBytes.size() == Sm3dl::kPicaPackedFragmentUniformSize &&
            std::all_of(draw.Textures.begin(), draw.Textures.end(), [](const auto& texture) {
                return texture.Slot < 3U && texture.CopyReferences.empty() &&
                       (texture.NativeType == 0U || (texture.Slot == 0U && texture.NativeType == 3U));
@@ -189,18 +189,18 @@ bool AdmitsShadowCasterGeometry(const GfxNativePicaDrawView& draw) noexcept {
 uint64_t HashAlphaCasterMaterial(const GfxNativePicaDrawView& draw,
                                  const std::array<uint64_t, 3>& replacementHashes) {
     const auto bytes = draw.FragmentUniformBytes;
-    uint64_t hash = HashNativeBytes(bytes.first(Oot3d::kPicaPackedFragmentDepthScaleOffset));
+    uint64_t hash = HashNativeBytes(bytes.first(Sm3dl::kPicaPackedFragmentDepthScaleOffset));
     const auto mix = [&hash](uint64_t value) {
         hash ^= value + 0x9e3779b97f4a7c15ULL + (hash << 6U) + (hash >> 2U);
     };
-    mix(HashNativeBytes(bytes.subspan(Oot3d::kPicaPackedFragmentTextureLodBiasOffset, 16U)));
-    mix(HashNativeBytes(bytes.subspan(Oot3d::kPicaPackedFragmentTevProgramOffset,
-                                      Oot3d::kPicaPackedFragmentProcTexOffset -
-                                          Oot3d::kPicaPackedFragmentTevProgramOffset)));
+    mix(HashNativeBytes(bytes.subspan(Sm3dl::kPicaPackedFragmentTextureLodBiasOffset, 16U)));
+    mix(HashNativeBytes(bytes.subspan(Sm3dl::kPicaPackedFragmentTevProgramOffset,
+                                      Sm3dl::kPicaPackedFragmentProcTexOffset -
+                                          Sm3dl::kPicaPackedFragmentTevProgramOffset)));
     uint32_t textureConfig = 0;
-    std::memcpy(&textureConfig, bytes.data() + Oot3d::kPicaPackedFragmentControlOffset + 8U, sizeof(textureConfig));
+    std::memcpy(&textureConfig, bytes.data() + Sm3dl::kPicaPackedFragmentControlOffset + 8U, sizeof(textureConfig));
     if ((textureConfig & (1U << 10U)) != 0U)
-        mix(HashNativeBytes(bytes.subspan(Oot3d::kPicaPackedFragmentProcTexOffset)));
+        mix(HashNativeBytes(bytes.subspan(Sm3dl::kPicaPackedFragmentProcTexOffset)));
     for (const auto& texture : draw.Textures) {
         mix(texture.Slot);
         mix(texture.NativeContentHash);
@@ -264,23 +264,23 @@ GfxNativeTextureWrap DecodeNativePicaWrap(uint8_t wrap) {
     }
 }
 
-std::optional<Oot3d::GrassTextureWrap>
+std::optional<Sm3dl::GrassTextureWrap>
 DecodeNativePicaGrassWrap(uint8_t wrap) {
     switch (wrap) {
         case 0:
-            return Oot3d::GrassTextureWrap::Clamp;
+            return Sm3dl::GrassTextureWrap::Clamp;
         case 2:
         case 6:
         case 7:
-            return Oot3d::GrassTextureWrap::Repeat;
+            return Sm3dl::GrassTextureWrap::Repeat;
         case 3:
-            return Oot3d::GrassTextureWrap::Mirror;
+            return Sm3dl::GrassTextureWrap::Mirror;
         default:
             return std::nullopt;
     }
 }
 
-using Oot3d::UsesTranslucentBlend;
+using Sm3dl::UsesTranslucentBlend;
 
 VkFilter ToNativePicaVkFilter(GfxNativeTextureFilter filter) {
     switch (filter) {
@@ -314,9 +314,9 @@ VkSamplerAddressMode ToNativePicaVkAddressMode(
     return VK_SAMPLER_ADDRESS_MODE_REPEAT;
 }
 
-using Oot3d::ToNativeVkBlendOperation;
+using Sm3dl::ToNativeVkBlendOperation;
 
-using Oot3d::ToNativeVkBlendFactor;
+using Sm3dl::ToNativeVkBlendFactor;
 
 VkImageAspectFlags NativeDepthAspect(VkFormat format) {
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -404,7 +404,7 @@ bool BuildNativePicaMemoryFillSmoke(
     uint32_t depthAddress, uint64_t colorEnd, uint64_t depthEnd,
     GfxNativePicaMemoryFillView& fill) {
     static const bool smokeEnabled = [] {
-        const char* smoke = std::getenv("OOT3D_GRAPHICS_TEST_PICA_MEMORY_FILL");
+        const char* smoke = std::getenv("SM3DL_GRAPHICS_TEST_PICA_MEMORY_FILL");
         return smoke != nullptr && std::string_view(smoke) == "1";
     }();
     if (!smokeEnabled)

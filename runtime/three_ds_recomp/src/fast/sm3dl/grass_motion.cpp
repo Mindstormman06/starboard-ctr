@@ -1,8 +1,8 @@
-#include "fast/oot3d/grass_motion.h"
+#include "fast/sm3dl/grass_motion.h"
 
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 bool GrassMotionHistoryMatches(uint64_t previousFrame,uint64_t currentFrame,
                                size_t previousCount,size_t currentCount) {
@@ -18,4 +18,4 @@ std::array<float,2> ComputeGrassMotionUv(
             previous[1]/previous[3]*0.5F-current[1]/current[3]*0.5F};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,18 +1,18 @@
 #pragma once
 
-#include "fast/oot3d/reflection_material_profile.h"
-#include "oot3d/renderer/pica_render_backend.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
+#include "fast/sm3dl/reflection_material_profile.h"
+#include "sm3dl/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaReflectionMaterialDrawInfo {
-    ::Oot3d::Renderer::PicaCompositionDomain CompositionDomain =
-        ::Oot3d::Renderer::PicaCompositionDomain::Unknown;
+    ::Sm3dl::Renderer::PicaCompositionDomain CompositionDomain =
+        ::Sm3dl::Renderer::PicaCompositionDomain::Unknown;
     uint8_t FragmentOperationMode = 0;
     bool DepthTestEnabled = false;
     bool DepthWriteEnabled = false;
@@ -57,7 +57,7 @@ ClassifyPicaReflectionMaterialDraw(
 // from the canonical shader and therefore is not an eligibility condition.
 [[nodiscard]] PicaReflectionMaterialEligibility
 ClassifyPicaReflectionMaterialDraw(
-    const ::Oot3d::Renderer::PicaShaderHookLayout& hooks,
+    const ::Sm3dl::Renderer::PicaShaderHookLayout& hooks,
     const PicaReflectionMaterialDrawInfo& draw,
     bool reflectionsEnabled,
     const ReflectionMaterialParameters* explicitProfile = nullptr);
@@ -72,4 +72,4 @@ BuildPicaReflectionMaterialShaderVariant(
     bool reflectionsEnabled,
     const ReflectionMaterialParameters* explicitProfile = nullptr);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

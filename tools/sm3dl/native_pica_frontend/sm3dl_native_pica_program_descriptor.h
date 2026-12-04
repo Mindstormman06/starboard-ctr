@@ -1,20 +1,20 @@
 #pragma once
 
-#include "oot3d_native_pica_draw_state.h"
-#include "oot3d/renderer/pica_render_backend.h"
+#include "sm3dl_native_pica_draw_state.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <cstdint>
 #include <span>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Increment when the canonical byte layout changes. These identities are used
 // by traces and offline shader packs, so host object layout is never hashed.
-inline constexpr uint32_t kOot3dPicaProgramDescriptorSchemaVersion = 3U;
+inline constexpr uint32_t kSm3dlPicaProgramDescriptorSchemaVersion = 3U;
 
-struct Oot3dPicaCanonicalDrawIdentity {
-    uint32_t SchemaVersion = kOot3dPicaProgramDescriptorSchemaVersion;
+struct Sm3dlPicaCanonicalDrawIdentity {
+    uint32_t SchemaVersion = kSm3dlPicaProgramDescriptorSchemaVersion;
     uint64_t VertexProgramId = 0;
     uint64_t FragmentProgramId = 0;
     uint64_t RasterStateId = 0;
@@ -22,10 +22,10 @@ struct Oot3dPicaCanonicalDrawIdentity {
     uint64_t DynamicStateId = 0;
     uint64_t FullRegisterStateId = 0;
 
-    bool operator==(const Oot3dPicaCanonicalDrawIdentity&) const = default;
+    bool operator==(const Sm3dlPicaCanonicalDrawIdentity&) const = default;
 };
 
-enum class Oot3dPicaFragmentUnsupportedFeature : uint32_t {
+enum class Sm3dlPicaFragmentUnsupportedFeature : uint32_t {
     None = 0,
     FragmentLighting = 1U << 0U,
     ProceduralTexture = 1U << 1U,
@@ -37,7 +37,7 @@ enum class Oot3dPicaFragmentUnsupportedFeature : uint32_t {
     TevEncoding = 1U << 7U,
 };
 
-struct Oot3dPicaFragmentFeatureSet {
+struct Sm3dlPicaFragmentFeatureSet {
     Fast::Renderer3ds::PicaSurfaceColorResponse SurfaceColorResponse;
     bool FragmentLightingEnabled = false;
     bool ProceduralTextureEnabled = false;
@@ -50,68 +50,68 @@ struct Oot3dPicaFragmentFeatureSet {
     uint8_t EnabledTextureMask = 0;
     uint8_t ReferencedTextureMask = 0;
     uint32_t UnsupportedFeatureMask = 0;
-    Oot3d::Renderer::PicaFragmentLightingLayout FragmentLighting;
+    Sm3dl::Renderer::PicaFragmentLightingLayout FragmentLighting;
 
     bool FullySupported() const noexcept {
         return UnsupportedFeatureMask == 0U;
     }
 
-    bool operator==(const Oot3dPicaFragmentFeatureSet&) const = default;
+    bool operator==(const Sm3dlPicaFragmentFeatureSet&) const = default;
 };
 
 // Stable FNV-1a over bytes. Zero is reserved for "identity unavailable".
-uint64_t HashOot3dPicaCanonicalBytes(std::span<const uint8_t> bytes);
+uint64_t HashSm3dlPicaCanonicalBytes(std::span<const uint8_t> bytes);
 
-std::string FormatOot3dPicaCanonicalId(uint64_t id);
+std::string FormatSm3dlPicaCanonicalId(uint64_t id);
 
-Oot3dPicaFragmentFeatureSet AnalyzeOot3dPicaFragmentFeatures(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state);
+Sm3dlPicaFragmentFeatureSet AnalyzeSm3dlPicaFragmentFeatures(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state);
 
-uint64_t BuildOot3dPicaCanonicalVertexProgramId(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state);
+uint64_t BuildSm3dlPicaCanonicalVertexProgramId(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state);
 
-uint64_t BuildOot3dPicaCanonicalFragmentProgramId(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state);
+uint64_t BuildSm3dlPicaCanonicalFragmentProgramId(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state);
 
-uint64_t BuildOot3dPicaCanonicalRasterStateId(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state);
+uint64_t BuildSm3dlPicaCanonicalRasterStateId(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state);
 
-uint64_t BuildOot3dPicaCanonicalPipelineId(
+uint64_t BuildSm3dlPicaCanonicalPipelineId(
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId,
     uint64_t rasterStateId) noexcept;
 
 // DynamicStateId and FullRegisterStateId hash about 3 KiB of state per draw
 // byte by byte, and only the Vulkan backend and the semantic trace read them.
-// Off, BuildOot3dPicaCanonicalDrawIdentity leaves both 0 (OpenGL and deko3d,
+// Off, BuildSm3dlPicaCanonicalDrawIdentity leaves both 0 (OpenGL and deko3d,
 // set at start-up by the window setup). On by default.
-void SetOot3dPicaCanonicalStateIdsEnabled(bool enabled) noexcept;
+void SetSm3dlPicaCanonicalStateIdsEnabled(bool enabled) noexcept;
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state);
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state);
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId);
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId);
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId,
     uint64_t rasterStateId,
     uint64_t pipelineId);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

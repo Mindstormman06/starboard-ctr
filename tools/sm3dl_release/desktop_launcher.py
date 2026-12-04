@@ -28,10 +28,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     options, launched = _split_launch_arguments(arguments)
     if launched:
-        print("triaevum: ignoring opened file arguments: " + " ".join(launched),
+        print("sm3dl: ignoring opened file arguments: " + " ".join(launched),
               file=sys.stderr)
     if options not in ([], ["--forge"]):
-        print("Usage: triaevum [--forge]", file=sys.stderr)
+        print("Usage: sm3dl [--forge]", file=sys.stderr)
         return 2
     if options == ["--forge"] or forge_gui.load_active_title() is None:
         return forge_gui.main()

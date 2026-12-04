@@ -1,6 +1,6 @@
 #pragma once
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaNriDrawOwnership {
     bool Prepared = false;
@@ -27,4 +27,4 @@ struct PicaNriDrawOwnership {
     return !ownership.ScopeRequiresOwnedSubmission;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

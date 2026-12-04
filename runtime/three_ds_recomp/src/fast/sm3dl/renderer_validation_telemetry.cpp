@@ -1,6 +1,6 @@
-#include "fast/oot3d/renderer_validation_telemetry.h"
+#include "fast/sm3dl/renderer_validation_telemetry.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 void RendererValidationTelemetry::SetEnabled(
     RendererValidationSource source, bool enabled) {
@@ -51,4 +51,4 @@ RendererValidationSnapshot RendererValidationTelemetry::Snapshot() const {
     };
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

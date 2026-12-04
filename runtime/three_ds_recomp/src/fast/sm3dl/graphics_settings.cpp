@@ -1,6 +1,6 @@
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/graphics_settings_persistence.h"
-#include "fast/oot3d/grass_blade_geometry.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
+#include "fast/sm3dl/grass_blade_geometry.h"
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <initializer_list>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 const GrassMaskRule* FindGrassMaskRule(const std::vector<GrassMaskRule>& rules, uint64_t hash, uint16_t width,
                                        uint16_t height) {
@@ -971,4 +971,4 @@ bool GraphicsSettingsService::ApplyPending() {
 void GraphicsSettingsService::ConfirmCurrent() { mLastKnownGood = mCurrent; }
 void GraphicsSettingsService::Rollback() { mCurrent = mLastKnownGood; mPending.reset(); }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

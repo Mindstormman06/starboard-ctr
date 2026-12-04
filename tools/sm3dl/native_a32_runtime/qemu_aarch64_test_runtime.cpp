@@ -44,7 +44,7 @@ alignas(16) static unsigned char gHeap[256U << 20U];
 // zero-initialized .tbss only) then live in this block.
 alignas(64) static unsigned char gThreadBlock[4096];
 
-void Oot3dQemuTestStart() {
+void Sm3dlQemuTestStart() {
     asm volatile("msr tpidr_el0, %0" : : "r"(gThreadBlock));
     fake_heap_start = reinterpret_cast<char*>(gHeap);
     fake_heap_end = reinterpret_cast<char*>(gHeap) + sizeof(gHeap);
@@ -56,7 +56,7 @@ void Oot3dQemuTestStart() {
 
 // qemu-user enters with a valid stack pointer.
 void _start() {
-    asm volatile("mov x29, #0\n\tbl Oot3dQemuTestStart");
+    asm volatile("mov x29, #0\n\tbl Sm3dlQemuTestStart");
 }
 
 int printf(const char* format, ...) {

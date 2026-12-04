@@ -1,8 +1,8 @@
-#include "fast/oot3d/grass_gpu_instance_compactor.h"
-#include "fast/oot3d/grass_shader_sources.h"
-#include "fast/oot3d/grass_instance_layout.h"
+#include "fast/sm3dl/grass_gpu_instance_compactor.h"
+#include "fast/sm3dl/grass_shader_sources.h"
+#include "fast/sm3dl/grass_instance_layout.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kFrameSlots = 2U;
@@ -660,6 +660,6 @@ const std::string& GrassGpuInstanceCompactor::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

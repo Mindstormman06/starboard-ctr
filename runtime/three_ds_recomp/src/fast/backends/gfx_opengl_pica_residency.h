@@ -32,7 +32,7 @@ struct Policy {
     uint64_t MinIdleFrames = 2U;
 };
 
-// config/gl_texture_budget_mb (Switch) or TRIAEVUM_GL_TEXTURE_BUDGET_MB: a
+// config/gl_texture_budget_mb (Switch) or SM3DL_GL_TEXTURE_BUDGET_MB: a
 // whole number of megabytes between 16 and 2048; anything else keeps the
 // default.
 [[nodiscard]] inline uint64_t ParseBudgetBytes(std::string_view text,

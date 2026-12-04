@@ -1,6 +1,6 @@
-#include "fast/backends/oot3d_vulkan_diagnostics.h"
-#include "fast/oot3d/pica_composition_schedule.h"
-#include "fast/oot3d/pica_scene_frame.h"
+#include "fast/backends/sm3dl_vulkan_diagnostics.h"
+#include "fast/sm3dl/pica_composition_schedule.h"
+#include "fast/sm3dl/pica_scene_frame.h"
 
 #include <filesystem>
 #include <fstream>
@@ -14,45 +14,45 @@
 
 namespace {
 
-TEST(Oot3dVulkanDiagnostics, ReadsOptInEnvironment) {
+TEST(Sm3dlVulkanDiagnostics, ReadsOptInEnvironment) {
 #ifdef _WIN32
     ASSERT_TRUE(SetEnvironmentVariableA(
-        "OOT3D_VULKAN_DIAGNOSTICS_PATH", "diagnostics-from-environment.json"));
+        "SM3DL_VULKAN_DIAGNOSTICS_PATH", "diagnostics-from-environment.json"));
     ASSERT_TRUE(SetEnvironmentVariableA(
-        "OOT3D_VULKAN_DIAGNOSTICS_MAX_FRAMES", "17"));
+        "SM3DL_VULKAN_DIAGNOSTICS_MAX_FRAMES", "17"));
 #else
-    ASSERT_EQ(setenv("OOT3D_VULKAN_DIAGNOSTICS_PATH", "diagnostics-from-environment.json", 1), 0);
-    ASSERT_EQ(setenv("OOT3D_VULKAN_DIAGNOSTICS_MAX_FRAMES", "17", 1), 0);
+    ASSERT_EQ(setenv("SM3DL_VULKAN_DIAGNOSTICS_PATH", "diagnostics-from-environment.json", 1), 0);
+    ASSERT_EQ(setenv("SM3DL_VULKAN_DIAGNOSTICS_MAX_FRAMES", "17", 1), 0);
 #endif
-    const auto config = Fast::Oot3dVulkanDiagnosticsConfig::FromEnvironment();
+    const auto config = Fast::Sm3dlVulkanDiagnosticsConfig::FromEnvironment();
     EXPECT_TRUE(config.Enabled());
     EXPECT_EQ(config.OutputPath.filename(), "diagnostics-from-environment.json");
     EXPECT_EQ(config.MaximumFrames, 17U);
 #ifdef _WIN32
-    SetEnvironmentVariableA("OOT3D_VULKAN_DIAGNOSTICS_PATH", nullptr);
-    SetEnvironmentVariableA("OOT3D_VULKAN_DIAGNOSTICS_MAX_FRAMES", nullptr);
+    SetEnvironmentVariableA("SM3DL_VULKAN_DIAGNOSTICS_PATH", nullptr);
+    SetEnvironmentVariableA("SM3DL_VULKAN_DIAGNOSTICS_MAX_FRAMES", nullptr);
 #else
-    unsetenv("OOT3D_VULKAN_DIAGNOSTICS_PATH");
-    unsetenv("OOT3D_VULKAN_DIAGNOSTICS_MAX_FRAMES");
+    unsetenv("SM3DL_VULKAN_DIAGNOSTICS_PATH");
+    unsetenv("SM3DL_VULKAN_DIAGNOSTICS_MAX_FRAMES");
 #endif
 }
 
-TEST(Oot3dVulkanDiagnostics, DisabledConfigurationIsNoOp) {
-    Fast::Oot3dVulkanDiagnostics diagnostics;
+TEST(Sm3dlVulkanDiagnostics, DisabledConfigurationIsNoOp) {
+    Fast::Sm3dlVulkanDiagnostics diagnostics;
     diagnostics.BeginFrame(7);
     diagnostics.RecordDisplayTransfer(false);
     diagnostics.EndFrame();
     EXPECT_TRUE(diagnostics.Frames().empty());
 }
 
-TEST(Oot3dVulkanDiagnostics, CaptureAndDelayedGpuTimingDoNotWriteFromTheFrameLoop) {
-    const auto output = std::filesystem::temp_directory_path() / "triaevum_diagnostics_deferred.json";
+TEST(Sm3dlVulkanDiagnostics, CaptureAndDelayedGpuTimingDoNotWriteFromTheFrameLoop) {
+    const auto output = std::filesystem::temp_directory_path() / "sm3dl_diagnostics_deferred.json";
     std::filesystem::remove(output);
-    Fast::Oot3dVulkanDiagnostics diagnostics({output, 2});
+    Fast::Sm3dlVulkanDiagnostics diagnostics({output, 2});
     for (uint64_t frame = 0; frame < 120; ++frame) {
         diagnostics.BeginFrame(frame);
         diagnostics.EndFrame();
-        Fast::Oot3dVulkanGpuTimings timings;
+        Fast::Sm3dlVulkanGpuTimings timings;
         timings.FrameMilliseconds = 2.5;
         diagnostics.SetGpuTimings(frame, timings);
         EXPECT_FALSE(std::filesystem::exists(output));
@@ -71,10 +71,10 @@ TEST(Oot3dVulkanDiagnostics, CaptureAndDelayedGpuTimingDoNotWriteFromTheFrameLoo
     std::filesystem::remove(output);
 }
 
-TEST(Oot3dVulkanDiagnostics, LiveSnapshotsRequireExplicitCadence) {
-    const auto output = std::filesystem::temp_directory_path() / "triaevum_diagnostics_live.json";
+TEST(Sm3dlVulkanDiagnostics, LiveSnapshotsRequireExplicitCadence) {
+    const auto output = std::filesystem::temp_directory_path() / "sm3dl_diagnostics_live.json";
     std::filesystem::remove(output);
-    Fast::Oot3dVulkanDiagnostics diagnostics({output, 4, 2});
+    Fast::Sm3dlVulkanDiagnostics diagnostics({output, 4, 2});
     diagnostics.BeginFrame(0);
     diagnostics.EndFrame();
     EXPECT_FALSE(std::filesystem::exists(output));
@@ -84,16 +84,16 @@ TEST(Oot3dVulkanDiagnostics, LiveSnapshotsRequireExplicitCadence) {
     std::filesystem::remove(output);
 }
 
-TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
+TEST(Sm3dlVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
     const auto output = std::filesystem::temp_directory_path() /
-                        "oot3d_vulkan_diagnostics_test.json";
+                        "sm3dl_vulkan_diagnostics_test.json";
     std::error_code ignored;
     std::filesystem::remove(output, ignored);
 
-    Fast::Oot3dVulkanDiagnosticsConfig config;
+    Fast::Sm3dlVulkanDiagnosticsConfig config;
     config.OutputPath = output;
     config.MaximumFrames = 1;
-    Fast::Oot3dVulkanDiagnostics diagnostics(config);
+    Fast::Sm3dlVulkanDiagnostics diagnostics(config);
 
     diagnostics.BeginFrame(10);
     diagnostics.RecordNativePicaDraw(
@@ -120,7 +120,7 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
         true, true, 17U,
     });
     diagnostics.SetVulkanPresentationFallback(
-        Fast::Oot3dVulkanPresentationFallbackReason::None, {});
+        Fast::Sm3dlVulkanPresentationFallbackReason::None, {});
     diagnostics.SetPresentationState({
         true, 1U, 2560U, 1440U, 3440U, 1440U, false,
     });
@@ -133,7 +133,7 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
     diagnostics.RecordEffectGraphInternalImageTransitions(7U, 5U, 4U, 1U);
     diagnostics.RecordEffectGeometryProvider({
         .Declared = true,
-        .Stage = Fast::Oot3d::EffectStage::BeforeTransparent,
+        .Stage = Fast::Sm3dl::EffectStage::BeforeTransparent,
         .SourceInspectionCount = 12U,
         .SourcePublishedCount = 3U,
         .DeclaredBoundaryInvocationCount = 1U,
@@ -301,11 +301,11 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
     diagnostics.RecordPicaCompositionScheduleDraw(true);
     diagnostics.RecordPicaCompositionScheduleDraw(false);
     diagnostics.RecordPicaDisplayComposition(
-        Oot3d::Renderer::PicaCompositionDomain::Scene, true);
+        Sm3dl::Renderer::PicaCompositionDomain::Scene, true);
     diagnostics.RecordPicaDisplayComposition(
-        Oot3d::Renderer::PicaCompositionDomain::Ui, false);
+        Sm3dl::Renderer::PicaCompositionDomain::Ui, false);
     diagnostics.RecordPicaDisplayComposition(
-        Oot3d::Renderer::PicaCompositionDomain::Unknown, false);
+        Sm3dl::Renderer::PicaCompositionDomain::Unknown, false);
     diagnostics.RecordPicaSceneFrame({
         .DrawCount = 17U,
         .TemporalSampleCount = 1U,
@@ -386,7 +386,7 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
     diagnostics.RecordAmbientOcclusionAmbientGuideDraw(false);
     diagnostics.RecordAmbientOcclusionAmbientComposite();
     diagnostics.RecordToonDraw(true);
-    Fast::Oot3d::RendererValidationSnapshot validation;
+    Fast::Sm3dl::RendererValidationSnapshot validation;
     validation.VulkanEnabled = true;
     validation.NriEnabled = true;
     validation.VulkanWarningCount = 2U;
@@ -416,7 +416,7 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
         0x0123456789abcdefULL, 16U, 16U, 0U);
     diagnostics.EndFrame();
 
-    Fast::Oot3dVulkanGpuTimings timings;
+    Fast::Sm3dlVulkanGpuTimings timings;
     timings.FrameMilliseconds = 4.5;
     timings.NativePicaMilliseconds = 2.25;
     timings.ToonRasterMilliseconds = 1.5;
@@ -674,7 +674,7 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
     std::ifstream input(output);
     ASSERT_TRUE(input);
     const auto json = nlohmann::json::parse(input);
-    EXPECT_EQ(json.at("format"), "oot3d_vulkan_diagnostics_v1");
+    EXPECT_EQ(json.at("format"), "sm3dl_vulkan_diagnostics_v1");
     EXPECT_EQ(json.at("render_mode"), "authentic");
     EXPECT_FALSE(json.at("effects_enabled").get<bool>());
     const auto& d3d12Ngx = json.at("d3d12_ngx_provider");
@@ -741,7 +741,7 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
     EXPECT_TRUE(frame.at("effect_geometry_provider_declared"));
     EXPECT_EQ(frame.at("effect_geometry_provider_stage"),
               static_cast<uint32_t>(
-                  Fast::Oot3d::EffectStage::BeforeTransparent));
+                  Fast::Sm3dl::EffectStage::BeforeTransparent));
     EXPECT_EQ(frame.at("effect_geometry_source_inspection_count"), 12U);
     EXPECT_EQ(frame.at("effect_geometry_source_published_count"), 3U);
     EXPECT_EQ(
@@ -1190,16 +1190,16 @@ TEST(Oot3dVulkanDiagnostics, WritesBoundedAuthenticFrameTrace) {
     std::filesystem::remove(output, ignored);
 }
 
-TEST(Oot3dVulkanDiagnostics, BoundsReflectionTextureInventory) {
+TEST(Sm3dlVulkanDiagnostics, BoundsReflectionTextureInventory) {
     const auto output = std::filesystem::temp_directory_path() /
-                        "oot3d_reflection_texture_inventory_test.json";
+                        "sm3dl_reflection_texture_inventory_test.json";
     std::error_code ignored;
     std::filesystem::remove(output, ignored);
 
-    Fast::Oot3dVulkanDiagnosticsConfig config;
+    Fast::Sm3dlVulkanDiagnosticsConfig config;
     config.OutputPath = output;
     config.MaximumFrames = 1U;
-    Fast::Oot3dVulkanDiagnostics diagnostics(config);
+    Fast::Sm3dlVulkanDiagnostics diagnostics(config);
     diagnostics.BeginFrame(1U);
     for (uint64_t hash = 1U; hash <= 98U; ++hash) {
         diagnostics.RecordReflectionTextureUsage(

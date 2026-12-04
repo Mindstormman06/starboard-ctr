@@ -1,15 +1,15 @@
-#include "fast/oot3d/native_ui_overlay_pass.h"
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/native_ui_overlay.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#ifdef ENABLE_OOT3D_NRI
+#include "fast/sm3dl/native_ui_overlay_pass.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/native_ui_overlay.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <array>
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 // Descriptor sets are written for each use from a ring per frame in flight, as
 // the display copy does: a set is rewritten only once its frame completed, so
@@ -22,7 +22,7 @@ constexpr uint32_t kDescriptorSetCount = kFrameSlots * kMaximumOverlaysPerFrame;
 struct NativeUiOverlayPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* Layout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -37,7 +37,7 @@ struct NativeUiOverlayPass::Impl {
     bool Ready = false;
     ResourceStateTracker States;
     EffectPassBarrierExecution LastBarriers;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     std::string Reason = "native UI overlay is not initialized";
 #else
     std::string Reason = "native UI overlay requires NRI";
@@ -52,7 +52,7 @@ NativeUiOverlayPass::~NativeUiOverlayPass() {
 
 bool NativeUiOverlayPass::Initialize(VkPhysicalDevice physical, VkDevice device, NriInteropContext& interop) {
     Shutdown();
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physical;
     (void)device;
     (void)interop;
@@ -98,7 +98,7 @@ bool NativeUiOverlayPass::Initialize(VkPhysicalDevice physical, VkDevice device,
         if (mImpl->Core->CreatePipelineLayout(*nriDevice, layout, mImpl->Layout) != nri::Result::SUCCESS)
             throw std::runtime_error("native UI overlay pipeline layout failed");
         const auto spirv = interop.Shaders().Resolve(BuildNativeUiOverlayShader(), Renderer::SpirvStage::Compute,
-                                                     "oot3d_native_ui_overlay.comp");
+                                                     "sm3dl_native_ui_overlay.comp");
         nri::ComputePipelineDesc pipeline{};
         pipeline.pipelineLayout = mImpl->Layout;
         pipeline.shader.stage = nri::StageBits::COMPUTE_SHADER;
@@ -142,7 +142,7 @@ bool NativeUiOverlayPass::Execute(uint32_t frameSlot, uint64_t frameId, const In
         inputs.Upscaled == VK_NULL_HANDLE || inputs.DisplayWidth == 0U || inputs.DisplayHeight == 0U ||
         inputs.Width == 0U || inputs.Height == 0U)
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameSlot;
     (void)frameId;
     return false;
@@ -232,7 +232,7 @@ void NativeUiOverlayPass::InvalidateScreenResources() {
 
 void NativeUiOverlayPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core) {
         if (mImpl->Pool)
             mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
@@ -262,5 +262,5 @@ const EffectPassBarrierExecution& NativeUiOverlayPass::LastBarrierExecution() co
 const std::string& NativeUiOverlayPass::UnavailableReason() const {
     return mImpl->Reason;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_transfer.h"
+#include "sm3dl_native_pica_transfer.h"
 
 #include <cstdlib>
 #include <cstdio>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 struct Color {
@@ -146,12 +146,12 @@ bool MultiplyFits(uint32_t left, uint32_t right, uint32_t factor,
 
 } // namespace
 
-bool BuildOot3dPicaTextureCopyPlan(
-    const Oot3dGspCommandPacket& command, Oot3dPicaTextureCopyPlan& plan,
+bool BuildSm3dlPicaTextureCopyPlan(
+    const Sm3dlGspCommandPacket& command, Sm3dlPicaTextureCopyPlan& plan,
     std::string* error) {
     plan = {};
     if ((command.Control & 0xFFU) !=
-        static_cast<uint32_t>(Oot3dGspCommandId::TextureCopy)) {
+        static_cast<uint32_t>(Sm3dlGspCommandId::TextureCopy)) {
         SetError(error, "PICA texture copy requires a TextureCopy command");
         return false;
     }
@@ -174,7 +174,7 @@ bool BuildOot3dPicaTextureCopyPlan(
         SetError(error, "PICA texture copy wraps its address space");
         return false;
     }
-    Oot3dPicaTextureCopyPlan result;
+    Sm3dlPicaTextureCopyPlan result;
     result.Size = size;
     uint64_t input = p[0], output = p[1];
     uint32_t remaining = size, inputLeft = inputWidth, outputLeft = outputWidth;
@@ -200,8 +200,8 @@ bool BuildOot3dPicaTextureCopyPlan(
     return true;
 }
 
-bool ExecuteOot3dPicaTextureCopy(
-    const Oot3dPicaTextureCopyPlan& plan, NativeA32Memory& memory,
+bool ExecuteSm3dlPicaTextureCopy(
+    const Sm3dlPicaTextureCopyPlan& plan, NativeA32Memory& memory,
     std::string* error) {
     uint64_t total = 0;
     for (const auto& span : plan.Spans) {
@@ -241,7 +241,7 @@ bool ExecuteOot3dPicaTextureCopy(
     return true;
 }
 
-bool ExecuteOot3dPicaMemoryFill(const Oot3dPicaMemoryFill& fill,
+bool ExecuteSm3dlPicaMemoryFill(const Sm3dlPicaMemoryFill& fill,
                                 NativeA32Memory& memory,
                                 std::string* error) {
     if (fill.StartAddress == 0U) {
@@ -266,8 +266,8 @@ bool ExecuteOot3dPicaMemoryFill(const Oot3dPicaMemoryFill& fill,
     // images). A fill whose range has the write generation the same fill
     // left there finds its bytes in place: it is stamped as a write
     // (generation, observers, deferred writes) without the copy. 2.3 MB of
-    // copies per SM3DL frame. TRIAEVUM_FILL_SKIP=0 writes always;
-    // TRIAEVUM_FILL_SKIP=verify compares the bytes before each skip.
+    // copies per SM3DL frame. SM3DL_FILL_SKIP=0 writes always;
+    // SM3DL_FILL_SKIP=verify compares the bytes before each skip.
     struct FillRecord {
         const NativeA32Memory* Memory = nullptr;
         uint32_t Address = 0;
@@ -279,7 +279,7 @@ bool ExecuteOot3dPicaMemoryFill(const Oot3dPicaMemoryFill& fill,
     thread_local std::array<FillRecord, 8> records;
     thread_local size_t nextRecord = 0;
     static const int skipMode = [] {
-        const char* value = std::getenv("TRIAEVUM_FILL_SKIP");
+        const char* value = std::getenv("SM3DL_FILL_SKIP");
         if (value == nullptr) return 1;
         return value[0] == '0' ? 0 : (value[0] == 'v' ? 2 : 1);
     }();
@@ -308,7 +308,7 @@ bool ExecuteOot3dPicaMemoryFill(const Oot3dPicaMemoryFill& fill,
             for (size_t index = 0; index < bytes.size(); ++index) {
                 if (bytes[index] != static_cast<uint8_t>(fill.Value >> (8U * (index % elementSize)))) {
                     std::fprintf(stderr,
-                                 "TRIAEVUM_FILL_SKIP mismatch address=0x%08X size=%zu at=%zu\n",
+                                 "SM3DL_FILL_SKIP mismatch address=0x%08X size=%zu at=%zu\n",
                                  fill.StartAddress, size, index);
                     unchanged = false;
                     break;
@@ -320,7 +320,7 @@ bool ExecuteOot3dPicaMemoryFill(const Oot3dPicaMemoryFill& fill,
             static std::atomic<uint64_t> skipped{0};
             const uint64_t count = skipped.fetch_add(1U, std::memory_order_relaxed) + 1U;
             if (skipMode == 2 && (count % 2000U) == 0U) {
-                std::fprintf(stderr, "TRIAEVUM_FILL_SKIP skipped=%llu\n",
+                std::fprintf(stderr, "SM3DL_FILL_SKIP skipped=%llu\n",
                              static_cast<unsigned long long>(count));
             }
             return true;
@@ -379,8 +379,8 @@ bool ExecuteOot3dPicaMemoryFill(const Oot3dPicaMemoryFill& fill,
     return true;
 }
 
-bool ExecuteOot3dPicaDisplayTransfer(
-    const Oot3dPicaDisplayTransfer& transfer, NativeA32Memory& memory,
+bool ExecuteSm3dlPicaDisplayTransfer(
+    const Sm3dlPicaDisplayTransfer& transfer, NativeA32Memory& memory,
     std::string* error) {
     const uint32_t inputWidth = transfer.InputSize & 0xFFFFU;
     const uint32_t inputHeight = transfer.InputSize >> 16U;
@@ -515,4 +515,4 @@ bool ExecuteOot3dPicaDisplayTransfer(
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

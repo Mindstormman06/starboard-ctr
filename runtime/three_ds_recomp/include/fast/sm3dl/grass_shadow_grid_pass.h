@@ -1,16 +1,16 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/effect_geometry_provider_plan.h"
-#include "fast/oot3d/grass_world_placement_cache.h"
-#include "fast/oot3d/grass_shadow_refinement.h"
-#include "fast/oot3d/nri_directional_shadow_pass.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/effect_geometry_provider_plan.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_shadow_refinement.h"
+#include "fast/sm3dl/nri_directional_shadow_pass.h"
 #include "fast/renderer/shaderc_compiler.h"
 #include <memory>
 #include <span>
 #include <vulkan/vulkan.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 struct GrassShadowGridResult {
     VkDescriptorBufferInfo Visibility{};
     VkDescriptorBufferInfo References{};
@@ -50,5 +50,5 @@ class GrassShadowGridPass final {
     struct Impl;
     std::unique_ptr<Impl> mImpl;
 };
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

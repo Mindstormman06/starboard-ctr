@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_aot_shader_pack.h"
+#include "fast/sm3dl/pica_aot_shader_pack.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -13,7 +13,7 @@ namespace {
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_pica_aot_shader_pack_tests: "
+        std::cerr << "sm3dl_native_pica_aot_shader_pack_tests: "
                   << message << '\n';
         std::exit(1);
     }
@@ -27,11 +27,11 @@ void RequireSuccess(bool condition, const std::string& error) {
 
 int main() {
     try {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto suffix = std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count());
     const auto directory = std::filesystem::temp_directory_path() /
-                           ("oot3d-pica-aot-tests-" + suffix);
+                           ("sm3dl-pica-aot-tests-" + suffix);
     const auto packPath = directory / "test.o3ps";
     const auto inventoryPath = directory / "inventory.json";
     std::filesystem::create_directories(directory);
@@ -98,10 +98,10 @@ int main() {
             "pack corruption was not detected");
 
     std::filesystem::remove_all(directory);
-    std::cout << "oot3d_native_pica_aot_shader_pack_tests: ok\n";
+    std::cout << "sm3dl_native_pica_aot_shader_pack_tests: ok\n";
     return 0;
     } catch (const std::exception& exception) {
-        std::cerr << "oot3d_native_pica_aot_shader_pack_tests: exception: "
+        std::cerr << "sm3dl_native_pica_aot_shader_pack_tests: exception: "
                   << exception.what() << '\n';
         return 1;
     }

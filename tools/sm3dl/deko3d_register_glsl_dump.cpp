@@ -1,15 +1,15 @@
 // Generates the fragment GLSL the deko3d backend would ask for, from PICA
 // register values written offline (for example from CMB materials by
-// tools/oot3d/cmb_tev_registers.py). Each input line is
+// tools/sm3dl/cmb_tev_registers.py). Each input line is
 //   <id> <reg>=<value> [<reg>=<value> ...]
 // with hex registers and values; the registers are applied over a minimal
 // draw (one triangle, texture 0 on). Writes <dir>/<id>.glsl (GLSL 4.3, the
 // text the pack is keyed by) and prints "<id> frag_<key>" per line.
 //
-//   oot3d_deko3d_register_glsl_dump <entrada.txt> <diretório>
+//   sm3dl_deko3d_register_glsl_dump <entrada.txt> <diretório>
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "fast/renderer3ds/pica_gl_shader_dialect.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -19,8 +19,8 @@
 
 namespace {
 
-Oot3dNativeGame::Oot3dPicaDrawPacket BasePacket() {
-    Oot3dNativeGame::Oot3dPicaDrawPacket packet;
+Sm3dlNativeGame::Sm3dlPicaDrawPacket BasePacket() {
+    Sm3dlNativeGame::Sm3dlPicaDrawPacket packet;
     packet.VertexShader.ProgramWordCount = 1;
     packet.Registers[0x04FU] = 1U;
     packet.Registers[0x050U] = 0x03020100U;
@@ -33,11 +33,11 @@ Oot3dNativeGame::Oot3dPicaDrawPacket BasePacket() {
     return packet;
 }
 
-Oot3dNativeGame::Oot3dPicaDecodedDrawState BaseState() {
-    Oot3dNativeGame::Oot3dPicaDecodedDrawState state;
+Sm3dlNativeGame::Sm3dlPicaDecodedDrawState BaseState() {
+    Sm3dlNativeGame::Sm3dlPicaDecodedDrawState state;
     state.ShaderInterface.OutputMask = 1U;
     state.VertexInput.AttributeCount = 1U;
-    state.VertexInput.Attributes[0].Format = Oot3dNativeGame::Oot3dPicaVertexFormat::Float;
+    state.VertexInput.Attributes[0].Format = Sm3dlNativeGame::Sm3dlPicaVertexFormat::Float;
     state.VertexInput.Attributes[0].ComponentCount = 3U;
     state.VertexInput.Loaders[0].ByteStride = 12U;
     state.VertexInput.Loaders[0].ComponentCount = 1U;
@@ -90,10 +90,10 @@ int main(int argc, char** argv) {
             state.Textures[unit].Enabled = (packet.Registers[0x080U] >> unit & 1U) != 0U;  // 2D
         }
         state.Texture2UsesCoordinate1 = (packet.Registers[0x080U] >> 13 & 1U) != 0U;
-        Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader generated;
+        Sm3dlNativeGame::Sm3dlPicaGeneratedFragmentShader generated;
         std::string error, translated;
-        if (!Oot3dNativeGame::GenerateOot3dPicaFragmentShader(packet, state, generated, &error,
-                                                              Oot3dNativeGame::Oot3dPicaShaderBuildPurpose::OfflineSource) ||
+        if (!Sm3dlNativeGame::GenerateSm3dlPicaFragmentShader(packet, state, generated, &error,
+                                                              Sm3dlNativeGame::Sm3dlPicaShaderBuildPurpose::OfflineSource) ||
             !Fast::Renderer3ds::TranslatePicaShaderToOpenGl43(generated.Source, translated, &error)) {
             std::printf("%s erro %s\n", id.c_str(), error.c_str());
             ++failed;

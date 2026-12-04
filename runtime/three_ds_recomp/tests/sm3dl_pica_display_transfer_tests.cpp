@@ -1,5 +1,5 @@
-#include "fast/oot3d/pica_display_transfer.h"
-#include "fast/oot3d/render_resolution_policy.h"
+#include "fast/sm3dl/pica_display_transfer.h"
+#include "fast/sm3dl/render_resolution_policy.h"
 #include "fast/renderer3ds/pica_framebuffer_encode.h"
 
 #include <gtest/gtest.h>
@@ -36,8 +36,8 @@ TEST(PicaFramebufferCodec, NativeColourAndDepthRoundTrip) {
     }
 }
 
-TEST(Oot3dPicaDisplayTransfer, CropsWithoutRescaling) {
-    const auto plan = Fast::Oot3d::BuildPicaDisplayTransferPlan({
+TEST(Sm3dlPicaDisplayTransfer, CropsWithoutRescaling) {
+    const auto plan = Fast::Sm3dl::BuildPicaDisplayTransferPlan({
         480U, 400U, 240U, 400U, 480U, 400U, 0x00001004U});
     ASSERT_TRUE(plan.has_value());
     EXPECT_EQ(plan->DestinationWidth, 240U);
@@ -46,8 +46,8 @@ TEST(Oot3dPicaDisplayTransfer, CropsWithoutRescaling) {
     EXPECT_EQ(plan->VerticalSamples, 1U);
 }
 
-TEST(Oot3dPicaDisplayTransfer, AppliesNativeHorizontalBoxFilter) {
-    const auto plan = Fast::Oot3d::BuildPicaDisplayTransferPlan({
+TEST(Sm3dlPicaDisplayTransfer, AppliesNativeHorizontalBoxFilter) {
+    const auto plan = Fast::Sm3dl::BuildPicaDisplayTransferPlan({
         480U, 400U, 240U, 400U, 480U, 400U, 0x01001000U});
     ASSERT_TRUE(plan.has_value());
     EXPECT_EQ(plan->DestinationWidth, 240U);
@@ -56,8 +56,8 @@ TEST(Oot3dPicaDisplayTransfer, AppliesNativeHorizontalBoxFilter) {
     EXPECT_EQ(plan->VerticalSamples, 1U);
 }
 
-TEST(Oot3dPicaDisplayTransfer, PreservesRendererSupersampling) {
-    const auto plan = Fast::Oot3d::BuildPicaDisplayTransferPlan({
+TEST(Sm3dlPicaDisplayTransfer, PreservesRendererSupersampling) {
+    const auto plan = Fast::Sm3dl::BuildPicaDisplayTransferPlan({
         480U, 400U, 240U, 200U, 960U, 800U, 0x02001000U});
     ASSERT_TRUE(plan.has_value());
     EXPECT_EQ(plan->DestinationWidth, 480U);
@@ -66,10 +66,10 @@ TEST(Oot3dPicaDisplayTransfer, PreservesRendererSupersampling) {
     EXPECT_EQ(plan->VerticalSamples, 2U);
 }
 
-TEST(Oot3dPicaDisplayTransfer, CopiesASourceAtPresentedDensity) {
+TEST(Sm3dlPicaDisplayTransfer, CopiesASourceAtPresentedDensity) {
     // A 4K top-screen target (one sample per output pixel): the guest's 2:1
     // filter becomes a copy of the whole target.
-    const auto plan = Fast::Oot3d::BuildPicaDisplayTransferPlan({
+    const auto plan = Fast::Sm3dl::BuildPicaDisplayTransferPlan({
         480U, 400U, 240U, 400U, 2160U, 3840U, 0x01001000U, true});
     ASSERT_TRUE(plan.has_value());
     EXPECT_EQ(plan->DestinationWidth, 2160U);
@@ -78,23 +78,23 @@ TEST(Oot3dPicaDisplayTransfer, CopiesASourceAtPresentedDensity) {
     EXPECT_EQ(plan->VerticalSamples, 1U);
     EXPECT_TRUE(plan->SamplingFitsSource());
     // A guest crop keeps its native proportion of the source.
-    const auto crop = Fast::Oot3d::BuildPicaDisplayTransferPlan({
+    const auto crop = Fast::Sm3dl::BuildPicaDisplayTransferPlan({
         480U, 400U, 120U, 400U, 2160U, 3840U, 0x01001000U, true});
     ASSERT_TRUE(crop.has_value());
     EXPECT_EQ(crop->DestinationWidth, 1080U);
 }
 
-TEST(Oot3dPicaDisplayTransfer, RejectsSamplingPastSource) {
+TEST(Sm3dlPicaDisplayTransfer, RejectsSamplingPastSource) {
     std::string error;
-    const auto plan = Fast::Oot3d::BuildPicaDisplayTransferPlan(
+    const auto plan = Fast::Sm3dl::BuildPicaDisplayTransferPlan(
         {480U, 400U, 300U, 400U, 480U, 400U, 0x01001000U},
         &error);
     EXPECT_FALSE(plan.has_value());
     EXPECT_FALSE(error.empty());
 }
 
-TEST(Oot3dPicaDisplayTransfer, FractionalScaleAndOddOutputKeepValidNativeCommands) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaDisplayTransfer, FractionalScaleAndOddOutputKeepValidNativeCommands) {
+    using namespace Fast::Sm3dl;
     for (const RenderExtent output : {RenderExtent{1280, 720}, {1024, 768}, {3840, 2160}, {1279, 719}}) {
         for (int percent = 50; percent <= 200; ++percent) {
             const auto extent = ResolveNativePicaRenderExtent({480, 400}, output, percent / 100.0F);
@@ -119,8 +119,8 @@ TEST(Oot3dPicaDisplayTransfer, FractionalScaleAndOddOutputKeepValidNativeCommand
     EXPECT_FALSE(BuildPicaDisplayTransferPlan({480, 400, 241, 400, 1, 1, 0x01001000}));
 }
 
-TEST(Oot3dPicaDisplayTransfer, SharedSamplingValidationOnlyAllowsRoundingAtTheEdge) {
-    Fast::Oot3d::PicaDisplayTransferPlan plan{1051, 935, 526, 935, 2, 1, 1};
+TEST(Sm3dlPicaDisplayTransfer, SharedSamplingValidationOnlyAllowsRoundingAtTheEdge) {
+    Fast::Sm3dl::PicaDisplayTransferPlan plan{1051, 935, 526, 935, 2, 1, 1};
     EXPECT_TRUE(plan.SamplingFitsSource());
     EXPECT_EQ(plan.BlitSourceWidth(), 1051U);
     ++plan.DestinationWidth;

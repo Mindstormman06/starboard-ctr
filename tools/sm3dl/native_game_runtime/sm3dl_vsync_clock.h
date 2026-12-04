@@ -18,7 +18,7 @@
 // Um resíduo maior que 1/4 de período (troca de modo de vídeo, suspensão)
 // recomeça a estimativa.
 //
-// SwitchVsyncClock (oot3d_switch_vsync_clock.cpp): thread que espera o
+// SwitchVsyncClock (sm3dl_switch_vsync_clock.cpp): thread que espera o
 // evento de vsync do display (viGetDisplayVsyncEvent) e publica o modelo.
 //
 // tour19 (pgo5n): o console devolveu rc 0x1272 (módulo 114 = vi, desc 9,
@@ -42,7 +42,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct VsyncClockSnapshot {
   bool Valid = false;
@@ -226,7 +226,7 @@ private:
 
 enum class VsyncClockSource : uint8_t { None = 0, DisplayEvent = 1, Acquire = 2 };
 
-// Thread do vsync no Switch (oot3d_switch_vsync_clock.cpp; no host, Start()
+// Thread do vsync no Switch (sm3dl_switch_vsync_clock.cpp; no host, Start()
 // devolve false). Tempos no relógio de std::chrono::steady_clock (ns).
 class SwitchVsyncClock {
 public:
@@ -281,4 +281,4 @@ private:
 // render thread); nulo sem ela.
 inline std::atomic<SwitchVsyncClock *> gAcquireVsyncClock{nullptr};
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

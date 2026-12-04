@@ -2,7 +2,7 @@
 
 #include <filesystem>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 // Set once, before the first ABI query. The module stays loaded for process life.
 void ConfigureTitlePlugin(const std::filesystem::path& path);
 }

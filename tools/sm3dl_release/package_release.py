@@ -1,4 +1,4 @@
-"""Build a TriAevum public package from an explicit file-role allowlist."""
+"""Build a Sm3dl public package from an explicit file-role allowlist."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def package_release(
     verify_runtime: bool = True,
 ) -> dict[str, Any]:
     layout = load_json_object(layout_path)
-    if layout.get("format") != "triaevum_public_release_layout_v1":
+    if layout.get("format") != "sm3dl_public_release_layout_v1":
         raise ValueError("unsupported release layout format")
     platform = for_target(layout.get("target", WINDOWS.target))
     if enforce_readiness:
@@ -111,9 +111,9 @@ def package_release(
                 raise ValueError("public package contains a private title plugin, not the stub")
         precompiled = any(item["role"] == "precompiled_catalog" for item in inventory)
         manifest = {
-            "format": "triaevum_public_release_manifest_v1",
+            "format": "sm3dl_public_release_manifest_v1",
             "release": {
-                "name": "TriAevum",
+                "name": "Sm3dl",
                 "version": version,
                 "target": platform.target,
                 "source_commit": source_commit,
@@ -169,7 +169,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             enforce_readiness=not args.candidate,
         )
     except (OSError, ValueError, RuntimeError) as exc:
-        print(f"TriAevum packaging failed: {exc}")
+        print(f"Sm3dl packaging failed: {exc}")
         return 1
     print(json.dumps(result, indent=2))
     return 0

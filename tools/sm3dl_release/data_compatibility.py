@@ -9,7 +9,7 @@ except ImportError:
     from common import sha256_file
     from romfs_identity import fingerprint as romfs_fingerprint
 
-FORMAT = 'triaevum_content_family_v1'
+FORMAT = 'sm3dl_content_family_v1'
 
 
 def identity(paths: dict[str, Path]) -> dict:

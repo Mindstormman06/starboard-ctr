@@ -1,7 +1,7 @@
-#include "triaevum/tam_metadata.h"
+#include "sm3dl/tam_metadata.h"
 
-#include "triaevum/module_abi.h"
-#include "triaevum/service_abi.h"
+#include "sm3dl/module_abi.h"
+#include "sm3dl/service_abi.h"
 
 #include <algorithm>
 #include <charconv>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 namespace {
 
 constexpr std::size_t kMaximumJsonDepth = 32U;
@@ -560,11 +560,11 @@ ParseTamMetadataV1(std::span<const std::uint8_t> jsonBytes) {
   }
 
   std::uint64_t parsedRuntimeAbi = 0U;
-  if (format->text != "triaevum_module_metadata_v1" ||
+  if (format->text != "sm3dl_module_metadata_v1" ||
       !privateArtifact->boolean || redistributable->boolean ||
       !ReadUnsigned(*runtimeAbi, &parsedRuntimeAbi) ||
       parsedRuntimeAbi > std::numeric_limits<std::uint32_t>::max() ||
-      querySymbol->text != TRIAEVUM_MODULE_QUERY_SYMBOL_V1 ||
+      querySymbol->text != SM3DL_MODULE_QUERY_SYMBOL_V1 ||
       recipe->text.empty() || targetTriple->text.empty() ||
       forgeVersion->text.empty() ||
       !ReadHash(sourceIdentity->text, &result.metadata.sourceIdentitySha256) ||
@@ -598,7 +598,7 @@ ParseTamMetadataV1(std::span<const std::uint8_t> jsonBytes) {
     if (!ReadUnsigned(*id, &parsedId) ||
         !ReadUnsigned(*schema, &parsedSchema) || parsedId == 0U ||
         parsedId > std::numeric_limits<std::uint32_t>::max() ||
-        parsedSchema != TRIAEVUM_SERVICE_SCHEMA_V1 ||
+        parsedSchema != SM3DL_SERVICE_SCHEMA_V1 ||
         std::any_of(result.metadata.requiredServices.begin(),
                     result.metadata.requiredServices.end(),
                     [parsedId](const auto &existing) {
@@ -673,7 +673,7 @@ ParseTamMetadataV1(std::span<const std::uint8_t> jsonBytes) {
   const bool requiresPica = std::any_of(
       result.metadata.requiredServices.begin(),
       result.metadata.requiredServices.end(), [](const auto &service) {
-        return service.id == TRIAEVUM_SERVICE_PICA_V1;
+        return service.id == SM3DL_SERVICE_PICA_V1;
       });
   if (requiresPica && result.metadata.physicalMemoryRegions.empty()) {
     return Failure(TamMetadataErrorCode::MissingField,
@@ -710,4 +710,4 @@ bool TamTargetMatchesCurrentProcess(std::string_view target) {
 #endif
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

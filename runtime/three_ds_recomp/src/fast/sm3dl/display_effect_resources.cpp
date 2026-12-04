@@ -1,6 +1,6 @@
-#include "fast/oot3d/display_effect_resources.h"
+#include "fast/sm3dl/display_effect_resources.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] constexpr size_t ResourceIndex(
@@ -13,27 +13,27 @@ namespace {
     return uint64_t{1} << static_cast<uint32_t>(resource);
 }
 
-inline constexpr uint64_t kOot3dImageObjectNamespace =
-    0x4F4F543344494D47ULL; // OOT3DIMG
-inline constexpr uint64_t kOot3dSemanticObjectNamespace =
-    0x4F4F54334453454DULL; // OOT3DSEM
-inline constexpr uint32_t kOot3dObjectIdentitySchemaVersion = 1U;
+inline constexpr uint64_t kSm3dlImageObjectNamespace =
+    0x4F4F543344494D47ULL; // SM3DLIMG
+inline constexpr uint64_t kSm3dlSemanticObjectNamespace =
+    0x4F4F54334453454DULL; // SM3DLSEM
+inline constexpr uint32_t kSm3dlObjectIdentitySchemaVersion = 1U;
 
 [[nodiscard]] constexpr ::Fast::Renderer::ExtensionObjectIdentity
 BuildImageObjectIdentity(uintptr_t nativeImage) noexcept {
     return {
-        kOot3dImageObjectNamespace,
+        kSm3dlImageObjectNamespace,
         static_cast<uint64_t>(nativeImage),
-        kOot3dObjectIdentitySchemaVersion,
+        kSm3dlObjectIdentitySchemaVersion,
     };
 }
 
 [[nodiscard]] constexpr ::Fast::Renderer::ExtensionObjectIdentity
 BuildSemanticObjectIdentity(uint64_t identity) noexcept {
     return {
-        kOot3dSemanticObjectNamespace,
+        kSm3dlSemanticObjectNamespace,
         identity,
-        kOot3dObjectIdentitySchemaVersion,
+        kSm3dlObjectIdentitySchemaVersion,
     };
 }
 
@@ -103,7 +103,7 @@ bool DisplayEffectResourceTable::BindImage(
         .ColorEncoding = colorEncoding,
     };
     mPortableBindings[index] = {
-        BuildOot3dEffectResourceIdentity(resource),
+        BuildSm3dlEffectResourceIdentity(resource),
         EffectResourceBindingKind::Image,
         BuildImageObjectIdentity(nativeImage),
         generation,
@@ -129,7 +129,7 @@ bool DisplayEffectResourceTable::BindSemantic(
         .Generation = generation,
     };
     mPortableBindings[index] = {
-        BuildOot3dEffectResourceIdentity(resource),
+        BuildSm3dlEffectResourceIdentity(resource),
         EffectResourceBindingKind::Semantic,
         BuildSemanticObjectIdentity(identity),
         generation,
@@ -157,7 +157,7 @@ bool DisplayEffectResourceTable::BindSemanticObject(
         .SemanticSchemaVersion = schemaVersion,
     };
     mPortableBindings[index] = {
-        BuildOot3dEffectResourceIdentity(resource),
+        BuildSm3dlEffectResourceIdentity(resource),
         EffectResourceBindingKind::Semantic,
         BuildSemanticObjectIdentity(static_cast<uint64_t>(identity)),
         generation,
@@ -213,7 +213,7 @@ DisplayEffectResourceTable::ValidateReads(
             continue;
         }
         portableUses[portableUseCount++] = {
-            BuildOot3dEffectResourceIdentity(use.Resource),
+            BuildSm3dlEffectResourceIdentity(use.Resource),
             use.Access,
         };
         if (portableUseCount == portableUses.size()) {
@@ -222,7 +222,7 @@ DisplayEffectResourceTable::ValidateReads(
         const uint64_t bit = ResourceBit(use.Resource);
         result.DeclaredReadMask |= bit;
         if (portableBindings.Find(
-                BuildOot3dEffectResourceIdentity(use.Resource)) !=
+                BuildSm3dlEffectResourceIdentity(use.Resource)) !=
             nullptr) {
             result.ResolvedReadMask |= bit;
         } else {
@@ -261,4 +261,4 @@ DisplayEffectResourceTable::PortableBindings() const noexcept {
         mPortableBindings);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

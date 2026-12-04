@@ -8,7 +8,7 @@ set(CMAKE_C_STANDARD 23 CACHE STRING "The C standard to use")
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Minimum OS X deployment version")
 
-project(Oot3dRecomp VERSION 0.1.0 LANGUAGES C CXX)
+project(Sm3dlcomp VERSION 0.1.0 LANGUAGES C CXX)
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
@@ -81,7 +81,7 @@ set(GIT_COMMIT_TAG "${GIT_COMMIT_TAG}" CACHE STRING "Git commit tag" FORCE)
 
 set(CMAKE_PROJECT_GIT_COMMIT_TAG "${GIT_COMMIT_TAG}" CACHE STRING "Git commit tag" FORCE)
 
-set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT oot3d_native_game)
+set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT sm3dl_native_game)
 add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/MP>)
 add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/Zc:preprocessor>)
@@ -92,16 +92,16 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
     endif()
 
     if("${CMAKE_VS_PLATFORM_NAME}" MATCHES "^[Aa][Rr][Mm]64$")
-        set(OOT3D_WINDOWS_ARM64 TRUE)
+        set(SM3DL_WINDOWS_ARM64 TRUE)
     else()
-        set(OOT3D_WINDOWS_ARM64 FALSE)
+        set(SM3DL_WINDOWS_ARM64 FALSE)
     endif()
 
     include(CMake/automate-vcpkg.cmake)
 
     set(VCPKG_TRIPLET x64-windows-static)
     set(VCPKG_TARGET_TRIPLET x64-windows-static)
-    if(OOT3D_WINDOWS_ARM64)
+    if(SM3DL_WINDOWS_ARM64)
         set(VCPKG_TRIPLET arm64-windows-static)
         set(VCPKG_TARGET_TRIPLET arm64-windows-static)
     endif()
@@ -124,7 +124,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
 
     if(NOT ("${CMAKE_VS_PLATFORM_NAME}" STREQUAL "x64"
         OR "${CMAKE_VS_PLATFORM_NAME}" STREQUAL "Win32"
-        OR OOT3D_WINDOWS_ARM64))
+        OR SM3DL_WINDOWS_ARM64))
         message(FATAL_ERROR "${CMAKE_VS_PLATFORM_NAME} arch is not supported!")
     endif()
 endif()
@@ -160,7 +160,7 @@ endif()
 # Common utils
 ################################################################################
 include(CMake/Utils.cmake)
-include(CMake/oot3d_target_defaults.cmake)
+include(CMake/sm3dl_target_defaults.cmake)
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux")
     get_linux_lsb_release_information()
@@ -195,39 +195,39 @@ add_compile_definitions(CONTROLLERBUTTONS_T=uint32_t)
 ################################################################################
 # Sub-projects
 ################################################################################
-option(OOT3D_FAST_DEV_LINK
+option(SM3DL_FAST_DEV_LINK
     "Disable large linker debug artifacts during iterative native builds" OFF)
-option(TRIAEVUM_DEVELOPER_TOOLS
+option(SM3DL_DEVELOPER_TOOLS
     "Developer build: F1 Dev Tools (warp screen and warp points); never public" OFF)
-if(TRIAEVUM_DEVELOPER_TOOLS AND NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+if(SM3DL_DEVELOPER_TOOLS AND NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     # Renderer diagnostics for the lighting lab (pica_surface_debug.h; Vulkan
     # only). Not on the Switch: a global definition would rebuild the 256
     # whole-AOT shards for a personal build that only wants the debug menu.
-    add_compile_definitions(TRIAEVUM_RENDERER_DEVELOPER_TOOLS=1)
+    add_compile_definitions(SM3DL_RENDERER_DEVELOPER_TOOLS=1)
 endif()
-option(OOT3D_ENABLE_VULKAN_RENDERER
-    "Build the Vulkan renderer used by native OoT3D executables" ON)
-set(THREE_DS_RECOMP_ENABLE_VULKAN ${OOT3D_ENABLE_VULKAN_RENDERER} CACHE BOOL
+option(SM3DL_ENABLE_VULKAN_RENDERER
+    "Build the Vulkan renderer used by native SM3DL executables" ON)
+set(THREE_DS_RECOMP_ENABLE_VULKAN ${SM3DL_ENABLE_VULKAN_RENDERER} CACHE BOOL
     "Build the native 3DS Vulkan backend" FORCE)
 # Before the sub-projects, so the build tree's root test file includes theirs.
 enable_testing()
-add_subdirectory(runtime/triaevum_module
-    ${CMAKE_BINARY_DIR}/triaevum_module)
+add_subdirectory(runtime/sm3dl_module
+    ${CMAKE_BINARY_DIR}/sm3dl_module)
 add_subdirectory(runtime/three_ds_recomp
     ${CMAKE_BINARY_DIR}/three_ds_recomp_runtime)
 target_compile_options(three_ds_recomp_runtime PRIVATE "${WARNING_OVERRIDE}")
 
-include(CMake/oot3d/native_runtime.cmake)
+include(CMake/sm3dl/native_runtime.cmake)
 
-include(CMake/oot3d/pica.cmake)
+include(CMake/sm3dl/pica.cmake)
 
-include(CMake/oot3d/ui_input.cmake)
+include(CMake/sm3dl/ui_input.cmake)
 
-add_subdirectory(tools/triaevum_release/tests)
+add_subdirectory(tools/sm3dl_release/tests)
 
-include(CMake/oot3d/host_services.cmake)
+include(CMake/sm3dl/host_services.cmake)
 
-include(CMake/oot3d/game.cmake)
+include(CMake/sm3dl/game.cmake)
 
-include(CMake/oot3d/tests.cmake)
+include(CMake/sm3dl/tests.cmake)
 

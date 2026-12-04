@@ -1,16 +1,16 @@
-#include "fast/oot3d/pica_ambient_occlusion_guide.h"
+#include "fast/sm3dl/pica_ambient_occlusion_guide.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr std::string_view kReadyMarker =
-    "// OOT3D_PICA_AMBIENT_OCCLUSION_GUIDE_READY";
+    "// SM3DL_PICA_AMBIENT_OCCLUSION_GUIDE_READY";
 constexpr std::string_view kMain = "void main()";
 constexpr std::string_view kOutput =
     "layout(location=4) out vec4 pica_ambient_guide;\n";
 constexpr std::string_view kExactOutput =
     "\n    pica_ambient_guide = vec4("
-    "clamp(oot3d_ao_response_rgb, vec3(0.0), vec3(1.0)), 1.0);";
+    "clamp(sm3dl_ao_response_rgb, vec3(0.0), vec3(1.0)), 1.0);";
 constexpr std::string_view kFallbackOutput =
     "\n    pica_ambient_guide = vec4(1.0, 1.0, 1.0, 1.0);\n";
 
@@ -21,7 +21,7 @@ uint64_t VariantKey(uint64_t original) noexcept {
         hash *= 1099511628211ULL;
     }
     constexpr std::string_view salt =
-        "OOT3D_PICA_AMBIENT_OCCLUSION_GUIDE_V3";
+        "SM3DL_PICA_AMBIENT_OCCLUSION_GUIDE_V3";
     for (const char value : salt) {
         hash ^= static_cast<uint8_t>(value);
         hash *= 1099511628211ULL;
@@ -73,4 +73,4 @@ BuildPicaAmbientOcclusionGuideVariant(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

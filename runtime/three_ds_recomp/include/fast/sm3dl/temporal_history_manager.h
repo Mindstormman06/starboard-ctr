@@ -1,12 +1,12 @@
 #pragma once
 
-#include "fast/oot3d/scene_view_bridge.h"
+#include "fast/sm3dl/scene_view_bridge.h"
 
 #include <array>
 #include <cstdint>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class TemporalResetReason : uint8_t {
     None,
@@ -68,4 +68,4 @@ class TemporalHistoryManager final {
 [[nodiscard]] bool InvertTemporalMatrix(
     const std::array<float, 16>& matrix, std::array<float, 16>& inverse);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

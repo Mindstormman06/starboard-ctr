@@ -1,17 +1,17 @@
 #pragma once
 
-#include "triaevum/rooted_filesystem_backend.h"
+#include "sm3dl/rooted_filesystem_backend.h"
 
 #include <filesystem>
 #include <memory>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-std::unique_ptr<triaevum::module::RootedFilesystemBackendV1>
-CreateTriAevumForgeContentFilesystem(
+std::unique_ptr<sm3dl::module::RootedFilesystemBackendV1>
+CreateSm3dlForgeContentFilesystem(
     const std::filesystem::path& contentIndexPath,
     const std::filesystem::path& saveRootOverride = {},
     std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

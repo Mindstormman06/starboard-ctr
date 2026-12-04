@@ -1,5 +1,5 @@
-#include "fast/oot3d/graphics_settings_persistence.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -9,7 +9,7 @@
 namespace {
 
 class MemoryGraphicsSettingsPersistence final
-    : public Fast::Oot3d::GraphicsSettingsPersistencePort {
+    : public Fast::Sm3dl::GraphicsSettingsPersistencePort {
   public:
     bool LoadRoot(nlohmann::json& root) override {
         root = Root;
@@ -36,19 +36,19 @@ class MemoryGraphicsSettingsPersistence final
 std::shared_ptr<MemoryGraphicsSettingsPersistence> Store() {
     static const auto persistence = [] {
         auto store = std::make_shared<MemoryGraphicsSettingsPersistence>();
-        auto initial = Fast::Oot3d::GraphicsSettingsService::Preset(
-            Fast::Oot3d::GraphicsPreset::Custom);
+        auto initial = Fast::Sm3dl::GraphicsSettingsService::Preset(
+            Fast::Sm3dl::GraphicsPreset::Custom);
         initial.FovMultiplier = 1.25F;
-        store->Root["Graphics"] = Fast::Oot3d::SerializeGraphicsSettings(initial);
-        Fast::Oot3d::InstallGraphicsSettingsPersistencePort(store);
+        store->Root["Graphics"] = Fast::Sm3dl::SerializeGraphicsSettings(initial);
+        Fast::Sm3dl::InstallGraphicsSettingsPersistencePort(store);
         return store;
     }();
     return persistence;
 }
 
-Fast::Oot3d::GraphicsSettingsRuntime& Runtime() {
+Fast::Sm3dl::GraphicsSettingsRuntime& Runtime() {
     Store();
-    return Fast::Oot3d::GraphicsSettingsRuntime::Instance();
+    return Fast::Sm3dl::GraphicsSettingsRuntime::Instance();
 }
 
 TEST(GraphicsSettingsRuntimeTest, PublishesChangesAndDefersOutputPersistenceUntilAcknowledged) {
@@ -78,7 +78,7 @@ TEST(GraphicsSettingsRuntimeTest, PublishesChangesAndDefersOutputPersistenceUnti
     const auto resizeValidation = runtime.Apply(resized);
     ASSERT_TRUE(resizeValidation.Accepted());
     EXPECT_EQ(runtime.PresentationStatus().Phase,
-              Fast::Oot3d::PresentationTransactionPhase::ApplyRequested);
+              Fast::Sm3dl::PresentationTransactionPhase::ApplyRequested);
     EXPECT_EQ(persistence->Root["Graphics"]["Output"]["Width"].get<uint32_t>(),
               before.Value.OutputWidth);
     EXPECT_EQ(persistence->Root["Graphics"]["Output"]["Height"].get<uint32_t>(),
@@ -86,7 +86,7 @@ TEST(GraphicsSettingsRuntimeTest, PublishesChangesAndDefersOutputPersistenceUnti
 
     ASSERT_TRUE(runtime.AcknowledgePresentationApplied(resized));
     EXPECT_EQ(runtime.PresentationStatus().Phase,
-              Fast::Oot3d::PresentationTransactionPhase::Idle);
+              Fast::Sm3dl::PresentationTransactionPhase::Idle);
     EXPECT_EQ(persistence->Root["Graphics"]["Output"]["Width"]
                   .get<uint32_t>(),
               1920U);
@@ -97,7 +97,7 @@ TEST(GraphicsSettingsRuntimeTest, PublishesChangesAndDefersOutputPersistenceUnti
 }
 
 TEST(GraphicsSettingsRuntimeTest, SavesLoadsAndDeletesUserPresetsButNeverBuiltIns) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     const auto persistence = Store();
     auto& runtime = Runtime();
     const auto output = runtime.Snapshot();
@@ -161,7 +161,7 @@ TEST(GraphicsSettingsRuntimeTest, SavesLoadsAndDeletesUserPresetsButNeverBuiltIn
 }
 
 TEST(GraphicsPresetLibraryTest, RoundTripsAndKeepsNewerPresets) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GraphicsPresetLibrary library;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Enhanced);
     settings.OutputWidth = 1234U;

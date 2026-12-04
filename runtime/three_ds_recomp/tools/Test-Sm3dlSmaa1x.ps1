@@ -13,24 +13,24 @@ $ErrorActionPreference = "Stop"
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $harness = Join-Path $rendererRoot `
-    "tools\Invoke-Oot3dRendererDev.ps1"
+    "tools\Invoke-Sm3dlndererDev.ps1"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot `
     "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
 $environmentNames = @(
-    "OOT3D_VULKAN_VALIDATION",
-    "OOT3D_GRAPHICS_FXAA",
-    "OOT3D_GRAPHICS_SMAA",
-    "OOT3D_GRAPHICS_MSAA",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_GRAPHICS_NIS",
-    "OOT3D_GRAPHICS_FSR",
-    "OOT3D_GRAPHICS_DLSS",
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_AO_QUALITY",
-    "OOT3D_GRAPHICS_HIZ",
-    "OOT3D_GRAPHICS_SSSR"
+    "SM3DL_VULKAN_VALIDATION",
+    "SM3DL_GRAPHICS_FXAA",
+    "SM3DL_GRAPHICS_SMAA",
+    "SM3DL_GRAPHICS_MSAA",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_GRAPHICS_NIS",
+    "SM3DL_GRAPHICS_FSR",
+    "SM3DL_GRAPHICS_DLSS",
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_AO_QUALITY",
+    "SM3DL_GRAPHICS_HIZ",
+    "SM3DL_GRAPHICS_SSSR"
 )
 $savedEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -91,9 +91,9 @@ function Assert-CleanValidation {
 }
 
 try {
-    $env:OOT3D_VULKAN_VALIDATION = "1"
-    $env:OOT3D_GRAPHICS_AO = "1"
-    $env:OOT3D_GRAPHICS_AO_QUALITY = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
+    $env:SM3DL_GRAPHICS_AO = "1"
+    $env:SM3DL_GRAPHICS_AO_QUALITY = "1"
 
     & $harness -SkipBuild:$SkipBuild `
         -Frames $Frames -MaxSeconds $MaxSeconds | Out-Host
@@ -103,7 +103,7 @@ try {
     $reference = Read-RunArtifacts
     Assert-CleanValidation $reference.Frames "SMAA reference"
 
-    $env:OOT3D_GRAPHICS_SMAA = "1"
+    $env:SM3DL_GRAPHICS_SMAA = "1"
     & $harness -SkipBuild `
         -Frames $Frames -MaxSeconds $MaxSeconds | Out-Host
     if ($LASTEXITCODE -ne 0) {

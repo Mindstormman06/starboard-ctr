@@ -1,9 +1,9 @@
-#include "oot3d_scene_environment.h"
+#include "sm3dl_scene_environment.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 float Mix(float a, float b, float w) { return std::lerp(a, b, w); }
 float Angle(float a, float b, float w) {
@@ -78,4 +78,4 @@ SceneEnvironmentProfile BlendSceneEnvironmentProfiles(const SceneEnvironmentProf
   }
   return out;
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

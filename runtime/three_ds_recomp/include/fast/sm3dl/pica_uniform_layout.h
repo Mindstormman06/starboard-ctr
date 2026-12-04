@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr std::size_t kPicaPackedVec4Bytes = 4U * sizeof(float);
 
@@ -92,4 +92,4 @@ static_assert(kPicaPackedFragmentControlOffset == 2480U);
 static_assert(kPicaPackedFragmentProcTexOffset == 2496U);
 static_assert(kPicaPackedFragmentUniformSize == 6112U);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

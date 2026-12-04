@@ -1,11 +1,11 @@
-#include "oot3d_native_a32_savestate.h"
+#include "sm3dl_native_a32_savestate.h"
 
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_dsp_hle.h"
-#include "oot3d_native_a32_process.h"
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_pica_submission.h"
-#include "oot3d_savestate_library.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_process.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_pica_submission.h"
+#include "sm3dl_savestate_library.h"
 #include "fast/renderer3ds/pica_guest_extent_snapshot.h"
 
 #include <chrono>
@@ -22,10 +22,10 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_a32_savestate_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_a32_savestate_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -51,12 +51,12 @@ int main() {
             "automated capture leaked the restored guest frame domain");
 
     const auto root = std::filesystem::temp_directory_path() /
-                      "oot3d_native_a32_savestate_test";
-    const auto statePath = root / "checkpoint.oot3dsav";
+                      "sm3dl_native_a32_savestate_test";
+    const auto statePath = root / "checkpoint.sm3dlsav";
     std::error_code cleanupError;
     std::filesystem::remove_all(root, cleanupError);
 
-    Oot3dNativePicaFrontend picaFrontend;
+    Sm3dlNativePicaFrontend picaFrontend;
     NativeA32CtrHostConfig hostConfig;
     hostConfig.LinearHeapBaseAddress = 0x00100000U;
     hostConfig.LinearHeapSize = 0x1000U;
@@ -65,7 +65,7 @@ int main() {
     hostConfig.PicaFrontend = &picaFrontend;
     hostConfig.SaveDataDirectory = root / "savedata";
     NativeA32CtrHostServices host(hostConfig);
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     std::string error;
     Require(process.MapRegion(
@@ -74,12 +74,12 @@ int main() {
     Require(process.Memory().Write32(0x00100020U, 0x12345678U),
             "cannot initialize guest memory");
 
-    Oot3dPicaPhysicalMemoryView picaMemory(
+    Sm3dlPicaPhysicalMemoryView picaMemory(
         process.Memory(), {{0x20000000U, 0x00100000U, 0x1000U}});
-    Oot3dNativePicaSubmissionQueue submissionQueue(picaMemory, true);
+    Sm3dlNativePicaSubmissionQueue submissionQueue(picaMemory, true);
     NativeA32DspHle dspHle({{0x20000000U, 0x00100000U, 0x1000U}});
     const NativeA32SavestateCompatibility compatibility{
-        "code-sha", "oot3d", "source-snapshot"};
+        "code-sha", "sm3dl", "source-snapshot"};
     NativeA32SavestateRuntimeState runtime{
         321U, 17U, 0x123456789ULL,
         static_cast<uint32_t>(NativeA32ProcessRunKind::Waiting)};
@@ -101,7 +101,7 @@ int main() {
     runtime.PicaVisualReplayStateAvailable = true;
     runtime.PicaVisualReplayState = {0x50U, 0x56U, 0x52U, 0x31U};
     runtime.PicaTextureCacheAvailable = true;
-    Oot3d::Renderer::PicaTextureCacheEntrySnapshot cachedTexture;
+    Sm3dl::Renderer::PicaTextureCacheEntrySnapshot cachedTexture;
     cachedTexture.ContentHash = 0x1122334455667788ULL;
     cachedTexture.ReplacementGeneration = 3U;
     cachedTexture.PhysicalAddress = 0x20000100U;
@@ -121,7 +121,7 @@ int main() {
     runtime.PicaTextureCache.push_back(cachedTexture);
     // A GPU copy version carries its identity in CopyProducer; the renderer
     // leaves every ordinary native cache key field zero for these entries.
-    Oot3d::Renderer::PicaTextureCacheEntrySnapshot copiedTexture;
+    Sm3dl::Renderer::PicaTextureCacheEntrySnapshot copiedTexture;
     copiedTexture.ImageWidth = 2U;
     copiedTexture.ImageHeight = 1U;
     copiedTexture.PixelBytes = {
@@ -145,7 +145,7 @@ int main() {
     copiedTexture.PixelBytes[0] = 0x99U;
     runtime.PicaTextureCache.push_back(copiedTexture);
     runtime.PicaColorTargetsAvailable = true;
-    Oot3d::Renderer::PicaRenderTargetColorSnapshot target;
+    Sm3dl::Renderer::PicaRenderTargetColorSnapshot target;
     target.ColorPhysicalAddress = 0x20000200U;
     target.DepthPhysicalAddress = 0x20000400U;
     target.FramebufferWidth = 2U;
@@ -170,7 +170,7 @@ int main() {
     target.StencilValues = {1U, 2U};
     runtime.PicaColorTargets.push_back(target);
     runtime.PicaPresentationStateAvailable = true;
-    Oot3d::Renderer::PicaDisplayImageColorSnapshot displayImage;
+    Sm3dl::Renderer::PicaDisplayImageColorSnapshot displayImage;
     displayImage.OutputPhysicalAddress = 0x20000600U;
     displayImage.ImageWidth = 2U;
     displayImage.ImageHeight = 1U;
@@ -187,10 +187,10 @@ int main() {
     displayImage.DepthTargetFramebufferDepthFormat = 2U;
     runtime.PicaPresentationState.DisplayImages.push_back(displayImage);
     runtime.PicaPresentationState.LastPresentedTransfer =
-        Oot3d::Renderer::PicaDisplayTransferView{
+        Sm3dl::Renderer::PicaDisplayTransferView{
             9U, 0U, 0x20000200U, 0x20000600U,
             2U, 1U, 2U, 1U, 0U, true,
-            Oot3d::Renderer::PicaPresentationMode::Replace};
+            Sm3dl::Renderer::PicaPresentationMode::Replace};
     NativeA32SavestateIoResult io;
     Require(SaveNativeA32State(
                 statePath, compatibility, runtime, process, host,
@@ -201,7 +201,7 @@ int main() {
                 std::filesystem::is_regular_file(statePath),
             "savestate container was not written");
     const uint64_t semanticFingerprint = io.SemanticFingerprint;
-    const auto redundantStatePath = root / "redundant-write.oot3dsav";
+    const auto redundantStatePath = root / "redundant-write.sm3dlsav";
     Require(process.Memory().Write32(0x00100020U, 0x12345678U),
             "cannot issue redundant guest-memory write");
     NativeA32SavestateIoResult redundantIo;
@@ -222,7 +222,7 @@ int main() {
         malformed.PicaTextureCache[1].CopyProducer.CompletionId = 0U;
         std::string producerError;
         Require(!SaveNativeA32State(
-                    root / "malformed-producer-id.oot3dsav", compatibility,
+                    root / "malformed-producer-id.sm3dlsav", compatibility,
                     malformed, process, host, picaFrontend, submissionQueue,
                     dspHle, nullptr, &producerError),
                 "savestate accepted a producer without a completion identity");
@@ -233,7 +233,7 @@ int main() {
             0x20000100U;
         std::string producerError;
         Require(!SaveNativeA32State(
-                    root / "malformed-producer-layout.oot3dsav", compatibility,
+                    root / "malformed-producer-layout.sm3dlsav", compatibility,
                     malformed, process, host, picaFrontend, submissionQueue,
                     dspHle, nullptr, &producerError),
                 "savestate accepted a producer span outside its source");
@@ -243,7 +243,7 @@ int main() {
         malformed.PicaTextureCache[1].PixelBytes.resize(4U);
         std::string producerError;
         Require(!SaveNativeA32State(
-                    root / "malformed-producer-pixels.oot3dsav", compatibility,
+                    root / "malformed-producer-pixels.sm3dlsav", compatibility,
                     malformed, process, host, picaFrontend, submissionQueue,
                     dspHle, nullptr, &producerError),
                 "savestate accepted a producer with incomplete pixels");
@@ -288,14 +288,14 @@ int main() {
         writeWord(legacy, 24U, 8U, fnv(document.data(), document.size()));
         writeWord(legacy, 32U, 8U, 0U);
         legacy.insert(legacy.end(), document.begin(), document.end());
-        const auto legacyPath = root / "uncompressed-v1.oot3dsav";
+        const auto legacyPath = root / "uncompressed-v1.sm3dlsav";
         std::ofstream(legacyPath, std::ios::binary)
             .write(reinterpret_cast<const char*>(legacy.data()),
                    static_cast<std::streamsize>(legacy.size()));
 
         auto wrongSize = file;
         writeWord(wrongSize, 32U, 8U, io.PayloadBytes + 1U);
-        const auto wrongSizePath = root / "wrong-document-size.oot3dsav";
+        const auto wrongSizePath = root / "wrong-document-size.sm3dlsav";
         std::ofstream(wrongSizePath, std::ios::binary)
             .write(reinterpret_cast<const char*>(wrongSize.data()),
                    static_cast<std::streamsize>(wrongSize.size()));
@@ -487,7 +487,7 @@ int main() {
             Fast::Renderer3ds::kPicaGuestExtentRenderScalePermille;
         moment.HostSettingsAvailable = true;
         moment.HostSettingsJson = R"({"schema":1,"language":"it"})";
-        const auto momentPath = root / "moment.oot3dsav";
+        const auto momentPath = root / "moment.sm3dlsav";
         Require(SaveNativeA32State(momentPath, compatibility, moment, process,
                                    host, picaFrontend, submissionQueue, dspHle,
                                    nullptr, &error),
@@ -510,7 +510,7 @@ int main() {
 
         auto withGuides = moment;
         withGuides.PicaColorTargets[0].NormalGuideRgba8.assign(8U, 0x80U);
-        Require(!SaveNativeA32State(root / "guest-guides.oot3dsav",
+        Require(!SaveNativeA32State(root / "guest-guides.sm3dlsav",
                                     compatibility, withGuides, process, host,
                                     picaFrontend, submissionQueue, dspHle,
                                     nullptr, &error),
@@ -520,7 +520,7 @@ int main() {
         scaled.PicaColorTargets[0].ColorRgba8.resize(16U);
         scaled.PicaColorTargets[0].DepthValues.resize(4U, 1.0F);
         scaled.PicaColorTargets[0].StencilValues.resize(4U);
-        Require(!SaveNativeA32State(root / "guest-scaled.oot3dsav",
+        Require(!SaveNativeA32State(root / "guest-scaled.sm3dlsav",
                                     compatibility, scaled, process, host,
                                     picaFrontend, submissionQueue, dspHle,
                                     nullptr, &error),
@@ -577,7 +577,7 @@ int main() {
     // The default folder: next to the executable in the portable layout,
     // beside the save data where the executable sits in a read-only image.
     {
-        const std::filesystem::path exe = "/opt/app", data = "/home/u/TriAevum/data";
+        const std::filesystem::path exe = "/opt/app", data = "/home/u/Sm3dl/data";
         Require(DefaultSavestateDirectory(true, exe, data / "savedata") == exe / "savestates",
                 "the portable layout does not keep states next to the executable");
         Require(DefaultSavestateDirectory(false, exe, data / "savedata") == data / "savestates" &&
@@ -601,7 +601,7 @@ int main() {
         const auto plain = library.NewStatePath(false, now);
         const auto withSettings = library.NewStatePath(true, now);
         Require(plain.parent_path() == defaultFolder &&
-                    plain.extension() == ".oot3dsav" &&
+                    plain.extension() == ".sm3dlsav" &&
                     !SavestateLibrary::NameCarriesSettings(plain) &&
                     SavestateLibrary::NameCarriesSettings(withSettings),
                 "state names do not record their kind");
@@ -633,7 +633,7 @@ int main() {
         Require(request && request->Kind == SavestateRequestKind::Save &&
                     !reopened.TakeRequest(),
                 "the latest request must replace an unserviced one");
-        const auto slot = libraryRoot / "scripted" / "quick.oot3dsav";
+        const auto slot = libraryRoot / "scripted" / "quick.sm3dlsav";
         SavestateLibrary fixed(preferences, defaultFolder, slot);
         Require(fixed.NewStatePath(true) == slot && fixed.LastState() == slot &&
                     !fixed.SetDirectory(chosen, &error),
@@ -641,6 +641,6 @@ int main() {
     }
 
     std::filesystem::remove_all(root, cleanupError);
-    std::cout << "oot3d_native_a32_savestate_tests: ok\n";
+    std::cout << "sm3dl_native_a32_savestate_tests: ok\n";
     return 0;
 }

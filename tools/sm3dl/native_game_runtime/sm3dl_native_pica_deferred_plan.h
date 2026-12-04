@@ -1,7 +1,7 @@
 #pragma once
 
-#include "oot3d_native_pica_visual_frame.h"
-#include "oot3d_native_pica_vulkan_plan.h"
+#include "sm3dl_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -14,9 +14,9 @@
 #include <thread>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-class Oot3dPicaDeferredPlanBuilder;
+class Sm3dlPicaDeferredPlanBuilder;
 
 // Draw submissions of one drain pass whose Vulkan/GL plans are built off the
 // guest thread. Every submission is already an immutable snapshot (register
@@ -28,16 +28,16 @@ class Oot3dPicaDeferredPlanBuilder;
 // Publish, Submissions, Plans and Status belong to the builder and are only
 // touched under its mutex; Slots are immutable and may be read by anyone.
 //
-// Batches are recycled (Oot3dPicaDeferredPlanBuilder's pool): every vector
+// Batches are recycled (Sm3dlPicaDeferredPlanBuilder's pool): every vector
 // keeps its capacity, so a steady game allocates no batch storage per drain
 // pass. Plans and Errors may hold more elements than the current Status.
-struct Oot3dPicaDeferredPlanBatch {
+struct Sm3dlPicaDeferredPlanBatch {
     enum class SlotStatus : uint8_t { Unused, Pending, Built, Failed, Taken };
 
-    Oot3dPicaDeferredPlanBuilder* Builder = nullptr;
-    std::vector<Oot3dPicaDrawSubmission> Submissions;
-    std::vector<Oot3dPicaDeferredPlanSlot> Slots;
-    std::vector<Oot3dPicaVulkanDrawPlan> Plans;
+    Sm3dlPicaDeferredPlanBuilder* Builder = nullptr;
+    std::vector<Sm3dlPicaDrawSubmission> Submissions;
+    std::vector<Sm3dlPicaDeferredPlanSlot> Slots;
+    std::vector<Sm3dlPicaVulkanDrawPlan> Plans;
     std::vector<SlotStatus> Status;
     std::vector<std::string> Errors;
     bool Published = false;
@@ -46,7 +46,7 @@ struct Oot3dPicaDeferredPlanBatch {
     uint32_t PlaceholderCount = 0U;
 };
 
-struct Oot3dPicaDeferredPlanStats {
+struct Sm3dlPicaDeferredPlanStats {
     // Batches alive (placeholders, frames in flight, worker queue) and kept
     // for reuse; both must stay small and constant.
     uint64_t LiveBatches = 0;
@@ -78,15 +78,15 @@ struct Oot3dPicaDeferredPlanStats {
 // guest thread inside a synchronous render command). All builds share one
 // shader-source cache and are serialized by one mutex, so the cache never sees
 // two threads at once.
-class Oot3dPicaDeferredPlanBuilder final {
+class Sm3dlPicaDeferredPlanBuilder final {
   public:
-    explicit Oot3dPicaDeferredPlanBuilder(
-        Oot3dPicaVulkanShaderSourceCache& shaderCache);
-    ~Oot3dPicaDeferredPlanBuilder();
+    explicit Sm3dlPicaDeferredPlanBuilder(
+        Sm3dlPicaVulkanShaderSourceCache& shaderCache);
+    ~Sm3dlPicaDeferredPlanBuilder();
 
-    Oot3dPicaDeferredPlanBuilder(const Oot3dPicaDeferredPlanBuilder&) = delete;
-    Oot3dPicaDeferredPlanBuilder& operator=(
-        const Oot3dPicaDeferredPlanBuilder&) = delete;
+    Sm3dlPicaDeferredPlanBuilder(const Sm3dlPicaDeferredPlanBuilder&) = delete;
+    Sm3dlPicaDeferredPlanBuilder& operator=(
+        const Sm3dlPicaDeferredPlanBuilder&) = delete;
 
     // Deferred planning is used only while enabled; the worker pre-builds
     // published batches (otherwise plans are built when resolved).
@@ -94,7 +94,7 @@ class Oot3dPicaDeferredPlanBuilder final {
     [[nodiscard]] bool Deferred() const noexcept { return mDeferred; }
     [[nodiscard]] bool WorkerEnabled() const noexcept { return mWorker; }
     // The worker also decodes the new textures of each plan it builds into
-    // Fast::Oot3d::SharedPicaPredecodeCache(), which the GL backend uploads
+    // Fast::Sm3dl::SharedPicaPredecodeCache(), which the GL backend uploads
     // from instead of decoding on the render thread (pica_texture_predecode.h).
     void SetPredecodeTextures(bool enabled) noexcept {
         mPredecodeTextures.store(enabled, std::memory_order_relaxed);
@@ -104,35 +104,35 @@ class Oot3dPicaDeferredPlanBuilder final {
     void StopWorker();
 
     // Builds immediately on the calling thread (the serial path).
-    bool Build(Oot3dPicaDrawSubmission& submission,
-               Oot3dPicaVulkanDrawPlan& plan, std::string* error = nullptr);
+    bool Build(Sm3dlPicaDrawSubmission& submission,
+               Sm3dlPicaVulkanDrawPlan& plan, std::string* error = nullptr);
 
     // Takes the drained submissions by swapping vectors: `drained` comes back
     // empty with the capacity of a recycled batch, ready for the submission
     // queue to fill again. No submission is copied.
-    std::shared_ptr<Oot3dPicaDeferredPlanBatch> BeginBatch(
-        std::vector<Oot3dPicaDrawSubmission>& drained);
+    std::shared_ptr<Sm3dlPicaDeferredPlanBatch> BeginBatch(
+        std::vector<Sm3dlPicaDrawSubmission>& drained);
     // The placeholder plan of one submission, before Publish: identity, the
     // decoded state (framebuffer, viewport) the guest-side frame accounting
     // reads, and the copy producers its textures reference. Everything else
     // is filled when the plan is resolved.
-    Oot3dPicaVulkanDrawPlan MakeDeferredPlan(
-        const std::shared_ptr<Oot3dPicaDeferredPlanBatch>& batch,
+    Sm3dlPicaVulkanDrawPlan MakeDeferredPlan(
+        const std::shared_ptr<Sm3dlPicaDeferredPlanBatch>& batch,
         size_t index);
     // The same placeholder written into a default-constructed plan that
     // already sits where it will stay (the accumulator's pending vector),
     // so the guest thread moves no plan (config/offload_plan).
     void FillDeferredPlan(
-        const std::shared_ptr<Oot3dPicaDeferredPlanBatch>& batch,
-        size_t index, Oot3dPicaVulkanDrawPlan& plan);
+        const std::shared_ptr<Sm3dlPicaDeferredPlanBatch>& batch,
+        size_t index, Sm3dlPicaVulkanDrawPlan& plan);
     // Hands the batch over; the guest thread must not touch its submissions
     // afterwards.
-    void Publish(std::shared_ptr<Oot3dPicaDeferredPlanBatch> batch);
+    void Publish(std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch);
 
-    [[nodiscard]] Oot3dPicaDeferredPlanStats Stats() const noexcept;
+    [[nodiscard]] Sm3dlPicaDeferredPlanStats Stats() const noexcept;
 
   private:
-    friend bool ResolveOot3dPicaDeferredDrawPlan(Oot3dPicaVulkanDrawPlan&,
+    friend bool ResolveSm3dlPicaDeferredDrawPlan(Sm3dlPicaVulkanDrawPlan&,
                                                  std::string*);
     friend class DeferredPlanResolver;
 
@@ -140,25 +140,25 @@ class Oot3dPicaDeferredPlanBuilder final {
     // holds one of its placeholders, on any thread.
     struct BatchPool {
         std::mutex Mutex;
-        std::vector<std::unique_ptr<Oot3dPicaDeferredPlanBatch>> Free;
+        std::vector<std::unique_ptr<Sm3dlPicaDeferredPlanBatch>> Free;
         std::atomic<uint64_t> Live{0};
         std::atomic<uint64_t> Allocated{0};
     };
     struct BatchRecycler {
         std::shared_ptr<BatchPool> Pool;
-        void operator()(Oot3dPicaDeferredPlanBatch* batch) const noexcept;
+        void operator()(Sm3dlPicaDeferredPlanBatch* batch) const noexcept;
     };
 
     // Builds a pending slot; returns the nanoseconds spent (0: nothing to
     // build). Callers accumulate and publish their counters in bulk.
-    uint64_t BuildSlotLocked(Oot3dPicaDeferredPlanBatch& batch, size_t index);
+    uint64_t BuildSlotLocked(Sm3dlPicaDeferredPlanBatch& batch, size_t index);
     // Takes the build mutex, timing it only when it is contended.
     void LockBuild(std::unique_lock<std::mutex>& lock,
                    std::atomic<uint64_t>& waits,
                    std::atomic<uint64_t>& nanoseconds);
     void WorkerLoop();
 
-    Oot3dPicaVulkanShaderSourceCache& mShaderCache;
+    Sm3dlPicaVulkanShaderSourceCache& mShaderCache;
     std::shared_ptr<BatchPool> mPool = std::make_shared<BatchPool>();
     bool mDeferred = false;
     bool mWorker = false;
@@ -166,7 +166,7 @@ class Oot3dPicaDeferredPlanBuilder final {
     std::mutex mBuildMutex;
     mutable std::mutex mQueueMutex;
     std::condition_variable mQueueReady;
-    std::deque<std::shared_ptr<Oot3dPicaDeferredPlanBatch>> mQueue;
+    std::deque<std::shared_ptr<Sm3dlPicaDeferredPlanBatch>> mQueue;
     bool mStop = false;
     // Mirror of mStop the worker polls between slots without a lock.
     std::atomic<bool> mStopRequested{false};
@@ -189,12 +189,12 @@ class Oot3dPicaDeferredPlanBuilder final {
 // Replaces a deferred placeholder with its built plan (no-op for a built
 // plan). Builds it now if the worker has not. Not for two threads on the same
 // plan; each placeholder resolves once.
-bool ResolveOot3dPicaDeferredDrawPlan(Oot3dPicaVulkanDrawPlan& plan,
+bool ResolveSm3dlPicaDeferredDrawPlan(Sm3dlPicaVulkanDrawPlan& plan,
                                       std::string* error = nullptr);
 
 // Resolves every draw of a frame and completes the strict identities that
 // FinishFrames leaves to the resolution of a frame holding placeholders.
-bool ResolveOot3dPicaDeferredVisualFrame(Oot3dPicaVisualFrame& frame,
+bool ResolveSm3dlPicaDeferredVisualFrame(Sm3dlPicaVisualFrame& frame,
                                          std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

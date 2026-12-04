@@ -1,7 +1,7 @@
-#include "fast/oot3d/grass_shadow_grid_pass.h"
-#include "fast/oot3d/grass_shader_sources.h"
+#include "fast/sm3dl/grass_shadow_grid_pass.h"
+#include "fast/sm3dl/grass_shader_sources.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 void Check(VkResult result) {
     if (result != VK_SUCCESS)
@@ -373,5 +373,5 @@ void GrassShadowGridPass::Shutdown() {
     }
     mImpl = std::make_unique<Impl>();
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

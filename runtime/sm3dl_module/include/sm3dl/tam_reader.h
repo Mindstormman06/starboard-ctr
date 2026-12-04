@@ -1,7 +1,7 @@
-#ifndef TRIAEVUM_TAM_READER_H
-#define TRIAEVUM_TAM_READER_H
+#ifndef SM3DL_TAM_READER_H
+#define SM3DL_TAM_READER_H
 
-#include "triaevum/tam_format.h"
+#include "sm3dl/tam_format.h"
 
 #include <array>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 enum class TamErrorCode {
   None,
@@ -56,6 +56,6 @@ struct TamParseResult {
 [[nodiscard]] TamParseResult ParseTam(std::span<const std::uint8_t> file,
                                       std::uint32_t expectedRuntimeAbi);
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

@@ -1,6 +1,6 @@
 // Native PICA on Vulkan: savestate capture and restore of textures, targets and presentation state,
 // completions and resets.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 #include "fast/renderer3ds/pica_guest_extent_snapshot.h"
 
@@ -673,7 +673,7 @@ bool GfxRenderingAPIVulkan::RestorePicaTextureCache(
                 surface.ImageWidth = snapshot.ImageWidth;
                 surface.ImageHeight = snapshot.ImageHeight;
                 surface.Encoding =
-                    static_cast<Oot3d::SceneColorEncoding>(
+                    static_cast<Sm3dl::SceneColorEncoding>(
                         producer.ColorEncoding);
                 surface.SceneEffectsResolved =
                     producer.SceneEffectsResolved;
@@ -711,7 +711,7 @@ bool GfxRenderingAPIVulkan::RestorePicaTextureCache(
             texture.Rgba8 = snapshot.PixelBytes;
             texture.CustomReplacementApplied = snapshot.CustomReplacement;
             if (snapshot.CustomReplacement)
-                texture.CustomReplacementPixelHash = ::Oot3d::Renderer::AzaharCityHash64(texture.Rgba8);
+                texture.CustomReplacementPixelHash = ::Sm3dl::Renderer::AzaharCityHash64(texture.Rgba8);
             texture.SamplerState.MinFilter = snapshot.NativeType != 2U
                 ? NativePicaMinFilter(snapshot.MinLinear,
                                       snapshot.MipLinear,
@@ -845,8 +845,8 @@ bool GfxRenderingAPIVulkan::RestorePicaColorTargets(
         // the settings, so the targets are created at the settings' scale and
         // that frame keeps them. A legacy state at another scale is restored at
         // its own scale and the first frame replaces it, as any scale change.
-        const float settingsScale = Oot3d::ResolveInternalResolutionScale(
-            Oot3d::GraphicsSettingsRuntime::Instance().SnapshotForRendering().Value);
+        const float settingsScale = Sm3dl::ResolveInternalResolutionScale(
+            Sm3dl::GraphicsSettingsRuntime::Instance().SnapshotForRendering().Value);
         float restoreScale = mInternalResolutionScale;
         if (guestExtent) {
             restoreScale = settingsScale;
@@ -1319,7 +1319,7 @@ bool GfxRenderingAPIVulkan::ResetPicaState(
         mHiZOutputValid = false;
         mAmbientOcclusionOutputValid = false;
         mInteractiveGrassPass.ResetTemporalState();
-        Oot3d::GrassSceneBridge::Instance().Clear();
+        Sm3dl::GrassSceneBridge::Instance().Clear();
         mTemporalHistory.Reset();
         mPicaTemporalHistory.Reset();
         mNativePicaCompositionSchedule.Reset();
@@ -1366,10 +1366,10 @@ bool GfxRenderingAPIVulkan::ResetPicaState(
 
 bool GfxRenderingAPIVulkan::ResetTitleState(std::string* error) {
     try {
-        Oot3d::GrassSceneBridge::Instance().Clear();
-        Oot3d::GrassInteractionBridge::Instance().Reset();
-        Oot3d::VisualClock::Instance().Reset();
-        Oot3d::SceneViewRuntime::Instance().Reset();
+        Sm3dl::GrassSceneBridge::Instance().Clear();
+        Sm3dl::GrassInteractionBridge::Instance().Reset();
+        Sm3dl::VisualClock::Instance().Reset();
+        Sm3dl::SceneViewRuntime::Instance().Reset();
         mNativeSceneView.Reset();
         mPreparedShadowCasterView.Reset();
         mPicaScenePublications.Reset();

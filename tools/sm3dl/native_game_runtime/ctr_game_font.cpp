@@ -4,7 +4,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 void SetError(std::string* error, std::string text) {
@@ -444,4 +444,4 @@ std::optional<CtrFont> LoadCtrGameFont(const std::filesystem::path& image, uint6
     return ParseCtrFont(*file, error);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_geometry_registry.h"
+#include "fast/sm3dl/pica_geometry_registry.h"
 
 #include <algorithm>
 #include <array>
@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
@@ -310,4 +310,4 @@ void PicaGeometryRegistry::Clear() {
     mImpl->Statistics = {};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

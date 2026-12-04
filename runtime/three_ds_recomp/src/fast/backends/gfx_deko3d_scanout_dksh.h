@@ -1,6 +1,6 @@
 #pragma once
-// Gerado por tools/oot3d/deko3d_scanout/gen.py (uam) a partir de
-// tools/oot3d/deko3d_scanout/scanout_{vsh,fsh}.glsl e depthonly_fsh.glsl. Não editar à mão.
+// Gerado por tools/sm3dl/deko3d_scanout/gen.py (uam) a partir de
+// tools/sm3dl/deko3d_scanout/scanout_{vsh,fsh}.glsl e depthonly_fsh.glsl. Não editar à mão.
 #include <cstdint>
 
 namespace Fast::Deko3d {

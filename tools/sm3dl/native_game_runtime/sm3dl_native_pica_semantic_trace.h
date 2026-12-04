@@ -1,7 +1,7 @@
 #pragma once
 
-#include "oot3d_native_pica_submission.h"
-#include "oot3d_native_pica_vulkan_plan.h"
+#include "sm3dl_native_pica_submission.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -12,20 +12,20 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-inline constexpr std::string_view kOot3dPicaSemanticTraceFormat =
-    "oot3d_pica_semantic_trace_v1";
+inline constexpr std::string_view kSm3dlPicaSemanticTraceFormat =
+    "sm3dl_pica_semantic_trace_v1";
 
-class Oot3dPicaSemanticTraceWriter {
+class Sm3dlPicaSemanticTraceWriter {
   public:
-    explicit Oot3dPicaSemanticTraceWriter(
+    explicit Sm3dlPicaSemanticTraceWriter(
         const std::filesystem::path& outputPath);
-    ~Oot3dPicaSemanticTraceWriter();
+    ~Sm3dlPicaSemanticTraceWriter();
 
-    Oot3dPicaSemanticTraceWriter(const Oot3dPicaSemanticTraceWriter&) = delete;
-    Oot3dPicaSemanticTraceWriter& operator=(
-        const Oot3dPicaSemanticTraceWriter&) = delete;
+    Sm3dlPicaSemanticTraceWriter(const Sm3dlPicaSemanticTraceWriter&) = delete;
+    Sm3dlPicaSemanticTraceWriter& operator=(
+        const Sm3dlPicaSemanticTraceWriter&) = delete;
 
     bool Enabled() const noexcept;
     const std::filesystem::path& OutputPath() const noexcept;
@@ -35,22 +35,22 @@ class Oot3dPicaSemanticTraceWriter {
                       std::string_view uiProfile);
     void RecordMemoryFill(
         uint64_t presentationFrame, uint32_t guestFrame,
-        const Oot3dPicaMemoryFillSubmission& fill);
+        const Sm3dlPicaMemoryFillSubmission& fill);
     void RecordDisplayTransfer(
         uint64_t presentationFrame, uint32_t guestFrame,
-        const Oot3dPicaDisplayTransferSubmission& transfer,
+        const Sm3dlPicaDisplayTransferSubmission& transfer,
         bool selectedForTopAtSubmission,
         bool topScreenBackdropSuppressionActive);
     void RecordDraw(uint64_t presentationFrame, uint32_t guestFrame,
-                    const Oot3dPicaDrawSubmission& submission,
-                    const Oot3dPicaVulkanDrawPlan& plan,
+                    const Sm3dlPicaDrawSubmission& submission,
+                    const Sm3dlPicaVulkanDrawPlan& plan,
                     bool suppressed, bool usesCommonBackground,
                     bool opaqueTargetInitialization);
     void RecordPresentationSelection(
         uint64_t presentationFrame, uint32_t guestFrame,
         bool lcdForceBlack, std::optional<uint32_t> topAddressLeft,
         std::optional<uint32_t> topAddressRight,
-        const Oot3dPicaDisplayTransferSubmission* selectedTransfer);
+        const Sm3dlPicaDisplayTransferSubmission* selectedTransfer);
     void RecordFrameBoundary(uint64_t presentationFrame,
                              uint32_t guestFrame,
                              bool guestAdvanced);
@@ -68,4 +68,4 @@ class Oot3dPicaSemanticTraceWriter {
     std::unordered_set<uint64_t> mWrittenFragmentSources;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

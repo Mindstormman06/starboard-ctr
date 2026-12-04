@@ -15,7 +15,7 @@ except ImportError:
     from release_platform import catalog_platform, host_platform
 
 
-FORMAT = "triaevum_precompiled_titles_v1"
+FORMAT = "sm3dl_precompiled_titles_v1"
 MODEL = "precompiled_title_rom_import_v1"
 CATALOG = "recipes/precompiled-titles.json"
 
@@ -175,7 +175,7 @@ def install_precompiled_title(prepared_directory: Path, *, root: Path, recipe: d
     with activation_transaction(runtime_plugin.resolve().parent, [
         runtime_plugin, launch_profile, active_title_state,
         prepared.directory / "forge-state.json",
-        data_root / "config" / "TriAevum.json", data_root / "config" / "topscreen_ui.json",
+        data_root / "config" / "Sm3dl.json", data_root / "config" / "topscreen_ui.json",
     ]):
         packaged = forge.package_private_module(
             prepared.directory, native_module, title_aot_image=plugin,

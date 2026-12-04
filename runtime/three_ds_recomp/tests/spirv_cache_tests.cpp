@@ -19,7 +19,7 @@ auto Compile() { return module; }
 auto MustNotCompile() -> std::vector<uint32_t> { throw std::runtime_error("unexpected compilation"); }
 struct Directory {
     std::filesystem::path Path = std::filesystem::temp_directory_path() /
-        ("triaevum-spirv-tests-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ("sm3dl-spirv-tests-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     Directory() { Check(std::filesystem::create_directory(Path)); }
     ~Directory() { std::error_code ignored; std::filesystem::remove_all(Path, ignored); }
 };

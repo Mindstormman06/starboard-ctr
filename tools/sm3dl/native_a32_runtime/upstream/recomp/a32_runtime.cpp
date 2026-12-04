@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <limits>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 namespace {
 
 constexpr std::uint32_t kMask32 = 0xFFFFFFFFU;
@@ -950,4 +950,4 @@ ExecutionResult Dispatch(
     };
 }
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

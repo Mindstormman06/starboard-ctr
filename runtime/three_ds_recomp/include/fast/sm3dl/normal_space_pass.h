@@ -1,12 +1,12 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/effect_graph_pass_barriers.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
 #include <array>
 #include <memory>
 #include <vulkan/vulkan.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 class NriInteropContext;
 
 // Provider-private adapter: preserve texels/coverage, transform only vectors.
@@ -26,5 +26,5 @@ class NormalSpacePass final {
     struct Impl;
     std::unique_ptr<Impl> mImpl;
 };
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

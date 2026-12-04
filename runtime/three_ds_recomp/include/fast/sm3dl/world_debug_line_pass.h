@@ -1,9 +1,9 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/pica_attachment_contract.h"
-#include "fast/oot3d/world_debug_lines.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
+#include "fast/sm3dl/world_debug_lines.h"
 #include "fast/renderer/shaderc_compiler.h"
 
 #include <vulkan/vulkan.h>
@@ -12,7 +12,7 @@
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Draws WorldDebugLineRuntime's lines into a native PICA scene target, in its
 // render pass, against its depth: screen-space quads of a constant width, the
@@ -50,6 +50,6 @@ class WorldDebugLinePass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

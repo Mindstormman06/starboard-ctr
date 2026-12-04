@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Ordered renderer work submitted by the guest loop.
 //
@@ -129,7 +129,7 @@ class NativeRenderCommandStream final {
     };
     [[nodiscard]] WaitStats GetWaitStats() const noexcept;
 
-    // Estado interno para o watchdog de travamento (oot3d_hang_watchdog.h):
+    // Estado interno para o watchdog de travamento (sm3dl_hang_watchdog.h):
     // só com try_lock (false se o mutex estiver ocupado; o relatório diz isso).
     struct SyncSnapshot {
         size_t Queued = 0U;
@@ -184,4 +184,4 @@ class NativeRenderCommandStream final {
     WaitStats mWaitStats;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

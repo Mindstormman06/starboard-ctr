@@ -1,103 +1,103 @@
 #pragma once
 
-// Shared declarations of the A32 window host (oot3d_native_a32_window.cpp) and its topic files:
+// Shared declarations of the A32 window host (sm3dl_native_a32_window.cpp) and its topic files:
 // title addresses, the dispatch and projection state, and the functions the window calls.
 
-#include "oot3d_native_a32_window.h"
+#include "sm3dl_native_a32_window.h"
 #include "ctr_library_natives.h"
-#include "oot3d_dev_free_camera.h"
+#include "sm3dl_dev_free_camera.h"
 #include "three_ds_sdl_controller.h"
-#include "oot3d_prebackend_budget.h"
-#include "oot3d_cpu_phase_probe.h"
+#include "sm3dl_prebackend_budget.h"
+#include "sm3dl_cpu_phase_probe.h"
 #if defined(__SWITCH__)
-#include "fast/oot3d/debug_menu.h"
+#include "fast/sm3dl/debug_menu.h"
 #endif
 #include "fast/renderer/frame_time_distribution.h"
 #include "fast/renderer/slow_frame_samples.h"
 #include "fast/renderer3ds/pica_program_preparation.h"
 #include "fast/renderer3ds/slow_step_trace.h"
-#include "oot3d_native_preparation_screen.h"
-#include "oot3d_game_language_panel.h"
-#include "oot3d_video_settings_panel.h"
-#include "oot3d_graphics_settings_schedule.h"
-#include "oot3d_scene_environment.h"
-#ifdef OOT3D_WHOLE_AOT_PRODUCT_MODE
-#include "oot3d_native_crash_diagnostics.h"
+#include "sm3dl_native_preparation_screen.h"
+#include "sm3dl_game_language_panel.h"
+#include "sm3dl_video_settings_panel.h"
+#include "sm3dl_graphics_settings_schedule.h"
+#include "sm3dl_scene_environment.h"
+#ifdef SM3DL_WHOLE_AOT_PRODUCT_MODE
+#include "sm3dl_native_crash_diagnostics.h"
 #endif
 
-#include "oot3d_a32_provenance.h"
-#include "oot3d_demo_host_context.h"
-#include "oot3d_demo_host_io.h"
-#include "oot3d_demo_host_screenshot.h"
-#include "oot3d_demo_host_window_timing.h"
-#include "oot3d_legacy_ui_adapters.h"
-#include "oot3d_n64_ui_renderer.h"
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_dsp_hle.h"
-#include "oot3d_native_a32_dsp_memory_adapter.h"
-#include "oot3d_native_a32_process_image.h"
-#include "oot3d_native_a32_registry.h"
-#include "oot3d_native_a32_savestate.h"
-#include "oot3d_native_a32_scene_view.h"
-#include "oot3d_native_actor_interactions.h"
-#include "oot3d_native_a32_actor_visibility.h"
-#include "fast/oot3d/grass_interaction_bridge.h"
-#include "oot3d_native_a32_timing_probe.h"
-#include "oot3d_native_compiled_functions.h"
-#include "oot3d_native_controls_settings_panel.h"
+#include "sm3dl_a32_provenance.h"
+#include "sm3dl_demo_host_context.h"
+#include "sm3dl_demo_host_io.h"
+#include "sm3dl_demo_host_screenshot.h"
+#include "sm3dl_demo_host_window_timing.h"
+#include "sm3dl_legacy_ui_adapters.h"
+#include "sm3dl_n64_ui_renderer.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_dsp_memory_adapter.h"
+#include "sm3dl_native_a32_process_image.h"
+#include "sm3dl_native_a32_registry.h"
+#include "sm3dl_native_a32_savestate.h"
+#include "sm3dl_native_a32_scene_view.h"
+#include "sm3dl_native_actor_interactions.h"
+#include "sm3dl_native_a32_actor_visibility.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
+#include "sm3dl_native_a32_timing_probe.h"
+#include "sm3dl_native_compiled_functions.h"
+#include "sm3dl_native_controls_settings_panel.h"
 #include "ctr_frame_boundary.h"
-#include "oot3d_native_frame_rate.h"
-#include "oot3d_native_game_bootstrap.h"
-#include "oot3d_native_mass_aot.h"
-#include "oot3d_native_pcm_diagnostics.h"
-#include "oot3d_native_presentation_pacer.h"
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_pica_composition.h"
-#include "oot3d_native_pica_presentation_scheduler.h"
-#include "oot3d_native_render_command_stream.h"
-#include "oot3d_native_pica_semantic_trace.h"
-#include "oot3d_native_pica_submission.h"
-#include "oot3d_native_pica_visual_frame.h"
-#include "oot3d_native_pica_visual_savestate.h"
-#include "oot3d_native_pica_vulkan_bridge.h"
-#include "oot3d_native_pica_vulkan_plan.h"
-#include "oot3d_native_player_temporal_bridge.h"
-#include "oot3d_native_scenario_bootstrap.h"
-#include "oot3d_native_temporal_event_ledger.h"
-#include "oot3d_native_true_aot_blocks.h"
-#include "oot3d_native_ui_lifecycle_bridge.h"
-#include "oot3d_native_ui_texture_provider.h"
-#include "oot3d_top_screen_ocarina_text_runtime.h"
-#include "oot3d_top_screen_pause_transaction.h"
-#include "oot3d_top_screen_item_description_runtime.h"
-#include "oot3d_top_screen_wide_items_runtime.h"
-#include "oot3d_native_whole_aot_runtime.h"
-#ifdef OOT3D_NATIVE_DIRECT_AOT_PLUGIN
-#include "oot3d_native_direct_aot.h"
+#include "sm3dl_native_frame_rate.h"
+#include "sm3dl_native_game_bootstrap.h"
+#include "sm3dl_native_mass_aot.h"
+#include "sm3dl_native_pcm_diagnostics.h"
+#include "sm3dl_native_presentation_pacer.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_pica_composition.h"
+#include "sm3dl_native_pica_presentation_scheduler.h"
+#include "sm3dl_native_render_command_stream.h"
+#include "sm3dl_native_pica_semantic_trace.h"
+#include "sm3dl_native_pica_submission.h"
+#include "sm3dl_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_visual_savestate.h"
+#include "sm3dl_native_pica_vulkan_bridge.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
+#include "sm3dl_native_player_temporal_bridge.h"
+#include "sm3dl_native_scenario_bootstrap.h"
+#include "sm3dl_native_temporal_event_ledger.h"
+#include "sm3dl_native_true_aot_blocks.h"
+#include "sm3dl_native_ui_lifecycle_bridge.h"
+#include "sm3dl_native_ui_texture_provider.h"
+#include "sm3dl_top_screen_ocarina_text_runtime.h"
+#include "sm3dl_top_screen_pause_transaction.h"
+#include "sm3dl_top_screen_item_description_runtime.h"
+#include "sm3dl_top_screen_wide_items_runtime.h"
+#include "sm3dl_native_whole_aot_runtime.h"
+#ifdef SM3DL_NATIVE_DIRECT_AOT_PLUGIN
+#include "sm3dl_native_direct_aot.h"
 #endif
-#include "oot3d_top_screen_camera_guest.h"
-#include "oot3d_top_screen_controls.h"
-#include "oot3d_top_screen_frontend_composition.h"
-#include "oot3d_top_screen_gameplay_actions.h"
-#include "oot3d_top_screen_gameplay_action_consumer.h"
-#include "oot3d_top_screen_item_guest.h"
-#include "oot3d_top_screen_item_dispatch.h"
-#include "oot3d_top_screen_input_cadence.h"
-#include "oot3d_top_screen_items_hint.h"
-#include "oot3d_top_screen_settings_panel.h"
-#include "oot3d_top_screen_texture_overrides.h"
-#include "oot3d_native_hd_font_runtime.h"
-#include "oot3d_top_screen_texture_runtime.h"
-#include "oot3d_typed_gameplay_bridge.h"
+#include "sm3dl_top_screen_camera_guest.h"
+#include "sm3dl_top_screen_controls.h"
+#include "sm3dl_top_screen_frontend_composition.h"
+#include "sm3dl_top_screen_gameplay_actions.h"
+#include "sm3dl_top_screen_gameplay_action_consumer.h"
+#include "sm3dl_top_screen_item_guest.h"
+#include "sm3dl_top_screen_item_dispatch.h"
+#include "sm3dl_top_screen_input_cadence.h"
+#include "sm3dl_top_screen_items_hint.h"
+#include "sm3dl_top_screen_settings_panel.h"
+#include "sm3dl_top_screen_texture_overrides.h"
+#include "sm3dl_native_hd_font_runtime.h"
+#include "sm3dl_top_screen_texture_runtime.h"
+#include "sm3dl_typed_gameplay_bridge.h"
 
 #include "fast/Fast3dGui.h"
 #include "fast/Fast3dWindow.h"
-#include "fast/oot3d/graphics_settings_persistence.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/graphics_settings_window.h"
-#include "fast/oot3d/perspective_fov_policy.h"
-#include "fast/oot3d/presentation_pacing_policy.h"
-#include "fast/oot3d/title_render_backend.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#include "fast/sm3dl/perspective_fov_policy.h"
+#include "fast/sm3dl/presentation_pacing_policy.h"
+#include "fast/sm3dl/title_render_backend.h"
 #include "ship/Context.h"
 #include "ship/audio/Audio.h"
 #include "ship/audio/AudioPlayer.h"
@@ -142,11 +142,11 @@
 #endif
 
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 inline constexpr uint64_t kCtrArm11TicksPerSecond = 268111856ULL;
 inline constexpr uint64_t kGuestDisplayRefreshRate =
-    Oot3dNativeGame::kOot3dNativeTimeUnitsPerSecond;
+    Sm3dlNativeGame::kSm3dlNativeTimeUnitsPerSecond;
 inline constexpr uint32_t kMinimumHostAudioPrebufferMilliseconds = 100U;
 inline constexpr uint64_t kA32RuntimeSampleDenominator = 64ULL;
 inline constexpr uint64_t kNativeDependencyRenderTargetNamespace = 1ULL;
@@ -221,7 +221,7 @@ inline constexpr uint32_t kTopScreenGameplayCompositionBranch = 0x002E27C0U;
 inline constexpr uint32_t kFileSelectUpdate = 0x0042F9A8U;
 inline constexpr uint32_t kFileSelectInit = 0x0046B114U;
 inline constexpr uint32_t kGameStateUpdate =
-    Oot3dNativeGame::kOot3dGameStateUpdateEntry;
+    Sm3dlNativeGame::kSm3dlGameStateUpdateEntry;
 inline constexpr uint32_t kFileChooseInit = 0x00450B60U;
 inline constexpr uint32_t kPlayTransitionUpdate = 0x002E2E60U;
 inline constexpr uint32_t kFileSelectActivate = 0x002E7AE0U;
@@ -249,7 +249,7 @@ inline constexpr uint32_t kInputRawCurrentOffset = 0xC4U;
 inline constexpr uint32_t kInputRawPreviousOffset = 0xC8U;
 inline constexpr size_t kMaximumA32BlockTraceRecords = 65'536U;
 
-namespace CpuProbe = Oot3dNativeGame::CpuPhaseProbe;
+namespace CpuProbe = Sm3dlNativeGame::CpuPhaseProbe;
 
 struct NativeFramePhaseTiming {
   double GuestSeconds = 0.0;
@@ -365,7 +365,7 @@ struct NativeInputConsumerDiagnostics {
   bool HasPrevious = false;
   nlohmann::json Transitions = nlohmann::json::array();
 
-  void Observe(Oot3dNativeGame::NativeA32Memory &memory, uint32_t hostFrame) {
+  void Observe(Sm3dlNativeGame::NativeA32Memory &memory, uint32_t hostFrame) {
     uint32_t held = 0;
     uint32_t pressed = 0;
     uint32_t released = 0;
@@ -418,7 +418,7 @@ struct NativeSceneProjectionState {
     std::array<float, 6> LastFrustum{};
   };
 
-  Fast::Oot3d::ScenePresentationPolicy Presentation{};
+  Fast::Sm3dl::ScenePresentationPolicy Presentation{};
   float FovMultiplier = 1.0F;
   uint64_t FrustumCalls = 0;
   uint64_t OrthographicCalls = 0;
@@ -447,7 +447,7 @@ struct NativeWidescreenProjectionState {
   };
 
   NativeSceneProjectionState Projection;
-  Oot3dNativeGame::NativeActorVisibilityState ActorVisibility;
+  Sm3dlNativeGame::NativeActorVisibilityState ActorVisibility;
   bool CollectExtendedDiagnostics = false;
   uint32_t CurrentHostFrame = 0;
   uint32_t EnMagInitCalls = 0;
@@ -476,30 +476,30 @@ struct NativeWidescreenProjectionState {
   bool TraceA32Blocks = false;
   bool BlockTraceTruncated = false;
   uint64_t BlockTraceRecordsObserved = 0;
-  Oot3dNativeGame::NativeA32Memory *TraceMemory = nullptr;
-  Oot3dNativeGame::NativeHdFontRuntime *HdFonts = nullptr;
+  Sm3dlNativeGame::NativeA32Memory *TraceMemory = nullptr;
+  Sm3dlNativeGame::NativeHdFontRuntime *HdFonts = nullptr;
   std::deque<A32BlockTraceRecord> BlockTrace;
-  Oot3dNativeGame::Oot3dNativeUiLifecycleBridge *UiLifecycleBridge = nullptr;
-  Oot3dNativeGame::TopScreenOcarinaTextRuntime *OcarinaText = nullptr;
-  Oot3dNativeGame::TopScreenPauseTransactionRuntime *PauseTransaction = nullptr;
-  Oot3dNativeGame::TopScreenSystemPageRuntime *SystemPage = nullptr;
-  Oot3dNativeGame::TopScreenItemDescriptionRuntime *ItemDescription = nullptr;
-  Oot3dNativeGame::Oot3dPicaCompositionDomain *PicaCompositionDomain =
+  Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge *UiLifecycleBridge = nullptr;
+  Sm3dlNativeGame::TopScreenOcarinaTextRuntime *OcarinaText = nullptr;
+  Sm3dlNativeGame::TopScreenPauseTransactionRuntime *PauseTransaction = nullptr;
+  Sm3dlNativeGame::TopScreenSystemPageRuntime *SystemPage = nullptr;
+  Sm3dlNativeGame::TopScreenItemDescriptionRuntime *ItemDescription = nullptr;
+  Sm3dlNativeGame::Sm3dlPicaCompositionDomain *PicaCompositionDomain =
       nullptr;
-  Oot3dNativeGame::Oot3dNativePicaCompositionTracker
+  Sm3dlNativeGame::Sm3dlNativePicaCompositionTracker
       *PicaCompositionTracker = nullptr;
-  Oot3dNativeGame::TopScreenTextureOverrideRuntime *TopScreenTextureOverrides =
+  Sm3dlNativeGame::TopScreenTextureOverrideRuntime *TopScreenTextureOverrides =
       nullptr;
   bool TopScreenUiProfile = false;
-  Oot3dNativeGame::TopScreenUiConfig TopScreenConfig;
-  Oot3dNativeGame::TopScreenExtendedInputFrame *TopScreenInput = nullptr;
-  Oot3dNativeGame::TopScreenInputCadence *TopScreenInputClock = nullptr;
-  const Oot3dNativeGame::TopScreenItemDispatchRuntime *TopScreenItems = nullptr;
+  Sm3dlNativeGame::TopScreenUiConfig TopScreenConfig;
+  Sm3dlNativeGame::TopScreenExtendedInputFrame *TopScreenInput = nullptr;
+  Sm3dlNativeGame::TopScreenInputCadence *TopScreenInputClock = nullptr;
+  const Sm3dlNativeGame::TopScreenItemDispatchRuntime *TopScreenItems = nullptr;
   std::span<const uint32_t> WholeAotObservableExitPcs;
   // Set to the pc of each observable exit this policy raises (see
   // NativeCandidateDispatchState::ObservedExitPc).
   std::optional<uint32_t> *ObservedExitPc = nullptr;
-  std::optional<Oot3dNativeGame::TopScreenPauseTargetPlan>
+  std::optional<Sm3dlNativeGame::TopScreenPauseTargetPlan>
       PendingTopScreenPauseTarget;
   uint32_t PendingTopScreenPauseRenderer = 0U;
   uint64_t TopScreenPauseTargetObservations = 0U;
@@ -510,9 +510,9 @@ struct NativeWidescreenProjectionState {
   bool HasTopScreenPauseDrawInputs = false;
   bool LastTopScreenPauseRouteActive = false;
   bool LastTopScreenPauseChildrenSuppressed = false;
-  Oot3dNativeGame::TopScreenPauseDrawInputs LastTopScreenPauseDrawInputs{};
-  Oot3dNativeGame::TopScreenPausePageRedrawState TopScreenPausePageRedraw;
-  Oot3dNativeGame::TopScreenTouchCoordinateRouteState
+  Sm3dlNativeGame::TopScreenPauseDrawInputs LastTopScreenPauseDrawInputs{};
+  Sm3dlNativeGame::TopScreenPausePageRedrawState TopScreenPausePageRedraw;
+  Sm3dlNativeGame::TopScreenTouchCoordinateRouteState
       *TopScreenTouchCoordinateRoute = nullptr;
   bool TopScreenPausePageRedrawActive = false;
   uint64_t TopScreenPausePageCompositionCalls = 0U;
@@ -521,34 +521,34 @@ struct NativeWidescreenProjectionState {
   uint64_t TopScreenPauseProjectionCalls = 0U;
   uint64_t TopScreenPauseProjectionFailures = 0U;
   nlohmann::json TopScreenPauseProjectionEvents = nlohmann::json::array();
-  Oot3dNativeGame::TopScreenPauseRouteState *TopScreenPauseTargetRoute =
+  Sm3dlNativeGame::TopScreenPauseRouteState *TopScreenPauseTargetRoute =
       nullptr;
-  Oot3dNativeGame::TopScreenPauseDrawRoutingState TopScreenPauseDrawRouting;
-  std::optional<Oot3dNativeGame::TopScreenPauseChildState>
+  Sm3dlNativeGame::TopScreenPauseDrawRoutingState TopScreenPauseDrawRouting;
+  std::optional<Sm3dlNativeGame::TopScreenPauseChildState>
       PendingTopScreenPauseChildRestore;
-  Oot3dNativeGame::NativeFrameRatePolicy *FrameRatePolicy = nullptr;
+  Sm3dlNativeGame::NativeFrameRatePolicy *FrameRatePolicy = nullptr;
   // Fronteira de quadro do perfil de título (ctr_frame_boundary.h). No
-  // OoT3D: os PCs (GameState_Update fecha o quadro).
-  Oot3dNativeGame::FrameBoundaryProvider *FrameBoundary = nullptr;
-  Oot3dNativeGame::NativeA32SceneViewProbe *SceneViewProbe = nullptr;
+  // SM3DL: os PCs (GameState_Update fecha o quadro).
+  Sm3dlNativeGame::FrameBoundaryProvider *FrameBoundary = nullptr;
+  Sm3dlNativeGame::NativeA32SceneViewProbe *SceneViewProbe = nullptr;
   // The developer free camera owns Camera_Update while it is active.
-  const Oot3dNativeGame::DevFreeCamera *DevFreeCamera = nullptr;
-  Oot3dNativeGame::NativeA32PlayerTimingProbe *PlayerTimingProbe = nullptr;
-  Oot3dNativeGame::NativeTemporalEventLedger *TemporalEventLedger = nullptr;
-  Oot3dNativeGame::NativeA32PlayerTemporalBridge *PlayerTemporalBridge =
+  const Sm3dlNativeGame::DevFreeCamera *DevFreeCamera = nullptr;
+  Sm3dlNativeGame::NativeA32PlayerTimingProbe *PlayerTimingProbe = nullptr;
+  Sm3dlNativeGame::NativeTemporalEventLedger *TemporalEventLedger = nullptr;
+  Sm3dlNativeGame::NativeA32PlayerTemporalBridge *PlayerTemporalBridge =
       nullptr;
   nlohmann::json PlayerTimingEvents = nlohmann::json::array();
   bool PlayerTimingEventsTruncated = false;
 };
 
 struct NativeCandidateDispatchState {
-  oot3d::recomp::a32::BlockEntryCallback BlockEntry = nullptr;
+  sm3dl::recomp::a32::BlockEntryCallback BlockEntry = nullptr;
   void *BlockEntryUser = nullptr;
   std::span<const uint32_t> BlockEntryPcs;
-  Oot3dNativeGame::Oot3dMassAotPcFilter MassAotBlockEntryFilter;
-  Oot3dNativeGame::Oot3dMassAotPcFilter MassAotObservableExitFilter;
-  Oot3dNativeGame::NativeA32Memory *Memory = nullptr;
-  Oot3dNativeGame::Oot3dTypedGameplayContext TypedGameplayContext;
+  Sm3dlNativeGame::Sm3dlMassAotPcFilter MassAotBlockEntryFilter;
+  Sm3dlNativeGame::Sm3dlMassAotPcFilter MassAotObservableExitFilter;
+  Sm3dlNativeGame::NativeA32Memory *Memory = nullptr;
+  Sm3dlNativeGame::Sm3dlTypedGameplayContext TypedGameplayContext;
   bool TypedGameplay = false;
   bool MassAot = false;
   bool CompiledFunctions = false;
@@ -559,34 +559,34 @@ struct NativeCandidateDispatchState {
   bool TopScreenUiProfile = false;
   bool TopScreenPauseAotBarrier = false;
   bool TopScreenExtendedCameraActive = false;
-  Oot3dNativeGame::TopScreenFreeCameraGuestRuntime TopScreenCamera;
+  Sm3dlNativeGame::TopScreenFreeCameraGuestRuntime TopScreenCamera;
   // Developer free camera (inactive unless F1 > Dev Tools turns it on).
-  std::shared_ptr<Oot3dNativeGame::DevFreeCamera> DevFreeCamera =
-      std::make_shared<Oot3dNativeGame::DevFreeCamera>();
+  std::shared_ptr<Sm3dlNativeGame::DevFreeCamera> DevFreeCamera =
+      std::make_shared<Sm3dlNativeGame::DevFreeCamera>();
   bool DevFreeCameraReported = false;
-  Oot3dNativeGame::TopScreenCameraFovOwnership TopScreenCameraFov;
-  Oot3dNativeGame::NativeFreeCameraInputAccumulator TopScreenCameraInput;
-  Oot3dNativeGame::TopScreenExtendedInputFrame TopScreenInput;
-  Oot3dNativeGame::TopScreenInputCadence TopScreenInputClock;
+  Sm3dlNativeGame::TopScreenCameraFovOwnership TopScreenCameraFov;
+  Sm3dlNativeGame::NativeFreeCameraInputAccumulator TopScreenCameraInput;
+  Sm3dlNativeGame::TopScreenExtendedInputFrame TopScreenInput;
+  Sm3dlNativeGame::TopScreenInputCadence TopScreenInputClock;
   // The pc whose block policy raised the last observable exit: the product
   // dispatcher resumes it without running that policy a second time.
   std::optional<uint32_t> ObservedExitPc;
   // The projection policy's page redraw to the upper screen.
   const bool *TopScreenPausePageRedrawActive = nullptr;
   uint32_t PreviousTopScreenButtons = 0U;
-  Oot3dNativeGame::NativeA32PolledButtonLatch StartButtonLatch;
-  Oot3dNativeGame::TopScreenStartRoutingState TopScreenStartRouting;
-  Oot3dNativeGame::TopScreenVersionChoiceRevealState TopScreenVersionChoiceReveal;
-  Oot3dNativeGame::TopScreenPauseSystemOpenState TopScreenPauseSystemOpen;
-  Oot3dNativeGame::TopScreenPauseTransactionRuntime *PauseTransaction = nullptr;
-  Oot3dNativeGame::TopScreenSystemPageRuntime *SystemPage = nullptr;
-  Oot3dNativeGame::TopScreenItemDescriptionRuntime *ItemDescription = nullptr;
-  Oot3dNativeGame::TopScreenWideItemsRuntime *WideItems = nullptr;
+  Sm3dlNativeGame::NativeA32PolledButtonLatch StartButtonLatch;
+  Sm3dlNativeGame::TopScreenStartRoutingState TopScreenStartRouting;
+  Sm3dlNativeGame::TopScreenVersionChoiceRevealState TopScreenVersionChoiceReveal;
+  Sm3dlNativeGame::TopScreenPauseSystemOpenState TopScreenPauseSystemOpen;
+  Sm3dlNativeGame::TopScreenPauseTransactionRuntime *PauseTransaction = nullptr;
+  Sm3dlNativeGame::TopScreenSystemPageRuntime *SystemPage = nullptr;
+  Sm3dlNativeGame::TopScreenItemDescriptionRuntime *ItemDescription = nullptr;
+  Sm3dlNativeGame::TopScreenWideItemsRuntime *WideItems = nullptr;
   // Sorted TopScreen entries the product hook owns (product builds only).
   std::vector<uint32_t> ProductTopScreenBlocks;
   // Rotinas da biblioteca do compilador achadas pelos bytes (título
-  // genérico; ctr_library_natives.h). Vazio no OoT3D.
-  std::vector<Oot3dNativeGame::CtrLibraryNativeEntry> LibraryNatives;
+  // genérico; ctr_library_natives.h). Vazio no SM3DL.
+  std::vector<Sm3dlNativeGame::CtrLibraryNativeEntry> LibraryNatives;
   uint64_t TopScreenAimProjectileCycleAttempts = 0U;
   uint64_t TopScreenAimProjectileCycleUpdates = 0U;
   uint64_t TopScreenAimProjectileCycleSoundCalls = 0U;
@@ -594,31 +594,31 @@ struct NativeCandidateDispatchState {
   uint64_t TopScreenNaviViewActivations = 0U;
   uint64_t TopScreenOcarinaQueries = 0U;
   uint64_t TopScreenOcarinaActivations = 0U;
-  Oot3dNativeGame::TopScreenGameplayActionConsumerStats
+  Sm3dlNativeGame::TopScreenGameplayActionConsumerStats
       TopScreenGameplayActions;
-  Oot3dNativeGame::TopScreenGameplayActionConsumerRuntime
+  Sm3dlNativeGame::TopScreenGameplayActionConsumerRuntime
       TopScreenGameplayActionRuntime;
   uint8_t TopScreenViewportDrawPhase = 0U;
   uint32_t TopScreenViewportDrawArgument = 0U;
   uint8_t TopScreenOverlayViewportDrawPhase = 0U;
   uint8_t TopScreenTouchCoordinateUpdatePhase = 0U;
-  std::optional<Oot3dNativeGame::TopScreenAlternateRendererState>
+  std::optional<Sm3dlNativeGame::TopScreenAlternateRendererState>
       TopScreenAlternateRendererRestore;
-  Oot3dNativeGame::TopScreenPauseRouteState TopScreenPauseRoute;
-  Oot3dNativeGame::TopScreenPauseRouteState TopScreenAotPauseRoute;
-  Oot3dNativeGame::TopScreenTouchCoordinateRouteState
+  Sm3dlNativeGame::TopScreenPauseRouteState TopScreenPauseRoute;
+  Sm3dlNativeGame::TopScreenPauseRouteState TopScreenAotPauseRoute;
+  Sm3dlNativeGame::TopScreenTouchCoordinateRouteState
       TopScreenTouchCoordinateRoute;
-  Oot3dNativeGame::TopScreenRendererVisibilityRouteState
+  Sm3dlNativeGame::TopScreenRendererVisibilityRouteState
       TopScreenRendererVisibilityRoute;
   uint32_t TopScreenGameOverDrawPhase = 0U;
   std::array<uint32_t, 5> TopScreenGameOverDrawRegisters{};
-  Oot3dNativeGame::TopScreenPauseChildState TopScreenGameOverChildRestore{};
+  Sm3dlNativeGame::TopScreenPauseChildState TopScreenGameOverChildRestore{};
   // config/debug_force_game_over (desligado sem o arquivo).
-  Oot3dNativeGame::TopScreenDebugGameOverState TopScreenDebugGameOver{};
-  Oot3dNativeGame::TopScreenPauseControllerState TopScreenPauseController;
+  Sm3dlNativeGame::TopScreenDebugGameOverState TopScreenDebugGameOver{};
+  Sm3dlNativeGame::TopScreenPauseControllerState TopScreenPauseController;
   uint8_t TopScreenPauseControllerDrawPhase = 0U;
   std::array<uint32_t, 2> TopScreenPauseControllerVisibleRenderers{};
-  Oot3dNativeGame::TopScreenItemDispatchRuntime TopScreenItems;
+  Sm3dlNativeGame::TopScreenItemDispatchRuntime TopScreenItems;
   uint32_t SampleState = 0xA32C0DE1U;
   uint64_t Calls = 0;
   uint64_t Samples = 0;
@@ -636,20 +636,20 @@ struct NativeCandidateDispatchState {
   uint64_t TopScreenCameraNormal1Calls = 0;
   uint64_t TopScreenCameraUpdateCalls = 0;
   uint64_t TopScreenCameraActiveCalls = 0;
-  Oot3dNativeGame::Oot3dNativeUiLifecycleBridge *UiLifecycleBridge = nullptr;
-  Oot3dNativeGame::TopScreenOcarinaTextRuntime *OcarinaText = nullptr;
-  Oot3dNativeGame::Oot3dPicaCompositionDomain *PicaCompositionDomain =
+  Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge *UiLifecycleBridge = nullptr;
+  Sm3dlNativeGame::TopScreenOcarinaTextRuntime *OcarinaText = nullptr;
+  Sm3dlNativeGame::Sm3dlPicaCompositionDomain *PicaCompositionDomain =
       nullptr;
-  Oot3dNativeGame::TopScreenPauseProjectionState *TopScreenPauseProjection =
+  Sm3dlNativeGame::TopScreenPauseProjectionState *TopScreenPauseProjection =
       nullptr;
-  const Oot3dNativeGame::TopScreenUiConfig *TopScreenConfig = nullptr;
+  const Sm3dlNativeGame::TopScreenUiConfig *TopScreenConfig = nullptr;
 };
 
 struct NativeControlPollingState {
   int32_t ControllerInstance = -1;
-  std::array<bool, Oot3dNativeGame::kNativeControlActionCount>
+  std::array<bool, Sm3dlNativeGame::kNativeControlActionCount>
       PhysicalActions{};
-  std::array<bool, Oot3dNativeGame::kNativeControlActionCount>
+  std::array<bool, Sm3dlNativeGame::kNativeControlActionCount>
       PendingPressedActions{};
   int64_t PendingMouseDeltaX = 0;
   int64_t PendingMouseDeltaY = 0;
@@ -661,12 +661,12 @@ struct NativeControlPollingState {
   uint64_t MouseNativeUiPolls = 0;
   uint64_t MouseCaptureTransitions = 0;
   uint64_t MouseMovementPolls = 0;
-  Oot3dNativeGame::NativeRightStickProfileState RightStickProfile;
+  Sm3dlNativeGame::NativeRightStickProfileState RightStickProfile;
   ThreeDsRecomp::Input::VirtualMotionState VirtualMotion;
   uint32_t PreviousControllerButtons = 0;
   uint32_t PendingControllerButtons = 0;
 #if defined(__SWITCH__)
-  Fast::Oot3d::DebugMenuCombo DebugMenuCombo;
+  Fast::Sm3dl::DebugMenuCombo DebugMenuCombo;
 #endif
   // The developer free camera's own physical sources, apart from the game's
   // bindings (the right mouse button is the game's R): mouse motion since it
@@ -681,53 +681,53 @@ struct NativeControlPollingState {
   bool DevPadRightShoulder = false;
 };
 
-bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &state,
-                                   oot3d::recomp::a32::MemoryBus &,
-                                   oot3d::recomp::a32::ExecutionResult *result,
+bool ExecuteProductTopScreenHook(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+                                   sm3dl::recomp::a32::MemoryBus &,
+                                   sm3dl::recomp::a32::ExecutionResult *result,
                                    uint32_t blockBudget, uint32_t *blocksConsumed, void *user);
 
-bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
-                            oot3d::recomp::a32::MemoryBus &memory,
-                            oot3d::recomp::a32::ExecutionResult *result,
+bool ExecuteNativeCandidate(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+                            sm3dl::recomp::a32::MemoryBus &memory,
+                            sm3dl::recomp::a32::ExecutionResult *result,
                             uint32_t blockBudget, uint32_t *blocksConsumed,
                             void *user);
 
 void ApplyNativeWidescreenProjectionPolicy(
-    uint32_t pc, oot3d::recomp::a32::GuestState &state,
-    oot3d::recomp::a32::MemoryBus &memory, void *user);
+    uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+    sm3dl::recomp::a32::MemoryBus &memory, void *user);
 
-Oot3dNativeGame::NativeA32InputFrame
+Sm3dlNativeGame::NativeA32InputFrame
 PollNativeA32Input(Fast::Fast3dWindow &window,
                    bool nativeFrontendTouchEnabled,
                    bool hostGuiVisible,
                    bool topScreenUiProfile,
                    bool topScreenFreeCameraEnabled,
-                   Oot3dNativeGame::NativeControlConfigRuntime &controls,
-                   const Oot3dNativeGame::NativeAimProfileTransform
+                   Sm3dlNativeGame::NativeControlConfigRuntime &controls,
+                   const Sm3dlNativeGame::NativeAimProfileTransform
                        &aimTransform,
                    double samplePeriodSeconds,
                    bool guestRefreshWillConsume,
                    NativeControlPollingState &pollingState,
                    bool widescreenMenuCorners = false,
                    bool lowerScreenPictureInPicture = false,
-                   const Oot3dNativeGame::NativeA32SingleScreenTouchMapper
+                   const Sm3dlNativeGame::NativeA32SingleScreenTouchMapper
                        *singleScreenTouch = nullptr);
 
-Oot3dNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
-    const Oot3dNativeGame::NativeA32InputFrame &physical,
-    const Oot3dNativeGame::NativeA32InputTimeline &timeline,
+Sm3dlNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
+    const Sm3dlNativeGame::NativeA32InputFrame &physical,
+    const Sm3dlNativeGame::NativeA32InputTimeline &timeline,
     uint32_t guestFrameIndex, uint32_t runFrameIndex,
     bool nativeFrontendTouchEnabled,
     bool topScreenStartRoutingEligible, bool topScreenUiProfile,
-    Oot3dNativeGame::NativeA32PolledButtonLatch &startButtonLatch,
-    Oot3dNativeGame::TopScreenStartRoutingState &startRoutingState,
-    const Oot3dNativeGame::CtrTitleTouchShortcut *touchShortcut = nullptr,
+    Sm3dlNativeGame::NativeA32PolledButtonLatch &startButtonLatch,
+    Sm3dlNativeGame::TopScreenStartRoutingState &startRoutingState,
+    const Sm3dlNativeGame::CtrTitleTouchShortcut *touchShortcut = nullptr,
     bool touchShortcutAllowed = false,
-    Oot3dNativeGame::CtrTouchShortcutState *touchShortcutState = nullptr);
+    Sm3dlNativeGame::CtrTouchShortcutState *touchShortcutState = nullptr);
 
 bool ResolveNativeA32TouchInputEnabled(
-    Oot3dNativeGame::NativeA32Memory &memory,
-    const Oot3dNativeGame::Oot3dNativeUiLifecycleBridge &uiLifecycleBridge,
+    Sm3dlNativeGame::NativeA32Memory &memory,
+    const Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge &uiLifecycleBridge,
     bool topScreenUiProfile);
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

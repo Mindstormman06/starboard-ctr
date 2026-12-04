@@ -1,8 +1,8 @@
 // Paced 60 Hz interpolation: the governor that draws, reduces or drops the
-// in-between frame (oot3d_native_interpolation_pacing.h), the reduced-replay
+// in-between frame (sm3dl_native_interpolation_pacing.h), the reduced-replay
 // eligibility of a sample and the config parser.
-#include "oot3d_native_interpolation_pacing.h"
-#include "oot3d_native_gpu_variant_tuner.h"
+#include "sm3dl_native_interpolation_pacing.h"
+#include "sm3dl_native_gpu_variant_tuner.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,10 +12,10 @@
 
 namespace {
 
-using Oot3dNativeGame::InterpolatedSampleLevel;
-using Oot3dNativeGame::InterpolationPacingConfig;
-using Oot3dNativeGame::InterpolationPacingGovernor;
-using Oot3dNativeGame::InterpolationReducedScaleMode;
+using Sm3dlNativeGame::InterpolatedSampleLevel;
+using Sm3dlNativeGame::InterpolationPacingConfig;
+using Sm3dlNativeGame::InterpolationPacingGovernor;
+using Sm3dlNativeGame::InterpolationReducedScaleMode;
 
 int gFailures = 0;
 
@@ -387,9 +387,9 @@ void TestProbesHappenWhileDropped() {
 }
 
 void TestSampleClearsEveryTarget() {
-  using Oot3dNativeGame::ReducedReplayDraw;
-  using Oot3dNativeGame::ReducedReplayFill;
-  using Oot3dNativeGame::SampleClearsEveryTarget;
+  using Sm3dlNativeGame::ReducedReplayDraw;
+  using Sm3dlNativeGame::ReducedReplayFill;
+  using Sm3dlNativeGame::SampleClearsEveryTarget;
   const ReducedReplayDraw scene{10, 0x1000, 0x2000, 0x3000, 0x4000, true};
   const ReducedReplayDraw scene2{11, 0x1000, 0x2000, 0x3000, 0x4000, true};
   const ReducedReplayDraw ui{12, 0x1000, 0x2000, 0x3000, 0x4000, false};
@@ -435,7 +435,7 @@ void TestSampleClearsEveryTarget() {
 }
 
 void TestParseReducedScale() {
-  using Oot3dNativeGame::ParseInterpolationReducedScale;
+  using Sm3dlNativeGame::ParseInterpolationReducedScale;
   CHECK(ParseInterpolationReducedScale("1.5", 2.0F) == 1.5F);
   CHECK(ParseInterpolationReducedScale("1,5\n", 2.0F) == 1.5F);
   CHECK(ParseInterpolationReducedScale(" 1.75 ", 2.0F) == 1.75F);
@@ -455,9 +455,9 @@ void TestParseReducedScale() {
 // area lost 3-5 FPS. With the default margin (5 ms) that pair drops, one of
 // 26-27 is still drawn.
 void TestMarginDropsPairsNearTheBudget() {
-  using Oot3dNativeGame::ParseInterpolationMarginMs;
+  using Sm3dlNativeGame::ParseInterpolationMarginMs;
   CHECK(InterpolationPacingConfig{}.MarginMs == 0.0); // pgo5i
-  CHECK(Oot3dNativeGame::kExcludedWaitMarginMs == 5.0);
+  CHECK(Sm3dlNativeGame::kExcludedWaitMarginMs == 5.0);
   CHECK(ParseInterpolationMarginMs("0") == 0.0);
   CHECK(ParseInterpolationMarginMs("1,5\n") == 1.5);
   CHECK(ParseInterpolationMarginMs(" 2.25") == 2.25);
@@ -491,7 +491,7 @@ void TestMarginDropsPairsNearTheBudget() {
 // GpuVariantTuner: draws the picture one way (A) or the other (B) and keeps
 // the one with less GPU time, only under load. Results arrive late, tagged.
 void TestGpuVariantTuner() {
-  using Oot3dNativeGame::GpuVariantTuner;
+  using Sm3dlNativeGame::GpuVariantTuner;
   GpuVariantTuner::Config config;
   config.EnterMs = 12.0;
   config.ExitMs = 8.0;
@@ -775,6 +775,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", gFailures);
     return EXIT_FAILURE;
   }
-  std::puts("oot3d_native_interpolation_pacing_tests: ok");
+  std::puts("sm3dl_native_interpolation_pacing_tests: ok");
   return EXIT_SUCCESS;
 }

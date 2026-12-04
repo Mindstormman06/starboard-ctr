@@ -1,10 +1,10 @@
 #pragma once
 
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_a32_memory.h"
 
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // The title's normal / Master Quest choice is COmoteUraSelector (embedded
 // source path ctr/Menu/COmoteUraSelector.cpp), not FileSelect state. It is a
@@ -79,4 +79,4 @@ IsNativeVersionChoicePrompting(const NativeOmoteUraSelectorState &state) noexcep
          (state.Phase == 1U || state.Phase == 2U);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

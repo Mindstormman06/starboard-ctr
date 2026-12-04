@@ -1,12 +1,12 @@
-#include "fast/oot3d/nri_pica_texture_upload_pass.h"
+#include "fast/sm3dl/nri_pica_texture_upload_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/pica_nri_texture_upload.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/pica_nri_texture_upload.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 
 #include <NRI.h>
@@ -21,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kFrameSlots = 2U;
@@ -38,7 +38,7 @@ struct NriPicaTextureUploadPass::Impl {
     uint32_t SliceAlignment = 1;
     uint64_t LastUploadedBytes = 0;
     std::string Reason = "NRI PICA texture upload is not initialized";
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::Device* Device = nullptr;
     struct UploadBuffer {
@@ -116,7 +116,7 @@ bool NriPicaTextureUploadPass::Initialize(
     mImpl->Interop = &interop;
     mImpl->Capacity = bytesPerFrame;
     if (const char* enabled =
-            std::getenv("OOT3D_GRAPHICS_NRI_PICA_TEXTURE_UPLOADS");
+            std::getenv("SM3DL_GRAPHICS_NRI_PICA_TEXTURE_UPLOADS");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mImpl->Reason =
             "NRI PICA texture uploads disabled by environment";
@@ -130,7 +130,7 @@ bool NriPicaTextureUploadPass::Initialize(
         mImpl->Reason = "NRI PICA texture upload arena is empty";
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     mImpl->Reason = "NRI PICA texture uploads were not compiled";
     return false;
 #else
@@ -166,7 +166,7 @@ bool NriPicaTextureUploadPass::Initialize(
 bool NriPicaTextureUploadPass::Execute(
     const NriPicaTextureUploadDesc& desc) {
     mImpl->LastUploadedBytes = 0;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -301,7 +301,7 @@ void NriPicaTextureUploadPass::ForgetTexture(VkImage image) {
 
 void NriPicaTextureUploadPass::Shutdown() {
     mImpl->TextureMipStates.clear();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         for (auto& frame : mImpl->Frames) {
             for (auto& upload : frame.Buffers)
@@ -314,7 +314,7 @@ void NriPicaTextureUploadPass::Shutdown() {
 }
 
 bool NriPicaTextureUploadPass::Available() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Reason.empty() && mImpl->Interop != nullptr &&
            mImpl->Core != nullptr && mImpl->Device != nullptr &&
            !mImpl->Frames[0].Buffers.empty() &&
@@ -335,6 +335,6 @@ NriPicaTextureUploadPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

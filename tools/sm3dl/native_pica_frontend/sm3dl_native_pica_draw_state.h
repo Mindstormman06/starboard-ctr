@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_native_pica_frontend.h"
+#include "sm3dl_native_pica_frontend.h"
 
 #include <array>
 #include <cstddef>
@@ -8,35 +8,35 @@
 #include <optional>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-enum class Oot3dPicaVertexFormat : uint8_t {
+enum class Sm3dlPicaVertexFormat : uint8_t {
     SignedByte = 0,
     UnsignedByte = 1,
     SignedShort = 2,
     Float = 3,
 };
 
-enum class Oot3dPicaPrimitiveTopology : uint8_t {
+enum class Sm3dlPicaPrimitiveTopology : uint8_t {
     TriangleList = 0,
     TriangleStrip = 1,
     TriangleFan = 2,
     GeometryShader = 3,
 };
 
-enum class Oot3dPicaCullMode : uint8_t {
+enum class Sm3dlPicaCullMode : uint8_t {
     KeepAll = 0,
     KeepClockwise = 1,
     KeepCounterClockwise = 2,
 };
 
-enum class Oot3dPicaScissorMode : uint8_t {
+enum class Sm3dlPicaScissorMode : uint8_t {
     Disabled = 0,
     Exclude = 1,
     Include = 3,
 };
 
-enum class Oot3dPicaCompareFunction : uint8_t {
+enum class Sm3dlPicaCompareFunction : uint8_t {
     Never = 0,
     Always = 1,
     Equal = 2,
@@ -47,7 +47,7 @@ enum class Oot3dPicaCompareFunction : uint8_t {
     GreaterOrEqual = 7,
 };
 
-enum class Oot3dPicaStencilAction : uint8_t {
+enum class Sm3dlPicaStencilAction : uint8_t {
     Keep = 0,
     Zero = 1,
     Replace = 2,
@@ -58,7 +58,7 @@ enum class Oot3dPicaStencilAction : uint8_t {
     DecrementWrap = 7,
 };
 
-enum class Oot3dPicaBlendEquation : uint8_t {
+enum class Sm3dlPicaBlendEquation : uint8_t {
     Add = 0,
     Subtract = 1,
     ReverseSubtract = 2,
@@ -66,7 +66,7 @@ enum class Oot3dPicaBlendEquation : uint8_t {
     Maximum = 4,
 };
 
-enum class Oot3dPicaBlendFactor : uint8_t {
+enum class Sm3dlPicaBlendFactor : uint8_t {
     Zero = 0,
     One = 1,
     SourceColor = 2,
@@ -84,7 +84,7 @@ enum class Oot3dPicaBlendFactor : uint8_t {
     SourceAlphaSaturate = 14,
 };
 
-enum class Oot3dPicaLogicOperation : uint8_t {
+enum class Sm3dlPicaLogicOperation : uint8_t {
     Clear = 0,
     And = 1,
     AndReverse = 2,
@@ -103,15 +103,15 @@ enum class Oot3dPicaLogicOperation : uint8_t {
     OrInverted = 15,
 };
 
-inline constexpr Oot3dPicaUninitializedTag kOot3dPicaUninitialized{};
+inline constexpr Sm3dlPicaUninitializedTag kSm3dlPicaUninitialized{};
 
-struct Oot3dPicaVertexAttributeState {
-    Oot3dPicaVertexFormat Format = Oot3dPicaVertexFormat::SignedByte;
+struct Sm3dlPicaVertexAttributeState {
+    Sm3dlPicaVertexFormat Format = Sm3dlPicaVertexFormat::SignedByte;
     uint8_t ComponentCount = 1;
     bool Default = true;
 };
 
-struct Oot3dPicaVertexLoaderState {
+struct Sm3dlPicaVertexLoaderState {
     uint32_t DataOffset;
     uint32_t PhysicalAddress;
     uint8_t ByteStride;
@@ -119,8 +119,8 @@ struct Oot3dPicaVertexLoaderState {
     std::array<uint8_t, 12> Components;
 };
 
-struct Oot3dPicaVertexInputState {
-    Oot3dPicaVertexInputState() noexcept
+struct Sm3dlPicaVertexInputState {
+    Sm3dlPicaVertexInputState() noexcept
         : PhysicalBaseAddress(0),
           AttributeCount(0),
           Attributes{},
@@ -130,12 +130,12 @@ struct Oot3dPicaVertexInputState {
           IndexPhysicalAddress(0),
           VertexCount(0),
           VertexOffset(0) {}
-    explicit Oot3dPicaVertexInputState(Oot3dPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaVertexInputState(Sm3dlPicaUninitializedTag) noexcept {}
 
     uint32_t PhysicalBaseAddress;
     uint8_t AttributeCount;
-    std::array<Oot3dPicaVertexAttributeState, 16> Attributes;
-    std::array<Oot3dPicaVertexLoaderState, 12> Loaders;
+    std::array<Sm3dlPicaVertexAttributeState, 16> Attributes;
+    std::array<Sm3dlPicaVertexLoaderState, 12> Loaders;
     bool Indexed;
     bool IndicesAre16Bit;
     uint32_t IndexPhysicalAddress;
@@ -143,7 +143,7 @@ struct Oot3dPicaVertexInputState {
     uint32_t VertexOffset;
 };
 
-struct Oot3dPicaTextureState {
+struct Sm3dlPicaTextureState {
     bool Enabled = false;
     uint16_t Width = 0;
     uint16_t Height = 0;
@@ -160,17 +160,17 @@ struct Oot3dPicaTextureState {
     uint8_t MaxMipLevel = 0;
 };
 
-uint8_t Oot3dPicaTextureMipLevelCount(
-    const Oot3dPicaTextureState& texture) noexcept;
+uint8_t Sm3dlPicaTextureMipLevelCount(
+    const Sm3dlPicaTextureState& texture) noexcept;
 
-std::optional<size_t> Oot3dPicaTextureMipLevelByteSize(
-    const Oot3dPicaTextureState& texture, uint8_t level) noexcept;
+std::optional<size_t> Sm3dlPicaTextureMipLevelByteSize(
+    const Sm3dlPicaTextureState& texture, uint8_t level) noexcept;
 
-std::optional<size_t> Oot3dPicaTextureMipChainByteSize(
-    const Oot3dPicaTextureState& texture) noexcept;
+std::optional<size_t> Sm3dlPicaTextureMipChainByteSize(
+    const Sm3dlPicaTextureState& texture) noexcept;
 
-struct Oot3dPicaFramebufferState {
-    Oot3dPicaFramebufferState() noexcept
+struct Sm3dlPicaFramebufferState {
+    Sm3dlPicaFramebufferState() noexcept
         : ColorPhysicalAddress(0),
           DepthPhysicalAddress(0),
           Width(0),
@@ -180,7 +180,7 @@ struct Oot3dPicaFramebufferState {
           Flipped(false),
           ColorWriteEnabled(false),
           DepthStencilWriteEnabled(false) {}
-    explicit Oot3dPicaFramebufferState(Oot3dPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaFramebufferState(Sm3dlPicaUninitializedTag) noexcept {}
 
     uint32_t ColorPhysicalAddress;
     uint32_t DepthPhysicalAddress;
@@ -193,8 +193,8 @@ struct Oot3dPicaFramebufferState {
     bool DepthStencilWriteEnabled;
 };
 
-struct Oot3dPicaViewportState {
-    Oot3dPicaViewportState() noexcept
+struct Sm3dlPicaViewportState {
+    Sm3dlPicaViewportState() noexcept
         : HalfWidth(0.0F),
           HalfHeight(0.0F),
           DepthRange(0.0F),
@@ -204,7 +204,7 @@ struct Oot3dPicaViewportState {
           ZBuffering(false),
           WidePlacement(0),
           WideCanvasShift(0.0F) {}
-    explicit Oot3dPicaViewportState(Oot3dPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaViewportState(Sm3dlPicaUninitializedTag) noexcept {}
 
     float HalfWidth;
     float HalfHeight;
@@ -222,12 +222,12 @@ struct Oot3dPicaViewportState {
     float WideCanvasShift;
 };
 
-struct Oot3dPicaScissorState {
-    Oot3dPicaScissorState() noexcept
-        : Mode(Oot3dPicaScissorMode::Disabled), X1(0), Y1(0), X2(0), Y2(0) {}
-    explicit Oot3dPicaScissorState(Oot3dPicaUninitializedTag) noexcept {}
+struct Sm3dlPicaScissorState {
+    Sm3dlPicaScissorState() noexcept
+        : Mode(Sm3dlPicaScissorMode::Disabled), X1(0), Y1(0), X2(0), Y2(0) {}
+    explicit Sm3dlPicaScissorState(Sm3dlPicaUninitializedTag) noexcept {}
 
-    Oot3dPicaScissorMode Mode;
+    Sm3dlPicaScissorMode Mode;
     uint16_t X1;
     uint16_t Y1;
     uint16_t X2;
@@ -242,11 +242,11 @@ struct Oot3dPicaScissorState {
 // outside its screen; the moved rectangle clips the same on the upper image.
 // Only an Include scissor is moved; anything else stays disabled, and so
 // does a rectangle that ends up empty (the draw is then entirely outside).
-[[nodiscard]] inline Oot3dPicaScissorState MoveOot3dPicaScissor(const Oot3dPicaScissorState& guest,
-                                                                const Oot3dPicaViewportState& from,
-                                                                const Oot3dPicaViewportState& to) noexcept {
-    Oot3dPicaScissorState moved;
-    if (guest.Mode != Oot3dPicaScissorMode::Include || guest.X2 < guest.X1 || guest.Y2 < guest.Y1 ||
+[[nodiscard]] inline Sm3dlPicaScissorState MoveSm3dlPicaScissor(const Sm3dlPicaScissorState& guest,
+                                                                const Sm3dlPicaViewportState& from,
+                                                                const Sm3dlPicaViewportState& to) noexcept {
+    Sm3dlPicaScissorState moved;
+    if (guest.Mode != Sm3dlPicaScissorMode::Include || guest.X2 < guest.X1 || guest.Y2 < guest.Y1 ||
         !(from.HalfWidth > 0.0F) || !(from.HalfHeight > 0.0F) || !(to.HalfWidth > 0.0F) || !(to.HalfHeight > 0.0F)) {
         return moved;
     }
@@ -274,7 +274,7 @@ struct Oot3dPicaScissorState {
     if (x2 < x1 || y2 < y1 || x1 > kLast || y1 > kLast) {
         return moved;
     }
-    moved.Mode = Oot3dPicaScissorMode::Include;
+    moved.Mode = Sm3dlPicaScissorMode::Include;
     moved.X1 = static_cast<uint16_t>(x1);
     moved.Y1 = static_cast<uint16_t>(y1);
     moved.X2 = static_cast<uint16_t>(x2);
@@ -282,89 +282,89 @@ struct Oot3dPicaScissorState {
     return moved;
 }
 
-struct Oot3dPicaStencilState {
-    Oot3dPicaStencilState() noexcept
+struct Sm3dlPicaStencilState {
+    Sm3dlPicaStencilState() noexcept
         : Enabled(false),
-          Compare(Oot3dPicaCompareFunction::Always),
+          Compare(Sm3dlPicaCompareFunction::Always),
           Reference(0),
           CompareMask(0),
           WriteMask(0),
-          Fail(Oot3dPicaStencilAction::Keep),
-          DepthFail(Oot3dPicaStencilAction::Keep),
-          Pass(Oot3dPicaStencilAction::Keep) {}
-    explicit Oot3dPicaStencilState(Oot3dPicaUninitializedTag) noexcept {}
+          Fail(Sm3dlPicaStencilAction::Keep),
+          DepthFail(Sm3dlPicaStencilAction::Keep),
+          Pass(Sm3dlPicaStencilAction::Keep) {}
+    explicit Sm3dlPicaStencilState(Sm3dlPicaUninitializedTag) noexcept {}
 
     bool Enabled;
-    Oot3dPicaCompareFunction Compare;
+    Sm3dlPicaCompareFunction Compare;
     uint8_t Reference;
     uint8_t CompareMask;
     uint8_t WriteMask;
-    Oot3dPicaStencilAction Fail;
-    Oot3dPicaStencilAction DepthFail;
-    Oot3dPicaStencilAction Pass;
+    Sm3dlPicaStencilAction Fail;
+    Sm3dlPicaStencilAction DepthFail;
+    Sm3dlPicaStencilAction Pass;
 };
 
-struct Oot3dPicaDepthState {
-    Oot3dPicaDepthState() noexcept
+struct Sm3dlPicaDepthState {
+    Sm3dlPicaDepthState() noexcept
         : TestEnabled(false),
           WriteEnabled(false),
-          Compare(Oot3dPicaCompareFunction::Always) {}
-    explicit Oot3dPicaDepthState(Oot3dPicaUninitializedTag) noexcept {}
+          Compare(Sm3dlPicaCompareFunction::Always) {}
+    explicit Sm3dlPicaDepthState(Sm3dlPicaUninitializedTag) noexcept {}
 
     bool TestEnabled;
     bool WriteEnabled;
-    Oot3dPicaCompareFunction Compare;
+    Sm3dlPicaCompareFunction Compare;
 };
 
-struct Oot3dPicaBlendState {
-    Oot3dPicaBlendState() noexcept
+struct Sm3dlPicaBlendState {
+    Sm3dlPicaBlendState() noexcept
         : Enabled(false),
-          ColorEquation(Oot3dPicaBlendEquation::Add),
-          AlphaEquation(Oot3dPicaBlendEquation::Add),
-          SourceColor(Oot3dPicaBlendFactor::One),
-          DestinationColor(Oot3dPicaBlendFactor::Zero),
-          SourceAlpha(Oot3dPicaBlendFactor::One),
-          DestinationAlpha(Oot3dPicaBlendFactor::Zero),
+          ColorEquation(Sm3dlPicaBlendEquation::Add),
+          AlphaEquation(Sm3dlPicaBlendEquation::Add),
+          SourceColor(Sm3dlPicaBlendFactor::One),
+          DestinationColor(Sm3dlPicaBlendFactor::Zero),
+          SourceAlpha(Sm3dlPicaBlendFactor::One),
+          DestinationAlpha(Sm3dlPicaBlendFactor::Zero),
           ConstantColor{} {}
-    explicit Oot3dPicaBlendState(Oot3dPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaBlendState(Sm3dlPicaUninitializedTag) noexcept {}
 
     bool Enabled;
-    Oot3dPicaBlendEquation ColorEquation;
-    Oot3dPicaBlendEquation AlphaEquation;
-    Oot3dPicaBlendFactor SourceColor;
-    Oot3dPicaBlendFactor DestinationColor;
-    Oot3dPicaBlendFactor SourceAlpha;
-    Oot3dPicaBlendFactor DestinationAlpha;
+    Sm3dlPicaBlendEquation ColorEquation;
+    Sm3dlPicaBlendEquation AlphaEquation;
+    Sm3dlPicaBlendFactor SourceColor;
+    Sm3dlPicaBlendFactor DestinationColor;
+    Sm3dlPicaBlendFactor SourceAlpha;
+    Sm3dlPicaBlendFactor DestinationAlpha;
     std::array<float, 4> ConstantColor;
 };
 
-struct Oot3dPicaOutputMergerState {
-    Oot3dPicaOutputMergerState() noexcept
+struct Sm3dlPicaOutputMergerState {
+    Sm3dlPicaOutputMergerState() noexcept
         : FragmentOperationMode(0),
           ColorWriteMask(0),
-          LogicOperation(Oot3dPicaLogicOperation::Copy),
+          LogicOperation(Sm3dlPicaLogicOperation::Copy),
           Depth(),
           Stencil(),
           Blend() {}
-    explicit Oot3dPicaOutputMergerState(Oot3dPicaUninitializedTag tag) noexcept
+    explicit Sm3dlPicaOutputMergerState(Sm3dlPicaUninitializedTag tag) noexcept
         : Depth(tag), Stencil(tag), Blend(tag) {}
 
     uint8_t FragmentOperationMode;
     uint8_t ColorWriteMask;
-    Oot3dPicaLogicOperation LogicOperation;
-    Oot3dPicaDepthState Depth;
-    Oot3dPicaStencilState Stencil;
-    Oot3dPicaBlendState Blend;
+    Sm3dlPicaLogicOperation LogicOperation;
+    Sm3dlPicaDepthState Depth;
+    Sm3dlPicaStencilState Stencil;
+    Sm3dlPicaBlendState Blend;
 };
 
-struct Oot3dPicaShaderInterfaceState {
-    Oot3dPicaShaderInterfaceState() noexcept
+struct Sm3dlPicaShaderInterfaceState {
+    Sm3dlPicaShaderInterfaceState() noexcept
         : GeometryShaderEnabled(false),
           VertexMainOffset(0),
           MaximumInputAttribute(0),
           InputRegisterByAttribute{},
           OutputMask(0) {}
-    explicit Oot3dPicaShaderInterfaceState(Oot3dPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaShaderInterfaceState(Sm3dlPicaUninitializedTag) noexcept {}
 
     bool GeometryShaderEnabled;
     uint16_t VertexMainOffset;
@@ -377,10 +377,10 @@ struct Oot3dPicaShaderInterfaceState {
 // (config/interp_flat), not PICA state: the vertex program was run on the
 // CPU for every vertex of the draw with row tracking
 // (PicaVertexProgramCpuTaint). Bit n of word n / 64 = float uniform row n.
-struct Oot3dPicaFlatRowFacts {
-    Oot3dPicaFlatRowFacts() noexcept
+struct Sm3dlPicaFlatRowFacts {
+    Sm3dlPicaFlatRowFacts() noexcept
         : PositionOnly{}, Read{}, Discrete{}, Known(false) {}
-    explicit Oot3dPicaFlatRowFacts(Oot3dPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaFlatRowFacts(Sm3dlPicaUninitializedTag) noexcept {}
 
     // Rows the clip position of every vertex is computed from (the draw's
     // transform, not the rows of one glyph or corner) that feed nothing
@@ -393,20 +393,20 @@ struct Oot3dPicaFlatRowFacts {
     bool Known;
 };
 
-struct Oot3dPicaDecodedDrawState {
-    Oot3dPicaDecodedDrawState() noexcept
+struct Sm3dlPicaDecodedDrawState {
+    Sm3dlPicaDecodedDrawState() noexcept
         : VertexInput(),
           Textures{},
           Texture2UsesCoordinate1(false),
           Framebuffer(),
           Viewport(),
           Scissor(),
-          CullMode(Oot3dPicaCullMode::KeepAll),
+          CullMode(Sm3dlPicaCullMode::KeepAll),
           OutputMerger(),
           ShaderInterface(),
-          Topology(Oot3dPicaPrimitiveTopology::TriangleList),
+          Topology(Sm3dlPicaPrimitiveTopology::TriangleList),
           FlatRows() {}
-    explicit Oot3dPicaDecodedDrawState(Oot3dPicaUninitializedTag tag) noexcept
+    explicit Sm3dlPicaDecodedDrawState(Sm3dlPicaUninitializedTag tag) noexcept
         : VertexInput(tag),
           Framebuffer(tag),
           Viewport(tag),
@@ -415,20 +415,20 @@ struct Oot3dPicaDecodedDrawState {
           ShaderInterface(tag),
           FlatRows(tag) {}
 
-    Oot3dPicaVertexInputState VertexInput;
-    std::array<Oot3dPicaTextureState, 3> Textures;
+    Sm3dlPicaVertexInputState VertexInput;
+    std::array<Sm3dlPicaTextureState, 3> Textures;
     bool Texture2UsesCoordinate1;
-    Oot3dPicaFramebufferState Framebuffer;
-    Oot3dPicaViewportState Viewport;
-    Oot3dPicaScissorState Scissor;
-    Oot3dPicaCullMode CullMode;
-    Oot3dPicaOutputMergerState OutputMerger;
-    Oot3dPicaShaderInterfaceState ShaderInterface;
-    Oot3dPicaPrimitiveTopology Topology;
-    Oot3dPicaFlatRowFacts FlatRows;
+    Sm3dlPicaFramebufferState Framebuffer;
+    Sm3dlPicaViewportState Viewport;
+    Sm3dlPicaScissorState Scissor;
+    Sm3dlPicaCullMode CullMode;
+    Sm3dlPicaOutputMergerState OutputMerger;
+    Sm3dlPicaShaderInterfaceState ShaderInterface;
+    Sm3dlPicaPrimitiveTopology Topology;
+    Sm3dlPicaFlatRowFacts FlatRows;
 };
 
-namespace Oot3dPicaDrawStateDirtyGroup {
+namespace Sm3dlPicaDrawStateDirtyGroup {
 inline constexpr uint8_t kViewportScissor = 1U << 0U;   // pages 2, 3
 inline constexpr uint8_t kTextures = 1U << 1U;          // page 4
 inline constexpr uint8_t kFramebufferOutput = 1U << 2U; // page 8
@@ -438,30 +438,30 @@ inline constexpr uint8_t kVertexInput = kVertexPage16 | kVertexPage17;
 inline constexpr uint8_t kTopology = 1U << 5U;          // page 18
 inline constexpr uint8_t kShaderInterface = 1U << 6U;   // page 21
 inline constexpr uint8_t kAll = 0x7FU;
-} // namespace Oot3dPicaDrawStateDirtyGroup
+} // namespace Sm3dlPicaDrawStateDirtyGroup
 
-bool DecodeOot3dPicaDrawState(const std::array<uint32_t, 0x300>& registers,
+bool DecodeSm3dlPicaDrawState(const std::array<uint32_t, 0x300>& registers,
                               bool indexed,
-                              Oot3dPicaDecodedDrawState& state,
+                              Sm3dlPicaDecodedDrawState& state,
                               std::string* error = nullptr);
 
-bool DecodeOot3dPicaDrawState(Fast::Renderer3ds::PicaPagedRegisterView registers,
+bool DecodeSm3dlPicaDrawState(Fast::Renderer3ds::PicaPagedRegisterView registers,
                               bool indexed,
-                              Oot3dPicaDecodedDrawState& state,
+                              Sm3dlPicaDecodedDrawState& state,
                               std::string* error = nullptr);
 
-bool DecodeOot3dPicaDrawState(const Oot3dPicaDrawPacket& packet,
-                              Oot3dPicaDecodedDrawState& state,
+bool DecodeSm3dlPicaDrawState(const Sm3dlPicaDrawPacket& packet,
+                              Sm3dlPicaDecodedDrawState& state,
                               std::string* error = nullptr);
 
-bool DecodeOot3dPicaDrawStatePartial(
+bool DecodeSm3dlPicaDrawStatePartial(
     const std::array<uint32_t, 0x300>& registers, bool indexed,
-    uint8_t dirtyGroups, Oot3dPicaDecodedDrawState& state,
+    uint8_t dirtyGroups, Sm3dlPicaDecodedDrawState& state,
     std::string* error = nullptr);
 
-bool DecodeOot3dPicaDrawStatePartial(
+bool DecodeSm3dlPicaDrawStatePartial(
     Fast::Renderer3ds::PicaPagedRegisterView registers, bool indexed,
-    uint8_t dirtyGroups, Oot3dPicaDecodedDrawState& state,
+    uint8_t dirtyGroups, Sm3dlPicaDecodedDrawState& state,
     std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

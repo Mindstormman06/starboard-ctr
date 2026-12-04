@@ -1,12 +1,12 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/texture_catalog_runtime.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/texture_catalog_runtime.h"
 
 #include <optional>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct TextureAssignmentSummary {
     bool Grass = false;
@@ -51,4 +51,4 @@ bool RemoveTextureReflectionProfile(
     EffectsSettings& effects,
     const TextureCatalogEntry& texture);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -11,15 +11,15 @@
 // portrait-to-landscape transform as the plain scanout):
 //   render (resolution scale N) -> AA -> EASU -> RCAS -> window.
 //
-// FXAA reuses the PC/NRI scanout library (fast/oot3d/spatial_aa.cpp) and
+// FXAA reuses the PC/NRI scanout library (fast/sm3dl/spatial_aa.cpp) and
 // SMAA 1x the official SMAA 2.8 source and lookup textures already embedded
 // for the NRI pipeline, with the same preset (HIGH), so both match the PC
 // look. FSR 1 is a GLSL 4.30 port of the official ffx_fsr1.h (see the
 // license notice below); EASU and RCAS are kept verbatim, only the minimal
 // subset of ffx_a.h they need is spelled out.
 
-#include "fast/oot3d/smaa_official_shader_source.h"
-#include "fast/oot3d/spatial_aa.h"
+#include "fast/sm3dl/smaa_official_shader_source.h"
+#include "fast/sm3dl/spatial_aa.h"
 
 #include <array>
 #include <cctype>
@@ -253,22 +253,22 @@ layout(binding=0) uniform sampler2D pica_post_source;
 // scanout.inverse_size; the GL scanout image is always sRGB-encoded RGBA8.
 struct PicaPostFxaaState { uint input_linear; vec2 inverse_size; };
 uniform PicaPostFxaaState scanout;
-vec3 oot3d_linear_to_srgb(vec3 value) {
+vec3 sm3dl_linear_to_srgb(vec3 value) {
     value=max(value,vec3(0.0));
     bvec3 cutoff=lessThanEqual(value,vec3(0.0031308));
     vec3 lower=value*12.92;
     vec3 higher=1.055*pow(value,vec3(1.0/2.4))-0.055;
     return mix(higher,lower,cutoff);
 }
-vec4 oot3d_compose_at(vec2 uv) {
+vec4 sm3dl_compose_at(vec2 uv) {
     return textureLod(pica_post_source, uv, 0.0);
 }
 )glsl";
-    source += ::Fast::Oot3d::BuildSpatialAaShaderLibrary();
+    source += ::Fast::Sm3dl::BuildSpatialAaShaderLibrary();
     source += R"glsl(
 void main() {
     vec2 uv = pica_post_uv();
-    pica_color = oot3d_fxaa(uv, oot3d_compose_at(uv));
+    pica_color = sm3dl_fxaa(uv, sm3dl_compose_at(uv));
 }
 )glsl";
     return source;
@@ -280,7 +280,7 @@ enum class SmaaStage : uint8_t {
     NeighborhoodBlending,
 };
 
-// Fragment versions of the NRI compute passes in fast/oot3d/smaa_1x.cpp:
+// Fragment versions of the NRI compute passes in fast/sm3dl/smaa_1x.cpp:
 // same official source, preset and entry points. GL keeps combined samplers
 // so the official SMAA_GLSL_4 macros are used unchanged; the edge pass keeps
 // its official discard (the edge image is cleared first).
@@ -294,7 +294,7 @@ uniform vec4 pica_smaa_metrics;
 #define SMAA_INCLUDE_PS 1
 )glsl";
     for (const std::string_view chunk :
-         ::Fast::Oot3d::kOfficialSmaaShaderSourceChunks) {
+         ::Fast::Sm3dl::kOfficialSmaaShaderSourceChunks) {
         source.append(chunk);
     }
     source += R"glsl(

@@ -1,10 +1,10 @@
-#include "fast/oot3d/pica_reactive_mask.h"
+#include "fast/sm3dl/pica_reactive_mask.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
-using BlendEquation = ::Oot3d::Renderer::NativeBlendEquation;
-using BlendFactor = ::Oot3d::Renderer::NativeBlendFactor;
+using BlendEquation = ::Sm3dl::Renderer::NativeBlendEquation;
+using BlendFactor = ::Sm3dl::Renderer::NativeBlendFactor;
 
 bool ReadsDestination(BlendFactor factor) noexcept {
     switch (factor) {
@@ -36,7 +36,7 @@ PicaReactiveMaskPlan ResolvePicaReactiveMaskPlan(
     const PicaReactiveDrawInfo& draw) noexcept {
     const auto& blend = draw.Blend;
     if (draw.CompositionDomain !=
-            ::Oot3d::Renderer::PicaCompositionDomain::Scene ||
+            ::Sm3dl::Renderer::PicaCompositionDomain::Scene ||
         draw.FragmentOperationMode != 0U || !draw.DepthTestEnabled ||
         (draw.ColorWriteMask & 0x7U) == 0U || !blend.Enabled) {
         return {};
@@ -71,15 +71,15 @@ std::string BuildPicaReactiveMaskAssignment(
         case PicaReactiveCoverage::SourceAlpha:
             return "    pica_material_guide.a = "
                    "clamp(pica_color.a, 0.0, 1.0); "
-                   "// OOT3D reactive world draw: source alpha\n";
+                   "// SM3DL reactive world draw: source alpha\n";
         case PicaReactiveCoverage::SourceColor:
             return "    pica_material_guide.a = clamp(max(max("
                    "abs(pica_color.r), abs(pica_color.g)), "
                    "abs(pica_color.b)), 0.0, 1.0); "
-                   "// OOT3D reactive world draw: source color\n";
+                   "// SM3DL reactive world draw: source color\n";
         case PicaReactiveCoverage::Full:
             return "    pica_material_guide.a = 1.0; "
-                   "// OOT3D reactive world draw: destination dependent\n";
+                   "// SM3DL reactive world draw: destination dependent\n";
         case PicaReactiveCoverage::None:
             return {};
     }
@@ -114,4 +114,4 @@ PicaReactiveShaderVariant BuildPicaReactiveShaderVariant(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

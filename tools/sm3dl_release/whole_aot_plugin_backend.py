@@ -1,4 +1,4 @@
-"""Build the private, generated-C++ whole-AOT title plugin used by TriAevum."""
+"""Build the private, generated-C++ whole-AOT title plugin used by Sm3dl."""
 
 from __future__ import annotations
 
@@ -39,11 +39,11 @@ except ImportError:
     )
 
 
-FORMAT = "triaevum_generated_cpp_whole_aot_plugin_v2"
+FORMAT = "sm3dl_generated_cpp_whole_aot_plugin_v2"
 PROFILE = release_platform.WINDOWS.profile
 REPO_ROOT = distribution_root()
-A32_ROOT = distribution_path("tools/oot3d/native_a32_runtime")
-RUNTIME_ROOT = distribution_path("tools/oot3d/native_game_runtime")
+A32_ROOT = distribution_path("tools/sm3dl/native_a32_runtime")
+RUNTIME_ROOT = distribution_path("tools/sm3dl/native_game_runtime")
 
 
 class WholeAotPluginError(ValueError):
@@ -182,7 +182,7 @@ def build_whole_aot_plugin(
     archiver = _regular_file(toolchain.archiver, "native object archiver")
     linker = _regular_file(compiler.with_name("lld-link.exe" if windows else "ld.lld"), "native linker")
     builder = _regular_file(
-        distribution_path("tools/triaevum_release/whole_aot_plugin_backend.py"),
+        distribution_path("tools/sm3dl_release/whole_aot_plugin_backend.py"),
         "whole-AOT builder identity",
     )
     support = _regular_file(toolchain.support_library, "whole-AOT support library")
@@ -198,7 +198,7 @@ def build_whole_aot_plugin(
     else:
         sysroot = None
     wrapper = _regular_file(
-        RUNTIME_ROOT / "triaevum_title_whole_aot_plugin.cpp",
+        RUNTIME_ROOT / "sm3dl_title_whole_aot_plugin.cpp",
         "whole-AOT plugin wrapper",
     )
     generator_module, generator, optimizer = _load_generator()
@@ -296,12 +296,12 @@ def build_whole_aot_plugin(
     archive_path = _regular_file(Path(str(archive["archive"])), "whole-AOT archive")
     dependency_paths = (
         wrapper,
-        RUNTIME_ROOT / "triaevum_title_aot_abi.h",
-        RUNTIME_ROOT / "triaevum_title_whole_aot_abi.h",
-        RUNTIME_ROOT / "oot3d_native_whole_aot_runtime.h",
-        A32_ROOT / "oot3d_aot_architectural_state.h",
-        A32_ROOT / "oot3d_native_a32_vfp_ops.h",
-        generated / "oot3d_whole_aot_generated.h",
+        RUNTIME_ROOT / "sm3dl_title_aot_abi.h",
+        RUNTIME_ROOT / "sm3dl_title_whole_aot_abi.h",
+        RUNTIME_ROOT / "sm3dl_native_whole_aot_runtime.h",
+        A32_ROOT / "sm3dl_aot_architectural_state.h",
+        A32_ROOT / "sm3dl_native_a32_vfp_ops.h",
+        generated / "sm3dl_whole_aot_generated.h",
     )
     dependency_hashes = tuple(
         (f"dependency:{path.name}", sha256_file(_regular_file(path, path.name)))
@@ -397,7 +397,7 @@ def build_whole_aot_plugin(
                     "/Zc:preprocessor",
                     "/Brepro",
                     "/DNOMINMAX",
-                    "/DOOT3D_NATIVE_GENERATED_WHOLE_AOT=1",
+                    "/DSM3DL_NATIVE_GENERATED_WHOLE_AOT=1",
                     *(f"/I{path}" for path in include_roots),
                     "/c",
                     f"/Fo{wrapper_object}",
@@ -437,7 +437,7 @@ def build_whole_aot_plugin(
                     "-ffp-model=strict",
                     "-w",
                     "-DNOMINMAX",
-                    "-DOOT3D_NATIVE_GENERATED_WHOLE_AOT=1",
+                    "-DSM3DL_NATIVE_GENERATED_WHOLE_AOT=1",
                     *(f"-I{path}" for path in include_roots),
                     "-c",
                     "-o", str(wrapper_object),

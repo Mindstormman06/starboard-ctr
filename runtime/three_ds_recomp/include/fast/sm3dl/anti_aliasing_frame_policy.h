@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct AntiAliasingFrameCapabilities {
     bool MsaaDepthResolve = false;
@@ -74,4 +74,4 @@ ResolveAntiAliasingFramePolicy(
     return policy;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

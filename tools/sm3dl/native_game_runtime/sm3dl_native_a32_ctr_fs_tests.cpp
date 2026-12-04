@@ -1,6 +1,6 @@
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_ctr_system_archives.h"
-#include "oot3d_native_a32_ctr_save_safety.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_ctr_system_archives.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
 #include "ctr_title_profile.h"
 #include <algorithm>
 #include <array>
@@ -19,21 +19,21 @@
 #include <unistd.h>
 #endif
 namespace {
-using namespace Oot3dNativeGame;
-using oot3d::recomp::a32::GuestState;
+using namespace Sm3dlNativeGame;
+using sm3dl::recomp::a32::GuestState;
 void Require(bool ok, std::string_view message) {
     if (!ok) {
-        std::cerr << "oot3d_native_a32_ctr_fs_tests: " << message << '\n';
+        std::cerr << "sm3dl_native_a32_ctr_fs_tests: " << message << '\n';
         std::exit(1);
     }
 }
 NativeA32CtrHostConfig MakeConfig() { return {}; }
 } // namespace
 // Filesystem regressions exercised through the public SVC/IPC boundary.
-#include "triaevum/filesystem_service_adapter.h"
-#include "triaevum/rooted_filesystem_backend.h"
-#include "triaevum/service_registry.h"
-#include "triaevum_ctr_filesystem_client_bridge.h"
+#include "sm3dl/filesystem_service_adapter.h"
+#include "sm3dl/rooted_filesystem_backend.h"
+#include "sm3dl/service_registry.h"
+#include "sm3dl_ctr_filesystem_client_bridge.h"
 
 namespace {
 struct TestFsStorage {
@@ -152,7 +152,7 @@ struct FsFixture {
                 "read reply");
     }
     NativeA32CtrHostServices Host;
-    const oot3d::recomp::a32::Registry Registry{};
+    const sm3dl::recomp::a32::Registry Registry{};
     NativeA32Process Process;
     NativeA32Memory Memory;
     GuestState State{};
@@ -327,7 +327,7 @@ void TestFullHistoryIntentionalWait() {
     auto config = MakeConfig();
     config.RetainFullSvcHistory = true;
     NativeA32CtrHostServices host(config);
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     NativeA32Memory memory;
     GuestState state{};
@@ -340,10 +340,10 @@ void TestFullHistoryIntentionalWait() {
 }
 
 void TestFsRootedRoundTrip() {
-    using namespace triaevum::module;
+    using namespace sm3dl::module;
     const auto directory =
         std::filesystem::temp_directory_path() /
-        ("triaevum-ctr-fs-" +
+        ("sm3dl-ctr-fs-" +
          std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(directory);
     {
@@ -358,13 +358,13 @@ void TestFsRootedRoundTrip() {
     Require(rooted != nullptr, error);
     FilesystemHostServiceAdapterV1 adapter(*rooted);
     HostServiceRegistry registry({});
-    Require(registry.Register(TRIAEVUM_SERVICE_FILESYSTEM_V1,
+    Require(registry.Register(SM3DL_SERVICE_FILESYSTEM_V1,
                               FilesystemHostServiceAdapterV1::Invoke,
                               &adapter) == ServiceRegistrationResult::Registered,
             "register FS");
     auto api = registry.SealAndCreateHostApi();
     FilesystemServiceClientV1 client(&api);
-    TriAevumCtrFilesystemClientBridge bridge(client);
+    Sm3dlCtrFilesystemClientBridge bridge(client);
     {
         FsFixture f(bridge);
         f.Call(f.Save, {0x08030102U, 0U, 0U, 4U, 1U, 0x4AU, FsFixture::Buffer});
@@ -405,12 +405,12 @@ void TestFsRootedRoundTrip() {
 // FormatSaveData (0x084C) na primeira vez; sem isso o jogo ia para err:f.
 void TestSaveDataFormatInfo() {
     const auto directory =
-        std::filesystem::temp_directory_path() / "triaevum_fs_format_test" / "save";
+        std::filesystem::temp_directory_path() / "sm3dl_fs_format_test" / "save";
     std::filesystem::remove_all(directory.parent_path());
     auto config = MakeConfig();
     config.SaveDataDirectory = directory;
     NativeA32CtrHostServices host(config);
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     NativeA32Memory memory;
     GuestState state{};
@@ -463,13 +463,13 @@ void TestSaveDataFormatInfo() {
 // Extdata compartilhado de Play Coins (SharedExtSaveData 7, NAND, 0xF000000B):
 // Super Mario 3D Land abre no boot. Backend de pasta ao lado do save.
 void TestSharedExtDataPlayCoins() {
-    const auto root = std::filesystem::temp_directory_path() / "triaevum_fs_extdata_test";
+    const auto root = std::filesystem::temp_directory_path() / "sm3dl_fs_extdata_test";
     const auto directory = root / "save";
     std::filesystem::remove_all(root);
     auto config = MakeConfig();
     config.SaveDataDirectory = directory;
     NativeA32CtrHostServices host(config);
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     NativeA32Memory memory;
     GuestState state{};
@@ -730,7 +730,7 @@ struct ZeldaSave {
     }
 };
 fs::path FreshRoot(std::string_view name) {
-    const auto root = fs::temp_directory_path() / ("triaevum_saves_seguros_" + std::string(name));
+    const auto root = fs::temp_directory_path() / ("sm3dl_saves_seguros_" + std::string(name));
     fs::remove_all(root);
     fs::create_directories(root);
     return root;
@@ -877,7 +877,7 @@ struct DirFs {
     }
     void Flush(uint32_t file) { Call(file, {0x08090000U}); Require(Word(1) == 0U, "Flush"); }
     void Close(uint32_t file) { Call(file, {0x08080000U}); Require(Word(1) == 0U, "Close"); }
-    void Commit(uint32_t archive) {  // ControlArchive(commit), como o OoT3D faz ao salvar
+    void Commit(uint32_t archive) {  // ControlArchive(commit), como o SM3DL faz ao salvar
         Call(Fs, {0x080D0144U, archive, 0U, 0U, 1U, 1U, 0x1AU, Path + 0x40U, 0x1CU, Path + 0x44U});
         Require(Word(1) == 0U, "ControlArchive");
     }
@@ -892,7 +892,7 @@ struct DirFs {
         return Word(1);
     }
     NativeA32CtrHostServices Host;
-    const oot3d::recomp::a32::Registry Registry{};
+    const sm3dl::recomp::a32::Registry Registry{};
     NativeA32Process Process;
     NativeA32Memory Memory;
     GuestState State{};
@@ -921,7 +921,7 @@ void TestLegacyZeldaSaveOpensUnchanged() {
                     "legacy file not read byte for byte");
             f.Close(file);
         }
-        // O OoT3D abre os slots para leitura e escrita (modo 3) no menu.
+        // O SM3DL abre os slots para leitura e escrita (modo 3) no menu.
         const uint32_t slot = f.OpenFile(archive, "save00.bin", 3U);
         Require(f.Read(slot, 0U, kZeldaSaveSize) == zelda.Save00, "mode 3 read");
         f.Close(slot);
@@ -972,7 +972,7 @@ void TestSaveWriteIsAtomic() {
         f.Write(file, 0U, fresh);
         f.Flush(file);
         Require(ReadAll(save / "save00.bin") == fresh, "Flush did not commit");
-        // ControlArchive também confirma (sequência do OoT3D: escreve, flush, commit).
+        // ControlArchive também confirma (sequência do SM3DL: escreve, flush, commit).
         const auto again = Pattern(kZeldaSaveSize, 0xB7U);
         f.Write(file, 0U, again);
         f.Commit(archive);
@@ -998,9 +998,9 @@ void TestInterruptedCommitIsFinished() {
     const auto committed = Pattern(kZeldaSaveSize, 0x5AU);
     // (a) caiu depois de apagar o antigo e antes do rename final.
     fs::remove(save / "save00.bin");
-    WriteAll(save / "save00.bin.triaevum-new", committed);
+    WriteAll(save / "save00.bin.sm3dl-new", committed);
     // (b) caiu antes de apagar o antigo.
-    WriteAll(save / "save03.bin.triaevum-new", committed);
+    WriteAll(save / "save03.bin.sm3dl-new", committed);
     {
         DirFs f(save);
         const uint32_t archive = f.OpenArchive();
@@ -1098,7 +1098,7 @@ void TestFormatNeverDeletesSave() {
     fs::remove_all(root);
 }
 
-// DeleteFile (Erase file do OoT3D): o arquivo apagado fica nos backups.
+// DeleteFile (Erase file do SM3DL): o arquivo apagado fica nos backups.
 void TestDeleteFileKeepsBackup() {
     const auto root = FreshRoot("apagar");
     const auto save = root / "savedata";
@@ -1261,7 +1261,7 @@ void TestBackupPruneKeepsOnlyCopies() {
     for (const auto& name : names) WriteAll(root / name / "save00.bin", {1});
     WriteAll(root / names[0] / "save04.bin", {4});  // única cópia
     WriteAll(root / "format-20250101-000000" / "save00.bin", {7});
-    WriteAll(root / "incompleto-20250101-000000" / "save00.bin.triaevum-tmp", {8});
+    WriteAll(root / "incompleto-20250101-000000" / "save00.bin.sm3dl-tmp", {8});
     PruneCtrSaveBackups(root, 20U);
     const auto generations = Generations(root);
     Require(generations.size() == 20U, "kept generation count");
@@ -1274,36 +1274,36 @@ void TestBackupPruneKeepsOnlyCopies() {
     fs::remove_all(root);
 }
 
-// Pasta por título: o OoT3D fica em sdmc:/switch/oot3dre/savedata; nenhum
+// Pasta por título: o SM3DL fica em sdmc:/switch/sm3dl/savedata; nenhum
 // outro título resolve para lá (o argv padrão do NRO passa esse caminho).
 void TestTitleSaveLayout() {
-    const fs::path oot3d("sdmc:/switch/oot3dre/savedata");
+    const fs::path sm3dl("sdmc:/switch/sm3dl/savedata");
     for (const uint64_t id : {0x0004000000033400ULL, 0x0004000000033500ULL, 0x0004000000033600ULL}) {
-        Require(CtrSwitchSaveDataDirectory(true, id) == oot3d, "save path changed");
-        Require(ResolveCtrTitleSaveDataDirectory(oot3d, true, id) == oot3d, "OoT3D save path redirected");
+        Require(CtrSwitchSaveDataDirectory(true, id) == sm3dl, "save path changed");
+        Require(ResolveCtrTitleSaveDataDirectory(sm3dl, true, id) == sm3dl, "SM3DL save path redirected");
     }
     Require(CtrSwitchSaveDataDirectory(false, 0x0004000000053F00ULL) ==
-                fs::path("sdmc:/switch/triaevum/0004000000053f00/savedata"),
+                fs::path("sdmc:/switch/sm3dl/0004000000053f00/savedata"),
             "generic title layout");
     for (const uint64_t id : {0x0004000000053F00ULL, 0ULL, 0x0004000000033500ULL, 0xFFFFFFFFFFFFFFFFULL}) {
-        for (const fs::path requested : {oot3d, fs::path("sdmc:/switch/oot3dre/savedata/"),
-                                         fs::path("sdmc:/switch/oot3dre/savedata/sub"),
-                                         fs::path("sdmc:/switch/oot3dre"),
-                                         fs::path("sdmc:/switch/oot3dre/./savedata")}) {
+        for (const fs::path requested : {sm3dl, fs::path("sdmc:/switch/sm3dl/savedata/"),
+                                         fs::path("sdmc:/switch/sm3dl/savedata/sub"),
+                                         fs::path("sdmc:/switch/sm3dl"),
+                                         fs::path("sdmc:/switch/sm3dl/./savedata")}) {
             const auto resolved = ResolveCtrTitleSaveDataDirectory(requested, false, id);
-            Require(resolved == CtrSwitchSaveDataDirectory(false, id), "generic title kept the OoT3D folder");
-            Require(!CtrPathWithin(oot3d, resolved) && CtrLexicalDirectory(resolved) != oot3d &&
-                        !CtrPathWithin(resolved, oot3d),
-                    "generic title resolves into the OoT3D save");
+            Require(resolved == CtrSwitchSaveDataDirectory(false, id), "generic title kept the SM3DL folder");
+            Require(!CtrPathWithin(sm3dl, resolved) && CtrLexicalDirectory(resolved) != sm3dl &&
+                        !CtrPathWithin(resolved, sm3dl),
+                    "generic title resolves into the SM3DL save");
         }
     }
     Require(ResolveCtrTitleSaveDataDirectory("/home/x/save", false, 1U) == fs::path("/home/x/save") &&
-                ResolveCtrTitleSaveDataDirectory("sdmc:/switch/oot3dre/savedata-mario", false, 1U) ==
-                    fs::path("sdmc:/switch/oot3dre/savedata-mario"),
+                ResolveCtrTitleSaveDataDirectory("sdmc:/switch/sm3dl/savedata-mario", false, 1U) ==
+                    fs::path("sdmc:/switch/sm3dl/savedata-mario"),
             "unrelated folders must not be redirected");
-    Require(CtrSaveFormatPath("sdmc:/switch/oot3dre/savedata/") == fs::path("sdmc:/switch/oot3dre/savedata.format") &&
-                CtrSaveBackupRoot("sdmc:/switch/oot3dre/savedata/") ==
-                    fs::path("sdmc:/switch/oot3dre/savedata-backups"),
+    Require(CtrSaveFormatPath("sdmc:/switch/sm3dl/savedata/") == fs::path("sdmc:/switch/sm3dl/savedata.format") &&
+                CtrSaveBackupRoot("sdmc:/switch/sm3dl/savedata/") ==
+                    fs::path("sdmc:/switch/sm3dl/savedata-backups"),
             "format/backup paths");
 }
 
@@ -1365,7 +1365,7 @@ void TestFailedWriteIsNotCommitted() {
                 "Close committed a transaction whose Write failed (partial save installed)");
         Require(ListTree(save) == kZeldaFiles, "failed transaction left journal files inside the save");
         const auto aside = DirectoriesStartingWith(backups, "incompleto-");
-        Require(aside.size() == 1U && fs::exists(aside[0] / "save00.bin.triaevum-tmp"),
+        Require(aside.size() == 1U && fs::exists(aside[0] / "save00.bin.sm3dl-tmp"),
                 "failed transaction was not kept in incompleto-*");
         // A transação seguinte começa do save antigo, não do temporário com erro.
         file = f.OpenFile(archive, "save00.bin", 3U);
@@ -1567,7 +1567,7 @@ void TestBackupIsVerified() {
 #if defined(__linux__)
     // Queda REAL no meio da cópia de backup (cópia cortada em 100 bytes e
     // SIGKILL): a sobra nunca tem o nome do arquivo (o prune contaria como
-    // cópia); só <nome>.triaevum-tmp, e o save fica intacto.
+    // cópia); só <nome>.sm3dl-tmp, e o save fica intacto.
     fs::remove_all(root);
     zelda.Write(save);
     const pid_t child = fork();
@@ -1589,14 +1589,14 @@ void TestBackupIsVerified() {
     const auto leftovers = BackupFiles(backups);
     Require(!leftovers.empty(), "crash fixture left no partial backup copy");
     for (const auto& copy : leftovers)
-        Require(copy.filename().string().ends_with(".triaevum-tmp"),
+        Require(copy.filename().string().ends_with(".sm3dl-tmp"),
                 "interrupted backup copy has the file's own name (" + copy.string() + ")");
     Require(ReadAll(save / "save00.bin") == zelda.Save00, "save changed by the crash during the backup");
 #endif
     fs::remove_all(root);
 }
 
-// S8: a recuperação (.triaevum-new / .triaevum-old) roda no primeiro acesso
+// S8: a recuperação (.sm3dl-new / .sm3dl-old) roda no primeiro acesso
 // da execução, não só no OpenArchive: uma execução que começa pelo restore de
 // savestate ou pelo GetFormatInfo acha o save trocado.
 void TestRecoveryBeforeFirstAccess() {
@@ -1615,7 +1615,7 @@ void TestRecoveryBeforeFirstAccess() {
     }
     // Queda no meio da troca: o antigo já saiu, o novo está completo.
     fs::remove(save / "save00.bin");
-    WriteAll(save / "save00.bin.triaevum-new", committed);
+    WriteAll(save / "save00.bin.sm3dl-new", committed);
     {
         DirFs f(save);
         std::string error;
@@ -1629,7 +1629,7 @@ void TestRecoveryBeforeFirstAccess() {
     }
     // Primeiro acesso pelo GetFormatInfo (Mario 3D Land pergunta antes de abrir).
     fs::remove(save / "save03.bin");
-    WriteAll(save / "save03.bin.triaevum-new", committed);
+    WriteAll(save / "save03.bin.sm3dl-new", committed);
     {
         DirFs f(save);
         Require(f.GetFormatInfo() == 0U && f.Word(4) == 4U, "GetFormatInfo before recovery");
@@ -1641,9 +1641,9 @@ void TestRecoveryBeforeFirstAccess() {
 
 // Horizon: o rename não sobrescreve, então a troca precisa tirar o destino do
 // lugar. Se o rename do novo falha depois disso, o save não pode sumir: o
-// destino vira <nome>.triaevum-old e volta se o rename falhar; a recuperação
-// conhece .triaevum-old; e escrita nova na mesma execução não estraga o
-// .triaevum-new bom.
+// destino vira <nome>.sm3dl-old e volta se o rename falhar; a recuperação
+// conhece .sm3dl-old; e escrita nova na mesma execução não estraga o
+// .sm3dl-new bom.
 void TestRenameFailureNeverLosesSave() {
     SetCtrSaveRenameFailsOnExistingForTesting(true);
     const auto root = FreshRoot("rename_falha");
@@ -1654,8 +1654,8 @@ void TestRenameFailureNeverLosesSave() {
     bool failInstall = true, failRollback = false;
     SetCtrSaveRenameFaultForTesting([&](const fs::path& from, const fs::path& to) {
         const auto name = from.filename().string();
-        if (failInstall && name.ends_with(".triaevum-new") && to.filename() == "save00.bin") return true;
-        if (failRollback && name.ends_with(".triaevum-old") && to.filename() == "save00.bin") return true;
+        if (failInstall && name.ends_with(".sm3dl-new") && to.filename() == "save00.bin") return true;
+        if (failRollback && name.ends_with(".sm3dl-old") && to.filename() == "save00.bin") return true;
         return false;
     });
     {
@@ -1666,12 +1666,12 @@ void TestRenameFailureNeverLosesSave() {
         Require(f.TryClose(file) != 0U, "Close answered success with the commit rename failing");
         Require(fs::is_regular_file(save / "save00.bin"),
                 "save00.bin vanished after a failed commit rename (Horizon)");
-        Require(ReadAll(save / "save00.bin.triaevum-new") == fresh, "committed data lost");
+        Require(ReadAll(save / "save00.bin.sm3dl-new") == fresh, "committed data lost");
         // Na mesma execução o jogo vê o que confirmou e não estraga o .new.
         file = f.OpenFile(archive, "save00.bin", 3U);
         Require(f.Read(file, 0U, kZeldaSaveSize) == fresh, "Read after a failed install");
-        Require(f.TryWrite(file, 0U, more) != 0U || ReadAll(save / "save00.bin.triaevum-new") == fresh,
-                "write after a failed install clobbered the committed .triaevum-new");
+        Require(f.TryWrite(file, 0U, more) != 0U || ReadAll(save / "save00.bin.sm3dl-new") == fresh,
+                "write after a failed install clobbered the committed .sm3dl-new");
         failInstall = false;  // o SD voltou: a próxima escrita termina a troca
         f.Write(file, 0U, more);
         f.Close(file);
@@ -1681,7 +1681,7 @@ void TestRenameFailureNeverLosesSave() {
         Require(ListTree(save) == kZeldaFiles, "journal leftovers after recovering the install");
     }
     // Rename do novo e a volta do antigo falham: o save sai do lugar durante
-    // a execução, mas a próxima execução instala o .triaevum-new.
+    // a execução, mas a próxima execução instala o .sm3dl-new.
     failInstall = failRollback = true;
     const auto last = Pattern(kZeldaSaveSize, 0x9CU);
     {
@@ -1690,7 +1690,7 @@ void TestRenameFailureNeverLosesSave() {
         const uint32_t file = f.OpenFile(archive, "save00.bin", 3U);
         f.Write(file, 0U, last);
         f.TryClose(file);
-        Require(ReadAll(save / "save00.bin.triaevum-new") == last, "committed data lost (double failure)");
+        Require(ReadAll(save / "save00.bin.sm3dl-new") == last, "committed data lost (double failure)");
     }
     failInstall = failRollback = false;
     {
@@ -1699,13 +1699,13 @@ void TestRenameFailureNeverLosesSave() {
         Require(ReadAll(save / "save00.bin") == last && ListTree(save) == kZeldaFiles,
                 "recovery after a double rename failure");
     }
-    // Só sobrou o .triaevum-old (destino tirado do lugar, sem .new): volta.
-    fs::rename(save / "save04.bin", save / "save04.bin.triaevum-old");
+    // Só sobrou o .sm3dl-old (destino tirado do lugar, sem .new): volta.
+    fs::rename(save / "save04.bin", save / "save04.bin.sm3dl-old");
     {
         DirFs f(save);
         f.OpenArchive();
         Require(ReadAll(save / "save04.bin") == zelda.Save04 && ListTree(save) == kZeldaFiles,
-                "recovery did not put .triaevum-old back");
+                "recovery did not put .sm3dl-old back");
     }
     SetCtrSaveRenameFaultForTesting(nullptr);
     SetCtrSaveRenameFailsOnExistingForTesting(false);
@@ -1747,5 +1747,5 @@ int main(int argc, char** argv) {
         for (int index = 1; index < argc; ++index) selected = selected || name == argv[index];
         if (selected) test();
     }
-    std::cout << "oot3d_native_a32_ctr_fs_tests: ok\n";
+    std::cout << "sm3dl_native_a32_ctr_fs_tests: ok\n";
 }

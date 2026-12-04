@@ -1,7 +1,7 @@
-#include "oot3d_native_a32_guest_state_dump.h"
+#include "sm3dl_native_a32_guest_state_dump.h"
 
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_process.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_process.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 const char *ThreadStatusName(NativeA32ThreadStatus status) {
@@ -104,7 +104,7 @@ std::string GuestStateDumper::Format(const NativeA32Process &process,
     const uint64_t svcTotal = host.SvcEventCount();
     const auto &ipcCounts = host.IpcNameCounts();
     Append(out,
-           "TRIAEVUM_GUEST_STATE vblank=%llu ticks=%llu svc_total=%llu "
+           "SM3DL_GUEST_STATE vblank=%llu ticks=%llu svc_total=%llu "
            "svc_delta=%llu pad=0x%08x threads=%zu ipc_counts=%s "
            "gsp_shared=0x%08x\n",
            static_cast<unsigned long long>(vblank),
@@ -128,7 +128,7 @@ std::string GuestStateDumper::Format(const NativeA32Process &process,
     for (uint32_t id = 0; id < process.ThreadCount(); ++id) {
         const auto *state = process.ThreadState(id);
         Append(out,
-               "TRIAEVUM_GUEST_THREAD vblank=%llu id=%u status=%s prio=0x%02x "
+               "SM3DL_GUEST_THREAD vblank=%llu id=%u status=%s prio=0x%02x "
                "pc=0x%08x lr=0x%08x sp=0x%08x",
                static_cast<unsigned long long>(vblank), id,
                ThreadStatusName(process.ThreadStatus(id)),
@@ -148,7 +148,7 @@ std::string GuestStateDumper::Format(const NativeA32Process &process,
         const uint64_t before =
             previous == mLastIpcCounts.end() ? 0U : previous->second;
         if (total == before) continue;
-        Append(out, "TRIAEVUM_GUEST_IPC vblank=%llu delta=%llu total=%llu name=",
+        Append(out, "SM3DL_GUEST_IPC vblank=%llu delta=%llu total=%llu name=",
                static_cast<unsigned long long>(vblank),
                static_cast<unsigned long long>(total - before),
                static_cast<unsigned long long>(total));
@@ -158,7 +158,7 @@ std::string GuestStateDumper::Format(const NativeA32Process &process,
     mLastIpcCounts = ipcCounts;
 
     for (const auto &range : mMemoryRanges) {
-        Append(out, "TRIAEVUM_GUEST_MEM vblank=%llu addr=0x%08x words=",
+        Append(out, "SM3DL_GUEST_MEM vblank=%llu addr=0x%08x words=",
                static_cast<unsigned long long>(vblank), range.Address);
         for (uint32_t offset = 0; offset < range.Size; offset += 4U) {
             uint32_t value = 0;
@@ -175,4 +175,4 @@ std::string GuestStateDumper::Format(const NativeA32Process &process,
     return out;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

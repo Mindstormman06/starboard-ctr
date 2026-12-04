@@ -1,6 +1,6 @@
-#include "fast/oot3d/world_debug_line_pass.h"
+#include "fast/sm3dl/world_debug_line_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #include <algorithm>
 #include <bit>
@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 namespace {
 
@@ -168,11 +168,11 @@ struct WorldDebugLinePass::Impl {
         if (vkCreatePipelineLayout(Device, &layoutInfo, nullptr, &PipelineLayout) != VK_SUCCESS)
             throw std::runtime_error("cannot create the world debug line pipeline layout");
         const VkShaderModule vertex =
-            Compile(*Shaders, Device, kVertexShader, Renderer::SpirvStage::Vertex, "oot3d_world_debug_lines.vert");
+            Compile(*Shaders, Device, kVertexShader, Renderer::SpirvStage::Vertex, "sm3dl_world_debug_lines.vert");
         VkShaderModule fragment = VK_NULL_HANDLE;
         try {
             fragment = Compile(*Shaders, Device, kFragmentShader, Renderer::SpirvStage::Fragment,
-                               "oot3d_world_debug_lines.frag");
+                               "sm3dl_world_debug_lines.frag");
             const VkPipelineShaderStageCreateInfo stages[] = {
                 { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT,
                   vertex, "main", nullptr },
@@ -388,6 +388,6 @@ const std::string& WorldDebugLinePass::UnavailableReason() const {
     return mImpl->UnavailableReason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

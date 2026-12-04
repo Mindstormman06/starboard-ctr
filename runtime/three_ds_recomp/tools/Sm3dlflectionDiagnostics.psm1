@@ -1,7 +1,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-function Get-Oot3dReflectionRunMetrics {
+function Get-Sm3dlflectionRunMetrics {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -144,4 +144,4 @@ function Get-Oot3dReflectionRunMetrics {
     }
 }
 
-Export-ModuleMember -Function Get-Oot3dReflectionRunMetrics
+Export-ModuleMember -Function Get-Sm3dlflectionRunMetrics

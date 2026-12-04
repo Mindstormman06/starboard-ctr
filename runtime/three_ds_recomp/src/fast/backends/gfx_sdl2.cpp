@@ -44,7 +44,7 @@
 #include <SDL2/SDL_opengles2.h>
 #endif
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include <SDL2/SDL_vulkan.h>
 #endif
 
@@ -379,7 +379,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
     mWindowWidth = width;
     mWindowHeight = height;
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
     mUsesVulkan = strcmp(gfxApiName, "Vulkan") == 0;
 #endif
     ConfigureSdlVideoDriver(mUsesVulkan);
@@ -513,7 +513,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
     }
 
     if (mUsesVulkan) {
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #ifdef _WIN32
 #if SDL_VERSION_ATLEAST(2, 26, 0)
         SDL_GetWindowSizeInPixels(mWnd, &mWindowWidth, &mWindowHeight);
@@ -527,7 +527,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
             SetFullscreenImpl(true, false);
         }
         window_impl.Vulkan = { mWnd };
-        window_impl.Backend = WindowBackend::FAST3D_SDL_OOT3D_VULKAN;
+        window_impl.Backend = WindowBackend::FAST3D_SDL_SM3DL_VULKAN;
 #endif
     } else if (use_opengl) {
 #ifndef __SWITCH__
@@ -674,7 +674,7 @@ void GfxWindowBackendSDL2::GetDimensions(uint32_t* width, uint32_t* height, int3
     SDL_GetWindowSize(mWnd, static_cast<int*>((void*)width), static_cast<int*>((void*)height));
 #else
     if (mUsesVulkan) {
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #ifdef _WIN32
 #if SDL_VERSION_ATLEAST(2, 26, 0)
         SDL_GetWindowSizeInPixels(mWnd, static_cast<int*>((void*)width), static_cast<int*>((void*)height));

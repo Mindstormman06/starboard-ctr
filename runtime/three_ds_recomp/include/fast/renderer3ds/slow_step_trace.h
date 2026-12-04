@@ -7,11 +7,11 @@
 
 namespace Fast::Renderer3ds {
 
-// Opt-in attribution of slow renderer steps: TRIAEVUM_SLOW_STEP_MS=<threshold>
+// Opt-in attribution of slow renderer steps: SM3DL_SLOW_STEP_MS=<threshold>
 // prints every timed step that takes longer. Disabled, a step costs one load.
 [[nodiscard]] inline double SlowStepThresholdMilliseconds() noexcept {
     static const double threshold = [] {
-        const char* value = std::getenv("TRIAEVUM_SLOW_STEP_MS");
+        const char* value = std::getenv("SM3DL_SLOW_STEP_MS");
         return value != nullptr && *value != '\0' ? std::atof(value) : -1.0;
     }();
     return threshold;
@@ -31,7 +31,7 @@ public:
         const auto now = std::chrono::steady_clock::now();
         const double milliseconds = std::chrono::duration<double, std::milli>(now - mLast).count();
         if (milliseconds > SlowStepThresholdMilliseconds())
-            std::fprintf(stderr, "TRIAEVUM_SLOW_STEP scope=%.*s step=%.*s ms=%.1f\n",
+            std::fprintf(stderr, "SM3DL_SLOW_STEP scope=%.*s step=%.*s ms=%.1f\n",
                          static_cast<int>(mScope.size()), mScope.data(),
                          static_cast<int>(step.size()), step.data(), milliseconds);
         mLast = std::chrono::steady_clock::now();

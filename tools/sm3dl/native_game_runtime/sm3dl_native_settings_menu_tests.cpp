@@ -1,12 +1,12 @@
 // Tests of the in-game settings menu's state machine
-// (oot3d_native_settings_menu.h): opening with the held combination, moving,
+// (sm3dl_native_settings_menu.h): opening with the held combination, moving,
 // changing a value, the comparison-cycle bits and the file action, closing.
-#include "oot3d_native_settings_menu.h"
+#include "sm3dl_native_settings_menu.h"
 
 #include <cstdio>
 #include <cstdlib>
 
-using namespace Oot3dNativeGame::SettingsMenu;
+using namespace Sm3dlNativeGame::SettingsMenu;
 
 namespace {
 int gFailures = 0;
@@ -253,6 +253,6 @@ int main() {
         Step(hidden, none);
         Require(hidden.Selected() == 3U, "up wraps past hidden rows");
     }
-    if (gFailures == 0) std::printf("oot3d_native_settings_menu_tests: all passed\n");
+    if (gFailures == 0) std::printf("sm3dl_native_settings_menu_tests: all passed\n");
     return gFailures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

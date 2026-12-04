@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 #include <imgui.h>
 #include <algorithm>
 #include <string>
 
-namespace Fast::Oot3d::SettingsUi {
+namespace Fast::Sm3dl::SettingsUi {
 
 template <typename T, size_t N>
 bool EnumCombo(const char* label, T& value, const char* const (&labels)[N]) {
@@ -59,4 +59,4 @@ inline std::string DescribeApply(const GraphicsSettingsValidation& result) {
     return message;
 }
 
-} // namespace Fast::Oot3d::SettingsUi
+} // namespace Fast::Sm3dl::SettingsUi

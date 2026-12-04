@@ -1,16 +1,16 @@
 // SPIR-V packs: format round trip, malformed packs, and the embedded families.
-#ifdef ENABLE_OOT3D_IMMERSE
+#ifdef ENABLE_SM3DL_IMMERSE
 #include "fast/immerse/mxao_pass_binaries.h"
 #endif
-#include "fast/oot3d/pica_caster_fragment_binaries.h"
-#include "fast/oot3d/pica_temporal_fragment_binaries.h"
-#include "fast/oot3d/pica_toon_fragment_artifact.h"
-#include "fast/oot3d/pica_uber_fragment_binaries.h"
+#include "fast/sm3dl/pica_caster_fragment_binaries.h"
+#include "fast/sm3dl/pica_temporal_fragment_binaries.h"
+#include "fast/sm3dl/pica_toon_fragment_artifact.h"
+#include "fast/sm3dl/pica_uber_fragment_binaries.h"
 #include "fast/renderer/builtin_pass_binaries.h"
 #include "fast/renderer/pass_shader_artifact.h"
 #include "fast/renderer3ds/pica_native_fragment_binaries.h"
 #include "fast/renderer3ds/pica_startup_programs.h"
-#include "oot3d_native_vertex_binaries.h"
+#include "sm3dl_native_vertex_binaries.h"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cstring>
@@ -135,19 +135,19 @@ void ExpectSpirvModules(const Artifacts& artifacts, size_t count) {
 
 TEST(SpirvPack, EmbeddedFamiliesHoldTheirModules) {
     ExpectSpirvModules(Fast::Renderer3ds::NativeFragmentArtifacts(), 16U);
-    ExpectSpirvModules(Fast::Oot3d::TemporalFragmentArtifacts(), 40U);
-    ExpectSpirvModules(Fast::Oot3d::ToonFragmentArtifacts(), 200U);
-    ExpectSpirvModules(Fast::Oot3d::UberFragmentArtifacts(), 24U);
-    ExpectSpirvModules(Fast::Oot3d::CasterFragmentArtifacts(), 4U);
-    ExpectSpirvModules(BuiltinPassArtifacts(), 87U); // 70 + 9 diffuse GI pass kernels + its OOT3D adapter (M5), 2 grass raster-depth fragments, 3 contact shadow lengths, 2 upscaler orientation turns
-#ifdef ENABLE_OOT3D_IMMERSE
+    ExpectSpirvModules(Fast::Sm3dl::TemporalFragmentArtifacts(), 40U);
+    ExpectSpirvModules(Fast::Sm3dl::ToonFragmentArtifacts(), 200U);
+    ExpectSpirvModules(Fast::Sm3dl::UberFragmentArtifacts(), 24U);
+    ExpectSpirvModules(Fast::Sm3dl::CasterFragmentArtifacts(), 4U);
+    ExpectSpirvModules(BuiltinPassArtifacts(), 87U); // 70 + 9 diffuse GI pass kernels + its SM3DL adapter (M5), 2 grass raster-depth fragments, 3 contact shadow lengths, 2 upscaler orientation turns
+#ifdef ENABLE_SM3DL_IMMERSE
     // The iMMERSE module hands its pack to the host, which reads it.
     const auto mxaoEntries = ReadSpirvPack(Fast::Immerse::MxaoPassPack());
     ExpectSpirvModules(PassShaderArtifactsFromPack(mxaoEntries), 6U);
 #endif
-    ExpectSpirvModules(Oot3dNativeGame::TitleVertexArtifacts(), 8U);
-    ExpectSpirvModules(Oot3dNativeGame::TitlePassArtifacts(), 6U);
-    for (const auto& artifact : Oot3dNativeGame::TitleVertexArtifacts())
+    ExpectSpirvModules(Sm3dlNativeGame::TitleVertexArtifacts(), 8U);
+    ExpectSpirvModules(Sm3dlNativeGame::TitlePassArtifacts(), 6U);
+    for (const auto& artifact : Sm3dlNativeGame::TitleVertexArtifacts())
         EXPECT_TRUE(artifact.Source.Available());
     // Every lookup key is unique within its family.
     const auto native = Fast::Renderer3ds::NativeFragmentArtifacts();
@@ -164,8 +164,8 @@ TEST(SpirvPack, EmbeddedFamiliesHoldTheirModules) {
 // superset's temporal and surface programs read 7-10). Nothing is dropped.
 TEST(SpirvPack, StartupProgramPartsLinkTheEmbeddedFamiliesValidly) {
     using namespace Fast::Renderer3ds;
-    const auto vertices = Oot3dNativeGame::TitleVertexArtifacts();
-    const auto superset = Fast::Oot3d::UberFragmentArtifacts();
+    const auto vertices = Sm3dlNativeGame::TitleVertexArtifacts();
+    const auto superset = Fast::Sm3dl::UberFragmentArtifacts();
     const auto canonical = NativeFragmentArtifacts();
     for (const bool geometry : {false, true}) {
         for (const auto samples : {VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_4_BIT}) {

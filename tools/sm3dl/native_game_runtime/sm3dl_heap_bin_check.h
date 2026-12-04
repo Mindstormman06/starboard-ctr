@@ -25,7 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct HeapBinCheckResult {
     bool Ok = true;
@@ -58,4 +58,4 @@ HeapBinCheckResult CheckNewlibMallocBins(void* const* av, size_t bins, uintptr_t
 HeapBinCheckResult CheckSwitchMallocHeap(uint64_t* usedBytes) noexcept;
 #endif
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

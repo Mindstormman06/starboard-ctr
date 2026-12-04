@@ -1,10 +1,10 @@
-#include "fast/oot3d/scene_composite.h"
+#include "fast/sm3dl/scene_composite.h"
 
-#include "fast/oot3d/ambient_occlusion_composite.h"
-#include "fast/oot3d/reflection_debug.h"
-#include "fast/oot3d/toon_outline_shader.h"
+#include "fast/sm3dl/ambient_occlusion_composite.h"
+#include "fast/sm3dl/reflection_debug.h"
+#include "fast/sm3dl/toon_outline_shader.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 std::string BuildSceneCompositeComputeShader() {
     std::string source = R"glsl(#version 450
@@ -45,11 +45,11 @@ layout(push_constant) uniform CompositeState {
     uint ambient_occlusion_debug;
 } state;
 
-vec3 oot3d_gi_srgb_to_linear(vec3 value) {
+vec3 sm3dl_gi_srgb_to_linear(vec3 value) {
     value=max(value,vec3(0.0));
     return mix(pow((value+0.055)/1.055,vec3(2.4)),value/12.92,lessThanEqual(value,vec3(0.04045)));
 }
-vec3 oot3d_gi_linear_to_srgb(vec3 value) {
+vec3 sm3dl_gi_linear_to_srgb(vec3 value) {
     value=max(value,vec3(0.0));
     return mix(1.055*pow(value,vec3(1.0/2.4))-0.055,value*12.92,lessThanEqual(value,vec3(0.0031308)));
 }
@@ -70,7 +70,7 @@ void main(){
             sampler2D(ao_visibility,composite_sampler),uv).r;
         float scene_coverage=texture(
             sampler2D(ambient_guide,composite_sampler),uv).a;
-        color.rgb*=oot3d_scene_ambient_occlusion_visibility(
+        color.rgb*=sm3dl_scene_ambient_occlusion_visibility(
             ao_value,scene_coverage);
     }
     // Diffuse GI: the direct light of the native scene directionals, the
@@ -92,9 +92,9 @@ void main(){
         float coverage=clamp(guide.a,0.0,1.0);
         float visibility=state.ambient_occlusion!=0u
             ? clamp(texture(sampler2D(ao_visibility,composite_sampler),uv).r,0.0,1.0) : 1.0;
-        vec3 bounce=coverage*visibility*state.diffuse_intensity*oot3d_gi_srgb_to_linear(albedo)*irradiance;
+        vec3 bounce=coverage*visibility*state.diffuse_intensity*sm3dl_gi_srgb_to_linear(albedo)*irradiance;
         color.rgb=state.input_linear!=0u ? color.rgb+bounce
-            : oot3d_gi_linear_to_srgb(oot3d_gi_srgb_to_linear(color.rgb)+bounce);
+            : sm3dl_gi_linear_to_srgb(sm3dl_gi_srgb_to_linear(color.rgb)+bounce);
         if(state.global_illumination_debug!=0u) {
             bool encoded=state.global_illumination_debug==2u || state.global_illumination_debug==5u;
             vec3 view=state.global_illumination_debug==1u ? irradiance
@@ -102,22 +102,22 @@ void main(){
                 : state.global_illumination_debug==3u ? vec3(coverage)
                 : state.global_illumination_debug==4u ? bounce
                 : direct;
-            color=vec4(state.input_linear!=0u ? (encoded ? oot3d_gi_srgb_to_linear(view) : view)
-                : (encoded ? view : oot3d_gi_linear_to_srgb(view)),1.0);
+            color=vec4(state.input_linear!=0u ? (encoded ? sm3dl_gi_srgb_to_linear(view) : view)
+                : (encoded ? view : sm3dl_gi_linear_to_srgb(view)),1.0);
         }
     }
     if(state.reflections!=0u){
         vec4 reflection=texture(sampler2D(filtered_reflection,composite_sampler),uv);
         vec4 material=texture(sampler2D(material_guide,composite_sampler),uv);
         if(state.reflection_debug!=0u)
-            color.rgb=oot3d_reflection_debug_color(
+            color.rgb=sm3dl_reflection_debug_color(
                 state.reflection_debug,material,reflection);
         else
             color.rgb=mix(color.rgb,reflection.rgb,
                 clamp(reflection.a*state.reflection_strength,0.0,1.0));
     }
     if(state.outline!=0u){
-        float edge=oot3d_toon_outline_edge(
+        float edge=sm3dl_toon_outline_edge(
             uv,
             state.inverse_size,state.outline_width,
             state.outline_depth_sensitivity,
@@ -126,7 +126,7 @@ void main(){
         vec4 fog=texture(sampler2D(fog_guide,composite_sampler),uv);
         vec3 nativeTint=mix(fog.rgb,state.outline_color,fog.a);
         vec3 tint=state.input_linear!=0u
-            ? oot3d_outline_srgb_to_linear(nativeTint) : nativeTint;
+            ? sm3dl_outline_srgb_to_linear(nativeTint) : nativeTint;
         color.rgb=mix(color.rgb,tint,edge);
     }
     // AO debug view: the provider's output itself, texel for texel (packed
@@ -135,8 +135,8 @@ void main(){
         ivec2 ao_size=textureSize(sampler2D(ao_visibility,composite_sampler),0);
         float value=texelFetch(sampler2D(ao_visibility,composite_sampler),
             clamp(ivec2(uv*vec2(ao_size)),ivec2(0),ao_size-1),0).r;
-        vec3 view=oot3d_ambient_occlusion_debug_color(state.ambient_occlusion_debug,value);
-        color=vec4(state.input_linear!=0u ? oot3d_gi_srgb_to_linear(view) : view,1.0);
+        vec3 view=sm3dl_ambient_occlusion_debug_color(state.ambient_occlusion_debug,value);
+        color=vec4(state.input_linear!=0u ? sm3dl_gi_srgb_to_linear(view) : view,1.0);
     }
     imageStore(composite_output,pixel,color);
 }
@@ -144,4 +144,4 @@ void main(){
     return source;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

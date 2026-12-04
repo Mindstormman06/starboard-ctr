@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fast/oot3d/effect_graph.h"
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/effect_graph.h"
+#include "fast/sm3dl/graphics_settings.h"
 #include "fast/renderer3ds/pica_composition.h"
 
 #include <array>
@@ -9,7 +9,7 @@
 #include <span>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class DisplayEffectPass : uint8_t {
     Guides,
@@ -222,4 +222,4 @@ enum class DisplayEffectDomain : uint8_t {
     std::span<const EffectResource> resolvedResources,
     EffectResource resolvedInput);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

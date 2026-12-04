@@ -1,5 +1,5 @@
 // GPU compute twin of the diffuse GI gathering (milestone M2,
-// docs/TRIAEVUM_SCREEN_SPACE_GI.md): the GLSL kernels compiled at run time run
+// docs/SM3DL_SCREEN_SPACE_GI.md): the GLSL kernels compiled at run time run
 // on the synthetic scenes of the CPU reference and are compared with the FP32
 // twin (same operation order) and the double reference. Odd extents exercise
 // partial 8 x 8 workgroups; guard sentinels and a padded, poisoned viewport

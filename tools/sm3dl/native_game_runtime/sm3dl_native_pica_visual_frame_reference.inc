@@ -1,13 +1,13 @@
 // Test-only oracle: the visual-frame matching and sampling exactly as they
 // were before the allocation-free rewrite (tag topscreen-3.0,
-// oot3d_native_pica_visual_frame.cpp). Frozen: do not optimize. The
-// equivalence test (oot3d_native_pica_visual_frame_equivalence_tests.cpp)
+// sm3dl_native_pica_visual_frame.cpp). Frozen: do not optimize. The
+// equivalence test (sm3dl_native_pica_visual_frame_equivalence_tests.cpp)
 // compares the live implementation against it, bit for bit.
-#include "oot3d_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_visual_frame.h"
 #include "fast/renderer3ds/pica_vertex_temporal_policy.h"
 #include "fast/renderer3ds/pica_camera_temporal_policy.h"
 #include "fast/renderer3ds/pica_factored_interpolation.h"
-#include "oot3d_native_pica_affine_layout.h"
+#include "sm3dl_native_pica_affine_layout.h"
 
 #include <algorithm>
 #include <tuple>
@@ -24,9 +24,9 @@
 #include <unordered_map>
 #include <utility>
 
-namespace Oot3dNativeGame::VisualFrameReference {
+namespace Sm3dlNativeGame::VisualFrameReference {
 
-uint64_t ComputeOot3dPicaVisualDrawIdentity(const Oot3dPicaVulkanDrawPlan& plan);
+uint64_t ComputeSm3dlPicaVisualDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan);
 
 namespace {
 
@@ -54,21 +54,21 @@ bool IsContinuousVertexUniform(size_t index) {
     return index < 0x59U || index == 0x5AU || index == 0x5BU;
 }
 
-size_t VertexFormatByteSize(Oot3dPicaVertexFormat format) {
+size_t VertexFormatByteSize(Sm3dlPicaVertexFormat format) {
     switch (format) {
-    case Oot3dPicaVertexFormat::SignedByte:
-    case Oot3dPicaVertexFormat::UnsignedByte:
+    case Sm3dlPicaVertexFormat::SignedByte:
+    case Sm3dlPicaVertexFormat::UnsignedByte:
         return 1U;
-    case Oot3dPicaVertexFormat::SignedShort:
+    case Sm3dlPicaVertexFormat::SignedShort:
         return 2U;
-    case Oot3dPicaVertexFormat::Float:
+    case Sm3dlPicaVertexFormat::Float:
         return 4U;
     }
     return 0U;
 }
 
-const Oot3dPicaVulkanVertexBinding* FindVertexBinding(
-    const Oot3dPicaVulkanDrawPlan& plan, uint8_t binding) {
+const Sm3dlPicaVulkanVertexBinding* FindVertexBinding(
+    const Sm3dlPicaVulkanDrawPlan& plan, uint8_t binding) {
     const auto found = std::find_if(
         plan.VertexBindings.begin(), plan.VertexBindings.end(),
         [binding](const auto& candidate) {
@@ -77,7 +77,7 @@ const Oot3dPicaVulkanVertexBinding* FindVertexBinding(
     return found != plan.VertexBindings.end() ? &*found : nullptr;
 }
 
-Oot3dPicaVulkanVertexBinding* FindVertexBinding(std::vector<Oot3dPicaVulkanVertexBinding>& bindings, uint8_t binding) {
+Sm3dlPicaVulkanVertexBinding* FindVertexBinding(std::vector<Sm3dlPicaVulkanVertexBinding>& bindings, uint8_t binding) {
     const auto found = std::find_if(bindings.begin(), bindings.end(),
         [binding](const auto& candidate) {
             return candidate.Binding == binding;
@@ -90,8 +90,8 @@ bool EqualBytes(std::span<const uint8_t> left, std::span<const uint8_t> right) {
          std::equal(left.begin(), left.end(), right.begin());
 }
 
-bool EqualBindingBytes(const Oot3dPicaVulkanVertexBinding &left,
-                       const Oot3dPicaVulkanVertexBinding &right) {
+bool EqualBindingBytes(const Sm3dlPicaVulkanVertexBinding &left,
+                       const Sm3dlPicaVulkanVertexBinding &right) {
   if (left.SharedBytes != nullptr && left.SharedBytes == right.SharedBytes) {
     return true;
   }
@@ -103,8 +103,8 @@ bool EqualBindingBytes(const Oot3dPicaVulkanVertexBinding &left,
   return EqualBytes(left.ResolvedBytes(), right.ResolvedBytes());
 }
 
-bool EqualIndexBytes(const Oot3dPicaVulkanDrawPlan &left,
-                     const Oot3dPicaVulkanDrawPlan &right) {
+bool EqualIndexBytes(const Sm3dlPicaVulkanDrawPlan &left,
+                     const Sm3dlPicaVulkanDrawPlan &right) {
   if (left.SharedIndexBytes != nullptr &&
       left.SharedIndexBytes == right.SharedIndexBytes) {
     return true;
@@ -118,9 +118,9 @@ bool EqualIndexBytes(const Oot3dPicaVulkanDrawPlan &left,
 }
 
 bool InterpolatableVertexValuesDiffer(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current,
-    Oot3dPicaVertexInputRate inputRate) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current,
+    Sm3dlPicaVertexInputRate inputRate) {
     bool candidateBytesDiffer = false;
     for (const auto& right : current.VertexBindings) {
         if (right.InputRate != inputRate) {
@@ -138,7 +138,7 @@ bool InterpolatableVertexValuesDiffer(
         return false;
     }
     for (const auto& attribute : current.VertexAttributes) {
-        if (attribute.Format == Oot3dPicaVertexFormat::UnsignedByte ||
+        if (attribute.Format == Sm3dlPicaVertexFormat::UnsignedByte ||
             (current.VertexShader.TemporalProgram &&
              !Fast::Renderer3ds::IsPicaVertexInputContinuousForPresentation(
                  current.VertexShader.TemporalProgram->Hooks, attribute.Location))) {
@@ -175,13 +175,13 @@ bool InterpolatableVertexValuesDiffer(
 }
 
 bool InterpolateVertexValues(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current, float alpha,
-    Oot3dPicaVertexInputRate inputRate,
-                             std::vector<Oot3dPicaVulkanVertexBinding>& outputBindings) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current, float alpha,
+    Sm3dlPicaVertexInputRate inputRate,
+                             std::vector<Sm3dlPicaVulkanVertexBinding>& outputBindings) {
     bool interpolated = false;
     for (const auto& attribute : current.VertexAttributes) {
-        if (attribute.Format == Oot3dPicaVertexFormat::UnsignedByte ||
+        if (attribute.Format == Sm3dlPicaVertexFormat::UnsignedByte ||
             (current.VertexShader.TemporalProgram &&
              !Fast::Renderer3ds::IsPicaVertexInputContinuousForPresentation(
                  current.VertexShader.TemporalProgram->Hooks, attribute.Location))) {
@@ -216,7 +216,7 @@ bool InterpolateVertexValues(
                ++component) {
             const size_t offset = recordOffset + component * componentBytes;
             switch (attribute.Format) {
-            case Oot3dPicaVertexFormat::SignedByte: {
+            case Sm3dlPicaVertexFormat::SignedByte: {
               const int8_t leftValue = static_cast<int8_t>(leftBytes[offset]);
               const int8_t rightValue = static_cast<int8_t>(rightBytes[offset]);
               const auto value =
@@ -230,7 +230,7 @@ bool InterpolateVertexValues(
               interpolated |= leftValue != rightValue;
               break;
             }
-            case Oot3dPicaVertexFormat::SignedShort: {
+            case Sm3dlPicaVertexFormat::SignedShort: {
               int16_t leftValue = 0;
               int16_t rightValue = 0;
               std::memcpy(&leftValue, leftBytes.data() + offset,
@@ -249,7 +249,7 @@ bool InterpolateVertexValues(
               interpolated |= leftValue != rightValue;
               break;
             }
-            case Oot3dPicaVertexFormat::Float: {
+            case Sm3dlPicaVertexFormat::Float: {
               float leftValue = 0.0F;
               float rightValue = 0.0F;
               std::memcpy(&leftValue, leftBytes.data() + offset,
@@ -263,7 +263,7 @@ bool InterpolateVertexValues(
               interpolated |= leftValue != rightValue;
               break;
             }
-            case Oot3dPicaVertexFormat::UnsignedByte:
+            case Sm3dlPicaVertexFormat::UnsignedByte:
               break;
             }
           }
@@ -273,8 +273,8 @@ bool InterpolateVertexValues(
 }
 
 bool ContinuousVertexUniformValuesDiffer(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current) {
     for (size_t index = 0; index < previous.VertexShader.Uniforms.Floats.size();
          ++index) {
         if (!IsContinuousVertexUniform(index)) {
@@ -289,8 +289,8 @@ bool ContinuousVertexUniformValuesDiffer(
 }
 
 bool ContinuousFragmentUniformValuesDiffer(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current) {
     return previous.FragmentShader.Uniforms.TevConstants !=
                current.FragmentShader.Uniforms.TevConstants ||
            previous.FragmentShader.Uniforms.CombinerBufferColor !=
@@ -310,8 +310,8 @@ bool ContinuousFragmentUniformValuesDiffer(
 }
 
 bool ContinuousViewportValuesDiffer(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current) {
     return previous.State.Viewport.HalfWidth !=
                current.State.Viewport.HalfWidth ||
            previous.State.Viewport.HalfHeight !=
@@ -323,8 +323,8 @@ bool ContinuousViewportValuesDiffer(
 }
 
 double NormalizedVertexUniformDelta(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current) {
     double maximum = 0.0;
     for (size_t index = 0; index < previous.VertexShader.Uniforms.Floats.size();
          ++index) {
@@ -349,7 +349,7 @@ double NormalizedVertexUniformDelta(
 }
 
 uint64_t ComputeStructuralDrawIdentity(
-    const Oot3dPicaVulkanDrawPlan& plan) {
+    const Sm3dlPicaVulkanDrawPlan& plan) {
     uint64_t hash = kFnvOffset;
     HashValue(hash, plan.VertexShader.StateKey);
     HashValue(hash, plan.FragmentShader.StateKey);
@@ -404,7 +404,7 @@ uint64_t ComputeStructuralDrawIdentity(
     return hash;
 }
 
-uint64_t ComputePipelineDrawIdentity(const Oot3dPicaVulkanDrawPlan& plan) {
+uint64_t ComputePipelineDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan) {
     uint64_t hash = kFnvOffset;
     HashValue(hash, plan.VertexShader.StateKey);
     HashValue(hash, plan.FragmentShader.StateKey);
@@ -435,8 +435,8 @@ uint64_t ComputePipelineDrawIdentity(const Oot3dPicaVulkanDrawPlan& plan) {
     return hash;
 }
 
-bool HaveMatchingStructuralLayout(const Oot3dPicaVulkanDrawPlan& previous,
-                                  const Oot3dPicaVulkanDrawPlan& current) {
+bool HaveMatchingStructuralLayout(const Sm3dlPicaVulkanDrawPlan& previous,
+                                  const Sm3dlPicaVulkanDrawPlan& current) {
   if (previous.CompositionDomain != current.CompositionDomain ||
       previous.Composition != current.Composition ||
       previous.VertexShader.StateKey != current.VertexShader.StateKey ||
@@ -504,8 +504,8 @@ bool HaveMatchingStructuralLayout(const Oot3dPicaVulkanDrawPlan& previous,
     return true;
 }
 
-bool HaveMatchingPipelineLayout(const Oot3dPicaVulkanDrawPlan& previous,
-                                const Oot3dPicaVulkanDrawPlan& current) {
+bool HaveMatchingPipelineLayout(const Sm3dlPicaVulkanDrawPlan& previous,
+                                const Sm3dlPicaVulkanDrawPlan& current) {
     if (previous.CompositionDomain != current.CompositionDomain ||
         previous.Composition != current.Composition ||
         previous.VertexShader.StateKey != current.VertexShader.StateKey ||
@@ -591,7 +591,7 @@ struct VisualDrawDeltaFlags {
 
 template <typename Identity> struct VisualIdentityValues {
     const std::vector<uint64_t>* Existing = nullptr;
-    const std::vector<Oot3dPicaVulkanDrawPlan>* Draws = nullptr;
+    const std::vector<Sm3dlPicaVulkanDrawPlan>* Draws = nullptr;
     Identity Compute{};
     mutable std::vector<uint64_t> Owned;
     mutable std::vector<bool> Ready;
@@ -610,7 +610,7 @@ template <typename Identity> struct VisualIdentityValues {
 
 template <typename Identity>
 VisualIdentityValues<Identity> ResolveVisualIdentities(const std::vector<uint64_t>& existing,
-                                                       const std::vector<Oot3dPicaVulkanDrawPlan>& draws,
+                                                       const std::vector<Sm3dlPicaVulkanDrawPlan>& draws,
                                                        Identity identity) {
     VisualIdentityValues<Identity> values;
     if (existing.size() == draws.size()) {
@@ -625,7 +625,7 @@ VisualIdentityValues<Identity> ResolveVisualIdentities(const std::vector<uint64_
 }
 
 template <typename Identity>
-VisualIdentityValues<Identity> ResolveVisualIdentities(const std::vector<Oot3dPicaVulkanDrawPlan>& draws,
+VisualIdentityValues<Identity> ResolveVisualIdentities(const std::vector<Sm3dlPicaVulkanDrawPlan>& draws,
                                                        Identity identity) {
     static const std::vector<uint64_t> empty;
     return ResolveVisualIdentities(empty, draws, identity);
@@ -633,8 +633,8 @@ VisualIdentityValues<Identity> ResolveVisualIdentities(const std::vector<Oot3dPi
 
 template <typename PreviousIdentities, typename CurrentIdentities>
 void MatchEqualCardinalityGroups(
-    const Oot3dPicaVisualFrame& previous,
-    const Oot3dPicaVisualFrame& current,
+    const Sm3dlPicaVisualFrame& previous,
+    const Sm3dlPicaVisualFrame& current,
     const std::vector<bool>& previousAlreadyMatched,
     std::vector<bool>& previousMatched,
     std::vector<bool>& currentMatched,
@@ -711,8 +711,8 @@ bool IsBetterAlignment(const VisualAlignmentCell& candidate,
 
 template <typename PreviousIdentities, typename CurrentIdentities, typename Compatible>
 void MatchMonotonicGroups(
-    const Oot3dPicaVisualFrame& previous,
-    const Oot3dPicaVisualFrame& current,
+    const Sm3dlPicaVisualFrame& previous,
+    const Sm3dlPicaVisualFrame& current,
     std::vector<bool>& previousMatched,
     std::vector<bool>& currentMatched,
     std::vector<std::optional<VisualDrawMatch>>& previousByCurrent,
@@ -819,8 +819,8 @@ void MatchMonotonicGroups(
 }
 
 VisualDrawMatching BuildVisualDrawMatching(
-    const Oot3dPicaVisualFrame& previous,
-    const Oot3dPicaVisualFrame& current) {
+    const Sm3dlPicaVisualFrame& previous,
+    const Sm3dlPicaVisualFrame& current) {
     VisualDrawMatching matching;
     matching.PreviousByCurrent.resize(current.Draws.size());
     std::vector<bool> noPreviousMatches(previous.Draws.size(), false);
@@ -832,7 +832,7 @@ VisualDrawMatching BuildVisualDrawMatching(
     // occurrence. Unknown producers retain their existing visual sampling,
     // but cannot acquire exact renderer motion history.
     using NativeKey = std::pair<Fast::Renderer3ds::PicaTemporalIdentity, std::array<uint64_t, 8>>;
-    const auto nativeKey = [](const Oot3dPicaVulkanDrawPlan& draw) -> NativeKey {
+    const auto nativeKey = [](const Sm3dlPicaVulkanDrawPlan& draw) -> NativeKey {
         const auto& fb = draw.State.Framebuffer;
         return {draw.Composition.TemporalIdentity, {fb.ColorPhysicalAddress, fb.DepthPhysicalAddress,
             fb.Width, fb.Height, fb.ColorFormat, fb.DepthFormat,
@@ -861,9 +861,9 @@ VisualDrawMatching BuildVisualDrawMatching(
         }
     }
     const auto previousStrict =
-        ResolveVisualIdentities(previous.StrictDrawIdentities, previous.Draws, ComputeOot3dPicaVisualDrawIdentity);
+        ResolveVisualIdentities(previous.StrictDrawIdentities, previous.Draws, ComputeSm3dlPicaVisualDrawIdentity);
     const auto currentStrict =
-        ResolveVisualIdentities(current.StrictDrawIdentities, current.Draws, ComputeOot3dPicaVisualDrawIdentity);
+        ResolveVisualIdentities(current.StrictDrawIdentities, current.Draws, ComputeSm3dlPicaVisualDrawIdentity);
     const auto previousStructural = ResolveVisualIdentities(previous.Draws, ComputeStructuralDrawIdentity);
     const auto currentStructural = ResolveVisualIdentities(current.Draws, ComputeStructuralDrawIdentity);
     const auto previousPipeline = ResolveVisualIdentities(previous.Draws, ComputePipelineDrawIdentity);
@@ -909,11 +909,11 @@ VisualDrawMatching BuildVisualDrawMatching(
     return matching;
 }
 
-Oot3dPicaVisualTransitionStats
-AnalyzeVisualTransitionWithMatching(const Oot3dPicaVisualFrame& previous, const Oot3dPicaVisualFrame& current,
+Sm3dlPicaVisualTransitionStats
+AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
                                     const VisualDrawMatching& matching,
                                     std::vector<VisualDrawDeltaFlags>* drawDeltas = nullptr) {
-    Oot3dPicaVisualTransitionStats stats;
+    Sm3dlPicaVisualTransitionStats stats;
     stats.PreviousDraws = previous.Draws.size();
     stats.CurrentDraws = current.Draws.size();
     stats.StrictUniqueMatchedDraws = matching.StrictUniqueMatches;
@@ -942,12 +942,12 @@ AnalyzeVisualTransitionWithMatching(const Oot3dPicaVisualFrame& previous, const 
         const auto& currentDraw = current.Draws[currentIndex];
         VisualDrawDeltaFlags delta;
         delta.PerInstanceVertex =
-            InterpolatableVertexValuesDiffer(previousDraw, currentDraw, Oot3dPicaVertexInputRate::PerInstance);
+            InterpolatableVertexValuesDiffer(previousDraw, currentDraw, Sm3dlPicaVertexInputRate::PerInstance);
         delta.PerVertex =
             previousDraw.BaseVertex == currentDraw.BaseVertex &&
             EqualIndexBytes(previousDraw, currentDraw) &&
             InterpolatableVertexValuesDiffer(
-                previousDraw, currentDraw, Oot3dPicaVertexInputRate::PerVertex);
+                previousDraw, currentDraw, Sm3dlPicaVertexInputRate::PerVertex);
         delta.VertexUniforms =
             ContinuousVertexUniformValuesDiffer(previousDraw, currentDraw);
         delta.FragmentUniforms =
@@ -984,8 +984,8 @@ AnalyzeVisualTransitionWithMatching(const Oot3dPicaVisualFrame& previous, const 
                     (draw.VertexShader.Uniforms.BooleanMask & (1U << skeleton.EnableBooleanUniform)) != 0;
             };
             if (currentProgram && previousProgram && !skinned(currentDraw) && !skinned(previousDraw) &&
-                currentDraw.Composition.Layer == Oot3dPicaCompositionLayer::OpaqueWorld &&
-                previousDraw.Composition.Layer == Oot3dPicaCompositionLayer::OpaqueWorld &&
+                currentDraw.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld &&
+                previousDraw.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld &&
                 currentProgram->Hooks.Transform == previousProgram->Hooks.Transform) {
                 const auto camera = Fast::Renderer3ds::MeasurePicaRigidViewTemporalDelta(
                     currentProgram->Hooks.Transform, previousDraw.VertexShader.Uniforms.Floats,
@@ -1003,7 +1003,7 @@ AnalyzeVisualTransitionWithMatching(const Oot3dPicaVisualFrame& previous, const 
         const size_t p90Index = ((topTargetDeltas.size() - 1U) * 9U) / 10U;
         stats.P90NormalizedContinuousDelta = topTargetDeltas[p90Index];
     }
-    static const bool trace = std::getenv("OOT3D_VISUAL_TRANSITION_DIAGNOSTICS") != nullptr;
+    static const bool trace = std::getenv("SM3DL_VISUAL_TRANSITION_DIAGNOSTICS") != nullptr;
     if (trace && stats.CameraDiscontinuousDraws != 0) {
         std::fprintf(stderr, "[visual-camera-cut] previous=%llu current=%llu camera_draws=%zu cut_draws=%zu coverage=%.4f rejected=%u\n",
             static_cast<unsigned long long>(previous.Sequence), static_cast<unsigned long long>(current.Sequence),
@@ -1109,7 +1109,7 @@ void InterpolateVisualLightBinding(
 // selecting rigid-looking rows from an unknown active palette could separate
 // a joint shared with an excluded, non-rigid matrix.
 std::optional<uint32_t> CmbPaletteSlots(
-    const Oot3dPicaVulkanDrawPlan& previous, const Oot3dPicaVulkanDrawPlan& current) {
+    const Sm3dlPicaVulkanDrawPlan& previous, const Sm3dlPicaVulkanDrawPlan& current) {
     const auto& a = previous.VertexShader.Uniforms;
     const auto& b = current.VertexShader.Uniforms;
     if (a.BooleanMask != b.BooleanMask || a.Integers != b.Integers) return {};
@@ -1124,7 +1124,7 @@ std::optional<uint32_t> CmbPaletteSlots(
         if (count != 2.0F && count != 3.0F && count != 4.0F) return {};
         influences = static_cast<size_t>(count);
     }
-    const auto findAttribute = [](const auto& plan, uint8_t location) -> const Oot3dPicaVulkanVertexAttribute* {
+    const auto findAttribute = [](const auto& plan, uint8_t location) -> const Sm3dlPicaVulkanVertexAttribute* {
         const auto it = std::find_if(plan.VertexAttributes.begin(), plan.VertexAttributes.end(),
             [=](const auto& attribute) { return attribute.Location == location; });
         return it == plan.VertexAttributes.end() ? nullptr : &*it;
@@ -1142,16 +1142,16 @@ std::optional<uint32_t> CmbPaletteSlots(
         if (!size || attribute.ByteOffset > binding->ByteStride ||
             size*attribute.ComponentCount > binding->ByteStride-attribute.ByteOffset) return {};
         const auto bytes = binding->ResolvedBytes();
-        const size_t record = binding->InputRate == Oot3dPicaVertexInputRate::PerInstance ? 0 : vertex;
+        const size_t record = binding->InputRate == Sm3dlPicaVertexInputRate::PerInstance ? 0 : vertex;
         if (record >= bytes.size()/binding->ByteStride) return {};
         const size_t offset = record*binding->ByteStride+attribute.ByteOffset+component*size;
         switch (attribute.Format) {
-        case Oot3dPicaVertexFormat::UnsignedByte: return float(bytes[offset]);
-        case Oot3dPicaVertexFormat::SignedByte: return float(static_cast<int8_t>(bytes[offset]));
-        case Oot3dPicaVertexFormat::SignedShort: {
+        case Sm3dlPicaVertexFormat::UnsignedByte: return float(bytes[offset]);
+        case Sm3dlPicaVertexFormat::SignedByte: return float(static_cast<int8_t>(bytes[offset]));
+        case Sm3dlPicaVertexFormat::SignedShort: {
             int16_t value; std::memcpy(&value,bytes.data()+offset,2); return float(value);
         }
-        case Oot3dPicaVertexFormat::Float: {
+        case Sm3dlPicaVertexFormat::Float: {
             float value; std::memcpy(&value,bytes.data()+offset,4); return value;
         }
         }
@@ -1182,13 +1182,13 @@ std::optional<uint32_t> CmbPaletteSlots(
     return selected;
 }
 
-bool CmbAffineLayouts(const Oot3dPicaVulkanDrawPlan& previous, const Oot3dPicaVulkanDrawPlan& current) {
+bool CmbAffineLayouts(const Sm3dlPicaVulkanDrawPlan& previous, const Sm3dlPicaVulkanDrawPlan& current) {
     const auto& from = previous.VertexShader.TemporalProgram;
     const auto& to = current.VertexShader.TemporalProgram;
-    return from && to && from->AffineLayout == kOot3dCmbAffineLayout && to->AffineLayout == from->AffineLayout;
+    return from && to && from->AffineLayout == kSm3dlCmbAffineLayout && to->AffineLayout == from->AffineLayout;
 }
 
-using VisualUniformFloats = decltype(Oot3dPicaVertexUniformState{}.Floats);
+using VisualUniformFloats = decltype(Sm3dlPicaVertexUniformState{}.Floats);
 using VisualMatrixBits = std::array<uint32_t, 12>;
 
 VisualMatrixBits AffineBits(const VisualUniformFloats& floats, size_t first) {
@@ -1228,7 +1228,7 @@ struct VisualFactoredPalette {
 // `result` is overwritten; its storage is reused (one entry per draw, ~1.7
 // KiB each: a large block per sample if allocated anew).
 void ShareVisualPaletteMotions(
-    const Oot3dPicaVisualFrame& previous, const Oot3dPicaVisualFrame& current,
+    const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
     const std::vector<std::optional<VisualDrawMatch>>& previousByCurrent,
     std::vector<VisualFactoredPalette>& result) {
     result.clear();
@@ -1252,7 +1252,7 @@ void ShareVisualPaletteMotions(
     };
     std::map<Key, Group> groups;
     std::vector<std::optional<Key>> keys(current.Draws.size());
-    const auto actorKey = [](const Oot3dPicaVulkanDrawPlan& plan) -> std::optional<Key> {
+    const auto actorKey = [](const Sm3dlPicaVulkanDrawPlan& plan) -> std::optional<Key> {
         const auto& id = plan.Composition.TemporalIdentity;
         if (!id.Available() || id.Owner == 0) return {};
         const auto first = plan.VertexShader.TemporalProgram->AffineLayout.ModelView.FirstUniform;
@@ -1335,8 +1335,8 @@ void ShareVisualPaletteMotions(
 }
 
 // An unmatched draw of an actor, interpolated from its carried palette.
-bool InterpolateCarriedVisualDraw(const Oot3dPicaVulkanDrawPlan& current, const VisualFactoredPalette& palette,
-                                  float alpha, Oot3dPicaVertexUniformState& vertexUniforms) {
+bool InterpolateCarriedVisualDraw(const Sm3dlPicaVulkanDrawPlan& current, const VisualFactoredPalette& palette,
+                                  float alpha, Sm3dlPicaVertexUniformState& vertexUniforms) {
     if (!palette.CarriedPrevious || !palette.Selected || !palette.SharedMotion) return false;
     const auto& layout = current.VertexShader.TemporalProgram->AffineLayout;
     auto factored = current.VertexShader.Uniforms.Floats;
@@ -1351,9 +1351,9 @@ bool InterpolateCarriedVisualDraw(const Oot3dPicaVulkanDrawPlan& current, const 
 }
 
 void InterpolateVisualVertexUniforms(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current, float alpha,
-    Oot3dPicaVertexUniformState& vertexUniforms,
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current, float alpha,
+    Sm3dlPicaVertexUniformState& vertexUniforms,
     const VisualFactoredPalette* palette = nullptr) {
     alpha = std::clamp(alpha, 0.0F, 1.0F);
     const auto& before = previous.VertexShader.Uniforms.Floats;
@@ -1369,10 +1369,10 @@ void InterpolateVisualVertexUniforms(
     const auto& previousProgram = previous.VertexShader.TemporalProgram;
     const auto& currentProgram = current.VertexShader.TemporalProgram;
     if (previousProgram && currentProgram) {
-        const auto previousTranslations = DescribeOot3dTextureTranslations(
+        const auto previousTranslations = DescribeSm3dlTextureTranslations(
             previousProgram->CmbTextureCoordinates, before, previous.VertexShader.Uniforms.BooleanMask,
             previous.State, previous.FragmentShader.Uniforms.FragmentControl[2]);
-        const auto currentTranslations = DescribeOot3dTextureTranslations(
+        const auto currentTranslations = DescribeSm3dlTextureTranslations(
             currentProgram->CmbTextureCoordinates, after, current.VertexShader.Uniforms.BooleanMask,
             current.State, current.FragmentShader.Uniforms.FragmentControl[2]);
         Fast::Renderer3ds::InterpolatePicaTextureTranslations(
@@ -1394,9 +1394,9 @@ void InterpolateVisualVertexUniforms(
 }
 
 void InterpolateVisualFragmentUniforms(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current, float alpha,
-    Oot3dPicaFragmentUniformState& fragmentUniforms) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current, float alpha,
+    Sm3dlPicaFragmentUniformState& fragmentUniforms) {
     alpha = std::clamp(alpha, 0.0F, 1.0F);
     for (size_t slot = 0; slot < fragmentUniforms.TevConstants.size(); ++slot) {
         for (size_t component = 0; component < 4U; ++component) {
@@ -1477,9 +1477,9 @@ void InterpolateVisualFragmentUniforms(
 }
 
 void InterpolateVisualViewport(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current, float alpha,
-    Oot3dPicaViewportState& viewport) {
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current, float alpha,
+    Sm3dlPicaViewportState& viewport) {
     alpha = std::clamp(alpha, 0.0F, 1.0F);
     viewport.HalfWidth = InterpolateFinite(previous.State.Viewport.HalfWidth, current.State.Viewport.HalfWidth, alpha);
     viewport.HalfHeight =
@@ -1490,8 +1490,8 @@ void InterpolateVisualViewport(
 }
 
 void InterpolateVisualBlendConstantColor(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current, float alpha,
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current, float alpha,
     std::array<float, 4>& blendConstantColor) {
     alpha = std::clamp(alpha, 0.0F, 1.0F);
     for (size_t component = 0; component < 4U; ++component) {
@@ -1502,11 +1502,11 @@ void InterpolateVisualBlendConstantColor(
 }
 
 void InterpolateCompatibleVisualRenderState(
-    const Oot3dPicaVulkanDrawPlan& previous,
-    const Oot3dPicaVulkanDrawPlan& current, float alpha,
-    Oot3dPicaVertexUniformState& vertexUniforms,
-    Oot3dPicaFragmentUniformState& fragmentUniforms,
-    Oot3dPicaViewportState& viewport,
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current, float alpha,
+    Sm3dlPicaVertexUniformState& vertexUniforms,
+    Sm3dlPicaFragmentUniformState& fragmentUniforms,
+    Sm3dlPicaViewportState& viewport,
     std::array<float, 4>& blendConstantColor,
     const VisualFactoredPalette* palette = nullptr) {
     InterpolateVisualVertexUniforms(previous, current, alpha,
@@ -1518,8 +1518,8 @@ void InterpolateCompatibleVisualRenderState(
                                         blendConstantColor);
 }
 
-void InterpolateCompatibleVisualDraw(const Oot3dPicaVulkanDrawPlan& previous, const Oot3dPicaVulkanDrawPlan& current,
-                                     float alpha, Oot3dPicaVulkanDrawPlan& output,
+void InterpolateCompatibleVisualDraw(const Sm3dlPicaVulkanDrawPlan& previous, const Sm3dlPicaVulkanDrawPlan& current,
+                                     float alpha, Sm3dlPicaVulkanDrawPlan& output,
                                      VisualSceneLightInterpolation& scenePoints,
                                      const VisualFactoredPalette* palette = nullptr) {
     output = current;
@@ -1528,13 +1528,13 @@ void InterpolateCompatibleVisualDraw(const Oot3dPicaVulkanDrawPlan& previous, co
                                            output.State.OutputMerger.Blend.ConstantColor, palette);
     InterpolateVisualLightBinding(previous.LightBinding, current.LightBinding, alpha, output.LightBinding, scenePoints);
     const bool perInstanceInterpolated = InterpolateVertexValues(
-        previous, current, alpha, Oot3dPicaVertexInputRate::PerInstance,
+        previous, current, alpha, Sm3dlPicaVertexInputRate::PerInstance,
         output.VertexBindings);
     bool perVertexInterpolated = false;
     if (previous.BaseVertex == current.BaseVertex &&
         EqualIndexBytes(previous, current)) {
       perVertexInterpolated = InterpolateVertexValues(
-          previous, current, alpha, Oot3dPicaVertexInputRate::PerVertex,
+          previous, current, alpha, Sm3dlPicaVertexInputRate::PerVertex,
           output.VertexBindings);
     }
     if (perInstanceInterpolated || perVertexInterpolated) {
@@ -1542,8 +1542,8 @@ void InterpolateCompatibleVisualDraw(const Oot3dPicaVulkanDrawPlan& previous, co
     }
 }
 
-bool SampleVisualFrameWithMatching(const Oot3dPicaVisualFrame& previous, const Oot3dPicaVisualFrame& current,
-                                   float alpha, const VisualDrawMatching& matching, Oot3dPicaVisualFrameSample& output,
+bool SampleVisualFrameWithMatching(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
+                                   float alpha, const VisualDrawMatching& matching, Sm3dlPicaVisualFrameSample& output,
                                    const std::vector<VisualDrawDeltaFlags>* drawDeltas = nullptr) {
     output.TopTransfer = current.TopTransfer;
     output.MatchedDraws = matching.StrictUniqueMatches + matching.StrictOrdinalMatches +
@@ -1574,13 +1574,13 @@ bool SampleVisualFrameWithMatching(const Oot3dPicaVisualFrame& previous, const O
                 delta = (*drawDeltas)[currentIndex];
             } else {
                 delta.PerInstanceVertex =
-                    InterpolatableVertexValuesDiffer(previousDraw, currentDraw, Oot3dPicaVertexInputRate::PerInstance);
+                    InterpolatableVertexValuesDiffer(previousDraw, currentDraw, Sm3dlPicaVertexInputRate::PerInstance);
                 delta.PerVertex =
                     previousDraw.BaseVertex == currentDraw.BaseVertex &&
                     EqualIndexBytes(previousDraw, currentDraw) &&
                     InterpolatableVertexValuesDiffer(
                         previousDraw, currentDraw,
-                        Oot3dPicaVertexInputRate::PerVertex);
+                        Sm3dlPicaVertexInputRate::PerVertex);
                 delta.VertexUniforms =
                     ContinuousVertexUniformValuesDiffer(previousDraw,
                                                         currentDraw);
@@ -1624,9 +1624,9 @@ bool SampleVisualFrameWithMatching(const Oot3dPicaVisualFrame& previous, const O
     return true;
 }
 
-bool SampleVisualFrameViewWithMatching(const Oot3dPicaVisualFrame& previous, const Oot3dPicaVisualFrame& current,
+bool SampleVisualFrameViewWithMatching(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
                                        float alpha, const VisualDrawMatching& matching,
-                                       Oot3dPicaVisualFrameViewSample& output,
+                                       Sm3dlPicaVisualFrameViewSample& output,
                                        const std::vector<VisualDrawDeltaFlags>& drawDeltas,
                                        std::vector<VisualFactoredPalette>* paletteScratch = nullptr) {
     output.TopTransfer = current.TopTransfer;
@@ -1704,11 +1704,11 @@ bool SampleVisualFrameViewWithMatching(const Oot3dPicaVisualFrame& previous, con
             sampled.VertexBindings = currentDraw.VertexBindings;
             sampled.HasVertexBindingOverrides = true;
             if (delta.PerInstanceVertex) {
-                InterpolateVertexValues(previousDraw, currentDraw, alpha, Oot3dPicaVertexInputRate::PerInstance,
+                InterpolateVertexValues(previousDraw, currentDraw, alpha, Sm3dlPicaVertexInputRate::PerInstance,
                                         sampled.VertexBindings);
             }
             if (delta.PerVertex) {
-                InterpolateVertexValues(previousDraw, currentDraw, alpha, Oot3dPicaVertexInputRate::PerVertex,
+                InterpolateVertexValues(previousDraw, currentDraw, alpha, Sm3dlPicaVertexInputRate::PerVertex,
                                         sampled.VertexBindings);
             }
         }
@@ -1728,7 +1728,7 @@ bool SampleVisualFrameViewWithMatching(const Oot3dPicaVisualFrame& previous, con
 } // namespace
 
 uint64_t
-ComputeOot3dPicaVisualDrawIdentity(const Oot3dPicaVulkanDrawPlan& plan) {
+ComputeSm3dlPicaVisualDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan) {
     uint64_t hash = kFnvOffset;
     HashValue(hash, plan.CompositionDomain);
     HashValue(hash, plan.Composition.Layer);
@@ -1775,22 +1775,22 @@ ComputeOot3dPicaVisualDrawIdentity(const Oot3dPicaVulkanDrawPlan& plan) {
     return hash;
 }
 
-// Prepare/Sample as Oot3dPicaPreparedVisualTransition did.
+// Prepare/Sample as Sm3dlPicaPreparedVisualTransition did.
 struct Transition {
     VisualDrawMatching Matching;
     std::vector<VisualDrawDeltaFlags> DrawDeltas;
-    Oot3dPicaVisualTransitionStats Stats;
+    Sm3dlPicaVisualTransitionStats Stats;
     std::vector<VisualFactoredPalette> Palettes;
     bool Prepared = false;
 
-    bool Prepare(const Oot3dPicaVisualFrame& previous, const Oot3dPicaVisualFrame& current) {
+    bool Prepare(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current) {
         Matching = BuildVisualDrawMatching(previous, current);
         Stats = AnalyzeVisualTransitionWithMatching(previous, current, Matching, &DrawDeltas);
         Prepared = !current.Draws.empty();
         return Prepared;
     }
-    bool Sample(const Oot3dPicaVisualFrame& previous, const Oot3dPicaVisualFrame& current, float alpha,
-                Oot3dPicaVisualFrameViewSample& output) {
+    bool Sample(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current, float alpha,
+                Sm3dlPicaVisualFrameViewSample& output) {
         return Prepared && SampleVisualFrameViewWithMatching(previous, current, alpha, Matching, output,
                                                              DrawDeltas, &Palettes);
     }
@@ -1803,4 +1803,4 @@ struct Transition {
     }
 };
 
-} // namespace Oot3dNativeGame::VisualFrameReference
+} // namespace Sm3dlNativeGame::VisualFrameReference

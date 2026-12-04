@@ -1,5 +1,5 @@
-#include "fast/oot3d/pica_texture_predecode.h"
-#include "oot3d/renderer/pica_texture_decode.h"
+#include "fast/sm3dl/pica_texture_predecode.h"
+#include "sm3dl/renderer/pica_texture_decode.h"
 
 #include <algorithm>
 #include <chrono>
@@ -42,9 +42,9 @@ void TestFastDecodeMatchesReference() {
         std::vector<uint8_t> bytes(length);
         for (auto& byte : bytes) byte = next();
         std::vector<uint8_t> fast, reference;
-        const bool fastOk = ::Oot3d::Renderer::DecodePicaTextureRgba8(format, size[0], size[1], bytes, fast);
+        const bool fastOk = ::Sm3dl::Renderer::DecodePicaTextureRgba8(format, size[0], size[1], bytes, fast);
         const bool referenceOk =
-            ::Oot3d::Renderer::DecodePicaTextureRgba8Reference(format, size[0], size[1], bytes, reference);
+            ::Sm3dl::Renderer::DecodePicaTextureRgba8Reference(format, size[0], size[1], bytes, reference);
         if (fastOk != referenceOk || fast != reference) {
           std::fprintf(stderr, "format %u size %ux%u bytes %zu: ok %d/%d, %zu/%zu bytes\n", format, size[0], size[1],
                        length, fastOk ? 1 : 0, referenceOk ? 1 : 0, fast.size(), reference.size());
@@ -64,8 +64,8 @@ void ReportDecodeSpeed() {
     for (int path = 0; path < 2; ++path) {
       const auto start = std::chrono::steady_clock::now();
       for (int repeat = 0; repeat < 20; ++repeat) {
-        if (path == 0) (void)::Oot3d::Renderer::DecodePicaTextureRgba8Reference(format, 256, 256, bytes, out);
-        else (void)::Oot3d::Renderer::DecodePicaTextureRgba8(format, 256, 256, bytes, out);
+        if (path == 0) (void)::Sm3dl::Renderer::DecodePicaTextureRgba8Reference(format, 256, 256, bytes, out);
+        else (void)::Sm3dl::Renderer::DecodePicaTextureRgba8(format, 256, 256, bytes, out);
       }
       times[path] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / 20.0;
     }
@@ -77,7 +77,7 @@ void ReportDecodeSpeed() {
 } // namespace
 
 int main() {
-  using namespace Fast::Oot3d;
+  using namespace Fast::Sm3dl;
   TestFastDecodeMatchesReference();
   ReportDecodeSpeed();
   {
@@ -101,7 +101,7 @@ int main() {
       const uint32_t w = 64U >> level, h = 32U >> level;
       const size_t encoded = *PicaTextureEncodedMipSize(kFormat, w, h);
       std::vector<uint8_t> reference;
-      Require(::Oot3d::Renderer::DecodePicaTextureRgba8(
+      Require(::Sm3dl::Renderer::DecodePicaTextureRgba8(
                   kFormat, static_cast<uint16_t>(w), static_cast<uint16_t>(h),
                   std::span<const uint8_t>(bytes).subspan(offset, encoded), reference),
               "decodificação de referência");

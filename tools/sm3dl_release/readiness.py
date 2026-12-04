@@ -1,4 +1,4 @@
-"""Evaluate machine-readable TriAevum public-release readiness gates."""
+"""Evaluate machine-readable Sm3dl public-release readiness gates."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def evaluate_readiness(path: Path = DEFAULT_READINESS, *, target: str = WINDOWS.
         payload = load_json_object(path)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return ReadinessResult((), (), (f"cannot load release readiness: {exc}",))
-    if payload.get("format") != "triaevum_release_readiness_v1":
+    if payload.get("format") != "sm3dl_release_readiness_v1":
         return ReadinessResult((), (), ("unsupported release readiness format",))
     try:
         for_target(target)
@@ -91,7 +91,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(payload, indent=2))
     else:
         print(
-            f"TriAevum release readiness: {len(result.complete)} complete, "
+            f"Sm3dl release readiness: {len(result.complete)} complete, "
             f"{len(result.blockers)} blocked, {len(result.errors)} invalid"
         )
         for blocker in result.blockers:

@@ -17,15 +17,15 @@ except ImportError:
 
 
 def validate_product_info(info: dict[str, Any], source_commit: str = "") -> None:
-    if (info.get("format") != "triaevum_product_info_v1"
-            or info.get("runtime") != "oot3d_native_game"
+    if (info.get("format") != "sm3dl_product_info_v1"
+            or info.get("runtime") != "sm3dl_native_game"
             or info.get("whole_aot_plugin_abi") != 2):
-        raise ValueError("This is not the playable TriAevum ABI-v2 runtime")
+        raise ValueError("This is not the playable Sm3dl ABI-v2 runtime")
     capabilities = info.get("capabilities", {})
     if not isinstance(capabilities, dict) or any(
         capabilities.get(name) is not True for name in ("nri", "f1", "topscreen")
     ):
-        raise ValueError("TriAevum is missing NRI, F1 or TopScreen support")
+        raise ValueError("Sm3dl is missing NRI, F1 or TopScreen support")
     if source_commit and info.get("source_commit") != source_commit:
         raise ValueError("Runtime source commit does not match the release")
     defaults = info.get("default_config")
@@ -49,9 +49,9 @@ def query_product(executable: Path, source_commit: str = "", *, plugin: Path | N
         )
         if result.returncode != 0:
             status = describe_exit_status(result.returncode)
-            log = executable.parent / "TriAevum-preflight-error.json"
+            log = executable.parent / "Sm3dl-preflight-error.json"
             report = {
-                "format": "triaevum_preflight_error_v1",
+                "format": "sm3dl_preflight_error_v1",
                 "platform": platform.platform(),
                 "runtime_sha256": sha256_file(executable),
                 "operation": "verify-title-plugin" if plugin else "product-info",

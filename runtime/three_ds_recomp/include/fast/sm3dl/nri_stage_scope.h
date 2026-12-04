@@ -1,8 +1,8 @@
 #pragma once
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include <NRI.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 inline nri::StageBits MergeNriStageScopes(nri::StageBits first, nri::StageBits second) {
     // NRI uses sentinel values: ALL == 0, NONE == 0x7fffffff, not empty bits.
     if (first == nri::StageBits::ALL || second == nri::StageBits::ALL) return nri::StageBits::ALL;
@@ -10,5 +10,5 @@ inline nri::StageBits MergeNriStageScopes(nri::StageBits first, nri::StageBits s
     if (second == nri::StageBits::NONE) return first;
     return first | second;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

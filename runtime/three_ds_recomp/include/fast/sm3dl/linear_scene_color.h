@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class SceneColorEncoding : uint8_t {
     Unknown,
@@ -46,4 +46,4 @@ struct LinearSceneColorPolicy {
 [[nodiscard]] float LinearToSrgb(float value);
 [[nodiscard]] std::string BuildLinearSceneColorComputeShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

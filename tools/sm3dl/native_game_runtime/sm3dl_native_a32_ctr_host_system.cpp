@@ -1,8 +1,8 @@
 // CTR host services: the ndm:u, cfg:u, y2r:u and APT:U sessions.
-#include "oot3d_native_a32_ctr_host_internal.h"
-#include "oot3d_native_a32_ctr_system_archives.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_system_archives.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -33,7 +33,7 @@ std::optional<std::vector<uint8_t>> AzaharDefaultConfigBlock(uint32_t blockId, u
 
 // SendSyncRequest on a client session of ndm:u.
 NativeA32HostResult NativeA32CtrHostServices::HandleNdmRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     if (event.Detail == kNdmSuspendSchedulerRequest) {
@@ -71,7 +71,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleNdmRequest(
 
 // SendSyncRequest on a client session of cfg:u.
 NativeA32HostResult NativeA32CtrHostServices::HandleCfgRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     if (event.Detail == kCfgGetConfigRequest) {
@@ -88,17 +88,17 @@ NativeA32HostResult NativeA32CtrHostServices::HandleCfgRequest(
             (descriptor >> 4U) == size) {
             std::vector<uint8_t> value;
 #if !defined(__SWITCH__)
-            // TRIAEVUM_CFG_LOG=1: each configuration block the title asks
+            // SM3DL_CFG_LOG=1: each configuration block the title asks
             // for, once (which system settings it reads).
             if (static const bool log = [] {
-                    const char* text = std::getenv("TRIAEVUM_CFG_LOG");
+                    const char* text = std::getenv("SM3DL_CFG_LOG");
                     return text != nullptr && text[0] == '1';
                 }();
                 log) {
                 static std::vector<std::pair<uint32_t, uint32_t>> seen;
                 if (std::find(seen.begin(), seen.end(), std::pair{blockId, size}) == seen.end()) {
                     seen.emplace_back(blockId, size);
-                    std::fprintf(stderr, "TRIAEVUM_CFG block=0x%08X size=0x%X pc=0x%X\n", blockId, size,
+                    std::fprintf(stderr, "SM3DL_CFG block=0x%08X size=0x%X pc=0x%X\n", blockId, size,
                                  static_cast<unsigned>(state.r[15]));
                 }
             }
@@ -152,7 +152,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleCfgRequest(
 
 // SendSyncRequest on a client session of y2r:u.
 NativeA32HostResult NativeA32CtrHostServices::HandleY2rRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     const uint16_t command = static_cast<uint16_t>(event.Detail >> 16);
@@ -196,7 +196,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleY2rRequest(
 
 // SendSyncRequest on a client session of APT:U.
 NativeA32HostResult NativeA32CtrHostServices::HandleAptRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     if (auto applet = HandleAptAppletRequest(state, memory, commandBuffer, event)) {
@@ -417,4 +417,4 @@ NativeA32HostResult NativeA32CtrHostServices::HandleAptRequest(
     return {NativeA32HostAction::Wait};
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

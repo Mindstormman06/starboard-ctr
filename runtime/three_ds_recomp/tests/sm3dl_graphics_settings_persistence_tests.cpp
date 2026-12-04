@@ -1,12 +1,12 @@
-#include "fast/oot3d/graphics_settings_persistence.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
 namespace {
 
-Fast::Oot3d::GraphicsSettings CompleteSettings() {
-    using namespace Fast::Oot3d;
+Fast::Sm3dl::GraphicsSettings CompleteSettings() {
+    using namespace Fast::Sm3dl;
     auto settings =
         GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     settings.Window = WindowMode::ExclusiveFullscreen;
@@ -28,9 +28,9 @@ Fast::Oot3d::GraphicsSettings CompleteSettings() {
     settings.TexturePacks.Azahar.DumpTextures = true;
     settings.TexturePacks.Azahar.LoadCustomTextures = true;
     settings.TexturePacks.Azahar.LoadDirectory =
-        "D:/texture-packs/oot3d";
+        "D:/texture-packs/sm3dl";
     settings.TexturePacks.Azahar.DumpDirectory =
-        "E:/texture-dumps/oot3d";
+        "E:/texture-dumps/sm3dl";
     settings.Effects.SurfaceLighting = SurfaceLightingMode::PerPixelPbr;
 
     auto& grass = settings.Grass;
@@ -247,8 +247,8 @@ void DowngradeGrassDocumentToVersionNine(
     }
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, PreservesLegacyCacaoAndExistingGtaoChoices) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, PreservesLegacyCacaoAndExistingGtaoChoices) {
+    using namespace Fast::Sm3dl;
     auto document = SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 12;
     auto& ao = document["Effects"]["AO"];
@@ -283,8 +283,8 @@ TEST(Oot3dGraphicsSettingsPersistence, PreservesLegacyCacaoAndExistingGtaoChoice
     EXPECT_EQ(DeserializeGraphicsSettings(document).Value.Effects.AmbientOcclusion, AmbientOcclusionMode::Off);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, RoundTripsMxaoAndAddsItsDefaultsToOlderFiles) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, RoundTripsMxaoAndAddsItsDefaultsToOlderFiles) {
+    using namespace Fast::Sm3dl;
     auto settings = CompleteSettings();
     settings.Effects.AmbientOcclusion = AmbientOcclusionMode::Mxao;
     settings.Effects.MxaoMethod = MxaoEstimator::SolidAngle;
@@ -359,8 +359,8 @@ TEST(Oot3dGraphicsSettingsPersistence, RoundTripsMxaoAndAddsItsDefaultsToOlderFi
     EXPECT_FALSE(defaults.Value.Effects.MxaoTemporal);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, RoundTripsAoTextureReliefAndDefaultsOlderFilesToOff) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, RoundTripsAoTextureReliefAndDefaultsOlderFilesToOff) {
+    using namespace Fast::Sm3dl;
     auto settings = CompleteSettings();
     settings.Effects.AmbientOcclusion = AmbientOcclusionMode::Mxao;
     settings.Effects.AoRelief = AoTextureRelief::Strong;
@@ -382,8 +382,8 @@ TEST(Oot3dGraphicsSettingsPersistence, RoundTripsAoTextureReliefAndDefaultsOlder
     EXPECT_FALSE(corrected.Issues.empty());
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, RoundTripsExtendedDrawDistanceAndDefaultsOlderFilesToNative) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, RoundTripsExtendedDrawDistanceAndDefaultsOlderFilesToNative) {
+    using namespace Fast::Sm3dl;
     auto settings = CompleteSettings();
     settings.ExtendedDrawDistance = true;
     const auto saved = SerializeGraphicsSettings(settings);
@@ -403,8 +403,8 @@ TEST(Oot3dGraphicsSettingsPersistence, RoundTripsExtendedDrawDistanceAndDefaults
     EXPECT_FALSE(corrected.Issues.empty());
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, MigratesSingleCascadeWithoutLosingTheOffChoiceOrLightResponse) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, MigratesSingleCascadeWithoutLosingTheOffChoiceOrLightResponse) {
+    using namespace Fast::Sm3dl;
     auto document = SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 11;
     auto& shadows = document["Effects"]["DirectionalShadows"];
@@ -436,54 +436,54 @@ TEST(Oot3dGraphicsSettingsPersistence, MigratesSingleCascadeWithoutLosingTheOffC
     EXPECT_EQ(DeserializeGraphicsSettings(document).Value.Effects.DirectionalShadows.Mode, DirectionalShadowMode::Off);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, MigratesCoupledSegmentLodWithoutMovingItsThresholds) {
+TEST(Sm3dlGraphicsSettingsPersistence, MigratesCoupledSegmentLodWithoutMovingItsThresholds) {
     auto settings = CompleteSettings();
     settings.Grass.DrawDistance = 5000.0F;
     settings.Grass.LodStartFraction = 0.3F;
     settings.Grass.LodEndFraction = 0.6F;
-    auto document = Fast::Oot3d::SerializeGraphicsSettings(settings);
+    auto document = Fast::Sm3dl::SerializeGraphicsSettings(settings);
     auto& performance = document["Grass"]["Performance"];
     performance.erase("SegmentLodStartDistance");
     performance.erase("SegmentLodEndDistance");
-    const auto loaded = Fast::Oot3d::DeserializeGraphicsSettings(document);
+    const auto loaded = Fast::Sm3dl::DeserializeGraphicsSettings(document);
     EXPECT_FLOAT_EQ(loaded.Value.Grass.SegmentLodStartDistance, 1500.0F);
     EXPECT_FLOAT_EQ(loaded.Value.Grass.SegmentLodEndDistance, 3000.0F);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, NullActiveRectsMeanTheWholeMask) {
+TEST(Sm3dlGraphicsSettingsPersistence, NullActiveRectsMeanTheWholeMask) {
     // The title's shipped rules write null; it is not a malformed document.
-    auto document = Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+    auto document = Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["Grass"]["Sources"][0]["ActiveRects"] = nullptr;
-    const auto loaded = Fast::Oot3d::DeserializeGraphicsSettings(document);
+    const auto loaded = Fast::Sm3dl::DeserializeGraphicsSettings(document);
     EXPECT_TRUE(loaded.Issues.empty());
     ASSERT_EQ(loaded.Value.Grass.Rules.size(), 2U);
     EXPECT_TRUE(loaded.Value.Grass.Rules[0].ActiveRects.empty());
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, RoundTripsCompleteSettings) {
+TEST(Sm3dlGraphicsSettingsPersistence, RoundTripsCompleteSettings) {
     const auto original = CompleteSettings();
     const auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(original);
+        Fast::Sm3dl::SerializeGraphicsSettings(original);
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_FALSE(loaded.NeedsRewrite);
     EXPECT_FALSE(loaded.UnsupportedFutureVersion);
     EXPECT_TRUE(loaded.Issues.empty());
-    EXPECT_EQ(Fast::Oot3d::SerializeGraphicsSettings(loaded.Value),
+    EXPECT_EQ(Fast::Sm3dl::SerializeGraphicsSettings(loaded.Value),
               document);
     EXPECT_EQ(loaded.Value.Effects.SurfaceLighting,
-              Fast::Oot3d::SurfaceLightingMode::PerPixelPbr);
+              Fast::Sm3dl::SurfaceLightingMode::PerPixelPbr);
     ASSERT_EQ(loaded.Value.Grass.Rules.size(), 2U);
     EXPECT_EQ(loaded.Value.Grass.Rules[0].Target.Rgba8Hash,
               0xFEDCBA9876543210ULL);
     ASSERT_EQ(loaded.Value.Grass.Rules[0].ActiveRects.size(), 2U);
     EXPECT_EQ(loaded.Value.Grass.Rules[0].ActiveRects[1],
-              (Fast::Oot3d::GrassMaskRect{0.7F, 0.0F, 1.0F, 0.25F}));
+              (Fast::Sm3dl::GrassMaskRect{0.7F, 0.0F, 1.0F, 0.25F}));
     EXPECT_TRUE(loaded.Value.Grass.Rules[1].ActiveRects.empty());
     EXPECT_EQ(
         loaded.Value.Grass.Rules[1].Channel,
-        Fast::Oot3d::GrassSampleChannel::Alpha);
+        Fast::Sm3dl::GrassSampleChannel::Alpha);
     EXPECT_FLOAT_EQ(
         loaded.Value.Grass.Generation
             .InstancesPerSquareMeter,
@@ -499,12 +499,12 @@ TEST(Oot3dGraphicsSettingsPersistence, RoundTripsCompleteSettings) {
     EXPECT_FLOAT_EQ(
         loaded.Value.GrassSavedPreset.WindStrength, 0.27F);
     EXPECT_EQ(loaded.Value.Effects.GlobalIllumination.Mode,
-              Fast::Oot3d::GlobalIlluminationMode::BrixelizerGi);
+              Fast::Sm3dl::GlobalIlluminationMode::BrixelizerGi);
     EXPECT_FLOAT_EQ(loaded.Value.Effects.GlobalIllumination.DiffuseIntensity, 1.75F);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, AddsGlobalIlluminationOffToOlderFiles) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, AddsGlobalIlluminationOffToOlderFiles) {
+    using namespace Fast::Sm3dl;
     auto document = SerializeGraphicsSettings(CompleteSettings());
     EXPECT_EQ(document["Effects"]["GlobalIllumination"]["Mode"], "BrixelizerGI");
     EXPECT_EQ(document["Effects"]["GlobalIllumination"]["Resolution"], "Quarter");
@@ -517,8 +517,8 @@ TEST(Oot3dGraphicsSettingsPersistence, AddsGlobalIlluminationOffToOlderFiles) {
     EXPECT_FLOAT_EQ(loaded.Value.Effects.GlobalIllumination.DiffuseIntensity, 1.0F);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, AddsSoftGrassLodDefaultsWithoutMovingExistingDistances) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, AddsSoftGrassLodDefaultsWithoutMovingExistingDistances) {
+    using namespace Fast::Sm3dl;
     const auto original = CompleteSettings();
     auto document = SerializeGraphicsSettings(original);
     for (const auto* section : {"Grass", "GrassSavedPreset"}) {
@@ -538,19 +538,19 @@ TEST(Oot3dGraphicsSettingsPersistence, AddsSoftGrassLodDefaultsWithoutMovingExis
     EXPECT_EQ(loaded.Value.Grass.Rules.size(), original.Grass.Rules.size());
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, MigratesLegacyFixed60NameToInterpolated2x) {
-    auto document = Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+TEST(Sm3dlGraphicsSettingsPersistence, MigratesLegacyFixed60NameToInterpolated2x) {
+    auto document = Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["FrameRate"]["Mode"] = "Fixed60";
-    const auto loaded = Fast::Oot3d::DeserializeGraphicsSettings(document);
+    const auto loaded = Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
-    EXPECT_EQ(loaded.Value.FrameRate, Fast::Oot3d::FrameRateMode::Interpolated2x);
-    EXPECT_EQ(Fast::Oot3d::SerializeGraphicsSettings(loaded.Value)["FrameRate"]["Mode"], "Interpolated2x");
+    EXPECT_EQ(loaded.Value.FrameRate, Fast::Sm3dl::FrameRateMode::Interpolated2x);
+    EXPECT_EQ(Fast::Sm3dl::SerializeGraphicsSettings(loaded.Value)["FrameRate"]["Mode"], "Interpolated2x");
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionSixLiveGrassAsSavedPreset) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 6U;
     DowngradeGrassDocumentToVersionNine(document);
     document.erase("GrassSavedPreset");
@@ -558,7 +558,7 @@ TEST(Oot3dGraphicsSettingsPersistence,
     document["Grass"]["Wind"]["Strength"] = 0.91F;
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_FLOAT_EQ(loaded.Value.Grass.DrawDistance, 2468.0F);
@@ -567,20 +567,20 @@ TEST(Oot3dGraphicsSettingsPersistence,
     EXPECT_FLOAT_EQ(
         loaded.Value.GrassSavedPreset.WindStrength, 0.91F);
     const auto migrated =
-        Fast::Oot3d::SerializeGraphicsSettings(loaded.Value);
+        Fast::Sm3dl::SerializeGraphicsSettings(loaded.Value);
     EXPECT_EQ(migrated["GrassSavedPreset"], migrated["Grass"]);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionSevenWithTexturePacksDisabled) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 7U;
     DowngradeGrassDocumentToVersionNine(document);
     document.erase("TexturePacks");
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_FALSE(
@@ -589,17 +589,17 @@ TEST(Oot3dGraphicsSettingsPersistence,
         loaded.Value.TexturePacks.Azahar.LoadCustomTextures);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionEightWithDefaultTextureDirectories) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 8U;
     DowngradeGrassDocumentToVersionNine(document);
     document["TexturePacks"]["Azahar"].erase("LoadDirectory");
     document["TexturePacks"]["Azahar"].erase("DumpDirectory");
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_TRUE(
@@ -612,10 +612,10 @@ TEST(Oot3dGraphicsSettingsPersistence,
         loaded.Value.TexturePacks.Azahar.DumpDirectory.empty());
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionNineToSharedGrassGeneration) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 9U;
     DowngradeGrassDocumentToVersionNine(document);
     document["Grass"]["Rules"][0]
@@ -624,7 +624,7 @@ TEST(Oot3dGraphicsSettingsPersistence,
             ["InstancesPerSquareMeter"] = 12.0F;
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     ASSERT_EQ(loaded.Value.Grass.Rules.size(), 2U);
@@ -634,13 +634,13 @@ TEST(Oot3dGraphicsSettingsPersistence,
         777.0F);
     EXPECT_EQ(
         loaded.Value.Grass.Rules[0].Channel,
-        Fast::Oot3d::GrassSampleChannel::Green);
+        Fast::Sm3dl::GrassSampleChannel::Green);
     EXPECT_EQ(
         loaded.Value.Grass.Rules[1].Channel,
-        Fast::Oot3d::GrassSampleChannel::Alpha);
+        Fast::Sm3dl::GrassSampleChannel::Alpha);
 
     const auto migrated =
-        Fast::Oot3d::SerializeGraphicsSettings(loaded.Value);
+        Fast::Sm3dl::SerializeGraphicsSettings(loaded.Value);
     EXPECT_TRUE(migrated["Grass"].contains("Generation"));
     EXPECT_TRUE(migrated["Grass"].contains("Sources"));
     EXPECT_FALSE(migrated["Grass"].contains("Rules"));
@@ -649,15 +649,15 @@ TEST(Oot3dGraphicsSettingsPersistence,
             "InstancesPerSquareMeter"));
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionTenGrassThresholdsToMaskLevels) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 10U;
     DowngradeGrassDocumentToVersionTen(document);
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     ASSERT_EQ(loaded.Value.Grass.Rules.size(), 2U);
@@ -673,17 +673,17 @@ TEST(Oot3dGraphicsSettingsPersistence,
         loaded.Value.Grass.Rules[0].OutputWhite, 1.0F);
 
     const auto migrated =
-        Fast::Oot3d::SerializeGraphicsSettings(loaded.Value);
+        Fast::Sm3dl::SerializeGraphicsSettings(loaded.Value);
     EXPECT_TRUE(
         migrated["Grass"]["Sources"][0].contains("InputBlack"));
     EXPECT_FALSE(
         migrated["Grass"]["Sources"][0].contains("Minimum"));
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionOneToEqualLightBandProfile) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 1U;
     DowngradeGrassDocumentToVersionNine(document);
     auto& toon = document["Effects"]["Toon"];
@@ -692,7 +692,7 @@ TEST(Oot3dGraphicsSettingsPersistence,
     toon.erase("LightBandThresholds");
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     const auto& style = loaded.Value.Effects.ToonStyle;
@@ -704,55 +704,55 @@ TEST(Oot3dGraphicsSettingsPersistence,
     EXPECT_FLOAT_EQ(style.LightBandThresholds[3], 0.875F);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, PointShadowsRoundTripAndDefaultWhenAbsent) {
+TEST(Sm3dlGraphicsSettingsPersistence, PointShadowsRoundTripAndDefaultWhenAbsent) {
     const auto settings = CompleteSettings();
-    auto document = Fast::Oot3d::SerializeGraphicsSettings(settings);
+    auto document = Fast::Sm3dl::SerializeGraphicsSettings(settings);
     const auto& saved = document["Effects"]["PointShadows"];
     EXPECT_EQ(saved["Mode"], "CubeMaps");
     EXPECT_EQ(saved["Resolution"], 1024U);
     EXPECT_EQ(saved["MaxLights"], 6U);
-    const auto loaded = Fast::Oot3d::DeserializeGraphicsSettings(document);
+    const auto loaded = Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
-    EXPECT_EQ(loaded.Value.Effects.PointShadows.Mode, Fast::Oot3d::PointShadowMode::CubeMaps);
+    EXPECT_EQ(loaded.Value.Effects.PointShadows.Mode, Fast::Sm3dl::PointShadowMode::CubeMaps);
     EXPECT_EQ(loaded.Value.Effects.PointShadows.Resolution, 1024U);
     EXPECT_EQ(loaded.Value.Effects.PointShadows.MaxLights, 6U);
     EXPECT_FLOAT_EQ(loaded.Value.Effects.PointShadows.Range, 0.75F);
     EXPECT_FLOAT_EQ(loaded.Value.Effects.PointShadows.Strength, 0.5F);
 
     document["Effects"].erase("PointShadows");
-    const auto absent = Fast::Oot3d::DeserializeGraphicsSettings(document);
+    const auto absent = Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(absent.Found);
-    EXPECT_EQ(absent.Value.Effects.PointShadows.Mode, Fast::Oot3d::PointShadowMode::Off);
-    EXPECT_EQ(absent.Value.Effects.PointShadows.Resolution, Fast::Oot3d::PointShadowSettings{}.Resolution);
+    EXPECT_EQ(absent.Value.Effects.PointShadows.Mode, Fast::Sm3dl::PointShadowMode::Off);
+    EXPECT_EQ(absent.Value.Effects.PointShadows.Resolution, Fast::Sm3dl::PointShadowSettings{}.Resolution);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionTwoWithDirectionalShadowsDisabled) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 2U;
     DowngradeGrassDocumentToVersionNine(document);
     document["Effects"].erase("DirectionalShadows");
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_EQ(loaded.Value.Effects.DirectionalShadows.Mode,
-              Fast::Oot3d::DirectionalShadowMode::Off);
+              Fast::Sm3dl::DirectionalShadowMode::Off);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionThreeGrassAppearanceDefaults) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 3U;
     DowngradeGrassDocumentToVersionNine(document);
     document["Grass"].erase("Appearance");
     document["Grass"]["Wind"].erase("Randomness");
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_EQ(loaded.Value.Grass.Appearance.BladeSegments, 2U);
@@ -762,10 +762,10 @@ TEST(Oot3dGraphicsSettingsPersistence,
         loaded.Value.Grass.WindRandomness, 1.0F);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesVersionFiveGrassControlsToCanonicalDensity) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] = 5U;
     DowngradeGrassDocumentToVersionNine(document);
     auto& rule = document["Grass"]["Rules"][0];
@@ -775,7 +775,7 @@ TEST(Oot3dGraphicsSettingsPersistence,
     rule["MaximumInstancesPerMesh"] = 1234U;
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.NeedsRewrite);
     ASSERT_EQ(loaded.Value.Grass.Rules.size(), 2U);
@@ -785,7 +785,7 @@ TEST(Oot3dGraphicsSettingsPersistence,
         40.0F);
 
     const auto migrated =
-        Fast::Oot3d::SerializeGraphicsSettings(loaded.Value);
+        Fast::Sm3dl::SerializeGraphicsSettings(loaded.Value);
     const auto& migratedRule =
         migrated["Grass"]["Sources"][0];
     EXPECT_FALSE(migratedRule.contains("DensityMultiplier"));
@@ -794,10 +794,10 @@ TEST(Oot3dGraphicsSettingsPersistence,
         "MaximumInstancesPerMesh"));
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      RepairsMalformedValuesAndBoundsRuleArrays) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["Output"]["Width"] = 1U;
     document["AA"]["Mode"] = "UnknownAA";
     const auto grassRule = document["Grass"]["Sources"][0];
@@ -817,21 +817,21 @@ TEST(Oot3dGraphicsSettingsPersistence,
     }
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_EQ(loaded.Value.OutputWidth, 320U);
     EXPECT_EQ(loaded.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Off);
+              Fast::Sm3dl::AntiAliasingMode::Off);
     EXPECT_EQ(loaded.Value.Grass.Rules.size(), 256U);
     EXPECT_EQ(
         loaded.Value.Effects.ReflectionMaterials.size(), 256U);
     EXPECT_GE(loaded.Issues.size(), 3U);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      Schema15TakesTitleGrassRulesAndKeepsOtherGrassSettings) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     ASSERT_FALSE(document["Grass"]["Sources"].empty());
     auto titleRule = document["Grass"]["Sources"][0];
     titleRule["Target"]["Rgba8Hash"] = "a35e3fe6f83ca9c2";
@@ -847,16 +847,16 @@ TEST(Oot3dGraphicsSettingsPersistence,
     document["GrassSavedPreset"] = document["Grass"];
     document["GrassSavedPreset"]["Budget"]["DrawDistance"] = 4321.0;
 
-    Fast::Oot3d::InstallTitleGrassRuleDefaults(titleRules);
-    const auto migrated = Fast::Oot3d::DeserializeGraphicsSettings(document);
+    Fast::Sm3dl::InstallTitleGrassRuleDefaults(titleRules);
+    const auto migrated = Fast::Sm3dl::DeserializeGraphicsSettings(document);
     auto current = document;
-    current["SchemaVersion"] = Fast::Oot3d::kGraphicsSettingsSchemaVersion;
-    const auto unchanged = Fast::Oot3d::DeserializeGraphicsSettings(current);
-    Fast::Oot3d::ClearTitleGrassRuleDefaults();
-    const auto withoutTitle = Fast::Oot3d::DeserializeGraphicsSettings(document);
+    current["SchemaVersion"] = Fast::Sm3dl::kGraphicsSettingsSchemaVersion;
+    const auto unchanged = Fast::Sm3dl::DeserializeGraphicsSettings(current);
+    Fast::Sm3dl::ClearTitleGrassRuleDefaults();
+    const auto withoutTitle = Fast::Sm3dl::DeserializeGraphicsSettings(document);
 
     EXPECT_TRUE(migrated.NeedsRewrite);
-    const auto saved = Fast::Oot3d::SerializeGraphicsSettings(migrated.Value);
+    const auto saved = Fast::Sm3dl::SerializeGraphicsSettings(migrated.Value);
     for (const char* block : {"Grass", "GrassSavedPreset"}) {
         ASSERT_EQ(saved[block]["Sources"].size(), 1U);
         EXPECT_EQ(saved[block]["Sources"][0]["Target"]["Rgba8Hash"], "a35e3fe6f83ca9c2");
@@ -871,24 +871,24 @@ TEST(Oot3dGraphicsSettingsPersistence,
     // A current-schema configuration keeps its own rules, and without
     // installed title rules an old one keeps them too.
     const auto ownHash = document["Grass"]["Sources"][0]["Target"]["Rgba8Hash"];
-    EXPECT_EQ(Fast::Oot3d::SerializeGraphicsSettings(unchanged.Value)["Grass"]["Sources"][0]["Target"]["Rgba8Hash"],
+    EXPECT_EQ(Fast::Sm3dl::SerializeGraphicsSettings(unchanged.Value)["Grass"]["Sources"][0]["Target"]["Rgba8Hash"],
               ownHash);
-    EXPECT_EQ(Fast::Oot3d::SerializeGraphicsSettings(withoutTitle.Value)["Grass"]["Sources"][0]["Target"]["Rgba8Hash"],
+    EXPECT_EQ(Fast::Sm3dl::SerializeGraphicsSettings(withoutTitle.Value)["Grass"]["Sources"][0]["Target"]["Rgba8Hash"],
               ownHash);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      PreservesUnsupportedFutureSchema) {
     auto fallback = CompleteSettings();
     fallback.OutputWidth = 3440U;
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["SchemaVersion"] =
-        Fast::Oot3d::kGraphicsSettingsSchemaVersion + 1U;
+        Fast::Sm3dl::kGraphicsSettingsSchemaVersion + 1U;
     document["Output"]["Width"] = 640U;
 
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document,
+        Fast::Sm3dl::DeserializeGraphicsSettings(document,
                                                   fallback);
     EXPECT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.UnsupportedFutureVersion);
@@ -896,20 +896,20 @@ TEST(Oot3dGraphicsSettingsPersistence,
     EXPECT_EQ(loaded.Value.OutputWidth, 3440U);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      NormalizesOutOfRangeDocumentAndRequestsRewrite) {
     auto document =
-        Fast::Oot3d::SerializeGraphicsSettings(CompleteSettings());
+        Fast::Sm3dl::SerializeGraphicsSettings(CompleteSettings());
     document["Output"]["Width"] = 1U;
     document["Camera"]["FovMultiplier"] = 8.0F;
     const auto loaded =
-        Fast::Oot3d::DeserializeGraphicsSettings(document);
+        Fast::Sm3dl::DeserializeGraphicsSettings(document);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_EQ(loaded.Value.OutputWidth, 320U);
     EXPECT_FLOAT_EQ(loaded.Value.FovMultiplier, 1.5F);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesLegacyWindowAndCvarsOnce) {
     const nlohmann::json config = {
         {"Window",
@@ -940,34 +940,34 @@ TEST(Oot3dGraphicsSettingsPersistence,
          }},
     };
     const auto loaded =
-        Fast::Oot3d::LoadGraphicsSettingsConfig(config);
+        Fast::Sm3dl::LoadGraphicsSettingsConfig(config);
     ASSERT_TRUE(loaded.Found);
     EXPECT_TRUE(loaded.MigratedLegacy);
     EXPECT_TRUE(loaded.NeedsRewrite);
     EXPECT_EQ(loaded.Value.Preset,
-              Fast::Oot3d::GraphicsPreset::Custom);
+              Fast::Sm3dl::GraphicsPreset::Custom);
     EXPECT_EQ(loaded.Value.Window,
-              Fast::Oot3d::WindowMode::Borderless);
+              Fast::Sm3dl::WindowMode::Borderless);
     EXPECT_EQ(loaded.Value.OutputWidth, 1920U);
     EXPECT_EQ(loaded.Value.OutputHeight, 1080U);
     EXPECT_FLOAT_EQ(loaded.Value.InternalResolutionScale, 1.5F);
     EXPECT_EQ(loaded.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Msaa);
+              Fast::Sm3dl::AntiAliasingMode::Msaa);
     EXPECT_EQ(loaded.Value.MsaaSamples, 4U);
     EXPECT_FALSE(loaded.Value.VSync);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      LeavesConfigWithoutGraphicsOrLegacyUntouched) {
     const auto loaded =
-        Fast::Oot3d::LoadGraphicsSettingsConfig(
+        Fast::Sm3dl::LoadGraphicsSettingsConfig(
             nlohmann::json{{"Audio", {{"Volume", 0.5F}}}});
     EXPECT_FALSE(loaded.Found);
     EXPECT_FALSE(loaded.NeedsRewrite);
     EXPECT_FALSE(loaded.MigratedLegacy);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      MigratesNamespacedHarnessCvars) {
     const nlohmann::json config = {
         {"Window",
@@ -986,30 +986,30 @@ TEST(Oot3dGraphicsSettingsPersistence,
            }}}},
     };
     const auto loaded =
-        Fast::Oot3d::LoadGraphicsSettingsConfig(config);
+        Fast::Sm3dl::LoadGraphicsSettingsConfig(config);
     ASSERT_TRUE(loaded.MigratedLegacy);
     EXPECT_EQ(loaded.Value.Window,
-              Fast::Oot3d::WindowMode::Windowed);
+              Fast::Sm3dl::WindowMode::Windowed);
     EXPECT_EQ(loaded.Value.OutputWidth, 1600U);
     EXPECT_EQ(loaded.Value.OutputHeight, 900U);
     EXPECT_FLOAT_EQ(loaded.Value.InternalResolutionScale, 1.25F);
     EXPECT_EQ(loaded.Value.AntiAliasing,
-              Fast::Oot3d::AntiAliasingMode::Msaa);
+              Fast::Sm3dl::AntiAliasingMode::Msaa);
     EXPECT_EQ(loaded.Value.MsaaSamples, 2U);
     EXPECT_TRUE(loaded.Value.VSync);
 }
 
-TEST(Oot3dGraphicsSettingsPersistence,
+TEST(Sm3dlGraphicsSettingsPersistence,
      SuppressesAutomationAndUnconfirmedPresentationWrites) {
-    using Fast::Oot3d::ShouldPersistGraphicsSettings;
+    using Fast::Sm3dl::ShouldPersistGraphicsSettings;
     EXPECT_TRUE(ShouldPersistGraphicsSettings(false, false));
     EXPECT_FALSE(ShouldPersistGraphicsSettings(true, false));
     EXPECT_FALSE(ShouldPersistGraphicsSettings(false, true));
     EXPECT_FALSE(ShouldPersistGraphicsSettings(true, true));
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, GrassVisibilityMigratesAndDecouplesFalloffDistance) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, GrassVisibilityMigratesAndDecouplesFalloffDistance) {
+    using namespace Fast::Sm3dl;
     auto document=SerializeGraphicsSettings(CompleteSettings());
     auto& performance=document["Grass"]["Performance"];
     document["Grass"]["Budget"]["DrawDistance"]=20000.0F;
@@ -1027,8 +1027,8 @@ TEST(Oot3dGraphicsSettingsPersistence, GrassVisibilityMigratesAndDecouplesFallof
 
 } // namespace
 
-TEST(Oot3dGraphicsSettingsPersistence, GlobalIlluminationSpecular) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, GlobalIlluminationSpecular) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     settings.Effects.GlobalIllumination.Specular = true;
     settings.Effects.GlobalIllumination.SpecularIntensity = 7.0F;
@@ -1081,8 +1081,8 @@ TEST(Oot3dGraphicsSettingsPersistence, GlobalIlluminationSpecular) {
         EXPECT_EQ(issue.Field.find("GlobalIllumination"), std::string::npos) << issue.Field;
 }
 
-TEST(Oot3dGraphicsSettingsPersistence, ScreenSpaceGlobalIllumination) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlGraphicsSettingsPersistence, ScreenSpaceGlobalIllumination) {
+    using namespace Fast::Sm3dl;
     auto settings = GraphicsSettingsService::Preset(GraphicsPreset::Custom);
     settings.Effects.GlobalIllumination.Mode = GlobalIlluminationMode::ScreenSpace;
     settings.Effects.GlobalIllumination.ScreenSpace = {3, 32, 128, 240.0F, 45.0F, false, 2, true};
@@ -1120,7 +1120,7 @@ TEST(Oot3dGraphicsSettingsPersistence, ScreenSpaceGlobalIllumination) {
 }
 
 TEST(GrassMaskPersistence, RoundTripDefaultsValidationAndPresetOwnership) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GraphicsSettings settings;
     settings.Preset = GraphicsPreset::Custom;
     for (auto mode : { GrassMaskMode::Automatic, GrassMaskMode::Custom, GrassMaskMode::Off }) {

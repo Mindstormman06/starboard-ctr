@@ -1,14 +1,14 @@
-#include "fast/oot3d/grass_draw_memo.h"
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/pica_uniform_layout.h"
-#include "fast/oot3d/directional_shadows.h"
+#include "fast/sm3dl/grass_draw_memo.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
+#include "fast/sm3dl/directional_shadows.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
 #include <type_traits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 struct Hash {
     uint64_t Value = 14695981039346656037ULL;
@@ -249,4 +249,4 @@ bool RefreshGrassMemoDraw(GrassSceneMesh& mesh, const Renderer3ds::PicaDrawView&
             DecodeGrassShadingEnvironment(d.VertexUniformBytes, d.FragmentUniformBytes, d.FragmentFeatures, inverse);
     return true;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

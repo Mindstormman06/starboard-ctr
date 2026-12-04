@@ -3,44 +3,44 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 struct PackedOp;
 }
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-struct Oot3dWholeAotFlow;
-struct Oot3dWholeAotFrame;
-struct Oot3dWholeAotContext;
+struct Sm3dlWholeAotFlow;
+struct Sm3dlWholeAotFrame;
+struct Sm3dlWholeAotContext;
 
-inline constexpr uint32_t kOot3dDirectAotPluginAbiV1 = 1U;
+inline constexpr uint32_t kSm3dlDirectAotPluginAbiV1 = 1U;
 
-using Oot3dDirectAotBlockExecutorV1 = void (*)(
-    Oot3dWholeAotFlow *output, Oot3dWholeAotFrame *frame,
-    Oot3dWholeAotContext *context, uint32_t pc,
-    const oot3d::recomp::a32::PackedOp *operations, uint32_t operationCount);
+using Sm3dlDirectAotBlockExecutorV1 = void (*)(
+    Sm3dlWholeAotFlow *output, Sm3dlWholeAotFrame *frame,
+    Sm3dlWholeAotContext *context, uint32_t pc,
+    const sm3dl::recomp::a32::PackedOp *operations, uint32_t operationCount);
 
-using Oot3dDirectAotFunctionV1 =
-    void (*)(Oot3dWholeAotFlow *output, Oot3dWholeAotFrame *frame,
-             Oot3dWholeAotContext *context, uint32_t entryPc,
-             Oot3dDirectAotBlockExecutorV1 executeBlock);
+using Sm3dlDirectAotFunctionV1 =
+    void (*)(Sm3dlWholeAotFlow *output, Sm3dlWholeAotFrame *frame,
+             Sm3dlWholeAotContext *context, uint32_t entryPc,
+             Sm3dlDirectAotBlockExecutorV1 executeBlock);
 
-struct Oot3dDirectAotProgramV1 final {
+struct Sm3dlDirectAotProgramV1 final {
   uint32_t AbiVersion = 0U;
   uint32_t StructSize = 0U;
   const uint32_t *DispatchPcs = nullptr;
   const uint32_t *DispatchFunctionIndices = nullptr;
   size_t DispatchCount = 0U;
-  const Oot3dDirectAotFunctionV1 *Functions = nullptr;
+  const Sm3dlDirectAotFunctionV1 *Functions = nullptr;
   size_t FunctionCount = 0U;
 };
 
-static_assert(sizeof(Oot3dDirectAotProgramV1) == 48U);
+static_assert(sizeof(Sm3dlDirectAotProgramV1) == 48U);
 
-using Oot3dQueryDirectAotProgramV1 =
-    const Oot3dDirectAotProgramV1 *(*)(uint32_t requestedAbi);
+using Sm3dlQueryDirectAotProgramV1 =
+    const Sm3dlDirectAotProgramV1 *(*)(uint32_t requestedAbi);
 
-extern "C" const Oot3dDirectAotProgramV1 *
-triaevum_title_aot_query(uint32_t requestedAbi) noexcept;
+extern "C" const Sm3dlDirectAotProgramV1 *
+sm3dl_title_aot_query(uint32_t requestedAbi) noexcept;
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

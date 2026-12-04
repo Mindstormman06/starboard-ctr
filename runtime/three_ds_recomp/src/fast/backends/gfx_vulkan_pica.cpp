@@ -1,6 +1,6 @@
 // Native PICA on Vulkan: shader and geometry resources, render passes, render targets, display images,
 // memory fills and descriptor sets. Other topics: gfx_vulkan_pica_*.cpp.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 
 namespace Fast {
@@ -80,7 +80,7 @@ void GfxRenderingAPIVulkan::CreateNativePicaShaderResources() {
 
     VkPushConstantRange scanoutPushConstant{};
     scanoutPushConstant.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    scanoutPushConstant.size = sizeof(Oot3d::PicaScanoutPushConstants);
+    scanoutPushConstant.size = sizeof(Sm3dl::PicaScanoutPushConstants);
     pipelineInfo.pSetLayouts = &mNativePicaScanoutDescriptorSetLayout;
     pipelineInfo.pushConstantRangeCount = 1;
     pipelineInfo.pPushConstantRanges = &scanoutPushConstant;
@@ -239,7 +239,7 @@ void GfxRenderingAPIVulkan::DestroyNativePicaGeometryResources() {
     mPicaScenePublications.Reset();
     mGrassGeometryRegistry.Clear();
     mGrassDrawMemo.Clear();
-    Oot3d::GrassSceneBridge::Instance().Clear();
+    Sm3dl::GrassSceneBridge::Instance().Clear();
 }
 
 void GfxRenderingAPIVulkan::CreateNativePicaScanoutPipeline() {
@@ -253,16 +253,16 @@ void GfxRenderingAPIVulkan::CreateNativePicaScanoutPipeline() {
     }
 
     const std::string vertexSource =
-        Oot3d::BuildPicaScanoutVertexShader();
+        Sm3dl::BuildPicaScanoutVertexShader();
     const std::string fragmentSource =
-        Oot3d::BuildPicaScanoutFragmentShader();
+        Sm3dl::BuildPicaScanoutFragmentShader();
 
     VkShaderModule vertexShader = CreateShaderModuleFromSpirv(ResolveNativePicaShaderSpirv(
-        vertexSource, Oot3d::PicaAotShaderStage::Vertex, true, "oot3d_native_pica_scanout.vert"));
+        vertexSource, Sm3dl::PicaAotShaderStage::Vertex, true, "sm3dl_native_pica_scanout.vert"));
     VkShaderModule fragmentShader = VK_NULL_HANDLE;
     try {
         fragmentShader = CreateShaderModuleFromSpirv(ResolveNativePicaShaderSpirv(
-            fragmentSource, Oot3d::PicaAotShaderStage::Fragment, false, "oot3d_native_pica_scanout.frag"));
+            fragmentSource, Sm3dl::PicaAotShaderStage::Fragment, false, "sm3dl_native_pica_scanout.frag"));
     } catch (...) {
         vkDestroyShaderModule(mDevice, vertexShader, nullptr);
         throw;
@@ -375,7 +375,7 @@ void GfxRenderingAPIVulkan::CreateNativePicaRenderPass() {
         for (auto& attachment : attachments) {
             attachment.sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2;
         }
-        constexpr std::array<VkFormat, Oot3d::kPicaColorAttachmentCount> colorFormats{
+        constexpr std::array<VkFormat, Sm3dl::kPicaColorAttachmentCount> colorFormats{
             VK_FORMAT_R8G8B8A8_UNORM,      VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
             VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
             VK_FORMAT_R32G32B32A32_UINT
@@ -398,7 +398,7 @@ void GfxRenderingAPIVulkan::CreateNativePicaRenderPass() {
         attachments[depthIndex].stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE;
         attachments[depthIndex].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         attachments[depthIndex].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        std::array<VkAttachmentReference2, Oot3d::kPicaColorAttachmentCount> colorReferences{};
+        std::array<VkAttachmentReference2, Sm3dl::kPicaColorAttachmentCount> colorReferences{};
         for (uint32_t index = 0; index < colorCount; ++index) {
             colorReferences[index] = { VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, index,
                                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT };
@@ -406,7 +406,7 @@ void GfxRenderingAPIVulkan::CreateNativePicaRenderPass() {
         VkAttachmentReference2 depthReference{ VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr, depthIndex,
                                                VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                                                NativeDepthAspect(mDepthFormat) };
-        std::array<VkAttachmentReference2, Oot3d::kPicaColorAttachmentCount> resolveReferences{};
+        std::array<VkAttachmentReference2, Sm3dl::kPicaColorAttachmentCount> resolveReferences{};
         VkAttachmentReference2 depthResolveReference{ VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, nullptr,
                                                       depthResolveIndex,
                                                       VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
@@ -466,7 +466,7 @@ void GfxRenderingAPIVulkan::CreateNativePicaRenderPass() {
     };
     createRenderPass(1U, mNativePicaCanonicalRenderPass);
     // The legacy render pass has no albedo guide; GI requires dynamic rendering.
-    createRenderPass(static_cast<uint32_t>(Oot3d::kPicaBaseInstrumentedColorAttachmentCount), mNativePicaRenderPass);
+    createRenderPass(static_cast<uint32_t>(Sm3dl::kPicaBaseInstrumentedColorAttachmentCount), mNativePicaRenderPass);
 }
 
 void GfxRenderingAPIVulkan::ApplyNativePicaSampleCount(VkSampleCountFlagBits sampleCount) {
@@ -551,27 +551,27 @@ void GfxRenderingAPIVulkan::ApplyNativePicaSampleCount(VkSampleCountFlagBits sam
                                            mNativePicaSampleCount,
                                            mPicaDynamicRenderingScope.Available(),
                                            mDepthFormat, mPipelineCache)) {
-        SPDLOG_INFO("OOT3D Vulkan interactive grass unavailable after MSAA change: {}",
+        SPDLOG_INFO("SM3DL Vulkan interactive grass unavailable after MSAA change: {}",
                     mInteractiveGrassPass.UnavailableReason());
     }
     mWorldDebugLinePass.Initialize(mPhysicalDevice, mDevice, mNriInterop.Shaders(),
                                    mNativePicaCanonicalRenderPass, mNativePicaRenderPass,
                                    mNativePicaSampleCount, mPicaDynamicRenderingScope.Available(),
                                    mDepthFormat, mPipelineCache);
-    SPDLOG_INFO("OOT3D Vulkan native PICA MSAA changed to {} samples",
+    SPDLOG_INFO("SM3DL Vulkan native PICA MSAA changed to {} samples",
                 static_cast<uint32_t>(mNativePicaSampleCount));
 }
 
-std::optional<Oot3d::PerspectiveViewState> GfxRenderingAPIVulkan::SamplePerspective(
+std::optional<Sm3dl::PerspectiveViewState> GfxRenderingAPIVulkan::SamplePerspective(
     const NativePicaRenderTarget* target) const {
-    auto perspective = Oot3d::SceneViewRuntime::Instance().LatestPerspective();
+    auto perspective = Sm3dl::SceneViewRuntime::Instance().LatestPerspective();
     if (!perspective.has_value() || target == nullptr) return perspective;
     // The rendered depth follows the projection the draws applied, which the
     // game adjusts after building it from the camera's frustum.
     if (const auto projection = target->SampleProjection.Resolve(mFrameCounter))
-        perspective = Oot3d::ApplySampleProjection(*perspective, *projection);
+        perspective = Sm3dl::ApplySampleProjection(*perspective, *projection);
     if (const auto view = target->SampleView.Resolve(mFrameCounter))
-        return Oot3d::ResolveSamplePerspective(*perspective, *view);
+        return Sm3dl::ResolveSamplePerspective(*perspective, *view);
     return perspective;
 }
 
@@ -591,8 +591,8 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaRenderTarget(
     const bool restoredExtentAvailable =
         restoredWidth != 0U && restoredHeight != 0U;
     const auto targetExtent = restoredExtentAvailable
-        ? Oot3d::RenderExtent{restoredWidth, restoredHeight}
-        : Oot3d::ResolveNativePicaRenderExtent(
+        ? Sm3dl::RenderExtent{restoredWidth, restoredHeight}
+        : Sm3dl::ResolveNativePicaRenderExtent(
               {key.Width, key.Height},
               {mSwapchainExtent.width, mSwapchainExtent.height},
               mInternalResolutionScale);
@@ -621,7 +621,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaRenderTarget(
             "VK_FORMAT_R32_UINT storage image atomics are unavailable");
     }
 
-    Oot3d::NriPicaRenderTargetImages nriImages;
+    Sm3dl::NriPicaRenderTargetImages nriImages;
     if (mNriPicaRenderTargetOwner.Create(
             {target.Width, target.Height, mDepthFormat,
              mNativePicaSampleCount, target.Attachments},
@@ -646,7 +646,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaRenderTarget(
         target.MsaaDepthImage = nriImages.MsaaDepth;
         target.NriOwned = true;
         mDiagnostics.RecordNriPicaRenderTarget(
-            true, Oot3d::CountNriPicaRenderTargetImages(nriImages));
+            true, Sm3dl::CountNriPicaRenderTargetImages(nriImages));
     } else {
         const auto createImage = [&](
                                      VkFormat format,
@@ -935,7 +935,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaRenderTarget(
             mOverlayRenderPassActive = false;
         }
     }
-    const Oot3d::NriPicaRenderTargetImages initImages{
+    const Sm3dl::NriPicaRenderTargetImages initImages{
         target.ColorImage,
         target.NormalGuideImage,
         target.MaterialGuideImage,
@@ -1220,7 +1220,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaRenderTarget(
                          .first->second;
     const auto publishSurface = [&](VkImage image, VkFormat format,
                                     VkImageUsageFlags usage,
-                                    Oot3d::SceneSurfaceKind kind,
+                                    Sm3dl::SceneSurfaceKind kind,
                                     uint32_t physicalAddress) -> uint64_t {
         if (image == VK_NULL_HANDLE)
             return 0U;
@@ -1230,9 +1230,9 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaRenderTarget(
               nativeImage, inserted.Width, inserted.Height,
               static_cast<uint32_t>(format), 0, true });
         mResourceStates.Transition(nativeImage,
-            { kind == Oot3d::SceneSurfaceKind::Depth
-                  ? Oot3d::ResourceAccess::DepthAttachment
-                  : Oot3d::ResourceAccess::ColorAttachment,
+            { kind == Sm3dl::SceneSurfaceKind::Depth
+                  ? Sm3dl::ResourceAccess::DepthAttachment
+                  : Sm3dl::ResourceAccess::ColorAttachment,
               mGraphicsQueueFamily });
         mNriInterop.WrapTexture(image, format, VK_IMAGE_TYPE_2D, usage,
                                 inserted.Width, inserted.Height);
@@ -1244,46 +1244,46 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaRenderTarget(
             VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
             VK_IMAGE_USAGE_TRANSFER_DST_BIT |
             VK_IMAGE_USAGE_SAMPLED_BIT,
-        Oot3d::SceneSurfaceKind::Color, key.ColorPhysicalAddress);
+        Sm3dl::SceneSurfaceKind::Color, key.ColorPhysicalAddress);
     inserted.DepthSurfaceGeneration = publishSurface(
         inserted.DepthImage, mDepthFormat,
         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
             VK_IMAGE_USAGE_TRANSFER_DST_BIT |
             VK_IMAGE_USAGE_SAMPLED_BIT,
-        Oot3d::SceneSurfaceKind::Depth, key.DepthPhysicalAddress);
+        Sm3dl::SceneSurfaceKind::Depth, key.DepthPhysicalAddress);
     publishSurface(inserted.NormalGuideImage, VK_FORMAT_R8G8B8A8_UNORM,
                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                        VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                        VK_IMAGE_USAGE_SAMPLED_BIT,
-                   Oot3d::SceneSurfaceKind::NormalGuide,
+                   Sm3dl::SceneSurfaceKind::NormalGuide,
                    key.ColorPhysicalAddress);
     publishSurface(inserted.MaterialGuideImage, VK_FORMAT_R8G8B8A8_UNORM,
                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                        VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                        VK_IMAGE_USAGE_SAMPLED_BIT,
-                   Oot3d::SceneSurfaceKind::MaterialGuide,
+                   Sm3dl::SceneSurfaceKind::MaterialGuide,
                    key.ColorPhysicalAddress);
     publishSurface(inserted.RigidMotionGuideImage,
                    VK_FORMAT_R16G16B16A16_SFLOAT,
                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                        VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                        VK_IMAGE_USAGE_SAMPLED_BIT,
-                   Oot3d::SceneSurfaceKind::RigidMotionGuide,
+                   Sm3dl::SceneSurfaceKind::RigidMotionGuide,
                    key.ColorPhysicalAddress);
     publishSurface(inserted.AmbientGuideImage,
                    VK_FORMAT_R8G8B8A8_UNORM,
                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                        VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                        VK_IMAGE_USAGE_SAMPLED_BIT,
-                   Oot3d::SceneSurfaceKind::AmbientGuide,
+                   Sm3dl::SceneSurfaceKind::AmbientGuide,
                    key.ColorPhysicalAddress);
     publishSurface(inserted.FogGuideImage, VK_FORMAT_R8G8B8A8_UNORM,
                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                        VK_IMAGE_USAGE_SAMPLED_BIT,
-                   Oot3d::SceneSurfaceKind::FogGuide, key.ColorPhysicalAddress);
+                   Sm3dl::SceneSurfaceKind::FogGuide, key.ColorPhysicalAddress);
     publishSurface(inserted.OutlineGeometryGuideImage, VK_FORMAT_R32G32B32A32_UINT,
                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                   Oot3d::SceneSurfaceKind::OutlineGeometryGuide, key.ColorPhysicalAddress);
+                   Sm3dl::SceneSurfaceKind::OutlineGeometryGuide, key.ColorPhysicalAddress);
     if (key.RenderTargetNamespace == 0U) {
         mInvalidatedNativePicaRenderTargetAddresses.erase(
             key.ColorPhysicalAddress);
@@ -1307,28 +1307,28 @@ void GfxRenderingAPIVulkan::DestroyNativePicaRenderTarget(
     }
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace,
                             target.Key.ColorPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::Color });
+                            Sm3dl::SceneSurfaceKind::Color });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace,
                             target.Key.DepthPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::Depth });
+                            Sm3dl::SceneSurfaceKind::Depth });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace,
                             target.Key.ColorPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::NormalGuide });
+                            Sm3dl::SceneSurfaceKind::NormalGuide });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace,
                             target.Key.ColorPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::MaterialGuide });
+                            Sm3dl::SceneSurfaceKind::MaterialGuide });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace,
                             target.Key.ColorPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::RigidMotionGuide });
+                            Sm3dl::SceneSurfaceKind::RigidMotionGuide });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace,
                             target.Key.ColorPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::AmbientGuide });
+                            Sm3dl::SceneSurfaceKind::AmbientGuide });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace,
-                            target.Key.ColorPhysicalAddress, Oot3d::SceneSurfaceKind::FogGuide });
+                            target.Key.ColorPhysicalAddress, Sm3dl::SceneSurfaceKind::FogGuide });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace, target.Key.ColorPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::OutlineGeometryGuide });
+                            Sm3dl::SceneSurfaceKind::OutlineGeometryGuide });
     mSceneSurfaces.Retire({ target.Key.RenderTargetNamespace, target.Key.ColorPhysicalAddress,
-                            Oot3d::SceneSurfaceKind::DiffuseAlbedoGuide });
+                            Sm3dl::SceneSurfaceKind::DiffuseAlbedoGuide });
     if (target.Framebuffer != VK_NULL_HANDLE) {
         vkDestroyFramebuffer(mDevice, target.Framebuffer, nullptr);
     }
@@ -1469,7 +1469,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaDisplayImage(
     NativePicaDisplayImage image;
     image.Width = width;
     image.Height = height;
-    Oot3d::NriPicaTextureImage nriImage;
+    Sm3dl::NriPicaTextureImage nriImage;
     if (mNriPicaDisplayImageOwner.Create(
             width, height, VK_FORMAT_R8G8B8A8_UNORM, 1U, nriImage,
             true)) {
@@ -1571,10 +1571,10 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
     if (mPicaDynamicRenderingScope.Available()) {
         const bool multisampled =
             mNativePicaSampleCount != VK_SAMPLE_COUNT_1_BIT;
-        Oot3d::PicaDynamicRenderingTarget renderingTarget;
+        Sm3dl::PicaDynamicRenderingTarget renderingTarget;
         renderingTarget.Colors =
             multisampled
-                ? std::array<VkImageView, Oot3d::kPicaColorAttachmentCount>{ target.MsaaColorView,
+                ? std::array<VkImageView, Sm3dl::kPicaColorAttachmentCount>{ target.MsaaColorView,
                                                                              target.MsaaNormalGuideView,
                                                                              target.MsaaMaterialGuideView,
                                                                              target.MsaaRigidMotionGuideView,
@@ -1582,7 +1582,7 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                                                                              target.MsaaFogGuideView,
                                                                              target.MsaaOutlineGeometryGuideView,
                                                                              target.MsaaDiffuseAlbedoGuideView }
-                : std::array<VkImageView, Oot3d::kPicaColorAttachmentCount>{ target.ColorView,
+                : std::array<VkImageView, Sm3dl::kPicaColorAttachmentCount>{ target.ColorView,
                                                                              target.NormalGuideView,
                                                                              target.MaterialGuideView,
                                                                              target.RigidMotionGuideView,
@@ -1591,7 +1591,7 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                                                                              target.OutlineGeometryGuideView,
                                                                              target.DiffuseAlbedoGuideView };
         renderingTarget.Resolves =
-            multisampled ? std::array<VkImageView, Oot3d::kPicaColorAttachmentCount>{ target.ColorView,
+            multisampled ? std::array<VkImageView, Sm3dl::kPicaColorAttachmentCount>{ target.ColorView,
                                                                                       target.NormalGuideView,
                                                                                       target.MaterialGuideView,
                                                                                       target.RigidMotionGuideView,
@@ -1599,13 +1599,13 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                                                                                       target.FogGuideView,
                                                                                       target.OutlineGeometryGuideView,
                                                                                       target.DiffuseAlbedoGuideView }
-                         : std::array<VkImageView, Oot3d::kPicaColorAttachmentCount>{};
+                         : std::array<VkImageView, Sm3dl::kPicaColorAttachmentCount>{};
         renderingTarget.Depth =
             multisampled ? target.MsaaDepthView : target.DepthView;
         renderingTarget.DepthResolve =
             multisampled ? target.DepthView : VK_NULL_HANDLE;
         renderingTarget.ColorImages =
-            multisampled ? std::array<VkImage, Oot3d::kPicaColorAttachmentCount>{ target.MsaaColorImage,
+            multisampled ? std::array<VkImage, Sm3dl::kPicaColorAttachmentCount>{ target.MsaaColorImage,
                                                                                   target.MsaaNormalGuideImage,
                                                                                   target.MsaaMaterialGuideImage,
                                                                                   target.MsaaRigidMotionGuideImage,
@@ -1613,7 +1613,7 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                                                                                   target.MsaaFogGuideImage,
                                                                                   target.MsaaOutlineGeometryGuideImage,
                                                                                   target.MsaaDiffuseAlbedoGuideImage }
-                         : std::array<VkImage, Oot3d::kPicaColorAttachmentCount>{ target.ColorImage,
+                         : std::array<VkImage, Sm3dl::kPicaColorAttachmentCount>{ target.ColorImage,
                                                                                   target.NormalGuideImage,
                                                                                   target.MaterialGuideImage,
                                                                                   target.RigidMotionGuideImage,
@@ -1622,7 +1622,7 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                                                                                   target.OutlineGeometryGuideImage,
                                                                                   target.DiffuseAlbedoGuideImage };
         renderingTarget.ResolveImages =
-            multisampled ? std::array<VkImage, Oot3d::kPicaColorAttachmentCount>{ target.ColorImage,
+            multisampled ? std::array<VkImage, Sm3dl::kPicaColorAttachmentCount>{ target.ColorImage,
                                                                                   target.NormalGuideImage,
                                                                                   target.MaterialGuideImage,
                                                                                   target.RigidMotionGuideImage,
@@ -1630,7 +1630,7 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                                                                                   target.FogGuideImage,
                                                                                   target.OutlineGeometryGuideImage,
                                                                                   target.DiffuseAlbedoGuideImage }
-                         : std::array<VkImage, Oot3d::kPicaColorAttachmentCount>{};
+                         : std::array<VkImage, Sm3dl::kPicaColorAttachmentCount>{};
         renderingTarget.DepthImage =
             multisampled ? target.MsaaDepthImage : target.DepthImage;
         renderingTarget.DepthResolveImage =
@@ -1663,7 +1663,7 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                              VK_SUBPASS_CONTENTS_INLINE);
     }
     mGpuProfiler.BeginScope(
-        mCurrentFrame, Oot3d::GpuProfileScope::NativePica,
+        mCurrentFrame, Sm3dl::GpuProfileScope::NativePica,
         mCommandBuffers[mCurrentFrame]);
     if (mGpuProfiler.TimelineEnabled()) {
         mGpuProfiler.MarkNamed(mCurrentFrame,
@@ -1673,9 +1673,9 @@ void GfxRenderingAPIVulkan::BeginNativePicaRenderPass(
                                mCommandBuffers[mCurrentFrame]);
     }
     if (mFrameGraphicsSettings.Effects.Toon !=
-        Oot3d::ToonMode::Off) {
+        Sm3dl::ToonMode::Off) {
         mGpuProfiler.BeginScope(
-            mCurrentFrame, Oot3d::GpuProfileScope::ToonRaster,
+            mCurrentFrame, Sm3dl::GpuProfileScope::ToonRaster,
             mCommandBuffers[mCurrentFrame]);
     }
     mNativePicaRenderPassActive = true;
@@ -1696,10 +1696,10 @@ void GfxRenderingAPIVulkan::EndNativePicaRenderPass() {
         vkCmdEndRenderPass(mCommandBuffers[mCurrentFrame]);
     }
     mGpuProfiler.EndScope(
-        mCurrentFrame, Oot3d::GpuProfileScope::ToonRaster,
+        mCurrentFrame, Sm3dl::GpuProfileScope::ToonRaster,
         mCommandBuffers[mCurrentFrame]);
     mGpuProfiler.EndScope(
-        mCurrentFrame, Oot3d::GpuProfileScope::NativePica,
+        mCurrentFrame, Sm3dl::GpuProfileScope::NativePica,
         mCommandBuffers[mCurrentFrame]);
     mNativePicaRenderPassActive = false;
     mActiveNativePicaRenderTarget = nullptr;
@@ -1787,7 +1787,7 @@ void GfxRenderingAPIVulkan::ApplyPendingNativePicaMemoryFills(NativePicaRenderTa
         BeginNativePicaRenderPass(target);
         const VkClearColorValue decodedColor = DecodeNativePicaClearColor(*fill, target.Key.ColorFormat);
         const VkClearDepthStencilValue decodedDepth = DecodeNativePicaClearDepthStencil(*fill, target.Key.DepthFormat);
-        Oot3d::NriPicaAttachmentClearDesc nriClear;
+        Sm3dl::NriPicaAttachmentClearDesc nriClear;
         nriClear.FrameIndex = mCurrentFrame;
         nriClear.Width = target.Width;
         nriClear.Height = target.Height;
@@ -1802,7 +1802,7 @@ void GfxRenderingAPIVulkan::ApplyPendingNativePicaMemoryFills(NativePicaRenderTa
         nriClear.Attachments = mActiveNativePicaAttachments;
         const bool nriAttachmentClear = mNriPicaMemoryFillClearPass.ClearAttachments(nriClear);
         if (!nriAttachmentClear) {
-            std::array<VkClearAttachment, Oot3d::kPicaColorAttachmentCount + 1U> attachments{};
+            std::array<VkClearAttachment, Sm3dl::kPicaColorAttachmentCount + 1U> attachments{};
             uint32_t attachmentCount = 0;
             if (coversColor) {
                 auto& attachment = attachments[attachmentCount++];
@@ -1829,20 +1829,20 @@ void GfxRenderingAPIVulkan::ApplyPendingNativePicaMemoryFills(NativePicaRenderTa
                 ambientGuide.clearValue.color = { { 1.0F, 1.0F, 1.0F, 0.0F } };
                 auto& fogGuide = attachments[attachmentCount++];
                 fogGuide.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-                fogGuide.colorAttachment = static_cast<uint32_t>(Oot3d::PicaColorAttachment::FogGuide);
+                fogGuide.colorAttachment = static_cast<uint32_t>(Sm3dl::PicaColorAttachment::FogGuide);
                 fogGuide.clearValue.color = {{0, 0, 0, 1}};
             }
             if (coversColor && !mActiveNativePicaAttachments.NativeColorOnly()) {
                 auto& guide = attachments[attachmentCount++];
                 guide.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-                guide.colorAttachment = static_cast<uint32_t>(Oot3d::PicaColorAttachment::OutlineGeometryGuide);
+                guide.colorAttachment = static_cast<uint32_t>(Sm3dl::PicaColorAttachment::OutlineGeometryGuide);
                 guide.clearValue.color = {{0, 0, 0, 1}};
             }
             if (coversColor &&
-                mActiveNativePicaAttachments.Requires(Oot3d::PicaAuxiliaryOutput::DiffuseAlbedoGuide)) {
+                mActiveNativePicaAttachments.Requires(Sm3dl::PicaAuxiliaryOutput::DiffuseAlbedoGuide)) {
                 auto& guide = attachments[attachmentCount++];
                 guide.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-                guide.colorAttachment = static_cast<uint32_t>(Oot3d::PicaColorAttachment::DiffuseAlbedoGuide);
+                guide.colorAttachment = static_cast<uint32_t>(Sm3dl::PicaColorAttachment::DiffuseAlbedoGuide);
                 guide.clearValue.color = {};
             }
             if (coversDepth) {
@@ -1873,7 +1873,7 @@ void GfxRenderingAPIVulkan::PaintNativePicaPictureBars(
     }
     // Opaque black on the native colour only: the bars are presentation
     // pixels, so the guides, depth and stencil of what lies under them stay.
-    Oot3d::NriPicaColorRectsClearDesc clear;
+    Sm3dl::NriPicaColorRectsClearDesc clear;
     clear.FrameIndex = mCurrentFrame;
     clear.Color = {0.0F, 0.0F, 0.0F, 1.0F};
     clear.RectCount = bars.Count;
@@ -1934,46 +1934,46 @@ void GfxRenderingAPIVulkan::ForgetNativePicaEffectNriTextures() {
     // the pass through the owned-resource path.
 }
 
-void GfxRenderingAPIVulkan::PublishGlobalIlluminationStatus(Oot3d::GlobalIlluminationMode mode) {
+void GfxRenderingAPIVulkan::PublishGlobalIlluminationStatus(Sm3dl::GlobalIlluminationMode mode) {
     // Only the screen-space provider reports a readiness of its own (its
     // pipelines are created off the frame).
-    Oot3d::GlobalIlluminationProviderStatus status{mode, false, {}};
-    if (mode == Oot3d::GlobalIlluminationMode::ScreenSpace) {
+    Sm3dl::GlobalIlluminationProviderStatus status{mode, false, {}};
+    if (mode == Sm3dl::GlobalIlluminationMode::ScreenSpace) {
         status.Ready = mScreenSpaceGi.Ready();
         if (!status.Ready) status.Reason = mScreenSpaceGi.UnavailableReason();
     }
     if (status == mPublishedGlobalIlluminationStatus) return;
     mPublishedGlobalIlluminationStatus = status;
-    if (mode == Oot3d::GlobalIlluminationMode::ScreenSpace)
-        std::fprintf(stderr, "TRIAEVUM_SCREEN_SPACE_GI ready=%d reason=\"%s\"\n", status.Ready ? 1 : 0,
+    if (mode == Sm3dl::GlobalIlluminationMode::ScreenSpace)
+        std::fprintf(stderr, "SM3DL_SCREEN_SPACE_GI ready=%d reason=\"%s\"\n", status.Ready ? 1 : 0,
                      status.Reason.c_str());
-    Oot3d::GraphicsSettingsRuntime::Instance().PublishGlobalIlluminationStatus(std::move(status));
+    Sm3dl::GraphicsSettingsRuntime::Instance().PublishGlobalIlluminationStatus(std::move(status));
 }
 
-void GfxRenderingAPIVulkan::WithdrawFailedUpscaler(Oot3d::UpscalerProvider provider) {
-    Oot3d::GraphicsCapability capability = Oot3d::GraphicsCapability::NriNisUpscaler;
+void GfxRenderingAPIVulkan::WithdrawFailedUpscaler(Sm3dl::UpscalerProvider provider) {
+    Sm3dl::GraphicsCapability capability = Sm3dl::GraphicsCapability::NriNisUpscaler;
     const char* name = "NIS";
     bool available = false;
     std::string reason;
     switch (provider) {
-        case Oot3d::UpscalerProvider::Nis:
+        case Sm3dl::UpscalerProvider::Nis:
             available = mNriUpscalerPass.Available();
             reason = mNriUpscalerPass.UnavailableReason();
             break;
-        case Oot3d::UpscalerProvider::Fsr:
-            capability = Oot3d::GraphicsCapability::NriFsrUpscaler;
+        case Sm3dl::UpscalerProvider::Fsr:
+            capability = Sm3dl::GraphicsCapability::NriFsrUpscaler;
             name = "FSR";
             available = mNriUpscalerPass.FsrAvailable();
             reason = mNriInterop.FsrUnavailableReason();
             break;
-        case Oot3d::UpscalerProvider::Dlss:
-            capability = Oot3d::GraphicsCapability::NriDlssUpscaler;
+        case Sm3dl::UpscalerProvider::Dlss:
+            capability = Sm3dl::GraphicsCapability::NriDlssUpscaler;
             name = "DLSS";
             available = mNriUpscalerPass.DlssAvailable();
             reason = mNriInterop.DlssUnavailableReason();
             break;
-        case Oot3d::UpscalerProvider::Xess:
-            capability = Oot3d::GraphicsCapability::NriXessUpscaler;
+        case Sm3dl::UpscalerProvider::Xess:
+            capability = Sm3dl::GraphicsCapability::NriXessUpscaler;
             name = "XeSS";
             reason = "NRI XeSS is unavailable on the Vulkan backend";
             break;
@@ -1982,12 +1982,12 @@ void GfxRenderingAPIVulkan::WithdrawFailedUpscaler(Oot3d::UpscalerProvider provi
     const std::string report = std::string(name) + ": " + reason;
     if (report != mReportedUpscalerFallback) {
         mReportedUpscalerFallback = report;
-        std::fprintf(stderr, "TRIAEVUM_UPSCALER_FALLBACK provider=%s withdrawn=%d reason=\"%s\"\n", name,
+        std::fprintf(stderr, "SM3DL_UPSCALER_FALLBACK provider=%s withdrawn=%d reason=\"%s\"\n", name,
                      available ? 0 : 1, reason.c_str());
         SPDLOG_WARN("{} produced no frame; the display is shown unscaled ({})", name, reason);
     }
     if (!available)
-        Oot3d::GraphicsSettingsRuntime::Instance().SetCapability(capability, false, reason);
+        Sm3dl::GraphicsSettingsRuntime::Instance().SetCapability(capability, false, reason);
 }
 
 void GfxRenderingAPIVulkan::ReleaseEffectGraphImageClients() {

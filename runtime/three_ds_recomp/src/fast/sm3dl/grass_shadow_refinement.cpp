@@ -1,4 +1,4 @@
-#include "fast/oot3d/grass_shadow_refinement.h"
+#include "fast/sm3dl/grass_shadow_refinement.h"
 
 #include <algorithm>
 #include <bit>
@@ -6,7 +6,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr float kMinimumCellSize = 4.0F;
 constexpr float kBoundaryFade = 8.0F;
@@ -192,4 +192,4 @@ void BuildGrassShadowRefinement(std::span<const GrassShadowSurface> surfaces,
     }
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

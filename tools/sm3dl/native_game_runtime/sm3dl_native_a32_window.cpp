@@ -1,9 +1,9 @@
 // Native A32 window: the session driver (Run, Finish) and the guest-run helpers the session files share.
-#include "oot3d_native_a32_window.h"
-#include "oot3d_native_a32_window_session.h"
-#include "oot3d_native_a32_window_summary.h"
-#include "oot3d_hang_watchdog.h"
-#include "oot3d_switch_guard_alloc.h"
+#include "sm3dl_native_a32_window.h"
+#include "sm3dl_native_a32_window_session.h"
+#include "sm3dl_native_a32_window_summary.h"
+#include "sm3dl_hang_watchdog.h"
+#include "sm3dl_switch_guard_alloc.h"
 #include "fast/backends/gfx_deko3d.h"
 
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <thread>
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 #if defined(__SWITCH__)
 void WriteSwitchBootStage(const char* stage) {
@@ -65,7 +65,7 @@ void WriteA32BlockTrace(const std::filesystem::path &path,
     throw std::runtime_error("cannot open A32 block trace: " + path.string());
   }
   stream << nlohmann::json({
-                               {"format", "oot3d_a32_block_trace_v2"},
+                               {"format", "sm3dl_a32_block_trace_v2"},
                                {"records", runtime.BlockTrace.size()},
                                {"records_observed",
                                 runtime.BlockTraceRecordsObserved},
@@ -106,19 +106,19 @@ void WriteA32BlockTrace(const std::filesystem::path &path,
   }
 }
 
-Oot3dNativeGame::NativeA32ProcessRunResult
-RunUntilGuestWait(Oot3dNativeGame::NativeA32Process &process,
+Sm3dlNativeGame::NativeA32ProcessRunResult
+RunUntilGuestWait(Sm3dlNativeGame::NativeA32Process &process,
                   uint32_t wholeAotBlockBudget,
                   const std::atomic<bool> *attention,
                   const std::chrono::steady_clock::time_point *deadline) {
   // With `attention` (GX worker): the run also returns, with threads still
   // ready, once the flag is set and a system call has been handled.
   struct AttentionScope {
-    Oot3dNativeGame::NativeA32Process &Process;
+    Sm3dlNativeGame::NativeA32Process &Process;
     ~AttentionScope() { Process.SetHostAttention(nullptr); }
   } attentionScope{process};
   process.SetHostAttention(attention);
-  static const bool diagnoseWait = std::getenv("TRIAEVUM_DIAGNOSE_GUEST_WAIT") != nullptr;
+  static const bool diagnoseWait = std::getenv("SM3DL_DIAGNOSE_GUEST_WAIT") != nullptr;
   const auto waitStart = diagnoseWait ? std::chrono::steady_clock::now()
                                     : std::chrono::steady_clock::time_point{};
   // A block-limit exit unwinds the native whole-AOT call chain. The caller
@@ -132,12 +132,12 @@ RunUntilGuestWait(Oot3dNativeGame::NativeA32Process &process,
     wholeAotBlockBudget = std::min(wholeAotBlockBudget, kDeadlineSliceBlocks);
   }
 #if !defined(__SWITCH__)
-  // TRIAEVUM_TEST_SLOW_GUEST_US=N (desktop, tests): the guest runs in the
+  // SM3DL_TEST_SLOW_GUEST_US=N (desktop, tests): the guest runs in the
   // same short slices and the thread sleeps N microseconds after each, to
   // stand in for a slower processor (a step that takes longer than two
   // display periods, for the half-step presents).
   static const long slowGuestMicroseconds = [] {
-    const char *value = std::getenv("TRIAEVUM_TEST_SLOW_GUEST_US");
+    const char *value = std::getenv("SM3DL_TEST_SLOW_GUEST_US");
     return value != nullptr ? std::strtol(value, nullptr, 10) : 0L;
   }();
   if (slowGuestMicroseconds > 0) {
@@ -153,7 +153,7 @@ RunUntilGuestWait(Oot3dNativeGame::NativeA32Process &process,
 #endif
   auto result = process.Run(wholeAotBlockBudget);
   slowGuest();
-  while (result.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Yielded) {
+  while (result.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded) {
     // Low-priority workers may poll indefinitely. Once the foreground is
     // waiting, let the host deliver its timers, HID and GPU completions.
     // The worker stays Ready and resumes after those events, not next boot.
@@ -177,8 +177,8 @@ RunUntilGuestWait(Oot3dNativeGame::NativeA32Process &process,
 }
 
 void RequireRunnableGuest(
-    const Oot3dNativeGame::NativeA32ProcessRunResult &result) {
-  if (result.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Faulted) {
+    const Sm3dlNativeGame::NativeA32ProcessRunResult &result) {
+  if (result.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Faulted) {
     throw std::runtime_error("native A32 process faulted: " + result.Error);
   }
 }
@@ -205,20 +205,20 @@ void NativeA32WindowSession::Run() {
   // PC's default Grass object) for the deko3d backend; off without the file.
   if (Fast::Deko3dRendererSelected()) {
     static constexpr std::string_view kProductGraphics =
-#include "triaevum_product_graphics.inc"
+#include "sm3dl_product_graphics.inc"
         ;
     Fast::Deko3dConfigureGrass(kProductGraphics);
   }
   // Guard pages (config/guard_alloc) from here on: the boot is left out (it
   // ran out of memory with every small block guarded).
-  Oot3dNativeGame::GuardAlloc::Arm();
-  // Hang watchdog (oot3d_hang_watchdog.h): logs/hang.txt when the game or
+  Sm3dlNativeGame::GuardAlloc::Arm();
+  // Hang watchdog (sm3dl_hang_watchdog.h): logs/hang.txt when the game or
   // the render thread stops for > 3 s. The extra section reads the stream's
   // sync state with try_lock only (it runs while something may be stuck).
-  Oot3dNativeGame::HangWatch::Start(
-      [](void *user, Oot3dNativeGame::HangWatch::Text &text) {
+  Sm3dlNativeGame::HangWatch::Start(
+      [](void *user, Sm3dlNativeGame::HangWatch::Text &text) {
         auto &session = *static_cast<NativeA32WindowSession *>(user);
-        Oot3dNativeGame::NativeRenderCommandStream::SyncSnapshot sync;
+        Sm3dlNativeGame::NativeRenderCommandStream::SyncSnapshot sync;
         text.Str("stream: shutdown=")
             .Dec(session.renderStream.ShutdownRequested() ? 1U : 0U);
         if (session.renderStream.TryGetSyncSnapshot(sync)) {
@@ -249,7 +249,7 @@ void NativeA32WindowSession::Run() {
 #endif
   while (window.IsRunning() &&
          processResult.Kind !=
-             Oot3dNativeGame::NativeA32ProcessRunKind::Terminated) {
+             Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated) {
     if (!RunFrame()) break;
   }
   Finish();
@@ -258,7 +258,7 @@ void NativeA32WindowSession::Run() {
 NativeA32WindowSession::~NativeA32WindowSession() {
 #if defined(__SWITCH__)
   // A run that left by an exception never reached Finish.
-  Oot3dNativeGame::HangWatch::Stop();
+  Sm3dlNativeGame::HangWatch::Stop();
 #endif
   StopRendering();
 }
@@ -272,7 +272,7 @@ void NativeA32WindowSession::StopRendering() noexcept {
   // this point issues no rendering.
   const size_t discarded = renderStream.Shutdown();
   if (discarded != 0U) {
-    std::fprintf(stderr, "TRIAEVUM_RENDER_SHUTDOWN discarded_commands=%zu\n",
+    std::fprintf(stderr, "SM3DL_RENDER_SHUTDOWN discarded_commands=%zu\n",
                  discarded);
   }
   // The overlay no longer routes into the closed stream.
@@ -291,7 +291,7 @@ void NativeA32WindowSession::StopRendering() noexcept {
 void NativeA32WindowSession::Finish() {
 #if defined(__SWITCH__)
   // Before anything the watchdog's extra section reads goes away.
-  Oot3dNativeGame::HangWatch::Stop();
+  Sm3dlNativeGame::HangWatch::Stop();
 #endif
   auto &hostServices = *hostServicesStorage;
   auto &frameRatePolicy = *frameRatePolicyStorage;
@@ -323,15 +323,15 @@ void NativeA32WindowSession::Finish() {
 #if defined(__SWITCH__)
   WriteSwitchBootStage(
       processResult.Kind ==
-              Oot3dNativeGame::NativeA32ProcessRunKind::Terminated
+              Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated
           ? "runtime_guest_terminated"
           : "runtime_window_closed");
 #endif
 
   if (!launch.AudioPcmDumpPath.empty()) {
-    Oot3dNativeGame::WriteStereoPcm16Wave(
+    Sm3dlNativeGame::WriteStereoPcm16Wave(
         launch.AudioPcmDumpPath,
-        Oot3dNativeGame::NativeA32DspHle::NativeSampleRate, pcmDumpSamples);
+        Sm3dlNativeGame::NativeA32DspHle::NativeSampleRate, pcmDumpSamples);
   }
 
   blockTraceWriter.Write();
@@ -363,7 +363,7 @@ void NativeA32WindowSession::Finish() {
     const auto& watched = process.Memory().WatchCounters();
     std::fprintf(
         stderr,
-        "TRIAEVUM_RAW_COPY_HOST_ACCESS active=%d ranges=%zu typed_reads=%llu typed_writes=%llu "
+        "SM3DL_RAW_COPY_HOST_ACCESS active=%d ranges=%zu typed_reads=%llu typed_writes=%llu "
         "byte_reads=%llu pointer_reads=%llu pointer_writes=%llu byte_writes=%llu "
         "host_byte_writes=%llu fills=%llu suppressed_byte_writes=%llu first_read=0x%08X "
         "first_size=%u first_write=0x%08X first_write_size=%u\n",
@@ -395,9 +395,9 @@ void NativeA32WindowSession::Finish() {
   }
 }
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window
 
-void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
-  Oot3dA32Window::NativeA32WindowSession session(launch);
+void RunSm3dlNativeA32Window(const Sm3dlNativeGameLaunch &launch) {
+  Sm3dlA32Window::NativeA32WindowSession session(launch);
   session.Run();
 }

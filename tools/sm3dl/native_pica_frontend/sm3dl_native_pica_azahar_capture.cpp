@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_azahar_capture.h"
+#include "sm3dl_native_pica_azahar_capture.h"
 
 #include <array>
 #include <charconv>
@@ -7,7 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 void SetError(std::string *error, std::string message) {
@@ -122,12 +122,12 @@ bool ReadFloatUniforms(const nlohmann::json &uniforms,
 }
 
 bool ReadShaderUniforms(const nlohmann::json &event, std::string_view key,
-                        Oot3dPicaShaderState &shader, std::string *error) {
+                        Sm3dlPicaShaderState &shader, std::string *error) {
   const auto found = event.find(key);
   if (found == event.end()) {
     return true;
   }
-  std::array<std::array<float, 4>, Oot3dPicaShaderState::FloatUniformCount>
+  std::array<std::array<float, 4>, Sm3dlPicaShaderState::FloatUniformCount>
       floats{};
   if (!found->is_object() ||
       !ReadFloatUniforms(*found, floats, error)) {
@@ -206,9 +206,9 @@ bool ReadShaderIdentityMember(const nlohmann::json &identity,
 
 } // namespace
 
-bool DecodeOot3dAzaharPicaDraw(const nlohmann::json &event,
-                               Oot3dPicaDrawPacket &packet,
-                               Oot3dAzaharPicaDrawMetadata &metadata,
+bool DecodeSm3dlAzaharPicaDraw(const nlohmann::json &event,
+                               Sm3dlPicaDrawPacket &packet,
+                               Sm3dlAzaharPicaDrawMetadata &metadata,
                                std::string *error) {
   if (error != nullptr) {
     error->clear();
@@ -286,8 +286,8 @@ bool DecodeOot3dAzaharPicaDraw(const nlohmann::json &event,
       SetError(error, "Azahar lighting LUT state is not an array");
       return false;
     }
-    auto state = std::make_shared<Oot3dPicaLightingLutState>();
-    std::array<bool, Oot3dPicaLightingLutState::TableCount> assignedTables{};
+    auto state = std::make_shared<Sm3dlPicaLightingLutState>();
+    std::array<bool, Sm3dlPicaLightingLutState::TableCount> assignedTables{};
     for (const auto &table : *lightingLuts) {
       if (!table.is_object() || !table.contains("table") ||
           !table.contains("values")) {
@@ -296,15 +296,15 @@ bool DecodeOot3dAzaharPicaDraw(const nlohmann::json &event,
       }
       uint32_t tableIndex = 0;
       if (!ReadU32(table.at("table"), tableIndex) ||
-          tableIndex >= Oot3dPicaLightingLutState::TableCount ||
+          tableIndex >= Sm3dlPicaLightingLutState::TableCount ||
           assignedTables[tableIndex] || !table.at("values").is_array() ||
           table.at("values").size() !=
-              Oot3dPicaLightingLutState::EntryCount) {
+              Sm3dlPicaLightingLutState::EntryCount) {
         SetError(error, "Azahar lighting LUT table is invalid");
         return false;
       }
       for (size_t entry = 0;
-           entry < Oot3dPicaLightingLutState::EntryCount; ++entry) {
+           entry < Sm3dlPicaLightingLutState::EntryCount; ++entry) {
         if (!ReadU32(table.at("values").at(entry),
                      state->Entry(tableIndex, entry))) {
           SetError(error, "Azahar lighting LUT entry is invalid");
@@ -313,7 +313,7 @@ bool DecodeOot3dAzaharPicaDraw(const nlohmann::json &event,
       }
       assignedTables[tableIndex] = true;
     }
-    state->ContentHash = ComputeOot3dPicaLightingLutContentHash(*state);
+    state->ContentHash = ComputeSm3dlPicaLightingLutContentHash(*state);
     state->ContentHashAvailable = true;
     packet.LightingLuts = std::move(state);
   }
@@ -325,7 +325,7 @@ bool DecodeOot3dAzaharPicaDraw(const nlohmann::json &event,
   const auto identity = event.find("shader_identity");
   if (identity == event.end() || !identity->is_object() ||
       identity->value("format", std::string{}) !=
-          "oot3d.azahar.pica_shader_identity.v1") {
+          "sm3dl.azahar.pica_shader_identity.v1") {
     SetError(error, "Azahar draw lacks a supported native shader identity");
     return false;
   }
@@ -356,8 +356,8 @@ bool DecodeOot3dAzaharPicaDraw(const nlohmann::json &event,
   return true;
 }
 
-bool DecodeOot3dAzaharShaderSeedProgram(const nlohmann::json& event,
-    Oot3dPicaShaderState& shader, std::string* error) {
+bool DecodeSm3dlAzaharShaderSeedProgram(const nlohmann::json& event,
+    Sm3dlPicaShaderState& shader, std::string* error) {
   const auto program = event.find("program");
   const auto swizzles = event.find("swizzles");
   if (event.value("event", std::string{}) != "shader_seed_program" ||
@@ -367,7 +367,7 @@ bool DecodeOot3dAzaharShaderSeedProgram(const nlohmann::json& event,
     SetError(error, "invalid shader seed program/swizzle payload");
     return false;
   }
-  Oot3dPicaShaderState decoded;
+  Sm3dlPicaShaderState decoded;
   for (size_t i = 0; i < program->size(); ++i)
     if (!ReadU32(program->at(i), decoded.Program[i])) {
       SetError(error, "invalid shader seed instruction"); return false;
@@ -383,8 +383,8 @@ bool DecodeOot3dAzaharShaderSeedProgram(const nlohmann::json& event,
   return true;
 }
 
-bool DecodeOot3dAzaharShaderSeedLuts(const nlohmann::json& event,
-    Oot3dPicaDrawPacket& packet, std::string* error) {
+bool DecodeSm3dlAzaharShaderSeedLuts(const nlohmann::json& event,
+    Sm3dlPicaDrawPacket& packet, std::string* error) {
   constexpr size_t expected = 24 * 256 + 128 * 4 + 256 * 2;
   const auto words = event.find("words");
   if (event.value("event", std::string{}) != "shader_seed_luts" ||
@@ -397,13 +397,13 @@ bool DecodeOot3dAzaharShaderSeedLuts(const nlohmann::json& event,
     if (!ReadU32(words->at(i), decoded[i])) {
       SetError(error, "invalid shader seed LUT word"); return false;
     }
-  auto lighting = std::make_shared<Oot3dPicaLightingLutState>();
+  auto lighting = std::make_shared<Sm3dlPicaLightingLutState>();
   size_t offset = 0;
   const auto copy = [&](auto& target) {
     for (auto& word : target) word = decoded[offset++];
   };
   copy(lighting->PackedEntries);
-  lighting->ContentHash = ComputeOot3dPicaLightingLutContentHash(*lighting);
+  lighting->ContentHash = ComputeSm3dlPicaLightingLutContentHash(*lighting);
   lighting->ContentHashAvailable = true;
   packet.LightingLuts = std::move(lighting);
   copy(packet.ProcTexLuts.Noise);
@@ -416,7 +416,7 @@ bool DecodeOot3dAzaharShaderSeedLuts(const nlohmann::json& event,
 }
 
 std::string
-BuildOot3dAzaharPipelineKey(const Oot3dAzaharPicaDrawMetadata &metadata) {
+BuildSm3dlAzaharPipelineKey(const Sm3dlAzaharPicaDrawMetadata &metadata) {
   const nlohmann::json vertex = {
       metadata.VertexProgramHash, metadata.VertexSwizzleHash,
       metadata.VertexEntryPoint, metadata.VertexProgramWords,
@@ -432,4 +432,4 @@ BuildOot3dAzaharPipelineKey(const Oot3dAzaharPicaDrawMetadata &metadata) {
       .dump();
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

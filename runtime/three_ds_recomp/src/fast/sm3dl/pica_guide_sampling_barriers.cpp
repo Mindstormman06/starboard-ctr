@@ -1,9 +1,9 @@
-#include "fast/oot3d/pica_guide_sampling_barriers.h"
+#include "fast/sm3dl/pica_guide_sampling_barriers.h"
 
 #include <cstddef>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 VkImageMemoryBarrier MakeBarrier(
@@ -138,4 +138,4 @@ BuildPicaGuideAttachmentBarriers(
         resources, nullptr, sampledResourceMask, false);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

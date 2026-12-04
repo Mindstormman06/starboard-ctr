@@ -1,118 +1,118 @@
 #pragma once
 
 // The native A32 window session: one run of the game window, from setup through the frame loop to the
-// runtime summary. Methods: oot3d_native_a32_window.cpp (driver and guest-run helpers), _setup.cpp,
+// runtime summary. Methods: sm3dl_native_a32_window.cpp (driver and guest-run helpers), _setup.cpp,
 // _frame.cpp (frame loop and renderer side) and _savestate.cpp.
 
-#include "oot3d_native_input_latency.h"
+#include "sm3dl_native_input_latency.h"
 #include "three_ds_sdl_controller.h"
-#include "oot3d_prebackend_budget.h"
-#include "oot3d_cpu_phase_probe.h"
+#include "sm3dl_prebackend_budget.h"
+#include "sm3dl_cpu_phase_probe.h"
 #include "fast/renderer/frame_time_distribution.h"
 #include "fast/renderer/slow_frame_samples.h"
 #include "fast/renderer3ds/pica_program_preparation.h"
 #include "fast/renderer3ds/slow_step_trace.h"
-#include "oot3d_native_preparation_screen.h"
-#include "oot3d_input_bench.h"
-#include "oot3d_game_language_panel.h"
-#include "oot3d_graphics_settings_schedule.h"
-#include "oot3d_scene_environment.h"
-#include "oot3d_savestate_library.h"
-#include "oot3d_savestate_panel.h"
-#include "oot3d_savestate_settings.h"
-#ifdef OOT3D_WHOLE_AOT_PRODUCT_MODE
-#include "oot3d_native_crash_diagnostics.h"
+#include "sm3dl_native_preparation_screen.h"
+#include "sm3dl_input_bench.h"
+#include "sm3dl_game_language_panel.h"
+#include "sm3dl_graphics_settings_schedule.h"
+#include "sm3dl_scene_environment.h"
+#include "sm3dl_savestate_library.h"
+#include "sm3dl_savestate_panel.h"
+#include "sm3dl_savestate_settings.h"
+#ifdef SM3DL_WHOLE_AOT_PRODUCT_MODE
+#include "sm3dl_native_crash_diagnostics.h"
 #endif
 
-#include "oot3d_a32_provenance.h"
-#include "oot3d_demo_host_context.h"
-#include "oot3d_demo_host_io.h"
-#include "oot3d_demo_host_screenshot.h"
-#include "oot3d_demo_host_window_timing.h"
-#include "oot3d_legacy_ui_adapters.h"
-#include "oot3d_n64_ui_renderer.h"
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_guest_state_dump.h"
+#include "sm3dl_a32_provenance.h"
+#include "sm3dl_demo_host_context.h"
+#include "sm3dl_demo_host_io.h"
+#include "sm3dl_demo_host_screenshot.h"
+#include "sm3dl_demo_host_window_timing.h"
+#include "sm3dl_legacy_ui_adapters.h"
+#include "sm3dl_n64_ui_renderer.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_guest_state_dump.h"
 #include "ctr_right_eye_skip.h"
 #include "ctr_title_profile.h"
-#include "oot3d_native_a32_dsp_hle.h"
-#include "oot3d_host_audio_resampler.h"
-#include "oot3d_host_audio_stream.h"
-#include "oot3d_native_a32_dsp_memory_adapter.h"
-#include "oot3d_native_a32_process_image.h"
-#include "oot3d_native_a32_registry.h"
-#include "oot3d_native_a32_savestate.h"
-#include "oot3d_native_a32_scene_view.h"
-#include "oot3d_native_actor_interactions.h"
-#include "fast/oot3d/grass_interaction_bridge.h"
-#include "oot3d_native_a32_timing_probe.h"
-#include "oot3d_native_compiled_functions.h"
-#include "oot3d_native_guest_profile.h"
-#include "oot3d_native_controls_settings_panel.h"
-#include "oot3d_native_frame_rate.h"
-#include "oot3d_native_cadence_governor.h"
-#include "oot3d_native_dynamic_resolution.h"
-#include "oot3d_native_interpolation_pacing.h"
-#include "oot3d_native_reduced_replay.h"
-#include "oot3d_native_launch_frame_rate.h"
-#include "oot3d_native_game_bootstrap.h"
-#include "oot3d_native_mass_aot.h"
-#include "oot3d_native_pcm_diagnostics.h"
-#include "oot3d_native_presentation_pacer.h"
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_pica_composition.h"
-#include "oot3d_native_pica_presentation_scheduler.h"
-#include "oot3d_native_render_command_stream.h"
-#include "oot3d_native_pica_semantic_trace.h"
-#include "oot3d_native_pica_submission.h"
+#include "sm3dl_native_a32_dsp_hle.h"
+#include "sm3dl_host_audio_resampler.h"
+#include "sm3dl_host_audio_stream.h"
+#include "sm3dl_native_a32_dsp_memory_adapter.h"
+#include "sm3dl_native_a32_process_image.h"
+#include "sm3dl_native_a32_registry.h"
+#include "sm3dl_native_a32_savestate.h"
+#include "sm3dl_native_a32_scene_view.h"
+#include "sm3dl_native_actor_interactions.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
+#include "sm3dl_native_a32_timing_probe.h"
+#include "sm3dl_native_compiled_functions.h"
+#include "sm3dl_native_guest_profile.h"
+#include "sm3dl_native_controls_settings_panel.h"
+#include "sm3dl_native_frame_rate.h"
+#include "sm3dl_native_cadence_governor.h"
+#include "sm3dl_native_dynamic_resolution.h"
+#include "sm3dl_native_interpolation_pacing.h"
+#include "sm3dl_native_reduced_replay.h"
+#include "sm3dl_native_launch_frame_rate.h"
+#include "sm3dl_native_game_bootstrap.h"
+#include "sm3dl_native_mass_aot.h"
+#include "sm3dl_native_pcm_diagnostics.h"
+#include "sm3dl_native_presentation_pacer.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_pica_composition.h"
+#include "sm3dl_native_pica_presentation_scheduler.h"
+#include "sm3dl_native_render_command_stream.h"
+#include "sm3dl_native_pica_semantic_trace.h"
+#include "sm3dl_native_pica_submission.h"
 #include "ctr_single_screen.h"
-#include "oot3d_native_pica_visual_frame.h"
-#include "oot3d_native_pica_visual_savestate.h"
-#include "oot3d_native_pica_vulkan_bridge.h"
-#include "oot3d_native_pica_vulkan_plan.h"
-#include "oot3d_native_pica_deferred_plan.h"
-#include "oot3d_native_half_step.h"
-#include "oot3d_native_load_boost.h"
-#include "oot3d_native_load_cpu_boost.h"
-#include "oot3d_native_pica_gx_worker.h"
-#include "oot3d_native_offload.h"
-#include "oot3d_hitch_recorder.h"
-#include "oot3d_frame_spike_log.h"
-#include "oot3d_vsync_clock.h"
-#include "oot3d_native_player_temporal_bridge.h"
-#include "oot3d_native_scenario_bootstrap.h"
-#include "oot3d_native_temporal_event_ledger.h"
-#include "oot3d_native_true_aot_blocks.h"
-#include "oot3d_native_ui_lifecycle_bridge.h"
-#include "oot3d_native_ui_texture_provider.h"
-#include "oot3d_top_screen_ocarina_text_runtime.h"
-#include "oot3d_native_whole_aot_runtime.h"
-#ifdef OOT3D_NATIVE_DIRECT_AOT_PLUGIN
-#include "oot3d_native_direct_aot.h"
+#include "sm3dl_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_visual_savestate.h"
+#include "sm3dl_native_pica_vulkan_bridge.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
+#include "sm3dl_native_pica_deferred_plan.h"
+#include "sm3dl_native_half_step.h"
+#include "sm3dl_native_load_boost.h"
+#include "sm3dl_native_load_cpu_boost.h"
+#include "sm3dl_native_pica_gx_worker.h"
+#include "sm3dl_native_offload.h"
+#include "sm3dl_hitch_recorder.h"
+#include "sm3dl_frame_spike_log.h"
+#include "sm3dl_vsync_clock.h"
+#include "sm3dl_native_player_temporal_bridge.h"
+#include "sm3dl_native_scenario_bootstrap.h"
+#include "sm3dl_native_temporal_event_ledger.h"
+#include "sm3dl_native_true_aot_blocks.h"
+#include "sm3dl_native_ui_lifecycle_bridge.h"
+#include "sm3dl_native_ui_texture_provider.h"
+#include "sm3dl_top_screen_ocarina_text_runtime.h"
+#include "sm3dl_native_whole_aot_runtime.h"
+#ifdef SM3DL_NATIVE_DIRECT_AOT_PLUGIN
+#include "sm3dl_native_direct_aot.h"
 #endif
-#include "oot3d_top_screen_camera_guest.h"
-#include "oot3d_top_screen_controls.h"
-#include "oot3d_top_screen_frontend_composition.h"
-#include "oot3d_top_screen_gameplay_actions.h"
-#include "oot3d_top_screen_gameplay_action_consumer.h"
-#include "oot3d_top_screen_item_guest.h"
-#include "oot3d_top_screen_item_dispatch.h"
-#include "oot3d_top_screen_input_cadence.h"
-#include "oot3d_top_screen_items_hint.h"
-#include "oot3d_top_screen_settings_panel.h"
-#include "oot3d_top_screen_texture_overrides.h"
-#include "oot3d_native_hd_font_runtime.h"
-#include "oot3d_top_screen_texture_runtime.h"
-#include "oot3d_typed_gameplay_bridge.h"
+#include "sm3dl_top_screen_camera_guest.h"
+#include "sm3dl_top_screen_controls.h"
+#include "sm3dl_top_screen_frontend_composition.h"
+#include "sm3dl_top_screen_gameplay_actions.h"
+#include "sm3dl_top_screen_gameplay_action_consumer.h"
+#include "sm3dl_top_screen_item_guest.h"
+#include "sm3dl_top_screen_item_dispatch.h"
+#include "sm3dl_top_screen_input_cadence.h"
+#include "sm3dl_top_screen_items_hint.h"
+#include "sm3dl_top_screen_settings_panel.h"
+#include "sm3dl_top_screen_texture_overrides.h"
+#include "sm3dl_native_hd_font_runtime.h"
+#include "sm3dl_top_screen_texture_runtime.h"
+#include "sm3dl_typed_gameplay_bridge.h"
 
 #include "fast/Fast3dGui.h"
 #include "fast/Fast3dWindow.h"
-#include "fast/oot3d/graphics_settings_persistence.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/graphics_settings_window.h"
-#include "fast/oot3d/perspective_fov_policy.h"
-#include "fast/oot3d/presentation_pacing_policy.h"
-#include "fast/oot3d/title_render_backend.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_window.h"
+#include "fast/sm3dl/perspective_fov_policy.h"
+#include "fast/sm3dl/presentation_pacing_policy.h"
+#include "fast/sm3dl/title_render_backend.h"
 #include "ship/Context.h"
 #include "ship/audio/Audio.h"
 #include "ship/audio/AudioPlayer.h"
@@ -157,16 +157,16 @@
 #include <unistd.h>
 #endif
 
-#include "oot3d_native_a32_window_shared.h"
-#include "oot3d_native_a32_window_stats.h"
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
-#include "oot3d_dev_tools_panel.h"
-#include "oot3d_dev_warp.h"
-#include "oot3d_dev_emitter_inventory.h"
-#include "oot3d_dev_lab.h"
+#include "sm3dl_native_a32_window_shared.h"
+#include "sm3dl_native_a32_window_stats.h"
+#if defined(SM3DL_DEVELOPER_TOOLS)
+#include "sm3dl_dev_tools_panel.h"
+#include "sm3dl_dev_warp.h"
+#include "sm3dl_dev_emitter_inventory.h"
+#include "sm3dl_dev_lab.h"
 #endif
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 #if defined(__SWITCH__)
 inline size_t gSwitchBlockHookCount = 0U;
@@ -196,14 +196,14 @@ inline double SecondsSince(std::chrono::steady_clock::time_point start) {
       .count();
 }
 
-Oot3dNativeGame::NativeA32ProcessRunResult
-RunUntilGuestWait(Oot3dNativeGame::NativeA32Process &process,
+Sm3dlNativeGame::NativeA32ProcessRunResult
+RunUntilGuestWait(Sm3dlNativeGame::NativeA32Process &process,
                   uint32_t wholeAotBlockBudget,
                   const std::atomic<bool> *attention = nullptr,
                   const std::chrono::steady_clock::time_point *deadline = nullptr);
 
 void RequireRunnableGuest(
-    const Oot3dNativeGame::NativeA32ProcessRunResult &result);
+    const Sm3dlNativeGame::NativeA32ProcessRunResult &result);
 
 void WriteA32BlockTrace(const std::filesystem::path &path,
                         const NativeWidescreenProjectionState &runtime);
@@ -222,7 +222,7 @@ class ScopedA32BlockTraceWriter final {
     try {
       Write();
     } catch (const std::exception &exception) {
-      std::cerr << "oot3d_native_game: failed to preserve A32 fault trace: "
+      std::cerr << "sm3dl_native_game: failed to preserve A32 fault trace: "
                 << exception.what() << '\n';
     }
   }
@@ -241,14 +241,14 @@ class ScopedA32BlockTraceWriter final {
   bool Written = false;
 };
 
-// One run of the native A32 window. The members are the former locals of RunOot3dNativeA32Window, in
+// One run of the native A32 window. The members are the former locals of RunSm3dlNativeA32Window, in
 // declaration order and with their names: Setup() is the code before the frame loop, RunFrame() its body
 // and Finish() the code after it; the setup's lambdas are member functions. A member constructed with
 // arguments lives in `<name>Storage` and is emplaced where the local was declared; a reference lives in
 // `<name>Pointer`. Methods bind `<name>` to either on entry, so the bodies read as before.
 class NativeA32WindowSession {
 public:
-  explicit NativeA32WindowSession(const Oot3dNativeGameLaunch &launch) : launch(launch) {}
+  explicit NativeA32WindowSession(const Sm3dlNativeGameLaunch &launch) : launch(launch) {}
   // Stops the renderer before any member dies (also when Run throws).
   ~NativeA32WindowSession();
   NativeA32WindowSession(const NativeA32WindowSession &) = delete;
@@ -258,7 +258,7 @@ public:
 
 private:
   struct CopyWriteObserverLifetime {
-    Oot3dNativeGame::NativeA32Memory& Memory;
+    Sm3dlNativeGame::NativeA32Memory& Memory;
     ~CopyWriteObserverLifetime() { Memory.SetWriteObserver({}); }
   };
 
@@ -268,10 +268,10 @@ private:
   };
 
   struct RenderStreamStop {
-    Oot3dNativeGame::NativeRenderCommandStream& Stream;
+    Sm3dlNativeGame::NativeRenderCommandStream& Stream;
     ~RenderStreamStop() {
       try {
-        Stream.SetMode(Oot3dNativeGame::NativeRenderCommandStream::Mode::Inline);
+        Stream.SetMode(Sm3dlNativeGame::NativeRenderCommandStream::Mode::Inline);
       } catch (...) {
       }
     }
@@ -287,17 +287,17 @@ private:
   void Setup();
   // One iteration of the frame loop; false when the frame closed the window.
   bool RunFrame();
-  // The phases of one guest refresh inside RunFrame() (oot3d_native_a32_window_frame.cpp).
+  // The phases of one guest refresh inside RunFrame() (sm3dl_native_a32_window_frame.cpp).
   bool SampleGuestRefreshInput(
       const uint32_t &guestRefreshIndex,
       bool &nativeFrontendTouchEnabled,
       uint32_t &topScreenNativeGameMode,
       bool &topScreenStartRoutingEligible,
-      Oot3dNativeGame::NativeA32InputFrame &physicalInputFrame,
-      Oot3dNativeGame::NativeA32InputFrame &inputFrame);
+      Sm3dlNativeGame::NativeA32InputFrame &physicalInputFrame,
+      Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
   bool UpdateGuestServicesForRefresh(
       bool &topScreenStartRoutingEligible,
-      Oot3dNativeGame::NativeA32InputFrame &inputFrame);
+      Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
   void DeliverDspAudioFrames(uint32_t dspAudioFrames);
   void RunGuestRefresh();
   void PresentVisualFrame(const double &presentationElapsedSeconds, const float &visualInterpolationAlpha);
@@ -319,17 +319,17 @@ private:
   // The OpenGL widescreen moves the relocated lower menu's bottom corners to
   // the window's corners (TopScreen frontend menus); touch follows.
   bool WidescreenMenuCornersActive();
-  void RestoreSavestateTiming(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime);
-  void RestoreSavestateTopScreenTemporalState(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime);
-  void RestoreSavestatePicaTextureCache(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime);
-  void RestoreSavestatePicaColorTargets(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime);
-  void RestoreSavestatePicaPresentationState(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime);
-  void RestoreSavestatePicaVisualReplayState(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime);
-  Fast::Renderer3ds::PicaFrameCompositionPolicy ResolveFrameCompositionPolicy(const Fast::Oot3d::PresentationPacingPolicy& pacing);
+  void RestoreSavestateTiming(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
+  void RestoreSavestateTopScreenTemporalState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
+  void RestoreSavestatePicaTextureCache(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
+  void RestoreSavestatePicaColorTargets(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
+  void RestoreSavestatePicaPresentationState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
+  void RestoreSavestatePicaVisualReplayState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
+  Fast::Renderer3ds::PicaFrameCompositionPolicy ResolveFrameCompositionPolicy(const Fast::Sm3dl::PresentationPacingPolicy& pacing);
   void PublishNativeSceneView();
   void RequireStoppedGuest();
   std::vector<Fast::Renderer3ds::PicaTextureCopyReference> CollectGuestCopyReferences();
-  void PinGpuCopyResources(const Oot3dNativeGame::Oot3dPicaVisualFrameViewSample& sample);
+  void PinGpuCopyResources(const Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample& sample);
   bool FlushNativeDependencies();
   // Render thread: configures the paced interpolation once the backend and
   // the pacer rate are known (and again if the rate changes).
@@ -338,7 +338,7 @@ private:
   // timestamps, render-thread time) and feeds the governor and perf.txt.
   void FinishRenderFrameCost();
   // Render thread, right after the swap: the presentation cadence
-  // (oot3d_native_cadence_governor.h) of the frame just presented.
+  // (sm3dl_native_cadence_governor.h) of the frame just presented.
   void ObservePresentCadence(uint8_t renderFrameKind);
   // config/frame_spikes (or gpu_timing): one sample per presented frame
   // (render thread, after the swap); a frame that lost its vsync goes to
@@ -348,7 +348,7 @@ private:
                          double pacerWaitMs, uint64_t guestFrame, bool skipped);
   // Game thread, perf window: formats the ring's records in one batch.
   void DrainFrameSpikes();
-  void ExecuteVisualSample(const Oot3dNativeGame::Oot3dPicaVisualFrameViewSample &sample, Oot3dNativeGame::Oot3dPicaPresentationExecutionKind kind, bool present, const Fast::Oot3d::NativeFrameTemporalSample& temporalSample, uint64_t renderTargetNamespace = kVisualInterpolationRenderTargetNamespace);
+  void ExecuteVisualSample(const Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample &sample, Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind kind, bool present, const Fast::Sm3dl::NativeFrameTemporalSample& temporalSample, uint64_t renderTargetNamespace = kVisualInterpolationRenderTargetNamespace);
   // Deferred: a host continuation is pending, retry at a later frame boundary. Failed: reported once; the request is
   // dropped because every retry repeats the full GPU drain and readback.
   enum class SaveStateOutcome : uint8_t { Saved, Deferred, Failed };
@@ -360,30 +360,30 @@ private:
   // applySettings applies the settings a state carries before the renderer restore, so the restored
   // content is rebuilt at their scale. lastSavestateMessage describes the outcome.
   bool LoadState(const std::filesystem::path &path, bool applySettings = false);
-  void ApplyLoadedSavestateSettings(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime,
+  void ApplyLoadedSavestateSettings(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime,
                                     bool applySettings);
   // F5/F8 and the F1 Save states tab: one request per frame boundary.
   void ServiceSavestateRequests();
-  Oot3dNativeGame::SavestateSettingsOwners SavestateSettingsOwners() const;
+  Sm3dlNativeGame::SavestateSettingsOwners SavestateSettingsOwners() const;
 
   // The former locals, in declaration order: construction (in Setup()), lifetime and destruction order are
   // those of the function.
-  const Oot3dNativeGameLaunch &launch;
-  std::shared_ptr<Oot3dNativeGame::TopScreenUiConfigRuntime> topScreenConfigRuntime{};
-  std::shared_ptr<Oot3dNativeGame::NativeControlConfigRuntime> controlConfigRuntime{};
-  Oot3dNativeGame::TopScreenUiConfig activeTopScreenConfig{};
+  const Sm3dlNativeGameLaunch &launch;
+  std::shared_ptr<Sm3dlNativeGame::TopScreenUiConfigRuntime> topScreenConfigRuntime{};
+  std::shared_ptr<Sm3dlNativeGame::NativeControlConfigRuntime> controlConfigRuntime{};
+  Sm3dlNativeGame::TopScreenUiConfig activeTopScreenConfig{};
   std::string error;
-  std::optional<Oot3dNativeGame::NativeA32ProcessImageManifest> manifest{};
-  std::optional<Oot3dNativeGame::NativeScenarioCatalog> scenarioCatalog;
-  std::optional<Oot3dNativeGame::NativeScenarioBootstrap> scenarioBootstrap;
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+  std::optional<Sm3dlNativeGame::NativeA32ProcessImageManifest> manifest{};
+  std::optional<Sm3dlNativeGame::NativeScenarioCatalog> scenarioCatalog;
+  std::optional<Sm3dlNativeGame::NativeScenarioBootstrap> scenarioBootstrap;
+#if defined(SM3DL_DEVELOPER_TOOLS)
   // F1 > Dev Tools warping (developer builds only).
-  std::shared_ptr<Oot3dNativeGame::DevWarpRuntime> devWarp;
-  std::unique_ptr<Oot3dNativeGame::DevWarpGuest> devWarpGuest;
-  // TRIAEVUM_DEV_FREECAM_TOUR="f,r,u,yaw,pitch;...": free camera poses
+  std::shared_ptr<Sm3dlNativeGame::DevWarpRuntime> devWarp;
+  std::unique_ptr<Sm3dlNativeGame::DevWarpGuest> devWarpGuest;
+  // SM3DL_DEV_FREECAM_TOUR="f,r,u,yaw,pitch;...": free camera poses
   // relative to Link (forward/right/up units, yaw offset and pitch in
   // degrees), from 3 s after the scripted warp arrives (or gameplay starts),
-  // each held 1.5 s then captured to TRIAEVUM_DEV_FREECAM_TOUR_OUT/tour-NN.bmp.
+  // each held 1.5 s then captured to SM3DL_DEV_FREECAM_TOUR_OUT/tour-NN.bmp.
   // A pose written "@x,y,z,yaw,pitch" is absolute (world units, yaw 0
   // facing +Z): Forward/Right/Up then hold x/y/z.
   struct DevFreeCameraTourPose {
@@ -399,10 +399,10 @@ private:
   std::array<float, 3> devTourAnchor{};
   float devTourAnchorYaw = 0.0F;
   void UpdateDevFreeCameraTour(uint64_t guestFrame);
-  // TRIAEVUM_DEV_LAB=<dir>: commands from an agent (oot3d_dev_lab.h), one
+  // SM3DL_DEV_LAB=<dir>: commands from an agent (sm3dl_dev_lab.h), one
   // at a time: warp, camera, camera_off, wait, capture, graphics, gizmos,
   // status, quit.
-  std::unique_ptr<Oot3dNativeGame::DevLabChannel> devLab;
+  std::unique_ptr<Sm3dlNativeGame::DevLabChannel> devLab;
   std::optional<nlohmann::json> devLabCommand;
   uint32_t devLabFrames = 0;
   uint64_t devLabAppliedAt = 0;
@@ -411,61 +411,61 @@ private:
   int16_t devLabStickY = 0;
   uint32_t devLabButtons = 0U;
   void UpdateDevLab(uint64_t guestFrame);
-  // TRIAEVUM_DEV_EMITTERS=<file.jsonl>: the native lights per scene/room.
-  std::unique_ptr<Oot3dNativeGame::NativeEmitterInventoryLog> devEmitterLog;
+  // SM3DL_DEV_EMITTERS=<file.jsonl>: the native lights per scene/room.
+  std::unique_ptr<Sm3dlNativeGame::NativeEmitterInventoryLog> devEmitterLog;
   uint64_t devEmitterFrames = 0;
   // F6 (free camera) rising edge and the free camera's refresh clock.
   bool devFreeCameraToggleHeld = false;
   std::chrono::steady_clock::time_point devFreeCameraLastRefresh{};
   // Moves the free camera from the pad, keyboard and mouse and withholds that
   // input from the game while it is active.
-  void UpdateDevFreeCamera(Oot3dNativeGame::NativeA32InputFrame &inputFrame);
+  void UpdateDevFreeCamera(Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
   // config/bench_record, config/bench_replay: a walk recorded or replayed
-  // from the boot warp's arrival (oot3d_input_bench.h); the result goes to
+  // from the boot warp's arrival (sm3dl_input_bench.h); the result goes to
   // logs/bench_status.txt, the recording to bench/input.json.
-  Oot3dNativeGame::InputBench inputBench;
+  Sm3dlNativeGame::InputBench inputBench;
   std::chrono::steady_clock::time_point inputBenchStarted{};
-  void UpdateInputBench(Oot3dNativeGame::NativeA32InputFrame &inputFrame);
+  void UpdateInputBench(Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
 #endif
   // The game's right-eye draw list (ctr_right_eye_skip.h), once per game refresh.
-  Oot3dNativeGame::CtrRightEyeSkip rightEyeSkip;
-  void UpdateRightEyeSkip(Oot3dNativeGame::NativeA32Memory &memory, uint64_t frame);
-  Oot3dNativeGame::TopScreenTextureOverridePack topScreenTextureOverridePack;
-  Oot3dNativeGame::NativeHdFontRuntime hdFonts;
+  Sm3dlNativeGame::CtrRightEyeSkip rightEyeSkip;
+  void UpdateRightEyeSkip(Sm3dlNativeGame::NativeA32Memory &memory, uint64_t frame);
+  Sm3dlNativeGame::TopScreenTextureOverridePack topScreenTextureOverridePack;
+  Sm3dlNativeGame::NativeHdFontRuntime hdFonts;
   bool hdFontsLoaded = false;
-  const Oot3dNativeGame::TopScreenTextureOverridePack *topScreenTextureOverridePackPointer = nullptr;
-  Oot3dNativeGame::Oot3dNativePicaFrontend picaFrontend;
-  Oot3dNativeGame::Oot3dNativePicaCompositionTracker picaCompositionTracker;
-  Oot3dNativeGame::Oot3dPicaCompositionDomain picaCompositionDomain{};
-  Oot3dNativeGame::NativeA32CtrHostConfig hostConfig;
-  std::shared_ptr<Oot3dNativeGame::GameLanguageSettings> languageSettings{};
+  const Sm3dlNativeGame::TopScreenTextureOverridePack *topScreenTextureOverridePackPointer = nullptr;
+  Sm3dlNativeGame::Sm3dlNativePicaFrontend picaFrontend;
+  Sm3dlNativeGame::Sm3dlNativePicaCompositionTracker picaCompositionTracker;
+  Sm3dlNativeGame::Sm3dlPicaCompositionDomain picaCompositionDomain{};
+  Sm3dlNativeGame::NativeA32CtrHostConfig hostConfig;
+  std::shared_ptr<Sm3dlNativeGame::GameLanguageSettings> languageSettings{};
   std::filesystem::path saveDataDirectory{};
   std::filesystem::path quickStatePath{};
-  std::shared_ptr<Oot3dNativeGame::SavestateLibrary> savestateLibrary{};
+  std::shared_ptr<Sm3dlNativeGame::SavestateLibrary> savestateLibrary{};
   std::string lastSavestateMessage;
-  Oot3dNativeGame::NativeA32SavestateCompatibility savestateCompatibility{};
-  std::optional<Oot3dNativeGame::NativeA32CtrHostServices> hostServicesStorage;
-  Oot3dNativeGame::NativeFrameRateContract frameRateContract{};
-  std::optional<Oot3dNativeGame::NativeFrameRatePolicy> frameRatePolicyStorage;
-  // Escolhida pelo program id do manifesto (ctr_title_profile.h): OoT3D =
+  Sm3dlNativeGame::NativeA32SavestateCompatibility savestateCompatibility{};
+  std::optional<Sm3dlNativeGame::NativeA32CtrHostServices> hostServicesStorage;
+  Sm3dlNativeGame::NativeFrameRateContract frameRateContract{};
+  std::optional<Sm3dlNativeGame::NativeFrameRatePolicy> frameRatePolicyStorage;
+  // Escolhida pelo program id do manifesto (ctr_title_profile.h): SM3DL =
   // PCs do code.bin; outro título = commit de framebuffer no GSP.
-  std::unique_ptr<Oot3dNativeGame::FrameBoundaryProvider> frameBoundaryProvider;
+  std::unique_ptr<Sm3dlNativeGame::FrameBoundaryProvider> frameBoundaryProvider;
   // Perfil de título (ctr_title_profile.h), escolhido pelo program id do
-  // manifesto. OoT3D: tudo como sempre. Outro título (genérico): sem ganchos
-  // por PC do OoT3D, sem núcleos manuais, typed gameplay, mass/true AOT nem
+  // manifesto. SM3DL: tudo como sempre. Outro título (genérico): sem ganchos
+  // por PC do SM3DL, sem núcleos manuais, typed gameplay, mass/true AOT nem
   // substituições; só o whole-AOT do próprio título.
-  Oot3dNativeGame::CtrTitleProfile titleProfile{};
+  Sm3dlNativeGame::CtrTitleProfile titleProfile{};
   bool genericTitle = false;
   // Genérico sem nenhum gancho: nenhum callback de entrada de bloco.
   bool genericTitleWithoutHooks = false;
-  Oot3dNativeGame::NativeA32SceneViewProbe sceneViewProbe;
-  Oot3dNativeGame::NativeA32PlayerTimingProbe playerTimingProbe;
-  Oot3dNativeGame::NativeTemporalEventLedger temporalEventLedger;
-  Oot3dNativeGame::NativeA32PlayerTemporalBridge playerTemporalBridge;
+  Sm3dlNativeGame::NativeA32SceneViewProbe sceneViewProbe;
+  Sm3dlNativeGame::NativeA32PlayerTimingProbe playerTimingProbe;
+  Sm3dlNativeGame::NativeTemporalEventLedger temporalEventLedger;
+  Sm3dlNativeGame::NativeA32PlayerTemporalBridge playerTemporalBridge;
   NativeWidescreenProjectionState widescreenProjection;
   std::optional<ScopedA32BlockTraceWriter> blockTraceWriterStorage;
   // Perfil por função do código guest (config/guest_profile); inativo por padrão.
-  Oot3dNativeGame::GuestBlockProfiler guestProfiler;
+  Sm3dlNativeGame::GuestBlockProfiler guestProfiler;
   bool guestProfilerInstalled = true;
   std::vector<uint32_t> blockEntryHooks{};
   std::span<const uint32_t> picaCompositionHooks{};
@@ -482,38 +482,38 @@ private:
   std::vector<uint32_t> nativeCandidateEntries;
   std::vector<uint32_t> topScreenSourcePortBlocks;
   std::vector<uint32_t> wholeAotObservableExitBlocks;
-  std::optional<Oot3dNativeGame::NativeA32Process> processStorage;
-  std::optional<Oot3dNativeGame::Oot3dNativeUiLifecycleBridge> uiLifecycleBridgeStorage;
+  std::optional<Sm3dlNativeGame::NativeA32Process> processStorage;
+  std::optional<Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge> uiLifecycleBridgeStorage;
   std::span<const uint32_t> nativeBlockEntryPcs{};
   NativeCandidateDispatchState nativeCandidateDispatch{};
   std::uint64_t appliedTopScreenConfigRevision{};
-  std::vector<Oot3dNativeGame::Oot3dPicaPhysicalMemoryRegion> picaMemoryRegions{};
-  std::optional<Oot3dNativeGame::Oot3dPicaPhysicalMemoryView> picaMemoryViewStorage;
-  std::optional<Oot3dNativeGame::CtrSingleScreenComposer> singleScreenComposerStorage;
+  std::vector<Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryRegion> picaMemoryRegions{};
+  std::optional<Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView> picaMemoryViewStorage;
+  std::optional<Sm3dlNativeGame::CtrSingleScreenComposer> singleScreenComposerStorage;
   // Empty unless single-screen presentation is on.
-  Oot3dNativeGame::NativeA32SingleScreenTouchMapper singleScreenTouchMapper;
-  Oot3dNativeGame::CtrTouchShortcutState reserveItemShortcutState;
-  Oot3dNativeGame::CtrMapWorldShortcutState mapWorldShortcutState;
-  Oot3dNativeGame::RightStickDpadState rightStickDpadState;
-  Oot3dNativeGame::CrouchJumpBufferState crouchJumpBufferState;
-  std::optional<Oot3dNativeGame::TopScreenTextureOverrideRuntime> topScreenTextureOverrideRuntime;
-  std::optional<Oot3dNativeGame::Oot3dNativePicaSubmissionQueue> submissionQueueStorage;
-  // GX requests off the game thread (config/gx_worker, TRIAEVUM_GX_WORKER;
-  // oot3d_native_pica_gx_worker.h). Declared after what it uses, so that it
+  Sm3dlNativeGame::NativeA32SingleScreenTouchMapper singleScreenTouchMapper;
+  Sm3dlNativeGame::CtrTouchShortcutState reserveItemShortcutState;
+  Sm3dlNativeGame::CtrMapWorldShortcutState mapWorldShortcutState;
+  Sm3dlNativeGame::RightStickDpadState rightStickDpadState;
+  Sm3dlNativeGame::CrouchJumpBufferState crouchJumpBufferState;
+  std::optional<Sm3dlNativeGame::TopScreenTextureOverrideRuntime> topScreenTextureOverrideRuntime;
+  std::optional<Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue> submissionQueueStorage;
+  // GX requests off the game thread (config/gx_worker, SM3DL_GX_WORKER;
+  // sm3dl_native_pica_gx_worker.h). Declared after what it uses, so that it
   // stops first.
-  std::optional<Oot3dNativeGame::NativePicaGxWorker> gxWorkerStorage;
+  std::optional<Sm3dlNativeGame::NativePicaGxWorker> gxWorkerStorage;
   // The spare time of a refresh for the guest's loader threads
-  // (oot3d_native_load_boost.h).
-  Oot3dNativeGame::NativeLoadBoost loadBoost;
+  // (sm3dl_native_load_boost.h).
+  Sm3dlNativeGame::NativeLoadBoost loadBoost;
   // config/cpu_boost_load: the system's fast-load mode while the game loads
-  // (oot3d_native_load_cpu_boost.h). Applied is what was last asked of the
+  // (sm3dl_native_load_cpu_boost.h). Applied is what was last asked of the
   // system.
-  Oot3dNativeGame::NativeLoadCpuBoost loadCpuBoost;
+  Sm3dlNativeGame::NativeLoadCpuBoost loadCpuBoost;
   bool loadCpuBoostApplied = false;
   uint64_t loadCpuBoostSwitches = 0;
-  // Half-step presents (oot3d_native_half_step.h): two presented pictures per
+  // Half-step presents (sm3dl_native_half_step.h): two presented pictures per
   // game step while a step does not fit into two display periods.
-  Oot3dNativeGame::NativeHalfStepPresents halfStepPresents;
+  Sm3dlNativeGame::NativeHalfStepPresents halfStepPresents;
   // The refresh about to run may be paused (set by the pass, cleared
   // by RunGuestRefresh).
   bool halfStepArmed = false;
@@ -528,8 +528,8 @@ private:
   // the render thread (PresentPairedInBetweenPicture).
   bool fps60PairPresents = false;
   std::atomic<uint64_t> pairPresentedPictures{0};
-  // Controller read to picture swap (oot3d_native_input_latency.h).
-  Oot3dNativeGame::InputLatencyRecorder inputLatency;
+  // Controller read to picture swap (sm3dl_native_input_latency.h).
+  Sm3dlNativeGame::InputLatencyRecorder inputLatency;
   // Milliseconds the controller read waited (config/input_frame_delay) since
   // the last perf window.
   double inputFrameDelayTotalMs = 0.0;
@@ -540,52 +540,52 @@ private:
   bool copyWritesObservable{};
   std::optional<CopyWriteObserverLifetime> copyWriteObserverLifetime;
   Args hostArgs{};
-  std::shared_ptr<Oot3dNativeGame::SceneEnvironmentRuntime> sceneEnvironment{};
-  std::vector<std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>> applicationSettingsTabs;
+  std::shared_ptr<Sm3dlNativeGame::SceneEnvironmentRuntime> sceneEnvironment{};
+  std::vector<std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>> applicationSettingsTabs;
   Fast::Fast3dWindow *windowPointer = nullptr;
   Fast::GfxRenderingAPI *apiPointer = nullptr;
   Fast::Renderer3ds::PicaProgramPreparationBackend *programPreparation{};
   bool alwaysAvailablePrograms{};
-  std::optional<Oot3dNativeGame::NativePreparationScreen> preparationScreenStorage;
-  Fast::Oot3d::TitleRenderBackend *titleRenderBackend{};
+  std::optional<Sm3dlNativeGame::NativePreparationScreen> preparationScreenStorage;
+  Fast::Sm3dl::TitleRenderBackend *titleRenderBackend{};
   std::shared_ptr<Ship::Gui> gui{};
-  std::optional<Oot3dNativeGame::Oot3dNativeA32UiTextureProvider> nativeUiTextureProviderStorage;
-  std::optional<Oot3dNativeGame::TopScreenOcarinaTextRuntime> ocarinaTextStorage;
-  std::optional<Oot3dNativeGame::TopScreenPauseTransactionRuntime> pauseTransactionStorage;
-  std::optional<Oot3dNativeGame::TopScreenSystemPageRuntime> systemPageStorage;
-  std::optional<Oot3dNativeGame::TopScreenItemDescriptionRuntime> itemDescriptionStorage;
-  std::optional<Oot3dNativeGame::TopScreenWideItemsRuntime> wideItemsStorage;
-  std::optional<oot3d::ui::Fast3dUiRenderBackend> uiRenderBackendStorage;
-  std::optional<oot3d::ui::N64UiFast3dRenderer> n64UiRendererStorage;
-  std::array<std::vector<oot3d::ui::UiPrimitive>, oot3d::ui::kUiSubsystemCount> lastTopScreenPrimitivesBySubsystem;
-  Oot3dNativeGame::NativeA32InputTimeline inputTimeline{};
-  Oot3dNativeGame::GraphicsSettingsSchedule graphicsSettingsSchedule{};
+  std::optional<Sm3dlNativeGame::Sm3dlNativeA32UiTextureProvider> nativeUiTextureProviderStorage;
+  std::optional<Sm3dlNativeGame::TopScreenOcarinaTextRuntime> ocarinaTextStorage;
+  std::optional<Sm3dlNativeGame::TopScreenPauseTransactionRuntime> pauseTransactionStorage;
+  std::optional<Sm3dlNativeGame::TopScreenSystemPageRuntime> systemPageStorage;
+  std::optional<Sm3dlNativeGame::TopScreenItemDescriptionRuntime> itemDescriptionStorage;
+  std::optional<Sm3dlNativeGame::TopScreenWideItemsRuntime> wideItemsStorage;
+  std::optional<sm3dl::ui::Fast3dUiRenderBackend> uiRenderBackendStorage;
+  std::optional<sm3dl::ui::N64UiFast3dRenderer> n64UiRendererStorage;
+  std::array<std::vector<sm3dl::ui::UiPrimitive>, sm3dl::ui::kUiSubsystemCount> lastTopScreenPrimitivesBySubsystem;
+  Sm3dlNativeGame::NativeA32InputTimeline inputTimeline{};
+  Sm3dlNativeGame::GraphicsSettingsSchedule graphicsSettingsSchedule{};
   NativeFramePhaseTiming phaseTiming;
-  Oot3dNativeGame::NativeA32InputDiagnostics inputDiagnostics;
+  Sm3dlNativeGame::NativeA32InputDiagnostics inputDiagnostics;
   NativeInputConsumerDiagnostics inputConsumerDiagnostics;
   NativeControlPollingState nativeControlPollingState;
-  Oot3dNativeGame::Oot3dPicaVulkanShaderSourceCache shaderSourceCache;
+  Sm3dlNativeGame::Sm3dlPicaVulkanShaderSourceCache shaderSourceCache;
   // Builds the PICA draw plans; with deferred planning (Switch default,
   // config/serial_pica turns it off) on a worker and the render thread
   // instead of the guest thread. Declared after the cache it uses and before
   // the render stream, whose commands resolve deferred plans.
-  Oot3dNativeGame::Oot3dPicaDeferredPlanBuilder picaPlanBuilder{shaderSourceCache};
-  std::optional<Oot3dNativeGame::Oot3dPicaSemanticTraceWriter> picaSemanticTraceStorage;
-  std::optional<Oot3dNativeGame::NativeA32DspHle> dspHleStorage;
+  Sm3dlNativeGame::Sm3dlPicaDeferredPlanBuilder picaPlanBuilder{shaderSourceCache};
+  std::optional<Sm3dlNativeGame::Sm3dlPicaSemanticTraceWriter> picaSemanticTraceStorage;
+  std::optional<Sm3dlNativeGame::NativeA32DspHle> dspHleStorage;
   Ship::Context *context{};
   std::shared_ptr<Ship::Audio> audio{};
   std::shared_ptr<Ship::AudioPlayer> audioPlayer{};
   // DSP HLE (32728 Hz) to the host device rate when they differ (Switch:
   // 48000 Hz, so the console plays the game's own resampled PCM unchanged).
-  std::optional<Oot3dNativeGame::HostAudioResampler> hostAudioResampler;
+  std::optional<Sm3dlNativeGame::HostAudioResampler> hostAudioResampler;
   std::vector<int16_t> hostAudioResampled;
   double hostAudioQueueEstimate = -1.0;
   // Host audio off the game thread (stretch on a low queue, concealment of
   // late frames, resampling, device queue). Null: the inline path above.
   // Declared after audioPlayer so its worker stops before the player goes.
-  std::unique_ptr<Oot3dNativeGame::HostAudioStream> hostAudioStream;
+  std::unique_ptr<Sm3dlNativeGame::HostAudioStream> hostAudioStream;
   std::chrono::steady_clock::time_point phaseStart{};
-  Oot3dNativeGame::NativeA32ProcessRunResult processResult;
+  Sm3dlNativeGame::NativeA32ProcessRunResult processResult;
   uint32_t frameCount = 0;
   uint32_t runFrameCount = 0;
   // A one-frame capture path requested by a developer camera tour.
@@ -598,45 +598,45 @@ private:
   uint64_t lateVblankDeadlineCount = 0;
   uint64_t maximumVblankDeadlineOvershootTicks = 0;
   NativeA32SavestateStats savestateStats;
-  std::optional<Oot3dNativeGame::NativePresentationScheduler> presentationSchedulerStorage;
-  Oot3dNativeGame::NativeVisualSampleCadence visualSampleCadence;
-  Oot3dNativeGame::Oot3dPicaPresentationScheduler picaPresentationScheduler;
-  Oot3dNativeGame::Oot3dPicaVisualContinuityTracker visualContinuityTracker;
-  Oot3dNativeGame::Oot3dPicaPreparedVisualTransition preparedVisualTransition;
-  std::optional<Oot3dNativeGame::Oot3dPicaVisualFrame> latestVisualFrame;
-  std::optional<Oot3dNativeGame::Oot3dPicaVisualFrame> previousVisualFrame;
+  std::optional<Sm3dlNativeGame::NativePresentationScheduler> presentationSchedulerStorage;
+  Sm3dlNativeGame::NativeVisualSampleCadence visualSampleCadence;
+  Sm3dlNativeGame::Sm3dlPicaPresentationScheduler picaPresentationScheduler;
+  Sm3dlNativeGame::Sm3dlPicaVisualContinuityTracker visualContinuityTracker;
+  Sm3dlNativeGame::Sm3dlPicaPreparedVisualTransition preparedVisualTransition;
+  std::optional<Sm3dlNativeGame::Sm3dlPicaVisualFrame> latestVisualFrame;
+  std::optional<Sm3dlNativeGame::Sm3dlPicaVisualFrame> previousVisualFrame;
   bool latestVisualTransitionContinuous = false;
   uint64_t visualContinuityEpoch = 1U;
-  std::map<uint32_t, Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission> displayTransfersByOutput;
+  std::map<uint32_t, Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission> displayTransfersByOutput;
   uint64_t lastSubmittedDrawId = 0;
   // Diagnostic: raw TextureCopy destinations watched for guest access while
   // extended diagnostics are on. Empty otherwise, so normal runs are untouched.
   std::vector<std::pair<uint32_t, uint32_t>> rawCopyWatchRanges;
-  // Instrument control: TRIAEVUM_WATCH_GUEST_RANGE=0xSTART:0xSIZE watches an
+  // Instrument control: SM3DL_WATCH_GUEST_RANGE=0xSTART:0xSIZE watches an
   // arbitrary guest range, so a run can show that typed accesses from the
   // precompiled title module really are counted instead of assumed.
   bool watchReportRequested = false;
   uint64_t lastSelectedTopTransferCompletionId = 0;
   NativeA32PicaSubmissionStats picaStats;
   NativeA32VisualStats visualStats;
-  Oot3dNativeGame::Oot3dPicaVisualInterpolationTiming visualInterpolationTiming;
+  Sm3dlNativeGame::Sm3dlPicaVisualInterpolationTiming visualInterpolationTiming;
   // Output addresses of selected top-screen transfers (the display
   // framebuffers): an earlier snapshot into one ends a superseded guest frame.
   std::vector<uint32_t> topDisplayOutputs;
   uint64_t vblankCount = 0;
-  std::unique_ptr<Oot3dNativeGame::GuestStateDumper> guestStateDumper;
+  std::unique_ptr<Sm3dlNativeGame::GuestStateDumper> guestStateDumper;
   NativeA32DspMixStats dspStats;
   nlohmann::json displayTransferEvents = nlohmann::json::array();
   nlohmann::json drawEvents = nlohmann::json::array();
   nlohmann::json visualTransitionEvents = nlohmann::json::array();
   WindowDemoTimingState timing;
-  Fast::Oot3d::PresentationPacingPolicy presentationPacingPolicy{};
+  Fast::Sm3dl::PresentationPacingPolicy presentationPacingPolicy{};
   // Set on the Switch from the launch (ResolveLaunchFrameRateMode): it
   // replaces the graphics settings' FrameRate when pacing is resolved.
-  std::optional<Fast::Oot3d::FrameRateMode> launchFrameRateMode;
-  Fast::Oot3d::FrameRateMode EffectiveFrameRateMode() const;
+  std::optional<Fast::Sm3dl::FrameRateMode> launchFrameRateMode;
+  Fast::Sm3dl::FrameRateMode EffectiveFrameRateMode() const;
   Fast::Renderer3ds::PicaFrameCompositionPolicy frameCompositionPolicy{};
-  std::optional<Oot3dNativeGame::NativeRealtimeRefreshPacer> realtimePacerStorage;
+  std::optional<Sm3dlNativeGame::NativeRealtimeRefreshPacer> realtimePacerStorage;
   bool visualInterpolationEnabled{};
   Fast::Renderer3ds::PicaFrameCompositionPolicy guestCompositionPolicy{};
   bool guestInterpolationEnabled{};
@@ -655,7 +655,7 @@ private:
   std::optional<std::chrono::steady_clock::time_point>
   PublishedPresentationDeadline(uint64_t serial) const;
   NativeAudioOutputDiagnostics audioOutputDiagnostics;
-  Oot3dNativeGame::NativePcmContinuityDiagnostics pcmContinuityDiagnostics;
+  Sm3dlNativeGame::NativePcmContinuityDiagnostics pcmContinuityDiagnostics;
   std::vector<int16_t> pcmDumpSamples;
   FramebufferScreenshotState screenshotState;
   uint64_t lastPublishedSceneViewSerial = 0;
@@ -663,9 +663,9 @@ private:
   // Renderer work of the loop, in program order. Inline: runs at submission.
   // Declared after every object its commands touch, so destruction drains it
   // first.
-  Oot3dNativeGame::NativeRenderCommandStream renderStream;
+  Sm3dlNativeGame::NativeRenderCommandStream renderStream;
   std::optional<PhysicalMemoryAccessLifetime> physicalMemoryAccessLifetime;
-  std::optional<Fast::Oot3d::NativeFrameTemporalSample> capturedTemporalSample;
+  std::optional<Fast::Sm3dl::NativeFrameTemporalSample> capturedTemporalSample;
   std::vector<Fast::Renderer3ds::PicaTextureCopyReference> pinnedCopyReferences;
   // Renderer-side state written only by render commands (or at a drain).
   // Inline mode points the timings at the loop's own phase timing.
@@ -679,10 +679,10 @@ private:
   // Copy references still owned by the guest side (submission queue and the
   // accumulator), snapshotted where the serial loop read them.
   std::vector<Fast::Renderer3ds::PicaTextureCopyReference> guestCopyReferences;
-  Oot3dNativeGame::Oot3dPicaVisualFrameViewSample dependencySampleScratch;
-  Oot3dNativeGame::Oot3dPicaVisualFrameViewSample visualFrameSampleScratch;
+  Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample dependencySampleScratch;
+  Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample visualFrameSampleScratch;
   // Paced interpolation and frame costs (render thread; see
-  // oot3d_native_interpolation_pacing.h). Options read at setup.
+  // sm3dl_native_interpolation_pacing.h). Options read at setup.
   struct InterpolationPacingOptions {
     bool KeepGameSpeed = true;
     std::string ReducedScaleText;
@@ -692,25 +692,25 @@ private:
     // config/native_replay=1: replay the native namespace although the
     // backend never observes it (A/B).
     bool ForceNativeReplay = false;
-    // config/fps60_mode (oot3d_native_cadence_governor.h): adaptive
+    // config/fps60_mode (sm3dl_native_cadence_governor.h): adaptive
     // (default), strict60 or legacy, then options.
-    Oot3dNativeGame::Fps60ModeConfig Fps60Mode{};
-    // config/dynamic_resolution (oot3d_native_dynamic_resolution.h): the
+    Sm3dlNativeGame::Fps60ModeConfig Fps60Mode{};
+    // config/dynamic_resolution (sm3dl_native_dynamic_resolution.h): the
     // file turns it on (off by default); its text, if any, is the lowest
     // scale ("2.25").
     bool DynamicResolution = false;
     std::string DynamicResolutionText;
   } interpolationPacingOptions;
-  Oot3dNativeGame::InterpolationPacingGovernor interpolationPacing;
+  Sm3dlNativeGame::InterpolationPacingGovernor interpolationPacing;
   // Dynamic resolution of the top-screen scene (render thread).
-  Oot3dNativeGame::DynamicResolutionController dynamicResolution;
+  Sm3dlNativeGame::DynamicResolutionController dynamicResolution;
   bool dynamicResolutionActive = false;
   // Render-thread busy time per frame (no acquire wait), averaged: a
   // governor that sheds with this above the GPU is CPU-bound and fewer
   // pixels do not help (dynamic resolution ignores that shedding).
   double drsRenderBusyAverageMs = 0.0;
   // Presentation cadence (render thread): counters and the locked 30.
-  Oot3dNativeGame::NativeCadenceGovernor cadenceGovernor;
+  Sm3dlNativeGame::NativeCadenceGovernor cadenceGovernor;
   bool cadenceGovernorConfigured = false;
   // Render thread -> game thread: the cadence is locked at 30 (the game
   // thread then runs both refreshes of a step in one host frame).
@@ -727,30 +727,30 @@ private:
   // Game thread: the host frame being built completed a guest frame.
   bool hostFrameCompletedStep = false;
   // Scratch of SampleSuitsReducedReplay (render thread only).
-  Oot3dNativeGame::ReducedReplayScratch reducedReplayScratch;
+  Sm3dlNativeGame::ReducedReplayScratch reducedReplayScratch;
   bool interpolationPacingConfigured = false;
   uint32_t interpolationPacingRateHz = 0U;
   bool skipNativeReplay = false;
-  // Work taken off the game thread (config/offload_*; oot3d_native_offload.h).
-  Oot3dNativeGame::NativeOffloadOptions offload;
+  // Work taken off the game thread (config/offload_*; sm3dl_native_offload.h).
+  Sm3dlNativeGame::NativeOffloadOptions offload;
   // logs/perf.txt through a service thread (config/offload_perf).
-  std::optional<Oot3dNativeGame::AsyncLineWriter> perfWriter;
+  std::optional<Sm3dlNativeGame::AsyncLineWriter> perfWriter;
   // logs/hitches.txt (render thread): one line per late presentation.
-  std::optional<Oot3dNativeGame::AsyncLineWriter> hitchWriter;
-  Oot3dNativeGame::HitchRecorder hitchRecorder;
+  std::optional<Sm3dlNativeGame::AsyncLineWriter> hitchWriter;
+  Sm3dlNativeGame::HitchRecorder hitchRecorder;
   uint64_t hitchPresents = 0U;
   double hitchGameBusyMs = 0.0;
   double hitchGuestMs = 0.0;
-  std::array<std::atomic<uint64_t>, static_cast<size_t>(Oot3dNativeGame::HitchCause::Count)>
+  std::array<std::atomic<uint64_t>, static_cast<size_t>(Sm3dlNativeGame::HitchCause::Count)>
       hitchCounts{};
-  // Frame spikes (oot3d_frame_spike_log.h): config/frame_spikes or
+  // Frame spikes (sm3dl_frame_spike_log.h): config/frame_spikes or
   // config/gpu_timing. Render-thread scratch below is written by
   // FinishRenderFrameCost and the scene lambda, read at the present.
   bool frameSpikesEnabled = false;
-  std::optional<Oot3dNativeGame::AsyncLineWriter> spikeWriter;
-  Oot3dNativeGame::FrameSpikeRing<256> spikeRing;
-  Oot3dNativeGame::FrameSpikeTotals spikeTotals;
-  Oot3dNativeGame::SpikeRefreshCounter spikeRefreshCounter;
+  std::optional<Sm3dlNativeGame::AsyncLineWriter> spikeWriter;
+  Sm3dlNativeGame::FrameSpikeRing<256> spikeRing;
+  Sm3dlNativeGame::FrameSpikeTotals spikeTotals;
+  Sm3dlNativeGame::SpikeRefreshCounter spikeRefreshCounter;
   std::atomic<uint64_t> spikeHoldPresents{0U}; // presents without a new sample
   uint64_t spikePresents = 0U;
   double spikeRenderBusyMs = 0.0;
@@ -761,11 +761,11 @@ private:
            spikePrevOom = 0U, spikePrevShaders = 0U, spikePrevDrsChanges = 0U;
   std::optional<uint32_t> spikeLastScene;
   // The newest present, waiting for its host frame's game-thread cost.
-  std::optional<Oot3dNativeGame::FrameSpikeSample> spikePending;
+  std::optional<Sm3dlNativeGame::FrameSpikeSample> spikePending;
   double spikePendingPeriodMs = 1000.0 / 60.0;
   uint64_t spikeSceneChangePresent = ~uint64_t{0};
   // Real vsync of the display (config/pacer_vsync, config/frame_spikes).
-  Oot3dNativeGame::SwitchVsyncClock vsyncClock;
+  Sm3dlNativeGame::SwitchVsyncClock vsyncClock;
   bool pacerVsyncConfigured = false;
   double pacerVsyncOffsetMs = 1.0;
   // Game-thread cost of the previous perf.txt window line (format + write
@@ -786,7 +786,7 @@ private:
   double lastSwapMs = 0.0;
   // The transfer and namespace of the last presented visual sample: a
   // dropped in-between frame presents it again.
-  std::optional<std::pair<Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission,
+  std::optional<std::pair<Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission,
                           uint64_t>>
       lastPresentedVisual;
   // Cumulative counters for logs/perf.txt (written by the render thread,
@@ -825,14 +825,14 @@ private:
     float ReducedScale = 0.0F;
     // Render-thread visual-frame preparation (matching + analysis) and
     // sampling, cumulative (copy of visualInterpolationTiming).
-    Oot3dNativeGame::Oot3dPicaVisualInterpolationTiming VisualTiming{};
+    Sm3dlNativeGame::Sm3dlPicaVisualInterpolationTiming VisualTiming{};
     // Draws without a partner between two guest frames (copy of
     // visualUnmatchedTotals): what config/interp_exact_step and
     // config/interp_carry_unmatched act on.
     VisualUnmatchedTotals Unmatched{};
     // Presentation cadence (cadenceGovernor): counters, the lock, the hold
     // and the game-thread step pair p90; guest frames never shown.
-    Oot3dNativeGame::CadenceStats Cadence{};
+    Sm3dlNativeGame::CadenceStats Cadence{};
     bool CadenceThirty = false;
     double CadenceHoldSeconds = 0.0;
     double GamePairP90Ms = 0.0;
@@ -843,7 +843,7 @@ private:
     float DrsScale = 0.0F;
     float DrsMinScale = 0.0F;
     double DrsPairMs = 0.0;
-    Oot3dNativeGame::DynamicResolutionStats Drs{};
+    Sm3dlNativeGame::DynamicResolutionStats Drs{};
   };
   std::mutex interpolationPerfMutex;
   InterpolationPerfCounters interpolationPerf;
@@ -854,7 +854,7 @@ private:
   // before rendering stops. Any other exit (Quit, HOME > Close, the window)
   // discards them.
   std::atomic<bool> scriptedExit{false};
-  std::vector<Oot3dNativeGame::Oot3dPicaDrawSubmission> drainedDraws;
+  std::vector<Sm3dlNativeGame::Sm3dlPicaDrawSubmission> drainedDraws;
   bool quickSaveKeyWasDown = false;
   bool quickLoadKeyWasDown = false;
   // F7 hides/shows a generic title's lower-screen picture-in-picture.
@@ -886,4 +886,4 @@ private:
   std::optional<GuiRendererRoutingReset> guiRendererRoutingReset;
 };
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

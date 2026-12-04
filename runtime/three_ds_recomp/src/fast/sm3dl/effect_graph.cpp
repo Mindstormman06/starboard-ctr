@@ -1,4 +1,4 @@
-#include "fast/oot3d/effect_graph.h"
+#include "fast/sm3dl/effect_graph.h"
 
 #include <algorithm>
 #include <functional>
@@ -6,7 +6,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] constexpr uint8_t StageOrder(EffectStage stage) noexcept {
@@ -38,9 +38,9 @@ namespace {
            resource == EffectResource::ExtensionGeometry || resource == EffectResource::SceneDistanceField;
 }
 
-inline constexpr uint64_t kOot3dEffectResourceNamespace =
-    0x4F4F543344524553ULL; // OOT3DRES
-inline constexpr uint32_t kOot3dEffectResourceSchemaVersion = 1U;
+inline constexpr uint64_t kSm3dlEffectResourceNamespace =
+    0x4F4F543344524553ULL; // SM3DLS
+inline constexpr uint32_t kSm3dlEffectResourceSchemaVersion = 1U;
 
 [[nodiscard]] constexpr ::Fast::Renderer::ExtensionResourceIdentity
 BuildEffectResourceIdentity(EffectResource resource) noexcept {
@@ -48,16 +48,16 @@ BuildEffectResourceIdentity(EffectResource resource) noexcept {
         return {};
     }
     return {
-        kOot3dEffectResourceNamespace,
+        kSm3dlEffectResourceNamespace,
         static_cast<uint64_t>(resource) + 1U,
-        kOot3dEffectResourceSchemaVersion,
+        kSm3dlEffectResourceSchemaVersion,
     };
 }
 
 [[nodiscard]] std::optional<EffectResource> ResolveEffectResource(
     const ::Fast::Renderer::ExtensionResourceIdentity& identity) noexcept {
-    if (identity.Namespace != kOot3dEffectResourceNamespace ||
-        identity.SchemaVersion != kOot3dEffectResourceSchemaVersion ||
+    if (identity.Namespace != kSm3dlEffectResourceNamespace ||
+        identity.SchemaVersion != kSm3dlEffectResourceSchemaVersion ||
         identity.Resource == 0U ||
         identity.Resource > static_cast<uint64_t>(EffectResource::Count)) {
         return std::nullopt;
@@ -208,11 +208,11 @@ BuildEffectResourceDeclaration(EffectResource resource) noexcept {
 } // namespace
 
 ::Fast::Renderer::ExtensionResourceIdentity
-BuildOot3dEffectResourceIdentity(EffectResource resource) noexcept {
+BuildSm3dlEffectResourceIdentity(EffectResource resource) noexcept {
     return BuildEffectResourceIdentity(resource);
 }
 
-std::optional<EffectResource> ResolveOot3dEffectResourceIdentity(
+std::optional<EffectResource> ResolveSm3dlEffectResourceIdentity(
     const ::Fast::Renderer::ExtensionResourceIdentity& identity) noexcept {
     return ResolveEffectResource(identity);
 }
@@ -413,7 +413,7 @@ CompiledEffectGraph EffectGraph::Compile() const {
     for (const auto& lifetime : resourceGraph.Lifetimes) {
         const auto resource = ResolveEffectResource(lifetime.Resource);
         if (!resource.has_value()) {
-            result.Error = "portable resource graph returned an unknown OOT3D resource";
+            result.Error = "portable resource graph returned an unknown SM3DL resource";
             return result;
         }
         result.ResourceLifetimes.push_back({
@@ -428,7 +428,7 @@ CompiledEffectGraph EffectGraph::Compile() const {
     for (const auto& barrier : resourceGraph.Barriers) {
         const auto resource = ResolveEffectResource(barrier.Resource);
         if (!resource.has_value()) {
-            result.Error = "portable resource graph returned an unknown OOT3D barrier";
+            result.Error = "portable resource graph returned an unknown SM3DL barrier";
             return result;
         }
         result.Barriers.push_back({
@@ -443,7 +443,7 @@ CompiledEffectGraph EffectGraph::Compile() const {
     for (const auto& exported : resourceGraph.Exports) {
         const auto resource = ResolveEffectResource(exported);
         if (!resource.has_value()) {
-            result.Error = "portable resource graph returned an unknown OOT3D export";
+            result.Error = "portable resource graph returned an unknown SM3DL export";
             return result;
         }
         result.Exports.push_back(*resource);
@@ -622,4 +622,4 @@ CompiledEffectGraph BuildPicaExtensionGraph(const PicaAttachmentFeatureRequests&
     return graph.Compile();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

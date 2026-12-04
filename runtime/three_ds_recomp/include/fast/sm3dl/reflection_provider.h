@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class ReflectionProvider : uint8_t {
     Off,
@@ -31,4 +31,4 @@ struct ReflectionProviderAvailability {
     ReflectionMode requested,
     const ReflectionProviderAvailability& availability);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

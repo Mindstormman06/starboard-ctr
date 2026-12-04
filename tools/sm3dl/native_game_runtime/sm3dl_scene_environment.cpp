@@ -1,6 +1,6 @@
-#include "oot3d_scene_environment.h"
-#include "oot3d_scene_environment_codec.h"
-#include "oot3d_light_gizmo.h"
+#include "sm3dl_scene_environment.h"
+#include "sm3dl_scene_environment_codec.h"
+#include "sm3dl_light_gizmo.h"
 #include "ship/config/ConfigPersistence.h"
 #include <algorithm>
 #include <bit>
@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 using KeyDirection = Fast::Renderer3ds::PicaEnvironmentKeyDirection;
 Fast::Renderer3ds::PicaEnvironmentLighting HistoryInputs(Fast::Renderer3ds::PicaEnvironmentLighting value) {
@@ -55,12 +55,12 @@ SceneEnvironmentProfile BaseSceneEnvironmentProfile() {
 SceneEnvironmentRuntime::SceneEnvironmentRuntime(std::filesystem::path directory, Publisher publish,
                                                  std::filesystem::path defaults)
     : mDirectory(std::move(directory)), mDefaults(std::move(defaults)), mPublish(std::move(publish)) {
-  if (const char* value = std::getenv("TRIAEVUM_ENVIRONMENT_NIGHT_WEIGHT")) {
+  if (const char* value = std::getenv("SM3DL_ENVIRONMENT_NIGHT_WEIGHT")) {
     char* end = nullptr;
     const float weight = std::strtof(value, &end);
     if (end != value && *end == '\0' && std::isfinite(weight) && weight >= 0 && weight <= 1)
       mForcedNightWeight = weight;
-    else std::fprintf(stderr, "TRIAEVUM_ENVIRONMENT_SELECT invalid TRIAEVUM_ENVIRONMENT_NIGHT_WEIGHT (expected 0..1)\n");
+    else std::fprintf(stderr, "SM3DL_ENVIRONMENT_SELECT invalid SM3DL_ENVIRONMENT_NIGHT_WEIGHT (expected 0..1)\n");
   }
 }
 
@@ -342,7 +342,7 @@ bool SceneEnvironmentRuntime::Reload() {
   return loaded;
 }
 void SceneEnvironmentRuntime::SetHotReload(bool enabled) {
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
   std::scoped_lock lock(mMutex);
   mHotReload = enabled; AcknowledgeFilesLocked();
 #else
@@ -373,7 +373,7 @@ void SceneEnvironmentRuntime::AcknowledgeFilesLocked() {
 }
 void SceneEnvironmentRuntime::PollProfileFiles() { PollProfileFiles(std::chrono::steady_clock::now()); }
 void SceneEnvironmentRuntime::PollProfileFiles(std::chrono::steady_clock::time_point now) {
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
   std::scoped_lock lock(mMutex);
   if (!mHotReload || !mState.SceneId || now - mLastFilePoll < std::chrono::milliseconds(250)) return;
   mLastFilePoll = now;
@@ -387,7 +387,7 @@ void SceneEnvironmentRuntime::PollProfileFiles(std::chrono::steady_clock::time_p
     auto& draft = mDrafts[i];
     const auto report = [&](const char* result) {
       const auto path = stamp.starts_with("group:") ? GroupPathLocked(night) : ProfilePathLocked(night);
-      std::fprintf(stderr, "TRIAEVUM_ENVIRONMENT_RELOAD scene=0x%04X time=%s result=%s file=%s error=%s\n",
+      std::fprintf(stderr, "SM3DL_ENVIRONMENT_RELOAD scene=0x%04X time=%s result=%s file=%s error=%s\n",
           unsigned(*mState.SceneId), night ? "night" : "day", result, path.filename().string().c_str(),
           draft.Error.empty() ? "-" : draft.Error.c_str());
     };
@@ -436,11 +436,11 @@ void SceneEnvironmentRuntime::PublishLocked(bool edited) {
     if (edited && mPublished && HistoryInputs(*mPublished) != HistoryInputs(resolved)) ++mContinuityEpoch;
     resolved.ContinuityEpoch = mContinuityEpoch;
   }
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
   // Full weight on each publication; unchanged native samples are silent.
   // A short record is sufficient to reproduce native/forced/preview selection.
   if (mState.SceneId && (!mPublished || *mPublished != resolved || mObservations % 120 == 0))
-    std::fprintf(stderr, "TRIAEVUM_ENVIRONMENT_SELECT scene=0x%04X clock=%04X timeDriven=%d nativeNight=%d nativeWeight=%.6f weight=%.6f preview=%u forced=%d nightProfile=%d edit=%s dirty=%d,%d epoch=%llu group=%s daySource=%u nightSource=%u\n",
+    std::fprintf(stderr, "SM3DL_ENVIRONMENT_SELECT scene=0x%04X clock=%04X timeDriven=%d nativeNight=%d nativeWeight=%.6f weight=%.6f preview=%u forced=%d nightProfile=%d edit=%s dirty=%d,%d epoch=%llu group=%s daySource=%u nightSource=%u\n",
         unsigned(*mState.SceneId), mTime.Clock, mState.TimeDriven, mState.Night, mState.NativeNightWeight, weight,
         unsigned(mState.PreviewMode), mState.ForcedWeight, mDrafts[1].Available,
         mState.EditingNight ? "night" : "day", mState.DirtyTabs[0], mState.DirtyTabs[1],
@@ -465,7 +465,7 @@ void SceneEnvironmentRuntime::ShowLightGizmos(bool shown) {
 
 void SceneEnvironmentRuntime::PublishLightGizmo(const std::optional<std::array<float, 3>> &eye,
                                                 bool forced) {
-  std::optional<Fast::Oot3d::WorldDebugLineSet> lines;
+  std::optional<Fast::Sm3dl::WorldDebugLineSet> lines;
   std::scoped_lock lock(mMutex);
   const bool editing =
       std::chrono::steady_clock::now() - mGizmoEdited < std::chrono::milliseconds(500);
@@ -473,13 +473,13 @@ void SceneEnvironmentRuntime::PublishLightGizmo(const std::optional<std::array<f
       !mState.Profile.PlacedLights.empty())
     lines = BuildPlacedLightGizmo(mState.Profile.PlacedLights, mGizmoSelected, *eye);
   if (lines) {
-    Fast::Oot3d::WorldDebugLineRuntime::Instance().Publish(std::move(*lines));
+    Fast::Sm3dl::WorldDebugLineRuntime::Instance().Publish(std::move(*lines));
     mGizmoPublished = true;
   } else if (mGizmoPublished) {
-    Fast::Oot3d::WorldDebugLineRuntime::Instance().Clear();
+    Fast::Sm3dl::WorldDebugLineRuntime::Instance().Clear();
     mGizmoPublished = false;
   }
 }
 
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -8,7 +8,7 @@ except ImportError:
     from common import atomic_write_json, load_json_object
     from native_process import run_native
 
-FORMAT = "triaevum_game_language_v1"
+FORMAT = "sm3dl_game_language_v1"
 
 
 def validate(document: dict) -> dict:

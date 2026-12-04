@@ -1,11 +1,11 @@
-#include "oot3d_native_a32_vfp_ops.h"
+#include "sm3dl_native_a32_vfp_ops.h"
 
 // Compile the pinned implementation as the single authoritative scalar VFP
 // translation unit, then expose operation-level entry points for generated
 // AOT code without changing the provenance-checked snapshot.
 #include "upstream/recomp/a32_vfp_scalar.cpp"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 VfpBinary32Result VfpBinary32Add(
     std::uint32_t left,
@@ -99,4 +99,4 @@ VfpBinary32Result VfpBinary32ToSigned(
     return {result.value, result.flags & kExceptionFlags};
 }
 
-} // namespace oot3d::recomp::a32
+} // namespace sm3dl::recomp::a32

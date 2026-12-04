@@ -1,4 +1,4 @@
-#include "oot3d_native_pcm_diagnostics.h"
+#include "sm3dl_native_pcm_diagnostics.h"
 
 #include <nlohmann/json.hpp>
 
@@ -10,7 +10,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 void WriteLe16(std::ostream& output, uint16_t value) {
@@ -166,4 +166,4 @@ void WriteStereoPcm16Wave(const std::filesystem::path& path,
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

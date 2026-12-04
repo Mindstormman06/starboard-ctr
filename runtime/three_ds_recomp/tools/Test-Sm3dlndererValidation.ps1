@@ -13,28 +13,28 @@ $ErrorActionPreference = "Stop"
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $harness = Join-Path $rendererRoot `
-    "tools\Invoke-Oot3dRendererDev.ps1"
+    "tools\Invoke-Sm3dlndererDev.ps1"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot `
     "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
 $summaryPath = Join-Path $artifactRoot "native-game-summary.json"
 $transitionCheckpoint = Join-Path `
-    "I:\oot3dre_work\native_game\checkpoints" `
-    "timing_link_house_11800.oot3dsav"
+    "I:\sm3dl_work\native_game\checkpoints" `
+    "timing_link_house_11800.sm3dlsav"
 $environmentNames = @(
-    "OOT3D_VULKAN_VALIDATION",
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_AO_QUALITY",
-    "OOT3D_GRAPHICS_HIZ",
-    "OOT3D_GRAPHICS_SSSR",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_GRAPHICS_GRASS_AUTO",
-    "OOT3D_GRAPHICS_TOON_MATERIAL",
-    "OOT3D_GRAPHICS_NIS",
-    "OOT3D_GRAPHICS_FSR",
-    "OOT3D_GRAPHICS_DLSS",
-    "OOT3D_GRAPHICS_TEST_RELOAD_SAVESTATE_AFTER_FRAMES"
+    "SM3DL_VULKAN_VALIDATION",
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_AO_QUALITY",
+    "SM3DL_GRAPHICS_HIZ",
+    "SM3DL_GRAPHICS_SSSR",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_GRAPHICS_GRASS_AUTO",
+    "SM3DL_GRAPHICS_TOON_MATERIAL",
+    "SM3DL_GRAPHICS_NIS",
+    "SM3DL_GRAPHICS_FSR",
+    "SM3DL_GRAPHICS_DLSS",
+    "SM3DL_GRAPHICS_TEST_RELOAD_SAVESTATE_AFTER_FRAMES"
 )
 
 function Invoke-ValidationCase {
@@ -47,12 +47,12 @@ function Invoke-ValidationCase {
     foreach ($name in $environmentNames) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
-    $env:OOT3D_VULKAN_VALIDATION = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
     if ($Mode -eq "Advanced") {
-        $env:OOT3D_GRAPHICS_AO = "1"
-        $env:OOT3D_GRAPHICS_AO_QUALITY = "1"
-        $env:OOT3D_GRAPHICS_HIZ = "1"
-        $env:OOT3D_GRAPHICS_TAA = "1"
+        $env:SM3DL_GRAPHICS_AO = "1"
+        $env:SM3DL_GRAPHICS_AO_QUALITY = "1"
+        $env:SM3DL_GRAPHICS_HIZ = "1"
+        $env:SM3DL_GRAPHICS_TAA = "1"
     }
 
     $arguments = @{
@@ -232,11 +232,11 @@ function Invoke-SavestateSceneTransitionCase {
     foreach ($name in $environmentNames) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
-    $env:OOT3D_VULKAN_VALIDATION = "1"
-    $env:OOT3D_GRAPHICS_AO = "1"
-    $env:OOT3D_GRAPHICS_AO_QUALITY = "1"
-    $env:OOT3D_GRAPHICS_HIZ = "1"
-    $env:OOT3D_GRAPHICS_TAA = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
+    $env:SM3DL_GRAPHICS_AO = "1"
+    $env:SM3DL_GRAPHICS_AO_QUALITY = "1"
+    $env:SM3DL_GRAPHICS_HIZ = "1"
+    $env:SM3DL_GRAPHICS_TAA = "1"
 
     & $harness -SkipBuild -SavestateReloadSmoke `
         -Checkpoint $transitionCheckpoint -Frames $transitionFrames `

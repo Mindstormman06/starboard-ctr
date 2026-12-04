@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class PointShadowMode : uint8_t {
     Off,
@@ -30,4 +30,4 @@ struct PointShadowSettings {
     return resolution == 256U || resolution == 512U || resolution == 1024U;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

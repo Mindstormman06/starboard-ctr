@@ -3,7 +3,7 @@
 Two installation stages analyse the user's rooms: the interior sun (which
 triangles may stop casting toward each of 64 light directions) and the scene
 lights (where the rooms' own light sources are, their colour and reach). Their
-results are TriAevum's own analysis, not game content: per-triangle direction
+results are Sm3dl's own analysis, not game content: per-triangle direction
 bits and light placements. The release ships those results for the rooms of
 the supported revision, so Forge does not repeat about a quarter of an hour of
 analysis on every machine.
@@ -16,10 +16,10 @@ computes locally any room a table does not cover. A table never changes what
 is computed, only whether it is computed again: tests prove the result is
 byte-identical.
 
-Interior-sun masks: the native table of oot3d_interior_sun_prebuild.cpp
+Interior-sun masks: the native table of sm3dl_interior_sun_prebuild.cpp
 ("TISP"), keyed by the room's content fingerprint. Scene lights (JSON):
 
-    {"schema": "triaevum.scene-lights-rooms", "version": 1,
+    {"schema": "sm3dl.scene-lights-rooms", "version": 1,
      "catalog_version": 1, "generator_revision": 4, "romfs_sha256": "<64 hex>",
      "rooms": {"<room file SHA-256>": [emitter, ...]}}
 
@@ -52,12 +52,12 @@ except ImportError:
     from precompiled_title_layout import artifact
     import scene_lights
 
-FORMAT = "triaevum_precomputed_tables_v1"
+FORMAT = "sm3dl_precomputed_tables_v1"
 MASKS_ROLE = "precomputed_interior_sun"
 LIGHTS_ROLE = "precomputed_scene_lights"
 MASKS_PATH = "forge/precomputed/interior-sun.masks"
 LIGHTS_PATH = "forge/precomputed/scene-lights.json"
-LIGHTS_SCHEMA = "triaevum.scene-lights-rooms"
+LIGHTS_SCHEMA = "sm3dl.scene-lights-rooms"
 MASKS_MAGIC = b"TISP"
 MASKS_FORMAT = 1
 MAX_MASKS_BYTES = 256 * 1024 * 1024
@@ -227,7 +227,7 @@ def title_tables(root: Path, title: dict) -> dict[str, Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--runtime", type=Path, required=True, help="The release's TriAevum runtime")
+    parser.add_argument("--runtime", type=Path, required=True, help="The release's Sm3dl runtime")
     parser.add_argument("--romfs", type=Path, required=True, help="The supported revision's RomFS")
     parser.add_argument("--romfs-sha256", required=True)
     parser.add_argument("--output", type=Path, required=True, help="Publisher directory, outside the package")

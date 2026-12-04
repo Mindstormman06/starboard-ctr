@@ -1,31 +1,31 @@
 #pragma once
 
-#include "oot3d_native_whole_aot_runtime.h"
-#include "triaevum_title_aot_abi.h"
+#include "sm3dl_native_whole_aot_runtime.h"
+#include "sm3dl_title_aot_abi.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32Memory;
 
-std::span<const uint32_t> Oot3dWholeAotEntryPoints() noexcept;
+std::span<const uint32_t> Sm3dlWholeAotEntryPoints() noexcept;
 
-bool Oot3dWholeAotPluginV2Available() noexcept;
-bool Oot3dWholeAotPluginObservesMemoryWrites() noexcept;
-bool Oot3dWholeAotPluginExecutionActive() noexcept;
-[[noreturn]] void Oot3dWholeAotPluginObservableExit(
-    uint32_t pc, const oot3d::recomp::a32::GuestState &state);
+bool Sm3dlWholeAotPluginV2Available() noexcept;
+bool Sm3dlWholeAotPluginObservesMemoryWrites() noexcept;
+bool Sm3dlWholeAotPluginExecutionActive() noexcept;
+[[noreturn]] void Sm3dlWholeAotPluginObservableExit(
+    uint32_t pc, const sm3dl::recomp::a32::GuestState &state);
 
-bool ExecuteOot3dWholeAotFunction(
-    uint32_t pc, oot3d::recomp::a32::GuestState &state, NativeA32Memory &memory,
-    oot3d::recomp::a32::ExecutionResult *result, Oot3dWholeAotStats *stats,
-    Oot3dWholeAotExternalCall externalCall, uint32_t blockBudget,
-    uint32_t *blocksConsumed, oot3d::recomp::a32::BlockEntryCallback blockEntry,
+bool ExecuteSm3dlWholeAotFunction(
+    uint32_t pc, sm3dl::recomp::a32::GuestState &state, NativeA32Memory &memory,
+    sm3dl::recomp::a32::ExecutionResult *result, Sm3dlWholeAotStats *stats,
+    Sm3dlWholeAotExternalCall externalCall, uint32_t blockBudget,
+    uint32_t *blocksConsumed, sm3dl::recomp::a32::BlockEntryCallback blockEntry,
     void *blockEntryUser, const uint32_t *blockEntryPcs,
-    size_t blockEntryPcCount, const Oot3dAotBlockEntryFilter *blockEntryFilter,
+    size_t blockEntryPcCount, const Sm3dlAotBlockEntryFilter *blockEntryFilter,
     bool skipFirstBlockEntry, uint32_t stopPc);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

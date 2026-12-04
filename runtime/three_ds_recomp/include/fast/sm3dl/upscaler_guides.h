@@ -4,12 +4,12 @@
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // A temporal upscaler reconstructs at its colour input's extent, its render
 // resolution. Its depth, motion and reactive guides keep the scene target's
 // extent, which differs when a native display transfer resized the colour
-// (OoT3D renders its top screen twice as wide and halves it). The guides are
+// (SM3DL renders its top screen twice as wide and halves it). The guides are
 // then resampled to the colour's extent: each output texel covers the source
 // texels of its footprint, takes the depth and motion of the nearest of them
 // and the largest reactive value.
@@ -68,4 +68,4 @@ static_assert(sizeof(UpscalerGuideConstants) == 32);
 // 3 R32F depth, 4 RGBA16F motion, 5 R16F reactive (storage); 6 sampler.
 [[nodiscard]] std::string BuildUpscalerGuideResampleShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr const char* kPicaDirectionalShadowFragmentShader = "#version 450\nvoid main(){}\n";
 
@@ -61,4 +61,4 @@ BuildPicaShadowCasterAlphaFragmentShader(
     std::string_view source, uint64_t fragmentKey,
     const ::Fast::Renderer3ds::PicaShaderHookLayout& hooks);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

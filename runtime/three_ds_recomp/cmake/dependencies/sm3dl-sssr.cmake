@@ -1,6 +1,6 @@
 if(NOT THREE_DS_RECOMP_ENABLE_NRI OR NOT NRI_ENABLE_FFX_SDK)
     message(FATAL_ERROR
-        "OOT3D FidelityFX SSSR requires the NRI FidelityFX SDK dependency")
+        "SM3DL FidelityFX SSSR requires the NRI FidelityFX SDK dependency")
 endif()
 
 FetchContent_GetProperties(ffx)
@@ -25,7 +25,7 @@ set(_ffx_backend_shared "${_ffx_sdk}/src/backends/shared")
 set(_ffx_backend_vk "${_ffx_sdk}/src/backends/vk")
 set(_ffx_components "${_ffx_sdk}/src/components")
 set(_ffx_generated
-    "${CMAKE_CURRENT_BINARY_DIR}/oot3d-ffx-sssr-generated")
+    "${CMAKE_CURRENT_BINARY_DIR}/sm3dl-ffx-sssr-generated")
 set(_ffx_sc
     "${_ffx_sdk}/tools/binary_store/FidelityFX_SC.exe")
 set(THREE_DS_RECOMP_FFX_SHADER_BUNDLE "" CACHE PATH
@@ -60,7 +60,7 @@ if(THREE_DS_RECOMP_FFX_SHADER_BUNDLE)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     get_filename_component(_repository_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
     execute_process(COMMAND "${Python3_EXECUTABLE}"
-        "${_repository_root}/tools/triaevum_release/ffx_shader_bundle.py" install
+        "${_repository_root}/tools/sm3dl_release/ffx_shader_bundle.py" install
         --sdk "${_ffx_sdk}" --bundle "${THREE_DS_RECOMP_FFX_SHADER_BUNDLE}"
         --overlay "${_ffx_sssr_overlay}" --output "${_ffx_generated}"
         COMMAND_ERROR_IS_FATAL ANY)
@@ -78,18 +78,18 @@ execute_process(
     COMMAND ${CMAKE_COMMAND}
         -DFFX_SOURCE_DIR=${ffx_SOURCE_DIR}
         -P
-        ${CMAKE_CURRENT_LIST_DIR}/../patches/oot3d_fidelityfx_vk_core_aliases.cmake
+        ${CMAKE_CURRENT_LIST_DIR}/../patches/sm3dl_fidelityfx_vk_core_aliases.cmake
     COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND ${CMAKE_COMMAND}
     -DFFX_SOURCE_DIR=${ffx_SOURCE_DIR}
-    -P ${CMAKE_CURRENT_LIST_DIR}/../patches/oot3d_fidelityfx_vk_scratch_alignment.cmake
+    -P ${CMAKE_CURRENT_LIST_DIR}/../patches/sm3dl_fidelityfx_vk_scratch_alignment.cmake
     COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND ${CMAKE_COMMAND}
     -DFFX_SOURCE_DIR=${ffx_SOURCE_DIR}
-    -P ${CMAKE_CURRENT_LIST_DIR}/../patches/oot3d_fidelityfx_vk_bindless_pool.cmake
+    -P ${CMAKE_CURRENT_LIST_DIR}/../patches/sm3dl_fidelityfx_vk_bindless_pool.cmake
     COMMAND_ERROR_IS_FATAL ANY)
 
-function(_oot3d_ffx_compile_shader shader effect_define output_list)
+function(_sm3dl_ffx_compile_shader shader effect_define output_list)
     get_filename_component(_shader_name "${shader}" NAME_WE)
     set(_outputs
         "${_ffx_generated}/${_shader_name}_permutations.h"
@@ -145,7 +145,7 @@ endfunction()
 
 # Compiles one backend shader into the four FidelityFX variants (base, wave64,
 # 16-bit, wave64 16-bit). PERMUTATIONS are -D arguments with {..} value sets.
-function(_oot3d_ffx_compile_effect_shader shader output_list)
+function(_sm3dl_ffx_compile_effect_shader shader output_list)
     cmake_parse_arguments(PARSE_ARGV 2 _ARG "" "" "PERMUTATIONS;INCLUDES")
     get_filename_component(_shader_name "${shader}" NAME_WE)
     set(_outputs
@@ -208,11 +208,11 @@ file(GLOB _ffx_denoiser_shaders
     "${_ffx_backend_vk}/shaders/denoiser/*.glsl")
 set(_ffx_shader_outputs)
 foreach(_shader IN LISTS _ffx_sssr_shaders)
-    _oot3d_ffx_compile_shader(
+    _sm3dl_ffx_compile_shader(
         "${_shader}" FFX_SSSR_OPTION_INVERTED_DEPTH _ffx_shader_outputs)
 endforeach()
 foreach(_shader IN LISTS _ffx_denoiser_shaders)
-    _oot3d_ffx_compile_shader(
+    _sm3dl_ffx_compile_shader(
         "${_shader}" FFX_DENOISER_OPTION_INVERTED_DEPTH _ffx_shader_outputs)
 endforeach()
 if(THREE_DS_RECOMP_ENABLE_BRIXELIZER_GI)
@@ -228,11 +228,11 @@ if(THREE_DS_RECOMP_ENABLE_BRIXELIZER_GI)
             "${_brixelizer_count}/31 and ${_brixelizergi_count}/19")
     endif()
     foreach(_shader IN LISTS _ffx_brixelizer_shaders)
-        _oot3d_ffx_compile_effect_shader("${_shader}" _ffx_shader_outputs
+        _sm3dl_ffx_compile_effect_shader("${_shader}" _ffx_shader_outputs
             INCLUDES "${_ffx_include}/FidelityFX/gpu/brixelizer")
     endforeach()
     foreach(_shader IN LISTS _ffx_brixelizergi_shaders)
-        _oot3d_ffx_compile_effect_shader("${_shader}" _ffx_shader_outputs
+        _sm3dl_ffx_compile_effect_shader("${_shader}" _ffx_shader_outputs
             PERMUTATIONS
                 "-DFFX_BRIXELIZER_GI_OPTION_DEPTH_INVERTED={0,1}"
                 "-DFFX_BRIXELIZER_GI_OPTION_DISABLE_SPECULAR={0,1}"
@@ -242,31 +242,31 @@ if(THREE_DS_RECOMP_ENABLE_BRIXELIZER_GI)
                 "${_ffx_include}/FidelityFX/gpu/brixelizergi")
     endforeach()
 endif()
-add_custom_target(oot3d_ffx_sssr_shaders DEPENDS ${_ffx_shader_outputs})
+add_custom_target(sm3dl_ffx_sssr_shaders DEPENDS ${_ffx_shader_outputs})
 
 file(GLOB _ffx_shared_sources "${_ffx_shared}/*.cpp")
 file(GLOB _ffx_denoiser_sources "${_ffx_components}/denoiser/*.cpp")
 file(GLOB _ffx_sssr_sources "${_ffx_components}/sssr/*.cpp")
 
-add_library(oot3d_ffx_denoiser STATIC
+add_library(sm3dl_ffx_denoiser STATIC
     ${_ffx_shared_sources}
     ${_ffx_denoiser_sources})
-target_include_directories(oot3d_ffx_denoiser PUBLIC
+target_include_directories(sm3dl_ffx_denoiser PUBLIC
     "${_ffx_include}"
     PRIVATE "${_ffx_shared}")
-set_property(TARGET oot3d_ffx_denoiser PROPERTY CXX_STANDARD 17)
+set_property(TARGET sm3dl_ffx_denoiser PROPERTY CXX_STANDARD 17)
 
-add_library(oot3d_ffx_sssr STATIC
+add_library(sm3dl_ffx_sssr STATIC
     ${_ffx_shared_sources}
     ${_ffx_sssr_sources})
-target_include_directories(oot3d_ffx_sssr PUBLIC
+target_include_directories(sm3dl_ffx_sssr PUBLIC
     "${_ffx_include}"
     PRIVATE "${_ffx_shared}" "${_ffx_components}")
-target_link_libraries(oot3d_ffx_sssr PRIVATE oot3d_ffx_denoiser)
-set_property(TARGET oot3d_ffx_sssr PROPERTY CXX_STANDARD 17)
+target_link_libraries(sm3dl_ffx_sssr PRIVATE sm3dl_ffx_denoiser)
+set_property(TARGET sm3dl_ffx_sssr PROPERTY CXX_STANDARD 17)
 
-add_library(oot3d_ffx_sssr_backend_vk STATIC
-    "${CMAKE_CURRENT_LIST_DIR}/oot3d_ffx_vk_optional_stubs.cpp"
+add_library(sm3dl_ffx_sssr_backend_vk STATIC
+    "${CMAKE_CURRENT_LIST_DIR}/sm3dl_ffx_vk_optional_stubs.cpp"
     "${_ffx_shared}/ffx_assert.cpp"
     "${_ffx_shared}/ffx_breadcrumbs_list.cpp"
     "${_ffx_shared}/ffx_message.cpp"
@@ -275,19 +275,19 @@ add_library(oot3d_ffx_sssr_backend_vk STATIC
     "${_ffx_backend_shared}/blob_accessors/ffx_sssr_shaderblobs.cpp"
     "${_ffx_backend_vk}/ffx_vk.cpp"
     ${_ffx_shader_outputs})
-add_dependencies(oot3d_ffx_sssr_backend_vk oot3d_ffx_sssr_shaders)
-target_compile_definitions(oot3d_ffx_sssr_backend_vk PRIVATE
+add_dependencies(sm3dl_ffx_sssr_backend_vk sm3dl_ffx_sssr_shaders)
+target_compile_definitions(sm3dl_ffx_sssr_backend_vk PRIVATE
     FFX_DENOISER
     FFX_SSSR)
 if(WIN32)
     # The backend's two direct Vulkan 1.1 calls go through
-    # oot3d_ffx_vk_optional_stubs.cpp, so the runtime imports only Vulkan 1.0
-    # and WSI commands from vulkan-1.dll (tools/triaevum_release/vulkan_imports.py).
-    target_compile_definitions(oot3d_ffx_sssr_backend_vk PRIVATE
-        vkGetPhysicalDeviceFeatures2=oot3dFfxGetPhysicalDeviceFeatures2
-        vkGetPhysicalDeviceProperties2=oot3dFfxGetPhysicalDeviceProperties2)
+    # sm3dl_ffx_vk_optional_stubs.cpp, so the runtime imports only Vulkan 1.0
+    # and WSI commands from vulkan-1.dll (tools/sm3dl_release/vulkan_imports.py).
+    target_compile_definitions(sm3dl_ffx_sssr_backend_vk PRIVATE
+        vkGetPhysicalDeviceFeatures2=sm3dlFfxGetPhysicalDeviceFeatures2
+        vkGetPhysicalDeviceProperties2=sm3dlFfxGetPhysicalDeviceProperties2)
 endif()
-target_include_directories(oot3d_ffx_sssr_backend_vk PUBLIC
+target_include_directories(sm3dl_ffx_sssr_backend_vk PUBLIC
     "${_ffx_include}"
     PRIVATE
         "${_ffx_shared}"
@@ -295,41 +295,41 @@ target_include_directories(oot3d_ffx_sssr_backend_vk PUBLIC
         "${_ffx_backend_shared}/blob_accessors"
         "${_ffx_components}"
         "${_ffx_generated}")
-target_link_libraries(oot3d_ffx_sssr_backend_vk PUBLIC Vulkan::Vulkan)
-set_property(TARGET oot3d_ffx_sssr_backend_vk PROPERTY CXX_STANDARD 17)
+target_link_libraries(sm3dl_ffx_sssr_backend_vk PUBLIC Vulkan::Vulkan)
+set_property(TARGET sm3dl_ffx_sssr_backend_vk PROPERTY CXX_STANDARD 17)
 
-set(_ffx_effect_targets oot3d_ffx_denoiser oot3d_ffx_sssr oot3d_ffx_sssr_backend_vk)
+set(_ffx_effect_targets sm3dl_ffx_denoiser sm3dl_ffx_sssr sm3dl_ffx_sssr_backend_vk)
 if(THREE_DS_RECOMP_ENABLE_BRIXELIZER_GI)
     # One Vulkan backend serves every FidelityFX effect of the renderer.
-    target_sources(oot3d_ffx_sssr_backend_vk PRIVATE
+    target_sources(sm3dl_ffx_sssr_backend_vk PRIVATE
         "${_ffx_backend_shared}/blob_accessors/ffx_brixelizer_shaderblobs.cpp"
         "${_ffx_backend_shared}/blob_accessors/ffx_brixelizergi_shaderblobs.cpp")
-    target_compile_definitions(oot3d_ffx_sssr_backend_vk PRIVATE
+    target_compile_definitions(sm3dl_ffx_sssr_backend_vk PRIVATE
         FFX_BRIXELIZER
         FFX_BRIXELIZER_GI)
-    add_library(oot3d_ffx_brixelizer STATIC
+    add_library(sm3dl_ffx_brixelizer STATIC
         ${_ffx_shared_sources}
         "${_ffx_components}/brixelizer/ffx_brixelizer.cpp"
         "${_ffx_components}/brixelizer/ffx_brixelizer_raw.cpp")
-    target_include_directories(oot3d_ffx_brixelizer PUBLIC
+    target_include_directories(sm3dl_ffx_brixelizer PUBLIC
         "${_ffx_include}"
         PRIVATE "${_ffx_shared}" "${_ffx_components}")
-    set_property(TARGET oot3d_ffx_brixelizer PROPERTY CXX_STANDARD 17)
-    add_library(oot3d_ffx_brixelizergi STATIC
+    set_property(TARGET sm3dl_ffx_brixelizer PROPERTY CXX_STANDARD 17)
+    add_library(sm3dl_ffx_brixelizergi STATIC
         ${_ffx_shared_sources}
         "${_ffx_components}/brixelizergi/ffx_brixelizergi.cpp")
-    target_include_directories(oot3d_ffx_brixelizergi PUBLIC
+    target_include_directories(sm3dl_ffx_brixelizergi PUBLIC
         "${_ffx_include}"
         PRIVATE "${_ffx_shared}" "${_ffx_components}")
-    target_link_libraries(oot3d_ffx_brixelizergi PUBLIC oot3d_ffx_brixelizer)
-    set_property(TARGET oot3d_ffx_brixelizergi PROPERTY CXX_STANDARD 17)
-    list(APPEND _ffx_effect_targets oot3d_ffx_brixelizer oot3d_ffx_brixelizergi)
+    target_link_libraries(sm3dl_ffx_brixelizergi PUBLIC sm3dl_ffx_brixelizer)
+    set_property(TARGET sm3dl_ffx_brixelizergi PROPERTY CXX_STANDARD 17)
+    list(APPEND _ffx_effect_targets sm3dl_ffx_brixelizer sm3dl_ffx_brixelizergi)
     # GPU probe (no game data): both contexts on the local Vulkan device.
-    add_executable(oot3d_brixelizer_gi_context_probe EXCLUDE_FROM_ALL
-        "${CMAKE_CURRENT_LIST_DIR}/../../tests/oot3d_brixelizer_gi_context_probe.cpp")
-    target_link_libraries(oot3d_brixelizer_gi_context_probe PRIVATE
-        oot3d_ffx_brixelizergi oot3d_ffx_sssr_backend_vk Vulkan::Vulkan)
-    set_property(TARGET oot3d_brixelizer_gi_context_probe PROPERTY CXX_STANDARD 17)
+    add_executable(sm3dl_brixelizer_gi_context_probe EXCLUDE_FROM_ALL
+        "${CMAKE_CURRENT_LIST_DIR}/../../tests/sm3dl_brixelizer_gi_context_probe.cpp")
+    target_link_libraries(sm3dl_brixelizer_gi_context_probe PRIVATE
+        sm3dl_ffx_brixelizergi sm3dl_ffx_sssr_backend_vk Vulkan::Vulkan)
+    set_property(TARGET sm3dl_brixelizer_gi_context_probe PROPERTY CXX_STANDARD 17)
 endif()
 
 if(MSVC)
@@ -364,10 +364,10 @@ if(NOT WIN32)
             CONTENT "${_host_source}" @ONLY)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_header}")
     endforeach()
-    foreach(_target oot3d_ffx_denoiser oot3d_ffx_sssr oot3d_ffx_sssr_backend_vk)
+    foreach(_target sm3dl_ffx_denoiser sm3dl_ffx_sssr sm3dl_ffx_sssr_backend_vk)
         target_include_directories(${_target} BEFORE PUBLIC "${_ffx_host_overlay}")
         target_compile_options(${_target} PRIVATE -include
-            "${CMAKE_CURRENT_LIST_DIR}/oot3d_ffx_posix_compat.h")
+            "${CMAKE_CURRENT_LIST_DIR}/sm3dl_ffx_posix_compat.h")
         if(THREE_DS_RECOMP_FFX_SANITIZE)
             target_compile_options(${_target} PRIVATE -fsanitize=address -fno-omit-frame-pointer -g)
             target_link_options(${_target} INTERFACE -fsanitize=address)

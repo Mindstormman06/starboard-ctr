@@ -1,10 +1,10 @@
-#include "oot3d_native_owner_call_adapter.h"
+#include "sm3dl_native_owner_call_adapter.h"
 
 #include <algorithm>
 #include <limits>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kAapcsStackAlignment = 8U;
@@ -60,7 +60,7 @@ NativeA32OwnerCallAdapter::NativeA32OwnerCallAdapter(
 
 NativeA32OwnerExecutionScope NativeA32OwnerCallAdapter::BeginExecution(
     uint32_t ownerEntry,
-    const oot3d::recomp::a32::GuestState& callerState,
+    const sm3dl::recomp::a32::GuestState& callerState,
     std::string* error) {
     if (mActive) {
         SetError(error, "native A32 source owner is already active");
@@ -212,4 +212,4 @@ void NativeA32OwnerCallAdapter::SetError(
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

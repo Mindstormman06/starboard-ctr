@@ -1,8 +1,8 @@
 #pragma once
 
-#include "fast/oot3d/native_view_family.h"
-#include "fast/oot3d/pica_scene_frame.h"
-#include "fast/oot3d/scene_view_runtime.h"
+#include "fast/sm3dl/native_view_family.h"
+#include "fast/sm3dl/pica_scene_frame.h"
+#include "fast/sm3dl/scene_view_runtime.h"
 #include "fast/renderer3ds/pica_semantic_scene_view.h"
 
 #include <array>
@@ -11,7 +11,7 @@
 #include <optional>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using NativeSceneSemanticAvailability =
     ::Fast::Renderer3ds::PicaSemanticAvailability;
@@ -85,4 +85,4 @@ class NativeSceneView final {
     std::optional<NativeViewFamily> mPreviousViewFamily;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

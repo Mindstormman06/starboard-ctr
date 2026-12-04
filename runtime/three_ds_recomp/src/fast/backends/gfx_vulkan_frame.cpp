@@ -1,20 +1,20 @@
 // Vulkan backend: presentation settings and the frame (StartFrame, EndFrame, FinishRender).
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_internal.h"
-#include "fast/oot3d/grass_stage_profile.h"
+#include "fast/sm3dl/grass_stage_profile.h"
 #include "fast/renderer3ds/pica_surface_debug.h"
 #include "fast/renderer3ds/pica_surface_emission.h"
 
 namespace Fast {
 
 bool GfxRenderingAPIVulkan::ApplyPresentationSettings(
-    const Oot3d::TitlePresentationSettingsView& settings,
+    const Sm3dl::TitlePresentationSettingsView& settings,
     std::string* error) {
     if (!mInitialized || mFrameActive || settings.WindowMode > 2U ||
         settings.Width < 320U || settings.Height < 240U) {
         if (error != nullptr) {
             *error =
-                "invalid or unsafe OOT3D presentation-settings transaction";
+                "invalid or unsafe SM3DL presentation-settings transaction";
         }
         mDiagnostics.RecordPresentationTransaction(
             settings.TransactionKind, false, true);
@@ -57,7 +57,7 @@ bool GfxRenderingAPIVulkan::ApplyPresentationSettings(
         return true;
     }
 
-    Oot3d::TitlePresentationSettingsView previous;
+    Sm3dl::TitlePresentationSettingsView previous;
     if (mPresentationSettingsApplied) {
         previous = {
             mAppliedWindowMode,
@@ -78,7 +78,7 @@ bool GfxRenderingAPIVulkan::ApplyPresentationSettings(
         previous.VSync = mVsyncEnabled;
     }
 
-    const auto apply = [&](const Oot3d::TitlePresentationSettingsView& value,
+    const auto apply = [&](const Sm3dl::TitlePresentationSettingsView& value,
                            bool allowInjectedFailure) {
         const bool fullscreen = value.WindowMode != 0U;
         const bool borderless = value.WindowMode == 1U;
@@ -139,7 +139,7 @@ bool GfxRenderingAPIVulkan::ApplyPresentationSettings(
         }
         if (allowInjectedFailure) {
             const char* inject = std::getenv(
-                "OOT3D_GRAPHICS_TEST_FAIL_PRESENTATION_APPLY");
+                "SM3DL_GRAPHICS_TEST_FAIL_PRESENTATION_APPLY");
             if (inject != nullptr &&
                 std::string_view(inject) == "1") {
                 throw std::runtime_error(
@@ -150,7 +150,7 @@ bool GfxRenderingAPIVulkan::ApplyPresentationSettings(
 
     WaitForAllPresents();
     CheckVk(vkDeviceWaitIdle(mDevice),
-            "vkDeviceWaitIdle(OOT3D presentation settings)");
+            "vkDeviceWaitIdle(SM3DL presentation settings)");
     try {
         apply(settings, mPresentationSettingsApplied);
     } catch (const std::exception& applyException) {
@@ -158,7 +158,7 @@ bool GfxRenderingAPIVulkan::ApplyPresentationSettings(
             apply(previous, false);
         } catch (const std::exception& rollbackException) {
             throw std::runtime_error(
-                std::string("OOT3D presentation apply failed: ") +
+                std::string("SM3DL presentation apply failed: ") +
                 applyException.what() +
                 "; rollback failed: " + rollbackException.what());
         }
@@ -206,7 +206,7 @@ bool GfxRenderingAPIVulkan::ApplyPresentationSettings(
 
 void GfxRenderingAPIVulkan::StartFrame() {
     Renderer3ds::SlowStepScope slowStep("start_frame");
-    const char* traceEnvironment = std::getenv("TRIAEVUM_FRAME_START_TIMING");
+    const char* traceEnvironment = std::getenv("SM3DL_FRAME_START_TIMING");
     const bool traceStart = traceEnvironment != nullptr && std::string_view(traceEnvironment) == "1";
     auto startMark = traceStart ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     std::array<double, 7> startTimes{};
@@ -223,19 +223,19 @@ void GfxRenderingAPIVulkan::StartFrame() {
     // capture this sample's source image again instead of reusing alpha zero.
     std::erase_if(mHandledNativePicaTextureCopies,
                   [](const auto& entry) { return !entry.second.second; });
-    auto& settingsRuntime = Oot3d::GraphicsSettingsRuntime::Instance();
-    Oot3d::TickAmbientOcclusionDiagnostics(settingsRuntime, mFrameCounter);
-    Oot3d::TickDisplayDiagnostics(settingsRuntime, mFrameCounter);
+    auto& settingsRuntime = Sm3dl::GraphicsSettingsRuntime::Instance();
+    Sm3dl::TickAmbientOcclusionDiagnostics(settingsRuntime, mFrameCounter);
+    Sm3dl::TickDisplayDiagnostics(settingsRuntime, mFrameCounter);
     if (!mPresentationSettingsHeld) settingsRuntime.TickPresentation();
     const auto initialGraphicsSettings = settingsRuntime.Snapshot();
     const auto presentationRequest =
-        Oot3d::ResolveRendererPresentationRequest(
+        Sm3dl::ResolveRendererPresentationRequest(
             initialGraphicsSettings,
             settingsRuntime.PresentationStatus(),
             mPresentationSettingsApplied);
     if (presentationRequest.has_value() && !mPresentationSettingsHeld) {
         const auto& value = presentationRequest->Value;
-        const Oot3d::TitlePresentationSettingsView view{
+        const Sm3dl::TitlePresentationSettingsView view{
             static_cast<uint8_t>(value.Window),
             value.Width,
             value.Height,
@@ -248,16 +248,16 @@ void GfxRenderingAPIVulkan::StartFrame() {
                 !settingsRuntime.AcknowledgePresentationApplied(
                     initialGraphicsSettings)) {
                 SPDLOG_ERROR(
-                    "OOT3D renderer applied display settings but the "
+                    "SM3DL renderer applied display settings but the "
                     "transaction could not be acknowledged");
             }
         } else {
             if (presentationRequest->Kind ==
-                Oot3d::RendererPresentationRequestKind::Candidate) {
+                Sm3dl::RendererPresentationRequestKind::Candidate) {
                 settingsRuntime.RejectPresentationApply(
                     initialGraphicsSettings, presentationError);
             }
-            SPDLOG_ERROR("OOT3D display settings were not applied: {}",
+            SPDLOG_ERROR("SM3DL display settings were not applied: {}",
                          presentationError);
         }
     }
@@ -266,9 +266,9 @@ void GfxRenderingAPIVulkan::StartFrame() {
     mHiZExecutedThisFrame = false;
     mReflectionExecutedThisFrame = false;
     mReflectionProviderThisFrame =
-        Oot3d::ReflectionProvider::Off;
+        Sm3dl::ReflectionProvider::Off;
     mReflectionOutputEncodingThisFrame =
-        Oot3d::SceneColorEncoding::Unknown;
+        Sm3dl::SceneColorEncoding::Unknown;
     mGrassExecutedThisFrame = false;
     mLinearColorExecutedThisFrame = false;
     Renderer3ds::PicaSurfaceEmissionRegistry::Instance().BeginFrame();
@@ -276,19 +276,19 @@ void GfxRenderingAPIVulkan::StartFrame() {
     mNativeUiOverlayExecutedThisFrame = false;
     mUpscalerUsedD3d12ThisFrame = false;
     mUpscalerOutputEncodingThisFrame =
-        Oot3d::SceneColorEncoding::Unknown;
+        Sm3dl::SceneColorEncoding::Unknown;
     mUpscalerEffectsCompositedThisFrame = false;
     mCompositeExecutedThisFrame = false;
     mCompositeOutputEncodingThisFrame =
-        Oot3d::SceneColorEncoding::Unknown;
+        Sm3dl::SceneColorEncoding::Unknown;
     mTaaExecutedThisFrame = false;
     mTaaOutputEncodingThisFrame =
-        Oot3d::SceneColorEncoding::Unknown;
+        Sm3dl::SceneColorEncoding::Unknown;
     mTaaEffectsCompositedThisFrame = false;
     mSmaaExecutedThisFrame = false;
     mSmaaEffectsCompositedThisFrame = false;
     mSmaaOutputEncodingThisFrame =
-        Oot3d::SceneColorEncoding::Unknown;
+        Sm3dl::SceneColorEncoding::Unknown;
     mSmaaRenderTargetNamespace = 0;
     mSmaaDisplayPhysicalAddress = 0;
     mSmaaWidth = 0;
@@ -302,27 +302,27 @@ void GfxRenderingAPIVulkan::StartFrame() {
     mNativePicaDepthWritingDrawsThisFrame = 0;
     mCustomTextureUploadBytesThisFrame = 0;
     if (mFrameCounter > 3U) {
-        Oot3d::GrassSceneBridge::Instance().PruneBeforeFrame(mFrameCounter - 2U);
+        Sm3dl::GrassSceneBridge::Instance().PruneBeforeFrame(mFrameCounter - 2U);
     }
     settingsRuntime.SetCapability(
-        Oot3d::GraphicsCapability::ValidViewMetadata,
-        Oot3d::SceneViewRuntime::Instance().LatestPerspective().has_value(),
+        Sm3dl::GraphicsCapability::ValidViewMetadata,
+        Sm3dl::SceneViewRuntime::Instance().LatestPerspective().has_value(),
         "No valid perspective frustum has been published by the game runtime");
-    if (const char* grassSmoke = std::getenv("OOT3D_GRAPHICS_GRASS_AUTO");
+    if (const char* grassSmoke = std::getenv("SM3DL_GRAPHICS_GRASS_AUTO");
         grassSmoke != nullptr && std::string_view(grassSmoke) == "1") {
         auto candidate = settingsRuntime.Snapshot();
         if (candidate.Grass.Rules.empty()) {
             const auto selectors =
-                Oot3d::GrassSceneBridge::Instance().AvailableTextures();
+                Sm3dl::GrassSceneBridge::Instance().AvailableTextures();
             static bool grassSmokeSourceReported = false;
             if (!selectors.empty() && !grassSmokeSourceReported) {
                 std::fprintf(stderr,
-                    "OOT3D grass smoke: %zu source meshes, %zu texture selectors\n",
-                    Oot3d::GrassSceneBridge::Instance().Size(), selectors.size());
+                    "SM3DL grass smoke: %zu source meshes, %zu texture selectors\n",
+                    Sm3dl::GrassSceneBridge::Instance().Size(), selectors.size());
                 grassSmokeSourceReported = true;
             }
             uint64_t requestedHash = 0U;
-            if (const char* hash = std::getenv("OOT3D_GRAPHICS_GRASS_HASH");
+            if (const char* hash = std::getenv("SM3DL_GRAPHICS_GRASS_HASH");
                 hash != nullptr) {
                 char* end = nullptr;
                 requestedHash = std::strtoull(hash, &end, 16);
@@ -333,7 +333,7 @@ void GfxRenderingAPIVulkan::StartFrame() {
                  index < selectors.size() && addedRules < 128U; ++index) {
                 if (requestedHash != 0U &&
                     selectors[index].Rgba8Hash != requestedHash) continue;
-                Oot3d::GrassPlacementRule rule;
+                Sm3dl::GrassPlacementRule rule;
                 rule.RuleId = static_cast<uint32_t>(addedRules + 1U);
                 rule.Target = selectors[index];
                 rule.InputBlack = 0.0F;
@@ -341,8 +341,8 @@ void GfxRenderingAPIVulkan::StartFrame() {
                 ++addedRules;
             }
             if (!candidate.Grass.Rules.empty()) {
-                candidate.Preset = Oot3d::GraphicsPreset::Custom;
-                candidate.Grass.Quality = Oot3d::GrassQuality::Medium;
+                candidate.Preset = Sm3dl::GraphicsPreset::Custom;
+                candidate.Grass.Quality = Sm3dl::GrassQuality::Medium;
                 candidate.Grass.Generation.InstancesPerSquareMeter =
                     3.0F;
                 candidate.Grass.MaxInstancesPerRoom = 30000U;
@@ -360,19 +360,19 @@ void GfxRenderingAPIVulkan::StartFrame() {
     {
         auto& effects = graphicsSnapshot.Value.Effects;
         const auto capabilities = settingsRuntime.Capabilities();
-        mWaterOnlyReflections = effects.Reflections == Oot3d::ReflectionMode::Off && effects.WaterReflections &&
-            Oot3d::UsesFullSceneLighting(effects.SurfaceLighting) &&
-            capabilities.Has(Oot3d::GraphicsCapability::NriInterop) &&
-            capabilities.Has(Oot3d::GraphicsCapability::ValidViewMetadata);
+        mWaterOnlyReflections = effects.Reflections == Sm3dl::ReflectionMode::Off && effects.WaterReflections &&
+            Sm3dl::UsesFullSceneLighting(effects.SurfaceLighting) &&
+            capabilities.Has(Sm3dl::GraphicsCapability::NriInterop) &&
+            capabilities.Has(Sm3dl::GraphicsCapability::ValidViewMetadata);
         if (mWaterOnlyReflections) {
-            effects.Reflections = Oot3d::ReflectionMode::HiZ;
+            effects.Reflections = Sm3dl::ReflectionMode::HiZ;
             effects.ReflectionMaterials.clear();
             // The water's reflectance weighs the trace; open water reaches far.
             effects.ReflectionStrength = 1.0F;
             effects.ReflectionMaxDistance = std::max(effects.ReflectionMaxDistance, 3000.0F);
         }
     }
-#if defined(TRIAEVUM_RENDERER_DEVELOPER_TOOLS)
+#if defined(SM3DL_RENDERER_DEVELOPER_TOOLS)
     Renderer3ds::PicaSurfaceDebug::Instance().BeginFrame();
 #endif
     const auto& nextGraphicsSettings = graphicsSnapshot.Value;
@@ -418,7 +418,7 @@ void GfxRenderingAPIVulkan::StartFrame() {
     mPicaShaderPipelineCache.BeginFrame(
         mFrameGraphicsSettingsRevision);
     auto& azaharTexturePacks =
-        ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance();
+        ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance();
     if (mAzaharConfiguredSettingsRevision !=
         mFrameGraphicsSettingsRevision) {
         azaharTexturePacks.Configure({
@@ -439,26 +439,26 @@ void GfxRenderingAPIVulkan::StartFrame() {
         azaharTexturePacks.Generation();
     const auto materialRevision = azaharTexturePacks.MaterialRevision();
     if (mFrameMaterialRevision != materialRevision &&
-        Oot3d::UsesPbrMaterials(graphicsSettings.Effects.SurfaceLighting)) {
+        Sm3dl::UsesPbrMaterials(graphicsSettings.Effects.SurfaceLighting)) {
         mTemporalAaPass.ResetHistory();
         mTaaOutputValid = false;
     }
     mFrameMaterialRevision = materialRevision;
-    const char* taaEnvironment = std::getenv("OOT3D_GRAPHICS_TAA");
-    const char* motionEnvironment = std::getenv("OOT3D_GRAPHICS_MOTION");
-    const Oot3d::AntiAliasingFrameCapabilities aaCapabilities{
+    const char* taaEnvironment = std::getenv("SM3DL_GRAPHICS_TAA");
+    const char* motionEnvironment = std::getenv("SM3DL_GRAPHICS_MOTION");
+    const Sm3dl::AntiAliasingFrameCapabilities aaCapabilities{
         mNativePicaDepthResolveMode != VK_RESOLVE_MODE_NONE,
         (mNativePicaSupportedSampleCounts & VK_SAMPLE_COUNT_2_BIT) != 0U,
         (mNativePicaSupportedSampleCounts & VK_SAMPLE_COUNT_4_BIT) != 0U,
         (mNativePicaSupportedSampleCounts & VK_SAMPLE_COUNT_8_BIT) != 0U};
-    const auto aaPolicy = Oot3d::ResolveAntiAliasingFramePolicy(
+    const auto aaPolicy = Sm3dl::ResolveAntiAliasingFramePolicy(
         graphicsSettings, aaCapabilities,
         taaEnvironment != nullptr &&
             std::string_view(taaEnvironment) == "1",
         motionEnvironment != nullptr &&
             std::string_view(motionEnvironment) == "1");
     mNativeFidelityProfile =
-        graphicsSettings.Preset == Oot3d::GraphicsPreset::Authentic;
+        graphicsSettings.Preset == Sm3dl::GraphicsPreset::Authentic;
     mTemporalJitterEnabled =
         !mNativeFidelityProfile && aaPolicy.TemporalJitter;
     mPresentationWorldSurface =
@@ -469,77 +469,77 @@ void GfxRenderingAPIVulkan::StartFrame() {
     // The rendering snapshot already disables GI outside per-pixel lighting
     // and under native presentation.
     const bool globalIlluminationRequested =
-        graphicsSettings.Effects.GlobalIllumination.Mode != Oot3d::GlobalIlluminationMode::Off &&
+        graphicsSettings.Effects.GlobalIllumination.Mode != Sm3dl::GlobalIlluminationMode::Off &&
         !mNativeFidelityProfile;
     const bool screenSpaceGlobalIlluminationRequested =
         globalIlluminationRequested &&
-        graphicsSettings.Effects.GlobalIllumination.Mode == Oot3d::GlobalIlluminationMode::ScreenSpace;
+        graphicsSettings.Effects.GlobalIllumination.Mode == Sm3dl::GlobalIlluminationMode::ScreenSpace;
     // GI and temporal MXAO reproject their history with the scene's motion
     // vectors.
     const bool temporalAmbientOcclusionRequested =
-        graphicsSettings.Effects.AmbientOcclusion == Oot3d::AmbientOcclusionMode::Mxao &&
+        graphicsSettings.Effects.AmbientOcclusion == Sm3dl::AmbientOcclusionMode::Mxao &&
         graphicsSettings.Effects.MxaoTemporal;
     mTemporalMotionEnabled =
         !mNativeFidelityProfile &&
         (aaPolicy.TemporalMotion || globalIlluminationRequested || temporalAmbientOcclusionRequested);
-    const Oot3d::PicaAttachmentFeatureRequests extensionRequests{
+    const Sm3dl::PicaAttachmentFeatureRequests extensionRequests{
         graphicsSettings.Effects.DirectionalShadows.Mode ==
-            Oot3d::DirectionalShadowMode::VirtualShadowMaps,
-        graphicsSettings.Effects.AmbientOcclusion != Oot3d::AmbientOcclusionMode::Off,
-        graphicsSettings.Effects.Toon != Oot3d::ToonMode::Off &&
+            Sm3dl::DirectionalShadowMode::VirtualShadowMaps,
+        graphicsSettings.Effects.AmbientOcclusion != Sm3dl::AmbientOcclusionMode::Off,
+        graphicsSettings.Effects.Toon != Sm3dl::ToonMode::Off &&
             graphicsSettings.Effects.ToonStyle.OutlineEnabled,
         graphicsSettings.Effects.Reflections !=
-            Oot3d::ReflectionMode::Off,
+            Sm3dl::ReflectionMode::Off,
         mTemporalMotionEnabled,
-        graphicsSettings.Grass.Quality != Oot3d::GrassQuality::Off,
+        graphicsSettings.Grass.Quality != Sm3dl::GrassQuality::Off,
         globalIlluminationRequested,
-        graphicsSettings.Effects.PointShadows.Mode == Oot3d::PointShadowMode::CubeMaps,
-        Oot3d::EffectsReadFaceNormal(graphicsSettings.Effects) ||
+        graphicsSettings.Effects.PointShadows.Mode == Sm3dl::PointShadowMode::CubeMaps,
+        Sm3dl::EffectsReadFaceNormal(graphicsSettings.Effects) ||
             (screenSpaceGlobalIlluminationRequested &&
-             Oot3d::GlobalIlluminationReadsFaceNormal(graphicsSettings.Effects.GlobalIllumination)),
+             Sm3dl::GlobalIlluminationReadsFaceNormal(graphicsSettings.Effects.GlobalIllumination)),
         screenSpaceGlobalIlluminationRequested,
-        graphicsSettings.Effects.DirectionalShadows.Mode == Oot3d::DirectionalShadowMode::VirtualShadowMaps &&
+        graphicsSettings.Effects.DirectionalShadows.Mode == Sm3dl::DirectionalShadowMode::VirtualShadowMaps &&
             graphicsSettings.Effects.DirectionalShadows.ContactShadows.Enabled,
     };
     if (!mPicaExtensionRequests.has_value() ||
         *mPicaExtensionRequests != extensionRequests) {
-        auto graph = Oot3d::BuildPicaExtensionGraph(extensionRequests);
+        auto graph = Sm3dl::BuildPicaExtensionGraph(extensionRequests);
         if (!graph.Valid()) {
             throw std::runtime_error(
                 "PICA extension graph is invalid: " + graph.Error);
         }
         auto directionalShadowMapBarriers =
-            Oot3d::BuildEffectPassBarrierPlan(
+            Sm3dl::BuildEffectPassBarrierPlan(
                 graph,
-                Oot3d::PicaExtensionPassName(
-                    Oot3d::PicaExtensionPass::DirectionalShadowMap));
+                Sm3dl::PicaExtensionPassName(
+                    Sm3dl::PicaExtensionPass::DirectionalShadowMap));
         auto directionalShadowSchedule =
-            Oot3d::BuildPicaEffectPassSchedulePlan(
+            Sm3dl::BuildPicaEffectPassSchedulePlan(
                 graph,
-                Oot3d::PicaExtensionPassName(
-                    Oot3d::PicaExtensionPass::DirectionalShadowMap),
-                Oot3d::EffectContractKind::AuxiliaryOutput);
-        auto pointShadowMapBarriers = Oot3d::BuildEffectPassBarrierPlan(
-            graph, Oot3d::PicaExtensionPassName(Oot3d::PicaExtensionPass::PointShadowMap));
-        auto pointShadowSchedule = Oot3d::BuildPicaEffectPassSchedulePlan(
-            graph, Oot3d::PicaExtensionPassName(Oot3d::PicaExtensionPass::PointShadowMap),
-            Oot3d::EffectContractKind::AuxiliaryOutput);
+                Sm3dl::PicaExtensionPassName(
+                    Sm3dl::PicaExtensionPass::DirectionalShadowMap),
+                Sm3dl::EffectContractKind::AuxiliaryOutput);
+        auto pointShadowMapBarriers = Sm3dl::BuildEffectPassBarrierPlan(
+            graph, Sm3dl::PicaExtensionPassName(Sm3dl::PicaExtensionPass::PointShadowMap));
+        auto pointShadowSchedule = Sm3dl::BuildPicaEffectPassSchedulePlan(
+            graph, Sm3dl::PicaExtensionPassName(Sm3dl::PicaExtensionPass::PointShadowMap),
+            Sm3dl::EffectContractKind::AuxiliaryOutput);
         if (extensionRequests.PointShadows &&
             (!pointShadowMapBarriers.Valid() || !pointShadowSchedule.Valid() ||
-             !Oot3d::PicaExtensionPassEnabled(graph, Oot3d::PicaExtensionPass::PointShadowLighting))) {
+             !Sm3dl::PicaExtensionPassEnabled(graph, Sm3dl::PicaExtensionPass::PointShadowLighting))) {
             throw std::runtime_error("PICA extension graph did not compile point shadow contracts");
         }
         auto interactiveGrassProvider =
-            Oot3d::BuildEffectGeometryProviderPlan(
+            Sm3dl::BuildEffectGeometryProviderPlan(
                 graph,
-                Oot3d::PicaExtensionPassName(
-                    Oot3d::PicaExtensionPass::InteractiveGrass));
+                Sm3dl::PicaExtensionPassName(
+                    Sm3dl::PicaExtensionPass::InteractiveGrass));
         if (extensionRequests.DirectionalShadows &&
             (!directionalShadowMapBarriers.Valid() ||
              !directionalShadowSchedule.Valid() ||
-             !Oot3d::PicaExtensionPassEnabled(
+             !Sm3dl::PicaExtensionPassEnabled(
                  graph,
-                 Oot3d::PicaExtensionPass::DirectionalShadowLighting))) {
+                 Sm3dl::PicaExtensionPass::DirectionalShadowLighting))) {
             throw std::runtime_error(
                 "PICA extension graph did not compile directional shadow contracts");
         }
@@ -550,8 +550,8 @@ void GfxRenderingAPIVulkan::StartFrame() {
         }
         // Disabling the field (GI off) releases its world: re-enabling it
         // later must not trace geometry of a world seen before.
-        if (Oot3d::PicaExtensionPassEnabled(mPicaExtensionGraph, Oot3d::PicaExtensionPass::SceneDistanceField) &&
-            !Oot3d::PicaExtensionPassEnabled(graph, Oot3d::PicaExtensionPass::SceneDistanceField)) {
+        if (Sm3dl::PicaExtensionPassEnabled(mPicaExtensionGraph, Sm3dl::PicaExtensionPass::SceneDistanceField) &&
+            !Sm3dl::PicaExtensionPassEnabled(graph, Sm3dl::PicaExtensionPass::SceneDistanceField)) {
             mBrixelizerGiPass.ResetHistory();
             mBrixelizerScene.Reset();
         }
@@ -582,7 +582,7 @@ void GfxRenderingAPIVulkan::StartFrame() {
             "Native Fidelity requested auxiliary PICA attachments");
     }
     mTemporalJitterPixels = mTemporalJitterEnabled
-        ? Oot3d::TemporalJitterForFrame(
+        ? Sm3dl::TemporalJitterForFrame(
               mTemporalJitterSequence,
               aaPolicy.TemporalJitterPhases).PixelOffset
         : std::array<float, 2>{};
@@ -593,13 +593,13 @@ void GfxRenderingAPIVulkan::StartFrame() {
         mTaaOutputValid = false;
         mTemporalAaPass.ResetHistory();
     }
-    if (graphicsSettings.Effects.AmbientOcclusion == Oot3d::AmbientOcclusionMode::Off) {
+    if (graphicsSettings.Effects.AmbientOcclusion == Sm3dl::AmbientOcclusionMode::Off) {
         // The image may remain allocated for cheap re-enabling, but it must no
         // longer be eligible for scanout composition as soon as AO is Off.
         mAmbientOcclusionOutputValid = false;
     }
     const float requestedInternalResolutionScale =
-        Oot3d::ResolveInternalResolutionScale(graphicsSettings);
+        Sm3dl::ResolveInternalResolutionScale(graphicsSettings);
     mSpatialAaMode = aaPolicy.SpatialAaMode;
     if (mVsyncEnabled != graphicsSettings.VSync) {
         mVsyncEnabled = graphicsSettings.VSync;
@@ -683,13 +683,13 @@ void GfxRenderingAPIVulkan::StartFrame() {
             const auto result =
                 mNriSwapchain.Acquire(mCurrentFrame, mCurrentImage);
             if (result ==
-                Oot3d::NriSwapchainOperationResult::OutOfDate) {
+                Sm3dl::NriSwapchainOperationResult::OutOfDate) {
                 mSwapchainDirty = true;
                 // Let the host pump window events before retrying acquisition.
                 return;
             }
             if (result !=
-                Oot3d::NriSwapchainOperationResult::Success) {
+                Sm3dl::NriSwapchainOperationResult::Success) {
                 throw std::runtime_error(
                     "NRI AcquireNextTexture failed: " +
                     mNriSwapchain.UnavailableReason());
@@ -729,7 +729,7 @@ void GfxRenderingAPIVulkan::StartFrame() {
         mNativePicaRenderTargets.begin(), mNativePicaRenderTargets.end(),
         [&](const auto& entry) {
             const auto& [key, target] = entry;
-            const auto expected = Oot3d::ResolveNativePicaRenderExtent(
+            const auto expected = Sm3dl::ResolveNativePicaRenderExtent(
                 {key.Width, key.Height},
                 {mSwapchainExtent.width, mSwapchainExtent.height},
                 mInternalResolutionScale);
@@ -741,9 +741,9 @@ void GfxRenderingAPIVulkan::StartFrame() {
     settingsRuntime.PublishDisplayMetrics({
         mSwapchainExtent.width, mSwapchainExtent.height, 0, 0,
         mInternalResolutionScale,
-        !mWindowBackend->IsFullscreen() ? Oot3d::WindowMode::Windowed :
-        mWindowBackend->IsWindowedFullscreen() ? Oot3d::WindowMode::Borderless :
-                                               Oot3d::WindowMode::ExclusiveFullscreen});
+        !mWindowBackend->IsFullscreen() ? Sm3dl::WindowMode::Windowed :
+        mWindowBackend->IsWindowedFullscreen() ? Sm3dl::WindowMode::Borderless :
+                                               Sm3dl::WindowMode::ExclusiveFullscreen});
 
     if (mImagesInFlight[mCurrentImage] != VK_NULL_HANDLE) {
         CheckVk(vkWaitForFences(mDevice, 1, &mImagesInFlight[mCurrentImage], VK_TRUE,
@@ -769,12 +769,12 @@ void GfxRenderingAPIVulkan::StartFrame() {
     CheckVk(vkBeginCommandBuffer(mCommandBuffers[mCurrentFrame], &beginInfo), "vkBeginCommandBuffer");
     if (mNriInterop.Available() &&
         !mNriInterop.WrapFrameCommandBuffer(mCurrentFrame, mCommandBuffers[mCurrentFrame])) {
-        SPDLOG_WARN("OOT3D Vulkan NRI could not wrap frame command buffer {}", mCurrentFrame);
+        SPDLOG_WARN("SM3DL Vulkan NRI could not wrap frame command buffer {}", mCurrentFrame);
     }
     mFrameActive = true;
     PrepareRecordedDlssFeature();
     ++mFrameCounter;
-    Oot3d::BeginGrassStageFrame(mFrameCounter);
+    Sm3dl::BeginGrassStageFrame(mFrameCounter);
     mSurfaceCalibrationTrace.BeginFrame(mFrameCounter);
     mDrawCallCountThisFrame = 0;
     mRenderPassActive = false;
@@ -821,9 +821,9 @@ void GfxRenderingAPIVulkan::StartFrame() {
         mFrameCounter > kFramesInFlight) {
         if (timings)
             mDiagnostics.SetGpuTimings(mFrameCounter - kFramesInFlight, *timings);
-        if (Oot3d::GrassStageProfileEnabled()) {
-            const auto measured = timings.value_or(Oot3dVulkanGpuTimings{});
-            Oot3d::ReportGrassStageFrame(
+        if (Sm3dl::GrassStageProfileEnabled()) {
+            const auto measured = timings.value_or(Sm3dlVulkanGpuTimings{});
+            Sm3dl::ReportGrassStageFrame(
                 mFrameCounter - kFramesInFlight, measured.GrassMilliseconds.value_or(-1),
                 measured.GrassCompactionMilliseconds.value_or(-1), measured.GrassBladesMilliseconds.value_or(-1),
                 measured.GrassShadowsMilliseconds.value_or(-1), measured.GrassLightingMilliseconds.value_or(-1));
@@ -839,7 +839,7 @@ void GfxRenderingAPIVulkan::StartFrame() {
         double total = 0;
         for (double ms : startTimes) total += ms;
         if (total >= 10.0) {
-            std::fprintf(stderr, "TRIAEVUM_SLOW_FRAME_START frame=%llu settings_ms=%.3f present_wait_ms=%.3f transitions_ms=%.3f fence_ms=%.3f retire_ms=%.3f acquire_ms=%.3f finish_ms=%.3f\n",
+            std::fprintf(stderr, "SM3DL_SLOW_FRAME_START frame=%llu settings_ms=%.3f present_wait_ms=%.3f transitions_ms=%.3f fence_ms=%.3f retire_ms=%.3f acquire_ms=%.3f finish_ms=%.3f\n",
                 static_cast<unsigned long long>(mFrameCounter), startTimes[0], startTimes[1],
                 startTimes[2], startTimes[3], startTimes[4], startTimes[5], startTimes[6]);
         }
@@ -852,8 +852,8 @@ void GfxRenderingAPIVulkan::EndFrame() {
         return;
     }
     StoreDlssFeatureRecord();
-    if (mOot3dShadow2dPassActive) {
-        EndOot3dShadow2dDepthEncodePass();
+    if (mSm3dlShadow2dPassActive) {
+        EndSm3dlShadow2dDepthEncodePass();
     }
     EndNativePicaRenderPass();
     if (!mNativePicaPresentedThisFrame &&
@@ -903,10 +903,10 @@ void GfxRenderingAPIVulkan::FinishRender() {
         // Throughput benchmark: the frame is complete once submitted.
     } else if (mNriSwapchain.Active()) {
         const auto result = mNriSwapchain.Present(mCurrentImage);
-        if (result == Oot3d::NriSwapchainOperationResult::OutOfDate) {
+        if (result == Sm3dl::NriSwapchainOperationResult::OutOfDate) {
             mSwapchainDirty = true;
         } else if (result !=
-                   Oot3d::NriSwapchainOperationResult::Success) {
+                   Sm3dl::NriSwapchainOperationResult::Success) {
             throw std::runtime_error(
                 "NRI QueuePresent failed: " +
                 mNriSwapchain.UnavailableReason());

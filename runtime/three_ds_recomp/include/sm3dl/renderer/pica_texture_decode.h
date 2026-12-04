@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 
 bool DecodePicaTextureRgba8(
     uint8_t nativeFormat, uint16_t width, uint16_t height,
@@ -19,4 +19,4 @@ bool DecodePicaTextureRgba8Reference(
     std::span<const uint8_t> nativeBytes, std::vector<uint8_t>& rgba8,
     std::string* error = nullptr);
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

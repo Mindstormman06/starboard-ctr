@@ -3,7 +3,7 @@
 // Whole-AOT code uses MemoryBus only as its guest-memory ABI.  These are the
 // base-class sized/atomic defaults and RTTI anchor; this file intentionally
 // contains no decoded instruction execution or dispatcher.
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 bool MemoryBus::Read8(std::uint32_t address, std::uint8_t* value) {
     std::uint32_t word = 0U;
@@ -89,4 +89,4 @@ bool MemoryBus::AtomicSwap(
     return false;
 }
 
-} // namespace oot3d::recomp::a32
+} // namespace sm3dl::recomp::a32

@@ -12,21 +12,21 @@ $ErrorActionPreference = "Stop"
 
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$harness = Join-Path $rendererRoot "tools\Invoke-Oot3dRendererDev.ps1"
+$harness = Join-Path $rendererRoot "tools\Invoke-Sm3dlndererDev.ps1"
 $buildScript = Join-Path $rendererRoot `
-    "..\..\tools\oot3d\build_fast_dev.ps1"
+    "..\..\tools\sm3dl\build_fast_dev.ps1"
 $buildDirectory = Join-Path $rendererRoot ".renderer-dev\build"
 $foundationTests = Join-Path $buildDirectory `
-    "three_ds_recomp_runtime\tests\oot3d_graphics_foundation_tests.exe"
+    "three_ds_recomp_runtime\tests\sm3dl_graphics_foundation_tests.exe"
 $diagnosticsPath = Join-Path $rendererRoot `
     ".renderer-dev\artifacts\vulkan-diagnostics.json"
 
 $environmentNames = @(
-    "OOT3D_GRAPHICS_RENDER_SCALE",
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_AO_QUALITY",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_VULKAN_VALIDATION"
+    "SM3DL_GRAPHICS_RENDER_SCALE",
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_AO_QUALITY",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_VULKAN_VALIDATION"
 )
 $previousEnvironment = @{}
 foreach ($name in $environmentNames) {
@@ -36,29 +36,29 @@ foreach ($name in $environmentNames) {
 
 try {
     if (-not $SkipBuild) {
-        & $buildScript -Target oot3d_graphics_foundation_tests `
+        & $buildScript -Target sm3dl_graphics_foundation_tests `
             -BuildDirectory $buildDirectory -Parallel 2 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to build render-resolution contract tests"
         }
         & $foundationTests `
-            "--gtest_filter=Oot3dRenderResolution.*:Oot3dTemporalHistory.*" |
+            "--gtest_filter=Sm3dlnderResolution.*:Sm3dlTemporalHistory.*" |
             Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Render-resolution contract tests failed"
         }
-        & $buildScript -Target oot3d_native_game `
+        & $buildScript -Target sm3dl_native_game `
             -BuildDirectory $buildDirectory -Parallel 2 | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to build the native game"
         }
     }
 
-    $env:OOT3D_GRAPHICS_RENDER_SCALE = "1.0"
-    $env:OOT3D_GRAPHICS_AO = "1"
-    $env:OOT3D_GRAPHICS_AO_QUALITY = "1"
-    $env:OOT3D_GRAPHICS_TAA = "1"
-    $env:OOT3D_VULKAN_VALIDATION = "1"
+    $env:SM3DL_GRAPHICS_RENDER_SCALE = "1.0"
+    $env:SM3DL_GRAPHICS_AO = "1"
+    $env:SM3DL_GRAPHICS_AO_QUALITY = "1"
+    $env:SM3DL_GRAPHICS_TAA = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
     & $harness -SkipBuild -RenderScaleTransitionSmoke `
         -Frames $Frames -MaxSeconds $MaxSeconds | Out-Host
     if ($LASTEXITCODE -ne 0) {

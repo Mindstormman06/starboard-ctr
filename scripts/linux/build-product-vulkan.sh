@@ -20,7 +20,7 @@ nlohmann_cmake=${dependency_root}/nlohmann-json/usr/share/cmake/nlohmann_json
 tinyxml_cmake=${dependency_root}/tinyxml2/usr/lib/cmake/tinyxml2
 
 for required in \
-    "${generated_dir}/oot3d_whole_aot_generated.cpp" \
+    "${generated_dir}/sm3dl_whole_aot_generated.cpp" \
     "${generated_dir}/whole_aot_cpp_manifest.json" \
     "${aot_program}" "${selection}" "${code_bin}" "${exheader}" \
     "${vulkan_include}/vulkan/vulkan.h" \
@@ -34,25 +34,25 @@ done
 
 cmake -S "${repo_root}" -B "${build_dir}" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DOOT3D_ENABLE_VULKAN_RENDERER=ON \
+    -DSM3DL_ENABLE_VULKAN_RENDERER=ON \
     -DTHREE_DS_RECOMP_ENABLE_VULKAN=ON \
     -DTHREE_DS_RECOMP_ENABLE_NRI=OFF \
     -DTHREE_DS_RECOMP_ENABLE_SSSR=OFF \
-    -DOOT3D_WHOLE_AOT_PRODUCT_MODE=ON \
-    -DOOT3D_REQUIRE_WHOLE_AOT=ON \
-    -DOOT3D_REBUILD_WHOLE_AOT=ON \
-    -DOOT3D_REGENERATE_WHOLE_AOT=OFF \
-    -DOOT3D_WHOLE_AOT_GENERATED_DIR="${generated_dir}" \
-    -DOOT3D_WHOLE_AOT_PROGRAM="${aot_program}" \
-    -DOOT3D_WHOLE_AOT_SELECTION="${selection}" \
-    -DOOT3D_WHOLE_AOT_CODE_BIN="${code_bin}" \
-    -DOOT3D_WHOLE_AOT_EXHEADER="${exheader}" \
-    -DOOT3D_WHOLE_AOT_MAX_PARALLEL_COMPILES=4 \
+    -DSM3DL_WHOLE_AOT_PRODUCT_MODE=ON \
+    -DSM3DL_REQUIRE_WHOLE_AOT=ON \
+    -DSM3DL_REBUILD_WHOLE_AOT=ON \
+    -DSM3DL_REGENERATE_WHOLE_AOT=OFF \
+    -DSM3DL_WHOLE_AOT_GENERATED_DIR="${generated_dir}" \
+    -DSM3DL_WHOLE_AOT_PROGRAM="${aot_program}" \
+    -DSM3DL_WHOLE_AOT_SELECTION="${selection}" \
+    -DSM3DL_WHOLE_AOT_CODE_BIN="${code_bin}" \
+    -DSM3DL_WHOLE_AOT_EXHEADER="${exheader}" \
+    -DSM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES=4 \
     -DVulkan_INCLUDE_DIR="${vulkan_include}" \
     -Dnlohmann_json_DIR="${nlohmann_cmake}" \
     -Dtinyxml2_DIR="${tinyxml_cmake}"
 
-cmake --build "${build_dir}" --target oot3d_native_game --parallel 6
+cmake --build "${build_dir}" --target sm3dl_native_game --parallel 6
 
 printf 'Linux Vulkan whole-AOT product: %s\n' \
-    "${build_dir}/oot3d_native_game"
+    "${build_dir}/sm3dl_native_game"

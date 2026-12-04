@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_proctex.h"
+#include "sm3dl_native_pica_proctex.h"
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <limits>
 #include <sstream>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr std::array<uint16_t, 6> kTevStageRegisters{
@@ -60,7 +60,7 @@ float DecodePicaFloat16(uint16_t raw) {
     return std::bit_cast<float>(ieee);
 }
 
-ProcTexConfig DecodeProcTexConfig(const Oot3dPicaDrawPacket& packet) {
+ProcTexConfig DecodeProcTexConfig(const Sm3dlPicaDrawPacket& packet) {
     ProcTexConfig config;
     const uint32_t main = packet.Registers[0x080U];
     const uint32_t proctex = packet.Registers[0x0A8U];
@@ -170,7 +170,7 @@ std::array<float, 4> DecodeColorDifference(uint32_t raw) {
 }
 
 void AppendValueLuts(std::ostringstream& source,
-                     const Oot3dPicaProcTexLutState& luts) {
+                     const Sm3dlPicaProcTexLutState& luts) {
     source << "const vec2 pica_proctex_value_lut[384] = vec2[384](\n";
     size_t emitted = 0;
     const auto appendTable = [&](const auto& table) {
@@ -191,7 +191,7 @@ void AppendValueLuts(std::ostringstream& source,
 }
 
 void AppendColorLuts(std::ostringstream& source,
-                     const Oot3dPicaProcTexLutState& luts) {
+                     const Sm3dlPicaProcTexLutState& luts) {
     const auto append = [&](const char* name, const auto& table,
                             const auto& decode) {
         source << "const vec4 " << name << "[256] = vec4[256](\n";
@@ -410,7 +410,7 @@ void AppendMainSampler(std::ostringstream& source,
 
 } // namespace
 
-Fast::Renderer3ds::PicaProcTexProgram BuildOot3dPicaProcTexProgram(const Oot3dPicaDrawPacket& packet) {
+Fast::Renderer3ds::PicaProcTexProgram BuildSm3dlPicaProcTexProgram(const Sm3dlPicaDrawPacket& packet) {
     Fast::Renderer3ds::PicaProcTexProgram result;
     result.Registers[0] = {packet.Registers[0x80],packet.Registers[0xA8],packet.Registers[0xA9],packet.Registers[0xAA]};
     result.Registers[1] = {packet.Registers[0xAB],packet.Registers[0xAC],packet.Registers[0xAD],0};
@@ -427,8 +427,8 @@ Fast::Renderer3ds::PicaProcTexProgram BuildOot3dPicaProcTexProgram(const Oot3dPi
     return result;
 }
 
-void PopulateOot3dPicaProcTexUniformState(const Oot3dPicaDrawPacket& packet,
-                                          Oot3dPicaProcTexUniformState& out) {
+void PopulateSm3dlPicaProcTexUniformState(const Sm3dlPicaDrawPacket& packet,
+                                          Sm3dlPicaProcTexUniformState& out) {
     const uint32_t reg080 = packet.Registers[0x80];
     const uint32_t* page5 = packet.Registers.PageData(0xA0U >> 5U);
     out.Registers[0] = {reg080, page5[0xA8U & 31U],
@@ -455,8 +455,8 @@ void PopulateOot3dPicaProcTexUniformState(const Oot3dPicaDrawPacket& packet,
     append(packet.ProcTexLuts.ColorDifference);
 }
 
-bool Oot3dPicaReferencesProceduralTexture(
-    const Oot3dPicaDrawPacket& packet) {
+bool Sm3dlPicaReferencesProceduralTexture(
+    const Sm3dlPicaDrawPacket& packet) {
     for (const uint16_t base : kTevStageRegisters) {
         const uint32_t sources = packet.Registers[base];
         for (size_t input = 0; input < 3U; ++input) {
@@ -469,13 +469,13 @@ bool Oot3dPicaReferencesProceduralTexture(
     return false;
 }
 
-bool Oot3dPicaProceduralTextureConfigurationSupported(
-    const Oot3dPicaDrawPacket& packet) {
+bool Sm3dlPicaProceduralTextureConfigurationSupported(
+    const Sm3dlPicaDrawPacket& packet) {
     return ValidateProcTexConfig(DecodeProcTexConfig(packet), nullptr);
 }
 
-bool GenerateOot3dPicaProceduralTextureSampler(
-    const Oot3dPicaDrawPacket& packet, std::string& generated,
+bool GenerateSm3dlPicaProceduralTextureSampler(
+    const Sm3dlPicaDrawPacket& packet, std::string& generated,
     std::string* error) {
     generated.clear();
     const ProcTexConfig config = DecodeProcTexConfig(packet);
@@ -507,4 +507,4 @@ float pica_proctex_lookup_value(int offset, float coord) {
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

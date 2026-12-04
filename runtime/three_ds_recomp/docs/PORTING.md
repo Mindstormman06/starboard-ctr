@@ -1,7 +1,7 @@
 # ThreeDsRecomp Runtime Integration
 
 `three_ds_recomp_runtime` is the reusable platform and rendering runtime used by
-the OoT3D recompilation. Consumers should link the stable CMake alias:
+the SM3DL recompilation. Consumers should link the stable CMake alias:
 
 ```cmake
 target_link_libraries(my_3ds_recomp PRIVATE ThreeDsRecomp::Runtime)
@@ -27,8 +27,8 @@ Useful configuration options are:
 | `THREE_DS_RECOMP_BUILD_TESTS` | `OFF` | Build runtime unit and renderer tests. |
 
 Build and launch the complete product through the owning checkout scripts in
-`scripts/oot3d` and `tools/oot3d`. The runtime's
-`tools/Invoke-Oot3dRendererDev.ps1` uses that checkout directly and does not
+`scripts/sm3dl` and `tools/sm3dl`. The runtime's
+`tools/Invoke-Sm3dlndererDev.ps1` uses that checkout directly and does not
 clone or initialize a second game repository.
 
 The upstream lineage and licenses are recorded in `THIRD_PARTY_NOTICES.md`.

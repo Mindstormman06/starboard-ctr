@@ -1,6 +1,6 @@
-#include "oot3d_native_a32_input.h"
+#include "sm3dl_native_a32_input.h"
 
-#include "oot3d/renderer/ui_presentation_layout.h"
+#include "sm3dl/renderer/ui_presentation_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -14,11 +14,11 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr const char* kInputTimelineSchema =
-    "oot3d.native_game.input_timeline.v1";
+    "sm3dl.native_game.input_timeline.v1";
 constexpr double kCirclePadMaximum = 154.0;
 
 struct NativeControlActionRoute {
@@ -356,10 +356,10 @@ NativeA32TouchMapping MapHostPointerToNativeA32Touch(
             : static_cast<float>(NativeA32TouchHeight);
     const auto logical =
         presentation == NativeA32TouchPresentation::LowerScreenPictureInPicture
-            ? Oot3d::Renderer::MapUiPictureInPicturePoint(
+            ? Sm3dl::Renderer::MapUiPictureInPicturePoint(
                   hostWidth, hostHeight, presentationWidth, presentationHeight,
                   static_cast<float>(pointerX), static_cast<float>(pointerY))
-            : Oot3d::Renderer::MapUiPresentationPoint(
+            : Sm3dl::Renderer::MapUiPresentationPoint(
                   hostWidth, hostHeight, presentationWidth, presentationHeight,
                   static_cast<float>(pointerX), static_cast<float>(pointerY));
     return ThreeDsRecomp::Input::MapPresentationPointToTouch(
@@ -389,7 +389,7 @@ NativeA32TouchMapping MapHostPointerToSingleScreenTouch(
         return mapped;
     }
     const float presentedWidth = gSingleScreenPresentedWidth;
-    const auto upper = Oot3d::Renderer::MapUiPresentationPoint(
+    const auto upper = Sm3dl::Renderer::MapUiPresentationPoint(
         hostWidth, hostHeight, presentedWidth,
         static_cast<float>(NativeA32TopScreenHeight),
         static_cast<float>(pointerX), static_cast<float>(pointerY));
@@ -796,4 +796,4 @@ NativeA32InputFrame NativeA32InputTimeline::Sample(uint32_t guestFrame,
     return result;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

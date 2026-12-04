@@ -1,12 +1,12 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/presentation_settings_transaction.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/presentation_settings_transaction.h"
 
 #include <cstdint>
 #include <optional>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class RendererPresentationRequestKind : uint8_t {
     Initial = 0,
@@ -30,4 +30,4 @@ ResolveRendererPresentationRequest(
     const PresentationTransactionStatus& transaction,
     bool rendererHasAppliedSettings);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

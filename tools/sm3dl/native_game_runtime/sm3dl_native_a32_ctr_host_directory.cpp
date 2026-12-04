@@ -7,14 +7,14 @@
 //
 // O diretório é relido a cada Read, em ordem de nome, e FileOffset guarda
 // quantas entradas já foram entregues: o savestate só precisa do caminho e do
-// cursor. Arquivos do diário de saves (oot3d_native_a32_ctr_save_safety.h)
+// cursor. Arquivos do diário de saves (sm3dl_native_a32_ctr_save_safety.h)
 // são do host e não aparecem; o tamanho é o do arquivo ativo do diário, o
 // mesmo que o File:GetSize devolve.
 
-#include "oot3d_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_ctr_host.h"
 
-#include "oot3d_native_a32_ctr_host_internal.h"
-#include "oot3d_native_a32_ctr_save_safety.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
 
 #include <algorithm>
 #include <array>
@@ -23,7 +23,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -123,7 +123,7 @@ std::array<uint8_t, kDirectoryEntrySize> EncodeEntry(const DirectoryEntry& entry
 } // namespace
 
 NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     const std::optional<std::string>& sessionType, uint32_t commandBuffer,
     NativeA32CtrSvcEvent event) {
     uint64_t archiveHandle = 0;
@@ -195,7 +195,7 @@ NativeA32HostResult NativeA32CtrHostServices::OpenFsDirectory(
 }
 
 NativeA32HostResult NativeA32CtrHostServices::HandleDirectoryRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     const std::optional<std::string>& sessionType, uint32_t commandBuffer,
     NativeA32CtrSvcEvent event) {
     const auto* handle = LookupHandle(state.r[0]);
@@ -262,4 +262,4 @@ NativeA32HostResult NativeA32CtrHostServices::HandleDirectoryRequest(
     return {NativeA32HostAction::Resume};
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

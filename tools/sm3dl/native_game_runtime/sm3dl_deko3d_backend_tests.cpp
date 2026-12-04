@@ -4,7 +4,7 @@
 #include "fast/backends/gfx_deko3d_pica_pipeline.h"
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/pica_ab_cycle.h"
-#include "fast/oot3d/scene_presentation_policy.h"
+#include "fast/sm3dl/scene_presentation_policy.h"
 #include "fast/backends/gfx_deko3d_programs.h"
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "fast/backends/gfx_deko3d_ui_plan.h"
@@ -61,7 +61,7 @@ std::vector<uint8_t> MakePack(uint64_t keyA, uint64_t keyB) {
 
 void TestShaderPack() {
   using namespace Fast::Deko3d;
-  // Mesmo vetor de tools/oot3d/deko3d_shader_pack.py --selftest.
+  // Mesmo vetor de tools/sm3dl/deko3d_shader_pack.py --selftest.
   Require(ShaderTextKey(ShaderStage::Fragment, "abc") == 0x593522965D44E8B2ULL,
           "chave FNV igual à da ferramenta de pacote");
   Require(ShaderTextKey(ShaderStage::Vertex, "abc") != ShaderTextKey(ShaderStage::Fragment, "abc"),
@@ -432,8 +432,8 @@ void TestCullPlan() {
 
 void TestTargetsAndRects() {
   using namespace Fast::Deko3d;
-  Require(kTopScreenPhysicalWidth == Fast::Oot3d::kNativeTopScreenPhysicalWidth &&
-              kTopScreenPhysicalHeight == Fast::Oot3d::kNativeTopScreenPhysicalHeight,
+  Require(kTopScreenPhysicalWidth == Fast::Sm3dl::kNativeTopScreenPhysicalWidth &&
+              kTopScreenPhysicalHeight == Fast::Sm3dl::kNativeTopScreenPhysicalHeight,
           "tela de cima = a do GL");
   const auto top = PlanPicaTargetExtent(480, 400, 2.0F, 1.0666F, 480, 400);
   Require(top.Width == 960 && top.Wide && top.Height == 853 && top.ScaleY > 2.13F, "alvo de cima alargado");
@@ -570,7 +570,7 @@ void TestUiPlan() {
   Require(GlRectToUpperLeft(-50, -10, 100, 40, 1280, 720, false) == UiRect{0, 690, 50, 30},
           "recorta nas bordas");
   Require(UiClipYScale(false) == -1.0F && UiClipYScale(true) == 1.0F, "y da UI negado na janela");
-  // Layouts dos dois programas da UI (oot3d_legacy_ui_adapters.cpp).
+  // Layouts dos dois programas da UI (sm3dl_legacy_ui_adapters.cpp).
   Require(ClassifyUiVertices(2U * 3U * 8U, 2U) == UiVertexLayout::Solid, "sólido: xyzw + rgba");
   Require(ClassifyUiVertices(2U * 3U * 10U, 2U) == UiVertexLayout::Textured, "texturizado: xyzw + uv + rgba");
   Require(ClassifyUiVertices(2U * 3U * 9U, 2U) == UiVertexLayout::Unsupported, "outro layout é recusado");
@@ -724,6 +724,6 @@ int main() {
   TestTransferAndScanout();
   TestLogSchedule();
   TestUiPlan();
-  std::puts("oot3d_deko3d_backend_tests: ok");
+  std::puts("sm3dl_deko3d_backend_tests: ok");
   return 0;
 }

@@ -3,27 +3,27 @@ set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd -- "${script_dir}/../.." && pwd)
-build_dir=${OOT3D_SWITCH_AOT_BUILD_DIR:-"${repo_root}/build-switch-whole-aot"}
+build_dir=${SM3DL_SWITCH_AOT_BUILD_DIR:-"${repo_root}/build-switch-whole-aot"}
 
-generated_dir=${1:-${OOT3D_WHOLE_AOT_GENERATED_DIR:-}}
-program=${2:-${OOT3D_WHOLE_AOT_PROGRAM:-}}
-selection=${3:-${OOT3D_WHOLE_AOT_SELECTION:-}}
-code_bin=${4:-${OOT3D_CODE_BIN:-}}
-exheader=${5:-${OOT3D_EXHEADER:-}}
-nlohmann_include=${6:-${OOT3D_NLOHMANN_INCLUDE_DIR:-}}
+generated_dir=${1:-${SM3DL_WHOLE_AOT_GENERATED_DIR:-}}
+program=${2:-${SM3DL_WHOLE_AOT_PROGRAM:-}}
+selection=${3:-${SM3DL_WHOLE_AOT_SELECTION:-}}
+code_bin=${4:-${SM3DL_CODE_BIN:-}}
+exheader=${5:-${SM3DL_EXHEADER:-}}
+nlohmann_include=${6:-${SM3DL_NLOHMANN_INCLUDE_DIR:-}}
 
 if [[ -z ${generated_dir} || -z ${program} || -z ${selection} || \
       -z ${code_bin} || -z ${exheader} || -z ${nlohmann_include} ]]; then
     printf 'usage: %s GENERATED_DIR AOT_PROGRAM SELECTION CODE_BIN EXHEADER NLOHMANN_INCLUDE_DIR\n' "$0" >&2
-    printf 'The same values may be supplied through the corresponding OOT3D_* variables.\n' >&2
+    printf 'The same values may be supplied through the corresponding SM3DL_* variables.\n' >&2
     exit 2
 fi
 
 if [[ -z ${DEVKITPRO:-} ]]; then
     if [[ -f /opt/devkitpro/cmake/Switch.cmake ]]; then
         export DEVKITPRO=/opt/devkitpro
-    elif [[ -f ${HOME}/.local/oot3dre-devkitpro-root/opt/devkitpro/cmake/Switch.cmake ]]; then
-        export DEVKITPRO=${HOME}/.local/oot3dre-devkitpro-root/opt/devkitpro
+    elif [[ -f ${HOME}/.local/sm3dl-devkitpro-root/opt/devkitpro/cmake/Switch.cmake ]]; then
+        export DEVKITPRO=${HOME}/.local/sm3dl-devkitpro-root/opt/devkitpro
     else
         printf 'DEVKITPRO is unset and Switch.cmake was not found.\n' >&2
         exit 2
@@ -37,18 +37,18 @@ toolchain=${DEVKITPRO}/cmake/Switch.cmake
 cmake -S "${repo_root}/ports/whole_aot" -B "${build_dir}" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="${toolchain}" \
     -DCMAKE_BUILD_TYPE=Release \
-    -DOOT3D_WHOLE_AOT_GENERATED_DIR="${generated_dir}" \
-    -DOOT3D_WHOLE_AOT_PROGRAM="${program}" \
-    -DOOT3D_WHOLE_AOT_SELECTION="${selection}" \
-    -DOOT3D_CODE_BIN="${code_bin}" \
-    -DOOT3D_EXHEADER="${exheader}" \
-    -DOOT3D_NLOHMANN_INCLUDE_DIR="${nlohmann_include}"
+    -DSM3DL_WHOLE_AOT_GENERATED_DIR="${generated_dir}" \
+    -DSM3DL_WHOLE_AOT_PROGRAM="${program}" \
+    -DSM3DL_WHOLE_AOT_SELECTION="${selection}" \
+    -DSM3DL_CODE_BIN="${code_bin}" \
+    -DSM3DL_EXHEADER="${exheader}" \
+    -DSM3DL_NLOHMANN_INCLUDE_DIR="${nlohmann_include}"
 
 cmake --build "${build_dir}" \
-    --target oot3d_native_whole_aot_portable \
+    --target sm3dl_native_whole_aot_portable \
     -j "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 
-archive=${build_dir}/liboot3d_native_whole_aot_portable.a
+archive=${build_dir}/libsm3dl_native_whole_aot_portable.a
 if [[ ! -s ${archive} ]]; then
     printf 'Whole-AOT archive was not produced: %s\n' "${archive}" >&2
     exit 1

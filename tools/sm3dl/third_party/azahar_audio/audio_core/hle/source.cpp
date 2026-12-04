@@ -73,7 +73,7 @@ void Source::MixInto(QuadFrame32& dest, std::size_t intermediate_mix_id) const {
     const float g1 = gains[1];
     const float g2 = gains[2];
     const float g3 = gains[3];
-    // TriAevum (B31): a zero gain adds static_cast<s32>(±0.0f * sample) == 0 to every sample (the
+    // Sm3dl (B31): a zero gain adds static_cast<s32>(±0.0f * sample) == 0 to every sample (the
     // sample is a finite s16), so zero front or back channel pairs can be skipped; non-zero paths
     // use exact IEEE-754 float multiply + truncate-to-s32 vector instructions (NEON / SSE2).
     const bool front_zero = (g0 == 0.0f && g1 == 0.0f);
@@ -253,7 +253,7 @@ nlohmann::json Source::CaptureState() const {
               {"fractional_position", sourceState.interp_state.fposition}}},
             {"filters", sourceState.filters.CaptureState()},
         };
-        // TriAevum: extra history of the optional cubic/sinc interpolators. Always zero in the
+        // Sm3dl: extra history of the optional cubic/sinc interpolators. Always zero in the
         // original mode, where it is omitted so the snapshot schema stays unchanged.
         const auto& history = sourceState.interp_state.history;
         if (std::any_of(history.begin(), history.end(),
@@ -752,7 +752,7 @@ void Source::GenerateFrame() {
         }
 
         if (quality != AudioInterp::Quality::Original) {
-            // TriAevum option: same stepping, higher-quality sample values. None stays a
+            // Sm3dl option: same stepping, higher-quality sample values. None stays a
             // zero-order hold (the title asked for it) but keeps the history current.
             AudioInterp::HighQuality(quality, state.interpolation_mode == InterpolationMode::None,
                                      state.interp_state, state.current_buffer,
@@ -779,7 +779,7 @@ void Source::GenerateFrame() {
             break;
         }
     }
-    // TriAevum: only the samples not generated above keep the zero the original filled the whole
+    // Sm3dl: only the samples not generated above keep the zero the original filled the whole
     // frame with beforehand.
     std::fill(current_frame.begin() + frame_position, current_frame.end(),
               StereoFrame16::value_type{});
@@ -815,7 +815,7 @@ bool Source::DequeueBuffer() {
             : nullptr;
     if (memory) {
         const unsigned num_channels = buf.mono_or_stereo == MonoOrStereo::Stereo ? 2 : 1;
-        // Decoded into the queue's reused storage (TriAevum): the same samples as the original
+        // Decoded into the queue's reused storage (Sm3dl): the same samples as the original
         // per-buffer vectors, without an allocation and a zero fill per dequeue.
         switch (buf.format) {
         case Format::PCM8:

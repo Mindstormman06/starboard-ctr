@@ -18,7 +18,7 @@
 // years), not the Gregorian 36524. Azahar's 3155673600000 base makes this
 // title read the previous day (verified by running 004538D8, 0044A4AC and
 // the SDK year/month/day getters under Unicorn); 3155760000000 is exact.
-#include "oot3d_native_a32_ctr_host_internal.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
 
 #include <ctime>
 
@@ -33,7 +33,7 @@ extern "C" {
 #include <atomic>
 #include <bit>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kSharedPageAddress = 0x1FF81000U;
@@ -161,4 +161,4 @@ bool NativeA32CtrHostServices::RefreshSharedPageDateTime(
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

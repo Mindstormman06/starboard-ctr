@@ -1,4 +1,4 @@
-#include "oot3d_native_static_emitters.h"
+#include "sm3dl_native_static_emitters.h"
 
 #include "recomp/a32_runtime.h"
 
@@ -12,7 +12,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 bool ParseCategory(const std::string& name, NativeStaticEmitterCategory& category) {
@@ -76,10 +76,10 @@ std::shared_ptr<const NativeStaticEmitterCatalog> NativeStaticEmitterCatalog::Pa
         return nullptr;
     };
     const auto document = nlohmann::json::parse(text, nullptr, false);
-    if (document.is_discarded() || !document.is_object() || ReadString(document, "schema") != "triaevum.scene-lights" ||
+    if (document.is_discarded() || !document.is_object() || ReadString(document, "schema") != "sm3dl.scene-lights" ||
         !document.contains("version") || document["version"] != 1 || !document.contains("rooms") ||
         !document["rooms"].is_array())
-        return fail("not a triaevum.scene-lights version 1 catalog");
+        return fail("not a sm3dl.scene-lights version 1 catalog");
     auto catalog = std::make_shared<NativeStaticEmitterCatalog>();
     // Every read below checks its type first; a conversion that still throws
     // refuses the catalog rather than the game.
@@ -140,14 +140,14 @@ std::shared_ptr<const NativeStaticEmitterCatalog> NativeStaticEmitterCatalog::Lo
 }
 
 std::shared_ptr<const NativeStaticEmitterCatalog> NativeStaticEmitterCatalog::FromEnvironment() {
-    const char* path = std::getenv("TRIAEVUM_SCENE_LIGHT_CATALOG");
+    const char* path = std::getenv("SM3DL_SCENE_LIGHT_CATALOG");
     if (path == nullptr || *path == '\0') return nullptr;
     std::string error;
     auto catalog = LoadFile(path, &error);
     if (catalog)
-        std::fprintf(stderr, "TRIAEVUM_SCENE_LIGHT_CATALOG loaded=%zu path=%s\n", catalog->Count(), path);
+        std::fprintf(stderr, "SM3DL_SCENE_LIGHT_CATALOG loaded=%zu path=%s\n", catalog->Count(), path);
     else
-        std::fprintf(stderr, "TRIAEVUM_SCENE_LIGHT_CATALOG rejected: %s\n", error.c_str());
+        std::fprintf(stderr, "SM3DL_SCENE_LIGHT_CATALOG rejected: %s\n", error.c_str());
     return catalog;
 }
 
@@ -157,7 +157,7 @@ std::span<const NativeStaticEmitter> NativeStaticEmitterCatalog::Room(uint16_t s
     return found == mRooms.end() ? std::span<const NativeStaticEmitter>{} : std::span(found->second);
 }
 
-std::vector<NativeLoadedRoom> NativeLoadedRooms(uint32_t playState, oot3d::recomp::a32::MemoryBus& memory) {
+std::vector<NativeLoadedRoom> NativeLoadedRooms(uint32_t playState, sm3dl::recomp::a32::MemoryBus& memory) {
     std::vector<NativeLoadedRoom> rooms;
     if (playState == 0U) return rooms;
     for (const auto& [number, commands] : {std::pair{0x4C30U, 0x4FFCU}, std::pair{0x500CU, 0x53D8U}}) {
@@ -217,4 +217,4 @@ void CaptureStaticEmitters(const NativeStaticEmitterCatalog& catalog, uint16_t s
     if (emission != nullptr) emission->Follow(followed);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

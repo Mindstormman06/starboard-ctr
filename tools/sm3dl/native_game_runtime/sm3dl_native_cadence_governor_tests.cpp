@@ -1,13 +1,13 @@
-// Presentation cadence of config/fps60 (oot3d_native_cadence_governor.h):
+// Presentation cadence of config/fps60 (sm3dl_native_cadence_governor.h):
 // the mode parser, the refresh plans of the game thread, the governor that
 // locks 30, and a simulation of the console pipeline
-// (oot3d_native_cadence_sim.h) on synthetic traces built from the console's
+// (sm3dl_native_cadence_sim.h) on synthetic traces built from the console's
 // perf.txt (switch-logs/integ2b), comparing legacy, strict60 and adaptive.
 //
 // Run with --report for the table (before/after) of every scenario.
-#include "oot3d_native_cadence_governor.h"
-#include "oot3d_native_cadence_sim.h"
-#include "oot3d_native_interpolation_pacing.h"
+#include "sm3dl_native_cadence_governor.h"
+#include "sm3dl_native_cadence_sim.h"
+#include "sm3dl_native_interpolation_pacing.h"
 
 #include <cmath>
 #include <cstdio>
@@ -17,7 +17,7 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 using CadenceSim::Params;
 using CadenceSim::Result;
 using CadenceSim::Segment;
@@ -655,7 +655,7 @@ void Calibrate() {
 // of 29-33 ms were kept and the area lost 3-5 FPS; the margin of that mode
 // (5 ms) keeps the refresh there and still draws every in-between frame at 12.5.
 void TestMarginKeepsTheRefresh() {
-  const double margin = Oot3dNativeGame::kExcludedWaitMarginMs;
+  const double margin = Sm3dlNativeGame::kExcludedWaitMarginMs;
   for (double gpu : {14.95, 15.25, 16.4}) {
     const auto bare = SimulateSwapchain({Tour15(60, gpu, 2.75)}, false, 0.0);
     const auto kept = SimulateSwapchain({Tour15(60, gpu, 2.75)}, false, margin);
@@ -841,6 +841,6 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "%d failure(s)\n", gFailures);
     return 1;
   }
-  std::printf("oot3d_native_cadence_governor_tests: ok\n");
+  std::printf("sm3dl_native_cadence_governor_tests: ok\n");
   return 0;
 }

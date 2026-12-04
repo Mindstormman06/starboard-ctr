@@ -1,28 +1,28 @@
 // Native A32 window session: one frame of the loop and the renderer-side work it schedules.
 // First: on the Switch it brings in glad, which must precede any GL header.
 #include "ctr_right_eye_skip.h"
-#include "oot3d_native_gpu_frame_timer.h"
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_window_session.h"
-#include "oot3d_native_deferred_read_stats.h"
-#include "oot3d_native_input_frame_delay.h"
-#include "oot3d_whole_aot_gcov.h"
+#include "sm3dl_native_gpu_frame_timer.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_window_session.h"
+#include "sm3dl_native_deferred_read_stats.h"
+#include "sm3dl_native_input_frame_delay.h"
+#include "sm3dl_whole_aot_gcov.h"
 #include <fstream>
 #include <sstream>
 #include "fast/renderer3ds/pica_surface_debug.h"
-#include "oot3d_native_room_shadow_shell.h"
-#include "oot3d_switch_threads.h"
-#include "oot3d_switch_clocks.h"
-#include "oot3d_hang_watchdog.h"
-#include "oot3d_heap_bin_check.h"
-#include "oot3d_switch_guard_alloc.h"
-#include "oot3d_fps_counter.h"
-#include "oot3d_native_settings_menu_runtime.h"
+#include "sm3dl_native_room_shadow_shell.h"
+#include "sm3dl_switch_threads.h"
+#include "sm3dl_switch_clocks.h"
+#include "sm3dl_hang_watchdog.h"
+#include "sm3dl_heap_bin_check.h"
+#include "sm3dl_switch_guard_alloc.h"
+#include "sm3dl_fps_counter.h"
+#include "sm3dl_native_settings_menu_runtime.h"
 #include "fast/backends/pica_ab_cycle.h"
 #if defined(__SWITCH__)
-#include "fast/oot3d/debug_menu.h"
+#include "fast/sm3dl/debug_menu.h"
 #endif
-#include "fast/oot3d/pica_texture_predecode.h"
+#include "fast/sm3dl/pica_texture_predecode.h"
 #include <imgui.h>
 #include "fast/backends/gl_frame_profiler.h"
 #include "fast/backends/gl_pica_dynamic_scale.h"
@@ -52,7 +52,7 @@ extern size_t __malloc_max_sbrked_mem __attribute__((weak));
 #endif
 }
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 namespace {
 
@@ -66,7 +66,7 @@ uint64_t HashDiagnosticBytes(std::span<const uint8_t> bytes) noexcept {
 }
 
 bool IsNativeFrontendOpaqueTargetInitializationDraw(
-    const Oot3dNativeGame::Oot3dPicaDrawSubmission &draw) {
+    const Sm3dlNativeGame::Sm3dlPicaDrawSubmission &draw) {
   const auto &state = draw.State;
   const auto &blend = state.OutputMerger.Blend;
   const auto &depth = state.OutputMerger.Depth;
@@ -82,30 +82,30 @@ bool IsNativeFrontendOpaqueTargetInitializationDraw(
          state.VertexInput.VertexCount == 4U &&
          state.OutputMerger.ColorWriteMask == 0x0FU &&
          state.OutputMerger.LogicOperation ==
-             Oot3dNativeGame::Oot3dPicaLogicOperation::Copy &&
+             Sm3dlNativeGame::Sm3dlPicaLogicOperation::Copy &&
          blend.Enabled &&
-         blend.SourceColor == Oot3dNativeGame::Oot3dPicaBlendFactor::One &&
+         blend.SourceColor == Sm3dlNativeGame::Sm3dlPicaBlendFactor::One &&
          blend.DestinationColor ==
-             Oot3dNativeGame::Oot3dPicaBlendFactor::Zero &&
-         blend.SourceAlpha == Oot3dNativeGame::Oot3dPicaBlendFactor::One &&
+             Sm3dlNativeGame::Sm3dlPicaBlendFactor::Zero &&
+         blend.SourceAlpha == Sm3dlNativeGame::Sm3dlPicaBlendFactor::One &&
          blend.DestinationAlpha ==
-             Oot3dNativeGame::Oot3dPicaBlendFactor::Zero &&
+             Sm3dlNativeGame::Sm3dlPicaBlendFactor::Zero &&
          depth.TestEnabled && depth.WriteEnabled &&
-         depth.Compare == Oot3dNativeGame::Oot3dPicaCompareFunction::Always;
+         depth.Compare == Sm3dlNativeGame::Sm3dlPicaCompareFunction::Always;
 }
 
-Oot3dNativeGame::NativeGuestClockDeadlineResolution AdvanceGuestClockTo(
-    Oot3dNativeGame::NativeA32Process &process,
-    Oot3dNativeGame::NativeA32CtrHostServices &hostServices,
-    Oot3dNativeGame::NativeA32ProcessRunResult &processResult,
+Sm3dlNativeGame::NativeGuestClockDeadlineResolution AdvanceGuestClockTo(
+    Sm3dlNativeGame::NativeA32Process &process,
+    Sm3dlNativeGame::NativeA32CtrHostServices &hostServices,
+    Sm3dlNativeGame::NativeA32ProcessRunResult &processResult,
     uint64_t deadline, uint32_t wholeAotBlockBudget) {
-  auto resolution = Oot3dNativeGame::ResolveNativeGuestClockDeadline(
+  auto resolution = Sm3dlNativeGame::ResolveNativeGuestClockDeadline(
       hostServices.SystemTicks(), deadline);
   if (resolution.OvershootTicks != 0U) {
     return resolution;
   }
   while (processResult.Kind !=
-         Oot3dNativeGame::NativeA32ProcessRunKind::Terminated) {
+         Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated) {
     const auto wakeTick = hostServices.NextSleepWakeTick();
     if (!wakeTick.has_value() || *wakeTick > deadline) {
       break;
@@ -115,13 +115,13 @@ Oot3dNativeGame::NativeGuestClockDeadlineResolution AdvanceGuestClockTo(
         *wakeTick > currentTick ? *wakeTick - currentTick : 0U);
     processResult = RunUntilGuestWait(process, wholeAotBlockBudget);
     RequireRunnableGuest(processResult);
-    resolution = Oot3dNativeGame::ResolveNativeGuestClockDeadline(
+    resolution = Sm3dlNativeGame::ResolveNativeGuestClockDeadline(
         hostServices.SystemTicks(), deadline);
     if (resolution.OvershootTicks != 0U) {
       return resolution;
     }
   }
-  resolution = Oot3dNativeGame::ResolveNativeGuestClockDeadline(
+  resolution = Sm3dlNativeGame::ResolveNativeGuestClockDeadline(
       hostServices.SystemTicks(), deadline);
   if (resolution.AdvanceTicks != 0U) {
     hostServices.AdvanceSystemTicks(resolution.AdvanceTicks);
@@ -130,14 +130,14 @@ Oot3dNativeGame::NativeGuestClockDeadlineResolution AdvanceGuestClockTo(
 }
 
 // GPU time of the presented frames (render thread only; one session).
-Oot3dNativeGame::NativeGpuFrameTimer &GpuFrameTimer() {
-  static Oot3dNativeGame::NativeGpuFrameTimer timer;
+Sm3dlNativeGame::NativeGpuFrameTimer &GpuFrameTimer() {
+  static Sm3dlNativeGame::NativeGpuFrameTimer timer;
   return timer;
 }
 
 // Blocking window acquire inside the render-thread frame (render thread).
-Oot3dNativeGame::NativeRenderWaitClock &RenderWaitClock() {
-  static Oot3dNativeGame::NativeRenderWaitClock clock;
+Sm3dlNativeGame::NativeRenderWaitClock &RenderWaitClock() {
+  static Sm3dlNativeGame::NativeRenderWaitClock clock;
   return clock;
 }
 // The governor's render-thread cost keeps the acquire wait (pgo5i, the
@@ -158,9 +158,9 @@ void MarkGpuFrameAcquire(bool after) {
   if (after) {
     RenderWaitClock().End(tick);
     // tour19: without the display's vsync event, an acquire that blocked
-    // returned at a vsync (oot3d_vsync_clock.h, AcquireVsyncFilter).
+    // returned at a vsync (sm3dl_vsync_clock.h, AcquireVsyncFilter).
     if (auto *clock =
-            Oot3dNativeGame::gAcquireVsyncClock.load(std::memory_order_relaxed);
+            Sm3dlNativeGame::gAcquireVsyncClock.load(std::memory_order_relaxed);
         clock != nullptr && beginTick != 0U && tick > beginTick) {
       const double waitMs =
           static_cast<double>(armTicksToNs(tick - beginTick)) / 1.0e6;
@@ -202,16 +202,16 @@ void NativeA32WindowSession::EnsureInterpolationPacing() {
   const auto &options = interpolationPacingOptions;
   const float baseScale =
       api.PicaNamespaceResolutionScale(kVisualInterpolationRenderTargetNamespace);
-  Oot3dNativeGame::InterpolationPacingConfig config;
+  Sm3dlNativeGame::InterpolationPacingConfig config;
   config.KeepGameSpeed = options.KeepGameSpeed;
-  config.ReducedScale = Oot3dNativeGame::ParseInterpolationReducedScale(
+  config.ReducedScale = Sm3dlNativeGame::ParseInterpolationReducedScale(
       options.ReducedScaleText, baseScale);
   if (const auto margin =
-          Oot3dNativeGame::ParseInterpolationMarginMs(options.MarginText))
+          Sm3dlNativeGame::ParseInterpolationMarginMs(options.MarginText))
     config.MarginMs = *margin;
   config.ReducedMode = options.ReducedAlways
-                           ? Oot3dNativeGame::InterpolationReducedScaleMode::Always
-                           : Oot3dNativeGame::InterpolationReducedScaleMode::Auto;
+                           ? Sm3dlNativeGame::InterpolationReducedScaleMode::Always
+                           : Sm3dlNativeGame::InterpolationReducedScaleMode::Auto;
   const bool reducedAvailable =
       config.ReducedScale > 0.0F &&
       api.SetPicaNamespaceResolutionScale(kReducedVisualRenderTargetNamespace,
@@ -221,14 +221,14 @@ void NativeA32WindowSession::EnsureInterpolationPacing() {
                                 baseScale, reducedAvailable);
   // Dynamic resolution (config/dynamic_resolution, off by default): between
   // the backend's scale and the configured lowest one, on the same pair
-  // budget (oot3d_native_dynamic_resolution.h).
+  // budget (sm3dl_native_dynamic_resolution.h).
   {
     auto &backendScale = Fast::PicaGlDynamicScale::gState;
-    Oot3dNativeGame::DynamicResolutionConfig drsConfig;
+    Sm3dlNativeGame::DynamicResolutionConfig drsConfig;
     drsConfig.MaxScale = backendScale.MaxScale;
-    drsConfig.MinScale = Oot3dNativeGame::ParseDynamicResolutionMinScale(
+    drsConfig.MinScale = Sm3dlNativeGame::ParseDynamicResolutionMinScale(
         options.DynamicResolutionText, drsConfig.MaxScale);
-    drsConfig.PinMinScale = Oot3dNativeGame::ParseDynamicResolutionPinMinScale(
+    drsConfig.PinMinScale = Sm3dlNativeGame::ParseDynamicResolutionPinMinScale(
         options.DynamicResolutionText);
     dynamicResolutionActive = options.DynamicResolution &&
                               backendScale.Supported &&
@@ -238,7 +238,7 @@ void NativeA32WindowSession::EnsureInterpolationPacing() {
     backendScale.Requested = 0.0F;
     if (options.DynamicResolution)
       std::fprintf(stderr,
-                   "TRIAEVUM_DYNAMIC_RESOLUTION active=%d supported=%d "
+                   "SM3DL_DYNAMIC_RESOLUTION active=%d supported=%d "
                    "max=%.2f min=%.2f\n",
                    dynamicResolutionActive ? 1 : 0,
                    backendScale.Supported ? 1 : 0, drsConfig.MaxScale,
@@ -251,7 +251,7 @@ void NativeA32WindowSession::EnsureInterpolationPacing() {
   // at 60 (at 30 every picture holds two refreshes by design).
   auto cadenceConfig = options.Fps60Mode;
   if (rateHz != 60U)
-    cadenceConfig.Mode = Oot3dNativeGame::Fps60Mode::Legacy;
+    cadenceConfig.Mode = Sm3dlNativeGame::Fps60Mode::Legacy;
   cadenceGovernor.Configure(cadenceConfig,
                             1000.0 / static_cast<double>(rateHz));
   cadenceGovernorConfigured = true;
@@ -278,7 +278,7 @@ void NativeA32WindowSession::EnsureInterpolationPacing() {
     skipNativeReplay =
         !options.ForceNativeReplay && !api.PicaNativeNamespaceObservable();
     std::fprintf(stderr,
-                 "TRIAEVUM_INTERP_PACING keep_speed=%d reduced_scale=%.2f "
+                 "SM3DL_INTERP_PACING keep_speed=%d reduced_scale=%.2f "
                  "reduced_available=%d mode=%s base_scale=%.2f "
                  "native_replay=%d fps60_mode=%s cpu_count_wait=%d "
                  "flush_before_pacing=%d margin_ms=%.2f\n",
@@ -286,7 +286,7 @@ void NativeA32WindowSession::EnsureInterpolationPacing() {
                  reducedAvailable ? 1 : 0,
                  options.ReducedAlways ? "always" : "auto", baseScale,
                  skipNativeReplay ? 0 : 1,
-                 Oot3dNativeGame::Fps60ModeName(options.Fps60Mode.Mode).data(),
+                 Sm3dlNativeGame::Fps60ModeName(options.Fps60Mode.Mode).data(),
                  gCountRenderWait ? 1 : 0, gFlushBeforePacing ? 1 : 0,
                  config.MarginMs);
   }
@@ -311,9 +311,9 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
 #endif
   const double costCpuMs =
       gCountRenderWait ? cpuMs
-                       : Oot3dNativeGame::NativeRenderThreadBusyMs(cpuMs, waitMs);
+                       : Sm3dlNativeGame::NativeRenderThreadBusyMs(cpuMs, waitMs);
   // logs/spikes.txt: this frame's render-thread work and acquire wait.
-  spikeRenderBusyMs = Oot3dNativeGame::NativeRenderThreadBusyMs(cpuMs, waitMs);
+  spikeRenderBusyMs = Sm3dlNativeGame::NativeRenderThreadBusyMs(cpuMs, waitMs);
   spikeRenderWaitMs = waitMs;
   if (spikeRenderBusyMs > 0.0 && std::isfinite(spikeRenderBusyMs))
     drsRenderBusyAverageMs =
@@ -323,28 +323,28 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
                   8.0
             : spikeRenderBusyMs;
   const auto observe = [&](uint8_t frameKind, double costMs) {
-    switch (static_cast<Oot3dNativeGame::RenderFrameKind>(frameKind)) {
-    case Oot3dNativeGame::RenderFrameKind::Step:
+    switch (static_cast<Sm3dlNativeGame::RenderFrameKind>(frameKind)) {
+    case Sm3dlNativeGame::RenderFrameKind::Step:
       interpolationPacing.ObserveStep(costMs);
       break;
-    case Oot3dNativeGame::RenderFrameKind::Full:
+    case Sm3dlNativeGame::RenderFrameKind::Full:
       interpolationPacing.ObserveInterpolated(
-          Oot3dNativeGame::InterpolatedSampleLevel::Full, costMs);
+          Sm3dlNativeGame::InterpolatedSampleLevel::Full, costMs);
       break;
-    case Oot3dNativeGame::RenderFrameKind::Reduced:
+    case Sm3dlNativeGame::RenderFrameKind::Reduced:
       interpolationPacing.ObserveInterpolated(
-          Oot3dNativeGame::InterpolatedSampleLevel::Reduced, costMs);
+          Sm3dlNativeGame::InterpolatedSampleLevel::Reduced, costMs);
       break;
-    case Oot3dNativeGame::RenderFrameKind::Dropped:
+    case Sm3dlNativeGame::RenderFrameKind::Dropped:
       interpolationPacing.ObserveInterpolated(
-          Oot3dNativeGame::InterpolatedSampleLevel::Dropped, costMs);
+          Sm3dlNativeGame::InterpolatedSampleLevel::Dropped, costMs);
       break;
-    case Oot3dNativeGame::RenderFrameKind::Other:
+    case Sm3dlNativeGame::RenderFrameKind::Other:
       break;
     }
   };
-  std::array<double, Oot3dNativeGame::kRenderFrameKindCount> gpuMs{};
-  std::array<uint64_t, Oot3dNativeGame::kRenderFrameKindCount> gpuFrames{};
+  std::array<double, Sm3dlNativeGame::kRenderFrameKindCount> gpuMs{};
+  std::array<uint64_t, Sm3dlNativeGame::kRenderFrameKindCount> gpuFrames{};
 #if defined(__SWITCH__)
   // deko3d: the device times its frames itself (gfx_deko3d_device.cpp, busy
   // = scene + tail, the acquire wait left out like MarkAcquire does here).
@@ -355,7 +355,7 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
   const bool gpuAvailable = timer.Available() || deko3dTiming;
   if (deko3dTiming)
     Fast::Deko3dTagFrame(kind, costCpuMs,
-                         Oot3dNativeGame::Oot3dPicaLastPictureUsedDepthPrepass() ? 1U : 0U);
+                         Sm3dlNativeGame::Sm3dlPicaLastPictureUsedDepthPrepass() ? 1U : 0U);
   timer.EndFrame(kind, costCpuMs);
 #if defined(__SWITCH__)
   // The frame's last commands (scanout, UI) and its end timestamp go to the
@@ -365,7 +365,7 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
   if (gFlushBeforePacing && !Fast::Deko3dRendererSelected())
     glFlush();
 #endif
-  const auto onGpuResult = [&](const Oot3dNativeGame::NativeGpuFrameTime &result) {
+  const auto onGpuResult = [&](const Sm3dlNativeGame::NativeGpuFrameTime &result) {
     if (result.Kind >= gpuMs.size()) return;
     spikeGpuMs = result.Milliseconds; // newest GPU result (logs/spikes.txt)
     gpuMs[result.Kind] += result.Milliseconds;
@@ -373,12 +373,12 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
     // Dynamic resolution learns the GPU side only (a smaller image saves
     // no render-thread time): the step frame, twice while interpolating
     // (the in-between frame is one more replay of the same scene).
-    // tour19: on the governor's terms (oot3d_native_dynamic_resolution.h):
+    // tour19: on the governor's terms (sm3dl_native_dynamic_resolution.h):
     // its shedding of in-between frames counts when the GPU, not the render
     // thread's own work, is the larger side of the pair.
     if (dynamicResolutionActive &&
         result.Kind ==
-            static_cast<uint8_t>(Oot3dNativeGame::RenderFrameKind::Step)) {
+            static_cast<uint8_t>(Sm3dlNativeGame::RenderFrameKind::Step)) {
       const double pairMs = visualInterpolationEnabled
                                 ? 2.0 * result.Milliseconds
                                 : result.Milliseconds;
@@ -402,12 +402,12 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
     // each was drawn. The cost of a picture is the larger of its GPU time and
     // its render-thread time (as the pacing governor counts it): the pass adds
     // draws, and must not win on the GPU by moving the limit to the CPU.
-    if (frame.Kind == static_cast<uint8_t>(Oot3dNativeGame::RenderFrameKind::Step) ||
-        frame.Kind == static_cast<uint8_t>(Oot3dNativeGame::RenderFrameKind::Full)) {
-      Oot3dNativeGame::ObserveOot3dPicaDepthPrepassGpuTime(
+    if (frame.Kind == static_cast<uint8_t>(Sm3dlNativeGame::RenderFrameKind::Step) ||
+        frame.Kind == static_cast<uint8_t>(Sm3dlNativeGame::RenderFrameKind::Full)) {
+      Sm3dlNativeGame::ObserveSm3dlPicaDepthPrepassGpuTime(
           frame.Variant != 0U, std::max(frame.Milliseconds, frame.CpuMilliseconds));
     }
-    Oot3dNativeGame::NativeGpuFrameTime result;
+    Sm3dlNativeGame::NativeGpuFrameTime result;
     result.Kind = frame.Kind;
     result.Milliseconds = frame.Milliseconds;
     result.CpuMilliseconds = frame.CpuMilliseconds;
@@ -438,9 +438,9 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
   perf.GpuFactor = timer.NanosecondsPerTick();
   perf.StepCostMs = interpolationPacing.StepCostMs();
   perf.FullEstimateMs = interpolationPacing.Estimate(
-      Oot3dNativeGame::InterpolatedSampleLevel::Full);
+      Sm3dlNativeGame::InterpolatedSampleLevel::Full);
   perf.ReducedEstimateMs = interpolationPacing.Estimate(
-      Oot3dNativeGame::InterpolatedSampleLevel::Reduced);
+      Sm3dlNativeGame::InterpolatedSampleLevel::Reduced);
   perf.BudgetMs = interpolationPacing.PairBudgetMs();
   perf.DecisionBudgetMs = interpolationPacing.DecisionBudgetMs();
   perf.DrsScale = dynamicResolutionActive ? dynamicResolution.Scale() : 0.0F;
@@ -451,8 +451,8 @@ void NativeA32WindowSession::FinishRenderFrameCost() {
 void NativeA32WindowSession::ObservePresentCadence(uint8_t frameKind) {
   if (!cadenceGovernorConfigured)
     return;
-  using Kind = Oot3dNativeGame::RenderFrameKind;
-  using Picture = Oot3dNativeGame::PresentedPicture;
+  using Kind = Sm3dlNativeGame::RenderFrameKind;
+  using Picture = Sm3dlNativeGame::PresentedPicture;
   const auto kind = static_cast<Kind>(frameKind);
   const Picture picture = kind == Kind::Step ? Picture::Step
                           : kind == Kind::Full || kind == Kind::Reduced
@@ -465,7 +465,7 @@ void NativeA32WindowSession::ObservePresentCadence(uint8_t frameKind) {
   const double gpuPairMs =
       stepMs > 0.0
           ? stepMs + interpolationPacing.Estimate(
-                         Oot3dNativeGame::InterpolatedSampleLevel::Full)
+                         Sm3dlNativeGame::InterpolatedSampleLevel::Full)
           : 0.0;
   cadenceGovernor.ObservePresent(picture, now, gpuPairMs);
   if (hitchWriter.has_value()) {
@@ -474,7 +474,7 @@ void NativeA32WindowSession::ObservePresentCadence(uint8_t frameKind) {
                                 ? 30U
                                 : std::max<uint32_t>(interpolationPacingRateHz, 1U);
     // The game never steps more often than 30 times a second.
-    const Oot3dNativeGame::HitchSample sample{hitchGuestMs,
+    const Sm3dlNativeGame::HitchSample sample{hitchGuestMs,
                                               hitchGameBusyMs,
                                               gpu.TexturesCreated,
                                               gpu.ProgramsLive,
@@ -486,7 +486,7 @@ void NativeA32WindowSession::ObservePresentCadence(uint8_t frameKind) {
       (void)hitchWriter->Push(std::move(*line));
       for (size_t cause = 0U; cause < hitchCounts.size(); ++cause)
         hitchCounts[cause].store(
-            hitchRecorder.Count(static_cast<Oot3dNativeGame::HitchCause>(cause)),
+            hitchRecorder.Count(static_cast<Sm3dlNativeGame::HitchCause>(cause)),
             std::memory_order_relaxed);
     }
     ++hitchPresents;
@@ -508,7 +508,7 @@ void NativeA32WindowSession::ObserveFrameSpike(uint8_t frameKind,
                                                bool skipped) {
   if (!frameSpikesEnabled)
     return;
-  using Kind = Oot3dNativeGame::RenderFrameKind;
+  using Kind = Sm3dlNativeGame::RenderFrameKind;
   const int64_t nowNs =
       std::chrono::duration_cast<std::chrono::nanoseconds>(
           std::chrono::steady_clock::now().time_since_epoch())
@@ -529,7 +529,7 @@ void NativeA32WindowSession::ObserveFrameSpike(uint8_t frameKind,
       return;
     spikePending->GuestMs = static_cast<float>(hitchGuestMs);
     spikePending->GameBusyMs = static_cast<float>(hitchGameBusyMs);
-    (void)Oot3dNativeGame::ObserveFrameSpike(*spikePending, spikePendingPeriodMs,
+    (void)Sm3dlNativeGame::ObserveFrameSpike(*spikePending, spikePendingPeriodMs,
                                              spikeTotals, spikeRing);
     spikePending.reset();
   };
@@ -538,7 +538,7 @@ void NativeA32WindowSession::ObserveFrameSpike(uint8_t frameKind,
     return;
   const auto kind = static_cast<Kind>(frameKind);
   if (kind == Kind::Other)
-    Oot3dNativeGame::AddOwner(spikeHoldPresents, 1U);
+    Sm3dlNativeGame::AddOwner(spikeHoldPresents, 1U);
   // Context: what changed since the previous present (cumulative totals).
   const auto gpu = apiPointer->GetNativePicaBackendStats();
   uint64_t shaders = 0U;
@@ -554,25 +554,25 @@ void NativeA32WindowSession::ObserveFrameSpike(uint8_t frameKind,
   const auto clamp16 = [](uint64_t value) {
     return static_cast<uint16_t>(std::min<uint64_t>(value, 0xFFFFU));
   };
-  Oot3dNativeGame::FrameSpikeSample sample;
+  Sm3dlNativeGame::FrameSpikeSample sample;
   if (spikeHasPrevious) {
     sample.TexturesNew = clamp16(delta(gpu.TexturesCreated, spikePrevTextures));
     sample.ProgramsNew = clamp16(delta(gpu.ProgramsLive, spikePrevPrograms));
     sample.ShadersNew = clamp16(delta(shaders, spikePrevShaders));
-    if (sample.TexturesNew != 0U) sample.Context |= Oot3dNativeGame::kSpikeTexUpload;
-    if (sample.ProgramsNew != 0U) sample.Context |= Oot3dNativeGame::kSpikeProgram;
-    if (sample.ShadersNew != 0U) sample.Context |= Oot3dNativeGame::kSpikeShader;
+    if (sample.TexturesNew != 0U) sample.Context |= Sm3dlNativeGame::kSpikeTexUpload;
+    if (sample.ProgramsNew != 0U) sample.Context |= Sm3dlNativeGame::kSpikeProgram;
+    if (sample.ShadersNew != 0U) sample.Context |= Sm3dlNativeGame::kSpikeShader;
     if (delta(gpu.OutOfMemoryEvents, spikePrevOom) != 0U)
-      sample.Context |= Oot3dNativeGame::kSpikeGlOom;
+      sample.Context |= Sm3dlNativeGame::kSpikeGlOom;
     if (delta(gpu.TexturesEvicted, spikePrevEvicted) != 0U)
-      sample.Context |= Oot3dNativeGame::kSpikeEvict;
+      sample.Context |= Sm3dlNativeGame::kSpikeEvict;
     if (drsChanges != spikePrevDrsChanges)
-      sample.Context |= Oot3dNativeGame::kSpikeDrs;
+      sample.Context |= Sm3dlNativeGame::kSpikeDrs;
   }
   // A scene change in the last ~2 s (120 presents): warp/loading.
   if (spikeSceneChangePresent != ~uint64_t{0} &&
       spikePresents - spikeSceneChangePresent <= 120U)
-    sample.Context |= Oot3dNativeGame::kSpikeLoad;
+    sample.Context |= Sm3dlNativeGame::kSpikeLoad;
   spikeHasPrevious = true;
   spikePrevTextures = gpu.TexturesCreated;
   spikePrevPrograms = gpu.ProgramsLive;
@@ -584,10 +584,10 @@ void NativeA32WindowSession::ObserveFrameSpike(uint8_t frameKind,
   sample.HostFrame = spikePresents;
   sample.GuestFrame = guestFrame;
   sample.TimeSeconds = static_cast<double>(nowNs) / 1.0e9;
-  sample.Kind = kind == Kind::Step ? Oot3dNativeGame::SpikeFrameKind::Step
+  sample.Kind = kind == Kind::Step ? Sm3dlNativeGame::SpikeFrameKind::Step
                 : kind == Kind::Full || kind == Kind::Reduced
-                    ? Oot3dNativeGame::SpikeFrameKind::Interp
-                    : Oot3dNativeGame::SpikeFrameKind::Hold;
+                    ? Sm3dlNativeGame::SpikeFrameKind::Interp
+                    : Sm3dlNativeGame::SpikeFrameKind::Hold;
   // 60 Hz display: a 30 Hz target shows each picture two refreshes, and so
   // does a step of the locked 30.
   const uint32_t perPicture = std::max<uint32_t>(
@@ -627,8 +627,8 @@ void NativeA32WindowSession::DrainFrameSpikes() {
     return;
   std::string batch;
   char line[512];
-  (void)spikeRing.Drain([&](const Oot3dNativeGame::FrameSpikeRecord &record) {
-    const int size = Oot3dNativeGame::FormatFrameSpike(record, line, sizeof(line));
+  (void)spikeRing.Drain([&](const Sm3dlNativeGame::FrameSpikeRecord &record) {
+    const int size = Sm3dlNativeGame::FormatFrameSpike(record, line, sizeof(line));
     if (size > 0)
       batch.append(line, std::min<size_t>(static_cast<size_t>(size), sizeof(line) - 1U));
   });
@@ -677,7 +677,7 @@ bool RightEyeSkipConfigured() {
     if (!file.get(first)) return true;  // an empty file counts as on
     return first != '0';
 #else
-    const char *value = std::getenv("TRIAEVUM_SKIP_RIGHT_EYE");
+    const char *value = std::getenv("SM3DL_SKIP_RIGHT_EYE");
     return value != nullptr && value[0] == '1';
 #endif
   }();
@@ -685,7 +685,7 @@ bool RightEyeSkipConfigured() {
 }
 }  // namespace
 
-void NativeA32WindowSession::UpdateRightEyeSkip(Oot3dNativeGame::NativeA32Memory &memory, uint64_t frame) {
+void NativeA32WindowSession::UpdateRightEyeSkip(Sm3dlNativeGame::NativeA32Memory &memory, uint64_t frame) {
   const bool titleSway = singleScreenComposerStorage.has_value() &&
                          singleScreenComposerStorage->TitleParallaxActive();
   const bool wanted =
@@ -711,7 +711,7 @@ void NativeA32WindowSession::UpdateRightEyeSkip(Oot3dNativeGame::NativeA32Memory
           std::memcpy(&value, bytes.data() + offset, sizeof(value));
           const uint32_t candidate = cursor + static_cast<uint32_t>(offset);
           if (value == word &&
-              Oot3dNativeGame::CtrRightEyeSkip::LooksLikeFramework(memory, candidate)) {
+              Sm3dlNativeGame::CtrRightEyeSkip::LooksLikeFramework(memory, candidate)) {
             return candidate;
           }
         }
@@ -734,8 +734,8 @@ bool NativeA32WindowSession::RunFrame() {
   auto &presentationScheduler = *presentationSchedulerStorage;
   auto &realtimePacer = *realtimePacerStorage;
   // Hang watchdog: one host frame of progress, then the stage markers below.
-  Oot3dNativeGame::HangWatch::Advance();
-  Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::FrameBegin);
+  Sm3dlNativeGame::HangWatch::Advance();
+  Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::FrameBegin);
   const auto phaseBeforeFrame = phaseTiming.Values();
   const double nestedGuestBeforeFrame = phaseTiming.GuestInsidePicaSubmitSeconds;
   const double guestClockBeforeFrame = phaseTiming.GuestClockSeconds;
@@ -751,14 +751,14 @@ bool NativeA32WindowSession::RunFrame() {
     return true;
   }
   const auto requestedPresentationPolicy =
-      Fast::Oot3d::ResolvePresentationPacingPolicy(EffectiveFrameRateMode());
-  if (Fast::Oot3d::PresentationPacingPolicyChanged(
+      Fast::Sm3dl::ResolvePresentationPacingPolicy(EffectiveFrameRateMode());
+  if (Fast::Sm3dl::PresentationPacingPolicyChanged(
           presentationPacingPolicy, requestedPresentationPolicy)) {
     const auto requestedCompositionPolicy =
         ResolveFrameCompositionPolicy(requestedPresentationPolicy);
     const bool previousInterpolationEnabled = guestInterpolationEnabled;
     const bool requestedInterpolationEnabled =
-        Oot3dNativeGame::ShouldUseNativeVisualInterpolation(
+        Sm3dlNativeGame::ShouldUseNativeVisualInterpolation(
             frameRateContract,
             requestedCompositionPolicy.InterpolationEnabled());
     const bool compositionModeChanged =
@@ -854,16 +854,16 @@ bool NativeA32WindowSession::RunFrame() {
   }
   // adaptive at 60: one refresh per host frame (a refresh of debt instead
   // of a two-refresh catch-up frame), or both refreshes of a step at the
-  // locked 30 (oot3d_native_cadence_governor.h). Otherwise as before.
+  // locked 30 (sm3dl_native_cadence_governor.h). Otherwise as before.
   const bool cadencePlanning =
       guestInterpolationEnabled && presentationPacingPolicy.Enabled &&
       presentationPacingPolicy.TargetRateHz == 60U &&
       hostArgs.FixedDeltaSeconds <= 0.0 && !hostArgs.ThroughputBenchmark &&
       interpolationPacingOptions.Fps60Mode.Mode ==
-          Oot3dNativeGame::Fps60Mode::Adaptive;
+          Sm3dlNativeGame::Fps60Mode::Adaptive;
   const bool cadenceThirty =
       cadencePlanning && cadenceLockedThirty.load(std::memory_order_relaxed);
-  const Oot3dNativeGame::NativePresentationScheduler::RefreshPlanner
+  const Sm3dlNativeGame::NativePresentationScheduler::RefreshPlanner
       refreshPlanner = nullptr;
   // PlanSixtyRefreshes (debt instead of a two-refresh frame) slowed the game
   // in the simulation of integ4 (52 of 60 refreshes/s): not used until it
@@ -880,7 +880,7 @@ bool NativeA32WindowSession::RunFrame() {
   // does not.
   {
     static double heldAlpha = 0.0;
-    if (Oot3dNativeGame::SettingsMenuRuntime::HoldsGame() && !guestRefreshInterrupted) {
+    if (Sm3dlNativeGame::SettingsMenuRuntime::HoldsGame() && !guestRefreshInterrupted) {
       std::string holdError;
       if (!presentationScheduler.Restore(presentationStateBeforeFrame, &holdError)) {
         throw std::runtime_error("cannot hold the presentation clock under the settings menu: " + holdError);
@@ -929,8 +929,8 @@ bool NativeA32WindowSession::RunFrame() {
   // fps60) e o pior intervalo da última meia janela, no canto da tela.
   // The settings menu turns it on and off (its row "Show pictures per
   // second"); at start it is what the file says.
-  if (Oot3dNativeGame::SettingsMenuRuntime::FpsCounterOn()) {
-    static Oot3dNativeGame::FpsCounter fpsCounter;
+  if (Sm3dlNativeGame::SettingsMenuRuntime::FpsCounterOn()) {
+    static Sm3dlNativeGame::FpsCounter fpsCounter;
     const double fpsCounterNow = std::chrono::duration<double>(
                                      std::chrono::steady_clock::now().time_since_epoch())
                                      .count();
@@ -971,7 +971,7 @@ bool NativeA32WindowSession::RunFrame() {
     abList->AddText(ImGui::GetFont(), abFont, abPosition, IM_COL32(120, 255, 255, 255), abLabel);
   }
   // In-game settings menu and the GPU time line
-  // (oot3d_native_settings_menu_runtime.h). Drawn in the step picture; the
+  // (sm3dl_native_settings_menu_runtime.h). Drawn in the step picture; the
   // in-between picture replays the overlay (Fast::ReplayDeferredGui).
   // Button hints for what the 3DS did by touch (ctr_single_screen_layout.h).
   // The hints follow the pieces they stand beside: drawn only when the last
@@ -983,14 +983,14 @@ bool NativeA32WindowSession::RunFrame() {
       !singleScreenComposerStorage->CutsceneBarsShown() &&
       singleScreenComposerStorage->PiecesPlaced()) {
     const auto &composer = *singleScreenComposerStorage;
-    const auto hints = Oot3dNativeGame::CtrSingleScreenButtonHints(
-        composer.MapFadeActive() ? Oot3dNativeGame::CtrSingleScreenScene::Map : composer.Scene(),
+    const auto hints = Sm3dlNativeGame::CtrSingleScreenButtonHints(
+        composer.MapFadeActive() ? Sm3dlNativeGame::CtrSingleScreenScene::Map : composer.Scene(),
         composer.SelectedWorldTab(), composer.CharacterButtonShown(),
         composer.WidescreenFactor());
-    Oot3dNativeGame::SettingsMenuRuntime::DrawButtonHints(
+    Sm3dlNativeGame::SettingsMenuRuntime::DrawButtonHints(
         width, height, 400.0F * composer.WidescreenFactor(), hints, composer.HintStrength());
   }
-  Oot3dNativeGame::SettingsMenuRuntime::Draw(width, height);
+  Sm3dlNativeGame::SettingsMenuRuntime::Draw(width, height);
   renderStream.Submit([&] {
     window.StartFrame();
     // The window's events are pumped here, on the render thread: an exit
@@ -1002,10 +1002,10 @@ bool NativeA32WindowSession::RunFrame() {
   });
   hostStartSteps.Mark("render_start_frame");
   phaseTiming.HostFrameStartSeconds += SecondsSince(phaseStart);
-  // Late controller read (oot3d_native_input_frame_delay.h): the slack the
+  // Late controller read (sm3dl_native_input_frame_delay.h): the slack the
   // last pair passes left at the frame-ending submit, read later by it.
   // config/input_frame_delay (on unless it starts with 0; absent = off),
-  // desktop TRIAEVUM_INPUT_FRAME_DELAY=1; the comparison cycle's
+  // desktop SM3DL_INPUT_FRAME_DELAY=1; the comparison cycle's
   // "framedelay" and the settings menu turn it.
   static const bool inputFrameDelayConfigured = [] {
 #if defined(__SWITCH__)
@@ -1016,11 +1016,11 @@ bool NativeA32WindowSession::RunFrame() {
     }
     return false;
 #else
-    const char *value = std::getenv("TRIAEVUM_INPUT_FRAME_DELAY");
+    const char *value = std::getenv("SM3DL_INPUT_FRAME_DELAY");
     return value != nullptr && value[0] == '1';
 #endif
   }();
-  static Oot3dNativeGame::InputFrameDelay inputFrameDelay;
+  static Sm3dlNativeGame::InputFrameDelay inputFrameDelay;
   double inputFrameDelayMs = 0.0;
   if (inputFrameDelayConfigured != Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kFrameDelay)) {
     inputFrameDelayMs = inputFrameDelay.NextDelayMs();
@@ -1040,10 +1040,10 @@ bool NativeA32WindowSession::RunFrame() {
                          window.IsKeyDown(Ship::KbScancode::LUS_KB_RSHIFT);
   if (quickLoadKeyDown && !quickLoadKeyWasDown) {
     savestateLibrary->Request(
-        {Oot3dNativeGame::SavestateRequestKind::Load, shiftDown, {}});
+        {Sm3dlNativeGame::SavestateRequestKind::Load, shiftDown, {}});
   } else if (quickSaveKeyDown && !quickSaveKeyWasDown) {
     savestateLibrary->Request(
-        {Oot3dNativeGame::SavestateRequestKind::Save, shiftDown, {}});
+        {Sm3dlNativeGame::SavestateRequestKind::Save, shiftDown, {}});
   }
   quickSaveKeyWasDown = quickSaveKeyDown;
   quickLoadKeyWasDown = quickLoadKeyDown;
@@ -1058,23 +1058,23 @@ bool NativeA32WindowSession::RunFrame() {
   uint32_t topScreenNativeGameMode = UINT32_MAX;
   const bool topScreenGameplayInputMode =
       process.Memory().Read32(kNativeGameMode, &topScreenNativeGameMode) &&
-      Oot3dNativeGame::IsTopScreenGameplayInputMode(topScreenNativeGameMode);
+      Sm3dlNativeGame::IsTopScreenGameplayInputMode(topScreenNativeGameMode);
   picaCompositionDomain =
       topScreenGameplayInputMode
-          ? Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene
-          : Oot3dNativeGame::Oot3dPicaCompositionDomain::Unknown;
+          ? Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Scene
+          : Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Unknown;
   bool topScreenStartRoutingEligible =
       uiLifecycleBridge.NativeGameplayPresentationActive() &&
       topScreenGameplayInputMode &&
-      Oot3dNativeGame::IsTopScreenStartRoutingMode(topScreenNativeGameMode);
-  Oot3dNativeGame::NativeAimProfileTransform aimProfileTransform;
+      Sm3dlNativeGame::IsTopScreenStartRoutingMode(topScreenNativeGameMode);
+  Sm3dlNativeGame::NativeAimProfileTransform aimProfileTransform;
   if (nativeCandidateDispatch.TopScreenUiProfile) {
     const auto topScreenAim =
-        Oot3dNativeGame::ResolveTopScreenCStickAimPolicy(
+        Sm3dlNativeGame::ResolveTopScreenCStickAimPolicy(
             activeTopScreenConfig);
     aimProfileTransform.RightStickScale = topScreenAim.SpeedMultiplier;
     aimProfileTransform.RightStickSmoothingCoefficient =
-        Oot3dNativeGame::ResolveTopScreenCStickSmoothingCoefficient(
+        Sm3dlNativeGame::ResolveTopScreenCStickSmoothingCoefficient(
             activeTopScreenConfig.FreeCameraSmoothing);
     aimProfileTransform.RightStickInvertX = topScreenAim.InvertX;
     aimProfileTransform.RightStickInvertY = topScreenAim.InvertY;
@@ -1087,7 +1087,7 @@ bool NativeA32WindowSession::RunFrame() {
       bottomScreenPictureInPictureVisible;
   // One screen: the whole upper image takes touches for the lower screen.
   const bool singleScreenTouch = static_cast<bool>(singleScreenTouchMapper);
-  Oot3dNativeGame::SettingsMenuRuntime::BeginHostFrame(runFrameCount);
+  Sm3dlNativeGame::SettingsMenuRuntime::BeginHostFrame(runFrameCount);
   auto physicalInputFrame =
       PollNativeA32Input(window,
                          nativeFrontendTouchEnabled || lowerScreenPictureInPicture ||
@@ -1104,8 +1104,8 @@ bool NativeA32WindowSession::RunFrame() {
                          singleScreenTouch ? &singleScreenTouchMapper : nullptr);
   // Each change made in the settings menu goes into logs/perf.txt, so a log
   // shows which settings a stretch of play had.
-  for (const auto &menuLine : Oot3dNativeGame::SettingsMenuRuntime::TakeLogLines()) {
-    std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU host_frames=%llu %s\n",
+  for (const auto &menuLine : Sm3dlNativeGame::SettingsMenuRuntime::TakeLogLines()) {
+    std::fprintf(stderr, "SM3DL_SETTINGS_MENU host_frames=%llu %s\n",
                  static_cast<unsigned long long>(runFrameCount), menuLine.c_str());
     std::string line = "menu host_frames=" + std::to_string(runFrameCount) + " " + menuLine + "\n";
     if (perfWriter.has_value()) {
@@ -1120,15 +1120,15 @@ bool NativeA32WindowSession::RunFrame() {
   // Developer qualification: scheduled settings take the F1 commit path
   // (applied, not persisted) before this frame is rendered.
   for (const auto *step : graphicsSettingsSchedule.TakeDue(runFrameCount)) {
-    auto &graphicsSettings = Fast::Oot3d::GraphicsSettingsRuntime::Instance();
+    auto &graphicsSettings = Fast::Sm3dl::GraphicsSettingsRuntime::Instance();
     const auto current = graphicsSettings.Snapshot();
-    const auto decoded = Fast::Oot3d::DeserializeGraphicsSettings(
-        Oot3dNativeGame::MergeScheduledGraphics(
-            Fast::Oot3d::SerializeGraphicsSettings(current), step->Graphics),
+    const auto decoded = Fast::Sm3dl::DeserializeGraphicsSettings(
+        Sm3dlNativeGame::MergeScheduledGraphics(
+            Fast::Sm3dl::SerializeGraphicsSettings(current), step->Graphics),
         current);
     const auto applied = graphicsSettings.Apply(decoded.Value, false);
     std::fprintf(stderr,
-                 "TRIAEVUM_GRAPHICS_SETTINGS_SCHEDULE frame=%u accepted=%d "
+                 "SM3DL_GRAPHICS_SETTINGS_SCHEDULE frame=%u accepted=%d "
                  "decode_issues=%zu apply_issues=%zu\n",
                  step->Frame, applied.Accepted() ? 1 : 0,
                  decoded.Issues.size(), applied.Issues.size());
@@ -1138,16 +1138,16 @@ bool NativeA32WindowSession::RunFrame() {
           std::to_string(step->Frame) + " was rejected");
   }
   if (!inputTimeline.Enabled()) {
-    const uint32_t start = Oot3dNativeGame::NativeA32HidButtonMask(
-        Oot3dNativeGame::NativeA32HidButton::Start);
+    const uint32_t start = Sm3dlNativeGame::NativeA32HidButtonMask(
+        Sm3dlNativeGame::NativeA32HidButton::Start);
     const bool physicalStartHeld =
         (physicalInputFrame.Hid.Buttons & start) != 0U;
-    Oot3dNativeGame::ObserveNativeA32PolledButton(
+    Sm3dlNativeGame::ObserveNativeA32PolledButton(
         physicalStartHeld, nativeCandidateDispatch.StartButtonLatch);
-    Oot3dNativeGame::ReleaseTopScreenStartRoutingLatch(
+    Sm3dlNativeGame::ReleaseTopScreenStartRoutingLatch(
         physicalStartHeld, nativeCandidateDispatch.TopScreenStartRouting);
   }
-  Oot3dNativeGame::NativeA32InputFrame inputFrame;
+  Sm3dlNativeGame::NativeA32InputFrame inputFrame;
   phaseTiming.InputPollSeconds += SecondsSince(inputPhaseStart);
   const auto rendererFrameStart = std::chrono::steady_clock::now();
   CpuProbe::Scope cpuRendererStart(CpuProbe::Phase::RendererStart);
@@ -1182,21 +1182,21 @@ bool NativeA32WindowSession::RunFrame() {
   // advance the guest: those begin synchronously, on this thread.
   // Otherwise the guest goes on while the renderer finishes the previous
   // frame.
-  const auto renderSettings = Fast::Oot3d::GraphicsSettingsRuntime::Instance()
+  const auto renderSettings = Fast::Sm3dl::GraphicsSettingsRuntime::Instance()
                                   .SnapshotWithRevision()
                                   .Revision;
   const bool renderNativePresentation =
-      Fast::Oot3d::GraphicsSettingsRuntime::Instance()
+      Fast::Sm3dl::GraphicsSettingsRuntime::Instance()
           .NativePresentationOverrideActive();
   const bool presentationTransactionActive =
-      Fast::Oot3d::GraphicsSettingsRuntime::Instance()
+      Fast::Sm3dl::GraphicsSettingsRuntime::Instance()
           .PresentationStatus()
-          .Phase != Fast::Oot3d::PresentationTransactionPhase::Idle;
+          .Phase != Fast::Sm3dl::PresentationTransactionPhase::Idle;
   const bool previousRendererFrameInactive =
       rendererFrameWasInactive.exchange(false);
   const bool synchronousFrameBegin =
       renderStream.CurrentMode() ==
-          Oot3dNativeGame::NativeRenderCommandStream::Mode::Inline ||
+          Sm3dlNativeGame::NativeRenderCommandStream::Mode::Inline ||
       presentationTransactionActive || previousRendererFrameInactive ||
       width != guestFrameBeginWidth ||
       height != guestFrameBeginHeight ||
@@ -1257,7 +1257,7 @@ bool NativeA32WindowSession::RunFrame() {
   uint32_t guestRefreshesRunThisPass = 0U;
   if (continuedGuestRefresh) {
     ++guestRefreshesRunThisPass;
-    Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::GuestRefresh);
+    Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
     RunGuestRefresh();
     ++frameCount;
   }
@@ -1288,7 +1288,7 @@ bool NativeA32WindowSession::RunFrame() {
       if (!UpdateGuestServicesForRefresh(topScreenStartRoutingEligible, inputFrame)) {
         break;
       }
-      Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::GuestRefresh);
+      Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
       halfStepArmed = halfStepPass;
       RunGuestRefresh();
       halfStepArmed = false;
@@ -1303,7 +1303,7 @@ bool NativeA32WindowSession::RunFrame() {
       DeliverDspAudioFrames(std::exchange(deferredDspAudioFrames, 0U));
     }
     if (presentHostFrame) {
-      Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::PresentVisual);
+      Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PresentVisual);
       PresentVisualFrame(presentationElapsedSeconds, visualInterpolationAlpha);
     }
     // A paused refresh is counted by the pass that finishes it.
@@ -1311,19 +1311,19 @@ bool NativeA32WindowSession::RunFrame() {
     frameCount += advanceGuest && !refreshPaused ? 1U : 0U;
     if (refreshPaused) break;
     // The game's right-eye draw list (ctr_right_eye_skip.h): switched off
-    // while config/skip_right_eye (desktop TRIAEVUM_SKIP_RIGHT_EYE=1) asks
+    // while config/skip_right_eye (desktop SM3DL_SKIP_RIGHT_EYE=1) asks
     // for it, turned around by the comparison cycle's "righteye", and left on
     // while the title demo's sway takes the right eye's camera.
     if (advanceGuest) UpdateRightEyeSkip(process.Memory(), frameCount);
 #if !defined(__SWITCH__)
     // Desktop investigation aids (guest memory by value):
-    // TRIAEVUM_GUEST_FLOAT_SCAN="<float>:<guest frame>" prints the guest
+    // SM3DL_GUEST_FLOAT_SCAN="<float>:<guest frame>" prints the guest
     // addresses that hold that float at that frame;
-    // TRIAEVUM_GUEST_FLOAT_POKE="<hex address>:<float>,..." writes those
+    // SM3DL_GUEST_FLOAT_POKE="<hex address>:<float>,..." writes those
     // floats every guest frame.
     if (advanceGuest) {
-      static const char* const scan = std::getenv("TRIAEVUM_GUEST_FLOAT_SCAN");
-      static const char* const poke = std::getenv("TRIAEVUM_GUEST_FLOAT_POKE");
+      static const char* const scan = std::getenv("SM3DL_GUEST_FLOAT_SCAN");
+      static const char* const poke = std::getenv("SM3DL_GUEST_FLOAT_POKE");
       if (scan != nullptr) {
         float wanted = 0.0F;
         unsigned long atFrame = 0;
@@ -1341,13 +1341,13 @@ bool NativeA32WindowSession::RunFrame() {
                 uint32_t word = 0;
                 std::memcpy(&word, bytes.data() + offset, sizeof(word));
                 if (word == bits && ++found <= 400U) {
-                  std::fprintf(stderr, "TRIAEVUM_GUEST_FLOAT_SCAN 0x%08X\n",
+                  std::fprintf(stderr, "SM3DL_GUEST_FLOAT_SCAN 0x%08X\n",
                                page + static_cast<uint32_t>(offset));
                 }
               }
             }
           }
-          std::fprintf(stderr, "TRIAEVUM_GUEST_FLOAT_SCAN frame=%lu value=%g found=%zu\n", atFrame,
+          std::fprintf(stderr, "SM3DL_GUEST_FLOAT_SCAN frame=%lu value=%g found=%zu\n", atFrame,
                        static_cast<double>(wanted), found);
         }
       }
@@ -1369,7 +1369,7 @@ bool NativeA32WindowSession::RunFrame() {
 #endif
   }
   if (deferredDspAudioFrames != 0U) {
-    Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::GuestRefresh);
+    Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
     DeliverDspAudioFrames(std::exchange(deferredDspAudioFrames, 0U));
   }
 
@@ -1377,16 +1377,16 @@ bool NativeA32WindowSession::RunFrame() {
     inputConsumerDiagnostics.Observe(process.Memory(), frameCount);
   }
 
-  Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::UiSubmit);
+  Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::UiSubmit);
   for (std::size_t subsystemIndex = 0;
-       subsystemIndex < oot3d::ui::kUiSubsystemCount; ++subsystemIndex) {
+       subsystemIndex < sm3dl::ui::kUiSubsystemCount; ++subsystemIndex) {
     const auto subsystem =
-        static_cast<oot3d::ui::UiSubsystem>(subsystemIndex);
+        static_cast<sm3dl::ui::UiSubsystem>(subsystemIndex);
     const bool topScreenProfile =
-        launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen;
+        launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen;
     if (topScreenProfile &&
-        subsystem != oot3d::ui::UiSubsystem::GameplayHud &&
-        subsystem != oot3d::ui::UiSubsystem::TouchControls) {
+        subsystem != sm3dl::ui::UiSubsystem::GameplayHud &&
+        subsystem != sm3dl::ui::UiSubsystem::TouchControls) {
       continue;
     }
     const bool topScreenPresentation = topScreenProfile;
@@ -1400,11 +1400,11 @@ bool NativeA32WindowSession::RunFrame() {
             ? uiLifecycleBridge.BuildTopScreenPresentation(subsystem)
             : uiLifecycleBridge.BuildShadowPresentation(subsystem);
     if (topScreenPresentation &&
-        subsystem == oot3d::ui::UiSubsystem::GameplayHud) {
-      Oot3dNativeGame::AppendTopScreenFreeCameraOptionPresentation(
+        subsystem == sm3dl::ui::UiSubsystem::GameplayHud) {
+      Sm3dlNativeGame::AppendTopScreenFreeCameraOptionPresentation(
           nativeCandidateDispatch.TopScreenCamera.Camera, primitives);
     }
-    if (topScreenPresentation && subsystem == oot3d::ui::UiSubsystem::TouchControls) {
+    if (topScreenPresentation && subsystem == sm3dl::ui::UiSubsystem::TouchControls) {
       ocarinaText.Append(primitives);
     }
     if (topScreenPresentation) {
@@ -1412,8 +1412,8 @@ bool NativeA32WindowSession::RunFrame() {
     }
     const auto canvasMode =
         topScreenPresentation
-            ? oot3d::ui::N64UiCanvasMode::NativeTopScreen400x240
-            : oot3d::ui::N64UiCanvasMode::Widescreen16x9;
+            ? sm3dl::ui::N64UiCanvasMode::NativeTopScreen400x240
+            : sm3dl::ui::N64UiCanvasMode::Widescreen16x9;
     // Texture payloads are read from guest memory here; the renderer
     // only uploads them.
     auto preparedTextures = n64UiRenderer.PrepareTextures(primitives);
@@ -1438,7 +1438,7 @@ bool NativeA32WindowSession::RunFrame() {
     });
   }
 
-  Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::PresentSubmit);
+  Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PresentSubmit);
   phaseStart = std::chrono::steady_clock::now();
   CpuProbe::Scope cpuPresent(CpuProbe::Phase::Present);
   Fast::Renderer3ds::SlowStepTrace presentSteps("present");
@@ -1488,10 +1488,10 @@ bool NativeA32WindowSession::RunFrame() {
     const bool thirtyStep =
         cadenceThirtyPair &&
         presentedKind ==
-            static_cast<uint8_t>(Oot3dNativeGame::RenderFrameKind::Step);
+            static_cast<uint8_t>(Sm3dlNativeGame::RenderFrameKind::Step);
     {
-      Oot3dNativeGame::HangWatch::StageScope hangPacer(
-          Oot3dNativeGame::HangWatch::Stage::RenderPacer);
+      Sm3dlNativeGame::HangWatch::StageScope hangPacer(
+          Sm3dlNativeGame::HangWatch::Stage::RenderPacer);
       if (earlyFrameSlot) {
         struct EarlySlot {
           NativeA32WindowSession* Session;
@@ -1514,8 +1514,8 @@ bool NativeA32WindowSession::RunFrame() {
     rendererTiming->PacingWaitSeconds += pacerWaitSeconds;
     const auto swapStart = std::chrono::steady_clock::now();
     {
-      Oot3dNativeGame::HangWatch::StageScope hangSwap(
-          Oot3dNativeGame::HangWatch::Stage::RenderSwap);
+      Sm3dlNativeGame::HangWatch::StageScope hangSwap(
+          Sm3dlNativeGame::HangWatch::Stage::RenderSwap);
       window.EndFrame();
     }
     // An acquire inside the swap (a frame that never drew to the window) is
@@ -1526,11 +1526,11 @@ bool NativeA32WindowSession::RunFrame() {
     ObserveFrameSpike(presentedKind, thirtyStep, pacerWaitSeconds * 1000.0,
                       spikeGuestFrame, false);
     const bool stepPicture =
-        presentedKind == static_cast<uint8_t>(Oot3dNativeGame::RenderFrameKind::Step);
+        presentedKind == static_cast<uint8_t>(Sm3dlNativeGame::RenderFrameKind::Step);
     const bool pairing = pairPass && stepPicture && InBetweenVisualSampleReady();
     // With config/fps60_lead the step picture is the newest step itself;
     // with half lead (h) it is half way to it and the in-between slot shows it.
-    const int leadMode = Oot3dNativeGame::Oot3dPicaVisualLeadMode();
+    const int leadMode = Sm3dlNativeGame::Sm3dlPicaVisualLeadMode();
     if (stepPicture && (pairing || !guestInterpolationEnabled)) {
       if (pairing && leadMode == 1) {
         inputLatency.InBetweenPresented(pollTime, std::chrono::steady_clock::now());
@@ -1552,13 +1552,13 @@ bool NativeA32WindowSession::RunFrame() {
     inputFrameDelay.Observe(pairPass, submitWaitMs, inputFrameDelayMs);
     frameSlotWaitTotalMs += submitWaitMs;
 #if !defined(__SWITCH__)
-    // TRIAEVUM_FRAME_DELAY_DEBUG=1: each pass's pair flag, wait and delay.
+    // SM3DL_FRAME_DELAY_DEBUG=1: each pass's pair flag, wait and delay.
     static const bool frameDelayDebug = [] {
-      const char *value = std::getenv("TRIAEVUM_FRAME_DELAY_DEBUG");
+      const char *value = std::getenv("SM3DL_FRAME_DELAY_DEBUG");
       return value != nullptr && value[0] == '1';
     }();
     if (frameDelayDebug && runFrameCount % 30U == 0U) {
-      std::fprintf(stderr, "TRIAEVUM_FRAME_DELAY host_frames=%llu pair=%d refreshes=%u wait_ms=%.2f delay_ms=%.2f\n",
+      std::fprintf(stderr, "SM3DL_FRAME_DELAY host_frames=%llu pair=%d refreshes=%u wait_ms=%.2f delay_ms=%.2f\n",
                    static_cast<unsigned long long>(runFrameCount), pairPass ? 1 : 0,
                    static_cast<unsigned>(guestRefreshesRunThisPass), submitWaitMs, inputFrameDelayMs);
     }
@@ -1576,7 +1576,7 @@ bool NativeA32WindowSession::RunFrame() {
     ++pairPassCount;
   }
   ++runFrameCount;
-  Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::FrameEnd);
+  Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::FrameEnd);
   if (guestProfiler.Active()) {
     // Perfil guest por amostragem de quadros: nos quadros medidos o perfil
     // recebe todos os blocos; nos outros volta o callback original com o
@@ -1588,10 +1588,10 @@ bool NativeA32WindowSession::RunFrame() {
           launch.ProfileA32Blocks || widescreenProjection.TraceA32Blocks;
       if (sample) {
         processStorage->SetBlockEntryCallback(
-            &Oot3dNativeGame::GuestBlockProfiler::OnBlockEntry, &guestProfiler,
+            &Sm3dlNativeGame::GuestBlockProfiler::OnBlockEntry, &guestProfiler,
             std::vector<uint32_t>{});
         nativeCandidateDispatch.BlockEntry =
-            &Oot3dNativeGame::GuestBlockProfiler::OnBlockEntry;
+            &Sm3dlNativeGame::GuestBlockProfiler::OnBlockEntry;
         nativeCandidateDispatch.BlockEntryUser = &guestProfiler;
         nativeBlockEntryPcs = {};
       } else {
@@ -1605,30 +1605,30 @@ bool NativeA32WindowSession::RunFrame() {
       }
       nativeCandidateDispatch.BlockEntryPcs = nativeBlockEntryPcs;
       nativeCandidateDispatch.MassAotBlockEntryFilter =
-          Oot3dNativeGame::BuildOot3dMassAotPcFilter(nativeBlockEntryPcs,
+          Sm3dlNativeGame::BuildSm3dlMassAotPcFilter(nativeBlockEntryPcs,
                                                      nativeBlockEntryPcs.empty());
       guestProfiler.Interrupt();
     }
   }
 #if !defined(__SWITCH__)
-  // TRIAEVUM_LATENCY_LOG=1: the input delay figures every 300 host frames.
+  // SM3DL_LATENCY_LOG=1: the input delay figures every 300 host frames.
   {
     static const bool latencyLog = [] {
-      const char *value = std::getenv("TRIAEVUM_LATENCY_LOG");
+      const char *value = std::getenv("SM3DL_LATENCY_LOG");
       return value != nullptr && value[0] == '1';
     }();
-    // TRIAEVUM_GX_LOG=1: the GX worker's counters every 300 host frames
+    // SM3DL_GX_LOG=1: the GX worker's counters every 300 host frames
     // (the console's perf.txt fields gx_jobs, gx_holds, gx_hold_refreshes).
     static const bool gxLog = [] {
-      const char *value = std::getenv("TRIAEVUM_GX_LOG");
+      const char *value = std::getenv("SM3DL_GX_LOG");
       return value != nullptr && value[0] == '1';
     }();
     if (gxLog && runFrameCount % 300U == 0U && gxWorkerStorage.has_value() && gxWorkerStorage->Enabled()) {
-      static Oot3dNativeGame::NativePicaGxWorkerStats last{};
+      static Sm3dlNativeGame::NativePicaGxWorkerStats last{};
       const auto gx = gxWorkerStorage->Stats();
       static uint64_t lastResolves = 0U;
-      const uint64_t resolves = Oot3dNativeGame::NativeA32DeferredReadResolves();
-      std::fprintf(stderr, "TRIAEVUM_GX host_frames=%llu jobs=%llu work_ms=%.1f holds=%llu hold_refreshes=%llu deferred_resolves=%llu early=%llu\n",
+      const uint64_t resolves = Sm3dlNativeGame::NativeA32DeferredReadResolves();
+      std::fprintf(stderr, "SM3DL_GX host_frames=%llu jobs=%llu work_ms=%.1f holds=%llu hold_refreshes=%llu deferred_resolves=%llu early=%llu\n",
                    static_cast<unsigned long long>(runFrameCount),
                    static_cast<unsigned long long>(gx.Jobs - last.Jobs),
                    static_cast<double>(gx.WorkNanoseconds - last.WorkNanoseconds) / 1.0e6,
@@ -1642,7 +1642,7 @@ bool NativeA32WindowSession::RunFrame() {
     if (latencyLog && runFrameCount % 300U == 0U) {
       const auto lag = inputLatency.Take();
       std::fprintf(stderr,
-                   "TRIAEVUM_LATENCY host_frames=%llu first_ms=%.1f first_max_ms=%.1f full_ms=%.1f "
+                   "SM3DL_LATENCY host_frames=%llu first_ms=%.1f first_max_ms=%.1f full_ms=%.1f "
                    "full_max_ms=%.1f samples=%zu frame_delay_ms=%.2f\n",
                    static_cast<unsigned long long>(runFrameCount), lag.FirstMedianMs, lag.FirstMaxMs,
                    lag.FullMedianMs, lag.FullMaxMs, lag.Samples, inputFrameDelayTotalMs / 300.0);
@@ -1653,7 +1653,7 @@ bool NativeA32WindowSession::RunFrame() {
 #if defined(__SWITCH__)
   gSwitchRuntimeHostFrames = runFrameCount;
   gSwitchRuntimeGuestFrames = frameCount;
-  Oot3dNativeGame::Oot3dWholeAotGcovFrame(runFrameCount);
+  Sm3dlNativeGame::Sm3dlWholeAotGcovFrame(runFrameCount);
   // Physical-console profile: every 150 host frames, append the rate and the
   // per-frame milliseconds of each phase over that window to logs/perf.txt.
   {
@@ -1662,7 +1662,7 @@ bool NativeA32WindowSession::RunFrame() {
     static uint64_t windowHostFrames = 0U;
     static uint64_t windowGuestFrames = 0U;
     if (runFrameCount - windowHostFrames >= 150U) {
-      Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::PerfWindow);
+      Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PerfWindow);
       const auto now = std::chrono::steady_clock::now();
       const double seconds = std::chrono::duration<double>(now - windowStart).count();
       const auto values = phaseTiming.Values();
@@ -1706,7 +1706,7 @@ bool NativeA32WindowSession::RunFrame() {
              << " cpu_boost_switches=" << loadCpuBoostSwitches;
         windowHalfStepPauses = halfStepPauses;
         if (gxWorkerStorage.has_value() && gxWorkerStorage->Enabled()) {
-          static Oot3dNativeGame::NativePicaGxWorkerStats windowGx{};
+          static Sm3dlNativeGame::NativePicaGxWorkerStats windowGx{};
           const auto gx = gxWorkerStorage->Stats();
           perf << " gx_jobs=" << (gx.Jobs - windowGx.Jobs) << " gx_work_ms="
                << (static_cast<double>(gx.WorkNanoseconds - windowGx.WorkNanoseconds) / 1.0e6 / hostFrames)
@@ -1724,7 +1724,7 @@ bool NativeA32WindowSession::RunFrame() {
           // Reads that fetched a deferred range (the event the hold guards
           // against; config/gx_hold_early assumes it stays rare).
           static uint64_t windowResolves = 0U;
-          const uint64_t resolves = Oot3dNativeGame::NativeA32DeferredReadResolves();
+          const uint64_t resolves = Sm3dlNativeGame::NativeA32DeferredReadResolves();
           perf << " deferred_resolves=" << (resolves - windowResolves);
           windowResolves = resolves;
         }
@@ -1732,9 +1732,9 @@ bool NativeA32WindowSession::RunFrame() {
       // Clocks of this window (sys-clk IPC, read only; -1 when unknown): one
       // IPC per window, after `now`, so it is not billed to this window.
       {
-        Oot3dNativeGame::HangWatch::StageScope hangClocks(
-            Oot3dNativeGame::HangWatch::Stage::PerfClocks);
-        perf << ' ' << Oot3dNativeGame::SwitchClockPerfSummary();
+        Sm3dlNativeGame::HangWatch::StageScope hangClocks(
+            Sm3dlNativeGame::HangWatch::Stage::PerfClocks);
+        perf << ' ' << Sm3dlNativeGame::SwitchClockPerfSummary();
       }
       if (hostAudioStream != nullptr) {
         perf << ' ' << hostAudioStream->PerfSummary();
@@ -1743,7 +1743,7 @@ bool NativeA32WindowSession::RunFrame() {
       // frame on the plan worker and on the render thread / dependency
       // flushes ("late": the worker had not reached them yet).
       {
-        static Oot3dNativeGame::Oot3dPicaDeferredPlanStats windowPlanStats{};
+        static Sm3dlNativeGame::Sm3dlPicaDeferredPlanStats windowPlanStats{};
         const auto planStats = picaPlanBuilder.Stats();
         const auto perFrameMs = [&](uint64_t now, uint64_t before) {
           return static_cast<double>(now - before) / 1.0e6 / hostFrames;
@@ -1788,8 +1788,8 @@ bool NativeA32WindowSession::RunFrame() {
       // renderer work), the render thread without commands (guest behind),
       // and the pacer's tail (spin = busy-wait, oversleep = woke late).
       {
-        static Oot3dNativeGame::NativeRenderCommandStream::WaitStats previousWaits{};
-        static Oot3dNativeGame::NativePacerTailCounters previousTail{};
+        static Sm3dlNativeGame::NativeRenderCommandStream::WaitStats previousWaits{};
+        static Sm3dlNativeGame::NativePacerTailCounters previousTail{};
         const auto waits = renderStream.GetWaitStats();
         const auto tail = realtimePacer.TailCounters();
         const auto perFrameMs = [&](uint64_t now, uint64_t before) {
@@ -1814,13 +1814,13 @@ bool NativeA32WindowSession::RunFrame() {
              << " early_slot_releases="
              << (waits.EarlyFrameSlotReleases - previousWaits.EarlyFrameSlotReleases)
              << " early_slot_clock_frames=" << earlySlotClockFrames
-             << ' ' << Oot3dNativeGame::SwitchThreadPerfSummary()
+             << ' ' << Sm3dlNativeGame::SwitchThreadPerfSummary()
              // Hang watchdog (logs/hang.txt): on, and reports written.
-             << " hang_wd=" << (Oot3dNativeGame::HangWatch::Running() ? 1 : 0)
-             << " hang_reports=" << Oot3dNativeGame::HangWatch::ReportsWritten();
+             << " hang_wd=" << (Sm3dlNativeGame::HangWatch::Running() ? 1 : 0)
+             << " hang_reports=" << Sm3dlNativeGame::HangWatch::ReportsWritten();
 #if defined(__SWITCH__)
         // Guard pages (config/guard_alloc): blocks made, live, quarantined.
-        if (const auto guard = Oot3dNativeGame::GuardAlloc::CurrentStats(); guard.Enabled) {
+        if (const auto guard = Sm3dlNativeGame::GuardAlloc::CurrentStats(); guard.Enabled) {
           perf << " guard_alloc=1 guard_made=" << guard.Guarded
                << " guard_live=" << guard.Live
                << " guard_quarantine=" << guard.Quarantined
@@ -1849,7 +1849,7 @@ bool NativeA32WindowSession::RunFrame() {
           return current.Frames[kind] - previous.Frames[kind];
         };
         {
-          // Controller read to swap (oot3d_native_input_latency.h).
+          // Controller read to swap (sm3dl_native_input_latency.h).
           const auto lag = inputLatency.Take();
           perf << " lag: lag_first_ms=" << lag.FirstMedianMs << " lag_first_max_ms=" << lag.FirstMaxMs
                << " lag_full_ms=" << lag.FullMedianMs << " lag_full_max_ms=" << lag.FullMaxMs
@@ -1861,8 +1861,8 @@ bool NativeA32WindowSession::RunFrame() {
         }
         perf << " interp: pacing=" << (interpolationPacingOptions.KeepGameSpeed ? 1 : 0)
              << " interp_scale=" << current.ReducedScale
-             << " level=" << Oot3dNativeGame::InterpolatedSampleLevelName(
-                    static_cast<Oot3dNativeGame::InterpolatedSampleLevel>(current.Level))
+             << " level=" << Sm3dlNativeGame::InterpolatedSampleLevelName(
+                    static_cast<Sm3dlNativeGame::InterpolatedSampleLevel>(current.Level))
              << " step_frames=" << frames(1)
              << " interp_frames=" << frames(2)
              << " interp_reduced=" << frames(3)
@@ -1873,26 +1873,26 @@ bool NativeA32WindowSession::RunFrame() {
              << " native_replay_skipped=" << (current.NativeReplaysSkipped - previous.NativeReplaysSkipped)
              << " probes=" << (current.Probes - previous.Probes)
              << " level_changes=" << (current.LevelChanges - previous.LevelChanges)
-             << Oot3dNativeGame::Oot3dPicaDepthPrepassAutoReport()
+             << Sm3dlNativeGame::Sm3dlPicaDepthPrepassAutoReport()
              << " gpu_timer=" << (current.GpuTimer ? 1 : 0)
              << " gpu_ns_per_tick=" << current.GpuFactor;
-        for (size_t kind = 0U; kind < Oot3dNativeGame::kRenderFrameKindCount; ++kind) {
+        for (size_t kind = 0U; kind < Sm3dlNativeGame::kRenderFrameKindCount; ++kind) {
           const uint64_t gpuFrames = current.GpuFrames[kind] - previous.GpuFrames[kind];
           if (gpuFrames != 0U) {
-            perf << " gpu_ms_" << Oot3dNativeGame::kRenderFrameKindNames[kind] << '='
+            perf << " gpu_ms_" << Sm3dlNativeGame::kRenderFrameKindNames[kind] << '='
                  << ((current.GpuMs[kind] - previous.GpuMs[kind]) / gpuFrames);
             if (kind == 1U) {
               // The settings menu's "Show GPU time" line (gpu_ms_step).
-              Oot3dNativeGame::SettingsMenuRuntime::SetGpuMsStep(
+              Sm3dlNativeGame::SettingsMenuRuntime::SetGpuMsStep(
                   (current.GpuMs[kind] - previous.GpuMs[kind]) / gpuFrames);
             }
           }
           if (frames(kind) != 0U) {
-            perf << " rt_ms_" << Oot3dNativeGame::kRenderFrameKindNames[kind] << '='
+            perf << " rt_ms_" << Sm3dlNativeGame::kRenderFrameKindNames[kind] << '='
                  << ((current.CpuMs[kind] - previous.CpuMs[kind]) / frames(kind))
                  // Part of rt_ms_ blocked at the window acquire (not costed
                  // with config/interp_cpu_exclude_wait).
-                 << " rt_wait_ms_" << Oot3dNativeGame::kRenderFrameKindNames[kind] << '='
+                 << " rt_wait_ms_" << Sm3dlNativeGame::kRenderFrameKindNames[kind] << '='
                  << ((current.WaitMs[kind] - previous.WaitMs[kind]) / frames(kind));
           }
         }
@@ -1981,16 +1981,16 @@ bool NativeA32WindowSession::RunFrame() {
         }
         previous = current;
       }
-      // Presentation cadence (config/fps60_mode, oot3d_native_cadence_governor.h),
+      // Presentation cadence (config/fps60_mode, sm3dl_native_cadence_governor.h),
       // per window: presents 1/2/3/4+ refreshes after the previous one, how
       // many refreshes each new picture stayed (hold_), repeats of the same
       // picture, changes of hold between consecutive pictures, late steps,
       // guest frames never shown, the lock (60/30) and its changes, ms at
       // 30, and the game thread's step pair (mean and p90 of the last 64).
       {
-        static Oot3dNativeGame::CadenceStats previousCadence{};
+        static Sm3dlNativeGame::CadenceStats previousCadence{};
         static uint64_t previousSuperseded = 0U;
-        Oot3dNativeGame::CadenceStats cadence;
+        Sm3dlNativeGame::CadenceStats cadence;
         bool thirty = false;
         double holdSeconds = 0.0;
         double gameP90 = 0.0;
@@ -2009,7 +2009,7 @@ bool NativeA32WindowSession::RunFrame() {
         static constexpr std::array<const char *, 4> kBuckets{"1", "2", "3",
                                                               "4p"};
         perf << " cadence: fps60_mode="
-             << Oot3dNativeGame::Fps60ModeName(
+             << Sm3dlNativeGame::Fps60ModeName(
                     interpolationPacingOptions.Fps60Mode.Mode)
              << " lock=" << (thirty ? 30 : 60);
         for (size_t bucket = 0U; bucket < kBuckets.size(); ++bucket)
@@ -2039,13 +2039,13 @@ bool NativeA32WindowSession::RunFrame() {
         // Late presentations by cause since the start (logs/hitches.txt).
         for (size_t cause = 0U; cause < hitchCounts.size(); ++cause)
           perf << " hitch_"
-               << Oot3dNativeGame::HitchCauseName(
-                      static_cast<Oot3dNativeGame::HitchCause>(cause))
+               << Sm3dlNativeGame::HitchCauseName(
+                      static_cast<Sm3dlNativeGame::HitchCause>(cause))
                << '=' << hitchCounts[cause].load(std::memory_order_relaxed);
         // Frames that lost their vsync in this window (logs/spikes.txt):
         // refreshes lost, by the stage that went over budget.
         if (frameSpikesEnabled) {
-          static Oot3dNativeGame::FrameSpikeTotals::Snapshot previousSpikes;
+          static Sm3dlNativeGame::FrameSpikeTotals::Snapshot previousSpikes;
           static uint64_t previousHolds = 0U;
           const auto spikes = spikeTotals.Take();
           const uint64_t holds = spikeHoldPresents.load(std::memory_order_relaxed);
@@ -2053,10 +2053,10 @@ bool NativeA32WindowSession::RunFrame() {
                << (spikes.MissedRefreshes - previousSpikes.MissedRefreshes)
                << " missed_frames="
                << (spikes.MissedFrames - previousSpikes.MissedFrames);
-          for (size_t stage = 0U; stage < Oot3dNativeGame::kSpikeStageCount; ++stage)
+          for (size_t stage = 0U; stage < Sm3dlNativeGame::kSpikeStageCount; ++stage)
             perf << " missed_by_stage_"
-                 << Oot3dNativeGame::SpikeStageName(
-                        static_cast<Oot3dNativeGame::SpikeStage>(stage))
+                 << Sm3dlNativeGame::SpikeStageName(
+                        static_cast<Sm3dlNativeGame::SpikeStage>(stage))
                  << '='
                  << (spikes.MissedByStage[stage] - previousSpikes.MissedByStage[stage]);
           perf << " hold_presents=" << (holds - previousHolds)
@@ -2079,8 +2079,8 @@ bool NativeA32WindowSession::RunFrame() {
         perf << " audio_deferred=" << (deferDspAudio ? 1 : 0)
              << " audio_in_render_wait=" << dspAudioInRenderWait;
         if (process.ThreadTimingEnabled()) {
-          static std::array<Oot3dNativeGame::NativeA32ThreadTime,
-                            Oot3dNativeGame::kNativeA32ThreadTimeSlots>
+          static std::array<Sm3dlNativeGame::NativeA32ThreadTime,
+                            Sm3dlNativeGame::kNativeA32ThreadTimeSlots>
               previousThreads{};
           const auto& threads = process.ThreadTimes();
           for (size_t i = 0U; i < threads.size(); ++i) {
@@ -2097,7 +2097,7 @@ bool NativeA32WindowSession::RunFrame() {
         // still decoded itself (miss), since the start.
         {
           const auto predecode =
-              Fast::Oot3d::SharedPicaPredecodeCache().Snapshot();
+              Fast::Sm3dl::SharedPicaPredecodeCache().Snapshot();
           perf << " predecode_hit=" << predecode.Hits
                << " predecode_miss=" << predecode.Misses
                << " predecode_evicted=" << predecode.Evicted
@@ -2135,8 +2135,8 @@ bool NativeA32WindowSession::RunFrame() {
                << " missing_sources=" << bottom.MissingSources;
           for (size_t reason = 0; reason < bottom.Samples.size(); ++reason) {
             perf << ' '
-                 << Oot3dNativeGame::BottomSkipReasonName(
-                        static_cast<Oot3dNativeGame::BottomSkipReason>(reason))
+                 << Sm3dlNativeGame::BottomSkipReasonName(
+                        static_cast<Sm3dlNativeGame::BottomSkipReason>(reason))
                  << '=' << bottom.Samples[reason];
           }
         }
@@ -2173,29 +2173,29 @@ bool NativeA32WindowSession::RunFrame() {
         // p->bk == p) its walk never ends while it holds the malloc lock, and
         // the whole process freezes without a crash report (switch-logs/
         // crash1, 2026-10-17). The bounded walk checks every link and reports
-        // instead (oot3d_heap_bin_check.h); after a corruption it stops.
+        // instead (sm3dl_heap_bin_check.h); after a corruption it stops.
         static bool heapCorrupt = false;
         if ((heapStats || heapCheckWindows != 0U) && !heapCorrupt &&
             heapWindows++ % heapEvery == 0U) {
           uint64_t usedBytes = 0U;
-          Oot3dNativeGame::HeapBinCheckResult heap;
+          Sm3dlNativeGame::HeapBinCheckResult heap;
           {
-            Oot3dNativeGame::HangWatch::StageScope hangHeap(
-                Oot3dNativeGame::HangWatch::Stage::PerfHeapWalk);
-            heap = Oot3dNativeGame::CheckSwitchMallocHeap(&usedBytes);
+            Sm3dlNativeGame::HangWatch::StageScope hangHeap(
+                Sm3dlNativeGame::HangWatch::Stage::PerfHeapWalk);
+            heap = Sm3dlNativeGame::CheckSwitchMallocHeap(&usedBytes);
           }
           perf << " heap_used_mb=" << (static_cast<double>(usedBytes) / kMb)
                << " heap_free_chunks=" << heap.FreeChunks;
           if (!heap.Ok) {
             heapCorrupt = true;
             char details[512];
-            Oot3dNativeGame::HangWatch::Text text(details, sizeof(details));
+            Sm3dlNativeGame::HangWatch::Text text(details, sizeof(details));
             text.Str("heap_corrupt=").Str(heap.Reason).Str(" bin=").Dec(heap.Bin)
                 .Str(" chunk=").Hex(heap.Chunk).Str(" size=").Hex(heap.ChunkSize)
                 .Str(" fd=").Hex(heap.ChunkFd).Str(" bk=").Hex(heap.ChunkBk)
                 .Str(" steps=").Dec(heap.Steps).Str(" host_frames=").Dec(runFrameCount);
             perf << ' ' << text.Data();
-            Oot3dNativeGame::HangWatch::ReportEvent(
+            Sm3dlNativeGame::HangWatch::ReportEvent(
                 "HEAP CORROMPIDO (varredura dos bins do malloc)", text.Data());
           }
         }
@@ -2265,7 +2265,7 @@ bool NativeA32WindowSession::RunFrame() {
       // bytes, pica_submit without the guest resumed inside it, and the
       // game-thread cost of the previous perf line (format + write/enqueue).
       {
-        static Oot3dNativeGame::Oot3dNativePicaSubmissionQueue::CaptureCounters
+        static Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue::CaptureCounters
             previousCapture{};
         static double previousGuestInPica = 0.0;
         static double previousPicaSubmit = 0.0;
@@ -2388,9 +2388,9 @@ bool NativeA32WindowSession::RunFrame() {
           abState.Bits.store(nextIndex != 0U ? ab.Variants[nextIndex - 1U].Bits : 0U,
                              std::memory_order_relaxed);
           abState.Index.store(nextIndex, std::memory_order_relaxed);
-          Oot3dNativeGame::ApplySwitchPicaPlanAbToggle(
+          Sm3dlNativeGame::ApplySwitchPicaPlanAbToggle(
               Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kPlanCore0));
-          std::fprintf(stderr, "TRIAEVUM_AB_CYCLE host_frames=%llu variant=%u name=%s\n",
+          std::fprintf(stderr, "SM3DL_AB_CYCLE host_frames=%llu variant=%u name=%s\n",
                        static_cast<unsigned long long>(runFrameCount), nextIndex,
                        Fast::PicaAbCycle::NameOfIndex(ab, nextIndex));
         }
@@ -2400,7 +2400,7 @@ bool NativeA32WindowSession::RunFrame() {
         (void)perfWriter->Push(std::move(perf).str());
       } else {
         // The SD write (open, write, close) as before, on this thread.
-        Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::PerfFileClose);
+        Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PerfFileClose);
         std::ofstream file("sdmc:/switch/sm3dl/logs/perf.txt", std::ios::app);
         file << perf.str();
       }
@@ -2409,7 +2409,7 @@ bool NativeA32WindowSession::RunFrame() {
       windowValues = values;
       windowHostFrames = runFrameCount;
       windowGuestFrames = frameCount;
-      Oot3dNativeGame::HangWatch::Mark(Oot3dNativeGame::HangWatch::Stage::FrameEnd);
+      Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::FrameEnd);
     }
   }
   // Write once at the first frame and at most once more when a persistent
@@ -2417,7 +2417,7 @@ bool NativeA32WindowSession::RunFrame() {
   // synchronous SD filesystem work directly in the presentation loop.
   if (runFrameCount == 1U || !gSwitchPicaGeometryCacheObserved) {
     const auto wholeAotStats =
-        Oot3dNativeGame::GetOot3dCompiledFunctionStats();
+        Sm3dlNativeGame::GetSm3dlCompiledFunctionStats();
     gSwitchWholeAotBlockLimitExits =
         wholeAotStats.WholeAotBlockLimitExits;
     const auto picaBackend = api.GetNativePicaBackendStats();
@@ -2449,7 +2449,7 @@ bool NativeA32WindowSession::RunFrame() {
         completedFrameTime);
     if (preparationScreen.Done()) {
       std::fprintf(stderr,
-                   "TRIAEVUM_INITIAL_PREPARATION parts=%zu startup_seconds=%.3f wait_seconds=%.3f "
+                   "SM3DL_INITIAL_PREPARATION parts=%zu startup_seconds=%.3f wait_seconds=%.3f "
                    "first_frames=%u first_frames_seconds=%.3f\n",
                    preparationScreen.Parts(), preparationScreen.StartupSeconds(),
                    preparationScreen.WaitSeconds(),
@@ -2474,7 +2474,7 @@ bool NativeA32WindowSession::RunFrame() {
     const double nestedGuest=phaseTiming.GuestInsidePicaSubmitSeconds-nestedGuestBeforeFrame;
     benchmark.NestedGuestSeconds+=nestedGuest;
     benchmark.GuestClockSeconds+=phaseTiming.GuestClockSeconds-guestClockBeforeFrame;
-    const Oot3dNativeGame::PreBackendBudget budget{
+    const Sm3dlNativeGame::PreBackendBudget budget{
       delta[0],delta[7],nestedGuest,delta[8],delta[2],delta[3],delta[5],delta[6]};
     if(budget.Valid()) benchmark.PreBackendTimes.RecordMilliseconds(budget.Total()*1000.0);
     else ++benchmark.InvalidPreBackendIntervals;
@@ -2501,14 +2501,14 @@ bool NativeA32WindowSession::RunFrame() {
   for (const auto &action : launch.SavestateActions) {
     if (runFrameCount == static_cast<uint64_t>(action.RunFrame) + 1U) {
       savestateLibrary->Request(
-          {action.Load ? Oot3dNativeGame::SavestateRequestKind::Load
-                       : Oot3dNativeGame::SavestateRequestKind::Save,
+          {action.Load ? Sm3dlNativeGame::SavestateRequestKind::Load
+                       : Sm3dlNativeGame::SavestateRequestKind::Save,
            action.WithSettings, action.Path});
     }
   }
   ServiceSavestateRequests();
   {
-    if (Oot3dNativeGame::ShouldCaptureNativeA32AutomatedState(
+    if (Sm3dlNativeGame::ShouldCaptureNativeA32AutomatedState(
             launch.SaveStateFrameAvailable,
             automatedStateSaved || automatedStateSaveFailed, runFrameCount,
             launch.SaveStateFrame)) {
@@ -2536,8 +2536,8 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
     bool &nativeFrontendTouchEnabled,
     uint32_t &topScreenNativeGameMode,
     bool &topScreenStartRoutingEligible,
-    Oot3dNativeGame::NativeA32InputFrame &physicalInputFrame,
-    Oot3dNativeGame::NativeA32InputFrame &inputFrame) {
+    Sm3dlNativeGame::NativeA32InputFrame &physicalInputFrame,
+    Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
   auto &process = *processStorage;
   auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &window = *windowPointer;
@@ -2549,16 +2549,16 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
     const bool refreshedTopScreenGameplayInputMode =
         process.Memory().Read32(kNativeGameMode,
                                 &topScreenNativeGameMode) &&
-        Oot3dNativeGame::IsTopScreenGameplayInputMode(
+        Sm3dlNativeGame::IsTopScreenGameplayInputMode(
             topScreenNativeGameMode);
     topScreenStartRoutingEligible =
         uiLifecycleBridge.NativeGameplayPresentationActive() &&
         refreshedTopScreenGameplayInputMode &&
-        Oot3dNativeGame::IsTopScreenStartRoutingMode(topScreenNativeGameMode);
+        Sm3dlNativeGame::IsTopScreenStartRoutingMode(topScreenNativeGameMode);
     picaCompositionDomain =
         refreshedTopScreenGameplayInputMode
-            ? Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene
-            : Oot3dNativeGame::Oot3dPicaCompositionDomain::Unknown;
+            ? Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Scene
+            : Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Unknown;
   }
   // Re-arm after any state restore: RestoreState replaces the memory
   // image, and the watch is diagnostic state that must not disappear with
@@ -2578,18 +2578,18 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
       // world map the shortcut is the Mario/Luigi button's.
       singleScreenComposerStorage.has_value() &&
               singleScreenComposerStorage->Scene() ==
-                  Oot3dNativeGame::CtrSingleScreenScene::Map
+                  Sm3dlNativeGame::CtrSingleScreenScene::Map
           ? &titleProfile.MapCharacterShortcut
           : &titleProfile.ReserveItemShortcut,
       singleScreenComposerStorage.has_value() &&
           (singleScreenComposerStorage->Scene() ==
-               Oot3dNativeGame::CtrSingleScreenScene::Course ||
+               Sm3dlNativeGame::CtrSingleScreenScene::Course ||
            singleScreenComposerStorage->Scene() ==
-               Oot3dNativeGame::CtrSingleScreenScene::Map),
+               Sm3dlNativeGame::CtrSingleScreenScene::Map),
       &reserveItemShortcutState);
   // ZL/ZR also crouch on titles that do not read them (ctr_title_profile.h).
   // Switch: config/zlzr_as_lr containing 0 turns it off; desktop:
-  // TRIAEVUM_ZLZR_AS_LR=0.
+  // SM3DL_ZLZR_AS_LR=0.
   static const bool zlZrAsShoulders = [] {
 #if defined(__SWITCH__)
     if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/zlzr_as_lr", "rb")) {
@@ -2599,7 +2599,7 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
     }
     return true;
 #else
-    const char *value = std::getenv("TRIAEVUM_ZLZR_AS_LR");
+    const char *value = std::getenv("SM3DL_ZLZR_AS_LR");
     return value == nullptr || value[0] != '0';
 #endif
   }();
@@ -2611,22 +2611,22 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   if (titleProfile.MapWorldTabShortcut) {
     const uint32_t pad = physicalInputFrame.Hid.Buttons | inputFrame.Hid.Buttons;
     const auto any = [pad](uint32_t mask) { return (pad & mask) != 0U; };
-    using Button = Oot3dNativeGame::NativeA32HidButton;
-    uint32_t leftMask = Oot3dNativeGame::NativeA32HidButtonMask(Button::L);
-    uint32_t rightMask = Oot3dNativeGame::NativeA32HidButtonMask(Button::R);
+    using Button = Sm3dlNativeGame::NativeA32HidButton;
+    uint32_t leftMask = Sm3dlNativeGame::NativeA32HidButtonMask(Button::L);
+    uint32_t rightMask = Sm3dlNativeGame::NativeA32HidButtonMask(Button::R);
     if (mirrorZlZr) {
-      leftMask |= Oot3dNativeGame::NativeA32HidButtonMask(Button::Zl);
-      rightMask |= Oot3dNativeGame::NativeA32HidButtonMask(Button::Zr);
+      leftMask |= Sm3dlNativeGame::NativeA32HidButtonMask(Button::Zl);
+      rightMask |= Sm3dlNativeGame::NativeA32HidButtonMask(Button::Zr);
     }
     uint32_t held = 0U;
     if (any(leftMask)) held |= 1U << 0U;
     if (any(rightMask)) held |= 1U << 1U;
     if (any(titleProfile.MapCharacterShortcut.ButtonMask)) held |= 1U << 2U;
     if (any(titleProfile.ReserveItemShortcut.ButtonMask)) held |= 1U << 3U;
-    Oot3dNativeGame::SettingsMenuRuntime::NoteButtonHintButtons(held);
+    Sm3dlNativeGame::SettingsMenuRuntime::NoteButtonHintButtons(held);
   }
   if (mirrorZlZr) {
-    Oot3dNativeGame::MirrorZlZrToShoulders(inputFrame);
+    Sm3dlNativeGame::MirrorZlZrToShoulders(inputFrame);
   }
   // Title demo parallax: the 3D slider at 1 while the title is shown, so the
   // game draws its right-eye pass with a stereo offset (ctr_single_screen.h).
@@ -2640,14 +2640,14 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   if (singleScreenComposerStorage.has_value()) {
     static bool sliderUp = false;
     static bool titleSeen = false;
-    if (singleScreenComposerStorage->Scene() == Oot3dNativeGame::CtrSingleScreenScene::Title) {
+    if (singleScreenComposerStorage->Scene() == Sm3dlNativeGame::CtrSingleScreenScene::Title) {
       titleSeen = true;
     }
     const bool wanted = singleScreenComposerStorage->TitleParallaxActive() ||
                         (singleScreenComposerStorage->TitleParallaxEnabled() && !titleSeen);
     if (wanted != sliderUp) {
       sliderUp = wanted;
-      Oot3dNativeGame::SetNativeA32CtrHost3dSlider(wanted ? 1.0F : 0.0F);
+      Sm3dlNativeGame::SetNativeA32CtrHost3dSlider(wanted ? 1.0F : 0.0F);
     }
   }
   // World tabs, touch-only on the 3DS: on the world map L or R (and ZL/ZR)
@@ -2655,14 +2655,14 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   // refresh that consumes the sample.
   if (titleProfile.MapWorldTabShortcut && singleScreenComposerStorage.has_value()) {
     const bool onMap = singleScreenComposerStorage->Scene() ==
-                       Oot3dNativeGame::CtrSingleScreenScene::Map;
-    Oot3dNativeGame::ApplyCtrMapWorldShortcut(
+                       Sm3dlNativeGame::CtrSingleScreenScene::Map;
+    Sm3dlNativeGame::ApplyCtrMapWorldShortcut(
         inputFrame, singleScreenComposerStorage->SelectedWorldTab(), onMap, true,
         mapWorldShortcutState, singleScreenComposerStorage->MapSettled());
   }
   // The right stick turns the camera in a level on titles that turn it with
   // D-pad left/right (ctr_title_profile.h). Switch: config/rstick_camera
-  // containing 0 turns it off; desktop: TRIAEVUM_RSTICK_CAMERA=0.
+  // containing 0 turns it off; desktop: SM3DL_RSTICK_CAMERA=0.
   static const bool rightStickCamera = [] {
 #if defined(__SWITCH__)
     if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/rstick_camera", "rb")) {
@@ -2672,21 +2672,21 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
     }
     return true;
 #else
-    const char *value = std::getenv("TRIAEVUM_RSTICK_CAMERA");
+    const char *value = std::getenv("SM3DL_RSTICK_CAMERA");
     return value == nullptr || value[0] != '0';
 #endif
   }();
   if (titleProfile.RightStickTurnsCamera && rightStickCamera) {
-    Oot3dNativeGame::MirrorRightStickToDpad(
+    Sm3dlNativeGame::MirrorRightStickToDpad(
         inputFrame, rightStickDpadState,
         singleScreenComposerStorage.has_value() &&
             singleScreenComposerStorage->Scene() ==
-                Oot3dNativeGame::CtrSingleScreenScene::Course);
+                Sm3dlNativeGame::CtrSingleScreenScene::Course);
   }
   // A jump pressed together with a fresh crouch reaches the game one step
   // later (ctr_title_profile.h, CrouchJumpBuffer). Switch:
   // config/crouch_jump_buffer containing 0 turns it off; desktop:
-  // TRIAEVUM_CROUCH_JUMP_BUFFER=0.
+  // SM3DL_CROUCH_JUMP_BUFFER=0.
   static const bool crouchJumpBuffer = [] {
 #if defined(__SWITCH__)
     if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/crouch_jump_buffer", "rb")) {
@@ -2696,33 +2696,33 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
     }
     return true;
 #else
-    const char *value = std::getenv("TRIAEVUM_CROUCH_JUMP_BUFFER");
+    const char *value = std::getenv("SM3DL_CROUCH_JUMP_BUFFER");
     return value == nullptr || value[0] != '0';
 #endif
   }();
   if (titleProfile.CrouchJumpBuffer && crouchJumpBuffer) {
     const uint64_t bufferedBefore = crouchJumpBufferState.Buffered;
-    Oot3dNativeGame::ApplyCrouchJumpBuffer(
+    Sm3dlNativeGame::ApplyCrouchJumpBuffer(
         inputFrame, crouchJumpBufferState,
         singleScreenComposerStorage.has_value() &&
             singleScreenComposerStorage->Scene() ==
-                Oot3dNativeGame::CtrSingleScreenScene::Course);
+                Sm3dlNativeGame::CtrSingleScreenScene::Course);
     static const bool crouchJumpLog =
-        std::getenv("TRIAEVUM_CROUCH_JUMP_LOG") != nullptr;
+        std::getenv("SM3DL_CROUCH_JUMP_LOG") != nullptr;
     if (crouchJumpLog && crouchJumpBufferState.Buffered != bufferedBefore) {
-      std::fprintf(stderr, "TRIAEVUM_CROUCH_JUMP_BUFFER guest_frame=%u buffered=%llu\n",
+      std::fprintf(stderr, "SM3DL_CROUCH_JUMP_BUFFER guest_frame=%u buffered=%llu\n",
                    static_cast<unsigned>(frameCount),
                    static_cast<unsigned long long>(crouchJumpBufferState.Buffered));
     }
   }
   if (nativeCandidateDispatch.TopScreenUiProfile &&
-      Oot3dNativeGame::ApplyTopScreenVersionChoiceReveal(
+      Sm3dlNativeGame::ApplyTopScreenVersionChoiceReveal(
           inputFrame, uiLifecycleBridge.NativeVersionChoiceAwaitingReveal(),
           uiLifecycleBridge.NativeVersionChoicePrompting(),
           nativeCandidateDispatch.TopScreenVersionChoiceReveal)) {
     uiLifecycleBridge.RevealNativeVersionChoice();
   }
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
   UpdateInputBench(inputFrame);
   if (devLabStickX != 0 || devLabStickY != 0) {
     inputFrame.Hid.CirclePadX = devLabStickX;
@@ -2742,13 +2742,13 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
 // next vblank, HID and DSP audio. False when the scenario closed the window.
 bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
     bool &topScreenStartRoutingEligible,
-    Oot3dNativeGame::NativeA32InputFrame &inputFrame) {
+    Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
   auto &hostServices = *hostServicesStorage;
   auto &process = *processStorage;
   auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &window = *windowPointer;
   auto &dspHle = *dspHleStorage;
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
   UpdateDevFreeCamera(inputFrame);
 #endif
   const uint32_t topScreenButtons = inputFrame.Hid.Buttons;
@@ -2756,30 +2756,30 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
       topScreenButtons &
       ~nativeCandidateDispatch.PreviousTopScreenButtons;
   const auto topScreenButton =
-      [](Oot3dNativeGame::NativeA32HidButton value) {
-        return Oot3dNativeGame::NativeA32HidButtonMask(value);
+      [](Sm3dlNativeGame::NativeA32HidButton value) {
+        return Sm3dlNativeGame::NativeA32HidButtonMask(value);
       };
-  Oot3dNativeGame::TopScreenDpadActionState topScreenDpadActions;
-  Oot3dNativeGame::TopScreenOcarinaState ocarinaOwner;
+  Sm3dlNativeGame::TopScreenDpadActionState topScreenDpadActions;
+  Sm3dlNativeGame::TopScreenOcarinaState ocarinaOwner;
   const bool ocarinaOwnsDpad = nativeCandidateDispatch.TopScreenUiProfile &&
-      Oot3dNativeGame::ReadTopScreenOcarinaState(process.Memory(), &ocarinaOwner) &&
+      Sm3dlNativeGame::ReadTopScreenOcarinaState(process.Memory(), &ocarinaOwner) &&
       ocarinaOwner.Active;
   if (nativeCandidateDispatch.TopScreenUiProfile &&
       topScreenStartRoutingEligible && !ocarinaOwnsDpad) {
     bool childLink = false;
     std::string childLinkError;
-    if (!Oot3dNativeGame::ReadTopScreenChildLink(
+    if (!Sm3dlNativeGame::ReadTopScreenChildLink(
             process.Memory(), &childLink, &childLinkError)) {
       throw std::runtime_error("TopScreen Link age decode failed: " +
                                childLinkError);
     }
-    Oot3dNativeGame::TopScreenDpadPhysicalState dpadPhysical;
+    Sm3dlNativeGame::TopScreenDpadPhysicalState dpadPhysical;
     dpadPhysical.ChildLink = childLink;
-    constexpr std::array<Oot3dNativeGame::NativeA32HidButton, 4>
-        kDpadButtons{Oot3dNativeGame::NativeA32HidButton::DpadUp,
-                     Oot3dNativeGame::NativeA32HidButton::DpadDown,
-                     Oot3dNativeGame::NativeA32HidButton::DpadLeft,
-                     Oot3dNativeGame::NativeA32HidButton::DpadRight};
+    constexpr std::array<Sm3dlNativeGame::NativeA32HidButton, 4>
+        kDpadButtons{Sm3dlNativeGame::NativeA32HidButton::DpadUp,
+                     Sm3dlNativeGame::NativeA32HidButton::DpadDown,
+                     Sm3dlNativeGame::NativeA32HidButton::DpadLeft,
+                     Sm3dlNativeGame::NativeA32HidButton::DpadRight};
     for (std::size_t direction = 0U;
          direction < kDpadButtons.size(); ++direction) {
       const auto mask = topScreenButton(kDpadButtons[direction]);
@@ -2788,49 +2788,49 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
       dpadPhysical.Held[direction] =
           (topScreenButtons & mask) != 0U;
     }
-    topScreenDpadActions = Oot3dNativeGame::ResolveTopScreenDpadActions(
+    topScreenDpadActions = Sm3dlNativeGame::ResolveTopScreenDpadActions(
         activeTopScreenConfig, dpadPhysical);
   }
   const bool zrHeld = ThreeDsRecomp::Input::IsButtonHeld(
       inputFrame, ThreeDsRecomp::Input::Button::Zr);
   const bool zlHeld = ThreeDsRecomp::Input::IsButtonHeld(
       inputFrame, ThreeDsRecomp::Input::Button::Zl);
-  Oot3dNativeGame::TopScreenExtendedInputFrame sampledTopScreenInput = {
+  Sm3dlNativeGame::TopScreenExtendedInputFrame sampledTopScreenInput = {
       .ZrHeld =
           zrHeld ||
           topScreenDpadActions.IsHeld(
-              Oot3dNativeGame::TopScreenDpadAction::ItemZr),
+              Sm3dlNativeGame::TopScreenDpadAction::ItemZr),
       .ZlHeld =
           zlHeld ||
           topScreenDpadActions.IsHeld(
-              Oot3dNativeGame::TopScreenDpadAction::ItemZl),
+              Sm3dlNativeGame::TopScreenDpadAction::ItemZl),
       .DpadLeftHeld =
           (inputFrame.Hid.Buttons &
-           Oot3dNativeGame::NativeA32HidButtonMask(
-               Oot3dNativeGame::NativeA32HidButton::DpadLeft)) != 0U,
+           Sm3dlNativeGame::NativeA32HidButtonMask(
+               Sm3dlNativeGame::NativeA32HidButton::DpadLeft)) != 0U,
       .DpadRightHeld =
           (inputFrame.Hid.Buttons &
-           Oot3dNativeGame::NativeA32HidButtonMask(
-               Oot3dNativeGame::NativeA32HidButton::DpadRight)) != 0U};
+           Sm3dlNativeGame::NativeA32HidButtonMask(
+               Sm3dlNativeGame::NativeA32HidButton::DpadRight)) != 0U};
   sampledTopScreenInput.DpadUpHeld =
       (inputFrame.Hid.Buttons & topScreenButton(
-          Oot3dNativeGame::NativeA32HidButton::DpadUp)) != 0U;
+          Sm3dlNativeGame::NativeA32HidButton::DpadUp)) != 0U;
   if (ocarinaOwnsDpad) {
-    inputFrame.Hid.Buttons &= ~(topScreenButton(Oot3dNativeGame::NativeA32HidButton::DpadLeft) |
+    inputFrame.Hid.Buttons &= ~(topScreenButton(Sm3dlNativeGame::NativeA32HidButton::DpadLeft) |
                                (ocarinaOwner.Page == 12 ? topScreenButton(
-                                   Oot3dNativeGame::NativeA32HidButton::DpadUp) : 0U) |
-                               topScreenButton(Oot3dNativeGame::NativeA32HidButton::DpadRight));
+                                   Sm3dlNativeGame::NativeA32HidButton::DpadUp) : 0U) |
+                               topScreenButton(Sm3dlNativeGame::NativeA32HidButton::DpadRight));
   }
   sampledTopScreenInput.XHeld =
       (topScreenButtons &
-       topScreenButton(Oot3dNativeGame::NativeA32HidButton::X)) != 0U;
+       topScreenButton(Sm3dlNativeGame::NativeA32HidButton::X)) != 0U;
   sampledTopScreenInput.YHeld =
       (topScreenButtons &
-       topScreenButton(Oot3dNativeGame::NativeA32HidButton::Y)) != 0U;
+       topScreenButton(Sm3dlNativeGame::NativeA32HidButton::Y)) != 0U;
   sampledTopScreenInput.GameplayDpadActionsOwned = true;
   sampledTopScreenInput.RestorationLayout =
       activeTopScreenConfig.HudLayout ==
-      Oot3dNativeGame::TopScreenHudLayout::Restoration;
+      Sm3dlNativeGame::TopScreenHudLayout::Restoration;
   nativeCandidateDispatch.TopScreenInputClock.ObserveGuest(sampledTopScreenInput);
   if (nativeCandidateDispatch.TopScreenUiProfile &&
       activeTopScreenConfig.FreeCameraEnabled &&
@@ -2838,7 +2838,7 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
     nativeCandidateDispatch.TopScreenCameraInput.Observe(
         inputFrame.CStick);
   } else if (inputFrame.CStick.Kind ==
-             Oot3dNativeGame::NativeFreeCameraInputKind::Absolute) {
+             Sm3dlNativeGame::NativeFreeCameraInputKind::Absolute) {
     nativeCandidateDispatch.TopScreenCameraInput.Observe(
         inputFrame.CStick);
   } else {
@@ -2848,73 +2848,73 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
     const uint32_t buttons = inputFrame.Hid.Buttons;
     const uint32_t pressed =
         buttons & ~nativeCandidateDispatch.PreviousTopScreenButtons;
-    const auto button = [](Oot3dNativeGame::NativeA32HidButton value) {
-      return Oot3dNativeGame::NativeA32HidButtonMask(value);
+    const auto button = [](Sm3dlNativeGame::NativeA32HidButton value) {
+      return Sm3dlNativeGame::NativeA32HidButtonMask(value);
     };
     const bool gameplayViewPressed = topScreenDpadActions.WasPressed(
-        Oot3dNativeGame::TopScreenDpadAction::View);
+        Sm3dlNativeGame::TopScreenDpadAction::View);
     const bool gameplayOcarinaPressed =
         topScreenDpadActions.WasPressed(
-            Oot3dNativeGame::TopScreenDpadAction::Ocarina);
+            Sm3dlNativeGame::TopScreenDpadAction::Ocarina);
     const bool leftShoulderHeld =
         (buttons &
-         button(Oot3dNativeGame::NativeA32HidButton::L)) != 0U;
+         button(Sm3dlNativeGame::NativeA32HidButton::L)) != 0U;
     const bool rightShoulderHeld =
         (buttons &
-         button(Oot3dNativeGame::NativeA32HidButton::R)) != 0U;
+         button(Sm3dlNativeGame::NativeA32HidButton::R)) != 0U;
     bool selectPressed =
         (pressed &
-         button(Oot3dNativeGame::NativeA32HidButton::Select)) != 0U;
+         button(Sm3dlNativeGame::NativeA32HidButton::Select)) != 0U;
     // R6 (2.1.1 0x005D5730..5BC0): on an open Items/Gear page SELECT toggles
     // the item description; it reaches the gameplay routes (minimap, Save)
     // only while the pause controller is in its gameplay state.
-    if (Oot3dNativeGame::TopScreenItemDescriptionInputs description;
-        Oot3dNativeGame::ReadTopScreenItemDescriptionInputs(process.Memory(), &description)) {
+    if (Sm3dlNativeGame::TopScreenItemDescriptionInputs description;
+        Sm3dlNativeGame::ReadTopScreenItemDescriptionInputs(process.Memory(), &description)) {
       auto &descriptionRuntime = *nativeCandidateDispatch.ItemDescription;
-      if (Oot3dNativeGame::UpdateTopScreenItemDescription(
+      if (Sm3dlNativeGame::UpdateTopScreenItemDescription(
               description, selectPressed, descriptionRuntime.VisibleState())) {
         descriptionRuntime.CountToggle();
         std::string soundError;
-        if (!Oot3dNativeGame::PlayTopScreenUiSound(process, 0x01000498U,
+        if (!Sm3dlNativeGame::PlayTopScreenUiSound(process, 0x01000498U,
                                                    kTopScreenDirectCallReturn, &soundError))
           throw std::runtime_error("TopScreen description sound failed: " + soundError);
       }
-      if (selectPressed && Oot3dNativeGame::TopScreenItemDescriptionOwnsSelect(description)) {
+      if (selectPressed && Sm3dlNativeGame::TopScreenItemDescriptionOwnsSelect(description)) {
         selectPressed = false;
-        inputFrame.Hid.Buttons &= ~button(Oot3dNativeGame::NativeA32HidButton::Select);
+        inputFrame.Hid.Buttons &= ~button(Sm3dlNativeGame::NativeA32HidButton::Select);
       }
     }
     if (topScreenDpadActions.WasPressed(
-            Oot3dNativeGame::TopScreenDpadAction::MinimapToggle) ||
+            Sm3dlNativeGame::TopScreenDpadAction::MinimapToggle) ||
         (selectPressed &&
          activeTopScreenConfig.SelectAction ==
-             Oot3dNativeGame::TopScreenSelectAction::MinimapToggle)) {
+             Sm3dlNativeGame::TopScreenSelectAction::MinimapToggle)) {
       SetTopScreenSessionMinimapVisible(
           !activeTopScreenConfig.MinimapVisible);
     }
     if (selectPressed &&
         activeTopScreenConfig.SelectAction ==
-            Oot3dNativeGame::TopScreenSelectAction::MinimapToggle) {
+            Sm3dlNativeGame::TopScreenSelectAction::MinimapToggle) {
       inputFrame.Hid.Buttons &=
-          ~button(Oot3dNativeGame::NativeA32HidButton::Select);
+          ~button(Sm3dlNativeGame::NativeA32HidButton::Select);
     }
     // 2.1.1 0x005D5BC0..0x005D5C70 (issue 80): the source port disables the
     // native Save route at 0x0042EC2C, so SELECT opens Save/Quit through the
     // pause transaction, delivered at the native UI input boundary.
     if (selectPressed &&
         activeTopScreenConfig.SelectAction ==
-            Oot3dNativeGame::TopScreenSelectAction::SaveScreen) {
+            Sm3dlNativeGame::TopScreenSelectAction::SaveScreen) {
       nativeCandidateDispatch.PauseTransaction->RequestSelectSave();
       nativeCandidateDispatch.ItemDescription->Hide();
       inputFrame.Hid.Buttons &=
-          ~button(Oot3dNativeGame::NativeA32HidButton::Select);
+          ~button(Sm3dlNativeGame::NativeA32HidButton::Select);
     }
 
     if (gameplayViewPressed || gameplayOcarinaPressed) {
       ++nativeCandidateDispatch.TopScreenGameplayDpadAttempts;
-      Oot3dNativeGame::TopScreenGameplayDpadResult dpadResult;
+      Sm3dlNativeGame::TopScreenGameplayDpadResult dpadResult;
       std::string dpadError;
-      if (!Oot3dNativeGame::PrepareTopScreenGameplayDpadGuest(
+      if (!Sm3dlNativeGame::PrepareTopScreenGameplayDpadGuest(
               process.Memory(),
               {.ViewPressed = gameplayViewPressed,
                .OcarinaPressed = gameplayOcarinaPressed,
@@ -2934,7 +2934,7 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
                 kTopScreenOcarinaEligibility, kNoArguments,
                 kTopScreenDirectCallReturn, &nativeEligibility,
                 &dpadError) ||
-            !Oot3dNativeGame::CommitTopScreenGameplayOcarinaGuest(
+            !Sm3dlNativeGame::CommitTopScreenGameplayOcarinaGuest(
                 process.Memory(), nativeEligibility, &dpadResult,
                 &dpadError)) {
           throw std::runtime_error(
@@ -2946,12 +2946,12 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
     }
     std::string gameplayActionError;
     if (const auto sound = uiLifecycleBridge.TakeOcarinaGuideSound(); sound != 0U) {
-      if (!Oot3dNativeGame::PlayTopScreenUiSound(
+      if (!Sm3dlNativeGame::PlayTopScreenUiSound(
               process, sound, kTopScreenDirectCallReturn, &gameplayActionError)) {
         throw std::runtime_error("TopScreen ocarina guide sound failed: " + gameplayActionError);
       }
     }
-    if (!Oot3dNativeGame::ConsumeTopScreenGameplayActions(
+    if (!Sm3dlNativeGame::ConsumeTopScreenGameplayActions(
             process, topScreenDpadActions,
             nativeCandidateDispatch.TopScreenInput.ZrPressed ||
                 nativeCandidateDispatch.TopScreenInput.ZlPressed,
@@ -2967,32 +2967,32 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
     nativeCandidateDispatch.TopScreenItems.DirectItemId =
         nativeCandidateDispatch.TopScreenGameplayActionRuntime.DirectItem.ActiveItemId;
     nativeCandidateDispatch.PauseTransaction->AgeUndelivered();
-    Oot3dNativeGame::TopScreenPauseDrawInputs pauseInputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(process.Memory(),
+    Sm3dlNativeGame::TopScreenPauseDrawInputs pauseInputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(process.Memory(),
                                                        &pauseInputs)) {
       nativeCandidateDispatch.TopScreenPauseAotBarrier = true;
     } else {
       // ChildStates: [0] Gear 0x00504484, [1] Items 0x0050672C,
       // [2] Dungeon/World Map 0x00506CE8.
-      Oot3dNativeGame::ObserveTopScreenStartRoutingPage(
+      Sm3dlNativeGame::ObserveTopScreenStartRoutingPage(
           pauseInputs.ChildStates[1] != 0U, pauseInputs.ChildStates[0] != 0U,
           pauseInputs.ChildStates[2] != 0U,
           nativeCandidateDispatch.TopScreenStartRouting);
       const auto closePlan =
-          Oot3dNativeGame::ResolveTopScreenPauseStartClose(
+          Sm3dlNativeGame::ResolveTopScreenPauseStartClose(
               pauseInputs,
               (pressed &
-               button(Oot3dNativeGame::NativeA32HidButton::Start)) != 0U);
+               button(Sm3dlNativeGame::NativeA32HidButton::Start)) != 0U);
       // The transactions run inside this refresh's native UI update
-      // (oot3d_top_screen_pause_transaction.h), not here: the guest may be
+      // (sm3dl_top_screen_pause_transaction.h), not here: the guest may be
       // suspended inside a routine whose tail would undo them.
       if (closePlan.Page !=
-          Oot3dNativeGame::TopScreenPauseClosePage::None) {
+          Sm3dlNativeGame::TopScreenPauseClosePage::None) {
         nativeCandidateDispatch.PauseTransaction->RequestStartClose();
-        Oot3dNativeGame::MarkTopScreenStartCloseGestureConsumed(
+        Sm3dlNativeGame::MarkTopScreenStartCloseGestureConsumed(
             nativeCandidateDispatch.TopScreenStartRouting);
         inputFrame.Hid.Buttons &=
-            ~button(Oot3dNativeGame::NativeA32HidButton::Start);
+            ~button(Sm3dlNativeGame::NativeA32HidButton::Start);
         // START wins: a pending Save/Quit of the same page is dropped.
         nativeCandidateDispatch.TopScreenPauseSystemOpen = {};
       } else if (nativeCandidateDispatch.TopScreenStartRouting.OpenRequested) {
@@ -3000,13 +3000,13 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
             nativeCandidateDispatch.TopScreenStartRouting.LastPage);
       } else if (activeTopScreenConfig.ExitItemsToSaveScreen) {
         const auto systemOpenPlan =
-            Oot3dNativeGame::ResolveTopScreenPauseBSystemOpen(
+            Sm3dlNativeGame::ResolveTopScreenPauseBSystemOpen(
                 pauseInputs,
                 (pressed &
-                 button(Oot3dNativeGame::NativeA32HidButton::B)) != 0U,
+                 button(Sm3dlNativeGame::NativeA32HidButton::B)) != 0U,
                 nativeCandidateDispatch.TopScreenPauseSystemOpen);
         if (systemOpenPlan.Page !=
-            Oot3dNativeGame::TopScreenPauseClosePage::None) {
+            Sm3dlNativeGame::TopScreenPauseClosePage::None) {
           nativeCandidateDispatch.PauseTransaction->RequestSystemOpen(
               systemOpenPlan);
           // 0x005D5478..5558: B-to-Save clears the description.
@@ -3019,7 +3019,7 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
                                       pauseInputs.RuntimeMode == 2U);
       nativeCandidateDispatch.TopScreenPauseAotBarrier =
           sceneRuntimeRoute ||
-          Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+          Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
               pauseInputs,
               &nativeCandidateDispatch.TopScreenAotPauseRoute);
     }
@@ -3030,7 +3030,7 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
     if (!scenarioBootstrap->Advance(
             process, sceneViewProbe.Stats().LastPlayStateAddress,
             frameCount, &scenarioError)) {
-      std::cerr << "oot3d_native_game: structural scenario failed: "
+      std::cerr << "sm3dl_native_game: structural scenario failed: "
                 << scenarioError << '\n';
       if (launch.ScenarioStrict) {
         scriptedExit = true;
@@ -3044,11 +3044,11 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
       return false;
     }
   }
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
   // F1 > Dev Tools warps run at the same guest-frame boundary as the
   // structural scenarios, through the same native transition request.
   if (devWarp != nullptr) {
-    if (devWarpGuest == nullptr) devWarpGuest = Oot3dNativeGame::MakeDevWarpProcessGuest(process);
+    if (devWarpGuest == nullptr) devWarpGuest = Sm3dlNativeGame::MakeDevWarpProcessGuest(process);
     devWarp->Advance(*devWarpGuest, sceneViewProbe.Stats().LastPlayStateAddress, frameCount);
     UpdateDevFreeCameraTour(frameCount);
     if (devLab) UpdateDevLab(frameCount);
@@ -3073,13 +3073,13 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
   const auto hidUpdate = hostServices.AdvanceHidToCurrentTick(
       process.Memory(), inputFrame.Hid);
   if (hidUpdate.Status ==
-      Oot3dNativeGame::NativeA32CtrHidUpdateStatus::Failed) {
+      Sm3dlNativeGame::NativeA32CtrHidUpdateStatus::Failed) {
     throw std::runtime_error(
         "native HID sample could not be written to shared memory");
   }
   if (hidUpdate.EventsSignaled &&
       processResult.Kind !=
-          Oot3dNativeGame::NativeA32ProcessRunKind::Terminated) {
+          Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated) {
     phaseStart = std::chrono::steady_clock::now();
     processResult =
         RunUntilGuestWait(process, launch.WholeAotBlockBudget);
@@ -3096,11 +3096,11 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
   else
     DeliverDspAudioFrames(dspAudioFrames);
 #if !defined(__SWITCH__)
-  // TRIAEVUM_VERIFY_FLAT_READ=1: the inline read table against the page
+  // SM3DL_VERIFY_FLAT_READ=1: the inline read table against the page
   // table at every refresh (a scan of 2^20 entries).
   {
     static const bool verifyFlatRead =
-        std::getenv("TRIAEVUM_VERIFY_FLAT_READ") != nullptr;
+        std::getenv("SM3DL_VERIFY_FLAT_READ") != nullptr;
     if (verifyFlatRead && !process.Memory().FlatReadTableConsistent()) {
       throw std::runtime_error(
           "guest memory: the inline read table differs from the page table");
@@ -3115,11 +3115,11 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
   // (só estatística de ritmo, não muda o jogo).
   if (frameBoundaryProvider != nullptr &&
       frameBoundaryProvider->Source() !=
-          Oot3dNativeGame::CtrFrameBoundarySource::GspPresent) {
+          Sm3dlNativeGame::CtrFrameBoundarySource::GspPresent) {
     frameBoundaryProvider->ObserveVBlank();
   }
   ++vblankCount;
-  // TRIAEVUM_GUEST_STATE_DUMP=<N>: threads, último SVC e IPC a cada N VBlanks.
+  // SM3DL_GUEST_STATE_DUMP=<N>: threads, último SVC e IPC a cada N VBlanks.
   if (guestStateDumper != nullptr && guestStateDumper->Due(vblankCount)) {
     const std::string dump = guestStateDumper->Format(
         process, hostServices, vblankCount, inputFrame.Hid.Buttons);
@@ -3238,7 +3238,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
   const auto &picaMemoryView = *picaMemoryViewStorage;
   auto &submissionQueue = *submissionQueueStorage;
   auto &picaSemanticTrace = *picaSemanticTraceStorage;
-  // Half-step presents (oot3d_native_half_step.h): this call finishes a
+  // Half-step presents (sm3dl_native_half_step.h): this call finishes a
   // refresh that the previous pass paused in its first guest run, or it may
   // pause the one it starts.
   const bool resumingRefresh = std::exchange(guestRefreshInterrupted, false);
@@ -3259,7 +3259,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
   const std::atomic<bool> *const gxAttention =
       gxWorker != nullptr ? &gxWorker->Attention() : nullptr;
   if (gxWorker != nullptr && !resumingRefresh) {
-    // config/gx_hold_early (TRIAEVUM_GX_HOLD_EARLY on the desktop; on unless
+    // config/gx_hold_early (SM3DL_GX_HOLD_EARLY on the desktop; on unless
     // it starts with 0, turned by the comparison cycle's "gxhold" and the
     // settings menu): a hold after a raw texture copy ends after 30 refreshes without
     // a read of a deferred range instead of 240 (NativePicaGxWorker).
@@ -3273,17 +3273,17 @@ void NativeA32WindowSession::RunGuestRefresh() {
       // On by default since 2026-11-29 (smoother world maps); 0 turns it off.
       return true;
 #else
-      const char *value = std::getenv("TRIAEVUM_GX_HOLD_EARLY");
+      const char *value = std::getenv("SM3DL_GX_HOLD_EARLY");
       return value == nullptr || value[0] != '0';
 #endif
     }();
     const bool gxHoldEarly =
         gxHoldEarlyConfigured != Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kGxHold);
-    gxWorker->TickRefresh(Oot3dNativeGame::NativeA32DeferredReadResolves(), gxHoldEarly);
+    gxWorker->TickRefresh(Sm3dlNativeGame::NativeA32DeferredReadResolves(), gxHoldEarly);
   }
   const auto guestAtWaitBoundary = [&] {
     return processResult.Kind !=
-               Oot3dNativeGame::NativeA32ProcessRunKind::Yielded ||
+               Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded ||
            process.OnlyBackgroundThreadsReady();
   };
   phaseStart = std::chrono::steady_clock::now();
@@ -3336,7 +3336,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
     for (unsigned slice = 0; slice < kSlicesPerBatch; ++slice) {
       const bool lowPriorityReady =
           processResult.Kind ==
-              Oot3dNativeGame::NativeA32ProcessRunKind::Yielded &&
+              Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded &&
           process.OnlyBackgroundThreadsReady();
       if (!loadBoost.Allows(lowPriorityReady, SecondsSince(guestRefreshStart))) {
         break;
@@ -3382,10 +3382,10 @@ void NativeA32WindowSession::RunGuestRefresh() {
     }
     PublishNativeSceneView();
     auto &draws = drainedDraws;
-    std::vector<Oot3dNativeGame::Oot3dPicaCompletionSubmission> completions;
-    std::vector<Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission>
+    std::vector<Sm3dlNativeGame::Sm3dlPicaCompletionSubmission> completions;
+    std::vector<Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission>
         displayTransfers;
-    std::vector<Oot3dNativeGame::Oot3dPicaMemoryFillSubmission> memoryFills;
+    std::vector<Sm3dlNativeGame::Sm3dlPicaMemoryFillSubmission> memoryFills;
     submissionQueue.TakePendingAll(draws, completions, displayTransfers,
                                    memoryFills);
     phaseTiming.PicaSubmitDeliverSeconds += SecondsSince(deliverStart);
@@ -3414,7 +3414,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
     refreshTraceTransfers += displayTransfers.size();
     refreshTraceFills += memoryFills.size();
     const bool suppressTopScreenFrontendBackdrop =
-        Oot3dNativeGame::ShouldSuppressTopScreenFrontendBackdrop(
+        Sm3dlNativeGame::ShouldSuppressTopScreenFrontendBackdrop(
             launch.UiProfile,
             uiLifecycleBridge.NativeFrontendPresentationActive());
     // The native menu backdrops TopScreen removes: the shared
@@ -3424,7 +3424,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
     if (suppressTopScreenFrontendBackdrop) {
       const std::array<std::optional<uint32_t>, 2> frontendBackdropGuestAddresses{
           uiLifecycleBridge.NativePauseSharedTextureGuestAddress(
-              oot3d::ui::UiPauseSharedTextureSlot::CommonBackground00),
+              sm3dl::ui::UiPauseSharedTextureSlot::CommonBackground00),
           uiLifecycleBridge.NativeVersionChoiceBackdropGuestAddress()};
       for (size_t index = 0; index < frontendBackdropGuestAddresses.size();
            ++index) {
@@ -3436,7 +3436,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
       }
     }
     const auto usesFrontendBackdrop =
-        [&](const Oot3dNativeGame::Oot3dPicaDecodedDrawState& state) {
+        [&](const Sm3dlNativeGame::Sm3dlPicaDecodedDrawState& state) {
           return std::any_of(
               state.Textures.begin(), state.Textures.end(),
               [&](const auto &texture) {
@@ -3449,10 +3449,10 @@ void NativeA32WindowSession::RunGuestRefresh() {
                                    });
               });
         };
-    std::vector<Oot3dNativeGame::TopScreenFrontendCanvas>
+    std::vector<Sm3dlNativeGame::TopScreenFrontendCanvas>
         frontendBackdropCanvases;
     const auto rememberFrontendBackdropCanvas =
-        [&](const Oot3dNativeGame::Oot3dPicaDecodedDrawState& state) {
+        [&](const Sm3dlNativeGame::Sm3dlPicaDecodedDrawState& state) {
           if (state.Framebuffer.ColorPhysicalAddress != 0U &&
               std::none_of(frontendBackdropCanvases.begin(),
                            frontendBackdropCanvases.end(),
@@ -3475,7 +3475,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
     size_t memoryFillIndex = 0;
     size_t displayTransferIndex = 0;
     const auto submitMemoryFill =
-        [&](const Oot3dNativeGame::Oot3dPicaMemoryFillSubmission &fill) {
+        [&](const Sm3dlNativeGame::Sm3dlPicaMemoryFillSubmission &fill) {
           picaSemanticTrace.RecordMemoryFill(
               presentationFrameCount, frameCount, fill);
           picaPresentationScheduler.Capture(fill);
@@ -3488,10 +3488,10 @@ void NativeA32WindowSession::RunGuestRefresh() {
                   "could not enter the GSP relay queue");
             }
             if (*fill.Interrupt ==
-                Oot3dNativeGame::Oot3dPicaInterruptId::P3d) {
+                Sm3dlNativeGame::Sm3dlPicaInterruptId::P3d) {
               ++picaStats.CompletedP3dCount;
             } else if (*fill.Interrupt ==
-                       Oot3dNativeGame::Oot3dPicaInterruptId::Ppf) {
+                       Sm3dlNativeGame::Sm3dlPicaInterruptId::Ppf) {
               ++picaStats.CompletedPpfCount;
             }
             ++picaStats.RecordedCompletionCount;
@@ -3499,7 +3499,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
           }
         };
     const auto submitDisplayTransfer =
-        [&](const Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission
+        [&](const Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission
                 &transfer) {
           const auto topFramebuffer = hostServices.TopFramebuffer();
           const bool selectedForTop = topFramebuffer.has_value() &&
@@ -3578,7 +3578,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
           if (transfer.SignalInterrupt && transfer.Transfer.TextureCopyBytes == 0U) {
             if (!hostServices.SignalPicaInterrupt(
                     process.Memory(),
-                    Oot3dNativeGame::Oot3dPicaInterruptId::Ppf)) {
+                    Sm3dlNativeGame::Sm3dlPicaInterruptId::Ppf)) {
               throw std::runtime_error(
                   "native PICA display transfer completion could not "
                   "enter the GSP relay queue");
@@ -3592,7 +3592,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
           ++picaStats.DisplayTransferCount;
         };
     const auto signalDrawCompletion =
-        [&](const Oot3dNativeGame::Oot3dPicaCompletionSubmission &completion) {
+        [&](const Sm3dlNativeGame::Sm3dlPicaCompletionSubmission &completion) {
           if (!hostServices.SignalPicaInterrupt(process.Memory(),
                                                 completion.Interrupt)) {
             throw std::runtime_error(
@@ -3600,10 +3600,10 @@ void NativeA32WindowSession::RunGuestRefresh() {
                 "enter the GSP relay queue");
           }
           if (completion.Interrupt ==
-              Oot3dNativeGame::Oot3dPicaInterruptId::P3d) {
+              Sm3dlNativeGame::Sm3dlPicaInterruptId::P3d) {
             ++picaStats.CompletedP3dCount;
           } else if (completion.Interrupt ==
-                     Oot3dNativeGame::Oot3dPicaInterruptId::Ppf) {
+                     Sm3dlNativeGame::Sm3dlPicaInterruptId::Ppf) {
             ++picaStats.CompletedPpfCount;
           }
           ++picaStats.RecordedCompletionCount;
@@ -3629,7 +3629,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
     // thread from the same immutable submission snapshot. Diagnostics that
     // read the plan here (semantic trace, extended diagnostics) keep the
     // serial build.
-    std::shared_ptr<Oot3dNativeGame::Oot3dPicaDeferredPlanBatch> deferredPlans;
+    std::shared_ptr<Sm3dlNativeGame::Sm3dlPicaDeferredPlanBatch> deferredPlans;
     if (picaPlanBuilder.Deferred() && !draws.empty() &&
         !launch.ExtendedDiagnostics && !picaSemanticTrace.Enabled()) {
       // Swaps vectors with a recycled batch: `draws` comes back empty with
@@ -3659,10 +3659,10 @@ void NativeA32WindowSession::RunGuestRefresh() {
       // The menu's own backdrop stays (config/topscreen_menu_backdrop); only
       // its canvas clear is removed so the upper sky stays beside the menu.
       const bool suppressNativeFrontendBackdropDraw =
-          Oot3dNativeGame::OmitTopScreenFrontendMenuDraw(
+          Sm3dlNativeGame::OmitTopScreenFrontendMenuDraw(
               suppressTopScreenFrontendBackdrop, targetsFrontendBackdrop,
               usesCommonBackground, isOpaqueTargetInitialization,
-              Oot3dNativeGame::TopScreenMenuBackdropEnabled());
+              Sm3dlNativeGame::TopScreenMenuBackdropEnabled());
       if (deferredPlans != nullptr && offload.Plan) {
         // config/offload_plan: the placeholder is written where the
         // accumulator keeps it; no plan is built, moved or copied here.
@@ -3680,7 +3680,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
               isOpaqueTargetInitialization ? 1U : 0U;
         }
       } else {
-      Oot3dNativeGame::Oot3dPicaVulkanDrawPlan plan;
+      Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan plan;
       auto drawPhaseStart = std::chrono::steady_clock::now();
       if (deferredPlans != nullptr) {
         if (!suppressNativeFrontendBackdropDraw) {
@@ -3751,7 +3751,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
               {"byte_stride", binding.ByteStride},
               {"per_instance",
                binding.InputRate ==
-                   Oot3dNativeGame::Oot3dPicaVertexInputRate::
+                   Sm3dlNativeGame::Sm3dlPicaVertexInputRate::
                        PerInstance},
               {"byte_count", bindingBytes.size()},
               {"prefix_bytes",
@@ -3972,7 +3972,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
                                   SecondsSince(guestRefreshStart));
   loadBoost.FinishRefresh(
       refreshBoosted,
-      processResult.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Yielded &&
+      processResult.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded &&
           process.OnlyBackgroundThreadsReady());
 #if defined(__SWITCH__)
   // config/cpu_boost_load: fast load while the loader threads have work.
@@ -3985,15 +3985,15 @@ void NativeA32WindowSession::RunGuestRefresh() {
   }
 #endif
   {
-    // TRIAEVUM_REFRESH_TRACE=1: one line per guest refresh (what the guest
+    // SM3DL_REFRESH_TRACE=1: one line per guest refresh (what the guest
     // sent in it), to compare two runs refresh by refresh.
     static const bool traceRefreshes =
-        std::getenv("TRIAEVUM_REFRESH_TRACE") != nullptr;
+        std::getenv("SM3DL_REFRESH_TRACE") != nullptr;
     static uint64_t tracedRefresh = 0;
     if (traceRefreshes) {
       static const auto traceStart = std::chrono::steady_clock::now();
       std::fprintf(stderr,
-                   "TRIAEVUM_REFRESH n=%llu draws=%zu transfers=%zu fills=%zu "
+                   "SM3DL_REFRESH n=%llu draws=%zu transfers=%zu fills=%zu "
                    "passes=%zu boost=%u paused=%d ms=%lld\n",
                    static_cast<unsigned long long>(tracedRefresh),
                    refreshTraceDraws, refreshTraceTransfers, refreshTraceFills,
@@ -4036,9 +4036,9 @@ bool NativeA32WindowSession::PresentInBetweenVisualSample(
   // governor (which drops single frames only in legacy).
   auto level =
       cadenceGovernor.DropsInBetween()
-          ? Oot3dNativeGame::InterpolatedSampleLevel::Dropped
+          ? Sm3dlNativeGame::InterpolatedSampleLevel::Dropped
           : interpolationPacing.Decide();
-  if (level == Oot3dNativeGame::InterpolatedSampleLevel::Dropped) {
+  if (level == Sm3dlNativeGame::InterpolatedSampleLevel::Dropped) {
     if (lastPresentedVisual.has_value() &&
         picaPresentationScheduler.HasSnapshot(
             lastPresentedVisual->first,
@@ -4053,10 +4053,10 @@ bool NativeA32WindowSession::PresentInBetweenVisualSample(
       }
       rendererTiming->VisualReplaySeconds += SecondsSince(started);
       renderFrameKind = static_cast<uint8_t>(
-          Oot3dNativeGame::RenderFrameKind::Dropped);
+          Sm3dlNativeGame::RenderFrameKind::Dropped);
       presentedVisualSample = true;
     } else {
-      level = Oot3dNativeGame::InterpolatedSampleLevel::Full;
+      level = Sm3dlNativeGame::InterpolatedSampleLevel::Full;
     }
   }
   if (!presentedVisualSample &&
@@ -4064,19 +4064,19 @@ bool NativeA32WindowSession::PresentInBetweenVisualSample(
           *previousVisualFrame, *latestVisualFrame, sampleAlpha,
           sample, &visualInterpolationTiming)) {
     uint64_t sampleNamespace = kVisualInterpolationRenderTargetNamespace;
-    if (level == Oot3dNativeGame::InterpolatedSampleLevel::Reduced) {
-      if (Oot3dNativeGame::SampleSuitsReducedReplay(
+    if (level == Sm3dlNativeGame::InterpolatedSampleLevel::Reduced) {
+      if (Sm3dlNativeGame::SampleSuitsReducedReplay(
               sample, reducedReplayScratch)) {
         sampleNamespace = kReducedVisualRenderTargetNamespace;
       } else {
-        level = Oot3dNativeGame::InterpolatedSampleLevel::Full;
+        level = Sm3dlNativeGame::InterpolatedSampleLevel::Full;
         ++reducedRefusedThisFrame;
       }
     }
     const auto temporalSample =
-        Fast::Oot3d::BuildNativeFrameTemporalSample(
+        Fast::Sm3dl::BuildNativeFrameTemporalSample(
             frameCompositionPolicy,
-            Fast::Oot3d::NativeFrameTemporalSampleKind::
+            Fast::Sm3dl::NativeFrameTemporalSampleKind::
                 Transition,
             previousVisualFrame->Sequence,
             latestVisualFrame->Sequence,
@@ -4084,11 +4084,11 @@ bool NativeA32WindowSession::PresentInBetweenVisualSample(
             static_cast<float>(presentationElapsedSeconds));
     ExecuteVisualSample(
         sample,
-        Oot3dNativeGame::
-            Oot3dPicaPresentationExecutionKind::RepeatedFrame,
+        Sm3dlNativeGame::
+            Sm3dlPicaPresentationExecutionKind::RepeatedFrame,
         true, temporalSample, sampleNamespace);
     renderFrameKind = static_cast<uint8_t>(
-        Oot3dNativeGame::RenderFrameKindOf(level));
+        Sm3dlNativeGame::RenderFrameKindOf(level));
     ++visualStats.SamplesPresented;
     visualStats.SampleDrawCount += sample.Draws.size();
     visualStats.InterpolatedDrawCount += sample.InterpolatedDraws;
@@ -4165,15 +4165,15 @@ void NativeA32WindowSession::PresentPairedInBetweenPicture(
   FinishRenderFrameCost();
   const auto waitStart = std::chrono::steady_clock::now();
   {
-    Oot3dNativeGame::HangWatch::StageScope hangPacer(
-        Oot3dNativeGame::HangWatch::Stage::RenderPacer);
+    Sm3dlNativeGame::HangWatch::StageScope hangPacer(
+        Sm3dlNativeGame::HangWatch::Stage::RenderPacer);
     realtimePacer.WaitForNextRefresh(1U, false);
   }
   const double pacerWaitSeconds = SecondsSince(waitStart);
   rendererTiming->PacingWaitSeconds += pacerWaitSeconds;
   {
-    Oot3dNativeGame::HangWatch::StageScope hangSwap(
-        Oot3dNativeGame::HangWatch::Stage::RenderSwap);
+    Sm3dlNativeGame::HangWatch::StageScope hangSwap(
+        Sm3dlNativeGame::HangWatch::Stage::RenderSwap);
     window.EndFrame();
   }
   (void)RenderWaitClock().Take();
@@ -4197,7 +4197,7 @@ void NativeA32WindowSession::PresentVisualFrame(
       kVisualInterpolationRenderTargetNamespace;
   const bool lcdForceBlack = hostServices.LcdForceBlack();
   const auto topFramebuffer = hostServices.TopFramebuffer();
-  const Oot3dNativeGame::Oot3dPicaDisplayTransferSubmission
+  const Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission
       *traceSelectedTopTransfer = nullptr;
   if (topFramebuffer.has_value()) {
     auto traceSelected =
@@ -4234,13 +4234,13 @@ void NativeA32WindowSession::PresentVisualFrame(
         // guest-memory reads the renderer needs. The rest runs as one
         // render command, in renderer order.
         const auto topSelection = selected->second;
-        std::shared_ptr<Oot3dNativeGame::Oot3dPicaVisualFrame>
+        std::shared_ptr<Sm3dlNativeGame::Sm3dlPicaVisualFrame>
             completedFrame;
         // Guest frames completed before the selected one while the host
         // fell behind: canonical work and interpolation history only.
-        std::shared_ptr<std::vector<Oot3dNativeGame::Oot3dPicaVisualFrame>>
+        std::shared_ptr<std::vector<Sm3dlNativeGame::Sm3dlPicaVisualFrame>>
             supersededFrames;
-        std::vector<Fast::Oot3d::GrassInteractor> frameActors;
+        std::vector<Fast::Sm3dl::GrassInteractor> frameActors;
         bool suppressTopScreenBackdrop = false;
         if (topSelection.CompletionId !=
             lastSelectedTopTransferCompletionId) {
@@ -4250,30 +4250,30 @@ void NativeA32WindowSession::PresentVisualFrame(
           // TopScreen draws the relocated lower menu onto the upper target
           // after the upper snapshot: that work completes the same frame.
           const bool relocatedFrontend =
-              Oot3dNativeGame::ShouldSuppressTopScreenFrontendBackdrop(
+              Sm3dlNativeGame::ShouldSuppressTopScreenFrontendBackdrop(
                   launch.UiProfile,
                   uiLifecycleBridge.NativeFrontendPresentationActive());
           const auto frontendMenuCanvases =
-              Oot3dNativeGame::TopScreenFrontendMenuCanvases();
+              Sm3dlNativeGame::TopScreenFrontendMenuCanvases();
           auto finishedFrames = picaPresentationScheduler.FinishFrames(
               topSelection, topDisplayOutputs,
               relocatedFrontend
-                  ? std::span<const Oot3dNativeGame::Oot3dPicaViewportState>(
+                  ? std::span<const Sm3dlNativeGame::Sm3dlPicaViewportState>(
                         frontendMenuCanvases)
-                  : std::span<const Oot3dNativeGame::Oot3dPicaViewportState>());
+                  : std::span<const Sm3dlNativeGame::Sm3dlPicaViewportState>());
           if (std::find(topDisplayOutputs.begin(), topDisplayOutputs.end(),
                         topSelection.OutputPhysicalAddress) == topDisplayOutputs.end()) {
             if (topDisplayOutputs.size() == 4U)
               topDisplayOutputs.erase(topDisplayOutputs.begin());
             topDisplayOutputs.push_back(topSelection.OutputPhysicalAddress);
           }
-          std::optional<Oot3dNativeGame::Oot3dPicaVisualFrame> finished;
+          std::optional<Sm3dlNativeGame::Sm3dlPicaVisualFrame> finished;
           if (!finishedFrames.empty()) {
             finished = std::move(finishedFrames.back());
             finishedFrames.pop_back();
             if (!finishedFrames.empty())
               supersededFrames = std::make_shared<
-                  std::vector<Oot3dNativeGame::Oot3dPicaVisualFrame>>(
+                  std::vector<Sm3dlNativeGame::Sm3dlPicaVisualFrame>>(
                   std::move(finishedFrames));
           }
           if (finished.has_value()) {
@@ -4282,7 +4282,7 @@ void NativeA32WindowSession::PresentVisualFrame(
             const bool actorsRead =
                 !offload.Actors || api.PicaNativeNamespaceObservable();
             if (actorsRead) {
-              frameActors = Oot3dNativeGame::CollectNativeActorInteractions(
+              frameActors = Sm3dlNativeGame::CollectNativeActorInteractions(
                   process.Memory(),
                   sceneViewProbe.Stats().LastPlayStateAddress,
                   finished->Sequence);
@@ -4290,7 +4290,7 @@ void NativeA32WindowSession::PresentVisualFrame(
             ++visualStats.SnapshotCount;
             suppressTopScreenBackdrop = relocatedFrontend;
             completedFrame =
-                std::make_shared<Oot3dNativeGame::Oot3dPicaVisualFrame>(
+                std::make_shared<Sm3dlNativeGame::Sm3dlPicaVisualFrame>(
                     std::move(*finished));
             hostFrameCompletedStep = true;
           }
@@ -4315,16 +4315,16 @@ void NativeA32WindowSession::PresentVisualFrame(
         if (completedFrame != nullptr) {
           Fast::GlPerf::SectionScope perfResolve(
               Fast::GlPerf::Section::ResolvePlans);
-          Oot3dNativeGame::HangWatch::StageScope hangResolve(
-              Oot3dNativeGame::HangWatch::Stage::RenderResolvePlans);
+          Sm3dlNativeGame::HangWatch::StageScope hangResolve(
+              Sm3dlNativeGame::HangWatch::Stage::RenderResolvePlans);
           if (supersededFrames != nullptr) {
             for (auto &superseded : *supersededFrames) {
-              if (!Oot3dNativeGame::ResolveOot3dPicaDeferredVisualFrame(
+              if (!Sm3dlNativeGame::ResolveSm3dlPicaDeferredVisualFrame(
                       superseded, &renderError))
                 throw std::runtime_error(renderError);
             }
           }
-          if (!Oot3dNativeGame::ResolveOot3dPicaDeferredVisualFrame(
+          if (!Sm3dlNativeGame::ResolveSm3dlPicaDeferredVisualFrame(
                   *completedFrame, &renderError))
             throw std::runtime_error(renderError);
         }
@@ -4338,12 +4338,12 @@ void NativeA32WindowSession::PresentVisualFrame(
           if (completedFrame != nullptr && supersededFrames != nullptr) {
             for (auto &superseded : *supersededFrames) {
               auto &sample = visualFrameSampleScratch;
-              (void)Oot3dNativeGame::ViewOot3dPicaVisualFrame(
+              (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
                   superseded, sample, true);
               const auto nativeTemporalSample =
-                  Fast::Oot3d::BuildNativeFrameTemporalSample(
+                  Fast::Sm3dl::BuildNativeFrameTemporalSample(
                       frameCompositionPolicy,
-                      Fast::Oot3d::NativeFrameTemporalSampleKind::
+                      Fast::Sm3dl::NativeFrameTemporalSampleKind::
                           Authoritative,
                       superseded.Sequence, superseded.Sequence,
                       visualContinuityEpoch, 1.0F,
@@ -4353,13 +4353,13 @@ void NativeA32WindowSession::PresentVisualFrame(
               } else {
                 ExecuteVisualSample(
                     sample,
-                    Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::
+                    Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::
                         NativeFrame,
                     false, nativeTemporalSample,
                     kNativeDependencyRenderTargetNamespace);
               }
               if (visualInterpolationEnabled) {
-                Oot3dNativeGame::ComposeTopScreenFrontendFrame(
+                Sm3dlNativeGame::ComposeTopScreenFrontendFrame(
                     superseded, suppressTopScreenBackdrop);
                 preparedVisualTransition.Reset();
                 if (latestVisualFrame.has_value())
@@ -4369,13 +4369,13 @@ void NativeA32WindowSession::PresentVisualFrame(
             }
           }
           if (completedFrame != nullptr) {
-            std::optional<Oot3dNativeGame::Oot3dPicaVisualFrame>
+            std::optional<Sm3dlNativeGame::Sm3dlPicaVisualFrame>
                 currentVisualFrame(std::move(*completedFrame));
-            Fast::Oot3d::GrassInteractionBridge::Instance().PublishFrame(
+            Fast::Sm3dl::GrassInteractionBridge::Instance().PublishFrame(
                 currentVisualFrame->Sequence, frameActors);
             selectedNewVisualFrame = true;
             renderFrameKind =
-                static_cast<uint8_t>(Oot3dNativeGame::RenderFrameKind::Step);
+                static_cast<uint8_t>(Sm3dlNativeGame::RenderFrameKind::Step);
             // Dynamic resolution moves with the step frame: the backend
             // applies it at the top-screen target's next colour clear (this
             // step's), and the in-between frame that follows keeps it.
@@ -4388,12 +4388,12 @@ void NativeA32WindowSession::PresentVisualFrame(
             // Keep the canonical target complete independently of the
             // delayed visual target. Raw-copy prefixes have already
             // executed; only the native suffix remains here.
-            (void)Oot3dNativeGame::ViewOot3dPicaVisualFrame(
+            (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
                 *currentVisualFrame, sample, true);
             const auto nativeTemporalSample =
-                Fast::Oot3d::BuildNativeFrameTemporalSample(
+                Fast::Sm3dl::BuildNativeFrameTemporalSample(
                     frameCompositionPolicy,
-                    Fast::Oot3d::NativeFrameTemporalSampleKind::
+                    Fast::Sm3dl::NativeFrameTemporalSampleKind::
                         Authoritative,
                     currentVisualFrame->Sequence,
                     currentVisualFrame->Sequence, visualContinuityEpoch,
@@ -4406,20 +4406,20 @@ void NativeA32WindowSession::PresentVisualFrame(
             } else {
               ExecuteVisualSample(
                   sample,
-                  Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::
+                  Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::
                       NativeFrame,
                   false, nativeTemporalSample,
                   kNativeDependencyRenderTargetNamespace);
             }
-            Oot3dNativeGame::ComposeTopScreenFrontendFrame(
+            Sm3dlNativeGame::ComposeTopScreenFrontendFrame(
                 *currentVisualFrame, suppressTopScreenBackdrop);
             if (!visualInterpolationEnabled) {
-              if (Oot3dNativeGame::ViewOot3dPicaVisualFrame(
+              if (Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
                       *currentVisualFrame, sample)) {
                 const auto temporalSample =
-                    Fast::Oot3d::BuildNativeFrameTemporalSample(
+                    Fast::Sm3dl::BuildNativeFrameTemporalSample(
                         frameCompositionPolicy,
-                        Fast::Oot3d::NativeFrameTemporalSampleKind::
+                        Fast::Sm3dl::NativeFrameTemporalSampleKind::
                             Authoritative,
                         currentVisualFrame->Sequence,
                         currentVisualFrame->Sequence,
@@ -4428,8 +4428,8 @@ void NativeA32WindowSession::PresentVisualFrame(
                             presentationElapsedSeconds));
                 ExecuteVisualSample(
                     sample,
-                    Oot3dNativeGame::
-                        Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::
+                        Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     true, temporalSample);
                 ++visualStats.DirectFramesPresented;
                 ++visualStats.SamplesPresented;
@@ -4556,9 +4556,9 @@ void NativeA32WindowSession::PresentVisualFrame(
                 }
                 if (continuousTransition && visualSampleReady) {
                   const auto temporalSample =
-                      Fast::Oot3d::BuildNativeFrameTemporalSample(
+                      Fast::Sm3dl::BuildNativeFrameTemporalSample(
                           frameCompositionPolicy,
-                          Fast::Oot3d::NativeFrameTemporalSampleKind::
+                          Fast::Sm3dl::NativeFrameTemporalSampleKind::
                               Transition,
                           latestVisualFrame->Sequence,
                           currentVisualFrame->Sequence,
@@ -4567,8 +4567,8 @@ void NativeA32WindowSession::PresentVisualFrame(
                               presentationElapsedSeconds));
                   ExecuteVisualSample(
                       sample,
-                      Oot3dNativeGame::
-                          Oot3dPicaPresentationExecutionKind::
+                      Sm3dlNativeGame::
+                          Sm3dlPicaPresentationExecutionKind::
                               InterpolatedFrame,
                       true, temporalSample);
                   ++visualStats.SamplesPresented;
@@ -4585,14 +4585,14 @@ void NativeA32WindowSession::PresentVisualFrame(
                 }
               }
               if (resynchronizeVisualNamespace &&
-                  Oot3dNativeGame::ViewOot3dPicaVisualFrame(
+                  Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
                       *currentVisualFrame, sample)) {
                 preparedVisualTransition.Reset();
                 ++visualContinuityEpoch;
                 const auto temporalSample =
-                    Fast::Oot3d::BuildNativeFrameTemporalSample(
+                    Fast::Sm3dl::BuildNativeFrameTemporalSample(
                         frameCompositionPolicy,
-                        Fast::Oot3d::NativeFrameTemporalSampleKind::
+                        Fast::Sm3dl::NativeFrameTemporalSampleKind::
                             Resynchronized,
                         currentVisualFrame->Sequence,
                         currentVisualFrame->Sequence,
@@ -4601,8 +4601,8 @@ void NativeA32WindowSession::PresentVisualFrame(
                             presentationElapsedSeconds));
                 ExecuteVisualSample(
                     sample,
-                    Oot3dNativeGame::
-                        Oot3dPicaPresentationExecutionKind::CurrentFrame,
+                    Sm3dlNativeGame::
+                        Sm3dlPicaPresentationExecutionKind::CurrentFrame,
                     true, temporalSample);
                 ++visualStats.NamespaceResyncCount;
                 ++visualStats.SamplesPresented;
@@ -4678,7 +4678,7 @@ void NativeA32WindowSession::PresentVisualFrame(
     }
 
     const bool presentNativeBottomFrontend =
-        Oot3dNativeGame::ShouldPresentNativeBottomFrontend(
+        Sm3dlNativeGame::ShouldPresentNativeBottomFrontend(
             launch.UiProfile,
             uiLifecycleBridge.NativeFrontendPresentationActive());
     const auto bottomFramebuffer = hostServices.BottomFramebuffer();
@@ -4695,7 +4695,7 @@ void NativeA32WindowSession::PresentVisualFrame(
       return selected;
     };
     // A generic title's lower screen goes over the top one, in a corner
-    // (ctr_title_profile.h); OoT3D presents its own through the native
+    // (ctr_title_profile.h); SM3DL presents its own through the native
     // frontend below.
     if (titleProfile.BottomScreenPictureInPicture &&
         bottomScreenPictureInPictureVisible &&
@@ -4719,7 +4719,7 @@ void NativeA32WindowSession::PresentVisualFrame(
               if (!picaPresentationScheduler.PresentExisting(
                       api, bottomSelection,
                       presentationRenderTargetNamespace, &renderError,
-                      Oot3d::Renderer::PicaPresentationMode::
+                      Sm3dl::Renderer::PicaPresentationMode::
                           PictureInPicture)) {
                 throw std::runtime_error(
                     "lower-screen picture-in-picture presentation "
@@ -4760,7 +4760,7 @@ void NativeA32WindowSession::PresentVisualFrame(
       SecondsSince(visualPresentationStart);
 }
 
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
 void NativeA32WindowSession::UpdateDevFreeCameraTour(uint64_t guestFrame) {
   if (devTourPoses.empty() || devTourIndex >= static_cast<int>(devTourPoses.size()) || devWarp == nullptr) return;
   constexpr uint32_t kStartFrames = 90U;  // the scene's title card fades
@@ -4782,13 +4782,13 @@ void NativeA32WindowSession::UpdateDevFreeCameraTour(uint64_t guestFrame) {
     const float viewYaw = p.Absolute ? p.Yaw : devTourAnchorYaw + p.Yaw;
     nativeCandidateDispatch.DevFreeCamera->SetPose(eye, viewYaw, p.Pitch);
     devTourAppliedAtPose = nativeCandidateDispatch.DevFreeCamera->AppliedCount();
-    std::fprintf(stderr, "TRIAEVUM_DEV_FREECAM_TOUR pose=%d eye=%.1f,%.1f,%.1f yaw=%.1f pitch=%.1f frame=%llu\n", index,
+    std::fprintf(stderr, "SM3DL_DEV_FREECAM_TOUR pose=%d eye=%.1f,%.1f,%.1f yaw=%.1f pitch=%.1f frame=%llu\n", index,
                  eye[0], eye[1], eye[2], viewYaw, p.Pitch, static_cast<unsigned long long>(guestFrame));
   };
   if (devTourIndex < 0) {
     // A boot warp point is requested once gameplay starts: wait for it too.
-    if (status.Phase != Oot3dNativeGame::DevWarpPhase::Idle) devTourAfterWarp = true;
-    const bool ready = devTourAfterWarp ? status.Phase == Oot3dNativeGame::DevWarpPhase::Arrived
+    if (status.Phase != Sm3dlNativeGame::DevWarpPhase::Idle) devTourAfterWarp = true;
+    const bool ready = devTourAfterWarp ? status.Phase == Sm3dlNativeGame::DevWarpPhase::Arrived
                                         : status.Observation.Gameplay && status.Observation.Player;
     if (!ready) {
       devTourFrames = 0;
@@ -4815,14 +4815,14 @@ void NativeA32WindowSession::UpdateDevFreeCameraTour(uint64_t guestFrame) {
   char name[32];
   std::snprintf(name, sizeof(name), "tour-%02d.bmp", devTourIndex);
   pendingForcedScreenshot = devTourDirectory / name;
-  std::fprintf(stderr, "TRIAEVUM_DEV_FREECAM_TOUR capture=%s applied=%llu%s\n",
+  std::fprintf(stderr, "SM3DL_DEV_FREECAM_TOUR capture=%s applied=%llu%s\n",
                pendingForcedScreenshot.string().c_str(), static_cast<unsigned long long>(applied),
                applied < kHoldFrames ? " not-applied" : "");
   devTourFrames = 0;
   if (++devTourIndex < static_cast<int>(devTourPoses.size()))
     pose(devTourIndex);
   else
-    std::fprintf(stderr, "TRIAEVUM_DEV_FREECAM_TOUR done\n");
+    std::fprintf(stderr, "SM3DL_DEV_FREECAM_TOUR done\n");
 }
 
 void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
@@ -4856,18 +4856,18 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
       if (op == "warp" && command.contains("better")) {
         // An entrance of the Debug Warp Screen's Better list ([scene, entrance]
         // indices), with age ("child"/"adult") and time ("day"/"night").
-        const auto scenes = Oot3dNativeGame::DevWarpBetterScenes();
+        const auto scenes = Sm3dlNativeGame::DevWarpBetterScenes();
         const auto scene = command["better"].at(0).get<size_t>();
         const auto entrance = command["better"].at(1).get<size_t>();
         if (scene >= scenes.size() || entrance >= scenes[scene].Count)
           throw std::out_of_range("no such Better scene/entrance");
-        devWarp->WarpTo(Oot3dNativeGame::DevWarpBetterEntrances()[scenes[scene].First + entrance],
-                        command.value("age", std::string("child")) == "adult" ? Oot3dNativeGame::DevWarpAge::Adult
-                                                                               : Oot3dNativeGame::DevWarpAge::Child,
+        devWarp->WarpTo(Sm3dlNativeGame::DevWarpBetterEntrances()[scenes[scene].First + entrance],
+                        command.value("age", std::string("child")) == "adult" ? Sm3dlNativeGame::DevWarpAge::Adult
+                                                                               : Sm3dlNativeGame::DevWarpAge::Child,
                         command.value("time", std::string("day")) == "night");
       } else if (op == "warp") {
         // Link respawns at the position in the room (SoH's warp point), facing yaw.
-        Oot3dNativeGame::DevWarpPoint point;
+        Sm3dlNativeGame::DevWarpPoint point;
         point.EntranceId = command.value("entrance", 0);
         point.RoomNum = static_cast<int8_t>(command.value("room", 0));
         const auto position = vector3(command.at("position"));
@@ -4914,10 +4914,10 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
       } else if (op == "graphics") {
         // A partial "Graphics" block, applied like an F1 commit (not saved),
         // as the qualification schedule does.
-        auto &graphicsSettings = Fast::Oot3d::GraphicsSettingsRuntime::Instance();
+        auto &graphicsSettings = Fast::Sm3dl::GraphicsSettingsRuntime::Instance();
         const auto current = graphicsSettings.Snapshot();
-        const auto decoded = Fast::Oot3d::DeserializeGraphicsSettings(
-            Oot3dNativeGame::MergeScheduledGraphics(Fast::Oot3d::SerializeGraphicsSettings(current),
+        const auto decoded = Fast::Sm3dl::DeserializeGraphicsSettings(
+            Sm3dlNativeGame::MergeScheduledGraphics(Fast::Sm3dl::SerializeGraphicsSettings(current),
                                                     command.at("graphics")),
             current);
         const auto applied = graphicsSettings.Apply(decoded.Value, false);
@@ -4925,13 +4925,13 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
           auto details = Json::array();
           for (const auto& issue : issues) {
             details.push_back({{"field", issue.Field}, {"message", issue.Message}, {"corrected", issue.Corrected}});
-            std::fprintf(stderr, "TRIAEVUM_DEV_LAB_GRAPHICS_ISSUE phase=%s field=\"%s\" corrected=%d message=\"%s\"\n",
+            std::fprintf(stderr, "SM3DL_DEV_LAB_GRAPHICS_ISSUE phase=%s field=\"%s\" corrected=%d message=\"%s\"\n",
                          phase, issue.Field.c_str(), issue.Corrected, issue.Message.c_str());
           }
           return details;
         };
         const auto effective = graphicsSettings.SnapshotForRendering();
-        const auto effectiveJson = Fast::Oot3d::SerializeGraphicsSettings(effective.Value);
+        const auto effectiveJson = Fast::Sm3dl::SerializeGraphicsSettings(effective.Value);
         finish(applied.Accepted() && !decoded.UnsupportedFutureVersion ? "ok" : "failed",
                {{"frame", guestFrame}, {"decodeIssues", decoded.Issues.size()},
                 {"applyIssues", applied.Issues.size()},
@@ -4974,7 +4974,7 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
         finish(written ? "ok" : "failed", {{"frame", guestFrame}, {"address", address}});
       } else if (op == "water") {
         // The scene's water boxes as the renderer receives them.
-        const auto water = Oot3dNativeGame::CaptureNativeWaterBodies(sceneViewProbe.Stats().LastPlayStateAddress, processStorage->Memory());
+        const auto water = Sm3dlNativeGame::CaptureNativeWaterBodies(sceneViewProbe.Stats().LastPlayStateAddress, processStorage->Memory());
         Json bodies = Json::array();
         for (uint32_t i = 0; i < water.Count; ++i) {
           const auto &body = water.Bodies[i];
@@ -4993,7 +4993,7 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
         std::vector<uint16_t> only;
         if (command.contains("ids"))
           for (const auto &id : command["ids"]) only.push_back(id.get<uint16_t>());
-        for (const auto &a : Oot3dNativeGame::CaptureNativeActors(sceneViewProbe.Stats().LastPlayStateAddress,
+        for (const auto &a : Sm3dlNativeGame::CaptureNativeActors(sceneViewProbe.Stats().LastPlayStateAddress,
                                                                   processStorage->Memory())) {
           if (!only.empty() && std::find(only.begin(), only.end(), a.Id) == only.end()) continue;
           actors.push_back({{"id", a.Id},
@@ -5011,7 +5011,7 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
         // The native lights linked now (LightContext), with their owners.
         Json lights = Json::array();
         const uint32_t playState = sceneViewProbe.Stats().LastPlayStateAddress;
-        for (const auto &e : Oot3dNativeGame::CaptureNativeEmitters(playState, processStorage->Memory())) {
+        for (const auto &e : Sm3dlNativeGame::CaptureNativeEmitters(playState, processStorage->Memory())) {
           Json light = {{"type", e.Type},
                         {"position", {e.Position[0], e.Position[1], e.Position[2]}},
                         {"direction", {e.Direction[0], e.Direction[1], e.Direction[2]}},
@@ -5049,9 +5049,9 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
   const std::string op = command["op"].get<std::string>();
   if (op == "warp") {
     // Settled: the given frames after arriving (title cards and fades).
-    if (status.Phase == Oot3dNativeGame::DevWarpPhase::Failed) {
+    if (status.Phase == Sm3dlNativeGame::DevWarpPhase::Failed) {
       finish("failed", {{"reason", status.Message}});
-    } else if (status.Phase == Oot3dNativeGame::DevWarpPhase::Arrived) {
+    } else if (status.Phase == Sm3dlNativeGame::DevWarpPhase::Arrived) {
       if (!devLabSawArrival) {
         devLabSawArrival = true;
         devLabFrames = 0;
@@ -5083,14 +5083,14 @@ void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
   }
 }
 
-void NativeA32WindowSession::UpdateInputBench(Oot3dNativeGame::NativeA32InputFrame &inputFrame) {
-  using Bench = Oot3dNativeGame::InputBench;
+void NativeA32WindowSession::UpdateInputBench(Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
+  using Bench = Sm3dlNativeGame::InputBench;
   if (inputBench.GetMode() == Bench::Mode::Off || devWarp == nullptr) return;
   const auto warpStatus = devWarp->Status();
-  const bool arrived = warpStatus.Phase == Oot3dNativeGame::DevWarpPhase::Arrived;
+  const bool arrived = warpStatus.Phase == Sm3dlNativeGame::DevWarpPhase::Arrived;
   const bool gameplay = warpStatus.Observation.Gameplay;
 #if defined(__SWITCH__)
-  const bool stop = Fast::Oot3d::DebugMenuOpen();
+  const bool stop = Fast::Sm3dl::DebugMenuOpen();
   const std::filesystem::path root = "sdmc:/switch/sm3dl";
 #else
   const bool stop = false;
@@ -5120,7 +5120,7 @@ void NativeA32WindowSession::UpdateInputBench(Oot3dNativeGame::NativeA32InputFra
   }
 }
 
-void NativeA32WindowSession::UpdateDevFreeCamera(Oot3dNativeGame::NativeA32InputFrame &inputFrame) {
+void NativeA32WindowSession::UpdateDevFreeCamera(Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
   auto &freeCamera = *nativeCandidateDispatch.DevFreeCamera;
   const Uint8 *keys = SDL_GetKeyboardState(nullptr);
   const auto &io = ImGui::GetIO();
@@ -5183,16 +5183,16 @@ void NativeA32WindowSession::PublishNativeSceneView() {
   // and the publish belong to the renderer and run in its order.
   auto snapshot = sceneViewProbe.Capture(process.Memory());
   auto environmentTime = snapshot
-      ? Oot3dNativeGame::CaptureSceneEnvironmentTime(snapshot->PlayStateAddress, process.Memory())
+      ? Sm3dlNativeGame::CaptureSceneEnvironmentTime(snapshot->PlayStateAddress, process.Memory())
       : std::nullopt;
   if (environmentTime)
-    environmentTime->Group = Oot3dNativeGame::CaptureNativeEnvironmentGroup(
+    environmentTime->Group = Sm3dlNativeGame::CaptureNativeEnvironmentGroup(
         snapshot->PlayStateAddress, process.Memory(), &environmentTime->AuthoredScene);
   // Where Link is (world position +0x28, shape yaw +0xBE: 0 faces +Z,
   // 0x4000 +X), for lights placed from F1.
-  std::optional<Oot3dNativeGame::ScenePlayerPlacement> player;
+  std::optional<Sm3dlNativeGame::ScenePlayerPlacement> player;
   if (const uint32_t actor = playerTimingProbe.Stats().LastPlayerAddress; actor != 0U) {
-    Oot3dNativeGame::ScenePlayerPlacement placement;
+    Sm3dlNativeGame::ScenePlayerPlacement placement;
     uint32_t bits[3]{};
     uint16_t yaw = 0;
     if (process.Memory().Read32(actor + 0x28U, &bits[0]) &&
@@ -5209,7 +5209,7 @@ void NativeA32WindowSession::PublishNativeSceneView() {
   }
   // Light gizmos also show while the developer free camera looks around.
   bool freeCamera = false;
-#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#if defined(SM3DL_DEVELOPER_TOOLS)
   freeCamera = nativeCandidateDispatch.DevFreeCamera->Active();
   if (devEmitterLog && snapshot)
     devEmitterLog->Observe(++devEmitterFrames, snapshot->PlayStateAddress, snapshot->SceneId, process.Memory());
@@ -5224,19 +5224,19 @@ void NativeA32WindowSession::PublishNativeSceneView() {
     spikeLastScene = scene;
   }
   sceneEnvironment->ObserveScene(snapshot ? snapshot->SceneId : std::nullopt,
-      environmentTime.value_or(Oot3dNativeGame::SceneEnvironmentTime{}), player);
+      environmentTime.value_or(Sm3dlNativeGame::SceneEnvironmentTime{}), player);
   sceneEnvironment->PollProfileFiles();
-  const auto shadowSettings = Fast::Oot3d::GraphicsSettingsRuntime::Instance().SnapshotForRendering();
+  const auto shadowSettings = Fast::Sm3dl::GraphicsSettingsRuntime::Instance().SnapshotForRendering();
   picaCompositionTracker.SetRoomShadowShellsEnabled(
       shadowSettings.Environment.CasterFaces == Fast::Renderer3ds::ShadowCasterFaces::InteriorShells &&
-      shadowSettings.Value.Effects.DirectionalShadows.Mode == Fast::Oot3d::DirectionalShadowMode::VirtualShadowMaps);
+      shadowSettings.Value.Effects.DirectionalShadows.Mode == Fast::Sm3dl::DirectionalShadowMode::VirtualShadowMaps);
   sceneEnvironment->PublishLightGizmo(
       snapshot && snapshot->CameraAvailable ? std::optional(snapshot->Eye) : std::nullopt, freeCamera);
   if (!snapshot.has_value() ||
       snapshot->Serial == lastPublishedSceneViewSerial) {
     return;
   }
-  const Fast::Oot3d::TitleSceneViewSubmission view{
+  const Fast::Sm3dl::TitleSceneViewSubmission view{
       snapshot->GuestFunction,
       snapshot->GuestReturnAddress,
       snapshot->Left,
@@ -5280,28 +5280,28 @@ std::vector<Fast::Renderer3ds::PicaTextureCopyReference> NativeA32WindowSession:
     }
   }
   for (const auto& plan : picaPresentationScheduler.PendingDraws()) {
-    Oot3dNativeGame::CollectOot3dPicaPlanCopyReferences(plan, references);
+    Sm3dlNativeGame::CollectSm3dlPicaPlanCopyReferences(plan, references);
   }
   return references;
 }
 
-void NativeA32WindowSession::PinGpuCopyResources(const Oot3dNativeGame::Oot3dPicaVisualFrameViewSample& sample) {
+void NativeA32WindowSession::PinGpuCopyResources(const Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample& sample) {
   Fast::GlPerf::SectionScope perfPin(Fast::GlPerf::Section::PinCopy);
   auto &api = *apiPointer;
   pinnedCopyReferences = guestCopyReferences;
   if (previousVisualFrame) {
-    Oot3dNativeGame::CollectOot3dPicaFrameCopyReferences(
+    Sm3dlNativeGame::CollectSm3dlPicaFrameCopyReferences(
         *previousVisualFrame, pinnedCopyReferences);
   }
   if (latestVisualFrame) {
-    Oot3dNativeGame::CollectOot3dPicaFrameCopyReferences(
+    Sm3dlNativeGame::CollectSm3dlPicaFrameCopyReferences(
         *latestVisualFrame, pinnedCopyReferences);
   }
   // The active sample may already have left the accumulator, or may be
   // the new frame before it replaces latestVisualFrame.
   for (const auto& draw : sample.Draws) {
     if (draw.BasePlan != nullptr) {
-      Oot3dNativeGame::CollectOot3dPicaPlanCopyReferences(
+      Sm3dlNativeGame::CollectSm3dlPicaPlanCopyReferences(
           *draw.BasePlan, pinnedCopyReferences);
     }
   }
@@ -5332,8 +5332,8 @@ bool NativeA32WindowSession::FlushNativeDependencies() {
     }
     if (!picaPresentationScheduler.ResolveDeferredDraws(
             lastDependencyDraw,
-            [&](Oot3dNativeGame::Oot3dPicaVulkanDrawPlan& plan) {
-              return Oot3dNativeGame::ResolveOot3dPicaDeferredDrawPlan(plan, &renderError);
+            [&](Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan& plan) {
+              return Sm3dlNativeGame::ResolveSm3dlPicaDeferredDrawPlan(plan, &renderError);
             })) {
       throw std::runtime_error(renderError);
     }
@@ -5341,7 +5341,7 @@ bool NativeA32WindowSession::FlushNativeDependencies() {
     PinGpuCopyResources(dependencySampleScratch);
     if (!picaPresentationScheduler.Execute(
             api, dependencySampleScratch, kNativeDependencyRenderTargetNamespace,
-            Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::DependencyFlush,
+            Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::DependencyFlush,
             false, &renderError)) {
       throw std::runtime_error("native PICA dependency flush failed: " + renderError);
     }
@@ -5350,7 +5350,7 @@ bool NativeA32WindowSession::FlushNativeDependencies() {
   return flushed;
 }
 
-void NativeA32WindowSession::ExecuteVisualSample(const Oot3dNativeGame::Oot3dPicaVisualFrameViewSample &sample, Oot3dNativeGame::Oot3dPicaPresentationExecutionKind kind, bool present, const Fast::Oot3d::NativeFrameTemporalSample& temporalSample, uint64_t renderTargetNamespace) {
+void NativeA32WindowSession::ExecuteVisualSample(const Sm3dlNativeGame::Sm3dlPicaVisualFrameViewSample &sample, Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind kind, bool present, const Fast::Sm3dl::NativeFrameTemporalSample& temporalSample, uint64_t renderTargetNamespace) {
   auto &api = *apiPointer;
   // Leaving the game: a command already running (a new frame followed by its
   // interpolated sample, a repeated sample of the previous frame) draws
@@ -5362,7 +5362,7 @@ void NativeA32WindowSession::ExecuteVisualSample(const Oot3dNativeGame::Oot3dPic
   // Only displayed samples advance the grass colliders: the authoritative
   // replay of a new frame is not shown, and taking it as the previous position
   // gave the next displayed sample a backward sweep.
-  if (present) Fast::Oot3d::GrassInteractionBridge::Instance().SelectSample(temporalSample);
+  if (present) Fast::Sm3dl::GrassInteractionBridge::Instance().SelectSample(temporalSample);
   PinGpuCopyResources(sample);
   // config/gpu_timing: step/interp frame and canonical (hidden) draws.
   // A new guest frame is every kind but the repeated (in-between) sample:
@@ -5370,7 +5370,7 @@ void NativeA32WindowSession::ExecuteVisualSample(const Oot3dNativeGame::Oot3dPic
   // delayed sample at alpha 0), and the native replay may be skipped, so
   // counting only NativeFrame/CurrentFrame classified every step as interp.
   Fast::GlPerf::SampleScope perfSample(
-      kind != Oot3dNativeGame::Oot3dPicaPresentationExecutionKind::RepeatedFrame,
+      kind != Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::RepeatedFrame,
       present);
   bool executed;
   {
@@ -5391,4 +5391,4 @@ void NativeA32WindowSession::ExecuteVisualSample(const Oot3dNativeGame::Oot3dPic
   rendererTiming->VisualReplaySeconds += elapsed;
 }
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

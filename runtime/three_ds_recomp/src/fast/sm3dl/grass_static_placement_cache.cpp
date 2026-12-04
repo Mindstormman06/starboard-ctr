@@ -1,5 +1,5 @@
-#include "fast/oot3d/grass_static_placement_cache.h"
-#include "fast/oot3d/grass_visibility.h"
+#include "fast/sm3dl/grass_static_placement_cache.h"
+#include "fast/sm3dl/grass_visibility.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -7,7 +7,7 @@
 #include <limits>
 #include <numbers>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 using Point = std::array<double, 3>;
 Point Sub(const Point& a, const Point& b) {
@@ -107,7 +107,7 @@ GrassStaticPlacementCache::Resolve(std::span<const GrassAsyncPlacementRequest> r
                            shown->second.BuildMilliseconds };
                 continue;
             }
-            static const bool diagnose = std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr;
+            static const bool diagnose = std::getenv("SM3DL_GRASS_DIAGNOSTICS") != nullptr;
             if (diagnose) {
                 const auto shown = mShown.find(world);
                 std::fprintf(
@@ -148,4 +148,4 @@ void GrassStaticPlacementCache::Clear() {
     mDemands.clear();
     mShown.clear();
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -27,7 +27,7 @@ public:
     DspStatus Tick(DspConfiguration& config, const IntermediateMixSamples& read_samples,
                    IntermediateMixSamples& write_samples, const std::array<QuadFrame32, 3>& input);
 
-    /// TriAevum (B31): query enabled aux buses before reading shared memory, and split Tick into
+    /// Sm3dl (B31): query enabled aux buses before reading shared memory, and split Tick into
     /// BeginFrame (parse config + provide direct mix targets into intermediate_mix_buffer where no
     /// aux send is needed) and FinishFrame (SIMD aux return/send + final mix).
     bool AuxBusEnabled(std::size_t index) const noexcept {
@@ -42,7 +42,7 @@ public:
     StereoFrame16 GetOutput() const {
         return current_frame;
     }
-    /// TriAevum: the same frame without the copy.
+    /// Sm3dl: the same frame without the copy.
     const StereoFrame16& Output() const {
         return current_frame;
     }

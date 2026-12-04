@@ -1,17 +1,17 @@
-#include "fast/oot3d/pica_grass_source.h"
+#include "fast/sm3dl/pica_grass_source.h"
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/grass_primitive_topology.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/grass_shading_environment.h"
-#include "fast/oot3d/grass_stage_profile.h"
-#include "fast/oot3d/grass_surface_eligibility.h"
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
-#include "fast/oot3d/grass_texture_twins.h"
-#include "fast/oot3d/pica_grass_texture_coordinates.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/grass_primitive_topology.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/grass_shading_environment.h"
+#include "fast/sm3dl/grass_stage_profile.h"
+#include "fast/sm3dl/grass_surface_eligibility.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_texture_twins.h"
+#include "fast/sm3dl/pica_grass_texture_coordinates.h"
 #include "fast/renderer3ds/pica_native_state.h"
-#include "oot3d/renderer/pica_texture_decode.h"
+#include "sm3dl/renderer/pica_texture_decode.h"
 
 #include <algorithm>
 #include <array>
@@ -23,7 +23,7 @@
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 // The same identities and helpers as gfx_vulkan_pica_draw.cpp and
@@ -158,7 +158,7 @@ bool Resolve(const Renderer3ds::PicaDrawView& draw, uint64_t frameId, const Inte
         const auto size = EncodedMipSize(texture->NativeFormat, texture->Width, texture->Height);
         std::vector<uint8_t> rgba;
         if (size && *size <= texture->NativeBytes.size() &&
-            ::Oot3d::Renderer::DecodePicaTextureRgba8(texture->NativeFormat, texture->Width, texture->Height,
+            ::Sm3dl::Renderer::DecodePicaTextureRgba8(texture->NativeFormat, texture->Width, texture->Height,
                                                       texture->NativeBytes.first(*size), rgba, nullptr)) {
             sources.ObserveDecoded(*textureHash, texture->Width, texture->Height, rgba);
             (void)sources.Find(*textureHash, true);
@@ -194,7 +194,7 @@ bool Resolve(const Renderer3ds::PicaDrawView& draw, uint64_t frameId, const Inte
     }
 
     cacheable = false; // transient camera/transform failures are retried
-    // OoT3D's rigid CMB vertex program: model f[20..22], view f[4..6],
+    // SM3DL's rigid CMB vertex program: model f[20..22], view f[4..6],
     // projection f[0..3]; skinned draws (boolean 2) are left out.
     constexpr size_t kFloatUniformOffset = 16U + 4U * 4U * sizeof(uint32_t);
     constexpr size_t kVec4Bytes = 4U * sizeof(float);
@@ -446,4 +446,4 @@ bool PublishPicaGrassSource(const Renderer3ds::PicaDrawView& draw, uint64_t fram
     return resolved;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

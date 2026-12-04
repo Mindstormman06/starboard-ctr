@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 // Renderer thread only. Disabled path does not read a clock, allocate, lock or
 // issue GPU queries. CPU timings nest; do not add inclusive scopes together.
 enum class GrassStage : uint8_t {
@@ -34,7 +34,7 @@ enum class GrassStage : uint8_t {
 inline constexpr size_t kGrassStageCount = static_cast<size_t>(GrassStage::Count);
 inline bool GrassStageProfileEnabled() {
     static const bool enabled = [] {
-        const auto* s = std::getenv("TRIAEVUM_GRASS_PROFILE");
+        const auto* s = std::getenv("SM3DL_GRASS_PROFILE");
         return s && std::string_view(s) == "1";
     }();
     return enabled;
@@ -97,7 +97,7 @@ inline void ReportGrassStageFrame(uint64_t frame, double total, double compact, 
         "world",   "publish", "requests", "placement",   "selection",    "compaction", "lighting",
         "shadows", "draw",    "prepare",  "interaction", "upload"
     };
-    std::fprintf(stderr, "TRIAEVUM_GRASS_PROFILE frame=%llu", static_cast<unsigned long long>(frame));
+    std::fprintf(stderr, "SM3DL_GRASS_PROFILE frame=%llu", static_cast<unsigned long long>(frame));
     for (size_t i = 0; i < names.size(); ++i)
         std::fprintf(stderr, " %s_ms=%.6f %s_n=%llu", names[i], f.Ms[i], names[i],
                      static_cast<unsigned long long>(f.Calls[i]));
@@ -116,4 +116,4 @@ inline void ReportGrassStageFrame(uint64_t frame, double total, double compact, 
                  (unsigned long long)f.ClipSame, (unsigned long long)f.ClipChanged,
                  (unsigned long long)f.WorldInvalidations);
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -17,9 +17,9 @@
 
 namespace {
 
-using Oot3dNativeGame::EvaluatePicaVertexProgramOnCpu;
-using Oot3dNativeGame::PicaVertexProgramCpuInput;
-using Oot3dNativeGame::PicaVertexProgramCpuTaint;
+using Sm3dlNativeGame::EvaluatePicaVertexProgramOnCpu;
+using Sm3dlNativeGame::PicaVertexProgramCpuInput;
+using Sm3dlNativeGame::PicaVertexProgramCpuTaint;
 using PicaVertexProgramBenchPrograms::BenchShader;
 
 volatile float gSink = 0.0F;

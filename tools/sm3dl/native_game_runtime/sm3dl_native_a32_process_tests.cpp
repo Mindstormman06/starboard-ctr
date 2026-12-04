@@ -1,12 +1,12 @@
-#include "oot3d_native_a32_process.h"
-#include "oot3d_native_a32_memory_region.h"
-#include "oot3d_native_compiled_functions.h"
-#include "oot3d_native_owner_call_adapter.h"
-#include "oot3d_native_true_aot_blocks.h"
+#include "sm3dl_native_a32_process.h"
+#include "sm3dl_native_a32_memory_region.h"
+#include "sm3dl_native_compiled_functions.h"
+#include "sm3dl_native_owner_call_adapter.h"
+#include "sm3dl_native_true_aot_blocks.h"
 
-#if defined(OOT3D_NATIVE_A32_AOT_TESTS)
-#include "oot3d_a32_generated.h"
-#include "oot3d_native_whole_aot_runtime.h"
+#if defined(SM3DL_NATIVE_A32_AOT_TESTS)
+#include "sm3dl_a32_generated.h"
+#include "sm3dl_native_whole_aot_runtime.h"
 #endif
 
 #include <algorithm>
@@ -40,12 +40,12 @@ int32_t ScaleSmallSignedSample(int32_t value, int32_t coefficient) {
 }
 
 class TestHostServices final
-    : public Oot3dNativeGame::NativeA32HostServices {
+    : public Sm3dlNativeGame::NativeA32HostServices {
   public:
-    Oot3dNativeGame::NativeA32HostResult HandleSvc(
-        uint32_t immediate, oot3d::recomp::a32::GuestState& state,
-        Oot3dNativeGame::NativeA32Memory& memory,
-        Oot3dNativeGame::NativeA32HostContext& context) override {
+    Sm3dlNativeGame::NativeA32HostResult HandleSvc(
+        uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
+        Sm3dlNativeGame::NativeA32Memory& memory,
+        Sm3dlNativeGame::NativeA32HostContext& context) override {
         static_cast<void>(context);
         ++SvcCount;
         if (FirstSvc == 0) {
@@ -54,38 +54,38 @@ class TestHostServices final
         if (immediate == 1U) {
             state.r[0] = 0x12345678U;
             if (!memory.Write32(kData, 0xA5A55A5AU)) {
-                return {Oot3dNativeGame::NativeA32HostAction::Fault,
+                return {Sm3dlNativeGame::NativeA32HostAction::Fault,
                         std::nullopt, 0, "test SVC could not write guest data"};
             }
-            return {Oot3dNativeGame::NativeA32HostAction::Wait};
+            return {Sm3dlNativeGame::NativeA32HostAction::Wait};
         }
         if (immediate == 2U) {
             uint32_t value = 0;
             StatePersisted = state.r[0] == 0x12345678U &&
                              memory.Read32(kData, &value) &&
                              value == 0xA5A55A5AU;
-            return {Oot3dNativeGame::NativeA32HostAction::Terminate};
+            return {Sm3dlNativeGame::NativeA32HostAction::Terminate};
         }
         if (immediate == 3U) {
-            return {Oot3dNativeGame::NativeA32HostAction::Terminate};
+            return {Sm3dlNativeGame::NativeA32HostAction::Terminate};
         }
         if (immediate == 4U) {
             state.r[0] ^= 0x00FF00FFU;
             if (WaitOnSvc4) {
-                return {Oot3dNativeGame::NativeA32HostAction::Wait};
+                return {Sm3dlNativeGame::NativeA32HostAction::Wait};
             }
-            return {Oot3dNativeGame::NativeA32HostAction::Resume};
+            return {Sm3dlNativeGame::NativeA32HostAction::Resume};
         }
-        return {Oot3dNativeGame::NativeA32HostAction::Fault, std::nullopt, 0,
+        return {Sm3dlNativeGame::NativeA32HostAction::Fault, std::nullopt, 0,
                 "unexpected test SVC"};
     }
 
     bool CompleteSynchronousWait(
         uint32_t immediate,
-        const Oot3dNativeGame::NativeA32HostResult& waitResult,
-        oot3d::recomp::a32::GuestState& state,
-        Oot3dNativeGame::NativeA32Memory& memory,
-        Oot3dNativeGame::NativeA32HostContext& context,
+        const Sm3dlNativeGame::NativeA32HostResult& waitResult,
+        sm3dl::recomp::a32::GuestState& state,
+        Sm3dlNativeGame::NativeA32Memory& memory,
+        Sm3dlNativeGame::NativeA32HostContext& context,
         std::string* error) override {
         static_cast<void>(state);
         static_cast<void>(memory);
@@ -93,7 +93,7 @@ class TestHostServices final
         ++SynchronousWaitCompletionAttempts;
         if (immediate == 4U &&
             waitResult.Action ==
-                Oot3dNativeGame::NativeA32HostAction::Wait &&
+                Sm3dlNativeGame::NativeA32HostAction::Wait &&
             CompleteSvc4Wait) {
             ++SynchronousWaitCompletions;
             return true;
@@ -104,18 +104,18 @@ class TestHostServices final
         return false;
     }
 
-    Oot3dNativeGame::NativeA32HostResult HandleFallback(
-        oot3d::recomp::a32::FallbackReason reason, uint32_t pc,
-        const oot3d::recomp::a32::PackedOp& op,
-        oot3d::recomp::a32::GuestState& state,
-        Oot3dNativeGame::NativeA32Memory& memory) override {
+    Sm3dlNativeGame::NativeA32HostResult HandleFallback(
+        sm3dl::recomp::a32::FallbackReason reason, uint32_t pc,
+        const sm3dl::recomp::a32::PackedOp& op,
+        sm3dl::recomp::a32::GuestState& state,
+        Sm3dlNativeGame::NativeA32Memory& memory) override {
         static_cast<void>(reason);
         static_cast<void>(pc);
         static_cast<void>(op);
         static_cast<void>(state);
         static_cast<void>(memory);
         ++FallbackCount;
-        return {Oot3dNativeGame::NativeA32HostAction::Fault, std::nullopt, 0,
+        return {Sm3dlNativeGame::NativeA32HostAction::Fault, std::nullopt, 0,
                 "expected test fallback fault"};
     }
 
@@ -130,15 +130,15 @@ class TestHostServices final
 };
 
 class OwnerTransitionBudgetHostServices final
-    : public Oot3dNativeGame::NativeA32HostServices {
+    : public Sm3dlNativeGame::NativeA32HostServices {
   public:
-    Oot3dNativeGame::NativeA32HostResult HandleSvc(
-        uint32_t immediate, oot3d::recomp::a32::GuestState&,
-        Oot3dNativeGame::NativeA32Memory&,
-        Oot3dNativeGame::NativeA32HostContext&) override {
+    Sm3dlNativeGame::NativeA32HostResult HandleSvc(
+        uint32_t immediate, sm3dl::recomp::a32::GuestState&,
+        Sm3dlNativeGame::NativeA32Memory&,
+        Sm3dlNativeGame::NativeA32HostContext&) override {
         if (immediate != 4U) {
             return {
-                Oot3dNativeGame::NativeA32HostAction::Fault,
+                Sm3dlNativeGame::NativeA32HostAction::Fault,
                 std::nullopt,
                 immediate,
                 "unexpected owner-budget SVC",
@@ -146,7 +146,7 @@ class OwnerTransitionBudgetHostServices final
         }
         ++Calls;
         return {
-            Oot3dNativeGame::NativeA32HostAction::Resume,
+            Sm3dlNativeGame::NativeA32HostAction::Resume,
             Calls < CallsBeforeReturn
                 ? std::optional<uint32_t>{kInvokeEntry}
                 : std::optional<uint32_t>{kInvokeReturn},
@@ -157,37 +157,37 @@ class OwnerTransitionBudgetHostServices final
     uint32_t CallsBeforeReturn = 1025U;
 };
 
-oot3d::recomp::a32::Registry MakeTestRegistry() {
-    static constexpr std::array<oot3d::recomp::a32::PackedOp, 5> operations{{
+sm3dl::recomp::a32::Registry MakeTestRegistry() {
+    static constexpr std::array<sm3dl::recomp::a32::PackedOp, 5> operations{{
         {0xEF000001U,
-         oot3d::recomp::a32::EncodeMetadata(
-             oot3d::recomp::a32::Opcode::Svc,
-             oot3d::recomp::a32::Condition::Al)},
+         sm3dl::recomp::a32::EncodeMetadata(
+             sm3dl::recomp::a32::Opcode::Svc,
+             sm3dl::recomp::a32::Condition::Al)},
         {0xEF000002U,
-         oot3d::recomp::a32::EncodeMetadata(
-             oot3d::recomp::a32::Opcode::Svc,
-             oot3d::recomp::a32::Condition::Al)},
+         sm3dl::recomp::a32::EncodeMetadata(
+             sm3dl::recomp::a32::Opcode::Svc,
+             sm3dl::recomp::a32::Condition::Al)},
         {0xEF000003U,
-         oot3d::recomp::a32::EncodeMetadata(
-             oot3d::recomp::a32::Opcode::Svc,
-             oot3d::recomp::a32::Condition::Al)},
+         sm3dl::recomp::a32::EncodeMetadata(
+             sm3dl::recomp::a32::Opcode::Svc,
+             sm3dl::recomp::a32::Condition::Al)},
         {0xEF000004U,
-         oot3d::recomp::a32::EncodeMetadata(
-             oot3d::recomp::a32::Opcode::Svc,
-             oot3d::recomp::a32::Condition::Al)},
+         sm3dl::recomp::a32::EncodeMetadata(
+             sm3dl::recomp::a32::Opcode::Svc,
+             sm3dl::recomp::a32::Condition::Al)},
         {0xEF000003U,
-         oot3d::recomp::a32::EncodeMetadata(
-             oot3d::recomp::a32::Opcode::Svc,
-             oot3d::recomp::a32::Condition::Al)},
+         sm3dl::recomp::a32::EncodeMetadata(
+             sm3dl::recomp::a32::Opcode::Svc,
+             sm3dl::recomp::a32::Condition::Al)},
     }};
-    static const std::array<oot3d::recomp::a32::Block, 5> blocks{{
+    static const std::array<sm3dl::recomp::a32::Block, 5> blocks{{
         {kEntry, &operations[0], 1},
         {kEntry + 4U, &operations[1], 1},
         {kEntry + 0x10U, &operations[2], 1},
         {kInvokeEntry, &operations[3], 1},
         {kInvokeEntry + 4U, &operations[4], 1},
     }};
-    static const oot3d::recomp::a32::BlockShard shard{
+    static const sm3dl::recomp::a32::BlockShard shard{
         kEntry, kInvokeEntry + 4U, blocks.data(),
         static_cast<uint32_t>(blocks.size())};
     return {&shard, 1, nullptr, 0};
@@ -203,8 +203,8 @@ struct SynchronousReturnProbe {
 };
 
 struct OwnerCallProbe {
-    Oot3dNativeGame::NativeA32Process* Process = nullptr;
-    Oot3dNativeGame::NativeA32OwnerCallAdapter* Adapter = nullptr;
+    Sm3dlNativeGame::NativeA32Process* Process = nullptr;
+    Sm3dlNativeGame::NativeA32OwnerCallAdapter* Adapter = nullptr;
     uint32_t OuterCalls = 0U;
     uint32_t NestedCalls = 0U;
     bool NestedScopeRejected = false;
@@ -213,9 +213,9 @@ struct OwnerCallProbe {
 };
 
 bool ExecuteSynchronousReturn(
-    uint32_t pc, oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus&,
-    oot3d::recomp::a32::ExecutionResult* result, void* user) {
+    uint32_t pc, sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus&,
+    sm3dl::recomp::a32::ExecutionResult* result, void* user) {
     auto& probe = *static_cast<SynchronousReturnProbe*>(user);
     if (pc != kInvokeEntry + 4U || result == nullptr) {
         return false;
@@ -223,15 +223,15 @@ bool ExecuteSynchronousReturn(
     ++probe.Calls;
     probe.ObservedArgument = state.r[0];
     state.r[15] = state.r[14];
-    *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[15],
-               oot3d::recomp::a32::FallbackReason::None, 0U};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, state.r[15],
+               sm3dl::recomp::a32::FallbackReason::None, 0U};
     return true;
 }
 
 bool ExecuteOwnerCallProbe(
-    uint32_t pc, oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory,
-    oot3d::recomp::a32::ExecutionResult* result, void* user) {
+    uint32_t pc, sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory,
+    sm3dl::recomp::a32::ExecutionResult* result, void* user) {
     auto& probe = *static_cast<OwnerCallProbe*>(user);
     if (result == nullptr || probe.Process == nullptr ||
         probe.Adapter == nullptr) {
@@ -254,8 +254,8 @@ bool ExecuteOwnerCallProbe(
         state.r[0] = 0xC001C0DEU;
         state.vfp[0] = 0x40400000U;
         state.r[15] = state.r[14];
-        *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[15],
-                   oot3d::recomp::a32::FallbackReason::None, pc};
+        *result = {sm3dl::recomp::a32::ExitKind::Branch, state.r[15],
+                   sm3dl::recomp::a32::FallbackReason::None, pc};
         return true;
     }
     if (pc != kEntry) {
@@ -275,7 +275,7 @@ bool ExecuteOwnerCallProbe(
         0x55555555U,
         0x66666666U,
     };
-    Oot3dNativeGame::NativeA32OwnerGuestCall call;
+    Sm3dlNativeGame::NativeA32OwnerGuestCall call;
     call.EntryAddress = kInvokeEntry;
     call.ReturnAddress = kInvokeReturn;
     call.CallerFrameSize = 0x40U;
@@ -290,7 +290,7 @@ bool ExecuteOwnerCallProbe(
     call.VfpArguments[1] = 0x40000000U;
     call.VfpArgumentCount = 2U;
     call.StackArguments = stackArguments;
-    Oot3dNativeGame::NativeA32OwnerGuestCallResult callResult;
+    Sm3dlNativeGame::NativeA32OwnerGuestCallResult callResult;
     if (!probe.Adapter->Invoke(call, &callResult, &probe.Error)) {
         return false;
     }
@@ -298,15 +298,15 @@ bool ExecuteOwnerCallProbe(
     state.vfp[0] = callResult.State.vfp[0];
     scope.Reset();
     state.r[15] = kEntry + 0x10U;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[15],
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, state.r[15],
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     return true;
 }
 
 void TestSynchronousOriginalFunctionInvocation() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x30> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -337,7 +337,7 @@ void TestSynchronousFiniteWaitCompletion() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
     services.WaitOnSvc4 = true;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x30> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -381,7 +381,7 @@ void TestSynchronousFiniteWaitCompletion() {
 void TestSynchronousReturnAtRegisteredBlock() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x30> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -410,7 +410,7 @@ void TestSynchronousReturnAtRegisteredBlock() {
 void TestSourceOwnerCallAdapterReentrantDispatch() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x30> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -421,13 +421,13 @@ void TestSourceOwnerCallAdapterReentrantDispatch() {
                &error),
            "create source-owner thread");
 
-    Oot3dNativeGame::NativeA32OwnerCallAdapter adapter(process);
+    Sm3dlNativeGame::NativeA32OwnerCallAdapter adapter(process);
     OwnerCallProbe probe{&process, &adapter};
     process.SetNativeFunctionCallback(
         &ExecuteOwnerCallProbe, &probe, {kEntry, kInvokeEntry});
 
     const auto run = process.Run();
-    Expect(run.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Terminated,
+    Expect(run.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated,
            "source-owner outer dispatch did not terminate");
     Expect(probe.Error.empty() && probe.OuterCalls == 1U &&
                probe.NestedCalls == 1U && probe.NestedScopeRejected &&
@@ -448,7 +448,7 @@ void TestSourceOwnerCallAdapterReentrantDispatch() {
 void TestSourceOwnerCallAdapterPerCallBudget() {
     const auto registry = MakeTestRegistry();
     OwnerTransitionBudgetHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x30> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -459,15 +459,15 @@ void TestSourceOwnerCallAdapterPerCallBudget() {
                &error),
            "create owner-budget thread");
 
-    Oot3dNativeGame::NativeA32OwnerCallAdapter adapter(process);
+    Sm3dlNativeGame::NativeA32OwnerCallAdapter adapter(process);
     auto scope = adapter.BeginExecution(
         kEntry, process.PrimaryThreadState(), &error);
     Expect(static_cast<bool>(scope), "begin owner-budget execution");
 
-    Oot3dNativeGame::NativeA32OwnerGuestCall call;
+    Sm3dlNativeGame::NativeA32OwnerGuestCall call;
     call.EntryAddress = kInvokeEntry;
     call.ReturnAddress = kInvokeReturn;
-    Oot3dNativeGame::NativeA32OwnerGuestCallResult result;
+    Sm3dlNativeGame::NativeA32OwnerGuestCallResult result;
     Expect(!adapter.Invoke(call, &result, &error) &&
                error == "native A32 function exceeded host-transition limit",
            "default owner-call budget did not stop a long dispatch");
@@ -487,24 +487,24 @@ void TestSourceOwnerCallAdapterPerCallBudget() {
 }
 
 bool ExecuteNativeEntryProbe(
-    uint32_t pc, oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus&,
-    oot3d::recomp::a32::ExecutionResult* result, void* user) {
+    uint32_t pc, sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus&,
+    sm3dl::recomp::a32::ExecutionResult* result, void* user) {
     auto& probe = *static_cast<NativeEntryProbe*>(user);
     if (pc != kEntry || result == nullptr) {
         return false;
     }
     ++probe.Calls;
     state.r[0] = 0xC001C0DEU;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, kEntry + 0x10U,
-               oot3d::recomp::a32::FallbackReason::None, 0U};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, kEntry + 0x10U,
+               sm3dl::recomp::a32::FallbackReason::None, 0U};
     return true;
 }
 
 void TestNativeFunctionAtDispatchEntry() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x20> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -519,7 +519,7 @@ void TestNativeFunctionAtDispatchEntry() {
         &ExecuteNativeEntryProbe, &probe, {kEntry});
 
     const auto run = process.Run();
-    Expect(run.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Terminated &&
+    Expect(run.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated &&
                probe.Calls == 1U && services.SvcCount == 1U &&
                services.FirstSvc == 3U &&
                process.PrimaryThreadState().r[0] == 0xC001C0DEU,
@@ -532,7 +532,7 @@ void TestNativeFunctionAtDispatchEntry() {
 void TestThreadExitWhileOthersWait() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x20> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -555,9 +555,9 @@ void TestThreadExitWhileOthersWait() {
     const auto result = process.Run();
     Expect(services.FirstSvc == 1U &&
                process.ThreadStatus(*worker) ==
-                   Oot3dNativeGame::NativeA32ThreadStatus::Terminated &&
+                   Sm3dlNativeGame::NativeA32ThreadStatus::Terminated &&
                result.Kind ==
-                   Oot3dNativeGame::NativeA32ProcessRunKind::Waiting,
+                   Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting,
            "a thread ending while the primary thread waits must leave the "
            "process waiting");
 }
@@ -565,7 +565,7 @@ void TestThreadExitWhileOthersWait() {
 void TestPrioritySchedulerAndTls(bool testScheduler = true) {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x20> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -595,9 +595,9 @@ void TestPrioritySchedulerAndTls(bool testScheduler = true) {
       const auto result = process.Run();
       Expect(services.FirstSvc == 3U &&
                process.ThreadStatus(*worker) ==
-                   Oot3dNativeGame::NativeA32ThreadStatus::Terminated &&
+                   Sm3dlNativeGame::NativeA32ThreadStatus::Terminated &&
                result.Kind ==
-                   Oot3dNativeGame::NativeA32ProcessRunKind::Waiting,
+                   Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting,
            "higher-priority worker must run before the primary thread");
     }
     // Movie services exceed the first page's eight TLS entries.
@@ -613,7 +613,7 @@ void TestPrioritySchedulerAndTls(bool testScheduler = true) {
            "extended TLS pages must survive savestate restore");
     auto background = grown;
     background["primary_thread_status"] =
-        static_cast<uint32_t>(Oot3dNativeGame::NativeA32ThreadStatus::Waiting);
+        static_cast<uint32_t>(Sm3dlNativeGame::NativeA32ThreadStatus::Waiting);
     for (auto& thread : background["secondary_threads"]) thread["priority"] = 52U;
     Expect(process.RestoreState(background, &error) && process.OnlyBackgroundThreadsReady(),
            "background polling must not starve host event delivery");
@@ -622,7 +622,7 @@ void TestPrioritySchedulerAndTls(bool testScheduler = true) {
            "background work uses a bounded quantum without enlarging a smaller caller budget");
     background["secondary_threads"][0]["priority"] = 24U;
     background["secondary_threads"][0]["status"] =
-        static_cast<uint32_t>(Oot3dNativeGame::NativeA32ThreadStatus::Ready);
+        static_cast<uint32_t>(Sm3dlNativeGame::NativeA32ThreadStatus::Ready);
     Expect(process.RestoreState(background, &error) && !process.OnlyBackgroundThreadsReady(),
            "foreground-priority service work must complete before host yield");
     Expect(process.DispatchBlockBudget(1'000'000U) == 1'000'000U,
@@ -632,7 +632,7 @@ void TestPrioritySchedulerAndTls(bool testScheduler = true) {
 void TestProcessStateRoundTrip() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 0x20> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -646,7 +646,7 @@ void TestProcessStateRoundTrip() {
            "create state round-trip process");
     const auto waiting = process.Run();
     Expect(waiting.Kind ==
-               Oot3dNativeGame::NativeA32ProcessRunKind::Waiting,
+               Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting,
            "state round-trip process did not reach wait boundary");
 
     const auto encoded = process.CaptureState();
@@ -656,25 +656,25 @@ void TestProcessStateRoundTrip() {
     Expect(process.Memory().Write32(kData, 0U) &&
                process.ResumePrimaryThread(std::nullopt, &error) &&
                process.Run().Kind ==
-                   Oot3dNativeGame::NativeA32ProcessRunKind::Terminated,
+                   Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated,
            "mutate state round-trip process");
     Expect(process.RestoreState(decoded, &error), error.c_str());
     uint32_t restoredData = 0U;
     Expect(process.PrimaryThreadStatus() ==
-               Oot3dNativeGame::NativeA32ThreadStatus::Waiting &&
+               Sm3dlNativeGame::NativeA32ThreadStatus::Waiting &&
                process.PrimaryThreadState().r[0] == 0x12345678U &&
                process.Memory().Read32(kData, &restoredData) &&
                restoredData == 0xA5A55A5AU,
            "process state did not restore registers, scheduler and memory");
     Expect(process.ResumePrimaryThread(std::nullopt, &error) &&
                process.Run().Kind ==
-                   Oot3dNativeGame::NativeA32ProcessRunKind::Terminated &&
+                   Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated &&
                services.StatePersisted,
            "restored process did not resume deterministically");
 }
 
 void TestMemoryContract() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     const std::array<uint8_t, 4> initial{1, 2, 3, 4};
     std::string error;
     Expect(memory.MapRegion(
@@ -726,7 +726,7 @@ void TestMemoryContract() {
     Expect(!memory.WriteFast<uint32_t>(0x1000U, 7U),
            "fast memory must preserve read-only protection");
 
-    Oot3dNativeGame::NativeA32Memory copiedMemory = memory;
+    Sm3dlNativeGame::NativeA32Memory copiedMemory = memory;
     Expect(copiedMemory.WriteFast<uint32_t>(0x4123U, 0x11223344U) &&
                copiedMemory.ReadFast<uint32_t>(0x4123U, &value) &&
                value == 0x11223344U,
@@ -748,12 +748,12 @@ void TestMemoryContract() {
            "load-exclusive contract");
     Expect(memory.Write32(0x2004U, 12U), "intervening guest write");
     Expect(memory.StoreExclusive(0x2000U, 4, 13U, token, nullptr) ==
-               oot3d::recomp::a32::ExclusiveStoreResult::ReservationLost,
+               sm3dl::recomp::a32::ExclusiveStoreResult::ReservationLost,
            "intervening write must invalidate exclusive token");
 }
 
 void TestMemoryFastBlockEquivalence() {
-    using Oot3dNativeGame::NativeA32Memory;
+    using Sm3dlNativeGame::NativeA32Memory;
     std::string error;
     const auto prepare = [&](NativeA32Memory& memory) {
         Expect(memory.MapRegion({"data", 0x1101U, 0x4000U, true, false, {}}, &error) &&
@@ -847,7 +847,7 @@ void TestMemoryFastBlockEquivalence() {
 // pointers (mFlatRead). After every operation that changes a page's read
 // pointer the two must agree, and typed reads must give the bytes.
 void TestMemoryFlatReadTable() {
-    using Oot3dNativeGame::NativeA32Memory;
+    using Sm3dlNativeGame::NativeA32Memory;
     constexpr uint32_t kImage = 0x00100000U;
     constexpr uint32_t kData = 0x08000800U; // starts in the middle of a page
     std::vector<uint8_t> image(0x3000U);
@@ -951,7 +951,7 @@ void TestMemoryFlatReadTable() {
 }
 
 void TestMemoryRangeGenerations() {
-    using Oot3dNativeGame::NativeA32Memory;
+    using Sm3dlNativeGame::NativeA32Memory;
     NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion({"data", 0x1101U, 0x3000U, true, false, {}}, &error),
@@ -1064,7 +1064,7 @@ void TestMemoryRangeGenerations() {
     const auto crossing = batched.RangeWriteGeneration(0x2FFFU, 2U);
     const auto beforeBatch = batched.WriteGeneration();
     {
-        Oot3dNativeGame::NativeA32UnobservedMemory region(batched);
+        Sm3dlNativeGame::NativeA32UnobservedMemory region(batched);
         Expect(region.WriteFast<uint16_t>(0x2FFFU, 0x1234U) &&
                    region.WriteFast<uint32_t>(0x2000U, 17U),
                "batched stores across a page boundary");
@@ -1080,18 +1080,18 @@ void TestMemoryRangeGenerations() {
            "batched fault exits preserve bytes, write counts and range-local invalidation");
 }
 
-#if defined(OOT3D_NATIVE_A32_AOT_TESTS)
+#if defined(SM3DL_NATIVE_A32_AOT_TESTS)
 void TestWholeAotShiftAndFlagSemantics() {
-    using Oot3dNativeGame::Oot3dAotShiftImmediate;
-    using Oot3dNativeGame::Oot3dAotShiftRegister;
-    const auto lslZero = Oot3dAotShiftImmediate(0x80000001U, 0U, 0U, true);
-    const auto lsr32 = Oot3dAotShiftImmediate(0x80000001U, 1U, 0U, false);
-    const auto asr32 = Oot3dAotShiftImmediate(0x80000001U, 2U, 0U, false);
-    const auto rrx = Oot3dAotShiftImmediate(0x00000003U, 3U, 0U, true);
+    using Sm3dlNativeGame::Sm3dlAotShiftImmediate;
+    using Sm3dlNativeGame::Sm3dlAotShiftRegister;
+    const auto lslZero = Sm3dlAotShiftImmediate(0x80000001U, 0U, 0U, true);
+    const auto lsr32 = Sm3dlAotShiftImmediate(0x80000001U, 1U, 0U, false);
+    const auto asr32 = Sm3dlAotShiftImmediate(0x80000001U, 2U, 0U, false);
+    const auto rrx = Sm3dlAotShiftImmediate(0x00000003U, 3U, 0U, true);
     const auto lslRegister32 =
-        Oot3dAotShiftRegister(0x80000001U, 0U, 32U, false);
+        Sm3dlAotShiftRegister(0x80000001U, 0U, 32U, false);
     const auto rorRegister32 =
-        Oot3dAotShiftRegister(0x80000001U, 3U, 32U, false);
+        Sm3dlAotShiftRegister(0x80000001U, 3U, 32U, false);
     Expect(lslZero.Value == 0x80000001U && lslZero.Carry &&
                lsr32.Value == 0U && lsr32.Carry &&
                asr32.Value == 0xFFFFFFFFU && asr32.Carry &&
@@ -1100,35 +1100,35 @@ void TestWholeAotShiftAndFlagSemantics() {
                rorRegister32.Value == 0x80000001U && rorRegister32.Carry,
            "whole-AOT ARM shifter edge semantics differ");
 
-    oot3d::recomp::a32::GuestState guestState{};
-    Oot3dNativeGame::Oot3dWholeAotFrame frame(guestState);
-    frame.Guest.cpsr = oot3d::recomp::a32::kFlagV;
-    Oot3dNativeGame::Oot3dAotSetLogicalFlags(frame, 0U, true);
-    Expect((frame.Guest.cpsr & oot3d::recomp::a32::kFlagZ) != 0U &&
-               (frame.Guest.cpsr & oot3d::recomp::a32::kFlagC) != 0U &&
-               (frame.Guest.cpsr & oot3d::recomp::a32::kFlagV) != 0U,
+    sm3dl::recomp::a32::GuestState guestState{};
+    Sm3dlNativeGame::Sm3dlWholeAotFrame frame(guestState);
+    frame.Guest.cpsr = sm3dl::recomp::a32::kFlagV;
+    Sm3dlNativeGame::Sm3dlAotSetLogicalFlags(frame, 0U, true);
+    Expect((frame.Guest.cpsr & sm3dl::recomp::a32::kFlagZ) != 0U &&
+               (frame.Guest.cpsr & sm3dl::recomp::a32::kFlagC) != 0U &&
+               (frame.Guest.cpsr & sm3dl::recomp::a32::kFlagV) != 0U,
            "whole-AOT logical flags did not preserve V");
     Expect(guestState.cpsr == frame.Guest.cpsr,
            "whole-AOT frame must update canonical guest state directly");
-    const uint32_t sum = Oot3dNativeGame::Oot3dAotAddWithCarry(
+    const uint32_t sum = Sm3dlNativeGame::Sm3dlAotAddWithCarry(
         frame, 0x7FFFFFFFU, 0U, true, true);
     Expect(sum == 0x80000000U &&
-               (frame.Guest.cpsr & oot3d::recomp::a32::kFlagN) != 0U &&
-               (frame.Guest.cpsr & oot3d::recomp::a32::kFlagV) != 0U &&
-               (frame.Guest.cpsr & oot3d::recomp::a32::kFlagC) == 0U,
+               (frame.Guest.cpsr & sm3dl::recomp::a32::kFlagN) != 0U &&
+               (frame.Guest.cpsr & sm3dl::recomp::a32::kFlagV) != 0U &&
+               (frame.Guest.cpsr & sm3dl::recomp::a32::kFlagC) == 0U,
            "whole-AOT add-with-carry flags differ");
 }
 
-#if defined(OOT3D_NATIVE_WHOLE_AOT_TESTS)
+#if defined(SM3DL_NATIVE_WHOLE_AOT_TESTS)
 void TestWholeAotNativeCurveDifferential() {
-    using oot3d::recomp::a32::ExitKind;
+    using sm3dl::recomp::a32::ExitKind;
     constexpr uint32_t kEntry = 0x003087A4U;
     constexpr uint32_t kReturn = 0x60000000U;
     constexpr uint32_t kCurveReference = 0x00010000U;
     constexpr uint32_t kCurve = 0x00011000U;
     constexpr uint32_t kStackTop = 0x00021000U;
 
-    Oot3dNativeGame::NativeA32Memory armMemory;
+    Sm3dlNativeGame::NativeA32Memory armMemory;
     std::string error;
     Expect(armMemory.MapRegion(
                {"curve", 0x00010000U, 0x2000U, true, false, {}}, &error) &&
@@ -1146,7 +1146,7 @@ void TestWholeAotNativeCurveDifferential() {
            "seed whole-AOT native linear curve");
     auto aotMemory = armMemory;
 
-    oot3d::recomp::a32::GuestState armState{};
+    sm3dl::recomp::a32::GuestState armState{};
     armState.r[0] = kCurveReference;
     armState.r[4] = 0x44444444U;
     armState.r[5] = 0x55555555U;
@@ -1156,16 +1156,16 @@ void TestWholeAotNativeCurveDifferential() {
     armState.vfp[0] = 0x40A00000U;
     auto aotState = armState;
 
-    const auto armResult = oot3d::recomp::a32::Dispatch(
-        oot3d::recomp::GetA32GeneratedRegistry(), kEntry, armState,
+    const auto armResult = sm3dl::recomp::a32::Dispatch(
+        sm3dl::recomp::GetA32GeneratedRegistry(), kEntry, armState,
         armMemory, nullptr, nullptr, 1000U);
     Expect(armResult.kind == ExitKind::MissingBlock &&
                armResult.pc == kReturn,
            "ARM native curve must return to the differential sentinel");
 
-    oot3d::recomp::a32::ExecutionResult aotResult{};
-    Oot3dNativeGame::ResetOot3dCompiledFunctionStats();
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult aotResult{};
+    Sm3dlNativeGame::ResetSm3dlCompiledFunctionStats();
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                kEntry, aotState, aotMemory, &aotResult, nullptr) &&
                aotResult.kind == ExitKind::Branch &&
                aotResult.pc == kReturn,
@@ -1187,7 +1187,7 @@ void TestWholeAotNativeCurveDifferential() {
                aotMemory.ReadBytes(kStackTop - 12U, aotStack) &&
                armStack == aotStack,
            "whole-function AOT stack effects must match original ARM");
-    const auto stats = Oot3dNativeGame::GetOot3dCompiledFunctionStats();
+    const auto stats = Sm3dlNativeGame::GetSm3dlCompiledFunctionStats();
     Expect(stats.WholeAotCalls == 1U &&
                stats.WholeAotMemoryFaults == 0U &&
                stats.WholeAotUnsupportedExits == 0U,
@@ -1195,7 +1195,7 @@ void TestWholeAotNativeCurveDifferential() {
 }
 
 void TestWholeAotAllocatorLeafDifferential() {
-    using oot3d::recomp::a32::ExitKind;
+    using sm3dl::recomp::a32::ExitKind;
     constexpr uint32_t kEntry = 0x00477D30U;
     constexpr uint32_t kReturn = 0x60000000U;
     constexpr uint32_t kOwner = 0x00010000U;
@@ -1204,7 +1204,7 @@ void TestWholeAotAllocatorLeafDifferential() {
     constexpr uint32_t kStackTop = 0x00021000U;
     constexpr std::array<uint8_t, 4> kLiteral{0x73U, 0x73U, 0U, 0U};
 
-    Oot3dNativeGame::NativeA32Memory armMemory;
+    Sm3dlNativeGame::NativeA32Memory armMemory;
     std::string error;
     Expect(armMemory.MapRegion(
                {"allocator", 0x00010000U, 0x4000U, true, false, {}},
@@ -1225,7 +1225,7 @@ void TestWholeAotAllocatorLeafDifferential() {
            "seed whole-AOT allocator free list");
     auto aotMemory = armMemory;
 
-    oot3d::recomp::a32::GuestState armState{};
+    sm3dl::recomp::a32::GuestState armState{};
     armState.r[0] = kOwner;
     armState.r[1] = 0x20U;
     armState.r[4] = 0x44444444U;
@@ -1234,16 +1234,16 @@ void TestWholeAotAllocatorLeafDifferential() {
     armState.r[14] = kReturn;
     auto aotState = armState;
 
-    const auto armResult = oot3d::recomp::a32::Dispatch(
-        oot3d::recomp::GetA32GeneratedRegistry(), kEntry, armState,
+    const auto armResult = sm3dl::recomp::a32::Dispatch(
+        sm3dl::recomp::GetA32GeneratedRegistry(), kEntry, armState,
         armMemory, nullptr, nullptr, 1000U);
     Expect(armResult.kind == ExitKind::MissingBlock &&
                armResult.pc == kReturn,
            "ARM allocator leaf must return to the differential sentinel");
 
-    oot3d::recomp::a32::ExecutionResult aotResult{};
-    Oot3dNativeGame::ResetOot3dCompiledFunctionStats();
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult aotResult{};
+    Sm3dlNativeGame::ResetSm3dlCompiledFunctionStats();
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                kEntry, aotState, aotMemory, &aotResult, nullptr) &&
                aotResult.kind == ExitKind::Branch &&
                aotResult.pc == kReturn,
@@ -1265,7 +1265,7 @@ void TestWholeAotAllocatorLeafDifferential() {
                aotMemory.ReadBytes(kStackTop - aotStack.size(), aotStack) &&
                armStack == aotStack,
            "whole-function AOT allocator memory effects must match ARM");
-    const auto stats = Oot3dNativeGame::GetOot3dCompiledFunctionStats();
+    const auto stats = Sm3dlNativeGame::GetSm3dlCompiledFunctionStats();
     Expect(stats.WholeAotCalls == 1U &&
                stats.WholeAotMemoryFaults == 0U &&
                stats.WholeAotUnsupportedExits == 0U,
@@ -1277,7 +1277,7 @@ void TestWholeAotAllocatorLeafDifferential() {
 void TestPersistentProcess() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 8> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -1298,24 +1298,24 @@ void TestPersistentProcess() {
            "register, stack and TLS initialization");
 
     const auto first = process.Run();
-    Expect(first.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Waiting &&
+    Expect(first.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting &&
                process.PrimaryThreadStatus() ==
-                   Oot3dNativeGame::NativeA32ThreadStatus::Waiting &&
+                   Sm3dlNativeGame::NativeA32ThreadStatus::Waiting &&
                process.PrimaryThreadState().r[15] == kEntry + 4U,
            "first SVC must suspend at its continuation PC");
     Expect(process.ResumePrimaryThread(std::nullopt, &error),
            "resume persistent primary thread");
     const auto second = process.Run();
     Expect(second.Kind ==
-               Oot3dNativeGame::NativeA32ProcessRunKind::Terminated &&
+               Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated &&
                services.SvcCount == 2 && services.StatePersisted,
            "register and memory state must persist across wait/resume");
 }
 
 void TestFallbackBoundary() {
-    const oot3d::recomp::a32::Registry emptyRegistry{};
+    const sm3dl::recomp::a32::Registry emptyRegistry{};
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(emptyRegistry, services);
+    Sm3dlNativeGame::NativeA32Process process(emptyRegistry, services);
     const std::array<uint8_t, 4> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -1326,7 +1326,7 @@ void TestFallbackBoundary() {
                &error),
            "create fallback thread");
     const auto result = process.Run();
-    Expect(result.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Faulted &&
+    Expect(result.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Faulted &&
                services.FallbackCount == 1 &&
                result.Error == "expected test fallback fault",
            "missing block must cross the typed host boundary and fail closed");
@@ -1336,8 +1336,8 @@ struct BlockEntryProbe {
     uint32_t Calls = 0;
 };
 
-void CountBlockEntry(uint32_t pc, oot3d::recomp::a32::GuestState& state,
-                     oot3d::recomp::a32::MemoryBus& memory, void* user) {
+void CountBlockEntry(uint32_t pc, sm3dl::recomp::a32::GuestState& state,
+                     sm3dl::recomp::a32::MemoryBus& memory, void* user) {
     static_cast<void>(state);
     static_cast<void>(memory);
     auto& probe = *static_cast<BlockEntryProbe*>(user);
@@ -1349,7 +1349,7 @@ void CountBlockEntry(uint32_t pc, oot3d::recomp::a32::GuestState& state,
 void TestBlockEntryCallback() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 8> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -1365,7 +1365,7 @@ void TestBlockEntryCallback() {
     BlockEntryProbe probe;
     process.SetBlockEntryCallback(&CountBlockEntry, &probe, {kEntry});
     const auto result = process.Run();
-    Expect(result.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Waiting &&
+    Expect(result.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting &&
                probe.Calls == 1U,
            "block-entry callback must observe the dispatched guest block");
 }
@@ -1373,7 +1373,7 @@ void TestBlockEntryCallback() {
 void TestBlockEntryCallbackFilter() {
     const auto registry = MakeTestRegistry();
     TestHostServices services;
-    Oot3dNativeGame::NativeA32Process process(registry, services);
+    Sm3dlNativeGame::NativeA32Process process(registry, services);
     const std::array<uint8_t, 8> code{};
     std::string error;
     Expect(process.MapRegion(
@@ -1389,13 +1389,13 @@ void TestBlockEntryCallbackFilter() {
     BlockEntryProbe probe;
     process.SetBlockEntryCallback(&CountBlockEntry, &probe, {kEntry + 4U});
     const auto result = process.Run();
-    Expect(result.Kind == Oot3dNativeGame::NativeA32ProcessRunKind::Waiting &&
+    Expect(result.Kind == Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting &&
                probe.Calls == 0U,
            "block-entry callback must ignore blocks outside its filter");
 }
 
 void TestCompiledRuntimeMemcpy() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"copy", 0x1000U, 0x200U, true, false, {}}, &error),
@@ -1404,13 +1404,13 @@ void TestCompiledRuntimeMemcpy() {
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     Expect(memory.WriteBytes(0x1000U, source),
            "compiled memcpy source write failed");
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = 0x1080U;
     state.r[1] = 0x1000U;
     state.r[2] = static_cast<uint32_t>(source.size());
     state.r[14] = 0x2000U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x00371738U, state, memory, &result, nullptr),
            "compiled memcpy was not handled");
     std::array<uint8_t, 16> copied{};
@@ -1418,7 +1418,7 @@ void TestCompiledRuntimeMemcpy() {
            "compiled memcpy destination read failed");
     Expect(copied == source, "compiled memcpy payload differs");
     Expect(state.r[0] == 0x1090U && state.r[1] == 0x1010U &&
-               result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x2000U,
            "compiled memcpy ABI result differs");
 
@@ -1428,26 +1428,26 @@ void TestCompiledRuntimeMemcpy() {
     state.r[0] = 0x1000U;
     state.r[1] = 0x1000U;
     state.r[2] = 16U;
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x00371738U, state, memory, &result, nullptr),
            "same-address memcpy was not handled");
     std::array<uint8_t, 16> aliasAfter{};
     Expect(memory.ReadBytes(0x1000U, aliasAfter) && aliasAfter == aliasBefore &&
                state.r[0] == 0x1010U && state.r[1] == 0x1010U &&
-               result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x2000U,
            "same-address memcpy ABI result differs");
 
     state.r[0] = 0x1004U;
     state.r[1] = 0x1000U;
     state.r[2] = 16U;
-    Expect(!Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    Expect(!Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x00371738U, state, memory, &result, nullptr),
            "overlapping memcpy must retain the ARM fallback");
 }
 
 void TestCompiledPicaRegisterRangeWriter() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     const std::array<uint8_t, 4> headerLiteral{0x00, 0x00, 0x0F, 0x00};
     Expect(memory.MapRegion(
@@ -1467,15 +1467,15 @@ void TestCompiledPicaRegisterRangeWriter() {
                memory.Write32(0x1204U, 0x1100U),
            "seed stacked PICA writer arguments");
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = 0x1000U;
     state.r[1] = 0x82U;
     state.r[2] = 3U;
     state.r[3] = 1U;
     state.r[13] = 0x1200U;
     state.r[14] = 0x2000U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x00307BD8U, state, memory, &result, nullptr),
            "compiled PICA register writer was not handled");
     std::array<uint32_t, 4> words{};
@@ -1493,13 +1493,13 @@ void TestCompiledPicaRegisterRangeWriter() {
            "compiled PICA command payload differs");
     uint32_t cursor = 0U;
     Expect(memory.Read32(0x1008U, &cursor) && cursor == 0x1410U &&
-               result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x2000U,
            "compiled PICA writer cursor or ABI result differs");
 }
 
 void TestCompiledPicaVertexFloatUniformWriter() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     const std::array<uint8_t, 4> configLiteral{0x21, 0x43, 0x65, 0x87};
     const std::array<uint8_t, 4> dataLiteral{0xBA, 0x0C, 0x00, 0x00};
@@ -1523,14 +1523,14 @@ void TestCompiledPicaVertexFloatUniformWriter() {
                "seed float-uniform input");
     }
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = 0x1000U;
     state.r[1] = 0x2C0U;
     state.r[2] = 2U;
     state.r[3] = 0x1100U;
     state.r[14] = 0x2000U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x00307C94U, state, memory, &result, nullptr),
            "compiled float-uniform writer was not handled");
 
@@ -1549,7 +1549,7 @@ void TestCompiledPicaVertexFloatUniformWriter() {
     uint32_t cursor = 0U;
     Expect(words == expected && memory.Read32(0x1008U, &cursor) &&
                cursor == 0x1430U &&
-               result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x2000U,
            "compiled float-uniform command or ABI result differs");
 }
@@ -1586,7 +1586,7 @@ void TestCompiledPicaMaterialFramebufferAccess() {
         constexpr uint32_t ownerAddress = 0x1100U;
         const uint32_t commandAddress =
             0x1200U + static_cast<uint32_t>(caseIndex * 0x40U);
-        Oot3dNativeGame::NativeA32Memory memory;
+        Sm3dlNativeGame::NativeA32Memory memory;
         std::string error;
         Expect(memory.MapRegion(
                    {"data", 0x1000U, 0x1000U, true, false, {}}, &error),
@@ -1605,11 +1605,11 @@ void TestCompiledPicaMaterialFramebufferAccess() {
                    memory.Write32(ownerAddress + 8U, commandAddress),
                "seed framebuffer-access material state");
 
-        oot3d::recomp::a32::GuestState state{};
+        sm3dl::recomp::a32::GuestState state{};
         state.r[0] = materialAddress;
         state.r[14] = 0x3000U;
-        oot3d::recomp::a32::ExecutionResult result{};
-        Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+        sm3dl::recomp::a32::ExecutionResult result{};
+        Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                    0x00313D6CU, state, memory, &result, nullptr),
                "compiled framebuffer-access emitter was not handled");
         std::array<uint32_t, 6> actual{};
@@ -1626,14 +1626,14 @@ void TestCompiledPicaMaterialFramebufferAccess() {
                    state.r[0] == ownerAddress &&
                    state.r[1] == commandAddress + 24U &&
                    state.r[2] == 0x6030U &&
-                   result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+                   result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                    result.pc == 0x3000U,
                "compiled framebuffer-access packet or ABI differs");
     }
 }
 
 void TestCompiledMtx3x4CopyIfDistinct() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"data", 0x1000U, 0x1000U, true, false, {}}, &error),
@@ -1645,12 +1645,12 @@ void TestCompiledMtx3x4CopyIfDistinct() {
                "seed matrix source");
     }
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = 0x1104U;
     state.r[1] = 0x1100U;
     state.r[14] = 0x2000U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x00372224U, state, memory, &result, nullptr),
            "compiled matrix copy was not handled");
     for (size_t index = 0U; index < expected.size(); ++index) {
@@ -1660,13 +1660,13 @@ void TestCompiledMtx3x4CopyIfDistinct() {
                    word == expected[index],
                "compiled overlapping matrix copy differs");
     }
-    Expect(result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+    Expect(result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x2000U,
            "compiled matrix-copy ABI result differs");
 }
 
 void TestCompiledMtx3x4Multiply() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"data", 0x1000U, 0x1000U, true, false, {}}, &error),
@@ -1693,14 +1693,14 @@ void TestCompiledMtx3x4Multiply() {
                        identity.size() * sizeof(uint32_t))),
            "seed matrix-multiply inputs");
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = 0x1104U;
     state.r[1] = 0x1100U;
     state.r[2] = 0x1200U;
     state.r[14] = 0x2000U;
     state.fpscr = 0x03C00010U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x0036C174U, state, memory, &result, nullptr),
            "compiled matrix multiply was not handled");
     std::array<uint32_t, left.size()> output{};
@@ -1714,13 +1714,13 @@ void TestCompiledMtx3x4Multiply() {
                std::equal(identity.begin() + 8, identity.end(),
                           state.vfp.begin() + 12) &&
                state.r[1] == 0x1114U && state.r[2] == 0x1220U &&
-               result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x2000U,
            "compiled matrix-multiply ABI result differs");
 }
 
 void TestCompiledMeshCommandPacketSubmit() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     const std::array<uint8_t, 4> currentPointerLiteral{
         0x00, 0x20, 0x00, 0x00};
@@ -1752,14 +1752,14 @@ void TestCompiledMeshCommandPacketSubmit() {
                "seed mesh packet words");
     }
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = 0x1000U;
     state.r[1] = 0x11111111U;
     state.r[2] = 0x22222222U;
     state.r[3] = 0x33333333U;
     state.r[14] = 0x3000U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x00466E2CU, state, memory, &result, nullptr),
            "compiled mesh-packet submit was not handled");
     for (uint32_t index = 0U; index < 4U; ++index) {
@@ -1773,7 +1773,7 @@ void TestCompiledMeshCommandPacketSubmit() {
                commandPointer == 0x1410U && state.r[0] == 0x1410U &&
                state.r[1] == 0x2000U && state.r[2] == 0x1400U &&
                state.r[3] == 0x33333333U &&
-               result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x3000U,
            "compiled mesh-packet cursor or ABI result differs");
 }
@@ -1783,7 +1783,7 @@ void TestCompiledAudioFourChannelDelay() {
     constexpr uint32_t channelsAddress = 0x1200U;
     constexpr uint32_t inputAddress = 0x2000U;
     constexpr uint32_t delayAddress = 0x3000U;
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"audio", stateAddress, 0x4000U, true, false, {}}, &error),
@@ -1819,12 +1819,12 @@ void TestCompiledAudioFourChannelDelay() {
         expectedDelay[sample] = static_cast<uint32_t>(expectedState);
     }
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = stateAddress;
     state.r[1] = channelsAddress;
     state.r[14] = 0x5000U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x004A022CU, state, memory, &result, nullptr),
            "compiled four-channel delay was not handled");
     for (uint32_t sample = 0U; sample < 160U; ++sample) {
@@ -1854,7 +1854,7 @@ void TestCompiledAudioStereoReverb() {
     const std::array<uint32_t, 2> delayAAddresses{0x8000U, 0x9000U};
     const std::array<uint32_t, 2> delayBAddresses{0xA000U, 0xB000U};
     const std::array<uint32_t, 2> feedbackAddresses{0xC000U, 0xD000U};
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"audio", stateAddress, 0xE000U, true, false, {}}, &error),
@@ -1933,12 +1933,12 @@ void TestCompiledAudioStereoReverb() {
         }
     }
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = stateAddress;
     state.r[1] = channelsAddress;
     state.r[14] = 0xF000U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Expect(Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Expect(Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
                0x004A0338U, state, memory, &result, nullptr),
            "compiled stereo reverb was not handled");
     for (uint32_t channel = 0U; channel < 2U; ++channel) {
@@ -1978,40 +1978,40 @@ void TestCompiledAudioStereoReverb() {
 }
 
 void TestTrueAotBgCheckClearBlock() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"data", 0x1000U, 0x1000U, true, false, {}}, &error),
            error.c_str());
     Expect(memory.Write32(0x104CU, 0x1100U),
            "seed true-AOT clear-block base");
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[0] = 0x1100U;
     state.r[1] = 2U;
     state.r[5] = 0xABU;
     state.r[8] = 0x1000U;
-    state.cpsr = oot3d::recomp::a32::kFlagV;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Oot3dNativeGame::ResetOot3dTrueAotBlockStats();
-    Expect(Oot3dNativeGame::ExecuteOot3dTrueAotBlock(
+    state.cpsr = sm3dl::recomp::a32::kFlagV;
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Sm3dlNativeGame::ResetSm3dlTrueAotBlockStats();
+    Expect(Sm3dlNativeGame::ExecuteSm3dlTrueAotBlock(
                0x003247B0U, state, memory, &result, nullptr) &&
-               result.kind == oot3d::recomp::a32::ExitKind::Fallthrough &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Fallthrough &&
                result.pc == 0x003247C4U && state.r[0] == 0x1102U,
            "true-AOT clear loop differs");
     uint8_t first = 0U;
     uint8_t second = 0U;
-    const auto stats = Oot3dNativeGame::GetOot3dTrueAotBlockStats();
+    const auto stats = Sm3dlNativeGame::GetSm3dlTrueAotBlockStats();
     Expect(memory.Read8(0x1100U, &first) && memory.Read8(0x1101U, &second) &&
                first == 0xABU && second == 0xABU && stats.Calls == 1U &&
                stats.Iterations == 2U && stats.MemoryFaults == 0U &&
-               (state.cpsr & oot3d::recomp::a32::kFlagZ) != 0U &&
-               (state.cpsr & oot3d::recomp::a32::kFlagC) != 0U &&
-               (state.cpsr & oot3d::recomp::a32::kFlagV) == 0U,
+               (state.cpsr & sm3dl::recomp::a32::kFlagZ) != 0U &&
+               (state.cpsr & sm3dl::recomp::a32::kFlagC) != 0U &&
+               (state.cpsr & sm3dl::recomp::a32::kFlagV) == 0U,
            "true-AOT clear block memory, flags, or stats differ");
 }
 
 void TestTrueAotCopyU32x16Loop() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"data", 0x1000U, 0x1000U, true, false, {}}, &error),
@@ -2023,18 +2023,18 @@ void TestTrueAotCopyU32x16Loop() {
                "seed true-AOT copy-loop source");
     }
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[4] = 0x1200U;
     state.r[5] = 0x1100U;
     state.r[7] = 0U;
     state.r[8] = 0U;
     state.r[10] = 0xFFFFFFFFU;
-    state.cpsr = oot3d::recomp::a32::kFlagV;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Oot3dNativeGame::ResetOot3dTrueAotBlockStats();
-    Expect(Oot3dNativeGame::ExecuteOot3dTrueAotBlock(
+    state.cpsr = sm3dl::recomp::a32::kFlagV;
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Sm3dlNativeGame::ResetSm3dlTrueAotBlockStats();
+    Expect(Sm3dlNativeGame::ExecuteSm3dlTrueAotBlock(
                0x00303C70U, state, memory, &result, nullptr) &&
-               result.kind == oot3d::recomp::a32::ExitKind::Fallthrough &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Fallthrough &&
                result.pc == 0x00303CB8U,
            "true-AOT copy region was not handled");
     for (uint32_t index = 0U; index < expected.size(); ++index) {
@@ -2043,20 +2043,20 @@ void TestTrueAotCopyU32x16Loop() {
                    actual == expected[index],
                "true-AOT copy-loop payload differs");
     }
-    const auto stats = Oot3dNativeGame::GetOot3dTrueAotBlockStats();
+    const auto stats = Sm3dlNativeGame::GetSm3dlTrueAotBlockStats();
     Expect(state.r[0] == 0x113CU && state.r[1] == 0x123CU &&
                state.r[2] == 0U && state.r[4] == 0x1240U &&
                state.r[7] == 16U && state.r[8] == 1U &&
                state.r[9] == 1U && stats.Calls == 1U &&
                stats.Iterations == 1U && stats.MemoryFaults == 0U &&
-               (state.cpsr & oot3d::recomp::a32::kFlagZ) != 0U &&
-               (state.cpsr & oot3d::recomp::a32::kFlagC) != 0U &&
-               (state.cpsr & oot3d::recomp::a32::kFlagV) == 0U,
+               (state.cpsr & sm3dl::recomp::a32::kFlagZ) != 0U &&
+               (state.cpsr & sm3dl::recomp::a32::kFlagC) != 0U &&
+               (state.cpsr & sm3dl::recomp::a32::kFlagV) == 0U,
            "true-AOT copy-loop registers, flags, or stats differ");
 }
 
 void TestTrueAotNativeCurveType2Scan() {
-    Oot3dNativeGame::NativeA32Memory memory;
+    Sm3dlNativeGame::NativeA32Memory memory;
     std::string error;
     Expect(memory.MapRegion(
                {"curve", 0x1100U, 0x100U, true, false, {}}, &error),
@@ -2066,19 +2066,19 @@ void TestTrueAotNativeCurveType2Scan() {
                memory.Write32(0x1130U, 20U),
            "seed true-AOT native-curve key frames");
 
-    oot3d::recomp::a32::GuestState state{};
+    sm3dl::recomp::a32::GuestState state{};
     state.r[1] = 3U;
     state.r[2] = 0x1100U;
     state.vfp[0] = 0x41700000U;
     state.fpscr = 0x03C00010U;
-    oot3d::recomp::a32::ExecutionResult result{};
-    Oot3dNativeGame::ResetOot3dTrueAotBlockStats();
-    Expect(Oot3dNativeGame::ExecuteOot3dTrueAotBlock(
+    sm3dl::recomp::a32::ExecutionResult result{};
+    Sm3dlNativeGame::ResetSm3dlTrueAotBlockStats();
+    Expect(Sm3dlNativeGame::ExecuteSm3dlTrueAotBlock(
                0x00308910U, state, memory, &result, nullptr) &&
-               result.kind == oot3d::recomp::a32::ExitKind::Branch &&
+               result.kind == sm3dl::recomp::a32::ExitKind::Branch &&
                result.pc == 0x0030894CU,
            "true-AOT native-curve scan was not handled");
-    const auto stats = Oot3dNativeGame::GetOot3dTrueAotBlockStats();
+    const auto stats = Sm3dlNativeGame::GetSm3dlTrueAotBlockStats();
     Expect(state.r[0] == 2U && state.r[2] == 0x1130U &&
                state.r[6] == 20U && state.vfp[1] == state.vfp[0] &&
                state.vfp[2] == 0x41A00000U &&
@@ -2098,26 +2098,26 @@ int main(int argc, char** argv) {
             TestMemoryFastBlockEquivalence();
             TestMemoryRangeGenerations();
             TestMemoryFlatReadTable();
-            std::cout << "oot3d_native_a32_process_tests: memory ok\n";
+            std::cout << "sm3dl_native_a32_process_tests: memory ok\n";
             return 0;
         }
         if (argc == 2 && std::string_view(argv[1]) == "--tls-only") {
             TestPrioritySchedulerAndTls(false);
-            std::cout << "oot3d_native_a32_process_tests: TLS ok\n";
+            std::cout << "sm3dl_native_a32_process_tests: TLS ok\n";
             return 0;
         }
         TestMemoryContract();
         TestMemoryFastBlockEquivalence();
         TestMemoryRangeGenerations();
         TestMemoryFlatReadTable();
-#if defined(OOT3D_NATIVE_A32_AOT_TESTS)
+#if defined(SM3DL_NATIVE_A32_AOT_TESTS)
         TestWholeAotShiftAndFlagSemantics();
-#if defined(OOT3D_NATIVE_WHOLE_AOT_TESTS)
+#if defined(SM3DL_NATIVE_WHOLE_AOT_TESTS)
         TestWholeAotNativeCurveDifferential();
         TestWholeAotAllocatorLeafDifferential();
 #endif
 #endif
-#if !defined(OOT3D_NATIVE_A32_PRODUCT_DISPATCH_TESTS)
+#if !defined(SM3DL_NATIVE_A32_PRODUCT_DISPATCH_TESTS)
         TestNativeFunctionAtDispatchEntry();
         TestSynchronousOriginalFunctionInvocation();
         TestSynchronousFiniteWaitCompletion();
@@ -2139,7 +2139,7 @@ int main(int argc, char** argv) {
         // round trips and block-entry callbacks in this one). Thread and TLS
         // initialization does not dispatch.
         TestPrioritySchedulerAndTls(false);
-        std::cout << "oot3d_native_a32_process_tests: 12 interpreter-dispatcher cases "
+        std::cout << "sm3dl_native_a32_process_tests: 12 interpreter-dispatcher cases "
                      "do not apply in whole-AOT product mode\n";
 #endif
         TestCompiledRuntimeMemcpy();
@@ -2152,19 +2152,19 @@ int main(int argc, char** argv) {
         TestCompiledAudioFourChannelDelay();
         TestCompiledAudioStereoReverb();
         TestTrueAotBgCheckClearBlock();
-#if defined(OOT3D_NATIVE_A32_AOT_TESTS)
+#if defined(SM3DL_NATIVE_A32_AOT_TESTS)
         // These blocks exist only in the generated true-AOT set, which the
         // process library compiles when the A32 AOT inputs are generated.
         TestTrueAotCopyU32x16Loop();
         TestTrueAotNativeCurveType2Scan();
 #else
-        std::cout << "oot3d_native_a32_process_tests: 2 generated true-AOT cases "
+        std::cout << "sm3dl_native_a32_process_tests: 2 generated true-AOT cases "
                      "need the generated A32 AOT inputs\n";
 #endif
-        std::cout << "oot3d_native_a32_process_tests: ok\n";
+        std::cout << "sm3dl_native_a32_process_tests: ok\n";
         return 0;
     } catch (const std::exception& ex) {
-        std::cerr << "oot3d_native_a32_process_tests: " << ex.what() << '\n';
+        std::cerr << "sm3dl_native_a32_process_tests: " << ex.what() << '\n';
         return 1;
     }
 }

@@ -12,30 +12,30 @@ $gtest = "$Dependencies/googletest-src/googletest"
 $objects = Join-Path $Build 'grass-outline-test-objects'
 [IO.Directory]::CreateDirectory($objects) | Out-Null
 $flags = @('-std=c++20', '-O1', '-fms-runtime-lib=static', '-DNOMINMAX',
-    '-DOOT3D_FOUNDATION_HAS_SHADERC=1', '-DOOT3D_PIPELINE_CACHE_HAS_SHADERC=1',
+    '-DSM3DL_FOUNDATION_HAS_SHADERC=1', '-DSM3DL_PIPELINE_CACHE_HAS_SHADERC=1',
     '-Wno-character-conversion',
     "-I$renderer/include", "-I$Vcpkg/include", "-I$VulkanSdk/Include",
     "-I$gtest/include", "-I$gtest")
 $sources = @(
-    "$renderer/tests/oot3d_graphics_foundation_tests.cpp",
-    "$renderer/tests/oot3d_toon_outline_gpu_tests.cpp",
-    "$renderer/tests/oot3d_grass_lod_gpu_tests.cpp",
-    "$renderer/tests/oot3d_graphics_settings_persistence_tests.cpp",
-    "$renderer/tests/oot3d_effect_graph_tests.cpp",
-    "$renderer/tests/oot3d_pica_shader_pipeline_cache_tests.cpp",
-    "$renderer/tests/oot3d_pica_scene_frame_tests.cpp",
-    "$renderer/tests/oot3d_azahar_texture_pack_tests.cpp",
-    "$renderer/tests/oot3d_pica_pipeline_manifest_tests.cpp",
-    "$renderer/tests/oot3d_grass_async_placement_builder_tests.cpp",
-    "$renderer/tests/oot3d_grass_world_placement_cache_tests.cpp",
-    "$renderer/tests/oot3d_grass_geometry_registry_tests.cpp",
-    "$renderer/src/fast/oot3d/pica_fragment_lighting.cpp",
+    "$renderer/tests/sm3dl_graphics_foundation_tests.cpp",
+    "$renderer/tests/sm3dl_toon_outline_gpu_tests.cpp",
+    "$renderer/tests/sm3dl_grass_lod_gpu_tests.cpp",
+    "$renderer/tests/sm3dl_graphics_settings_persistence_tests.cpp",
+    "$renderer/tests/sm3dl_effect_graph_tests.cpp",
+    "$renderer/tests/sm3dl_pica_shader_pipeline_cache_tests.cpp",
+    "$renderer/tests/sm3dl_pica_scene_frame_tests.cpp",
+    "$renderer/tests/sm3dl_azahar_texture_pack_tests.cpp",
+    "$renderer/tests/sm3dl_pica_pipeline_manifest_tests.cpp",
+    "$renderer/tests/sm3dl_grass_async_placement_builder_tests.cpp",
+    "$renderer/tests/sm3dl_grass_world_placement_cache_tests.cpp",
+    "$renderer/tests/sm3dl_grass_geometry_registry_tests.cpp",
+    "$renderer/src/fast/sm3dl/pica_fragment_lighting.cpp",
     "$renderer/src/fast/renderer3ds/pica_nri_shader_contract.cpp",
     "$renderer/src/fast/renderer3ds/pica_nri_upload.cpp",
     "$gtest/src/gtest-all.cc", "$gtest/src/gtest_main.cc")
 $headers = (Get-ChildItem "$renderer/include/fast" -Recurse -Filter '*.h' |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
-$headers = (@($headers, (Get-Item "$renderer/tests/oot3d_vulkan_compute_fixture.h").LastWriteTime) |
+$headers = (@($headers, (Get-Item "$renderer/tests/sm3dl_vulkan_compute_fixture.h").LastWriteTime) |
     Sort-Object -Descending)[0]
 $compiled = @()
 foreach ($source in $sources) {

@@ -1,7 +1,7 @@
-// Dynamic resolution controller (oot3d_native_dynamic_resolution.h):
+// Dynamic resolution controller (sm3dl_native_dynamic_resolution.h):
 // limits, hysteresis, settling after a change, bounce backoff and the
 // config parser.
-#include "oot3d_native_dynamic_resolution.h"
+#include "sm3dl_native_dynamic_resolution.h"
 #include "fast/backends/gl_pica_dynamic_scale.h"
 
 #include <cmath>
@@ -9,10 +9,10 @@
 
 namespace {
 
-using Oot3dNativeGame::DynamicResolutionConfig;
-using Oot3dNativeGame::DynamicResolutionController;
-using Oot3dNativeGame::ParseDynamicResolutionMinScale;
-using Oot3dNativeGame::ParseDynamicResolutionPinMinScale;
+using Sm3dlNativeGame::DynamicResolutionConfig;
+using Sm3dlNativeGame::DynamicResolutionController;
+using Sm3dlNativeGame::ParseDynamicResolutionMinScale;
+using Sm3dlNativeGame::ParseDynamicResolutionPinMinScale;
 
 int gFailures = 0;
 

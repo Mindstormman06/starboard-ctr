@@ -1,8 +1,8 @@
 # Converte os materiais de todos os CMB do romfs em registradores do PICA
 # (TEV, buffer, texturas, alpha test) no formato de entrada de
-# oot3d_deko3d_register_glsl_dump: "<id> <reg>=<valor> ...", um por material único.
+# sm3dl_deko3d_register_glsl_dump: "<id> <reg>=<valor> ...", um por material único.
 #
-#   python3 tools/oot3d/cmb_tev_registers.py <pasta-romfs-extraida> <saida.txt>
+#   python3 tools/sm3dl/cmb_tev_registers.py <pasta-romfs-extraida> <saida.txt>
 import os
 import struct
 import sys

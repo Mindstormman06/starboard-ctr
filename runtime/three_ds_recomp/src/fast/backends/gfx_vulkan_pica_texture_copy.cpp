@@ -1,8 +1,8 @@
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "fast/backends/gfx_vulkan.h"
-#include "fast/oot3d/pica_grass_texture_coordinates.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/nri_pica_display_copy_pass.h"
+#include "fast/sm3dl/pica_grass_texture_coordinates.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/nri_pica_display_copy_pass.h"
 #include "fast/renderer3ds/pica_framebuffer_encode.h"
 #include "fast/renderer3ds/pica_framebuffer_encode_gpu.h"
 #include "fast/renderer3ds/pica_texture_copy_plan.h"
@@ -289,7 +289,7 @@ bool GfxRenderingAPIVulkan::RecordGpuTextureCopyBaseFill(
         derivation.DeclaredWidth == 0U || derivation.DeclaredHeight == 0U) {
         return false;
     }
-    Oot3d::NriPicaDisplayCopyRegionDesc desc;
+    Sm3dl::NriPicaDisplayCopyRegionDesc desc;
     desc.FrameIndex = mCurrentFrame;
     desc.FrameId = mFrameCounter;
     desc.SourceImage = baseImage;
@@ -340,7 +340,7 @@ bool GfxRenderingAPIVulkan::RecordGpuTextureCopyDerivation(
         surface.LastReferencedFrame = mFrameCounter;
         record.CopyProducerIdentities.push_back(group.SurfaceIdentity);
         for (const auto& region : group.Regions) {
-            Oot3d::NriPicaDisplayCopyRegionDesc desc;
+            Sm3dl::NriPicaDisplayCopyRegionDesc desc;
             desc.FrameIndex = mCurrentFrame;
             desc.FrameId = mFrameCounter;
             desc.SourceImage = surface.Image;
@@ -394,7 +394,7 @@ bool GfxRenderingAPIVulkan::RecordGpuTextureCopyDerivation(
             mGpuTextureCopySurfaces.at(
                 derivation.Groups.front().SurfaceIdentity);
         std::fprintf(stderr,
-                     "TRIAEVUM_GPU_COPY_DENSITY native=%ux%u internal=%ux%u "
+                     "SM3DL_GPU_COPY_DENSITY native=%ux%u internal=%ux%u "
                      "declared=%ux%u derived=%ux%u density=%ux%u\n",
                      first.SourceWidth, first.SourceHeight, first.ImageWidth,
                      first.ImageHeight, derivation.DeclaredWidth,
@@ -828,7 +828,7 @@ bool GfxRenderingAPIVulkan::CaptureGpuTextureCopySource(
     }
     const uint32_t width = source.Width;
     const uint32_t height = source.Height;
-    Oot3d::NriOwnedTexture2D captured;
+    Sm3dl::NriOwnedTexture2D captured;
     if (!mNriInterop.CreateOwnedTexture2D(width, height,
                                           VK_FORMAT_R8G8B8A8_UNORM, captured) ||
         captured.Image == VK_NULL_HANDLE) {
@@ -837,7 +837,7 @@ bool GfxRenderingAPIVulkan::CaptureGpuTextureCopySource(
     // An identity plan samples the source 1:1 at its internal extent, so the
     // internal rendering resolution survives the copy instead of being reduced
     // to native bytes first.
-    const Oot3d::PicaDisplayTransferPlan plan{
+    const Sm3dl::PicaDisplayTransferPlan plan{
         width, height, width, height, 1U, 1U, 0U};
     const bool capturedOk = mNriPicaTextureCopyCapturePass.Execute(
         {mCurrentFrame,
@@ -967,7 +967,7 @@ namespace {
 // Opt-in diagnostic dump of an immutable copy, so the sampled mapping can be
 // asserted from pixels instead of inferred from extents and counters.
 [[nodiscard]] const char* GpuTextureCopyDumpPrefix() {
-    static const char* prefix = std::getenv("TRIAEVUM_GPU_COPY_DUMP");
+    static const char* prefix = std::getenv("SM3DL_GPU_COPY_DUMP");
     return prefix != nullptr && *prefix != '\0' ? prefix : nullptr;
 }
 
@@ -1013,7 +1013,7 @@ void WriteGpuTextureCopyDump(const char* prefix, const char* suffix,
         std::fclose(file);
     }
     std::fprintf(stderr,
-                 "TRIAEVUM_GPU_COPY_DUMP file=%s extent=%ux%u cells=%llu "
+                 "SM3DL_GPU_COPY_DUMP file=%s extent=%ux%u cells=%llu "
                  "cells_with_internal_detail=%llu\n",
                  path.c_str(), width, height,
                  static_cast<unsigned long long>(cellCount),
@@ -1061,14 +1061,14 @@ void GfxRenderingAPIVulkan::DumpGpuTextureCopyCapture(
             PicaTextureFormatFromFramebufferFormat(surface.TextureFormat),
             surface.TextureWidth, surface.TextureHeight);
         std::fprintf(stderr,
-                     "TRIAEVUM_GPU_COPY_CAPTURE extent=%ux%u native=%ux%u "
+                     "SM3DL_GPU_COPY_CAPTURE extent=%ux%u native=%ux%u "
                      "native_bytes=%llu\n",
                      surface.ImageWidth, surface.ImageHeight,
                      surface.TextureWidth, surface.TextureHeight,
                      static_cast<unsigned long long>(
                          encodedBytes.value_or(oracle.size())));
     } catch (const std::exception& exception) {
-        std::fprintf(stderr, "TRIAEVUM_GPU_COPY_DUMP_FAILED %s\n",
+        std::fprintf(stderr, "SM3DL_GPU_COPY_DUMP_FAILED %s\n",
                      exception.what());
     }
 }
@@ -1076,7 +1076,7 @@ void GfxRenderingAPIVulkan::DumpGpuTextureCopyCapture(
 void GfxRenderingAPIVulkan::DumpGpuTextureCopyConsumer(
     VkImage sampled, uint32_t sampledWidth, uint32_t sampledHeight,
     const GfxNativePicaTextureView& texture, uint64_t producerCompletionId,
-    Oot3d::SceneColorEncoding encoding, bool sceneEffectsResolved) {
+    Sm3dl::SceneColorEncoding encoding, bool sceneEffectsResolved) {
     const char* prefix = GpuTextureCopyDumpPrefix();
     if (prefix == nullptr || sampled == VK_NULL_HANDLE) {
         return;
@@ -1114,14 +1114,14 @@ void GfxRenderingAPIVulkan::DumpGpuTextureCopyConsumer(
         WriteGpuTextureCopyDump(prefix, ".consumer.raw", sampledWidth,
                                 sampledHeight, cellWidth, cellHeight, rgba);
         std::fprintf(stderr,
-                     "TRIAEVUM_GPU_COPY_CONSUMER sampled=%ux%u declared=%ux%u "
+                     "SM3DL_GPU_COPY_CONSUMER sampled=%ux%u declared=%ux%u "
                      "producer=%llu encoding=%u scene_effects=%u\n",
                      sampledWidth, sampledHeight, texture.Width, texture.Height,
                      static_cast<unsigned long long>(producerCompletionId),
                      static_cast<unsigned>(encoding),
                      sceneEffectsResolved ? 1U : 0U);
     } catch (const std::exception& exception) {
-        std::fprintf(stderr, "TRIAEVUM_GPU_COPY_DUMP_FAILED %s\n",
+        std::fprintf(stderr, "SM3DL_GPU_COPY_DUMP_FAILED %s\n",
                      exception.what());
     }
 }
@@ -1159,8 +1159,8 @@ bool GfxRenderingAPIVulkan::SampledFootprintInsideOwnedRect(
     // it, so the sampled space is never guessed. Its rows already carry the
     // native V flip and offset, so a footprint compared in that space needs no
     // orientation or unit assumption.
-    const Oot3d::PicaGrassTextureCoordinateTransform transform =
-        Oot3d::DecodePicaGrassTextureCoordinateTransform(
+    const Sm3dl::PicaGrassTextureCoordinateTransform transform =
+        Sm3dl::DecodePicaGrassTextureCoordinateTransform(
             draw.VertexShaderSource, draw.FragmentShaderSource,
             draw.VertexUniformBytes, draw.TexCoord0AttributeLocation,
             &draw.TemporalVertexProgram.Hooks,
@@ -1171,8 +1171,8 @@ bool GfxRenderingAPIVulkan::SampledFootprintInsideOwnedRect(
             footprintUnsupportedReported = true;
             std::fprintf(
                 stderr,
-                "TRIAEVUM_GPU_COPY_FOOTPRINT_UNSUPPORTED reason=%s\n",
-                Oot3d::PicaGrassTextureCoordinateEligibilityName(
+                "SM3DL_GPU_COPY_FOOTPRINT_UNSUPPORTED reason=%s\n",
+                Sm3dl::PicaGrassTextureCoordinateEligibilityName(
                     transform.Eligibility));
         }
         return false;
@@ -1233,7 +1233,7 @@ bool GfxRenderingAPIVulkan::SampledFootprintInsideOwnedRect(
         if (readAttribute(index, rawUv) == false) {
             return;
         }
-        const auto sample = Oot3d::ApplyPicaGrassTextureCoordinateTransform(
+        const auto sample = Sm3dl::ApplyPicaGrassTextureCoordinateTransform(
             transform, {rawUv[0], rawUv[1]});
         if (std::isfinite(sample[0]) == false ||
             std::isfinite(sample[1]) == false) {
@@ -1440,7 +1440,7 @@ bool GfxRenderingAPIVulkan::SubmitNativePicaTextureCopy(
             if (!unsampleableReported) {
                 unsampleableReported = true;
                 std::fprintf(stderr,
-                             "TRIAEVUM_GPU_COPY_UNSAMPLEABLE bytes=%u spans=%llu "
+                             "SM3DL_GPU_COPY_UNSAMPLEABLE bytes=%u spans=%llu "
                              "native=%ux%u format=%u\n",
                              transfer.TextureCopyBytes,
                              static_cast<unsigned long long>(spans.size()),
@@ -1455,7 +1455,7 @@ bool GfxRenderingAPIVulkan::SubmitNativePicaTextureCopy(
             if (!captureReported) {
                 captureReported = true;
                 std::fprintf(stderr,
-                             "TRIAEVUM_GPU_COPY_CAPTURE_UNAVAILABLE reason=%s\n",
+                             "SM3DL_GPU_COPY_CAPTURE_UNAVAILABLE reason=%s\n",
                              mNriPicaTextureCopyCapturePass.Available()
                                  ? "capture failed"
                                  : mNriPicaTextureCopyCapturePass
@@ -1465,7 +1465,7 @@ bool GfxRenderingAPIVulkan::SubmitNativePicaTextureCopy(
         }
         PublishGpuTextureCopySurface(surface);
         static const bool encodeVerify =
-            std::getenv("TRIAEVUM_RAW_COPY_ENCODE_VERIFY") != nullptr;
+            std::getenv("SM3DL_RAW_COPY_ENCODE_VERIFY") != nullptr;
         mRawCopyEncodeVerify = encodeVerify;
         if (materializeGuest && surface.Image != VK_NULL_HANDLE && mPhysicalMemoryDefer &&
             !encodeVerify) {
@@ -1573,7 +1573,7 @@ bool GfxRenderingAPIVulkan::SubmitNativePicaTextureCopy(
             }
             if (mismatches != 0 && mRawCopyEncodeVerifyMismatches == 0) {
                 std::fprintf(stderr,
-                             "TRIAEVUM_RAW_COPY_ENCODE_MISMATCH offset=%llu oracle=0x%02X gpu=0x%02X\n",
+                             "SM3DL_RAW_COPY_ENCODE_MISMATCH offset=%llu oracle=0x%02X gpu=0x%02X\n",
                              static_cast<unsigned long long>(firstOffset),
                              oracle[firstOffset], native[firstOffset]);
             }

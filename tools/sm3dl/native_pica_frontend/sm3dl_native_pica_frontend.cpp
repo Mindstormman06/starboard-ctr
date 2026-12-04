@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_frontend.h"
+#include "sm3dl_native_pica_frontend.h"
 
 #include <algorithm>
 #include <bit>
@@ -17,7 +17,7 @@
 #include <emmintrin.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kHardwareRegisterPhysicalBase = 0x1EB00000U;
@@ -303,7 +303,7 @@ inline std::array<float, 4> DecodePackedFloat32(
 }
 
 nlohmann::json EncodeShaderState(
-    const Oot3dPicaShaderState& shader,
+    const Sm3dlPicaShaderState& shader,
     const std::array<std::array<float, 4>, 96>& floatUniforms) {
     return {
         {"program", shader.Program.Values()},
@@ -317,12 +317,12 @@ nlohmann::json EncodeShaderState(
 }
 
 bool DecodeShaderState(const nlohmann::json& encoded,
-                       Oot3dPicaShaderState& shader,
+                       Sm3dlPicaShaderState& shader,
                        std::array<std::array<float, 4>, 96>& floatUniforms) {
     shader.Program = encoded.at("program").get<
-        std::array<uint32_t, Oot3dPicaShaderState::MaximumProgramWords>>();
+        std::array<uint32_t, Sm3dlPicaShaderState::MaximumProgramWords>>();
     shader.Swizzles = encoded.at("swizzles").get<
-        std::array<uint32_t, Oot3dPicaShaderState::MaximumSwizzleWords>>();
+        std::array<uint32_t, Sm3dlPicaShaderState::MaximumSwizzleWords>>();
     floatUniforms =
         encoded.at("float_uniforms").get<std::array<std::array<float, 4>, 96>>();
     shader.FloatUniforms = floatUniforms;
@@ -353,11 +353,11 @@ uint64_t LightingLutPairTerm(uint32_t first, uint32_t second, size_t lane) {
 }
 
 std::array<uint64_t, 4> LightingLutPrefilterLanes(
-    const Oot3dPicaLightingLutState& state) {
+    const Sm3dlPicaLightingLutState& state) {
     const uint32_t* words = state.PackedEntries.data();
     std::array<uint64_t, 4> lanes{};
-    static_assert(Oot3dPicaLightingLutState::PackedEntryCount % 8U == 0U);
-    for (size_t i = 0; i < Oot3dPicaLightingLutState::PackedEntryCount;
+    static_assert(Sm3dlPicaLightingLutState::PackedEntryCount % 8U == 0U);
+    for (size_t i = 0; i < Sm3dlPicaLightingLutState::PackedEntryCount;
          i += 8U) {
         lanes[0] += LightingLutPairTerm(words[i], words[i + 1U], 0U);
         lanes[1] += LightingLutPairTerm(words[i + 2U], words[i + 3U], 1U);
@@ -374,8 +374,8 @@ uint64_t CombineLightingLutPrefilter(const std::array<uint64_t, 4>& lanes) {
 
 } // namespace
 
-uint64_t ComputeOot3dPicaLightingLutContentHash(
-    const Oot3dPicaLightingLutState& state) {
+uint64_t ComputeSm3dlPicaLightingLutContentHash(
+    const Sm3dlPicaLightingLutState& state) {
     constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
     constexpr uint64_t kFnvPrime = 1099511628211ULL;
     uint64_t hash = kFnvOffset;
@@ -388,27 +388,27 @@ uint64_t ComputeOot3dPicaLightingLutContentHash(
     return hash == 0U ? 1U : hash;
 }
 
-Oot3dNativePicaFrontend::Oot3dNativePicaFrontend(
-    Oot3dPicaPacketSink* packetSink)
+Sm3dlNativePicaFrontend::Sm3dlNativePicaFrontend(
+    Sm3dlPicaPacketSink* packetSink)
     : mPacketSink(packetSink) {
     SetPicaRegister(kPicaIrqAutoStop, 1U);
     SetPicaRegister(kPicaIrqMask, 0xFFFFFFF0U);
     SetPicaRegister(kPicaIrqCompare, 0x12345678U);
 }
 
-void Oot3dNativePicaFrontend::SetPacketSink(
-    Oot3dPicaPacketSink* packetSink) {
+void Sm3dlNativePicaFrontend::SetPacketSink(
+    Sm3dlPicaPacketSink* packetSink) {
     mPacketSink = packetSink;
 }
 
 // The tables as they are with the uploads not applied yet (state capture).
-std::array<uint32_t, Oot3dPicaLightingLutState::PackedEntryCount>
-Oot3dNativePicaFrontend::LightingLutEntriesWithPending() const {
+std::array<uint32_t, Sm3dlPicaLightingLutState::PackedEntryCount>
+Sm3dlNativePicaFrontend::LightingLutEntriesWithPending() const {
     auto entries = mLightingLuts->PackedEntries;
     size_t offset = 0;
     for (const LightingLutRun& run : mPendingLutRuns) {
         for (uint32_t word = 0; word < run.Count; ++word) {
-            entries[run.Table * Oot3dPicaLightingLutState::EntryCount +
+            entries[run.Table * Sm3dlPicaLightingLutState::EntryCount +
                     ((run.Index + word) & 0xFFU)] = mPendingLutWords[offset + word];
         }
         offset += run.Count;
@@ -416,7 +416,7 @@ Oot3dNativePicaFrontend::LightingLutEntriesWithPending() const {
     return entries;
 }
 
-void Oot3dNativePicaFrontend::SetDiagnosticHistoryEnabled(bool enabled) {
+void Sm3dlNativePicaFrontend::SetDiagnosticHistoryEnabled(bool enabled) {
     // With history on every write is applied at once (the reference path).
     if (enabled) FlushPendingLightingLutRuns();
     mDiagnosticHistoryEnabled = enabled;
@@ -427,14 +427,14 @@ void Oot3dNativePicaFrontend::SetDiagnosticHistoryEnabled(bool enabled) {
     }
 }
 
-void Oot3dNativePicaFrontend::SetCommandListCompositionDomain(
-    Oot3dPicaCompositionDomain domain) noexcept {
+void Sm3dlNativePicaFrontend::SetCommandListCompositionDomain(
+    Sm3dlPicaCompositionDomain domain) noexcept {
     mCommandListCompositionDomain = domain;
 }
 
-bool Oot3dNativePicaFrontend::SetNextCommandListCompositionSpans(
+bool Sm3dlNativePicaFrontend::SetNextCommandListCompositionSpans(
     uint32_t commandListAddress, uint32_t commandListSize,
-    std::span<const Oot3dPicaCommandListCompositionSpan> spans,
+    std::span<const Sm3dlPicaCommandListCompositionSpan> spans,
     std::string* error) {
     const uint64_t commandListEnd =
         static_cast<uint64_t>(commandListAddress) + commandListSize;
@@ -444,7 +444,7 @@ bool Oot3dNativePicaFrontend::SetNextCommandListCompositionSpans(
         return false;
     }
 
-    std::vector<Oot3dPicaCommandListCompositionSpan> validated(
+    std::vector<Sm3dlPicaCommandListCompositionSpan> validated(
         spans.begin(), spans.end());
     std::sort(validated.begin(), validated.end(),
               [](const auto& left, const auto& right) {
@@ -458,9 +458,9 @@ bool Oot3dNativePicaFrontend::SetNextCommandListCompositionSpans(
             span.EndAddress <= span.BeginAddress ||
             span.EndAddress > commandListEnd ||
             span.BeginAddress < previousEnd ||
-            span.Attribution.Layer > Oot3dPicaCompositionLayer::Ui ||
+            span.Attribution.Layer > Sm3dlPicaCompositionLayer::Ui ||
             span.Attribution.Provenance >
-                Oot3dPicaCompositionProvenance::NativeUiLifecycle) {
+                Sm3dlPicaCompositionProvenance::NativeUiLifecycle) {
             SetError(error, "composition span range or attribution is invalid");
             return false;
         }
@@ -473,7 +473,7 @@ bool Oot3dNativePicaFrontend::SetNextCommandListCompositionSpans(
     return true;
 }
 
-void Oot3dNativePicaFrontend::MaterializeGeometryShaderIfMirrored() {
+void Sm3dlNativePicaFrontend::MaterializeGeometryShaderIfMirrored() {
     if (!mGeometryShaderMirrored) {
         return;
     }
@@ -484,9 +484,9 @@ void Oot3dNativePicaFrontend::MaterializeGeometryShaderIfMirrored() {
     mGeometryShaderMirrored = false;
 }
 
-void Oot3dNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
+void Sm3dlNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
     uint16_t registerId, uint32_t writeValue, uint16_t stageBase,
-    Oot3dPicaShaderState& shader,
+    Sm3dlPicaShaderState& shader,
     PackedAttributeQueue& uniformQueue, bool mirrorToGeometryShader) {
     constexpr uint16_t kBooleanUniformOffset = 0x00U;
     constexpr uint16_t kIntegerUniformBeginOffset = 0x01U;
@@ -516,7 +516,7 @@ void Oot3dNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
         for (size_t index = 0; index < shader.BooleanUniforms.size(); ++index) {
             shader.BooleanUniforms[index] = (writeValue & (1U << index)) != 0U;
         }
-        mirror([&](Oot3dPicaShaderState& target) {
+        mirror([&](Sm3dlPicaShaderState& target) {
             target.BooleanUniforms = shader.BooleanUniforms;
         });
         return;
@@ -530,7 +530,7 @@ void Oot3dNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
             static_cast<uint8_t>(writeValue >> 16U),
             static_cast<uint8_t>(writeValue >> 24U),
         };
-        mirror([&](Oot3dPicaShaderState& target) {
+        mirror([&](Sm3dlPicaShaderState& target) {
             target.IntegerUniforms[index] = shader.IntegerUniforms[index];
         });
         return;
@@ -544,7 +544,7 @@ void Oot3dNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
         const size_t requiredWords = float32 ? 4U : 3U;
         if (uniformQueue.Count == requiredWords) {
             const size_t index = setup & 0x7FU;
-            if (index < Oot3dPicaShaderState::FloatUniformCount) {
+            if (index < Sm3dlPicaShaderState::FloatUniformCount) {
                 const auto decoded =
                     float32 ? DecodePackedFloat32(uniformQueue.Words)
                             : DecodePackedFloat24(uniformQueue.Words);
@@ -576,7 +576,7 @@ void Oot3dNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
                 shader.Program[index] = writeValue;
             }
             shader.ProgramWordCount = std::max(shader.ProgramWordCount, index + 1U);
-            mirror([&](Oot3dPicaShaderState& target) {
+            mirror([&](Sm3dlPicaShaderState& target) {
                 if (std::as_const(target.Program)[index] != writeValue) {
                     target.Program[index] = writeValue;
                 }
@@ -598,7 +598,7 @@ void Oot3dNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
             }
             shader.SwizzleWordCount =
                 std::max(shader.SwizzleWordCount, index + 1U);
-            mirror([&](Oot3dPicaShaderState& target) {
+            mirror([&](Sm3dlPicaShaderState& target) {
                 if (std::as_const(target.Swizzles)[index] != writeValue) {
                     target.Swizzles[index] = writeValue;
                 }
@@ -616,8 +616,8 @@ void Oot3dNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
 // seen before (the game re-sends its tables for every draw and goes round a
 // few contents), an earlier snapshot holds the same content, or the hash is
 // computed.
-void Oot3dNativePicaFrontend::HashLightingLuts() {
-    std::shared_ptr<const Oot3dPicaLightingLutState> from;
+void Sm3dlNativePicaFrontend::HashLightingLuts() {
+    std::shared_ptr<const Sm3dlPicaLightingLutState> from;
     uint64_t transitionKey = 0;
     if (!mPendingLutRuns.empty()) {
         transitionKey = 0x9E3779B97F4A7C15ULL ^ mPendingLutWords.size();
@@ -670,7 +670,7 @@ void Oot3dNativePicaFrontend::HashLightingLuts() {
                 // The same content: the earlier snapshot stands for it (its
                 // hash is known and nothing writes to it while it is held).
                 mLightingLuts =
-                    std::const_pointer_cast<Oot3dPicaLightingLutState>(memo.State);
+                    std::const_pointer_cast<Sm3dlPicaLightingLutState>(memo.State);
                 found = true;
                 ++mLightingLutHashHits;
                 break;
@@ -678,7 +678,7 @@ void Oot3dNativePicaFrontend::HashLightingLuts() {
         }
         if (!found) {
             mLightingLuts->ContentHash =
-                ComputeOot3dPicaLightingLutContentHash(*mLightingLuts);
+                ComputeSm3dlPicaLightingLutContentHash(*mLightingLuts);
             mLightingLuts->ContentHashAvailable = true;
             LightingLutHashMemo& slot =
                 mLightingLutHashMemo[mLightingLutHashMemoNext];
@@ -701,10 +701,10 @@ void Oot3dNativePicaFrontend::HashLightingLuts() {
         transition.ToLanes = mLightingLutPrefilterLanes;
     }
     static const bool stats =
-        std::getenv("TRIAEVUM_LUT_HASH_STATS") != nullptr;
+        std::getenv("SM3DL_LUT_HASH_STATS") != nullptr;
     if (stats && (mLightingLutHashLookups + mLutTransitionHits) % 1000U == 0U) {
         std::fprintf(stderr,
-                     "TRIAEVUM_LUT_HASH lookups=%llu hits=%llu transition_hits=%llu "
+                     "SM3DL_LUT_HASH lookups=%llu hits=%llu transition_hits=%llu "
                      "transition_misses=%llu\n",
                      static_cast<unsigned long long>(mLightingLutHashLookups),
                      static_cast<unsigned long long>(mLightingLutHashHits),
@@ -717,9 +717,9 @@ void Oot3dNativePicaFrontend::HashLightingLuts() {
 // snapshot itself. An unchanged value keeps the snapshot shared by earlier
 // draws and its hash (Azahar pica_core.cpp: lut_dirty only when prev !=
 // value); the first changed one copies a shared snapshot.
-void Oot3dNativePicaFrontend::ApplyLightingLutWordsNow(
+void Sm3dlNativePicaFrontend::ApplyLightingLutWordsNow(
     size_t table, size_t index, std::span<const uint32_t> values) {
-    const size_t base = table * Oot3dPicaLightingLutState::EntryCount;
+    const size_t base = table * Sm3dlPicaLightingLutState::EntryCount;
     bool changed = false;
     {
         const uint32_t* current = mLightingLuts->PackedEntries.data() + base;
@@ -737,7 +737,7 @@ void Oot3dNativePicaFrontend::ApplyLightingLutWordsNow(
     }
     if (mLightingLuts.use_count() != 1) {
         mLightingLuts =
-            std::make_shared<Oot3dPicaLightingLutState>(*mLightingLuts);
+            std::make_shared<Sm3dlPicaLightingLutState>(*mLightingLuts);
     }
     uint32_t* words = mLightingLuts->PackedEntries.data();
     for (const uint32_t word : values) {
@@ -763,7 +763,7 @@ void Oot3dNativePicaFrontend::ApplyLightingLutWordsNow(
     mLightingLutsCanonical = false;
 }
 
-void Oot3dNativePicaFrontend::FlushPendingLightingLutRuns() {
+void Sm3dlNativePicaFrontend::FlushPendingLightingLutRuns() {
     if (mPendingLutRuns.empty()) {
         return;
     }
@@ -787,20 +787,20 @@ void Oot3dNativePicaFrontend::FlushPendingLightingLutRuns() {
 // recording or applying it (only the config cursor advances). Otherwise,
 // while the snapshot is one whose hash is known, the words are kept so the
 // next draw looks the upload up as a transition (HashLightingLuts).
-void Oot3dNativePicaFrontend::WriteLightingLutWords(
+void Sm3dlNativePicaFrontend::WriteLightingLutWords(
     std::span<const uint32_t> head, std::span<const uint32_t> values) {
     constexpr size_t kMaximumPendingWords = 2048U;
     const size_t totalCount = head.size() + values.size();
     const uint32_t config = mPicaRegisters[kPicaLightingLutConfig];
     const size_t index = config & 0xFFU;
     const size_t table = (config >> 8U) & 0x1FU;
-    if (table < Oot3dPicaLightingLutState::TableCount && totalCount != 0U) {
+    if (table < Sm3dlPicaLightingLutState::TableCount && totalCount != 0U) {
         bool unchanged = false;
         if ((mPendingLutTablesMask & (uint32_t{1} << table)) == 0U &&
-            index + totalCount <= Oot3dPicaLightingLutState::EntryCount) {
+            index + totalCount <= Sm3dlPicaLightingLutState::EntryCount) {
             const uint32_t* current =
                 mLightingLuts->PackedEntries.data() +
-                table * Oot3dPicaLightingLutState::EntryCount + index;
+                table * Sm3dlPicaLightingLutState::EntryCount + index;
             unchanged = true;
             for (size_t i = 0; i < head.size(); ++i) {
                 if (current[i] != head[i]) {
@@ -846,11 +846,11 @@ void Oot3dNativePicaFrontend::WriteLightingLutWords(
                         static_cast<uint32_t>((index + totalCount) & 0xFFU));
 }
 
-void Oot3dNativePicaFrontend::WriteLightingLutWord(uint32_t writeValue) {
+void Sm3dlNativePicaFrontend::WriteLightingLutWord(uint32_t writeValue) {
     WriteLightingLutWords({}, std::span<const uint32_t>(&writeValue, 1U));
 }
 
-bool Oot3dNativePicaFrontend::ApplyLightingLutRun(
+bool Sm3dlNativePicaFrontend::ApplyLightingLutRun(
     uint16_t registerId, bool grouped, uint8_t parameterMask,
     std::span<const uint32_t> values) {
     if (mDiagnosticHistoryEnabled || parameterMask != 0xFU ||
@@ -873,7 +873,7 @@ bool Oot3dNativePicaFrontend::ApplyLightingLutRun(
     return true;
 }
 
-bool Oot3dNativePicaFrontend::ApplyLightingLutCommand(
+bool Sm3dlNativePicaFrontend::ApplyLightingLutCommand(
     uint16_t registerId, bool grouped, uint8_t parameterMask, uint32_t value,
     std::span<const uint32_t> extraWords) {
     if (mDiagnosticHistoryEnabled || parameterMask != 0xFU ||
@@ -897,7 +897,7 @@ bool Oot3dNativePicaFrontend::ApplyLightingLutCommand(
 
 // Float uniform data words in order: every three (float24) or four (float32)
 // complete a vector at the uniform index, which advances.
-void Oot3dNativePicaFrontend::WriteVertexFloatUniformWords(
+void Sm3dlNativePicaFrontend::WriteVertexFloatUniformWords(
     std::span<const uint32_t> head, std::span<const uint32_t> values) {
     constexpr uint16_t kSetup = kPicaVertexShaderBase + 0x10U;
     // As ApplyShaderRegisterSideEffects: the geometry shader shares the
@@ -928,7 +928,7 @@ void Oot3dNativePicaFrontend::WriteVertexFloatUniformWords(
         const bool changed =
             ((oldBits[0] ^ newBits[0]) | (oldBits[1] ^ newBits[1])) != 0U;
         dirtyVtx |= static_cast<uint32_t>(changed)
-                    << (slot >> Oot3dPicaFloatUniformTable::PageShift);
+                    << (slot >> Sm3dlPicaFloatUniformTable::PageShift);
     };
     const auto storeGeomAt = [&](uint32_t slot,
                                  const std::array<float, 4>& decoded) {
@@ -939,10 +939,10 @@ void Oot3dNativePicaFrontend::WriteVertexFloatUniformWords(
         const bool changed =
             ((oldBits[0] ^ newBits[0]) | (oldBits[1] ^ newBits[1])) != 0U;
         dirtyGeom |= static_cast<uint32_t>(changed)
-                     << (slot >> Oot3dPicaFloatUniformTable::PageShift);
+                     << (slot >> Sm3dlPicaFloatUniformTable::PageShift);
     };
     const auto storeDecoded = [&](const std::array<float, 4>& decoded) {
-        if (index < Oot3dPicaShaderState::FloatUniformCount) {
+        if (index < Sm3dlPicaShaderState::FloatUniformCount) {
             storeVtxAt(index, decoded);
             if (mirrorNow) {
                 storeGeomAt(index, decoded);
@@ -966,11 +966,11 @@ void Oot3dNativePicaFrontend::WriteVertexFloatUniformWords(
             const uint32_t w1 = values[0];
             const uint32_t w2 = values[1];
             if (!mirrorNow &&
-                index < Oot3dPicaShaderState::FloatUniformCount) {
+                index < Sm3dlPicaShaderState::FloatUniformCount) {
                 const bool changed = DecodeAndStorePackedFloat24(
                     w0, w1, w2, mVertexFloatUniforms[index]);
                 dirtyVtx |= static_cast<uint32_t>(changed)
-                            << (index >> Oot3dPicaFloatUniformTable::PageShift);
+                            << (index >> Sm3dlPicaFloatUniformTable::PageShift);
                 index = (index + 1U) & 0x7FU;
             } else {
                 storeDecoded(DecodePackedFloat24Words(w0, w1, w2));
@@ -1002,7 +1002,7 @@ void Oot3dNativePicaFrontend::WriteVertexFloatUniformWords(
         if (float32) {
             const size_t fullVectors = (total - offset) >> 2U;
             if (!mirrorNow &&
-                index + fullVectors <= Oot3dPicaShaderState::FloatUniformCount) {
+                index + fullVectors <= Sm3dlPicaShaderState::FloatUniformCount) {
                 for (size_t vec = 0; vec < fullVectors; ++vec, offset += 4U) {
                     const std::array<float, 4> decoded{
                         std::bit_cast<float>(data[offset + 3U]),
@@ -1037,14 +1037,14 @@ void Oot3dNativePicaFrontend::WriteVertexFloatUniformWords(
         } else {
             const size_t fullVectors = (total - offset) / 3U;
             if (!mirrorNow &&
-                index + fullVectors <= Oot3dPicaShaderState::FloatUniformCount) {
+                index + fullVectors <= Sm3dlPicaShaderState::FloatUniformCount) {
                 for (size_t vec = 0; vec < fullVectors; ++vec, offset += 3U) {
                     const bool changed = DecodeAndStorePackedFloat24(
                         data[offset], data[offset + 1U], data[offset + 2U],
                         mVertexFloatUniforms[index]);
                     dirtyVtx |= static_cast<uint32_t>(changed)
                                 << (index >>
-                                    Oot3dPicaFloatUniformTable::PageShift);
+                                    Sm3dlPicaFloatUniformTable::PageShift);
                     ++index;
                 }
             } else {
@@ -1074,7 +1074,7 @@ void Oot3dNativePicaFrontend::WriteVertexFloatUniformWords(
     SetPicaRegister(kSetup, setupHigh | (index & 0x7FU));
 }
 
-bool Oot3dNativePicaFrontend::ApplyVertexFloatUniformRun(
+bool Sm3dlNativePicaFrontend::ApplyVertexFloatUniformRun(
     uint16_t registerId, bool grouped, uint8_t parameterMask,
     std::span<const uint32_t> values) {
     constexpr uint16_t kDataBegin = kPicaVertexShaderBase + 0x11U;
@@ -1101,7 +1101,7 @@ bool Oot3dNativePicaFrontend::ApplyVertexFloatUniformRun(
     return true;
 }
 
-bool Oot3dNativePicaFrontend::ApplyVertexFloatUniformCommand(
+bool Sm3dlNativePicaFrontend::ApplyVertexFloatUniformCommand(
     uint16_t registerId, bool grouped, uint8_t parameterMask, uint32_t value,
     std::span<const uint32_t> extraWords) {
     constexpr uint16_t kDataBegin = kPicaVertexShaderBase + 0x11U;
@@ -1127,7 +1127,7 @@ bool Oot3dNativePicaFrontend::ApplyVertexFloatUniformCommand(
 
 // The fixed-attribute index with its three data words in one grouped
 // command (SM3DL: several per draw): as writing the four registers in turn.
-bool Oot3dNativePicaFrontend::ApplyDefaultAttributeCommand(
+bool Sm3dlNativePicaFrontend::ApplyDefaultAttributeCommand(
     uint16_t registerId, bool grouped, uint8_t parameterMask, uint32_t value,
     std::span<const uint32_t> extraWords) {
     if (mDiagnosticHistoryEnabled || parameterMask != 0xFU ||
@@ -1187,7 +1187,7 @@ uint64_t HashProgramTable(const std::array<uint32_t, 4096>& values) {
 // - a new change is written, and if the content it gives is one already
 //   kept, the kept table is taken, so that a content has one table.
 // The table's values are in every case the ones a word-by-word write gives.
-void Oot3dNativePicaFrontend::ApplyProgramTableRun(
+void Sm3dlNativePicaFrontend::ApplyProgramTableRun(
     ProgramTable& table, size_t index, std::span<const uint32_t> head,
     std::span<const uint32_t> extras) {
     const auto same = [&](const uint32_t* at) {
@@ -1252,10 +1252,10 @@ void Oot3dNativePicaFrontend::ApplyProgramTableRun(
                              extras.end());
     transition->To = table;
     static const bool stats =
-        std::getenv("TRIAEVUM_LUT_HASH_STATS") != nullptr;
+        std::getenv("SM3DL_LUT_HASH_STATS") != nullptr;
     if (stats && mProgramTableTransitionMisses % 100U == 0U) {
         std::fprintf(stderr,
-                     "TRIAEVUM_PROGRAM_TABLES transition_hits=%llu "
+                     "SM3DL_PROGRAM_TABLES transition_hits=%llu "
                      "transition_misses=%llu contents=%zu\n",
                      static_cast<unsigned long long>(mProgramTableTransitionHits),
                      static_cast<unsigned long long>(mProgramTableTransitionMisses),
@@ -1263,7 +1263,7 @@ void Oot3dNativePicaFrontend::ApplyProgramTableRun(
     }
 }
 
-void Oot3dNativePicaFrontend::ApplyProgramTableWords(
+void Sm3dlNativePicaFrontend::ApplyProgramTableWords(
     bool program, std::span<const uint32_t> head,
     std::span<const uint32_t> extras) {
     const uint16_t offsetRegister =
@@ -1287,7 +1287,7 @@ void Oot3dNativePicaFrontend::ApplyProgramTableWords(
     if (!mirror) {
         MaterializeGeometryShaderIfMirrored();
     }
-    const auto apply = [&](Oot3dPicaShaderState& shader) {
+    const auto apply = [&](Sm3dlPicaShaderState& shader) {
         ApplyProgramTableRun(program ? shader.Program : shader.Swizzles, index,
                              writtenHead, writtenExtras);
         auto& wordCount =
@@ -1301,7 +1301,7 @@ void Oot3dNativePicaFrontend::ApplyProgramTableWords(
     SetPicaRegister(offsetRegister, static_cast<uint32_t>(index + count));
 }
 
-bool Oot3dNativePicaFrontend::ApplyVertexProgramRun(
+bool Sm3dlNativePicaFrontend::ApplyVertexProgramRun(
     uint16_t registerId, bool grouped, uint8_t parameterMask,
     std::span<const uint32_t> values) {
     if (mDiagnosticHistoryEnabled || parameterMask != 0xFU ||
@@ -1329,7 +1329,7 @@ bool Oot3dNativePicaFrontend::ApplyVertexProgramRun(
     return true;
 }
 
-bool Oot3dNativePicaFrontend::ApplyVertexProgramCommand(
+bool Sm3dlNativePicaFrontend::ApplyVertexProgramCommand(
     uint16_t registerId, bool grouped, uint8_t parameterMask, uint32_t value,
     std::span<const uint32_t> extraWords) {
     if (mDiagnosticHistoryEnabled || parameterMask != 0xFU) {
@@ -1355,7 +1355,7 @@ bool Oot3dNativePicaFrontend::ApplyVertexProgramCommand(
     return true;
 }
 
-void Oot3dNativePicaFrontend::ApplyShaderRegisterSideEffects(
+void Sm3dlNativePicaFrontend::ApplyShaderRegisterSideEffects(
     uint16_t registerId, uint32_t writeValue) {
     if (registerId >= kPicaLightingLutDataBegin &&
         registerId <= kPicaLightingLutDataEnd) {
@@ -1442,7 +1442,7 @@ void Oot3dNativePicaFrontend::ApplyShaderRegisterSideEffects(
     }
 }
 
-bool Oot3dNativePicaFrontend::WriteHardwareRegisters(
+bool Sm3dlNativePicaFrontend::WriteHardwareRegisters(
     uint32_t baseOffset, std::span<const uint32_t> values,
     std::string* error) {
     if ((baseOffset & 3U) != 0 || baseOffset >= kHardwareRegisterOffsetLimit) {
@@ -1459,7 +1459,7 @@ bool Oot3dNativePicaFrontend::WriteHardwareRegisters(
         return false;
     }
 
-    std::vector<Oot3dPicaHardwareRegisterWrite> writes;
+    std::vector<Sm3dlPicaHardwareRegisterWrite> writes;
     writes.reserve(values.size());
     for (size_t index = 0; index < values.size(); ++index) {
         const uint32_t offset =
@@ -1482,7 +1482,7 @@ bool Oot3dNativePicaFrontend::WriteHardwareRegisters(
     return true;
 }
 
-bool Oot3dNativePicaFrontend::WriteHardwareRegistersWithMask(
+bool Sm3dlNativePicaFrontend::WriteHardwareRegistersWithMask(
     uint32_t baseOffset, std::span<const uint32_t> values,
     std::span<const uint32_t> masks, std::string* error) {
     if (values.size() != masks.size()) {
@@ -1501,8 +1501,8 @@ bool Oot3dNativePicaFrontend::WriteHardwareRegistersWithMask(
     return WriteHardwareRegisters(baseOffset, merged, error);
 }
 
-bool Oot3dNativePicaFrontend::SubmitGspCommand(
-    const Oot3dGspCommandPacket& command,
+bool Sm3dlNativePicaFrontend::SubmitGspCommand(
+    const Sm3dlGspCommandPacket& command,
     std::span<const uint32_t> submittedListWords, std::string* error,
     bool* displayTransferDeferredToGpu, bool* memoryFillDeferredToGpu,
     bool* displayTransferCpuCopySuppressed) {
@@ -1516,22 +1516,22 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
         *displayTransferCpuCopySuppressed = false;
     }
     const uint32_t commandId = command.Control & 0xFFU;
-    if (commandId > static_cast<uint32_t>(Oot3dGspCommandId::CacheFlush)) {
+    if (commandId > static_cast<uint32_t>(Sm3dlGspCommandId::CacheFlush)) {
         SetError(error, "GSP command ID is unsupported");
         return false;
     }
     if (commandId !=
-        static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList)) {
+        static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList)) {
         if (!submittedListWords.empty()) {
             SetError(error, "non-submit GSP command has command-list data");
             return false;
         }
-        if (commandId == static_cast<uint32_t>(Oot3dGspCommandId::TextureCopy) &&
+        if (commandId == static_cast<uint32_t>(Sm3dlGspCommandId::TextureCopy) &&
             (command.Parameters[2] & ~15U) == 0U) {
             SetError(error, "GSP texture copy has zero aligned length");
             return false;
         }
-        if (commandId == static_cast<uint32_t>(Oot3dGspCommandId::TextureCopy) &&
+        if (commandId == static_cast<uint32_t>(Sm3dlGspCommandId::TextureCopy) &&
             mPacketSink != nullptr &&
             !mPacketSink->SubmitDisplayTransfer(
                 {command.Parameters[0], command.Parameters[1],
@@ -1542,7 +1542,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
             return false;
         }
         if (commandId ==
-                static_cast<uint32_t>(Oot3dGspCommandId::DisplayTransfer) &&
+                static_cast<uint32_t>(Sm3dlGspCommandId::DisplayTransfer) &&
             mPacketSink != nullptr &&
             !mPacketSink->SubmitDisplayTransfer(
                 {command.Parameters[0], command.Parameters[1],
@@ -1553,9 +1553,9 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
             return false;
         }
         if (commandId ==
-                static_cast<uint32_t>(Oot3dGspCommandId::MemoryFill) &&
+                static_cast<uint32_t>(Sm3dlGspCommandId::MemoryFill) &&
             mPacketSink != nullptr) {
-            Oot3dPicaMemoryFillCommand fill;
+            Sm3dlPicaMemoryFillCommand fill;
             fill.Fills[0] = {command.Parameters[0], command.Parameters[2],
                              command.Parameters[1],
                              static_cast<uint16_t>(command.Parameters[6])};
@@ -1588,7 +1588,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
         return false;
     }
 
-    std::vector<Oot3dPicaCommandListCompositionSpan> compositionSpans;
+    std::vector<Sm3dlPicaCommandListCompositionSpan> compositionSpans;
     if (mCompositionSpanCommandListAddress == commandListAddress &&
         mCompositionSpanCommandListSize == commandListSize) {
         compositionSpans = std::move(mNextCommandListCompositionSpans);
@@ -1598,9 +1598,9 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
     mNextCommandListCompositionSpans.clear();
 
     const auto resolveComposition =
-        [&](uint32_t offsetWords) -> const Oot3dPicaCommandListCompositionSpan* {
+        [&](uint32_t offsetWords) -> const Sm3dlPicaCommandListCompositionSpan* {
         if (mCommandListCompositionDomain ==
-            Oot3dPicaCompositionDomain::Ui) {
+            Sm3dlPicaCompositionDomain::Ui) {
             return nullptr;
         }
         const uint64_t address = static_cast<uint64_t>(commandListAddress) +
@@ -1608,7 +1608,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
         const auto found = std::upper_bound(
             compositionSpans.begin(), compositionSpans.end(), address,
             [](uint64_t value,
-               const Oot3dPicaCommandListCompositionSpan& span) {
+               const Sm3dlPicaCommandListCompositionSpan& span) {
                 return value < span.BeginAddress;
             });
         if (found == compositionSpans.begin()) {
@@ -1620,7 +1620,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
 
     const bool diagnostic = mDiagnosticHistoryEnabled;
     struct CommandListBatchGuard {
-        Oot3dPicaPacketSink* Sink = nullptr;
+        Sm3dlPicaPacketSink* Sink = nullptr;
         ~CommandListBatchGuard() {
             if (Sink != nullptr) {
                 Sink->EndCommandListBatch();
@@ -1727,7 +1727,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                     regs[registerId] = value;
                     dirtyPages |=
                         static_cast<uint32_t>(value != old)
-                        << (registerId >> Oot3dPicaRegisterFile::PageShift);
+                        << (registerId >> Sm3dlPicaRegisterFile::PageShift);
                 }
                 while (cursor + 2U <= totalWords) {
                     const uint32_t nextHeader = words[cursor + 1U];
@@ -1744,7 +1744,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                     regs[nextReg] = nextVal;
                     dirtyPages |=
                         static_cast<uint32_t>(nextVal != old)
-                        << (nextReg >> Oot3dPicaRegisterFile::PageShift);
+                        << (nextReg >> Sm3dlPicaRegisterFile::PageShift);
                     cursor += 2U;
                 }
                 mDirtyRegisterPagesMask = dirtyPages;
@@ -1770,7 +1770,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                     compositionSpans.empty()
                         ? nullptr
                         : resolveComposition(valueOffset);
-                Oot3dPicaCompositionAttribution composition{};
+                Sm3dlPicaCompositionAttribution composition{};
                 if (metadata != nullptr) {
                     composition = metadata->Attribution;
                     if (composition.TemporalIdentity.Available()) {
@@ -1789,23 +1789,23 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                     }
                     composition.TemporalPacketBeginAddress = 0;
                 } else if (mCommandListCompositionDomain ==
-                           Oot3dPicaCompositionDomain::Ui) {
+                           Sm3dlPicaCompositionDomain::Ui) {
                     composition = {
-                        Oot3dPicaCompositionLayer::Ui,
-                        Oot3dPicaCompositionProvenance::NativeUiLifecycle, 0U,
+                        Sm3dlPicaCompositionLayer::Ui,
+                        Sm3dlPicaCompositionProvenance::NativeUiLifecycle, 0U,
                         0U};
                 }
                 auto domain = mCommandListCompositionDomain;
                 switch (composition.Layer) {
-                    case Oot3dPicaCompositionLayer::OpaqueWorld:
-                    case Oot3dPicaCompositionLayer::TransparentWorld:
-                    case Oot3dPicaCompositionLayer::Atmosphere:
-                        domain = Oot3dPicaCompositionDomain::Scene;
+                    case Sm3dlPicaCompositionLayer::OpaqueWorld:
+                    case Sm3dlPicaCompositionLayer::TransparentWorld:
+                    case Sm3dlPicaCompositionLayer::Atmosphere:
+                        domain = Sm3dlPicaCompositionDomain::Scene;
                         break;
-                    case Oot3dPicaCompositionLayer::Ui:
-                        domain = Oot3dPicaCompositionDomain::Ui;
+                    case Sm3dlPicaCompositionLayer::Ui:
+                        domain = Sm3dlPicaCompositionDomain::Ui;
                         break;
-                    case Oot3dPicaCompositionLayer::Unknown:
+                    case Sm3dlPicaCompositionLayer::Unknown:
                         break;
                 }
                 mRegisterWriter.SnapshotInto(
@@ -1818,15 +1818,15 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                         mGeometryFloatUniforms, mDirtyGeometryFloatPagesMask,
                         mGeometryShader.FloatUniforms);
                 }
-                const Oot3dPicaShaderState& geometryShader =
+                const Sm3dlPicaShaderState& geometryShader =
                     mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
-                Oot3dPicaDrawPacketSource source;
+                Sm3dlPicaDrawPacketSource source;
                 source.CommandListAddress = commandListAddress;
                 source.CommandListOffsetWords = valueOffset;
                 source.CompositionDomain = domain;
                 source.Composition = composition;
                 if (metadata != nullptr &&
-                    domain == Oot3dPicaCompositionDomain::Scene) {
+                    domain == Sm3dlPicaCompositionDomain::Scene) {
                     source.LightBinding = &metadata->LightBinding;
                 }
                 source.Indexed = registerId == kPicaTriggerDrawIndexed;
@@ -1894,7 +1894,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                             mPicaRegisters[id] = val;
                             dirtyPages |=
                                 static_cast<uint32_t>(val != old)
-                                << (id >> Oot3dPicaRegisterFile::PageShift);
+                                << (id >> Sm3dlPicaRegisterFile::PageShift);
                         };
                         if (parameterMask == 0xFU) {
                             writeReg(registerId, value);
@@ -1958,11 +1958,11 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                 const auto* metadata = resolveComposition(offsetWords);
                 auto composition = metadata != nullptr
                     ? metadata->Attribution
-                    : mCommandListCompositionDomain == Oot3dPicaCompositionDomain::Ui
-                        ? Oot3dPicaCompositionAttribution{
-                              Oot3dPicaCompositionLayer::Ui,
-                              Oot3dPicaCompositionProvenance::NativeUiLifecycle, 0U, 0U}
-                        : Oot3dPicaCompositionAttribution{};
+                    : mCommandListCompositionDomain == Sm3dlPicaCompositionDomain::Ui
+                        ? Sm3dlPicaCompositionAttribution{
+                              Sm3dlPicaCompositionLayer::Ui,
+                              Sm3dlPicaCompositionProvenance::NativeUiLifecycle, 0U, 0U}
+                        : Sm3dlPicaCompositionAttribution{};
                 if (composition.TemporalIdentity.Available()) {
                     const uint64_t address = uint64_t{commandListAddress} + uint64_t{offsetWords} * 4U;
                     if (metadata == nullptr || composition.TemporalPacketBeginAddress == 0 ||
@@ -1974,15 +1974,15 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                 composition.TemporalPacketBeginAddress = 0;
                 auto domain = mCommandListCompositionDomain;
                 switch (composition.Layer) {
-                    case Oot3dPicaCompositionLayer::OpaqueWorld:
-                    case Oot3dPicaCompositionLayer::TransparentWorld:
-                    case Oot3dPicaCompositionLayer::Atmosphere:
-                        domain = Oot3dPicaCompositionDomain::Scene;
+                    case Sm3dlPicaCompositionLayer::OpaqueWorld:
+                    case Sm3dlPicaCompositionLayer::TransparentWorld:
+                    case Sm3dlPicaCompositionLayer::Atmosphere:
+                        domain = Sm3dlPicaCompositionDomain::Scene;
                         break;
-                    case Oot3dPicaCompositionLayer::Ui:
-                        domain = Oot3dPicaCompositionDomain::Ui;
+                    case Sm3dlPicaCompositionLayer::Ui:
+                        domain = Sm3dlPicaCompositionDomain::Ui;
                         break;
-                    case Oot3dPicaCompositionLayer::Unknown:
+                    case Sm3dlPicaCompositionLayer::Unknown:
                         break;
                 }
                 mRegisterWriter.SnapshotInto(
@@ -1995,17 +1995,17 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                         mGeometryFloatUniforms, mDirtyGeometryFloatPagesMask,
                         mGeometryShader.FloatUniforms);
                 }
-                const Oot3dPicaShaderState& geometryShader =
+                const Sm3dlPicaShaderState& geometryShader =
                     mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
                 if (mInPlaceDrawPackets && !mDiagnosticHistoryEnabled &&
                     mPacketSink != nullptr) {
                     // The sink constructs the packet where it keeps it.
-                    Oot3dPicaDrawPacketSource source;
+                    Sm3dlPicaDrawPacketSource source;
                     source.CommandListAddress = commandListAddress;
                     source.CommandListOffsetWords = offsetWords;
                     source.CompositionDomain = domain;
                     source.Composition = composition;
-                    if (metadata != nullptr && domain == Oot3dPicaCompositionDomain::Scene)
+                    if (metadata != nullptr && domain == Sm3dlPicaCompositionDomain::Scene)
                         source.LightBinding = &metadata->LightBinding;
                     source.Indexed = id == kPicaTriggerDrawIndexed;
                     source.Registers = &mPicaRegisters;
@@ -2022,13 +2022,13 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                     }
                     drawSubmitted = true;
                 } else {
-                Oot3dPicaDrawPacket draw(
+                Sm3dlPicaDrawPacket draw(
                     commandListAddress, offsetWords,
                     domain, composition,
                     id == kPicaTriggerDrawIndexed, mPagedRegisters,
                     mVertexShader, geometryShader, mFogLut, mProcTexLuts,
                     mLightingLuts, mDefaultAttributes);
-                if (metadata != nullptr && domain == Oot3dPicaCompositionDomain::Scene)
+                if (metadata != nullptr && domain == Sm3dlPicaCompositionDomain::Scene)
                     draw.LightBinding = metadata->LightBinding;
                 if (mPacketSink != nullptr &&
                     !mPacketSink->SubmitDrawPacket(draw, error)) {
@@ -2054,10 +2054,10 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
                 if (byteMatches) {
                     if (!drawSubmitted) {
                         mPendingInterrupts.push_back(
-                            Oot3dPicaInterruptId::P3d);
+                            Sm3dlPicaInterruptId::P3d);
                     } else if (mPacketSink != nullptr &&
                                !mPacketSink->SubmitInterruptAfterGpuWork(
-                                   Oot3dPicaInterruptId::P3d, error)) {
+                                   Sm3dlPicaInterruptId::P3d, error)) {
                         return false;
                     }
                     stopRequested =
@@ -2197,7 +2197,7 @@ bool Oot3dNativePicaFrontend::SubmitGspCommand(
     return true;
 }
 
-std::optional<uint32_t> Oot3dNativePicaFrontend::ReadHardwareRegister(
+std::optional<uint32_t> Sm3dlNativePicaFrontend::ReadHardwareRegister(
     uint32_t offset) const {
     const auto found = mHardwareRegisters.find(offset);
     return found == mHardwareRegisters.end()
@@ -2205,52 +2205,52 @@ std::optional<uint32_t> Oot3dNativePicaFrontend::ReadHardwareRegister(
                : std::optional<uint32_t>(found->second);
 }
 
-size_t Oot3dNativePicaFrontend::HardwareWriteCount() const {
+size_t Sm3dlNativePicaFrontend::HardwareWriteCount() const {
     return mHardwareWriteCount;
 }
 
-std::span<const Oot3dPicaHardwareRegisterWrite>
-Oot3dNativePicaFrontend::PendingWrites() const {
+std::span<const Sm3dlPicaHardwareRegisterWrite>
+Sm3dlNativePicaFrontend::PendingWrites() const {
     return mPendingWrites;
 }
 
-std::vector<Oot3dPicaHardwareRegisterWrite>
-Oot3dNativePicaFrontend::TakePendingWrites() {
+std::vector<Sm3dlPicaHardwareRegisterWrite>
+Sm3dlNativePicaFrontend::TakePendingWrites() {
     auto result = std::move(mPendingWrites);
     mPendingWrites.clear();
     return result;
 }
 
-std::optional<uint32_t> Oot3dNativePicaFrontend::ReadPicaRegister(
+std::optional<uint32_t> Sm3dlNativePicaFrontend::ReadPicaRegister(
     uint16_t registerId) const {
     return registerId < mPicaRegisters.size()
                ? std::optional<uint32_t>(mPicaRegisters[registerId])
                : std::nullopt;
 }
 
-std::span<const Oot3dGspCommandPacket>
-Oot3dNativePicaFrontend::PendingGspCommands() const {
+std::span<const Sm3dlGspCommandPacket>
+Sm3dlNativePicaFrontend::PendingGspCommands() const {
     return mPendingGspCommands;
 }
 
-std::span<const Oot3dPicaRegisterWrite>
-Oot3dNativePicaFrontend::PendingRegisterWrites() const {
+std::span<const Sm3dlPicaRegisterWrite>
+Sm3dlNativePicaFrontend::PendingRegisterWrites() const {
     return mPendingRegisterWrites;
 }
 
-std::span<const Oot3dPicaDrawPacket>
-Oot3dNativePicaFrontend::PendingDrawPackets() const {
+std::span<const Sm3dlPicaDrawPacket>
+Sm3dlNativePicaFrontend::PendingDrawPackets() const {
     return mPendingDrawPackets;
 }
 
-std::vector<Oot3dPicaInterruptId>
-Oot3dNativePicaFrontend::TakePendingInterrupts() {
+std::vector<Sm3dlPicaInterruptId>
+Sm3dlNativePicaFrontend::TakePendingInterrupts() {
     auto result = std::move(mPendingInterrupts);
     mPendingInterrupts.clear();
     return result;
 }
 
-nlohmann::json Oot3dNativePicaFrontend::CaptureState() const {
+nlohmann::json Sm3dlNativePicaFrontend::CaptureState() const {
     std::vector<std::pair<uint32_t, uint32_t>> hardwareRegisters(
         mHardwareRegisters.begin(), mHardwareRegisters.end());
     std::sort(hardwareRegisters.begin(), hardwareRegisters.end());
@@ -2259,7 +2259,7 @@ nlohmann::json Oot3dNativePicaFrontend::CaptureState() const {
         interrupts.push_back(static_cast<uint32_t>(interrupt));
     }
     return {
-        {"format", "oot3d_native_pica_frontend_state_v1"},
+        {"format", "sm3dl_native_pica_frontend_state_v1"},
         {"hardware_registers", std::move(hardwareRegisters)},
         {"pica_registers", mPicaRegisters},
         {"vertex_shader", EncodeShaderState(mVertexShader, mVertexFloatUniforms)},
@@ -2291,12 +2291,12 @@ nlohmann::json Oot3dNativePicaFrontend::CaptureState() const {
     };
 }
 
-bool Oot3dNativePicaFrontend::RestoreState(const nlohmann::json& state,
+bool Sm3dlNativePicaFrontend::RestoreState(const nlohmann::json& state,
                                            std::string* error) {
     try {
         if (!state.is_object() ||
             state.value("format", std::string{}) !=
-                "oot3d_native_pica_frontend_state_v1") {
+                "sm3dl_native_pica_frontend_state_v1") {
             SetError(error, "native PICA frontend state format is invalid");
             return false;
         }
@@ -2311,8 +2311,8 @@ bool Oot3dNativePicaFrontend::RestoreState(const nlohmann::json& state,
         }
         decltype(mPicaRegisters) picaRegisters =
             state.at("pica_registers").get<decltype(mPicaRegisters)>();
-        Oot3dPicaShaderState vertexShader;
-        Oot3dPicaShaderState geometryShader;
+        Sm3dlPicaShaderState vertexShader;
+        Sm3dlPicaShaderState geometryShader;
         std::array<std::array<float, 4>, 96> vertexFloatUniforms{};
         std::array<std::array<float, 4>, 96> geometryFloatUniforms{};
         if (!DecodeShaderState(state.at("vertex_shader"), vertexShader,
@@ -2323,14 +2323,14 @@ bool Oot3dNativePicaFrontend::RestoreState(const nlohmann::json& state,
             return false;
         }
         auto lightingLuts =
-            std::make_shared<Oot3dPicaLightingLutState>();
+            std::make_shared<Sm3dlPicaLightingLutState>();
         if (const auto iterator = state.find("lighting_luts");
             iterator != state.end()) {
             lightingLuts->PackedEntries =
                 iterator->get<decltype(lightingLuts->PackedEntries)>();
         }
         lightingLuts->ContentHash =
-            ComputeOot3dPicaLightingLutContentHash(*lightingLuts);
+            ComputeSm3dlPicaLightingLutContentHash(*lightingLuts);
         lightingLuts->ContentHashAvailable = true;
         const auto decodeQueue = [](const nlohmann::json& encoded,
                                     PackedAttributeQueue& queue) {
@@ -2350,20 +2350,20 @@ bool Oot3dNativePicaFrontend::RestoreState(const nlohmann::json& state,
             SetError(error, "native PICA packed attribute queue is invalid");
             return false;
         }
-        std::vector<Oot3dPicaInterruptId> interrupts;
+        std::vector<Sm3dlPicaInterruptId> interrupts;
         for (const auto& encoded : state.at("pending_interrupts")) {
             const uint32_t raw = encoded.get<uint32_t>();
-            if (raw > static_cast<uint32_t>(Oot3dPicaInterruptId::Dma)) {
+            if (raw > static_cast<uint32_t>(Sm3dlPicaInterruptId::Dma)) {
                 SetError(error, "native PICA interrupt state is invalid");
                 return false;
             }
-            interrupts.push_back(static_cast<Oot3dPicaInterruptId>(raw));
+            interrupts.push_back(static_cast<Sm3dlPicaInterruptId>(raw));
         }
 
         mHardwareRegisters = std::move(hardwareRegisters);
         mPicaRegisters = picaRegisters;
         mRegisterWriter.Invalidate();
-        mPagedRegisters = Oot3dPicaRegisterFile{};
+        mPagedRegisters = Sm3dlPicaRegisterFile{};
         mDirtyRegisterPagesMask = 0xFFFFFFU;
         mVertexShader = std::move(vertexShader);
         mGeometryShader = std::move(geometryShader);
@@ -2420,4 +2420,4 @@ bool Oot3dNativePicaFrontend::RestoreState(const nlohmann::json& state,
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,5 +1,5 @@
 #pragma once
 
-struct Oot3dNativeGameLaunch;
+struct Sm3dlNativeGameLaunch;
 
-void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch& launch);
+void RunSm3dlNativeA32Window(const Sm3dlNativeGameLaunch& launch);

@@ -11,10 +11,10 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 inline constexpr std::string_view kNativeControlConfigSchema =
-    "oot3d_native_controls_v1";
+    "sm3dl_native_controls_v1";
 
 using NativeControlProfile = ThreeDsRecomp::Input::ControlProfile;
 
@@ -192,4 +192,4 @@ class NativeControlConfigRuntime final {
   NativeControlMotionObservation mLastMotion;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

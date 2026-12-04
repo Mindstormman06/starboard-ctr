@@ -1,19 +1,19 @@
-#include "fast/oot3d/pica_dynamic_rendering_scope.h"
+#include "fast/sm3dl/pica_dynamic_rendering_scope.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
 #include <array>
 #include <cstdlib>
 #include <string_view>
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include <NRI.h>
 #include "nri_interop_internal.h"
 #endif
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaDynamicRenderingScope::Impl {
     PFN_vkCmdBeginRenderingKHR BeginRendering = nullptr;
@@ -40,7 +40,7 @@ bool HasStencil(VkFormat format) {
            format == VK_FORMAT_D32_SFLOAT_S8_UINT;
 }
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 nri::ResolveOp ToNriResolveOp(VkResolveModeFlagBits mode) {
     switch (mode) {
         case VK_RESOLVE_MODE_MIN_BIT:
@@ -118,7 +118,7 @@ void CmdVkPicaGlobalBarrier(VkCommandBuffer command, bool incoming) {
 
 void PicaDynamicRenderingScope::Impl::CmdGlobalBarrier(
     uint32_t frameIndex, VkCommandBuffer command, bool incoming) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (PreferNriBarriers && Interop != nullptr &&
         CmdNriPicaGlobalBarrier(*Interop, frameIndex, incoming)) {
         ++ActiveNriGlobalBarrierCount;
@@ -162,15 +162,15 @@ bool PicaDynamicRenderingScope::Initialize(
     mImpl->DepthFormat = depthFormat;
     mImpl->DepthResolveMode = depthResolveMode;
     mImpl->Interop = interop;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const char* nriScope =
-        std::getenv("OOT3D_GRAPHICS_NRI_PICA_SCOPE");
+        std::getenv("SM3DL_GRAPHICS_NRI_PICA_SCOPE");
     mImpl->PreferNri =
         interop != nullptr && interop->Available() &&
         interop->DynamicRenderingAvailable() &&
         (nriScope == nullptr || std::string_view(nriScope) != "0");
     const char* nriBarriers =
-        std::getenv("OOT3D_GRAPHICS_NRI_PICA_BARRIERS");
+        std::getenv("SM3DL_GRAPHICS_NRI_PICA_BARRIERS");
     mImpl->PreferNriBarriers =
         interop != nullptr && interop->Available() &&
         (nriBarriers == nullptr ||
@@ -194,7 +194,7 @@ bool PicaDynamicRenderingScope::Begin(
     const bool multisampled =
         target.Samples != VK_SAMPLE_COUNT_1_BIT;
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->PreferNri &&
         ValidatePicaNriRenderingTarget(
             target, mImpl->DepthResolveMode)) {
@@ -358,7 +358,7 @@ bool PicaDynamicRenderingScope::Begin(
 void PicaDynamicRenderingScope::End(
     uint32_t frameIndex, VkCommandBuffer command) {
     if (!mImpl->IsActive) return;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->ActiveNri) {
         nri::CoreInterface* core =
             NriInteropAccess::Core(*mImpl->Interop);
@@ -410,6 +410,6 @@ PicaDynamicRenderingScope::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

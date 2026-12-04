@@ -6,9 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-enum class Oot3dAotFlagMask : uint8_t {
+enum class Sm3dlAotFlagMask : uint8_t {
     None = 0,
     V = 1U << 0U,
     C = 1U << 1U,
@@ -19,20 +19,20 @@ enum class Oot3dAotFlagMask : uint8_t {
     Nzcv = (1U << 3U) | (1U << 2U) | (1U << 1U) | (1U << 0U),
 };
 
-constexpr Oot3dAotFlagMask operator|(
-    Oot3dAotFlagMask left, Oot3dAotFlagMask right) noexcept {
-    return static_cast<Oot3dAotFlagMask>(
+constexpr Sm3dlAotFlagMask operator|(
+    Sm3dlAotFlagMask left, Sm3dlAotFlagMask right) noexcept {
+    return static_cast<Sm3dlAotFlagMask>(
         static_cast<uint8_t>(left) | static_cast<uint8_t>(right));
 }
 
-constexpr bool Oot3dAotFlagLive(
-    Oot3dAotFlagMask mask, Oot3dAotFlagMask flag) noexcept {
+constexpr bool Sm3dlAotFlagLive(
+    Sm3dlAotFlagMask mask, Sm3dlAotFlagMask flag) noexcept {
     return (static_cast<uint8_t>(mask) & static_cast<uint8_t>(flag)) != 0U;
 }
 
-class Oot3dAotLazyFlags {
+class Sm3dlAotLazyFlags {
   public:
-    explicit Oot3dAotLazyFlags(uint32_t cpsr) noexcept {
+    explicit Sm3dlAotLazyFlags(uint32_t cpsr) noexcept {
         AssignPackedNzcv(cpsr);
     }
 
@@ -42,7 +42,7 @@ class Oot3dAotLazyFlags {
     [[nodiscard]] bool V() const noexcept { return mV; }
 
     void AssignPackedNzcv(uint32_t cpsr) noexcept {
-        using namespace oot3d::recomp::a32;
+        using namespace sm3dl::recomp::a32;
         mN = (cpsr & kFlagN) != 0U;
         mZ = (cpsr & kFlagZ) != 0U;
         mC = (cpsr & kFlagC) != 0U;
@@ -50,73 +50,73 @@ class Oot3dAotLazyFlags {
     }
 
     [[nodiscard]] uint32_t Materialize(uint32_t preservedCpsr) const noexcept {
-        using namespace oot3d::recomp::a32;
+        using namespace sm3dl::recomp::a32;
         return (preservedCpsr & ~(kFlagN | kFlagZ | kFlagC | kFlagV)) |
                (mN ? kFlagN : 0U) | (mZ ? kFlagZ : 0U) |
                (mC ? kFlagC : 0U) | (mV ? kFlagV : 0U);
     }
 
-    void SetNz(uint32_t value, Oot3dAotFlagMask live) noexcept {
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::N)) {
+    void SetNz(uint32_t value, Sm3dlAotFlagMask live) noexcept {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::N)) {
             mN = (value & 0x80000000U) != 0U;
         }
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::Z)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::Z)) {
             mZ = value == 0U;
         }
     }
 
-    void SetNz64(uint64_t value, Oot3dAotFlagMask live) noexcept {
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::N)) {
+    void SetNz64(uint64_t value, Sm3dlAotFlagMask live) noexcept {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::N)) {
             mN = (value & UINT64_C(0x8000000000000000)) != 0U;
         }
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::Z)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::Z)) {
             mZ = value == 0U;
         }
     }
 
     void SetLogical(
-        uint32_t value, bool carry, Oot3dAotFlagMask live) noexcept {
+        uint32_t value, bool carry, Sm3dlAotFlagMask live) noexcept {
         SetNz(value, live);
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::C)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::C)) {
             mC = carry;
         }
     }
 
     void SetAdd(
-        uint32_t left, uint32_t right, Oot3dAotFlagMask live) noexcept {
+        uint32_t left, uint32_t right, Sm3dlAotFlagMask live) noexcept {
         const uint32_t value = left + right;
         SetNz(value, live);
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::C)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::C)) {
             mC = static_cast<uint64_t>(left) + right > UINT64_C(0xFFFFFFFF);
         }
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::V)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::V)) {
             mV = ((~(left ^ right) & (left ^ value)) & 0x80000000U) != 0U;
         }
     }
 
     void SetSubtract(
-        uint32_t left, uint32_t right, Oot3dAotFlagMask live) noexcept {
+        uint32_t left, uint32_t right, Sm3dlAotFlagMask live) noexcept {
         const uint32_t value = left - right;
         SetNz(value, live);
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::C)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::C)) {
             mC = left >= right;
         }
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::V)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::V)) {
             mV = (((left ^ right) & (left ^ value)) & 0x80000000U) != 0U;
         }
     }
 
     [[nodiscard]] uint32_t AddWithCarry(
         uint32_t left, uint32_t right, bool carryIn,
-        Oot3dAotFlagMask live) noexcept {
+        Sm3dlAotFlagMask live) noexcept {
         const uint64_t wide = static_cast<uint64_t>(left) + right +
                               (carryIn ? UINT64_C(1) : UINT64_C(0));
         const uint32_t value = static_cast<uint32_t>(wide);
         SetNz(value, live);
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::C)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::C)) {
             mC = wide > UINT64_C(0xFFFFFFFF);
         }
-        if (Oot3dAotFlagLive(live, Oot3dAotFlagMask::V)) {
+        if (Sm3dlAotFlagLive(live, Sm3dlAotFlagMask::V)) {
             mV = ((~(left ^ right) & (left ^ value)) & 0x80000000U) != 0U;
         }
         return value;
@@ -130,10 +130,10 @@ class Oot3dAotLazyFlags {
 };
 
 
-class Oot3dAotArchitecturalState {
+class Sm3dlAotArchitecturalState {
   public:
-    explicit Oot3dAotArchitecturalState(
-        oot3d::recomp::a32::GuestState& guest) noexcept
+    explicit Sm3dlAotArchitecturalState(
+        sm3dl::recomp::a32::GuestState& guest) noexcept
         : mGuest(guest), Flags(guest.cpsr), mPreservedCpsr(guest.cpsr) {
         for (size_t index = 0; index < R.size(); ++index) {
             R[index] = guest.r[index];
@@ -182,96 +182,96 @@ class Oot3dAotArchitecturalState {
     }
 
     std::array<uint32_t, 15> R{};
-    Oot3dAotLazyFlags Flags;
+    Sm3dlAotLazyFlags Flags;
 
   private:
-    oot3d::recomp::a32::GuestState& mGuest;
+    sm3dl::recomp::a32::GuestState& mGuest;
     uint32_t mPreservedCpsr = 0U;
 };
 
-inline void Oot3dAotSetNz(
-    Oot3dAotArchitecturalState& state, uint32_t value,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nz) noexcept {
+inline void Sm3dlAotSetNz(
+    Sm3dlAotArchitecturalState& state, uint32_t value,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nz) noexcept {
     state.Flags.SetNz(value, live);
 }
 
-inline void Oot3dAotSetNz(
-    Oot3dAotLazyFlags& flags, uint32_t value,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nz) noexcept {
+inline void Sm3dlAotSetNz(
+    Sm3dlAotLazyFlags& flags, uint32_t value,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nz) noexcept {
     flags.SetNz(value, live);
 }
 
-inline void Oot3dAotSetNz64(
-    Oot3dAotArchitecturalState& state, uint64_t value,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nz) noexcept {
+inline void Sm3dlAotSetNz64(
+    Sm3dlAotArchitecturalState& state, uint64_t value,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nz) noexcept {
     state.Flags.SetNz64(value, live);
 }
 
-inline void Oot3dAotSetNz64(
-    Oot3dAotLazyFlags& flags, uint64_t value,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nz) noexcept {
+inline void Sm3dlAotSetNz64(
+    Sm3dlAotLazyFlags& flags, uint64_t value,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nz) noexcept {
     flags.SetNz64(value, live);
 }
 
-inline void Oot3dAotSetLogicalFlags(
-    Oot3dAotArchitecturalState& state, uint32_t value, bool carry,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzc) noexcept {
+inline void Sm3dlAotSetLogicalFlags(
+    Sm3dlAotArchitecturalState& state, uint32_t value, bool carry,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzc) noexcept {
     state.Flags.SetLogical(value, carry, live);
 }
 
-inline void Oot3dAotSetLogicalFlags(
-    Oot3dAotLazyFlags& flags, uint32_t value, bool carry,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzc) noexcept {
+inline void Sm3dlAotSetLogicalFlags(
+    Sm3dlAotLazyFlags& flags, uint32_t value, bool carry,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzc) noexcept {
     flags.SetLogical(value, carry, live);
 }
 
-inline void Oot3dAotSetSubtractFlags(
-    Oot3dAotArchitecturalState& state,
+inline void Sm3dlAotSetSubtractFlags(
+    Sm3dlAotArchitecturalState& state,
     uint32_t left, uint32_t right,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzcv) noexcept {
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzcv) noexcept {
     state.Flags.SetSubtract(left, right, live);
 }
 
-inline void Oot3dAotSetSubtractFlags(
-    Oot3dAotLazyFlags& flags, uint32_t left, uint32_t right,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzcv) noexcept {
+inline void Sm3dlAotSetSubtractFlags(
+    Sm3dlAotLazyFlags& flags, uint32_t left, uint32_t right,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzcv) noexcept {
     flags.SetSubtract(left, right, live);
 }
 
-inline void Oot3dAotSetAddFlags(
-    Oot3dAotArchitecturalState& state,
+inline void Sm3dlAotSetAddFlags(
+    Sm3dlAotArchitecturalState& state,
     uint32_t left, uint32_t right,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzcv) noexcept {
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzcv) noexcept {
     state.Flags.SetAdd(left, right, live);
 }
 
-inline void Oot3dAotSetAddFlags(
-    Oot3dAotLazyFlags& flags, uint32_t left, uint32_t right,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzcv) noexcept {
+inline void Sm3dlAotSetAddFlags(
+    Sm3dlAotLazyFlags& flags, uint32_t left, uint32_t right,
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzcv) noexcept {
     flags.SetAdd(left, right, live);
 }
 
-inline uint32_t Oot3dAotAddWithCarry(
-    Oot3dAotArchitecturalState& state,
+inline uint32_t Sm3dlAotAddWithCarry(
+    Sm3dlAotArchitecturalState& state,
     uint32_t left, uint32_t right, bool carryIn, bool setFlags,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzcv) noexcept {
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzcv) noexcept {
     return state.Flags.AddWithCarry(
         left, right, carryIn,
-        setFlags ? live : Oot3dAotFlagMask::None);
+        setFlags ? live : Sm3dlAotFlagMask::None);
 }
 
-inline uint32_t Oot3dAotAddWithCarry(
-    Oot3dAotLazyFlags& flags,
+inline uint32_t Sm3dlAotAddWithCarry(
+    Sm3dlAotLazyFlags& flags,
     uint32_t left, uint32_t right, bool carryIn, bool setFlags,
-    Oot3dAotFlagMask live = Oot3dAotFlagMask::Nzcv) noexcept {
+    Sm3dlAotFlagMask live = Sm3dlAotFlagMask::Nzcv) noexcept {
     return flags.AddWithCarry(
         left, right, carryIn,
-        setFlags ? live : Oot3dAotFlagMask::None);
+        setFlags ? live : Sm3dlAotFlagMask::None);
 }
 
-inline void Oot3dAotSetSaturationFlag(
-    Oot3dAotArchitecturalState& state, bool saturated) noexcept {
+inline void Sm3dlAotSetSaturationFlag(
+    Sm3dlAotArchitecturalState& state, bool saturated) noexcept {
     state.SetSaturationFlag(saturated);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

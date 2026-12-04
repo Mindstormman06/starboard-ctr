@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 namespace {
 
 constexpr std::uint32_t kConditionMask = 0xF0000000U;
@@ -961,4 +961,4 @@ ExecutionResult ExecuteVfpScalar(
     return Fallthrough(state, pc);
 }
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

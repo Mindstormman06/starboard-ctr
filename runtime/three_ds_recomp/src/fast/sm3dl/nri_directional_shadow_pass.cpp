@@ -1,17 +1,17 @@
-#include "fast/oot3d/nri_directional_shadow_pass.h"
+#include "fast/sm3dl/nri_directional_shadow_pass.h"
 
-#include "fast/oot3d/contact_shadows.h"
+#include "fast/sm3dl/contact_shadows.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/pica_directional_shadow_caster.h"
-#include "fast/oot3d/pica_directional_shadow_semantics.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/pica_directional_shadow_caster.h"
+#include "fast/sm3dl/pica_directional_shadow_semantics.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 #include "fast/renderer3ds/pica_room_shadow_selection.h"
 #include "fast/renderer3ds/virtual_shadow_keyframes.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #include <NRI.h>
 #endif
@@ -35,7 +35,7 @@
 #include <utility>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kFrameSlots = 2U;
@@ -133,7 +133,7 @@ VkFormat CasterTextureFormat(const PicaSceneTextureBinding& texture) noexcept {
                                                                         : VK_FORMAT_R8G8B8A8_UNORM;
 }
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 // The sampler the ordered draw binds for this texture: native filters (a mip
 // filter only with more than one uploaded level), PICA wrap modes and the
 // native LOD clamp within the uploaded chain. The LOD bias stays in the program.
@@ -175,7 +175,7 @@ uint64_t CasterSamplerKey(const nri::SamplerDesc& desc) noexcept {
 }
 #endif
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 nri::Topology ToNriTopology(PicaSceneTopology topology) {
     switch (topology) {
         case PicaSceneTopology::TriangleList:
@@ -280,7 +280,7 @@ struct NriDirectionalShadowPass::Impl {
     NriDirectionalShadowExecutionStage LastStage = NriDirectionalShadowExecutionStage::NotAttempted;
     EffectPassBarrierExecution LastShadowMapBarrierExecution;
     std::string Reason = "NRI directional shadow pass is not initialized";
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* ShadowLayout = nullptr;
     struct FrameDescriptors {
@@ -359,7 +359,7 @@ struct NriDirectionalShadowPass::Impl {
         OwnedStates.Clear();
     }
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     TargetHistory* EnsureTarget(const ShadowTargetKey& key, uint32_t resolution, uint64_t frameId) {
         // The host has waited for this frame slot's fence. An atlas last
         // referenced a full slot rotation ago can no longer be sampled.
@@ -536,7 +536,7 @@ struct NriDirectionalShadowPass::Impl {
                 return reject();
             }
             vertex = Compile(Interop->Shaders(), casterShader.Source, Renderer::SpirvStage::Vertex,
-                             "oot3d_nri_directional_shadow.vert");
+                             "sm3dl_nri_directional_shadow.vert");
             if (UsesAlphaCasterProgram(caster)) {
                 const auto alphaShader = BuildPicaShadowCasterAlphaFragmentShader(
                     caster.FragmentShader->Source, caster.FragmentShader->Key, caster.FragmentShader->FragmentHooks);
@@ -544,10 +544,10 @@ struct NriDirectionalShadowPass::Impl {
                     return reject();
                 }
                 fragment = Compile(Interop->Shaders(), alphaShader.Source, Renderer::SpirvStage::Fragment,
-                                   "oot3d_nri_shadow_caster_alpha.frag");
+                                   "sm3dl_nri_shadow_caster_alpha.frag");
             } else {
                 fragment = Compile(Interop->Shaders(), kPicaDirectionalShadowFragmentShader,
-                                   Renderer::SpirvStage::Fragment, "oot3d_nri_directional_shadow.frag");
+                                   Renderer::SpirvStage::Fragment, "sm3dl_nri_directional_shadow.frag");
             }
         } catch (const std::exception&) { return reject(); }
         const std::array<nri::ShaderDesc, 2> shaders{ {
@@ -764,17 +764,17 @@ struct NriDirectionalShadowPass::Impl {
             if (!casterShader.Applied())
                 return reject();
             vertex = Compile(Interop->Shaders(), casterShader.Source, Renderer::SpirvStage::Vertex,
-                             "oot3d_nri_point_shadow.vert");
+                             "sm3dl_nri_point_shadow.vert");
             if (UsesAlphaCasterProgram(caster)) {
                 const auto alphaShader = BuildPicaShadowCasterAlphaFragmentShader(
                     caster.FragmentShader->Source, caster.FragmentShader->Key, caster.FragmentShader->FragmentHooks);
                 if (!alphaShader.Applied())
                     return reject();
                 fragment = Compile(Interop->Shaders(), alphaShader.Source, Renderer::SpirvStage::Fragment,
-                                   "oot3d_nri_shadow_caster_alpha.frag");
+                                   "sm3dl_nri_shadow_caster_alpha.frag");
             } else {
                 fragment = Compile(Interop->Shaders(), kPicaDirectionalShadowFragmentShader,
-                                   Renderer::SpirvStage::Fragment, "oot3d_nri_directional_shadow.frag");
+                                   Renderer::SpirvStage::Fragment, "sm3dl_nri_directional_shadow.frag");
             }
         } catch (const std::exception&) { return reject(); }
         const std::array<nri::ShaderDesc, 2> shaders{ {
@@ -920,7 +920,7 @@ struct NriDirectionalShadowPass::Impl {
         if (ContactPipelines[length] != nullptr)
             return ContactPipelines[length];
         try {
-            const std::string name = "oot3d_contact_shadows_" + std::to_string(length) + ".comp";
+            const std::string name = "sm3dl_contact_shadows_" + std::to_string(length) + ".comp";
             const auto shader = Compile(Interop->Shaders(), ContactShadowComputeShader(length),
                                         Renderer::SpirvStage::Compute, name.c_str());
             nri::ComputePipelineDesc pipeline{};
@@ -1104,7 +1104,7 @@ bool NriDirectionalShadowPass::Initialize(VkPhysicalDevice physicalDevice, VkDev
     mImpl->PhysicalDevice = physicalDevice;
     mImpl->Device = device;
     mImpl->Interop = &interop;
-    if (const char* enabled = std::getenv("OOT3D_GRAPHICS_NRI_DIRECTIONAL_SHADOWS");
+    if (const char* enabled = std::getenv("SM3DL_GRAPHICS_NRI_DIRECTIONAL_SHADOWS");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mImpl->Reason = "NRI directional shadows disabled by environment";
         return false;
@@ -1117,7 +1117,7 @@ bool NriDirectionalShadowPass::Initialize(VkPhysicalDevice physicalDevice, VkDev
         mImpl->Reason = "NRI directional shadows require dynamic rendering";
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     mImpl->Reason = "NRI directional shadows were not compiled";
     return false;
 #else
@@ -1299,7 +1299,7 @@ bool NriDirectionalShadowPass::ExecuteMap(const NriDirectionalShadowExecuteDesc&
     mImpl->LastKeyframes = {};
     mImpl->LastStage = NriDirectionalShadowExecutionStage::NotAttempted;
     mImpl->LastShadowMapBarrierExecution = {};
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     (void)sceneView;
     (void)shadowMapBarrierPlan;
@@ -1482,7 +1482,7 @@ bool NriDirectionalShadowPass::ExecuteMap(const NriDirectionalShadowExecuteDesc&
             using Class = Renderer3ds::PicaRoomShadowCasterClass;
             const auto* published = selection.PublishedScene;
             std::fprintf(stderr,
-                         "TRIAEVUM_ROOM_SHADOW_SHELL event=replace status=%s frame=%llu native_casters=%zu "
+                         "SM3DL_ROOM_SHADOW_SHELL event=replace status=%s frame=%llu native_casters=%zu "
                          "shell_triangles=%zu rooms=%zu scope=%llu native_candidates=%zu native_drawable=%zu "
                          "room_candidates=%zu snapshots=%zu ready_snapshots=%zu missing_snapshots=%zu "
                          "reject_unknown_domain=%zu reject_other_domain=%zu reject_actor=%zu reject_other_pass=%zu "
@@ -1910,7 +1910,7 @@ bool NriDirectionalShadowPass::ExecutePointMaps(const NriPointShadowExecuteDesc&
                                                 const NativeSceneView& sceneView,
                                                 const EffectPassBarrierPlan& pointShadowMapBarrierPlan) {
     mImpl->LastPoint = {};
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     (void)sceneView;
     (void)pointShadowMapBarrierPlan;
@@ -2230,7 +2230,7 @@ void NriDirectionalShadowPass::InvalidateScreenResources() {
 
 void NriDirectionalShadowPass::Shutdown() {
     mImpl->DestroyOwnedTextures();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         for (auto& frame : mImpl->Frames) {
             for (nri::Descriptor* view : frame.TransientViews) {
@@ -2290,7 +2290,7 @@ void NriDirectionalShadowPass::Shutdown() {
 }
 
 bool NriDirectionalShadowPass::Available() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Reason.empty() && mImpl->Interop != nullptr && mImpl->Core != nullptr &&
            mImpl->ShadowLayout != nullptr && mImpl->ReceiverSampler != VK_NULL_HANDLE;
 #else
@@ -2330,6 +2330,6 @@ const std::string& NriDirectionalShadowPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

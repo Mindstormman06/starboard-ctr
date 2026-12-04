@@ -1,5 +1,5 @@
 {
-  "schema": "oot3d.native_game.input_timeline.v1",
+  "schema": "sm3dl.native_game.input_timeline.v1",
   "segments": [
     {
       "start_frame": 28389,

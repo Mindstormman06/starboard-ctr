@@ -1,11 +1,11 @@
 #include "ctr_frame_boundary.h"
 #include "ctr_title_profile.h"
 #include "ctr_library_natives.h"
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_dsp_hle.h"
-#include "oot3d_native_a32_guest_state_dump.h"
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_pica_gx_worker.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_guest_state_dump.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_pica_gx_worker.h"
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 // The host services' side of the GX worker, with the worker replaced by a
 // list: what is queued, what the game thread still does itself, and when.
@@ -62,10 +62,10 @@ class FakePicaAsync final : public NativeA32CtrPicaAsync {
     unsigned WaitIdleCalls = 0;
     uint32_t Hold = 0;
 };
-using oot3d::recomp::a32::GuestState;
+using sm3dl::recomp::a32::GuestState;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_a32_ctr_host_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_a32_ctr_host_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -365,7 +365,7 @@ void TestGpuMemoryWriteOwnership() {
     uint32_t fault = 0, previous = 0;
     Require(memory.LoadExclusive(0x2000, 4, &value, &token, &fault) &&
                 memory.StoreExclusive(0x2000, 4, value, token, &fault) ==
-                    oot3d::recomp::a32::ExclusiveStoreResult::Success &&
+                    sm3dl::recomp::a32::ExclusiveStoreResult::Success &&
                 memory.AtomicSwap(0x2000, 4, 0, &previous, &fault),
             "atomic writes");
     Require(writes.size() == 7, "atomic same-value stores must revoke ownership");
@@ -423,7 +423,7 @@ void TestDeferredDeviceMemory() {
                 value == 0x83838383, "exclusive load observes device result");
     Require(publish(0x2000, 4, 0x94) &&
                 memory.StoreExclusive(0x2000, 4, 1, token, &fault) ==
-                    oot3d::recomp::a32::ExclusiveStoreResult::ReservationLost,
+                    sm3dl::recomp::a32::ExclusiveStoreResult::ReservationLost,
             "device publication invalidates the exclusive reservation");
     Require(memory.AtomicSwap(0x2000, 4, 0x12345678, &previous, &fault) &&
                 previous == 0x94949494 &&
@@ -498,7 +498,7 @@ void TestSharedPageDateTime() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.FixedDateTimeMilliseconds = kBase;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     NativeA32HostContext context{process, 0};
     GuestState state{};
@@ -566,10 +566,10 @@ void TestSharedPageDateTime() {
 
 
 // --- Objetos de sincronização do guest (perfil de outro título) ------------
-// Regressão do boot de títulos que não o OoT3D (Super Mario 3D Land):
+// Regressão do boot de títulos que não o SM3DL (Super Mario 3D Land):
 // CreateMutex/CreateSemaphore/ReleaseSemaphore/CreateTimer/SetTimer/
 // CancelTimer/ClearTimer e WaitSynchronization1/N com timeout faltavam no
-// HLE e paravam o boot com TRIAEVUM_HOST_REQUEST_UNSERVED.
+// HLE e paravam o boot com SM3DL_HOST_REQUEST_UNSERVED.
 constexpr uint32_t kTestResultTimeout = 0x09401BFEU;
 constexpr uint32_t kTestOutOfRange = 0xD8E007FDU;
 constexpr uint32_t kTestInvalidCombination = 0xE0E01BEEU;
@@ -648,7 +648,7 @@ void TestGuestMutexSemaphoreAndTimeouts() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.KernelWaitTimeouts = true;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -770,7 +770,7 @@ void TestGuestKernelTimers() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.KernelWaitTimeouts = true;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -872,11 +872,11 @@ void TestGuestKernelTimers() {
             "a closed kernel timer kept its schedule");
 }
 
-void TestOot3dProfileWaitsStayInfinite() {
-    // Perfil do OoT3D (defaults): timeout ignorado como sempre foi, e serviço
+void TestSm3dlProfileWaitsStayInfinite() {
+    // Perfil do SM3DL (defaults): timeout ignorado como sempre foi, e serviço
     // desconhecido continua sendo falha nomeada do host.
     NativeA32CtrHostServices host(MakeConfig());
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -887,10 +887,10 @@ void TestOot3dProfileWaitsStayInfinite() {
     Require(guest.Wait1(1, event, 0) == NativeA32HostAction::Wait &&
                 guest.WaitN(2, event, 1'000'000) == NativeA32HostAction::Wait &&
                 !host.NextSleepWakeTick().has_value(),
-            "the OoT3D profile started honoring wait timeouts");
+            "the SM3DL profile started honoring wait timeouts");
     Require(host.SvcEvents().back().Name.find(":timeout=") ==
                 std::string::npos,
-            "the OoT3D profile changed the WaitSynchronizationN event name");
+            "the SM3DL profile changed the WaitSynchronizationN event name");
 }
 
 uint32_t OpenSrv(GuestThreads& guest) {
@@ -932,7 +932,7 @@ void TestUnknownServicesAreLoggedStubs() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.StubUnknownServices = true;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -980,7 +980,7 @@ void TestUnknownServicesAreLoggedStubs() {
                 memory.Read32(0x1FF82080, &header) && header == 0x00090040,
             "srv:Subscribe was not stubbed");
 
-    // Perfil OoT3D: serviço desconhecido continua falha nomeada.
+    // Perfil SM3DL: serviço desconhecido continua falha nomeada.
     NativeA32CtrHostServices strictHost(MakeConfig());
     NativeA32Process strictProcess(registry, strictHost);
     MakeGuestThreads(strictProcess);
@@ -988,7 +988,7 @@ void TestUnknownServicesAreLoggedStubs() {
     const uint32_t strictSrv = OpenSrv(strict);
     Require(GetServiceHandle(strict, strictSrv, "ptm:u", nullptr) ==
                 NativeA32HostAction::Fault,
-            "the OoT3D profile stubbed an unknown service");
+            "the SM3DL profile stubbed an unknown service");
 }
 
 // --- Rotinas da biblioteca do RVCT pelos bytes (ctr_library_natives.h) -------
@@ -1086,12 +1086,12 @@ void TestRvctLibraryNatives() {
 }
 
 // --- Perfil de título no executável com janela ------------------------------
-// oot3d_native_a32_window_setup.cpp ligava sempre os ganchos por PC do OoT3D
+// sm3dl_native_a32_window_setup.cpp ligava sempre os ganchos por PC do SM3DL
 // (projeção, PlayState, composição PICA, UI, TopScreen), typed gameplay, mass
 // e true AOT e os núcleos manuais: num outro code.bin esses PCs caem no meio
-// de funções quaisquer. O perfil genérico desliga tudo isso; o do OoT3D (com
+// de funções quaisquer. O perfil genérico desliga tudo isso; o do SM3DL (com
 // ou sem title_id no manifesto) mantém tudo ligado.
-void TestWindowProfileGatesOot3dHooks() {
+void TestWindowProfileGatesSm3dlHooks() {
     for (const std::optional<uint64_t> titleId :
          {std::optional<uint64_t>{}, std::optional<uint64_t>{0x0004000000053F00ULL},
           std::optional<uint64_t>{0x0004000000123400ULL}}) {
@@ -1110,9 +1110,9 @@ void TestWindowProfileGatesOot3dHooks() {
 }
 
 // --- Fronteira de quadro (ctr_frame_boundary.h) ---------------------------
-// O executável detectava o fim do quadro só por PCs do OoT3D (0x00417014...),
+// O executável detectava o fim do quadro só por PCs do SM3DL (0x00417014...),
 // que não existem em outro code.bin. O provedor genérico usa o commit de
-// framebuffer no GSP apresentado no VBlank; o OoT3D continua nos PCs.
+// framebuffer no GSP apresentado no VBlank; o SM3DL continua nos PCs.
 void TestFrameBoundaryProviderSelection() {
     for (const std::optional<uint64_t> titleId :
          {std::optional<uint64_t>{}, std::optional<uint64_t>{0x0004000000053F00ULL}}) {
@@ -1132,7 +1132,7 @@ void TestGspFrameBoundaryProvider() {
                 gsp.Stats().Boundaries == 0U && gsp.Stats().VBlanks == 2U,
             "a VBlank without a framebuffer commit closed a frame");
     Require(!gsp.ObserveGuestBlock(0x00417014U),
-            "the GSP provider reacted to an OoT3D guest PC");
+            "the GSP provider reacted to an SM3DL guest PC");
     // Topo e baixo no mesmo VBlank: um quadro só.
     gsp.ObserveFramebufferCommit(0U, FrameBoundaryCommitKind::SharedMemoryInfo);
     gsp.ObserveFramebufferCommit(1U, FrameBoundaryCommitKind::SharedMemoryInfo);
@@ -1172,21 +1172,21 @@ void TestGspFrameBoundaryProvider() {
             "a long frame did not reach the 5+ interval bucket");
 }
 
-void TestOot3dFrameBoundaryMatchesGsp() {
+void TestSm3dlFrameBoundaryMatchesGsp() {
     // Ritmo do Zelda (30 quadros/s): GameState_Update, limitador e o swap do
     // nngx a cada dois VBlanks. Os dois provedores precisam concordar.
-    Oot3dGuestPcFrameBoundaryProvider oot;
+    Sm3dlGuestPcFrameBoundaryProvider oot;
     GspPresentFrameBoundaryProvider gsp;
     for (int frame = 0; frame < 30; ++frame) {
         Require(oot.ObserveGuestBlock(0x00417014U) &&
                     !oot.ObserveGuestBlock(0x003FD27CU) &&
                     !oot.ObserveGuestBlock(0x003FD3B8U) &&
                     !oot.ObserveGuestBlock(0x003FD3A8U),
-                "only GameState_Update may close an OoT3D frame");
+                "only GameState_Update may close an SM3DL frame");
         gsp.ObserveFramebufferCommit(0U, FrameBoundaryCommitKind::SharedMemoryInfo);
         gsp.ObserveFramebufferCommit(1U, FrameBoundaryCommitKind::SharedMemoryInfo);
         for (int vblank = 0; vblank < 2; ++vblank) {
-            Require(!oot.ObserveVBlank(), "an OoT3D VBlank closed a frame");
+            Require(!oot.ObserveVBlank(), "an SM3DL VBlank closed a frame");
             gsp.ObserveVBlank();
         }
     }
@@ -1196,7 +1196,7 @@ void TestOot3dFrameBoundaryMatchesGsp() {
                 gsp.Stats().IntervalHistogram[1] == 29U &&
                 oot.Stats().BoundariesPerVBlank() == 0.5 &&
                 gsp.Stats().BoundariesPerVBlank() == 0.5,
-            "the OoT3D and GSP frame boundaries disagree on a 30 Hz frame");
+            "the SM3DL and GSP frame boundaries disagree on a 30 Hz frame");
 }
 
 void TestHostReportsGspFrameBoundaries() {
@@ -1204,7 +1204,7 @@ void TestHostReportsGspFrameBoundaries() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.FrameBoundary = &frameBoundary;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -1288,7 +1288,7 @@ void TestHostReportsGspFrameBoundaries() {
 // (depois de 3365 SVCs).
 void TestCreateMemoryBlockOfGuestMemory() {
     NativeA32CtrHostServices host(MakeConfig());
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     std::string error;
@@ -1320,7 +1320,7 @@ void TestCreateMemoryBlockOfGuestMemory() {
 
 void TestThreadQueries() {
     NativeA32CtrHostServices host(MakeConfig());
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -1359,7 +1359,7 @@ void TestThreadQueries() {
 // substituta (CFNU, ponteiros relocados para 0x18000000), mapeado só leitura.
 void TestAptGetSharedFont() {
     NativeA32CtrHostServices host(MakeConfig());
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -1424,7 +1424,7 @@ void TestAptLibraryAppletMiiSelector() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.KernelWaitTimeouts = true;  // espera com timeout 0 = consulta
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -1611,11 +1611,11 @@ void TestAptLibraryAppletMiiSelector() {
 // Depois do seletor de Mii o SM3DL abre um diretório (0x080B0102) e caía no
 // err:f com "comando sem suporte". Semântica do Azahar (SaveDataArchive::
 // OpenDirectory, DiskDirectory::Read, entrada de 0x228 bytes); os arquivos do
-// diário de saves (.triaevum-*) não aparecem e o tamanho é o do arquivo
+// diário de saves (.sm3dl-*) não aparecem e o tamanho é o do arquivo
 // ativo do diário (o mesmo do GetSize).
 void TestFsOpenDirectory() {
     const auto directory = std::filesystem::temp_directory_path() /
-                           "oot3d_native_a32_ctr_host_test_directory";
+                           "sm3dl_native_a32_ctr_host_test_directory";
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);
     const auto save = directory / "save";
@@ -1631,7 +1631,7 @@ void TestFsOpenDirectory() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.SaveDataDirectory = save;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -1673,8 +1673,8 @@ void TestFsOpenDirectory() {
         return word(1);
     };
     // Diário no meio da execução (a recuperação já rodou no OpenArchive): uma
-    // sobra .triaevum-old e uma escrita sem flush em b.bin.triaevum-tmp.
-    writeFile(save / "b.bin.triaevum-old", 2);
+    // sobra .sm3dl-old e uma escrita sem flush em b.bin.sm3dl-tmp.
+    writeFile(save / "b.bin.sm3dl-old", 2);
     const uint32_t pathSize = writePath("/b.bin");
     call(fs, {0x080201C2U, 0U, archiveLow, archiveHigh, 3U, pathSize, 3U, 0U, (pathSize << 14U) | 2U,
               pathAddress});
@@ -1684,7 +1684,7 @@ void TestFsOpenDirectory() {
     Require(memory.WriteBytes(data, std::vector<uint8_t>(4U, 0x55U)), "cannot write the file data");
     call(file, {0x08030102U, 5U, 0U, 4U, 0U, (4U << 4U) | 0xAU, data});
     Require(word(0) == 0x08030082U && word(1) == 0U && word(2) == 4U, "File:Write failed");
-    Require(std::filesystem::exists(save / "b.bin.triaevum-tmp") &&
+    Require(std::filesystem::exists(save / "b.bin.sm3dl-tmp") &&
                 std::filesystem::file_size(save / "b.bin") == 5U,
             "the pending write did not go through the save journal");
     Require(openDirectory("/nope") == 0xC8804471U, "OpenDirectory of a missing path is not PathNotFound");
@@ -1754,7 +1754,7 @@ void TestFsOpenDirectory() {
     std::filesystem::remove_all(directory, ignored);
 }
 
-// --- Despejo periódico do estado do guest (TRIAEVUM_GUEST_STATE_DUMP) -------
+// --- Despejo periódico do estado do guest (SM3DL_GUEST_STATE_DUMP) -------
 // O Mario parava no logo sem erro; para saber em que cada thread espera, o
 // despejo mostra PC/LR, o último SVC de cada thread e os IPC que mudaram.
 void TestGuestStateDump() {
@@ -1764,7 +1764,7 @@ void TestGuestStateDump() {
                 !ParseGuestStateDumpInterval("30x") &&
                 !ParseGuestStateDumpInterval("-5") &&
                 ParseGuestStateDumpInterval("60") == std::optional<uint32_t>(60),
-            "TRIAEVUM_GUEST_STATE_DUMP interval parsing is wrong");
+            "SM3DL_GUEST_STATE_DUMP interval parsing is wrong");
     GuestStateDumper off(0);
     GuestStateDumper every30(30);
     Require(!off.Due(30) && !every30.Due(0) && !every30.Due(29) &&
@@ -1775,7 +1775,7 @@ void TestGuestStateDump() {
     config.StubUnknownServices = true;
     config.CollectIpcNameCounts = true;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -1807,27 +1807,27 @@ void TestGuestStateDump() {
     const auto has = [](const std::string& text, std::string_view needle) {
         return text.find(needle) != std::string::npos;
     };
-    Require(has(first, "TRIAEVUM_GUEST_STATE vblank=30 ") &&
+    Require(has(first, "SM3DL_GUEST_STATE vblank=30 ") &&
                 has(first, " pad=0x00000001 threads=3 ipc_counts=on gsp_shared=0x00000000\n"),
             "the dump header is missing VBlank, pad or thread count:\n" + first);
-    Require(has(first, "TRIAEVUM_GUEST_THREAD vblank=30 id=1 ") &&
+    Require(has(first, "SM3DL_GUEST_THREAD vblank=30 id=1 ") &&
                 has(first, "pc=0x00123456 lr=0x00abcdef") &&
                 has(first, "last_svc=\"WaitSynchronization1"),
             "the dump does not show where thread 1 waits:\n" + first);
     Require(has(first, "id=2 ") && has(first, "prio=0x31"),
             "the dump skips a thread or its priority:\n" + first);
-    Require(has(first, "TRIAEVUM_GUEST_IPC vblank=30 delta=2 total=2 name=\""),
+    Require(has(first, "SM3DL_GUEST_IPC vblank=30 delta=2 total=2 name=\""),
             "the dump does not count the repeated IPC:\n" + first);
     // Sem IPC novo, o despejo seguinte não repete as linhas IPC e o delta
     // de SVC é zero.
     const std::string second = dumper.Format(process, host, 60, 0U);
-    Require(!has(second, "TRIAEVUM_GUEST_IPC") && has(second, "svc_delta=0 "),
+    Require(!has(second, "SM3DL_GUEST_IPC") && has(second, "svc_delta=0 "),
             "the second dump repeated unchanged IPC counts:\n" + second);
     Require(memory.Write32(0x1FF82080, 0x00050000), "cannot write IPC");
     guest.State(0).r[0] = ptm;
     Require(guest.Svc(0, 0x32) == NativeA32HostAction::Resume, "stub IPC failed");
     const std::string third = dumper.Format(process, host, 90, 0U);
-    Require(has(third, "TRIAEVUM_GUEST_IPC vblank=90 delta=1 total=3 "),
+    Require(has(third, "SM3DL_GUEST_IPC vblank=90 delta=1 total=3 "),
             "the third dump did not report the IPC delta:\n" + third);
 
     // Faixas de memória: palavras little-endian; endereço sem mapa = unmapped.
@@ -1837,13 +1837,13 @@ void TestGuestStateDump() {
                 ParseGuestMemoryRanges("1ff82080:101").empty() &&
                 ParseGuestMemoryRanges("zz:4").empty() &&
                 ParseGuestMemoryRanges(nullptr).empty(),
-            "TRIAEVUM_GUEST_STATE_MEM parsing is wrong");
+            "SM3DL_GUEST_STATE_MEM parsing is wrong");
     Require(memory.Write32(0x1FF82080, 0x11223344U) &&
                 memory.Write32(0x1FF82084, 0xA0B0C0D0U),
             "cannot write the watched words");
     dumper.SetMemoryRanges(ParseGuestMemoryRanges("1ff82080:8,4:4"));
     const std::string fourth = dumper.Format(process, host, 120, 0U);
-    Require(has(fourth, "TRIAEVUM_GUEST_MEM vblank=120 addr=0x1ff82080 "
+    Require(has(fourth, "SM3DL_GUEST_MEM vblank=120 addr=0x1ff82080 "
                         "words=0x11223344 0xa0b0c0d0\n") &&
                 has(fourth, "addr=0x00000004 words=unmapped\n"),
             "the dump does not show the watched guest memory:\n" + fourth);
@@ -1864,7 +1864,7 @@ void TestGuestStateDump() {
 // Comportamento conferido no Azahar (file_sys/archive_selfncch.cpp).
 void TestSelfNcchArchive() {
     const auto directory = std::filesystem::temp_directory_path() /
-                           "oot3d_native_a32_ctr_host_test_selfncch";
+                           "sm3dl_native_a32_ctr_host_test_selfncch";
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);
     std::filesystem::create_directories(directory / "exefs");
@@ -1894,7 +1894,7 @@ void TestSelfNcchArchive() {
     config.RomFsImageOffset = 4;
     config.RomFsImageSize = romFsBytes.size() - 4U;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -2033,7 +2033,7 @@ void TestCfgAzaharDefaultBlocks() {
     NativeA32CtrHostConfig config = MakeConfig();
     config.StubUnknownServices = true;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     MakeGuestThreads(process);
     GuestThreads guest{host, process};
@@ -2081,15 +2081,15 @@ int main() {
     TestSelfNcchArchive();
     TestGuestStateDump();
     TestRvctLibraryNatives();
-    TestWindowProfileGatesOot3dHooks();
+    TestWindowProfileGatesSm3dlHooks();
     TestFrameBoundaryProviderSelection();
     TestGspFrameBoundaryProvider();
-    TestOot3dFrameBoundaryMatchesGsp();
+    TestSm3dlFrameBoundaryMatchesGsp();
     TestHostReportsGspFrameBoundaries();
     TestSharedPageDateTime();
     TestGuestMutexSemaphoreAndTimeouts();
     TestGuestKernelTimers();
-    TestOot3dProfileWaitsStayInfinite();
+    TestSm3dlProfileWaitsStayInfinite();
     TestUnknownServicesAreLoggedStubs();
     TestThreadQueries();
     TestCreateMemoryBlockOfGuestMemory();
@@ -2103,10 +2103,10 @@ int main() {
     TestBoundedSvcEventHistory();
     const std::filesystem::path romFsPath =
         std::filesystem::temp_directory_path() /
-        "oot3d_native_a32_ctr_host_test.romfs";
+        "sm3dl_native_a32_ctr_host_test.romfs";
     const std::filesystem::path saveDataPath =
         std::filesystem::temp_directory_path() /
-        "oot3d_native_a32_ctr_host_test_savedata";
+        "sm3dl_native_a32_ctr_host_test_savedata";
     std::error_code cleanupError;
     std::filesystem::remove_all(saveDataPath, cleanupError);
     // Backups do diário do save (<save>-backups, ao lado da pasta).
@@ -2127,7 +2127,7 @@ int main() {
     Require(memory.MapRegion(
                 {"tls", 0x1FF82000, 0x1000, true, false, {}}, &error),
             error);
-    Oot3dNativePicaFrontend picaFrontend;
+    Sm3dlNativePicaFrontend picaFrontend;
     NativeA32CtrHostConfig config = MakeConfig();
     config.RomFsImagePath = romFsPath;
     config.RomFsImageOffset = 4;
@@ -2139,7 +2139,7 @@ int main() {
     config.SaveDataDirectory = saveDataPath;
     config.ProfileRuntime = true;
     NativeA32CtrHostServices host(std::move(config));
-    const oot3d::recomp::a32::Registry registry{};
+    const sm3dl::recomp::a32::Registry registry{};
     NativeA32Process process(registry, host);
     NativeA32HostContext context{process, 0};
     GuestState state{};
@@ -2253,7 +2253,7 @@ int main() {
                 memory.Read64(0x1FF82088, &saveArchive, &faultAddress) &&
                 saveArchive != 0 &&
                 std::filesystem::is_directory(saveDataPath),
-            "FS:OpenArchive did not mount persistent OOT3D SaveData");
+            "FS:OpenArchive did not mount persistent SM3DL SaveData");
 
     constexpr std::array<uint8_t, 20> saveFilePath{
         '/', 0, 't', 0, 'e', 0, 's', 0, 't', 0,
@@ -2320,7 +2320,7 @@ int main() {
                 response == writeBytes.size(),
             "SaveData File:Write did not persist the mapped payload");
     // 05/11 (saves à prova de perda): o backend de pasta deixou de ser
-    // write-through. Write e SetSize vão para <arquivo>.triaevum-tmp e só
+    // write-through. Write e SetSize vão para <arquivo>.sm3dl-tmp e só
     // trocam o arquivo no Flush/Close/ControlArchive, como o save transacional
     // do 3DS; uma queda no meio não deixa mais o save metade novo. As mesmas
     // asserções de bytes e tamanho valem no ponto de confirmação (Flush).
@@ -3460,7 +3460,7 @@ int main() {
             "VBlank did not acknowledge the shared framebuffer update");
     uint8_t p3dInterrupt = 0;
     Require(host.SignalPicaInterrupt(
-                memory, Oot3dNativeGame::Oot3dPicaInterruptId::P3d) &&
+                memory, Sm3dlNativeGame::Sm3dlPicaInterruptId::P3d) &&
                 memory.Read8(0x1000000E, &p3dInterrupt) &&
                 memory.Read8(0x10000001, &gspInterruptCount) &&
                 gspInterruptCount == 3 && p3dInterrupt == 5,
@@ -3524,7 +3524,7 @@ int main() {
                 gspInterruptCount == 4 && dmaInterrupt == 6,
             "GSP DMA did not copy memory and signal native completion");
 
-    // GX worker (oot3d_native_pica_gx_worker.h), host side. A memory fill is
+    // GX worker (sm3dl_native_pica_gx_worker.h), host side. A memory fill is
     // queued; its guest memory is written at once, in the guest's order; its
     // interrupt comes when the game thread takes the finished request.
     {
@@ -3743,7 +3743,7 @@ int main() {
             "client_session:file:savedata") {
             object["file_path"] =
                 (std::filesystem::temp_directory_path() /
-                 "oot3d_native_a32_ctr_host_outside_savedata.dat")
+                 "sm3dl_native_a32_ctr_host_outside_savedata.dat")
                     .string();
             foundSaveDataObject = true;
             break;
@@ -3772,6 +3772,6 @@ int main() {
     std::filesystem::remove_all(saveDataPath, removeError);
     std::filesystem::remove_all(saveDataPath.string() + "-backups", removeError);
 
-    std::cout << "oot3d_native_a32_ctr_host_tests: ok\n";
+    std::cout << "sm3dl_native_a32_ctr_host_tests: ok\n";
     return 0;
 }

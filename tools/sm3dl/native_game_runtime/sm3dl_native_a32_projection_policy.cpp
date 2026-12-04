@@ -1,18 +1,18 @@
 // Block-entry policy of the A32 window: widescreen projection and guest observation hooks.
-#include "oot3d_native_a32_window_shared.h"
+#include "sm3dl_native_a32_window_shared.h"
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 void ApplyNativeWidescreenProjectionPolicy(
-    uint32_t pc, oot3d::recomp::a32::GuestState &state,
-    oot3d::recomp::a32::MemoryBus &memory, void *user) {
+    uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+    sm3dl::recomp::a32::MemoryBus &memory, void *user) {
   auto &runtime = *static_cast<NativeWidescreenProjectionState *>(user);
-  (void)Oot3dNativeGame::ApplyNativeActorVisibilityHook(
+  (void)Sm3dlNativeGame::ApplyNativeActorVisibilityHook(
       pc, state, memory, runtime.ActorVisibility);
-  if (pc == Oot3dNativeGame::kNativeQbfA4Blit && runtime.HdFonts && runtime.TraceMemory)
+  if (pc == Sm3dlNativeGame::kNativeQbfA4Blit && runtime.HdFonts && runtime.TraceMemory)
     runtime.HdFonts->ObserveBlit(state, *runtime.TraceMemory);
   if (runtime.TopScreenUiProfile &&
-      pc == Oot3dNativeGame::kTopScreenInputUpdateBoundary &&
+      pc == Sm3dlNativeGame::kTopScreenInputUpdateBoundary &&
       (runtime.OcarinaText == nullptr || !runtime.OcarinaText->Pending()) &&
       (runtime.PauseTransaction == nullptr || !runtime.PauseTransaction->Pending()) &&
       runtime.TopScreenInputClock != nullptr && runtime.TopScreenInput != nullptr) {
@@ -40,7 +40,7 @@ void ApplyNativeWidescreenProjectionPolicy(
         throw std::runtime_error("TopScreen copy latch: native update failed");
     }
     if (runtime.UiLifecycleBridge != nullptr && runtime.OcarinaText != nullptr) {
-      Oot3dNativeGame::TopScreenOcarinaGeometry geometry;
+      Sm3dlNativeGame::TopScreenOcarinaGeometry geometry;
       std::string textError;
       if (!runtime.UiLifecycleBridge->ReadOcarinaGeometry(geometry, &textError) ||
           !runtime.OcarinaText->Prepare(geometry, &textError))
@@ -52,13 +52,13 @@ void ApplyNativeWidescreenProjectionPolicy(
   if (pc == kPauseUiDrawReturn && runtime.TopScreenUiProfile &&
       runtime.TraceMemory != nullptr &&
       runtime.PendingTopScreenPauseChildRestore.has_value()) {
-    Oot3dNativeGame::EndTopScreenPauseChildSuppression(
+    Sm3dlNativeGame::EndTopScreenPauseChildSuppression(
         *runtime.TraceMemory, *runtime.PendingTopScreenPauseChildRestore);
     runtime.PendingTopScreenPauseChildRestore.reset();
   }
   // Its injected PauseUi_Draw returns here; close UI attribution before an
   // observable exit skips the remaining block-entry observations.
-  if (pc == Oot3dNativeGame::kTopScreenSystemPageBoundary &&
+  if (pc == Sm3dlNativeGame::kTopScreenSystemPageBoundary &&
       runtime.PicaCompositionTracker != nullptr)
     runtime.PicaCompositionTracker->ObserveBlockEntry(pc, state, memory);
   // The camera update entry resolves the FOV owner of 0x00478EB8, which
@@ -70,22 +70,22 @@ void ApplyNativeWidescreenProjectionPolicy(
       (pc != kTopScreenCameraNormal1Scalar ||
        runtime.TopScreenConfig.CameraZoomPercent != 100U);
   const bool enabledTopScreenItemExit =
-      !Oot3dNativeGame::IsTopScreenItemDispatchEntry(pc) ||
+      !Sm3dlNativeGame::IsTopScreenItemDispatchEntry(pc) ||
       (runtime.TopScreenInput != nullptr && runtime.TopScreenItems != nullptr &&
        runtime.TraceMemory != nullptr &&
-       Oot3dNativeGame::ShouldObserveTopScreenItemDispatch(
+       Sm3dlNativeGame::ShouldObserveTopScreenItemDispatch(
            pc, *runtime.TraceMemory, state, *runtime.TopScreenInput,
            *runtime.TopScreenItems));
-#if defined(OOT3D_NATIVE_DIRECT_AOT_PLUGIN)
+#if defined(SM3DL_NATIVE_DIRECT_AOT_PLUGIN)
   const bool wholeAotExecutionActive =
-      Oot3dNativeGame::Oot3dWholeAotPluginExecutionActive();
+      Sm3dlNativeGame::Sm3dlWholeAotPluginExecutionActive();
 #else
   const bool wholeAotExecutionActive =
-      Oot3dNativeGame::Oot3dWholeAotExecutionActive();
+      Sm3dlNativeGame::Sm3dlWholeAotExecutionActive();
 #endif
   if (wholeAotExecutionActive &&
       enabledTopScreenCameraExit && enabledTopScreenItemExit &&
-      (pc != Oot3dNativeGame::kTopScreenInputUpdateBoundary ||
+      (pc != Sm3dlNativeGame::kTopScreenInputUpdateBoundary ||
        (runtime.OcarinaText != nullptr && runtime.OcarinaText->NeedsExecution()) ||
        (runtime.PauseTransaction != nullptr && runtime.PauseTransaction->NeedsExecution())) &&
       (pc != kPauseUiDrawReturn ||
@@ -94,10 +94,10 @@ void ApplyNativeWidescreenProjectionPolicy(
                          runtime.WholeAotObservableExitPcs.end(), pc)) {
     if (runtime.ObservedExitPc != nullptr)
       *runtime.ObservedExitPc = pc;
-#if defined(OOT3D_NATIVE_DIRECT_AOT_PLUGIN)
-    Oot3dNativeGame::Oot3dWholeAotPluginObservableExit(pc, state);
+#if defined(SM3DL_NATIVE_DIRECT_AOT_PLUGIN)
+    Sm3dlNativeGame::Sm3dlWholeAotPluginObservableExit(pc, state);
 #else
-    Oot3dNativeGame::Oot3dWholeAotExitAt(pc, state);
+    Sm3dlNativeGame::Sm3dlWholeAotExitAt(pc, state);
 #endif
   }
   if (runtime.PlayerTemporalBridge != nullptr &&
@@ -107,7 +107,7 @@ void ApplyNativeWidescreenProjectionPolicy(
         runtime.FrameRatePolicy->GameplayClock().Context());
   }
   if (runtime.PicaCompositionTracker != nullptr &&
-      pc != Oot3dNativeGame::kTopScreenSystemPageBoundary) {
+      pc != Sm3dlNativeGame::kTopScreenSystemPageBoundary) {
     runtime.PicaCompositionTracker->ObserveBlockEntry(pc, state, memory);
   }
   if (runtime.TraceA32Blocks) {
@@ -152,9 +152,9 @@ void ApplyNativeWidescreenProjectionPolicy(
     const auto observation =
         runtime.UiLifecycleBridge->ObserveGuestEntry(pc);
     if (runtime.PicaCompositionDomain != nullptr &&
-        Oot3dNativeGame::BeginsNativeGameplayUiPresentation(observation)) {
+        Sm3dlNativeGame::BeginsNativeGameplayUiPresentation(observation)) {
       *runtime.PicaCompositionDomain =
-          Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui;
+          Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Ui;
     }
     if (runtime.TopScreenUiProfile) {
       runtime.UiLifecycleBridge->ApplyTopScreenGuestHook(pc, state.r[0]);
@@ -215,7 +215,7 @@ void ApplyNativeWidescreenProjectionPolicy(
     }
     ++runtime.TopScreenPauseProjectionCalls;
     std::string projectionError;
-    const bool applied = Oot3dNativeGame::ApplyTopScreenPauseProjection(
+    const bool applied = Sm3dlNativeGame::ApplyTopScreenPauseProjection(
         *runtime.TraceMemory,
         runtime.UiLifecycleBridge->TopScreenPauseProjection(),
         &projectionError, &runtime.TopScreenConfig);
@@ -238,13 +238,13 @@ void ApplyNativeWidescreenProjectionPolicy(
   constexpr uint32_t kGlBindFramebuffer = 0x00311364U;
   if (runtime.TopScreenUiProfile && runtime.TraceMemory != nullptr) {
     if (pc == kPauseIconBuild) {
-      Oot3dNativeGame::TopScreenPauseIconBuild build{state.r[2], state.r[3],
+      Sm3dlNativeGame::TopScreenPauseIconBuild build{state.r[2], state.r[3],
                                                      0U, 0U};
       if (runtime.TraceMemory->IsWritable(state.r[13], 8U) &&
           runtime.TraceMemory->Read32(state.r[13], &build.StackArgument0) &&
           runtime.TraceMemory->Read32(state.r[13] + 4U,
                                       &build.StackArgument1) &&
-          Oot3dNativeGame::ResolveTopScreenPauseIconBuild(
+          Sm3dlNativeGame::ResolveTopScreenPauseIconBuild(
               &build, runtime.TopScreenConfig)) {
         state.r[2] = build.Argument2;
         state.r[3] = build.Argument3;
@@ -259,34 +259,34 @@ void ApplyNativeWidescreenProjectionPolicy(
       if (state.r[0] != 0U &&
           runtime.TraceMemory->Read8(state.r[0] + 4U, &enabled) &&
           runtime.TraceMemory->Read8(state.r[0] + 0x75U, &halfHeight)) {
-        Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
+        Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
         bool routeActive = false;
         if (state.r[1] == 0x400U && runtime.SystemPage != nullptr)
           runtime.SystemPage->Prepare(false);
-        if (Oot3dNativeGame::ReadTopScreenPauseDrawInputs(*runtime.TraceMemory,
+        if (Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(*runtime.TraceMemory,
                                                           &inputs) &&
             runtime.TopScreenPauseTargetRoute != nullptr) {
           ++runtime.TopScreenPauseTargetObservations;
-          routeActive = Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+          routeActive = Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
               inputs, runtime.TopScreenPauseTargetRoute);
           runtime.HasTopScreenPauseDrawInputs = true;
           runtime.LastTopScreenPauseDrawInputs = inputs;
           runtime.LastTopScreenPauseRouteActive = routeActive;
-          Oot3dNativeGame::ObserveTopScreenPauseTargetCommand(
+          Sm3dlNativeGame::ObserveTopScreenPauseTargetCommand(
               inputs, state.r[1], &runtime.TopScreenPauseDrawRouting);
           if (state.r[1] == 0x400U && runtime.SystemPage != nullptr) {
             bool redraw = false;
             if (enabled != 0U && inputs.ChildStates[3] != 0U && !routeActive) {
-              Oot3dNativeGame::TopScreenPausePageRedrawInputs pageInputs;
+              Sm3dlNativeGame::TopScreenPausePageRedrawInputs pageInputs;
               const bool sceneLatch = runtime.TopScreenTouchCoordinateRoute != nullptr &&
                                      runtime.TopScreenTouchCoordinateRoute->RuntimeSceneLatch;
               auto routing = runtime.TopScreenPauseDrawRouting;
-              if (!Oot3dNativeGame::ReadTopScreenPausePageRedrawInputs(
+              if (!Sm3dlNativeGame::ReadTopScreenPausePageRedrawInputs(
                       *runtime.TraceMemory, sceneLatch, &pageInputs))
                 throw std::runtime_error("TopScreen System cannot read redraw inputs");
-              redraw = Oot3dNativeGame::ResolveTopScreenPauseDrawAction(inputs, &routing) ==
-                           Oot3dNativeGame::TopScreenPauseDrawAction::SuppressNativeChildren &&
-                       Oot3dNativeGame::ResolveTopScreenPausePageRedraw(
+              redraw = Sm3dlNativeGame::ResolveTopScreenPauseDrawAction(inputs, &routing) ==
+                           Sm3dlNativeGame::TopScreenPauseDrawAction::SuppressNativeChildren &&
+                       Sm3dlNativeGame::ResolveTopScreenPausePageRedraw(
                            pageInputs, &runtime.TopScreenPausePageRedraw);
             }
             runtime.SystemPage->Prepare(redraw);
@@ -294,23 +294,23 @@ void ApplyNativeWidescreenProjectionPolicy(
         }
         if (state.r[1] == 0x400U && runtime.UiLifecycleBridge != nullptr)
           runtime.UiLifecycleBridge->SetTopScreenSystemPagePresentation(inputs.ChildStates[3] != 0U);
-        const Oot3dNativeGame::TopScreenPauseTargetCommand command{
+        const Sm3dlNativeGame::TopScreenPauseTargetCommand command{
             enabled != 0U, state.r[1], halfHeight != 0U};
-        auto plan = Oot3dNativeGame::ResolveTopScreenPauseCompositionTargetCommand(
+        auto plan = Sm3dlNativeGame::ResolveTopScreenPauseCompositionTargetCommand(
             command, routeActive,
             runtime.TopScreenPausePageRedrawActive && inputs.AnyPageGateActive,
             inputs.ChildStates[3] != 0U);
         const auto frontendPlan =
-            Oot3dNativeGame::ResolveTopScreenFrontendTargetCommand(
+            Sm3dlNativeGame::ResolveTopScreenFrontendTargetCommand(
                 command,
                 runtime.UiLifecycleBridge != nullptr &&
                     runtime.UiLifecycleBridge->NativeFrontendPresentationActive());
         if (frontendPlan.Handled) {
           plan = frontendPlan;
         } else {
-          Oot3dNativeGame::TopScreenWidePageState page;
-          Oot3dNativeGame::WidenTopScreenPauseTargetForPage(
-              plan, Oot3dNativeGame::ReadTopScreenWidePageState(
+          Sm3dlNativeGame::TopScreenWidePageState page;
+          Sm3dlNativeGame::WidenTopScreenPauseTargetForPage(
+              plan, Sm3dlNativeGame::ReadTopScreenWidePageState(
                         *runtime.TraceMemory, &page) && page.Wide());
         }
         if (plan.Handled && plan.BindTopTarget) {
@@ -340,16 +340,16 @@ void ApplyNativeWidescreenProjectionPolicy(
       ++runtime.TopScreenPauseTargetRewrites;
     } else if (pc == kPauseUiDraw && state.r[14] == kPauseUiDrawReturn &&
                !runtime.PendingTopScreenPauseChildRestore.has_value()) {
-      Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-      if (Oot3dNativeGame::ReadTopScreenPauseDrawInputs(*runtime.TraceMemory,
+      Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+      if (Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(*runtime.TraceMemory,
                                                         &inputs)) {
         runtime.HasTopScreenPauseDrawInputs = true;
         runtime.LastTopScreenPauseDrawInputs = inputs;
-        const auto action = Oot3dNativeGame::ResolveTopScreenPauseDrawAction(
+        const auto action = Sm3dlNativeGame::ResolveTopScreenPauseDrawAction(
             inputs, &runtime.TopScreenPauseDrawRouting);
         runtime.LastTopScreenPauseChildrenSuppressed =
             action ==
-            Oot3dNativeGame::TopScreenPauseDrawAction::SuppressNativeChildren;
+            Sm3dlNativeGame::TopScreenPauseDrawAction::SuppressNativeChildren;
         if (runtime.ItemDescription != nullptr) runtime.ItemDescription->DisarmPageDraw();
         if (!runtime.LastTopScreenPauseChildrenSuppressed) {
           runtime.TopScreenPausePageRedrawActive = false;
@@ -361,31 +361,31 @@ void ApplyNativeWidescreenProjectionPolicy(
         }
         if (runtime.LastTopScreenPauseChildrenSuppressed) {
           ++runtime.TopScreenPausePageCompositionCalls;
-          Oot3dNativeGame::TopScreenPausePageRedrawInputs pageInputs;
+          Sm3dlNativeGame::TopScreenPausePageRedrawInputs pageInputs;
           const bool runtimeSceneLatch =
               runtime.TopScreenTouchCoordinateRoute != nullptr &&
               runtime.TopScreenTouchCoordinateRoute->RuntimeSceneLatch;
           const bool systemPage = inputs.ChildStates[3] != 0U;
           const bool pageRedraw = systemPage
               ? runtime.SystemPage != nullptr && runtime.SystemPage->Redraw()
-              : Oot3dNativeGame::ReadTopScreenPausePageRedrawInputs(
+              : Sm3dlNativeGame::ReadTopScreenPausePageRedrawInputs(
                   *runtime.TraceMemory, runtimeSceneLatch, &pageInputs) &&
-              Oot3dNativeGame::ResolveTopScreenPausePageRedraw(
+              Sm3dlNativeGame::ResolveTopScreenPausePageRedraw(
                   pageInputs, &runtime.TopScreenPausePageRedraw);
           runtime.TopScreenPausePageRedrawActive = pageRedraw;
           if (pageRedraw && !systemPage && runtime.ItemDescription != nullptr)
             runtime.ItemDescription->ArmPageDraw();
           if (runtime.UiLifecycleBridge != nullptr) {
-            Oot3dNativeGame::TopScreenWidePageState page;
+            Sm3dlNativeGame::TopScreenWidePageState page;
             const bool dungeonMap =
-                pageRedraw && Oot3dNativeGame::ReadTopScreenWidePageState(
+                pageRedraw && Sm3dlNativeGame::ReadTopScreenWidePageState(
                                   *runtime.TraceMemory, &page) &&
                 page.DungeonMapActive;
             runtime.UiLifecycleBridge
                 ->SetTopScreenPausePageRedrawEdgePresentation(
                     pageRedraw && !systemPage
                         ? std::optional(
-                              Oot3dNativeGame::BuildTopScreenPauseEdgeGeometry(
+                              Sm3dlNativeGame::BuildTopScreenPauseEdgeGeometry(
                                   pageInputs.Pause.HasScene,
                                   pageInputs.Pause.SceneMode,
                                   pageInputs.Pause.RuntimeMode, 0U, 0, 1.0F,
@@ -395,11 +395,11 @@ void ApplyNativeWidescreenProjectionPolicy(
           }
           const auto suppressionSet =
               pageRedraw && !systemPage
-                  ? Oot3dNativeGame::TopScreenPauseChildSuppressionSet::
+                  ? Sm3dlNativeGame::TopScreenPauseChildSuppressionSet::
                         PageRedraw
-                  : Oot3dNativeGame::TopScreenPauseChildSuppressionSet::Tail;
-          Oot3dNativeGame::TopScreenPauseChildState saved;
-          if (Oot3dNativeGame::BeginTopScreenPauseChildSuppression(
+                  : Sm3dlNativeGame::TopScreenPauseChildSuppressionSet::Tail;
+          Sm3dlNativeGame::TopScreenPauseChildState saved;
+          if (Sm3dlNativeGame::BeginTopScreenPauseChildSuppression(
                   *runtime.TraceMemory, suppressionSet, &saved)) {
             runtime.PendingTopScreenPauseChildRestore = saved;
             ++runtime.TopScreenPauseChildSuppressions;
@@ -416,11 +416,11 @@ void ApplyNativeWidescreenProjectionPolicy(
       }
     }
   }
-  if (pc == Oot3dNativeGame::kOot3dFramePacingBeginEntry &&
+  if (pc == Sm3dlNativeGame::kSm3dlFramePacingBeginEntry &&
       runtime.FrameRatePolicy != nullptr) {
     runtime.FrameRatePolicy->BeginFramePacing(state.r[0]);
   }
-  if (pc == Oot3dNativeGame::kOot3dPlayerUpdateEntry) {
+  if (pc == Sm3dlNativeGame::kSm3dlPlayerUpdateEntry) {
     if (runtime.PlayerTimingProbe != nullptr) {
       runtime.PlayerTimingProbe->ObserveUpdateEntry(state);
     }
@@ -500,13 +500,13 @@ void ApplyNativeWidescreenProjectionPolicy(
     throw std::runtime_error("native frame-rate policy failed: " +
                              runtime.FrameRatePolicy->LastError());
   }
-  if (pc == Oot3dNativeGame::kOot3dFramePacingCommitEntry &&
+  if (pc == Sm3dlNativeGame::kSm3dlFramePacingCommitEntry &&
       runtime.FrameRatePolicy != nullptr &&
       !runtime.FrameRatePolicy->ApplyFramePacingInterval(state.r[4], memory)) {
     throw std::runtime_error("native frame-pacing policy failed: " +
                              runtime.FrameRatePolicy->LastError());
   }
-  if (pc == Oot3dNativeGame::kOot3dFramePacingDecisionEntry &&
+  if (pc == Sm3dlNativeGame::kSm3dlFramePacingDecisionEntry &&
       runtime.FrameRatePolicy != nullptr &&
       !runtime.FrameRatePolicy->ApplyFramePacingDeadline(state.r[4], memory)) {
     throw std::runtime_error("native frame-pacing deadline policy failed: " +
@@ -796,7 +796,7 @@ void ApplyNativeWidescreenProjectionPolicy(
   const float nearPlane = std::bit_cast<float>(state.vfp[4]);
   const float farPlane = std::bit_cast<float>(state.vfp[5]);
   callsite.LastFrustum = {left, right, bottom, top, nearPlane, farPlane};
-  const auto resolved = Fast::Oot3d::ResolvePerspectiveFov({
+  const auto resolved = Fast::Sm3dl::ResolvePerspectiveFov({
       {left, right, bottom, top, nearPlane, farPlane},
       projection.FovMultiplier,
       projection.Presentation,
@@ -820,4 +820,4 @@ void ApplyNativeWidescreenProjectionPolicy(
   }
 }
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

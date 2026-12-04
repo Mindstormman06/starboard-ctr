@@ -17,7 +17,7 @@ foreach ($source in @($packagePath)) {
         throw 'Output must be outside the input directories.'
     }
 }
-foreach ($file in @('TriAevumForge.exe', 'TriAevum.exe', 'release-manifest.json', 'recipes/precompiled-titles.json')) {
+foreach ($file in @('Sm3dlForge.exe', 'Sm3dl.exe', 'release-manifest.json', 'recipes/precompiled-titles.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $packagePath $file) -PathType Leaf)) {
         throw "Missing public package file: $file"
     }
@@ -25,7 +25,7 @@ foreach ($file in @('TriAevumForge.exe', 'TriAevum.exe', 'release-manifest.json'
 
 $null = New-Item -ItemType Directory -Path $outputPath
 $receipt = [ordered]@{
-    format = 'triaevum_clean_windows_qualification_v1'
+    format = 'sm3dl_clean_windows_qualification_v1'
     status = 'started'
     scope = 'frozen_rom_import_precompiled_boot_no_sdk_or_build_cache'
     clean_environment_operator_attestation_required = $true
@@ -78,7 +78,7 @@ try {
     # Installation also catalogues water and scene lights and prebuilds the
     # interior sun (seconds with the release's tables), and prepares the
     # device's pipelines (about 3 minutes cold on the 12-thread reference PC).
-    Invoke-RecordedProcess 'forge' (Join-Path $installation 'TriAevumForge.exe') @(
+    Invoke-RecordedProcess 'forge' (Join-Path $installation 'Sm3dlForge.exe') @(
         '--install-worker', '--rom', $romPath, '--data-root', $data, '--owner-pid', "$PID") 3600
     $events = @(Get-Content -LiteralPath (Join-Path $outputPath 'forge.stdout.log') |
         Where-Object { $_ -match '^\s*\{"forge_worker_event":' } |
@@ -97,8 +97,8 @@ try {
     $capturePath = Join-Path $outputPath 'framebuffer.bmp'
     # The first launch renders under the preparation screen (about 30 s on
     # the reference PC) before frame 600 can be captured.
-    Invoke-RecordedProcess 'runtime' (Join-Path $installation 'TriAevum.exe') @(
-        '--launch-profile', (Join-Path $installation 'TriAevum.launch.json'),
+    Invoke-RecordedProcess 'runtime' (Join-Path $installation 'Sm3dl.exe') @(
+        '--launch-profile', (Join-Path $installation 'Sm3dl.launch.json'),
         '--frames', '1200', '--max-seconds', '120', '--benchmark-warmup-frames', '60',
         '--output', $statePath, '--screenshot', $capturePath, '--screenshot-start-frame', '600') 240
     $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json

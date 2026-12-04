@@ -1,9 +1,9 @@
-#include "fast/oot3d/pica_nri_texture_upload.h"
+#include "fast/sm3dl/pica_nri_texture_upload.h"
 
 #include <cstring>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::optional<uint64_t> AlignUp(uint64_t value, uint64_t alignment) {
@@ -77,4 +77,4 @@ bool PackPicaNriTextureUpload(
     return true;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

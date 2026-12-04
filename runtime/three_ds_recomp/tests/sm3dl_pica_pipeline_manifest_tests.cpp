@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_pipeline_manifest.h"
+#include "fast/sm3dl/pica_pipeline_manifest.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 PicaGraphicsPipelineManifestEntry MakeEntry() {
@@ -30,32 +30,32 @@ PicaGraphicsPipelineManifestEntry MakeEntry() {
                              PicaAuxiliaryOutput::MaterialGuide);
     entry.SampleCount = 4U;
     entry.WritesReactiveMask = true;
-    entry.Topology = ::Oot3d::Renderer::PicaTopology::TriangleStrip;
+    entry.Topology = ::Sm3dl::Renderer::PicaTopology::TriangleStrip;
     entry.CullMode =
-        ::Oot3d::Renderer::NativeCullMode::KeepCounterClockwise;
+        ::Sm3dl::Renderer::NativeCullMode::KeepCounterClockwise;
     entry.FramebufferFlipped = true;
     entry.VertexBindings = {{0U, 32U, false}, {1U, 16U, true}};
     entry.VertexAttributes = {
-        {0U, 0U, ::Oot3d::Renderer::PicaVertexFormat::Float, 4U, 0U},
-        {1U, 1U, ::Oot3d::Renderer::PicaVertexFormat::SignedShort, 2U, 4U},
+        {0U, 0U, ::Sm3dl::Renderer::PicaVertexFormat::Float, 4U, 0U},
+        {1U, 1U, ::Sm3dl::Renderer::PicaVertexFormat::SignedShort, 2U, 4U},
     };
     entry.ColorWriteMask = 0x0fU;
     entry.FragmentOperationMode = 1U;
-    entry.LogicOperation = ::Oot3d::Renderer::PicaLogicOperation::Copy;
+    entry.LogicOperation = ::Sm3dl::Renderer::PicaLogicOperation::Copy;
     entry.Blend.Enabled = true;
     entry.Blend.SourceRgb =
-        ::Oot3d::Renderer::NativeBlendFactor::SourceAlpha;
+        ::Sm3dl::Renderer::NativeBlendFactor::SourceAlpha;
     entry.Blend.DestRgb =
-        ::Oot3d::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
+        ::Sm3dl::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
     entry.AlphaTestEnabled = true;
     entry.DepthTestEnabled = true;
     entry.DepthWriteEnabled = true;
-    entry.DepthCompare = ::Oot3d::Renderer::PicaCompareFunction::LessOrEqual;
+    entry.DepthCompare = ::Sm3dl::Renderer::PicaCompareFunction::LessOrEqual;
     entry.Stencil.Enabled = true;
     entry.Stencil.Reference = 4U;
     entry.Stencil.CompareMask = 0xffU;
     entry.Stencil.WriteMask = 0x7fU;
-    entry.Stencil.Pass = ::Oot3d::Renderer::PicaStencilAction::Replace;
+    entry.Stencil.Pass = ::Sm3dl::Renderer::PicaStencilAction::Replace;
     entry.ShaderOutputs.SceneDomainBlendedOverlay = true;
     entry.ShaderOutputs.WritesAmbientGuide = true;
     return entry;
@@ -88,7 +88,7 @@ TEST(PicaPipelineManifest, StructuralIdentityIgnoresEvidence) {
 }
 
 TEST(PicaPipelineManifest, RoundTripsTypedPipelineState) {
-    const auto path = TemporaryPath("oot3d_pica_pipeline_roundtrip");
+    const auto path = TemporaryPath("sm3dl_pica_pipeline_roundtrip");
     auto entry = MakeEntry();
     entry.RequestedFeatures = entry.AppliedFeatures =
         PicaShaderInstrumentationFeature::NativePerPixelLighting |
@@ -129,7 +129,7 @@ TEST(PicaPipelineManifest, OutlineOcclusionSurvivesRoundTripWithoutInvalidatingO
     ASSERT_TRUE(outline.Valid());
     EXPECT_NE(plain.StructuralId(), outline.StructuralId());
     EXPECT_FALSE(plain.StructurallyEquivalent(outline));
-    const auto path = TemporaryPath("oot3d_pica_outline");
+    const auto path = TemporaryPath("sm3dl_pica_outline");
     const std::array entries{plain, outline};
     std::string error;
     ASSERT_TRUE(WritePicaGraphicsPipelineManifest(path, plain.DescriptorSchemaVersion, entries, &error)) << error;
@@ -179,7 +179,7 @@ TEST(PicaPipelineManifest, RoundTripsNativeFogInstrumentation) {
     entry.AttachmentRequirementsKey |= static_cast<uint8_t>(PicaAuxiliaryOutput::OutlineGeometryGuide);
     entry.ShaderOutputs.WritesOutlineGeometryGuide = true;
     EXPECT_NE(entry.StructuralId(), oldId);
-    const auto path = TemporaryPath("oot3d_pica_fog_roundtrip");
+    const auto path = TemporaryPath("sm3dl_pica_fog_roundtrip");
     std::string error;
     ASSERT_TRUE(WritePicaGraphicsPipelineManifest(
         path, entry.DescriptorSchemaVersion,
@@ -207,7 +207,7 @@ TEST(PicaPipelineManifest, RecordsAndRoundTripsEveryInstrumentationFeature) {
     entry.AppliedFeatures |= later | PicaShaderInstrumentationFeature::MaterialGuideBaseline;
     entry.ShaderOutputs.WritesFaceNormalGuide = true;
     ASSERT_TRUE(entry.Valid());
-    const auto path = TemporaryPath("oot3d_pica_feature_inventory");
+    const auto path = TemporaryPath("sm3dl_pica_feature_inventory");
     PicaGraphicsPipelineInventory inventory;
     std::string error;
     ASSERT_TRUE(inventory.Configure(path, &error)) << error;
@@ -231,7 +231,7 @@ TEST(PicaPipelineManifest, RecordsAndRoundTripsEveryInstrumentationFeature) {
 }
 
 TEST(PicaPipelineManifest, InventoryMergesRepeatedObservations) {
-    const auto path = TemporaryPath("oot3d_pica_pipeline_inventory");
+    const auto path = TemporaryPath("sm3dl_pica_pipeline_inventory");
     PicaGraphicsPipelineInventory inventory;
     std::string error;
     ASSERT_TRUE(inventory.Configure(path, &error)) << error;
@@ -290,4 +290,4 @@ TEST(PicaPipelineManifest, RejectsIncompleteStructuralState) {
 }
 
 } // namespace
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

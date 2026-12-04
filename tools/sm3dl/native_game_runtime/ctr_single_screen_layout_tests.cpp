@@ -2,7 +2,7 @@
 // (ctr_single_screen_layout.h). Synthetic rectangles only, no game data.
 //
 // The rectangles are the lower-screen positions measured on the European game
-// with TRIAEVUM_SINGLE_SCREEN_DEBUG=1 (2026-11-26), rounded: in a level, paused,
+// with SM3DL_SINGLE_SCREEN_DEBUG=1 (2026-11-26), rounded: in a level, paused,
 // on the file select and on the world map. They are screen positions of
 // interface elements, not game files.
 
@@ -20,7 +20,7 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 [[noreturn]] void Fail(std::string_view message) {
     std::cerr << "ctr_single_screen_layout_tests: " << message << '\n';

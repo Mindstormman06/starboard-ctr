@@ -1,9 +1,9 @@
-#include "fast/oot3d/world_debug_lines.h"
+#include "fast/sm3dl/world_debug_lines.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 WorldDebugLineRuntime& WorldDebugLineRuntime::Instance() {
     static WorldDebugLineRuntime runtime;
@@ -93,4 +93,4 @@ std::vector<WorldDebugLineVertex> BuildWorldDebugLineVertices(
     return vertices;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

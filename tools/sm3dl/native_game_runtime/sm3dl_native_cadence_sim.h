@@ -1,9 +1,9 @@
 #pragma once
 
 // Host model of the console's fps60 pipeline, to compare config/fps60_mode
-// policies on synthetic traces (oot3d_native_cadence_governor_tests.cpp).
+// policies on synthetic traces (sm3dl_native_cadence_governor_tests.cpp).
 //
-// Modelled after oot3d_native_a32_window_frame.cpp on the Switch:
+// Modelled after sm3dl_native_a32_window_frame.cpp on the Switch:
 // - game thread (core 0): one host frame after another. Each host frame
 //   advances the guest by the refreshes the wall clock owes
 //   (NativePresentationScheduler, DropExcess, at most 2); the game steps
@@ -27,8 +27,8 @@
 // The governors are the production ones; only the threads and the clock are
 // simulated. Deterministic (fixed seed).
 
-#include "oot3d_native_cadence_governor.h"
-#include "oot3d_native_interpolation_pacing.h"
+#include "sm3dl_native_cadence_governor.h"
+#include "sm3dl_native_interpolation_pacing.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,7 +36,7 @@
 #include <random>
 #include <vector>
 
-namespace Oot3dNativeGame::CadenceSim {
+namespace Sm3dlNativeGame::CadenceSim {
 
 struct Segment {
   double Seconds = 10.0;
@@ -481,4 +481,4 @@ struct Result {
   return result;
 }
 
-} // namespace Oot3dNativeGame::CadenceSim
+} // namespace Sm3dlNativeGame::CadenceSim

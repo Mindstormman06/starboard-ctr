@@ -1,27 +1,27 @@
-#include "oot3d_native_a32_registry.h"
+#include "sm3dl_native_a32_registry.h"
 
-#if defined(OOT3D_NATIVE_GENERATED_TRUE_AOT)
-#include "oot3d_a32_generated.h"
+#if defined(SM3DL_NATIVE_GENERATED_TRUE_AOT)
+#include "sm3dl_a32_generated.h"
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-const oot3d::recomp::a32::Registry& Oot3dNativeA32Registry() noexcept {
-#if defined(OOT3D_NATIVE_GENERATED_TRUE_AOT)
-    return oot3d::recomp::GetA32GeneratedRegistry();
+const sm3dl::recomp::a32::Registry& Sm3dlNativeA32Registry() noexcept {
+#if defined(SM3DL_NATIVE_GENERATED_TRUE_AOT)
+    return sm3dl::recomp::GetA32GeneratedRegistry();
 #else
-    static constexpr oot3d::recomp::a32::Registry emptyRegistry{};
+    static constexpr sm3dl::recomp::a32::Registry emptyRegistry{};
     return emptyRegistry;
 #endif
 }
 
-void ConfigureOot3dNativeA32Candidates(
+void ConfigureSm3dlNativeA32Candidates(
     std::span<const uint32_t> entryPoints) noexcept {
-#if defined(OOT3D_NATIVE_GENERATED_TRUE_AOT)
-    oot3d::recomp::ConfigureA32GeneratedNativeCandidates(entryPoints);
+#if defined(SM3DL_NATIVE_GENERATED_TRUE_AOT)
+    sm3dl::recomp::ConfigureA32GeneratedNativeCandidates(entryPoints);
 #else
     static_cast<void>(entryPoints);
 #endif
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

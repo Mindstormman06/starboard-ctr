@@ -1,8 +1,8 @@
-#include "triaevum/module_abi.h"
-#include "triaevum/tam_format.h"
-#include "triaevum/tam_reader.h"
+#include "sm3dl/module_abi.h"
+#include "sm3dl/tam_format.h"
+#include "sm3dl/tam_reader.h"
 
-#include "triaevum/sha256.h"
+#include "sm3dl/sha256.h"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,7 @@
 
 namespace {
 
-using namespace triaevum::module;
+using namespace sm3dl::module;
 
 void Write16(std::vector<std::uint8_t> &bytes, std::size_t offset,
              std::uint16_t value) {
@@ -64,7 +64,7 @@ std::vector<std::uint8_t> BuildModule(bool withTitleAot = false) {
   Write16(bytes, 10U, kTamFormatMinor);
   Write16(bytes, 12U, kTamHeaderSize);
   Write16(bytes, 14U, kTamSectionEntrySize);
-  Write32(bytes, 16U, TRIAEVUM_RUNTIME_ABI_V1);
+  Write32(bytes, 16U, SM3DL_RUNTIME_ABI_V1);
   Write32(bytes, 20U, sectionCount);
   Write64(bytes, 24U, bytes.size());
   Write64(bytes, 32U, kTamHeaderSize);
@@ -118,12 +118,12 @@ int main(int argc, char **argv) {
   bool ok = true;
   const std::array<std::uint8_t, 3> abc = {'a', 'b', 'c'};
   ok &= Expect(
-      Hex(triaevum::module::detail::Sha256(abc)) ==
+      Hex(sm3dl::module::detail::Sha256(abc)) ==
           "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
       "SHA-256 implementation failed its known vector");
 
   auto bytes = BuildModule();
-  const auto parsed = ParseTam(bytes, TRIAEVUM_RUNTIME_ABI_V1);
+  const auto parsed = ParseTam(bytes, SM3DL_RUNTIME_ABI_V1);
   ok &= Expect(parsed.Ok(), "valid TAM did not parse");
   ok &= Expect(parsed.module.sections.size() == 2U,
                "valid TAM did not expose both required sections");
@@ -132,25 +132,25 @@ int main(int argc, char **argv) {
   ok &= Expect(parsed.module.Find(TamSectionType::NativeImage) != nullptr,
                "valid TAM has no native-image view");
 
-  const auto titleAot = ParseTam(BuildModule(true), TRIAEVUM_RUNTIME_ABI_V1);
+  const auto titleAot = ParseTam(BuildModule(true), SM3DL_RUNTIME_ABI_V1);
   ok &= Expect(titleAot.Ok() && titleAot.module.sections.size() == 3U,
                "valid title-AOT TAM did not expose all sections");
   ok &= Expect(titleAot.module.Find(TamSectionType::TitleAotImage) != nullptr,
                "valid title-AOT TAM has no title image view");
 
-  const auto incompatible = ParseTam(bytes, TRIAEVUM_RUNTIME_ABI_V1 + 1U);
+  const auto incompatible = ParseTam(bytes, SM3DL_RUNTIME_ABI_V1 + 1U);
   ok &= Expect(incompatible.error.code == TamErrorCode::IncompatibleRuntimeAbi,
                "TAM runtime ABI mismatch was accepted");
 
   bytes.back() ^= 0x80U;
-  const auto corrupt = ParseTam(bytes, TRIAEVUM_RUNTIME_ABI_V1);
+  const auto corrupt = ParseTam(bytes, SM3DL_RUNTIME_ABI_V1);
   ok &= Expect(corrupt.error.code == TamErrorCode::HashMismatch,
                "corrupt TAM payload was accepted");
 
   bytes = BuildModule();
   bytes.push_back(0U);
   Write64(bytes, 24U, bytes.size());
-  const auto trailing = ParseTam(bytes, TRIAEVUM_RUNTIME_ABI_V1);
+  const auto trailing = ParseTam(bytes, SM3DL_RUNTIME_ABI_V1);
   ok &= Expect(trailing.error.code == TamErrorCode::InvalidSection,
                "unclaimed TAM trailer was accepted");
 
@@ -165,7 +165,7 @@ int main(int argc, char **argv) {
         std::vector<std::uint8_t> external(static_cast<std::size_t>(byteCount));
         source.read(reinterpret_cast<char *>(external.data()), byteCount);
         ok &= Expect(source.good(), "external TAM could not be read");
-        const auto externalResult = ParseTam(external, TRIAEVUM_RUNTIME_ABI_V1);
+        const auto externalResult = ParseTam(external, SM3DL_RUNTIME_ABI_V1);
         ok &= Expect(externalResult.Ok(),
                      "external TAM did not pass the C++ reader");
       }

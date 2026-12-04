@@ -1,7 +1,7 @@
-#include "fast/oot3d/temporal_aa.h"
+#include "fast/sm3dl/temporal_aa.h"
 #include <algorithm>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 float TemporalHistoryWeight(float configuredWeight, float disocclusion,
                             float reactive, bool historyValid) {
@@ -51,7 +51,7 @@ void main(){
         max(maximum_luma,0.08);
     float edge_support=smoothstep(0.025,0.125,relative_luma_span);
     // Motion lives in the scene target, which a native display transfer may
-    // downscale (OoT3D renders its top screen twice as wide): read it at this
+    // downscale (SM3DL renders its top screen twice as wide): read it at this
     // pixel's normalized position, the same texel when the extents match.
     ivec2 motion_extent=textureSize(sampler2D(motion_surface,taa_sampler),0);
     vec4 motion=texelFetch(sampler2D(motion_surface,taa_sampler),
@@ -73,4 +73,4 @@ void main(){
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

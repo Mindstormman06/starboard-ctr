@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace oot3d::recomp::a32::internal {
+namespace sm3dl::recomp::a32::internal {
 namespace {
 
 constexpr std::uint32_t kFlagQ = 1U << 27U;
@@ -883,4 +883,4 @@ ExecutionResult ExecuteCoreAlu(
     return Unsupported(raw, pc);
 }
 
-}  // namespace oot3d::recomp::a32::internal
+}  // namespace sm3dl::recomp::a32::internal

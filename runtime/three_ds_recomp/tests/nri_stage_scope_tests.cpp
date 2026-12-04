@@ -1,10 +1,10 @@
-#include "fast/oot3d/nri_stage_scope.h"
+#include "fast/sm3dl/nri_stage_scope.h"
 #include <initializer_list>
 #include <stdexcept>
 
 int main() {
     using nri::StageBits;
-    using Fast::Oot3d::MergeNriStageScopes;
+    using Fast::Sm3dl::MergeNriStageScopes;
     const auto require = [](bool condition) {
         if (!condition) throw std::runtime_error("NRI stage scope regression");
     };

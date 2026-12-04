@@ -1,8 +1,8 @@
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/nri_stage_scope.h"
-#include "fast/oot3d/nri_upscaler_instances.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/nri_stage_scope.h"
+#include "fast/sm3dl/nri_upscaler_instances.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "fast/renderer3ds/vulkan_image_contract.h"
 
 #include <algorithm>
@@ -15,7 +15,7 @@
 
 #include <spdlog/spdlog.h>
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include <NRI.h>
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIHelper.h>
@@ -23,7 +23,7 @@
 #include <Extensions/NRIUpscaler.h>
 #include <Extensions/NRIWrapperVK.h>
 #include "nri_interop_internal.h"
-#include "fast/oot3d/dlss_module_loader.h"
+#include "fast/sm3dl/dlss_module_loader.h"
 #include "fast/renderer3ds/pica_vulkan_device_profile.h"
 #if defined(_WIN32)
 // Only the loader is needed here; GDI's ERROR macro would hide nri::Message::ERROR.
@@ -37,14 +37,14 @@
 #endif
 #endif
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct NriInteropContext::Impl {
     std::string Reason = "NRI support was not compiled into this build";
     RendererValidationTelemetry* ValidationTelemetry = nullptr;
     VkDevice VulkanDevice = VK_NULL_HANDLE;
     std::function<bool()> RecordedWorkBoundary;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::Device* Device = nullptr;
     nri::CoreInterface Core{};
     nri::WrapperVKInterface Wrapper{};
@@ -57,10 +57,10 @@ struct NriInteropContext::Impl {
     std::string NisReason = "NRI NIS support is unavailable";
     UpscalerInstances<nri::Upscaler*> Fsr;
     std::string FsrReason = "NRI FSR support is unavailable";
-    // DLSS is the DLSS module's (triaevum/dlss_module.h), on this device.
-    const TriaevumDlssModule* DlssModule = nullptr;
-    TriaevumDlssDevice* DlssDevice = nullptr;
-    UpscalerInstances<TriaevumDlssFeature*> Dlss;
+    // DLSS is the DLSS module's (sm3dl/dlss_module.h), on this device.
+    const Sm3dlDlssModule* DlssModule = nullptr;
+    Sm3dlDlssDevice* DlssDevice = nullptr;
+    UpscalerInstances<Sm3dlDlssFeature*> Dlss;
     std::string DlssReason = "the DLSS module is unavailable";
     bool DynamicRendering = false;
     nri::PipelineCache* LentPipelineCache = nullptr;
@@ -106,7 +106,7 @@ struct NriInteropContext::Impl {
         };
     }
     auto DlssDestroyer() {
-        return [this](TriaevumDlssFeature* feature) {
+        return [this](Sm3dlDlssFeature* feature) {
             if (DlssModule != nullptr) DlssModule->DestroyFeature(feature);
         };
     }
@@ -126,7 +126,7 @@ struct NriInteropContext::Impl {
         if (library == nullptr)
             return error == ERROR_PROC_NOT_FOUND
                 ? "FSR's FidelityFX runtime needs a newer Vulkan loader (update the graphics driver)"
-                : "FSR needs amd_fidelityfx_vk.dll beside TriAevum";
+                : "FSR needs amd_fidelityfx_vk.dll beside Sm3dl";
         FreeLibrary(library);
         return {};
 #else
@@ -137,7 +137,7 @@ struct NriInteropContext::Impl {
     // DLSS through the DLSS module on this device: offered on NVIDIA GPUs
     // when the module is installed and NGX confirms DLSS Super Resolution.
     void InitializeDlss(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device) {
-        DlssModule = Oot3d::DlssModule();
+        DlssModule = Sm3dl::DlssModule();
         if (DlssModule == nullptr) {
             DlssReason = DlssModuleUnavailableReason();
             return;
@@ -149,7 +149,7 @@ struct NriInteropContext::Impl {
             DlssReason = "DLSS needs an NVIDIA GPU";
             return;
         }
-        const TriaevumDlssDeviceDesc desc{instance, physicalDevice, device,
+        const Sm3dlDlssDeviceDesc desc{instance, physicalDevice, device,
                                           vkGetInstanceProcAddr, vkGetDeviceProcAddr};
         std::array<char, 256> reason{};
         DlssDevice = DlssModule->CreateDevice(&desc, reason.data(), reason.size());
@@ -181,17 +181,17 @@ struct NriInteropContext::Impl {
                 RendererValidationSource::Nri, severity);
         }
         if (messageType == nri::Message::ERROR) {
-            std::fprintf(stderr, "OOT3D NRI error [%s:%u]: %s\n", source, line, text);
+            std::fprintf(stderr, "SM3DL NRI error [%s:%u]: %s\n", source, line, text);
             SPDLOG_ERROR(
-                "OOT3D NRI validation [{}:{}]: {}",
+                "SM3DL NRI validation [{}:{}]: {}",
                 source, line, text);
         } else if (messageType == nri::Message::WARNING) {
             SPDLOG_WARN(
-                "OOT3D NRI validation [{}:{}]: {}",
+                "SM3DL NRI validation [{}:{}]: {}",
                 source, line, text);
         } else {
             SPDLOG_INFO(
-                "OOT3D NRI validation [{}:{}]: {}",
+                "SM3DL NRI validation [{}:{}]: {}",
                 source, line, text);
         }
     }
@@ -203,7 +203,7 @@ struct NriInteropContext::Impl {
 #endif
 };
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 namespace {
 nri::UpscalerMode ToNriUpscalerMode(UpscalerQuality quality) {
     switch (quality) {
@@ -523,7 +523,7 @@ bool NriInteropContext::Initialize(VkInstance instance, VkPhysicalDevice physica
                                    bool graphicsPipelineLibrariesEnabled) {
     Shutdown();
     mImpl->ValidationTelemetry = validationTelemetry;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!synchronization2Enabled) {
         mImpl->Reason = "VK_KHR_synchronization2 is unavailable";
         return false;
@@ -628,7 +628,7 @@ bool NriInteropContext::Initialize(VkInstance instance, VkPhysicalDevice physica
 }
 
 void NriInteropContext::Shutdown() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Device != nullptr) {
         if (mImpl->Nis != nullptr &&
             mImpl->UpscalerInterface.DestroyUpscaler != nullptr) {
@@ -676,7 +676,7 @@ void NriInteropContext::Shutdown() {
 
 bool NriInteropContext::WrapFrameCommandBuffer(uint32_t frameIndex,
                                                 VkCommandBuffer commandBuffer) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!Available()) return false;
     if (auto it = mImpl->CommandBuffers.find(frameIndex); it != mImpl->CommandBuffers.end()) {
         mImpl->Core.DestroyCommandBuffer(it->second);
@@ -700,7 +700,7 @@ bool NriInteropContext::WrapTexture(VkImage image, VkFormat format, VkImageType 
                                     VkImageUsageFlags usage, uint32_t width, uint32_t height,
                                     uint32_t mipLevels, uint32_t layers,
                                     VkSampleCountFlagBits samples) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!Available() || image == VK_NULL_HANDLE) return false;
     if (mImpl->Textures.contains(image)) return true;
     const nri::Format nriFormat =
@@ -735,7 +735,7 @@ bool NriInteropContext::WrapTexture(VkImage image, VkFormat format, VkImageType 
 
 bool NriInteropContext::WrapBuffer(
     VkBuffer buffer, uint64_t size, uint8_t* mappedMemory) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!Available() || buffer == VK_NULL_HANDLE || size == 0U)
         return false;
     if (mImpl->Buffers.contains(buffer))
@@ -780,7 +780,7 @@ bool NriInteropContext::CreateOwnedTexture2D(
     const NriOwnedTexture2DDesc& desc,
     NriOwnedTexture2D& output) {
     output = {};
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!Available() || desc.Width == 0U || desc.Height == 0U ||
         desc.MipLevels == 0U || desc.Layers == 0U ||
         desc.Format == VK_FORMAT_UNDEFINED || desc.Usage == 0U)
@@ -793,7 +793,7 @@ bool NriInteropContext::CreateOwnedTexture2D(
         mImpl->Wrapper.GetPhysicalDeviceVK(*mImpl->Device));
     if (!Renderer3ds::VulkanImage2DSupported(physical, desc.Format, desc.Usage,
             desc.Width, desc.Height, desc.MipLevels, desc.Layers, desc.Samples, desc.CubeSampledView)) {
-        std::fprintf(stderr, "TRIAEVUM_VULKAN_IMAGE_UNSUPPORTED format=%u usage=%u width=%u height=%u mips=%u layers=%u samples=%u\n",
+        std::fprintf(stderr, "SM3DL_VULKAN_IMAGE_UNSUPPORTED format=%u usage=%u width=%u height=%u mips=%u layers=%u samples=%u\n",
             unsigned(desc.Format), unsigned(desc.Usage), desc.Width, desc.Height,
             desc.MipLevels, desc.Layers, unsigned(desc.Samples));
         return false;
@@ -951,7 +951,7 @@ bool NriInteropContext::CreateOwnedTexture2D(
 }
 
 bool NriInteropContext::OwnsTexture(VkImage image) const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const auto found = mImpl->Textures.find(image);
     return found != mImpl->Textures.end() && found->second.Owned;
 #else
@@ -961,7 +961,7 @@ bool NriInteropContext::OwnsTexture(VkImage image) const {
 }
 
 uint64_t NriInteropContext::TextureGeneration(VkImage image) const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const auto found = mImpl->Textures.find(image);
     return found != mImpl->Textures.end() ? found->second.Generation : 0U;
 #else
@@ -971,7 +971,7 @@ uint64_t NriInteropContext::TextureGeneration(VkImage image) const {
 }
 
 bool NriInteropContext::DynamicRenderingAvailable() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return Available() && mImpl->DynamicRendering;
 #else
     return false;
@@ -979,7 +979,7 @@ bool NriInteropContext::DynamicRenderingAvailable() const {
 }
 
 void NriInteropContext::DestroyOwnedTexture(VkImage image) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     auto it = mImpl->Textures.find(image);
     if (it == mImpl->Textures.end() || !it->second.Owned) return;
     for (nri::Descriptor* view : it->second.ExtraViews)
@@ -1000,7 +1000,7 @@ void NriInteropContext::DestroyOwnedTexture(VkImage image) {
 }
 
 void NriInteropContext::ForgetTexture(VkImage image) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     auto it = mImpl->Textures.find(image);
     if (it != mImpl->Textures.end() && !it->second.Owned) {
         for (nri::Descriptor* view : it->second.ExtraViews)
@@ -1022,7 +1022,7 @@ void NriInteropContext::ForgetTexture(VkImage image) {
 }
 
 void NriInteropContext::ForgetBuffer(VkBuffer buffer) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const auto found = mImpl->Buffers.find(buffer);
     if (found == mImpl->Buffers.end()) return;
     mImpl->Core.DestroyBuffer(found->second);
@@ -1033,7 +1033,7 @@ void NriInteropContext::ForgetBuffer(VkBuffer buffer) {
 }
 
 bool NriInteropContext::NisAvailable() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return Available() && mImpl->UpscalerInterface.CreateUpscaler != nullptr &&
            mImpl->NisReason.empty();
 #else
@@ -1042,7 +1042,7 @@ bool NriInteropContext::NisAvailable() const {
 }
 
 const std::string& NriInteropContext::NisUnavailableReason() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->NisReason;
 #else
     return mImpl->Reason;
@@ -1055,7 +1055,7 @@ bool NriInteropContext::DispatchNis(
     VkFormat outputFormat, uint32_t outputWidth, uint32_t outputHeight,
     UpscalerQuality quality, float sharpness,
     SceneColorEncoding inputEncoding) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!NisAvailable() || inputWidth == 0U || inputHeight == 0U ||
         outputWidth == 0U || outputHeight == 0U ||
         !IsKnownSceneColorEncoding(inputEncoding))
@@ -1124,7 +1124,7 @@ bool NriInteropContext::DispatchNis(
 }
 
 bool NriInteropContext::FsrAvailable() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return Available() && mImpl->UpscalerInterface.CreateUpscaler != nullptr &&
            mImpl->FsrReason.empty();
 #else
@@ -1133,7 +1133,7 @@ bool NriInteropContext::FsrAvailable() const {
 }
 
 const std::string& NriInteropContext::FsrUnavailableReason() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->FsrReason;
 #else
     return mImpl->Reason;
@@ -1142,7 +1142,7 @@ const std::string& NriInteropContext::FsrUnavailableReason() const {
 
 bool NriInteropContext::DispatchFsr(
     const NriTemporalUpscaleDispatchDesc& desc) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!FsrAvailable() || desc.InputWidth == 0U || desc.InputHeight == 0U ||
         desc.OutputWidth == 0U || desc.OutputHeight == 0U ||
         !IsKnownSceneColorEncoding(desc.InputEncoding))
@@ -1194,7 +1194,7 @@ bool NriInteropContext::DispatchFsr(
         }
         mImpl->Fsr.Add(key, fsr);
         std::fprintf(stderr,
-            "TRIAEVUM_FSR_INSTANCE_CREATED output=%ux%u quality=%u srgb=%d live=%zu ms=%.1f\n",
+            "SM3DL_FSR_INSTANCE_CREATED output=%ux%u quality=%u srgb=%d live=%zu ms=%.1f\n",
             key.OutputWidth, key.OutputHeight, static_cast<unsigned>(key.Quality),
             key.InputSrgb ? 1 : 0, mImpl->Fsr.Size(),
             std::chrono::duration<double, std::milli>(
@@ -1249,7 +1249,7 @@ bool NriInteropContext::DispatchFsr(
 }
 
 bool NriInteropContext::DlssAvailable() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return Available() && mImpl->DlssDevice != nullptr && mImpl->DlssReason.empty();
 #else
     return false;
@@ -1257,7 +1257,7 @@ bool NriInteropContext::DlssAvailable() const {
 }
 
 const std::string& NriInteropContext::DlssUnavailableReason() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->DlssReason;
 #else
     return mImpl->Reason;
@@ -1266,7 +1266,7 @@ const std::string& NriInteropContext::DlssUnavailableReason() const {
 
 bool NriInteropContext::EnsureDlssFeature(uint32_t frameIndex,
                                           const NriDlssFeatureKey& key) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Dlss.Find(key) != nullptr) return true;
     if (!mImpl->CommandBuffers.contains(frameIndex)) return false;
     if (mImpl->DlssDevice == nullptr) return false;
@@ -1277,18 +1277,18 @@ bool NriInteropContext::EnsureDlssFeature(uint32_t frameIndex,
     // iterators into CommandBuffers. Acquire it only after retirement.
     const auto command = mImpl->CommandBuffers.find(frameIndex);
     if (command == mImpl->CommandBuffers.end()) return false;
-    // The mode in NRI's UpscalerMode order (TriaevumDlssMode); motion without
+    // The mode in NRI's UpscalerMode order (Sm3dlDlssMode); motion without
     // jitter at render resolution (upscaler_guides.h).
-    const TriaevumDlssFeatureDesc feature{
+    const Sm3dlDlssFeatureDesc feature{
         key.OutputWidth, key.OutputHeight,
         static_cast<uint32_t>(ToNriUpscalerMode(key.Quality)), key.Preset,
-        key.InputSrgb ? 0U : static_cast<uint32_t>(TRIAEVUM_DLSS_FLAG_HDR)};
+        key.InputSrgb ? 0U : static_cast<uint32_t>(SM3DL_DLSS_FLAG_HDR)};
     // NGX records feature-creation commands into the already-open frame
     // command buffer, avoiding an out-of-band queue submission.
     const auto commandBuffer = static_cast<VkCommandBuffer>(
         mImpl->Core.GetCommandBufferNativeObject(command->second));
     std::array<char, 256> reason{};
-    TriaevumDlssFeature* created = mImpl->DlssModule->CreateFeature(
+    Sm3dlDlssFeature* created = mImpl->DlssModule->CreateFeature(
         mImpl->DlssDevice, commandBuffer, &feature, reason.data(), reason.size());
     if (created == nullptr) {
         // DLSS is withdrawn for the session: the next frame plans without it.
@@ -1297,7 +1297,7 @@ bool NriInteropContext::EnsureDlssFeature(uint32_t frameIndex,
     }
     mImpl->Dlss.Add(key, created);
     std::fprintf(stderr,
-        "TRIAEVUM_DLSS_FEATURE_CREATED output=%ux%u quality=%u srgb=%d preset=%u "
+        "SM3DL_DLSS_FEATURE_CREATED output=%ux%u quality=%u srgb=%d preset=%u "
         "live=%zu ms=%.1f\n",
         key.OutputWidth, key.OutputHeight, static_cast<unsigned>(key.Quality),
         key.InputSrgb ? 1 : 0, static_cast<unsigned>(key.Preset), mImpl->Dlss.Size(),
@@ -1313,7 +1313,7 @@ bool NriInteropContext::EnsureDlssFeature(uint32_t frameIndex,
 
 bool NriInteropContext::PrepareDlss(uint32_t frameIndex,
                                     const NriDlssFeatureKey& key) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!DlssAvailable() || key.OutputWidth == 0U || key.OutputHeight == 0U)
         return false;
     return EnsureDlssFeature(frameIndex, key);
@@ -1325,7 +1325,7 @@ bool NriInteropContext::PrepareDlss(uint32_t frameIndex,
 }
 
 std::vector<NriDlssFeatureKey> NriInteropContext::DlssFeatures() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Dlss.Keys();
 #else
     return {};
@@ -1333,7 +1333,7 @@ std::vector<NriDlssFeatureKey> NriInteropContext::DlssFeatures() const {
 }
 
 uint64_t NriInteropContext::DlssFeatureGeneration() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Dlss.Generation();
 #else
     return 0U;
@@ -1342,7 +1342,7 @@ uint64_t NriInteropContext::DlssFeatureGeneration() const {
 
 bool NriInteropContext::DispatchDlss(
     const NriTemporalUpscaleDispatchDesc& desc) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!DlssAvailable() || desc.InputWidth == 0U || desc.InputHeight == 0U ||
         desc.OutputWidth == 0U || desc.OutputHeight == 0U ||
         !IsKnownSceneColorEncoding(desc.InputEncoding))
@@ -1371,20 +1371,20 @@ bool NriInteropContext::DispatchDlss(
                                 inputSrgb, desc.DlssPreset};
     if (!EnsureDlssFeature(desc.FrameIndex, key))
         return false;
-    TriaevumDlssFeature* const feature = mImpl->Dlss.Find(key);
+    Sm3dlDlssFeature* const feature = mImpl->Dlss.Find(key);
 
     // The views NRI made of the host's images, as NRI's own NGX path used.
     const auto image = [&](VkImage source, VkFormat format, uint32_t width,
                            uint32_t height, bool storage) {
         nri::Descriptor* view = mImpl->GetUpscalerView(source, storage);
-        return TriaevumDlssImage{
+        return Sm3dlDlssImage{
             source,
             view != nullptr ? reinterpret_cast<VkImageView>(
                                   mImpl->Core.GetDescriptorNativeObject(view))
                             : VK_NULL_HANDLE,
             format, width, height};
     };
-    TriaevumDlssEvaluateDesc evaluate{};
+    Sm3dlDlssEvaluateDesc evaluate{};
     evaluate.Output = image(desc.OutputImage, desc.OutputFormat,
                             desc.OutputWidth, desc.OutputHeight, true);
     evaluate.Color = image(desc.InputImage, desc.InputFormat,
@@ -1421,7 +1421,7 @@ bool NriInteropContext::DispatchDlss(
 }
 
 bool NriInteropContext::Available() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Device != nullptr && mImpl->Reason.empty();
 #else
     return false;
@@ -1440,6 +1440,6 @@ bool NriInteropContext::CompleteRecordedWork() {
            vkDeviceWaitIdle(mImpl->VulkanDevice) == VK_SUCCESS;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

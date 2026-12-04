@@ -2,20 +2,20 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Installation,
-    [string]$Output = (Join-Path $PWD 'TriAevum-loader-report.json')
+    [string]$Output = (Join-Path $PWD 'Sm3dl-loader-report.json')
 )
 $ErrorActionPreference = 'Stop'
 if (-not [Environment]::Is64BitProcess) {
     throw 'Run this script using 64-bit Windows PowerShell.'
 }
 $root = (Resolve-Path -LiteralPath $Installation).Path
-if (-not (Test-Path -LiteralPath (Join-Path $root 'TriAevum.exe'))) {
-    throw 'Installation must be the folder containing TriAevum.exe.'
+if (-not (Test-Path -LiteralPath (Join-Path $root 'Sm3dl.exe'))) {
+    throw 'Installation must be the folder containing Sm3dl.exe.'
 }
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public static class TriAevumLoaderProbe {
+public static class Sm3dlLoaderProbe {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     public static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
     [DllImport("kernel32.dll", EntryPoint="GetProcAddress", CharSet=CharSet.Ansi, ExactSpelling=true)]
@@ -86,7 +86,7 @@ function Read-Imports([string]$Path) {
     throw 'Unterminated PE import descriptors'
 }
 $report = [ordered]@{
-    format='triaevum_windows_loader_diagnostic_v1'
+    format='sm3dl_windows_loader_diagnostic_v1'
     windows=[Environment]::OSVersion.VersionString
     powershell=$PSVersionTable.PSVersion.ToString()
     scope='Static eager imports of packaged EXE/root DLLs against local/system providers. Not a GPU capability test or an exact Windows loader trace. Delayed and dynamic imports are excluded.'
@@ -95,9 +95,9 @@ $report = [ordered]@{
 }
 # Prevent error dialogs. DONT_RESOLVE_DLL_REFERENCES maps providers without
 # executing their entry points; returned function addresses are NEVER called.
-$previous = [TriAevumLoaderProbe]::SetErrorMode(0x8003)
+$previous = [Sm3dlLoaderProbe]::SetErrorMode(0x8003)
 try {
-    $files = @((Get-Item -LiteralPath (Join-Path $root 'TriAevum.exe')))
+    $files = @((Get-Item -LiteralPath (Join-Path $root 'Sm3dl.exe')))
     $files += @(Get-ChildItem -LiteralPath $root -Filter '*.dll' -File)
     foreach ($file in $files) {
         $sha = [Security.Cryptography.SHA256]::Create()
@@ -110,7 +110,7 @@ try {
             $system = Join-Path ([Environment]::SystemDirectory) $import.dll
             $provider = if (Test-Path -LiteralPath $local) { $local }
                 elseif (Test-Path -LiteralPath $system) { $system } else { $import.dll }
-            $handle = [TriAevumLoaderProbe]::LoadLibraryExW($provider, [IntPtr]::Zero, 1)
+            $handle = [Sm3dlLoaderProbe]::LoadLibraryExW($provider, [IntPtr]::Zero, 1)
             $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
             $entry = [ordered]@{dll=$import.dll; provider=$provider; checked=$import.symbols.Count; missing=@(); load_error=$null}
             if (Test-Path -LiteralPath $provider) {
@@ -123,8 +123,8 @@ try {
                 } else {
                     foreach ($symbol in $import.symbols) {
                         $address = if ($symbol.StartsWith('#')) {
-                            [TriAevumLoaderProbe]::GetOrdinalExport($handle, [IntPtr][int]$symbol.Substring(1))
-                        } else { [TriAevumLoaderProbe]::GetNamedExport($handle, $symbol) }
+                            [Sm3dlLoaderProbe]::GetOrdinalExport($handle, [IntPtr][int]$symbol.Substring(1))
+                        } else { [Sm3dlLoaderProbe]::GetNamedExport($handle, $symbol) }
                         if ($address -eq [IntPtr]::Zero) {
                             $entry.missing += $symbol
                             $report.problems += "$($file.Name) requires $($import.dll)!$symbol (not resolved)"
@@ -132,7 +132,7 @@ try {
                     }
                 }
             } finally {
-                if ($handle -ne [IntPtr]::Zero) { $null = [TriAevumLoaderProbe]::FreeLibrary($handle) }
+                if ($handle -ne [IntPtr]::Zero) { $null = [Sm3dlLoaderProbe]::FreeLibrary($handle) }
             }
             $module.imports += $entry
         }
@@ -141,7 +141,7 @@ try {
 } catch {
     $report.problems += "Diagnostic incomplete: $($_.Exception.Message)"
 } finally {
-    $null = [TriAevumLoaderProbe]::SetErrorMode($previous)
+    $null = [Sm3dlLoaderProbe]::SetErrorMode($previous)
     $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $Output -Encoding UTF8
 }
 Write-Host "Report: $Output"

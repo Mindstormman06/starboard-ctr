@@ -4,7 +4,7 @@
 // implementation of the void-and-cluster ordering as described in [B4]
 // section 3.1, with the energy of [B4] eq. 4 (scalar spatiotemporal masks).
 // No code, mask or texture of [B4]'s SDK or of any other implementation was
-// consulted. See diffuse_gi_noise.h and docs/TRIAEVUM_SCREEN_SPACE_GI.md ("M4").
+// consulted. See diffuse_gi_noise.h and docs/SM3DL_SCREEN_SPACE_GI.md ("M4").
 
 #include <algorithm>
 #include <cmath>

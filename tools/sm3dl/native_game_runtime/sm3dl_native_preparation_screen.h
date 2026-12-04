@@ -5,7 +5,7 @@
 #include <chrono>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Initial preparation, shown in place of the game. First the guest waits
 // (its clock does not run) until the renderer's startup preparation is ready:
@@ -87,4 +87,4 @@ class NativePreparationScreen {
     double mFirstFramesSeconds = 0.0;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

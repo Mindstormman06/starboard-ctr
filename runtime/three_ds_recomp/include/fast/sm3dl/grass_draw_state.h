@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/grass_shading_environment.h"
-#include "fast/oot3d/toon_surface_response.h"
+#include "fast/sm3dl/grass_shading_environment.h"
+#include "fast/sm3dl/toon_surface_response.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // One per grass placement: the std430 GrassEnvironmentRecord of the grass
 // vertex and fragment shaders (grass_shader_sources.cpp).
@@ -78,4 +78,4 @@ static_assert(sizeof(GrassPushConstants) == 112U);
     return depth[2] <= 0.5F && depth[1] == 0.0F && depth[0] == (push.Flags[0] != 0U ? -1.0F : 1.0F);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

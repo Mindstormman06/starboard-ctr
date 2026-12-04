@@ -1,22 +1,22 @@
-#include "fast/oot3d/brixelizer_scene.h"
+#include "fast/sm3dl/brixelizer_scene.h"
 
 #include <bit>
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#if defined(ENABLE_OOT3D_BRIXELIZER_GI) && __has_include(<FidelityFX/host/backends/vk/ffx_vk.h>) && \
+#if defined(ENABLE_SM3DL_BRIXELIZER_GI) && __has_include(<FidelityFX/host/backends/vk/ffx_vk.h>) && \
     __has_include(<FidelityFX/host/ffx_brixelizer.h>)
-#define OOT3D_HAS_FFX_BRIXELIZER 1
+#define SM3DL_HAS_FFX_BRIXELIZER 1
 #include <FidelityFX/host/backends/vk/ffx_vk.h>
 #include <FidelityFX/host/ffx_brixelizer.h>
 #include <FidelityFX/host/ffx_brixelizergi.h>
 #else
-#define OOT3D_HAS_FFX_BRIXELIZER 0
+#define SM3DL_HAS_FFX_BRIXELIZER 0
 #endif
 
-#include "fast/oot3d/temporal_history_manager.h"
+#include "fast/sm3dl/temporal_history_manager.h"
 #include "fast/renderer3ds/vulkan_commands.h"
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
 #include "brixelizer_gi_access.h"
 #endif
 
@@ -32,9 +32,9 @@
 #include <unordered_set>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
 namespace {
 
 // Budgets of one update. Static placements beyond the creation budget are
@@ -173,7 +173,7 @@ struct BrixelizerScene::Impl {
     BrixelizerSceneStats Stats;
     std::string Reason = "Brixelizer is not initialized";
     bool Initialized = false;
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
     VkPhysicalDevice Physical = VK_NULL_HANDLE;
     VkDevice Device = VK_NULL_HANDLE;
     uint32_t FrameSlots = 2;
@@ -466,7 +466,7 @@ struct BrixelizerScene::Impl {
 BrixelizerScene::BrixelizerScene() : mImpl(std::make_unique<Impl>()) {}
 
 bool BrixelizerScene::Supported(VkInstance instance, VkPhysicalDevice physicalDevice, std::string& reason) {
-#if !OOT3D_HAS_FFX_BRIXELIZER
+#if !SM3DL_HAS_FFX_BRIXELIZER
     (void)instance;
     (void)physicalDevice;
     reason = "FidelityFX Brixelizer is not built into this renderer";
@@ -502,7 +502,7 @@ bool BrixelizerScene::Supported(VkInstance instance, VkPhysicalDevice physicalDe
 BrixelizerScene::~BrixelizerScene() { Shutdown(); }
 
 bool BrixelizerScene::Initialize(VkPhysicalDevice physicalDevice, VkDevice device, uint32_t frameSlots) {
-#if !OOT3D_HAS_FFX_BRIXELIZER
+#if !SM3DL_HAS_FFX_BRIXELIZER
     (void)physicalDevice;
     (void)device;
     (void)frameSlots;
@@ -590,7 +590,7 @@ bool BrixelizerScene::Initialize(VkPhysicalDevice physicalDevice, VkDevice devic
 }
 
 void BrixelizerScene::Shutdown() {
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
     auto& impl = *mImpl;
     if (impl.Device == VK_NULL_HANDLE) return;
     vkDeviceWaitIdle(impl.Device);
@@ -632,7 +632,7 @@ void BrixelizerScene::Shutdown() {
 }
 
 bool BrixelizerScene::AcceptsExecution(uint64_t sourceFrame, uint64_t executionKey) {
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
     auto& impl = *mImpl;
     if (!impl.Initialized || sourceFrame == 0) return false;
     if (sourceFrame != impl.SourceFrame) {
@@ -650,7 +650,7 @@ bool BrixelizerScene::AcceptsExecution(uint64_t sourceFrame, uint64_t executionK
 }
 
 void BrixelizerScene::Submit(const Renderer3ds::PicaGiInstance& instance) {
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
     if (mImpl->CollectionOpen && instance.Valid()) mImpl->Pending.push_back(instance);
 #else
     (void)instance;
@@ -659,7 +659,7 @@ void BrixelizerScene::Submit(const Renderer3ds::PicaGiInstance& instance) {
 
 bool BrixelizerScene::Update(VkCommandBuffer commandBuffer, uint32_t frameSlot,
                              const std::array<float, 3>& center, const BrixelizerDebugView* debug) {
-#if !OOT3D_HAS_FFX_BRIXELIZER
+#if !SM3DL_HAS_FFX_BRIXELIZER
     (void)commandBuffer;
     (void)frameSlot;
     (void)center;
@@ -902,7 +902,7 @@ bool BrixelizerScene::Update(VkCommandBuffer commandBuffer, uint32_t frameSlot,
 }
 
 void BrixelizerScene::Reset() {
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
     auto& impl = *mImpl;
     if (!impl.Initialized) return;
     std::vector<uint64_t> placements;
@@ -916,7 +916,7 @@ void BrixelizerScene::Reset() {
 #endif
 }
 
-#if OOT3D_HAS_FFX_BRIXELIZER
+#if SM3DL_HAS_FFX_BRIXELIZER
 FfxInterface* BrixelizerSceneGiAccess::Backend(BrixelizerScene& scene) {
     return scene.mImpl->Initialized ? &scene.mImpl->Backend : nullptr;
 }
@@ -1062,6 +1062,6 @@ bool BrixelizerScene::Available() const noexcept { return mImpl->Initialized; }
 const BrixelizerSceneStats& BrixelizerScene::Stats() const noexcept { return mImpl->Stats; }
 const std::string& BrixelizerScene::UnavailableReason() const noexcept { return mImpl->Reason; }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

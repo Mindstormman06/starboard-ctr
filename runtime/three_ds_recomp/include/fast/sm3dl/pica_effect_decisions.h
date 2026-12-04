@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Every branch BuildPicaFragmentInstrumentationVariant took for one draw. The
 // specialized composition is emitted from these choices; the always-available
@@ -91,4 +91,4 @@ struct PicaEffectDecisions {
     constexpr void Set(Bit bit) noexcept { Bits |= bit; }
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

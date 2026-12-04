@@ -1,13 +1,13 @@
-#include "fast/oot3d/nri_pica_display_copy_pass.h"
+#include "fast/sm3dl/nri_pica_display_copy_pass.h"
 
 #include "fast/renderer3ds/pica_texture_copy_derive_gpu.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 
 #include <NRI.h>
@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint32_t kFrameSlots = 2U;
@@ -60,15 +60,15 @@ struct DerivePush {
 };
 static_assert(sizeof(DerivePush) == 64U);
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 std::vector<uint32_t> CompileDisplayTransferShader(Renderer::CachedPassShaderCompiler& shaders) {
-    return shaders.Resolve(BuildPicaDisplayTransferComputeShader(), Renderer::SpirvStage::Compute, "oot3d_pica_display_transfer.comp");
+    return shaders.Resolve(BuildPicaDisplayTransferComputeShader(), Renderer::SpirvStage::Compute, "sm3dl_pica_display_transfer.comp");
 }
 
 std::vector<uint32_t> CompileDeriveShader(Renderer::CachedPassShaderCompiler& shaders) {
     return shaders.Resolve(
         std::string(Renderer3ds::PicaTextureCopyDeriveComputeSource),
-        Renderer::SpirvStage::Compute, "oot3d_pica_texture_copy_derive.comp");
+        Renderer::SpirvStage::Compute, "sm3dl_pica_texture_copy_derive.comp");
 }
 #endif
 
@@ -80,7 +80,7 @@ struct NriPicaDisplayCopyPass::Impl {
     uint32_t LastBarrierCount = 0;
     std::string Reason =
         "NRI PICA display transfer is not initialized";
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -104,7 +104,7 @@ NriPicaDisplayCopyPass::~NriPicaDisplayCopyPass() {
 bool NriPicaDisplayCopyPass::Initialize(NriInteropContext& interop) {
     Shutdown();
     if (const char* enabled =
-            std::getenv("OOT3D_GRAPHICS_NRI_PICA_DISPLAY_COPIES");
+            std::getenv("SM3DL_GRAPHICS_NRI_PICA_DISPLAY_COPIES");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mImpl->Reason =
             "NRI PICA display transfers disabled by environment";
@@ -114,7 +114,7 @@ bool NriPicaDisplayCopyPass::Initialize(NriInteropContext& interop) {
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     mImpl->Reason = "NRI PICA display transfers were not compiled";
     return false;
 #else
@@ -253,7 +253,7 @@ bool NriPicaDisplayCopyPass::Initialize(NriInteropContext& interop) {
 bool NriPicaDisplayCopyPass::Execute(
     const NriPicaDisplayCopyDesc& desc) {
     mImpl->LastBarrierCount = 0;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -418,7 +418,7 @@ bool NriPicaDisplayCopyPass::Execute(
 bool NriPicaDisplayCopyPass::ExecuteRegion(
     const NriPicaDisplayCopyRegionDesc& desc) {
     mImpl->LastBarrierCount = 0;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -563,7 +563,7 @@ void NriPicaDisplayCopyPass::ForgetTexture(VkImage image) {
 
 void NriPicaDisplayCopyPass::Shutdown() {
     mImpl->States.Clear();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->Pool != nullptr)
             mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
@@ -585,7 +585,7 @@ void NriPicaDisplayCopyPass::Shutdown() {
 }
 
 bool NriPicaDisplayCopyPass::Available() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Reason.empty() && mImpl->Interop != nullptr &&
            mImpl->Core != nullptr && mImpl->PipelineLayout != nullptr &&
            mImpl->Pipeline != nullptr && mImpl->DeriveLayout != nullptr &&
@@ -604,6 +604,6 @@ const std::string& NriPicaDisplayCopyPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

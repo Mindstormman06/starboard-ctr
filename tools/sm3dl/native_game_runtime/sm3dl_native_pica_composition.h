@@ -1,7 +1,7 @@
 #pragma once
 
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_a32_lighting.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_a32_lighting.h"
 
 #include <cstdint>
 #include <deque>
@@ -11,51 +11,51 @@
 #include <string>
 #include <vector>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 class MemoryBus;
 struct GuestState;
-} // namespace oot3d::recomp::a32
+} // namespace sm3dl::recomp::a32
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-inline constexpr uint32_t kOot3dCmbRendererSubmitDrawHandleEntry =
+inline constexpr uint32_t kSm3dlCmbRendererSubmitDrawHandleEntry =
     0x0030F4D0U;
-inline constexpr uint32_t kOot3dObjectKankyoDrawEntry = 0x00297508U;
-inline constexpr uint32_t kOot3dActorDrawEntry = 0x002D5F68U;
-inline constexpr uint32_t kOot3dActorDrawCallbackReturn = 0x002D6314U;
+inline constexpr uint32_t kSm3dlObjectKankyoDrawEntry = 0x00297508U;
+inline constexpr uint32_t kSm3dlActorDrawEntry = 0x002D5F68U;
+inline constexpr uint32_t kSm3dlActorDrawCallbackReturn = 0x002D6314U;
 // ACTOR_EN_MAG: the title logo composited over the opening. The full
 // per-pixel model lights it by its own native lights, apart from the scene.
-inline constexpr uint16_t kOot3dTitleLogoActorId = 0x0171U;
+inline constexpr uint16_t kSm3dlTitleLogoActorId = 0x0171U;
 // Actor draw identities are (actor id << 32) | actor address.
 [[nodiscard]] constexpr bool IsTitleLogoActor(uint64_t actorIdentity) noexcept {
-    return actorIdentity != 0U && (actorIdentity >> 32U) == kOot3dTitleLogoActorId;
+    return actorIdentity != 0U && (actorIdentity >> 32U) == kSm3dlTitleLogoActorId;
 }
-inline constexpr uint32_t kOot3dSceneRendererSubmitConfiguredModelPassEntry =
+inline constexpr uint32_t kSm3dlSceneRendererSubmitConfiguredModelPassEntry =
     0x002D9664U;
-inline constexpr uint32_t kOot3dEnvironmentRendererUpdateGameplayFadeLayersEntry =
+inline constexpr uint32_t kSm3dlEnvironmentRendererUpdateGameplayFadeLayersEntry =
     0x0046423CU;
-inline constexpr uint32_t kOot3dEnvironmentRendererUpdateRandomizedOverlayEntry =
+inline constexpr uint32_t kSm3dlEnvironmentRendererUpdateRandomizedOverlayEntry =
     0x0045C25CU;
-inline constexpr uint32_t kOot3dGameplayDrawRandomizedTextureStageModelsEntry =
+inline constexpr uint32_t kSm3dlGameplayDrawRandomizedTextureStageModelsEntry =
     0x0045FEB0U;
-inline constexpr uint32_t kOot3dGameplayDrawPrecipitationEffectsEntry =
+inline constexpr uint32_t kSm3dlGameplayDrawPrecipitationEffectsEntry =
     0x00463544U;
-inline constexpr uint32_t kOot3dGameplayDrawCosineScaledOverlayEntry =
+inline constexpr uint32_t kSm3dlGameplayDrawCosineScaledOverlayEntry =
     0x0045945CU;
-inline constexpr uint32_t kOot3dGameplayDrawConfiguredProjectedOverlayEntry =
+inline constexpr uint32_t kSm3dlGameplayDrawConfiguredProjectedOverlayEntry =
     0x0045FE28U;
-inline constexpr uint32_t kOot3dEnvironmentRendererSubmitNormalizedColor4Entry =
+inline constexpr uint32_t kSm3dlEnvironmentRendererSubmitNormalizedColor4Entry =
     0x002D9490U;
-inline constexpr uint32_t kOot3dRendererCommandListExecuteEntry = 0x0035BF50U;
-inline constexpr uint32_t kOot3dKankyoEffectPrimitiveDrawEntry = 0x003FB5ECU;
-inline constexpr uint32_t kOot3dPicaPrimitivePacketBuilderEntry = 0x00313444U;
-inline constexpr uint32_t kOot3dGameplayDrawEntry = 0x002E25F0U;
-inline constexpr uint32_t kOot3dModelQueueSubmitEntry = 0x00372170U;
-inline constexpr uint32_t kOot3dModelQueueSetSlotEntry = 0x0031487CU;
+inline constexpr uint32_t kSm3dlndererCommandListExecuteEntry = 0x0035BF50U;
+inline constexpr uint32_t kSm3dlKankyoEffectPrimitiveDrawEntry = 0x003FB5ECU;
+inline constexpr uint32_t kSm3dlPicaPrimitivePacketBuilderEntry = 0x00313444U;
+inline constexpr uint32_t kSm3dlGameplayDrawEntry = 0x002E25F0U;
+inline constexpr uint32_t kSm3dlModelQueueSubmitEntry = 0x00372170U;
+inline constexpr uint32_t kSm3dlModelQueueSetSlotEntry = 0x0031487CU;
 
-std::span<const uint32_t> Oot3dNativePicaCompositionHookPcs() noexcept;
+std::span<const uint32_t> Sm3dlNativePicaCompositionHookPcs() noexcept;
 
-struct Oot3dNativePicaCompositionStats {
+struct Sm3dlNativePicaCompositionStats {
     uint64_t UiScopeEntries = 0;
     uint64_t UiScopeExits = 0;
     uint64_t UiCommandSpans = 0;
@@ -98,21 +98,21 @@ struct Oot3dNativePicaCompositionStats {
 // Observes native draw-control boundaries and exact mesh packet appends. It
 // records byte provenance only; no PICA register, material, texture or scene
 // identity participates in classification.
-class Oot3dNativePicaCompositionTracker final
-    : public Oot3dPicaCommandListCompositionProvider {
+class Sm3dlNativePicaCompositionTracker final
+    : public Sm3dlPicaCommandListCompositionProvider {
   public:
     void ObserveBlockEntry(uint32_t pc,
-                           const oot3d::recomp::a32::GuestState& state,
-                           oot3d::recomp::a32::MemoryBus& memory);
+                           const sm3dl::recomp::a32::GuestState& state,
+                           sm3dl::recomp::a32::MemoryBus& memory);
 
     bool TakeCommandListCompositionSpans(
         uint32_t commandListAddress, uint32_t commandListSize,
-        std::vector<Oot3dPicaCommandListCompositionSpan>& spans,
+        std::vector<Sm3dlPicaCommandListCompositionSpan>& spans,
         std::string* error = nullptr) override;
 
     void Reset() noexcept;
     void SetRoomShadowShellsEnabled(bool enabled) { mLighting.SetRoomShadowShellsEnabled(enabled); }
-    [[nodiscard]] const Oot3dNativePicaCompositionStats& Stats() const
+    [[nodiscard]] const Sm3dlNativePicaCompositionStats& Stats() const
         noexcept;
 
   private:
@@ -122,7 +122,7 @@ class Oot3dNativePicaCompositionTracker final
         uint32_t BeginAddress = 0;
         uint32_t NativeValue = 0;
         bool BeginAddressValid = false;
-        std::vector<Oot3dPicaCommandListCompositionSpan> PacketSpans;
+        std::vector<Sm3dlPicaCommandListCompositionSpan> PacketSpans;
     };
 
     struct ActivePrimitivePacket {
@@ -130,19 +130,19 @@ class Oot3dNativePicaCompositionTracker final
         uint32_t BeginAddress = 0;
         uint32_t ReturnPc = 0;
         bool BeginAddressValid = false;
-        Oot3dPicaCompositionAttribution Attribution;
+        Sm3dlPicaCompositionAttribution Attribution;
         Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
     };
 
-    bool RecordPendingSpan(Oot3dPicaCommandListCompositionSpan span);
+    bool RecordPendingSpan(Sm3dlPicaCommandListCompositionSpan span);
 
     static constexpr size_t MaximumPendingSpans = 16384U;
     struct QueuedComposition {
         uint32_t SlotAddress = 0;
-        Oot3dPicaCompositionAttribution Attribution;
+        Sm3dlPicaCompositionAttribution Attribution;
     };
     std::vector<QueuedComposition> mQueuedComposition;
-    Oot3dPicaCompositionAttribution mActiveCmbAttribution;
+    Sm3dlPicaCompositionAttribution mActiveCmbAttribution;
     std::vector<uint64_t> mActorDrawStack;
 
 
@@ -164,8 +164,8 @@ class Oot3dNativePicaCompositionTracker final
     std::optional<ActiveAtmosphereScope> mActiveAtmosphereScope;
     std::optional<ActiveAtmosphereScope> mActiveUiScope;
     std::optional<ActivePrimitivePacket> mActivePrimitivePacket;
-    std::deque<Oot3dPicaCommandListCompositionSpan> mPendingSpans;
-    Oot3dNativePicaCompositionStats mStats;
+    std::deque<Sm3dlPicaCommandListCompositionSpan> mPendingSpans;
+    Sm3dlNativePicaCompositionStats mStats;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

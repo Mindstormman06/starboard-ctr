@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_native_a32_process.h"
+#include "sm3dl_native_a32_process.h"
 
 #include <array>
 #include <cstddef>
@@ -9,7 +9,7 @@
 #include <span>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeA32OwnerGuestCallLimits {
     uint32_t BlockLimitPerDispatch = 1'000'000U;
@@ -31,7 +31,7 @@ struct NativeA32OwnerGuestCall {
 };
 
 struct NativeA32OwnerGuestCallResult {
-    oot3d::recomp::a32::GuestState State;
+    sm3dl::recomp::a32::GuestState State;
 };
 
 class NativeA32OwnerCallAdapter;
@@ -68,7 +68,7 @@ class NativeA32OwnerCallAdapter {
 
     NativeA32OwnerExecutionScope BeginExecution(
         uint32_t ownerEntry,
-        const oot3d::recomp::a32::GuestState& callerState,
+        const sm3dl::recomp::a32::GuestState& callerState,
         std::string* error = nullptr);
 
     const uint8_t* ResolveRead(uint32_t address, size_t size = 1U) const;
@@ -93,9 +93,9 @@ class NativeA32OwnerCallAdapter {
     static void SetError(std::string* error, const char* message);
 
     NativeA32Process& mProcess;
-    oot3d::recomp::a32::GuestState mCallerState{};
+    sm3dl::recomp::a32::GuestState mCallerState{};
     uint32_t mOwnerEntry = 0U;
     bool mActive = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

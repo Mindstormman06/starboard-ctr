@@ -8,11 +8,11 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32Memory;
 
-struct Oot3dCompiledFunctionStats {
+struct Sm3dlCompiledFunctionStats {
     uint64_t Calls = 0;
     uint64_t BytesProcessed = 0;
     uint64_t RetainedArmFallbacks = 0;
@@ -36,7 +36,7 @@ struct Oot3dCompiledFunctionStats {
     uint64_t WholeAotUnsupportedExits = 0;
 };
 
-struct Oot3dWholeAotExternalTarget {
+struct Sm3dlWholeAotExternalTarget {
     uint32_t Entry = 0;
     uint64_t Calls = 0;
     uint64_t ManualCompiledCalls = 0;
@@ -44,36 +44,36 @@ struct Oot3dWholeAotExternalTarget {
     uint64_t TimingSampleNanoseconds = 0;
 };
 
-bool Oot3dWholeAotAvailable() noexcept;
+bool Sm3dlWholeAotAvailable() noexcept;
 
-// Substituições nativas de funções guest (oot3d_native_guest_overrides).
+// Substituições nativas de funções guest (sm3dl_native_guest_overrides).
 // Sem efeito quando o build não as compila (módulo whole-AOT pré-compilado).
-void SetOot3dGuestOverridesActive(bool enabled) noexcept;
-// Liga o perfil guest às substituições nativas (Oot3dGuestOverrideProfileHook
-// em oot3d_native_guest_overrides.h); sem substituições no build, nada faz.
-void RegisterOot3dGuestOverrideProfileHook(
-    oot3d::recomp::a32::BlockEntryCallback callback,
+void SetSm3dlGuestOverridesActive(bool enabled) noexcept;
+// Liga o perfil guest às substituições nativas (Sm3dlGuestOverrideProfileHook
+// em sm3dl_native_guest_overrides.h); sem substituições no build, nada faz.
+void RegisterSm3dlGuestOverrideProfileHook(
+    sm3dl::recomp::a32::BlockEntryCallback callback,
     bool (*forwards)(const void* user, uint32_t first, uint32_t last) noexcept,
     void (*mark)(void* user, uint32_t pc) noexcept) noexcept;
 // Uma linha por substituição: entrada, nome, execuções nativas e recusas.
-std::string DescribeOot3dGuestOverrides();
-std::span<const uint32_t> Oot3dCompiledFunctionEntryPoints(
+std::string DescribeSm3dlGuestOverrides();
+std::span<const uint32_t> Sm3dlCompiledFunctionEntryPoints(
     bool includeWholeAot = true,
     bool includeManualCompiledFunctions = true) noexcept;
-void ResetOot3dCompiledFunctionStats() noexcept;
-Oot3dCompiledFunctionStats GetOot3dCompiledFunctionStats() noexcept;
-void SetOot3dCompiledFunctionProfilingEnabled(bool enabled);
-std::vector<Oot3dWholeAotExternalTarget>
-GetOot3dWholeAotExternalTargets(size_t maximumTargets = 64U);
+void ResetSm3dlCompiledFunctionStats() noexcept;
+Sm3dlCompiledFunctionStats GetSm3dlCompiledFunctionStats() noexcept;
+void SetSm3dlCompiledFunctionProfilingEnabled(bool enabled);
+std::vector<Sm3dlWholeAotExternalTarget>
+GetSm3dlWholeAotExternalTargets(size_t maximumTargets = 64U);
 
-bool ExecuteOot3dCompiledFunction(
+bool ExecuteSm3dlCompiledFunction(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::ExecutionResult* result,
     uint32_t blockBudget = 1'000'000U,
     uint32_t* blocksConsumed = nullptr,
-    oot3d::recomp::a32::BlockEntryCallback blockEntry = nullptr,
+    sm3dl::recomp::a32::BlockEntryCallback blockEntry = nullptr,
     void* blockEntryUser = nullptr,
     const uint32_t* blockEntryPcs = nullptr,
     size_t blockEntryPcCount = 0U,
@@ -82,11 +82,11 @@ bool ExecuteOot3dCompiledFunction(
     bool enableWholeAot = true,
     uint32_t stopPc = 0U);
 
-bool ExecuteOot3dCompiledFunction(
+bool ExecuteSm3dlCompiledFunction(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory,
+    sm3dl::recomp::a32::ExecutionResult* result,
     void* user);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

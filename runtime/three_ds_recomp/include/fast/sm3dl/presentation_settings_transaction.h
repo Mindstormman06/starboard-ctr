@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PresentationSettingsValue {
     WindowMode Window = WindowMode::Windowed;
@@ -73,4 +73,4 @@ class PresentationSettingsTransaction final {
     uint64_t mDeadlineMilliseconds = 0;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

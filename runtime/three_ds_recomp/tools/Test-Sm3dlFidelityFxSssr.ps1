@@ -22,25 +22,25 @@ $ErrorActionPreference = "Stop"
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $harness = Join-Path $rendererRoot `
-    "tools\Invoke-Oot3dRendererDev.ps1"
+    "tools\Invoke-Sm3dlndererDev.ps1"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot `
     "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
 $screenshotValidator = Join-Path $rendererRoot `
-    "tools\Test-Oot3dFramebufferArtifact.ps1"
+    "tools\Test-Sm3dlFramebufferArtifact.ps1"
 $environmentNames = @(
-    "OOT3D_VULKAN_VALIDATION",
-    "OOT3D_GRAPHICS_SSSR",
-    "OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH",
-    "OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
-    "OOT3D_GRAPHICS_HIZ",
-    "OOT3D_GRAPHICS_MOTION",
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_GRAPHICS_NIS",
-    "OOT3D_GRAPHICS_FSR",
-    "OOT3D_GRAPHICS_DLSS"
+    "SM3DL_VULKAN_VALIDATION",
+    "SM3DL_GRAPHICS_SSSR",
+    "SM3DL_GRAPHICS_REFLECTION_TEXTURE_HASH",
+    "SM3DL_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
+    "SM3DL_GRAPHICS_HIZ",
+    "SM3DL_GRAPHICS_MOTION",
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_GRAPHICS_NIS",
+    "SM3DL_GRAPHICS_FSR",
+    "SM3DL_GRAPHICS_DLSS"
 )
 
 $previousEnvironment = @{}
@@ -53,18 +53,18 @@ try {
     foreach ($name in $environmentNames) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
-    $env:OOT3D_VULKAN_VALIDATION = "1"
-    $env:OOT3D_GRAPHICS_SSSR = "1"
+    $env:SM3DL_VULKAN_VALIDATION = "1"
+    $env:SM3DL_GRAPHICS_SSSR = "1"
     # Inject one exact catalog hash through the settings service so the gate
     # exercises the same resolver used by the UI. Unassigned textures remain
     # non-reflecting.
     $normalizedTextureHash = $TextureHash.ToLowerInvariant()
-    $env:OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH =
+    $env:SM3DL_GRAPHICS_REFLECTION_TEXTURE_HASH =
         $normalizedTextureHash
-    $env:OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE =
+    $env:SM3DL_GRAPHICS_REFLECTION_TEXTURE_PROFILE =
         $TextureProfile
     if ($WithTaa) {
-        $env:OOT3D_GRAPHICS_TAA = "1"
+        $env:SM3DL_GRAPHICS_TAA = "1"
     }
 
     $arguments = @{

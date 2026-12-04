@@ -6,7 +6,7 @@
 #include <string_view>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class GraphicsCapability : uint8_t {
     NriInterop,
@@ -68,4 +68,4 @@ class GraphicsCapabilities {
     std::unordered_map<GraphicsCapability, GraphicsCapabilityState> mStates;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

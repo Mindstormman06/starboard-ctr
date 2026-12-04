@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d/renderer/pica_texture_decode.h"
+#include "sm3dl/renderer/pica_texture_decode.h"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Mip levels the GL backend uploads for a PICA texture: halves while both
 // sides stay above 8, capped by the sampler's max level.
@@ -99,7 +99,7 @@ inline std::shared_ptr<PicaPredecodedTexture> DecodePicaTextureMips(
         const uint32_t mipHeight = std::max(1U, uint32_t{height} >> level);
         const auto encoded = PicaTextureEncodedMipSize(format, mipWidth, mipHeight);
         if (!encoded || offset + *encoded > nativeBytes.size() ||
-            !::Oot3d::Renderer::DecodePicaTextureRgba8(
+            !::Sm3dl::Renderer::DecodePicaTextureRgba8(
                 format, static_cast<uint16_t>(mipWidth),
                 static_cast<uint16_t>(mipHeight),
                 nativeBytes.subspan(offset, *encoded), decoded->Mips[level])) {
@@ -215,4 +215,4 @@ inline PicaPredecodeCache& SharedPicaPredecodeCache() {
     return cache;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,6 +1,6 @@
-#include "fast/oot3d/smaa_lookup_data.h"
+#include "fast/sm3dl/smaa_lookup_data.h"
 
-#include "fast/oot3d/smaa_lookup_payload.h"
+#include "fast/sm3dl/smaa_lookup_payload.h"
 
 #include <zlib.h>
 
@@ -8,7 +8,7 @@
 #include <limits>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr size_t kAreaBytes =
@@ -98,4 +98,4 @@ SmaaLookupData DecodeSmaaLookupData() noexcept {
     }
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

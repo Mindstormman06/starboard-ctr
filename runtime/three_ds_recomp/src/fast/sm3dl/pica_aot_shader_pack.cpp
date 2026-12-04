@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_aot_shader_pack.h"
+#include "fast/sm3dl/pica_aot_shader_pack.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr std::array<uint8_t, 8> kMagic{
@@ -86,7 +86,7 @@ nlohmann::json IntegerSet(const std::set<uint64_t>& values) {
 PicaAotShaderSourceIdentity IdentifyPicaAotShaderSource(
     std::string_view source) noexcept {
     const auto identity =
-        ::Oot3d::Renderer::IdentifyPicaShaderSource(source);
+        ::Sm3dl::Renderer::IdentifyPicaShaderSource(source);
     return {
         identity.Id,
         identity.SecondaryHash,
@@ -465,7 +465,7 @@ bool PicaEffectiveShaderInventory::Finish(std::string* error) {
         });
     }
     const nlohmann::json inventory = {
-        {"format", "oot3d_pica_effective_shader_inventory_v1"},
+        {"format", "sm3dl_pica_effective_shader_inventory_v1"},
         {"descriptor_schema_version", mDescriptorSchemaVersion},
         {"shader_count", shaders.size()},
         {"shaders", std::move(shaders)},
@@ -522,4 +522,4 @@ PicaEffectiveShaderInventory::Path() const noexcept {
     return mPath;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,21 +1,21 @@
-#include "fast/oot3d/normal_space_pass.h"
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#ifdef ENABLE_OOT3D_NRI
+#include "fast/sm3dl/normal_space_pass.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
-#include "fast/oot3d/normal_space_shader.h"
+#include "fast/sm3dl/normal_space_shader.h"
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 struct NormalSpacePass::Impl {
     NriInteropContext* Interop = nullptr;
     NriOwnedTexture2D Output{};
     ResourceStateTracker States;
     uint32_t Width = 0, Height = 0;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* Layout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -27,14 +27,14 @@ struct NormalSpacePass::Impl {
 NormalSpacePass::NormalSpacePass() : mImpl(std::make_unique<Impl>()) {}
 NormalSpacePass::~NormalSpacePass() {
     Invalidate();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core && mImpl->Pipeline) mImpl->Core->DestroyPipeline(mImpl->Pipeline);
     if (mImpl->Core && mImpl->Layout) mImpl->Core->DestroyPipelineLayout(mImpl->Layout);
 #endif
 }
 
 void NormalSpacePass::Initialize(NriInteropContext& interop) {
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     throw std::runtime_error("normal-space conversion requires NRI");
 #else
     mImpl->Interop = &interop;
@@ -69,7 +69,7 @@ void NormalSpacePass::Initialize(NriInteropContext& interop) {
 
 void NormalSpacePass::Configure(uint32_t width, uint32_t height, VkImage input, VkFormat format) {
     Invalidate();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (!mImpl->Pipeline || !width || !height || !input)
         throw std::runtime_error("normal-space input is unavailable");
     if (!mImpl->Interop->WrapTexture(input, format, VK_IMAGE_TYPE_2D, VK_IMAGE_USAGE_SAMPLED_BIT, width, height) ||
@@ -92,7 +92,7 @@ void NormalSpacePass::Configure(uint32_t width, uint32_t height, VkImage input, 
 
 void NormalSpacePass::Execute(uint32_t frameSlot, const std::array<float, 16>& transform,
                               EffectPassBarrierExecution& barriers) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     auto* command = NriInteropAccess::CommandBuffer(*mImpl->Interop, frameSlot);
     if (!command || !mImpl->Set) throw std::runtime_error("normal-space dispatch not configured");
     const auto transition = [&](ResourceAccess access) {
@@ -114,7 +114,7 @@ void NormalSpacePass::Execute(uint32_t frameSlot, const std::array<float, 16>& t
 }
 
 void NormalSpacePass::Invalidate() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core && mImpl->Pool) mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
     mImpl->Pool = nullptr; mImpl->Set = nullptr;
 #endif
@@ -123,5 +123,5 @@ void NormalSpacePass::Invalidate() {
     mImpl->States.Clear();
 }
 VkImage NormalSpacePass::OutputImage() const { return mImpl->Output.Image; }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

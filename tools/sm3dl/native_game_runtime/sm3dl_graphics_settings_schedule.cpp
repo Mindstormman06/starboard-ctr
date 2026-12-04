@@ -1,9 +1,9 @@
-#include "oot3d_graphics_settings_schedule.h"
+#include "sm3dl_graphics_settings_schedule.h"
 
 #include <fstream>
 #include <stdexcept>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 GraphicsSettingsSchedule
 GraphicsSettingsSchedule::Parse(const nlohmann::json &document) {
@@ -52,4 +52,4 @@ nlohmann::json MergeScheduledGraphics(nlohmann::json current,
   return current;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

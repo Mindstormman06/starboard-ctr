@@ -5,7 +5,7 @@
 #include <optional>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class ProjectionKind : uint8_t { Unknown, Perspective, Orthographic };
 
@@ -43,4 +43,4 @@ class SceneViewBridge {
     std::unordered_map<uint64_t, std::array<float, 16>> mPreviousByView;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -2,7 +2,7 @@
 
 // Package 5 of the deko3d backend (docs/DEKO3D_PROGRESSO.md): render targets,
 // pipeline state, display transfers and the scanout, as plain decisions free
-// of deko3d so the host checks them (oot3d_deko3d_backend_tests). The console
+// of deko3d so the host checks them (sm3dl_deko3d_backend_tests). The console
 // side (gfx_deko3d.cpp, gfx_deko3d_pica_targets.cpp) turns them into
 // DkImage/Dk*State and command-buffer calls.
 //
@@ -266,7 +266,7 @@ struct PicaTargetKeyHash {
     return static_cast<uint32_t>(std::max<int32_t>(native == 0U ? 0 : 1, ScaledEdge(native, scale)));
 }
 
-// Top LCD target (Oot3d::kNativeTopScreenPhysicalWidth/Height): 480x400
+// Top LCD target (Sm3dl::kNativeTopScreenPhysicalWidth/Height): 480x400
 // stored rotated (its 400-pixel axis is the presented width); the only one
 // widescreen widens.
 constexpr uint32_t kTopScreenPhysicalWidth = 480U;
@@ -575,7 +575,7 @@ struct PicaScanoutUvParams {
 };
 static_assert(sizeof(PicaScanoutUvParams) == 32);
 
-// Uniform payload for tools/oot3d/deko3d_scanout/scanout_fsh.glsl: scales [0,1]
+// Uniform payload for tools/sm3dl/deko3d_scanout/scanout_fsh.glsl: scales [0,1]
 // into the rendered sub-rectangle and clamps at the center of texel
 // (ContentWidth - 1, ContentHeight - 1) so bilinear filtering never samples
 // stale texels past ContentWidth/ContentHeight when Content < Alloc.

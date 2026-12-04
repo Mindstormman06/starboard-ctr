@@ -8,7 +8,7 @@
 #include <optional>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class CtrTitleKind : uint8_t {
     Generic,
@@ -22,7 +22,7 @@ enum class CtrFrameBoundarySource : uint8_t {
 
 // A button that also taps a point of the lower screen for a few guest input
 // refreshes: an action the title only offers on its touch screen, made
-// reachable from the pad (oot3d_native_a32_input.h, ApplyCtrTitleTouchShortcut).
+// reachable from the pad (sm3dl_native_a32_input.h, ApplyCtrTitleTouchShortcut).
 struct CtrTitleTouchShortcut {
     // 3DS pad bit(s) that start the tap; 0 = no shortcut.
     uint32_t ButtonMask = 0;
@@ -88,7 +88,7 @@ struct CtrTitleProfile {
     // The title reads the pad once per game step and makes a long jump only
     // when the crouch was seen a step before the jump: a jump pressed with a
     // fresh crouch is passed up to two refreshes later, in the next step
-    // (oot3d_native_a32_input.h; config/crouch_jump_buffer containing 0
+    // (sm3dl_native_a32_input.h; config/crouch_jump_buffer containing 0
     // turns it off).
     bool CrouchJumpBuffer = true;
 };
@@ -103,4 +103,4 @@ inline CtrTitleProfile SelectCtrTitleProfile(std::optional<uint64_t> titleId) {
     return GenericTitleProfile(titleId);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

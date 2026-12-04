@@ -1,10 +1,10 @@
-#include "fast/oot3d/nri_pica_scanout_pass.h"
+#include "fast/sm3dl/nri_pica_scanout_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #include <Extensions/NRIHelper.h>
 #include <NRI.h>
@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr uint32_t kFrameSlots = 2U;
 constexpr uint32_t kDrawsPerFrame = 8U;
@@ -40,7 +40,7 @@ struct NriPicaScanoutPass::Impl {
     EffectPassBarrierExecution LastBarrierExecution;
     std::string Reason = "NRI PICA scanout is not initialized";
     bool DiagnosticSolid = false;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* BasePipeline = nullptr;
@@ -77,12 +77,12 @@ bool NriPicaScanoutPass::Initialize(
     Shutdown();
     mImpl->Device = device;
     mImpl->Interop = &interop;
-    if (const char* solid = std::getenv("TRIAEVUM_VULKAN_SCANOUT_SOLID");
+    if (const char* solid = std::getenv("SM3DL_VULKAN_SCANOUT_SOLID");
         solid && std::string_view(solid) == "1") {
         mImpl->DiagnosticSolid = true;
-        std::fprintf(stderr, "TRIAEVUM_VULKAN_SCANOUT_SOLID enabled=1 color=green\n");
+        std::fprintf(stderr, "SM3DL_VULKAN_SCANOUT_SOLID enabled=1 color=green\n");
     }
-    if (const char* enabled = std::getenv("OOT3D_GRAPHICS_NRI_SCANOUT");
+    if (const char* enabled = std::getenv("SM3DL_GRAPHICS_NRI_SCANOUT");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mImpl->Reason = "NRI PICA scanout disabled by environment";
         return false;
@@ -100,7 +100,7 @@ bool NriPicaScanoutPass::Initialize(
         mImpl->Reason = "NRI PICA scanout device is invalid";
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     mImpl->Reason = "NRI PICA scanout support was not compiled";
     return false;
 #else
@@ -178,7 +178,7 @@ bool NriPicaScanoutPass::Initialize(
 #endif
 }
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 bool NriPicaScanoutPass::Impl::ConfigureTarget(
     VkFormat format, PicaScanoutOrientation orientation,
     VkFormat& formatSlot, nri::Pipeline*& base, nri::Pipeline** overlay) {
@@ -193,10 +193,10 @@ bool NriPicaScanoutPass::Impl::ConfigureTarget(
     try {
         const auto vertex = Compile(Interop->Shaders(),
             BuildPicaScanoutVertexShader(), Renderer::SpirvStage::Vertex,
-            "oot3d_nri_pica_scanout.vert");
+            "sm3dl_nri_pica_scanout.vert");
         const auto fragment = Compile(Interop->Shaders(),
             BuildPicaScanoutFragmentShader(true, std::nullopt, orientation),
-            Renderer::SpirvStage::Fragment, "oot3d_nri_pica_scanout.frag");
+            Renderer::SpirvStage::Fragment, "sm3dl_nri_pica_scanout.frag");
         const std::array<nri::ShaderDesc, 2> shaders{{
             {nri::StageBits::VERTEX_SHADER, vertex.data(),
              vertex.size() * sizeof(uint32_t)},
@@ -254,7 +254,7 @@ bool NriPicaScanoutPass::Configure(VkFormat targetFormat) {
     if (mImpl->TargetFormat == targetFormat &&
         PipelineOwnedByNri())
         return true;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     return mImpl->ConfigureTarget(
@@ -268,7 +268,7 @@ bool NriPicaScanoutPass::ConfigureOffscreen(VkFormat targetFormat) {
     if (mImpl->Reason.size() != 0U ||
         targetFormat == VK_FORMAT_UNDEFINED)
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     if (mImpl->OffscreenFormat == targetFormat &&
@@ -283,7 +283,7 @@ bool NriPicaScanoutPass::ConfigureOffscreen(VkFormat targetFormat) {
 bool NriPicaScanoutPass::Execute(
     const NriPicaScanoutDesc& desc,
     const EffectPassBarrierPlan& barrierPlan) {
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     (void)barrierPlan;
     return false;
@@ -444,7 +444,7 @@ bool NriPicaScanoutPass::Execute(
 void NriPicaScanoutPass::ResetTargets() {
     mImpl->TargetStates.Clear();
     mImpl->LastBarrierExecution = {};
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     for (auto& frame : mImpl->Frames) {
         frame.FrameId = std::numeric_limits<uint64_t>::max();
         frame.Used = 0;
@@ -454,7 +454,7 @@ void NriPicaScanoutPass::ResetTargets() {
 
 void NriPicaScanoutPass::Shutdown() {
     ResetTargets();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         for (auto& frame : mImpl->Frames)
             if (frame.Pool != nullptr)
@@ -479,7 +479,7 @@ bool NriPicaScanoutPass::Available() const {
     return mImpl->Reason.empty() && PipelineOwnedByNri();
 }
 bool NriPicaScanoutPass::PipelineOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->BasePipeline != nullptr &&
            mImpl->OverlayPipeline != nullptr &&
            mImpl->PipelineLayout != nullptr;
@@ -488,7 +488,7 @@ bool NriPicaScanoutPass::PipelineOwnedByNri() const {
 #endif
 }
 bool NriPicaScanoutPass::DescriptorsOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Sampler != nullptr &&
            mImpl->Frames[0].Pool != nullptr &&
            mImpl->Frames[1].Pool != nullptr;
@@ -504,6 +504,6 @@ const std::string& NriPicaScanoutPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -2,7 +2,7 @@
 // same value and cumulative flags as the software implementation, in every
 // FPSCR rounding/flush/default-NaN mode and with host FTZ/DAZ on or off.
 
-#include "oot3d_native_a32_vfp_fast.h"
+#include "sm3dl_native_a32_vfp_fast.h"
 
 #include <array>
 #include <cstdint>
@@ -14,16 +14,16 @@
 
 namespace {
 
-namespace a32 = oot3d::recomp::a32;
-using Oot3dNativeGame::Oot3dVfpAdd;
-using Oot3dNativeGame::Oot3dVfpFromSigned;
-using Oot3dNativeGame::Oot3dVfpMultiply;
-using Oot3dNativeGame::Oot3dVfpMultiplyAccumulate;
-using Oot3dNativeGame::Oot3dVfpMultiplySubtract;
-using Oot3dNativeGame::Oot3dVfpNegativeMultiply;
-using Oot3dNativeGame::Oot3dVfpNegativeMultiplyAccumulate;
-using Oot3dNativeGame::Oot3dVfpNegativeMultiplySubtract;
-using Oot3dNativeGame::Oot3dVfpSubtract;
+namespace a32 = sm3dl::recomp::a32;
+using Sm3dlNativeGame::Sm3dlVfpAdd;
+using Sm3dlNativeGame::Sm3dlVfpFromSigned;
+using Sm3dlNativeGame::Sm3dlVfpMultiply;
+using Sm3dlNativeGame::Sm3dlVfpMultiplyAccumulate;
+using Sm3dlNativeGame::Sm3dlVfpMultiplySubtract;
+using Sm3dlNativeGame::Sm3dlVfpNegativeMultiply;
+using Sm3dlNativeGame::Sm3dlVfpNegativeMultiplyAccumulate;
+using Sm3dlNativeGame::Sm3dlVfpNegativeMultiplySubtract;
+using Sm3dlNativeGame::Sm3dlVfpSubtract;
 
 int gFailures = 0;
 std::uint64_t gChecks = 0;
@@ -76,24 +76,24 @@ void CheckOperands(std::uint32_t a, std::uint32_t b, std::uint32_t c,
                    std::uint32_t fpscr) {
     if (fpscr == 0U) {
         a32::VfpBinary32Result ignored{};
-        gFastAdds += Oot3dNativeGame::VfpFastDetail::Add(a, b, ignored) ? 1U : 0U;
+        gFastAdds += Sm3dlNativeGame::VfpFastDetail::Add(a, b, ignored) ? 1U : 0U;
         gFastMultiplies +=
-            Oot3dNativeGame::VfpFastDetail::Multiply(a, b, ignored) ? 1U : 0U;
+            Sm3dlNativeGame::VfpFastDetail::Multiply(a, b, ignored) ? 1U : 0U;
     }
-    Expect("add", Oot3dVfpAdd(a, b, fpscr), a32::VfpBinary32Add(a, b, fpscr), a, b, c, fpscr);
-    Expect("sub", Oot3dVfpSubtract(a, b, fpscr), a32::VfpBinary32Subtract(a, b, fpscr), a, b, c, fpscr);
-    Expect("mul", Oot3dVfpMultiply(a, b, fpscr), a32::VfpBinary32Multiply(a, b, fpscr), a, b, c, fpscr);
-    Expect("nmul", Oot3dVfpNegativeMultiply(a, b, fpscr),
+    Expect("add", Sm3dlVfpAdd(a, b, fpscr), a32::VfpBinary32Add(a, b, fpscr), a, b, c, fpscr);
+    Expect("sub", Sm3dlVfpSubtract(a, b, fpscr), a32::VfpBinary32Subtract(a, b, fpscr), a, b, c, fpscr);
+    Expect("mul", Sm3dlVfpMultiply(a, b, fpscr), a32::VfpBinary32Multiply(a, b, fpscr), a, b, c, fpscr);
+    Expect("nmul", Sm3dlVfpNegativeMultiply(a, b, fpscr),
            a32::VfpBinary32NegativeMultiply(a, b, fpscr), a, b, c, fpscr);
-    Expect("mla", Oot3dVfpMultiplyAccumulate(c, a, b, fpscr),
+    Expect("mla", Sm3dlVfpMultiplyAccumulate(c, a, b, fpscr),
            a32::VfpBinary32MultiplyAccumulate(c, a, b, fpscr), a, b, c, fpscr);
-    Expect("mls", Oot3dVfpMultiplySubtract(c, a, b, fpscr),
+    Expect("mls", Sm3dlVfpMultiplySubtract(c, a, b, fpscr),
            a32::VfpBinary32MultiplySubtract(c, a, b, fpscr), a, b, c, fpscr);
-    Expect("nmla", Oot3dVfpNegativeMultiplyAccumulate(c, a, b, fpscr),
+    Expect("nmla", Sm3dlVfpNegativeMultiplyAccumulate(c, a, b, fpscr),
            a32::VfpBinary32NegativeMultiplyAccumulate(c, a, b, fpscr), a, b, c, fpscr);
-    Expect("nmls", Oot3dVfpNegativeMultiplySubtract(c, a, b, fpscr),
+    Expect("nmls", Sm3dlVfpNegativeMultiplySubtract(c, a, b, fpscr),
            a32::VfpBinary32NegativeMultiplySubtract(c, a, b, fpscr), a, b, c, fpscr);
-    Expect("from_signed", Oot3dVfpFromSigned(a, fpscr),
+    Expect("from_signed", Sm3dlVfpFromSigned(a, fpscr),
            a32::VfpBinary32FromSigned(a, fpscr), a, b, c, fpscr);
 }
 

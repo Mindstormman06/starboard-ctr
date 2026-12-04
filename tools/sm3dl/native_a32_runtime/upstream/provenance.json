@@ -3,14 +3,14 @@
   "file_count": 21,
   "local_extensions": [
     {
-      "path": "src/oot3d_pack/a32_cpp_aot.py",
+      "path": "src/sm3dl_pack/a32_cpp_aot.py",
       "base_sha256": "64bff9da1febca4c8f9195bac6c0203343884c8a61c8a5f892326152362c829c",
       "working_sha256": "39c42f8cca9049da848cf5495c9061b435a7f262c3d2d30e44e1d2d5321f285a",
       "working_size": 62303,
       "purpose": "Bound AOT flow to ExHeader .text, recover initializer and constant/computed switch targets through proven linear register effects, preserve explicit nonadjacent LR continuations, emit disjoint core metadata, and configure manifest-selected true-AOT candidates without regenerating packed shards."
     },
     {
-      "path": "src/oot3d_pack/arm_ir.py",
+      "path": "src/sm3dl_pack/arm_ir.py",
       "base_sha256": "88c7a2287a0da12bd6edb5b7f43237d9f9eb88933448c3a91c90d85c4c7c260f",
       "working_sha256": "e28570a1b61f80dc56cf965fe39eb1ffddc30202dc7891c81a5afd5cfdffe245",
       "working_size": 65986,
@@ -136,37 +136,37 @@
       "size": 680
     },
     {
-      "path": "src/oot3d_pack/a32_cpp_aot.py",
+      "path": "src/sm3dl_pack/a32_cpp_aot.py",
       "sha256": "64bff9da1febca4c8f9195bac6c0203343884c8a61c8a5f892326152362c829c",
       "size": 50007
     },
     {
-      "path": "src/oot3d_pack/arm_decode.py",
+      "path": "src/sm3dl_pack/arm_decode.py",
       "sha256": "a18e543c246706143fc97cba449d72560236597c796255bb6d0dab0d97fa6012",
       "size": 15958
     },
     {
-      "path": "src/oot3d_pack/arm_ir.py",
+      "path": "src/sm3dl_pack/arm_ir.py",
       "sha256": "88c7a2287a0da12bd6edb5b7f43237d9f9eb88933448c3a91c90d85c4c7c260f",
       "size": 65319
     },
     {
-      "path": "src/oot3d_pack/arm_lift.py",
+      "path": "src/sm3dl_pack/arm_lift.py",
       "sha256": "600e2a306a9726309e4d61468adf0cba25f59d02c06faa4346dc095d68ab718b",
       "size": 5660
     },
     {
-      "path": "src/oot3d_pack/arm_softfloat.py",
+      "path": "src/sm3dl_pack/arm_softfloat.py",
       "sha256": "473e15375c3eb3442910bd30190dafe27ed443b1bad433b7ccba6dcfeb0b1ecd",
       "size": 21338
     },
     {
-      "path": "src/oot3d_pack/arm_softfloat64.py",
+      "path": "src/sm3dl_pack/arm_softfloat64.py",
       "sha256": "d700d73fffa8720664f3d49411281ac6e865bffd85b1f2beb888f9f276ebda67",
       "size": 20032
     }
   ],
-  "format": "oot3d_pinned_a32_runtime_v1",
+  "format": "sm3dl_pinned_a32_runtime_v1",
   "source_revision": "607aaa60e1e94caaeaaa524c9d6d120fdd265701",
   "source_selection_version": 15,
   "source_snapshot_id": "850483fb59713e87"

@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/display_effect_resources.h"
-#include "fast/oot3d/effect_graph.h"
+#include "fast/sm3dl/display_effect_resources.h"
+#include "fast/sm3dl/effect_graph.h"
 
 #include <vulkan/vulkan.h>
 
 #include <array>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaGuideSamplingBarrierBatch {
     std::array<VkImageMemoryBarrier, 8> Images{};
@@ -38,4 +38,4 @@ BuildPicaGuideAttachmentBarriers(
     const DisplayEffectResourceTable& resources,
     uint64_t sampledResourceMask) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/effect_graph.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/effect_graph.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct EffectPassOutputBarrier {
     EffectResource Resource = EffectResource::Count;
@@ -88,4 +88,4 @@ class EffectPassBarrierPlan final {
     const CompiledEffectGraph& graph,
     std::string_view passName) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

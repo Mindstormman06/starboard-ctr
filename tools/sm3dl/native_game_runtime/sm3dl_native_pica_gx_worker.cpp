@@ -1,13 +1,13 @@
-#include "oot3d_native_pica_gx_worker.h"
+#include "sm3dl_native_pica_gx_worker.h"
 
-#include "oot3d_native_guest_memory_exclusive.h"
-#include "oot3d_switch_threads.h"
+#include "sm3dl_native_guest_memory_exclusive.h"
+#include "sm3dl_switch_threads.h"
 
 #include <chrono>
 #include <exception>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -20,10 +20,10 @@ uint64_t NanosecondsSince(std::chrono::steady_clock::time_point start) {
 
 } // namespace
 
-NativePicaGxWorker::NativePicaGxWorker(Oot3dNativePicaFrontend& frontend)
+NativePicaGxWorker::NativePicaGxWorker(Sm3dlNativePicaFrontend& frontend)
     : mFrontend(frontend) {
     // The game thread waits for this worker before it changes guest memory's
-    // tables (oot3d_native_guest_memory_exclusive.h).
+    // tables (sm3dl_native_guest_memory_exclusive.h).
     SetGuestMemoryTableChangeHook(
         [](void* user) { static_cast<NativePicaGxWorker*>(user)->WaitIdle(); },
         this);
@@ -139,7 +139,7 @@ void NativePicaGxWorker::Loop() {
         const uint64_t nanoseconds = NanosecondsSince(start);
         const bool commandList =
             (job.Packet.Control & 0xFFU) ==
-            static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
 
         lock.lock();
         mFinished.push_back(std::move(finished));
@@ -154,4 +154,4 @@ void NativePicaGxWorker::Loop() {
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

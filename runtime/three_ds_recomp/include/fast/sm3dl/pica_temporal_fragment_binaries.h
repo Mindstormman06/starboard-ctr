@@ -6,6 +6,6 @@
 // tools/renderer/tev_program/build_fragment_artifacts --temporal.
 #include "fast/renderer3ds/pica_fragment_artifact.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 std::span<const Renderer3ds::PicaFragmentArtifact> TemporalFragmentArtifacts();
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -5,8 +5,8 @@
 @if(VERTEX_SHADER)
     @{attr} vec4 aVtxPos;
 
-    @if(o_oot3d_native_transform)
-        uniform mat4 uOot3dModelViewProjection;
+    @if(o_sm3dl_native_transform)
+        uniform mat4 uSm3dlModelViewProjection;
     @end
 
     @for(i in 0..2)
@@ -53,15 +53,15 @@
         @end
     @end
 
-    @if(o_oot3d_pica_texture2_mult_add)
-        @{attr} vec2 aOot3dPicaTexCoord2;
-        @{out} vec2 vOot3dPicaTexCoord2;
+    @if(o_sm3dl_pica_texture2_mult_add)
+        @{attr} vec2 aSm3dlPicaTexCoord2;
+        @{out} vec2 vSm3dlPicaTexCoord2;
         @{update_floats(2)}
     @end
 
-    @if(o_oot3d_pica_shadow2d)
-        @{attr} vec3 aOot3dShadowTexCoord;
-        @{out} vec3 vOot3dShadowTexCoord;
+    @if(o_sm3dl_pica_shadow2d)
+        @{attr} vec3 aSm3dlShadowTexCoord;
+        @{out} vec3 vSm3dlShadowTexCoord;
         @{update_floats(3)}
     @end
 
@@ -89,14 +89,14 @@
         @for(i in 0..o_inputs)
             vInput@{i + 1} = aInput@{i + 1};
         @end
-        @if(o_oot3d_pica_texture2_mult_add)
-            vOot3dPicaTexCoord2 = aOot3dPicaTexCoord2;
+        @if(o_sm3dl_pica_texture2_mult_add)
+            vSm3dlPicaTexCoord2 = aSm3dlPicaTexCoord2;
         @end
-        @if(o_oot3d_pica_shadow2d)
-            vOot3dShadowTexCoord = aOot3dShadowTexCoord;
+        @if(o_sm3dl_pica_shadow2d)
+            vSm3dlShadowTexCoord = aSm3dlShadowTexCoord;
         @end
-        @if(o_oot3d_native_transform)
-            gl_Position = uOot3dModelViewProjection * aVtxPos;
+        @if(o_sm3dl_native_transform)
+            gl_Position = uSm3dlModelViewProjection * aVtxPos;
         @else
             gl_Position = aVtxPos;
         @end
@@ -135,13 +135,13 @@
         @end
     @end
 
-    @if(o_oot3d_pica_texture2_mult_add)
-        @{attr} vec2 vOot3dPicaTexCoord2;
-        uniform sampler2D uOot3dPicaTex2;
+    @if(o_sm3dl_pica_texture2_mult_add)
+        @{attr} vec2 vSm3dlPicaTexCoord2;
+        uniform sampler2D uSm3dlPicaTex2;
     @end
 
-    @if(o_oot3d_pica_shadow2d)
-        @{attr} vec3 vOot3dShadowTexCoord;
+    @if(o_sm3dl_pica_shadow2d)
+        @{attr} vec3 vSm3dlShadowTexCoord;
     @end
 
     @if(o_textures[0]) uniform sampler2D uTex0;
@@ -164,33 +164,33 @@
     uniform int texture_height[2];
     uniform int texture_filtering[2];
 
-    @if(o_oot3d_pica_shadow2d)
-    uniform usampler2D uOot3dShadow2d;
-    uniform int oot3d_shadow2d_texture_bias;
-    uniform int oot3d_shadow2d_orthographic;
-    uniform int oot3d_shadow2d_invert;
+    @if(o_sm3dl_pica_shadow2d)
+    uniform usampler2D uSm3dlShadow2d;
+    uniform int sm3dl_shadow2d_texture_bias;
+    uniform int sm3dl_shadow2d_orthographic;
+    uniform int sm3dl_shadow2d_invert;
     @end
 
-    @if(o_oot3d_pica_fog)
-    uniform uint oot3d_pica_fog_lut[128];
-    uniform int oot3d_pica_fog_flip;
+    @if(o_sm3dl_pica_fog)
+    uniform uint sm3dl_pica_fog_lut[128];
+    uniform int sm3dl_pica_fog_flip;
     @end
 
-    @if(o_oot3d_pica_alpha_test)
-    uniform int oot3d_pica_alpha_test_enabled;
-    uniform int oot3d_pica_alpha_test_func;
-    uniform int oot3d_pica_alpha_test_ref;
+    @if(o_sm3dl_pica_alpha_test)
+    uniform int sm3dl_pica_alpha_test_enabled;
+    uniform int sm3dl_pica_alpha_test_func;
+    uniform int sm3dl_pica_alpha_test_ref;
     @end
 
     #define TEX_OFFSET(off) @{texture}(tex, texCoord - off / texSize)
     #define WRAP(x, low, high) mod((x)-(low), (high)-(low)) + (low)
 
     @if(o_pica_texture_env_clamp)
-    vec3 oot3dPicaByteRound(vec3 value) {
+    vec3 sm3dlPicaByteRound(vec3 value) {
         return round(value * 255.0) * (1.0 / 255.0);
     }
 
-    vec4 oot3dPicaByteRound(vec4 value) {
+    vec4 sm3dlPicaByteRound(vec4 value) {
         return round(value * 255.0) * (1.0 / 255.0);
     }
     @end
@@ -227,64 +227,64 @@
 
     #define TEX_SIZE(tex) vec2(texture_width[tex], texture_height[tex])
 
-    @if(o_oot3d_pica_fog)
-    float oot3dDecodePicaFogValue(uint word) {
+    @if(o_sm3dl_pica_fog)
+    float sm3dlDecodePicaFogValue(uint word) {
         return float((word >> 13u) & 0x7FFu) * (1.0 / 2048.0);
     }
 
-    float oot3dDecodePicaFogDiff(uint word) {
+    float sm3dlDecodePicaFogDiff(uint word) {
         uint raw = word & 0x1FFFu;
         uint encoded = raw < 4096u ? raw + 4096u : raw - 4096u;
         return float(encoded) * (1.0 / 2048.0) - 2.0;
     }
 
-    float oot3dSamplePicaFogFactor() {
+    float sm3dlSamplePicaFogFactor() {
         float depth = clamp(gl_FragCoord.z, 0.0, 1.0);
-        float lutIndex = (oot3d_pica_fog_flip != 0 ? 1.0 - depth : depth) * 128.0;
+        float lutIndex = (sm3dl_pica_fog_flip != 0 ? 1.0 - depth : depth) * 128.0;
         float lutFloor = clamp(floor(lutIndex), 0.0, 127.0);
-        uint word = oot3d_pica_fog_lut[int(lutFloor)];
-        return clamp(oot3dDecodePicaFogValue(word) +
-                     oot3dDecodePicaFogDiff(word) * (lutIndex - lutFloor), 0.0, 1.0);
+        uint word = sm3dl_pica_fog_lut[int(lutFloor)];
+        return clamp(sm3dlDecodePicaFogValue(word) +
+                     sm3dlDecodePicaFogDiff(word) * (lutIndex - lutFloor), 0.0, 1.0);
     }
     @end
 
-    @if(o_oot3d_pica_shadow2d)
-    float oot3dCompareShadow2d(uint pixel, uint z) {
+    @if(o_sm3dl_pica_shadow2d)
+    float sm3dlCompareShadow2d(uint pixel, uint z) {
         uint depth24 = pixel >> 8u;
         uint alpha8 = pixel & 0xFFu;
         return depth24 <= z ? 0.0 : float(alpha8) * (1.0 / 255.0);
     }
 
-    float oot3dSampleShadow2dTap(ivec2 uv, uint z) {
-        ivec2 size = textureSize(uOot3dShadow2d, 0);
+    float sm3dlSampleShadow2dTap(ivec2 uv, uint z) {
+        ivec2 size = textureSize(uSm3dlShadow2d, 0);
         if (any(lessThan(uv, ivec2(0))) || any(greaterThanEqual(uv, size))) {
             return 1.0;
         }
-        return oot3dCompareShadow2d(texelFetch(uOot3dShadow2d, uv, 0).x, z);
+        return sm3dlCompareShadow2d(texelFetch(uSm3dlShadow2d, uv, 0).x, z);
     }
 
-    float oot3dMixShadow2d(vec4 s, vec2 a) {
+    float sm3dlMixShadow2d(vec4 s, vec2 a) {
         vec2 t = mix(s.xy, s.zw, a.yy);
         return mix(t.x, t.y, a.x);
     }
 
-    vec3 oot3dSampleShadow2d(vec2 uv, float w) {
-        if (oot3d_shadow2d_orthographic == 0) {
+    vec3 sm3dlSampleShadow2d(vec2 uv, float w) {
+        if (sm3dl_shadow2d_orthographic == 0) {
             uv /= w;
         }
-        uint z = uint(max(0, int(min(abs(w), 1.0) * 16777215.0) - oot3d_shadow2d_texture_bias));
-        ivec2 size = textureSize(uOot3dShadow2d, 0);
+        uint z = uint(max(0, int(min(abs(w), 1.0) * 16777215.0) - sm3dl_shadow2d_texture_bias));
+        ivec2 size = textureSize(uSm3dlShadow2d, 0);
         vec2 coord = vec2(size) * uv - vec2(0.5);
         vec2 coordFloor = floor(coord);
         vec2 f = coord - coordFloor;
         ivec2 i = ivec2(coordFloor);
         vec4 taps = vec4(
-            oot3dSampleShadow2dTap(i, z),
-            oot3dSampleShadow2dTap(i + ivec2(1, 0), z),
-            oot3dSampleShadow2dTap(i + ivec2(0, 1), z),
-            oot3dSampleShadow2dTap(i + ivec2(1, 1), z));
-        float value = oot3dMixShadow2d(taps, f);
-        if (oot3d_shadow2d_invert != 0) {
+            sm3dlSampleShadow2dTap(i, z),
+            sm3dlSampleShadow2dTap(i + ivec2(1, 0), z),
+            sm3dlSampleShadow2dTap(i + ivec2(0, 1), z),
+            sm3dlSampleShadow2dTap(i + ivec2(1, 1), z));
+        float value = sm3dlMixShadow2d(taps, f);
+        if (sm3dl_shadow2d_invert != 0) {
             value = 1.0 - value;
         }
         return vec3(value);
@@ -345,36 +345,36 @@
             @{f_range = 1}
         @end
 
-        @if(o_oot3d_pica_shadow2d)
+        @if(o_sm3dl_pica_shadow2d)
             @if(o_alpha)
-                vec4 oot3dShadowedInput1 = vec4(
-                    vInput1.rgb * oot3dSampleShadow2d(vOot3dShadowTexCoord.xy, vOot3dShadowTexCoord.z),
+                vec4 sm3dlShadowedInput1 = vec4(
+                    vInput1.rgb * sm3dlSampleShadow2d(vSm3dlShadowTexCoord.xy, vSm3dlShadowTexCoord.z),
                     vInput1.a);
             @else
-                vec3 oot3dShadowedInput1 =
-                    vInput1 * oot3dSampleShadow2d(vOot3dShadowTexCoord.xy, vOot3dShadowTexCoord.z);
+                vec3 sm3dlShadowedInput1 =
+                    vInput1 * sm3dlSampleShadow2d(vSm3dlShadowTexCoord.xy, vSm3dlShadowTexCoord.z);
             @end
         @end
 
         @if(o_pica_texture_env_clamp)
             @for(i in 0..o_inputs)
                 @if(o_alpha)
-                    @if(i == 0 && o_oot3d_pica_shadow2d)
-                        vec4 oot3dPicaRoundedInput@{i + 1} = oot3dPicaByteRound(oot3dShadowedInput1);
+                    @if(i == 0 && o_sm3dl_pica_shadow2d)
+                        vec4 sm3dlPicaRoundedInput@{i + 1} = sm3dlPicaByteRound(sm3dlShadowedInput1);
                     @else
-                        vec4 oot3dPicaRoundedInput@{i + 1} = oot3dPicaByteRound(vInput@{i + 1});
+                        vec4 sm3dlPicaRoundedInput@{i + 1} = sm3dlPicaByteRound(vInput@{i + 1});
                     @end
                 @else
-                    @if(i == 0 && o_oot3d_pica_shadow2d)
-                        vec3 oot3dPicaRoundedInput@{i + 1} = oot3dPicaByteRound(oot3dShadowedInput1);
+                    @if(i == 0 && o_sm3dl_pica_shadow2d)
+                        vec3 sm3dlPicaRoundedInput@{i + 1} = sm3dlPicaByteRound(sm3dlShadowedInput1);
                     @else
-                        vec3 oot3dPicaRoundedInput@{i + 1} = oot3dPicaByteRound(vInput@{i + 1});
+                        vec3 sm3dlPicaRoundedInput@{i + 1} = sm3dlPicaByteRound(vInput@{i + 1});
                     @end
                 @end
-                #define vInput@{i + 1} oot3dPicaRoundedInput@{i + 1}
+                #define vInput@{i + 1} sm3dlPicaRoundedInput@{i + 1}
             @end
-        @elseif(o_oot3d_pica_shadow2d)
-            #define vInput1 oot3dShadowedInput1
+        @elseif(o_sm3dl_pica_shadow2d)
+            #define vInput1 sm3dlShadowedInput1
         @end
 
         @for(c in 0..f_range)
@@ -382,13 +382,13 @@
                 @if(o_alpha)
                     @if(o_c[c][1][2] == SHADER_COMBINED)
                         @if(o_pica_texture_env_clamp)
-                            texel.a = oot3dPicaByteRound(vec4(clamp(texel.a, 0.0, 1.0))).a;
+                            texel.a = sm3dlPicaByteRound(vec4(clamp(texel.a, 0.0, 1.0))).a;
                         @else
                             texel.a = WRAP(texel.a, -1.01, 1.01);
                         @end
                     @else
                         @if(o_pica_texture_env_clamp)
-                            texel.a = oot3dPicaByteRound(vec4(clamp(texel.a, 0.0, 1.0))).a;
+                            texel.a = sm3dlPicaByteRound(vec4(clamp(texel.a, 0.0, 1.0))).a;
                         @else
                             texel.a = WRAP(texel.a, -0.51, 1.51);
                         @end
@@ -397,13 +397,13 @@
 
                 @if(o_c[c][0][2] == SHADER_COMBINED)
                     @if(o_pica_texture_env_clamp)
-                        texel.rgb = oot3dPicaByteRound(clamp(texel.rgb, 0.0, 1.0));
+                        texel.rgb = sm3dlPicaByteRound(clamp(texel.rgb, 0.0, 1.0));
                     @else
                         texel.rgb = WRAP(texel.rgb, -1.01, 1.01);
                     @end
                 @else
                     @if(o_pica_texture_env_clamp)
-                        texel.rgb = oot3dPicaByteRound(clamp(texel.rgb, 0.0, 1.0));
+                        texel.rgb = sm3dlPicaByteRound(clamp(texel.rgb, 0.0, 1.0));
                     @else
                         texel.rgb = WRAP(texel.rgb, -0.51, 1.51);
                     @end
@@ -428,13 +428,13 @@
             @for(i in 0..o_inputs)
                 #undef vInput@{i + 1}
             @end
-        @elseif(o_oot3d_pica_shadow2d)
+        @elseif(o_sm3dl_pica_shadow2d)
             #undef vInput1
         @end
 
-        @if(o_oot3d_pica_texture2_mult_add)
+        @if(o_sm3dl_pica_texture2_mult_add)
             texel.rgb = clamp(texel.rgb, 0.0, 1.0);
-            texel.rgb = clamp(@{texture}(uOot3dPicaTex2, vOot3dPicaTexCoord2).rgb * texVal1.rgb +
+            texel.rgb = clamp(@{texture}(uSm3dlPicaTex2, vSm3dlPicaTexCoord2).rgb * texVal1.rgb +
                               texel.rgb, 0.0, 1.0);
         @end
 
@@ -443,19 +443,19 @@
         @end
 
         @if(o_pica_texture_env_clamp)
-            texel = oot3dPicaByteRound(clamp(texel, 0.0, 1.0));
+            texel = sm3dlPicaByteRound(clamp(texel, 0.0, 1.0));
         @else
             texel = WRAP(texel, -0.51, 1.51);
             texel = clamp(texel, 0.0, 1.0);
         @end
         // TODO discard if alpha is 0?
         @if(o_fog)
-            @if(o_oot3d_pica_fog)
-                float oot3dPicaFogFactor = oot3dSamplePicaFogFactor();
+            @if(o_sm3dl_pica_fog)
+                float sm3dlPicaFogFactor = sm3dlSamplePicaFogFactor();
                 @if(o_alpha)
-                    texel = vec4(mix(vFog.rgb, texel.rgb, oot3dPicaFogFactor), texel.a);
+                    texel = vec4(mix(vFog.rgb, texel.rgb, sm3dlPicaFogFactor), texel.a);
                 @else
-                    texel = mix(vFog.rgb, texel, oot3dPicaFogFactor);
+                    texel = mix(vFog.rgb, texel, sm3dlPicaFogFactor);
                 @end
             @else
                 @if(o_alpha)
@@ -482,17 +482,17 @@
 
         @if(o_alpha)
             @if(o_alpha_threshold)
-                @if(o_oot3d_pica_alpha_test)
-                    if (oot3d_pica_alpha_test_enabled != 0) {
+                @if(o_sm3dl_pica_alpha_test)
+                    if (sm3dl_pica_alpha_test_enabled != 0) {
                         int alpha_u8 = int(clamp(texel.a, 0.0, 1.0) * 255.0);
                         bool alpha_pass = false;
-                        if (oot3d_pica_alpha_test_func == 1) alpha_pass = true;
-                        else if (oot3d_pica_alpha_test_func == 2) alpha_pass = alpha_u8 == oot3d_pica_alpha_test_ref;
-                        else if (oot3d_pica_alpha_test_func == 3) alpha_pass = alpha_u8 != oot3d_pica_alpha_test_ref;
-                        else if (oot3d_pica_alpha_test_func == 4) alpha_pass = alpha_u8 < oot3d_pica_alpha_test_ref;
-                        else if (oot3d_pica_alpha_test_func == 5) alpha_pass = alpha_u8 <= oot3d_pica_alpha_test_ref;
-                        else if (oot3d_pica_alpha_test_func == 6) alpha_pass = alpha_u8 > oot3d_pica_alpha_test_ref;
-                        else if (oot3d_pica_alpha_test_func == 7) alpha_pass = alpha_u8 >= oot3d_pica_alpha_test_ref;
+                        if (sm3dl_pica_alpha_test_func == 1) alpha_pass = true;
+                        else if (sm3dl_pica_alpha_test_func == 2) alpha_pass = alpha_u8 == sm3dl_pica_alpha_test_ref;
+                        else if (sm3dl_pica_alpha_test_func == 3) alpha_pass = alpha_u8 != sm3dl_pica_alpha_test_ref;
+                        else if (sm3dl_pica_alpha_test_func == 4) alpha_pass = alpha_u8 < sm3dl_pica_alpha_test_ref;
+                        else if (sm3dl_pica_alpha_test_func == 5) alpha_pass = alpha_u8 <= sm3dl_pica_alpha_test_ref;
+                        else if (sm3dl_pica_alpha_test_func == 6) alpha_pass = alpha_u8 > sm3dl_pica_alpha_test_ref;
+                        else if (sm3dl_pica_alpha_test_func == 7) alpha_pass = alpha_u8 >= sm3dl_pica_alpha_test_ref;
                         if (!alpha_pass) discard;
                     } else if (texel.a < 8.0 / 256.0) discard;
                 @else

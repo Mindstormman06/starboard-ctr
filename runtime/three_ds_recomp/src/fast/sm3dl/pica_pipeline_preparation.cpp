@@ -1,8 +1,8 @@
-#include "fast/oot3d/pica_pipeline_preparation.h"
-#include "fast/oot3d/pica_nri_vertex_input.h"
+#include "fast/sm3dl/pica_pipeline_preparation.h"
+#include "fast/sm3dl/pica_nri_vertex_input.h"
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 PicaPipelinePreparationItem ResolvePicaPipelinePreparationItem(
     const PicaGraphicsPipelineManifestEntry& entry,
     const PicaAotShaderPack& pack, VkFormat depthFormat, PicaBuiltInFragmentLookup builtIn) {
@@ -67,4 +67,4 @@ PicaPipelinePreparationItem ResolvePicaPipelinePreparationItem(
     item.Descriptor.VertexAttributes = item.Attributes;
     return item;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

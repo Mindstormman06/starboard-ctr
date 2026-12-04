@@ -1,4 +1,4 @@
-#include "oot3d_native_control_config.h"
+#include "sm3dl_native_control_config.h"
 
 #include <nlohmann/json.hpp>
 
@@ -15,7 +15,7 @@
 #include <Windows.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 template <typename Enum>
@@ -984,4 +984,4 @@ NativeControlConfig ControlsForDevice(const NativeControlConfig& config,
   return effective;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI, milestone M5: the CPU half of the runtime pass
-// (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5"). Title-neutral and Vulkan-free:
+// (docs/SM3DL_SCREEN_SPACE_GI.md, "M5"). Title-neutral and Vulkan-free:
 // settings and their validation, the transport key, the work scale, the
 // resources with their sizes and lifetimes, the layout of the uniform
 // parameter buffer and the plan of one frame (reset decision and every

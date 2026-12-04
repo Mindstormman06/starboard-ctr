@@ -5,23 +5,23 @@
 #include <cstdint>
 #include <span>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-struct Oot3dTrueAotBlockStats {
+struct Sm3dlTrueAotBlockStats {
     uint64_t Calls = 0;
     uint64_t Iterations = 0;
     uint64_t MemoryFaults = 0;
 };
 
-std::span<const uint32_t> Oot3dTrueAotBlockEntryPoints() noexcept;
-void ResetOot3dTrueAotBlockStats() noexcept;
-Oot3dTrueAotBlockStats GetOot3dTrueAotBlockStats() noexcept;
+std::span<const uint32_t> Sm3dlTrueAotBlockEntryPoints() noexcept;
+void ResetSm3dlTrueAotBlockStats() noexcept;
+Sm3dlTrueAotBlockStats GetSm3dlTrueAotBlockStats() noexcept;
 
-bool ExecuteOot3dTrueAotBlock(
+bool ExecuteSm3dlTrueAotBlock(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory,
+    sm3dl::recomp::a32::ExecutionResult* result,
     void* user);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,11 +1,11 @@
-#include "oot3d_native_settings_menu_runtime.h"
+#include "sm3dl_native_settings_menu_runtime.h"
 
 #include "ctr_game_font.h"
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/pica_ab_cycle.h"
-#include "oot3d_native_pica_visual_frame.h"
-#include "oot3d_native_pica_presentation_scheduler.h"
-#include "oot3d_host_audio_stream.h"
+#include "sm3dl_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_presentation_scheduler.h"
+#include "sm3dl_host_audio_stream.h"
 
 #include <imgui.h>
 
@@ -21,7 +21,7 @@
 #include <sstream>
 #include <utility>
 
-namespace Oot3dNativeGame::SettingsMenuRuntime {
+namespace Sm3dlNativeGame::SettingsMenuRuntime {
 namespace {
 
 using namespace SettingsMenu;
@@ -95,7 +95,7 @@ struct State {
     std::array<std::optional<std::chrono::steady_clock::time_point>, 4> HintReleased{};
     bool Initialised = false;
     Menu TheMenu;
-    std::string ConfigDirectory; // empty: no writes (desktop without TRIAEVUM_SETTINGS_MENU_CONFIG_DIR)
+    std::string ConfigDirectory; // empty: no writes (desktop without SM3DL_SETTINGS_MENU_CONFIG_DIR)
     std::vector<std::string> LogLines;
     std::vector<ScriptStep> Script;
     size_t ScriptIndex = 0;
@@ -139,19 +139,19 @@ std::vector<ScriptStep> ParseScript(const std::string& text) {
 std::vector<Row> MakeRows() {
     std::vector<Row> rows;
     rows.push_back(OnOff("fps_counter", "Show pictures per second", Applies::Now,
-                         ReadSetting("fps_counter", "TRIAEVUM_FPS_COUNTER").has_value(), 0U));
+                         ReadSetting("fps_counter", "SM3DL_FPS_COUNTER").has_value(), 0U));
     rows.push_back(OnOff("gpu_time_overlay", "Show GPU time", Applies::Now,
-                         ReadSetting("gpu_time_overlay", "TRIAEVUM_GPU_TIME_OVERLAY").has_value(), 0U));
+                         ReadSetting("gpu_time_overlay", "SM3DL_GPU_TIME_OVERLAY").has_value(), 0U));
     {
         // On by default: no file = on, 0 = off.
-        const auto text = ReadSetting("button_hints", "TRIAEVUM_BUTTON_HINTS");
+        const auto text = ReadSetting("button_hints", "SM3DL_BUTTON_HINTS");
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
         rows.push_back(OnOff("button_hints", "Button hints", Applies::Now, on, 0U, std::string("0")));
     }
     {
         // The fast pack is read when the file says so; the other pack is
         // read the first time the menu turns the mode (gfx_deko3d_shaders.cpp).
-        const auto text = ReadSetting("shader_fast", "TRIAEVUM_SHADER_FAST");
+        const auto text = ReadSetting("shader_fast", "SM3DL_SHADER_FAST");
 #if defined(__SWITCH__)
         const bool on = OnUnlessZero(text);
 #else
@@ -160,7 +160,7 @@ std::vector<Row> MakeRows() {
         rows.push_back(OnOff("shader_fast", "Fast shaders", Applies::Now, on, Ab::kShader, std::string("0")));
     }
     rows.push_back(OnOff("sky_last", "Sky after solid ground", Applies::Now,
-                         OnUnlessZero(ReadSetting("sky_last", "TRIAEVUM_SKY_LAST")), Ab::kSkyLast));
+                         OnUnlessZero(ReadSetting("sky_last", "SM3DL_SKY_LAST")), Ab::kSkyLast));
     {
         // off / half (h: half a step sooner, nothing extrapolated) / full (1).
         Row row;
@@ -170,7 +170,7 @@ std::vector<Row> MakeRows() {
         // Half is the default since 2026-11-29: "off" writes 0, "half"
         // removes the file.
         row.Values = {{"off", std::string("0"), 0U}, {"half", std::nullopt, Ab::kHalfLead}, {"full", std::string("1"), Ab::kLead}};
-        const auto text = ReadSetting("fps60_lead", "TRIAEVUM_FPS60_LEAD");
+        const auto text = ReadSetting("fps60_lead", "SM3DL_FPS60_LEAD");
         int value = 1;
         if (text.has_value()) {
             const char first = text->empty() ? '1' : (*text)[0];
@@ -184,7 +184,7 @@ std::vector<Row> MakeRows() {
         rows.push_back(std::move(row));
     }
     rows.push_back(OnOff("input_frame_delay", "Read input later", Applies::Now,
-                         OnUnlessZero(ReadSetting("input_frame_delay", "TRIAEVUM_INPUT_FRAME_DELAY")),
+                         OnUnlessZero(ReadSetting("input_frame_delay", "SM3DL_INPUT_FRAME_DELAY")),
                          Ab::kFrameDelay));
     {
         // No file = auto since 2026-11-29 (the console keeps the pass where it
@@ -195,11 +195,11 @@ std::vector<Row> MakeRows() {
         row.Label = "Depth-only pass first";
         row.When = Applies::Now;
         row.Values = {{"auto", std::nullopt, 0U}, {"off", std::string("0"), 0U}, {"on", std::string("1"), 0U}};
-        row.Configured = row.Current = std::clamp(Oot3dPicaConfiguredDepthPrepassMenuValue(), 0, 2);
+        row.Configured = row.Current = std::clamp(Sm3dlPicaConfiguredDepthPrepassMenuValue(), 0, 2);
         rows.push_back(std::move(row));
     }
     rows.push_back(OnOff("deko3d_alpha_zero_drop", "Skip see-through pixels", Applies::Now,
-                         OnUnlessZero(ReadSetting("deko3d_alpha_zero_drop", "TRIAEVUM_GL_ALPHA_ZERO_DROP")),
+                         OnUnlessZero(ReadSetting("deko3d_alpha_zero_drop", "SM3DL_GL_ALPHA_ZERO_DROP")),
                          Ab::kAlphaZero));
     {
         Row row;
@@ -207,20 +207,20 @@ std::vector<Row> MakeRows() {
         row.Label = "In-between picture rule";
         row.When = Applies::Now;
         row.Values = {{"0 old", std::string("0"), 0U}, {"1 new", std::string("1"), 0U}, {"2 strict", std::string("2"), 0U}};
-        row.Configured = row.Current = std::clamp(Oot3dPicaVisualConfiguredWeakPairPolicy(), 0, 2);
+        row.Configured = row.Current = std::clamp(Sm3dlPicaVisualConfiguredWeakPairPolicy(), 0, 2);
         rows.push_back(std::move(row));
     }
     {
-        const auto text = ReadSetting("interp_stencil", "TRIAEVUM_INTERP_STENCIL");
+        const auto text = ReadSetting("interp_stencil", "SM3DL_INTERP_STENCIL");
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
         rows.push_back(OnOff("interp_stencil", "Blend shadows", Applies::Now, on, Ab::kStencil, std::string("0")));
     }
     rows.push_back(OnOff("interp_particles", "Blend matching particles", Applies::Now,
-                         OnUnlessZero(ReadSetting("interp_particles", "TRIAEVUM_INTERP_PARTICLES")),
+                         OnUnlessZero(ReadSetting("interp_particles", "SM3DL_INTERP_PARTICLES")),
                          Ab::kParticles));
     {
         // On by default since 2026-11-29 night: no file = on, 0 = off.
-        const auto text = ReadSetting("interp_flat", "TRIAEVUM_INTERP_FLAT");
+        const auto text = ReadSetting("interp_flat", "SM3DL_INTERP_FLAT");
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
         rows.push_back(OnOff("interp_flat", "Smooth menus and HUD", Applies::Now, on, Ab::kFlat, std::string("0")));
     }
@@ -232,7 +232,7 @@ std::vector<Row> MakeRows() {
         row.Values = {{"off", std::string("0"), 0U},
                       {"on", std::nullopt, Ab::kClip},
                       {"tight", std::string("2"), Ab::kClip | Ab::kTightClip}};
-        const auto text = ReadSetting("single_screen_clip", "TRIAEVUM_SINGLE_SCREEN_CLIP");
+        const auto text = ReadSetting("single_screen_clip", "SM3DL_SINGLE_SCREEN_CLIP");
         int value = 1;
         if (text.has_value() && !text->empty()) value = (*text)[0] == '0' ? 0 : (*text)[0] == '2' ? 2 : 1;
         row.Configured = row.Current = value;
@@ -240,7 +240,7 @@ std::vector<Row> MakeRows() {
     }
     {
         // On by default since 2026-11-29: no file = on, 0 = off.
-        const auto text = ReadSetting("gx_hold_early", "TRIAEVUM_GX_HOLD_EARLY");
+        const auto text = ReadSetting("gx_hold_early", "SM3DL_GX_HOLD_EARLY");
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
         rows.push_back(OnOff("gx_hold_early", "Short worker pause after wipes", Applies::Now, on, Ab::kGxHold,
                              std::string("0")));
@@ -270,7 +270,7 @@ std::vector<Row> MakeRows() {
         row.When = Applies::Now;
         row.Values = {{"normal", std::nullopt, 0U}, {"shorter", std::string("2048"), 0U},
                       {"shortest", std::string("1280"), 0U}};
-        const auto text = ReadSetting("audio_target_frames", "TRIAEVUM_AUDIO_TARGET_FRAMES");
+        const auto text = ReadSetting("audio_target_frames", "SM3DL_AUDIO_TARGET_FRAMES");
         int value = 0;
         if (text.has_value()) {
             const long frames = std::strtol(text->c_str(), nullptr, 10);
@@ -285,7 +285,7 @@ std::vector<Row> MakeRows() {
     // config/dynamic_resolution (off): the scene is drawn up to three steps
     // of 0.25 smaller while a pair of pictures runs over budget (World 3-2
     // docked: 16-18 ms of GPU per picture in the fourth run), and back at the
-    // configured scale when it fits (oot3d_native_dynamic_resolution.h). A
+    // configured scale when it fits (sm3dl_native_dynamic_resolution.h). A
     // trade-off of sharpness for steady 60 pictures; an empty file means the
     // default lowest scale.
     // config/gl_etc2 (off): ETC1 textures uploaded compressed (ETC2) instead
@@ -293,29 +293,29 @@ std::vector<Row> MakeRows() {
     // the GPU reads. Not judged on a console yet.
     rows.push_back(OnOff("gl_etc2", "Compressed textures", Applies::NextStart,
                          [] {
-                             const auto text = ReadSetting("gl_etc2", "TRIAEVUM_GL_ETC2");
+                             const auto text = ReadSetting("gl_etc2", "SM3DL_GL_ETC2");
                              return text.has_value() && !text->empty() && (*text)[0] == '1';
                          }(),
                          0U));
     rows.push_back(OnOff("dynamic_resolution", "Lower resolution when slow", Applies::NextStart,
-                         ReadSetting("dynamic_resolution", "TRIAEVUM_DYNAMIC_RESOLUTION").has_value(), 0U,
+                         ReadSetting("dynamic_resolution", "SM3DL_DYNAMIC_RESOLUTION").has_value(), 0U,
                          std::nullopt, std::string()));
     {
-        const auto text = ReadSetting("ab_cycle", "TRIAEVUM_AB_CYCLE");
+        const auto text = ReadSetting("ab_cycle", "SM3DL_AB_CYCLE");
         rows.push_back(OnOff("ab_cycle", "Comparison cycle", Applies::NextStart, text.has_value(), 0U,
                              std::nullopt, text.has_value() && !text->empty() ? *text : std::string("8")));
     }
     // The rows of settings with no downside at their default (or none worth
     // a choice) are not listed, so the menu is short (the owner, 2026-11-29);
     // their files still work, and config/settings_menu_all (desktop
-    // TRIAEVUM_SETTINGS_MENU_ALL) lists every row for testing. "Read input
+    // SM3DL_SETTINGS_MENU_ALL) lists every row for testing. "Read input
     // later" stays listed: it is off and a trade-off (less delay against a
     // possible dropped picture) for the owner to try.
     static constexpr std::array<std::string_view, 11> kQuiet{
         "shader_fast",        "sky_last",         "depth_prepass",
         "deko3d_alpha_zero_drop", "interp_weak_pairs", "interp_stencil",  "interp_particles",
         "interp_flat",        "single_screen_clip", "gx_hold_early",   "deko3d_fb_compression"};
-    if (!ReadSetting("settings_menu_all", "TRIAEVUM_SETTINGS_MENU_ALL").has_value()) {
+    if (!ReadSetting("settings_menu_all", "SM3DL_SETTINGS_MENU_ALL").has_value()) {
         for (auto& row : rows) {
             row.Hidden = std::find(kQuiet.begin(), kQuiet.end(), row.Key) != kQuiet.end();
         }
@@ -411,18 +411,18 @@ void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t siz
     std::string error;
     const auto title = LoadCtrGameFont(image, offset, size, kArchive, "MarioFont32.bcfnt", &error);
     if (!title.has_value()) {
-        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU font MarioFont32 not loaded: %s\n", error.c_str());
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font MarioFont32 not loaded: %s\n", error.c_str());
         return;
     }
     const auto text = LoadCtrGameFont(image, offset, size, kArchive, "MessageFont18.bcfnt", &error);
     const auto small = LoadCtrGameFont(image, offset, size, kArchive, "MessageFont14.bcfnt", &error);
     if (!text.has_value()) {
-        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU font MessageFont18 not loaded: %s\n", error.c_str());
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font MessageFont18 not loaded: %s\n", error.c_str());
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
     if (io.Fonts->Locked) {
-        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU fonts not added: atlas in use\n");
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU fonts not added: atlas in use\n");
         return;
     }
     std::vector<PendingGlyph> pending;
@@ -430,7 +430,7 @@ void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t siz
     fonts.Title = AddGameFont(*title, nullptr, "MarioFont32", pending);
     fonts.Text = AddGameFont(*text, small.has_value() ? &*small : nullptr, "MessageFont18", pending);
     if (!io.Fonts->Build()) {
-        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU font atlas build failed\n");
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font atlas build failed\n");
         fonts = {};
         return;
     }
@@ -452,7 +452,7 @@ void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t siz
             }
         }
     }
-    std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU fonts title=%zu text=%zu glyphs, atlas %dx%d\n",
+    std::fprintf(stderr, "SM3DL_SETTINGS_MENU fonts title=%zu text=%zu glyphs, atlas %dx%d\n",
                  title->Glyphs.size(), text->Glyphs.size(), atlasWidth, atlasHeight);
 }
 
@@ -465,8 +465,8 @@ void Apply(State& state, const Change& change) {
     if (row.Key == "fps_counter") state.FpsCounter = row.Current == 1;
     if (row.Key == "gpu_time_overlay") state.GpuTime = row.Current == 1;
     if (row.Key == "button_hints") state.ButtonHints = row.Current == 1;
-    if (row.Key == "interp_weak_pairs") SetOot3dPicaVisualWeakPairPolicy(row.Current);
-    if (row.Key == "depth_prepass") SetOot3dPicaDepthPrepassMenuValue(row.Current);
+    if (row.Key == "interp_weak_pairs") SetSm3dlPicaVisualWeakPairPolicy(row.Current);
+    if (row.Key == "depth_prepass") SetSm3dlPicaDepthPrepassMenuValue(row.Current);
     if (row.Key == "audio_target_frames") {
         SetHostAudioTargetFramesOverride(row.Current == 1   ? 2048
                                          : row.Current == 2 ? 1280
@@ -671,7 +671,7 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
     if (const Row* row = state.TheMenu.Find("button_hints")) state.ButtonHints = row->Current == 1;
     {
         // On without a file; a file that starts with 0 turns it off.
-        const auto pause = ReadSetting("menu_pause", "TRIAEVUM_MENU_PAUSE");
+        const auto pause = ReadSetting("menu_pause", "SM3DL_MENU_PAUSE");
         state.PauseGame = !pause.has_value() || pause->empty() || (*pause)[0] != '0';
     }
 #if defined(__SWITCH__)
@@ -687,7 +687,7 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
         } else if (state.TheMenu.OverrideAtStart("shader_fast", 0)) {
             Ab::gState.MenuBits.store(state.TheMenu.MenuBits(), std::memory_order_relaxed);
             Ab::gState.MenuTouched.store(state.TheMenu.TouchedBits(), std::memory_order_relaxed);
-            std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU shader_fast is on but deko3d-fast.pack is missing: exact shaders\n");
+            std::fprintf(stderr, "SM3DL_SETTINGS_MENU shader_fast is on but deko3d-fast.pack is missing: exact shaders\n");
         }
     }
     state.ConfigDirectory = kConfigDirectory;
@@ -697,20 +697,20 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
         state.Script = ParseScript(text.str());
     }
 #else
-    if (const char* directory = std::getenv("TRIAEVUM_SETTINGS_MENU_CONFIG_DIR")) {
+    if (const char* directory = std::getenv("SM3DL_SETTINGS_MENU_CONFIG_DIR")) {
         state.ConfigDirectory = std::string(directory) + "/";
     }
-    if (const char* script = std::getenv("TRIAEVUM_SETTINGS_MENU_SCRIPT")) state.Script = ParseScript(script);
+    if (const char* script = std::getenv("SM3DL_SETTINGS_MENU_SCRIPT")) state.Script = ParseScript(script);
 #endif
     if (!romfsImage.empty()) {
         try {
             LoadFonts(romfsImage, romfsOffset, romfsSize);
         } catch (const std::exception& error) {
-            std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU fonts not loaded: %s\n", error.what());
+            std::fprintf(stderr, "SM3DL_SETTINGS_MENU fonts not loaded: %s\n", error.what());
         }
     }
     state.LastSample = std::chrono::steady_clock::now();
-    std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU rows=%zu script_steps=%zu config_writes=%d\n",
+    std::fprintf(stderr, "SM3DL_SETTINGS_MENU rows=%zu script_steps=%zu config_writes=%d\n",
                  state.TheMenu.Rows().size(), state.Script.size(), state.ConfigDirectory.empty() ? 0 : 1);
 }
 
@@ -740,7 +740,7 @@ bool Sample(Buttons buttons) {
         try {
             Apply(state, *change);
         } catch (const std::exception& error) {
-            std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU change failed: %s\n", error.what());
+            std::fprintf(stderr, "SM3DL_SETTINGS_MENU change failed: %s\n", error.what());
         }
     }
     if (wasOpen != state.TheMenu.Open()) {
@@ -899,4 +899,4 @@ std::vector<std::string> TakeLogLines() {
     return lines;
 }
 
-} // namespace Oot3dNativeGame::SettingsMenuRuntime
+} // namespace Sm3dlNativeGame::SettingsMenuRuntime

@@ -1,11 +1,11 @@
-#include "oot3d_game_module_ui_profile.h"
+#include "sm3dl_game_module_ui_profile.h"
 
-#include "oot3d_native_a32_process.h"
-#include "oot3d_top_screen_mod_profile.h"
+#include "sm3dl_native_a32_process.h"
+#include "sm3dl_top_screen_mod_profile.h"
 
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 void SetError(std::string *error, std::string message) {
@@ -16,10 +16,10 @@ void SetError(std::string *error, std::string message) {
 
 } // namespace
 
-bool Oot3dGameModuleUiProfileRuntime::ApplyAfterMount(NativeA32Process &process,
+bool Sm3dlGameModuleUiProfileRuntime::ApplyAfterMount(NativeA32Process &process,
                                                       std::string *error) {
   mStats = {};
-  if (mProfile == Oot3dGameModuleUiProfile::Native) {
+  if (mProfile == Sm3dlGameModuleUiProfile::Native) {
     return true;
   }
 
@@ -46,14 +46,14 @@ bool Oot3dGameModuleUiProfileRuntime::ApplyAfterMount(NativeA32Process &process,
   return true;
 }
 
-Oot3dGameModuleUiProfile
-Oot3dGameModuleUiProfileRuntime::Profile() const noexcept {
+Sm3dlGameModuleUiProfile
+Sm3dlGameModuleUiProfileRuntime::Profile() const noexcept {
   return mProfile;
 }
 
-const Oot3dGameModuleUiProfileStats &
-Oot3dGameModuleUiProfileRuntime::Stats() const noexcept {
+const Sm3dlGameModuleUiProfileStats &
+Sm3dlGameModuleUiProfileRuntime::Stats() const noexcept {
   return mStats;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

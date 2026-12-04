@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using ::Fast::Renderer3ds::kPicaNativeFogLutEntryCount;
 using ::Fast::Renderer3ds::kPicaNativeLightCount;
@@ -42,4 +42,4 @@ using ::Fast::Renderer3ds::PicaNativeVertexState;
     const PicaNativeFogState& fog,
     std::span<std::array<float, 2>> output) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

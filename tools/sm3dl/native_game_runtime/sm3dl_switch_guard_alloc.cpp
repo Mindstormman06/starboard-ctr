@@ -1,10 +1,10 @@
-// Alocador com páginas de guarda: ver oot3d_switch_guard_alloc.h.
-#include "oot3d_switch_guard_alloc.h"
+// Alocador com páginas de guarda: ver sm3dl_switch_guard_alloc.h.
+#include "sm3dl_switch_guard_alloc.h"
 
 #include <cstdlib>
 #include <cstring>
 
-namespace Oot3dNativeGame::GuardAlloc {
+namespace Sm3dlNativeGame::GuardAlloc {
 
 namespace {
 
@@ -65,7 +65,7 @@ bool ParseConfig(const char* text, Config& config) noexcept {
     return true;
 }
 
-} // namespace Oot3dNativeGame::GuardAlloc
+} // namespace Sm3dlNativeGame::GuardAlloc
 
 #if defined(__SWITCH__)
 #include <switch.h>
@@ -76,7 +76,7 @@ bool ParseConfig(const char* text, Config& config) noexcept {
 #include <new>
 #include <reent.h>
 
-#include "oot3d_hang_watchdog.h"
+#include "sm3dl_hang_watchdog.h"
 
 extern "C" {
 void* __real__malloc_r(struct _reent* reent, size_t size);
@@ -89,7 +89,7 @@ extern char* fake_heap_start;
 extern char* fake_heap_end;
 }
 
-namespace Oot3dNativeGame::GuardAlloc {
+namespace Sm3dlNativeGame::GuardAlloc {
 namespace {
 
 constexpr const char* kConfigPath = "sdmc:/switch/sm3dl/config/guard_alloc";
@@ -445,9 +445,9 @@ Stats CurrentStats() noexcept {
     return stats;
 }
 
-} // namespace Oot3dNativeGame::GuardAlloc
+} // namespace Sm3dlNativeGame::GuardAlloc
 
-using namespace Oot3dNativeGame::GuardAlloc;
+using namespace Sm3dlNativeGame::GuardAlloc;
 
 extern "C" {
 

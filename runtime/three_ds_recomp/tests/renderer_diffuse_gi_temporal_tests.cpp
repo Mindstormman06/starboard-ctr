@@ -2,7 +2,7 @@
 // sequence, stratum reconstruction, temporal accumulation and a-trous filter
 // (T11-T16, the four [B2]-derived requirements, and the parameter studies
 // that chose the defaults). Lines starting with DGI_M3 are the reproducible
-// numbers quoted in docs/TRIAEVUM_SCREEN_SPACE_GI.md ("M3").
+// numbers quoted in docs/SM3DL_SCREEN_SPACE_GI.md ("M3").
 #include "fast/renderer/diffuse_gi_gather.h"
 #include "fast/renderer/diffuse_gi_scene.h"
 #include "fast/renderer/diffuse_gi_sequence.h"

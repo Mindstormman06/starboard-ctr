@@ -1,10 +1,10 @@
-#include "fast/oot3d/upscaler_orientation_pass.h"
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#include "fast/oot3d/upscaler_orientation.h"
-#include "fast/oot3d/upscaler_descriptor_key.h"
-#ifdef ENABLE_OOT3D_NRI
+#include "fast/sm3dl/upscaler_orientation_pass.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#include "fast/sm3dl/upscaler_orientation.h"
+#include "fast/sm3dl/upscaler_descriptor_key.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <array>
@@ -13,7 +13,7 @@
 #include <tuple>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 namespace {
 // Descriptor sets per distinct source set: the graph may hand alternate images
@@ -40,7 +40,7 @@ struct Binding {
 struct UpscalerOrientationPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* InputLayout = nullptr;
     nri::Pipeline* InputPipeline = nullptr;
@@ -55,13 +55,13 @@ struct UpscalerOrientationPass::Impl {
     uint32_t OutputWidth = 0U, OutputHeight = 0U;
     bool Ready = false;
     ResourceStateTracker States;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     std::string Reason = "upscaler orientation is not initialized";
 #else
     std::string Reason = "upscaler orientation requires NRI";
 #endif
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::DescriptorSet* FindOrBuildSet(bool input, const std::vector<Binding>& images);
 #endif
 };
@@ -74,7 +74,7 @@ UpscalerOrientationPass::~UpscalerOrientationPass() {
 
 bool UpscalerOrientationPass::Initialize(VkPhysicalDevice physical, VkDevice device, NriInteropContext& interop) {
     Shutdown();
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physical;
     (void)device;
     (void)interop;
@@ -132,9 +132,9 @@ bool UpscalerOrientationPass::Initialize(VkPhysicalDevice physical, VkDevice dev
             if (mImpl->Core->CreateComputePipeline(*nriDevice, compute, pipeline) != nri::Result::SUCCESS)
                 throw std::runtime_error("upscaler orientation pipeline failed");
         };
-        build(4U, 4U, BuildUpscalerUprightInputShader(), "oot3d_upscaler_upright_inputs.comp", mImpl->InputLayout,
+        build(4U, 4U, BuildUpscalerUprightInputShader(), "sm3dl_upscaler_upright_inputs.comp", mImpl->InputLayout,
               mImpl->InputPipeline);
-        build(1U, 1U, BuildUpscalerUprightOutputShader(), "oot3d_upscaler_upright_output.comp", mImpl->OutputLayout,
+        build(1U, 1U, BuildUpscalerUprightOutputShader(), "sm3dl_upscaler_upright_output.comp", mImpl->OutputLayout,
               mImpl->OutputPipeline);
         nri::SamplerDesc sampler{};
         sampler.filters = { nri::Filter::NEAREST, nri::Filter::NEAREST, nri::Filter::NEAREST };
@@ -152,7 +152,7 @@ bool UpscalerOrientationPass::Initialize(VkPhysicalDevice physical, VkDevice dev
 #endif
 }
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 nri::DescriptorSet* UpscalerOrientationPass::Impl::FindOrBuildSet(bool input, const std::vector<Binding>& images) {
     auto& impl = *this;
     std::vector<UpscalerDescriptorBinding> bindings;
@@ -208,7 +208,7 @@ bool UpscalerOrientationPass::TurnInputs(uint32_t frameSlot, const Inputs& input
         inputs.Motion == VK_NULL_HANDLE || inputs.Reactive == VK_NULL_HANDLE || inputs.Width == 0U ||
         inputs.Height == 0U || SrgbFormat(inputs.ColorFormat))
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameSlot;
     (void)coordinates;
     (void)barriers;
@@ -285,7 +285,7 @@ bool UpscalerOrientationPass::BeginOutput(uint32_t frameSlot, uint32_t width, ui
                                           EffectPassBarrierExecution& barriers) {
     if (!Available() || width == 0U || height == 0U)
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameSlot;
     (void)barriers;
     return false;
@@ -326,7 +326,7 @@ bool UpscalerOrientationPass::TurnOutput(uint32_t frameSlot, VkImage target, uin
     if (!Available() || target == VK_NULL_HANDLE || mImpl->Output.Image == VK_NULL_HANDLE ||
         mImpl->OutputWidth != upright[0] || mImpl->OutputHeight != upright[1])
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameSlot;
     (void)coordinates;
     (void)barriers;
@@ -358,7 +358,7 @@ bool UpscalerOrientationPass::TurnOutput(uint32_t frameSlot, VkImage target, uin
 }
 
 void UpscalerOrientationPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core && mImpl->Pool)
         mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
     mImpl->Pool = nullptr;
@@ -375,7 +375,7 @@ void UpscalerOrientationPass::InvalidateScreenResources() {
 
 void UpscalerOrientationPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core) {
         if (mImpl->Sampler)
             mImpl->Core->DestroyDescriptor(mImpl->Sampler);
@@ -411,5 +411,5 @@ VkImage UpscalerOrientationPass::OutputImage() const {
 const std::string& UpscalerOrientationPass::UnavailableReason() const {
     return mImpl->Reason;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

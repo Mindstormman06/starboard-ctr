@@ -1,9 +1,9 @@
-#include "oot3d_native_pica_program_descriptor.h"
-#include "oot3d_native_pica_canonical_hash.h"
-#include "oot3d_native_pica_fragment_lighting_gen.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_proctex.h"
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "sm3dl_native_pica_program_descriptor.h"
+#include "sm3dl_native_pica_canonical_hash.h"
+#include "sm3dl_native_pica_fragment_lighting_gen.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_proctex.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 
 #include <atomic>
 #include <algorithm>
@@ -14,18 +14,18 @@
 #include <sstream>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint64_t kFnvOffset = CanonicalHashDetail::OffsetBasis;
 constexpr uint64_t kFnvPrime = CanonicalHashDetail::Prime;
-constexpr size_t kOot3dPicaRegisterWords =
-    std::tuple_size_v<decltype(Oot3dPicaDrawPacket::Registers)>;
+constexpr size_t kSm3dlPicaRegisterWords =
+    std::tuple_size_v<decltype(Sm3dlPicaDrawPacket::Registers)>;
 
 constexpr std::array<uint16_t, 6> kTevStageBases{
     0x0C0U, 0x0C8U, 0x0D0U, 0x0D8U, 0x0F0U, 0x0F8U};
 
-constexpr uint32_t FeatureBit(Oot3dPicaFragmentUnsupportedFeature feature) {
+constexpr uint32_t FeatureBit(Sm3dlPicaFragmentUnsupportedFeature feature) {
     return static_cast<uint32_t>(feature);
 }
 
@@ -59,7 +59,7 @@ constexpr uint64_t MakeDomainSeed(std::string_view domain) noexcept {
             h = (h ^ static_cast<uint8_t>(v >> s)) * kFnvPrime;
         }
     };
-    addU32(kOot3dPicaProgramDescriptorSchemaVersion);
+    addU32(kSm3dlPicaProgramDescriptorSchemaVersion);
     addU32(static_cast<uint32_t>(domain.size()));
     for (const char ch : domain) {
         h = (h ^ static_cast<uint8_t>(ch)) * kFnvPrime;
@@ -79,7 +79,7 @@ constexpr std::array<uint64_t, 17> kFnvPrimePowers = []() constexpr {
 class CanonicalHashBuilder {
   public:
     explicit CanonicalHashBuilder(std::string_view domain) {
-        AppendU32(kOot3dPicaProgramDescriptorSchemaVersion);
+        AppendU32(kSm3dlPicaProgramDescriptorSchemaVersion);
         AppendU32(static_cast<uint32_t>(domain.size()));
         AppendBytes(std::as_bytes(std::span(domain)));
     }
@@ -162,14 +162,14 @@ class CanonicalHashBuilder {
 };
 
 void AppendShaderProgram(CanonicalHashBuilder& hash,
-                         const Oot3dPicaShaderState& shader) {
+                         const Sm3dlPicaShaderState& shader) {
     hash.AppendWords(shader.Program.Values(), shader.ProgramWordCount);
     hash.AppendWords(shader.Swizzles.Values(), shader.SwizzleWordCount);
 }
 
-uint64_t BuildVertexProgramIdImpl(const Oot3dPicaDrawPacket& packet,
-                                  const Oot3dPicaDecodedDrawState& state) {
-    CanonicalHashBuilder hash("oot3d.pica.vertex_program");
+uint64_t BuildVertexProgramIdImpl(const Sm3dlPicaDrawPacket& packet,
+                                  const Sm3dlPicaDecodedDrawState& state) {
+    CanonicalHashBuilder hash("sm3dl.pica.vertex_program");
     AppendShaderProgram(hash, packet.VertexShader);
     hash.AppendBool(state.ShaderInterface.GeometryShaderEnabled);
     if (state.ShaderInterface.GeometryShaderEnabled) {
@@ -193,9 +193,9 @@ uint64_t BuildVertexProgramIdImpl(const Oot3dPicaDrawPacket& packet,
     return hash.Finish();
 }
 
-uint64_t BuildFragmentProgramId(const Oot3dPicaDrawPacket& packet,
-                                const Oot3dPicaDecodedDrawState& state) {
-    CanonicalHashBuilder hash("oot3d.pica.fragment_program");
+uint64_t BuildFragmentProgramId(const Sm3dlPicaDrawPacket& packet,
+                                const Sm3dlPicaDecodedDrawState& state) {
+    CanonicalHashBuilder hash("sm3dl.pica.fragment_program");
     hash.AppendU32(packet.Registers[0x080U]);
     hash.AppendBool(state.Texture2UsesCoordinate1);
     for (const auto& texture : state.Textures) {
@@ -211,13 +211,13 @@ uint64_t BuildFragmentProgramId(const Oot3dPicaDrawPacket& packet,
     }
     if ((packet.Registers[0x080U] & (1U << 10U)) != 0U) {
         bool shadowProcTexReferenced = false;
-        if (Fast::Oot3d::IsPicaFragmentLightingEnabled(packet.Registers)) {
+        if (Fast::Sm3dl::IsPicaFragmentLightingEnabled(packet.Registers)) {
             const auto& lighting =
-                Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
+                Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
             shadowProcTexReferenced =
                 lighting.ShadowFactorEnabled && lighting.ShadowTextureUnit == 3U;
         }
-        if (Oot3dPicaReferencesProceduralTexture(packet) ||
+        if (Sm3dlPicaReferencesProceduralTexture(packet) ||
             shadowProcTexReferenced) {
             hash.AppendWords(packet.ProcTexLuts.Noise.Values());
             hash.AppendWords(packet.ProcTexLuts.ColorMap.Values());
@@ -252,14 +252,14 @@ uint64_t BuildFragmentProgramId(const Oot3dPicaDrawPacket& packet,
     // Z-buffered depth with scale -1 and offset 0 is left to fixed function by
     // the specialized program (another program than the explicit depth form),
     // as its shader state key records. Only then, so other identities remain.
-    if (Oot3dPicaFragmentDepthIsRasterDepth(state))
+    if (Sm3dlPicaFragmentDepthIsRasterDepth(state))
         hash.AppendU32(0x5A524153U);
     return hash.Finish();
 }
 
-uint64_t BuildRasterStateId(const Oot3dPicaDrawPacket& packet,
-                            const Oot3dPicaDecodedDrawState& state) {
-    constexpr uint64_t kRasterSeed = MakeDomainSeed("oot3d.pica.raster_state");
+uint64_t BuildRasterStateId(const Sm3dlPicaDrawPacket& packet,
+                            const Sm3dlPicaDecodedDrawState& state) {
+    constexpr uint64_t kRasterSeed = MakeDomainSeed("sm3dl.pica.raster_state");
     CanonicalHashBuilder hash(CanonicalHashBuilder::PreseededTag{}, kRasterSeed);
     hash.AppendU8(static_cast<uint8_t>(state.Topology));
     hash.AppendU8(static_cast<uint8_t>(state.CullMode));
@@ -355,7 +355,7 @@ uint64_t BuildRasterStateId(const Oot3dPicaDrawPacket& packet,
 uint64_t BuildPipelineId(uint64_t vertexProgramId,
                          uint64_t fragmentProgramId,
                          uint64_t rasterStateId) {
-    constexpr uint64_t kPipelineSeed = MakeDomainSeed("oot3d.pica.pipeline");
+    constexpr uint64_t kPipelineSeed = MakeDomainSeed("sm3dl.pica.pipeline");
     CanonicalHashBuilder hash(CanonicalHashBuilder::PreseededTag{}, kPipelineSeed);
     hash.AppendU64(vertexProgramId);
     hash.AppendU64(fragmentProgramId);
@@ -363,9 +363,9 @@ uint64_t BuildPipelineId(uint64_t vertexProgramId,
     return hash.Finish();
 }
 
-uint64_t BuildDynamicStateId(const Oot3dPicaDrawPacket& packet,
-                             const Oot3dPicaDecodedDrawState& state) {
-    CanonicalHashBuilder hash("oot3d.pica.dynamic_state");
+uint64_t BuildDynamicStateId(const Sm3dlPicaDrawPacket& packet,
+                             const Sm3dlPicaDecodedDrawState& state) {
+    CanonicalHashBuilder hash("sm3dl.pica.dynamic_state");
     hash.AppendU32(state.VertexInput.PhysicalBaseAddress);
     hash.AppendU32(state.VertexInput.IndexPhysicalAddress);
     hash.AppendU32(state.VertexInput.VertexCount);
@@ -446,15 +446,15 @@ uint64_t BuildDynamicStateId(const Oot3dPicaDrawPacket& packet,
 // file with the fold state at every block boundary and resume from the first
 // block that changed. The result equals hashing the whole file. The cache is
 // per thread, so concurrent callers never share it.
-uint64_t HashRegisterFile(const Oot3dPicaRegisterFile& words) {
-    constexpr size_t kBlockWords = Oot3dPicaRegisterFile::PageElements;
-    constexpr size_t kBlocks = Oot3dPicaRegisterFile::PageCount;
+uint64_t HashRegisterFile(const Sm3dlPicaRegisterFile& words) {
+    constexpr size_t kBlockWords = Sm3dlPicaRegisterFile::PageElements;
+    constexpr size_t kBlocks = Sm3dlPicaRegisterFile::PageCount;
     static_assert(kBlockWords == 32U);
-    static_assert(kBlocks * kBlockWords == kOot3dPicaRegisterWords);
+    static_assert(kBlocks * kBlockWords == kSm3dlPicaRegisterWords);
     struct Cache {
         bool Valid = false;
         std::array<uint64_t, kBlocks> PageIds{};
-        std::array<uint32_t, kOot3dPicaRegisterWords> Words{};
+        std::array<uint32_t, kSm3dlPicaRegisterWords> Words{};
         // States[b] is the fold state before block b; States[kBlocks] is final.
         std::array<uint64_t, kBlocks + 1U> States{};
     };
@@ -478,8 +478,8 @@ uint64_t HashRegisterFile(const Oot3dPicaRegisterFile& words) {
             cache.PageIds[block] = pageId;
         }
     } else {
-        CanonicalHashBuilder prefix("oot3d.pica.register_file");
-        prefix.AppendU32(static_cast<uint32_t>(kOot3dPicaRegisterWords));
+        CanonicalHashBuilder prefix("sm3dl.pica.register_file");
+        prefix.AppendU32(static_cast<uint32_t>(kSm3dlPicaRegisterWords));
         cache.States[0] = prefix.State();
         cache.PageIds.fill(
             Fast::Renderer3ds::PicaPagedRegisterView::UncacheablePageIdentity);
@@ -499,8 +499,8 @@ uint64_t HashRegisterFile(const Oot3dPicaRegisterFile& words) {
     return cache.States[kBlocks];
 }
 
-uint64_t BuildFullRegisterStateId(const Oot3dPicaDrawPacket& packet) {
-    CanonicalHashBuilder hash("oot3d.pica.register_file");
+uint64_t BuildFullRegisterStateId(const Sm3dlPicaDrawPacket& packet) {
+    CanonicalHashBuilder hash("sm3dl.pica.register_file");
     hash.Resume(HashRegisterFile(packet.Registers));
     if (packet.LightingLuts != nullptr &&
         packet.LightingLuts->ContentHashAvailable) {
@@ -511,25 +511,25 @@ uint64_t BuildFullRegisterStateId(const Oot3dPicaDrawPacket& packet) {
 
 } // namespace
 
-uint64_t HashOot3dPicaCanonicalBytes(std::span<const uint8_t> bytes) {
+uint64_t HashSm3dlPicaCanonicalBytes(std::span<const uint8_t> bytes) {
     const uint64_t hash = CanonicalHashDetail::AppendBytes(kFnvOffset, bytes);
     return hash == 0U ? 1U : hash;
 }
 
-std::string FormatOot3dPicaCanonicalId(uint64_t id) {
+std::string FormatSm3dlPicaCanonicalId(uint64_t id) {
     std::ostringstream stream;
     stream << "0x" << std::hex << std::setw(16) << std::setfill('0') << id;
     return stream.str();
 }
 
-Oot3dPicaFragmentFeatureSet AnalyzeOot3dPicaFragmentFeatures(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state) {
-    Oot3dPicaFragmentFeatureSet result;
+Sm3dlPicaFragmentFeatureSet AnalyzeSm3dlPicaFragmentFeatures(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state) {
+    Sm3dlPicaFragmentFeatureSet result;
     result.SurfaceColorResponse = Fast::Renderer3ds::DecodePicaSurfaceColorResponse(packet.Registers);
-    result.FragmentLightingEnabled = Oot3dPicaFragmentLightingEnabled(packet);
+    result.FragmentLightingEnabled = Sm3dlPicaFragmentLightingEnabled(packet);
     result.FragmentLighting =
-        BuildOot3dPicaFragmentLightingLayout(packet);
+        BuildSm3dlPicaFragmentLightingLayout(packet);
     result.ProceduralTextureEnabled =
         (packet.Registers[0x080U] & (1U << 10U)) != 0U;
     result.FogMode = static_cast<uint8_t>(packet.Registers[0x0E0U] & 7U);
@@ -547,8 +547,8 @@ Oot3dPicaFragmentFeatureSet AnalyzeOot3dPicaFragmentFeatures(
 
     if (result.FragmentLightingEnabled) {
         const auto& lighting =
-            Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
-        if (lighting.BumpMode != Fast::Oot3d::PicaLightingBumpMode::None &&
+            Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
+        if (lighting.BumpMode != Fast::Sm3dl::PicaLightingBumpMode::None &&
             lighting.BumpTextureUnit < state.Textures.size()) {
             result.ReferencedTextureMask |= static_cast<uint8_t>(
                 1U << lighting.BumpTextureUnit);
@@ -592,15 +592,15 @@ Oot3dPicaFragmentFeatureSet AnalyzeOot3dPicaFragmentFeatures(
         (result.ReferencedTextureMask & (1U << 3U)) != 0U;
 
     if (result.FragmentLightingEnabled &&
-        !Oot3dPicaFragmentLightingConfigurationSupported(packet)) {
+        !Sm3dlPicaFragmentLightingConfigurationSupported(packet)) {
         result.UnsupportedFeatureMask |= FeatureBit(
-            Oot3dPicaFragmentUnsupportedFeature::FragmentLighting);
+            Sm3dlPicaFragmentUnsupportedFeature::FragmentLighting);
     }
     if (result.ProceduralTextureReferenced &&
         result.ProceduralTextureEnabled &&
-        !Oot3dPicaProceduralTextureConfigurationSupported(packet)) {
+        !Sm3dlPicaProceduralTextureConfigurationSupported(packet)) {
         result.UnsupportedFeatureMask |= FeatureBit(
-            Oot3dPicaFragmentUnsupportedFeature::ProceduralTexture);
+            Sm3dlPicaFragmentUnsupportedFeature::ProceduralTexture);
     }
     if ((result.ReferencedTextureMask & 1U) != 0U &&
         state.Textures[0].Enabled) {
@@ -612,58 +612,58 @@ Oot3dPicaFragmentFeatureSet AnalyzeOot3dPicaFragmentFeatures(
             break;
         case 1U:
             result.UnsupportedFeatureMask |= FeatureBit(
-                Oot3dPicaFragmentUnsupportedFeature::TextureCube);
+                Sm3dlPicaFragmentUnsupportedFeature::TextureCube);
             break;
         case 4U:
             result.UnsupportedFeatureMask |= FeatureBit(
-                Oot3dPicaFragmentUnsupportedFeature::ShadowCube);
+                Sm3dlPicaFragmentUnsupportedFeature::ShadowCube);
             break;
         default:
             result.UnsupportedFeatureMask |= FeatureBit(
-                Oot3dPicaFragmentUnsupportedFeature::TevEncoding);
+                Sm3dlPicaFragmentUnsupportedFeature::TevEncoding);
             break;
         }
     }
     if (result.GasEnabled) {
         result.UnsupportedFeatureMask |=
-            FeatureBit(Oot3dPicaFragmentUnsupportedFeature::Gas);
+            FeatureBit(Sm3dlPicaFragmentUnsupportedFeature::Gas);
     } else if (result.FogMode != 0U && !result.FogEnabled) {
         result.UnsupportedFeatureMask |= FeatureBit(
-            Oot3dPicaFragmentUnsupportedFeature::InvalidFogMode);
+            Sm3dlPicaFragmentUnsupportedFeature::InvalidFogMode);
     }
     if (!tevEncodingSupported) {
         result.UnsupportedFeatureMask |= FeatureBit(
-            Oot3dPicaFragmentUnsupportedFeature::TevEncoding);
+            Sm3dlPicaFragmentUnsupportedFeature::TevEncoding);
     }
     return result;
 }
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state) {
-    return BuildOot3dPicaCanonicalDrawIdentity(
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state) {
+    return BuildSm3dlPicaCanonicalDrawIdentity(
         packet, state, BuildVertexProgramIdImpl(packet, state));
 }
 
-uint64_t BuildOot3dPicaCanonicalVertexProgramId(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state) {
+uint64_t BuildSm3dlPicaCanonicalVertexProgramId(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state) {
     return BuildVertexProgramIdImpl(packet, state);
 }
 
-uint64_t BuildOot3dPicaCanonicalFragmentProgramId(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state) {
+uint64_t BuildSm3dlPicaCanonicalFragmentProgramId(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state) {
     return BuildFragmentProgramId(packet, state);
 }
 
-uint64_t BuildOot3dPicaCanonicalRasterStateId(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state) {
+uint64_t BuildSm3dlPicaCanonicalRasterStateId(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state) {
     return BuildRasterStateId(packet, state);
 }
 
-uint64_t BuildOot3dPicaCanonicalPipelineId(
+uint64_t BuildSm3dlPicaCanonicalPipelineId(
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId,
     uint64_t rasterStateId) noexcept {
@@ -674,32 +674,32 @@ namespace {
 std::atomic<bool> gCanonicalStateIdsEnabled{true};
 } // namespace
 
-void SetOot3dPicaCanonicalStateIdsEnabled(bool enabled) noexcept {
+void SetSm3dlPicaCanonicalStateIdsEnabled(bool enabled) noexcept {
     gCanonicalStateIdsEnabled.store(enabled, std::memory_order_relaxed);
 }
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId) {
-    return BuildOot3dPicaCanonicalDrawIdentity(
+    return BuildSm3dlPicaCanonicalDrawIdentity(
         packet, state, vertexProgramId, BuildFragmentProgramId(packet, state));
 }
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId) {
     const uint64_t rasterStateId = BuildRasterStateId(packet, state);
-    return BuildOot3dPicaCanonicalDrawIdentity(
+    return BuildSm3dlPicaCanonicalDrawIdentity(
         packet, state, vertexProgramId, fragmentProgramId, rasterStateId,
         BuildPipelineId(vertexProgramId, fragmentProgramId, rasterStateId));
 }
 
-Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
-    const Oot3dPicaDrawPacket& packet,
-    const Oot3dPicaDecodedDrawState& state,
+Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
+    const Sm3dlPicaDrawPacket& packet,
+    const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId,
     uint64_t rasterStateId,
@@ -707,7 +707,7 @@ Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
     const bool stateIds =
         gCanonicalStateIdsEnabled.load(std::memory_order_relaxed);
     return {
-        kOot3dPicaProgramDescriptorSchemaVersion,
+        kSm3dlPicaProgramDescriptorSchemaVersion,
         vertexProgramId,
         fragmentProgramId,
         rasterStateId,
@@ -717,4 +717,4 @@ Oot3dPicaCanonicalDrawIdentity BuildOot3dPicaCanonicalDrawIdentity(
     };
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

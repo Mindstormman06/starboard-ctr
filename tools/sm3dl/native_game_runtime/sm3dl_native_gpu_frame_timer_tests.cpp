@@ -1,10 +1,10 @@
 // GPU time of a frame without the window acquire's idle gap
-// (oot3d_native_gpu_frame_timer.h). Regression: the console counted the
+// (sm3dl_native_gpu_frame_timer.h). Regression: the console counted the
 // gap as GPU work (18.5 ms per step frame against 12.3 ms of real work) and
 // the interpolation governor dropped almost every in-between frame.
 
-#include "oot3d_native_gpu_frame_timer.h"
-#include "oot3d_native_interpolation_pacing.h"
+#include "sm3dl_native_gpu_frame_timer.h"
+#include "sm3dl_native_interpolation_pacing.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -22,7 +22,7 @@ int gFailures = 0;
     }                                                                         \
   } while (false)
 
-using Oot3dNativeGame::NativeGpuFrameBusyTicks;
+using Sm3dlNativeGame::NativeGpuFrameBusyTicks;
 
 void TestWithoutAcquire() {
   CHECK(NativeGpuFrameBusyTicks(100, 300, 0, false, 0, 0) == 200U);
@@ -50,7 +50,7 @@ void TestAcquireGapIsNotGpuWork() {
 // the gap 18.5 ms (step) + 17.5 ms (in-between) drops; without it
 // (12.3 + 10.0) the pair fits in 33.3 ms and the in-between frame is drawn.
 void TestGovernorKeepsInBetweenWithoutTheGap() {
-  using namespace Oot3dNativeGame;
+  using namespace Sm3dlNativeGame;
   const auto decide = [](double stepMs, double fullMs) {
     InterpolationPacingGovernor governor;
     InterpolationPacingConfig config;
@@ -75,7 +75,7 @@ void TestGovernorKeepsInBetweenWithoutTheGap() {
 // acquire (glperf clear 7-10 ms in the windows that dropped). Per frame the
 // governor takes max(GPU, render thread).
 void TestRenderThreadBusyWithoutTheWait() {
-  using Oot3dNativeGame::NativeRenderThreadBusyMs;
+  using Sm3dlNativeGame::NativeRenderThreadBusyMs;
   CHECK(NativeRenderThreadBusyMs(17.6, 9.8) > 7.79);
   CHECK(NativeRenderThreadBusyMs(17.6, 9.8) < 7.81);
   CHECK(NativeRenderThreadBusyMs(10.0, 0.0) == 10.0);
@@ -83,7 +83,7 @@ void TestRenderThreadBusyWithoutTheWait() {
   CHECK(NativeRenderThreadBusyMs(10.0, 12.0) == 0.0);
   CHECK(NativeRenderThreadBusyMs(0.0, 1.0) == 0.0);
 
-  Oot3dNativeGame::NativeRenderWaitClock clock;
+  Sm3dlNativeGame::NativeRenderWaitClock clock;
   clock.Begin(100U);
   clock.End(160U);
   clock.Begin(200U);
@@ -102,7 +102,7 @@ void TestRenderThreadBusyWithoutTheWait() {
 }
 
 void TestGovernorKeepsInBetweenWithoutTheRenderWait() {
-  using namespace Oot3dNativeGame;
+  using namespace Sm3dlNativeGame;
   struct Frame {
     double Gpu, Cpu, Wait;
   };
@@ -149,6 +149,6 @@ int main() {
     std::fprintf(stderr, "%d failure(s)\n", gFailures);
     return 1;
   }
-  std::printf("oot3d_native_gpu_frame_timer_tests: ok\n");
+  std::printf("sm3dl_native_gpu_frame_timer_tests: ok\n");
   return 0;
 }

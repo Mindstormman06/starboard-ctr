@@ -1,4 +1,4 @@
-// TriAevum host storage adapter. Audio algorithms remain Azahar's.
+// Sm3dl host storage adapter. Audio algorithms remain Azahar's.
 // Licensed under GPLv2 or any later version.
 #pragma once
 
@@ -112,7 +112,7 @@ public:
         return data_.get();
     }
 
-    /// TriAevum (B31): host-only marker indicating every sample in the queue has L == R.
+    /// Sm3dl (B31): host-only marker indicating every sample in the queue has L == R.
     /// Cleared by Overwrite()/clear() and never serialized.
     void SetMono(bool mono) noexcept { mono_ = mono; }
     bool IsMono() const noexcept { return mono_; }

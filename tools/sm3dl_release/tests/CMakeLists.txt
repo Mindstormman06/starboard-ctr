@@ -1,47 +1,47 @@
 # Real F1 widgets, with a private instrumented ImGui and no window or ROM.
-add_executable(triaevum_prebackend_budget_tests EXCLUDE_FROM_ALL prebackend_budget_tests.cpp)
-target_compile_features(triaevum_prebackend_budget_tests PRIVATE cxx_std_20)
-add_executable(triaevum_cpu_phase_probe_tests EXCLUDE_FROM_ALL
-    ../../oot3d/native_game_runtime/oot3d_cpu_phase_probe_tests.cpp)
-target_compile_features(triaevum_cpu_phase_probe_tests PRIVATE cxx_std_20)
-target_compile_definitions(triaevum_cpu_phase_probe_tests PRIVATE TRIAEVUM_ENABLE_CPU_PHASE_PROBE=1)
+add_executable(sm3dl_prebackend_budget_tests EXCLUDE_FROM_ALL prebackend_budget_tests.cpp)
+target_compile_features(sm3dl_prebackend_budget_tests PRIVATE cxx_std_20)
+add_executable(sm3dl_cpu_phase_probe_tests EXCLUDE_FROM_ALL
+    ../../sm3dl/native_game_runtime/sm3dl_cpu_phase_probe_tests.cpp)
+target_compile_features(sm3dl_cpu_phase_probe_tests PRIVATE cxx_std_20)
+target_compile_definitions(sm3dl_cpu_phase_probe_tests PRIVATE SM3DL_ENABLE_CPU_PHASE_PROBE=1)
 
 FetchContent_GetProperties(ImGui SOURCE_DIR _f1_imgui_source)
-add_executable(triaevum_f1_settings_smoke EXCLUDE_FROM_ALL
+add_executable(sm3dl_f1_settings_smoke EXCLUDE_FROM_ALL
     f1_settings_panel_smoke.cpp
-    ../../oot3d/native_game_runtime/oot3d_native_controls_settings_panel.cpp
-    ../../oot3d/native_game_runtime/oot3d_top_screen_settings_panel.cpp
-    ../../oot3d/native_game_runtime/oot3d_game_language.cpp
-    ../../oot3d/native_game_runtime/oot3d_game_language_panel.cpp
-    ../../oot3d/native_game_runtime/oot3d_scene_environment.cpp
-    ../../oot3d/native_game_runtime/oot3d_scene_environment_blend.cpp
-    ../../oot3d/native_game_runtime/oot3d_light_gizmo.cpp
-    ../../oot3d/native_game_runtime/oot3d_scene_environment_codec.cpp
-    ../../oot3d/native_game_runtime/oot3d_scene_environment_panel.cpp
-    ../../oot3d/native_game_runtime/oot3d_savestate_panel.cpp
-    ../../oot3d/native_game_runtime/oot3d_savestate_library.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_native_controls_settings_panel.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_top_screen_settings_panel.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_game_language.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_game_language_panel.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_scene_environment.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_scene_environment_blend.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_light_gizmo.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_scene_environment_codec.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_scene_environment_panel.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_savestate_panel.cpp
+    ../../sm3dl/native_game_runtime/sm3dl_savestate_library.cpp
     ${_f1_imgui_source}/imgui.cpp
     ${_f1_imgui_source}/imgui_draw.cpp
     ${_f1_imgui_source}/imgui_tables.cpp
     ${_f1_imgui_source}/imgui_widgets.cpp)
-target_compile_features(triaevum_f1_settings_smoke PRIVATE cxx_std_20)
-target_compile_definitions(triaevum_f1_settings_smoke PRIVATE IMGUI_ENABLE_TEST_ENGINE)
-target_include_directories(triaevum_f1_settings_smoke PRIVATE
+target_compile_features(sm3dl_f1_settings_smoke PRIVATE cxx_std_20)
+target_compile_definitions(sm3dl_f1_settings_smoke PRIVATE IMGUI_ENABLE_TEST_ENGINE)
+target_include_directories(sm3dl_f1_settings_smoke PRIVATE
     ${_f1_imgui_source}
     ${PROJECT_SOURCE_DIR}/runtime/three_ds_recomp/src/fast/renderer)
-target_link_libraries(triaevum_f1_settings_smoke PRIVATE
-    three_ds_recomp_runtime oot3d_ui_topscreen oot3d_native_control_config)
+target_link_libraries(sm3dl_f1_settings_smoke PRIVATE
+    three_ds_recomp_runtime sm3dl_ui_topscreen sm3dl_native_control_config)
 # The MXAO controls are labelled by the iMMERSE module, a separate library the
 # runtime loads from beside the executable: copied beside the smoke test.
-if(TARGET triaevum_immerse)
-    target_compile_definitions(triaevum_f1_settings_smoke PRIVATE ENABLE_OOT3D_IMMERSE)
-    add_dependencies(triaevum_f1_settings_smoke triaevum_immerse)
-    add_custom_command(TARGET triaevum_f1_settings_smoke POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:triaevum_immerse>" "$<TARGET_FILE_DIR:triaevum_f1_settings_smoke>")
+if(TARGET sm3dl_immerse)
+    target_compile_definitions(sm3dl_f1_settings_smoke PRIVATE ENABLE_SM3DL_IMMERSE)
+    add_dependencies(sm3dl_f1_settings_smoke sm3dl_immerse)
+    add_custom_command(TARGET sm3dl_f1_settings_smoke POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:sm3dl_immerse>" "$<TARGET_FILE_DIR:sm3dl_f1_settings_smoke>")
 endif()
 if(WIN32)
-    target_compile_definitions(triaevum_f1_settings_smoke PRIVATE NOMINMAX)
-    set_property(TARGET triaevum_f1_settings_smoke PROPERTY MSVC_RUNTIME_LIBRARY
+    target_compile_definitions(sm3dl_f1_settings_smoke PRIVATE NOMINMAX)
+    set_property(TARGET sm3dl_f1_settings_smoke PROPERTY MSVC_RUNTIME_LIBRARY
         "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
-set_property(TARGET triaevum_f1_settings_smoke PROPERTY FOLDER Tests)
+set_property(TARGET sm3dl_f1_settings_smoke PROPERTY FOLDER Tests)

@@ -1,7 +1,7 @@
 #pragma once
 
 // Guest memory and a second reading thread (the GX worker,
-// oot3d_native_pica_gx_worker.h).
+// sm3dl_native_pica_gx_worker.h).
 //
 // The worker reads guest memory through NativeA32Memory::SynchronousReadView,
 // RangeWriteGeneration and IsMapped while the game thread runs the guest.
@@ -14,7 +14,7 @@
 // nothing left (from the worker's own thread it returns at once). Without a
 // hook it is one load of a null pointer.
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 using GuestMemoryTableChangeHook = void (*)(void* user);
 
@@ -22,4 +22,4 @@ void SetGuestMemoryTableChangeHook(GuestMemoryTableChangeHook hook,
                                    void* user) noexcept;
 void GuestMemoryBeforeTableChange() noexcept;
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

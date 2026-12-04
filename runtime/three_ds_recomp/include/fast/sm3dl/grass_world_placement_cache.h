@@ -1,8 +1,8 @@
 #pragma once
 
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/grass_anchor_codec.h"
-#include "fast/oot3d/grass_midrange_clusters.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_anchor_codec.h"
+#include "fast/sm3dl/grass_midrange_clusters.h"
 
 #include <array>
 #include <cstddef>
@@ -11,7 +11,7 @@
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassWorldAnchor {
     std::array<float, 4> BaseHeight{};
@@ -146,4 +146,4 @@ class GrassWorldPlacementCache final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

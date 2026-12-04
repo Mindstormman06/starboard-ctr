@@ -1,4 +1,4 @@
-"""Audit a TriAevum public package against its exact release allowlist."""
+"""Audit a Sm3dl public package against its exact release allowlist."""
 
 from __future__ import annotations
 
@@ -214,7 +214,7 @@ def audit_release(
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         return ReleaseAuditResult({}, (f"cannot load release metadata: {exc}",))
 
-    if policy.get("format") != "triaevum_public_release_policy_v1":
+    if policy.get("format") != "sm3dl_public_release_policy_v1":
         reject("unsupported release policy format")
     if manifest.get("format") != policy.get("manifest_format"):
         reject("unsupported public release manifest format")
@@ -450,7 +450,7 @@ def audit_release(
             validate_precomputed_tables(root, catalog, declared)
             if catalog_platform(catalog) != platform:
                 raise ValueError("Catalog target differs from release target")
-            recipes = load_json_object(root / "recipes/oot3d.json")["recipes"]
+            recipes = load_json_object(root / "recipes/sm3dl.json")["recipes"]
             require_coverage(catalog, {"recipes": recipes})
             expected_title_paths = {CATALOG}
             for title in catalog["titles"]:
@@ -548,12 +548,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(payload, indent=2))
     elif result.ok:
         print(
-            "TriAevum public release audit passed: "
+            "Sm3dl public release audit passed: "
             f"{result.summary['verified_files']} allowlisted files, "
             f"{result.summary['bytes']} bytes"
         )
     else:
-        print("TriAevum public release audit failed:")
+        print("Sm3dl public release audit failed:")
         for error in result.errors:
             print(f"  - {error}")
     return 0 if result.ok else 1

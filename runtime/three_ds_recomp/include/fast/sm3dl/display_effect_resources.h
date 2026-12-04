@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fast/oot3d/effect_graph.h"
-#include "fast/oot3d/linear_scene_color.h"
+#include "fast/sm3dl/effect_graph.h"
+#include "fast/sm3dl/linear_scene_color.h"
 #include "fast/renderer/extension_resource_binding.h"
 
 #include <array>
@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using EffectResourceBindingKind =
     ::Fast::Renderer::ExtensionResourceBindingKind;
@@ -135,4 +135,4 @@ class DisplayEffectResourceTable final {
                kResourceCount> mPortableBindings{};
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

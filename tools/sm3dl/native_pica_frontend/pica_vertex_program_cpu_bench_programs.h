@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared synthetic vertex programs for oot3d_pica_vertex_program_cpu_bench and
+// Shared synthetic vertex programs for sm3dl_pica_vertex_program_cpu_bench and
 // the randomized reference-vs-fast equivalence tests in
 // pica_vertex_program_cpu_tests.cpp. No game data is involved.
 

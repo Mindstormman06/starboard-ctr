@@ -1,9 +1,9 @@
-#include "fast/oot3d/ambient_occlusion_composite.h"
+#include "fast/sm3dl/ambient_occlusion_composite.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 float FiniteSaturate(float value, float fallback) noexcept {
@@ -73,26 +73,26 @@ float ResolveSceneAmbientOcclusionVisibility(
 std::string_view
 AmbientOcclusionCompositeShaderLibrary() noexcept {
     return R"glsl(
-float oot3d_ambient_occlusion_response(
+float sm3dl_ambient_occlusion_response(
     float normal_guide_alpha) {
     return clamp(normal_guide_alpha * 2.0 - 1.0,
                  0.0, 1.0);
 }
 
-float oot3d_ambient_occlusion_visibility(
+float sm3dl_ambient_occlusion_visibility(
     float ao_visibility_value,
     float normal_guide_alpha) {
-    float response = oot3d_ambient_occlusion_response(
+    float response = sm3dl_ambient_occlusion_response(
         normal_guide_alpha);
     return mix(1.0, clamp(ao_visibility_value, 0.0, 1.0),
                response);
 }
 
-vec3 oot3d_ambient_occlusion_visibility_rgb(
+vec3 sm3dl_ambient_occlusion_visibility_rgb(
     float ao_visibility_value,
     float normal_guide_alpha,
     vec4 ambient_guide) {
-    float fallback = oot3d_ambient_occlusion_response(
+    float fallback = sm3dl_ambient_occlusion_response(
         normal_guide_alpha);
     vec3 response = ambient_guide.a >= 0.5
         ? clamp(ambient_guide.rgb, vec3(0.0), vec3(1.0))
@@ -102,7 +102,7 @@ vec3 oot3d_ambient_occlusion_visibility_rgb(
                response);
 }
 
-float oot3d_scene_ambient_occlusion_visibility(
+float sm3dl_scene_ambient_occlusion_visibility(
     float ao_visibility_value,
     float scene_coverage) {
     return mix(1.0,
@@ -121,7 +121,7 @@ float mxao_debug_pack_normal(vec3 n) {
 }
 // Views 3-5 (normals in use, renderer, depth) and 11-12 (face normals, face
 // vs depth normals) are packed colours.
-vec3 oot3d_ambient_occlusion_debug_color(uint view, float value) {
+vec3 sm3dl_ambient_occlusion_debug_color(uint view, float value) {
     if((view>=3u && view<=5u) || view==11u || view==12u) {
         uint bits=floatBitsToUint(value);
         return vec3(float((bits>>15u)&255u)/255.0,float((bits>>7u)&255u)/255.0,float(bits&127u)/127.0);
@@ -131,4 +131,4 @@ vec3 oot3d_ambient_occlusion_debug_color(uint view, float value) {
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

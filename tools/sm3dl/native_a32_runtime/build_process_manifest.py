@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a native CTR process layout (OoT3D or another title) from ExHeader and decompressed .code."""
+"""Build a native CTR process layout (SM3DL or another title) from ExHeader and decompressed .code."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ CTR_MEMORY_REGION_SIZES = (
 
 def operational_path(entry_id: str) -> Path:
     document = json.loads(
-        (REPO_ROOT / "tools/oot3d/operational_inputs.json").read_text(
+        (REPO_ROOT / "tools/sm3dl/operational_inputs.json").read_text(
             encoding="utf-8"
         )
     )
@@ -53,9 +53,9 @@ def operational_path(entry_id: str) -> Path:
     }
     variables["repoRoot"] = str(REPO_ROOT)
     # Non-author workspaces override any variable through the environment,
-    # e.g. OOT3D_OPERATIONAL_oot3dExtractRoot=/path/to/extract.
+    # e.g. SM3DL_OPERATIONAL_sm3dlExtractRoot=/path/to/extract.
     for key in list(variables):
-        override = os.environ.get("OOT3D_OPERATIONAL_" + key)
+        override = os.environ.get("SM3DL_OPERATIONAL_" + key)
         if override:
             variables[key] = override
     row = next(
@@ -255,7 +255,7 @@ def build_manifest(
 
     process_name = exheader[0:8].split(b"\0", 1)[0].decode("ascii", "strict")
     # ARM11 local system capabilities: program id. O runtime escolhe o perfil
-    # de título por ele (ctr_title_profile.h); OoT3D = 0x00040000000334/5/600.
+    # de título por ele (ctr_title_profile.h); SM3DL = 0x00040000000334/5/600.
     title_id = struct.unpack_from("<Q", exheader, 0x200)[0]
     segments = [
         {
@@ -306,7 +306,7 @@ def build_manifest(
     resource_current_values = [0, initial_commit, 1, 0, 0, 0, 0, 0, 0, 0]
 
     manifest = {
-        "format": "oot3d_native_process_manifest_v1",
+        "format": "sm3dl_native_process_manifest_v1",
         "source": {
             "exheader_path": str(exheader_path.resolve()),
             "exheader_sha256": sha256(exheader),
@@ -354,7 +354,7 @@ def build_manifest(
         },
     }
     # Seções do ExeFS (icon/banner/logo, de tools/ctr/ncch_extract.py) para o
-    # archive SelfNCCH do host. Ausente = chave ausente: o manifesto do OoT3D
+    # archive SelfNCCH do host. Ausente = chave ausente: o manifesto do SM3DL
     # não muda.
     if exefs_directory is not None:
         if not exefs_directory.is_dir():
@@ -366,20 +366,20 @@ def build_manifest(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--exheader", type=Path, default=operational_path("oot3d_exheader")
+        "--exheader", type=Path, default=operational_path("sm3dl_exheader")
     )
     parser.add_argument(
-        "--code-bin", type=Path, default=operational_path("oot3d_code_bin")
+        "--code-bin", type=Path, default=operational_path("sm3dl_code_bin")
     )
     parser.add_argument(
         "--romfs-image",
         type=Path,
-        default=operational_path("oot3d_romfs_image"),
+        default=operational_path("sm3dl_romfs_image"),
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=REPO_ROOT / "build-codex/oot3d_native_process_manifest.json",
+        default=REPO_ROOT / "build-codex/sm3dl_native_process_manifest.json",
     )
     parser.add_argument("--expected-code-sha256")
     parser.add_argument(
@@ -400,7 +400,7 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(
-        f"OOT3D process manifest: entry={manifest['process']['entrypoint']:#010x} "
+        f"SM3DL process manifest: entry={manifest['process']['entrypoint']:#010x} "
         f"segments={len(manifest['process']['segments'])} output={args.output}"
     )
     return 0

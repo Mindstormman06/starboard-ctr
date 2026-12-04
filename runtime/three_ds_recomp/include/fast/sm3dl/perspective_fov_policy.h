@@ -1,8 +1,8 @@
 #pragma once
 
-#include "fast/oot3d/scene_presentation_policy.h"
+#include "fast/sm3dl/scene_presentation_policy.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PerspectiveFrustum {
     float Left = 0.0F;
@@ -35,4 +35,4 @@ struct PerspectiveFovResult {
 [[nodiscard]] PerspectiveFovResult ResolvePerspectiveFov(
     const PerspectiveFovInput& input) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

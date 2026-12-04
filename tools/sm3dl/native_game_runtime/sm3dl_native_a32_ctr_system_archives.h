@@ -3,13 +3,13 @@
 // System data archives que qualquer título de 3DS pode abrir (fonte
 // compartilhada, recursos do Mii, lista de países, NG word) servidos sem
 // arquivos do console: são os substitutos open source que o Citra/Azahar
-// embutem (tools/oot3d/third_party/ctr_open_source_archives). Cada um é a
+// embutem (tools/sm3dl/third_party/ctr_open_source_archives). Cada um é a
 // RomFS de um NCCH só com o nível 3 do IVFC, como o FS entrega ao título.
 //
 // A relocação da fonte para o APT:GetSharedFont segue
 // src/core/hle/service/apt/bcfnt/bcfnt.cpp do Azahar (GPL-2.0-or-later).
 
-#include "oot3d_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_ctr_host.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Archive NCCH/SystemData do fs:USER (OpenFileDirectly/OpenArchive).
 constexpr uint32_t kCtrNcchArchiveId = 0x2345678AU;
@@ -111,4 +111,4 @@ class NativeA32CtrOwnedMemoryFile final : public NativeA32CtrFile {
     NativeA32CtrMemoryFile mView;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

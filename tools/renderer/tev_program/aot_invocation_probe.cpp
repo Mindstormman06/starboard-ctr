@@ -1,7 +1,7 @@
 // Developer-only proxy DLL. Never package: it deliberately pauses execution to
 // replay one real invocation on private memory copies, not to measure game FPS.
-#include "triaevum_title_whole_aot_abi.h"
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_title_whole_aot_abi.h"
+#include "sm3dl_native_a32_memory.h"
 #include "dynarmic_replay_bridge.h"
 #include "aot_replay_memory.h"
 #include <nlohmann/json.hpp>
@@ -14,11 +14,11 @@
 #include <vector>
 #include <sstream>
 
-using namespace Oot3dNativeGame;
-namespace a32 = oot3d::recomp::a32;
+using namespace Sm3dlNativeGame;
+namespace a32 = sm3dl::recomp::a32;
 namespace {
-const Oot3dWholeAotProgramV2* baseline;
-const Oot3dWholeAotProgramV2* candidate;
+const Sm3dlWholeAotProgramV2* baseline;
+const Sm3dlWholeAotProgramV2* candidate;
 const DynarmicReplayApi* dynarmic;
 uint32_t target;
 unsigned occurrences;
@@ -27,7 +27,7 @@ bool completed;
 struct Target { uint32_t Pc; unsigned Seen=0; bool Done=false; };
 std::vector<Target> batchTargets;
 void Lifecycle(const char* phase) {
-    if(const char* path=std::getenv("TRIAEVUM_INVOCATION_OUTPUT"))
+    if(const char* path=std::getenv("SM3DL_INVOCATION_OUTPUT"))
         std::ofstream(std::string(path)+".lifecycle",std::ios::app) << phase << '\n';
 }
 using InputSelector = bool (*)(const a32::GuestState*, const NativeA32Memory*) noexcept;
@@ -37,7 +37,7 @@ struct Route {
     void* User;
     const uint32_t* Pcs;
     size_t Count;
-    const Oot3dAotBlockEntryFilter* Filter;
+    const Sm3dlAotBlockEntryFilter* Filter;
     NativeA32Memory* Memory;
 };
 bool Equal(const a32::GuestState& a, const a32::GuestState& b) {
@@ -52,7 +52,7 @@ bool Notifies(const Route& route, uint32_t pc) {
         std::binary_search(route.Pcs, route.Pcs + route.Count, pc));
 }
 struct Guard {
-    const Oot3dWholeAotProgramV2* Module;
+    const Sm3dlWholeAotProgramV2* Module;
     bool Observed = false;
 };
 void RejectObserver(uint32_t pc, a32::GuestState& state, a32::MemoryBus&, void* user) {
@@ -60,8 +60,8 @@ void RejectObserver(uint32_t pc, a32::GuestState& state, a32::MemoryBus&, void* 
     guard.Observed = true;
     guard.Module->ObservableExit(pc, &state);
 }
-Oot3dWholeAotFlow RejectExternal(uint32_t pc, Oot3dWholeAotFrame&, NativeA32Memory&) {
-    return {Oot3dWholeAotFlowKind::Unsupported, pc, 0};
+Sm3dlWholeAotFlow RejectExternal(uint32_t pc, Sm3dlWholeAotFrame&, NativeA32Memory&) {
+    return {Sm3dlWholeAotFlowKind::Unsupported, pc, 0};
 }
 bool CpuRead(void* user, uint32_t address, uint8_t size, uint64_t* result) {
     auto& memory = *static_cast<NativeA32Memory*>(user);
@@ -89,7 +89,7 @@ bool CpuExecutable(void* user, uint32_t address) {
 }
 void ReplayCpu(const a32::GuestState& input, const Route& route, const std::string& path) {
     using nlohmann::json;
-    json report{{"format", "triaevum_cpu_replay_v1"}, {"entry", target},
+    json report{{"format", "sm3dl_cpu_replay_v1"}, {"entry", target},
                 {"diagnostic_only", true}, {"trials", json::array()},
                 {"limits", {"No host services, exclusive accesses or interior observers.",
                             "Page-table Dynarmic omits AOT write-generation bookkeeping.",
@@ -114,7 +114,7 @@ void ReplayCpu(const a32::GuestState& input, const Route& route, const std::stri
     NativeA32Memory memory(*route.Memory);
     auto reference = input;
     a32::ExecutionResult referenceExit{};
-    Oot3dWholeAotStats referenceStats{};
+    Sm3dlWholeAotStats referenceStats{};
     uint32_t referenceBlocks = 0;
     Guard guard{baseline};
     const bool executed = baseline->Execute(target, reference, memory, &referenceExit,
@@ -175,7 +175,7 @@ void ReplayCpu(const a32::GuestState& input, const Route& route, const std::stri
                 const unsigned count = trial < 0 ? 1 : repetitions;
                 DynarmicReplayResult jitResult{};
                 a32::ExecutionResult exit{};
-                Oot3dWholeAotStats stats{};
+                Sm3dlWholeAotStats stats{};
                 uint32_t blocks = 0;
                 Guard observed{module};
                 LARGE_INTEGER begin{}, end{};
@@ -255,7 +255,7 @@ void ReplayCpu(const a32::GuestState& input, const Route& route, const std::stri
     if (!untouched) throw std::runtime_error("CPU comparison changed live memory");
 }
 void Replay(a32::GuestState input, const Route& route) {
-    const char* path = std::getenv("TRIAEVUM_INVOCATION_OUTPUT");
+    const char* path = std::getenv("SM3DL_INVOCATION_OUTPUT");
     if (!path) return;
     std::string outputPath(path);
     if (!batchTargets.empty()) outputPath += "." + std::to_string(target) + ".csv";
@@ -290,17 +290,17 @@ void Replay(a32::GuestState input, const Route& route) {
     GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
         reinterpret_cast<LPCSTR>(candidate->Execute), &candidateModule);
     auto hitCounter = candidateModule ? reinterpret_cast<HitCounter>(
-        GetProcAddress(candidateModule, "triaevum_invocation_candidate_hits")) : nullptr;
+        GetProcAddress(candidateModule, "sm3dl_invocation_candidate_hits")) : nullptr;
     const auto hitsBefore = hitCounter ? hitCounter() : 0;
     auto leafCounter = candidateModule ? reinterpret_cast<HitCounter>(
-        GetProcAddress(candidateModule,"triaevum_invocation_native_leaf_hits")) : nullptr;
+        GetProcAddress(candidateModule,"sm3dl_invocation_native_leaf_hits")) : nullptr;
     const auto leavesBefore = leafCounter ? leafCounter() : 0;
     using CoverageEntry = uint32_t (*)(uint32_t) noexcept;
     using CoverageHits = uint64_t (*)(uint32_t) noexcept;
     auto coverageEntry=candidateModule?reinterpret_cast<CoverageEntry>(
-        GetProcAddress(candidateModule,"triaevum_invocation_coverage_entry")):nullptr;
+        GetProcAddress(candidateModule,"sm3dl_invocation_coverage_entry")):nullptr;
     auto coverageHits=candidateModule?reinterpret_cast<CoverageHits>(
-        GetProcAddress(candidateModule,"triaevum_invocation_coverage_hits")):nullptr;
+        GetProcAddress(candidateModule,"sm3dl_invocation_coverage_hits")):nullptr;
     std::vector<uint64_t> visitsBefore;
     if(coverageEntry && coverageHits)
         for(uint32_t i=0; i<10000 && coverageEntry(i); ++i) visitsBefore.push_back(coverageHits(i));
@@ -309,7 +309,7 @@ void Replay(a32::GuestState input, const Route& route) {
     for (unsigned trial = 0; trial < trials; ++trial) {
         memory = *route.Memory; // Copy/reset and fingerprints are outside timing.
         auto state = input;
-        Oot3dWholeAotStats stats{};
+        Sm3dlWholeAotStats stats{};
         a32::ExecutionResult result{};
         uint32_t blocks = 0;
         bool useCandidate = trial % 4 == 1 || trial % 4 == 2;
@@ -379,10 +379,10 @@ void Observe(uint32_t pc, a32::GuestState& state, a32::MemoryBus& bus, void* use
     }
 }
 bool Execute(uint32_t pc, a32::GuestState& state, NativeA32Memory& memory,
-    a32::ExecutionResult* result, Oot3dWholeAotStats* stats,
-    Oot3dWholeAotExternalCall external, uint32_t budget, uint32_t* consumed,
+    a32::ExecutionResult* result, Sm3dlWholeAotStats* stats,
+    Sm3dlWholeAotExternalCall external, uint32_t budget, uint32_t* consumed,
     a32::BlockEntryCallback callback, void* user, const uint32_t* pcs, size_t count,
-    const Oot3dAotBlockEntryFilter* filter, bool skipFirst, uint32_t stop) {
+    const Sm3dlAotBlockEntryFilter* filter, bool skipFirst, uint32_t stop) {
     static bool entered=false;
     if(!entered) { entered=true; Lifecycle("first_execute"); }
     if (completed) return baseline->Execute(pc, state, memory, result, stats, external,
@@ -394,7 +394,7 @@ bool Execute(uint32_t pc, a32::GuestState& state, NativeA32Memory& memory,
     else for(const auto& item:batchTargets) if(!item.Done) hooks.push_back(item.Pc);
     std::sort(hooks.begin(), hooks.end());
     hooks.erase(std::unique(hooks.begin(), hooks.end()), hooks.end());
-    Oot3dAotBlockEntryFilter merged;
+    Sm3dlAotBlockEntryFilter merged;
     for (auto hook : hooks) merged.Insert(hook);
     // An existing unfiltered callback must remain unfiltered.
     const bool all = callback && !count;
@@ -402,46 +402,46 @@ bool Execute(uint32_t pc, a32::GuestState& state, NativeA32Memory& memory,
         consumed, Observe, &route, all ? nullptr : hooks.data(), all ? 0 : hooks.size(),
         all ? nullptr : &merged, skipFirst, stop);
 }
-const Oot3dWholeAotProgramV2* Load(const char* path) {
+const Sm3dlWholeAotProgramV2* Load(const char* path) {
     if (!path) return nullptr;
     auto library = LoadLibraryExA(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!library) return nullptr;
-    using Query = const Oot3dWholeAotProgramV2* (*)(uint32_t) noexcept;
-    auto query = reinterpret_cast<Query>(GetProcAddress(library, "triaevum_title_whole_aot_query"));
-    auto result = query ? query(kOot3dWholeAotPluginAbiV2) : nullptr;
+    using Query = const Sm3dlWholeAotProgramV2* (*)(uint32_t) noexcept;
+    auto query = reinterpret_cast<Query>(GetProcAddress(library, "sm3dl_title_whole_aot_query"));
+    auto result = query ? query(kSm3dlWholeAotPluginAbiV2) : nullptr;
     if (!result || result->StructSize != sizeof(*result) || !result->Execute ||
         !result->ObservableExit ||
         result->MemoryWriteObservationVersion != NativeA32Memory::WriteObservationAbiVersion()) return nullptr;
     return result; // Keep loaded for the lifetime of the diagnostic process.
 }
 }
-extern "C" __declspec(dllexport) const Oot3dWholeAotProgramV2*
-triaevum_title_whole_aot_query(uint32_t abi) noexcept {
-    if (abi != kOot3dWholeAotPluginAbiV2) return nullptr;
-    static Oot3dWholeAotProgramV2 proxy{};
+extern "C" __declspec(dllexport) const Sm3dlWholeAotProgramV2*
+sm3dl_title_whole_aot_query(uint32_t abi) noexcept {
+    if (abi != kSm3dlWholeAotPluginAbiV2) return nullptr;
+    static Sm3dlWholeAotProgramV2 proxy{};
     if (!proxy.Execute) {
         Lifecycle("query_begin");
-        baseline = Load(std::getenv("TRIAEVUM_INVOCATION_BASELINE"));
-        const char* other = std::getenv("TRIAEVUM_INVOCATION_CANDIDATE");
+        baseline = Load(std::getenv("SM3DL_INVOCATION_BASELINE"));
+        const char* other = std::getenv("SM3DL_INVOCATION_CANDIDATE");
         candidate = other ? Load(other) : baseline;
         if (candidate) {
             HMODULE module=nullptr;
             GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                 reinterpret_cast<LPCSTR>(candidate->Execute), &module);
             inputSelector=module ? reinterpret_cast<InputSelector>(
-                GetProcAddress(module,"triaevum_invocation_select_input")) : nullptr;
+                GetProcAddress(module,"sm3dl_invocation_select_input")) : nullptr;
         }
-        const char* entry = std::getenv("TRIAEVUM_INVOCATION_ENTRY");
+        const char* entry = std::getenv("SM3DL_INVOCATION_ENTRY");
         if (!baseline || !candidate || !entry) return nullptr;
-        if (const char* bridge = std::getenv("TRIAEVUM_DYNARMIC_REPLAY")) {
+        if (const char* bridge = std::getenv("SM3DL_DYNARMIC_REPLAY")) {
             auto library = LoadLibraryExA(bridge, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
             auto query = library ? reinterpret_cast<DynarmicReplayQuery>(
-                GetProcAddress(library, "triaevum_dynarmic_replay_api")) : nullptr;
+                GetProcAddress(library, "sm3dl_dynarmic_replay_api")) : nullptr;
             dynarmic = query ? query() : nullptr;
             if (!dynarmic || dynarmic->Version != 1) return nullptr;
         }
         target = static_cast<uint32_t>(std::strtoul(entry, nullptr, 16));
-        if(const char* targets=std::getenv("TRIAEVUM_INVOCATION_TARGETS")) {
+        if(const char* targets=std::getenv("SM3DL_INVOCATION_TARGETS")) {
             std::istringstream stream(targets);
             std::string value;
             while(std::getline(stream,value,',')) {
@@ -450,7 +450,7 @@ triaevum_title_whole_aot_query(uint32_t abi) noexcept {
                 batchTargets.push_back({pc});
             }
         }
-        if (const char* occurrence = std::getenv("TRIAEVUM_INVOCATION_OCCURRENCE")) {
+        if (const char* occurrence = std::getenv("SM3DL_INVOCATION_OCCURRENCE")) {
             auto requested = std::strtoul(occurrence, nullptr, 10);
             if (!requested || requested > 8192) return nullptr;
             captureOccurrence = static_cast<unsigned>(requested);

@@ -35,14 +35,14 @@ Command LoaderCommand(const char* name) noexcept {
 }
 } // namespace
 
-extern "C" void VKAPI_CALL oot3dFfxGetPhysicalDeviceFeatures2(VkPhysicalDevice physicalDevice,
+extern "C" void VKAPI_CALL sm3dlFfxGetPhysicalDeviceFeatures2(VkPhysicalDevice physicalDevice,
                                                               VkPhysicalDeviceFeatures2* features) {
     static const auto command = LoaderCommand<PFN_vkGetPhysicalDeviceFeatures2>("vkGetPhysicalDeviceFeatures2");
     if (command != nullptr)
         command(physicalDevice, features);
 }
 
-extern "C" void VKAPI_CALL oot3dFfxGetPhysicalDeviceProperties2(VkPhysicalDevice physicalDevice,
+extern "C" void VKAPI_CALL sm3dlFfxGetPhysicalDeviceProperties2(VkPhysicalDevice physicalDevice,
                                                                 VkPhysicalDeviceProperties2* properties) {
     static const auto command = LoaderCommand<PFN_vkGetPhysicalDeviceProperties2>("vkGetPhysicalDeviceProperties2");
     if (command != nullptr)

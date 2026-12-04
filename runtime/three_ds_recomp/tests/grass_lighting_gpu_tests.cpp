@@ -1,5 +1,5 @@
-#include "fast/oot3d/grass_draw_state.h"
-#include "fast/oot3d/grass_shader_sources.h"
+#include "fast/sm3dl/grass_draw_state.h"
+#include "fast/sm3dl/grass_shader_sources.h"
 #include "fast/renderer3ds/pica_surface_lighting_shader.h"
 #include "vulkan_compute_test.h"
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <vector>
 
 using namespace Fast::Renderer3ds;
-using namespace Fast::Oot3d;
+using namespace Fast::Sm3dl;
 using V4 = std::array<float, 4>;
 namespace {
 struct Case {
@@ -126,8 +126,8 @@ void main() {
     vec3 old_color=evaluate_blade_color(0u,c.controls.y,legacy,terrain);
     vec3 blade_lit_ceiling=grass_native_material_rgb(vec3(1.0),lighting,c.grass.native_lighting);
     if (c.grass.toon.flags.x>0.5) {
-        blade_color.rgb=oot3d_toon_banded_color(blade_color.rgb,lighting,c.grass.toon.flags.y,true,c.grass.toon);
-        old_color=oot3d_toon_banded_color(old_color,legacy,c.grass.toon.flags.y,true,c.grass.toon);
+        blade_color.rgb=sm3dl_toon_banded_color(blade_color.rgb,lighting,c.grass.toon.flags.y,true,c.grass.toon);
+        old_color=sm3dl_toon_banded_color(old_color,legacy,c.grass.toon.flags.y,true,c.grass.toon);
     }
     vec4 blade_normal_guide=vec4(c.normal.xyz*0.5+0.5,0);
     vec3 blade_view_direction=c.view.xyz;

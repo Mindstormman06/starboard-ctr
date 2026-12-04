@@ -1,4 +1,4 @@
-"""Shared, dependency-free helpers for TriAevum release tools."""
+"""Shared, dependency-free helpers for Sm3dl release tools."""
 
 from __future__ import annotations
 

@@ -1,12 +1,12 @@
 #pragma once
 
-#include "fast/oot3d/pica_toon_shader.h"
+#include "fast/sm3dl/pica_toon_shader.h"
 
 #include <array>
 #include <atomic>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaToonTelemetrySnapshot {
     std::array<uint64_t, 7> ByEligibility{};
@@ -28,4 +28,4 @@ class PicaToonTelemetry final {
     std::atomic<uint64_t> mTotal{ 0 };
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

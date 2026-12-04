@@ -1,6 +1,6 @@
-#include "fast/oot3d/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
 
-#include "fast/oot3d/graphics_settings_persistence.h"
+#include "fast/sm3dl/graphics_settings_persistence.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::mutex& PersistencePortMutex() {
@@ -46,44 +46,44 @@ uint64_t PresentationClockMilliseconds() {
 
 bool HasGraphicsEnvironmentOverride() {
     constexpr std::array names{
-        "OOT3D_GRAPHICS_FXAA",
-        "OOT3D_GRAPHICS_SMAA",
-        "OOT3D_GRAPHICS_MSAA",
-        "OOT3D_GRAPHICS_TAA",
-        "OOT3D_GRAPHICS_NIS",
-        "OOT3D_GRAPHICS_FSR",
-        "OOT3D_GRAPHICS_DLSS",
-        "OOT3D_GRAPHICS_FRAME_RATE",
-        "OOT3D_GRAPHICS_RENDER_SCALE",
-        "OOT3D_GRAPHICS_FOV_MULTIPLIER",
-        "OOT3D_GRAPHICS_GRASS_AUTO",
-        "OOT3D_GRAPHICS_GRASS_HASH",
-        "OOT3D_GRAPHICS_AO",
-        "OOT3D_GRAPHICS_AO_QUALITY",
-        "OOT3D_GRAPHICS_AO_STRESS",
-        "OOT3D_GRAPHICS_HIZ",
-        "OOT3D_GRAPHICS_SSSR",
-        "OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH",
-        "OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
-        "OOT3D_GRAPHICS_HIZ_DEBUG",
-        "OOT3D_GRAPHICS_TOON",
-        "OOT3D_GRAPHICS_TOON_STRESS",
-        "OOT3D_GRAPHICS_TOON_MATERIAL",
-        "OOT3D_GRAPHICS_TOON_OUTLINE",
-        "OOT3D_GRAPHICS_TOON_OUTLINE_STRESS",
-        "OOT3D_AZAHAR_DUMP_TEXTURES",
-        "OOT3D_AZAHAR_CUSTOM_TEXTURES",
-        "OOT3D_AZAHAR_LOAD_DIRECTORY",
-        "OOT3D_AZAHAR_DUMP_DIRECTORY",
-        "OOT3D_AZAHAR_USER_DIRECTORY",
-        "OOT3D_AZAHAR_TITLE_ID",
-        "OOT3D_GRAPHICS_TEST_BORDERLESS_AFTER_FRAMES",
-        "OOT3D_GRAPHICS_TEST_PRESENTATION_ROLLBACK_AFTER_FRAMES",
-        "OOT3D_GRAPHICS_TEST_FAIL_PRESENTATION_APPLY",
-        "OOT3D_GRAPHICS_TEST_AO_AFTER_FRAMES",
-        "OOT3D_GRAPHICS_TEST_AO_OFF_AFTER_FRAMES",
-        "OOT3D_GRAPHICS_TEST_RENDER_SCALE_AFTER_FRAMES",
-        "OOT3D_GRAPHICS_TEST_UPSCALER_QUALITY_AFTER_FRAMES",
+        "SM3DL_GRAPHICS_FXAA",
+        "SM3DL_GRAPHICS_SMAA",
+        "SM3DL_GRAPHICS_MSAA",
+        "SM3DL_GRAPHICS_TAA",
+        "SM3DL_GRAPHICS_NIS",
+        "SM3DL_GRAPHICS_FSR",
+        "SM3DL_GRAPHICS_DLSS",
+        "SM3DL_GRAPHICS_FRAME_RATE",
+        "SM3DL_GRAPHICS_RENDER_SCALE",
+        "SM3DL_GRAPHICS_FOV_MULTIPLIER",
+        "SM3DL_GRAPHICS_GRASS_AUTO",
+        "SM3DL_GRAPHICS_GRASS_HASH",
+        "SM3DL_GRAPHICS_AO",
+        "SM3DL_GRAPHICS_AO_QUALITY",
+        "SM3DL_GRAPHICS_AO_STRESS",
+        "SM3DL_GRAPHICS_HIZ",
+        "SM3DL_GRAPHICS_SSSR",
+        "SM3DL_GRAPHICS_REFLECTION_TEXTURE_HASH",
+        "SM3DL_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
+        "SM3DL_GRAPHICS_HIZ_DEBUG",
+        "SM3DL_GRAPHICS_TOON",
+        "SM3DL_GRAPHICS_TOON_STRESS",
+        "SM3DL_GRAPHICS_TOON_MATERIAL",
+        "SM3DL_GRAPHICS_TOON_OUTLINE",
+        "SM3DL_GRAPHICS_TOON_OUTLINE_STRESS",
+        "SM3DL_AZAHAR_DUMP_TEXTURES",
+        "SM3DL_AZAHAR_CUSTOM_TEXTURES",
+        "SM3DL_AZAHAR_LOAD_DIRECTORY",
+        "SM3DL_AZAHAR_DUMP_DIRECTORY",
+        "SM3DL_AZAHAR_USER_DIRECTORY",
+        "SM3DL_AZAHAR_TITLE_ID",
+        "SM3DL_GRAPHICS_TEST_BORDERLESS_AFTER_FRAMES",
+        "SM3DL_GRAPHICS_TEST_PRESENTATION_ROLLBACK_AFTER_FRAMES",
+        "SM3DL_GRAPHICS_TEST_FAIL_PRESENTATION_APPLY",
+        "SM3DL_GRAPHICS_TEST_AO_AFTER_FRAMES",
+        "SM3DL_GRAPHICS_TEST_AO_OFF_AFTER_FRAMES",
+        "SM3DL_GRAPHICS_TEST_RENDER_SCALE_AFTER_FRAMES",
+        "SM3DL_GRAPHICS_TEST_UPSCALER_QUALITY_AFTER_FRAMES",
     };
     return std::any_of(names.begin(), names.end(),
                        [](const char* name) {
@@ -113,10 +113,10 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
                     root, mService.Current());
                 for (const auto& issue : loaded.Issues) {
                     if (issue.Corrected) {
-                        SPDLOG_WARN("OOT3D graphics config {}: {}",
+                        SPDLOG_WARN("SM3DL graphics config {}: {}",
                                     issue.Field, issue.Message);
                     } else {
-                        SPDLOG_ERROR("OOT3D graphics config {}: {}",
+                        SPDLOG_ERROR("SM3DL graphics config {}: {}",
                                      issue.Field, issue.Message);
                     }
                 }
@@ -129,17 +129,17 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
                 if (const auto presets = root.find("GraphicsPresets"); presets != root.end()) {
                     std::vector<std::string> issues;
                     mUserPresets = GraphicsPresetLibrary::Deserialize(*presets, &issues);
-                    for (const auto& issue : issues) SPDLOG_WARN("OOT3D graphics presets: {}", issue);
+                    for (const auto& issue : issues) SPDLOG_WARN("SM3DL graphics presets: {}", issue);
                 }
             }
         } catch (const std::exception& exception) {
-            SPDLOG_ERROR("Unable to load OOT3D graphics settings: {}",
+            SPDLOG_ERROR("Unable to load SM3DL graphics settings: {}",
                          exception.what());
         }
     }
     bool customized = false;
     if (const char* renderScale =
-            std::getenv("OOT3D_GRAPHICS_RENDER_SCALE")) {
+            std::getenv("SM3DL_GRAPHICS_RENDER_SCALE")) {
         char* end = nullptr;
         const float parsed = std::strtof(renderScale, &end);
         if (end != renderScale && *end == '\0' &&
@@ -149,7 +149,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
             customized = true;
         }
     }
-    if (const char* frameRate = std::getenv("OOT3D_GRAPHICS_FRAME_RATE")) {
+    if (const char* frameRate = std::getenv("SM3DL_GRAPHICS_FRAME_RATE")) {
         const std::string_view mode(frameRate);
         if (mode == "Original30" || mode == "30") {
             initial.FrameRate = FrameRateMode::Original30;
@@ -167,17 +167,17 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
             customized = true;
         }
     }
-    const char* fxaa = std::getenv("OOT3D_GRAPHICS_FXAA");
+    const char* fxaa = std::getenv("SM3DL_GRAPHICS_FXAA");
     if (fxaa != nullptr && std::string_view(fxaa) == "1") {
         initial.AntiAliasing = AntiAliasingMode::Fxaa;
         customized = true;
     }
-    const char* smaa = std::getenv("OOT3D_GRAPHICS_SMAA");
+    const char* smaa = std::getenv("SM3DL_GRAPHICS_SMAA");
     if (smaa != nullptr && std::string_view(smaa) == "1") {
         initial.AntiAliasing = AntiAliasingMode::Smaa1x;
         customized = true;
     }
-    if (const char* msaa = std::getenv("OOT3D_GRAPHICS_MSAA")) {
+    if (const char* msaa = std::getenv("SM3DL_GRAPHICS_MSAA")) {
         char* end = nullptr;
         const long parsed = std::strtol(msaa, &end, 10);
         if (end != msaa && *end == '\0' &&
@@ -187,13 +187,13 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
             customized = true;
         }
     }
-    if (const char* taa = std::getenv("OOT3D_GRAPHICS_TAA");
+    if (const char* taa = std::getenv("SM3DL_GRAPHICS_TAA");
         taa != nullptr && std::string_view(taa) == "1") {
         initial.AntiAliasing = AntiAliasingMode::Taa;
         initial.MsaaSamples = 1;
         customized = true;
     }
-    if (const char* nis = std::getenv("OOT3D_GRAPHICS_NIS");
+    if (const char* nis = std::getenv("SM3DL_GRAPHICS_NIS");
         nis != nullptr && std::string_view(nis) == "1") {
         initial.AntiAliasing = AntiAliasingMode::Upscaler;
         initial.Upscaler = UpscalerProvider::Nis;
@@ -201,7 +201,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         initial.MsaaSamples = 1;
         customized = true;
     }
-    if (const char* fsr = std::getenv("OOT3D_GRAPHICS_FSR");
+    if (const char* fsr = std::getenv("SM3DL_GRAPHICS_FSR");
         fsr != nullptr && std::string_view(fsr) == "1") {
         initial.AntiAliasing = AntiAliasingMode::Upscaler;
         initial.Upscaler = UpscalerProvider::Fsr;
@@ -209,7 +209,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         initial.MsaaSamples = 1;
         customized = true;
     }
-    if (const char* dlss = std::getenv("OOT3D_GRAPHICS_DLSS");
+    if (const char* dlss = std::getenv("SM3DL_GRAPHICS_DLSS");
         dlss != nullptr && std::string_view(dlss) == "1") {
         initial.AntiAliasing = AntiAliasingMode::Upscaler;
         initial.Upscaler = UpscalerProvider::Dlss;
@@ -217,7 +217,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         initial.MsaaSamples = 1;
         customized = true;
     }
-    if (const char* fov = std::getenv("OOT3D_GRAPHICS_FOV_MULTIPLIER")) {
+    if (const char* fov = std::getenv("SM3DL_GRAPHICS_FOV_MULTIPLIER")) {
         char* end = nullptr;
         const float parsed = std::strtof(fov, &end);
         if (end != fov && *end == '\0') {
@@ -226,7 +226,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         }
     }
     if (const char* dumpTextures =
-            std::getenv("OOT3D_AZAHAR_DUMP_TEXTURES");
+            std::getenv("SM3DL_AZAHAR_DUMP_TEXTURES");
         dumpTextures != nullptr) {
         const std::string_view value(dumpTextures);
         if (value == "0" || value == "1") {
@@ -236,7 +236,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         }
     }
     if (const char* customTextures =
-            std::getenv("OOT3D_AZAHAR_CUSTOM_TEXTURES");
+            std::getenv("SM3DL_AZAHAR_CUSTOM_TEXTURES");
         customTextures != nullptr) {
         const std::string_view value(customTextures);
         if (value == "0" || value == "1") {
@@ -246,26 +246,26 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         }
     }
     if (const char* loadDirectory =
-            std::getenv("OOT3D_AZAHAR_LOAD_DIRECTORY");
+            std::getenv("SM3DL_AZAHAR_LOAD_DIRECTORY");
         loadDirectory != nullptr && *loadDirectory != '\0') {
         initial.TexturePacks.Azahar.LoadDirectory =
             loadDirectory;
         customized = true;
     }
     if (const char* dumpDirectory =
-            std::getenv("OOT3D_AZAHAR_DUMP_DIRECTORY");
+            std::getenv("SM3DL_AZAHAR_DUMP_DIRECTORY");
         dumpDirectory != nullptr && *dumpDirectory != '\0') {
         initial.TexturePacks.Azahar.DumpDirectory =
             dumpDirectory;
         customized = true;
     }
-    if (const char* ao = std::getenv("OOT3D_GRAPHICS_AO");
+    if (const char* ao = std::getenv("SM3DL_GRAPHICS_AO");
         ao != nullptr && std::string_view(ao) == "1") {
         initial.Effects.AmbientOcclusion = AmbientOcclusionMode::Gtao;
         customized = true;
     }
     if (const char* aoQuality =
-            std::getenv("OOT3D_GRAPHICS_AO_QUALITY");
+            std::getenv("SM3DL_GRAPHICS_AO_QUALITY");
         aoQuality != nullptr) {
         const std::string_view quality(aoQuality);
         if (quality == "0" || quality == "1") {
@@ -275,7 +275,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         }
     }
     if (const char* stress =
-            std::getenv("OOT3D_GRAPHICS_AO_STRESS");
+            std::getenv("SM3DL_GRAPHICS_AO_STRESS");
         stress != nullptr && std::string_view(stress) == "1") {
         initial.Effects.AmbientOcclusion =
             AmbientOcclusionMode::Gtao;
@@ -291,18 +291,18 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         initial.Effects.AoDetailStrength = 2.0F;
         customized = true;
     }
-    if (const char* reflections = std::getenv("OOT3D_GRAPHICS_HIZ");
+    if (const char* reflections = std::getenv("SM3DL_GRAPHICS_HIZ");
         reflections != nullptr && std::string_view(reflections) == "1") {
         initial.Effects.Reflections = ReflectionMode::HiZ;
         customized = true;
     }
-    if (const char* reflections = std::getenv("OOT3D_GRAPHICS_SSSR");
+    if (const char* reflections = std::getenv("SM3DL_GRAPHICS_SSSR");
         reflections != nullptr && std::string_view(reflections) == "1") {
         initial.Effects.Reflections = ReflectionMode::FidelityFxSssr;
         customized = true;
     }
     if (const char* textureHash =
-            std::getenv("OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH")) {
+            std::getenv("SM3DL_GRAPHICS_REFLECTION_TEXTURE_HASH")) {
         char* end = nullptr;
         const uint64_t parsed =
             std::strtoull(textureHash, &end, 16);
@@ -310,7 +310,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
             ReflectionMaterialProfile profile =
                 ReflectionMaterialProfile::Polished;
             if (const char* profileName = std::getenv(
-                    "OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE")) {
+                    "SM3DL_GRAPHICS_REFLECTION_TEXTURE_PROFILE")) {
                 const std::string_view name(profileName);
                 if (name == "water") {
                     profile = ReflectionMaterialProfile::Water;
@@ -328,7 +328,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
             customized = true;
         }
     }
-    if (const char* debug = std::getenv("OOT3D_GRAPHICS_HIZ_DEBUG")) {
+    if (const char* debug = std::getenv("SM3DL_GRAPHICS_HIZ_DEBUG")) {
         char* end = nullptr;
         const long parsed = std::strtol(debug, &end, 10);
         if (end != debug && *end == '\0' && parsed >= 0 && parsed <= 4) {
@@ -338,7 +338,7 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         }
     }
     // Developer inspection of MXAO (MxaoDebugView 1-12); never saved.
-    if (const char* debug = std::getenv("OOT3D_GRAPHICS_MXAO_DEBUG")) {
+    if (const char* debug = std::getenv("SM3DL_GRAPHICS_MXAO_DEBUG")) {
         char* end = nullptr;
         const long parsed = std::strtol(debug, &end, 10);
         if (end != debug && *end == '\0' && parsed >= 0 &&
@@ -347,12 +347,12 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
             customized = true;
         }
     }
-    if (const char* toon = std::getenv("OOT3D_GRAPHICS_TOON");
+    if (const char* toon = std::getenv("SM3DL_GRAPHICS_TOON");
         toon != nullptr && std::string_view(toon) == "1") {
         initial.Effects.Toon = ToonMode::PostProcessPreview;
         customized = true;
     }
-    if (const char* toonStress = std::getenv("OOT3D_GRAPHICS_TOON_STRESS");
+    if (const char* toonStress = std::getenv("SM3DL_GRAPHICS_TOON_STRESS");
         toonStress != nullptr && std::string_view(toonStress) == "1") {
         initial.Effects.Toon = ToonMode::PostProcessPreview;
         initial.Effects.ToonStyle.LightBands = 2;
@@ -366,20 +366,20 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         customized = true;
     }
     if (const char* materialToon =
-            std::getenv("OOT3D_GRAPHICS_TOON_MATERIAL");
+            std::getenv("SM3DL_GRAPHICS_TOON_MATERIAL");
         materialToon != nullptr && std::string_view(materialToon) == "1") {
         initial.Preset = GraphicsPreset::Custom;
         initial.Effects.Toon = ToonMode::PicaMaterial;
         customized = true;
     }
-    if (const char* outline = std::getenv("OOT3D_GRAPHICS_TOON_OUTLINE");
+    if (const char* outline = std::getenv("SM3DL_GRAPHICS_TOON_OUTLINE");
         outline != nullptr && std::string_view(outline) == "1") {
         initial.Effects.Toon = ToonMode::PostProcessPreview;
         initial.Effects.ToonStyle.OutlineEnabled = true;
         customized = true;
     }
     if (const char* outlineStress =
-            std::getenv("OOT3D_GRAPHICS_TOON_OUTLINE_STRESS");
+            std::getenv("SM3DL_GRAPHICS_TOON_OUTLINE_STRESS");
         outlineStress != nullptr && std::string_view(outlineStress) == "1") {
         initial.Effects.Toon = ToonMode::PostProcessPreview;
         initial.Effects.ToonStyle.OutlineEnabled = true;
@@ -394,11 +394,11 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         selectedInitial = true;
     }
     // The host found that the previous launch with these settings ended in
-    // its first minute (TRIAEVUM_SAFE_PRESENTATION carries why): the stored
+    // its first minute (SM3DL_SAFE_PRESENTATION carries why): the stored
     // presentation (resolutions, window mode, anti-aliasing and upscaler) may
     // be what ends it, so it restarts from the defaults and is stored so,
     // instead of failing at every launch. Everything else is kept.
-    if (const char* safe = std::getenv("TRIAEVUM_SAFE_PRESENTATION");
+    if (const char* safe = std::getenv("SM3DL_SAFE_PRESENTATION");
         selectedInitial && safe != nullptr && *safe != '\0') {
         const GraphicsSettings defaults{};
         initial.Window = defaults.Window;
@@ -410,9 +410,9 @@ GraphicsSettingsRuntime::GraphicsSettingsRuntime() {
         initial.Upscaler = defaults.Upscaler;
         initial.UpscalerMode = defaults.UpscalerMode;
         rewriteLoadedSettings = true;
-        SPDLOG_WARN("OOT3D graphics: {}; display, resolution, anti-aliasing and upscaler settings were reset "
+        SPDLOG_WARN("SM3DL graphics: {}; display, resolution, anti-aliasing and upscaler settings were reset "
                     "to their defaults", safe);
-        std::fprintf(stderr, "TRIAEVUM_SAFE_PRESENTATION reason=\"%s\"\n", safe);
+        std::fprintf(stderr, "SM3DL_SAFE_PRESENTATION reason=\"%s\"\n", safe);
     }
     if (selectedInitial) {
         mService = GraphicsSettingsService(std::move(initial));
@@ -695,7 +695,7 @@ bool GraphicsSettingsRuntime::PersistCurrentLocked() {
         return saved;
     } catch (const std::exception& exception) {
         mSaveState = GraphicsSettingsSaveState::Failed;
-        SPDLOG_ERROR("Unable to persist OOT3D graphics settings: {}",
+        SPDLOG_ERROR("Unable to persist SM3DL graphics settings: {}",
                      exception.what());
         return false;
     }
@@ -772,9 +772,9 @@ GraphicsPresetChange GraphicsSettingsRuntime::PersistUserPresetsLocked(
     } catch (const std::exception& exception) {
         failure = exception.what();
     }
-    SPDLOG_ERROR("Unable to persist OOT3D graphics presets: {}", failure);
+    SPDLOG_ERROR("Unable to persist SM3DL graphics presets: {}", failure);
     mUserPresets = std::move(previous);
     ++mUserPresetGeneration;
     return {false, "Not saved: " + failure + ". The presets are unchanged."};
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -95,7 +95,7 @@ constexpr int16_t SHADER_ID_PICA_TEXTURE_ENV_POST_MULTIPLY = -4;
 constexpr int16_t SHADER_ID_PICA_FOG = -5;
 constexpr int16_t SHADER_ID_PICA_ALPHA_TEST = -6;
 constexpr int16_t SHADER_ID_PICA_TEXTURE2_MULT_ADD = -7;
-constexpr int16_t SHADER_ID_OOT3D_NATIVE_DEFAULT = -8;
+constexpr int16_t SHADER_ID_SM3DL_NATIVE_DEFAULT = -8;
 constexpr int16_t ShaderIdUnmask(uint64_t id) {
     return (id >> SHADER_ID_SHIFT) & 0xFFFF;
 }

@@ -8,9 +8,9 @@
 // Launch arguments of the application host (window, renderer, audio, capture,
 // timing and qualification inputs).
 struct Args {
-    std::string ApplicationName = "OOT3D Native Fast3D Demo";
-    std::string ApplicationId = "oot3d_native_fast3d_demo";
-    std::string ConfigurationPath = "oot3d_native_fast3d_demo.json";
+    std::string ApplicationName = "SM3DL Native Fast3D Demo";
+    std::string ApplicationId = "sm3dl_native_fast3d_demo";
+    std::string ConfigurationPath = "sm3dl_native_fast3d_demo.json";
     std::filesystem::path ResourceRoot;
     std::vector<std::filesystem::path> ResourceArchives;
     std::filesystem::path OutputPath;
@@ -29,7 +29,7 @@ struct Args {
     double MaxSeconds = 0.0;
     double FixedDeltaSeconds = 0.0;
     std::filesystem::path InputTimelinePath;
-    // Developer qualification: oot3d_graphics_settings_schedule.h.
+    // Developer qualification: sm3dl_graphics_settings_schedule.h.
     std::filesystem::path GraphicsSettingsSchedulePath;
     uint32_t Width = 1280;
     uint32_t Height = 720;

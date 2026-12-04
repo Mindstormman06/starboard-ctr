@@ -1,6 +1,6 @@
-#include "oot3d_interior_sun_prebuild.h"
+#include "sm3dl_interior_sun_prebuild.h"
 #include <cstdlib>
-#include "oot3d_game_language.h"
+#include "sm3dl_game_language.h"
 #include <array>
 #include <exception>
 #include <cstdio>
@@ -19,23 +19,23 @@
 #include <SDL.h>
 #endif
 
-#include "oot3d_demo_host_context.h"
+#include "sm3dl_demo_host_context.h"
 #if defined(__ANDROID__)
 #include "android_host.h"
 #endif
-#include "oot3d_native_game_bootstrap.h"
-#include "oot3d_native_game_launch_profile.h"
-#include "triaevum_product_info.h"
-#include "oot3d_native_a32_window.h"
-#if defined(OOT3D_REQUIRE_WHOLE_AOT_PLUGIN_V2)
-#include "oot3d_native_direct_aot.h"
-#include "triaevum_title_plugin_loader.h"
+#include "sm3dl_native_game_bootstrap.h"
+#include "sm3dl_native_game_launch_profile.h"
+#include "sm3dl_product_info.h"
+#include "sm3dl_native_a32_window.h"
+#if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
+#include "sm3dl_native_direct_aot.h"
+#include "sm3dl_title_plugin_loader.h"
 #endif
 
 #if defined(__SWITCH__)
 #include <switch.h>
-#include "oot3d_whole_aot_gcov.h"
-void PlaceSwitchMainThread(); // oot3d_switch_threads.cpp
+#include "sm3dl_whole_aot_gcov.h"
+void PlaceSwitchMainThread(); // sm3dl_switch_threads.cpp
 #endif
 
 namespace {
@@ -71,32 +71,32 @@ void SetRendererEnvironment(const char* name,
         throw std::runtime_error(std::string("could not set ") + name);
 }
 
-void ConfigurePicaAotShaders(const Oot3dNativeGameLaunch& launch) {
-    SetRendererEnvironment("TRIAEVUM_RENDERER_CACHE_DIR", launch.RendererCacheDirectory);
-    SetRendererEnvironment("TRIAEVUM_WATER_TEXTURE_CATALOG", launch.WaterTextureCatalogPath);
-    SetRendererEnvironment("TRIAEVUM_SCENE_LIGHT_CATALOG", launch.SceneLightCatalogPath);
-    SetRendererEnvironment("OOT3D_PICA_AOT_SHADER_PACK",
+void ConfigurePicaAotShaders(const Sm3dlNativeGameLaunch& launch) {
+    SetRendererEnvironment("SM3DL_RENDERER_CACHE_DIR", launch.RendererCacheDirectory);
+    SetRendererEnvironment("SM3DL_WATER_TEXTURE_CATALOG", launch.WaterTextureCatalogPath);
+    SetRendererEnvironment("SM3DL_SCENE_LIGHT_CATALOG", launch.SceneLightCatalogPath);
+    SetRendererEnvironment("SM3DL_PICA_AOT_SHADER_PACK",
                            launch.PicaAotShaderPackPath);
-    SetRendererEnvironment("OOT3D_PICA_EFFECTIVE_SHADER_INVENTORY",
+    SetRendererEnvironment("SM3DL_PICA_EFFECTIVE_SHADER_INVENTORY",
                            launch.PicaEffectiveShaderInventoryPath);
-    SetRendererEnvironment("OOT3D_PICA_PIPELINE_INVENTORY",
+    SetRendererEnvironment("SM3DL_PICA_PIPELINE_INVENTORY",
                            launch.PicaPipelineInventoryPath);
-    SetRendererEnvironment("OOT3D_PICA_PIPELINE_MANIFEST",
+    SetRendererEnvironment("SM3DL_PICA_PIPELINE_MANIFEST",
                            launch.PicaPipelineManifestPath);
     if (launch.PicaAotShaderStrict) {
 #ifdef _WIN32
-        if (_putenv_s("OOT3D_PICA_AOT_SHADER_STRICT", "1") != 0)
+        if (_putenv_s("SM3DL_PICA_AOT_SHADER_STRICT", "1") != 0)
 #else
-        if (setenv("OOT3D_PICA_AOT_SHADER_STRICT", "1", 1) != 0)
+        if (setenv("SM3DL_PICA_AOT_SHADER_STRICT", "1", 1) != 0)
 #endif
             throw std::runtime_error(
                 "could not enable strict PICA AOT shaders");
     }
     if (launch.PicaPipelinePrewarm) {
 #ifdef _WIN32
-        if (_putenv_s("OOT3D_PICA_PIPELINE_PREWARM", "1") != 0)
+        if (_putenv_s("SM3DL_PICA_PIPELINE_PREWARM", "1") != 0)
 #else
-        if (setenv("OOT3D_PICA_PIPELINE_PREWARM", "1", 1) != 0)
+        if (setenv("SM3DL_PICA_PIPELINE_PREWARM", "1", 1) != 0)
 #endif
             throw std::runtime_error(
                 "could not enable PICA pipeline prewarm");
@@ -114,8 +114,8 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
     int commandLineStart = argc;
 
     if (argc <= 1) {
-        profilePath = Oot3dNativeGame::DefaultNativeGameLaunchProfilePath(
-            argc > 0 ? argv[0] : "oot3d_native_game");
+        profilePath = Sm3dlNativeGame::DefaultNativeGameLaunchProfilePath(
+            argc > 0 ? argv[0] : "sm3dl_native_game");
         commandLineStart = argc;
     } else if (std::string_view(argv[1]) == "--launch-profile") {
         if (argc <= 2) {
@@ -128,9 +128,9 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
     }
 
     prepared.Storage.emplace_back(
-        argc > 0 ? argv[0] : "oot3d_native_game");
+        argc > 0 ? argv[0] : "sm3dl_native_game");
     auto profileArguments =
-        Oot3dNativeGame::LoadNativeGameLaunchProfile(profilePath);
+        Sm3dlNativeGame::LoadNativeGameLaunchProfile(profilePath);
     prepared.Storage.insert(prepared.Storage.end(),
                             std::make_move_iterator(profileArguments.begin()),
                             std::make_move_iterator(profileArguments.end()));
@@ -152,29 +152,29 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
 int main(int argc, char** argv) {
     try {
         if (argc >= 2 && std::string_view(argv[1]) == "--prebuild-interior-sun")
-            return Oot3dNativeGame::InteriorSunToolMain(argc, argv);
+            return Sm3dlNativeGame::InteriorSunToolMain(argc, argv);
 #if defined(__ANDROID__)
         InitializeAndroidGameHost();
 #endif
-#if defined(OOT3D_REQUIRE_WHOLE_AOT_PLUGIN_V2)
+#if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
         if (argc == 3 && std::string_view(argv[1]) == "--verify-title-plugin") {
-            Oot3dNativeGame::ConfigureTitlePlugin(argv[2]);
-            if (!Oot3dNativeGame::Oot3dWholeAotPluginV2Available())
+            Sm3dlNativeGame::ConfigureTitlePlugin(argv[2]);
+            if (!Sm3dlNativeGame::Sm3dlWholeAotPluginV2Available())
                 throw std::runtime_error("Selected title plugin does not expose a valid whole-AOT ABI v2");
-            WriteTriAevumProductInfo(std::cout);
+            WriteSm3dlProductInfo(std::cout);
             return 0;
         }
 #endif
         if (argc == 3 && std::string_view(argv[1]) == "--game-language-info") {
-            std::cout << Oot3dNativeGame::GameLanguageDocument(
-                Oot3dNativeGame::DetectGameLanguages(argv[2])).dump() << '\n';
+            std::cout << Sm3dlNativeGame::GameLanguageDocument(
+                Sm3dlNativeGame::DetectGameLanguages(argv[2])).dump() << '\n';
             return 0;
         }
         if (argc == 2 && std::string_view(argv[1]) == "--product-info") {
-            WriteTriAevumProductInfo(std::cout);
+            WriteSm3dlProductInfo(std::cout);
             return 0;
         }
-        Oot3dNativeGameLaunch launch;
+        Sm3dlNativeGameLaunch launch;
         NativeGameArguments preparedArguments;
 #if defined(__SWITCH__)
         PlaceSwitchMainThread();
@@ -220,10 +220,10 @@ int main(int argc, char** argv) {
                 if (R_SUCCEEDED(result)) {
                     result = apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, 0x92220007U);
                 }
-                std::fprintf(stderr, "TRIAEVUM_APM_PERF handheld profile 0x92220007 result=0x%x\n",
+                std::fprintf(stderr, "SM3DL_APM_PERF handheld profile 0x92220007 result=0x%x\n",
                              static_cast<unsigned>(result));
             } else {
-                std::fprintf(stderr, "TRIAEVUM_APM_PERF off (config/apm_perf)\n");
+                std::fprintf(stderr, "SM3DL_APM_PERF off (config/apm_perf)\n");
             }
         }
         // The system's own gameplay recording (hold the Capture button: the
@@ -245,11 +245,11 @@ int main(int argc, char** argv) {
                 }
             }
             std::fprintf(stderr,
-                         "TRIAEVUM_VIDEO_CAPTURE supported=%d query=0x%x requested=%d init=0x%x state=0x%x\n",
+                         "SM3DL_VIDEO_CAPTURE supported=%d query=0x%x requested=%d init=0x%x state=0x%x\n",
                          supported ? 1 : 0, static_cast<unsigned>(query), wanted ? 1 : 0,
                          static_cast<unsigned>(init), static_cast<unsigned>(state));
         }
-        Oot3dNativeGame::Oot3dWholeAotGcovInitialize();
+        Sm3dlNativeGame::Sm3dlWholeAotGcovInitialize();
         // A Mesa built with its Horizon disk cache (see docs) stores compiled
         // GLSL and nvc0 code here; the stock devkitPro Mesa ignores these.
         setenv("MESA_SHADER_CACHE_DIR", "sdmc:/switch/sm3dl/mesacache", 0);
@@ -258,13 +258,13 @@ int main(int argc, char** argv) {
         // layouts, but the Switch build should follow the labels printed on
         // Joy-Con and Pro Controllers: A is A, B is B, and so on.
         SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "1");
-        launch.ControlConfig = Oot3dNativeGame::NativeControlPreset(
-            Oot3dNativeGame::NativeControlProfile::Controller);
+        launch.ControlConfig = Sm3dlNativeGame::NativeControlPreset(
+            Sm3dlNativeGame::NativeControlProfile::Controller);
         std::array<char*, 21> homebrewArguments{
-            argc > 0 ? argv[0] : const_cast<char*>("oot3d_native_game.nro"),
+            argc > 0 ? argv[0] : const_cast<char*>("sm3dl_native_game.nro"),
             const_cast<char*>("--a32-process-manifest"),
             const_cast<char*>(
-                "sdmc:/switch/sm3dl/game/oot3d_native_process_manifest.json"),
+                "sdmc:/switch/sm3dl/game/sm3dl_native_process_manifest.json"),
             const_cast<char*>("--resource-root"),
             const_cast<char*>("sdmc:/switch/sm3dl/resources.o2r"),
             const_cast<char*>("--renderer"),
@@ -281,7 +281,7 @@ int main(int argc, char** argv) {
                 "sdmc:/switch/sm3dl/config/atlas_overrides.o3tu"),
             const_cast<char*>("--controls-config"),
             const_cast<char*>(
-                "sdmc:/switch/sm3dl/config/oot3d_controls.json"),
+                "sdmc:/switch/sm3dl/config/sm3dl_controls.json"),
             const_cast<char*>("--gameplay-timing"),
             const_cast<char*>("native30_no_interpolation"),
             const_cast<char*>("--presentation-rate"),
@@ -295,17 +295,17 @@ int main(int argc, char** argv) {
             homebrewArguments[18] = const_cast<char*>("native30_interpolated");
             homebrewArguments[20] = const_cast<char*>("60");
         }
-        // Any title other than OoT3D has no TopScreen pack: it starts with the
+        // Any title other than SM3DL has no TopScreen pack: it starts with the
         // plain UI profile and none of the TopScreen inputs (which the generic
         // title profile refuses). The pack's presence on the SD is what marks
-        // an OoT3D install, so no build flag separates the two.
+        // an SM3DL install, so no build flag separates the two.
         std::array<char*, 17> genericHomebrewArguments{
             homebrewArguments[0],
             homebrewArguments[1], homebrewArguments[2],   // manifest
             homebrewArguments[3], homebrewArguments[4],   // resources
             homebrewArguments[5], homebrewArguments[6],   // renderer
             homebrewArguments[7], homebrewArguments[8],   // save data
-            const_cast<char*>("--ui-profile"), const_cast<char*>("oot3d"),
+            const_cast<char*>("--ui-profile"), const_cast<char*>("sm3dl"),
             homebrewArguments[15], homebrewArguments[16], // controls
             homebrewArguments[17], homebrewArguments[18], // gameplay timing
             homebrewArguments[19], homebrewArguments[20], // presentation rate
@@ -345,14 +345,14 @@ int main(int argc, char** argv) {
             argv = preparedArguments.Pointers.data();
         }
 #endif
-#if defined(OOT3D_REQUIRE_WHOLE_AOT_PLUGIN_V2)
+#if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
         std::vector<char*> runtimeArguments;
         bool pluginSelected = false;
         for (int index = 0; index < argc; ++index) {
             if (std::string_view(argv[index]) == "--title-plugin") {
                 if (pluginSelected || index + 1 == argc)
                     throw std::runtime_error("--title-plugin requires exactly one path");
-                Oot3dNativeGame::ConfigureTitlePlugin(argv[++index]);
+                Sm3dlNativeGame::ConfigureTitlePlugin(argv[++index]);
                 pluginSelected = true;
             } else {
                 runtimeArguments.push_back(argv[index]);
@@ -361,13 +361,13 @@ int main(int argc, char** argv) {
         argc = static_cast<int>(runtimeArguments.size());
         argv = runtimeArguments.data();
 #endif
-        if (!ParseOot3dNativeGameArgs(argc, argv, launch)) {
-            PrintOot3dNativeGameUsage();
+        if (!ParseSm3dlNativeGameArgs(argc, argv, launch)) {
+            PrintSm3dlNativeGameUsage();
             return 2;
         }
 
-#if defined(OOT3D_REQUIRE_WHOLE_AOT_PLUGIN_V2)
-        if (!Oot3dNativeGame::Oot3dWholeAotPluginV2Available()) {
+#if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
+        if (!Sm3dlNativeGame::Sm3dlWholeAotPluginV2Available()) {
             throw std::runtime_error(
                 "the packaged whole-AOT ABI-v2 title module is missing or incompatible "
                 "(memory visibility ABI 2 required); install a matching runtime/title package");
@@ -377,8 +377,8 @@ int main(int argc, char** argv) {
         WriteSwitchBootStatus("launching");
 #endif
         ConfigurePicaAotShaders(launch);
-#ifdef OOT3D_NATIVE_A32_WINDOW_AVAILABLE
-        RunOot3dNativeA32Window(launch);
+#ifdef SM3DL_NATIVE_A32_WINDOW_AVAILABLE
+        RunSm3dlNativeA32Window(launch);
         ClearLaunchMarkerForDemo();
         // The A32 window owns objects that refer back to the host context.
         // Destroy those locals on return before tearing the context down.
@@ -392,7 +392,7 @@ int main(int argc, char** argv) {
             "native A32 window runtime is unavailable in this build");
 #endif
     } catch (const std::exception& ex) {
-        std::cerr << "oot3d_native_game: " << ex.what() << '\n';
+        std::cerr << "sm3dl_native_game: " << ex.what() << '\n';
 #if defined(__SWITCH__)
         WriteSwitchBootStatus("failed", ex.what());
 #endif

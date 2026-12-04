@@ -1,5 +1,5 @@
 // Native PICA on Vulkan: shader modules, programs, pipelines and prewarm.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 
 namespace Fast {
@@ -13,7 +13,7 @@ void GfxRenderingAPIVulkan::EnsureNativePicaVulkanShaderModules(
     // NRI consumes SPIR-V directly. The combined-sampler program and Vulkan
     // modules belong exclusively to a draw that actually needs the fallback.
     const auto fragment = ResolveNativePicaShaderSpirv(draw.FragmentShaderSource,
-        Oot3d::PicaAotShaderStage::Fragment, false, "native_pica_fallback.frag");
+        Sm3dl::PicaAotShaderStage::Fragment, false, "native_pica_fallback.frag");
     const auto vertex = CreateShaderModuleFromSpirv(shader.NriVertexSpirv);
     VkShaderModule fragmentModule = VK_NULL_HANDLE;
     try {
@@ -32,7 +32,7 @@ void GfxRenderingAPIVulkan::PrepareNativePicaProgram(NativePicaProgramPreparatio
     try {
         if (preparation.ResolveVertex)
             preparation.VertexSpirv = ResolveNativePicaShaderSpirv(
-                preparation.VertexSource, Oot3d::PicaAotShaderStage::Vertex, true,
+                preparation.VertexSource, Sm3dl::PicaAotShaderStage::Vertex, true,
                 (preparation.Stem + ".vert").c_str());
     } catch (const std::exception& exception) {
         preparation.CompileError = exception.what();
@@ -42,7 +42,7 @@ void GfxRenderingAPIVulkan::PrepareNativePicaProgram(NativePicaProgramPreparatio
         return;
     }
     if (!preparation.Nri) return;
-    const auto nriVariant = Oot3d::BuildPicaNriFragmentShaderVariant(preparation.FragmentSource);
+    const auto nriVariant = Sm3dl::BuildPicaNriFragmentShaderVariant(preparation.FragmentSource);
     preparation.NriApplied = nriVariant.Applied;
     if (!nriVariant.Applied) {
         preparation.NriError = nriVariant.Error;
@@ -51,7 +51,7 @@ void GfxRenderingAPIVulkan::PrepareNativePicaProgram(NativePicaProgramPreparatio
     preparation.NriFragmentSource = nriVariant.Source;
     try {
         preparation.NriFragmentSpirv = ResolveNativePicaShaderSpirv(
-            nriVariant.Source, Oot3d::PicaAotShaderStage::NriFragment, false,
+            nriVariant.Source, Sm3dl::PicaAotShaderStage::NriFragment, false,
             (preparation.Stem + "_nri.frag").c_str());
     } catch (const std::exception& exception) {
         preparation.CompileError = exception.what();
@@ -81,9 +81,9 @@ bool GfxRenderingAPIVulkan::AdoptNativePicaProgram(NativePicaShaderProgram& shad
                     preparation->Stem, preparation->NriError);
         return true;
     }
-    shader.NriFragmentSource = Oot3d::IdentifyPicaAotShaderSource(preparation->NriFragmentSource);
+    shader.NriFragmentSource = Sm3dl::IdentifyPicaAotShaderSource(preparation->NriFragmentSource);
     mPicaEffectiveShaderInventory.Observe(
-        Oot3d::PicaAotShaderStage::NriFragment, preparation->NriFragmentSource,
+        Sm3dl::PicaAotShaderStage::NriFragment, preparation->NriFragmentSource,
         preparation->DescriptorSchemaVersion, preparation->CanonicalPipelineId,
         preparation->FragmentShaderKey, preparation->SettingsRevision);
     if (!preparation->CompileError.empty()) {
@@ -100,19 +100,19 @@ bool GfxRenderingAPIVulkan::AdoptNativePicaProgram(NativePicaShaderProgram& shad
 Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativePicaPipeline(
     const GfxNativePicaDrawView& draw,
     NativePicaShaderProgram& shader, bool writesReactiveMask,
-    Oot3d::PicaShaderDomain domain,
-    Oot3d::PicaShaderInstrumentationFeature requestedFeatures,
-    Oot3d::PicaShaderInstrumentationFeature appliedFeatures,
+    Sm3dl::PicaShaderDomain domain,
+    Sm3dl::PicaShaderInstrumentationFeature requestedFeatures,
+    Sm3dl::PicaShaderInstrumentationFeature appliedFeatures,
     bool recordInventory, bool outlineOcclusionOnly, bool requireVulkan,
     NativePicaPipelineAcquisition acquisition, bool* pending) {
     if (pending != nullptr) *pending = false;
     if (recordInventory && mPicaPipelineInventory.Enabled()) {
-        auto entry = Oot3d::DescribePicaGraphicsPipelineDraw(draw);
+        auto entry = Sm3dl::DescribePicaGraphicsPipelineDraw(draw);
         entry.DescriptorSchemaVersion =
             draw.CanonicalDescriptorSchemaVersion;
-        entry.Domain = domain == Oot3d::PicaShaderDomain::Canonical
-            ? Oot3d::PicaGraphicsPipelineDomain::Canonical
-            : Oot3d::PicaGraphicsPipelineDomain::Instrumented;
+        entry.Domain = domain == Sm3dl::PicaShaderDomain::Canonical
+            ? Sm3dl::PicaGraphicsPipelineDomain::Canonical
+            : Sm3dl::PicaGraphicsPipelineDomain::Instrumented;
         entry.VertexShaderKey = draw.VertexShaderKey;
         entry.FragmentShaderKey = draw.FragmentShaderKey;
         entry.VertexSource = shader.VertexSource;
@@ -132,14 +132,14 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
             std::move(entry), draw.CanonicalPipelineId,
             mFrameGraphicsSettingsRevision);
     }
-    auto resolvedState = Oot3d::BuildPicaNriPipelineState(
+    auto resolvedState = Sm3dl::BuildPicaNriPipelineState(
         draw, shader.FragmentOutputs, ActivePicaAttachmentRequirements(),
         mNativePicaSampleCount, mDepthFormat, writesReactiveMask, outlineOcclusionOnly);
     // The superset program declares every guide output; the attachments its
     // specialized program does not declare stay untouched, as they do there.
     for (size_t location = 1U; location < resolvedState.Colors.size(); ++location)
         if ((shader.DeclaredOutputs & (1U << location)) == 0U) resolvedState.Colors[location].colorWriteMask = 0U;
-    const auto sourceIdentity = [](const Oot3d::PicaAotShaderSourceIdentity& value) {
+    const auto sourceIdentity = [](const Sm3dl::PicaAotShaderSourceIdentity& value) {
         return std::array<uint64_t, 3>{value.Id, value.SecondaryHash, value.Size};
     };
     const Renderer3ds::PicaPipelineProgramIdentity programs{
@@ -159,8 +159,8 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
         const auto state = acquisition == NativePicaPipelineAcquisition::Background
             ? mNriPicaPipelineBridge.PollOwnedPipeline(record.Id)
             : mNriPicaPipelineBridge.CompleteOwnedPipeline(record.Id);
-        if (state == Oot3d::NriPicaPipelineRequest::Ready) return record;
-        if (state == Oot3d::NriPicaPipelineRequest::Pending) {
+        if (state == Sm3dl::NriPicaPipelineRequest::Ready) return record;
+        if (state == Sm3dl::NriPicaPipelineRequest::Pending) {
             if (pending != nullptr) *pending = true;
             return record;
         }
@@ -194,21 +194,21 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
         attributes.push_back({attribute.Location, attribute.Binding, format,
                               attribute.ByteOffset});
     }
-    std::vector<Oot3d::PicaNriSourceVertexBinding> nriSourceBindings;
+    std::vector<Sm3dl::PicaNriSourceVertexBinding> nriSourceBindings;
     nriSourceBindings.reserve(draw.VertexBindings.size());
     for (const auto& binding : draw.VertexBindings) {
         nriSourceBindings.push_back(
             {binding.Binding, binding.ByteStride, binding.PerInstance});
     }
-    std::vector<Oot3d::PicaNriSourceVertexAttribute> nriSourceAttributes;
+    std::vector<Sm3dl::PicaNriSourceVertexAttribute> nriSourceAttributes;
     nriSourceAttributes.reserve(draw.VertexAttributes.size());
     for (const auto& attribute : draw.VertexAttributes) {
         nriSourceAttributes.push_back({
             attribute.Location, attribute.Binding,
-            static_cast<Oot3d::PicaNriVertexScalar>(attribute.Format),
+            static_cast<Sm3dl::PicaNriVertexScalar>(attribute.Format),
             attribute.ComponentCount, attribute.ByteOffset});
     }
-    const auto nriVertexLayout = Oot3d::BuildPicaNriVertexInputLayout(
+    const auto nriVertexLayout = Sm3dl::BuildPicaNriVertexInputLayout(
         nriSourceBindings, nriSourceAttributes);
     if (!nriVertexLayout.Valid())
         throw std::runtime_error(nriVertexLayout.Error);
@@ -239,7 +239,7 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
         if (Renderer3ds::NriPicaPipelineTraceEnabled())
             std::fprintf(
                 stderr,
-                "TRIAEVUM_PICA_PIPELINE_REQUEST vs=%016llx fs=%016llx nri_source=%016llx domain=%u applied=%08x "
+                "SM3DL_PICA_PIPELINE_REQUEST vs=%016llx fs=%016llx nri_source=%016llx domain=%u applied=%08x "
                 "attachments=%02x recorded=%u acquisition=%u\n",
                 static_cast<unsigned long long>(Renderer3ds::NriPicaTraceProgramHash(shader.NriVertexSpirv)),
                 static_cast<unsigned long long>(Renderer3ds::NriPicaTraceProgramHash(shader.NriFragmentSpirv)),
@@ -248,20 +248,20 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
                 recordInventory ? 1U : 0U, static_cast<unsigned>(acquisition));
         if (acquisition == NativePicaPipelineAcquisition::Background && mPreparationQueue) {
             const auto state = mNriPicaPipelineBridge.RequestOwnedPipeline(
-                record.Id, nriPipeline, Oot3d::NriPicaPipelineFactory::Default, *mPreparationQueue);
-            if (state == Oot3d::NriPicaPipelineRequest::Pending) {
+                record.Id, nriPipeline, Sm3dl::NriPicaPipelineFactory::Default, *mPreparationQueue);
+            if (state == Sm3dl::NriPicaPipelineRequest::Pending) {
                 if (pending != nullptr) *pending = true;
                 return record;
             }
-            if (state == Oot3d::NriPicaPipelineRequest::Failed)
+            if (state == Sm3dl::NriPicaPipelineRequest::Failed)
                 SPDLOG_WARN(
                     "NRI PICA pipeline creation failed for shader {}:{}",
                     draw.VertexShaderKey, draw.FragmentShaderKey);
         } else if (!mNriPicaPipelineBridge.CreateOwnedPipeline(
                        record.Id, nriPipeline,
                        acquisition == NativePicaPipelineAcquisition::Libraries
-                           ? Oot3d::NriPicaPipelineFactory::Libraries
-                           : Oot3d::NriPicaPipelineFactory::Default)) {
+                           ? Sm3dl::NriPicaPipelineFactory::Libraries
+                           : Sm3dl::NriPicaPipelineFactory::Default)) {
             SPDLOG_WARN(
                 "NRI PICA pipeline creation failed for shader {}:{}",
                 draw.VertexShaderKey, draw.FragmentShaderKey);
@@ -378,11 +378,11 @@ void GfxRenderingAPIVulkan::PrewarmNativePicaPipelines() {
     }
     const uint8_t sampleCount =
         static_cast<uint8_t>(mNativePicaSampleCount);
-    const auto activeFeatures = Oot3d::ResolvePicaShaderProfileFeatures(
+    const auto activeFeatures = Sm3dl::ResolvePicaShaderProfileFeatures(
         mFrameGraphicsSettings.Effects, mTemporalMotionEnabled,
-        Oot3d::PicaExtensionPassEnabled(
+        Sm3dl::PicaExtensionPassEnabled(
             mPicaExtensionGraph,
-            Oot3d::PicaExtensionPass::DirectionalShadowLighting));
+            Sm3dl::PicaExtensionPass::DirectionalShadowLighting));
     const uint64_t profile =
         static_cast<uint64_t>(ActivePicaAttachmentRequirements().Key()) |
         (static_cast<uint64_t>(sampleCount) << 8U) |
@@ -405,7 +405,7 @@ void GfxRenderingAPIVulkan::PrewarmNativePicaPipelines() {
         }
 
         auto& shaderCache =
-            entry.Domain == Oot3d::PicaGraphicsPipelineDomain::Canonical
+            entry.Domain == Sm3dl::PicaGraphicsPipelineDomain::Canonical
                 ? mCanonicalNativePicaShaders
                 : mInstrumentedNativePicaShaders;
         const auto shaderKey = Renderer3ds::BuildPicaShaderModuleIdentity(
@@ -433,9 +433,9 @@ void GfxRenderingAPIVulkan::PrewarmNativePicaPipelines() {
         }
         if (shaderIt == shaderCache.end()) {
             const auto vertexSpirv = mPicaAotShaderPack.Find(
-                Oot3d::PicaAotShaderStage::Vertex, entry.VertexSource);
+                Sm3dl::PicaAotShaderStage::Vertex, entry.VertexSource);
             const auto fragmentSpirv = mPicaAotShaderPack.Find(
-                Oot3d::PicaAotShaderStage::Fragment,
+                Sm3dl::PicaAotShaderStage::Fragment,
                 entry.FragmentSource);
             if (vertexSpirv.empty() || fragmentSpirv.empty()) {
                 ++mPicaPipelinePrewarmSkipped;
@@ -445,7 +445,7 @@ void GfxRenderingAPIVulkan::PrewarmNativePicaPipelines() {
             if (entry.NriFragmentAvailable &&
                 mNriPicaPipelineBridge.Available()) {
                 nriFragmentSpirv = mPicaAotShaderPack.Find(
-                    Oot3d::PicaAotShaderStage::NriFragment,
+                    Sm3dl::PicaAotShaderStage::NriFragment,
                     entry.NriFragmentSource);
                 if (nriFragmentSpirv.empty()) {
                     ++mPicaPipelinePrewarmSkipped;
@@ -546,9 +546,9 @@ void GfxRenderingAPIVulkan::PrewarmNativePicaPipelines() {
             GetOrCreateNativePicaPipeline(
                 draw, shaderIt->second, entry.WritesReactiveMask,
                 entry.Domain ==
-                        Oot3d::PicaGraphicsPipelineDomain::Canonical
-                    ? Oot3d::PicaShaderDomain::Canonical
-                    : Oot3d::PicaShaderDomain::Instrumented,
+                        Sm3dl::PicaGraphicsPipelineDomain::Canonical
+                    ? Sm3dl::PicaShaderDomain::Canonical
+                    : Sm3dl::PicaShaderDomain::Instrumented,
                 entry.RequestedFeatures, entry.AppliedFeatures,
                 false, entry.OutlineOcclusionOnly);
             if (mNativePicaPipelines.size() == pipelineCount) {

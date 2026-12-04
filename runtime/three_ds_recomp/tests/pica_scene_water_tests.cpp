@@ -80,16 +80,16 @@ int main() {
     expect(!PicaWaterSurfaceFromBounds({362, -15, -568}, {409, 274, -496}), "waterfall is no plane");
     // The water texture catalog: hex hash, size and roles; malformed is none.
     const auto catalog = PicaWaterTextureCatalog::Parse(
-        "triaevum-water-textures 1\r\n7304e8d17265fb40 64 64 3\n0110f86224e7ac39 128 128 4\n\n");
+        "sm3dl-water-textures 1\r\n7304e8d17265fb40 64 64 3\n0110f86224e7ac39 128 128 4\n\n");
     expect(catalog && catalog->Size() == 2U, "catalog entries");
     expect(catalog->Roles(0x7304e8d17265fb40ULL, 64, 64) == (kPicaWaterTextureSurface | kPicaWaterTextureRiver),
            "catalog roles");
     expect(catalog->Roles(0x0110f86224e7ac39ULL, 128, 128) == kPicaWaterTextureWaterfall, "second entry");
     expect(catalog->Roles(0x7304e8d17265fb40ULL, 64, 32) == 0U, "size is part of the identity");
-    expect(!PicaWaterTextureCatalog::Parse("triaevum-water-textures 2\n"), "unknown version");
-    expect(!PicaWaterTextureCatalog::Parse("triaevum-water-textures 1\n7304e8d17265fb4g 64 64 1\n"), "bad hash");
-    expect(!PicaWaterTextureCatalog::Parse("triaevum-water-textures 1\n7304e8d17265fb40 64 64\n"), "missing role");
-    expect(!PicaWaterTextureCatalog::Parse("triaevum-water-textures 1\n7304e8d17265fb40 64 64 1 9\n"), "extra field");
+    expect(!PicaWaterTextureCatalog::Parse("sm3dl-water-textures 2\n"), "unknown version");
+    expect(!PicaWaterTextureCatalog::Parse("sm3dl-water-textures 1\n7304e8d17265fb4g 64 64 1\n"), "bad hash");
+    expect(!PicaWaterTextureCatalog::Parse("sm3dl-water-textures 1\n7304e8d17265fb40 64 64\n"), "missing role");
+    expect(!PicaWaterTextureCatalog::Parse("sm3dl-water-textures 1\n7304e8d17265fb40 64 64 1 9\n"), "extra field");
     checks += 10;
     // Ripples: a mover whose cylinder crosses the main pool's surface (y 0).
     PicaWaterRippleField field;

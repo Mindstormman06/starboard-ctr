@@ -1,13 +1,13 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 
@@ -22,7 +22,7 @@ class NriPicaTextureImageOwner final {
     bool Initialize(
         NriInteropContext& interop,
         const char* environmentVariable =
-            "OOT3D_GRAPHICS_NRI_PICA_TEXTURE_IMAGES",
+            "SM3DL_GRAPHICS_NRI_PICA_TEXTURE_IMAGES",
         const char* label = "NRI PICA texture image ownership");
     bool Create(uint32_t width, uint32_t height, VkFormat format,
                 uint32_t mipLevels,
@@ -41,6 +41,6 @@ class NriPicaTextureImageOwner final {
         "NRI PICA texture image ownership is not initialized";
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

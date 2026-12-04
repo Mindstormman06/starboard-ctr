@@ -1,11 +1,11 @@
-#include "fast/oot3d/texture_preview_artifact.h"
+#include "fast/sm3dl/texture_preview_artifact.h"
 
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 void AppendU16(std::vector<uint8_t>& bytes, uint16_t value) {
@@ -96,7 +96,7 @@ void ExportTexturePreviewArtifact(
     std::span<const uint8_t> rgba8) noexcept {
     try {
         const char* directory =
-            std::getenv("OOT3D_TEXTURE_PREVIEW_DIRECTORY");
+            std::getenv("SM3DL_TEXTURE_PREVIEW_DIRECTORY");
         if (directory == nullptr || *directory == '\0' ||
             contentHash == 0U) {
             return;
@@ -118,4 +118,4 @@ void ExportTexturePreviewArtifact(
     }
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

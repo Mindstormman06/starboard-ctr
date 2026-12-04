@@ -1,12 +1,12 @@
-#include "fast/oot3d/nri_pica_memory_fill_clear_pass.h"
+#include "fast/sm3dl/nri_pica_memory_fill_clear_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/nri_storage_clear_binding.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/nri_storage_clear_binding.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 
 #include <NRI.h>
@@ -16,13 +16,13 @@
 #include <cstdlib>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct NriPicaMemoryFillClearPass::Impl {
     NriInteropContext* Interop = nullptr;
     uint32_t LastShadowBarrierCount = 0;
     std::string Reason = "NRI PICA memory-fill clear is not initialized";
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     std::unique_ptr<NriStorageClearBinding> StorageClear;
 #endif
@@ -37,7 +37,7 @@ NriPicaMemoryFillClearPass::~NriPicaMemoryFillClearPass() {
 
 bool NriPicaMemoryFillClearPass::Initialize(NriInteropContext& interop) {
     Shutdown();
-    if (const char* enabled = std::getenv("OOT3D_GRAPHICS_NRI_PICA_MEMORY_FILL_CLEARS");
+    if (const char* enabled = std::getenv("SM3DL_GRAPHICS_NRI_PICA_MEMORY_FILL_CLEARS");
         enabled != nullptr && std::string_view(enabled) == "0") {
         mImpl->Reason = "NRI PICA memory-fill clears disabled by environment";
         return false;
@@ -46,7 +46,7 @@ bool NriPicaMemoryFillClearPass::Initialize(NriInteropContext& interop) {
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     mImpl->Reason = "NRI PICA memory-fill clears were not compiled";
     return false;
 #else
@@ -68,7 +68,7 @@ bool NriPicaMemoryFillClearPass::Initialize(NriInteropContext& interop) {
 
 bool NriPicaMemoryFillClearPass::ClearShadow(const NriPicaShadowClearDesc& desc) {
     mImpl->LastShadowBarrierCount = 0;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -108,7 +108,7 @@ bool NriPicaMemoryFillClearPass::ClearShadow(const NriPicaShadowClearDesc& desc)
 }
 
 bool NriPicaMemoryFillClearPass::ClearAttachments(const NriPicaAttachmentClearDesc& desc) {
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -146,7 +146,7 @@ bool NriPicaMemoryFillClearPass::ClearAttachments(const NriPicaAttachmentClearDe
 }
 
 bool NriPicaMemoryFillClearPass::ClearColorRects(const NriPicaColorRectsClearDesc& desc) {
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)desc;
     return false;
 #else
@@ -176,7 +176,7 @@ void NriPicaMemoryFillClearPass::Shutdown() {
 }
 
 bool NriPicaMemoryFillClearPass::Available() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Reason.empty() && mImpl->Interop != nullptr && mImpl->Core != nullptr && mImpl->Interop->Available();
 #else
     return false;
@@ -191,6 +191,6 @@ const std::string& NriPicaMemoryFillClearPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

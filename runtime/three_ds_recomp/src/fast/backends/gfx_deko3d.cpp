@@ -4,7 +4,7 @@
 
 #if defined(__SWITCH__)
 #include "gfx_deko3d_api.h"
-#include "fast/oot3d/gl_widescreen_policy.h"
+#include "fast/sm3dl/gl_widescreen_policy.h"
 #include "fast/renderer3ds/pica_gl_shader_dialect.h"
 #include "gfx_opengl_pica_scale.h"
 #include "gfx_opengl_pica_uniform_trim.h"
@@ -168,7 +168,7 @@ void GfxRenderingAPIDeko3d::OnResize() {
                                                docked),
             16384);
         const float widescreen =
-            Oot3d::GlWidescreenEnabled() ? Oot3d::GlWidescreenFactor(width, height) : 1.0F;
+            Sm3dl::GlWidescreenEnabled() ? Sm3dl::GlWidescreenFactor(width, height) : 1.0F;
         mTargets.ReconfigureScale(newScale, widescreen);
         Deko3d::Log("dock change at frame %llu: %s, window %ux%u, resolution scale %.2f, widescreen factor %.3f",
                     static_cast<unsigned long long>(mDevice.Frame()), docked ? "docked" : "handheld", width, height,

@@ -1,4 +1,4 @@
-#include "oot3d_native_game_launch_profile.h"
+#include "sm3dl_native_game_launch_profile.h"
 
 #include <fstream>
 #include <stdexcept>
@@ -8,7 +8,7 @@
 #include <SDL.h>
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 void ReplaceAll(std::string& value, std::string_view token,
@@ -35,7 +35,7 @@ std::filesystem::path DefaultNativeGameLaunchProfilePath(
     const std::filesystem::path& executablePath) {
     std::filesystem::path resolved = executablePath;
     if (resolved.empty()) {
-        resolved = "oot3d_native_game";
+        resolved = "sm3dl_native_game";
     }
     if (resolved.is_relative()) {
         resolved = std::filesystem::absolute(resolved);
@@ -130,4 +130,4 @@ std::vector<std::string> LoadNativeGameLaunchProfile(
     return arguments;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

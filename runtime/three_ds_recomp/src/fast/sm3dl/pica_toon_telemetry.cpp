@@ -1,8 +1,8 @@
-#include "fast/oot3d/pica_toon_telemetry.h"
+#include "fast/sm3dl/pica_toon_telemetry.h"
 
 #include <numeric>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 uint64_t PicaToonTelemetrySnapshot::Total() const {
     return std::accumulate(ByEligibility.begin(), ByEligibility.end(), 0ULL);
@@ -26,4 +26,4 @@ PicaToonTelemetrySnapshot PicaToonTelemetry::Snapshot() const {
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

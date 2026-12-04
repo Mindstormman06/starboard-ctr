@@ -20,7 +20,7 @@ On Windows also set `SHADERC_RUNTIME` to the matching `shaderc_shared.dll`,
 The build deploys the DLL beside the tool; no SDK is required by end users.
 
 ```text
-oot3d_native_pica_aot_compiler --prepare-renderer-cache USER_DATA/cache/renderer
+sm3dl_native_pica_aot_compiler --prepare-renderer-cache USER_DATA/cache/renderer
   --manifest PRIVATE_REPORT.json
 ```
 
@@ -30,5 +30,5 @@ compiler identity; an executable/library mismatch intentionally misses instead
 of accepting unknown shader output. Normal installation calls this stage before
 device pipeline preparation and never boots a game or compiles title code.
 
-See `docs/TRIAEVUM_FORGE_SHADER_HANDOFF.md` for private live qualification and
+See `docs/SM3DL_FORGE_SHADER_HANDOFF.md` for private live qualification and
 packaging boundaries. Do not publish game-derived captures, inventories or packs.

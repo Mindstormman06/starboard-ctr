@@ -8,20 +8,20 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-#include "oot3d/renderer/pica_render_backend.h"
-#include "oot3d_native_frame_rate.h"
-#include "../ui_topscreen/oot3d_top_screen_projection_state.h"
+#include "sm3dl/renderer/pica_render_backend.h"
+#include "sm3dl_native_frame_rate.h"
+#include "../ui_topscreen/sm3dl_top_screen_projection_state.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32CtrHostServices;
 class NativeA32DspHle;
 class NativeA32Process;
-class Oot3dNativePicaFrontend;
-class Oot3dNativePicaSubmissionQueue;
+class Sm3dlNativePicaFrontend;
+class Sm3dlNativePicaSubmissionQueue;
 
 inline constexpr const char* NativeA32SavestateRuntimeAbi =
-    "oot3d-native-a32-state-v1";
+    "sm3dl-native-a32-state-v1";
 
 struct NativeA32SavestateCompatibility {
     std::string CodeBinSha256;
@@ -73,13 +73,13 @@ struct NativeA32SavestateRuntimeState {
     bool PicaVisualReplayStateAvailable = false;
     std::vector<uint8_t> PicaVisualReplayState;
     bool PicaTextureCacheAvailable = false;
-    std::vector<Oot3d::Renderer::PicaTextureCacheEntrySnapshot>
+    std::vector<Sm3dl::Renderer::PicaTextureCacheEntrySnapshot>
         PicaTextureCache;
     bool PicaColorTargetsAvailable = false;
-    std::vector<Oot3d::Renderer::PicaRenderTargetColorSnapshot>
+    std::vector<Sm3dl::Renderer::PicaRenderTargetColorSnapshot>
         PicaColorTargets;
     bool PicaPresentationStateAvailable = false;
-    Oot3d::Renderer::PicaPresentationStateSnapshot
+    Sm3dl::Renderer::PicaPresentationStateSnapshot
         PicaPresentationState;
     // Graphics-free form: the game's render targets live in emulated memory
     // like on hardware (VRAM), and only their identities travel here (pixel
@@ -88,7 +88,7 @@ struct NativeA32SavestateRuntimeState {
     // never written. The texture cache and display images are then absent and
     // rebuilt from memory by the restoring renderer.
     bool PicaGuestFramebuffersAvailable = false;
-    std::vector<Oot3d::Renderer::PicaRenderTargetColorSnapshot>
+    std::vector<Sm3dl::Renderer::PicaRenderTargetColorSnapshot>
         PicaGuestFramebuffers;
     struct GuestMemoryOverlay {
         uint32_t VirtualAddress = 0;
@@ -129,8 +129,8 @@ bool SaveNativeA32State(
     const NativeA32SavestateRuntimeState& runtime,
     const NativeA32Process& process,
     const NativeA32CtrHostServices& host,
-    const Oot3dNativePicaFrontend& picaFrontend,
-    const Oot3dNativePicaSubmissionQueue& submissionQueue,
+    const Sm3dlNativePicaFrontend& picaFrontend,
+    const Sm3dlNativePicaSubmissionQueue& submissionQueue,
     const NativeA32DspHle& dspHle,
     NativeA32SavestateIoResult* result = nullptr,
     std::string* error = nullptr);
@@ -141,8 +141,8 @@ bool LoadNativeA32State(
     NativeA32SavestateRuntimeState& runtime,
     NativeA32Process& process,
     NativeA32CtrHostServices& host,
-    Oot3dNativePicaFrontend& picaFrontend,
-    Oot3dNativePicaSubmissionQueue& submissionQueue,
+    Sm3dlNativePicaFrontend& picaFrontend,
+    Sm3dlNativePicaSubmissionQueue& submissionQueue,
     NativeA32DspHle& dspHle,
     NativeA32SavestateIoResult* result = nullptr,
     std::string* error = nullptr);
@@ -154,4 +154,4 @@ bool ReadNativeA32StateDocument(const std::filesystem::path& path,
                                 NativeA32SavestateIoResult* result = nullptr,
                                 std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

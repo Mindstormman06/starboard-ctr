@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_scene_frame.h"
+#include "fast/sm3dl/pica_scene_frame.h"
 
 #include <algorithm>
 #include <limits>
@@ -7,7 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
@@ -700,4 +700,4 @@ PicaSceneFrameStats PicaSceneFrame::Stats() const noexcept {
     return stats;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

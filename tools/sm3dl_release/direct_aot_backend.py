@@ -27,13 +27,13 @@ except ImportError:
     from common import atomic_write_json, load_json_object, sha256_file
 
 
-A32_ROOT = distribution_path("tools/oot3d/native_a32_runtime")
+A32_ROOT = distribution_path("tools/sm3dl/native_a32_runtime")
 UPSTREAM_SRC = A32_ROOT / "upstream/src"
 if str(UPSTREAM_SRC) not in sys.path:
     sys.path.insert(0, str(UPSTREAM_SRC))
 
-from oot3d_pack.arm_decode import DecodedInstruction, decode_arm  # noqa: E402
-from oot3d_pack.arm_ir import (  # noqa: E402
+from sm3dl_pack.arm_decode import DecodedInstruction, decode_arm  # noqa: E402
+from sm3dl_pack.arm_ir import (  # noqa: E402
     arm_core_runtime_category,
     arm_core_supported,
     arm_vfp_scalar_supported,
@@ -41,9 +41,9 @@ from oot3d_pack.arm_ir import (  # noqa: E402
 )
 
 
-FORMAT = "triaevum_direct_aot_plugin_v1"
-PROGRAM_FORMAT = "oot3d_whole_aot_program_v1"
-SELECTION_FORMAT = "oot3d_whole_aot_function_selection_v1"
+FORMAT = "sm3dl_direct_aot_plugin_v1"
+PROGRAM_FORMAT = "sm3dl_whole_aot_program_v1"
+SELECTION_FORMAT = "sm3dl_whole_aot_function_selection_v1"
 PLUGIN_ABI = 1
 PROGRAM_STRUCT_SIZE_X64 = 48
 PROFILE = "x86_64-windows-llvm-direct-aot-v1"
@@ -250,28 +250,28 @@ def _llvm_array(values: Sequence[int], llvm_type: str) -> str:
 
 
 def _function_symbol(entry: int) -> str:
-    return f"triaevum_aot_function_{entry:08x}"
+    return f"sm3dl_aot_function_{entry:08x}"
 
 
 def render_function_shard(functions: Sequence[DirectFunction]) -> str:
     lines = [
-        '; TriAevum direct AOT function shard',
+        '; Sm3dl direct AOT function shard',
         'target triple = "x86_64-pc-windows-msvc"',
         '',
-        '%triaevum.Flow = type { i8, i32, i32 }',
-        '%triaevum.PackedOp = type { i32, i32 }',
+        '%sm3dl.Flow = type { i8, i32, i32 }',
+        '%sm3dl.PackedOp = type { i32, i32 }',
         '',
     ]
     for function in functions:
         for block in function.blocks:
             name = f"ops_{function.entry:08x}_{block.pc:08x}"
             operations = ", ".join(
-                f"%triaevum.PackedOp {{ i32 {raw}, i32 {metadata} }}"
+                f"%sm3dl.PackedOp {{ i32 {raw}, i32 {metadata} }}"
                 for raw, metadata in block.operations
             )
             lines.append(
                 f"@{name} = private constant [{len(block.operations)} x "
-                f"%triaevum.PackedOp] [{operations}], align 4"
+                f"%sm3dl.PackedOp] [{operations}], align 4"
             )
         lines.append("")
 
@@ -281,7 +281,7 @@ def render_function_shard(functions: Sequence[DirectFunction]) -> str:
                 f"define void @{symbol}(ptr %output, ptr %frame, ptr %context, "
                 "i32 %entry_pc, ptr %execute_block) {",
                 "entry:",
-                "  %flow = alloca %triaevum.Flow, align 4",
+                "  %flow = alloca %sm3dl.Flow, align 4",
                 "  br label %dispatch",
                 "",
                 "dispatch:",
@@ -305,7 +305,7 @@ def render_function_shard(functions: Sequence[DirectFunction]) -> str:
                     "  call void %execute_block(ptr %flow, ptr %frame, "
                     f"ptr %context, i32 {block.pc}, ptr {ops}, "
                     f"i32 {len(block.operations)})",
-                    f"  %kind_ptr_{index} = getelementptr %triaevum.Flow, "
+                    f"  %kind_ptr_{index} = getelementptr %sm3dl.Flow, "
                     "ptr %flow, i32 0, i32 0",
                     f"  %kind_{index} = load i8, ptr %kind_ptr_{index}, align 4",
                     f"  %continues_{index} = icmp ule i8 %kind_{index}, 1",
@@ -313,7 +313,7 @@ def render_function_shard(functions: Sequence[DirectFunction]) -> str:
                     "label %done",
                     "",
                     f"continue_{index}:",
-                    f"  %pc_ptr_{index} = getelementptr %triaevum.Flow, "
+                    f"  %pc_ptr_{index} = getelementptr %sm3dl.Flow, "
                     "ptr %flow, i32 0, i32 1",
                     f"  %next_{index} = load i32, ptr %pc_ptr_{index}, align 4",
                     "  br label %dispatch",
@@ -323,18 +323,18 @@ def render_function_shard(functions: Sequence[DirectFunction]) -> str:
         lines.extend(
             [
                 "done:",
-                "  %resolved = load %triaevum.Flow, ptr %flow, align 4",
-                "  store %triaevum.Flow %resolved, ptr %output, align 4",
+                "  %resolved = load %sm3dl.Flow, ptr %flow, align 4",
+                "  store %sm3dl.Flow %resolved, ptr %output, align 4",
                 "  ret void",
                 "",
                 "unknown:",
-                "  %unknown_kind = getelementptr %triaevum.Flow, ptr %output, "
+                "  %unknown_kind = getelementptr %sm3dl.Flow, ptr %output, "
                 "i32 0, i32 0",
                 "  store i8 1, ptr %unknown_kind, align 4",
-                "  %unknown_pc = getelementptr %triaevum.Flow, ptr %output, "
+                "  %unknown_pc = getelementptr %sm3dl.Flow, ptr %output, "
                 "i32 0, i32 1",
                 "  store i32 %pc, ptr %unknown_pc, align 4",
-                "  %unknown_detail = getelementptr %triaevum.Flow, ptr %output, "
+                "  %unknown_detail = getelementptr %sm3dl.Flow, ptr %output, "
                 "i32 0, i32 2",
                 "  store i32 0, ptr %unknown_detail, align 4",
                 "  ret void",
@@ -360,10 +360,10 @@ def render_registry(
     )
     return "\n".join(
         [
-            "; TriAevum direct AOT registry",
+            "; Sm3dl direct AOT registry",
             'target triple = "x86_64-pc-windows-msvc"',
             "",
-            "%triaevum.Program = type { i32, i32, ptr, ptr, i64, ptr, i64 }",
+            "%sm3dl.Program = type { i32, i32, ptr, ptr, i64, ptr, i64 }",
             *declarations,
             "",
             f"@dispatch_pcs = private constant [{len(dispatch_pcs)} x i32] "
@@ -372,19 +372,19 @@ def render_registry(
             f"[{_llvm_array(dispatch_owners, 'i32')}], align 4",
             f"@functions = private constant [{len(functions)} x ptr] "
             f"[{function_values}], align 8",
-            "@program = private constant %triaevum.Program { "
+            "@program = private constant %sm3dl.Program { "
             f"i32 {PLUGIN_ABI}, i32 {PROGRAM_STRUCT_SIZE_X64}, "
             "ptr @dispatch_pcs, ptr @dispatch_owners, "
             f"i64 {len(dispatch_pcs)}, ptr @functions, i64 {len(functions)} "
             "}, align 8",
             "",
-            "define dllexport ptr @triaevum_title_aot_query(i32 %requested_abi) {",
+            "define dllexport ptr @sm3dl_title_aot_query(i32 %requested_abi) {",
             f"  %supported = icmp eq i32 %requested_abi, {PLUGIN_ABI}",
             "  %result = select i1 %supported, ptr @program, ptr null",
             "  ret ptr %result",
             "}",
             "",
-            "define dllexport ptr @triaevum_title_whole_aot_query(i32 %requested_abi) {",
+            "define dllexport ptr @sm3dl_title_whole_aot_query(i32 %requested_abi) {",
             "  ret ptr null",
             "}",
             "",
@@ -495,7 +495,7 @@ def build_direct_aot_plugin(
     cache_key = identity.hexdigest()
     root = cache_root.expanduser().resolve() / cache_key
     manifest_path = root / "direct-aot.json"
-    plugin_path = root / "triaevum_title_aot.dll"
+    plugin_path = root / "sm3dl_title_aot.dll"
     if manifest_path.is_file() and plugin_path.is_file():
         manifest = load_json_object(manifest_path)
         if (
@@ -591,7 +591,7 @@ def build_direct_aot_plugin(
 
     with tempfile.TemporaryDirectory(prefix=".link-", dir=root) as temporary:
         temporary_root = Path(temporary)
-        linked = temporary_root / "triaevum_title_aot.dll"
+        linked = temporary_root / "sm3dl_title_aot.dll"
         response = temporary_root / "objects.rsp"
         response.write_text(
             "\n".join(f'"{output}"' for _, output in sources) + "\n",
@@ -607,8 +607,8 @@ def build_direct_aot_plugin(
                 "/opt:ref",
                 "/opt:icf",
                 "/Brepro",
-                "/export:triaevum_title_aot_query",
-                "/export:triaevum_title_whole_aot_query",
+                "/export:sm3dl_title_aot_query",
+                "/export:sm3dl_title_whole_aot_query",
                 f"/out:{linked}",
                 f"@{response}",
             ),

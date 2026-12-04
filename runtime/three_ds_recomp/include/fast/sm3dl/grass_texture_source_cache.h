@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fast/oot3d/grass_texture_twins.h"
-#include "fast/oot3d/grass_types.h"
+#include "fast/sm3dl/grass_texture_twins.h"
+#include "fast/sm3dl/grass_types.h"
 
 #include <cstdint>
 #include <array>
@@ -14,7 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassScalarMask {
     uint16_t Width = 0;
@@ -124,4 +124,4 @@ class GrassTextureSourceCache final : public GrassTextureSignatureSource {
     mutable std::unordered_set<uint32_t> mDecodedAliasDimensions;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

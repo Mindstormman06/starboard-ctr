@@ -1,4 +1,4 @@
-#include "oot3d_native_a32_dsp_hle.h"
+#include "sm3dl_native_a32_dsp_hle.h"
 
 #include "audio_core/hle/mixers.h"
 #include "audio_core/hle/source.h"
@@ -12,7 +12,7 @@
 #include <span>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kDspRegion0Address = 0x1FF50000U;
@@ -321,7 +321,7 @@ nlohmann::json NativeA32DspHle::CaptureState() const {
         sources.push_back(source.CaptureState());
     }
     return {
-        {"schema", "oot3d_native_dsp_hle_v1"},
+        {"schema", "sm3dl_native_dsp_hle_v1"},
         {"physical_regions", std::move(regions)},
         {"sources", std::move(sources)},
         {"mixers", mImpl->Mixers.CaptureState()},
@@ -333,7 +333,7 @@ bool NativeA32DspHle::RestoreState(const nlohmann::json& state,
     try {
         if (!state.is_object() ||
             state.value("schema", std::string{}) !=
-                "oot3d_native_dsp_hle_v1") {
+                "sm3dl_native_dsp_hle_v1") {
             SetError(error, "invalid native DSP HLE state schema");
             return false;
         }
@@ -393,4 +393,4 @@ bool NativeA32DspHle::RestoreState(const nlohmann::json& state,
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

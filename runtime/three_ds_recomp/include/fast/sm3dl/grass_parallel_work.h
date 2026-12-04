@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Below this many items a grass placement step runs on the calling thread.
 inline constexpr uint64_t kGrassParallelWorkItems = 65536U;
@@ -52,4 +52,4 @@ void RunGrassParallelWork(size_t count, Function&& function) {
     if (failure) std::rethrow_exception(failure);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

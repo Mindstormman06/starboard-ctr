@@ -1,18 +1,18 @@
-#include "oot3d_native_compiled_functions.h"
+#include "sm3dl_native_compiled_functions.h"
 
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_a32_memory.h"
 #include "recomp/a32_vfp_scalar.h"
-#include "oot3d_native_whole_aot_runtime.h"
-#include "oot3d_native_mtx3x4_kernel.h"
+#include "sm3dl_native_whole_aot_runtime.h"
+#include "sm3dl_native_mtx3x4_kernel.h"
 
-#if defined(OOT3D_NATIVE_DIRECT_AOT_PLUGIN)
-#include "oot3d_native_direct_aot.h"
-#elif defined(OOT3D_NATIVE_GENERATED_WHOLE_AOT)
-#include "oot3d_whole_aot_generated.h"
+#if defined(SM3DL_NATIVE_DIRECT_AOT_PLUGIN)
+#include "sm3dl_native_direct_aot.h"
+#elif defined(SM3DL_NATIVE_GENERATED_WHOLE_AOT)
+#include "sm3dl_whole_aot_generated.h"
 #endif
 
-#if defined(OOT3D_GUEST_OVERRIDES)
-#include "oot3d_native_guest_overrides.h"
+#if defined(SM3DL_GUEST_OVERRIDES)
+#include "sm3dl_native_guest_overrides.h"
 #endif
 
 #include <algorithm>
@@ -26,7 +26,7 @@
 #include <span>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kPicaCommandWriterWriteRegisterRange = 0x00307BD8U;
@@ -54,8 +54,8 @@ constexpr std::array kCompiledFunctionEntryPoints{
     kAudioEffectProcessFourChannelDelay,
     kAudioEffectProcessStereoReverb,
 };
-Oot3dCompiledFunctionStats gStats;
-Oot3dWholeAotStats gWholeAotStats;
+Sm3dlCompiledFunctionStats gStats;
+Sm3dlWholeAotStats gWholeAotStats;
 constexpr uint32_t kProfileCodeBegin = 0x00100000U;
 constexpr uint32_t kProfileCodeEnd = 0x00500000U;
 constexpr size_t kProfileCodeSlots =
@@ -98,20 +98,20 @@ void ComputeSoftMtx3x4Multiply(const std::array<uint32_t, 12>& left,
     for (size_t row = 0U; row < 3U; ++row) {
         const size_t leftBase = row * 4U;
         for (size_t component = 0U; component < 4U; ++component) {
-            oot3d::recomp::a32::VfpBinary32Result value{};
+            sm3dl::recomp::a32::VfpBinary32Result value{};
             if (component == 3U) {
-                value = oot3d::recomp::a32::VfpBinary32MultiplyAccumulate(
+                value = sm3dl::recomp::a32::VfpBinary32MultiplyAccumulate(
                     left[leftBase + 3U], right[3U], left[leftBase], fpscr);
             } else {
-                value = oot3d::recomp::a32::VfpBinary32Multiply(
+                value = sm3dl::recomp::a32::VfpBinary32Multiply(
                     right[component], left[leftBase], fpscr);
             }
             flags |= value.exception_flags;
-            value = oot3d::recomp::a32::VfpBinary32MultiplyAccumulate(
+            value = sm3dl::recomp::a32::VfpBinary32MultiplyAccumulate(
                 value.value, right[4U + component], left[leftBase + 1U],
                 fpscr);
             flags |= value.exception_flags;
-            value = oot3d::recomp::a32::VfpBinary32MultiplyAccumulate(
+            value = sm3dl::recomp::a32::VfpBinary32MultiplyAccumulate(
                 value.value, right[8U + component], left[leftBase + 2U],
                 fpscr);
             flags |= value.exception_flags;
@@ -223,14 +223,14 @@ bool NativeWriteBytes(NativeA32Memory& memory, uint32_t address,
 
 bool CompleteNativeCall(
     uint32_t entry,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::ExecutionResult* result,
     size_t bytesProcessed) {
     state.r[15] = state.r[14];
     *result = {
-        oot3d::recomp::a32::ExitKind::Branch,
+        sm3dl::recomp::a32::ExitKind::Branch,
         state.r[15],
-        oot3d::recomp::a32::FallbackReason::None,
+        sm3dl::recomp::a32::FallbackReason::None,
         entry,
     };
     ++gStats.Calls;
@@ -239,9 +239,9 @@ bool CompleteNativeCall(
 }
 
 bool ExecutePicaCommandWriterWriteRegisterRange(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     const int32_t count = static_cast<int32_t>(state.r[2]);
     if (count < 1) {
         return CompleteNativeCall(
@@ -313,9 +313,9 @@ void StoreU32(std::vector<uint8_t>& bytes, size_t offset,
 }
 
 bool ExecutePicaCommandWriterUploadVertexFloatUniforms(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     const int32_t count = static_cast<int32_t>(state.r[2]);
     if (count < 1) {
         return CompleteNativeCall(
@@ -385,9 +385,9 @@ bool ExecutePicaCommandWriterUploadVertexFloatUniforms(
                               state, result, commandBytes);
 }
 
-void SetCmpFlags(oot3d::recomp::a32::GuestState& state,
+void SetCmpFlags(sm3dl::recomp::a32::GuestState& state,
                  uint32_t left, uint32_t right) noexcept {
-    using namespace oot3d::recomp::a32;
+    using namespace sm3dl::recomp::a32;
     const uint32_t result = left - right;
     const bool overflow = ((left ^ right) & (left ^ result) & 0x80000000U) != 0U;
     state.cpsr =
@@ -399,9 +399,9 @@ void SetCmpFlags(oot3d::recomp::a32::GuestState& state,
 }
 
 bool ExecutePicaMaterialStateEmitFramebufferAccess(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     constexpr uint16_t kFramebufferAccessType = 0x6030U;
     constexpr uint16_t kAlternativeAccessType = 0x6051U;
     constexpr uint32_t kCommandHeader = 0x803F0112U;
@@ -482,9 +482,9 @@ bool ExecutePicaMaterialStateEmitFramebufferAccess(
 }
 
 bool ExecuteRuntimeMemcpy(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     const uint32_t destination = state.r[0];
     const uint32_t source = state.r[1];
     const size_t size = state.r[2];
@@ -525,9 +525,9 @@ bool ExecuteRuntimeMemcpy(
 }
 
 bool ExecuteMtx3x4Multiply(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     constexpr size_t matrixWords = 12U;
     constexpr size_t matrixBytes = matrixWords * sizeof(uint32_t);
     if (!NativeSpanMapped(memory, state.r[1], matrixBytes) ||
@@ -593,9 +593,9 @@ bool ExecuteMtx3x4Multiply(
 }
 
 bool ExecuteMtx3x4CopyIfDistinct(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     constexpr size_t matrixBytes = 12U * sizeof(uint32_t);
     if (state.r[0] == state.r[1]) {
         return CompleteNativeCall(kMtx3x4CopyIfDistinct, state, result, 0U);
@@ -616,9 +616,9 @@ bool ExecuteMtx3x4CopyIfDistinct(
 }
 
 bool ExecuteMeshCommandPacketSubmit(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     const uint32_t packetAddress = state.r[0];
     uint32_t packetSize = 0U;
     uint32_t activeBuffer = 0U;
@@ -697,9 +697,9 @@ bool ExecuteMeshCommandPacketSubmit(
 }
 
 bool ExecuteAudioEffectProcessFourChannelDelay(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     constexpr size_t stateSize = 0x57U;
     constexpr size_t channelPointerBytes = 4U * sizeof(uint32_t);
     constexpr size_t samplesPerChannel = 160U;
@@ -798,9 +798,9 @@ bool ExecuteAudioEffectProcessFourChannelDelay(
 }
 
 bool ExecuteAudioEffectProcessStereoReverb(
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     constexpr size_t stateSize = 0x101U;
     constexpr size_t channelPointerBytes = 4U * sizeof(uint32_t);
     constexpr size_t samplesPerChannel = 160U;
@@ -941,11 +941,11 @@ bool ExecuteAudioEffectProcessStereoReverb(
                               channels.size() * 6U * sampleBytes);
 }
 
-bool ExecuteOot3dManualCompiledFunction(
+bool ExecuteSm3dlManualCompiledFunction(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result) {
+    sm3dl::recomp::a32::ExecutionResult* result) {
     switch (pc) {
     case kPicaCommandWriterWriteRegisterRange:
         return ExecutePicaCommandWriterWriteRegisterRange(state, memory, result);
@@ -972,13 +972,13 @@ bool ExecuteOot3dManualCompiledFunction(
     }
 }
 
-Oot3dWholeAotFlow ExecuteWholeAotExternalCall(
+Sm3dlWholeAotFlow ExecuteWholeAotExternalCall(
     uint32_t entry,
-    Oot3dWholeAotFrame& frame,
+    Sm3dlWholeAotFrame& frame,
     NativeA32Memory& memory) {
     auto& state = frame.Guest;
     state.r[15] = entry;
-    oot3d::recomp::a32::ExecutionResult result{};
+    sm3dl::recomp::a32::ExecutionResult result{};
     const bool sampleTiming =
         !gExternalTargetCounts.empty() &&
         ((++gExternalTimingCounter & kExternalTimingSampleMask) == 0U);
@@ -986,7 +986,7 @@ Oot3dWholeAotFlow ExecuteWholeAotExternalCall(
         sampleTiming ? std::chrono::steady_clock::now()
                      : std::chrono::steady_clock::time_point{};
     const bool manualCompiled =
-        ExecuteOot3dManualCompiledFunction(entry, state, memory, &result);
+        ExecuteSm3dlManualCompiledFunction(entry, state, memory, &result);
     const uint64_t sampledNanoseconds =
         sampleTiming
             ? static_cast<uint64_t>(
@@ -996,37 +996,37 @@ Oot3dWholeAotFlow ExecuteWholeAotExternalCall(
             : 0U;
     RecordWholeAotExternalTarget(entry, manualCompiled, sampledNanoseconds);
     if (!manualCompiled) {
-        return Oot3dAotBranch(entry);
+        return Sm3dlAotBranch(entry);
     }
     switch (result.kind) {
-    case oot3d::recomp::a32::ExitKind::Branch:
-    case oot3d::recomp::a32::ExitKind::Fallthrough:
-        return Oot3dAotReturned(result.pc);
-    case oot3d::recomp::a32::ExitKind::MemoryFault:
-        return {Oot3dWholeAotFlowKind::MemoryFault, result.pc, result.detail};
+    case sm3dl::recomp::a32::ExitKind::Branch:
+    case sm3dl::recomp::a32::ExitKind::Fallthrough:
+        return Sm3dlAotReturned(result.pc);
+    case sm3dl::recomp::a32::ExitKind::MemoryFault:
+        return {Sm3dlWholeAotFlowKind::MemoryFault, result.pc, result.detail};
     default:
-        return {Oot3dWholeAotFlowKind::Unsupported, result.pc, result.detail};
+        return {Sm3dlWholeAotFlowKind::Unsupported, result.pc, result.detail};
     }
 }
 
-Oot3dWholeAotFlow ContinueWholeAotExternalCallInGuest(
-    uint32_t entry, Oot3dWholeAotFrame&, NativeA32Memory&) {
-    return Oot3dAotBranch(entry);
+Sm3dlWholeAotFlow ContinueWholeAotExternalCallInGuest(
+    uint32_t entry, Sm3dlWholeAotFrame&, NativeA32Memory&) {
+    return Sm3dlAotBranch(entry);
 }
 
-struct Oot3dBlockEntrySelection final {
+struct Sm3dlBlockEntrySelection final {
     std::span<const uint32_t> Entries;
-    const Oot3dAotBlockEntryFilter* Filter = nullptr;
+    const Sm3dlAotBlockEntryFilter* Filter = nullptr;
 };
 
 // Sorted, unique block entries and their filter, cached per caller list.
-Oot3dBlockEntrySelection SelectBlockEntries(
+Sm3dlBlockEntrySelection SelectBlockEntries(
     const uint32_t* entries, size_t entryCount) {
     struct Cache {
         const uint32_t* Entries = nullptr;
         size_t EntryCount = 0U;
         std::vector<uint32_t> Merged;
-        Oot3dAotBlockEntryFilter Filter;
+        Sm3dlAotBlockEntryFilter Filter;
         bool Initialized = false;
     };
     thread_local Cache cache;
@@ -1056,20 +1056,20 @@ Oot3dBlockEntrySelection SelectBlockEntries(
 
 } // namespace
 
-void SetOot3dGuestOverridesActive(bool enabled) noexcept {
-#if defined(OOT3D_GUEST_OVERRIDES)
-    SetOot3dGuestOverridesEnabled(enabled);
+void SetSm3dlGuestOverridesActive(bool enabled) noexcept {
+#if defined(SM3DL_GUEST_OVERRIDES)
+    SetSm3dlGuestOverridesEnabled(enabled);
 #else
     static_cast<void>(enabled);
 #endif
 }
 
-void RegisterOot3dGuestOverrideProfileHook(
-    oot3d::recomp::a32::BlockEntryCallback callback,
+void RegisterSm3dlGuestOverrideProfileHook(
+    sm3dl::recomp::a32::BlockEntryCallback callback,
     bool (*forwards)(const void* user, uint32_t first, uint32_t last) noexcept,
     void (*mark)(void* user, uint32_t pc) noexcept) noexcept {
-#if defined(OOT3D_GUEST_OVERRIDES)
-    gOot3dGuestOverrideProfileHook = {callback, forwards, mark};
+#if defined(SM3DL_GUEST_OVERRIDES)
+    gSm3dlGuestOverrideProfileHook = {callback, forwards, mark};
 #else
     static_cast<void>(callback);
     static_cast<void>(forwards);
@@ -1077,13 +1077,13 @@ void RegisterOot3dGuestOverrideProfileHook(
 #endif
 }
 
-std::string DescribeOot3dGuestOverrides() {
-#if defined(OOT3D_GUEST_OVERRIDES)
-    std::string text = Oot3dGuestOverridesEnabled()
+std::string DescribeSm3dlGuestOverrides() {
+#if defined(SM3DL_GUEST_OVERRIDES)
+    std::string text = Sm3dlGuestOverridesEnabled()
         ? "# substituicoes nativas: ligadas\n"
         : "# substituicoes nativas: desligadas (config/guest_overrides_off)\n";
-    const auto* table = Oot3dGuestOverrideTable();
-    for (size_t i = 0; i < Oot3dGuestOverrideCount(); ++i) {
+    const auto* table = Sm3dlGuestOverrideTable();
+    for (size_t i = 0; i < Sm3dlGuestOverrideCount(); ++i) {
         char line[160];
         std::snprintf(line, sizeof(line),
                       "0x%08X nativa=%" PRIu64 " recusou=%" PRIu64 " %s\n",
@@ -1097,17 +1097,17 @@ std::string DescribeOot3dGuestOverrides() {
 #endif
 }
 
-bool Oot3dWholeAotAvailable() noexcept {
-#if defined(OOT3D_NATIVE_GENERATED_WHOLE_AOT)
-    return !Oot3dWholeAotEntryPoints().empty();
+bool Sm3dlWholeAotAvailable() noexcept {
+#if defined(SM3DL_NATIVE_GENERATED_WHOLE_AOT)
+    return !Sm3dlWholeAotEntryPoints().empty();
 #else
     return false;
 #endif
 }
 
-std::span<const uint32_t> Oot3dCompiledFunctionEntryPoints(
+std::span<const uint32_t> Sm3dlCompiledFunctionEntryPoints(
     bool includeWholeAot, bool includeManualCompiledFunctions) noexcept {
-#if defined(OOT3D_NATIVE_GENERATED_WHOLE_AOT)
+#if defined(SM3DL_NATIVE_GENERATED_WHOLE_AOT)
     const auto buildEntries = [](bool wholeAot, bool manual) {
         std::vector<uint32_t> result;
         if (manual) {
@@ -1115,7 +1115,7 @@ std::span<const uint32_t> Oot3dCompiledFunctionEntryPoints(
                           kCompiledFunctionEntryPoints.end());
         }
         if (wholeAot) {
-            const auto entries = Oot3dWholeAotEntryPoints();
+            const auto entries = Sm3dlWholeAotEntryPoints();
             result.insert(result.end(), entries.begin(), entries.end());
         }
         std::sort(result.begin(), result.end());
@@ -1155,7 +1155,7 @@ std::span<const uint32_t> Oot3dCompiledFunctionEntryPoints(
 #endif
 }
 
-void ResetOot3dCompiledFunctionStats() noexcept {
+void ResetSm3dlCompiledFunctionStats() noexcept {
     gStats = {};
     gWholeAotStats = {};
     gExternalTimingCounter = 0U;
@@ -1165,7 +1165,7 @@ void ResetOot3dCompiledFunctionStats() noexcept {
     }
 }
 
-Oot3dCompiledFunctionStats GetOot3dCompiledFunctionStats() noexcept {
+Sm3dlCompiledFunctionStats GetSm3dlCompiledFunctionStats() noexcept {
     auto result = gStats;
     result.WholeAotCalls = gWholeAotStats.Calls;
     result.WholeAotDirectCalls = gWholeAotStats.DirectCalls;
@@ -1180,7 +1180,7 @@ Oot3dCompiledFunctionStats GetOot3dCompiledFunctionStats() noexcept {
     return result;
 }
 
-void SetOot3dCompiledFunctionProfilingEnabled(bool enabled) {
+void SetSm3dlCompiledFunctionProfilingEnabled(bool enabled) {
     if (!enabled) {
         gExternalTargetCounts.clear();
         gExternalTargetCounts.shrink_to_fit();
@@ -1189,9 +1189,9 @@ void SetOot3dCompiledFunctionProfilingEnabled(bool enabled) {
     gExternalTargetCounts.assign(kProfileCodeSlots, ExternalTargetCounts{});
 }
 
-std::vector<Oot3dWholeAotExternalTarget>
-GetOot3dWholeAotExternalTargets(size_t maximumTargets) {
-    std::vector<Oot3dWholeAotExternalTarget> targets;
+std::vector<Sm3dlWholeAotExternalTarget>
+GetSm3dlWholeAotExternalTargets(size_t maximumTargets) {
+    std::vector<Sm3dlWholeAotExternalTarget> targets;
     if (maximumTargets == 0U) {
         return targets;
     }
@@ -1209,8 +1209,8 @@ GetOot3dWholeAotExternalTargets(size_t maximumTargets) {
             counts.TimingSampleNanoseconds,
         });
     }
-    const auto compare = [](const Oot3dWholeAotExternalTarget& left,
-                            const Oot3dWholeAotExternalTarget& right) {
+    const auto compare = [](const Sm3dlWholeAotExternalTarget& left,
+                            const Sm3dlWholeAotExternalTarget& right) {
         return left.Calls != right.Calls ? left.Calls > right.Calls
                                          : left.Entry < right.Entry;
     };
@@ -1226,14 +1226,14 @@ GetOot3dWholeAotExternalTargets(size_t maximumTargets) {
     return targets;
 }
 
-bool ExecuteOot3dCompiledFunction(
+bool ExecuteSm3dlCompiledFunction(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::GuestState& state,
     NativeA32Memory& memory,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::ExecutionResult* result,
     uint32_t blockBudget,
     uint32_t* blocksConsumed,
-    oot3d::recomp::a32::BlockEntryCallback blockEntry,
+    sm3dl::recomp::a32::BlockEntryCallback blockEntry,
     void* blockEntryUser,
     const uint32_t* blockEntryPcs,
     size_t blockEntryPcCount,
@@ -1248,16 +1248,16 @@ bool ExecuteOot3dCompiledFunction(
         *blocksConsumed = 1U;
     }
     if (enableManualCompiledFunctions &&
-        ExecuteOot3dManualCompiledFunction(pc, state, memory, result)) {
+        ExecuteSm3dlManualCompiledFunction(pc, state, memory, result)) {
         return true;
     }
-#if defined(OOT3D_NATIVE_GENERATED_WHOLE_AOT)
+#if defined(SM3DL_NATIVE_GENERATED_WHOLE_AOT)
     if (!enableWholeAot) {
-#if defined(OOT3D_WHOLE_AOT_PRODUCT_MODE)
+#if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
         *result = {
-            oot3d::recomp::a32::ExitKind::Unsupported,
+            sm3dl::recomp::a32::ExitKind::Unsupported,
             pc,
-            oot3d::recomp::a32::FallbackReason::Unsupported,
+            sm3dl::recomp::a32::FallbackReason::Unsupported,
             0x57414F54U,
         };
         return true;
@@ -1267,7 +1267,7 @@ bool ExecuteOot3dCompiledFunction(
     }
     const auto blockEntrySelection = SelectBlockEntries(
         blockEntryPcs, blockEntryPcCount);
-    return ExecuteOot3dWholeAotFunction(
+    return ExecuteSm3dlWholeAotFunction(
         pc, state, memory, result, &gWholeAotStats,
         enableManualCompiledFunctions
             ? ExecuteWholeAotExternalCall
@@ -1283,15 +1283,15 @@ bool ExecuteOot3dCompiledFunction(
 #endif
 }
 
-bool ExecuteOot3dCompiledFunction(
+bool ExecuteSm3dlCompiledFunction(
     uint32_t pc,
-    oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory,
-    oot3d::recomp::a32::ExecutionResult* result,
+    sm3dl::recomp::a32::GuestState& state,
+    sm3dl::recomp::a32::MemoryBus& memory,
+    sm3dl::recomp::a32::ExecutionResult* result,
     void*) {
     auto* nativeMemory = dynamic_cast<NativeA32Memory*>(&memory);
     return nativeMemory != nullptr &&
-           ExecuteOot3dCompiledFunction(pc, state, *nativeMemory, result);
+           ExecuteSm3dlCompiledFunction(pc, state, *nativeMemory, result);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

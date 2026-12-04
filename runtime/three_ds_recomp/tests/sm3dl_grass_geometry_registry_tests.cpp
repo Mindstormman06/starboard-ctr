@@ -1,4 +1,4 @@
-#include "fast/oot3d/grass_geometry_registry.h"
+#include "fast/sm3dl/grass_geometry_registry.h"
 
 #include <gtest/gtest.h>
 
@@ -14,28 +14,28 @@ template <typename Value> std::vector<uint8_t> BytesOf(const std::vector<Value>&
     return bytes;
 }
 
-Fast::Oot3d::GrassGeometryRequest MakeRequest(std::span<const uint8_t> positions, std::span<const uint8_t> uvs,
+Fast::Sm3dl::GrassGeometryRequest MakeRequest(std::span<const uint8_t> positions, std::span<const uint8_t> uvs,
                                               std::span<const uint8_t> indices) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     GrassGeometryRequest request;
     request.Identity = 91U;
     request.ContentVersion = 7U;
     request.IdentityAvailable = true;
     request.FrameId = 10U;
-    request.Position = { positions, 3U * sizeof(float), ::Oot3d::Renderer::PicaVertexFormat::Float, 3U, 0U };
-    request.TexCoord0 = { uvs, 2U * sizeof(float), ::Oot3d::Renderer::PicaVertexFormat::Float, 2U, 0U };
+    request.Position = { positions, 3U * sizeof(float), ::Sm3dl::Renderer::PicaVertexFormat::Float, 3U, 0U };
+    request.TexCoord0 = { uvs, 2U * sizeof(float), ::Sm3dl::Renderer::PicaVertexFormat::Float, 2U, 0U };
     request.IndexBytes = indices;
     request.Indexed = true;
     request.IndicesAre16Bit = true;
     request.VertexCount = 3U;
-    request.Topology = ::Oot3d::Renderer::PicaTopology::TriangleList;
+    request.Topology = ::Sm3dl::Renderer::PicaTopology::TriangleList;
     request.TextureCoordinates.Eligibility = PicaGrassTextureCoordinateEligibility::Applied;
     return request;
 }
 
 } // namespace
 
-TEST(Oot3dGrassGeometryRegistry, ReusesDecodedVerticesAndExpandedIndicesByContentVersion) {
+TEST(Sm3dlGrassGeometryRegistry, ReusesDecodedVerticesAndExpandedIndicesByContentVersion) {
     const std::vector<std::array<float, 3>> positions{
         { 0.0F, 0.0F, 0.0F },
         { 1.0F, 0.0F, 0.0F },
@@ -52,7 +52,7 @@ TEST(Oot3dGrassGeometryRegistry, ReusesDecodedVerticesAndExpandedIndicesByConten
     const auto indexBytes = BytesOf(indices);
     auto request = MakeRequest(positionBytes, uvBytes, indexBytes);
 
-    Fast::Oot3d::GrassGeometryRegistry registry(4U);
+    Fast::Sm3dl::GrassGeometryRegistry registry(4U);
     const auto first = registry.Resolve(request);
     ASSERT_NE(first.Geometry, nullptr);
     EXPECT_FALSE(first.CacheHit);
@@ -75,7 +75,7 @@ TEST(Oot3dGrassGeometryRegistry, ReusesDecodedVerticesAndExpandedIndicesByConten
     EXPECT_EQ(stats.Misses, 1U);
 }
 
-TEST(Oot3dGrassGeometryRegistry, RebuildsOnlyWhenNativeContentVersionChanges) {
+TEST(Sm3dlGrassGeometryRegistry, RebuildsOnlyWhenNativeContentVersionChanges) {
     const std::vector<std::array<float, 3>> positions{
         { 0.0F, 0.0F, 0.0F },
         { 1.0F, 0.0F, 0.0F },
@@ -92,7 +92,7 @@ TEST(Oot3dGrassGeometryRegistry, RebuildsOnlyWhenNativeContentVersionChanges) {
     const auto indexBytes = BytesOf(indices);
     auto request = MakeRequest(positionBytes, uvBytes, indexBytes);
 
-    Fast::Oot3d::GrassGeometryRegistry registry(4U);
+    Fast::Sm3dl::GrassGeometryRegistry registry(4U);
     const auto first = registry.Resolve(request);
     ASSERT_NE(first.Geometry, nullptr);
     const uint64_t firstVersion = first.Geometry->ContentVersion;
@@ -128,14 +128,14 @@ TEST(Oot3dGrassGeometryRegistry, RebuildsOnlyWhenNativeContentVersionChanges) {
     EXPECT_NE(geometryUpdate.Geometry->AnchorVersion, firstAnchorVersion);
 }
 
-TEST(Oot3dGrassGeometryRegistry, OverlayAlphaUsesNativeConversionAndInvalidatesWithoutMovingAnchor) {
+TEST(Sm3dlGrassGeometryRegistry, OverlayAlphaUsesNativeConversionAndInvalidatesWithoutMovingAnchor) {
     const auto positions = BytesOf(std::vector<std::array<float, 3>>{ { 0, 0, 0 }, { 10, 0, 0 }, { 0, 0, 10 } });
     const auto uv = BytesOf(std::vector<std::array<float, 2>>{ { 0, 0 }, { 1, 0 }, { 0, 1 } });
     const auto indices = BytesOf(std::vector<uint16_t>{ 0, 1, 2 });
     auto r = MakeRequest(positions, uv, indices);
     const auto alpha = BytesOf(std::vector<float>{ 0, -.5F, 2 });
-    r.Alpha = { alpha, sizeof(float), ::Oot3d::Renderer::PicaVertexFormat::Float, 1, 0 };
-    Fast::Oot3d::GrassGeometryRegistry registry;
+    r.Alpha = { alpha, sizeof(float), ::Sm3dl::Renderer::PicaVertexFormat::Float, 1, 0 };
+    Fast::Sm3dl::GrassGeometryRegistry registry;
     auto a = registry.Resolve(r);
     ASSERT_TRUE(a.Geometry);
     ASSERT_TRUE(a.Geometry->Alphas);

@@ -1,4 +1,4 @@
-#include "oot3d_native_frame_rate.h"
+#include "sm3dl_native_frame_rate.h"
 
 #include "a32_runtime.h"
 
@@ -7,7 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace {
 
@@ -21,11 +21,11 @@ uint32_t SimulationRateForMode(GameplayTimingMode mode) {
     switch (mode) {
     case GameplayTimingMode::Native30Interpolated:
     case GameplayTimingMode::Native30NoInterpolation:
-        return kOot3dOriginalSimulationRateHz;
+        return kSm3dlOriginalSimulationRateHz;
     case GameplayTimingMode::Enhanced60:
-        return kOot3dNativeTimeUnitsPerSecond;
+        return kSm3dlNativeTimeUnitsPerSecond;
     }
-    throw std::invalid_argument("unknown OOT3D gameplay timing mode");
+    throw std::invalid_argument("unknown SM3DL gameplay timing mode");
 }
 
 } // namespace
@@ -75,12 +75,12 @@ ResolveNativeFrameRateContract(GameplayTimingMode mode,
     contract.PresentationRateUnlimited = presentationRateHz == 0U;
     contract.StepSeconds = 1.0 / static_cast<double>(simulationRateHz);
     contract.NativeUpdateRate =
-        static_cast<double>(kOot3dNativeTimeUnitsPerSecond) /
+        static_cast<double>(kSm3dlNativeTimeUnitsPerSecond) /
         static_cast<double>(simulationRateHz);
     contract.NativeStepScale = contract.NativeUpdateRate /
-                               static_cast<double>(kOot3dOriginalUpdateRate);
+                               static_cast<double>(kSm3dlOriginalUpdateRate);
     contract.LogicalFrameDelta =
-        static_cast<double>(kOot3dOriginalSimulationRateHz) /
+        static_cast<double>(kSm3dlOriginalSimulationRateHz) /
         static_cast<double>(simulationRateHz);
     contract.VisualInterpolationAllowed =
         mode == GameplayTimingMode::Native30Interpolated;
@@ -100,16 +100,16 @@ ResolveNativeFrameRateContract(GameplayTimingMode mode,
 NativeFrameRateContract
 ResolveNativeFrameRateContract(uint32_t simulationRateHz,
                                uint32_t presentationRateHz) {
-    if (simulationRateHz == kOot3dOriginalSimulationRateHz) {
+    if (simulationRateHz == kSm3dlOriginalSimulationRateHz) {
         return ResolveNativeFrameRateContract(
             GameplayTimingMode::Native30Interpolated, presentationRateHz);
     }
-    if (simulationRateHz == kOot3dNativeTimeUnitsPerSecond) {
+    if (simulationRateHz == kSm3dlNativeTimeUnitsPerSecond) {
         return ResolveNativeFrameRateContract(
             GameplayTimingMode::Enhanced60, presentationRateHz);
     }
     throw std::invalid_argument(
-        "OOT3D gameplay timing supports only semantic 30 or 60 Hz modes");
+        "SM3DL gameplay timing supports only semantic 30 or 60 Hz modes");
 }
 
 bool ShouldUseNativeVisualInterpolation(
@@ -132,7 +132,7 @@ NativeGameplayClock::NativeGameplayClock(NativeFrameRateContract contract)
     ResolveContext();
 }
 
-const Oot3dTimeContext& NativeGameplayClock::Advance() {
+const Sm3dlTimeContext& NativeGameplayClock::Advance() {
     mState.PreviousLogicalFrame = mState.CurrentLogicalFrame;
     mState.CurrentLogicalFrame += mContract.LogicalFrameDelta;
     ++mState.SimulationTick;
@@ -164,7 +164,7 @@ bool NativeGameplayClock::Restore(const NativeGameplayClockState& state,
     return true;
 }
 
-const Oot3dTimeContext& NativeGameplayClock::Context() const {
+const Sm3dlTimeContext& NativeGameplayClock::Context() const {
     return mContext;
 }
 
@@ -288,7 +288,7 @@ NativePresentationScheduler::Advance(double elapsedSeconds) {
     // The locked 30 of fps60 may leave up to one refresh borrowed ahead.
     mGuestRefreshPhase = std::max(0.0, mGuestRefreshPhase);
     mGuestRefreshPhase +=
-        elapsedSeconds * static_cast<double>(kOot3dNativeTimeUnitsPerSecond);
+        elapsedSeconds * static_cast<double>(kSm3dlNativeTimeUnitsPerSecond);
     mVisualSamplePhase +=
         elapsedSeconds * static_cast<double>(mVisualSampleRateHz);
     constexpr double kBoundaryTolerance = 1.0e-9;
@@ -368,7 +368,7 @@ NativePresentationStep NativePresentationScheduler::AdvancePlanned(
     ++mStats.PresentationFrames;
     NativeCadenceRefreshPlan request;
     request.Elapsed =
-        elapsedSeconds * static_cast<double>(kOot3dNativeTimeUnitsPerSecond);
+        elapsedSeconds * static_cast<double>(kSm3dlNativeTimeUnitsPerSecond);
     request.Phase = mGuestRefreshPhase + request.Elapsed;
     const auto decision = plan(request);
     step.GuestRefreshesDue =
@@ -454,7 +454,7 @@ NativeFrameRatePolicy::NativeFrameRatePolicy(NativeFrameRateContract contract)
 }
 
 bool NativeFrameRatePolicy::ApplyNativeTimeScaleAtGameStateUpdate(
-    uint32_t gameStateAddress, oot3d::recomp::a32::MemoryBus& memory) {
+    uint32_t gameStateAddress, sm3dl::recomp::a32::MemoryBus& memory) {
     ++mStats.GameStateUpdatesObserved;
     mStats.LastGameStateAddress = gameStateAddress;
     if (gameStateAddress == 0U) {
@@ -464,7 +464,7 @@ bool NativeFrameRatePolicy::ApplyNativeTimeScaleAtGameStateUpdate(
     }
 
     uint32_t timeStateAddress = 0;
-    if (!memory.Read32(kOot3dTimeStatePointerAddress, &timeStateAddress) ||
+    if (!memory.Read32(kSm3dlTimeStatePointerAddress, &timeStateAddress) ||
         timeStateAddress == 0U) {
         ++mStats.ReadFailures;
         mLastError = "could not resolve the native timing-state pointer";
@@ -472,7 +472,7 @@ bool NativeFrameRatePolicy::ApplyNativeTimeScaleAtGameStateUpdate(
     }
     mStats.LastTimeStateAddress = timeStateAddress;
     const uint32_t updateRateAddress =
-        timeStateAddress + kOot3dTimeStateUpdateRateOffset;
+        timeStateAddress + kSm3dlTimeStateUpdateRateOffset;
     uint16_t encodedUpdateRate = 0;
     if (!memory.Read16(updateRateAddress, &encodedUpdateRate)) {
         ++mStats.ReadFailures;
@@ -506,7 +506,7 @@ void NativeFrameRatePolicy::BeginFramePacing(uint32_t framePacingStateAddress) {
 }
 
 bool NativeFrameRatePolicy::ApplyFramePacingInterval(
-    uint32_t framePacingStateAddress, oot3d::recomp::a32::MemoryBus& memory) {
+    uint32_t framePacingStateAddress, sm3dl::recomp::a32::MemoryBus& memory) {
     ++mStats.FramePacingCommitsObserved;
     mStats.LastFramePacingStateAddress = framePacingStateAddress;
     if (framePacingStateAddress == 0U) {
@@ -520,15 +520,15 @@ bool NativeFrameRatePolicy::ApplyFramePacingInterval(
     uint32_t deadline = 0;
     uint32_t vsyncCounter = 0;
     if (!memory.Read32(framePacingStateAddress +
-                           kOot3dFramePacingMaximumIntervalOffset,
+                           kSm3dlFramePacingMaximumIntervalOffset,
                        &maximumInterval) ||
         !memory.Read32(framePacingStateAddress +
-                           kOot3dFramePacingIntervalOffset,
+                           kSm3dlFramePacingIntervalOffset,
                        &interval) ||
         !memory.Read32(framePacingStateAddress +
-                           kOot3dFramePacingDeadlineOffset,
+                           kSm3dlFramePacingDeadlineOffset,
                        &deadline) ||
-        !memory.Read32(kOot3dVsyncCounterAddress, &vsyncCounter)) {
+        !memory.Read32(kSm3dlVsyncCounterAddress, &vsyncCounter)) {
         ++mStats.ReadFailures;
         mLastError = "could not read the native frame-pacing state";
         return false;
@@ -544,7 +544,7 @@ bool NativeFrameRatePolicy::ApplyFramePacingInterval(
         static_cast<uint32_t>(mContract.A32UpdateRate);
     if (maximumInterval != requestedInterval &&
         !memory.Write32(framePacingStateAddress +
-                            kOot3dFramePacingMaximumIntervalOffset,
+                            kSm3dlFramePacingMaximumIntervalOffset,
                         requestedInterval)) {
         ++mStats.WriteFailures;
         mLastError = "could not write the native maximum frame interval";
@@ -556,7 +556,7 @@ bool NativeFrameRatePolicy::ApplyFramePacingInterval(
 
     if (interval > requestedInterval &&
         !memory.Write32(framePacingStateAddress +
-                            kOot3dFramePacingIntervalOffset,
+                            kSm3dlFramePacingIntervalOffset,
                         requestedInterval)) {
         ++mStats.WriteFailures;
         mLastError = "could not clamp the native frame interval";
@@ -571,7 +571,7 @@ bool NativeFrameRatePolicy::ApplyFramePacingInterval(
 }
 
 bool NativeFrameRatePolicy::ApplyFramePacingDeadline(
-    uint32_t framePacingStateAddress, oot3d::recomp::a32::MemoryBus& memory) {
+    uint32_t framePacingStateAddress, sm3dl::recomp::a32::MemoryBus& memory) {
     ++mStats.FramePacingDecisionsObserved;
     mStats.LastFramePacingStateAddress = framePacingStateAddress;
     if (framePacingStateAddress == 0U) {
@@ -583,9 +583,9 @@ bool NativeFrameRatePolicy::ApplyFramePacingDeadline(
     uint32_t deadline = 0;
     uint32_t vsyncCounter = 0;
     if (!memory.Read32(framePacingStateAddress +
-                           kOot3dFramePacingDeadlineOffset,
+                           kSm3dlFramePacingDeadlineOffset,
                        &deadline) ||
-        !memory.Read32(kOot3dVsyncCounterAddress, &vsyncCounter)) {
+        !memory.Read32(kSm3dlVsyncCounterAddress, &vsyncCounter)) {
         ++mStats.ReadFailures;
         mLastError = "could not read the native frame-pacing deadline";
         return false;
@@ -617,7 +617,7 @@ bool NativeFrameRatePolicy::ApplyFramePacingDeadline(
         kCounterModulus);
     if (deadline != requestedDeadline &&
         !memory.Write32(framePacingStateAddress +
-                            kOot3dFramePacingDeadlineOffset,
+                            kSm3dlFramePacingDeadlineOffset,
                         requestedDeadline)) {
         ++mStats.WriteFailures;
         mLastError = "could not write the native frame-pacing deadline";
@@ -688,4 +688,4 @@ const std::string& NativeFrameRatePolicy::LastError() const {
     return mLastError;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

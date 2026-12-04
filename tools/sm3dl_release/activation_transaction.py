@@ -45,7 +45,7 @@ def installation_lock(installation: Path):
 def _restore(journal: Path, targets: list[Path]) -> None:
     payload = load_json_object(journal)
     entries = payload.get("entries")
-    if (payload.get("format") != "triaevum_activation_v1"
+    if (payload.get("format") != "sm3dl_activation_v1"
             or not isinstance(entries, list)
             or len(entries) != len(targets)):
         raise ValueError("Invalid Forge activation recovery journal")
@@ -85,7 +85,7 @@ def activation_transaction(installation: Path, targets: list[Path]):
             else:
                 digest = None
             entries.append({"target": str(target), "sha256": digest})
-        atomic_write_json(journal, {"format": "triaevum_activation_v1", "entries": entries})
+        atomic_write_json(journal, {"format": "sm3dl_activation_v1", "entries": entries})
         try:
             yield
         except BaseException:

@@ -4,7 +4,7 @@
 // primeira imagem de outro título (Super Mario 3D Land) o executável com
 // janela grava PNG RGB de 8 bits sem dependência externa; este teste
 // decodifica o PNG gerado (zlib "stored", CRC e Adler-32) e compara os pixels.
-#include "oot3d_demo_host_io.h"
+#include "sm3dl_demo_host_io.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -98,6 +98,6 @@ int main() {
     Require(EncodePngFromRgb8(0, 0, {}).empty(), "empty image must not encode");
     Require(ScreenshotPathIsPng("a/quadro.PNG") && !ScreenshotPathIsPng("a/quadro.bmp"),
             "PNG extension");
-    std::printf("oot3d_demo_host_png_tests: ok\n");
+    std::printf("sm3dl_demo_host_png_tests: ok\n");
     return 0;
 }

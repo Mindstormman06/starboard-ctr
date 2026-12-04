@@ -1,20 +1,20 @@
 // CTR host services: the gsp::Gpu session.
-#include "oot3d_native_a32_ctr_host_internal.h"
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
-#include "oot3d_native_pica_gx_worker.h"
+#include "sm3dl_native_a32_ctr_host_internal.h"
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
+#include "sm3dl_native_pica_gx_worker.h"
 #endif
 
 #include <stdexcept>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // The part of a GX request that follows the frontend: called at once for a
 // request handled inside the guest's call, and by DeliverFinishedPicaJobs for
 // one the GX worker has run.
 bool NativeA32CtrHostServices::ExecuteGspMemoryFillPacket(
-    NativeA32Memory& memory, const Oot3dGspCommandPacket& packet,
+    NativeA32Memory& memory, const Sm3dlGspCommandPacket& packet,
     std::string* picaError) {
-    const std::array<Oot3dPicaMemoryFill, 2> fills{{
+    const std::array<Sm3dlPicaMemoryFill, 2> fills{{
         {packet.Parameters[0], packet.Parameters[2], packet.Parameters[1],
          static_cast<uint16_t>(packet.Parameters[6])},
         {packet.Parameters[3], packet.Parameters[5], packet.Parameters[4],
@@ -24,7 +24,7 @@ bool NativeA32CtrHostServices::ExecuteGspMemoryFillPacket(
         if (fill.StartAddress == 0U || (fill.Control & 1U) == 0U) {
             continue;
         }
-        if (!ExecuteOot3dPicaMemoryFill(fill, memory, picaError)) {
+        if (!ExecuteSm3dlPicaMemoryFill(fill, memory, picaError)) {
             return false;
         }
     }
@@ -32,7 +32,7 @@ bool NativeA32CtrHostServices::ExecuteGspMemoryFillPacket(
 }
 
 bool NativeA32CtrHostServices::FinishGspCommandPacket(
-    NativeA32Memory& memory, const Oot3dGspCommandPacket& packet,
+    NativeA32Memory& memory, const Sm3dlGspCommandPacket& packet,
     const NativeA32CtrPicaSubmissionResult& submissionResult,
     const std::vector<uint8_t>* interrupts, std::string* picaErrorOut,
     bool cpuFillDone) {
@@ -42,8 +42,8 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
     if (submitted &&
         (packet.Control & 0xFFU) ==
             static_cast<uint32_t>(
-                Oot3dGspCommandId::MemoryFill)) {
-        Oot3dPicaMemoryFillCommand fillCommand;
+                Sm3dlGspCommandId::MemoryFill)) {
+        Sm3dlPicaMemoryFillCommand fillCommand;
         fillCommand.Fills[0] = {
             packet.Parameters[0], packet.Parameters[2],
             packet.Parameters[1],
@@ -66,7 +66,7 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
                 continue;
             }
             submitted = cpuFillDone ||
-                        ExecuteOot3dPicaMemoryFill(fill, memory, &picaError);
+                        ExecuteSm3dlPicaMemoryFill(fill, memory, &picaError);
             if (!submitted ||
                 submissionResult.MemoryFillDeferredToGpu) {
                 continue;
@@ -75,21 +75,21 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
                 submitted = QueueGspInterrupt(
                     memory,
                     static_cast<uint8_t>(
-                        Oot3dPicaInterruptId::Psc0));
+                        Sm3dlPicaInterruptId::Psc0));
             } else if (fillIndex == 1U) {
                 submitted = QueueGspInterrupt(
                     memory,
                     static_cast<uint8_t>(
                         hasBothBuffers
-                            ? Oot3dPicaInterruptId::Psc0
-                            : Oot3dPicaInterruptId::Psc1));
+                            ? Sm3dlPicaInterruptId::Psc0
+                            : Sm3dlPicaInterruptId::Psc1));
             }
         }
     }
     if (submitted &&
         (packet.Control & 0xFFU) ==
             static_cast<uint32_t>(
-                Oot3dGspCommandId::RequestDma)) {
+                Sm3dlGspCommandId::RequestDma)) {
         const uint32_t source = packet.Parameters[0];
         const uint32_t destination = packet.Parameters[1];
         const uint32_t size = packet.Parameters[2];
@@ -100,23 +100,23 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
         if (submitted) {
             submitted = QueueGspInterrupt(
                 memory, static_cast<uint8_t>(
-                            Oot3dPicaInterruptId::Dma));
+                            Sm3dlPicaInterruptId::Dma));
         } else {
             picaError = "GSP DMA range is not mapped";
         }
     }
     if (submitted &&
-        ((packet.Control & 0xFFU) == static_cast<uint32_t>(Oot3dGspCommandId::DisplayTransfer) ||
-         (packet.Control & 0xFFU) == static_cast<uint32_t>(Oot3dGspCommandId::TextureCopy)) &&
+        ((packet.Control & 0xFFU) == static_cast<uint32_t>(Sm3dlGspCommandId::DisplayTransfer) ||
+         (packet.Control & 0xFFU) == static_cast<uint32_t>(Sm3dlGspCommandId::TextureCopy)) &&
         !submissionResult.DisplayTransferDeferredToGpu) {
         if (!submissionResult
                  .DisplayTransferCpuCopySuppressed) {
-            if ((packet.Control & 0xFFU) == static_cast<uint32_t>(Oot3dGspCommandId::TextureCopy)) {
-                Oot3dPicaTextureCopyPlan copy;
-                submitted = BuildOot3dPicaTextureCopyPlan(packet, copy, &picaError) &&
-                            ExecuteOot3dPicaTextureCopy(copy, memory, &picaError);
+            if ((packet.Control & 0xFFU) == static_cast<uint32_t>(Sm3dlGspCommandId::TextureCopy)) {
+                Sm3dlPicaTextureCopyPlan copy;
+                submitted = BuildSm3dlPicaTextureCopyPlan(packet, copy, &picaError) &&
+                            ExecuteSm3dlPicaTextureCopy(copy, memory, &picaError);
             } else {
-            submitted = ExecuteOot3dPicaDisplayTransfer(
+            submitted = ExecuteSm3dlPicaDisplayTransfer(
                 {packet.Parameters[0], packet.Parameters[1],
                  packet.Parameters[2], packet.Parameters[3],
                  packet.Parameters[4]},
@@ -126,7 +126,7 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
         if (submitted) {
             submitted = QueueGspInterrupt(
                 memory, static_cast<uint8_t>(
-                            Oot3dPicaInterruptId::Ppf));
+                            Sm3dlPicaInterruptId::Ppf));
         }
     }
     if (submitted) {
@@ -149,7 +149,7 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
 
 size_t NativeA32CtrHostServices::DeliverFinishedPicaJobs(
     NativeA32Memory& memory) {
-#if defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     (void)memory;
     return 0U;
 #else
@@ -177,7 +177,7 @@ size_t NativeA32CtrHostServices::DeliverFinishedPicaJobs(
 }
 
 size_t NativeA32CtrHostServices::SynchronizePicaAsync(NativeA32Memory& memory) {
-#if defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
     (void)memory;
     return 0U;
 #else
@@ -191,7 +191,7 @@ size_t NativeA32CtrHostServices::SynchronizePicaAsync(NativeA32Memory& memory) {
 
 // SendSyncRequest on a client session of gsp::Gpu.
 NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
-    oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+    sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
     NativeA32HostContext& context, const std::optional<std::string>& sessionType,
     uint32_t commandBuffer, NativeA32CtrSvcEvent event) {
     const auto* session = LookupHandle(state.r[0]);
@@ -285,7 +285,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
             memory.Read32(commandBuffer + 4U, &forceBlack);
         const bool notified =
             readable && (
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
                             mConfig.PicaFrontend != nullptr ||
 #endif
                             mConfig.PicaBridge == nullptr ||
@@ -347,7 +347,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                                                       wordIndex * 4U),
                                               &words[wordIndex]);
                 }
-                Oot3dGspCommandPacket packet{};
+                Sm3dlGspCommandPacket packet{};
                 packet.Control = words[0];
                 std::copy_n(words.begin() + 1, packet.Parameters.size(),
                             packet.Parameters.begin());
@@ -375,7 +375,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                 std::vector<uint32_t> commandList;
                 if ((packet.Control & 0xFFU) ==
                     static_cast<uint32_t>(
-                        Oot3dGspCommandId::SubmitCommandList)) {
+                        Sm3dlGspCommandId::SubmitCommandList)) {
                     const uint32_t listAddress = packet.Parameters[0];
                     const uint32_t listSize = packet.Parameters[1];
                     if ((listSize & 3U) != 0 ||
@@ -406,7 +406,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                     }
                 }
 #if !defined(__SWITCH__)
-                // TRIAEVUM_GX_CALLERS="START:COUNT" (desktop): for COUNT GX
+                // SM3DL_GX_CALLERS="START:COUNT" (desktop): for COUNT GX
                 // requests from the START-th display transfer on, the
                 // request, the guest's return address and the code addresses
                 // on its stack that follow a call instruction: who in the
@@ -414,7 +414,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                 {
                     static const auto window = [] {
                         std::pair<unsigned long, unsigned long> parsed{0UL, 0UL};
-                        if (const char* text = std::getenv("TRIAEVUM_GX_CALLERS")) {
+                        if (const char* text = std::getenv("SM3DL_GX_CALLERS")) {
                             std::sscanf(text, "%lu:%lu", &parsed.first, &parsed.second);
                         }
                         return parsed;
@@ -423,10 +423,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                     static unsigned long printed = 0;
                     const uint32_t id = packet.Control & 0xFFU;
                     if (window.second != 0UL) {
-                        if (id == static_cast<uint32_t>(Oot3dGspCommandId::DisplayTransfer)) ++transfers;
+                        if (id == static_cast<uint32_t>(Sm3dlGspCommandId::DisplayTransfer)) ++transfers;
                         if (transfers >= window.first && printed < window.second) {
                             ++printed;
-                            std::fprintf(stderr, "TRIAEVUM_GX_CALLER id=%u p0=0x%08X p1=0x%08X p2=0x%08X lr=0x%08X sp=0x%08X stack:",
+                            std::fprintf(stderr, "SM3DL_GX_CALLER id=%u p0=0x%08X p1=0x%08X p2=0x%08X lr=0x%08X sp=0x%08X stack:",
                                          id, packet.Parameters[0], packet.Parameters[1], packet.Parameters[2],
                                          static_cast<unsigned>(state.r[14]), static_cast<unsigned>(state.r[13]));
                             unsigned found = 0;
@@ -450,9 +450,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                 std::string picaError;
                 NativeA32CtrPicaSubmissionResult submissionResult;
                 bool queuedToGxWorker = false;
-#if !defined(OOT3D_CTR_HOST_SERVICE_PICA_ONLY)
+#if !defined(SM3DL_CTR_HOST_SERVICE_PICA_ONLY)
                 if (submitted && mConfig.PicaAsync != nullptr) {
-                    // GX worker (oot3d_native_pica_gx_worker.h): requests the
+                    // GX worker (sm3dl_native_pica_gx_worker.h): requests the
                     // worker has run are finished first; this one is queued
                     // behind the ones still with the worker, or, for a kind
                     // that stays synchronous, handled here once the worker
@@ -460,10 +460,10 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                     DeliverFinishedPicaJobs(memory);
                     const uint32_t commandId = packet.Control & 0xFFU;
                     const bool queueable =
-                        commandId == static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList) ||
-                        commandId == static_cast<uint32_t>(Oot3dGspCommandId::MemoryFill) ||
-                        commandId == static_cast<uint32_t>(Oot3dGspCommandId::DisplayTransfer) ||
-                        commandId == static_cast<uint32_t>(Oot3dGspCommandId::CacheFlush);
+                        commandId == static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList) ||
+                        commandId == static_cast<uint32_t>(Sm3dlGspCommandId::MemoryFill) ||
+                        commandId == static_cast<uint32_t>(Sm3dlGspCommandId::DisplayTransfer) ||
+                        commandId == static_cast<uint32_t>(Sm3dlGspCommandId::CacheFlush);
                     if (queueable && mConfig.PicaFrontend != nullptr &&
                         mConfig.PicaAsync->Accepts()) {
                         NativePicaGxJob job;
@@ -471,7 +471,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                         if (mConfig.PicaCompositionDomain != nullptr) {
                             job.CompositionDomain = *mConfig.PicaCompositionDomain;
                         }
-                        if (commandId == static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList) &&
+                        if (commandId == static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList) &&
                             mConfig.PicaCompositionProvider != nullptr) {
                             // The provider belongs to the game thread: its
                             // spans for this list travel with the request.
@@ -484,7 +484,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                                         job.CompositionSpans, &picaError);
                         }
                         if (submitted &&
-                            commandId == static_cast<uint32_t>(Oot3dGspCommandId::MemoryFill)) {
+                            commandId == static_cast<uint32_t>(Sm3dlGspCommandId::MemoryFill)) {
                             // Written now, in the guest's order
                             // (NativePicaGxJob::CpuFillDone).
                             submitted = ExecuteGspMemoryFillPacket(memory, packet, &picaError);
@@ -497,7 +497,7 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                         queuedToGxWorker = true;
                     } else {
                         SynchronizePicaAsync(memory);
-                        if (commandId == static_cast<uint32_t>(Oot3dGspCommandId::TextureCopy)) {
+                        if (commandId == static_cast<uint32_t>(Sm3dlGspCommandId::TextureCopy)) {
                             // Four seconds of refreshes: longer than a wipe.
                             mConfig.PicaAsync->HoldForRefreshes(240U);
                         }
@@ -511,9 +511,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                     }
                     if ((packet.Control & 0xFFU) ==
                             static_cast<uint32_t>(
-                                Oot3dGspCommandId::SubmitCommandList) &&
+                                Sm3dlGspCommandId::SubmitCommandList) &&
                         mConfig.PicaCompositionProvider != nullptr) {
-                        std::vector<Oot3dPicaCommandListCompositionSpan>
+                        std::vector<Sm3dlPicaCommandListCompositionSpan>
                             compositionSpans;
                         submitted =
                             mConfig.PicaCompositionProvider
@@ -761,4 +761,4 @@ NativeA32CtrHostServices::GspSharedMemoryAddress() const noexcept {
     return mGspSharedMemory->MappedAddress;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

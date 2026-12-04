@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline float GrassTuftWeight(float normalizedDistance, float start, float end = 1.0F) noexcept {
     const float t = start < end
@@ -96,4 +96,4 @@ bool grass_tuft_covered(vec4 sample_data, uint blades, float spread) {
 }
 )glsl";
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

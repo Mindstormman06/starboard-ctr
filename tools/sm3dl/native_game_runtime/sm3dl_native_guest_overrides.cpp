@@ -1,5 +1,5 @@
 // Substituições nativas das funções guest mais quentes. Contrato e garantias
-// em oot3d_native_guest_overrides.h; cada função abaixo espelha a tradução
+// em sm3dl_native_guest_overrides.h; cada função abaixo espelha a tradução
 // gerada (mesma ordem de acessos à memória, mesmas chamadas de VFP, mesmas
 // máscaras de flags), só que sem a entrada de bloco por bloco, sem o teste de
 // FPSCR por instrução e com os registradores em variáveis locais.
@@ -15,15 +15,15 @@
 //  3. Literais de VLDR no segmento de texto (somente leitura, igual ao
 //     dobramento de literais do gerador) viram constantes.
 //  4. As operações de VFP usam os mesmos auxiliares do código gerado
-//     (namespace Vfp abaixo: no AArch64 as Oot3dVfpZeroAware*/Native* do
+//     (namespace Vfp abaixo: no AArch64 as Sm3dlVfpZeroAware*/Native* do
 //     --native-vfp-aarch64, nos outros hosts os caminhos rápidos
-//     Oot3dVfp*), com o FPSCR evoluindo na mesma ordem; nenhuma aritmética
+//     Sm3dlVfp*), com o FPSCR evoluindo na mesma ordem; nenhuma aritmética
 //     de ponto flutuante do host é usada diretamente.
 
-#include "oot3d_native_guest_overrides.h"
+#include "sm3dl_native_guest_overrides.h"
 
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_native_mtx3x4_kernel.h"
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_native_mtx3x4_kernel.h"
 
 #include <algorithm>
 #include <array>
@@ -31,18 +31,18 @@
 #include <cstring>
 #include <type_traits>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-bool gOot3dGuestOverridesEnabled = true;
-Oot3dGuestOverrideProfileHook gOot3dGuestOverrideProfileHook{};
+bool gSm3dlGuestOverridesEnabled = true;
+Sm3dlGuestOverrideProfileHook gSm3dlGuestOverrideProfileHook{};
 
-void SetOot3dGuestOverridesEnabled(bool enabled) noexcept {
-    gOot3dGuestOverridesEnabled = enabled;
+void SetSm3dlGuestOverridesEnabled(bool enabled) noexcept {
+    gSm3dlGuestOverridesEnabled = enabled;
 }
 
 namespace {
 
-namespace a32 = oot3d::recomp::a32;
+namespace a32 = sm3dl::recomp::a32;
 
 enum OverrideIndex : size_t {
     kIdx00372070,
@@ -72,8 +72,8 @@ enum OverrideIndex : size_t {
     kOverrideCount,
 };
 
-Oot3dGuestOverrideInfo gOverrides[kOverrideCount] = {
-    {0x00372070U, "oot3d_translate_mtx3x4_local"},
+Sm3dlGuestOverrideInfo gOverrides[kOverrideCount] = {
+    {0x00372070U, "sm3dl_translate_mtx3x4_local"},
     {0x002CDE90U, "FUN_002cde90"},
     {0x003094CCU, "FUN_003094cc"},
     {0x002F9430U, "PauseRenderBuffer_SetVec2Range"},
@@ -115,13 +115,13 @@ inline bool Accept(size_t index) noexcept {
 // Algum gancho de entrada de bloco (ou o modo "todos os blocos") cobre
 // [first, last]? Igual a NativeA32UnobservedMemory::Observed, exceto pelo
 // callback do perfil guest em todos os blocos: ele só observa o que repassa
-// ao callback original (ver Oot3dGuestOverrideProfileHook). `first` é sempre
+// ao callback original (ver Sm3dlGuestOverrideProfileHook). `first` é sempre
 // a entrada da substituição.
-inline bool Hooked(const Oot3dWholeAotContext& context, uint32_t first,
+inline bool Hooked(const Sm3dlWholeAotContext& context, uint32_t first,
                    uint32_t last) noexcept {
     if (context.BlockEntry == nullptr) return false;
     if (context.BlockEntryPcCount == 0U) {
-        const auto& profile = gOot3dGuestOverrideProfileHook;
+        const auto& profile = gSm3dlGuestOverrideProfileHook;
         if (context.BlockEntry != profile.Callback || profile.Callback == nullptr) {
             return true;
         }
@@ -134,12 +134,12 @@ inline bool Hooked(const Oot3dWholeAotContext& context, uint32_t first,
     return hook != end && *hook <= last;
 }
 
-inline bool Budget(const Oot3dWholeAotContext& context,
+inline bool Budget(const Sm3dlWholeAotContext& context,
                    uint32_t blocks) noexcept {
     return context.BlocksRemaining >= blocks;
 }
 
-inline void Consume(Oot3dWholeAotContext& context, uint32_t blocks) noexcept {
+inline void Consume(Sm3dlWholeAotContext& context, uint32_t blocks) noexcept {
     context.BlocksRemaining -= blocks;
 }
 
@@ -179,7 +179,7 @@ inline bool Writable(const NativeA32Memory& memory, uint32_t address,
     return FastRange(memory, address, size, align, true);
 }
 
-// Acumula o resultado de uma operação VFP como Oot3dAotCommitVfp.
+// Acumula o resultado de uma operação VFP como Sm3dlAotCommitVfp.
 inline uint32_t Commit(uint32_t& fpscr, a32::VfpBinary32Result result) noexcept {
     fpscr |= result.exception_flags;
     return result.value;
@@ -187,7 +187,7 @@ inline uint32_t Commit(uint32_t& fpscr, a32::VfpBinary32Result result) noexcept 
 
 // VCMP/VCMPE seguido de VMRS APSR_nzcv: NZCV do FPSCR e das flags. No
 // software (só locais, nada no FPSR): serve também antes de uma recusa.
-inline void Compare(uint32_t& fpscr, Oot3dAotLazyFlags& flags, uint32_t left,
+inline void Compare(uint32_t& fpscr, Sm3dlAotLazyFlags& flags, uint32_t left,
                     uint32_t right, bool signaling) noexcept {
     const auto comparison = a32::VfpBinary32Compare(left, right, signaling);
     fpscr = (fpscr & ~0xF0000000U) | (comparison.value & 0xF0000000U);
@@ -198,13 +198,13 @@ inline void Compare(uint32_t& fpscr, Oot3dAotLazyFlags& flags, uint32_t left,
 // Aritmética VFP das substituições: as mesmas chamadas do código gerado.
 //
 // No AArch64 (Switch, qemu-aarch64) as substituições rodam dentro do
-// Oot3dGuestFpScope: FPCR com o modo do FPSCR guest e o FPSR dobrado no
+// Sm3dlGuestFpScope: FPCR com o modo do FPSCR guest e o FPSR dobrado no
 // FPSCR guest na saída (e em todo VMRS). Lá valem só as
-// Oot3dVfpZeroAware*/Native* (oot3d_native_a32_vfp_aarch64.h, as do C++
+// Sm3dlVfpZeroAware*/Native* (sm3dl_native_a32_vfp_aarch64.h, as do C++
 // gerado com --native-vfp-aarch64 --vfp-zero-aware), que executam a
 // instrução do guest (FZ=1, uma instrução no caminho quente) ou o software,
 // que é só aritmética inteira. Os caminhos rápidos de
-// oot3d_native_a32_vfp_fast.h NÃO servem ali: as contas AUXILIARES deles
+// sm3dl_native_a32_vfp_fast.h NÃO servem ali: as contas AUXILIARES deles
 // (o TwoSum da soma, o produto exato em double convertido para float)
 // levantam flags no FPSR que o resultado não levanta e que vazam para o
 // guest:
@@ -214,50 +214,50 @@ inline void Compare(uint32_t& fpscr, Oot3dAotLazyFlags& flags, uint32_t left,
 //   - produto: a conversão double -> float detecta tininess ANTES do
 //     arredondamento (ARMv8) e levanta UFC num produto que arredonda para
 //     ±2^-126, onde o modelo de software só levanta IXC (FZ=0, RN:
-//     oot3d_translate_mtx3x4_local com 2^-24 * -0x8C7FFFFF).
+//     sm3dl_translate_mtx3x4_local com 2^-24 * -0x8C7FFFFF).
 // Nos outros hosts não há escopo FP guest (as flags do host nunca chegam ao
 // FPSCR) e o código gerado usa os caminhos rápidos: continuam aqui.
 namespace Vfp {
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
 inline void Add(uint32_t& d, uint32_t l, uint32_t r, uint32_t& fpscr) noexcept {
-    Oot3dVfpZeroAwareAdd(d, l, r, fpscr);
+    Sm3dlVfpZeroAwareAdd(d, l, r, fpscr);
 }
 inline void Subtract(uint32_t& d, uint32_t l, uint32_t r, uint32_t& fpscr) noexcept {
-    Oot3dVfpZeroAwareSubtract(d, l, r, fpscr);
+    Sm3dlVfpZeroAwareSubtract(d, l, r, fpscr);
 }
 inline void Multiply(uint32_t& d, uint32_t l, uint32_t r, uint32_t& fpscr) noexcept {
-    Oot3dVfpZeroAwareMultiply(d, l, r, fpscr);
+    Sm3dlVfpZeroAwareMultiply(d, l, r, fpscr);
 }
 // VMLA: d = acc + l * r.
 inline void MultiplyAccumulate(uint32_t& d, uint32_t acc, uint32_t l, uint32_t r,
                                uint32_t& fpscr) noexcept {
-    Oot3dVfpZeroAwareMultiplyAccumulate(d, acc, l, r, fpscr);
+    Sm3dlVfpZeroAwareMultiplyAccumulate(d, acc, l, r, fpscr);
 }
 // VMLS: d = acc - l * r.
 inline void MultiplySubtract(uint32_t& d, uint32_t acc, uint32_t l, uint32_t r,
                              uint32_t& fpscr) noexcept {
-    Oot3dVfpZeroAwareMultiplySubtract(d, acc, l, r, fpscr);
+    Sm3dlVfpZeroAwareMultiplySubtract(d, acc, l, r, fpscr);
 }
 inline void SquareRoot(uint32_t& d, uint32_t value, uint32_t& fpscr) noexcept {
-    Oot3dVfpZeroAwareSquareRoot(d, value, fpscr);
+    Sm3dlVfpZeroAwareSquareRoot(d, value, fpscr);
 }
 #else
 inline void Add(uint32_t& d, uint32_t l, uint32_t r, uint32_t& fpscr) noexcept {
-    d = Commit(fpscr, Oot3dVfpAdd(l, r, fpscr));
+    d = Commit(fpscr, Sm3dlVfpAdd(l, r, fpscr));
 }
 inline void Subtract(uint32_t& d, uint32_t l, uint32_t r, uint32_t& fpscr) noexcept {
-    d = Commit(fpscr, Oot3dVfpSubtract(l, r, fpscr));
+    d = Commit(fpscr, Sm3dlVfpSubtract(l, r, fpscr));
 }
 inline void Multiply(uint32_t& d, uint32_t l, uint32_t r, uint32_t& fpscr) noexcept {
-    d = Commit(fpscr, Oot3dVfpMultiply(l, r, fpscr));
+    d = Commit(fpscr, Sm3dlVfpMultiply(l, r, fpscr));
 }
 inline void MultiplyAccumulate(uint32_t& d, uint32_t acc, uint32_t l, uint32_t r,
                                uint32_t& fpscr) noexcept {
-    d = Commit(fpscr, Oot3dVfpMultiplyAccumulate(acc, l, r, fpscr));
+    d = Commit(fpscr, Sm3dlVfpMultiplyAccumulate(acc, l, r, fpscr));
 }
 inline void MultiplySubtract(uint32_t& d, uint32_t acc, uint32_t l, uint32_t r,
                              uint32_t& fpscr) noexcept {
-    d = Commit(fpscr, Oot3dVfpMultiplySubtract(acc, l, r, fpscr));
+    d = Commit(fpscr, Sm3dlVfpMultiplySubtract(acc, l, r, fpscr));
 }
 inline void SquareRoot(uint32_t& d, uint32_t value, uint32_t& fpscr) noexcept {
     d = Commit(fpscr, a32::VfpBinary32SquareRoot(value, fpscr));
@@ -265,14 +265,14 @@ inline void SquareRoot(uint32_t& d, uint32_t value, uint32_t& fpscr) noexcept {
 #endif
 // VCVT.F32.S32 e VCVT.S32.F32 (nativos no AArch64, software nos outros).
 inline void FromSigned(uint32_t& d, uint32_t value, uint32_t& fpscr) noexcept {
-#if OOT3D_GUEST_FP_AARCH64
-    Oot3dVfpNativeFromSigned(d, value, fpscr);
+#if SM3DL_GUEST_FP_AARCH64
+    Sm3dlVfpNativeFromSigned(d, value, fpscr);
 #else
-    d = Commit(fpscr, Oot3dVfpFromSigned(value, fpscr));
+    d = Commit(fpscr, Sm3dlVfpFromSigned(value, fpscr));
 #endif
 }
 inline void ToSigned(uint32_t& d, uint32_t value, uint32_t& fpscr) noexcept {
-    Oot3dVfpNativeToSigned(d, value, fpscr);
+    Sm3dlVfpNativeToSigned(d, value, fpscr);
 }
 } // namespace Vfp
 
@@ -295,17 +295,17 @@ inline bool SinglePageReadable(const NativeA32Memory& memory, uint32_t address,
 }
 
 // Registradores guest em variáveis locais, com saída exata por limite de
-// orçamento de blocos: Enter() faz o que Oot3dAotEnterBlock faria num bloco
+// orçamento de blocos: Enter() faz o que Sm3dlAotEnterBlock faria num bloco
 // sem gancho; quando o orçamento acaba, BlockLimit() grava o estado como a
 // tradução deixaria naquele ponto (registradores e flags preguiçosas) e
 // devolve o mesmo fluxo de saída.
 struct LocalGuest {
-    Oot3dWholeAotContext& Context;
-    Oot3dAotArchitecturalState& State;
+    Sm3dlWholeAotContext& Context;
+    Sm3dlAotArchitecturalState& State;
     std::array<uint32_t, 15> R;
-    Oot3dAotLazyFlags Flags;
+    Sm3dlAotLazyFlags Flags;
 
-    LocalGuest(Oot3dWholeAotContext& context, Oot3dAotArchitecturalState& state) noexcept
+    LocalGuest(Sm3dlWholeAotContext& context, Sm3dlAotArchitecturalState& state) noexcept
         : Context(context), State(state), R(state.R), Flags(state.Flags) {}
 
     bool Enter() noexcept {
@@ -317,16 +317,16 @@ struct LocalGuest {
         State.R = R;
         State.Flags = Flags;
     }
-    Oot3dWholeAotFlow BlockLimit(uint32_t pc) noexcept {
+    Sm3dlWholeAotFlow BlockLimit(uint32_t pc) noexcept {
         Flush();
-        return Oot3dAotBlockLimit(Context, pc);
+        return Sm3dlAotBlockLimit(Context, pc);
     }
 };
 
 // Acesso à tabela de páginas rápidas de NativeA32Memory sem mudar o cabeçalho
 // (que é incluído por todos os shards: mudá-lo recompilaria os 256). Usa a
 // regra padrão de que instanciações explícitas podem nomear membros privados.
-// As constantes abaixo espelham as de oot3d_native_a32_memory.h e
+// As constantes abaixo espelham as de sm3dl_native_a32_memory.h e
 // FastPageOf/ResolveCursor reproduzem FastPageFor + o teste do caminho rápido
 // de ReadFast/WriteFast; CommitSamples, CopyRun e afins reproduzem a
 // contabilidade de WriteFast.
@@ -411,8 +411,8 @@ inline void CommitSamples(NativeA32Memory& memory, uint64_t* const* stamps, uint
     generation += uint64_t{slots} * samples;
 }
 
-inline Oot3dAotFlagMask Mask(uint8_t bits) noexcept {
-    return static_cast<Oot3dAotFlagMask>(bits);
+inline Sm3dlAotFlagMask Mask(uint8_t bits) noexcept {
+    return static_cast<Sm3dlAotFlagMask>(bits);
 }
 
 // A geração de escrita aguenta `writes` incrementos sem dar a volta (na volta
@@ -492,22 +492,22 @@ void FillBytes(NativeA32Memory& memory, uint32_t to, uint8_t value, uint32_t byt
 
 } // namespace
 
-size_t Oot3dGuestOverrideCount() noexcept { return kOverrideCount; }
+size_t Sm3dlGuestOverrideCount() noexcept { return kOverrideCount; }
 
-const Oot3dGuestOverrideInfo* Oot3dGuestOverrideTable() noexcept {
+const Sm3dlGuestOverrideInfo* Sm3dlGuestOverrideTable() noexcept {
     return gOverrides;
 }
 
 namespace GuestOverrides {
 
 // ---------------------------------------------------------------------------
-// 0x00372070 oot3d_translate_mtx3x4_local (folha, 1 bloco)
+// 0x00372070 sm3dl_translate_mtx3x4_local (folha, 1 bloco)
 //   vldmia r1, {s0-s11}; vldmia r2, {s12-s14}
 //   s3/s7/s11 += linha · v (VMLA não fundido, ordem coluna a coluna)
 //   vstmia r0, {s0-s11}; bx lr
-bool Override_00372070(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_00372070(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx00372070;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -541,16 +541,16 @@ bool Override_00372070(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     std::copy(v, v + 3, guest.vfp.begin() + 12);
     guest.fpscr = fpscr;
     Consume(context, 1U);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
 // ---------------------------------------------------------------------------
 // 0x002CDE90 (folha): if (*(u8*)r0 == 0 && *(f32*)(r0+16) == 0.0f) return s0=0;
 //                     else s0 = *(f32*)(r0+4) * 0.1f
-bool Override_002CDE90(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_002CDE90(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx002CDE90;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -587,16 +587,16 @@ bool Override_002CDE90(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     }
     guest.fpscr = fpscr;
     Consume(context, blocks);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
 // ---------------------------------------------------------------------------
 // 0x003094CC (folha): r1 = r0 + r1*4; s0 = max(s0, 0) (VCMPE/vmovlo);
 //   if (*(f32*)(r1+72) != s0) { *(f32*)(r1+72) = s0; *(u16*)(r0+0x20) |= 8; }
-bool Override_003094CC(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_003094CC(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx003094CC;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -606,7 +606,7 @@ bool Override_003094CC(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         !VfpDefault(guest.fpscr) || !Readable(memory, slot + 72U, 4U)) {
         return Decline(kIdx);
     }
-    Oot3dAotLazyFlags flags = state.Flags; // local: ainda pode recusar
+    Sm3dlAotLazyFlags flags = state.Flags; // local: ainda pode recusar
     uint32_t fpscr = guest.fpscr;
     uint32_t s0 = guest.vfp[0];
     Compare(fpscr, flags, s0, 0x00000000U, true); // literal 0.0f em 0x00309504
@@ -635,7 +635,7 @@ bool Override_003094CC(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     }
     guest.fpscr = fpscr;
     Consume(context, blocks);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
@@ -644,9 +644,9 @@ bool Override_003094CC(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //   copia n = r2 pares de floats de r1 para buffer(*(r0+0x1C)) + 8*r3 - 4,
 //   com a leitura antecipada do primeiro float do par seguinte (inclusive na
 //   última volta, como no original).
-bool Override_002F9430(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_002F9430(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx002F9430;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -662,7 +662,7 @@ bool Override_002F9430(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         state.R[2] = r2;
         state.R[3] = r3;
         Consume(context, 2U);
-        flow = Oot3dAotReturned(state.R[14]);
+        flow = Sm3dlAotReturned(state.R[14]);
         return Accept(kIdx);
     }
     const uint32_t count = static_cast<uint32_t>(static_cast<int32_t>(r2) >> 1);
@@ -704,7 +704,7 @@ bool Override_002F9430(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     guest.vfp[0] = s0;
     guest.vfp[1] = s1;
     Consume(context, count + 3U);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
@@ -718,9 +718,9 @@ bool Override_002F9430(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //
 // A aritmética usa as MESMAS chamadas do código gerado (Vfp::, na mesma
 // ordem e com os mesmos operandos; ver o namespace Vfp). Antes usava
-// Oot3dVfpAdd/Multiply (oot3d_native_a32_vfp_fast.h) também no AArch64,
+// Sm3dlVfpAdd/Multiply (sm3dl_native_a32_vfp_fast.h) também no AArch64,
 // cujo caminho rápido faz contas de float do host: no console (e no qemu)
-// elas rodam dentro do Oot3dGuestFpScope, com o FPCR do guest e o FPSR
+// elas rodam dentro do Sm3dlGuestFpScope, com o FPCR do guest e o FPSR
 // dobrado no FPSCR guest na saída, então as flags das contas auxiliares
 // vazavam para o guest. O TwoSum da subtração s0 - s4 (`sum - a`) estoura
 // quando |s4| está perto de FLT_MAX e a soma arredonda para fora (ex.:
@@ -728,9 +728,9 @@ bool Override_002F9430(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // que a tradução não levanta (caso de regressão no teste diferencial).
 // A primeira comparação, antes da última recusa possível, fica no software
 // (Compare: só locais), igual ao valor e às flags da nativa.
-bool Override_0036E168(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_0036E168(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx0036E168;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -741,7 +741,7 @@ bool Override_0036E168(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         return Decline(kIdx);
     }
     uint32_t fpscr = guest.fpscr;
-    Oot3dAotLazyFlags flags = state.Flags; // local: ainda pode recusar
+    Sm3dlAotLazyFlags flags = state.Flags; // local: ainda pode recusar
     uint32_t s0 = guest.vfp[0], s1 = guest.vfp[1], s2 = guest.vfp[2];
     uint32_t s3 = guest.vfp[3], s5 = guest.vfp[5], s6 = guest.vfp[6];
     uint32_t r1 = state.R[1], r2 = state.R[2];
@@ -750,7 +750,7 @@ bool Override_0036E168(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     uint32_t blocks = 2U; // 0x0036E168 e 0x0036E26C
     // VCMP(E) + VMRS APSR_nzcv como no código gerado.
     const auto compare = [&](uint32_t left, uint32_t right) noexcept {
-        Oot3dVfpNativeCompare(left, right, true, fpscr);
+        Sm3dlVfpNativeCompare(left, right, true, fpscr);
         flags.AssignPackedNzcv(fpscr);
     };
     if (!flags.Z()) {
@@ -839,7 +839,7 @@ bool Override_0036E168(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     guest.vfp[6] = s6;
     guest.fpscr = fpscr;
     Consume(context, blocks);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
@@ -848,9 +848,9 @@ bool Override_0036E168(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //   Copia os dois cilindros para o rascunho global 0x00569830..0x0056985F,
 //   dist = sqrt(dx*dx + dz*dz) -> *r3; se houver sobreposição em raio e em
 //   altura, *r2 = (raio0 + raio1) - dist e r0 = 1, senão r0 = 0.
-bool Override_003325F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_003325F0(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx003325F0;
     constexpr uint32_t kScratch = 0x00569830U; // r4 depois do sub
     constexpr uint32_t kSecond = kScratch + 0x24U; // r7 = 0x00569854
@@ -899,7 +899,7 @@ bool Override_003325F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     s0 = Read32(memory, in1 + 4U);
     memory.WriteFast<uint32_t>(kCopy + 4U, s0);
     uint32_t fpscr = guest.fpscr;
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t s1 = Read32(memory, kScratch + 12U);
     s0 = Read32(memory, kCopy + 12U);
     uint32_t s2 = Read32(memory, kCopy + 20U);
@@ -959,7 +959,7 @@ bool Override_003325F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     guest.vfp[5] = s5;
     guest.fpscr = fpscr;
     Consume(context, blocks);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
@@ -969,9 +969,9 @@ bool Override_003325F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //   r3 = origem. Escreve o cabeçalho de configuração, o cabeçalho de dados e os
 //   n vetores com os componentes invertidos (w, z, y, x), termina a lista com
 //   um zero e avança *(r0+8).
-bool Override_00307C94(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_00307C94(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx00307C94;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -983,7 +983,7 @@ bool Override_00307C94(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         if (!Budget(context, 1U)) return Decline(kIdx);
         state.Flags.SetSubtract(count, 1U, Mask(0xFU));
         Consume(context, 1U);
-        flow = Oot3dAotReturned(state.R[14]);
+        flow = Sm3dlAotReturned(state.R[14]);
         return Accept(kIdx);
     }
     const uint32_t sp = state.R[13];
@@ -1016,14 +1016,14 @@ bool Override_00307C94(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     s0 = Read32(memory, source + 8U);
     memory.WriteFast<uint32_t>(r12 + 16U, s0);
     uint32_t r1 = 0xFFFFFFFDU - (r2x4 - 4U);
-    uint32_t r2 = Oot3dAotAsr(r1, 31U);
+    uint32_t r2 = Sm3dlAotAsr(r1, 31U);
     s0 = Read32(memory, source + 4U);
     memory.WriteFast<uint32_t>(r12 + 20U, s0);
-    r1 = r1 + Oot3dAotLsr(r2, 30U);
+    r1 = r1 + Sm3dlAotLsr(r2, 30U);
     s0 = Read32(memory, source);
-    const uint32_t r6 = Oot3dAotAsr(r1, 2U);
+    const uint32_t r6 = Sm3dlAotAsr(r1, 2U);
     uint32_t r3 = 0U - r6;
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     flags.SetSubtract(r3, 0U, Mask(0xFU));
     uint32_t r5 = r12 + 28U;
     memory.WriteFast<uint32_t>(r12 + 24U, s0);
@@ -1064,7 +1064,7 @@ bool Override_00307C94(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     state.Flags = flags;
     guest.vfp[0] = s0;
     Consume(context, blocks);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
@@ -1076,22 +1076,22 @@ bool Override_00307C94(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //   underflow). Recusa |x| >= 12867.57, NaN e infinito (chamada à redução
 //   0x002C0B68) e lr dentro da própria função. O retorno é ldr pc, [sp], #4:
 //   como na tradução, sai com Branch(lr).
-static void Classify002C0B34(Oot3dAotArchitecturalState& state,
-                             Oot3dAotLazyFlags& flags, uint32_t& s0) noexcept {
+static void Classify002C0B34(Sm3dlAotArchitecturalState& state,
+                             Sm3dlAotLazyFlags& flags, uint32_t& s0) noexcept {
     uint32_t r0 = state.R[0];
     s0 = r0; // vmov s0, r0
     r0 = s0; // vmov r0, s0
-    uint32_t r1 = Oot3dAotLsl(r0, 1U);
-    auto shifted = Oot3dAotShiftImmediate(r1, 0U, 8U, flags.C());
+    uint32_t r1 = Sm3dlAotLsl(r0, 1U);
+    auto shifted = Sm3dlAotShiftImmediate(r1, 0U, 8U, flags.C());
     r0 = shifted.Value;
     flags.SetLogical(r0, shifted.Carry, Mask(0x4U));
     if (!flags.Z()) r0 = 0x00000004U;
-    shifted = Oot3dAotShiftImmediate(r1, 1U, 24U, flags.C());
+    shifted = Sm3dlAotShiftImmediate(r1, 1U, 24U, flags.C());
     uint32_t r2 = shifted.Value;
     flags.SetLogical(r2, shifted.Carry, Mask(0x6U));
     if (!flags.Z()) r0 |= 0x00000001U;
     r2 = 0xFF000000U;
-    shifted = Oot3dAotShiftImmediate(r1, 0U, 0U, flags.C());
+    shifted = Sm3dlAotShiftImmediate(r1, 0U, 0U, flags.C());
     r1 = r2 & ~shifted.Value;
     flags.SetLogical(r1, shifted.Carry, Mask(0x4U));
     if (flags.Z()) r0 |= 0x00000002U;
@@ -1102,9 +1102,9 @@ static void Classify002C0B34(Oot3dAotArchitecturalState& state,
     state.R[2] = r2;
 }
 
-bool Override_003727F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_003727F0(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx003727F0;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -1121,7 +1121,7 @@ bool Override_003727F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         return Decline(kIdx);
     }
     uint32_t fpscr = guest.fpscr;
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t s0 = x, s1 = guest.vfp[1], s2 = guest.vfp[2], s3 = guest.vfp[3];
     uint32_t r0 = 0x7E921FB6U;
     const uint32_t r1In = x;
@@ -1182,13 +1182,13 @@ bool Override_003727F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         // (2|x| < 0x73000000). Então 2|x| < 0xFF000000, C fica limpo e o
         // ramo 0x003728CC (NaN/inf) não é alcançável por aqui.
         blocks += 1U;
-        r0 = Oot3dAotLsl(s16, 1U);
+        r0 = Sm3dlAotLsl(s16, 1U);
         flags.SetSubtract(r0, 0xFF000000U, Mask(0xFU));
         {
             // 0x003728AC: bl 0x002C0B34; 0x003728B4: cmp r0, #4; bleq 0x002C0B24
             blocks += 3U;
             r0 = s16;
-            OOT3D_AOT_STAT(context.Stats.DirectCalls);
+            SM3DL_AOT_STAT(context.Stats.DirectCalls);
             r14 = 0x003728B4U;
             state.R[0] = r0;
             state.R[1] = r1;
@@ -1200,7 +1200,7 @@ bool Override_003727F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
             flags.SetSubtract(r0, 0x00000004U, Mask(0xFU));
             if (flags.Z()) {
                 blocks += 1U; // 0x002C0B24
-                OOT3D_AOT_STAT(context.Stats.DirectCalls);
+                SM3DL_AOT_STAT(context.Stats.DirectCalls);
                 r14 = 0x003728BCU;
                 s0 = 0x10000000U; // literal em 0x002C0B30
                 Vfp::Multiply(s0, s0, s0, fpscr);
@@ -1262,7 +1262,7 @@ bool Override_003727F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                 guest.vfp[17] = s17;
                 guest.fpscr = fpscr;
                 Consume(context, blocks);
-                flow = Oot3dAotBranch(target);
+                flow = Sm3dlAotBranch(target);
                 return Accept(kIdx);
             }
             blocks += 1U; // 0x00372968
@@ -1288,7 +1288,7 @@ bool Override_003727F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     guest.vfp[17] = s17;
     guest.fpscr = fpscr;
     Consume(context, blocks);
-    flow = Oot3dAotBranch(target);
+    flow = Sm3dlAotBranch(target);
     return Accept(kIdx);
 }
 
@@ -1306,9 +1306,9 @@ bool Override_003727F0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // 0x004A022C: atraso de até 4 canais. r0 = estado do efeito, r1 = 4 ponteiros
 // de entrada/saída. Por amostra: d = atraso[i]; s = round0(d * ganho >> 7);
 // y = (k1 * (x - s) + k2 * fb) >> 7; fb = atraso[i] = y; x = d.
-bool Override_004A022C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_004A022C(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx004A022C;
     static_cast<void>(frame);
     auto& memory = context.Memory;
@@ -1357,7 +1357,7 @@ bool Override_004A022C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     flags.SetSubtract(R[2], 0U, Mask(0xFU));
     if (flags.Z()) {
         g.Flush();
-        flow = Oot3dAotReturned(R[14]);
+        flow = Sm3dlAotReturned(R[14]);
         return Accept(kIdx);
     }
     // 0x004A0238: push {r4-r11, lr}; sub sp, #16; cópia dos 4 ponteiros
@@ -1429,14 +1429,14 @@ bool Override_004A022C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                         r3 = CursorLoad(delay, i);
                         r10 = gain;
                         r12 = static_cast<int32_t>(r3) >= 0
-                                  ? Oot3dAotAsr(r10 * r3, 7U)
-                                  : 0U - Oot3dAotAsr(r10 * (0U - r3), 7U);
+                                  ? Sm3dlAotAsr(r10 * r3, 7U)
+                                  : 0U - Sm3dlAotAsr(r10 * (0U - r3), 7U);
                         r10 = CursorLoad(io, i);
                         r11 = state;
                         r14 = mix;
                         r12 = r10 - r12;
                         r10 = feedback * r11;
-                        r12 = Oot3dAotAsr(r14 * r12 + r10, 7U);
+                        r12 = Sm3dlAotAsr(r14 * r12 + r10, 7U);
                         state = r12;
                         CursorStore(delay, i, r12);
                         CursorStore(io, i, r3);
@@ -1466,14 +1466,14 @@ bool Override_004A022C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                     if (!g.Enter()) { flow = g.BlockLimit(0x004A02BCU); return Accept(kIdx); }
                     R[10] = Read32(memory, R[0] + 0x44U);
                     R[12] = R[10] * R[3];
-                    R[12] = Oot3dAotAsr(R[12], 7U);
+                    R[12] = Sm3dlAotAsr(R[12], 7U);
                 } else {
                     // 0x004A02A4
                     if (!g.Enter()) { flow = g.BlockLimit(0x004A02A4U); return Accept(kIdx); }
                     R[10] = Read32(memory, R[0] + 0x44U);
                     R[12] = 0U - R[3];
                     R[12] = R[10] * R[12];
-                    R[12] = Oot3dAotAsr(R[12], 7U);
+                    R[12] = Sm3dlAotAsr(R[12], 7U);
                     R[12] = 0U - R[12];
                 }
                 // 0x004A02C8
@@ -1485,7 +1485,7 @@ bool Override_004A022C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                 R[10] = Read32(memory, R[0] + 0x4CU);
                 R[10] = R[10] * R[11];
                 R[12] = R[14] * R[12] + R[10];
-                R[12] = Oot3dAotAsr(R[12], 7U);
+                R[12] = Sm3dlAotAsr(R[12], 7U);
                 memory.WriteFast<uint32_t>(R[6], R[12]);
                 memory.WriteFast<uint32_t>(R[5] + (R[2] << 2U), R[12]);
                 memory.WriteFast<uint32_t>(R[4] + (R[1] << 2U), R[3]);
@@ -1523,7 +1523,7 @@ bool Override_004A022C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     for (uint32_t i = 0; i < 8U; ++i) R[4 + i] = popped[i];
     R[13] += 36U;
     g.Flush();
-    flow = Oot3dAotReturned(popped[8]);
+    flow = Sm3dlAotReturned(popped[8]);
     return Accept(kIdx);
 }
 
@@ -1532,9 +1532,9 @@ bool Override_004A022C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // 0x98/0xA0/0xA8/0xAC/0xC0), filtros com arredondamento simétrico (o sinal é
 // tirado antes do >> 7) e realimentação; a saída é gravada no próprio buffer
 // de entrada de cada canal.
-bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_004A0338(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx004A0338;
     static_cast<void>(frame);
     auto& memory = context.Memory;
@@ -1588,7 +1588,7 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     flags.SetSubtract(R[2], 0U, Mask(0xFU));
     if (flags.Z()) {
         g.Flush();
-        flow = Oot3dAotReturned(R[14]);
+        flow = Sm3dlAotReturned(R[14]);
         return Accept(kIdx);
     }
     // 0x004A0344: push {r4-r11, lr}; sub sp, #36; cópia dos 4 ponteiros
@@ -1693,10 +1693,10 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                     r2 = CursorLoad(c, n);
                     st4 = r11;
                     if (static_cast<int32_t>(r2) >= 0) {
-                        r11 = Oot3dAotAsr(kB8 * r2, 7U);
+                        r11 = Sm3dlAotAsr(kB8 * r2, 7U);
                     } else {
                         r14 = kB8;
-                        r11 = 0U - Oot3dAotAsr(r14 * (0U - r2), 7U);
+                        r11 = 0U - Sm3dlAotAsr(r14 * (0U - r2), 7U);
                     }
                     r11 = r11 + r7;
                     CursorStore(c, n, r11);
@@ -1704,10 +1704,10 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                     r8 = pointerD;
                     r2 = CursorLoad(d, n);
                     if (static_cast<int32_t>(r2) >= 0) {
-                        r11 = Oot3dAotAsr(kBC * r2, 7U);
+                        r11 = Sm3dlAotAsr(kBC * r2, 7U);
                     } else {
                         r14 = kBC;
-                        r11 = 0U - Oot3dAotAsr(r14 * (0U - r2), 7U);
+                        r11 = 0U - Sm3dlAotAsr(r14 * (0U - r2), 7U);
                     }
                     r7 = r7 + r11;
                     CursorStore(d, n, r7);
@@ -1718,32 +1718,32 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                     r7 = CursorLoad(e, n);
                     r14 = r7;
                     if (static_cast<int32_t>(r7) >= 0) {
-                        r14 = Oot3dAotAsr(r14 * r2, 7U);
+                        r14 = Sm3dlAotAsr(r14 * r2, 7U);
                     } else {
                         ++blocks; // 0x004A0480
-                        r14 = 0U - Oot3dAotAsr((0U - r14) * r2, 7U);
+                        r14 = 0U - Sm3dlAotAsr((0U - r14) * r2, 7U);
                     }
                     r8 = r8 + r14;
                     CursorStore(e, n, r8);
                     if (static_cast<int32_t>(r8) >= 0) {
-                        r2 = Oot3dAotAsr(r8 * r2, 7U);
+                        r2 = Sm3dlAotAsr(r8 * r2, 7U);
                     } else {
                         ++blocks; // 0x004A04A4
                         r8 = 0U - r8;
-                        r2 = 0U - Oot3dAotAsr(r8 * r2, 7U);
+                        r2 = 0U - Sm3dlAotAsr(r8 * r2, 7U);
                     }
                     r8 = filter;
                     r2 = r7 - r2;
                     r7 = kE8;
                     r8 = r8 + r2;
                     r7 = r7 * r8;
-                    r2 = r2 - Oot3dAotAsr(r7, 7U);
+                    r2 = r2 - Sm3dlAotAsr(r7, 7U);
                     filter = r2;
                     r8 = kE0;
                     r7 = st4;
                     r2 = r2 * r8 + r7;
                     r7 = pointerIo;
-                    r2 = Oot3dAotAsr(r2, 7U);
+                    r2 = Sm3dlAotAsr(r2, 7U);
                     CursorStore(io, n, r2);
                     remaining -= blocks;
                 }
@@ -1793,14 +1793,14 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                 if (!g.Enter()) { flow = g.BlockLimit(0x004A0400U); return Accept(kIdx); }
                 R[11] = Read32(memory, R[0] + 0xB8U);
                 R[11] = R[11] * R[2];
-                R[11] = Oot3dAotAsr(R[11], 7U);
+                R[11] = Sm3dlAotAsr(R[11], 7U);
             } else {
                 // 0x004A03E8
                 if (!g.Enter()) { flow = g.BlockLimit(0x004A03E8U); return Accept(kIdx); }
                 R[14] = Read32(memory, R[0] + 0xB8U);
                 R[11] = 0U - R[2];
                 R[11] = R[14] * R[11];
-                R[11] = Oot3dAotAsr(R[11], 7U);
+                R[11] = Sm3dlAotAsr(R[11], 7U);
                 R[11] = 0U - R[11];
             }
             // 0x004A040C
@@ -1817,14 +1817,14 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                 if (!g.Enter()) { flow = g.BlockLimit(0x004A0444U); return Accept(kIdx); }
                 R[11] = Read32(memory, R[0] + 0xBCU);
                 R[11] = R[11] * R[2];
-                R[11] = Oot3dAotAsr(R[11], 7U);
+                R[11] = Sm3dlAotAsr(R[11], 7U);
             } else {
                 // 0x004A042C
                 if (!g.Enter()) { flow = g.BlockLimit(0x004A042CU); return Accept(kIdx); }
                 R[14] = Read32(memory, R[0] + 0xBCU);
                 R[11] = 0U - R[2];
                 R[11] = R[14] * R[11];
-                R[11] = Oot3dAotAsr(R[11], 7U);
+                R[11] = Sm3dlAotAsr(R[11], 7U);
                 R[11] = 0U - R[11];
             }
             // 0x004A0450
@@ -1840,13 +1840,13 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
             flags.SetSubtract(R[7], 0U, Mask(0x9U));
             if (flags.N() == flags.V()) {
                 R[14] = R[14] * R[2];
-                R[14] = Oot3dAotAsr(R[14], 7U);
+                R[14] = Sm3dlAotAsr(R[14], 7U);
             } else {
                 // 0x004A0480
                 if (!g.Enter()) { flow = g.BlockLimit(0x004A0480U); return Accept(kIdx); }
                 R[14] = 0U - R[14];
                 R[14] = R[14] * R[2];
-                R[14] = Oot3dAotAsr(R[14], 7U);
+                R[14] = Sm3dlAotAsr(R[14], 7U);
                 R[14] = 0U - R[14];
             }
             // 0x004A0490
@@ -1856,13 +1856,13 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
             memory.WriteFast<uint32_t>(R[11] + (R[6] << 2U), R[8]);
             if (!flags.N()) {
                 R[2] = R[8] * R[2];
-                R[2] = Oot3dAotAsr(R[2], 7U);
+                R[2] = Sm3dlAotAsr(R[2], 7U);
             } else {
                 // 0x004A04A4
                 if (!g.Enter()) { flow = g.BlockLimit(0x004A04A4U); return Accept(kIdx); }
                 R[8] = 0U - R[8];
                 R[2] = R[8] * R[2];
-                R[2] = Oot3dAotAsr(R[2], 7U);
+                R[2] = Sm3dlAotAsr(R[2], 7U);
                 R[2] = 0U - R[2];
             }
             // 0x004A04B4
@@ -1877,14 +1877,14 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
             R[4] += 1U;
             R[5] += 1U;
             R[6] += 1U;
-            R[2] = R[2] - Oot3dAotAsr(R[7], 7U);
+            R[2] = R[2] - Sm3dlAotAsr(R[7], 7U);
             memory.WriteFast<uint32_t>(R[9] + 0xCCU, R[2]);
             R[8] = Read32(memory, R[0] + 0xE0U);
             R[7] = Read32(memory, R[13] + 0x4U);
             R[2] = R[2] * R[8] + R[7];
             R[7] = R[13] + 0x10U;
             R[7] = Read32(memory, R[7] + (R[10] << 2U));
-            R[2] = Oot3dAotAsr(R[2], 7U);
+            R[2] = Sm3dlAotAsr(R[2], 7U);
             memory.WriteFast<uint32_t>(R[7] + (R[1] << 2U), R[2]);
             R[1] += 1U;
             flags.SetSubtract(R[1], 0x000000A0U, Mask(0x9U));
@@ -1919,7 +1919,7 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     for (uint32_t i = 0; i < 8U; ++i) R[4 + i] = popped[i];
     R[13] += 36U;
     g.Flush();
-    flow = Oot3dAotReturned(popped[8]);
+    flow = Sm3dlAotReturned(popped[8]);
     return Accept(kIdx);
 }
 
@@ -1936,9 +1936,9 @@ bool Override_004A0338(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // próprios, então intervalos guest disjuntos são disjuntos no host) e tudo
 // em páginas rápidas; o resto (cabeçalho e cauda) usa as mesmas chamadas
 // ReadWordsFast/WriteWordsFast/ReadFast/WriteFast da tradução.
-bool Override_00371738(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_00371738(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx00371738;
     static_cast<void>(frame);
     auto& memory = context.Memory;
@@ -1996,9 +1996,9 @@ bool Override_00371738(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     }
     // 0x0037176C
     {
-        const auto shifted = Oot3dAotShiftImmediate(R[2], 0U, 28U, flags.C());
+        const auto shifted = Sm3dlAotShiftImmediate(R[2], 0U, 28U, flags.C());
         R[12] = shifted.Value;
-        Oot3dAotSetLogicalFlags(flags, R[12], shifted.Carry, Mask(0xAU));
+        Sm3dlAotSetLogicalFlags(flags, R[12], shifted.Carry, Mask(0xAU));
     }
     if (flags.C()) {
         uint32_t words[4];
@@ -2039,9 +2039,9 @@ bool Override_00371738(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         R[13] += 32U;
     }
     {
-        const auto shifted = Oot3dAotShiftImmediate(R[2], 0U, 30U, flags.C());
+        const auto shifted = Sm3dlAotShiftImmediate(R[2], 0U, 30U, flags.C());
         R[12] = shifted.Value;
-        Oot3dAotSetLogicalFlags(flags, R[12], shifted.Carry, Mask(0xEU));
+        Sm3dlAotSetLogicalFlags(flags, R[12], shifted.Carry, Mask(0xEU));
     }
     if (flags.C()) {
         R[3] = Read32(memory, R[1]);
@@ -2050,14 +2050,14 @@ bool Override_00371738(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         R[0] += 4U;
     }
     if (flags.Z()) {
-        flow = Oot3dAotReturned(R[14]);
+        flow = Sm3dlAotReturned(R[14]);
         return Accept(kIdx);
     }
     // 0x00371794
     {
-        const auto shifted = Oot3dAotShiftImmediate(R[2], 0U, 31U, flags.C());
+        const auto shifted = Sm3dlAotShiftImmediate(R[2], 0U, 31U, flags.C());
         R[2] = shifted.Value;
-        Oot3dAotSetLogicalFlags(flags, R[2], shifted.Carry, Mask(0xEU));
+        Sm3dlAotSetLogicalFlags(flags, R[2], shifted.Carry, Mask(0xEU));
     }
     if (flags.C()) {
         uint16_t value = 0U;
@@ -2079,7 +2079,7 @@ bool Override_00371738(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         memory.WriteFast<uint8_t>(R[0], static_cast<uint8_t>(R[2]));
         R[0] += 1U;
     }
-    flow = Oot3dAotReturned(R[14]);
+    flow = Sm3dlAotReturned(R[14]);
     return Accept(kIdx);
 }
 
@@ -2093,11 +2093,11 @@ bool Override_00371738(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // Os acessos à memória são as mesmas chamadas ReadFast/WriteFast, na mesma
 // ordem (as leituras de r1/r2 vêm depois do vpush, então veem o que ele
 // escreveu se se sobrepuserem à pilha). As operações VFP são as da tradução,
-// com os zeros exatos no caminho nativo (Oot3dVfpZeroAware*: o mesmo valor e
+// com os zeros exatos no caminho nativo (Sm3dlVfpZeroAware*: o mesmo valor e
 // as mesmas flags).
-bool Override_002DCEF4(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_002DCEF4(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx002DCEF4;
     auto& guest = frame.Guest;
     auto& memory = context.Memory;
@@ -2135,9 +2135,9 @@ bool Override_002DCEF4(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     for (uint32_t row = 0; row < 3U; ++row) {
         for (uint32_t column = 0; column < 3U; ++column) {
             uint32_t& value = out[3U * row + column];
-            Oot3dVfpZeroAwareMultiply(value, b[column], a[3U * row], fpscr);
-            Oot3dVfpZeroAwareMultiplyAccumulate(value, value, b[3U + column], a[3U * row + 1U], fpscr);
-            Oot3dVfpZeroAwareMultiplyAccumulate(value, value, b[6U + column], a[3U * row + 2U], fpscr);
+            Sm3dlVfpZeroAwareMultiply(value, b[column], a[3U * row], fpscr);
+            Sm3dlVfpZeroAwareMultiplyAccumulate(value, value, b[3U + column], a[3U * row + 1U], fpscr);
+            Sm3dlVfpZeroAwareMultiplyAccumulate(value, value, b[6U + column], a[3U * row + 2U], fpscr);
         }
     }
     // vpop {d8}; vstmia r0, {s0-s8}
@@ -2151,14 +2151,14 @@ bool Override_002DCEF4(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     guest.fpscr = fpscr;
     R[2] = r2 + 24U;
     R[3] = 12U;
-    Oot3dAotSetSubtractFlags(state.Flags, 12U, 12U, Mask(0xFU));
+    Sm3dlAotSetSubtractFlags(state.Flags, 12U, 12U, Mask(0xFU));
     Consume(context, 2U);
-    flow = Oot3dAotReturned(R[14]);
+    flow = Sm3dlAotReturned(R[14]);
     return Accept(kIdx);
 }
 
 // ===========================================================================
-// Substituições de bloco (ver oot3d_native_guest_overrides.h).
+// Substituições de bloco (ver sm3dl_native_guest_overrides.h).
 
 // ---------------------------------------------------------------------------
 // 0x00466E68 MeshCommandPacket_Submit, cópia do pacote para a lista de
@@ -2168,8 +2168,8 @@ bool Override_002DCEF4(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //          [r1 += 8] = ip; bne
 // Lê [src, src + 8n + 4) (a última palavra é a leitura antecipada) e escreve
 // [dst, dst + 8n) em palavras crescentes.
-bool Override_00466E68(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_00466E68(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx00466E68;
     static_cast<void>(frame);
@@ -2197,7 +2197,7 @@ bool Override_00466E68(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     R[2] = 0U;
     R[3] = Read32(memory, src + bytes);
     R[12] = Read32(memory, src + bytes - 4U);
-    Oot3dAotSetSubtractFlags(state.Flags, 1U, 1U, Mask(0xFU));
+    Sm3dlAotSetSubtractFlags(state.Flags, 1U, 1U, Mask(0xFU));
     resumePc = 0x00466E94U;
     return Accept(kIdx);
 }
@@ -2208,8 +2208,8 @@ bool Override_00466E68(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //   strb r5, [r0], #1; r2 = [r8 + 0x4C] + r1; cmp r2, r0; bhi (volta)
 // O limite é relido a cada volta; se o próprio laço escrevesse sobre
 // [r8 + 0x4C] o limite mudaria, e aí a substituição recusa.
-bool Override_003247B0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_003247B0(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx003247B0;
     static_cast<void>(frame);
@@ -2238,9 +2238,9 @@ bool Override_003247B0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     FillBytes(memory, start, static_cast<uint8_t>(R[5]), done);
     R[0] = start + done;
     R[2] = limit;
-    Oot3dAotSetSubtractFlags(state.Flags, limit, start + done, Mask(0xFU));
+    Sm3dlAotSetSubtractFlags(state.Flags, limit, start + done, Mask(0xFU));
     if (done < count) {
-        flow = Oot3dAotBlockLimit(context, 0x003247B0U);
+        flow = Sm3dlAotBlockLimit(context, 0x003247B0U);
         resumePc = 0U;
     } else {
         resumePc = 0x003247C4U;
@@ -2258,9 +2258,9 @@ bool Override_003247B0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // restaurado: r14 sai = r0 + 0xA98).
 // As leituras não podem cair sobre a pilha empilhada (senão leriam r4/lr):
 // aí recusa. Tudo é simulado em locais e só depois gravado.
-bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_0047AF24(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx0047AF24;
     static_cast<void>(frame);
     auto& memory = context.Memory;
@@ -2273,7 +2273,7 @@ bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     const auto readable = [&](uint32_t address, uint32_t size) {
         return SinglePageReadable(memory, address, size) && !Overlaps(address, size, sp - 8U, 8U);
     };
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t r0 = R[2], r1 = R[1], r2 = R[2], r3 = 0U, r12 = R[0];
     uint32_t r14 = r12 + 0x00000800U;
     r14 += 0x00000298U;
@@ -2287,11 +2287,11 @@ bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
             uint16_t value = 0U;
             memory.ReadFast<uint16_t>(address, &value);
             r2 = value;
-            Oot3dAotSetLogicalFlags(flags, r2 & 0x00000001U, flags.C(), Mask(0x4U));
+            Sm3dlAotSetLogicalFlags(flags, r2 & 0x00000001U, flags.C(), Mask(0x4U));
         }
         if (!flags.Z()) {
             ++blocks; // 0x0047AF50
-            Oot3dAotSetSubtractFlags(flags, r3, 0x00000032U, Mask(0x2U));
+            Sm3dlAotSetSubtractFlags(flags, r3, 0x00000032U, Mask(0x2U));
             bool clear = true; // -> 0x0047AF74
             if (!flags.C()) {
                 ++blocks; // 0x0047AF58
@@ -2301,10 +2301,10 @@ bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                 uint16_t value = 0U;
                 memory.ReadFast<uint16_t>(address, &value);
                 r12 = value;
-                Oot3dAotSetLogicalFlags(flags, r12 & 0x00000001U, flags.C(), Mask(0x6U));
+                Sm3dlAotSetLogicalFlags(flags, r12 & 0x00000001U, flags.C(), Mask(0x6U));
                 if (!flags.Z()) {
                     ++blocks; // 0x0047AF6C
-                    Oot3dAotSetLogicalFlags(flags, r12 & 0x00000002U, flags.C(), Mask(0x4U));
+                    Sm3dlAotSetLogicalFlags(flags, r12 & 0x00000002U, flags.C(), Mask(0x4U));
                     if (flags.Z()) {
                         ++blocks; // 0x0047AF7C
                         clear = false;
@@ -2322,10 +2322,10 @@ bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
                 r12 = 0x00000000U;
             }
             ++blocks; // 0x0047AF8C
-            Oot3dAotSetSubtractFlags(flags, r12, 0x00000000U, Mask(0x4U));
+            Sm3dlAotSetSubtractFlags(flags, r12, 0x00000000U, Mask(0x4U));
             if (!flags.Z()) {
                 ++blocks; // 0x0047AF94
-                Oot3dAotSetSubtractFlags(flags, r12, r0, Mask(0xFU));
+                Sm3dlAotSetSubtractFlags(flags, r12, r0, Mask(0xFU));
                 if (flags.Z()) {
                     tail = true;
                     break;
@@ -2334,7 +2334,7 @@ bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         }
         ++blocks; // 0x0047AFA0
         r3 += 0x00000001U;
-        Oot3dAotSetSubtractFlags(flags, r3, 0x00000032U, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r3, 0x00000032U, Mask(0xFU));
         if (flags.N() == flags.V()) break;
     }
     ++blocks; // 0x00483C9C ou 0x0047AFAC
@@ -2360,7 +2360,7 @@ bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         R[1] = r1;
         R[14] = r14;
     }
-    flow = Oot3dAotReturned(pushed[1]);
+    flow = Sm3dlAotReturned(pushed[1]);
     return Accept(kIdx);
 }
 
@@ -2369,9 +2369,9 @@ bool Override_0047AF24(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // 0x004EA254 para a pilha e procura r0 aos pares (índices 0..63, lendo além
 // da cópia: r4/r5 empilhados e o quadro do chamador, como o original);
 // devolve o índice ou -1.
-bool Override_00307B50(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_00307B50(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx00307B50;
     constexpr uint32_t kTable = 0x004EA254U; // literal em 0x00307BD4
     static_cast<void>(frame);
@@ -2394,18 +2394,18 @@ bool Override_00307B50(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         value = Read32(memory, address);
         return true;
     };
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t r0 = 0U, r1 = 0U;
     uint32_t blocks = 1U; // 0x00307B50
     bool found = false;
     while (true) {
         ++blocks; // 0x00307B8C
         if (!word(r0, r1)) return Decline(kIdx);
-        Oot3dAotSetSubtractFlags(flags, r1, key, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r1, key, Mask(0xFU));
         if (flags.Z()) { found = true; break; }
         ++blocks; // 0x00307B98
         if (!word(r0 + 1U, r1)) return Decline(kIdx);
-        Oot3dAotSetSubtractFlags(flags, r1, key, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r1, key, Mask(0xFU));
         if (flags.Z()) {
             ++blocks; // 0x00307BA8
             r0 += 1U;
@@ -2414,7 +2414,7 @@ bool Override_00307B50(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         }
         ++blocks; // 0x00307BB8
         r0 += 2U;
-        Oot3dAotSetSubtractFlags(flags, r0, 0x00000040U, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r0, 0x00000040U, Mask(0xFU));
         if (flags.N() == flags.V()) break;
     }
     ++blocks; // 0x00307BAC ou 0x00307BC4
@@ -2430,16 +2430,16 @@ bool Override_00307B50(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     R[12] = table[15];
     R[13] = sp;
     state.Flags = flags;
-    flow = Oot3dAotReturned(R[14]);
+    flow = Sm3dlAotReturned(R[14]);
     return Accept(kIdx);
 }
 
 // ---------------------------------------------------------------------------
 // 0x00307DC8 PicaCompare_ConvertFunction (folha): o mesmo com a tabela de 8
 // meias-palavras de 0x004EA36C (índices 0..15) e resultado 0 se não achar.
-bool Override_00307DC8(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_00307DC8(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx00307DC8;
     constexpr uint32_t kTable = 0x004EA36CU; // literal em 0x00307E30
     static_cast<void>(frame);
@@ -2466,7 +2466,7 @@ bool Override_00307DC8(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         value = read;
         return true;
     };
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t r0 = 0U, r1 = table[0], r2 = table[1];
     uint32_t blocks = 1U; // 0x00307DC8
     bool found = false;
@@ -2474,11 +2474,11 @@ bool Override_00307DC8(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         ++blocks; // 0x00307DE8
         r1 = copy + (r0 << 1U);
         if (!half(r0, r2)) return Decline(kIdx);
-        Oot3dAotSetSubtractFlags(flags, r2, key, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r2, key, Mask(0xFU));
         if (flags.Z()) { found = true; break; }
         ++blocks; // 0x00307DF8
         if (!half(r0 + 1U, r1)) return Decline(kIdx);
-        Oot3dAotSetSubtractFlags(flags, r1, key, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r1, key, Mask(0xFU));
         if (flags.Z()) {
             ++blocks; // 0x00307E04
             r0 += 1U;
@@ -2487,7 +2487,7 @@ bool Override_00307DC8(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         }
         ++blocks; // 0x00307E14
         r0 += 2U;
-        Oot3dAotSetSubtractFlags(flags, r0, 0x00000010U, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r0, 0x00000010U, Mask(0xFU));
         if (flags.N() == flags.V()) break;
     }
     ++blocks; // 0x00307E08 ou 0x00307E20
@@ -2503,7 +2503,7 @@ bool Override_00307DC8(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     R[12] = table[3];
     R[13] = sp;
     state.Flags = flags;
-    flow = Oot3dAotReturned(R[14]);
+    flow = Sm3dlAotReturned(R[14]);
     return Accept(kIdx);
 }
 
@@ -2514,8 +2514,8 @@ bool Override_00307DC8(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 //   r12 = (r12 - 1) & 0xFF; continua enquanto r12 != r9.
 // O contador [r2] é relido e regravado a cada volta: se uma leitura do anel
 // caísse sobre ele, recusa; senão a simulação usa o valor inicial + voltas.
-bool Override_002FA674(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_002FA674(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx002FA674;
     static_cast<void>(frame);
@@ -2534,7 +2534,7 @@ bool Override_002FA674(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         !SinglePageWritable(memory, counter, 4U)) {
         return Decline(kIdx);
     }
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t r4 = R[4], r5 = R[5], r12 = R[12];
     const uint32_t initial = Read32(memory, counter);
     uint32_t writes = 0U, blocks = 0U;
@@ -2545,17 +2545,17 @@ bool Override_002FA674(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
             return Decline(kIdx);
         }
         r4 = Read32(memory, address);
-        Oot3dAotSetSubtractFlags(flags, r4, R[7], Mask(0x9U));
+        Sm3dlAotSetSubtractFlags(flags, r4, R[7], Mask(0x9U));
         if (flags.N() != flags.V()) break;
         ++blocks; // 0x002FA680
-        Oot3dAotSetSubtractFlags(flags, r4, R[8], Mask(0xDU));
+        Sm3dlAotSetSubtractFlags(flags, r4, R[8], Mask(0xDU));
         if (!flags.Z() && flags.N() == flags.V()) break;
         ++blocks; // 0x002FA688
         r5 += r4;
         r4 = initial + writes;
         r12 = (r12 - 0x00000001U) & 0x000000FFU;
         r4 += 0x00000001U;
-        Oot3dAotSetSubtractFlags(flags, r12, R[9], Mask(0x4U));
+        Sm3dlAotSetSubtractFlags(flags, r12, R[9], Mask(0x4U));
         ++writes;
         if (flags.Z()) break;
     }
@@ -2574,7 +2574,7 @@ bool Override_002FA674(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // Laços de busca das curvas de animação: acham o primeiro quadro-chave com
 // tempo (inteiro convertido para float) maior que s0/s1. Só registradores,
 // VFP e flags mudam; tudo é simulado em locais com as mesmas operações VFP
-// do código gerado (Vfp::, Oot3dVfpNativeCompare) e gravado no fim. Recusar depois de
+// do código gerado (Vfp::, Sm3dlVfpNativeCompare) e gravado no fim. Recusar depois de
 // simular é seguro: nada foi gravado no estado guest, e as flags acumuladas
 // que a VFP nativa do console já tiver levantado no FPSR são as mesmas que a
 // tradução vai levantar ao refazer as mesmas operações sobre os mesmos dados.
@@ -2593,8 +2593,8 @@ inline uint32_t SignedTurns(uint32_t limit, uint32_t index) noexcept {
 // quantidade; r0 = índice): r6 = [r2]; s1 = s0; s2 = (float)r6;
 // sai se s2 > s1; senão ++r0, r2 += 16, continua enquanto r1 > r0.
 // Retoma em 0x0030894C.
-bool Override_00308920(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_00308920(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx00308920;
     static_cast<void>(flow);
@@ -2606,7 +2606,7 @@ bool Override_00308920(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         Hooked(context, 0x00308920U, 0x00308948U)) {
         return Decline(kIdx);
     }
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t fpscr = guest.fpscr;
     uint32_t s1 = guest.vfp[1], s2 = guest.vfp[2];
     const uint32_t s0 = guest.vfp[0], r1 = R[1];
@@ -2619,12 +2619,12 @@ bool Override_00308920(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         s1 = s0;
         s2 = r6;
         Vfp::FromSigned(s2, s2, fpscr);
-        Oot3dVfpNativeCompare(s2, s1, true, fpscr);
+        Sm3dlVfpNativeCompare(s2, s1, true, fpscr);
         flags.AssignPackedNzcv(fpscr);
         if (!flags.Z() && flags.N() == flags.V()) break;
         ++blocks; // 0x0030893C
         r0 += 0x00000001U;
-        Oot3dAotSetSubtractFlags(flags, r1, r0, Mask(0xDU));
+        Sm3dlAotSetSubtractFlags(flags, r1, r0, Mask(0xDU));
         r2 += 0x00000010U;
         if (!(!flags.Z() && flags.N() == flags.V())) break;
         if (blocks >= 2U * turns) return Decline(kIdx); // não acontece (cota acima)
@@ -2643,8 +2643,8 @@ bool Override_00308920(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 
 // 0x00308604 CsabCurve_SampleRotation: o mesmo com tempos s16 (ldrsh),
 // passo de 8 bytes em r1, quantidade em r2 e s1 fixo. Retoma em 0x0030862C.
-bool Override_00308604(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_00308604(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx00308604;
     static_cast<void>(flow);
@@ -2656,7 +2656,7 @@ bool Override_00308604(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         Hooked(context, 0x00308604U, 0x00308628U)) {
         return Decline(kIdx);
     }
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t fpscr = guest.fpscr;
     uint32_t s2 = guest.vfp[2];
     const uint32_t s1 = guest.vfp[1], r2 = R[2];
@@ -2670,12 +2670,12 @@ bool Override_00308604(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         r6 = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(value)));
         s2 = r6;
         Vfp::FromSigned(s2, s2, fpscr);
-        Oot3dVfpNativeCompare(s2, s1, true, fpscr);
+        Sm3dlVfpNativeCompare(s2, s1, true, fpscr);
         flags.AssignPackedNzcv(fpscr);
         if (!flags.Z() && flags.N() == flags.V()) break;
         ++blocks; // 0x0030861C
         r0 += 0x00000001U;
-        Oot3dAotSetSubtractFlags(flags, r2, r0, Mask(0xDU));
+        Sm3dlAotSetSubtractFlags(flags, r2, r0, Mask(0xDU));
         r1 += 0x00000008U;
         if (!(!flags.Z() && flags.N() == flags.V())) break;
         if (blocks >= 2U * turns) return Decline(kIdx); // não acontece (cota acima)
@@ -2696,9 +2696,9 @@ bool Override_00308604(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // pontos (s0..s5: x0,y0,x1,y1,x2,y2) contra o quadrado do círculo (s6, s7
 // centro, s8 raio). Espelho bloco a bloco da tradução, direto no estado
 // guest: depois do teste de entrada não há recusa nem acesso à memória.
-bool Override_002BBB14(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state,
-                       Oot3dWholeAotFlow& flow) noexcept {
+bool Override_002BBB14(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state,
+                       Sm3dlWholeAotFlow& flow) noexcept {
     constexpr size_t kIdx = kIdx002BBB14;
     auto& guest = frame.Guest;
     auto& s = guest.vfp;
@@ -2709,7 +2709,7 @@ bool Override_002BBB14(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         return Decline(kIdx);
     }
     const auto compare = [&](uint32_t left, uint32_t right) {
-        Oot3dVfpNativeCompare(left, right, true, fpscr);
+        Sm3dlVfpNativeCompare(left, right, true, fpscr);
         flags.AssignPackedNzcv(fpscr);
     };
     const auto greater = [&]() { return !flags.Z() && flags.N() == flags.V(); };
@@ -2772,7 +2772,7 @@ bool Override_002BBB14(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     ++blocks; // 0x002BBBBC ou 0x002BBBC4
     state.R[0] = inside ? 1U : 0U;
     Consume(context, blocks);
-    flow = Oot3dAotReturned(state.R[14]);
+    flow = Sm3dlAotReturned(state.R[14]);
     return Accept(kIdx);
 }
 
@@ -2784,8 +2784,8 @@ bool Override_002BBB14(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 
 // 0x00303C78 (FUN_00303b24): copia 8 pares de palavras de r5 + 4*r7 para
 // r4 + 4*r7 (bloco 0x00303C78 + 8 voltas de 0x00303C8C), retoma em 0x00303CA4.
-bool Override_00303C78(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_00303C78(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx00303C78;
     static_cast<void>(frame);
@@ -2811,7 +2811,7 @@ bool Override_00303C78(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     R[2] = 0U;
     R[3] = r3;
     R[12] = r12;
-    Oot3dAotSetSubtractFlags(state.Flags, 1U, 1U, Mask(0x4U));
+    Sm3dlAotSetSubtractFlags(state.Flags, 1U, 1U, Mask(0x4U));
     resumePc = 0x00303CA4U;
     return Accept(kIdx);
 }
@@ -2819,17 +2819,17 @@ bool Override_00303C78(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // 0x0046700C MeshCommandPacket_PatchBoneUniforms: n = (r6 - 1) / 4 grupos de
 // 4 palavras de r4 copiados para r0 com a ordem invertida em cada grupo
 // (bloco 0x0046700C + n voltas de 0x00467024), retoma em 0x0046705C.
-bool Override_0046700C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_0046700C(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx0046700C;
     static_cast<void>(flow);
     auto& memory = context.Memory;
     auto& R = state.R;
     const uint32_t r3 = R[6] - 1U;
-    const uint32_t r12 = Oot3dAotAsr(r3, 31U);
-    const uint32_t r9 = r3 + Oot3dAotLsr(r12, 30U);
-    const uint32_t count = Oot3dAotAsr(r9, 2U);
+    const uint32_t r12 = Sm3dlAotAsr(r3, 31U);
+    const uint32_t r9 = r3 + Sm3dlAotLsr(r12, 30U);
+    const uint32_t count = Sm3dlAotAsr(r9, 2U);
     const uint32_t src = R[4], dst = R[0];
     // n <= 0 daria (quase) 2^32 voltas: fica com a tradução.
     if (static_cast<int32_t>(count) <= 0 || count > 0x1000U || !Budget(context, 1U + count) ||
@@ -2853,7 +2853,7 @@ bool Override_0046700C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     R[5] = dst + 16U * (count - 1U);
     R[9] = r9;
     R[12] = src + 12U + 16U * (count - 1U);
-    Oot3dAotSetSubtractFlags(state.Flags, 1U, 1U, Mask(0x6U));
+    Sm3dlAotSetSubtractFlags(state.Flags, 1U, 1U, Mask(0x6U));
     resumePc = 0x0046705CU;
     return Accept(kIdx);
 }
@@ -2868,15 +2868,15 @@ bool Override_0046700C(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 // Retoma em 0x003563EC ou 0x0035646C. Como nada é escrito, o fim do
 // orçamento de blocos no meio do percurso é reproduzido exatamente (fluxo de
 // limite no bloco que não pôde entrar) em vez de recusar.
-bool Override_003563E0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
-                       Oot3dAotArchitecturalState& state, Oot3dWholeAotFlow& flow,
+bool Override_003563E0(Sm3dlWholeAotFrame& frame, Sm3dlWholeAotContext& context,
+                       Sm3dlAotArchitecturalState& state, Sm3dlWholeAotFlow& flow,
                        uint32_t& resumePc) noexcept {
     constexpr size_t kIdx = kIdx003563E0;
     static_cast<void>(frame);
     auto& memory = context.Memory;
     auto& R = state.R;
     if (Hooked(context, 0x003563E0U, 0x00356498U)) return Decline(kIdx);
-    Oot3dAotLazyFlags flags = state.Flags;
+    Sm3dlAotLazyFlags flags = state.Flags;
     uint32_t r1 = R[1], r4 = R[4], r5 = R[5], r6 = R[6];
     const uint32_t r2 = R[2], r3 = R[3], r7 = R[7], r8 = R[8], r12 = R[12];
     const uint32_t remaining = context.BlocksRemaining;
@@ -2904,7 +2904,7 @@ bool Override_003563E0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     while (true) {
         if (!enter(0x003563E0U)) break;
         if (!read16(r6 + 2U, r1, false)) return Decline(kIdx);
-        Oot3dAotSetSubtractFlags(flags, r1, r8, Mask(0xFU));
+        Sm3dlAotSetSubtractFlags(flags, r1, r8, Mask(0xFU));
         if (flags.Z()) {
             exitPc = 0x003563ECU;
             break;
@@ -2918,18 +2918,18 @@ bool Override_003563E0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
         if (!read16(r1 + 2U, r5, false)) return Decline(kIdx);
         r5 &= ~0x0000E000U;
         if (!vertexY(r5, r5)) return Decline(kIdx);
-        Oot3dAotSetSubtractFlags(flags, r5, r12, Mask(0xDU));
+        Sm3dlAotSetSubtractFlags(flags, r5, r12, Mask(0xDU));
         if (!lowerOrEqual()) {
             if (!enter(0x00356438U)) break;
             if (!read16(r1 + 4U, r5, false)) return Decline(kIdx);
             r5 &= ~0x0000E000U;
             if (!vertexY(r5, r5)) return Decline(kIdx);
-            Oot3dAotSetSubtractFlags(flags, r5, r12, Mask(0xDU));
+            Sm3dlAotSetSubtractFlags(flags, r5, r12, Mask(0xDU));
             if (!lowerOrEqual()) {
                 if (!enter(0x00356454U)) break;
                 if (!read16(r1 + 6U, r1, false)) return Decline(kIdx);
                 if (!vertexY(r1, r1)) return Decline(kIdx);
-                Oot3dAotSetSubtractFlags(flags, r1, r12, Mask(0xFU));
+                Sm3dlAotSetSubtractFlags(flags, r1, r12, Mask(0xFU));
                 advance = lowerOrEqual();
             }
         }
@@ -2947,7 +2947,7 @@ bool Override_003563E0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
     R[6] = r6;
     state.Flags = flags;
     if (limitPc != 0U) {
-        flow = Oot3dAotBlockLimit(context, limitPc);
+        flow = Sm3dlAotBlockLimit(context, limitPc);
         resumePc = 0U;
     } else {
         resumePc = exitPc;
@@ -2956,4 +2956,4 @@ bool Override_003563E0(Oot3dWholeAotFrame& frame, Oot3dWholeAotContext& context,
 }
 
 } // namespace GuestOverrides
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

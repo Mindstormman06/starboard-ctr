@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace oot3d::recomp::a32::internal {
+namespace sm3dl::recomp::a32::internal {
 namespace {
 
 constexpr bool Matches(
@@ -675,4 +675,4 @@ ExecutionResult ExecuteCoreMemory(
     return Unsupported(raw, pc);
 }
 
-}  // namespace oot3d::recomp::a32::internal
+}  // namespace sm3dl::recomp::a32::internal

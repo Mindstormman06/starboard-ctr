@@ -1,6 +1,6 @@
 #include "recomp/a32_runtime.h"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 bool MemoryBus::Read8(uint32_t address, uint8_t* value) {
     uint32_t word = 0U;
@@ -81,4 +81,4 @@ bool MemoryBus::AtomicSwap(uint32_t address, uint8_t, uint32_t, uint32_t*,
     return false;
 }
 
-} // namespace oot3d::recomp::a32
+} // namespace sm3dl::recomp::a32

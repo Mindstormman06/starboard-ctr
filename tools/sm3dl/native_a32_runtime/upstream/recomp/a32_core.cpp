@@ -4,7 +4,7 @@
 
 #include "a32_core_internal.h"
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 namespace {
 
 constexpr std::uint32_t kSystemFormMask = 0x0FFF0FFFU;
@@ -88,4 +88,4 @@ ExecutionResult ExecuteCore(
     return internal::ExecuteCoreMemory(raw, pc, state, memory);
 }
 
-}  // namespace oot3d::recomp::a32
+}  // namespace sm3dl::recomp::a32

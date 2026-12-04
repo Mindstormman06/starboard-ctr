@@ -1,16 +1,16 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
 #include <cstdio>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Bounded test schedules use the same transaction as F1, with a disposable config.
 inline void TickDisplayDiagnostics(GraphicsSettingsRuntime& runtime, uint64_t frame) {
     static const auto sequence = [] {
-        const char* text = std::getenv("TRIAEVUM_DISPLAY_DIAGNOSTIC_SEQUENCE");
+        const char* text = std::getenv("SM3DL_DISPLAY_DIAGNOSTIC_SEQUENCE");
         if (!text) return nlohmann::json::array();
         auto steps = nlohmann::json::parse(text);
         if (!steps.is_array()) throw std::runtime_error("Display diagnostic sequence must be an array");
@@ -39,4 +39,4 @@ inline void TickDisplayDiagnostics(GraphicsSettingsRuntime& runtime, uint64_t fr
         actual.SceneWidth, actual.SceneHeight);
     std::fflush(stderr);
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

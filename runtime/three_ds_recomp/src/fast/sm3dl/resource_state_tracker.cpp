@@ -1,6 +1,6 @@
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 ResourceTransition ResourceStateTracker::PlanTransition(
     uintptr_t resource, ResourceState desired) const {
@@ -28,4 +28,4 @@ std::optional<ResourceState> ResourceStateTracker::Find(uintptr_t resource) cons
 void ResourceStateTracker::Forget(uintptr_t resource) { mStates.erase(resource); }
 void ResourceStateTracker::Clear() { mStates.clear(); }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

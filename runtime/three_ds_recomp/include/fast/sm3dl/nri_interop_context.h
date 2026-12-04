@@ -1,12 +1,12 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #include <vulkan/vulkan.h>
 
-#include "fast/oot3d/linear_scene_color.h"
-#include "fast/oot3d/renderer_validation_telemetry.h"
-#include "fast/oot3d/upscaler_contract.h"
+#include "fast/sm3dl/linear_scene_color.h"
+#include "fast/sm3dl/renderer_validation_telemetry.h"
+#include "fast/sm3dl/upscaler_contract.h"
 #include "fast/renderer/shaderc_compiler.h"
 
 #include <array>
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropAccess;
 
@@ -171,6 +171,6 @@ class NriInteropContext final {
     Renderer::CachedPassShaderCompiler mShaders;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -2,7 +2,7 @@
 // fps60 path that runs before the first draw of every host frame): the draw
 // matching between the latest and the new guest frame, the transition
 // analysis and the interpolated samples, against a frozen copy of the code it
-// replaced (oot3d_native_pica_visual_frame_reference.inc).
+// replaced (sm3dl_native_pica_visual_frame_reference.inc).
 //
 //   [scale]        equivalence (scale 0: quick run for the sanitizers): thousands of random frames (scenes of 1-420
 //                  draws with actors, skinned palettes, repeated draws,
@@ -20,9 +20,9 @@
 //
 // Run it under ASan and TSan too (the prepared transition owns scratch that
 // is reused between frames).
-#include "oot3d_native_pica_visual_frame.h"
-#include "oot3d_native_pica_visual_frame_reference.inc"
-#include "oot3d_native_pica_affine_layout.h"
+#include "sm3dl_native_pica_visual_frame.h"
+#include "sm3dl_native_pica_visual_frame_reference.inc"
+#include "sm3dl_native_pica_affine_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -42,11 +42,11 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
-namespace Ref = Oot3dNativeGame::VisualFrameReference;
+using namespace Sm3dlNativeGame;
+namespace Ref = Sm3dlNativeGame::VisualFrameReference;
 
 [[noreturn]] void Fail(const std::string& message) {
-    std::fprintf(stderr, "oot3d_native_pica_visual_frame_equivalence_tests: %s\n", message.c_str());
+    std::fprintf(stderr, "sm3dl_native_pica_visual_frame_equivalence_tests: %s\n", message.c_str());
     std::exit(1);
 }
 
@@ -68,7 +68,7 @@ Rows Rotation(float angle, float x, float y, float z, int axis = 2) {
     return rows;
 }
 
-void Put(Oot3dPicaVulkanDrawPlan& plan, size_t first, const Rows& rows) {
+void Put(Sm3dlPicaVulkanDrawPlan& plan, size_t first, const Rows& rows) {
     for (size_t i = 0; i < 3; ++i) plan.VertexShader.Uniforms.Floats[first + i] = rows[i];
 }
 
@@ -118,7 +118,7 @@ struct Scene {
     };
 
     std::vector<Bytes> VertexBuffers, IndexBuffers, BoneBuffers, Textures;
-    std::shared_ptr<const Oot3dPicaTemporalVertexProgram> CmbProgram, PlainProgram;
+    std::shared_ptr<const Sm3dlPicaTemporalVertexProgram> CmbProgram, PlainProgram;
     std::vector<Room> Rooms;
     std::vector<Actor> Actors;
     std::vector<Particles> Emitters;
@@ -129,11 +129,11 @@ struct Scene {
     uint64_t NextLifetime = 2;
 
     Scene(Rng& rng, size_t targetDraws) {
-        auto cmb = std::make_shared<Oot3dPicaTemporalVertexProgram>();
-        cmb->AffineLayout = kOot3dCmbAffineLayout;
+        auto cmb = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+        cmb->AffineLayout = kSm3dlCmbAffineLayout;
         cmb->CmbTextureCoordinates = {true, true, true};
         CmbProgram = cmb;
-        PlainProgram = std::make_shared<Oot3dPicaTemporalVertexProgram>();
+        PlainProgram = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
         for (size_t i = 0; i < 48; ++i) {
             const size_t vertices = 64 + rng.Below(600);
             std::vector<uint8_t> bytes(vertices * 32U);
@@ -222,11 +222,11 @@ struct Scene {
         }
     }
 
-    Oot3dPicaVulkanDrawPlan Base(uint64_t vertexKey, uint64_t fragmentKey) {
-        Oot3dPicaVulkanDrawPlan plan;
+    Sm3dlPicaVulkanDrawPlan Base(uint64_t vertexKey, uint64_t fragmentKey) {
+        Sm3dlPicaVulkanDrawPlan plan;
         plan.SubmissionId = NextSubmission++;
-        plan.CompositionDomain = Oot3dPicaCompositionDomain::Scene;
-        plan.Composition.Layer = Oot3dPicaCompositionLayer::OpaqueWorld;
+        plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+        plan.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
         plan.VertexShader.StateKey = vertexKey;
         plan.FragmentShader.StateKey = fragmentKey;
         plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
@@ -250,9 +250,9 @@ struct Scene {
         return plan;
     }
 
-    void AddMesh(Oot3dPicaVulkanDrawPlan& plan, size_t vertices, size_t indices, uint32_t vertexCount,
+    void AddMesh(Sm3dlPicaVulkanDrawPlan& plan, size_t vertices, size_t indices, uint32_t vertexCount,
                  bool versioned) {
-        Oot3dPicaVulkanVertexBinding binding;
+        Sm3dlPicaVulkanVertexBinding binding;
         binding.Binding = 0;
         binding.ByteStride = 32;
         binding.SharedBytes = VertexBuffers[vertices];
@@ -260,9 +260,9 @@ struct Scene {
         binding.ContentVersion = 7;
         binding.ContentVersionAvailable = versioned;
         plan.VertexBindings.push_back(std::move(binding));
-        plan.VertexAttributes.push_back({0, 0, Oot3dPicaVertexFormat::Float, 3, 0});
-        plan.VertexAttributes.push_back({1, 0, Oot3dPicaVertexFormat::SignedShort, 2, 12});
-        plan.VertexAttributes.push_back({2, 0, Oot3dPicaVertexFormat::UnsignedByte, 4, 16});
+        plan.VertexAttributes.push_back({0, 0, Sm3dlPicaVertexFormat::Float, 3, 0});
+        plan.VertexAttributes.push_back({1, 0, Sm3dlPicaVertexFormat::SignedShort, 2, 12});
+        plan.VertexAttributes.push_back({2, 0, Sm3dlPicaVertexFormat::UnsignedByte, 4, 16});
         plan.Indexed = true;
         plan.IndicesAre16Bit = true;
         plan.SharedIndexBytes = IndexBuffers[indices];
@@ -274,8 +274,8 @@ struct Scene {
         plan.State.VertexInput.IndexPhysicalAddress = plan.IndexPhysicalAddress;
     }
 
-    void AddTexture(Oot3dPicaVulkanDrawPlan& plan, size_t texture) {
-        Oot3dPicaVulkanTextureBinding binding;
+    void AddTexture(Sm3dlPicaVulkanDrawPlan& plan, size_t texture) {
+        Sm3dlPicaVulkanTextureBinding binding;
         binding.Slot = 0;
         binding.State.Enabled = true;
         binding.State.PhysicalAddress = 0x21000000U + static_cast<uint32_t>(texture) * 0x4000U;
@@ -286,11 +286,11 @@ struct Scene {
     }
 
     // One guest frame of the scene.
-    Oot3dPicaVisualFrame Next(uint64_t sequence, Rng& rng, bool chaos) {
+    Sm3dlPicaVisualFrame Next(uint64_t sequence, Rng& rng, bool chaos) {
         ++Frame;
         Camera += 0.013F;
         const float t = static_cast<float>(Frame) * 0.05F;
-        Oot3dPicaVisualFrame frame;
+        Sm3dlPicaVisualFrame frame;
         frame.Sequence = sequence;
         auto lights = std::make_shared<Fast::Renderer3ds::PicaScenePointLights>();
         lights->Count = 3;
@@ -315,7 +315,7 @@ struct Scene {
             Put(plan, 4, modelView);
             if (room.Offscreen) {
                 plan.State.Framebuffer.ColorPhysicalAddress = kShadowColor;
-                plan.Composition.Layer = Oot3dPicaCompositionLayer::Unknown;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::Unknown;
             }
             if (room.Lit) {
                 plan.LightBinding.ScenePoints = scenePoints;
@@ -347,13 +347,13 @@ struct Scene {
                 u.Floats[92] = {0, 0, 0, static_cast<float>(std::max<uint8_t>(piece.Influences, 2))};
                 Put(plan, 4, modelView);
                 for (size_t b = 0; b < bones.size(); ++b) Put(plan, 20 + 3 * b, bones[b]);
-                Oot3dPicaVulkanVertexBinding bonesBinding;
+                Sm3dlPicaVulkanVertexBinding bonesBinding;
                 bonesBinding.Binding = 1;
                 bonesBinding.ByteStride = 4;
                 bonesBinding.SharedBytes = BoneBuffers[swapped ? (piece.Bones + 1) % BoneBuffers.size()
                                                                : piece.Bones];
                 plan.VertexBindings.push_back(std::move(bonesBinding));
-                plan.VertexAttributes.push_back({6, 1, Oot3dPicaVertexFormat::UnsignedByte,
+                plan.VertexAttributes.push_back({6, 1, Sm3dlPicaVertexFormat::UnsignedByte,
                                                  std::max<uint8_t>(piece.Influences, 2), 0});
                 if (actor.Native) {
                     plan.Composition.TemporalIdentity = {actor.Owner, actor.Instance,
@@ -373,25 +373,25 @@ struct Scene {
             }
             for (size_t i = 0; i < emitter.Count; ++i) {
                 auto plan = Base(emitter.VertexKey, 140);
-                plan.Composition.Layer = Oot3dPicaCompositionLayer::Unknown;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::Unknown;
                 Put(plan, 4, view);
-                Oot3dPicaVulkanVertexBinding quad;
+                Sm3dlPicaVulkanVertexBinding quad;
                 quad.Binding = 0;
                 quad.ByteStride = 16;
                 quad.SharedBytes = VertexBuffers[emitter.Vertices];
                 plan.VertexBindings.push_back(std::move(quad));
-                plan.VertexAttributes.push_back({0, 0, Oot3dPicaVertexFormat::Float, 3, 0});
+                plan.VertexAttributes.push_back({0, 0, Sm3dlPicaVertexFormat::Float, 3, 0});
                 plan.VertexCount = 6;
                 if (emitter.PerInstance) {
-                    Oot3dPicaVulkanVertexBinding instance;
+                    Sm3dlPicaVulkanVertexBinding instance;
                     instance.Binding = 1;
                     instance.ByteStride = 12;
-                    instance.InputRate = Oot3dPicaVertexInputRate::PerInstance;
+                    instance.InputRate = Sm3dlPicaVertexInputRate::PerInstance;
                     std::array<float, 3> position{std::sin(t + i) * 30, std::cos(t * 0.7F + i) * 30, 5};
                     instance.Bytes.resize(sizeof(position));
                     std::memcpy(instance.Bytes.data(), position.data(), sizeof(position));
                     plan.VertexBindings.push_back(std::move(instance));
-                    plan.VertexAttributes.push_back({3, 1, Oot3dPicaVertexFormat::Float, 3, 0});
+                    plan.VertexAttributes.push_back({3, 1, Sm3dlPicaVertexFormat::Float, 3, 0});
                 }
                 plan.FragmentShader.Uniforms.TevConstants[2] = {1, 1, 1, std::fabs(std::sin(t + i))};
                 frame.Draws.push_back(std::move(plan));
@@ -400,7 +400,7 @@ struct Scene {
         for (size_t m = 0; m < AnimatedMeshes; ++m) {
             auto plan = Base(50, 150);
             Put(plan, 4, view);
-            Oot3dPicaVulkanVertexBinding vertices;
+            Sm3dlPicaVulkanVertexBinding vertices;
             vertices.Binding = 0;
             vertices.ByteStride = 12;
             const size_t count = 120 + 40 * m;
@@ -411,7 +411,7 @@ struct Scene {
                 std::memcpy(vertices.Bytes.data() + v * 12U, p.data(), 12U);
             }
             plan.VertexBindings.push_back(std::move(vertices));
-            plan.VertexAttributes.push_back({0, 0, Oot3dPicaVertexFormat::Float, 3, 0});
+            plan.VertexAttributes.push_back({0, 0, Sm3dlPicaVertexFormat::Float, 3, 0});
             plan.Indexed = true;
             plan.IndicesAre16Bit = false;
             plan.IndexBytes.resize(count);
@@ -427,14 +427,14 @@ struct Scene {
         frame.TopTransfer.AfterDrawSubmissionId = NextSubmission - 1;
         if (!rng.Chance(chaos ? 0.2 : 0.0)) {
             for (const auto& plan : frame.Draws)
-                frame.StrictDrawIdentities.push_back(ComputeOot3dPicaVisualDrawIdentity(plan));
+                frame.StrictDrawIdentities.push_back(ComputeSm3dlPicaVisualDrawIdentity(plan));
         }
         return frame;
     }
 
     // Structural noise: reorders, deletions, duplicates, changed layouts,
     // ambiguous native keys, odd counts. Exercises every matching stage.
-    void Disturb(Oot3dPicaVisualFrame& frame, Rng& rng) {
+    void Disturb(Sm3dlPicaVisualFrame& frame, Rng& rng) {
         auto& draws = frame.Draws;
         if (draws.empty()) return;
         const size_t edits = rng.Below(1 + draws.size() / 8);
@@ -473,7 +473,7 @@ struct Scene {
 
 template <typename T> bool SameBits(const T& a, const T& b) { return std::memcmp(&a, &b, sizeof(T)) == 0; }
 
-bool SameFragment(const Oot3dPicaFragmentUniformState& a, const Oot3dPicaFragmentUniformState& b) {
+bool SameFragment(const Sm3dlPicaFragmentUniformState& a, const Sm3dlPicaFragmentUniformState& b) {
     return SameBits(a.TevConstants, b.TevConstants) && SameBits(a.CombinerBufferColor, b.CombinerBufferColor) &&
            a.AlphaReference == b.AlphaReference && SameBits(a.FogColor, b.FogColor) &&
            SameBits(a.FogLut.Values(), b.FogLut.Values()) && SameBits(a.TextureLodBias, b.TextureLodBias) &&
@@ -492,7 +492,7 @@ bool SameLight(const Fast::Renderer3ds::PicaNativeLightBinding& a,
            a.RoomShadows == b.RoomShadows;
 }
 
-void CompareStats(const Oot3dPicaVisualTransitionStats& a, const Oot3dPicaVisualTransitionStats& b,
+void CompareStats(const Sm3dlPicaVisualTransitionStats& a, const Sm3dlPicaVisualTransitionStats& b,
                   const std::string& where) {
     const bool same =
         a.PreviousDraws == b.PreviousDraws && a.CurrentDraws == b.CurrentDraws && a.MatchedDraws == b.MatchedDraws &&
@@ -512,7 +512,7 @@ void CompareStats(const Oot3dPicaVisualTransitionStats& a, const Oot3dPicaVisual
     Require(same, "transition statistics differ " + where);
 }
 
-void CompareSamples(const Oot3dPicaVisualFrameViewSample& a, const Oot3dPicaVisualFrameViewSample& b,
+void CompareSamples(const Sm3dlPicaVisualFrameViewSample& a, const Sm3dlPicaVisualFrameViewSample& b,
                     const std::string& where) {
     Require(a.TopTransfer.CompletionId == b.TopTransfer.CompletionId &&
                 a.MemoryFills.data() == b.MemoryFills.data() && a.MemoryFills.size() == b.MemoryFills.size() &&
@@ -583,9 +583,9 @@ void RunEquivalence(uint64_t seed, size_t frames, size_t targetDraws, bool chaos
     Rng rng(seed);
     Scene scene(rng, targetDraws);
     Ref::Transition reference;
-    Oot3dPicaPreparedVisualTransition live;
-    Oot3dPicaVisualFrameViewSample referenceSample, liveSample;
-    std::optional<Oot3dPicaVisualFrame> latest;
+    Sm3dlPicaPreparedVisualTransition live;
+    Sm3dlPicaVisualFrameViewSample referenceSample, liveSample;
+    std::optional<Sm3dlPicaVisualFrame> latest;
     const std::array<float, 6> alphas{0.0F, 0.5F, 1.0F / 3.0F, 2.0F / 3.0F, 1.0F, 0.25F};
     for (size_t f = 0; f < frames; ++f) {
         auto current = scene.Next(f + 1, rng, chaos);
@@ -635,7 +635,7 @@ void RunEquivalence(uint64_t seed, size_t frames, size_t targetDraws, bool chaos
                 }
             }
             // A sample of a different pair must be refused, as before.
-            Oot3dPicaVisualFrame other;
+            Sm3dlPicaVisualFrame other;
             other.Sequence = current.Sequence + 1000;
             Require(!live.Sample(*latest, other, 0.5F, liveSample), "foreign pair sampled " + where);
         }
@@ -651,13 +651,13 @@ void Bench(size_t targetDraws, size_t frames) {
     // The same frames for both: built first, then timed.
     Rng rng(0xBE7C4 + targetDraws);
     Scene scene(rng, targetDraws);
-    std::vector<Oot3dPicaVisualFrame> sequence;
+    std::vector<Sm3dlPicaVisualFrame> sequence;
     for (size_t f = 0; f < frames; ++f) sequence.push_back(scene.Next(f + 1, rng, false));
     size_t draws = 0;
     for (const auto& frame : sequence) draws += frame.Draws.size();
     using Clock = std::chrono::steady_clock;
     const auto run = [&](auto&& prepare, auto&& sample) {
-        Oot3dPicaVisualFrameViewSample view;
+        Sm3dlPicaVisualFrameViewSample view;
         double best = 1e30;
         for (int repeat = 0; repeat < 3; ++repeat) {
             const auto start = Clock::now();
@@ -675,8 +675,8 @@ void Bench(size_t targetDraws, size_t frames) {
                               [&](const auto& a, const auto& b, float alpha, auto& view) {
                                   (void)reference.Sample(a, b, alpha, view);
                               });
-    Oot3dPicaPreparedVisualTransition live;
-    Oot3dPicaVisualInterpolationTiming timing;
+    Sm3dlPicaPreparedVisualTransition live;
+    Sm3dlPicaVisualInterpolationTiming timing;
     const double after = run([&](const auto& a, const auto& b) { (void)live.Prepare(a, b, &timing); },
                              [&](const auto& a, const auto& b, float alpha, auto& view) {
                                  (void)live.Sample(a, b, alpha, view, &timing);
@@ -694,11 +694,11 @@ void Bench(size_t targetDraws, size_t frames) {
 
 int main(int argc, char** argv) {
     // The frozen sampler knows no lead; half lead is the default since 2026-11-29.
-    setenv("TRIAEVUM_FPS60_LEAD", "0", 1);
+    setenv("SM3DL_FPS60_LEAD", "0", 1);
     // The reference sampler is the algorithm as it was before pairs made by
     // order got their own rule (camera rows only, WeakPairPolicy in
-    // oot3d_native_pica_visual_frame.cpp): compare with that rule off.
-    setenv("TRIAEVUM_INTERP_WEAK_PAIRS", "0", 1);
+    // sm3dl_native_pica_visual_frame.cpp): compare with that rule off.
+    setenv("SM3DL_INTERP_WEAK_PAIRS", "0", 1);
     if (argc > 1 && std::string_view(argv[1]) == "--bench") {
         const size_t frames = argc > 2 ? static_cast<size_t>(std::strtoul(argv[2], nullptr, 10)) : 300U;
         Bench(200, frames);
@@ -718,7 +718,7 @@ int main(int argc, char** argv) {
         uint64_t samples = 0;
         for (const auto& coverage : coverages) samples += coverage.Samples;
         std::printf("threads %zu samples %llu\n", coverages.size(), (unsigned long long)samples);
-        std::puts("oot3d_native_pica_visual_frame_equivalence_tests --threads: ok");
+        std::puts("sm3dl_native_pica_visual_frame_equivalence_tests --threads: ok");
         return 0;
     }
     const size_t scale = argc > 1 ? static_cast<size_t>(std::strtoul(argv[1], nullptr, 10)) : 1U;
@@ -746,6 +746,6 @@ int main(int argc, char** argv) {
     Require(coverage.StrictUnique && coverage.StrictOrdinal && coverage.Structural && coverage.Pipeline &&
                 coverage.Ambiguous && coverage.PerVertex && coverage.PerInstance && coverage.Carried,
             "a matching or sampling path was never exercised");
-    std::puts("oot3d_native_pica_visual_frame_equivalence_tests: ok");
+    std::puts("sm3dl_native_pica_visual_frame_equivalence_tests: ok");
     return 0;
 }

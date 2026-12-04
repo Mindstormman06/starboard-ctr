@@ -1,7 +1,7 @@
 #pragma once
 
 // Diffuse screen-space GI, milestone M5: the runtime pass object
-// (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5"). It runs the module's GPU pipeline
+// (docs/SM3DL_SCREEN_SPACE_GI.md, "M5"). It runs the module's GPU pipeline
 // (diffuse_gi_pass_plan.h) with the precompiled kernels of builtin_pass.spvpack
 // on the renderer's device: pass-owned buffers (adapter inputs, frame
 // transients, per-view histories) and two caller-owned output images,

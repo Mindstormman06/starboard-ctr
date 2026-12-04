@@ -1,11 +1,11 @@
-#include "fast/oot3d/pica_uber_effect_program.h"
+#include "fast/sm3dl/pica_uber_effect_program.h"
 #include "fast/renderer3ds/pica_motion_provenance.h"
 
-#include "fast/oot3d/pica_directional_shadow_lighting.h"
-#include "fast/oot3d/pica_reactive_mask.h"
+#include "fast/sm3dl/pica_directional_shadow_lighting.h"
+#include "fast/sm3dl/pica_reactive_mask.h"
 #include "fast/renderer3ds/pica_geometry_guide.h"
-#include "fast/oot3d/pica_shader_instrumentation.h"
-#include "fast/oot3d/pica_toon_shader.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
+#include "fast/sm3dl/pica_toon_shader.h"
 #include "fast/renderer3ds/pica_material_guide.h"
 #include "fast/renderer3ds/pica_pbr_shading.h"
 #include "fast/renderer3ds/pica_surface_lighting.h"
@@ -13,12 +13,12 @@
 
 #include <bit>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 using Decision = PicaEffectDecisions;
-using ::Oot3d::Renderer::PicaShaderHook;
-using ::Oot3d::Renderer::PicaShaderSemantic;
+using ::Sm3dl::Renderer::PicaShaderHook;
+using ::Sm3dl::Renderer::PicaShaderSemantic;
 
 constexpr unsigned kNormalShift = kPicaUberNormalShift, kNormalAtShift = kPicaUberNormalAtShift,
                    kMaterialAtShift = kPicaUberMaterialAtShift, kCoverageShift = kPicaUberCoverageShift,
@@ -26,9 +26,9 @@ constexpr unsigned kNormalShift = kPicaUberNormalShift, kNormalAtShift = kPicaUb
                    kReactiveShift = kPicaUberReactiveShift;
 constexpr unsigned kFieldMask = (1U << kPicaUberFieldBits) - 1U;
 
-std::string Bit(uint32_t bit) { return "OOT3D_U(" + std::to_string(bit) + "u)"; }
+std::string Bit(uint32_t bit) { return "SM3DL_U(" + std::to_string(bit) + "u)"; }
 std::string Field(unsigned shift, unsigned value) {
-    return "(((oot3d_uber.control.y >> " + std::to_string(shift) + "u) & " + std::to_string(kFieldMask) + "u) == " +
+    return "(((sm3dl_uber.control.y >> " + std::to_string(shift) + "u) & " + std::to_string(kFieldMask) + "u) == " +
         std::to_string(value) + "u)";
 }
 template <class Enum> std::string Is(unsigned shift, Enum value) {
@@ -49,7 +49,7 @@ struct BaseCapabilities {
 };
 
 BaseCapabilities Capabilities(const PicaUberEffectProgramRequest& request,
-                              const ::Oot3d::Renderer::PicaShaderHookLayout& hooks) {
+                              const ::Sm3dl::Renderer::PicaShaderHookLayout& hooks) {
     const auto& source = request.BaseSource;
     return {
         hooks.Has(PicaShaderSemantic::MaterialNormal),
@@ -62,16 +62,16 @@ BaseCapabilities Capabilities(const PicaUberEffectProgramRequest& request,
 }
 
 Renderer3ds::PicaPbrUberControls PbrControls() {
-    return {Bit(Decision::Pbr), "(oot3d_uber.control.z & 3u)", "((oot3d_uber.control.z & 4u) != 0u)",
-            "((oot3d_uber.control.z & 8u) != 0u)", "((oot3d_uber.control.z & 16u) != 0u)",
-            "((oot3d_uber.control.z & 32u) != 0u)"};
+    return {Bit(Decision::Pbr), "(sm3dl_uber.control.z & 3u)", "((sm3dl_uber.control.z & 4u) != 0u)",
+            "((sm3dl_uber.control.z & 8u) != 0u)", "((sm3dl_uber.control.z & 16u) != 0u)",
+            "((sm3dl_uber.control.z & 32u) != 0u)"};
 }
 
 // Branches whose identifiers the base or the variant does not declare are
 // unreachable there and omitted (PicaUberEffectSupports).
 std::string NormalWrite(bool surfaceInputs, bool materialNormal) {
     const std::string native_view(kNativeViewNormalFromDerivatives);
-    const std::string native_rotate = "oot3d_normal_guide_rotate_z(pica_normquat)";
+    const std::string native_rotate = "sm3dl_normal_guide_rotate_z(pica_normquat)";
     std::string out;
     if (surfaceInputs) {
         out += Guarded(Is(kNormalShift, Decision::NormalPath::Pbr),
@@ -84,7 +84,7 @@ std::string NormalWrite(bool surfaceInputs, bool materialNormal) {
                        "    pica_normal_guide = vec4(normal * 0.5 + 0.5, 1.0);\n");
     if (surfaceInputs)
         out += Guarded(Is(kNormalShift, Decision::NormalPath::Typed),
-                       "    pica_normal_guide = vec4(oot3d_normal_guide_typed(pica_surface_normal, " + native_view +
+                       "    pica_normal_guide = vec4(sm3dl_normal_guide_typed(pica_surface_normal, " + native_view +
                        ") * 0.5 + 0.5, 1.0);\n");
     out += Guarded(Is(kNormalShift, Decision::NormalPath::NativeView),
                    "    pica_normal_guide = vec4(" + native_view + " * 0.5 + 0.5, 1.0);\n");
@@ -94,7 +94,7 @@ std::string NormalWrite(bool surfaceInputs, bool materialNormal) {
 }
 
 constexpr std::string_view kNormalHelpers = R"glsl(
-vec3 oot3d_normal_guide_rotate_z(vec4 q) {
+vec3 sm3dl_normal_guide_rotate_z(vec4 q) {
     float qlen = dot(q, q);
     if (qlen < 0.000001) return vec3(0.0, 0.0, 1.0);
     q *= inversesqrt(qlen);
@@ -106,32 +106,32 @@ vec3 oot3d_normal_guide_rotate_z(vec4 q) {
 )glsl";
 
 constexpr std::string_view kTypedNormalHelper = R"glsl(
-vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
+vec3 sm3dl_normal_guide_typed(vec3 authored, vec3 native_normal) {
     float length2 = dot(authored, authored);
     return length2 > 1.0e-20 ? authored * inversesqrt(length2) : native_normal;
 }
 )glsl";
 
 constexpr std::string_view kCalibratedMaterial =
-    "    float oot3d_specular_peak = max(max("
+    "    float sm3dl_specular_peak = max(max("
     "secondary_fragment_color.r, secondary_fragment_color.g), "
     "secondary_fragment_color.b);\n"
-    "    float oot3d_specular_energy = dot("
+    "    float sm3dl_specular_energy = dot("
     "secondary_fragment_color.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
-    "    float oot3d_specular_response = smoothstep("
-    "0.015, 0.300, max(oot3d_specular_peak, "
-    "oot3d_specular_energy));\n"
-    "    float oot3d_material_reflectivity = mix("
-    "0.120, 1.0, oot3d_specular_response);\n"
-    "    float oot3d_material_roughness = mix("
-    "0.720, 0.160, oot3d_specular_response);\n"
+    "    float sm3dl_specular_response = smoothstep("
+    "0.015, 0.300, max(sm3dl_specular_peak, "
+    "sm3dl_specular_energy));\n"
+    "    float sm3dl_material_reflectivity = mix("
+    "0.120, 1.0, sm3dl_specular_response);\n"
+    "    float sm3dl_material_roughness = mix("
+    "0.720, 0.160, sm3dl_specular_response);\n"
     "    pica_material_guide = vec4("
-    "oot3d_material_reflectivity, oot3d_material_roughness, "
-    "(127.0 / 255.0), 0.0); // OOT3D calibrated specular material\n";
+    "sm3dl_material_reflectivity, sm3dl_material_roughness, "
+    "(127.0 / 255.0), 0.0); // SM3DL calibrated specular material\n";
 
 std::string MaterialBaseline(Decision::MaterialWriter at) {
     return Guarded(Is(kMaterialAtShift, at),
-                   "    pica_material_guide = vec4(0.0); // OOT3D material guide baseline\n");
+                   "    pica_material_guide = vec4(0.0); // SM3DL material guide baseline\n");
 }
 
 // AO texture relief with the unit and coordinate as data: the specialized
@@ -139,20 +139,20 @@ std::string MaterialBaseline(Decision::MaterialWriter at) {
 std::string ReliefPrologue(bool integerTexture0) {
     std::string hoisted, units;
     const std::initializer_list<std::string_view> outputs{
-        "oot3d_relief_slope", "oot3d_relief_dpdx", "oot3d_relief_dpdy", "oot3d_relief_duvdx", "oot3d_relief_duvdy"};
+        "sm3dl_relief_slope", "sm3dl_relief_dpdx", "sm3dl_relief_dpdy", "sm3dl_relief_duvdx", "sm3dl_relief_duvdy"};
     for (unsigned unit = integerTexture0 ? 1U : 0U; unit < 3U; ++unit) {
         std::string discarded;
         const auto taps = Renderer3ds::HoistPicaGlslDeclarations(
-            PicaTextureReliefPrologue(std::to_string(unit), "oot3d_relief_coordinate"), outputs,
+            PicaTextureReliefPrologue(std::to_string(unit), "sm3dl_relief_coordinate"), outputs,
             hoisted.empty() ? hoisted : discarded);
         units += (unit == (integerTexture0 ? 1U : 0U) ? "        if" : "        else if");
-        units += " ((oot3d_uber.control.w & 3u) == " + std::to_string(unit) + "u) {\n" + taps + "        }\n";
+        units += " ((sm3dl_uber.control.w & 3u) == " + std::to_string(unit) + "u) {\n" + taps + "        }\n";
     }
-    return "\n    // OOT3D_AO_TEXTURE_RELIEF\n" + hoisted +
+    return "\n    // SM3DL_AO_TEXTURE_RELIEF\n" + hoisted +
         Guarded(Bit(Decision::Relief),
-                "    uint oot3d_relief_index = (oot3d_uber.control.w >> 2u) & 3u;\n"
-                "    vec2 oot3d_relief_coordinate = oot3d_relief_index == 0u ? pica_texcoord0 :\n"
-                "        oot3d_relief_index == 1u ? pica_texcoord1 : pica_texcoord2;\n" + units);
+                "    uint sm3dl_relief_index = (sm3dl_uber.control.w >> 2u) & 3u;\n"
+                "    vec2 sm3dl_relief_coordinate = sm3dl_relief_index == 0u ? pica_texcoord0 :\n"
+                "        sm3dl_relief_index == 1u ? pica_texcoord1 : pica_texcoord2;\n" + units);
 }
 
 } // namespace
@@ -238,8 +238,8 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
         : Renderer3ds::PicaPbrUberShader{};
 
     // Declarations: every output, input and function any branch uses.
-    std::string declarations = "\n// OOT3D always-available effect layer\n"
-        "#define OOT3D_U(bit) ((oot3d_uber.control.x & (bit)) != 0u)\n";
+    std::string declarations = "\n// SM3DL always-available effect layer\n"
+        "#define SM3DL_U(bit) ((sm3dl_uber.control.x & (bit)) != 0u)\n";
     declarations += Renderer3ds::PicaGeometryGuideShaderLibrary();
     declarations +=
         "layout(location=1) out vec4 pica_normal_guide;\n"
@@ -251,15 +251,15 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
     declarations +=
         "layout(location=3) out vec4 pica_rigid_motion_guide;\n"
         "#define pica_transparent_depth_guide pica_rigid_motion_guide\n"
-        "layout(push_constant) uniform Oot3dDrawState { vec4 rigid_motion; vec4 jitter; } oot3d_draw;\n";
+        "layout(push_constant) uniform Sm3dlDrawState { vec4 rigid_motion; vec4 jitter; } sm3dl_draw;\n";
     if (request.TemporalInputs)
-        declarations += "layout(location=7) in vec4 oot3d_current_clip;\n"
-                        "layout(location=8) in vec4 oot3d_previous_clip;\n";
+        declarations += "layout(location=7) in vec4 sm3dl_current_clip;\n"
+                        "layout(location=8) in vec4 sm3dl_previous_clip;\n";
     const std::string block =
-        "layout(set=0,binding=15,std140) uniform Oot3dUberEffects {\n"
-        "    ToonSurfaceParameters toon;\n    uvec4 control;\n    vec4 values;\n} oot3d_uber;\n";
+        "layout(set=0,binding=15,std140) uniform Sm3dlUberEffects {\n"
+        "    ToonSurfaceParameters toon;\n    uvec4 control;\n    vec4 values;\n} sm3dl_uber;\n";
     declarations += PicaToonUberDeclarations(block, Bit(Decision::ToonVertexLighting) + " ? 1.0 : 0.0");
-    declarations += PicaTextureReliefDeclarations("oot3d_uber.values.x");
+    declarations += PicaTextureReliefDeclarations("sm3dl_uber.values.x");
     declarations += kNormalHelpers;
     declarations += kNormalGuideSurfaceFromDerivatives;
     declarations += Renderer3ds::PicaMaterialGuideShaderLibrary;
@@ -272,7 +272,7 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
                         "    uint selected = uint(pica_vsm.receiver.w);\n"
                         "    if (slot < 0) return vec3(1.0);\n"
                         "    return (selected & (1u << uint(slot))) != 0u\n"
-                        "        ? oot3d_directional_shadow_visibility(pica_surface_normal) : vec3(1.0);\n}\n";
+                        "        ? sm3dl_directional_shadow_visibility(pica_surface_normal) : vec3(1.0);\n}\n";
         std::string point(Renderer3ds::PointShadowReceiverShader());
         const std::string_view name = "float pica_point_shadow(float slot, vec3 light_to_fragment, float radius) {";
         const size_t at = point.find(name);
@@ -295,9 +295,9 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
         // Writable copies of the coordinates: a material's relief moves the
         // one it samples; the native-alpha replay restores the inputs.
         for (char index : {'0', '1', '2'})
-            atLighting += std::string("    vec2 oot3d_native_texcoord") + index + " = pica_texcoord" + index + ";\n";
+            atLighting += std::string("    vec2 sm3dl_native_texcoord") + index + " = pica_texcoord" + index + ";\n";
         for (char index : {'0', '1', '2'})
-            atLighting += std::string("    vec2 pica_texcoord") + index + " = oot3d_native_texcoord" + index + ";\n";
+            atLighting += std::string("    vec2 pica_texcoord") + index + " = sm3dl_native_texcoord" + index + ";\n";
         atLighting += pbr.MainDeclarations;
         atLighting += pbr.UnlitInputs;
         atLighting += Guarded(Bit(Decision::SurfaceLighting) + " && !" + Bit(Decision::Pbr),
@@ -306,10 +306,10 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
     if (base.MaterialNormal)
         atLighting += Guarded(Bit(Decision::ToonMaterialPath),
             "\n    primary_fragment_color.rgb = "
-            "oot3d_material_bands(primary_fragment_color.rgb, true);\n"
+            "sm3dl_material_bands(primary_fragment_color.rgb, true);\n"
             "    secondary_fragment_color.rgb = clamp("
-            "oot3d_material_bands(secondary_fragment_color.rgb, false) + "
-            "oot3d_material_rim(normal), 0.0, 1.0);\n");
+            "sm3dl_material_bands(secondary_fragment_color.rgb, false) + "
+            "sm3dl_material_rim(normal), 0.0, 1.0);\n");
     std::string atAfterTev;
     if (surface) {
         atAfterTev += Guarded(Bit(Decision::SurfaceLighting), R"glsl(
@@ -321,9 +321,9 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
         vec4 combiner_buffer = vec4(0.0);
         vec4 next_combiner_buffer = fragment_uniforms.combiner_buffer_color;
         combiner_output = vec4(0.0);
-        vec2 pica_texcoord0 = oot3d_native_texcoord0;
-        vec2 pica_texcoord1 = oot3d_native_texcoord1;
-        vec2 pica_texcoord2 = oot3d_native_texcoord2;
+        vec2 pica_texcoord0 = sm3dl_native_texcoord0;
+        vec2 pica_texcoord1 = sm3dl_native_texcoord1;
+        vec2 pica_texcoord2 = sm3dl_native_texcoord2;
 )glsl" + tev + "\n        combiner_output.rgb = surface_lit_rgb;\n    }\n");
         atAfterTev += Guarded(Bit(Decision::SurfaceLighting) + " && !" + Bit(Decision::Pbr),
                               Renderer3ds::PicaSurfaceLightingWaterShading());
@@ -344,7 +344,7 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
     }
     const std::string atBeforeDepth = Guarded(
         Bit(Decision::Toon) + " && !" + Bit(Decision::ToonMaterialPath),
-        "    combiner_output.rgb = oot3d_apply_toon(combiner_output.rgb);\n");
+        "    combiner_output.rgb = sm3dl_apply_toon(combiner_output.rgb);\n");
 
     // Epilogue: fog, normal, outline, albedo, AO, scene domain, reflection,
     // reactive, baseline, rigid motion, deferred guides, environment mix.
@@ -367,22 +367,22 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
                        "    pica_geometry_guide.a = floatBitsToUint(" + depth + ");\n");
     end += Guarded(Bit(Decision::FaceNormal),
                    "    pica_geometry_guide.g = pica_geometry_encode_normal(\n"
-                   "        pica_geometry_face_normal(pica_view, oot3d_view_dx, oot3d_view_dy));\n"
+                   "        pica_geometry_face_normal(pica_view, sm3dl_view_dx, sm3dl_view_dy));\n"
                    "    pica_geometry_guide.b = 1u;\n");
     {
         std::string albedo =
-            "    float oot3d_albedo_coverage = " + Is(kCoverageShift, Decision::Coverage::One) + " ? 1.0 : " +
+            "    float sm3dl_albedo_coverage = " + Is(kCoverageShift, Decision::Coverage::One) + " ? 1.0 : " +
             Is(kCoverageShift, Decision::Coverage::Zero) + " ? 0.0 : clamp(pica_color.a, 0.0, 1.0);\n";
         albedo += Guarded(Is(kAlbedoShift, Decision::AlbedoPath::Zero), "    pica_diffuse_albedo_guide = vec4(0.0);\n");
         if (surface) {
             albedo += Guarded(Is(kAlbedoShift, Decision::AlbedoPath::Pbr),
                 "    pica_diffuse_albedo_guide = vec4((floor(clamp(pbr_linear_to_srgb(clamp(pbr_albedo, 0.0, 1.0)), "
                 "0.0, 1.0) * 255.0 + 0.5) * 256.0 + floor(clamp(pbr_linear_to_srgb(pbr_gi_radiance), 0.0, 1.0) * "
-                "255.0 + 0.5)) / 65535.0, oot3d_albedo_coverage);\n");
+                "255.0 + 0.5)) / 65535.0, sm3dl_albedo_coverage);\n");
             albedo += Guarded(Is(kAlbedoShift, Decision::AlbedoPath::Surface),
                 "    pica_diffuse_albedo_guide = vec4((floor(surface_gi_albedo * 255.0 + 0.5) * 256.0 + "
                 "floor(clamp(surface_gi_albedo * pica_surface_gi_direct(pica_surface_unit(pica_surface_normal)), "
-                "0.0, 1.0) * 255.0 + 0.5)) / 65535.0, oot3d_albedo_coverage);\n");
+                "0.0, 1.0) * 255.0 + 0.5)) / 65535.0, sm3dl_albedo_coverage);\n");
         }
         end += Guarded(Bit(Decision::AlbedoGuide), albedo);
     }
@@ -395,14 +395,14 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
                        "\n    pica_ambient_guide = vec4(pbr_ao_response, 1.0);\n");
     if (base.AmbientResponse)
         end += Guarded(Bit(Decision::AmbientGuide) + " && " + Is(kAmbientShift, Decision::AmbientPath::Exact),
-                       "\n    pica_ambient_guide = vec4(clamp(oot3d_ao_response_rgb, vec3(0.0), vec3(1.0)), 1.0);\n");
+                       "\n    pica_ambient_guide = vec4(clamp(sm3dl_ao_response_rgb, vec3(0.0), vec3(1.0)), 1.0);\n");
     end += Guarded(Bit(Decision::SceneReset), "    pica_transparent_depth_guide = vec4(0.0);\n");
     {
-        std::string overlay = "    float oot3d_scene_alpha = " + Bit(Decision::SceneBlended) + " ? pica_color.a : 0.0;\n";
-        overlay += Guarded(Bit(Decision::SceneOutline), "    pica_normal_guide.a = oot3d_scene_alpha;\n");
-        overlay += Guarded(Bit(Decision::SceneAmbient), "    pica_ambient_guide = vec4(1.0, 1.0, 1.0, oot3d_scene_alpha);\n");
+        std::string overlay = "    float sm3dl_scene_alpha = " + Bit(Decision::SceneBlended) + " ? pica_color.a : 0.0;\n";
+        overlay += Guarded(Bit(Decision::SceneOutline), "    pica_normal_guide.a = sm3dl_scene_alpha;\n");
+        overlay += Guarded(Bit(Decision::SceneAmbient), "    pica_ambient_guide = vec4(1.0, 1.0, 1.0, sm3dl_scene_alpha);\n");
         overlay += Guarded(Bit(Decision::SceneAlbedo),
-                           "    pica_diffuse_albedo_guide = vec4(0.0, 0.0, 0.0, oot3d_scene_alpha);\n");
+                           "    pica_diffuse_albedo_guide = vec4(0.0, 0.0, 0.0, sm3dl_scene_alpha);\n");
         end += Guarded(Bit(Decision::SceneOverlay), overlay);
     }
     end += MaterialBaseline(Decision::MaterialWriter::Reflection);
@@ -411,7 +411,7 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
                        "    pica_material_guide = vec4(pbr_reflectivity, pbr_roughness, "
                        "pica_encode_reflection_weight(pbr_material.specular_reflection_weight.y), 0.0);\n");
     end += Guarded(Bit(Decision::Reflection) + " && " + Bit(Decision::ReflectionExplicit),
-                   "    pica_material_guide = vec4(oot3d_uber.values.y, oot3d_uber.values.z, (127.0 / 255.0), 0.0);\n");
+                   "    pica_material_guide = vec4(sm3dl_uber.values.y, sm3dl_uber.values.z, (127.0 / 255.0), 0.0);\n");
     end += Guarded(Bit(Decision::Reflection) + " && !" + Bit(Decision::ReflectionExplicit) + " && !" +
                    Bit(Decision::ReflectionPbr), kCalibratedMaterial);
     end += MaterialBaseline(Decision::MaterialWriter::Reactive);
@@ -470,4 +470,4 @@ std::string BuildPicaUberEffectProgram(const PicaUberEffectProgramRequest& reque
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

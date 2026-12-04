@@ -1,5 +1,5 @@
-#include "oot3d_native_guest_profile.h"
-#include "oot3d_native_compiled_functions.h"
+#include "sm3dl_native_guest_profile.h"
+#include "sm3dl_native_compiled_functions.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,7 +9,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr size_t kFilterBits = 4096U;
@@ -174,7 +174,7 @@ void GuestBlockProfiler::FlushSpikes() {
     }
 }
 
-void GuestBlockProfiler::Chain(oot3d::recomp::a32::BlockEntryCallback callback,
+void GuestBlockProfiler::Chain(sm3dl::recomp::a32::BlockEntryCallback callback,
                                void* user, std::span<const uint32_t> hooks,
                                bool forwardAll) {
     mCallback = callback;
@@ -228,7 +228,7 @@ void GuestBlockProfiler::Note(uint32_t pc, uint64_t now) noexcept {
 
 namespace {
 
-// Registro para as substituições nativas (oot3d_native_guest_overrides.h):
+// Registro para as substituições nativas (sm3dl_native_guest_overrides.h):
 // elas consultam o filtro de repasse e marcam a própria entrada.
 bool OverrideForwards(const void* user, uint32_t first, uint32_t last) noexcept {
     return static_cast<const GuestBlockProfiler*>(user)->ForwardsRange(first, last);
@@ -246,13 +246,13 @@ void GuestBlockProfiler::MarkNative(uint32_t pc) noexcept {
 }
 
 void GuestBlockProfiler::RegisterWithGuestOverrides() noexcept {
-    RegisterOot3dGuestOverrideProfileHook(&GuestBlockProfiler::OnBlockEntry,
+    RegisterSm3dlGuestOverrideProfileHook(&GuestBlockProfiler::OnBlockEntry,
                                           &OverrideForwards, &OverrideMark);
 }
 
 void GuestBlockProfiler::OnBlockEntry(uint32_t pc,
-                                      oot3d::recomp::a32::GuestState& state,
-                                      oot3d::recomp::a32::MemoryBus& memory,
+                                      sm3dl::recomp::a32::GuestState& state,
+                                      sm3dl::recomp::a32::MemoryBus& memory,
                                       void* user) {
     auto& self = *static_cast<GuestBlockProfiler*>(user);
     self.Note(pc, Ticks());
@@ -379,7 +379,7 @@ bool GuestBlockProfiler::WriteReport(uint64_t hostFrame) {
     char line[512];
     const double attributedMs = static_cast<double>(attributed) / ticksPerMs;
     std::snprintf(line, sizeof(line),
-                  "# triaevum guest_profile v1\n"
+                  "# sm3dl guest_profile v1\n"
                   "# quadros_medidos=%" PRIu64 " (1 a cada %u) janela_ms=%.1f entradas_de_bloco=%" PRIu64
                   " fora_do_codigo=%" PRIu64 "\n"
                   "# tempo_atribuido_ms=%.1f (%.2f ms/quadro) intervalos_descartados=%" PRIu64
@@ -433,4 +433,4 @@ bool GuestBlockProfiler::WriteReport(uint64_t hostFrame) {
     return static_cast<bool>(out);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

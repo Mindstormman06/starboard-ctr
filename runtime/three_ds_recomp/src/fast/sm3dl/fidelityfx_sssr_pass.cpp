@@ -1,19 +1,19 @@
-#include "fast/oot3d/fidelityfx_sssr_pass.h"
+#include "fast/sm3dl/fidelityfx_sssr_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/normal_space_pass.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/normal_space_pass.h"
 
 #include <bit>
 
 #if __has_include(<FidelityFX/host/backends/vk/ffx_vk.h>) && \
     __has_include(<FidelityFX/host/ffx_sssr.h>)
-#define OOT3D_HAS_FFX_SSSR 1
+#define SM3DL_HAS_FFX_SSSR 1
 #include <FidelityFX/host/backends/vk/ffx_vk.h>
 #include <FidelityFX/host/ffx_sssr.h>
 #else
-#define OOT3D_HAS_FFX_SSSR 0
+#define SM3DL_HAS_FFX_SSSR 0
 #endif
 
 #include <algorithm>
@@ -23,7 +23,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::array<float, 16> MultiplyColumnMajor(
@@ -124,7 +124,7 @@ struct FidelityFxSssrInstance {
     uint32_t Height = 0;
     bool OutputInitialized = false;
     uint64_t LastUsedFrame = 0;
-#if OOT3D_HAS_FFX_SSSR
+#if SM3DL_HAS_FFX_SSSR
     FfxSssrContext Context{};
     bool ContextCreated = false;
 #endif
@@ -146,13 +146,13 @@ struct FidelityFxSssrPass::Impl {
     bool Initialized = false;
     EffectPassBarrierExecution LastBarrierExecution;
     std::string Reason = "FidelityFX SSSR is not initialized";
-#if OOT3D_HAS_FFX_SSSR
+#if SM3DL_HAS_FFX_SSSR
     std::vector<uint8_t> Scratch;
     VkDeviceContext DeviceContext{};
     FfxInterface Backend{};
 #endif
     void Destroy(FidelityFxSssrInstance& instance) {
-#if OOT3D_HAS_FFX_SSSR
+#if SM3DL_HAS_FFX_SSSR
         if (instance.ContextCreated) {
             ffxSssrContextDestroy(&instance.Context);
             instance.ContextCreated = false;
@@ -180,7 +180,7 @@ bool FidelityFxSssrPass::Initialize(VkPhysicalDevice physicalDevice,
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#if !OOT3D_HAS_FFX_SSSR
+#if !SM3DL_HAS_FFX_SSSR
     mImpl->Reason = "FidelityFX SSSR support was not compiled";
     return false;
 #else
@@ -267,7 +267,7 @@ bool FidelityFxSssrPass::Configure(
             return true;
         }
     }
-#if !OOT3D_HAS_FFX_SSSR
+#if !SM3DL_HAS_FFX_SSSR
     return false;
 #else
     if (mImpl->Instances.size() >= Impl::kMaxInstances) {
@@ -353,7 +353,7 @@ bool FidelityFxSssrPass::Execute(
     const PerspectiveViewState& view,
     const EffectsSettings& settings, uint32_t frameSlot,
     std::optional<PicaSurfaceCoordinates> coordinates) {
-#if !OOT3D_HAS_FFX_SSSR
+#if !SM3DL_HAS_FFX_SSSR
     (void)commandBuffer;
     (void)temporal;
     (void)view;
@@ -411,22 +411,22 @@ bool FidelityFxSssrPass::Execute(
     FfxSssrDispatchDescription dispatch{};
     dispatch.commandList = ffxGetCommandListVK(commandBuffer);
     dispatch.color = resource(
-        instance.Inputs[0], instance.InputInfos[0], L"OOT3D_SSSR_Color");
+        instance.Inputs[0], instance.InputInfos[0], L"SM3DL_SSSR_Color");
     dispatch.depth = resource(
-        instance.Inputs[1], instance.InputInfos[1], L"OOT3D_SSSR_Depth");
+        instance.Inputs[1], instance.InputInfos[1], L"SM3DL_SSSR_Depth");
     dispatch.motionVectors = resource(
-        instance.Inputs[2], instance.InputInfos[2], L"OOT3D_SSSR_Motion");
+        instance.Inputs[2], instance.InputInfos[2], L"SM3DL_SSSR_Motion");
     dispatch.normal = resource(
-        instance.WorldNormals.OutputImage(), instance.InputInfos[3], L"OOT3D_SSSR_WorldNormal");
+        instance.WorldNormals.OutputImage(), instance.InputInfos[3], L"SM3DL_SSSR_WorldNormal");
     dispatch.materialParameters = resource(
-        instance.Inputs[4], instance.InputInfos[4], L"OOT3D_SSSR_Material");
+        instance.Inputs[4], instance.InputInfos[4], L"SM3DL_SSSR_Material");
     dispatch.environmentMap = resource(
         mImpl->Environment, mImpl->EnvironmentInfo,
-        L"OOT3D_SSSR_PicaEnvironment");
+        L"SM3DL_SSSR_PicaEnvironment");
     dispatch.brdfTexture = resource(
-        mImpl->Brdf, mImpl->BrdfInfo, L"OOT3D_SSSR_GgxBrdf");
+        mImpl->Brdf, mImpl->BrdfInfo, L"SM3DL_SSSR_GgxBrdf");
     dispatch.output = resource(
-        instance.Output.Image, instance.OutputInfo, L"OOT3D_SSSR_Output",
+        instance.Output.Image, instance.OutputInfo, L"SM3DL_SSSR_Output",
         FFX_RESOURCE_USAGE_UAV);
     std::memcpy(dispatch.invViewProjection,
                 storageInverseWorldToClip.data(),
@@ -497,7 +497,7 @@ bool FidelityFxSssrPass::OutputOwnedByNri() const {
            mImpl->Interop->OwnsTexture(mImpl->Active->Output.Image);
 }
 bool FidelityFxSssrPass::FidelityFxBackendActive() const {
-#if OOT3D_HAS_FFX_SSSR
+#if SM3DL_HAS_FFX_SSSR
     return mImpl->Active != nullptr && mImpl->Active->ContextCreated;
 #else
     return false;
@@ -515,6 +515,6 @@ const std::string& FidelityFxSssrPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

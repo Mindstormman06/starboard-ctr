@@ -1,16 +1,16 @@
 #pragma once
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/effect_graph_pass_barriers.h"
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
-#include "fast/oot3d/scene_view_runtime.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
+#include "fast/sm3dl/scene_view_runtime.h"
 #include <vulkan/vulkan.h>
 #include <array>
 #include <memory>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 class NriInteropContext;
 struct NriEffectGraphTransientImageBinding;
 struct TemporalViewState;
@@ -31,9 +31,9 @@ struct MxaoTemporalFrame {
     uint64_t FrameId = 0U;
 };
 
-// iMMERSE MXAO provider: TriAevum's side of the iMMERSE module. The module is
+// iMMERSE MXAO provider: Sm3dl's side of the iMMERSE module. The module is
 // a separate shared library under its own licence (fast/immerse/LICENSE.md),
-// loaded through triaevum/immerse_module.h; this pass gives it the renderer's
+// loaded through sm3dl/immerse_module.h; this pass gives it the renderer's
 // services and is unavailable when the library is not installed. MXAO
 // reads the same native depth and normal guide as GTAO and publishes the same
 // R32F ambient visibility. Without motion vectors there is no history, so a
@@ -70,5 +70,5 @@ class MxaoPass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

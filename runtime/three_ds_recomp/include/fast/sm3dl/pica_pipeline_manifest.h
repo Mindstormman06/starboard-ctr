@@ -1,9 +1,9 @@
 #pragma once
 
-#include "fast/oot3d/pica_aot_shader_pack.h"
-#include "fast/oot3d/pica_attachment_contract.h"
-#include "fast/oot3d/pica_shader_instrumentation.h"
-#include "oot3d/renderer/pica_render_backend.h"
+#include "fast/sm3dl/pica_aot_shader_pack.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <compare>
 #include <cstdint>
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr uint32_t kPicaGraphicsPipelineManifestSchemaVersion = 2U;
 
@@ -34,8 +34,8 @@ struct PicaGraphicsPipelineVertexBinding {
 struct PicaGraphicsPipelineVertexAttribute {
     uint8_t Location = 0U;
     uint8_t Binding = 0U;
-    ::Oot3d::Renderer::PicaVertexFormat Format =
-        ::Oot3d::Renderer::PicaVertexFormat::Float;
+    ::Sm3dl::Renderer::PicaVertexFormat Format =
+        ::Sm3dl::Renderer::PicaVertexFormat::Float;
     uint8_t ComponentCount = 4U;
     uint16_t ByteOffset = 0U;
 
@@ -45,35 +45,35 @@ struct PicaGraphicsPipelineVertexAttribute {
 
 struct PicaGraphicsPipelineBlendState {
     bool Enabled = false;
-    ::Oot3d::Renderer::NativeBlendEquation EquationRgb =
-        ::Oot3d::Renderer::NativeBlendEquation::Add;
-    ::Oot3d::Renderer::NativeBlendEquation EquationAlpha =
-        ::Oot3d::Renderer::NativeBlendEquation::Add;
-    ::Oot3d::Renderer::NativeBlendFactor SourceRgb =
-        ::Oot3d::Renderer::NativeBlendFactor::One;
-    ::Oot3d::Renderer::NativeBlendFactor DestRgb =
-        ::Oot3d::Renderer::NativeBlendFactor::Zero;
-    ::Oot3d::Renderer::NativeBlendFactor SourceAlpha =
-        ::Oot3d::Renderer::NativeBlendFactor::One;
-    ::Oot3d::Renderer::NativeBlendFactor DestAlpha =
-        ::Oot3d::Renderer::NativeBlendFactor::Zero;
+    ::Sm3dl::Renderer::NativeBlendEquation EquationRgb =
+        ::Sm3dl::Renderer::NativeBlendEquation::Add;
+    ::Sm3dl::Renderer::NativeBlendEquation EquationAlpha =
+        ::Sm3dl::Renderer::NativeBlendEquation::Add;
+    ::Sm3dl::Renderer::NativeBlendFactor SourceRgb =
+        ::Sm3dl::Renderer::NativeBlendFactor::One;
+    ::Sm3dl::Renderer::NativeBlendFactor DestRgb =
+        ::Sm3dl::Renderer::NativeBlendFactor::Zero;
+    ::Sm3dl::Renderer::NativeBlendFactor SourceAlpha =
+        ::Sm3dl::Renderer::NativeBlendFactor::One;
+    ::Sm3dl::Renderer::NativeBlendFactor DestAlpha =
+        ::Sm3dl::Renderer::NativeBlendFactor::Zero;
 
     auto operator<=>(const PicaGraphicsPipelineBlendState&) const = default;
 };
 
 struct PicaGraphicsPipelineStencilState {
     bool Enabled = false;
-    ::Oot3d::Renderer::PicaCompareFunction Compare =
-        ::Oot3d::Renderer::PicaCompareFunction::Always;
+    ::Sm3dl::Renderer::PicaCompareFunction Compare =
+        ::Sm3dl::Renderer::PicaCompareFunction::Always;
     uint8_t Reference = 0U;
     uint8_t CompareMask = 0U;
     uint8_t WriteMask = 0U;
-    ::Oot3d::Renderer::PicaStencilAction Fail =
-        ::Oot3d::Renderer::PicaStencilAction::Keep;
-    ::Oot3d::Renderer::PicaStencilAction DepthFail =
-        ::Oot3d::Renderer::PicaStencilAction::Keep;
-    ::Oot3d::Renderer::PicaStencilAction Pass =
-        ::Oot3d::Renderer::PicaStencilAction::Keep;
+    ::Sm3dl::Renderer::PicaStencilAction Fail =
+        ::Sm3dl::Renderer::PicaStencilAction::Keep;
+    ::Sm3dl::Renderer::PicaStencilAction DepthFail =
+        ::Sm3dl::Renderer::PicaStencilAction::Keep;
+    ::Sm3dl::Renderer::PicaStencilAction Pass =
+        ::Sm3dl::Renderer::PicaStencilAction::Keep;
 
     auto operator<=>(const PicaGraphicsPipelineStencilState&) const = default;
 };
@@ -102,23 +102,23 @@ struct PicaGraphicsPipelineManifestEntry {
     bool WritesReactiveMask = false;
     // A distinct live pipeline; absent in older manifests means false.
     bool OutlineOcclusionOnly = false;
-    ::Oot3d::Renderer::PicaTopology Topology =
-        ::Oot3d::Renderer::PicaTopology::TriangleList;
-    ::Oot3d::Renderer::NativeCullMode CullMode =
-        ::Oot3d::Renderer::NativeCullMode::KeepAll;
+    ::Sm3dl::Renderer::PicaTopology Topology =
+        ::Sm3dl::Renderer::PicaTopology::TriangleList;
+    ::Sm3dl::Renderer::NativeCullMode CullMode =
+        ::Sm3dl::Renderer::NativeCullMode::KeepAll;
     bool FramebufferFlipped = false;
     std::vector<PicaGraphicsPipelineVertexBinding> VertexBindings;
     std::vector<PicaGraphicsPipelineVertexAttribute> VertexAttributes;
     uint8_t ColorWriteMask = 0U;
     uint8_t FragmentOperationMode = 0U;
-    ::Oot3d::Renderer::PicaLogicOperation LogicOperation =
-        ::Oot3d::Renderer::PicaLogicOperation::Copy;
+    ::Sm3dl::Renderer::PicaLogicOperation LogicOperation =
+        ::Sm3dl::Renderer::PicaLogicOperation::Copy;
     PicaGraphicsPipelineBlendState Blend;
     bool AlphaTestEnabled = false;
     bool DepthTestEnabled = false;
     bool DepthWriteEnabled = false;
-    ::Oot3d::Renderer::PicaCompareFunction DepthCompare =
-        ::Oot3d::Renderer::PicaCompareFunction::Always;
+    ::Sm3dl::Renderer::PicaCompareFunction DepthCompare =
+        ::Sm3dl::Renderer::PicaCompareFunction::Always;
     PicaGraphicsPipelineStencilState Stencil;
     PicaGraphicsPipelineShaderOutputs ShaderOutputs;
 
@@ -188,4 +188,4 @@ class PicaGraphicsPipelineInventory final {
     bool mFinished = false;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

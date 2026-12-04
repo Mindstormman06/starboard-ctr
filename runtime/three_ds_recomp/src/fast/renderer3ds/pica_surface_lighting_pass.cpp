@@ -249,7 +249,7 @@ bool PicaSurfaceLightingPass::Prepare(VkCommandBuffer command, uint32_t frameSlo
         if (found == scene.Draws.end() || found->CompositionDomain != PicaCompositionDomain::Scene ||
             found->Material.FragmentFeatures.FragmentLightingEnabled) continue;
         const auto& draw = *found;
-        if (const char* directory = std::getenv("TRIAEVUM_SURFACE_LIGHTING_DUMP");
+        if (const char* directory = std::getenv("SM3DL_SURFACE_LIGHTING_DUMP");
             directory && *directory && draw.FragmentShader &&
             p.ExportedMaterials.insert(draw.FragmentShader->Key).second) {
             std::error_code error;

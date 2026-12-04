@@ -15,7 +15,7 @@ for (const frame of missing) {
 const sum = (list, field) => list.reduce((total, f) => total + (f[field] ?? 0), 0);
 const mixed = source.filter(f => f.pica_composition_noncontiguous_world_target_count > 0);
 const logs = fs.readFileSync(`${directory}/stderr.log`, 'utf8').split(/\r?\n/)
-    .filter(line => line.startsWith('OOT3D grass smoke: '));
+    .filter(line => line.startsWith('SM3DL grass smoke: '));
 const field = (line, key) => Number(line.match(new RegExp(`(?:^| )${key}=([\\d.]+)`))?.[1]);
 const drawing = logs.filter(line => line.includes('status=drawing') && field(line, 'pending') === 0);
 const allDrawing = logs.filter(line => line.includes('status=drawing'));

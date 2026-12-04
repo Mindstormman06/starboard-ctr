@@ -1,26 +1,26 @@
 #pragma once
 
-#include "oot3d/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr std::string_view
     kPicaSceneDomainBlendedOverlayMarker =
-        "OOT3D_SCENE_DOMAIN_BLENDED_OVERLAY";
+        "SM3DL_SCENE_DOMAIN_BLENDED_OVERLAY";
 inline constexpr std::string_view
     kPicaSceneDomainNormalOverlayMarker =
-        "OOT3D_SCENE_DOMAIN_NORMAL_OVERLAY";
+        "SM3DL_SCENE_DOMAIN_NORMAL_OVERLAY";
 inline constexpr std::string_view
     kPicaSceneDomainAmbientOverlayMarker =
-        "OOT3D_SCENE_DOMAIN_AMBIENT_OVERLAY";
+        "SM3DL_SCENE_DOMAIN_AMBIENT_OVERLAY";
 
 struct PicaSceneDomainDrawInfo {
-    ::Oot3d::Renderer::PicaCompositionDomain CompositionDomain =
-        ::Oot3d::Renderer::PicaCompositionDomain::Unknown;
+    ::Sm3dl::Renderer::PicaCompositionDomain CompositionDomain =
+        ::Sm3dl::Renderer::PicaCompositionDomain::Unknown;
     uint8_t FragmentOperationMode = 0U;
     bool DepthWriteEnabled = false;
     bool BlendEnabled = false;
@@ -70,4 +70,4 @@ BuildPicaSceneDomainGuideVariant(
     const PicaSceneDomainDrawInfo& draw,
     const PicaSceneDomainGuideFeatures& features);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

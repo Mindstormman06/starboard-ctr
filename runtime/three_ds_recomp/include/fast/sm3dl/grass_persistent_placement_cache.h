@@ -1,8 +1,8 @@
 #pragma once
-#include "fast/oot3d/grass_async_placement_builder.h"
+#include "fast/sm3dl/grass_async_placement_builder.h"
 #include <filesystem>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 // Bump whenever extraction, world packing, clustering or overlay semantics change.
 inline constexpr uint32_t kGrassPlacementDiskVersion = 1;
 struct GrassPlacementDiskKey {
@@ -27,4 +27,4 @@ class GrassPersistentPlacementCache {
     uint64_t mByteLimit;
     size_t mEntryLimit;
 };
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

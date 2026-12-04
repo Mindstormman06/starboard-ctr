@@ -20,7 +20,7 @@ def inventory_source(source):
             "source_size": len(data), "source": source}
 
 
-@unittest.skipUnless(os.environ.get("TRIAEVUM_TEST_SHADER_COMPILER"), "requires built shader compiler")
+@unittest.skipUnless(os.environ.get("SM3DL_TEST_SHADER_COMPILER"), "requires built shader compiler")
 class ShaderCompilerTests(unittest.TestCase):
     def test_renderer_cache_cold_warm_macros_and_corruption_repair(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -28,7 +28,7 @@ class ShaderCompilerTests(unittest.TestCase):
             cache = root / "cache"
             manifest = root / "prepared.json"
             def prepare():
-                subprocess.run([os.environ["TRIAEVUM_TEST_SHADER_COMPILER"],
+                subprocess.run([os.environ["SM3DL_TEST_SHADER_COMPILER"],
                     "--prepare-renderer-cache", str(cache), "--manifest", str(manifest)],
                     check=True, capture_output=True, timeout=60)
                 return json.loads(manifest.read_text())
@@ -68,15 +68,15 @@ class ShaderCompilerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             inventory = root / "input.json"
-            inventory.write_text(json.dumps({"format": "oot3d_pica_effective_shader_inventory_v1",
+            inventory.write_text(json.dumps({"format": "sm3dl_pica_effective_shader_inventory_v1",
                 "descriptor_schema_version": 3, "shaders": [inventory_source(
                     "#version 450\nvoid main(){gl_Position=vec4(0,0,0,1);}\n")]}))
             def compile(name, inputs, diagnostic):
-                env = dict(os.environ, TRIAEVUM_GUIDE_DIAGNOSTIC_VIEW=str(diagnostic))
+                env = dict(os.environ, SM3DL_GUIDE_DIAGNOSTIC_VIEW=str(diagnostic))
                 pack = root / (name + ".o3ps")
                 manifest = root / (name + ".json")
                 merged = root / (name + "-merged.json")
-                command = [os.environ["TRIAEVUM_TEST_SHADER_COMPILER"], "--pack", str(pack),
+                command = [os.environ["SM3DL_TEST_SHADER_COMPILER"], "--pack", str(pack),
                            "--manifest", str(manifest), "--merged-inventory", str(merged)]
                 for path in inputs:
                     command.extend(("--inventory", str(path)))
@@ -88,7 +88,7 @@ class ShaderCompilerTests(unittest.TestCase):
             sources = json.loads(merged.read_text())["shaders"]
             scanout = [value for value in sources if "physical_scanout" in value["source"]]
             self.assertEqual(len(scanout), 1)
-            self.assertIn("oot3d_guide_diagnostic_mode = 0;", scanout[0]["source"])
+            self.assertIn("sm3dl_guide_diagnostic_mode = 0;", scanout[0]["source"])
             second, _, _ = compile("diagnostic-env", [inventory], 7)
             self.assertEqual(first, second)
             reused, report, _ = compile("merged", [inventory, merged, merged], 4)

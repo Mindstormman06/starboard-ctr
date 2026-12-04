@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class DepthConvention : uint8_t {
     Perspective,
@@ -46,4 +46,4 @@ struct HiZPyramidLayout {
 // four source texels into one R32_SFLOAT texel.
 [[nodiscard]] std::string BuildHiZReductionComputeShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

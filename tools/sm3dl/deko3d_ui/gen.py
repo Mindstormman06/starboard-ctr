@@ -2,7 +2,7 @@
 """Compila os shaders da UI do deko3d (TopScreen e ImGui, pacote 6) com o uam e gera
 runtime/three_ds_recomp/src/fast/backends/gfx_deko3d_ui_dksh.h.
 
-Uso: python3 tools/oot3d/deko3d_ui/gen.py [--uam /opt/devkitpro/tools/bin/uam]
+Uso: python3 tools/sm3dl/deko3d_ui/gen.py [--uam /opt/devkitpro/tools/bin/uam]
 """
 import argparse
 import sys
@@ -33,8 +33,8 @@ def main():
             arrays.append(array(name, compile_stage(args.uam, stage, HERE / source, workdir)))
     OUT.write_text("\n".join([
         "#pragma once",
-        "// Gerado por tools/oot3d/deko3d_ui/gen.py (uam) a partir de",
-        "// tools/oot3d/deko3d_ui/ui_*.glsl. Não editar à mão.",
+        "// Gerado por tools/sm3dl/deko3d_ui/gen.py (uam) a partir de",
+        "// tools/sm3dl/deko3d_ui/ui_*.glsl. Não editar à mão.",
         "#include <cstdint>",
         "",
         "namespace Fast::Deko3d {",

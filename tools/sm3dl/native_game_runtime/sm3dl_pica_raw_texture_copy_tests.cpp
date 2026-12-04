@@ -5,7 +5,7 @@
 // + DecodePicaTextureRgba8.
 #include "fast/backends/gfx_pica_raw_texture_copy.h"
 #include "fast/renderer3ds/pica_framebuffer_encode.h"
-#include "oot3d/renderer/pica_texture_decode.h"
+#include "sm3dl/renderer/pica_texture_decode.h"
 
 #include <algorithm>
 #include <array>
@@ -31,7 +31,7 @@ const char* gSection = "init";
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::fprintf(stderr, "oot3d_pica_raw_texture_copy_tests: [%s] FAIL: %s\n", gSection, message);
+        std::fprintf(stderr, "sm3dl_pica_raw_texture_copy_tests: [%s] FAIL: %s\n", gSection, message);
         std::exit(1);
     }
 }
@@ -456,7 +456,7 @@ void TestRowOrientationAgainstNativeOracle() {
     }
     std::vector<uint8_t> oracleDecoded;
     std::string decodeError;
-    Require(Oot3d::Renderer::DecodePicaTextureRgba8(0U, kDstW, kDstH, nativeDst, oracleDecoded, &decodeError),
+    Require(Sm3dl::Renderer::DecodePicaTextureRgba8(0U, kDstW, kDstH, nativeDst, oracleDecoded, &decodeError),
             "oracle texture decodes");
 
     // GPU path: capture flips rows vertically (row y = attachment row kSrcH - 1 - y),
@@ -574,6 +574,6 @@ int main() {
     TestConsumerResolutionAndScaling();
     TestRowOrientationAgainstNativeOracle();
     TestPinAndRetireRules();
-    std::puts("oot3d_pica_raw_texture_copy_tests: ok");
+    std::puts("sm3dl_pica_raw_texture_copy_tests: ok");
     return 0;
 }

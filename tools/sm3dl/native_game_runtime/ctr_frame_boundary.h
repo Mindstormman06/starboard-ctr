@@ -11,7 +11,7 @@
 #include <memory>
 #include <span>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class FrameBoundaryCommitKind : uint8_t {
     // gsp::Gpu SetBufferSwap (IPC).
@@ -145,4 +145,4 @@ MakeFrameBoundaryProvider(const CtrTitleProfile& profile) {
     return MakeFrameBoundaryProvider(profile.FrameBoundary);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -9,9 +9,9 @@ import struct
 from pathlib import Path
 
 try:
-    from .oot3d_region_assets import name_hash, INVALID
+    from .sm3dl_region_assets import name_hash, INVALID
 except ImportError:
-    from oot3d_region_assets import name_hash, INVALID
+    from sm3dl_region_assets import name_hash, INVALID
 
 
 def fingerprint(path: Path) -> dict:
@@ -123,5 +123,5 @@ def fingerprint(path: Path) -> dict:
             entries.append(['file', full, length, digest.hexdigest()])
             total += length
         canonical = json.dumps(sorted(entries), ensure_ascii=True, separators=(',', ':')).encode('ascii')
-        return {'sha256': hashlib.sha256(b'triaevum-romfs-tree-v1\0'+canonical).hexdigest(),
+        return {'sha256': hashlib.sha256(b'sm3dl-romfs-tree-v1\0'+canonical).hexdigest(),
                 'files': len(file_records), 'directories': len(directory_records), 'payload_bytes': total}

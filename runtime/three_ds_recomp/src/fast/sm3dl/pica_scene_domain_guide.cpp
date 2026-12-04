@@ -1,6 +1,6 @@
-#include "fast/oot3d/pica_scene_domain_guide.h"
+#include "fast/sm3dl/pica_scene_domain_guide.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr std::string_view kMain = "void main()";
@@ -20,7 +20,7 @@ uint64_t VariantKey(
         mix(static_cast<uint8_t>(original >> shift));
     }
     constexpr std::string_view salt =
-        "OOT3D_PICA_SCENE_DOMAIN_GUIDE_V1";
+        "SM3DL_PICA_SCENE_DOMAIN_GUIDE_V1";
     for (const char value : salt) {
         mix(static_cast<uint8_t>(value));
     }
@@ -45,7 +45,7 @@ BuildPicaSceneDomainGuideVariant(
         return result;
     }
     if (draw.CompositionDomain !=
-        ::Oot3d::Renderer::PicaCompositionDomain::Scene) {
+        ::Sm3dl::Renderer::PicaCompositionDomain::Scene) {
         result.Eligibility =
             PicaSceneDomainGuideEligibility::OutsideScene;
         return result;
@@ -91,21 +91,21 @@ BuildPicaSceneDomainGuideVariant(
     std::string assignments;
     if (draw.BlendEnabled) {
         assignments +=
-            "    // OOT3D_SCENE_DOMAIN_BLENDED_OVERLAY\n";
+            "    // SM3DL_SCENE_DOMAIN_BLENDED_OVERLAY\n";
     }
     if (features.Outline) {
         assignments +=
             "    pica_normal_guide.a = ";
         assignments += alpha;
         assignments +=
-            "; // OOT3D_SCENE_DOMAIN_NORMAL_OVERLAY\n";
+            "; // SM3DL_SCENE_DOMAIN_NORMAL_OVERLAY\n";
     }
     if (features.AmbientOcclusion) {
         assignments +=
             "    pica_ambient_guide = vec4(1.0, 1.0, 1.0, ";
         assignments += alpha;
         assignments +=
-            "); // OOT3D_SCENE_DOMAIN_AMBIENT_OVERLAY\n";
+            "); // SM3DL_SCENE_DOMAIN_AMBIENT_OVERLAY\n";
     }
     result.Source.insert(closingBrace, assignments);
     result.FragmentKey =
@@ -116,4 +116,4 @@ BuildPicaSceneDomainGuideVariant(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

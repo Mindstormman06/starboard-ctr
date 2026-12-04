@@ -5,11 +5,11 @@
 #include <optional>
 #include <string>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 class MemoryBus;
 }
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeA32SceneViewSnapshot {
   uint64_t Serial = 0;
@@ -46,7 +46,7 @@ public:
                           float left, float right, float bottom, float top,
                           float nearPlane, float farPlane);
   std::optional<NativeA32SceneViewSnapshot>
-  Capture(oot3d::recomp::a32::MemoryBus &memory);
+  Capture(sm3dl::recomp::a32::MemoryBus &memory);
   void Reset();
 
   const NativeA32SceneViewProbeStats &Stats() const;
@@ -59,4 +59,4 @@ private:
   std::string mLastError;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

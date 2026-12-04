@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/scene_presentation_policy.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/scene_presentation_policy.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct RenderExtent {
     uint32_t Width = 1;
@@ -79,4 +79,4 @@ inline constexpr float kMinimumUpscalerRenderScale = 1.0F / 3.0F;
     return IsNativeTopScreenTarget(guestExtent) && NativeTopScreenAtPresentedDensity(outputExtent) ? 0.5F : 1.0F;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,9 +1,9 @@
-#include "fast/oot3d/display_effect_plan.h"
+#include "fast/sm3dl/display_effect_plan.h"
 
 #include <algorithm>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] EffectResourceUse Read(EffectResource resource) {
@@ -749,4 +749,4 @@ DisplayEffectPlan BuildDisplayEffectPlan(const DisplayEffectPlanInput& input) {
     return plan;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

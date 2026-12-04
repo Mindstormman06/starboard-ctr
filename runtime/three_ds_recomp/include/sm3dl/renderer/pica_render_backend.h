@@ -1,10 +1,10 @@
 #pragma once
 
 #include "fast/renderer3ds/pica_render_backend.h"
-#include "oot3d/renderer/pica_shader_hooks.h"
-#include "oot3d/renderer/pica_shader_source_identity.h"
+#include "sm3dl/renderer/pica_shader_hooks.h"
+#include "sm3dl/renderer/pica_shader_source_identity.h"
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 
 using ::Fast::Renderer3ds::NativeBlendEquation;
 using ::Fast::Renderer3ds::NativeBlendFactor;
@@ -59,4 +59,4 @@ using ::Fast::Renderer3ds::PicaRenderTargetColorSnapshot;
 using ::Fast::Renderer3ds::PicaTextureCacheEntrySnapshot;
 using ::Fast::Renderer3ds::PicaTextureSnapshotFormat;
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

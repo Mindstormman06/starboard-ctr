@@ -1,15 +1,15 @@
 #include "fast/renderer3ds/pica_motion_provenance.h"
-#include "fast/oot3d/pica_rigid_motion.h"
-#include "fast/oot3d/pica_shader_instrumentation.h"
-#include "fast/oot3d/pica_shader_pipeline_cache.h"
-#include "fast/oot3d/pica_uber_effect_program.h"
-#include "fast/oot3d/motion_vectors.h"
+#include "fast/sm3dl/pica_rigid_motion.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
+#include "fast/sm3dl/pica_shader_pipeline_cache.h"
+#include "fast/sm3dl/pica_uber_effect_program.h"
+#include "fast/sm3dl/motion_vectors.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 
-using namespace Fast::Oot3d;
+using namespace Fast::Sm3dl;
 static void Require(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 int main(int argc, char** argv) {
     constexpr std::string_view source = R"glsl(#version 450
@@ -43,15 +43,15 @@ void main() {
 )glsl";
     auto hooks = AnalyzePicaFragmentShaderHooks(source);
     const auto set = [&](auto hook, std::string_view marker) { hooks.Offsets[static_cast<size_t>(hook)] = source.find(marker); };
-    set(::Oot3d::Renderer::PicaShaderHook::PicaLighting,"    // LIGHTING");
-    set(::Oot3d::Renderer::PicaShaderHook::AfterNativeTev,"    // AFTER_TEV");
-    set(::Oot3d::Renderer::PicaShaderHook::BeforeDepth,"    // BEFORE_DEPTH");
+    set(::Sm3dl::Renderer::PicaShaderHook::PicaLighting,"    // LIGHTING");
+    set(::Sm3dl::Renderer::PicaShaderHook::AfterNativeTev,"    // AFTER_TEV");
+    set(::Sm3dl::Renderer::PicaShaderHook::BeforeDepth,"    // BEFORE_DEPTH");
     PicaFragmentInstrumentationRequest request;
     request.Source=source; request.FragmentKey=17; request.Hooks=&hooks;
     request.RequestedFeatures=PicaShaderInstrumentationFeature::RigidMotionGuide;
     request.Draw.DepthTestEnabled=request.Draw.DepthWriteEnabled=true;
     request.Draw.ColorWriteMask=15;
-    request.Draw.CompositionDomain=::Oot3d::Renderer::PicaCompositionDomain::Scene;
+    request.Draw.CompositionDomain=::Sm3dl::Renderer::PicaCompositionDomain::Scene;
     const auto composed=BuildPicaFragmentInstrumentationVariant(request);
     const auto standalone=BuildPicaRigidMotionShaderVariant(source,17);
     PicaUberEffectProgramRequest uberRequest{source,hooks,true,false,false};
@@ -66,7 +66,7 @@ void main() {
     const auto uberFallback=BuildPicaUberEffectProgram(uberRequest);
     for (const auto* shader : {&fallback.Source,&uberFallback}) {
         Require(shader->find("layout(location=7) in")==std::string::npos,"fallback requires missing vertex outputs");
-        Require(shader->find("pica_rigid_motion_guide = vec4(oot3d_draw.rigid_motion.xyz, 0.0)")!=std::string::npos,
+        Require(shader->find("pica_rigid_motion_guide = vec4(sm3dl_draw.rigid_motion.xyz, 0.0)")!=std::string::npos,
                 "untyped draw leaves stale object guide");
     }
     Require(PicaUberEffectSupports(fallback.Decisions,uberRequest),"fallback unavailable in parametric shader");
@@ -77,7 +77,7 @@ void main() {
     constexpr std::string_view vertex = "#version 450\nvec4 pica_output0 = vec4(0,0,0,1);\nvoid main() { gl_Position = pica_output0; }\n";
     pipeline.VertexShaderSource=vertex; pipeline.FragmentShaderSource=source;
     pipeline.VertexShaderKey=1; pipeline.FragmentShaderKey=17; pipeline.FragmentShaderHooks=hooks;
-    pipeline.Draw.CompositionDomain=::Oot3d::Renderer::PicaCompositionDomain::Scene;
+    pipeline.Draw.CompositionDomain=::Sm3dl::Renderer::PicaCompositionDomain::Scene;
     pipeline.Draw.DepthTestEnabled=pipeline.Draw.DepthWriteEnabled=true;
     pipeline.Draw.ColorWriteMask=15;
     EffectsSettings effects;

@@ -13,15 +13,15 @@ run_seconds=${2:-}
 build_root=${repo_root}/build-linux-product
 run_root=${build_root}/run
 game_root=${package_root}/game
-binary=${build_root}/oot3d_native_game
-manifest=${game_root}/oot3d_native_process_manifest.json
+binary=${build_root}/sm3dl_native_game
+manifest=${game_root}/sm3dl_native_process_manifest.json
 resources=${package_root}/resources
-shader_pack=${build_root}/oot3d_pica_default.o3ps
+shader_pack=${build_root}/sm3dl_pica_default.o3ps
 tinyxml_lib=${repo_root}/build-linux-deps/tinyxml2/usr/lib
 
 for required in "${binary}" "${manifest}" "${resources}" \
-    "${shader_pack}" "${run_root}/config/oot3d_native_game.json" \
-    "${run_root}/config/oot3d_controls.json" \
+    "${shader_pack}" "${run_root}/config/sm3dl_native_game.json" \
+    "${run_root}/config/sm3dl_controls.json" \
     "${run_root}/config/topscreen_ui.json" \
     "${run_root}/config/atlas_overrides.o3tu"; do
     if [[ ! -e ${required} ]]; then
@@ -38,13 +38,13 @@ mkdir -p "${run_root}/savedata"
 arguments=(
     --a32-process-manifest "${manifest}"
     --resource-root "${resources}"
-    --config "${run_root}/config/oot3d_native_game.json"
-    --controls-config "${run_root}/config/oot3d_controls.json"
+    --config "${run_root}/config/sm3dl_native_game.json"
+    --controls-config "${run_root}/config/sm3dl_controls.json"
     --ui-profile topscreen
     --topscreen-config "${run_root}/config/topscreen_ui.json"
     --topscreen-texture-overrides "${run_root}/config/atlas_overrides.o3tu"
     --save-data "${run_root}/savedata"
-    --quick-state "${run_root}/savedata/quick.oot3dsav"
+    --quick-state "${run_root}/savedata/quick.sm3dlsav"
     --pica-aot-shader-pack "${shader_pack}"
     --renderer vulkan
     --gameplay-timing native30_interpolated

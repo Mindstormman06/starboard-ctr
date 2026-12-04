@@ -1,14 +1,14 @@
-#include "fast/oot3d/grass_texture_rule_editor.h"
+#include "fast/sm3dl/grass_texture_rule_editor.h"
 
-#include "fast/oot3d/grass_surface_extractor.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
 
 #include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 template <typename T, size_t N>
@@ -253,4 +253,4 @@ bool DrawGrassTextureRuleControls(GrassPlacementRule& rule, bool surfaceControls
     return changed;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

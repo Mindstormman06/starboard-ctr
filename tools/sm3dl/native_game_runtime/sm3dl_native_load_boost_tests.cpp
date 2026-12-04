@@ -1,16 +1,16 @@
-#include "oot3d_native_load_boost.h"
+#include "sm3dl_native_load_boost.h"
 
 #include <cstdlib>
 #include <iostream>
 
 namespace {
 
-using Oot3dNativeGame::NativeLoadBoost;
-using Oot3dNativeGame::ParseLoadBoostMilliseconds;
+using Sm3dlNativeGame::NativeLoadBoost;
+using Sm3dlNativeGame::ParseLoadBoostMilliseconds;
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_load_boost_tests: " << message << '\n';
+        std::cerr << "sm3dl_native_load_boost_tests: " << message << '\n';
         std::exit(1);
     }
 }
@@ -65,6 +65,6 @@ int main() {
     Require(ParseLoadBoostMilliseconds("", 11.0) == 11.0 && ParseLoadBoostMilliseconds("on", 11.0) == 11.0 &&
                 ParseLoadBoostMilliseconds("8ms", 11.0) == 11.0,
             "text that is not a number does not give the default");
-    std::cout << "oot3d_native_load_boost_tests: ok\n";
+    std::cout << "sm3dl_native_load_boost_tests: ok\n";
     return 0;
 }

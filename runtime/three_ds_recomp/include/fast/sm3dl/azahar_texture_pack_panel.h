@@ -1,10 +1,10 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct AzaharTexturePackPanelState {
     std::string Status;
@@ -17,4 +17,4 @@ struct AzaharTexturePackPanelState {
 
 bool DrawAzaharTexturePackPanel(AzaharTexturePackSettings& settings, AzaharTexturePackPanelState& state);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

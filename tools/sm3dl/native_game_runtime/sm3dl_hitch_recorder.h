@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Registro de engasgos (logs/hitches.txt): cada apresentação que demora mais
 // que `threshold` vezes o intervalo-alvo vira uma linha com o que aconteceu
@@ -110,4 +110,4 @@ private:
   std::array<uint64_t, static_cast<size_t>(HitchCause::Count)> mCounts{};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

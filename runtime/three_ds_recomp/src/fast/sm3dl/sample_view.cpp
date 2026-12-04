@@ -1,13 +1,13 @@
-#include "fast/oot3d/sample_view.h"
+#include "fast/sm3dl/sample_view.h"
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 bool SameView(const SampleViewMatrix& left, const SampleViewMatrix& right) noexcept {
@@ -155,4 +155,4 @@ PerspectiveViewState ResolveSamplePerspective(const PerspectiveViewState& guest,
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

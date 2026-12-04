@@ -1,9 +1,9 @@
 #pragma once
 
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_program_descriptor.h"
-#include "oot3d_native_pica_shader_gen.h"
-#include "oot3d_native_pica_submission.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_program_descriptor.h"
+#include "sm3dl_native_pica_shader_gen.h"
+#include "sm3dl_native_pica_submission.h"
 
 #include <array>
 #include <cstddef>
@@ -22,10 +22,10 @@
 #include <emmintrin.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 template <size_t Bytes>
-inline bool Oot3dPicaBytesEqualFixed16(const void* a, const void* b) noexcept {
+inline bool Sm3dlPicaBytesEqualFixed16(const void* a, const void* b) noexcept {
     static_assert(Bytes > 0U && (Bytes % 16U) == 0U);
     const auto* pa = static_cast<const uint8_t*>(a);
     const auto* pb = static_cast<const uint8_t*>(b);
@@ -56,7 +56,7 @@ inline bool Oot3dPicaBytesEqualFixed16(const void* a, const void* b) noexcept {
 // 16 PICA vertex attributes), avoiding a heap allocation on every draw while
 // spilling transparently to std::vector if capacity exceeds InlineCapacity.
 template <typename T, size_t InlineCapacity>
-class Oot3dPicaSmallTrivialVector {
+class Sm3dlPicaSmallTrivialVector {
     static_assert(std::is_trivially_copyable_v<T>);
 
   public:
@@ -65,9 +65,9 @@ class Oot3dPicaSmallTrivialVector {
     using iterator = T*;
     using const_iterator = const T*;
 
-    Oot3dPicaSmallTrivialVector() noexcept : mSize(0U) {}
+    Sm3dlPicaSmallTrivialVector() noexcept : mSize(0U) {}
 
-    Oot3dPicaSmallTrivialVector(const Oot3dPicaSmallTrivialVector& other)
+    Sm3dlPicaSmallTrivialVector(const Sm3dlPicaSmallTrivialVector& other)
         : mSize(other.mSize) {
         if (other.mHeap != nullptr) {
             mHeap = std::make_unique<std::vector<T>>(*other.mHeap);
@@ -78,8 +78,8 @@ class Oot3dPicaSmallTrivialVector {
         }
     }
 
-    Oot3dPicaSmallTrivialVector& operator=(
-        const Oot3dPicaSmallTrivialVector& other) {
+    Sm3dlPicaSmallTrivialVector& operator=(
+        const Sm3dlPicaSmallTrivialVector& other) {
         if (this == &other) {
             return *this;
         }
@@ -99,7 +99,7 @@ class Oot3dPicaSmallTrivialVector {
         return *this;
     }
 
-    Oot3dPicaSmallTrivialVector(Oot3dPicaSmallTrivialVector&& other) noexcept
+    Sm3dlPicaSmallTrivialVector(Sm3dlPicaSmallTrivialVector&& other) noexcept
         : mSize(other.mSize), mHeap(std::move(other.mHeap)) {
         if (mHeap == nullptr) {
             for (uint32_t i = 0; i < mSize; ++i) {
@@ -109,8 +109,8 @@ class Oot3dPicaSmallTrivialVector {
         other.mSize = 0U;
     }
 
-    Oot3dPicaSmallTrivialVector& operator=(
-        Oot3dPicaSmallTrivialVector&& other) noexcept {
+    Sm3dlPicaSmallTrivialVector& operator=(
+        Sm3dlPicaSmallTrivialVector&& other) noexcept {
         if (this == &other) {
             return *this;
         }
@@ -222,16 +222,16 @@ class Oot3dPicaSmallTrivialVector {
     std::unique_ptr<std::vector<T>> mHeap;
 };
 
-enum class Oot3dPicaVertexInputRate : uint8_t {
+enum class Sm3dlPicaVertexInputRate : uint8_t {
     PerVertex,
     PerInstance,
 };
 
-struct Oot3dPicaVulkanVertexBinding {
+struct Sm3dlPicaVulkanVertexBinding {
     uint8_t Binding = 0;
     uint16_t ByteStride = 0;
-    Oot3dPicaVertexInputRate InputRate =
-        Oot3dPicaVertexInputRate::PerVertex;
+    Sm3dlPicaVertexInputRate InputRate =
+        Sm3dlPicaVertexInputRate::PerVertex;
     std::vector<uint8_t> Bytes;
     std::shared_ptr<const std::vector<uint8_t>> SharedBytes;
     uint32_t SourcePhysicalAddress = 0;
@@ -254,17 +254,17 @@ struct Oot3dPicaVulkanVertexBinding {
     }
 };
 
-struct Oot3dPicaVulkanVertexAttribute {
+struct Sm3dlPicaVulkanVertexAttribute {
     uint8_t Location = 0;
     uint8_t Binding = 0;
-    Oot3dPicaVertexFormat Format = Oot3dPicaVertexFormat::Float;
+    Sm3dlPicaVertexFormat Format = Sm3dlPicaVertexFormat::Float;
     uint8_t ComponentCount = 4;
     uint16_t ByteOffset = 0;
 };
 
-struct Oot3dPicaVulkanTextureBinding {
+struct Sm3dlPicaVulkanTextureBinding {
     uint8_t Slot = 0;
-    Oot3dPicaTextureState State;
+    Sm3dlPicaTextureState State;
     std::vector<uint8_t> NativeBytes;
     std::shared_ptr<const std::vector<uint8_t>> SharedNativeBytes;
     uint64_t NativeContentHash = 0;
@@ -283,45 +283,45 @@ struct Oot3dPicaVulkanTextureBinding {
     }
 };
 
-bool ResolveOot3dPicaTextureContentIdentity(
-    Oot3dPicaVulkanTextureBinding& texture, std::string* error = nullptr);
+bool ResolveSm3dlPicaTextureContentIdentity(
+    Sm3dlPicaVulkanTextureBinding& texture, std::string* error = nullptr);
 
-struct Oot3dPicaDeferredPlanBatch;
+struct Sm3dlPicaDeferredPlanBatch;
 
-// Where a placeholder plan is built later (oot3d_native_pica_deferred_plan.h).
+// Where a placeholder plan is built later (sm3dl_native_pica_deferred_plan.h).
 // Immutable once the plan exists; CopyReferences are the producers the built
 // plan's textures will reference, readable while the build is pending.
-struct Oot3dPicaDeferredPlanSlot {
-    Oot3dPicaDeferredPlanBatch* Batch = nullptr;
+struct Sm3dlPicaDeferredPlanSlot {
+    Sm3dlPicaDeferredPlanBatch* Batch = nullptr;
     uint32_t Index = 0;
     std::vector<Fast::Renderer3ds::PicaTextureCopyReference> CopyReferences;
 };
 
 // What a plan keeps of its parametric (uber) program: the key, identity and
 // hooks; the source is SharedUberFragmentShaderSource. A whole
-// Oot3dPicaGeneratedFragmentShader here carried a 6,112-byte uniform state
+// Sm3dlPicaGeneratedFragmentShader here carried a 6,112-byte uniform state
 // nobody read, copied with every move of every plan (guia 4.8).
-struct Oot3dPicaPlanUberFragmentShader {
+struct Sm3dlPicaPlanUberFragmentShader {
     uint64_t StateKey = 0;
-    Oot3d::Renderer::PicaShaderSourceIdentity SourceIdentity;
-    Oot3d::Renderer::PicaShaderHookLayout Hooks;
+    Sm3dl::Renderer::PicaShaderSourceIdentity SourceIdentity;
+    Sm3dl::Renderer::PicaShaderHookLayout Hooks;
 };
 
-struct Oot3dPicaVulkanDrawPlan {
-    Oot3dPicaVulkanDrawPlan() = default;
-    explicit Oot3dPicaVulkanDrawPlan(Oot3dPicaUninitializedTag tag)
+struct Sm3dlPicaVulkanDrawPlan {
+    Sm3dlPicaVulkanDrawPlan() = default;
+    explicit Sm3dlPicaVulkanDrawPlan(Sm3dlPicaUninitializedTag tag)
         : VertexShader(tag), FragmentShader(tag), State(tag) {}
-    Oot3dPicaVulkanDrawPlan(const Oot3dPicaVulkanDrawPlan&) = default;
-    Oot3dPicaVulkanDrawPlan& operator=(const Oot3dPicaVulkanDrawPlan&) = default;
+    Sm3dlPicaVulkanDrawPlan(const Sm3dlPicaVulkanDrawPlan&) = default;
+    Sm3dlPicaVulkanDrawPlan& operator=(const Sm3dlPicaVulkanDrawPlan&) = default;
 
-    Oot3dPicaVulkanDrawPlan(Oot3dPicaVulkanDrawPlan&& other) noexcept
+    Sm3dlPicaVulkanDrawPlan(Sm3dlPicaVulkanDrawPlan&& other) noexcept
         : SubmissionId(other.SubmissionId),
           CommandListAddress(other.CommandListAddress),
           CommandListOffsetWords(other.CommandListOffsetWords),
           CompositionDomain(other.CompositionDomain),
           Composition(std::move(other.Composition)),
-          VertexShader(Oot3dPicaUninitializedTag{}),
-          FragmentShader(Oot3dPicaUninitializedTag{}),
+          VertexShader(Sm3dlPicaUninitializedTag{}),
+          FragmentShader(Sm3dlPicaUninitializedTag{}),
           State(other.State),
           Deferred(std::move(other.Deferred)) {
         if (Deferred == nullptr) {
@@ -357,7 +357,7 @@ struct Oot3dPicaVulkanDrawPlan {
         }
     }
 
-    Oot3dPicaVulkanDrawPlan& operator=(Oot3dPicaVulkanDrawPlan&& other) noexcept {
+    Sm3dlPicaVulkanDrawPlan& operator=(Sm3dlPicaVulkanDrawPlan&& other) noexcept {
         if (this == &other) {
             return *this;
         }
@@ -399,7 +399,7 @@ struct Oot3dPicaVulkanDrawPlan {
 
     // Moves all builder-populated fields from `other` while keeping the header
     // fields and decoded State already written by FillDeferredPlan.
-    void MoveResolvedPayloadFrom(Oot3dPicaVulkanDrawPlan&& other) noexcept {
+    void MoveResolvedPayloadFrom(Sm3dlPicaVulkanDrawPlan&& other) noexcept {
         if (!other.LightBinding.IsDefault()) {
             LightBinding = std::move(other.LightBinding);
         } else if (!LightBinding.IsDefault()) {
@@ -458,23 +458,23 @@ struct Oot3dPicaVulkanDrawPlan {
     uint64_t SubmissionId = 0;
     uint32_t CommandListAddress = 0;
     uint32_t CommandListOffsetWords = 0;
-    Oot3dPicaCompositionDomain CompositionDomain =
-        Oot3dPicaCompositionDomain::Unknown;
-    Oot3dPicaCompositionAttribution Composition;
+    Sm3dlPicaCompositionDomain CompositionDomain =
+        Sm3dlPicaCompositionDomain::Unknown;
+    Sm3dlPicaCompositionAttribution Composition;
     Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
-    Oot3dPicaCanonicalDrawIdentity CanonicalIdentity;
-    Oot3dPicaFragmentFeatureSet FragmentFeatures;
-    Oot3dPicaGeneratedVertexShader VertexShader;
-    Oot3dPicaGeneratedFragmentShader FragmentShader;
+    Sm3dlPicaCanonicalDrawIdentity CanonicalIdentity;
+    Sm3dlPicaFragmentFeatureSet FragmentFeatures;
+    Sm3dlPicaGeneratedVertexShader VertexShader;
+    Sm3dlPicaGeneratedFragmentShader FragmentShader;
     std::shared_ptr<const std::string> SharedVertexShaderSource;
     std::shared_ptr<const std::string> SharedFragmentShaderSource;
     // The parametric program of the same draw (hybrid preparation); no source
     // when the draw has none or the specialized program is already parametric.
-    Oot3dPicaPlanUberFragmentShader UberFragmentShader;
+    Sm3dlPicaPlanUberFragmentShader UberFragmentShader;
     std::shared_ptr<const std::string> SharedUberFragmentShaderSource;
-    Oot3dPicaDecodedDrawState State;
-    std::vector<Oot3dPicaVulkanVertexBinding> VertexBindings;
-    Oot3dPicaSmallTrivialVector<Oot3dPicaVulkanVertexAttribute, 16> VertexAttributes;
+    Sm3dlPicaDecodedDrawState State;
+    std::vector<Sm3dlPicaVulkanVertexBinding> VertexBindings;
+    Sm3dlPicaSmallTrivialVector<Sm3dlPicaVulkanVertexAttribute, 16> VertexAttributes;
     std::vector<uint8_t> IndexBytes;
     std::shared_ptr<const std::vector<uint8_t>> SharedIndexBytes;
     uint32_t IndexPhysicalAddress = 0;
@@ -484,15 +484,15 @@ struct Oot3dPicaVulkanDrawPlan {
     bool IndicesAre16Bit = false;
     int32_t BaseVertex = 0;
     uint32_t VertexCount = 0;
-    std::vector<Oot3dPicaVulkanTextureBinding> Textures;
-    std::shared_ptr<const Oot3dPicaLightingLutState> LightingLuts;
+    std::vector<Sm3dlPicaVulkanTextureBinding> Textures;
+    std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
     uint64_t GeometryIdentity = 0;
     uint64_t GeometryContentVersion = 0;
     bool GeometryIdentityAvailable = false;
     // Set on a placeholder whose build is deferred: only SubmissionId, the
     // command-list fields, the composition fields and State are valid until
-    // ResolveOot3dPicaDeferredDrawPlan replaces it with the built plan.
-    std::shared_ptr<const Oot3dPicaDeferredPlanSlot> Deferred;
+    // ResolveSm3dlPicaDeferredDrawPlan replaces it with the built plan.
+    std::shared_ptr<const Sm3dlPicaDeferredPlanSlot> Deferred;
 
     [[nodiscard]]
 
@@ -515,26 +515,26 @@ struct Oot3dPicaVulkanDrawPlan {
     }
 };
 
-struct Oot3dPicaVulkanDrawOverrides {
-    const Oot3dPicaVertexUniformState* VertexUniforms = nullptr;
-    const Oot3dPicaFragmentUniformState* FragmentUniforms = nullptr;
+struct Sm3dlPicaVulkanDrawOverrides {
+    const Sm3dlPicaVertexUniformState* VertexUniforms = nullptr;
+    const Sm3dlPicaFragmentUniformState* FragmentUniforms = nullptr;
     const Fast::Renderer3ds::PicaNativeLightBinding* LightBinding = nullptr;
-    const Oot3dPicaViewportState* Viewport = nullptr;
+    const Sm3dlPicaViewportState* Viewport = nullptr;
     const std::array<float, 4>* BlendConstantColor = nullptr;
-    const std::vector<Oot3dPicaVulkanVertexBinding>* VertexBindings = nullptr;
+    const std::vector<Sm3dlPicaVulkanVertexBinding>* VertexBindings = nullptr;
     // The depth-only copy of the draw (PicaDrawView::DepthOnly).
     bool DepthOnly = false;
 };
 
-struct Oot3dPicaVulkanCachedShaderSource {
+struct Sm3dlPicaVulkanCachedShaderSource {
     std::shared_ptr<const std::string> Source;
-    Oot3d::Renderer::PicaShaderSourceIdentity Identity;
+    Sm3dl::Renderer::PicaShaderSourceIdentity Identity;
 };
 
-struct Oot3dPicaVulkanVertexStructuralStateKey {
-    Oot3dPicaVulkanVertexStructuralStateKey() = default;
-    explicit Oot3dPicaVulkanVertexStructuralStateKey(
-        Oot3dPicaUninitializedTag) noexcept {}
+struct Sm3dlPicaVulkanVertexStructuralStateKey {
+    Sm3dlPicaVulkanVertexStructuralStateKey() = default;
+    explicit Sm3dlPicaVulkanVertexStructuralStateKey(
+        Sm3dlPicaUninitializedTag) noexcept {}
 
     uint64_t VertexProgramMutationIdentity = 0;
     uint64_t VertexSwizzleMutationIdentity = 0;
@@ -552,18 +552,18 @@ struct Oot3dPicaVulkanVertexStructuralStateKey {
     std::array<uint8_t, 16> InputRegisterByAttribute{};
 
     bool operator==(
-        const Oot3dPicaVulkanVertexStructuralStateKey& other) const noexcept {
-        static_assert(sizeof(Oot3dPicaVulkanVertexStructuralStateKey) == 128U);
+        const Sm3dlPicaVulkanVertexStructuralStateKey& other) const noexcept {
+        static_assert(sizeof(Sm3dlPicaVulkanVertexStructuralStateKey) == 128U);
         return VertexProgramMutationIdentity ==
                    other.VertexProgramMutationIdentity &&
-               Oot3dPicaBytesEqualFixed16<128U>(this, &other);
+               Sm3dlPicaBytesEqualFixed16<128U>(this, &other);
     }
 };
 
-struct Oot3dPicaVulkanVertexStructuralStateKeyHash {
+struct Sm3dlPicaVulkanVertexStructuralStateKeyHash {
     size_t operator()(
-        const Oot3dPicaVulkanVertexStructuralStateKey& key) const noexcept {
-        static_assert(sizeof(Oot3dPicaVulkanVertexStructuralStateKey) == 128U);
+        const Sm3dlPicaVulkanVertexStructuralStateKey& key) const noexcept {
+        static_assert(sizeof(Sm3dlPicaVulkanVertexStructuralStateKey) == 128U);
         uint64_t words[16];
         std::memcpy(words, &key, sizeof(words));
         constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
@@ -586,35 +586,35 @@ struct Oot3dPicaVulkanVertexStructuralStateKeyHash {
     }
 };
 
-struct Oot3dPicaVulkanCachedVertexStructuralState {
+struct Sm3dlPicaVulkanCachedVertexStructuralState {
     uint64_t ShaderStateKey = 0;
     uint64_t CanonicalProgramId = 0;
     bool HasSource = false;
     bool ParametricVertex = false;
     std::shared_ptr<const std::string> Source;
-    Oot3d::Renderer::PicaShaderSourceIdentity Identity;
-    std::shared_ptr<const Oot3dPicaTemporalVertexProgram> TemporalProgram;
+    Sm3dl::Renderer::PicaShaderSourceIdentity Identity;
+    std::shared_ptr<const Sm3dlPicaTemporalVertexProgram> TemporalProgram;
 };
 
-struct Oot3dPicaVulkanCachedUberFragment {
+struct Sm3dlPicaVulkanCachedUberFragment {
     bool Available = false;
     uint64_t StateKey = 0;
     std::shared_ptr<const std::string> Source;
-    Oot3d::Renderer::PicaShaderSourceIdentity Identity;
-    Oot3d::Renderer::PicaShaderHookLayout Hooks;
+    Sm3dl::Renderer::PicaShaderSourceIdentity Identity;
+    Sm3dl::Renderer::PicaShaderHookLayout Hooks;
 };
 
-struct Oot3dPicaVulkanFragmentStructuralStateKey {
-    Oot3dPicaVulkanFragmentStructuralStateKey() = default;
-    explicit Oot3dPicaVulkanFragmentStructuralStateKey(
-        Oot3dPicaUninitializedTag) noexcept {}
+struct Sm3dlPicaVulkanFragmentStructuralStateKey {
+    Sm3dlPicaVulkanFragmentStructuralStateKey() = default;
+    explicit Sm3dlPicaVulkanFragmentStructuralStateKey(
+        Sm3dlPicaUninitializedTag) noexcept {}
 
     // Bit-packed non-register structural inputs:
     //   bit 0      : Texture2UsesCoordinate1
     //   bits 1..3  : Textures[0..2].Enabled
     //   bits 4..15 : Textures[0..2].Type (4 bits each)
-    //   bit 16     : Oot3dPicaFragmentDepthIsRasterDepth(state, Specialized)
-    //   bit 17     : Oot3dPicaFragmentDepthIsRasterDepth(state, TevMode)
+    //   bit 16     : Sm3dlPicaFragmentDepthIsRasterDepth(state, Specialized)
+    //   bit 17     : Sm3dlPicaFragmentDepthIsRasterDepth(state, TevMode)
     //   bits 18..19: TevMode
     //   bit 20     : FragmentFastMath
     //   bit 21     : UberFragments
@@ -636,29 +636,29 @@ struct Oot3dPicaVulkanFragmentStructuralStateKey {
     std::array<uint64_t, 5> ProcTexLutIdentities{};
 
     bool operator==(
-        const Oot3dPicaVulkanFragmentStructuralStateKey& other) const noexcept {
-        static_assert(sizeof(Oot3dPicaVulkanFragmentStructuralStateKey) == 256U);
+        const Sm3dlPicaVulkanFragmentStructuralStateKey& other) const noexcept {
+        static_assert(sizeof(Sm3dlPicaVulkanFragmentStructuralStateKey) == 256U);
         static_assert(
-            offsetof(Oot3dPicaVulkanFragmentStructuralStateKey, Reg08F) == 8U);
+            offsetof(Sm3dlPicaVulkanFragmentStructuralStateKey, Reg08F) == 8U);
         static_assert(
-            offsetof(Oot3dPicaVulkanFragmentStructuralStateKey,
+            offsetof(Sm3dlPicaVulkanFragmentStructuralStateKey,
                      ProcTexLutIdentities) == 216U);
         if (StateFlags != other.StateFlags || Reg080 != other.Reg080) {
             return false;
         }
         if ((Reg080 & (1U << 10U)) != 0U) {
-            return Oot3dPicaBytesEqualFixed16<256U>(this, &other);
+            return Sm3dlPicaBytesEqualFixed16<256U>(this, &other);
         }
-        return Oot3dPicaBytesEqualFixed16<208U>(&Reg08F, &other.Reg08F);
+        return Sm3dlPicaBytesEqualFixed16<208U>(&Reg08F, &other.Reg08F);
     }
 };
 
-struct Oot3dPicaVulkanFragmentStructuralStateKeyHash {
+struct Sm3dlPicaVulkanFragmentStructuralStateKeyHash {
     size_t operator()(
-        const Oot3dPicaVulkanFragmentStructuralStateKey& key) const noexcept {
-        static_assert(sizeof(Oot3dPicaVulkanFragmentStructuralStateKey) == 256U);
+        const Sm3dlPicaVulkanFragmentStructuralStateKey& key) const noexcept {
+        static_assert(sizeof(Sm3dlPicaVulkanFragmentStructuralStateKey) == 256U);
         static_assert(
-            offsetof(Oot3dPicaVulkanFragmentStructuralStateKey,
+            offsetof(Sm3dlPicaVulkanFragmentStructuralStateKey,
                      ProcTexLutIdentities) == 216U);
         uint64_t words[27];
         std::memcpy(words, &key, sizeof(words));
@@ -692,36 +692,36 @@ struct Oot3dPicaVulkanFragmentStructuralStateKeyHash {
     }
 };
 
-struct Oot3dPicaVulkanCachedFragmentStructuralState {
+struct Sm3dlPicaVulkanCachedFragmentStructuralState {
     uint64_t CanonicalProgramId = 0;
     uint64_t ShaderStateKey = 0;
     uint64_t FragmentCacheKey = 0;
     uint64_t ProgramRevision = 0;
-    Oot3dPicaFragmentFeatureSet Features;
+    Sm3dlPicaFragmentFeatureSet Features;
     Fast::Renderer3ds::PicaTevProgram TevProgram;
     Fast::Renderer3ds::PicaLightingProgram LightingProgram;
     bool HasSource = false;
     std::shared_ptr<const std::string> Source;
-    Oot3d::Renderer::PicaShaderSourceIdentity Identity;
-    Oot3d::Renderer::PicaShaderHookLayout Hooks;
+    Sm3dl::Renderer::PicaShaderSourceIdentity Identity;
+    Sm3dl::Renderer::PicaShaderHookLayout Hooks;
     bool HasUber = false;
-    Oot3dPicaVulkanCachedUberFragment Uber;
+    Sm3dlPicaVulkanCachedUberFragment Uber;
 };
 
 template <typename Entry, size_t Slots>
-struct Oot3dPicaNonCopyingL1Table {
+struct Sm3dlPicaNonCopyingL1Table {
     std::array<Entry*, Slots> Entries{};
 
-    Oot3dPicaNonCopyingL1Table() = default;
-    Oot3dPicaNonCopyingL1Table(const Oot3dPicaNonCopyingL1Table&) noexcept {}
-    Oot3dPicaNonCopyingL1Table(Oot3dPicaNonCopyingL1Table&&) noexcept {}
-    Oot3dPicaNonCopyingL1Table& operator=(
-        const Oot3dPicaNonCopyingL1Table&) noexcept {
+    Sm3dlPicaNonCopyingL1Table() = default;
+    Sm3dlPicaNonCopyingL1Table(const Sm3dlPicaNonCopyingL1Table&) noexcept {}
+    Sm3dlPicaNonCopyingL1Table(Sm3dlPicaNonCopyingL1Table&&) noexcept {}
+    Sm3dlPicaNonCopyingL1Table& operator=(
+        const Sm3dlPicaNonCopyingL1Table&) noexcept {
         Entries.fill(nullptr);
         return *this;
     }
-    Oot3dPicaNonCopyingL1Table& operator=(
-        Oot3dPicaNonCopyingL1Table&&) noexcept {
+    Sm3dlPicaNonCopyingL1Table& operator=(
+        Sm3dlPicaNonCopyingL1Table&&) noexcept {
         Entries.fill(nullptr);
         return *this;
     }
@@ -730,7 +730,7 @@ struct Oot3dPicaNonCopyingL1Table {
     Entry*& operator[](size_t index) noexcept { return Entries[index]; }
 };
 
-struct Oot3dPicaVulkanCachedRasterState {
+struct Sm3dlPicaVulkanCachedRasterState {
     struct LoaderWords {
         uint64_t Lo = 0U;
         uint64_t Hi = 0U;
@@ -747,17 +747,17 @@ struct Oot3dPicaVulkanCachedRasterState {
     uint64_t Scalar1 = 0U;
     uint64_t Scalar2 = 0U;
     std::array<uint64_t, 4> Regs100To107{};
-    // All 16 Oot3dPicaVertexAttributeState entries packed as 6x64-bit words.
+    // All 16 Sm3dlPicaVertexAttributeState entries packed as 6x64-bit words.
     std::array<uint64_t, 6> Attributes{};
     std::array<LoaderWords, 12> Loaders{};
     uint64_t RasterStateId = 0U;
     std::array<PipelineEntry, 4> Pipelines{};
 };
 
-struct Oot3dPicaVulkanCachedGeometryIdentity {
+struct Sm3dlPicaVulkanCachedGeometryIdentity {
     struct BindingKey {
         uint8_t Binding = 0U;
-        Oot3dPicaVertexInputRate InputRate = Oot3dPicaVertexInputRate::PerVertex;
+        Sm3dlPicaVertexInputRate InputRate = Sm3dlPicaVertexInputRate::PerVertex;
         uint16_t ByteStride = 0U;
         uint32_t SourcePhysicalAddress = 0U;
         size_t ByteSize = 0U;
@@ -773,7 +773,7 @@ struct Oot3dPicaVulkanCachedGeometryIdentity {
     uint32_t IndexPhysicalAddress = 0U;
     size_t IndexByteSize = 0U;
     std::array<BindingKey, 4> Bindings{};
-    std::array<Oot3dPicaVulkanVertexAttribute, 16> Attributes{};
+    std::array<Sm3dlPicaVulkanVertexAttribute, 16> Attributes{};
     uint64_t GeometryIdentity = 0U;
     bool LastVersionValid = false;
     bool LastVersionAvailable = false;
@@ -784,61 +784,61 @@ struct Oot3dPicaVulkanCachedGeometryIdentity {
     uint64_t LastGeometryContentVersion = 0U;
 };
 
-struct Oot3dPicaVulkanCachedFixedBinding {
+struct Sm3dlPicaVulkanCachedFixedBinding {
     uint8_t Size = 0U;
     std::array<uint8_t, 64> Bytes{};
     uint64_t Hash = 0U;
     std::shared_ptr<const std::vector<uint8_t>> SharedBytes;
 };
 
-struct Oot3dPicaVulkanShaderSourceCache {
+struct Sm3dlPicaVulkanShaderSourceCache {
     static constexpr size_t kStructuralL1Slots = 64U;
     static constexpr size_t kRasterCacheSlots = 64U;
     static constexpr size_t kGeometryIdentityCacheSlots = 64U;
     using VertexStructuralMap = std::unordered_map<
-        Oot3dPicaVulkanVertexStructuralStateKey,
-        Oot3dPicaVulkanCachedVertexStructuralState,
-        Oot3dPicaVulkanVertexStructuralStateKeyHash>;
+        Sm3dlPicaVulkanVertexStructuralStateKey,
+        Sm3dlPicaVulkanCachedVertexStructuralState,
+        Sm3dlPicaVulkanVertexStructuralStateKeyHash>;
     using FragmentStructuralMap = std::unordered_map<
-        Oot3dPicaVulkanFragmentStructuralStateKey,
-        Oot3dPicaVulkanCachedFragmentStructuralState,
-        Oot3dPicaVulkanFragmentStructuralStateKeyHash>;
+        Sm3dlPicaVulkanFragmentStructuralStateKey,
+        Sm3dlPicaVulkanCachedFragmentStructuralState,
+        Sm3dlPicaVulkanFragmentStructuralStateKeyHash>;
 
-    Oot3dPicaTevMode TevMode = Oot3dPicaTevMode::Specialized;
+    Sm3dlPicaTevMode TevMode = Sm3dlPicaTevMode::Specialized;
     // Generate each specialized fragment program's parametric pair. The
     // specialized state key determines every input of the parametric program.
     bool UberFragments = false;
-    std::unordered_map<uint64_t, Oot3dPicaVulkanCachedUberFragment>
+    std::unordered_map<uint64_t, Sm3dlPicaVulkanCachedUberFragment>
         UberFragmentsBySpecializedKey;
-    std::unordered_map<uint64_t, Oot3dPicaVulkanCachedShaderSource>
+    std::unordered_map<uint64_t, Sm3dlPicaVulkanCachedShaderSource>
         VertexSources;
-    std::unordered_map<uint64_t, Oot3dPicaVulkanCachedShaderSource>
+    std::unordered_map<uint64_t, Sm3dlPicaVulkanCachedShaderSource>
         FragmentSources;
     std::unordered_map<
         uint64_t,
-        std::shared_ptr<const Oot3dPicaTemporalVertexProgram>>
+        std::shared_ptr<const Sm3dlPicaTemporalVertexProgram>>
         VertexTemporalPrograms;
-    std::unordered_map<uint64_t, Oot3d::Renderer::PicaShaderHookLayout>
+    std::unordered_map<uint64_t, Sm3dl::Renderer::PicaShaderHookLayout>
         FragmentHooks;
     // Exact key equality makes the shortcut collision-safe; the public
     // deterministic FNV identities remain unchanged even if the host hash
     // function collides.
     VertexStructuralMap VertexStructuralStates;
     FragmentStructuralMap FragmentStructuralStates;
-    Oot3dPicaNonCopyingL1Table<VertexStructuralMap::value_type, kStructuralL1Slots>
+    Sm3dlPicaNonCopyingL1Table<VertexStructuralMap::value_type, kStructuralL1Slots>
         VertexStructuralL1;
-    Oot3dPicaNonCopyingL1Table<FragmentStructuralMap::value_type, kStructuralL1Slots>
+    Sm3dlPicaNonCopyingL1Table<FragmentStructuralMap::value_type, kStructuralL1Slots>
         FragmentStructuralL1;
-    std::array<Oot3dPicaVulkanCachedRasterState, kRasterCacheSlots>
+    std::array<Sm3dlPicaVulkanCachedRasterState, kRasterCacheSlots>
         RasterStateCache{};
-    std::array<Oot3dPicaVulkanCachedGeometryIdentity, kGeometryIdentityCacheSlots>
+    std::array<Sm3dlPicaVulkanCachedGeometryIdentity, kGeometryIdentityCacheSlots>
         GeometryIdentityCache{};
     // Fixed (default attribute) bindings by content hash. The defaults barely
     // change, so a warm build shares these bytes instead of allocating them:
     // the console's malloc has one lock for every thread.
     std::unordered_map<uint64_t, std::shared_ptr<const std::vector<uint8_t>>>
         FixedBindingBytes;
-    std::array<Oot3dPicaVulkanCachedFixedBinding, 4> CustomFixedBindingL1{};
+    std::array<Sm3dlPicaVulkanCachedFixedBinding, 4> CustomFixedBindingL1{};
     size_t CustomFixedBindingNext = 0U;
     std::shared_ptr<const std::vector<uint8_t>> DefaultFixedBindingBytes;
     uint64_t VertexHits = 0;
@@ -847,7 +847,7 @@ struct Oot3dPicaVulkanShaderSourceCache {
     uint64_t FragmentMisses = 0;
 };
 
-struct Oot3dPicaVertexSemanticLocations {
+struct Sm3dlPicaVertexSemanticLocations {
     uint8_t Position = 0xff;
     uint8_t TexCoord0 = 0xff;
 };
@@ -855,9 +855,9 @@ struct Oot3dPicaVertexSemanticLocations {
 // CMB SEPD/VATR stores position first and UV0 after the optional normal and
 // color streams. Resolve those asset semantics through the live PICA
 // attribute-to-input map instead of assuming fixed shader input locations.
-inline Oot3dPicaVertexSemanticLocations ResolveOot3dCmbVertexSemanticLocations(
-    const Oot3dPicaDecodedDrawState& state) noexcept {
-    Oot3dPicaVertexSemanticLocations result;
+inline Sm3dlPicaVertexSemanticLocations ResolveSm3dlCmbVertexSemanticLocations(
+    const Sm3dlPicaDecodedDrawState& state) noexcept {
+    Sm3dlPicaVertexSemanticLocations result;
     const auto& vertex = state.VertexInput;
     if (vertex.AttributeCount == 0U ||
         vertex.Attributes[0].ComponentCount < 3U) {
@@ -889,41 +889,41 @@ inline Oot3dPicaVertexSemanticLocations ResolveOot3dCmbVertexSemanticLocations(
     return result;
 }
 
-bool BuildOot3dPicaVulkanDrawPlan(
-    const Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan,
+bool BuildSm3dlPicaVulkanDrawPlan(
+    const Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan,
     std::string* error = nullptr,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache = nullptr);
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache = nullptr);
 
-bool BuildOot3dPicaVulkanDrawPlanAndConsumeResources(
-    Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan,
+bool BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+    Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan,
     std::string* error = nullptr,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache = nullptr);
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache = nullptr);
 
-// Same as BuildOot3dPicaVulkanDrawPlanAndConsumeResources, except header
+// Same as BuildSm3dlPicaVulkanDrawPlanAndConsumeResources, except header
 // fields (SubmissionId, CommandList*, Composition*) and decoded State are left
 // untouched on `plan` (already copied into deferred placeholders by
 // FillDeferredPlan, or never read from worker scratch slots).
-bool BuildOot3dPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
-    Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan,
+bool BuildSm3dlPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
+    Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan,
     std::string* error = nullptr,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache = nullptr);
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache = nullptr);
 
 // A plan restored from a visual savestate keeps its specialized program but
 // not its register packet. Its always-available pair is the parametric
 // program of its structural configuration (which the decisions of the
 // specialized program drive like any other). Plans without typed fragment
 // features (old savestates) or with a shadow-producing output keep no pair.
-void AttachOot3dPicaRestoredUberFragment(Oot3dPicaVulkanDrawPlan& plan);
+void AttachSm3dlPicaRestoredUberFragment(Sm3dlPicaVulkanDrawPlan& plan);
 
 // Offline pipeline metadata only. Shares the exact live vertex-layout planner;
 // no texture/index/vertex payload is needed or fabricated. Not a drawable plan.
-bool BuildOot3dPicaVulkanPipelinePlan(
-    const Oot3dPicaDrawSubmission& submission,
-    Oot3dPicaVulkanDrawPlan& plan,
+bool BuildSm3dlPicaVulkanPipelinePlan(
+    const Sm3dlPicaDrawSubmission& submission,
+    Sm3dlPicaVulkanDrawPlan& plan,
     std::string* error = nullptr,
-    Oot3dPicaVulkanShaderSourceCache* shaderCache = nullptr);
+    Sm3dlPicaVulkanShaderSourceCache* shaderCache = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

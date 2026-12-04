@@ -44,17 +44,17 @@ struct ShaderProgram {
     GLint texture_width_location;
     GLint texture_height_location;
     GLint texture_filtering_location;
-    GLint oot3d_shadow2d_texture_bias_location;
-    GLint oot3d_shadow2d_orthographic_location;
-    GLint oot3d_shadow2d_invert_location;
-    GLint oot3d_pica_fog_lut_location;
-    GLint oot3d_pica_fog_flip_location;
-    GLint oot3d_pica_alpha_test_enabled_location;
-    GLint oot3d_pica_alpha_test_func_location;
-    GLint oot3d_pica_alpha_test_ref_location;
-    GLint oot3d_native_transform_location;
-    uint64_t oot3d_pica_fog_state_key;
-    bool oot3d_pica_fog_state_key_valid;
+    GLint sm3dl_shadow2d_texture_bias_location;
+    GLint sm3dl_shadow2d_orthographic_location;
+    GLint sm3dl_shadow2d_invert_location;
+    GLint sm3dl_pica_fog_lut_location;
+    GLint sm3dl_pica_fog_flip_location;
+    GLint sm3dl_pica_alpha_test_enabled_location;
+    GLint sm3dl_pica_alpha_test_func_location;
+    GLint sm3dl_pica_alpha_test_ref_location;
+    GLint sm3dl_native_transform_location;
+    uint64_t sm3dl_pica_fog_state_key;
+    bool sm3dl_pica_fog_state_key_valid;
 };
 
 struct FramebufferOGL {
@@ -103,7 +103,7 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
     void SetUseAlpha(bool useAlpha) override;
     bool SetNativeBlendState(const GfxNativeBlendState& state) override;
     bool SetNativeCullMode(GfxNativeCullMode mode) override;
-    bool SetOot3dNativeTransform(const float* row_major_matrix) override;
+    bool SetSm3dlNativeTransform(const float* row_major_matrix) override;
     bool DrawTrianglesCached(uint64_t cache_id, uint64_t content_version,
                              const float* buf_vbo, size_t buf_vbo_len,
                              size_t buf_vbo_num_tris) override;
@@ -123,15 +123,15 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
                                                     bool render_target, bool has_depth_buffer,
                                                     bool can_extract_depth,
                                                     GfxFramebufferColorFormat color_format) override;
-    bool SupportsOot3dShadow2dR32uiPipeline() const override;
-    bool BindOot3dShadow2dTexture(int fb_id, uint32_t texture_unit) override;
-    bool SetOot3dShadow2dShaderParameters(uint32_t texture_bias, bool orthographic, bool invert) override;
-    bool SupportsOot3dPicaFogLut() const override;
-    bool SetOot3dPicaFogShaderParameters(const uint32_t* lut_words, size_t lut_word_count,
+    bool SupportsSm3dlShadow2dR32uiPipeline() const override;
+    bool BindSm3dlShadow2dTexture(int fb_id, uint32_t texture_unit) override;
+    bool SetSm3dlShadow2dShaderParameters(uint32_t texture_bias, bool orthographic, bool invert) override;
+    bool SupportsSm3dlPicaFogLut() const override;
+    bool SetSm3dlPicaFogShaderParameters(const uint32_t* lut_words, size_t lut_word_count,
                                          bool flip, uint64_t state_key) override;
-    bool SetOot3dPicaAlphaTestShaderParameters(bool enabled, uint32_t compare_func,
+    bool SetSm3dlPicaAlphaTestShaderParameters(bool enabled, uint32_t compare_func,
                                                uint8_t reference) override;
-    bool SupportsOot3dPicaTexture2() const override;
+    bool SupportsSm3dlPicaTexture2() const override;
     GfxNativePicaBackendStats GetNativePicaBackendStats() const noexcept override;
     void SetNativePicaGeometryCacheEnabled(bool enabled) noexcept override;
     bool PublishPicaCompositionSequence(
@@ -165,9 +165,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
         uint64_t renderTargetNamespace) const noexcept override;
     bool SetPicaNamespaceResolutionScale(uint64_t renderTargetNamespace,
                                          float scale) override;
-    bool StartOot3dShadow2dDepthEncodePass(int fb_id, uint32_t clear_value) override;
-    void EndOot3dShadow2dDepthEncodePass() override;
-    bool DrawOot3dShadow2dDepthEncodedTriangles(float buf_vbo[], size_t buf_vbo_len,
+    bool StartSm3dlShadow2dDepthEncodePass(int fb_id, uint32_t clear_value) override;
+    void EndSm3dlShadow2dDepthEncodePass() override;
+    bool DrawSm3dlShadow2dDepthEncodedTriangles(float buf_vbo[], size_t buf_vbo_len,
                                                 size_t buf_vbo_num_tris) override;
     void StartDrawToFramebuffer(int fbId, float noiseScale) override;
     void CopyFramebuffer(int fbDstId, int fbSrcId, int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0,
@@ -207,7 +207,7 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
     void PrepareTriangleDraw();
     void ClearFramebufferNow(bool color, bool depth);
     void BindArrayBufferForCurrentShader(GLuint buffer);
-    bool EnsureOot3dShadow2dDepthEncodeProgram();
+    bool EnsureSm3dlShadow2dDepthEncodeProgram();
 
     struct CachedVertexBuffer {
         GLuint Buffer = 0;
@@ -238,9 +238,9 @@ class GfxRenderingAPIOGL final : public GfxRenderingAPI {
     size_t mStreamHead = kStreamVboBytes;
     bool DrawStreamedTriangles(const float* buf_vbo, size_t buf_vbo_len, size_t buf_vbo_num_tris);
     GLuint mCurrentArrayBuffer = 0;
-    std::unordered_map<uint64_t, CachedVertexBuffer> mOot3dCachedVertexBuffers;
-    GLuint mOot3dShadow2dDepthEncodeProgram = 0;
-    GLint mOot3dShadow2dDepthEncodePositionLocation = -1;
+    std::unordered_map<uint64_t, CachedVertexBuffer> mSm3dlCachedVertexBuffers;
+    GLuint mSm3dlShadow2dDepthEncodeProgram = 0;
+    GLint mSm3dlShadow2dDepthEncodePositionLocation = -1;
 #if defined(__APPLE__) || defined(__SWITCH__) || defined(USE_OPENGLES)
     GLuint mOpenglVao = 0;
 #endif

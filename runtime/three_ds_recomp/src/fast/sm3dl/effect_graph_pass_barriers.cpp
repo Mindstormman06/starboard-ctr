@@ -1,10 +1,10 @@
-#include "fast/oot3d/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
 
 #include <algorithm>
 #include <iterator>
 #include <limits>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] ResourceAccess DispatchAccessFor(
@@ -241,4 +241,4 @@ EffectPassBarrierPlan BuildEffectPassBarrierPlan(
     return plan;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

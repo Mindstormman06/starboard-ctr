@@ -1,4 +1,4 @@
-#include "oot3d_native_crash_diagnostics.h"
+#include "sm3dl_native_crash_diagnostics.h"
 
 #include <array>
 #include <filesystem>
@@ -25,7 +25,7 @@ bool IsMinidump(const std::filesystem::path& path) {
 
 int RunCrashChild(const std::filesystem::path& directory) {
     std::string error;
-    if (!Oot3dNativeGame::InstallWholeAotCrashDiagnostics(directory, &error)) {
+    if (!Sm3dlNativeGame::InstallWholeAotCrashDiagnostics(directory, &error)) {
         std::cerr << error << '\n';
         return 2;
     }
@@ -87,14 +87,14 @@ int wmain(int argc, wchar_t** argv) {
         return RunCrashChild(argv[2]);
     }
     const auto root = std::filesystem::temp_directory_path() /
-                      "oot3d_whole_aot_diagnostic_test";
+                      "sm3dl_whole_aot_diagnostic_test";
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);
     std::filesystem::create_directories(root);
 
     const auto directDump = root / "direct.dmp";
     std::string error;
-    if (!Oot3dNativeGame::WriteWholeAotDiagnosticMinidump(directDump, &error) ||
+    if (!Sm3dlNativeGame::WriteWholeAotDiagnosticMinidump(directDump, &error) ||
         !IsMinidump(directDump)) {
         std::cerr << (error.empty() ? "invalid direct minidump" : error) << '\n';
         return 1;

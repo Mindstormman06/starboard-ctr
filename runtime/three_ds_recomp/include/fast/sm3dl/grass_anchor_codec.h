@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Procedural directions only: position, size and animation phase remain float32.
 // Matches GLSL pack/unpackSnorm2x16 and octahedral normal reconstruction.
@@ -50,4 +50,4 @@ inline std::array<float, 4> UnpackGrassNormal(uint32_t packed) noexcept {
     return n;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

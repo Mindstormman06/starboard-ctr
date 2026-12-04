@@ -1,4 +1,4 @@
-#include "fast/oot3d/pica_shader_instrumentation.h"
+#include "fast/sm3dl/pica_shader_instrumentation.h"
 #include "fast/renderer3ds/pica_motion_provenance.h"
 #include "fast/renderer3ds/point_shadow_map.h"
 #include "fast/renderer3ds/pica_surface_lighting.h"
@@ -18,17 +18,17 @@
 #include <utility>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr std::string_view kMain = "void main()";
 constexpr std::string_view kDepthMarker = "    float pica_z_over_w = -gl_FragCoord.z;";
 constexpr std::string_view kNativeColorMarker = "    pica_color =";
-constexpr std::string_view kMaterialLightingMarker = "    // OOT3D_PICA_MATERIAL_TOON_POINT";
+constexpr std::string_view kMaterialLightingMarker = "    // SM3DL_PICA_MATERIAL_TOON_POINT";
 constexpr std::string_view kVertexLightingMarker =
-    "    // OOT3D_PICA_LIGHTING_EXTENSION_POINT";
-constexpr std::string_view kAmbientReadyMarker = "// OOT3D_PICA_AMBIENT_OCCLUSION_GUIDE_READY";
-constexpr std::string_view kSpecularGuideStart = "    float oot3d_specular_signal = clamp(max(max("
+    "    // SM3DL_PICA_LIGHTING_EXTENSION_POINT";
+constexpr std::string_view kAmbientReadyMarker = "// SM3DL_PICA_AMBIENT_OCCLUSION_GUIDE_READY";
+constexpr std::string_view kSpecularGuideStart = "    float sm3dl_specular_signal = clamp(max(max("
                                                  "secondary_fragment_color.r, secondary_fragment_color.g), "
                                                  "secondary_fragment_color.b) * 4.0, 0.0, 1.0);\n";
 
@@ -231,15 +231,15 @@ uint64_t SaltedVariantKey(uint64_t original, std::string_view salt) noexcept {
 }
 
 uint64_t AmbientVariantKey(uint64_t original) noexcept {
-    return SaltedVariantKey(original, "OOT3D_PICA_AMBIENT_OCCLUSION_GUIDE_V3");
+    return SaltedVariantKey(original, "SM3DL_PICA_AMBIENT_OCCLUSION_GUIDE_V3");
 }
 
 uint64_t NormalGuideVariantKey(uint64_t original) noexcept {
-    return SaltedVariantKey(original, "OOT3D_PICA_NORMAL_GUIDE_V1");
+    return SaltedVariantKey(original, "SM3DL_PICA_NORMAL_GUIDE_V1");
 }
 
 uint64_t SceneDomainVariantKey(uint64_t original, const PicaSceneDomainGuideFeatures& features, bool blended) noexcept {
-    uint64_t hash = SaltedVariantKey(original, "OOT3D_PICA_SCENE_DOMAIN_GUIDE_V1");
+    uint64_t hash = SaltedVariantKey(original, "SM3DL_PICA_SCENE_DOMAIN_GUIDE_V1");
     const auto mix = [&hash](uint8_t value) {
         hash ^= value;
         hash *= 1099511628211ULL;
@@ -281,26 +281,26 @@ std::string BuildExplicitMaterialGuide(const ReflectionMaterialParameters& profi
     std::ostringstream stream;
     stream.imbue(std::locale::classic());
     stream << std::fixed << std::setprecision(6) << "pica_material_guide = vec4(" << profile.Reflectivity << ", "
-           << profile.Roughness << ", (127.0 / 255.0), 0.0); // OOT3D explicit texture material";
+           << profile.Roughness << ", (127.0 / 255.0), 0.0); // SM3DL explicit texture material";
     return stream.str();
 }
 
 std::string BuildCalibratedMaterialGuide() {
-    return "    float oot3d_specular_peak = max(max("
+    return "    float sm3dl_specular_peak = max(max("
            "secondary_fragment_color.r, secondary_fragment_color.g), "
            "secondary_fragment_color.b);\n"
-           "    float oot3d_specular_energy = dot("
+           "    float sm3dl_specular_energy = dot("
            "secondary_fragment_color.rgb, vec3(0.2126, 0.7152, 0.0722));\n"
-           "    float oot3d_specular_response = smoothstep("
-           "0.015, 0.300, max(oot3d_specular_peak, "
-           "oot3d_specular_energy));\n"
-           "    float oot3d_material_reflectivity = mix("
-           "0.120, 1.0, oot3d_specular_response);\n"
-           "    float oot3d_material_roughness = mix("
-           "0.720, 0.160, oot3d_specular_response);\n"
+           "    float sm3dl_specular_response = smoothstep("
+           "0.015, 0.300, max(sm3dl_specular_peak, "
+           "sm3dl_specular_energy));\n"
+           "    float sm3dl_material_reflectivity = mix("
+           "0.120, 1.0, sm3dl_specular_response);\n"
+           "    float sm3dl_material_roughness = mix("
+           "0.720, 0.160, sm3dl_specular_response);\n"
            "    pica_material_guide = vec4("
-           "oot3d_material_reflectivity, oot3d_material_roughness, "
-           "(127.0 / 255.0), 0.0); // OOT3D calibrated specular material\n";
+           "sm3dl_material_reflectivity, sm3dl_material_roughness, "
+           "(127.0 / 255.0), 0.0); // SM3DL calibrated specular material\n";
 }
 
 std::string Compose(std::string_view source,
@@ -367,12 +367,12 @@ std::string PicaTextureReliefDeclarations(std::string_view gain) {
     return R"glsl(
 // Relative contrast (log2 luminance): a dark texture's detail carries the
 // same relief as a bright one's; the offset bounds near-black texels.
-float oot3d_relief_height(vec4 texel) {
+float sm3dl_relief_height(vec4 texel) {
     return log2(dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722)) + 0.0625);
 }
 // Bends the guide normal against the colour texture's luminance slope (per
 // texel along the texture's u and v axes) in the surface's tangent plane.
-vec3 oot3d_relief_normal(vec3 n, vec2 slope, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
+vec3 sm3dl_relief_normal(vec3 n, vec2 slope, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy) {
     float determinant = duvdx.x * duvdy.y - duvdx.y * duvdy.x;
     float length2 = dot(n, n);
     if (abs(determinant) <= 1.0e-20 || length2 <= 1.0e-12) return n;
@@ -390,32 +390,32 @@ vec3 oot3d_relief_normal(vec3 n, vec2 slope, vec3 dpdx, vec3 dpdy, vec2 duvdx, v
 
 std::string PicaTextureReliefPrologue(std::string_view unitText, std::string_view coordinateText) {
     const std::string unit(unitText), coordinate(coordinateText);
-    return "    vec2 oot3d_relief_uv = vec2(" + coordinate + ".x, 1.0 - " + coordinate + ".y);\n"
-        "    vec2 oot3d_relief_size = vec2(textureSize(pica_texture" + unit + ", 0));\n"
-        "    float oot3d_relief_lod = max(pica_texture_lod(oot3d_relief_uv, oot3d_relief_size) +\n"
+    return "    vec2 sm3dl_relief_uv = vec2(" + coordinate + ".x, 1.0 - " + coordinate + ".y);\n"
+        "    vec2 sm3dl_relief_size = vec2(textureSize(pica_texture" + unit + ", 0));\n"
+        "    float sm3dl_relief_lod = max(pica_texture_lod(sm3dl_relief_uv, sm3dl_relief_size) +\n"
         "        fragment_uniforms.texture_lod_bias[" + unit + "], 0.0);\n"
-        "    vec2 oot3d_relief_step = exp2(oot3d_relief_lod) / oot3d_relief_size;\n"
-        "    vec2 oot3d_relief_slope = 0.5 * vec2(\n"
-        "        oot3d_relief_height(textureLod(pica_texture" + unit +
-            ", oot3d_relief_uv + vec2(oot3d_relief_step.x, 0.0), oot3d_relief_lod)) -\n"
-        "        oot3d_relief_height(textureLod(pica_texture" + unit +
-            ", oot3d_relief_uv - vec2(oot3d_relief_step.x, 0.0), oot3d_relief_lod)),\n"
-        "        oot3d_relief_height(textureLod(pica_texture" + unit +
-            ", oot3d_relief_uv + vec2(0.0, oot3d_relief_step.y), oot3d_relief_lod)) -\n"
-        "        oot3d_relief_height(textureLod(pica_texture" + unit +
-            ", oot3d_relief_uv - vec2(0.0, oot3d_relief_step.y), oot3d_relief_lod)));\n"
-        "    vec3 oot3d_relief_dpdx = -dFdx(pica_view), oot3d_relief_dpdy = -dFdy(pica_view);\n"
-        "    vec2 oot3d_relief_duvdx = dFdx(oot3d_relief_uv), oot3d_relief_duvdy = dFdy(oot3d_relief_uv);\n";
+        "    vec2 sm3dl_relief_step = exp2(sm3dl_relief_lod) / sm3dl_relief_size;\n"
+        "    vec2 sm3dl_relief_slope = 0.5 * vec2(\n"
+        "        sm3dl_relief_height(textureLod(pica_texture" + unit +
+            ", sm3dl_relief_uv + vec2(sm3dl_relief_step.x, 0.0), sm3dl_relief_lod)) -\n"
+        "        sm3dl_relief_height(textureLod(pica_texture" + unit +
+            ", sm3dl_relief_uv - vec2(sm3dl_relief_step.x, 0.0), sm3dl_relief_lod)),\n"
+        "        sm3dl_relief_height(textureLod(pica_texture" + unit +
+            ", sm3dl_relief_uv + vec2(0.0, sm3dl_relief_step.y), sm3dl_relief_lod)) -\n"
+        "        sm3dl_relief_height(textureLod(pica_texture" + unit +
+            ", sm3dl_relief_uv - vec2(0.0, sm3dl_relief_step.y), sm3dl_relief_lod)));\n"
+        "    vec3 sm3dl_relief_dpdx = -dFdx(pica_view), sm3dl_relief_dpdy = -dFdy(pica_view);\n"
+        "    vec2 sm3dl_relief_duvdx = dFdx(sm3dl_relief_uv), sm3dl_relief_duvdy = dFdy(sm3dl_relief_uv);\n";
 }
 
-::Oot3d::Renderer::PicaFragmentOutputContract
+::Sm3dl::Renderer::PicaFragmentOutputContract
 AnalyzePicaFragmentOutputContract(std::string_view source) noexcept {
-    using ::Oot3d::Renderer::PicaFragmentDepthOutput;
-    using ::Oot3d::Renderer::PicaFragmentOutputContract;
+    using ::Sm3dl::Renderer::PicaFragmentDepthOutput;
+    using ::Sm3dl::Renderer::PicaFragmentOutputContract;
 
     PicaFragmentOutputContract result;
     result.SchemaVersion =
-        ::Oot3d::Renderer::kPicaFragmentOutputContractSchemaVersion;
+        ::Sm3dl::Renderer::kPicaFragmentOutputContractSchemaVersion;
     result.Depth = ContainsIdentifier(source, "gl_FragDepth")
         ? PicaFragmentDepthOutput::ExplicitNative
         : PicaFragmentDepthOutput::FixedFunction;
@@ -470,7 +470,7 @@ AnalyzePicaFragmentOutputContract(std::string_view source) noexcept {
 PicaShaderHookLayout AnalyzePicaFragmentShaderHooks(std::string_view source) noexcept {
     PicaShaderHookLayout result;
     result.SchemaVersion =
-        ::Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        ::Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     result.SourceSize = source.size();
     result.Outputs = AnalyzePicaFragmentOutputContract(source);
     const size_t main = source.find(kMain);
@@ -550,7 +550,7 @@ PicaShaderHookLayout AnalyzePicaFragmentShaderHooks(std::string_view source) noe
         result.Semantics |= PicaShaderSemantic::AmbientGuideOutput;
     }
     if (source.find(kAmbientReadyMarker) != std::string_view::npos &&
-        ContainsIdentifier(source, "oot3d_ao_response_rgb")) {
+        ContainsIdentifier(source, "sm3dl_ao_response_rgb")) {
         result.Semantics |= PicaShaderSemantic::AmbientOcclusionResponse;
     }
     if (ContainsIdentifier(source, "secondary_fragment_color")) {
@@ -633,7 +633,7 @@ BuildPicaFragmentInstrumentationVariant(const PicaFragmentInstrumentationRequest
     using Decision = PicaEffectDecisions;
     auto& decisions = result.Decisions;
     if (AnalyzePicaFragmentOutputContract(request.Source).Depth ==
-        ::Oot3d::Renderer::PicaFragmentDepthOutput::ExplicitNative)
+        ::Sm3dl::Renderer::PicaFragmentDepthOutput::ExplicitNative)
         decisions.Set(Decision::ExplicitDepth);
     if (surfaceLighting) {
         decisions.Set(Decision::SurfaceLighting);
@@ -715,9 +715,9 @@ BuildPicaFragmentInstrumentationVariant(const PicaFragmentInstrumentationRequest
     // writing depth does not make an alpha-composited surface opaque.
     const auto& blend = request.Draw.Blend;
     const bool replacesDestinationRgb = !blend.Enabled ||
-        (blend.EquationRgb == ::Oot3d::Renderer::NativeBlendEquation::Add &&
-         blend.SourceRgb == ::Oot3d::Renderer::NativeBlendFactor::One &&
-         blend.DestRgb == ::Oot3d::Renderer::NativeBlendFactor::Zero);
+        (blend.EquationRgb == ::Sm3dl::Renderer::NativeBlendEquation::Add &&
+         blend.SourceRgb == ::Sm3dl::Renderer::NativeBlendFactor::One &&
+         blend.DestRgb == ::Sm3dl::Renderer::NativeBlendFactor::Zero);
     const bool rigidMotionWillApply =
         HasPicaShaderInstrumentationFeature(
             request.RequestedFeatures,
@@ -763,7 +763,7 @@ BuildPicaFragmentInstrumentationVariant(const PicaFragmentInstrumentationRequest
             if (typedNormal)
                 declarations += "layout(location=9) in vec3 pica_surface_normal;\n";
             declarations += R"glsl(
-vec3 oot3d_normal_guide_rotate_z(vec4 q) {
+vec3 sm3dl_normal_guide_rotate_z(vec4 q) {
     float qlen = dot(q, q);
     if (qlen < 0.000001) return vec3(0.0, 0.0, 1.0);
     q *= inversesqrt(qlen);
@@ -777,12 +777,12 @@ vec3 oot3d_normal_guide_rotate_z(vec4 q) {
             const bool prologueDerivatives = result.Hooks.Supports(PicaShaderHook::MainPrologue);
             if (result.Hooks.Has(PicaShaderSemantic::ViewVector)) {
                 declarations += prologueDerivatives ? kNormalGuideSurfaceFromDerivatives : R"glsl(
-vec3 oot3d_normal_guide_surface(vec4 q, vec3 to_eye) {
+vec3 sm3dl_normal_guide_surface(vec4 q, vec3 to_eye) {
     // Vertex-lit PICA programs can disable the normal-quaternion output.
     // Their view vector still describes geometry in the same camera basis.
     vec3 geometric = cross(dFdx(to_eye), dFdy(to_eye));
     float area = dot(geometric, geometric);
-    if (dot(q, q) >= 0.000001) return oot3d_normal_guide_rotate_z(q);
+    if (dot(q, q) >= 0.000001) return sm3dl_normal_guide_rotate_z(q);
     if (area <= 1.0e-20) return vec3(0.0, 0.0, 1.0);
     geometric *= inversesqrt(area);
     return dot(geometric, to_eye) < 0.0 ? -geometric : geometric;
@@ -792,26 +792,26 @@ vec3 oot3d_normal_guide_surface(vec4 q, vec3 to_eye) {
                     insertions.push_back({result.Hooks.Offset(PicaShaderHook::MainPrologue),
                                           std::string(kViewDerivativesPrologue)});
                     viewDerivativesInserted = true;
-                    result.FragmentKey = SaltedVariantKey(result.FragmentKey, "OOT3D_NORMAL_GUIDE_VIEW_DERIVATIVES_V1");
+                    result.FragmentKey = SaltedVariantKey(result.FragmentKey, "SM3DL_NORMAL_GUIDE_VIEW_DERIVATIVES_V1");
                 }
             }
             const std::string native = !result.Hooks.Has(PicaShaderSemantic::ViewVector)
-                ? "oot3d_normal_guide_rotate_z(pica_normquat)"
+                ? "sm3dl_normal_guide_rotate_z(pica_normquat)"
                 : prologueDerivatives ? std::string(kNativeViewNormalFromDerivatives)
-                                      : "oot3d_normal_guide_surface(pica_normquat, pica_view)";
+                                      : "sm3dl_normal_guide_surface(pica_normquat, pica_view)";
             if (typedNormal) {
                 // The authored vertex normal, interpolated like the native
                 // lighting's; the program's own quaternion or the geometric
                 // normal remain for a draw whose normal is degenerate.
                 declarations += R"glsl(
-vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
+vec3 sm3dl_normal_guide_typed(vec3 authored, vec3 native_normal) {
     float length2 = dot(authored, authored);
     return length2 > 1.0e-20 ? authored * inversesqrt(length2) : native_normal;
 }
 )glsl";
-                epilogue += "    pica_normal_guide = vec4(oot3d_normal_guide_typed(pica_surface_normal, " + native +
+                epilogue += "    pica_normal_guide = vec4(sm3dl_normal_guide_typed(pica_surface_normal, " + native +
                             ") * 0.5 + 0.5, 1.0);\n";
-                result.FragmentKey = SaltedVariantKey(result.FragmentKey, "OOT3D_PICA_TYPED_NORMAL_GUIDE_V1");
+                result.FragmentKey = SaltedVariantKey(result.FragmentKey, "SM3DL_PICA_TYPED_NORMAL_GUIDE_V1");
                 result.TypedNormalGuide = true;
             } else {
                 epilogue += "    pica_normal_guide = vec4(" + native + " * 0.5 + 0.5, 1.0);\n";
@@ -833,7 +833,7 @@ vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
         declarations +=
             "layout(location=2) out vec4 pica_material_guide;\n";
         epilogue +=
-            "    pica_material_guide = vec4(0.0); // OOT3D material guide baseline\n";
+            "    pica_material_guide = vec4(0.0); // SM3DL material guide baseline\n";
         materialAvailable = true;
         return true;
     };
@@ -880,14 +880,14 @@ vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
             // an invocation of the quad; the texture is sampled at the LOD
             // and wrap of the native sample, one texel of that LOD apart.
             insertions.push_back({result.Hooks.Offset(PicaShaderHook::MainPrologue),
-                "\n    // OOT3D_AO_TEXTURE_RELIEF\n" + PicaTextureReliefPrologue(unit, coordinate)});
+                "\n    // SM3DL_AO_TEXTURE_RELIEF\n" + PicaTextureReliefPrologue(unit, coordinate)});
             // After every reader of the unbent guide (the outline geometry).
             deferredEpilogue += kPicaTextureReliefBend;
             decisions.Set(Decision::Relief);
             decisions.ReliefUnit = request.ReliefTexture;
             decisions.ReliefCoordinate = relief->Coordinate;
             decisions.ReliefGain = LiteralValue(request.ReliefGain);
-            result.FragmentKey = SaltedVariantKey(result.FragmentKey, "OOT3D_AO_TEXTURE_RELIEF_V1");
+            result.FragmentKey = SaltedVariantKey(result.FragmentKey, "SM3DL_AO_TEXTURE_RELIEF_V1");
             MixKey(result.FragmentKey, request.ReliefTexture);
             MixKey(result.FragmentKey, relief->Coordinate);
             MixKey(result.FragmentKey, std::bit_cast<uint32_t>(request.ReliefGain));
@@ -904,7 +904,7 @@ vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
         request.Draw.DepthTestEnabled && request.Draw.DepthWriteEnabled &&
         replacesDestinationRgb &&
         request.Draw.FragmentOperationMode == 0U && (request.Draw.ColorWriteMask & 7U) != 0U &&
-        request.Draw.CompositionDomain == ::Oot3d::Renderer::PicaCompositionDomain::Scene &&
+        request.Draw.CompositionDomain == ::Sm3dl::Renderer::PicaCompositionDomain::Scene &&
         !HasOutputAtLocation(request.Source, 6U) && ensureNormalGuide(Decision::NormalWriter::Outline);
     // The face normal follows the scene depth: every draw that writes depth
     // and the normal guide (the pipeline's normal-guide write rule).
@@ -913,14 +913,14 @@ vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
                                             PicaShaderInstrumentationFeature::FaceNormalGuide) &&
         result.Hooks.Valid() && request.Draw.DepthTestEnabled && request.Draw.DepthWriteEnabled &&
         request.Draw.FragmentOperationMode != 3U && (request.Draw.ColorWriteMask & 7U) != 0U &&
-        request.Draw.CompositionDomain == ::Oot3d::Renderer::PicaCompositionDomain::Scene &&
+        request.Draw.CompositionDomain == ::Sm3dl::Renderer::PicaCompositionDomain::Scene &&
         !HasOutputAtLocation(request.Source, 6U);
     if (outlineGeometry || faceNormal) {
         declarations += "layout(location=6) out uvec4 pica_geometry_guide;\n";
         declarations += Renderer3ds::PicaGeometryGuideShaderLibrary();
         epilogue += "    pica_geometry_guide = uvec4(0u, 0u, 0u, 0x3F800000u);\n";
     }
-    const bool rasterInitializer = request.Draw.DepthCompare == ::Oot3d::Renderer::PicaCompareFunction::Always;
+    const bool rasterInitializer = request.Draw.DepthCompare == ::Sm3dl::Renderer::PicaCompareFunction::Always;
     if (outlineGeometry) {
         decisions.Set(Decision::Outline);
         if (rasterInitializer)
@@ -933,7 +933,7 @@ vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
             epilogue += pbr
                 ? "    pica_geometry_guide.r = pica_geometry_encode_normal(pbr_geometric_normal);\n"
                 : "    pica_geometry_guide.r = pica_geometry_encode_normal(pica_normal_guide.rgb * 2.0 - 1.0);\n";
-            epilogue += depth == ::Oot3d::Renderer::PicaFragmentDepthOutput::ExplicitNative
+            epilogue += depth == ::Sm3dl::Renderer::PicaFragmentDepthOutput::ExplicitNative
                 ? "    pica_geometry_guide.a = floatBitsToUint(gl_FragDepth);\n"
                 : "    pica_geometry_guide.a = floatBitsToUint(gl_FragCoord.z);\n";
             result.FragmentKey = SaltedVariantKey(result.FragmentKey, "PICA_OUTLINE_GEOMETRY_GUIDE_V3");
@@ -957,7 +957,7 @@ vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
                 }
                 epilogue += prologue
                     ? "    pica_geometry_guide.g = pica_geometry_encode_normal(\n"
-                      "        pica_geometry_face_normal(pica_view, oot3d_view_dx, oot3d_view_dy));\n"
+                      "        pica_geometry_face_normal(pica_view, sm3dl_view_dx, sm3dl_view_dy));\n"
                     : "    pica_geometry_guide.g = pica_geometry_encode_normal(\n"
                       "        pica_geometry_face_normal(pica_view, dFdx(pica_view), dFdy(pica_view)));\n";
             }
@@ -981,18 +981,18 @@ vec3 oot3d_normal_guide_typed(vec3 authored, vec3 native_normal) {
         result.Hooks.Valid() && request.Draw.DepthTestEnabled && request.Draw.DepthWriteEnabled &&
         request.Draw.FragmentOperationMode == 0U &&
         (request.Draw.ColorWriteMask & 7U) != 0U &&
-        request.Draw.CompositionDomain == ::Oot3d::Renderer::PicaCompositionDomain::Scene &&
+        request.Draw.CompositionDomain == ::Sm3dl::Renderer::PicaCompositionDomain::Scene &&
         !HasOutputAtLocation(request.Source, 7U)) {
         std::string coverage = "1.0";
         if (!replacesDestinationRgb)
-            coverage = blend.DestRgb == ::Oot3d::Renderer::NativeBlendFactor::One ? "0.0"
+            coverage = blend.DestRgb == ::Sm3dl::Renderer::NativeBlendFactor::One ? "0.0"
                                                                                   : "clamp(pica_color.a, 0.0, 1.0)";
         decisions.Set(Decision::AlbedoGuide);
         decisions.AlbedoCoverage = replacesDestinationRgb ? Decision::Coverage::One
-            : blend.DestRgb == ::Oot3d::Renderer::NativeBlendFactor::One ? Decision::Coverage::Zero
+            : blend.DestRgb == ::Sm3dl::Renderer::NativeBlendFactor::One ? Decision::Coverage::Zero
             : Decision::Coverage::Alpha;
         // An isolated object neither receives nor bounces global illumination.
-        const bool zeroAlbedo = request.Draw.DepthCompare == ::Oot3d::Renderer::PicaCompareFunction::Always ||
+        const bool zeroAlbedo = request.Draw.DepthCompare == ::Sm3dl::Renderer::PicaCompareFunction::Always ||
                                 request.Draw.IsolatedLighting;
         decisions.Albedo =
             zeroAlbedo ? Decision::AlbedoPath::Zero
@@ -1041,7 +1041,7 @@ vec3 pica_surface_shadow(int slot) {
     uint selected = uint(pica_vsm.receiver.w);
     if (slot < 0) return vec3(1.0);
     return (selected & (1u << uint(slot))) != 0u
-        ? oot3d_directional_shadow_visibility(pica_surface_normal) : vec3(1.0);
+        ? sm3dl_directional_shadow_visibility(pica_surface_normal) : vec3(1.0);
 }
 )glsl" : "\nvec3 pica_surface_shadow(int slot) { return vec3(1.0); }\n";
         // Point lights read their cube map only when this sample has one.
@@ -1063,7 +1063,7 @@ vec3 pica_surface_shadow(int slot) {
         if (!request.Draw.PerspectiveProjection && replacesDestinationRgb &&
             request.Draw.FragmentOperationMode == 0U &&
             request.Draw.DepthTestEnabled && request.Draw.DepthWriteEnabled &&
-            request.Draw.DepthCompare == ::Oot3d::Renderer::PicaCompareFunction::Always) {
+            request.Draw.DepthCompare == ::Sm3dl::Renderer::PicaCompareFunction::Always) {
             // Orthographic color/depth replacement initializes a raster canvas;
             // its placeholder normal/view varyings are not a lighting surface.
             result.ToonEligibility = PicaToonEligibility::NoDepth;
@@ -1123,7 +1123,7 @@ vec3 pica_surface_shadow(int slot) {
                 result.AmbientGuideEligibility = PicaAmbientOcclusionGuideEligibility::AppliedExact;
             } else if (exact) {
                 epilogue += "\n    pica_ambient_guide = vec4("
-                            "clamp(oot3d_ao_response_rgb, vec3(0.0), vec3(1.0)), 1.0);";
+                            "clamp(sm3dl_ao_response_rgb, vec3(0.0), vec3(1.0)), 1.0);";
                 result.AmbientGuideEligibility = PicaAmbientOcclusionGuideEligibility::AppliedExact;
             } else {
                 epilogue += "\n    pica_ambient_guide = vec4(1.0, 1.0, 1.0, 1.0);\n";
@@ -1142,7 +1142,7 @@ vec3 pica_surface_shadow(int slot) {
         if (!features.AmbientOcclusion && !features.Outline && !features.GlobalIllumination) {
             result.SceneDomainEligibility = PicaSceneDomainGuideEligibility::Disabled;
         } else if (draw.CompositionDomain !=
-                   ::Oot3d::Renderer::PicaCompositionDomain::Scene) {
+                   ::Sm3dl::Renderer::PicaCompositionDomain::Scene) {
             result.SceneDomainEligibility =
                 PicaSceneDomainGuideEligibility::OutsideScene;
         } else if (draw.FragmentOperationMode != 0U || (draw.ColorWriteMask & 0x7U) == 0U) {
@@ -1168,7 +1168,7 @@ vec3 pica_surface_shadow(int slot) {
             }
             const bool transparentDepthAvailable =
                 features.Outline && draw.Blend.Enabled && draw.DepthTestEnabled &&
-                draw.DepthCompare != ::Oot3d::Renderer::PicaCompareFunction::Always &&
+                draw.DepthCompare != ::Sm3dl::Renderer::PicaCompareFunction::Always &&
                 !HasOutputAtLocation(request.Source, 3U);
             decisions.Set(Decision::SceneOverlay);
             if (transparentDepthAvailable) {
@@ -1187,7 +1187,7 @@ vec3 pica_surface_shadow(int slot) {
                 deferredEpilogue += outputName;
                 const auto depth = AnalyzePicaFragmentOutputContract(request.Source).Depth;
                 deferredEpilogue += ".a = pica_color.a > 0.0039215686 ? clamp(1.0 - ";
-                deferredEpilogue += depth == ::Oot3d::Renderer::PicaFragmentDepthOutput::ExplicitNative
+                deferredEpilogue += depth == ::Sm3dl::Renderer::PicaFragmentDepthOutput::ExplicitNative
                     ? "gl_FragDepth" : "gl_FragCoord.z";
                 deferredEpilogue += ", 0.0000152588, 1.0) : 0.0;\n";
             }
@@ -1196,17 +1196,17 @@ vec3 pica_surface_shadow(int slot) {
             if (features.Outline) decisions.Set(Decision::SceneOutline);
             if (features.AmbientOcclusion) decisions.Set(Decision::SceneAmbient);
             if (draw.Blend.Enabled) {
-                epilogue += "    // OOT3D_SCENE_DOMAIN_BLENDED_OVERLAY\n";
+                epilogue += "    // SM3DL_SCENE_DOMAIN_BLENDED_OVERLAY\n";
             }
             if (features.Outline) {
                 epilogue += "    pica_normal_guide.a = ";
                 epilogue += alpha;
-                epilogue += "; // OOT3D_SCENE_DOMAIN_NORMAL_OVERLAY\n";
+                epilogue += "; // SM3DL_SCENE_DOMAIN_NORMAL_OVERLAY\n";
             }
             if (features.AmbientOcclusion) {
                 epilogue += "    pica_ambient_guide = vec4(1.0, 1.0, 1.0, ";
                 epilogue += alpha;
-                epilogue += "); // OOT3D_SCENE_DOMAIN_AMBIENT_OVERLAY\n";
+                epilogue += "); // SM3DL_SCENE_DOMAIN_AMBIENT_OVERLAY\n";
             }
             // GI is light on the surface below: an overlay transmits only its
             // native destination factor of it (the alpha-only coverage blend).
@@ -1217,7 +1217,7 @@ vec3 pica_surface_shadow(int slot) {
                 declarations += "layout(location=7) out vec4 pica_diffuse_albedo_guide;\n";
                 epilogue += "    pica_diffuse_albedo_guide = vec4(0.0, 0.0, 0.0, ";
                 epilogue += alpha;
-                epilogue += "); // OOT3D_SCENE_DOMAIN_ALBEDO_OVERLAY\n";
+                epilogue += "); // SM3DL_SCENE_DOMAIN_ALBEDO_OVERLAY\n";
             }
             result.FragmentKey = SceneDomainVariantKey(result.FragmentKey, features, draw.Blend.Enabled);
             result.FragmentKey = SaltedVariantKey(result.FragmentKey, "PICA_NATIVE_OCCLUSION_DEPTH_V2");
@@ -1335,10 +1335,10 @@ vec3 pica_surface_shadow(int slot) {
         decisions.Set(Decision::RigidMotion);
         declarations +=
             "layout(location=3) out vec4 pica_rigid_motion_guide;\n"
-            "layout(push_constant) uniform Oot3dDrawState { vec4 rigid_motion; vec4 jitter; } oot3d_draw;\n";
+            "layout(push_constant) uniform Sm3dlDrawState { vec4 rigid_motion; vec4 jitter; } sm3dl_draw;\n";
         if (request.TemporalInputs) {
-            declarations += "layout(location=7) in vec4 oot3d_current_clip;\n"
-                            "layout(location=8) in vec4 oot3d_previous_clip;\n";
+            declarations += "layout(location=7) in vec4 sm3dl_current_clip;\n"
+                            "layout(location=8) in vec4 sm3dl_previous_clip;\n";
             epilogue += Renderer3ds::PicaMotionGuideAssignment;
         } else {
             epilogue += Renderer3ds::PicaMotionFallbackAssignment;
@@ -1382,4 +1382,4 @@ vec3 pica_surface_shadow(int slot) {
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

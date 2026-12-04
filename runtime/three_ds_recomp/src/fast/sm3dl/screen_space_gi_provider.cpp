@@ -1,4 +1,4 @@
-#include "fast/oot3d/screen_space_gi_provider.h"
+#include "fast/sm3dl/screen_space_gi_provider.h"
 
 // Screen-space diffuse GI provider: own glue code around the title-neutral
 // pass. Plumbing follows the repository's providers (per-surface instances,
@@ -15,15 +15,15 @@
 #include <limits>
 #include <string_view>
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #endif
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 Renderer::DiffuseGi::PassSettings ScreenSpaceGiPassSettings(const GlobalIlluminationSettings& settings) {
     Renderer::DiffuseGi::PassSettings s = Renderer::DiffuseGi::DefaultPassSettings();
@@ -67,10 +67,10 @@ uint64_t ScreenSpaceGiSurfaceBytes(uint32_t width, uint32_t height, const Global
     return plan.PassBytes() + 8ULL * width * height;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
-#ifdef ENABLE_OOT3D_VULKAN
-namespace Fast::Oot3d {
+#ifdef ENABLE_SM3DL_VULKAN
+namespace Fast::Sm3dl {
 
 namespace DGI = Renderer::DiffuseGi;
 
@@ -89,7 +89,7 @@ struct ScreenSpaceGiProvider::Instance {
 struct ScreenSpaceGiProvider::DumpState {
     std::string Directory;
     uint64_t Frame = 300;
-    uint32_t Count = 1;  // consecutive frames (OOT3D_GRAPHICS_SSGI_DUMP_COUNT)
+    uint32_t Count = 1;  // consecutive frames (SM3DL_GRAPHICS_SSGI_DUMP_COUNT)
     uint32_t Recorded = 0;
     struct Part {
         const char* Name;
@@ -132,22 +132,22 @@ void ScreenSpaceGiProvider::Initialize(VkPhysicalDevice physical, VkDevice devic
         const char* value = std::getenv(name);
         return value != nullptr ? std::string_view(value) : std::string_view();
     };
-    mKernelTiming = env("OOT3D_GRAPHICS_SSGI_KERNEL_TIMING") == "1";
+    mKernelTiming = env("SM3DL_GRAPHICS_SSGI_KERNEL_TIMING") == "1";
     // A/B against the M7 receivers (face-normal lobe and edge tests).
-    mFaceReceivers = env("OOT3D_GRAPHICS_SSGI_RECEIVERS") == "face";
-    const std::string_view factor = env("OOT3D_GRAPHICS_SSGI_WORK_FACTOR");
+    mFaceReceivers = env("SM3DL_GRAPHICS_SSGI_RECEIVERS") == "face";
+    const std::string_view factor = env("SM3DL_GRAPHICS_SSGI_WORK_FACTOR");
     mWorkFactorOverride = factor == "1" ? 1U : factor == "2" ? 2U : factor == "4" ? 4U : 0U;
-    if (const std::string_view dump = env("OOT3D_GRAPHICS_SSGI_DUMP"); !dump.empty()) {
+    if (const std::string_view dump = env("SM3DL_GRAPHICS_SSGI_DUMP"); !dump.empty()) {
         mDump = std::make_unique<DumpState>();
         mDump->Directory = std::string(dump);
-        if (const std::string_view frame = env("OOT3D_GRAPHICS_SSGI_DUMP_FRAME"); !frame.empty())
+        if (const std::string_view frame = env("SM3DL_GRAPHICS_SSGI_DUMP_FRAME"); !frame.empty())
             mDump->Frame = std::strtoull(std::string(frame).c_str(), nullptr, 10);
-        if (const std::string_view count = env("OOT3D_GRAPHICS_SSGI_DUMP_COUNT"); !count.empty())
+        if (const std::string_view count = env("SM3DL_GRAPHICS_SSGI_DUMP_COUNT"); !count.empty())
             mDump->Count = std::max(1U, static_cast<uint32_t>(std::strtoul(std::string(count).c_str(), nullptr, 10)));
     }
     if (mKernelTiming || mWorkFactorOverride != 0U || mDump || mFaceReceivers)
         std::fprintf(stderr,
-                     "TRIAEVUM_SCREEN_SPACE_GI developer kernel_timing=%d work_factor=%u dump=%s frame=%llu "
+                     "SM3DL_SCREEN_SPACE_GI developer kernel_timing=%d work_factor=%u dump=%s frame=%llu "
                      "receivers=%s\n",
                      mKernelTiming ? 1 : 0, mWorkFactorOverride, mDump ? mDump->Directory.c_str() : "-",
                      static_cast<unsigned long long>(mDump ? mDump->Frame : 0U), mFaceReceivers ? "face" : "shading");
@@ -172,7 +172,7 @@ bool ScreenSpaceGiProvider::Prepare() {
         if (reason.empty()) {
             try {
                 adapter = mInterop->Shaders().Resolve(BuildDiffuseGiAdapterShader(), Renderer::SpirvStage::Compute,
-                                                      "oot3d_diffuse_gi_inputs.comp");
+                                                      "sm3dl_diffuse_gi_inputs.comp");
             } catch (const std::exception& error) {
                 reason = error.what();
             }
@@ -207,7 +207,7 @@ bool ScreenSpaceGiProvider::Prepare() {
         mStats.PipelinesReady = true;
         mStats.PipelineMilliseconds = mKernels->CreationMilliseconds() + mAdapter->CreationMilliseconds();
         std::fprintf(stderr,
-                     "TRIAEVUM_SCREEN_SPACE_GI pipelines_ready=1 worker_ms=%.1f gather_ms=%.1f upsample_ms=%.1f "
+                     "SM3DL_SCREEN_SPACE_GI pipelines_ready=1 worker_ms=%.1f gather_ms=%.1f upsample_ms=%.1f "
                      "adapter_ms=%.1f frame_ms=%.2f\n",
                      mStats.PipelineMilliseconds,
                      mKernels->KernelMilliseconds()[static_cast<size_t>(DGI::PassKernel::Gather)],
@@ -269,7 +269,7 @@ ScreenSpaceGiProvider::Instance* ScreenSpaceGiProvider::InstanceFor(const Screen
     instance->Pass.SetKernelTiming(mKernelTiming);
     mInstances.push_back(std::move(instance));
     ++mStats.InstancesCreated;
-    std::fprintf(stderr, "TRIAEVUM_SCREEN_SPACE_GI frame=%llu instances_created=%llu retired=%llu\n",
+    std::fprintf(stderr, "SM3DL_SCREEN_SPACE_GI frame=%llu instances_created=%llu retired=%llu\n",
                  static_cast<unsigned long long>(frame.FrameId), static_cast<unsigned long long>(mStats.InstancesCreated),
                  static_cast<unsigned long long>(mStats.InstancesRetired));
     return mInstances.back().get();
@@ -313,7 +313,7 @@ bool ScreenSpaceGiProvider::ConfigureInstance(Instance& instance, const ScreenSp
 
 bool ScreenSpaceGiProvider::Transition(uint32_t frameSlot, const NriEffectGraphTransientImageBinding& output,
                                        ResourceAccess access) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const ResourceTransition transition =
         output.StateTracker->PlanTransition(reinterpret_cast<uintptr_t>(output.Texture.Image), {access, 0});
     if (!NriInteropAccess::CmdTextureBarrier(*mInterop, frameSlot, output.Texture.Image, transition)) return false;
@@ -389,7 +389,7 @@ bool ScreenSpaceGiProvider::Execute(VkCommandBuffer command, const ScreenSpaceGi
             const auto& t = instance->Pass.LastKernelTimings();
             if (t.Valid)
                 std::fprintf(stderr,
-                             "TRIAEVUM_SCREEN_SPACE_GI kernel_ms frame=%llu total=%.3f normal=%.3f level0=%.3f "
+                             "SM3DL_SCREEN_SPACE_GI kernel_ms frame=%llu total=%.3f normal=%.3f level0=%.3f "
                              "reduce=%.3f gather=%.3f pack=%.3f temporal=%.3f filter=%.3f output=%.3f upsample=%.3f\n",
                              static_cast<unsigned long long>(frame.FrameId), t.Total, t.Milliseconds[0],
                              t.Milliseconds[1], t.Milliseconds[2], t.Milliseconds[3], t.Milliseconds[4],
@@ -475,7 +475,7 @@ void ScreenSpaceGiProvider::RecordDump(VkCommandBuffer command, Instance& instan
     if (type == memory.memoryTypeCount || vkAllocateMemory(mDevice, &allocation, nullptr, &r.Memory) != VK_SUCCESS ||
         vkBindBufferMemory(mDevice, r.Buffer, r.Memory, 0) != VK_SUCCESS ||
         vkMapMemory(mDevice, r.Memory, 0, VK_WHOLE_SIZE, 0, &r.Mapped) != VK_SUCCESS) {
-        std::fprintf(stderr, "TRIAEVUM_SCREEN_SPACE_GI dump failed: host memory\n");
+        std::fprintf(stderr, "SM3DL_SCREEN_SPACE_GI dump failed: host memory\n");
         if (r.Buffer != VK_NULL_HANDLE) vkDestroyBuffer(mDevice, r.Buffer, nullptr);
         if (r.Memory != VK_NULL_HANDLE) vkFreeMemory(mDevice, r.Memory, nullptr);
         return;
@@ -545,7 +545,7 @@ void ScreenSpaceGiProvider::FinishDump(uint64_t frameId) {
                       R[8], T[0], T[1], T[2]);
         meta << text;
         ok = ok && meta.good();
-        std::fprintf(stderr, "TRIAEVUM_SCREEN_SPACE_GI dump frame=%llu work=%ux%u factor=%u written=%d dir=%s\n",
+        std::fprintf(stderr, "SM3DL_SCREEN_SPACE_GI dump frame=%llu work=%ux%u factor=%u written=%d dir=%s\n",
                      static_cast<unsigned long long>(r.FrameId), r.Extent.BufferWidth, r.Extent.BufferHeight,
                      r.Extent.WorkFactor, ok ? 1 : 0, directory.c_str());
         vkUnmapMemory(mDevice, r.Memory);
@@ -557,7 +557,7 @@ void ScreenSpaceGiProvider::FinishDump(uint64_t frameId) {
 
 VkImageView ScreenSpaceGiProvider::SampledDepthView(VkImage image, VkFormat format, uint32_t width,
                                                     uint32_t height) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mInterop == nullptr || image == VK_NULL_HANDLE ||
         !mInterop->WrapTexture(image, format, VK_IMAGE_TYPE_2D, VK_IMAGE_USAGE_SAMPLED_BIT, width, height))
         return VK_NULL_HANDLE;
@@ -618,5 +618,5 @@ void ScreenSpaceGiProvider::UpdateStats() noexcept {
     for (const auto& instance : mInstances) mStats.BufferBytes += instance->Pass.Stats().BufferBytes;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

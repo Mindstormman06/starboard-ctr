@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Shared by CPU fallback, compute expansion and instanced vertex input.
 struct GrassInstance {
@@ -19,4 +19,4 @@ static_assert(sizeof(GrassInstance) == 68U);
 static_assert(offsetof(GrassInstance, SurfaceColor) == 56U);
 static_assert(offsetof(GrassInstance, SurfaceReference) == 60U);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

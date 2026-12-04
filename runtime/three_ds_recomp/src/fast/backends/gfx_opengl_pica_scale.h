@@ -21,7 +21,7 @@ inline constexpr float kMaxDockedResolutionScale = 4.5F;
 // Without any config file (perf.txt: 3x made the handheld GPU the bottleneck).
 inline constexpr float kDefaultResolutionScale = 2.0F;
 
-// config/resolution_scale (Switch) or TRIAEVUM_GL_RESOLUTION_SCALE: "1", "2"
+// config/resolution_scale (Switch) or SM3DL_GL_RESOLUTION_SCALE: "1", "2"
 // and "3" as before, plus a decimal between them ("2.5" or "2,5"), rounded to
 // a multiple of 1/4 so every host edge stays a short, exact binary fraction.
 // Values above 3 are clamped to 3; anything unreadable or below 1 is 1 (the
@@ -129,7 +129,7 @@ struct SubRectangle {
 }
 
 // config/gl_lean: exact GPU savings of the backend, on unless the file holds
-// "0" (TRIAEVUM_GL_LEAN=0 elsewhere): skip a display copy whose source has not
+// "0" (SM3DL_GL_LEAN=0 elsewhere): skip a display copy whose source has not
 // changed since the same copy, skip the window clear a full-window scanout
 // overwrites, and clear a target's Shadow2D image only when it is used.
 [[nodiscard]] inline bool ParseLeanSetting(std::string_view text,

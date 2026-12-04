@@ -1,13 +1,13 @@
-#include "oot3d_native_pica_fragment_lighting_gen.h"
+#include "sm3dl_native_pica_fragment_lighting_gen.h"
 
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 #include "fast/renderer3ds/pica_lighting_program.h"
 
 #include <array>
 #include <charconv>
 #include <sstream>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 void SetError(std::string *error, const std::string &message) {
@@ -16,7 +16,7 @@ void SetError(std::string *error, const std::string &message) {
   }
 }
 
-std::array<float, 4> ColorVector(const Fast::Oot3d::PicaLightingColor &color) {
+std::array<float, 4> ColorVector(const Fast::Sm3dl::PicaLightingColor &color) {
   return {color.Rgb[0], color.Rgb[1], color.Rgb[2], 0.0F};
 }
 
@@ -53,33 +53,33 @@ std::string LightingProgramLiteral(const Fast::Renderer3ds::PicaLightingProgram 
   return out.str();
 }
 
-uint8_t LutTable(Fast::Oot3d::PicaLightingLutTable table) {
+uint8_t LutTable(Fast::Sm3dl::PicaLightingLutTable table) {
   return static_cast<uint8_t>(table);
 }
 
-bool StandardLutEnabled(const Fast::Oot3d::PicaFragmentLightingState &lighting,
+bool StandardLutEnabled(const Fast::Sm3dl::PicaFragmentLightingState &lighting,
                         uint32_t disableBit, uint8_t table) {
   return (lighting.Config1 & (1U << disableBit)) == 0U &&
-         Fast::Oot3d::IsPicaLightingLutSamplerSupported(
+         Fast::Sm3dl::IsPicaLightingLutSamplerSupported(
              lighting.EnvironmentConfiguration, table);
 }
 
 bool LightingUsesLuts(
-    const Fast::Oot3d::PicaFragmentLightingState &lighting) {
+    const Fast::Sm3dl::PicaFragmentLightingState &lighting) {
   if (!lighting.Enabled) return false;
   const uint8_t environment = lighting.EnvironmentConfiguration;
   if (StandardLutEnabled(lighting, 16U,
-                         LutTable(Fast::Oot3d::PicaLightingLutTable::Distribution0)) ||
+                         LutTable(Fast::Sm3dl::PicaLightingLutTable::Distribution0)) ||
       StandardLutEnabled(lighting, 17U,
-                         LutTable(Fast::Oot3d::PicaLightingLutTable::Distribution1)) ||
+                         LutTable(Fast::Sm3dl::PicaLightingLutTable::Distribution1)) ||
       StandardLutEnabled(lighting, 19U,
-                         LutTable(Fast::Oot3d::PicaLightingLutTable::Fresnel)) ||
+                         LutTable(Fast::Sm3dl::PicaLightingLutTable::Fresnel)) ||
       StandardLutEnabled(lighting, 20U,
-                         LutTable(Fast::Oot3d::PicaLightingLutTable::ReflectRed)) ||
+                         LutTable(Fast::Sm3dl::PicaLightingLutTable::ReflectRed)) ||
       StandardLutEnabled(lighting, 21U,
-                         LutTable(Fast::Oot3d::PicaLightingLutTable::ReflectGreen)) ||
+                         LutTable(Fast::Sm3dl::PicaLightingLutTable::ReflectGreen)) ||
       StandardLutEnabled(lighting, 22U,
-                         LutTable(Fast::Oot3d::PicaLightingLutTable::ReflectBlue))) {
+                         LutTable(Fast::Sm3dl::PicaLightingLutTable::ReflectBlue))) {
     return true;
   }
   for (size_t slot = 0; slot < lighting.ActiveLightCount; ++slot) {
@@ -87,7 +87,7 @@ bool LightingUsesLuts(
     const auto &light = lighting.Lights[lightIndex];
     if (light.DistanceAttenuationEnabled ||
         (light.SpotAttenuationEnabled &&
-         Fast::Oot3d::IsPicaLightingLutSamplerSupported(
+         Fast::Sm3dl::IsPicaLightingLutSamplerSupported(
              environment, static_cast<uint8_t>(8U + lightIndex)))) {
       return true;
     }
@@ -134,36 +134,36 @@ std::string LightingLutDeclarations() {
 
 } // namespace
 
-bool Oot3dPicaFragmentLightingEnabled(const Oot3dPicaDrawPacket &packet) {
-  return Fast::Oot3d::IsPicaFragmentLightingEnabled(packet.Registers);
+bool Sm3dlPicaFragmentLightingEnabled(const Sm3dlPicaDrawPacket &packet) {
+  return Fast::Sm3dl::IsPicaFragmentLightingEnabled(packet.Registers);
 }
 
-bool Oot3dPicaFragmentLightingUsesLuts(const Oot3dPicaDrawPacket &packet) {
-  if (!Fast::Oot3d::IsPicaFragmentLightingEnabled(packet.Registers)) {
+bool Sm3dlPicaFragmentLightingUsesLuts(const Sm3dlPicaDrawPacket &packet) {
+  if (!Fast::Sm3dl::IsPicaFragmentLightingEnabled(packet.Registers)) {
     return false;
   }
   return LightingUsesLuts(
-      Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers));
+      Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers));
 }
 
-bool Oot3dPicaFragmentLightingConfigurationSupported(
-    const Oot3dPicaDrawPacket &packet, std::string *error,
-    Oot3dPicaShaderBuildPurpose purpose) {
-  if (!Fast::Oot3d::IsPicaFragmentLightingEnabled(packet.Registers)) {
+bool Sm3dlPicaFragmentLightingConfigurationSupported(
+    const Sm3dlPicaDrawPacket &packet, std::string *error,
+    Sm3dlPicaShaderBuildPurpose purpose) {
+  if (!Fast::Sm3dl::IsPicaFragmentLightingEnabled(packet.Registers)) {
     return true;
   }
   const auto &lighting =
-      Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
+      Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
   switch (lighting.BumpMode) {
-  case Fast::Oot3d::PicaLightingBumpMode::None:
-  case Fast::Oot3d::PicaLightingBumpMode::NormalMap:
-  case Fast::Oot3d::PicaLightingBumpMode::TangentMap:
+  case Fast::Sm3dl::PicaLightingBumpMode::None:
+  case Fast::Sm3dl::PicaLightingBumpMode::NormalMap:
+  case Fast::Sm3dl::PicaLightingBumpMode::TangentMap:
     break;
   default:
     SetError(error, "PICA fragment-lighting bump mode is invalid");
     return false;
   }
-  if (lighting.BumpMode != Fast::Oot3d::PicaLightingBumpMode::None &&
+  if (lighting.BumpMode != Fast::Sm3dl::PicaLightingBumpMode::None &&
       lighting.BumpTextureUnit >= 3U) {
     SetError(error, "PICA fragment-lighting bump texture unit is invalid");
     return false;
@@ -173,7 +173,7 @@ bool Oot3dPicaFragmentLightingConfigurationSupported(
     SetError(error, "PICA fragment-lighting environment configuration is invalid");
     return false;
   }
-  if (purpose == Oot3dPicaShaderBuildPurpose::RuntimeDraw &&
+  if (purpose == Sm3dlPicaShaderBuildPurpose::RuntimeDraw &&
       LightingUsesLuts(lighting) &&
       (packet.LightingLuts == nullptr ||
        !packet.LightingLuts->ContentHashAvailable ||
@@ -184,22 +184,22 @@ bool Oot3dPicaFragmentLightingConfigurationSupported(
   return true;
 }
 
-uint64_t ComputeOot3dPicaFragmentLightingStructuralKey(
-    const Oot3dPicaDrawPacket &packet) {
-  return Fast::Oot3d::ComputePicaFragmentLightingStructuralKey(
+uint64_t ComputeSm3dlPicaFragmentLightingStructuralKey(
+    const Sm3dlPicaDrawPacket &packet) {
+  return Fast::Sm3dl::ComputePicaFragmentLightingStructuralKey(
       packet.Registers);
 }
 
-Oot3d::Renderer::PicaFragmentLightingLayout
-BuildOot3dPicaFragmentLightingLayout(const Oot3dPicaDrawPacket &packet) {
-  Oot3d::Renderer::PicaFragmentLightingLayout result;
+Sm3dl::Renderer::PicaFragmentLightingLayout
+BuildSm3dlPicaFragmentLightingLayout(const Sm3dlPicaDrawPacket &packet) {
+  Sm3dl::Renderer::PicaFragmentLightingLayout result;
   result.SchemaVersion =
-      Oot3d::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
-  if (!Fast::Oot3d::IsPicaFragmentLightingEnabled(packet.Registers)) {
+      Sm3dl::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
+  if (!Fast::Sm3dl::IsPicaFragmentLightingEnabled(packet.Registers)) {
     return result;
   }
   const auto &native =
-      Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
+      Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
 
   result.ActiveLightCount = native.ActiveLightCount;
   result.LightPermutation = native.LightPermutation;
@@ -208,7 +208,7 @@ BuildOot3dPicaFragmentLightingLayout(const Oot3dPicaDrawPacket &packet) {
   result.BumpTextureUnit = native.BumpTextureUnit;
   result.ShadowTextureUnit = native.ShadowTextureUnit;
   result.BumpMode =
-      static_cast<Oot3d::Renderer::PicaFragmentLightingBumpMode>(
+      static_cast<Sm3dl::Renderer::PicaFragmentLightingBumpMode>(
           native.BumpMode);
   result.ClampHighlights = native.ClampHighlights;
   result.RecalculateBumpVectors = native.RecalculateBumpVectors;
@@ -232,7 +232,7 @@ BuildOot3dPicaFragmentLightingLayout(const Oot3dPicaDrawPacket &packet) {
   for (size_t index = 0U; index < result.LutSamplers.size(); ++index) {
     const auto &source = native.LutSamplers[index];
     result.LutSamplers[index] = {
-        static_cast<Oot3d::Renderer::PicaFragmentLightingLutInput>(
+        static_cast<Sm3dl::Renderer::PicaFragmentLightingLutInput>(
             source.Input),
         source.Scale,
         source.AbsoluteInput,
@@ -241,9 +241,9 @@ BuildOot3dPicaFragmentLightingLayout(const Oot3dPicaDrawPacket &packet) {
   return result;
 }
 
-void PopulateOot3dPicaFragmentLightingUniformState(
-    const Fast::Oot3d::PicaFragmentLightingState &lighting,
-    Oot3dPicaFragmentLightingUniformState &uniforms) noexcept {
+void PopulateSm3dlPicaFragmentLightingUniformState(
+    const Fast::Sm3dl::PicaFragmentLightingState &lighting,
+    Sm3dlPicaFragmentLightingUniformState &uniforms) noexcept {
   uniforms.GlobalAmbient = ColorVector(lighting.GlobalAmbient);
   for (size_t index = 0; index < lighting.Lights.size(); ++index) {
     const auto &light = lighting.Lights[index];
@@ -261,33 +261,33 @@ void PopulateOot3dPicaFragmentLightingUniformState(
   }
 }
 
-Oot3dPicaFragmentLightingUniformState
-BuildOot3dPicaFragmentLightingUniformState(const Oot3dPicaDrawPacket &packet) {
-  Oot3dPicaFragmentLightingUniformState uniforms(Oot3dPicaUninitializedTag{});
-  PopulateOot3dPicaFragmentLightingUniformState(
-      Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers), uniforms);
+Sm3dlPicaFragmentLightingUniformState
+BuildSm3dlPicaFragmentLightingUniformState(const Sm3dlPicaDrawPacket &packet) {
+  Sm3dlPicaFragmentLightingUniformState uniforms(Sm3dlPicaUninitializedTag{});
+  PopulateSm3dlPicaFragmentLightingUniformState(
+      Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers), uniforms);
   return uniforms;
 }
 
-bool GenerateOot3dPicaFragmentLightingSource(const Oot3dPicaDrawPacket &packet,
+bool GenerateSm3dlPicaFragmentLightingSource(const Sm3dlPicaDrawPacket &packet,
                                              std::string_view bumpTextureSample,
                                              std::string_view shadowTextureSample,
                                              std::string &declarations,
                                              std::string &mainBody,
                                              std::string *error,
-                                             Oot3dPicaShaderBuildPurpose purpose,
+                                             Sm3dlPicaShaderBuildPurpose purpose,
                                              bool parametric) {
   declarations.clear();
   mainBody.clear();
-  if (!Fast::Oot3d::IsPicaFragmentLightingEnabled(packet.Registers)) {
+  if (!Fast::Sm3dl::IsPicaFragmentLightingEnabled(packet.Registers)) {
     return true;
   }
   const auto &lighting =
-      Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
-  if (!Oot3dPicaFragmentLightingConfigurationSupported(packet, error, purpose)) {
+      Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
+  if (!Sm3dlPicaFragmentLightingConfigurationSupported(packet, error, purpose)) {
     return false;
   }
-  if (lighting.BumpMode != Fast::Oot3d::PicaLightingBumpMode::None &&
+  if (lighting.BumpMode != Fast::Sm3dl::PicaLightingBumpMode::None &&
       bumpTextureSample.empty()) {
     SetError(error, "PICA fragment-lighting bump texture sample is unavailable");
     return false;
@@ -351,7 +351,7 @@ bool GenerateOot3dPicaFragmentLightingSource(const Oot3dPicaDrawPacket &packet,
   // directly from the canonical BuildPicaLightingProgram state while preserving
   // exact `precise` IEEE-754 evaluation order.
   (void)&LightingProgramLiteral;
-  const auto prog = Fast::Oot3d::BuildPicaLightingProgram(lighting);
+  const auto prog = Fast::Sm3dl::BuildPicaLightingProgram(lighting);
   const uint32_t lightCount = prog.Control[0];
   const uint32_t envConfig = prog.Control[1];
   const uint32_t fresnelSel = prog.Control[2];
@@ -642,4 +642,4 @@ bool GenerateOot3dPicaFragmentLightingSource(const Oot3dPicaDrawPacket &packet,
   return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

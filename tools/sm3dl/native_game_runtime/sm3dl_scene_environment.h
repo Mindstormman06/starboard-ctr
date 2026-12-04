@@ -1,8 +1,8 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings_window.h"
+#include "fast/sm3dl/graphics_settings_window.h"
 #include "fast/renderer3ds/pica_environment_lighting.h"
-#include "oot3d_environment_time.h"
+#include "sm3dl_environment_time.h"
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct SceneDirectionalLight {
   float Azimuth = 45.0F;
@@ -32,7 +32,7 @@ struct PlacedLight {
   bool Visible = true;
   std::array<float, 3> Color{1.0F, 1.0F, 1.0F};
   float Intensity = 1.0F;
-  // World units (OOT3D: Y up).
+  // World units (SM3DL: Y up).
   std::array<float, 3> Position{};
   // Degrees: yaw about +Y (0 faces +Z, 90 faces +X), pitch (positive up),
   // roll about the light's own axis. The light emits along that axis.
@@ -180,11 +180,11 @@ public:
   // lines) while the editor was drawn within the last half second or while
   // `forced` (the free camera), none otherwise. `eye`: the scene's camera.
   void PublishLightGizmo(const std::optional<std::array<float, 3>> &eye, bool forced = false);
-  // Developer builds (TRIAEVUM_ENVIRONMENT_HOT_RELOAD): scene files and their
+  // Developer builds (SM3DL_ENVIRONMENT_HOT_RELOAD): scene files and their
   // group fallbacks are re-read on disk changes. Invalid files keep the last
   // accepted value; removal resolves the next fallback (legacy unknown-group
   // day removal keeps its last value). Unsaved F1 edits are never replaced. Each
-  // outcome is reported on stderr (TRIAEVUM_ENVIRONMENT_RELOAD).
+  // outcome is reported on stderr (SM3DL_ENVIRONMENT_RELOAD).
   void SetHotReload(bool enabled);
   // Renderer order, once per frame; looks at the files at most every 250 ms
   // and acts on a change once two looks agree (a file still being written
@@ -235,7 +235,7 @@ private:
   uint64_t mRevision = 0;
 };
 
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateSceneEnvironmentPanel(std::shared_ptr<SceneEnvironmentRuntime> runtime);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

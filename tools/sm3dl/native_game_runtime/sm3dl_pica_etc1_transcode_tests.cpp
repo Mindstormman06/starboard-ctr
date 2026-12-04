@@ -1,5 +1,5 @@
-#include "fast/oot3d/pica_etc1_transcode.h"
-#include "fast/oot3d/pica_texture_decode.h"
+#include "fast/sm3dl/pica_etc1_transcode.h"
+#include "fast/sm3dl/pica_texture_decode.h"
 
 #include <array>
 #include <cstdio>
@@ -90,7 +90,7 @@ std::vector<uint8_t> RandomPica(std::mt19937 &rng, uint32_t width,
 } // namespace
 
 int main() {
-  using namespace Fast::Oot3d;
+  using namespace Fast::Sm3dl;
   std::mt19937 rng(1234);
   for (const auto [width, height] :
        std::array<std::array<uint32_t, 2>, 4>{{{8, 8}, {64, 32}, {16, 128},
@@ -137,6 +137,6 @@ int main() {
                                      false, blocks),
             "recusa dados truncados");
   }
-  std::puts("oot3d_pica_etc1_transcode_tests: ok");
+  std::puts("sm3dl_pica_etc1_transcode_tests: ok");
   return 0;
 }

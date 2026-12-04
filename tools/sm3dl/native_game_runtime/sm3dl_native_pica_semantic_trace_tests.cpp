@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_semantic_trace.h"
+#include "sm3dl_native_pica_semantic_trace.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -14,7 +14,7 @@ namespace {
 
 void Require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << "oot3d_native_pica_semantic_trace_tests: " << message
+        std::cerr << "sm3dl_native_pica_semantic_trace_tests: " << message
                   << '\n';
         std::exit(1);
     }
@@ -23,22 +23,22 @@ void Require(bool condition, const char* message) {
 } // namespace
 
 int main() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     const auto path = std::filesystem::temp_directory_path() /
-                      "oot3d_native_pica_semantic_trace_test.jsonl";
+                      "sm3dl_native_pica_semantic_trace_test.jsonl";
     std::error_code removeError;
     std::filesystem::remove(path, removeError);
     {
-        Oot3dPicaSemanticTraceWriter writer(path);
+        Sm3dlPicaSemanticTraceWriter writer(path);
         writer.BeginSession("nri", "native30_interpolated", "topscreen");
 
-        Oot3dPicaMemoryFillSubmission fill;
+        Sm3dlPicaMemoryFillSubmission fill;
         fill.CompletionId = 2U;
         fill.StartPhysicalAddress = 0x18000000U;
         fill.EndPhysicalAddress = 0x18001000U;
         writer.RecordMemoryFill(3U, 2U, fill);
 
-        Oot3dPicaDrawSubmission draw;
+        Sm3dlPicaDrawSubmission draw;
         draw.Id = 4U;
         draw.Packet.VertexShader.ProgramWordCount = 1U;
         draw.Packet.VertexShader.Program[0] = 0x12345678U;
@@ -50,7 +50,7 @@ int main() {
         draw.State.VertexInput.VertexCount = 3U;
         draw.State.Framebuffer.Width = 240U;
         draw.State.Framebuffer.Height = 400U;
-        Oot3dPicaVulkanDrawPlan plan;
+        Sm3dlPicaVulkanDrawPlan plan;
         plan.SubmissionId = draw.Id;
         plan.State = draw.State;
         plan.VertexCount = 3U;
@@ -58,23 +58,23 @@ int main() {
         plan.FragmentShader.StateKey = 6U;
         plan.VertexShader.Source = "#version 450\nvoid main(){}";
         plan.FragmentShader.Source = "#version 450\nvoid main(){}";
-        auto temporalProgram = std::make_shared<Oot3dPicaTemporalVertexProgram>();
-        temporalProgram->Hooks.SchemaVersion = Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+        auto temporalProgram = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+        temporalProgram->Hooks.SchemaVersion = Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
         temporalProgram->Hooks.SourceSize = plan.VertexShader.Source.size();
         temporalProgram->Hooks.Offsets.fill(0U);
-        temporalProgram->Hooks.Semantics = Oot3d::Renderer::PicaVertexShaderSemantic::TransformProgram |
-                                           Oot3d::Renderer::PicaVertexShaderSemantic::SkeletonProgram;
+        temporalProgram->Hooks.Semantics = Sm3dl::Renderer::PicaVertexShaderSemantic::TransformProgram |
+                                           Sm3dl::Renderer::PicaVertexShaderSemantic::SkeletonProgram;
         temporalProgram->Hooks.Transform = {
-            Oot3d::Renderer::PicaVertexTransformOperation::ModelViewProjection3x4,
+            Sm3dl::Renderer::PicaVertexTransformOperation::ModelViewProjection3x4,
             0U, 4U, 4U, 3U, 20U, 3U, 0U, 1U,
         };
         temporalProgram->Hooks.Skeleton = {
-            Oot3d::Renderer::PicaVertexSkeletonOperation::MatrixPalette3x4,
+            Sm3dl::Renderer::PicaVertexSkeletonOperation::MatrixPalette3x4,
             2U, 3U, 20U, 3U, 6U, 7U, 4U,
         };
         plan.VertexShader.TemporalProgram = temporalProgram;
         plan.VertexShader.Uniforms.BooleanMask = (1U << 2U) | (1U << 3U);
-        Oot3dPicaVulkanTextureBinding tracedTexture;
+        Sm3dlPicaVulkanTextureBinding tracedTexture;
         tracedTexture.Slot = 0U;
         tracedTexture.State.Enabled = true;
         tracedTexture.State.Width = 8U;
@@ -84,7 +84,7 @@ int main() {
         plan.Textures.push_back(std::move(tracedTexture));
         writer.RecordDraw(3U, 2U, draw, plan, false, false, false);
 
-        Oot3dPicaDisplayTransferSubmission transfer;
+        Sm3dlPicaDisplayTransferSubmission transfer;
         transfer.CompletionId = 7U;
         transfer.Transfer.InputAddress = 0x18000000U;
         transfer.Transfer.OutputAddress = 0x1F000000U;
@@ -108,7 +108,7 @@ int main() {
             "trace session boundaries are missing");
     for (size_t index = 0; index < events.size(); ++index) {
         Require(events[index].at("format").get<std::string>() ==
-                    kOot3dPicaSemanticTraceFormat,
+                    kSm3dlPicaSemanticTraceFormat,
                 "trace format tag is missing");
         Require(events[index].at("event_id").get<uint64_t>() == index + 1U,
                 "trace event IDs are not monotonic");
@@ -182,14 +182,14 @@ int main() {
             "display transfer must record its raw-copy marker");
     stream.close();
     const auto rawCopyPath = std::filesystem::temp_directory_path() /
-                             "oot3d_native_pica_semantic_trace_raw_copy_test.jsonl";
+                             "sm3dl_native_pica_semantic_trace_raw_copy_test.jsonl";
     std::filesystem::remove(rawCopyPath, removeError);
     {
-        Oot3dPicaDisplayTransferSubmission rawCopy;
+        Sm3dlPicaDisplayTransferSubmission rawCopy;
         rawCopy.CompletionId = 8U;
         rawCopy.Transfer.OutputAddress = 0x1F200000U;
         rawCopy.Transfer.TextureCopyBytes = 768000U;
-        Oot3dPicaSemanticTraceWriter rawWriter(rawCopyPath);
+        Sm3dlPicaSemanticTraceWriter rawWriter(rawCopyPath);
         rawWriter.BeginSession("nri", "native30_no_interpolation", "topscreen");
         rawWriter.RecordDisplayTransfer(4U, 3U, rawCopy, false, false);
         rawWriter.Finish();
@@ -209,6 +209,6 @@ int main() {
     }
     std::filesystem::remove(rawCopyPath, removeError);
     std::filesystem::remove(path, removeError);
-    std::cout << "oot3d_native_pica_semantic_trace_tests: ok\n";
+    std::cout << "sm3dl_native_pica_semantic_trace_tests: ok\n";
     return 0;
 }

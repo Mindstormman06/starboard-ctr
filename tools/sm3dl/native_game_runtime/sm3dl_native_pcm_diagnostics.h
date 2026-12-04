@@ -8,7 +8,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativePcmContinuityDiagnostics {
   public:
@@ -50,4 +50,4 @@ void WriteStereoPcm16Wave(const std::filesystem::path& path,
                           uint32_t sampleRate,
                           std::span<const int16_t> interleavedStereo);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

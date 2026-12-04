@@ -1,8 +1,8 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr bool BuildRequiresNativePresentation() {
 #if defined(__ANDROID__)
@@ -44,4 +44,4 @@ class NativePresentationPolicy {
     bool mRequested = false;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

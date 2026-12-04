@@ -1,8 +1,8 @@
-#include "fast/oot3d/display_effect_plan.h"
+#include "fast/sm3dl/display_effect_plan.h"
 #include <iostream>
 #include <stdexcept>
 
-using namespace Fast::Oot3d;
+using namespace Fast::Sm3dl;
 static void check(bool value) {
     static int assertion = 0;
     ++assertion;

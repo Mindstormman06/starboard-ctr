@@ -11,7 +11,7 @@ namespace Fast::Renderer3ds {
 // Drivers may expose different pipeline-cache UUIDs for different API versions.
 inline VkApplicationInfo PicaVulkanApplicationInfo() {
     VkApplicationInfo result{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    result.pApplicationName = "TriAevum";
+    result.pApplicationName = "Sm3dl";
     result.applicationVersion = VK_MAKE_VERSION(0, 1, 0);
     result.pEngineName = "ThreeDsRecomp Runtime";
     result.engineVersion = VK_MAKE_VERSION(0, 1, 0);

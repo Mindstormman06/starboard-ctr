@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/texture_catalog_selection.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/texture_catalog_selection.h"
 
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassSettingsPanelState {
     TextureCatalogSelectionState TextureSelection;
@@ -24,4 +24,4 @@ bool DrawGrassSettingsPanel(
     InteractiveGrassSettings& savedPreset,
     GrassSettingsPanelState& state);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

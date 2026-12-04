@@ -9,7 +9,7 @@
 #include <vector>
 #include <nlohmann/json_fwd.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeA32Memory;
 
@@ -57,4 +57,4 @@ class NativeA32DspHle {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

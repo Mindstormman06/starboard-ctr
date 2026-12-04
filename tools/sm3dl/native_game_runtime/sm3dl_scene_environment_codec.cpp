@@ -1,4 +1,4 @@
-#include "oot3d_scene_environment_codec.h"
+#include "sm3dl_scene_environment_codec.h"
 #include "fast/renderer3ds/point_shadow_map.h"
 #include <algorithm>
 #include <charconv>
@@ -8,7 +8,7 @@
 #include <sstream>
 #include <numbers>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 using Json = nlohmann::json;
 using KeyDirection = Fast::Renderer3ds::PicaEnvironmentKeyDirection;
@@ -299,8 +299,8 @@ SceneEnvironmentDocument DecodeSceneEnvironment(const Json &doc, std::optional<u
     out.Errors.push_back({"", "must be a JSON object"});
     return out;
   }
-  if (read.String(doc, "", "schema") != "triaevum.scene-environment" && doc.contains("schema"))
-    read.Error("/schema", "must be \"triaevum.scene-environment\"");
+  if (read.String(doc, "", "schema") != "sm3dl.scene-environment" && doc.contains("schema"))
+    read.Error("/schema", "must be \"sm3dl.scene-environment\"");
   int version = 0;
   if (const auto *value = read.Member(doc, "", "version")) {
     if (const auto number = WholeNumber(*value, 1, 6))
@@ -521,7 +521,7 @@ Json EncodeSceneEnvironment(const SceneEnvironmentProfile &value, uint16_t scene
                       {"intensity", Number(light.Intensity)},
                       {"radiusScale", Number(light.RadiusScale)},
                       {"colorTint", Triple(light.ColorTint)}});
-  Json result = {{"schema", "triaevum.scene-environment"},
+  Json result = {{"schema", "sm3dl.scene-environment"},
                  {"version", 5},
                  {"sceneId", scene},
                  {"enabled", value.Enabled},
@@ -637,7 +637,7 @@ Fast::Renderer3ds::PicaEnvironmentLighting ResolveSceneEnvironment(const SceneEn
     const auto &light = value.Lights[i];
     const float azimuth = light.Azimuth * kRadians;
     const float elevation = light.Elevation * kRadians;
-    // OOT3D world is Y-up. Zero azimuth points toward +Z; +90 toward +X.
+    // SM3DL world is Y-up. Zero azimuth points toward +Z; +90 toward +X.
     result.Lights[i] = {{std::sin(azimuth) * std::cos(elevation), std::sin(elevation),
                          std::cos(azimuth) * std::cos(elevation)},
                         light.Color,
@@ -752,7 +752,7 @@ Json ExplainSceneEnvironment(const SceneEnvironmentProfile &profile, uint16_t sc
   notes.push_back("units: world units (Link is about 50 tall), linear RGB 0..1, angles in degrees; yaw 0 faces +Z, "
                   "90 faces +X; pitch positive up; directional lights give the direction toward their source");
 
-  return {{"schema", "triaevum.scene-environment-explain"},
+  return {{"schema", "sm3dl.scene-environment-explain"},
           {"version", 1},
           {"sceneId", scene},
           {"timeOfDay", night ? "night" : "day"},
@@ -762,4 +762,4 @@ Json ExplainSceneEnvironment(const SceneEnvironmentProfile &profile, uint16_t sc
           {"notes", std::move(notes)}};
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

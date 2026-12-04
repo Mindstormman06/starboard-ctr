@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 // All inputs describe the same completed-frame interval. Submission contains
 // plan construction and nested guest resumes; neither may be counted twice.
 struct PreBackendBudget {

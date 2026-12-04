@@ -1,7 +1,7 @@
 // Scene environment runtime with developer hot reload: files changed on disk
-// while the game runs (built with TRIAEVUM_DEVELOPER_TOOLS).
-#include "oot3d_scene_environment.h"
-#include "oot3d_scene_environment_codec.h"
+// while the game runs (built with SM3DL_DEVELOPER_TOOLS).
+#include "sm3dl_scene_environment.h"
+#include "sm3dl_scene_environment_codec.h"
 #include <chrono>
 #include <cmath>
 #include <unordered_map>
@@ -14,7 +14,7 @@
 #include <string>
 
 namespace {
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 int gChecks = 0;
 
 void Check(bool condition, const char *what) {
@@ -62,7 +62,7 @@ void CheckNativeTime() {
   // includes all weather modes. Test every clock tick against its component
   // lerp rather than duplicating the implementation's four breakpoints.
   auto path = std::filesystem::path(__FILE__).parent_path().parent_path() /
-      "native_demo_host/lighting_tables/oot3d_pica_lighting_semantics.json";
+      "native_demo_host/lighting_tables/sm3dl_pica_lighting_semantics.json";
   std::ifstream file(path);
   nlohmann::json document; file >> document;
   for (const auto& mode : document["runtime_environment_light_settings_consumer"]["transition_modes"]) {
@@ -391,7 +391,7 @@ void CheckShadowScheduling() {
 } // namespace
 
 int main() try {
-  const auto directory = std::filesystem::temp_directory_path() / "triaevum_environment_tests";
+  const auto directory = std::filesystem::temp_directory_path() / "sm3dl_environment_tests";
   std::filesystem::remove_all(directory);
   std::filesystem::create_directories(directory);
   CheckNativeTime();

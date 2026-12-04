@@ -1,24 +1,24 @@
-#include "fast/oot3d/nri_ngx_vulkan_requirements.h"
+#include "fast/sm3dl/nri_ngx_vulkan_requirements.h"
 
-#include "fast/oot3d/dlss_module_loader.h"
+#include "fast/sm3dl/dlss_module_loader.h"
 
 #include <array>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 const NriNgxVulkanRequirements& GetNriNgxVulkanRequirements() {
     static const NriNgxVulkanRequirements requirements = [] {
         NriNgxVulkanRequirements result;
-        // NGX is the DLSS module's (triaevum/dlss_module.h); the runtime
+        // NGX is the DLSS module's (sm3dl/dlss_module.h); the runtime
         // links nothing of it.
-        const TriaevumDlssModule* module = DlssModule();
+        const Sm3dlDlssModule* module = DlssModule();
         if (module == nullptr) {
             result.RuntimeVersion = "unknown";
             result.Reason = DlssModuleUnavailableReason();
             return result;
         }
         result.RuntimeVersion = module->RuntimeVersion != nullptr ? module->RuntimeVersion : "unknown";
-        TriaevumDlssVulkanRequirements extensions{};
+        Sm3dlDlssVulkanRequirements extensions{};
         std::array<char, 256> reason{};
         if (module->VulkanRequirements(&extensions, reason.data(), reason.size()) == 0) {
             result.Reason = reason.data();
@@ -34,4 +34,4 @@ const NriNgxVulkanRequirements& GetNriNgxVulkanRequirements() {
     return requirements;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

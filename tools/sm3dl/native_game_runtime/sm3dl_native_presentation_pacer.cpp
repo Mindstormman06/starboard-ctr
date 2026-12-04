@@ -1,4 +1,4 @@
-#include "oot3d_native_presentation_pacer.h"
+#include "sm3dl_native_presentation_pacer.h"
 
 #include <algorithm>
 #include <atomic>
@@ -15,7 +15,7 @@
 #include <Windows.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 // Owner-only accumulation into a counter others read.
@@ -359,4 +359,4 @@ NativeRealtimeRefreshPacer::Stats() const noexcept {
     return mStats;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

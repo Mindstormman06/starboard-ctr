@@ -6,7 +6,7 @@
 // an exemption of a range of candidate ordinals (counted per frame in draw
 // order), to find which native draw an effect lost in Modern belongs to.
 // Off unless requested; the render thread reads, the game thread requests.
-// Compiled into developer builds only (TRIAEVUM_RENDERER_DEVELOPER_TOOLS at
+// Compiled into developer builds only (SM3DL_RENDERER_DEVELOPER_TOOLS at
 // the call sites).
 
 #include "fast/renderer3ds/pica_tev_program.h"
@@ -57,7 +57,7 @@ public:
         if (mFile == nullptr && mRequestedFrames != 0U) {
             mFile = std::fopen(mRequestedPath.c_str(), "ab");
             if (mFile == nullptr)
-                std::fprintf(stderr, "TRIAEVUM_SURFACE_TRACE cannot open %s\n", mRequestedPath.c_str());
+                std::fprintf(stderr, "SM3DL_SURFACE_TRACE cannot open %s\n", mRequestedPath.c_str());
             mPath = mRequestedPath;
             mFramesLeft = mRequestedFrames;
             mCensus = mRequestedCensus;

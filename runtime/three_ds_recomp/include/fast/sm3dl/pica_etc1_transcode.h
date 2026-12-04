@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // PICA ETC1 (format 12) and ETC1A4 (format 13) re-laid as standard ETC1
 // blocks, which GL_COMPRESSED_RGB8_ETC2 samples bit-exactly: the GPU reads
@@ -95,11 +95,11 @@ inline bool PicaEtc2UploadEnabled() {
         }
         return !text.empty() && text[0] == '1';
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_ETC2");
+        const char* value = std::getenv("SM3DL_GL_ETC2");
         return value != nullptr && value[0] == '1';
 #endif
     }();
     return enabled;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

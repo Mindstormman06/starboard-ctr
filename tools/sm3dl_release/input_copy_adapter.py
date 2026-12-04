@@ -15,7 +15,7 @@ try:
 except ImportError:
     from common import atomic_write_bytes
 
-FORMAT = "triaevum_input_copy_adapter_v1"
+FORMAT = "sm3dl_input_copy_adapter_v1"
 MAX_BYTES = 16 * 1024 * 1024
 MAX_OPERATIONS = 500_000
 

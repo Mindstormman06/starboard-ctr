@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $rendererRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$harness = Join-Path $rendererRoot "tools\Invoke-Oot3dRendererDev.ps1"
+$harness = Join-Path $rendererRoot "tools\Invoke-Sm3dlndererDev.ps1"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
@@ -43,10 +43,10 @@ function Invoke-AdapterCheckpoint {
     )
 
     if ([string]::IsNullOrEmpty($AdapterIndex)) {
-        Remove-Item Env:OOT3D_GRAPHICS_VULKAN_ADAPTER `
+        Remove-Item Env:SM3DL_GRAPHICS_VULKAN_ADAPTER `
             -ErrorAction SilentlyContinue
     } else {
-        $env:OOT3D_GRAPHICS_VULKAN_ADAPTER = $AdapterIndex
+        $env:SM3DL_GRAPHICS_VULKAN_ADAPTER = $AdapterIndex
     }
 
     $arguments = @{
@@ -243,12 +243,12 @@ function Invoke-AdapterCheckpoint {
 
 $previousAdapter =
     [Environment]::GetEnvironmentVariable(
-        "OOT3D_GRAPHICS_VULKAN_ADAPTER", "Process")
+        "SM3DL_GRAPHICS_VULKAN_ADAPTER", "Process")
 $previousNriSwapchain =
     [Environment]::GetEnvironmentVariable(
-        "OOT3D_GRAPHICS_NRI_SWAPCHAIN", "Process")
+        "SM3DL_GRAPHICS_NRI_SWAPCHAIN", "Process")
 try {
-    Remove-Item Env:OOT3D_GRAPHICS_NRI_SWAPCHAIN `
+    Remove-Item Env:SM3DL_GRAPHICS_NRI_SWAPCHAIN `
         -ErrorAction SilentlyContinue
 
     $automatic = Invoke-AdapterCheckpoint `
@@ -308,15 +308,15 @@ try {
     } | Format-List
 } finally {
     if ($null -eq $previousAdapter) {
-        Remove-Item Env:OOT3D_GRAPHICS_VULKAN_ADAPTER `
+        Remove-Item Env:SM3DL_GRAPHICS_VULKAN_ADAPTER `
             -ErrorAction SilentlyContinue
     } else {
-        $env:OOT3D_GRAPHICS_VULKAN_ADAPTER = $previousAdapter
+        $env:SM3DL_GRAPHICS_VULKAN_ADAPTER = $previousAdapter
     }
     if ($null -eq $previousNriSwapchain) {
-        Remove-Item Env:OOT3D_GRAPHICS_NRI_SWAPCHAIN `
+        Remove-Item Env:SM3DL_GRAPHICS_NRI_SWAPCHAIN `
             -ErrorAction SilentlyContinue
     } else {
-        $env:OOT3D_GRAPHICS_NRI_SWAPCHAIN = $previousNriSwapchain
+        $env:SM3DL_GRAPHICS_NRI_SWAPCHAIN = $previousNriSwapchain
     }
 }

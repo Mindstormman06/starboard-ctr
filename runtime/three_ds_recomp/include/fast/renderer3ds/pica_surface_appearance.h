@@ -8,7 +8,7 @@ namespace Fast::Renderer3ds {
 
 // Whether a native world draw's colour is surface illumination the per-pixel
 // model may replace, or authored appearance it must keep. Typed native state
-// only (docs/TRIAEVUM_SURFACE_LIGHTING_OWNERSHIP.md): no texture, material,
+// only (docs/SM3DL_SURFACE_LIGHTING_OWNERSHIP.md): no texture, material,
 // scene or screen heuristics.
 //
 // - Additive composition (RGB equation Add, destination factor One) adds

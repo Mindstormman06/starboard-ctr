@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaAlphaCoveragePolicy {
     bool AlphaTested = false;
@@ -24,4 +24,4 @@ ResolvePicaAlphaCoveragePolicy(
     return policy;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

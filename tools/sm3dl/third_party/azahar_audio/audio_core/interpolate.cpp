@@ -71,7 +71,7 @@ static void StepOverSamples(State& state, StereoBuffer16& input, float rate, Ste
     input.Consume(inputi);
 }
 
-/// TriAevum: StepOverSamples for None/Linear without the per-output virtual-index branches. The
+/// Sm3dl: StepOverSamples for None/Linear without the per-output virtual-index branches. The
 /// stepping (fposition, the outputs written, inputi, xn1/xn2, consumed samples) is the same
 /// sequence of operations; only the reads of the outputs at virtual index >= 2 go straight to the
 /// input, and the number of such outputs is computed up front instead of tested per output.
@@ -143,7 +143,7 @@ static void StepOverSamplesFast(State& state, StereoBuffer16& input, float rate,
             if (fit < count) count = static_cast<std::size_t>(fit);
         }
         Sample* __restrict out = output.data() + outputi;
-        // TriAevum (B31): bit-identical fast paths for unity rate (memcpy when aligned),
+        // Sm3dl (B31): bit-identical fast paths for unity rate (memcpy when aligned),
         // mono buffers (single channel + duplicated 32-bit store, 4-sample NEON batch on
         // AArch64), and speculative unclamped subtraction (with exact clamped fallback when
         // any adjacent difference leaves [-32768, 32767]).
@@ -318,7 +318,7 @@ void LinearReference(State& state, StereoBuffer16& input, float rate, StereoFram
 }
 
 // ---------------------------------------------------------------------------------------------
-// TriAevum: optional high-quality per-source interpolation.
+// Sm3dl: optional high-quality per-source interpolation.
 //
 // The guest only observes the stepping (how many samples are consumed per frame, which determines
 // buffer positions, buffer completion and loop timing). HighQuality() reproduces StepOverSamples'
@@ -344,10 +344,10 @@ static_assert(kSincDelay + kSincMaxTaps / 2 - 1 <= kHistorySamples);
 // rows around the fractional position are blended linearly. Integer
 // arithmetic keeps the output bit-identical on every host (the tests run on x86, the game on
 // AArch64) and maps to NEON widening multiply-accumulates.
-#ifndef TRIAEVUM_SINC_PHASE_BITS
-#define TRIAEVUM_SINC_PHASE_BITS 8
+#ifndef SM3DL_SINC_PHASE_BITS
+#define SM3DL_SINC_PHASE_BITS 8
 #endif
-constexpr unsigned kPhaseBits = TRIAEVUM_SINC_PHASE_BITS;
+constexpr unsigned kPhaseBits = SM3DL_SINC_PHASE_BITS;
 constexpr std::size_t kPhases = std::size_t{1} << kPhaseBits;
 constexpr unsigned kPhaseShift = 24 - kPhaseBits;
 constexpr int kCoefficientBits = 15;
@@ -641,13 +641,13 @@ std::atomic<int> g_override{-1};
 
 Quality ReadConfiguredQuality() {
 #if defined(__SWITCH__)
-    constexpr const char* source = "sdmc:/switch/oot3dre/config/audio_interpolation";
+    constexpr const char* source = "sdmc:/switch/sm3dl/config/audio_interpolation";
     std::ifstream file(source);
     if (!file) return Quality::Original;
     const std::string text((std::istreambuf_iterator<char>(file)),
                            std::istreambuf_iterator<char>());
 #else
-    constexpr const char* source = "TRIAEVUM_AUDIO_INTERPOLATION";
+    constexpr const char* source = "SM3DL_AUDIO_INTERPOLATION";
     const char* value = std::getenv(source);
     if (value == nullptr) return Quality::Original;
     const std::string text(value);

@@ -23,14 +23,14 @@
 // Measured on the laptop (2026-12-02, World 3-2, Linux Vulkan with the
 // console's thread arrangement): graphics worker 7.3 -> 2.7 ms per step,
 // 13 -> 8.3 requests per frame, the same draws per frame reach the renderer.
-// config/skip_right_eye (desktop TRIAEVUM_SKIP_RIGHT_EYE); comparison-cycle
+// config/skip_right_eye (desktop SM3DL_SKIP_RIGHT_EYE); comparison-cycle
 // variant "righteye". Not while the title demo's sway is on: it takes the
 // right eye's camera from that pass.
 
 #include <array>
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class CtrRightEyeSkip {
   public:
@@ -182,4 +182,4 @@ class CtrRightEyeSkip {
     bool mNeedsUndoCheck = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,15 +1,15 @@
-#include "fast/oot3d/nri_upscaler_pass.h"
+#include "fast/sm3dl/nri_upscaler_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/upscaler_orientation.h"
-#ifdef ENABLE_OOT3D_NRI
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/upscaler_orientation.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 bool NriUpscalerPass::Initialize(VkPhysicalDevice physicalDevice,
                                  VkDevice device,
@@ -181,7 +181,7 @@ bool NriUpscalerPass::ExecuteTemporal(VkCommandBuffer commandBuffer, NriTemporal
 bool NriUpscalerPass::BeginOutput(
     uint32_t frameIndex,
     const EffectPassOutputBarrier& outputBarrier) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const auto transition = mOutputStates->PlanTransition(
         reinterpret_cast<uintptr_t>(mOutputImage),
         {outputBarrier.DispatchAccess, 0});
@@ -201,7 +201,7 @@ bool NriUpscalerPass::BeginOutput(
 bool NriUpscalerPass::EndOutput(
     uint32_t frameIndex,
     const EffectPassOutputBarrier& outputBarrier) {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     const auto transition = mOutputStates->PlanTransition(
         reinterpret_cast<uintptr_t>(mOutputImage),
         {outputBarrier.CompletionAccess, 0});
@@ -256,6 +256,6 @@ const EffectPassBarrierExecution& NriUpscalerPass::LastBarrierExecution()
     return mLastBarrierExecution;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

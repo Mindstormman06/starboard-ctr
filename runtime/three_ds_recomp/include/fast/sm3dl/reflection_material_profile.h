@@ -4,7 +4,7 @@
 #include <optional>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class ReflectionMaterialProfile : uint8_t {
     Water,
@@ -63,4 +63,4 @@ ResolveReflectionMaterialProfile(
     std::span<const ReflectionMaterialRule> rules,
     std::span<const ReflectionMaterialTextureIdentity> textures);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

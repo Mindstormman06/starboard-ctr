@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-namespace oot3d::recomp::a32 {
+namespace sm3dl::recomp::a32 {
 
 VfpBinary32Result VfpBinary32Add(
     std::uint32_t left,
@@ -50,4 +50,4 @@ VfpBinary32Result VfpBinary32ToSigned(
     std::uint32_t value,
     std::uint32_t fpscr) noexcept;
 
-} // namespace oot3d::recomp::a32
+} // namespace sm3dl::recomp::a32

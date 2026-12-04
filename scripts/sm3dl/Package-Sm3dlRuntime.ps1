@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 if([string]::IsNullOrWhiteSpace($Layout)) {
     $Layout = Join-Path $repoRoot `
-        "tools\triaevum_release\runtime_release_layout.example.json"
+        "tools\sm3dl_release\runtime_release_layout.example.json"
 }
 if([string]::IsNullOrWhiteSpace($SourceCommit)) {
     $SourceCommit = (& git -C $repoRoot rev-parse HEAD).Trim()
@@ -23,7 +23,7 @@ if([string]::IsNullOrWhiteSpace($SourceCommit)) {
     }
 }
 
-$packager = Join-Path $repoRoot "tools\triaevum_release\package_release.py"
+$packager = Join-Path $repoRoot "tools\sm3dl_release\package_release.py"
 & python $packager --layout $Layout --source-root $repoRoot --output $Output `
     --version $Version --source-commit $SourceCommit
 exit $LASTEXITCODE

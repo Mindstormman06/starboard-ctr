@@ -4,13 +4,13 @@
 // whole-AOT code (whole_aot_cpp.py --native-vfp-aarch64).
 //
 // The guest FPSCR mode is held in FPCR and the guest's cumulative flags
-// accumulate in FPSR (oot3d_guest_fp_environment.h). Each operation is one
+// accumulate in FPSR (sm3dl_guest_fp_environment.h). Each operation is one
 // AArch64 instruction in a volatile asm statement, so the compiler can neither
 // fuse (VMLA/VMLS are FMUL then FADD/FSUB, never FMADD), reorder across the
 // FPCR/FPSR accesses, nor drop an operation whose only effect is a flag.
 //
 // The authoritative semantics remain the software implementation
-// (oot3d_native_a32_vfp_ops.h). ARMv8 differs from it in a few places, all
+// (sm3dl_native_a32_vfp_ops.h). ARMv8 differs from it in a few places, all
 // detected here and recomputed in software:
 //
 // - flush-to-zero: the software model flushes denormal operands and tiny
@@ -27,29 +27,29 @@
 //
 // The fallbacks are value-only: whenever a result is recomputed, the native
 // instruction has already raised exactly the flags of the software model
-// (oot3d_native_a32_vfp_aarch64_tests.cpp checks value and flags of every
+// (sm3dl_native_a32_vfp_aarch64_tests.cpp checks value and flags of every
 // path, including the fallbacks). The software result's flags are ORed again,
 // which changes nothing.
 //
 // On other hosts every entry point is the software operation.
 
-#include "oot3d_native_a32_vfp_ops.h"
-#include "../native_game_runtime/oot3d_guest_fp_environment.h"
+#include "sm3dl_native_a32_vfp_ops.h"
+#include "../native_game_runtime/sm3dl_guest_fp_environment.h"
 
 #include <bit>
 #include <cstdint>
 
-#ifndef OOT3D_AOT_HOT
+#ifndef SM3DL_AOT_HOT
 #if defined(__GNUC__) && !defined(__clang__)
-#define OOT3D_AOT_HOT inline __attribute__((always_inline))
-#define OOT3D_AOT_COLD __attribute__((noinline, cold))
+#define SM3DL_AOT_HOT inline __attribute__((always_inline))
+#define SM3DL_AOT_COLD __attribute__((noinline, cold))
 #else
-#define OOT3D_AOT_HOT inline
-#define OOT3D_AOT_COLD
+#define SM3DL_AOT_HOT inline
+#define SM3DL_AOT_COLD
 #endif
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 namespace NativeVfpDetail {
 
@@ -70,12 +70,12 @@ inline constexpr std::uint32_t kFlushToZero = 1U << 24U;
 }
 
 inline void Commit(std::uint32_t& destination, std::uint32_t& fpscr,
-                   oot3d::recomp::a32::VfpBinary32Result result) noexcept {
+                   sm3dl::recomp::a32::VfpBinary32Result result) noexcept {
     destination = result.value;
     fpscr |= result.exception_flags;
 }
 
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
 
 [[nodiscard]] inline float AsFloat(std::uint32_t bits) noexcept {
     return std::bit_cast<float>(bits);
@@ -85,8 +85,8 @@ inline void Commit(std::uint32_t& destination, std::uint32_t& fpscr,
     return std::bit_cast<std::uint32_t>(value);
 }
 
-#define OOT3D_NATIVE_VFP_BINARY(name, instruction)                              \
-    [[nodiscard]] OOT3D_AOT_HOT std::uint32_t name(                            \
+#define SM3DL_NATIVE_VFP_BINARY(name, instruction)                              \
+    [[nodiscard]] SM3DL_AOT_HOT std::uint32_t name(                            \
         std::uint32_t left, std::uint32_t right) noexcept {                    \
         float result;                                                          \
         asm volatile(instruction " %s0, %s1, %s2"                              \
@@ -95,46 +95,46 @@ inline void Commit(std::uint32_t& destination, std::uint32_t& fpscr,
         return AsBits(result);                                                 \
     }
 
-OOT3D_NATIVE_VFP_BINARY(Add, "fadd")
-OOT3D_NATIVE_VFP_BINARY(Subtract, "fsub")
-OOT3D_NATIVE_VFP_BINARY(Multiply, "fmul")
-OOT3D_NATIVE_VFP_BINARY(NegativeMultiply, "fnmul")
-OOT3D_NATIVE_VFP_BINARY(Divide, "fdiv")
+SM3DL_NATIVE_VFP_BINARY(Add, "fadd")
+SM3DL_NATIVE_VFP_BINARY(Subtract, "fsub")
+SM3DL_NATIVE_VFP_BINARY(Multiply, "fmul")
+SM3DL_NATIVE_VFP_BINARY(NegativeMultiply, "fnmul")
+SM3DL_NATIVE_VFP_BINARY(Divide, "fdiv")
 
-#undef OOT3D_NATIVE_VFP_BINARY
+#undef SM3DL_NATIVE_VFP_BINARY
 
-[[nodiscard]] OOT3D_AOT_HOT std::uint32_t SquareRoot(std::uint32_t value) noexcept {
+[[nodiscard]] SM3DL_AOT_HOT std::uint32_t SquareRoot(std::uint32_t value) noexcept {
     float result;
     asm volatile("fsqrt %s0, %s1" : "=w"(result) : "w"(AsFloat(value)));
     return AsBits(result);
 }
 
-[[nodiscard]] OOT3D_AOT_HOT std::uint32_t FromSigned(std::uint32_t value) noexcept {
+[[nodiscard]] SM3DL_AOT_HOT std::uint32_t FromSigned(std::uint32_t value) noexcept {
     float result;
     asm volatile("scvtf %s0, %w1" : "=w"(result) : "r"(value));
     return AsBits(result);
 }
 
-[[nodiscard]] OOT3D_AOT_HOT std::uint32_t FromUnsigned(std::uint32_t value) noexcept {
+[[nodiscard]] SM3DL_AOT_HOT std::uint32_t FromUnsigned(std::uint32_t value) noexcept {
     float result;
     asm volatile("ucvtf %s0, %w1" : "=w"(result) : "r"(value));
     return AsBits(result);
 }
 
-[[nodiscard]] OOT3D_AOT_HOT std::uint32_t ToSigned(std::uint32_t value) noexcept {
+[[nodiscard]] SM3DL_AOT_HOT std::uint32_t ToSigned(std::uint32_t value) noexcept {
     std::uint32_t result;
     asm volatile("fcvtzs %w0, %s1" : "=r"(result) : "w"(AsFloat(value)));
     return result;
 }
 
-[[nodiscard]] OOT3D_AOT_HOT std::uint32_t ToUnsigned(std::uint32_t value) noexcept {
+[[nodiscard]] SM3DL_AOT_HOT std::uint32_t ToUnsigned(std::uint32_t value) noexcept {
     std::uint32_t result;
     asm volatile("fcvtzu %w0, %s1" : "=r"(result) : "w"(AsFloat(value)));
     return result;
 }
 
 // NZCV in bits 31:28, as VCMP writes FPSCR.
-[[nodiscard]] OOT3D_AOT_HOT std::uint32_t Compare(
+[[nodiscard]] SM3DL_AOT_HOT std::uint32_t Compare(
     std::uint32_t left, std::uint32_t right) noexcept {
     std::uint64_t nzcv;
     asm volatile("fcmp %s1, %s2\n\tmrs %0, nzcv"
@@ -144,7 +144,7 @@ OOT3D_NATIVE_VFP_BINARY(Divide, "fdiv")
     return static_cast<std::uint32_t>(nzcv);
 }
 
-[[nodiscard]] OOT3D_AOT_HOT std::uint32_t CompareSignaling(
+[[nodiscard]] SM3DL_AOT_HOT std::uint32_t CompareSignaling(
     std::uint32_t left, std::uint32_t right) noexcept {
     std::uint64_t nzcv;
     asm volatile("fcmpe %s1, %s2\n\tmrs %0, nzcv"
@@ -160,8 +160,8 @@ OOT3D_NATIVE_VFP_BINARY(Divide, "fdiv")
 
 // Binary arithmetic: native under FPSCR.FZ=1, software otherwise or when the
 // result is a zero or NaN (and, for VDIV, an infinity).
-#if OOT3D_GUEST_FP_AARCH64
-#define OOT3D_NATIVE_VFP_ARITHMETIC(guard, native, software)                    \
+#if SM3DL_GUEST_FP_AARCH64
+#define SM3DL_NATIVE_VFP_ARITHMETIC(guard, native, software)                    \
     if ((fpscr & NativeVfpDetail::kFlushToZero) != 0U) [[likely]] {             \
         const std::uint32_t nativeResult = (native);                            \
         if (!NativeVfpDetail::guard(nativeResult)) [[likely]] {                 \
@@ -171,57 +171,57 @@ OOT3D_NATIVE_VFP_BINARY(Divide, "fdiv")
     }                                                                           \
     NativeVfpDetail::Commit(destination, fpscr, (software))
 #else
-#define OOT3D_NATIVE_VFP_ARITHMETIC(guard, native, software)                    \
+#define SM3DL_NATIVE_VFP_ARITHMETIC(guard, native, software)                    \
     NativeVfpDetail::Commit(destination, fpscr, (software))
 #endif
 
-OOT3D_AOT_HOT void Oot3dVfpNativeAdd(
+SM3DL_AOT_HOT void Sm3dlVfpNativeAdd(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan, NativeVfpDetail::Add(left, right),
-        oot3d::recomp::a32::VfpBinary32Add(left, right, fpscr));
+        sm3dl::recomp::a32::VfpBinary32Add(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpNativeSubtract(
+SM3DL_AOT_HOT void Sm3dlVfpNativeSubtract(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan, NativeVfpDetail::Subtract(left, right),
-        oot3d::recomp::a32::VfpBinary32Subtract(left, right, fpscr));
+        sm3dl::recomp::a32::VfpBinary32Subtract(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpNativeMultiply(
+SM3DL_AOT_HOT void Sm3dlVfpNativeMultiply(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan, NativeVfpDetail::Multiply(left, right),
-        oot3d::recomp::a32::VfpBinary32Multiply(left, right, fpscr));
+        sm3dl::recomp::a32::VfpBinary32Multiply(left, right, fpscr));
 }
 
 // VNMUL: -(left * right), one rounding (AArch64 FNMUL is not fused).
-OOT3D_AOT_HOT void Oot3dVfpNativeNegativeMultiply(
+SM3DL_AOT_HOT void Sm3dlVfpNativeNegativeMultiply(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan, NativeVfpDetail::NegativeMultiply(left, right),
-        oot3d::recomp::a32::VfpBinary32NegativeMultiply(left, right, fpscr));
+        sm3dl::recomp::a32::VfpBinary32NegativeMultiply(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpNativeDivide(
+SM3DL_AOT_HOT void Sm3dlVfpNativeDivide(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroInfinityOrNan, NativeVfpDetail::Divide(left, right),
-        oot3d::recomp::a32::VfpBinary32Divide(left, right, fpscr));
+        sm3dl::recomp::a32::VfpBinary32Divide(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpNativeSquareRoot(
+SM3DL_AOT_HOT void Sm3dlVfpNativeSquareRoot(
     std::uint32_t& destination, std::uint32_t value,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan, NativeVfpDetail::SquareRoot(value),
-        oot3d::recomp::a32::VfpBinary32SquareRoot(value, fpscr));
+        sm3dl::recomp::a32::VfpBinary32SquareRoot(value, fpscr));
 }
 
 // Multiply-accumulate family: the product is rounded (and its flags raised)
@@ -229,57 +229,57 @@ OOT3D_AOT_HOT void Oot3dVfpNativeSquareRoot(
 // identities below hold for every non-NaN operand under every rounding mode;
 // NaN results are recomputed in software.
 // VMLA: accumulator + product.
-OOT3D_AOT_HOT void Oot3dVfpNativeMultiplyAccumulate(
+SM3DL_AOT_HOT void Sm3dlVfpNativeMultiplyAccumulate(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan,
         NativeVfpDetail::Add(accumulator, NativeVfpDetail::Multiply(left, right)),
-        oot3d::recomp::a32::VfpBinary32MultiplyAccumulate(
+        sm3dl::recomp::a32::VfpBinary32MultiplyAccumulate(
             accumulator, left, right, fpscr));
 }
 
 // VMLS: accumulator + -(product) == accumulator - product.
-OOT3D_AOT_HOT void Oot3dVfpNativeMultiplySubtract(
+SM3DL_AOT_HOT void Sm3dlVfpNativeMultiplySubtract(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan,
         NativeVfpDetail::Subtract(
             accumulator, NativeVfpDetail::Multiply(left, right)),
-        oot3d::recomp::a32::VfpBinary32MultiplySubtract(
+        sm3dl::recomp::a32::VfpBinary32MultiplySubtract(
             accumulator, left, right, fpscr));
 }
 
 // VNMLA: -accumulator + -(product) == -accumulator - product.
-OOT3D_AOT_HOT void Oot3dVfpNativeNegativeMultiplyAccumulate(
+SM3DL_AOT_HOT void Sm3dlVfpNativeNegativeMultiplyAccumulate(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan,
         NativeVfpDetail::Subtract(
             accumulator ^ 0x80000000U, NativeVfpDetail::Multiply(left, right)),
-        oot3d::recomp::a32::VfpBinary32NegativeMultiplyAccumulate(
+        sm3dl::recomp::a32::VfpBinary32NegativeMultiplyAccumulate(
             accumulator, left, right, fpscr));
 }
 
 // VNMLS: -accumulator + product == product - accumulator.
-OOT3D_AOT_HOT void Oot3dVfpNativeNegativeMultiplySubtract(
+SM3DL_AOT_HOT void Sm3dlVfpNativeNegativeMultiplySubtract(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_NATIVE_VFP_ARITHMETIC(
+    SM3DL_NATIVE_VFP_ARITHMETIC(
         ZeroOrNan,
         NativeVfpDetail::Subtract(
             NativeVfpDetail::Multiply(left, right), accumulator),
-        oot3d::recomp::a32::VfpBinary32NegativeMultiplySubtract(
+        sm3dl::recomp::a32::VfpBinary32NegativeMultiplySubtract(
             accumulator, left, right, fpscr));
 }
 
-#undef OOT3D_NATIVE_VFP_ARITHMETIC
+#undef SM3DL_NATIVE_VFP_ARITHMETIC
 
 // Zero-aware variants (whole_aot_cpp.py --vfp-zero-aware, the native
 // overrides, the Mtx3x4 kernel). The same value and the same flags as the
-// Oot3dVfpNative* entry points above (and therefore as the software model),
+// Sm3dlVfpNative* entry points above (and therefore as the software model),
 // but under FPSCR.FZ=1 a zero result that is EXACT in both models stays on
 // the native path instead of being recomputed in software. Zeros of this
 // kind (x * 0, x - x, accumulator - product cancelling exactly) are frequent
@@ -333,7 +333,7 @@ namespace NativeVfpDetail {
     return !ExactZero(product) || ExactZeroProduct(left, right);
 }
 
-// Hot/cold split: the inline part is the same as Oot3dVfpNative* (one native
+// Hot/cold split: the inline part is the same as Sm3dlVfpNative* (one native
 // instruction, one test of the result); a zero or NaN result calls the cold
 // ZeroAwareSlow, which keeps the native zero when it is exact and otherwise
 // runs the software operation as before. The generated code therefore grows
@@ -345,17 +345,17 @@ enum class ZeroAwareOperation : std::uint8_t {
     NegativeMultiplySubtract,
 };
 
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
 // Cold half, reached under FZ=1 with a native result that is a zero or NaN
 // (for VDIV also an infinity). `nativeResult` is that result; its flags are
 // already in FPSR. For the multiply-accumulate family the native product is
 // recomputed here: same operands, same FPCR, so the same value, and its flags
 // (sticky, already raised once) change nothing.
 template <ZeroAwareOperation Operation>
-OOT3D_AOT_COLD std::uint32_t ZeroAwareSlow(
+SM3DL_AOT_COLD std::uint32_t ZeroAwareSlow(
     std::uint32_t nativeResult, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    namespace a32 = oot3d::recomp::a32;
+    namespace a32 = sm3dl::recomp::a32;
     bool exact = false;
     if (ExactZero(nativeResult)) {
         if constexpr (Operation == ZeroAwareOperation::Add) {
@@ -419,8 +419,8 @@ OOT3D_AOT_COLD std::uint32_t ZeroAwareSlow(
 
 } // namespace NativeVfpDetail
 
-#if OOT3D_GUEST_FP_AARCH64
-#define OOT3D_ZERO_AWARE_VFP(operation, guard, nativeValue, accumulator, left, right, software) \
+#if SM3DL_GUEST_FP_AARCH64
+#define SM3DL_ZERO_AWARE_VFP(operation, guard, nativeValue, accumulator, left, right, software) \
     if ((fpscr & NativeVfpDetail::kFlushToZero) != 0U) [[likely]] {             \
         const std::uint32_t nativeResult = (nativeValue);                       \
         if (!NativeVfpDetail::guard(nativeResult)) [[likely]] {                 \
@@ -434,154 +434,154 @@ OOT3D_AOT_COLD std::uint32_t ZeroAwareSlow(
     }                                                                           \
     NativeVfpDetail::Commit(destination, fpscr, (software))
 #else
-#define OOT3D_ZERO_AWARE_VFP(operation, guard, nativeValue, accumulator, left, right, software) \
+#define SM3DL_ZERO_AWARE_VFP(operation, guard, nativeValue, accumulator, left, right, software) \
     NativeVfpDetail::Commit(destination, fpscr, (software))
 #endif
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareAdd(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareAdd(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(Add, ZeroOrNan, NativeVfpDetail::Add(left, right), 0U, left, right,
-                         oot3d::recomp::a32::VfpBinary32Add(left, right, fpscr));
+    SM3DL_ZERO_AWARE_VFP(Add, ZeroOrNan, NativeVfpDetail::Add(left, right), 0U, left, right,
+                         sm3dl::recomp::a32::VfpBinary32Add(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareSubtract(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareSubtract(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(Subtract, ZeroOrNan, NativeVfpDetail::Subtract(left, right), 0U,
+    SM3DL_ZERO_AWARE_VFP(Subtract, ZeroOrNan, NativeVfpDetail::Subtract(left, right), 0U,
                          left, right,
-                         oot3d::recomp::a32::VfpBinary32Subtract(left, right, fpscr));
+                         sm3dl::recomp::a32::VfpBinary32Subtract(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareMultiply(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareMultiply(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(Multiply, ZeroOrNan, NativeVfpDetail::Multiply(left, right), 0U,
+    SM3DL_ZERO_AWARE_VFP(Multiply, ZeroOrNan, NativeVfpDetail::Multiply(left, right), 0U,
                          left, right,
-                         oot3d::recomp::a32::VfpBinary32Multiply(left, right, fpscr));
+                         sm3dl::recomp::a32::VfpBinary32Multiply(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareNegativeMultiply(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareNegativeMultiply(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(NegativeMultiply, ZeroOrNan,
+    SM3DL_ZERO_AWARE_VFP(NegativeMultiply, ZeroOrNan,
                          NativeVfpDetail::NegativeMultiply(left, right), 0U, left, right,
-                         oot3d::recomp::a32::VfpBinary32NegativeMultiply(left, right, fpscr));
+                         sm3dl::recomp::a32::VfpBinary32NegativeMultiply(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareDivide(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareDivide(
     std::uint32_t& destination, std::uint32_t left, std::uint32_t right,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(Divide, ZeroInfinityOrNan, NativeVfpDetail::Divide(left, right), 0U,
+    SM3DL_ZERO_AWARE_VFP(Divide, ZeroInfinityOrNan, NativeVfpDetail::Divide(left, right), 0U,
                          left, right,
-                         oot3d::recomp::a32::VfpBinary32Divide(left, right, fpscr));
+                         sm3dl::recomp::a32::VfpBinary32Divide(left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareSquareRoot(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareSquareRoot(
     std::uint32_t& destination, std::uint32_t value,
     std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(SquareRoot, ZeroOrNan, NativeVfpDetail::SquareRoot(value), 0U,
+    SM3DL_ZERO_AWARE_VFP(SquareRoot, ZeroOrNan, NativeVfpDetail::SquareRoot(value), 0U,
                          value, 0U,
-                         oot3d::recomp::a32::VfpBinary32SquareRoot(value, fpscr));
+                         sm3dl::recomp::a32::VfpBinary32SquareRoot(value, fpscr));
 }
 
-// Multiply-accumulate family (same native sequences as Oot3dVfpNative*).
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareMultiplyAccumulate(
+// Multiply-accumulate family (same native sequences as Sm3dlVfpNative*).
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareMultiplyAccumulate(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(
+    SM3DL_ZERO_AWARE_VFP(
         MultiplyAccumulate, ZeroOrNan,
         NativeVfpDetail::Add(accumulator, NativeVfpDetail::Multiply(left, right)),
         accumulator, left, right,
-        oot3d::recomp::a32::VfpBinary32MultiplyAccumulate(accumulator, left, right, fpscr));
+        sm3dl::recomp::a32::VfpBinary32MultiplyAccumulate(accumulator, left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareMultiplySubtract(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareMultiplySubtract(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(
+    SM3DL_ZERO_AWARE_VFP(
         MultiplySubtract, ZeroOrNan,
         NativeVfpDetail::Subtract(accumulator, NativeVfpDetail::Multiply(left, right)),
         accumulator, left, right,
-        oot3d::recomp::a32::VfpBinary32MultiplySubtract(accumulator, left, right, fpscr));
+        sm3dl::recomp::a32::VfpBinary32MultiplySubtract(accumulator, left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareNegativeMultiplyAccumulate(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareNegativeMultiplyAccumulate(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(
+    SM3DL_ZERO_AWARE_VFP(
         NegativeMultiplyAccumulate, ZeroOrNan,
         NativeVfpDetail::Subtract(accumulator ^ 0x80000000U,
                                   NativeVfpDetail::Multiply(left, right)),
         accumulator, left, right,
-        oot3d::recomp::a32::VfpBinary32NegativeMultiplyAccumulate(
+        sm3dl::recomp::a32::VfpBinary32NegativeMultiplyAccumulate(
             accumulator, left, right, fpscr));
 }
 
-OOT3D_AOT_HOT void Oot3dVfpZeroAwareNegativeMultiplySubtract(
+SM3DL_AOT_HOT void Sm3dlVfpZeroAwareNegativeMultiplySubtract(
     std::uint32_t& destination, std::uint32_t accumulator, std::uint32_t left,
     std::uint32_t right, std::uint32_t& fpscr) noexcept {
-    OOT3D_ZERO_AWARE_VFP(
+    SM3DL_ZERO_AWARE_VFP(
         NegativeMultiplySubtract, ZeroOrNan,
         NativeVfpDetail::Subtract(NativeVfpDetail::Multiply(left, right), accumulator),
         accumulator, left, right,
-        oot3d::recomp::a32::VfpBinary32NegativeMultiplySubtract(
+        sm3dl::recomp::a32::VfpBinary32NegativeMultiplySubtract(
             accumulator, left, right, fpscr));
 }
 
-#undef OOT3D_ZERO_AWARE_VFP
+#undef SM3DL_ZERO_AWARE_VFP
 
 // Conversions match the software model in every FPSCR mode.
-OOT3D_AOT_HOT void Oot3dVfpNativeFromSigned(
+SM3DL_AOT_HOT void Sm3dlVfpNativeFromSigned(
     std::uint32_t& destination, std::uint32_t value, std::uint32_t& fpscr) noexcept {
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
     static_cast<void>(fpscr);
     destination = NativeVfpDetail::FromSigned(value);
 #else
     NativeVfpDetail::Commit(destination, fpscr,
-                            oot3d::recomp::a32::VfpBinary32FromSigned(value, fpscr));
+                            sm3dl::recomp::a32::VfpBinary32FromSigned(value, fpscr));
 #endif
 }
 
-OOT3D_AOT_HOT void Oot3dVfpNativeFromUnsigned(
+SM3DL_AOT_HOT void Sm3dlVfpNativeFromUnsigned(
     std::uint32_t& destination, std::uint32_t value, std::uint32_t& fpscr) noexcept {
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
     static_cast<void>(fpscr);
     destination = NativeVfpDetail::FromUnsigned(value);
 #else
     NativeVfpDetail::Commit(destination, fpscr,
-                            oot3d::recomp::a32::VfpBinary32FromUnsigned(value, fpscr));
+                            sm3dl::recomp::a32::VfpBinary32FromUnsigned(value, fpscr));
 #endif
 }
 
 // VCVT.S32.F32 / VCVT.U32.F32 (round toward zero).
-OOT3D_AOT_HOT void Oot3dVfpNativeToSigned(
+SM3DL_AOT_HOT void Sm3dlVfpNativeToSigned(
     std::uint32_t& destination, std::uint32_t value, std::uint32_t& fpscr) noexcept {
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
     static_cast<void>(fpscr);
     destination = NativeVfpDetail::ToSigned(value);
 #else
     NativeVfpDetail::Commit(destination, fpscr,
-                            oot3d::recomp::a32::VfpBinary32ToSigned(value, fpscr));
+                            sm3dl::recomp::a32::VfpBinary32ToSigned(value, fpscr));
 #endif
 }
 
-OOT3D_AOT_HOT void Oot3dVfpNativeToUnsigned(
+SM3DL_AOT_HOT void Sm3dlVfpNativeToUnsigned(
     std::uint32_t& destination, std::uint32_t value, std::uint32_t& fpscr) noexcept {
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
     static_cast<void>(fpscr);
     destination = NativeVfpDetail::ToUnsigned(value);
 #else
     NativeVfpDetail::Commit(destination, fpscr,
-                            oot3d::recomp::a32::VfpBinary32ToUnsigned(value, fpscr));
+                            sm3dl::recomp::a32::VfpBinary32ToUnsigned(value, fpscr));
 #endif
 }
 
 // VCMP (signalAllNans=false) / VCMPE: FPSCR.NZCV and IOC.
-OOT3D_AOT_HOT void Oot3dVfpNativeCompare(
+SM3DL_AOT_HOT void Sm3dlVfpNativeCompare(
     std::uint32_t left, std::uint32_t right, bool signalAllNans,
     std::uint32_t& fpscr) noexcept {
-#if OOT3D_GUEST_FP_AARCH64
+#if SM3DL_GUEST_FP_AARCH64
     if (!NativeVfpDetail::Denormal(left) && !NativeVfpDetail::Denormal(right))
         [[likely]] {
         const std::uint32_t nzcv =
@@ -592,9 +592,9 @@ OOT3D_AOT_HOT void Oot3dVfpNativeCompare(
     }
 #endif
     const auto comparison =
-        oot3d::recomp::a32::VfpBinary32Compare(left, right, signalAllNans);
+        sm3dl::recomp::a32::VfpBinary32Compare(left, right, signalAllNans);
     fpscr = (fpscr & ~0xF0000000U) | (comparison.value & 0xF0000000U);
     fpscr |= comparison.exception_flags;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

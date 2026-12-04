@@ -1,8 +1,8 @@
 #pragma once
 
-#include "oot3d_native_a32_ctr_pica_bridge.h"
-#include "oot3d_native_a32_input.h"
-#include "oot3d_native_a32_process.h"
+#include "sm3dl_native_a32_ctr_pica_bridge.h"
+#include "sm3dl_native_a32_input.h"
+#include "sm3dl_native_a32_process.h"
 #include "../../ctr_services/y2r_service.h"
 
 #include <array>
@@ -17,16 +17,16 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class CtrSaveJournal;
 class FrameBoundaryProvider;
-class Oot3dNativePicaFrontend;
+class Sm3dlNativePicaFrontend;
 class NativeA32CtrPicaAsync;
-class Oot3dPicaCommandListCompositionProvider;
-struct Oot3dGspCommandPacket;
-enum class Oot3dPicaCompositionDomain : uint8_t;
-enum class Oot3dPicaInterruptId : uint8_t;
+class Sm3dlPicaCommandListCompositionProvider;
+struct Sm3dlGspCommandPacket;
+enum class Sm3dlPicaCompositionDomain : uint8_t;
+enum class Sm3dlPicaInterruptId : uint8_t;
 
 struct NativeA32CtrSvcEvent {
     uint32_t Immediate = 0;
@@ -228,13 +228,13 @@ struct NativeA32CtrHostConfig {
     uint64_t RomFsImageSize = 0;
     NativeA32CtrFilesystem* Filesystem = nullptr;
     std::string RomFsContentPath = "inputs/romfs";
-    Oot3dNativePicaFrontend* PicaFrontend = nullptr;
-    // GX requests run by a worker thread (oot3d_native_pica_gx_worker.h);
+    Sm3dlNativePicaFrontend* PicaFrontend = nullptr;
+    // GX requests run by a worker thread (sm3dl_native_pica_gx_worker.h);
     // null: every request runs inside the guest's call.
     NativeA32CtrPicaAsync* PicaAsync = nullptr;
     NativeA32CtrPicaBridge* PicaBridge = nullptr;
-    const Oot3dPicaCompositionDomain* PicaCompositionDomain = nullptr;
-    Oot3dPicaCommandListCompositionProvider* PicaCompositionProvider = nullptr;
+    const Sm3dlPicaCompositionDomain* PicaCompositionDomain = nullptr;
+    Sm3dlPicaCommandListCompositionProvider* PicaCompositionProvider = nullptr;
     std::filesystem::path SaveDataDirectory;
     // Seções do ExeFS do próprio título (icon, banner, logo) servidas pelo
     // archive SelfNCCH (id 3, caminho binário tipo 2): <ExeFsDirectory>/<nome>,
@@ -253,7 +253,7 @@ struct NativeA32CtrHostConfig {
     bool DetailedSvcDiagnostics = false;
     bool ProfileRuntime = false;
     // Contagem de IPC por nome sem o resto do perfil de runtime (despejo
-    // TRIAEVUM_GUEST_STATE_DUMP, oot3d_native_a32_guest_state_dump.h).
+    // SM3DL_GUEST_STATE_DUMP, sm3dl_native_a32_guest_state_dump.h).
     bool CollectIpcNameCounts = false;
     std::array<int16_t, 9> GyroscopeCalibration{
         0, 6700, -6700, 0, 6700, -6700, 0, 6700, -6700,
@@ -288,17 +288,17 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
 
     explicit NativeA32CtrHostServices(NativeA32CtrHostConfig config = {});
     NativeA32HostResult HandleSvc(uint32_t immediate,
-                                  oot3d::recomp::a32::GuestState& state,
+                                  sm3dl::recomp::a32::GuestState& state,
                                   NativeA32Memory& memory,
                                   NativeA32HostContext& context) override;
     NativeA32HostResult
-    HandleFallback(oot3d::recomp::a32::FallbackReason reason, uint32_t pc,
-                   const oot3d::recomp::a32::PackedOp& op,
-                   oot3d::recomp::a32::GuestState& state,
+    HandleFallback(sm3dl::recomp::a32::FallbackReason reason, uint32_t pc,
+                   const sm3dl::recomp::a32::PackedOp& op,
+                   sm3dl::recomp::a32::GuestState& state,
                    NativeA32Memory& memory) override;
     bool CompleteSynchronousWait(uint32_t immediate,
                                  const NativeA32HostResult& waitResult,
-                                 oot3d::recomp::a32::GuestState& state,
+                                 sm3dl::recomp::a32::GuestState& state,
                                  NativeA32Memory& memory,
                                  NativeA32HostContext& context,
                                  std::string* error = nullptr) override;
@@ -331,7 +331,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     // once per emulated second unless forced; false if the page is unmapped.
     bool RefreshSharedPageDateTime(NativeA32Memory& memory, bool force = false);
     uint32_t FallbackPc() const;
-    oot3d::recomp::a32::FallbackReason FallbackReason() const;
+    sm3dl::recomp::a32::FallbackReason FallbackReason() const;
     uint32_t FallbackRawOperation() const;
     const std::vector<uint8_t>& DspComponent() const;
     uint16_t DspProgramMask() const;
@@ -340,7 +340,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     uint16_t DspSemaphoreValue() const;
     bool SignalDspInterrupt(uint32_t type, uint32_t channel);
     bool SignalPicaInterrupt(NativeA32Memory& memory,
-                             Oot3dPicaInterruptId interrupt);
+                             Sm3dlPicaInterruptId interrupt);
     bool SignalVBlank(NativeA32Memory& memory);
     // With a GX worker: finishes, in order, the requests the worker has run
     // (the guest-memory part of a fill or transfer and the interrupts raised
@@ -367,18 +367,18 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
 
   private:
     NativeA32HostResult HandleSvcImpl(
-        uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+        uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
         NativeA32Memory& memory, NativeA32HostContext& context);
     NativeA32HostResult FailFsRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, const std::optional<std::string>& sessionType,
         NativeA32CtrSvcEvent event, uint32_t result, std::string_view reason,
         uint64_t offset = 0U, uint64_t length = 0U);
     // fs:USER OpenFileDirectly do archive NCCH 0x2345678A: RomFS dos system
-    // data archives substitutos (oot3d_native_a32_ctr_system_archives.h).
+    // data archives substitutos (sm3dl_native_a32_ctr_system_archives.h).
     // words = as 12 palavras do pedido após o cabeçalho.
     NativeA32HostResult OpenCtrSystemArchiveRomFs(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, const std::optional<std::string>& sessionType,
         NativeA32CtrSvcEvent event, const std::array<uint32_t, 12>& words);
     // Sessão de arquivo da RomFS do título (OpenFileDirectly e SelfNCCH tipo 0).
@@ -387,7 +387,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     // FS:OpenFile num archive SelfNCCH (id 3), como o Azahar
     // (file_sys/archive_selfncch.cpp): caminho binário {u32 tipo, char[8]}.
     NativeA32HostResult OpenSelfNcchFile(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event, uint32_t pathType,
         uint32_t pathSize, uint32_t pathAddress);
     struct RomFsBackingFile;
@@ -501,15 +501,15 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     // Esperas com prazo vencido voltam com 0x09401BFE (timeout).
     void ExpireSynchronizationTimeouts();
     NativeA32HostResult HandleWaitSynchronization(
-        uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+        uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
         NativeA32Memory& memory, NativeA32HostContext& context,
         NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleKernelSyncObjectSvc(
-        uint32_t immediate, oot3d::recomp::a32::GuestState& state,
+        uint32_t immediate, sm3dl::recomp::a32::GuestState& state,
         NativeA32HostContext& context, NativeA32CtrSvcEvent event);
     // Serviço desconhecido (StubUnknownServices): registra e responde sucesso.
     NativeA32HostResult HandleStubServiceRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::string& sessionType, uint32_t commandBuffer,
         NativeA32CtrSvcEvent event);
     bool QueueGspInterrupt(NativeA32Memory& memory, uint8_t interruptId);
@@ -523,7 +523,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
                                     std::span<const uint32_t> values,
                                     std::span<const uint32_t> masks,
                                     std::string* error);
-    bool SubmitPicaGspCommand(const Oot3dGspCommandPacket& packet,
+    bool SubmitPicaGspCommand(const Sm3dlGspCommandPacket& packet,
                               std::span<const uint32_t> commandWords,
                               NativeA32CtrPicaSubmissionResult* result,
                               std::string* error);
@@ -532,13 +532,13 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     // `interrupts` null: the frontend's pending interrupts are taken here.
     // The guest-memory write of a memory fill request (both buffers).
     bool ExecuteGspMemoryFillPacket(NativeA32Memory& memory,
-                                    const Oot3dGspCommandPacket& packet,
+                                    const Sm3dlGspCommandPacket& packet,
                                     std::string* picaError);
     // `cpuFillDone`: a memory fill's write to guest memory was already made
     // (ExecuteGspMemoryFillPacket, when the request was queued for the GX
     // worker); only its interrupt is left.
     bool FinishGspCommandPacket(NativeA32Memory& memory,
-                                const Oot3dGspCommandPacket& packet,
+                                const Sm3dlGspCommandPacket& packet,
                                 const NativeA32CtrPicaSubmissionResult& submissionResult,
                                 const std::vector<uint8_t>* interrupts,
                                 std::string* picaError,
@@ -546,62 +546,62 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     bool TakePicaPendingInterrupts(std::vector<uint8_t>* interrupts,
                                    std::string* error);
     NativeA32HostResult HandleResourceLimitValues(
-        bool current, oot3d::recomp::a32::GuestState& state,
+        bool current, sm3dl::recomp::a32::GuestState& state,
         NativeA32Memory& memory, NativeA32CtrSvcEvent event);
     NativeA32HostResult
-    HandleControlMemory(oot3d::recomp::a32::GuestState& state,
+    HandleControlMemory(sm3dl::recomp::a32::GuestState& state,
                         NativeA32Memory& memory, NativeA32CtrSvcEvent event);
-    // SendSyncRequest, one method per service (oot3d_native_a32_ctr_host_*.cpp).
+    // SendSyncRequest, one method per service (sm3dl_native_a32_ctr_host_*.cpp).
     NativeA32HostResult HandleNdmRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleCfgRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleHidRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleY2rRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleDspRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleRomFsRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleGspRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleAptRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     // Applet de biblioteca e parâmetros genéricos do APT; nullopt = comando
     // que não é desta parte (segue no HandleAptRequest).
     std::optional<NativeA32HostResult> HandleAptAppletRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         uint32_t commandBuffer, NativeA32CtrSvcEvent& event);
     void SendAptParameter(AptParameter parameter);
     NativeA32HostResult HandleFsRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         NativeA32HostContext& context, const std::optional<std::string>& sessionType,
         uint32_t commandBuffer, NativeA32CtrSvcEvent event);
     // fs:USER OpenDirectory e a sessão de diretório (Read/Close), só no
-    // backend de pasta (oot3d_native_a32_ctr_host_directory.cpp).
+    // backend de pasta (sm3dl_native_a32_ctr_host_directory.cpp).
     NativeA32HostResult OpenFsDirectory(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::optional<std::string>& sessionType, uint32_t commandBuffer,
         NativeA32CtrSvcEvent event);
     NativeA32HostResult HandleDirectoryRequest(
-        oot3d::recomp::a32::GuestState& state, NativeA32Memory& memory,
+        sm3dl::recomp::a32::GuestState& state, NativeA32Memory& memory,
         const std::optional<std::string>& sessionType, uint32_t commandBuffer,
         NativeA32CtrSvcEvent event);
     bool WriteHidSample(NativeA32Memory& memory, const NativeA32HidState& state,
@@ -620,14 +620,14 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     std::vector<ArbiterWaiter> mArbiterWaiters;
     std::vector<SynchronizationWaiter> mSynchronizationWaiters;
     std::vector<SleepWaiter> mSleepWaiters;
-    // Timers do kernel criados pelo guest (vazio no OoT3D).
+    // Timers do kernel criados pelo guest (vazio no SM3DL).
     std::vector<std::shared_ptr<KernelObject>> mKernelTimers;
-    // Esperas com prazo pendentes (0 no OoT3D: nada a varrer por tick).
+    // Esperas com prazo pendentes (0 no SM3DL: nada a varrer por tick).
     size_t mTimedSynchronizationWaiters = 0;
     // Chamadas por "serviço:comando" das sessões stub (resumo do log).
     std::map<std::string, uint64_t> mStubServiceCallCounts;
     std::vector<ArchiveRecord> mArchives;
-    // Diário do save no backend de pasta (oot3d_native_a32_ctr_save_safety.h):
+    // Diário do save no backend de pasta (sm3dl_native_a32_ctr_save_safety.h):
     // escrita atômica, backups e recuperação. Uma vez por execução; o restore
     // de savestate repassa o mesmo objeto.
     std::shared_ptr<CtrSaveJournal> mSaveJournal;
@@ -635,8 +635,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     uint16_t mNextSlot = 0;
     uint16_t mNextGeneration = 1;
     uint32_t mFallbackPc = 0;
-    oot3d::recomp::a32::FallbackReason mFallbackReason =
-        oot3d::recomp::a32::FallbackReason::None;
+    sm3dl::recomp::a32::FallbackReason mFallbackReason =
+        sm3dl::recomp::a32::FallbackReason::None;
     uint32_t mFallbackRawOperation = 0;
     uint32_t mLinearHeapCursor = 0;
     uint32_t mAllocationIndex = 0;
@@ -695,4 +695,4 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     bool mNdmSchedulerRunsInBackground = false;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

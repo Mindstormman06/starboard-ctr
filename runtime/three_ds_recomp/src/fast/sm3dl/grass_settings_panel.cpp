@@ -1,14 +1,14 @@
-#include "fast/oot3d/grass_settings_panel.h"
+#include "fast/sm3dl/grass_settings_panel.h"
 
-#include "fast/oot3d/grass_blade_geometry.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/grass_interaction_bridge.h"
-#include "fast/oot3d/grass_render_telemetry.h"
-#include "fast/oot3d/grass_texture_rule_editor.h"
-#include "fast/oot3d/grass_texture_twins.h"
-#include "fast/oot3d/texture_assignment_model.h"
-#include "fast/oot3d/texture_catalog_viewer.h"
+#include "fast/sm3dl/grass_blade_geometry.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
+#include "fast/sm3dl/grass_render_telemetry.h"
+#include "fast/sm3dl/grass_texture_rule_editor.h"
+#include "fast/sm3dl/grass_texture_twins.h"
+#include "fast/sm3dl/texture_assignment_model.h"
+#include "fast/sm3dl/texture_catalog_viewer.h"
 
 #include <imgui.h>
 
@@ -19,7 +19,7 @@
 #include <tuple>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 template <typename T, size_t N>
@@ -803,4 +803,4 @@ bool DrawGrassSettingsPanel(
     return changed;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

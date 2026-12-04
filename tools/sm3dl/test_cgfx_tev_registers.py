@@ -1,6 +1,6 @@
 """Regressão de ctr_narc.py e cgfx_tev_registers.py com bytes sintéticos (sem dados do jogo).
 
-    python3 -m unittest tools/oot3d/test_cgfx_tev_registers.py
+    python3 -m unittest tools/sm3dl/test_cgfx_tev_registers.py
 """
 from __future__ import annotations
 

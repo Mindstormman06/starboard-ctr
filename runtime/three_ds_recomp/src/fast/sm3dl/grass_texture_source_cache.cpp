@@ -1,13 +1,13 @@
-#include "fast/oot3d/grass_texture_source_cache.h"
-#include "fast/oot3d/texture_preview_artifact.h"
-#include "fast/oot3d/grass_surface_extractor.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
+#include "fast/sm3dl/texture_preview_artifact.h"
+#include "fast/sm3dl/grass_surface_extractor.h"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <fstream>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 uint64_t Fnv1a64(std::span<const uint8_t> bytes) {
@@ -367,4 +367,4 @@ void GrassTextureSourceCache::Clear() {
     mDecodedAliasDimensions.clear();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

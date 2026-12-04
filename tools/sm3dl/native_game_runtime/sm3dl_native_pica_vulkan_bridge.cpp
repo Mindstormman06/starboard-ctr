@@ -1,8 +1,8 @@
 #include <cstdlib>
-#include "oot3d_native_pica_vulkan_bridge.h"
-#include "oot3d_native_vertex_binaries.h"
+#include "sm3dl_native_pica_vulkan_bridge.h"
+#include "sm3dl_native_vertex_binaries.h"
 
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 #include <cstring>
 #include <memory>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 std::span<const Fast::Renderer3ds::PicaVertexArtifact> NativePicaVertexProgramFamily() {
     return TitleVertexArtifacts();
 }
@@ -24,96 +24,96 @@ Destination SameValueEnum(Source source) {
     return static_cast<Destination>(static_cast<uint8_t>(source));
 }
 
-static_assert(offsetof(Oot3dPicaVertexUniformState, BooleanMask) ==
-              Fast::Oot3d::kPicaPackedVertexBooleanMaskOffset);
-static_assert(offsetof(Oot3dPicaVertexUniformState, FlipViewport) ==
-              Fast::Oot3d::kPicaPackedVertexFlipViewportOffset);
-static_assert(offsetof(Oot3dPicaVertexUniformState, Integers) ==
-              Fast::Oot3d::kPicaPackedVertexIntegerOffset);
-static_assert(offsetof(Oot3dPicaVertexUniformState, Floats) ==
-              Fast::Oot3d::kPicaPackedVertexFloatOffset);
-static_assert(sizeof(Oot3dPicaVertexUniformState) ==
-              Fast::Oot3d::kPicaPackedVertexUniformSize);
+static_assert(offsetof(Sm3dlPicaVertexUniformState, BooleanMask) ==
+              Fast::Sm3dl::kPicaPackedVertexBooleanMaskOffset);
+static_assert(offsetof(Sm3dlPicaVertexUniformState, FlipViewport) ==
+              Fast::Sm3dl::kPicaPackedVertexFlipViewportOffset);
+static_assert(offsetof(Sm3dlPicaVertexUniformState, Integers) ==
+              Fast::Sm3dl::kPicaPackedVertexIntegerOffset);
+static_assert(offsetof(Sm3dlPicaVertexUniformState, Floats) ==
+              Fast::Sm3dl::kPicaPackedVertexFloatOffset);
+static_assert(sizeof(Sm3dlPicaVertexUniformState) ==
+              Fast::Sm3dl::kPicaPackedVertexUniformSize);
 
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, Specular0) == 0U);
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, Specular1) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingSpecular1Offset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, Diffuse) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingDiffuseOffset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, Ambient) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingAmbientOffset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, Position) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingPositionOffset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, SpotDirection) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingSpotDirectionOffset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, Attenuation) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingAttenuationOffset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
-static_assert(offsetof(Oot3dPicaFragmentLightingUniformState, GlobalAmbient) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingGlobalAmbientOffset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
-static_assert(sizeof(Oot3dPicaFragmentLightingUniformState) ==
-              Fast::Oot3d::kPicaPackedFragmentShadowTextureBiasOffset -
-                  Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, Specular0) == 0U);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, Specular1) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingSpecular1Offset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, Diffuse) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingDiffuseOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, Ambient) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingAmbientOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, Position) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingPositionOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, SpotDirection) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingSpotDirectionOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, Attenuation) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingAttenuationOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(offsetof(Sm3dlPicaFragmentLightingUniformState, GlobalAmbient) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingGlobalAmbientOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
+static_assert(sizeof(Sm3dlPicaFragmentLightingUniformState) ==
+              Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset);
 
-static_assert(offsetof(Oot3dPicaFragmentUniformState, CombinerBufferColor) -
-                  offsetof(Oot3dPicaFragmentUniformState, TevConstants) ==
-              Fast::Oot3d::kPicaPackedFragmentCombinerBufferOffset -
-                  Fast::Oot3d::kPicaPackedFragmentTevConstantsOffset);
-static_assert(offsetof(Oot3dPicaFragmentUniformState, AlphaReference) -
-                  offsetof(Oot3dPicaFragmentUniformState, TevConstants) ==
-              Fast::Oot3d::kPicaPackedFragmentAlphaReferenceOffset -
-                  Fast::Oot3d::kPicaPackedFragmentTevConstantsOffset);
-static_assert(offsetof(Oot3dPicaFragmentUniformState, ShadowOrthographic) -
-                  offsetof(Oot3dPicaFragmentUniformState, ShadowTextureBias) ==
-              Fast::Oot3d::kPicaPackedFragmentShadowOrthographicOffset -
-                  Fast::Oot3d::kPicaPackedFragmentShadowTextureBiasOffset);
-static_assert(offsetof(Oot3dPicaFragmentUniformState, ShadowBiasConstant) -
-                  offsetof(Oot3dPicaFragmentUniformState, ShadowTextureBias) ==
-              Fast::Oot3d::kPicaPackedFragmentShadowBiasConstantOffset -
-                  Fast::Oot3d::kPicaPackedFragmentShadowTextureBiasOffset);
-static_assert(offsetof(Oot3dPicaFragmentUniformState, ShadowBiasLinear) -
-                  offsetof(Oot3dPicaFragmentUniformState, ShadowTextureBias) ==
-              Fast::Oot3d::kPicaPackedFragmentShadowBiasLinearOffset -
-                  Fast::Oot3d::kPicaPackedFragmentShadowTextureBiasOffset);
-static_assert(offsetof(Oot3dPicaFragmentUniformState, LightingProgram) -
-                  offsetof(Oot3dPicaFragmentUniformState, TevProgram) ==
-              Fast::Oot3d::kPicaPackedFragmentLightingProgramOffset -
-                  Fast::Oot3d::kPicaPackedFragmentTevProgramOffset);
-static_assert(offsetof(Oot3dPicaFragmentUniformState, FragmentControl) -
-                  offsetof(Oot3dPicaFragmentUniformState, TevProgram) ==
-              Fast::Oot3d::kPicaPackedFragmentControlOffset -
-                  Fast::Oot3d::kPicaPackedFragmentTevProgramOffset);
+static_assert(offsetof(Sm3dlPicaFragmentUniformState, CombinerBufferColor) -
+                  offsetof(Sm3dlPicaFragmentUniformState, TevConstants) ==
+              Fast::Sm3dl::kPicaPackedFragmentCombinerBufferOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentTevConstantsOffset);
+static_assert(offsetof(Sm3dlPicaFragmentUniformState, AlphaReference) -
+                  offsetof(Sm3dlPicaFragmentUniformState, TevConstants) ==
+              Fast::Sm3dl::kPicaPackedFragmentAlphaReferenceOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentTevConstantsOffset);
+static_assert(offsetof(Sm3dlPicaFragmentUniformState, ShadowOrthographic) -
+                  offsetof(Sm3dlPicaFragmentUniformState, ShadowTextureBias) ==
+              Fast::Sm3dl::kPicaPackedFragmentShadowOrthographicOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset);
+static_assert(offsetof(Sm3dlPicaFragmentUniformState, ShadowBiasConstant) -
+                  offsetof(Sm3dlPicaFragmentUniformState, ShadowTextureBias) ==
+              Fast::Sm3dl::kPicaPackedFragmentShadowBiasConstantOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset);
+static_assert(offsetof(Sm3dlPicaFragmentUniformState, ShadowBiasLinear) -
+                  offsetof(Sm3dlPicaFragmentUniformState, ShadowTextureBias) ==
+              Fast::Sm3dl::kPicaPackedFragmentShadowBiasLinearOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset);
+static_assert(offsetof(Sm3dlPicaFragmentUniformState, LightingProgram) -
+                  offsetof(Sm3dlPicaFragmentUniformState, TevProgram) ==
+              Fast::Sm3dl::kPicaPackedFragmentLightingProgramOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentTevProgramOffset);
+static_assert(offsetof(Sm3dlPicaFragmentUniformState, FragmentControl) -
+                  offsetof(Sm3dlPicaFragmentUniformState, TevProgram) ==
+              Fast::Sm3dl::kPicaPackedFragmentControlOffset -
+                  Fast::Sm3dl::kPicaPackedFragmentTevProgramOffset);
 
 void PackVertexUniformsInto(
-    const Oot3dPicaVertexUniformState& uniforms, bool flipViewport,
+    const Sm3dlPicaVertexUniformState& uniforms, bool flipViewport,
     uint8_t* bytes) {
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedVertexBooleanMaskOffset,
+                    Fast::Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                 &uniforms.BooleanMask,
                 sizeof(uniforms.BooleanMask));
     const int32_t flip = flipViewport ? 1 : 0;
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedVertexFlipViewportOffset,
+                    Fast::Sm3dl::kPicaPackedVertexFlipViewportOffset,
                 &flip, sizeof(flip));
     const uint64_t paddingZero = 0U;
     std::memcpy(bytes + 8U, &paddingZero, sizeof(paddingZero));
-    std::memcpy(bytes + Fast::Oot3d::kPicaPackedVertexIntegerOffset,
+    std::memcpy(bytes + Fast::Sm3dl::kPicaPackedVertexIntegerOffset,
                 uniforms.Integers.data(),
                 sizeof(uniforms.Integers));
-    std::memcpy(bytes + Fast::Oot3d::kPicaPackedVertexFloatOffset,
+    std::memcpy(bytes + Fast::Sm3dl::kPicaPackedVertexFloatOffset,
                 uniforms.Floats.data(),
                 sizeof(uniforms.Floats));
 }
 
 void PackFragmentUniformsInto(
-    const Oot3dPicaFragmentUniformState& uniforms,
-    const Oot3dPicaViewportState& viewport,
+    const Sm3dlPicaFragmentUniformState& uniforms,
+    const Sm3dlPicaViewportState& viewport,
     uint8_t* bytes,
     bool& procTexLutDirty,
     uint64_t& lastFogLutIdentity,
@@ -122,46 +122,46 @@ void PackFragmentUniformsInto(
     constexpr size_t kTevHeaderBytes =
         sizeof(uniforms.TevConstants) + sizeof(uniforms.CombinerBufferColor) +
         sizeof(uniforms.AlphaReference);
-    std::memcpy(bytes + Fast::Oot3d::kPicaPackedFragmentTevConstantsOffset,
+    std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentTevConstantsOffset,
                 &uniforms.TevConstants, kTevHeaderBytes);
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedFragmentDepthScaleOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset,
                 &viewport.DepthRange,
                 sizeof(viewport.DepthRange));
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedFragmentDepthOffsetOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentDepthOffsetOffset,
                 &viewport.NearPlane,
                 sizeof(viewport.NearPlane));
     const int32_t wBuffering = viewport.ZBuffering ? 0 : 1;
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedFragmentWBufferingOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentWBufferingOffset,
                 &wBuffering,
                 sizeof(wBuffering));
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedFragmentFogColorOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentFogColorOffset,
                 uniforms.FogColor.data(),
                 sizeof(uniforms.FogColor));
     constexpr size_t kFogLutBytes =
-        sizeof(Oot3dPicaFragmentUniformState::FogLutArray);
+        sizeof(Sm3dlPicaFragmentUniformState::FogLutArray);
     const uint64_t fogIdentity = uniforms.FogLut.MutationIdentity();
     if (fogIdentity != lastFogLutIdentity) {
         if (uniforms.FogLut.IsZero()) {
-            std::memset(bytes + Fast::Oot3d::kPicaPackedFragmentFogLutOffset, 0,
+            std::memset(bytes + Fast::Sm3dl::kPicaPackedFragmentFogLutOffset, 0,
                         kFogLutBytes);
         } else {
-            std::memcpy(bytes + Fast::Oot3d::kPicaPackedFragmentFogLutOffset,
+            std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentFogLutOffset,
                         uniforms.FogLut.data(), kFogLutBytes);
         }
         lastFogLutIdentity = fogIdentity;
     }
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedFragmentTextureLodBiasOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentTextureLodBiasOffset,
                 uniforms.TextureLodBias.data(),
                 sizeof(uniforms.TextureLodBias));
     const uint64_t lightingRevision = uniforms.LightingRevision;
     if (lightingRevision == 0U || lightingRevision != lastLightingRevision) {
         std::memcpy(bytes +
-                        Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset,
+                        Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset,
                     &uniforms.Lighting, sizeof(uniforms.Lighting));
         lastLightingRevision = lightingRevision;
     }
@@ -169,35 +169,35 @@ void PackFragmentUniformsInto(
         sizeof(uniforms.ShadowTextureBias) + sizeof(uniforms.ShadowOrthographic) +
         sizeof(uniforms.ShadowBiasConstant) + sizeof(uniforms.ShadowBiasLinear);
     std::memcpy(bytes +
-                    Fast::Oot3d::kPicaPackedFragmentShadowTextureBiasOffset,
+                    Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset,
                 &uniforms.ShadowTextureBias, kShadowBytes);
     static_assert(sizeof(uniforms.TevProgram) == 112U);
     static_assert(sizeof(uniforms.LightingProgram) == 256U);
     constexpr size_t kProgramThroughControlBytes =
-        (Fast::Oot3d::kPicaPackedFragmentControlOffset +
+        (Fast::Sm3dl::kPicaPackedFragmentControlOffset +
          sizeof(uniforms.FragmentControl)) -
-        Fast::Oot3d::kPicaPackedFragmentTevProgramOffset;
+        Fast::Sm3dl::kPicaPackedFragmentTevProgramOffset;
     const uint64_t programRevision = uniforms.ProgramRevision;
     if (programRevision == 0U || programRevision != lastProgramRevision) {
-        std::memcpy(bytes + Fast::Oot3d::kPicaPackedFragmentTevProgramOffset,
+        std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentTevProgramOffset,
                     &uniforms.TevProgram, kProgramThroughControlBytes);
         lastProgramRevision = programRevision;
     } else {
-        std::memcpy(bytes + Fast::Oot3d::kPicaPackedFragmentControlOffset,
+        std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentControlOffset,
                     uniforms.FragmentControl.data(),
                     sizeof(uniforms.FragmentControl));
     }
     static_assert(sizeof(uniforms.ProcTexProgram.Registers) == 32U);
-    std::memcpy(bytes + Fast::Oot3d::kPicaPackedFragmentProcTexOffset,
+    std::memcpy(bytes + Fast::Sm3dl::kPicaPackedFragmentProcTexOffset,
                 uniforms.ProcTexProgram.Registers.data(),
                 sizeof(uniforms.ProcTexProgram.Registers));
     constexpr size_t kProcTexLutOffset =
-        Fast::Oot3d::kPicaPackedFragmentProcTexOffset +
+        Fast::Sm3dl::kPicaPackedFragmentProcTexOffset +
         sizeof(uniforms.ProcTexProgram.Registers);
     constexpr size_t kProcTexLutBytes =
-        sizeof(Oot3dPicaProcTexUniformState::LutTable);
+        sizeof(Sm3dlPicaProcTexUniformState::LutTable);
     static_assert(kProcTexLutOffset + kProcTexLutBytes ==
-                  Fast::Oot3d::kPicaPackedFragmentUniformSize);
+                  Fast::Sm3dl::kPicaPackedFragmentUniformSize);
     if (!uniforms.ProcTexProgram.Lut.IsZero()) {
         std::memcpy(bytes + kProcTexLutOffset,
                     uniforms.ProcTexProgram.Lut.data(), kProcTexLutBytes);
@@ -209,7 +209,7 @@ void PackFragmentUniformsInto(
 }
 
 struct PackedFragmentSlot {
-    alignas(16) std::array<uint8_t, Fast::Oot3d::kPicaPackedFragmentUniformSize>
+    alignas(16) std::array<uint8_t, Fast::Sm3dl::kPicaPackedFragmentUniformSize>
         Bytes{};
     uint64_t LastFogLutIdentity = 0U;
     uint64_t LastLightingRevision = 0U;
@@ -218,13 +218,13 @@ struct PackedFragmentSlot {
 };
 
 struct PackedUniformScratch {
-    alignas(16) std::array<uint8_t, Fast::Oot3d::kPicaPackedVertexUniformSize>
+    alignas(16) std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize>
         Vertex{};
     std::array<PackedFragmentSlot, 4U> FragmentSlots{};
-    std::array<Oot3d::Renderer::PicaVertexBindingView, 16> Bindings{};
-    std::array<Oot3d::Renderer::PicaVertexAttributeView, 16> Attributes{};
-    std::array<Oot3d::Renderer::PicaTextureView, 3> Textures{};
-    Oot3d::Renderer::PicaDrawView Draw{};
+    std::array<Sm3dl::Renderer::PicaVertexBindingView, 16> Bindings{};
+    std::array<Sm3dl::Renderer::PicaVertexAttributeView, 16> Attributes{};
+    std::array<Sm3dl::Renderer::PicaTextureView, 3> Textures{};
+    Sm3dl::Renderer::PicaDrawView Draw{};
     bool HasTemporalVertexProgram = false;
     bool HasUberFragmentShader = false;
     bool HasLightingLut = false;
@@ -235,11 +235,11 @@ struct PackedUniformScratch {
 // the packed state it references live only for that call. A view without
 // fragment state carries no fragment uniforms or textures.
 template <typename Consume>
-bool WithOot3dPicaVulkanDrawView(
-    const Oot3dPicaVulkanDrawPlan& plan, std::string* error,
+bool WithSm3dlPicaVulkanDrawView(
+    const Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
     uint64_t renderTargetNamespace,
-    const Oot3dPicaVulkanDrawOverrides* overrides,
-    Oot3dPicaVulkanDrawBridgeTiming* timing, bool fragmentState,
+    const Sm3dlPicaVulkanDrawOverrides* overrides,
+    Sm3dlPicaVulkanDrawBridgeTiming* timing, bool fragmentState,
     Consume&& consume) {
     using Clock = std::chrono::steady_clock;
     auto phaseStart =
@@ -259,17 +259,17 @@ bool WithOot3dPicaVulkanDrawView(
                                          : plan.State.OutputMerger.Blend.ConstantColor;
     const bool depthOnly = overrides != nullptr && overrides->DepthOnly;
 #if !defined(__SWITCH__)
-    // TRIAEVUM_DEPTH_PREPASS_REAL_FRAGMENT=1 (desktop test): the copy keeps
+    // SM3DL_DEPTH_PREPASS_REAL_FRAGMENT=1 (desktop test): the copy keeps
     // the draw's own fragment program and only writes no colour.
     static const bool realFragment = [] {
-        const char* value = std::getenv("TRIAEVUM_DEPTH_PREPASS_REAL_FRAGMENT");
+        const char* value = std::getenv("SM3DL_DEPTH_PREPASS_REAL_FRAGMENT");
         return value != nullptr && value[0] == '1';
     }();
-    // TRIAEVUM_DEPTH_PREPASS_GREEN=1 (desktop test): the copies' program
+    // SM3DL_DEPTH_PREPASS_GREEN=1 (desktop test): the copies' program
     // writes pure green, so a picture shows any copy whose colour mask
     // was not applied.
     static const bool green = [] {
-        const char* value = std::getenv("TRIAEVUM_DEPTH_PREPASS_GREEN");
+        const char* value = std::getenv("SM3DL_DEPTH_PREPASS_GREEN");
         return value != nullptr && value[0] == '1';
     }();
 #else
@@ -301,13 +301,13 @@ bool WithOot3dPicaVulkanDrawView(
         vertexUniformState.PaddingZero == 0U) {
         vertexUniforms = std::span<const uint8_t>(
             reinterpret_cast<const uint8_t*>(&vertexUniformState),
-            Fast::Oot3d::kPicaPackedVertexUniformSize);
+            Fast::Sm3dl::kPicaPackedVertexUniformSize);
     } else {
         uint8_t* vertexPtr = scratch.Vertex.data();
         PackVertexUniformsInto(vertexUniformState,
                                plan.State.Framebuffer.Flipped, vertexPtr);
         vertexUniforms = std::span<const uint8_t>(
-            vertexPtr, Fast::Oot3d::kPicaPackedVertexUniformSize);
+            vertexPtr, Fast::Sm3dl::kPicaPackedVertexUniformSize);
     }
     const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
                                  ? fragmentUniformState.ProgramRevision
@@ -324,7 +324,7 @@ bool WithOot3dPicaVulkanDrawView(
     const std::span<const uint8_t> fragmentUniforms =
         fragmentState
             ? std::span<const uint8_t>(
-                  fragmentPtr, Fast::Oot3d::kPicaPackedFragmentUniformSize)
+                  fragmentPtr, Fast::Sm3dl::kPicaPackedFragmentUniformSize)
             : std::span<const uint8_t>{};
     if (timing != nullptr) {
         const auto now = Clock::now();
@@ -344,7 +344,7 @@ bool WithOot3dPicaVulkanDrawView(
     for (const auto& binding : vertexBindings) {
       bindings[bindingCount++] = {binding.Binding, binding.ByteStride,
                                   binding.InputRate ==
-                                      Oot3dPicaVertexInputRate::PerInstance,
+                                      Sm3dlPicaVertexInputRate::PerInstance,
                                   binding.ResolvedBytes()};
     }
     auto& attributes = scratch.Attributes;
@@ -358,7 +358,7 @@ bool WithOot3dPicaVulkanDrawView(
     for (const auto& attribute : plan.VertexAttributes) {
         attributes[attributeCount++] = {
             attribute.Location, attribute.Binding,
-            SameValueEnum<Oot3d::Renderer::PicaVertexFormat>(attribute.Format),
+            SameValueEnum<Sm3dl::Renderer::PicaVertexFormat>(attribute.Format),
             attribute.ComponentCount, attribute.ByteOffset};
     }
     auto& textures = scratch.Textures;
@@ -386,18 +386,18 @@ bool WithOot3dPicaVulkanDrawView(
         }
     }
 
-    Oot3d::Renderer::PicaDrawView& draw = scratch.Draw;
+    Sm3dl::Renderer::PicaDrawView& draw = scratch.Draw;
     draw.SubmissionId = plan.SubmissionId;
     draw.RenderTargetNamespace = renderTargetNamespace;
     draw.CommandListAddress = plan.CommandListAddress;
     draw.CommandListOffsetWords = plan.CommandListOffsetWords;
     draw.CompositionDomain =
-        SameValueEnum<Oot3d::Renderer::PicaCompositionDomain>(
+        SameValueEnum<Sm3dl::Renderer::PicaCompositionDomain>(
             plan.CompositionDomain);
     draw.Composition = {
-        SameValueEnum<Oot3d::Renderer::PicaCompositionLayer>(
+        SameValueEnum<Sm3dl::Renderer::PicaCompositionLayer>(
             plan.Composition.Layer),
-        SameValueEnum<Oot3d::Renderer::PicaCompositionProvenance>(
+        SameValueEnum<Sm3dl::Renderer::PicaCompositionProvenance>(
             plan.Composition.Provenance),
         plan.Composition.SourcePc,
         plan.Composition.NativeValue,
@@ -417,7 +417,7 @@ bool WithOot3dPicaVulkanDrawView(
     }
     struct ClearLightBinding {
         bool Active = false;
-        Oot3d::Renderer::PicaDrawView* Draw = nullptr;
+        Sm3dl::Renderer::PicaDrawView* Draw = nullptr;
         ~ClearLightBinding() {
             if (Active) {
                 Draw->LightBinding = {};
@@ -488,8 +488,8 @@ bool WithOot3dPicaVulkanDrawView(
     draw.FragmentFeatures.SurfaceColorResponse = plan.FragmentFeatures.SurfaceColorResponse;
     draw.FragmentFeatures.SchemaVersion =
         plan.FragmentFeatures.FragmentLighting.Available()
-            ? Oot3d::Renderer::kPicaFragmentFeatureSchemaVersion
-            : Oot3d::Renderer::kPicaFragmentFeatureLegacySchemaVersion;
+            ? Sm3dl::Renderer::kPicaFragmentFeatureSchemaVersion
+            : Sm3dl::Renderer::kPicaFragmentFeatureLegacySchemaVersion;
     draw.FragmentFeatures.FragmentLightingEnabled =
         plan.FragmentFeatures.FragmentLightingEnabled;
     draw.FragmentFeatures.FogEnabled =
@@ -501,10 +501,10 @@ bool WithOot3dPicaVulkanDrawView(
     draw.VertexUniformBytes = vertexUniforms;
     draw.FragmentUniformBytes = fragmentUniforms;
     draw.VertexBindings =
-        std::span<const Oot3d::Renderer::PicaVertexBindingView>(
+        std::span<const Sm3dl::Renderer::PicaVertexBindingView>(
         bindings.data(), bindingCount);
     draw.VertexAttributes =
-        std::span<const Oot3d::Renderer::PicaVertexAttributeView>(
+        std::span<const Sm3dl::Renderer::PicaVertexAttributeView>(
             attributes.data(), attributeCount);
     draw.GeometryIdentity = plan.GeometryIdentity;
     draw.GeometryContentVersion = plan.GeometryContentVersion;
@@ -512,7 +512,7 @@ bool WithOot3dPicaVulkanDrawView(
         plan.GeometryIdentityAvailable &&
         (overrides == nullptr || overrides->VertexBindings == nullptr);
     const auto semantics =
-        ResolveOot3dCmbVertexSemanticLocations(plan.State);
+        ResolveSm3dlCmbVertexSemanticLocations(plan.State);
     draw.PositionAttributeLocation = semantics.Position;
     draw.TexCoord0AttributeLocation = semantics.TexCoord0;
     draw.IndexBytes = plan.ResolvedIndexBytes();
@@ -520,7 +520,7 @@ bool WithOot3dPicaVulkanDrawView(
     draw.IndicesAre16Bit = plan.IndicesAre16Bit;
     draw.BaseVertex = plan.BaseVertex;
     draw.VertexCount = plan.VertexCount;
-    draw.Textures = std::span<const Oot3d::Renderer::PicaTextureView>(
+    draw.Textures = std::span<const Sm3dl::Renderer::PicaTextureView>(
         textures.data(), textureCount);
     if (!plainDepthOnly && plan.LightingLuts != nullptr) {
         draw.LightingLut.PackedEntries = plan.LightingLuts->PackedEntries;
@@ -532,9 +532,9 @@ bool WithOot3dPicaVulkanDrawView(
         draw.LightingLut = {};
         scratch.HasLightingLut = false;
     }
-    draw.Topology = SameValueEnum<Oot3d::Renderer::PicaTopology>(
+    draw.Topology = SameValueEnum<Sm3dl::Renderer::PicaTopology>(
         plan.State.Topology);
-    draw.CullMode = SameValueEnum<Oot3d::Renderer::NativeCullMode>(
+    draw.CullMode = SameValueEnum<Sm3dl::Renderer::NativeCullMode>(
         plan.State.CullMode);
     draw.ViewportX = static_cast<float>(viewport.CornerX);
     draw.ViewportY = static_cast<float>(viewport.CornerY);
@@ -563,64 +563,64 @@ bool WithOot3dPicaVulkanDrawView(
     draw.FragmentOperationMode =
         plan.State.OutputMerger.FragmentOperationMode;
     draw.LogicOperation =
-        SameValueEnum<Oot3d::Renderer::PicaLogicOperation>(
+        SameValueEnum<Sm3dl::Renderer::PicaLogicOperation>(
             plan.State.OutputMerger.LogicOperation);
     draw.Blend.Enabled = plan.State.OutputMerger.Blend.Enabled;
     draw.Blend.EquationRgb =
-        SameValueEnum<Oot3d::Renderer::NativeBlendEquation>(
+        SameValueEnum<Sm3dl::Renderer::NativeBlendEquation>(
         plan.State.OutputMerger.Blend.ColorEquation);
     draw.Blend.EquationAlpha =
-        SameValueEnum<Oot3d::Renderer::NativeBlendEquation>(
+        SameValueEnum<Sm3dl::Renderer::NativeBlendEquation>(
         plan.State.OutputMerger.Blend.AlphaEquation);
     draw.Blend.SourceRgb =
-        SameValueEnum<Oot3d::Renderer::NativeBlendFactor>(
+        SameValueEnum<Sm3dl::Renderer::NativeBlendFactor>(
         plan.State.OutputMerger.Blend.SourceColor);
     draw.Blend.DestRgb =
-        SameValueEnum<Oot3d::Renderer::NativeBlendFactor>(
+        SameValueEnum<Sm3dl::Renderer::NativeBlendFactor>(
         plan.State.OutputMerger.Blend.DestinationColor);
     draw.Blend.SourceAlpha =
-        SameValueEnum<Oot3d::Renderer::NativeBlendFactor>(
+        SameValueEnum<Sm3dl::Renderer::NativeBlendFactor>(
         plan.State.OutputMerger.Blend.SourceAlpha);
     draw.Blend.DestAlpha =
-        SameValueEnum<Oot3d::Renderer::NativeBlendFactor>(
+        SameValueEnum<Sm3dl::Renderer::NativeBlendFactor>(
         plan.State.OutputMerger.Blend.DestinationAlpha);
     std::copy(blendConstantColor.begin(), blendConstantColor.end(),
               draw.Blend.ConstantColor);
-    const auto alphaTest = DecodeOot3dPicaAlphaTest(fragmentUniformState.FragmentControl[1]);
+    const auto alphaTest = DecodeSm3dlPicaAlphaTest(fragmentUniformState.FragmentControl[1]);
     draw.AlphaTestEnabled = alphaTest.Enabled;
     draw.AlphaCompare =
-        SameValueEnum<Oot3d::Renderer::PicaCompareFunction>(alphaTest.Compare);
+        SameValueEnum<Sm3dl::Renderer::PicaCompareFunction>(alphaTest.Compare);
     draw.AlphaReference = alphaTest.Reference;
     draw.DepthTestEnabled = plan.State.OutputMerger.Depth.TestEnabled;
     draw.DepthWriteEnabled = plan.State.OutputMerger.Depth.WriteEnabled;
     draw.DepthCompare =
-        SameValueEnum<Oot3d::Renderer::PicaCompareFunction>(
+        SameValueEnum<Sm3dl::Renderer::PicaCompareFunction>(
             plan.State.OutputMerger.Depth.Compare);
     const auto& stencil = plan.State.OutputMerger.Stencil;
     draw.Stencil.Enabled = stencil.Enabled;
     draw.Stencil.Compare =
-        SameValueEnum<Oot3d::Renderer::PicaCompareFunction>(stencil.Compare);
+        SameValueEnum<Sm3dl::Renderer::PicaCompareFunction>(stencil.Compare);
     draw.Stencil.Reference = stencil.Reference;
     draw.Stencil.CompareMask = stencil.CompareMask;
     draw.Stencil.WriteMask = stencil.WriteMask;
     draw.Stencil.Fail =
-        SameValueEnum<Oot3d::Renderer::PicaStencilAction>(stencil.Fail);
+        SameValueEnum<Sm3dl::Renderer::PicaStencilAction>(stencil.Fail);
     draw.Stencil.DepthFail =
-        SameValueEnum<Oot3d::Renderer::PicaStencilAction>(stencil.DepthFail);
+        SameValueEnum<Sm3dl::Renderer::PicaStencilAction>(stencil.DepthFail);
     draw.Stencil.Pass =
-        SameValueEnum<Oot3d::Renderer::PicaStencilAction>(stencil.Pass);
+        SameValueEnum<Sm3dl::Renderer::PicaStencilAction>(stencil.Pass);
     draw.DepthOnly = depthOnly;
     if (depthOnly) {
         // The depth-only copy of an opaque draw (config/depth_prepass; see
         // PicaDrawView::DepthOnly): the same vertex side, a fragment program
         // without outputs, no colour.
         static const auto depthOnlyIdentity =
-            Oot3d::Renderer::IdentifyPicaShaderSource(
+            Sm3dl::Renderer::IdentifyPicaShaderSource(
                 Fast::Renderer3ds::kPicaDepthOnlyFragmentSource);
 #if !defined(__SWITCH__)
         static const char* const kGreenSource =
             "#version 450\nlayout(location = 0) out vec4 pica_color;\nvoid main() { pica_color = vec4(0.0, 1.0, 0.0, 1.0); }\n";
-        static const auto greenIdentity = Oot3d::Renderer::IdentifyPicaShaderSource(kGreenSource);
+        static const auto greenIdentity = Sm3dl::Renderer::IdentifyPicaShaderSource(kGreenSource);
 #endif
         if (green && !realFragment) {
 #if !defined(__SWITCH__)
@@ -636,7 +636,7 @@ bool WithOot3dPicaVulkanDrawView(
         draw.ColorWriteMask = 0U;
         draw.Blend.Enabled = false;
         draw.AlphaTestEnabled = false;
-        draw.LogicOperation = Oot3d::Renderer::PicaLogicOperation::Copy;
+        draw.LogicOperation = Sm3dl::Renderer::PicaLogicOperation::Copy;
     }
     if (timing != nullptr) {
         const auto now = Clock::now();
@@ -654,7 +654,7 @@ bool WithOot3dPicaVulkanDrawView(
 
 } // namespace
 
-Oot3dPicaAlphaTest DecodeOot3dPicaAlphaTest(uint32_t alphaTestRegister) {
+Sm3dlPicaAlphaTest DecodeSm3dlPicaAlphaTest(uint32_t alphaTestRegister) {
     return {
         (alphaTestRegister & 1U) != 0U,
         static_cast<uint8_t>((alphaTestRegister >> 4U) & 7U),
@@ -662,43 +662,43 @@ Oot3dPicaAlphaTest DecodeOot3dPicaAlphaTest(uint32_t alphaTestRegister) {
     };
 }
 
-bool SubmitOot3dPicaVulkanDrawPlan(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaVulkanDrawPlan& plan, std::string* error,
+bool SubmitSm3dlPicaVulkanDrawPlan(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
     uint64_t renderTargetNamespace,
-    const Oot3dPicaVulkanDrawOverrides* overrides,
-    Oot3dPicaVulkanDrawBridgeTiming* timing) {
-    return WithOot3dPicaVulkanDrawView(
+    const Sm3dlPicaVulkanDrawOverrides* overrides,
+    Sm3dlPicaVulkanDrawBridgeTiming* timing) {
+    return WithSm3dlPicaVulkanDrawView(
         plan, error, renderTargetNamespace, overrides, timing, true,
-        [&](const Oot3d::Renderer::PicaDrawView& draw) {
+        [&](const Sm3dl::Renderer::PicaDrawView& draw) {
             return renderingApi.SubmitPicaDraw(draw, error);
         });
 }
 
-bool PrepareOot3dPicaVulkanSequenceDraw(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaVulkanDrawPlan& plan, std::string* error,
+bool PrepareSm3dlPicaVulkanSequenceDraw(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaVulkanDrawPlan& plan, std::string* error,
     uint64_t renderTargetNamespace,
-    const Oot3dPicaVulkanDrawOverrides* overrides) {
+    const Sm3dlPicaVulkanDrawOverrides* overrides) {
     // Preparation consumers inspect more than shadow alpha testing: grass
     // classifies explicit/twin sources and evaluates alpha-blended overlays.
     // Preserve the same texture identities, payloads and TEV/uniform state as
     // submission, including opaque and non-alpha-tested transparent draws.
-    return WithOot3dPicaVulkanDrawView(
+    return WithSm3dlPicaVulkanDrawView(
         plan, error, renderTargetNamespace, overrides, nullptr, true,
-        [&](const Oot3d::Renderer::PicaDrawView& draw) {
+        [&](const Sm3dl::Renderer::PicaDrawView& draw) {
             return renderingApi.PreparePicaSequenceDraw(draw, error);
         });
 }
 
-bool SubmitOot3dPicaVulkanDisplayTransfer(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaDisplayTransferSubmission& submission,
+bool SubmitSm3dlPicaVulkanDisplayTransfer(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaDisplayTransferSubmission& submission,
     bool present, std::string* error, uint64_t renderTargetNamespace,
     bool materializeGuest,
-    Oot3d::Renderer::PicaPresentationMode presentationMode) {
+    Sm3dl::Renderer::PicaPresentationMode presentationMode) {
     const auto& transfer = submission.Transfer;
-    Oot3d::Renderer::PicaDisplayTransferView view;
+    Sm3dl::Renderer::PicaDisplayTransferView view;
     view.CompletionId = submission.CompletionId;
     view.RenderTargetNamespace = renderTargetNamespace;
     view.InputPhysicalAddress = submission.InputPhysicalAddress;
@@ -728,19 +728,19 @@ bool SubmitOot3dPicaVulkanDisplayTransfer(
     return renderingApi.SubmitPicaDisplayTransfer(view, error);
 }
 
-bool ClearOot3dPicaVulkanRenderTarget(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
+bool ClearSm3dlPicaVulkanRenderTarget(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
     uint64_t renderTargetNamespace,
     uint32_t colorPhysicalAddress, std::string* error) {
     return renderingApi.ClearPicaRenderTarget(
         renderTargetNamespace, colorPhysicalAddress, error);
 }
 
-bool SubmitOot3dPicaVulkanMemoryFill(
-    Oot3d::Renderer::PicaRenderBackend& renderingApi,
-    const Oot3dPicaMemoryFillSubmission& submission,
+bool SubmitSm3dlPicaVulkanMemoryFill(
+    Sm3dl::Renderer::PicaRenderBackend& renderingApi,
+    const Sm3dlPicaMemoryFillSubmission& submission,
     std::string* error, uint64_t renderTargetNamespace) {
-    Oot3d::Renderer::PicaMemoryFillView view;
+    Sm3dl::Renderer::PicaMemoryFillView view;
     view.RenderTargetNamespace = renderTargetNamespace;
     view.StartPhysicalAddress = submission.StartPhysicalAddress;
     view.EndPhysicalAddress = submission.EndPhysicalAddress;
@@ -749,4 +749,4 @@ bool SubmitOot3dPicaVulkanMemoryFill(
     return renderingApi.SubmitPicaMemoryFill(view, error);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

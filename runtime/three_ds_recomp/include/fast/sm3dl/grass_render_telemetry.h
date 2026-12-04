@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <mutex>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 enum class GrassRenderStatus : uint8_t {
     Disabled,
@@ -87,4 +87,4 @@ class GrassRenderTelemetry final {
     GrassRenderTelemetrySnapshot mSnapshot;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

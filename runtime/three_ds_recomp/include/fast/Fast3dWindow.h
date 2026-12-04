@@ -26,7 +26,7 @@ enum WindowBackend {
     FAST3D_DXGI_DX11 = 1,
     FAST3D_SDL_OPENGL = 2,
     FAST3D_SDL_METAL = 3,
-    FAST3D_SDL_OOT3D_VULKAN = 4,
+    FAST3D_SDL_SM3DL_VULKAN = 4,
 };
 
 class Fast3dWindow : public Ship::Window {
@@ -89,7 +89,7 @@ class Fast3dWindow : public Ship::Window {
     void EnableSRGBMode();
     bool DrawAndRunGraphicsCommands(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtxReplacements);
     GfxRenderingAPI* GetCurrentRenderingAPI();
-    void EnableOot3dVulkanBackend();
+    void EnableSm3dlVulkanBackend();
     bool IsKeyDown(int32_t scancode) const;
     void RequestFocus();
 
@@ -111,7 +111,7 @@ class Fast3dWindow : public Ship::Window {
     GfxWindowBackend* mWindowManagerApi;
     std::shared_ptr<Interpreter> mInterpreter = nullptr;
     std::shared_ptr<GfxDebugger> mGfxDebugger;
-    bool mOot3dVulkanEnabled = false;
+    bool mSm3dlVulkanEnabled = false;
     MouseCapturePolicy mMouseCapturePolicy;
     static std::unordered_set<int32_t> sPressedKeys;
 };

@@ -1,10 +1,10 @@
-#include "oot3d_host_audio_resampler.h"
+#include "sm3dl_host_audio_resampler.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -147,4 +147,4 @@ void HostAudioResampler::Process(std::span<const int16_t> interleavedStereo,
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

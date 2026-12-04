@@ -1,9 +1,9 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/grass_interaction_field.h"
-#include "fast/oot3d/grass_world_placement_cache.h"
+#include "fast/sm3dl/grass_interaction_field.h"
+#include "fast/sm3dl/grass_world_placement_cache.h"
 #include "fast/renderer/shaderc_compiler.h"
 
 #include <vulkan/vulkan.h>
@@ -14,7 +14,7 @@
 #include <span>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct GrassGpuInstanceCompactionRequest {
     VkCommandBuffer CommandBuffer = VK_NULL_HANDLE;
@@ -67,6 +67,6 @@ class GrassGpuInstanceCompactor final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -4,7 +4,7 @@
 #include <filesystem>
 
 #include "fast/backends/gfx_rendering_api.h"
-#include "oot3d_demo_host_types.h"
+#include "sm3dl_demo_host_types.h"
 
 namespace Fast::Renderer3ds { struct PicaFrameTemporalSample; }
 

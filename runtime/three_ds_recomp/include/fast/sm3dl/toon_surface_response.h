@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Shared std140/std430 payload (vec4 members and arrays have the same layout).
 // Only appearance belongs here, never outline policy.
@@ -49,16 +49,16 @@ struct ToonSurfaceParameters {
     vec4 thresholds[2];
 };
 
-float oot3d_toon_transition(float edge, float softness, float guide) {
+float sm3dl_toon_transition(float edge, float softness, float guide) {
     // GLSL smoothstep has undefined results for equal edges (hard bands).
     return softness > 0.0 ? smoothstep(edge - softness, edge + softness, guide)
                           : step(edge, guide);
 }
 
-float oot3d_toon_band_luminance(float guide, ToonSurfaceParameters p) {
+float sm3dl_toon_band_luminance(float guide, ToonSurfaceParameters p) {
     if (p.control.w < 0.5) {
         float scaled = guide * p.control.x;
-        return (floor(scaled) + oot3d_toon_transition(0.5, p.control.y, fract(scaled))) / p.control.x;
+        return (floor(scaled) + sm3dl_toon_transition(0.5, p.control.y, fract(scaled))) / p.control.x;
     }
     int count = int(p.control.x);
     float bandLuminance = p.levels[0][0];
@@ -72,16 +72,16 @@ float oot3d_toon_band_luminance(float guide, ToonSurfaceParameters p) {
             spacing = i == 0 ? after : (i == count - 1 ? before : min(before, after));
         }
         float delta = p.levels[(i + 1) / 4][(i + 1) % 4] - p.levels[i / 4][i % 4];
-        bandLuminance += delta * oot3d_toon_transition(edge, p.control.y * max(spacing, 0.001), guide);
+        bandLuminance += delta * sm3dl_toon_transition(edge, p.control.y * max(spacing, 0.001), guide);
     }
     return clamp(bandLuminance, 0.0, 1.0);
 }
 
-vec3 oot3d_toon_banded_color(vec3 sourceColor, vec3 lighting,
+vec3 sm3dl_toon_banded_color(vec3 sourceColor, vec3 lighting,
                             float hasLighting, bool shadowTint, ToonSurfaceParameters p) {
     const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
     float guide = clamp(dot(lighting, lumaWeights), 0.0, 1.0);
-    float bandLuminance = oot3d_toon_band_luminance(guide, p);
+    float bandLuminance = sm3dl_toon_band_luminance(guide, p);
     float lightingScale = mix(1.0, clamp(bandLuminance / max(guide, 0.05), 0.0, 2.0), hasLighting);
     vec3 banded = sourceColor * lightingScale;
     banded = mix(vec3(dot(banded, lumaWeights)), banded, p.control.z);
@@ -92,7 +92,7 @@ vec3 oot3d_toon_banded_color(vec3 sourceColor, vec3 lighting,
     return banded;
 }
 
-vec3 oot3d_toon_rim(vec3 normal, vec3 viewDirection, ToonSurfaceParameters p) {
+vec3 sm3dl_toon_rim(vec3 normal, vec3 viewDirection, ToonSurfaceParameters p) {
     normal = dot(normal, normal) > 0.000001 ? normalize(normal) : vec3(0.0, 0.0, 1.0);
     viewDirection = dot(viewDirection, viewDirection) > 0.000001
         ? normalize(viewDirection) : vec3(0.0, 0.0, 1.0);
@@ -100,19 +100,19 @@ vec3 oot3d_toon_rim(vec3 normal, vec3 viewDirection, ToonSurfaceParameters p) {
     return p.rim.rgb * (rim * p.rim.w);
 }
 
-vec3 oot3d_toon_surface_response(vec3 sourceColor, vec3 lighting,
+vec3 sm3dl_toon_surface_response(vec3 sourceColor, vec3 lighting,
                                 vec3 normal, vec3 viewDirection, ToonSurfaceParameters p) {
     if (p.flags.x < 0.5) return sourceColor;
-    return clamp(oot3d_toon_banded_color(sourceColor, lighting, p.flags.y, true, p)
-        + oot3d_toon_rim(normal, viewDirection, p), 0.0, 1.0);
+    return clamp(sm3dl_toon_banded_color(sourceColor, lighting, p.flags.y, true, p)
+        + sm3dl_toon_rim(normal, viewDirection, p), 0.0, 1.0);
 }
 
 // Terrain-cover extensions inherit diffuse bands, not an independent rim.
 // The response intentionally has no normal or viewing-direction argument.
-vec3 oot3d_toon_diffuse_response(vec3 sourceColor, vec3 lighting, ToonSurfaceParameters p) {
+vec3 sm3dl_toon_diffuse_response(vec3 sourceColor, vec3 lighting, ToonSurfaceParameters p) {
     if (p.flags.x < 0.5) return sourceColor;
-    return clamp(oot3d_toon_banded_color(sourceColor, lighting, p.flags.y, true, p), 0.0, 1.0);
+    return clamp(sm3dl_toon_banded_color(sourceColor, lighting, p.flags.y, true, p), 0.0, 1.0);
 }
 )glsl";
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

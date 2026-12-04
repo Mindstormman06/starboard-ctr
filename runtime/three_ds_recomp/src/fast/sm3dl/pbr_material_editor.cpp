@@ -1,4 +1,4 @@
-#include "fast/oot3d/pbr_material_editor.h"
+#include "fast/sm3dl/pbr_material_editor.h"
 #include "ship/config/ConfigPersistence.h"
 
 #include <algorithm>
@@ -8,9 +8,9 @@
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
-using namespace ::Oot3d::Renderer;
+using namespace ::Sm3dl::Renderer;
 
 std::string Hex(uint64_t value) {
     char text[17];
@@ -233,7 +233,7 @@ bool SaveMaterialDocument(PbrMaterialDocument &document) {
         };
         const auto &p = document.Parameters;
         nlohmann::json json{
-            {"schema", "triaevum.pbr-material"},
+            {"schema", "sm3dl.pbr-material"},
             {"version", 1},
             {"shading", "metallic_roughness"},
             {"baseColor",
@@ -281,4 +281,4 @@ bool SaveMaterialDocument(PbrMaterialDocument &document) {
     }
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

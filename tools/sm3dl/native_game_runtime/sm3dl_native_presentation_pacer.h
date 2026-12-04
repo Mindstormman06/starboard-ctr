@@ -4,9 +4,9 @@
 #include <chrono>
 #include <cstdint>
 #include "native_presentation_thread_scope.h"
-#include "oot3d_vsync_clock.h"
+#include "sm3dl_vsync_clock.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct NativeRealtimeRefreshPacerStats {
     uint64_t Waits = 0;
@@ -144,4 +144,4 @@ class NativeRealtimeRefreshPacer final {
 #endif
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

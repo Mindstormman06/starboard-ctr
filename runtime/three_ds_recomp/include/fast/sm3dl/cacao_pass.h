@@ -1,10 +1,10 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/cacao_settings_profile.h"
-#include "fast/oot3d/effect_graph_pass_barriers.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
+#include "fast/sm3dl/cacao_settings_profile.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
 
 #include <vulkan/vulkan.h>
 
@@ -14,7 +14,7 @@
 #include <optional>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 struct NriEffectGraphTransientImageBinding;
@@ -54,6 +54,6 @@ class CacaoPass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

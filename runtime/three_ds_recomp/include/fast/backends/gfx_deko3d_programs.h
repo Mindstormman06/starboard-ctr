@@ -2,7 +2,7 @@
 
 // Program choice of the deko3d backend for a PICA draw (package 3,
 // docs/DEKO3D_PROGRESSO.md). Pure code, tested on the host
-// (oot3d_deko3d_backend_tests).
+// (sm3dl_deko3d_backend_tests).
 //
 // Each stage is resolved once per canonical source identity: the canonical
 // text is translated to GLSL 4.3 (the text the GL backend gives Mesa), keyed

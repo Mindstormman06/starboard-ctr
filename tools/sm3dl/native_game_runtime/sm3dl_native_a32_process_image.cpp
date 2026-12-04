@@ -1,4 +1,4 @@
-#include "oot3d_native_a32_process_image.h"
+#include "sm3dl_native_a32_process_image.h"
 
 #include <algorithm>
 #include <fstream>
@@ -10,7 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 using Json = nlohmann::json;
@@ -93,7 +93,7 @@ ParseNativeA32ProcessImageManifest(const Json& document,
                                    bool validateHostFiles, std::string* error) {
     try {
         if (document.value("format", "") !=
-            "oot3d_native_process_manifest_v1") {
+            "sm3dl_native_process_manifest_v1") {
             throw std::runtime_error(
                 "unsupported native process manifest format");
         }
@@ -125,7 +125,7 @@ ParseNativeA32ProcessImageManifest(const Json& document,
         result.ProcessName = process.at("name").get<std::string>();
         result.EntryAddress = ReadU32(process, "entrypoint");
         result.PageSize = ReadU32(process, "page_size");
-        // Opcional: manifestos antigos (sempre OoT3D) não têm o program id.
+        // Opcional: manifestos antigos (sempre SM3DL) não têm o program id.
         if (const auto titleId = process.find("title_id");
             titleId != process.end() && !titleId->is_null()) {
             if (!titleId->is_number_unsigned()) {
@@ -382,4 +382,4 @@ bool MountNativeA32ProcessImage(NativeA32Process& process,
     return MountNativeA32ProcessImageBytes(process, manifest, codeBin, error);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

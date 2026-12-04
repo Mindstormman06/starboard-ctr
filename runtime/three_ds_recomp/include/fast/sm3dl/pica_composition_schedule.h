@@ -1,9 +1,9 @@
 #pragma once
 
 #include "fast/renderer3ds/pica_composition_schedule.h"
-#include "oot3d/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/pica_render_backend.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using ::Fast::Renderer3ds::PicaCompositionRun;
 using ::Fast::Renderer3ds::PicaCompositionSchedule;
@@ -13,4 +13,4 @@ using ::Fast::Renderer3ds::PicaCompositionStageAnchor;
 using ::Fast::Renderer3ds::PicaCompositionTargetSchedule;
 using ::Fast::Renderer3ds::BuildPicaCompositionDrawReference;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

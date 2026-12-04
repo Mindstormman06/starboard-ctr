@@ -1,5 +1,5 @@
-#include "oot3d_host_audio_stream.h"
-#include "oot3d_switch_threads.h"
+#include "sm3dl_host_audio_stream.h"
+#include "sm3dl_switch_threads.h"
 
 #include <algorithm>
 #include <atomic>
@@ -12,7 +12,7 @@
 #include <switch.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 std::atomic<int32_t> gTargetFramesOverride{0};
@@ -634,7 +634,7 @@ void HostAudioStream::WorkerMain() {
     // Above the render worker (0x2D) and the game's other threads (0x2C), like
     // SDL's own audio thread: it only runs for a fraction of a millisecond.
     // Core 1 with the PICA plan worker, off the render worker's core 2
-    // (oot3d_switch_thread_layout.h).
+    // (sm3dl_switch_thread_layout.h).
     PlaceSwitchThread(SwitchThreadRole::HostAudio);
     if (mOptions.SwitchPriority != 0) {
         svcSetThreadPriority(CUR_THREAD_HANDLE, mOptions.SwitchPriority);
@@ -665,4 +665,4 @@ int32_t HostAudioDefaultTargetFrames() noexcept {
     return gDefaultTargetFrames.load(std::memory_order_relaxed);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

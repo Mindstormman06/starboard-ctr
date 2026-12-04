@@ -8,7 +8,7 @@
 // on average, but what the player felt was the irregularity. In the heavy
 // stretches the game thread spent 27-31 ms of every 33.3 ms step pair and
 // the GPU ~16.5 ms per frame (pair 33.2 of 33.3). The per-frame governor
-// (oot3d_native_interpolation_pacing.h) dropped most in-between frames, but
+// (sm3dl_native_interpolation_pacing.h) dropped most in-between frames, but
 // pictures were still held 1, 2 or 3 refreshes in no fixed pattern: a step
 // that came late (the host frame then carries two guest refreshes and no
 // in-between frame) holds the previous picture 2 refreshes amid 1s at 60, or
@@ -38,8 +38,8 @@
 // repeats (the same picture again), the changes of hold between consecutive
 // pictures, late steps and the time locked at 30.
 //
-// Pure logic (no clock, no GL): oot3d_native_cadence_governor_tests.cpp,
-// which also simulates the console pipeline (oot3d_native_cadence_sim.h).
+// Pure logic (no clock, no GL): sm3dl_native_cadence_governor_tests.cpp,
+// which also simulates the console pipeline (sm3dl_native_cadence_sim.h).
 
 #include <algorithm>
 #include <array>
@@ -48,7 +48,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 enum class Fps60Mode : uint8_t { Adaptive = 0, Strict60 = 1, Legacy = 2 };
 
@@ -524,4 +524,4 @@ private:
   CadenceStats mStats{};
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

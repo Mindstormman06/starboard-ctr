@@ -3,32 +3,32 @@
 // entrega VBlanks, e escreve o relatório JSON (SVCs, threads, PICA).
 //
 // Duas montagens:
-//  - oot3d_native_a32_boot_probe: blocos A32 traduzidos do OoT3D
-//    (oot3d_a32_generated, generate_aot.py);
-//  - ctr_title_boot_probe (OOT3D_BOOT_PROBE_WHOLE_AOT): só o whole-AOT
-//    (shards oot3d_whole_aot_shard_*.cpp de qualquer título), sem registro de
+//  - sm3dl_native_a32_boot_probe: blocos A32 traduzidos do SM3DL
+//    (sm3dl_a32_generated, generate_aot.py);
+//  - ctr_title_boot_probe (SM3DL_BOOT_PROBE_WHOLE_AOT): só o whole-AOT
+//    (shards sm3dl_whole_aot_shard_*.cpp de qualquer título), sem registro de
 //    blocos. PC fora das funções traduzidas vira falha "MissingBlock" com o PC.
 // O perfil de título (ctr_title_profile.h) vem do program id do ExHeader.
 // Fronteira de quadro (ctr_frame_boundary.h): o provedor do perfil é o
 // principal; o provedor GSP roda sempre (como sombra quando o perfil usa os
-// PCs do OoT3D) para comparar contagem e ritmo. Sai em report.json
+// PCs do SM3DL) para comparar contagem e ritmo. Sai em report.json
 // ("frame_boundary") e no resumo do stderr.
 #include "ctr_frame_boundary.h"
 #include "ctr_title_profile.h"
 #include "ctr_library_natives.h"
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_process_image.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_frontend.h"
-#include "oot3d_native_pica_shader_gen.h"
-#include "oot3d_native_pica_submission.h"
-#include "oot3d_native_pica_vulkan_plan.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_process_image.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_frontend.h"
+#include "sm3dl_native_pica_shader_gen.h"
+#include "sm3dl_native_pica_submission.h"
+#include "sm3dl_native_pica_vulkan_plan.h"
 
-#if defined(OOT3D_BOOT_PROBE_WHOLE_AOT)
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_native_compiled_functions.h"
+#if defined(SM3DL_BOOT_PROBE_WHOLE_AOT)
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_native_compiled_functions.h"
 #else
-#include "oot3d_a32_generated.h"
+#include "sm3dl_a32_generated.h"
 #endif
 
 #include <cstdio>
@@ -45,7 +45,7 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
-#ifdef OOT3D_NATIVE_HAS_SHADERC
+#ifdef SM3DL_NATIVE_HAS_SHADERC
 #include <shaderc/shaderc.hpp>
 #endif
 
@@ -57,7 +57,7 @@ struct Arguments {
     std::filesystem::path Output;
     std::filesystem::path SaveDataDirectory;
     uint32_t VblankCount = 2;
-    // auto (program id do manifesto), oot3d ou generic.
+    // auto (program id do manifesto), sm3dl ou generic.
     std::string TitleProfile = "auto";
     // --complete-gpu-work: o probe não tem GPU; sem isto, DisplayTransfer,
     // MemoryFill e P3D adiados para a GPU nunca concluem e o jogo para no
@@ -69,10 +69,10 @@ struct Arguments {
 };
 
 void PrintUsage() {
-    std::cerr << "usage: oot3d_native_a32_boot_probe --manifest <process.json> "
+    std::cerr << "usage: sm3dl_native_a32_boot_probe --manifest <process.json> "
                  "[--code-bin <code.bin>] [--output <report.json>] "
                  "[--save-data <directory>] [--vblanks <count>] "
-                 "[--title-profile auto|oot3d|generic] "
+                 "[--title-profile auto|sm3dl|generic] "
                  "[--complete-gpu-work]\n";
 }
 
@@ -97,7 +97,7 @@ std::optional<Arguments> ParseArguments(int argc, char** argv) {
         } else if (option == "--title-profile") {
             result.TitleProfile = value.string();
             if (result.TitleProfile != "auto" &&
-                result.TitleProfile != "oot3d" &&
+                result.TitleProfile != "sm3dl" &&
                 result.TitleProfile != "generic") {
                 return std::nullopt;
             }
@@ -117,59 +117,59 @@ std::optional<Arguments> ParseArguments(int argc, char** argv) {
                                    : std::optional<Arguments>(result);
 }
 
-const char* RunKindName(Oot3dNativeGame::NativeA32ProcessRunKind kind) {
+const char* RunKindName(Sm3dlNativeGame::NativeA32ProcessRunKind kind) {
     switch (kind) {
-    case Oot3dNativeGame::NativeA32ProcessRunKind::Yielded:
+    case Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded:
         return "yielded";
-    case Oot3dNativeGame::NativeA32ProcessRunKind::Waiting:
+    case Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting:
         return "waiting";
-    case Oot3dNativeGame::NativeA32ProcessRunKind::Terminated:
+    case Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated:
         return "terminated";
-    case Oot3dNativeGame::NativeA32ProcessRunKind::Faulted:
+    case Sm3dlNativeGame::NativeA32ProcessRunKind::Faulted:
         return "faulted";
     }
     return "unknown";
 }
 
-const char* ThreadStatusName(Oot3dNativeGame::NativeA32ThreadStatus status) {
+const char* ThreadStatusName(Sm3dlNativeGame::NativeA32ThreadStatus status) {
     switch (status) {
-    case Oot3dNativeGame::NativeA32ThreadStatus::Empty:
+    case Sm3dlNativeGame::NativeA32ThreadStatus::Empty:
         return "empty";
-    case Oot3dNativeGame::NativeA32ThreadStatus::Ready:
+    case Sm3dlNativeGame::NativeA32ThreadStatus::Ready:
         return "ready";
-    case Oot3dNativeGame::NativeA32ThreadStatus::Running:
+    case Sm3dlNativeGame::NativeA32ThreadStatus::Running:
         return "running";
-    case Oot3dNativeGame::NativeA32ThreadStatus::Waiting:
+    case Sm3dlNativeGame::NativeA32ThreadStatus::Waiting:
         return "waiting";
-    case Oot3dNativeGame::NativeA32ThreadStatus::Terminated:
+    case Sm3dlNativeGame::NativeA32ThreadStatus::Terminated:
         return "terminated";
-    case Oot3dNativeGame::NativeA32ThreadStatus::Faulted:
+    case Sm3dlNativeGame::NativeA32ThreadStatus::Faulted:
         return "faulted";
     }
     return "unknown";
 }
 
-Oot3dNativeGame::NativeA32ProcessRunResult RunUntilGuestWait(
-    Oot3dNativeGame::NativeA32Process& process) {
+Sm3dlNativeGame::NativeA32ProcessRunResult RunUntilGuestWait(
+    Sm3dlNativeGame::NativeA32Process& process) {
     auto result = process.Run();
     while (result.Kind ==
-           Oot3dNativeGame::NativeA32ProcessRunKind::Yielded) {
+           Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded) {
         result = process.Run();
     }
     return result;
 }
 
 void AdvanceGuestClockTo(
-    Oot3dNativeGame::NativeA32Process& process,
-    Oot3dNativeGame::NativeA32CtrHostServices& hostServices,
-    Oot3dNativeGame::NativeA32ProcessRunResult& result,
+    Sm3dlNativeGame::NativeA32Process& process,
+    Sm3dlNativeGame::NativeA32CtrHostServices& hostServices,
+    Sm3dlNativeGame::NativeA32ProcessRunResult& result,
     uint64_t deadline) {
     if (hostServices.SystemTicks() > deadline) {
         throw std::runtime_error(
             "native CTR clock advanced beyond the probe deadline");
     }
     while (result.Kind !=
-           Oot3dNativeGame::NativeA32ProcessRunKind::Terminated) {
+           Sm3dlNativeGame::NativeA32ProcessRunKind::Terminated) {
         const auto wakeTick = hostServices.NextSleepWakeTick();
         if (!wakeTick.has_value() || *wakeTick > deadline) {
             break;
@@ -177,7 +177,7 @@ void AdvanceGuestClockTo(
         hostServices.AdvanceSystemTicks(*wakeTick - hostServices.SystemTicks());
         result = RunUntilGuestWait(process);
         if (result.Kind ==
-            Oot3dNativeGame::NativeA32ProcessRunKind::Faulted) {
+            Sm3dlNativeGame::NativeA32ProcessRunKind::Faulted) {
             return;
         }
     }
@@ -198,10 +198,10 @@ struct GpuWorkCompletionStats {
 // Conclui o trabalho que o frontend adiou para a GPU: só as interrupções que
 // o jogo espera (a imagem não importa para o probe). true = sinalizou algo.
 bool CompleteDeferredGpuWork(
-    Oot3dNativeGame::Oot3dNativePicaSubmissionQueue& queue,
-    Oot3dNativeGame::NativeA32CtrHostServices& hostServices,
-    Oot3dNativeGame::NativeA32Memory& memory,
-    std::vector<Oot3dNativeGame::Oot3dPicaDrawSubmission>& retainedDraws,
+    Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue& queue,
+    Sm3dlNativeGame::NativeA32CtrHostServices& hostServices,
+    Sm3dlNativeGame::NativeA32Memory& memory,
+    std::vector<Sm3dlNativeGame::Sm3dlPicaDrawSubmission>& retainedDraws,
     GpuWorkCompletionStats& stats) {
     constexpr size_t kRetainedDraws = 512U;
     auto batch = queue.TakePendingBatch();
@@ -217,7 +217,7 @@ bool CompleteDeferredGpuWork(
         retainedDraws.push_back(std::move(draw));
     }
     bool signaled = false;
-    const auto signal = [&](Oot3dNativeGame::Oot3dPicaInterruptId interrupt) {
+    const auto signal = [&](Sm3dlNativeGame::Sm3dlPicaInterruptId interrupt) {
         if (!hostServices.SignalPicaInterrupt(memory, interrupt)) {
             throw std::runtime_error(
                 "deferred GPU completion could not enter the GSP relay queue");
@@ -239,7 +239,7 @@ bool CompleteDeferredGpuWork(
         ++stats.DisplayTransfers;
         if (transfer.SignalInterrupt &&
             transfer.Transfer.TextureCopyBytes == 0U) {
-            signal(Oot3dNativeGame::Oot3dPicaInterruptId::Ppf);
+            signal(Sm3dlNativeGame::Sm3dlPicaInterruptId::Ppf);
         }
     }
     return signaled;
@@ -261,14 +261,14 @@ void WriteReport(const nlohmann::json& report,
 }
 
 bool CompileVertexShader(const std::string& source, std::string& error) {
-#ifdef OOT3D_NATIVE_HAS_SHADERC
+#ifdef SM3DL_NATIVE_HAS_SHADERC
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
                                  shaderc_env_version_vulkan_1_1);
     options.SetOptimizationLevel(shaderc_optimization_level_performance);
     const auto result = compiler.CompileGlslToSpv(
-        source, shaderc_vertex_shader, "oot3d_native_pica.vert", options);
+        source, shaderc_vertex_shader, "sm3dl_native_pica.vert", options);
     if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
         error = result.GetErrorMessage();
         return false;
@@ -281,14 +281,14 @@ bool CompileVertexShader(const std::string& source, std::string& error) {
 }
 
 bool CompileFragmentShader(const std::string& source, std::string& error) {
-#ifdef OOT3D_NATIVE_HAS_SHADERC
+#ifdef SM3DL_NATIVE_HAS_SHADERC
     shaderc::Compiler compiler;
     shaderc::CompileOptions options;
     options.SetTargetEnvironment(shaderc_target_env_vulkan,
                                  shaderc_env_version_vulkan_1_1);
     options.SetOptimizationLevel(shaderc_optimization_level_performance);
     const auto result = compiler.CompileGlslToSpv(
-        source, shaderc_fragment_shader, "oot3d_native_pica.frag", options);
+        source, shaderc_fragment_shader, "sm3dl_native_pica.frag", options);
     if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
         error = result.GetErrorMessage();
         return false;
@@ -302,17 +302,17 @@ bool CompileFragmentShader(const std::string& source, std::string& error) {
 
 // Ganchos de entrada de bloco do provedor por PCs (registro A32) e, no
 // whole-AOT, as entradas despachadas pelo callback abaixo.
-void ObserveFrameBoundaryBlock(uint32_t pc, oot3d::recomp::a32::GuestState&,
-                               oot3d::recomp::a32::MemoryBus&, void* user) {
-    static_cast<Oot3dNativeGame::FrameBoundaryProvider*>(user)
+void ObserveFrameBoundaryBlock(uint32_t pc, sm3dl::recomp::a32::GuestState&,
+                               sm3dl::recomp::a32::MemoryBus&, void* user) {
+    static_cast<Sm3dlNativeGame::FrameBoundaryProvider*>(user)
         ->ObserveGuestBlock(pc);
 }
 
 nlohmann::json DescribeFrameBoundary(
-    const Oot3dNativeGame::FrameBoundaryProvider& provider) {
+    const Sm3dlNativeGame::FrameBoundaryProvider& provider) {
     const auto& stats = provider.Stats();
     return {
-        {"source", Oot3dNativeGame::FrameBoundarySourceName(provider.Source())},
+        {"source", Sm3dlNativeGame::FrameBoundarySourceName(provider.Source())},
         {"boundaries", stats.Boundaries},
         {"vblanks", stats.VBlanks},
         {"boundaries_per_vblank", stats.BoundariesPerVBlank()},
@@ -328,19 +328,19 @@ nlohmann::json DescribeFrameBoundary(
     };
 }
 
-#if defined(OOT3D_BOOT_PROBE_WHOLE_AOT)
+#if defined(SM3DL_BOOT_PROBE_WHOLE_AOT)
 struct WholeAotDispatch {
     bool ManualCompiledFunctions = false;
-    Oot3dNativeGame::FrameBoundaryProvider* GuestPcFrameBoundary = nullptr;
+    Sm3dlNativeGame::FrameBoundaryProvider* GuestPcFrameBoundary = nullptr;
     // Rotinas da biblioteca do RVCT achadas pelos bytes (título genérico).
-    std::vector<Oot3dNativeGame::CtrLibraryNativeEntry> LibraryNatives;
+    std::vector<Sm3dlNativeGame::CtrLibraryNativeEntry> LibraryNatives;
 };
 
 // Sem registro de blocos: todo PC passa por aqui. Fora das funções
 // traduzidas devolve false e o processo cai em MissingBlock (falha com PC).
-bool ExecuteTitleWholeAot(uint32_t pc, oot3d::recomp::a32::GuestState& state,
-                          oot3d::recomp::a32::MemoryBus& memory,
-                          oot3d::recomp::a32::ExecutionResult* result,
+bool ExecuteTitleWholeAot(uint32_t pc, sm3dl::recomp::a32::GuestState& state,
+                          sm3dl::recomp::a32::MemoryBus& memory,
+                          sm3dl::recomp::a32::ExecutionResult* result,
                           uint32_t blockBudget, uint32_t* blocksConsumed,
                           void* user) {
     const auto* dispatch = static_cast<const WholeAotDispatch*>(user);
@@ -348,13 +348,13 @@ bool ExecuteTitleWholeAot(uint32_t pc, oot3d::recomp::a32::GuestState& state,
         dispatch->GuestPcFrameBoundary->ObserveGuestBlock(pc);
     }
     if (dispatch != nullptr) {
-        if (const auto* library = Oot3dNativeGame::FindCtrLibraryNative(
+        if (const auto* library = Sm3dlNativeGame::FindCtrLibraryNative(
                 dispatch->LibraryNatives, pc)) {
             const uint32_t next =
-                Oot3dNativeGame::ExecuteCtrLibraryNative(library->Kind, state);
+                Sm3dlNativeGame::ExecuteCtrLibraryNative(library->Kind, state);
             if (result != nullptr) {
-                *result = {oot3d::recomp::a32::ExitKind::Branch, next,
-                           oot3d::recomp::a32::FallbackReason::None, pc};
+                *result = {sm3dl::recomp::a32::ExitKind::Branch, next,
+                           sm3dl::recomp::a32::FallbackReason::None, pc};
             }
             if (blocksConsumed != nullptr) {
                 *blocksConsumed = 1U;
@@ -362,18 +362,18 @@ bool ExecuteTitleWholeAot(uint32_t pc, oot3d::recomp::a32::GuestState& state,
             return true;
         }
     }
-    auto& nativeMemory = static_cast<Oot3dNativeGame::NativeA32Memory&>(memory);
-    return Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    auto& nativeMemory = static_cast<Sm3dlNativeGame::NativeA32Memory&>(memory);
+    return Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
         pc, state, nativeMemory, result, blockBudget, blocksConsumed, nullptr,
         nullptr, nullptr, 0U, false,
         dispatch != nullptr && dispatch->ManualCompiledFunctions, true, 0U);
 }
 #endif
 
-Oot3dNativeGame::CtrTitleProfile SelectProfile(
+Sm3dlNativeGame::CtrTitleProfile SelectProfile(
     const Arguments&,
-    const Oot3dNativeGame::NativeA32ProcessImageManifest& manifest) {
-    return Oot3dNativeGame::SelectCtrTitleProfile(manifest.TitleId);
+    const Sm3dlNativeGame::NativeA32ProcessImageManifest& manifest) {
+    return Sm3dlNativeGame::SelectCtrTitleProfile(manifest.TitleId);
 }
 
 } // namespace
@@ -388,7 +388,7 @@ int main(int argc, char** argv) {
 
         std::string error;
         const auto manifest =
-            Oot3dNativeGame::LoadNativeA32ProcessImageManifest(
+            Sm3dlNativeGame::LoadNativeA32ProcessImageManifest(
                 arguments->Manifest, &error);
         if (!manifest.has_value()) {
             throw std::runtime_error(error);
@@ -405,8 +405,8 @@ int main(int argc, char** argv) {
                      profile.StubUnknownServices ? "yes" : "no",
                      profile.KernelWaitTimeouts ? "yes" : "no");
 
-        Oot3dNativeGame::Oot3dNativePicaFrontend picaFrontend;
-        Oot3dNativeGame::NativeA32CtrHostConfig hostConfig;
+        Sm3dlNativeGame::Sm3dlNativePicaFrontend picaFrontend;
+        Sm3dlNativeGame::NativeA32CtrHostConfig hostConfig;
         hostConfig.ResourceLimitValues = manifest->ResourceLimitValues;
         hostConfig.ResourceCurrentValues = manifest->ResourceCurrentValues;
         hostConfig.LinearHeapBaseAddress = manifest->LinearHeapBaseAddress;
@@ -431,22 +431,22 @@ int main(int argc, char** argv) {
         hostConfig.FixedDateTimeMilliseconds = profile.ProbeDateTimeMilliseconds;
         hostConfig.StubUnknownServices = profile.StubUnknownServices;
         hostConfig.KernelWaitTimeouts = profile.KernelWaitTimeouts;
-        auto frameBoundary = Oot3dNativeGame::MakeFrameBoundaryProvider(profile);
+        auto frameBoundary = Sm3dlNativeGame::MakeFrameBoundaryProvider(profile);
         hostConfig.FrameBoundary = frameBoundary.get();
-        Oot3dNativeGame::NativeA32CtrHostServices hostServices(
+        Sm3dlNativeGame::NativeA32CtrHostServices hostServices(
             std::move(hostConfig));
-#if defined(OOT3D_BOOT_PROBE_WHOLE_AOT)
-        if (!Oot3dNativeGame::Oot3dWholeAotAvailable()) {
+#if defined(SM3DL_BOOT_PROBE_WHOLE_AOT)
+        if (!Sm3dlNativeGame::Sm3dlWholeAotAvailable()) {
             throw std::runtime_error(
                 "ctr_title_boot_probe was built without whole-AOT functions");
         }
-        Oot3dNativeGame::SetOot3dGuestOverridesActive(profile.GuestOverrides);
-        static const oot3d::recomp::a32::Registry emptyRegistry{};
+        Sm3dlNativeGame::SetSm3dlGuestOverridesActive(profile.GuestOverrides);
+        static const sm3dl::recomp::a32::Registry emptyRegistry{};
         WholeAotDispatch wholeAotDispatch{
             profile.ManualCompiledFunctions,
             frameBoundary->GuestHookPcs().empty() ? nullptr
                                                    : frameBoundary.get()};
-        Oot3dNativeGame::NativeA32Process process(emptyRegistry, hostServices);
+        Sm3dlNativeGame::NativeA32Process process(emptyRegistry, hostServices);
         {
             std::ifstream codeBin(arguments->CodeBin.empty()
                                       ? manifest->CodeBinPath
@@ -461,7 +461,7 @@ int main(int argc, char** argv) {
                 codeBin.seekg(static_cast<std::streamoff>(segment.FileOffset));
                 if (codeBin.read(reinterpret_cast<char*>(bytes.data()),
                                  static_cast<std::streamsize>(bytes.size()))) {
-                    Oot3dNativeGame::FindCtrLibraryNatives(
+                    Sm3dlNativeGame::FindCtrLibraryNatives(
                         segment.Address, bytes, wholeAotDispatch.LibraryNatives);
                 }
             }
@@ -473,8 +473,8 @@ int main(int argc, char** argv) {
         process.SetNativeBlockCallback(&ExecuteTitleWholeAot,
                                        &wholeAotDispatch);
 #else
-        Oot3dNativeGame::NativeA32Process process(
-            oot3d::recomp::GetA32GeneratedRegistry(), hostServices);
+        Sm3dlNativeGame::NativeA32Process process(
+            sm3dl::recomp::GetA32GeneratedRegistry(), hostServices);
 #endif
         if (!frameBoundary->GuestHookPcs().empty()) {
             const auto hookPcs = frameBoundary->GuestHookPcs();
@@ -482,11 +482,11 @@ int main(int argc, char** argv) {
                 &ObserveFrameBoundaryBlock, frameBoundary.get(),
                 std::vector<uint32_t>(hookPcs.begin(), hookPcs.end()));
         }
-        if (!Oot3dNativeGame::MountNativeA32ProcessImage(
+        if (!Sm3dlNativeGame::MountNativeA32ProcessImage(
                 process, *manifest, arguments->CodeBin, &error)) {
             throw std::runtime_error(error);
         }
-        std::vector<Oot3dNativeGame::Oot3dPicaPhysicalMemoryRegion>
+        std::vector<Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryRegion>
             picaMemoryRegions{{0x20000000U,
                                manifest->LinearHeapBaseAddress,
                                manifest->LinearHeapSize}};
@@ -498,21 +498,21 @@ int main(int argc, char** argv) {
             }
         }
         // CMDBUF_JUMP0/1 lê pelas mesmas regiões físicas da fila.
-        const Oot3dNativeGame::Oot3dPicaPhysicalMemoryView commandBufferView(
+        const Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView commandBufferView(
             process.Memory(), picaMemoryRegions);
-        Oot3dNativeGame::Oot3dNativePicaSubmissionQueue submissionQueue(
-            Oot3dNativeGame::Oot3dPicaPhysicalMemoryView(
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue submissionQueue(
+            Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView(
                 process.Memory(), std::move(picaMemoryRegions)));
         picaFrontend.SetPacketSink(&submissionQueue);
         picaFrontend.SetCommandBufferReader(
-            Oot3dNativeGame::MakeOot3dPicaCommandBufferReader(
+            Sm3dlNativeGame::MakeSm3dlPicaCommandBufferReader(
                 commandBufferView));
         picaFrontend.SetCommandBufferViewReader(
-            Oot3dNativeGame::MakeOot3dPicaCommandBufferViewReader(
+            Sm3dlNativeGame::MakeSm3dlPicaCommandBufferViewReader(
                 commandBufferView));
 
         auto result = RunUntilGuestWait(process);
-        std::vector<Oot3dNativeGame::Oot3dPicaDrawSubmission> retainedDraws;
+        std::vector<Sm3dlNativeGame::Sm3dlPicaDrawSubmission> retainedDraws;
         GpuWorkCompletionStats gpuWork;
         const auto completeGpuWork = [&]() {
             // Concluir pode liberar mais trabalho (o jogo submete a próxima
@@ -520,7 +520,7 @@ int main(int argc, char** argv) {
             for (uint32_t round = 0;
                  arguments->CompleteGpuWork && round < 16U &&
                  result.Kind !=
-                     Oot3dNativeGame::NativeA32ProcessRunKind::Faulted &&
+                     Sm3dlNativeGame::NativeA32ProcessRunKind::Faulted &&
                  CompleteDeferredGpuWork(submissionQueue, hostServices,
                                          process.Memory(), retainedDraws,
                                          gpuWork);
@@ -536,14 +536,14 @@ int main(int argc, char** argv) {
         constexpr uint64_t kDisplayRefreshRate = 60ULL;
         while (vblanksDelivered < arguments->VblankCount &&
                result.Kind ==
-                   Oot3dNativeGame::NativeA32ProcessRunKind::Waiting) {
+                   Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting) {
             refreshTickRemainder += kCtrArm11TicksPerSecond;
             nextVblankTick += refreshTickRemainder / kDisplayRefreshRate;
             refreshTickRemainder %= kDisplayRefreshRate;
             AdvanceGuestClockTo(process, hostServices, result,
                                 nextVblankTick);
             if (result.Kind ==
-                Oot3dNativeGame::NativeA32ProcessRunKind::Faulted) {
+                Sm3dlNativeGame::NativeA32ProcessRunKind::Faulted) {
                 break;
             }
             completeGpuWork();
@@ -668,11 +668,11 @@ int main(int argc, char** argv) {
             });
         }
         const auto lastSvc = hostServices.SvcEvents().empty()
-                                 ? Oot3dNativeGame::NativeA32CtrSvcEvent{}
+                                 ? Sm3dlNativeGame::NativeA32CtrSvcEvent{}
                                  : hostServices.SvcEvents().back();
         const std::string boundaryKind =
             hostServices.FallbackReason() !=
-                    oot3d::recomp::a32::FallbackReason::None
+                    sm3dl::recomp::a32::FallbackReason::None
                 ? "fallback"
                 : (!hostServices.SvcEvents().empty() ? "svc" : "dispatch");
         nlohmann::json gspCommands = nlohmann::json::array();
@@ -742,10 +742,10 @@ int main(int argc, char** argv) {
                     {"value", submission.Packet.DefaultAttributes[attribute]},
                 });
             }
-            Oot3dNativeGame::Oot3dPicaGeneratedVertexShader vertexShader;
+            Sm3dlNativeGame::Sm3dlPicaGeneratedVertexShader vertexShader;
             std::string shaderError;
             const bool vertexShaderGenerated =
-                Oot3dNativeGame::GenerateOot3dPicaVertexShader(
+                Sm3dlNativeGame::GenerateSm3dlPicaVertexShader(
                     submission.Packet, submission.State, vertexShader,
                     &shaderError);
             bool vertexShaderCacheHit = false;
@@ -766,10 +766,10 @@ int main(int argc, char** argv) {
                         std::pair{vertexShaderCompiled, shaderCompileError});
                 }
             }
-            Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader fragmentShader;
+            Sm3dlNativeGame::Sm3dlPicaGeneratedFragmentShader fragmentShader;
             std::string fragmentShaderError;
             const bool fragmentShaderGenerated =
-                Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                Sm3dlNativeGame::GenerateSm3dlPicaFragmentShader(
                     submission.Packet, submission.State, fragmentShader,
                     &fragmentShaderError);
             bool fragmentShaderCacheHit = false;
@@ -791,10 +791,10 @@ int main(int argc, char** argv) {
                                   fragmentShaderCompileError});
                 }
             }
-            Oot3dNativeGame::Oot3dPicaVulkanDrawPlan vulkanPlan;
+            Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan vulkanPlan;
             std::string vulkanPlanError;
             const bool vulkanPlanBuilt =
-                Oot3dNativeGame::BuildOot3dPicaVulkanDrawPlan(
+                Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
                     submission, vulkanPlan, &vulkanPlanError);
             drawSubmissions.push_back({
                 {"id", submission.Id},
@@ -870,12 +870,12 @@ int main(int argc, char** argv) {
                 {"resources", std::move(resources)},
             });
         }
-#if defined(OOT3D_BOOT_PROBE_WHOLE_AOT)
+#if defined(SM3DL_BOOT_PROBE_WHOLE_AOT)
         const auto wholeAotStats =
-            Oot3dNativeGame::GetOot3dCompiledFunctionStats();
+            Sm3dlNativeGame::GetSm3dlCompiledFunctionStats();
         const nlohmann::json wholeAot = {
             {"entry_points",
-             Oot3dNativeGame::Oot3dCompiledFunctionEntryPoints(true, false)
+             Sm3dlNativeGame::Sm3dlCompiledFunctionEntryPoints(true, false)
                  .size()},
             {"calls", wholeAotStats.WholeAotCalls},
             {"svc_exits", wholeAotStats.WholeAotSvcExits},
@@ -901,7 +901,7 @@ int main(int argc, char** argv) {
                 "(%.3f/vblank, intervalo %llu..%llu vblanks, histograma "
                 "1/2/3/4/5+ = %llu/%llu/%llu/%llu/%llu); commits GSP "
                 "topo=%llu baixo=%llu (SetBufferSwap=%llu, shared mem=%llu)",
-                Oot3dNativeGame::FrameBoundarySourceName(
+                Sm3dlNativeGame::FrameBoundarySourceName(
                     frameBoundary->Source()),
                 static_cast<unsigned long long>(stats.Boundaries),
                 static_cast<unsigned long long>(stats.VBlanks),
@@ -940,7 +940,7 @@ int main(int argc, char** argv) {
                      result.Error.empty() ? "" : " erro=",
                      result.Error.c_str());
         const nlohmann::json report = {
-            {"format", "oot3d_native_a32_boot_probe_v1"},
+            {"format", "sm3dl_native_a32_boot_probe_v1"},
             {"title",
              {{"title_id", manifest->TitleId.has_value()
                                ? nlohmann::json(*manifest->TitleId)
@@ -1010,12 +1010,12 @@ int main(int argc, char** argv) {
         };
         WriteReport(report, arguments->Output);
         return result.Kind ==
-                       Oot3dNativeGame::NativeA32ProcessRunKind::Waiting &&
+                       Sm3dlNativeGame::NativeA32ProcessRunKind::Waiting &&
                    boundaryKind == "svc"
                    ? 0
                    : 2;
     } catch (const std::exception& exception) {
-        std::cerr << "oot3d_native_a32_boot_probe: " << exception.what()
+        std::cerr << "sm3dl_native_a32_boot_probe: " << exception.what()
                   << '\n';
         return 1;
     }

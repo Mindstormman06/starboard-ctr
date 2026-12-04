@@ -1,11 +1,11 @@
 #pragma once
 
 #include "fast/renderer3ds/room_shadow_shell.h"
-#include "oot3d_native_static_emitters.h"
+#include "sm3dl_native_static_emitters.h"
 #include <optional>
-#include "oot3d_environment_group.h"
+#include "sm3dl_environment_group.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Bounded version-6 CMB adapter. Nothing is published on failure. Rigid bind
 // transforms follow Rz*Ry*Rx*S and the parent chain. Unsupported/skinned opaque
@@ -30,7 +30,7 @@ struct NativeSunHeader {
 };
 [[nodiscard]] std::optional<NativeSunHeader>
 ReadNativeSunHeader(uint32_t commandsBase, uint32_t setup,
-                    oot3d::recomp::a32::MemoryBus &memory);
+                    sm3dl::recomp::a32::MemoryBus &memory);
 [[nodiscard]] bool
 NativeRoomIsInterior(const std::optional<NativeSunHeader> &room,
                      const std::optional<NativeSunHeader> &scene);
@@ -40,7 +40,7 @@ ClassifyNativeEnvironmentGroup(const std::optional<NativeSunHeader>& room,
 // Current installed room first; the environment owner latches the first
 // readable authored class for the visit, so mixed-room scenes never flip it.
 [[nodiscard]] std::optional<SceneEnvironmentGroup>
-CaptureNativeEnvironmentGroup(uint32_t play, oot3d::recomp::a32::MemoryBus& memory,
+CaptureNativeEnvironmentGroup(uint32_t play, sm3dl::recomp::a32::MemoryBus& memory,
                               uint64_t* authoredScene = nullptr);
 [[nodiscard]] uint64_t NativeRoomSunFingerprint(uint64_t roomFingerprint,
                                                 uint32_t commandOffset);
@@ -51,7 +51,7 @@ NativeRoomSunContentFingerprint(uint64_t setupFingerprint,
                                 std::span<const std::vector<uint8_t>> cmbs);
 [[nodiscard]] std::optional<std::vector<std::vector<uint8_t>>>
 CaptureNativeRoomShadowCmbs(
-    const NativeLoadedRoom &room, oot3d::recomp::a32::MemoryBus &memory,
+    const NativeLoadedRoom &room, sm3dl::recomp::a32::MemoryBus &memory,
     NativeRoomShadowSource source = NativeRoomShadowSource::Installed,
     std::string *error = nullptr, uint32_t setup = 0);
 
@@ -64,10 +64,10 @@ public:
   // Disabled: no directory lookup, guest reads, allocations or worker start.
   [[nodiscard]] std::shared_ptr<const Fast::Renderer3ds::RoomShadowShellScene>
   Capture(bool enabled, uint64_t scope, std::span<const NativeLoadedRoom> rooms,
-          oot3d::recomp::a32::MemoryBus &memory, uint32_t playState = 0);
+          sm3dl::recomp::a32::MemoryBus &memory, uint32_t playState = 0);
 
 private:
   struct Impl;
   std::unique_ptr<Impl> mImpl;
 };
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

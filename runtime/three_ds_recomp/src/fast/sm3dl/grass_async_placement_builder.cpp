@@ -1,6 +1,6 @@
-#include "fast/oot3d/grass_async_placement_builder.h"
-#include "fast/oot3d/grass_overlay_mask.h"
-#include "fast/oot3d/grass_persistent_placement_cache.h"
+#include "fast/sm3dl/grass_async_placement_builder.h"
+#include "fast/sm3dl/grass_overlay_mask.h"
+#include "fast/sm3dl/grass_persistent_placement_cache.h"
 
 #include <algorithm>
 #include <bit>
@@ -16,7 +16,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr uint64_t kFnvOffset = 14695981039346656037ULL;
@@ -129,7 +129,7 @@ std::shared_ptr<const GrassWorldPlacement> Build(const GrassAsyncPlacementReques
     surface.PlacementView = request.PlacementView;
     surface.Overlays = request.Overlays;
 
-    const bool diagnose = std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr;
+    const bool diagnose = std::getenv("SM3DL_GRASS_DIAGNOSTICS") != nullptr;
     const auto started = diagnose ? std::chrono::steady_clock::now()
                                  : std::chrono::steady_clock::time_point{};
     auto anchors =
@@ -491,7 +491,7 @@ GrassAsyncPlacementResult GrassAsyncPlacementBuilder::ResolveOrQueue(GrassAsyncP
         }
 
         ++mImpl->Statistics.Misses;
-        static const bool diagnose = std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr;
+        static const bool diagnose = std::getenv("SM3DL_GRASS_DIAGNOSTICS") != nullptr;
         if (diagnose)
             std::fprintf(stderr,
                 "[grass-miss] world=%llx geometry=%llx placement_version=%llx source_version=%llx transform=%llx "
@@ -567,4 +567,4 @@ void GrassAsyncPlacementBuilder::WaitForIdle() {
     mImpl->Idle.wait(lock, [this] { return mImpl->Jobs.empty() && mImpl->RunningJobs == 0U; });
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

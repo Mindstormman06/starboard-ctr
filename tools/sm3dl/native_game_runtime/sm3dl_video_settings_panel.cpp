@@ -1,11 +1,11 @@
-#include "oot3d_video_settings_panel.h"
-#include "oot3d_video_settings.h"
+#include "sm3dl_video_settings_panel.h"
+#include "sm3dl_video_settings.h"
 #include <imgui.h>
 #include <array>
 #include <cstdio>
 #include <span>
 #include <string>
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 // The scene image is the 400x240 top screen times the scale.
 struct ScaleOption {
@@ -48,7 +48,7 @@ bool ScaleCombo(const char *label, float &value, std::span<const ScaleOption> op
   return changed;
 }
 
-class VideoSettingsPanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
+class VideoSettingsPanel final : public Fast::Sm3dl::GraphicsSettingsPanelTab {
 public:
   explicit VideoSettingsPanel(std::filesystem::path config)
       : mConfig(std::move(config)), mBoot(VideoSettings::Load(mConfig)), mSettings(mBoot) {}
@@ -91,8 +91,8 @@ private:
   std::string mError;
 };
 } // namespace
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateVideoSettingsPanel(std::filesystem::path config) {
   return std::make_shared<VideoSettingsPanel>(std::move(config));
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

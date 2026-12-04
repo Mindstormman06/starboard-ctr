@@ -1,15 +1,15 @@
-#ifndef TRIAEVUM_INPUT_SERVICE_H
-#define TRIAEVUM_INPUT_SERVICE_H
+#ifndef SM3DL_INPUT_SERVICE_H
+#define SM3DL_INPUT_SERVICE_H
 
-#include "triaevum/service_abi.h"
+#include "sm3dl/service_abi.h"
 
 #include <cstdint>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 struct InputStateV1 {
   std::uint64_t sampleSequence = 0U;
-  TriAevumInputButtonsV1 buttons = 0U;
+  Sm3dlInputButtonsV1 buttons = 0U;
   float leftStickX = 0.0F;
   float leftStickY = 0.0F;
   float rightStickX = 0.0F;
@@ -22,11 +22,11 @@ struct InputStateV1 {
   float accelerometerX = 0.0F;
   float accelerometerY = 0.0F;
   float accelerometerZ = 0.0F;
-  TriAevumInputStateFlagsV1 flags = 0U;
+  Sm3dlInputStateFlagsV1 flags = 0U;
 };
 
 [[nodiscard]] bool ValidateInputStateV1(const InputStateV1 &state) noexcept;
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

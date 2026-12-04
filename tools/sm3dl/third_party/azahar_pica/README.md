@@ -1,7 +1,7 @@
 # Azahar PICA Shader Decompiler Import
 
 This directory contains the minimal source subset used to translate native PICA
-vertex programs into cacheable GLSL for the OOT3D native application.
+vertex programs into cacheable GLSL for the SM3DL native application.
 
 - Azahar source revision: `beb5681ee7f85586501b16b083a961b707092cd7`
 - Imported Azahar files: `glsl_shader_decompiler.cpp` and

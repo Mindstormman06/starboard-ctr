@@ -17,8 +17,8 @@ else()
 endif()
 set(_validation [=[
 $ErrorActionPreference = 'Stop'
-$path = $env:OOT3D_DLSS_VALIDATION_RUNTIME
-$expected = [Version]$env:OOT3D_DLSS_VALIDATION_VERSION
+$path = $env:SM3DL_DLSS_VALIDATION_RUNTIME
+$expected = [Version]$env:SM3DL_DLSS_VALIDATION_VERSION
 $signature = Get-AuthenticodeSignature -LiteralPath $path
 if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
     throw "Authenticode status is $($signature.Status)"
@@ -41,8 +41,8 @@ execute_process(
         # Let the selected PowerShell rebuild its own module paths, rather than
         # inheriting incompatible PowerShell 7 modules through CMake.
         --unset=PSModulePath
-        "OOT3D_DLSS_VALIDATION_RUNTIME=${RUNTIME_PATH}"
-        "OOT3D_DLSS_VALIDATION_VERSION=${EXPECTED_VERSION}"
+        "SM3DL_DLSS_VALIDATION_RUNTIME=${RUNTIME_PATH}"
+        "SM3DL_DLSS_VALIDATION_VERSION=${EXPECTED_VERSION}"
         "${_powershell}" -NoProfile -ExecutionPolicy Bypass
         -Command "${_validation}"
     RESULT_VARIABLE _result

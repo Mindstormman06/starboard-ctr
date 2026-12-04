@@ -1,6 +1,6 @@
-#include "fast/oot3d/gpu_profile_plan.h"
+#include "fast/sm3dl/gpu_profile_plan.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 GpuProfileQueryRange GpuProfileQueries(GpuProfileScope scope) {
     const uint32_t begin =
@@ -47,4 +47,4 @@ bool GpuProfileFramePlan::Written(GpuProfileScope scope) const {
     return index < kGpuProfileScopeCount && mWritten[index];
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

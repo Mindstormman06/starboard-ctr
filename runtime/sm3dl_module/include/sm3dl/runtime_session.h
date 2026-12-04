@@ -1,8 +1,8 @@
-#ifndef TRIAEVUM_RUNTIME_SESSION_H
-#define TRIAEVUM_RUNTIME_SESSION_H
+#ifndef SM3DL_RUNTIME_SESSION_H
+#define SM3DL_RUNTIME_SESSION_H
 
-#include "triaevum/native_module_loader.h"
-#include "triaevum/service_registry.h"
+#include "sm3dl/native_module_loader.h"
+#include "sm3dl/service_registry.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 enum class RuntimeSessionErrorCode {
   None,
@@ -57,22 +57,22 @@ public:
   [[nodiscard]] bool IsRunning() const;
   [[nodiscard]] const TamModuleMetadataV1 *Metadata() const;
 
-  TriAevumModuleStatusV1 RunFrame(const TriAevumFrameInputV1 &input);
-  TriAevumModuleStatusV1 SaveState(std::vector<std::uint8_t> *state) const;
-  TriAevumModuleStatusV1 LoadState(std::span<const std::uint8_t> state);
-  TriAevumModuleStatusV1 MapGuestMemory(
-      const TriAevumGuestMemoryMapRequestV1 &request,
-      TriAevumGuestMemoryViewV1 *view) const;
-  TriAevumModuleStatusV1 UnmapGuestMemory(std::uint64_t token,
+  Sm3dlModuleStatusV1 RunFrame(const Sm3dlFrameInputV1 &input);
+  Sm3dlModuleStatusV1 SaveState(std::vector<std::uint8_t> *state) const;
+  Sm3dlModuleStatusV1 LoadState(std::span<const std::uint8_t> state);
+  Sm3dlModuleStatusV1 MapGuestMemory(
+      const Sm3dlGuestMemoryMapRequestV1 &request,
+      Sm3dlGuestMemoryViewV1 *view) const;
+  Sm3dlModuleStatusV1 UnmapGuestMemory(std::uint64_t token,
                                          std::uint32_t flags) const;
 
 private:
   HostServiceRegistry mServices;
-  TriAevumHostApiV1 mHostApi{};
+  Sm3dlHostApiV1 mHostApi{};
   std::unique_ptr<LoadedNativeModule> mModule;
   std::vector<std::uint8_t> mPrivateContentIndex;
 };
 
-} // namespace triaevum::module
+} // namespace sm3dl::module
 
 #endif

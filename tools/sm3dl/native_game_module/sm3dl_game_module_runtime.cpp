@@ -1,18 +1,18 @@
-#include "oot3d_game_module_runtime.h"
+#include "sm3dl_game_module_runtime.h"
 
-#include "oot3d_game_module_ui_profile.h"
+#include "sm3dl_game_module_ui_profile.h"
 
-#include "oot3d_native_a32_ctr_host.h"
-#include "oot3d_native_a32_dsp_memory_adapter.h"
-#include "oot3d_native_a32_process_image.h"
-#include "oot3d_native_a32_registry.h"
-#include "triaevum/audio_service_client.h"
-#include "triaevum/filesystem_service_client.h"
-#include "triaevum/input_service_client.h"
-#include "triaevum/pica_service_client.h"
-#include "triaevum/sha256.h"
-#include "triaevum_ctr_filesystem_client_bridge.h"
-#include "triaevum_oot3d_pica_client_bridge.h"
+#include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_dsp_memory_adapter.h"
+#include "sm3dl_native_a32_process_image.h"
+#include "sm3dl_native_a32_registry.h"
+#include "sm3dl/audio_service_client.h"
+#include "sm3dl/filesystem_service_client.h"
+#include "sm3dl/input_service_client.h"
+#include "sm3dl/pica_service_client.h"
+#include "sm3dl/sha256.h"
+#include "sm3dl_ctr_filesystem_client_bridge.h"
+#include "sm3dl_sm3dl_pica_client_bridge.h"
 
 #include <algorithm>
 #include <array>
@@ -30,7 +30,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 using Json = nlohmann::json;
@@ -46,17 +46,17 @@ constexpr size_t kMaximumCodeBytes = 64U * 1024U * 1024U;
 constexpr size_t kMaximumMemoryLeases = 4096U;
 
 static_assert(NativeA32HidButtonMask(NativeA32HidButton::A) ==
-              TRIAEVUM_INPUT_BUTTON_A_V1);
+              SM3DL_INPUT_BUTTON_A_V1);
 static_assert(NativeA32HidButtonMask(NativeA32HidButton::Start) ==
-              TRIAEVUM_INPUT_BUTTON_START_V1);
+              SM3DL_INPUT_BUTTON_START_V1);
 static_assert(NativeA32HidButtonMask(NativeA32HidButton::DpadRight) ==
-              TRIAEVUM_INPUT_BUTTON_DPAD_RIGHT_V1);
+              SM3DL_INPUT_BUTTON_DPAD_RIGHT_V1);
 static_assert(NativeA32HidButtonMask(NativeA32HidButton::L) ==
-              TRIAEVUM_INPUT_BUTTON_L_V1);
+              SM3DL_INPUT_BUTTON_L_V1);
 static_assert(NativeA32HidButtonMask(NativeA32HidButton::Y) ==
-              TRIAEVUM_INPUT_BUTTON_Y_V1);
+              SM3DL_INPUT_BUTTON_Y_V1);
 static_assert(NativeA32HidButtonMask(NativeA32HidButton::Zr) ==
-              TRIAEVUM_INPUT_BUTTON_ZR_V1);
+              SM3DL_INPUT_BUTTON_ZR_V1);
 
 int16_t ScaleInputAxis(float value) noexcept {
   return static_cast<int16_t>(std::lround(
@@ -138,11 +138,11 @@ IndexedInput ReadIndexedInput(const Json &input) {
 }
 
 std::vector<uint8_t>
-ReadContentFile(triaevum::module::FilesystemServiceClientV1 &filesystem,
+ReadContentFile(sm3dl::module::FilesystemServiceClientV1 &filesystem,
                 std::string_view logicalPath, uint64_t maximumBytes) {
   std::vector<uint8_t> bytes;
-  if (filesystem.ReadAll(TRIAEVUM_FILESYSTEM_CONTENT_V1, logicalPath,
-                         maximumBytes, &bytes) != TRIAEVUM_MODULE_OK_V1 ||
+  if (filesystem.ReadAll(SM3DL_FILESYSTEM_CONTENT_V1, logicalPath,
+                         maximumBytes, &bytes) != SM3DL_MODULE_OK_V1 ||
       bytes.empty()) {
     throw std::runtime_error("private content file is unavailable: " +
                              std::string(logicalPath));
@@ -150,15 +150,15 @@ ReadContentFile(triaevum::module::FilesystemServiceClientV1 &filesystem,
   return bytes;
 }
 
-VerifiedModuleContent VerifyContent(const TriAevumHostApiV1 &host,
+VerifiedModuleContent VerifyContent(const Sm3dlHostApiV1 &host,
                                     std::string_view encoded) {
-  triaevum::module::FilesystemServiceClientV1 filesystem(&host);
+  sm3dl::module::FilesystemServiceClientV1 filesystem(&host);
   if (!filesystem.IsAvailable()) {
-    throw std::runtime_error("TriAevum filesystem host service is unavailable");
+    throw std::runtime_error("Sm3dl filesystem host service is unavailable");
   }
   Json content = Json::parse(encoded.begin(), encoded.end());
   if (!content.is_object() ||
-      content.value("format", "") != "triaevum_content_index_v1" ||
+      content.value("format", "") != "sm3dl_content_index_v1" ||
       content.value("private_local_artifact", false) != true ||
       content.value("redistributable", true) != false) {
     throw std::runtime_error("unsupported private content index");
@@ -175,7 +175,7 @@ VerifiedModuleContent VerifyContent(const TriAevumHostApiV1 &host,
   const auto processBytes = ReadContentFile(filesystem, "process_manifest",
                                             kMaximumProcessManifestBytes);
   if (processBytes.size() != indexedProcess.Bytes ||
-      Hex(triaevum::module::detail::Sha256(processBytes)) !=
+      Hex(sm3dl::module::detail::Sha256(processBytes)) !=
           indexedProcess.Sha256) {
     throw std::runtime_error("process manifest does not match content.tap");
   }
@@ -185,7 +185,7 @@ VerifiedModuleContent VerifyContent(const TriAevumHostApiV1 &host,
   const std::string codeHash = RequiredString(processSource, "code_bin_sha256");
   const std::string exheaderHash =
       RequiredString(processSource, "exheader_sha256");
-  if (codeHash != Hex(kOot3dGameModuleIdentity) ||
+  if (codeHash != Hex(kSm3dlGameModuleIdentity) ||
       indexedCode.Sha256 != codeHash ||
       indexedExheader.Sha256 != exheaderHash) {
     throw std::runtime_error(
@@ -203,19 +203,19 @@ VerifiedModuleContent VerifyContent(const TriAevumHostApiV1 &host,
       ReadContentFile(filesystem, "inputs/code", kMaximumCodeBytes);
   const auto exheaderBytes = ReadContentFile(filesystem, "inputs/exheader",
                                              kMaximumProcessManifestBytes);
-  triaevum::module::FilesystemStatV1 romfsStat;
+  sm3dl::module::FilesystemStatV1 romfsStat;
   if (codeBytes.size() != indexedCode.Bytes ||
       codeBytes.size() != manifest->CodeBinSize ||
-      Hex(triaevum::module::detail::Sha256(codeBytes)) != codeHash) {
+      Hex(sm3dl::module::detail::Sha256(codeBytes)) != codeHash) {
     throw std::runtime_error("code.bin changed after Forge verification");
   }
   if (exheaderBytes.size() != indexedExheader.Bytes ||
-      Hex(triaevum::module::detail::Sha256(exheaderBytes)) != exheaderHash) {
+      Hex(sm3dl::module::detail::Sha256(exheaderBytes)) != exheaderHash) {
     throw std::runtime_error("exheader changed after Forge verification");
   }
-  if (filesystem.Stat(TRIAEVUM_FILESYSTEM_CONTENT_V1, "inputs/romfs",
-                      &romfsStat) != TRIAEVUM_MODULE_OK_V1 ||
-      romfsStat.flags != TRIAEVUM_FILESYSTEM_STAT_REGULAR_FILE_V1 ||
+  if (filesystem.Stat(SM3DL_FILESYSTEM_CONTENT_V1, "inputs/romfs",
+                      &romfsStat) != SM3DL_MODULE_OK_V1 ||
+      romfsStat.flags != SM3DL_FILESYSTEM_STAT_REGULAR_FILE_V1 ||
       romfsStat.size != indexedRomFs.Bytes ||
       romfsStat.size != manifest->RomFsImageFileSize) {
     throw std::runtime_error("RomFS changed after Forge verification");
@@ -243,39 +243,39 @@ BuildHostConfig(const NativeA32ProcessImageManifest &manifest,
 
 } // namespace
 
-struct Oot3dGameModuleRuntime::Impl {
+struct Sm3dlGameModuleRuntime::Impl {
   struct MemoryLease {
     uint32_t Address = 0U;
     uint32_t Bytes = 0U;
-    TriAevumGuestMemoryAccessV1 Access = 0U;
+    Sm3dlGuestMemoryAccessV1 Access = 0U;
   };
 
-  Impl(const TriAevumHostApiV1 &host, VerifiedModuleContent content)
+  Impl(const Sm3dlHostApiV1 &host, VerifiedModuleContent content)
       : Host(host), Manifest(std::move(content.Manifest)),
         CodeBytes(std::move(content.CodeBytes)), PicaClient(&Host),
         AudioClient(&Host), InputClient(&Host), FilesystemClient(&Host),
         PicaBridge(PicaClient), FilesystemBridge(FilesystemClient),
         HostServices(BuildHostConfig(Manifest, &PicaBridge, &FilesystemBridge)),
-        Process(Oot3dNativeA32Registry(), HostServices),
+        Process(Sm3dlNativeA32Registry(), HostServices),
         DspHle(BuildNativeA32DspPhysicalRegions(Manifest)) {}
 
   bool Mount(std::string *error) {
     if (!PicaClient.IsAvailable()) {
-      SetError(error, "TriAevum PICA host service is unavailable");
+      SetError(error, "Sm3dl PICA host service is unavailable");
       return false;
     }
     if (!AudioClient.IsAvailable() ||
-        AudioClient.SetStreamState(0U, TRIAEVUM_AUDIO_STREAM_PLAYING_V1) !=
-            TRIAEVUM_MODULE_OK_V1) {
-      SetError(error, "TriAevum audio host service is unavailable");
+        AudioClient.SetStreamState(0U, SM3DL_AUDIO_STREAM_PLAYING_V1) !=
+            SM3DL_MODULE_OK_V1) {
+      SetError(error, "Sm3dl audio host service is unavailable");
       return false;
     }
     if (!InputClient.IsAvailable()) {
-      SetError(error, "TriAevum input host service is unavailable");
+      SetError(error, "Sm3dl input host service is unavailable");
       return false;
     }
     if (!FilesystemClient.IsAvailable()) {
-      SetError(error, "TriAevum filesystem host service is unavailable");
+      SetError(error, "Sm3dl filesystem host service is unavailable");
       return false;
     }
     if (!MountNativeA32ProcessImage(Process, Manifest, CodeBytes, error)) {
@@ -293,7 +293,7 @@ struct Oot3dGameModuleRuntime::Impl {
               << " rebound_streams=" << uiStats.RuntimeStreamsRebound
               << " rebound_quads=" << uiStats.RuntimeQuadsRebound;
     const std::string uiText = uiMessage.str();
-    Host.log(Host.host_context, TRIAEVUM_LOG_INFO_V1, uiText.data(),
+    Host.log(Host.host_context, SM3DL_LOG_INFO_V1, uiText.data(),
              uiText.size());
     CodeBytes.clear();
     CodeBytes.shrink_to_fit();
@@ -341,68 +341,68 @@ struct Oot3dGameModuleRuntime::Impl {
     return true;
   }
 
-  TriAevumModuleStatusV1 DrainDspEvents(std::string *error) {
+  Sm3dlModuleStatusV1 DrainDspEvents(std::string *error) {
     const uint32_t frames = HostServices.TakePendingDspAudioFrames();
     for (uint32_t frame = 0U; frame < frames; ++frame) {
       std::vector<int16_t> samples;
       if (!DspHle.ProcessFrame(Process.Memory(), samples, error)) {
-        return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+        return SM3DL_MODULE_TITLE_ERROR_V1;
       }
-      triaevum::module::AudioSubmissionResultV1 submitted;
-      const TriAevumModuleStatusV1 audioStatus =
+      sm3dl::module::AudioSubmissionResultV1 submitted;
+      const Sm3dlModuleStatusV1 audioStatus =
           AudioClient.SubmitInterleavedS16(
               0U, 2U, NativeA32DspHle::NativeSampleRate, samples, &submitted);
-      if (audioStatus != TRIAEVUM_MODULE_OK_V1 ||
+      if (audioStatus != SM3DL_MODULE_OK_V1 ||
           submitted.acceptedFrameCount != NativeA32DspHle::SamplesPerFrame) {
         SetError(error, "native DSP PCM was rejected by the audio host");
-        return audioStatus == TRIAEVUM_MODULE_OK_V1
-                   ? TRIAEVUM_MODULE_HOST_ERROR_V1
+        return audioStatus == SM3DL_MODULE_OK_V1
+                   ? SM3DL_MODULE_HOST_ERROR_V1
                    : audioStatus;
       }
       if (!HostServices.SignalDspAudioFrame()) {
         SetError(error, "native DSP frame event could not be signaled");
-        return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+        return SM3DL_MODULE_TITLE_ERROR_V1;
       }
       if (!RunUntilWait(error)) {
-        return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+        return SM3DL_MODULE_TITLE_ERROR_V1;
       }
     }
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1 ReadHidState(NativeA32HidState *hid,
+  Sm3dlModuleStatusV1 ReadHidState(NativeA32HidState *hid,
                                       std::string *error) {
     if (hid == nullptr) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
-    triaevum::module::InputStateV1 input;
-    const TriAevumModuleStatusV1 status = InputClient.ReadState(0U, &input);
-    if (status != TRIAEVUM_MODULE_OK_V1) {
-      SetError(error, "TriAevum input state could not be read");
+    sm3dl::module::InputStateV1 input;
+    const Sm3dlModuleStatusV1 status = InputClient.ReadState(0U, &input);
+    if (status != SM3DL_MODULE_OK_V1) {
+      SetError(error, "Sm3dl input state could not be read");
       return status;
     }
     NativeA32HidState resolved;
     resolved.Buttons = static_cast<uint32_t>(input.buttons);
     resolved.CirclePadX = ScaleInputAxis(input.leftStickX);
     resolved.CirclePadY = ScaleInputAxis(input.leftStickY);
-    if ((input.flags & TRIAEVUM_INPUT_TOUCH_VALID_V1) != 0U) {
+    if ((input.flags & SM3DL_INPUT_TOUCH_VALID_V1) != 0U) {
       resolved.TouchX = ScaleTouchAxis(input.touchX, NativeA32TouchWidth);
       resolved.TouchY = ScaleTouchAxis(input.touchY, NativeA32TouchHeight);
       resolved.TouchPressed =
-          (input.flags & TRIAEVUM_INPUT_TOUCH_PRESSED_V1) != 0U;
+          (input.flags & SM3DL_INPUT_TOUCH_PRESSED_V1) != 0U;
     }
-    if ((input.flags & TRIAEVUM_INPUT_GYROSCOPE_VALID_V1) != 0U) {
+    if ((input.flags & SM3DL_INPUT_GYROSCOPE_VALID_V1) != 0U) {
       resolved.GyroscopeDegreesPerSecond = {input.gyroscopeX, input.gyroscopeY,
                                             input.gyroscopeZ};
       resolved.GyroscopeValid = true;
     }
-    if ((input.flags & TRIAEVUM_INPUT_ACCELEROMETER_VALID_V1) != 0U) {
+    if ((input.flags & SM3DL_INPUT_ACCELEROMETER_VALID_V1) != 0U) {
       resolved.Accelerometer = {input.accelerometerX, input.accelerometerY,
                                 input.accelerometerZ};
       resolved.AccelerometerValid = true;
     }
     *hid = resolved;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
   bool PumpPicaInterrupts(std::string *error) {
@@ -412,7 +412,7 @@ struct Oot3dGameModuleRuntime::Impl {
     }
     for (const uint8_t interrupt : interrupts) {
       if (!HostServices.SignalPicaInterrupt(
-              Process.Memory(), static_cast<Oot3dPicaInterruptId>(interrupt))) {
+              Process.Memory(), static_cast<Sm3dlPicaInterruptId>(interrupt))) {
         SetError(error,
                  "native PICA interrupt could not enter the relay queue");
         return false;
@@ -446,8 +446,8 @@ struct Oot3dGameModuleRuntime::Impl {
     }
     try {
       const Json state = {
-          {"format", "triaevum_oot3d_module_state_v1"},
-          {"source_identity_sha256", Hex(kOot3dGameModuleIdentity)},
+          {"format", "sm3dl_sm3dl_module_state_v1"},
+          {"source_identity_sha256", Hex(kSm3dlGameModuleIdentity)},
           {"process", Process.CaptureState()},
           {"ctr_host", HostServices.CaptureState()},
           {"dsp_hle", DspHle.CaptureState()},
@@ -466,19 +466,19 @@ struct Oot3dGameModuleRuntime::Impl {
     }
   }
 
-  TriAevumHostApiV1 Host{};
+  Sm3dlHostApiV1 Host{};
   NativeA32ProcessImageManifest Manifest;
   std::vector<uint8_t> CodeBytes;
-  triaevum::module::PicaServiceClientV1 PicaClient;
-  triaevum::module::AudioServiceClientV1 AudioClient;
-  triaevum::module::InputServiceClientV1 InputClient;
-  triaevum::module::FilesystemServiceClientV1 FilesystemClient;
-  TriAevumOot3dPicaClientBridge PicaBridge;
-  TriAevumCtrFilesystemClientBridge FilesystemBridge;
+  sm3dl::module::PicaServiceClientV1 PicaClient;
+  sm3dl::module::AudioServiceClientV1 AudioClient;
+  sm3dl::module::InputServiceClientV1 InputClient;
+  sm3dl::module::FilesystemServiceClientV1 FilesystemClient;
+  Sm3dlSm3dlPicaClientBridge PicaBridge;
+  Sm3dlCtrFilesystemClientBridge FilesystemBridge;
   NativeA32CtrHostServices HostServices;
   NativeA32Process Process;
   NativeA32DspHle DspHle;
-  Oot3dGameModuleUiProfileRuntime UiProfile;
+  Sm3dlGameModuleUiProfileRuntime UiProfile;
   NativeA32ProcessRunResult LastRunResult{};
   uint64_t TargetTick = 0U;
   uint64_t NextVblankTick = 0U;
@@ -490,117 +490,117 @@ struct Oot3dGameModuleRuntime::Impl {
   std::vector<uint8_t> CachedState;
 };
 
-std::unique_ptr<Oot3dGameModuleRuntime>
-Oot3dGameModuleRuntime::Create(const TriAevumHostApiV1 &host,
+std::unique_ptr<Sm3dlGameModuleRuntime>
+Sm3dlGameModuleRuntime::Create(const Sm3dlHostApiV1 &host,
                                std::string_view privateContentIndex,
                                std::string *error) {
   try {
-    if (host.struct_size < sizeof(TriAevumHostApiV1) ||
-        host.abi_version != TRIAEVUM_RUNTIME_ABI_V1 || host.log == nullptr ||
+    if (host.struct_size < sizeof(Sm3dlHostApiV1) ||
+        host.abi_version != SM3DL_RUNTIME_ABI_V1 || host.log == nullptr ||
         host.monotonic_time_ns == nullptr || host.invoke_service == nullptr ||
         privateContentIndex.empty()) {
-      throw std::runtime_error("invalid TriAevum module initialization");
+      throw std::runtime_error("invalid Sm3dl module initialization");
     }
     auto content = VerifyContent(host, privateContentIndex);
     auto impl = std::make_unique<Impl>(host, std::move(content));
     if (!impl->Mount(error)) {
       return nullptr;
     }
-    return std::unique_ptr<Oot3dGameModuleRuntime>(
-        new Oot3dGameModuleRuntime(std::move(impl)));
+    return std::unique_ptr<Sm3dlGameModuleRuntime>(
+        new Sm3dlGameModuleRuntime(std::move(impl)));
   } catch (const std::exception &exception) {
     SetError(error, exception.what());
     return nullptr;
   }
 }
 
-Oot3dGameModuleRuntime::Oot3dGameModuleRuntime(std::unique_ptr<Impl> impl)
+Sm3dlGameModuleRuntime::Sm3dlGameModuleRuntime(std::unique_ptr<Impl> impl)
     : mImpl(std::move(impl)) {}
 
-Oot3dGameModuleRuntime::~Oot3dGameModuleRuntime() {
+Sm3dlGameModuleRuntime::~Sm3dlGameModuleRuntime() {
   if (mImpl) mImpl->HostServices.WriteFsRequestSummary();
 }
 
-TriAevumModuleStatusV1 Oot3dGameModuleRuntime::Start(std::string *error) {
+Sm3dlModuleStatusV1 Sm3dlGameModuleRuntime::Start(std::string *error) {
   if (mImpl == nullptr || !mImpl->RunUntilWait(error)) {
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
   if (mImpl->LastRunResult.Kind == NativeA32ProcessRunKind::Terminated) {
     SetError(error, "native title process terminated during startup");
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
-Oot3dGameModuleRuntime::RunFrame(const TriAevumFrameInputV1 &input,
+Sm3dlModuleStatusV1
+Sm3dlGameModuleRuntime::RunFrame(const Sm3dlFrameInputV1 &input,
                                  std::string *error) {
-  if (mImpl == nullptr || input.struct_size < sizeof(TriAevumFrameInputV1)) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+  if (mImpl == nullptr || input.struct_size < sizeof(Sm3dlFrameInputV1)) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   if (mImpl->LastRunResult.Kind == NativeA32ProcessRunKind::Terminated) {
     SetError(error, "native title process has terminated");
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
   const auto stepTicks = mImpl->ConvertStepToTicks(input.simulation_step_ns);
   if (!stepTicks.has_value() ||
       *stepTicks > std::numeric_limits<uint64_t>::max() - mImpl->TargetTick) {
     SetError(error, "invalid module simulation step");
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   mImpl->TargetTick += *stepTicks;
   if (!mImpl->PumpPicaInterrupts(error)) {
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   while (mImpl->NextVblankTick <= mImpl->TargetTick) {
     if (!mImpl->AdvanceClockTo(mImpl->NextVblankTick, error)) {
-      return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+      return SM3DL_MODULE_TITLE_ERROR_V1;
     }
-    const TriAevumModuleStatusV1 audioStatus = mImpl->DrainDspEvents(error);
-    if (audioStatus != TRIAEVUM_MODULE_OK_V1) {
+    const Sm3dlModuleStatusV1 audioStatus = mImpl->DrainDspEvents(error);
+    if (audioStatus != SM3DL_MODULE_OK_V1) {
       return audioStatus;
     }
     NativeA32HidState inputState;
-    const TriAevumModuleStatusV1 inputStatus =
+    const Sm3dlModuleStatusV1 inputStatus =
         mImpl->ReadHidState(&inputState, error);
-    if (inputStatus != TRIAEVUM_MODULE_OK_V1) {
+    if (inputStatus != SM3DL_MODULE_OK_V1) {
       return inputStatus;
     }
     const auto hid = mImpl->HostServices.AdvanceHidToCurrentTick(
         mImpl->Process.Memory(), inputState);
     if (hid.Status == NativeA32CtrHidUpdateStatus::Failed) {
       SetError(error, "native HID state could not be updated");
-      return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+      return SM3DL_MODULE_TITLE_ERROR_V1;
     }
     if (hid.EventsSignaled && !mImpl->RunUntilWait(error)) {
-      return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+      return SM3DL_MODULE_TITLE_ERROR_V1;
     }
     if (!mImpl->HostServices.SignalVBlank(mImpl->Process.Memory()) ||
         !mImpl->RunUntilWait(error)) {
       SetError(error, "native VBlank dispatch failed");
-      return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+      return SM3DL_MODULE_TITLE_ERROR_V1;
     }
     mImpl->ScheduleNextVblank();
   }
   if (!mImpl->AdvanceClockTo(mImpl->TargetTick, error)) {
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
-  const TriAevumModuleStatusV1 audioStatus = mImpl->DrainDspEvents(error);
-  if (audioStatus != TRIAEVUM_MODULE_OK_V1) {
+  const Sm3dlModuleStatusV1 audioStatus = mImpl->DrainDspEvents(error);
+  if (audioStatus != SM3DL_MODULE_OK_V1) {
     return audioStatus;
   }
   uint64_t completedSubmission = 0U;
-  const TriAevumModuleStatusV1 flush =
+  const Sm3dlModuleStatusV1 flush =
       mImpl->PicaClient.Flush(++mImpl->HostFrameSequence, &completedSubmission);
-  if (flush != TRIAEVUM_MODULE_OK_V1) {
-    SetError(error, "TriAevum PICA frame flush failed");
+  if (flush != SM3DL_MODULE_OK_V1) {
+    SetError(error, "Sm3dl PICA frame flush failed");
     return flush;
   }
-  return mImpl->PumpPicaInterrupts(error) ? TRIAEVUM_MODULE_OK_V1
-                                          : TRIAEVUM_MODULE_HOST_ERROR_V1;
+  return mImpl->PumpPicaInterrupts(error) ? SM3DL_MODULE_OK_V1
+                                          : SM3DL_MODULE_HOST_ERROR_V1;
 }
 
-size_t Oot3dGameModuleRuntime::StateSize(std::string *error) {
+size_t Sm3dlGameModuleRuntime::StateSize(std::string *error) {
   if (mImpl == nullptr) {
     return 0U;
   }
@@ -608,45 +608,45 @@ size_t Oot3dGameModuleRuntime::StateSize(std::string *error) {
   return mImpl->CachedState.size();
 }
 
-TriAevumModuleStatusV1
-Oot3dGameModuleRuntime::SaveState(TriAevumMutableBytesV1 destination,
+Sm3dlModuleStatusV1
+Sm3dlGameModuleRuntime::SaveState(Sm3dlMutableBytesV1 destination,
                                   size_t *writtenSize, std::string *error) {
   if (mImpl == nullptr || writtenSize == nullptr ||
       (destination.data == nullptr && destination.size != 0U)) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   mImpl->CachedState.clear();
   auto state = mImpl->CaptureState(error);
   if (state.empty()) {
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
   if (destination.size < state.size()) {
     *writtenSize = state.size();
-    return TRIAEVUM_MODULE_RESPONSE_TOO_SMALL_V1;
+    return SM3DL_MODULE_RESPONSE_TOO_SMALL_V1;
   }
   std::memcpy(destination.data, state.data(), state.size());
   *writtenSize = state.size();
   mImpl->CachedState.clear();
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
-Oot3dGameModuleRuntime::LoadState(TriAevumReadOnlyBytesV1 source,
+Sm3dlModuleStatusV1
+Sm3dlGameModuleRuntime::LoadState(Sm3dlReadOnlyBytesV1 source,
                                   std::string *error) {
   if (mImpl == nullptr || source.data == nullptr || source.size == 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   if (!mImpl->Leases.empty()) {
     SetError(error, "guest memory leases are active during state load");
-    return TRIAEVUM_MODULE_SERVICE_BUSY_V1;
+    return SM3DL_MODULE_SERVICE_BUSY_V1;
   }
   try {
     const Json state =
         Json::from_msgpack(source.data, source.data + source.size);
     if (!state.is_object() ||
-        state.value("format", "") != "triaevum_oot3d_module_state_v1" ||
+        state.value("format", "") != "sm3dl_sm3dl_module_state_v1" ||
         state.value("source_identity_sha256", "") !=
-            Hex(kOot3dGameModuleIdentity)) {
+            Hex(kSm3dlGameModuleIdentity)) {
       throw std::runtime_error("module state identity is invalid");
     }
     const Json rollbackProcess = mImpl->Process.CaptureState();
@@ -709,27 +709,27 @@ Oot3dGameModuleRuntime::LoadState(TriAevumReadOnlyBytesV1 source,
       rollback();
       throw;
     }
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   } catch (const std::exception &exception) {
     SetError(error, std::string("state load failed: ") + exception.what());
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
 }
 
-TriAevumModuleStatusV1 Oot3dGameModuleRuntime::MapGuestMemory(
-    const TriAevumGuestMemoryMapRequestV1 &request,
-    TriAevumGuestMemoryViewV1 *view) {
-  constexpr TriAevumGuestMemoryAccessV1 validAccess =
-      TRIAEVUM_GUEST_MEMORY_READ_V1 | TRIAEVUM_GUEST_MEMORY_WRITE_V1;
+Sm3dlModuleStatusV1 Sm3dlGameModuleRuntime::MapGuestMemory(
+    const Sm3dlGuestMemoryMapRequestV1 &request,
+    Sm3dlGuestMemoryViewV1 *view) {
+  constexpr Sm3dlGuestMemoryAccessV1 validAccess =
+      SM3DL_GUEST_MEMORY_READ_V1 | SM3DL_GUEST_MEMORY_WRITE_V1;
   if (mImpl == nullptr || view == nullptr ||
-      request.struct_size < sizeof(TriAevumGuestMemoryMapRequestV1) ||
+      request.struct_size < sizeof(Sm3dlGuestMemoryMapRequestV1) ||
       request.byte_count == 0U || request.access == 0U ||
       (request.access & ~validAccess) != 0U ||
       mImpl->Leases.size() >= kMaximumMemoryLeases) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   uint8_t *pointer = nullptr;
-  if ((request.access & TRIAEVUM_GUEST_MEMORY_WRITE_V1) != 0U) {
+  if ((request.access & SM3DL_GUEST_MEMORY_WRITE_V1) != 0U) {
     pointer = mImpl->Process.Memory().GetWritePointer(request.guest_address,
                                                       request.byte_count);
   } else {
@@ -739,7 +739,7 @@ TriAevumModuleStatusV1 Oot3dGameModuleRuntime::MapGuestMemory(
   const auto version = mImpl->Process.Memory().RangeWriteGeneration(
       request.guest_address, request.byte_count);
   if (pointer == nullptr || !version.has_value()) {
-    return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+    return SM3DL_MODULE_TITLE_ERROR_V1;
   }
   uint64_t token = mImpl->NextLeaseToken++;
   while (token == 0U || mImpl->Leases.contains(token)) {
@@ -748,31 +748,31 @@ TriAevumModuleStatusV1 Oot3dGameModuleRuntime::MapGuestMemory(
   mImpl->Leases.emplace(token,
                         Impl::MemoryLease{request.guest_address,
                                           request.byte_count, request.access});
-  *view = {sizeof(TriAevumGuestMemoryViewV1),
+  *view = {sizeof(Sm3dlGuestMemoryViewV1),
            request.access,
            pointer,
            request.byte_count,
            *version,
            token};
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-TriAevumModuleStatusV1
-Oot3dGameModuleRuntime::UnmapGuestMemory(uint64_t token, uint32_t flags) {
+Sm3dlModuleStatusV1
+Sm3dlGameModuleRuntime::UnmapGuestMemory(uint64_t token, uint32_t flags) {
   if (mImpl == nullptr || token == 0U ||
-      (flags & ~TRIAEVUM_GUEST_MEMORY_UNMAP_WRITTEN_V1) != 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      (flags & ~SM3DL_GUEST_MEMORY_UNMAP_WRITTEN_V1) != 0U) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   const auto lease = mImpl->Leases.find(token);
   if (lease == mImpl->Leases.end()) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
-  if ((flags & TRIAEVUM_GUEST_MEMORY_UNMAP_WRITTEN_V1) != 0U &&
-      (lease->second.Access & TRIAEVUM_GUEST_MEMORY_WRITE_V1) == 0U) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+  if ((flags & SM3DL_GUEST_MEMORY_UNMAP_WRITTEN_V1) != 0U &&
+      (lease->second.Access & SM3DL_GUEST_MEMORY_WRITE_V1) == 0U) {
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   mImpl->Leases.erase(lease);
-  return TRIAEVUM_MODULE_OK_V1;
+  return SM3DL_MODULE_OK_V1;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

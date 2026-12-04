@@ -1,4 +1,4 @@
-# Copyright TriAevum contributors
+# Copyright Sm3dl contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """Offline USA resource service-view adaptation for the canonical EUR module.
@@ -19,7 +19,7 @@ import struct
 import tempfile
 
 INVALID = 0xFFFFFFFF
-ALGORITHM = 'oot3d_usa_resources_to_eur_v2'
+ALGORITHM = 'sm3dl_usa_resources_to_eur_v2'
 # The EUR executable opens hint movie 181 + its language index (English 2,
 # French 4, Spanish 6); the USA ROM stores the same movies under 1, 5 and 7.
 HINT_MOVIES = {'misc/hint/movie/hint182.moflex': 'hint183.moflex',

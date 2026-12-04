@@ -1,6 +1,6 @@
-#include "fast/oot3d/grass_render_telemetry.h"
+#include "fast/sm3dl/grass_render_telemetry.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 const char* GrassRenderStatusName(GrassRenderStatus status) noexcept {
     switch (status) {
@@ -57,4 +57,4 @@ void GrassRenderTelemetry::Reset() {
     mSnapshot = {};
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

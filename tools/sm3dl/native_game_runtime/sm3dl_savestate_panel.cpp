@@ -1,5 +1,5 @@
-#include "oot3d_key_hint.h"
-#include "oot3d_savestate_panel.h"
+#include "sm3dl_key_hint.h"
+#include "sm3dl_savestate_panel.h"
 
 #include <imgui.h>
 
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 std::string PathText(const std::filesystem::path& path) {
@@ -60,22 +60,22 @@ std::filesystem::path ExistingFolder(std::filesystem::path path) {
   return path.empty() ? std::filesystem::current_path(error) : path;
 }
 
-class SavestatePanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
+class SavestatePanel final : public Fast::Sm3dl::GraphicsSettingsPanelTab {
  public:
   explicit SavestatePanel(std::shared_ptr<SavestateLibrary> library)
       : mLibrary(std::move(library)) {}
 
   const char* Label() const noexcept override { return "Save states"; }
-  const char* Group() const noexcept override { return Fast::Oot3d::kGameSettingsGroup; }
+  const char* Group() const noexcept override { return Fast::Sm3dl::kGameSettingsGroup; }
 
   void Draw() override {
     const bool fixedSlot = !mLibrary->FixedSlot().empty();
     ImGui::SeparatorText("Save");
-    if (ImGui::Button(TRIAEVUM_KEY_HINT("Save state", "Save state (F5)"))) {
+    if (ImGui::Button(SM3DL_KEY_HINT("Save state", "Save state (F5)"))) {
       mLibrary->Request({SavestateRequestKind::Save, false, {}});
     }
     ImGui::SameLine();
-    if (ImGui::Button(TRIAEVUM_KEY_HINT("Save state + settings", "Save state + settings (Shift+F5)"))) {
+    if (ImGui::Button(SM3DL_KEY_HINT("Save state + settings", "Save state + settings (Shift+F5)"))) {
       mLibrary->Request({SavestateRequestKind::Save, true, {}});
     }
     ImGui::TextWrapped(
@@ -88,11 +88,11 @@ class SavestatePanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
     ImGui::Text("Last state: %s",
                 last.has_value() ? PathText(last->filename()).c_str() : "none yet");
     ImGui::BeginDisabled(!last.has_value());
-    if (ImGui::Button(TRIAEVUM_KEY_HINT("Load last state", "Load last state (F8)"))) {
+    if (ImGui::Button(SM3DL_KEY_HINT("Load last state", "Load last state (F8)"))) {
       mLibrary->Request({SavestateRequestKind::Load, false, {}});
     }
     ImGui::SameLine();
-    if (ImGui::Button(TRIAEVUM_KEY_HINT("Load last state + settings", "Load last state + settings (Shift+F8)"))) {
+    if (ImGui::Button(SM3DL_KEY_HINT("Load last state + settings", "Load last state + settings (Shift+F8)"))) {
       mLibrary->Request({SavestateRequestKind::Load, true, {}});
     }
     ImGui::EndDisabled();
@@ -162,7 +162,7 @@ class SavestatePanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
       ImGui::TextColored(ImVec4(1.0F, 0.45F, 0.4F, 1.0F), "%s", mListError.c_str());
     }
     if (mEntries.empty()) return;
-    ImGui::TextDisabled(TRIAEVUM_KEY_HINT("Select a state to make it the one \"Load last state\" loads.",
+    ImGui::TextDisabled(SM3DL_KEY_HINT("Select a state to make it the one \"Load last state\" loads.",
                                           "Select a state to make it the one F8 loads."));
     constexpr ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
                                       ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
@@ -314,9 +314,9 @@ class SavestatePanel final : public Fast::Oot3d::GraphicsSettingsPanelTab {
 
 } // namespace
 
-std::shared_ptr<Fast::Oot3d::GraphicsSettingsPanelTab>
+std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateSavestatePanel(std::shared_ptr<SavestateLibrary> library) {
   return std::make_shared<SavestatePanel>(std::move(library));
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

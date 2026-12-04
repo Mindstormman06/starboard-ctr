@@ -1,7 +1,7 @@
 #pragma once
 
-#include "fast/oot3d/grass_types.h"
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/grass_types.h"
+#include "fast/sm3dl/graphics_settings.h"
 
 #include <array>
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class GrassInteractionField final {
   public:
@@ -76,4 +76,4 @@ class GrassInteractionField final {
     std::vector<std::pair<size_t, CellValue>> mShiftScratch;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

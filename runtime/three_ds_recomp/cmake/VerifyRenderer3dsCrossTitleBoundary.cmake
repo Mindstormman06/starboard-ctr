@@ -15,7 +15,7 @@ list(APPEND renderer3ds_shared_files
     ${renderer3ds_capture_diagnostic_files})
 
 set(forbidden_fragments
-    "oot3d"
+    "sm3dl"
     "zelda")
 
 foreach(source_file IN LISTS renderer3ds_shared_files)

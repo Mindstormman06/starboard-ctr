@@ -1,9 +1,9 @@
-#include "oot3d_native_pica_azahar_capture.h"
+#include "sm3dl_native_pica_azahar_capture.h"
 
-#include "oot3d_native_pica_draw_state.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
-#include "oot3d_native_pica_program_descriptor.h"
-#include "fast/oot3d/pica_fragment_lighting.h"
+#include "sm3dl_native_pica_draw_state.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_program_descriptor.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
 
 #include <array>
 #include <cstdint>
@@ -20,7 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
-#if defined(OOT3D_NATIVE_PICA_CORPUS_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_CORPUS_SHADERC)
 #include <shaderc/shaderc.hpp>
 #endif
 
@@ -106,7 +106,7 @@ std::string Hex64(uint64_t value) {
 FirstOccurrence
 MakeOccurrence(std::string_view scenarioId,
                const std::filesystem::path &framePath,
-               const Oot3dNativeGame::Oot3dAzaharPicaDrawMetadata &metadata) {
+               const Sm3dlNativeGame::Sm3dlAzaharPicaDrawMetadata &metadata) {
   return {std::string(scenarioId), framePath.generic_string(),
           metadata.FrameIndex, metadata.DrawIndex};
 }
@@ -184,7 +184,7 @@ LoadPipelineIds(const nlohmann::json &captureSummary) {
   }
   const auto coverage = ReadJson(coveragePath->get<std::string>());
   if (coverage.value("format", std::string{}) !=
-      "oot3d_azahar_shader_coverage_v1") {
+      "sm3dl_azahar_shader_coverage_v1") {
     throw std::runtime_error("unsupported Azahar shader coverage format");
   }
   std::map<std::string, std::string> result;
@@ -199,11 +199,11 @@ LoadPipelineIds(const nlohmann::json &captureSummary) {
 }
 
 std::string
-ResolvePipelineId(const Oot3dNativeGame::Oot3dAzaharPicaDrawMetadata &metadata,
+ResolvePipelineId(const Sm3dlNativeGame::Sm3dlAzaharPicaDrawMetadata &metadata,
                   const std::map<std::string, std::string> &pipelineIds,
                   Totals &totals) {
   const std::string key =
-      Oot3dNativeGame::BuildOot3dAzaharPipelineKey(metadata);
+      Sm3dlNativeGame::BuildSm3dlAzaharPipelineKey(metadata);
   const auto found = pipelineIds.find(key);
   if (found != pipelineIds.end()) {
     return found->second;
@@ -227,7 +227,7 @@ int main(int argc, char **argv) {
         outputPath = argv[++index];
       } else {
         throw std::runtime_error(
-            "usage: oot3d_native_pica_azahar_corpus_validator "
+            "usage: sm3dl_native_pica_azahar_corpus_validator "
             "--matrix <coverage_matrix.json> --output <report.json>");
       }
     }
@@ -238,7 +238,7 @@ int main(int argc, char **argv) {
     outputPath = AbsoluteNormalized(outputPath);
     const auto matrix = ReadJson(matrixPath);
     if (matrix.value("format", std::string{}) !=
-        "oot3d_azahar_coverage_matrix_v1") {
+        "sm3dl_azahar_coverage_matrix_v1") {
       throw std::runtime_error("unsupported Azahar coverage matrix format");
     }
 
@@ -272,7 +272,7 @@ int main(int argc, char **argv) {
               ? captureSummary.value("pica_evidence_retained", false)
               : hasRetainedFrames;
       if (captureSummary.value("format", std::string{}) !=
-              "oot3d_azahar_coverage_capture_v1" ||
+              "sm3dl_azahar_coverage_capture_v1" ||
           !evidenceRetained || !hasRetainedFrames) {
         throw std::runtime_error("scenario lacks retained PICA evidence: " +
                                  scenarioId);
@@ -306,10 +306,10 @@ int main(int argc, char **argv) {
             continue;
           }
           ++totals.Draws;
-          Oot3dNativeGame::Oot3dPicaDrawPacket packet;
-          Oot3dNativeGame::Oot3dAzaharPicaDrawMetadata metadata;
+          Sm3dlNativeGame::Sm3dlPicaDrawPacket packet;
+          Sm3dlNativeGame::Sm3dlAzaharPicaDrawMetadata metadata;
           std::string error;
-          if (!Oot3dNativeGame::DecodeOot3dAzaharPicaDraw(event, packet,
+          if (!Sm3dlNativeGame::DecodeSm3dlAzaharPicaDraw(event, packet,
                                                           metadata, &error)) {
             ++totals.CaptureDecodeFailures;
             ObserveError(captureDecodeErrors, error, "<unresolved>",
@@ -328,9 +328,9 @@ int main(int argc, char **argv) {
           }
           pipeline.FragmentConfigHashes.insert(metadata.FragmentConfigHash);
 
-          Oot3dNativeGame::Oot3dPicaDecodedDrawState state;
+          Sm3dlNativeGame::Sm3dlPicaDecodedDrawState state;
           error.clear();
-          if (!Oot3dNativeGame::DecodeOot3dPicaDrawState(packet, state,
+          if (!Sm3dlNativeGame::DecodeSm3dlPicaDrawState(packet, state,
                                                          &error)) {
             ++totals.DrawStateDecodeFailures;
             ++pipeline.DrawStateDecodeFailures;
@@ -339,9 +339,9 @@ int main(int argc, char **argv) {
             continue;
           }
           const auto features =
-              Oot3dNativeGame::AnalyzeOot3dPicaFragmentFeatures(packet, state);
+              Sm3dlNativeGame::AnalyzeSm3dlPicaFragmentFeatures(packet, state);
           const auto lighting =
-              Fast::Oot3d::DecodePicaFragmentLighting(packet.Registers);
+              Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers);
           const auto observeFeature = [&](std::string_view name,
                                           bool observed) {
             if (!observed) {
@@ -383,10 +383,10 @@ int main(int argc, char **argv) {
                                  unsupportedFeaturePipelines, pipelineId);
           }
 
-          Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader shader;
+          Sm3dlNativeGame::Sm3dlPicaGeneratedFragmentShader shader;
           error.clear();
           const bool generated =
-              Oot3dNativeGame::GenerateOot3dPicaFragmentShader(packet, state,
+              Sm3dlNativeGame::GenerateSm3dlPicaFragmentShader(packet, state,
                                                                shader, &error);
           if (generated) {
             ++totals.FragmentGenerationSuccesses;
@@ -424,7 +424,7 @@ int main(int argc, char **argv) {
     bool fragmentCompilationAvailable = false;
     std::set<std::string> compiledFragmentConfigs;
     std::set<std::string> compiledPipelineIds;
-#if defined(OOT3D_NATIVE_PICA_CORPUS_SHADERC)
+#if defined(SM3DL_NATIVE_PICA_CORPUS_SHADERC)
     fragmentCompilationAvailable = true;
     shaderc::Compiler compiler;
     shaderc::CompileOptions compileOptions;
@@ -525,7 +525,7 @@ int main(int argc, char **argv) {
             : (totals.UnsupportedDraws != 0U ? "valid_with_feature_gaps"
                                              : "valid");
     const nlohmann::json report = {
-        {"format", "oot3d_native_pica_azahar_validation_v1"},
+        {"format", "sm3dl_native_pica_azahar_validation_v1"},
         {"evidence_role", "validation_only_not_runtime_input"},
         {"source_matrix", matrixPath.generic_string()},
         {"scope", "register decode, raster state, fragment feature analysis, "
@@ -595,7 +595,7 @@ int main(int argc, char **argv) {
     std::cout << "Report: " << outputPath.string() << '\n';
     return structuralFailures == 0U ? 0 : 2;
   } catch (const std::exception &exception) {
-    std::cerr << "oot3d_native_pica_azahar_corpus_validator: "
+    std::cerr << "sm3dl_native_pica_azahar_corpus_validator: "
               << exception.what() << '\n';
     return 1;
   }

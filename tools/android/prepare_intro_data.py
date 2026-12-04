@@ -58,7 +58,7 @@ def prepare(installation: Path, launch_profile: Path, output: Path, *, capture: 
         "--resource-root": relocated("--resource-root"),
         "--renderer": "nri",
         "--ui-profile": options.get("--ui-profile", "topscreen"),
-        "--config": "${profile_dir}/data/config/TriAevum.android.json",
+        "--config": "${profile_dir}/data/config/Sm3dl.android.json",
         "--save-data": "${profile_dir}/data/savedata",
         "--renderer-cache-directory": "${profile_dir}/data/cache/renderer",
         "--output": "${profile_dir}/data/runtime-state.json",
@@ -73,11 +73,11 @@ def prepare(installation: Path, launch_profile: Path, output: Path, *, capture: 
     for key in ("--topscreen-config", "--topscreen-texture-overrides", "--pica-aot-shader-pack"):
         if key in options:
             target[key] = relocated(key)
-    config = output / "data/config/TriAevum.android.json"
+    config = output / "data/config/Sm3dl.android.json"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text("{}\n", encoding="utf-8")
-    (output / "TriAevum.android.launch.json").write_text(json.dumps({
-        "format": "oot3d_native_game_launch_profile_v1",
+    (output / "Sm3dl.android.launch.json").write_text(json.dumps({
+        "format": "sm3dl_native_game_launch_profile_v1",
         "arguments": [item for pair in target.items() for item in pair] + (["--screenshot-sequence"] if capture else []),
         "path_scopes": {key: "relative" for key, value in target.items()
                         if value.startswith("${profile_dir}/")},

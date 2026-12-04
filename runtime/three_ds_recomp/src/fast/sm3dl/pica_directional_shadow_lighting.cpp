@@ -1,18 +1,18 @@
-#include "fast/oot3d/pica_directional_shadow_lighting.h"
+#include "fast/sm3dl/pica_directional_shadow_lighting.h"
 
-#include "fast/oot3d/pica_directional_shadow_semantics.h"
+#include "fast/sm3dl/pica_directional_shadow_semantics.h"
 #include "fast/renderer3ds/virtual_shadow_receiver_shader.h"
 
 #include <algorithm>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 uint64_t LightingVariantKey(uint64_t original, bool fragmentPrimary) {
     constexpr uint64_t kOffset = 1469598103934665603ULL;
     constexpr uint64_t kPrime = 1099511628211ULL;
-    constexpr std::string_view kSalt = "OOT3D_PICA_VIRTUAL_SHADOW_LIGHTING_V10";
+    constexpr std::string_view kSalt = "SM3DL_PICA_VIRTUAL_SHADOW_LIGHTING_V10";
     uint64_t hash = kOffset;
     for (unsigned shift = 0U; shift < 64U; shift += 8U) {
         hash ^= static_cast<uint8_t>(original >> shift);
@@ -31,7 +31,7 @@ std::string LightingDeclarations() {
 // Contact shadows of the shadow light (screen space, this sample), with the
 // light's shadow strength as the map's (Godot's light shadow opacity).
 layout(set=0,binding=29) uniform sampler2D pica_contact_shadow;
-float oot3d_contact_shadow_visibility(vec3 position) {
+float sm3dl_contact_shadow_visibility(vec3 position) {
     if (pica_vsm.receiver.y < 0.5) return 1.0;
     vec4 clip = pica_vsm.contact_projection * vec4(position, 1.0);
     if (clip.w <= 0.0) return 1.0;
@@ -48,17 +48,17 @@ float oot3d_contact_shadow_visibility(vec3 position) {
 // is constant across it and breaks at its edges, so on a smooth-shaded
 // low-poly receiver the shadows showed its facets. The depth and normal
 // biases cover the filter's footprint instead.
-bool oot3d_directional_shadow_ready = false;
-vec3 oot3d_directional_shadow_value = vec3(1.0);
-vec3 oot3d_directional_shadow_visibility(vec3 normal) {
+bool sm3dl_directional_shadow_ready = false;
+vec3 sm3dl_directional_shadow_value = vec3(1.0);
+vec3 sm3dl_directional_shadow_visibility(vec3 normal) {
     if ((pica_vsm.extent.w & 1u) == 0u) return vec3(1.0);
-    if (!oot3d_directional_shadow_ready) {
-        oot3d_directional_shadow_value =
+    if (!sm3dl_directional_shadow_ready) {
+        sm3dl_directional_shadow_value =
             vec3(min(pica_vsm_visibility(-pica_view, vec3(0.0), vec3(0.0), normal),
-                     oot3d_contact_shadow_visibility(-pica_view)));
-        oot3d_directional_shadow_ready = true;
+                     sm3dl_contact_shadow_visibility(-pica_view)));
+        sm3dl_directional_shadow_ready = true;
     }
-    return oot3d_directional_shadow_value;
+    return sm3dl_directional_shadow_value;
 }
 )glsl";
 }
@@ -114,9 +114,9 @@ void PackPicaDirectionalShadowReceiverUniforms(const DirectionalShadowMatrix& vi
 
 PicaDirectionalShadowLightingInstrumentation
 BuildPicaDirectionalShadowLightingInstrumentation(uint64_t originalFragmentKey, bool enabled,
-                                                  const ::Oot3d::Renderer::PicaShaderHookLayout& hooks) {
-    using ::Oot3d::Renderer::PicaShaderHook;
-    using ::Oot3d::Renderer::PicaShaderSemantic;
+                                                  const ::Sm3dl::Renderer::PicaShaderHookLayout& hooks) {
+    using ::Sm3dl::Renderer::PicaShaderHook;
+    using ::Sm3dl::Renderer::PicaShaderSemantic;
 
     PicaDirectionalShadowLightingInstrumentation result;
     result.FragmentKey = originalFragmentKey;
@@ -163,4 +163,4 @@ BuildPicaSurfaceShadowReceiverBinding(const DirectionalShadowMatrix& currentView
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -18,8 +18,8 @@ DEST = ROOT / "ports/android/controls"
 REVISION = "beb5681ee7f85586501b16b083a961b707092cd7"
 BASE = "src/android/app/src/main/"
 JAVA = BASE + "java/org/citra/citra_emu/"
-PACKAGE = "org.triaevum.android.controls"
-OUT_JAVA = "src/main/java/org/triaevum/android/controls/"
+PACKAGE = "org.sm3dl.android.controls"
+OUT_JAVA = "src/main/java/org/sm3dl/android/controls/"
 OVERLAY_FILES = (
     "InputOverlay.kt", "InputOverlayDrawableButton.kt",
     "InputOverlayDrawableDpad.kt", "InputOverlayDrawableJoystick.kt",
@@ -29,7 +29,7 @@ OVERLAY_FILES = (
 def adapt_kotlin(source: str) -> str:
     # Only ownership/import changes. Drawing, hit testing, preference keys,
     # pointer tracking, dimensions and Android feedback stay donor-owned.
-    source = "// TriAevum adaptation, 2026-09-09: namespace and host boundary; see donor_manifest.json.\n" + source
+    source = "// Sm3dl adaptation, 2026-09-09: namespace and host boundary; see donor_manifest.json.\n" + source
     source = source.replace("package org.citra.citra_emu.overlay", f"package {PACKAGE}")
     source = source.replace("package org.citra.citra_emu.utils", f"package {PACKAGE}")
     for line in source.splitlines(keepends=True):
@@ -87,7 +87,7 @@ def main() -> None:
         if not match:
             raise RuntimeError(f"Missing donor constants: {old}")
         constants.append("\n".join(line[4:] for line in match[0].splitlines()).replace(old, new, 1))
-    emit(OUT_JAVA + "AzaharButtonIds.kt", "// Extracted for TriAevum, 2026-09-09; values unchanged.\n" + notice + f"package {PACKAGE}\n\n" + "\n\n".join(constants) + "\n")
+    emit(OUT_JAVA + "AzaharButtonIds.kt", "// Extracted for Sm3dl, 2026-09-09; values unchanged.\n" + notice + f"package {PACKAGE}\n\n" + "\n\n".join(constants) + "\n")
 
     paths = git("ls-tree", "-r", "--name-only", REVISION, "--", BASE + "res").decode().splitlines()
     drawables = set(re.findall(r"R\.drawable\.(\w+)", all_kotlin))

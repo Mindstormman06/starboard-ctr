@@ -4,7 +4,7 @@
 // uniform parameter layout, the frame plan built from the M2-M4 constant
 // blocks, the workload and the FP32 twin of the output kernel (Stage A); the
 // work scale, the normal code and the FP32 twin of the upsampler (Stage B).
-// Lines starting with DGI_M5 are quoted in docs/TRIAEVUM_SCREEN_SPACE_GI.md
+// Lines starting with DGI_M5 are quoted in docs/SM3DL_SCREEN_SPACE_GI.md
 // ("M5").
 #include "fast/renderer/diffuse_gi_pass_plan.h"
 #include "fast/renderer/diffuse_gi_pass_shader.h"

@@ -1,9 +1,9 @@
 // deko3d UI path, package 6 (docs/DEKO3D_PROGRESSO.md): what the window gets
 // on top of the PICA scanout.
-// - TopScreen UI (oot3d_legacy_ui_adapters.cpp): RGBA8 textures with their
+// - TopScreen UI (sm3dl_legacy_ui_adapters.cpp): RGBA8 textures with their
 //   sampler, and triangle lists in the layout of its two Fast3D programs
 //   (solid = shade, textured = TEXEL0 * shade), drawn with embedded DKSH
-//   (tools/oot3d/deko3d_ui).
+//   (tools/sm3dl/deko3d_ui).
 // - ImGui (Fast3dGui, the config/fps_counter text): the same textured
 //   program over the font atlas.
 // GL rects and clip space are converted in gfx_deko3d_ui_plan.h.
@@ -227,7 +227,7 @@ void GfxRenderingAPIDeko3d::SetUseAlpha(bool useAlpha) {
     mUiUseAlpha = useAlpha;
 }
 
-bool GfxRenderingAPIDeko3d::SetOot3dNativeTransform(const float* row_major_matrix) {
+bool GfxRenderingAPIDeko3d::SetSm3dlNativeTransform(const float* row_major_matrix) {
     if (row_major_matrix == nullptr) {
         return false;
     }

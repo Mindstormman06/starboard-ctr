@@ -2,8 +2,8 @@
 #if defined(__SWITCH__)
 #include "gfx_deko3d_pica_resources.h"
 
-#include "fast/oot3d/pica_etc1_transcode.h"
-#include "fast/oot3d/pica_texture_predecode.h"
+#include "fast/sm3dl/pica_etc1_transcode.h"
+#include "fast/sm3dl/pica_texture_predecode.h"
 #include "gfx_opengl_pica_residency.h"
 #include "gfx_opengl_pica_uniform_trim.h"
 
@@ -130,10 +130,10 @@ bool PicaResources::Init(Device& device) {
         while (!folder.empty() && (folder.back() == '\r' || folder.back() == ' ')) {
             folder.pop_back();
         }
-        ::Oot3d::Renderer::AzaharTexturePackConfiguration configuration;
+        ::Sm3dl::Renderer::AzaharTexturePackConfiguration configuration;
         configuration.LoadCustomTextures = true;
         configuration.LoadDirectory = folder.empty() ? kTexturePackDefaultFolder : folder;
-        ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().Configure(configuration);
+        ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().Configure(configuration);
         mTexturePack = true;
         Log("resources: texture pack from %s", configuration.LoadDirectory.string().c_str());
     }
@@ -483,13 +483,13 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
         native.LastUsedFrame = mFrame;
         if (native.PackPending) {
             // The pack worker was still decoding the image when the native texture was made.
-            const auto polled = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().PollQueued(native.PackHash);
-            if (polled.State == ::Oot3d::Renderer::AzaharTextureResolveState::Ready && polled.Replacement != nullptr) {
+            const auto polled = ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().PollQueued(native.PackHash);
+            if (polled.State == ::Sm3dl::Renderer::AzaharTextureResolveState::Ready && polled.Replacement != nullptr) {
                 if (const DkResHandle handle = UploadReplacement(view, replacementKey, *polled.Replacement)) {
                     native.PackPending = false; // emplace may rehash: the reference stays valid, `found` not
                     return handle;
                 }
-            } else if (polled.State != ::Oot3d::Renderer::AzaharTextureResolveState::Pending) {
+            } else if (polled.State != ::Sm3dl::Renderer::AzaharTextureResolveState::Pending) {
                 native.PackPending = false;
             }
         }
@@ -509,7 +509,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                     .count());
         }
     } createTimer{mStats.TextureCreateNanoseconds};
-    const uint32_t levels = Oot3d::PicaTextureMipCount(view.Width, view.Height, view.MaxMipLevel);
+    const uint32_t levels = Sm3dl::PicaTextureMipCount(view.Width, view.Height, view.MaxMipLevel);
     std::array<PicaMipPlan, kMaxPicaMipLevels> mips{};
     const uint32_t stagingBytes = PlanPicaRgba8Mips(view.Width, view.Height, levels, kStagingAlignment, mips);
     // A texture that cannot decode is remembered as the fallback (no new
@@ -526,13 +526,13 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
         ++mStats.TextureFailures;
         return rememberFallback();
     }
-    auto decoded = Oot3d::SharedPicaPredecodeCache().Take(
+    auto decoded = Sm3dl::SharedPicaPredecodeCache().Take(
         {contentHash, view.Width, view.Height, view.NativeFormat, static_cast<uint8_t>(levels)});
     if (decoded != nullptr) {
         ++mStats.TexturesPredecoded;
     } else {
         ++mStats.TexturesDecodedOnRenderThread;
-        decoded = Oot3d::DecodePicaTextureMips(view.NativeFormat, view.Width, view.Height, view.MaxMipLevel,
+        decoded = Sm3dl::DecodePicaTextureMips(view.NativeFormat, view.Width, view.Height, view.MaxMipLevel,
                                                view.NativeBytes);
     }
     if (decoded == nullptr || decoded->Mips.size() != levels) {
@@ -541,11 +541,11 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
         }
         return rememberFallback();
     }
-    ::Oot3d::Renderer::AzaharTextureResolveResult pack;
+    ::Sm3dl::Renderer::AzaharTextureResolveResult pack;
     if (mTexturePack && ClassifyPicaTexture(view) == PicaTextureUse::Color) {
         const size_t baseBytes = PicaBaseLevelBytes(view.NativeFormat, view.Width, view.Height);
         if (baseBytes != 0U && baseBytes <= view.NativeBytes.size()) {
-            pack = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().ResolveOrQueue({
+            pack = ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().ResolveOrQueue({
                 .Width = static_cast<uint16_t>(view.Width),
                 .Height = static_cast<uint16_t>(view.Height),
                 .NativeFormat = view.NativeFormat,
@@ -553,7 +553,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                 .NativeBytes = view.NativeBytes.first(baseBytes),
                 .NativeRgba8 = std::span<const uint8_t>(decoded->Mips[0]),
             });
-            if (pack.State == ::Oot3d::Renderer::AzaharTextureResolveState::Ready && pack.Replacement != nullptr) {
+            if (pack.State == ::Sm3dl::Renderer::AzaharTextureResolveState::Ready && pack.Replacement != nullptr) {
                 if (const DkResHandle handle = UploadReplacement(view, replacementKey, *pack.Replacement)) {
                     return handle;
                 }
@@ -562,8 +562,8 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     }
     // config/gl_etc2: after the texture pack had its look (its hash needs the
     // decoded pixels), ETC1 goes to the GPU as ETC2 when every level can.
-    if ((view.NativeFormat == 12U || view.NativeFormat == 13U) && Oot3d::PicaEtc2UploadEnabled() &&
-        pack.State != ::Oot3d::Renderer::AzaharTextureResolveState::Pending) {
+    if ((view.NativeFormat == 12U || view.NativeFormat == 13U) && Sm3dl::PicaEtc2UploadEnabled() &&
+        pack.State != ::Sm3dl::Renderer::AzaharTextureResolveState::Pending) {
         if (const DkResHandle handle = UploadEtc2(view, key, levels)) {
             return handle;
         }
@@ -575,8 +575,8 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     }
     Texture texture;
     texture.PackHash = pack.NativeHash;
-    texture.PackPending = pack.State == ::Oot3d::Renderer::AzaharTextureResolveState::Pending ||
-                          pack.State == ::Oot3d::Renderer::AzaharTextureResolveState::Ready;
+    texture.PackPending = pack.State == ::Sm3dl::Renderer::AzaharTextureResolveState::Pending ||
+                          pack.State == ::Sm3dl::Renderer::AzaharTextureResolveState::Ready;
     if (!CreateImage(texture, DkImageFormat_RGBA8_Unorm, view.Width, view.Height, levels)) {
         if (mStats.TextureFailures++ < 10U) {
             Log("resources: no memory/slot for a %ux%u texture (%llu MiB live)", view.Width, view.Height,
@@ -629,9 +629,9 @@ DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, 
     for (uint32_t level = 0U; level < levels; ++level) {
         const uint32_t width = std::max(1U, static_cast<uint32_t>(view.Width) >> level);
         const uint32_t height = std::max(1U, static_cast<uint32_t>(view.Height) >> level);
-        const auto encoded = Oot3d::PicaTextureEncodedMipSize(view.NativeFormat, width, height);
+        const auto encoded = Sm3dl::PicaTextureEncodedMipSize(view.NativeFormat, width, height);
         if (!encoded.has_value() || source + *encoded > view.NativeBytes.size() ||
-            !Oot3d::TranscodePicaEtc1ToEtc2(view.NativeBytes.subspan(source, *encoded), width, height,
+            !Sm3dl::TranscodePicaEtc1ToEtc2(view.NativeBytes.subspan(source, *encoded), width, height,
                                            view.NativeFormat == 13U, blocks[level])) {
             return 0U;
         }
@@ -681,7 +681,7 @@ DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, 
 }
 
 DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
-                                             const ::Oot3d::Renderer::AzaharTextureReplacement& replacement) {
+                                             const ::Sm3dl::Renderer::AzaharTextureReplacement& replacement) {
     const auto& rgba = replacement.Rgba8;
     const uint64_t bytes = static_cast<uint64_t>(replacement.Width) * replacement.Height * 4U;
     if (rgba == nullptr || rgba->size() < bytes || bytes > UINT32_MAX) {
@@ -833,12 +833,12 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     }
     const auto toScalar = [](Renderer3ds::PicaVertexFormat fmt) {
         switch (fmt) {
-            case Renderer3ds::PicaVertexFormat::SignedByte: return Oot3d::PicaNriVertexScalar::SignedByte;
-            case Renderer3ds::PicaVertexFormat::UnsignedByte: return Oot3d::PicaNriVertexScalar::UnsignedByte;
-            case Renderer3ds::PicaVertexFormat::SignedShort: return Oot3d::PicaNriVertexScalar::SignedShort;
+            case Renderer3ds::PicaVertexFormat::SignedByte: return Sm3dl::PicaNriVertexScalar::SignedByte;
+            case Renderer3ds::PicaVertexFormat::UnsignedByte: return Sm3dl::PicaNriVertexScalar::UnsignedByte;
+            case Renderer3ds::PicaVertexFormat::SignedShort: return Sm3dl::PicaNriVertexScalar::SignedShort;
             case Renderer3ds::PicaVertexFormat::Float: break;
         }
-        return Oot3d::PicaNriVertexScalar::Float;
+        return Sm3dl::PicaNriVertexScalar::Float;
     };
     mScratchStreams.clear();
     mScratchStreams.reserve(draw.VertexBindings.size());
@@ -850,7 +850,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     for (const auto& a : draw.VertexAttributes) {
         mScratchAttributes.push_back({a.Location, a.Binding, toScalar(a.Format), a.ComponentCount, a.ByteOffset});
     }
-    Oot3d::PicaGeometryRequest request;
+    Sm3dl::PicaGeometryRequest request;
     request.Identity = draw.GeometryIdentity;
     request.ContentVersion = draw.GeometryContentVersion;
     request.IdentityAvailable = true;

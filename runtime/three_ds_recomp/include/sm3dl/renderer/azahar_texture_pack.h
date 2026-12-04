@@ -12,14 +12,14 @@
 #include <string_view>
 #include <vector>
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 
-inline constexpr uint64_t kOot3dEuropeanTitleId = 0x0004000000033600ULL;
+inline constexpr uint64_t kSm3dlEuropeanTitleId = 0x0004000000033600ULL;
 
 struct AzaharTexturePackConfiguration {
     bool DumpTextures = false;
     bool LoadCustomTextures = false;
-    uint64_t TitleId = kOot3dEuropeanTitleId;
+    uint64_t TitleId = kSm3dlEuropeanTitleId;
     std::filesystem::path UserDirectory;
     std::filesystem::path LoadDirectory;
     std::filesystem::path DumpDirectory;
@@ -161,7 +161,7 @@ class AzaharTexturePackRuntime final {
 
     [[nodiscard]] std::shared_ptr<const AzaharTextureReplacement>
     ResolveAndMaybeDump(const AzaharTextureRequest& request);
-    // The renderer uses the non-blocking path: native OOT3D pixels remain
+    // The renderer uses the non-blocking path: native SM3DL pixels remain
     // valid while a matching replacement is decoded by the pack worker.
     [[nodiscard]] AzaharTextureResolveResult
     ResolveOrQueue(const AzaharTextureRequest& request);
@@ -190,4 +190,4 @@ class AzaharTexturePackRuntime final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

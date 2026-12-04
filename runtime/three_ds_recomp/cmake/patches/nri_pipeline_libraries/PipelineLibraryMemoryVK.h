@@ -13,7 +13,7 @@
 #include <unistd.h>
 #endif
 
-namespace triaevum_nri {
+namespace sm3dl_nri {
 // RSS, not Vulkan heap budget: compiler IR is host memory. Zero means unknown.
 // The guard cannot interrupt one driver call and is not a hard process limit.
 inline uint64_t PipelineLibraryResidentBytes() {
@@ -32,4 +32,4 @@ inline uint64_t PipelineLibraryResidentBytes() {
 #endif
     return 0;
 }
-} // namespace triaevum_nri
+} // namespace sm3dl_nri

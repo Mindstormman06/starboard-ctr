@@ -1,5 +1,5 @@
 # Copyright Citra Emulator Project / Azahar Emulator Project
-# Copyright TriAevum contributors
+# Copyright Sm3dl contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 """Extract Forge inputs from a user-provided decrypted 3DS cartridge image.
@@ -401,7 +401,7 @@ def extract_decrypted_rom(
 
 
 def _input_identity(extracted: ExtractedTitleInputs) -> str:
-    digest = hashlib.sha256(b"triaevum-extracted-title-inputs-v1\0")
+    digest = hashlib.sha256(b"sm3dl-extracted-title-inputs-v1\0")
     for kind in ("code", "exheader", "romfs"):
         item = extracted.by_kind()[kind]
         digest.update(kind.encode("ascii"))

@@ -1,5 +1,5 @@
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
 
 #include <algorithm>
 #include <bit>
@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 GrassSceneBridge& GrassSceneBridge::Instance() {
     static GrassSceneBridge bridge;
@@ -42,8 +42,8 @@ void GrassSceneBridge::Publish(GrassSceneMesh mesh) {
                 moved |= std::abs(history.ModelToWorld[i] - mesh.ModelToWorld[i]) > (i % 4 == 3 ? 0.05F : 1e-4F);
         if (!inserted && (moved || history.CoordinateVersion != mesh.CoordinateVersion ||
                           history.AnchorVersion != mesh.AnchorVersion)) {
-            if (!history.Animated && std::getenv("TRIAEVUM_GRASS_MASK_DIAGNOSTICS"))
-                std::fprintf(stderr, "TRIAEVUM_GRASS_MASK excluded=animated-geometry-or-uv geometry=%016llx\n",
+            if (!history.Animated && std::getenv("SM3DL_GRASS_MASK_DIAGNOSTICS"))
+                std::fprintf(stderr, "SM3DL_GRASS_MASK excluded=animated-geometry-or-uv geometry=%016llx\n",
                              static_cast<unsigned long long>(mesh.GeometryId));
             history.Animated = true;
         }
@@ -421,7 +421,7 @@ std::shared_ptr<const GrassOverlaySet> GrassSceneBridge::OverlaysFor(const Grass
             high[a] = std::max(high[a], p[a]);
         }
     }
-    const bool diagnostics = std::getenv("TRIAEVUM_GRASS_MASK_DIAGNOSTICS") != nullptr;
+    const bool diagnostics = std::getenv("SM3DL_GRASS_MASK_DIAGNOSTICS") != nullptr;
     for (auto mesh : overlays) {
         const auto first = result->Triangles.size();
         for (size_t i = 0; i + 2 < mesh->Indices->size(); i += 3) {
@@ -449,7 +449,7 @@ std::shared_ptr<const GrassOverlaySet> GrassSceneBridge::OverlaysFor(const Grass
         if (diagnostics && result->Triangles.size() != first)
             std::fprintf(
                 stderr,
-                "TRIAEVUM_GRASS_MASK pair source_order=%llu source_submission=%llu source_geometry=%016llx "
+                "SM3DL_GRASS_MASK pair source_order=%llu source_submission=%llu source_geometry=%016llx "
                 "source_native=%016llx source_texture_hash=%016llx configured_rule_hash=%016llx configured_rule_id=%u "
                 "mask_order=%llu mask_submission=%llu mask_geometry=%016llx mask_native=%016llx mask_rule_hash=%016llx "
                 "candidate_triangles=%zu\n",
@@ -465,7 +465,7 @@ std::shared_ptr<const GrassOverlaySet> GrassSceneBridge::OverlaysFor(const Grass
     }
     if (diagnostics)
         std::fprintf(stderr,
-                     "TRIAEVUM_GRASS_MASK prepare source=%016llx overlays=%zu triangles=%zu ms=%.3f version=%016llx\n",
+                     "SM3DL_GRASS_MASK prepare source=%016llx overlays=%zu triangles=%zu ms=%.3f version=%016llx\n",
                      static_cast<unsigned long long>(source.GeometryId), overlays.size(), result->Triangles.size(),
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
                      static_cast<unsigned long long>(result->Version));
@@ -498,7 +498,7 @@ void GrassSceneBridge::QueueMaskMeasurement(const GrassSceneMesh& source,
                                             std::shared_ptr<const GrassOverlaySet> set) {
     CollectMaskMeasurement();
     if ((mMaskStatisticsFrame == 0 || mMaskStatisticsFrame + 2 < mLatestFrame) &&
-        !std::getenv("TRIAEVUM_GRASS_MASK_DIAGNOSTICS"))
+        !std::getenv("SM3DL_GRASS_MASK_DIAGNOSTICS"))
         return;
     if (mMaskMeasurement.valid())
         return; // One bounded editor statistics job.
@@ -574,10 +574,10 @@ void GrassSceneBridge::QueueMaskMeasurement(const GrassSceneMesh& source,
                 }
             }
             std::erase_if(measurement.Footprints, [](const auto& footprint) { return footprint.Area <= 0; });
-            if (std::getenv("TRIAEVUM_GRASS_MASK_DIAGNOSTICS"))
+            if (std::getenv("SM3DL_GRASS_MASK_DIAGNOSTICS"))
                 for (const auto& footprint : measurement.Footprints) {
                     std::fprintf(stderr,
-                                 "TRIAEVUM_GRASS_MASK coverage native=%016llx rgba8=%016llx size=%ux%u source=%016llx "
+                                 "SM3DL_GRASS_MASK coverage native=%016llx rgba8=%016llx size=%ux%u source=%016llx "
                                  "area_m2=%.6f effective_mean=%.6f supported=%d texture_hist=",
                                  static_cast<unsigned long long>(footprint.NativeIdentity),
                                  static_cast<unsigned long long>(footprint.Texture.Rgba8Hash), footprint.Texture.Width,
@@ -664,4 +664,4 @@ WorldDebugLineSet GrassSceneBridge::MaskHighlight(const GrassSceneScope& scope) 
     return lines;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

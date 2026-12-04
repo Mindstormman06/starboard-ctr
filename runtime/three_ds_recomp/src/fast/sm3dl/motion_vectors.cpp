@@ -1,10 +1,10 @@
-#include "fast/oot3d/motion_vectors.h"
+#include "fast/sm3dl/motion_vectors.h"
 #include "fast/renderer3ds/pica_motion_provenance.h"
-#include "fast/oot3d/pica_surface_coordinates.h"
+#include "fast/sm3dl/pica_surface_coordinates.h"
 
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 std::array<float, 4> Multiply(const std::array<float, 16>& matrix,
@@ -95,7 +95,7 @@ void main(){
     vec2 motion=vec2(0.0); float disocclusion=1.0;
     if(valid){
         vec4 far_world=state.inverse_current_world_to_clip*
-            vec4(oot3d_surface_view_ndc(unjittered_uv,state.extent.z),1.0,1.0);
+            vec4(sm3dl_surface_view_ndc(unjittered_uv,state.extent.z),1.0,1.0);
         float safe_w=abs(far_world.w)>1.0e-7 ? far_world.w : 1.0e-7;
         far_world/=safe_w;
         vec3 ray=far_world.xyz-state.eye.xyz;
@@ -104,7 +104,7 @@ void main(){
             vec3 world=state.eye.xyz+ray*(linearize_depth(raw)/projected);
             vec4 previous=state.previous_world_to_clip*vec4(world,1.0);
             if(previous.w>1.0e-7){
-                vec2 previous_uv=oot3d_view_ndc_surface_uv(previous.xy/previous.w,state.extent.z)+
+                vec2 previous_uv=sm3dl_view_ndc_surface_uv(previous.xy/previous.w,state.extent.z)+
                     state.jitter_state.zw;
                 bool inside=all(greaterThanEqual(previous_uv,vec2(0.0))) &&
                             all(lessThanEqual(previous_uv,vec2(1.0)));
@@ -123,4 +123,4 @@ void main(){
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

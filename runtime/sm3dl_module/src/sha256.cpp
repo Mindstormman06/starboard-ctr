@@ -1,4 +1,4 @@
-#include "triaevum/sha256.h"
+#include "sm3dl/sha256.h"
 
 #include <array>
 #include <bit>
@@ -7,7 +7,7 @@
 #include <cstring>
 #include <vector>
 
-namespace triaevum::module::detail {
+namespace sm3dl::module::detail {
 namespace {
 
 constexpr std::array<std::uint32_t, 64> kRoundConstants = {
@@ -118,4 +118,4 @@ std::array<std::uint8_t, 32> Sha256(std::span<const std::uint8_t> input) {
   return digest;
 }
 
-} // namespace triaevum::module::detail
+} // namespace sm3dl::module::detail

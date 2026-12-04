@@ -1,5 +1,5 @@
 // Native PICA on Vulkan: texture records, storage, uploads and materials.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 
 namespace Fast {
@@ -177,7 +177,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                 derivationReported = true;
                 std::fprintf(
                     stderr,
-                    "TRIAEVUM_GPU_COPY_UNRESOLVED reason=%u texture=%ux%u "
+                    "SM3DL_GPU_COPY_UNRESOLVED reason=%u texture=%ux%u "
                     "address=0x%08X detail=%s\n",
                     static_cast<unsigned>(copyFallback), texture.Width,
                     texture.Height, texture.PhysicalAddress,
@@ -221,7 +221,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                     }
                     std::vector<uint8_t> nativePixels;
                     std::string decodeError;
-                    if (Oot3d::DecodePicaTextureRgba8(
+                    if (Sm3dl::DecodePicaTextureRgba8(
                             texture.NativeFormat, texture.Width,
                             texture.Height,
                             texture.NativeBytes.first(*encodedBytes),
@@ -288,7 +288,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
             ? ResolveNativeTextureBaseLevelContentHash(texture)
             : std::nullopt;
         if (baseLevelContentHash.has_value()) {
-            Oot3d::TextureCatalogRuntime::Instance().Observe(
+            Sm3dl::TextureCatalogRuntime::Instance().Observe(
                 *baseLevelContentHash, key.PhysicalAddress, key.Width,
                 key.Height, key.Format);
         }
@@ -359,7 +359,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                     if (!textureKey.CustomReplacement &&
                         record.Width == key.Width && record.Height == key.Height &&
                         pixels.size() >= baseBytes) {
-                        Oot3d::GrassTextureSourceCache::Instance().ObserveDecoded(
+                        Sm3dl::GrassTextureSourceCache::Instance().ObserveDecoded(
                             *baseLevelContentHash, key.Width, key.Height,
                             std::span<const uint8_t>(pixels).first(baseBytes));
                     } else {
@@ -368,11 +368,11 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                         std::vector<uint8_t> nativePixels;
                         if (encodedBytes.has_value() &&
                             *encodedBytes <= texture.NativeBytes.size() &&
-                            Oot3d::DecodePicaTextureRgba8(
+                            Sm3dl::DecodePicaTextureRgba8(
                                 texture.NativeFormat, key.Width, key.Height,
                                 texture.NativeBytes.first(*encodedBytes),
                                 nativePixels, nullptr)) {
-                            Oot3d::GrassTextureSourceCache::Instance().ObserveDecoded(
+                            Sm3dl::GrassTextureSourceCache::Instance().ObserveDecoded(
                                 *baseLevelContentHash, key.Width, key.Height,
                                 nativePixels);
                         }
@@ -409,12 +409,12 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                 (record.CustomReplacementPending ||
                  record.CustomReplacementReady)) {
                 const auto resolved =
-                    ::Oot3d::Renderer::AzaharTexturePackRuntime::
+                    ::Sm3dl::Renderer::AzaharTexturePackRuntime::
                         Instance()
                             .PollQueued(
                                 record.CustomReplacementHash);
                 if (resolved.State ==
-                        ::Oot3d::Renderer::
+                        ::Sm3dl::Renderer::
                             AzaharTextureResolveState::Ready &&
                     resolved.Replacement != nullptr &&
                     resolved.Replacement->Rgba8 != nullptr) {
@@ -449,7 +449,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                     return promoted;
                 }
                 if (resolved.State !=
-                    ::Oot3d::Renderer::
+                    ::Sm3dl::Renderer::
                         AzaharTextureResolveState::Pending) {
                     record.CustomReplacementPending = false;
                     record.CustomReplacementReady = false;
@@ -517,7 +517,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
             static_cast<size_t>(texture.Width) * texture.Height * 4U;
         if (shadow2d) {
             std::vector<uint32_t> shadowPixels;
-            if (!Oot3d::DetilePicaShadow2d(
+            if (!Sm3dl::DetilePicaShadow2d(
                     texture.NativeBytes, texture.Width, texture.Height,
                     shadowPixels, &decodeError)) {
                 throw std::runtime_error(
@@ -547,7 +547,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                         "native PICA mip chain is truncated");
                 }
                 std::vector<uint8_t> decodedMip;
-                if (!Oot3d::DecodePicaTextureRgba8(
+                if (!Sm3dl::DecodePicaTextureRgba8(
                         texture.NativeFormat,
                         static_cast<uint16_t>(mipWidth),
                         static_cast<uint16_t>(mipHeight),
@@ -566,18 +566,18 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                               decodedMip.end());
                 nativeOffset += *encodedBytes;
             }
-            Oot3d::GrassTextureSourceCache::Instance().ObserveDecoded(
+            Sm3dl::GrassTextureSourceCache::Instance().ObserveDecoded(
                 baseLevelContentHash.value_or(key.ContentHash),
                 key.Width, key.Height,
                 std::span<const uint8_t>(pixels).first(baseDecodedBytes));
         }
         uint32_t uploadWidth = texture.Width;
         uint32_t uploadHeight = texture.Height;
-        ::Oot3d::Renderer::AzaharTextureResolveResult
+        ::Sm3dl::Renderer::AzaharTextureResolveResult
             replacementResult;
         if (!shadow2d) {
             replacementResult =
-                ::Oot3d::Renderer::AzaharTexturePackRuntime::
+                ::Sm3dl::Renderer::AzaharTexturePackRuntime::
                     Instance()
                         .ResolveOrQueue({
                             .Width = texture.Width,
@@ -592,11 +592,11 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
                                     .first(baseDecodedBytes),
                         });
             if (baseLevelContentHash && replacementResult.NativeHashAvailable)
-                Oot3d::TextureCatalogRuntime::Instance().AssociateMaterial(
+                Sm3dl::TextureCatalogRuntime::Instance().AssociateMaterial(
                     *baseLevelContentHash, texture.Width, texture.Height, texture.NativeFormat,
                     replacementResult.NativeHash, replacementResult.UseNewHash);
             if (replacementResult.State ==
-                    ::Oot3d::Renderer::
+                    ::Sm3dl::Renderer::
                         AzaharTextureResolveState::Ready &&
                 replacementResult.Replacement != nullptr &&
                 replacementResult.Replacement->Rgba8 != nullptr) {
@@ -634,14 +634,14 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
             replacementResult.NativeHash, false);
         record->CustomReplacementPending =
             replacementResult.State ==
-                ::Oot3d::Renderer::
+                ::Sm3dl::Renderer::
                     AzaharTextureResolveState::Pending ||
             replacementResult.State ==
-                ::Oot3d::Renderer::
+                ::Sm3dl::Renderer::
                     AzaharTextureResolveState::Ready;
         record->CustomReplacementReady =
             replacementResult.State ==
-            ::Oot3d::Renderer::
+            ::Sm3dl::Renderer::
                 AzaharTextureResolveState::Ready;
         return record;
     } catch (const std::exception& exception) {
@@ -652,7 +652,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaTexture(
 
 GfxRenderingAPIVulkan::TextureRecord*
 GfxRenderingAPIVulkan::GetOrCreateNativePicaLightingLut(
-    const ::Oot3d::Renderer::PicaLightingLutView& lightingLut,
+    const ::Sm3dl::Renderer::PicaLightingLutView& lightingLut,
     std::string* error) {
     uint64_t insertedHash = 0U;
     bool inserted = false;
@@ -710,7 +710,7 @@ void GfxRenderingAPIVulkan::CreateNativePicaTextureStorage(
     texture.MipLevels = mipLevels;
     texture.UploadedMipLevels = 0;
 
-    Oot3d::NriPicaTextureImage nriTexture;
+    Sm3dl::NriPicaTextureImage nriTexture;
     if (mNriPicaTextureImageOwner.Create(width, height, format, mipLevels,
                                          nriTexture, storageView)) {
         texture.Image = nriTexture.Image;
@@ -806,7 +806,7 @@ void GfxRenderingAPIVulkan::UploadNativePicaTextureRows(
         mRenderPassActive = false;
         mOverlayRenderPassActive = false;
     }
-    Oot3d::NriPicaTextureUploadDesc upload;
+    Sm3dl::NriPicaTextureUploadDesc upload;
     upload.FrameIndex = mCurrentFrame;
     upload.FrameId = mFrameCounter;
     upload.Image = texture.Image;
@@ -884,7 +884,7 @@ void GfxRenderingAPIVulkan::RetireNativePicaMaterial(NativePicaMaterialBundle& m
 
 GfxRenderingAPIVulkan::NativePicaMaterialBundle*
 GfxRenderingAPIVulkan::GetOrCreateNativePicaMaterial(
-    const std::shared_ptr<const ::Oot3d::Renderer::AzaharPbrMaterial>& material) {
+    const std::shared_ptr<const ::Sm3dl::Renderer::AzaharPbrMaterial>& material) {
     auto& entry = mNativePicaMaterials[material->Identity.NativeHash];
     entry.LastUsedFrame = mFrameCounter;
     if (entry.Active.Material && entry.Active.Material->Identity != material->Identity) {
@@ -960,7 +960,7 @@ GfxRenderingAPIVulkan::GetOrCreateNativePicaMaterial(
     } catch (const std::exception& exception) {
         RetireNativePicaMaterial(entry.Pending);
         entry.FailedGeneration = material->Generation;
-        ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().ReportMaterialUploadFailure(
+        ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().ReportMaterialUploadFailure(
             material->Identity.NativeHash, material->Generation,
             fmt::format("PBR material {:016X}: {}", material->Identity.NativeHash, exception.what()));
         return active();

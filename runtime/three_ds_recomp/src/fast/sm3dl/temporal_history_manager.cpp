@@ -1,10 +1,10 @@
-#include "fast/oot3d/temporal_history_manager.h"
+#include "fast/sm3dl/temporal_history_manager.h"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 float DistanceSquared(const std::array<float, 3>& a,
@@ -127,4 +127,4 @@ void TemporalHistoryManager::Invalidate(const SceneViewKey& key) {
 
 uint64_t TemporalHistoryManager::Epoch() const { return mEpoch; }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

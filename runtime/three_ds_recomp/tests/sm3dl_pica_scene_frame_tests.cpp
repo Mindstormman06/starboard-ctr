@@ -1,13 +1,13 @@
-#include "fast/oot3d/native_scene_view.h"
-#include "fast/oot3d/pica_directional_shadow_semantics.h"
-#include "fast/oot3d/pica_scene_frame.h"
-#include "fast/oot3d/pica_scene_publication_adapter.h"
-#include "fast/oot3d/pica_uniform_layout.h"
-#include "fast/oot3d/title_render_backend.h"
+#include "fast/sm3dl/native_scene_view.h"
+#include "fast/sm3dl/pica_directional_shadow_semantics.h"
+#include "fast/sm3dl/pica_scene_frame.h"
+#include "fast/sm3dl/pica_scene_publication_adapter.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
+#include "fast/sm3dl/title_render_backend.h"
 #include "fast/renderer3ds/pica_shader_hooks.h"
 #include "fast/renderer3ds/pica_room_shadow_selection.h"
-#include "oot3d/renderer/pica_render_backend.h"
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "sm3dl/renderer/pica_render_backend.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 
 #include <gtest/gtest.h>
 
@@ -21,9 +21,9 @@
 
 namespace {
 
-TEST(Oot3dTitleRenderBackend,
+TEST(Sm3dlTitleRenderBackend,
      KeepsTitleHooksOutsideTheSharedPicaBackendContract) {
-    Fast::Oot3d::TitleRenderBackend backend;
+    Fast::Sm3dl::TitleRenderBackend backend;
     std::string error;
     EXPECT_TRUE(backend.PrepareOverlay(&error));
     EXPECT_FALSE(backend.PublishSceneView({}));
@@ -33,68 +33,68 @@ TEST(Oot3dTitleRenderBackend,
 }
 
 static_assert(std::is_same_v<
-              Fast::Oot3d::PerspectiveViewState,
+              Fast::Sm3dl::PerspectiveViewState,
               Fast::Renderer3ds::PicaPerspectiveCameraState>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::NativeFrameTemporalSample,
+              Fast::Sm3dl::NativeFrameTemporalSample,
               Fast::Renderer3ds::PicaFrameTemporalSample>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::NativeViewFamily,
+              Fast::Sm3dl::NativeViewFamily,
               Fast::Renderer3ds::PicaViewFamily>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaSceneResolvedRasterState,
+              Fast::Sm3dl::PicaSceneResolvedRasterState,
               Fast::Renderer3ds::PicaSceneResolvedRasterState>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaSceneRenderTargetState,
+              Fast::Sm3dl::PicaSceneRenderTargetState,
               Fast::Renderer3ds::PicaSceneRenderTargetState>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaSceneResolvedMaterialState,
+              Fast::Sm3dl::PicaSceneResolvedMaterialState,
               Fast::Renderer3ds::PicaSceneResolvedMaterialState>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaFragmentFeatureView,
+              Sm3dl::Renderer::PicaFragmentFeatureView,
               Fast::Renderer3ds::PicaFragmentFeatureView>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaShaderSourceIdentity,
+              Sm3dl::Renderer::PicaShaderSourceIdentity,
               Fast::Renderer3ds::PicaShaderSourceIdentity>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaCompositionDomain,
+              Sm3dl::Renderer::PicaCompositionDomain,
               Fast::Renderer3ds::PicaCompositionDomain>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaCompositionSequenceView,
+              Sm3dl::Renderer::PicaCompositionSequenceView,
               Fast::Renderer3ds::PicaCompositionSequenceView>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaDrawView,
+              Sm3dl::Renderer::PicaDrawView,
               Fast::Renderer3ds::PicaDrawView>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaDisplayTransferView,
+              Sm3dl::Renderer::PicaDisplayTransferView,
               Fast::Renderer3ds::PicaDisplayTransferView>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaPresentationStateSnapshot,
+              Sm3dl::Renderer::PicaPresentationStateSnapshot,
               Fast::Renderer3ds::PicaPresentationStateSnapshot>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaRenderBackend,
+              Sm3dl::Renderer::PicaRenderBackend,
               Fast::Renderer3ds::PicaRenderBackend>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaShaderHookLayout,
+              Sm3dl::Renderer::PicaShaderHookLayout,
               Fast::Renderer3ds::PicaShaderHookLayout>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaVertexShaderHookLayout,
+              Sm3dl::Renderer::PicaVertexShaderHookLayout,
               Fast::Renderer3ds::PicaVertexShaderHookLayout>);
 static_assert(std::is_same_v<
-              Oot3d::Renderer::PicaTemporalVertexProgramView,
+              Sm3dl::Renderer::PicaTemporalVertexProgramView,
               Fast::Renderer3ds::PicaTemporalVertexProgramView>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaNriPackedVertexBinding,
+              Fast::Sm3dl::PicaNriPackedVertexBinding,
               Fast::Renderer3ds::PicaNriPackedVertexBinding>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaNativeLightingState,
+              Fast::Sm3dl::PicaNativeLightingState,
               Fast::Renderer3ds::PicaNativeLightingState>);
 static_assert(std::is_same_v<
-              Fast::Oot3d::PicaSceneDrawRecord,
+              Fast::Sm3dl::PicaSceneDrawRecord,
               Fast::Renderer3ds::PicaResolvedDrawRecord>);
 
-Oot3d::Renderer::PicaVertexShaderHookLayout BuildTransformHooks(size_t sourceSize) {
-    using namespace Oot3d::Renderer;
+Sm3dl::Renderer::PicaVertexShaderHookLayout BuildTransformHooks(size_t sourceSize) {
+    using namespace Sm3dl::Renderer;
     PicaVertexShaderHookLayout hooks;
     hooks.SchemaVersion = kPicaShaderHookSchemaVersion;
     hooks.SourceSize = sourceSize;
@@ -107,29 +107,29 @@ Oot3d::Renderer::PicaVertexShaderHookLayout BuildTransformHooks(size_t sourceSiz
     return hooks;
 }
 
-Fast::Oot3d::PicaSceneDrawRecordDesc BuildDraw(
+Fast::Sm3dl::PicaSceneDrawRecordDesc BuildDraw(
     std::string_view shaderSource,
-    std::span<const Fast::Oot3d::PicaNriPackedVertexBinding> layoutBindings,
-    std::span<const Fast::Oot3d::PicaNriPackedVertexAttribute> layoutAttributes,
-    std::span<const Fast::Oot3d::PicaSceneVertexBufferBinding> vertexBindings,
+    std::span<const Fast::Sm3dl::PicaNriPackedVertexBinding> layoutBindings,
+    std::span<const Fast::Sm3dl::PicaNriPackedVertexAttribute> layoutAttributes,
+    std::span<const Fast::Sm3dl::PicaSceneVertexBufferBinding> vertexBindings,
     std::span<const uint8_t> uniforms = {},
     std::span<const uint8_t> fragmentUniforms = {},
-    Oot3d::Renderer::PicaFragmentFeatureView fragmentFeatures = {}) {
-    Fast::Oot3d::PicaSceneDrawRecordDesc draw;
+    Sm3dl::Renderer::PicaFragmentFeatureView fragmentFeatures = {}) {
+    Fast::Sm3dl::PicaSceneDrawRecordDesc draw;
     draw.SubmissionId = 17U;
     draw.CommandListAddress = 0x14004000U;
     draw.CommandListOffsetWords = 12U;
     draw.CompositionDomain =
-        Oot3d::Renderer::PicaCompositionDomain::Scene;
+        Sm3dl::Renderer::PicaCompositionDomain::Scene;
     draw.Composition = {
-        Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld,
-        Oot3d::Renderer::PicaCompositionProvenance::NativeCmbDrawPass,
+        Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld,
+        Sm3dl::Renderer::PicaCompositionProvenance::NativeCmbDrawPass,
         0x0030F4D0U,
         0U,
     };
     draw.Raster = {
         .SchemaVersion =
-            Fast::Oot3d::kPicaSceneResolvedRasterStateSchemaVersion,
+            Fast::Sm3dl::kPicaSceneResolvedRasterStateSchemaVersion,
         .NativeViewportX = 0.0F,
         .NativeViewportY = 0.0F,
         .NativeViewportWidth = 400.0F,
@@ -154,7 +154,7 @@ Fast::Oot3d::PicaSceneDrawRecordDesc BuildDraw(
     };
     draw.RenderTarget = {
         .SchemaVersion =
-            Fast::Oot3d::kPicaSceneRenderTargetStateSchemaVersion,
+            Fast::Sm3dl::kPicaSceneRenderTargetStateSchemaVersion,
         .RenderTargetNamespace = 23U,
         .ColorPhysicalAddress = 0x18100000U,
         .DepthPhysicalAddress = 0x18200000U,
@@ -201,12 +201,12 @@ Fast::Oot3d::PicaSceneDrawRecordDesc BuildDraw(
     draw.VertexLayoutBindings = layoutBindings;
     draw.VertexLayoutAttributes = layoutAttributes;
     draw.Material.SchemaVersion =
-        Fast::Oot3d::kPicaSceneResolvedMaterialStateSchemaVersion;
+        Fast::Sm3dl::kPicaSceneResolvedMaterialStateSchemaVersion;
     draw.Material.Topology =
-        Fast::Oot3d::PicaSceneTopology::TriangleList;
-    draw.Material.CullMode = Fast::Oot3d::PicaSceneCullMode::Back;
+        Fast::Sm3dl::PicaSceneTopology::TriangleList;
+    draw.Material.CullMode = Fast::Sm3dl::PicaSceneCullMode::Back;
     draw.Material.FrontFace =
-        Fast::Oot3d::PicaSceneFrontFace::CounterClockwise;
+        Fast::Sm3dl::PicaSceneFrontFace::CounterClockwise;
     draw.UniformBuffer = { 0x1000U, 4096U };
     draw.VertexUniformOffset = 256U;
     draw.VertexUniformSize = 1024U;
@@ -229,8 +229,8 @@ Fast::Oot3d::PicaSceneDrawRecordDesc BuildDraw(
     return draw;
 }
 
-TEST(Oot3dPicaSceneFrame, ReportsTheColourTargetsTheFrameSceneDrewInto) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, ReportsTheColourTargetsTheFrameSceneDrewInto) {
+    using namespace Fast::Sm3dl;
     std::string shader = "#version 450\nvoid main(){}\n";
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 0U, 16U, false },
@@ -249,7 +249,7 @@ TEST(Oot3dPicaSceneFrame, ReportsTheColourTargetsTheFrameSceneDrewInto) {
               PicaSceneRecordStatus::Recorded);
     auto uiDraw =
         BuildDraw(shader, layoutBindings, layoutAttributes, vertexBindings);
-    uiDraw.CompositionDomain = Oot3d::Renderer::PicaCompositionDomain::Ui;
+    uiDraw.CompositionDomain = Sm3dl::Renderer::PicaCompositionDomain::Ui;
     uiDraw.RenderTarget.ColorPhysicalAddress = 0x18300000U;
     ASSERT_EQ(frame.Record(uiDraw), PicaSceneRecordStatus::Recorded);
 
@@ -263,8 +263,8 @@ TEST(Oot3dPicaSceneFrame, ReportsTheColourTargetsTheFrameSceneDrewInto) {
     EXPECT_FALSE(frame.HasSceneDrawOnColorTarget(0x18100000U));
 }
 
-TEST(Oot3dPicaSceneFrame, RecordsGpuResourcesWithoutGeometryPayloadCopies) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, RecordsGpuResourcesWithoutGeometryPayloadCopies) {
+    using namespace Fast::Sm3dl;
     std::string shader = "#version 450\nvoid main(){}\n";
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 0U, 16U, false },
@@ -314,11 +314,11 @@ TEST(Oot3dPicaSceneFrame, RecordsGpuResourcesWithoutGeometryPayloadCopies) {
     EXPECT_EQ(draw.GeometryIdentity, 67U);
     EXPECT_EQ(draw.CommandListAddress, 0x14004000U);
     EXPECT_EQ(draw.CompositionDomain,
-              Oot3d::Renderer::PicaCompositionDomain::Scene);
+              Sm3dl::Renderer::PicaCompositionDomain::Scene);
     EXPECT_EQ(draw.Composition.Layer,
-              Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld);
+              Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld);
     EXPECT_EQ(draw.Composition.Provenance,
-              Oot3d::Renderer::PicaCompositionProvenance::NativeCmbDrawPass);
+              Sm3dl::Renderer::PicaCompositionProvenance::NativeCmbDrawPass);
     EXPECT_EQ(draw.Composition.SourcePc, 0x0030F4D0U);
     ASSERT_TRUE(draw.Raster.Available());
     EXPECT_FLOAT_EQ(draw.Raster.NativeViewportWidth, 400.0F);
@@ -358,9 +358,9 @@ TEST(Oot3dPicaSceneFrame, RecordsGpuResourcesWithoutGeometryPayloadCopies) {
               recordedBindings.data());
 }
 
-TEST(Oot3dPicaSceneFrame,
+TEST(Sm3dlPicaSceneFrame,
      InternsCanonicalVertexHooksAndRejectsConflictingMetadata) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr std::string_view shader = "#version 450\nvoid main(){}\n";
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{{
         {0U, 16U, false},
@@ -387,8 +387,8 @@ TEST(Oot3dPicaSceneFrame,
               PicaSceneRecordStatus::ShaderIdentityConflict);
 }
 
-TEST(Oot3dPicaSceneFrame, ValidatesPreidentifiedSourcesAndLegacyCallers) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, ValidatesPreidentifiedSourcesAndLegacyCallers) {
+    using namespace Fast::Sm3dl;
     constexpr std::string_view source = "#version 450\nvoid main(){}\n";
     const std::array<PicaNriPackedVertexBinding, 1> bindings{{{0U, 16U, false}}};
     const std::array<PicaNriPackedVertexAttribute, 1> attributes{{
@@ -417,15 +417,15 @@ TEST(Oot3dPicaSceneFrame, ValidatesPreidentifiedSourcesAndLegacyCallers) {
     EXPECT_EQ(frame.Record(draw), PicaSceneRecordStatus::Recorded);
 }
 
-TEST(Oot3dPicaSceneFrame, UniformVersionsUsePortableContentHashWithoutChangingTexturePackIdentity) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, UniformVersionsUsePortableContentHashWithoutChangingTexturePackIdentity) {
+    using namespace Fast::Sm3dl;
     EXPECT_EQ(HashPicaUniformBytes({}), 0U);
     std::array<uint8_t, 4097> storage{};
     for (size_t i = 0; i < storage.size(); ++i) storage[i] = static_cast<uint8_t>(i * 17U);
     for (const size_t length : {1U, 3U, 4U, 8U, 16U, 17U, 32U, 33U, 64U, 65U, 4096U}) {
         const auto bytes = std::span<const uint8_t>(storage).subspan(1U, length);
         const uint64_t version = HashPicaUniformBytes(bytes);
-        EXPECT_EQ(version, ::Oot3d::Renderer::AzaharCityHash64(bytes));
+        EXPECT_EQ(version, ::Sm3dl::Renderer::AzaharCityHash64(bytes));
         storage[length] ^= 1U;
         EXPECT_NE(version, HashPicaUniformBytes(bytes));
         storage[length] ^= 1U;
@@ -433,8 +433,8 @@ TEST(Oot3dPicaSceneFrame, UniformVersionsUsePortableContentHashWithoutChangingTe
     }
 }
 
-TEST(Oot3dPicaSceneFrame, InternsShaderAndLayoutAcrossFrames) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, InternsShaderAndLayoutAcrossFrames) {
+    using namespace Fast::Sm3dl;
     constexpr std::string_view shader = "#version 450\nvoid main(){}\n";
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 2U, 16U, false },
@@ -471,9 +471,9 @@ TEST(Oot3dPicaSceneFrame, InternsShaderAndLayoutAcrossFrames) {
     EXPECT_EQ(frame.Draws()[0].VertexLayout, layoutIdentity);
 }
 
-TEST(Oot3dPicaSceneFrame,
+TEST(Sm3dlPicaSceneFrame,
      IncludesRigidAndSkinnedPerspectiveShadowCasters) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr size_t floatOffset = 80U;
     constexpr size_t vec4Bytes = 4U * sizeof(float);
     std::vector<uint8_t> uniforms(floatOffset + 96U * vec4Bytes);
@@ -544,8 +544,8 @@ TEST(Oot3dPicaSceneFrame,
     EXPECT_EQ(frame.Stats().DirectionalShadowCasterCount, 2U);
 }
 
-TEST(Oot3dPicaSceneFrame, RetainsCanonicalMaterialAndResolvedTextureBindings) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, RetainsCanonicalMaterialAndResolvedTextureBindings) {
+    using namespace Fast::Sm3dl;
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 0U, 16U, false },
     } };
@@ -593,29 +593,29 @@ TEST(Oot3dPicaSceneFrame, RetainsCanonicalMaterialAndResolvedTextureBindings) {
     draw.EffectiveFragmentShaderKey = 89U;
     draw.EffectiveFragmentShaderSource = "effective fragment";
     draw.Material.LogicOperation =
-        Oot3d::Renderer::PicaLogicOperation::Xor;
+        Sm3dl::Renderer::PicaLogicOperation::Xor;
     draw.Material.Blend.Enabled = true;
     draw.Material.Blend.EquationRgb =
-        Oot3d::Renderer::NativeBlendEquation::ReverseSubtract;
+        Sm3dl::Renderer::NativeBlendEquation::ReverseSubtract;
     draw.Material.Blend.SourceRgb =
-        Oot3d::Renderer::NativeBlendFactor::SourceAlpha;
+        Sm3dl::Renderer::NativeBlendFactor::SourceAlpha;
     draw.Material.Blend.DestRgb =
-        Oot3d::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
+        Sm3dl::Renderer::NativeBlendFactor::OneMinusSourceAlpha;
     draw.Material.Blend.ConstantColor[2] = 0.75F;
     draw.Material.AlphaTestEnabled = true;
     draw.Material.AlphaCompare =
-        Oot3d::Renderer::PicaCompareFunction::NotEqual;
+        Sm3dl::Renderer::PicaCompareFunction::NotEqual;
     draw.Material.AlphaReference = 0x5aU;
     draw.Material.DepthCompare =
-        Oot3d::Renderer::PicaCompareFunction::LessOrEqual;
+        Sm3dl::Renderer::PicaCompareFunction::LessOrEqual;
     draw.Material.Stencil.Enabled = true;
     draw.Material.Stencil.Compare =
-        Oot3d::Renderer::PicaCompareFunction::Equal;
+        Sm3dl::Renderer::PicaCompareFunction::Equal;
     draw.Material.Stencil.Reference = 7U;
     draw.Material.Stencil.CompareMask = 0xf0U;
     draw.Material.Stencil.WriteMask = 0x0fU;
     draw.Material.Stencil.Pass =
-        Oot3d::Renderer::PicaStencilAction::Replace;
+        Sm3dl::Renderer::PicaStencilAction::Replace;
     draw.Textures = textures;
     ASSERT_EQ(frame.Record(draw), PicaSceneRecordStatus::Recorded);
     textures[0].PhysicalAddress = 0U;
@@ -635,17 +635,17 @@ TEST(Oot3dPicaSceneFrame, RetainsCanonicalMaterialAndResolvedTextureBindings) {
     EXPECT_EQ(recorded.FragmentUniformSize, 512U);
     EXPECT_TRUE(recorded.Material.Available());
     EXPECT_EQ(recorded.Material.LogicOperation,
-              Oot3d::Renderer::PicaLogicOperation::Xor);
+              Sm3dl::Renderer::PicaLogicOperation::Xor);
     EXPECT_EQ(recorded.Material.Blend.EquationRgb,
-              Oot3d::Renderer::NativeBlendEquation::ReverseSubtract);
+              Sm3dl::Renderer::NativeBlendEquation::ReverseSubtract);
     EXPECT_FLOAT_EQ(recorded.Material.Blend.ConstantColor[2], 0.75F);
     EXPECT_EQ(recorded.Material.AlphaCompare,
-              Oot3d::Renderer::PicaCompareFunction::NotEqual);
+              Sm3dl::Renderer::PicaCompareFunction::NotEqual);
     EXPECT_EQ(recorded.Material.AlphaReference, 0x5aU);
     EXPECT_EQ(recorded.Material.DepthCompare,
-              Oot3d::Renderer::PicaCompareFunction::LessOrEqual);
+              Sm3dl::Renderer::PicaCompareFunction::LessOrEqual);
     EXPECT_EQ(recorded.Material.Stencil.Pass,
-              Oot3d::Renderer::PicaStencilAction::Replace);
+              Sm3dl::Renderer::PicaStencilAction::Replace);
     EXPECT_EQ(recorded.BoundTextureMask, 1U << 1U);
     EXPECT_EQ(recorded.Textures[1].PhysicalAddress, 0x18000000U);
     EXPECT_EQ(recorded.Textures[1].NativeImageHandle, 0x3000U);
@@ -656,9 +656,9 @@ TEST(Oot3dPicaSceneFrame, RetainsCanonicalMaterialAndResolvedTextureBindings) {
     EXPECT_EQ(frame.Stats().ResolvedMaterialStateCount, 1U);
 }
 
-TEST(Oot3dPicaSceneFrame, RetainsFragmentHooksAndTheNativeLightingLut) {
-    using namespace Fast::Oot3d;
-    using Oot3d::Renderer::PicaShaderHook;
+TEST(Sm3dlPicaSceneFrame, RetainsFragmentHooksAndTheNativeLightingLut) {
+    using namespace Fast::Sm3dl;
+    using Sm3dl::Renderer::PicaShaderHook;
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 0U, 16U, false },
     } };
@@ -669,11 +669,11 @@ TEST(Oot3dPicaSceneFrame, RetainsFragmentHooksAndTheNativeLightingLut) {
         { 0U, 0U, 4096U, 16U },
     } };
     constexpr std::string_view kFragment = "void main() { // TEV\n // DEPTH\n}\n";
-    Oot3d::Renderer::PicaShaderHookLayout hooks;
-    hooks.SchemaVersion = Oot3d::Renderer::kPicaShaderHookSchemaVersion;
+    Sm3dl::Renderer::PicaShaderHookLayout hooks;
+    hooks.SchemaVersion = Sm3dl::Renderer::kPicaShaderHookSchemaVersion;
     hooks.SourceSize = kFragment.size();
-    hooks.Outputs = {Oot3d::Renderer::kPicaFragmentOutputContractSchemaVersion, 1U, 0U,
-                     Oot3d::Renderer::PicaFragmentDepthOutput::ExplicitNative, false, false};
+    hooks.Outputs = {Sm3dl::Renderer::kPicaFragmentOutputContractSchemaVersion, 1U, 0U,
+                     Sm3dl::Renderer::PicaFragmentDepthOutput::ExplicitNative, false, false};
     hooks.Offsets[static_cast<size_t>(PicaShaderHook::GlobalDeclarations)] = 0U;
     hooks.Offsets[static_cast<size_t>(PicaShaderHook::AfterNativeTev)] = kFragment.find("// TEV");
     hooks.Offsets[static_cast<size_t>(PicaShaderHook::BeforeDepth)] = kFragment.find(" // DEPTH");
@@ -720,9 +720,9 @@ TEST(Oot3dPicaSceneFrame, RetainsFragmentHooksAndTheNativeLightingLut) {
     EXPECT_EQ(frame.Draws().size(), 1U);
 }
 
-TEST(Oot3dPicaSceneFrame,
+TEST(Sm3dlPicaSceneFrame,
      PublishesTypedNativeEnvironmentAndVersionedUniformSlices) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     constexpr size_t floatOffset = 80U;
     constexpr size_t vec4Bytes = 4U * sizeof(float);
     std::vector<uint8_t> vertexUniforms(floatOffset + 96U * vec4Bytes);
@@ -816,15 +816,15 @@ TEST(Oot3dPicaSceneFrame,
     const std::array<PicaSceneVertexBufferBinding, 1> vertexBindings{{
         {0U, 0U, 4096U, 16U},
     }};
-    Oot3d::Renderer::PicaFragmentFeatureView features;
+    Sm3dl::Renderer::PicaFragmentFeatureView features;
     features.SchemaVersion =
-        Oot3d::Renderer::kPicaFragmentFeatureSchemaVersion;
+        Sm3dl::Renderer::kPicaFragmentFeatureSchemaVersion;
     features.FragmentLightingEnabled = true;
     features.FogEnabled = true;
     features.FogFlip = true;
     features.FogMode = 5U;
     features.FragmentLighting.SchemaVersion =
-        Oot3d::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
+        Sm3dl::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
     features.FragmentLighting.ActiveLightCount = 2U;
     features.FragmentLighting.LightPermutation[0] = 3U;
     features.FragmentLighting.LightPermutation[1] = 5U;
@@ -901,8 +901,8 @@ TEST(Oot3dPicaSceneFrame,
               NativeSceneSemanticAvailability::Available);
 }
 
-TEST(Oot3dPicaSceneFrame, PublishesTypedCurrentAndPreviousTransformAndSkeletonSlices) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, PublishesTypedCurrentAndPreviousTransformAndSkeletonSlices) {
+    using namespace Fast::Sm3dl;
     constexpr std::string_view shader = "native transform";
     constexpr size_t floatOffset = 80U;
     constexpr size_t vec4Bytes = 4U * sizeof(float);
@@ -1006,8 +1006,8 @@ TEST(Oot3dPicaSceneFrame, PublishesTypedCurrentAndPreviousTransformAndSkeletonSl
     EXPECT_EQ(semantics->PreviousSkeleton, NativeSceneSemanticAvailability::Unavailable);
 }
 
-TEST(Oot3dPicaSceneFrame, RejectsConflictingShaderIdentityAndInvalidRanges) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlPicaSceneFrame, RejectsConflictingShaderIdentityAndInvalidRanges) {
+    using namespace Fast::Sm3dl;
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 0U, 16U, false },
     } };
@@ -1049,8 +1049,8 @@ TEST(Oot3dPicaSceneFrame, RejectsConflictingShaderIdentityAndInvalidRanges) {
     EXPECT_EQ(frame.Stats().RejectedDrawCount, 7U);
 }
 
-TEST(Oot3dNativeSceneView, ReferencesFrameAndTracksCameraHistory) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlNativeSceneView, ReferencesFrameAndTracksCameraHistory) {
+    using namespace Fast::Sm3dl;
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 0U, 16U, false },
     } };
@@ -1128,8 +1128,8 @@ TEST(Oot3dNativeSceneView, ReferencesFrameAndTracksCameraHistory) {
               &*view.CurrentViewFamily());
 }
 
-TEST(Oot3dNativeSceneView, SharesOneTemporalSampleAcrossStereoViewFamily) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlNativeSceneView, SharesOneTemporalSampleAcrossStereoViewFamily) {
+    using namespace Fast::Sm3dl;
 
     PicaSceneFrame frame;
     frame.BeginFrame(0U, 40U);
@@ -1188,8 +1188,8 @@ TEST(Oot3dNativeSceneView, SharesOneTemporalSampleAcrossStereoViewFamily) {
     EXPECT_EQ(view.CurrentViewFamily()->Views[0].PoseVersion, 203U);
 }
 
-TEST(Oot3dNativeSceneView, ExposesKnownDataAndMarksMissingSemantics) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlNativeSceneView, ExposesKnownDataAndMarksMissingSemantics) {
+    using namespace Fast::Sm3dl;
     const std::array<PicaNriPackedVertexBinding, 1> layoutBindings{ {
         { 0U, 16U, false },
     } };
@@ -1232,9 +1232,9 @@ TEST(Oot3dNativeSceneView, ExposesKnownDataAndMarksMissingSemantics) {
     EXPECT_EQ(semantics->PicaDraw, &frame.Draws().front());
     ASSERT_NE(semantics->Composition, nullptr);
     EXPECT_EQ(semantics->Composition->Layer,
-              Oot3d::Renderer::PicaCompositionLayer::OpaqueWorld);
+              Sm3dl::Renderer::PicaCompositionLayer::OpaqueWorld);
     EXPECT_EQ(semantics->Composition->Provenance,
-              Oot3d::Renderer::PicaCompositionProvenance::NativeCmbDrawPass);
+              Sm3dl::Renderer::PicaCompositionProvenance::NativeCmbDrawPass);
     ASSERT_TRUE(semantics->Raster.Available());
     EXPECT_EQ(semantics->Raster.ResolvedState,
               &frame.Draws().front().Raster);
@@ -1272,9 +1272,9 @@ TEST(Oot3dNativeSceneView, ExposesKnownDataAndMarksMissingSemantics) {
     EXPECT_FALSE(view.DescribeDraw(1U).has_value());
 }
 
-TEST(Oot3dPicaScenePublication,
+TEST(Sm3dlPicaScenePublication,
      AdaptsConcretePayloadsToShared3dsCapabilities) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaSceneFrame frame;
     frame.BeginFrame(0U, 35U);
 
@@ -1303,7 +1303,7 @@ TEST(Oot3dPicaScenePublication,
               &*sceneView.CurrentPerspective());
     EXPECT_TRUE(::Fast::Renderer::ResolveExtensionSceneCapabilities(
                     adapter.View(),
-                    BuildOot3dGeometryProviderSceneRequirements())
+                    BuildSm3dlGeometryProviderSceneRequirements())
                     .Complete());
 
     camera.CameraAvailable = false;
@@ -1313,15 +1313,15 @@ TEST(Oot3dPicaScenePublication,
     EXPECT_EQ(adapter.ResolvePerspectiveCamera(), nullptr);
     EXPECT_EQ(::Fast::Renderer::ResolveExtensionSceneCapabilities(
                   adapter.View(),
-                  BuildOot3dGeometryProviderSceneRequirements())
+                  BuildSm3dlGeometryProviderSceneRequirements())
                   .Status,
               ::Fast::Renderer::ExtensionSceneCapabilityResolutionStatus::
                   MissingCapability);
 }
 
-TEST(Oot3dDirectionalShadowSemantics,
+TEST(Sm3dlDirectionalShadowSemantics,
      ClustersNativeLightsInWorldSpaceAndWeightsSceneGeometry) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaSceneDrawRecord first;
     first.VertexOrIndexCount = 100U;
     first.NativeTransform.CurrentViewToWorld =
@@ -1364,8 +1364,8 @@ TEST(Oot3dDirectionalShadowSemantics,
     EXPECT_NEAR(selection.WorldDirectionTowardSource[2], 0.0F, 1.0e-5F);
 }
 
-TEST(Oot3dDirectionalShadowSemantics, NativeEnvironmentCastsFromStrongestSourceAboveHorizon) {
-    using namespace Fast::Oot3d;
+TEST(Sm3dlDirectionalShadowSemantics, NativeEnvironmentCastsFromStrongestSourceAboveHorizon) {
+    using namespace Fast::Sm3dl;
     // The brighter source lights from below the horizon: it lights, but the
     // shadow comes from the source above.
     auto sources = std::make_shared<Fast::Renderer3ds::PicaSceneDirectionalLights>();
@@ -1391,9 +1391,9 @@ TEST(Oot3dDirectionalShadowSemantics, NativeEnvironmentCastsFromStrongestSourceA
     EXPECT_EQ(ResolvePicaDirectionalShadowLightSelection(draws).ShadowStrength, 0.5F);
 }
 
-TEST(Oot3dDirectionalShadowSemantics,
+TEST(Sm3dlDirectionalShadowSemantics,
      ReceiverPreservesAmbientAndUnmatchedNativeLights) {
-    using namespace Fast::Oot3d;
+    using namespace Fast::Sm3dl;
     PicaNativeLightingState lighting;
     lighting.Available = true;
     lighting.Enabled = true;

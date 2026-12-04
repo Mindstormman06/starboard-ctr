@@ -1,17 +1,17 @@
 // Host input polling of the A32 window and the TopScreen pause transitions it drives.
-#include "oot3d_native_a32_window_shared.h"
-#include "fast/oot3d/gl_widescreen_menu_policy.h"
-#include "oot3d_native_settings_menu_runtime.h"
-#include "oot3d_native_controller_tap_latch.h"
+#include "sm3dl_native_a32_window_shared.h"
+#include "fast/sm3dl/gl_widescreen_menu_policy.h"
+#include "sm3dl_native_settings_menu_runtime.h"
+#include "sm3dl_native_controller_tap_latch.h"
 #if defined(__SWITCH__)
-#include "fast/oot3d/debug_menu.h"
+#include "fast/sm3dl/debug_menu.h"
 #endif
 
 #if defined(__SWITCH__)
 #include <mutex>
 #endif
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 #if defined(__SWITCH__)
 namespace {
@@ -90,7 +90,7 @@ SwitchTouchSample SampleSwitchTouch(bool guestRefreshWillConsume) {
 #endif
 
 namespace {
-// config/input_tap_latch (oot3d_native_controller_tap_latch.h).
+// config/input_tap_latch (sm3dl_native_controller_tap_latch.h).
 bool ControllerTapLatchEnabled() {
   static const bool enabled = [] {
 #if defined(__SWITCH__)
@@ -100,15 +100,15 @@ bool ControllerTapLatchEnabled() {
     file.get(first);
     return first != '0';
 #else
-    const char *value = std::getenv("TRIAEVUM_INPUT_TAP_LATCH");
+    const char *value = std::getenv("SM3DL_INPUT_TAP_LATCH");
     return value != nullptr && value[0] == '1';
 #endif
   }();
   return enabled;
 }
 
-Oot3dNativeGame::ControllerTapLatch &ControllerTaps() {
-  static Oot3dNativeGame::ControllerTapLatch latch;
+Sm3dlNativeGame::ControllerTapLatch &ControllerTaps() {
+  static Sm3dlNativeGame::ControllerTapLatch latch;
   return latch;
 }
 
@@ -126,23 +126,23 @@ int ObserveControllerTapEvent(void *, SDL_Event *event) {
 }
 } // namespace
 
-Oot3dNativeGame::NativeA32InputFrame
+Sm3dlNativeGame::NativeA32InputFrame
 PollNativeA32Input(Fast::Fast3dWindow &window,
                    bool nativeFrontendTouchEnabled,
                    bool hostGuiVisible,
                    bool topScreenUiProfile,
                    bool topScreenFreeCameraEnabled,
-                   Oot3dNativeGame::NativeControlConfigRuntime &controls,
-                   const Oot3dNativeGame::NativeAimProfileTransform
+                   Sm3dlNativeGame::NativeControlConfigRuntime &controls,
+                   const Sm3dlNativeGame::NativeAimProfileTransform
                        &aimTransform,
                    double samplePeriodSeconds,
                    bool guestRefreshWillConsume,
                    NativeControlPollingState &pollingState,
                    bool widescreenMenuCorners,
                    bool lowerScreenPictureInPicture,
-                   const Oot3dNativeGame::NativeA32SingleScreenTouchMapper
+                   const Sm3dlNativeGame::NativeA32SingleScreenTouchMapper
                        *singleScreenTouch) {
-  using namespace Oot3dNativeGame;
+  using namespace Sm3dlNativeGame;
   // The controller state SDL hands out is the one of its last update. That
   // update used to happen only when the render thread pumped the window's
   // events (window.StartFrame, queued for this pass just before this call
@@ -151,7 +151,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   // pads here first gives the step the state of this moment. SDL guards its
   // joystick state with its own lock, so the render thread's pump may run at
   // the same time. Switch: config/input_direct_poll containing "0" turns it
-  // off; desktop: TRIAEVUM_INPUT_DIRECT_POLL=0.
+  // off; desktop: SM3DL_INPUT_DIRECT_POLL=0.
   static const bool directPoll = [] {
 #if defined(__SWITCH__)
     std::ifstream file("sdmc:/switch/sm3dl/config/input_direct_poll");
@@ -159,7 +159,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
     if (file) file.get(first);
     return first != '0';
 #else
-    const char *value = std::getenv("TRIAEVUM_INPUT_DIRECT_POLL");
+    const char *value = std::getenv("SM3DL_INPUT_DIRECT_POLL");
     return value == nullptr || value[0] != '0';
 #endif
   }();
@@ -186,14 +186,14 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
     pollingState.PreviousControllerButtons = pollingState.PendingControllerButtons = 0;
   }
   pollingState.ControllerInstance = selectedController.InstanceId;
-  // In-game settings menu (oot3d_native_settings_menu_runtime.h): both
+  // In-game settings menu (sm3dl_native_settings_menu_runtime.h): both
   // stick buttons held for half a second open and close it (F3 on the
   // desktop). It takes the place of the upstream debug-menu toggle, which
   // drew nothing on this port. While it is open the game sees host UI (no
   // buttons, sticks or touch) and the pad drives the menu.
   {
     SDL_GameController *pad = selectedController.Controller;
-    Oot3dNativeGame::SettingsMenu::Buttons menuButtons;
+    Sm3dlNativeGame::SettingsMenu::Buttons menuButtons;
     if (pad != nullptr) {
       const auto held = [pad](SDL_GameControllerButton button) {
         return SDL_GameControllerGetButton(pad, button) != 0;
@@ -219,14 +219,14 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
     }
 #if !defined(__SWITCH__)
     menuButtons.Key = window.IsKeyDown(Ship::KbScancode::LUS_KB_F3);
-    if (Oot3dNativeGame::SettingsMenuRuntime::HoldsInput()) {
+    if (Sm3dlNativeGame::SettingsMenuRuntime::HoldsInput()) {
       menuButtons.Up = menuButtons.Up || window.IsKeyDown(Ship::KbScancode::LUS_KB_ARROWKEY_UP);
       menuButtons.Down = menuButtons.Down || window.IsKeyDown(Ship::KbScancode::LUS_KB_ARROWKEY_DOWN);
       menuButtons.A = menuButtons.A || window.IsKeyDown(Ship::KbScancode::LUS_KB_ENTER);
       menuButtons.B = menuButtons.B || window.IsKeyDown(Ship::KbScancode::LUS_KB_BACKSPACE);
     }
 #endif
-    if (Oot3dNativeGame::SettingsMenuRuntime::Sample(menuButtons)) {
+    if (Sm3dlNativeGame::SettingsMenuRuntime::Sample(menuButtons)) {
       hostGuiVisible = true;
       pollingState.PendingInputSeconds = 0.0;
     }
@@ -273,7 +273,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
       // when the button was let go before this poll (ControllerTapLatch).
       return ThreeDsRecomp::Input::IsSdlControllerButtonHeld(mController, binding, mTriggerThreshold) ||
              (mController != nullptr &&
-              Oot3dNativeGame::ControllerTapLatch::Has(mTapMask, static_cast<int>(binding)));
+              Sm3dlNativeGame::ControllerTapLatch::Has(mTapMask, static_cast<int>(binding)));
     }
 
    private:
@@ -445,7 +445,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
       // corners (the BACK tab) at the window's corners
       // (gl_widescreen_menu_policy.h); a touch there goes back to the corner
       // of the menu the game expects.
-      const auto remapped = Fast::Oot3d::RemapGlWidescreenCornerPointer(
+      const auto remapped = Fast::Sm3dl::RemapGlWidescreenCornerPointer(
           static_cast<float>(pointer.x), static_cast<float>(pointer.y),
           static_cast<float>(window.GetWidth()),
           static_cast<float>(window.GetHeight()));
@@ -456,18 +456,18 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
     // goes back to the lower-screen position of the element drawn there.
     const auto touch =
         singleScreenTouch != nullptr && *singleScreenTouch
-            ? Oot3dNativeGame::MapHostPointerToSingleScreenTouch(
+            ? Sm3dlNativeGame::MapHostPointerToSingleScreenTouch(
                   pointer.x, pointer.y, window.GetWidth(), window.GetHeight(),
                   pointerPressed, *singleScreenTouch)
-            : Oot3dNativeGame::MapHostPointerToNativeA32Touch(
+            : Sm3dlNativeGame::MapHostPointerToNativeA32Touch(
         pointer.x, pointer.y, window.GetWidth(), window.GetHeight(),
         pointerPressed,
         lowerScreenPictureInPicture
-            ? Oot3dNativeGame::NativeA32TouchPresentation::
+            ? Sm3dlNativeGame::NativeA32TouchPresentation::
                   LowerScreenPictureInPicture
         : topScreenUiProfile
-            ? Oot3dNativeGame::NativeA32TouchPresentation::TopScreen400x240
-            : Oot3dNativeGame::NativeA32TouchPresentation::
+            ? Sm3dlNativeGame::NativeA32TouchPresentation::TopScreen400x240
+            : Sm3dlNativeGame::NativeA32TouchPresentation::
                   NativeLowerScreen320x240);
     frame.Hid.TouchX = touch.X;
     frame.Hid.TouchY = touch.Y;
@@ -485,40 +485,40 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   return frame;
 }
 
-Oot3dNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
-    const Oot3dNativeGame::NativeA32InputFrame &physical,
-    const Oot3dNativeGame::NativeA32InputTimeline &timeline,
+Sm3dlNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
+    const Sm3dlNativeGame::NativeA32InputFrame &physical,
+    const Sm3dlNativeGame::NativeA32InputTimeline &timeline,
     uint32_t guestFrameIndex, uint32_t runFrameIndex,
     bool nativeFrontendTouchEnabled,
     bool topScreenStartRoutingEligible, bool topScreenUiProfile,
-    Oot3dNativeGame::NativeA32PolledButtonLatch &startButtonLatch,
-    Oot3dNativeGame::TopScreenStartRoutingState &startRoutingState,
-    const Oot3dNativeGame::CtrTitleTouchShortcut *touchShortcut,
+    Sm3dlNativeGame::NativeA32PolledButtonLatch &startButtonLatch,
+    Sm3dlNativeGame::TopScreenStartRoutingState &startRoutingState,
+    const Sm3dlNativeGame::CtrTitleTouchShortcut *touchShortcut,
     bool touchShortcutAllowed,
-    Oot3dNativeGame::CtrTouchShortcutState *touchShortcutState) {
+    Sm3dlNativeGame::CtrTouchShortcutState *touchShortcutState) {
   auto resolved = physical;
   if (timeline.Enabled()) {
     resolved = timeline.Sample(guestFrameIndex, runFrameIndex);
     resolved.Exit = physical.Exit;
   } else {
-    const uint32_t start = Oot3dNativeGame::NativeA32HidButtonMask(
-        Oot3dNativeGame::NativeA32HidButton::Start);
+    const uint32_t start = Sm3dlNativeGame::NativeA32HidButtonMask(
+        Sm3dlNativeGame::NativeA32HidButton::Start);
     const bool physicalStartHeld = (resolved.Hid.Buttons & start) != 0U;
-    if (Oot3dNativeGame::ResolveNativeA32PolledButton(
+    if (Sm3dlNativeGame::ResolveNativeA32PolledButton(
             physicalStartHeld, startButtonLatch)) {
       resolved.Hid.Buttons |= start;
     } else {
       resolved.Hid.Buttons &= ~start;
     }
   }
-  Oot3dNativeGame::ApplyTopScreenStartRouting(
+  Sm3dlNativeGame::ApplyTopScreenStartRouting(
       resolved, topScreenUiProfile, topScreenStartRoutingEligible,
       nativeFrontendTouchEnabled, true, startRoutingState);
   // A title's pad shortcut for a touch-only action (ctr_title_profile.h).
   // After the timeline, so a scripted button press taps as well. This sample
   // is the one the guest refresh consumes.
   if (touchShortcut != nullptr && touchShortcutState != nullptr) {
-    Oot3dNativeGame::ApplyCtrTitleTouchShortcut(
+    Sm3dlNativeGame::ApplyCtrTitleTouchShortcut(
         resolved, *touchShortcut, touchShortcutAllowed, true,
         *touchShortcutState);
   }
@@ -526,17 +526,17 @@ Oot3dNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
 }
 
 bool ResolveNativeA32TouchInputEnabled(
-    Oot3dNativeGame::NativeA32Memory &memory,
-    const Oot3dNativeGame::Oot3dNativeUiLifecycleBridge &uiLifecycleBridge,
+    Sm3dlNativeGame::NativeA32Memory &memory,
+    const Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge &uiLifecycleBridge,
     bool topScreenUiProfile) {
   bool nativePausePageActive = false;
   if (topScreenUiProfile) {
-    Oot3dNativeGame::TopScreenPauseDrawInputs pauseInputs;
+    Sm3dlNativeGame::TopScreenPauseDrawInputs pauseInputs;
     nativePausePageActive =
-        Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &pauseInputs) &&
+        Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &pauseInputs) &&
         pauseInputs.AnyPageGateActive;
   }
-  return Oot3dNativeGame::ResolveNativeA32TouchInputEnabled(
+  return Sm3dlNativeGame::ResolveNativeA32TouchInputEnabled(
       topScreenUiProfile,
       uiLifecycleBridge.NativeTouchPresentationActive(),
       // A touch on the title also reveals the withheld version choice.
@@ -545,4 +545,4 @@ bool ResolveNativeA32TouchInputEnabled(
       nativePausePageActive);
 }
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

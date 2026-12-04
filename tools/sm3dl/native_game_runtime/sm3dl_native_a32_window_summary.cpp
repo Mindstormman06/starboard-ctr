@@ -1,7 +1,7 @@
-// Runtime summary of the A32 window (runtime.json), moved verbatim from RunOot3dNativeA32Window.
-#include "oot3d_native_a32_window_summary.h"
+// Runtime summary of the A32 window (runtime.json), moved verbatim from RunSm3dlNativeA32Window.
+#include "sm3dl_native_a32_window_summary.h"
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) {
   const auto &launch = in.launch;
@@ -180,7 +180,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
           {"detail", event.Detail},
       });
     }
-    std::map<uint32_t, const Oot3dNativeGame::NativeA32CtrSvcEvent *>
+    std::map<uint32_t, const Sm3dlNativeGame::NativeA32CtrSvcEvent *>
         lastSvcByThread;
     for (const auto &event : svcEvents) {
       lastSvcByThread[event.ThreadId] = &event;
@@ -352,18 +352,18 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
     };
     nlohmann::json topScreenPresentations = nlohmann::json::object();
     for (std::size_t subsystemIndex = 0;
-         subsystemIndex < oot3d::ui::kUiSubsystemCount; ++subsystemIndex) {
+         subsystemIndex < sm3dl::ui::kUiSubsystemCount; ++subsystemIndex) {
       const auto subsystem =
-          static_cast<oot3d::ui::UiSubsystem>(subsystemIndex);
-      topScreenPresentations[oot3d::ui::UiSubsystemName(subsystem)] =
+          static_cast<sm3dl::ui::UiSubsystem>(subsystemIndex);
+      topScreenPresentations[sm3dl::ui::UiSubsystemName(subsystem)] =
           serializeTopScreenPrimitives(
               lastTopScreenPrimitivesBySubsystem[subsystemIndex]);
     }
     const auto topScreenGameplayPrimitiveAudit =
         serializeTopScreenPrimitives(lastTopScreenPrimitivesBySubsystem[
-            static_cast<std::size_t>(oot3d::ui::UiSubsystem::GameplayHud)]);
+            static_cast<std::size_t>(sm3dl::ui::UiSubsystem::GameplayHud)]);
     const auto graphicsSettings =
-        Fast::Oot3d::GraphicsSettingsRuntime::Instance().Snapshot();
+        Fast::Sm3dl::GraphicsSettingsRuntime::Instance().Snapshot();
     const auto &directionalShadows =
         graphicsSettings.Effects.DirectionalShadows;
     const auto &realtimePacingStats = realtimePacer.Stats();
@@ -376,7 +376,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
     WriteJsonFile(
         launch.Host.OutputPath,
         {
-            {"schema", "oot3d_native_a32_vulkan_runtime_v1"},
+            {"schema", "sm3dl_native_a32_vulkan_runtime_v1"},
             {"structural_scenario", scenarioBootstrap.has_value()
                                         ? scenarioBootstrap->ToJson()
                                         : nlohmann::json(nullptr)},
@@ -603,7 +603,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
               }()},
               {"pre_backend_cpu", [&]() -> nlohmann::json {
                 const auto& p=benchmark.PhaseSeconds;
-                const Oot3dNativeGame::PreBackendBudget b{
+                const Sm3dlNativeGame::PreBackendBudget b{
                   p[0],p[7],benchmark.NestedGuestSeconds,p[8],p[2],p[3],p[5],p[6]};
                 return {{"scope","guest_including_gsp_pica_plus_plan_capture_host_audio_before_nri_execute"},
                   {"samples",benchmark.PreBackendTimes.Count()}, {"invalid_intervals",benchmark.InvalidPreBackendIntervals},
@@ -669,14 +669,14 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                     playerTemporalBridge.Stats();
                 return nlohmann::json{
                     {"mode",
-                     Oot3dNativeGame::GameplayTimingModeName(contract.Mode)},
+                     Sm3dlNativeGame::GameplayTimingModeName(contract.Mode)},
                     {"implementation_status",
                      contract.Mode ==
-                             Oot3dNativeGame::GameplayTimingMode::Enhanced60
+                             Sm3dlNativeGame::GameplayTimingMode::Enhanced60
                          ? "experimental_a32_compatibility"
                          : "baseline"},
                     {"original_simulation_hz",
-                     Oot3dNativeGame::kOot3dOriginalSimulationRateHz},
+                     Sm3dlNativeGame::kSm3dlOriginalSimulationRateHz},
                    {"simulation_hz", contract.SimulationRateHz},
                    {"presentation_hz",
                     contract.PresentationRateUnlimited
@@ -697,11 +697,11 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                    {"maximum_guest_refresh_batch",
                     presentationStats.MaximumGuestRefreshBatch},
                    {"guest_refresh_batch_limit",
-                    Oot3dNativeGame::kMaximumGuestRefreshesPerPresentation},
+                    Sm3dlNativeGame::kMaximumGuestRefreshesPerPresentation},
                    {"maximum_deferred_guest_refreshes",
                     presentationStats.MaximumDeferredGuestRefreshes},
                    {"deferred_guest_refresh_limit",
-                    Oot3dNativeGame::kMaximumDeferredGuestRefreshes},
+                    Sm3dlNativeGame::kMaximumDeferredGuestRefreshes},
                     {"step_seconds", contract.StepSeconds},
                     {"native_update_rate", contract.NativeUpdateRate},
                     {"native_step_scale", contract.NativeStepScale},
@@ -719,7 +719,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                     {"visual_interpolation_active",
                      visualInterpolationEnabled},
                     {"visual_interpolation_mode",
-                     Fast::Oot3d::NativeVisualInterpolationModeName(
+                     Fast::Sm3dl::NativeVisualInterpolationModeName(
                          frameCompositionPolicy.Interpolation)},
                     {"visual_sample_multiplier",
                      frameCompositionPolicy.FixedSampleMultiplier},
@@ -742,7 +742,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                     {"visual_continuity_epoch", visualContinuityEpoch},
                     {"compatibility_island",
                      contract.Mode ==
-                             Oot3dNativeGame::GameplayTimingMode::Enhanced60
+                             Sm3dlNativeGame::GameplayTimingMode::Enhanced60
                          ? nlohmann::json("a32_gameplay_owner_graph")
                          : nlohmann::json(nullptr)},
                     {"player_temporal_bridge",
@@ -835,7 +835,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                }
                const auto &stats = provider->Stats();
                return {
-                   {"source", Oot3dNativeGame::FrameBoundarySourceName(
+                   {"source", Sm3dlNativeGame::FrameBoundarySourceName(
                                   provider->Source())},
                    {"boundaries", stats.Boundaries},
                    {"vblanks", stats.VBlanks},
@@ -860,7 +860,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                      {"logical_frame_index", event.LogicalFrameIndex},
                      {"kind",
                       std::string(
-                          Oot3dNativeGame::NativeTemporalEventKindName(
+                          Sm3dlNativeGame::NativeTemporalEventKindName(
                               event.Kind))},
                      {"subject_address", event.SubjectAddress},
                      {"previous_value", event.PreviousValue},
@@ -998,13 +998,13 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                    {"controls_config",
                     controlConfigRuntime->Path().generic_string()},
                    {"controls_profile",
-                    Oot3dNativeGame::NativeControlProfileName(
+                    Sm3dlNativeGame::NativeControlProfileName(
                         controls.Profile)},
                    {"native_aim_source",
-                    Oot3dNativeGame::NativeMotionSourceName(
+                    Sm3dlNativeGame::NativeMotionSourceName(
                         controls.NativeAimSource)},
                    {"free_camera_source",
-                    Oot3dNativeGame::NativeMotionSourceName(
+                    Sm3dlNativeGame::NativeMotionSourceName(
                         controls.FreeCameraSource)},
                    {"gameplay_mouse_owned",
                     nativeControlPollingState.GameplayMouseOwned},
@@ -1031,7 +1031,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                     inputTimeline.SourcePath().generic_string()},
                    {"timeline_segments", inputTimeline.SegmentCount()},
                    {"timeline_frame_origin",
-                    Oot3dNativeGame::NativeA32InputTimelineFrameOriginName(
+                    Sm3dlNativeGame::NativeA32InputTimelineFrameOriginName(
                         inputTimeline.FrameOrigin())},
                    {"sampled_host_frames", inputDiagnostics.SampledFrameCount},
                    {"scripted_host_frames",
@@ -1157,7 +1157,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
              submissionQueue.PendingDisplayTransfers().size()},
             {"process_run_kind", static_cast<uint32_t>(processResult.Kind)},
             {"ui_profile",
-             Oot3dNativeGame::Oot3dUiProfileName(launch.UiProfile)},
+             Sm3dlNativeGame::Sm3dlUiProfileName(launch.UiProfile)},
             {"graphics_settings",
              {{"configuration_path", launch.Host.ConfigurationPath},
               {"preset", static_cast<std::uint32_t>(
@@ -1172,7 +1172,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
               {"directional_shadows",
                {{"enabled",
                  directionalShadows.Mode ==
-                     Fast::Oot3d::DirectionalShadowMode::
+                     Fast::Sm3dl::DirectionalShadowMode::
                          VirtualShadowMaps},
                 {"mode",
                  static_cast<std::uint32_t>(
@@ -1196,7 +1196,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                    ? nlohmann::json("built_in_defaults")
                    : nlohmann::json("external_json")},
               {"hud_layout",
-               Oot3dNativeGame::TopScreenHudLayoutName(
+               Sm3dlNativeGame::TopScreenHudLayoutName(
                    activeTopScreenConfig.HudLayout)},
               {"hud_scale",
                std::round(static_cast<double>(
@@ -1213,7 +1213,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
               {"render_items_hint",
                activeTopScreenConfig.RenderItemsHint},
               {"select_action",
-               Oot3dNativeGame::TopScreenSelectActionName(
+               Sm3dlNativeGame::TopScreenSelectActionName(
                    activeTopScreenConfig.SelectAction)},
               {"exit_items_to_save_screen",
                activeTopScreenConfig.ExitItemsToSaveScreen},
@@ -1223,30 +1223,30 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                activeTopScreenConfig.CameraFovPercent},
               {"dpad_child",
                nlohmann::json::array(
-                   {Oot3dNativeGame::TopScreenDpadActionName(
+                   {Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.ChildDpad[0]),
-                    Oot3dNativeGame::TopScreenDpadActionName(
+                    Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.ChildDpad[1]),
-                    Oot3dNativeGame::TopScreenDpadActionName(
+                    Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.ChildDpad[2]),
-                    Oot3dNativeGame::TopScreenDpadActionName(
+                    Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.ChildDpad[3])})},
               {"dpad_adult",
                nlohmann::json::array(
-                   {Oot3dNativeGame::TopScreenDpadActionName(
+                   {Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.AdultDpad[0]),
-                    Oot3dNativeGame::TopScreenDpadActionName(
+                    Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.AdultDpad[1]),
-                    Oot3dNativeGame::TopScreenDpadActionName(
+                    Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.AdultDpad[2]),
-                    Oot3dNativeGame::TopScreenDpadActionName(
+                    Sm3dlNativeGame::TopScreenDpadActionName(
                         activeTopScreenConfig.AdultDpad[3])})},
               {"free_camera_enabled",
                activeTopScreenConfig.FreeCameraEnabled},
               {"free_camera_speed_level",
                activeTopScreenConfig.FreeCameraSpeedLevel},
               {"free_camera_smoothing",
-               Oot3dNativeGame::TopScreenFreeCameraSmoothingName(
+               Sm3dlNativeGame::TopScreenFreeCameraSmoothingName(
                    activeTopScreenConfig.FreeCameraSmoothing)},
               {"free_camera_invert_x",
                activeTopScreenConfig.FreeCameraInvertX},
@@ -1438,20 +1438,20 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                for (std::size_t index = 0;
                     index < bridge.calls_by_subsystem.size(); ++index) {
                  const auto subsystem =
-                     static_cast<oot3d::ui::UiSubsystem>(index);
-                 subsystemCalls[oot3d::ui::UiSubsystemName(subsystem)] =
+                     static_cast<sm3dl::ui::UiSubsystem>(index);
+                 subsystemCalls[sm3dl::ui::UiSubsystemName(subsystem)] =
                      bridge.calls_by_subsystem[index];
                }
                nlohmann::json phaseCalls = nlohmann::json::object();
                for (std::size_t index = 0; index < bridge.calls_by_phase.size();
                     ++index) {
-                 const auto phase = static_cast<oot3d::ui::UiSeamPhase>(index);
-                 phaseCalls[oot3d::ui::UiSeamPhaseName(phase)] =
+                 const auto phase = static_cast<sm3dl::ui::UiSeamPhase>(index);
+                 phaseCalls[sm3dl::ui::UiSeamPhaseName(phase)] =
                      bridge.calls_by_phase[index];
                }
                return nlohmann::json{
                    {"selected_profile",
-                    Oot3dNativeGame::Oot3dUiProfileName(launch.UiProfile)},
+                    Sm3dlNativeGame::Sm3dlUiProfileName(launch.UiProfile)},
                    {"topscreen_profile_active",
                     nativeCandidateDispatch.TopScreenUiProfile},
                    {"topscreen_gameplay_composition_observed",
@@ -1663,10 +1663,10 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
             {"compiled_functions",
               [&]() {
                 const auto stats =
-                    Oot3dNativeGame::GetOot3dCompiledFunctionStats();
+                    Sm3dlNativeGame::GetSm3dlCompiledFunctionStats();
                 nlohmann::json externalTargets = nlohmann::json::array();
                 for (const auto& target :
-                     Oot3dNativeGame::GetOot3dWholeAotExternalTargets()) {
+                     Sm3dlNativeGame::GetSm3dlWholeAotExternalTargets()) {
                   externalTargets.push_back({
                       {"entry", target.Entry},
                       {"calls", target.Calls},
@@ -1677,13 +1677,13 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                   });
                 }
                 const auto typedGameplayStats =
-                    Oot3dNativeGame::GetOot3dTypedGameplayStats();
+                    Sm3dlNativeGame::GetSm3dlTypedGameplayStats();
                const auto massAotStats =
-                   Oot3dNativeGame::GetOot3dMassAotStats();
+                   Sm3dlNativeGame::GetSm3dlMassAotStats();
                return nlohmann::json{
                    {"enabled", !launch.DisableCompiledFunctions},
                    {"typed_gameplay_entry_points",
-                    Oot3dNativeGame::Oot3dTypedGameplayEntryPoints().size()},
+                    Sm3dlNativeGame::Sm3dlTypedGameplayEntryPoints().size()},
                    {"typed_gameplay_calls", typedGameplayStats.Calls},
                    {"typed_gameplay_angle_calls",
                     typedGameplayStats.AngleCalls},
@@ -2100,11 +2100,11 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                    {"mass_aot_enabled",
                     !launch.DisableCompiledFunctions &&
                         !launch.DisableMassAot &&
-                        Oot3dNativeGame::Oot3dMassAotAvailable()},
+                        Sm3dlNativeGame::Sm3dlMassAotAvailable()},
                    {"mass_aot_entry_points",
-                    Oot3dNativeGame::Oot3dMassAotBlockEntryPoints().size()},
+                    Sm3dlNativeGame::Sm3dlMassAotBlockEntryPoints().size()},
                    {"mass_aot_excluded_boundary_entries",
-                    Oot3dNativeGame::Oot3dMassAotExcludedBoundaryCount()},
+                    Sm3dlNativeGame::Sm3dlMassAotExcludedBoundaryCount()},
                    {"mass_aot_calls", massAotStats.Calls},
                    {"mass_aot_blocks", massAotStats.Blocks},
                    {"mass_aot_region_exits", massAotStats.RegionExits},
@@ -2124,7 +2124,7 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
                     !launch.DisableCompiledFunctions &&
                     enableManualCompiledFunctions},
                    {"entry_points",
-                    Oot3dNativeGame::Oot3dCompiledFunctionEntryPoints(
+                    Sm3dlNativeGame::Sm3dlCompiledFunctionEntryPoints(
                         enableWholeAot,
                         enableCompiledFunctions &&
                             enableManualCompiledFunctions)
@@ -2165,12 +2165,12 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
              }()},
             {"true_aot_blocks",
              [&]() {
-               const auto stats = Oot3dNativeGame::GetOot3dTrueAotBlockStats();
+               const auto stats = Sm3dlNativeGame::GetSm3dlTrueAotBlockStats();
                return nlohmann::json{
                    {"enabled", !launch.DisableCompiledFunctions &&
                                    !launch.DisableTrueAotBlocks},
                    {"entry_points",
-                    Oot3dNativeGame::Oot3dTrueAotBlockEntryPoints().size()},
+                    Sm3dlNativeGame::Sm3dlTrueAotBlockEntryPoints().size()},
                    {"calls", stats.Calls},
                    {"iterations", stats.Iterations},
                    {"memory_faults", stats.MemoryFaults},
@@ -2680,9 +2680,9 @@ void WriteNativeA32WindowRuntimeSummary(const NativeA32WindowSummaryInputs &in) 
               {"fragment_entries", shaderSourceCache.FragmentSources.size()},
               {"fragment_hits", shaderSourceCache.FragmentHits},
               {"fragment_misses", shaderSourceCache.FragmentMisses}}},
-            {"authority", "oot3d_a32_process_pica_vulkan"},
+            {"authority", "sm3dl_a32_process_pica_vulkan"},
         });
   }
 }
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

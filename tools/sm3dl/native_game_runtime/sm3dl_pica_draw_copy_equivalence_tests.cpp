@@ -3,14 +3,14 @@
 // reference ("old way") builders across plan fields, packed vertex and
 // fragment uniform bytes, deferred placeholders, interpolated samples and
 // frontend/submission capture.
-#include "oot3d_native_a32_memory.h"
-#include "oot3d_native_pica_deferred_plan.h"
-#include "oot3d_native_pica_presentation_scheduler.h"
-#include "oot3d_native_pica_visual_savestate.h"
-#include "oot3d_native_pica_vulkan_bridge.h"
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_native_pica_deferred_plan.h"
+#include "sm3dl_native_pica_presentation_scheduler.h"
+#include "sm3dl_native_pica_visual_savestate.h"
+#include "sm3dl_native_pica_vulkan_bridge.h"
 
-#include "fast/oot3d/pica_fragment_lighting.h"
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/pica_fragment_lighting.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 
 #include <nlohmann/json.hpp>
 
@@ -31,11 +31,11 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 [[noreturn]] void Fail(std::string_view message,
                        std::source_location loc = std::source_location::current()) {
-    std::fprintf(stderr, "oot3d_pica_draw_copy_equivalence_tests:%u: %.*s\n",
+    std::fprintf(stderr, "sm3dl_pica_draw_copy_equivalence_tests:%u: %.*s\n",
                  loc.line(), static_cast<int>(message.size()), message.data());
     std::exit(1);
 }
@@ -101,7 +101,7 @@ std::array<float, 4> RefDecodeRgba8Color(uint32_t raw) {
     };
 }
 
-Fast::Oot3d::PicaLightingColor RefDecodeLightingColor(uint32_t raw) {
+Fast::Sm3dl::PicaLightingColor RefDecodeLightingColor(uint32_t raw) {
     return {{
         static_cast<float>((raw >> 20U) & 0xFFU) / 255.0F,
         static_cast<float>((raw >> 10U) & 0xFFU) / 255.0F,
@@ -121,9 +121,9 @@ float RefDecodeLutScale(uint8_t value) {
     }
 }
 
-Fast::Oot3d::PicaFragmentLightingState RefDecodeFragmentLighting(
+Fast::Sm3dl::PicaFragmentLightingState RefDecodeFragmentLighting(
     std::span<const uint32_t> registers) {
-    Fast::Oot3d::PicaFragmentLightingState state{};
+    Fast::Sm3dl::PicaFragmentLightingState state{};
     if (registers.size() < 0x300U) return state;
     state.Enabled = (registers[0x08FU] & 1U) != 0U &&
                     (registers[0x1C6U] & 1U) == 0U;
@@ -143,7 +143,7 @@ Fast::Oot3d::PicaFragmentLightingState RefDecodeFragmentLighting(
     state.BumpTextureUnit = static_cast<uint8_t>((state.Config0 >> 22U) & 3U);
     state.ShadowTextureUnit = static_cast<uint8_t>((state.Config0 >> 24U) & 3U);
     state.ClampHighlights = ((state.Config0 >> 27U) & 1U) != 0U;
-    state.BumpMode = static_cast<Fast::Oot3d::PicaLightingBumpMode>(
+    state.BumpMode = static_cast<Fast::Sm3dl::PicaLightingBumpMode>(
         (state.Config0 >> 28U) & 3U);
     state.RecalculateBumpVectors = ((state.Config0 >> 30U) & 1U) == 0U;
 
@@ -185,15 +185,15 @@ Fast::Oot3d::PicaFragmentLightingState RefDecodeFragmentLighting(
         const uint8_t shift = shifts[i];
         state.LutSamplers[i].AbsoluteInput = ((absolute >> (shift + 1U)) & 1U) == 0U;
         state.LutSamplers[i].Input =
-            static_cast<Fast::Oot3d::PicaLightingLutInput>((input >> shift) & 7U);
+            static_cast<Fast::Sm3dl::PicaLightingLutInput>((input >> shift) & 7U);
         state.LutSamplers[i].Scale =
             RefDecodeLutScale(static_cast<uint8_t>((scale >> shift) & 7U));
     }
     return state;
 }
 
-Oot3dPicaVertexUniformState RefBuildVertexUniforms(const Oot3dPicaDrawPacket& packet) {
-    Oot3dPicaVertexUniformState u{};
+Sm3dlPicaVertexUniformState RefBuildVertexUniforms(const Sm3dlPicaDrawPacket& packet) {
+    Sm3dlPicaVertexUniformState u{};
     for (size_t i = 0; i < packet.VertexShader.BooleanUniforms.size(); ++i) {
         if (packet.VertexShader.BooleanUniforms[i]) u.BooleanMask |= (1U << i);
     }
@@ -207,7 +207,7 @@ Oot3dPicaVertexUniformState RefBuildVertexUniforms(const Oot3dPicaDrawPacket& pa
 }
 
 Fast::Renderer3ds::PicaProcTexProgram RefBuildProcTexProgram(
-    const Oot3dPicaDrawPacket& packet) {
+    const Sm3dlPicaDrawPacket& packet) {
     Fast::Renderer3ds::PicaProcTexProgram result{};
     result.Registers[0] = {packet.Registers[0x80U], packet.Registers[0xA8U],
                            packet.Registers[0xA9U], packet.Registers[0xAAU]};
@@ -229,25 +229,25 @@ Fast::Renderer3ds::PicaProcTexProgram RefBuildProcTexProgram(
     return result;
 }
 
-std::array<uint8_t, Fast::Oot3d::kPicaPackedVertexUniformSize>
-RefPackVertexUniforms(const Oot3dPicaVertexUniformState& uniforms, bool flipViewport) {
-    std::array<uint8_t, Fast::Oot3d::kPicaPackedVertexUniformSize> bytes{};
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedVertexBooleanMaskOffset,
+std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize>
+RefPackVertexUniforms(const Sm3dlPicaVertexUniformState& uniforms, bool flipViewport) {
+    std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize> bytes{};
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                 &uniforms.BooleanMask, sizeof(uniforms.BooleanMask));
     const int32_t flip = flipViewport ? 1 : 0;
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedVertexFlipViewportOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedVertexFlipViewportOffset,
                 &flip, sizeof(flip));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedVertexIntegerOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedVertexIntegerOffset,
                 uniforms.Integers.data(), sizeof(uniforms.Integers));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedVertexFloatOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedVertexFloatOffset,
                 uniforms.Floats.data(), sizeof(uniforms.Floats));
     return bytes;
 }
 
-std::array<uint8_t, Fast::Oot3d::kPicaPackedFragmentUniformSize>
-RefPackFragmentUniformsFromPacket(const Oot3dPicaDrawPacket& packet,
-                                  const Oot3dPicaViewportState& viewport) {
-    std::array<uint8_t, Fast::Oot3d::kPicaPackedFragmentUniformSize> bytes{};
+std::array<uint8_t, Fast::Sm3dl::kPicaPackedFragmentUniformSize>
+RefPackFragmentUniformsFromPacket(const Sm3dlPicaDrawPacket& packet,
+                                  const Sm3dlPicaViewportState& viewport) {
+    std::array<uint8_t, Fast::Sm3dl::kPicaPackedFragmentUniformSize> bytes{};
     static constexpr std::array<uint16_t, 6> kTevStages{
         0x0C0U, 0x0C8U, 0x0D0U, 0x0D8U, 0x0F0U, 0x0F8U};
     std::array<std::array<float, 4>, 6> tevConsts{};
@@ -270,7 +270,7 @@ RefPackFragmentUniformsFromPacket(const Oot3dPicaDrawPacket& packet,
         lodBias[t] = static_cast<float>(signedRaw) / 256.0F;
     }
     const auto lightingState = RefDecodeFragmentLighting(packet.Registers.ToArray());
-    Oot3dPicaFragmentLightingUniformState lightUni{};
+    Sm3dlPicaFragmentLightingUniformState lightUni{};
     lightUni.GlobalAmbient = {lightingState.GlobalAmbient.Rgb[0],
                               lightingState.GlobalAmbient.Rgb[1],
                               lightingState.GlobalAmbient.Rgb[2], 0.0F};
@@ -286,26 +286,26 @@ RefPackFragmentUniformsFromPacket(const Oot3dPicaDrawPacket& packet,
     }
     Fast::Renderer3ds::PicaTevProgram tevProg{};
     Fast::Renderer3ds::DecodePicaTevProgram(packet.Registers, tevProg);
-    const auto lightProg = Fast::Oot3d::BuildPicaLightingProgram(lightingState);
+    const auto lightProg = Fast::Sm3dl::BuildPicaLightingProgram(lightingState);
     const std::array<uint32_t, 4> fragCtrl{
         packet.Registers[0x0E0U], packet.Registers[0x104U],
         packet.Registers[0x080U], packet.Registers[0x083U]};
     const auto procTex = RefBuildProcTexProgram(packet);
 
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentTevConstantsOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentTevConstantsOffset,
                 tevConsts.data(), sizeof(tevConsts));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentCombinerBufferOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentCombinerBufferOffset,
                 combColor.data(), sizeof(combColor));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentAlphaReferenceOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentAlphaReferenceOffset,
                 &alphaRef, sizeof(alphaRef));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentDepthScaleOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentDepthScaleOffset,
                 &viewport.DepthRange, sizeof(viewport.DepthRange));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentDepthOffsetOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentDepthOffsetOffset,
                 &viewport.NearPlane, sizeof(viewport.NearPlane));
     const int32_t wBuffering = viewport.ZBuffering ? 0 : 1;
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentWBufferingOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentWBufferingOffset,
                 &wBuffering, sizeof(wBuffering));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentFogColorOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentFogColorOffset,
                 fogColor.data(), sizeof(fogColor));
     for (size_t pair = 0; pair < 64U; ++pair) {
         const auto decodeEntry = [&](size_t idx) -> std::array<float, 2> {
@@ -321,55 +321,55 @@ RefPackFragmentUniformsFromPacket(const Oot3dPicaDrawPacket& packet,
         const auto e0 = decodeEntry(pair * 2U);
         const auto e1 = decodeEntry(pair * 2U + 1U);
         const std::array<float, 4> packed{e0[0], e0[1], e1[0], e1[1]};
-        std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentFogLutOffset +
+        std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentFogLutOffset +
                         pair * sizeof(packed),
                     packed.data(), sizeof(packed));
     }
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentTextureLodBiasOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentTextureLodBiasOffset,
                 lodBias.data(), sizeof(lodBias));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingSpecular0Offset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingSpecular0Offset,
                 lightUni.Specular0.data(), sizeof(lightUni.Specular0));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingSpecular1Offset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingSpecular1Offset,
                 lightUni.Specular1.data(), sizeof(lightUni.Specular1));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingDiffuseOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingDiffuseOffset,
                 lightUni.Diffuse.data(), sizeof(lightUni.Diffuse));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingAmbientOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingAmbientOffset,
                 lightUni.Ambient.data(), sizeof(lightUni.Ambient));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingPositionOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingPositionOffset,
                 lightUni.Position.data(), sizeof(lightUni.Position));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingSpotDirectionOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingSpotDirectionOffset,
                 lightUni.SpotDirection.data(), sizeof(lightUni.SpotDirection));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingAttenuationOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingAttenuationOffset,
                 lightUni.Attenuation.data(), sizeof(lightUni.Attenuation));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingGlobalAmbientOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingGlobalAmbientOffset,
                 lightUni.GlobalAmbient.data(), sizeof(lightUni.GlobalAmbient));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentShadowTextureBiasOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentShadowTextureBiasOffset,
                 &shadowTexBias, sizeof(shadowTexBias));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentShadowOrthographicOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentShadowOrthographicOffset,
                 &shadowOrtho, sizeof(shadowOrtho));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentShadowBiasConstantOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentShadowBiasConstantOffset,
                 &shadowConst, sizeof(shadowConst));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentShadowBiasLinearOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentShadowBiasLinearOffset,
                 &shadowLin, sizeof(shadowLin));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentTevProgramOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentTevProgramOffset,
                 &tevProg, sizeof(tevProg));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentLightingProgramOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentLightingProgramOffset,
                 &lightProg, sizeof(lightProg));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentControlOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentControlOffset,
                 fragCtrl.data(), sizeof(fragCtrl));
-    std::memcpy(bytes.data() + Fast::Oot3d::kPicaPackedFragmentProcTexOffset,
+    std::memcpy(bytes.data() + Fast::Sm3dl::kPicaPackedFragmentProcTexOffset,
                 &procTex, sizeof(procTex));
     return bytes;
 }
 
-class CapturingBackend final : public Oot3d::Renderer::PicaRenderBackend {
+class CapturingBackend final : public Sm3dl::Renderer::PicaRenderBackend {
   public:
     std::vector<uint8_t> VertexUniforms;
     std::vector<uint8_t> FragmentUniforms;
     std::vector<uint8_t> PreparedVertexUniforms;
     std::vector<uint8_t> PreparedFragmentUniforms;
     bool PrepNeedsFragment = false;
-    const Oot3dPicaVulkanDrawPlan* NestedPlan = nullptr;
+    const Sm3dlPicaVulkanDrawPlan* NestedPlan = nullptr;
     std::vector<uint8_t> NestedFragmentUniforms;
 
     bool PicaSequenceDrawPreparationNeedsFragmentState() const override {
@@ -380,32 +380,32 @@ class CapturingBackend final : public Oot3d::Renderer::PicaRenderBackend {
         return true;
     }
 
-    bool SubmitPicaDraw(const Oot3d::Renderer::PicaDrawView& draw,
+    bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw,
                         std::string* error) override {
         VertexUniforms.assign(draw.VertexUniformBytes.begin(),
                               draw.VertexUniformBytes.end());
         FragmentUniforms.assign(draw.FragmentUniformBytes.begin(),
                                 draw.FragmentUniformBytes.end());
         if (NestedPlan != nullptr) {
-            const Oot3dPicaVulkanDrawPlan* nested = NestedPlan;
+            const Sm3dlPicaVulkanDrawPlan* nested = NestedPlan;
             NestedPlan = nullptr;
             CapturingBackend inner;
-            if (!SubmitOot3dPicaVulkanDrawPlan(inner, *nested, error)) {
+            if (!SubmitSm3dlPicaVulkanDrawPlan(inner, *nested, error)) {
                 return false;
             }
             NestedFragmentUniforms = std::move(inner.FragmentUniforms);
             // Verify outer span was not clobbered by nested re-entrant call.
             Require(std::equal(FragmentUniforms.begin(), FragmentUniforms.end(),
                                draw.FragmentUniformBytes.begin()),
-                    "nested SubmitOot3dPicaVulkanDrawPlan clobbered outer FragmentUniformBytes");
+                    "nested SubmitSm3dlPicaVulkanDrawPlan clobbered outer FragmentUniformBytes");
             Require(std::equal(VertexUniforms.begin(), VertexUniforms.end(),
                                draw.VertexUniformBytes.begin()),
-                    "nested SubmitOot3dPicaVulkanDrawPlan clobbered outer VertexUniformBytes");
+                    "nested SubmitSm3dlPicaVulkanDrawPlan clobbered outer VertexUniformBytes");
         }
         return true;
     }
 
-    bool PreparePicaSequenceDraw(const Oot3d::Renderer::PicaDrawView& draw,
+    bool PreparePicaSequenceDraw(const Sm3dl::Renderer::PicaDrawView& draw,
                                  std::string*) override {
         PreparedVertexUniforms.assign(draw.VertexUniformBytes.begin(),
                                       draw.VertexUniformBytes.end());
@@ -415,7 +415,7 @@ class CapturingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     }
 
     bool SubmitPicaDisplayTransfer(
-        const Oot3d::Renderer::PicaDisplayTransferView&, std::string*) override {
+        const Sm3dl::Renderer::PicaDisplayTransferView&, std::string*) override {
         return true;
     }
 
@@ -424,7 +424,7 @@ class CapturingBackend final : public Oot3d::Renderer::PicaRenderBackend {
     }
 
     bool SubmitPicaMemoryFill(
-        const Oot3d::Renderer::PicaMemoryFillView&, std::string*) override {
+        const Sm3dl::Renderer::PicaMemoryFillView&, std::string*) override {
         return true;
     }
 };
@@ -438,8 +438,8 @@ bool SameFloatBits(float a, float b) {
     return std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b);
 }
 
-bool SameTextureState(const Oot3dPicaTextureState& a,
-                      const Oot3dPicaTextureState& b) {
+bool SameTextureState(const Sm3dlPicaTextureState& a,
+                      const Sm3dlPicaTextureState& b) {
     return a.Enabled == b.Enabled && a.Width == b.Width &&
            a.Height == b.Height && a.PhysicalAddress == b.PhysicalAddress &&
            a.Format == b.Format && a.Type == b.Type &&
@@ -449,8 +449,8 @@ bool SameTextureState(const Oot3dPicaTextureState& a,
            a.MinMipLevel == b.MinMipLevel && a.MaxMipLevel == b.MaxMipLevel;
 }
 
-bool SameDrawState(const Oot3dPicaDecodedDrawState& a,
-                   const Oot3dPicaDecodedDrawState& b) {
+bool SameDrawState(const Sm3dlPicaDecodedDrawState& a,
+                   const Sm3dlPicaDecodedDrawState& b) {
     const auto& va = a.VertexInput;
     const auto& vb = b.VertexInput;
     if (va.PhysicalBaseAddress != vb.PhysicalBaseAddress ||
@@ -543,15 +543,15 @@ bool SameDrawState(const Oot3dPicaDecodedDrawState& a,
     return true;
 }
 
-bool SameVertexUniforms(const Oot3dPicaVertexUniformState& a,
-                        const Oot3dPicaVertexUniformState& b) {
+bool SameVertexUniforms(const Sm3dlPicaVertexUniformState& a,
+                        const Sm3dlPicaVertexUniformState& b) {
     return a.BooleanMask == b.BooleanMask &&
            SameBits(a.Integers, b.Integers) &&
            SameBits(a.Floats, b.Floats);
 }
 
-void RequireSameFragmentUniforms(const Oot3dPicaFragmentUniformState& a,
-                                 const Oot3dPicaFragmentUniformState& b,
+void RequireSameFragmentUniforms(const Sm3dlPicaFragmentUniformState& a,
+                                 const Sm3dlPicaFragmentUniformState& b,
                                  std::string_view ctx) {
     const auto fail = [&](std::string_view field) {
         Fail(std::string(ctx) + ": fragment uniform " + std::string(field) + " differs");
@@ -579,8 +579,8 @@ void RequireSameFragmentUniforms(const Oot3dPicaFragmentUniformState& a,
     }
 }
 
-void RequireSamePlanComplete(const Oot3dPicaVulkanDrawPlan& expected,
-                             const Oot3dPicaVulkanDrawPlan& actual,
+void RequireSamePlanComplete(const Sm3dlPicaVulkanDrawPlan& expected,
+                             const Sm3dlPicaVulkanDrawPlan& actual,
                              std::string_view ctx) {
     const auto fail = [&](std::string_view field) {
         Fail(std::string(ctx) + ": plan field " + std::string(field) + " differs");
@@ -682,10 +682,10 @@ struct VariantSpec {
     uint32_t Seed = 1U;
 };
 
-Oot3dPicaDrawSubmission BuildVariantSubmission(
+Sm3dlPicaDrawSubmission BuildVariantSubmission(
     const VariantSpec& spec,
-    const std::shared_ptr<const Oot3dPicaLightingLutState>& lightingLuts) {
-    Oot3dPicaDrawSubmission sub;
+    const std::shared_ptr<const Sm3dlPicaLightingLutState>& lightingLuts) {
+    Sm3dlPicaDrawSubmission sub;
     sub.Id = 100U + spec.Seed;
     sub.MinimumVertexIndex = spec.Indexed ? 1U : 0U;
     sub.MaximumVertexIndex = spec.Indexed ? 4U : 3U;
@@ -693,9 +693,9 @@ Oot3dPicaDrawSubmission BuildVariantSubmission(
     pkt.Indexed = spec.Indexed;
     pkt.CommandListAddress = 0x14004000U + spec.Seed * 0x20U;
     pkt.CommandListOffsetWords = 0x10U + spec.Seed * 2U;
-    pkt.CompositionDomain = Oot3dPicaCompositionDomain::Scene;
-    pkt.Composition.Layer = Oot3dPicaCompositionLayer::OpaqueWorld;
-    pkt.Composition.Provenance = Oot3dPicaCompositionProvenance::NativeCmbDrawPass;
+    pkt.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+    pkt.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
+    pkt.Composition.Provenance = Sm3dlPicaCompositionProvenance::NativeCmbDrawPass;
     pkt.Composition.TemporalIdentity = {7U, spec.Seed & 3U, 0U, 1U};
 
     pkt.VertexShader.Program[0] = 0x88000000U;
@@ -797,8 +797,8 @@ Oot3dPicaDrawSubmission BuildVariantSubmission(
     state.VertexInput.IndicesAre16Bit = false;
     state.VertexInput.VertexCount = 3U;
     state.VertexInput.AttributeCount = 2U;
-    state.VertexInput.Attributes[0] = {Oot3dPicaVertexFormat::Float, 3U, false};
-    state.VertexInput.Attributes[1] = {Oot3dPicaVertexFormat::Float, 4U, true};
+    state.VertexInput.Attributes[0] = {Sm3dlPicaVertexFormat::Float, 3U, false};
+    state.VertexInput.Attributes[1] = {Sm3dlPicaVertexFormat::Float, 4U, true};
     state.VertexInput.Loaders[0].ByteStride = 12U;
     state.VertexInput.Loaders[0].ComponentCount = 1U;
     state.VertexInput.Loaders[0].Components[0] = 0U;
@@ -809,16 +809,16 @@ Oot3dPicaDrawSubmission BuildVariantSubmission(
     state.OutputMerger.Blend.ConstantColor = {0.2F, 0.4F, 0.6F, 0.8F};
 
     if (spec.Indexed) {
-        Oot3dPicaResourceSnapshot indices;
-        indices.Kind = Oot3dPicaResourceKind::IndexBuffer;
+        Sm3dlPicaResourceSnapshot indices;
+        indices.Kind = Sm3dlPicaResourceKind::IndexBuffer;
         indices.PhysicalAddress = 0x14100000U + spec.Seed * 16U;
         indices.Bytes = {1U, 2U, 4U};
         indices.ContentVersion = 10U + spec.Seed;
         indices.ContentVersionAvailable = true;
         sub.Resources.push_back(std::move(indices));
     }
-    Oot3dPicaResourceSnapshot vertices;
-    vertices.Kind = Oot3dPicaResourceKind::VertexLoader;
+    Sm3dlPicaResourceSnapshot vertices;
+    vertices.Kind = Sm3dlPicaResourceKind::VertexLoader;
     vertices.Slot = 0U;
     vertices.PhysicalAddress = 0x14200000U + spec.Seed * 64U;
     vertices.Bytes.assign(48U, static_cast<uint8_t>(0x30U + spec.Seed));
@@ -832,8 +832,8 @@ Oot3dPicaDrawSubmission BuildVariantSubmission(
         state.Textures[0].Height = 8U;
         state.Textures[0].Format = 0U;
         state.Textures[0].PhysicalAddress = 0x18000000U + spec.Seed * 0x200U;
-        Oot3dPicaResourceSnapshot tex;
-        tex.Kind = Oot3dPicaResourceKind::Texture;
+        Sm3dlPicaResourceSnapshot tex;
+        tex.Kind = Sm3dlPicaResourceKind::Texture;
         tex.Slot = 0U;
         tex.PhysicalAddress = state.Textures[0].PhysicalAddress;
         tex.Bytes.assign(256U, static_cast<uint8_t>(0x50U + spec.Seed));
@@ -842,7 +842,7 @@ Oot3dPicaDrawSubmission BuildVariantSubmission(
     return sub;
 }
 
-void PoisonPlan(Oot3dPicaVulkanDrawPlan& plan) {
+void PoisonPlan(Sm3dlPicaVulkanDrawPlan& plan) {
     plan.SubmissionId = 0xDEADBEEFULL;
     plan.CommandListAddress = 0xBAD00000U;
     plan.CommandListOffsetWords = 999U;
@@ -878,7 +878,7 @@ void TestLightingDecoderEquivalence() {
         default: regs[next() % 0x140U] = next(); break;
         }
         const auto expected = RefDecodeFragmentLighting(regs);
-        const auto& actual = Fast::Oot3d::DecodePicaFragmentLighting(regs);
+        const auto& actual = Fast::Sm3dl::DecodePicaFragmentLighting(regs);
         bool lightsMatch = true;
         for (size_t i = 0; i < expected.Lights.size(); ++i) {
             const auto& el = expected.Lights[i];
@@ -912,21 +912,21 @@ void TestLightingDecoderEquivalence() {
                     SameBits(expected.GlobalAmbient, actual.GlobalAmbient) &&
                     lightsMatch,
                 "DecodePicaFragmentLighting differed from frozen reference");
-        Oot3dPicaDrawPacket pkt;
+        Sm3dlPicaDrawPacket pkt;
         pkt.Registers = regs;
-        Require(Oot3dPicaFragmentLightingEnabled(pkt) == expected.Enabled,
-                "Oot3dPicaFragmentLightingEnabled differed from frozen reference");
+        Require(Sm3dlPicaFragmentLightingEnabled(pkt) == expected.Enabled,
+                "Sm3dlPicaFragmentLightingEnabled differed from frozen reference");
     }
 }
 
 void TestPlansUniformsDeferredAndInterpolation() {
-    auto luts = std::make_shared<Oot3dPicaLightingLutState>();
-    for (size_t t = 0; t < Oot3dPicaLightingLutState::TableCount; ++t) {
-        for (size_t i = 0; i < Oot3dPicaLightingLutState::EntryCount; ++i) {
+    auto luts = std::make_shared<Sm3dlPicaLightingLutState>();
+    for (size_t t = 0; t < Sm3dlPicaLightingLutState::TableCount; ++t) {
+        for (size_t i = 0; i < Sm3dlPicaLightingLutState::EntryCount; ++i) {
             luts->Entry(t, i) = static_cast<uint32_t>((i * 12U + t) & 0xFFFU);
         }
     }
-    luts->ContentHash = ComputeOot3dPicaLightingLutContentHash(*luts);
+    luts->ContentHash = ComputeSm3dlPicaLightingLutContentHash(*luts);
     luts->ContentHashAvailable = true;
 
     std::vector<VariantSpec> specs;
@@ -943,15 +943,15 @@ void TestPlansUniformsDeferredAndInterpolation() {
 
     for (bool uber : {false, true}) {
         {
-            const auto tevMode = Oot3dPicaTevMode::Specialized;
-            Oot3dPicaVulkanShaderSourceCache coldCache;
+            const auto tevMode = Sm3dlPicaTevMode::Specialized;
+            Sm3dlPicaVulkanShaderSourceCache coldCache;
             coldCache.TevMode = tevMode;
             coldCache.UberFragments = uber;
-            Oot3dPicaVulkanShaderSourceCache warmCache;
+            Sm3dlPicaVulkanShaderSourceCache warmCache;
             warmCache.TevMode = tevMode;
             warmCache.UberFragments = uber;
 
-            Oot3dPicaVulkanDrawPlan reusedPlan;
+            Sm3dlPicaVulkanDrawPlan reusedPlan;
             CapturingBackend backend;
 
             for (size_t round = 0; round < 2U; ++round) {
@@ -959,21 +959,21 @@ void TestPlansUniformsDeferredAndInterpolation() {
                     const auto baseSub = BuildVariantSubmission(spec, luts);
 
                     // Reference plan: built into a brand-new default-constructed plan.
-                    Oot3dPicaVulkanDrawPlan refPlan;
+                    Sm3dlPicaVulkanDrawPlan refPlan;
                     std::string error;
-                    Oot3dPicaVulkanShaderSourceCache singleCache;
+                    Sm3dlPicaVulkanShaderSourceCache singleCache;
                     singleCache.TevMode = tevMode;
                     singleCache.UberFragments = uber;
-                    Require(BuildOot3dPicaVulkanDrawPlan(baseSub, refPlan, &error, &singleCache),
-                            "BuildOot3dPicaVulkanDrawPlan: " + error);
+                    Require(BuildSm3dlPicaVulkanDrawPlan(baseSub, refPlan, &error, &singleCache),
+                            "BuildSm3dlPicaVulkanDrawPlan: " + error);
 
                     // Also check direct Parametric fragment shader generation.
-                    Oot3dPicaGeneratedFragmentShader paramFrag;
-                    Require(GenerateOot3dPicaFragmentShader(
+                    Sm3dlPicaGeneratedFragmentShader paramFrag;
+                    Require(GenerateSm3dlPicaFragmentShader(
                                 baseSub.Packet, baseSub.State, paramFrag, &error,
-                                Oot3dPicaShaderBuildPurpose::RuntimeDraw,
-                                Oot3dPicaTevMode::Parametric),
-                            "GenerateOot3dPicaFragmentShader(Parametric): " + error);
+                                Sm3dlPicaShaderBuildPurpose::RuntimeDraw,
+                                Sm3dlPicaTevMode::Parametric),
+                            "GenerateSm3dlPicaFragmentShader(Parametric): " + error);
                     RequireSameFragmentUniforms(refPlan.FragmentShader.Uniforms,
                                                 paramFrag.Uniforms,
                                                 "parametric fragment shader uniforms");
@@ -986,23 +986,23 @@ void TestPlansUniformsDeferredAndInterpolation() {
                     // Poison `reusedPlan` before building into it with consume-resources.
                     PoisonPlan(reusedPlan);
                     auto consumeSub = baseSub;
-                    Require(BuildOot3dPicaVulkanDrawPlanAndConsumeResources(
+                    Require(BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
                                 consumeSub, reusedPlan, &error, &warmCache),
                             error);
                     RequireSamePlanComplete(refPlan, reusedPlan,
                                             round == 0 ? "cold reused plan" : "warm reused plan");
 
-                    // Verify packed uniform bytes via SubmitOot3dPicaVulkanDrawPlan,
+                    // Verify packed uniform bytes via SubmitSm3dlPicaVulkanDrawPlan,
                     // including nested re-entrant submission with opposite ProcTex mode!
-                    Oot3dPicaVulkanDrawPlan nestedRef;
+                    Sm3dlPicaVulkanDrawPlan nestedRef;
                     const VariantSpec oppositeSpec{!spec.Textured, !spec.Lit,
                                                    spec.ProcTexMode == 2 ? 0 : 2,
                                                    true, spec.Seed + 50U};
                     const auto oppositeSub = BuildVariantSubmission(oppositeSpec, luts);
-                    Require(BuildOot3dPicaVulkanDrawPlan(oppositeSub, nestedRef, &error, &coldCache),
+                    Require(BuildSm3dlPicaVulkanDrawPlan(oppositeSub, nestedRef, &error, &coldCache),
                             error);
                     backend.NestedPlan = &nestedRef;
-                    Require(SubmitOot3dPicaVulkanDrawPlan(backend, reusedPlan, &error), error);
+                    Require(SubmitSm3dlPicaVulkanDrawPlan(backend, reusedPlan, &error), error);
 
                     const auto expectedVertBytes = RefPackVertexUniforms(
                         refVertUni, baseSub.State.Framebuffer.Flipped);
@@ -1028,9 +1028,9 @@ void TestPlansUniformsDeferredAndInterpolation() {
                             "nested packed fragment uniform bytes differed from frozen reference");
 
                     // Depth-only and sequence preparation must also carry exact packed uniforms.
-                    Oot3dPicaVulkanDrawOverrides depthOnlyOverrides;
+                    Sm3dlPicaVulkanDrawOverrides depthOnlyOverrides;
                     depthOnlyOverrides.DepthOnly = true;
-                    Require(SubmitOot3dPicaVulkanDrawPlan(
+                    Require(SubmitSm3dlPicaVulkanDrawPlan(
                                 backend, reusedPlan, &error, 0U, &depthOnlyOverrides),
                             error);
                     Require(backend.FragmentUniforms.size() == expectedFragBytes.size() &&
@@ -1039,7 +1039,7 @@ void TestPlansUniformsDeferredAndInterpolation() {
                                             expectedFragBytes.size()) == 0,
                             "depth-only draw packed fragment uniforms differed");
                     backend.PrepNeedsFragment = false;
-                    Require(PrepareOot3dPicaVulkanSequenceDraw(backend, reusedPlan, &error),
+                    Require(PrepareSm3dlPicaVulkanSequenceDraw(backend, reusedPlan, &error),
                             error);
                     Require(backend.PreparedFragmentUniforms.size() == expectedFragBytes.size() &&
                                 std::memcmp(backend.PreparedFragmentUniforms.data(),
@@ -1053,30 +1053,30 @@ void TestPlansUniformsDeferredAndInterpolation() {
 
     // Deferred placeholder + FinishFrames move + Resolve equivalence (worker off and on).
     for (bool worker : {false, true}) {
-        Oot3dPicaVulkanShaderSourceCache refCache;
+        Sm3dlPicaVulkanShaderSourceCache refCache;
         refCache.UberFragments = true;
-        Oot3dPicaVulkanShaderSourceCache defCache;
+        Sm3dlPicaVulkanShaderSourceCache defCache;
         defCache.UberFragments = true;
-        Oot3dPicaDeferredPlanBuilder builder(defCache);
+        Sm3dlPicaDeferredPlanBuilder builder(defCache);
         builder.Configure(true, worker);
 
-        std::vector<Oot3dPicaVulkanDrawPlan> expectedPlans;
-        std::vector<Oot3dPicaDrawSubmission> drained;
+        std::vector<Sm3dlPicaVulkanDrawPlan> expectedPlans;
+        std::vector<Sm3dlPicaDrawSubmission> drained;
         for (size_t i = 0; i < specs.size(); ++i) {
             auto s = specs[i];
             s.Seed = static_cast<uint32_t>(i + 1U);
             auto subA = BuildVariantSubmission(s, luts);
             auto subB = subA;
-            Oot3dPicaVulkanDrawPlan exp;
+            Sm3dlPicaVulkanDrawPlan exp;
             std::string error;
-            Require(BuildOot3dPicaVulkanDrawPlanAndConsumeResources(
+            Require(BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
                         subA, exp, &error, &refCache),
                     error);
             expectedPlans.push_back(std::move(exp));
             drained.push_back(std::move(subB));
         }
 
-        Oot3dPicaVisualFrameAccumulator accumulator;
+        Sm3dlPicaVisualFrameAccumulator accumulator;
         auto batch = builder.BeginBatch(drained);
         for (size_t i = 0; i < batch->Submissions.size(); ++i) {
             if ((i & 1U) == 0U) {
@@ -1087,7 +1087,7 @@ void TestPlansUniformsDeferredAndInterpolation() {
         }
         builder.Publish(std::move(batch));
 
-        Oot3dPicaDisplayTransferSubmission top{};
+        Sm3dlPicaDisplayTransferSubmission top{};
         top.CompletionId = 1U;
         top.AfterDrawSubmissionId = 10000U;
         top.InputPhysicalAddress = 0x1F000000U;
@@ -1096,7 +1096,7 @@ void TestPlansUniformsDeferredAndInterpolation() {
         Require(frames.size() == 1U && frames[0].Draws.size() == expectedPlans.size(),
                 "deferred frame close count mismatch");
         std::string error;
-        Require(ResolveOot3dPicaDeferredVisualFrame(frames[0], &error), error);
+        Require(ResolveSm3dlPicaDeferredVisualFrame(frames[0], &error), error);
         for (size_t i = 0; i < expectedPlans.size(); ++i) {
             RequireSamePlanComplete(expectedPlans[i], frames[0].Draws[i],
                                     worker ? "deferred worker plan" : "deferred consumer plan");
@@ -1106,10 +1106,10 @@ void TestPlansUniformsDeferredAndInterpolation() {
     // Visual frame & single-draw interpolation equivalence across alphas,
     // including draws with custom ProcTex LUTs!
     {
-        Oot3dPicaVulkanShaderSourceCache cache;
+        Sm3dlPicaVulkanShaderSourceCache cache;
         std::string error;
-        Oot3dPicaVisualFrame frameA;
-        Oot3dPicaVisualFrame frameB;
+        Sm3dlPicaVisualFrame frameA;
+        Sm3dlPicaVisualFrame frameB;
         for (int procTexMode : {0, 2}) {
             VariantSpec sA{true, true, procTexMode, true, static_cast<uint32_t>(10 + procTexMode)};
             VariantSpec sB = sA;
@@ -1121,49 +1121,49 @@ void TestPlansUniformsDeferredAndInterpolation() {
             subB.Packet.Registers[0x0C3U] = 0xFF80A0C0U;
             subB.Packet.Registers[0x0E1U] = 0x008090A0U;
 
-            Oot3dPicaVulkanDrawPlan planA;
-            Oot3dPicaVulkanDrawPlan planB;
-            Require(BuildOot3dPicaVulkanDrawPlan(subA, planA, &error, &cache), error);
-            Require(BuildOot3dPicaVulkanDrawPlan(subB, planB, &error, &cache), error);
+            Sm3dlPicaVulkanDrawPlan planA;
+            Sm3dlPicaVulkanDrawPlan planB;
+            Require(BuildSm3dlPicaVulkanDrawPlan(subA, planA, &error, &cache), error);
+            Require(BuildSm3dlPicaVulkanDrawPlan(subB, planB, &error, &cache), error);
             frameA.Draws.push_back(planA);
             frameB.Draws.push_back(planB);
-            frameA.StrictDrawIdentities.push_back(ComputeOot3dPicaVisualDrawIdentity(planA));
-            frameB.StrictDrawIdentities.push_back(ComputeOot3dPicaVisualDrawIdentity(planB));
+            frameA.StrictDrawIdentities.push_back(ComputeSm3dlPicaVisualDrawIdentity(planA));
+            frameB.StrictDrawIdentities.push_back(ComputeSm3dlPicaVisualDrawIdentity(planB));
         }
 
         for (float alpha : {0.0F, 0.25F, 0.5F, 0.75F, 1.0F}) {
-            Oot3dPicaVisualFrameSample fullSample;
-            Oot3dPicaVisualTransitionStats stats;
-            Oot3dPicaVisualFrameViewSample viewSample;
-            Require(SampleOot3dPicaVisualFrame(frameA, frameB, alpha, fullSample),
-                    "SampleOot3dPicaVisualFrame failed");
-            Require(AnalyzeAndSampleOot3dPicaVisualFrameView(
+            Sm3dlPicaVisualFrameSample fullSample;
+            Sm3dlPicaVisualTransitionStats stats;
+            Sm3dlPicaVisualFrameViewSample viewSample;
+            Require(SampleSm3dlPicaVisualFrame(frameA, frameB, alpha, fullSample),
+                    "SampleSm3dlPicaVisualFrame failed");
+            Require(AnalyzeAndSampleSm3dlPicaVisualFrameView(
                         frameA, frameB, alpha, stats, viewSample),
-                    "AnalyzeAndSampleOot3dPicaVisualFrameView failed");
+                    "AnalyzeAndSampleSm3dlPicaVisualFrameView failed");
             Require(fullSample.Draws.size() == 2U && viewSample.Draws.size() == 2U,
                     "interpolated draw count mismatch");
 
             for (size_t d = 0; d < 2U; ++d) {
-                Oot3dPicaVulkanDrawPlan singleSample;
-                Require(InterpolateOot3dPicaVisualDraw(
+                Sm3dlPicaVulkanDrawPlan singleSample;
+                Require(InterpolateSm3dlPicaVisualDraw(
                             frameA.Draws[d], frameB.Draws[d], alpha, singleSample),
-                        "InterpolateOot3dPicaVisualDraw failed");
+                        "InterpolateSm3dlPicaVisualDraw failed");
 
                 CapturingBackend fullOut;
                 CapturingBackend viewOut;
                 CapturingBackend singleOut;
-                Require(SubmitOot3dPicaVulkanDrawPlan(fullOut, fullSample.Draws[d], &error), error);
-                Require(SubmitOot3dPicaVulkanDrawPlan(singleOut, singleSample, &error), error);
+                Require(SubmitSm3dlPicaVulkanDrawPlan(fullOut, fullSample.Draws[d], &error), error);
+                Require(SubmitSm3dlPicaVulkanDrawPlan(singleOut, singleSample, &error), error);
 
                 const auto& vd = viewSample.Draws[d];
-                Oot3dPicaVulkanDrawOverrides ov;
+                Sm3dlPicaVulkanDrawOverrides ov;
                 if (vd.VertexUniforms) ov.VertexUniforms = &*vd.VertexUniforms;
                 if (vd.FragmentUniforms) ov.FragmentUniforms = &*vd.FragmentUniforms;
                 if (vd.LightBinding) ov.LightBinding = &*vd.LightBinding;
                 if (vd.Viewport) ov.Viewport = &*vd.Viewport;
                 if (vd.BlendConstantColor) ov.BlendConstantColor = &*vd.BlendConstantColor;
                 if (!vd.VertexBindings.empty()) ov.VertexBindings = &vd.VertexBindings;
-                Require(SubmitOot3dPicaVulkanDrawPlan(viewOut, *vd.BasePlan, &error, 0U, &ov),
+                Require(SubmitSm3dlPicaVulkanDrawPlan(viewOut, *vd.BasePlan, &error, 0U, &ov),
                         error);
 
                 Require(fullOut.FragmentUniforms == viewOut.FragmentUniforms &&
@@ -1178,7 +1178,7 @@ void TestPlansUniformsDeferredAndInterpolation() {
 }
 
 void TestFrontendJumpLutProcTexAndDrawState() {
-    // 1. DecodeOot3dPicaDrawState on pre-dirtied state and on invalid registers (must preserve old state on error).
+    // 1. DecodeSm3dlPicaDrawState on pre-dirtied state and on invalid registers (must preserve old state on error).
     {
         std::array<uint32_t, 0x300> regs{};
         regs[0x11EU] = (240U << 12U) | 399U;
@@ -1187,38 +1187,38 @@ void TestFrontendJumpLutProcTexAndDrawState() {
         regs[0x200U] = 0x10000000U;
         regs[0x228U] = 3U;
 
-        Oot3dPicaDecodedDrawState clean{};
-        Oot3dPicaDecodedDrawState dirty{};
+        Sm3dlPicaDecodedDrawState clean{};
+        Sm3dlPicaDecodedDrawState dirty{};
         std::memset(&dirty, 0x5A, sizeof(dirty));
         std::string error;
-        Require(DecodeOot3dPicaDrawState(regs, true, clean, &error), error);
-        Require(DecodeOot3dPicaDrawState(regs, true, dirty, &error), error);
+        Require(DecodeSm3dlPicaDrawState(regs, true, clean, &error), error);
+        Require(DecodeSm3dlPicaDrawState(regs, true, dirty, &error), error);
         Require(SameDrawState(clean, dirty),
-                "DecodeOot3dPicaDrawState left stale bytes in reused Oot3dPicaDecodedDrawState");
+                "DecodeSm3dlPicaDrawState left stale bytes in reused Sm3dlPicaDecodedDrawState");
 
         // Trigger error (invalid blend equation = 7) and verify `clean` stays untouched.
-        const Oot3dPicaDecodedDrawState snapshot = clean;
+        const Sm3dlPicaDecodedDrawState snapshot = clean;
         regs[0x100U] = 1U << 8U;
         regs[0x101U] = 7U;
-        Require(!DecodeOot3dPicaDrawState(regs, true, clean, &error),
+        Require(!DecodeSm3dlPicaDrawState(regs, true, clean, &error),
                 "expected invalid blend state error");
         Require(SameDrawState(clean, snapshot),
-                "DecodeOot3dPicaDrawState mutated output on error");
+                "DecodeSm3dlPicaDrawState mutated output on error");
     }
 
-    // 2. MakeOot3dPicaCommandBufferReader across growing/shrinking jump buffers,
+    // 2. MakeSm3dlPicaCommandBufferReader across growing/shrinking jump buffers,
     //    ProcTex LUT copy-on-write isolation between packets, and lighting LUT transitions.
     {
         constexpr uint32_t kGuestBase = 0x14000000U;
         constexpr uint32_t kPhysBase = 0x20000000U;
         std::vector<uint8_t> ram(128U * 1024U, 0xCC);
-        Oot3dPicaPhysicalMemoryView memView(
-            {Oot3dPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, ram.size()}},
+        Sm3dlPicaPhysicalMemoryView memView(
+            {Sm3dlPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, ram.size()}},
             [&](uint32_t addr, size_t size) -> std::span<const uint8_t> {
                 if (addr < kGuestBase || addr - kGuestBase + size > ram.size()) return {};
                 return {ram.data() + (addr - kGuestBase), size};
             });
-        auto reader = MakeOot3dPicaCommandBufferReader(memView);
+        auto reader = MakeSm3dlPicaCommandBufferReader(memView);
         std::vector<uint32_t> words;
         uint32_t guestAddr = 0;
         for (size_t byteLen : {64U, 4096U, 128U, 8192U, 32U}) {
@@ -1235,18 +1235,18 @@ void TestFrontendJumpLutProcTexAndDrawState() {
                 Require(words[i] == expectedWord, "command buffer reader word mismatch");
             }
             std::span<const uint32_t> unstableSpan;
-            Require(!MakeOot3dPicaCommandBufferViewReader(memView)(
+            Require(!MakeSm3dlPicaCommandBufferViewReader(memView)(
                         kPhysBase + 0x1000U, static_cast<uint32_t>(byteLen), unstableSpan, guestAddr),
                     "unstable view reader must decline zero-copy");
         }
-        Oot3dPicaPhysicalMemoryView stableView(
-            {Oot3dPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, ram.size()}},
+        Sm3dlPicaPhysicalMemoryView stableView(
+            {Sm3dlPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, ram.size()}},
             [&](uint32_t addr, size_t size) -> std::span<const uint8_t> {
                 if (addr < kGuestBase || addr - kGuestBase + size > ram.size()) return {};
                 return {ram.data() + (addr - kGuestBase), size};
             },
             {}, {}, true);
-        auto viewReader = MakeOot3dPicaCommandBufferViewReader(stableView);
+        auto viewReader = MakeSm3dlPicaCommandBufferViewReader(stableView);
         std::span<const uint32_t> viewWords;
         Require(viewReader(kPhysBase + 0x1000U, 32U, viewWords, guestAddr) &&
                     guestAddr == kGuestBase + 0x1000U && viewWords.size() == 8U &&
@@ -1257,21 +1257,21 @@ void TestFrontendJumpLutProcTexAndDrawState() {
         }
 
         // ProcTex LUT CoW isolation: packet 1 captured before a LUT mutation must keep its LUT values!
-        struct PacketCollector final : Oot3dPicaPacketSink {
-            std::vector<Oot3dPicaDrawPacket> Packets;
-            bool SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite&, std::string*) override { return true; }
-            bool SubmitDrawPacket(const Oot3dPicaDrawPacket& p, std::string*) override {
+        struct PacketCollector final : Sm3dlPicaPacketSink {
+            std::vector<Sm3dlPicaDrawPacket> Packets;
+            bool SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite&, std::string*) override { return true; }
+            bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& p, std::string*) override {
                 Packets.push_back(p);
                 return true;
             }
         } collector;
 
-        Oot3dNativePicaFrontend fe(&collector);
+        Sm3dlNativePicaFrontend fe(&collector);
         fe.SetInPlaceDrawPackets(true);
         std::string error;
         auto submitWords = [&](std::span<const uint32_t> w) {
-            Oot3dGspCommandPacket cmd{};
-            cmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            Sm3dlGspCommandPacket cmd{};
+            cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
             cmd.Parameters[0] = kGuestBase;
             cmd.Parameters[1] = static_cast<uint32_t>(w.size() * 4U);
             Require(fe.SubmitGspCommand(cmd, w, &error), error);
@@ -1330,8 +1330,8 @@ void TestFrontendJumpLutProcTexAndDrawState() {
     // Fog LUT CoW zero-default storage, decode memoization, -0.0f bit
     // preservation, and bridge scratch LastFogLutIdentity transitions.
     {
-        Oot3dPicaFragmentUniformState::FogLutType negZeroLut;
-        Oot3dPicaFragmentUniformState::FogLutArray negZeroArr{};
+        Sm3dlPicaFragmentUniformState::FogLutType negZeroLut;
+        Sm3dlPicaFragmentUniformState::FogLutArray negZeroArr{};
         negZeroArr[5][1] = -0.0F;
         negZeroLut = negZeroArr;
         Require(!negZeroLut.IsZero(),
@@ -1339,9 +1339,9 @@ void TestFrontendJumpLutProcTexAndDrawState() {
         Require(SameBits(negZeroLut.Values(), negZeroArr),
                 "-0.0f FogLut entry lost sign bit on assignment");
 
-        Oot3dPicaVulkanShaderSourceCache cache;
+        Sm3dlPicaVulkanShaderSourceCache cache;
         cache.UberFragments = true;
-        auto luts = std::make_shared<Oot3dPicaLightingLutState>();
+        auto luts = std::make_shared<Sm3dlPicaLightingLutState>();
         auto sub0 = BuildVariantSubmission({false, false, 0, false, 1U}, luts);
         sub0.Packet.FogLut.ResetToZero();
         Require(sub0.Packet.FogLut.IsZero() &&
@@ -1349,8 +1349,8 @@ void TestFrontendJumpLutProcTexAndDrawState() {
                 "untouched FogLut should have zero identity");
 
         std::string error;
-        Oot3dPicaVulkanDrawPlan planZero;
-        Require(BuildOot3dPicaVulkanDrawPlan(sub0, planZero, &error, &cache),
+        Sm3dlPicaVulkanDrawPlan planZero;
+        Require(BuildSm3dlPicaVulkanDrawPlan(sub0, planZero, &error, &cache),
                 error);
         Require(planZero.FragmentShader.Uniforms.FogLut.IsZero(),
                 "zero FogLut packet should produce zero-default decoded FogLut");
@@ -1361,11 +1361,11 @@ void TestFrontendJumpLutProcTexAndDrawState() {
         Require(subA1.Packet.FogLut.SameStorage(subA2.Packet.FogLut),
                 "copied FogLut packets should share CoW storage");
 
-        Oot3dPicaVulkanDrawPlan planA1;
-        Oot3dPicaVulkanDrawPlan planA2;
-        Require(BuildOot3dPicaVulkanDrawPlan(subA1, planA1, &error, &cache),
+        Sm3dlPicaVulkanDrawPlan planA1;
+        Sm3dlPicaVulkanDrawPlan planA2;
+        Require(BuildSm3dlPicaVulkanDrawPlan(subA1, planA1, &error, &cache),
                 error);
-        Require(BuildOot3dPicaVulkanDrawPlan(subA2, planA2, &error, &cache),
+        Require(BuildSm3dlPicaVulkanDrawPlan(subA2, planA2, &error, &cache),
                 error);
         Require(!planA1.FragmentShader.Uniforms.FogLut.IsZero() &&
                     planA1.FragmentShader.Uniforms.FogLut.SameStorage(
@@ -1378,15 +1378,15 @@ void TestFrontendJumpLutProcTexAndDrawState() {
                     subB.Packet.FogLut.MutationIdentity() >
                         subA2.Packet.FogLut.MutationIdentity(),
                 "mutating FogLut should detach CoW storage with new identity");
-        Oot3dPicaVulkanDrawPlan planB;
-        Require(BuildOot3dPicaVulkanDrawPlan(subB, planB, &error, &cache),
+        Sm3dlPicaVulkanDrawPlan planB;
+        Require(BuildSm3dlPicaVulkanDrawPlan(subB, planB, &error, &cache),
                 error);
 
         // Submit zero -> A1 -> A2 -> B -> zero on the same thread to exercise
         // tlsScratch.LastFogLutIdentity across hits, misses, and zero resets.
         CapturingBackend backend;
-        const std::array<std::pair<const Oot3dPicaDrawSubmission*,
-                                   const Oot3dPicaVulkanDrawPlan*>,
+        const std::array<std::pair<const Sm3dlPicaDrawSubmission*,
+                                   const Sm3dlPicaVulkanDrawPlan*>,
                          5>
             sequence{{{&sub0, &planZero},
                       {&subA1, &planA1},
@@ -1394,7 +1394,7 @@ void TestFrontendJumpLutProcTexAndDrawState() {
                       {&subB, &planB},
                       {&sub0, &planZero}}};
         for (const auto& [sub, plan] : sequence) {
-            Require(SubmitOot3dPicaVulkanDrawPlan(backend, *plan, &error),
+            Require(SubmitSm3dlPicaVulkanDrawPlan(backend, *plan, &error),
                     error);
             const auto expected =
                 RefPackFragmentUniformsFromPacket(sub->Packet, sub->State.Viewport);
@@ -1415,23 +1415,23 @@ void TestPagedStateAndSubmissionEquivalence() {
         std::array<std::array<float, 4>, 96> VtxFloats{};
         std::array<std::array<float, 4>, 96> GeomFloats{};
     };
-    struct Collector final : Oot3dPicaPacketSink {
-        std::vector<Oot3dPicaDrawPacket> Packets;
-        bool SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite&,
+    struct Collector final : Sm3dlPicaPacketSink {
+        std::vector<Sm3dlPicaDrawPacket> Packets;
+        bool SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite&,
                                          std::string*) override { return true; }
-        bool SubmitDrawPacket(const Oot3dPicaDrawPacket& p,
+        bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& p,
                               std::string*) override {
             Packets.push_back(p);
             return true;
         }
-        bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& source,
+        bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& source,
                                     std::string*) override {
             Packets.emplace_back(source);
             return true;
         }
     } collector;
 
-    Oot3dNativePicaFrontend fe(&collector);
+    Sm3dlNativePicaFrontend fe(&collector);
     fe.SetDiagnosticHistoryEnabled(false);
     fe.SetInPlaceDrawPackets(true);
     std::string error;
@@ -1446,8 +1446,8 @@ void TestPagedStateAndSubmissionEquivalence() {
     std::vector<RefPacket> expected;
 
     auto submitCmd = [&](const std::vector<uint32_t>& words) {
-        Oot3dGspCommandPacket cmd{};
-        cmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+        Sm3dlGspCommandPacket cmd{};
+        cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
         cmd.Parameters[0] = 0x14000000U;
         cmd.Parameters[1] = static_cast<uint32_t>(words.size() * 4U);
         Require(fe.SubmitGspCommand(cmd, words, &error), error);
@@ -1579,8 +1579,8 @@ void TestPagedStateAndSubmissionEquivalence() {
                     "paged GeometryShader.FloatUniforms diverged from flat reference");
             // Check paged vs flat lighting decoder equivalence on pooled slabs.
             if ((i & 31U) == 0U) {
-                const auto& pagedLight = Fast::Oot3d::DecodePicaFragmentLighting(pkt.Registers);
-                const auto& flatLight = Fast::Oot3d::DecodePicaFragmentLighting(
+                const auto& pagedLight = Fast::Sm3dl::DecodePicaFragmentLighting(pkt.Registers);
+                const auto& flatLight = Fast::Sm3dl::DecodePicaFragmentLighting(
                     std::span<const uint32_t>(expected[i].Regs));
                 Require(SameBits(pagedLight, flatLight),
                         "DecodePicaFragmentLighting paged vs flat mismatch on pooled slab");
@@ -1606,7 +1606,7 @@ void TestPagedStateAndSubmissionEquivalence() {
                 "non-const operator[] read unexpectedly mutated paged storage");
 
         // Verify write isolation on a copy of a pooled packet.
-        Oot3dPicaDrawPacket copy = nonConstPkt;
+        Sm3dlPicaDrawPacket copy = nonConstPkt;
         copy.Registers[0x0C0U] ^= 0x12345678U;
         copy.VertexShader.FloatUniforms[0][1] = 42.25F;
         Require(nonConstPkt.Registers[0x0C0U] == expected.back().Regs[0x0C0U] &&
@@ -1619,14 +1619,14 @@ void TestPagedStateAndSubmissionEquivalence() {
 
         // CaptureState / RestoreState round-trip (round 0 mirrored, round 1 unmirrored).
         const nlohmann::json snap = fe.CaptureState();
-        Oot3dNativePicaFrontend restored(&collector);
+        Sm3dlNativePicaFrontend restored(&collector);
         restored.SetDiagnosticHistoryEnabled(false);
         restored.SetInPlaceDrawPackets(true);
         Require(restored.RestoreState(snap, &error), error);
         const size_t beforeCount = collector.Packets.size();
         std::vector<uint32_t> trigger{1U, 0x000F022EU};
-        Oot3dGspCommandPacket cmd{};
-        cmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+        Sm3dlGspCommandPacket cmd{};
+        cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
         cmd.Parameters[0] = 0x14000000U;
         cmd.Parameters[1] = static_cast<uint32_t>(trigger.size() * 4U);
         Require(restored.SubmitGspCommand(cmd, trigger, &error), error);
@@ -1650,16 +1650,16 @@ void TestPagedStateAndSubmissionEquivalence() {
         constexpr uint32_t kGuestBase = 0x14000000U;
         constexpr uint32_t kPhysBase = 0x20000000U;
         std::vector<uint8_t> ram(64U * 1024U, 0U);
-        Oot3dPicaPhysicalMemoryView memView(
-            {Oot3dPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, ram.size()}},
+        Sm3dlPicaPhysicalMemoryView memView(
+            {Sm3dlPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, ram.size()}},
             [&](uint32_t addr, size_t size) -> std::span<const uint8_t> {
                 if (addr < kGuestBase || addr - kGuestBase + size > ram.size()) return {};
                 return {ram.data() + (addr - kGuestBase), size};
             },
             {}, {}, true);
-        Oot3dNativePicaSubmissionQueue queue(memView);
+        Sm3dlNativePicaSubmissionQueue queue(memView);
         queue.SetLeanCapture(true);
-        Oot3dNativePicaFrontend qFe(&queue);
+        Sm3dlNativePicaFrontend qFe(&queue);
         qFe.SetDiagnosticHistoryEnabled(false);
         qFe.SetInPlaceDrawPackets(true);
 
@@ -1681,8 +1681,8 @@ void TestPagedStateAndSubmissionEquivalence() {
         if ((setup.size() & 1U) != 0U) setup.push_back(0U);
 
         auto runQueueCmd = [&](const std::vector<uint32_t>& words) {
-            Oot3dGspCommandPacket cmd{};
-            cmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            Sm3dlGspCommandPacket cmd{};
+            cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
             cmd.Parameters[0] = kGuestBase;
             cmd.Parameters[1] = static_cast<uint32_t>(words.size() * 4U);
             Require(qFe.SubmitGspCommand(cmd, words, &error), error);
@@ -1710,10 +1710,10 @@ void TestPagedStateAndSubmissionEquivalence() {
         // Draw 3: unscaled draw — must still see original {2, 4, 6, 8} and {1, 2, 3, 4}!
         runQueueCmd(drawOnly);
 
-        std::vector<Oot3dPicaDrawSubmission> subs;
-        std::vector<Oot3dPicaCompletionSubmission> comps;
-        std::vector<Oot3dPicaDisplayTransferSubmission> xfers;
-        std::vector<Oot3dPicaMemoryFillSubmission> fills;
+        std::vector<Sm3dlPicaDrawSubmission> subs;
+        std::vector<Sm3dlPicaCompletionSubmission> comps;
+        std::vector<Sm3dlPicaDisplayTransferSubmission> xfers;
+        std::vector<Sm3dlPicaMemoryFillSubmission> fills;
         queue.TakePendingAll(subs, comps, xfers, fills);
         Require(subs.size() == 4U, "expected 4 submission-queue draws");
         const std::array<float, 4> exp0{1.5F, 3.0F, 4.5F, 6.0F};
@@ -1744,31 +1744,31 @@ void TestPagedStateAndSubmissionEquivalence() {
     //    (including config cursor, last data register word, partial-table
     //    changes, repeated overwrites of one table, and 256-entry wraparound).
     {
-        struct LutCollector final : Oot3dPicaPacketSink {
-            std::vector<Oot3dPicaDrawPacket> Packets;
-            bool SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite&,
+        struct LutCollector final : Sm3dlPicaPacketSink {
+            std::vector<Sm3dlPicaDrawPacket> Packets;
+            bool SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite&,
                                              std::string*) override { return true; }
-            bool SubmitDrawPacket(const Oot3dPicaDrawPacket& p, std::string*) override {
+            bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& p, std::string*) override {
                 Packets.push_back(p);
                 return true;
             }
-            bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& s,
+            bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& s,
                                         std::string*) override {
                 Packets.emplace_back(s);
                 return true;
             }
         } fastCol, refCol;
 
-        Oot3dNativePicaFrontend fastFe(&fastCol);
+        Sm3dlNativePicaFrontend fastFe(&fastCol);
         fastFe.SetDiagnosticHistoryEnabled(false);
         fastFe.SetInPlaceDrawPackets(true);
-        Oot3dNativePicaFrontend refFe(&refCol);
+        Sm3dlNativePicaFrontend refFe(&refCol);
         refFe.SetDiagnosticHistoryEnabled(true);
         refFe.SetInPlaceDrawPackets(false);
 
         auto sendBoth = [&](const std::vector<uint32_t>& words) {
-            Oot3dGspCommandPacket cmd{};
-            cmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            Sm3dlGspCommandPacket cmd{};
+            cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
             cmd.Parameters[0] = 0x14000000U;
             cmd.Parameters[1] = static_cast<uint32_t>(words.size() * 4U);
             Require(fastFe.SubmitGspCommand(cmd, words, &error), error);
@@ -1834,34 +1834,34 @@ void TestPagedStateAndSubmissionEquivalence() {
     //     pure runs, partial masks, boundary crossings into uniform runs /
     //     draws), bulk float24/float32 uniform uploads (including special
     //     float24 bit patterns, index wraparound past 96, and non-mirrored
-    //     geometry shader), and DecodeOot3dPicaDrawState DecodeFloat24 /
+    //     geometry shader), and DecodeSm3dlPicaDrawState DecodeFloat24 /
     //     DecodeColor must match the diagnostic reference bit-for-bit.
     {
-        struct FastRefCollector final : Oot3dPicaPacketSink {
-            std::vector<Oot3dPicaDrawPacket> Packets;
-            bool SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite&,
+        struct FastRefCollector final : Sm3dlPicaPacketSink {
+            std::vector<Sm3dlPicaDrawPacket> Packets;
+            bool SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite&,
                                              std::string*) override { return true; }
-            bool SubmitDrawPacket(const Oot3dPicaDrawPacket& p, std::string*) override {
+            bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& p, std::string*) override {
                 Packets.push_back(p);
                 return true;
             }
-            bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& s,
+            bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& s,
                                         std::string*) override {
                 Packets.emplace_back(s);
                 return true;
             }
         } fastCol, refCol;
 
-        Oot3dNativePicaFrontend fastFe(&fastCol);
+        Sm3dlNativePicaFrontend fastFe(&fastCol);
         fastFe.SetDiagnosticHistoryEnabled(false);
         fastFe.SetInPlaceDrawPackets(true);
-        Oot3dNativePicaFrontend refFe(&refCol);
+        Sm3dlNativePicaFrontend refFe(&refCol);
         refFe.SetDiagnosticHistoryEnabled(true);
         refFe.SetInPlaceDrawPackets(false);
 
         auto sendBoth = [&](const std::vector<uint32_t>& words) {
-            Oot3dGspCommandPacket cmd{};
-            cmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            Sm3dlGspCommandPacket cmd{};
+            cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
             cmd.Parameters[0] = 0x14000000U;
             cmd.Parameters[1] = static_cast<uint32_t>(words.size() * 4U);
             Require(fastFe.SubmitGspCommand(cmd, words, &error), error);
@@ -1943,8 +1943,8 @@ void TestPagedStateAndSubmissionEquivalence() {
         }
         // Truncated extra data on a pure-store register must still fail cleanly.
         const std::vector<uint32_t> trunc{0x12345678U, (4U << 20U) | 0x000F0041U};
-        Oot3dGspCommandPacket truncCmd{};
-        truncCmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+        Sm3dlGspCommandPacket truncCmd{};
+        truncCmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
         truncCmd.Parameters[0] = 0x14000000U;
         truncCmd.Parameters[1] = static_cast<uint32_t>(trunc.size() * 4U);
         std::string fastErr, refErr;
@@ -1952,14 +1952,14 @@ void TestPagedStateAndSubmissionEquivalence() {
                     !refFe.SubmitGspCommand(truncCmd, trunc, &refErr),
                 "truncated pure-store command must fail");
 
-        // Verify DecodeOot3dPicaDrawState DecodeColor LUT (all 256 bytes) & DecodeFloat24.
+        // Verify DecodeSm3dlPicaDrawState DecodeColor LUT (all 256 bytes) & DecodeFloat24.
         std::array<uint32_t, 0x300> regs{};
         for (uint32_t b = 0; b < 256U; b += 4U) {
             regs[0x103U] = b | ((b + 1U) << 8U) | ((b + 2U) << 16U) | ((b + 3U) << 24U);
             regs[0x041U] = (b == 0U) ? 0x000000U : (b == 4U) ? 0x800000U : (b == 8U) ? 0x000001U : 0x3F0000U;
             regs[0x043U] = (b == 0U) ? 0x7EFFFFU : (b == 4U) ? 0x7F0000U : (b == 8U) ? 0xFF0000U : 0x7F0001U;
-            Oot3dPicaDecodedDrawState dec{};
-            Require(DecodeOot3dPicaDrawState(regs, false, dec, &error), error);
+            Sm3dlPicaDecodedDrawState dec{};
+            Require(DecodeSm3dlPicaDrawState(regs, false, dec, &error), error);
             for (uint32_t c = 0; c < 4U; ++c) {
                 const float expColor = static_cast<float>(b + c) / 255.0F;
                 Require(SameBits(dec.OutputMerger.Blend.ConstantColor[c], expColor),
@@ -1997,12 +1997,12 @@ void TestPagedStateAndSubmissionEquivalence() {
         Require(memory.WriteBytes(0x14000200U, indexBytes), "write index bytes");
         Require(memory.WriteBytes(0x14001000U, textureBytes), "write texture bytes");
 
-        const std::vector<Oot3dPicaPhysicalMemoryRegion> singleRegion{
+        const std::vector<Sm3dlPicaPhysicalMemoryRegion> singleRegion{
             {0x20000000U, 0x14000000U, 0x4000U}};
-        Oot3dPicaPhysicalMemoryView fastView(memory, singleRegion);
+        Sm3dlPicaPhysicalMemoryView fastView(memory, singleRegion);
         Require(fastView.HasNativeMemory() && !fastView.HasPhysicalAliases(),
                 "single-region NativeA32Memory view flags mismatch");
-        Oot3dPicaPhysicalMemoryView refView(
+        Sm3dlPicaPhysicalMemoryView refView(
             singleRegion,
             [&memory](uint32_t addr, size_t sz) { return memory.SynchronousReadView(addr, sz); },
             [&memory](uint32_t addr, size_t sz) { return memory.RangeWriteGeneration(addr, sz); },
@@ -2010,13 +2010,13 @@ void TestPagedStateAndSubmissionEquivalence() {
             true);
         Require(!refView.HasNativeMemory(), "lambda reference view must not set HasNativeMemory");
 
-        Oot3dNativePicaSubmissionQueue fastQueue(fastView, false);
-        Oot3dNativePicaSubmissionQueue refQueue(refView, false);
+        Sm3dlNativePicaSubmissionQueue fastQueue(fastView, false);
+        Sm3dlNativePicaSubmissionQueue refQueue(refView, false);
         fastQueue.SetRuntimeProfilingEnabled(true);
         refQueue.SetRuntimeProfilingEnabled(true);
 
         auto makePacket = [&](uint32_t vertexPhysOffset, uint32_t colorPhys) {
-            Oot3dPicaDrawPacket pkt;
+            Sm3dlPicaDrawPacket pkt;
             pkt.Indexed = true;
             pkt.Registers[0x11CU] = colorPhys >> 3U;
             pkt.Registers[0x11DU] = 0x20003000U >> 3U;
@@ -2123,12 +2123,12 @@ void TestPagedStateAndSubmissionEquivalence() {
         Require(memory.WriteBytes(0x15000100U, vertexBytes), "write alias vtx");
         Require(memory.WriteBytes(0x15000200U, indexBytes), "write alias idx");
         Require(memory.WriteBytes(0x15001000U, textureBytes), "write alias tex");
-        Oot3dPicaPhysicalMemoryView aliasView(
+        Sm3dlPicaPhysicalMemoryView aliasView(
             memory, {{0x20000000U, 0x14000000U, 0x4000U},
                      {0x20000000U, 0x15000000U, 0x4000U}});
         Require(aliasView.HasNativeMemory() && aliasView.HasPhysicalAliases(),
                 "aliased view did not detect physical aliases");
-        Oot3dNativePicaSubmissionQueue aliasQueue(aliasView, false);
+        Sm3dlNativePicaSubmissionQueue aliasQueue(aliasView, false);
         aliasQueue.BindGuestWriteObservation([&memory](uint32_t addr, size_t sz) {
             return memory.ObserveWrites(addr, sz);
         });
@@ -2142,25 +2142,25 @@ void TestPagedStateAndSubmissionEquivalence() {
                 "aliased NativeA32Memory view served stale cache bytes");
         (void)firstAliasBytes;
 
-        // 5. Uninitialized Oot3dPicaDecodedDrawState constructed over poisoned
+        // 5. Uninitialized Sm3dlPicaDecodedDrawState constructed over poisoned
         //    bytes must decode identically to a default-initialized state, and
         //    SetNextDrawDecodedState must match fresh decode and never leak
         //    across draws (including after a rejected draw).
-        alignas(Oot3dPicaDecodedDrawState) std::array<uint8_t, sizeof(Oot3dPicaDecodedDrawState)> poisonStorage;
+        alignas(Sm3dlPicaDecodedDrawState) std::array<uint8_t, sizeof(Sm3dlPicaDecodedDrawState)> poisonStorage;
         poisonStorage.fill(0xA5U);
-        auto* uninitState = ::new (poisonStorage.data()) Oot3dPicaDecodedDrawState(kOot3dPicaUninitialized);
-        Oot3dPicaDecodedDrawState defaultState;
-        Require(DecodeOot3dPicaDrawState(pkt, *uninitState, &error), error);
-        Require(DecodeOot3dPicaDrawState(pkt, defaultState, &error), error);
+        auto* uninitState = ::new (poisonStorage.data()) Sm3dlPicaDecodedDrawState(kSm3dlPicaUninitialized);
+        Sm3dlPicaDecodedDrawState defaultState;
+        Require(DecodeSm3dlPicaDrawState(pkt, *uninitState, &error), error);
+        Require(DecodeSm3dlPicaDrawState(pkt, defaultState, &error), error);
         Require(SameDrawState(*uninitState, defaultState),
-                "uninitialized Oot3dPicaDecodedDrawState diverged after decode");
-        uninitState->~Oot3dPicaDecodedDrawState();
+                "uninitialized Sm3dlPicaDecodedDrawState diverged after decode");
+        uninitState->~Sm3dlPicaDecodedDrawState();
 
-        Oot3dPicaDrawPacket pkt2 = makePacket(0x100U, 0x20002000U);
+        Sm3dlPicaDrawPacket pkt2 = makePacket(0x100U, 0x20002000U);
         pkt2.Registers[0x11EU] = (0x01000000U) | (7U << 12U) | 8U; // 8x8 target
         pkt2.Registers[0x228U] = 3U;
-        Oot3dPicaDecodedDrawState predecoded1;
-        Require(DecodeOot3dPicaDrawState(pkt, predecoded1, &error), error);
+        Sm3dlPicaDecodedDrawState predecoded1;
+        Require(DecodeSm3dlPicaDrawState(pkt, predecoded1, &error), error);
 
         fastQueue.SetNextDrawDecodedState(&predecoded1);
         Require(fastQueue.SubmitDrawPacket(pkt, &error), error);
@@ -2172,8 +2172,8 @@ void TestPagedStateAndSubmissionEquivalence() {
                 "SetNextDrawDecodedState diverged from fresh decode");
 
         // Rejected draw must consume mNextDrawDecodedState so pkt2 decodes fresh.
-        Oot3dPicaDecodedDrawState predecodedBad;
-        Require(DecodeOot3dPicaDrawState(badPkt, predecodedBad, &error), error);
+        Sm3dlPicaDecodedDrawState predecodedBad;
+        Require(DecodeSm3dlPicaDrawState(badPkt, predecodedBad, &error), error);
         fastQueue.SetNextDrawDecodedState(&predecodedBad);
         Require(!fastQueue.SubmitDrawPacket(badPkt, &error), "expected badPkt rejection");
         Require(fastQueue.SubmitDrawPacket(pkt2, &error), error);
@@ -2187,16 +2187,16 @@ void TestPagedStateAndSubmissionEquivalence() {
 
 void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
     // 1. Exhaustive 65,536-value bit-exact check for DecodeFloat16 in both
-    //    PopulateOot3dPicaFragmentUniformState and DecodePicaFragmentLighting,
+    //    PopulateSm3dlPicaFragmentUniformState and DecodePicaFragmentLighting,
     //    plus comprehensive DecodeFloat20 check covering every exponent/sign/edge.
     {
-        Oot3dPicaDrawPacket pkt;
+        Sm3dlPicaDrawPacket pkt;
         pkt.Registers[0x08FU] = 1U;
         for (uint32_t raw = 0; raw < 65536U; raw += 2U) {
             pkt.Registers[0x130U] = raw | ((raw + 1U) << 16U);
             pkt.Registers[0x144U] = raw | ((raw + 1U) << 16U);
-            Oot3dPicaFragmentUniformState uniforms(kOot3dPicaUninitialized);
-            PopulateOot3dPicaFragmentUniformState(pkt, uniforms);
+            Sm3dlPicaFragmentUniformState uniforms(kSm3dlPicaUninitialized);
+            PopulateSm3dlPicaFragmentUniformState(pkt, uniforms);
             const float ref0 = RefDecodeFloat16(raw);
             const float ref1 = RefDecodeFloat16(raw + 1U);
             Require(SameFloatBits(uniforms.ShadowBiasConstant, ref0) &&
@@ -2216,7 +2216,7 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
                     pkt.Registers[0x14AU] = raw;
                     pkt.Registers[0x14BU] = raw ^ 0x80000U;
                     const auto& lit =
-                        Fast::Oot3d::DecodePicaFragmentLighting(pkt.Registers);
+                        Fast::Sm3dl::DecodePicaFragmentLighting(pkt.Registers);
                     Require(SameFloatBits(lit.Lights[0].DistanceAttenuationBias,
                                           RefDecodeFloat20(raw)) &&
                                 SameFloatBits(lit.Lights[0].DistanceAttenuationScale,
@@ -2230,22 +2230,22 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
     // 2. FragmentStructuralStates cache parity & invalidation on every
     //    structural register/flag/LUT/mode change.
     {
-        auto luts = std::make_shared<Oot3dPicaLightingLutState>();
+        auto luts = std::make_shared<Sm3dlPicaLightingLutState>();
         luts->ContentHash = 0x1122334455667788ULL;
         luts->ContentHashAvailable = true;
 
-        Oot3dPicaVulkanShaderSourceCache cache;
+        Sm3dlPicaVulkanShaderSourceCache cache;
         cache.UberFragments = true;
 
-        auto verifyAgainstUncached = [&](const Oot3dPicaDrawSubmission& sub,
+        auto verifyAgainstUncached = [&](const Sm3dlPicaDrawSubmission& sub,
                                          const char* label) {
-            Oot3dPicaVulkanDrawPlan cachedPlan;
-            Oot3dPicaVulkanDrawPlan refPlan;
+            Sm3dlPicaVulkanDrawPlan cachedPlan;
+            Sm3dlPicaVulkanDrawPlan refPlan;
             std::string errCached, errRef;
             const bool okCached =
-                BuildOot3dPicaVulkanDrawPlan(sub, cachedPlan, &errCached, &cache);
+                BuildSm3dlPicaVulkanDrawPlan(sub, cachedPlan, &errCached, &cache);
             const bool okRef =
-                BuildOot3dPicaVulkanDrawPlan(sub, refPlan, &errRef, nullptr);
+                BuildSm3dlPicaVulkanDrawPlan(sub, refPlan, &errRef, nullptr);
             Require(okCached == okRef,
                     std::string("cached vs uncached build success mismatch: ") + label);
             if (!okRef) return;
@@ -2286,7 +2286,7 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
             auto sub = baseSub;
             sub.Packet.Registers[reg] = value;
             std::string err;
-            if (!DecodeOot3dPicaDrawState(sub.Packet, sub.State, &err)) return;
+            if (!DecodeSm3dlPicaDrawState(sub.Packet, sub.State, &err)) return;
             verifyAgainstUncached(sub, label);
         };
         mutateReg(0x0C0U, 0x00000000U, "B29 tev0 sources");
@@ -2315,21 +2315,21 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
         {
             auto noLuts = baseSub;
             noLuts.Packet.LightingLuts.reset();
-            Oot3dPicaVulkanShaderSourceCache coldCache;
-            Oot3dPicaVulkanDrawPlan coldPlan;
+            Sm3dlPicaVulkanShaderSourceCache coldCache;
+            Sm3dlPicaVulkanDrawPlan coldPlan;
             std::string coldErr;
-            Require(!BuildOot3dPicaVulkanDrawPlan(noLuts, coldPlan, &coldErr, &coldCache),
+            Require(!BuildSm3dlPicaVulkanDrawPlan(noLuts, coldPlan, &coldErr, &coldCache),
                     "B29 cold missing lighting luts must fail");
             Require(coldCache.FragmentStructuralStates.empty(),
                     "B29 failed fragment generation must not populate structural cache");
-            Require(BuildOot3dPicaVulkanDrawPlan(baseSub, coldPlan, &coldErr, &coldCache),
+            Require(BuildSm3dlPicaVulkanDrawPlan(baseSub, coldPlan, &coldErr, &coldCache),
                     "B29 valid draw after failed draw must succeed");
 
-            Oot3dPicaVulkanDrawPlan warmNoLuts;
+            Sm3dlPicaVulkanDrawPlan warmNoLuts;
             std::string warmErr;
-            if (BuildOot3dPicaVulkanDrawPlan(noLuts, warmNoLuts, &warmErr, &cache)) {
+            if (BuildSm3dlPicaVulkanDrawPlan(noLuts, warmNoLuts, &warmErr, &cache)) {
                 const auto expectedFeatures =
-                    AnalyzeOot3dPicaFragmentFeatures(noLuts.Packet, noLuts.State);
+                    AnalyzeSm3dlPicaFragmentFeatures(noLuts.Packet, noLuts.State);
                 Require(warmNoLuts.FragmentFeatures == expectedFeatures &&
                             !warmNoLuts.FragmentFeatures.FullySupported(),
                         "B29 warm missing lighting luts hit stale valid-LUT FragmentFeatures");
@@ -2382,33 +2382,33 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
                 fn(mod);
                 verifyAgainstUncached(mod, label);
             };
-            mutateState([](auto& s) { s.State.Topology = Oot3dPicaPrimitiveTopology::TriangleStrip; }, "B29 raster topology");
-            mutateState([](auto& s) { s.State.CullMode = Oot3dPicaCullMode::KeepClockwise; }, "B29 raster cull");
+            mutateState([](auto& s) { s.State.Topology = Sm3dlPicaPrimitiveTopology::TriangleStrip; }, "B29 raster topology");
+            mutateState([](auto& s) { s.State.CullMode = Sm3dlPicaCullMode::KeepClockwise; }, "B29 raster cull");
             mutateState([](auto& s) { s.State.Framebuffer.ColorFormat ^= 1U; }, "B29 raster color fmt");
             mutateState([](auto& s) { s.State.Framebuffer.DepthFormat ^= 1U; }, "B29 raster depth fmt");
             mutateState([](auto& s) { s.State.Framebuffer.Flipped = !s.State.Framebuffer.Flipped; }, "B29 raster flipped");
             mutateState([](auto& s) { s.State.Framebuffer.ColorWriteEnabled = !s.State.Framebuffer.ColorWriteEnabled; }, "B29 raster color write");
             mutateState([](auto& s) { s.State.Framebuffer.DepthStencilWriteEnabled = !s.State.Framebuffer.DepthStencilWriteEnabled; }, "B29 raster ds write");
-            mutateState([](auto& s) { s.State.Scissor.Mode = Oot3dPicaScissorMode::Exclude; }, "B29 raster scissor");
+            mutateState([](auto& s) { s.State.Scissor.Mode = Sm3dlPicaScissorMode::Exclude; }, "B29 raster scissor");
             mutateState([](auto& s) { s.State.OutputMerger.ColorWriteMask ^= 0x5U; }, "B29 raster write mask");
-            mutateState([](auto& s) { s.State.OutputMerger.LogicOperation = Oot3dPicaLogicOperation::Xor; }, "B29 raster logic op");
+            mutateState([](auto& s) { s.State.OutputMerger.LogicOperation = Sm3dlPicaLogicOperation::Xor; }, "B29 raster logic op");
             mutateState([](auto& s) { s.State.OutputMerger.Depth.TestEnabled = !s.State.OutputMerger.Depth.TestEnabled; }, "B29 raster depth test");
             mutateState([](auto& s) { s.State.OutputMerger.Depth.WriteEnabled = !s.State.OutputMerger.Depth.WriteEnabled; }, "B29 raster depth write");
-            mutateState([](auto& s) { s.State.OutputMerger.Depth.Compare = Oot3dPicaCompareFunction::Greater; }, "B29 raster depth cmp");
+            mutateState([](auto& s) { s.State.OutputMerger.Depth.Compare = Sm3dlPicaCompareFunction::Greater; }, "B29 raster depth cmp");
             mutateState([](auto& s) { s.State.OutputMerger.Stencil.Enabled = !s.State.OutputMerger.Stencil.Enabled; }, "B29 raster stencil en");
-            mutateState([](auto& s) { s.State.OutputMerger.Stencil.Compare = Oot3dPicaCompareFunction::Equal; }, "B29 raster stencil cmp");
+            mutateState([](auto& s) { s.State.OutputMerger.Stencil.Compare = Sm3dlPicaCompareFunction::Equal; }, "B29 raster stencil cmp");
             mutateState([](auto& s) { s.State.OutputMerger.Stencil.CompareMask ^= 0xFU; }, "B29 raster stencil cmask");
             mutateState([](auto& s) { s.State.OutputMerger.Stencil.WriteMask ^= 0x3U; }, "B29 raster stencil wmask");
-            mutateState([](auto& s) { s.State.OutputMerger.Stencil.Fail = Oot3dPicaStencilAction::Replace; }, "B29 raster stencil fail");
-            mutateState([](auto& s) { s.State.OutputMerger.Stencil.DepthFail = Oot3dPicaStencilAction::Invert; }, "B29 raster stencil dfail");
-            mutateState([](auto& s) { s.State.OutputMerger.Stencil.Pass = Oot3dPicaStencilAction::Increment; }, "B29 raster stencil pass");
+            mutateState([](auto& s) { s.State.OutputMerger.Stencil.Fail = Sm3dlPicaStencilAction::Replace; }, "B29 raster stencil fail");
+            mutateState([](auto& s) { s.State.OutputMerger.Stencil.DepthFail = Sm3dlPicaStencilAction::Invert; }, "B29 raster stencil dfail");
+            mutateState([](auto& s) { s.State.OutputMerger.Stencil.Pass = Sm3dlPicaStencilAction::Increment; }, "B29 raster stencil pass");
             mutateState([](auto& s) { s.State.OutputMerger.Blend.Enabled = !s.State.OutputMerger.Blend.Enabled; }, "B29 raster blend en");
-            mutateState([](auto& s) { s.State.OutputMerger.Blend.ColorEquation = Oot3dPicaBlendEquation::Subtract; }, "B29 raster blend ceq");
-            mutateState([](auto& s) { s.State.OutputMerger.Blend.AlphaEquation = Oot3dPicaBlendEquation::Maximum; }, "B29 raster blend aeq");
-            mutateState([](auto& s) { s.State.OutputMerger.Blend.SourceColor = Oot3dPicaBlendFactor::One; }, "B29 raster blend srcc");
-            mutateState([](auto& s) { s.State.OutputMerger.Blend.DestinationColor = Oot3dPicaBlendFactor::Zero; }, "B29 raster blend dstc");
-            mutateState([](auto& s) { s.State.OutputMerger.Blend.SourceAlpha = Oot3dPicaBlendFactor::ConstantAlpha; }, "B29 raster blend srca");
-            mutateState([](auto& s) { s.State.OutputMerger.Blend.DestinationAlpha = Oot3dPicaBlendFactor::OneMinusSourceAlpha; }, "B29 raster blend dsta");
+            mutateState([](auto& s) { s.State.OutputMerger.Blend.ColorEquation = Sm3dlPicaBlendEquation::Subtract; }, "B29 raster blend ceq");
+            mutateState([](auto& s) { s.State.OutputMerger.Blend.AlphaEquation = Sm3dlPicaBlendEquation::Maximum; }, "B29 raster blend aeq");
+            mutateState([](auto& s) { s.State.OutputMerger.Blend.SourceColor = Sm3dlPicaBlendFactor::One; }, "B29 raster blend srcc");
+            mutateState([](auto& s) { s.State.OutputMerger.Blend.DestinationColor = Sm3dlPicaBlendFactor::Zero; }, "B29 raster blend dstc");
+            mutateState([](auto& s) { s.State.OutputMerger.Blend.SourceAlpha = Sm3dlPicaBlendFactor::ConstantAlpha; }, "B29 raster blend srca");
+            mutateState([](auto& s) { s.State.OutputMerger.Blend.DestinationAlpha = Sm3dlPicaBlendFactor::OneMinusSourceAlpha; }, "B29 raster blend dsta");
             mutateState([](auto& s) { s.State.Textures[0].WrapS ^= 1U; }, "B29 raster tex0 wraps");
             mutateState([](auto& s) { s.State.Textures[0].WrapT ^= 1U; }, "B29 raster tex0 wrapt");
             mutateState([](auto& s) { s.State.Textures[0].MinLinear = !s.State.Textures[0].MinLinear; }, "B29 raster tex0 min");
@@ -2419,22 +2419,22 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
             // while GeometryIdentity stays identical; changing SourcePhysicalAddress must change GeometryIdentity.
             mutateState([](auto& s) {
                 for (auto& r : s.Resources) {
-                    if (r.Kind == Oot3dPicaResourceKind::VertexLoader) r.ContentVersion += 7U;
+                    if (r.Kind == Sm3dlPicaResourceKind::VertexLoader) r.ContentVersion += 7U;
                 }
             }, "B29 geom content version change");
             mutateState([](auto& s) {
                 for (auto& r : s.Resources) {
-                    if (r.Kind == Oot3dPicaResourceKind::VertexLoader) r.PhysicalAddress += 0x100U;
+                    if (r.Kind == Sm3dlPicaResourceKind::VertexLoader) r.PhysicalAddress += 0x100U;
                 }
             }, "B29 geom phys addr change");
             // Copying a warm shader cache must clear its L1 pointer tables cleanly.
             {
-                Oot3dPicaVulkanShaderSourceCache copiedCache = cache;
-                Oot3dPicaVulkanDrawPlan copiedPlan;
-                Oot3dPicaVulkanDrawPlan refPlan;
+                Sm3dlPicaVulkanShaderSourceCache copiedCache = cache;
+                Sm3dlPicaVulkanDrawPlan copiedPlan;
+                Sm3dlPicaVulkanDrawPlan refPlan;
                 std::string err1, err2;
-                Require(BuildOot3dPicaVulkanDrawPlan(customSub, copiedPlan, &err1, &copiedCache), err1);
-                Require(BuildOot3dPicaVulkanDrawPlan(customSub, refPlan, &err2, nullptr), err2);
+                Require(BuildSm3dlPicaVulkanDrawPlan(customSub, copiedPlan, &err1, &copiedCache), err1);
+                Require(BuildSm3dlPicaVulkanDrawPlan(customSub, refPlan, &err2, nullptr), err2);
                 refPlan.UberFragmentShader = copiedPlan.UberFragmentShader;
                 refPlan.SharedUberFragmentShaderSource = copiedPlan.SharedUberFragmentShaderSource;
                 RequireSamePlanComplete(refPlan, copiedPlan, "B29 copied shaderCache L1 safety");
@@ -2503,19 +2503,19 @@ void TestRangeWriteGenerationAndBatchedStampingEquivalence() {
         const std::array<uint8_t, 6> idx{0, 1, 2, 0, 1, 2};
         Require(mem.WriteBytes(kGuest + 0x2000U, idx), "write indices");
 
-        Oot3dPicaPhysicalMemoryView view(
-            mem, {Oot3dPicaPhysicalMemoryRegion{kPhys, kGuest, kSize}});
-        Oot3dNativePicaSubmissionQueue fastQ(view, true);
-        Oot3dNativePicaSubmissionQueue refQ(view, true);
-        Oot3dNativePicaFrontend fastFe(&fastQ);
-        Oot3dNativePicaFrontend refFe(&refQ);
+        Sm3dlPicaPhysicalMemoryView view(
+            mem, {Sm3dlPicaPhysicalMemoryRegion{kPhys, kGuest, kSize}});
+        Sm3dlNativePicaSubmissionQueue fastQ(view, true);
+        Sm3dlNativePicaSubmissionQueue refQ(view, true);
+        Sm3dlNativePicaFrontend fastFe(&fastQ);
+        Sm3dlNativePicaFrontend refFe(&refQ);
         fastFe.SetDiagnosticHistoryEnabled(false);
         fastFe.SetInPlaceDrawPackets(true);
         refFe.SetDiagnosticHistoryEnabled(true);
-        fastFe.SetCommandBufferViewReader(MakeOot3dPicaCommandBufferViewReader(view));
-        fastFe.SetCommandBufferReader(MakeOot3dPicaCommandBufferReader(view));
-        refFe.SetCommandBufferViewReader(MakeOot3dPicaCommandBufferViewReader(view));
-        refFe.SetCommandBufferReader(MakeOot3dPicaCommandBufferReader(view));
+        fastFe.SetCommandBufferViewReader(MakeSm3dlPicaCommandBufferViewReader(view));
+        fastFe.SetCommandBufferReader(MakeSm3dlPicaCommandBufferReader(view));
+        refFe.SetCommandBufferViewReader(MakeSm3dlPicaCommandBufferViewReader(view));
+        refFe.SetCommandBufferReader(MakeSm3dlPicaCommandBufferReader(view));
 
         constexpr uint32_t kColorA = kPhys + 0x20000U;
         constexpr uint32_t kDepthA = kPhys + 0x40000U;
@@ -2597,8 +2597,8 @@ void TestRangeWriteGenerationAndBatchedStampingEquivalence() {
         appendReg(kick, 0x23AU, jumpPhys >> 3U);
         appendReg(kick, 0x23CU, 1U);
 
-        Oot3dGspCommandPacket cmd{};
-        cmd.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+        Sm3dlGspCommandPacket cmd{};
+        cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
         cmd.Parameters[0] = kGuest + 0x6000U;
         cmd.Parameters[1] = static_cast<uint32_t>(kick.size() * sizeof(uint32_t));
         std::string err;
@@ -2644,12 +2644,12 @@ void TestRangeWriteGenerationAndBatchedStampingEquivalence() {
 }
 
 void TestSmallTrivialVectorAndPlanFastPathsEquivalence() {
-    // 1. Oot3dPicaSmallTrivialVector inline + >16 heap spill + copy + move + shrink.
+    // 1. Sm3dlPicaSmallTrivialVector inline + >16 heap spill + copy + move + shrink.
     {
-        Oot3dPicaSmallTrivialVector<Oot3dPicaVulkanVertexAttribute, 16> v;
+        Sm3dlPicaSmallTrivialVector<Sm3dlPicaVulkanVertexAttribute, 16> v;
         Require(v.empty() && v.size() == 0U, "small vec starts empty");
         for (uint8_t i = 0; i < 16U; ++i) {
-            v.push_back({i, 0U, Oot3dPicaVertexFormat::Float, 4U,
+            v.push_back({i, 0U, Sm3dlPicaVertexFormat::Float, 4U,
                          static_cast<uint16_t>(i * 16U)});
         }
         Require(v.size() == 16U && v[15].Location == 15U && v[15].ByteOffset == 240U,
@@ -2663,9 +2663,9 @@ void TestSmallTrivialVectorAndPlanFastPathsEquivalence() {
                     movedInline[12].Location == 12U,
                 "small vec inline move");
         // Spill past 16 elements to heap.
-        v.push_back({16U, 1U, Oot3dPicaVertexFormat::UnsignedByte, 2U, 32U});
-        v.emplace_back(Oot3dPicaVulkanVertexAttribute{
-            17U, 1U, Oot3dPicaVertexFormat::SignedShort, 3U, 48U});
+        v.push_back({16U, 1U, Sm3dlPicaVertexFormat::UnsignedByte, 2U, 32U});
+        v.emplace_back(Sm3dlPicaVulkanVertexAttribute{
+            17U, 1U, Sm3dlPicaVertexFormat::SignedShort, 3U, 48U});
         Require(v.size() == 18U && v[0].Location == 0U && v[16].Location == 16U &&
                     v[17].ByteOffset == 48U,
                 "small vec heap spill");
@@ -2683,24 +2683,24 @@ void TestSmallTrivialVectorAndPlanFastPathsEquivalence() {
     //    slot (overflowing the 4-entry pipeline ring), attribute 12..15 mutation,
     //    and non-zero BooleanUniforms / IntegerUniforms / ShadowBias / TextureLodBias.
     {
-        auto luts = std::make_shared<Oot3dPicaLightingLutState>();
+        auto luts = std::make_shared<Sm3dlPicaLightingLutState>();
         luts->PackedEntries[0] = 0x00100077U;
-        luts->ContentHash = ComputeOot3dPicaLightingLutContentHash(*luts);
+        luts->ContentHash = ComputeSm3dlPicaLightingLutContentHash(*luts);
         luts->ContentHashAvailable = true;
         VariantSpec spec;
         spec.Textured = true;
         spec.Lit = true;
         spec.Seed = 99U;
         auto base = BuildVariantSubmission(spec, luts);
-        Oot3dPicaVulkanShaderSourceCache cache;
+        Sm3dlPicaVulkanShaderSourceCache cache;
         cache.UberFragments = true;
 
-        auto verify = [&](const Oot3dPicaDrawSubmission& sub, const char* label) {
-            Oot3dPicaVulkanDrawPlan cachedPlan;
-            Oot3dPicaVulkanDrawPlan uncachedPlan;
+        auto verify = [&](const Sm3dlPicaDrawSubmission& sub, const char* label) {
+            Sm3dlPicaVulkanDrawPlan cachedPlan;
+            Sm3dlPicaVulkanDrawPlan uncachedPlan;
             std::string err1, err2;
-            Require(BuildOot3dPicaVulkanDrawPlan(sub, cachedPlan, &err1, &cache), err1);
-            Require(BuildOot3dPicaVulkanDrawPlan(sub, uncachedPlan, &err2, nullptr), err2);
+            Require(BuildSm3dlPicaVulkanDrawPlan(sub, cachedPlan, &err1, &cache), err1);
+            Require(BuildSm3dlPicaVulkanDrawPlan(sub, uncachedPlan, &err2, nullptr), err2);
             uncachedPlan.UberFragmentShader = cachedPlan.UberFragmentShader;
             uncachedPlan.SharedUberFragmentShaderSource =
                 cachedPlan.SharedUberFragmentShaderSource;
@@ -2725,7 +2725,7 @@ void TestSmallTrivialVectorAndPlanFastPathsEquivalence() {
         // Mutating attributes 12..15 must invalidate the raster state cache.
         {
             auto s = base;
-            s.State.VertexInput.Attributes[13].Format = Oot3dPicaVertexFormat::SignedShort;
+            s.State.VertexInput.Attributes[13].Format = Sm3dlPicaVertexFormat::SignedShort;
             s.State.VertexInput.Attributes[13].ComponentCount = 2U;
             verify(s, "B29 raster attr 13 mutation");
         }
@@ -2784,7 +2784,7 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         }
     }
 
-    // 2. DecodeOot3dPicaDrawStatePartial vs full DecodeOot3dPicaDrawState across
+    // 2. DecodeSm3dlPicaDrawStatePartial vs full DecodeSm3dlPicaDrawState across
     //    both flat-array and paged-view overloads, all 6 dirty groups, indexed
     //    toggling, and validation error preservation.
     {
@@ -2838,14 +2838,14 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         regs[0x2BCU] = 0xFEDCBA98U;
         regs[0x2BDU] = 0x000FU;
 
-        Oot3dPicaDecodedDrawState flatInc{};
-        Oot3dPicaDecodedDrawState pagedInc{};
-        Oot3dPicaDecodedDrawState fullRef{};
+        Sm3dlPicaDecodedDrawState flatInc{};
+        Sm3dlPicaDecodedDrawState pagedInc{};
+        Sm3dlPicaDecodedDrawState fullRef{};
         std::string err;
-        Require(DecodeOot3dPicaDrawState(regs, true, flatInc, &err), err);
-        Oot3dPicaRegisterFile pagedRegs;
+        Require(DecodeSm3dlPicaDrawState(regs, true, flatInc, &err), err);
+        Sm3dlPicaRegisterFile pagedRegs;
         pagedRegs = regs;
-        Require(DecodeOot3dPicaDrawState(
+        Require(DecodeSm3dlPicaDrawState(
                     static_cast<Fast::Renderer3ds::PicaPagedRegisterView>(pagedRegs),
                     true, pagedInc, &err),
                 err);
@@ -2853,10 +2853,10 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         auto verifyPartial = [&](uint8_t groups, bool indexed, const char* label) {
             pagedRegs = regs;
             std::string eRef, eFlat, ePaged;
-            Require(DecodeOot3dPicaDrawState(regs, indexed, fullRef, &eRef), label);
-            Require(DecodeOot3dPicaDrawStatePartial(regs, indexed, groups, flatInc, &eFlat),
+            Require(DecodeSm3dlPicaDrawState(regs, indexed, fullRef, &eRef), label);
+            Require(DecodeSm3dlPicaDrawStatePartial(regs, indexed, groups, flatInc, &eFlat),
                     label);
-            Require(DecodeOot3dPicaDrawStatePartial(
+            Require(DecodeSm3dlPicaDrawStatePartial(
                         static_cast<Fast::Renderer3ds::PicaPagedRegisterView>(pagedRegs),
                         indexed, groups, pagedInc, &ePaged),
                     label);
@@ -2867,24 +2867,24 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         // Mutate each group independently and check parity.
         regs[0x040U] = 2U;
         regs[0x068U] = (12U << 16U) | 16U;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kViewportScissor, true,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kViewportScissor, true,
                       "partial kViewportScissor");
 
         regs[0x080U] = 0x0003U;
         regs[0x092U] = (128U << 16U) | 64U;
         regs[0x095U] = 0x20008000U >> 3U;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kTextures, false,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kTextures, false,
                       "partial kTextures + indexed toggle");
 
         regs[0x101U] = 0x01010000U;
         regs[0x11DU] = 0x1F040000U >> 3U;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kFramebufferOutput, false,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kFramebufferOutput, false,
                       "partial kFramebufferOutput");
 
         regs[0x203U] = 0x0200U;
         regs[0x228U] = 48U;
         regs[0x229U] = 0U;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kVertexInput, true,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kVertexInput, true,
                       "partial kVertexInput");
 
         // Page-17-only mutation (loader 9 word 2, loader 10, index, count, GS, offset).
@@ -2896,35 +2896,35 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         regs[0x228U] = 72U;
         regs[0x229U] = 2U;
         regs[0x22AU] = 9U;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kVertexPage17, false,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kVertexPage17, false,
                       "partial kVertexPage17 only");
 
         // Page-16 base-address change must also refresh page-17 loader/index addresses.
         regs[0x200U] = 0x20100000U >> 3U;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kVertexPage16, true,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kVertexPage16, true,
                       "partial kVertexPage16 base propagation");
 
         regs[0x25EU] = 2U << 8U;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kTopology, true,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kTopology, true,
                       "partial kTopology");
 
         regs[0x2BAU] = 0x44U;
         regs[0x2BDU] = 0x001FU;
-        verifyPartial(Oot3dPicaDrawStateDirtyGroup::kShaderInterface, true,
+        verifyPartial(Sm3dlPicaDrawStateDirtyGroup::kShaderInterface, true,
                       "partial kShaderInterface");
 
         // Zero dirty groups still updates Indexed without altering other fields.
         verifyPartial(0U, false, "partial zero groups indexed toggle");
 
         // Validation error must match full decode and leave cached state intact.
-        const Oot3dPicaDecodedDrawState savedBeforeError = flatInc;
+        const Sm3dlPicaDecodedDrawState savedBeforeError = flatInc;
         auto badRegs = regs;
         badRegs[0x040U] = 3U; // invalid cull mode
         std::string errFull, errPartial;
-        Require(!DecodeOot3dPicaDrawState(badRegs, false, fullRef, &errFull),
+        Require(!DecodeSm3dlPicaDrawState(badRegs, false, fullRef, &errFull),
                 "expected invalid cull mode error");
-        Require(!DecodeOot3dPicaDrawStatePartial(
-                    badRegs, false, Oot3dPicaDrawStateDirtyGroup::kViewportScissor,
+        Require(!DecodeSm3dlPicaDrawStatePartial(
+                    badRegs, false, Sm3dlPicaDrawStateDirtyGroup::kViewportScissor,
                     flatInc, &errPartial),
                 "expected partial invalid cull mode error");
         Require(errFull == errPartial, "partial error message mismatch");
@@ -2957,14 +2957,14 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
             patterns.push_back(rng & 0xFFFFFFU);
         }
 
-        struct FloatUniformCaptureSink final : Oot3dPicaPacketSink {
+        struct FloatUniformCaptureSink final : Sm3dlPicaPacketSink {
             std::array<std::array<float, 4>, 96> LastFloats{};
             bool SubmitHardwareRegisterWrite(
-                const Oot3dPicaHardwareRegisterWrite&,
+                const Sm3dlPicaHardwareRegisterWrite&,
                 std::string*) override {
                 return true;
             }
-            bool SubmitDrawPacket(const Oot3dPicaDrawPacket& packet,
+            bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet,
                                   std::string*) override {
                 for (size_t r = 0; r < 96U; ++r) {
                     LastFloats[r] = packet.VertexShader.FloatUniforms[r];
@@ -2973,7 +2973,7 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
             }
         } sink;
 
-        Oot3dNativePicaFrontend frontend(&sink);
+        Sm3dlNativePicaFrontend frontend(&sink);
         frontend.SetDiagnosticHistoryEnabled(false);
         std::string err;
         for (size_t base = 0; base < patterns.size(); base += 64U * 4U) {
@@ -3013,8 +3013,8 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
             // Trigger draw to flush uniforms to sink.
             cmd.push_back(1U);
             cmd.push_back(0x000F022EU);
-            Oot3dGspCommandPacket pkt{};
-            pkt.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            Sm3dlGspCommandPacket pkt{};
+            pkt.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
             pkt.Parameters[0] = 0x20000000U;
             pkt.Parameters[1] = static_cast<uint32_t>(cmd.size() * sizeof(uint32_t));
             Require(frontend.SubmitGspCommand(pkt, cmd, &err), err);
@@ -3055,10 +3055,10 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         std::vector<uint8_t> texBytes(64U * 64U * 4U, 0x5AU);
         Require(mem.WriteBytes(kGuest + 0x10000U, texBytes), "write tex");
 
-        Oot3dPicaPhysicalMemoryView view(
-            mem, {Oot3dPicaPhysicalMemoryRegion{kPhys, kGuest, kSize}});
-        Oot3dNativePicaSubmissionQueue queue(view, true);
-        Oot3dNativePicaFrontend fe(&queue);
+        Sm3dlPicaPhysicalMemoryView view(
+            mem, {Sm3dlPicaPhysicalMemoryRegion{kPhys, kGuest, kSize}});
+        Sm3dlNativePicaSubmissionQueue queue(view, true);
+        Sm3dlNativePicaFrontend fe(&queue);
         fe.SetDiagnosticHistoryEnabled(false);
         fe.SetInPlaceDrawPackets(true);
 
@@ -3067,8 +3067,8 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
             w.push_back(0x000F0000U | reg);
         };
         auto submitCmd = [&](const std::vector<uint32_t>& words) -> bool {
-            Oot3dGspCommandPacket pkt{};
-            pkt.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            Sm3dlGspCommandPacket pkt{};
+            pkt.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
             pkt.Parameters[0] = kPhys;
             pkt.Parameters[1] = static_cast<uint32_t>(words.size() * sizeof(uint32_t));
             std::string e;
@@ -3116,15 +3116,15 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         auto batch = queue.TakePendingBatch();
         Require(batch.Draws.size() == 5U, "expected 5 successful draws");
         for (const auto& draw : batch.Draws) {
-            Oot3dPicaDecodedDrawState refState{};
-            Require(DecodeOot3dPicaDrawState(draw.Packet, refState, &err), err);
+            Sm3dlPicaDecodedDrawState refState{};
+            Require(DecodeSm3dlPicaDrawState(draw.Packet, refState, &err), err);
             Require(SameDrawState(draw.State, refState),
                     "submission incremental draw state diverged from full decode");
         }
         Require(!batch.Draws[0].State.VertexInput.Indexed &&
                     batch.Draws[1].State.VertexInput.Indexed,
                 "identical-page draw must still update Indexed flag");
-        Require(batch.Draws[4].State.CullMode == Oot3dPicaCullMode::KeepAll,
+        Require(batch.Draws[4].State.CullMode == Sm3dlPicaCullMode::KeepAll,
                 "recovered draw cull mode mismatch");
 
         // Save/Restore must invalidate cached decoded state cleanly.
@@ -3135,15 +3135,15 @@ void TestIncrementalDrawStateAndFloat24SimdEquivalence() {
         Require(submitCmd(postRestore), "post-restore draw");
         auto postBatch = queue.TakePendingBatch();
         Require(postBatch.Draws.size() == 1U, "expected 1 post-restore draw");
-        Oot3dPicaDecodedDrawState postRef{};
-        Require(DecodeOot3dPicaDrawState(postBatch.Draws[0].Packet, postRef, &err), err);
+        Sm3dlPicaDecodedDrawState postRef{};
+        Require(DecodeSm3dlPicaDrawState(postBatch.Draws[0].Packet, postRef, &err), err);
         Require(SameDrawState(postBatch.Draws[0].State, postRef),
                 "post-restore draw state mismatch");
     }
 }
 
 void TestSmallResourceVectorAndOverrideMaskEquivalence() {
-    // 1. Oot3dPicaSmallVector inline/heap lifetime, copy, move, erase, and spill.
+    // 1. Sm3dlPicaSmallVector inline/heap lifetime, copy, move, erase, and spill.
     {
         static int sLiveTracked = 0;
         struct Tracked {
@@ -3177,7 +3177,7 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
         static_assert(std::is_nothrow_move_constructible_v<Tracked>);
         static_assert(std::is_nothrow_move_assignable_v<Tracked>);
         {
-            Oot3dPicaSmallVector<Tracked, 5> v;
+            Sm3dlPicaSmallVector<Tracked, 5> v;
             Require(v.empty() && v.size() == 0U && v.capacity() == 5U,
                     "small vector initial state");
             for (int i = 0; i < 5; ++i) v.emplace_back(10 + i);
@@ -3185,7 +3185,7 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
                         v.back().Value == 14,
                     "small vector inline fill");
             // Copy inline -> inline.
-            Oot3dPicaSmallVector<Tracked, 5> copyInline(v);
+            Sm3dlPicaSmallVector<Tracked, 5> copyInline(v);
             Require(copyInline.size() == 5U && copyInline.capacity() == 5U &&
                         copyInline[3].Value == 13,
                     "small vector inline copy");
@@ -3197,7 +3197,7 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
             Require(v.size() == 8U && v.capacity() >= 8U && v[7].Value == 17,
                     "small vector heap spill");
             // Copy heap -> heap, self-copy, inline <- heap, heap <- inline.
-            Oot3dPicaSmallVector<Tracked, 5> copyHeap(v);
+            Sm3dlPicaSmallVector<Tracked, 5> copyHeap(v);
             Require(copyHeap.size() == 8U && copyHeap[6].Value == 16,
                     "small vector heap copy ctor");
             const auto& selfRef = copyHeap;
@@ -3207,17 +3207,17 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
             copyInline = copyHeap;
             Require(copyInline.size() == 8U && copyInline[7].Value == 17,
                     "small vector inline = heap copy assign");
-            Oot3dPicaSmallVector<Tracked, 5> smallSrc;
+            Sm3dlPicaSmallVector<Tracked, 5> smallSrc;
             smallSrc.emplace_back(99);
             copyInline = smallSrc;
             Require(copyInline.size() == 1U && copyInline[0].Value == 99,
                     "small vector heap = inline copy assign");
             // Move constructors and move assignments across inline & heap.
-            Oot3dPicaSmallVector<Tracked, 5> movedHeap(std::move(copyHeap));
+            Sm3dlPicaSmallVector<Tracked, 5> movedHeap(std::move(copyHeap));
             Require(movedHeap.size() == 8U && movedHeap[5].Value == 15 &&
                         copyHeap.empty(),
                     "small vector heap move ctor");
-            Oot3dPicaSmallVector<Tracked, 5> movedInline(std::move(smallSrc));
+            Sm3dlPicaSmallVector<Tracked, 5> movedInline(std::move(smallSrc));
             Require(movedInline.size() == 1U && movedInline[0].Value == 99 &&
                         smallSrc.empty(),
                     "small vector inline move ctor");
@@ -3225,14 +3225,14 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
             Require(movedInline.size() == 8U && movedInline[2].Value == 12 &&
                         movedHeap.empty(),
                     "small vector inline = heap move assign");
-            Oot3dPicaSmallVector<Tracked, 5> smallDst;
+            Sm3dlPicaSmallVector<Tracked, 5> smallDst;
             smallDst.emplace_back(77);
             movedInline = std::move(smallDst);
             Require(movedInline.size() == 1U && movedInline[0].Value == 77 &&
                         smallDst.empty(),
                     "small vector heap = inline move assign");
             // Erase (const_iterator and iterator), pop_back, clear, reserve.
-            v.erase(static_cast<const Oot3dPicaSmallVector<Tracked, 5>&>(v).begin() + 2);
+            v.erase(static_cast<const Sm3dlPicaSmallVector<Tracked, 5>&>(v).begin() + 2);
             Require(v.size() == 7U && v[2].Value == 13 && v.back().Value == 17,
                     "small vector erase middle");
             v.pop_back();
@@ -3269,10 +3269,10 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
         Require(mem.WriteBytes(kGuest + 0x11000U, texBytes), "write tex1");
         Require(mem.WriteBytes(kGuest + 0x12000U, texBytes), "write tex2");
 
-        Oot3dPicaPhysicalMemoryView view(
-            mem, {Oot3dPicaPhysicalMemoryRegion{kPhys, kGuest, kSize}});
-        Oot3dNativePicaSubmissionQueue queue(view, true);
-        Oot3dNativePicaFrontend fe(&queue);
+        Sm3dlPicaPhysicalMemoryView view(
+            mem, {Sm3dlPicaPhysicalMemoryRegion{kPhys, kGuest, kSize}});
+        Sm3dlNativePicaSubmissionQueue queue(view, true);
+        Sm3dlNativePicaFrontend fe(&queue);
         fe.SetDiagnosticHistoryEnabled(false);
         fe.SetInPlaceDrawPackets(true);
 
@@ -3281,8 +3281,8 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
             w.push_back(0x000F0000U | reg);
         };
         auto submitCmd = [&](const std::vector<uint32_t>& words) -> bool {
-            Oot3dGspCommandPacket pkt{};
-            pkt.Control = static_cast<uint32_t>(Oot3dGspCommandId::SubmitCommandList);
+            Sm3dlGspCommandPacket pkt{};
+            pkt.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
             pkt.Parameters[0] = kPhys;
             pkt.Parameters[1] = static_cast<uint32_t>(words.size() * sizeof(uint32_t));
             std::string e;
@@ -3328,7 +3328,7 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
         appendReg(drawOne, 0x22FU, 1U);
 
         // Draw 0: all overrides set -> must apply to Draw 0 only and spill Resources to 8 entries.
-        Oot3dPicaViewportState vp{};
+        Sm3dlPicaViewportState vp{};
         vp.CornerX = 12;
         vp.CornerY = 14;
         vp.HalfWidth = 80.0F;
@@ -3336,16 +3336,16 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
         vp.WidePlacement = 2U;
         vp.WideCanvasShift = 9.0F;
         queue.SetNextDrawViewport(vp);
-        Oot3dPicaScissorState srcClip{};
-        srcClip.Mode = Oot3dPicaScissorMode::Include;
+        Sm3dlPicaScissorState srcClip{};
+        srcClip.Mode = Sm3dlPicaScissorMode::Include;
         srcClip.X1 = 1; srcClip.Y1 = 2; srcClip.X2 = 20; srcClip.Y2 = 22;
-        Oot3dPicaScissorState dstClip{};
-        dstClip.Mode = Oot3dPicaScissorMode::Include;
+        Sm3dlPicaScissorState dstClip{};
+        dstClip.Mode = Sm3dlPicaScissorMode::Include;
         dstClip.X1 = 3; dstClip.Y1 = 4; dstClip.X2 = 25; dstClip.Y2 = 26;
         queue.SetNextDrawSourceClip(srcClip);
         queue.SetNextDrawTargetClip(dstClip);
         queue.SetNextDrawWidescreen(1U, -5.0F);
-        Oot3dPicaFlatRowFacts flat{};
+        Sm3dlPicaFlatRowFacts flat{};
         flat.Known = true;
         flat.PositionOnly = {0x3ULL, 0ULL};
         queue.SetNextDrawFlatRows(flat);
@@ -3436,6 +3436,6 @@ int main() {
     TestSmallTrivialVectorAndPlanFastPathsEquivalence();
     TestIncrementalDrawStateAndFloat24SimdEquivalence();
     TestSmallResourceVectorAndOverrideMaskEquivalence();
-    std::puts("oot3d_pica_draw_copy_equivalence_tests: ok");
+    std::puts("sm3dl_pica_draw_copy_equivalence_tests: ok");
     return 0;
 }

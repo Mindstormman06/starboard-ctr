@@ -33,15 +33,15 @@ $ErrorActionPreference = "Stop"
 $rendererRoot =
     [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $harness = Join-Path $rendererRoot `
-    "tools\Invoke-Oot3dRendererDev.ps1"
+    "tools\Invoke-Sm3dlndererDev.ps1"
 $sssrGate = Join-Path $rendererRoot `
-    "tools\Test-Oot3dFidelityFxSssr.ps1"
+    "tools\Test-Sm3dlFidelityFxSssr.ps1"
 $framebufferValidator = Join-Path $rendererRoot `
-    "tools\Test-Oot3dFramebufferArtifact.ps1"
+    "tools\Test-Sm3dlFramebufferArtifact.ps1"
 $framebufferDifference = Join-Path $rendererRoot `
-    "tools\Measure-Oot3dFramebufferDifference.ps1"
+    "tools\Measure-Sm3dlFramebufferDifference.ps1"
 $framebufferModule = Join-Path $rendererRoot `
-    "tools\Oot3dFramebufferArtifact.psm1"
+    "tools\Sm3dlFramebufferArtifact.psm1"
 Import-Module $framebufferModule -Force
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot `
@@ -57,20 +57,20 @@ $sssrScreenshotPath = Join-Path $artifactRoot `
     "reflection-provider-sssr.bmp"
 $normalizedTextureHash = $TextureHash.ToLowerInvariant()
 $diagnosticsModule = Join-Path $rendererRoot `
-    "tools\Oot3dReflectionDiagnostics.psm1"
+    "tools\Sm3dlflectionDiagnostics.psm1"
 Import-Module $diagnosticsModule -Force
 
 $environmentNames = @(
-    "OOT3D_VULKAN_VALIDATION",
-    "OOT3D_GRAPHICS_HIZ",
-    "OOT3D_GRAPHICS_SSSR",
-    "OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH",
-    "OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
-    "OOT3D_GRAPHICS_TAA",
-    "OOT3D_GRAPHICS_AO",
-    "OOT3D_GRAPHICS_NIS",
-    "OOT3D_GRAPHICS_FSR",
-    "OOT3D_GRAPHICS_DLSS"
+    "SM3DL_VULKAN_VALIDATION",
+    "SM3DL_GRAPHICS_HIZ",
+    "SM3DL_GRAPHICS_SSSR",
+    "SM3DL_GRAPHICS_REFLECTION_TEXTURE_HASH",
+    "SM3DL_GRAPHICS_REFLECTION_TEXTURE_PROFILE",
+    "SM3DL_GRAPHICS_TAA",
+    "SM3DL_GRAPHICS_AO",
+    "SM3DL_GRAPHICS_NIS",
+    "SM3DL_GRAPHICS_FSR",
+    "SM3DL_GRAPHICS_DLSS"
 )
 
 function Copy-ReflectionSequenceArtifacts {
@@ -111,11 +111,11 @@ try {
     foreach ($name in $environmentNames) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
-    $env:OOT3D_VULKAN_VALIDATION = "1"
-    $env:OOT3D_GRAPHICS_HIZ = "1"
-    $env:OOT3D_GRAPHICS_REFLECTION_TEXTURE_HASH =
+    $env:SM3DL_VULKAN_VALIDATION = "1"
+    $env:SM3DL_GRAPHICS_HIZ = "1"
+    $env:SM3DL_GRAPHICS_REFLECTION_TEXTURE_HASH =
         $normalizedTextureHash
-    $env:OOT3D_GRAPHICS_REFLECTION_TEXTURE_PROFILE =
+    $env:SM3DL_GRAPHICS_REFLECTION_TEXTURE_PROFILE =
         $TextureProfile
 
     $hiZArguments = @{
@@ -195,14 +195,14 @@ try {
     Copy-Item -LiteralPath $effectiveSssrScreenshot `
         -Destination $sssrScreenshotPath -Force
 
-    $hiZ = Get-Oot3dReflectionRunMetrics `
+    $hiZ = Get-Sm3dlflectionRunMetrics `
         -Path $hiZDiagnosticsPath `
         -Provider HiZ `
         -ExpectedFrames $Frames `
         -TextureHash $normalizedTextureHash `
         -MaximumReflectionMilliseconds `
             $MaximumReflectionMilliseconds
-    $sssr = Get-Oot3dReflectionRunMetrics `
+    $sssr = Get-Sm3dlflectionRunMetrics `
         -Path $sssrDiagnosticsPath `
         -Provider FidelityFxSssr `
         -ExpectedFrames $Frames `
@@ -231,14 +231,14 @@ try {
     }
     $hiZTemporal =
         if ($TemporalStability) {
-            Get-Oot3dFramebufferSequenceMetrics `
+            Get-Sm3dlFramebufferSequenceMetrics `
                 -Paths $hiZSequence
         } else {
             $null
         }
     $sssrTemporal =
         if ($TemporalStability) {
-            Get-Oot3dFramebufferSequenceMetrics `
+            Get-Sm3dlFramebufferSequenceMetrics `
                 -Paths $sssrSequence
         } else {
             $null

@@ -15,15 +15,15 @@
 //
 // Embedding, in the .cpp next to the pack (cmake/spirv_pack.cmake makes the
 // object depend on the pack and, without #embed, generates the byte list):
-//   TRIAEVUM_SPIRV_PACK_EMBED_BEGIN
+//   SM3DL_SPIRV_PACK_EMBED_BEGIN
 //   alignas(16) const unsigned char kPack[] = {
-//   #if TRIAEVUM_SPIRV_PACK_EMBED
+//   #if SM3DL_SPIRV_PACK_EMBED
 //   #embed "family.spvpack"
 //   #else
 //   #include "family.spvpack.inc"
 //   #endif
 //   };
-//   TRIAEVUM_SPIRV_PACK_EMBED_END
+//   SM3DL_SPIRV_PACK_EMBED_END
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -35,20 +35,20 @@
 #include <utility>
 #include <vector>
 
-#ifndef TRIAEVUM_SPIRV_PACK_EMBED
+#ifndef SM3DL_SPIRV_PACK_EMBED
 #if defined(__has_embed)
-#define TRIAEVUM_SPIRV_PACK_EMBED 1
+#define SM3DL_SPIRV_PACK_EMBED 1
 #else
-#define TRIAEVUM_SPIRV_PACK_EMBED 0
+#define SM3DL_SPIRV_PACK_EMBED 0
 #endif
 #endif
 #if defined(__clang__)
-#define TRIAEVUM_SPIRV_PACK_EMBED_BEGIN \
+#define SM3DL_SPIRV_PACK_EMBED_BEGIN \
     _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wc23-extensions\"")
-#define TRIAEVUM_SPIRV_PACK_EMBED_END _Pragma("clang diagnostic pop")
+#define SM3DL_SPIRV_PACK_EMBED_END _Pragma("clang diagnostic pop")
 #else
-#define TRIAEVUM_SPIRV_PACK_EMBED_BEGIN
-#define TRIAEVUM_SPIRV_PACK_EMBED_END
+#define SM3DL_SPIRV_PACK_EMBED_BEGIN
+#define SM3DL_SPIRV_PACK_EMBED_END
 #endif
 
 namespace Fast::Renderer {

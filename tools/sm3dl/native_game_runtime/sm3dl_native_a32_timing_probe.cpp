@@ -1,11 +1,11 @@
-#include "oot3d_native_a32_timing_probe.h"
+#include "sm3dl_native_a32_timing_probe.h"
 
 #include "a32_runtime.h"
-#include "oot3d_native_frame_rate.h"
+#include "sm3dl_native_frame_rate.h"
 
 #include <bit>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kActorCategoryOffset = 0x02U;
@@ -43,7 +43,7 @@ constexpr uint32_t kSkelAnimeEndFrameOffset = 0x48U;
 constexpr uint32_t kSkelAnimeModeOffset = 0x71U;
 constexpr uint8_t kPlayerActorCategory = 2U;
 
-bool ReadFloat(oot3d::recomp::a32::MemoryBus& memory, uint32_t address,
+bool ReadFloat(sm3dl::recomp::a32::MemoryBus& memory, uint32_t address,
                float& value) {
     uint32_t encoded = 0;
     if (!memory.Read32(address, &encoded)) {
@@ -56,14 +56,14 @@ bool ReadFloat(oot3d::recomp::a32::MemoryBus& memory, uint32_t address,
 } // namespace
 
 void NativeA32PlayerTimingProbe::ObserveUpdateEntry(
-    const oot3d::recomp::a32::GuestState& state) {
+    const sm3dl::recomp::a32::GuestState& state) {
     ++mStats.UpdateEntriesObserved;
     mStats.LastPlayerAddress = state.r[0];
     mStats.LastPlayStateAddress = state.r[1];
 }
 
 std::optional<NativeA32PlayerTimingSnapshot>
-NativeA32PlayerTimingProbe::Capture(oot3d::recomp::a32::MemoryBus& memory) {
+NativeA32PlayerTimingProbe::Capture(sm3dl::recomp::a32::MemoryBus& memory) {
     if (mStats.LastPlayerAddress == 0U || mStats.LastPlayStateAddress == 0U) {
         mLastError = "Player_Update has not supplied a player context";
         return std::nullopt;
@@ -162,11 +162,11 @@ NativeA32PlayerTimingProbe::Capture(oot3d::recomp::a32::MemoryBus& memory) {
                       &backgroundCheckFlags) &&
         memory.Read16(player + kActorShapeYawOffset, &shapeYaw) &&
         memory.Read8(skelAnime + kSkelAnimeModeOffset, &animationMode) &&
-        memory.Read32(kOot3dTimeStatePointerAddress,
+        memory.Read32(kSm3dlTimeStatePointerAddress,
                       &snapshot.TimeStateAddress) &&
         snapshot.TimeStateAddress != 0U &&
         memory.Read16(snapshot.TimeStateAddress +
-                          kOot3dTimeStateUpdateRateOffset,
+                          kSm3dlTimeStateUpdateRateOffset,
                       &timeStateUpdateRate);
     if (!read) {
         ++mStats.ReadFailures;
@@ -228,4 +228,4 @@ const std::string& NativeA32PlayerTimingProbe::LastError() const {
     return mLastError;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

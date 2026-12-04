@@ -1,8 +1,8 @@
-#include "fast/oot3d/grass_persistent_placement_cache.h"
-#include "fast/oot3d/grass_overlay_mask.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/grass_async_placement_builder.h"
-#include "fast/oot3d/grass_static_placement_cache.h"
+#include "fast/sm3dl/grass_persistent_placement_cache.h"
+#include "fast/sm3dl/grass_overlay_mask.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/grass_async_placement_builder.h"
+#include "fast/sm3dl/grass_static_placement_cache.h"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <chrono>
@@ -13,7 +13,7 @@
 #include <nlohmann/json.hpp>
 
 namespace {
-using namespace Fast::Oot3d;
+using namespace Fast::Sm3dl;
 GrassOverlayAlpha Alpha() {
     GrassOverlayAlpha a;
     a.Translucent = true;
@@ -466,7 +466,7 @@ TEST_F(OverlayFixture, MovingRigidTransformIsExcludedButCameraRoundoffIsTolerate
     Bridge.Publish(Overlay);
     EXPECT_FALSE(Bridge.OverlaysFor(Source));
 }
-TEST(Oot3dGrassOverlayAlpha, NativeTevPrimaryConstantOperandsScaleAndAlphaTest) {
+TEST(Sm3dlGrassOverlayAlpha, NativeTevPrimaryConstantOperandsScaleAndAlphaTest) {
     auto a = Alpha();
     a.Texture[3] = Mask({ 128 });
     auto inputs = GrassOverlayRequiredAlphaInputs(a);
@@ -489,7 +489,7 @@ TEST(Oot3dGrassOverlayAlpha, NativeTevPrimaryConstantOperandsScaleAndAlphaTest) 
     a.AlphaTest = false;
     EXPECT_EQ(EvaluateGrassOverlayCoverage(a, { .5, .5 }, 0), 1);
 }
-TEST(Oot3dGrassOverlayAlpha, BilinearTransparentBordersWrapAndUnsupportedDependencies) {
+TEST(Sm3dlGrassOverlayAlpha, BilinearTransparentBordersWrapAndUnsupportedDependencies) {
     auto a = Alpha();
     a.Texture[3] = Mask({ 0, 255 });
     a.Linear = true;
@@ -505,7 +505,7 @@ TEST(Oot3dGrassOverlayAlpha, BilinearTransparentBordersWrapAndUnsupportedDepende
     EXPECT_TRUE(GrassOverlayRequiredAlphaInputs(a).Supported);
     EXPECT_FALSE(GrassOverlayRequiredAlphaInputs(a).Primary); // overwritten unsupported stages have no effect
 }
-TEST(Oot3dGrassOverlayAlpha, NativeLitAlphaSumsEnabledLightsAndUnlitTintReplacesMaterial) {
+TEST(Sm3dlGrassOverlayAlpha, NativeLitAlphaSumsEnabledLightsAndUnlitTintReplacesMaterial) {
     Fast::Renderer3ds::PicaVertexShaderHookLayout h;
     auto& s = h.Surface;
     s.ViewNormalTemporary = 14;
@@ -582,10 +582,10 @@ TEST_F(OverlayFixture, AsyncAndWorldCachesIncludeOverlayVersion) {
 }
 
 // Optional, private ROM-derived input; the repository carries no scene payload.
-TEST(Oot3dGrassOverlayBenchmark, OfflineRoomFixture) {
-    const char* path = std::getenv("TRIAEVUM_GRASS_MASK_FIXTURE");
+TEST(Sm3dlGrassOverlayBenchmark, OfflineRoomFixture) {
+    const char* path = std::getenv("SM3DL_GRASS_MASK_FIXTURE");
     if (!path)
-        GTEST_SKIP() << "Set TRIAEVUM_GRASS_MASK_FIXTURE to a private room fixture";
+        GTEST_SKIP() << "Set SM3DL_GRASS_MASK_FIXTURE to a private room fixture";
     nlohmann::json fixture;
     std::ifstream(path) >> fixture;
     auto& bridge = GrassSceneBridge::Instance();

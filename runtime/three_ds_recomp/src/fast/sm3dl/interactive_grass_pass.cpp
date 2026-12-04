@@ -1,36 +1,36 @@
-#include "fast/oot3d/grass_stage_profile.h"
-#include "fast/backends/oot3d_vulkan_gpu_profiler.h"
+#include "fast/sm3dl/grass_stage_profile.h"
+#include "fast/backends/sm3dl_vulkan_gpu_profiler.h"
 #include "fast/renderer3ds/slow_step_trace.h"
-#include "fast/oot3d/interactive_grass_pass.h"
-#include "fast/oot3d/grass_shader_sources.h"
-#include "fast/oot3d/pica_attachment_contract.h"
+#include "fast/sm3dl/interactive_grass_pass.h"
+#include "fast/sm3dl/grass_shader_sources.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
 #include "fast/renderer3ds/pica_surface_lighting_pass.h"
 #include "fast/renderer3ds/pica_surface_passthrough_scale.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/grass_async_placement_builder.h"
-#include "fast/oot3d/grass_static_placement_cache.h"
-#include "fast/oot3d/grass_blade_geometry.h"
-#include "fast/oot3d/grass_blade_shape.h"
-#include "fast/oot3d/grass_distant_tuft.h"
-#include "fast/oot3d/grass_indexed_topology.h"
-#include "fast/oot3d/grass_selection_cache.h"
-#include "fast/oot3d/grass_selection_budget.h"
-#include "fast/oot3d/grass_collision_resolver.h"
-#include "fast/oot3d/grass_gpu_instance_compactor.h"
-#include "fast/oot3d/grass_shadow_grid_pass.h"
-#include "fast/oot3d/grass_draw_state.h"
-#include "fast/oot3d/grass_interaction_bridge.h"
-#include "fast/oot3d/grass_render_telemetry.h"
-#include "fast/oot3d/grass_scene_bridge.h"
-#include "fast/oot3d/grass_shading_environment.h"
-#include "fast/oot3d/grass_texture_source_cache.h"
-#include "fast/oot3d/grass_visibility.h"
-#include "fast/oot3d/grass_cluster_selection.h"
-#include "fast/oot3d/grass_cluster_order.h"
-#include "fast/oot3d/outline_occlusion_pass.h"
-#include "fast/oot3d/visual_clock.h"
+#include "fast/sm3dl/grass_async_placement_builder.h"
+#include "fast/sm3dl/grass_static_placement_cache.h"
+#include "fast/sm3dl/grass_blade_geometry.h"
+#include "fast/sm3dl/grass_blade_shape.h"
+#include "fast/sm3dl/grass_distant_tuft.h"
+#include "fast/sm3dl/grass_indexed_topology.h"
+#include "fast/sm3dl/grass_selection_cache.h"
+#include "fast/sm3dl/grass_selection_budget.h"
+#include "fast/sm3dl/grass_collision_resolver.h"
+#include "fast/sm3dl/grass_gpu_instance_compactor.h"
+#include "fast/sm3dl/grass_shadow_grid_pass.h"
+#include "fast/sm3dl/grass_draw_state.h"
+#include "fast/sm3dl/grass_interaction_bridge.h"
+#include "fast/sm3dl/grass_render_telemetry.h"
+#include "fast/sm3dl/grass_scene_bridge.h"
+#include "fast/sm3dl/grass_shading_environment.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_visibility.h"
+#include "fast/sm3dl/grass_cluster_selection.h"
+#include "fast/sm3dl/grass_cluster_order.h"
+#include "fast/sm3dl/outline_occlusion_pass.h"
+#include "fast/sm3dl/visual_clock.h"
 
 #define BS_THREAD_POOL_ENABLE_PAUSE
 #define BS_THREAD_POOL_ENABLE_PRIORITY
@@ -45,7 +45,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <future>
-#include "fast/oot3d/grass_instance_layout.h"
+#include "fast/sm3dl/grass_instance_layout.h"
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -54,7 +54,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 struct GrassDrawBatch {
@@ -83,7 +83,7 @@ inline constexpr size_t kGrassAnchorsPerWorker = 8192U;
 
 // Read once: the CRT environment lookup locks and scans per call.
 bool GrassDiagnosticsEnabled() {
-    static const bool enabled = std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr;
+    static const bool enabled = std::getenv("SM3DL_GRASS_DIAGNOSTICS") != nullptr;
     return enabled;
 }
 inline constexpr size_t kGrassClustersForParallelSelection = 8192U;
@@ -930,7 +930,7 @@ bool InteractiveGrassPass::Prepare(VkCommandBuffer commandBuffer, uint32_t width
                                    uint32_t frameSlot, const EffectGeometryProviderPlan& providerPlan,
                                    const NriDirectionalShadowHistorySnapshot& shadowHistory,
                                    const std::array<float, 2>& jitterPixels, bool temporalJitter, bool temporalMotion,
-                                   Fast::Oot3dVulkanGpuProfiler* profiler) {
+                                   Fast::Sm3dlVulkanGpuProfiler* profiler) {
     GrassStageTimer prepareTimer(GrassStage::Prepare);
     mImpl->Prepared = false;
     mImpl->PreparedInstanceBuffer = VK_NULL_HANDLE;
@@ -1870,7 +1870,7 @@ bool InteractiveGrassPass::DrawPrepared(
 
 void InteractiveGrassPass::SetCacheDirectory(std::filesystem::path directory) {
     static const bool disabled = [] {
-        const auto* p = std::getenv("TRIAEVUM_GRASS_DISK_CACHE");
+        const auto* p = std::getenv("SM3DL_GRASS_DISK_CACHE");
         return p && std::string_view(p) == "0";
     }();
     mImpl->PlacementBuilder.SetCacheDirectory(disabled ? std::filesystem::path{} : std::move(directory));
@@ -1968,6 +1968,6 @@ uint32_t InteractiveGrassPass::LastMotionBladeCount() const {
 }
 const std::string& InteractiveGrassPass::UnavailableReason() const { return mImpl->Reason; }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

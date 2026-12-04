@@ -1,8 +1,8 @@
 // Vulkan backend: shader programs, SPIR-V compilation, native PICA AOT and uber programs and
 // shader modules.
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "gfx_vulkan_internal.h"
-#include "fast/oot3d/pica_builtin_fragment_families.h"
+#include "fast/sm3dl/pica_builtin_fragment_families.h"
 
 namespace Fast {
 
@@ -17,7 +17,7 @@ VulkanShaderProgram GfxRenderingAPIVulkan::BuildShaderProgram(uint64_t shaderId0
     shader.NumInputs = static_cast<uint8_t>(features.numInputs);
     shader.UsedTextures[0] = features.usedTextures[0];
     shader.UsedTextures[1] = features.usedTextures[1];
-    shader.UsesTexture2 = IsOot3dPicaTexture2Shader(features.shader_id);
+    shader.UsesTexture2 = IsSm3dlPicaTexture2Shader(features.shader_id);
     shader.HasAlpha = features.opt_alpha;
     shader.HasFog = features.opt_fog;
     shader.HasGrayscale = features.opt_grayscale;
@@ -55,7 +55,7 @@ VulkanShaderProgram GfxRenderingAPIVulkan::BuildShaderProgram(uint64_t shaderId0
         }
         floatOffset += inputComponentCount;
     }
-    if (IsOot3dShadow2dShader(features.shader_id)) {
+    if (IsSm3dlShadow2dShader(features.shader_id)) {
         shader.ShadowCoordinateOffset = floatOffset * sizeof(float);
         floatOffset += 3;
     }
@@ -80,13 +80,13 @@ std::vector<uint32_t> GfxRenderingAPIVulkan::CompileShaderSpirv(
     const auto stage = vertexShader ? Renderer::SpirvStage::Vertex : Renderer::SpirvStage::Fragment;
     if (const auto artifact = Renderer::FindBuiltinPassShaderSpirv(source, stage, {}, 1); !artifact.empty()) {
         if (mPicaEffectiveShaderInventory.Enabled())
-            std::fprintf(stderr, "TRIAEVUM_COMPAT_SHADER_ARTIFACT name=%s\n", sourceName);
+            std::fprintf(stderr, "SM3DL_COMPAT_SHADER_ARTIFACT name=%s\n", sourceName);
         return {artifact.begin(), artifact.end()};
     }
     const auto failures = mCompiledShaderCache.Stats().WriteFailures;
     auto spirv = mCompiledShaderCache.Resolve(source, stage, [&] {
         if (mPicaEffectiveShaderInventory.Enabled())
-            std::fprintf(stderr, "TRIAEVUM_RUNTIME_SHADER_COMPILE stage=%s name=%s\n",
+            std::fprintf(stderr, "SM3DL_RUNTIME_SHADER_COMPILE stage=%s name=%s\n",
                          vertexShader ? "vertex" : "fragment", sourceName);
         return Renderer::CompileShadercSpirv(source, stage, sourceName);
     });
@@ -100,7 +100,7 @@ void GfxRenderingAPIVulkan::ConfigureNativePicaAotShaders() {
     mCompiledShaderCache.Configure(VulkanShaderCacheDirectory(), Renderer::ShadercCompilerContract());
     mNriInterop.Shaders().Configure(VulkanShaderCacheDirectory());
     // Alpha shadow casters of the parametric bases (built-in, finite).
-    mNriInterop.Shaders().AddArtifacts(Oot3d::CasterFragmentArtifacts());
+    mNriInterop.Shaders().AddArtifacts(Sm3dl::CasterFragmentArtifacts());
     mCompiledShaderCacheSummaryLogged = false;
     if (!mCompiledShaderCache.Enabled())
         SPDLOG_WARN("SPIR-V disk reuse disabled: cache directory or compiler identity unavailable");
@@ -121,14 +121,14 @@ void GfxRenderingAPIVulkan::ConfigureNativePicaAotShaders() {
     mPicaPipelinePrewarmCreated = 0U;
     mPicaPipelinePrewarmReused = 0U;
     mPicaPipelinePrewarmSkipped = 0U;
-    const char* strict = std::getenv("OOT3D_PICA_AOT_SHADER_STRICT");
+    const char* strict = std::getenv("SM3DL_PICA_AOT_SHADER_STRICT");
     mPicaAotShaderStrict =
         strict != nullptr && std::string_view(strict) == "1";
-    const char* prewarm = std::getenv("OOT3D_PICA_PIPELINE_PREWARM");
+    const char* prewarm = std::getenv("SM3DL_PICA_PIPELINE_PREWARM");
     mPicaPipelinePrewarmEnabled =
         prewarm != nullptr && std::string_view(prewarm) == "1";
 
-    if (const char* path = std::getenv("OOT3D_PICA_AOT_SHADER_PACK");
+    if (const char* path = std::getenv("SM3DL_PICA_AOT_SHADER_PACK");
         path != nullptr && path[0] != '\0') {
         std::string error;
         if (!mPicaAotShaderPack.Load(path, &error)) {
@@ -142,12 +142,12 @@ void GfxRenderingAPIVulkan::ConfigureNativePicaAotShaders() {
             mPicaAotShaderPack.Path().string());
     } else if (mPicaAotShaderStrict) {
         throw std::runtime_error(
-            "OOT3D_PICA_AOT_SHADER_STRICT requires "
-            "OOT3D_PICA_AOT_SHADER_PACK");
+            "SM3DL_PICA_AOT_SHADER_STRICT requires "
+            "SM3DL_PICA_AOT_SHADER_PACK");
     }
 
     if (const char* path =
-            std::getenv("OOT3D_PICA_EFFECTIVE_SHADER_INVENTORY");
+            std::getenv("SM3DL_PICA_EFFECTIVE_SHADER_INVENTORY");
         path != nullptr && path[0] != '\0') {
         std::string error;
         if (!mPicaEffectiveShaderInventory.Configure(path, &error)) {
@@ -159,7 +159,7 @@ void GfxRenderingAPIVulkan::ConfigureNativePicaAotShaders() {
                     mPicaEffectiveShaderInventory.Path().string());
     }
     if (const char* path =
-            std::getenv("OOT3D_PICA_PIPELINE_INVENTORY");
+            std::getenv("SM3DL_PICA_PIPELINE_INVENTORY");
         path != nullptr && path[0] != '\0') {
         std::string error;
         if (!mPicaPipelineInventory.Configure(path, &error)) {
@@ -171,7 +171,7 @@ void GfxRenderingAPIVulkan::ConfigureNativePicaAotShaders() {
                     mPicaPipelineInventory.Path().string());
     }
     if (const char* path =
-            std::getenv("OOT3D_PICA_PIPELINE_MANIFEST");
+            std::getenv("SM3DL_PICA_PIPELINE_MANIFEST");
         path != nullptr && path[0] != '\0') {
         std::string error;
         if (!mPicaPipelineManifest.Load(path, &error)) {
@@ -195,7 +195,7 @@ void GfxRenderingAPIVulkan::ConfigureNativePicaAotShaders() {
         (!mPicaPipelineManifest.Loaded() ||
          !mPicaAotShaderPack.Loaded())) {
         throw std::runtime_error(
-            "OOT3D_PICA_PIPELINE_PREWARM requires both a pipeline manifest "
+            "SM3DL_PICA_PIPELINE_PREWARM requires both a pipeline manifest "
             "and an AOT shader pack");
     }
 }
@@ -205,17 +205,17 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
     const auto passes = mNriInterop.Shaders().Stats();
     if ((cache.Requests || passes.Requests || mNriInterop.Shaders().BuiltinArtifactHits() ||
          mPicaAotShaderPack.Loaded()) && !mCompiledShaderCacheSummaryLogged) {
-        std::fprintf(stderr, "TRIAEVUM_BUILTIN_PASS_ARTIFACTS hits=%llu\n",
+        std::fprintf(stderr, "SM3DL_BUILTIN_PASS_ARTIFACTS hits=%llu\n",
                      static_cast<unsigned long long>(mNriInterop.Shaders().BuiltinArtifactHits()));
         std::fprintf(stderr,
-            "TRIAEVUM_PASS_SHADER_CACHE requests=%llu hits=%llu compiled=%llu compile_failed=%llu "
+            "SM3DL_PASS_SHADER_CACHE requests=%llu hits=%llu compiled=%llu compile_failed=%llu "
             "writes=%llu write_failed=%llu compile_ms=%.3f enabled=%d\n",
             static_cast<unsigned long long>(passes.Requests), static_cast<unsigned long long>(passes.Hits),
             static_cast<unsigned long long>(passes.Compilations), static_cast<unsigned long long>(passes.CompilationFailures),
             static_cast<unsigned long long>(passes.Writes), static_cast<unsigned long long>(passes.WriteFailures),
             passes.CompileNanoseconds / 1e6, mNriInterop.Shaders().Enabled() ? 1 : 0);
         std::fprintf(stderr,
-            "TRIAEVUM_SPIRV_CACHE requests=%llu hits=%llu misses=%llu rejected=%llu "
+            "SM3DL_SPIRV_CACHE requests=%llu hits=%llu misses=%llu rejected=%llu "
             "compiled=%llu compile_failed=%llu writes=%llu write_failed=%llu "
             "compile_ms=%.3f read_ms=%.3f write_ms=%.3f enabled=%d\n",
             static_cast<unsigned long long>(cache.Requests), static_cast<unsigned long long>(cache.Hits),
@@ -238,7 +238,7 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
                 mPicaEffectiveShaderInventory.Path().string());
             std::fprintf(
                 stderr,
-                "OOT3D_PICA_EFFECTIVE_SHADER_INVENTORY modules=%zu path=%s\n",
+                "SM3DL_PICA_EFFECTIVE_SHADER_INVENTORY modules=%zu path=%s\n",
                 mPicaEffectiveShaderInventory.EntryCount(),
                 mPicaEffectiveShaderInventory.Path().string().c_str());
         }
@@ -255,7 +255,7 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
                 mPicaPipelineInventory.Path().string());
             std::fprintf(
                 stderr,
-                "OOT3D_PICA_PIPELINE_INVENTORY pipelines=%zu path=%s\n",
+                "SM3DL_PICA_PIPELINE_INVENTORY pipelines=%zu path=%s\n",
                 mPicaPipelineInventory.EntryCount(),
                 mPicaPipelineInventory.Path().string().c_str());
         }
@@ -268,7 +268,7 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
             mPicaPipelinePrewarmSkipped);
         std::fprintf(
             stderr,
-            "OOT3D_PICA_PIPELINE_PREWARM created=%llu reused=%llu "
+            "SM3DL_PICA_PIPELINE_PREWARM created=%llu reused=%llu "
             "skipped=%llu profiles=%zu\n",
             static_cast<unsigned long long>(mPicaPipelinePrewarmCreated),
             static_cast<unsigned long long>(mPicaPipelinePrewarmReused),
@@ -282,21 +282,21 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
         SPDLOG_INFO("Native PICA AOT shader resolution: {} hits, {} misses",
                     mPicaAotShaderHits.load(), mPicaAotShaderMisses.load());
         std::fprintf(stderr,
-                     "OOT3D_PICA_AOT_SHADER_RESOLUTION hits=%llu misses=%llu "
+                     "SM3DL_PICA_AOT_SHADER_RESOLUTION hits=%llu misses=%llu "
                      "strict=%u entries=%zu\n",
                      static_cast<unsigned long long>(mPicaAotShaderHits),
                      static_cast<unsigned long long>(mPicaAotShaderMisses),
                      mPicaAotShaderStrict ? 1U : 0U,
                      mPicaAotShaderPack.EntryCount());
         mPicaAotShaderSummaryLogged = true;
-        std::fprintf(stderr, "TRIAEVUM_NATIVE_FRAGMENT_ARTIFACTS hits=%llu modules=%zu\n",
+        std::fprintf(stderr, "SM3DL_NATIVE_FRAGMENT_ARTIFACTS hits=%llu modules=%zu\n",
                      static_cast<unsigned long long>(mNativeFragmentArtifactHits),
                      Renderer3ds::NativeFragmentArtifacts().size() +
-                         Oot3d::TemporalFragmentArtifacts().size() +
-                         Oot3d::ToonFragmentArtifacts().size());
-        std::fprintf(stderr, "TRIAEVUM_NATIVE_VERTEX_ARTIFACTS hits=%llu\n",
+                         Sm3dl::TemporalFragmentArtifacts().size() +
+                         Sm3dl::ToonFragmentArtifacts().size());
+        std::fprintf(stderr, "SM3DL_NATIVE_VERTEX_ARTIFACTS hits=%llu\n",
                      static_cast<unsigned long long>(mNativeVertexArtifactHits));
-        std::fprintf(stderr, "TRIAEVUM_NATIVE_PROGRAM_OWNERS canonical=%zu instrumented=%zu uber=%zu\n",
+        std::fprintf(stderr, "SM3DL_NATIVE_PROGRAM_OWNERS canonical=%zu instrumented=%zu uber=%zu\n",
                      mCanonicalNativePicaShaders.size(), mInstrumentedNativePicaShaders.size(),
                      mUberNativePicaShaders.size());
     }
@@ -305,7 +305,7 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
         const auto& counters = mNativePicaPreparationCounters;
         const auto bridge = mNriPicaPipelineBridge.PipelineStatistics();
         std::fprintf(stderr,
-            "TRIAEVUM_HYBRID_PREPARATION specialized_draws=%llu uber_draws=%llu completed_draws=%llu "
+            "SM3DL_HYBRID_PREPARATION specialized_draws=%llu uber_draws=%llu completed_draws=%llu "
             "complete_ms=%.3f max_complete_ms=%.3f program_tasks=%llu uber_programs=%llu "
             "uber_unavailable=%llu/%llu/%llu/%llu/%llu/%llu pipeline_tasks=%llu pipeline_created=%llu "
             "pipeline_completions=%llu pending=%zu uber_acquire_ms=%.3f max_uber_acquire_ms=%.3f "
@@ -336,20 +336,20 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
 
 std::vector<uint32_t>
 GfxRenderingAPIVulkan::ResolveNativePicaShaderSpirv(
-    std::string_view source, Oot3d::PicaAotShaderStage stage,
+    std::string_view source, Sm3dl::PicaAotShaderStage stage,
     bool vertexShader, const char* sourceName) {
-    if (!vertexShader && (stage == Oot3d::PicaAotShaderStage::Fragment ||
-                          stage == Oot3d::PicaAotShaderStage::NriFragment)) {
+    if (!vertexShader && (stage == Sm3dl::PicaAotShaderStage::Fragment ||
+                          stage == Sm3dl::PicaAotShaderStage::NriFragment)) {
         // The same order device preparation resolves (Forge's prepared pipelines).
-        const auto artifact = Oot3d::FindPicaBuiltInFragmentSpirv(
-            Renderer3ds::IdentifyPicaShaderSource(source), stage == Oot3d::PicaAotShaderStage::NriFragment);
+        const auto artifact = Sm3dl::FindPicaBuiltInFragmentSpirv(
+            Renderer3ds::IdentifyPicaShaderSource(source), stage == Sm3dl::PicaAotShaderStage::NriFragment);
         if (!artifact.empty()) {
             ++mNativeFragmentArtifactHits;
             return {artifact.begin(), artifact.end()};
         }
         const auto identity = Renderer3ds::IdentifyPicaShaderSource(source);
-        const auto stageName = Oot3d::PicaAotShaderStageName(stage);
-        std::fprintf(stderr, "TRIAEVUM_FRAGMENT_ARTIFACT_MISS stage=%.*s source=%llu bytes=%zu\n",
+        const auto stageName = Sm3dl::PicaAotShaderStageName(stage);
+        std::fprintf(stderr, "SM3DL_FRAGMENT_ARTIFACT_MISS stage=%.*s source=%llu bytes=%zu\n",
                      static_cast<int>(stageName.size()), stageName.data(),
                      static_cast<unsigned long long>(identity.Id), source.size());
     }
@@ -364,7 +364,7 @@ GfxRenderingAPIVulkan::ResolveNativePicaShaderSpirv(
     }
 
     ++mPicaAotShaderMisses;
-    const auto identity = Oot3d::IdentifyPicaAotShaderSource(source);
+    const auto identity = Sm3dl::IdentifyPicaAotShaderSource(source);
     bool firstMiss = false;
     {
         std::lock_guard lock(mPicaAotShaderLogMutex);
@@ -373,21 +373,21 @@ GfxRenderingAPIVulkan::ResolveNativePicaShaderSpirv(
     if (firstMiss) {
         SPDLOG_WARN(
             "Native PICA AOT shader miss: stage={}, source={}, name={}",
-            Oot3d::PicaAotShaderStageName(stage),
-            Oot3d::FormatPicaAotShaderId(identity.Id), sourceName);
+            Sm3dl::PicaAotShaderStageName(stage),
+            Sm3dl::FormatPicaAotShaderId(identity.Id), sourceName);
     }
     if (mPicaAotShaderStrict) {
         throw std::runtime_error(
             "native PICA AOT shader pack has no " +
-            std::string(Oot3d::PicaAotShaderStageName(stage)) +
-            " module for " + Oot3d::FormatPicaAotShaderId(identity.Id));
+            std::string(Sm3dl::PicaAotShaderStageName(stage)) +
+            " module for " + Sm3dl::FormatPicaAotShaderId(identity.Id));
     }
     return CompileShaderSpirv(std::string(source), vertexShader,
                               sourceName);
 }
 
 GfxRenderingAPIVulkan::NativePicaShaderProgram* GfxRenderingAPIVulkan::ResolveUberNativePicaProgram(
-    const Oot3d::PicaShaderPipelineResult& variant, const GfxNativePicaDrawView& draw,
+    const Sm3dl::PicaShaderPipelineResult& variant, const GfxNativePicaDrawView& draw,
     NativePicaUberUnavailable& reason) {
     // variant is the specialized program's: the always-available program
     // executes its decisions on the parametric base of the draw's pair.
@@ -402,20 +402,20 @@ GfxRenderingAPIVulkan::NativePicaShaderProgram* GfxRenderingAPIVulkan::ResolveUb
         // Built-in artifacts only: an always-available program never compiles.
         NativePicaShaderProgram shader;
         shader.Available = false;
-        shader.VertexSource = Oot3d::IdentifyPicaAotShaderSource(variant.VertexShaderSource);
-        shader.FragmentSource = Oot3d::IdentifyPicaAotShaderSource(draw.UberFragmentShaderSource);
+        shader.VertexSource = Sm3dl::IdentifyPicaAotShaderSource(variant.VertexShaderSource);
+        shader.FragmentSource = Sm3dl::IdentifyPicaAotShaderSource(draw.UberFragmentShaderSource);
         shader.FragmentOutputs = variant.FragmentOutputs;
         const auto vertex = Renderer3ds::FindPicaVertexArtifact(draw.VertexArtifacts, variant.VertexShaderSource);
         const bool fragmentInstrumented =
             (static_cast<uint32_t>(variant.AppliedFeatures) &
-             ~static_cast<uint32_t>(Oot3d::PicaShaderInstrumentationFeature::TemporalVertex)) != 0U;
+             ~static_cast<uint32_t>(Sm3dl::PicaShaderInstrumentationFeature::TemporalVertex)) != 0U;
         // Effects compose as data in the superset program of the parametric
         // base: one program per structural configuration and vertex interface.
-        const Oot3d::PicaUberEffectProgramRequest supersetRequest{
+        const Sm3dl::PicaUberEffectProgramRequest supersetRequest{
             draw.UberFragmentShaderSource, draw.UberFragmentShaderHooks, variant.TemporalVertexApplied,
             variant.SurfaceVertexApplied, variant.SurfaceVertexApplied && mPbrSeamsAvailable};
         const bool superset = fragmentInstrumented &&
-            Oot3d::PicaUberEffectSupports(variant.Decisions, supersetRequest);
+            Sm3dl::PicaUberEffectSupports(variant.Decisions, supersetRequest);
         std::span<const uint32_t> fragment;
         bool nriApplied = false;
         if (superset) {
@@ -424,14 +424,14 @@ GfxRenderingAPIVulkan::NativePicaShaderProgram* GfxRenderingAPIVulkan::ResolveUb
                     (supersetRequest.SurfaceInputs ? 2U : 0U) | (supersetRequest.PrimitiveIds ? 4U : 0U)));
             auto artifact = mUberSupersetArtifacts.find(artifactKey);
             if (artifact == mUberSupersetArtifacts.end()) {
-                const auto composed = Oot3d::BuildPicaNriFragmentShaderVariant(
-                    Oot3d::BuildPicaUberEffectProgram(supersetRequest));
+                const auto composed = Sm3dl::BuildPicaNriFragmentShaderVariant(
+                    Sm3dl::BuildPicaUberEffectProgram(supersetRequest));
                 UberSupersetArtifact entry;
                 entry.NriApplied = composed.Applied;
                 if (composed.Applied) {
                     entry.Fragment = Renderer3ds::FindPicaFragmentArtifact(
-                        Oot3d::UberFragmentArtifacts(), composed.Source, true);
-                    entry.NriSource = Oot3d::IdentifyPicaAotShaderSource(composed.Source);
+                        Sm3dl::UberFragmentArtifacts(), composed.Source, true);
+                    entry.NriSource = Sm3dl::IdentifyPicaAotShaderSource(composed.Source);
                 }
                 artifact = mUberSupersetArtifacts.emplace(artifactKey, entry).first;
             }
@@ -442,11 +442,11 @@ GfxRenderingAPIVulkan::NativePicaShaderProgram* GfxRenderingAPIVulkan::ResolveUb
             shader.NriFragmentSource = artifact->second.NriSource;
         } else if (!fragmentInstrumented) {
             // The canonical parametric base.
-            const auto nri = Oot3d::BuildPicaNriFragmentShaderVariant(std::string(draw.UberFragmentShaderSource));
+            const auto nri = Sm3dl::BuildPicaNriFragmentShaderVariant(std::string(draw.UberFragmentShaderSource));
             nriApplied = nri.Applied;
             if (nri.Applied) {
                 fragment = Renderer3ds::FindPicaFragmentArtifact(Renderer3ds::NativeFragmentArtifacts(), nri.Source, true);
-                shader.NriFragmentSource = Oot3d::IdentifyPicaAotShaderSource(nri.Source);
+                shader.NriFragmentSource = Sm3dl::IdentifyPicaAotShaderSource(nri.Source);
             }
         }
         auto unavailable = NativePicaUberUnavailable::Count;
@@ -463,11 +463,11 @@ GfxRenderingAPIVulkan::NativePicaShaderProgram* GfxRenderingAPIVulkan::ResolveUb
         } else {
             shader.UnavailableReason = static_cast<uint8_t>(unavailable);
             static const bool uberDiagnostics = [] {
-                const char* value = std::getenv("TRIAEVUM_UBER_DIAGNOSTICS");
+                const char* value = std::getenv("SM3DL_UBER_DIAGNOSTICS");
                 return value != nullptr && std::string_view(value) == "1";
             }();
             if (uberDiagnostics)
-                std::fprintf(stderr, "TRIAEVUM_UBER_UNAVAILABLE reason=%u features=%08x bits=%08x vertex=%llu fragment=%llu bytes=%zu\n",
+                std::fprintf(stderr, "SM3DL_UBER_UNAVAILABLE reason=%u features=%08x bits=%08x vertex=%llu fragment=%llu bytes=%zu\n",
                     static_cast<unsigned>(unavailable), static_cast<unsigned>(variant.AppliedFeatures),
                     static_cast<unsigned>(variant.Decisions.Bits),
                     static_cast<unsigned long long>(variant.VertexShaderSourceIdentity.Id),

@@ -1,4 +1,4 @@
-#include "oot3d_game_language.h"
+#include "sm3dl_game_language.h"
 #include "ship/config/ConfigPersistence.h"
 
 #include <algorithm>
@@ -8,7 +8,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 using Bytes = std::vector<uint8_t>;
 uint32_t U32(const Bytes &b, size_t p) {
@@ -137,7 +137,7 @@ std::vector<GameLanguage> DetectGameLanguages(const std::filesystem::path &path,
     }
   if (result.empty())
     throw std::runtime_error(
-        "No complete OOT3D menu/message language found in RomFS");
+        "No complete SM3DL menu/message language found in RomFS");
   return result;
 }
 
@@ -153,7 +153,7 @@ nlohmann::json GameLanguageDocument(const std::vector<GameLanguage> &languages,
   const bool supported =
       std::any_of(languages.begin(), languages.end(),
                   [&](const auto &v) { return v.Code == selected; });
-  return {{"format", "triaevum_game_language_v1"},
+  return {{"format", "sm3dl_game_language_v1"},
           {"available", entries},
           {"selected", supported ? selected : languages.front().Code}};
 }
@@ -167,7 +167,7 @@ GameLanguageSettings::GameLanguageSettings(std::filesystem::path path,
     if (std::filesystem::exists(mPath)) {
       std::ifstream file(mPath);
       const auto doc = nlohmann::json::parse(file);
-      if (doc.value("format", "") != "triaevum_game_language_v1")
+      if (doc.value("format", "") != "sm3dl_game_language_v1")
         throw std::runtime_error("Unsupported game language configuration");
       const auto candidate = doc.at("selected").get<std::string>();
       for (const auto &lang : mAvailable)
@@ -206,4 +206,4 @@ uint8_t GameLanguageSettings::SystemId() const {
       return lang.SystemId;
   return 1;
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,18 +1,18 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_runtime.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Explicit diagnostic opt-in. Uses the same settings transaction as F1; callers
 // must select a disposable config, since Apply persists accepted settings.
 inline void TickAmbientOcclusionDiagnostics(GraphicsSettingsRuntime& runtime, uint64_t frame) {
     static const auto sequence = [] {
-        const char* text = std::getenv("TRIAEVUM_AO_DIAGNOSTIC_SEQUENCE");
+        const char* text = std::getenv("SM3DL_AO_DIAGNOSTIC_SEQUENCE");
         if (text == nullptr) return nlohmann::json::array();
         auto value = nlohmann::json::parse(text);
         if (!value.is_array()) throw std::runtime_error("AO diagnostic sequence must be an array");
@@ -39,4 +39,4 @@ inline void TickAmbientOcclusionDiagnostics(GraphicsSettingsRuntime& runtime, ui
     std::fflush(stderr);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

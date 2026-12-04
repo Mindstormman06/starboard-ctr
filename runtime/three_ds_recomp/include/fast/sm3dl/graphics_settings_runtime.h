@@ -1,9 +1,9 @@
 #pragma once
 
-#include "fast/oot3d/graphics_preset_library.h"
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/native_presentation_policy.h"
-#include "fast/oot3d/presentation_settings_transaction.h"
+#include "fast/sm3dl/graphics_preset_library.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/native_presentation_policy.h"
+#include "fast/sm3dl/presentation_settings_transaction.h"
 #include "fast/renderer3ds/pica_environment_lighting.h"
 
 #include <cstdint>
@@ -12,7 +12,7 @@
 #include <string>
 #include <nlohmann/json_fwd.hpp>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class GraphicsSettingsPersistencePort {
   public:
@@ -142,4 +142,4 @@ class GraphicsSettingsRuntime final {
     mutable uint64_t mActiveUserPresetGeneration = 0;
     mutable std::string mActiveUserPreset;
 };
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

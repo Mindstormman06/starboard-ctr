@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaDisplayTransferPlanInput {
     uint32_t NativeInputWidth = 0;
@@ -79,4 +79,4 @@ BuildPicaDisplayTransferPlan(const PicaDisplayTransferPlanInput& input,
 
 [[nodiscard]] std::string BuildPicaDisplayTransferComputeShader();
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

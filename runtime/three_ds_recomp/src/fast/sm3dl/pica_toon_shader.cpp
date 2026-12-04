@@ -1,6 +1,6 @@
-#include "fast/oot3d/pica_toon_shader.h"
-#include "fast/oot3d/toon_surface_response.h"
-#include "fast/oot3d/pica_toon_fragment_artifact.h"
+#include "fast/sm3dl/pica_toon_shader.h"
+#include "fast/sm3dl/toon_surface_response.h"
+#include "fast/sm3dl/pica_toon_fragment_artifact.h"
 
 #include <algorithm>
 #include <bit>
@@ -8,13 +8,13 @@
 #include <locale>
 #include <sstream>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 constexpr std::string_view kDepthMarker =
     "    float pica_z_over_w = -gl_FragCoord.z;";
 constexpr std::string_view kMaterialMarker =
-    "    // OOT3D_PICA_MATERIAL_TOON_POINT";
+    "    // SM3DL_PICA_MATERIAL_TOON_POINT";
 
 uint64_t AppendHash(uint64_t hash, uint32_t value) {
     for (unsigned shift = 0; shift < 32; shift += 8) {
@@ -64,7 +64,7 @@ std::string Float(float value) {
 }
 
 constexpr std::string_view kToonHelpers = R"glsl(
-vec3 oot3d_toon_rotate_z(vec4 q) {
+vec3 sm3dl_toon_rotate_z(vec4 q) {
     float qlen = dot(q, q);
     if (qlen < 0.000001) return vec3(0.0, 0.0, 1.0);
     q *= inversesqrt(qlen);
@@ -72,16 +72,16 @@ vec3 oot3d_toon_rotate_z(vec4 q) {
                 2.0 * (q.y * q.z - q.w * q.x),
                 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
 }
-vec3 oot3d_apply_toon(vec3 sourceColor) {
-    return oot3d_toon_surface_response(sourceColor, pica_primary_color.rgb,
-        oot3d_toon_rotate_z(pica_normquat), pica_view, oot3d_toon_parameters());
+vec3 sm3dl_apply_toon(vec3 sourceColor) {
+    return sm3dl_toon_surface_response(sourceColor, pica_primary_color.rgb,
+        sm3dl_toon_rotate_z(pica_normquat), pica_view, sm3dl_toon_parameters());
 }
-vec3 oot3d_material_bands(vec3 lighting, bool shadow_tint) {
-    return clamp(oot3d_toon_banded_color(lighting, lighting, 1.0,
-        shadow_tint, oot3d_toon_parameters()), 0.0, 1.0);
+vec3 sm3dl_material_bands(vec3 lighting, bool shadow_tint) {
+    return clamp(sm3dl_toon_banded_color(lighting, lighting, 1.0,
+        shadow_tint, sm3dl_toon_parameters()), 0.0, 1.0);
 }
-vec3 oot3d_material_rim(vec3 materialNormal) {
-    return oot3d_toon_rim(materialNormal, pica_view, oot3d_toon_parameters());
+vec3 sm3dl_material_rim(vec3 materialNormal) {
+    return sm3dl_toon_rim(materialNormal, pica_view, sm3dl_toon_parameters());
 }
 )glsl";
 
@@ -89,10 +89,10 @@ std::string Declarations(const ToonStyleSettings& style, bool usesVertexLighting
                          bool uniformParameters = false) {
     std::string source(kToonSurfaceResponseShader);
     if (uniformParameters) {
-        source += "\nlayout(set=0,binding=15,std140) uniform Oot3dToonSurface {\n"
-                  "    ToonSurfaceParameters parameters;\n} oot3d_toon_uniforms;\n"
-                  "ToonSurfaceParameters oot3d_toon_parameters() {\n"
-                  "    ToonSurfaceParameters p = oot3d_toon_uniforms.parameters;\n"
+        source += "\nlayout(set=0,binding=15,std140) uniform Sm3dlToonSurface {\n"
+                  "    ToonSurfaceParameters parameters;\n} sm3dl_toon_uniforms;\n"
+                  "ToonSurfaceParameters sm3dl_toon_parameters() {\n"
+                  "    ToonSurfaceParameters p = sm3dl_toon_uniforms.parameters;\n"
                   "    p.flags.y = " + std::string(usesVertexLighting ? "1.0" : "0.0") +
                   ";\n    return p;\n}\n";
     } else {
@@ -101,7 +101,7 @@ std::string Declarations(const ToonStyleSettings& style, bool usesVertexLighting
             return "vec4(" + Float(value[0]) + ", " + Float(value[1]) + ", " +
                 Float(value[2]) + ", " + Float(value[3]) + ")";
         };
-        source += "\nToonSurfaceParameters oot3d_toon_parameters() {\n"
+        source += "\nToonSurfaceParameters sm3dl_toon_parameters() {\n"
             "    return ToonSurfaceParameters(" + vec4(params.Control) + ", " +
             vec4(params.Shadow) + ", " + vec4(params.Rim) + ", " + vec4(params.Flags) +
             ", vec4[2](" + vec4(params.Levels[0]) + ", " + vec4(params.Levels[1]) +
@@ -116,8 +116,8 @@ std::string Declarations(const ToonStyleSettings& style, bool usesVertexLighting
 std::string PicaToonUberDeclarations(std::string_view parametersBlock, std::string_view vertexLighting) {
     std::string source(kToonSurfaceResponseShader);
     source += parametersBlock;
-    source += "ToonSurfaceParameters oot3d_toon_parameters() {\n"
-              "    ToonSurfaceParameters p = oot3d_uber.toon;\n"
+    source += "ToonSurfaceParameters sm3dl_toon_parameters() {\n"
+              "    ToonSurfaceParameters p = sm3dl_uber.toon;\n"
               "    p.flags.y = ";
     source += vertexLighting;
     source += ";\n    return p;\n}\n";
@@ -130,11 +130,11 @@ PicaToonEligibility ClassifyPicaToonDraw(const PicaToonDrawInfo& draw,
                                          ToonMode mode) {
     if (mode == ToonMode::Off) return PicaToonEligibility::Disabled;
     if (draw.CompositionDomain !=
-        ::Oot3d::Renderer::PicaCompositionDomain::Scene)
+        ::Sm3dl::Renderer::PicaCompositionDomain::Scene)
         return PicaToonEligibility::OutsideScene;
     if (!draw.DepthTestEnabled || !draw.DepthWriteEnabled)
         return PicaToonEligibility::NoDepth;
-    // OoT3D/PICA keeps fixed-function blending enabled for opaque world
+    // SM3DL/PICA keeps fixed-function blending enabled for opaque world
     // geometry too. Depth writing is the reliable boundary: translucent
     // surfaces and UI draws do not write the scene depth buffer.
     if ((draw.ColorWriteMask & 0x7U) == 0U)
@@ -178,13 +178,13 @@ PicaToonShaderVariant BuildPicaToonShaderVariant(
         const size_t insertion = materialMarker + kMaterialMarker.size();
         result.Source.append(source.substr(mainPosition, insertion - mainPosition));
         result.Source +=
-            "\n    primary_fragment_color.rgb = oot3d_material_bands(primary_fragment_color.rgb, true);\n"
-            "    secondary_fragment_color.rgb = clamp(oot3d_material_bands(secondary_fragment_color.rgb, false) + oot3d_material_rim(normal), 0.0, 1.0);";
+            "\n    primary_fragment_color.rgb = sm3dl_material_bands(primary_fragment_color.rgb, true);\n"
+            "    secondary_fragment_color.rgb = clamp(sm3dl_material_bands(secondary_fragment_color.rgb, false) + sm3dl_material_rim(normal), 0.0, 1.0);";
         result.Source.append(source.substr(insertion));
     } else {
         result.Source.append(source.substr(mainPosition,
                                            depthPosition - mainPosition));
-        result.Source += "    combiner_output.rgb = oot3d_apply_toon(combiner_output.rgb);\n";
+        result.Source += "    combiner_output.rgb = sm3dl_apply_toon(combiner_output.rgb);\n";
         result.Source.append(source.substr(depthPosition));
     }
     result.FragmentKey = VariantKey(originalFragmentKey, mode, style);
@@ -194,10 +194,10 @@ PicaToonShaderVariant BuildPicaToonShaderVariant(
 PicaToonInstrumentation BuildPicaToonInstrumentation(
     uint64_t originalFragmentKey, const PicaToonDrawInfo& draw,
     ToonMode mode, const ToonStyleSettings& style,
-    const ::Oot3d::Renderer::PicaShaderHookLayout& hooks,
+    const ::Sm3dl::Renderer::PicaShaderHookLayout& hooks,
     bool uniformParameters) {
-    using ::Oot3d::Renderer::PicaShaderHook;
-    using ::Oot3d::Renderer::PicaShaderSemantic;
+    using ::Sm3dl::Renderer::PicaShaderHook;
+    using ::Sm3dl::Renderer::PicaShaderSemantic;
 
     PicaToonInstrumentation result;
     result.FragmentKey = originalFragmentKey;
@@ -234,14 +234,14 @@ PicaToonInstrumentation BuildPicaToonInstrumentation(
     if (materialPath) {
         result.Body =
             "\n    primary_fragment_color.rgb = "
-            "oot3d_material_bands(primary_fragment_color.rgb, true);\n"
+            "sm3dl_material_bands(primary_fragment_color.rgb, true);\n"
             "    secondary_fragment_color.rgb = clamp("
-            "oot3d_material_bands(secondary_fragment_color.rgb, false) + "
-            "oot3d_material_rim(normal), 0.0, 1.0);";
+            "sm3dl_material_bands(secondary_fragment_color.rgb, false) + "
+            "sm3dl_material_rim(normal), 0.0, 1.0);";
     } else {
         result.Body =
             "    combiner_output.rgb = "
-            "oot3d_apply_toon(combiner_output.rgb);\n";
+            "sm3dl_apply_toon(combiner_output.rgb);\n";
     }
     result.FragmentKey = uniformParameters
         ? AppendHash(VariantKey(originalFragmentKey, mode, ToonStyleSettings{}), 15U)
@@ -249,4 +249,4 @@ PicaToonInstrumentation BuildPicaToonInstrumentation(
     return result;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

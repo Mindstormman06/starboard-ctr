@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_native_a32_memory.h"
+#include "sm3dl_native_a32_memory.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
@@ -13,8 +13,8 @@
 // live game's pointers, observer state, or write-generation bookkeeping.
 class AotReplayMemoryReset final {
 public:
-    AotReplayMemoryReset(const Oot3dNativeGame::NativeA32Memory& initial,
-                         Oot3dNativeGame::NativeA32Memory& output,
+    AotReplayMemoryReset(const Sm3dlNativeGame::NativeA32Memory& initial,
+                         Sm3dlNativeGame::NativeA32Memory& output,
                          std::array<uint8_t*, 1U << 20>& pageTable)
         : snapshot(initial.CaptureState()) {
         for (const auto& region : snapshot.at("regions")) {

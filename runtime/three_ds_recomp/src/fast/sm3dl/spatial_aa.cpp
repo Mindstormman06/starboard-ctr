@@ -1,28 +1,28 @@
-#include "fast/oot3d/spatial_aa.h"
+#include "fast/sm3dl/spatial_aa.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 std::string BuildSpatialAaShaderLibrary() {
     return R"glsl(
-float oot3d_aa_luma(vec3 color) {
+float sm3dl_aa_luma(vec3 color) {
     vec3 luma_color = scanout.input_linear != 0u
-        ? oot3d_linear_to_srgb(color)
+        ? sm3dl_linear_to_srgb(color)
         : color;
     return dot(luma_color, vec3(0.299, 0.587, 0.114));
 }
 
-vec4 oot3d_fxaa(vec2 uv, vec4 center) {
+vec4 sm3dl_fxaa(vec2 uv, vec4 center) {
     vec2 texel = scanout.inverse_size;
-    vec3 northwest = oot3d_compose_at(uv + texel * vec2(-1.0, -1.0)).rgb;
-    vec3 northeast = oot3d_compose_at(uv + texel * vec2( 1.0, -1.0)).rgb;
-    vec3 southwest = oot3d_compose_at(uv + texel * vec2(-1.0,  1.0)).rgb;
-    vec3 southeast = oot3d_compose_at(uv + texel * vec2( 1.0,  1.0)).rgb;
+    vec3 northwest = sm3dl_compose_at(uv + texel * vec2(-1.0, -1.0)).rgb;
+    vec3 northeast = sm3dl_compose_at(uv + texel * vec2( 1.0, -1.0)).rgb;
+    vec3 southwest = sm3dl_compose_at(uv + texel * vec2(-1.0,  1.0)).rgb;
+    vec3 southeast = sm3dl_compose_at(uv + texel * vec2( 1.0,  1.0)).rgb;
 
-    float luma_center = oot3d_aa_luma(center.rgb);
-    float luma_northwest = oot3d_aa_luma(northwest);
-    float luma_northeast = oot3d_aa_luma(northeast);
-    float luma_southwest = oot3d_aa_luma(southwest);
-    float luma_southeast = oot3d_aa_luma(southeast);
+    float luma_center = sm3dl_aa_luma(center.rgb);
+    float luma_northwest = sm3dl_aa_luma(northwest);
+    float luma_northeast = sm3dl_aa_luma(northeast);
+    float luma_southwest = sm3dl_aa_luma(southwest);
+    float luma_southeast = sm3dl_aa_luma(southeast);
     float luma_min = min(luma_center,
         min(min(luma_northwest, luma_northeast),
             min(luma_southwest, luma_southeast)));
@@ -47,12 +47,12 @@ vec4 oot3d_fxaa(vec2 uv, vec4 center) {
                 texel;
 
     vec3 inner = 0.5 * (
-        oot3d_compose_at(uv + direction * (1.0 / 3.0 - 0.5)).rgb +
-        oot3d_compose_at(uv + direction * (2.0 / 3.0 - 0.5)).rgb);
+        sm3dl_compose_at(uv + direction * (1.0 / 3.0 - 0.5)).rgb +
+        sm3dl_compose_at(uv + direction * (2.0 / 3.0 - 0.5)).rgb);
     vec3 outer = inner * 0.5 + 0.25 * (
-        oot3d_compose_at(uv + direction * -0.5).rgb +
-        oot3d_compose_at(uv + direction *  0.5).rgb);
-    float outer_luma = oot3d_aa_luma(outer);
+        sm3dl_compose_at(uv + direction * -0.5).rgb +
+        sm3dl_compose_at(uv + direction *  0.5).rgb);
+    float outer_luma = sm3dl_aa_luma(outer);
     vec3 resolved = outer_luma < luma_min || outer_luma > luma_max
         ? inner
         : outer;
@@ -61,4 +61,4 @@ vec4 oot3d_fxaa(vec2 uv, vec4 center) {
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

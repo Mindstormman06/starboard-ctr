@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/pica_nri_vertex_input.h"
+#include "fast/sm3dl/pica_nri_vertex_input.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaPreparedGeometryBinding {
     uint32_t Binding = 0;
@@ -84,4 +84,4 @@ class PicaGeometryRegistry final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

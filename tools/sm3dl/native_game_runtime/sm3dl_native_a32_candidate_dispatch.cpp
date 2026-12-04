@@ -1,20 +1,20 @@
 // Per-block native candidates of the A32 window: TopScreen UI source-port blocks and product hooks.
 #include <cstring>
-#include "oot3d_native_a32_window_shared.h"
+#include "sm3dl_native_a32_window_shared.h"
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
 namespace {
 
 bool ExecuteTopScreenUiSourcePortBlock(
-    uint32_t pc, oot3d::recomp::a32::GuestState &state,
+    uint32_t pc, sm3dl::recomp::a32::GuestState &state,
     NativeCandidateDispatchState &dispatch,
-    oot3d::recomp::a32::ExecutionResult *result, uint32_t *blocksConsumed) {
+    sm3dl::recomp::a32::ExecutionResult *result, uint32_t *blocksConsumed) {
   auto &memory = *dispatch.Memory;
-  if (Oot3dNativeGame::ExecuteTopScreenDungeonMapIconCoordinate(
+  if (Sm3dlNativeGame::ExecuteTopScreenDungeonMapIconCoordinate(
           pc, state, result, blocksConsumed))
     return true;
-  if (pc == Oot3dNativeGame::kTopScreenInputUpdateBoundary) {
+  if (pc == Sm3dlNativeGame::kTopScreenInputUpdateBoundary) {
     // One guest continuation owns the boundary at a time; a requested pause
     // transaction runs before the song text of the same update. The product
     // build reaches TopScreen only through this boundary, so 2.1.1's
@@ -26,18 +26,18 @@ bool ExecuteTopScreenUiSourcePortBlock(
     return dispatch.OcarinaText != nullptr &&
            dispatch.OcarinaText->Execute(state, result, blocksConsumed);
   }
-  if (pc == Oot3dNativeGame::kTopScreenSystemPageBoundary && dispatch.SystemPage != nullptr)
+  if (pc == Sm3dlNativeGame::kTopScreenSystemPageBoundary && dispatch.SystemPage != nullptr)
     return dispatch.SystemPage->Execute(state, result, blocksConsumed);
   // R6: the description is redrawn over the page this draw just placed on
   // the upper screen (2.1.1 0x005D3344..0x005D3410).
-  if (pc == Oot3dNativeGame::kTopScreenItemDescriptionBoundary &&
+  if (pc == Sm3dlNativeGame::kTopScreenItemDescriptionBoundary &&
       dispatch.ItemDescription != nullptr &&
       dispatch.ItemDescription->Execute(state, result, blocksConsumed))
     return true;
   // Shared wide-page upload (0x005DF428) and Items-only draw/cursor hooks
   // (0x005D19F8, 0x005D1CBC, 0x005D1BE8).
   if (dispatch.WideItems != nullptr) {
-    if (pc == Oot3dNativeGame::kTopScreenPageProjectionUploadCall) {
+    if (pc == Sm3dlNativeGame::kTopScreenPageProjectionUploadCall) {
       if (dispatch.SystemPage != nullptr && dispatch.SystemPage->Drawing()) {
         try {
           return dispatch.WideItems->ExecutePageProjection(state, true);
@@ -46,8 +46,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
           throw;
         }
       }
-      Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-      if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+      Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+      if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
         return false;
       }
       // The page goes to the upper screen as the target routing decides.
@@ -55,29 +55,29 @@ bool ExecuteTopScreenUiSourcePortBlock(
                               *dispatch.TopScreenPausePageRedrawActive;
       return dispatch.WideItems->ExecutePageProjection(
           state,
-          Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+          Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
               inputs, &dispatch.TopScreenPauseRoute) ||
               pageRedraw);
     }
-    if (pc == Oot3dNativeGame::kTopScreenItemsPageDrawCall)
+    if (pc == Sm3dlNativeGame::kTopScreenItemsPageDrawCall)
       return dispatch.WideItems->ExecuteItemsDraw(state, result, blocksConsumed);
-    if (pc == Oot3dNativeGame::kTopScreenItemsCursorDrawCallA ||
-        pc == Oot3dNativeGame::kTopScreenItemsCursorDrawCallB)
+    if (pc == Sm3dlNativeGame::kTopScreenItemsCursorDrawCallA ||
+        pc == Sm3dlNativeGame::kTopScreenItemsCursorDrawCallB)
       return dispatch.WideItems->ExecuteCursorDraw(pc, state, result, blocksConsumed);
   }
   uint32_t nextPc = 0U;
   auto branchFromCallsite = [&](uint32_t target, uint32_t returnAddress) {
     state.r[14] = returnAddress;
     state.r[15] = target;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, target,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, target,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
   };
   if (pc == kTopScreenTitleLogoFadeHoldPrefix) {
-    Oot3dNativeGame::TopScreenTitleLogoFadeHoldResult hold;
-    if (!Oot3dNativeGame::ApplyTopScreenTitleLogoFadeHold(
+    Sm3dlNativeGame::TopScreenTitleLogoFadeHoldResult hold;
+    if (!Sm3dlNativeGame::ApplyTopScreenTitleLogoFadeHold(
             memory, state.r[4], state.r[5], state.vfp[16], &hold)) {
       return false;
     }
@@ -85,18 +85,18 @@ bool ExecuteTopScreenUiSourcePortBlock(
     state.r[0] = hold.AnimationOwner;
     state.r[1] = hold.Argument1;
     state.r[15] = hold.NextPc;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, hold.NextPc,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, hold.NextPc,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
   }
   if (pc == kPauseConditionalDrawCall) {
-    Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+    Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
       return false;
     }
-    if (Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+    if (Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
             inputs, &dispatch.TopScreenPauseRoute)) {
       return branchFromCallsite(kPauseConditionalNativeDraw, pc + 4U);
     }
@@ -108,41 +108,41 @@ bool ExecuteTopScreenUiSourcePortBlock(
       return branchFromCallsite(kPauseTouchCoordinateNativeUpdate, pc);
     }
     dispatch.TopScreenTouchCoordinateUpdatePhase = 0U;
-    Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
+    Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
     std::uint32_t pauseCameraControl = 0U;
     std::uint32_t secondaryLayer = 0U;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs) ||
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs) ||
         !memory.Read32(0x00506CE8U, &pauseCameraControl) ||
         !memory.Read32(0x004FDABCU, &secondaryLayer)) {
       return false;
     }
-    const bool routeActive = Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+    const bool routeActive = Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
         inputs, &dispatch.TopScreenPauseRoute);
-    if (Oot3dNativeGame::ResolveTopScreenTouchCoordinateSuppression(
+    if (Sm3dlNativeGame::ResolveTopScreenTouchCoordinateSuppression(
             inputs, routeActive, pauseCameraControl != 0U, secondaryLayer == 1U,
             &dispatch.TopScreenTouchCoordinateRoute) &&
-        !Oot3dNativeGame::ApplyTopScreenTouchCoordinateSuppression(memory)) {
+        !Sm3dlNativeGame::ApplyTopScreenTouchCoordinateSuppression(memory)) {
       return false;
     }
     return branchFromCallsite(pc + 4U, pc + 4U);
   }
   if (pc == kPauseRendererVisibilityCall) {
-    Oot3dNativeGame::TopScreenPauseDrawInputs globalInputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &globalInputs)) {
+    Sm3dlNativeGame::TopScreenPauseDrawInputs globalInputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &globalInputs)) {
       return false;
     }
     if (dispatch.TopScreenDebugGameOver.RequiredCalls != 0U) {
       std::uint16_t health = 0U;
-      if (memory.Read16(Oot3dNativeGame::kTopScreenSaveContextHealth, &health) &&
-          Oot3dNativeGame::AdvanceTopScreenDebugGameOver(
+      if (memory.Read16(Sm3dlNativeGame::kTopScreenSaveContextHealth, &health) &&
+          Sm3dlNativeGame::AdvanceTopScreenDebugGameOver(
               globalInputs, static_cast<std::int16_t>(health),
               &dispatch.TopScreenDebugGameOver)) {
         // config/debug_force_game_over: a morte segue o caminho nativo.
-        memory.Write16(Oot3dNativeGame::kTopScreenSaveContextHealth, 0U);
+        memory.Write16(Sm3dlNativeGame::kTopScreenSaveContextHealth, 0U);
         std::fprintf(stderr, "[topscreen] debug_force_game_over: vida zerada\n");
       }
     }
-    Oot3dNativeGame::TopScreenRendererVisibilityInputs inputs;
+    Sm3dlNativeGame::TopScreenRendererVisibilityInputs inputs;
     inputs.ControllerAddress = state.r[0];
     inputs.HasCallScene = state.r[1] != 0U;
     inputs.GlobalSceneRuntimeRoute =
@@ -163,28 +163,28 @@ bool ExecuteTopScreenUiSourcePortBlock(
     }
     // Produto: o gancho de 0x00427A3C é o dono do Game Over (ver
     // TopScreenRendererVisibilityCallDefersToGameOverDraw).
-    if (Oot3dNativeGame::TopScreenRendererVisibilityCallDefersToGameOverDraw(
+    if (Sm3dlNativeGame::TopScreenRendererVisibilityCallDefersToGameOverDraw(
             std::binary_search(dispatch.ProductTopScreenBlocks.begin(),
                                dispatch.ProductTopScreenBlocks.end(),
                                kPauseRendererVisibilityNativeDraw),
             inputs)) {
       return branchFromCallsite(kPauseRendererVisibilityNativeDraw, pc + 4U);
     }
-    Oot3dNativeGame::TopScreenRendererVisibilityAction action;
-    if (!Oot3dNativeGame::ResolveTopScreenRendererVisibilityRoute(
+    Sm3dlNativeGame::TopScreenRendererVisibilityAction action;
+    if (!Sm3dlNativeGame::ResolveTopScreenRendererVisibilityRoute(
             memory, inputs, &dispatch.TopScreenRendererVisibilityRoute,
             &action)) {
       return false;
     }
     return branchFromCallsite(
-        action == Oot3dNativeGame::TopScreenRendererVisibilityAction::NativeDraw
+        action == Sm3dlNativeGame::TopScreenRendererVisibilityAction::NativeDraw
             ? kPauseRendererVisibilityNativeDraw
             : pc + 4U,
         pc + 4U);
   }
   if (pc == kPauseControllerDrawCall) {
     if (dispatch.TopScreenPauseControllerDrawPhase == 1U) {
-      if (!Oot3dNativeGame::PrepareTopScreenPauseAlternateRenderers(
+      if (!Sm3dlNativeGame::PrepareTopScreenPauseAlternateRenderers(
               memory, &dispatch.TopScreenPauseController,
               &dispatch.TopScreenPauseControllerVisibleRenderers)) {
         return false;
@@ -225,40 +225,40 @@ bool ExecuteTopScreenUiSourcePortBlock(
     if (dispatch.TopScreenPauseControllerDrawPhase == 5U) {
       dispatch.TopScreenPauseControllerDrawPhase = 0U;
       dispatch.TopScreenPauseControllerVisibleRenderers = {};
-      Oot3dNativeGame::TopScreenPauseControllerInputs inputs;
-      if (!Oot3dNativeGame::ReadTopScreenPauseControllerInputs(memory,
+      Sm3dlNativeGame::TopScreenPauseControllerInputs inputs;
+      if (!Sm3dlNativeGame::ReadTopScreenPauseControllerInputs(memory,
                                                                &inputs)) {
         return false;
       }
       if (dispatch.UiLifecycleBridge != nullptr) {
         // 2.1.1 0x005D18F0: scene mode 5 has no pause edges.
         dispatch.UiLifecycleBridge->SetTopScreenPauseEdgePresentation(
-            Oot3dNativeGame::UseTopScreenSceneFiveViewport(inputs.Pause)
+            Sm3dlNativeGame::UseTopScreenSceneFiveViewport(inputs.Pause)
                 ? std::nullopt
-                : std::optional(Oot3dNativeGame::BuildTopScreenPauseEdgeGeometry(
+                : std::optional(Sm3dlNativeGame::BuildTopScreenPauseEdgeGeometry(
                       inputs.Pause.HasScene, inputs.Pause.SceneMode,
                       inputs.Pause.RuntimeMode, 0U, 0, 1.0F, 1.0F,
                       inputs.Pause.ChildStates[1] != 0U)));
       }
       return branchFromCallsite(pc + 4U, pc + 4U);
     }
-    Oot3dNativeGame::TopScreenPauseControllerInputs inputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseControllerInputs(memory, &inputs)) {
+    Sm3dlNativeGame::TopScreenPauseControllerInputs inputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseControllerInputs(memory, &inputs)) {
       return false;
     }
-    const bool routeActive = Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+    const bool routeActive = Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
         inputs.Pause, &dispatch.TopScreenPauseRoute);
-    Oot3dNativeGame::TopScreenPauseControllerAction action;
-    if (!Oot3dNativeGame::ResolveTopScreenPauseController(
+    Sm3dlNativeGame::TopScreenPauseControllerAction action;
+    if (!Sm3dlNativeGame::ResolveTopScreenPauseController(
             memory, inputs, routeActive, &dispatch.TopScreenPauseController,
             &action)) {
       return false;
     }
     if (action ==
-        Oot3dNativeGame::TopScreenPauseControllerAction::SuppressNativeDraw) {
+        Sm3dlNativeGame::TopScreenPauseControllerAction::SuppressNativeDraw) {
       return branchFromCallsite(pc + 4U, pc + 4U);
     }
-    if (action == Oot3dNativeGame::TopScreenPauseControllerAction::
+    if (action == Sm3dlNativeGame::TopScreenPauseControllerAction::
                       NativeDrawThenAlternateOverlay) {
       dispatch.TopScreenPauseControllerDrawPhase = 1U;
       return branchFromCallsite(kPauseControllerNativeDraw, pc);
@@ -266,23 +266,23 @@ bool ExecuteTopScreenUiSourcePortBlock(
     return branchFromCallsite(kPauseControllerNativeDraw, pc + 4U);
   }
   if (pc == kPauseRoutedCommandCallA || pc == kPauseRoutedCommandCallB) {
-    Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+    Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
       return false;
     }
-    const bool routeActive = Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+    const bool routeActive = Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
         inputs, &dispatch.TopScreenPauseRoute);
-    state.r[1] = Oot3dNativeGame::ResolveTopScreenPauseRoutedCommand(
+    state.r[1] = Sm3dlNativeGame::ResolveTopScreenPauseRoutedCommand(
         state.r[1], routeActive);
     return branchFromCallsite(kPauseRoutedCommandNative, pc + 4U);
   }
   if (pc == kPauseOverlayViewportDrawCall) {
     if (dispatch.TopScreenOverlayViewportDrawPhase == 0U) {
-      Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-      if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+      Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+      if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
         return false;
       }
-      if (!Oot3dNativeGame::ResolveTopScreenPauseRouteActive(
+      if (!Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
               inputs, &dispatch.TopScreenPauseRoute)) {
         if (dispatch.UiLifecycleBridge != nullptr) {
           dispatch.UiLifecycleBridge->SetTopScreenPauseEdgePresentation(
@@ -302,8 +302,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
       return branchFromCallsite(kPauseOverlayNativeDraw, pc);
     }
     dispatch.TopScreenOverlayViewportDrawPhase = 0U;
-    Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+    Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
       return false;
     }
     // No pause edges here: in scene mode 5 (the file select and the other
@@ -313,7 +313,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
       dispatch.UiLifecycleBridge->SetTopScreenPauseEdgePresentation(
           std::nullopt);
     }
-    if (!Oot3dNativeGame::UseTopScreenSceneFiveViewport(inputs)) {
+    if (!Sm3dlNativeGame::UseTopScreenSceneFiveViewport(inputs)) {
       return branchFromCallsite(pc + 4U, pc + 4U);
     }
     state.r[0] = 0U;
@@ -323,8 +323,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
     return branchFromCallsite(kGlViewportEntry, pc + 4U);
   }
   if (pc == kPauseSceneSevenDrawCall) {
-    Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+    Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
       return false;
     }
     if (inputs.HasScene && (inputs.SceneMode == 5U || inputs.SceneMode == 7U)) {
@@ -335,8 +335,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
   // 2.1.1 005DF518 / 005D3CBC: scene type 5 skips these calls.
   // The 1.2 message viewport transaction is not present in 2.1.1.
   if (pc == kPauseSceneFiveDrawCall || pc == kPauseSceneViewportDrawCall) {
-    Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-    if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+    Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
       return false;
     }
     if (inputs.HasScene && inputs.SceneMode == 5U) {
@@ -349,17 +349,17 @@ bool ExecuteTopScreenUiSourcePortBlock(
   }
   if (pc == kPauseAlternateRendererUpdateCall) {
     if (!dispatch.TopScreenAlternateRendererRestore.has_value()) {
-      Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-      if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+      Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+      if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
         return false;
       }
       // 005D1920 tests scene type 5 before saving any renderer fields.
       if (inputs.HasScene && inputs.SceneMode == 5U) {
         return branchFromCallsite(pc + 4U, pc + 4U);
       }
-      if (Oot3dNativeGame::UseTopScreenAlternatePauseViewport(inputs)) {
-        Oot3dNativeGame::TopScreenAlternateRendererState saved;
-        if (!Oot3dNativeGame::BeginTopScreenAlternateRendererSuppression(
+      if (Sm3dlNativeGame::UseTopScreenAlternatePauseViewport(inputs)) {
+        Sm3dlNativeGame::TopScreenAlternateRendererState saved;
+        if (!Sm3dlNativeGame::BeginTopScreenAlternateRendererSuppression(
                 memory, &saved)) {
           return false;
         }
@@ -369,22 +369,22 @@ bool ExecuteTopScreenUiSourcePortBlock(
         state.r[14] = pc + 4U;
       }
       state.r[15] = kPauseAlternateRendererNativeUpdate;
-      *result = {oot3d::recomp::a32::ExitKind::Branch,
+      *result = {sm3dl::recomp::a32::ExitKind::Branch,
                  kPauseAlternateRendererNativeUpdate,
-                 oot3d::recomp::a32::FallbackReason::None, pc};
+                 sm3dl::recomp::a32::FallbackReason::None, pc};
       if (blocksConsumed != nullptr)
         *blocksConsumed = 1U;
       return true;
     }
-    if (!Oot3dNativeGame::EndTopScreenAlternateRendererSuppression(
+    if (!Sm3dlNativeGame::EndTopScreenAlternateRendererSuppression(
             memory, *dispatch.TopScreenAlternateRendererRestore)) {
       return false;
     }
     dispatch.TopScreenAlternateRendererRestore.reset();
     nextPc = pc + 4U;
     state.r[15] = nextPc;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
@@ -393,18 +393,18 @@ bool ExecuteTopScreenUiSourcePortBlock(
     auto branch = [&](uint32_t target, uint32_t returnAddress) {
       state.r[14] = returnAddress;
       state.r[15] = target;
-      *result = {oot3d::recomp::a32::ExitKind::Branch, target,
-                 oot3d::recomp::a32::FallbackReason::None, pc};
+      *result = {sm3dl::recomp::a32::ExitKind::Branch, target,
+                 sm3dl::recomp::a32::FallbackReason::None, pc};
       if (blocksConsumed != nullptr)
         *blocksConsumed = 1U;
       return true;
     };
     if (dispatch.TopScreenViewportDrawPhase == 0U) {
-      Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-      if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
+      Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+      if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &inputs)) {
         return false;
       }
-      if (!Oot3dNativeGame::UseTopScreenAlternatePauseViewport(inputs)) {
+      if (!Sm3dlNativeGame::UseTopScreenAlternatePauseViewport(inputs)) {
         return branch(kPauseAlternateViewportNativeDraw, pc + 4U);
       }
       dispatch.TopScreenViewportDrawArgument = state.r[0];
@@ -434,7 +434,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
     // Developer free camera: the main camera's update is replaced by the
     // free view (no Link follow, no collision), and returns to the caller.
     if (enteredAtFunctionEntry &&
-        dispatch.TopScreenCamera.Phase == Oot3dNativeGame::TopScreenCameraGuestPhase::Idle &&
+        dispatch.TopScreenCamera.Phase == Sm3dlNativeGame::TopScreenCameraGuestPhase::Idle &&
         dispatch.DevFreeCamera != nullptr && dispatch.DevFreeCamera->Active()) {
       const uint32_t out = state.r[0];
       const uint32_t camera = state.r[1];
@@ -471,13 +471,13 @@ bool ExecuteTopScreenUiSourcePortBlock(
             return false;
           if (!dispatch.DevFreeCameraReported) {
             dispatch.DevFreeCameraReported = true;
-            std::fprintf(stderr, "TRIAEVUM_DEV_FREECAM applied camera=0x%08X eye=%.1f,%.1f,%.1f\n", camera,
+            std::fprintf(stderr, "SM3DL_DEV_FREECAM applied camera=0x%08X eye=%.1f,%.1f,%.1f\n", camera,
                          view->Eye[0], view->Eye[1], view->Eye[2]);
           }
           state.r[0] = out;
           state.r[15] = state.r[14];
-          *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[14],
-                     oot3d::recomp::a32::FallbackReason::None, pc};
+          *result = {sm3dl::recomp::a32::ExitKind::Branch, state.r[14],
+                     sm3dl::recomp::a32::FallbackReason::None, pc};
           if (blocksConsumed != nullptr)
             *blocksConsumed = 1U;
           return true;
@@ -486,7 +486,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
     }
     if (enteredAtFunctionEntry &&
         dispatch.TopScreenCamera.Phase ==
-            Oot3dNativeGame::TopScreenCameraGuestPhase::Idle) {
+            Sm3dlNativeGame::TopScreenCameraGuestPhase::Idle) {
       std::uint16_t cameraSetting = 0U;
       std::uint16_t cameraIndex = 0xFFFFU;
       std::uint32_t play = 0U;
@@ -496,7 +496,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
         return false;
       }
       dispatch.TopScreenCameraFov =
-          Oot3dNativeGame::ResolveTopScreenCameraFovOwnership(
+          Sm3dlNativeGame::ResolveTopScreenCameraFovOwnership(
               {play, static_cast<std::int16_t>(cameraSetting),
                static_cast<std::int16_t>(cameraIndex)});
     }
@@ -517,8 +517,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
       // distinguishes this callback from the initial function invocation.
       state.r[14] = kTopScreenCameraUpdateEntry;
       state.r[15] = target;
-      *result = {oot3d::recomp::a32::ExitKind::Branch, target,
-                 oot3d::recomp::a32::FallbackReason::None, pc};
+      *result = {sm3dl::recomp::a32::ExitKind::Branch, target,
+                 sm3dl::recomp::a32::FallbackReason::None, pc};
       if (blocksConsumed != nullptr)
         *blocksConsumed = 1U;
       return true;
@@ -534,27 +534,27 @@ bool ExecuteTopScreenUiSourcePortBlock(
         return false;
       state.r[13] = stack + 36U;
       state.r[15] = nextPc;
-      Oot3dNativeGame::ResetTopScreenFreeCameraGuestUpdate(
+      Sm3dlNativeGame::ResetTopScreenFreeCameraGuestUpdate(
           &dispatch.TopScreenCamera);
       dispatch.TopScreenExtendedCameraActive =
           dispatch.TopScreenCamera.Camera.Active;
-      *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-                 oot3d::recomp::a32::FallbackReason::None, pc};
+      *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+                 sm3dl::recomp::a32::FallbackReason::None, pc};
       if (blocksConsumed != nullptr)
         *blocksConsumed = 1U;
       return true;
     };
 
     switch (dispatch.TopScreenCamera.Phase) {
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Idle: {
+    case Sm3dlNativeGame::TopScreenCameraGuestPhase::Idle: {
       ++dispatch.TopScreenCameraUpdateCalls;
       bool active = false;
       const auto cameraInput = dispatch.TopScreenCameraInput.Consume();
-      if (!Oot3dNativeGame::BeginTopScreenFreeCameraGuestUpdate(
+      if (!Sm3dlNativeGame::BeginTopScreenFreeCameraGuestUpdate(
               memory, state.r[0], state.r[1], cameraStackAddress,
               cameraInput.X, cameraInput.Y,
               cameraInput.Kind ==
-                  Oot3dNativeGame::NativeFreeCameraInputKind::Relative,
+                  Sm3dlNativeGame::NativeFreeCameraInputKind::Relative,
               &dispatch.TopScreenCamera, &active)) {
         return false;
       }
@@ -585,36 +585,36 @@ bool ExecuteTopScreenUiSourcePortBlock(
         state.r[13] = cameraStackAddress;
       }
       state.r[13] = dispatch.TopScreenCamera.ScratchAddress;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraCheckWater,
+      return branchToNative(Sm3dlNativeGame::kTopScreenCameraCheckWater,
                             dispatch.TopScreenCamera.CameraAddress);
     }
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Water:
-      if (!Oot3dNativeGame::ApplyTopScreenFreeCameraEnvironment(
+    case Sm3dlNativeGame::TopScreenCameraGuestPhase::Water:
+      if (!Sm3dlNativeGame::ApplyTopScreenFreeCameraEnvironment(
               memory, &dispatch.TopScreenCamera))
         return false;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraUpdateInterface,
+      return branchToNative(Sm3dlNativeGame::kTopScreenCameraUpdateInterface,
                             0U);
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Interface:
-      if (!Oot3dNativeGame::PrepareTopScreenFreeCameraCollision(
+    case Sm3dlNativeGame::TopScreenCameraGuestPhase::Interface:
+      if (!Sm3dlNativeGame::PrepareTopScreenFreeCameraCollision(
               memory, &dispatch.TopScreenCamera))
         return false;
       if (dispatch.TopScreenCamera.PlayerAddress == 0U) {
         return finishUpdate();
       }
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraBgCheckInfo,
+      return branchToNative(Sm3dlNativeGame::kTopScreenCameraBgCheckInfo,
                             dispatch.TopScreenCamera.CameraAddress,
                             dispatch.TopScreenCamera.ScratchAddress + 0x20U,
                             dispatch.TopScreenCamera.ScratchAddress + 0x30U);
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Collision:
-      if (!Oot3dNativeGame::CommitTopScreenFreeCameraCollision(
+    case Sm3dlNativeGame::TopScreenCameraGuestPhase::Collision:
+      if (!Sm3dlNativeGame::CommitTopScreenFreeCameraCollision(
               memory, &dispatch.TopScreenCamera))
         return false;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraQuakeUpdate,
+      return branchToNative(Sm3dlNativeGame::kTopScreenCameraQuakeUpdate,
                             dispatch.TopScreenCamera.CameraAddress,
                             dispatch.TopScreenCamera.ScratchAddress + 0x60U);
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Quake: {
+    case Sm3dlNativeGame::TopScreenCameraGuestPhase::Quake: {
       const bool quakeActive = state.r[0] != 0U;
-      if (!Oot3dNativeGame::ApplyTopScreenFreeCameraQuake(
+      if (!Sm3dlNativeGame::ApplyTopScreenFreeCameraQuake(
               memory, &dispatch.TopScreenCamera, quakeActive)) {
         return false;
       }
@@ -624,13 +624,13 @@ bool ExecuteTopScreenUiSourcePortBlock(
                          &floorPoly) ||
           !memory.Read8(dispatch.TopScreenCamera.PlayerAddress + 0x81U, &bgId))
         return false;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraGetDataId,
+      return branchToNative(Sm3dlNativeGame::kTopScreenCameraGetDataId,
                             dispatch.TopScreenCamera.GlobalContextAddress +
                                 0xA98U,
                             floorPoly, bgId);
     }
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::CameraData:
-      if (!Oot3dNativeGame::ApplyTopScreenFreeCameraData(
+    case Sm3dlNativeGame::TopScreenCameraGuestPhase::CameraData:
+      if (!Sm3dlNativeGame::ApplyTopScreenFreeCameraData(
               memory, &dispatch.TopScreenCamera,
               static_cast<int16_t>(state.r[0])))
         return false;
@@ -648,14 +648,14 @@ bool ExecuteTopScreenUiSourcePortBlock(
     if (!memory.Read32(state.r[4] + 0x10U, &nativeFovBits)) {
       return false;
     }
-    const float resolvedFov = Oot3dNativeGame::ResolveTopScreenCameraFovDegrees(
+    const float resolvedFov = Sm3dlNativeGame::ResolveTopScreenCameraFovDegrees(
         std::bit_cast<float>(nativeFovBits),
         dispatch.TopScreenCamera.Camera.FovPercent);
     state.vfp[16] = std::bit_cast<std::uint32_t>(resolvedFov);
     nextPc = pc + 4U;
     state.r[15] = nextPc;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
@@ -665,7 +665,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
       return false;
     }
     ++dispatch.TopScreenCameraNormal1Calls;
-    const auto scalar = Oot3dNativeGame::ResolveTopScreenCameraNormal1Scalar(
+    const auto scalar = Sm3dlNativeGame::ResolveTopScreenCameraNormal1Scalar(
         state.vfp[0], dispatch.TopScreenCamera.Camera.ZoomPercent);
     if (!memory.Write32(state.r[4] + 0x124U, scalar.NativeValueBits) ||
         !memory.Write32(state.r[13] + 0x60U, scalar.ContinuedValueBits)) {
@@ -680,7 +680,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
     const auto mode = static_cast<int32_t>(static_cast<int16_t>(modeBits));
     state.r[0] = static_cast<uint32_t>(mode);
     auto compareZero = [&](uint32_t value) {
-      using namespace oot3d::recomp::a32;
+      using namespace sm3dl::recomp::a32;
       state.cpsr = (state.cpsr & ~(kFlagN | kFlagZ | kFlagC | kFlagV)) |
                    kFlagC | (value & kFlagN) | (value == 0U ? kFlagZ : 0U);
     };
@@ -693,16 +693,16 @@ bool ExecuteTopScreenUiSourcePortBlock(
                                 : kTopScreenCameraNormal1DefaultPath;
     }
     state.r[15] = nextPc;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
   }
-  if (Oot3dNativeGame::ExecuteTopScreenItemDispatch(
+  if (Sm3dlNativeGame::ExecuteTopScreenItemDispatch(
           pc, memory, state, dispatch.TopScreenInput, dispatch.TopScreenItems)) {
-    *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[15],
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, state.r[15],
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr) *blocksConsumed = 1U;
     return true;
   }
@@ -728,7 +728,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
     }
     state.r[0] = compositionBits;
     const uint32_t subtraction = state.r[0] - state.r[1];
-    using namespace oot3d::recomp::a32;
+    using namespace sm3dl::recomp::a32;
     state.cpsr = (state.cpsr & ~(kFlagN | kFlagZ | kFlagC | kFlagV)) |
                  (subtraction & kFlagN) | (subtraction == 0U ? kFlagZ : 0U) |
                  (state.r[0] >= state.r[1] ? kFlagC : 0U) |
@@ -736,33 +736,33 @@ bool ExecuteTopScreenUiSourcePortBlock(
                    kFlagN) != 0U
                       ? kFlagV
                       : 0U);
-    if (!Oot3dNativeGame::ResolveTopScreenControlFlow(
+    if (!Sm3dlNativeGame::ResolveTopScreenControlFlow(
             kTopScreenGameplayCompositionBranch, &nextPc)) {
       return false;
     }
     state.r[15] = nextPc;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
   }
-  if (Oot3dNativeGame::ResolveTopScreenControlFlow(pc, &nextPc)) {
+  if (Sm3dlNativeGame::ResolveTopScreenControlFlow(pc, &nextPc)) {
     state.r[15] = nextPc;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
   }
   uint8_t vfpLane = 0U;
   uint32_t valueBits = 0U;
-  if (Oot3dNativeGame::ResolveTopScreenFloatLoad(pc, &vfpLane, &valueBits)) {
+  if (Sm3dlNativeGame::ResolveTopScreenFloatLoad(pc, &vfpLane, &valueBits)) {
     state.vfp[vfpLane] = valueBits;
     nextPc = pc + 4U;
     state.r[15] = nextPc;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-               oot3d::recomp::a32::FallbackReason::None, pc};
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr)
       *blocksConsumed = 1U;
     return true;
@@ -772,7 +772,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
     uint32_t pauseState = 0U;
     if (!memory.Read32(0x0050AF68U, &pauseState))
       return false;
-    if (Oot3dNativeGame::SuppressTopScreenTouchButtonDraw(pauseState)) {
+    if (Sm3dlNativeGame::SuppressTopScreenTouchButtonDraw(pauseState)) {
       nextPc = pc + 4U;
     } else {
       state.r[14] = pc + 4U;
@@ -782,7 +782,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
   }
   case kPauseProjectionPrepareCall:
     if (dispatch.TopScreenPauseProjection == nullptr ||
-        !Oot3dNativeGame::ApplyTopScreenPauseProjection(
+        !Sm3dlNativeGame::ApplyTopScreenPauseProjection(
             memory, *dispatch.TopScreenPauseProjection, nullptr,
             dispatch.TopScreenConfig)) {
       return false;
@@ -791,15 +791,15 @@ bool ExecuteTopScreenUiSourcePortBlock(
     nextPc = kPauseProjectionPrepare;
     break;
   case kPauseTouchButtonsDrawCall: {
-    if (!Oot3dNativeGame::ApplyTopScreenNativeTouchQuad28Layout(memory)) {
+    if (!Sm3dlNativeGame::ApplyTopScreenNativeTouchQuad28Layout(memory)) {
       return false;
     }
     uint32_t pauseState = 0U;
-    Oot3dNativeGame::TopScreenPauseDrawInputs pageInputs;
+    Sm3dlNativeGame::TopScreenPauseDrawInputs pageInputs;
     if (!memory.Read32(0x0050AF68U, &pauseState) ||
-        !Oot3dNativeGame::ReadTopScreenPauseDrawInputs(memory, &pageInputs))
+        !Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &pageInputs))
       return false;
-    if (Oot3dNativeGame::SuppressTopScreenTouchButtonPageDraw(pauseState, pageInputs)) {
+    if (Sm3dlNativeGame::SuppressTopScreenTouchButtonPageDraw(pauseState, pageInputs)) {
       nextPc = pc + 4U;
     } else {
       state.r[14] = pc + 4U;
@@ -833,8 +833,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
     return false;
   }
   state.r[15] = nextPc;
-  *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-             oot3d::recomp::a32::FallbackReason::None, pc};
+  *result = {sm3dl::recomp::a32::ExitKind::Branch, nextPc,
+             sm3dl::recomp::a32::FallbackReason::None, pc};
   if (blocksConsumed != nullptr)
     *blocksConsumed = 1U;
   return true;
@@ -842,9 +842,9 @@ bool ExecuteTopScreenUiSourcePortBlock(
 
 } // namespace
 
-bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &state,
-                                   oot3d::recomp::a32::MemoryBus &memory,
-                                   oot3d::recomp::a32::ExecutionResult *result,
+bool ExecuteProductTopScreenHook(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+                                   sm3dl::recomp::a32::MemoryBus &memory,
+                                   sm3dl::recomp::a32::ExecutionResult *result,
                                    uint32_t blockBudget, uint32_t *blocksConsumed, void *user) {
   auto &dispatch = *static_cast<NativeCandidateDispatchState *>(user);
   const bool observedExit = dispatch.ObservedExitPc == pc;
@@ -870,16 +870,16 @@ bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &st
     auto branch = [&](uint32_t target) {
       state.r[14] = pc;
       state.r[15] = target;
-      *result = {oot3d::recomp::a32::ExitKind::Branch, target,
-                 oot3d::recomp::a32::FallbackReason::None, pc};
+      *result = {sm3dl::recomp::a32::ExitKind::Branch, target,
+                 sm3dl::recomp::a32::FallbackReason::None, pc};
       if (blocksConsumed) *blocksConsumed = 1U;
       return true;
     };
     std::string error;
     if (phase == 0U) {
-      Oot3dNativeGame::TopScreenPauseDrawInputs inputs;
-      if (!Oot3dNativeGame::ReadTopScreenPauseDrawInputs(*dispatch.Memory, &inputs, &error) ||
-          !Oot3dNativeGame::PrepareTopScreenGameOverDraw(
+      Sm3dlNativeGame::TopScreenPauseDrawInputs inputs;
+      if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(*dispatch.Memory, &inputs, &error) ||
+          !Sm3dlNativeGame::PrepareTopScreenGameOverDraw(
               *dispatch.Memory, state.r[0], inputs,
               dispatch.TopScreenTouchCoordinateRoute.RuntimeSceneLatch,
               &dispatch.TopScreenRendererVisibilityRoute, &error)) {
@@ -889,8 +889,8 @@ bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &st
         saved = {state.r[0], state.r[1], state.r[2], state.r[3], state.r[14]};
         // 2.1.1 compositor: native auxiliary redraw establishes the 2D
         // material state before drawing the reconciled native choices.
-        if (!Oot3dNativeGame::BeginTopScreenPauseChildSuppression(
-                *dispatch.Memory, Oot3dNativeGame::TopScreenPauseChildSuppressionSet::AuxiliaryRedraw,
+        if (!Sm3dlNativeGame::BeginTopScreenPauseChildSuppression(
+                *dispatch.Memory, Sm3dlNativeGame::TopScreenPauseChildSuppressionSet::AuxiliaryRedraw,
                 &dispatch.TopScreenGameOverChildRestore, &error)) {
           throw std::runtime_error("TopScreen GameOver auxiliary draw: " + error);
         }
@@ -903,7 +903,7 @@ bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &st
       phase = 2U;
       return branch(kPauseUiDraw);
     } else if (phase == 2U) {
-      if (!Oot3dNativeGame::EndTopScreenPauseChildSuppression(
+      if (!Sm3dlNativeGame::EndTopScreenPauseChildSuppression(
               *dispatch.Memory, dispatch.TopScreenGameOverChildRestore, &error)) {
         throw std::runtime_error("TopScreen GameOver restore: " + error);
       }
@@ -923,7 +923,7 @@ bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &st
       state.r[14] = saved[4];
       return handled;
     }
-    return Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+    return Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
         pc, state, *dispatch.Memory, result, blockBudget, blocksConsumed,
         dispatch.BlockEntry, dispatch.BlockEntryUser,
         dispatch.BlockEntryPcs.data(), dispatch.BlockEntryPcs.size(), true, true, true);
@@ -934,7 +934,7 @@ bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &st
     if (pc == kTopScreenGameplayCompositionPrefix) {
       ++dispatch.TopScreenLowerCompositionSkips;
       if (dispatch.PicaCompositionDomain != nullptr)
-        *dispatch.PicaCompositionDomain = Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui;
+        *dispatch.PicaCompositionDomain = Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Ui;
       if (dispatch.UiLifecycleBridge != nullptr)
         dispatch.UiLifecycleBridge->ObserveGameplayComposition();
     }
@@ -942,26 +942,26 @@ bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &st
   }
   // The entry's policy ran above or before its observable exit. If native
   // ownership wins, resume it once instead of trapping the same entry.
-  return Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+  return Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
       pc, state, *dispatch.Memory, result, blockBudget, blocksConsumed,
       dispatch.BlockEntry, dispatch.BlockEntryUser,
       dispatch.BlockEntryPcs.data(), dispatch.BlockEntryPcs.size(), true, true, true);
 }
 
-bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
-                            oot3d::recomp::a32::MemoryBus &memory,
-                            oot3d::recomp::a32::ExecutionResult *result,
+bool ExecuteNativeCandidate(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+                            sm3dl::recomp::a32::MemoryBus &memory,
+                            sm3dl::recomp::a32::ExecutionResult *result,
                             uint32_t blockBudget, uint32_t *blocksConsumed,
                             void *user) {
   auto &dispatch = *static_cast<NativeCandidateDispatchState *>(user);
   if (!dispatch.LibraryNatives.empty()) {
     if (const auto *library =
-            Oot3dNativeGame::FindCtrLibraryNative(dispatch.LibraryNatives, pc)) {
+            Sm3dlNativeGame::FindCtrLibraryNative(dispatch.LibraryNatives, pc)) {
       const uint32_t next =
-          Oot3dNativeGame::ExecuteCtrLibraryNative(library->Kind, state);
+          Sm3dlNativeGame::ExecuteCtrLibraryNative(library->Kind, state);
       if (result != nullptr) {
-        *result = {oot3d::recomp::a32::ExitKind::Branch, next,
-                   oot3d::recomp::a32::FallbackReason::None, pc};
+        *result = {sm3dl::recomp::a32::ExitKind::Branch, next,
+                   sm3dl::recomp::a32::FallbackReason::None, pc};
       }
       if (blocksConsumed != nullptr) {
         *blocksConsumed = 1U;
@@ -987,7 +987,7 @@ bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
       ++dispatch.TopScreenLowerCompositionSkips;
       if (dispatch.PicaCompositionDomain != nullptr) {
         *dispatch.PicaCompositionDomain =
-            Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui;
+            Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Ui;
       }
       if (dispatch.UiLifecycleBridge != nullptr) {
         dispatch.UiLifecycleBridge->ObserveGameplayComposition();
@@ -997,10 +997,10 @@ bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
   const bool typedGameplay = !topScreenUi &&
                              dispatch.TypedGameplay &&
                              dispatch.Memory != nullptr &&
-                             Oot3dNativeGame::ExecuteOot3dTypedGameplay(
+                             Sm3dlNativeGame::ExecuteSm3dlTypedGameplay(
                                  pc, state, *dispatch.Memory, result,
                                  dispatch.TypedGameplayContext, blocksConsumed);
-#if defined(OOT3D_WHOLE_AOT_PRODUCT_MODE)
+#if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
   const bool wholeAotAllowed = dispatch.WholeAot;
 #else
   const bool wholeAotAllowed =
@@ -1010,7 +1010,7 @@ bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
       !topScreenUi && !typedGameplay &&
       dispatch.CompiledFunctions &&
       dispatch.Memory != nullptr &&
-      Oot3dNativeGame::ExecuteOot3dCompiledFunction(
+      Sm3dlNativeGame::ExecuteSm3dlCompiledFunction(
           pc, state, *dispatch.Memory, result, blockBudget, blocksConsumed,
           dispatch.BlockEntry, dispatch.BlockEntryUser,
           dispatch.BlockEntryPcs.data(), dispatch.BlockEntryPcs.size(), true,
@@ -1019,7 +1019,7 @@ bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
       !topScreenUi && !typedGameplay &&
       !compiled && dispatch.MassAot &&
       dispatch.Memory != nullptr &&
-      Oot3dNativeGame::ExecuteOot3dMassAot(
+      Sm3dlNativeGame::ExecuteSm3dlMassAot(
           pc, state, *dispatch.Memory, result, blockBudget, blocksConsumed,
           dispatch.BlockEntry, dispatch.BlockEntryUser,
           dispatch.MassAotBlockEntryFilter,
@@ -1027,7 +1027,7 @@ bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
   const bool trueAot = !topScreenUi &&
                        !typedGameplay && !compiled && !massAot &&
                        dispatch.TrueAotBlocks &&
-                       Oot3dNativeGame::ExecuteOot3dTrueAotBlock(
+                       Sm3dlNativeGame::ExecuteSm3dlTrueAotBlock(
                            pc, state, memory, result, nullptr);
   if (sample) {
     const uint64_t nanoseconds = static_cast<uint64_t>(
@@ -1051,13 +1051,13 @@ bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
   }
   const bool handled =
       topScreenUi || typedGameplay || massAot || compiled || trueAot;
-#if defined(OOT3D_WHOLE_AOT_PRODUCT_MODE)
+#if defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
   if (!handled) {
     if (result != nullptr) {
       *result = {
-          oot3d::recomp::a32::ExitKind::Unsupported,
+          sm3dl::recomp::a32::ExitKind::Unsupported,
           pc,
-          oot3d::recomp::a32::FallbackReason::Unsupported,
+          sm3dl::recomp::a32::FallbackReason::Unsupported,
           0x57414F54U,
       };
     }
@@ -1070,4 +1070,4 @@ bool ExecuteNativeCandidate(uint32_t pc, oot3d::recomp::a32::GuestState &state,
   return handled;
 }
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

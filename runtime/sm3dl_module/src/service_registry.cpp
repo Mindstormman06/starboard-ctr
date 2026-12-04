@@ -1,10 +1,10 @@
-#include "triaevum/service_registry.h"
+#include "sm3dl/service_registry.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 
 HostServiceRegistry::HostServiceRegistry(HostRuntimeCallbacksV1 callbacks)
     : mCallbacks(callbacks) {}
@@ -42,16 +42,16 @@ bool HostServiceRegistry::Has(std::uint32_t serviceId) const {
 
 bool HostServiceRegistry::IsSealed() const { return mSealed; }
 
-TriAevumHostApiV1 HostServiceRegistry::SealAndCreateHostApi() {
+Sm3dlHostApiV1 HostServiceRegistry::SealAndCreateHostApi() {
   mSealed = true;
   return {
-      sizeof(TriAevumHostApiV1), TRIAEVUM_RUNTIME_ABI_V1, this,
+      sizeof(Sm3dlHostApiV1), SM3DL_RUNTIME_ABI_V1, this,
       LogThunk,                     MonotonicTimeThunk,       InvokeThunk,
   };
 }
 
-void TRIAEVUM_ABI_CALL
-HostServiceRegistry::LogThunk(void *hostContext, TriAevumLogLevelV1 level,
+void SM3DL_ABI_CALL
+HostServiceRegistry::LogThunk(void *hostContext, Sm3dlLogLevelV1 level,
                               const char *message, std::size_t messageSize) {
   auto *registry = static_cast<HostServiceRegistry *>(hostContext);
   if (registry != nullptr && registry->mCallbacks.log != nullptr) {
@@ -60,7 +60,7 @@ HostServiceRegistry::LogThunk(void *hostContext, TriAevumLogLevelV1 level,
   }
 }
 
-std::uint64_t TRIAEVUM_ABI_CALL
+std::uint64_t SM3DL_ABI_CALL
 HostServiceRegistry::MonotonicTimeThunk(void *hostContext) {
   auto *registry = static_cast<HostServiceRegistry *>(hostContext);
   if (registry == nullptr || registry->mCallbacks.monotonicTimeNs == nullptr) {
@@ -69,25 +69,25 @@ HostServiceRegistry::MonotonicTimeThunk(void *hostContext) {
   return registry->mCallbacks.monotonicTimeNs(registry->mCallbacks.context);
 }
 
-TriAevumModuleStatusV1 TRIAEVUM_ABI_CALL HostServiceRegistry::InvokeThunk(
+Sm3dlModuleStatusV1 SM3DL_ABI_CALL HostServiceRegistry::InvokeThunk(
     void *hostContext, std::uint32_t service, std::uint32_t operation,
-    TriAevumReadOnlyBytesV1 request, TriAevumMutableBytesV1 response,
+    Sm3dlReadOnlyBytesV1 request, Sm3dlMutableBytesV1 response,
     std::size_t *responseSize) {
   auto *registry = static_cast<HostServiceRegistry *>(hostContext);
   if (registry == nullptr) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   return registry->Invoke(service, operation, request, response, responseSize);
 }
 
-TriAevumModuleStatusV1 HostServiceRegistry::Invoke(
+Sm3dlModuleStatusV1 HostServiceRegistry::Invoke(
     std::uint32_t service, std::uint32_t operation,
-    TriAevumReadOnlyBytesV1 request, TriAevumMutableBytesV1 response,
+    Sm3dlReadOnlyBytesV1 request, Sm3dlMutableBytesV1 response,
     std::size_t *responseSize) {
   if (!mSealed || service == 0U || operation == 0U || responseSize == nullptr ||
       (request.size != 0U && request.data == nullptr) ||
       (response.size != 0U && response.data == nullptr)) {
-    return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+    return SM3DL_MODULE_INVALID_ARGUMENT_V1;
   }
   *responseSize = 0U;
   const auto location =
@@ -96,15 +96,15 @@ TriAevumModuleStatusV1 HostServiceRegistry::Invoke(
                          return binding.serviceId < candidate;
                        });
   if (location == mBindings.end() || location->serviceId != service) {
-    return TRIAEVUM_MODULE_SERVICE_NOT_FOUND_V1;
+    return SM3DL_MODULE_SERVICE_NOT_FOUND_V1;
   }
-  const TriAevumModuleStatusV1 status = location->handler(
+  const Sm3dlModuleStatusV1 status = location->handler(
       location->context, operation, request, response, responseSize);
-  if (status == TRIAEVUM_MODULE_OK_V1 && *responseSize > response.size) {
+  if (status == SM3DL_MODULE_OK_V1 && *responseSize > response.size) {
     *responseSize = 0U;
-    return TRIAEVUM_MODULE_HOST_ERROR_V1;
+    return SM3DL_MODULE_HOST_ERROR_V1;
   }
   return status;
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

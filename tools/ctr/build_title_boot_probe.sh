@@ -4,19 +4,19 @@
 #
 # Uso:
 #   tools/ctr/build_title_boot_probe.sh \
-#       --shards ~/oot3d-work/jogos/sm3dl/cpp \
-#       --code-bin ~/oot3d-work/jogos/sm3dl/extract/code.bin \
-#       --exheader ~/oot3d-work/jogos/sm3dl/extract/exheader.bin \
-#       --romfs ~/oot3d-work/jogos/sm3dl/extract/romfs.bin \
-#       [--build ~/oot3d-work/build-ctr-sm3dl] [--jobs 2] [--run] \
-#       [--vblanks 2] [--title-profile auto|oot3d|generic] [--configure-only]
+#       --shards ~/sm3dl-work/jogos/sm3dl/cpp \
+#       --code-bin ~/sm3dl-work/jogos/sm3dl/extract/code.bin \
+#       --exheader ~/sm3dl-work/jogos/sm3dl/extract/exheader.bin \
+#       --romfs ~/sm3dl-work/jogos/sm3dl/extract/romfs.bin \
+#       [--build ~/sm3dl-work/build-ctr-sm3dl] [--jobs 2] [--run] \
+#       [--vblanks 2] [--title-profile auto|sm3dl|generic] [--configure-only]
 #       [--complete-gpu-work] [--target ctr_title_boot_probe]
 #
 # O que faz:
 #  1. configura um build Ninja Debug só com o whole-AOT do título
-#     (OOT3D_WHOLE_AOT_GENERATED_DIR=--shards, OOT3D_REBUILD_WHOLE_AOT=ON,
-#     OOT3D_REGENERATE_WHOLE_AOT=OFF, fora do modo produto, sem o registro de
-#     blocos A32 do OoT3D) e compila o alvo ctr_title_boot_probe em -O0 com
+#     (SM3DL_WHOLE_AOT_GENERATED_DIR=--shards, SM3DL_REBUILD_WHOLE_AOT=ON,
+#     SM3DL_REGENERATE_WHOLE_AOT=OFF, fora do modo produto, sem o registro de
+#     blocos A32 do SM3DL) e compila o alvo ctr_title_boot_probe em -O0 com
 #     nice e no máximo --jobs compilações (padrão 2). Se o pacote da CPU chegar
 #     a LIMITE (85 °C), pausa o build até RETOMA (75 °C);
 #  2. gera o manifesto do processo (build_process_manifest.py: layout do
@@ -27,27 +27,27 @@
 #     (ctr_frame_boundary.h); com --complete-gpu-work o probe conclui o
 #     trabalho adiado para a GPU (P3D/PSC/PPF) e o jogo passa do 1º quadro.
 #
-# --target escolhe outro alvo do mesmo build (ex.: oot3d_native_game, o
+# --target escolhe outro alvo do mesmo build (ex.: sm3dl_native_game, o
 # executável com janela; tools/ctr/build_title_window.sh usa isso). Com outro
 # alvo o passo 4 (--run do probe) não se aplica.
 #
 # Variáveis: OPT (flags de C++, padrão "-O0"), DEPS_FROM (diretório _deps de
 # um build host já configurado, para não baixar as dependências de novo;
-# padrão ~/oot3d-work/build-host-tests/_deps), HOST_DEPS (prefixo com
-# nlohmann_json/tinyxml2/Vulkan headers, padrão ~/oot3d-work/host-deps),
+# padrão ~/sm3dl-work/build-host-tests/_deps), HOST_DEPS (prefixo com
+# nlohmann_json/tinyxml2/Vulkan headers, padrão ~/sm3dl-work/host-deps),
 # LIMITE/RETOMA (°C), NINJA_EXTRA (flags extras do ninja, ex.: "-k 0").
 set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SHARDS="" CODE_BIN="" EXHEADER="" ROMFS=""
-BUILD="$HOME/oot3d-work/build-ctr-title"
+BUILD="$HOME/sm3dl-work/build-ctr-title"
 JOBS=2 RUN=0 VBLANKS=2 PROFILE=auto CONFIGURE_ONLY=0 GPU_WORK=0
 TARGET=ctr_title_boot_probe
 OPT=${OPT:--O0}
-DEPS_FROM=${DEPS_FROM:-$HOME/oot3d-work/build-host-tests/_deps}
+DEPS_FROM=${DEPS_FROM:-$HOME/sm3dl-work/build-host-tests/_deps}
 # Prefixo com nlohmann_json, tinyxml2 e cabeçalhos Vulkan (o host-deps do
 # build host do notebook); vazio se o sistema já tem tudo.
-HOST_DEPS=${HOST_DEPS:-$HOME/oot3d-work/host-deps}
+HOST_DEPS=${HOST_DEPS:-$HOME/sm3dl-work/host-deps}
 LIMITE=${LIMITE:-85}
 RETOMA=${RETOMA:-75}
 
@@ -79,11 +79,11 @@ SHARDS=$(realpath "$SHARDS"); CODE_BIN=$(realpath "$CODE_BIN")
 EXHEADER=$(realpath "$EXHEADER"); ROMFS=$(realpath "$ROMFS")
 mkdir -p "$BUILD"; BUILD=$(realpath "$BUILD")
 
-for f in "$SHARDS/oot3d_whole_aot_generated.h" "$SHARDS/oot3d_whole_aot_generated.cpp" \
+for f in "$SHARDS/sm3dl_whole_aot_generated.h" "$SHARDS/sm3dl_whole_aot_generated.cpp" \
          "$CODE_BIN" "$EXHEADER" "$ROMFS"; do
   [ -f "$f" ] || { echo "não existe: $f" >&2; exit 66; }
 done
-NSHARDS=$(find "$SHARDS" -maxdepth 1 -name 'oot3d_whole_aot_shard_*.cpp' | wc -l)
+NSHARDS=$(find "$SHARDS" -maxdepth 1 -name 'sm3dl_whole_aot_shard_*.cpp' | wc -l)
 echo "shards: $NSHARDS em $SHARDS"
 [ -f "$SHARDS/whole_aot_cpp_manifest.json" ] || echo "aviso: sem whole_aot_cpp_manifest.json (só o modo produto exige)"
 
@@ -100,23 +100,23 @@ if [ -n "$HOST_DEPS" ] && [ -d "$HOST_DEPS" ]; then
   DEPS+=("-DCMAKE_PREFIX_PATH=$HOST_DEPS")
   [ -f "$HOST_DEPS/include/vulkan/vulkan.h" ] && DEPS+=("-DVulkan_INCLUDE_DIR=$HOST_DEPS/include")
 fi
-mkdir -p "$BUILD/sem_registro_a32"   # vazio: sem oot3d_native_a32_aot (OoT3D)
+mkdir -p "$BUILD/sem_registro_a32"   # vazio: sem sm3dl_native_a32_aot (SM3DL)
 echo "configurando $BUILD (OPT=$OPT)"
 cmake -S "$REPO" -B "$BUILD" -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug \
   "-DCMAKE_CXX_FLAGS_DEBUG=$OPT" "-DCMAKE_C_FLAGS_DEBUG=$OPT" \
   "${LAUNCHER[@]}" "${DEPS[@]}" \
-  -DOOT3D_WHOLE_AOT_GENERATED_DIR="$SHARDS" \
-  -DOOT3D_REBUILD_WHOLE_AOT=ON \
-  -DOOT3D_REGENERATE_WHOLE_AOT=OFF \
-  -DOOT3D_WHOLE_AOT_PRODUCT_MODE=OFF \
-  -DOOT3D_DIRECT_AOT_PLUGIN=OFF \
-  -DOOT3D_REQUIRE_WHOLE_AOT=ON \
-  -DOOT3D_WHOLE_AOT_LEAN_STATS=OFF \
-  -DOOT3D_WHOLE_AOT_PROFILE_MODE=none \
-  -DOOT3D_WHOLE_AOT_THINLTO=OFF \
-  -DOOT3D_WHOLE_AOT_MAX_PARALLEL_COMPILES="$JOBS" \
-  -DOOT3D_A32_AOT_GENERATED_DIR="$BUILD/sem_registro_a32" \
+  -DSM3DL_WHOLE_AOT_GENERATED_DIR="$SHARDS" \
+  -DSM3DL_REBUILD_WHOLE_AOT=ON \
+  -DSM3DL_REGENERATE_WHOLE_AOT=OFF \
+  -DSM3DL_WHOLE_AOT_PRODUCT_MODE=OFF \
+  -DSM3DL_DIRECT_AOT_PLUGIN=OFF \
+  -DSM3DL_REQUIRE_WHOLE_AOT=ON \
+  -DSM3DL_WHOLE_AOT_LEAN_STATS=OFF \
+  -DSM3DL_WHOLE_AOT_PROFILE_MODE=none \
+  -DSM3DL_WHOLE_AOT_THINLTO=OFF \
+  -DSM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES="$JOBS" \
+  -DSM3DL_A32_AOT_GENERATED_DIR="$BUILD/sem_registro_a32" \
   -DTHREE_DS_RECOMP_ENABLE_SSSR=OFF -DTHREE_DS_RECOMP_ENABLE_CACAO=OFF \
   > "$BUILD/configure.log" 2>&1 || { tail -30 "$BUILD/configure.log"; exit 1; }
 [ "$CONFIGURE_ONLY" = 1 ] && { echo "configurado: $BUILD"; exit 0; }
@@ -155,7 +155,7 @@ mkdir -p "$OUT"
 # Seções do ExeFS (ncch_extract.py: <extract>/exefs) para o archive SelfNCCH.
 EXEFS_ARGS=()
 [ -d "$(dirname "$ROMFS")/exefs" ] && EXEFS_ARGS=(--exefs-dir "$(dirname "$ROMFS")/exefs")
-python3 -I "$REPO/tools/oot3d/native_a32_runtime/build_process_manifest.py" \
+python3 -I "$REPO/tools/sm3dl/native_a32_runtime/build_process_manifest.py" \
   --exheader "$EXHEADER" --code-bin "$CODE_BIN" --romfs-image "$ROMFS" \
   ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} --output "$OUT/process.json"
 

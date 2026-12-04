@@ -1,4 +1,4 @@
-#include "triaevum/guest_memory_lease_pool.h"
+#include "sm3dl/guest_memory_lease_pool.h"
 
 #include <array>
 #include <cstddef>
@@ -8,7 +8,7 @@
 
 namespace {
 
-using namespace triaevum::module;
+using namespace sm3dl::module;
 
 bool Expect(bool condition, const std::string &message) {
   if (!condition) {
@@ -23,33 +23,33 @@ struct FakeMemory {
   std::uint32_t unmapCount = 0U;
   std::uint64_t version = 7U;
 
-  TriAevumModuleStatusV1 Map(
-      const TriAevumGuestMemoryMapRequestV1 &request,
-      TriAevumGuestMemoryViewV1 *view) {
+  Sm3dlModuleStatusV1 Map(
+      const Sm3dlGuestMemoryMapRequestV1 &request,
+      Sm3dlGuestMemoryViewV1 *view) {
     constexpr std::uint32_t base = 0x1000U;
     if (view == nullptr || request.guest_address < base) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
     const std::uint32_t offset = request.guest_address - base;
     if (offset > bytes.size() || request.byte_count > bytes.size() - offset) {
-      return TRIAEVUM_MODULE_TITLE_ERROR_V1;
+      return SM3DL_MODULE_TITLE_ERROR_V1;
     }
     ++mapCount;
-    *view = {sizeof(TriAevumGuestMemoryViewV1),
-             TRIAEVUM_GUEST_MEMORY_READ_V1,
+    *view = {sizeof(Sm3dlGuestMemoryViewV1),
+             SM3DL_GUEST_MEMORY_READ_V1,
              bytes.data() + offset,
              request.byte_count,
              version,
              mapCount};
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 
-  TriAevumModuleStatusV1 Unmap(std::uint64_t token, std::uint32_t flags) {
+  Sm3dlModuleStatusV1 Unmap(std::uint64_t token, std::uint32_t flags) {
     if (token == 0U || flags != 0U) {
-      return TRIAEVUM_MODULE_INVALID_ARGUMENT_V1;
+      return SM3DL_MODULE_INVALID_ARGUMENT_V1;
     }
     ++unmapCount;
-    return TRIAEVUM_MODULE_OK_V1;
+    return SM3DL_MODULE_OK_V1;
   }
 };
 
@@ -79,17 +79,17 @@ int main() {
   ok &= Expect(second.size() == 8U && memory.mapCount == 2U &&
                    leases.ActiveLeaseCount() == 2U,
                "independent read lease was not retained");
-  ok &= Expect(leases.ReleaseAll() == TRIAEVUM_MODULE_OK_V1 &&
+  ok &= Expect(leases.ReleaseAll() == SM3DL_MODULE_OK_V1 &&
                    leases.ActiveLeaseCount() == 0U &&
                    memory.unmapCount == 2U,
                "read leases were not released exactly once");
 
   ok &= Expect(leases.Read(0x10F8U, 16U).empty() &&
-                   leases.LastStatus() == TRIAEVUM_MODULE_TITLE_ERROR_V1,
+                   leases.LastStatus() == SM3DL_MODULE_TITLE_ERROR_V1,
                "out-of-range guest mapping was accepted");
   ok &= Expect(leases.Read(0x1000U, 0U).empty() &&
                    leases.LastStatus() ==
-                       TRIAEVUM_MODULE_INVALID_ARGUMENT_V1,
+                       SM3DL_MODULE_INVALID_ARGUMENT_V1,
                "empty guest mapping was accepted");
   return ok ? 0 : 1;
 }

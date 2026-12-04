@@ -1,20 +1,20 @@
 // Native A32 window session: savestate save, load and the restore of renderer and title state.
-#include "oot3d_native_a32_window_session.h"
+#include "sm3dl_native_a32_window_session.h"
 #include "fast/renderer3ds/pica_framebuffer_encode.h"
 #include "fast/renderer3ds/pica_guest_extent_snapshot.h"
 
 #include <optional>
 
-namespace Oot3dA32Window {
+namespace Sm3dlA32Window {
 
-void NativeA32WindowSession::RestoreSavestateTiming(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime) {
+void NativeA32WindowSession::RestoreSavestateTiming(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
   auto &frameRatePolicy = *frameRatePolicyStorage;
   auto &presentationScheduler = *presentationSchedulerStorage;
   if (!runtime.GameplayClockAvailable) {
     frameRatePolicy.ResetGameplayClock();
     ++savestateStats.LegacyClockRestoreCount;
     std::cerr
-        << "oot3d_native_game: legacy savestate has no gameplay clock; "
+        << "sm3dl_native_game: legacy savestate has no gameplay clock; "
            "starting at a quiescent logical-frame boundary\n";
   } else {
     if (!frameRatePolicy.RestoreGameplayClock(
@@ -42,10 +42,10 @@ void NativeA32WindowSession::RestoreSavestateTiming(const Oot3dNativeGame::Nativ
   }
 }
 
-void NativeA32WindowSession::RestoreSavestateTopScreenTemporalState(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime) {
+void NativeA32WindowSession::RestoreSavestateTopScreenTemporalState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
   auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   if (launch.UiProfile !=
-      Oot3dNativeGame::Oot3dUiProfile::TopScreen) {
+      Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
     return;
   }
   if (!runtime.TopScreenTemporalStateAvailable ||
@@ -88,7 +88,7 @@ void NativeA32WindowSession::RestoreSavestateTopScreenTemporalState(const Oot3dN
       .RuntimeSceneLatch = state.TouchCoordinateRuntimeSceneLatch;
 }
 
-void NativeA32WindowSession::RestoreSavestatePicaTextureCache(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime) {
+void NativeA32WindowSession::RestoreSavestatePicaTextureCache(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
   auto &api = *apiPointer;
   if (!runtime.PicaTextureCacheAvailable) {
     ++savestateStats.LegacyPicaTextureCacheRestoreCount;
@@ -107,7 +107,7 @@ void NativeA32WindowSession::RestoreSavestatePicaTextureCache(const Oot3dNativeG
       runtime.PicaTextureCache.size();
 }
 
-void NativeA32WindowSession::RestoreSavestatePicaColorTargets(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime) {
+void NativeA32WindowSession::RestoreSavestatePicaColorTargets(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
   auto &submissionQueue = *submissionQueueStorage;
   auto &api = *apiPointer;
   if (runtime.PicaGuestFramebuffersAvailable) {
@@ -127,7 +127,7 @@ void NativeA32WindowSession::RestoreSavestatePicaColorTargets(const Oot3dNativeG
       }
       throw std::runtime_error("savestate guest framebuffer lies outside emulated memory");
     };
-    std::vector<Oot3d::Renderer::PicaRenderTargetColorSnapshot> targets = runtime.PicaGuestFramebuffers;
+    std::vector<Sm3dl::Renderer::PicaRenderTargetColorSnapshot> targets = runtime.PicaGuestFramebuffers;
     std::vector<uint32_t> restoredAddresses;
     for (auto &target : targets) {
       const uint32_t width = target.FramebufferWidth;
@@ -176,7 +176,7 @@ void NativeA32WindowSession::RestoreSavestatePicaColorTargets(const Oot3dNativeG
   savestateStats.PicaColorTargetsRestored += restoredAddresses.size();
 }
 
-void NativeA32WindowSession::RestoreSavestatePicaPresentationState(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime) {
+void NativeA32WindowSession::RestoreSavestatePicaPresentationState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
   auto &api = *apiPointer;
   if (!runtime.PicaPresentationStateAvailable) {
     ++savestateStats.LegacyPicaPresentationRestoreCount;
@@ -197,7 +197,7 @@ void NativeA32WindowSession::RestoreSavestatePicaPresentationState(const Oot3dNa
       runtime.PicaPresentationState.DisplayImages.size();
 }
 
-void NativeA32WindowSession::RestoreSavestatePicaVisualReplayState(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime) {
+void NativeA32WindowSession::RestoreSavestatePicaVisualReplayState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
   if (!runtime.PicaVisualReplayStateAvailable) {
     picaPresentationScheduler.Reset();
     visualContinuityTracker = {};
@@ -213,8 +213,8 @@ void NativeA32WindowSession::RestoreSavestatePicaVisualReplayState(const Oot3dNa
     ++savestateStats.LegacyPicaVisualReplayRestoreCount;
     return;
   }
-  Oot3dNativeGame::Oot3dPicaVisualReplayState state;
-  if (!Oot3dNativeGame::DecodeOot3dPicaVisualReplayState(
+  Sm3dlNativeGame::Sm3dlPicaVisualReplayState state;
+  if (!Sm3dlNativeGame::DecodeSm3dlPicaVisualReplayState(
           runtime.PicaVisualReplayState, state, &error) ||
       !picaPresentationScheduler.RestoreState(
           std::move(state.Scheduler)) ||
@@ -249,7 +249,7 @@ void NativeA32WindowSession::RestoreSavestatePicaVisualReplayState(const Oot3dNa
 
 NativeA32WindowSession::SaveStateOutcome
 NativeA32WindowSession::FailSave(std::string message) {
-  std::cerr << "oot3d_native_game: " << message << '\n';
+  std::cerr << "sm3dl_native_game: " << message << '\n';
   ++savestateStats.SaveFailureCount;
   lastSavestateMessage = std::move(message);
   return SaveStateOutcome::Failed;
@@ -280,10 +280,10 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   if (systemPageStorage->Pending() || widescreenProjection.PendingTopScreenPauseChildRestore.has_value())
     return SaveStateOutcome::Deferred;
   if (itemDescriptionStorage->Pending()) return SaveStateOutcome::Deferred;
-  if (Oot3dNativeGame::NativeActorVisibilityHasPendingRestore(widescreenProjection.ActorVisibility))
+  if (Sm3dlNativeGame::NativeActorVisibilityHasPendingRestore(widescreenProjection.ActorVisibility))
     return SaveStateOutcome::Deferred;
   const auto started = std::chrono::steady_clock::now();
-  Oot3dNativeGame::NativeA32SavestateRuntimeState runtime;
+  Sm3dlNativeGame::NativeA32SavestateRuntimeState runtime;
   runtime.FrameCount = frameCount;
   runtime.RefreshTickRemainder = refreshTickRemainder;
   runtime.NextVblankTick = nextVblankTick;
@@ -302,7 +302,7 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   topScreenState.ProjectionAvailable = true;
   topScreenState.Projection = uiLifecycleBridge.TopScreenPauseProjection();
   topScreenState.ProfileActive =
-      launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen;
+      launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen;
   topScreenState.PausePageRedrawActive =
       widescreenProjection.TopScreenPausePageRedrawActive;
   topScreenState.PausePageRedrawDelayCalls =
@@ -341,7 +341,7 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   // interpolation target or display image is saved: the restoring renderer
   // rebuilds them from memory and the next frame.
   {
-    std::vector<Oot3d::Renderer::PicaRenderTargetColorSnapshot> targets;
+    std::vector<Sm3dl::Renderer::PicaRenderTargetColorSnapshot> targets;
     if (!api.CapturePicaColorTargets(targets, &error)) {
       return FailSave("native PICA color capture failed: " + error);
     }
@@ -400,10 +400,10 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   } else if (withSettings) {
     runtime.HostSettingsAvailable = true;
     runtime.HostSettingsJson =
-        Oot3dNativeGame::CaptureSavestateSettings(SavestateSettingsOwners());
+        Sm3dlNativeGame::CaptureSavestateSettings(SavestateSettingsOwners());
   }
-  Oot3dNativeGame::NativeA32SavestateIoResult ioResult;
-  if (!Oot3dNativeGame::SaveNativeA32State(
+  Sm3dlNativeGame::NativeA32SavestateIoResult ioResult;
+  if (!Sm3dlNativeGame::SaveNativeA32State(
           path, savestateCompatibility, runtime, process, hostServices,
           picaFrontend, submissionQueue, dspHle, &ioResult, &error)) {
     return FailSave("savestate save failed: " + error);
@@ -415,7 +415,7 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   savestateStats.CaptureSeconds += ioResult.CaptureSeconds;
   savestateStats.EncodeSeconds += ioResult.EncodeSeconds;
   savestateStats.WriteSeconds += ioResult.IoSeconds;
-  std::cout << "oot3d_native_game: saved state at frame " << frameCount
+  std::cout << "sm3dl_native_game: saved state at frame " << frameCount
             << " to " << path.string() << '\n';
   lastSavestateMessage.clear();
   return SaveStateOutcome::Saved;
@@ -438,12 +438,12 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   // Barrier: loading resets renderer-owned state.
   renderStream.Drain();
   const auto started = std::chrono::steady_clock::now();
-  Oot3dNativeGame::NativeA32SavestateRuntimeState runtime;
-  Oot3dNativeGame::NativeA32SavestateIoResult ioResult;
-  if (!Oot3dNativeGame::LoadNativeA32State(
+  Sm3dlNativeGame::NativeA32SavestateRuntimeState runtime;
+  Sm3dlNativeGame::NativeA32SavestateIoResult ioResult;
+  if (!Sm3dlNativeGame::LoadNativeA32State(
           path, savestateCompatibility, runtime, process, hostServices,
           picaFrontend, submissionQueue, dspHle, &ioResult, &error)) {
-    std::cerr << "oot3d_native_game: savestate load failed: " << error
+    std::cerr << "sm3dl_native_game: savestate load failed: " << error
               << '\n';
     lastSavestateMessage = error;
     return false;
@@ -451,8 +451,8 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   // Settings first: the renderer restore below rebuilds the saved content at
   // the scale they select.
   ApplyLoadedSavestateSettings(runtime, applySettings);
-  Oot3dNativeGame::ResetOot3dTypedGameplayTransientState();
-  Oot3dNativeGame::ResetNativeActorVisibilityAfterStateLoad(widescreenProjection.ActorVisibility);
+  Sm3dlNativeGame::ResetSm3dlTypedGameplayTransientState();
+  Sm3dlNativeGame::ResetNativeActorVisibilityAfterStateLoad(widescreenProjection.ActorVisibility);
   picaCompositionTracker.Reset();
   const auto restoredGravity = hostServices.HidRuntimeProfile().LastAccelerometer;
   nativeControlPollingState.VirtualMotion.RestoreGravity(
@@ -469,7 +469,7 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   if (titleRenderBackend != nullptr &&
       !titleRenderBackend->ResetTitleState(&error)) {
     throw std::runtime_error(
-        "OOT3D renderer reset after savestate load failed: " + error);
+        "SM3DL renderer reset after savestate load failed: " + error);
   }
   RestoreSavestatePicaTextureCache(runtime);
   RestoreSavestatePicaColorTargets(runtime);
@@ -488,12 +488,12 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   refreshTickRemainder = runtime.RefreshTickRemainder;
   nextVblankTick = runtime.NextVblankTick;
   processResult = {};
-  processResult.Kind = static_cast<Oot3dNativeGame::NativeA32ProcessRunKind>(
+  processResult.Kind = static_cast<Sm3dlNativeGame::NativeA32ProcessRunKind>(
       runtime.ProcessRunKind);
   RestoreSavestateTiming(runtime);
   picaFrontend.SetPacketSink(
       singleScreenComposerStorage.has_value()
-          ? static_cast<Oot3dNativeGame::Oot3dPicaPacketSink *>(&*singleScreenComposerStorage)
+          ? static_cast<Sm3dlNativeGame::Sm3dlPicaPacketSink *>(&*singleScreenComposerStorage)
           : &submissionQueue);
   uiLifecycleBridge.ResetAfterStateLoad(frameCount);
   hdFonts.Reset();
@@ -535,14 +535,14 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   nativeCandidateDispatch.TopScreenItems.PreviousSelectionPressed = 0U;
   nativeCandidateDispatch.TopScreenCamera = {};
   nativeCandidateDispatch.TopScreenCameraInput.Reset();
-  Oot3dNativeGame::ApplyTopScreenFreeCameraConfig(
+  Sm3dlNativeGame::ApplyTopScreenFreeCameraConfig(
       nativeCandidateDispatch.TopScreenCamera.Camera,
       activeTopScreenConfig);
   nativeCandidateDispatch.TopScreenExtendedCameraActive = false;
   RestoreSavestateTopScreenTemporalState(runtime);
   sceneViewProbe.Reset();
   sceneEnvironment->ObserveScene(std::nullopt);
-  Fast::Oot3d::GrassInteractionBridge::Instance().Reset();
+  Fast::Sm3dl::GrassInteractionBridge::Instance().Reset();
   temporalEventLedger.Reset();
   lastPublishedSceneViewSerial = 0;
   n64UiRenderer.Release();
@@ -568,33 +568,33 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   savestateStats.ReadSeconds += ioResult.IoSeconds;
   savestateStats.DecodeSeconds += ioResult.DecodeSeconds;
   savestateStats.RestoreSeconds += ioResult.RestoreSeconds;
-  std::cout << "oot3d_native_game: loaded state at frame " << frameCount
+  std::cout << "sm3dl_native_game: loaded state at frame " << frameCount
             << " from " << path.string() << '\n';
   return true;
 }
 
 void NativeA32WindowSession::ApplyLoadedSavestateSettings(
-    const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime,
+    const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime,
     bool applySettings) {
   lastSavestateMessage.clear();
   if (!applySettings) return;
   if (!runtime.HostSettingsAvailable) {
     lastSavestateMessage = "this state has no saved settings; current settings kept";
-    std::cout << "oot3d_native_game: savestate settings: none stored\n";
+    std::cout << "sm3dl_native_game: savestate settings: none stored\n";
     return;
   }
-  const auto applied = Oot3dNativeGame::ApplySavestateSettings(
+  const auto applied = Sm3dlNativeGame::ApplySavestateSettings(
       runtime.HostSettingsJson, SavestateSettingsOwners());
   for (const auto &line : applied.Lines) {
-    std::cout << "oot3d_native_game: savestate settings: " << line << '\n';
+    std::cout << "sm3dl_native_game: savestate settings: " << line << '\n';
     lastSavestateMessage += (lastSavestateMessage.empty() ? "" : "\n") + line;
   }
   if (topScreenConfigRuntime != nullptr) ApplyTopScreenConfigSnapshot();
 }
 
-Oot3dNativeGame::SavestateSettingsOwners
+Sm3dlNativeGame::SavestateSettingsOwners
 NativeA32WindowSession::SavestateSettingsOwners() const {
-  return {launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen
+  return {launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen
               ? topScreenConfigRuntime
               : nullptr,
           controlConfigRuntime, languageSettings};
@@ -604,16 +604,16 @@ void NativeA32WindowSession::ServiceSavestateRequests() {
   auto request = savestateLibrary->TakeRequest();
   if (!request.has_value()) return;
   const auto report = [&](bool success, std::string message) {
-    std::cout << "oot3d_native_game: savestate request "
+    std::cout << "sm3dl_native_game: savestate request "
               << (success ? "succeeded" : "failed") << ": " << message << '\n';
-    Fast::Oot3d::PostHostNotice(message, !success);
+    Fast::Sm3dl::PostHostNotice(message, !success);
     savestateLibrary->Report(success, std::move(message));
   };
   const auto fileName = [](const std::filesystem::path &path) {
     const auto text = path.filename().u8string();
     return std::string(text.begin(), text.end());
   };
-  if (request->Kind == Oot3dNativeGame::SavestateRequestKind::Save) {
+  if (request->Kind == Sm3dlNativeGame::SavestateRequestKind::Save) {
     // A scripted save may name its file (--savestate-action FRAME:save:PATH).
     const auto path = request->Path.empty()
                           ? savestateLibrary->NewStatePath(request->WithSettings)
@@ -665,4 +665,4 @@ void NativeA32WindowSession::ServiceSavestateRequests() {
   report(true, std::move(message));
 }
 
-} // namespace Oot3dA32Window
+} // namespace Sm3dlA32Window

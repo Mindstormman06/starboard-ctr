@@ -1,4 +1,4 @@
-#include "oot3d_native_room_shadow_shell.h"
+#include "sm3dl_native_room_shadow_shell.h"
 #include "recomp/a32_runtime.h"
 
 #include <algorithm>
@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 using namespace Fast::Renderer3ds;
 constexpr size_t kMaximumCmbBytes = 64U * 1024U * 1024U;
@@ -147,7 +147,7 @@ float Scalar(const Reader &r, size_t at, uint16_t kind) {
     throw std::runtime_error("CMB scalar type");
   }
 }
-bool ReadGuest(oot3d::recomp::a32::MemoryBus &memory, uint32_t address,
+bool ReadGuest(sm3dl::recomp::a32::MemoryBus &memory, uint32_t address,
                std::span<uint8_t> bytes) {
   if (uint64_t(address) + bytes.size() > uint64_t(UINT32_MAX) + 1)
     return false;
@@ -285,7 +285,7 @@ ParseNativeRoomShadowCmb(std::span<const uint8_t> bytes) {
 
 std::optional<NativeSunHeader>
 ReadNativeSunHeader(uint32_t base, uint32_t setup,
-                    oot3d::recomp::a32::MemoryBus &memory) {
+                    sm3dl::recomp::a32::MemoryBus &memory) {
   if (!base || base > UINT32_MAX - kMaximumCmbBytes || setup > 16)
     return {};
   NativeSunHeader result;
@@ -376,7 +376,7 @@ std::optional<SceneEnvironmentGroup> ClassifyNativeEnvironmentGroup(
       ? SceneEnvironmentGroup::TimeAtEntry : SceneEnvironmentGroup::TimeFlows;
 }
 std::optional<SceneEnvironmentGroup> CaptureNativeEnvironmentGroup(
-    uint32_t play, oot3d::recomp::a32::MemoryBus& memory, uint64_t* authoredScene) {
+    uint32_t play, sm3dl::recomp::a32::MemoryBus& memory, uint64_t* authoredScene) {
   if (authoredScene) *authoredScene = 0;
   uint32_t setup = 0, scene = 0;
   if (!play || play > UINT32_MAX - 0x53DC || !memory.Read32(0x588E40, &setup) ||
@@ -417,7 +417,7 @@ NativeRoomSunContentFingerprint(uint64_t fingerprint,
 }
 
 std::optional<std::vector<std::vector<uint8_t>>> CaptureNativeRoomShadowCmbs(
-    const NativeLoadedRoom &room, oot3d::recomp::a32::MemoryBus &memory,
+    const NativeLoadedRoom &room, sm3dl::recomp::a32::MemoryBus &memory,
     NativeRoomShadowSource source, std::string *error, uint32_t setup) {
   if (error)
     *error = "unreadable or malformed room data";
@@ -516,7 +516,7 @@ struct NativeRoomShadowShells::Impl {
   // Declared last: joins before the state it accesses is destroyed.
   std::jthread Worker;
   Impl() {
-    if (const char *path = std::getenv("TRIAEVUM_RENDERER_CACHE_DIR"))
+    if (const char *path = std::getenv("SM3DL_RENDERER_CACHE_DIR"))
       Directory = path;
     Worker = std::jthread([this](std::stop_token stop) {
       while (!stop.stop_requested()) {
@@ -534,7 +534,7 @@ struct NativeRoomShadowShells::Impl {
           auto mesh = LoadRoomShadowShell(Directory, entry->Fingerprint,
                                           entry->Interior);
           std::fprintf(stderr,
-                       "TRIAEVUM_ROOM_SHADOW_SHELL event=cache_%s "
+                       "SM3DL_ROOM_SHADOW_SHELL event=cache_%s "
                        "fingerprint=%016llx room=%d persistence=%d\n",
                        mesh ? "hit" : "miss",
                        static_cast<unsigned long long>(entry->Fingerprint),
@@ -561,7 +561,7 @@ struct NativeRoomShadowShells::Impl {
                                   std::chrono::steady_clock::now() - started)
                                   .count();
             std::fprintf(stderr,
-                         "TRIAEVUM_ROOM_SHADOW_SHELL event=build_%s "
+                         "SM3DL_ROOM_SHADOW_SHELL event=build_%s "
                          "fingerprint=%016llx room=%d triangles=%zu ms=%.3f\n",
                          mesh                    ? "done"
                          : stop.stop_requested() ? "cancelled"
@@ -574,7 +574,7 @@ struct NativeRoomShadowShells::Impl {
               const bool saved = SaveRoomShadowShell(Directory, *mesh, &error);
               std::fprintf(
                   stderr,
-                  "TRIAEVUM_ROOM_SHADOW_SHELL event=cache_write_%s "
+                  "SM3DL_ROOM_SHADOW_SHELL event=cache_write_%s "
                   "fingerprint=%016llx room=%d path=\"%s\" error=\"%s\"\n",
                   saved ? "done" : "failed",
                   static_cast<unsigned long long>(entry->Fingerprint),
@@ -591,7 +591,7 @@ struct NativeRoomShadowShells::Impl {
           entry->Cmbs.clear();
         } catch (const std::exception &exception) {
           std::fprintf(stderr,
-                       "TRIAEVUM_ROOM_SHADOW_SHELL event=worker_failed "
+                       "SM3DL_ROOM_SHADOW_SHELL event=worker_failed "
                        "fingerprint=%016llx room=%d error=\"%s\"\n",
                        static_cast<unsigned long long>(entry->Fingerprint),
                        entry->Room, exception.what());
@@ -606,7 +606,7 @@ NativeRoomShadowShells::NativeRoomShadowShells() = default;
 NativeRoomShadowShells::~NativeRoomShadowShells() = default;
 std::shared_ptr<const RoomShadowShellScene> NativeRoomShadowShells::Capture(
     bool enabled, uint64_t scope, std::span<const NativeLoadedRoom> rooms,
-    oot3d::recomp::a32::MemoryBus &memory, uint32_t playState) {
+    sm3dl::recomp::a32::MemoryBus &memory, uint32_t playState) {
   if (!enabled || rooms.size() > 2)
     return {};
   if (!mImpl && rooms.empty())
@@ -685,7 +685,7 @@ std::shared_ptr<const RoomShadowShellScene> NativeRoomShadowShells::Capture(
     }
     if (added) {
       std::fprintf(stderr,
-                   "TRIAEVUM_ROOM_SHADOW_SHELL event=request "
+                   "SM3DL_ROOM_SHADOW_SHELL event=request "
                    "fingerprint=%016llx room=%d commands=%08x scope=%llu\n",
                    static_cast<unsigned long long>(room.Fingerprint),
                    room.Number, room.CommandsAddress,
@@ -705,7 +705,7 @@ std::shared_ptr<const RoomShadowShellScene> NativeRoomShadowShells::Capture(
         mImpl->Wake.notify_one();
       } else {
         std::fprintf(stderr,
-                     "TRIAEVUM_ROOM_SHADOW_SHELL event=capture_failed "
+                     "SM3DL_ROOM_SHADOW_SHELL event=capture_failed "
                      "fingerprint=%016llx room=%d error=\"%s\"\n",
                      static_cast<unsigned long long>(room.Fingerprint),
                      room.Number, error.c_str());
@@ -727,4 +727,4 @@ std::shared_ptr<const RoomShadowShellScene> NativeRoomShadowShells::Capture(
   mImpl->Published = std::move(scene);
   return mImpl->Published;
 }
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

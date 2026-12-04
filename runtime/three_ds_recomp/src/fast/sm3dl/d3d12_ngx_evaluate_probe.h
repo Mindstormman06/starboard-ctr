@@ -1,6 +1,6 @@
 #pragma once
 
-#if defined(_WIN32) && defined(ENABLE_OOT3D_VULKAN)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_VULKAN)
 
 #include <NRI.h>
 #include <Extensions/NRIUpscaler.h>
@@ -11,7 +11,7 @@
 struct ID3D12Device;
 struct ID3D12CommandQueue;
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct D3d12NgxEvaluateProbeResult {
     bool ContractResourcesReady = false;
@@ -33,6 +33,6 @@ bool RunD3d12NgxEvaluateProbe(
     nri::Upscaler*& upscaler,
     D3d12NgxEvaluateProbeResult& result);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

@@ -66,7 +66,7 @@ GfxRenderingAPI* CreateDeko3dRenderingApi();
 void Deko3dRenderImGuiDrawData(const ImDrawData* data);
 
 // The "dkperf ..." line of logs/perf.txt (the deko3d counterpart of glperf,
-// tools/oot3d/compare_backends.py): GPU time per presented frame since the
+// tools/sm3dl/compare_backends.py): GPU time per presented frame since the
 // last call, from timestamps at the start and the end of each frame. Empty
 // without a deko3d device.
 std::string Deko3dPerfReport(unsigned long long hostFrames);
@@ -105,7 +105,7 @@ Deko3dSwapTimes Deko3dLastSwapTimes();
 
 // config/grass (mod, off without the file): grass sources and placements on
 // the Switch from the Graphics JSON the game hands at start (the product
-// preset, triaevum_product_graphics.inc). p7a: CPU side only, logged to
+// preset, sm3dl_product_graphics.inc). p7a: CPU side only, logged to
 // logs/deko3d.txt; nothing is drawn yet.
 void Deko3dConfigureGrass(std::string_view graphicsJson);
 bool Deko3dTakeGpuFrame(Deko3dGpuFrame& frame);

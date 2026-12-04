@@ -48,9 +48,9 @@ void PicaPreparationQueue::Run(PicaPreparationTask& task) {
         task.mWork();
     } catch (const std::exception& exception) {
         // The work records its own failure; a throw here is a contract error.
-        std::fprintf(stderr, "TRIAEVUM_PREPARATION_TASK_FAILED %s\n", exception.what());
+        std::fprintf(stderr, "SM3DL_PREPARATION_TASK_FAILED %s\n", exception.what());
     } catch (...) {
-        std::fprintf(stderr, "TRIAEVUM_PREPARATION_TASK_FAILED unknown\n");
+        std::fprintf(stderr, "SM3DL_PREPARATION_TASK_FAILED unknown\n");
     }
     task.mWork = nullptr;
 }

@@ -1,14 +1,14 @@
 #pragma once
 
-#include "fast/oot3d/grass_texture_source_cache.h"
-#include "fast/oot3d/grass_types.h"
+#include "fast/sm3dl/grass_texture_source_cache.h"
+#include "fast/sm3dl/grass_types.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 struct GrassOverlaySet;
 
 struct GrassPlacementView {
@@ -105,4 +105,4 @@ class GrassSurfaceExtractor final {
 [[nodiscard]] GrassPlacementSet BuildGrassPlacementSet(
     std::vector<GrassAnchor> anchors, float clusterSize);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

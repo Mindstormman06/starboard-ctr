@@ -1,4 +1,4 @@
-#include "oot3d_native_crash_diagnostics.h"
+#include "sm3dl_native_crash_diagnostics.h"
 
 #include <system_error>
 
@@ -12,7 +12,7 @@
 #include <DbgHelp.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 #ifdef _WIN32
@@ -85,7 +85,7 @@ LONG WINAPI WholeAotExceptionFilter(EXCEPTION_POINTERS* exception) noexcept {
         std::array<wchar_t, kMaximumCrashPath> path{};
         const int length = swprintf_s(
             path.data(), path.size(),
-            L"%ls\\oot3d_crash_%04u%02u%02u_%02u%02u%02u_%lu_%lu.dmp",
+            L"%ls\\sm3dl_crash_%04u%02u%02u_%02u%02u%02u_%lu_%lu.dmp",
             gCrashDirectory.data(), time.wYear, time.wMonth, time.wDay,
             time.wHour, time.wMinute, time.wSecond, GetCurrentProcessId(),
             GetCurrentThreadId());
@@ -172,4 +172,4 @@ bool WriteWholeAotDiagnosticMinidump(const std::filesystem::path& path,
 #endif
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

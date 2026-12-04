@@ -1,8 +1,8 @@
-#include "fast/oot3d/upscaler_guides.h"
+#include "fast/sm3dl/upscaler_guides.h"
 
 #include <algorithm>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 UpscalerGuideSpan ResolveUpscalerGuideSpan(
     uint32_t pixel, uint32_t extent, uint32_t sourceExtent) noexcept {
@@ -85,4 +85,4 @@ void main(){
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

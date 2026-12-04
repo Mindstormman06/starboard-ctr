@@ -26,8 +26,8 @@
 // not seen: that is the risk the config key exists for.
 //
 // Pure (no GL, no plan types): the scheduler adapts its sample to these
-// records (oot3d_native_pica_presentation_scheduler.cpp); host tests in
-// oot3d_native_bottom_screen_skip_tests.cpp.
+// records (sm3dl_native_pica_presentation_scheduler.cpp); host tests in
+// sm3dl_native_bottom_screen_skip_tests.cpp.
 
 #include <algorithm>
 #include <array>
@@ -35,7 +35,7 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct BottomSkipRange {
   uint32_t Begin = 0U;
@@ -327,4 +327,4 @@ private:
   uint64_t mSkippedTransfers = 0U;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

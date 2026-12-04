@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace oot3d::recomp::a32::direct {
+namespace sm3dl::recomp::a32::direct {
 
 ExecutionResult InvokeFallback(
     FallbackReason reason,
@@ -230,4 +230,4 @@ ExecutionResult DispatchObserved(
     }, block_limit);
 }
 
-}  // namespace oot3d::recomp::a32::direct
+}  // namespace sm3dl::recomp::a32::direct

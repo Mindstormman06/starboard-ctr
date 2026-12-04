@@ -1,8 +1,8 @@
 #pragma once
 
-#if defined(_WIN32) && defined(ENABLE_OOT3D_VULKAN)
+#if defined(_WIN32) && defined(ENABLE_SM3DL_VULKAN)
 
-#include "fast/oot3d/d3d12_ngx_provider.h"
+#include "fast/sm3dl/d3d12_ngx_provider.h"
 
 #include <vulkan/vulkan.h>
 
@@ -19,7 +19,7 @@ struct Device;
 struct UpscalerInterface;
 } // namespace nri
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Owns the persistent cross-API frame resources and the ordinary D3D12 DLSR
 // dispatch. Vulkan records only the producer/acquire halves; D3D12 resources
@@ -64,6 +64,6 @@ class D3d12NgxFrameBridge final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

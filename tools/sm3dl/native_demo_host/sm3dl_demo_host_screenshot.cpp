@@ -1,4 +1,4 @@
-#include "oot3d_demo_host_screenshot.h"
+#include "sm3dl_demo_host_screenshot.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -7,9 +7,9 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "fast/renderer3ds/pica_frame_timing.h"
-#include "fast/oot3d/grass_render_telemetry.h"
+#include "fast/sm3dl/grass_render_telemetry.h"
 
-#include "oot3d_demo_host_io.h"
+#include "sm3dl_demo_host_io.h"
 
 bool ShouldWriteFramebufferScreenshot(const Args& args, uint32_t frameCount,
                                       const FramebufferScreenshotState& state) {
@@ -28,12 +28,12 @@ bool ShouldWriteFramebufferScreenshot(const Args& args, uint32_t frameCount,
 void MaybeWriteFramebufferScreenshot(const Args& args, Fast::GfxRenderingAPI& api, uint32_t width, uint32_t height,
                                      uint32_t frameCount, FramebufferScreenshotState& state,
                                      const Fast::Renderer3ds::PicaFrameTemporalSample* temporalSample) {
-    const bool grassDiagnostics = std::getenv("OOT3D_SCREENSHOT_GRASS_TRANSITIONS") != nullptr &&
+    const bool grassDiagnostics = std::getenv("SM3DL_SCREENSHOT_GRASS_TRANSITIONS") != nullptr &&
                                   args.ScreenshotSequence && !args.ScreenshotPath.empty();
-    Fast::Oot3d::GrassRenderTelemetrySnapshot grass;
+    Fast::Sm3dl::GrassRenderTelemetrySnapshot grass;
     bool grassTransition = false;
     bool cameraTransition = false;
-    if (std::getenv("OOT3D_SCREENSHOT_CAMERA_TRANSITIONS") && temporalSample && temporalSample->Available() &&
+    if (std::getenv("SM3DL_SCREENSHOT_CAMERA_TRANSITIONS") && temporalSample && temporalSample->Available() &&
         args.ScreenshotSequence && !args.ScreenshotPath.empty()) {
         if (state.LastTemporalDiagnosticEpoch != temporalSample->ContinuityEpoch) {
             state.TemporalDiagnosticFrames = 3;
@@ -43,7 +43,7 @@ void MaybeWriteFramebufferScreenshot(const Args& args, Fast::GfxRenderingAPI& ap
         if (cameraTransition) --state.TemporalDiagnosticFrames;
     }
     if (grassDiagnostics) {
-        grass = Fast::Oot3d::GrassRenderTelemetry::Instance().Snapshot();
+        grass = Fast::Sm3dl::GrassRenderTelemetry::Instance().Snapshot();
         const auto status = static_cast<int>(grass.Status);
         grassTransition = grass.FrameId != 0U && status != state.LastGrassDiagnosticStatus;
         state.LastGrassDiagnosticStatus = status;
@@ -53,7 +53,7 @@ void MaybeWriteFramebufferScreenshot(const Args& args, Fast::GfxRenderingAPI& ap
         return;
     }
 
-    if (!grassDiagnostics) grass = Fast::Oot3d::GrassRenderTelemetry::Instance().Snapshot();
+    if (!grassDiagnostics) grass = Fast::Sm3dl::GrassRenderTelemetry::Instance().Snapshot();
     const auto screenshotPath = forced ? std::exchange(state.ForcedPath, {})
         : args.ScreenshotSequence ? ScreenshotSequenceFramePath(args.ScreenshotPath, frameCount) : args.ScreenshotPath;
     // Forced (developer lab) captures keep the full 8-bit precision; the
@@ -86,7 +86,7 @@ void MaybeWriteFramebufferScreenshot(const Args& args, Fast::GfxRenderingAPI& ap
         WriteBmpFromRgba5551Framebuffer(screenshotPath, width, height, framebuffer);
     }
     nlohmann::json metadata = {
-        {"format", "triaevum_framebuffer_sample_v1"}, {"host_frame", frameCount},
+        {"format", "sm3dl_framebuffer_sample_v1"}, {"host_frame", frameCount},
         {"width", width}, {"height", height}, {"temporal_sample", nullptr},
         {"scope", "synchronous_capture_not_performance_measurement"}};
     if (temporalSample && temporalSample->Available()) {
@@ -100,7 +100,7 @@ void MaybeWriteFramebufferScreenshot(const Args& args, Fast::GfxRenderingAPI& ap
             {"synthetic", sample.Synthetic}, {"history_reset", sample.HistoryReset}};
     }
     if (grass.FrameId != 0U) {
-        metadata["grass"] = {{"frame", grass.FrameId}, {"status", Fast::Oot3d::GrassRenderStatusName(grass.Status)},
+        metadata["grass"] = {{"frame", grass.FrameId}, {"status", Fast::Sm3dl::GrassRenderStatusName(grass.Status)},
             {"transition", grassTransition}, {"visible_blades", grass.VisibleBlades},
             {"cluster_instances", grass.ClusterDrawInstances}, {"cluster_blades", grass.ClusterRepresentedBlades},
             {"draw_calls", grass.DrawCalls},

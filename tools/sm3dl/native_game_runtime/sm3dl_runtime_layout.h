@@ -2,9 +2,9 @@
 
 #include <filesystem>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-struct TriAevumRuntimePathOverrides {
+struct Sm3dlRuntimePathOverrides {
   std::filesystem::path ExecutablePath;
   std::filesystem::path DataRoot;
   std::filesystem::path ActiveTitleState;
@@ -17,7 +17,7 @@ struct TriAevumRuntimePathOverrides {
   std::filesystem::path ConfigurationPath;
 };
 
-struct TriAevumRuntimeLayout {
+struct Sm3dlRuntimeLayout {
   std::filesystem::path DataRoot;
   std::filesystem::path TitleDirectory;
   std::filesystem::path ModulePath;
@@ -28,12 +28,12 @@ struct TriAevumRuntimeLayout {
   std::filesystem::path ConfigurationPath;
 };
 
-std::filesystem::path DefaultTriAevumDataRoot(
+std::filesystem::path DefaultSm3dlDataRoot(
     const std::filesystem::path &executablePath);
-std::filesystem::path DefaultTriAevumActiveTitleState(
+std::filesystem::path DefaultSm3dlActiveTitleState(
     const std::filesystem::path &executablePath);
 
-TriAevumRuntimeLayout ResolveTriAevumRuntimeLayout(
-    const TriAevumRuntimePathOverrides &overrides);
+Sm3dlRuntimeLayout ResolveSm3dlRuntimeLayout(
+    const Sm3dlRuntimePathOverrides &overrides);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

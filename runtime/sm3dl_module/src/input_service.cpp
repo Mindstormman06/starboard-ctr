@@ -1,13 +1,13 @@
-#include "triaevum/input_service.h"
+#include "sm3dl/input_service.h"
 
 #include <cmath>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 namespace {
 
-constexpr TriAevumInputStateFlagsV1 kKnownInputFlags =
-    TRIAEVUM_INPUT_TOUCH_VALID_V1 | TRIAEVUM_INPUT_TOUCH_PRESSED_V1 |
-    TRIAEVUM_INPUT_GYROSCOPE_VALID_V1 | TRIAEVUM_INPUT_ACCELEROMETER_VALID_V1;
+constexpr Sm3dlInputStateFlagsV1 kKnownInputFlags =
+    SM3DL_INPUT_TOUCH_VALID_V1 | SM3DL_INPUT_TOUCH_PRESSED_V1 |
+    SM3DL_INPUT_GYROSCOPE_VALID_V1 | SM3DL_INPUT_ACCELEROMETER_VALID_V1;
 
 bool FiniteUnit(float value) noexcept {
   return std::isfinite(value) && value >= -1.0F && value <= 1.0F;
@@ -16,11 +16,11 @@ bool FiniteUnit(float value) noexcept {
 } // namespace
 
 bool ValidateInputStateV1(const InputStateV1 &state) noexcept {
-  const bool touchValid = (state.flags & TRIAEVUM_INPUT_TOUCH_VALID_V1) != 0U;
+  const bool touchValid = (state.flags & SM3DL_INPUT_TOUCH_VALID_V1) != 0U;
   const bool touchPressed =
-      (state.flags & TRIAEVUM_INPUT_TOUCH_PRESSED_V1) != 0U;
-  if ((state.buttons & ~static_cast<TriAevumInputButtonsV1>(
-                           TRIAEVUM_INPUT_BUTTON_MASK_V1)) != 0U ||
+      (state.flags & SM3DL_INPUT_TOUCH_PRESSED_V1) != 0U;
+  if ((state.buttons & ~static_cast<Sm3dlInputButtonsV1>(
+                           SM3DL_INPUT_BUTTON_MASK_V1)) != 0U ||
       (state.flags & ~kKnownInputFlags) != 0U ||
       (touchPressed && !touchValid) || !FiniteUnit(state.leftStickX) ||
       !FiniteUnit(state.leftStickY) || !FiniteUnit(state.rightStickX) ||
@@ -40,4 +40,4 @@ bool ValidateInputStateV1(const InputStateV1 &state) noexcept {
          std::isfinite(state.accelerometerZ);
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

@@ -1,7 +1,7 @@
 #pragma once
 
 // GPU-side savings of the OpenGL PICA draw path that never change a pixel
-// (config/gl_gpu_lean, on by default; desktop: TRIAEVUM_GL_GPU_LEAN).
+// (config/gl_gpu_lean, on by default; desktop: SM3DL_GL_GPU_LEAN).
 //
 // Mesa 20.1 nvc0 (switch-mesa) leaves Maxwell's ZCULL off for good
 // (nvc0_screen.c writes ZCULL_REGION = 0x3f, "deactivate ZCULL", and
@@ -12,7 +12,7 @@
 // (gl_FragDepth -> hdr[19] 0x2) or stores to memory (image stores/atomics
 // -> hdr[0] bit 26). The PICA programs already keep `discard` only when the
 // PICA alpha test is on and gl_FragDepth only off the raster-depth form
-// (oot3d_native_pica_fragment_shader_gen.cpp), so the backend counts those
+// (sm3dl_native_pica_fragment_shader_gen.cpp), so the backend counts those
 // draws (FragmentFeatures) rather than changing the programs.
 //
 // What this header decides, all exact by the GL specification:

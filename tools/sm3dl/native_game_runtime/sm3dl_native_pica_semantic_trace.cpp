@@ -1,6 +1,6 @@
-#include "oot3d_native_pica_semantic_trace.h"
+#include "sm3dl_native_pica_semantic_trace.h"
 
-#include "oot3d_native_pica_program_descriptor.h"
+#include "sm3dl_native_pica_program_descriptor.h"
 
 #include <algorithm>
 #include <array>
@@ -14,13 +14,13 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 bool SelectedDrawFrame(uint64_t frame) {
     static const auto range = [] {
         std::array<uint64_t, 2> result{0, std::numeric_limits<uint64_t>::max()};
-        const std::array<const char*, 2> names{"OOT3D_PICA_TRACE_FIRST_FRAME", "OOT3D_PICA_TRACE_LAST_FRAME"};
+        const std::array<const char*, 2> names{"SM3DL_PICA_TRACE_FIRST_FRAME", "SM3DL_PICA_TRACE_LAST_FRAME"};
         for (size_t i = 0; i < names.size(); ++i) {
             if (const char* value = std::getenv(names[i])) {
                 char* end = nullptr;
@@ -30,11 +30,11 @@ bool SelectedDrawFrame(uint64_t frame) {
         }
         return result;
     }();
-    // TRIAEVUM_PICA_TRACE_FRAMES=a,b,c: only these presentation frames (a
+    // SM3DL_PICA_TRACE_FRAMES=a,b,c: only these presentation frames (a
     // whole run stays small enough to compare a few chosen scenes).
     static const auto list = [] {
         std::vector<uint64_t> frames;
-        if (const char* value = std::getenv("TRIAEVUM_PICA_TRACE_FRAMES")) {
+        if (const char* value = std::getenv("SM3DL_PICA_TRACE_FRAMES")) {
             const char* cursor = value;
             while (*cursor != '\0') {
                 char* end = nullptr;
@@ -67,51 +67,51 @@ nlohmann::json CopyReferenceJson(
 }
 
 const char* CompositionDomainName(
-    Oot3dPicaCompositionDomain domain) noexcept {
+    Sm3dlPicaCompositionDomain domain) noexcept {
     switch (domain) {
-    case Oot3dPicaCompositionDomain::Scene:
+    case Sm3dlPicaCompositionDomain::Scene:
         return "scene";
-    case Oot3dPicaCompositionDomain::Ui:
+    case Sm3dlPicaCompositionDomain::Ui:
         return "ui";
-    case Oot3dPicaCompositionDomain::Unknown:
+    case Sm3dlPicaCompositionDomain::Unknown:
         return "unknown";
     }
     return "unknown";
 }
 
 const char* CompositionLayerName(
-    Oot3dPicaCompositionLayer layer) noexcept {
+    Sm3dlPicaCompositionLayer layer) noexcept {
     switch (layer) {
-    case Oot3dPicaCompositionLayer::OpaqueWorld:
+    case Sm3dlPicaCompositionLayer::OpaqueWorld:
         return "opaque_world";
-    case Oot3dPicaCompositionLayer::TransparentWorld:
+    case Sm3dlPicaCompositionLayer::TransparentWorld:
         return "transparent_world";
-    case Oot3dPicaCompositionLayer::Atmosphere:
+    case Sm3dlPicaCompositionLayer::Atmosphere:
         return "atmosphere";
-    case Oot3dPicaCompositionLayer::Ui:
+    case Sm3dlPicaCompositionLayer::Ui:
         return "ui";
-    case Oot3dPicaCompositionLayer::Unknown:
+    case Sm3dlPicaCompositionLayer::Unknown:
         return "unknown";
     }
     return "unknown";
 }
 
 const char* CompositionProvenanceName(
-    Oot3dPicaCompositionProvenance provenance) noexcept {
+    Sm3dlPicaCompositionProvenance provenance) noexcept {
     switch (provenance) {
-    case Oot3dPicaCompositionProvenance::NativeCmbDrawPass:
+    case Sm3dlPicaCompositionProvenance::NativeCmbDrawPass:
         return "native_cmb_draw_pass";
-    case Oot3dPicaCompositionProvenance::NativeControlFlow:
+    case Sm3dlPicaCompositionProvenance::NativeControlFlow:
         return "native_control_flow";
-    case Oot3dPicaCompositionProvenance::NativeUiLifecycle:
+    case Sm3dlPicaCompositionProvenance::NativeUiLifecycle:
         return "native_ui_lifecycle";
-    case Oot3dPicaCompositionProvenance::Unknown:
+    case Sm3dlPicaCompositionProvenance::Unknown:
         return "unknown";
     }
     return "unknown";
 }
 
-nlohmann::json RegisterBlock(const Oot3dPicaDrawPacket& packet,
+nlohmann::json RegisterBlock(const Sm3dlPicaDrawPacket& packet,
                              uint16_t first, uint16_t last) {
     nlohmann::json values = nlohmann::json::array();
     for (uint16_t reg = first; reg <= last; ++reg) {
@@ -120,7 +120,7 @@ nlohmann::json RegisterBlock(const Oot3dPicaDrawPacket& packet,
     return values;
 }
 
-nlohmann::json NonzeroRegisters(const Oot3dPicaDrawPacket& packet) {
+nlohmann::json NonzeroRegisters(const Sm3dlPicaDrawPacket& packet) {
     nlohmann::json values = nlohmann::json::array();
     for (size_t reg = 0; reg < packet.Registers.size(); ++reg) {
         if (packet.Registers[reg] != 0U) {
@@ -139,25 +139,25 @@ nlohmann::json ShaderWords(const uint32_t* words, size_t count) {
 }
 
 nlohmann::json DrawIdentityJson(
-    const Oot3dPicaCanonicalDrawIdentity& identity) {
+    const Sm3dlPicaCanonicalDrawIdentity& identity) {
     return {
         {"schema_version", identity.SchemaVersion},
         {"vertex_program",
-         FormatOot3dPicaCanonicalId(identity.VertexProgramId)},
+         FormatSm3dlPicaCanonicalId(identity.VertexProgramId)},
         {"fragment_program",
-         FormatOot3dPicaCanonicalId(identity.FragmentProgramId)},
+         FormatSm3dlPicaCanonicalId(identity.FragmentProgramId)},
         {"raster_state",
-         FormatOot3dPicaCanonicalId(identity.RasterStateId)},
-        {"pipeline", FormatOot3dPicaCanonicalId(identity.PipelineId)},
+         FormatSm3dlPicaCanonicalId(identity.RasterStateId)},
+        {"pipeline", FormatSm3dlPicaCanonicalId(identity.PipelineId)},
         {"dynamic_state",
-         FormatOot3dPicaCanonicalId(identity.DynamicStateId)},
+         FormatSm3dlPicaCanonicalId(identity.DynamicStateId)},
         {"full_register_state",
-         FormatOot3dPicaCanonicalId(identity.FullRegisterStateId)},
+         FormatSm3dlPicaCanonicalId(identity.FullRegisterStateId)},
     };
 }
 
 nlohmann::json FragmentLightingLayoutJson(
-    const Oot3d::Renderer::PicaFragmentLightingLayout& layout) {
+    const Sm3dl::Renderer::PicaFragmentLightingLayout& layout) {
     if (!layout.Available()) {
         return nullptr;
     }
@@ -211,7 +211,7 @@ nlohmann::json FragmentLightingLayoutJson(
 }
 
 nlohmann::json FragmentFeaturesJson(
-    const Oot3dPicaFragmentFeatureSet& features) {
+    const Sm3dlPicaFragmentFeatureSet& features) {
     return {
         {"fragment_lighting", features.FragmentLightingEnabled},
         {"procedural_texture_enabled",
@@ -232,7 +232,7 @@ nlohmann::json FragmentFeaturesJson(
 }
 
 nlohmann::json FragmentOutputContractJson(
-    const Oot3d::Renderer::PicaFragmentOutputContract& outputs) {
+    const Sm3dl::Renderer::PicaFragmentOutputContract& outputs) {
     return {
         {"schema_version", outputs.SchemaVersion},
         {"valid", outputs.Valid()},
@@ -246,7 +246,7 @@ nlohmann::json FragmentOutputContractJson(
     };
 }
 
-nlohmann::json VertexProgramLayoutJson(const Oot3d::Renderer::PicaVertexShaderHookLayout& hooks) {
+nlohmann::json VertexProgramLayoutJson(const Sm3dl::Renderer::PicaVertexShaderHookLayout& hooks) {
     const auto& transform = hooks.Transform;
     const auto& skeleton = hooks.Skeleton;
     nlohmann::json textureInputs = nlohmann::json::array();
@@ -278,7 +278,7 @@ nlohmann::json VertexProgramLayoutJson(const Oot3d::Renderer::PicaVertexShaderHo
     };
 }
 
-nlohmann::json VertexProgramStateJson(const Oot3d::Renderer::PicaVertexShaderHookLayout& hooks,
+nlohmann::json VertexProgramStateJson(const Sm3dl::Renderer::PicaVertexShaderHookLayout& hooks,
                                       uint32_t booleanMask) {
     const auto& skeleton = hooks.Skeleton;
     const bool skeletonProgram = skeleton.Available();
@@ -298,7 +298,7 @@ nlohmann::json VertexProgramStateJson(const Oot3d::Renderer::PicaVertexShaderHoo
 
 } // namespace
 
-Oot3dPicaSemanticTraceWriter::Oot3dPicaSemanticTraceWriter(
+Sm3dlPicaSemanticTraceWriter::Sm3dlPicaSemanticTraceWriter(
     const std::filesystem::path& outputPath)
     : mOutputPath(outputPath) {
     if (mOutputPath.empty()) {
@@ -314,23 +314,23 @@ Oot3dPicaSemanticTraceWriter::Oot3dPicaSemanticTraceWriter(
     }
 }
 
-Oot3dPicaSemanticTraceWriter::~Oot3dPicaSemanticTraceWriter() {
+Sm3dlPicaSemanticTraceWriter::~Sm3dlPicaSemanticTraceWriter() {
     try {
         Finish();
     } catch (...) {
     }
 }
 
-bool Oot3dPicaSemanticTraceWriter::Enabled() const noexcept {
+bool Sm3dlPicaSemanticTraceWriter::Enabled() const noexcept {
     return mStream.is_open();
 }
 
 const std::filesystem::path&
-Oot3dPicaSemanticTraceWriter::OutputPath() const noexcept {
+Sm3dlPicaSemanticTraceWriter::OutputPath() const noexcept {
     return mOutputPath;
 }
 
-void Oot3dPicaSemanticTraceWriter::BeginSession(
+void Sm3dlPicaSemanticTraceWriter::BeginSession(
     std::string_view renderer, std::string_view gameplayTiming,
     std::string_view uiProfile) {
     if (!Enabled() || mSessionStarted) {
@@ -340,16 +340,16 @@ void Oot3dPicaSemanticTraceWriter::BeginSession(
     WriteEvent({
         {"event", "session_begin"},
         {"descriptor_schema_version",
-         kOot3dPicaProgramDescriptorSchemaVersion},
+         kSm3dlPicaProgramDescriptorSchemaVersion},
         {"renderer", renderer},
         {"gameplay_timing", gameplayTiming},
         {"ui_profile", uiProfile},
     });
 }
 
-void Oot3dPicaSemanticTraceWriter::RecordMemoryFill(
+void Sm3dlPicaSemanticTraceWriter::RecordMemoryFill(
     uint64_t presentationFrame, uint32_t guestFrame,
-    const Oot3dPicaMemoryFillSubmission& fill) {
+    const Sm3dlPicaMemoryFillSubmission& fill) {
     if (!Enabled()) {
         return;
     }
@@ -370,9 +370,9 @@ void Oot3dPicaSemanticTraceWriter::RecordMemoryFill(
     });
 }
 
-void Oot3dPicaSemanticTraceWriter::RecordDisplayTransfer(
+void Sm3dlPicaSemanticTraceWriter::RecordDisplayTransfer(
     uint64_t presentationFrame, uint32_t guestFrame,
-    const Oot3dPicaDisplayTransferSubmission& transfer,
+    const Sm3dlPicaDisplayTransferSubmission& transfer,
     bool selectedForTopAtSubmission,
     bool topScreenBackdropSuppressionActive) {
     if (!Enabled()) {
@@ -403,25 +403,25 @@ void Oot3dPicaSemanticTraceWriter::RecordDisplayTransfer(
     });
 }
 
-void Oot3dPicaSemanticTraceWriter::RecordDraw(
+void Sm3dlPicaSemanticTraceWriter::RecordDraw(
     uint64_t presentationFrame, uint32_t guestFrame,
-    const Oot3dPicaDrawSubmission& submission,
-    const Oot3dPicaVulkanDrawPlan& plan, bool suppressed,
+    const Sm3dlPicaDrawSubmission& submission,
+    const Sm3dlPicaVulkanDrawPlan& plan, bool suppressed,
     bool usesCommonBackground, bool opaqueTargetInitialization) {
     if (!Enabled() || !SelectedDrawFrame(presentationFrame)) {
         return;
     }
     const auto& identity = plan.CanonicalIdentity;
-    const auto fragmentFeatures = AnalyzeOot3dPicaFragmentFeatures(
+    const auto fragmentFeatures = AnalyzeSm3dlPicaFragmentFeatures(
         submission.Packet, plan.State);
     const std::string_view vertexSource =
         plan.ResolvedVertexShaderSource();
     const std::string_view fragmentSource =
         plan.ResolvedFragmentShaderSource();
-    const uint64_t vertexSourceId = HashOot3dPicaCanonicalBytes(
+    const uint64_t vertexSourceId = HashSm3dlPicaCanonicalBytes(
         {reinterpret_cast<const uint8_t*>(vertexSource.data()),
          vertexSource.size()});
-    const uint64_t fragmentSourceId = HashOot3dPicaCanonicalBytes(
+    const uint64_t fragmentSourceId = HashSm3dlPicaCanonicalBytes(
         {reinterpret_cast<const uint8_t*>(fragmentSource.data()),
          fragmentSource.size()});
     const auto* vertexHooks =
@@ -435,11 +435,11 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
         WriteEvent({
             {"event", "shader_source"},
             {"stage", "vertex"},
-            {"source_id", FormatOot3dPicaCanonicalId(vertexSourceId)},
+            {"source_id", FormatSm3dlPicaCanonicalId(vertexSourceId)},
             {"canonical_program_id",
-             FormatOot3dPicaCanonicalId(identity.VertexProgramId)},
+             FormatSm3dlPicaCanonicalId(identity.VertexProgramId)},
             {"legacy_state_key",
-             FormatOot3dPicaCanonicalId(plan.VertexShader.StateKey) },
+             FormatSm3dlPicaCanonicalId(plan.VertexShader.StateKey) },
             { "main_offset", plan.State.ShaderInterface.VertexMainOffset },
             { "program_words", ShaderWords(submission.Packet.VertexShader.Program.data(),
                                            submission.Packet.VertexShader.ProgramWordCount) },
@@ -453,11 +453,11 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
         WriteEvent({
             {"event", "shader_source"},
             {"stage", "fragment"},
-            {"source_id", FormatOot3dPicaCanonicalId(fragmentSourceId)},
+            {"source_id", FormatSm3dlPicaCanonicalId(fragmentSourceId)},
             {"canonical_program_id",
-             FormatOot3dPicaCanonicalId(identity.FragmentProgramId)},
+             FormatSm3dlPicaCanonicalId(identity.FragmentProgramId)},
             {"legacy_state_key",
-             FormatOot3dPicaCanonicalId(plan.FragmentShader.StateKey)},
+             FormatSm3dlPicaCanonicalId(plan.FragmentShader.StateKey)},
             {"fragment_output_contract",
              FragmentOutputContractJson(plan.FragmentShader.Hooks.Outputs)},
             {"source", fragmentSource},
@@ -469,7 +469,7 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
         const bool cpuContent = texture.CopyReferences.empty();
         const uint64_t resourceHash = texture.NativeContentHashAvailable
             ? texture.NativeContentHash
-            : cpuContent ? HashOot3dPicaCanonicalBytes(bytes) : 0U;
+            : cpuContent ? HashSm3dlPicaCanonicalBytes(bytes) : 0U;
         const uint64_t baseLevelHash = texture.NativeBaseLevelContentHashAvailable
             ? texture.NativeBaseLevelContentHash : resourceHash;
         textures.push_back({
@@ -490,12 +490,12 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
             {"min_mip_level", texture.State.MinMipLevel},
             {"max_mip_level", texture.State.MaxMipLevel},
             {"mip_level_count",
-             Oot3dPicaTextureMipLevelCount(texture.State)},
+             Sm3dlPicaTextureMipLevelCount(texture.State)},
             {"byte_count", bytes.size()},
             {"content_hash_available", cpuContent},
-            {"content_id", FormatOot3dPicaCanonicalId(baseLevelHash)},
+            {"content_id", FormatSm3dlPicaCanonicalId(baseLevelHash)},
             {"resource_content_id",
-             FormatOot3dPicaCanonicalId(resourceHash)},
+             FormatSm3dlPicaCanonicalId(resourceHash)},
             {"copy_references",
              CopyReferenceJson(texture.CopyReferences)},
         });
@@ -509,8 +509,8 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
             {"input_rate", static_cast<uint32_t>(binding.InputRate)},
             {"source_physical_address", binding.SourcePhysicalAddress},
             {"byte_count", bytes.size()},
-            {"content_id", FormatOot3dPicaCanonicalId(
-                               HashOot3dPicaCanonicalBytes(bytes))},
+            {"content_id", FormatSm3dlPicaCanonicalId(
+                               HashSm3dlPicaCanonicalBytes(bytes))},
             {"content_version",
              binding.ContentVersionAvailable
                  ? nlohmann::json(binding.ContentVersion)
@@ -520,7 +520,7 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
     nlohmann::json attributes = nlohmann::json::array();
     for (const auto& attribute : plan.VertexAttributes) {
         nlohmann::json samples = nlohmann::json::array();
-        if (attribute.Format == Oot3dPicaVertexFormat::Float) {
+        if (attribute.Format == Sm3dlPicaVertexFormat::Float) {
             for (const auto& binding : plan.VertexBindings) {
                 if (binding.Binding != attribute.Binding || binding.ByteStride == 0) continue;
                 const auto bytes = binding.ResolvedBytes();
@@ -618,19 +618,19 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
         {"identity", DrawIdentityJson(identity)},
         {"fragment_features", FragmentFeaturesJson(fragmentFeatures)},
         {"legacy_shader_keys",
-         {{"vertex", FormatOot3dPicaCanonicalId(plan.VertexShader.StateKey)},
+         {{"vertex", FormatSm3dlPicaCanonicalId(plan.VertexShader.StateKey)},
           {"fragment",
-           FormatOot3dPicaCanonicalId(plan.FragmentShader.StateKey)}}},
+           FormatSm3dlPicaCanonicalId(plan.FragmentShader.StateKey)}}},
         {"generated_source_ids",
-         {{"vertex", FormatOot3dPicaCanonicalId(vertexSourceId)},
-          {"fragment", FormatOot3dPicaCanonicalId(fragmentSourceId)}} },
+         {{"vertex", FormatSm3dlPicaCanonicalId(vertexSourceId)},
+          {"fragment", FormatSm3dlPicaCanonicalId(fragmentSourceId)}} },
         { "vertex_program_state", vertexProgramState },
         {"routing",
          {{"suppressed", suppressed},
           {"uses_common_background", usesCommonBackground},
           {"opaque_target_initialization", opaqueTargetInitialization}}},
         {"geometry",
-         {{"identity", FormatOot3dPicaCanonicalId(plan.GeometryIdentity)},
+         {{"identity", FormatSm3dlPicaCanonicalId(plan.GeometryIdentity)},
           {"identity_available", plan.GeometryIdentityAvailable},
           {"content_version", plan.GeometryContentVersion},
           {"indexed", plan.Indexed},
@@ -703,11 +703,11 @@ void Oot3dPicaSemanticTraceWriter::RecordDraw(
     });
 }
 
-void Oot3dPicaSemanticTraceWriter::RecordPresentationSelection(
+void Sm3dlPicaSemanticTraceWriter::RecordPresentationSelection(
     uint64_t presentationFrame, uint32_t guestFrame, bool lcdForceBlack,
     std::optional<uint32_t> topAddressLeft,
     std::optional<uint32_t> topAddressRight,
-    const Oot3dPicaDisplayTransferSubmission* selectedTransfer) {
+    const Sm3dlPicaDisplayTransferSubmission* selectedTransfer) {
     if (!Enabled()) {
         return;
     }
@@ -741,7 +741,7 @@ void Oot3dPicaSemanticTraceWriter::RecordPresentationSelection(
     });
 }
 
-void Oot3dPicaSemanticTraceWriter::RecordFrameBoundary(
+void Sm3dlPicaSemanticTraceWriter::RecordFrameBoundary(
     uint64_t presentationFrame, uint32_t guestFrame, bool guestAdvanced) {
     if (!Enabled()) {
         return;
@@ -754,7 +754,7 @@ void Oot3dPicaSemanticTraceWriter::RecordFrameBoundary(
     });
 }
 
-void Oot3dPicaSemanticTraceWriter::Finish() {
+void Sm3dlPicaSemanticTraceWriter::Finish() {
     if (!Enabled() || mFinished) {
         return;
     }
@@ -767,12 +767,12 @@ void Oot3dPicaSemanticTraceWriter::Finish() {
     }
 }
 
-void Oot3dPicaSemanticTraceWriter::WriteEvent(nlohmann::json event) {
+void Sm3dlPicaSemanticTraceWriter::WriteEvent(nlohmann::json event) {
     if (!Enabled() ||
         (mFinished && event.value("event", "") != "session_end")) {
         return;
     }
-    event["format"] = kOot3dPicaSemanticTraceFormat;
+    event["format"] = kSm3dlPicaSemanticTraceFormat;
     event["event_id"] = mNextEventId++;
     mStream << event.dump() << '\n';
     if (!mStream) {
@@ -781,4 +781,4 @@ void Oot3dPicaSemanticTraceWriter::WriteEvent(nlohmann::json event) {
     }
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

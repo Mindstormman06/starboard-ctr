@@ -1,30 +1,30 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #if !defined(ENABLE_RENDERER3DS_VULKAN)
 #define ENABLE_RENDERER3DS_VULKAN
-#define FAST_OOT3D_UNDEFINE_RENDERER3DS_VULKAN
+#define FAST_SM3DL_UNDEFINE_RENDERER3DS_VULKAN
 #endif
-#if defined(ENABLE_OOT3D_NRI) && !defined(ENABLE_RENDERER3DS_NRI)
+#if defined(ENABLE_SM3DL_NRI) && !defined(ENABLE_RENDERER3DS_NRI)
 #define ENABLE_RENDERER3DS_NRI
-#define FAST_OOT3D_UNDEFINE_RENDERER3DS_NRI
+#define FAST_SM3DL_UNDEFINE_RENDERER3DS_NRI
 #endif
 
 #include "fast/renderer3ds/nri_pica_pipeline_bridge.h"
 
-#ifdef FAST_OOT3D_UNDEFINE_RENDERER3DS_NRI
+#ifdef FAST_SM3DL_UNDEFINE_RENDERER3DS_NRI
 #undef ENABLE_RENDERER3DS_NRI
-#undef FAST_OOT3D_UNDEFINE_RENDERER3DS_NRI
+#undef FAST_SM3DL_UNDEFINE_RENDERER3DS_NRI
 #endif
-#ifdef FAST_OOT3D_UNDEFINE_RENDERER3DS_VULKAN
+#ifdef FAST_SM3DL_UNDEFINE_RENDERER3DS_VULKAN
 #undef ENABLE_RENDERER3DS_VULKAN
-#undef FAST_OOT3D_UNDEFINE_RENDERER3DS_VULKAN
+#undef FAST_SM3DL_UNDEFINE_RENDERER3DS_VULKAN
 #endif
 
 #include <memory>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 
@@ -89,6 +89,6 @@ class NriPicaPipelineBridge final {
     Renderer3ds::NriPicaPipelineBridge mBridge;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

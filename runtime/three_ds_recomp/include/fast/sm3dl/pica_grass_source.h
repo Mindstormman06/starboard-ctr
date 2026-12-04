@@ -8,10 +8,10 @@
 // where the placement builder finds it. The Vulkan copy is left untouched
 // until the PC build can be checked with a shared version.
 
-#include "fast/oot3d/grass_async_placement_builder.h"
-#include "fast/oot3d/grass_draw_memo.h"
-#include "fast/oot3d/grass_geometry_registry.h"
-#include "fast/oot3d/graphics_settings.h"
+#include "fast/sm3dl/grass_async_placement_builder.h"
+#include "fast/sm3dl/grass_draw_memo.h"
+#include "fast/sm3dl/grass_geometry_registry.h"
+#include "fast/sm3dl/graphics_settings.h"
 #include "fast/renderer3ds/pica_render_backend.h"
 
 #include <cstdint>
@@ -19,7 +19,7 @@
 #include <vector>
 #include <unordered_map>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaGrassSourceState {
     GrassGeometryRegistry Geometry;
@@ -62,4 +62,4 @@ class PicaGrassPlacements {
     PicaGrassPlacementStats mStats;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

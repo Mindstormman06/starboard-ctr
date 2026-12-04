@@ -41,14 +41,14 @@ def validate(compiler: Path, archiver: Path, support: Path, include: Path,
     program = output / "program.json"
     selection = output / "selection.json"
     atomic_write_json(program, {
-        "format": "oot3d_whole_aot_program_v1", "base": 0x1000,
+        "format": "sm3dl_whole_aot_program_v1", "base": 0x1000,
         "code_sha256": sha256_file(code_path),
         "blocks": [{"id": 0, "pc": 0x1000, "end_pc": 0x1018,
                     "successors": [{"site": 0x1014, "kind": "return"}]}],
         "functions": [{"entry": 0x1000, "name": "SyntheticFunction", "blocks": [0],
                        "closed_static_cfg": True, "direct_calls": [], "tail_calls": [], "indirect_sites": []}],
     })
-    atomic_write_json(selection, {"format": "oot3d_whole_aot_function_selection_v1",
+    atomic_write_json(selection, {"format": "sm3dl_whole_aot_function_selection_v1",
                                   "functions": [{"entry": 0x1000}]})
     verified = load_sysroot(sysroot) if windows else None
     built = build_whole_aot_plugin(
@@ -58,9 +58,9 @@ def validate(compiler: Path, archiver: Path, support: Path, include: Path,
             target_triple=platform.target, profile=platform.profile, sysroot=sysroot),
         sysroot_contract=verified)
     environment = build_environment() if windows else None
-    includes = (ROOT / "tools/oot3d/native_game_runtime", ROOT / "tools/oot3d/native_a32_runtime",
-                ROOT / "tools/oot3d/native_a32_runtime/upstream", include.resolve())
-    probe_source = ROOT / "tools/triaevum_release/whole_aot_abi_probe.cpp"
+    includes = (ROOT / "tools/sm3dl/native_game_runtime", ROOT / "tools/sm3dl/native_a32_runtime",
+                ROOT / "tools/sm3dl/native_a32_runtime/upstream", include.resolve())
+    probe_source = ROOT / "tools/sm3dl_release/whole_aot_abi_probe.cpp"
     if windows:
         executable = output / "abi-probe.exe"
         command = [str(compiler.resolve()), "/nologo", "/EHsc", "/MT", "/std:c++20", "/O2",
@@ -91,7 +91,7 @@ def validate(compiler: Path, archiver: Path, support: Path, include: Path,
                ("arithmetic", "memory", "callback", "tls", "observable_exit", "abi_rejection",
                 "memory_write_observation", "deferred_memory_visibility")):
         raise ValueError("Native ABI probe did not establish all checks")
-    receipt = {"format": "triaevum_native_abi_probe_v1", "status": "passed", "checks": checks,
+    receipt = {"format": "sm3dl_native_abi_probe_v1", "status": "passed", "checks": checks,
                "target": platform.target, "plugin": built["plugin"],
                "sysroot_identity": verified.identity if verified else None, "plugin_sha256": built["plugin_sha256"],
                "support_sha256": sha256_file(support), "compiler_sha256": sha256_file(compiler),

@@ -4,7 +4,7 @@
 #include "fast/renderer3ds/pica_environment_lighting.h"
 #include "fast/renderer3ds/pica_surface_appearance.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // The title already attributes actor geometry independently of material and
 // skinning. Keep that policy here; the shared evaluator only receives gains.
@@ -30,4 +30,4 @@ namespace Fast::Oot3d {
            (environment.Rim.Scope == PicaRimLightScope::Actors && composition.NativeActorGeometry);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

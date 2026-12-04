@@ -1,5 +1,5 @@
-#include "oot3d_native_pica_visual_savestate.h"
-#include "oot3d_native_pica_fragment_uniform_codec.h"
+#include "sm3dl_native_pica_visual_savestate.h"
+#include "sm3dl_native_pica_fragment_uniform_codec.h"
 
 #include <bit>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kVisualReplayMagicV1 = 0x31525650U; // PVR1
@@ -198,7 +198,7 @@ bool ReadEnum(Reader& reader, Enum& value, uint8_t maximum) {
 }
 
 void WriteTransfer(Writer& writer,
-                   const Oot3dPicaDisplayTransferSubmission& value) {
+                   const Sm3dlPicaDisplayTransferSubmission& value) {
     writer.U64(value.CompletionId);
     writer.U64(value.AfterDrawSubmissionId);
     writer.U32(value.InputPhysicalAddress);
@@ -213,7 +213,7 @@ void WriteTransfer(Writer& writer,
 }
 
 bool ReadTransfer(Reader& reader,
-                  Oot3dPicaDisplayTransferSubmission& value) {
+                  Sm3dlPicaDisplayTransferSubmission& value) {
     return reader.U64(value.CompletionId) &&
            reader.U64(value.AfterDrawSubmissionId) &&
            reader.U32(value.InputPhysicalAddress) &&
@@ -227,7 +227,7 @@ bool ReadTransfer(Reader& reader,
            (!reader.HasTextureCopy || reader.U32(value.Transfer.TextureCopyBytes));
 }
 
-void WriteFill(Writer& writer, const Oot3dPicaMemoryFillSubmission& value) {
+void WriteFill(Writer& writer, const Sm3dlPicaMemoryFillSubmission& value) {
     writer.U64(value.CompletionId);
     writer.U64(value.BeforeDrawSubmissionId);
     writer.U32(value.StartPhysicalAddress);
@@ -238,7 +238,7 @@ void WriteFill(Writer& writer, const Oot3dPicaMemoryFillSubmission& value) {
     if (value.Interrupt.has_value()) WriteEnum(writer, *value.Interrupt);
 }
 
-bool ReadFill(Reader& reader, Oot3dPicaMemoryFillSubmission& value) {
+bool ReadFill(Reader& reader, Sm3dlPicaMemoryFillSubmission& value) {
     bool hasInterrupt = false;
     if (!reader.U64(value.CompletionId) ||
         !reader.U64(value.BeforeDrawSubmissionId) ||
@@ -249,14 +249,14 @@ bool ReadFill(Reader& reader, Oot3dPicaMemoryFillSubmission& value) {
         return false;
     }
     if (hasInterrupt) {
-        Oot3dPicaInterruptId interrupt{};
+        Sm3dlPicaInterruptId interrupt{};
         if (!ReadEnum(reader, interrupt, 6U)) return false;
         value.Interrupt = interrupt;
     }
     return true;
 }
 
-void WriteTextureState(Writer& writer, const Oot3dPicaTextureState& value) {
+void WriteTextureState(Writer& writer, const Sm3dlPicaTextureState& value) {
     writer.Bool(value.Enabled);
     writer.U16(value.Width);
     writer.U16(value.Height);
@@ -273,7 +273,7 @@ void WriteTextureState(Writer& writer, const Oot3dPicaTextureState& value) {
     writer.U8(value.MaxMipLevel);
 }
 
-bool ReadTextureState(Reader& reader, Oot3dPicaTextureState& value,
+bool ReadTextureState(Reader& reader, Sm3dlPicaTextureState& value,
                       bool extended) {
     if (!(reader.Bool(value.Enabled) && reader.U16(value.Width) &&
            reader.U16(value.Height) && reader.U32(value.PhysicalAddress) &&
@@ -287,7 +287,7 @@ bool ReadTextureState(Reader& reader, Oot3dPicaTextureState& value,
             reader.U8(value.MinMipLevel) && reader.U8(value.MaxMipLevel));
 }
 
-void WriteDrawState(Writer& writer, const Oot3dPicaDecodedDrawState& value) {
+void WriteDrawState(Writer& writer, const Sm3dlPicaDecodedDrawState& value) {
     const auto& vertex = value.VertexInput;
     writer.U32(vertex.PhysicalBaseAddress);
     writer.U8(vertex.AttributeCount);
@@ -370,7 +370,7 @@ void WriteDrawState(Writer& writer, const Oot3dPicaDecodedDrawState& value) {
     WriteEnum(writer, value.Topology);
 }
 
-bool ReadDrawState(Reader& reader, Oot3dPicaDecodedDrawState& value,
+bool ReadDrawState(Reader& reader, Sm3dlPicaDecodedDrawState& value,
                    bool extended) {
     auto& vertex = value.VertexInput;
     if (!reader.U32(vertex.PhysicalBaseAddress) ||
@@ -475,7 +475,7 @@ bool ReadDrawState(Reader& reader, Oot3dPicaDecodedDrawState& value,
 }
 
 void WriteVertexUniforms(Writer& writer,
-                         const Oot3dPicaVertexUniformState& value) {
+                         const Sm3dlPicaVertexUniformState& value) {
     writer.U32(value.BooleanMask);
     for (const auto& vector : value.Integers) {
         for (const uint32_t component : vector) writer.U32(component);
@@ -486,7 +486,7 @@ void WriteVertexUniforms(Writer& writer,
 }
 
 bool ReadVertexUniforms(Reader& reader,
-                        Oot3dPicaVertexUniformState& value) {
+                        Sm3dlPicaVertexUniformState& value) {
     if (!reader.U32(value.BooleanMask)) return false;
     value.FlipViewport = -1;
     value.PaddingZero = 0U;
@@ -507,16 +507,16 @@ using FragmentUniformCodec::WriteFragmentUniforms;
 using FragmentUniformCodec::ReadFragmentUniforms;
 
 using LightingLutDictionary = std::map<
-    uint64_t, std::shared_ptr<const Oot3dPicaLightingLutState>>;
+    uint64_t, std::shared_ptr<const Sm3dlPicaLightingLutState>>;
 
 void CollectLightingLuts(
-    const std::vector<Oot3dPicaVulkanDrawPlan>& plans,
+    const std::vector<Sm3dlPicaVulkanDrawPlan>& plans,
     LightingLutDictionary& dictionary) {
     for (const auto& plan : plans) {
         if (plan.LightingLuts == nullptr) continue;
         const auto& lightingLuts = *plan.LightingLuts;
         const uint64_t contentHash =
-            ComputeOot3dPicaLightingLutContentHash(lightingLuts);
+            ComputeSm3dlPicaLightingLutContentHash(lightingLuts);
         if (!lightingLuts.ContentHashAvailable || contentHash == 0U ||
             lightingLuts.ContentHash != contentHash) {
             throw std::runtime_error(
@@ -533,7 +533,7 @@ void CollectLightingLuts(
 }
 
 LightingLutDictionary BuildLightingLutDictionary(
-    const Oot3dPicaVisualReplayState& value) {
+    const Sm3dlPicaVisualReplayState& value) {
     LightingLutDictionary dictionary;
     CollectLightingLuts(value.Scheduler.Accumulator.PendingDraws, dictionary);
     if (value.PreviousFrame.has_value()) {
@@ -566,12 +566,12 @@ bool ReadLightingLutDictionary(
     if (!reader.U32(count) || count > kMaximumResources) return false;
     for (uint32_t index = 0U; index < count; ++index) {
         uint64_t contentHash = 0U;
-        auto lightingLuts = std::make_shared<Oot3dPicaLightingLutState>();
+        auto lightingLuts = std::make_shared<Sm3dlPicaLightingLutState>();
         if (!reader.U64(contentHash) || contentHash == 0U) return false;
         for (auto& entry : lightingLuts->PackedEntries) {
             if (!reader.U32(entry)) return false;
         }
-        if (ComputeOot3dPicaLightingLutContentHash(*lightingLuts) !=
+        if (ComputeSm3dlPicaLightingLutContentHash(*lightingLuts) !=
             contentHash) {
             return false;
         }
@@ -586,7 +586,7 @@ bool ReadLightingLutDictionary(
 
 void WriteFragmentLightingLayout(
     Writer& writer,
-    const Oot3d::Renderer::PicaFragmentLightingLayout& value) {
+    const Sm3dl::Renderer::PicaFragmentLightingLayout& value) {
     writer.Bool(value.Available());
     if (!value.Available()) {
         return;
@@ -625,7 +625,7 @@ void WriteFragmentLightingLayout(
 
 bool ReadFragmentLightingLayout(
     Reader& reader,
-    Oot3d::Renderer::PicaFragmentLightingLayout& value) {
+    Sm3dl::Renderer::PicaFragmentLightingLayout& value) {
     bool available = false;
     if (!reader.Bool(available)) {
         return false;
@@ -635,7 +635,7 @@ bool ReadFragmentLightingLayout(
         return true;
     }
     value.SchemaVersion =
-        Oot3d::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
+        Sm3dl::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
     if (!reader.U8(value.ActiveLightCount)) {
         return false;
     }
@@ -680,7 +680,7 @@ bool ReadFragmentLightingLayout(
     return value.Valid();
 }
 
-void WritePlan(Writer& writer, const Oot3dPicaVulkanDrawPlan& value,
+void WritePlan(Writer& writer, const Sm3dlPicaVulkanDrawPlan& value,
                const LightingLutDictionary& lightingLuts) {
     writer.U64(value.SubmissionId);
     writer.U32(value.CommandListAddress);
@@ -825,7 +825,7 @@ void WritePlan(Writer& writer, const Oot3dPicaVulkanDrawPlan& value,
     }
 }
 
-bool ReadPlan(Reader& reader, Oot3dPicaVulkanDrawPlan& value,
+bool ReadPlan(Reader& reader, Sm3dlPicaVulkanDrawPlan& value,
               bool extended, bool typedFeatures,
               bool typedCompositionDomain,
               bool fragmentLighting, bool lightingLutReferences,
@@ -868,12 +868,12 @@ bool ReadPlan(Reader& reader, Oot3dPicaVulkanDrawPlan& value,
         return false;
     }
     value.VertexShader.SourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(
+        Sm3dl::Renderer::IdentifyPicaShaderSource(
             value.VertexShader.Source);
     value.FragmentShader.SourceIdentity =
-        Oot3d::Renderer::IdentifyPicaShaderSource(
+        Sm3dl::Renderer::IdentifyPicaShaderSource(
             value.FragmentShader.Source);
-    if (typedFeatures) AttachOot3dPicaRestoredUberFragment(value);
+    if (typedFeatures) AttachSm3dlPicaRestoredUberFragment(value);
     uint32_t bindingCount = 0U;
     if (!reader.U32(bindingCount) || bindingCount > 16U) return false;
     value.VertexBindings.resize(bindingCount);
@@ -942,7 +942,7 @@ bool ReadPlan(Reader& reader, Oot3dPicaVulkanDrawPlan& value,
                 }
             }
         }
-        if (!ResolveOot3dPicaTextureContentIdentity(texture)) {
+        if (!ResolveSm3dlPicaTextureContentIdentity(texture)) {
             return false;
         }
     }
@@ -952,7 +952,7 @@ bool ReadPlan(Reader& reader, Oot3dPicaVulkanDrawPlan& value,
         return false;
     }
     if (!typedCompositionDomain) {
-        value.CompositionDomain = Oot3dPicaCompositionDomain::Unknown;
+        value.CompositionDomain = Sm3dlPicaCompositionDomain::Unknown;
     } else if (!ReadEnum(reader, value.CompositionDomain, 2U)) {
         return false;
     }
@@ -1059,7 +1059,7 @@ bool ReadPlan(Reader& reader, Oot3dPicaVulkanDrawPlan& value,
 }
 
 void WritePlans(Writer& writer,
-                const std::vector<Oot3dPicaVulkanDrawPlan>& values,
+                const std::vector<Sm3dlPicaVulkanDrawPlan>& values,
                 const LightingLutDictionary& lightingLuts) {
     writer.U32(static_cast<uint32_t>(values.size()));
     for (const auto& value : values) {
@@ -1068,7 +1068,7 @@ void WritePlans(Writer& writer,
 }
 
 bool ReadPlans(Reader& reader,
-               std::vector<Oot3dPicaVulkanDrawPlan>& values,
+               std::vector<Sm3dlPicaVulkanDrawPlan>& values,
                bool extended, bool typedFeatures,
                bool typedCompositionDomain,
                bool fragmentLighting, bool lightingLutReferences,
@@ -1090,13 +1090,13 @@ bool ReadPlans(Reader& reader,
 }
 
 void WriteFills(Writer& writer,
-                const std::vector<Oot3dPicaMemoryFillSubmission>& values) {
+                const std::vector<Sm3dlPicaMemoryFillSubmission>& values) {
     writer.U32(static_cast<uint32_t>(values.size()));
     for (const auto& value : values) WriteFill(writer, value);
 }
 
 bool ReadFills(Reader& reader,
-               std::vector<Oot3dPicaMemoryFillSubmission>& values) {
+               std::vector<Sm3dlPicaMemoryFillSubmission>& values) {
     uint32_t count = 0U;
     if (!reader.U32(count) || count > kMaximumResources) return false;
     values.resize(count);
@@ -1108,14 +1108,14 @@ bool ReadFills(Reader& reader,
 
 void WriteTransfers(
     Writer& writer,
-    const std::vector<Oot3dPicaDisplayTransferSubmission>& values) {
+    const std::vector<Sm3dlPicaDisplayTransferSubmission>& values) {
     writer.U32(static_cast<uint32_t>(values.size()));
     for (const auto& value : values) WriteTransfer(writer, value);
 }
 
 bool ReadTransfers(
     Reader& reader,
-    std::vector<Oot3dPicaDisplayTransferSubmission>& values) {
+    std::vector<Sm3dlPicaDisplayTransferSubmission>& values) {
     uint32_t count = 0U;
     if (!reader.U32(count) || count > kMaximumResources) return false;
     values.resize(count);
@@ -1125,7 +1125,7 @@ bool ReadTransfers(
     return true;
 }
 
-void WriteFrame(Writer& writer, const Oot3dPicaVisualFrame& value,
+void WriteFrame(Writer& writer, const Sm3dlPicaVisualFrame& value,
                 const LightingLutDictionary& lightingLuts) {
     writer.U64(value.Sequence);
     WriteTransfer(writer, value.TopTransfer);
@@ -1138,7 +1138,7 @@ void WriteFrame(Writer& writer, const Oot3dPicaVisualFrame& value,
     WriteTransfers(writer, value.DisplayTransfers);
 }
 
-bool ReadFrame(Reader& reader, Oot3dPicaVisualFrame& value,
+bool ReadFrame(Reader& reader, Sm3dlPicaVisualFrame& value,
                bool extended, bool typedFeatures,
                bool typedCompositionDomain,
                bool fragmentLighting, bool lightingLutReferences,
@@ -1168,14 +1168,14 @@ bool ReadFrame(Reader& reader, Oot3dPicaVisualFrame& value,
 }
 
 void WriteOptionalFrame(Writer& writer,
-                        const std::optional<Oot3dPicaVisualFrame>& value,
+                        const std::optional<Sm3dlPicaVisualFrame>& value,
                         const LightingLutDictionary& lightingLuts) {
     writer.Bool(value.has_value());
     if (value.has_value()) WriteFrame(writer, *value, lightingLuts);
 }
 
 bool ReadOptionalFrame(Reader& reader,
-                       std::optional<Oot3dPicaVisualFrame>& value,
+                       std::optional<Sm3dlPicaVisualFrame>& value,
                        bool extended, bool typedFeatures,
                        bool typedCompositionDomain, bool fragmentLighting,
                        bool lightingLutReferences, bool shadowUniforms,
@@ -1188,7 +1188,7 @@ bool ReadOptionalFrame(Reader& reader,
         value.reset();
         return true;
     }
-    Oot3dPicaVisualFrame frame;
+    Sm3dlPicaVisualFrame frame;
     if (!ReadFrame(reader, frame, extended, typedFeatures,
                    typedCompositionDomain, fragmentLighting,
                    lightingLutReferences, shadowUniforms,
@@ -1200,7 +1200,7 @@ bool ReadOptionalFrame(Reader& reader,
 }
 
 void WriteReplayState(Writer& writer,
-                      const Oot3dPicaVisualReplayState& value) {
+                      const Sm3dlPicaVisualReplayState& value) {
     const auto lightingLuts = BuildLightingLutDictionary(value);
     writer.U32(kVisualReplayMagicV20);
     WriteLightingLutDictionary(writer, lightingLuts);
@@ -1235,7 +1235,7 @@ void WriteReplayState(Writer& writer,
     writer.U64(value.LastSubmittedDrawId);
 }
 
-bool ReadReplayState(Reader& reader, Oot3dPicaVisualReplayState& value) {
+bool ReadReplayState(Reader& reader, Sm3dlPicaVisualReplayState& value) {
     uint32_t magic = 0U;
     auto& accumulator = value.Scheduler.Accumulator;
     if (!reader.U32(magic)) return false;
@@ -1358,7 +1358,7 @@ bool ReadReplayState(Reader& reader, Oot3dPicaVisualReplayState& value) {
     }
     for (uint32_t index = 0U; index < displayCount; ++index) {
         uint32_t output = 0U;
-        Oot3dPicaDisplayTransferSubmission transfer;
+        Sm3dlPicaDisplayTransferSubmission transfer;
         if (!reader.U32(output) || output == 0U ||
             !ReadTransfer(reader, transfer) ||
             transfer.Transfer.OutputAddress != output ||
@@ -1372,8 +1372,8 @@ bool ReadReplayState(Reader& reader, Oot3dPicaVisualReplayState& value) {
 
 } // namespace
 
-bool EncodeOot3dPicaVisualReplayState(
-    const Oot3dPicaVisualReplayState& state,
+bool EncodeSm3dlPicaVisualReplayState(
+    const Sm3dlPicaVisualReplayState& state,
     std::vector<uint8_t>& output, std::string* error) {
     try {
         Writer writer;
@@ -1391,10 +1391,10 @@ bool EncodeOot3dPicaVisualReplayState(
     }
 }
 
-bool DecodeOot3dPicaVisualReplayState(
+bool DecodeSm3dlPicaVisualReplayState(
     std::span<const uint8_t> bytes,
-    Oot3dPicaVisualReplayState& state, std::string* error) {
-    Oot3dPicaVisualReplayState decoded;
+    Sm3dlPicaVisualReplayState& state, std::string* error) {
+    Sm3dlPicaVisualReplayState decoded;
     Reader reader(bytes);
     if (!ReadReplayState(reader, decoded) || !reader.Done()) {
         SetError(error, "native PICA visual replay state is incompatible");
@@ -1404,4 +1404,4 @@ bool DecodeOot3dPicaVisualReplayState(
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

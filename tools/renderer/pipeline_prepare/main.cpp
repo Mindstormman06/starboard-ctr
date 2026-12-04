@@ -1,12 +1,12 @@
 #include "fast/renderer3ds/vulkan_pipeline_cache_store.h"
 #include "fast/renderer3ds/pica_startup_programs.h"
 #include "fast/renderer3ds/pica_native_fragment_binaries.h"
-#include "fast/oot3d/pica_uber_fragment_binaries.h"
-#include "fast/oot3d/pica_builtin_fragment_families.h"
+#include "fast/sm3dl/pica_uber_fragment_binaries.h"
+#include "fast/sm3dl/pica_builtin_fragment_families.h"
 #include "headless_device.h"
-#include "fast/oot3d/pica_pipeline_preparation.h"
+#include "fast/sm3dl/pica_pipeline_preparation.h"
 // Translated title vertex family (title code, like the runtime executable's).
-#include "oot3d_native_vertex_binaries.h"
+#include "sm3dl_native_vertex_binaries.h"
 #include <NRI.h>
 #include <Extensions/NRIDeviceCreation.h>
 #include <Extensions/NRIRayTracing.h>
@@ -29,13 +29,13 @@ namespace {
 using namespace Fast;
 using Json = nlohmann::json;
 
-using TriAevum::Tools::HeadlessDevice;
+using Sm3dl::Tools::HeadlessDevice;
 
 // Independent pipeline creations on worker threads, one per logical core: the
 // driver's compilation scales sub-linearly, yet the 1872 cold pipelines of
 // the reference PC took 204 s on 6 threads and 175 s on 12 (sequential
 // recipes took about 9 minutes). The bridge and the device's pipeline cache
-// accept concurrent creation. TRIAEVUM_PIPELINE_PREPARE_THREADS (1..16)
+// accept concurrent creation. SM3DL_PIPELINE_PREPARE_THREADS (1..16)
 // bounds the compiler working set on a machine short of memory.
 struct ParallelPreparation {
     unsigned Threads = 0;
@@ -55,11 +55,11 @@ struct ParallelPreparation {
         if (count == 0) return;
         const auto begin = std::chrono::steady_clock::now();
         Threads = std::clamp(std::thread::hardware_concurrency(), 1U, 16U);
-        if (const char* value = std::getenv("TRIAEVUM_PIPELINE_PREPARE_THREADS")) {
+        if (const char* value = std::getenv("SM3DL_PIPELINE_PREPARE_THREADS")) {
             const std::string_view text(value);
             const auto parsed = std::from_chars(text.data(), text.data() + text.size(), Threads);
             if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || Threads < 1 || Threads > 16)
-                throw std::runtime_error("TRIAEVUM_PIPELINE_PREPARE_THREADS must be 1..16");
+                throw std::runtime_error("SM3DL_PIPELINE_PREPARE_THREADS must be 1..16");
         }
         Threads = std::min<unsigned>(Threads, static_cast<unsigned>(std::min<size_t>(count, 16)));
         std::vector<std::thread> workers;
@@ -147,14 +147,14 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("pipeline preparation output overlaps a manifest");
         }
         const auto begin = std::chrono::steady_clock::now();
-        Fast::Oot3d::PicaAotShaderPack pack;
+        Fast::Sm3dl::PicaAotShaderPack pack;
         std::string error;
         if (!manifests.empty() && !pack.Load(args.at("--pack"), &error))
             throw std::runtime_error(error);
-        std::map<uint64_t, Fast::Oot3d::PicaGraphicsPipelineManifestEntry> unique;
+        std::map<uint64_t, Fast::Sm3dl::PicaGraphicsPipelineManifestEntry> unique;
         size_t observations = 0;
         for (const auto& path : manifests) {
-            Fast::Oot3d::PicaGraphicsPipelineManifest manifest;
+            Fast::Sm3dl::PicaGraphicsPipelineManifest manifest;
             if (!manifest.Load(path, &error)) throw std::runtime_error(error);
             if (manifest.DescriptorSchemaVersion() != pack.DescriptorSchemaVersion())
                 throw std::runtime_error("pipeline manifest and shader pack schema differ");
@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
                 if (unique.size() > 65536) throw std::runtime_error("pipeline union exceeds recipe budget");
             }
         }
-        std::vector<Fast::Oot3d::PicaGraphicsPipelineManifestEntry> entries;
+        std::vector<Fast::Sm3dl::PicaGraphicsPipelineManifestEntry> entries;
         for (auto& [id, entry] : unique) entries.push_back(std::move(entry));
         HeadlessDevice device;
         if (!device.Initialize(adapter, validation))
@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
         VkPhysicalDeviceProperties properties{};
         vkGetPhysicalDeviceProperties(physical, &properties);
         const auto identity = Renderer3ds::MakePipelineCacheHeader(properties);
-        const auto depthFormat = Fast::Oot3d::FindPicaDepthFormat(physical);
+        const auto depthFormat = Fast::Sm3dl::FindPicaDepthFormat(physical);
         Renderer3ds::NriPicaPipelineBridge bridge;
         Renderer3ds::NriPicaExecutionConfig execution;
         execution.OwnedDraws = false;
@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
                                                                   device.GeometryShaders};
         if (startupPrograms && device.PipelineLibraries)
             parts = Renderer3ds::PicaStartupProgramParts(
-                Oot3dNativeGame::TitleVertexArtifacts(), Fast::Oot3d::UberFragmentArtifacts(),
+                Sm3dlNativeGame::TitleVertexArtifacts(), Fast::Sm3dl::UberFragmentArtifacts(),
                 Renderer3ds::NativeFragmentArtifacts(), startupDevice);
         const size_t total = parts.size() + entries.size();
         const auto progress = [&](size_t attempted, size_t prepared, size_t failed, const std::string& last) {
@@ -220,8 +220,8 @@ int main(int argc, char** argv) {
         }, cancelled, progress);
         if (!startup.Cancelled)
             recipes.Run(entries.size(), [&](size_t index, std::string& why) {
-                const auto item = Fast::Oot3d::ResolvePicaPipelinePreparationItem(entries[index], pack, depthFormat,
-                                                                                &Fast::Oot3d::FindPicaBuiltInFragmentSpirv);
+                const auto item = Fast::Sm3dl::ResolvePicaPipelinePreparationItem(entries[index], pack, depthFormat,
+                                                                                &Fast::Sm3dl::FindPicaBuiltInFragmentSpirv);
                 const bool prepared = bridge.PreparePipeline(item.Descriptor);
                 if (!prepared) why = "NRI rejected pipeline " + std::to_string(index);
                 return validated(prepared, why);
@@ -240,7 +240,7 @@ int main(int argc, char** argv) {
         const std::string lastError = !recipes.LastError.empty() ? recipes.LastError : startup.LastError;
         const bool complete = !wasCancelled && total != 0 && attempted == total && failed == 0;
         const auto statistics = bridge.PipelineStatistics();
-        Json report{{"format", "triaevum_device_pipeline_preparation_v1"},
+        Json report{{"format", "sm3dl_device_pipeline_preparation_v1"},
             {"device_pipeline_prewarm", complete ? "complete" : wasCancelled ? "cancelled" : "partial"},
             {"total", total}, {"prepared", prepared}, {"failed", failed}, {"error", lastError},
             {"manifest_count", manifests.size()}, {"input_recipes", observations}, {"recipes", entries.size()},

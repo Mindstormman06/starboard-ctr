@@ -1,6 +1,6 @@
-// Video settings files (oot3d_video_settings.h): what the boot would read,
+// Video settings files (sm3dl_video_settings.h): what the boot would read,
 // and that the debug menu's save round-trips through the same files.
-#include "oot3d_video_settings.h"
+#include "sm3dl_video_settings.h"
 
 #include <filesystem>
 #include <fstream>
@@ -9,7 +9,7 @@
 #include <string>
 
 namespace {
-using Oot3dNativeGame::VideoSettings;
+using Sm3dlNativeGame::VideoSettings;
 
 int gChecks = 0;
 void Require(bool condition, const std::string &what) {
@@ -24,7 +24,7 @@ void WriteText(const std::filesystem::path &path, const std::string &text) {
 
 int main() {
   try {
-    const auto dir = std::filesystem::temp_directory_path() / "oot3d_video_settings_tests";
+    const auto dir = std::filesystem::temp_directory_path() / "sm3dl_video_settings_tests";
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
 
@@ -80,6 +80,6 @@ int main() {
     std::cerr << "FAIL: " << error.what() << '\n';
     return 1;
   }
-  std::cout << "oot3d_video_settings_tests: " << gChecks << " checks ok\n";
+  std::cout << "sm3dl_video_settings_tests: " << gChecks << " checks ok\n";
   return 0;
 }

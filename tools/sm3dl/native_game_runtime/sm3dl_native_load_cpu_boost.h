@@ -5,7 +5,7 @@
 // The system offers applications a "fast load" mode (appletSetCpuBoostMode,
 // ApmCpuBoostMode_FastLoad): the CPU runs at 1785 MHz instead of 1020 and the
 // GPU at 76.8 MHz. Games switch it on for loading screens. Here a load is a
-// run of refreshes in which the load boost (oot3d_native_load_boost.h) found
+// run of refreshes in which the load boost (sm3dl_native_load_boost.h) found
 // the game's loader threads ready: on the map and in a level no refresh has
 // that, during a load every refresh has.
 //
@@ -15,7 +15,7 @@
 
 #include <cstdint>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 class NativeLoadCpuBoost {
   public:
@@ -53,4 +53,4 @@ class NativeLoadCpuBoost {
     uint32_t mRun = 0U;
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

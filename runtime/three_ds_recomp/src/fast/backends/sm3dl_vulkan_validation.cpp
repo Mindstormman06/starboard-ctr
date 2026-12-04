@@ -1,7 +1,7 @@
-#include "fast/backends/oot3d_vulkan_validation.h"
+#include "fast/backends/sm3dl_vulkan_validation.h"
 
 #include <cstdio>
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
 #include <spdlog/spdlog.h>
 
@@ -15,7 +15,7 @@ namespace Fast {
 namespace {
 
 constexpr const char* kValidationEnvironment =
-    "OOT3D_VULKAN_VALIDATION";
+    "SM3DL_VULKAN_VALIDATION";
 constexpr const char* kValidationLayer =
     "VK_LAYER_KHRONOS_validation";
 
@@ -40,17 +40,17 @@ bool ContainsName(const std::vector<Property>& properties,
 
 } // namespace
 
-Oot3dVulkanValidation::~Oot3dVulkanValidation() {
+Sm3dlVulkanValidation::~Sm3dlVulkanValidation() {
     Shutdown();
 }
 
-void Oot3dVulkanValidation::ConfigureFromEnvironment(
+void Sm3dlVulkanValidation::ConfigureFromEnvironment(
     std::vector<const char*>& instanceExtensions,
-    Oot3d::RendererValidationTelemetry& telemetry) {
+    Sm3dl::RendererValidationTelemetry& telemetry) {
     Shutdown();
     mTelemetry = &telemetry;
     mTelemetry->SetEnabled(
-        Oot3d::RendererValidationSource::Vulkan, false);
+        Sm3dl::RendererValidationSource::Vulkan, false);
     if (!ValidationRequested()) {
         return;
     }
@@ -66,7 +66,7 @@ void Oot3dVulkanValidation::ConfigureFromEnvironment(
             &layerCount, layers.data()) != VK_SUCCESS ||
         !ContainsName(layers, kValidationLayer)) {
         throw std::runtime_error(
-            "OOT3D_VULKAN_VALIDATION requested but "
+            "SM3DL_VULKAN_VALIDATION requested but "
             "VK_LAYER_KHRONOS_validation is unavailable");
     }
 
@@ -81,7 +81,7 @@ void Oot3dVulkanValidation::ConfigureFromEnvironment(
             nullptr, &extensionCount, extensions.data()) != VK_SUCCESS ||
         !ContainsName(extensions, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
         throw std::runtime_error(
-            "OOT3D_VULKAN_VALIDATION requested but "
+            "SM3DL_VULKAN_VALIDATION requested but "
             "VK_EXT_debug_utils is unavailable");
     }
 
@@ -108,10 +108,10 @@ void Oot3dVulkanValidation::ConfigureFromEnvironment(
     mCreateInfo.pUserData = mTelemetry;
     mEnabled = true;
     mTelemetry->SetEnabled(
-        Oot3d::RendererValidationSource::Vulkan, true);
+        Sm3dl::RendererValidationSource::Vulkan, true);
 }
 
-void Oot3dVulkanValidation::ApplyTo(
+void Sm3dlVulkanValidation::ApplyTo(
     VkInstanceCreateInfo& createInfo) {
     if (!mEnabled) {
         return;
@@ -122,7 +122,7 @@ void Oot3dVulkanValidation::ApplyTo(
     createInfo.pNext = &mCreateInfo;
 }
 
-void Oot3dVulkanValidation::Initialize(VkInstance instance) {
+void Sm3dlVulkanValidation::Initialize(VkInstance instance) {
     if (!mEnabled) {
         return;
     }
@@ -139,7 +139,7 @@ void Oot3dVulkanValidation::Initialize(VkInstance instance) {
     mInstance = instance;
 }
 
-void Oot3dVulkanValidation::Shutdown() {
+void Sm3dlVulkanValidation::Shutdown() {
     if (mInstance != VK_NULL_HANDLE &&
         mMessenger != VK_NULL_HANDLE) {
         const auto destroy =
@@ -158,17 +158,17 @@ void Oot3dVulkanValidation::Shutdown() {
     mEnabled = false;
 }
 
-bool Oot3dVulkanValidation::Enabled() const {
+bool Sm3dlVulkanValidation::Enabled() const {
     return mEnabled;
 }
 
-VKAPI_ATTR VkBool32 VKAPI_CALL Oot3dVulkanValidation::Callback(
+VKAPI_ATTR VkBool32 VKAPI_CALL Sm3dlVulkanValidation::Callback(
     VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     VkDebugUtilsMessageTypeFlagsEXT types,
     const VkDebugUtilsMessengerCallbackDataEXT* callbackData,
     void* userData) {
     auto* telemetry =
-        static_cast<Oot3d::RendererValidationTelemetry*>(userData);
+        static_cast<Sm3dl::RendererValidationTelemetry*>(userData);
     const char* message =
         callbackData != nullptr && callbackData->pMessage != nullptr
             ? callbackData->pMessage : "unspecified validation message";
@@ -180,19 +180,19 @@ VKAPI_ATTR VkBool32 VKAPI_CALL Oot3dVulkanValidation::Callback(
     if (validationError) {
         if (telemetry != nullptr) {
             telemetry->Record(
-                Oot3d::RendererValidationSource::Vulkan,
-                Oot3d::RendererValidationSeverity::Error);
+                Sm3dl::RendererValidationSource::Vulkan,
+                Sm3dl::RendererValidationSeverity::Error);
         }
-        std::fprintf(stderr, "OOT3D Vulkan validation error: %s\n",
+        std::fprintf(stderr, "SM3DL Vulkan validation error: %s\n",
                      message);
-        SPDLOG_ERROR("OOT3D Vulkan validation: {}", message);
+        SPDLOG_ERROR("SM3DL Vulkan validation: {}", message);
     } else {
         if (telemetry != nullptr) {
             telemetry->Record(
-                Oot3d::RendererValidationSource::Vulkan,
-                Oot3d::RendererValidationSeverity::Warning);
+                Sm3dl::RendererValidationSource::Vulkan,
+                Sm3dl::RendererValidationSeverity::Warning);
         }
-        SPDLOG_WARN("OOT3D Vulkan validation: {}", message);
+        SPDLOG_WARN("SM3DL Vulkan validation: {}", message);
     }
     return VK_FALSE;
 }

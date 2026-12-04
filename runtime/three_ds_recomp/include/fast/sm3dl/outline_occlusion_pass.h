@@ -4,7 +4,7 @@
 #include <span>
 #include <vulkan/vulkan.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Shared native/extension coverage: keep the nearest inverse window depth in A.
 // RGB remains replacement motion data (or unwritable for coverage-only draws).
@@ -37,4 +37,4 @@ inline void ConfigureOutlineOcclusionPass(
     ConfigureOutlineCoverageBlend(coverage);
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d/renderer/pica_shader_source_identity.h"
+#include "sm3dl/renderer/pica_shader_source_identity.h"
 
 #include <cstdint>
 #include <compare>
@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 inline constexpr uint32_t kPicaAotShaderPackVersion = 1U;
 
@@ -120,4 +120,4 @@ class PicaEffectiveShaderInventory final {
     bool mFinished = false;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

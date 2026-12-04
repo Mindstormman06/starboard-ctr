@@ -1,4 +1,4 @@
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 #include "fast/renderer/content_hash.h"
 #include "azahar_pbr_materials.h"
 
@@ -26,7 +26,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace Oot3d::Renderer {
+namespace Sm3dl::Renderer {
 namespace {
 
 
@@ -103,7 +103,7 @@ std::string Lowercase(std::string value) {
 }
 
 std::filesystem::path ResolveDefaultUserDirectory() {
-    if (const char* overridePath = std::getenv("OOT3D_AZAHAR_USER_DIRECTORY");
+    if (const char* overridePath = std::getenv("SM3DL_AZAHAR_USER_DIRECTORY");
         overridePath != nullptr && *overridePath != '\0') {
         return std::filesystem::path(overridePath);
     }
@@ -129,11 +129,11 @@ AzaharTexturePackConfiguration NormalizeConfiguration(AzaharTexturePackConfigura
         configuration.UserDirectory = ResolveDefaultUserDirectory();
     }
     configuration.UserDirectory = configuration.UserDirectory.lexically_normal();
-    if (const char* loadDirectory = std::getenv("OOT3D_AZAHAR_LOAD_DIRECTORY");
+    if (const char* loadDirectory = std::getenv("SM3DL_AZAHAR_LOAD_DIRECTORY");
         loadDirectory != nullptr && *loadDirectory != '\0') {
         configuration.LoadDirectory = std::filesystem::path(loadDirectory);
     }
-    if (const char* dumpDirectory = std::getenv("OOT3D_AZAHAR_DUMP_DIRECTORY");
+    if (const char* dumpDirectory = std::getenv("SM3DL_AZAHAR_DUMP_DIRECTORY");
         dumpDirectory != nullptr && *dumpDirectory != '\0') {
         configuration.DumpDirectory = std::filesystem::path(dumpDirectory);
     }
@@ -143,7 +143,7 @@ AzaharTexturePackConfiguration NormalizeConfiguration(AzaharTexturePackConfigura
     if (!configuration.DumpDirectory.empty()) {
         configuration.DumpDirectory = configuration.DumpDirectory.lexically_normal();
     }
-    if (const char* titleId = std::getenv("OOT3D_AZAHAR_TITLE_ID"); titleId != nullptr && *titleId != '\0') {
+    if (const char* titleId = std::getenv("SM3DL_AZAHAR_TITLE_ID"); titleId != nullptr && *titleId != '\0') {
         try {
             size_t parsed = 0;
             const uint64_t value = std::stoull(titleId, &parsed, 16);
@@ -1078,4 +1078,4 @@ void WriteAzaharTexturePng(const std::filesystem::path& path, uint32_t width,
     WritePng(path, width, height, rgba8);
 }
 
-} // namespace Oot3d::Renderer
+} // namespace Sm3dl::Renderer

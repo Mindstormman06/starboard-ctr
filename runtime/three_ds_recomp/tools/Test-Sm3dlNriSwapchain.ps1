@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $rendererRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$harness = Join-Path $rendererRoot "tools\Invoke-Oot3dRendererDev.ps1"
+$harness = Join-Path $rendererRoot "tools\Invoke-Sm3dlndererDev.ps1"
 $artifactRoot = Join-Path $rendererRoot ".renderer-dev\artifacts"
 $diagnosticsPath = Join-Path $artifactRoot "vulkan-diagnostics.json"
 $screenshotPath = Join-Path $artifactRoot "native-game.bmp"
@@ -28,10 +28,10 @@ function Invoke-RendererCheckpoint {
     )
 
     if ($UseNri) {
-        Remove-Item Env:OOT3D_GRAPHICS_NRI_SWAPCHAIN `
+        Remove-Item Env:SM3DL_GRAPHICS_NRI_SWAPCHAIN `
             -ErrorAction SilentlyContinue
     } else {
-        $env:OOT3D_GRAPHICS_NRI_SWAPCHAIN = "0"
+        $env:SM3DL_GRAPHICS_NRI_SWAPCHAIN = "0"
     }
 
     $arguments = @{
@@ -153,7 +153,7 @@ function Assert-CommonRendering {
 
 $previousSwapchain =
     [Environment]::GetEnvironmentVariable(
-        "OOT3D_GRAPHICS_NRI_SWAPCHAIN", "Process")
+        "SM3DL_GRAPHICS_NRI_SWAPCHAIN", "Process")
 try {
     $nri = Invoke-RendererCheckpoint `
         -UseNri $true `
@@ -231,9 +231,9 @@ try {
     } | Format-List
 } finally {
     if ($null -eq $previousSwapchain) {
-        Remove-Item Env:OOT3D_GRAPHICS_NRI_SWAPCHAIN `
+        Remove-Item Env:SM3DL_GRAPHICS_NRI_SWAPCHAIN `
             -ErrorAction SilentlyContinue
     } else {
-        $env:OOT3D_GRAPHICS_NRI_SWAPCHAIN = $previousSwapchain
+        $env:SM3DL_GRAPHICS_NRI_SWAPCHAIN = $previousSwapchain
     }
 }

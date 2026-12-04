@@ -1,13 +1,13 @@
 #pragma once
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/pica_scene_frame.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/pica_scene_frame.h"
 
 #include <array>
 #include <cstdint>
 #include <span>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PicaDirectionalShadowLightSelection {
     DirectionalShadowVector WorldDirectionTowardSource{};
@@ -66,4 +66,4 @@ ResolvePicaDirectionalShadowReceiverLight(
     const DirectionalShadowMatrix& viewToWorld,
     const DirectionalShadowVector& worldDirectionTowardSource) noexcept;
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

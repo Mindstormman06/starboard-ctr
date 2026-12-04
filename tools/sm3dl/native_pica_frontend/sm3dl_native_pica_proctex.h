@@ -1,31 +1,31 @@
 #pragma once
 #include "fast/renderer3ds/pica_proctex_program.h"
 
-#include "oot3d_native_pica_frontend.h"
+#include "sm3dl_native_pica_frontend.h"
 
 #include <string>
 
-namespace Oot3dNativeGame {
-struct Oot3dPicaProcTexUniformState {
+namespace Sm3dlNativeGame {
+struct Sm3dlPicaProcTexUniformState {
     using LutTable = std::array<std::array<uint32_t, 4>, 224>;
-    Oot3dPicaProcTexUniformState() : Registers{}, Lut{} {}
-    explicit Oot3dPicaProcTexUniformState(Oot3dPicaUninitializedTag) noexcept {}
+    Sm3dlPicaProcTexUniformState() : Registers{}, Lut{} {}
+    explicit Sm3dlPicaProcTexUniformState(Sm3dlPicaUninitializedTag) noexcept {}
     std::array<std::array<uint32_t, 4>, 2> Registers;
-    Oot3dPicaZeroDefaultArray<std::array<uint32_t, 4>, 224> Lut;
+    Sm3dlPicaZeroDefaultArray<std::array<uint32_t, 4>, 224> Lut;
 };
 
-Fast::Renderer3ds::PicaProcTexProgram BuildOot3dPicaProcTexProgram(const Oot3dPicaDrawPacket& packet);
-void PopulateOot3dPicaProcTexUniformState(const Oot3dPicaDrawPacket& packet,
-                                          Oot3dPicaProcTexUniformState& out);
+Fast::Renderer3ds::PicaProcTexProgram BuildSm3dlPicaProcTexProgram(const Sm3dlPicaDrawPacket& packet);
+void PopulateSm3dlPicaProcTexUniformState(const Sm3dlPicaDrawPacket& packet,
+                                          Sm3dlPicaProcTexUniformState& out);
 
-bool Oot3dPicaReferencesProceduralTexture(
-    const Oot3dPicaDrawPacket& packet);
+bool Sm3dlPicaReferencesProceduralTexture(
+    const Sm3dlPicaDrawPacket& packet);
 
-bool Oot3dPicaProceduralTextureConfigurationSupported(
-    const Oot3dPicaDrawPacket& packet);
+bool Sm3dlPicaProceduralTextureConfigurationSupported(
+    const Sm3dlPicaDrawPacket& packet);
 
-bool GenerateOot3dPicaProceduralTextureSampler(
-    const Oot3dPicaDrawPacket& packet, std::string& source,
+bool GenerateSm3dlPicaProceduralTextureSampler(
+    const Sm3dlPicaDrawPacket& packet, std::string& source,
     std::string* error = nullptr);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

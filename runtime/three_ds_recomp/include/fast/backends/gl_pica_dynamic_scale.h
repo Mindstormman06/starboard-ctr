@@ -2,7 +2,7 @@
 
 // Dynamic resolution of the top-screen scene in the OpenGL PICA backend
 // (config/dynamic_resolution; controller in
-// tools/oot3d/native_game_runtime/oot3d_native_dynamic_resolution.h).
+// tools/sm3dl/native_game_runtime/sm3dl_native_dynamic_resolution.h).
 //
 // The images keep their allocation (config/resolution_scale); a lower scale
 // draws into the bottom-left sub-rectangle of the same target, the display
@@ -14,7 +14,7 @@
 // before every step frame; the backend applies the scale to the top-screen
 // target at the first of two points of that frame:
 //  - a colour clear of the target (its content starts again), or
-//  - the frame's first draw into the target (tour19, pgo5n: OoT3D's top
+//  - the frame's first draw into the target (tour19, pgo5n: SM3DL's top
 //    scene never reached the colour-clear path, drs_applied stayed 0 for a
 //    whole tour while the controller went down to 2.25). There the backend
 //    clears the colour itself (a logical clear: what the frame does not

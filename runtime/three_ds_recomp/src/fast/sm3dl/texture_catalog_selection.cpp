@@ -1,9 +1,9 @@
-#include "fast/oot3d/texture_catalog_selection.h"
+#include "fast/sm3dl/texture_catalog_selection.h"
 
 #include <algorithm>
 #include <cstddef>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 bool ContainsHash(std::span<const uint64_t> hashes, uint64_t hash) {
@@ -161,4 +161,4 @@ MoveTextureCatalogSelection(
     return entries[static_cast<size_t>(nextIndex)];
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

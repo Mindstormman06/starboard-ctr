@@ -1,5 +1,5 @@
 #include "fast/backends/vulkan_scanout_probe.h"
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include <cstdlib>
 #include <stdexcept>
 
@@ -11,7 +11,7 @@ void Check(VkResult result) {
 }
 
 void VulkanScanoutProbe::Initialize(VkPhysicalDevice physical, VkDevice device, uint32_t slots) {
-    const char* path = std::getenv("TRIAEVUM_VULKAN_SCANOUT_PROBE");
+    const char* path = std::getenv("SM3DL_VULKAN_SCANOUT_PROBE");
     if (path == nullptr || *path == '\0') return;
     mOutput.open(path);
     if (!mOutput) throw std::runtime_error("Cannot open Vulkan scanout probe output");

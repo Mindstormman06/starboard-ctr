@@ -15,7 +15,7 @@ CMAKE = shutil.which("cmake")
 
 @unittest.skipUnless(CMAKE, "CMake is required for publisher inventory tests")
 class TranslatedTitleSourceTests(unittest.TestCase):
-    def configure(self, files=None, entries=None, format="triaevum_translated_title_source_v1"):
+    def configure(self, files=None, entries=None, format="sm3dl_translated_title_source_v1"):
         files = files if files is not None else {"body.cpp": "int title_entry;\n", "types.h": "#pragma once\n"}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -24,11 +24,11 @@ class TranslatedTitleSourceTests(unittest.TestCase):
             if entries is None:
                 entries = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in files}
             (root / "TITLE_SOURCE_MANIFEST.json").write_text(json.dumps({"format": format, "files": entries}), encoding="utf-8")
-            helper = ROOT / "tools/triaevum_release/cmake/TranslatedTitleSources.cmake"
+            helper = ROOT / "tools/sm3dl_release/cmake/TranslatedTitleSources.cmake"
             (root / "CMakeLists.txt").write_text(
                 'cmake_minimum_required(VERSION 3.26)\nproject(Inventory LANGUAGES NONE)\n'
                 f'include("{helper.as_posix()}")\n'
-                'triaevum_translated_title_sources("${CMAKE_CURRENT_SOURCE_DIR}" sources)\n'
+                'sm3dl_translated_title_sources("${CMAKE_CURRENT_SOURCE_DIR}" sources)\n'
                 'list(LENGTH sources count)\nmessage(STATUS "Verified C++ sources: ${count}")\n', encoding="utf-8")
             result = subprocess.run([CMAKE, "-S", str(root), "-B", str(root / "build")],
                                     capture_output=True, text=True, timeout=30)

@@ -1,6 +1,6 @@
 #include "fast/renderer3ds/virtual_shadow_map.h"
-#include "fast/backends/oot3d_vulkan_diagnostics.h"
-#include "fast/oot3d/pica_scene_frame.h"
+#include "fast/backends/sm3dl_vulkan_diagnostics.h"
+#include "fast/sm3dl/pica_scene_frame.h"
 #include "fast/renderer3ds/pica_composition_schedule.h"
 
 #include <algorithm>
@@ -23,9 +23,9 @@ namespace Fast {
 namespace {
 
 constexpr const char* kOutputPathEnvironment =
-    "OOT3D_VULKAN_DIAGNOSTICS_PATH";
+    "SM3DL_VULKAN_DIAGNOSTICS_PATH";
 constexpr const char* kMaximumFramesEnvironment =
-    "OOT3D_VULKAN_DIAGNOSTICS_MAX_FRAMES";
+    "SM3DL_VULKAN_DIAGNOSTICS_MAX_FRAMES";
 constexpr size_t kMaximumReflectionTextureUsagesPerFrame = 96U;
 
 std::optional<std::string> ReadEnvironment(const char* name) {
@@ -72,7 +72,7 @@ std::string HashToHex(uint64_t value) {
            std::string(digits.data(), converted.ptr);
 }
 
-nlohmann::json FrameToJson(const Oot3dVulkanFrameDiagnostics& frame) {
+nlohmann::json FrameToJson(const Sm3dlVulkanFrameDiagnostics& frame) {
     nlohmann::json gpu;
     PutOptionalMilliseconds(gpu, "frame_ms", frame.Gpu.FrameMilliseconds);
     PutOptionalMilliseconds(gpu, "native_pica_ms",
@@ -869,13 +869,13 @@ nlohmann::json FrameToJson(const Oot3dVulkanFrameDiagnostics& frame) {
 
 } // namespace
 
-bool Oot3dVulkanDiagnosticsConfig::Enabled() const {
+bool Sm3dlVulkanDiagnosticsConfig::Enabled() const {
     return !OutputPath.empty() && MaximumFrames != 0;
 }
 
-Oot3dVulkanDiagnosticsConfig
-Oot3dVulkanDiagnosticsConfig::FromEnvironment() {
-    Oot3dVulkanDiagnosticsConfig config;
+Sm3dlVulkanDiagnosticsConfig
+Sm3dlVulkanDiagnosticsConfig::FromEnvironment() {
+    Sm3dlVulkanDiagnosticsConfig config;
     if (const auto output = ReadEnvironment(kOutputPathEnvironment)) {
         config.OutputPath = *output;
     }
@@ -891,7 +891,7 @@ Oot3dVulkanDiagnosticsConfig::FromEnvironment() {
             config.MaximumFrames = parsed;
         }
     }
-    if (const auto interval = ReadEnvironment("OOT3D_VULKAN_DIAGNOSTICS_FLUSH_INTERVAL")) {
+    if (const auto interval = ReadEnvironment("SM3DL_VULKAN_DIAGNOSTICS_FLUSH_INTERVAL")) {
         size_t parsed = 0;
         const auto result = std::from_chars(interval->data(), interval->data() + interval->size(), parsed);
         if (result.ec == std::errc{} && result.ptr == interval->data() + interval->size()) {
@@ -901,39 +901,39 @@ Oot3dVulkanDiagnosticsConfig::FromEnvironment() {
     return config;
 }
 
-Oot3dVulkanDiagnostics::Oot3dVulkanDiagnostics(
-    Oot3dVulkanDiagnosticsConfig config)
+Sm3dlVulkanDiagnostics::Sm3dlVulkanDiagnostics(
+    Sm3dlVulkanDiagnosticsConfig config)
     : mConfig(std::move(config)) {
 }
 
-bool Oot3dVulkanDiagnostics::Enabled() const {
+bool Sm3dlVulkanDiagnostics::Enabled() const {
     return mConfig.Enabled();
 }
 
-void Oot3dVulkanDiagnostics::ReloadFromEnvironment() {
-    const auto environment = Oot3dVulkanDiagnosticsConfig::FromEnvironment();
+void Sm3dlVulkanDiagnostics::ReloadFromEnvironment() {
+    const auto environment = Sm3dlVulkanDiagnosticsConfig::FromEnvironment();
     if (environment.Enabled()) mConfig = environment;
 }
 
-void Oot3dVulkanDiagnostics::SetVulkanAdapter(
-    Oot3dVulkanAdapterDiagnostics adapter) {
+void Sm3dlVulkanDiagnostics::SetVulkanAdapter(
+    Sm3dlVulkanAdapterDiagnostics adapter) {
     mVulkanAdapter = adapter;
 }
 
-void Oot3dVulkanDiagnostics::SetD3d12NgxProvider(
-    Oot3dD3d12NgxProviderDiagnostics provider) {
+void Sm3dlVulkanDiagnostics::SetD3d12NgxProvider(
+    Sm3dlD3d12NgxProviderDiagnostics provider) {
     mD3d12NgxProvider = std::move(provider);
     Flush();
 }
 
-void Oot3dVulkanDiagnostics::SetVulkanPresentationFallback(
-    Oot3dVulkanPresentationFallbackReason reason,
+void Sm3dlVulkanDiagnostics::SetVulkanPresentationFallback(
+    Sm3dlVulkanPresentationFallbackReason reason,
     std::string detail) {
     mNriSwapchainFallbackReason = reason;
     mNriSwapchainFallbackDetail = std::move(detail);
 }
 
-void Oot3dVulkanDiagnostics::BeginFrame(uint64_t frameIndex) {
+void Sm3dlVulkanDiagnostics::BeginFrame(uint64_t frameIndex) {
     if (!Enabled()) {
         return;
     }
@@ -994,8 +994,8 @@ void Oot3dVulkanDiagnostics::BeginFrame(uint64_t frameIndex) {
     mFrameStart = std::chrono::steady_clock::now();
 }
 
-void Oot3dVulkanDiagnostics::RecordRendererValidation(
-    const Oot3d::RendererValidationSnapshot& snapshot) {
+void Sm3dlVulkanDiagnostics::RecordRendererValidation(
+    const Sm3dl::RendererValidationSnapshot& snapshot) {
     if (!mActiveFrame.has_value()) {
         return;
     }
@@ -1015,7 +1015,7 @@ void Oot3dVulkanDiagnostics::RecordRendererValidation(
         snapshot.NriErrorCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordNativePicaDraw(
+void Sm3dlVulkanDiagnostics::RecordNativePicaDraw(
     uint64_t submissionId, uint64_t renderTargetNamespace,
     uint32_t vertexCount, bool indexed, uint32_t colorPhysicalAddress,
     uint32_t depthPhysicalAddress, uint16_t framebufferWidth,
@@ -1047,8 +1047,8 @@ void Oot3dVulkanDiagnostics::RecordNativePicaDraw(
     frame.SawDepthWrite = frame.SawDepthWrite || depthWrite;
 }
 
-void Oot3dVulkanDiagnostics::RecordNativePicaCpuTimings(
-    const Oot3dVulkanNativePicaCpuTimings& timings) {
+void Sm3dlVulkanDiagnostics::RecordNativePicaCpuTimings(
+    const Sm3dlVulkanNativePicaCpuTimings& timings) {
     if (!mActiveFrame.has_value()) {
         return;
     }
@@ -1098,7 +1098,7 @@ void Oot3dVulkanDiagnostics::RecordNativePicaCpuTimings(
     destination.GeometryTransientUploadBytes += timings.GeometryTransientUploadBytes;
 }
 
-void Oot3dVulkanDiagnostics::RecordNativePicaDynamicRendering(
+void Sm3dlVulkanDiagnostics::RecordNativePicaDynamicRendering(
     bool nriOwned) {
     if (mActiveFrame.has_value()) {
         ++mActiveFrame->NativePicaDynamicRenderingCount;
@@ -1106,20 +1106,20 @@ void Oot3dVulkanDiagnostics::RecordNativePicaDynamicRendering(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaGlobalBarriers(
+void Sm3dlVulkanDiagnostics::RecordNriPicaGlobalBarriers(
     uint32_t count) {
     if (mActiveFrame.has_value())
         mActiveFrame->NriPicaGlobalBarrierCount += count;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaPipelineBind(
+void Sm3dlVulkanDiagnostics::RecordNriPicaPipelineBind(
     bool wrapped) {
     if (!mActiveFrame.has_value() || !wrapped) return;
     ++mActiveFrame->NriPicaPipelineBindCount;
     mActiveFrame->NriPicaPipelineWrapped = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaShaderContract(
+void Sm3dlVulkanDiagnostics::RecordNriPicaShaderContract(
     bool ready, bool descriptorLayoutOwned) {
     if (!mActiveFrame.has_value() || !ready) return;
     ++mActiveFrame->NriPicaShaderContractCount;
@@ -1128,12 +1128,12 @@ void Oot3dVulkanDiagnostics::RecordNriPicaShaderContract(
         descriptorLayoutOwned;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaOwnedPipeline(bool ready) {
+void Sm3dlVulkanDiagnostics::RecordNriPicaOwnedPipeline(bool ready) {
     if (mActiveFrame.has_value() && ready)
         ++mActiveFrame->NriPicaOwnedPipelineDrawCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaOwnedDraw(
+void Sm3dlVulkanDiagnostics::RecordNriPicaOwnedDraw(
     bool executed, bool descriptorsOwned, bool uploadsOwned,
     uint64_t uploadBytes) {
     if (!mActiveFrame.has_value() || !executed) return;
@@ -1148,7 +1148,7 @@ void Oot3dVulkanDiagnostics::RecordNriPicaOwnedDraw(
     mActiveFrame->NriPicaUploadBytes += uploadBytes;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaTextureUpload(
+void Sm3dlVulkanDiagnostics::RecordNriPicaTextureUpload(
     bool executed, uint64_t uploadBytes) {
     if (!mActiveFrame.has_value() || !executed) return;
     ++mActiveFrame->NriPicaTextureUploadCount;
@@ -1156,19 +1156,19 @@ void Oot3dVulkanDiagnostics::RecordNriPicaTextureUpload(
     mActiveFrame->NriPicaTextureUploadOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaTextureImage(bool owned) {
+void Sm3dlVulkanDiagnostics::RecordNriPicaTextureImage(bool owned) {
     if (!mActiveFrame.has_value() || !owned) return;
     ++mActiveFrame->NriPicaOwnedTextureImageCount;
     mActiveFrame->NriPicaTextureImagesOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaDisplayImage(bool owned) {
+void Sm3dlVulkanDiagnostics::RecordNriPicaDisplayImage(bool owned) {
     if (!mActiveFrame.has_value() || !owned) return;
     ++mActiveFrame->NriPicaOwnedDisplayImageCount;
     mActiveFrame->NriPicaDisplayImagesOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaRenderTarget(
+void Sm3dlVulkanDiagnostics::RecordNriPicaRenderTarget(
     bool owned, uint32_t imageCount) {
     if (!mActiveFrame.has_value() || !owned || imageCount == 0U)
         return;
@@ -1177,7 +1177,7 @@ void Oot3dVulkanDiagnostics::RecordNriPicaRenderTarget(
     mActiveFrame->NriPicaRenderTargetsOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaRenderTargetInitialization(bool executed, uint32_t imageCount,
+void Sm3dlVulkanDiagnostics::RecordNriPicaRenderTargetInitialization(bool executed, uint32_t imageCount,
                                                                      uint32_t barrierCount) {
     if (!mActiveFrame.has_value() || !executed || imageCount == 0U)
         return;
@@ -1187,7 +1187,7 @@ void Oot3dVulkanDiagnostics::RecordNriPicaRenderTargetInitialization(bool execut
     mActiveFrame->NriPicaRenderTargetInitializationOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaDisplayCopy(bool executed, uint32_t barrierCount) {
+void Sm3dlVulkanDiagnostics::RecordNriPicaDisplayCopy(bool executed, uint32_t barrierCount) {
     if (!mActiveFrame.has_value() || !executed)
         return;
     ++mActiveFrame->NriPicaDisplayCopyCount;
@@ -1195,7 +1195,7 @@ void Oot3dVulkanDiagnostics::RecordNriPicaDisplayCopy(bool executed, uint32_t ba
     mActiveFrame->NriPicaDisplayCopiesOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPicaMemoryFillClear(bool shadowCleared, bool attachmentsCleared,
+void Sm3dlVulkanDiagnostics::RecordNriPicaMemoryFillClear(bool shadowCleared, bool attachmentsCleared,
                                                           uint32_t barrierCount) {
     if (!mActiveFrame.has_value() || (!shadowCleared && !attachmentsCleared))
         return;
@@ -1205,7 +1205,7 @@ void Oot3dVulkanDiagnostics::RecordNriPicaMemoryFillClear(bool shadowCleared, bo
     mActiveFrame->NriPicaMemoryFillClearsOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaCompositionSchedule(
+void Sm3dlVulkanDiagnostics::RecordPicaCompositionSchedule(
     const Renderer3ds::PicaCompositionScheduleStats& stats) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1229,7 +1229,7 @@ void Oot3dVulkanDiagnostics::RecordPicaCompositionSchedule(
         stats.NonCanonicalTailTargetCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaCompositionScheduleDraw(
+void Sm3dlVulkanDiagnostics::RecordPicaCompositionScheduleDraw(
     bool matched) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1241,20 +1241,20 @@ void Oot3dVulkanDiagnostics::RecordPicaCompositionScheduleDraw(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaDisplayComposition(
-    ::Oot3d::Renderer::PicaCompositionDomain domain,
+void Sm3dlVulkanDiagnostics::RecordPicaDisplayComposition(
+    ::Sm3dl::Renderer::PicaCompositionDomain domain,
     bool sceneResolved) {
     if (!mActiveFrame.has_value()) {
         return;
     }
     switch (domain) {
-        case ::Oot3d::Renderer::PicaCompositionDomain::Scene:
+        case ::Sm3dl::Renderer::PicaCompositionDomain::Scene:
             ++mActiveFrame->PicaDisplaySceneSnapshotCount;
             break;
-        case ::Oot3d::Renderer::PicaCompositionDomain::Ui:
+        case ::Sm3dl::Renderer::PicaCompositionDomain::Ui:
             ++mActiveFrame->PicaDisplayUiSnapshotCount;
             break;
-        case ::Oot3d::Renderer::PicaCompositionDomain::Unknown:
+        case ::Sm3dl::Renderer::PicaCompositionDomain::Unknown:
             ++mActiveFrame->PicaDisplayUnknownSnapshotCount;
             break;
     }
@@ -1262,8 +1262,8 @@ void Oot3dVulkanDiagnostics::RecordPicaDisplayComposition(
         sceneResolved ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaSceneFrame(
-    const Oot3d::PicaSceneFrameStats& stats) {
+void Sm3dlVulkanDiagnostics::RecordPicaSceneFrame(
+    const Sm3dl::PicaSceneFrameStats& stats) {
     if (!mActiveFrame.has_value()) {
         return;
     }
@@ -1335,7 +1335,7 @@ void Oot3dVulkanDiagnostics::RecordPicaSceneFrame(
             stats.CanonicalFullRegisterStateEntries);
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaShaderProfile(
+void Sm3dlVulkanDiagnostics::RecordPicaShaderProfile(
     bool nativeFidelity) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1343,7 +1343,7 @@ void Oot3dVulkanDiagnostics::RecordPicaShaderProfile(
     mActiveFrame->PicaNativeFidelityProfile = nativeFidelity;
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaAttachmentContract(
+void Sm3dlVulkanDiagnostics::RecordPicaAttachmentContract(
     uint32_t colorAttachmentCount, uint32_t auxiliaryOutputMask) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1352,7 +1352,7 @@ void Oot3dVulkanDiagnostics::RecordPicaAttachmentContract(
     mActiveFrame->PicaAuxiliaryOutputMask = auxiliaryOutputMask;
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaPipelinePrewarm(
+void Sm3dlVulkanDiagnostics::RecordPicaPipelinePrewarm(
     uint32_t graphicsPipelineCacheEntries,
     uint32_t manifestEntries, bool enabled,
     uint32_t created, uint32_t reused, uint32_t skipped) {
@@ -1368,7 +1368,7 @@ void Oot3dVulkanDiagnostics::RecordPicaPipelinePrewarm(
     mActiveFrame->PicaPipelinePrewarmSkipped = skipped;
 }
 
-void Oot3dVulkanDiagnostics::RecordEffectGraph(
+void Sm3dlVulkanDiagnostics::RecordEffectGraph(
     uint32_t passCount, uint32_t resourceCount,
     uint32_t declaredBindingCount,
     uint32_t declaredBarrierCount) {
@@ -1385,13 +1385,13 @@ void Oot3dVulkanDiagnostics::RecordEffectGraph(
         declaredBarrierCount);
 }
 
-void Oot3dVulkanDiagnostics::RecordEffectGraphGuideImageBarriers(
+void Sm3dlVulkanDiagnostics::RecordEffectGraphGuideImageBarriers(
     uint32_t count) {
     if (!mActiveFrame.has_value()) return;
     mActiveFrame->EffectGraphGuideImageBarrierCount += count;
 }
 
-void Oot3dVulkanDiagnostics::RecordEffectGraphInternalImageTransitions(
+void Sm3dlVulkanDiagnostics::RecordEffectGraphInternalImageTransitions(
     uint32_t planned, uint32_t emitted,
     uint32_t privatePlanned, uint32_t privateEmitted) {
     if (!mActiveFrame.has_value()) return;
@@ -1406,8 +1406,8 @@ void Oot3dVulkanDiagnostics::RecordEffectGraphInternalImageTransitions(
             : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordEffectGeometryProvider(
-    const Oot3d::EffectGeometryProviderExecutionSummary& summary) {
+void Sm3dlVulkanDiagnostics::RecordEffectGeometryProvider(
+    const Sm3dl::EffectGeometryProviderExecutionSummary& summary) {
     if (!mActiveFrame.has_value()) return;
     auto& frame = *mActiveFrame;
     frame.EffectGeometryProviderDeclared = summary.Declared;
@@ -1431,8 +1431,8 @@ void Oot3dVulkanDiagnostics::RecordEffectGeometryProvider(
         summary.ScheduleRejectedCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordDisplayEffectGraphExecution(
-    const Oot3d::DisplayEffectExecutionSummary& summary) {
+void Sm3dlVulkanDiagnostics::RecordDisplayEffectGraphExecution(
+    const Sm3dl::DisplayEffectExecutionSummary& summary) {
     if (!mActiveFrame.has_value()) return;
     auto& frame = *mActiveFrame;
     ++frame.DisplayEffectGraphInvocationCount;
@@ -1457,8 +1457,8 @@ void Oot3dVulkanDiagnostics::RecordDisplayEffectGraphExecution(
     frame.DisplayEffectGraphUnresolvedPassMask |= summary.UnresolvedPassMask;
 }
 
-void Oot3dVulkanDiagnostics::RecordDisplayEffectGraphBindings(
-    const Oot3d::EffectResourceBindingValidation& validation,
+void Sm3dlVulkanDiagnostics::RecordDisplayEffectGraphBindings(
+    const Sm3dl::EffectResourceBindingValidation& validation,
     bool compatibilityFallback) {
     if (!mActiveFrame.has_value()) return;
     auto& frame = *mActiveFrame;
@@ -1475,8 +1475,8 @@ void Oot3dVulkanDiagnostics::RecordDisplayEffectGraphBindings(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordDisplayEffectPhysicalPlan(
-    const Oot3d::EffectPhysicalPlanSummary& summary) {
+void Sm3dlVulkanDiagnostics::RecordDisplayEffectPhysicalPlan(
+    const Sm3dl::EffectPhysicalPlanSummary& summary) {
     if (!mActiveFrame.has_value()) return;
     auto& frame = *mActiveFrame;
     ++frame.DisplayEffectPhysicalPlanInvocationCount;
@@ -1514,8 +1514,8 @@ void Oot3dVulkanDiagnostics::RecordDisplayEffectPhysicalPlan(
         summary.PeakLiveTransientCount);
 }
 
-void Oot3dVulkanDiagnostics::RecordEffectTransientImageArena(
-    const Oot3d::EffectTransientAllocationSummary& summary,
+void Sm3dlVulkanDiagnostics::RecordEffectTransientImageArena(
+    const Sm3dl::EffectTransientAllocationSummary& summary,
     bool configured, uint32_t allocatedSlotCount,
     bool reusedConfiguration) {
     if (!mActiveFrame.has_value()) return;
@@ -1537,7 +1537,7 @@ void Oot3dVulkanDiagnostics::RecordEffectTransientImageArena(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordPicaShaderSelection(
+void Sm3dlVulkanDiagnostics::RecordPicaShaderSelection(
     bool canonical, bool instrumentationRequested,
     uint32_t canonicalCacheEntries,
     uint32_t instrumentationCacheEntries,
@@ -1590,7 +1590,7 @@ void Oot3dVulkanDiagnostics::RecordPicaShaderSelection(
         typedInstrumentationContractRejects);
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadow(uint32_t casterCount, bool nativeLight,
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadow(uint32_t casterCount, bool nativeLight,
                                                         uint32_t alphaCasterCount) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1601,7 +1601,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadow(uint32_t casterCount, bo
     mActiveFrame->NriDirectionalShadowNativeLight |= nativeLight;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPointShadowMap(bool executed, uint32_t candidateLights,
+void Sm3dlVulkanDiagnostics::RecordNriPointShadowMap(bool executed, uint32_t candidateLights,
                                                      uint32_t lights, uint32_t renderedLights,
                                                      uint32_t casterDraws, uint32_t alphaCasterDraws) {
     if (!mActiveFrame.has_value()) {
@@ -1619,7 +1619,7 @@ void Oot3dVulkanDiagnostics::RecordNriPointShadowMap(bool executed, uint32_t can
     mActiveFrame->NriPointShadowAlphaCasterDrawCount += alphaCasterDraws;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriPointShadowReceiver(bool bound) {
+void Sm3dlVulkanDiagnostics::RecordNriPointShadowReceiver(bool bound) {
     if (!mActiveFrame.has_value()) {
         return;
     }
@@ -1627,7 +1627,7 @@ void Oot3dVulkanDiagnostics::RecordNriPointShadowReceiver(bool bound) {
     mActiveFrame->NriPointShadowReceiverBoundDrawCount += bound ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowAttempt(uint32_t queuedCasters,
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowAttempt(uint32_t queuedCasters,
                                                                uint32_t queuedNativeLights,
                                                                uint32_t executionStage) {
     if (!mActiveFrame.has_value()) {
@@ -1646,7 +1646,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowAttempt(uint32_t queuedCa
                    executionStage);
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowLightSelection(
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowLightSelection(
     uint32_t candidateCount, uint32_t clusterCount,
     float geometryWeight, float directionX, float directionY,
     float directionZ) {
@@ -1669,7 +1669,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowLightSelection(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordNriVirtualShadowPages(
+void Sm3dlVulkanDiagnostics::RecordNriVirtualShadowPages(
     const Renderer3ds::VirtualShadowPageStatistics& pages, uint32_t updated, uint64_t atlasBytes) {
     if (!mActiveFrame) return;
     auto& frame = *mActiveFrame;
@@ -1686,7 +1686,7 @@ void Oot3dVulkanDiagnostics::RecordNriVirtualShadowPages(
     frame.NriVirtualShadowPendingPageCount += pages.Pending;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriVirtualShadowKeyframes(
+void Sm3dlVulkanDiagnostics::RecordNriVirtualShadowKeyframes(
     uint32_t displayedLayouts, float newerWeight, uint32_t constructionPages, uint32_t constructionBudget,
     bool cut, bool rotated, const std::array<float, 3>& displayedDirection, float lagDegrees) {
     if (!mActiveFrame) return;
@@ -1706,7 +1706,7 @@ void Oot3dVulkanDiagnostics::RecordNriVirtualShadowKeyframes(
     frame.NriVirtualShadowKeyframeRotationCount += rotated ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowReceiver(
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowReceiver(
     bool eligible, bool lightingAvailable, bool lightingEnabled,
     bool ambientOnly, bool directUnmatched, bool directMatched,
     bool historyBound) {
@@ -1731,7 +1731,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowReceiver(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowGraphTransitions(
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowGraphTransitions(
     uint32_t planned, uint32_t emitted) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1741,7 +1741,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowGraphTransitions(
         planned > emitted ? planned - emitted : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowSchedule(
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowSchedule(
     bool authorized, bool duplicate, bool surfaceEnd) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1757,7 +1757,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowSchedule(
         surfaceEnd ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowPreparation(
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowPreparation(
     bool caster, bool transient) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1768,7 +1768,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowPreparation(
         transient ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowPreparedAlpha(bool prepared) {
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowPreparedAlpha(bool prepared) {
     if (!mActiveFrame.has_value()) {
         return;
     }
@@ -1779,14 +1779,14 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowPreparedAlpha(bool prepar
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowPreparedReuse() {
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowPreparedReuse() {
     if (!mActiveFrame.has_value()) {
         return;
     }
     ++mActiveFrame->NriDirectionalShadowPreparedReuseCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowPreparedMap(
+void Sm3dlVulkanDiagnostics::RecordNriDirectionalShadowPreparedMap(
     bool beforeOpaque) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -1796,7 +1796,7 @@ void Oot3dVulkanDiagnostics::RecordNriDirectionalShadowPreparedMap(
         beforeOpaque ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordDisplayTransfer(bool present, uint32_t spatialAaMode, uint32_t msaaSamples) {
+void Sm3dlVulkanDiagnostics::RecordDisplayTransfer(bool present, uint32_t spatialAaMode, uint32_t msaaSamples) {
     if (!mActiveFrame.has_value()) {
         return;
     }
@@ -1810,7 +1810,7 @@ void Oot3dVulkanDiagnostics::RecordDisplayTransfer(bool present, uint32_t spatia
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordSmaa1x(
+void Sm3dlVulkanDiagnostics::RecordSmaa1x(
     bool outputsNriOwned, bool lookupsNriOwned,
     bool computeNriOwned, bool barriersNriOwned,
     bool lookupUploadNriOwned) {
@@ -1827,13 +1827,13 @@ void Oot3dVulkanDiagnostics::RecordSmaa1x(
         lookupUploadNriOwned;
 }
 
-void Oot3dVulkanDiagnostics::RecordOverlay() {
+void Sm3dlVulkanDiagnostics::RecordOverlay() {
     if (mActiveFrame.has_value()) {
         ++mActiveFrame->OverlayCount;
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordRenderResolution(
+void Sm3dlVulkanDiagnostics::RecordRenderResolution(
     float internalScale, uint32_t outputWidth, uint32_t outputHeight,
     uint32_t internalTargetWidth, uint32_t internalTargetHeight) {
     if (!mActiveFrame.has_value()) return;
@@ -1844,7 +1844,7 @@ void Oot3dVulkanDiagnostics::RecordRenderResolution(
     mActiveFrame->InternalTargetHeight = internalTargetHeight;
 }
 
-void Oot3dVulkanDiagnostics::RecordTemporalHistory(
+void Sm3dlVulkanDiagnostics::RecordTemporalHistory(
     bool valid, bool cameraCut, uint32_t resetReason) {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->TemporalPrepareCount;
@@ -1853,7 +1853,7 @@ void Oot3dVulkanDiagnostics::RecordTemporalHistory(
     mActiveFrame->TemporalResetReason = resetReason;
 }
 
-void Oot3dVulkanDiagnostics::RecordMotionVectors(
+void Sm3dlVulkanDiagnostics::RecordMotionVectors(
     bool executed, bool historyValid, bool nriWrapped,
     bool outputsNriOwned, bool computeNriOwned, bool barriersNriOwned) {
     if (!mActiveFrame.has_value() || !executed) return;
@@ -1869,11 +1869,11 @@ void Oot3dVulkanDiagnostics::RecordMotionVectors(
         mActiveFrame->MotionBarriersNriOwned || barriersNriOwned;
 }
 
-void Oot3dVulkanDiagnostics::RecordReactiveWorldDraw() {
+void Sm3dlVulkanDiagnostics::RecordReactiveWorldDraw() {
     if (mActiveFrame.has_value()) ++mActiveFrame->ReactiveWorldDrawCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordTemporalAa(
+void Sm3dlVulkanDiagnostics::RecordTemporalAa(
     bool executed, bool historyValid, bool nriWrapped,
     bool historyNriOwned, bool computeNriOwned, bool barriersNriOwned) {
     if (!mActiveFrame.has_value() || !executed) return;
@@ -1889,7 +1889,7 @@ void Oot3dVulkanDiagnostics::RecordTemporalAa(
         mActiveFrame->TemporalAaBarriersNriOwned || barriersNriOwned;
 }
 
-void Oot3dVulkanDiagnostics::RecordSceneCompositePass(
+void Sm3dlVulkanDiagnostics::RecordSceneCompositePass(
     bool outputNriOwned, bool computeNriOwned, bool barriersNriOwned) {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->SceneCompositePassCount;
@@ -1901,7 +1901,7 @@ void Oot3dVulkanDiagnostics::RecordSceneCompositePass(
         mActiveFrame->SceneCompositeBarriersNriOwned || barriersNriOwned;
 }
 
-void Oot3dVulkanDiagnostics::RecordNisUpscale(
+void Sm3dlVulkanDiagnostics::RecordNisUpscale(
     bool executed, uint32_t inputWidth, uint32_t inputHeight,
     uint32_t outputWidth, uint32_t outputHeight) {
     if (!mActiveFrame.has_value()) return;
@@ -1913,7 +1913,7 @@ void Oot3dVulkanDiagnostics::RecordNisUpscale(
     mActiveFrame->NisNriDispatched |= executed;
 }
 
-void Oot3dVulkanDiagnostics::RecordFsrUpscale(
+void Sm3dlVulkanDiagnostics::RecordFsrUpscale(
     bool executed, bool historyReset, uint32_t inputWidth,
     uint32_t inputHeight, uint32_t outputWidth, uint32_t outputHeight) {
     if (!mActiveFrame.has_value()) return;
@@ -1927,7 +1927,7 @@ void Oot3dVulkanDiagnostics::RecordFsrUpscale(
     mActiveFrame->FsrNriDispatched |= executed;
 }
 
-void Oot3dVulkanDiagnostics::RecordUpscalerGuides(
+void Sm3dlVulkanDiagnostics::RecordUpscalerGuides(
     bool resampled, uint32_t guideWidth, uint32_t guideHeight) {
     if (!mActiveFrame.has_value()) return;
     if (resampled) ++mActiveFrame->UpscalerGuideResampleCount;
@@ -1935,47 +1935,47 @@ void Oot3dVulkanDiagnostics::RecordUpscalerGuides(
     mActiveFrame->UpscalerGuideHeight = guideHeight;
 }
 
-void Oot3dVulkanDiagnostics::RecordMxaoTemporal(bool temporal, bool historyValid) {
+void Sm3dlVulkanDiagnostics::RecordMxaoTemporal(bool temporal, bool historyValid) {
     if (!mActiveFrame.has_value()) return;
     if (temporal) ++mActiveFrame->MxaoTemporalPassCount;
     if (temporal && historyValid) ++mActiveFrame->MxaoTemporalHistoryValidCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordBeforeUiAntiAliasing(bool applied, bool unavailable) {
+void Sm3dlVulkanDiagnostics::RecordBeforeUiAntiAliasing(bool applied, bool unavailable) {
     if (!mActiveFrame.has_value()) return;
     if (applied) ++mActiveFrame->BeforeUiAntiAliasingCount;
     if (unavailable) ++mActiveFrame->BeforeUiAntiAliasingUnavailableCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordSceneBeforeUi(bool snapshot, bool transferred) {
+void Sm3dlVulkanDiagnostics::RecordSceneBeforeUi(bool snapshot, bool transferred) {
     if (!mActiveFrame.has_value()) return;
     if (snapshot) ++mActiveFrame->SceneBeforeUiSnapshotCount;
     if (transferred) ++mActiveFrame->SceneBeforeUiTransferCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordWholeTargetUiDraw(bool screenContent) {
+void Sm3dlVulkanDiagnostics::RecordWholeTargetUiDraw(bool screenContent) {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->WholeTargetUiDrawCount;
     if (screenContent) ++mActiveFrame->ScreenContentDrawCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordOwnPictureDraw(uint32_t barRects) {
+void Sm3dlVulkanDiagnostics::RecordOwnPictureDraw(uint32_t barRects) {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->OwnPictureDrawCount;
     mActiveFrame->PictureBarRectCount += barRects;
 }
 
-void Oot3dVulkanDiagnostics::RecordPictureOverlayDraw() {
+void Sm3dlVulkanDiagnostics::RecordPictureOverlayDraw() {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->PictureOverlayDrawCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordNativeUiOverlay() {
+void Sm3dlVulkanDiagnostics::RecordNativeUiOverlay() {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->NativeUiOverlayCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordDlssUpscale(
+void Sm3dlVulkanDiagnostics::RecordDlssUpscale(
     bool executed, bool historyReset, uint32_t inputWidth,
     uint32_t inputHeight, uint32_t outputWidth, uint32_t outputHeight) {
     if (!mActiveFrame.has_value()) return;
@@ -1989,7 +1989,7 @@ void Oot3dVulkanDiagnostics::RecordDlssUpscale(
     mActiveFrame->DlssNriDispatched |= executed;
 }
 
-void Oot3dVulkanDiagnostics::RecordD3d12NgxFrame(
+void Sm3dlVulkanDiagnostics::RecordD3d12NgxFrame(
     bool requested, bool contractReady, bool prepared,
     bool splitSubmitted, bool queued, bool outputAcquired,
     uint64_t dispatchCount) {
@@ -2005,7 +2005,7 @@ void Oot3dVulkanDiagnostics::RecordD3d12NgxFrame(
     mActiveFrame->D3d12NgxOutputAcquired |= outputAcquired;
 }
 
-void Oot3dVulkanDiagnostics::RecordUpscalerOutputOwnership(
+void Sm3dlVulkanDiagnostics::RecordUpscalerOutputOwnership(
     bool executed, bool nriOwned, bool barriersNriOwned) {
     if (mActiveFrame.has_value()) {
         mActiveFrame->UpscalerOutputNriOwned |= executed && nriOwned;
@@ -2014,7 +2014,7 @@ void Oot3dVulkanDiagnostics::RecordUpscalerOutputOwnership(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordNriScanout(
+void Sm3dlVulkanDiagnostics::RecordNriScanout(
     bool executed, bool pipelineOwned, bool descriptorsOwned,
     bool scopeOwned) {
     if (!mActiveFrame.has_value() || !executed) return;
@@ -2024,13 +2024,13 @@ void Oot3dVulkanDiagnostics::RecordNriScanout(
     mActiveFrame->NriScanoutScopeOwned |= scopeOwned;
 }
 
-void Oot3dVulkanDiagnostics::RecordLinearScanout(bool encodeSrgb) {
+void Sm3dlVulkanDiagnostics::RecordLinearScanout(bool encodeSrgb) {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->LinearScanoutCount;
     mActiveFrame->LinearScanoutSrgbEncodeCount += encodeSrgb ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriSwapchainAcquire(
+void Sm3dlVulkanDiagnostics::RecordNriSwapchainAcquire(
     bool executed, uint32_t imageCount, bool synchronizationOwned,
     bool presentWorkerBypassed) {
     if (!mActiveFrame.has_value() || !executed || imageCount == 0U)
@@ -2046,14 +2046,14 @@ void Oot3dVulkanDiagnostics::RecordNriSwapchainAcquire(
         presentWorkerBypassed;
 }
 
-void Oot3dVulkanDiagnostics::RecordNriSwapchainPresent(
+void Sm3dlVulkanDiagnostics::RecordNriSwapchainPresent(
     bool executed) {
     if (!mActiveFrame.has_value() || !executed) return;
     ++mActiveFrame->NriSwapchainPresentCount;
     mActiveFrame->NriSwapchainOwned = true;
 }
 
-void Oot3dVulkanDiagnostics::RecordPresentationTransaction(
+void Sm3dlVulkanDiagnostics::RecordPresentationTransaction(
     uint8_t transactionKind, bool success,
     bool automaticRollback) {
     if (!Enabled() || transactionKind == 0U)
@@ -2070,12 +2070,12 @@ void Oot3dVulkanDiagnostics::RecordPresentationTransaction(
         ++mPendingPresentationRollbackCount;
 }
 
-void Oot3dVulkanDiagnostics::SetPresentationState(
-    Oot3dVulkanPresentationStateDiagnostics state) {
+void Sm3dlVulkanDiagnostics::SetPresentationState(
+    Sm3dlVulkanPresentationStateDiagnostics state) {
     mPresentationState = state;
 }
 
-void Oot3dVulkanDiagnostics::RecordTemporalCorrespondence(uint32_t reason, uint32_t provenance) {
+void Sm3dlVulkanDiagnostics::RecordTemporalCorrespondence(uint32_t reason, uint32_t provenance) {
     if (!mActiveFrame.has_value()) return;
     if (reason < mActiveFrame->TemporalMatchReasonDrawCounts.size())
         ++mActiveFrame->TemporalMatchReasonDrawCounts[reason];
@@ -2083,7 +2083,7 @@ void Oot3dVulkanDiagnostics::RecordTemporalCorrespondence(uint32_t reason, uint3
         ++mActiveFrame->MotionProvenanceDrawCounts[provenance];
 }
 
-void Oot3dVulkanDiagnostics::RecordTemporalDraw(
+void Sm3dlVulkanDiagnostics::RecordTemporalDraw(
     bool rigidMotionValid, bool exactMotionValid, bool deformedMotionValid,
     bool repeatedIdentity) {
     if (!mActiveFrame.has_value()) return;
@@ -2095,35 +2095,35 @@ void Oot3dVulkanDiagnostics::RecordTemporalDraw(
     mActiveFrame->RepeatedIdentityMotionDrawCount += repeatedIdentity ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordNormalGuideDraw(bool typedNormal, bool relief) {
+void Sm3dlVulkanDiagnostics::RecordNormalGuideDraw(bool typedNormal, bool relief) {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->NormalGuideDrawCount;
     mActiveFrame->TypedNormalGuideDrawCount += typedNormal ? 1U : 0U;
     mActiveFrame->AoReliefAppliedDrawCount += relief ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordAoReliefDraw(bool reliefTexture) {
+void Sm3dlVulkanDiagnostics::RecordAoReliefDraw(bool reliefTexture) {
     if (!mActiveFrame.has_value()) return;
     ++mActiveFrame->AoReliefCandidateDrawCount;
     mActiveFrame->AoReliefTextureDrawCount += reliefTexture ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordGrassMotion(uint32_t bladeCount) {
+void Sm3dlVulkanDiagnostics::RecordGrassMotion(uint32_t bladeCount) {
     if (mActiveFrame.has_value())
         mActiveFrame->GrassMotionBladeCount += bladeCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordMemoryFill() {
+void Sm3dlVulkanDiagnostics::RecordMemoryFill() {
     if (mActiveFrame.has_value()) {
         ++mActiveFrame->MemoryFillCount;
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordOutlineOcclusionDraw() {
+void Sm3dlVulkanDiagnostics::RecordOutlineOcclusionDraw() {
     if (mActiveFrame) ++mActiveFrame->OutlineOcclusionDrawCount;
 }
 
-void Oot3dVulkanDiagnostics::RecordToonDraw(
+void Sm3dlVulkanDiagnostics::RecordToonDraw(
     bool picaMaterialPath) {
     if (!mActiveFrame.has_value()) {
         return;
@@ -2134,7 +2134,7 @@ void Oot3dVulkanDiagnostics::RecordToonDraw(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordAmbientOcclusionPass(bool outputNriOwned,
+void Sm3dlVulkanDiagnostics::RecordAmbientOcclusionPass(bool outputNriOwned,
                                               bool picaNormalGuide) {
     if (mActiveFrame.has_value()) {
         ++mActiveFrame->AmbientOcclusionPassCount;
@@ -2146,7 +2146,7 @@ void Oot3dVulkanDiagnostics::RecordAmbientOcclusionPass(bool outputNriOwned,
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordAmbientOcclusionAmbientGuideDraw(
+void Sm3dlVulkanDiagnostics::RecordAmbientOcclusionAmbientGuideDraw(
     bool exactRgb) {
     if (mActiveFrame.has_value()) {
         ++mActiveFrame->AmbientOcclusionAmbientGuideDrawCount;
@@ -2158,13 +2158,13 @@ void Oot3dVulkanDiagnostics::RecordAmbientOcclusionAmbientGuideDraw(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordAmbientOcclusionAmbientComposite() {
+void Sm3dlVulkanDiagnostics::RecordAmbientOcclusionAmbientComposite() {
     if (mActiveFrame.has_value()) {
         ++mActiveFrame->AmbientOcclusionAmbientCompositeCount;
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordHiZPass(uint32_t mipCount,
+void Sm3dlVulkanDiagnostics::RecordHiZPass(uint32_t mipCount,
                                            uint32_t depthConvention,
                                            bool outputNriOwned,
                                            bool computeNriOwned,
@@ -2182,7 +2182,7 @@ void Oot3dVulkanDiagnostics::RecordHiZPass(uint32_t mipCount,
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordHiZReflection(bool filtered,
+void Sm3dlVulkanDiagnostics::RecordHiZReflection(bool filtered,
                                                   uint32_t debugView,
                                                   bool nriWrapped,
                                                   bool outputsNriOwned,
@@ -2202,7 +2202,7 @@ void Oot3dVulkanDiagnostics::RecordHiZReflection(bool filtered,
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordReflectionMaterialDraw(
+void Sm3dlVulkanDiagnostics::RecordReflectionMaterialDraw(
     bool calibrated, bool profiled,
     bool noSpecularTevUse,
     bool unsupportedShader) {
@@ -2218,7 +2218,7 @@ void Oot3dVulkanDiagnostics::RecordReflectionMaterialDraw(
         unsupportedShader ? 1U : 0U;
 }
 
-void Oot3dVulkanDiagnostics::RecordReflectionTextureUsage(
+void Sm3dlVulkanDiagnostics::RecordReflectionTextureUsage(
     uint64_t contentHash, uint16_t width, uint16_t height,
     uint8_t mapperSlot, bool profiled, uint32_t ruleId,
     uint8_t profile, float reflectivity, float roughness) {
@@ -2261,7 +2261,7 @@ void Oot3dVulkanDiagnostics::RecordReflectionTextureUsage(
     });
 }
 
-void Oot3dVulkanDiagnostics::RecordLinearWorkingColor(
+void Sm3dlVulkanDiagnostics::RecordLinearWorkingColor(
     bool sourceSrgb, bool outputNriOwned, bool computeNriOwned,
     bool barriersNriOwned) {
     if (mActiveFrame.has_value()) {
@@ -2280,7 +2280,7 @@ void Oot3dVulkanDiagnostics::RecordLinearWorkingColor(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordFidelityFxSssr(
+void Sm3dlVulkanDiagnostics::RecordFidelityFxSssr(
     bool nriWrapped, bool outputNriOwned, bool historyValid,
     bool linearInput) {
     if (mActiveFrame.has_value()) {
@@ -2297,7 +2297,7 @@ void Oot3dVulkanDiagnostics::RecordFidelityFxSssr(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordFidelityFxSssrFallback(
+void Sm3dlVulkanDiagnostics::RecordFidelityFxSssrFallback(
     std::string reason) {
     if (mActiveFrame.has_value()) {
         ++mActiveFrame->FidelityFxSssrFallbackCount;
@@ -2305,7 +2305,7 @@ void Oot3dVulkanDiagnostics::RecordFidelityFxSssrFallback(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordReflectionIbl(
+void Sm3dlVulkanDiagnostics::RecordReflectionIbl(
     bool profileUpdated, bool picaDerived,
     uint32_t environmentMipCount, bool environmentNriOwned,
     bool brdfNriOwned, bool computeNriOwned,
@@ -2332,7 +2332,7 @@ void Oot3dVulkanDiagnostics::RecordReflectionIbl(
     }
 }
 
-void Oot3dVulkanDiagnostics::RecordReflectionMaterialResolve(
+void Sm3dlVulkanDiagnostics::RecordReflectionMaterialResolve(
     bool outputNriOwned, bool computeNriOwned,
     bool barriersNriOwned) {
     if (mActiveFrame.has_value()) {
@@ -2349,7 +2349,7 @@ void Oot3dVulkanDiagnostics::RecordReflectionMaterialResolve(
     }
 }
 
-void Oot3dVulkanDiagnostics::EndFrame() {
+void Sm3dlVulkanDiagnostics::EndFrame() {
     if (!mActiveFrame.has_value()) {
         return;
     }
@@ -2372,8 +2372,8 @@ void Oot3dVulkanDiagnostics::EndFrame() {
     }
 }
 
-Oot3dVulkanFrameDiagnostics*
-Oot3dVulkanDiagnostics::FindFrame(uint64_t frameIndex) {
+Sm3dlVulkanFrameDiagnostics*
+Sm3dlVulkanDiagnostics::FindFrame(uint64_t frameIndex) {
     const auto found = std::find_if(
         mFrames.rbegin(), mFrames.rend(),
         [frameIndex](const auto& frame) {
@@ -2382,14 +2382,14 @@ Oot3dVulkanDiagnostics::FindFrame(uint64_t frameIndex) {
     return found == mFrames.rend() ? nullptr : &*found;
 }
 
-void Oot3dVulkanDiagnostics::SetGpuTimings(
-    uint64_t frameIndex, const Oot3dVulkanGpuTimings& timings) {
+void Sm3dlVulkanDiagnostics::SetGpuTimings(
+    uint64_t frameIndex, const Sm3dlVulkanGpuTimings& timings) {
     if (auto* frame = FindFrame(frameIndex); frame != nullptr) {
         frame->Gpu = timings;
     }
 }
 
-void Oot3dVulkanDiagnostics::SetNriPipelineStatistics(
+void Sm3dlVulkanDiagnostics::SetNriPipelineStatistics(
     uint64_t initialCacheBytes, uint64_t attempts, uint64_t created, uint64_t nanoseconds) {
     mNriInitialCacheBytes = initialCacheBytes;
     mNriPipelineAttempts = attempts;
@@ -2397,7 +2397,7 @@ void Oot3dVulkanDiagnostics::SetNriPipelineStatistics(
     mNriPipelineCreationNanoseconds = nanoseconds;
 }
 
-void Oot3dVulkanDiagnostics::Flush() const {
+void Sm3dlVulkanDiagnostics::Flush() const {
     if (!Enabled()) {
         return;
     }
@@ -2441,7 +2441,7 @@ void Oot3dVulkanDiagnostics::Flush() const {
         { "detail", mD3d12NgxProvider.Detail },
     };
     const nlohmann::json root = {
-        { "format", "oot3d_vulkan_diagnostics_v1" },
+        { "format", "sm3dl_vulkan_diagnostics_v1" },
         { "render_mode", "authentic" },
         { "effects_enabled", false },
         { "compatibility_contract",
@@ -2463,8 +2463,8 @@ void Oot3dVulkanDiagnostics::Flush() const {
     }
 }
 
-const std::vector<Oot3dVulkanFrameDiagnostics>&
-Oot3dVulkanDiagnostics::Frames() const {
+const std::vector<Sm3dlVulkanFrameDiagnostics>&
+Sm3dlVulkanDiagnostics::Frames() const {
     return mFrames;
 }
 

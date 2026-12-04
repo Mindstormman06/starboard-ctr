@@ -1,11 +1,11 @@
-#include "fast/oot3d/motion_vector_pass.h"
+#include "fast/sm3dl/motion_vector_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/motion_vectors.h"
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/motion_vectors.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <array>
@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 constexpr uint32_t kFrameSlots = 2U;
 struct alignas(16) MotionUniforms {
@@ -29,14 +29,14 @@ struct alignas(16) MotionUniforms {
 static_assert(sizeof(MotionUniforms) == 208U);
 
 std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders, const std::string& source) {
-    return shaders.Resolve(source, Renderer::SpirvStage::Compute, "oot3d_motion_vectors.comp");
+    return shaders.Resolve(source, Renderer::SpirvStage::Compute, "sm3dl_motion_vectors.comp");
 }
 } // namespace
 
 struct MotionVectorPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* Pipeline = nullptr;
@@ -79,7 +79,7 @@ bool MotionVectorPass::Initialize(VkPhysicalDevice physicalDevice,
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physicalDevice;
     mImpl->Reason = "NRI motion compute support was not compiled";
     return false;
@@ -250,7 +250,7 @@ bool MotionVectorPass::Configure(
         mImpl->RigidMotionGuideImage == rigidMotionGuideImage) {
         return true;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)depthFormat; (void)materialGuideFormat; (void)rigidMotionGuideFormat;
     return false;
 #else
@@ -327,7 +327,7 @@ bool MotionVectorPass::Execute(VkCommandBuffer commandBuffer,
                                const EffectPassBarrierPlan& barrierPlan,
                                std::optional<PicaSurfaceCoordinates> coordinates) {
     const uint32_t slot = frameSlot % kFrameSlots;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)commandBuffer; (void)temporal; (void)view; (void)convention;
     (void)barrierPlan;
     return false;
@@ -445,7 +445,7 @@ void MotionVectorPass::InvalidateScreenResources() {
 
 void MotionVectorPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->DescriptorPool != nullptr)
             mImpl->Core->DestroyDescriptorPool(mImpl->DescriptorPool);
@@ -481,7 +481,7 @@ bool MotionVectorPass::OutputsOwnedByNri() const {
            mImpl->Interop->OwnsTexture(mImpl->ReactiveImage);
 }
 bool MotionVectorPass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Initialized && mImpl->Pipeline != nullptr &&
            mImpl->DescriptorPool != nullptr && mImpl->UniformBuffers[0] != nullptr;
 #else
@@ -499,5 +499,5 @@ const std::string& MotionVectorPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

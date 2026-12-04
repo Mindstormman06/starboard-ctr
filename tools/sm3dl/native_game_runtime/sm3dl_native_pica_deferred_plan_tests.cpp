@@ -1,6 +1,6 @@
 // Deferred PICA planning must produce exactly the plans of the serial build,
 // whoever builds them (plan worker, render thread, dependency flush).
-#include "oot3d_native_pica_deferred_plan.h"
+#include "sm3dl_native_pica_deferred_plan.h"
 
 #include <algorithm>
 #include <atomic>
@@ -29,10 +29,10 @@ void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); 
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_deferred_plan_tests: " << message << '\n';
+    std::cerr << "sm3dl_native_pica_deferred_plan_tests: " << message << '\n';
     std::exit(1);
 }
 
@@ -42,16 +42,16 @@ void Require(bool condition, std::string_view message) {
 
 // Indexed draw into one of two color targets, one vertex loader, an optional
 // texture carrying one GPU copy producer. `variant` changes uniforms and bytes.
-Oot3dPicaDrawSubmission MakeSubmission(uint64_t id, uint32_t variant,
+Sm3dlPicaDrawSubmission MakeSubmission(uint64_t id, uint32_t variant,
                                        uint32_t colorAddress, bool textured) {
-    Oot3dPicaDrawSubmission submission;
+    Sm3dlPicaDrawSubmission submission;
     submission.Id = id;
     submission.MinimumVertexIndex = 2U;
     submission.MaximumVertexIndex = 5U;
     submission.Packet.Indexed = true;
     submission.Packet.CommandListAddress = 0x14001200U + variant * 4U;
     submission.Packet.CommandListOffsetWords = 0x34U + variant;
-    submission.Packet.CompositionDomain = Oot3dPicaCompositionDomain::Scene;
+    submission.Packet.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
     submission.Packet.VertexShader.Program[0] = 0x88000000U;
     submission.Packet.VertexShader.ProgramWordCount = 1U;
     submission.Packet.VertexShader.SwizzleWordCount = 1U;
@@ -71,8 +71,8 @@ Oot3dPicaDrawSubmission MakeSubmission(uint64_t id, uint32_t variant,
     state.VertexInput.Indexed = true;
     state.VertexInput.VertexCount = 3U;
     state.VertexInput.AttributeCount = 2U;
-    state.VertexInput.Attributes[0] = {Oot3dPicaVertexFormat::Float, 3U, false};
-    state.VertexInput.Attributes[1] = {Oot3dPicaVertexFormat::Float, 4U, true};
+    state.VertexInput.Attributes[0] = {Sm3dlPicaVertexFormat::Float, 3U, false};
+    state.VertexInput.Attributes[1] = {Sm3dlPicaVertexFormat::Float, 4U, true};
     state.VertexInput.Loaders[0].ByteStride = 12U;
     state.VertexInput.Loaders[0].ComponentCount = 1U;
     state.VertexInput.Loaders[0].Components[0] = 0U;
@@ -80,14 +80,14 @@ Oot3dPicaDrawSubmission MakeSubmission(uint64_t id, uint32_t variant,
     state.ShaderInterface.InputRegisterByAttribute[0] = 0U;
     state.ShaderInterface.InputRegisterByAttribute[1] = 2U;
 
-    Oot3dPicaResourceSnapshot indices;
-    indices.Kind = Oot3dPicaResourceKind::IndexBuffer;
+    Sm3dlPicaResourceSnapshot indices;
+    indices.Kind = Sm3dlPicaResourceKind::IndexBuffer;
     indices.Bytes = {2U, 5U, static_cast<uint8_t>(3U + variant % 3U)};
     indices.ContentVersion = 11U + variant;
     indices.ContentVersionAvailable = true;
     submission.Resources.push_back(indices);
-    Oot3dPicaResourceSnapshot vertices;
-    vertices.Kind = Oot3dPicaResourceKind::VertexLoader;
+    Sm3dlPicaResourceSnapshot vertices;
+    vertices.Kind = Sm3dlPicaResourceKind::VertexLoader;
     vertices.FirstElement = 2U;
     vertices.Bytes.assign(48U, static_cast<uint8_t>(variant));
     vertices.ContentVersion = 100U + variant;
@@ -98,8 +98,8 @@ Oot3dPicaDrawSubmission MakeSubmission(uint64_t id, uint32_t variant,
         state.Textures[0].Width = 16U;
         state.Textures[0].Height = 16U;
         state.Textures[0].PhysicalAddress = 0x18000000U + variant * 0x400U;
-        Oot3dPicaResourceSnapshot texture;
-        texture.Kind = Oot3dPicaResourceKind::Texture;
+        Sm3dlPicaResourceSnapshot texture;
+        texture.Kind = Sm3dlPicaResourceKind::Texture;
         texture.Slot = 0U;
         texture.Bytes.assign(1024U, static_cast<uint8_t>(0x10U + variant));
         texture.CopyReferences.push_back(
@@ -109,9 +109,9 @@ Oot3dPicaDrawSubmission MakeSubmission(uint64_t id, uint32_t variant,
     return submission;
 }
 
-std::vector<Oot3dPicaDrawSubmission> MakeSubmissions(uint64_t firstId,
+std::vector<Sm3dlPicaDrawSubmission> MakeSubmissions(uint64_t firstId,
                                                      size_t count) {
-    std::vector<Oot3dPicaDrawSubmission> result;
+    std::vector<Sm3dlPicaDrawSubmission> result;
     for (size_t index = 0; index < count; ++index) {
         result.push_back(MakeSubmission(
             firstId + index, static_cast<uint32_t>(index % 5U),
@@ -120,8 +120,8 @@ std::vector<Oot3dPicaDrawSubmission> MakeSubmissions(uint64_t firstId,
     return result;
 }
 
-void RequireSamePlan(const Oot3dPicaVulkanDrawPlan& expected,
-                     const Oot3dPicaVulkanDrawPlan& actual,
+void RequireSamePlan(const Sm3dlPicaVulkanDrawPlan& expected,
+                     const Sm3dlPicaVulkanDrawPlan& actual,
                      std::string_view what) {
     const auto fail = [&](std::string_view field) {
         Fail(std::string(what) + ": " + std::string(field) + " differs");
@@ -202,23 +202,23 @@ void RequireSamePlan(const Oot3dPicaVulkanDrawPlan& expected,
             a.CopyReferences.size() != b.CopyReferences.size())
             fail("texture");
     }
-    if (ComputeOot3dPicaVisualDrawIdentity(expected) !=
-        ComputeOot3dPicaVisualDrawIdentity(actual))
+    if (ComputeSm3dlPicaVisualDrawIdentity(expected) !=
+        ComputeSm3dlPicaVisualDrawIdentity(actual))
         fail("visual identity");
 }
 
-std::shared_ptr<Oot3dPicaDeferredPlanBatch> BeginOwned(
-    Oot3dPicaDeferredPlanBuilder& builder,
-    std::vector<Oot3dPicaDrawSubmission> submissions) {
+std::shared_ptr<Sm3dlPicaDeferredPlanBatch> BeginOwned(
+    Sm3dlPicaDeferredPlanBuilder& builder,
+    std::vector<Sm3dlPicaDrawSubmission> submissions) {
     return builder.BeginBatch(submissions);
 }
 
-std::vector<Oot3dPicaVulkanDrawPlan> SerialPlans(
-    std::vector<Oot3dPicaDrawSubmission> submissions, bool uber = false) {
-    Oot3dPicaVulkanShaderSourceCache cache;
+std::vector<Sm3dlPicaVulkanDrawPlan> SerialPlans(
+    std::vector<Sm3dlPicaDrawSubmission> submissions, bool uber = false) {
+    Sm3dlPicaVulkanShaderSourceCache cache;
     cache.UberFragments = uber;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
-    std::vector<Oot3dPicaVulkanDrawPlan> plans(submissions.size());
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
+    std::vector<Sm3dlPicaVulkanDrawPlan> plans(submissions.size());
     std::string error;
     for (size_t index = 0; index < submissions.size(); ++index) {
         Require(builder.Build(submissions[index], plans[index], &error), error);
@@ -233,13 +233,13 @@ std::vector<Oot3dPicaVulkanDrawPlan> SerialPlans(
 void TestDeferredMatchesSerial(bool worker) {
     constexpr size_t kDraws = 24U;
     const auto expected = SerialPlans(MakeSubmissions(1U, kDraws));
-    Oot3dPicaVulkanShaderSourceCache cache;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
     builder.Configure(true, worker);
     Require(builder.Deferred() && builder.WorkerEnabled() == worker,
             "builder configuration");
     auto batch = BeginOwned(builder, MakeSubmissions(1U, kDraws));
-    Oot3dPicaVisualFrameAccumulator accumulator;
+    Sm3dlPicaVisualFrameAccumulator accumulator;
     std::vector<Fast::Renderer3ds::PicaTextureCopyReference> copies;
     for (size_t index = 0; index < kDraws; ++index) {
         auto placeholder = builder.MakeDeferredPlan(batch, index);
@@ -251,9 +251,9 @@ void TestDeferredMatchesSerial(bool worker) {
                         expected[index].State.Viewport.HalfWidth,
                 "placeholder does not carry the guest-side frame fields");
         copies.clear();
-        CollectOot3dPicaPlanCopyReferences(placeholder, copies);
+        CollectSm3dlPicaPlanCopyReferences(placeholder, copies);
         std::vector<Fast::Renderer3ds::PicaTextureCopyReference> expectedCopies;
-        CollectOot3dPicaPlanCopyReferences(expected[index], expectedCopies);
+        CollectSm3dlPicaPlanCopyReferences(expected[index], expectedCopies);
         Require(copies.size() == expectedCopies.size() &&
                     std::equal(copies.begin(), copies.end(),
                                expectedCopies.begin(),
@@ -272,8 +272,8 @@ void TestDeferredMatchesSerial(bool worker) {
     std::string error;
     Require(accumulator.ResolveDeferredDraws(
                 5U,
-                [&](Oot3dPicaVulkanDrawPlan& plan) {
-                    return ResolveOot3dPicaDeferredDrawPlan(plan, &error);
+                [&](Sm3dlPicaVulkanDrawPlan& plan) {
+                    return ResolveSm3dlPicaDeferredDrawPlan(plan, &error);
                 }),
             error);
     Require(accumulator.PendingDraws().data() == firstPending,
@@ -283,7 +283,7 @@ void TestDeferredMatchesSerial(bool worker) {
                 "prefix resolution resolved the wrong draws");
     }
 
-    Oot3dPicaDisplayTransferSubmission top;
+    Sm3dlPicaDisplayTransferSubmission top;
     top.CompletionId = 1U;
     top.AfterDrawSubmissionId = kDraws;
     top.InputPhysicalAddress = 0x1F000000U;
@@ -294,18 +294,18 @@ void TestDeferredMatchesSerial(bool worker) {
     Require(frames[0].StrictDrawIdentities.empty(),
             "a frame with placeholders must leave identities to resolution");
     // Resolution may run while the worker is still building.
-    Require(ResolveOot3dPicaDeferredVisualFrame(frames[0], &error), error);
+    Require(ResolveSm3dlPicaDeferredVisualFrame(frames[0], &error), error);
     Require(frames[0].StrictDrawIdentities.size() == kDraws,
             "resolution did not complete the strict identities");
     for (size_t index = 0; index < kDraws; ++index) {
         RequireSamePlan(expected[index], frames[0].Draws[index],
                         worker ? "worker" : "render thread");
         Require(frames[0].StrictDrawIdentities[index] ==
-                    ComputeOot3dPicaVisualDrawIdentity(expected[index]),
+                    ComputeSm3dlPicaVisualDrawIdentity(expected[index]),
                 "strict identity differs");
     }
     // Resolving again is a no-op for built plans.
-    Require(ResolveOot3dPicaDeferredVisualFrame(frames[0], &error), error);
+    Require(ResolveSm3dlPicaDeferredVisualFrame(frames[0], &error), error);
     // The worker publishes its build count once per batch (no per-draw
     // atomics on the A57): give it until the batch's end to do so.
     auto stats = builder.Stats();
@@ -320,8 +320,8 @@ void TestDeferredMatchesSerial(bool worker) {
 }
 
 void TestSkippedAndFailedSlots() {
-    Oot3dPicaVulkanShaderSourceCache cache;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
     builder.Configure(true, true);
     auto submissions = MakeSubmissions(40U, 3U);
     // No vertex snapshot: the serial build fails, so must the deferred one.
@@ -332,8 +332,8 @@ void TestSkippedAndFailedSlots() {
     auto broken = builder.MakeDeferredPlan(batch, 2U);
     builder.Publish(std::move(batch));
     std::string error;
-    Require(ResolveOot3dPicaDeferredDrawPlan(first, &error), error);
-    Require(!ResolveOot3dPicaDeferredDrawPlan(broken, &error) &&
+    Require(ResolveSm3dlPicaDeferredDrawPlan(first, &error), error);
+    Require(!ResolveSm3dlPicaDeferredDrawPlan(broken, &error) &&
                 error.find("no vertex snapshot") != std::string::npos,
             "a failed deferred build must report the serial error");
     builder.StopWorker();
@@ -343,16 +343,16 @@ void TestSkippedAndFailedSlots() {
 }
 
 void TestUnpublishedAndStoppedWorker() {
-    Oot3dPicaVulkanShaderSourceCache cache;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
     builder.Configure(true, true);
     auto batch = BeginOwned(builder, MakeSubmissions(60U, 2U));
     auto early = builder.MakeDeferredPlan(batch, 0U);
     std::string error;
-    Require(!ResolveOot3dPicaDeferredDrawPlan(early, &error),
+    Require(!ResolveSm3dlPicaDeferredDrawPlan(early, &error),
             "an unpublished placeholder must not resolve");
     auto batch2 = BeginOwned(builder, MakeSubmissions(70U, 64U));
-    std::vector<Oot3dPicaVulkanDrawPlan> plans;
+    std::vector<Sm3dlPicaVulkanDrawPlan> plans;
     for (size_t index = 0; index < 64U; ++index)
         plans.push_back(builder.MakeDeferredPlan(batch2, index));
     builder.Publish(std::move(batch2));
@@ -360,7 +360,7 @@ void TestUnpublishedAndStoppedWorker() {
     builder.StopWorker();
     Require(!builder.WorkerEnabled(), "worker still enabled after stop");
     for (auto& plan : plans) {
-        Require(ResolveOot3dPicaDeferredDrawPlan(plan, &error), error);
+        Require(ResolveSm3dlPicaDeferredDrawPlan(plan, &error), error);
         Require(plan.Deferred == nullptr && !plan.VertexBindings.empty(),
                 "plan after a stopped worker");
     }
@@ -369,14 +369,14 @@ void TestUnpublishedAndStoppedWorker() {
 void TestConcurrentBatches() {
     // Many drain passes: the worker builds ahead while the consumer resolves
     // newest-first, sharing one shader cache.
-    Oot3dPicaVulkanShaderSourceCache cache;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
     builder.Configure(true, true);
     const auto expected = SerialPlans(MakeSubmissions(1000U, 16U));
-    std::vector<std::vector<Oot3dPicaVulkanDrawPlan>> passes;
+    std::vector<std::vector<Sm3dlPicaVulkanDrawPlan>> passes;
     for (size_t pass = 0; pass < 40U; ++pass) {
         auto batch = BeginOwned(builder, MakeSubmissions(1000U, 16U));
-        std::vector<Oot3dPicaVulkanDrawPlan> plans;
+        std::vector<Sm3dlPicaVulkanDrawPlan> plans;
         for (size_t index = 0; index < 16U; ++index)
             plans.push_back(builder.MakeDeferredPlan(batch, index));
         builder.Publish(std::move(batch));
@@ -385,7 +385,7 @@ void TestConcurrentBatches() {
     std::string error;
     for (auto pass = passes.rbegin(); pass != passes.rend(); ++pass) {
         for (size_t index = 0; index < pass->size(); ++index) {
-            Require(ResolveOot3dPicaDeferredDrawPlan((*pass)[index], &error), error);
+            Require(ResolveSm3dlPicaDeferredDrawPlan((*pass)[index], &error), error);
             RequireSamePlan(expected[index], (*pass)[index], "concurrent");
         }
     }
@@ -400,10 +400,10 @@ constexpr uint64_t kMaxPlanAllocationsTextured = 3U;
 // submission's payloads move into the plan; what is left is the plan's own
 // vectors. A rise here is heap traffic on every draw of every frame.
 void TestPlanBuildAllocations() {
-    Oot3dPicaVulkanShaderSourceCache cache;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
     std::string error;
-    Oot3dPicaVulkanDrawPlan plan;
+    Sm3dlPicaVulkanDrawPlan plan;
     for (bool textured : {false, true}) {
         // The game's draws share their shader stores: copies of one packet.
         const auto source = MakeSubmission(1U, 1U, 0x1F000000U, textured);
@@ -422,7 +422,7 @@ void TestPlanBuildAllocations() {
 // guia 4.8: the plan is moved once per draw (worker lot -> frame) and its
 // fixed-size arrays are copied by that move. The uber program keeps only its
 // key, identity and hooks; the plan must not grow back toward 15.7 KB.
-static_assert(sizeof(Oot3dPicaVulkanDrawPlan) <= 10U * 1024U,
+static_assert(sizeof(Sm3dlPicaVulkanDrawPlan) <= 10U * 1024U,
               "draw plan grew back: every draw copies it (guia 4.8)");
 
 // A resolved frame kept as the previous frame of the intermediate
@@ -433,17 +433,17 @@ void TestResolvedFrameOutlivesItsBatch(bool worker) {
     // Uber preparation on (window setup: alwaysAvailablePrograms).
     const auto expectedOld = SerialPlans(MakeSubmissions(1U, kDraws), true);
     const auto expectedNew = SerialPlans(MakeSubmissions(101U, kDraws), true);
-    Oot3dPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaVulkanShaderSourceCache cache;
     cache.UberFragments = true;
-    Oot3dPicaDeferredPlanBuilder builder(cache);
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
     builder.Configure(true, worker);
     const auto closeFrame = [&](uint64_t firstId) {
         auto batch = BeginOwned(builder, MakeSubmissions(firstId, kDraws));
-        Oot3dPicaVisualFrameAccumulator accumulator;
+        Sm3dlPicaVisualFrameAccumulator accumulator;
         for (size_t index = 0; index < kDraws; ++index)
             accumulator.Append(builder.MakeDeferredPlan(batch, index));
         builder.Publish(std::move(batch));
-        Oot3dPicaDisplayTransferSubmission top;
+        Sm3dlPicaDisplayTransferSubmission top;
         top.CompletionId = firstId;
         top.AfterDrawSubmissionId = firstId + kDraws;
         top.InputPhysicalAddress = 0x1F000000U;
@@ -451,7 +451,7 @@ void TestResolvedFrameOutlivesItsBatch(bool worker) {
         auto frames = accumulator.FinishFrames(top, {});
         Require(frames.size() == 1U, "frame close");
         std::string error;
-        Require(ResolveOot3dPicaDeferredVisualFrame(frames[0], &error), error);
+        Require(ResolveSm3dlPicaDeferredVisualFrame(frames[0], &error), error);
         return std::move(frames[0]);
     };
     // The parametric program is part of what the frame must keep.
@@ -478,8 +478,8 @@ void TestResolvedFrameOutlivesItsBatch(bool worker) {
                         "current frame");
     }
     // The intermediate reads both frames through views of their plans.
-    Oot3dPicaVisualFrameViewSample view;
-    Require(ViewOot3dPicaVisualFrame(previous, view, false) &&
+    Sm3dlPicaVisualFrameViewSample view;
+    Require(ViewSm3dlPicaVisualFrame(previous, view, false) &&
                 view.Draws.size() == kDraws &&
                 view.Draws[0].BasePlan == &previous.Draws[0],
             "view of the previous frame");
@@ -496,6 +496,6 @@ int main() {
     TestSkippedAndFailedSlots();
     TestUnpublishedAndStoppedWorker();
     TestConcurrentBatches();
-    std::cout << "oot3d_native_pica_deferred_plan_tests: ok\n";
+    std::cout << "sm3dl_native_pica_deferred_plan_tests: ok\n";
     return 0;
 }

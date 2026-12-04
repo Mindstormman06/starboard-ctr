@@ -68,7 +68,7 @@ public:
      * @param intermediate_mix_id The id of the intermediate mix whose gains we are using.
      */
     void MixInto(QuadFrame32& dest, std::size_t intermediate_mix_id) const;
-    /// TriAevum test-only reference: original 4-channel MixInto loop.
+    /// Sm3dl test-only reference: original 4-channel MixInto loop.
     void MixIntoReference(QuadFrame32& dest, std::size_t intermediate_mix_id) const;
 
     nlohmann::json CaptureState() const;

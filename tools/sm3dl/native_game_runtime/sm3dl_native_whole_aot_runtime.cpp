@@ -1,5 +1,5 @@
-#include "oot3d_native_whole_aot_runtime.h"
+#include "sm3dl_native_whole_aot_runtime.h"
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

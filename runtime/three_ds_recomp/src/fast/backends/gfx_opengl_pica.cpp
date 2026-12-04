@@ -23,19 +23,19 @@
 #include "fast/backends/gl_pica_dynamic_scale.h"
 #include "fast/backends/gfx_opengl_pica_uniform_trim.h"
 #include "fast/backends/gfx_opengl_pica_state_cache.h"
-#include "fast/oot3d/gl_widescreen_menu_policy.h"
-#include "fast/oot3d/gl_widescreen_policy.h"
-#include "fast/oot3d/pica_geometry_registry.h"
-#include "fast/oot3d/pica_uniform_layout.h"
+#include "fast/sm3dl/gl_widescreen_menu_policy.h"
+#include "fast/sm3dl/gl_widescreen_policy.h"
+#include "fast/sm3dl/pica_geometry_registry.h"
+#include "fast/sm3dl/pica_uniform_layout.h"
 #include "fast/renderer3ds/pica_composition.h"
 #include "fast/renderer3ds/pica_draw_coverage.h"
-#include "fast/oot3d/pica_shadow2d.h"
-#include "fast/oot3d/smaa_lookup_data.h"
+#include "fast/sm3dl/pica_shadow2d.h"
+#include "fast/sm3dl/smaa_lookup_data.h"
 #include "fast/renderer3ds/pica_composition_schedule.h"
 #include "fast/renderer3ds/pica_gl_shader_dialect.h"
-#include "oot3d/renderer/pica_texture_decode.h"
-#include "fast/oot3d/pica_texture_predecode.h"
-#include "fast/oot3d/pica_etc1_transcode.h"
+#include "sm3dl/renderer/pica_texture_decode.h"
+#include "fast/sm3dl/pica_texture_predecode.h"
+#include "fast/sm3dl/pica_etc1_transcode.h"
 
 #include <algorithm>
 #include <array>
@@ -97,7 +97,7 @@ uint64_t HashBytes(std::span<const uint8_t> bytes) {
 //
 // Read once: on the Switch from sdmc:/switch/sm3dl/config/resolution_scale
 // (text "1", "2", "3" or a decimal such as "2.5"); elsewhere from
-// TRIAEVUM_GL_RESOLUTION_SCALE. Missing or invalid means 1.
+// SM3DL_GL_RESOLUTION_SCALE. Missing or invalid means 1.
 float ReadPicaGlResolutionScale() {
     static const float scale = [] {
 #if defined(__SWITCH__)
@@ -115,7 +115,7 @@ float ReadPicaGlResolutionScale() {
             docked ? &*docked : nullptr, common ? &*common : nullptr,
             appletGetOperationMode() == AppletOperationMode_Console);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_RESOLUTION_SCALE");
+        const char* value = std::getenv("SM3DL_GL_RESOLUTION_SCALE");
         return value != nullptr ? PicaGlScale::ParseResolutionScale(value)
                                 : 1.0F;
 #endif
@@ -134,7 +134,7 @@ bool ReadPicaGlLean() {
         }
         return PicaGlScale::ParseLeanSetting(text, true);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_LEAN");
+        const char* value = std::getenv("SM3DL_GL_LEAN");
         return value == nullptr || PicaGlScale::ParseLeanSetting(value, true);
 #endif
     }();
@@ -159,7 +159,7 @@ bool ReadPicaGlGpuLean() {
         }
         return PicaGlScale::ParseLeanSetting(text, true);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_GPU_LEAN");
+        const char* value = std::getenv("SM3DL_GL_GPU_LEAN");
         return value == nullptr || PicaGlScale::ParseLeanSetting(value, true);
 #endif
     }();
@@ -178,7 +178,7 @@ uint64_t ReadPicaGlTextureBudget() {
         }
         return PicaGlResidency::ParseBudgetBytes(text, fallback);
 #else
-        const char* value = std::getenv("TRIAEVUM_GL_TEXTURE_BUDGET_MB");
+        const char* value = std::getenv("SM3DL_GL_TEXTURE_BUDGET_MB");
         return value == nullptr
                    ? fallback
                    : PicaGlResidency::ParseBudgetBytes(value, fallback);
@@ -190,7 +190,7 @@ uint64_t ReadPicaGlTextureBudget() {
 // Optional scanout post-processing and texture filtering (all off unless a
 // file exists), read once like the resolution scale: on the Switch from
 // sdmc:/switch/sm3dl/config/{antialiasing,anisotropy,upscaler,sharpen};
-// elsewhere from TRIAEVUM_GL_{ANTIALIASING,ANISOTROPY,UPSCALER,SHARPEN}.
+// elsewhere from SM3DL_GL_{ANTIALIASING,ANISOTROPY,UPSCALER,SHARPEN}.
 // See gfx_opengl_pica_post.h for the accepted values.
 std::optional<std::string> ReadPicaGlConfigText(const char* file,
                                                 const char* environment) {
@@ -212,8 +212,8 @@ std::optional<std::string> ReadPicaGlConfigText(const char* file,
 // On/off switches read once: on the Switch from sdmc:/switch/sm3dl/config/
 // <file> (missing: `absent`; present: PicaGlStateCache::ParseSwitch with an
 // empty file meaning `empty`), elsewhere from the environment variable.
-//   gl_state_cache  TRIAEVUM_GL_STATE_CACHE  on unless "0"
-//   gl_stats        TRIAEVUM_GL_STATS        off unless the file exists
+//   gl_state_cache  SM3DL_GL_STATE_CACHE  on unless "0"
+//   gl_stats        SM3DL_GL_STATS        off unless the file exists
 bool ReadPicaGlSwitch(const char* file, const char* environment, bool absent,
                       bool empty) {
 #if defined(__SWITCH__)
@@ -247,10 +247,10 @@ uint64_t PicaGlNowNanoseconds() {
 
 const PicaGlPost::Config& ReadPicaGlPostConfig() {
     static const PicaGlPost::Config config = PicaGlPost::ResolveConfig(
-        ReadPicaGlConfigText("antialiasing", "TRIAEVUM_GL_ANTIALIASING"),
-        ReadPicaGlConfigText("anisotropy", "TRIAEVUM_GL_ANISOTROPY"),
-        ReadPicaGlConfigText("upscaler", "TRIAEVUM_GL_UPSCALER"),
-        ReadPicaGlConfigText("sharpen", "TRIAEVUM_GL_SHARPEN"));
+        ReadPicaGlConfigText("antialiasing", "SM3DL_GL_ANTIALIASING"),
+        ReadPicaGlConfigText("anisotropy", "SM3DL_GL_ANISOTROPY"),
+        ReadPicaGlConfigText("upscaler", "SM3DL_GL_UPSCALER"),
+        ReadPicaGlConfigText("sharpen", "SM3DL_GL_SHARPEN"));
     return config;
 }
 
@@ -322,21 +322,21 @@ struct PicaGlProgram {
     size_t VertexUniformUsed = PicaGlUniformTrim::kAll;
     size_t FragmentUniformUsed = PicaGlUniformTrim::kAll;
     // deko3d pack keys of the two GL 4.3 texts (desktop only, for
-    // TRIAEVUM_GL_FRAGMENT_COUNT).
+    // SM3DL_GL_FRAGMENT_COUNT).
     uint64_t PackVertexKey = 0U;
     uint64_t PackFragmentKey = 0U;
     bool FragmentDiscards = false;
-    // Location of the TRIAEVUM_GL_ALPHA_ZERO_DROP switch uniform (-1: none).
+    // Location of the SM3DL_GL_ALPHA_ZERO_DROP switch uniform (-1: none).
     GLint AlphaZeroDropLocation = -1;
 };
 
 #if !defined(__SWITCH__) && !defined(USE_OPENGLES) && !defined(__APPLE__)
-// TRIAEVUM_GL_FRAGMENT_COUNT=<file>: a diagnosis of where a picture's GPU
+// SM3DL_GL_FRAGMENT_COUNT=<file>: a diagnosis of where a picture's GPU
 // work goes. Every PICA draw runs inside a samples-passed query and a
 // fragment-shader-invocations query; the results are summed per (target
 // extent, fragment pack key, vertex pack key) and appended to <file> every
-// TRIAEVUM_GL_FRAGMENT_COUNT_WINDOW display transfers (default 600).
-// TRIAEVUM_GL_FRAGMENT_COUNT_NODEPTH=1 turns the depth test off around each
+// SM3DL_GL_FRAGMENT_COUNT_WINDOW display transfers (default 600).
+// SM3DL_GL_FRAGMENT_COUNT_NODEPTH=1 turns the depth test off around each
 // draw, so the invocation count is every rasterized fragment (the picture
 // is wrong in that mode; the counts of each draw do not depend on it).
 // The queries are read back synchronously: the run is slow.
@@ -373,14 +373,14 @@ struct Pending {
     std::string Info;
 };
 struct State {
-    // TRIAEVUM_GL_DRAW_DUMP=<file> with TRIAEVUM_GL_DRAW_DUMP_KEY=<fragment
-    // pack key, hex> and TRIAEVUM_GL_DRAW_DUMP_AT=<transfer number>: one line
+    // SM3DL_GL_DRAW_DUMP=<file> with SM3DL_GL_DRAW_DUMP_KEY=<fragment
+    // pack key, hex> and SM3DL_GL_DRAW_DUMP_AT=<transfer number>: one line
     // per draw of that fragment program during 2 transfers, with the draw's
     // state and the fragments that passed.
     std::FILE* Dump = nullptr;
     uint64_t DumpKey = 0U;
     uint64_t DumpAt = 6000U;
-    uint64_t DumpCount = 2U; // TRIAEVUM_GL_DRAW_DUMP_COUNT: transfers to dump
+    uint64_t DumpCount = 2U; // SM3DL_GL_DRAW_DUMP_COUNT: transfers to dump
     uint64_t TransfersSeen = 0U;
     std::string Path;
     bool NoDepth = false;
@@ -399,22 +399,22 @@ struct State {
 inline State& Get() {
     static State state = [] {
         State made;
-        if (const char* path = std::getenv("TRIAEVUM_GL_FRAGMENT_COUNT"); path != nullptr && path[0] != '\0') {
+        if (const char* path = std::getenv("SM3DL_GL_FRAGMENT_COUNT"); path != nullptr && path[0] != '\0') {
             made.Path = path;
-            const char* noDepth = std::getenv("TRIAEVUM_GL_FRAGMENT_COUNT_NODEPTH");
+            const char* noDepth = std::getenv("SM3DL_GL_FRAGMENT_COUNT_NODEPTH");
             made.NoDepth = noDepth != nullptr && noDepth[0] == '1';
-            if (const char* window = std::getenv("TRIAEVUM_GL_FRAGMENT_COUNT_WINDOW"); window != nullptr) {
+            if (const char* window = std::getenv("SM3DL_GL_FRAGMENT_COUNT_WINDOW"); window != nullptr) {
                 made.Window = std::max<uint64_t>(1U, std::strtoull(window, nullptr, 10));
             }
-            if (const char* dump = std::getenv("TRIAEVUM_GL_DRAW_DUMP"); dump != nullptr && dump[0] != '\0') {
+            if (const char* dump = std::getenv("SM3DL_GL_DRAW_DUMP"); dump != nullptr && dump[0] != '\0') {
                 made.Dump = std::fopen(dump, "w");
-                if (const char* key = std::getenv("TRIAEVUM_GL_DRAW_DUMP_KEY"); key != nullptr) {
+                if (const char* key = std::getenv("SM3DL_GL_DRAW_DUMP_KEY"); key != nullptr) {
                     made.DumpKey = std::strtoull(key, nullptr, 16);
                 }
-                if (const char* at = std::getenv("TRIAEVUM_GL_DRAW_DUMP_AT"); at != nullptr) {
+                if (const char* at = std::getenv("SM3DL_GL_DRAW_DUMP_AT"); at != nullptr) {
                     made.DumpAt = std::strtoull(at, nullptr, 10);
                 }
-                if (const char* count = std::getenv("TRIAEVUM_GL_DRAW_DUMP_COUNT"); count != nullptr) {
+                if (const char* count = std::getenv("SM3DL_GL_DRAW_DUMP_COUNT"); count != nullptr) {
                     made.DumpCount = std::max<uint64_t>(1U, std::strtoull(count, nullptr, 10));
                 }
             }
@@ -424,9 +424,9 @@ inline State& Get() {
     return state;
 }
 inline bool Enabled() { return !Get().Path.empty(); }
-// TRIAEVUM_GL_SEQUENCE_TRACE=<file>: the order of fills, draws (as runs)
+// SM3DL_GL_SEQUENCE_TRACE=<file>: the order of fills, draws (as runs)
 // and transfers of 8 display transfers starting at transfer number
-// TRIAEVUM_GL_SEQUENCE_TRACE_AT (default 6000).
+// SM3DL_GL_SEQUENCE_TRACE_AT (default 6000).
 struct Sequence {
     std::FILE* File = nullptr;
     uint64_t At = 6000U;
@@ -436,9 +436,9 @@ struct Sequence {
 inline Sequence& Seq() {
     static Sequence sequence = [] {
         Sequence made;
-        if (const char* path = std::getenv("TRIAEVUM_GL_SEQUENCE_TRACE"); path != nullptr && path[0] != '\0') {
+        if (const char* path = std::getenv("SM3DL_GL_SEQUENCE_TRACE"); path != nullptr && path[0] != '\0') {
             made.File = std::fopen(path, "w");
-            if (const char* at = std::getenv("TRIAEVUM_GL_SEQUENCE_TRACE_AT"); at != nullptr) {
+            if (const char* at = std::getenv("SM3DL_GL_SEQUENCE_TRACE_AT"); at != nullptr) {
                 made.At = std::strtoull(at, nullptr, 10);
             }
         }
@@ -531,7 +531,7 @@ inline void Begin(uint32_t width, uint32_t height, uint64_t fragment, uint64_t v
         if (reported++ < 6) {
             GLint activeSamples = 0;
             glGetQueryiv(GL_SAMPLES_PASSED, GL_CURRENT_QUERY, &activeSamples);
-            std::fprintf(stderr, "TRIAEVUM_GL_FRAGMENT_COUNT begin failed: error=0x%x was_active=%d current_query=%d ids=%u,%u %ux%u frag=%016llx\n",
+            std::fprintf(stderr, "SM3DL_GL_FRAGMENT_COUNT begin failed: error=0x%x was_active=%d current_query=%d ids=%u,%u %ux%u frag=%016llx\n",
                          beginError, state.Active ? 1 : 0, activeSamples, pending.Samples, pending.Invocations, width, height,
                          static_cast<unsigned long long>(fragment));
         }
@@ -1146,13 +1146,13 @@ void StartPicaGlWarmup() {
 #endif
 
 #if !defined(__SWITCH__)
-// TRIAEVUM_SHADER_RECORD_DIR=<dir>: every program linked on the desktop is
+// SM3DL_SHADER_RECORD_DIR=<dir>: every program linked on the desktop is
 // written there as <key>.src in the Switch shadercache format (PGS1 + the GL
 // 4.3 texts). The texts are the ones the deko3d backend looks up, so a fast
-// desktop run collects the sources for tools/oot3d/deko3d_shader_pack.py.
+// desktop run collects the sources for tools/sm3dl/deko3d_shader_pack.py.
 void RecordPicaGlProgramSourceForPack(std::string_view vertex, std::string_view fragment) {
     static const std::string directory = [] {
-        const char* value = std::getenv("TRIAEVUM_SHADER_RECORD_DIR");
+        const char* value = std::getenv("SM3DL_SHADER_RECORD_DIR");
         return std::string(value != nullptr ? value : "");
     }();
     if (directory.empty()) {
@@ -1235,12 +1235,12 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     // A depth-only copy (PicaDrawView::DepthOnly) is no pack entry and takes
     // none of the diagnostic edits below.
     if (!draw.DepthOnly) RecordPicaGlProgramSourceForPack(vertexSource, fragmentSource);
-    // TRIAEVUM_GL_KEY_PAINT=<fragment pack key, hex> (diagnosis): the
+    // SM3DL_GL_KEY_PAINT=<fragment pack key, hex> (diagnosis): the
     // program with that key writes half-transparent magenta instead of its
     // result, so a screenshot shows every pixel its draws rasterize (also
     // the ones its texture leaves transparent).
     static const uint64_t paintKey = [] {
-        const char* value = std::getenv("TRIAEVUM_GL_KEY_PAINT");
+        const char* value = std::getenv("SM3DL_GL_KEY_PAINT");
         return value != nullptr ? std::strtoull(value, nullptr, 16) : 0ULL;
     }();
     const bool paint =
@@ -1251,7 +1251,7 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     const uint64_t packFragmentKey =
         PicaGlFragmentCount::Enabled() ? Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, fragmentSource) : 0U;
     const bool fragmentDiscards = fragmentSource.find("discard") != std::string::npos;
-    // TRIAEVUM_GL_ALPHA_ZERO_DROP=1: the desktop form of the deko3d switch
+    // SM3DL_GL_ALPHA_ZERO_DROP=1: the desktop form of the deko3d switch
     // config/deko3d_alpha_zero_drop. Every fragment program gets a switch
     // uniform; a draw whose alpha-zero fragments change nothing
     // (Deko3d::PicaOutputMergerPlan::AlphaZeroKeepsDestination, no depth
@@ -1259,15 +1259,15 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     // The pictures must not change; the fragment counts show how many
     // fragments it removes.
     static const bool alphaZeroDrop = [] {
-        const char* value = std::getenv("TRIAEVUM_GL_ALPHA_ZERO_DROP");
+        const char* value = std::getenv("SM3DL_GL_ALPHA_ZERO_DROP");
         return value != nullptr && value[0] == '1';
     }();
     if (alphaZeroDrop && !draw.DepthOnly) {
         const size_t firstLine = fragmentSource.find('\n');
         const size_t close = fragmentSource.rfind('}');
         if (firstLine != std::string::npos && close != std::string::npos && close > firstLine) {
-            fragmentSource.insert(close, "    if (triaevum_alpha_zero_drop != 0 && pica_color.a <= 0.0) discard;\n");
-            fragmentSource.insert(firstLine + 1U, "uniform int triaevum_alpha_zero_drop;\n");
+            fragmentSource.insert(close, "    if (sm3dl_alpha_zero_drop != 0 && pica_color.a <= 0.0) discard;\n");
+            fragmentSource.insert(firstLine + 1U, "uniform int sm3dl_alpha_zero_drop;\n");
         }
     }
     if (paint && !draw.DepthOnly) {
@@ -1276,12 +1276,12 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
             fragmentSource.insert(close, "    pica_color = vec4(1.0, 0.0, 1.0, 0.5);\n");
         }
     }
-    // TRIAEVUM_GL_KEY_COLOR=1 (diagnosis): every program writes an opaque
+    // SM3DL_GL_KEY_COLOR=1 (diagnosis): every program writes an opaque
     // colour made of the low 24 bits of its fragment pack key, so a
     // screenshot names the program that drew each pixel last
     // (port/key-color-name.py looks the colours up in recorded texts).
     static const bool keyColor = [] {
-        const char* value = std::getenv("TRIAEVUM_GL_KEY_COLOR");
+        const char* value = std::getenv("SM3DL_GL_KEY_COLOR");
         return value != nullptr && value[0] == '1';
     }();
     if (keyColor && !draw.DepthOnly) {
@@ -1303,10 +1303,10 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
     // covered by the copy and not by the draw (a hole showing what was drawn
     // before; seen in course 0x41). deko3d binds the same compiled vertex
     // stage to both and needs nothing. Only the linked text changes, not the
-    // recorded one (pack keys). TRIAEVUM_GL_INVARIANT_POSITION=1, set for both
+    // recorded one (pack keys). SM3DL_GL_INVARIANT_POSITION=1, set for both
     // runs of a picture pair (it may change the generated code a little).
     static const bool invariantPosition = [] {
-        const char* value = std::getenv("TRIAEVUM_GL_INVARIANT_POSITION");
+        const char* value = std::getenv("SM3DL_GL_INVARIANT_POSITION");
         return value != nullptr && value[0] == '1';
     }();
     if (invariantPosition) {
@@ -1329,7 +1329,7 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         built.FragmentDiscards = fragmentDiscards;
     }
     if (alphaZeroDrop) {
-        built.AlphaZeroDropLocation = glGetUniformLocation(program, "triaevum_alpha_zero_drop");
+        built.AlphaZeroDropLocation = glGetUniformLocation(program, "sm3dl_alpha_zero_drop");
     }
 #endif
     return built;
@@ -1459,13 +1459,13 @@ GLenum ToPicaGlWrap(uint8_t wrap) {
 }
 
 uint32_t PicaMipCount(const GfxNativePicaTextureView& texture) {
-    return Oot3d::PicaTextureMipCount(texture.Width, texture.Height,
+    return Sm3dl::PicaTextureMipCount(texture.Width, texture.Height,
                                       texture.MaxMipLevel);
 }
 
 std::optional<size_t> PicaEncodedMipSize(
     uint8_t format, uint32_t width, uint32_t height) {
-    return Oot3d::PicaTextureEncodedMipSize(format, width, height);
+    return Sm3dl::PicaTextureEncodedMipSize(format, width, height);
 }
 
 GLint PicaGlMinFilter(const GfxNativePicaTextureView& texture,
@@ -1628,10 +1628,10 @@ struct GfxRenderingAPIOGL::NativePicaState {
     std::map<std::pair<uint64_t, uint32_t>, PicaGlDisplay> Displays;
     std::vector<GfxNativePicaMemoryFillView> PendingFills;
     std::optional<GfxNativePicaDisplayTransferView> LastPresented;
-    Oot3d::PicaGeometryRegistry GeometryRegistry;
+    Sm3dl::PicaGeometryRegistry GeometryRegistry;
     std::unordered_map<uint64_t, PicaGlGeometryBuffer> GeometryBuffers;
-    std::vector<Oot3d::PicaNriSourceVertexStream> GeometrySourceStreams;
-    std::vector<Oot3d::PicaNriSourceVertexAttribute> GeometrySourceAttributes;
+    std::vector<Sm3dl::PicaNriSourceVertexStream> GeometrySourceStreams;
+    std::vector<Sm3dl::PicaNriSourceVertexAttribute> GeometrySourceAttributes;
     std::array<GLuint, 16> VertexBuffers{};
     GLuint VertexArray = 0U;
     GLuint IndexBuffer = 0U;
@@ -1881,7 +1881,7 @@ void InitPicaGlPost(PicaGlPostState& post, std::string_view vertexSource) {
         }
     } else if (config.Aa == PicaGlPost::Antialiasing::Smaa) {
         try {
-            const auto lookup = Oot3d::DecodeSmaaLookupData();
+            const auto lookup = Sm3dl::DecodeSmaaLookupData();
             if (!lookup.Valid()) {
                 throw std::runtime_error("SMAA lookup data is invalid");
             }
@@ -1901,11 +1901,11 @@ void InitPicaGlPost(PicaGlPostState& post, std::string_view vertexSource) {
                     Stage::NeighborhoodBlending),
                 {"pica_smaa_metrics"});
             post.SmaaArea = CreatePicaGlPostLookup(
-                lookup.AreaRgba8, Oot3d::SmaaLookupData::AreaWidth,
-                Oot3d::SmaaLookupData::AreaHeight);
+                lookup.AreaRgba8, Sm3dl::SmaaLookupData::AreaWidth,
+                Sm3dl::SmaaLookupData::AreaHeight);
             post.SmaaSearch = CreatePicaGlPostLookup(
-                lookup.SearchRgba8, Oot3d::SmaaLookupData::SearchWidth,
-                Oot3d::SmaaLookupData::SearchHeight);
+                lookup.SearchRgba8, Sm3dl::SmaaLookupData::SearchWidth,
+                Sm3dl::SmaaLookupData::SearchHeight);
         } catch (const std::exception& exception) {
             LogPicaGlPost(std::string("SMAA desligado: ") + exception.what());
             DeletePicaGlPostProgram(post.SmaaEdges);
@@ -2289,12 +2289,12 @@ void GfxRenderingAPIOGL::InitNativePica() {
     state.Lean = ReadPicaGlLean();
     state.GpuLean = ReadPicaGlGpuLean();
     static const bool uniformTrim = ReadPicaGlSwitch(
-        "gl_uniform_trim", "TRIAEVUM_GL_UNIFORM_TRIM", true, true);
+        "gl_uniform_trim", "SM3DL_GL_UNIFORM_TRIM", true, true);
     state.UniformTrim = uniformTrim;
     static const bool stateCache = ReadPicaGlSwitch(
-        "gl_state_cache", "TRIAEVUM_GL_STATE_CACHE", true, true);
+        "gl_state_cache", "SM3DL_GL_STATE_CACHE", true, true);
     static const bool stats =
-        ReadPicaGlSwitch("gl_stats", "TRIAEVUM_GL_STATS", false, true);
+        ReadPicaGlSwitch("gl_stats", "SM3DL_GL_STATS", false, true);
     state.Gl.Enabled = stateCache;
     state.Stats = stats;
     if (state.ResolutionScale > 1.0F) {
@@ -2626,7 +2626,7 @@ void DeletePicaGlGeometry(
 // the option is off or the window is not wider than 5:3). Queried only when
 // a target is created.
 float ResolvePicaGlWidescreenFactor() {
-    if (!Oot3d::GlWidescreenEnabled()) {
+    if (!Sm3dl::GlWidescreenEnabled()) {
         return 1.0F;
     }
     SDL_Window* window = SDL_GL_GetCurrentWindow();
@@ -2643,7 +2643,7 @@ float ResolvePicaGlWidescreenFactor() {
     if (width <= 0 || height <= 0) {
         return 1.0F;
     }
-    return Oot3d::GlWidescreenFactor(static_cast<uint32_t>(width),
+    return Sm3dl::GlWidescreenFactor(static_cast<uint32_t>(width),
                                      static_cast<uint32_t>(height));
 }
 
@@ -2652,8 +2652,8 @@ float ResolvePicaGlWidescreenFactor() {
 // are submitted from a single thread.
 void LogPicaGlWidescreenPlacement(const std::string& path,
                                   const GfxNativePicaDrawView& draw,
-                                  const Oot3d::GlWidescreenDrawEvidence& evidence,
-                                  const Oot3d::GlWidescreenDrawPlacement& placement,
+                                  const Sm3dl::GlWidescreenDrawEvidence& evidence,
+                                  const Sm3dl::GlWidescreenDrawPlacement& placement,
                                   bool uniformsAvailable) {
     constexpr size_t kMaximumLines = 4000U;
     static std::unordered_map<uint64_t, uint32_t> seen;
@@ -2662,7 +2662,7 @@ void LogPicaGlWidescreenPlacement(const std::string& path,
     if (seen.size() >= kMaximumLines) {
         return;
     }
-    Oot3d::GlWidescreenDrawLogFacts facts;
+    Sm3dl::GlWidescreenDrawLogFacts facts;
     facts.Viewport = {draw.ViewportX, draw.ViewportY, draw.ViewportWidth,
                       draw.ViewportHeight};
     facts.FramebufferWidth = draw.FramebufferWidth;
@@ -2686,11 +2686,11 @@ void LogPicaGlWidescreenPlacement(const std::string& path,
     if (uniformsAvailable) {
         std::memcpy(facts.Rows.data(),
                     draw.VertexUniformBytes.data() +
-                        Oot3d::kPicaPackedVertexFloatOffset,
+                        Sm3dl::kPicaPackedVertexFloatOffset,
                     sizeof(facts.Rows));
     }
     const uint64_t signature =
-        Oot3d::GlWidescreenDrawLogSignature(facts, evidence, placement);
+        Sm3dl::GlWidescreenDrawLogSignature(facts, evidence, placement);
     auto [entry, inserted] = seen.try_emplace(signature, 0U);
     ++entry->second;
     if (!inserted) {
@@ -2711,7 +2711,7 @@ void LogPicaGlWidescreenPlacement(const std::string& path,
                   static_cast<unsigned long long>(draw.SubmissionId),
                   static_cast<unsigned long long>(signature));
     file << prefix
-         << Oot3d::FormatGlWidescreenDrawLogLine(facts, evidence, placement)
+         << Sm3dl::FormatGlWidescreenDrawLogLine(facts, evidence, placement)
          << '\n';
     file.flush();
 }
@@ -2720,14 +2720,14 @@ void LogPicaGlWidescreenPlacement(const std::string& path,
 // stretched mapping or the centred native canvas
 // (gl_widescreen_menu_policy.h). Reads 64 bytes of uniforms; the vertex
 // coverage proof runs only for the few draws that need it.
-Oot3d::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
+Sm3dl::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
     const GfxNativePicaDrawView& draw, float widescreenFactor) {
     if (draw.WidescreenPlacement != 0U) {
-        return Oot3d::ExplicitGlWidescreenPlacement(
+        return Sm3dl::ExplicitGlWidescreenPlacement(
             draw.WidescreenPlacement, draw.WidescreenCanvasShift);
     }
-    const bool menus = Oot3d::GlWidescreenMenusEnabled();
-    Oot3d::GlWidescreenDrawEvidence evidence;
+    const bool menus = Sm3dl::GlWidescreenMenusEnabled();
+    Sm3dl::GlWidescreenDrawEvidence evidence;
     evidence.UiDomain =
         draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui;
     evidence.Atmosphere = draw.Composition.Layer ==
@@ -2744,16 +2744,16 @@ Oot3d::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
             static_cast<float>(draw.FramebufferHeight);
     const bool uniformsAvailable =
         draw.VertexUniformBytes.size() >=
-        Oot3d::kPicaPackedVertexFloatOffset + 4U * Oot3d::kPicaPackedVec4Bytes;
+        Sm3dl::kPicaPackedVertexFloatOffset + 4U * Sm3dl::kPicaPackedVec4Bytes;
     if (menus && uniformsAvailable) {
         std::array<float, 16> rows{};
         std::memcpy(rows.data(),
                     draw.VertexUniformBytes.data() +
-                        Oot3d::kPicaPackedVertexFloatOffset,
+                        Sm3dl::kPicaPackedVertexFloatOffset,
                     sizeof(rows));
-        const auto projection = Oot3d::DecodeGlProjection(rows);
+        const auto projection = Sm3dl::DecodeGlProjection(rows);
         evidence.Projection = projection.Shape;
-        evidence.PixelAnisotropy = Oot3d::GlNativePixelAnisotropy(
+        evidence.PixelAnisotropy = Sm3dl::GlNativePixelAnisotropy(
             projection, draw.ViewportWidth, draw.ViewportHeight,
             draw.FramebufferWidth);
     }
@@ -2767,15 +2767,15 @@ Oot3d::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
         evidence.GuestScissor = draw.ScissorMode != 0U;
     }
     const bool relocatedFill =
-        menus && Oot3d::GlWidescreenRelocatedFillCandidate(evidence);
+        menus && Sm3dl::GlWidescreenRelocatedFillCandidate(evidence);
     const bool needsCoverage =
         uniformsAvailable &&
         ((evidence.UiDomain && evidence.ViewportCoversTarget) ||
-         (menus && Oot3d::GlWidescreenOrthographicPanelCandidate(evidence)) ||
+         (menus && Sm3dl::GlWidescreenOrthographicPanelCandidate(evidence)) ||
          relocatedFill);
     // Diagnostic only: projected bounds of the relocated lower menu's draws.
     const bool relocatedBounds = menus && uniformsAvailable &&
-                                 !Oot3d::GlWidescreenMenusLogPath().empty() &&
+                                 !Sm3dl::GlWidescreenMenusLogPath().empty() &&
                                  widescreenFactor > 1.0F &&
                                  !evidence.ViewportSpansPresentedWidth &&
                                  !evidence.SamplesRenderedCopy;
@@ -2783,14 +2783,14 @@ Oot3d::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
     if (needsCoverage || relocatedBounds) {
         std::memcpy(&booleanUniforms,
                     draw.VertexUniformBytes.data() +
-                        Oot3d::kPicaPackedVertexBooleanMaskOffset,
+                        Sm3dl::kPicaPackedVertexBooleanMaskOffset,
                     sizeof(booleanUniforms));
     }
     if (relocatedBounds) {
         constexpr uint32_t kMaximumElementVertices = 4096U;
         const auto element = Renderer3ds::PicaDrawGeometryNdcBounds(
             draw, booleanUniforms,
-            draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset),
+            draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset),
             kMaximumElementVertices);
         if (element.has_value()) {
             evidence.BoundsKnown = true;
@@ -2801,20 +2801,20 @@ Oot3d::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
     if (needsCoverage) {
         const auto bounds = Renderer3ds::PicaDrawGeometryNdcBounds(
             draw, booleanUniforms,
-            draw.VertexUniformBytes.subspan(Oot3d::kPicaPackedVertexFloatOffset));
+            draw.VertexUniformBytes.subspan(Sm3dl::kPicaPackedVertexFloatOffset));
         // A fill of the relocated menu covers its native viewport, whose edge
         // a widened frustum puts at 1/factor on the presented horizontal.
         const float horizontal = relocatedFill
-            ? Oot3d::GlWidescreenNativeHorizontalExtent(evidence, widescreenFactor)
+            ? Sm3dl::GlWidescreenNativeHorizontalExtent(evidence, widescreenFactor)
             : 1.0F;
         evidence.GeometryCoversViewport =
             bounds.has_value() && bounds->Reaches({1.0F, horizontal});
     }
-    auto placement = Oot3d::ResolveGlWidescreenDrawPlacement(
+    auto placement = Sm3dl::ResolveGlWidescreenDrawPlacement(
         evidence, widescreenFactor, menus);
     placement.SplitCorners =
-        placement.SplitCorners && Oot3d::GlWidescreenMenuCornersEnabled();
-    if (const auto& logPath = Oot3d::GlWidescreenMenusLogPath(); !logPath.empty()) {
+        placement.SplitCorners && Sm3dl::GlWidescreenMenuCornersEnabled();
+    if (const auto& logPath = Sm3dl::GlWidescreenMenusLogPath(); !logPath.empty()) {
         LogPicaGlWidescreenPlacement(logPath, draw, evidence, placement,
                                      uniformsAvailable);
     }
@@ -2825,10 +2825,10 @@ Oot3d::GlWidescreenDrawPlacement ResolvePicaGlWidescreenPlacement(
 // inteira (GlRelocatedMenuNearestSampling). Vale com e sem widescreen.
 bool PicaGlRelocatedMenuNearestSampling(const GfxNativePicaDrawView& draw,
                                         float resolutionScale) {
-    if (draw.Textures.empty() || !Oot3d::GlMenuNearestEnabled()) {
+    if (draw.Textures.empty() || !Sm3dl::GlMenuNearestEnabled()) {
         return false;
     }
-    Oot3d::GlWidescreenDrawEvidence evidence;
+    Sm3dl::GlWidescreenDrawEvidence evidence;
     evidence.UiDomain =
         draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui;
     evidence.ViewportSpansPresentedWidth =
@@ -2837,21 +2837,21 @@ bool PicaGlRelocatedMenuNearestSampling(const GfxNativePicaDrawView& draw,
             static_cast<float>(draw.FramebufferHeight) - 0.5F;
     if (evidence.ViewportSpansPresentedWidth ||
         draw.VertexUniformBytes.size() <
-            Oot3d::kPicaPackedVertexFloatOffset + 4U * Oot3d::kPicaPackedVec4Bytes) {
+            Sm3dl::kPicaPackedVertexFloatOffset + 4U * Sm3dl::kPicaPackedVec4Bytes) {
         return false;
     }
     std::array<float, 16> rows{};
     std::memcpy(rows.data(),
-                draw.VertexUniformBytes.data() + Oot3d::kPicaPackedVertexFloatOffset,
+                draw.VertexUniformBytes.data() + Sm3dl::kPicaPackedVertexFloatOffset,
                 sizeof(rows));
-    const auto projection = Oot3d::DecodeGlProjection(rows);
+    const auto projection = Sm3dl::DecodeGlProjection(rows);
     evidence.Projection = projection.Shape;
-    evidence.PixelAnisotropy = Oot3d::GlNativePixelAnisotropy(
+    evidence.PixelAnisotropy = Sm3dl::GlNativePixelAnisotropy(
         projection, draw.ViewportWidth, draw.ViewportHeight, draw.FramebufferWidth);
     evidence.SamplesRenderedCopy = std::any_of(
         draw.Textures.begin(), draw.Textures.end(),
         [](const auto& texture) { return !texture.CopyReferences.empty(); });
-    return Oot3d::GlRelocatedMenuNearestSampling(evidence, resolutionScale);
+    return Sm3dl::GlRelocatedMenuNearestSampling(evidence, resolutionScale);
 }
 
 // Dynamic resolution (gl_pica_dynamic_scale.h): the scale a target should
@@ -2908,7 +2908,7 @@ void RefreshPicaGlTargetScale(PicaGlTarget& target,
 }
 
 // tour19: the frame's first draw into an eligible target applies the scale
-// its colour clear never did (OoT3D's top scene is not cleared through a
+// its colour clear never did (SM3DL's top scene is not cleared through a
 // covering colour fill). The colour is cleared here (a logical clear): what
 // the frame leaves undrawn is black instead of pixels at the other scale.
 // True when the extent changed (the caller forgets the cached clear state).
@@ -2974,8 +2974,8 @@ PicaGlTarget& GetPicaGlTarget(
     // Widescreen: only the top LCD target (480x400 stored rotated; its
     // 400-pixel axis is the presented width) grows, by the window's aspect
     // over 5:3, matching the frustum widening of the projection hook.
-    if (key.Width == Oot3d::NativeTopScreenTargetWidth() &&
-        key.Height == Oot3d::kNativeTopScreenPhysicalHeight) {
+    if (key.Width == Sm3dl::NativeTopScreenTargetWidth() &&
+        key.Height == Sm3dl::kNativeTopScreenPhysicalHeight) {
         const float factor = ResolvePicaGlWidescreenFactor();
         if (factor > 1.0F) {
             target.Height = static_cast<uint32_t>(std::lround(
@@ -2992,8 +2992,8 @@ PicaGlTarget& GetPicaGlTarget(
     target.AllocScaleY = target.ScaleY;
     target.DynamicEligible =
         namespaceScale == state.NamespaceScales.end() &&
-        key.Width == Oot3d::NativeTopScreenTargetWidth() &&
-        key.Height == Oot3d::kNativeTopScreenPhysicalHeight;
+        key.Width == Sm3dl::NativeTopScreenTargetWidth() &&
+        key.Height == Sm3dl::kNativeTopScreenPhysicalHeight;
     try {
         glGenTextures(1, &target.Color);
         glBindTexture(GL_TEXTURE_2D, target.Color);
@@ -3175,7 +3175,7 @@ PicaGlTexture& GetPicaGlTexture(
         if (texture.NativeType == 2U) {
             std::vector<uint32_t> pixels;
             std::string decodeError;
-            if (!Oot3d::DetilePicaShadow2d(
+            if (!Sm3dl::DetilePicaShadow2d(
                     texture.NativeBytes, texture.Width, texture.Height,
                     pixels, &decodeError)) {
                 throw std::runtime_error(
@@ -3197,15 +3197,15 @@ PicaGlTexture& GetPicaGlTexture(
                 throw std::runtime_error("PICA texture has no mip levels");
             }
             // Decoded ahead by the PICA plan worker when it got here first
-            // (oot3d_native_pica_deferred_plan.cpp); same mips either way.
-            const auto predecoded = Oot3d::SharedPicaPredecodeCache().Take(
+            // (sm3dl_native_pica_deferred_plan.cpp); same mips either way.
+            const auto predecoded = Sm3dl::SharedPicaPredecodeCache().Take(
                 {contentHash, texture.Width, texture.Height,
                  texture.NativeFormat, static_cast<uint8_t>(mipLevels)});
             // ETC1 straight to the GPU (pica_etc1_transcode.h): every level
             // or none, so a refused level falls back to RGBA8 below.
             bool compressed = false;
             if ((texture.NativeFormat == 12U || texture.NativeFormat == 13U) &&
-                Oot3d::PicaEtc2UploadEnabled()) {
+                Sm3dl::PicaEtc2UploadEnabled()) {
                 std::vector<std::vector<uint8_t>> blocks(mipLevels);
                 size_t offset = 0U;
                 compressed = true;
@@ -3220,7 +3220,7 @@ PicaGlTexture& GetPicaGlTexture(
                     compressed =
                         encoded.has_value() &&
                         offset + *encoded <= texture.NativeBytes.size() &&
-                        Oot3d::TranscodePicaEtc1ToEtc2(
+                        Sm3dl::TranscodePicaEtc1ToEtc2(
                             texture.NativeBytes.subspan(offset, *encoded),
                             width, height, texture.NativeFormat == 13U,
                             blocks[level]);
@@ -3265,7 +3265,7 @@ PicaGlTexture& GetPicaGlTexture(
                 }
                 std::vector<uint8_t> rgba8;
                 std::string decodeError;
-                if (!::Oot3d::Renderer::DecodePicaTextureRgba8(
+                if (!::Sm3dl::Renderer::DecodePicaTextureRgba8(
                         texture.NativeFormat, static_cast<uint16_t>(width),
                         static_cast<uint16_t>(height),
                         texture.NativeBytes.subspan(nativeOffset, *encoded),
@@ -3405,7 +3405,7 @@ GLuint ResolvePicaGlCopyTexture(
         static bool reported = false;
         if (!reported) {
             reported = true;
-            std::fprintf(stderr, "TRIAEVUM_GL_COPY_RESOLVE_MISS: %s\n",
+            std::fprintf(stderr, "SM3DL_GL_COPY_RESOLVE_MISS: %s\n",
                          resolveError.c_str());
         }
         return 0U;
@@ -3514,7 +3514,7 @@ GLuint ResolvePicaGlCopyTexture(
             if (encoded.has_value() &&
                 *encoded <= texture.NativeBytes.size()) {
                 std::vector<uint8_t> rgba8;
-                if (::Oot3d::Renderer::DecodePicaTextureRgba8(
+                if (::Sm3dl::Renderer::DecodePicaTextureRgba8(
                         texture.NativeFormat, texture.Width, texture.Height,
                         texture.NativeBytes.first(*encoded), rgba8, nullptr)) {
                     if (resolution.ImageWidth == texture.Width &&
@@ -4250,7 +4250,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             mNativePica->GeometryCacheEnabled &&
             draw.GeometryIdentityAvailable && draw.GeometryIdentity != 0U &&
             draw.GeometryContentVersion != 0U;
-        const Oot3d::PicaPreparedGeometry* preparedGeometry = nullptr;
+        const Sm3dl::PicaPreparedGeometry* preparedGeometry = nullptr;
         GLuint persistentGeometryBuffer = 0U;
         // Streamed bindings: the buffer and offset their bytes went to.
         std::array<GLuint, 16> streamBuffers{};
@@ -4273,7 +4273,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                 attributes.push_back({
                     attribute.Location,
                     attribute.Binding,
-                    static_cast<Oot3d::PicaNriVertexScalar>(
+                    static_cast<Sm3dl::PicaNriVertexScalar>(
                         attribute.Format),
                     attribute.ComponentCount,
                     attribute.ByteOffset,
@@ -4695,10 +4695,10 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                 glScissor(x, y, width, height);
             }
 #if !defined(__SWITCH__)
-            // TRIAEVUM_GL_FORCE_SCISSOR=1 (diagnosis): set the test and the
+            // SM3DL_GL_FORCE_SCISSOR=1 (diagnosis): set the test and the
             // rectangle on every draw, whatever the state cache holds.
             static const bool forceScissor = [] {
-                const char* value = std::getenv("TRIAEVUM_GL_FORCE_SCISSOR");
+                const char* value = std::getenv("SM3DL_GL_FORCE_SCISSOR");
                 return value != nullptr && value[0] == '1';
             }();
             if (forceScissor) {
@@ -4719,7 +4719,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         // Widescreen: a relocated lower-menu draw is issued once per pass
         // (its middle in place, its bottom corners at the widened target's
         // edges); none = the single draw with the state set below.
-        std::array<Oot3d::GlWidescreenPass, 4> cornerPasses{};
+        std::array<Sm3dl::GlWidescreenPass, 4> cornerPasses{};
         size_t cornerPassCount = 0U;
         GLint cornerViewportX = 0;
         GLint cornerViewportY = 0;
@@ -4771,7 +4771,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             // Presented horizontal axis (target Y): canvas, stretch, fill of
             // the relocated menu's fade, widening compensation and their
             // clipping (ResolveGlWidescreenPresentedAxis, host-tested).
-            Oot3d::GlWidescreenPresentedAxisInput axisInput;
+            Sm3dl::GlWidescreenPresentedAxisInput axisInput;
             axisInput.ViewportY = draw.ViewportY;
             axisInput.ViewportHeight = draw.ViewportHeight;
             axisInput.GuestScissor = draw.ScissorMode == 3U;
@@ -4782,7 +4782,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
             axisInput.ResolutionScale = resolutionScale;
             axisInput.TargetScaleY = target.ScaleY;
             const auto axis =
-                Oot3d::ResolveGlWidescreenPresentedAxis(placement, axisInput);
+                Sm3dl::ResolveGlWidescreenPresentedAxis(placement, axisInput);
             const float scaleX = resolutionScale;
             const auto edgeX = [&](float native) {
                 return static_cast<GLint>(std::lround(native * scaleX));
@@ -4803,19 +4803,19 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
                        std::max<GLint>(0, scissorX1 - scissorX0),
                        axis.ScissorEnd - axis.ScissorBegin);
             if (placement.SplitCorners) {
-                Oot3d::GlWidescreenCornerInput corners;
+                Sm3dl::GlWidescreenCornerInput corners;
                 corners.ScissorX0 = scissorX0;
                 corners.ScissorX1 = scissorX1;
                 corners.BottomX = viewportX0;
                 // Presented lines hold FramebufferWidth / 240 native columns.
                 corners.CornerHeight = edgeX(
-                    static_cast<float>(Oot3d::kGlWidescreenCornerHeight) *
+                    static_cast<float>(Sm3dl::kGlWidescreenCornerHeight) *
                     static_cast<float>(draw.FramebufferWidth) / 240.0F);
                 corners.CornerWidth = static_cast<int32_t>(std::lround(
-                    static_cast<float>(Oot3d::kGlWidescreenCornerWidth) *
+                    static_cast<float>(Sm3dl::kGlWidescreenCornerWidth) *
                     resolutionScale));
                 corners.TargetHeight = static_cast<int32_t>(target.Height);
-                cornerPassCount = Oot3d::ResolveGlWidescreenCornerPasses(
+                cornerPassCount = Sm3dl::ResolveGlWidescreenCornerPasses(
                     axis, corners, cornerPasses);
                 if (cornerPassCount == 0U) {
                     cornerPassCount = 1U; // fully clipped: an empty scissor
@@ -4851,11 +4851,11 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         // pushed back by a few depth units, so its own draw passes later.
         const auto issuePasses = [&](const auto& issue) {
             if (draw.DepthOnly) {
-                // TRIAEVUM_DEPTH_PREPASS_BIAS=units (desktop test of the
+                // SM3DL_DEPTH_PREPASS_BIAS=units (desktop test of the
                 // exactness argument: a large bias must not change the
                 // picture, a negative one must).
                 static const float biasUnits = [] {
-                    const char* value = std::getenv("TRIAEVUM_DEPTH_PREPASS_BIAS");
+                    const char* value = std::getenv("SM3DL_DEPTH_PREPASS_BIAS");
                     return value != nullptr ? static_cast<float>(std::atof(value))
                                             : Renderer3ds::kPicaDepthOnlyBiasUnits;
                 }();
@@ -5124,7 +5124,7 @@ bool GfxRenderingAPIOGL::SubmitPicaDraw(
         state.Counters.SkippedDraws.fetch_add(1U, std::memory_order_relaxed);
         if ((events & (events - 1U)) == 0U) {
             std::fprintf(stderr,
-                         "TRIAEVUM_GL_OUT_OF_MEMORY events=%llu textures=%zu "
+                         "SM3DL_GL_OUT_OF_MEMORY events=%llu textures=%zu "
                          "texture_bytes=%llu: %s\n",
                          static_cast<unsigned long long>(events),
                          state.Textures.size(),

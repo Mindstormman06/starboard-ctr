@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 [[nodiscard]] std::string BuildHiZReflectionComputeShader();
 [[nodiscard]] std::string BuildHiZReflectionBilateralFilterShader();
@@ -54,4 +54,4 @@ static_assert(sizeof(HiZWaterUniforms) == 592U);
                                                                       Renderer3ds::kPicaWaterRings>* rings = nullptr,
                                                      const Renderer3ds::PicaWaterMap* map = nullptr);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

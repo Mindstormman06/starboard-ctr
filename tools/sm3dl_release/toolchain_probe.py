@@ -34,8 +34,8 @@ def probe_toolchain(compiler: Path, archiver: Path, support: Path, include: Path
         raise ValueError("Forge toolchain is incomplete: " + ", ".join(missing))
     started = time.perf_counter()
     verified_sysroot = compiler_sysroot(compiler, sysroot) if windows else None
-    source = distribution_path("tools/triaevum_release/toolchain_probe.cpp")
-    with tempfile.TemporaryDirectory(prefix="triaevum-probe-") as directory:
+    source = distribution_path("tools/sm3dl_release/toolchain_probe.cpp")
+    with tempfile.TemporaryDirectory(prefix="sm3dl-probe-") as directory:
         root = Path(directory)
         if windows:
             exe = root / "probe.exe"

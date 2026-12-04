@@ -1,13 +1,13 @@
-#include "oot3d_native_pica_deferred_plan.h"
-#include "oot3d_switch_threads.h"
+#include "sm3dl_native_pica_deferred_plan.h"
+#include "sm3dl_switch_threads.h"
 
-#include "fast/oot3d/pica_texture_predecode.h"
+#include "fast/sm3dl/pica_texture_predecode.h"
 
 #include <chrono>
 #include <exception>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 void SetError(std::string* error, std::string message) {
@@ -25,15 +25,15 @@ uint64_t NanosecondsSince(std::chrono::steady_clock::time_point start) {
 
 } // namespace
 
-Oot3dPicaDeferredPlanBuilder::Oot3dPicaDeferredPlanBuilder(
-    Oot3dPicaVulkanShaderSourceCache& shaderCache)
+Sm3dlPicaDeferredPlanBuilder::Sm3dlPicaDeferredPlanBuilder(
+    Sm3dlPicaVulkanShaderSourceCache& shaderCache)
     : mShaderCache(shaderCache) {}
 
-Oot3dPicaDeferredPlanBuilder::~Oot3dPicaDeferredPlanBuilder() {
+Sm3dlPicaDeferredPlanBuilder::~Sm3dlPicaDeferredPlanBuilder() {
     StopWorker();
 }
 
-void Oot3dPicaDeferredPlanBuilder::Configure(bool deferred, bool worker) {
+void Sm3dlPicaDeferredPlanBuilder::Configure(bool deferred, bool worker) {
     mDeferred = deferred;
     mWorker = deferred && worker;
     if (mWorker && !mThread.joinable()) {
@@ -48,7 +48,7 @@ void Oot3dPicaDeferredPlanBuilder::Configure(bool deferred, bool worker) {
     }
 }
 
-void Oot3dPicaDeferredPlanBuilder::StopWorker() {
+void Sm3dlPicaDeferredPlanBuilder::StopWorker() {
     if (!mThread.joinable()) {
         return;
     }
@@ -65,12 +65,12 @@ void Oot3dPicaDeferredPlanBuilder::StopWorker() {
     mWorker = false;
 }
 
-bool Oot3dPicaDeferredPlanBuilder::Build(Oot3dPicaDrawSubmission& submission,
-                                         Oot3dPicaVulkanDrawPlan& plan,
+bool Sm3dlPicaDeferredPlanBuilder::Build(Sm3dlPicaDrawSubmission& submission,
+                                         Sm3dlPicaVulkanDrawPlan& plan,
                                          std::string* error) {
     const auto started = std::chrono::steady_clock::now();
     std::lock_guard lock(mBuildMutex);
-    const bool built = BuildOot3dPicaVulkanDrawPlanAndConsumeResources(
+    const bool built = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
         submission, plan, error, &mShaderCache);
     mSerialBuilds.fetch_add(1U, std::memory_order_relaxed);
     mSerialNanoseconds.fetch_add(NanosecondsSince(started),
@@ -82,9 +82,9 @@ bool Oot3dPicaDeferredPlanBuilder::Build(Oot3dPicaDrawSubmission& submission,
 // flight, worker queue) would only pin memory.
 constexpr size_t kPooledBatches = 4U;
 
-void Oot3dPicaDeferredPlanBuilder::BatchRecycler::operator()(
-    Oot3dPicaDeferredPlanBatch* batch) const noexcept {
-    using Status = Oot3dPicaDeferredPlanBatch::SlotStatus;
+void Sm3dlPicaDeferredPlanBuilder::BatchRecycler::operator()(
+    Sm3dlPicaDeferredPlanBatch* batch) const noexcept {
+    using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
     // Release what the batch still references (submission snapshots, plans
     // nobody took) but keep every vector's capacity.
     batch->Submissions.clear();
@@ -97,17 +97,17 @@ void Oot3dPicaDeferredPlanBuilder::BatchRecycler::operator()(
     batch->Published = false;
     batch->Builder = nullptr;
     Pool->Live.fetch_sub(1U, std::memory_order_relaxed);
-    std::unique_ptr<Oot3dPicaDeferredPlanBatch> owned(batch);
+    std::unique_ptr<Sm3dlPicaDeferredPlanBatch> owned(batch);
     std::lock_guard lock(Pool->Mutex);
     if (Pool->Free.size() < kPooledBatches) {
         Pool->Free.push_back(std::move(owned));
     }
 }
 
-std::shared_ptr<Oot3dPicaDeferredPlanBatch>
-Oot3dPicaDeferredPlanBuilder::BeginBatch(
-    std::vector<Oot3dPicaDrawSubmission>& drained) {
-    std::unique_ptr<Oot3dPicaDeferredPlanBatch> storage;
+std::shared_ptr<Sm3dlPicaDeferredPlanBatch>
+Sm3dlPicaDeferredPlanBuilder::BeginBatch(
+    std::vector<Sm3dlPicaDrawSubmission>& drained) {
+    std::unique_ptr<Sm3dlPicaDeferredPlanBatch> storage;
     {
         std::lock_guard lock(mPool->Mutex);
         if (!mPool->Free.empty()) {
@@ -116,11 +116,11 @@ Oot3dPicaDeferredPlanBuilder::BeginBatch(
         }
     }
     if (storage == nullptr) {
-        storage = std::make_unique<Oot3dPicaDeferredPlanBatch>();
+        storage = std::make_unique<Sm3dlPicaDeferredPlanBatch>();
         mPool->Allocated.fetch_add(1U, std::memory_order_relaxed);
     }
     mPool->Live.fetch_add(1U, std::memory_order_relaxed);
-    std::shared_ptr<Oot3dPicaDeferredPlanBatch> batch(storage.release(),
+    std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch(storage.release(),
                                                       BatchRecycler{mPool});
     batch->Builder = this;
     batch->Published = false;
@@ -131,7 +131,7 @@ Oot3dPicaDeferredPlanBuilder::BeginBatch(
     batch->Submissions.swap(drained);
     const size_t count = batch->Submissions.size();
     batch->Slots.resize(count);
-    batch->Status.assign(count, Oot3dPicaDeferredPlanBatch::SlotStatus::Unused);
+    batch->Status.assign(count, Sm3dlPicaDeferredPlanBatch::SlotStatus::Unused);
     for (size_t index = 0; index < count; ++index) {
         batch->Slots[index].Batch = batch.get();
         batch->Slots[index].Index = static_cast<uint32_t>(index);
@@ -139,16 +139,16 @@ Oot3dPicaDeferredPlanBuilder::BeginBatch(
     return batch;
 }
 
-Oot3dPicaVulkanDrawPlan Oot3dPicaDeferredPlanBuilder::MakeDeferredPlan(
-    const std::shared_ptr<Oot3dPicaDeferredPlanBatch>& batch, size_t index) {
-    Oot3dPicaVulkanDrawPlan plan(Oot3dPicaUninitializedTag{});
+Sm3dlPicaVulkanDrawPlan Sm3dlPicaDeferredPlanBuilder::MakeDeferredPlan(
+    const std::shared_ptr<Sm3dlPicaDeferredPlanBatch>& batch, size_t index) {
+    Sm3dlPicaVulkanDrawPlan plan(Sm3dlPicaUninitializedTag{});
     FillDeferredPlan(batch, index, plan);
     return plan;
 }
 
-void Oot3dPicaDeferredPlanBuilder::FillDeferredPlan(
-    const std::shared_ptr<Oot3dPicaDeferredPlanBatch>& batch, size_t index,
-    Oot3dPicaVulkanDrawPlan& plan) {
+void Sm3dlPicaDeferredPlanBuilder::FillDeferredPlan(
+    const std::shared_ptr<Sm3dlPicaDeferredPlanBatch>& batch, size_t index,
+    Sm3dlPicaVulkanDrawPlan& plan) {
     const auto& submission = batch->Submissions[index];
     auto& slot = batch->Slots[index];
     // The producers the built plan's textures will carry (the plan builder
@@ -161,7 +161,7 @@ void Oot3dPicaDeferredPlanBuilder::FillDeferredPlan(
             continue;
         }
         for (const auto& resource : submission.Resources) {
-            if (resource.Kind == Oot3dPicaResourceKind::Texture &&
+            if (resource.Kind == Sm3dlPicaResourceKind::Texture &&
                 resource.Slot == texture) {
                 slot.CopyReferences.insert(slot.CopyReferences.end(),
                                            resource.CopyReferences.begin(),
@@ -170,7 +170,7 @@ void Oot3dPicaDeferredPlanBuilder::FillDeferredPlan(
             }
         }
     }
-    batch->Status[index] = Oot3dPicaDeferredPlanBatch::SlotStatus::Pending;
+    batch->Status[index] = Sm3dlPicaDeferredPlanBatch::SlotStatus::Pending;
 
     plan.SubmissionId = submission.Id;
     plan.CommandListAddress = submission.Packet.CommandListAddress;
@@ -179,13 +179,13 @@ void Oot3dPicaDeferredPlanBuilder::FillDeferredPlan(
     plan.Composition = submission.Packet.Composition;
     plan.State = submission.State;
     // Aliasing pointer: the slot keeps its whole batch alive.
-    plan.Deferred = std::shared_ptr<const Oot3dPicaDeferredPlanSlot>(
+    plan.Deferred = std::shared_ptr<const Sm3dlPicaDeferredPlanSlot>(
         batch, &slot);
     ++batch->PlaceholderCount;
 }
 
-void Oot3dPicaDeferredPlanBuilder::Publish(
-    std::shared_ptr<Oot3dPicaDeferredPlanBatch> batch) {
+void Sm3dlPicaDeferredPlanBuilder::Publish(
+    std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch) {
     if (batch == nullptr) {
         return;
     }
@@ -206,7 +206,7 @@ void Oot3dPicaDeferredPlanBuilder::Publish(
     mQueueReady.notify_one();
 }
 
-void Oot3dPicaDeferredPlanBuilder::LockBuild(
+void Sm3dlPicaDeferredPlanBuilder::LockBuild(
     std::unique_lock<std::mutex>& lock, std::atomic<uint64_t>& waits,
     std::atomic<uint64_t>& nanoseconds) {
     if (lock.try_lock()) {
@@ -223,16 +223,16 @@ namespace {
 // A texture of a freshly built plan the worker decodes for the render thread
 // (bytes shared with the plan, so it outlives a plan the renderer takes).
 struct PredecodeJob {
-    ::Fast::Oot3d::PicaPredecodeKey Key;
+    ::Fast::Sm3dl::PicaPredecodeKey Key;
     uint8_t MaxMipLevel = 0U;
     std::shared_ptr<const std::vector<uint8_t>> Bytes;
 };
 
 // Under the build lock: claims the plan's textures nobody decoded yet.
 // Shadow maps and render-target copies take other paths in the backend.
-void CollectPredecodeJobs(const Oot3dPicaVulkanDrawPlan& plan,
+void CollectPredecodeJobs(const Sm3dlPicaVulkanDrawPlan& plan,
                           std::vector<PredecodeJob>& jobs) {
-    auto& cache = ::Fast::Oot3d::SharedPicaPredecodeCache();
+    auto& cache = ::Fast::Sm3dl::SharedPicaPredecodeCache();
     for (const auto& texture : plan.Textures) {
         if (texture.State.Type == 2U || !texture.NativeContentHashAvailable ||
             !texture.CopyReferences.empty() ||
@@ -242,13 +242,13 @@ void CollectPredecodeJobs(const Oot3dPicaVulkanDrawPlan& plan,
         // ETC1 is decoded here also with config/gl_etc2: the texture pack's
         // lookup hashes the decoded pixels before a backend uploads ETC2, and
         // a level the transcoder refuses takes the RGBA8 path.
-        const uint32_t levels = ::Fast::Oot3d::PicaTextureMipCount(
+        const uint32_t levels = ::Fast::Sm3dl::PicaTextureMipCount(
             texture.State.Width, texture.State.Height,
             texture.State.MaxMipLevel);
         if (levels == 0U) {
             continue;
         }
-        const ::Fast::Oot3d::PicaPredecodeKey key{
+        const ::Fast::Sm3dl::PicaPredecodeKey key{
             texture.NativeContentHash, texture.State.Width,
             texture.State.Height, texture.State.Format,
             static_cast<uint8_t>(levels)};
@@ -260,9 +260,9 @@ void CollectPredecodeJobs(const Oot3dPicaVulkanDrawPlan& plan,
 }
 
 void RunPredecodeJobs(std::vector<PredecodeJob>& jobs) {
-    auto& cache = ::Fast::Oot3d::SharedPicaPredecodeCache();
+    auto& cache = ::Fast::Sm3dl::SharedPicaPredecodeCache();
     for (auto& job : jobs) {
-        cache.Put(job.Key, ::Fast::Oot3d::DecodePicaTextureMips(
+        cache.Put(job.Key, ::Fast::Sm3dl::DecodePicaTextureMips(
                                job.Key.Format, job.Key.Width, job.Key.Height,
                                job.MaxMipLevel, *job.Bytes));
     }
@@ -271,9 +271,9 @@ void RunPredecodeJobs(std::vector<PredecodeJob>& jobs) {
 
 } // namespace
 
-uint64_t Oot3dPicaDeferredPlanBuilder::BuildSlotLocked(
-    Oot3dPicaDeferredPlanBatch& batch, size_t index) {
-    using Status = Oot3dPicaDeferredPlanBatch::SlotStatus;
+uint64_t Sm3dlPicaDeferredPlanBuilder::BuildSlotLocked(
+    Sm3dlPicaDeferredPlanBatch& batch, size_t index) {
+    using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
     if (batch.Status[index] != Status::Pending) {
         return 0U;
     }
@@ -284,7 +284,7 @@ uint64_t Oot3dPicaDeferredPlanBuilder::BuildSlotLocked(
         batch.Plans.reserve(batch.Status.size());
         while (batch.Plans.size() < batch.Status.size()) {
             auto& slotPlan =
-                batch.Plans.emplace_back(Oot3dPicaUninitializedTag{});
+                batch.Plans.emplace_back(Sm3dlPicaUninitializedTag{});
             // Keep State initialized once on first vector growth so any later
             // reallocation moves valid bytes while per-draw builds skip copying
             // State (placeholders already hold State from FillDeferredPlan).
@@ -295,7 +295,7 @@ uint64_t Oot3dPicaDeferredPlanBuilder::BuildSlotLocked(
     batch.Errors[index].clear();
     bool built = false;
     try {
-        built = BuildOot3dPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
+        built = BuildSm3dlPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
             batch.Submissions[index], batch.Plans[index],
             &batch.Errors[index], &mShaderCache);
     } catch (const std::exception& exception) {
@@ -314,7 +314,7 @@ uint64_t Oot3dPicaDeferredPlanBuilder::BuildSlotLocked(
     return spent != 0U ? spent : 1U;
 }
 
-void Oot3dPicaDeferredPlanBuilder::WorkerLoop() {
+void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
     // Switch: 0x2E, one step below the render worker (0x2D), which in turn is
     // below the game (0x2C) and audio (0x2B): if the two ever share a core
     // the renderer preempts this prebuilding, and a plan it needs first it
@@ -322,7 +322,7 @@ void Oot3dPicaDeferredPlanBuilder::WorkerLoop() {
     // render worker's core 2.
     PlaceSwitchThread(SwitchThreadRole::PicaPlan);
     for (;;) {
-        std::shared_ptr<Oot3dPicaDeferredPlanBatch> batch;
+        std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch;
         {
             std::unique_lock lock(mQueueMutex);
             if (!mStop && mQueue.empty()) {
@@ -361,7 +361,7 @@ void Oot3dPicaDeferredPlanBuilder::WorkerLoop() {
                 ++builds;
                 nanoseconds += spent;
                 if (mPredecodeTextures.load(std::memory_order_relaxed) && batch->Status[index] ==
-                        Oot3dPicaDeferredPlanBatch::SlotStatus::Built) {
+                        Sm3dlPicaDeferredPlanBatch::SlotStatus::Built) {
                     CollectPredecodeJobs(batch->Plans[index], predecode);
                 }
             }
@@ -381,8 +381,8 @@ void Oot3dPicaDeferredPlanBuilder::WorkerLoop() {
     }
 }
 
-Oot3dPicaDeferredPlanStats Oot3dPicaDeferredPlanBuilder::Stats() const noexcept {
-    Oot3dPicaDeferredPlanStats stats;
+Sm3dlPicaDeferredPlanStats Sm3dlPicaDeferredPlanBuilder::Stats() const noexcept {
+    Sm3dlPicaDeferredPlanStats stats;
     stats.LiveBatches = mPool->Live.load(std::memory_order_relaxed);
     stats.AllocatedBatches = mPool->Allocated.load(std::memory_order_relaxed);
     {
@@ -430,13 +430,13 @@ class DeferredPlanResolver {
         ~Run() { Close(); }
 
         [[nodiscard]] bool Open() const noexcept { return mLock.owns_lock(); }
-        [[nodiscard]] const Oot3dPicaDeferredPlanBatch* Batch() const noexcept {
+        [[nodiscard]] const Sm3dlPicaDeferredPlanBatch* Batch() const noexcept {
             return mBatch;
         }
         [[nodiscard]] uint32_t Resolved() const noexcept { return mResolved; }
         [[nodiscard]] bool BuiltHere() const noexcept { return mBuiltHere; }
 
-        void Begin(const std::shared_ptr<const Oot3dPicaDeferredPlanSlot>& slot) {
+        void Begin(const std::shared_ptr<const Sm3dlPicaDeferredPlanSlot>& slot) {
             mBatch = slot->Batch;
             mBuilder = mBatch->Builder;
             mKeeper = slot;
@@ -470,9 +470,9 @@ class DeferredPlanResolver {
 
         // `slot` was moved out of `plan` by the caller (who keeps it alive);
         // the run's mutex is held and the slot belongs to the run's batch.
-        bool Resolve(const Oot3dPicaDeferredPlanSlot& slot,
-                     Oot3dPicaVulkanDrawPlan& plan, std::string* error) {
-            using Status = Oot3dPicaDeferredPlanBatch::SlotStatus;
+        bool Resolve(const Sm3dlPicaDeferredPlanSlot& slot,
+                     Sm3dlPicaVulkanDrawPlan& plan, std::string* error) {
+            using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
             auto& batch = *slot.Batch;
             const size_t index = slot.Index;
             ++mResolved;
@@ -489,7 +489,7 @@ class DeferredPlanResolver {
                 std::string buildError;
                 bool built = false;
                 try {
-                    built = BuildOot3dPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
+                    built = BuildSm3dlPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
                         batch.Submissions[index], plan, &buildError,
                         &mBuilder->mShaderCache);
                 } catch (const std::exception& exception) {
@@ -534,9 +534,9 @@ class DeferredPlanResolver {
 
       private:
         std::unique_lock<std::mutex> mLock;
-        Oot3dPicaDeferredPlanBuilder* mBuilder = nullptr;
-        const Oot3dPicaDeferredPlanBatch* mBatch = nullptr;
-        std::shared_ptr<const Oot3dPicaDeferredPlanSlot> mKeeper;
+        Sm3dlPicaDeferredPlanBuilder* mBuilder = nullptr;
+        const Sm3dlPicaDeferredPlanBatch* mBatch = nullptr;
+        std::shared_ptr<const Sm3dlPicaDeferredPlanSlot> mKeeper;
         uint32_t mResolved = 0U;
         uint64_t mBuilds = 0U;
         uint64_t mNanoseconds = 0U;
@@ -545,7 +545,7 @@ class DeferredPlanResolver {
     };
 };
 
-bool ResolveOot3dPicaDeferredDrawPlan(Oot3dPicaVulkanDrawPlan& plan,
+bool ResolveSm3dlPicaDeferredDrawPlan(Sm3dlPicaVulkanDrawPlan& plan,
                                       std::string* error) {
     if (plan.Deferred == nullptr) {
         return true;
@@ -563,7 +563,7 @@ namespace {
 constexpr uint32_t kResolveRunLength = 32U;
 } // namespace
 
-bool ResolveOot3dPicaDeferredVisualFrame(Oot3dPicaVisualFrame& frame,
+bool ResolveSm3dlPicaDeferredVisualFrame(Sm3dlPicaVisualFrame& frame,
                                          std::string* error) {
     bool resolved = false;
     {
@@ -597,10 +597,10 @@ bool ResolveOot3dPicaDeferredVisualFrame(Oot3dPicaVisualFrame& frame,
         frame.StrictDrawIdentities.reserve(frame.Draws.size());
         for (const auto& draw : frame.Draws) {
             frame.StrictDrawIdentities.push_back(
-                ComputeOot3dPicaVisualDrawIdentity(draw));
+                ComputeSm3dlPicaVisualDrawIdentity(draw));
         }
     }
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,8 +1,8 @@
 # Settings shared by the project's own targets, applied in the order the per-target blocks used to:
 # the warning override (unless NO_WARNING_OVERRIDE), NOMINMAX and the static MSVC runtime on Windows,
 # and the IDE folder.
-#   oot3d_target_defaults(<target> [NO_WARNING_OVERRIDE] [FOLDER <folder>])
-function(oot3d_target_defaults target)
+#   sm3dl_target_defaults(<target> [NO_WARNING_OVERRIDE] [FOLDER <folder>])
+function(sm3dl_target_defaults target)
     cmake_parse_arguments(ARG "NO_WARNING_OVERRIDE" "FOLDER" "" ${ARGN})
     if(NOT ARG_NO_WARNING_OVERRIDE)
         target_compile_options(${target} PRIVATE "${WARNING_OVERRIDE}")

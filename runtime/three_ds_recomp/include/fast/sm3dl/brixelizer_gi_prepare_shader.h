@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 // Linear direct radiance, depth and world normals of one presented sample
 // for the GI dispatch (renderer-owned; catalogued with the built-in passes).
@@ -33,4 +33,4 @@ void main() {
 }
 )glsl";
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

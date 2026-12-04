@@ -1,6 +1,6 @@
-#include "triaevum/tam_reader.h"
+#include "sm3dl/tam_reader.h"
 
-#include "triaevum/sha256.h"
+#include "sm3dl/sha256.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 #include <span>
 #include <string>
 
-namespace triaevum::module {
+namespace sm3dl::module {
 namespace {
 
 std::uint16_t Read16(std::span<const std::uint8_t> bytes, std::size_t offset) {
@@ -225,4 +225,4 @@ TamParseResult ParseTam(std::span<const std::uint8_t> file,
   return result;
 }
 
-} // namespace triaevum::module
+} // namespace sm3dl::module

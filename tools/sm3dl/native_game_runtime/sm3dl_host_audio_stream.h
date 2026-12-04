@@ -1,6 +1,6 @@
 #pragma once
 
-#include "oot3d_host_audio_resampler.h"
+#include "sm3dl_host_audio_resampler.h"
 
 #include <atomic>
 #include <chrono>
@@ -16,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Pitch-preserving tempo change and dropout concealment for the DSP output
 // (interleaved stereo s16, before the host resampler).
@@ -223,4 +223,4 @@ void SetHostAudioTargetFramesOverride(int32_t frames) noexcept;
 void SetHostAudioDefaultTargetFrames(int32_t frames) noexcept;
 [[nodiscard]] int32_t HostAudioDefaultTargetFrames() noexcept;
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

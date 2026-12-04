@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_visual_savestate.h"
+#include "sm3dl_native_pica_visual_savestate.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -8,7 +8,7 @@
 namespace {
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_native_pica_visual_savestate_tests: "
+    std::cerr << "sm3dl_native_pica_visual_savestate_tests: "
               << message << '\n';
     std::exit(1);
 }
@@ -20,15 +20,15 @@ void Require(bool condition, std::string_view message) {
 } // namespace
 
 int main() {
-    using namespace Oot3dNativeGame;
+    using namespace Sm3dlNativeGame;
     std::string error;
-    Oot3dPicaVulkanDrawPlan draw;
+    Sm3dlPicaVulkanDrawPlan draw;
     draw.SubmissionId = 7U;
     draw.CommandListAddress = 0x20001000U;
-    draw.CompositionDomain = Oot3dPicaCompositionDomain::Scene;
+    draw.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
     draw.Composition = {
-        Oot3dPicaCompositionLayer::TransparentWorld,
-        Oot3dPicaCompositionProvenance::NativeCmbDrawPass,
+        Sm3dlPicaCompositionLayer::TransparentWorld,
+        Sm3dlPicaCompositionProvenance::NativeCmbDrawPass,
         0x0030F4D0U,
         1U,
     };
@@ -67,7 +67,7 @@ int main() {
     draw.FragmentFeatures.FogMode = 5U;
     draw.FragmentFeatures.FragmentLightingEnabled = true;
     draw.FragmentFeatures.FragmentLighting.SchemaVersion =
-        Oot3d::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
+        Sm3dl::Renderer::kPicaFragmentLightingLayoutSchemaVersion;
     draw.FragmentFeatures.FragmentLighting.ActiveLightCount = 2U;
     draw.FragmentFeatures.FragmentLighting.LightPermutation[0] = 3U;
     draw.FragmentFeatures.FragmentLighting.LightPermutation[1] = 5U;
@@ -79,7 +79,7 @@ int main() {
     draw.FragmentFeatures.FragmentLighting.ShadowFactorEnabled = true;
     draw.FragmentFeatures.FragmentLighting.ShadowPrimary = true;
     draw.FragmentFeatures.FragmentLighting.LutSamplers[0].Input =
-        Oot3d::Renderer::PicaFragmentLightingLutInput::LightNormal;
+        Sm3dl::Renderer::PicaFragmentLightingLutInput::LightNormal;
     draw.FragmentFeatures.FragmentLighting.LutSamplers[0].Scale = 4.0F;
     draw.FragmentFeatures.FragmentLighting.LutSamplers[0].AbsoluteInput =
         false;
@@ -104,14 +104,14 @@ int main() {
     draw.FragmentShader.Uniforms.FragmentControl = {0x10005,0x31,0,0};
     draw.FragmentShader.Uniforms.ProcTexProgram.Registers[1] = {1,2,3,4};
     draw.FragmentShader.Uniforms.ProcTexProgram.Lut[223] = {0x12345678,0x87654321,0xFEDCBA98,0x89ABCDEF};
-    auto lightingLuts = std::make_shared<Oot3dPicaLightingLutState>();
+    auto lightingLuts = std::make_shared<Sm3dlPicaLightingLutState>();
     lightingLuts->Entry(0U, 0U) = 0x00123ABCU;
     lightingLuts->Entry(23U, 255U) = 0x00FEDCBAU;
     lightingLuts->ContentHash =
-        ComputeOot3dPicaLightingLutContentHash(*lightingLuts);
+        ComputeSm3dlPicaLightingLutContentHash(*lightingLuts);
     lightingLuts->ContentHashAvailable = true;
     draw.LightingLuts = lightingLuts;
-    Oot3dPicaVulkanTextureBinding texture;
+    Sm3dlPicaVulkanTextureBinding texture;
     texture.Slot = 0U;
     texture.State.Enabled = true;
     texture.State.Width = 16U;
@@ -125,21 +125,21 @@ int main() {
         {24U, 21U, 0x20005000U, 768U},
         {24U, 21U, 0x20005400U, 256U},
     };
-    Require(ResolveOot3dPicaTextureContentIdentity(texture, &error), error);
+    Require(ResolveSm3dlPicaTextureContentIdentity(texture, &error), error);
     draw.Textures.push_back(std::move(texture));
-    Oot3dPicaVisualFrame frame;
+    Sm3dlPicaVisualFrame frame;
     frame.Sequence = 5U;
     frame.TopTransfer.CompletionId = 23U;
     frame.TopTransfer.OutputPhysicalAddress = 0x20002000U;
     frame.TopTransfer.Transfer.OutputAddress = 0x20002000U;
     frame.Draws.push_back(draw);
     frame.StrictDrawIdentities.push_back(29U);
-    Oot3dPicaDisplayTransferSubmission rawCopy;
+    Sm3dlPicaDisplayTransferSubmission rawCopy;
     rawCopy.CompletionId = 24U;
     rawCopy.Transfer = {0x20003000U, 0x20004000U, 0x3C0U, 0x4003C0U, 12U, 768000U};
     frame.DisplayTransfers.push_back(rawCopy);
 
-    Oot3dPicaVisualReplayState state;
+    Sm3dlPicaVisualReplayState state;
     state.Scheduler.Accumulator.NextSequence = 6U;
     state.Scheduler.Accumulator.PendingDraws.push_back(draw);
     state.Scheduler.SnapshotCompletions[{31U, 0x20002000U}] = 23U;
@@ -153,9 +153,9 @@ int main() {
     state.LastSubmittedDrawId = 7U;
 
     std::vector<uint8_t> encoded;
-    Require(EncodeOot3dPicaVisualReplayState(state, encoded, &error), error);
-    Oot3dPicaVisualReplayState decoded;
-    Require(DecodeOot3dPicaVisualReplayState(encoded, decoded, &error), error);
+    Require(EncodeSm3dlPicaVisualReplayState(state, encoded, &error), error);
+    Sm3dlPicaVisualReplayState decoded;
+    Require(DecodeSm3dlPicaVisualReplayState(encoded, decoded, &error), error);
     Require(decoded.Scheduler.Accumulator.PendingDraws[0].FragmentShader.Uniforms.TevProgram.Stages ==
                 draw.FragmentShader.Uniforms.TevProgram.Stages &&
             decoded.Scheduler.Accumulator.PendingDraws[0].FragmentShader.Uniforms.TevProgram.Control ==
@@ -174,13 +174,13 @@ int main() {
                     7U &&
                 decoded.Scheduler.Accumulator.PendingDraws[0]
                         .CompositionDomain ==
-                    Oot3dPicaCompositionDomain::Scene &&
+                    Sm3dlPicaCompositionDomain::Scene &&
                 decoded.Scheduler.Accumulator.PendingDraws[0]
                         .Composition.Layer ==
-                    Oot3dPicaCompositionLayer::TransparentWorld &&
+                    Sm3dlPicaCompositionLayer::TransparentWorld &&
                 decoded.Scheduler.Accumulator.PendingDraws[0]
                         .Composition.Provenance ==
-                    Oot3dPicaCompositionProvenance::NativeCmbDrawPass &&
+                    Sm3dlPicaCompositionProvenance::NativeCmbDrawPass &&
                 decoded.Scheduler.Accumulator.PendingDraws[0]
                         .Composition.SourcePc == 0x0030F4D0U &&
                 decoded.Scheduler.Accumulator.PendingDraws[0]
@@ -283,20 +283,20 @@ int main() {
         // one PPF completion. That obligation must survive save and restore and
         // be discharged by the dependency boundary, never by host-local state
         // (issue 49: the guest otherwise waits forever on a frozen frame).
-        Oot3dPicaVisualReplayState pending = state;
+        Sm3dlPicaVisualReplayState pending = state;
         pending.Scheduler.Accumulator.PendingDisplayTransfers = {rawCopy};
         std::vector<uint8_t> pendingEncoded;
-        Require(EncodeOot3dPicaVisualReplayState(pending, pendingEncoded, &error), error);
-        Oot3dPicaVisualReplayState pendingDecoded;
-        Require(DecodeOot3dPicaVisualReplayState(pendingEncoded, pendingDecoded, &error), error);
+        Require(EncodeSm3dlPicaVisualReplayState(pending, pendingEncoded, &error), error);
+        Sm3dlPicaVisualReplayState pendingDecoded;
+        Require(DecodeSm3dlPicaVisualReplayState(pendingEncoded, pendingDecoded, &error), error);
         Require(pendingDecoded.Scheduler.Accumulator.PendingDisplayTransfers.size() == 1U,
                 "a pending raw copy was dropped by the savestate round-trip");
-        Oot3dPicaPresentationScheduler scheduler;
+        Sm3dlPicaPresentationScheduler scheduler;
         Require(scheduler.RestoreState(std::move(pendingDecoded.Scheduler)),
                 "the restored scheduler rejected a pending raw copy");
         Require(scheduler.HasPendingRawCopyCompletion(),
                 "a restored pending raw copy stopped owing its guest completion");
-        Oot3dPicaVisualFrameViewSample dependencyWork;
+        Sm3dlPicaVisualFrameViewSample dependencyWork;
         Require(scheduler.ViewDependencyWork(dependencyWork) &&
                     dependencyWork.DisplayTransfers.size() == 1U &&
                     dependencyWork.DisplayTransfers[0].CompletionId == rawCopy.CompletionId &&
@@ -321,8 +321,8 @@ int main() {
                 restoredDirectionals == decoded.Scheduler.Accumulator.PendingDraws[0].LightBinding.SceneDirectionals,
             "restored native environment lost its shared geometry-synchronous snapshot");
     encoded.pop_back();
-    Require(!DecodeOot3dPicaVisualReplayState(encoded, decoded, &error),
+    Require(!DecodeSm3dlPicaVisualReplayState(encoded, decoded, &error),
             "truncated visual replay state was accepted");
-    std::cout << "oot3d_native_pica_visual_savestate_tests: ok\n";
+    std::cout << "sm3dl_native_pica_visual_savestate_tests: ok\n";
     return 0;
 }

@@ -1,4 +1,4 @@
-#include "oot3d/renderer/azahar_texture_pack.h"
+#include "sm3dl/renderer/azahar_texture_pack.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -14,11 +14,11 @@
 
 namespace {
 
-class Oot3dAzaharTexturePackTest : public testing::Test {
+class Sm3dlAzaharTexturePackTest : public testing::Test {
   protected:
     void SetUp() override {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        Root = std::filesystem::temp_directory_path() / ("oot3d_azahar_texture_pack_" + std::to_string(suffix));
+        Root = std::filesystem::temp_directory_path() / ("sm3dl_azahar_texture_pack_" + std::to_string(suffix));
         std::filesystem::create_directories(Root);
     }
 
@@ -30,8 +30,8 @@ class Oot3dAzaharTexturePackTest : public testing::Test {
     std::filesystem::path Root;
 };
 
-TEST(Oot3dAzaharTexturePack, MatchesAzaharCityHashVectors) {
-    using Oot3d::Renderer::AzaharCityHash64;
+TEST(Sm3dlAzaharTexturePack, MatchesAzaharCityHashVectors) {
+    using Sm3dl::Renderer::AzaharCityHash64;
     const auto bytes = [](std::string_view text) {
         return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size());
     };
@@ -47,29 +47,29 @@ TEST(Oot3dAzaharTexturePack, MatchesAzaharCityHashVectors) {
     EXPECT_EQ(AzaharCityHash64(sequence), 0x0C693049D8C2C68DULL);
 }
 
-TEST(Oot3dAzaharTexturePack, UsesExactDumpFilenameContract) {
-    EXPECT_EQ(Oot3d::Renderer::MakeAzaharTextureFilename(128U, 128U, 0x083287DDE382AE8FULL, 13U, 0U),
+TEST(Sm3dlAzaharTexturePack, UsesExactDumpFilenameContract) {
+    EXPECT_EQ(Sm3dl::Renderer::MakeAzaharTextureFilename(128U, 128U, 0x083287DDE382AE8FULL, 13U, 0U),
               "tex1_128x128_083287DDE382AE8F_13_mip0.png");
 }
 
-TEST(Oot3dAzaharTexturePack, RepeatedWorkerStartupAndShutdownIsStable) {
+TEST(Sm3dlAzaharTexturePack, RepeatedWorkerStartupAndShutdownIsStable) {
     for (size_t iteration = 0; iteration < 256U; ++iteration) {
-        Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+        Sm3dl::Renderer::AzaharTexturePackRuntime runtime;
     }
 }
 
-TEST(Oot3dAzaharTexturePack, MatchesLegacyDetiledHash) {
+TEST(Sm3dlAzaharTexturePack, MatchesLegacyDetiledHash) {
     std::array<uint8_t, 256> native{};
     for (size_t index = 0; index < native.size(); ++index) {
         native[index] = static_cast<uint8_t>(index);
     }
     std::array<uint8_t, 256> rgba{};
-    const Oot3d::Renderer::AzaharTextureRequest request{ 8U, 8U, 0U, 0U, native, rgba };
+    const Sm3dl::Renderer::AzaharTextureRequest request{ 8U, 8U, 0U, 0U, native, rgba };
     std::string error;
-    EXPECT_EQ(Oot3d::Renderer::ComputeAzaharTextureHash(request, false, &error), 0x34487FA49AF68E6BULL) << error;
+    EXPECT_EQ(Sm3dl::Renderer::ComputeAzaharTextureHash(request, false, &error), 0x34487FA49AF68E6BULL) << error;
 }
 
-TEST_F(Oot3dAzaharTexturePackTest, DumpsAndLoadsModernAzaharPngWithoutOrientationLoss) {
+TEST_F(Sm3dlAzaharTexturePackTest, DumpsAndLoadsModernAzaharPngWithoutOrientationLoss) {
     constexpr uint64_t titleId = 0x0004000000000042ULL;
     std::array<uint8_t, 256> native{};
     for (size_t index = 0; index < native.size(); ++index) {
@@ -85,11 +85,11 @@ TEST_F(Oot3dAzaharTexturePackTest, DumpsAndLoadsModernAzaharPngWithoutOrientatio
             rgba[offset + 3U] = 255U;
         }
     }
-    const Oot3d::Renderer::AzaharTextureRequest request{ 8U, 8U, 0U, 0U, native, rgba };
-    const uint64_t hash = Oot3d::Renderer::AzaharCityHash64(native);
+    const Sm3dl::Renderer::AzaharTextureRequest request{ 8U, 8U, 0U, 0U, native, rgba };
+    const uint64_t hash = Sm3dl::Renderer::AzaharCityHash64(native);
     const auto dumpDirectory = Root / "chosen_dump";
 
-    Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+    Sm3dl::Renderer::AzaharTexturePackRuntime runtime;
     runtime.Configure({
         .DumpTextures = true,
         .LoadCustomTextures = false,
@@ -101,7 +101,7 @@ TEST_F(Oot3dAzaharTexturePackTest, DumpsAndLoadsModernAzaharPngWithoutOrientatio
     runtime.WaitForPendingDumps();
 
     const auto status = runtime.Snapshot();
-    const auto filename = Oot3d::Renderer::MakeAzaharTextureFilename(8U, 8U, hash, 0U, 0U);
+    const auto filename = Sm3dl::Renderer::MakeAzaharTextureFilename(8U, 8U, hash, 0U, 0U);
     const auto dumped = status.DumpDirectory / filename;
     EXPECT_EQ(status.DumpDirectory, dumpDirectory);
     ASSERT_TRUE(std::filesystem::exists(dumped));
@@ -131,7 +131,7 @@ TEST_F(Oot3dAzaharTexturePackTest, DumpsAndLoadsModernAzaharPngWithoutOrientatio
     EXPECT_EQ(runtime.Snapshot().LoadedTextures, 1U);
 }
 
-TEST_F(Oot3dAzaharTexturePackTest,
+TEST_F(Sm3dlAzaharTexturePackTest,
        QueuesReplacementDecodeWithoutBlockingTheCaller) {
     constexpr uint64_t titleId = 0x0004000000000044ULL;
     std::array<uint8_t, 256> native{};
@@ -146,12 +146,12 @@ TEST_F(Oot3dAzaharTexturePackTest,
         rgba[index + 2U] = 173U;
         rgba[index + 3U] = 255U;
     }
-    const Oot3d::Renderer::AzaharTextureRequest request{
+    const Sm3dl::Renderer::AzaharTextureRequest request{
         8U, 8U, 0U, 0U, native, rgba};
     const uint64_t hash =
-        Oot3d::Renderer::AzaharCityHash64(native);
+        Sm3dl::Renderer::AzaharCityHash64(native);
 
-    Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+    Sm3dl::Renderer::AzaharTexturePackRuntime runtime;
     runtime.Configure({
         .DumpTextures = true,
         .TitleId = titleId,
@@ -160,7 +160,7 @@ TEST_F(Oot3dAzaharTexturePackTest,
     (void)runtime.ResolveAndMaybeDump(request);
     runtime.WaitForPendingDumps();
     const auto dumped = runtime.Snapshot().DumpDirectory /
-                        Oot3d::Renderer::MakeAzaharTextureFilename(
+                        Sm3dl::Renderer::MakeAzaharTextureFilename(
                             8U, 8U, hash, 0U, 0U);
 
     const auto loadDirectory = Root / "async_load";
@@ -181,7 +181,7 @@ TEST_F(Oot3dAzaharTexturePackTest,
     const auto queued = runtime.ResolveOrQueue(request);
     EXPECT_EQ(
         queued.State,
-        Oot3d::Renderer::AzaharTextureResolveState::Pending);
+        Sm3dl::Renderer::AzaharTextureResolveState::Pending);
     EXPECT_EQ(queued.NativeHash, hash);
     EXPECT_TRUE(queued.NativeHashAvailable);
     EXPECT_TRUE(queued.UseNewHash);
@@ -191,7 +191,7 @@ TEST_F(Oot3dAzaharTexturePackTest,
     const auto ready = runtime.PollQueued(hash);
     ASSERT_EQ(
         ready.State,
-        Oot3d::Renderer::AzaharTextureResolveState::Ready);
+        Sm3dl::Renderer::AzaharTextureResolveState::Ready);
     ASSERT_NE(ready.Replacement, nullptr);
     ASSERT_NE(ready.Replacement->Rgba8, nullptr);
     EXPECT_EQ(*ready.Replacement->Rgba8, rgba);
@@ -207,13 +207,13 @@ TEST_F(Oot3dAzaharTexturePackTest,
     });
     runtime.WaitForPendingLoads();
     const auto disabled = runtime.ResolveOrQueue(request);
-    EXPECT_EQ(disabled.State, Oot3d::Renderer::AzaharTextureResolveState::Disabled);
+    EXPECT_EQ(disabled.State, Sm3dl::Renderer::AzaharTextureResolveState::Disabled);
     ASSERT_TRUE(disabled.NativeHashAvailable);
     EXPECT_EQ(disabled.NativeHash, hash);
     EXPECT_TRUE(disabled.UseNewHash);
 }
 
-TEST_F(Oot3dAzaharTexturePackTest, HonorsPackJsonFilenameMappingAndFlipSemantics) {
+TEST_F(Sm3dlAzaharTexturePackTest, HonorsPackJsonFilenameMappingAndFlipSemantics) {
     constexpr uint64_t titleId = 0x0004000000000043ULL;
     std::array<uint8_t, 256> native{};
     for (size_t index = 0; index < native.size(); ++index) {
@@ -225,10 +225,10 @@ TEST_F(Oot3dAzaharTexturePackTest, HonorsPackJsonFilenameMappingAndFlipSemantics
             rgba[(static_cast<size_t>(y) * 8U + x) * 4U] = static_cast<uint8_t>(y * 20U + x);
         }
     }
-    const Oot3d::Renderer::AzaharTextureRequest request{ 8U, 8U, 0U, 0U, native, rgba };
-    const uint64_t hash = Oot3d::Renderer::AzaharCityHash64(native);
+    const Sm3dl::Renderer::AzaharTextureRequest request{ 8U, 8U, 0U, 0U, native, rgba };
+    const uint64_t hash = Sm3dl::Renderer::AzaharCityHash64(native);
 
-    Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+    Sm3dl::Renderer::AzaharTexturePackRuntime runtime;
     runtime.Configure({
         .DumpTextures = true,
         .TitleId = titleId,
@@ -237,7 +237,7 @@ TEST_F(Oot3dAzaharTexturePackTest, HonorsPackJsonFilenameMappingAndFlipSemantics
     (void)runtime.ResolveAndMaybeDump(request);
     runtime.WaitForPendingDumps();
     const auto dumpStatus = runtime.Snapshot();
-    const auto dumped = dumpStatus.DumpDirectory / Oot3d::Renderer::MakeAzaharTextureFilename(8U, 8U, hash, 0U, 0U);
+    const auto dumped = dumpStatus.DumpDirectory / Sm3dl::Renderer::MakeAzaharTextureFilename(8U, 8U, hash, 0U, 0U);
 
     const auto loadDirectory = Root / "load" / "textures" / "0004000000000043";
     const auto customPath = loadDirectory / "nested" / "custom.png";
@@ -280,8 +280,8 @@ TEST_F(Oot3dAzaharTexturePackTest, HonorsPackJsonFilenameMappingAndFlipSemantics
     }
 }
 
-TEST_F(Oot3dAzaharTexturePackTest, MaterialReloadIsAtomicAndExplicitNullOverridesSuffixes) {
-    using namespace Oot3d::Renderer;
+TEST_F(Sm3dlAzaharTexturePackTest, MaterialReloadIsAtomicAndExplicitNullOverridesSuffixes) {
+    using namespace Sm3dl::Renderer;
     AzaharTexturePackRuntime runtime;
     const auto dump = Root / "dump";
     runtime.Configure({.DumpTextures = true, .UserDirectory = Root, .DumpDirectory = dump});
@@ -328,7 +328,7 @@ TEST_F(Oot3dAzaharTexturePackTest, MaterialReloadIsAtomicAndExplicitNullOverride
     EXPECT_EQ(ready.Material->Identity.NativeHash, hash);
     EXPECT_TRUE(ready.Material->Identity.UseNewHash);
     const auto jsonPath = materials / (name + ".material.json");
-    nlohmann::json metadata{{"schema", "triaevum.pbr-material"}, {"version", 1},
+    nlohmann::json metadata{{"schema", "sm3dl.pbr-material"}, {"version", 1},
         {"orm", {{"texture", "missing.png"}}}};
     { std::ofstream output(jsonPath); output << metadata; }
     runtime.Reload();
@@ -370,8 +370,8 @@ TEST_F(Oot3dAzaharTexturePackTest, MaterialReloadIsAtomicAndExplicitNullOverride
     EXPECT_EQ(runtime.Snapshot().FailedMaterials, 1U);
 }
 
-TEST_F(Oot3dAzaharTexturePackTest, RejectsEscapingMaterialPathsAndNormalAlbedoCollisions) {
-    using namespace Oot3d::Renderer;
+TEST_F(Sm3dlAzaharTexturePackTest, RejectsEscapingMaterialPathsAndNormalAlbedoCollisions) {
+    using namespace Sm3dl::Renderer;
     const auto pack = Root / "pack";
     std::filesystem::create_directories(pack);
     std::array<uint8_t, 256> native{};
@@ -383,7 +383,7 @@ TEST_F(Oot3dAzaharTexturePackTest, RejectsEscapingMaterialPathsAndNormalAlbedoCo
     { std::ofstream outside(Root / "outside.png"); outside << "private"; }
     {
         std::ofstream metadata(pack / (name + ".material.json"));
-        metadata << nlohmann::json{{"schema", "triaevum.pbr-material"}, {"version", 1},
+        metadata << nlohmann::json{{"schema", "sm3dl.pbr-material"}, {"version", 1},
             {"normal", {{"texture", "../outside.png"}}}};
     }
     AzaharTexturePackRuntime runtime;

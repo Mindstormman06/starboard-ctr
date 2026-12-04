@@ -1,10 +1,10 @@
-#include "fast/oot3d/pica_nri_vertex_input.h"
+#include "fast/sm3dl/pica_nri_vertex_input.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 uint32_t ScalarSize(PicaNriVertexScalar scalar) {
@@ -235,4 +235,4 @@ bool BuildPicaNriPackedVertexStreams(
     return true;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

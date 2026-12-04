@@ -1,4 +1,4 @@
-#include "oot3d_fps_counter.h"
+#include "sm3dl_fps_counter.h"
 
 #include <cmath>
 #include <cstdio>
@@ -19,7 +19,7 @@ bool Near(double a, double b, double tolerance) { return std::fabs(a - b) <= tol
 } // namespace
 
 int main() {
-  using Oot3dNativeGame::FpsCounter;
+  using Sm3dlNativeGame::FpsCounter;
   {
     FpsCounter counter;
     Require(std::strcmp(counter.Text(), "-- FPS") == 0, "texto antes da 1ª janela");

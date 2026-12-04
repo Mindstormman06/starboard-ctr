@@ -1,20 +1,20 @@
 #pragma once
 
 // The scene environment profile file (scene-XXXX[.night].environment.json,
-// schema "triaevum.scene-environment", versions 1-6; group-ID files use v6)
+// schema "sm3dl.scene-environment", versions 1-6; group-ID files use v6)
 // for the runtime, the F1
 // editor and the developer environment tool alike: decoding that reports
 // every problem with its JSON pointer, canonical encoding, and the renderer
 // inputs a profile resolves to.
 
-#include "oot3d_scene_environment.h"
+#include "sm3dl_scene_environment.h"
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 struct SceneEnvironmentDiagnostic {
   // JSON pointer of the offending value ("" for the document).
@@ -80,4 +80,4 @@ ResolveSceneEnvironment(const SceneEnvironmentProfile &profile, uint16_t scene, 
 [[nodiscard]] nlohmann::json ExplainSceneEnvironment(const SceneEnvironmentProfile &profile, uint16_t scene,
                                                      bool night);
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

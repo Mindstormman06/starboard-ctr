@@ -1,11 +1,11 @@
-#include "fast/oot3d/hiz_reflection_pass.h"
+#include "fast/sm3dl/hiz_reflection_pass.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/hiz_reflection.h"
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/hiz_reflection.h"
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <algorithm>
@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 struct ReflectionPush {
     uint32_t Width, Height;
@@ -41,7 +41,7 @@ std::vector<uint32_t> Compile(Renderer::CachedPassShaderCompiler& shaders, const
 struct HiZReflectionPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* PipelineLayout = nullptr;
     nri::Pipeline* RayPipeline = nullptr;
@@ -97,7 +97,7 @@ bool HiZReflectionPass::Initialize(VkPhysicalDevice physicalDevice,
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physicalDevice;
     mImpl->Reason = "NRI SSR support was not compiled";
     return false;
@@ -158,9 +158,9 @@ bool HiZReflectionPass::Initialize(VkPhysicalDevice physicalDevice,
                                          " pipeline failed");
         };
         createPipeline(BuildHiZReflectionComputeShader(),
-                       "oot3d_hiz_reflection.comp", mImpl->RayPipeline);
+                       "sm3dl_hiz_reflection.comp", mImpl->RayPipeline);
         createPipeline(BuildHiZReflectionBilateralFilterShader(),
-                       "oot3d_hiz_reflection_filter.comp",
+                       "sm3dl_hiz_reflection_filter.comp",
                        mImpl->FilterPipeline);
         const auto createSampler = [&](nri::Filter filter,
                                        nri::Descriptor*& output) {
@@ -254,7 +254,7 @@ bool HiZReflectionPass::Configure(
         mImpl->Inputs == inputs && mImpl->InputFormats == formats) {
         return true;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     // Writes the descriptor sets of one scene colour into the current pool.
@@ -399,7 +399,7 @@ bool HiZReflectionPass::Execute(VkCommandBuffer commandBuffer,
         !outputBarrier->Managed()) {
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)commandBuffer; (void)frameSlot; (void)hiZMipCount;
     (void)view; (void)settings;
     (void)barrierPlan; (void)water; (void)waterMap; (void)waterMapVersion;
@@ -489,7 +489,7 @@ bool HiZReflectionPass::Execute(VkCommandBuffer commandBuffer,
 }
 
 void HiZReflectionPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr && mImpl->DescriptorPool != nullptr)
         mImpl->Core->DestroyDescriptorPool(mImpl->DescriptorPool);
     mImpl->DescriptorPool = nullptr;
@@ -513,7 +513,7 @@ void HiZReflectionPass::InvalidateScreenResources() {
 
 void HiZReflectionPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core != nullptr) {
         if (mImpl->LinearSampler != nullptr)
             mImpl->Core->DestroyDescriptor(mImpl->LinearSampler);
@@ -550,7 +550,7 @@ bool HiZReflectionPass::OutputsOwnedByNri() const {
            mImpl->Interop->OwnsTexture(mImpl->Images[1]);
 }
 bool HiZReflectionPass::ComputeOwnedByNri() const {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     return mImpl->Initialized && mImpl->RayPipeline != nullptr &&
            mImpl->FilterPipeline != nullptr && mImpl->DescriptorPool != nullptr;
 #else
@@ -568,5 +568,5 @@ const std::string& HiZReflectionPass::UnavailableReason() const {
     return mImpl->Reason;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

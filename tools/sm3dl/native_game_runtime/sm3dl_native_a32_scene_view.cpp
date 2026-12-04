@@ -1,18 +1,18 @@
-#include "oot3d_native_a32_scene_view.h"
+#include "sm3dl_native_a32_scene_view.h"
 
 #include "a32_runtime.h"
 
 #include <bit>
 #include <cmath>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint32_t kPlayViewOffset = 0x0188U;
 constexpr uint32_t kViewEyeOffset = 0x0030U;
 constexpr uint32_t kViewAtOffset = 0x003CU;
 
-bool ReadFloat(oot3d::recomp::a32::MemoryBus &memory, uint32_t address,
+bool ReadFloat(sm3dl::recomp::a32::MemoryBus &memory, uint32_t address,
                float &value) {
   uint32_t encoded = 0;
   if (!memory.Read32(address, &encoded)) {
@@ -63,7 +63,7 @@ void NativeA32SceneViewProbe::ObservePerspective(
 }
 
 std::optional<NativeA32SceneViewSnapshot>
-NativeA32SceneViewProbe::Capture(oot3d::recomp::a32::MemoryBus &memory) {
+NativeA32SceneViewProbe::Capture(sm3dl::recomp::a32::MemoryBus &memory) {
   if (!mPerspective.has_value()) {
     mLastError = "native perspective has not been observed";
     return std::nullopt;
@@ -119,4 +119,4 @@ const std::string &NativeA32SceneViewProbe::LastError() const {
   return mLastError;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

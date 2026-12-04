@@ -1,11 +1,11 @@
 #pragma once
 
-#include "fast/oot3d/graphics_settings.h"
-#include "fast/oot3d/native_frame_composer.h"
+#include "fast/sm3dl/graphics_settings.h"
+#include "fast/sm3dl/native_frame_composer.h"
 
 #include <cstdint>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct PresentationPacingPolicy {
     uint32_t TargetRateHz = 0;
@@ -46,4 +46,4 @@ ResolvePresentationPacingPolicy(FrameRateMode mode) {
            current.Composition.FixedSampleMultiplier != requested.Composition.FixedSampleMultiplier;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

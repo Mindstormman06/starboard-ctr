@@ -1,8 +1,8 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/renderer_validation_telemetry.h"
+#include "fast/sm3dl/renderer_validation_telemetry.h"
 
 #include <vulkan/vulkan.h>
 
@@ -11,18 +11,18 @@
 namespace Fast {
 
 // Owns the optional Vulkan debug messenger and its instance-creation
-// contract. Validation is enabled only by OOT3D_VULKAN_VALIDATION=1.
-class Oot3dVulkanValidation final {
+// contract. Validation is enabled only by SM3DL_VULKAN_VALIDATION=1.
+class Sm3dlVulkanValidation final {
   public:
-    Oot3dVulkanValidation() = default;
-    ~Oot3dVulkanValidation();
-    Oot3dVulkanValidation(const Oot3dVulkanValidation&) = delete;
-    Oot3dVulkanValidation& operator=(
-        const Oot3dVulkanValidation&) = delete;
+    Sm3dlVulkanValidation() = default;
+    ~Sm3dlVulkanValidation();
+    Sm3dlVulkanValidation(const Sm3dlVulkanValidation&) = delete;
+    Sm3dlVulkanValidation& operator=(
+        const Sm3dlVulkanValidation&) = delete;
 
     void ConfigureFromEnvironment(
         std::vector<const char*>& instanceExtensions,
-        Oot3d::RendererValidationTelemetry& telemetry);
+        Sm3dl::RendererValidationTelemetry& telemetry);
     void ApplyTo(VkInstanceCreateInfo& createInfo);
     void Initialize(VkInstance instance);
     void Shutdown();
@@ -36,7 +36,7 @@ class Oot3dVulkanValidation final {
         const VkDebugUtilsMessengerCallbackDataEXT* callbackData,
         void* userData);
 
-    Oot3d::RendererValidationTelemetry* mTelemetry = nullptr;
+    Sm3dl::RendererValidationTelemetry* mTelemetry = nullptr;
     VkInstance mInstance = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT mMessenger = VK_NULL_HANDLE;
     VkDebugUtilsMessengerCreateInfoEXT mCreateInfo{};

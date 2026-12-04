@@ -1,13 +1,13 @@
 #pragma once
 
 // Compute kernels of the M5 runtime pass of the diffuse screen-space GI
-// (docs/TRIAEVUM_SCREEN_SPACE_GI.md, "M5"). The kernels are the M2-M4 GLSL
+// (docs/SM3DL_SCREEN_SPACE_GI.md, "M5"). The kernels are the M2-M4 GLSL
 // twins unchanged (normal pass, hierarchy level 0 and reduction, M4 gather,
 // geometry pack, temporal accumulation, a-trous level) plus two own kernels
 // that write the composition outputs: the output kernel (the pass's own
 // extent) and the geometry-guided upsampler (a work-scale pass to the output
 // extent). They are precompiled into builtin_pass.spvpack by
-// build_pass_artifacts (the catalogue in fast/oot3d/builtin_pass_shaders.cpp
+// build_pass_artifacts (the catalogue in fast/sm3dl/builtin_pass_shaders.cpp
 // appends BuildDiffuseGiPassKernels()); the pass resolves each kernel by its
 // exact source text, never by name.
 //

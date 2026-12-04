@@ -1,6 +1,6 @@
 #pragma once
 
-// Watchdog de travamento (diagnóstico; oot3d_hang_watchdog.cpp).
+// Watchdog de travamento (diagnóstico; sm3dl_hang_watchdog.cpp).
 //
 // Cada thread que importa (jogo, render, planos PICA, áudio) tem um "slot"
 // com a etapa em que está e um contador de progresso. Marcar uma etapa é um
@@ -19,13 +19,13 @@
 // watchdog se rearma. config/no_hang_watchdog desliga.
 //
 // Fora do Switch só os marcadores existem (iguais, baratos) e a política de
-// detecção, testável no host (oot3d_hang_watchdog_tests).
+// detecção, testável no host (sm3dl_hang_watchdog_tests).
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 
-namespace Oot3dNativeGame::HangWatch {
+namespace Sm3dlNativeGame::HangWatch {
 
 enum class Thread : uint8_t { Game, Render, PicaPlan, HostAudio, SdlAudio, Count };
 
@@ -83,7 +83,7 @@ struct Slot {
 inline Slot gSlots[static_cast<size_t>(Thread::Count)];
 inline thread_local Slot* tSlot = nullptr;
 
-// A thread que chama passa a ser `thread` (oot3d_switch_threads.cpp chama no
+// A thread que chama passa a ser `thread` (sm3dl_switch_threads.cpp chama no
 // PlaceSwitchThread de cada papel).
 inline void Bind(Thread thread, uint32_t nativeHandle) noexcept {
     Slot& slot = gSlots[static_cast<size_t>(thread)];
@@ -277,4 +277,4 @@ void ReportFault(const char* title, const char* details, const FaultFrame& frame
 // Endereço de código como nos relatórios: 0x... e o offset no NRO (+0x...).
 void AppendCodeAddress(Text& text, uint64_t address) noexcept;
 
-} // namespace Oot3dNativeGame::HangWatch
+} // namespace Sm3dlNativeGame::HangWatch

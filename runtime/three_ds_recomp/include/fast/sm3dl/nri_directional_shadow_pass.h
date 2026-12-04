@@ -1,12 +1,12 @@
 #pragma once
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/directional_shadows.h"
-#include "fast/oot3d/effect_graph_pass_barriers.h"
-#include "fast/oot3d/native_scene_view.h"
-#include "fast/oot3d/pica_directional_shadow_lighting.h"
-#include "fast/oot3d/point_shadows.h"
+#include "fast/sm3dl/directional_shadows.h"
+#include "fast/sm3dl/effect_graph_pass_barriers.h"
+#include "fast/sm3dl/native_scene_view.h"
+#include "fast/sm3dl/pica_directional_shadow_lighting.h"
+#include "fast/sm3dl/point_shadows.h"
 #include "fast/renderer3ds/point_shadow_map.h"
 #include "fast/renderer/extension_schedule.h"
 #include "fast/renderer3ds/pica_environment_lighting.h"
@@ -20,7 +20,7 @@
 #include <string>
 #include <optional>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriInteropContext;
 
@@ -215,6 +215,6 @@ class NriDirectionalShadowPass final {
     std::unique_ptr<Impl> mImpl;
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

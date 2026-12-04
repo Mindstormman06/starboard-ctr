@@ -1,8 +1,8 @@
 // Developer-only title build from original SHBIN output tables. No capture input.
-#include "oot3d_native_pica_shader_gen.h"
-#include "oot3d_native_vertex_binaries.h"
-#include "fast/oot3d/pica_directional_shadow_caster.h"
-#include "fast/oot3d/pica_rigid_motion.h"
+#include "sm3dl_native_pica_shader_gen.h"
+#include "sm3dl_native_vertex_binaries.h"
+#include "fast/sm3dl/pica_directional_shadow_caster.h"
+#include "fast/sm3dl/pica_rigid_motion.h"
 #include "fast/renderer/pass_shader_artifact.h"
 #include "fast/renderer3ds/pica_surface_lighting_shader.h"
 #include "spirv_pack_file.h"
@@ -14,11 +14,11 @@
 #include <memory>
 #include <vector>
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 static void Check(bool ok, const std::string& message) { if (!ok) throw std::runtime_error(message); }
 
 int main(int argc, char** argv) try {
-    Check(argc >= 3, "usage: build_vertex_artifacts oot3d_native_vertex.spvpack|--check input.shbin [...]");
+    Check(argc >= 3, "usage: build_vertex_artifacts sm3dl_native_vertex.spvpack|--check input.shbin [...]");
     const bool check = std::string_view(argv[1]) == "--check";
     // Vertex programs first, then the pass programs, each in emission order.
     SpirvPackFile vertexPack, passPack;
@@ -88,7 +88,7 @@ int main(int argc, char** argv) try {
         Check(count && count <= (bytes.size()-8)/4, "invalid DVLE table");
         const size_t p = 8 + count*4;
         Check(word(p) == 0x504c5644U, "not DVLP");
-        auto packet = std::make_unique<Oot3dPicaDrawPacket>();
+        auto packet = std::make_unique<Sm3dlPicaDrawPacket>();
         packet->VertexShader.ProgramWordCount = word(p+12);
         packet->VertexShader.SwizzleWordCount = word(p+20);
         Check(packet->VertexShader.ProgramWordCount <= packet->VertexShader.Program.size() &&
@@ -100,7 +100,7 @@ int main(int argc, char** argv) try {
         for (size_t entry=0; entry<count; ++entry) {
             const size_t d = word(8+4*entry);
             Check(word(d) == 0x454c5644U && ((word(d+4)>>16)&255) == 0, "not a vertex DVLE");
-            Oot3dPicaDecodedDrawState state{};
+            Sm3dlPicaDecodedDrawState state{};
             state.ShaderInterface.VertexMainOffset = word(d+8);
             std::array<uint32_t,16> maps;
             maps.fill(0x1f1f1f1fU);
@@ -133,16 +133,16 @@ int main(int argc, char** argv) try {
             packet->Registers[0x4f] = static_cast<uint32_t>(packed);
             packet->Registers[0x2bd] = state.ShaderInterface.OutputMask;
             packet->Registers[0x2ba] = state.ShaderInterface.VertexMainOffset;
-            Oot3dPicaGeneratedVertexShader translated, reference;
+            Sm3dlPicaGeneratedVertexShader translated, reference;
             std::string error;
-            Check(GenerateOot3dPicaVertexShader(*packet,state,translated,&error,true), error);
-            Check(GenerateOot3dPicaVertexShader(*packet,state,reference,&error), error);
+            Check(GenerateSm3dlPicaVertexShader(*packet,state,translated,&error,true), error);
+            Check(GenerateSm3dlPicaVertexShader(*packet,state,reference,&error), error);
             Check(translated.Source == reference.Source, "offline/native vertex source mismatch");
             emitVertex(translated.Source);
             const auto& temporalProgram = *translated.TemporalProgram;
-            const ::Oot3d::Renderer::PicaTemporalVertexProgramView view{
+            const ::Sm3dl::Renderer::PicaTemporalVertexProgramView view{
                 temporalProgram.Hooks, temporalProgram.PreviousRegisterState, temporalProgram.PreviousMainBody};
-            const auto temporal = Fast::Oot3d::BuildPicaVertexInstrumentation(
+            const auto temporal = Fast::Sm3dl::BuildPicaVertexInstrumentation(
                 translated.Source, translated.StateKey, view, true, false);
             Check(temporal.Applied && temporal.UsedProvidedProgram, "typed temporal vertex emission failed");
             emitVertex(temporal.Source);
@@ -150,17 +150,17 @@ int main(int argc, char** argv) try {
             // surface normal and tint: the always-available programs pair
             // with these exactly as draws request them.
             for (bool temporalOutputs : {false, true}) {
-                const auto surface = Fast::Oot3d::BuildPicaVertexInstrumentation(
+                const auto surface = Fast::Sm3dl::BuildPicaVertexInstrumentation(
                     translated.Source, translated.StateKey, view, temporalOutputs, true);
                 if (surface.Applied && surface.SurfaceApplied) emitVertex(surface.Source);
             }
             // The passes derive from the program and its typed hooks exactly
             // as they do at draw time; a program a pass rejects at draw time
             // (no caster or lighting contract) has none.
-            const auto directional = Fast::Oot3d::BuildPicaDirectionalShadowCasterShader(
+            const auto directional = Fast::Sm3dl::BuildPicaDirectionalShadowCasterShader(
                 translated.Source, translated.StateKey, temporalProgram.Hooks);
             if (directional.Applied()) emitPass(directional.Source);
-            const auto point = Fast::Oot3d::BuildPicaPointShadowCasterShader(
+            const auto point = Fast::Sm3dl::BuildPicaPointShadowCasterShader(
                 translated.Source, translated.StateKey, temporalProgram.Hooks);
             if (point.Applied()) emitPass(point.Source);
             for (bool surfaceLighting : {false, true}) {

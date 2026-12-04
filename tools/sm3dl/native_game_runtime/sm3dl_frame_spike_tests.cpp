@@ -1,10 +1,10 @@
-// Medição por pico (oot3d_frame_spike_log.h), relógio de vsync
-// (oot3d_vsync_clock.h) e pacer ancorado no vsync (config/pacer_vsync).
+// Medição por pico (sm3dl_frame_spike_log.h), relógio de vsync
+// (sm3dl_vsync_clock.h) e pacer ancorado no vsync (config/pacer_vsync).
 // --report imprime a tabela da simulação de deriva.
-#include "oot3d_frame_spike_log.h"
-#include "oot3d_native_cadence_sim.h"
-#include "oot3d_native_presentation_pacer.h"
-#include "oot3d_vsync_clock.h"
+#include "sm3dl_frame_spike_log.h"
+#include "sm3dl_native_cadence_sim.h"
+#include "sm3dl_native_presentation_pacer.h"
+#include "sm3dl_vsync_clock.h"
 
 #include <chrono>
 #include <cmath>
@@ -17,7 +17,7 @@
 
 namespace {
 
-using namespace Oot3dNativeGame;
+using namespace Sm3dlNativeGame;
 
 int gFailures = 0;
 
@@ -408,6 +408,6 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "%d falha(s)\n", gFailures);
     return 1;
   }
-  std::printf("oot3d_frame_spike_tests: ok\n");
+  std::printf("sm3dl_frame_spike_tests: ok\n");
   return 0;
 }

@@ -1,9 +1,9 @@
-#include "fast/oot3d/linear_scene_color.h"
+#include "fast/sm3dl/linear_scene_color.h"
 
 #include <algorithm>
 #include <cmath>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 LinearSceneColorPolicy BuildLinearSceneColorPolicy(
     SceneColorEncoding source) {
@@ -44,7 +44,7 @@ layout(push_constant) uniform LinearSceneColorState {
     uint reserved;
 } state;
 
-vec3 oot3d_srgb_to_linear(vec3 value) {
+vec3 sm3dl_srgb_to_linear(vec3 value) {
     value=max(value,vec3(0.0));
     bvec3 cutoff=lessThanEqual(value,vec3(0.04045));
     vec3 lower=value/12.92;
@@ -58,10 +58,10 @@ void main() {
     vec2 uv=(vec2(pixel)+0.5)/vec2(state.extent);
     vec4 color=texture(sampler2D(pica_scene_color,scene_sampler),uv);
     if(state.decode_srgb!=0u)
-        color.rgb=oot3d_srgb_to_linear(color.rgb);
+        color.rgb=sm3dl_srgb_to_linear(color.rgb);
     imageStore(linear_scene_color,pixel,color);
 }
 )glsl";
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

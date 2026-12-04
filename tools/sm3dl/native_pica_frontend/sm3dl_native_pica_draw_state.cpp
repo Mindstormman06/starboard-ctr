@@ -1,4 +1,4 @@
-#include "oot3d_native_pica_draw_state.h"
+#include "sm3dl_native_pica_draw_state.h"
 
 #include <algorithm>
 #include <bit>
@@ -6,7 +6,7 @@
 #include <limits>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr uint16_t kVertexBaseRegister = 0x200U;
@@ -152,7 +152,7 @@ inline void Unpack4Nibbles(uint32_t word, uint8_t* dst) noexcept {
 inline void PopulateTextureFromPage4(const uint32_t* page4,
                                      uint32_t mainConfig,
                                      size_t textureIndex,
-                                     Oot3dPicaTextureState& result) noexcept {
+                                     Sm3dlPicaTextureState& result) noexcept {
     static constexpr std::array<uint8_t, 3> kTextureConfigOffsets{
         0x01U, 0x11U, 0x19U};
     static constexpr std::array<uint8_t, 3> kTextureFormatOffsets{
@@ -180,8 +180,8 @@ inline void PopulateTextureFromPage4(const uint32_t* page4,
 
 } // namespace
 
-uint8_t Oot3dPicaTextureMipLevelCount(
-    const Oot3dPicaTextureState& texture) noexcept {
+uint8_t Sm3dlPicaTextureMipLevelCount(
+    const Sm3dlPicaTextureState& texture) noexcept {
     if (texture.Width == 0U || texture.Height == 0U) {
         return 0U;
     }
@@ -200,8 +200,8 @@ uint8_t Oot3dPicaTextureMipLevelCount(
         levels, static_cast<uint8_t>(texture.MaxMipLevel + 1U));
 }
 
-std::optional<size_t> Oot3dPicaTextureMipLevelByteSize(
-    const Oot3dPicaTextureState& texture, uint8_t level) noexcept {
+std::optional<size_t> Sm3dlPicaTextureMipLevelByteSize(
+    const Sm3dlPicaTextureState& texture, uint8_t level) noexcept {
     static constexpr std::array<uint8_t, 14> kNibblesPerPixel{
         8, 6, 4, 4, 4, 4, 4, 2, 2, 2, 1, 1, 1, 2};
     if (texture.Width == 0U || texture.Height == 0U || level >= 8U) {
@@ -228,15 +228,15 @@ std::optional<size_t> Oot3dPicaTextureMipLevelByteSize(
     return (texels * kNibblesPerPixel[texture.Format] + 1U) / 2U;
 }
 
-std::optional<size_t> Oot3dPicaTextureMipChainByteSize(
-    const Oot3dPicaTextureState& texture) noexcept {
-    const uint8_t levels = Oot3dPicaTextureMipLevelCount(texture);
+std::optional<size_t> Sm3dlPicaTextureMipChainByteSize(
+    const Sm3dlPicaTextureState& texture) noexcept {
+    const uint8_t levels = Sm3dlPicaTextureMipLevelCount(texture);
     if (levels == 0U) {
         return std::nullopt;
     }
     size_t total = 0U;
     for (uint8_t level = 0U; level < levels; ++level) {
-        const auto bytes = Oot3dPicaTextureMipLevelByteSize(texture, level);
+        const auto bytes = Sm3dlPicaTextureMipLevelByteSize(texture, level);
         if (!bytes.has_value() ||
             total > std::numeric_limits<size_t>::max() - *bytes) {
             return std::nullopt;
@@ -248,12 +248,12 @@ std::optional<size_t> Oot3dPicaTextureMipChainByteSize(
 
 namespace {
 template <typename RegisterSource>
-bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
+bool DecodeSm3dlPicaDrawStateImpl(const RegisterSource& registers,
                                   bool indexed,
                                   uint8_t dirtyGroups,
-                                  Oot3dPicaDecodedDrawState& state,
+                                  Sm3dlPicaDecodedDrawState& state,
                                   std::string* error) {
-    using namespace Oot3dPicaDrawStateDirtyGroup;
+    using namespace Sm3dlPicaDrawStateDirtyGroup;
     const bool dirtyVertex16 = (dirtyGroups & kVertexPage16) != 0U;
     const bool dirtyVertex17 =
         dirtyVertex16 || ((dirtyGroups & kVertexPage17) != 0U);
@@ -399,7 +399,7 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
 
     if (dirtyVertex17) {
         auto& vertex = state.VertexInput;
-        const auto decodeLoader = [&](Oot3dPicaVertexLoaderState& loader,
+        const auto decodeLoader = [&](Sm3dlPicaVertexLoaderState& loader,
                                       uint32_t word0, uint32_t word1,
                                       uint32_t word2) noexcept {
             if ((word0 | word1 | word2) == 0U) {
@@ -435,7 +435,7 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
                 const uint32_t descriptor = vertexFormatLow >> (index * 4U);
                 auto& attribute = vertex.Attributes[index];
                 attribute.Format =
-                    static_cast<Oot3dPicaVertexFormat>(descriptor & 3U);
+                    static_cast<Sm3dlPicaVertexFormat>(descriptor & 3U);
                 attribute.ComponentCount =
                     static_cast<uint8_t>(((descriptor >> 2U) & 3U) + 1U);
                 attribute.Default = (attributeMask & (1U << index)) != 0U;
@@ -445,7 +445,7 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
                     vertexFormatHigh >> ((index - 8U) * 4U);
                 auto& attribute = vertex.Attributes[index];
                 attribute.Format =
-                    static_cast<Oot3dPicaVertexFormat>(descriptor & 3U);
+                    static_cast<Sm3dlPicaVertexFormat>(descriptor & 3U);
                 attribute.ComponentCount =
                     static_cast<uint8_t>(((descriptor >> 2U) & 3U) + 1U);
                 attribute.Default =
@@ -502,18 +502,18 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
         output.FragmentOperationMode = fragmentOperationMode;
         output.Blend.Enabled = (fragmentOperation & (1U << 8U)) != 0U;
         output.Blend.ColorEquation =
-            static_cast<Oot3dPicaBlendEquation>(colorEquation);
+            static_cast<Sm3dlPicaBlendEquation>(colorEquation);
         output.Blend.AlphaEquation =
-            static_cast<Oot3dPicaBlendEquation>(alphaEquation);
-        output.Blend.SourceColor = static_cast<Oot3dPicaBlendFactor>(srcColor);
+            static_cast<Sm3dlPicaBlendEquation>(alphaEquation);
+        output.Blend.SourceColor = static_cast<Sm3dlPicaBlendFactor>(srcColor);
         output.Blend.DestinationColor =
-            static_cast<Oot3dPicaBlendFactor>(dstColor);
-        output.Blend.SourceAlpha = static_cast<Oot3dPicaBlendFactor>(srcAlpha);
+            static_cast<Sm3dlPicaBlendFactor>(dstColor);
+        output.Blend.SourceAlpha = static_cast<Sm3dlPicaBlendFactor>(srcAlpha);
         output.Blend.DestinationAlpha =
-            static_cast<Oot3dPicaBlendFactor>(dstAlpha);
+            static_cast<Sm3dlPicaBlendFactor>(dstAlpha);
         output.Blend.ConstantColor =
             DecodeColor(page8[kBlendConstantRegister & 31U]);
-        output.LogicOperation = static_cast<Oot3dPicaLogicOperation>(
+        output.LogicOperation = static_cast<Sm3dlPicaLogicOperation>(
             page8[kLogicOperationRegister & 31U] & 0xFU);
         const uint32_t depthColorMask = page8[kDepthColorMaskRegister & 31U];
         output.ColorWriteMask = framebuffer.ColorWriteEnabled
@@ -528,16 +528,16 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
             framebuffer.DepthStencilWriteEnabled && requestedDepthWrite;
         output.Depth.Compare =
             requestedDepthTest
-                ? static_cast<Oot3dPicaCompareFunction>(
+                ? static_cast<Sm3dlPicaCompareFunction>(
                       (depthColorMask >> 4U) & 7U)
-                : Oot3dPicaCompareFunction::Always;
+                : Sm3dlPicaCompareFunction::Always;
 
         const uint32_t stencilFunction = page8[kStencilFunctionRegister & 31U];
         const uint32_t stencilOperation = page8[kStencilOperationRegister & 31U];
         auto& stencil = output.Stencil;
         stencil.Enabled = (stencilFunction & 1U) != 0U &&
                           framebuffer.DepthFormat == 3U;
-        stencil.Compare = static_cast<Oot3dPicaCompareFunction>(
+        stencil.Compare = static_cast<Sm3dlPicaCompareFunction>(
             (stencilFunction >> 4U) & 7U);
         stencil.WriteMask = framebuffer.DepthStencilWriteEnabled
                                 ? static_cast<uint8_t>(
@@ -547,16 +547,16 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
             (stencilFunction >> 16U) & 0xFFU);
         stencil.CompareMask = static_cast<uint8_t>(
             (stencilFunction >> 24U) & 0xFFU);
-        stencil.Fail = static_cast<Oot3dPicaStencilAction>(
+        stencil.Fail = static_cast<Sm3dlPicaStencilAction>(
             stencilOperation & 7U);
-        stencil.DepthFail = static_cast<Oot3dPicaStencilAction>(
+        stencil.DepthFail = static_cast<Sm3dlPicaStencilAction>(
             (stencilOperation >> 4U) & 7U);
-        stencil.Pass = static_cast<Oot3dPicaStencilAction>(
+        stencil.Pass = static_cast<Sm3dlPicaStencilAction>(
             (stencilOperation >> 8U) & 7U);
     }
 
     if (dirtyVpScissor) {
-        state.CullMode = static_cast<Oot3dPicaCullMode>(cullMode);
+        state.CullMode = static_cast<Sm3dlPicaCullMode>(cullMode);
         auto& viewport = state.Viewport;
         viewport.HalfWidth =
             DecodeFloat24(page2[kViewportHalfWidthRegister & 31U] & 0xFFFFFFU);
@@ -574,7 +574,7 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
         viewport.WideCanvasShift = 0.0F;
 
         auto& scissor = state.Scissor;
-        scissor.Mode = static_cast<Oot3dPicaScissorMode>(scissorMode);
+        scissor.Mode = static_cast<Sm3dlPicaScissorMode>(scissorMode);
         const uint32_t scissorBegin = page3[kScissorBeginRegister & 31U];
         const uint32_t scissorEnd = page3[kScissorEndRegister & 31U];
         scissor.X1 = static_cast<uint16_t>(scissorBegin & 0x3FFU);
@@ -600,7 +600,7 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
 
     if ((dirtyGroups & kTopology) != 0U) {
         const uint32_t* page18 = RegisterPagePtr(registers, 0x240U >> 5U);
-        state.Topology = static_cast<Oot3dPicaPrimitiveTopology>(
+        state.Topology = static_cast<Sm3dlPicaPrimitiveTopology>(
             (page18[kTriangleTopologyRegister & 31U] >> 8U) & 3U);
     }
 
@@ -609,52 +609,52 @@ bool DecodeOot3dPicaDrawStateImpl(const RegisterSource& registers,
 }
 } // namespace
 
-bool DecodeOot3dPicaDrawState(const std::array<uint32_t, 0x300>& registers,
+bool DecodeSm3dlPicaDrawState(const std::array<uint32_t, 0x300>& registers,
                               bool indexed,
-                              Oot3dPicaDecodedDrawState& state,
+                              Sm3dlPicaDecodedDrawState& state,
                               std::string* error) {
-    return DecodeOot3dPicaDrawStateImpl(
-        registers, indexed, Oot3dPicaDrawStateDirtyGroup::kAll, state, error);
+    return DecodeSm3dlPicaDrawStateImpl(
+        registers, indexed, Sm3dlPicaDrawStateDirtyGroup::kAll, state, error);
 }
 
-bool DecodeOot3dPicaDrawState(Fast::Renderer3ds::PicaPagedRegisterView registers,
+bool DecodeSm3dlPicaDrawState(Fast::Renderer3ds::PicaPagedRegisterView registers,
                               bool indexed,
-                              Oot3dPicaDecodedDrawState& state,
+                              Sm3dlPicaDecodedDrawState& state,
                               std::string* error) {
     if (!registers.Valid()) {
         SetError(error, "PICA register view is invalid");
         return false;
     }
-    return DecodeOot3dPicaDrawStateImpl(
-        registers, indexed, Oot3dPicaDrawStateDirtyGroup::kAll, state, error);
+    return DecodeSm3dlPicaDrawStateImpl(
+        registers, indexed, Sm3dlPicaDrawStateDirtyGroup::kAll, state, error);
 }
 
-bool DecodeOot3dPicaDrawState(const Oot3dPicaDrawPacket& packet,
-                              Oot3dPicaDecodedDrawState& state,
+bool DecodeSm3dlPicaDrawState(const Sm3dlPicaDrawPacket& packet,
+                              Sm3dlPicaDecodedDrawState& state,
                               std::string* error) {
-    return DecodeOot3dPicaDrawState(
+    return DecodeSm3dlPicaDrawState(
         static_cast<Fast::Renderer3ds::PicaPagedRegisterView>(packet.Registers),
         packet.Indexed, state, error);
 }
 
-bool DecodeOot3dPicaDrawStatePartial(
+bool DecodeSm3dlPicaDrawStatePartial(
     const std::array<uint32_t, 0x300>& registers, bool indexed,
-    uint8_t dirtyGroups, Oot3dPicaDecodedDrawState& state,
+    uint8_t dirtyGroups, Sm3dlPicaDecodedDrawState& state,
     std::string* error) {
-    return DecodeOot3dPicaDrawStateImpl(
+    return DecodeSm3dlPicaDrawStateImpl(
         registers, indexed, dirtyGroups, state, error);
 }
 
-bool DecodeOot3dPicaDrawStatePartial(
+bool DecodeSm3dlPicaDrawStatePartial(
     Fast::Renderer3ds::PicaPagedRegisterView registers, bool indexed,
-    uint8_t dirtyGroups, Oot3dPicaDecodedDrawState& state,
+    uint8_t dirtyGroups, Sm3dlPicaDecodedDrawState& state,
     std::string* error) {
     if (!registers.Valid()) {
         SetError(error, "PICA register view is invalid");
         return false;
     }
-    return DecodeOot3dPicaDrawStateImpl(
+    return DecodeSm3dlPicaDrawStateImpl(
         registers, indexed, dirtyGroups, state, error);
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

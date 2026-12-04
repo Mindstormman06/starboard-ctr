@@ -10,7 +10,7 @@
 #include <Windows.h>
 #endif
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 
 // Optional OS scheduling support for the calling presentation thread. No
 // process-wide priority, registry or timer-resolution changes. Thread-affine.
@@ -69,4 +69,4 @@ private:
 #endif
 };
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

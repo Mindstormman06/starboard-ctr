@@ -1,4 +1,4 @@
-#include "oot3d_savestate_library.h"
+#include "sm3dl_savestate_library.h"
 #include "ship/config/ConfigPersistence.h"
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 constexpr const char* kSettingsSuffix = "+settings";
@@ -210,4 +210,4 @@ std::string SavestateLibrary::PreferencesError() const {
   return mPreferencesError;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

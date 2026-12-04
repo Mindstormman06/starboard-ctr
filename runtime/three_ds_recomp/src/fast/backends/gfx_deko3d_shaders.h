@@ -1,6 +1,6 @@
 #pragma once
 // deko3d shaders (Switch): precompiled DKSH from shadercache/deko3d.pack
-// (tools/oot3d/deko3d_shader_pack.py), loaded into code memory at first use.
+// (tools/sm3dl/deko3d_shader_pack.py), loaded into code memory at first use.
 // Nothing is compiled on the render thread: a stage missing from the pack
 // makes the program unavailable (the draw then uses the parametric uber
 // fragment program, or is skipped and counted), and its GLSL text is saved to

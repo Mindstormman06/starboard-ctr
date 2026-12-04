@@ -1,6 +1,6 @@
-#include "oot3d_native_scenario_bootstrap.h"
+#include "sm3dl_native_scenario_bootstrap.h"
 
-#include "oot3d_native_a32_process.h"
+#include "sm3dl_native_a32_process.h"
 
 #include <nlohmann/json.hpp>
 
@@ -13,10 +13,10 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
-constexpr const char *kCatalogFormat = "oot3d_structural_scenario_catalog_v2";
+constexpr const char *kCatalogFormat = "sm3dl_structural_scenario_catalog_v2";
 constexpr const char *kAcceptedTransitionIdentity =
     "requested_entrance_observed_before_target_scene";
 constexpr const char *kNativeDepartureCompletion = "complete_after_settle";
@@ -331,7 +331,7 @@ bool NativeScenarioBootstrap::Advance(NativeA32Process &process,
       mStats.CompleteGuestFrame = guestFrame;
       mStats.CompletionReason = "native_transition_after_settle";
       mStats.Status = NativeScenarioBootstrapStatus::Complete;
-      std::cout << "oot3d_native_game: scenario " << mRecipe.Id
+      std::cout << "sm3dl_native_game: scenario " << mRecipe.Id
                 << " completed when native gameplay requested entrance "
                 << pendingEntrance << " after " << readyElapsed
                 << " target frames\n";
@@ -345,7 +345,7 @@ bool NativeScenarioBootstrap::Advance(NativeA32Process &process,
       mStats.CompleteGuestFrame = guestFrame;
       mStats.CompletionReason = "full_capture_budget";
       mStats.Status = NativeScenarioBootstrapStatus::Complete;
-      std::cout << "oot3d_native_game: scenario " << mRecipe.Id
+      std::cout << "sm3dl_native_game: scenario " << mRecipe.Id
                 << " completed structural capture at guest frame " << guestFrame
                 << '\n';
     }
@@ -369,7 +369,7 @@ bool NativeScenarioBootstrap::Advance(NativeA32Process &process,
     mStats.ReadyGuestFrame = guestFrame;
     mStats.Status = NativeScenarioBootstrapStatus::Settling;
     mReachedTarget = true;
-    std::cout << "oot3d_native_game: scenario " << mRecipe.Id
+    std::cout << "sm3dl_native_game: scenario " << mRecipe.Id
               << " reached native entrance " << mRecipe.EntranceIndex
               << " as resolved entrance " << currentEntrance
               << " at guest frame " << guestFrame << '\n';
@@ -417,7 +417,7 @@ bool NativeScenarioBootstrap::Advance(NativeA32Process &process,
   }
   mStats.RequestGuestFrame = guestFrame;
   mStats.Status = NativeScenarioBootstrapStatus::Requested;
-  std::cout << "oot3d_native_game: scenario " << mRecipe.Id
+  std::cout << "sm3dl_native_game: scenario " << mRecipe.Id
             << " requested native entrance " << mRecipe.EntranceIndex
             << " from PlayState 0x" << std::hex << playStateAddress << std::dec
             << " effect " << static_cast<uint32_t>(mStats.TransitionEffect)
@@ -524,4 +524,4 @@ nlohmann::json NativeScenarioBootstrap::ToJson() const {
   };
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

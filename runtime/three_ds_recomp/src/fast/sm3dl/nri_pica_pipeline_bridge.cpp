@@ -1,17 +1,17 @@
-#include "fast/oot3d/nri_pica_pipeline_bridge.h"
+#include "fast/sm3dl/nri_pica_pipeline_bridge.h"
 
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 
-#include "fast/oot3d/nri_interop_context.h"
+#include "fast/sm3dl/nri_interop_context.h"
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 
 #include <cstdlib>
 #include <string_view>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 class NriPicaPipelineBridge::InteropAdapter final
     : public Renderer3ds::NriPicaInterop {
@@ -26,7 +26,7 @@ class NriPicaPipelineBridge::InteropAdapter final
         return mContext.UnavailableReason();
     }
 
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     bool WrapBuffer(VkBuffer buffer, uint64_t size,
                     uint8_t* mappedMemory) override {
         return mContext.WrapBuffer(buffer, size, mappedMemory);
@@ -86,9 +86,9 @@ bool NriPicaPipelineBridge::Initialize(NriInteropContext& interop, bool pipeline
     mInteropAdapter = std::make_unique<InteropAdapter>(interop);
     mContext = &interop;
     const char* ownedDraws =
-        std::getenv("OOT3D_GRAPHICS_NRI_PICA_DRAWS");
+        std::getenv("SM3DL_GRAPHICS_NRI_PICA_DRAWS");
     const char* ownedUploads =
-        std::getenv("OOT3D_GRAPHICS_NRI_PICA_UPLOADS");
+        std::getenv("SM3DL_GRAPHICS_NRI_PICA_UPLOADS");
     const Renderer3ds::NriPicaExecutionConfig config{
         2U,
         512U,
@@ -107,7 +107,7 @@ bool NriPicaPipelineBridge::Initialize(NriInteropContext& interop, bool pipeline
 
 bool NriPicaPipelineBridge::InitializePipelineCache(std::span<const uint8_t> data) {
     const bool initialized = mBridge.InitializePipelineCache(data);
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     // Every pipeline of the device (effect passes, casters) creates from and
     // adds to the same persisted cache.
     if (mContext != nullptr)
@@ -160,7 +160,7 @@ void NriPicaPipelineBridge::Forget(VkPipeline pipeline) {
 }
 void NriPicaPipelineBridge::Reset() { mBridge.Reset(); }
 void NriPicaPipelineBridge::Shutdown() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mContext != nullptr) NriInteropAccess::LendPipelineCache(*mContext, nullptr);
 #endif
     mContext = nullptr;
@@ -199,6 +199,6 @@ const std::string& NriPicaPipelineBridge::UnavailableReason() const {
     return mBridge.UnavailableReason();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 
 #endif

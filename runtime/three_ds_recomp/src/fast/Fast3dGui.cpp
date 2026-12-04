@@ -13,19 +13,19 @@ namespace Fast {
 void FlushDeferredWindowClear(); // gfx_opengl.h (its GL headers stay out)
 }
 #endif
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
 #include "fast/backends/gfx_vulkan.h"
 #endif
 #include "fast/resource/type/Texture.h"
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/graphics_settings_runtime.h"
-#include "fast/oot3d/graphics_settings_window.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/graphics_settings_runtime.h"
+#include "fast/sm3dl/graphics_settings_window.h"
 #endif
 #if defined(__SWITCH__)
-#include "fast/oot3d/debug_menu.h"
+#include "fast/sm3dl/debug_menu.h"
 #include <functional>
 #include <algorithm>
-#include "fast/oot3d/graphics_settings_window.h"
+#include "fast/sm3dl/graphics_settings_window.h"
 #endif
 #include "ship/window/gui/resource/GuiTextureFactory.h"
 #include "ship/resource/File.h"
@@ -67,9 +67,9 @@ IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARA
 
 namespace Fast {
 namespace {
-#ifdef ENABLE_OOT3D_VULKAN
-class Oot3dGraphicsSettingsPersistence final
-    : public Oot3d::GraphicsSettingsPersistencePort {
+#ifdef ENABLE_SM3DL_VULKAN
+class Sm3dlGraphicsSettingsPersistence final
+    : public Sm3dl::GraphicsSettingsPersistencePort {
   public:
     bool LoadRoot(nlohmann::json& root) override {
         auto* context = Ship::Context::GetRawInstance();
@@ -93,17 +93,17 @@ class Oot3dGraphicsSettingsPersistence final
     }
 };
 
-class Oot3dGraphicsSettingsWindow final : public Ship::GuiWindow {
+class Sm3dlGraphicsSettingsWindow final : public Ship::GuiWindow {
   public:
-    Oot3dGraphicsSettingsWindow()
-        : GuiWindow("gOpenWindows.Oot3dGraphics", false,
-                    "OOT3D Graphics", ImVec2(560.0F, 760.0F)) {
+    Sm3dlGraphicsSettingsWindow()
+        : GuiWindow("gOpenWindows.Sm3dlGraphics", false,
+                    "SM3DL Graphics", ImVec2(560.0F, 760.0F)) {
         // A previous session may have saved the window open. Always start closed.
         SetVisibility(false);
     }
 
     void Draw() override {
-        auto& runtime = Oot3d::GraphicsSettingsRuntime::Instance();
+        auto& runtime = Sm3dl::GraphicsSettingsRuntime::Instance();
         // Closing or collapsing F1 must not strand a deferred slider save.
         if (!IsVisible() || !ImGui::IsAnyItemActive()) runtime.SavePending();
         if (IsVisible()) {
@@ -115,7 +115,7 @@ class Oot3dGraphicsSettingsWindow final : public Ship::GuiWindow {
                 maximum);
         }
         GuiWindow::Draw();
-        if (!IsVisible()) Oot3d::EndGraphicsSettingsPreviews();
+        if (!IsVisible()) Sm3dl::EndGraphicsSettingsPreviews();
     }
 
   protected:
@@ -126,16 +126,16 @@ class Oot3dGraphicsSettingsWindow final : public Ship::GuiWindow {
     }
 
   private:
-    Oot3d::GraphicsSettingsPanel mPanel;
+    Sm3dl::GraphicsSettingsPanel mPanel;
 };
 
-class Oot3dDisplayConfirmationWindow final : public Ship::GuiWindow {
+class Sm3dlDisplayConfirmationWindow final : public Ship::GuiWindow {
   public:
-    Oot3dDisplayConfirmationWindow() : GuiWindow("", false, "Display confirmation") {}
+    Sm3dlDisplayConfirmationWindow() : GuiWindow("", false, "Display confirmation") {}
     void Draw() override {
-        SetVisibility(Oot3d::GraphicsSettingsRuntime::Instance().PresentationStatus().Phase ==
-                      Oot3d::PresentationTransactionPhase::AwaitingConfirmation);
-        Oot3d::DrawDisplayConfirmation();
+        SetVisibility(Sm3dl::GraphicsSettingsRuntime::Instance().PresentationStatus().Phase ==
+                      Sm3dl::PresentationTransactionPhase::AwaitingConfirmation);
+        Sm3dl::DrawDisplayConfirmation();
     }
   protected:
     void InitElement() override {}
@@ -143,12 +143,12 @@ class Oot3dDisplayConfirmationWindow final : public Ship::GuiWindow {
     void DrawElement() override {}
 };
 
-class Oot3dHostNoticeWindow final : public Ship::GuiWindow {
+class Sm3dlHostNoticeWindow final : public Ship::GuiWindow {
   public:
-    Oot3dHostNoticeWindow() : GuiWindow("", false, "Host notice") {}
+    Sm3dlHostNoticeWindow() : GuiWindow("", false, "Host notice") {}
     void Draw() override {
-        SetVisibility(Oot3d::HostNoticeActive());
-        Oot3d::DrawHostNotice();
+        SetVisibility(Sm3dl::HostNoticeActive());
+        Sm3dl::DrawHostNotice();
     }
   protected:
     void InitElement() override {}
@@ -157,12 +157,12 @@ class Oot3dHostNoticeWindow final : public Ship::GuiWindow {
 };
 
 
-struct Oot3dMousePosition {
+struct Sm3dlMousePosition {
     float X = 0.0F;
     float Y = 0.0F;
 };
 
-Oot3dMousePosition GetOot3dMousePosition(SDL_Window* window) {
+Sm3dlMousePosition GetSm3dlMousePosition(SDL_Window* window) {
 #ifdef _WIN32
     SDL_SysWMinfo wmInfo{};
     SDL_VERSION(&wmInfo.version);
@@ -192,7 +192,7 @@ Oot3dMousePosition GetOot3dMousePosition(SDL_Window* window) {
     return {static_cast<float>(mouseX), static_cast<float>(mouseY)};
 }
 
-void BindOot3dMainViewport(SDL_Window* window) {
+void BindSm3dlMainViewport(SDL_Window* window) {
     // Runtime profile changes can rebuild ImGui platform state after the SDL
     // backend initialized it. Keep the sole Vulkan window bound explicitly so
     // the stock backend accepts keyboard, text, wheel and focus events too.
@@ -210,7 +210,7 @@ void BindOot3dMainViewport(SDL_Window* window) {
 #endif
 }
 
-int Oot3dMouseButtonIndex(uint8_t button) {
+int Sm3dlMouseButtonIndex(uint8_t button) {
     switch (button) {
         case SDL_BUTTON_LEFT:
             return 0;
@@ -227,7 +227,7 @@ int Oot3dMouseButtonIndex(uint8_t button) {
     }
 }
 
-ImGuiMouseSource Oot3dMouseSource(uint32_t which) {
+ImGuiMouseSource Sm3dlMouseSource(uint32_t which) {
     return which == SDL_TOUCH_MOUSEID ? ImGuiMouseSource_TouchScreen
                                       : ImGuiMouseSource_Mouse;
 }
@@ -296,18 +296,18 @@ Fast3dGui::Fast3dGui() : Ship::Gui() {
 
 #if defined(__SWITCH__)
 namespace {
-// The console's debug menu (fast/oot3d/debug_menu.h): L3+R3 opens it; the
+// The console's debug menu (fast/sm3dl/debug_menu.h): L3+R3 opens it; the
 // controller navigates (D-pad/stick, A selects, B goes back, L/R switch tabs).
-class Oot3dDebugMenuWindow final : public Ship::GuiWindow {
+class Sm3dlDebugMenuWindow final : public Ship::GuiWindow {
   public:
-    Oot3dDebugMenuWindow()
-        : GuiWindow("gOpenWindows.TriAevumDebug", false, "TriAevum Debug",
+    Sm3dlDebugMenuWindow()
+        : GuiWindow("gOpenWindows.Sm3dlDebug", false, "Sm3dl Debug",
                     ImVec2(900.0F, 600.0F)) {
         SetVisibility(false);
     }
 
     void Draw() override {
-        const bool open = Oot3d::DebugMenuOpen();
+        const bool open = Sm3dl::DebugMenuOpen();
         auto& io = ImGui::GetIO();
         if (open != IsVisible()) {
             SetVisibility(open);
@@ -329,7 +329,7 @@ class Oot3dDebugMenuWindow final : public Ship::GuiWindow {
         ImGui::SetNextWindowBgAlpha(0.92F);
         GuiWindow::Draw();
         // Closed with the window's X: the game takes the input back.
-        if (!IsVisible()) Oot3d::DebugMenuOpenFlag().store(false, std::memory_order_relaxed);
+        if (!IsVisible()) Sm3dl::DebugMenuOpenFlag().store(false, std::memory_order_relaxed);
     }
 
   protected:
@@ -339,7 +339,7 @@ class Oot3dDebugMenuWindow final : public Ship::GuiWindow {
         // Readable on a TV: about twice the default font at 1080p.
         ImGui::SetWindowFontScale(std::max(1.0F, ImGui::GetMainViewport()->WorkSize.y / 540.0F));
         ImGui::TextDisabled("L3+R3 fecha  |  A seleciona  B volta  L/R troca de aba");
-        Oot3d::DrawApplicationSettingsTabs();
+        Sm3dl::DrawApplicationSettingsTabs();
     }
 };
 } // namespace
@@ -350,17 +350,17 @@ Fast3dGui::Fast3dGui(std::vector<std::shared_ptr<Ship::GuiWindow>> guiWindows) :
 
 void Fast3dGui::Init(GuiWindowInitData windowImpl) {
     mImpl = windowImpl;
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
-        Oot3d::InstallGraphicsSettingsPersistencePort(
-            std::make_shared<Oot3dGraphicsSettingsPersistence>());
-        AddGuiWindow(std::make_shared<Oot3dGraphicsSettingsWindow>());
-        AddGuiWindow(std::make_shared<Oot3dDisplayConfirmationWindow>());
-        AddGuiWindow(std::make_shared<Oot3dHostNoticeWindow>());
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
+        Sm3dl::InstallGraphicsSettingsPersistencePort(
+            std::make_shared<Sm3dlGraphicsSettingsPersistence>());
+        AddGuiWindow(std::make_shared<Sm3dlGraphicsSettingsWindow>());
+        AddGuiWindow(std::make_shared<Sm3dlDisplayConfirmationWindow>());
+        AddGuiWindow(std::make_shared<Sm3dlHostNoticeWindow>());
     }
 #endif
 #if defined(__SWITCH__)
-    AddGuiWindow(std::make_shared<Oot3dDebugMenuWindow>());
+    AddGuiWindow(std::make_shared<Sm3dlDebugMenuWindow>());
 #endif
     Gui::Init();
 }
@@ -369,11 +369,11 @@ bool Fast3dGui::SupportsViewports() {
     if (Deko3dRendererSelected()) {
         return false;
     }
-#ifdef ENABLE_OOT3D_VULKAN
+#ifdef ENABLE_SM3DL_VULKAN
     // The Vulkan backend owns one swapchain only. Letting ImGui create SDL
     // platform windows leaves those windows without renderer swapchains and
     // can invalidate ImGui_ImplSDL2_ViewportData during a mode change.
-    if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+    if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         return false;
     }
 #endif
@@ -404,30 +404,30 @@ void Fast3dGui::HandleWindowEvents(Fast::WindowEvent event) {
             Ship::Mobile::ImGuiProcessEvent(ImGui::GetIO().WantTextInput);
 #endif
             break;
-#ifdef ENABLE_OOT3D_VULKAN
-        case WindowBackend::FAST3D_SDL_OOT3D_VULKAN: {
+#ifdef ENABLE_SM3DL_VULKAN
+        case WindowBackend::FAST3D_SDL_SM3DL_VULKAN: {
             const SDL_Event& sdlEvent =
                 *static_cast<const SDL_Event*>(event.Sdl.Event);
             auto* window = static_cast<SDL_Window*>(mImpl.Vulkan.Window);
             ImGuiIO& io = ImGui::GetIO();
             io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
-            BindOot3dMainViewport(window);
-            const Oot3dMousePosition mousePosition =
-                GetOot3dMousePosition(window);
+            BindSm3dlMainViewport(window);
+            const Sm3dlMousePosition mousePosition =
+                GetSm3dlMousePosition(window);
             switch (sdlEvent.type) {
                 case SDL_MOUSEMOTION:
-                    io.AddMouseSourceEvent(Oot3dMouseSource(sdlEvent.motion.which));
+                    io.AddMouseSourceEvent(Sm3dlMouseSource(sdlEvent.motion.which));
                     io.AddMousePosEvent(mousePosition.X, mousePosition.Y);
                     break;
                 case SDL_MOUSEBUTTONDOWN:
                 case SDL_MOUSEBUTTONUP: {
                     const int buttonIndex =
-                        Oot3dMouseButtonIndex(sdlEvent.button.button);
+                        Sm3dlMouseButtonIndex(sdlEvent.button.button);
                     if (buttonIndex >= 0) {
                         // Position must precede the transition so ImGui's
                         // trickled queue evaluates the click in this frame.
                         io.AddMouseSourceEvent(
-                            Oot3dMouseSource(sdlEvent.button.which));
+                            Sm3dlMouseSource(sdlEvent.button.which));
                         io.AddMousePosEvent(mousePosition.X, mousePosition.Y);
                         io.AddMouseButtonEvent(
                             buttonIndex,
@@ -436,7 +436,7 @@ void Fast3dGui::HandleWindowEvents(Fast::WindowEvent event) {
                     break;
                 }
                 case SDL_MOUSEWHEEL:
-                    io.AddMouseSourceEvent(Oot3dMouseSource(sdlEvent.wheel.which));
+                    io.AddMouseSourceEvent(Sm3dlMouseSource(sdlEvent.wheel.which));
 #if SDL_VERSION_ATLEAST(2, 0, 18)
                     io.AddMouseWheelEvent(-sdlEvent.wheel.preciseX,
                                           sdlEvent.wheel.preciseY);
@@ -453,7 +453,7 @@ void Fast3dGui::HandleWindowEvents(Fast::WindowEvent event) {
                     if (sdlEvent.type == SDL_KEYDOWN &&
                         sdlEvent.key.keysym.scancode == SDL_SCANCODE_F1 &&
                         sdlEvent.key.repeat == 0) {
-                        ToggleOot3dGraphicsWindow();
+                        ToggleSm3dlGraphicsWindow();
                     }
                     // Host renderer shortcuts must not also reach ImGui bindings.
                     if (sdlEvent.key.keysym.scancode != SDL_SCANCODE_F1 &&
@@ -479,12 +479,12 @@ void Fast3dGui::HandleWindowEvents(Fast::WindowEvent event) {
     }
 }
 
-void Fast3dGui::ToggleOot3dGraphicsWindow() {
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend != WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+void Fast3dGui::ToggleSm3dlGraphicsWindow() {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend != WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         return;
     }
-    const auto settingsWindow = GetGuiWindow("OOT3D Graphics");
+    const auto settingsWindow = GetGuiWindow("SM3DL Graphics");
     if (settingsWindow != nullptr) {
         settingsWindow->ToggleVisibility();
     }
@@ -493,16 +493,16 @@ void Fast3dGui::ToggleOot3dGraphicsWindow() {
 
 void Fast3dGui::DrawMenu() {
     Ship::Gui::DrawMenu();
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         const bool hostUiVisible = GetAnyGuiWindowVisible();
-        if (hostUiVisible != mOot3dGraphicsWindowVisible) {
-            mOot3dGraphicsWindowVisible = hostUiVisible;
+        if (hostUiVisible != mSm3dlGraphicsWindowVisible) {
+            mSm3dlGraphicsWindowVisible = hostUiVisible;
             const auto shipWindow =
                 Ship::Context::GetRawInstance()->GetWindow();
             const auto mouse = shipWindow->GetMouseStateManager();
-            mouse->SetForceCursorVisibility(mOot3dGraphicsWindowVisible);
-            if (mOot3dGraphicsWindowVisible) {
+            mouse->SetForceCursorVisibility(mSm3dlGraphicsWindowVisible);
+            if (mSm3dlGraphicsWindowVisible) {
                 shipWindow->SetMouseCapture(false);
                 shipWindow->SetCursorVisibility(true);
                 mouse->ResetCursorVisibilityTimer();
@@ -526,8 +526,8 @@ void Fast3dGui::ImGuiWMInit() {
                 ImGui_ImplSDL2_InitForOpenGL(static_cast<SDL_Window*>(mImpl.Opengl.Window), mImpl.Opengl.Context);
             }
             break;
-#ifdef ENABLE_OOT3D_VULKAN
-        case WindowBackend::FAST3D_SDL_OOT3D_VULKAN:
+#ifdef ENABLE_SM3DL_VULKAN
+        case WindowBackend::FAST3D_SDL_SM3DL_VULKAN:
             ImGui_ImplSDL2_InitForVulkan(static_cast<SDL_Window*>(mImpl.Vulkan.Window));
             break;
 #endif
@@ -559,8 +559,8 @@ void Fast3dGui::ImGuiWMShutdown() {
             }
             break;
 #endif
-#ifdef ENABLE_OOT3D_VULKAN
-        case WindowBackend::FAST3D_SDL_OOT3D_VULKAN:
+#ifdef ENABLE_SM3DL_VULKAN
+        case WindowBackend::FAST3D_SDL_SM3DL_VULKAN:
             ImGui_ImplSDL2_Shutdown();
             break;
 #endif
@@ -615,8 +615,8 @@ void Fast3dGui::ImGuiBackendInit() {
         default:
             break;
     }
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         if (auto interpreter = mInterpreter.lock()) {
             auto* api = dynamic_cast<GfxRenderingAPIVulkan*>(interpreter->GetCurrentRenderingAPI());
             if (api != nullptr) api->InitImGuiBackend();
@@ -626,8 +626,8 @@ void Fast3dGui::ImGuiBackendInit() {
 }
 
 void Fast3dGui::ImGuiBackendShutdown() {
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         if (auto interpreter = mInterpreter.lock()) {
             auto* api = dynamic_cast<GfxRenderingAPIVulkan*>(interpreter->GetCurrentRenderingAPI());
             if (api != nullptr) api->ShutdownImGuiBackend();
@@ -736,8 +736,8 @@ void Fast3dGui::ImGuiBackendNewFrame() {
         default:
             break;
     }
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         if (auto interpreter = mInterpreter.lock()) {
             auto* api = dynamic_cast<GfxRenderingAPIVulkan*>(interpreter->GetCurrentRenderingAPI());
             if (api != nullptr && !mRendererRouting.Synchronous) {
@@ -752,16 +752,16 @@ void Fast3dGui::ImGuiBackendNewFrame() {
 #endif
 }
 
-void Fast3dGui::SyncOot3dVulkanMousePosition() {
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend != WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+void Fast3dGui::SyncSm3dlVulkanMousePosition() {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend != WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         return;
     }
     auto* window = static_cast<SDL_Window*>(mImpl.Vulkan.Window);
     const bool focused = SDL_GetMouseFocus() == window ||
                          SDL_GetKeyboardFocus() == window;
     ImGuiIO& io = ImGui::GetIO();
-    const Oot3dMousePosition mousePosition = GetOot3dMousePosition(window);
+    const Sm3dlMousePosition mousePosition = GetSm3dlMousePosition(window);
     // Re-publish after ImGui_ImplSDL2_NewFrame so this Vulkan-only bridge wins
     // over any stale position retained by the stock backend.
     if (focused) {
@@ -792,12 +792,12 @@ void Fast3dGui::ImGuiWMNewFrame() {
     switch (mImpl.Backend) {
         case WindowBackend::FAST3D_SDL_OPENGL:
         case WindowBackend::FAST3D_SDL_METAL:
-#ifdef ENABLE_OOT3D_VULKAN
-        case WindowBackend::FAST3D_SDL_OOT3D_VULKAN:
+#ifdef ENABLE_SM3DL_VULKAN
+        case WindowBackend::FAST3D_SDL_SM3DL_VULKAN:
 #endif
             ImGui_ImplSDL2_NewFrame();
-#ifdef ENABLE_OOT3D_VULKAN
-            if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+#ifdef ENABLE_SM3DL_VULKAN
+            if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
                 // This renderer owns only the main SDL Vulkan swapchain.
                 // Reassert the invariant every frame because runtime/profile
                 // initialization may mutate ImGui configuration after Gui::Init.
@@ -805,7 +805,7 @@ void Fast3dGui::ImGuiWMNewFrame() {
                 // SDL's Win32 coordinates become inconsistent after some
                 // resize/mode transitions. Publish the native-client mapping
                 // last so ImGui always uses the renderer's layout space.
-                SyncOot3dVulkanMousePosition();
+                SyncSm3dlVulkanMousePosition();
             }
 #endif
             break;
@@ -882,8 +882,8 @@ void Fast3dGui::ImGuiRenderDrawData(ImDrawData* data) {
         default:
             break;
     }
-#ifdef ENABLE_OOT3D_VULKAN
-    if (mImpl.Backend == WindowBackend::FAST3D_SDL_OOT3D_VULKAN) {
+#ifdef ENABLE_SM3DL_VULKAN
+    if (mImpl.Backend == WindowBackend::FAST3D_SDL_SM3DL_VULKAN) {
         if (auto interpreter = mInterpreter.lock()) {
             auto* api = dynamic_cast<GfxRenderingAPIVulkan*>(interpreter->GetCurrentRenderingAPI());
             if (api != nullptr && mRendererRouting.Deferred && data != nullptr) {

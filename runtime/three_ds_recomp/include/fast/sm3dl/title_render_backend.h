@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct TitlePresentationSettingsView {
     // 0 windowed, 1 borderless desktop, 2 exclusive fullscreen.
@@ -34,7 +34,7 @@ struct TitleSceneViewSubmission {
     uint64_t WorldIdentity = 0;
 };
 
-// Optional renderer hooks owned by the OOT3D title adapter. Other Nintendo
+// Optional renderer hooks owned by the SM3DL title adapter. Other Nintendo
 // 3DS games provide their own adapter while sharing the PICA backend contract.
 class TitleRenderBackend {
   public:
@@ -47,7 +47,7 @@ class TitleRenderBackend {
         const TitlePresentationSettingsView&,
         std::string* error = nullptr) {
         if (error != nullptr) {
-            *error = "renderer cannot apply OOT3D presentation settings";
+            *error = "renderer cannot apply SM3DL presentation settings";
         }
         return false;
     }
@@ -65,4 +65,4 @@ class TitleRenderBackend {
     }
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

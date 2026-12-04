@@ -1,15 +1,15 @@
-#include "triaevum_ctr_filesystem_client_bridge.h"
+#include "sm3dl_ctr_filesystem_client_bridge.h"
 
 #include <algorithm>
 #include <limits>
 #include <utility>
 
-namespace Oot3dNativeGame {
+namespace Sm3dlNativeGame {
 namespace {
 
 class ServiceBackedCtrFile final : public NativeA32CtrFile {
   public:
-    ServiceBackedCtrFile(triaevum::module::FilesystemServiceClientV1& client,
+    ServiceBackedCtrFile(sm3dl::module::FilesystemServiceClientV1& client,
                          uint64_t handle, uint64_t size)
         : mClient(client), mHandle(handle), mSize(size) {}
 
@@ -24,9 +24,9 @@ class ServiceBackedCtrFile final : public NativeA32CtrFile {
         if (returnedSize == nullptr) {
             return false;
         }
-        triaevum::module::FilesystemReadResultV1 result;
+        sm3dl::module::FilesystemReadResultV1 result;
         const auto status = mClient.Read(mHandle, offset, destination, &result);
-        if (status != TRIAEVUM_MODULE_OK_V1) {
+        if (status != SM3DL_MODULE_OK_V1) {
             return false;
         }
         *returnedSize = result.returnedSize;
@@ -40,7 +40,7 @@ class ServiceBackedCtrFile final : public NativeA32CtrFile {
             return false;
         }
         const auto status = mClient.Write(mHandle, offset, data, writtenSize);
-        if (status != TRIAEVUM_MODULE_OK_V1) {
+        if (status != SM3DL_MODULE_OK_V1) {
             return false;
         }
         mSize = std::max(mSize, offset + *writtenSize);
@@ -48,7 +48,7 @@ class ServiceBackedCtrFile final : public NativeA32CtrFile {
     }
 
     bool Resize(uint64_t size) override {
-        if (mClient.Resize(mHandle, size) != TRIAEVUM_MODULE_OK_V1) {
+        if (mClient.Resize(mHandle, size) != SM3DL_MODULE_OK_V1) {
             return false;
         }
         mSize = size;
@@ -58,50 +58,50 @@ class ServiceBackedCtrFile final : public NativeA32CtrFile {
     uint64_t Size() const noexcept override { return mSize; }
 
   private:
-    triaevum::module::FilesystemServiceClientV1& mClient;
+    sm3dl::module::FilesystemServiceClientV1& mClient;
     uint64_t mHandle = 0U;
     uint64_t mSize = 0U;
 };
 
 } // namespace
 
-TriAevumCtrFilesystemClientBridge::TriAevumCtrFilesystemClientBridge(
-    triaevum::module::FilesystemServiceClientV1& client)
+Sm3dlCtrFilesystemClientBridge::Sm3dlCtrFilesystemClientBridge(
+    sm3dl::module::FilesystemServiceClientV1& client)
     : mClient(client) {}
 
-bool TriAevumCtrFilesystemClientBridge::EnsureSaveRoot() {
+bool Sm3dlCtrFilesystemClientBridge::EnsureSaveRoot() {
     return mClient.IsAvailable();
 }
 
-bool TriAevumCtrFilesystemClientBridge::RemoveFile(std::string_view path, bool* removed) {
-    return mClient.RemoveFile(TRIAEVUM_FILESYSTEM_SAVE_V1, path, removed) == TRIAEVUM_MODULE_OK_V1;
+bool Sm3dlCtrFilesystemClientBridge::RemoveFile(std::string_view path, bool* removed) {
+    return mClient.RemoveFile(SM3DL_FILESYSTEM_SAVE_V1, path, removed) == SM3DL_MODULE_OK_V1;
 }
 
-bool TriAevumCtrFilesystemClientBridge::Open(
+bool Sm3dlCtrFilesystemClientBridge::Open(
     NativeA32CtrFilesystemRoot root, std::string_view path, uint32_t flags,
     std::shared_ptr<NativeA32CtrFile>* file) {
     if (file == nullptr || path.empty()) {
         return false;
     }
-    TriAevumFilesystemOpenFlagsV1 serviceFlags = 0U;
+    Sm3dlFilesystemOpenFlagsV1 serviceFlags = 0U;
     serviceFlags |= (flags & NativeA32CtrFileOpenRead) != 0U
-                        ? TRIAEVUM_FILESYSTEM_OPEN_READ_V1
+                        ? SM3DL_FILESYSTEM_OPEN_READ_V1
                         : 0U;
     serviceFlags |= (flags & NativeA32CtrFileOpenWrite) != 0U
-                        ? TRIAEVUM_FILESYSTEM_OPEN_WRITE_V1
+                        ? SM3DL_FILESYSTEM_OPEN_WRITE_V1
                         : 0U;
     serviceFlags |= (flags & NativeA32CtrFileOpenCreate) != 0U
-                        ? TRIAEVUM_FILESYSTEM_OPEN_CREATE_V1
+                        ? SM3DL_FILESYSTEM_OPEN_CREATE_V1
                         : 0U;
     serviceFlags |= (flags & NativeA32CtrFileOpenTruncate) != 0U
-                        ? TRIAEVUM_FILESYSTEM_OPEN_TRUNCATE_V1
+                        ? SM3DL_FILESYSTEM_OPEN_TRUNCATE_V1
                         : 0U;
-    triaevum::module::FilesystemOpenResultV1 opened;
+    sm3dl::module::FilesystemOpenResultV1 opened;
     const auto status = mClient.Open(root == NativeA32CtrFilesystemRoot::Content
-                                         ? TRIAEVUM_FILESYSTEM_CONTENT_V1
-                                         : TRIAEVUM_FILESYSTEM_SAVE_V1,
+                                         ? SM3DL_FILESYSTEM_CONTENT_V1
+                                         : SM3DL_FILESYSTEM_SAVE_V1,
                                      path, serviceFlags, &opened);
-    if (status != TRIAEVUM_MODULE_OK_V1) {
+    if (status != SM3DL_MODULE_OK_V1) {
         return false;
     }
     *file = std::make_shared<ServiceBackedCtrFile>(mClient, opened.handle,
@@ -109,4 +109,4 @@ bool TriAevumCtrFilesystemClientBridge::Open(
     return true;
 }
 
-} // namespace Oot3dNativeGame
+} // namespace Sm3dlNativeGame

@@ -1,21 +1,21 @@
-#include "fast/oot3d/ambient_occlusion_pass.h"
-#ifdef ENABLE_OOT3D_VULKAN
-#include "fast/oot3d/nri_effect_graph_transient_image_arena.h"
-#include "fast/oot3d/nri_interop_context.h"
-#include "fast/oot3d/resource_state_tracker.h"
+#include "fast/sm3dl/ambient_occlusion_pass.h"
+#ifdef ENABLE_SM3DL_VULKAN
+#include "fast/sm3dl/nri_effect_graph_transient_image_arena.h"
+#include "fast/sm3dl/nri_interop_context.h"
+#include "fast/sm3dl/resource_state_tracker.h"
 #include "fast/renderer/gtao_shader.h"
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
 #include "nri_interop_internal.h"
 #endif
 #include <algorithm>
 #include <array>
 #include <stdexcept>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 struct AmbientOcclusionPass::Impl {
     VkDevice Device = VK_NULL_HANDLE;
     NriInteropContext* Interop = nullptr;
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     nri::CoreInterface* Core = nullptr;
     nri::PipelineLayout* Layout = nullptr;
     std::array<nri::Pipeline*, 2> Pipelines{};
@@ -48,7 +48,7 @@ bool AmbientOcclusionPass::Initialize(VkPhysicalDevice physical, VkDevice device
         mImpl->Reason = interop.UnavailableReason();
         return false;
     }
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)physical;
     return false;
 #else
@@ -128,7 +128,7 @@ bool AmbientOcclusionPass::Configure(const NriEffectGraphTransientImageBinding& 
     if (mImpl->Width == output.Width && mImpl->Height == output.Height && mImpl->Output.Image == output.Texture.Image &&
         mImpl->OutputStates == output.StateTracker && mImpl->Inputs == inputs && mImpl->Formats == formats)
         return true;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     return false;
 #else
     if (mImpl->Width != 0 && !mImpl->Interop->CompleteRecordedWork())
@@ -200,7 +200,7 @@ bool AmbientOcclusionPass::Execute(uint32_t frameSlot, const PerspectiveViewStat
         output->CompletionAccess != ResourceAccess::ShaderRead || !output->DownstreamRead || view.NearPlane <= 0 ||
         view.FarPlane <= view.NearPlane)
         return false;
-#ifndef ENABLE_OOT3D_NRI
+#ifndef ENABLE_SM3DL_NRI
     (void)frameSlot;
     (void)settings;
     (void)coordinates;
@@ -266,7 +266,7 @@ bool AmbientOcclusionPass::Execute(uint32_t frameSlot, const PerspectiveViewStat
 #endif
 }
 void AmbientOcclusionPass::InvalidateScreenResources() {
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core && mImpl->Pool)
         mImpl->Core->DestroyDescriptorPool(mImpl->Pool);
     mImpl->Pool = nullptr;
@@ -285,7 +285,7 @@ void AmbientOcclusionPass::InvalidateScreenResources() {
 }
 void AmbientOcclusionPass::Shutdown() {
     InvalidateScreenResources();
-#ifdef ENABLE_OOT3D_NRI
+#ifdef ENABLE_SM3DL_NRI
     if (mImpl->Core) {
         if (mImpl->Sampler)
             mImpl->Core->DestroyDescriptor(mImpl->Sampler);
@@ -316,5 +316,5 @@ const EffectPassBarrierExecution& AmbientOcclusionPass::LastBarrierExecution() c
 const std::string& AmbientOcclusionPass::UnavailableReason() const {
     return mImpl->Reason;
 }
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl
 #endif

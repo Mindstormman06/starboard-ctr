@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fast/oot3d/pica_attachment_contract.h"
+#include "fast/sm3dl/pica_attachment_contract.h"
 #include "fast/renderer/extension_contract.h"
 #include "fast/renderer/extension_resource_graph.h"
 
@@ -12,7 +12,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 using EffectStage = ::Fast::Renderer::ExtensionStage;
 using EffectContractKind = ::Fast::Renderer::ExtensionContractKind;
@@ -89,9 +89,9 @@ enum class EffectResource : uint8_t {
 static_assert(static_cast<uint32_t>(EffectResource::Count) <= 64U);
 
 [[nodiscard]] ::Fast::Renderer::ExtensionResourceIdentity
-BuildOot3dEffectResourceIdentity(EffectResource resource) noexcept;
+BuildSm3dlEffectResourceIdentity(EffectResource resource) noexcept;
 [[nodiscard]] std::optional<EffectResource>
-ResolveOot3dEffectResourceIdentity(
+ResolveSm3dlEffectResourceIdentity(
     const ::Fast::Renderer::ExtensionResourceIdentity& identity) noexcept;
 
 using EffectResourceAccess = ::Fast::Renderer::ExtensionResourceAccess;
@@ -253,4 +253,4 @@ enum class PicaExtensionPass : uint8_t {
 // PICA outputs the enabled renderer extensions actually require.
 [[nodiscard]] CompiledEffectGraph BuildPicaExtensionGraph(const PicaAttachmentFeatureRequests& requests);
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

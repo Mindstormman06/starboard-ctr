@@ -25,9 +25,9 @@ except ImportError:
     from native_process import run_native, native_helper_environment
 
 
-FORMAT = "triaevum_shader_preparation_v1"
-RENDERER_FORMAT = "triaevum_renderer_shader_preparation_v1"
-RENDERER_CONTRACT = "triaevum_renderer_shader_compiler_v1"
+FORMAT = "sm3dl_shader_preparation_v1"
+RENDERER_FORMAT = "sm3dl_renderer_shader_preparation_v1"
+RENDERER_CONTRACT = "sm3dl_renderer_shader_compiler_v1"
 
 
 def _pack_header(path: Path, schema: int) -> int:

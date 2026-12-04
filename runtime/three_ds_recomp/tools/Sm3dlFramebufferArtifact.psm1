@@ -1,7 +1,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-function Read-Oot3dFramebufferBmp {
+function Read-Sm3dlFramebufferBmp {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -50,7 +50,7 @@ function Read-Oot3dFramebufferBmp {
     }
 }
 
-function Get-Oot3dFramebufferMetrics {
+function Get-Sm3dlFramebufferMetrics {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -114,7 +114,7 @@ function Get-Oot3dFramebufferMetrics {
     }
 }
 
-function Compare-Oot3dFramebufferBmp {
+function Compare-Sm3dlFramebufferBmp {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -221,7 +221,7 @@ function Compare-Oot3dFramebufferBmp {
     }
 }
 
-function Get-Oot3dFramebufferSequenceMetrics {
+function Get-Sm3dlFramebufferSequenceMetrics {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -236,12 +236,12 @@ function Get-Oot3dFramebufferSequenceMetrics {
     $framebuffers = @(
         $Paths |
             ForEach-Object {
-                Read-Oot3dFramebufferBmp -Path $_
+                Read-Sm3dlFramebufferBmp -Path $_
             }
     )
     $pairs = @()
     for ($index = 1; $index -lt $framebuffers.Count; ++$index) {
-        $pairs += Compare-Oot3dFramebufferBmp `
+        $pairs += Compare-Sm3dlFramebufferBmp `
             -Reference $framebuffers[$index - 1] `
             -Candidate $framebuffers[$index] `
             -ChangedPixelThreshold $ChangedPixelThreshold `
@@ -285,7 +285,7 @@ function Get-Oot3dFramebufferSequenceMetrics {
 }
 
 Export-ModuleMember -Function `
-    Read-Oot3dFramebufferBmp, `
-    Get-Oot3dFramebufferMetrics, `
-    Compare-Oot3dFramebufferBmp, `
-    Get-Oot3dFramebufferSequenceMetrics
+    Read-Sm3dlFramebufferBmp, `
+    Get-Sm3dlFramebufferMetrics, `
+    Compare-Sm3dlFramebufferBmp, `
+    Get-Sm3dlFramebufferSequenceMetrics

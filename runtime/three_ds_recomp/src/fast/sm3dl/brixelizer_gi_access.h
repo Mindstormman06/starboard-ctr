@@ -3,13 +3,13 @@
 // Provider-private bridge between the scene distance field and the GI passes
 // that trace it. Included only where the FidelityFX Brixelizer SDK is built.
 
-#include "fast/oot3d/brixelizer_scene.h"
+#include "fast/sm3dl/brixelizer_scene.h"
 
 #include <FidelityFX/host/backends/vk/ffx_vk.h>
 #include <FidelityFX/host/ffx_brixelizer.h>
 #include <FidelityFX/host/ffx_brixelizergi.h>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 struct BrixelizerSceneGiAccess {
     // The field's FidelityFX backend, created for the field and
@@ -26,4 +26,4 @@ struct BrixelizerSceneGiAccess {
                      FfxBrixelizerGIDispatchDescription& dispatch);
 };
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

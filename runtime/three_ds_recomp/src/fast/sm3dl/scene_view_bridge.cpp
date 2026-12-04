@@ -1,8 +1,8 @@
-#include "fast/oot3d/scene_view_bridge.h"
+#include "fast/sm3dl/scene_view_bridge.h"
 
 #include <functional>
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 
 size_t SceneViewBridge::KeyHash::operator()(const SceneViewKey& key) const {
     size_t value = std::hash<uint64_t>{}(key.RenderTargetNamespace);
@@ -40,4 +40,4 @@ void SceneViewBridge::ResetHistory() {
     mPreviousByView.clear();
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

@@ -1,7 +1,7 @@
-#include "oot3d_native_pica_azahar_capture.h"
+#include "sm3dl_native_pica_azahar_capture.h"
 
-#include "oot3d_native_pica_draw_state.h"
-#include "oot3d_native_pica_fragment_shader_gen.h"
+#include "sm3dl_native_pica_draw_state.h"
+#include "sm3dl_native_pica_fragment_shader_gen.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -46,7 +46,7 @@ nlohmann::json MakeDrawEvent() {
          nlohmann::json::array({nlohmann::json::array({1U, 2U, 3U, 4U})})}}},
       {"gs_uniforms", {{"f", nlohmann::json::array()}}},
       {"shader_identity",
-       {{"format", "oot3d.azahar.pica_shader_identity.v1"},
+       {{"format", "sm3dl.azahar.pica_shader_identity.v1"},
         {"vertex",
          {{"program_hash", "0x1111"},
           {"swizzle_hash", "0x2222"},
@@ -66,10 +66,10 @@ nlohmann::json MakeDrawEvent() {
 
 void TestValidCaptureDecodesThroughProductionFrontend() {
   auto event = MakeDrawEvent();
-  Oot3dNativeGame::Oot3dPicaDrawPacket packet;
-  Oot3dNativeGame::Oot3dAzaharPicaDrawMetadata metadata;
+  Sm3dlNativeGame::Sm3dlPicaDrawPacket packet;
+  Sm3dlNativeGame::Sm3dlAzaharPicaDrawMetadata metadata;
   std::string error;
-  Require(Oot3dNativeGame::DecodeOot3dAzaharPicaDraw(event, packet, metadata,
+  Require(Sm3dlNativeGame::DecodeSm3dlAzaharPicaDraw(event, packet, metadata,
                                                      &error),
           error);
   Require(packet.CommandListAddress == 0x12345678U,
@@ -84,11 +84,11 @@ void TestValidCaptureDecodesThroughProductionFrontend() {
   Require(metadata.FragmentConfigHash == "0x3333",
           "fragment identity was not decoded");
 
-  Oot3dNativeGame::Oot3dPicaDecodedDrawState state;
-  Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(packet, state, &error),
+  Sm3dlNativeGame::Sm3dlPicaDecodedDrawState state;
+  Require(Sm3dlNativeGame::DecodeSm3dlPicaDrawState(packet, state, &error),
           error);
-  Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader shader;
-  Require(Oot3dNativeGame::GenerateOot3dPicaFragmentShader(packet, state,
+  Sm3dlNativeGame::Sm3dlPicaGeneratedFragmentShader shader;
+  Require(Sm3dlNativeGame::GenerateSm3dlPicaFragmentShader(packet, state,
                                                            shader, &error),
           error);
   Require(!shader.Source.empty(), "production fragment source is empty");
@@ -97,10 +97,10 @@ void TestValidCaptureDecodesThroughProductionFrontend() {
 void TestMalformedRegisterRangeIsRejected() {
   auto event = MakeDrawEvent();
   event["register_snapshot"]["complete"]["last"] = "0x2FE";
-  Oot3dNativeGame::Oot3dPicaDrawPacket packet;
-  Oot3dNativeGame::Oot3dAzaharPicaDrawMetadata metadata;
+  Sm3dlNativeGame::Sm3dlPicaDrawPacket packet;
+  Sm3dlNativeGame::Sm3dlAzaharPicaDrawMetadata metadata;
   std::string error;
-  Require(!Oot3dNativeGame::DecodeOot3dAzaharPicaDraw(event, packet, metadata,
+  Require(!Sm3dlNativeGame::DecodeSm3dlAzaharPicaDraw(event, packet, metadata,
                                                       &error),
           "malformed register range was accepted");
   Require(error.find("invalid range") != std::string::npos,
@@ -109,46 +109,46 @@ void TestMalformedRegisterRangeIsRejected() {
 
 void TestPipelineKeyMatchesCoverageTuple() {
   auto event = MakeDrawEvent();
-  Oot3dNativeGame::Oot3dPicaDrawPacket packet;
-  Oot3dNativeGame::Oot3dAzaharPicaDrawMetadata metadata;
+  Sm3dlNativeGame::Sm3dlPicaDrawPacket packet;
+  Sm3dlNativeGame::Sm3dlAzaharPicaDrawMetadata metadata;
   std::string error;
-  Require(Oot3dNativeGame::DecodeOot3dAzaharPicaDraw(event, packet, metadata,
+  Require(Sm3dlNativeGame::DecodeSm3dlAzaharPicaDraw(event, packet, metadata,
                                                      &error),
           error);
   const auto expected = nlohmann::json::array(
       {nlohmann::json::array({"0x1111", "0x2222", 3U, 4U, 5U}), nullptr,
        "0x3333", 0U, "arrays"});
-  Require(Oot3dNativeGame::BuildOot3dAzaharPipelineKey(metadata) ==
+  Require(Sm3dlNativeGame::BuildSm3dlAzaharPipelineKey(metadata) ==
               expected.dump(),
           "pipeline tuple does not match the coverage schema");
 }
 
 void TestSeedResourcesAndBounds() {
-  using namespace Oot3dNativeGame;
+  using namespace Sm3dlNativeGame;
   auto event = nlohmann::json{{"event", "shader_seed_program"},
                             {"program", {"0x88000000", "0x00000001"}},
                             {"swizzles", {"0x12345678"}}};
-  Oot3dPicaShaderState shader;
+  Sm3dlPicaShaderState shader;
   shader.FloatUniforms[0][0] = 7.0F;
   std::string error;
-  Require(DecodeOot3dAzaharShaderSeedProgram(event, shader, &error), error);
+  Require(DecodeSm3dlAzaharShaderSeedProgram(event, shader, &error), error);
   Require(shader.ProgramWordCount == 2 && shader.SwizzleWordCount == 1 &&
           shader.Program[0] == 0x88000000U && shader.Swizzles[0] == 0x12345678U,
           "seed program not decoded");
   Require(shader.FloatUniforms[0][0] == 7.0F, "seed program overwrote live uniforms");
   event["program"] = nlohmann::json::array();
-  Require(!DecodeOot3dAzaharShaderSeedProgram(event, shader, &error), "empty seed accepted");
+  Require(!DecodeSm3dlAzaharShaderSeedProgram(event, shader, &error), "empty seed accepted");
   event["program"] = {0x100000000ULL};
-  Require(!DecodeOot3dAzaharShaderSeedProgram(event, shader, &error), "wide seed word accepted");
+  Require(!DecodeSm3dlAzaharShaderSeedProgram(event, shader, &error), "wide seed word accepted");
   event["program"] = std::vector<uint32_t>(4097, 0);
-  Require(!DecodeOot3dAzaharShaderSeedProgram(event, shader, &error), "oversized seed accepted");
+  Require(!DecodeSm3dlAzaharShaderSeedProgram(event, shader, &error), "oversized seed accepted");
 
   constexpr size_t count = 24 * 256 + 128 * 4 + 256 * 2;
   std::vector<uint32_t> words(count);
   for (size_t i = 0; i < count; ++i) words[i] = static_cast<uint32_t>(i);
   event = {{"event", "shader_seed_luts"}, {"format", "pica_lut_words_v1"}, {"words", words}};
-  Oot3dPicaDrawPacket packet;
-  Require(DecodeOot3dAzaharShaderSeedLuts(event, packet, &error), error);
+  Sm3dlPicaDrawPacket packet;
+  Require(DecodeSm3dlAzaharShaderSeedLuts(event, packet, &error), error);
   Require(packet.LightingLuts && packet.LightingLuts->Entry(23, 255) == 6143,
           "lighting seed layout mismatch");
   Require(packet.ProcTexLuts.Noise[0] == 6144 && packet.ProcTexLuts.ColorMap[0] == 6272 &&
@@ -157,7 +157,7 @@ void TestSeedResourcesAndBounds() {
           packet.FogLut[127] == 7167, "procedural/fog seed layout mismatch");
   Require(packet.LightingLuts->ContentHashAvailable, "seed LUT identity unavailable");
   event["words"].erase(event["words"].end() - 1);
-  Require(!DecodeOot3dAzaharShaderSeedLuts(event, packet, &error), "short LUT seed accepted");
+  Require(!DecodeSm3dlAzaharShaderSeedLuts(event, packet, &error), "short LUT seed accepted");
 }
 
 } // namespace
@@ -168,10 +168,10 @@ int main() {
     TestMalformedRegisterRangeIsRejected();
     TestPipelineKeyMatchesCoverageTuple();
     TestSeedResourcesAndBounds();
-    std::cout << "OOT3D Azahar capture adapter tests passed\n";
+    std::cout << "SM3DL Azahar capture adapter tests passed\n";
     return EXIT_SUCCESS;
   } catch (const std::exception &exception) {
-    std::cerr << "OOT3D Azahar capture adapter tests failed: "
+    std::cerr << "SM3DL Azahar capture adapter tests failed: "
               << exception.what() << '\n';
     return EXIT_FAILURE;
   }

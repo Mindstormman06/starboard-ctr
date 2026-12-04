@@ -15,15 +15,15 @@
 namespace {
 
 using namespace PicaVertexProgramTestAssembler;
-using Oot3dNativeGame::EvaluatePicaVertexProgramOnCpu;
-using Oot3dNativeGame::PicaVertexProgramCpuInput;
-using Oot3dNativeGame::PicaVertexProgramCpuResult;
+using Sm3dlNativeGame::EvaluatePicaVertexProgramOnCpu;
+using Sm3dlNativeGame::PicaVertexProgramCpuInput;
+using Sm3dlNativeGame::PicaVertexProgramCpuResult;
 using Vec4 = std::array<float, 4>;
 
 std::string gSection;
 
 [[noreturn]] void Fail(std::string_view message) {
-    std::cerr << "oot3d_pica_vertex_program_cpu_tests: [" << gSection << "] " << message << '\n';
+    std::cerr << "sm3dl_pica_vertex_program_cpu_tests: [" << gSection << "] " << message << '\n';
     std::exit(1);
 }
 
@@ -847,7 +847,7 @@ void TestFloatRules() {
 // row read through a0.y, a projection, a texture coordinate and a branch.
 void TestRowTracking() {
     gSection = "row tracking";
-    using Rows = Oot3dNativeGame::PicaVertexProgramCpuTaint::Rows;
+    using Rows = Sm3dlNativeGame::PicaVertexProgramCpuTaint::Rows;
     const auto rows = [](std::initializer_list<unsigned> list) {
         Rows result{};
         for (const unsigned row : list) result[row / 64U] |= uint64_t{1} << (row % 64U);
@@ -893,7 +893,7 @@ void TestRowTracking() {
         input.FloatUniforms = &shader.Floats;
         input.IntegerUniforms = &shader.Integers;
         input.BooleanUniforms = &shader.Booleans;
-        Oot3dNativeGame::PicaVertexProgramCpuTaint taint;
+        Sm3dlNativeGame::PicaVertexProgramCpuTaint taint;
         input.Taint = &taint;
         const auto result = EvaluatePicaVertexProgramOnCpu(input, shader.Inputs);
         Require(result.Completed, "program did not complete");
@@ -921,7 +921,7 @@ void TestRowTracking() {
 namespace ReferenceEvaluator {
 
 using Vector = std::array<float, 4>;
-using Rows = Oot3dNativeGame::PicaVertexProgramCpuTaint::Rows;
+using Rows = Sm3dlNativeGame::PicaVertexProgramCpuTaint::Rows;
 using RowVector = std::array<Rows, 4>;
 constexpr uint32_t kMaximumSteps = 20000U;
 
@@ -1496,8 +1496,8 @@ void TestRandomEquivalenceAgainstReference() {
 
             // 3. Taint + FloatUniformReads evaluation (every 4th trial to keep test runtime ~0.2 s).
             if ((trial & 3U) == 0U) {
-                Oot3dNativeGame::PicaVertexProgramCpuTaint taintFast;
-                Oot3dNativeGame::PicaVertexProgramCpuTaint taintRef;
+                Sm3dlNativeGame::PicaVertexProgramCpuTaint taintFast;
+                Sm3dlNativeGame::PicaVertexProgramCpuTaint taintRef;
                 taintFast.Discrete = {~uint64_t{0}, ~uint64_t{0}}; // verify evaluation clears Taint
                 inFast.Taint = &taintFast;
                 inRef.Taint = &taintRef;
@@ -1602,6 +1602,6 @@ int main() {
     TestRowTracking();
     TestRandomEquivalenceAgainstReference();
     TestProgramIdentityCache();
-    std::cout << "oot3d_pica_vertex_program_cpu_tests: ok\n";
+    std::cout << "sm3dl_pica_vertex_program_cpu_tests: ok\n";
     return 0;
 }

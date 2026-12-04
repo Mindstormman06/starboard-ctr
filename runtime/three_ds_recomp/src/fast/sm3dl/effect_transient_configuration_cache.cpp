@@ -1,6 +1,6 @@
-#include "fast/oot3d/effect_transient_configuration_cache.h"
+#include "fast/sm3dl/effect_transient_configuration_cache.h"
 
-namespace Fast::Oot3d {
+namespace Fast::Sm3dl {
 namespace {
 
 [[nodiscard]] bool SameSlot(
@@ -135,4 +135,4 @@ size_t EffectTransientConfigurationCache::Count() const noexcept {
     return count;
 }
 
-} // namespace Fast::Oot3d
+} // namespace Fast::Sm3dl

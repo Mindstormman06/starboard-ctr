@@ -21,7 +21,7 @@ def source_contract_errors(paths, read_bytes, policy):
             continue
         try:
             manifest = json.loads(read_bytes(relative))
-            if not isinstance(manifest, dict) or manifest.get("format") != "triaevum_public_source_unit_v1":
+            if not isinstance(manifest, dict) or manifest.get("format") != "sm3dl_public_source_unit_v1":
                 raise ValueError("unsupported source unit format")
             files = manifest.get("files")
             if not isinstance(files, list) or not files:
