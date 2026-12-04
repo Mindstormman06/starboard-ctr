@@ -4748,6 +4748,233 @@ bool InterpolateRigidTransform3x4(
         before, after, start, alpha, colOk, colA, colB, colCosA, colCosB, output);
 }
 
+// Polar decomposition M = R * S (R in SO(3), S symmetric 3x3) for non-rigid
+// skeletal palette bones (e.g. non-uniform parent scale composed with child
+// rotation, which shears the combined 3x3 bone matrix). Higham Frobenius-scaled
+// Newton iteration in double precision converges in 3-6 iterations.
+struct DecomposedPolar3x4 {
+    float R[3][3];
+    float S[3][3];
+    float Translation[3];
+    bool Reflected;
+};
+
+[[gnu::noinline]] bool TryDecomposePolar3x4(
+    const std::array<std::array<float, 4>, 96>& rows, size_t start,
+    DecomposedPolar3x4& out) noexcept {
+    const auto& r0 = rows[start];
+    const auto& r1 = rows[start + 1U];
+    const auto& r2 = rows[start + 2U];
+    const double m[3][3] = {
+        {static_cast<double>(r0[0]), static_cast<double>(r0[1]), static_cast<double>(r0[2])},
+        {static_cast<double>(r1[0]), static_cast<double>(r1[1]), static_cast<double>(r1[2])},
+        {static_cast<double>(r2[0]), static_cast<double>(r2[1]), static_cast<double>(r2[2])},
+    };
+    const double t0 = static_cast<double>(r0[3]);
+    const double t1 = static_cast<double>(r1[3]);
+    const double t2 = static_cast<double>(r2[3]);
+    double frobSq = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) frobSq += m[i][j] * m[i][j];
+    }
+    const double totalSq = frobSq + t0 * t0 + t1 * t1 + t2 * t2;
+    if (!(totalSq < 1.0e36) || !(frobSq > 1.0e-8)) return false;
+
+    const double det =
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+        m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+        m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    const double rms = std::sqrt(frobSq / 3.0);
+    if (!(std::fabs(det) > 1.0e-4 * rms * rms * rms)) return false;
+
+    out.Reflected = det < 0.0;
+    const double sign = out.Reflected ? -1.0 : 1.0;
+    double x[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) x[i][j] = sign * m[i][j];
+    }
+
+    for (int iter = 0; iter < 16; ++iter) {
+        double c[3][3];
+        c[0][0] =  (x[1][1] * x[2][2] - x[1][2] * x[2][1]);
+        c[0][1] =  (x[1][2] * x[2][0] - x[1][0] * x[2][2]);
+        c[0][2] =  (x[1][0] * x[2][1] - x[1][1] * x[2][0]);
+        c[1][0] =  (x[0][2] * x[2][1] - x[0][1] * x[2][2]);
+        c[1][1] =  (x[0][0] * x[2][2] - x[0][2] * x[2][0]);
+        c[1][2] =  (x[0][1] * x[2][0] - x[0][0] * x[2][1]);
+        c[2][0] =  (x[0][1] * x[1][2] - x[0][2] * x[1][1]);
+        c[2][1] =  (x[0][2] * x[1][0] - x[0][0] * x[1][2]);
+        c[2][2] =  (x[0][0] * x[1][1] - x[0][1] * x[1][0]);
+        const double detX = x[0][0] * c[0][0] + x[0][1] * c[0][1] + x[0][2] * c[0][2];
+        if (!(detX > 1.0e-18)) return false;
+        const double invDet = 1.0 / detX;
+        double normX2 = 0.0;
+        double normInvT2 = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                normX2 += x[i][j] * x[i][j];
+                const double invT = c[i][j] * invDet;
+                normInvT2 += invT * invT;
+            }
+        }
+        if (!(normX2 > 0.0) || !(normInvT2 > 0.0)) return false;
+        const double gamma = std::sqrt(std::sqrt(normInvT2 / normX2));
+        if (!(gamma > 1.0e-9 && gamma < 1.0e9)) return false;
+        const double invGamma = 1.0 / gamma;
+        double maxDiff = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                const double next = 0.5 * (gamma * x[i][j] + invGamma * (c[i][j] * invDet));
+                maxDiff = std::max(maxDiff, std::fabs(next - x[i][j]));
+                x[i][j] = next;
+            }
+        }
+        if (maxDiff < 1.0e-6) break;
+    }
+
+    // Verify convergence to SO(3) and orthonormalize columns.
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            const double dot = x[0][i] * x[0][j] + x[1][i] * x[1][j] + x[2][i] * x[2][j];
+            if (std::fabs(dot - (i == j ? 1.0 : 0.0)) > 1.0e-3) return false;
+        }
+    }
+    const double detQ =
+        x[0][0] * (x[1][1] * x[2][2] - x[1][2] * x[2][1]) -
+        x[0][1] * (x[1][0] * x[2][2] - x[1][2] * x[2][0]) +
+        x[0][2] * (x[1][0] * x[2][1] - x[1][1] * x[2][0]);
+    if (!(detQ > 0.99)) return false;
+
+    const double len0 = std::sqrt(x[0][0] * x[0][0] + x[1][0] * x[1][0] + x[2][0] * x[2][0]);
+    if (!(len0 > 0.9)) return false;
+    double c0[3] = {x[0][0] / len0, x[1][0] / len0, x[2][0] / len0};
+    const double dot01 = c0[0] * x[0][1] + c0[1] * x[1][1] + c0[2] * x[2][1];
+    double c1[3] = {x[0][1] - dot01 * c0[0], x[1][1] - dot01 * c0[1], x[2][1] - dot01 * c0[2]};
+    const double len1 = std::sqrt(c1[0] * c1[0] + c1[1] * c1[1] + c1[2] * c1[2]);
+    if (!(len1 > 0.9)) return false;
+    c1[0] /= len1; c1[1] /= len1; c1[2] /= len1;
+    const double c2[3] = {
+        c0[1] * c1[2] - c0[2] * c1[1],
+        c0[2] * c1[0] - c0[0] * c1[2],
+        c0[0] * c1[1] - c0[1] * c1[0],
+    };
+    const double q[3][3] = {
+        {c0[0], c1[0], c2[0]},
+        {c0[1], c1[1], c2[1]},
+        {c0[2], c1[2], c2[2]},
+    };
+
+    // S = sym(Q^T * M), keeping original sign when Reflected is true.
+    double p[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            p[i][j] = q[0][i] * m[0][j] + q[1][i] * m[1][j] + q[2][i] * m[2][j];
+        }
+    }
+    double s[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            s[i][j] = 0.5 * (p[i][j] + p[j][i]);
+        }
+    }
+    double maxErr = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            const double recon = q[i][0] * s[0][j] + q[i][1] * s[1][j] + q[i][2] * s[2][j];
+            maxErr = std::max(maxErr, std::fabs(recon - m[i][j]));
+        }
+    }
+    if (!(maxErr <= 2.0e-3 * rms)) return false;
+
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            out.R[i][j] = static_cast<float>(q[i][j]);
+            out.S[i][j] = static_cast<float>(s[i][j]);
+        }
+    }
+    out.Translation[0] = r0[3];
+    out.Translation[1] = r1[3];
+    out.Translation[2] = r2[3];
+    return true;
+}
+
+[[gnu::noinline]] bool InterpolatePolarTransform3x4(
+    const std::array<std::array<float, 4>, 96>& before,
+    const std::array<std::array<float, 4>, 96>& after, size_t start,
+    float alpha, std::array<std::array<float, 4>, 3>& outRows) noexcept {
+    DecomposedPolar3x4 a, b;
+    if (!TryDecomposePolar3x4(before, start, a) ||
+        !TryDecomposePolar3x4(after, start, b) ||
+        a.Reflected != b.Reflected) {
+        return false;
+    }
+
+    const float t = alpha;
+    const float oneMinusT = 1.0F - t;
+    float st[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            st[i][j] = oneMinusT * a.S[i][j] + t * b.S[i][j];
+        }
+    }
+    if (t > 1.0F) {
+        const float detSt =
+            st[0][0] * (st[1][1] * st[2][2] - st[1][2] * st[2][1]) -
+            st[0][1] * (st[1][0] * st[2][2] - st[1][2] * st[2][0]) +
+            st[0][2] * (st[1][0] * st[2][1] - st[1][1] * st[2][0]);
+        if ((a.Reflected ? -detSt : detSt) <= 1.0e-6F) return false;
+    }
+
+    float qax, qay, qaz, qaw;
+    float qbx, qby, qbz, qbw;
+    MatrixToQuaternion(a.R, qax, qay, qaz, qaw);
+    MatrixToQuaternion(b.R, qbx, qby, qbz, qbw);
+    float dot = qax * qbx + qay * qby + qaz * qbz + qaw * qbw;
+    if (dot < 0.0F) {
+        dot = -dot;
+        qbx = -qbx; qby = -qby; qbz = -qbz; qbw = -qbw;
+    }
+
+    float qx, qy, qz, qw;
+    if (t == 0.5F) [[likely]] {
+        qx = qax + qbx; qy = qay + qby; qz = qaz + qbz; qw = qaw + qbw;
+    } else if (dot > 0.99995F) {
+        qx = oneMinusT * qax + t * qbx;
+        qy = oneMinusT * qay + t * qby;
+        qz = oneMinusT * qaz + t * qbz;
+        qw = oneMinusT * qaw + t * qbw;
+    } else {
+        const float phi = std::acos(std::clamp(dot, -1.0F, 1.0F));
+        const float invSin = 1.0F / std::sin(phi);
+        const float wa = std::sin(oneMinusT * phi) * invSin;
+        const float wb = std::sin(t * phi) * invSin;
+        qx = wa * qax + wb * qbx;
+        qy = wa * qay + wb * qby;
+        qz = wa * qaz + wb * qbz;
+        qw = wa * qaw + wb * qbw;
+    }
+    const float qNormSq = qx * qx + qy * qy + qz * qz + qw * qw;
+    if (!(qNormSq > 1.0e-12F)) return false;
+    const float invQ = 1.0F / SqrtPositiveFast(qNormSq);
+    qx *= invQ; qy *= invQ; qz *= invQ; qw *= invQ;
+
+    const float xx = qx * qx, yy = qy * qy, zz = qz * qz;
+    const float xy = qx * qy, xz = qx * qz, yz = qy * qz;
+    const float wx = qw * qx, wy = qw * qy, wz = qw * qz;
+    const float rt[3][3] = {
+        {1.0F - 2.0F * (yy + zz), 2.0F * (xy - wz), 2.0F * (xz + wy)},
+        {2.0F * (xy + wz), 1.0F - 2.0F * (xx + zz), 2.0F * (yz - wx)},
+        {2.0F * (xz - wy), 2.0F * (yz + wx), 1.0F - 2.0F * (xx + yy)},
+    };
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            outRows[i][j] = rt[i][0] * st[0][j] + rt[i][1] * st[1][j] + rt[i][2] * st[2][j];
+        }
+        outRows[i][3] = oneMinusT * a.Translation[i] + t * b.Translation[i];
+    }
+    return true;
+}
+
 void ApplyRigidUniformMatrixGroups(
     const Sm3dlPicaVulkanDrawPlan& previous,
     const Sm3dlPicaVulkanDrawPlan& current, float alpha,
@@ -4773,6 +5000,11 @@ void ApplyRigidUniformMatrixGroups(
     const uint64_t direct1 = reads.Direct[1] & kHighMask;
     const uint64_t indexed0 = reads.Indexed[0];
     const uint64_t indexed1 = reads.Indexed[1] & kHighMask;
+    // WalkProgramRows sets reads.Direct for every read (including indexed base
+    // rows like c25..c27). Separate strictly-direct rows so a palette base does
+    // not terminate its own scan or get individually re-blended after rollback.
+    const uint64_t directOnly0 = direct0 & ~indexed0;
+    const uint64_t directOnly1 = direct1 & ~indexed1;
     const bool hasDirect = (direct0 | direct1) != 0U;
     const bool hasIndexed = (indexed0 | indexed1) != 0U;
     const auto maskBit = [](uint64_t w0, uint64_t w1, size_t row) noexcept {
@@ -4802,7 +5034,7 @@ void ApplyRigidUniformMatrixGroups(
             handled1 |= uint64_t{7} >> (64U - start);
         }
     };
-    const auto processGroup = [&](size_t start) noexcept -> bool {
+    const auto processDirectGroup = [&](size_t start) noexcept -> bool {
         if (!isFree3(start)) return false;
         const bool changed = !RowsEqual(before[start], after[start]) ||
                              !RowsEqual(before[start + 1U], after[start + 1U]) ||
@@ -4832,6 +5064,121 @@ void ApplyRigidUniformMatrixGroups(
         return false;
     };
 
+    // Process one contiguous 3-row bone palette atomically: rigid bones take
+    // the orthogonal fast path, sheared/scaled non-singular bones take polar
+    // decomposition (M = R * S), unchanged unused slots do not terminate a
+    // palette prematurely, and if any active changed bone fails even polar
+    // decomposition the entire palette stays on the existing linear row blend
+    // so shared vertices never split between rigid and row-blended bones.
+    struct PendingBoneWrite {
+        size_t Start;
+        std::array<std::array<float, 4>, 3> Rows;
+    };
+    const auto processPaletteAt = [&](size_t base) noexcept -> bool {
+        std::array<PendingBoneWrite, 32> pendingWrites;
+        std::array<size_t, 32> paletteSlots;
+        size_t pendingCount = 0U;
+        size_t paletteSlotCount = 0U;
+        bool sawAnyValidBone = false;
+        bool paletteFailed = false;
+        bool seenUnchangedGap = false;
+
+        for (size_t start = base; start + 3U <= kRows; start += 3U) {
+            if (!isFree3(start)) break;
+            if (maskBit(directOnly0, directOnly1, start) ||
+                maskBit(directOnly0, directOnly1, start + 1U) ||
+                maskBit(directOnly0, directOnly1, start + 2U)) {
+                break;
+            }
+            if (leadMoves != nullptr &&
+                !((*leadMoves)[start] && (*leadMoves)[start + 1U] &&
+                  (*leadMoves)[start + 2U])) {
+                break;
+            }
+            const bool changed = !RowsEqual(before[start], after[start]) ||
+                                 !RowsEqual(before[start + 1U], after[start + 1U]) ||
+                                 !RowsEqual(before[start + 2U], after[start + 2U]);
+            if (!changed) {
+                DecomposedPolar3x4 unusedPolar;
+                if (IsRigidTransform3x3(before, start) ||
+                    TryDecomposePolar3x4(before, start, unusedPolar)) {
+                    paletteSlots[paletteSlotCount++] = start;
+                    sawAnyValidBone = true;
+                    seenUnchangedGap = false;
+                    continue;
+                }
+                if (sawAnyValidBone) {
+                    // Unchanged non-transform slot (for example an unused zero
+                    // slot like c70 after the active bones): keep scanning in
+                    // case of a sparse palette, without failing prior bones.
+                    seenUnchangedGap = true;
+                    continue;
+                }
+                break;
+            }
+            // Save the existing linear row blend before attempting rigid slerp
+            // so we can revert atomically if a later bone fails decomposition.
+            const std::array<std::array<float, 4>, 3> savedLinear{
+                vertexUniforms.Floats[start],
+                vertexUniforms.Floats[start + 1U],
+                vertexUniforms.Floats[start + 2U],
+            };
+            std::array<std::array<float, 4>, 3> blendedRows{};
+            bool ok = false;
+            if (InterpolateRigidTransform3x4(before, after, start, alpha,
+                                             vertexUniforms.Floats)) {
+                blendedRows[0] = vertexUniforms.Floats[start];
+                blendedRows[1] = vertexUniforms.Floats[start + 1U];
+                blendedRows[2] = vertexUniforms.Floats[start + 2U];
+                vertexUniforms.Floats[start] = savedLinear[0];
+                vertexUniforms.Floats[start + 1U] = savedLinear[1];
+                vertexUniforms.Floats[start + 2U] = savedLinear[2];
+                ok = true;
+            } else if (InterpolatePolarTransform3x4(before, after, start, alpha,
+                                                    blendedRows)) {
+                ok = true;
+            }
+            if (ok) {
+                pendingWrites[pendingCount++] = {start, blendedRows};
+                paletteSlots[paletteSlotCount++] = start;
+                sawAnyValidBone = true;
+                seenUnchangedGap = false;
+                continue;
+            }
+            if (seenUnchangedGap) {
+                // Past an unchanged unused slot: stale non-matrix uniforms from
+                // an unrelated earlier draw do not invalidate prior valid bones.
+                break;
+            }
+            paletteSlots[paletteSlotCount++] = start;
+            paletteFailed = true;
+            break;
+        }
+
+        if (!paletteFailed && sawAnyValidBone) {
+            for (size_t i = 0; i < pendingCount; ++i) {
+                const auto& w = pendingWrites[i];
+                vertexUniforms.Floats[w.Start] = w.Rows[0];
+                vertexUniforms.Floats[w.Start + 1U] = w.Rows[1];
+                vertexUniforms.Floats[w.Start + 2U] = w.Rows[2];
+            }
+            for (size_t i = 0; i < paletteSlotCount; ++i) {
+                markHandled3(paletteSlots[i]);
+            }
+            return true;
+        }
+        if (paletteFailed) {
+            // Keep the linear row blend across the whole palette and mark the
+            // already-seen slots handled so neither fallback pass nor another
+            // base partially slerps them.
+            for (size_t i = 0; i < paletteSlotCount; ++i) {
+                markHandled3(paletteSlots[i]);
+            }
+            return true;
+        }
+        return false;
+    };
+
     // 1. MOVA-indexed bone palettes: explicit 3-row bases first (e.g.
     //    c25[a0.x], c26[a0.x], c27[a0.x]) so consecutive 3-row bone slots stay
     //    strictly aligned even across unchanged bones or single-axis turns.
@@ -4839,7 +5186,7 @@ void ApplyRigidUniformMatrixGroups(
         const size_t minIndexed =
             indexed0 != 0U ? static_cast<size_t>(std::countr_zero(indexed0))
                            : 64U + static_cast<size_t>(std::countr_zero(indexed1));
-        bool matchedAtExplicitBase = false;
+        bool handledExplicitBase = false;
         for (size_t wordIdx = 0; wordIdx < 2U; ++wordIdx) {
             uint64_t bits = wordIdx == 0U ? indexed0 : indexed1;
             while (bits != 0U) {
@@ -4850,24 +5197,22 @@ void ApplyRigidUniformMatrixGroups(
                     !maskBit(indexed0, indexed1, base + 2U)) {
                     continue;
                 }
-                for (size_t start = base; start + 3U <= kRows; start += 3U) {
-                    if (!processGroup(start)) break;
-                    matchedAtExplicitBase = true;
+                if (processPaletteAt(base)) {
+                    handledExplicitBase = true;
                 }
             }
         }
         // Fallback when the shader indexes from an earlier base (e.g. c0[a0.x]
         // with a0.x >= 25): lock onto each contiguous run of valid 3-row
         // transforms at or above minIndexed.
-        if (!matchedAtExplicitBase) {
+        if (!handledExplicitBase) {
             for (size_t row = minIndexed; row + 3U <= kRows;) {
                 if (isHandled(row)) {
                     ++row;
                     continue;
                 }
-                if (processGroup(row)) {
+                if (processPaletteAt(row)) {
                     row += 3U;
-                    while (row + 3U <= kRows && processGroup(row)) row += 3U;
                     continue;
                 }
                 ++row;
@@ -4878,31 +5223,32 @@ void ApplyRigidUniformMatrixGroups(
     // 2. Directly read 3-row transforms (e.g. a rigid model matrix).
     if (hasDirect) {
         for (size_t wordIdx = 0; wordIdx < 2U; ++wordIdx) {
-            uint64_t bits = wordIdx == 0U ? direct0 : direct1;
+            uint64_t bits = wordIdx == 0U ? directOnly0 : directOnly1;
             while (bits != 0U) {
                 const size_t row = wordIdx * 64U + static_cast<size_t>(std::countr_zero(bits));
                 bits &= bits - 1U;
                 if (row + 3U > kRows || isHandled(row) ||
-                    !maskBit(direct0, direct1, row + 1U) ||
-                    !maskBit(direct0, direct1, row + 2U)) {
+                    !maskBit(directOnly0, directOnly1, row + 1U) ||
+                    !maskBit(directOnly0, directOnly1, row + 2U)) {
                     continue;
                 }
-                (void)processGroup(row);
+                (void)processDirectGroup(row);
             }
         }
-        return;
     }
+    if (hasIndexed || hasDirect) return;
 
     // 3. Synthetic plans without ProgramWords: honour explicit AffineLayout
     //    groups if present, or scan when UsesAddressRegister is set.
-    for (const auto* group :
-         {&program->AffineLayout.Palette, &program->AffineLayout.ModelView}) {
-        if (!group->Valid()) continue;
-        for (size_t slot = 0; slot < group->MatrixCount; ++slot) {
+    if (program->AffineLayout.Palette.Valid()) {
+        (void)processPaletteAt(static_cast<size_t>(program->AffineLayout.Palette.FirstUniform));
+    }
+    if (program->AffineLayout.ModelView.Valid()) {
+        for (size_t slot = 0; slot < program->AffineLayout.ModelView.MatrixCount; ++slot) {
             const size_t start =
-                static_cast<size_t>(group->FirstUniform) + 3U * slot;
+                static_cast<size_t>(program->AffineLayout.ModelView.FirstUniform) + 3U * slot;
             if (start + 3U > kRows) break;
-            (void)processGroup(start);
+            (void)processDirectGroup(start);
         }
     }
     if (program->UsesAddressRegister) {
@@ -4911,9 +5257,8 @@ void ApplyRigidUniformMatrixGroups(
                 ++row;
                 continue;
             }
-            if (processGroup(row)) {
+            if (processPaletteAt(row)) {
                 row += 3U;
-                while (row + 3U <= kRows && processGroup(row)) row += 3U;
                 continue;
             }
             ++row;

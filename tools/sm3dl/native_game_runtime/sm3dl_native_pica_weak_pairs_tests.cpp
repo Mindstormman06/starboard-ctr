@@ -643,8 +643,153 @@ int main() {
             Check(checkOrthogonalAndLength(uOn, 31U, {1.0F, 1.0F, 1.0F}, false) &&
                       Near(uOn[31][3], 1.0F) && Near(uOn[32][3], 2.0F) && Near(uOn[33][3], 3.0F),
                   "B37 on: mirrored (det < 0) bone stays orthogonal");
-            Check(Near(uOn[34][1], 0.7F) && Near(uOn[34][3], 1.0F),
-                  "B37 on: sheared non-rigid matrix falls back to linear blend");
+            // Non-singular sheared bone inside the indexed palette takes polar
+            // decomposition (smoothly close to 0.7 shear, exact translation).
+            Check(std::fabs(uOn[34][1] - 0.7F) < 2.0e-3F && Near(uOn[34][3], 1.0F),
+                  "B37 on: non-singular sheared bone in palette blends smoothly via polar decomposition");
+        }
+
+        // 3b. B37 glove-pixel regression: turning palette with rigid bones 0, 1, 3
+        //     and a sheared non-orthogonal bone 2 (c31: R_y * S_nonuniform * R_z)
+        //     followed by an unchanged zero slot (c37) and stale non-matrix rows (c40).
+        //     All four active bones must rotate together via slerp with zero separation
+        //     at a vertex weighted between rigid bone 1 and sheared bone 2 (or 2 and 3).
+        {
+            const auto mul3 = [](const std::array<std::array<float, 4>, 3>& a,
+                                 const std::array<std::array<float, 4>, 3>& b) {
+                std::array<std::array<float, 4>, 3> out{};
+                for (size_t i = 0; i < 3U; ++i) {
+                    for (size_t j = 0; j < 3U; ++j) {
+                        out[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+                    }
+                    out[i][3] = a[i][3] + b[i][3];
+                }
+                return out;
+            };
+            const auto applyMat = [](const std::array<std::array<float, 4>, 96>& u, size_t start,
+                                     std::array<float, 3> p) -> std::array<float, 3> {
+                return {
+                    u[start][0] * p[0] + u[start][1] * p[1] + u[start][2] * p[2] + u[start][3],
+                    u[start + 1U][0] * p[0] + u[start + 1U][1] * p[1] + u[start + 1U][2] * p[2] + u[start + 1U][3],
+                    u[start + 2U][0] * p[0] + u[start + 2U][1] * p[1] + u[start + 2U][2] * p[2] + u[start + 2U][3],
+                };
+            };
+
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = 112U;
+            f1.Sequence = 113U;
+            auto d0 = Draw(1U, 203U, skinned, 0.0F, 1.0F, 0.0F);
+            auto d1 = Draw(2U, 203U, skinned, 0.0F, 1.0F, 0.0F);
+            for (size_t r = 0; r < 0x56U; ++r) {
+                d0.VertexShader.Uniforms.Floats[r] = {};
+                d1.VertexShader.Uniforms.Floats[r] = {};
+            }
+            const auto rot0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto rot150 = makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto rot75 = makeTrs({0.0F, 1.0F, 0.0F}, 75.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            // S * R_z(35 deg): non-orthogonal in BOTH columns and rows!
+            const auto scaleOnly = makeTrs({0.0F, 0.0F, 1.0F}, 0.0F, {1.4F, 0.7F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto childRot = makeTrs({0.0F, 0.0F, 1.0F}, 35.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto shearedLocal = mul3(scaleOnly, childRot);
+
+            putMatrix(d0, 25U, rot0);
+            putMatrix(d1, 25U, rot150);
+            putMatrix(d0, 28U, rot0);
+            putMatrix(d1, 28U, rot150);
+            // Bone 2 (c31..c33): sheared non-rigid bone turning 150 degrees with the skeleton.
+            putMatrix(d0, 31U, mul3(rot0, shearedLocal));
+            putMatrix(d1, 31U, mul3(rot150, shearedLocal));
+            // Bone 3 (c34..c36): rigid bone AFTER c31 (previously left row-blended!).
+            putMatrix(d0, 34U, rot0);
+            putMatrix(d1, 34U, rot150);
+            // Slot 4 (c37..c39): unchanged zero slot (like c70).
+            // Slot 5 (c40..c42): changed stale non-matrix data after the unchanged zero gap.
+            d0.VertexShader.Uniforms.Floats[40] = {1.0F, 0.0F, 0.0F, 0.0F};
+            d1.VertexShader.Uniforms.Floats[40] = {3.0F, 0.0F, 0.0F, 0.0F};
+            f0.Draws.push_back(std::move(d0));
+            f1.Draws.push_back(std::move(d1));
+
+            Sm3dlPicaVisualTransitionStats statsOn;
+            Sm3dlPicaVisualFrameViewSample sampleOn;
+            SetSm3dlPicaVisualRigidMatrixBlendOverride(1);
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsOn, sampleOn) &&
+                      sampleOn.Draws.size() == 1U,
+                  "B37 on: palette with sheared bone at c31 samples");
+            const auto& uOn = sampleOn.Draws[0].VertexUniforms->Floats;
+            // Bone 3 (c34..c36) after c31 MUST be rigidly slerped (length 1.0, NOT ~0.259!).
+            Check(checkOrthogonalAndLength(uOn, 34U, {1.0F, 1.0F, 1.0F}, true),
+                  "B37 on: bone 3 after sheared bone c31 stays rigidly slerped");
+            // Compare transformed point on sheared bone 2 against exact 75-degree turn * shearedLocal.
+            const auto expectedBone2 = mul3(rot75, shearedLocal);
+            std::array<std::array<float, 4>, 96> expectedU{};
+            for (size_t i = 0; i < 3U; ++i) expectedU[31U + i] = expectedBone2[i];
+            const std::array<float, 3> testPt{1.0F, 0.5F, -0.75F};
+            const auto gotB2 = applyMat(uOn, 31U, testPt);
+            const auto expB2 = applyMat(expectedU, 31U, testPt);
+            const auto gotB1 = applyMat(uOn, 28U, testPt);
+            const auto gotB3 = applyMat(uOn, 34U, testPt);
+            const float errB2 = std::sqrt((gotB2[0] - expB2[0]) * (gotB2[0] - expB2[0]) +
+                                          (gotB2[1] - expB2[1]) * (gotB2[1] - expB2[1]) +
+                                          (gotB2[2] - expB2[2]) * (gotB2[2] - expB2[2]));
+            const float sep13 = std::sqrt((gotB1[0] - gotB3[0]) * (gotB1[0] - gotB3[0]) +
+                                          (gotB1[1] - gotB3[1]) * (gotB1[1] - gotB3[1]) +
+                                          (gotB1[2] - gotB3[2]) * (gotB1[2] - gotB3[2]));
+            Check(errB2 < 1.0e-3F && sep13 < 1.0e-4F,
+                  "B37 on: sheared bone c31 and rigid neighbours turn together with zero separation");
+            Check(Near(uOn[40][0], 2.0F),
+                  "B37 on: stale non-matrix data after unchanged zero slot keeps linear blend");
+        }
+
+        // 3c. B37 atomic palette fallback: if an active changed bone genuinely fails
+        //     even polar decomposition (singular det == 0, or reflection flip det > 0 -> det < 0),
+        //     the ENTIRE palette must stay on linear row blend so bones never split apart.
+        for (int failureKind = 0; failureKind < 2; ++failureKind) {
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = static_cast<uint64_t>(114 + failureKind * 2);
+            f1.Sequence = f0.Sequence + 1U;
+            auto d0 = Draw(1U, 204U + static_cast<uint64_t>(failureKind), skinned, 0.0F, 1.0F, 0.0F);
+            auto d1 = Draw(2U, 204U + static_cast<uint64_t>(failureKind), skinned, 0.0F, 1.0F, 0.0F);
+            for (size_t r = 0; r < 0x56U; ++r) {
+                d0.VertexShader.Uniforms.Floats[r] = {};
+                d1.VertexShader.Uniforms.Floats[r] = {};
+            }
+            // Bone 0 (c25..c27): valid rigid 150-degree Y turn.
+            putMatrix(d0, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+            putMatrix(d1, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+            if (failureKind == 0) {
+                // Bone 1 (c28..c30): singular collapsed matrix (det == 0, changed).
+                d0.VertexShader.Uniforms.Floats[28] = {1.0F, 0.0F, 0.0F, 0.0F};
+                d0.VertexShader.Uniforms.Floats[29] = {0.0F, 1.0F, 0.0F, 0.0F};
+                d0.VertexShader.Uniforms.Floats[30] = {0.0F, 0.0F, 0.0F, 0.0F};
+                d1.VertexShader.Uniforms.Floats[28] = {0.5F, 0.5F, 0.0F, 1.0F};
+                d1.VertexShader.Uniforms.Floats[29] = {-0.5F, 0.5F, 0.0F, 0.0F};
+                d1.VertexShader.Uniforms.Floats[30] = {0.0F, 0.0F, 0.0F, 0.0F};
+            } else {
+                // Bone 1 (c28..c30): reflection flip (det +1 -> det -1).
+                putMatrix(d0, 28U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+                putMatrix(d1, 28U, makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {-1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+            }
+            f0.Draws.push_back(std::move(d0));
+            f1.Draws.push_back(std::move(d1));
+
+            Sm3dlPicaVisualTransitionStats statsOff, statsOn;
+            Sm3dlPicaVisualFrameViewSample sampleOff, sampleOn;
+            SetSm3dlPicaVisualRigidMatrixBlendOverride(0);
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsOff, sampleOff),
+                  "B37 off: failing-bone palette samples");
+            SetSm3dlPicaVisualRigidMatrixBlendOverride(1);
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsOn, sampleOn),
+                  "B37 on: failing-bone palette samples");
+            const auto& uOff = sampleOff.Draws[0].VertexUniforms->Floats;
+            const auto& uOn = sampleOn.Draws[0].VertexUniforms->Floats;
+            bool exactLinearMatch = true;
+            for (size_t r = 25U; r < 31U; ++r) {
+                if (uOn[r] != uOff[r]) exactLinearMatch = false;
+            }
+            Check(exactLinearMatch,
+                  failureKind == 0
+                      ? "B37 on: singular bone reverts entire two-bone palette atomically to row blend"
+                      : "B37 on: reflection-flip bone reverts entire two-bone palette atomically to row blend");
         }
 
         // 4. Lead mode (alpha = 1.5) extrapolates a turning model-view matrix rigidly.
