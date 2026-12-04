@@ -23,8 +23,12 @@ nlohmann::json GameLanguageDocument(const std::vector<GameLanguage> &languages,
 
 class GameLanguageSettings {
 public:
+  // earlierPath: the file of the builds before the rename. It is read only
+  // when path does not exist yet and is never written, so an earlier build
+  // started afterwards (the fallback NRO) still finds its own file.
   GameLanguageSettings(std::filesystem::path path,
-                       std::vector<GameLanguage> available);
+                       std::vector<GameLanguage> available,
+                       std::filesystem::path earlierPath = {});
   bool Select(const std::string &code);
   uint8_t SystemId() const;
   const std::vector<GameLanguage> &Available() const { return mAvailable; }

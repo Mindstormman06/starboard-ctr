@@ -231,9 +231,13 @@ void NativeA32WindowSession::Setup() {
   picaFrontend.SetDiagnosticHistoryEnabled(false);
   picaCompositionDomain =
       Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Unknown;
+  // sm3dl_game_language.json: the builds before the rename wrote
+  // game_language.json in their own format beside it; it is read once and left
+  // as it is, so the fallback NRO (an earlier build) keeps starting.
   languageSettings = std::make_shared<Sm3dlNativeGame::GameLanguageSettings>(
-      std::filesystem::path(launch.Host.ConfigurationPath).parent_path() / "game_language.json",
-      std::vector<Sm3dlNativeGame::GameLanguage>{{"en", "English", 1U}});
+      std::filesystem::path(launch.Host.ConfigurationPath).parent_path() / "sm3dl_game_language.json",
+      std::vector<Sm3dlNativeGame::GameLanguage>{{"en", "English", 1U}},
+      std::filesystem::path(launch.Host.ConfigurationPath).parent_path() / "game_language.json");
   hostConfig.SystemLanguage = languageSettings->SystemId();
   hostConfig.ResourceLimitValues = manifest->ResourceLimitValues;
   hostConfig.ResourceCurrentValues = manifest->ResourceCurrentValues;

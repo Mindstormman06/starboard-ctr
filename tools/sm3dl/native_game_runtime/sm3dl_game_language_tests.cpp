@@ -119,6 +119,63 @@ int main() {
             }
         }
     }
+    const auto earlier = root / "game_language_earlier.json";
+    {  // The earlier build's file beside a missing new one: read, left exactly as it is,
+       // and the selection written to the new file in the current format.
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        const std::string text = "{\"format\": \"" + Legacy() + "\", \"selected\": \"fr\"}";
+        WriteAll(earlier, text);
+        GameLanguageSettings* settings = nullptr;
+        try {
+            settings = new GameLanguageSettings(path, kLanguages, earlier);
+        } catch (...) {
+            Require(false, "earlier file: threw");
+        }
+        if (settings != nullptr) {
+            Require(settings->Selected() == "fr" && settings->Error().empty(), "earlier file: fr not taken");
+            Require(ReadAll(earlier) == text, "earlier file: changed");
+            Require(ReadAll(path).find("\"sm3dl_game_language_v1\"") != std::string::npos &&
+                        ReadAll(path).find("\"fr\"") != std::string::npos,
+                    "earlier file: new file not written with fr");
+            delete settings;
+        }
+    }
+    {  // Both files: the new one wins and the earlier one is left as it is.
+        WriteAll(path, "{\"format\": \"sm3dl_game_language_v1\", \"selected\": \"en\"}");
+        const std::string text = "{\"format\": \"" + Legacy() + "\", \"selected\": \"fr\"}";
+        WriteAll(earlier, text);
+        GameLanguageSettings* settings = nullptr;
+        try {
+            settings = new GameLanguageSettings(path, kLanguages, earlier);
+        } catch (...) {
+            Require(false, "both files: threw");
+        }
+        if (settings != nullptr) {
+            Require(settings->Selected() == "en", "both files: the earlier file won");
+            Require(ReadAll(earlier) == text, "both files: earlier file changed");
+            delete settings;
+        }
+    }
+    {  // An earlier file in an unknown format: the first language, the new file written,
+       // the earlier file left as it is.
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        const std::string text = "{\"format\": \"unknown_v1\", \"selected\": \"fr\"}";
+        WriteAll(earlier, text);
+        GameLanguageSettings* settings = nullptr;
+        try {
+            settings = new GameLanguageSettings(path, kLanguages, earlier);
+        } catch (...) {
+            Require(false, "earlier unknown: threw");
+        }
+        if (settings != nullptr) {
+            Require(settings->Selected() == "en", "earlier unknown: not en");
+            Require(ReadAll(earlier) == text, "earlier unknown: earlier file changed");
+            Require(std::filesystem::exists(path), "earlier unknown: new file not written");
+            delete settings;
+        }
+    }
     std::error_code error;
     std::filesystem::remove_all(root, error);
     if (gFailures == 0) std::printf("sm3dl_game_language_tests: all passed\n");

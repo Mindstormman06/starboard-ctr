@@ -164,7 +164,8 @@ nlohmann::json GameLanguageDocument(const std::vector<GameLanguage> &languages,
           {"selected", supported ? selected : languages.front().Code}};
 }
 GameLanguageSettings::GameLanguageSettings(std::filesystem::path path,
-                                           std::vector<GameLanguage> available)
+                                           std::vector<GameLanguage> available,
+                                           std::filesystem::path earlierPath)
     : mPath(std::move(path)), mAvailable(std::move(available)) {
   if (mAvailable.empty())
     throw std::runtime_error("Empty game language list");
@@ -175,8 +176,12 @@ GameLanguageSettings::GameLanguageSettings(std::filesystem::path path,
   // unknown format). The file written by the builds before the rename (their
   // format name) is accepted and rewritten in the current format.
   std::error_code existsError;
-  if (std::filesystem::exists(mPath, existsError)) {
-    std::ifstream file(mPath);
+  std::filesystem::path readPath = mPath;
+  if (!std::filesystem::exists(mPath, existsError) && !earlierPath.empty() &&
+      std::filesystem::exists(earlierPath, existsError))
+    readPath = earlierPath;
+  if (std::filesystem::exists(readPath, existsError)) {
+    std::ifstream file(readPath);
     const auto doc = nlohmann::json::parse(file, nullptr, false);
     std::string format;
     if (doc.is_object()) {
@@ -203,7 +208,8 @@ GameLanguageSettings::GameLanguageSettings(std::filesystem::path path,
   }
   mBootLanguage = mSelected;
   // Preserve a malformed file for diagnosis; F1 can explicitly replace it.
-  if (mError.empty())
+  // A selection taken from the earlier file is written to path only.
+  if (mError.empty() || readPath != mPath)
     Select(mSelected);
 }
 bool GameLanguageSettings::Select(const std::string &code) {
