@@ -16,8 +16,9 @@ enum class PicaTextureWrap : uint8_t { NonPeriodic, Repeat, MirroredRepeat };
 // describe EVERY enabled consumer, including non-periodic samplers. Slots in
 // the two endpoint descriptions identify the same texture unit and axis.
 // Final coordinate = linear terms + CoordinateScale * uniform + CoordinateBias.
-// CoordinateScale is +1 or -1: the uniform is already in final UV units, with
-// an optional native V flip. Input/model-space offsets are not this contract.
+// CoordinateScale is a proven constant non-zero UV derivative (e.g. +1, -1, or
+// a constant pre-linear scale such as 2 or 0.5). Variable or unverified scales
+// must not be reported here.
 struct PicaTextureTranslation {
     uint8_t UniformRow = 0xffU;
     uint8_t UniformComponent = 3U;
@@ -62,7 +63,7 @@ inline void InterpolatePicaTextureTranslations(
         }
         if (seen) continue;
         visitedKeys[visitedCount++] = key;
-        double commonPeriod = 0.0, biasDelta = 0.0;
+        double commonUvPeriod = 0.0, absScale = 0.0, biasDelta = 0.0;
         bool valid = true, first = true;
         for (size_t slot = 0; slot < after.size(); ++slot) {
             const auto& a = before[slot];
@@ -70,32 +71,43 @@ inline void InterpolatePicaTextureTranslations(
             const bool usesBefore = a.Available() && a.UniformRow == row && a.UniformComponent == component;
             const bool usesAfter = b.Available() && b.UniformRow == row && b.UniformComponent == component;
             if (!usesBefore && !usesAfter) continue;
+            const double scaleA = static_cast<double>(a.CoordinateScale);
+            const double scaleB = static_cast<double>(b.CoordinateScale);
+            const double absScaleB = std::abs(scaleB);
+            const double scaleTol = 1.0e-4 * std::max(1.0, absScaleB);
             if (!usesBefore || !usesAfter || a.CoordinateSet != b.CoordinateSet ||
                 a.InputRegister != b.InputRegister || a.Wrap != b.Wrap || period(b.Wrap) == 0.0 ||
-                a.CoordinateScale != b.CoordinateScale || std::abs(b.CoordinateScale) != 1.0F ||
+                !std::isfinite(scaleA) || !std::isfinite(scaleB) || !(absScaleB > 1.0e-6) ||
+                std::abs(scaleA - scaleB) > scaleTol ||
                 !std::isfinite(a.CoordinateBias) || !std::isfinite(b.CoordinateBias)) {
                 valid = false;
                 break;
             }
-            const double delta = (b.CoordinateBias - a.CoordinateBias) / b.CoordinateScale;
-            if (!std::isfinite(delta) || (!first && delta != biasDelta)) {
+            const double delta = (b.CoordinateBias - a.CoordinateBias) / scaleB;
+            if (!std::isfinite(delta) || (!first && (std::abs(delta - biasDelta) > 1.0e-5 ||
+                                                     std::abs(absScaleB - absScale) > scaleTol))) {
                 valid = false;
                 break;
             }
             biasDelta = delta;
+            absScale = absScaleB;
             first = false;
             // Period 2 is also a period of Repeat. A row feeding both Repeat
             // and MirroredRepeat must use their common period, not unwrap twice.
-            commonPeriod = std::max(commonPeriod, period(b.Wrap));
+            commonUvPeriod = std::max(commonUvPeriod, period(b.Wrap));
         }
         const double a = previous[row][component], b = current[row][component];
-        if (!valid || first || !std::isfinite(a) || !std::isfinite(b)) continue;
+        if (!valid || first || !(absScale > 1.0e-6) || !std::isfinite(a) || !std::isfinite(b)) continue;
+        const double uniformPeriod = (absScale == 1.0) ? commonUvPeriod : (commonUvPeriod / absScale);
+        if (!std::isfinite(uniformPeriod) || !(uniformPeriod > 0.0)) continue;
         const double delta = b - a + biasDelta;
         if (!std::isfinite(delta)) continue;
-        double shortest = std::fmod(delta, commonPeriod);
-        if (shortest > commonPeriod * 0.5) shortest -= commonPeriod;
-        if (shortest < -commonPeriod * 0.5) shortest += commonPeriod;
-        if (shortest == delta) continue; // preserve scalar rounding and half-period ties
+        double shortest = std::fmod(delta, uniformPeriod);
+        if (shortest > uniformPeriod * 0.5) shortest -= uniformPeriod;
+        if (shortest < -uniformPeriod * 0.5) shortest += uniformPeriod;
+        if (shortest == delta || std::abs(shortest) >= uniformPeriod * 0.5) {
+            continue; // preserve scalar rounding and exact half-period ties
+        }
         const double value = a + double(alpha) * (b - a + shortest - delta);
         if (std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max())
             output[row][component] = static_cast<float>(value);

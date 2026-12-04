@@ -50,6 +50,18 @@ struct Sm3dlPicaTemporalVertexProgram {
     // boolean uniforms which float uniform rows the draw reads. A captured
     // draw carries all 96 rows, also the ones another draw left behind.
     std::shared_ptr<const std::vector<uint32_t>> ProgramWords;
+    // Swizzle descriptor table and output semantic mapping (semantic 0..23 ->
+    // {outputReg, component}, or {0xff, 0xff} when unmapped) for CPU-evaluated
+    // periodic texture-translation analysis of non-CMB vertex programs.
+    std::shared_ptr<const std::vector<uint32_t>> SwizzleWords;
+    std::array<std::array<uint8_t, 2>, 24> OutputSemantics{{
+        {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
+        {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
+        {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
+        {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
+        {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
+        {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
+    }};
 };
 
 struct Sm3dlPicaGeneratedVertexShader {

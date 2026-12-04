@@ -4,6 +4,7 @@
 #include "fast/renderer3ds/pica_camera_temporal_policy.h"
 #include "fast/renderer3ds/pica_factored_interpolation.h"
 #include "sm3dl_native_pica_affine_layout.h"
+#include "pica_vertex_program_cpu.h"
 
 #include <atomic>
 #include <algorithm>
@@ -5551,17 +5552,476 @@ void InterpolateVisualVertexUniforms(
     if (!(alpha > 0.0F && alpha < 1.0F)) return;
     const auto& previousProgram = previous.VertexShader.TemporalProgram;
     const auto& currentProgram = current.VertexShader.TemporalProgram;
-    if (previousProgram && currentProgram &&
-        (currentProgram->CmbTextureCoordinates[0] || currentProgram->CmbTextureCoordinates[1] ||
-         currentProgram->CmbTextureCoordinates[2])) {
-        const auto previousTranslations = DescribeSm3dlTextureTranslations(
-            previousProgram->CmbTextureCoordinates, before, previous.VertexShader.Uniforms.BooleanMask,
-            previous.State, previous.FragmentShader.Uniforms.FragmentControl[2]);
-        const auto currentTranslations = DescribeSm3dlTextureTranslations(
-            currentProgram->CmbTextureCoordinates, after, current.VertexShader.Uniforms.BooleanMask,
-            current.State, current.FragmentShader.Uniforms.FragmentControl[2]);
-        Fast::Renderer3ds::InterpolatePicaTextureTranslations(
-            before, after, previousTranslations, currentTranslations, alpha, vertexUniforms.Floats);
+    if (previousProgram && currentProgram) {
+        if (currentProgram->CmbTextureCoordinates[0] || currentProgram->CmbTextureCoordinates[1] ||
+            currentProgram->CmbTextureCoordinates[2]) {
+            const auto previousTranslations = DescribeSm3dlTextureTranslations(
+                previousProgram->CmbTextureCoordinates, before, previous.VertexShader.Uniforms.BooleanMask,
+                previous.State, previous.FragmentShader.Uniforms.FragmentControl[2]);
+            const auto currentTranslations = DescribeSm3dlTextureTranslations(
+                currentProgram->CmbTextureCoordinates, after, current.VertexShader.Uniforms.BooleanMask,
+                current.State, current.FragmentShader.Uniforms.FragmentControl[2]);
+            Fast::Renderer3ds::InterpolatePicaTextureTranslations(
+                before, after, previousTranslations, currentTranslations, alpha, vertexUniforms.Floats);
+        } else if (previousProgram->ProgramWords && previousProgram->SwizzleWords &&
+                   currentProgram->ProgramWords && currentProgram->SwizzleWords &&
+                   !currentProgram->ProgramWords->empty() && !currentProgram->SwizzleWords->empty()) {
+            // B42: Generic non-CMB (e.g. NW4C / SM3DL) periodic texture-scroll
+            // unwrap (default on; SM3DL_INTERP_TEX_UNWRAP=0 or Switch
+            // config/interp_tex_unwrap containing 0 disables for A/B checks).
+            static const bool kGenericTexUnwrapEnabled = [] {
+#if defined(__SWITCH__)
+                if (std::FILE* f = std::fopen("sdmc:/switch/sm3dl/config/interp_tex_unwrap", "rb")) {
+                    const int ch = std::fgetc(f);
+                    std::fclose(f);
+                    return ch != '0';
+                }
+                return true;
+#else
+                const char* env = std::getenv("SM3DL_INTERP_TEX_UNWRAP");
+                return env == nullptr || env[0] != '0';
+#endif
+            }();
+            if (kGenericTexUnwrapEnabled) {
+            // Cached taint pass isolates float uniform rows that reach
+            // ONLY texcoord outputs (zero non-texcoord leakage and no MOVA or
+            // branch dependence), and only changed rows are probed at two
+            // distinct vertices with +/-delta to prove a constant vertex-
+            // independent UV translation derivative (unit or non-unit scale).
+            const auto hasPeriodicTexture = [](const Sm3dlPicaDecodedDrawState& s) noexcept {
+                for (const auto& tex : s.Textures) {
+                    if (!tex.Enabled) continue;
+                    if (tex.Type != 0U) return false;
+                }
+                for (const auto& tex : s.Textures) {
+                    if (!tex.Enabled) continue;
+                    if (tex.WrapS == 2U || tex.WrapS == 3U || tex.WrapT == 2U || tex.WrapT == 3U) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            const bool sameProgram =
+                previousProgram->MainOffset == currentProgram->MainOffset &&
+                previousProgram->OutputSemantics == currentProgram->OutputSemantics &&
+                (previousProgram.get() == currentProgram.get() ||
+                 (*previousProgram->ProgramWords == *currentProgram->ProgramWords &&
+                  *previousProgram->SwizzleWords == *currentProgram->SwizzleWords));
+            const bool eligible =
+                sameProgram &&
+                previous.VertexShader.Uniforms.BooleanMask == current.VertexShader.Uniforms.BooleanMask &&
+                previous.VertexShader.Uniforms.Integers == current.VertexShader.Uniforms.Integers &&
+                !previous.State.ShaderInterface.GeometryShaderEnabled &&
+                !current.State.ShaderInterface.GeometryShaderEnabled &&
+                ((previous.FragmentShader.Uniforms.FragmentControl[2] |
+                  current.FragmentShader.Uniforms.FragmentControl[2]) & (1U << 10U)) == 0U &&
+                hasPeriodicTexture(previous.State) && hasPeriodicTexture(current.State);
+            if (eligible) {
+                constexpr std::array<uint8_t, 6> kTexSemantics{12U, 13U, 14U, 15U, 22U, 23U};
+                const auto& outSem = currentProgram->OutputSemantics;
+                std::array<bool, 6> texAliased{};
+                bool anyTexMapped = false;
+                for (size_t tc = 0; tc < 6U; ++tc) {
+                    const auto [reg, comp] = outSem[kTexSemantics[tc]];
+                    if (reg >= 16U || comp >= 4U) continue;
+                    anyTexMapped = true;
+                    for (size_t s = 0; s < 24U; ++s) {
+                        if (s == kTexSemantics[tc]) continue;
+                        if (outSem[s][0] == reg && outSem[s][1] == comp) {
+                            texAliased[tc] = true;
+                            break;
+                        }
+                    }
+                }
+                if (anyTexMapped) {
+                    std::array<bool, 16> bools{};
+                    for (size_t i = 0; i < 16U; ++i) {
+                        bools[i] = ((current.VertexShader.Uniforms.BooleanMask >> i) & 1U) != 0U;
+                    }
+                    std::array<std::array<uint8_t, 4>, 4> ints{};
+                    for (size_t i = 0; i < 4U; ++i) {
+                        for (size_t c = 0; c < 4U; ++c) {
+                            ints[i][c] = static_cast<uint8_t>(
+                                current.VertexShader.Uniforms.Integers[i][c] & 0xFFU);
+                        }
+                    }
+                    // Cached pure-texcoord row mask per (program, swizzles, entry, booleans, ints, semantics).
+                    struct TexTaintEntry {
+                        std::shared_ptr<const std::vector<uint32_t>> ProgramWords;
+                        std::shared_ptr<const std::vector<uint32_t>> SwizzleWords;
+                        uint32_t MainOffset = 0U;
+                        uint32_t BooleanMask = 0U;
+                        std::array<std::array<uint8_t, 4>, 4> Integers{};
+                        std::array<std::array<uint8_t, 2>, 24> Semantics{};
+                        std::array<uint64_t, 2> PureRows{};
+                    };
+                    static thread_local std::vector<TexTaintEntry> taintMemo;
+                    static thread_local const std::vector<uint32_t>* lastProg = nullptr;
+                    static thread_local const std::vector<uint32_t>* lastSwiz = nullptr;
+                    static thread_local uint32_t lastEntry = 0U;
+                    static thread_local uint32_t lastBools = 0U;
+                    static thread_local std::array<std::array<uint8_t, 4>, 4> lastInts{};
+                    static thread_local std::array<std::array<uint8_t, 2>, 24> lastSem{};
+                    static thread_local std::array<uint64_t, 2> lastPureRows{};
+
+                    std::array<uint64_t, 2> pureRows{};
+                    const auto* progPtr = currentProgram->ProgramWords.get();
+                    const auto* swizPtr = currentProgram->SwizzleWords.get();
+                    if (lastProg == progPtr && lastSwiz == swizPtr &&
+                        lastEntry == currentProgram->MainOffset &&
+                        lastBools == current.VertexShader.Uniforms.BooleanMask &&
+                        lastInts == ints && lastSem == outSem) [[likely]] {
+                        pureRows = lastPureRows;
+                    } else {
+                        bool hit = false;
+                        for (const auto& entry : taintMemo) {
+                            if (entry.ProgramWords.get() == progPtr &&
+                                entry.SwizzleWords.get() == swizPtr &&
+                                entry.MainOffset == currentProgram->MainOffset &&
+                                entry.BooleanMask == current.VertexShader.Uniforms.BooleanMask &&
+                                entry.Integers == ints && entry.Semantics == outSem) {
+                                pureRows = entry.PureRows;
+                                hit = true;
+                                break;
+                            }
+                        }
+                        if (!hit) {
+                            std::array<std::array<float, 4>, 16> taintInput{};
+                            for (size_t r = 0; r < 16U; ++r) {
+                                taintInput[r] = {0.25F + 0.03F * float(r), 0.5F - 0.02F * float(r),
+                                                 0.75F + 0.01F * float(r), 1.0F};
+                            }
+                            PicaVertexProgramCpuTaint taint{};
+                            PicaVertexProgramCpuInput cpuIn{};
+                            cpuIn.Program = *currentProgram->ProgramWords;
+                            cpuIn.Swizzles = *currentProgram->SwizzleWords;
+                            cpuIn.FloatUniforms = &after;
+                            cpuIn.IntegerUniforms = &ints;
+                            cpuIn.BooleanUniforms = &bools;
+                            cpuIn.EntryPoint = currentProgram->MainOffset;
+                            cpuIn.Taint = &taint;
+                            const auto res = EvaluatePicaVertexProgramOnCpu(cpuIn, taintInput);
+                            if (res.Completed) {
+                                std::array<uint64_t, 2> texRows{};
+                                std::array<uint64_t, 2> nonTexRows = taint.Discrete;
+                                for (size_t s = 0; s < 24U; ++s) {
+                                    const auto [reg, comp] = outSem[s];
+                                    if (reg >= 16U || comp >= 4U) continue;
+                                    const bool isTex = (s == 12U || s == 13U || s == 14U ||
+                                                        s == 15U || s == 22U || s == 23U);
+                                    const auto& rows = taint.Outputs[reg][comp];
+                                    if (isTex) {
+                                        texRows[0] |= rows[0];
+                                        texRows[1] |= rows[1];
+                                    } else {
+                                        nonTexRows[0] |= rows[0];
+                                        nonTexRows[1] |= rows[1];
+                                    }
+                                }
+                                constexpr uint64_t kHighRowMask = (uint64_t{1} << (96U - 64U)) - 1U;
+                                pureRows[0] = texRows[0] & ~nonTexRows[0];
+                                pureRows[1] = (texRows[1] & ~nonTexRows[1]) & kHighRowMask;
+                            }
+                            if (taintMemo.size() >= 64U) taintMemo.clear();
+                            taintMemo.push_back({currentProgram->ProgramWords, currentProgram->SwizzleWords,
+                                                 currentProgram->MainOffset, current.VertexShader.Uniforms.BooleanMask,
+                                                 ints, outSem, pureRows});
+                        }
+                        lastProg = progPtr;
+                        lastSwiz = swizPtr;
+                        lastEntry = currentProgram->MainOffset;
+                        lastBools = current.VertexShader.Uniforms.BooleanMask;
+                        lastInts = ints;
+                        lastSem = outSem;
+                        lastPureRows = pureRows;
+                    }
+
+                    // Collect only changed components of pure-texcoord rows.
+                    struct ChangedComp {
+                        uint8_t Row;
+                        uint8_t Comp;
+                    };
+                    std::array<ChangedComp, 32> changedComps{};
+                    size_t changedCount = 0U;
+                    for (size_t w = 0; w < 2U && changedCount < changedComps.size(); ++w) {
+                        uint64_t bits = pureRows[w];
+                        while (bits != 0U && changedCount < changedComps.size()) {
+                            const size_t row = w * 64U + static_cast<size_t>(std::countr_zero(bits));
+                            bits &= bits - 1U;
+                            if (row >= before.size() || row >= after.size() || RowsEqual(before[row], after[row])) {
+                                continue;
+                            }
+                            for (uint8_t c = 0; c < 4U && changedCount < changedComps.size(); ++c) {
+                                const float aVal = before[row][c];
+                                const float bVal = after[row][c];
+                                if (aVal != bVal && std::isfinite(aVal) && std::isfinite(bVal)) {
+                                    changedComps[changedCount++] = {static_cast<uint8_t>(row), c};
+                                }
+                            }
+                        }
+                    }
+
+                    if (changedCount > 0U) {
+                        // Build two distinct probe vertices honoring vertex attribute arity
+                        // and constant Instance-rate default attribute bindings
+                        // (PICA hardware fills missing components with (0, 0, 0, 1)).
+                        std::array<uint8_t, 16> attrArity{};
+                        std::array<bool, 16> attrConstant{};
+                        std::array<std::array<float, 4>, 16> attrConstantValues{};
+                        if (current.VertexAttributes.empty()) {
+                            attrArity.fill(3U);
+                        } else {
+                            attrArity.fill(0U);
+                            for (const auto& attr : current.VertexAttributes) {
+                                if (attr.Location >= 16U) continue;
+                                const Sm3dlPicaVulkanVertexBinding* matchedBinding = nullptr;
+                                for (const auto& binding : current.VertexBindings) {
+                                    if (binding.Binding == attr.Binding) {
+                                        matchedBinding = &binding;
+                                        break;
+                                    }
+                                }
+                                if (matchedBinding != nullptr &&
+                                    matchedBinding->InputRate == Sm3dlPicaVertexInputRate::PerInstance &&
+                                    attr.Format == Sm3dlPicaVertexFormat::Float &&
+                                    attr.ComponentCount == 4U) {
+                                    const auto bytes = matchedBinding->ResolvedBytes();
+                                    if (static_cast<size_t>(attr.ByteOffset) + 16U <= bytes.size()) {
+                                        attrConstant[attr.Location] = true;
+                                        std::memcpy(attrConstantValues[attr.Location].data(),
+                                                    bytes.data() + attr.ByteOffset, 16U);
+                                        continue;
+                                    }
+                                }
+                                attrArity[attr.Location] =
+                                    std::max(attrArity[attr.Location], attr.ComponentCount);
+                            }
+                        }
+                        std::array<std::array<float, 4>, 16> vA{}, vB{};
+                        for (size_t r = 0; r < 16U; ++r) {
+                            if (attrConstant[r]) {
+                                vA[r] = attrConstantValues[r];
+                                vB[r] = attrConstantValues[r];
+                                continue;
+                            }
+                            const uint8_t arity = attrArity[r];
+                            vA[r] = {0.0F, 0.0F, 0.0F, 1.0F};
+                            vB[r] = {0.0F, 0.0F, 0.0F, 1.0F};
+                            if (arity >= 1U) {
+                                vA[r][0] = 0.23F + 0.031F * float(r);
+                                vB[r][0] = 1.37F - 0.043F * float(r);
+                            }
+                            if (arity >= 2U) {
+                                vA[r][1] = 0.51F - 0.027F * float(r);
+                                vB[r][1] = -0.69F + 0.053F * float(r);
+                            }
+                            if (arity >= 3U) {
+                                vA[r][2] = 0.77F + 0.019F * float(r);
+                                vB[r][2] = 0.19F + 0.061F * float(r);
+                            }
+                            if (arity >= 4U) {
+                                vA[r][3] = 1.0F;
+                                vB[r][3] = 0.37F + 0.023F * float(r);
+                            }
+                        }
+
+                        const auto evalAt = [&](const std::array<std::array<float, 4>, 96>& floats,
+                                                const std::array<std::array<float, 4>, 16>& verts) {
+                            PicaVertexProgramCpuInput cpuIn{};
+                            cpuIn.Program = *currentProgram->ProgramWords;
+                            cpuIn.Swizzles = *currentProgram->SwizzleWords;
+                            cpuIn.FloatUniforms = &floats;
+                            cpuIn.IntegerUniforms = &ints;
+                            cpuIn.BooleanUniforms = &bools;
+                            cpuIn.EntryPoint = currentProgram->MainOffset;
+                            return EvaluatePicaVertexProgramOnCpu(cpuIn, verts);
+                        };
+                        const auto baseBA = evalAt(before, vA);
+                        const auto baseBB = evalAt(before, vB);
+                        const auto baseAA = evalAt(after, vA);
+                        const auto baseAB = evalAt(after, vB);
+                        if (baseBA.Completed && baseBB.Completed && baseAA.Completed && baseAB.Completed) {
+                            auto scratchBefore = before;
+                            auto scratchAfter = after;
+                            struct ProvenTranslation {
+                                uint8_t Row = 0U;
+                                uint8_t Comp = 0U;
+                                std::array<float, 6> Slopes{};
+                            };
+                            std::array<ProvenTranslation, 16> proven{};
+                            size_t provenCount = 0U;
+
+                            constexpr float kProbeDelta = 0.25F;
+                            const auto nonTexUnchanged = [&](const PicaVertexProgramCpuResult& p,
+                                                             const PicaVertexProgramCpuResult& base) noexcept {
+                                for (size_t s = 0; s < 24U; ++s) {
+                                    if (s == 12U || s == 13U || s == 14U || s == 15U || s == 22U || s == 23U) {
+                                        continue;
+                                    }
+                                    const auto [reg, comp] = outSem[s];
+                                    if (reg >= 16U || comp >= 4U) continue;
+                                    if (p.Outputs[reg][comp] != base.Outputs[reg][comp]) return false;
+                                }
+                                return true;
+                            };
+
+                            for (size_t i = 0; i < changedCount && provenCount < proven.size(); ++i) {
+                                const uint8_t row = changedComps[i].Row;
+                                const uint8_t comp = changedComps[i].Comp;
+                                const float origB = before[row][comp];
+                                const float origA = after[row][comp];
+                                scratchBefore[row][comp] = origB + kProbeDelta;
+                                const auto bAp = evalAt(scratchBefore, vA);
+                                const auto bBp = evalAt(scratchBefore, vB);
+                                scratchBefore[row][comp] = origB - kProbeDelta;
+                                const auto bAm = evalAt(scratchBefore, vA);
+                                const auto bBm = evalAt(scratchBefore, vB);
+                                scratchBefore[row][comp] = origB;
+
+                                scratchAfter[row][comp] = origA + kProbeDelta;
+                                const auto aAp = evalAt(scratchAfter, vA);
+                                const auto aBp = evalAt(scratchAfter, vB);
+                                scratchAfter[row][comp] = origA - kProbeDelta;
+                                const auto aAm = evalAt(scratchAfter, vA);
+                                const auto aBm = evalAt(scratchAfter, vB);
+                                scratchAfter[row][comp] = origA;
+
+                                if (!bAp.Completed || !bBp.Completed || !bAm.Completed || !bBm.Completed ||
+                                    !aAp.Completed || !aBp.Completed || !aAm.Completed || !aBm.Completed) {
+                                    continue;
+                                }
+                                if (!nonTexUnchanged(bAp, baseBA) || !nonTexUnchanged(bBp, baseBB) ||
+                                    !nonTexUnchanged(bAm, baseBA) || !nonTexUnchanged(bBm, baseBB) ||
+                                    !nonTexUnchanged(aAp, baseAA) || !nonTexUnchanged(aBp, baseAB) ||
+                                    !nonTexUnchanged(aAm, baseAA) || !nonTexUnchanged(aBm, baseAB)) {
+                                    continue;
+                                }
+
+                                ProvenTranslation cand{row, comp, {}};
+                                bool valid = true;
+                                bool anyAffected = false;
+                                for (size_t tc = 0; tc < 6U; ++tc) {
+                                    const auto [reg, oComp] = outSem[kTexSemantics[tc]];
+                                    if (reg >= 16U || oComp >= 4U) continue;
+                                    const double s[8] = {
+                                        (double(bAp.Outputs[reg][oComp]) - double(baseBA.Outputs[reg][oComp])) / kProbeDelta,
+                                        (double(baseBA.Outputs[reg][oComp]) - double(bAm.Outputs[reg][oComp])) / kProbeDelta,
+                                        (double(bBp.Outputs[reg][oComp]) - double(baseBB.Outputs[reg][oComp])) / kProbeDelta,
+                                        (double(baseBB.Outputs[reg][oComp]) - double(bBm.Outputs[reg][oComp])) / kProbeDelta,
+                                        (double(aAp.Outputs[reg][oComp]) - double(baseAA.Outputs[reg][oComp])) / kProbeDelta,
+                                        (double(baseAA.Outputs[reg][oComp]) - double(aAm.Outputs[reg][oComp])) / kProbeDelta,
+                                        (double(aBp.Outputs[reg][oComp]) - double(baseAB.Outputs[reg][oComp])) / kProbeDelta,
+                                        (double(baseAB.Outputs[reg][oComp]) - double(aBm.Outputs[reg][oComp])) / kProbeDelta,
+                                    };
+                                    double minS = s[0], maxS = s[0], sumS = 0.0;
+                                    for (double v : s) {
+                                        if (!std::isfinite(v)) {
+                                            valid = false;
+                                            break;
+                                        }
+                                        minS = std::min(minS, v);
+                                        maxS = std::max(maxS, v);
+                                        sumS += v;
+                                    }
+                                    if (!valid) break;
+                                    if (minS == 0.0 && maxS == 0.0) continue;
+                                    if (texAliased[tc]) {
+                                        valid = false;
+                                        break;
+                                    }
+                                    const double meanS = sumS * 0.125;
+                                    const double absMean = std::abs(meanS);
+                                    if (!(absMean > 1.0e-5) ||
+                                        (maxS - minS) > 1.0e-4 * std::max(1.0, absMean)) {
+                                        valid = false;
+                                        break;
+                                    }
+                                    cand.Slopes[tc] = static_cast<float>(meanS);
+                                    anyAffected = true;
+                                }
+                                if (valid && anyAffected) {
+                                    proven[provenCount++] = cand;
+                                }
+                            }
+
+                            if (provenCount > 0U) {
+                                // For each texcoord slot tc, pick the primary proven translation
+                                // (largest |slope * delta|) and fold any secondary additive
+                                // changed translations on the same tc into CoordinateBias.
+                                std::array<int, 6> ownerOfTc{-1, -1, -1, -1, -1, -1};
+                                std::array<double, 6> bestMag{};
+                                for (size_t idx = 0; idx < provenCount; ++idx) {
+                                    const auto& p = proven[idx];
+                                    const double du = std::abs(double(after[p.Row][p.Comp]) - double(before[p.Row][p.Comp]));
+                                    for (size_t tc = 0; tc < 6U; ++tc) {
+                                        if (p.Slopes[tc] == 0.0F) continue;
+                                        const double mag = std::abs(double(p.Slopes[tc])) * du;
+                                        if (ownerOfTc[tc] < 0 || mag > bestMag[tc]) {
+                                            ownerOfTc[tc] = static_cast<int>(idx);
+                                            bestMag[tc] = mag;
+                                        }
+                                    }
+                                }
+                                const auto wrapOf = [](uint8_t mode) {
+                                    return mode == 2U ? Fast::Renderer3ds::PicaTextureWrap::Repeat
+                                         : mode == 3U ? Fast::Renderer3ds::PicaTextureWrap::MirroredRepeat
+                                                      : Fast::Renderer3ds::PicaTextureWrap::NonPeriodic;
+                                };
+                                for (size_t idx = 0; idx < provenCount; ++idx) {
+                                    const auto& p = proven[idx];
+                                    bool ownsAny = false;
+                                    for (size_t tc = 0; tc < 6U; ++tc) {
+                                        if (ownerOfTc[tc] == static_cast<int>(idx)) {
+                                            ownsAny = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!ownsAny) continue;
+                                    Fast::Renderer3ds::PicaTextureTranslations beforeT{}, afterT{};
+                                    bool populated = false;
+                                    for (uint8_t unit = 0; unit < 3U; ++unit) {
+                                        for (uint8_t axis = 0; axis < 2U; ++axis) {
+                                            const auto fillEndpoint = [&](const Sm3dlPicaDecodedDrawState& st,
+                                                                          const std::array<std::array<float, 4>, 96>& fl,
+                                                                          Fast::Renderer3ds::PicaTextureTranslation& dst) {
+                                                const auto& tex = st.Textures[unit];
+                                                if (!tex.Enabled) return;
+                                                const uint8_t coordSet =
+                                                    (unit == 2U && st.Texture2UsesCoordinate1) ? 1U : unit;
+                                                const size_t tc = size_t(coordSet) * 2U + axis;
+                                                if (p.Slopes[tc] == 0.0F) return;
+                                                const double sign = axis == 0U ? 1.0 : -1.0;
+                                                double bias = 0.0;
+                                                for (size_t other = 0; other < provenCount; ++other) {
+                                                    if (other == idx || proven[other].Slopes[tc] == 0.0F) continue;
+                                                    bias += sign * double(proven[other].Slopes[tc]) *
+                                                            double(fl[proven[other].Row][proven[other].Comp]);
+                                                }
+                                                dst.UniformRow = p.Row;
+                                                dst.UniformComponent = p.Comp;
+                                                dst.CoordinateSet = coordSet;
+                                                dst.InputRegister = 0U;
+                                                dst.Wrap = wrapOf(axis == 0U ? tex.WrapS : tex.WrapT);
+                                                dst.CoordinateScale = static_cast<float>(sign * double(p.Slopes[tc]));
+                                                dst.CoordinateBias = bias;
+                                                populated = true;
+                                            };
+                                            fillEndpoint(previous.State, before, beforeT[2U * unit + axis]);
+                                            fillEndpoint(current.State, after, afterT[2U * unit + axis]);
+                                        }
+                                    }
+                                    if (populated) {
+                                        Fast::Renderer3ds::InterpolatePicaTextureTranslations(
+                                            before, after, beforeT, afterT, alpha, vertexUniforms.Floats);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
     }
     if (!CmbAffineLayouts(previous, current)) {
         ApplyRigidUniformMatrixGroups(previous, current, alpha, vertexUniforms, nullptr);

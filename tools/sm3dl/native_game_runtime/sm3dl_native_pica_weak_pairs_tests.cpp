@@ -966,6 +966,174 @@ int main() {
               "ComputeSm3dlPicaVisualDrawIdentity matches byte-by-byte FNV-1a across 200 randomized draws");
     }
 
+    // B42: Periodic texture scroll unwrap for NW4C / non-CMB vertex programs
+    // (World 6-1 waterfall wrap: unit scale DP4, non-unit scale ADD+MUL, half-lead
+    // transition sampling, Instance-rate default bindings, and safety gates).
+    {
+        const auto f1 = [](uint32_t op, uint32_t dst, uint32_t src1, uint32_t src2, uint32_t swiz) -> uint32_t {
+            return (op << 26U) | (dst << 21U) | (src1 << 12U) | (src2 << 7U) | swiz;
+        };
+        const auto swizDesc = [](uint32_t mask) -> uint32_t {
+            return (mask & 0xFU) | (0x1BU << 5U) | (0x1BU << 14U) | (0x1BU << 23U);
+        };
+        constexpr uint32_t kOpAdd = 0x00U;
+        constexpr uint32_t kOpDp4 = 0x02U;
+        constexpr uint32_t kOpMul = 0x08U;
+        constexpr uint32_t kOpEnd = 0x22U;
+
+        // 1. Direct InterpolatePicaTextureTranslations with non-unit scales and tie/mismatch guards.
+        {
+            using namespace Fast::Renderer3ds;
+            std::array<std::array<float, 4>, 96> a{}, b{}, out{};
+            PicaTextureTranslations before{}, after{};
+            before[0].UniformRow = after[0].UniformRow = 11U;
+            before[0].UniformComponent = after[0].UniformComponent = 3U;
+            before[0].CoordinateSet = after[0].CoordinateSet = 0U;
+            before[0].InputRegister = after[0].InputRegister = 0U;
+            before[0].Wrap = after[0].Wrap = PicaTextureWrap::Repeat;
+
+            a[11][3] = 0.45F; b[11][3] = 0.05F; out[11][3] = 0.25F;
+            before[0].CoordinateScale = after[0].CoordinateScale = 2.0F;
+            InterpolatePicaTextureTranslations(a, b, before, after, 0.5F, out);
+            Check(Near(out[11][3], 0.50F), "B42 contract: scale-2 Repeat unwraps modulo 0.5");
+
+            a[11][3] = 1.95F; b[11][3] = 0.05F; out[11][3] = 1.00F;
+            before[0].CoordinateScale = after[0].CoordinateScale = 0.5F;
+            InterpolatePicaTextureTranslations(a, b, before, after, 0.5F, out);
+            Check(Near(out[11][3], 2.00F), "B42 contract: scale-0.5 Repeat unwraps modulo 2.0");
+
+            before[0].Wrap = after[0].Wrap = PicaTextureWrap::MirroredRepeat;
+            a[11][3] = 0.95F; b[11][3] = 0.05F; out[11][3] = 0.50F;
+            before[0].CoordinateScale = after[0].CoordinateScale = -2.0F;
+            InterpolatePicaTextureTranslations(a, b, before, after, 0.5F, out);
+            Check(Near(out[11][3], 1.00F), "B42 contract: scale--2 MirroredRepeat unwraps modulo 1.0");
+
+            // Mismatched scales must be refused.
+            before[0].Wrap = after[0].Wrap = PicaTextureWrap::Repeat;
+            a[11][3] = 0.45F; b[11][3] = 0.05F; out[11][3] = 0.25F;
+            before[0].CoordinateScale = 2.0F; after[0].CoordinateScale = 3.0F;
+            InterpolatePicaTextureTranslations(a, b, before, after, 0.5F, out);
+            Check(Near(out[11][3], 0.25F), "B42 contract: mismatched endpoint CoordinateScale refused");
+        }
+
+        // 2. End-to-end NW4C DP4 + pre-scaled ADD+MUL shaders via GenerateSm3dlPicaVertexShader
+        //    and Sm3dlPicaPreparedVisualTransition in half-lead mode (Switch 60 fps default).
+        {
+            Sm3dlPicaDrawPacket packet;
+            packet.VertexShader.Program[0] = f1(kOpDp4, 0U, 32U + 86U, 0U, 1U);
+            packet.VertexShader.Program[1] = f1(kOpDp4, 0U, 32U + 87U, 0U, 2U);
+            packet.VertexShader.Program[2] = f1(kOpDp4, 0U, 32U + 88U, 0U, 3U);
+            packet.VertexShader.Program[3] = f1(kOpDp4, 0U, 32U + 89U, 0U, 4U);
+            packet.VertexShader.Program[4] = f1(kOpAdd, 16U, 32U + 12U, 2U, 0U); // r0 = c12 + v2
+            packet.VertexShader.Program[5] = f1(kOpMul, 2U, 32U + 13U, 16U, 0U); // o2 = c13 * r0
+            packet.VertexShader.Program[6] = kOpEnd << 26U;
+            packet.VertexShader.ProgramWordCount = 7U;
+            packet.VertexShader.Swizzles[0] = swizDesc(0xFU);
+            packet.VertexShader.Swizzles[1] = swizDesc(0x8U);
+            packet.VertexShader.Swizzles[2] = swizDesc(0x4U);
+            packet.VertexShader.Swizzles[3] = swizDesc(0x2U);
+            packet.VertexShader.Swizzles[4] = swizDesc(0x1U);
+            packet.VertexShader.SwizzleWordCount = 5U;
+            packet.Registers[0x2BD] = 0x5U;        // o0 + o2
+            packet.Registers[0x050] = 0x03020100U; // o0.xyzw = Position
+            packet.Registers[0x051] = 0x1F1F0D0CU; // o2.xy = TexCoord0
+
+            Sm3dlPicaDecodedDrawState decoded;
+            Sm3dlPicaGeneratedVertexShader generated;
+            std::string genErr;
+            Check(DecodeSm3dlPicaDrawState(packet, decoded) &&
+                      GenerateSm3dlPicaVertexShader(packet, decoded, generated, &genErr) &&
+                      generated.TemporalProgram != nullptr &&
+                      generated.TemporalProgram->SwizzleWords != nullptr,
+                  "B42 end-to-end: GenerateSm3dlPicaVertexShader populates SwizzleWords and OutputSemantics");
+
+            auto makeWaterfallPlan = [&](uint64_t subId, float scrollS, float scrollT, uint8_t wrapT) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = subId;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
+                plan.Composition.TemporalIdentity = {7, 8, 9, 10, 11};
+                plan.VertexShader.StateKey = 0xB4201001ULL;
+                plan.FragmentShader.StateKey = 0xB4202001ULL;
+                plan.VertexShader.TemporalProgram = generated.TemporalProgram;
+                plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+                plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+                plan.State.Textures[0].Enabled = true;
+                plan.State.Textures[0].Type = 0U;
+                plan.State.Textures[0].WrapS = 2U; // Repeat
+                plan.State.Textures[0].WrapT = wrapT;
+                plan.Textures.push_back({.Slot = 0U, .State = plan.State.Textures[0]});
+                // Include a realistic Instance-rate fixed default binding alongside per-vertex UV.
+                Sm3dlPicaVulkanVertexBinding fixedBinding;
+                fixedBinding.Binding = 2U;
+                fixedBinding.ByteStride = 16U;
+                fixedBinding.InputRate = Sm3dlPicaVertexInputRate::PerInstance;
+                const std::array<float, 4> defVec{0.0F, 0.0F, 0.0F, 1.0F};
+                fixedBinding.Bytes.resize(16U);
+                std::memcpy(fixedBinding.Bytes.data(), defVec.data(), 16U);
+                plan.VertexBindings.push_back(std::move(fixedBinding));
+                plan.VertexAttributes.push_back({0U, 0U, Sm3dlPicaVertexFormat::Float, 3U, 0U});
+                plan.VertexAttributes.push_back({2U, 1U, Sm3dlPicaVertexFormat::Float, 2U, 0U});
+                plan.VertexAttributes.push_back({3U, 2U, Sm3dlPicaVertexFormat::Float, 4U, 0U});
+                plan.VertexCount = 24U;
+                auto& u = plan.VertexShader.Uniforms.Floats;
+                u[86] = {1.0F, 0.0F, 0.0F, 0.0F};
+                u[87] = {0.0F, 1.0F, 0.0F, 0.0F};
+                u[88] = {0.0F, 0.0F, 1.0F, 0.0F};
+                u[89] = {0.0F, 0.0F, 0.0F, 1.0F};
+                u[12] = {scrollS, scrollT, 0.0F, 0.0F};
+                u[13] = {2.0F, 1.0F, 1.0F, 1.0F}; // S tiled 2x (period 0.5), T unit scale (period 1.0)
+                return plan;
+            };
+
+            Sm3dlPicaVisualFrame wf0, wf1;
+            wf0.Sequence = 500U;
+            wf1.Sequence = 501U;
+            wf0.Draws.push_back(makeWaterfallPlan(1U, 0.483F, 0.983F, 2U));
+            wf1.Draws.push_back(makeWaterfallPlan(2U, 0.000F, 0.000F, 2U));
+
+            // Half-lead mode (Switch default): step slot (alpha=0) draws midpoint 0.5!
+            Fast::PicaAbCycle::gState.MenuBits.store(Fast::PicaAbCycle::kHalfLead);
+            Sm3dlPicaPreparedVisualTransition transition;
+            Sm3dlPicaVisualTransitionOptions options;
+            options.ExactStep = true;
+            transition.SetOptions(options);
+            Check(transition.Prepare(wf0, wf1), "B42 half-lead: waterfall transition prepares");
+            Sm3dlPicaVisualFrameViewSample halfStep;
+            Check(transition.Sample(wf0, wf1, 0.0F, halfStep) && halfStep.Draws.size() == 1U &&
+                      halfStep.Draws[0].VertexUniforms.has_value(),
+                  "B42 half-lead: step slot samples at midpoint");
+            if (halfStep.Draws.size() == 1U && halfStep.Draws[0].VertexUniforms.has_value()) {
+                const auto& uMid = halfStep.Draws[0].VertexUniforms->Floats;
+                Check(Near(uMid[12][0], 0.4915F) && Near(uMid[12][1], 0.9915F),
+                      "B42 half-lead: scale-2 S wrap and unit T wrap stay on path instead of jumping halfway");
+            }
+            Fast::PicaAbCycle::gState.MenuBits.store(0U);
+
+            // ClampToEdge T-axis must NOT unwrap even when S-axis wraps.
+            Sm3dlPicaVisualFrame clamp0, clamp1;
+            clamp0.Sequence = 502U;
+            clamp1.Sequence = 503U;
+            clamp0.Draws.push_back(makeWaterfallPlan(3U, 0.483F, 0.983F, 0U));
+            clamp1.Draws.push_back(makeWaterfallPlan(4U, 0.000F, 0.000F, 0U));
+            Sm3dlPicaVisualTransitionStats clampStats;
+            Sm3dlPicaVisualFrameViewSample clampSample;
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(clamp0, clamp1, 0.5F, clampStats, clampSample) &&
+                      clampSample.Draws.size() == 1U && clampSample.Draws[0].VertexUniforms.has_value(),
+                  "B42 clamp guard: mixed Repeat-S / Clamp-T samples");
+            if (clampSample.Draws.size() == 1U && clampSample.Draws[0].VertexUniforms.has_value()) {
+                const auto& uClamp = clampSample.Draws[0].VertexUniforms->Floats;
+                Check(Near(uClamp[12][0], 0.4915F) && Near(uClamp[12][1], 0.4915F),
+                      "B42 clamp guard: Repeat S unwraps while ClampToEdge T keeps linear blend");
+            }
+        }
+    }
+
     if (gFailures == 0) std::printf("sm3dl_native_pica_weak_pairs_tests: all passed\n");
     return gFailures == 0 ? 0 : 1;
 }

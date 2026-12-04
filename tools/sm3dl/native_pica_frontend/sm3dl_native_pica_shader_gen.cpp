@@ -1347,6 +1347,10 @@ bool GenerateSm3dlPicaVertexShader(
         temporalProgram->MainOffset = static_cast<uint32_t>(state.ShaderInterface.VertexMainOffset);
         temporalProgram->ProgramWords = std::make_shared<const std::vector<uint32_t>>(
             packet.VertexShader.Program.data(), packet.VertexShader.Program.data() + words);
+        const size_t swizzleWords = std::min<size_t>(packet.VertexShader.SwizzleWordCount,
+                                                     packet.VertexShader.Swizzles.size());
+        temporalProgram->SwizzleWords = std::make_shared<const std::vector<uint32_t>>(
+            packet.VertexShader.Swizzles.data(), packet.VertexShader.Swizzles.data() + swizzleWords);
     }
     auto& hooks = temporalProgram->Hooks;
     hooks.SchemaVersion =
@@ -1379,6 +1383,12 @@ bool GenerateSm3dlPicaVertexShader(
             }
         }
         ++packedOutput;
+    }
+    for (size_t s = 0; s < semantics.size(); ++s) {
+        if (semantics[s].Present) {
+            temporalProgram->OutputSemantics[s] = {
+                semantics[s].Register, semantics[s].Component};
+        }
     }
     if (semantics[18U].Present && semantics[19U].Present &&
         semantics[20U].Present) {

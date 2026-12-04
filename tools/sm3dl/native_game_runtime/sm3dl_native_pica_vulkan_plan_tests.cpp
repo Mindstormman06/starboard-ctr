@@ -402,10 +402,28 @@ void TestPeriodicTextureInterpolationContract() {
     Require(run(0.5F)==1.0F,"shared renderer did not unwrap a proven UV translation");
     for (float alpha : {0.0F,1.0F,-1.0F,2.0F,std::numeric_limits<float>::quiet_NaN()})
         Require(run(alpha)==0.5F,"periodic refinement changed a caller-owned endpoint/invalid sample");
-    // A pre-linear/input-space offset is NOT a proven unit UV translation.
-    before[0].CoordinateScale=after[0].CoordinateScale=2;
-    Require(run(0.5F)==0.5F,"non-unit output coefficient was guessed periodic");
-    before[0].CoordinateScale=after[0].CoordinateScale=1;
+    // Exact half-period tie at CoordinateScale = 2 (uniform period 0.5, delta -0.75 -> -0.25) keeps scalar.
+    before[0].CoordinateScale=after[0].CoordinateScale=2.0F;
+    Require(run(0.5F)==0.5F,"exact half-period tie at scale 2 changed scalar output");
+    // Mismatched or zero/non-finite CoordinateScale must be refused.
+    before[0].CoordinateScale=1.0F; after[0].CoordinateScale=2.0F;
+    Require(run(0.5F)==0.5F,"mismatched endpoint CoordinateScale was wrapped");
+    before[0].CoordinateScale=after[0].CoordinateScale=0.0F;
+    Require(run(0.5F)==0.5F,"zero CoordinateScale was wrapped");
+    // Proven constant non-unit CoordinateScale unwraps modulo period / |scale|.
+    a[10][3]=0.45F; b[10][3]=0.05F;
+    before[0].CoordinateScale=after[0].CoordinateScale=2.0F;
+    Require(std::abs(run(0.5F)-0.5F)<1e-6F,"scale-2 Repeat wrap did not stay on path");
+    a[10][3]=1.95F; b[10][3]=0.05F;
+    before[0].CoordinateScale=after[0].CoordinateScale=0.5F;
+    Require(std::abs(run(0.5F)-2.0F)<1e-6F,"scale-0.5 Repeat wrap did not stay on path");
+    before[0].Wrap=after[0].Wrap=PicaTextureWrap::MirroredRepeat;
+    a[10][3]=0.95F; b[10][3]=0.05F;
+    before[0].CoordinateScale=after[0].CoordinateScale=-2.0F;
+    Require(std::abs(run(0.5F)-1.0F)<1e-6F,"scale--2 MirroredRepeat wrap did not stay on path");
+    before[0].Wrap=after[0].Wrap=PicaTextureWrap::Repeat;
+    a[10][3]=0.875F; b[10][3]=0.125F;
+    before[0].CoordinateScale=after[0].CoordinateScale=1.0F;
     after[0].InputRegister=0;
     Require(run(0.5F)==0.5F,"changed source route was blended periodically");
     after[0].InputRegister=before[0].InputRegister;
@@ -602,11 +620,218 @@ void TestPeriodicTextureTranslationSampling() {
     }
 }
 
+// B42: Non-CMB (NW4C / SM3DL) periodic texture scroll wrap (e.g. World 6-1 waterfall).
+void TestGenericNw4cPeriodicTextureScroll() {
+    using namespace Sm3dlNativeGame;
+    const auto f1 = [](uint32_t op, uint32_t dst, uint32_t src1, uint32_t src2, uint32_t swiz) -> uint32_t {
+        return (op << 26U) | (dst << 21U) | (src1 << 12U) | (src2 << 7U) | swiz;
+    };
+    const auto swizDesc = [](uint32_t mask) -> uint32_t {
+        // xyzw swizzle = (0<<6)|(1<<4)|(2<<2)|3 = 0x1B for src1, src2, src3.
+        return (mask & 0xFU) | (0x1BU << 5U) | (0x1BU << 14U) | (0x1BU << 23U);
+    };
+    constexpr uint32_t kOpAdd = 0x00U;
+    constexpr uint32_t kOpDp4 = 0x02U;
+    constexpr uint32_t kOpMul = 0x08U;
+    constexpr uint32_t kOpEnd = 0x22U;
+
+    const auto makeOutputSemantics = [] {
+        std::array<std::array<uint8_t, 2>, 24> sem;
+        for (auto& s : sem) s = {0xffU, 0xffU};
+        // o0.xyzw = Position (semantics 0..3), o2.xy = TexCoord0 (12, 13).
+        sem[0] = {0U, 0U}; sem[1] = {0U, 1U}; sem[2] = {0U, 2U}; sem[3] = {0U, 3U};
+        sem[12] = {2U, 0U}; sem[13] = {2U, 1U};
+        return sem;
+    };
+
+    // Case A: NW4C 2x4 DP4 waterfall shader (c10/c11 -> o2.xy, c86..c89 -> o0.xyzw),
+    // with 2-component UV attribute v2 = (u, v, 0, 1).
+    {
+        auto prog = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+        prog->UsesWorldProjectionRows = true;
+        prog->ProgramWords = std::make_shared<const std::vector<uint32_t>>(std::vector<uint32_t>{
+            f1(kOpDp4, 0U, 32U + 86U, 0U, 1U), // o0.x = dot(c86, v0)
+            f1(kOpDp4, 0U, 32U + 87U, 0U, 2U), // o0.y = dot(c87, v0)
+            f1(kOpDp4, 0U, 32U + 88U, 0U, 3U), // o0.z = dot(c88, v0)
+            f1(kOpDp4, 0U, 32U + 89U, 0U, 4U), // o0.w = dot(c89, v0)
+            f1(kOpDp4, 2U, 32U + 10U, 2U, 1U), // o2.x = dot(c10, v2)
+            f1(kOpDp4, 2U, 32U + 11U, 2U, 2U), // o2.y = dot(c11, v2)
+            kOpEnd << 26U,
+        });
+        prog->SwizzleWords = std::make_shared<const std::vector<uint32_t>>(std::vector<uint32_t>{
+            swizDesc(0xFU), swizDesc(0x8U), swizDesc(0x4U), swizDesc(0x2U), swizDesc(0x1U),
+        });
+        prog->OutputSemantics = makeOutputSemantics();
+
+        const auto makePlan = [&] {
+            Sm3dlPicaVulkanDrawPlan plan;
+            plan.VertexShader.TemporalProgram = prog;
+            plan.VertexShader.StateKey = 0xB4200001ULL;
+            plan.Composition.TemporalIdentity = {1, 2, 3, 4, 5};
+            auto& f = plan.VertexShader.Uniforms.Floats;
+            f[86] = {1, 0, 0, 0}; f[87] = {0, 1, 0, 0};
+            f[88] = {0, 0, 1, 0}; f[89] = {0, 0, 0, 1};
+            f[10] = {1, 0, 0, 0};
+            f[11] = {0, 1, 0, 0};
+            plan.State.Textures[0].Enabled = true;
+            plan.State.Textures[0].Type = 0U;
+            plan.State.Textures[0].WrapS = 2U; // Repeat
+            plan.State.Textures[0].WrapT = 2U; // Repeat
+            plan.Textures.push_back({.Slot = 0, .State = plan.State.Textures[0]});
+            plan.VertexAttributes.push_back({0, 0, Sm3dlPicaVertexFormat::Float, 3, 0});
+            plan.VertexAttributes.push_back({2, 1, Sm3dlPicaVertexFormat::Float, 2, 0});
+            plan.VertexCount = 6U;
+            return plan;
+        };
+
+        // Waterfall T-scroll wraps 0.983 -> 0.000 (Repeat): midpoint must be ~0.9915 (NOT 0.4915!).
+        auto a = makePlan(), b = makePlan();
+        a.VertexShader.Uniforms.Floats[11][3] = 0.983F;
+        b.VertexShader.Uniforms.Floats[11][3] = 0.000F;
+        // Also vary texture scale c11.y (1.0 -> 2.0) and position c86.w (0.95 -> 0.05): neither may wrap!
+        a.VertexShader.Uniforms.Floats[11][1] = 1.0F;
+        b.VertexShader.Uniforms.Floats[11][1] = 2.0F;
+        a.VertexShader.Uniforms.Floats[86][3] = 0.95F;
+        b.VertexShader.Uniforms.Floats[86][3] = 0.05F;
+        Sm3dlPicaVulkanDrawPlan mid;
+        Require(InterpolateSm3dlPicaVisualDraw(a, b, 0.5F, mid), "B42 DP4 draw interpolation failed");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[11][3] - 0.9915F) < 1e-4F,
+                "B42 DP4 waterfall Repeat wrap blended across half the texture");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[11][1] - 1.5F) < 1e-6F,
+                "B42 DP4 vertex-dependent scale entry was falsely unwrapped");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[86][3] - 0.5F) < 1e-6F,
+                "B42 DP4 position uniform was falsely unwrapped");
+
+        // ClampToEdge must NOT unwrap.
+        auto clampA = a, clampB = b;
+        clampA.State.Textures[0].WrapT = clampB.State.Textures[0].WrapT = 0U;
+        Require(InterpolateSm3dlPicaVisualDraw(clampA, clampB, 0.5F, mid), "B42 ClampToEdge failed");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[11][3] - 0.4915F) < 1e-5F,
+                "B42 ClampToEdge texture was falsely unwrapped");
+
+        // MirroredRepeat uses period 2 (1.983 -> 0.000 wraps to 1.9915; 0.983 -> 0.000 stays 0.4915).
+        auto mirA = makePlan(), mirB = makePlan();
+        mirA.State.Textures[0].WrapT = mirB.State.Textures[0].WrapT = 3U;
+        mirA.VertexShader.Uniforms.Floats[11][3] = 1.983F;
+        mirB.VertexShader.Uniforms.Floats[11][3] = 0.000F;
+        Require(InterpolateSm3dlPicaVisualDraw(mirA, mirB, 0.5F, mid), "B42 MirroredRepeat p2 failed");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[11][3] - 1.9915F) < 1e-4F,
+                "B42 MirroredRepeat did not unwrap across period 2");
+        mirA.VertexShader.Uniforms.Floats[11][3] = 0.983F;
+        Require(InterpolateSm3dlPicaVisualDraw(mirA, mirB, 0.5F, mid), "B42 MirroredRepeat p1 failed");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[11][3] - 0.4915F) < 1e-5F,
+                "B42 MirroredRepeat wrongly reduced modulo 1");
+
+        // ProcTex enabled must NOT unwrap.
+        auto ptA = a, ptB = b;
+        ptA.FragmentShader.Uniforms.FragmentControl[2] |= (1U << 10U);
+        ptB.FragmentShader.Uniforms.FragmentControl[2] |= (1U << 10U);
+        Require(InterpolateSm3dlPicaVisualDraw(ptA, ptB, 0.5F, mid), "B42 ProcTex gate failed");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[11][3] - 0.4915F) < 1e-5F,
+                "B42 ProcTex draw was falsely unwrapped");
+    }
+
+    // Case B: Pre-scaled NW4C waterfall shader (r0 = v2 + c12; o2 = r0 * c13),
+    // with non-unit scales c13.x = 2.0 (period 0.5) and c13.y = 0.5 (period 2.0).
+    {
+        auto prog = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+        prog->UsesWorldProjectionRows = true;
+        prog->ProgramWords = std::make_shared<const std::vector<uint32_t>>(std::vector<uint32_t>{
+            f1(kOpDp4, 0U, 32U + 86U, 0U, 1U),
+            f1(kOpDp4, 0U, 32U + 87U, 0U, 2U),
+            f1(kOpDp4, 0U, 32U + 88U, 0U, 3U),
+            f1(kOpDp4, 0U, 32U + 89U, 0U, 4U),
+            f1(kOpAdd, 16U, 32U + 12U, 2U, 0U), // r0 = c12 + v2
+            f1(kOpMul, 2U, 32U + 13U, 16U, 0U), // o2 = c13 * r0
+            kOpEnd << 26U,
+        });
+        prog->SwizzleWords = std::make_shared<const std::vector<uint32_t>>(std::vector<uint32_t>{
+            swizDesc(0xFU), swizDesc(0x8U), swizDesc(0x4U), swizDesc(0x2U), swizDesc(0x1U),
+        });
+        prog->OutputSemantics = makeOutputSemantics();
+
+        auto a = Sm3dlPicaVulkanDrawPlan{};
+        a.VertexShader.TemporalProgram = prog;
+        a.VertexShader.StateKey = 0xB4200002ULL;
+        a.Composition.TemporalIdentity = {2, 3, 4, 5, 6};
+        a.VertexShader.Uniforms.Floats[86] = {1, 0, 0, 0};
+        a.VertexShader.Uniforms.Floats[87] = {0, 1, 0, 0};
+        a.VertexShader.Uniforms.Floats[88] = {0, 0, 1, 0};
+        a.VertexShader.Uniforms.Floats[89] = {0, 0, 0, 1};
+        a.VertexShader.Uniforms.Floats[13] = {2.0F, 0.5F, 1.0F, 1.0F};
+        a.State.Textures[0].Enabled = true;
+        a.State.Textures[0].Type = 0U;
+        a.State.Textures[0].WrapS = 2U;
+        a.State.Textures[0].WrapT = 2U;
+        a.Textures.push_back({.Slot = 0, .State = a.State.Textures[0]});
+        a.VertexAttributes.push_back({0, 0, Sm3dlPicaVertexFormat::Float, 3, 0});
+        a.VertexAttributes.push_back({2, 1, Sm3dlPicaVertexFormat::Float, 2, 0});
+        a.VertexCount = 6U;
+        auto b = a;
+        // Scale 2.0 (period 0.5): 0.483 -> 0.000 wraps to 0.4915 (UV 0.983), not 0.2415 (UV 0.483).
+        a.VertexShader.Uniforms.Floats[12][0] = 0.483F;
+        b.VertexShader.Uniforms.Floats[12][0] = 0.000F;
+        // Scale 0.5 (period 2.0): 1.983 -> 0.000 wraps to 1.9915 (UV 0.99575), not 0.9915.
+        a.VertexShader.Uniforms.Floats[12][1] = 1.983F;
+        b.VertexShader.Uniforms.Floats[12][1] = 0.000F;
+
+        Sm3dlPicaVulkanDrawPlan mid;
+        Require(InterpolateSm3dlPicaVisualDraw(a, b, 0.5F, mid), "B42 pre-scaled draw failed");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[12][0] - 0.4915F) < 1e-4F,
+                "B42 pre-scaled scale-2 wrap did not follow shortest path");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[12][1] - 1.9915F) < 1e-4F,
+                "B42 pre-scaled scale-0.5 wrap did not follow shortest path");
+
+        // If scale c13.x changes between endpoints (2.0 -> 3.0), c12.x must NOT unwrap.
+        auto varB = b;
+        varB.VertexShader.Uniforms.Floats[13][0] = 3.0F;
+        Require(InterpolateSm3dlPicaVisualDraw(a, varB, 0.5F, mid), "B42 variable-scale failed");
+        Require(std::abs(mid.VertexShader.Uniforms.Floats[12][0] - 0.2415F) < 1e-5F,
+                "B42 variable-scale pre-linear translation was falsely unwrapped");
+    }
+
+    // Case C: End-to-end through GenerateSm3dlPicaVertexShader -> SwizzleWords + OutputSemantics.
+    {
+        Sm3dlPicaDrawPacket packet;
+        packet.VertexShader.Program[0] = f1(kOpDp4, 0U, 32U + 86U, 0U, 1U);
+        packet.VertexShader.Program[1] = f1(kOpDp4, 0U, 32U + 87U, 0U, 2U);
+        packet.VertexShader.Program[2] = f1(kOpDp4, 0U, 32U + 88U, 0U, 3U);
+        packet.VertexShader.Program[3] = f1(kOpDp4, 0U, 32U + 89U, 0U, 4U);
+        packet.VertexShader.Program[4] = f1(kOpAdd, 16U, 32U + 12U, 2U, 0U);
+        packet.VertexShader.Program[5] = f1(kOpMul, 2U, 32U + 13U, 16U, 0U);
+        packet.VertexShader.Program[6] = kOpEnd << 26U;
+        packet.VertexShader.ProgramWordCount = 7U;
+        packet.VertexShader.Swizzles[0] = swizDesc(0xFU);
+        packet.VertexShader.Swizzles[1] = swizDesc(0x8U);
+        packet.VertexShader.Swizzles[2] = swizDesc(0x4U);
+        packet.VertexShader.Swizzles[3] = swizDesc(0x2U);
+        packet.VertexShader.Swizzles[4] = swizDesc(0x1U);
+        packet.VertexShader.SwizzleWordCount = 5U;
+        packet.Registers[0x2BD] = 0x5U;       // OutputMask: o0 and o2 active
+        packet.Registers[0x050] = 0x03020100U; // o0.xyzw = Position (0..3)
+        packet.Registers[0x051] = 0x1F1F0D0CU; // o2.xy = TexCoord0 (12, 13)
+
+        Sm3dlPicaDecodedDrawState state;
+        Require(DecodeSm3dlPicaDrawState(packet, state), "B42 end-to-end packet decode failed");
+        Sm3dlPicaGeneratedVertexShader generated;
+        std::string err;
+        Require(GenerateSm3dlPicaVertexShader(packet, state, generated, &err),
+                "B42 end-to-end GenerateSm3dlPicaVertexShader failed: " + err);
+        Require(generated.TemporalProgram != nullptr &&
+                    generated.TemporalProgram->SwizzleWords != nullptr &&
+                    generated.TemporalProgram->SwizzleWords->size() == 5U &&
+                    generated.TemporalProgram->OutputSemantics[12] == std::array<uint8_t, 2>{2U, 0U} &&
+                    generated.TemporalProgram->OutputSemantics[13] == std::array<uint8_t, 2>{2U, 1U},
+                "B42 GenerateSm3dlPicaVertexShader did not populate SwizzleWords/OutputSemantics");
+    }
+}
+
 } // namespace
 
 int main() {
     TestPeriodicTextureInterpolationContract();
     TestPeriodicTextureTranslationSampling();
+    TestGenericNw4cPeriodicTextureScroll();
     TestFactoredCmbUniformInterpolation();
     TestSharedActorPaletteMotion();
     Sm3dlNativeGame::Sm3dlPicaShaderState mutableShader;
