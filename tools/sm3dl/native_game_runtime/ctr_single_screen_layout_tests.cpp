@@ -1,0 +1,1369 @@
+// Host test of the single-screen layout rules and placement math
+// (ctr_single_screen_layout.h). Synthetic rectangles only, no game data.
+//
+// The rectangles are the lower-screen positions measured on the European game
+// with TRIAEVUM_SINGLE_SCREEN_DEBUG=1 (2026-11-26), rounded: in a level, paused,
+// on the file select and on the world map. They are screen positions of
+// interface elements, not game files.
+
+#include "ctr_single_screen_layout.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using namespace Oot3dNativeGame;
+
+[[noreturn]] void Fail(std::string_view message) {
+    std::cerr << "ctr_single_screen_layout_tests: " << message << '\n';
+    std::exit(1);
+}
+
+void Require(bool condition, std::string_view message) {
+    if (!condition) Fail(message);
+}
+
+bool Near(float a, float b, float tolerance = 0.001F) { return std::fabs(a - b) <= tolerance; }
+
+CtrLowerScreenElement Element(float left, float top, float right, float bottom, uint8_t layer = 1) {
+    CtrLowerScreenElement element;
+    element.Bounds = {left, top, right, bottom};
+    element.BoundsKnown = true;
+    element.VertexCount = 6U;
+    element.Layer = layer;
+    return element;
+}
+
+CtrLowerScreenElement Layered(CtrLowerScreenElement element, uint8_t layer) {
+    element.Layer = layer;
+    return element;
+}
+
+CtrLowerScreenElement UnknownElement() {
+    CtrLowerScreenElement element;
+    element.VertexCount = 6U;
+    return element;
+}
+
+const CtrLowerScreenElement kBackdrop = Element(0.0F, 0.0F, 320.0F, 240.0F);
+// In a level.
+const CtrLowerScreenElement kStripBackground = Element(0.0F, 0.0F, 320.0F, 43.0F);
+const CtrLowerScreenElement kLevelLabel = Element(8.0F, 5.0F, 87.0F, 38.0F);
+const CtrLowerScreenElement kStarMedals = Element(116.0F, 7.0F, 206.0F, 38.0F);
+const CtrLowerScreenElement kLives = Element(247.0F, 7.0F, 315.0F, 38.0F);
+const CtrLowerScreenElement kReserveRing = Element(83.0F, 54.0F, 237.0F, 208.0F);
+const CtrLowerScreenElement kReserveCaption = Element(115.0F, 116.0F, 206.0F, 140.0F);
+const CtrLowerScreenElement kCameraUpper = Element(259.0F, 137.0F, 317.0F, 195.0F);
+const CtrLowerScreenElement kCameraLower = Element(211.0F, 181.0F, 269.0F, 239.0F);
+// The pause panel (drawn over the in-level screen, after a backdrop of its own).
+const CtrLowerScreenElement kPauseRowTop = Element(16.0F, 42.0F, 304.0F, 106.0F, 2);
+const CtrLowerScreenElement kPauseRowMiddle = Element(16.0F, 104.0F, 304.0F, 168.0F, 2);
+const CtrLowerScreenElement kPauseRowBottom = Element(16.0F, 166.0F, 304.0F, 230.0F, 2);
+const CtrLowerScreenElement kPauseLabel = Element(132.0F, 64.0F, 191.0F, 83.0F, 2);
+const CtrLowerScreenElement kPauseBracket = Element(22.0F, 44.0F, 38.0F, 60.0F, 2);
+// File select.
+const CtrLowerScreenElement kFileRowA = Element(36.0F, 8.0F, 324.0F, 72.0F);
+const CtrLowerScreenElement kFileRowB = Element(36.0F, 72.0F, 324.0F, 136.0F);
+const CtrLowerScreenElement kFileRowC = Element(36.0F, 136.0F, 324.0F, 200.0F);
+const CtrLowerScreenElement kFileBackButton = Element(9.0F, 211.0F, 41.0F, 243.0F);
+// World map.
+// World map (measured on the European game, 2026-11-27).
+const CtrLowerScreenElement kMapTabs = Element(0.0F, 0.0F, 320.0F, 40.0F);        // the tab bar's background
+const CtrLowerScreenElement kMapTabBar = Element(20.0F, 11.0F, 300.0F, 41.0F);
+const CtrLowerScreenElement kMapTabLine = Element(0.0F, 38.0F, 320.0F, 46.0F);
+const CtrLowerScreenElement kMapSelectedTab = Element(0.0F, 0.0F, 40.0F, 40.0F);  // its coloured base
+const CtrLowerScreenElement kMapTabName = Element(5.0F, 16.0F, 35.0F, 40.0F);     // the first tab's name
+const CtrLowerScreenElement kMapTabGlyph = Element(286.5F, 17.7F, 302.7F, 36.6F);
+const CtrLowerScreenElement kMapTabBadge = Element(21.0F, 2.0F, 37.0F, 18.0F);
+const CtrLowerScreenElement kMapTabPointer = Element(5.6F, 40.0F, 34.4F, 56.8F);
+const CtrLowerScreenElement kMapPanel = Element(12.0F, 58.0F, 308.0F, 206.0F);
+const CtrLowerScreenElement kMapPanelFrame = Element(-4.0F, 42.0F, 324.0F, 222.0F);
+const CtrLowerScreenElement kMapTrack = Element(8.0F, 127.0F, 312.0F, 165.0F);
+const CtrLowerScreenElement kMapStartMarker = Element(-5.0F, 114.0F, 59.0F, 178.0F);
+const CtrLowerScreenElement kMapStopMarker = Element(33.0F, 114.0F, 97.0F, 178.0F);
+const CtrLowerScreenElement kMapStopLabel = Element(52.9F, 82.2F, 73.8F, 120.7F);
+const CtrLowerScreenElement kMapCastleLabel = Element(277.6F, 82.2F, 310.6F, 120.7F);
+const CtrLowerScreenElement kMapMarioMarker = Element(40.0F, 96.0F, 70.0F, 126.0F);
+const CtrLowerScreenElement kMapMarioShadow = Element(45.0F, 104.0F, 69.0F, 128.0F);
+const CtrLowerScreenElement kMapHomeLine = Element(61.0F, 220.0F, 257.0F, 237.0F);
+// Upper-screen pieces (upper pixels).
+constexpr CtrLowerScreenRect kUpperPauseTitle{137.0F, 105.0F, 265.0F, 135.0F};
+constexpr CtrLowerScreenRect kUpperCoins{5.5F, 2.0F, 66.0F, 31.0F};
+constexpr CtrLowerScreenRect kUpperTimer{315.0F, 2.0F, 397.2F, 31.0F};
+constexpr CtrLowerScreenRect kUpperMapWorldLabel{9.3F, 4.8F, 87.3F, 33.1F};
+constexpr CtrLowerScreenRect kUpperMapLives{340.0F, 7.1F, 394.6F, 32.3F};
+constexpr CtrLowerScreenRect kUpperMapSlot{330.8F, 31.7F, 394.3F, 94.6F};
+constexpr CtrLowerScreenRect kUpperMapSlotShadow{333.3F, 38.3F, 395.6F, 100.5F};
+constexpr CtrLowerScreenRect kUpperMapStrip{-8.0F, 220.0F, 408.0F, 244.0F};
+constexpr CtrLowerScreenRect kUpperMapMedalTotal{179.8F, 220.6F, 222.2F, 240.2F};
+// With three digits (304 medals, measured in the emulator's 16:9 picture: 815
+// to 1105 of 1920 pixels, centred): 64.4 wide.
+constexpr CtrLowerScreenRect kUpperMapMedalTotalThreeDigits{167.8F, 220.6F, 232.2F, 240.2F};
+
+std::vector<CtrLowerScreenElement> CourseElements() {
+    return {kBackdrop, kCameraUpper,  kCameraLower,    kStripBackground, kReserveCaption,
+            kReserveRing, kStarMedals, kLives,         kLevelLabel};
+}
+
+std::vector<CtrLowerScreenElement> PauseElements() {
+    auto elements = CourseElements();
+    elements.push_back(Layered(kBackdrop, 2));
+    for (const auto& row : {kPauseRowTop, kPauseLabel, kPauseRowMiddle, kPauseRowBottom, kPauseBracket})
+        elements.push_back(row);
+    for (const auto& status : {kStarMedals, kLives, kLevelLabel}) elements.push_back(Layered(status, 2));
+    return elements;
+}
+
+std::vector<CtrLowerScreenElement> FileSelectElements() {
+    return {kBackdrop, kFileRowC, kFileRowB, kFileRowA, kFileBackButton, Layered(kBackdrop, 2)};
+}
+
+std::vector<CtrLowerScreenElement> MapElements() {
+    return {kBackdrop, kMapHomeLine, kMapPanel, kMapTabs};
+}
+
+// The two-button panel (the map's pause menu, the game-over menu) and a
+// message window, measured on the European game (2026-11-27).
+const CtrLowerScreenElement kTwoRowTop = Element(16.0F, 57.0F, 304.0F, 121.0F, 2);
+const CtrLowerScreenElement kTwoRowBottom = Element(16.0F, 119.0F, 304.0F, 183.0F, 2);
+const CtrLowerScreenElement kTwoRowLabel = Element(117.0F, 79.0F, 204.0F, 98.0F, 2);
+const CtrLowerScreenElement kTwoRowBracket = Element(284.0F, 100.0F, 300.0F, 116.0F, 2);
+const CtrLowerScreenElement kWindowShadow = Element(-6.4F, 4.3F, 326.4F, 241.7F, 4);
+const CtrLowerScreenElement kWindowFrame = Element(0.0F, 8.0F, 320.0F, 232.0F, 5);
+const CtrLowerScreenElement kWindowMessage = Element(59.0F, 88.0F, 261.0F, 105.0F, 5);
+const CtrLowerScreenElement kWindowButtonRight = Element(155.2F, 170.4F, 308.8F, 221.6F, 5);
+const CtrLowerScreenElement kWindowButtonLeft = Element(11.2F, 170.4F, 164.8F, 221.6F, 5);
+
+CtrLowerScreenElement InWindow(CtrLowerScreenElement element) {
+    element.InWindow = true;
+    return element;
+}
+
+std::vector<CtrLowerScreenElement> MapPauseElements() {
+    auto elements = MapElements();
+    elements.push_back(Layered(kBackdrop, 2));
+    for (const auto& piece : {kTwoRowTop, kTwoRowLabel, kTwoRowBottom, kTwoRowBracket}) elements.push_back(piece);
+    return elements;
+}
+
+// The pause menu with the window of its Quit entry in front.
+std::vector<CtrLowerScreenElement> WindowOverPauseElements() {
+    auto elements = PauseElements();
+    elements.push_back(Layered(kBackdrop, 3));
+    for (const auto& piece : {kWindowShadow, kWindowFrame, kWindowMessage, kWindowButtonRight, kWindowButtonLeft})
+        elements.push_back(InWindow(piece));
+    return elements;
+}
+
+void TestSceneNames() {
+    for (const auto scene : {CtrSingleScreenScene::Unknown, CtrSingleScreenScene::Menu, CtrSingleScreenScene::Course,
+                             CtrSingleScreenScene::Pause, CtrSingleScreenScene::Map, CtrSingleScreenScene::Dialog,
+                             CtrSingleScreenScene::MapPause, CtrSingleScreenScene::TitleMenu,
+                             CtrSingleScreenScene::Window, CtrSingleScreenScene::Title,
+                             CtrSingleScreenScene::FileSelect, CtrSingleScreenScene::FileInfo,
+                             CtrSingleScreenScene::PhotoAlbumMenu}) {
+        CtrSingleScreenScene parsed = CtrSingleScreenScene::Unknown;
+        Require(ParseCtrSingleScreenScene(CtrSingleScreenSceneName(scene), parsed) && parsed == scene,
+                "scene name does not round-trip");
+        Require(CtrSingleScreenLayoutFor(scene).Scene == scene, "layout table is not indexed by scene");
+    }
+    CtrSingleScreenScene parsed = CtrSingleScreenScene::Pause;
+    Require(!ParseCtrSingleScreenScene("level", parsed) && parsed == CtrSingleScreenScene::Pause,
+            "an unknown scene name must be rejected");
+}
+
+void TestClassification() {
+    Require(ClassifyCtrSingleScreenScene({}) == CtrSingleScreenScene::Unknown, "no elements is not Unknown");
+    {
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, UnknownElement()};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Unknown,
+                "a backdrop and an unmeasured draw alone is not Unknown");
+    }
+    Require(ClassifyCtrSingleScreenScene(CourseElements()) == CtrSingleScreenScene::Course,
+            "the in-level screen is not Course");
+    {
+        // The reserve ring and two of the three status regions are enough.
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, kReserveRing, kStarMedals, kLives};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Course,
+                "the ring and two status regions are not Course");
+    }
+    {
+        // Without the ring the status regions are not a level.
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, kLevelLabel, kStarMedals, kLives};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Unknown,
+                "status regions without the reserve ring must not be Course");
+    }
+    {
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, kLives, kReserveRing, kReserveCaption};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Unknown,
+                "the ring and one status region must not be Course");
+    }
+    {
+        // A ring of the right size away from the reserve item's place.
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, Element(0.0F, 0.0F, 154.0F, 154.0F), kStarMedals,
+                                                          kLives};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Unknown,
+                "a ring away from (160, 131) was taken for the reserve item");
+    }
+    {
+        // The strip's background spans all three regions and is in none.
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, kReserveRing, kStripBackground};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Unknown,
+                "the ring and a full-width strip must not be Course");
+    }
+    Require(ClassifyCtrSingleScreenScene(PauseElements()) == CtrSingleScreenScene::Pause, "the pause menu is not Pause");
+    {
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, kReserveRing, kPauseRowTop, kPauseRowBottom};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Pause,
+                "two button rows over the ring are not Pause");
+    }
+    {
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, kReserveRing, kStarMedals, kLives, kPauseRowMiddle};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Course,
+                "one button row over the in-level screen must stay Course");
+    }
+    Require(ClassifyCtrSingleScreenScene(FileSelectElements()) == CtrSingleScreenScene::FileSelect,
+            "the file select is not FileSelect");
+    {
+        // Rows too short or too tall to be buttons.
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, Element(16.0F, 42.0F, 304.0F, 82.0F),
+                                                          Element(16.0F, 100.0F, 304.0F, 190.0F)};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Unknown,
+                "rows outside the button height were counted");
+    }
+    {
+        // Narrow rows.
+        const std::vector<CtrLowerScreenElement> elements{kBackdrop, Element(100.0F, 42.0F, 300.0F, 106.0F),
+                                                          Element(100.0F, 104.0F, 300.0F, 168.0F)};
+        Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Unknown,
+                "rows narrower than a button were counted");
+    }
+    Require(ClassifyCtrSingleScreenScene(MapElements()) == CtrSingleScreenScene::Map, "the world map is not Map");
+    {
+        // The panel alone, and a panel-sized element placed too high.
+        const std::vector<CtrLowerScreenElement> alone{kMapPanel};
+        Require(ClassifyCtrSingleScreenScene(alone) == CtrSingleScreenScene::Map, "the map panel alone is not Map");
+        const std::vector<CtrLowerScreenElement> high{kBackdrop, Element(12.0F, 0.0F, 308.0F, 148.0F)};
+        Require(ClassifyCtrSingleScreenScene(high) == CtrSingleScreenScene::Unknown,
+                "a panel-sized element at the top was taken for the map panel");
+    }
+}
+
+void TestBackdropAndUnknown() {
+    Require(IsCtrLowerScreenBackdrop(kBackdrop), "the full screen is not a backdrop");
+    Require(IsCtrLowerScreenBackdrop(Element(10.0F, 8.0F, 310.0F, 232.0F)), "a nearly full screen is not a backdrop");
+    Require(!IsCtrLowerScreenBackdrop(kStripBackground), "a strip is a backdrop");
+    Require(!IsCtrLowerScreenBackdrop(kReserveRing), "the reserve ring is a backdrop");
+    Require(!IsCtrLowerScreenBackdrop(kMapPanel), "the map panel is a backdrop");
+    Require(!IsCtrLowerScreenBackdrop(UnknownElement()), "an unmeasured draw is a backdrop");
+    for (const auto scene : {CtrSingleScreenScene::Unknown, CtrSingleScreenScene::Menu, CtrSingleScreenScene::Course,
+                             CtrSingleScreenScene::Pause, CtrSingleScreenScene::Map}) {
+        Require(PlaceCtrLowerScreenElement(scene, kBackdrop).Hidden, "the backdrop is not hidden");
+        Require(PlaceCtrLowerScreenElement(scene, Layered(kBackdrop, 2)).Hidden, "a second backdrop is not hidden");
+        Require(PlaceCtrLowerScreenElement(scene, UnknownElement()).Hidden, "an unmeasured draw is not hidden");
+        Require(FindCtrSingleScreenRegionRule(scene, kBackdrop) == nullptr, "the backdrop matched a region");
+    }
+    // A lower screen with no known signature (the title's controls guide,
+    // transitions) draws nothing on the upper image.
+    for (const auto& element : {kFileRowA, kMapPanel, kReserveRing, kStarMedals, kPauseRowTop}) {
+        Require(PlaceCtrLowerScreenElement(CtrSingleScreenScene::Unknown, element).Hidden,
+                "an element of an unrecognized screen is drawn");
+    }
+}
+
+// The fade of the lower screen after a file is chosen (measured): a copy of
+// the frame, then a white layer. Off by default: hidden like any element of
+// an unrecognized screen; on: placed over the upper picture.
+// Fade layers measured on Linux (2026-11-30): the title's layer after A and a
+// level's start (rectangle (0,0)-(320,240), 8x8, white, alpha rising or
+// falling); the wipe curtain's layers (32x32, x from -850) and the world map's
+// 8x64 layer are not fade layers.
+void TestFadeLayer() {
+    const auto layer = [](float left, float right, uint16_t width, uint16_t height, std::array<float, 4> color) {
+        CtrLowerScreenElement element = Element(left, 0.0F, right, 240.0F);
+        element.TextureWidth = width;
+        element.TextureHeight = height;
+        element.Color = color;
+        element.ColorKnown = true;
+        return element;
+    };
+    Require(IsCtrLowerScreenFadeLayer(layer(0.0F, 320.0F, 8U, 8U, {1.0F, 1.0F, 1.0F, 0.494F})),
+            "the title's white layer after A is not a fade layer");
+    Require(IsCtrLowerScreenFadeLayer(layer(0.0F, 320.0F, 8U, 8U, {0.0F, 0.0F, 0.0F, 1.0F})),
+            "a black layer over the whole lower screen is not a fade layer");
+    Require(!IsCtrLowerScreenFadeLayer(layer(-850.0F, 0.0F, 32U, 32U, {1.0F, 1.0F, 1.0F, 1.0F})),
+            "the wipe curtain is a fade layer");
+    Require(!IsCtrLowerScreenFadeLayer(layer(0.0F, 320.0F, 8U, 64U, {1.0F, 1.0F, 1.0F, 1.0F})),
+            "the world map's 8x64 layer is a fade layer");
+    Require(!IsCtrLowerScreenFadeLayer(layer(0.0F, 320.0F, 8U, 8U, {0.4F, 0.6F, 1.0F, 0.5F})),
+            "a coloured layer is a fade layer");
+    auto unknown = layer(0.0F, 320.0F, 8U, 8U, {1.0F, 1.0F, 1.0F, 1.0F});
+    unknown.ColorKnown = false;
+    Require(!IsCtrLowerScreenFadeLayer(unknown), "a layer of unknown colour is a fade layer");
+    Require(!IsCtrLowerScreenFadeLayer(layer(0.0F, 320.0F, 8U, 8U, {1.0F, 1.0F, 1.0F, std::numeric_limits<float>::quiet_NaN()})),
+            "a layer with a NaN alpha is a fade layer");
+}
+
+void TestFadeCapture() {
+    auto capture = Element(-80.0F, 0.0F, 400.0F, 240.0F);
+    capture.TextureWidth = 256U;
+    capture.TextureHeight = 512U;
+    capture.VertexCount = 6U;
+    auto white = Element(0.0F, 0.0F, 320.0F, 240.0F, 2);
+    white.TextureWidth = 8U;
+    white.TextureHeight = 64U;
+    white.VertexCount = 6U;
+    white.AfterDimOverlay = true;
+    white.AfterFrameCapture = true;
+    Require(IsCtrLowerScreenFrameCapture(capture), "the frame copy is not recognized");
+    auto other = capture;
+    other.TextureWidth = 8U;
+    other.TextureHeight = 8U;
+    Require(!IsCtrLowerScreenFrameCapture(other), "a dark layer is taken for the frame copy");
+    Require(!CtrSingleScreenFadeCapture(), "fade capture is on by default");
+    Require(PlaceCtrLowerScreenElement(CtrSingleScreenScene::Unknown, capture).Hidden &&
+                PlaceCtrLowerScreenElement(CtrSingleScreenScene::Unknown, white).Hidden,
+            "the fade is drawn with the switch off");
+    SetCtrSingleScreenFadeCapture(true);
+    const auto copy = PlaceCtrLowerScreenElement(CtrSingleScreenScene::Unknown, capture);
+    const auto layer = PlaceCtrLowerScreenElement(CtrSingleScreenScene::Unknown, white);
+    // The first picture of the fade still has the previous screen's scene.
+    const auto dialogCopy = PlaceCtrLowerScreenElement(CtrSingleScreenScene::Dialog, capture);
+    // A copy drawn over the screen's own pieces (the frames of the choice).
+    const auto lateCopy = PlaceCtrLowerScreenElement(CtrSingleScreenScene::FileSelect, Layered(capture, 3));
+    auto plainLayer = white;
+    plainLayer.AfterFrameCapture = false;
+    const auto unrelatedLayer = PlaceCtrLowerScreenElement(CtrSingleScreenScene::Unknown, plainLayer);
+    SetCtrSingleScreenFadeCapture(false);
+    Require(!copy.Hidden && copy.Scale == 1.0F && copy.AnchorX == -80.0F && copy.TargetX == 0.0F,
+            "the frame copy is not placed pixel for pixel over the upper picture");
+    Require(!layer.Hidden && std::fabs(layer.Scale - 1.25F) < 1e-6F && layer.AnchorX == 0.0F,
+            "the fade layer does not cover the upper picture");
+    Require(!dialogCopy.Hidden && dialogCopy.AnchorX == -80.0F,
+            "the frame copy is not placed in the first picture of the fade");
+    Require(!lateCopy.Hidden && lateCopy.WideStretch,
+            "a frame copy drawn over the screen's pieces is not placed (stretched)");
+    Require(unrelatedLayer.Hidden, "a full-screen layer without a frame copy is placed");
+}
+
+// The stored item's 3D model is placed with the item box of the level's
+// layout and nowhere else (2026-11-29: it was drawn at the lower screen's full
+// size over the picture).
+void TestReserveItemPlacement() {
+    const auto* course = CtrSingleScreenReserveItemPlacement(CtrSingleScreenScene::Course);
+    Require(course != nullptr && !course->Hidden && course->Scale < 0.6F && course->WideSide > 0.0F,
+            "the level has no small item-box placement on the right");
+    const auto* ring = FindCtrSingleScreenRegionRule(CtrSingleScreenScene::Course, Element(83.2F, 54.2F, 236.8F, 207.8F));
+    Require(ring != nullptr && ring->Name == "reserve_item" && &ring->Placement == course,
+            "the item model and the ring are not placed alike");
+    for (const auto scene : {CtrSingleScreenScene::Pause, CtrSingleScreenScene::Map, CtrSingleScreenScene::Title,
+                             CtrSingleScreenScene::FileSelect, CtrSingleScreenScene::Unknown}) {
+        Require(CtrSingleScreenReserveItemPlacement(scene) == nullptr,
+                "a scene without an item box places the item model");
+    }
+}
+
+void TestMenuOverlay() {
+    for (const auto& element : FileSelectElements()) {
+        if (IsCtrLowerScreenBackdrop(element)) continue;
+        const auto placement = PlaceCtrLowerScreenElement(CtrSingleScreenScene::Menu, element);
+        Require(!placement.Hidden, "a file select element is hidden");
+        const auto viewport = CtrSingleScreenViewportFor(placement);
+        Require(viewport.HalfWidth == 120.0F && viewport.HalfHeight == 160.0F && viewport.CornerX == 0 &&
+                    viewport.CornerY == 40 && viewport.Scale == 1.0F,
+                "the overlay viewport is not the lower pass moved 40 target lines");
+        const auto center = CtrLowerToUpper(viewport, CtrScreenPoint{160.0F, 120.0F});
+        Require(Near(center.X, 200.0F) && Near(center.Y, 120.0F), "the overlay is not centred");
+        const auto topLeft = CtrLowerToUpper(viewport, CtrScreenPoint{0.0F, 0.0F});
+        const auto bottomRight = CtrLowerToUpper(viewport, CtrScreenPoint{320.0F, 240.0F});
+        Require(Near(topLeft.X, 40.0F) && Near(topLeft.Y, 0.0F) && Near(bottomRight.X, 360.0F) &&
+                    Near(bottomRight.Y, 240.0F),
+                "the overlay does not span x 40-360 of the upper screen");
+    }
+}
+
+std::string_view RuleName(CtrSingleScreenScene scene, const CtrLowerScreenElement& element) {
+    const auto* rule = FindCtrSingleScreenRegionRule(scene, element);
+    return rule != nullptr ? rule->Name : std::string_view{};
+}
+
+CtrLowerScreenRect UpperRect(CtrSingleScreenScene scene, const CtrLowerScreenElement& element) {
+    const auto placement = PlaceCtrLowerScreenElement(scene, element);
+    Require(!placement.Hidden, "element is hidden");
+    return CtrLowerToUpper(CtrSingleScreenViewportFor(placement), element.Bounds);
+}
+
+// Where a piece of the upper screen lands under the scene's rule for it.
+CtrLowerScreenRect MovedUpperRect(CtrSingleScreenScene scene, const CtrLowerScreenRect& piece) {
+    const auto placement = PlaceCtrUpperScreenElement(scene, piece);
+    Require(placement.Moves, "upper piece does not move");
+    const auto viewport = CtrUpperScreenViewportFor(placement);
+    const auto topLeft = CtrUpperToMovedUpper(viewport, {piece.Left, piece.Top});
+    const auto bottomRight = CtrUpperToMovedUpper(viewport, {piece.Right, piece.Bottom});
+    return {topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y};
+}
+
+void TestCourseLayout() {
+    const auto scene = CtrSingleScreenScene::Course;
+    Require(RuleName(scene, kStarMedals) == "star_medals", "Star Medals rule");
+    Require(RuleName(scene, kLives) == "lives", "lives rule");
+    Require(RuleName(scene, kLevelLabel) == "level_label", "level label rule");
+    Require(RuleName(scene, kReserveRing) == "reserve_item", "reserve item rule");
+    Require(PlaceCtrLowerScreenElement(scene, kReserveCaption).Hidden, "the reserve box's touch caption is not hidden");
+    // Hidden: the camera buttons, the strip's own background, an element
+    // across two regions.
+    Require(PlaceCtrLowerScreenElement(scene, kCameraUpper).Hidden, "upper camera button is not hidden");
+    Require(PlaceCtrLowerScreenElement(scene, kCameraLower).Hidden, "lower camera button is not hidden");
+    Require(PlaceCtrLowerScreenElement(scene, kStripBackground).Hidden, "strip background is not hidden");
+    Require(PlaceCtrLowerScreenElement(scene, Element(60.0F, 6.0F, 160.0F, 38.0F)).Hidden,
+            "an element across two regions is not hidden");
+
+    // Layout grid set by the upper screen's coin counter (x 8-62, centre y 16)
+    // and timer (x 318-393): Star Medals centred on that line, the level label
+    // under the coins (left-aligned), lives under the timer (right-aligned),
+    // the reserve box in the bottom-right corner, the bottom-centre clear.
+    const auto medals = UpperRect(scene, kStarMedals);
+    const auto lives = UpperRect(scene, kLives);
+    const auto label = UpperRect(scene, kLevelLabel);
+    Require(Near(medals.CenterX(), 200.0F, 1.0F), "Star Medals are not centred");
+    Require(medals.Top >= 0.0F && medals.Bottom <= 32.0F, "Star Medals are not on the coin counter's line");
+    Require(medals.Left >= 70.0F && medals.Right <= 310.0F, "Star Medals touch the coin counter or the timer");
+    Require(Near(lives.Right, 391.0F, 1.0F), "lives are not right-aligned with the timer");
+    Require(Near(label.Left, 9.0F + 0.6F * (kLevelLabel.Bounds.Left - 8.0F), 1.0F),
+            "the level label is not left-aligned with the coin counter");
+    Require(lives.Top >= 27.0F && label.Top >= 27.0F && lives.Bottom <= 60.0F && label.Bottom <= 60.0F,
+            "lives and the level label are not on the second row");
+    Require(Near(lives.CenterY(), label.CenterY(), 1.0F), "lives and the level label are not on one line");
+    Require(medals.Width() < kStarMedals.Bounds.Width() && lives.Width() < kLives.Bounds.Width() &&
+                label.Width() < kLevelLabel.Bounds.Width(),
+            "the status elements were not made smaller");
+    const auto reserve = UpperRect(scene, kReserveRing);
+    Require(reserve.Height() <= 80.0F && reserve.Right <= 400.0F && reserve.Bottom <= 240.0F,
+            "the reserve item box is not small and on screen");
+    Require(Near(400.0F - reserve.Right, 240.0F - reserve.Bottom, 2.5F) && 400.0F - reserve.Right <= 16.0F,
+            "the reserve item box is not in the bottom-right corner with equal margins");
+    Require(reserve.Left >= 300.0F, "the reserve item box reaches the bottom-centre");
+
+    // The reserve item's touch point belongs to the reserve item.
+    const auto touch = CtrCourseReserveItemTouchPoint();
+    Require(touch.X == 160.0F && touch.Y == 131.0F, "the reserve item touch point is not (160, 131)");
+    const auto* ringRule = FindCtrSingleScreenRegionRule(scene, kReserveRing);
+    Require(ringRule != nullptr && ringRule->Region.Contains(CtrLowerScreenRect{touch.X, touch.Y, touch.X, touch.Y}, 0.0F),
+            "the reserve item touch point is outside the reserve item region");
+    Require(reserve.Contains(CtrLowerToUpper(CtrSingleScreenViewportFor(ringRule->Placement), kReserveRing.Bounds), 0.5F),
+            "the reserve item box is not where its rule puts it");
+}
+
+void TestPauseLayout() {
+    const auto scene = CtrSingleScreenScene::Pause;
+    // The panel: elements drawn after the panel's own backdrop.
+    for (const auto& element : {kPauseRowTop, kPauseRowMiddle, kPauseRowBottom, kPauseLabel, kPauseBracket}) {
+        Require(RuleName(scene, element) == "pause_panel", "a pause panel element is not on the panel rule");
+    }
+    // The in-level screen underneath (layer 1): hidden, also where it lies
+    // inside the panel's region.
+    for (const auto& element : {kReserveRing, kReserveCaption, kCameraUpper, kCameraLower, kStripBackground}) {
+        Require(PlaceCtrLowerScreenElement(scene, element).Hidden, "the in-level screen shows through the pause panel");
+    }
+    Require(PlaceCtrLowerScreenElement(scene, Layered(kPauseRowTop, 1)).Hidden,
+            "a row under the panel's backdrop took the panel rule");
+    // The status elements keep their in-level places, before and after the
+    // panel's backdrop.
+    for (const uint8_t layer : {uint8_t{1}, uint8_t{2}}) {
+        Require(RuleName(scene, Layered(kStarMedals, layer)) == "star_medals", "Star Medals lost their rule in pause");
+        Require(RuleName(scene, Layered(kLives, layer)) == "lives", "lives lost their rule in pause");
+        Require(RuleName(scene, Layered(kLevelLabel, layer)) == "level_label", "the level label lost its rule in pause");
+        const auto course = UpperRect(CtrSingleScreenScene::Course, kStarMedals);
+        const auto pause = UpperRect(scene, Layered(kStarMedals, layer));
+        Require(Near(course.Left, pause.Left) && Near(course.Top, pause.Top), "Star Medals move when pausing");
+    }
+    // The upper screen's PAUSE title moves up; the HUD on the top edge stays.
+    Require(CtrSingleScreenSceneMovesUpperElements(scene), "the pause scene does not look at upper pieces");
+    const auto titlePlacement = PlaceCtrUpperScreenElement(scene, kUpperPauseTitle);
+    Require(titlePlacement.Moves && titlePlacement.Scale == 1.0F, "the PAUSE title does not move at its own size");
+    Require(!PlaceCtrUpperScreenElement(scene, kUpperCoins).Moves && !PlaceCtrUpperScreenElement(scene, kUpperTimer).Moves,
+            "the HUD moves with the PAUSE title");
+    Require(!PlaceCtrUpperScreenElement(CtrSingleScreenScene::Course, kUpperPauseTitle).Moves,
+            "a piece in the middle of the screen moves in a level");
+    Require(!PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{}).Moves, "a piece without bounds moves");
+    const auto title = MovedUpperRect(scene, kUpperPauseTitle);
+    Require(Near(title.Left, kUpperPauseTitle.Left) && Near(title.Width(), kUpperPauseTitle.Width()) &&
+                title.Top < kUpperPauseTitle.Top - 30.0F,
+            "the PAUSE title did not move straight up");
+    // The buttons: smaller, centred, directly under the moved title; title
+    // and buttons together are centred in the picture, clear of the HUD.
+    const auto top = UpperRect(scene, kPauseRowTop);
+    const auto bottom = UpperRect(scene, kPauseRowBottom);
+    Require(top.Width() < kPauseRowTop.Bounds.Width(), "the pause buttons were not made smaller");
+    Require(Near(top.CenterX(), 200.0F, 1.0F), "the pause buttons are not centred");
+    Require(top.Top >= title.Bottom && top.Top <= title.Bottom + 12.0F,
+            "the pause buttons are not directly under the PAUSE title");
+    Require(title.Top >= kUpperCoins.Bottom + 8.0F, "the PAUSE title reaches the HUD");
+    Require(bottom.Bottom <= kCtrUpperScreenHeight - 30.0F, "the last pause button is at the bottom edge");
+    Require(Near((title.Top + bottom.Bottom) * 0.5F, kCtrUpperScreenHeight * 0.5F, 4.0F),
+            "the pause title and buttons are not centred as a group");
+    Require(top.Bottom <= UpperRect(scene, kPauseRowMiddle).Top + 2.0F, "the pause buttons changed order");
+}
+
+void TestMapLayout() {
+    const auto scene = CtrSingleScreenScene::Map;
+    // The card's own chrome is dropped: the panel and its frame, the bar the
+    // tabs sit on, the pointer from the selected tab, the HOME line.
+    for (const auto& element : {kMapHomeLine, kMapPanel, kMapPanelFrame, kMapTabs, kMapTabBar, kMapTabLine}) {
+        Require(PlaceCtrLowerScreenElement(scene, element).Hidden, "a piece of the map card's frame is shown");
+    }
+    Require(RuleName(scene, kMapTabs) == "map_tab_bar", "the tab bar is hidden by the wrong rule");
+    // The selected tab's arrow (and its shadow): just above the strip,
+    // pointing down at the tab, in the tab's column.
+    {
+        Require(RuleName(scene, kMapTabPointer) == "map_tab_pointer", "the tab arrow is not on its rule");
+        const auto arrow = UpperRect(scene, kMapTabPointer);
+        const auto tab = UpperRect(scene, kMapTabName);
+        Require(arrow.Bottom <= 220.0F + 0.6F && arrow.Bottom >= 219.0F && arrow.Top >= 210.0F,
+                "the tab arrow is not just above the strip");
+        const float arrowMiddle = (arrow.Left + arrow.Right) * 0.5F;
+        Require(arrowMiddle > tab.Left && arrowMiddle < tab.Right, "the tab arrow is not over its tab");
+        // While a new map's tab bar slides down into place, the arrow (two
+        // 16x16-texture quads) passes through the tabs' rows and starts above
+        // the lower screen: it keeps the arrow's rule, 30 lower pixels higher
+        // = 13.5 upper pixels higher, still above the names.
+        for (const float shift : {30.0F, 50.0F}) {
+            CtrLowerScreenElement sliding = kMapTabPointer;
+            sliding.TextureWidth = 16U;
+            sliding.TextureHeight = 16U;
+            sliding.Bounds.Top -= shift;
+            sliding.Bounds.Bottom -= shift;
+            Require(RuleName(scene, sliding) == "map_tab_pointer", "the sliding tab arrow is not on the arrow's rule");
+            const auto moved = UpperRect(scene, sliding);
+            Require(Near(moved.Bottom, arrow.Bottom - shift * 0.45F, 0.6F), "the sliding tab arrow is not where its rule puts it");
+        }
+        // The wide bar with the same texture size stays hidden.
+        CtrLowerScreenElement bar = Element(21.0F, 2.0F, 317.0F, 18.0F);
+        bar.TextureWidth = 16U;
+        bar.TextureHeight = 16U;
+        Require(RuleName(scene, bar) == "map_tab_bar", "the tab bar was taken for the arrow");
+        // A tab's "new" badge (a 16x16 texture, 16 by 16 at the tab's corner)
+        // stays with the tabs.
+        CtrLowerScreenElement badge = kMapTabBadge;
+        badge.TextureWidth = 16U;
+        badge.TextureHeight = 16U;
+        Require(RuleName(scene, badge) == "map_tabs", "a tab's badge was taken for the arrow");
+    }
+    // The tabs: inside the upper screen's strip along the bottom edge, left of
+    // the Star Medal total, in the order of the lower screen.
+    for (const auto& element : {kMapSelectedTab, kMapTabName, kMapTabGlyph, kMapTabBadge}) {
+        Require(RuleName(scene, element) == "map_tabs", "a tab piece is not on the tabs rule");
+        const auto upper = UpperRect(scene, element);
+        Require(upper.Top >= 220.0F - 0.6F && upper.Bottom <= kCtrUpperScreenHeight + 0.6F,
+                "a tab piece is outside the bottom strip");
+        Require(upper.Left >= 4.0F && upper.Right <= kUpperMapMedalTotalThreeDigits.Left - 4.0F,
+                "a tab piece reaches the Star Medal total or the screen edge");
+    }
+    Require(UpperRect(scene, kMapTabName).Right <= UpperRect(scene, kMapTabGlyph).Left,
+            "the tabs changed order");
+    // The level track: under the world label with its left edge, above the
+    // middle of the picture and left of it, the same size as the tabs.
+    for (const auto& element : {kMapTrack, kMapStartMarker, kMapStopMarker, kMapStopLabel, kMapCastleLabel,
+                                kMapMarioMarker, kMapMarioShadow}) {
+        Require(RuleName(scene, element) == "map_track", "a track piece is not on the track rule");
+    }
+    const auto track = UpperRect(scene, kMapTrack);
+    const auto label = UpperRect(scene, kMapStopLabel);
+    const auto castle = UpperRect(scene, kMapCastleLabel);
+    const auto mario = UpperRect(scene, kMapMarioMarker);
+    const auto stop = UpperRect(scene, kMapStopMarker);
+    Require(label.Top >= kUpperMapWorldLabel.Bottom, "the track's labels reach the world label");
+    Require(label.Top <= kUpperMapWorldLabel.Bottom + 6.0F, "the track is not directly under the world label");
+    Require(Near(UpperRect(scene, kMapStartMarker).Left + 11.0F * 0.45F, kUpperMapWorldLabel.Left + 12.7F, 2.0F),
+            "the track does not start under the world label's left edge");
+    Require(stop.Bottom <= 100.0F && castle.Right <= 200.0F, "the track reaches the middle of the picture");
+    Require(Near(track.Width() / kMapTrack.Bounds.Width(),
+                 UpperRect(scene, kMapTabName).Width() / kMapTabName.Bounds.Width(), 0.01F),
+            "the tabs and the level track have different sizes");
+    // The lower screen's own arrangement: a label directly above its stop, at
+    // the track's size.
+    Require(Near(label.Width() / kMapStopLabel.Bounds.Width(), track.Width() / kMapTrack.Bounds.Width(), 0.01F),
+            "the labels and the track have different sizes");
+    Require(Near(label.CenterX(), stop.CenterX(), 1.5F), "a stop's label is not above its stop");
+    Require(Near(track.Top - label.Bottom, (kMapTrack.Bounds.Top - kMapStopLabel.Bounds.Bottom) * 0.45F, 0.6F),
+            "the labels are not directly above the track");
+    // The small Mario stands in front of his stop's label, on the stop, as
+    // on the lower screen.
+    Require(Near(mario.Bottom, stop.Top + (126.0F - 114.0F) * 0.45F, 0.6F) && mario.Top >= label.Top,
+            "the Mario marker is not where the lower screen has it");
+
+    // The upper screen's reserve-item slot: half size, under the lives
+    // counter with its right edge. The rest of the upper HUD stays.
+    Require(CtrSingleScreenSceneMovesUpperElements(scene), "the map scene does not look at upper pieces");
+    for (const auto& piece : {kUpperMapWorldLabel, kUpperMapLives, kUpperMapStrip, kUpperMapMedalTotal}) {
+        Require(!PlaceCtrUpperScreenElement(scene, piece).Moves, "a piece of the map's upper HUD moves");
+    }
+    const auto slot = MovedUpperRect(scene, kUpperMapSlot);
+    const auto shadow = MovedUpperRect(scene, kUpperMapSlotShadow);
+    Require(Near(slot.Width(), kUpperMapSlot.Width() * 0.5F, 0.6F), "the map's reserve-item slot is not half size");
+    Require(Near(slot.Right, kUpperMapLives.Right, 1.0F), "the slot is not under the lives counter's right edge");
+    Require(slot.Top >= kUpperMapLives.Bottom && slot.Top <= kUpperMapLives.Bottom + 8.0F,
+            "the slot is not directly under the lives counter");
+    Require(Near(shadow.Left - slot.Left, (kUpperMapSlotShadow.Left - kUpperMapSlot.Left) * 0.5F, 1.1F),
+            "the slot's shadow did not move with it");
+    Require(!PlaceCtrUpperScreenElement(CtrSingleScreenScene::Course, kUpperMapSlot).Moves,
+            "the map's slot rule applies in a level");
+}
+
+// Whatever the numbers are tuned to, a region must stay on the screen and
+// keep a usable size.
+// Measured on the file select of a new save (deko3d in Ryujinx, 2026-11-26):
+// the "no usable Mii" notice is drawn on the upper screen; the lower screen
+// draws a dark layer x -40..360 over its buttons and a strip after it.
+// The map's pause menu and the game-over menu: the two-button panel.
+void TestTwoRowMenus() {
+    Require(ClassifyCtrSingleScreenScene(MapPauseElements()) == CtrSingleScreenScene::MapPause,
+            "the map's pause menu is not MapPause");
+    {
+        // Game over as the game draws it (2026-11-27): the two rows after
+        // two backdrops, over the level's lower screen with its ring.
+        auto gameOver = CourseElements();
+        gameOver.push_back(Layered(kBackdrop, 2));
+        gameOver.push_back(Layered(kBackdrop, 3));
+        for (const auto& piece : {kTwoRowTop, kTwoRowLabel, kTwoRowBottom}) gameOver.push_back(Layered(piece, 3));
+        Require(ClassifyCtrSingleScreenScene(gameOver) == CtrSingleScreenScene::TitleMenu,
+                "the game-over menu over the level's screen is not TitleMenu");
+        const std::vector<CtrLowerScreenElement> alone{kBackdrop, kTwoRowTop, kTwoRowLabel, kTwoRowBottom};
+        Require(ClassifyCtrSingleScreenScene(alone) == CtrSingleScreenScene::TitleMenu,
+                "two rows of the two-button panel on their own are not TitleMenu");
+        // Two rows somewhere else stay a menu of their own.
+        const std::vector<CtrLowerScreenElement> other{kBackdrop, kFileRowA, kFileRowB};
+        Require(ClassifyCtrSingleScreenScene(other) == CtrSingleScreenScene::Menu, "two file rows are not Menu");
+    }
+    Require(ClassifyCtrSingleScreenScene(FileSelectElements()) == CtrSingleScreenScene::FileSelect,
+            "the file select is no longer FileSelect");
+    Require(ClassifyCtrSingleScreenScene(PauseElements()) == CtrSingleScreenScene::Pause,
+            "the in-level pause menu is no longer Pause");
+
+    // Paused on the map: the PAUSE title (in the middle of the upper screen)
+    // moves up, the rows go directly under it and the group is centred.
+    {
+        const auto scene = CtrSingleScreenScene::MapPause;
+        const auto top = UpperRect(scene, kTwoRowTop);
+        const auto bottom = UpperRect(scene, kTwoRowBottom);
+        Require(Near(top.CenterX(), 200.0F, 1.0F) && top.Width() < kTwoRowTop.Bounds.Width(),
+                "the two rows are not centred and smaller");
+        Require(top.Bottom <= bottom.Top + 2.0F, "the two rows changed order");
+        Require(!PlaceCtrLowerScreenElement(scene, kTwoRowLabel).Hidden &&
+                    !PlaceCtrLowerScreenElement(scene, kTwoRowBracket).Hidden,
+                "a row's text or its selection bracket is hidden");
+        const auto title = MovedUpperRect(scene, kUpperPauseTitle);
+        Require(top.Top >= title.Bottom && top.Top <= title.Bottom + 12.0F, "the rows are not directly under the title");
+        Require(Near((title.Top + bottom.Bottom) * 0.5F, kCtrUpperScreenHeight * 0.5F, 4.0F),
+                "the title and the two rows are not centred as a group");
+        // The map's own pieces stay where they are, and the rows' text (it
+        // lies inside the track's region) belongs to the rows.
+        Require(RuleName(scene, kTwoRowLabel) == "pause_panel", "a row's text took a map rule");
+        for (const auto& element : {kMapTrack, kMapStopLabel, kMapTabName, kMapTabGlyph}) {
+            const auto map = UpperRect(CtrSingleScreenScene::Map, element);
+            const auto paused = UpperRect(scene, element);
+            Require(Near(map.Left, paused.Left) && Near(map.Top, paused.Top), "a map piece moves when pausing");
+        }
+        for (const auto& element : {kMapPanel, kMapPanelFrame, kMapTabs, kMapHomeLine}) {
+            Require(PlaceCtrLowerScreenElement(scene, element).Hidden, "the map card's frame shows while paused");
+        }
+        Require(Near(MovedUpperRect(scene, kUpperMapSlot).Width(), kUpperMapSlot.Width() * 0.5F, 0.6F),
+                "the map's reserve-item slot changes size when pausing");
+    }
+    // Game over: GAME OVER (upper y 50-95) and the sitting Mario under it
+    // (about y 120-160) stay as they are; the rows are on the bottom edge
+    // under the figure; the level's status elements keep their places and the
+    // rest of the level's lower screen is hidden.
+    {
+        const auto scene = CtrSingleScreenScene::TitleMenu;
+        const auto top = UpperRect(scene, Layered(kTwoRowTop, 3));
+        const auto bottom = UpperRect(scene, Layered(kTwoRowBottom, 3));
+        Require(Near(top.CenterX(), 200.0F, 1.0F) && top.Width() < kTwoRowTop.Bounds.Width(),
+                "the game-over rows are not centred and smaller");
+        Require(top.Top >= 162.0F, "the game-over rows cover the figure under the title");
+        Require(bottom.Bottom <= kCtrUpperScreenHeight - 4.0F, "the game-over rows leave the picture");
+        Require(top.Bottom <= bottom.Top + 2.0F, "the game-over rows changed order");
+        Require(!PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{81.8F, 49.7F, 320.2F, 95.4F}).Moves &&
+                    !PlaceCtrUpperScreenElement(scene, kUpperPauseTitle).Moves,
+                "the game-over scene moves a piece of the upper screen");
+        for (const uint8_t layer : {uint8_t{1}, uint8_t{3}}) {
+            const auto course = UpperRect(CtrSingleScreenScene::Course, kLives);
+            const auto over = UpperRect(scene, Layered(kLives, layer));
+            Require(Near(course.Left, over.Left) && Near(course.Top, over.Top), "lives move at game over");
+        }
+        for (const auto& element : {kReserveRing, kReserveCaption, kCameraUpper, kStripBackground}) {
+            Require(PlaceCtrLowerScreenElement(scene, element).Hidden, "the level's screen shows through at game over");
+        }
+        // A row drawn before the panel's backdrop (layer 1) is not the panel.
+        Require(PlaceCtrLowerScreenElement(scene, Layered(kTwoRowTop, 1)).Hidden,
+                "a row under the game-over panel's backdrop took the panel rule");
+    }
+}
+
+// A message window ("Return to the title screen?", Cancel / OK): a dialog box
+// in the middle of the picture, with nothing of the screen under it.
+void TestWindowLayout() {
+    Require(IsCtrLowerScreenWindowPiece(kWindowFrame) && IsCtrLowerScreenWindowPiece(kWindowShadow),
+            "the window's frame or shadow is not recognized");
+    Require(!IsCtrLowerScreenWindowPiece(kBackdrop) && !IsCtrLowerScreenWindowPiece(kMapPanel) &&
+                !IsCtrLowerScreenWindowPiece(kReserveRing) && !IsCtrLowerScreenWindowPiece(UnknownElement()),
+            "something else is taken for a window");
+    {
+        // The window bouncing in (measured with the game, 2026-11-27): frame
+        // and shadow above their place, a little larger, 24 vertices each.
+        const auto withVertices = [](CtrLowerScreenElement element, uint32_t vertices) {
+            element.VertexCount = vertices;
+            return element;
+        };
+        for (const auto& bounds : {Element(-0.5F, -10.3F, 320.1F, 214.5F), Element(-0.1F, 0.3F, 320.9F, 225.8F),
+                                   Element(-0.2F, -5.0F, 321.3F, 221.0F), Element(-0.1F, -1.0F, 320.4F, 223.7F),
+                                   Element(-6.9F, -14.0F, 326.5F, 224.3F), Element(-6.6F, -8.8F, 327.7F, 230.8F),
+                                   // dropping in from above the screen
+                                   Element(-2.7F, -213.8F, 320.4F, 14.7F), Element(-9.1F, -217.6F, 326.9F, 24.5F),
+                                   Element(-2.7F, -117.5F, 320.4F, 110.9F), Element(-1.2F, -38.6F, 320.2F, 187.5F)}) {
+            Require(IsCtrLowerScreenWindowPiece(withVertices(bounds, 24U)),
+                    "the window's frame or shadow is not recognized while it bounces in");
+            Require(!IsCtrLowerScreenWindowPiece(withVertices(bounds, 6U)),
+                    "a plain quad at the bouncing frame's place is taken for the window");
+        }
+        // The window sliding down while it closes (StreetPass notices,
+        // measured 2026-11-29): frame and shadow below their place.
+        for (const auto& bounds : {Element(0.0F, 9.5F, 320.0F, 233.5F), Element(0.0F, 11.7F, 320.0F, 235.8F),
+                                   Element(0.0F, 14.4F, 320.0F, 238.4F), Element(0.0F, 16.9F, 320.0F, 240.9F),
+                                   Element(0.0F, 18.0F, 320.0F, 242.0F), Element(-6.4F, 8.0F, 326.4F, 245.5F),
+                                   Element(-6.4F, 13.2F, 326.4F, 250.6F), Element(-6.4F, 14.3F, 326.4F, 251.7F)}) {
+            Require(IsCtrLowerScreenWindowPiece(withVertices(bounds, 24U)),
+                    "the window's frame or shadow is not recognized while it closes");
+        }
+        // Not the frame: a full-screen layer, the map's panel and a piece
+        // far below the frame's place, all with 24 vertices.
+        Require(!IsCtrLowerScreenWindowPiece(withVertices(Element(0.0F, 0.0F, 320.0F, 240.0F), 24U)) &&
+                    !IsCtrLowerScreenWindowPiece(withVertices(kMapPanel, 24U)) &&
+                    !IsCtrLowerScreenWindowPiece(withVertices(Element(0.0F, 40.0F, 320.0F, 264.0F), 24U)),
+                "something with 24 vertices is taken for a bouncing window");
+    }
+    Require(ClassifyCtrSingleScreenScene(WindowOverPauseElements()) == CtrSingleScreenScene::Window,
+            "a window over the pause menu is not Window");
+    {
+        auto overMap = MapPauseElements();
+        overMap.push_back(InWindow(kWindowFrame));
+        Require(ClassifyCtrSingleScreenScene(overMap) == CtrSingleScreenScene::Window,
+                "a window over the map's pause menu is not Window");
+    }
+    const auto scene = CtrSingleScreenScene::Window;
+    // The window's pieces: shown at one size around the centre, in their
+    // own arrangement.
+    const auto frame = UpperRect(scene, InWindow(kWindowFrame));
+    Require(Near(frame.CenterX(), 200.0F, 1.0F) && Near(frame.CenterY(), 120.0F, 1.0F), "the window is not centred");
+    Require(frame.Width() < kWindowFrame.Bounds.Width() && frame.Width() >= 200.0F,
+            "the window is not a smaller box of a readable size");
+    Require(frame.Top >= 0.0F && frame.Bottom <= kCtrUpperScreenHeight, "the window leaves the picture");
+    for (const auto& piece : {kWindowMessage, kWindowButtonLeft, kWindowButtonRight}) {
+        const auto upper = UpperRect(scene, InWindow(piece));
+        Require(frame.Contains(upper, 0.5F), "a piece of the window is outside its frame");
+        Require(RuleName(scene, InWindow(piece)) == "window", "a piece of the window is not on the window rule");
+    }
+    Require(UpperRect(scene, InWindow(kWindowButtonLeft)).Right <= UpperRect(scene, InWindow(kWindowButtonRight)).Left + 8.0F,
+            "the window's buttons changed order");
+    Require(!PlaceCtrLowerScreenElement(scene, InWindow(kWindowShadow)).Hidden, "the window's shadow is hidden");
+    // Everything drawn before the window (the pause menu, the level's status
+    // strip, backdrops) is hidden.
+    for (const auto& element : {kPauseRowTop, kPauseLabel, kStarMedals, kLives, kReserveRing, kBackdrop,
+                                Layered(kBackdrop, 3)}) {
+        Require(PlaceCtrLowerScreenElement(scene, element).Hidden, "the screen under a window shows through");
+    }
+    // Outside the Window scene the frame is a backdrop like any other.
+    Require(PlaceCtrLowerScreenElement(CtrSingleScreenScene::Pause, InWindow(kWindowFrame)).Hidden,
+            "a window frame is shown by another scene's rules");
+}
+
+// In a level the 3DS's "3D" hint icons are not drawn; the rest of the upper
+// HUD is not even measured.
+void TestCourseHintIcons() {
+    for (const auto scene : {CtrSingleScreenScene::Course, CtrSingleScreenScene::Pause}) {
+        Require(CtrSingleScreenSceneMovesUpperElements(scene), "a level's upper pieces are never looked at");
+        // Guide3D's two halves and GuideView3D's frames, icons and plates.
+        for (const auto& piece : {CtrLowerScreenRect{356.0F, 188.0F, 390.0F, 220.0F},
+                                  CtrLowerScreenRect{322.0F, 188.0F, 356.0F, 220.0F},
+                                  CtrLowerScreenRect{2.0F, 158.0F, 66.0F, 190.0F},
+                                  CtrLowerScreenRect{17.0F, 194.0F, 49.0F, 226.0F},
+                                  CtrLowerScreenRect{15.0F, 201.0F, 53.0F, 225.0F}}) {
+            const auto placement = PlaceCtrUpperScreenElement(scene, piece);
+            Require(placement.Hidden && !placement.Moves, "a 3D hint icon is drawn in a level");
+        }
+        // The coin counter, the timer, and the A-button hint next to the
+        // right-hand icon's place (it reaches lower) stay.
+        for (const auto& piece : {kUpperCoins, kUpperTimer, CtrLowerScreenRect{349.0F, 191.0F, 393.0F, 235.0F}}) {
+            Require(!PlaceCtrUpperScreenElement(scene, piece).Hidden, "a piece of the level's HUD is hidden");
+        }
+        // The icons slide in from their side (measured: the left frame at
+        // x -16 while it arrives): hidden on the way too.
+        Require(PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{-16.2F, 158.4F, 50.8F, 191.3F}, 64U, 32U).Hidden &&
+                    PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{-60.0F, 162.5F, -20.0F, 187.2F}, 8U, 8U).Hidden &&
+                    PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{400.0F, 188.0F, 434.0F, 220.0F}, 64U, 32U).Hidden,
+                "a 3D hint icon is drawn while it slides in");
+        // By texture: the A-button hint's pieces (32 x 32, 16 x 16) are not
+        // hint icons even where they lie inside the right-hand icon's place,
+        // and a piece with another texture on the left is not one either.
+        Require(!PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{355.0F, 191.0F, 387.0F, 223.0F}, 32U, 32U).Hidden &&
+                    !PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{355.0F, 191.0F, 387.0F, 223.0F}, 16U, 16U).Hidden &&
+                    !PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{2.0F, 158.0F, 66.0F, 190.0F}, 128U, 128U).Hidden,
+                "a piece with another texture is hidden as a 3D hint icon");
+    }
+    // Only the hint icons' texture sizes are measured in a level; a paused
+    // level and the map measure every piece.
+    const auto course = CtrSingleScreenScene::Course;
+    Require(CtrSingleScreenUpperRuleMayApply(course, 64U, 32U) && CtrSingleScreenUpperRuleMayApply(course, 32U, 32U) &&
+                CtrSingleScreenUpperRuleMayApply(course, 8U, 8U),
+            "a hint icon's texture is not looked at in a level");
+    Require(!CtrSingleScreenUpperRuleMayApply(course, 32U, 256U) && !CtrSingleScreenUpperRuleMayApply(course, 128U, 128U) &&
+                !CtrSingleScreenUpperRuleMayApply(course, 0U, 0U),
+            "the level's HUD font textures are measured draw by draw");
+    Require(CtrSingleScreenUpperRuleMayApply(CtrSingleScreenScene::Pause, 128U, 128U) &&
+                CtrSingleScreenUpperRuleMayApply(CtrSingleScreenScene::Map, 32U, 256U),
+            "a scene that moves pieces does not look at every texture");
+    Require(!CtrSingleScreenUpperRuleMayApply(CtrSingleScreenScene::Menu, 64U, 32U) &&
+                !CtrSingleScreenUpperRuleMayApply(CtrSingleScreenScene::Unknown, 8U, 8U),
+            "a scene without a rule looks at upper pieces");
+    // The map does not hide what lies in those places (its Star Medal total
+    // and clear marks are in the bottom strip).
+    Require(!PlaceCtrUpperScreenElement(CtrSingleScreenScene::Map, CtrLowerScreenRect{322.0F, 188.0F, 356.0F, 220.0F}).Hidden,
+            "the hint icon rule applies on the map");
+}
+
+// The cutscene frame's top bar, and which scenes hide their lower-screen
+// pieces under it.
+void TestCutsceneBars() {
+    // Measured on the map (Mario arriving after the intro, 2026-11-27): one
+    // 12-vertex draw with the bounds of the whole screen.
+    Require(IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{0.0F, 0.0F, 400.0F, 240.0F}, 12U) &&
+                IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{0.0F, -12.0F, 400.0F, 252.0F}, 12U) &&
+                IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{-8.0F, 0.0F, 408.0F, 240.0F}, 12U),
+            "the cutscene frame is not recognized (also while it slides in)");
+    // A full-screen layer of one quad (a fade); the bars not yet on the
+    // screen; one bar alone; the map's white strip; the world label.
+    Require(!IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{0.0F, 0.0F, 400.0F, 240.0F}, 6U) &&
+                !IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{0.0F, -20.0F, 400.0F, 260.0F}, 12U) &&
+                !IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{0.0F, 0.0F, 400.0F, 20.0F}, 12U) &&
+                !IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{0.0F, 220.0F, 400.0F, 240.0F}, 12U) &&
+                !IsCtrUpperScreenCutsceneFrame(kUpperMapStrip, 6U) && !IsCtrUpperScreenCutsceneFrame(kUpperMapWorldLabel, 12U) &&
+                !IsCtrUpperScreenCutsceneFrame(CtrLowerScreenRect{}, 12U),
+            "something else is taken for the cutscene frame");
+    Require(CtrSingleScreenSceneHidesUnderCutsceneBars(CtrSingleScreenScene::Map),
+            "the map shows its lower-screen pieces over the cutscene bars");
+    for (const auto scene : {CtrSingleScreenScene::Course, CtrSingleScreenScene::Pause, CtrSingleScreenScene::MapPause,
+                             CtrSingleScreenScene::Window, CtrSingleScreenScene::FileSelect}) {
+        Require(!CtrSingleScreenSceneHidesUnderCutsceneBars(scene), "another scene hides its pieces under cutscene bars");
+    }
+}
+
+// Title screen: only the start prompt, next to the logo.
+void TestTitleLayout() {
+    // Measured on the European game (2026-11-27): the controls guide (layer
+    // 1), then after a backdrop the prompt, the StreetPass button, the HOME
+    // line, and the wipe curtain waiting beside the screen.
+    const CtrLowerScreenElement moveFrame = Element(27.2F, 55.2F, 100.8F, 128.8F);
+    const CtrLowerScreenElement jumpFrame = Element(229.2F, 73.2F, 302.8F, 146.8F);
+    const CtrLowerScreenElement dashFrame = Element(149.2F, 27.2F, 222.8F, 100.8F);
+    const CtrLowerScreenElement guideText = Element(52.0F, 159.9F, 264.4F, 175.2F);
+    const CtrLowerScreenElement prompt = Element(89.0F, 102.0F, 230.0F, 138.0F, 2);
+    const CtrLowerScreenElement streetPass = Element(260.0F, -5.0F, 324.0F, 59.0F, 2);
+    const CtrLowerScreenElement homeLine = Element(61.0F, 220.0F, 257.0F, 237.0F, 2);
+    const CtrLowerScreenElement curtain = Element(-850.0F, 0.0F, 0.0F, 240.0F, 4);
+    const std::vector<CtrLowerScreenElement> title{kBackdrop, moveFrame, jumpFrame, dashFrame, guideText,
+                                                   Layered(kBackdrop, 2), homeLine, prompt, streetPass, curtain};
+    // The curtain beside the screen is as large as a dimming layer and dims
+    // nothing: the screen is the title, not a notice.
+    Require(!IsCtrLowerScreenDimOverlay(curtain), "a curtain beside the screen counts as a dimming layer");
+    Require(ClassifyCtrSingleScreenScene(title) == CtrSingleScreenScene::Title, "the title screen is not Title");
+    {
+        const std::vector<CtrLowerScreenElement> two{kBackdrop, moveFrame, jumpFrame};
+        Require(ClassifyCtrSingleScreenScene(two) == CtrSingleScreenScene::Unknown,
+                "two pad pictures are enough for the title scene");
+    }
+    const auto scene = CtrSingleScreenScene::Title;
+    for (const auto& element : {moveFrame, jumpFrame, dashFrame, guideText, streetPass, homeLine, curtain}) {
+        Require(PlaceCtrLowerScreenElement(scene, element).Hidden, "something else than the prompt is shown on the title");
+    }
+    Require(RuleName(scene, prompt) == "title_prompt", "the start prompt is not on its rule");
+    const auto upper = UpperRect(scene, prompt);
+    // On the bottom edge, left of the logo (upper x 253-393, y 140-235).
+    Require(upper.Right <= 250.0F && upper.Left >= 8.0F, "the prompt is not left of the logo");
+    Require(upper.Bottom <= kCtrUpperScreenHeight - 4.0F && upper.Top >= 190.0F, "the prompt is not on the bottom edge");
+    Require(upper.Width() < prompt.Bounds.Width(), "the prompt was not made smaller");
+    // A piece of the guide that happens to lie where the prompt is (layer 1)
+    // stays hidden.
+    Require(PlaceCtrLowerScreenElement(scene, Element(100.0F, 104.0F, 200.0F, 136.0F)).Hidden,
+            "a guide piece in the prompt's place is shown");
+}
+
+// File select: the logo on the left, the three files on the right.
+void TestFileSelectLayout() {
+    const auto scene = CtrSingleScreenScene::FileSelect;
+    const CtrLowerScreenElement infoButton = Element(7.4F, 22.2F, 40.6F, 55.5F);
+    const CtrLowerScreenElement mii = Element(254.2F, 10.2F, 311.8F, 67.8F);
+    const CtrLowerScreenElement stripBar = Element(0.0F, 203.0F, 320.0F, 240.0F);
+    const CtrLowerScreenElement promptText = Element(219.0F, 213.0F, 314.0F, 230.0F);
+    const CtrLowerScreenElement backButton = Element(-3.0F, 189.0F, 53.0F, 245.0F, 2);
+    const CtrLowerScreenElement bracket = Element(297.0F, 51.0F, 313.0F, 67.0F, 2);
+    for (const auto& element : {kFileRowA, kFileRowB, kFileRowC, infoButton, mii, bracket}) {
+        Require(RuleName(scene, element) == "file_rows", "a piece of the file rows is not on the rows rule");
+    }
+    Require(PlaceCtrLowerScreenElement(scene, stripBar).Hidden, "the strip's bar is shown");
+    Require(RuleName(scene, promptText) == "file_prompt" && RuleName(scene, backButton) == "file_back" &&
+                RuleName(scene, kFileBackButton) == "file_back",
+            "the prompt or the back button is not on its rule");
+    // The logo: smaller, on the left half; its shadow with it; the white
+    // layer, the backdrop and the copyright line stay.
+    const CtrLowerScreenRect logo{53.7F, 11.3F, 362.7F, 211.5F};
+    const CtrLowerScreenRect logoShadow{-34.3F, 13.3F, 411.1F, 236.0F};
+    Require(!PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{0.0F, 0.0F, 400.0F, 240.0F}).Moves &&
+                !PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{-32.0F, -19.2F, 432.0F, 259.2F}).Moves &&
+                !PlaceCtrUpperScreenElement(scene, CtrLowerScreenRect{264.4F, 215.6F, 387.7F, 233.0F}).Moves,
+            "a layer of the whole screen or the copyright line moves with the logo");
+    const auto movedLogo = MovedUpperRect(scene, logo);
+    const auto movedShadow = MovedUpperRect(scene, logoShadow);
+    Require(movedLogo.Width() < logo.Width() * 0.7F && movedLogo.Left >= 8.0F, "the logo is not smaller and on screen");
+    Require(Near(movedShadow.CenterX() - movedLogo.CenterX(), (logoShadow.CenterX() - logo.CenterX()) * 0.56F, 1.5F),
+            "the logo's shadow did not move with it");
+    // Side by side: the rows start right of the logo, both around the same
+    // height, and the rows end inside the picture.
+    const auto rowA = UpperRect(scene, kFileRowA);
+    const auto rowC = UpperRect(scene, kFileRowC);
+    const auto info = UpperRect(scene, infoButton);
+    Require(info.Left >= movedLogo.Right, "the file rows overlap the logo");
+    Require(rowA.Right <= kCtrUpperScreenWidth - 8.0F, "the file rows leave the picture");
+    Require(Near((rowA.Top + rowC.Bottom) * 0.5F, movedLogo.CenterY(), 6.0F), "the rows and the logo are not level");
+    Require(rowA.Bottom <= UpperRect(scene, kFileRowB).Top + 1.0F, "the file rows changed order");
+    // The prompt under the rows, clear of the copyright line; the back
+    // button in the bottom-left corner.
+    const auto prompt = UpperRect(scene, promptText);
+    Require(prompt.Top >= rowC.Bottom && prompt.Bottom <= 212.0F && prompt.Right <= kCtrUpperScreenWidth - 8.0F,
+            "the prompt is not under the rows above the copyright line");
+    const auto back = UpperRect(scene, backButton);
+    Require(back.Right <= 60.0F && back.Bottom <= kCtrUpperScreenHeight + 4.0F && back.Top >= 180.0F,
+            "the back button is not in the bottom-left corner");
+    // The copy question is longer than "Select a file." (from x 170).
+    const CtrLowerScreenElement copyQuestion = Element(170.0F, 213.0F, 315.0F, 230.0F);
+    Require(RuleName(scene, copyQuestion) == "file_prompt", "the copy question is not on file_prompt");
+    const auto question = UpperRect(scene, copyQuestion);
+    Require(question.Left >= rowA.Left - 4.0F && question.Right <= kCtrUpperScreenWidth - 8.0F,
+            "the copy question is not under the rows");
+}
+
+// File info: opened from a file's info button on FileSelect; keeps the logo on
+// the left half and the back button in the bottom-left corner while placing the
+// paper card and Copy/Erase buttons on the right half (never misclassifying the
+// 302x186 paper card as the world map's panel).
+void TestFileInfoLayout() {
+    const CtrLowerScreenElement paperShadow = Element(9.0F, 47.0F, 311.0F, 233.0F);
+    const CtrLowerScreenElement paper = Element(11.0F, 49.0F, 309.0F, 231.0F);
+    const CtrLowerScreenElement miiCard = Element(10.0F, 30.0F, 138.0F, 158.0F);
+    const CtrLowerScreenElement copyButton = Element(-8.6F, 2.6F, 170.6F, 47.4F);
+    const CtrLowerScreenElement eraseButton = Element(149.4F, 2.6F, 328.6F, 47.4F);
+    const CtrLowerScreenElement stars = Element(24.0F, 152.0F, 124.0F, 180.0F);
+    const CtrLowerScreenElement medals = Element(166.0F, 115.0F, 289.0F, 147.0F);
+    const CtrLowerScreenElement effort = Element(62.8F, 195.2F, 293.2F, 220.8F);
+    const CtrLowerScreenElement backButton = Element(-3.0F, 189.0F, 53.0F, 245.0F, 2);
+    const std::vector<CtrLowerScreenElement> elements{
+        kBackdrop, paperShadow, paper, miiCard, stars, medals, effort, copyButton, eraseButton,
+        Layered(kBackdrop, 2), backButton};
+    Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::FileInfo,
+            "the file info screen is not FileInfo");
+    // Even if the top Copy/Erase buttons are hidden, the paper + Mii card is FileInfo, not Map.
+    const std::vector<CtrLowerScreenElement> withoutTopButtons{kBackdrop, paperShadow, paper, miiCard, stars};
+    Require(ClassifyCtrSingleScreenScene(withoutTopButtons) == CtrSingleScreenScene::FileInfo,
+            "file info without top buttons was misclassified (e.g. as Map)");
+
+    // The game keeps drawing the three file rows behind the card (seen on
+    // Linux): still FileInfo, and the rows lie under the card's rule.
+    auto overRows = FileSelectElements();
+    overRows.insert(overRows.end(), {paperShadow, paper, copyButton, eraseButton, stars, medals, effort});
+    Require(ClassifyCtrSingleScreenScene(overRows) == CtrSingleScreenScene::FileInfo,
+            "the info card over the file rows is not FileInfo");
+    Require(RuleName(CtrSingleScreenScene::FileInfo, kFileRowA) == "file_info_card",
+            "the file rows behind the card are not placed with it");
+
+    const auto scene = CtrSingleScreenScene::FileInfo;
+    Require(CtrSingleScreenSceneMovesUpperElements(scene), "file info does not keep the logo moved");
+    const CtrLowerScreenRect logo{53.7F, 11.3F, 362.7F, 211.5F};
+    const auto movedLogo = MovedUpperRect(scene, logo);
+    const auto selectLogo = MovedUpperRect(CtrSingleScreenScene::FileSelect, logo);
+    Require(Near(movedLogo.Left, selectLogo.Left) && Near(movedLogo.Top, selectLogo.Top),
+            "the logo jumps when opening file info from file select");
+
+    for (const auto& piece : {paperShadow, paper, miiCard, copyButton, eraseButton, stars, medals, effort}) {
+        Require(RuleName(scene, piece) == "file_info_card", "a file info piece is not on file_info_card");
+    }
+    Require(RuleName(scene, backButton) == "file_back", "file info back button is not on file_back");
+
+    const auto cardUpper = UpperRect(scene, paperShadow);
+    const auto copyUpper = UpperRect(scene, copyButton);
+    const auto eraseUpper = UpperRect(scene, eraseButton);
+    Require(copyUpper.Left >= movedLogo.Right && cardUpper.Left >= movedLogo.Right,
+            "file info overlaps the moved logo");
+    Require(eraseUpper.Right <= kCtrUpperScreenWidth - 4.0F, "file info leaves the right edge");
+    Require(cardUpper.Bottom <= 212.0F, "file info covers the copyright line");
+    Require(copyUpper.Right <= eraseUpper.Left + 16.0F && copyUpper.Bottom <= cardUpper.Top + 4.0F,
+            "copy/erase buttons lost their relative arrangement above the card");
+}
+
+// Photo album viewer: prev/next arrows on the screen sides, page pill at bottom
+// centre, back bottom-left, SD save compact bottom-right, leaving the photo clear.
+void TestPhotoAlbumLayout() {
+    const CtrLowerScreenElement prevButton = Element(50.8F, 74.8F, 121.2F, 145.2F);
+    const CtrLowerScreenElement nextButton = Element(198.8F, 74.8F, 269.2F, 145.2F);
+    const CtrLowerScreenElement pageBadge = Element(130.0F, 86.5F, 190.0F, 126.0F);
+    const CtrLowerScreenElement saveButton = Element(44.2F, 190.4F, 325.8F, 241.6F);
+    const CtrLowerScreenElement backButton = Element(-3.0F, 189.0F, 53.0F, 245.0F);
+    const std::vector<CtrLowerScreenElement> full{kBackdrop, prevButton, nextButton, saveButton, backButton, pageBadge};
+    Require(ClassifyCtrSingleScreenScene(full) == CtrSingleScreenScene::PhotoAlbumMenu,
+            "the photo album menu is not PhotoAlbumMenu");
+    const std::vector<CtrLowerScreenElement> singlePhoto{kBackdrop, saveButton, backButton, pageBadge};
+    Require(ClassifyCtrSingleScreenScene(singlePhoto) == CtrSingleScreenScene::PhotoAlbumMenu,
+            "a single-photo album without arrows is not PhotoAlbumMenu");
+
+    const auto scene = CtrSingleScreenScene::PhotoAlbumMenu;
+    Require(!CtrSingleScreenSceneMovesUpperElements(scene), "photo album moves pieces of the photograph");
+    Require(RuleName(scene, backButton) == "album_back" && RuleName(scene, prevButton) == "album_prev" &&
+                RuleName(scene, nextButton) == "album_next" && RuleName(scene, pageBadge) == "album_page" &&
+                RuleName(scene, saveButton) == "album_save",
+            "a photo album control is not on its rule");
+
+    const auto prevUpper = UpperRect(scene, prevButton);
+    const auto nextUpper = UpperRect(scene, nextButton);
+    const auto pageUpper = UpperRect(scene, pageBadge);
+    const auto backUpper = UpperRect(scene, backButton);
+    const auto saveUpper = UpperRect(scene, saveButton);
+    // Centre of the photograph (x 50..350, y 0..205) stays unobstructed.
+    Require(prevUpper.Right <= 48.0F && nextUpper.Left >= 352.0F, "arrow buttons intrude on the photograph");
+    Require(pageUpper.Top >= 206.0F && Near(pageUpper.CenterX(), 200.0F, 1.5F),
+            "page indicator is not at the bottom-centre margin");
+    Require(backUpper.Right < pageUpper.Left && pageUpper.Right < saveUpper.Left,
+            "bottom-row album controls overlap each other");
+    Require(PlaceCtrLowerScreenElement(scene, prevButton).WideSide == -1.0F &&
+                PlaceCtrLowerScreenElement(scene, backButton).WideSide == -1.0F &&
+                PlaceCtrLowerScreenElement(scene, nextButton).WideSide == 1.0F &&
+                PlaceCtrLowerScreenElement(scene, saveButton).WideSide == 1.0F &&
+                PlaceCtrLowerScreenElement(scene, pageBadge).WideSide == 0.0F,
+            "photo album widescreen side anchors are wrong");
+}
+
+void TestDialogLayout() {
+    const auto dim = Layered(Element(-40.0F, 0.0F, 360.0F, 240.0F), 3);
+    auto strip = Layered(Element(-40.0F, 220.0F, 360.0F, 240.0F), 3);
+    strip.AfterDimOverlay = true;
+    Require(IsCtrLowerScreenDimOverlay(dim), "the 400-pixel dark layer is not a dim overlay");
+    Require(!IsCtrLowerScreenDimOverlay(kBackdrop), "the lower screen's own backdrop is a dim overlay");
+    const std::vector<CtrLowerScreenElement> elements{
+        kBackdrop, kFileRowA, kFileRowB, kFileRowC, Layered(kBackdrop, 2), kFileBackButton, dim, strip};
+    Require(ClassifyCtrSingleScreenScene(elements) == CtrSingleScreenScene::Dialog,
+            "a dimmed file select is not the dialog scene");
+    const auto scene = CtrSingleScreenScene::Dialog;
+    for (const auto& element : {kFileRowA, kFileRowB, kFileRowC, kFileBackButton, dim}) {
+        Require(PlaceCtrLowerScreenElement(scene, element).Hidden, "the dimmed menu covers the notice");
+    }
+    const auto placed = PlaceCtrLowerScreenElement(scene, strip);
+    Require(!placed.Hidden && placed.Scale == 1.0F, "what is drawn in front of the dark layer is not shown 1:1");
+    const auto upper = CtrLowerToUpper(CtrSingleScreenViewportFor(placed), strip.Bounds);
+    Require(Near(upper.Left, 0.0F, 1.0F) && Near(upper.Right, 400.0F, 1.0F) && Near(upper.Bottom, 240.0F, 1.0F),
+            "the strip in front of the dark layer is not centred like the menu overlay");
+    // In a level the dark layer does not turn the screen into a dialog.
+    const std::vector<CtrLowerScreenElement> course{kBackdrop, kReserveRing, kStarMedals, kLives, dim};
+    Require(ClassifyCtrSingleScreenScene(course) != CtrSingleScreenScene::Dialog,
+            "a dark layer in a level became the dialog scene");
+    // Without the dark layer the file select is still the menu.
+    const std::vector<CtrLowerScreenElement> menu{
+        kBackdrop, kFileRowA, kFileRowB, kFileRowC, Layered(kBackdrop, 2), kFileBackButton};
+    Require(ClassifyCtrSingleScreenScene(menu) == CtrSingleScreenScene::FileSelect,
+            "the plain file select is not the file select scene");
+}
+
+void TestEveryRuleStaysOnScreen() {
+    for (const auto scene : {CtrSingleScreenScene::Unknown, CtrSingleScreenScene::Menu, CtrSingleScreenScene::Course,
+                             CtrSingleScreenScene::Pause, CtrSingleScreenScene::Map, CtrSingleScreenScene::MapPause,
+                             CtrSingleScreenScene::TitleMenu, CtrSingleScreenScene::Window,
+                             CtrSingleScreenScene::Title, CtrSingleScreenScene::FileSelect,
+                             CtrSingleScreenScene::FileInfo, CtrSingleScreenScene::PhotoAlbumMenu}) {
+        const auto& layout = CtrSingleScreenLayoutFor(scene);
+        for (const auto& rule : layout.Regions) {
+            const std::string name(rule.Name);
+            // A region may reach a few pixels past the screen (a marker at
+            // the track's end is drawn partly outside it).
+            constexpr float kOutside = 12.0F;
+            // The message window drops in from above the screen: its region
+            // reaches up as far as the drop.
+            // and slides down while it closes, so it reaches below as well.
+            // The tab arrow slides in with a new map's tab bar from above.
+            const float above = name == "window" ? 262.0F + kOutside : (name == "map_tab_pointer" || name == "map_tabs" || name == "map_tab_bar") ? 40.0F : kOutside;
+            const float below = name == "window" ? 28.0F + kOutside : kOutside;
+            Require(rule.Region.Valid() && rule.Region.Left >= -kOutside && rule.Region.Top >= -above &&
+                        rule.Region.Right <= kCtrLowerScreenWidth + kOutside &&
+                        rule.Region.Bottom <= kCtrLowerScreenHeight + below,
+                    "region outside the lower screen: " + name);
+            if (rule.Placement.Hidden) continue;
+            Require(rule.Placement.Scale > 0.1F && rule.Placement.Scale <= 2.0F, "unusable scale: " + name);
+            CtrLowerScreenRect onScreen = rule.Region;
+            onScreen.Left = std::max(onScreen.Left, 0.0F);
+            onScreen.Right = std::min(onScreen.Right, kCtrLowerScreenWidth);
+            onScreen.Top = std::max(onScreen.Top, 0.0F);
+            onScreen.Bottom = std::min(onScreen.Bottom, kCtrLowerScreenHeight);
+            const auto upper = CtrLowerToUpper(CtrSingleScreenViewportFor(rule.Placement), onScreen);
+            // A sprite's transparent border may end up past the edge (the
+            // map's stop markers are 64-pixel boxes around a 40-pixel disc).
+            constexpr float kBorder = 6.0F;
+            Require(upper.Left >= -kBorder && upper.Top >= -kBorder && upper.Right <= kCtrUpperScreenWidth + kBorder &&
+                        upper.Bottom <= kCtrUpperScreenHeight + kBorder,
+                    "region lands outside the upper screen: " + name);
+        }
+        if (!layout.Default.Hidden) {
+            const auto upper = CtrLowerToUpper(CtrSingleScreenViewportFor(layout.Default),
+                                               CtrLowerScreenRect{0.0F, 0.0F, 320.0F, 240.0F});
+            Require(upper.Left >= 0.0F && upper.Top >= 0.0F && upper.Right <= kCtrUpperScreenWidth &&
+                        upper.Bottom <= kCtrUpperScreenHeight,
+                    "the default placement puts the lower screen outside the upper one");
+        }
+    }
+}
+
+CtrSingleScreenPlacement Placement(float scale, float anchorX, float anchorY, float targetX, float targetY) {
+    CtrSingleScreenPlacement placement;
+    placement.Scale = scale;
+    placement.AnchorX = anchorX;
+    placement.AnchorY = anchorY;
+    placement.TargetX = targetX;
+    placement.TargetY = targetY;
+    return placement;
+}
+
+void TestPlacementMath() {
+    {
+        // The placement that leaves the lower pass where the title draws it:
+        // lower pixel (0, 0) is upper pixel (80, 0) in the shared target.
+        const auto viewport = CtrSingleScreenViewportFor(Placement(1.0F, 0.0F, 0.0F, 80.0F, 0.0F));
+        Require(viewport.HalfWidth == kCtrTargetHalfWidth && viewport.HalfHeight == kCtrLowerTargetHalfHeight &&
+                    viewport.CornerX == 0 && viewport.CornerY == 0,
+                "the identity placement is not the lower pass's own viewport");
+    }
+    {
+        // Orientation helpers at the corners of the lower viewport.
+        const auto topLeft = CtrLowerScreenPointFromNdc(1.0F, 1.0F);
+        const auto bottomRight = CtrLowerScreenPointFromNdc(-1.0F, -1.0F);
+        Require(topLeft.X == 0.0F && topLeft.Y == 0.0F && bottomRight.X == 320.0F && bottomRight.Y == 240.0F,
+                "clip (1, 1) is not the lower screen's top-left corner");
+        const auto upper = CtrUpperScreenPointFromTarget(240.0F, 400.0F);
+        Require(upper.X == 0.0F && upper.Y == 0.0F, "target (240, 400) is not the upper screen's top-left corner");
+    }
+    const std::array<CtrSingleScreenPlacement, 6> placements{
+        Placement(1.0F, 160.0F, 120.0F, 200.0F, 120.0F), Placement(0.75F, 159.0F, 0.0F, 160.0F, 4.0F),
+        Placement(0.4F, 160.0F, 215.0F, 200.0F, 236.0F), Placement(0.6F, 0.0F, 43.0F, 4.0F, 236.0F),
+        Placement(1.5F, 160.0F, 120.0F, 200.0F, 120.0F), Placement(0.5F, 320.0F, 240.0F, 400.0F, 240.0F)};
+    const std::array<float, 5> samples{-1.0F, -0.4F, 0.0F, 0.3F, 1.0F};
+    for (const auto& placement : placements) {
+        const auto viewport = CtrSingleScreenViewportFor(placement);
+        Require(Near(viewport.HalfWidth, 120.0F * placement.Scale) && Near(viewport.HalfHeight, 160.0F * placement.Scale),
+                "viewport half size is not the lower viewport scaled");
+        for (const float ndcX : samples) {
+            for (const float ndcY : samples) {
+                // The pixel the title meant on its lower screen...
+                const auto lower = CtrLowerScreenPointFromNdc(ndcX, ndcY);
+                // ...is rasterized here with the override viewport...
+                const auto target = CtrTargetPointFromNdc(viewport, ndcX, ndcY);
+                const auto drawn = CtrUpperScreenPointFromTarget(target.X, target.Y);
+                // ...which is what the layout says, exactly,
+                const auto mapped = CtrLowerToUpper(viewport, lower);
+                Require(Near(drawn.X, mapped.X, 0.01F) && Near(drawn.Y, mapped.Y, 0.01F),
+                        "CtrLowerToUpper disagrees with the viewport");
+                // and what the placement asked for, to within the rounding of
+                // the viewport corner to whole pixels,
+                const float wantedX = placement.TargetX + placement.Scale * (lower.X - placement.AnchorX);
+                const float wantedY = placement.TargetY + placement.Scale * (lower.Y - placement.AnchorY);
+                Require(Near(drawn.X, wantedX, 0.51F) && Near(drawn.Y, wantedY, 0.51F),
+                        "the viewport does not honour the placement");
+                // and the touch mapping inverts it.
+                const auto back = CtrUpperToLower(viewport, mapped);
+                Require(Near(back.X, lower.X, 0.01F) && Near(back.Y, lower.Y, 0.01F),
+                        "CtrUpperToLower does not invert CtrLowerToUpper");
+            }
+        }
+    }
+}
+
+// The upper pass's viewport for a moved piece: what it draws is what the
+// placement asks for, also on a widened target.
+void TestUpperPlacementMath() {
+    struct Case {
+        float Scale, AnchorX, AnchorY, TargetX, TargetY;
+    };
+    for (const Case& c : {Case{1.0F, 0.0F, 0.0F, 0.0F, -56.0F}, Case{0.5F, 394.0F, 32.0F, 394.0F, 36.0F},
+                          Case{0.75F, 120.0F, 200.0F, 40.0F, 60.0F}}) {
+        CtrUpperScreenPlacement placement;
+        placement.Moves = true;
+        placement.Scale = c.Scale;
+        placement.AnchorX = c.AnchorX;
+        placement.AnchorY = c.AnchorY;
+        placement.TargetX = c.TargetX;
+        placement.TargetY = c.TargetY;
+        const auto viewport = CtrUpperScreenViewportFor(placement);
+        Require(Near(viewport.HalfWidth, kCtrTargetHalfWidth * c.Scale, 0.001F) &&
+                    Near(viewport.HalfHeight, kCtrUpperTargetHalfHeight * c.Scale, 0.001F),
+                "the upper viewport is not scaled");
+        for (const CtrScreenPoint upper : {CtrScreenPoint{c.AnchorX, c.AnchorY}, CtrScreenPoint{10.0F, 230.0F},
+                                           CtrScreenPoint{390.0F, 5.0F}}) {
+            // The clip-space point the upper pass draws at `upper`...
+            const float ndcX = 1.0F - upper.Y / kCtrTargetHalfWidth;
+            const float ndcY = 1.0F - upper.X / kCtrUpperTargetHalfHeight;
+            // ...is rasterized here with the moved viewport,
+            const auto target = CtrTargetPointFromNdc(viewport, ndcX, ndcY);
+            const auto drawn = CtrUpperScreenPointFromTarget(target.X, target.Y);
+            const auto mapped = CtrUpperToMovedUpper(viewport, upper);
+            Require(Near(drawn.X, mapped.X, 0.01F) && Near(drawn.Y, mapped.Y, 0.01F),
+                    "CtrUpperToMovedUpper disagrees with the viewport");
+            // which is what the placement asked for, to within the rounding
+            // of the corner.
+            Require(Near(drawn.X, c.TargetX + c.Scale * (upper.X - c.AnchorX), 0.51F) &&
+                        Near(drawn.Y, c.TargetY + c.Scale * (upper.Y - c.AnchorY), 0.51F),
+                    "the upper viewport does not honour the placement");
+        }
+        // Widened target (factor f): the draw's projection row for clip y is
+        // multiplied by 1/f and the target's Y axis by f. The anchor must
+        // land where an unmoved piece at the target lands.
+        for (const float factor : {16.0F / 15.0F, 1.2F}) {
+            const auto wide = CtrUpperScreenViewportFor(placement, factor);
+            Require(wide.CornerX == viewport.CornerX, "the widened viewport moved along the other axis");
+            const auto widenedTargetY = [&](const CtrSingleScreenViewport& v, float upperX) {
+                const float ndcY = (1.0F - upperX / kCtrUpperTargetHalfHeight) / factor;
+                return factor * (static_cast<float>(v.CornerY) + (ndcY + 1.0F) * v.HalfHeight);
+            };
+            const CtrSingleScreenViewport unmoved;
+            CtrSingleScreenViewport upperPass = unmoved;
+            upperPass.HalfHeight = kCtrUpperTargetHalfHeight;
+            Require(Near(widenedTargetY(wide, c.AnchorX), widenedTargetY(upperPass, c.TargetX), 0.51F * factor),
+                    "on a widened target the anchor does not land on the target");
+        }
+    }
+}
+
+} // namespace
+
+void TestWidescreenPlacement() {
+    // Reaches both edges: stretched with the picture.
+    Require(PlaceCtrWidescreenElement(true, 0.0F, 400.0F) == CtrWidescreenPlacement{true, 0.0F},
+            "a full-width layer must stretch");
+    // The coin counter and the timer keep their distance from their edge.
+    Require(PlaceCtrWidescreenElement(true, 8.0F, 62.0F) == CtrWidescreenPlacement{false, -1.0F},
+            "a left HUD piece must follow the left edge");
+    Require(PlaceCtrWidescreenElement(true, 318.0F, 393.0F) == CtrWidescreenPlacement{false, 1.0F},
+            "a right HUD piece must follow the right edge");
+    // The middle, a wide panel and anything unmeasured stay centred.
+    Require(PlaceCtrWidescreenElement(true, 160.0F, 240.0F) == CtrWidescreenPlacement{},
+            "a centred piece must stay centred");
+    Require(PlaceCtrWidescreenElement(true, 20.0F, 300.0F) == CtrWidescreenPlacement{},
+            "a wide panel must stay centred");
+    Require(PlaceCtrWidescreenElement(false, 8.0F, 62.0F) == CtrWidescreenPlacement{},
+            "an unmeasured element must stay centred");
+    // In a level the lives and the reserve item follow the right edge, the
+    // level label the left one, the Star Medals stay in the middle; menus
+    // and the pause panel stay in the middle as one piece.
+    const auto side = [](CtrSingleScreenScene scene, float x, float y) {
+        CtrLowerScreenElement element;
+        element.BoundsKnown = true;
+        element.Bounds = {x - 2.0F, y - 2.0F, x + 2.0F, y + 2.0F};
+        return PlaceCtrLowerScreenElement(scene, element).WideSide;
+    };
+    Require(side(CtrSingleScreenScene::Course, 265.0F, 21.0F) == 1.0F, "lives must follow the right edge");
+    Require(side(CtrSingleScreenScene::Course, 52.0F, 21.0F) == -1.0F, "the level label must follow the left edge");
+    Require(side(CtrSingleScreenScene::Course, 159.0F, 21.0F) == 0.0F, "Star Medals must stay centred");
+    Require(side(CtrSingleScreenScene::Course, 130.0F, 70.0F) == 1.0F,
+            "the reserve item must follow the right edge");
+    Require(side(CtrSingleScreenScene::Menu, 30.0F, 30.0F) == 0.0F, "menu pieces must stay centred");
+}
+
+void TestButtonHints() {
+    // Map, world 3 selected, Mario/Luigi button shown: L left of the tabs, R
+    // right of them and left of the Star Medal total, minus right of the
+    // button; all on the picture.
+    const auto map = CtrSingleScreenButtonHints(CtrSingleScreenScene::Map, 2, true, 1.0F);
+    Require(map.size() == 3U && map[0].Kind == CtrButtonHintKind::L && map[1].Kind == CtrButtonHintKind::R &&
+                map[2].Kind == CtrButtonHintKind::Minus,
+            "the map's button hints are not L, R and minus");
+    // The tab bar's ends on the picture: the first tab's name starts 5 lower
+    // pixels into the bar, the bar is 320 wide.
+    const auto firstName = UpperRect(CtrSingleScreenScene::Map, kMapTabName);
+    const float scale = firstName.Width() / kMapTabName.Bounds.Width();
+    const float barLeft = firstName.Left - 5.0F * scale;
+    const float barRight = barLeft + 320.0F * scale;
+    // L: on the picture at 5:3; in 16:9 (the console) left of the bar too.
+    Require(map[0].Center.X - map[0].Height * 0.6F > 1.0F, "the L hint leaves the picture");
+    {
+        const float wideFactor = 16.0F / 15.0F;
+        const float centred = (wideFactor - 1.0F) * 400.0F * 0.5F;
+        const auto wideMap = CtrSingleScreenButtonHints(CtrSingleScreenScene::Map, 2, true, wideFactor);
+        Require(wideMap.size() == 3U && wideMap[0].Center.X + wideMap[0].Height * 0.6F <= centred + barLeft + 0.1F &&
+                    wideMap[0].Center.X - wideMap[0].Height * 0.6F > 4.0F,
+                "the L hint overlaps the first tab or leaves the picture in 16:9");
+        Require(wideMap[1].Center.X + wideMap[1].Height * 0.6F <=
+                    centred + kUpperMapMedalTotalThreeDigits.Left - 4.0F,
+                "the R hint reaches a three-digit Star Medal total in 16:9");
+    }
+    Require(map[1].Center.X - map[1].Height * 0.6F >= barRight - 0.1F &&
+                map[1].Center.X + map[1].Height * 0.6F <= kUpperMapMedalTotalThreeDigits.Left - 4.0F,
+            "the R hint overlaps the last tab or a three-digit Star Medal total");
+    const auto firstTab = firstName;
+    (void)firstTab;
+    Require(std::fabs(map[0].Center.Y - 230.5F) < 1.0F && std::fabs(map[1].Center.Y - 230.5F) < 1.0F,
+            "the L/R hints are not on the strip's middle line");
+    // At the first world no L, at the last no R, unknown: neither.
+    Require(CtrSingleScreenButtonHints(CtrSingleScreenScene::Map, 0, false, 1.0F).size() == 1U &&
+                CtrSingleScreenButtonHints(CtrSingleScreenScene::Map, 7, false, 1.0F).size() == 1U &&
+                CtrSingleScreenButtonHints(CtrSingleScreenScene::Map, -1, false, 1.0F).empty(),
+            "the map's L/R hints ignore the first, the last or an unknown world");
+    // Level: D-pad Up up and left of the ring, outside it; with 16:9 it keeps
+    // its distance from the right edge.
+    const auto course = CtrSingleScreenButtonHints(CtrSingleScreenScene::Course, -1, false, 1.0F);
+    const auto wide = CtrSingleScreenButtonHints(CtrSingleScreenScene::Course, -1, false, 16.0F / 15.0F);
+    Require(course.size() == 1U && course[0].Kind == CtrButtonHintKind::DpadUp, "no D-pad hint in a level");
+    Require(course[0].Center.X < 360.0F && course[0].Center.Y < 200.0F && course[0].Center.X > 300.0F,
+            "the D-pad hint is not up and left of the ring");
+    Require(std::fabs((400.0F * 16.0F / 15.0F - wide[0].Center.X) - (400.0F - course[0].Center.X)) < 0.01F,
+            "the D-pad hint does not keep its distance from the right edge in 16:9");
+    Require(CtrSingleScreenButtonHints(CtrSingleScreenScene::Pause, 2, true, 1.0F).empty(),
+            "button hints in the pause menu");
+}
+
+int main() {
+    TestButtonHints();
+    TestWidescreenPlacement();
+    TestSceneNames();
+    TestClassification();
+    TestBackdropAndUnknown();
+    TestFadeCapture();
+    TestFadeLayer();
+    TestReserveItemPlacement();
+    TestMenuOverlay();
+    TestCourseLayout();
+    TestPauseLayout();
+    TestMapLayout();
+    TestTwoRowMenus();
+    TestWindowLayout();
+    TestCourseHintIcons();
+    TestCutsceneBars();
+    TestTitleLayout();
+    TestFileSelectLayout();
+    TestFileInfoLayout();
+    TestPhotoAlbumLayout();
+    TestDialogLayout();
+    TestEveryRuleStaysOnScreen();
+    TestPlacementMath();
+    TestUpperPlacementMath();
+    std::cout << "ctr_single_screen_layout_tests: ok\n";
+    return 0;
+}

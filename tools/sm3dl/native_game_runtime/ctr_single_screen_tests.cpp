@@ -1,0 +1,2277 @@
+// Host test of the single-screen composer (ctr_single_screen.h) and of the
+// queue additions it uses, over a real Oot3dNativePicaSubmissionQueue and a
+// synthetic memory image.
+//
+// The frame fed here has the shape measured on the real game (CLAUDE.md,
+// "Single-screen design"): memory fill, upper draws, 240x400 transfer; the
+// same again for the right eye; memory fill, lower draws, 240x320 transfer
+// that reads 80 lines into the same target. The sprite rectangles follow the
+// sizes measured on the game (button rows 288x64, reserve ring about 155
+// square around (160, 131)); the vertex program and the addresses are made up.
+// No game data.
+
+#include "ctr_single_screen.h"
+
+#include "ctr_title_profile.h"
+#include "oot3d_native_a32_memory.h"
+#include "pica_vertex_program_test_assembler.h"
+
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using namespace Oot3dNativeGame;
+namespace Asm = PicaVertexProgramTestAssembler;
+
+std::string gSection;
+
+[[noreturn]] void Fail(std::string_view message) {
+    std::cerr << "ctr_single_screen_tests: [" << gSection << "] " << message << '\n';
+    std::exit(1);
+}
+
+void Require(bool condition, std::string_view message) {
+    if (!condition) Fail(message);
+}
+
+bool Near(float a, float b, float tolerance = 0.02F) { return std::fabs(a - b) <= tolerance; }
+
+// --- synthetic memory map -------------------------------------------------------
+constexpr uint32_t kGuestBase = 0x14000000U;
+constexpr uint32_t kPhysicalBase = 0x20000000U;
+constexpr uint32_t kMemorySize = 0x00800000U;
+constexpr uint32_t kVertexOffset = 0x00001000U;
+constexpr uint32_t kTextureOffset = 0x00002000U;
+constexpr uint32_t kColorOffset = 0x00100000U;
+constexpr uint32_t kDepthOffset = 0x00180000U;
+constexpr uint32_t kOtherColorOffset = 0x00300000U;
+constexpr std::array<uint32_t, 2> kLeftFramebufferOffsets{0x00400000U, 0x00480000U};
+constexpr std::array<uint32_t, 2> kRightFramebufferOffsets{0x00500000U, 0x00580000U};
+constexpr uint32_t kLowerFramebufferOffset = 0x00600000U;
+constexpr uint32_t kTargetBytes = 240U * 400U * 4U;
+// The lower transfer reads the last 320 of the target's 400 lines.
+constexpr uint32_t kLowerTransferInputOffset = kColorOffset + 80U * 240U * 4U;
+constexpr uint32_t kUpperTransferSize = 240U | (400U << 16U);
+constexpr uint32_t kLowerTransferSize = 240U | (320U << 16U);
+
+// --- sprites ----------------------------------------------------------------------
+struct Rect {
+    float Left, Top, Right, Bottom;
+};
+enum Sprite : uint32_t {
+    Backdrop, ButtonA, ButtonB,
+    StripBackground, LevelLabel, StarMedals, Lives, ReserveBox, ReserveCaption, CameraLeft, CameraRight,
+    PauseRow1, PauseRow2, PauseRow3,
+    FileRowA, FileRowB, FileRowC, FileBackButton, DialogDimOverlay, DialogStrip,
+    UpperQuad,
+    PauseTitle,
+    WindowFrame,
+    // The four quads of the upper screen's closing circle (MakeIrisDraw sets
+    // their rectangles).
+    IrisLeft, IrisRight, IrisTop, IrisBottom,
+    MapPanel, MapTab, MapStop, FrameCaptureCopy,
+    // The two rows of the map's pause menu (inside the two-row panel region).
+    TwoRowA, TwoRowB,
+    // Twelve panes of a 72-vertex upper draw parked far outside the view.
+    Far0, Far1, Far2, Far3, Far4, Far5, Far6, Far7, Far8, Far9, Far10, Far11,
+    SpriteCount,
+};
+constexpr std::array<Rect, SpriteCount> kSprites{{
+    {0.0F, 0.0F, 320.0F, 240.0F},
+    {16.0F, 88.0F, 304.0F, 152.0F},
+    {16.0F, 160.0F, 304.0F, 224.0F},
+    {0.0F, 0.0F, 320.0F, 43.0F},
+    {10.0F, 8.0F, 95.0F, 36.0F},
+    {112.0F, 6.0F, 205.0F, 38.0F},
+    {220.0F, 6.0F, 312.0F, 38.0F},
+    {78.0F, 49.0F, 242.0F, 215.0F},
+    {105.0F, 110.0F, 215.0F, 144.0F},
+    {4.0F, 180.0F, 60.0F, 236.0F},
+    {260.0F, 180.0F, 316.0F, 236.0F},
+    {16.0F, 42.0F, 304.0F, 106.0F},
+    {16.0F, 104.0F, 304.0F, 168.0F},
+    {16.0F, 166.0F, 304.0F, 230.0F},
+    {36.0F, 8.0F, 324.0F, 72.0F},
+    {36.0F, 72.0F, 324.0F, 136.0F},
+    {36.0F, 136.0F, 324.0F, 200.0F},
+    {9.0F, 211.0F, 41.0F, 243.0F},
+    {-40.0F, 0.0F, 360.0F, 240.0F},
+    {-40.0F, 220.0F, 360.0F, 240.0F},
+    {0.0F, 0.0F, 320.0F, 240.0F},
+    // Drawn in the upper pass (400 pixels wide where the lower pass has 320):
+    // upper (137.5, 105)-(265, 135), the game's PAUSE title.
+    {110.0F, 105.0F, 212.0F, 135.0F},
+    // A message window's frame (lower screen).
+    {0.0F, 8.0F, 320.0F, 232.0F},
+    {0.0F, 0.0F, 1.0F, 1.0F},
+    {0.0F, 0.0F, 1.0F, 1.0F},
+    {0.0F, 0.0F, 1.0F, 1.0F},
+    {0.0F, 0.0F, 1.0F, 1.0F},
+    // World map lower screen: green panel, one world tab and one track stop.
+    {12.0F, 58.0F, 308.0F, 206.0F},
+    {0.0F, 4.0F, 40.0F, 38.0F},
+    {10.0F, 127.0F, 48.0F, 165.0F},
+    // Lower-screen frame-capture quad (-80..400 x 0..240).
+    {-80.0F, 0.0F, 400.0F, 240.0F},
+    {16.0F, 58.0F, 304.0F, 118.0F},
+    {16.0F, 122.0F, 304.0F, 182.0F},
+    {20000.0F, 40.0F, 20100.0F, 80.0F},
+    {20300.0F, 40.0F, 20400.0F, 80.0F},
+    {20600.0F, 40.0F, 20700.0F, 80.0F},
+    {20900.0F, 40.0F, 21000.0F, 80.0F},
+    {21200.0F, 40.0F, 21300.0F, 80.0F},
+    {21500.0F, 40.0F, 21600.0F, 80.0F},
+    {21800.0F, 40.0F, 21900.0F, 80.0F},
+    {22100.0F, 40.0F, 22200.0F, 80.0F},
+    {22400.0F, 40.0F, 22500.0F, 80.0F},
+    {22700.0F, 40.0F, 22800.0F, 80.0F},
+    {23000.0F, 40.0F, 23100.0F, 80.0F},
+    {23300.0F, 40.0F, 23400.0F, 80.0F},
+}};
+const std::vector<uint32_t> kMapSprites{Backdrop, MapPanel, MapTab, MapStop};
+// File select: two button rows, no reserve ring.
+const std::vector<uint32_t> kMenuSprites{Backdrop, ButtonA, ButtonB};
+const std::vector<uint32_t> kCourseSprites{Backdrop, StripBackground, LevelLabel, StarMedals, Lives,
+                                           ReserveBox,  ReserveCaption,  CameraLeft, CameraRight};
+// Paused: the in-level screen, then the panel after a backdrop of its own.
+const std::vector<uint32_t> kPauseSprites{Backdrop,   StripBackground, LevelLabel, StarMedals, Lives,
+                                          ReserveBox, ReserveCaption,  CameraLeft, CameraRight,
+                                          Backdrop,   PauseRow1,       PauseRow2,  PauseRow3};
+// Notice over the file select: rows, dark layer (-40, 0)-(360, 240) and a strip after it.
+const std::vector<uint32_t> kDialogSprites{Backdrop, FileRowA,       FileRowB,         FileRowC,
+                                           Backdrop, FileBackButton, DialogDimOverlay, DialogStrip};
+constexpr uint32_t kSpriteUniformBase = 8U;
+
+uint32_t EncodeFloat24(float value) {
+    if (value == 0.0F) return 0U;
+    int exponent = 0;
+    const float mantissa = std::frexp(std::fabs(value), &exponent);   // value = mantissa * 2^exponent, [0.5, 1)
+    const auto fraction = static_cast<uint32_t>(std::lround((mantissa * 2.0F - 1.0F) * 65536.0F));
+    const auto biased = static_cast<uint32_t>(exponent - 1 + 63);
+    return (value < 0.0F ? 0x800000U : 0U) | (biased << 16U) | (fraction & 0xFFFFU);
+}
+
+enum class Pass { Upper, Lower };
+
+// A sprite draw the way the lower screen of a title makes them: the vertex
+// buffer holds corner selectors and the index of a rectangle, the rectangle
+// itself is a uniform. Position = rectangle corner in lower-screen pixels,
+// turned into clip space for the rotated target.
+Oot3dPicaDrawPacket MakeDraw(uint32_t sprite, Pass pass, uint32_t colorOffset = kColorOffset) {
+    using namespace Asm;
+    Oot3dPicaDrawPacket packet;
+    auto& shader = packet.VertexShader;
+    const std::array<uint32_t, 5> descriptors{
+        Descriptor("x", "zzzz"),
+        Descriptor("xyzw"),
+        Descriptor("xy", "xyzw", "zwzw", "xyzw"),
+        Descriptor("xy", "yxyx", "xzxz", "ywyw"),
+        Descriptor("zw"),
+    };
+    const std::array<uint32_t, 7> program{
+        F1(MOVA, 0, V(0), 0, 0),                      // a0.x = rectangle index
+        F1(MOV, R(1), C(kSpriteUniformBase), 0, 1, A0X),   // r1 = (left, top, width, height)
+        Mad(R(0), V(0), R(1), R(1), 2),               // r0.xy = corner * size + origin (pixels)
+        F1(MOV, R(3), C(1), 0, 1),
+        Mad(O(0), R(0), C(1), R(3), 3),               // clip.xy = (1 - y / 120, 1 - x / 160)
+        F1(MOV, O(0), C(2), 0, 4),                    // clip.zw
+        F2(END, 0, 0),
+    };
+    for (size_t index = 0; index < program.size(); ++index) shader.Program[index] = program[index];
+    for (size_t index = 0; index < descriptors.size(); ++index) shader.Swizzles[index] = descriptors[index];
+    shader.ProgramWordCount = program.size();
+    shader.SwizzleWordCount = descriptors.size();
+    shader.FloatUniforms[1] = {-1.0F / 120.0F, 1.0F, -1.0F / 160.0F, 1.0F};
+    shader.FloatUniforms[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+    for (uint32_t index = 0; index < SpriteCount; ++index) {
+        const auto& rect = kSprites[index];
+        shader.FloatUniforms[kSpriteUniformBase + index] = {rect.Left, rect.Top, rect.Right - rect.Left,
+                                                            rect.Bottom - rect.Top};
+    }
+
+    auto& registers = packet.Registers;
+    registers[0x200] = (kPhysicalBase / 16U) << 1U;              // vertex base
+    registers[0x201] = 0x0000000BU;                              // attribute 0: three floats
+    registers[0x202] = 0x00000000U;                              // one attribute, none fixed
+    registers[0x203] = kVertexOffset;                            // loader 0
+    registers[0x204] = 0x00000000U;                              // its component 0 is attribute 0
+    registers[0x205] = (12U << 16U) | (1U << 28U);               // stride 12, one component
+    registers[0x228] = 6U;                                       // vertex count
+    registers[0x22A] = sprite * 6U;                              // first vertex
+    registers[0x2B9] = 0U;
+    registers[0x2BA] = 0U;                                       // program entry point
+    registers[0x2BB] = 0U;                                       // attribute 0 -> v0
+    registers[0x2BD] = 1U;                                       // o0 is written
+    registers[0x050] = 0x03020100U;                              // o0 = position x, y, z, w
+    registers[0x11D] = (kPhysicalBase + colorOffset) / 8U;
+    registers[0x11C] = (kPhysicalBase + kDepthOffset) / 8U;
+    registers[0x11E] = 240U | (399U << 12U) | (1U << 24U);
+    registers[0x116] = 3U;                                       // D24S8
+    registers[0x117] = 0U;                                       // RGBA8
+    registers[0x113] = 0xFU;
+    registers[0x115] = 3U;
+    registers[0x041] = EncodeFloat24(120.0F);
+    registers[0x043] = EncodeFloat24(pass == Pass::Upper ? 200.0F : 160.0F);
+    registers[0x04D] = EncodeFloat24(-1.0F);
+    registers[0x068] = 0U;                                       // viewport corner 0, 0
+    registers[0x065] = 3U;                                       // scissor on, whole target
+    registers[0x066] = 0U;
+    registers[0x067] = 239U | (399U << 16U);
+    registers[0x100] = 0x00000100U;                              // alpha blending
+    registers[0x101] = (6U << 16U) | (7U << 20U) | (6U << 24U) | (7U << 28U);
+    registers[0x107] = 0x00001F41U;                              // depth test, colour and depth writes
+    registers[0x080] = 1U;                                       // texture 0
+    registers[0x082] = (8U << 16U) | 8U;
+    registers[0x085] = (kPhysicalBase + kTextureOffset) / 8U;
+    registers[0x08E] = 0U;
+    return packet;
+}
+
+// The upper screen's closing circle as the game draws it: one draw of 24
+// vertices, four black quads around a square hole. The hole's middle is the
+// screen's middle (200, 120), its half width holeHalf upper pixels; the quads
+// reach 405.5 pixels further on every side, as the game's do (sweep sw61). A
+// sprite's x unit is 1.25 upper pixels in the upper pass.
+Oot3dPicaDrawPacket MakeIrisDraw(float holeHalf, float margin = 405.5F) {
+    Oot3dPicaDrawPacket packet = MakeDraw(IrisLeft, Pass::Upper);
+    packet.Registers[0x228] = 24U;
+    const float outer = holeHalf + margin;
+    const float x0 = 160.0F - outer / 1.25F, x1 = 160.0F - holeHalf / 1.25F;
+    const float x2 = 160.0F + holeHalf / 1.25F, x3 = 160.0F + outer / 1.25F;
+    const float y0 = 120.0F - outer, y1 = 120.0F - holeHalf, y2 = 120.0F + holeHalf, y3 = 120.0F + outer;
+    auto& uniforms = packet.VertexShader.FloatUniforms;
+    uniforms[kSpriteUniformBase + IrisLeft] = {x0, y0, x1 - x0, y3 - y0};
+    uniforms[kSpriteUniformBase + IrisRight] = {x2, y0, x3 - x2, y3 - y0};
+    uniforms[kSpriteUniformBase + IrisTop] = {x1, y0, x2 - x1, y1 - y0};
+    uniforms[kSpriteUniformBase + IrisBottom] = {x1, y2, x2 - x1, y3 - y2};
+    return packet;
+}
+
+// A sprite draw that also writes a vertex RGBA colour in o1 from c3, with a
+// configurable texture0 size (8x64 for the map's gradient fade layer, 8x8 for
+// a solid fade layer or HUD sprite).
+Oot3dPicaDrawPacket MakeColoredDraw(uint32_t sprite, Pass pass, std::array<float, 4> color,
+                                    uint16_t texWidth = 8U, uint16_t texHeight = 8U) {
+    using namespace Asm;
+    Oot3dPicaDrawPacket packet = MakeDraw(sprite, pass);
+    auto& shader = packet.VertexShader;
+    shader.FloatUniforms[3] = color;
+    shader.Program[6] = F1(MOV, O(1), C(3), 0, 1);
+    shader.Program[7] = F2(END, 0, 0);
+    shader.ProgramWordCount = 8U;
+    packet.Registers[0x2BD] = 3U;           // o0 (position) and o1 (RGBA)
+    packet.Registers[0x051] = 0x0B0A0908U;  // semantics 8..11 = R, G, B, A
+    packet.Registers[0x082] = (static_cast<uint32_t>(texWidth) << 16U) | static_cast<uint32_t>(texHeight);
+    return packet;
+}
+
+// The lower screen's 256x512 frame-capture copy (-80..400 x 0..240), projected
+// with DP4 rows c4-c7 so FindLowerClipYRow finds c5 as well.
+Oot3dPicaDrawPacket MakeFrameCaptureCopyDraw() {
+    using namespace Asm;
+    Oot3dPicaDrawPacket packet = MakeDraw(FrameCaptureCopy, Pass::Lower);
+    auto& shader = packet.VertexShader;
+    const std::array<uint32_t, 8> descriptors{
+        Descriptor("x", "zzzz"),
+        Descriptor("xyzw"),
+        Descriptor("xy", "xyzw", "zwzw", "xyzw"),
+        Descriptor("zw"),
+        Descriptor("x", "xyzw", "xyzw"),
+        Descriptor("y", "xyzw", "xyzw"),
+        Descriptor("z", "xyzw", "xyzw"),
+        Descriptor("w", "xyzw", "xyzw"),
+    };
+    const std::array<uint32_t, 9> program{
+        F1(MOVA, 0, V(0), 0, 0),
+        F1(MOV, R(1), C(kSpriteUniformBase), 0, 1, A0X),
+        Mad(R(0), V(0), R(1), R(1), 2),
+        F1(MOV, R(0), C(2), 0, 3),
+        F1(DP4, O(0), C(4), R(0), 4),
+        F1(DP4, O(0), C(5), R(0), 5),
+        F1(DP4, O(0), C(6), R(0), 6),
+        F1(DP4, O(0), C(7), R(0), 7),
+        F2(END, 0, 0),
+    };
+    for (size_t i = 0; i < program.size(); ++i) shader.Program[i] = program[i];
+    for (size_t i = 0; i < descriptors.size(); ++i) shader.Swizzles[i] = descriptors[i];
+    shader.ProgramWordCount = program.size();
+    shader.SwizzleWordCount = descriptors.size();
+    shader.FloatUniforms[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+    shader.FloatUniforms[4] = {0.0F, -1.0F / 120.0F, 0.0F, 1.0F};
+    shader.FloatUniforms[5] = {-1.0F / 160.0F, 0.0F, 0.0F, 1.0F};
+    shader.FloatUniforms[6] = {0.0F, 0.0F, 1.0F, 0.0F};
+    shader.FloatUniforms[7] = {0.0F, 0.0F, 0.0F, 1.0F};
+    packet.Registers[0x082] = (256U << 16U) | 512U;
+    return packet;
+}
+
+// A 3D perspective draw in the upper pass whose projection matrix sits in
+// c86-c89 with horizontal projection scale `projScale` and whose vertices land
+// on `upperBounds` in upper-screen pixels.
+Oot3dPicaDrawPacket MakePerspectiveUpperDraw(Rect upperBounds, float projScale) {
+    using namespace Asm;
+    Oot3dPicaDrawPacket packet = MakeDraw(UpperQuad, Pass::Upper);
+    auto& shader = packet.VertexShader;
+    const std::array<uint32_t, 6> descriptors{
+        Descriptor("xyzw"),
+        Descriptor("xy", "yxyx", "xyzw", "zwzw"),
+        Descriptor("x", "xyzw", "xyzw"),
+        Descriptor("y", "xyzw", "xyzw"),
+        Descriptor("z", "xyzw", "xyzw"),
+        Descriptor("w", "xyzw", "xyzw"),
+    };
+    const std::array<uint32_t, 8> program{
+        F1(MOV, R(0), C(3), 0, 0),
+        F1(MOV, R(1), C(4), 0, 0),
+        Mad(R(0), V(0), C(4), R(1), 1),
+        F1(DP4, O(0), C(86), R(0), 2),
+        F1(DP4, O(0), C(87), R(0), 3),
+        F1(DP4, O(0), C(88), R(0), 4),
+        F1(DP4, O(0), C(89), R(0), 5),
+        F2(END, 0, 0),
+    };
+    for (size_t i = 0; i < program.size(); ++i) shader.Program[i] = program[i];
+    for (size_t i = 0; i < descriptors.size(); ++i) shader.Swizzles[i] = descriptors[i];
+    shader.ProgramWordCount = program.size();
+    shader.SwizzleWordCount = descriptors.size();
+    const float ndcMaxX = 1.0F - upperBounds.Top / 120.0F;
+    const float ndcMinX = 1.0F - upperBounds.Bottom / 120.0F;
+    const float ndcMaxY = 1.0F - upperBounds.Left / 200.0F;
+    const float ndcMinY = 1.0F - upperBounds.Right / 200.0F;
+    const float spanX = ndcMaxX - ndcMinX;
+    const float spanY = ndcMaxY - ndcMinY;
+    const float centerX = 0.5F * (ndcMaxX + ndcMinX);
+    const float centerY = 0.5F * (ndcMaxY + ndcMinY);
+    // v0.xy in {0, 1}^2 -> r0.xy = (-span * v0.yx + 0.5 * span), r0.zw = (-projScale, 1).
+    shader.FloatUniforms[3] = {0.0F, 0.0F, -projScale, 1.0F};
+    shader.FloatUniforms[4] = {-spanX, -spanY, 0.5F * spanX, 0.5F * spanY};
+    shader.FloatUniforms[86] = {projScale, 0.0F, -centerX, 0.0F};
+    shader.FloatUniforms[87] = {0.0F, projScale, -centerY, 0.0F};
+    shader.FloatUniforms[88] = {0.0F, 0.0F, -0.5F, 0.0F};
+    shader.FloatUniforms[89] = {0.0F, 0.0F, -1.0F, 0.0F};
+    return packet;
+}
+
+Oot3dPicaDrawPacketSource SourceOf(const Oot3dPicaDrawPacket& packet) {
+    Oot3dPicaDrawPacketSource source;
+    source.Indexed = packet.Indexed;
+    source.PagedRegisters = &packet.Registers;
+    source.VertexShader = &packet.VertexShader;
+    source.GeometryShader = &packet.GeometryShader;
+    source.FogLut = &packet.FogLut;
+    source.ProcTexLuts = &packet.ProcTexLuts;
+    source.LightingLuts = packet.LightingLuts;
+    source.DefaultAttributes = &packet.DefaultAttributes;
+    return source;
+}
+
+struct Fixture {
+    NativeA32Memory Memory;
+    std::optional<Oot3dPicaPhysicalMemoryView> View;
+    std::optional<Oot3dNativePicaSubmissionQueue> Queue;
+    std::optional<CtrSingleScreenComposer> Composer;
+
+    explicit Fixture(bool deferToGpu = true) {
+        std::string error;
+        Require(Memory.MapRegion({"linear", kGuestBase, kMemorySize, true, false, {}}, &error), error);
+        std::vector<float> vertices;
+        for (uint32_t sprite = 0; sprite < SpriteCount; ++sprite) {
+            constexpr std::array<std::array<float, 2>, 6> corners{
+                {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}, {0.0F, 1.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}}};
+            for (const auto& corner : corners) {
+                vertices.push_back(corner[0]);
+                vertices.push_back(corner[1]);
+                vertices.push_back(static_cast<float>(sprite));
+            }
+        }
+        const auto* bytes = reinterpret_cast<const uint8_t*>(vertices.data());
+        Require(Memory.WriteBytes(kGuestBase + kVertexOffset, {bytes, vertices.size() * sizeof(float)}),
+                "cannot write the synthetic vertex buffer");
+        const std::array<uint8_t, 256> texture{};
+        Require(Memory.WriteBytes(kGuestBase + kTextureOffset, texture), "cannot write the synthetic texture");
+        View.emplace(Memory, std::vector<Oot3dPicaPhysicalMemoryRegion>{{kPhysicalBase, kGuestBase, kMemorySize}});
+        Queue.emplace(*View, deferToGpu);
+        // The wiring turns sub-rectangle transfers off when the composer is on.
+        Queue->SetSubRectDisplayTransfers(false);
+        Composer.emplace(*Queue, *View);
+    }
+};
+
+// Sends the guest's commands to a sink and remembers what each call answered.
+class Stream {
+  public:
+    explicit Stream(Oot3dPicaPacketSink& sink, bool drawsAsSources = false)
+        : mSink(sink), mDrawsAsSources(drawsAsSources) {}
+
+    void Fill(bool colorFirst = true, uint32_t colorOffset = kColorOffset) {
+        Oot3dPicaMemoryFillCommand command;
+        const Oot3dPicaMemoryFill color{kGuestBase + colorOffset, kGuestBase + colorOffset + kTargetBytes, 0x11223344U,
+                                        0x0201U};
+        const Oot3dPicaMemoryFill depth{kGuestBase + kDepthOffset, kGuestBase + kDepthOffset + kTargetBytes,
+                                        0x00FFFFFFU, 0x0201U};
+        command.Fills[0] = colorFirst ? color : depth;
+        command.Fills[1] = colorFirst ? depth : color;
+        bool deferred = false;
+        std::string error;
+        Require(mSink.SubmitMemoryFill(command, &deferred, &error), "memory fill rejected: " + error);
+        Answers.push_back(deferred ? 1 : 0);
+    }
+
+    void Draw(const Oot3dPicaDrawPacket& packet) {
+        std::string error;
+        const bool submitted = mDrawsAsSources ? mSink.SubmitDrawPacketSource(SourceOf(packet), &error)
+                                               : mSink.SubmitDrawPacket(packet, &error);
+        Require(submitted, "draw rejected: " + error);
+    }
+
+    void Interrupt() {
+        std::string error;
+        Require(mSink.SubmitInterruptAfterGpuWork(Oot3dPicaInterruptId::P3d, &error), "interrupt rejected: " + error);
+    }
+
+    bool Transfer(uint32_t inputOffset, uint32_t outputOffset, uint32_t size) {
+        bool deferred = false;
+        bool suppressed = false;
+        std::string error;
+        Require(mSink.SubmitDisplayTransfer({kGuestBase + inputOffset, kGuestBase + outputOffset, size, size, 0U},
+                                            &deferred, &error, &suppressed),
+                "display transfer rejected: " + error);
+        Answers.push_back(deferred ? 1 : 0);
+        return deferred;
+    }
+
+    std::vector<int> Answers;
+
+  private:
+    Oot3dPicaPacketSink& mSink;
+    bool mDrawsAsSources = false;
+};
+
+struct FrameSpec {
+    std::vector<uint32_t> LowerSprites;
+    // Drawn in each upper pass after its two full-screen draws.
+    std::vector<uint32_t> UpperSprites;
+    // The closing circle's draw at the end of each upper pass (MakeIrisDraw).
+    std::optional<float> IrisHoleHalf;
+    float IrisMargin = 405.5F;
+    bool RightEye = true;
+    bool LowerPass = true;
+    bool ColorFirst = true;
+    bool Fills = true;
+};
+
+// One game frame. frame selects the framebuffer of the double-buffered pair.
+void FeedFrame(Stream& stream, const FrameSpec& spec, unsigned frame) {
+    const auto upperPass = [&](uint32_t framebufferOffset) {
+        if (spec.Fills) stream.Fill(spec.ColorFirst);
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        for (const uint32_t sprite : spec.UpperSprites) stream.Draw(MakeDraw(sprite, Pass::Upper));
+        if (spec.IrisHoleHalf.has_value()) stream.Draw(MakeIrisDraw(*spec.IrisHoleHalf, spec.IrisMargin));
+        stream.Interrupt();
+        stream.Transfer(kColorOffset, framebufferOffset, kUpperTransferSize);
+    };
+    upperPass(kLeftFramebufferOffsets[frame & 1U]);
+    if (spec.RightEye) upperPass(kRightFramebufferOffsets[frame & 1U]);
+    if (spec.LowerPass) {
+        if (spec.Fills) stream.Fill(spec.ColorFirst);
+        for (const uint32_t sprite : spec.LowerSprites) stream.Draw(MakeDraw(sprite, Pass::Lower));
+        stream.Interrupt();
+        stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+    }
+}
+
+bool SameViewport(const Oot3dPicaViewportState& a, const Oot3dPicaViewportState& b) {
+    return a.HalfWidth == b.HalfWidth && a.HalfHeight == b.HalfHeight && a.DepthRange == b.DepthRange &&
+           a.NearPlane == b.NearPlane && a.CornerX == b.CornerX && a.CornerY == b.CornerY &&
+           a.ZBuffering == b.ZBuffering;
+}
+
+void RequireSameBatch(const Oot3dPicaSubmissionBatch& actual, const Oot3dPicaSubmissionBatch& expected) {
+    Require(actual.Draws.size() == expected.Draws.size(), "draw count differs");
+    for (size_t index = 0; index < actual.Draws.size(); ++index) {
+        Require(actual.Draws[index].Id == expected.Draws[index].Id &&
+                    actual.Draws[index].Packet.Registers == expected.Draws[index].Packet.Registers &&
+                    SameViewport(actual.Draws[index].State.Viewport, expected.Draws[index].State.Viewport),
+                "draw " + std::to_string(index) + " differs");
+    }
+    Require(actual.Completions.size() == expected.Completions.size(), "completion count differs");
+    for (size_t index = 0; index < actual.Completions.size(); ++index) {
+        Require(actual.Completions[index].Id == expected.Completions[index].Id &&
+                    actual.Completions[index].AfterDrawSubmissionId ==
+                        expected.Completions[index].AfterDrawSubmissionId &&
+                    actual.Completions[index].Interrupt == expected.Completions[index].Interrupt,
+                "completion " + std::to_string(index) + " differs");
+    }
+    Require(actual.DisplayTransfers.size() == expected.DisplayTransfers.size(), "transfer count differs");
+    for (size_t index = 0; index < actual.DisplayTransfers.size(); ++index) {
+        const auto& a = actual.DisplayTransfers[index];
+        const auto& e = expected.DisplayTransfers[index];
+        Require(a.CompletionId == e.CompletionId && a.AfterDrawSubmissionId == e.AfterDrawSubmissionId &&
+                    a.InputPhysicalAddress == e.InputPhysicalAddress &&
+                    a.OutputPhysicalAddress == e.OutputPhysicalAddress &&
+                    a.Transfer.OutputSize == e.Transfer.OutputSize && a.InputLineOffset == e.InputLineOffset,
+                "transfer " + std::to_string(index) + " differs");
+    }
+    Require(actual.MemoryFills.size() == expected.MemoryFills.size(), "memory fill count differs");
+    for (size_t index = 0; index < actual.MemoryFills.size(); ++index) {
+        const auto& a = actual.MemoryFills[index];
+        const auto& e = expected.MemoryFills[index];
+        Require(a.CompletionId == e.CompletionId && a.BeforeDrawSubmissionId == e.BeforeDrawSubmissionId &&
+                    a.StartPhysicalAddress == e.StartPhysicalAddress && a.EndPhysicalAddress == e.EndPhysicalAddress &&
+                    a.Value == e.Value && a.Interrupt == e.Interrupt,
+                "memory fill " + std::to_string(index) + " differs");
+    }
+}
+
+size_t ColorFills(const Oot3dPicaSubmissionBatch& batch) {
+    size_t count = 0;
+    for (const auto& fill : batch.MemoryFills) {
+        if (fill.StartPhysicalAddress == kPhysicalBase + kColorOffset) ++count;
+    }
+    return count;
+}
+
+size_t Interrupts(const Oot3dPicaSubmissionBatch& batch, Oot3dPicaInterruptId interrupt) {
+    size_t count = 0;
+    for (const auto& completion : batch.Completions) {
+        if (completion.Interrupt == interrupt) ++count;
+    }
+    for (const auto& fill : batch.MemoryFills) {
+        if (fill.Interrupt == interrupt) ++count;
+    }
+    return count;
+}
+
+Oot3dPicaViewportState ExpectedViewport(CtrSingleScreenScene scene, uint32_t sprite, uint8_t layer = 1,
+                                        bool afterDimOverlay = false) {
+    CtrLowerScreenElement element;
+    const auto& rect = kSprites[sprite];
+    element.Bounds = {rect.Left, rect.Top, rect.Right, rect.Bottom};
+    element.BoundsKnown = true;
+    element.Layer = layer;
+    element.AfterDimOverlay = afterDimOverlay;
+    const auto placement = PlaceCtrLowerScreenElement(scene, element);
+    Require(!placement.Hidden, "test expects sprite " + std::to_string(sprite) + " to be shown");
+    const auto placed = CtrSingleScreenViewportFor(placement);
+    Oot3dPicaDecodedDrawState decoded;
+    Require(DecodeOot3dPicaDrawState(MakeDraw(sprite, Pass::Lower), decoded), "synthetic draw does not decode");
+    Oot3dPicaViewportState viewport = decoded.Viewport;
+    viewport.HalfWidth = placed.HalfWidth;
+    viewport.HalfHeight = placed.HalfHeight;
+    viewport.CornerX = placed.CornerX;
+    viewport.CornerY = placed.CornerY;
+    return viewport;
+}
+
+uint32_t SpriteOf(const Oot3dPicaDrawSubmission& draw) { return draw.Packet.Registers[0x22A] / 6U; }
+bool IsLowerDraw(const Oot3dPicaDrawSubmission& draw) {
+    return draw.Packet.Registers[0x043] == EncodeFloat24(160.0F);
+}
+
+// --- the queue additions on their own ------------------------------------------------
+void TestQueueHoldAndViewport() {
+    gSection = "queue additions";
+    Fixture fixture;
+    auto& queue = *fixture.Queue;
+    Stream stream(queue);
+    const uint32_t colorGuest = kGuestBase + kColorOffset;
+    const uint32_t colorPhysical = kPhysicalBase + kColorOffset;
+
+    // Nothing is held before the first draw: an interrupt could not be
+    // ordered after anything.
+    queue.HoldNextColorFill(colorGuest);
+    stream.Fill();
+    Require(!queue.HasHeldColorFill() && queue.PendingMemoryFills().size() == 2U,
+            "a fill was held before any draw was submitted");
+    (void)queue.TakePendingBatch();
+
+    stream.Draw(MakeDraw(UpperQuad, Pass::Upper));   // id 1
+    // Colour second: it carries the command's PSC0.
+    queue.HoldNextColorFill(colorGuest);
+    stream.Fill(false);
+    Require(stream.Answers.back() == 1, "a command with a held fill must still be deferred to the GPU");
+    Require(queue.HasHeldColorFill(), "the colour fill was not held");
+    {
+        const auto fills = queue.PendingMemoryFills();
+        Require(fills.size() == 1U && fills[0].StartPhysicalAddress == kPhysicalBase + kDepthOffset &&
+                    !fills[0].Interrupt.has_value(),
+                "only the depth fill must be queued while the colour fill is held");
+        const auto completions = queue.PendingCompletions();
+        Require(completions.size() == 1U && completions[0].Interrupt == Oot3dPicaInterruptId::Psc0 &&
+                    completions[0].AfterDrawSubmissionId == 1U,
+                "the held fill's interrupt was not queued after the last draw");
+    }
+    queue.RestoreHeldColorFill();
+    Require(!queue.HasHeldColorFill(), "restore left the fill held");
+    {
+        const auto fills = queue.PendingMemoryFills();
+        Require(fills.size() == 2U && fills[1].StartPhysicalAddress == colorPhysical &&
+                    fills[1].EndPhysicalAddress == colorPhysical + kTargetBytes && fills[1].Value == 0x11223344U &&
+                    fills[1].BeforeDrawSubmissionId == 2U && fills[1].CompletionId == 0U &&
+                    !fills[1].Interrupt.has_value(),
+                "the restored fill is not a clear before the next draw without a second interrupt");
+        Require(queue.PendingCompletions().size() == 1U, "restore queued another interrupt");
+    }
+    (void)queue.TakePendingBatch();
+
+    // Discard: the clear never happens. Colour first: no interrupt of its own.
+    queue.HoldNextColorFill(colorGuest);
+    stream.Fill(true);
+    Require(queue.HasHeldColorFill(), "the colour fill was not held");
+    queue.DiscardHeldColorFill();
+    {
+        const auto batch = queue.TakePendingBatch();
+        Require(!queue.HasHeldColorFill() && ColorFills(batch) == 0U && batch.MemoryFills.size() == 1U &&
+                    batch.MemoryFills[0].Interrupt == Oot3dPicaInterruptId::Psc0 && batch.Completions.empty(),
+                "discard did not drop the colour clear and keep the depth fill's interrupt");
+    }
+    // The hold covers one command.
+    stream.Fill();
+    Require(!queue.HasHeldColorFill() && ColorFills(queue.TakePendingBatch()) == 1U,
+            "a hold request leaked into the next command");
+    // A command that does not fill the address holds nothing.
+    queue.HoldNextColorFill(kGuestBase + kOtherColorOffset);
+    stream.Fill();
+    Require(!queue.HasHeldColorFill() && ColorFills(queue.TakePendingBatch()) == 1U,
+            "a hold for another address changed the command");
+    // A hold nobody resolved becomes a normal clear when the next one is taken.
+    queue.HoldNextColorFill(colorGuest);
+    stream.Fill();
+    queue.HoldNextColorFill(colorGuest);
+    stream.Fill();
+    Require(queue.HasHeldColorFill() && ColorFills(queue.TakePendingBatch()) == 1U,
+            "an unresolved hold was lost instead of becoming a clear");
+    queue.DiscardHeldColorFill();
+    // Restore and discard with nothing held do nothing.
+    queue.RestoreHeldColorFill();
+    queue.DiscardHeldColorFill();
+    Require(queue.PendingMemoryFills().empty(), "restore without a held fill queued something");
+
+    // The viewport override covers exactly the next draw...
+    Oot3dPicaDecodedDrawState decoded;
+    Require(DecodeOot3dPicaDrawState(MakeDraw(ButtonA, Pass::Lower), decoded), "synthetic draw does not decode");
+    Oot3dPicaViewportState moved = decoded.Viewport;
+    moved.HalfWidth = 60.0F;
+    moved.HalfHeight = 80.0F;
+    moved.CornerX = -7;
+    moved.CornerY = 333;
+    queue.SetNextDrawViewport(moved);
+    stream.Draw(MakeDraw(ButtonA, Pass::Lower));
+    stream.Draw(MakeDraw(ButtonA, Pass::Lower));
+    {
+        const auto draws = queue.TakePendingDraws();
+        Require(draws.size() == 2U && SameViewport(draws[0].State.Viewport, moved) &&
+                    SameViewport(draws[1].State.Viewport, decoded.Viewport),
+                "the viewport override did not apply to exactly one draw");
+        // The moved draw leaves the lower screen's scissor behind.
+        Require(draws[0].State.Scissor.Mode == Oot3dPicaScissorMode::Disabled &&
+                    draws[1].State.Scissor.Mode == decoded.Scissor.Mode &&
+                    decoded.Scissor.Mode == Oot3dPicaScissorMode::Include,
+                "the scissor was not turned off for exactly the moved draw");
+        Require(draws[0].Packet.Registers == draws[1].Packet.Registers,
+                "the viewport override changed the packet's registers");
+    }
+    // A silent transfer raises no guest interrupt when executed; the request
+    // covers exactly one transfer.
+    queue.SetNextDisplayTransferSilent();
+    Require(stream.Transfer(kColorOffset, kLeftFramebufferOffsets[0], kUpperTransferSize),
+            "a silent transfer was not deferred to the GPU");
+    Require(stream.Transfer(kColorOffset, kLeftFramebufferOffsets[1], kUpperTransferSize),
+            "the transfer after a silent one was not deferred to the GPU");
+    {
+        const auto transfers = queue.PendingDisplayTransfers();
+        Require(transfers.size() == 2U && !transfers[0].SignalInterrupt && transfers[1].SignalInterrupt,
+                "the silent request did not cover exactly one transfer");
+        (void)queue.TakePendingBatch();
+    }
+    // ...also when that draw is rejected.
+    queue.SetNextDrawViewport(moved);
+    auto invalid = MakeDraw(ButtonA, Pass::Lower);
+    invalid.Registers[0x040] = 3U;   // no such cull mode
+    Require(!queue.SubmitDrawPacket(invalid), "an undecodable draw was accepted");
+    stream.Draw(MakeDraw(ButtonA, Pass::Lower));
+    {
+        const auto draws = queue.TakePendingDraws();
+        Require(draws.size() == 1U && SameViewport(draws[0].State.Viewport, decoded.Viewport),
+                "a rejected draw left its viewport override for the next one");
+    }
+    // SetNextDrawTargetClip overrides the scissor on the next draw only,
+    // including over a moved viewport, and is cleared when a draw is rejected.
+    Oot3dPicaScissorState targetClip;
+    targetClip.Mode = Oot3dPicaScissorMode::Include;
+    targetClip.X1 = 12U;
+    targetClip.Y1 = 34U;
+    targetClip.X2 = 56U;
+    targetClip.Y2 = 78U;
+    queue.SetNextDrawViewport(moved);
+    queue.SetNextDrawTargetClip(targetClip);
+    stream.Draw(MakeDraw(ButtonA, Pass::Lower));
+    stream.Draw(MakeDraw(ButtonA, Pass::Lower));
+    {
+        const auto draws = queue.TakePendingDraws();
+        Require(draws.size() == 2U && SameViewport(draws[0].State.Viewport, moved) &&
+                    draws[0].State.Scissor.Mode == Oot3dPicaScissorMode::Include &&
+                    draws[0].State.Scissor.X1 == 12U && draws[0].State.Scissor.Y1 == 34U &&
+                    draws[0].State.Scissor.X2 == 56U && draws[0].State.Scissor.Y2 == 78U &&
+                    draws[1].State.Scissor.Mode == decoded.Scissor.Mode &&
+                    draws[1].State.Scissor.X1 == decoded.Scissor.X1 &&
+                    draws[1].State.Scissor.Y2 == decoded.Scissor.Y2,
+                "SetNextDrawTargetClip did not apply to exactly one draw");
+    }
+    queue.SetNextDrawTargetClip(targetClip);
+    Require(!queue.SubmitDrawPacket(invalid), "an undecodable draw was accepted");
+    stream.Draw(MakeDraw(ButtonA, Pass::Lower));
+    {
+        const auto draws = queue.TakePendingDraws();
+        Require(draws.size() == 1U && draws[0].State.Scissor.X1 == decoded.Scissor.X1 &&
+                    draws[0].State.Scissor.Y2 == decoded.Scissor.Y2,
+                "a rejected draw left its target clip for the next one");
+    }
+}
+
+// --- first frame: untouched; second frame: composed -------------------------------------
+void TestMenuFrames(bool colorFirst, bool drawsAsSources) {
+    gSection = std::string("menu frames, colour fill ") + (colorFirst ? "first" : "second") +
+               (drawsAsSources ? ", draw sources" : ", draw packets");
+    Fixture fixture;
+    Fixture reference;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer, drawsAsSources);
+    Stream referenceStream(*reference.Queue, drawsAsSources);
+    FrameSpec spec;
+    spec.LowerSprites = kMenuSprites;
+    spec.ColorFirst = colorFirst;
+
+    // Frame 1: nothing is known yet, the stream goes through as it is.
+    FeedFrame(stream, spec, 0);
+    FeedFrame(referenceStream, spec, 0);
+    Require(stream.Answers == referenceStream.Answers, "frame 1: the guest got different answers");
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        const auto expected = reference.Queue->TakePendingBatch();
+        RequireSameBatch(batch, expected);
+        Require(batch.Draws.size() == 7U && batch.MemoryFills.size() == 6U && batch.DisplayTransfers.size() == 2U,
+                "frame 1 does not have the expected shape");
+    }
+    Require(composer.Stats().Frames == 1U && composer.Stats().ComposedFrames == 0U &&
+                composer.Stats().RelocatedDraws == 0U && composer.Stats().HiddenDraws == 0U &&
+                composer.Stats().DroppedRightEyeDraws == 0U,
+            "frame 1 was not left alone");
+    // The lower pass was still measured: the layout of frame 2 is known.
+    Require(composer.Stats().Scene == CtrSingleScreenScene::Menu, "frame 1 was not classified as a menu");
+    Require(!composer.MapTouch(200.0F, 120.0F).has_value(), "a touch mapped before any frame was composed");
+
+    // Frame 2.
+    stream.Answers.clear();
+    FeedFrame(stream, spec, 1);
+    const auto batch = fixture.Queue->TakePendingBatch();
+    const auto& stats = composer.Stats();
+    Require(stats.Frames == 2U && stats.ComposedFrames == 1U, "frame 2 was not composed");
+    // Right-eye draws are dropped.
+    Require(stats.DroppedRightEyeDraws == 2U, "the two right-eye draws were not dropped");
+    // The backdrop is hidden, the two buttons are drawn.
+    Require(stats.HiddenDraws == 1U && stats.RelocatedDraws == 2U && stats.UnknownBoundsDraws == 0U,
+            "the lower pass was not one hidden backdrop and two relocated elements");
+    Require(batch.Draws.size() == 4U && batch.Draws[0].Id == 8U && batch.Draws[3].Id == 11U,
+            "frame 2 must queue the left-eye draws and the two buttons");
+    Require(!IsLowerDraw(batch.Draws[0]) && !IsLowerDraw(batch.Draws[1]) && IsLowerDraw(batch.Draws[2]) &&
+                IsLowerDraw(batch.Draws[3]) && SpriteOf(batch.Draws[2]) == ButtonA &&
+                SpriteOf(batch.Draws[3]) == ButtonB,
+            "frame 2's draws are not in the guest's order");
+    // Lower draws get the viewport of their placement; nothing else changes.
+    Require(SameViewport(batch.Draws[2].State.Viewport, ExpectedViewport(CtrSingleScreenScene::Menu, ButtonA)) &&
+                SameViewport(batch.Draws[3].State.Viewport, ExpectedViewport(CtrSingleScreenScene::Menu, ButtonB)),
+            "a lower draw does not have the viewport of its placement");
+    Require(batch.Draws[2].State.Viewport.CornerX == 0 && batch.Draws[2].State.Viewport.CornerY == 40 &&
+                batch.Draws[2].State.Viewport.HalfWidth == 120.0F && batch.Draws[2].State.Viewport.HalfHeight == 160.0F,
+            "the menu overlay viewport is not the lower viewport moved 40 target lines");
+    Require(batch.Draws[2].Packet.Registers == MakeDraw(ButtonA, Pass::Lower).Registers,
+            "a relocated draw's registers were changed");
+    {
+        Oot3dPicaDecodedDrawState upper;
+        Require(DecodeOot3dPicaDrawState(MakeDraw(UpperQuad, Pass::Upper), upper), "synthetic draw does not decode");
+        Require(SameViewport(batch.Draws[0].State.Viewport, upper.Viewport), "an upper draw's viewport was changed");
+    }
+    // The colour buffer is cleared once, before the left-eye pass; the fills
+    // in front of the right-eye and lower passes keep only their depth half.
+    Require(batch.MemoryFills.size() == 4U && ColorFills(batch) == 1U &&
+                batch.MemoryFills[colorFirst ? 0U : 1U].StartPhysicalAddress == kPhysicalBase + kColorOffset &&
+                batch.MemoryFills[0].BeforeDrawSubmissionId == 8U && batch.MemoryFills[2].BeforeDrawSubmissionId == 10U &&
+                batch.MemoryFills[3].BeforeDrawSubmissionId == 10U,
+            "the colour clears before the right-eye and lower passes were not removed");
+    Require(!fixture.Queue->HasHeldColorFill(), "a colour clear is still held after the frame");
+    // Every fill command still raises its interrupt, every command list too.
+    Require(Interrupts(batch, Oot3dPicaInterruptId::Psc0) == 3U && Interrupts(batch, Oot3dPicaInterruptId::P3d) == 3U,
+            "the guest does not get one PSC0 per fill command and one P3D per command list");
+    if (!colorFirst) {
+        // The removed clears carried the interrupt: it is queued on its own,
+        // after the last draw submitted before the fill.
+        Require(batch.Completions.size() == 5U && batch.Completions[1].Interrupt == Oot3dPicaInterruptId::Psc0 &&
+                    batch.Completions[1].AfterDrawSubmissionId == 9U &&
+                    batch.Completions[3].Interrupt == Oot3dPicaInterruptId::Psc0 &&
+                    batch.Completions[3].AfterDrawSubmissionId == 9U,
+                "the interrupts of the removed clears are not ordered after the left-eye pass");
+    }
+    // Only one transfer presents a composed frame: the first upper transfer,
+    // in place of the lower one, after the lower draws. The two upper
+    // transfers are withheld (a transfer of the target with later draws into
+    // it would end the frame in the renderer); the guest gets their
+    // interrupts from the GSP service, the composed one raises the lower
+    // transfer's.
+    Require(batch.DisplayTransfers.size() == 1U, "frame 2 must queue one transfer");
+    const auto& composed = batch.DisplayTransfers[0];
+    Require(composed.InputPhysicalAddress == kPhysicalBase + kColorOffset &&
+                composed.OutputPhysicalAddress == kPhysicalBase + kLeftFramebufferOffsets[1] &&
+                composed.Transfer.InputAddress == kGuestBase + kColorOffset &&
+                composed.Transfer.OutputSize == kUpperTransferSize && composed.InputLineOffset == 0U &&
+                composed.AfterDrawSubmissionId == 11U && composed.SignalInterrupt,
+            "the lower transfer was not replaced by the first upper transfer after the lower draws");
+    Require(stats.WithheldUpperTransfers == 2U && stats.ReleasedUpperTransfers == 0U && stats.LostUpperImages == 0U,
+            "the two upper transfers were not withheld");
+    Require(stream.Answers.size() == 6U && stream.Answers[1] == 0 && stream.Answers[3] == 0 &&
+                stream.Answers[5] == 1,
+            "the guest was not told the upper transfers ran on the CPU path and the lower one on the GPU");
+
+    // Placements and the touch mapping.
+    const auto placed = composer.LastPlacedElements();
+    Require(placed.size() == 2U && Near(placed[0].Bounds.Left, 16.0F) && Near(placed[0].Bounds.Top, 88.0F) &&
+                Near(placed[0].Bounds.Right, 304.0F) && Near(placed[0].Bounds.Bottom, 152.0F) &&
+                Near(placed[1].Bounds.Left, 16.0F) && Near(placed[1].Bounds.Bottom, 224.0F) && placed[0].Rule.empty(),
+            "the measured rectangles of the buttons are wrong");
+    // Button A's centre (160, 120) is at the centre of the upper screen.
+    const auto touch = composer.MapTouch(200.0F, 120.0F);
+    Require(touch.has_value() && touch->first == 160U && touch->second == 120U,
+            "a touch on button A does not map to its lower-screen position");
+    // Button B (16-304, 160-224) is drawn 40 pixels to the right.
+    const auto touchB = composer.MapTouch(81.0F, 171.0F);
+    Require(touchB.has_value() && touchB->first == 41U && touchB->second == 171U,
+            "a touch on button B does not map to its lower-screen position");
+    Require(!composer.MapTouch(5.0F, 5.0F).has_value(), "a touch outside the overlay mapped to something");
+    Require(!composer.MapTouch(300.0F, 30.0F).has_value(),
+            "a touch over the hidden backdrop only mapped to something");
+}
+
+// --- in a level, then paused -------------------------------------------------------------
+void TestCourseAndPauseScenes() {
+    gSection = "course and pause scenes";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    FrameSpec course;
+    course.LowerSprites = kCourseSprites;
+    FeedFrame(stream, course, 0);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Stats().Scene == CtrSingleScreenScene::Course && composer.Scene() == CtrSingleScreenScene::Course,
+            "the in-level lower screen was not recognized");
+    // The pad shortcut of the title profile taps the point the layout names.
+    {
+        const auto profile = GenericTitleProfile(std::nullopt);
+        const auto touchPoint = CtrCourseReserveItemTouchPoint();
+        Require(static_cast<float>(profile.ReserveItemShortcut.TouchX) == touchPoint.X &&
+                    static_cast<float>(profile.ReserveItemShortcut.TouchY) == touchPoint.Y,
+                "the profile's reserve item shortcut and the layout's touch point differ");
+    }
+
+    FeedFrame(stream, course, 1);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        // Shown: level label, Star Medals, lives, reserve box. Hidden:
+        // backdrop, strip background, the box's touch caption, both camera
+        // buttons.
+        Require(composer.Stats().HiddenDraws == 5U && composer.Stats().RelocatedDraws == 4U,
+                "the in-level layout did not hide five draws and relocate four");
+        Require(batch.Draws.size() == 6U, "frame 2 must queue two upper and four lower draws");
+        const std::array<uint32_t, 4> shown{LevelLabel, StarMedals, Lives, ReserveBox};
+        for (size_t index = 0; index < shown.size(); ++index) {
+            const auto& draw = batch.Draws[2U + index];
+            Require(SpriteOf(draw) == shown[index], "the in-level draws are not in the guest's order");
+            Require(SameViewport(draw.State.Viewport, ExpectedViewport(CtrSingleScreenScene::Course, shown[index])),
+                    "in-level sprite " + std::to_string(shown[index]) + " does not have its rule's viewport");
+        }
+        // Different rules give different viewports.
+        Require(!SameViewport(batch.Draws[3].State.Viewport, batch.Draws[4].State.Viewport) &&
+                    !SameViewport(batch.Draws[4].State.Viewport, batch.Draws[5].State.Viewport) &&
+                    batch.Draws[5].State.Viewport.HalfHeight < 160.0F,
+                "the in-level rules were not applied per region");
+        const auto placed = composer.LastPlacedElements();
+        Require(placed.size() == 4U && placed[0].Rule == "level_label" && placed[1].Rule == "star_medals" &&
+                    placed[2].Rule == "lives" && placed[3].Rule == "reserve_item",
+                "the placed elements do not carry their rule names");
+        // A touch on the small reserve item reaches the game's touch point.
+        const auto touchPoint = CtrCourseReserveItemTouchPoint();
+        const auto upper = CtrLowerToUpper(placed[3].Viewport, touchPoint);
+        const auto touch = composer.MapTouch(upper.X, upper.Y);
+        Require(touch.has_value() && std::abs(static_cast<int>(touch->first) - 160) <= 1 &&
+                    std::abs(static_cast<int>(touch->second) - 131) <= 1,
+                "a touch on the relocated reserve item does not map to (160, 131)");
+        // Where a camera button would have been in a 1:1 overlay: nothing.
+        Require(!composer.MapTouch(60.0F, 200.0F).has_value(), "a hidden camera button can be touched");
+        // Where no piece is drawn, a touch inside a rule's placed region
+        // still reaches the lower screen (the world tabs on the map are
+        // mostly their hidden bar): the level label's region (0-105 x 0-43)
+        // outside its drawn label (10-95 x 8-36).
+        {
+            const CtrSingleScreenRegionRule* labelRule = nullptr;
+            for (const auto& rule : CtrSingleScreenLayoutFor(CtrSingleScreenScene::Course).Regions)
+                if (rule.Name == "level_label") labelRule = &rule;
+            Require(labelRule != nullptr && !labelRule->Placement.Hidden, "the course scene has no level label rule");
+            const auto corner =
+                CtrLowerToUpper(CtrSingleScreenViewportFor(labelRule->Placement), CtrScreenPoint{100.0F, 40.0F});
+            const auto touchCorner = composer.MapTouch(corner.X, corner.Y);
+            Require(touchCorner.has_value() && std::abs(static_cast<int>(touchCorner->first) - 100) <= 1 &&
+                        std::abs(static_cast<int>(touchCorner->second) - 40) <= 1,
+                    "a touch in a rule's region outside its drawn piece does not reach the lower screen");
+        }
+    }
+
+    // The pause menu opens. Its first frame is still laid out as a level (the
+    // scene comes from the previous frame): the in-level part is shown as
+    // before, the panel's second backdrop and its three rows are hidden.
+    FrameSpec pause;
+    pause.LowerSprites = kPauseSprites;
+    const uint64_t hiddenBefore = composer.Stats().HiddenDraws;
+    FeedFrame(stream, pause, 2);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 6U && composer.Stats().HiddenDraws == hiddenBefore + 9U,
+                "the pause menu's first frame was not laid out with the previous scene");
+        Require(composer.Stats().Scene == CtrSingleScreenScene::Pause && composer.Scene() == CtrSingleScreenScene::Pause,
+                "the pause menu was not recognized");
+    }
+    FeedFrame(stream, pause, 3);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        // Shown: the three status elements (in their in-level places) and the
+        // three rows (drawn after the panel's backdrop). The reserve item,
+        // its caption and the camera buttons under the panel are hidden.
+        Require(batch.Draws.size() == 8U, "the pause frame must show three status elements and three rows");
+        const std::array<uint32_t, 6> shown{LevelLabel, StarMedals, Lives, PauseRow1, PauseRow2, PauseRow3};
+        for (size_t index = 0; index < shown.size(); ++index) {
+            const auto& draw = batch.Draws[2U + index];
+            Require(SpriteOf(draw) == shown[index], "the pause draws are not in the guest's order");
+            const bool row = index >= 3U;
+            const auto expected = row ? ExpectedViewport(CtrSingleScreenScene::Pause, shown[index], 2)
+                                      : ExpectedViewport(CtrSingleScreenScene::Course, shown[index]);
+            Require(SameViewport(draw.State.Viewport, expected),
+                    "pause sprite " + std::to_string(shown[index]) + " does not have its rule's viewport");
+        }
+        Require(batch.Draws[5].State.Viewport.HalfHeight < 160.0F, "the pause rows were not made smaller");
+        // Middle row, centre: lower (160, 136) lands on upper (200, 137.5).
+        const auto touch = composer.MapTouch(200.0F, 137.5F);
+        // The viewport corner is rounded to whole pixels: within 2 lower pixels.
+        Require(touch.has_value() && std::abs(static_cast<int>(touch->first) - 160) <= 2 &&
+                    std::abs(static_cast<int>(touch->second) - 136) <= 2,
+                "a touch on a pause button does not map back");
+        // Below the panel (it ends at upper y 191): nothing, the reserve item
+        // under it is hidden.
+        Require(!composer.MapTouch(200.0F, 228.0F).has_value(),
+                "the hidden reserve item can be touched below the pause panel");
+    }
+}
+
+// The upper screen's closing circle (a death, a level's start): a lower piece
+// placed on the picture is left out while its middle is outside the circle.
+void TestUpperIrisHidesLowerPieces() {
+    gSection = "upper iris";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    FrameSpec course;
+    course.LowerSprites = kCourseSprites;
+    FeedFrame(stream, course, 0);
+    (void)fixture.Queue->TakePendingBatch();
+    FeedFrame(stream, course, 1);
+    Require(fixture.Queue->TakePendingBatch().Draws.size() == 6U, "the level frame does not show four lower pieces");
+    const auto lowerSprites = [](const Oot3dPicaSubmissionBatch& batch) {
+        std::vector<uint32_t> sprites;
+        for (const auto& draw : batch.Draws) {
+            const uint32_t sprite = SpriteOf(draw);
+            if (sprite != UpperQuad && sprite != IrisLeft) sprites.push_back(sprite);
+        }
+        return sprites;
+    };
+    // A hole wider than the screen (the circle begins to close): all four.
+    FrameSpec iris = course;
+    iris.IrisHoleHalf = 582.0F;
+    uint64_t hidden = composer.Stats().HiddenDraws;
+    FeedFrame(stream, iris, 2);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(lowerSprites(batch) == std::vector<uint32_t>{LevelLabel, StarMedals, Lives, ReserveBox},
+                "a circle wider than the screen left a lower piece out");
+        Require(composer.Stats().HiddenDraws == hidden + 5U, "a circle wider than the screen changed the hidden count");
+    }
+    // Radius 150 about the middle: only the Star Medals (top middle) are
+    // inside; the label, the lives and the stored item are in the corners.
+    iris.IrisHoleHalf = 150.0F;
+    hidden = composer.Stats().HiddenDraws;
+    FeedFrame(stream, iris, 3);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(lowerSprites(batch) == std::vector<uint32_t>{StarMedals},
+                "with a circle of radius 150 the pieces in the corners were not left out");
+        Require(composer.Stats().HiddenDraws == hidden + 8U, "the pieces outside the circle were not counted as hidden");
+    }
+    // Radius 60: nothing of the lower screen is inside.
+    iris.IrisHoleHalf = 60.0F;
+    FeedFrame(stream, iris, 4);
+    Require(lowerSprites(fixture.Queue->TakePendingBatch()).empty(), "a piece outside a small circle is drawn");
+    // The same draw with quads 300 pixels wider than the hole on each side
+    // is not the game's circle: nothing is left out.
+    iris.IrisMargin = 300.0F;
+    FeedFrame(stream, iris, 5);
+    Require(lowerSprites(fixture.Queue->TakePendingBatch()) ==
+                std::vector<uint32_t>{LevelLabel, StarMedals, Lives, ReserveBox},
+            "a 24-vertex draw without the circle's margin was taken for the circle");
+    iris.IrisMargin = 405.5F;
+    // The frame after the circle's last draw: every piece is back.
+    FeedFrame(stream, course, 6);
+    Require(lowerSprites(fixture.Queue->TakePendingBatch()) ==
+                std::vector<uint32_t>{LevelLabel, StarMedals, Lives, ReserveBox},
+            "the pieces did not come back after the circle");
+}
+
+// A large 2D draw of the upper pass wholly far outside the view (the title's
+// parked panes) is measured from one vertex in six; the same draw with one
+// pane in the view is measured in full and keeps its flat rows.
+void TestFarOutsideUpperDraws() {
+    gSection = "far outside upper draws";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    uint32_t vertexCount = 72U;
+    const auto farDraw = [&vertexCount](bool onePaneInView) {
+        Oot3dPicaDrawPacket packet = MakeDraw(Far0, Pass::Upper);
+        packet.Registers[0x228] = vertexCount;
+        if (onePaneInView) {
+            // Pane 3 (vertices 18 to 23) in the view: its vertex 18 is one
+            // of the samples, so the draw is measured in full.
+            packet.VertexShader.FloatUniforms[kSpriteUniformBase + Far3] = {100.0F, 60.0F, 80.0F, 40.0F};
+        }
+        return packet;
+    };
+    FrameSpec menu;
+    menu.LowerSprites = kMenuSprites;
+    FeedFrame(stream, menu, 0);
+    (void)fixture.Queue->TakePendingBatch();
+    const auto feed = [&](bool onePaneInView, unsigned frame) {
+        stream.Fill();
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        stream.Draw(farDraw(onePaneInView));
+        stream.Interrupt();
+        stream.Transfer(kColorOffset, kLeftFramebufferOffsets[frame & 1U], kUpperTransferSize);
+        stream.Fill();
+        for (const uint32_t sprite : kMenuSprites) stream.Draw(MakeDraw(sprite, Pass::Lower));
+        stream.Interrupt();
+        stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+        (void)fixture.Queue->TakePendingBatch();
+    };
+    const uint64_t sampledBefore = composer.FarSampledDraws();
+    feed(false, 1);
+    Require(composer.FarSampledDraws() == sampledBefore + 1U, "a 72-vertex draw far outside the view was measured in full");
+    const uint64_t sampledAfterFar = composer.FarSampledDraws();
+    feed(true, 2);
+    Require(composer.FarSampledDraws() == sampledAfterFar,
+            "a 72-vertex draw with one pane in the view was taken as far outside");
+    // A smaller draw (36 vertices, through the measurement memo): the same
+    // test on a memo miss, and the far result is not kept in the memo.
+    vertexCount = 36U;
+    feed(false, 3);
+    Require(composer.FarSampledDraws() == sampledAfterFar + 1U, "a 36-vertex draw far outside the view was measured in full");
+    feed(false, 4);
+    Require(composer.FarSampledDraws() == sampledAfterFar + 2U, "a far 36-vertex draw was answered from the memo");
+    feed(true, 5);
+    Require(composer.FarSampledDraws() == sampledAfterFar + 2U,
+            "a 36-vertex draw with one pane in the view was taken as far outside");
+
+    // Non-TriangleList topology (TriangleStrip): must not take the far-outside
+    // sample shortcut because vertices between sampled indices can form visible triangles.
+    {
+        Oot3dPicaDrawPacket strip = MakeDraw(Far0, Pass::Upper);
+        strip.Registers[0x228] = 72U;
+        strip.Registers[0x25E] = 1U << 8U; // TriangleStrip
+        const uint64_t before = composer.FarSampledDraws();
+        stream.Fill();
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        stream.Draw(strip);
+        stream.Interrupt();
+        stream.Transfer(kColorOffset, kLeftFramebufferOffsets[0], kUpperTransferSize);
+        stream.Fill();
+        for (const uint32_t sprite : kMenuSprites) stream.Draw(MakeDraw(sprite, Pass::Lower));
+        stream.Interrupt();
+        stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+        (void)fixture.Queue->TakePendingBatch();
+        Require(composer.FarSampledDraws() == before,
+                "a TriangleStrip draw was taken as far outside from strided samples");
+    }
+
+    // Perspective draw (w != 1): must not take the far-outside sample shortcut.
+    {
+        Oot3dPicaDrawPacket persp = MakeDraw(Far0, Pass::Upper);
+        persp.Registers[0x228] = 72U;
+        persp.VertexShader.FloatUniforms[2][3] = 0.01F; // clip.w = 0.01 -> perspective
+        const uint64_t before = composer.FarSampledDraws();
+        stream.Fill();
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        stream.Draw(persp);
+        stream.Interrupt();
+        stream.Transfer(kColorOffset, kLeftFramebufferOffsets[1], kUpperTransferSize);
+        stream.Fill();
+        for (const uint32_t sprite : kMenuSprites) stream.Draw(MakeDraw(sprite, Pass::Lower));
+        stream.Interrupt();
+        stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+        (void)fixture.Queue->TakePendingBatch();
+        Require(composer.FarSampledDraws() == before,
+                "a perspective draw (w != 1) was taken as far outside from strided samples");
+    }
+
+    // TriangleList whose vertex count is not a multiple of 6 (15 vertices = 5 triangles):
+    // triangle 1 (indices 3..5) lies in view while indices 0..2, 6..14 lie far outside.
+    // Stride 6 (0, 6, 12, 14) would miss triangle 1; stride 3 catches index 3.
+    {
+        constexpr uint32_t kIndexOffset = kTextureOffset + 256U;
+        std::array<uint16_t, 15> indices{};
+        for (size_t i = 0; i < indices.size(); ++i) {
+            indices[i] = static_cast<uint16_t>(Far0 * 6U + (i % 6U));
+        }
+        indices[3] = static_cast<uint16_t>(UpperQuad * 6U + 0U);
+        indices[4] = static_cast<uint16_t>(UpperQuad * 6U + 1U);
+        indices[5] = static_cast<uint16_t>(UpperQuad * 6U + 2U);
+        Require(fixture.Memory.WriteBytes(
+                    kGuestBase + kIndexOffset,
+                    {reinterpret_cast<const uint8_t*>(indices.data()), indices.size() * sizeof(uint16_t)}),
+                "cannot write odd-triangle index buffer");
+        Oot3dPicaDrawPacket oddTri = MakeDraw(Far0, Pass::Upper);
+        oddTri.Indexed = true;
+        oddTri.Registers[0x227] = 0x80000000U | kIndexOffset;
+        oddTri.Registers[0x228] = 15U;
+        oddTri.Registers[0x22A] = 0U;
+        const uint64_t before = composer.FarSampledDraws();
+        stream.Fill();
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        stream.Draw(oddTri);
+        stream.Interrupt();
+        stream.Transfer(kColorOffset, kLeftFramebufferOffsets[0], kUpperTransferSize);
+        stream.Fill();
+        for (const uint32_t sprite : kMenuSprites) stream.Draw(MakeDraw(sprite, Pass::Lower));
+        stream.Interrupt();
+        stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+        (void)fixture.Queue->TakePendingBatch();
+        Require(composer.FarSampledDraws() == before,
+                "a 15-vertex TriangleList with an in-view odd triangle (3..5) was taken as far outside");
+    }
+}
+
+// The upper screen's PAUSE title: moved up by the pause scene's rule once the
+// scene is known, and only then.
+void TestPauseTitleMoves() {
+    gSection = "pause title";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    Oot3dPicaDecodedDrawState original;
+    Require(DecodeOot3dPicaDrawState(MakeDraw(PauseTitle, Pass::Upper), original), "synthetic draw does not decode");
+    const auto titleViewport = [&](const Oot3dPicaSubmissionBatch& batch) {
+        for (const auto& draw : batch.Draws) {
+            if (SpriteOf(draw) == PauseTitle) return draw.State.Viewport;
+        }
+        Require(false, "the title draw is not in the batch");
+        return Oot3dPicaViewportState{};
+    };
+    FrameSpec course;
+    course.LowerSprites = kCourseSprites;
+    course.UpperSprites = {PauseTitle};
+    FeedFrame(stream, course, 0);
+    (void)fixture.Queue->TakePendingBatch();
+    // In a level a piece in the middle of the upper screen stays.
+    FeedFrame(stream, course, 1);
+    Require(SameViewport(titleViewport(fixture.Queue->TakePendingBatch()), original.Viewport),
+            "an upper piece moved in a level");
+    Require(composer.Stats().MovedUpperDraws == 0U, "an upper draw was counted as moved in a level");
+    FrameSpec pause;
+    pause.LowerSprites = kPauseSprites;
+    pause.UpperSprites = {PauseTitle};
+    // The first paused frame is laid out as a level.
+    FeedFrame(stream, pause, 2);
+    Require(SameViewport(titleViewport(fixture.Queue->TakePendingBatch()), original.Viewport),
+            "the title moved before the pause scene was known");
+    FeedFrame(stream, pause, 3);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        const auto moved = titleViewport(batch);
+        Require(composer.Stats().MovedUpperDraws == 1U, "the title was not counted as moved (once: the left eye)");
+        // Up by 56 upper pixels: the rotated target's X axis is the upper
+        // screen's height, bottom to top.
+        Require(moved.CornerX == original.Viewport.CornerX + 56 && moved.CornerY == original.Viewport.CornerY &&
+                    moved.HalfWidth == original.Viewport.HalfWidth && moved.HalfHeight == original.Viewport.HalfHeight,
+                "the PAUSE title did not move up by 56 pixels at its own size");
+        // The full-screen draws of the pass stay.
+        Oot3dPicaDecodedDrawState quad;
+        Require(DecodeOot3dPicaDrawState(MakeDraw(UpperQuad, Pass::Upper), quad), "synthetic draw does not decode");
+        Require(SpriteOf(batch.Draws[0]) == UpperQuad && SameViewport(batch.Draws[0].State.Viewport, quad.Viewport),
+                "a full-screen upper draw moved with the title");
+    }
+    // A message window opens over the pause menu (Quit): the lower screen is
+    // the window scene, and the title keeps the pause menu's place under it.
+    FrameSpec window = pause;
+    window.LowerSprites.push_back(Backdrop);
+    window.LowerSprites.push_back(WindowFrame);
+    FeedFrame(stream, window, 4);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Scene() == CtrSingleScreenScene::Window, "a window over the pause menu was not recognized");
+    FeedFrame(stream, window, 5);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(titleViewport(batch).CornerX == original.Viewport.CornerX + 56,
+                "the title went back to the middle under a message window");
+        // Of the lower screen only the window's frame is drawn.
+        size_t lowerDraws = 0;
+        for (const auto& draw : batch.Draws) {
+            const uint32_t sprite = SpriteOf(draw);
+            if (sprite != UpperQuad && sprite != PauseTitle) {
+                Require(sprite == WindowFrame, "something under the message window is drawn");
+                ++lowerDraws;
+            }
+        }
+        Require(lowerDraws == 1U, "the message window's frame is not drawn once");
+    }
+    // Back in the level: the frame after the scene changed, the title stays.
+    FeedFrame(stream, course, 4);
+    (void)fixture.Queue->TakePendingBatch();
+    FeedFrame(stream, course, 5);
+    Require(SameViewport(titleViewport(fixture.Queue->TakePendingBatch()), original.Viewport),
+            "an upper piece still moves after the pause menu closed");
+}
+
+void TestForcedScene() {
+    gSection = "forced scene";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    composer.SetForcedScene(CtrSingleScreenScene::Menu);
+    Stream stream(composer);
+    FrameSpec course;
+    course.LowerSprites = kCourseSprites;
+    FeedFrame(stream, course, 0);
+    FeedFrame(stream, course, 1);
+    const auto batch = fixture.Queue->TakePendingBatch();
+    Require(composer.Stats().Scene == CtrSingleScreenScene::Menu, "the forced scene was not used");
+    // The menu layout is the whole lower screen as an overlay: only the
+    // backdrop is hidden.
+    Require(composer.Stats().HiddenDraws == 1U && composer.Stats().RelocatedDraws == 8U,
+            "the forced scene's layout was not applied");
+    composer.SetForcedScene(std::nullopt);
+    FeedFrame(stream, course, 2);
+    Require(composer.Stats().Scene == CtrSingleScreenScene::Course, "clearing the forced scene did not restore classification");
+    (void)batch;
+}
+
+void TestKeepRightEye() {
+    gSection = "keep right eye";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    composer.SetDropRightEye(false);
+    Stream stream(composer);
+    FrameSpec spec;
+    spec.LowerSprites = kMenuSprites;
+    FeedFrame(stream, spec, 0);
+    (void)fixture.Queue->TakePendingBatch();
+    FeedFrame(stream, spec, 1);
+    const auto batch = fixture.Queue->TakePendingBatch();
+    Require(composer.Stats().DroppedRightEyeDraws == 0U && batch.Draws.size() == 6U,
+            "right-eye draws were dropped although the option is off");
+    // Both eye passes are cleared; only the lower pass keeps the image.
+    Require(ColorFills(batch) == 2U && batch.MemoryFills.size() == 5U, "the right-eye pass was not cleared");
+    Require(composer.Stats().ComposedFrames == 1U && batch.DisplayTransfers.size() == 1U &&
+                batch.DisplayTransfers[0].OutputPhysicalAddress == kPhysicalBase + kLeftFramebufferOffsets[1] &&
+                composer.Stats().WithheldUpperTransfers == 2U,
+            "the frame was not composed onto the left-eye framebuffer");
+}
+
+void TestOneUpperPass() {
+    gSection = "one upper pass per frame";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    FrameSpec spec;
+    spec.LowerSprites = kMenuSprites;
+    spec.RightEye = false;
+    FeedFrame(stream, spec, 0);
+    (void)fixture.Queue->TakePendingBatch();
+    FeedFrame(stream, spec, 1);
+    const auto batch = fixture.Queue->TakePendingBatch();
+    Require(composer.Stats().ComposedFrames == 1U && composer.Stats().DroppedRightEyeDraws == 0U &&
+                batch.Draws.size() == 4U && ColorFills(batch) == 1U && batch.MemoryFills.size() == 3U &&
+                batch.DisplayTransfers.size() == 1U &&
+                batch.DisplayTransfers[0].OutputPhysicalAddress == kPhysicalBase + kLeftFramebufferOffsets[1],
+            "a frame with one upper pass was not composed");
+}
+
+void TestUpperPassCountChanges() {
+    gSection = "two upper passes, then one";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    FrameSpec two;
+    two.LowerSprites = kMenuSprites;
+    FeedFrame(stream, two, 0);
+    FeedFrame(stream, two, 1);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Stats().ComposedFrames == 1U && composer.Stats().DroppedRightEyeDraws == 2U, "setup failed");
+    // The right eye was expected after the first transfer; the lower pass
+    // came instead. Its draws show it, and the frame is composed at once.
+    FrameSpec one = two;
+    one.RightEye = false;
+    FeedFrame(stream, one, 2);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().ComposedFrames == 2U && composer.Stats().DroppedRightEyeDraws == 2U &&
+                    composer.Stats().MissedLowerPasses == 0U,
+                "the frame without a right-eye pass was not composed");
+        Require(batch.Draws.size() == 4U && ColorFills(batch) == 1U && batch.DisplayTransfers.size() == 1U &&
+                    batch.DisplayTransfers[0].OutputPhysicalAddress == kPhysicalBase + kLeftFramebufferOffsets[0],
+                "the frame without a right-eye pass has the wrong shape");
+    }
+    FeedFrame(stream, one, 3);
+    (void)fixture.Queue->TakePendingBatch();
+    // Back to two passes. The second upper pass arrives where the lower one
+    // was expected: it is cleared and drawn, it is not taken for a new frame
+    // (it writes to the right-eye framebuffer), and the frame is not composed.
+    // The first upper transfer had been withheld; it is submitted when the
+    // second pass's first draw shows the mistake, before the clear that is put
+    // back, so it still copies the first pass's image. It raises no interrupt:
+    // the guest had that one when the transfer was withheld.
+    FeedFrame(stream, two, 4);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().ComposedFrames == 3U && composer.Stats().MissedLowerPasses == 1U &&
+                    composer.Stats().Resets == 0U && composer.Stats().ReleasedUpperTransfers == 1U &&
+                    composer.Stats().LostUpperImages == 0U,
+                "the frame that grew a second upper pass was composed or taken for two frames");
+        Require(batch.Draws.size() == 7U && ColorFills(batch) == 3U && batch.MemoryFills.size() == 6U &&
+                    batch.DisplayTransfers.size() == 2U &&
+                    batch.DisplayTransfers[0].OutputPhysicalAddress == kPhysicalBase + kLeftFramebufferOffsets[0] &&
+                    batch.DisplayTransfers[1].OutputPhysicalAddress == kPhysicalBase + kRightFramebufferOffsets[0],
+                "the frame that grew a second upper pass did not go through as the title sent it");
+        Require(batch.DisplayTransfers[0].AfterDrawSubmissionId == batch.Draws[1].Id &&
+                    !batch.DisplayTransfers[0].SignalInterrupt && batch.DisplayTransfers[1].SignalInterrupt,
+                "the released transfer is not after the first pass, or raises a second interrupt");
+        // Second fill command: its depth half was queued at once, its colour
+        // half put back when the pass turned out to be an upper one.
+        Require(batch.MemoryFills[2].StartPhysicalAddress == kPhysicalBase + kDepthOffset &&
+                    batch.MemoryFills[3].StartPhysicalAddress == kPhysicalBase + kColorOffset &&
+                    batch.MemoryFills[3].BeforeDrawSubmissionId == batch.Draws[2].Id &&
+                    batch.MemoryFills[3].BeforeDrawSubmissionId == batch.DisplayTransfers[0].AfterDrawSubmissionId + 1U,
+                "the put-back clear is not between the released transfer and the second pass");
+    }
+    FeedFrame(stream, two, 5);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().ComposedFrames == 4U && composer.Stats().DroppedRightEyeDraws == 4U &&
+                    composer.Stats().Resets == 0U && batch.DisplayTransfers.size() == 1U &&
+                    batch.DisplayTransfers[0].OutputPhysicalAddress == kPhysicalBase + kLeftFramebufferOffsets[1],
+                "the composer did not follow the upper pass count back to two");
+    }
+}
+
+// --- lower passes stop arriving ---------------------------------------------------------
+void TestLowerPassesStop() {
+    gSection = "lower passes stop";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    FrameSpec full;
+    full.LowerSprites = kMenuSprites;
+    FeedFrame(stream, full, 0);
+    FeedFrame(stream, full, 1);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.MapTouch(200.0F, 120.0F).has_value(), "setup failed");
+
+    FrameSpec upperOnly;
+    upperOnly.LowerPass = false;
+    // Frame A: the frame before had a lower pass, so only the right eye is
+    // predicted here. Both upper transfers are withheld for the lower pass.
+    FeedFrame(stream, upperOnly, 2);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 2U && ColorFills(batch) == 1U && batch.MemoryFills.size() == 3U &&
+                    batch.DisplayTransfers.empty() && composer.Stats().MissedLowerPasses == 0U,
+                "the first frame without a lower pass has the wrong shape");
+    }
+    // Frames B and C: the clear in front of the left-eye pass was held for a
+    // lower pass that did not come. It must be back in front of the first
+    // draw, without a second interrupt; the previous frame's withheld transfer
+    // is submitted before it (silent, after that frame's last draw).
+    for (unsigned frame = 3; frame <= 4; ++frame) {
+        FeedFrame(stream, upperOnly, frame);
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 2U && batch.MemoryFills.size() == 3U && ColorFills(batch) == 1U,
+                "a frame without a lower pass lost or gained a clear");
+        Require(batch.DisplayTransfers.size() == 1U &&
+                    batch.DisplayTransfers[0].OutputPhysicalAddress ==
+                        kPhysicalBase + kLeftFramebufferOffsets[(frame - 1U) & 1U] &&
+                    batch.DisplayTransfers[0].AfterDrawSubmissionId + 1U == batch.Draws[0].Id &&
+                    !batch.DisplayTransfers[0].SignalInterrupt,
+                "the previous frame's image was not submitted when its lower pass did not come");
+        const auto& restored = batch.MemoryFills[1];
+        Require(restored.StartPhysicalAddress == kPhysicalBase + kColorOffset &&
+                    restored.BeforeDrawSubmissionId == batch.Draws[0].Id && restored.CompletionId == 0U &&
+                    !restored.Interrupt.has_value(),
+                "the colour clear was not put back in front of the upper pass");
+        Require(Interrupts(batch, Oot3dPicaInterruptId::Psc0) == 2U, "a fill command lost or gained its interrupt");
+        Require(composer.Stats().MissedLowerPasses == frame - 2U && composer.Stats().Resets == 0U,
+                "the missed lower pass was not counted");
+    }
+    Require(composer.Stats().DroppedRightEyeDraws == 8U, "the right eye was not dropped while lower passes were missing");
+    // Frame D: the third miss in a row drops the prediction. From its first
+    // draw on, the stream is the title's own again.
+    FeedFrame(stream, upperOnly, 5);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().MissedLowerPasses == 3U && composer.Stats().Resets == 1U,
+                "the prediction was not dropped after three missed lower passes");
+        Require(batch.Draws.size() == 4U && batch.MemoryFills.size() == 4U && ColorFills(batch) == 2U,
+                "the frame that dropped the prediction is not complete");
+        // The previous frame's released image, then this frame's two.
+        Require(batch.DisplayTransfers.size() == 3U && !batch.DisplayTransfers[0].SignalInterrupt &&
+                    batch.DisplayTransfers[1].SignalInterrupt && batch.DisplayTransfers[2].SignalInterrupt,
+                "the frame that dropped the prediction has the wrong transfers");
+        Require(composer.Stats().ReleasedUpperTransfers == 3U && composer.Stats().LostUpperImages == 0U,
+                "an image of a frame without a lower pass was lost");
+    }
+    Require(!composer.MapTouch(200.0F, 120.0F).has_value(), "touches still map to elements that are gone");
+    Require(!fixture.Queue->HasHeldColorFill(), "a colour clear is still held after the reset");
+    // Untouched: the same as a queue fed directly (ids aside, so compare shape).
+    FeedFrame(stream, upperOnly, 6);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 4U && batch.MemoryFills.size() == 4U && ColorFills(batch) == 2U &&
+                    batch.DisplayTransfers.size() == 2U && composer.Stats().DroppedRightEyeDraws == 8U,
+                "the stream is not untouched after the reset");
+    }
+    // Lower passes return: one frame to learn, then composed again.
+    const uint64_t composedBefore = composer.Stats().ComposedFrames;
+    FeedFrame(stream, full, 7);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 7U && batch.MemoryFills.size() == 6U && batch.DisplayTransfers.size() == 2U &&
+                    composer.Stats().ComposedFrames == composedBefore,
+                "the first frame after the reset was not left alone");
+    }
+    FeedFrame(stream, full, 8);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 4U && batch.DisplayTransfers.size() == 1U &&
+                    composer.Stats().ComposedFrames == composedBefore + 1U,
+                "composition did not resume");
+    }
+}
+
+void TestUpperTransfersWithoutFills() {
+    gSection = "upper transfers without fills";
+    // A stream with no memory fills gives the hold logic nothing to act on;
+    // the count of upper transfers since the last lower one is the guard.
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    FrameSpec full;
+    full.LowerSprites = kMenuSprites;
+    FeedFrame(stream, full, 0);
+    FrameSpec upperOnly;
+    upperOnly.LowerPass = false;
+    upperOnly.Fills = false;
+    // Frame 1's upper transfers are withheld (frame 0's lower pass had a GPU
+    // clear). Without clears nothing shows the mistake in time to release them:
+    // at frame 2's first transfer the image is counted lost and the prediction
+    // is dropped.
+    FeedFrame(stream, upperOnly, 1);
+    Require(composer.Stats().Resets == 0U && composer.Stats().WithheldUpperTransfers == 2U,
+            "the first frame without fills was not predicted");
+    FeedFrame(stream, upperOnly, 2);
+    Require(composer.Stats().Resets == 1U && composer.Stats().LostUpperImages == 1U,
+            "a withheld image was not given up at the next frame");
+    FeedFrame(stream, upperOnly, 3);
+    FeedFrame(stream, upperOnly, 4);
+    Require(composer.Stats().Resets == 1U && composer.Stats().WithheldUpperTransfers == 2U,
+            "the stream without fills was predicted again");
+    (void)fixture.Queue->TakePendingBatch();
+    FeedFrame(stream, upperOnly, 5);
+    Require(fixture.Queue->TakePendingBatch().Draws.size() == 4U, "the stream is not untouched after the reset");
+}
+
+void TestLowerPassSpecialCases() {
+    gSection = "lower pass special cases";
+    {
+        // No draws in the lower pass: the upper image is presented as it is.
+        Fixture fixture;
+        auto& composer = *fixture.Composer;
+        Stream stream(composer);
+        FrameSpec full;
+        full.LowerSprites = kMenuSprites;
+        FeedFrame(stream, full, 0);
+        (void)fixture.Queue->TakePendingBatch();
+        FrameSpec empty;
+        FeedFrame(stream, empty, 1);
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().ComposedFrames == 1U && batch.Draws.size() == 2U && ColorFills(batch) == 1U &&
+                    batch.DisplayTransfers.size() == 1U &&
+                    batch.DisplayTransfers[0].OutputPhysicalAddress == kPhysicalBase + kLeftFramebufferOffsets[1] &&
+                    !fixture.Queue->HasHeldColorFill(),
+                "an empty lower pass was not presented as the upper image");
+        Require(composer.Stats().Scene == CtrSingleScreenScene::Unknown, "an empty lower pass has a scene");
+    }
+    {
+        // A draw whose position cannot be computed is hidden and counted; a
+        // lower-sized draw into another colour buffer is none of our business.
+        Fixture fixture;
+        auto& composer = *fixture.Composer;
+        Stream stream(composer);
+        FrameSpec full;
+        full.LowerSprites = kMenuSprites;
+        FeedFrame(stream, full, 0);
+        (void)fixture.Queue->TakePendingBatch();
+
+        const auto upperPass = [&](uint32_t framebufferOffset) {
+            stream.Fill();
+            stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+            stream.Interrupt();
+            stream.Transfer(kColorOffset, framebufferOffset, kUpperTransferSize);
+        };
+        upperPass(kLeftFramebufferOffsets[1]);
+        upperPass(kRightFramebufferOffsets[1]);
+        stream.Fill();
+        const auto elsewhere = MakeDraw(ButtonB, Pass::Lower, kOtherColorOffset);
+        stream.Draw(elsewhere);
+        Require(fixture.Queue->HasHeldColorFill(), "a draw into another colour buffer settled the held clear");
+        auto unmeasurable = MakeDraw(ButtonB, Pass::Lower);
+        unmeasurable.VertexShader.Program[6] = Asm::F2(Asm::NOP, 0, 0);   // no END
+        stream.Draw(unmeasurable);
+        stream.Draw(MakeDraw(ButtonA, Pass::Lower));
+        stream.Interrupt();
+        stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().UnknownBoundsDraws == 1U && composer.Stats().HiddenDraws == 1U &&
+                    composer.Stats().RelocatedDraws == 1U && composer.Stats().ComposedFrames == 1U,
+                "the unmeasurable draw was not hidden and counted");
+        Require(batch.Draws.size() == 3U, "expected the upper draw, the foreign draw and button A");
+        Oot3dPicaDecodedDrawState decoded;
+        Require(DecodeOot3dPicaDrawState(elsewhere, decoded), "synthetic draw does not decode");
+        Require(batch.Draws[1].Packet.Registers == elsewhere.Registers &&
+                    SameViewport(batch.Draws[1].State.Viewport, decoded.Viewport),
+                "a draw into another colour buffer was changed");
+        Require(SameViewport(batch.Draws[2].State.Viewport, ExpectedViewport(CtrSingleScreenScene::Menu, ButtonA)),
+                "button A was not relocated");
+        Require(composer.LastPlacedElements().size() == 1U, "only button A is a placed element");
+    }
+    {
+        // The queue cannot hold the clear (transfers and fills stay on the CPU
+        // path): no composition, and no draw is hidden or moved.
+        Fixture fixture(false);
+        auto& composer = *fixture.Composer;
+        Stream stream(composer);
+        FrameSpec full;
+        full.LowerSprites = kMenuSprites;
+        FeedFrame(stream, full, 0);
+        (void)fixture.Queue->TakePendingBatch();
+        FeedFrame(stream, full, 1);
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().ComposedFrames == 0U && composer.Stats().RelocatedDraws == 0U &&
+                    composer.Stats().HiddenDraws == 0U && composer.Stats().WithheldUpperTransfers == 0U,
+                "a frame was composed or an upper transfer withheld although the colour clear could not be held");
+        size_t lowerDraws = 0;
+        for (const auto& draw : batch.Draws) {
+            if (!IsLowerDraw(draw)) continue;
+            ++lowerDraws;
+            Require(draw.State.Viewport.CornerY == 0 && draw.State.Viewport.HalfHeight == 160.0F,
+                    "a lower draw was moved without composition");
+        }
+        Require(lowerDraws == 3U, "the lower draws were not all forwarded");
+    }
+}
+
+void TestDialogScene() {
+    gSection = "dialog scene";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    composer.SetDebug(true);
+    Stream stream(composer);
+    FrameSpec dialog;
+    dialog.LowerSprites = kDialogSprites;
+
+    // Frame 1: learns the pass structure and classifies the dimmed file select as Dialog.
+    FeedFrame(stream, dialog, 0);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Stats().Scene == CtrSingleScreenScene::Dialog && composer.Scene() == CtrSingleScreenScene::Dialog,
+            "the dimmed file select was not classified as Dialog");
+
+    // Frame 2: laid out as Dialog. Both backdrops, the three file-select rows,
+    // the back button and the (-40, 0)-(360, 240) dark layer are hidden; only
+    // the strip drawn after the dark layer is relocated 1:1.
+    FeedFrame(stream, dialog, 1);
+    const auto batch = fixture.Queue->TakePendingBatch();
+    Require(composer.Stats().ComposedFrames == 1U, "the dialog frame was not composed");
+    Require(composer.Stats().HiddenDraws == 7U && composer.Stats().RelocatedDraws == 1U,
+            "the dialog layout did not hide seven draws and relocate the strip");
+    Require(batch.Draws.size() == 3U && SpriteOf(batch.Draws[2]) == DialogStrip,
+            "the dialog frame must queue the two upper draws and only the strip after the dark layer");
+    Require(SameViewport(batch.Draws[2].State.Viewport,
+                         ExpectedViewport(CtrSingleScreenScene::Dialog, DialogStrip, 3, true)),
+            "the dialog strip does not have its rule's viewport");
+    Require(batch.Draws[2].State.Viewport.HalfWidth == 120.0F && batch.Draws[2].State.Viewport.HalfHeight == 160.0F &&
+                batch.Draws[2].State.Viewport.CornerX == 0 && batch.Draws[2].State.Viewport.CornerY == 40,
+            "the dialog strip is not relocated 1:1 centred");
+
+    const auto placed = composer.LastPlacedElements();
+    Require(placed.size() == 1U && placed[0].Rule == "dialog_front" && Near(placed[0].Bounds.Left, -40.0F) &&
+                Near(placed[0].Bounds.Top, 220.0F) && Near(placed[0].Bounds.Right, 360.0F) &&
+                Near(placed[0].Bounds.Bottom, 240.0F),
+            "the placed dialog strip does not carry its bounds and rule name");
+
+    // Touches on the relocated strip (upper x 0..400, y 220..240) map back to lower-screen coordinates.
+    const auto centerTouch = composer.MapTouch(200.0F, 230.0F);
+    Require(centerTouch.has_value() && centerTouch->first == 160U && centerTouch->second == 230U,
+            "a touch at the centre of the dialog strip does not map back");
+    const auto sideTouch = composer.MapTouch(100.0F, 225.0F);
+    Require(sideTouch.has_value() && sideTouch->first == 60U && sideTouch->second == 225U,
+            "a touch on the dialog strip does not map back with the 40-pixel offset");
+    // Touches over the hidden file-select rows do not map.
+    Require(!composer.MapTouch(200.0F, 100.0F).has_value(), "a hidden file-select row can be touched in a dialog");
+}
+
+void TestWithheldRawCopyCapturesComposedFrame() {
+    gSection = "withheld raw copy on composed frame";
+    Fixture fixture;
+    fixture.Queue->BindGuestWriteObservation([](uint32_t, size_t) { return true; });
+    auto& composer = *fixture.Composer;
+    Stream stream(composer, /*drawsAsSources=*/true);
+    FrameSpec menu;
+    menu.LowerSprites = kMenuSprites;
+
+    // Frame 1: learn pass structure.
+    FeedFrame(stream, menu, 0);
+    (void)fixture.Queue->TakePendingBatch();
+
+    // Frame 2: upper pass runs, upper transfer is withheld, then the title
+    // issues a raw GSP TextureCopy out of the composed target BEFORE the lower
+    // pass draws its buttons (as SM3DL does when starting a screen wipe out of
+    // FileSelect). The raw copy must be withheld until after the relocated
+    // lower draws so the captured wipe texture includes them.
+    constexpr uint32_t kRawCopyDestOffset = 0x00680000U;
+    constexpr uint32_t kRawCopyBytes = 256U * 8U * 4U;
+    stream.Fill(true);
+    stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+    stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+    stream.Interrupt();
+    Require(!stream.Transfer(kColorOffset, kLeftFramebufferOffsets[1], kUpperTransferSize),
+            "left-eye transfer should be withheld");
+
+    bool rawDeferred = true;
+    bool rawSuppressed = false;
+    std::string error;
+    Require(composer.SubmitDisplayTransfer(
+                {kGuestBase + kColorOffset, kGuestBase + kRawCopyDestOffset, 0U, 0U, 0U, kRawCopyBytes},
+                &rawDeferred, &error, &rawSuppressed),
+            "raw copy rejected: " + error);
+    Require(!rawDeferred && rawSuppressed && composer.Stats().WithheldRawCopies == 1U,
+            "raw copy from composed target was not withheld");
+    Require(fixture.Queue->PendingDisplayTransfers().empty(),
+            "withheld raw copy was queued before lower draws");
+
+    // Right eye (dropped) + lower pass (buttons relocated into composed target).
+    stream.Fill(true);
+    stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+    stream.Interrupt();
+    (void)stream.Transfer(kColorOffset, kRightFramebufferOffsets[1], kUpperTransferSize);
+    stream.Fill(true);
+    for (const uint32_t sprite : kMenuSprites) stream.Draw(MakeDraw(sprite, Pass::Lower));
+    stream.Interrupt();
+    Require(stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize),
+            "composed transfer should be deferred");
+
+    const auto batch = fixture.Queue->TakePendingBatch();
+    Require(batch.Draws.size() == 4U, "expected two upper draws and two relocated buttons");
+    Require(batch.DisplayTransfers.size() == 2U, "expected replayed raw copy followed by composed display transfer");
+    const auto& rawCopy = batch.DisplayTransfers[0];
+    const auto& present = batch.DisplayTransfers[1];
+    Require(rawCopy.Transfer.TextureCopyBytes == kRawCopyBytes && !rawCopy.SignalInterrupt &&
+                rawCopy.AfterDrawSubmissionId == batch.Draws.back().Id,
+            "replayed raw copy was not silent or not ordered after the relocated lower draws");
+    Require(present.Transfer.TextureCopyBytes == 0U && present.SignalInterrupt &&
+                present.AfterDrawSubmissionId == batch.Draws.back().Id,
+            "composed display transfer has wrong ordering or interrupt flag");
+}
+
+void FeedCustomLowerFrame(Stream& stream, const std::vector<Oot3dPicaDrawPacket>& lowerDraws, unsigned frame,
+                          const std::vector<Oot3dPicaDrawPacket>& extraUpperDraws = {}) {
+    const auto upperPass = [&](uint32_t framebufferOffset) {
+        stream.Fill();
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        stream.Draw(MakeDraw(UpperQuad, Pass::Upper));
+        for (const auto& draw : extraUpperDraws) stream.Draw(draw);
+        stream.Interrupt();
+        stream.Transfer(kColorOffset, framebufferOffset, kUpperTransferSize);
+    };
+    upperPass(kLeftFramebufferOffsets[frame & 1U]);
+    upperPass(kRightFramebufferOffsets[frame & 1U]);
+    stream.Fill();
+    for (const auto& draw : lowerDraws) stream.Draw(draw);
+    stream.Interrupt();
+    stream.Transfer(kLowerTransferInputOffset, kLowerFramebufferOffset, kLowerTransferSize);
+}
+
+void TestMapFadePatchesAndWorldWipe() {
+    gSection = "map fade patches and non-map wipe";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+    FrameSpec map;
+    map.LowerSprites = kMapSprites;
+
+    // Learn the map scene and step past the 10-step appear ramp so HintStrength
+    // settles at 1.0 and both patches (strip + track) are armed.
+    for (unsigned frame = 0; frame <= 11U; ++frame) {
+        FeedFrame(stream, map, frame);
+        (void)fixture.Queue->TakePendingBatch();
+    }
+    Require(composer.Scene() == CtrSingleScreenScene::Map && composer.PiecesPlaced() && !composer.MapFadeActive() &&
+                Near(composer.HintStrength(), 1.0F, 1.0e-4F),
+            "settled map frame did not arm map pieces at full strength");
+
+    // (1) World change: 256x512 frame copy + white 8x64 gradient layer (alpha 0.35).
+    // Two patches (strip and track) -> two copy draws + two layer draws = 4 patch draws,
+    // each with an Include target scissor inside the 240x400 target, and HintStrength = 0.65.
+    const auto copyDraw = MakeFrameCaptureCopyDraw();
+    const auto whiteFade35 = MakeColoredDraw(Backdrop, Pass::Lower, {1.0F, 1.0F, 1.0F, 0.35F}, 8U, 64U);
+    FeedCustomLowerFrame(stream, {copyDraw, whiteFade35}, 12U);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 6U, "expected two upper draws and two draws per map patch (four patch draws)");
+        for (size_t i = 2U; i < 6U; ++i) {
+            const auto& scissor = batch.Draws[i].State.Scissor;
+            Require(scissor.Mode == Oot3dPicaScissorMode::Include && scissor.X1 <= scissor.X2 &&
+                        scissor.X2 < 240U && scissor.Y1 <= scissor.Y2 && scissor.Y2 < 400U &&
+                        (scissor.X1 > 0U || scissor.X2 < 239U) && (scissor.Y1 > 0U || scissor.Y2 < 399U),
+                    "a map-fade patch draw did not carry an interior target scissor");
+        }
+        // Strip and track have distinct target scissors, and copy vs layer share the same two scissors.
+        Require(batch.Draws[2].State.Scissor.X1 != batch.Draws[3].State.Scissor.X1 &&
+                    batch.Draws[2].State.Scissor.X1 == batch.Draws[4].State.Scissor.X1 &&
+                    batch.Draws[3].State.Scissor.X1 == batch.Draws[5].State.Scissor.X1,
+                "copy and white-layer draws did not pair onto the strip and track patches");
+        // Copy draws have c5 scaled by 2/3 and HalfHeight widened to 240; layer draws stretch to 120x200.
+        Require(Near(batch.Draws[2].State.Viewport.HalfHeight, 240.0F) &&
+                    Near(batch.Draws[2].Packet.VertexShader.FloatUniforms[5][0],
+                         copyDraw.VertexShader.FloatUniforms[5][0] * (2.0F / 3.0F), 1.0e-5F) &&
+                    Near(batch.Draws[4].State.Viewport.HalfWidth, 120.0F) &&
+                    Near(batch.Draws[4].State.Viewport.HalfHeight, 200.0F),
+                "patch viewports or clip-y uniform scaling do not match copy vs layer rules");
+        Require(composer.MapFadeActive() && composer.PiecesPlaced() &&
+                    Near(composer.HintStrength(), 0.65F, 1.0e-4F),
+                "map fade frame did not keep MapFadeActive/PiecesPlaced with HintStrength = 1 - alpha");
+    }
+
+    // Consecutive world-change fade frame keeps patches armed.
+    const auto whiteFade80 = MakeColoredDraw(Backdrop, Pass::Lower, {1.0F, 1.0F, 1.0F, 0.80F}, 8U, 64U);
+    FeedCustomLowerFrame(stream, {copyDraw, whiteFade80}, 13U);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 6U && composer.MapFadeActive() && composer.PiecesPlaced() &&
+                    Near(composer.HintStrength(), 0.20F, 1.0e-4F),
+                "second map-fade frame did not stay armed at 1 - alpha");
+    }
+
+    // (2) Re-arm on the map, then feed the 256x512 copy followed by a black 8x8
+    // layer (Mario/Luigi switch or level wipe): disarms mMapFadeArmed so the
+    // next frame draws NO patches.
+    const std::vector<Oot3dPicaDrawPacket> mapColoredLower{
+        MakeDraw(Backdrop, Pass::Lower),
+        MakeDraw(MapPanel, Pass::Lower),
+        MakeColoredDraw(MapTab, Pass::Lower, {1.0F, 1.0F, 1.0F, 1.0F}),
+        MakeColoredDraw(MapStop, Pass::Lower, {1.0F, 1.0F, 1.0F, 1.0F}),
+    };
+    FeedCustomLowerFrame(stream, mapColoredLower, 14U);
+    (void)fixture.Queue->TakePendingBatch();
+    FeedCustomLowerFrame(stream, mapColoredLower, 15U);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Scene() == CtrSingleScreenScene::Map && composer.PiecesPlaced(), "map did not re-arm");
+
+    const auto blackWipe = MakeColoredDraw(Backdrop, Pass::Lower, {0.0F, 0.0F, 0.0F, 0.50F}, 8U, 8U);
+    FeedCustomLowerFrame(stream, {copyDraw, blackWipe}, 16U);
+    {
+        (void)fixture.Queue->TakePendingBatch();
+        Require(!composer.MapFadeActive() && !composer.PiecesPlaced(),
+                "a black 8x8 layer after the 256x512 copy left map fade active");
+    }
+    FeedCustomLowerFrame(stream, {copyDraw, whiteFade35}, 17U);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(batch.Draws.size() == 2U && !composer.MapFadeActive() && !composer.PiecesPlaced(),
+                "patches were still drawn in the frame after a black 8x8 wipe");
+    }
+}
+
+void TestMapAppearRamp() {
+    gSection = "map appear 10-step ramp";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+
+    // Start on a non-map scene (Menu).
+    FrameSpec menu;
+    menu.LowerSprites = kMenuSprites;
+    FeedFrame(stream, menu, 0U);
+    (void)fixture.Queue->TakePendingBatch();
+    FeedFrame(stream, menu, 1U);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Scene() == CtrSingleScreenScene::Menu, "expected Menu before entering Map");
+
+    const std::vector<Oot3dPicaDrawPacket> mapLower{
+        MakeDraw(Backdrop, Pass::Lower),
+        MakeDraw(MapPanel, Pass::Lower),
+        MakeColoredDraw(MapTab, Pass::Lower, {1.0F, 1.0F, 1.0F, 1.0F}),
+        MakeColoredDraw(MapStop, Pass::Lower, {1.0F, 1.0F, 1.0F, 1.0F}),
+    };
+
+    // Frame 2: laid out with previous scene (Menu), classifies end-of-frame scene as Map with mMapFrames = 0.
+    FeedCustomLowerFrame(stream, mapLower, 2U);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Scene() == CtrSingleScreenScene::Map, "map pass was not classified as Map");
+
+    // Frames 3..12: the 10-step appear ramp (kMapAppearFrames = 10 -> strengths 1/11 .. 10/11).
+    float previousStrength = 0.0F;
+    for (unsigned step = 0U; step < 10U; ++step) {
+        FeedCustomLowerFrame(stream, mapLower, 3U + step);
+        const auto batch = fixture.Queue->TakePendingBatch();
+        const float expected = static_cast<float>(step + 1U) / 11.0F;
+        Require(Near(composer.HintStrength(), expected, 1.0e-4F) && composer.HintStrength() > previousStrength,
+                "HintStrength did not follow the 10-step map appear ramp");
+        // LowerFadeFor scales c3.w on both placed map pieces by (1 - fade) = expected.
+        Require(batch.Draws.size() == 4U && SpriteOf(batch.Draws[2]) == MapTab && SpriteOf(batch.Draws[3]) == MapStop,
+                "expected two upper draws and two placed map pieces during ramp");
+        Require(Near(batch.Draws[2].Packet.VertexShader.FloatUniforms[3][3], expected, 1.0e-4F) &&
+                    Near(batch.Draws[3].Packet.VertexShader.FloatUniforms[3][3], expected, 1.0e-4F),
+                "LowerFadeFor did not scale the map pieces' alpha along the 10-step ramp");
+        previousStrength = composer.HintStrength();
+    }
+
+    // Frame 13 (after 10 map steps): full strength 1.0.
+    FeedCustomLowerFrame(stream, mapLower, 13U);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(Near(composer.HintStrength(), 1.0F, 1.0e-4F) &&
+                    Near(batch.Draws[2].Packet.VertexShader.FloatUniforms[3][3], 1.0F, 1.0e-4F) &&
+                    Near(batch.Draws[3].Packet.VertexShader.FloatUniforms[3][3], 1.0F, 1.0e-4F),
+                "map pieces or hints did not reach 1.0 after the 10-step ramp");
+    }
+
+    // The map's pause menu (two button rows over the map's panel) keeps the
+    // world list and the level track on screen; closing it does not restart
+    // their ramp (it did before 2026-12-02 evening: a tenth, then ten steps).
+    std::vector<Oot3dPicaDrawPacket> mapPause = mapLower;
+    mapPause.push_back(MakeDraw(TwoRowA, Pass::Lower));
+    mapPause.push_back(MakeDraw(TwoRowB, Pass::Lower));
+    for (unsigned frame = 14U; frame < 17U; ++frame) {
+        FeedCustomLowerFrame(stream, mapPause, frame);
+        (void)fixture.Queue->TakePendingBatch();
+    }
+    Require(composer.Scene() == CtrSingleScreenScene::MapPause, "the map's pause menu was not recognized");
+    // Back on the map: the first frame is laid out as the pause scene, the
+    // next as the map; both at full strength.
+    for (unsigned frame = 17U; frame < 19U; ++frame) {
+        FeedCustomLowerFrame(stream, mapLower, frame);
+        (void)fixture.Queue->TakePendingBatch();
+        Require(Near(composer.HintStrength(), 1.0F, 1.0e-4F),
+                "closing the map's pause menu restarted the hints' ramp");
+    }
+    FeedCustomLowerFrame(stream, mapLower, 19U);
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Scene() == CtrSingleScreenScene::Map && composer.MapSettled() && batch.Draws.size() == 4U &&
+                    Near(batch.Draws[2].Packet.VertexShader.FloatUniforms[3][3], 1.0F, 1.0e-4F) &&
+                    Near(batch.Draws[3].Packet.VertexShader.FloatUniforms[3][3], 1.0F, 1.0e-4F),
+                "closing the map's pause menu restarted the map pieces' ramp");
+    }
+
+    // If composition resets (lower passes stop), MapSettled must clear to false.
+    FrameSpec upperOnly;
+    upperOnly.LowerPass = false;
+    for (unsigned step = 0; step < 4U; ++step) {
+        FeedFrame(stream, upperOnly, 20U + step);
+        (void)fixture.Queue->TakePendingBatch();
+    }
+    Require(!composer.MapSettled(), "MapSettled stayed true after ResetPrediction");
+}
+
+void TestMapStoredItemUpperRule() {
+    gSection = "map stored item upper rule";
+    Fixture fixture;
+    auto& composer = *fixture.Composer;
+    Stream stream(composer);
+
+    constexpr Rect kSlotBounds{331.0F, 32.0F, 394.0F, 95.0F};
+    const auto narrowItem = MakePerspectiveUpperDraw(kSlotBounds, 22.9F);
+    const auto wideCameraModel = MakePerspectiveUpperDraw(kSlotBounds, 2.75F);
+    Oot3dPicaDecodedDrawState original;
+    Require(DecodeOot3dPicaDrawState(narrowItem, original), "perspective draw does not decode");
+    const auto mapPlacement = PlaceCtrUpperScreenElement(
+        CtrSingleScreenScene::Map, {kSlotBounds.Left, kSlotBounds.Top, kSlotBounds.Right, kSlotBounds.Bottom});
+    Require(mapPlacement.Moves, "map reserve slot placement should move");
+    const auto movedSpec = CtrUpperScreenViewportFor(mapPlacement);
+    Oot3dPicaViewportState expectedMoved = original.Viewport;
+    expectedMoved.HalfWidth = movedSpec.HalfWidth;
+    expectedMoved.HalfHeight = movedSpec.HalfHeight;
+    expectedMoved.CornerX = movedSpec.CornerX;
+    expectedMoved.CornerY = movedSpec.CornerY;
+
+    // In a level (Course): a narrow-camera perspective model in the top-right
+    // slot is NOT moved, and one in the left 3D-hint region (2, 154)-(66, 229)
+    // is NOT dropped by the 2D hint rule.
+    FrameSpec course;
+    course.LowerSprites = kCourseSprites;
+    FeedFrame(stream, course, 0U);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Scene() == CtrSingleScreenScene::Course, "course scene not learned");
+
+    const auto narrowHintCorner = MakePerspectiveUpperDraw({2.0F, 154.0F, 66.0F, 229.0F}, 22.9F);
+    std::vector<Oot3dPicaDrawPacket> courseLower;
+    for (uint32_t s : kCourseSprites) courseLower.push_back(MakeDraw(s, Pass::Lower));
+    FeedCustomLowerFrame(stream, courseLower, 1U, {narrowItem, narrowHintCorner});
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().MovedUpperDraws == 0U && composer.Stats().HiddenUpperDraws == 0U &&
+                    batch.Draws.size() == 8U && SameViewport(batch.Draws[2].State.Viewport, original.Viewport),
+                "stored-item camera rule moved or hid a perspective draw in a level");
+    }
+
+    // On the world map (Map): learn Map first, then check scale < 8 stays and scale >= 8 moves.
+    FrameSpec map;
+    map.LowerSprites = kMapSprites;
+    FeedFrame(stream, map, 2U);
+    (void)fixture.Queue->TakePendingBatch();
+    Require(composer.Scene() == CtrSingleScreenScene::Map, "map scene not learned");
+
+    std::vector<Oot3dPicaDrawPacket> mapLower;
+    for (uint32_t s : kMapSprites) mapLower.push_back(MakeDraw(s, Pass::Lower));
+    FeedCustomLowerFrame(stream, mapLower, 3U, {wideCameraModel});
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().MovedUpperDraws == 0U && SameViewport(batch.Draws[2].State.Viewport, original.Viewport),
+                "a perspective draw with projection scale < 8 moved on the map");
+    }
+    FeedCustomLowerFrame(stream, mapLower, 4U, {narrowItem});
+    {
+        const auto batch = fixture.Queue->TakePendingBatch();
+        Require(composer.Stats().MovedUpperDraws == 1U && SameViewport(batch.Draws[2].State.Viewport, expectedMoved),
+                "the map's stored item (projection scale >= 8) did not take the upper-piece placement");
+    }
+}
+
+void TestFadeMemoSwitch() {
+    gSection = "fade memo switch (B09)";
+    using namespace Asm;
+    // A layout pane draw that selects its colour row (c60 + c5.x) via MOVA a0.x, c5.x.
+    const auto makeIndexedColorPane = [](uint32_t sprite, int colorOffset, std::array<float, 4> color) {
+        Oot3dPicaDrawPacket packet = MakeDraw(sprite, Pass::Lower);
+        auto& shader = packet.VertexShader;
+        shader.Swizzles[5] = Descriptor("x", "xxxx");
+        shader.Program[6] = F1(MOVA, 0, C(5), 0, 5);
+        shader.Program[7] = F1(MOV, O(1), C(60), 0, 1, A0X);
+        shader.Program[8] = F2(END, 0, 0);
+        shader.ProgramWordCount = 9U;
+        shader.SwizzleWordCount = 6U;
+        shader.FloatUniforms[5] = {static_cast<float>(colorOffset), 0.0F, 0.0F, 0.0F};
+        shader.FloatUniforms[60U + static_cast<size_t>(colorOffset)] = color;
+        packet.Registers[0x2BD] = 3U;
+        packet.Registers[0x051] = 0x0B0A0908U;
+        return packet;
+    };
+
+    // Off by default: FadeMemo is untouched.
+    {
+        unsetenv("TRIAEVUM_FADE_MEMO");
+        Fixture fixture;
+        auto& composer = *fixture.Composer;
+        Stream stream(composer);
+        FrameSpec menu;
+        menu.LowerSprites = kMenuSprites;
+        FeedFrame(stream, menu, 0U);
+        (void)fixture.Queue->TakePendingBatch();
+        const std::vector<Oot3dPicaDrawPacket> mapLower{
+            MakeDraw(Backdrop, Pass::Lower), MakeDraw(MapPanel, Pass::Lower),
+            makeIndexedColorPane(MapTab, 0, {1.0F, 1.0F, 1.0F, 1.0F}),
+            makeIndexedColorPane(MapStop, 1, {1.0F, 1.0F, 1.0F, 1.0F}),
+        };
+        FeedCustomLowerFrame(stream, mapLower, 1U);
+        (void)fixture.Queue->TakePendingBatch();
+        FeedCustomLowerFrame(stream, mapLower, 2U);
+        (void)fixture.Queue->TakePendingBatch();
+        Require(composer.FadeMemoHits() == 0U && composer.FadeMemoMisses() == 0U,
+                "fade memo was used while TRIAEVUM_FADE_MEMO was off");
+    }
+
+    // Enabled: hits on repeated fade frames and isolates panes with different c5 index uniforms,
+    // including a zero-alpha pane (c62.w = 0) sharing the same program and vertices.
+    setenv("TRIAEVUM_FADE_MEMO", "1", 1);
+    {
+        Fixture fixture;
+        auto& composer = *fixture.Composer;
+        Stream stream(composer);
+        FrameSpec menu;
+        menu.LowerSprites = kMenuSprites;
+        FeedFrame(stream, menu, 0U);
+        (void)fixture.Queue->TakePendingBatch();
+
+        // Same sprite (MapTab -> identical vertices and program), three different c5 index uniforms:
+        // pane0 reads c60 (alpha 1.0), pane1 reads c61 (alpha 0.8), ringPane reads c62 (alpha 0.0 -> hidden while fade > 0.5).
+        auto pane0 = makeIndexedColorPane(MapTab, 0, {1.0F, 1.0F, 1.0F, 1.0F});
+        auto pane1 = makeIndexedColorPane(MapTab, 1, {1.0F, 1.0F, 1.0F, 0.8F});
+        pane1.VertexShader.FloatUniforms[60] = {1.0F, 1.0F, 1.0F, 1.0F};
+        auto ringPane = makeIndexedColorPane(MapStop, 2, {1.0F, 1.0F, 1.0F, 0.0F});
+        ringPane.VertexShader.FloatUniforms[60] = {1.0F, 1.0F, 1.0F, 1.0F};
+
+        const std::vector<Oot3dPicaDrawPacket> mapLower{
+            MakeDraw(Backdrop, Pass::Lower), MakeDraw(MapPanel, Pass::Lower), pane0, pane1, ringPane};
+        FeedCustomLowerFrame(stream, mapLower, 1U);
+        (void)fixture.Queue->TakePendingBatch();
+
+        // First ramp step (fade = 10/11 > 0.5): 3 memo misses; pane0 scales c60.w, pane1 scales c61.w, ringPane is hidden!
+        FeedCustomLowerFrame(stream, mapLower, 2U);
+        {
+            const auto batch = fixture.Queue->TakePendingBatch();
+            Require(composer.FadeMemoMisses() == 3U && composer.FadeMemoHits() == 0U,
+                    "first fade frame with three distinct index-uniform panes must record 3 misses");
+            Require(batch.Draws.size() == 4U, "zero-alpha ringPane must stay hidden at fade = 10/11");
+            Require(Near(batch.Draws[2].Packet.VertexShader.FloatUniforms[60][3], 1.0F / 11.0F, 1.0e-4F) &&
+                        Near(batch.Draws[3].Packet.VertexShader.FloatUniforms[60][3], 1.0F, 1.0e-4F) &&
+                        Near(batch.Draws[3].Packet.VertexShader.FloatUniforms[61][3], 0.8F / 11.0F, 1.0e-4F),
+                    "index-uniform panes collided in FadeMemo or scaled the wrong uniform row");
+        }
+        // Second ramp step (fade = 9/11 > 0.5): all 3 panes hit FadeMemo (0 new misses)!
+        FeedCustomLowerFrame(stream, mapLower, 3U);
+        {
+            const auto batch = fixture.Queue->TakePendingBatch();
+            Require(composer.FadeMemoMisses() == 3U && composer.FadeMemoHits() == 3U,
+                    "second fade frame did not hit FadeMemo on all 3 panes");
+            Require(batch.Draws.size() == 4U &&
+                        Near(batch.Draws[2].Packet.VertexShader.FloatUniforms[60][3], 2.0F / 11.0F, 1.0e-4F) &&
+                        Near(batch.Draws[3].Packet.VertexShader.FloatUniforms[61][3], 1.6F / 11.0F, 1.0e-4F),
+                    "memoized fade step did not scale c60.w and c61.w to 2/11");
+        }
+    }
+    unsetenv("TRIAEVUM_FADE_MEMO");
+}
+
+void TestBatchedVertexFetchAndCompactMemos() {
+    gSection = "batched vertex fetch and compact memos";
+
+    // 1. Exact Float24 bit-level decode vs std::ldexp across all 128 exponents,
+    //    both signs, and boundary mantissas (including +/-0).
+    {
+        auto fastF24 = [](uint32_t raw) noexcept -> float {
+            const uint32_t body = raw & 0x7FFFFFU;
+            if (body == 0U) return 0.0F;
+            const uint32_t sign = (raw & 0x800000U) << 8U;
+            return std::bit_cast<float>(sign | ((body << 7U) + 0x20000000U));
+        };
+        auto refF24 = [](uint32_t raw) noexcept -> float {
+            raw &= 0xFFFFFFU;
+            if ((raw & 0x7FFFFFU) == 0U) return 0.0F;
+            const int exponent = static_cast<int>((raw >> 16U) & 0x7FU) - 63;
+            const float mantissa = 1.0F + static_cast<float>(raw & 0xFFFFU) / 65536.0F;
+            const float value = std::ldexp(mantissa, exponent);
+            return (raw & 0x800000U) != 0U ? -value : value;
+        };
+        const std::array<uint32_t, 5> mantissas{0x0000U, 0x0001U, 0x4000U, 0x8000U, 0xFFFFU};
+        for (uint32_t sign = 0U; sign <= 1U; ++sign) {
+            for (uint32_t exp = 0U; exp < 128U; ++exp) {
+                for (const uint32_t mant : mantissas) {
+                    const uint32_t raw = (sign << 23U) | (exp << 16U) | mant;
+                    const float a = fastF24(raw);
+                    const float b = refF24(raw);
+                    Require(std::bit_cast<uint32_t>(a) == std::bit_cast<uint32_t>(b),
+                            "Float24 bit decode diverged from std::ldexp");
+                }
+            }
+        }
+    }
+
+    // 2. Indexed 16-bit & 8-bit draws with SignedShort + UnsignedByte attributes,
+    //    duplicate InputRegisterByAttribute fallback, and MeasureMemo invalidation
+    //    when a read uniform row changes vs hit when an unread row changes.
+    {
+        Fixture fixture;
+        auto& composer = *fixture.Composer;
+        Stream stream(composer);
+
+        // Build two indexed quads in memory using SignedShort positions (x, y)
+        // at vertices [4..7] (non-zero minVertex!) and UnsignedByte selector in loader 1.
+        constexpr uint32_t kShortVertOffset = 0x00003000U;
+        constexpr uint32_t kByteLoaderOffset = 0x00003200U;
+        constexpr uint32_t kIdx16Offset = 0x00003400U;
+        constexpr uint32_t kIdx8Offset = 0x00003500U;
+
+        // Loader 0 (stride 4): int16_t x, int16_t y for vertices 4..7 -> LevelLabel rect [10..95]x[8..36]
+        const std::array<int16_t, 8> posShorts{
+            10, 8,  // v4
+            95, 8,  // v5
+            10, 36, // v6
+            95, 36, // v7
+        };
+        Require(fixture.Memory.WriteBytes(
+                    kGuestBase + kShortVertOffset + 4U * 4U,
+                    {reinterpret_cast<const uint8_t*>(posShorts.data()), sizeof(posShorts)}),
+                "write short vertex buffer");
+        // Loader 1 (stride 1): uint8_t tag for vertices 4..7
+        const std::array<uint8_t, 4> byteTags{1U, 1U, 1U, 1U};
+        Require(fixture.Memory.WriteBytes(
+                    kGuestBase + kByteLoaderOffset + 4U, byteTags),
+                "write byte loader buffer");
+        const std::array<uint16_t, 6> idx16{4U, 5U, 6U, 6U, 5U, 7U};
+        Require(fixture.Memory.WriteBytes(
+                    kGuestBase + kIdx16Offset,
+                    {reinterpret_cast<const uint8_t*>(idx16.data()), sizeof(idx16)}),
+                "write 16-bit index buffer");
+        const std::array<uint8_t, 6> idx8{4U, 5U, 6U, 6U, 5U, 7U};
+        Require(fixture.Memory.WriteBytes(kGuestBase + kIdx8Offset, idx8),
+                "write 8-bit index buffer");
+
+        // Program: clip.xy = (1 - y / 120, 1 - x / 160 - biasX), clip.zw = c2.zw.
+        // Reads c1 (scale/bias) and c2 (z/w). Leaves c50 unread.
+        std::array<uint32_t, 4096> prog{};
+        std::array<uint32_t, 4096> swiz{};
+        swiz[0] = Asm::Descriptor("xyzw");
+        swiz[1] = Asm::Descriptor("xy", "yxyx", "xzxz", "ywyw");
+        swiz[2] = Asm::Descriptor("zw");
+        prog[0] = Asm::F1(Asm::MOV, Asm::R(3), Asm::C(1), 0, 0);
+        prog[1] = Asm::Mad(Asm::O(0), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+        prog[2] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+        prog[3] = Asm::F2(Asm::END, 0, 0);
+
+        auto makeIndexedDraw = [&](bool is16Bit, float biasX, float unreadVal, bool dupReg) {
+            Oot3dPicaDrawPacket draw = MakeDraw(LevelLabel, Pass::Lower);
+            draw.Indexed = true;
+            draw.Registers[0x201U] = 0x00000016U; // attr0: SignedShort(2) x 2 (0x6), attr1: UnsignedByte(1) x 1 (0x1)
+            draw.Registers[0x202U] = (1U << 28U); // 2 attributes
+            draw.Registers[0x203U] = kShortVertOffset;
+            draw.Registers[0x204U] = 0x00000000U; // comp0 = attr0
+            draw.Registers[0x205U] = (4U << 16U) | (1U << 28U);
+            draw.Registers[0x206U] = kByteLoaderOffset;
+            draw.Registers[0x207U] = 0x00000001U; // comp0 = attr1
+            draw.Registers[0x208U] = (1U << 16U) | (1U << 28U);
+            draw.Registers[0x227U] = (is16Bit ? 0x80000000U : 0U) | (is16Bit ? kIdx16Offset : kIdx8Offset);
+            draw.Registers[0x228U] = 6U;
+            draw.Registers[0x22AU] = 0U;
+            draw.Registers[0x2B9U] = 1U;
+            draw.Registers[0x2BBU] = dupReg ? 0x00000000U : 0x00000010U;
+            draw.VertexShader.Program = prog;
+            draw.VertexShader.Swizzles = swiz;
+            draw.VertexShader.ProgramWordCount = 4U;
+            draw.VertexShader.SwizzleWordCount = 3U;
+            draw.VertexShader.FloatUniforms[1] = {-1.0F / 120.0F, 1.0F, -1.0F / 160.0F, 1.0F - biasX};
+            draw.VertexShader.FloatUniforms[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+            draw.VertexShader.FloatUniforms[50] = {unreadVal, unreadVal, unreadVal, unreadVal};
+            return draw;
+        };
+
+        // Feed Course lower frames using the indexed draw so MeasureNdc caches it.
+        const auto runFrameWith = [&](const Oot3dPicaDrawPacket& testDraw, unsigned frameIdx) {
+            const std::vector<Oot3dPicaDrawPacket> lower{
+                MakeDraw(Backdrop, Pass::Lower),
+                MakeDraw(StripBackground, Pass::Lower),
+                testDraw,
+                MakeDraw(StarMedals, Pass::Lower),
+                MakeDraw(Lives, Pass::Lower),
+                MakeDraw(ReserveBox, Pass::Lower),
+                MakeDraw(CameraLeft, Pass::Lower),
+                MakeDraw(CameraRight, Pass::Lower),
+            };
+            FeedCustomLowerFrame(stream, lower, frameIdx);
+            return fixture.Queue->TakePendingBatch();
+        };
+
+        // Frame 0: warm up lower-pass prediction.
+        (void)runFrameWith(makeIndexedDraw(true, 0.0F, 1.0F, false), 0U);
+        // Frame 1: miss (16-bit indexed SignedShort + UnsignedByte -> LevelLabel slot [10..95]x[8..36]).
+        const auto b1 = runFrameWith(makeIndexedDraw(true, 0.0F, 1.0F, false), 1U);
+        const auto p1 = composer.LastPlacedElements();
+        // Frame 2: unread uniform c50 changes -> must hit MeasureMemo identically!
+        const auto b2 = runFrameWith(makeIndexedDraw(true, 0.0F, 99.0F, false), 2U);
+        const auto p2 = composer.LastPlacedElements();
+        // Frame 3: 8-bit indexed identical geometry -> same bounds & viewport!
+        const auto b3 = runFrameWith(makeIndexedDraw(false, 0.0F, 1.0F, false), 3U);
+        const auto p3 = composer.LastPlacedElements();
+        // Frame 4: read uniform c1.w changes (shifts x by +224 px into Lives [234..319]x[8..36]) -> must invalidate memo!
+        const auto b4 = runFrameWith(makeIndexedDraw(true, 1.4F, 1.0F, false), 4U);
+        const auto p4 = composer.LastPlacedElements();
+        // Frame 5: duplicate InputRegisterByAttribute (fallback path) -> must not crash!
+        const auto b5 = runFrameWith(makeIndexedDraw(true, 0.0F, 1.0F, true), 5U);
+
+        Require(b1.Draws.size() == b2.Draws.size() && b1.Draws.size() == b3.Draws.size(),
+                "indexed batched fetch / unread uniform change altered draw count");
+        Require(!p1.empty() && !p2.empty() && !p3.empty() && !p4.empty() && b5.Draws.size() >= 2U,
+                "expected placed lower elements in batched fetch test");
+        Require(p1[0].Rule == "level_label" && Near(p1[0].Bounds.Left, 10.0F, 0.5F) &&
+                    Near(p1[0].Bounds.Right, 95.0F, 0.5F) && Near(p1[0].Bounds.Top, 8.0F, 0.5F) &&
+                    Near(p1[0].Bounds.Bottom, 36.0F, 0.5F),
+                "16-bit indexed SignedShort batched fetch produced wrong bounds");
+        Require(p2[0].Rule == p1[0].Rule && SameViewport(b1.Draws[2].State.Viewport, b2.Draws[2].State.Viewport) &&
+                    Near(p1[0].Bounds.Left, p2[0].Bounds.Left, 1.0e-3F) &&
+                    Near(p1[0].Bounds.Right, p2[0].Bounds.Right, 1.0e-3F),
+                "unread uniform change altered composed placement");
+        Require(p3[0].Rule == p1[0].Rule && SameViewport(b1.Draws[2].State.Viewport, b3.Draws[2].State.Viewport) &&
+                    Near(p1[0].Bounds.Left, p3[0].Bounds.Left, 1.0e-3F) &&
+                    Near(p1[0].Bounds.Right, p3[0].Bounds.Right, 1.0e-3F),
+                "8-bit indexed draw diverged from 16-bit indexed draw");
+        // b4 moved the sprite from LevelLabel (top-left) into Lives (top-right): rule & viewport must differ!
+        Require(p4[0].Rule == "lives" && Near(p4[0].Bounds.Left, 234.0F, 0.5F) &&
+                    !SameViewport(b1.Draws[2].State.Viewport, b4.Draws[2].State.Viewport),
+                "read uniform change did not invalidate MeasureMemo");
+    }
+}
+
+} // namespace
+
+int main() {
+    // The withheld raw copy is opt-in (ctr_single_screen.cpp); its tests run
+    // with it on.
+    setenv("TRIAEVUM_WITHHOLD_RAW_COPIES", "1", 1);
+    // These tests check the moved draws without the clip of lower-screen
+    // elements (config/single_screen_clip 0): since 2026-11-28 the clip is on
+    // by default and moves the scissor instead of turning it off.
+    setenv("TRIAEVUM_SINGLE_SCREEN_CLIP", "0", 1);
+    TestQueueHoldAndViewport();
+    TestMenuFrames(true, false);
+    TestMenuFrames(false, false);
+    TestMenuFrames(true, true);
+    TestCourseAndPauseScenes();
+    TestPauseTitleMoves();
+    TestUpperIrisHidesLowerPieces();
+    TestFarOutsideUpperDraws();
+    TestMapFadePatchesAndWorldWipe();
+    TestMapAppearRamp();
+    TestMapStoredItemUpperRule();
+    TestFadeMemoSwitch();
+    TestBatchedVertexFetchAndCompactMemos();
+    TestDialogScene();
+    TestWithheldRawCopyCapturesComposedFrame();
+    TestForcedScene();
+    TestKeepRightEye();
+    TestOneUpperPass();
+    TestUpperPassCountChanges();
+    TestLowerPassesStop();
+    TestUpperTransfersWithoutFills();
+    TestLowerPassSpecialCases();
+    std::cout << "ctr_single_screen_tests: ok\n";
+    return 0;
+}

@@ -1,0 +1,234 @@
+#pragma once
+
+// Settings menu inside the game (the owner's request of 2026-11-29; plan in
+// docs/MARATHON_PLAN.md, section 5a). Hold both stick buttons (L3 + R3) for
+// half a second to open or close it; D-pad up and down select a row, A
+// changes the row's value, B closes. While it is open the game gets neutral
+// input (the game keeps running).
+//
+// Each row is one file in sdmc:/switch/sm3dl/config/. A change that applies
+// at once turns the switch through the comparison cycle's menu mask
+// (fast/backends/pica_ab_cycle.h: every site already computes "configured
+// != Toggled(bit)") or through a runtime value the caller keeps; every
+// change also writes or deletes the file, so the choice holds at the next
+// start. Rows marked "next start" only write the file.
+//
+// This header has no file, input or graphics calls: the window code feeds
+// it the buttons and carries out the changes it returns
+// (oot3d_native_settings_menu_runtime.cpp), so it has a unit test
+// (oot3d_native_settings_menu_tests.cpp).
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace Oot3dNativeGame::SettingsMenu {
+
+enum class Applies : uint8_t { Now, NextStart };
+
+struct Value {
+    std::string Name;                    // shown
+    std::optional<std::string> FileText; // nullopt: the file is deleted
+    // Comparison-cycle bits that are set when the switch has this value
+    // (the effective state of the cycle's bits for the row). For a row whose
+    // value is a runtime value of the caller, 0.
+    uint32_t CycleState = 0;
+};
+
+struct Row {
+    std::string Key;   // short name for the log ("shader_fast")
+    std::string Label; // shown
+    std::string File;  // under config/
+    Applies When = Applies::Now;
+    std::vector<Value> Values;
+    int Configured = 0; // value index at start (what the file said)
+    int Current = 0;    // value index now
+    // Not listed (a setting with no downside at its default; its file still
+    // works): the menu skips it.
+    bool Hidden = false;
+};
+
+struct Buttons {
+    bool L3 = false;
+    bool R3 = false;
+    bool Up = false;
+    bool Down = false;
+    bool A = false;
+    bool B = false;
+    bool Key = false; // desktop key that opens and closes at once
+};
+
+struct Change {
+    size_t RowIndex = 0;
+    int Value = 0;
+};
+
+class Menu {
+  public:
+    static constexpr double kHoldSeconds = 0.5;
+    static constexpr double kRepeatDelay = 0.4;
+    static constexpr double kRepeatPeriod = 0.1;
+
+    Menu() = default;
+    explicit Menu(std::vector<Row> rows) : mRows(std::move(rows)) {
+        mSelected = Step(mRows.size() - 1U, 1);
+    }
+
+    // One sample of the buttons; `seconds` since the previous sample.
+    // Returns the change this sample made, if any.
+    std::optional<Change> Update(const Buttons& buttons, double seconds) {
+        std::optional<Change> change;
+        const bool combo = buttons.L3 && buttons.R3;
+        bool toggle = false;
+        if (combo) {
+            mComboSeconds += seconds;
+            if (!mComboFired && mComboSeconds >= kHoldSeconds - 1.0e-6) {
+                mComboFired = true;
+                toggle = true;
+            }
+        } else {
+            mComboSeconds = 0.0;
+            mComboFired = false;
+        }
+        if (buttons.Key && !mPrevious.Key) toggle = true;
+        if (toggle) {
+            mOpen = !mOpen;
+            if (mOpen) {
+                mMoveDirection = buttons.Up == buttons.Down ? 0 : (buttons.Up ? -1 : 1);
+                mMoveSeconds = 0.0;
+                mMoveRepeats = 0;
+            } else {
+                mReleaseWait = buttons.A || buttons.B || (buttons.L3 && buttons.R3);
+                mMoveDirection = 0;
+            }
+            mPrevious = buttons;
+            return change;
+        }
+        // After closing, the game gets no input until the buttons that act
+        // in the menu are up: the B that closed it must not reach the game.
+        if (!mOpen && mReleaseWait && !buttons.A && !buttons.B && !(buttons.L3 && buttons.R3)) {
+            mReleaseWait = false;
+        }
+        if (mOpen && !mRows.empty()) {
+            // Up or down held: one step at once, then after kRepeatDelay one
+            // step every kRepeatPeriod.
+            const int direction = buttons.Up == buttons.Down ? 0 : (buttons.Up ? -1 : 1);
+            bool move = false;
+            if (direction == 0 || direction != mMoveDirection) {
+                mMoveSeconds = 0.0;
+                mMoveRepeats = 0;
+                move = direction != 0;
+            } else {
+                mMoveSeconds += seconds;
+                const double due = kRepeatDelay + kRepeatPeriod * mMoveRepeats;
+                if (mMoveSeconds >= due - 1.0e-6) {
+                    ++mMoveRepeats;
+                    move = true;
+                }
+            }
+            mMoveDirection = direction;
+            if (move) {
+                mSelected = Step(mSelected, direction);
+            } else if (direction != 0) {
+                // A direction is held: A and B wait.
+            } else if (buttons.A && !mPrevious.A) {
+                Row& row = mRows[mSelected];
+                if (!row.Values.empty()) {
+                    row.Current = (row.Current + 1) % static_cast<int>(row.Values.size());
+                    mTouched |= RowBits(row);
+                    change = Change{mSelected, row.Current};
+                }
+            } else if (buttons.B && !mPrevious.B) {
+                mOpen = false;
+                mReleaseWait = true;
+            }
+        } else {
+            mMoveDirection = 0;
+        }
+        mPrevious = buttons;
+        return change;
+    }
+
+    [[nodiscard]] bool Open() const noexcept { return mOpen; }
+    // The menu takes the pad: it is open, or it has just closed and a button
+    // that acts in it (A, B, both sticks) is still down.
+    [[nodiscard]] bool HoldsInput() const noexcept { return mOpen || mReleaseWait; }
+    void SetOpen(bool open) noexcept { mOpen = open; }
+    [[nodiscard]] size_t Selected() const noexcept { return mSelected; }
+    [[nodiscard]] const std::vector<Row>& Rows() const noexcept { return mRows; }
+    // The program overrides a row at start (no file is written, no change
+    // is reported): the row shows `value` and the comparison cycle leaves
+    // its bits alone. Used when the configured value cannot work (the fast
+    // shader pack is missing).
+    bool OverrideAtStart(const std::string& key, int value) noexcept {
+        for (auto& row : mRows) {
+            if (row.Key != key || value < 0 || static_cast<size_t>(value) >= row.Values.size()) continue;
+            row.Current = value;
+            mTouched |= RowBits(row);
+            return true;
+        }
+        return false;
+    }
+    [[nodiscard]] const Row* Find(const std::string& key) const noexcept {
+        for (const auto& row : mRows) {
+            if (row.Key == key) return &row;
+        }
+        return nullptr;
+    }
+
+    // The comparison-cycle bits the menu has turned from their configured
+    // state: xor them into the cycle's own bits.
+    [[nodiscard]] uint32_t MenuBits() const noexcept {
+        uint32_t bits = 0;
+        for (const auto& row : mRows) {
+            if (row.Values.empty()) continue;
+            bits ^= row.Values[static_cast<size_t>(row.Configured)].CycleState ^
+                    row.Values[static_cast<size_t>(row.Current)].CycleState;
+        }
+        return bits;
+    }
+    // Bits of every row the menu has changed in this run: the comparison
+    // cycle leaves them to the menu (it skips variants that use them).
+    [[nodiscard]] uint32_t TouchedBits() const noexcept { return mTouched; }
+
+    // The file action of a row's current value: nullopt deletes the file.
+    [[nodiscard]] const std::optional<std::string>& FileText(size_t rowIndex) const {
+        const Row& row = mRows[rowIndex];
+        return row.Values[static_cast<size_t>(row.Current)].FileText;
+    }
+
+  private:
+    // The next listed row from `from` in `direction` (+1 or -1), wrapping;
+    // `from` itself when no other row is listed.
+    [[nodiscard]] size_t Step(size_t from, int direction) const noexcept {
+        const size_t count = mRows.size();
+        if (count == 0U) return 0U;
+        size_t index = from % count;
+        for (size_t tried = 0; tried < count; ++tried) {
+            index = direction > 0 ? (index + 1U) % count : (index + count - 1U) % count;
+            if (!mRows[index].Hidden) return index;
+        }
+        return from % count;
+    }
+    static uint32_t RowBits(const Row& row) noexcept {
+        uint32_t bits = 0;
+        for (const auto& value : row.Values) bits |= value.CycleState;
+        return bits;
+    }
+
+    std::vector<Row> mRows;
+    bool mOpen = false;
+    size_t mSelected = 0;
+    double mComboSeconds = 0.0;
+    bool mComboFired = false;
+    uint32_t mTouched = 0;
+    Buttons mPrevious{};
+    bool mReleaseWait = false;
+    int mMoveDirection = 0;
+    double mMoveSeconds = 0.0;
+    int mMoveRepeats = 0;
+};
+
+} // namespace Oot3dNativeGame::SettingsMenu

@@ -1,0 +1,365 @@
+#pragma once
+
+// Layout of the single-screen presentation (ctr_single_screen.h): where each
+// element of a title's lower screen goes on the upper screen, by scene.
+//
+// Everything here is plain geometry with no dependency on the PICA queue, so
+// it is tested on its own (ctr_single_screen_layout_tests.cpp). The rules and
+// every number they use are data in ctr_single_screen_layout.cpp, in one
+// block at the top of that file.
+//
+// Coordinates:
+//  - lower screen: pixels, 320x240, origin top-left;
+//  - upper screen: pixels, 400x240, origin top-left;
+//  - target: the 240x400 render target both screens are drawn into, rotated
+//    a quarter turn. Target x runs along the screens' height, target y along
+//    their width.
+// The two functions that turn target or clip coordinates into screen pixels
+// (CtrLowerScreenPointFromNdc, CtrUpperScreenPointFromTarget) hold the
+// orientation assumptions listed in CLAUDE.md. They are consistent with each
+// other and with the measured lower display transfer (it starts 80 lines into
+// the target), but they have not been compared with a screenshot.
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace Oot3dNativeGame {
+
+inline constexpr float kCtrLowerScreenWidth = 320.0F;
+inline constexpr float kCtrLowerScreenHeight = 240.0F;
+inline constexpr float kCtrUpperScreenWidth = 400.0F;
+inline constexpr float kCtrUpperScreenHeight = 240.0F;
+// Viewport half sizes of the two passes in the rotated target.
+inline constexpr float kCtrTargetHalfWidth = 120.0F;
+inline constexpr float kCtrLowerTargetHalfHeight = 160.0F;
+inline constexpr float kCtrUpperTargetHalfHeight = 200.0F;
+
+struct CtrScreenPoint {
+    float X = 0.0F;
+    float Y = 0.0F;
+};
+
+// A rectangle in screen pixels. The default value is empty and grows with
+// Include().
+struct CtrLowerScreenRect {
+    float Left = 320.0F;
+    float Top = 240.0F;
+    float Right = 0.0F;
+    float Bottom = 0.0F;
+
+    [[nodiscard]] constexpr bool Valid() const noexcept { return Left < Right && Top < Bottom; }
+    [[nodiscard]] constexpr float Width() const noexcept { return Right - Left; }
+    [[nodiscard]] constexpr float Height() const noexcept { return Bottom - Top; }
+    [[nodiscard]] constexpr float CenterX() const noexcept { return (Left + Right) * 0.5F; }
+    [[nodiscard]] constexpr float CenterY() const noexcept { return (Top + Bottom) * 0.5F; }
+    [[nodiscard]] constexpr bool Contains(CtrScreenPoint point) const noexcept {
+        return point.X >= Left && point.X <= Right && point.Y >= Top && point.Y <= Bottom;
+    }
+    // other lies inside this rectangle grown by tolerance on every side.
+    [[nodiscard]] constexpr bool Contains(const CtrLowerScreenRect& other, float tolerance) const noexcept {
+        return other.Left >= Left - tolerance && other.Right <= Right + tolerance &&
+               other.Top >= Top - tolerance && other.Bottom <= Bottom + tolerance;
+    }
+    constexpr void Include(CtrScreenPoint point) noexcept {
+        if (point.X < Left) Left = point.X;
+        if (point.X > Right) Right = point.X;
+        if (point.Y < Top) Top = point.Y;
+        if (point.Y > Bottom) Bottom = point.Y;
+    }
+};
+
+// Where one lower-screen element goes on the upper screen: the lower-screen
+// point (AnchorX, AnchorY) lands on the upper-screen point (TargetX, TargetY)
+// and everything scales around it.
+struct CtrSingleScreenPlacement {
+    bool Hidden = false;
+    float Scale = 1.0F;
+    float AnchorX = 0.0F;
+    float AnchorY = 0.0F;
+    float TargetX = 0.0F;
+    float TargetY = 0.0F;
+    // Widescreen: the side of the picture the element keeps its distance
+    // from when the picture is wider than 400 pixels (-1 = left edge,
+    // +1 = right edge, 0 = it stays centred with the 400-pixel layout).
+    float WideSide = 0.0F;
+    // Widescreen: stretched over the whole widened picture instead (a copy
+    // of the frame, which holds the widened picture).
+    bool WideStretch = false;
+};
+
+// One draw of the lower pass as the layout sees it.
+struct CtrLowerScreenElement {
+    CtrLowerScreenRect Bounds;
+    uint16_t TextureWidth = 0;
+    uint16_t TextureHeight = 0;
+    uint32_t VertexCount = 0;
+    bool BoundsKnown = false;
+    // How many backdrop-sized draws the pass had issued up to and including
+    // this one. A screen drawn over another (the pause panel over the in-level
+    // screen) starts with its own backdrop, so its elements have a higher
+    // layer than the screen underneath even where their rectangles overlap.
+    uint8_t Layer = 0;
+    // Drawn after a dimming layer (IsCtrLowerScreenDimOverlay) in the same
+    // pass: part of whatever the game put in front of the dimmed screen.
+    bool AfterDimOverlay = false;
+    // Drawn after a frame copy in the same pass (IsCtrLowerScreenFrameCapture).
+    bool AfterFrameCapture = false;
+    // A piece of a message window (IsCtrLowerScreenWindowPiece) or drawn
+    // after one in the same pass: the window, its message and its buttons.
+    bool InWindow = false;
+    // A backdrop's vertex colour (the vertex program's colour output of its
+    // first vertex), when it could be computed: the lower screen's fades are
+    // backdrops whose alpha rises (the title prompt's fade after A).
+    std::array<float, 4> Color{};
+    bool ColorKnown = false;
+};
+
+enum class CtrSingleScreenScene : uint8_t {
+    Unknown,  // no known signature (title controls guide, transitions): nothing is drawn
+    Menu,     // a lower screen with button rows (file select, dialogs)
+    Course,   // in a level: status strip + reserve item
+    Pause,    // in a level, paused: button rows over the in-level screen
+    Map,      // world map: the level-progress panel
+    Dialog,   // outside a level, the lower screen dimmed behind a notice (on either screen)
+    MapPause, // world map, paused: two button rows over the map's lower screen
+    TitleMenu, // two button rows under a title of the upper screen (game over)
+    Window,   // a message window with one or two buttons, over whatever the lower screen showed
+    Title,      // title screen: controls guide and the start prompt
+    FileSelect, // file select: three file rows
+    FileInfo,   // file select, one file's details: paper card and copy/erase buttons
+    PhotoAlbumMenu, // photo album viewer: prev/next arrows, page badge, back and SD save
+};
+inline constexpr size_t kCtrSingleScreenSceneCount = 13;
+
+[[nodiscard]] std::string_view CtrSingleScreenSceneName(CtrSingleScreenScene scene) noexcept;
+// "menu", "course", "pause", "map", "dialog", "map_pause", "title_menu", "window", "title", "file_select", "file_info", "photo_album", "unknown"; false for anything else.
+[[nodiscard]] bool ParseCtrSingleScreenScene(std::string_view name, CtrSingleScreenScene& scene) noexcept;
+
+// A region of the lower screen and what happens to the elements inside it.
+struct CtrSingleScreenRegionRule {
+    std::string_view Name;
+    CtrLowerScreenRect Region;
+    CtrSingleScreenPlacement Placement;
+    // The rule applies to elements of at least this layer (0: any).
+    uint8_t MinimumLayer = 0;
+    // The rule applies only to elements drawn after a dimming layer.
+    bool RequiresAfterDimOverlay = false;
+    // The rule applies only to elements at least this wide (lower-screen
+    // pixels; 0: any). It tells a bar apart from the pieces drawn on it.
+    float MinimumWidth = 0.0F;
+    // The rule applies only to a message window's pieces (InWindow).
+    bool RequiresInWindow = false;
+    // The rule applies only to elements at least this tall (0: any).
+    float MinimumHeight = 0.0F;
+    // The rule applies only to elements at most this wide / tall (0: any).
+    float MaximumWidth = 0.0F;
+    float MaximumHeight = 0.0F;
+    // The rule applies only to elements with this texture size (0: any).
+    uint16_t TextureWidth = 0;
+    uint16_t TextureHeight = 0;
+};
+
+struct CtrSingleScreenSceneLayout {
+    CtrSingleScreenScene Scene = CtrSingleScreenScene::Unknown;
+    // First rule whose region contains the element wins.
+    std::span<const CtrSingleScreenRegionRule> Regions;
+    // Elements in no region.
+    CtrSingleScreenPlacement Default;
+};
+
+[[nodiscard]] const CtrSingleScreenSceneLayout& CtrSingleScreenLayoutFor(CtrSingleScreenScene scene) noexcept;
+
+// The scene a lower pass shows, from the rectangles of its draws.
+[[nodiscard]] CtrSingleScreenScene ClassifyCtrSingleScreenScene(
+    std::span<const CtrLowerScreenElement> elements) noexcept;
+
+// The lower screen's own backdrop: a draw that covers almost all of it.
+[[nodiscard]] bool IsCtrLowerScreenBackdrop(const CtrLowerScreenElement& element) noexcept;
+// A backdrop wider than the lower screen: the dark layer the game draws over
+// a screen that a notice has made inactive (measured 400 pixels wide).
+[[nodiscard]] bool IsCtrLowerScreenDimOverlay(const CtrLowerScreenElement& element) noexcept;
+// One of the four quarters of a message window's frame (the confirmation
+// windows of the game: "Return to the title screen?", Cancel / OK).
+[[nodiscard]] bool IsCtrLowerScreenWindowPiece(const CtrLowerScreenElement& element) noexcept;
+
+// A raw copy of the whole 240x400 target drawn over the lower screen: the
+// game fades the lower screen this way at some transitions (after a file is
+// chosen: the copy, then a white layer over the screen). Measured: one quad
+// of the lower pass with the bounds (-80, 0)-(400, 240) and a 256x512
+// texture.
+[[nodiscard]] bool IsCtrLowerScreenFrameCapture(const CtrLowerScreenElement& element) noexcept;
+// A fade layer of the lower screen: exactly the screen's rectangle, an 8x8
+// texture (a plain fill), white or black vertex colour (Color, ColorKnown),
+// alpha 0 to 1 (the title after A, a level's start). The wipe curtain's
+// layers are wider with a 32x32 texture; the world map's 8x64 layer is not one.
+[[nodiscard]] bool IsCtrLowerScreenFadeLayer(const CtrLowerScreenElement& element) noexcept;
+// The placement of the scene's item box (the rule named reserve_item), if the
+// scene has one: the stored item's 3D model is placed with it.
+[[nodiscard]] const CtrSingleScreenPlacement* CtrSingleScreenReserveItemPlacement(CtrSingleScreenScene scene) noexcept;
+// Off by default (TRIAEVUM_FADE_CAPTURE=1, config/fade_capture): a frame copy
+// is placed over the upper picture (lower x -80 at upper x 0, stretched with
+// 16:9) and a full-screen layer after it over the whole upper picture, in any
+// scene, so such a fade shows what the screen showed (the file rows). Raw
+// copies of the composed target are withheld until the lower pass has drawn,
+// so the copy holds the composed picture. In the frame before the fade the
+// game draws the copy over its own pieces; the copy shows the same picture
+// there, and the `dialog` rules would hide the pieces under it.
+void SetCtrSingleScreenFadeCapture(bool enabled) noexcept;
+[[nodiscard]] bool CtrSingleScreenFadeCapture() noexcept;
+
+// The rule that applies to an element in a scene: nullptr for the scene's
+// default (and for a backdrop or an element of unknown bounds, both hidden).
+[[nodiscard]] const CtrSingleScreenRegionRule* FindCtrSingleScreenRegionRule(
+    CtrSingleScreenScene scene, const CtrLowerScreenElement& element) noexcept;
+[[nodiscard]] CtrSingleScreenPlacement PlaceCtrLowerScreenElement(
+    CtrSingleScreenScene scene, const CtrLowerScreenElement& element) noexcept;
+
+// --- upper-screen pieces that move -------------------------------------------------
+
+// A scene may move or resize pieces of the upper screen's own 2D layer (the
+// PAUSE title moves up so that the title and the buttons placed under it sit
+// in the middle of the picture; the world map's reserve-item slot becomes
+// small). The upper-screen point (AnchorX, AnchorY) lands on
+// (TargetX, TargetY) and the piece scales around it; all in upper pixels.
+struct CtrUpperScreenPlacement {
+    bool Moves = false;
+    // The piece is not drawn at all (the 3DS's "3D" hint icons in a level).
+    bool Hidden = false;
+    float Scale = 1.0F;
+    float AnchorX = 0.0F;
+    float AnchorY = 0.0F;
+    float TargetX = 0.0F;
+    float TargetY = 0.0F;
+};
+
+// The scene has such a rule (its upper 2D draws have to be measured).
+[[nodiscard]] bool CtrSingleScreenSceneMovesUpperElements(CtrSingleScreenScene scene) noexcept;
+// A draw of the scene with this first texture can be subject to a rule. In a
+// level only a few small textures can (the hint icons), so the level's HUD is
+// not measured draw by draw.
+[[nodiscard]] bool CtrSingleScreenUpperRuleMayApply(CtrSingleScreenScene scene, uint16_t textureWidth,
+                                                    uint16_t textureHeight) noexcept;
+// The title draws its 2D layer (HUD, titles) with vertex programs whose
+// projection matrix starts at one of the first float uniforms, and its 3D
+// scene with programs that keep it elsewhere. firstRow: the uniform index of
+// the projection's first row (ctr_single_screen.cpp, FindProjectionRows).
+[[nodiscard]] bool CtrSingleScreenIsLayoutProjectionRow(uint32_t firstRow) noexcept;
+// The placement for a piece of the upper screen's 2D layer with these bounds
+// (upper pixels); Moves is false when no rule of the scene applies.
+// textureWidth/Height: the piece's first texture, 0 when not known (a rule
+// that tells pieces apart by their texture then goes by the place alone).
+[[nodiscard]] CtrUpperScreenPlacement PlaceCtrUpperScreenElement(CtrSingleScreenScene scene,
+                                                                 const CtrLowerScreenRect& upperBounds,
+                                                                 uint16_t textureWidth = 0,
+                                                                 uint16_t textureHeight = 0) noexcept;
+
+// The game's cutscene frame (CinemaFrame: black bars along the top and the
+// bottom edge of the upper screen, one draw of two quads), from a piece's
+// bounds and vertex count.
+[[nodiscard]] bool IsCtrUpperScreenCutsceneFrame(const CtrLowerScreenRect& upperBounds, uint32_t vertexCount) noexcept;
+// While the bars are up, the scene's lower-screen pieces are not drawn (on the
+// map the upper screen's own HUD is not there either: Mario arriving from the
+// intro).
+[[nodiscard]] bool CtrSingleScreenSceneHidesUnderCutsceneBars(CtrSingleScreenScene scene) noexcept;
+
+// --- placement math -------------------------------------------------------------
+
+// The viewport that draws a lower-pass draw at a placement: the lower pass's
+// own viewport scaled and moved inside the target. The corner is whole pixels
+// (the renderer's viewport state holds integers), so a placement is honoured
+// to within half a pixel; the functions below use the rounded corner, which is
+// what is drawn.
+struct CtrSingleScreenViewport {
+    float HalfWidth = kCtrTargetHalfWidth;
+    float HalfHeight = kCtrLowerTargetHalfHeight;
+    int16_t CornerX = 0;
+    int16_t CornerY = 0;
+    float Scale = 1.0F;
+};
+
+[[nodiscard]] CtrSingleScreenViewport CtrSingleScreenViewportFor(
+    const CtrSingleScreenPlacement& placement) noexcept;
+
+// Orientation assumptions (see the top of this file).
+// Lower-screen pixel of a clip-space point drawn with the lower pass's
+// viewport (corner 0,0, half size 120x160).
+[[nodiscard]] constexpr CtrScreenPoint CtrLowerScreenPointFromNdc(float ndcX, float ndcY) noexcept {
+    return {(1.0F - ndcY) * kCtrLowerTargetHalfHeight, (1.0F - ndcX) * kCtrTargetHalfWidth};
+}
+// Upper-screen pixel of a target pixel.
+[[nodiscard]] constexpr CtrScreenPoint CtrUpperScreenPointFromTarget(float targetX, float targetY) noexcept {
+    return {kCtrUpperScreenWidth - targetY, kCtrUpperScreenHeight - targetX};
+}
+// Target pixel of a clip-space point under a viewport.
+[[nodiscard]] constexpr CtrScreenPoint CtrTargetPointFromNdc(const CtrSingleScreenViewport& viewport, float ndcX,
+                                                             float ndcY) noexcept {
+    return {static_cast<float>(viewport.CornerX) + (ndcX + 1.0F) * viewport.HalfWidth,
+            static_cast<float>(viewport.CornerY) + (ndcY + 1.0F) * viewport.HalfHeight};
+}
+
+// Widescreen: where a 2D element of the upper image goes when the presented
+// picture is wider than the 400 native pixels. Stretch: over the whole
+// widened width, like the scene (backgrounds, fades, bars across the screen).
+// Otherwise it keeps its size and moves with a side: Shift -1 = its distance
+// from the left edge is kept, +1 = from the right edge, 0 = centred.
+struct CtrWidescreenPlacement {
+    bool Stretch = false;
+    float Shift = 0.0F;
+
+    bool operator==(const CtrWidescreenPlacement&) const = default;
+};
+
+// `left`/`right`: the element's extent in upper-screen pixels (0..400);
+// known = false when it could not be measured.
+[[nodiscard]] CtrWidescreenPlacement PlaceCtrWidescreenElement(bool known, float left, float right) noexcept;
+
+// The viewport that draws an upper-pass draw at a placement: the upper pass's
+// own viewport (corner 0,0, half size 120x200) scaled and moved. wideFactor:
+// 1, or for a draw that is stretched over a widened target with its
+// projection narrowed by the same factor (ctr_single_screen.h, widescreen),
+// that factor: the piece then lands where a piece at the target would be on
+// the widened picture.
+[[nodiscard]] CtrSingleScreenViewport CtrUpperScreenViewportFor(const CtrUpperScreenPlacement& placement,
+                                                                float wideFactor = 1.0F) noexcept;
+// Upper-screen pixel where such a viewport (wideFactor 1) draws the upper
+// pixel `upper` of the unmoved picture.
+[[nodiscard]] CtrScreenPoint CtrUpperToMovedUpper(const CtrSingleScreenViewport& viewport,
+                                                  CtrScreenPoint upper) noexcept;
+
+// Upper-screen pixel where a lower-screen pixel is drawn by the viewport, and
+// the inverse.
+[[nodiscard]] CtrScreenPoint CtrLowerToUpper(const CtrSingleScreenViewport& viewport, CtrScreenPoint lower) noexcept;
+[[nodiscard]] CtrScreenPoint CtrUpperToLower(const CtrSingleScreenViewport& viewport, CtrScreenPoint upper) noexcept;
+// Upper-screen rectangle of a lower-screen rectangle.
+[[nodiscard]] CtrLowerScreenRect CtrLowerToUpper(const CtrSingleScreenViewport& viewport,
+                                                 const CtrLowerScreenRect& lower) noexcept;
+
+// --- positions other code needs -----------------------------------------------
+
+// Lower-screen point a tap must hit to take the reserve item out in a level.
+[[nodiscard]] CtrScreenPoint CtrCourseReserveItemTouchPoint() noexcept;
+
+// Button hints for what the 3DS did by touch (drawn as an overlay in the
+// style of the Switch's own Mario games): on the world map L before the
+// first world tab and R after the last (L/R switch worlds), minus beside the
+// Mario/Luigi button; in a level D-pad Up beside the stored item's ring.
+enum class CtrButtonHintKind : uint8_t { L, R, Minus, DpadUp };
+struct CtrButtonHint {
+    CtrButtonHintKind Kind = CtrButtonHintKind::L;
+    // Centre on the presented upper picture (x 0 to 400 times the widescreen
+    // factor, y 0-240), and the height of the icon there.
+    CtrScreenPoint Center;
+    float Height = 0.0F;
+};
+// selectedWorldTab: 0-7 or negative (unknown); characterButton: the
+// Mario/Luigi button is on the map's lower screen.
+[[nodiscard]] std::vector<CtrButtonHint> CtrSingleScreenButtonHints(CtrSingleScreenScene scene, int selectedWorldTab,
+                                                                    bool characterButton, float wideFactor);
+// Lower-screen point a tap must hit on the world map to switch between Mario
+// and Luigi (the button exists once Luigi is unlocked).
+[[nodiscard]] CtrScreenPoint CtrMapCharacterButtonTouchPoint() noexcept;
+
+} // namespace Oot3dNativeGame

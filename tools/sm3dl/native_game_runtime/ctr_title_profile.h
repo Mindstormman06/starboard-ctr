@@ -1,0 +1,106 @@
+#pragma once
+
+// CTR title runtime profile for Super Mario 3D Land.
+// Configures title-specific input shortcuts, single-screen layout, GSP frame
+// boundary detection, and host service policies.
+
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+namespace Oot3dNativeGame {
+
+enum class CtrTitleKind : uint8_t {
+    Generic,
+};
+
+// How the runtime detects game frame boundaries (ctr_frame_boundary.h).
+enum class CtrFrameBoundarySource : uint8_t {
+    // Framebuffer commit in GSP presented on VBlank.
+    GspPresent,
+};
+
+// A button that also taps a point of the lower screen for a few guest input
+// refreshes: an action the title only offers on its touch screen, made
+// reachable from the pad (oot3d_native_a32_input.h, ApplyCtrTitleTouchShortcut).
+struct CtrTitleTouchShortcut {
+    // 3DS pad bit(s) that start the tap; 0 = no shortcut.
+    uint32_t ButtonMask = 0;
+    // Lower-screen position (320x240, origin top-left).
+    uint16_t TouchX = 0;
+    uint16_t TouchY = 0;
+    // Guest input refreshes the touch stays down.
+    uint8_t HoldRefreshes = 0;
+    // The button itself is not passed to the title while the shortcut is
+    // allowed. Off: the title sees the button and the touch.
+    bool ConsumeButton = false;
+};
+
+struct CtrTitleProfile {
+    CtrTitleKind Kind = CtrTitleKind::Generic;
+    std::optional<uint64_t> TitleId;
+    // Probe file prefix (save data, reports).
+    std::string_view Name = "sm3dl";
+    // Hand-written native overrides at fixed guest PCs (unused for SM3DL).
+    bool ManualCompiledFunctions = false;
+    // Guest overrides table (unused for SM3DL).
+    bool GuestOverrides = false;
+    // srv:GetServiceHandle on an unknown service returns a logging stub session
+    // instead of halting boot.
+    bool StubUnknownServices = true;
+    // WaitSynchronization1/N honour real timeouts (0 = poll, >0 = deadline).
+    bool KernelWaitTimeouts = true;
+    // Fixed probe RTC (ms since CTR epoch "1900"; see
+    // NativeA32CtrHostConfig::FixedDateTimeMilliseconds).
+    uint64_t ProbeDateTimeMilliseconds = 3530649600000ULL; // 2011-11-18
+    // Legacy fixed-PC guest hooks (off for SM3DL; whole-AOT only).
+    bool LegacyGuestHooks = false;
+    // Legacy top-screen UI profile (off for SM3DL).
+    bool TopScreenUi = false;
+    // Lower screen as picture-in-picture when single-screen mode is disabled.
+    bool BottomScreenPictureInPicture = true;
+    // Sub-rectangle display transfers run on GPU (SM3DL draws its bottom screen
+    // into the lower lines of the upper render target).
+    bool SubRectDisplayTransfers = true;
+    // Frame boundary source: GSP framebuffer commit presented on VBlank.
+    CtrFrameBoundarySource FrameBoundary = CtrFrameBoundarySource::GspPresent;
+    // Single-screen presentation (ctr_single_screen.h): the lower screen's
+    // elements are drawn over the upper image and a touch on the window goes
+    // back to the lower screen through the composer.
+    bool SingleScreen = true;
+    // Only while the lower screen shows the in-level layout
+    // (CtrSingleScreenScene::Course).
+    CtrTitleTouchShortcut ReserveItemShortcut{1U << 6U, 160U, 131U, 3U, false};
+    // Only while the lower screen shows the world map
+    // (CtrSingleScreenScene::Map): the Mario/Luigi button.
+    CtrTitleTouchShortcut MapCharacterShortcut{1U << 2U, 292U, 192U, 3U, true};
+    // Only on the world map: L and R (and ZL/ZR with ZlZrAsShoulders) tap the
+    // world tab left or right of the selected one (ApplyCtrMapWorldShortcut;
+    // the tabs are touch-only on the 3DS).
+    bool MapWorldTabShortcut = true;
+    // The title reads no ZL/ZR (an original-3DS game): the Switch's ZL and
+    // ZR also press L and R (config/zlzr_as_lr containing 0 turns it off).
+    bool ZlZrAsShoulders = true;
+    // The title turns its camera with D-pad left/right and reads no right
+    // stick: in a level the right stick also holds D-pad left or right
+    // (config/rstick_camera containing 0 turns it off).
+    bool RightStickTurnsCamera = true;
+    // The title reads the pad once per game step and makes a long jump only
+    // when the crouch was seen a step before the jump: a jump pressed with a
+    // fresh crouch is passed up to two refreshes later, in the next step
+    // (oot3d_native_a32_input.h; config/crouch_jump_buffer containing 0
+    // turns it off).
+    bool CrouchJumpBuffer = true;
+};
+
+inline CtrTitleProfile GenericTitleProfile(std::optional<uint64_t> titleId = std::nullopt) {
+    CtrTitleProfile profile;
+    profile.TitleId = titleId;
+    return profile;
+}
+
+inline CtrTitleProfile SelectCtrTitleProfile(std::optional<uint64_t> titleId) {
+    return GenericTitleProfile(titleId);
+}
+
+} // namespace Oot3dNativeGame

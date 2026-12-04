@@ -1,0 +1,579 @@
+// Host tests for the pure raw PICA TextureCopy rules shared by the OpenGL and
+// deko3d backends (gfx_pica_raw_texture_copy.h). Does not open a GL context or
+// touch Switch GPU APIs; the row-orientation check compares the simulated
+// flipped capture + region blit against EncodePicaFramebuffer + raw byte copy
+// + DecodePicaTextureRgba8.
+#include "fast/backends/gfx_pica_raw_texture_copy.h"
+#include "fast/renderer3ds/pica_framebuffer_encode.h"
+#include "oot3d/renderer/pica_texture_decode.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace Fast::PicaRawCopy;
+using Fast::Renderer3ds::PicaDisplayTransferView;
+using Fast::Renderer3ds::PicaRawCopySpan;
+using Fast::Renderer3ds::PicaTextureCopyPins;
+using Fast::Renderer3ds::PicaTextureCopyReference;
+using Fast::Renderer3ds::PicaTextureView;
+
+const char* gSection = "init";
+
+void Require(bool condition, const char* message) {
+    if (!condition) {
+        std::fprintf(stderr, "oot3d_pica_raw_texture_copy_tests: [%s] FAIL: %s\n", gSection, message);
+        std::exit(1);
+    }
+}
+
+void TestConfigAndFormats() {
+    gSection = "config_and_formats";
+    Require(ParseGpuRawCopiesConfig(""), "empty file enables gpu_raw_copies");
+    Require(ParseGpuRawCopiesConfig("  \r\n"), "whitespace-only file enables gpu_raw_copies");
+    Require(ParseGpuRawCopiesConfig("1\n"), "1 enables gpu_raw_copies");
+    Require(ParseGpuRawCopiesConfig("true"), "non-zero text enables gpu_raw_copies");
+    Require(!ParseGpuRawCopiesConfig("0"), "0 disables gpu_raw_copies");
+    Require(!ParseGpuRawCopiesConfig("  0\r\n"), "leading whitespace before 0 disables gpu_raw_copies");
+
+    // Framebuffer 0 RGBA8 -> texture 0, 1 RGB8 -> 1, 2 RGB565 -> 3, 3 RGBA5551 -> 2, 4 RGBA4444 -> 4.
+    Require(FramebufferFormatMatchesTextureFormat(0U, 0U), "RGBA8 matches");
+    Require(FramebufferFormatMatchesTextureFormat(1U, 1U), "RGB8 matches");
+    Require(FramebufferFormatMatchesTextureFormat(2U, 3U), "framebuffer RGB565 matches texture RGB565 (3)");
+    Require(FramebufferFormatMatchesTextureFormat(3U, 2U), "framebuffer RGBA5551 matches texture RGBA5551 (2)");
+    Require(FramebufferFormatMatchesTextureFormat(4U, 4U), "RGBA4444 matches");
+    Require(!FramebufferFormatMatchesTextureFormat(2U, 2U), "swapped 16-bit formats do not cross-match");
+    Require(!FramebufferFormatMatchesTextureFormat(0U, 12U), "ETC1 never matches a framebuffer format");
+    Require(FramebufferFormatCarriesAlpha(0U) && !FramebufferFormatCarriesAlpha(1U) &&
+                !FramebufferFormatCarriesAlpha(2U) && FramebufferFormatCarriesAlpha(3U) &&
+                FramebufferFormatCarriesAlpha(4U),
+            "framebuffer alpha formats");
+    Require(TextureFormatCarriesAlpha(0U) && !TextureFormatCarriesAlpha(1U) && TextureFormatCarriesAlpha(2U) &&
+                !TextureFormatCarriesAlpha(3U) && TextureFormatCarriesAlpha(4U),
+            "texture alpha formats");
+}
+
+void TestSpanWalkAndWholeRowCoverage() {
+    gSection = "spans_and_whole_rows";
+    // Contiguous 240x400 RGBA8 copy: 384,000 bytes, InputWidth/InputHeight = 0.
+    PicaDisplayTransferView linear{};
+    linear.CompletionId = 10U;
+    linear.RenderTargetNamespace = 2U;
+    linear.InputPhysicalAddress = 0x18000080U;
+    linear.OutputPhysicalAddress = 0x18100000U;
+    linear.TextureCopyBytes = 240U * 400U * 4U;
+
+    std::vector<PicaRawCopySpan> spans;
+    uint64_t inputEnd = 0U;
+    uint64_t outputEnd = 0U;
+    std::string error;
+    Require(WalkRawCopySpans(linear, spans, inputEnd, outputEnd, &error), "contiguous copy walks");
+    Require(spans.size() == 1U && spans[0].ByteCount == 384000U, "one contiguous span");
+    Require(inputEnd == 0x18000080ULL + 384000ULL && outputEnd == 0x18100000ULL + 384000ULL, "contiguous ends");
+    Require(CoversWholeSourceRows(spans, 0x18000080U, 240U, 400U, 0U), "full 240x400 covers whole source rows");
+
+    // 240x400 RGBA8 source written into the left 240 columns of a 256x512 tiled texture:
+    // 50 tile-rows of 7680 bytes (480 * 16), output gap 512 bytes (32 * 16) per tile-row.
+    PicaDisplayTransferView strided{};
+    strided.CompletionId = 11U;
+    strided.RenderTargetNamespace = 2U;
+    strided.InputPhysicalAddress = 0x18000080U;
+    strided.OutputPhysicalAddress = 0x18200000U;
+    strided.InputWidth = 480U;
+    strided.InputHeight = 0U;
+    strided.OutputWidth = 480U;
+    strided.OutputHeight = 32U;
+    strided.TextureCopyBytes = 240U * 400U * 4U;
+    Require(WalkRawCopySpans(strided, spans, inputEnd, outputEnd, &error), "strided 240->256 copy walks");
+    Require(spans.size() == 50U, "50 tile-row spans");
+    Require(CoversWholeSourceRows(spans, 0x18000080U, 240U, 400U, 0U),
+            "strided destination still covers whole source rows after coalescing");
+
+    // Lower-screen slice starting 80 lines into 240x400 (offset 76,800 bytes, 320 lines = 307,200 bytes).
+    const std::vector<PicaRawCopySpan> subBand{{0x18000080U + 76800U, 0x18300000U, 307200U}};
+    Require(CoversWholeSourceRows(subBand, 0x18000080U, 240U, 400U, 0U), "8-line aligned sub-band covers whole rows");
+
+    // Partial row: 128 columns of 240 (4096 bytes per 8-row strip, gap 3584 bytes in source).
+    PicaDisplayTransferView partialRow{};
+    partialRow.CompletionId = 12U;
+    partialRow.InputPhysicalAddress = 0x18000080U;
+    partialRow.OutputPhysicalAddress = 0x18300000U;
+    partialRow.InputWidth = 256U; // 4096 bytes
+    partialRow.InputHeight = 224U; // 3584 bytes gap
+    partialRow.OutputWidth = 256U;
+    partialRow.OutputHeight = 0U;
+    partialRow.TextureCopyBytes = 4096U * 16U;
+    Require(WalkRawCopySpans(partialRow, spans, inputEnd, outputEnd, &error), "partial-row spans walk");
+    Require(!CoversWholeSourceRows(spans, 0x18000080U, 240U, 400U, 0U), "partial-row copy rejected as whole-row");
+
+    // Single 8x8 tile (256 bytes) and unaligned start.
+    const std::vector<PicaRawCopySpan> oneTile{{0x18000080U, 0x18300000U, 256U}};
+    Require(!CoversWholeSourceRows(oneTile, 0x18000080U, 240U, 400U, 0U), "single tile is not a whole row");
+    const std::vector<PicaRawCopySpan> unaligned{{0x18000080U + 256U, 0x18300000U, 7680U}};
+    Require(!CoversWholeSourceRows(unaligned, 0x18000080U, 240U, 400U, 0U), "unaligned start rejected");
+
+    // Invalid transfer parameters.
+    PicaDisplayTransferView bad = linear;
+    bad.Present = true;
+    Require(!WalkRawCopySpans(bad, spans, inputEnd, outputEnd, &error), "Present raw copy rejected");
+    bad = linear;
+    bad.CompletionId = 0U;
+    Require(!WalkRawCopySpans(bad, spans, inputEnd, outputEnd, &error), "zero CompletionId rejected");
+    bad = linear;
+    bad.TextureCopyBytes = 8U; // rounds down to 0
+    Require(!WalkRawCopySpans(bad, spans, inputEnd, outputEnd, &error), "sub-16-byte copy rejected");
+    bad = linear;
+    bad.InputHeight = 4U;
+    bad.InputWidth = 0U;
+    Require(!WalkRawCopySpans(bad, spans, inputEnd, outputEnd, &error), "zero strided width rejected");
+    bad = linear;
+    bad.InputPhysicalAddress = 0xFFFFFF00U;
+    Require(!WalkRawCopySpans(bad, spans, inputEnd, outputEnd, &error), "32-bit wrap rejected");
+}
+
+void TestTargetSelection() {
+    gSection = "target_selection";
+    PicaDisplayTransferView copy{};
+    copy.CompletionId = 20U;
+    copy.RenderTargetNamespace = 2U;
+    copy.InputPhysicalAddress = 0x18000080U;
+    copy.OutputPhysicalAddress = 0x18200000U;
+    copy.TextureCopyBytes = 240U * 400U * 4U;
+
+    const std::vector<TargetCandidate> targets{
+        {0U, 1U, 0x18000080U, 240U, 400U, 0U, 5U},
+        {1U, 2U, 0x18000080U, 240U, 400U, 0U, 9U},
+        {2U, 2U, 0x18100000U, 240U, 320U, 0U, 3U},
+    };
+    RawCopyPlan plan;
+    std::string error;
+    Require(PlanRawTextureCopy(copy, targets, false, plan, &error) && plan.SourceTargetIndex == 1U,
+            "picks matching target in transfer namespace");
+
+    // Cross-namespace fallback only when allowed (DependencyFlush in ns 1 when skipNativeReplay skipped ns 1).
+    PicaDisplayTransferView flushCopy = copy;
+    flushCopy.RenderTargetNamespace = 1U;
+    const std::vector<TargetCandidate> visualOnly{
+        {0U, 2U, 0x18000080U, 240U, 400U, 0U, 12U},
+    };
+    Require(!PlanRawTextureCopy(flushCopy, visualOnly, false, plan, &error),
+            "cross-namespace source rejected without fallback");
+    Require(PlanRawTextureCopy(flushCopy, visualOnly, true, plan, &error) && plan.SourceTargetIndex == 0U,
+            "cross-namespace source allowed for MaterializeGuest fallback");
+
+    // Ambiguous distinct colour targets in the same namespace.
+    const std::vector<TargetCandidate> ambiguousTargets{
+        {0U, 2U, 0x18000000U, 240U, 512U, 0U, 1U},
+        {1U, 2U, 0x18000080U, 240U, 400U, 0U, 2U},
+    };
+    Require(!PlanRawTextureCopy(copy, ambiguousTargets, false, plan, &error) &&
+                error.find("ambiguous") != std::string::npos,
+            "overlapping distinct colour targets rejected as ambiguous");
+
+    // Same colour buffer paired with two depth buffers: latest Version wins.
+    const std::vector<TargetCandidate> sharedColor{
+        {0U, 2U, 0x18000080U, 240U, 400U, 0U, 4U},
+        {1U, 2U, 0x18000080U, 240U, 400U, 0U, 11U},
+    };
+    Require(PlanRawTextureCopy(copy, sharedColor, false, plan, &error) && plan.SourceTargetIndex == 1U,
+            "same colour target with newer version wins");
+
+    // Destination overlaps an active colour attachment in the same namespace.
+    PicaDisplayTransferView aliasCopy = copy;
+    aliasCopy.OutputPhysicalAddress = 0x18100000U + 1024U;
+    Require(!PlanRawTextureCopy(aliasCopy, targets, false, plan, &error) &&
+                error.find("aliases") != std::string::npos,
+            "destination overlapping active attachment rejected");
+}
+
+void TestConsumerResolutionAndScaling() {
+    gSection = "consumer_resolution";
+    struct SurfaceEntry {
+        CopySurfaceMeta Meta;
+    };
+    std::map<uint64_t, SurfaceEntry> surfaces;
+    std::map<ProducerKey, uint64_t> producers;
+
+    // 1. Direct 1:1 bind: 256x256 target at 2x scale (512x512) copied into 256x256 texture.
+    {
+        CopySurfaceMeta meta;
+        meta.Identity = 1U;
+        meta.Namespace = 2U;
+        meta.CompletionId = 100U;
+        meta.AfterDrawSubmissionId = 50U;
+        meta.DestinationAddress = 0x18400000U;
+        meta.SourceAddress = 0x18000000U;
+        meta.SourceWidth = 256U;
+        meta.SourceHeight = 256U;
+        meta.SourceFormat = 0U;
+        meta.ImageWidth = 512U;
+        meta.ImageHeight = 512U;
+        meta.Spans.push_back({0x18000000U, 0x18400000U, 256U * 256U * 4U});
+        surfaces[1U] = {meta};
+        producers[{2U, 100U, 50U}] = 1U;
+
+        const std::array<PicaTextureCopyReference, 1> refs{{{100U, 50U, 0x18400000U, 256U * 256U * 4U}}};
+        PicaTextureView view{};
+        view.PhysicalAddress = 0x18400000U;
+        view.Width = 256U;
+        view.Height = 256U;
+        view.NativeFormat = 0U;
+        view.CopyReferences = refs;
+
+        CopyConsumerResolution res;
+        std::string error;
+        const auto lookup = [&](const ProducerKey& key) -> const CopySurfaceMeta* {
+            const auto it = producers.find(key);
+            return it == producers.end() ? nullptr : &surfaces.at(it->second).Meta;
+        };
+        Require(ResolveCopyConsumer(view, 2U, 1U, lookup, res, &error), "1:1 copy consumer resolves");
+        Require(res.DirectBind && res.DirectSurfaceIdentity == 1U, "1:1 surface uses DirectBind");
+        Require(res.CoversDeclaredLayout && res.ImageWidth == 512U && res.ImageHeight == 512U, "1:1 scaled extent");
+        Require(!ResolveCopyConsumer(view, 2U, 2U, lookup, res, &error), "mipmapped copy consumer rejected");
+    }
+
+    // 2. 240x400 target at 4.5x docked scale (1080x1800) strided into a 256x512 PICA texture.
+    {
+        PicaDisplayTransferView strided{};
+        strided.CompletionId = 200U;
+        strided.RenderTargetNamespace = 2U;
+        strided.AfterDrawSubmissionId = 90U;
+        strided.InputPhysicalAddress = 0x18000080U;
+        strided.OutputPhysicalAddress = 0x18500000U;
+        strided.InputWidth = 480U;
+        strided.InputHeight = 0U;
+        strided.OutputWidth = 480U;
+        strided.OutputHeight = 32U;
+        strided.TextureCopyBytes = 240U * 400U * 4U;
+
+        CopySurfaceMeta meta;
+        meta.Identity = 2U;
+        meta.Namespace = 2U;
+        meta.CompletionId = 200U;
+        meta.AfterDrawSubmissionId = 90U;
+        meta.DestinationAddress = 0x18500000U;
+        meta.SourceAddress = 0x18000080U;
+        meta.SourceWidth = 240U;
+        meta.SourceHeight = 400U;
+        meta.SourceFormat = 0U;
+        meta.ImageWidth = 1080U;  // 240 * 4.5
+        meta.ImageHeight = 1800U; // 400 * 4.5
+        uint64_t inEnd = 0U, outEnd = 0U;
+        Require(WalkRawCopySpans(strided, meta.Spans, inEnd, outEnd), "strided spans walk");
+        surfaces[2U] = {meta};
+        producers[{2U, 200U, 90U}] = 2U;
+
+        std::vector<PicaTextureCopyReference> refs;
+        for (const auto& span : meta.Spans) {
+            refs.push_back({200U, 90U, span.DestinationAddress, span.ByteCount});
+        }
+        PicaTextureView view{};
+        view.PhysicalAddress = 0x18500000U;
+        view.Width = 256U;
+        view.Height = 512U;
+        view.NativeFormat = 0U;
+        view.CopyReferences = refs;
+
+        const auto lookup = [&](const ProducerKey& key) -> const CopySurfaceMeta* {
+            const auto it = producers.find(key);
+            return it == producers.end() ? nullptr : &surfaces.at(it->second).Meta;
+        };
+        CopyConsumerResolution res;
+        std::string error;
+        Require(ResolveCopyConsumer(view, 2U, 1U, lookup, res, &error), "240x400 -> 256x512 resolves");
+        Require(!res.DirectBind, "padded power-of-two layout uses derived blit, not DirectBind");
+        Require(!res.CoversDeclaredLayout, "240x400 inside 256x512 leaves uncovered padding");
+        Require(res.ImageWidth == 1152U && res.ImageHeight == 2304U, "exact 4.5x derived extent 1152x2304");
+        Require(res.Groups.size() == 1U && res.Groups[0].Regions.size() == 1U, "coalesced into single 240x400 region");
+        const ScaledBlitRect rect = ScaleCopyRegion(res.Groups[0].Regions[0], meta, view.Width, view.Height,
+                                                    res.ImageWidth, res.ImageHeight);
+        Require(rect.SourceX0 == 0U && rect.SourceY0 == 0U && rect.SourceX1 == 1080U && rect.SourceY1 == 1800U &&
+                    rect.DestinationX0 == 0U && rect.DestinationY0 == 0U && rect.DestinationX1 == 1080U &&
+                    rect.DestinationY1 == 1800U,
+                "4.5x docked blit copies 1080x1800 1:1 into top-left of 1152x2304");
+
+        // ReferenceIdentity is independent of reference order.
+        std::reverse(refs.begin(), refs.end());
+        view.CopyReferences = refs;
+        CopyConsumerResolution reversedRes;
+        Require(ResolveCopyConsumer(view, 2U, 1U, lookup, reversedRes, &error) &&
+                    reversedRes.ReferenceIdentity == res.ReferenceIdentity,
+                "ReferenceIdentity is order-independent");
+    }
+
+    // 3. Multi-producer composition (three slices 2036, 2040, 2044 covering 256 + 128 + 16 = 400 rows).
+    {
+        const std::array<uint32_t, 3> sliceRows{256U, 128U, 16U};
+        const std::array<uint64_t, 3> completionIds{2036U, 2040U, 2044U};
+        uint32_t rowCursor = 0U;
+        std::vector<PicaTextureCopyReference> allRefs;
+        for (size_t i = 0U; i < 3U; ++i) {
+            PicaDisplayTransferView slice{};
+            slice.CompletionId = completionIds[i];
+            slice.RenderTargetNamespace = 2U;
+            slice.AfterDrawSubmissionId = 300U + i;
+            slice.InputPhysicalAddress = 0x18000080U + rowCursor * 240U * 4U;
+            slice.OutputPhysicalAddress = 0x18600000U + rowCursor * 256U * 4U;
+            slice.InputWidth = 480U;
+            slice.InputHeight = 0U;
+            slice.OutputWidth = 480U;
+            slice.OutputHeight = 32U;
+            slice.TextureCopyBytes = 240U * sliceRows[i] * 4U;
+
+            CopySurfaceMeta meta;
+            meta.Identity = 10U + i;
+            meta.Namespace = 2U;
+            meta.CompletionId = completionIds[i];
+            meta.AfterDrawSubmissionId = 300U + i;
+            meta.DestinationAddress = slice.OutputPhysicalAddress;
+            meta.SourceAddress = 0x18000080U;
+            meta.SourceWidth = 240U;
+            meta.SourceHeight = 400U;
+            meta.SourceFormat = 0U;
+            meta.ImageWidth = 720U;
+            meta.ImageHeight = 1200U;
+            uint64_t inEnd = 0U, outEnd = 0U;
+            Require(WalkRawCopySpans(slice, meta.Spans, inEnd, outEnd), "slice spans walk");
+            for (const auto& span : meta.Spans) {
+                allRefs.push_back({completionIds[i], 300U + i, span.DestinationAddress, span.ByteCount});
+            }
+            surfaces[meta.Identity] = {meta};
+            producers[{2U, completionIds[i], 300U + i}] = meta.Identity;
+            rowCursor += sliceRows[i];
+        }
+
+        PicaTextureView view{};
+        view.PhysicalAddress = 0x18600000U;
+        view.Width = 256U;
+        view.Height = 512U;
+        view.NativeFormat = 0U;
+        view.CopyReferences = allRefs;
+        const auto lookup = [&](const ProducerKey& key) -> const CopySurfaceMeta* {
+            const auto it = producers.find(key);
+            return it == producers.end() ? nullptr : &surfaces.at(it->second).Meta;
+        };
+        CopyConsumerResolution res;
+        std::string error;
+        Require(ResolveCopyConsumer(view, 2U, 1U, lookup, res, &error), "three-slice multi-producer copy resolves");
+        Require(res.Groups.size() == 3U && res.ImageWidth == 768U && res.ImageHeight == 1536U,
+                "three groups at 3x scale");
+    }
+
+    // 4. Superseded 30 fps frame: copy captured only during DependencyFlush (ns 1), sampled in visual ns 2.
+    {
+        CopySurfaceMeta depMeta;
+        depMeta.Identity = 30U;
+        depMeta.Namespace = 1U;
+        depMeta.CompletionId = 500U;
+        depMeta.AfterDrawSubmissionId = 410U;
+        depMeta.DestinationAddress = 0x18700000U;
+        depMeta.SourceAddress = 0x18000000U;
+        depMeta.SourceWidth = 256U;
+        depMeta.SourceHeight = 256U;
+        depMeta.SourceFormat = 0U;
+        depMeta.ImageWidth = 512U;
+        depMeta.ImageHeight = 512U;
+        depMeta.Spans.push_back({0x18000000U, 0x18700000U, 256U * 256U * 4U});
+        surfaces[30U] = {depMeta};
+        producers[{1U, 500U, 410U}] = 30U;
+
+        const auto fallbackLookup = [&](const ProducerKey& key) {
+            return FindCopyProducerSurface(producers, surfaces, key);
+        };
+        const std::array<PicaTextureCopyReference, 1> refs{{{500U, 410U, 0x18700000U, 256U * 256U * 4U}}};
+        PicaTextureView view{};
+        view.PhysicalAddress = 0x18700000U;
+        view.Width = 256U;
+        view.Height = 256U;
+        view.NativeFormat = 0U;
+        view.CopyReferences = refs;
+
+        CopyConsumerResolution res;
+        Require(ResolveCopyConsumer(view, 2U, 1U, fallbackLookup, res) && res.DirectSurfaceIdentity == 30U,
+                "visual namespace consumer falls back to DependencyFlush capture when frame was superseded");
+
+        CopySurfaceMeta visMeta = depMeta;
+        visMeta.Identity = 31U;
+        visMeta.Namespace = 2U;
+        surfaces[31U] = {visMeta};
+        producers[{2U, 500U, 410U}] = 31U;
+        Require(ResolveCopyConsumer(view, 2U, 1U, fallbackLookup, res) && res.DirectSurfaceIdentity == 31U,
+                "consumer prefers its own namespace when both namespaces captured the copy");
+    }
+}
+
+void TestRowOrientationAgainstNativeOracle() {
+    gSection = "row_orientation_oracle";
+    // Build a 16x24 RGBA8 attachment (window row 0 at bottom, row 23 at top)
+    // and copy it with a 2-tile output gap into a 32x32 tiled PICA texture.
+    constexpr uint32_t kSrcW = 16U;
+    constexpr uint32_t kSrcH = 24U;
+    constexpr uint32_t kDstW = 32U;
+    constexpr uint32_t kDstH = 32U;
+
+    std::vector<uint8_t> attachment(kSrcW * kSrcH * 4U);
+    for (uint32_t wy = 0U; wy < kSrcH; ++wy) {
+        for (uint32_t wx = 0U; wx < kSrcW; ++wx) {
+            auto* px = attachment.data() + (wy * kSrcW + wx) * 4U;
+            px[0] = static_cast<uint8_t>(wx * 11U + 3U);
+            px[1] = static_cast<uint8_t>(wy * 9U + 7U);
+            px[2] = static_cast<uint8_t>((wx ^ wy) * 5U);
+            px[3] = 255U;
+        }
+    }
+
+    // Native CPU path: encode attachment -> GSP strided TextureCopy -> decode texture.
+    const std::vector<uint8_t> nativeSrc =
+        Fast::Renderer3ds::EncodePicaFramebuffer(attachment, kSrcW, kSrcH, kSrcW, kSrcH, 0U);
+    PicaDisplayTransferView copy{};
+    copy.CompletionId = 1U;
+    copy.RenderTargetNamespace = 2U;
+    copy.AfterDrawSubmissionId = 1U;
+    copy.InputPhysicalAddress = 0x18000000U;
+    copy.OutputPhysicalAddress = 0x18100000U;
+    copy.InputWidth = (kSrcW * 8U * 4U) / 16U;
+    copy.InputHeight = 0U;
+    copy.OutputWidth = (kSrcW * 8U * 4U) / 16U;
+    copy.OutputHeight = ((kDstW - kSrcW) * 8U * 4U) / 16U;
+    copy.TextureCopyBytes = kSrcW * kSrcH * 4U;
+
+    std::vector<PicaRawCopySpan> spans;
+    uint64_t inEnd = 0U, outEnd = 0U;
+    Require(WalkRawCopySpans(copy, spans, inEnd, outEnd), "oracle copy spans walk");
+    std::vector<uint8_t> nativeDst(kDstW * kDstH * 4U, 0U);
+    for (const auto& span : spans) {
+        std::memcpy(nativeDst.data() + (span.DestinationAddress - copy.OutputPhysicalAddress),
+                    nativeSrc.data() + (span.SourceAddress - copy.InputPhysicalAddress), span.ByteCount);
+    }
+    std::vector<uint8_t> oracleDecoded;
+    std::string decodeError;
+    Require(Oot3d::Renderer::DecodePicaTextureRgba8(0U, kDstW, kDstH, nativeDst, oracleDecoded, &decodeError),
+            "oracle texture decodes");
+
+    // GPU path: capture flips rows vertically (row y = attachment row kSrcH - 1 - y),
+    // then blits each region unflipped into the derived texture.
+    std::vector<uint8_t> copySurface(kSrcW * kSrcH * 4U);
+    for (uint32_t y = 0U; y < kSrcH; ++y) {
+        std::memcpy(copySurface.data() + y * kSrcW * 4U, attachment.data() + (kSrcH - 1U - y) * kSrcW * 4U,
+                    kSrcW * 4U);
+    }
+
+    CopySurfaceMeta meta;
+    meta.Identity = 1U;
+    meta.Namespace = 2U;
+    meta.CompletionId = 1U;
+    meta.AfterDrawSubmissionId = 1U;
+    meta.SourceAddress = copy.InputPhysicalAddress;
+    meta.SourceWidth = kSrcW;
+    meta.SourceHeight = kSrcH;
+    meta.SourceFormat = 0U;
+    meta.ImageWidth = kSrcW;
+    meta.ImageHeight = kSrcH;
+    meta.Spans = spans;
+
+    std::vector<PicaTextureCopyReference> refs;
+    for (const auto& span : spans) {
+        refs.push_back({1U, 1U, span.DestinationAddress, span.ByteCount});
+    }
+    PicaTextureView view{};
+    view.PhysicalAddress = copy.OutputPhysicalAddress;
+    view.Width = kDstW;
+    view.Height = kDstH;
+    view.NativeFormat = 0U;
+    view.CopyReferences = refs;
+
+    CopyConsumerResolution res;
+    Require(ResolveCopyConsumer(
+                view, 2U, 1U, [&](const ProducerKey&) { return &meta; }, res),
+            "GPU copy consumer resolves");
+    std::vector<uint8_t> derived(kDstW * kDstH * 4U, 0U);
+    for (const auto& region : res.Groups[0].Regions) {
+        const ScaledBlitRect rect =
+            ScaleCopyRegion(region, meta, view.Width, view.Height, res.ImageWidth, res.ImageHeight);
+        const uint32_t w = rect.DestinationX1 - rect.DestinationX0;
+        const uint32_t h = rect.DestinationY1 - rect.DestinationY0;
+        for (uint32_t ry = 0U; ry < h; ++ry) {
+            std::memcpy(derived.data() + ((rect.DestinationY0 + ry) * kDstW + rect.DestinationX0) * 4U,
+                        copySurface.data() + ((rect.SourceY0 + ry) * kSrcW + rect.SourceX0) * 4U, w * 4U);
+        }
+    }
+    Require(derived == oracleDecoded, "flipped capture + unflipped region blit matches native encode + decode pixel-for-pixel");
+}
+
+void TestPinAndRetireRules() {
+    gSection = "pin_and_retire";
+    struct FakeSurface {
+        CopySurfaceMeta Meta;
+    };
+    std::map<uint64_t, FakeSurface> surfaces;
+    std::map<std::pair<uint64_t, uint32_t>, std::pair<uint64_t, bool>> latest;
+    PicaTextureCopyPins pins;
+
+    auto addSurface = [&](uint64_t id, uint64_t ns, uint64_t completionId, uint32_t dst, uint64_t capturedFrame,
+                          uint64_t usedFrame) {
+        CopySurfaceMeta m;
+        m.Identity = id;
+        m.Namespace = ns;
+        m.CompletionId = completionId;
+        m.DestinationAddress = dst;
+        m.CapturedFrame = capturedFrame;
+        m.LastUsedFrame = usedFrame;
+        surfaces[id] = {m};
+        latest[{ns, dst}] = {completionId, false};
+    };
+
+    // Before pins are declared, the latest copy at (ns, dst) stays; superseded ones retire once completed.
+    addSurface(1U, 2U, 100U, 0x18200000U, 5U, 5U);
+    addSurface(2U, 2U, 101U, 0x18200000U, 8U, 8U);
+    std::vector<uint64_t> retired;
+    CollectRetiredCopySurfaces(surfaces, pins, latest, 7U, retired);
+    Require(retired == std::vector<uint64_t>{1U}, "superseded surface older than completedFrame retires");
+    surfaces.erase(1U);
+    CollectRetiredCopySurfaces(surfaces, pins, latest, 20U, retired);
+    Require(retired.empty(), "latest surface at destination stays before pins are declared");
+
+    // Explicit pins supersede conservative destination retention and cover versions captured after declaration.
+    const std::array<PicaTextureCopyReference, 1> retained{{{2040U, 10U, 0x18200000U, 64U}}};
+    pins.Declare(retained);
+    addSurface(3U, 1U, 2040U, 0x18200000U, 10U, 10U);
+    addSurface(4U, 2U, 2040U, 0x18200000U, 11U, 11U); // captured after Declare, same CompletionId
+    addSurface(5U, 2U, 2044U, 0x18300000U, 12U, 15U); // unpinned, but LastUsedFrame == 15
+
+    CollectRetiredCopySurfaces(surfaces, pins, latest, 14U, retired);
+    Require(retired == std::vector<uint64_t>{2U},
+            "surface 2 left pin set; pinned 3 & 4 stay across namespaces; 5 stays while in flight (used frame 15)");
+    surfaces.erase(2U);
+
+    CollectRetiredCopySurfaces(surfaces, pins, latest, 15U, retired);
+    Require(retired == std::vector<uint64_t>{5U}, "surface 5 retires once frame 15 completes");
+    surfaces.erase(5U);
+
+    // Empty pin set unpins everything; surfaces retire once completed.
+    pins.Declare({});
+    CollectRetiredCopySurfaces(surfaces, pins, latest, 10U, retired);
+    Require(retired == std::vector<uint64_t>{3U}, "surface 4 (captured frame 11) stays when completedFrame is 10");
+    CollectRetiredCopySurfaces(surfaces, pins, latest, 11U, retired);
+    Require((retired == std::vector<uint64_t>{3U, 4U}), "both unpinned surfaces retire once frame 11 completes");
+}
+
+} // namespace
+
+int main() {
+    TestConfigAndFormats();
+    TestSpanWalkAndWholeRowCoverage();
+    TestTargetSelection();
+    TestConsumerResolutionAndScaling();
+    TestRowOrientationAgainstNativeOracle();
+    TestPinAndRetireRules();
+    std::puts("oot3d_pica_raw_texture_copy_tests: ok");
+    return 0;
+}

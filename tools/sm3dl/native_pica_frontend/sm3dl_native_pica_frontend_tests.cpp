@@ -1,0 +1,1835 @@
+#include "nihstro/shader_bytecode.h"
+#include "oot3d_native_pica_draw_state.h"
+#include "oot3d_native_pica_fragment_shader_gen.h"
+#include "oot3d_native_pica_frontend.h"
+#include "oot3d_native_pica_program_descriptor.h"
+#include "oot3d_native_pica_shader_gen.h"
+#include "oot3d_native_pica_affine_layout.h"
+#include "pica_dvlb_extract.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+namespace {
+
+[[noreturn]] void Fail(std::string_view message) {
+    std::cerr << "oot3d_native_pica_frontend_tests: " << message << '\n';
+    std::exit(1);
+}
+
+void Require(bool condition, std::string_view message) {
+    if (!condition) {
+        Fail(message);
+    }
+}
+
+uint32_t ArithmeticInstruction(nihstro::OpCode::Id opcode, nihstro::DestRegister destination,
+                               nihstro::SourceRegister source1, nihstro::SourceRegister source2, uint8_t swizzle,
+                               uint8_t addressRegister = 0U) {
+    nihstro::Instruction instruction{ 0U };
+    instruction.opcode = opcode;
+    instruction.common.operand_desc_id = swizzle;
+    instruction.common.src1 = source1;
+    instruction.common.src2 = source2;
+    instruction.common.address_register_index = addressRegister;
+    instruction.common.dest = destination;
+    return instruction.hex;
+}
+
+uint32_t MovaInstruction(nihstro::SourceRegister source, uint8_t swizzle) {
+    nihstro::Instruction instruction{ 0U };
+    instruction.opcode = nihstro::OpCode::Id::MOVA;
+    instruction.common.operand_desc_id = swizzle;
+    instruction.common.src1 = source;
+    return instruction.hex;
+}
+
+uint32_t UniformBranchInstruction(uint8_t booleanUniform, uint16_t elseOffset, uint8_t elseInstructionCount) {
+    nihstro::Instruction instruction{ 0U };
+    instruction.opcode = nihstro::OpCode::Id::IFU;
+    instruction.flow_control.bool_uniform_id = booleanUniform;
+    instruction.flow_control.dest_offset = elseOffset;
+    instruction.flow_control.num_instructions = elseInstructionCount;
+    return instruction.hex;
+}
+
+uint32_t CallInstruction(uint16_t target, uint8_t instructionCount) {
+    nihstro::Instruction instruction{ 0U };
+    instruction.opcode = nihstro::OpCode::Id::CALL;
+    instruction.flow_control.dest_offset = target;
+    instruction.flow_control.num_instructions = instructionCount;
+    return instruction.hex;
+}
+
+uint32_t TrivialInstruction(nihstro::OpCode::Id opcode) {
+    nihstro::Instruction instruction{ 0U };
+    instruction.opcode = opcode;
+    return instruction.hex;
+}
+
+uint32_t Swizzle(uint8_t destinationMask, std::optional<uint8_t> source1Broadcast = std::nullopt,
+                 std::optional<uint8_t> source2Broadcast = std::nullopt) {
+    nihstro::SwizzlePattern pattern{ 0U };
+    pattern.dest_mask = destinationMask;
+    for (uint8_t component = 0U; component < 4U; ++component) {
+        pattern.SetSelectorSrc1(component,
+                                static_cast<nihstro::SwizzlePattern::Selector>(source1Broadcast.value_or(component)));
+        pattern.SetSelectorSrc2(component,
+                                static_cast<nihstro::SwizzlePattern::Selector>(source2Broadcast.value_or(component)));
+    }
+    return pattern.hex;
+}
+
+Oot3dNativeGame::Oot3dPicaDrawPacket BuildCmbTransformPacket() {
+    using nihstro::DestRegister;
+    using nihstro::OpCode;
+    using nihstro::SourceRegister;
+    Oot3dNativeGame::Oot3dPicaDrawPacket packet{};
+    packet.Registers[0x4FU] = 2U;
+    packet.Registers[0x50U] = 0x03020100U;
+    packet.Registers[0x51U] = 0x1F141312U;
+    packet.Registers[0x2B9U] = 7U;
+    packet.Registers[0x2BDU] = 3U;
+
+    std::array<uint8_t, 4U> matrixSwizzles{};
+    for (uint8_t component = 0U; component < 4U; ++component) {
+        matrixSwizzles[component] = component;
+        packet.VertexShader.Swizzles[component] = Swizzle(static_cast<uint8_t>(0x8U >> component));
+    }
+    for (uint8_t component = 0U; component < 4U; ++component) {
+        packet.VertexShader.Swizzles[4U + component] = Swizzle(0xCU, 3U, component);
+        packet.VertexShader.Swizzles[8U + component] = Swizzle(0x1U, 3U, component);
+    }
+    packet.VertexShader.Swizzles[12U] = Swizzle(0xCU);
+    packet.VertexShader.SwizzleWordCount = 13U;
+
+    auto& program = packet.VertexShader.Program;
+    program[0] = UniformBranchInstruction(2U, 17U, 6U);
+    program[1] = UniformBranchInstruction(3U, 14U, 3U);
+    const std::array<uint8_t, 5U> influenceComponents{ 0U, 1U, 2U, 3U, 0U };
+    size_t offset = 2U;
+    for (uint8_t component : influenceComponents) {
+        program[offset++] =
+            ArithmeticInstruction(OpCode::Id::MUL, DestRegister::MakeTemporary(1), SourceRegister::MakeFloat(93),
+                                  SourceRegister::MakeInput(6), static_cast<uint8_t>(4U + component));
+        program[offset++] =
+            ArithmeticInstruction(OpCode::Id::MUL, DestRegister::MakeTemporary(1), SourceRegister::MakeFloat(94),
+                                  SourceRegister::MakeInput(7), static_cast<uint8_t>(8U + component));
+        program[offset++] = CallInstruction(31U, 7U);
+    }
+    for (uint8_t row = 0U; row < 3U; ++row) {
+        program[17U + row] =
+            ArithmeticInstruction(OpCode::Id::DP3, DestRegister::MakeTemporary(11), SourceRegister::MakeFloat(20 + row),
+                                  SourceRegister::MakeInput(1), matrixSwizzles[row]);
+        program[20U + row] =
+            ArithmeticInstruction(OpCode::Id::DP4, DestRegister::MakeTemporary(8), SourceRegister::MakeFloat(20 + row),
+                                  SourceRegister::MakeInput(0), matrixSwizzles[row]);
+        program[23U + row] =
+            ArithmeticInstruction(OpCode::Id::DP4, DestRegister::MakeTemporary(15), SourceRegister::MakeFloat(4 + row),
+                                  SourceRegister::MakeTemporary(8), matrixSwizzles[row]);
+    }
+    for (uint8_t row = 0U; row < 4U; ++row) {
+        program[26U + row] =
+            ArithmeticInstruction(OpCode::Id::DP4, DestRegister::MakeOutput(0), SourceRegister::MakeFloat(row),
+                                  SourceRegister::MakeTemporary(15), matrixSwizzles[row]);
+    }
+    program[30U] = TrivialInstruction(OpCode::Id::END);
+    program[31U] = MovaInstruction(SourceRegister::MakeTemporary(1), 12U);
+    for (uint8_t row = 0U; row < 3U; ++row) {
+        program[32U + row] =
+            ArithmeticInstruction(OpCode::Id::DP4, DestRegister::MakeTemporary(3), SourceRegister::MakeFloat(20 + row),
+                                  SourceRegister::MakeTemporary(15), matrixSwizzles[row], 1U);
+        program[35U + row] =
+            ArithmeticInstruction(OpCode::Id::DP3, DestRegister::MakeTemporary(4), SourceRegister::MakeFloat(20 + row),
+                                  SourceRegister::MakeTemporary(14), matrixSwizzles[row], 2U);
+    }
+    packet.VertexShader.ProgramWordCount = 38U;
+    return packet;
+}
+
+class MemoryFillSink final : public Oot3dNativeGame::Oot3dPicaPacketSink {
+  public:
+    bool SubmitHardwareRegisterWrite(
+        const Oot3dNativeGame::Oot3dPicaHardwareRegisterWrite&,
+        std::string*) override {
+        return true;
+    }
+    bool SubmitDrawPacket(const Oot3dNativeGame::Oot3dPicaDrawPacket&,
+                          std::string*) override {
+        ++DrawCount;
+        return true;
+    }
+    bool SubmitMemoryFill(
+        const Oot3dNativeGame::Oot3dPicaMemoryFillCommand& command,
+        bool* deferredToGpu, std::string*) override {
+        Fill = command;
+        *deferredToGpu = true;
+        return true;
+    }
+    Oot3dNativeGame::Oot3dPicaMemoryFillCommand Fill;
+    size_t DrawCount = 0;
+};
+
+} // namespace
+
+int main(int argc, char** argv) {
+    // Optional private SHBIN inputs exercise translated title code without
+    // publishing original binaries or requiring assets for the normal suite.
+    size_t translatedCases = 0;
+    for (int arg = 1; arg < argc; ++arg) {
+        std::ifstream input(argv[arg], std::ios::binary);
+        Require(bool(input), "cannot open vertex test SHBIN");
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(input)), {});
+        const auto word = [&](size_t p) {
+            Require(p <= bytes.size() && bytes.size() - p >= 4, "truncated vertex test SHBIN");
+            return uint32_t(bytes[p]) | uint32_t(bytes[p+1]) << 8 |
+                   uint32_t(bytes[p+2]) << 16 | uint32_t(bytes[p+3]) << 24;
+        };
+        Require(word(0) == 0x424c5644, "not DVLB");
+        const size_t count = word(4), p = 8 + count * 4;
+        Require(word(p) == 0x504c5644, "not DVLP");
+        Oot3dNativeGame::Oot3dPicaDrawPacket packet{};
+        packet.VertexShader.ProgramWordCount = word(p+12);
+        packet.VertexShader.SwizzleWordCount = word(p+20);
+        Require(packet.VertexShader.ProgramWordCount <= packet.VertexShader.Program.size() &&
+                packet.VertexShader.SwizzleWordCount <= packet.VertexShader.Swizzles.size(), "program capacity");
+        for (size_t i = 0; i < packet.VertexShader.ProgramWordCount; ++i)
+            packet.VertexShader.Program[i] = word(p + word(p+8) + i*4);
+        for (size_t i = 0; i < packet.VertexShader.SwizzleWordCount; ++i)
+            packet.VertexShader.Swizzles[i] = word(p + word(p+16) + i*8);
+        for (size_t entry = 0; entry < count; ++entry) {
+            Oot3dNativeGame::Oot3dPicaDecodedDrawState state{};
+            state.ShaderInterface.VertexMainOffset = word(word(8 + entry*4) + 8);
+            const auto layout = Oot3dNativeGame::DescribeOot3dAffineUniforms(packet,state);
+            const bool cmb = packet.VertexShader.ProgramWordCount == 310 &&
+                             packet.VertexShader.SwizzleWordCount == 54;
+            Require((layout == Oot3dNativeGame::kOot3dCmbAffineLayout) == cmb,
+                    "original shader layout identity mismatch");
+            const auto entryOffset = state.ShaderInterface.VertexMainOffset;
+            state.ShaderInterface.VertexMainOffset = 1;
+            Require(!Oot3dNativeGame::DescribeOot3dAffineUniforms(packet,state).Palette.Valid(),
+                    "unproven entrypoint acquired a palette");
+            state.ShaderInterface.VertexMainOffset = entryOffset;
+            packet.VertexShader.Program[0] ^= 1;
+            Require(!Oot3dNativeGame::DescribeOot3dAffineUniforms(packet,state).Palette.Valid(),
+                    "changed code acquired a palette");
+            packet.VertexShader.Program[0] ^= 1;
+            packet.VertexShader.Swizzles[0] ^= 1;
+            Require(!Oot3dNativeGame::DescribeOot3dAffineUniforms(packet,state).Palette.Valid(),
+                    "changed operand descriptor acquired a palette");
+            packet.VertexShader.Swizzles[0] ^= 1;
+            state.ShaderInterface.OutputMask = 0x7f;
+            const std::array<uint32_t,7> canonicalOutputMap{
+                0x03020100U,0x0b0a0908U,0x1f100d0cU,0x1f1f0f0eU,
+                0x1f1f1716U,0x07060504U,0x1f141312U};
+            for (size_t i=0;i<canonicalOutputMap.size();++i) packet.Registers[0x50+i]=canonicalOutputMap[i];
+            const Oot3dNativeGame::Oot3dCmbTextureCoordinates expectedCoordinates{cmb,cmb,cmb};
+            Require(Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state)==expectedCoordinates,
+                    "original CMB texture coordinate outputs were not proven");
+            {
+                Oot3dNativeGame::Oot3dPicaGeneratedVertexShader shader;
+                std::string error;
+                Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(packet,state,shader,&error),error);
+                Require(shader.TemporalProgram->CmbTextureCoordinates==expectedCoordinates,
+                        "generated program lost the source-proven texture coordinates");
+            }
+            const Oot3dNativeGame::Oot3dCmbTextureCoordinates unknownCoordinates{};
+            packet.VertexShader.Program[0] ^= 1;
+            Require(Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state)==unknownCoordinates,
+                    "changed code acquired periodic texture semantics");
+            packet.VertexShader.Program[0] ^= 1;
+            packet.VertexShader.Swizzles[0] ^= 1;
+            Require(Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state)==unknownCoordinates,
+                    "changed operands acquired periodic texture semantics");
+            packet.VertexShader.Swizzles[0] ^= 1;
+            state.ShaderInterface.VertexMainOffset=1;
+            Require(Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state)==unknownCoordinates,
+                    "unproven entry acquired periodic texture semantics");
+            state.ShaderInterface.VertexMainOffset=entryOffset;
+            state.ShaderInterface.GeometryShaderEnabled=true;
+            Require(Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state)==unknownCoordinates,
+                    "geometry program acquired CMB texture semantics");
+            state.ShaderInterface.GeometryShaderEnabled=false;
+            // An output-map permutation is part of shader identity, not a
+            // license to assume c10/c11 still feed final texture coordinate 0.
+            packet.Registers[0x52]=0x1f100c0dU; // swap U/V
+            auto mapped=Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state);
+            Require(!mapped[0] && mapped[1]==cmb && mapped[2]==cmb,
+                    "swapped output components acquired canonical texture semantics");
+            packet.Registers[0x52]=0x1f100908U; // color instead of UV
+            mapped=Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state);
+            Require(!mapped[0], "color output acquired periodic texture semantics");
+            packet.Registers[0x52]=canonicalOutputMap[2];
+            for (uint32_t variant = 0; variant < 8; ++variant) {
+                for (uint32_t row = 0; row < 7; ++row) {
+                    const uint32_t s = (row * 4 + variant) % 24;
+                    packet.Registers[0x50 + row] = s | ((s+1)%24)<<8 | ((s+2)%24)<<16 | ((s+3)%24)<<24;
+                }
+                packet.VertexShader.BooleanUniforms[variant] = true;
+                packet.VertexShader.FloatUniforms[variant] = {1.f, float(variant), -2.f, .5f};
+                packet.VertexShader.IntegerUniforms[variant%4] = {static_cast<uint8_t>(variant), 1, 2, 3};
+                Oot3dNativeGame::Oot3dPicaGeneratedVertexShader reference, translated;
+                std::string error;
+                Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(packet, state, reference, &error), error);
+                Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(packet, state, translated, &error, true), error);
+                Require(reference.TemporalProgram->AffineLayout == layout &&
+                        translated.TemporalProgram->AffineLayout == layout &&
+                        reference.TemporalProgram->CmbTextureCoordinates ==
+                            Oot3dNativeGame::DescribeOot3dCmbTextureCoordinates(packet,state) &&
+                        translated.TemporalProgram->CmbTextureCoordinates == reference.TemporalProgram->CmbTextureCoordinates,
+                        "shader generation dropped the proven affine layout");
+                Require(reference.Source == translated.Source && reference.StateKey == translated.StateKey &&
+                        reference.TemporalProgram->PreviousRegisterState == translated.TemporalProgram->PreviousRegisterState &&
+                        reference.TemporalProgram->PreviousMainBody == translated.TemporalProgram->PreviousMainBody &&
+                        reference.TemporalProgram->Hooks.Offsets == translated.TemporalProgram->Hooks.Offsets &&
+                        reference.Uniforms.BooleanMask == translated.Uniforms.BooleanMask &&
+                        reference.Uniforms.Floats == translated.Uniforms.Floats &&
+                        reference.Uniforms.Integers == translated.Uniforms.Integers,
+                        "offline vertex differs from legacy translation or temporal/uniform contract");
+                ++translatedCases;
+            }
+            std::string error;
+            Oot3dNativeGame::Oot3dPicaGeneratedVertexShader rejected;
+            packet.VertexShader.Program[0] ^= 1;
+            Require(!Oot3dNativeGame::GenerateOot3dPicaVertexShader(packet, state, rejected, &error, true),
+                    "changed program must not fall back to runtime translation");
+            // Fora do modo paramétrico (o executável Vulkan do PC, que é como
+            // outro título roda: Super Mario 3D Land) um programa fora da
+            // família traduzida do OoT3D é traduzido em tempo de execução.
+            {
+                Oot3dNativeGame::Oot3dPicaGeneratedVertexShader runtimeTranslated;
+                Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(packet, state, runtimeTranslated, &error),
+                        "a program outside the translated family was not translated at runtime: " + error);
+                Require(!runtimeTranslated.Source.empty() && runtimeTranslated.StateKey != 0U,
+                        "runtime-translated vertex program has no source");
+            }
+            packet.VertexShader.Program[0] ^= 1;
+            packet.VertexShader.Swizzles[0] ^= 1;
+            Require(!Oot3dNativeGame::GenerateOot3dPicaVertexShader(packet, state, rejected, &error, true),
+                    "changed swizzle must not match translated program");
+            packet.VertexShader.Swizzles[0] ^= 1;
+            const auto savedCount = packet.VertexShader.ProgramWordCount;
+            packet.VertexShader.ProgramWordCount = 1;
+            Require(!Oot3dNativeGame::GenerateOot3dPicaVertexShader(packet, state, rejected, &error, true),
+                    "truncated upload must not match translated program");
+            packet.VertexShader.ProgramWordCount = savedCount;
+        }
+    }
+    if (translatedCases) std::cout << "translated_vertex_differential_cases=" << translatedCases << '\n';
+    auto frontendStorage =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+    auto& frontend = *frontendStorage;
+    constexpr std::array<uint32_t, 3> values{
+        0x11223344U, 0x55667788U, 0xAABBCCDDU};
+    std::string error;
+    Require(frontend.WriteHardwareRegisters(0x400000U, values, &error),
+            error);
+    Require(frontend.HardwareWriteCount() == values.size(),
+            "hardware write count is wrong");
+    Require(frontend.ReadHardwareRegister(0x400004U) == values[1],
+            "register state was not retained");
+    Require(frontend.PendingWrites().size() == values.size() &&
+                frontend.PendingWrites()[0].PhysicalAddress == 0x1EF00000U,
+            "backend-neutral write packet is wrong");
+    const auto writes = frontend.TakePendingWrites();
+    Require(writes.size() == values.size() && frontend.PendingWrites().empty(),
+            "pending writes were not drained");
+    Require(!frontend.WriteHardwareRegisters(3U, values, &error),
+            "misaligned register write was accepted");
+    constexpr std::array<uint32_t, 33> oversized{};
+    Require(!frontend.WriteHardwareRegisters(0U, oversized, &error),
+            "oversized register write was accepted");
+    constexpr std::array<uint32_t, 1> maskedValue{0xFFFF0000U};
+    constexpr std::array<uint32_t, 1> maskedBits{0x00FF00FFU};
+    Require(frontend.WriteHardwareRegistersWithMask(
+                0x400004U, maskedValue, maskedBits, &error),
+            error);
+    Require(frontend.ReadHardwareRegister(0x400004U) == 0x55FF7700U,
+            "masked register write did not preserve unmasked bits");
+
+    MemoryFillSink fillSink;
+    auto fillFrontendStorage =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>(&fillSink);
+    auto& fillFrontend = *fillFrontendStorage;
+    Oot3dNativeGame::Oot3dGspCommandPacket fillPacket{};
+    fillPacket.Control = 2U;
+    fillPacket.Parameters = {0x14000100U, 0x11223344U, 0x14000200U,
+                             0x14000300U, 0x55667788U, 0x14000400U,
+                             0x02010101U};
+    bool fillDeferred = false;
+    Require(fillFrontend.SubmitGspCommand(fillPacket, {}, &error, nullptr,
+                                          &fillDeferred) &&
+                fillDeferred &&
+                fillSink.Fill.Fills[0].StartAddress == 0x14000100U &&
+                fillSink.Fill.Fills[0].EndAddress == 0x14000200U &&
+                fillSink.Fill.Fills[0].Value == 0x11223344U &&
+                fillSink.Fill.Fills[0].Control == 0x0101U &&
+                fillSink.Fill.Fills[1].StartAddress == 0x14000300U &&
+                fillSink.Fill.Fills[1].EndAddress == 0x14000400U &&
+                fillSink.Fill.Fills[1].Value == 0x55667788U &&
+                fillSink.Fill.Fills[1].Control == 0x0201U,
+            "GSP memory fill packet was not decoded in native field order");
+
+    Oot3dNativeGame::Oot3dGspCommandPacket submit{};
+    submit.Control = 1;
+    submit.Parameters[0] = 0x14001000U;
+    submit.Parameters[1] = 8U;
+    constexpr std::array<uint32_t, 2> commandList{
+        0x12345678U, 0x000F0042U};
+    Require(frontend.SubmitGspCommand(submit, commandList, &error), error);
+    Require(frontend.PendingGspCommands().size() == 1 &&
+                frontend.PendingRegisterWrites().size() == 1,
+            "submit command list did not produce typed packets");
+    const auto& registerWrite = frontend.PendingRegisterWrites()[0];
+    Require(registerWrite.CommandListAddress == 0x14001000U &&
+                registerWrite.RegisterId == 0x42U &&
+                registerWrite.ParameterMask == 0xFU &&
+                registerWrite.FinalValue == 0x12345678U &&
+                frontend.ReadPicaRegister(0x42U) == 0x12345678U,
+            "PICA command-list register write was decoded incorrectly");
+
+    Oot3dNativeGame::Oot3dGspCommandPacket drawSubmit{};
+    drawSubmit.Control = 1;
+    drawSubmit.Parameters[0] = 0x14002000U;
+    drawSubmit.Parameters[1] = 16U;
+    constexpr std::array<uint32_t, 4> drawCommandList{
+        3U, 0x000F0228U, 1U, 0x000F022EU};
+    frontend.SetCommandListCompositionDomain(
+        Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui);
+    Require(frontend.SubmitGspCommand(drawSubmit, drawCommandList, &error),
+            error);
+    Require(frontend.PendingDrawPackets().size() == 1 &&
+                !frontend.PendingDrawPackets()[0].Indexed &&
+                frontend.PendingDrawPackets()[0].Registers[0x228] == 3U &&
+                frontend.PendingDrawPackets()[0].CompositionDomain ==
+                    Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui &&
+                frontend.PendingDrawPackets()[0].Composition.Layer ==
+                    Oot3dNativeGame::Oot3dPicaCompositionLayer::Ui &&
+                frontend.PendingDrawPackets()[0].Composition.Provenance ==
+                    Oot3dNativeGame::Oot3dPicaCompositionProvenance::
+                        NativeUiLifecycle,
+            "non-indexed PICA draw snapshot is wrong");
+
+    auto compositionFrontendStorage =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+    auto& compositionFrontend = *compositionFrontendStorage;
+    compositionFrontend.SetCommandListCompositionDomain(
+        Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene);
+    Oot3dNativeGame::Oot3dGspCommandPacket compositionSubmit{};
+    compositionSubmit.Control = 1U;
+    compositionSubmit.Parameters[0] = 0x14002800U;
+    constexpr std::array<uint32_t, 6> compositionCommandList{
+        1U, 0x000F022EU, 1U, 0x000F022EU, 1U, 0x000F022EU};
+    compositionSubmit.Parameters[1] = static_cast<uint32_t>(
+        compositionCommandList.size() * sizeof(uint32_t));
+    // const, not constexpr: the span carries a light binding, not a literal type.
+    const std::array<Oot3dNativeGame::
+                         Oot3dPicaCommandListCompositionSpan,
+                     2>
+        compositionSpans{{
+            {0x14002800U,
+             0x14002808U,
+             {Oot3dNativeGame::Oot3dPicaCompositionLayer::OpaqueWorld,
+              Oot3dNativeGame::Oot3dPicaCompositionProvenance::
+                  NativeCmbDrawPass,
+              0x0030F4D0U, 0U}},
+            {0x14002810U,
+             0x14002818U,
+             {Oot3dNativeGame::Oot3dPicaCompositionLayer::TransparentWorld,
+              Oot3dNativeGame::Oot3dPicaCompositionProvenance::
+                  NativeCmbDrawPass,
+              0x0030F4D0U, 1U}},
+        }};
+    Require(compositionFrontend.SetNextCommandListCompositionSpans(
+                compositionSubmit.Parameters[0],
+                compositionSubmit.Parameters[1], compositionSpans, &error),
+            error);
+    Require(compositionFrontend.SubmitGspCommand(
+                compositionSubmit, compositionCommandList, &error),
+            error);
+    const auto& compositionDraws =
+        compositionFrontend.PendingDrawPackets();
+    Require(compositionDraws.size() == 3U &&
+                compositionDraws[0].Composition.Layer ==
+                    Oot3dNativeGame::Oot3dPicaCompositionLayer::OpaqueWorld &&
+                compositionDraws[0].Composition.NativeValue == 0U &&
+                compositionDraws[1].Composition.Layer ==
+                    Oot3dNativeGame::Oot3dPicaCompositionLayer::Unknown &&
+                compositionDraws[2].Composition.Layer ==
+                    Oot3dNativeGame::Oot3dPicaCompositionLayer::
+                        TransparentWorld &&
+                compositionDraws[2].Composition.NativeValue == 1U,
+            "native command-list spans did not classify individual draws");
+    Require(compositionFrontend.SubmitGspCommand(
+                compositionSubmit, compositionCommandList, &error),
+            error);
+    Require(compositionFrontend.PendingDrawPackets().back()
+                .Composition.Layer ==
+                Oot3dNativeGame::Oot3dPicaCompositionLayer::Unknown,
+            "command-list composition spans were not one-shot");
+
+    auto mixedSpans = compositionSpans;
+    mixedSpans[1].Attribution.Layer =
+        Oot3dNativeGame::Oot3dPicaCompositionLayer::Ui;
+    mixedSpans[1].Attribution.Provenance =
+        Oot3dNativeGame::Oot3dPicaCompositionProvenance::NativeUiLifecycle;
+    const auto mixedBegin = compositionFrontend.PendingDrawPackets().size();
+    Require(compositionFrontend.SetNextCommandListCompositionSpans(
+                compositionSubmit.Parameters[0], compositionSubmit.Parameters[1],
+                mixedSpans, &error), error);
+    Require(compositionFrontend.SubmitGspCommand(
+                compositionSubmit, compositionCommandList, &error), error);
+    Require(compositionFrontend.PendingDrawPackets()[mixedBegin].CompositionDomain ==
+                Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene &&
+                compositionFrontend.PendingDrawPackets()[mixedBegin + 1].CompositionDomain ==
+                Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene &&
+                compositionFrontend.PendingDrawPackets()[mixedBegin + 2].CompositionDomain ==
+                Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui,
+            "UI command span changed the domain of adjacent world draws");
+
+    // Non-gameplay lists have no scene-wide hint; typed spans still own draws.
+    compositionFrontend.SetCommandListCompositionDomain(
+        Oot3dNativeGame::Oot3dPicaCompositionDomain::Unknown);
+    for (const auto layer : {
+             Oot3dNativeGame::Oot3dPicaCompositionLayer::OpaqueWorld,
+             Oot3dNativeGame::Oot3dPicaCompositionLayer::TransparentWorld,
+             Oot3dNativeGame::Oot3dPicaCompositionLayer::Atmosphere}) {
+        mixedSpans[0].Attribution.Layer = layer;
+        const auto begin = compositionFrontend.PendingDrawPackets().size();
+        Require(compositionFrontend.SetNextCommandListCompositionSpans(
+                    compositionSubmit.Parameters[0], compositionSubmit.Parameters[1],
+                    mixedSpans, &error), error);
+        Require(compositionFrontend.SubmitGspCommand(
+                    compositionSubmit, compositionCommandList, &error), error);
+        const auto& draws = compositionFrontend.PendingDrawPackets();
+        Require(draws[begin].CompositionDomain ==
+                    Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene &&
+                    draws[begin].Composition.Layer == layer &&
+                    draws[begin + 1].CompositionDomain ==
+                    Oot3dNativeGame::Oot3dPicaCompositionDomain::Unknown &&
+                    draws[begin + 2].CompositionDomain ==
+                    Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui,
+                "typed spans must resolve domains without a gameplay hint");
+    }
+
+    compositionFrontend.SetCommandListCompositionDomain(
+        Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui);
+    const auto uiBegin = compositionFrontend.PendingDrawPackets().size();
+    Require(compositionFrontend.SetNextCommandListCompositionSpans(
+                compositionSubmit.Parameters[0], compositionSubmit.Parameters[1],
+                compositionSpans, &error), error);
+    Require(compositionFrontend.SubmitGspCommand(
+                compositionSubmit, compositionCommandList, &error), error);
+    for (size_t index = uiBegin;
+         index < compositionFrontend.PendingDrawPackets().size(); ++index) {
+        const auto& draw = compositionFrontend.PendingDrawPackets()[index];
+        Require(draw.CompositionDomain ==
+                    Oot3dNativeGame::Oot3dPicaCompositionDomain::Ui &&
+                    draw.Composition.Layer ==
+                    Oot3dNativeGame::Oot3dPicaCompositionLayer::Ui,
+                "native UI lifecycle must preserve UI ownership of its list");
+    }
+
+    Oot3dNativeGame::Oot3dGspCommandPacket shaderSubmit{};
+    shaderSubmit.Control = 1;
+    shaderSubmit.Parameters[0] = 0x14002400U;
+    constexpr std::array<uint32_t, 20> shaderCommandList{
+        3U, 0x000F02CBU,
+        0xAABBCCDDU, 0x000F02CCU,
+        0x11223344U, 0x000F02CCU,
+        0x00008001U, 0x000F02B0U,
+        0x44332211U, 0x000F02B1U,
+        0x80000005U, 0x000F02C0U,
+        std::bit_cast<uint32_t>(1.0F), 0x000F02C1U,
+        std::bit_cast<uint32_t>(2.0F), 0x000F02C1U,
+        std::bit_cast<uint32_t>(3.0F), 0x000F02C1U,
+        std::bit_cast<uint32_t>(4.0F), 0x000F02C1U,
+    };
+    shaderSubmit.Parameters[1] =
+        static_cast<uint32_t>(shaderCommandList.size() * sizeof(uint32_t));
+    Require(frontend.SubmitGspCommand(shaderSubmit, shaderCommandList, &error),
+            error);
+
+    Oot3dNativeGame::Oot3dGspCommandPacket shaderDraw{};
+    shaderDraw.Control = 1;
+    shaderDraw.Parameters[0] = 0x14002600U;
+    shaderDraw.Parameters[1] = 8U;
+    constexpr std::array<uint32_t, 2> shaderDrawCommandList{
+        1U, 0x000F022EU};
+    Require(frontend.SubmitGspCommand(shaderDraw, shaderDrawCommandList,
+                                      &error),
+            error);
+    const auto& shaderDrawPacket = frontend.PendingDrawPackets().back();
+    Require(shaderDrawPacket.VertexShader.ProgramWordCount == 5U &&
+                shaderDrawPacket.VertexShader.Program[3] == 0xAABBCCDDU &&
+                shaderDrawPacket.VertexShader.Program[4] == 0x11223344U &&
+                shaderDrawPacket.VertexShader.BooleanUniforms[0] &&
+                shaderDrawPacket.VertexShader.BooleanUniforms[15] &&
+                shaderDrawPacket.VertexShader.IntegerUniforms[0][0] == 0x11U &&
+                shaderDrawPacket.VertexShader.IntegerUniforms[0][3] == 0x44U &&
+                shaderDrawPacket.VertexShader.FloatUniforms[5] ==
+                    std::array<float, 4>{4.0F, 3.0F, 2.0F, 1.0F},
+            "PICA vertex shader upload state was not retained by the draw");
+    Require(shaderDrawPacket.GeometryShader.Program[3] == 0xAABBCCDDU &&
+                shaderDrawPacket.GeometryShader.FloatUniforms[5] ==
+                    shaderDrawPacket.VertexShader.FloatUniforms[5],
+            "shared shader unit did not mirror native vertex state");
+
+    Oot3dNativeGame::Oot3dGspCommandPacket defaultAttributeSubmit{};
+    defaultAttributeSubmit.Control = 1;
+    defaultAttributeSubmit.Parameters[0] = 0x14002500U;
+    constexpr std::array<uint32_t, 8> defaultAttributeCommandList{
+        2U, 0x000F0232U,
+        0x3F00003FU, 0x000F0233U,
+        0x00003F00U, 0x000F0234U,
+        0x003F0000U, 0x000F0235U,
+    };
+    defaultAttributeSubmit.Parameters[1] = static_cast<uint32_t>(
+        defaultAttributeCommandList.size() * sizeof(uint32_t));
+    Require(frontend.SubmitGspCommand(defaultAttributeSubmit,
+                                      defaultAttributeCommandList, &error),
+            error);
+    Require(frontend.ReadPicaRegister(0x232U) == 3U,
+            "PICA default attribute index did not autoincrement");
+
+    Oot3dNativeGame::Oot3dGspCommandPacket defaultAttributeDraw{};
+    defaultAttributeDraw.Control = 1;
+    defaultAttributeDraw.Parameters[0] = 0x14002580U;
+    defaultAttributeDraw.Parameters[1] = 8U;
+    constexpr std::array<uint32_t, 2> defaultAttributeDrawCommandList{
+        1U, 0x000F022EU};
+    Require(frontend.SubmitGspCommand(defaultAttributeDraw,
+                                      defaultAttributeDrawCommandList, &error),
+            error);
+    Require(frontend.PendingDrawPackets().back().DefaultAttributes[2] ==
+                std::array<float, 4>{1.0F, 1.0F, 1.0F, 1.0F},
+            "PICA default vertex attribute was not retained by the draw");
+
+    Oot3dNativeGame::Oot3dPicaDrawPacket capturedDraw{};
+    capturedDraw.Indexed = true;
+    capturedDraw.Registers[0x040] = 0x00000002U;
+    capturedDraw.Registers[0x041] = 0x0045E000U;
+    capturedDraw.Registers[0x043] = 0x00469000U;
+    capturedDraw.Registers[0x080] = 1U;
+    capturedDraw.Registers[0x082] = (64U << 16U) | 64U;
+    capturedDraw.Registers[0x083] =
+        (1U << 1U) | (1U << 2U) | (1U << 24U);
+    capturedDraw.Registers[0x084] =
+        0x1F00U | (3U << 16U) | (1U << 24U);
+    capturedDraw.Registers[0x085] = 0x04000140U;
+    capturedDraw.Registers[0x08E] = 12U;
+    capturedDraw.Registers[0x100] = 0x00E40100U;
+    capturedDraw.Registers[0x101] = 0x01010000U;
+    capturedDraw.Registers[0x102] = 0x00000003U;
+    capturedDraw.Registers[0x104] = 0x00000060U;
+    capturedDraw.Registers[0x105] = 0xFF00FF10U;
+    capturedDraw.Registers[0x107] = 0x00001F11U;
+    capturedDraw.Registers[0x113] = 0x0000000FU;
+    capturedDraw.Registers[0x115] = 0x00000002U;
+    capturedDraw.Registers[0x200] = 0x03000000U;
+    capturedDraw.Registers[0x201] = 0x000000FBU;
+    capturedDraw.Registers[0x202] = 0x70FC0000U;
+    capturedDraw.Registers[0x203] = 0x08670210U;
+    capturedDraw.Registers[0x205] = 0x100C0000U;
+    capturedDraw.Registers[0x206] = 0x08670240U;
+    capturedDraw.Registers[0x207] = 1U;
+    capturedDraw.Registers[0x208] = 0x10100000U;
+    capturedDraw.Registers[0x227] = 0x886702C0U;
+    capturedDraw.Registers[0x228] = 4U;
+    capturedDraw.Registers[0x2B9] = 0xA0000007U;
+    capturedDraw.Registers[0x2BB] = 0x13456720U;
+    Oot3dNativeGame::Oot3dPicaDecodedDrawState decodedDraw;
+    Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(
+                capturedDraw, decodedDraw, &error),
+            error);
+    const Oot3dNativeGame::Oot3dPicaTextureState mipSizeTexture{
+        .Enabled = true,
+        .Width = 16U,
+        .Height = 16U,
+        .Format = 0U,
+        .MaxMipLevel = 1U,
+    };
+    Require(Oot3dNativeGame::Oot3dPicaTextureMipLevelByteSize(
+                mipSizeTexture, 0U) == 1024U &&
+                Oot3dNativeGame::Oot3dPicaTextureMipLevelByteSize(
+                    mipSizeTexture, 1U) == 256U &&
+                Oot3dNativeGame::Oot3dPicaTextureMipChainByteSize(
+                    mipSizeTexture) == 1280U,
+            "PICA native mip byte layout was not preserved");
+    Require(decodedDraw.VertexInput.PhysicalBaseAddress == 0x18000000U &&
+                decodedDraw.VertexInput.AttributeCount == 8U &&
+                decodedDraw.VertexInput.Attributes[0].Format ==
+                    Oot3dNativeGame::Oot3dPicaVertexFormat::Float &&
+                decodedDraw.VertexInput.Attributes[0].ComponentCount == 3U &&
+                decodedDraw.VertexInput.Attributes[2].Default &&
+                decodedDraw.VertexInput.Loaders[0].PhysicalAddress ==
+                    0x20670210U &&
+                decodedDraw.VertexInput.Loaders[0].ByteStride == 12U &&
+                decodedDraw.VertexInput.Loaders[1].Components[0] == 1U &&
+                decodedDraw.VertexInput.IndexPhysicalAddress == 0x206702C0U &&
+                decodedDraw.VertexInput.IndicesAre16Bit &&
+                decodedDraw.VertexInput.VertexCount == 4U &&
+                decodedDraw.ShaderInterface.MaximumInputAttribute == 7U &&
+                decodedDraw.ShaderInterface.InputRegisterByAttribute[0] == 0U &&
+                decodedDraw.ShaderInterface.InputRegisterByAttribute[1] == 2U &&
+                decodedDraw.CullMode ==
+                    Oot3dNativeGame::Oot3dPicaCullMode::KeepCounterClockwise &&
+                decodedDraw.Viewport.HalfWidth == 120.0F &&
+                decodedDraw.Viewport.HalfHeight == 200.0F &&
+                decodedDraw.Scissor.Mode ==
+                    Oot3dNativeGame::Oot3dPicaScissorMode::Disabled &&
+                decodedDraw.Textures[0].Enabled &&
+                decodedDraw.Textures[0].MipLinear &&
+                decodedDraw.Textures[0].LodBiasRaw == -256 &&
+                decodedDraw.Textures[0].MinMipLevel == 1U &&
+                decodedDraw.Textures[0].MaxMipLevel == 3U &&
+                Oot3dNativeGame::Oot3dPicaTextureMipLevelCount(
+                    decodedDraw.Textures[0]) == 4U &&
+                decodedDraw.OutputMerger.ColorWriteMask == 0xFU &&
+                decodedDraw.OutputMerger.Blend.Enabled &&
+                decodedDraw.OutputMerger.Blend.SourceColor ==
+                    Oot3dNativeGame::Oot3dPicaBlendFactor::One &&
+                decodedDraw.OutputMerger.LogicOperation ==
+                    Oot3dNativeGame::Oot3dPicaLogicOperation::Copy &&
+                decodedDraw.OutputMerger.Depth.TestEnabled &&
+                decodedDraw.OutputMerger.Depth.WriteEnabled &&
+                decodedDraw.OutputMerger.Depth.Compare ==
+                    Oot3dNativeGame::Oot3dPicaCompareFunction::Always &&
+                !decodedDraw.OutputMerger.Stencil.Enabled,
+            "captured native OOT3D draw state decoded incorrectly");
+
+    Oot3dNativeGame::Oot3dPicaDrawPacket endShaderPacket{};
+    endShaderPacket.VertexShader.Program[0] = 0x88000000U;
+    endShaderPacket.VertexShader.ProgramWordCount = 1U;
+    endShaderPacket.VertexShader.SwizzleWordCount = 1U;
+    endShaderPacket.Registers[0x4F] = 1U;
+    endShaderPacket.Registers[0x50] = 0x03020100U;
+    endShaderPacket.Registers[0x2BD] = 1U;
+    endShaderPacket.VertexShader.BooleanUniforms[3] = true;
+    endShaderPacket.VertexShader.IntegerUniforms[1] = {5U, 6U, 7U, 8U};
+    endShaderPacket.VertexShader.FloatUniforms[2] =
+        {1.0F, 2.0F, 3.0F, 4.0F};
+    Oot3dNativeGame::Oot3dPicaDecodedDrawState endShaderState;
+    Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(
+                endShaderPacket, endShaderState, &error),
+            error);
+    Oot3dNativeGame::Oot3dPicaGeneratedVertexShader generatedShader;
+    Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(
+                endShaderPacket, endShaderState, generatedShader, &error),
+            error);
+    Require(generatedShader.StateKey != 0U &&
+                generatedShader.Source.find("bool exec_shader()") !=
+                    std::string::npos &&
+                generatedShader.Source.find("vec4 sanitize_mul(") !=
+                    std::string::npos &&
+                generatedShader.Source.find("gl_Position = vec4(") !=
+                    std::string::npos &&
+                generatedShader.Source.find("pica_primary_color = min(abs(pica_raw_primary_color), "
+                                            "vec4(1.0))") !=
+                    std::string::npos &&
+                generatedShader.Source.find(
+                    "pica_ndc_z = pica_position.z / pica_position.w") !=
+                    std::string::npos &&
+                generatedShader.TemporalProgram != nullptr &&
+                generatedShader.TemporalProgram->Hooks.ValidFor(
+                    generatedShader.Source) &&
+                generatedShader.TemporalProgram->PreviousRegisterState.find(
+                    "sanitize_mul_previous") != std::string::npos &&
+                generatedShader.TemporalProgram->PreviousMainBody.find(
+                    "pica_ndc_z_previous") != std::string::npos &&
+                generatedShader.TemporalProgram->PreviousMainBody.find(
+                    "pica_raw_primary_color_previous") !=
+                    std::string::npos &&
+                generatedShader.Uniforms.BooleanMask == (1U << 3U) &&
+                generatedShader.Uniforms.Integers[1] ==
+                    std::array<uint32_t, 4>{5U, 6U, 7U, 8U} &&
+                generatedShader.Uniforms.Floats[2] ==
+                    std::array<float, 4>{1.0F, 2.0F, 3.0F, 4.0F},
+            "native PICA vertex GLSL was not generated");
+
+    auto transformPacket = BuildCmbTransformPacket();
+    Oot3dNativeGame::Oot3dPicaDecodedDrawState transformState;
+    Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(transformPacket, transformState, &error), error);
+    Oot3dNativeGame::Oot3dPicaGeneratedVertexShader transformShader;
+    Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(transformPacket, transformState, transformShader, &error),
+            error);
+    const auto& transformHooks = transformShader.TemporalProgram->Hooks;
+    Require(transformHooks.Has(
+                Oot3d::Renderer::PicaVertexShaderSemantic::
+                    ViewPositionOutput),
+            "CMB view-position output was not structurally published");
+    Require(transformHooks.TransformProgram() != nullptr && transformHooks.Transform.ProjectionFirstUniform == 0U &&
+                transformHooks.Transform.ViewFirstUniform == 4U && transformHooks.Transform.ModelFirstUniform == 20U &&
+                transformHooks.Transform.PositionInputRegister == 0U &&
+                transformHooks.Transform.NormalInputRegister == 1U,
+            "CMB transform program was not structurally decoded");
+    Require(transformHooks.SkeletonProgram() != nullptr && transformHooks.Skeleton.EnableBooleanUniform == 2U &&
+                transformHooks.Skeleton.MultipleInfluenceBooleanUniform == 3U &&
+                transformHooks.Skeleton.PaletteFirstUniform == 20U &&
+                transformHooks.Skeleton.BoneIndexInputRegister == 6U &&
+                transformHooks.Skeleton.BoneWeightInputRegister == 7U &&
+                transformHooks.Skeleton.MaximumInfluences == 4U,
+            "CMB matrix-palette program was not structurally decoded");
+    Oot3dNativeGame::Oot3dPicaDrawPacket fragmentPacket{};
+    fragmentPacket.Registers[0x0C0] = 0x0E300E30U;
+    fragmentPacket.Registers[0x0C2] = 0x00010001U;
+    for (uint16_t base :
+         std::array<uint16_t, 5>{0x0C8U, 0x0D0U, 0x0D8U, 0x0F0U,
+                                 0x0F8U}) {
+        fragmentPacket.Registers[base] = 0x0FFF0FFFU;
+        fragmentPacket.Registers[base + 3U] = 0xFFFFFFFFU;
+    }
+    fragmentPacket.Registers[0x104] = 0x60U;
+    Oot3dNativeGame::Oot3dPicaDecodedDrawState fragmentState;
+    Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(
+                fragmentPacket, fragmentState, &error),
+            error);
+    Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader generatedFragment;
+    Require(Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                fragmentPacket, fragmentState, generatedFragment, &error),
+            error);
+    Require(generatedFragment.StateKey != 0U &&
+                generatedFragment.Hooks.ValidFor(
+                    generatedFragment.Source) &&
+                generatedFragment.Hooks.Outputs.CanonicalNative() &&
+                generatedFragment.Hooks.Outputs.ColorLocationMask == 1U &&
+                generatedFragment.Hooks.Outputs.NativeColorLocation == 0U &&
+                generatedFragment.Hooks.Outputs.Depth ==
+                    Oot3d::Renderer::
+                        PicaFragmentDepthOutput::ExplicitNative &&
+                generatedFragment.Hooks.Has(
+                    Oot3d::Renderer::PicaShaderSemantic::
+                        NativeColorOutput) &&
+                generatedFragment.Hooks.Has(
+                    Oot3d::Renderer::PicaShaderSemantic::
+                        NormalQuaternion) &&
+                generatedFragment.Hooks.Has(
+                    Oot3d::Renderer::PicaShaderSemantic::
+                        PrimaryColorInput) &&
+                generatedFragment.Hooks.Has(
+                    Oot3d::Renderer::PicaShaderSemantic::ViewVector) &&
+                generatedFragment.Hooks.Has(
+                    Oot3d::Renderer::PicaShaderSemantic::CombinerOutput) &&
+                generatedFragment.Source.substr(
+                    generatedFragment.Hooks.Offset(
+                        Oot3d::Renderer::PicaShaderHook::
+                            GlobalDeclarations),
+                    std::string_view("void main()").size()) ==
+                    "void main()" &&
+                generatedFragment.Source.substr(
+                    generatedFragment.Hooks.Offset(
+                        Oot3d::Renderer::PicaShaderHook::BeforeDepth),
+                    std::string_view(
+                        "    float pica_z_over_w").size()) ==
+                    "    float pica_z_over_w" &&
+                generatedFragment.Source.find("combiner_output = vec4") !=
+                    std::string::npos &&
+                generatedFragment.Source.find("pica_color = vec4") !=
+                    std::string::npos,
+            "native PICA TEV fragment GLSL was not generated");
+    auto secondaryColorPacket = fragmentPacket;
+    secondaryColorPacket.Registers[0x0C0U] = 0x00020002U;
+    Require(Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                secondaryColorPacket, fragmentState,
+                generatedFragment, &error),
+            error);
+    Require(generatedFragment.Hooks.Has(
+                Oot3d::Renderer::PicaShaderSemantic::
+                    SecondaryFragmentColorConsumed),
+            "PICA TEV secondary-color consumption was not published");
+    fragmentPacket.Registers[0x080] = (1U << 2U) | (1U << 13U);
+    fragmentPacket.Registers[0x09C] = 0x1F00U;
+    fragmentPacket.Registers[0x0C0] = 0x00050005U;
+    Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(
+                fragmentPacket, fragmentState, &error),
+            error);
+    Require(fragmentState.Texture2UsesCoordinate1,
+            "PICA texture-coordinate routing was not decoded");
+    Require(Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                fragmentPacket, fragmentState, generatedFragment, &error),
+            error);
+    Require(generatedFragment.Source.find(
+                "pica_sample_texture2(vec2(pica_texcoord1.x, 1.0 - "
+                "pica_texcoord1.y))") !=
+                std::string::npos &&
+                generatedFragment.Hooks.SamplesTexture(2U) &&
+                !generatedFragment.Hooks.SamplesTexture(0U) &&
+                generatedFragment.Hooks.TextureSample(2U) != nullptr &&
+                generatedFragment.Hooks.TextureSample(2U)->Coordinate == 1U &&
+                generatedFragment.Hooks.TextureSample(2U)->Operation ==
+                    Oot3d::Renderer::
+                        PicaTextureCoordinateOperation::NativeVFlip &&
+                generatedFragment.Uniforms.TextureLodBias[2] == -1.0F,
+            "PICA texture 2 ignored native coordinate 1 routing");
+
+    auto fogFrontendStorage =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+    auto& fogFrontend = *fogFrontendStorage;
+    Oot3dNativeGame::Oot3dGspCommandPacket fogUpload{};
+    fogUpload.Control = 1;
+    fogUpload.Parameters[0] = 0x14004000U;
+    constexpr uint32_t fogValue0 = (1024U << 13U) | 0x1E00U;
+    constexpr uint32_t fogValue1 = (1536U << 13U) | 0x0100U;
+    constexpr std::array<uint32_t, 5> fogUploadCommands{
+        126U, 0x000F00E6U, fogValue0, 0x801F00E8U, fogValue1};
+    fogUpload.Parameters[1] = static_cast<uint32_t>(
+        fogUploadCommands.size() * sizeof(uint32_t));
+    Require(fogFrontend.SubmitGspCommand(
+                fogUpload, fogUploadCommands, &error),
+            error);
+    Oot3dNativeGame::Oot3dGspCommandPacket fogDraw{};
+    fogDraw.Control = 1;
+    fogDraw.Parameters[0] = 0x14004100U;
+    fogDraw.Parameters[1] = 8U;
+    constexpr std::array<uint32_t, 2> fogDrawCommands{
+        1U, 0x000F022EU};
+    Require(fogFrontend.SubmitGspCommand(fogDraw, fogDrawCommands, &error),
+            error);
+    const auto& fogPacket = fogFrontend.PendingDrawPackets().back();
+    Require(fogFrontend.ReadPicaRegister(0x0E6U) == 128U &&
+                fogPacket.FogLut[126] == fogValue0 &&
+                fogPacket.FogLut[127] == fogValue1,
+            "PICA fog LUT upload did not preserve native autoincrement state");
+    auto fogShaderPacket = fogPacket;
+    fogShaderPacket.Registers[0x0E0U] = 5U | (1U << 16U);
+    fogShaderPacket.Registers[0x0E1U] = 0x00332211U;
+    Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(
+                fogShaderPacket, fragmentState, &error) &&
+                Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                    fogShaderPacket, fragmentState, generatedFragment, &error),
+            error);
+    Require(generatedFragment.Source.find(
+                "fragment_uniforms.fog_lut[fog_entry_index >> 1]") !=
+                    std::string::npos &&
+                generatedFragment.Source.find("(1.0 - pica_depth)") !=
+                    std::string::npos &&
+                generatedFragment.Uniforms.FogLut[126][0] ==
+                    1024.0F / 2047.0F &&
+                generatedFragment.Uniforms.FogLut[126][1] ==
+                    -512.0F / 2047.0F,
+            "native PICA fog shader or signed LUT decoding is wrong");
+
+    auto lightingLutFrontend =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+    Oot3dNativeGame::Oot3dGspCommandPacket lightingLutUpload{};
+    lightingLutUpload.Control = 1;
+    lightingLutUpload.Parameters[0] = 0x14004180U;
+    constexpr uint32_t lightingLutValue255 = 0x00123456U;
+    constexpr uint32_t lightingLutValue0 = 0x00876543U;
+    constexpr std::array<uint32_t, 5> lightingLutUploadCommands{
+        255U, 0x000F01C5U, lightingLutValue255,
+        0x801F01C8U, lightingLutValue0};
+    lightingLutUpload.Parameters[1] = static_cast<uint32_t>(
+        lightingLutUploadCommands.size() * sizeof(uint32_t));
+    Require(lightingLutFrontend->SubmitGspCommand(
+                lightingLutUpload, lightingLutUploadCommands, &error) &&
+                lightingLutFrontend->SubmitGspCommand(
+                    fogDraw, fogDrawCommands, &error),
+            error);
+    const auto firstLightingLuts =
+        lightingLutFrontend->PendingDrawPackets().back().LightingLuts;
+    Require(firstLightingLuts != nullptr &&
+                firstLightingLuts->Entry(0U, 255U) ==
+                    lightingLutValue255 &&
+                firstLightingLuts->Entry(0U, 0U) == lightingLutValue0 &&
+                firstLightingLuts->ContentHashAvailable &&
+                lightingLutFrontend->ReadPicaRegister(0x1C5U) == 1U,
+            "PICA lighting LUT upload did not preserve table/index state");
+    constexpr uint32_t changedLightingLutValue0 = 0x00000FFFU;
+    constexpr std::array<uint32_t, 4> changedLightingLutCommands{
+        0U, 0x000F01C5U, changedLightingLutValue0, 0x000F01C8U};
+    lightingLutUpload.Parameters[1] = static_cast<uint32_t>(
+        changedLightingLutCommands.size() * sizeof(uint32_t));
+    Require(lightingLutFrontend->SubmitGspCommand(
+                lightingLutUpload, changedLightingLutCommands, &error) &&
+                lightingLutFrontend->SubmitGspCommand(
+                    fogDraw, fogDrawCommands, &error),
+            error);
+    const auto secondLightingLuts =
+        lightingLutFrontend->PendingDrawPackets().back().LightingLuts;
+    Require(secondLightingLuts != nullptr &&
+                secondLightingLuts != firstLightingLuts &&
+                firstLightingLuts->Entry(0U, 0U) == lightingLutValue0 &&
+                secondLightingLuts->Entry(0U, 0U) ==
+                    changedLightingLutValue0 &&
+                secondLightingLuts->ContentHash !=
+                    firstLightingLuts->ContentHash,
+            "PICA lighting LUT draw snapshots are not immutable");
+    // Rewriting an entry with the value it already holds (most SM3DL uploads)
+    // must keep the draw snapshot and its content hash, as Azahar only marks a
+    // lighting LUT dirty when the value changes.
+    constexpr std::array<uint32_t, 4> repeatedLightingLutCommands{
+        0U, 0x000F01C5U, changedLightingLutValue0, 0x000F01C8U};
+    lightingLutUpload.Parameters[1] = static_cast<uint32_t>(
+        repeatedLightingLutCommands.size() * sizeof(uint32_t));
+    Require(lightingLutFrontend->SubmitGspCommand(
+                lightingLutUpload, repeatedLightingLutCommands, &error) &&
+                lightingLutFrontend->SubmitGspCommand(
+                    fogDraw, fogDrawCommands, &error),
+            error);
+    const auto repeatedLightingLuts =
+        lightingLutFrontend->PendingDrawPackets().back().LightingLuts;
+    Require(repeatedLightingLuts == secondLightingLuts &&
+                repeatedLightingLuts->ContentHashAvailable &&
+                lightingLutFrontend->ReadPicaRegister(0x1C5U) == 1U,
+            "PICA lighting LUT write of an unchanged value copied the "
+            "snapshot or did not advance the index");
+    // Content seen before gets its hash from the frontend's memo of recent
+    // snapshots (and the memo's quick hash is updated per write, for even
+    // and odd entries): every hash must equal the full hash of the content.
+    const auto submitLightingLutWrite = [&](uint32_t index, uint32_t value) {
+        const std::array<uint32_t, 4> commands{
+            index, 0x000F01C5U, value, 0x000F01C8U};
+        lightingLutUpload.Parameters[1] =
+            static_cast<uint32_t>(commands.size() * sizeof(uint32_t));
+        Require(lightingLutFrontend->SubmitGspCommand(
+                    lightingLutUpload, commands, &error) &&
+                    lightingLutFrontend->SubmitGspCommand(
+                        fogDraw, fogDrawCommands, &error),
+                error);
+        const auto snapshot =
+            lightingLutFrontend->PendingDrawPackets().back().LightingLuts;
+        Require(snapshot != nullptr && snapshot->ContentHashAvailable &&
+                    snapshot->ContentHash ==
+                        Oot3dNativeGame::ComputeOot3dPicaLightingLutContentHash(
+                            *snapshot),
+                "PICA lighting LUT hash differs from the full content hash");
+        return snapshot;
+    };
+    const auto restoredLightingLuts =
+        submitLightingLutWrite(0U, lightingLutValue0);
+    Require(restoredLightingLuts->ContentHash ==
+                firstLightingLuts->ContentHash,
+            "PICA lighting LUT content seen before got another hash");
+    const auto oddLightingLuts = submitLightingLutWrite(255U, 0x00ABCDEFU);
+    Require(oddLightingLuts->ContentHash != firstLightingLuts->ContentHash,
+            "PICA lighting LUT odd-entry change kept the hash");
+    Require(submitLightingLutWrite(255U, lightingLutValue255)->ContentHash ==
+                firstLightingLuts->ContentHash,
+            "PICA lighting LUT odd entry written back got another hash");
+    Require(submitLightingLutWrite(0U, changedLightingLutValue0)
+                    ->ContentHash == secondLightingLuts->ContentHash,
+            "PICA lighting LUT second content seen again got another hash");
+
+    // Float-uniform and lighting-table data runs take fast paths when
+    // diagnostic history is off: the frontend state must equal the per-word
+    // path's (history on).
+    {
+        std::vector<uint32_t> words;
+        uint32_t next = 0x3F800000U;
+        const auto command = [&](uint16_t reg, uint32_t extra, bool grouped,
+                                 uint32_t firstValue, bool counted,
+                                 uint32_t mask = 0xFU) {
+            words.push_back(counted ? next++ : firstValue);
+            words.push_back(reg | (mask << 16U) | (extra << 20U) |
+                            (grouped ? 0x80000000U : 0U));
+            for (uint32_t index = 0; index < extra; ++index) {
+                words.push_back(next++);
+            }
+            if ((words.size() & 1U) != 0U) {
+                words.push_back(0U);
+            }
+        };
+        command(0x2C0U, 0U, false, 0x80000005U, false); // float32, index 5
+        command(0x2C1U, 13U, false, 0U, true);          // 3 vec4 + 2 queued
+        command(0x2C0U, 0U, false, 90U, false);         // float24, index 90
+        command(0x2C1U, 7U, true, 0U, true);            // 0x2C1-0x2C8
+        command(0x2C0U, 0U, false, 0x8000005EU, false); // float32, index 94
+        command(0x2C1U, 11U, false, 0U, true);          // past the last
+        command(0x2C4U, 2U, true, 0U, true);            // 0x2C4-0x2C6
+        // Lighting-table data runs: index wraps, grouped, table 30 ignored.
+        command(0x1C5U, 0U, false, (2U << 8U) | 250U, false);
+        command(0x1C8U, 9U, false, 0U, true);
+        command(0x1C5U, 0U, false, 23U << 8U, false);
+        command(0x1C8U, 7U, true, 0U, true);            // 0x1C8-0x1CF
+        command(0x1C5U, 0U, false, 30U << 8U, false);
+        command(0x1C8U, 3U, false, 0U, true);
+        command(0x1C5U, 0U, false, (2U << 8U) | 252U, false);
+        command(0x1CAU, 1U, true, 0x3F800003U, false);  // one value again
+        // The same table and position again with the same words (nothing
+        // changes), then with one word different.
+        command(0x1C5U, 0U, false, 23U << 8U, false);
+        command(0x1C8U, 7U, true, 0U, true);
+        command(0x1C5U, 0U, false, 23U << 8U, false);
+        next -= 8U;
+        command(0x1C8U, 7U, true, 0U, true);
+        command(0x1C5U, 0U, false, (23U << 8U) | 3U, false);
+        command(0x1C8U, 0U, false, 0x00ABCDEFU, false);
+        // Plain registers (stores only): whole and partial masks, grouped
+        // and repeated, and a masked write to a lookup-table register.
+        command(0x100U, 0U, false, 0x12345678U, false);
+        command(0x100U, 0U, false, 0xAABBCCDDU, false, 0x5U);
+        command(0x080U, 3U, true, 0U, true);
+        command(0x0E0U, 2U, false, 0U, true, 0x3U);
+        command(0x1C5U, 0U, false, 5U << 8U, false);
+        command(0x1C8U, 2U, false, 0U, true, 0x7U);
+        // Fixed attributes: the index with its three data words in one
+        // grouped command (index 3, 14 and 15, which sets nothing), and the
+        // same registers written in other shapes.
+        command(0x232U, 3U, true, 3U, false);           // 0x232-0x235
+        command(0x232U, 3U, true, 14U, false);
+        command(0x232U, 3U, true, 15U, false);
+        command(0x232U, 0U, false, 5U, false);
+        command(0x233U, 2U, true, 0U, true);            // 0x233-0x235
+        command(0x232U, 2U, true, 6U, false);           // two data words only
+        command(0x235U, 0U, false, 0x00112233U, false);
+        command(0x232U, 4U, true, 7U, false);           // 0x232-0x236
+        command(0x233U, 5U, false, 0U, true);           // six words to 0x233
+        command(0x232U, 3U, true, 2U, false, 0x7U);     // partial mask
+        // The index advances: the next vector, sent without the index,
+        // goes to the following attribute.
+        command(0x232U, 3U, true, 9U, false);
+        command(0x233U, 2U, true, 0U, true);
+        command(0x232U, 3U, true, 14U, false);
+        command(0x233U, 2U, true, 0U, true);            // index 15: nothing
+        // Shader stage registers that only store (entry point, uniform
+        // index, offsets, maps), both stages, whole and partial masks; and
+        // float uniform uploads that start at a data register.
+        command(0x2BAU, 0U, false, 0x7FFF0010U, false);
+        command(0x2B9U, 3U, true, 0U, true);            // 0x2B9-0x2BC
+        command(0x2BBU, 1U, true, 0x76543210U, false, 0x3U);
+        command(0x28AU, 2U, true, 0U, true);
+        command(0x290U, 0U, false, 0x80000007U, false);
+        command(0x2C0U, 0U, false, 0x80000020U, false, 0xCU);
+        command(0x2C0U, 0U, false, 12U, false);
+        command(0x2C1U, 5U, false, 0U, true);           // six words, float24
+        command(0x2C3U, 5U, true, 0U, true);            // 0x2C3-0x2C8
+        command(0x2C6U, 3U, true, 0U, true);            // past 0x2C8: per word
+        command(0x2B0U, 4U, true, 0x0000A5A5U, false);  // booleans, integers
+        command(0x2C0U, 8U, true, 0x80000040U, false);  // index, then data
+        // Vertex program and operand-descriptor data runs: ungrouped and
+        // grouped, the same words again, one word different, across the end
+        // of the table, an offset outside it, and with the geometry shader
+        // on its own (no mirror).
+        command(0x2CBU, 0U, false, 10U, false);
+        command(0x2CCU, 20U, false, 0U, true);
+        command(0x2CBU, 0U, false, 10U, false);
+        next -= 21U;
+        command(0x2CCU, 20U, false, 0U, true);
+        command(0x2CBU, 0U, false, 17U, false);
+        command(0x2CCU, 0U, false, 0x4E000000U, false);
+        command(0x2CBU, 0U, false, 4090U, false);
+        command(0x2CCU, 7U, true, 0U, true);            // 0x2CC-0x2D3
+        command(0x2CBU, 0U, false, 4093U, false);
+        command(0x2CDU, 5U, false, 0U, true);
+        command(0x2CBU, 0U, false, 5000U, false);
+        command(0x2CCU, 3U, false, 0U, true);
+        command(0x2D5U, 0U, false, 3U, false);
+        command(0x2D6U, 7U, true, 0U, true);            // 0x2D6-0x2DD
+        command(0x2D5U, 0U, false, 3U, false);
+        next -= 8U;
+        command(0x2D6U, 7U, true, 0U, true);
+        command(0x2D5U, 0U, false, 4094U, false);
+        command(0x2D8U, 4U, false, 0U, true);
+        command(0x244U, 0U, false, 1U, false);
+        command(0x2CBU, 0U, false, 40U, false);
+        command(0x2CCU, 9U, false, 0U, true);
+        command(0x2D5U, 0U, false, 40U, false);
+        command(0x2D6U, 5U, false, 0U, true);
+        command(0x244U, 0U, false, 0U, false);
+        // A run that mixes data registers with their neighbours (grouped
+        // from the offset register) takes the per-word path.
+        command(0x2CBU, 4U, true, 100U, false);         // 0x2CB-0x2CF
+        command(0x2D3U, 4U, true, 0U, true);            // 0x2D3-0x2D7
+        Oot3dNativeGame::Oot3dGspCommandPacket upload{};
+        upload.Control = 1;
+        upload.Parameters[0] = 0x14004400U;
+        upload.Parameters[1] =
+            static_cast<uint32_t>(words.size() * sizeof(uint32_t));
+        auto perWord =
+            std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+        auto fast =
+            std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+        fast->SetDiagnosticHistoryEnabled(false);
+        Require(perWord->SubmitGspCommand(upload, words, &error) &&
+                    fast->SubmitGspCommand(upload, words, &error),
+                error);
+        auto perWordState = perWord->CaptureState();
+        auto fastState = fast->CaptureState();
+        perWordState.erase("diagnostic_history_enabled");
+        fastState.erase("diagnostic_history_enabled");
+        Require(perWordState.dump() == fastState.dump(),
+                "PICA register-run fast paths left another frontend state");
+    }
+
+    // Lighting-table uploads between draws, alternating between contents:
+    // with history off the frontend keeps the uploads and resolves them at
+    // the draw (a transition seen before, an earlier snapshot, or a new
+    // hash). Every draw must carry the tables and the hash that applying
+    // each word at once gives (the frontend with history on).
+    {
+        struct LutSink final : Oot3dNativeGame::Oot3dPicaPacketSink {
+            bool SubmitHardwareRegisterWrite(const Oot3dNativeGame::Oot3dPicaHardwareRegisterWrite&,
+                                             std::string*) override {
+                return true;
+            }
+            bool SubmitDrawPacket(const Oot3dNativeGame::Oot3dPicaDrawPacket& packet, std::string*) override {
+                Draws.push_back(packet.LightingLuts);
+                return true;
+            }
+            std::vector<std::shared_ptr<const Oot3dNativeGame::Oot3dPicaLightingLutState>> Draws;
+        };
+        auto reference = std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+        auto fast = std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+        LutSink sink;
+        fast->SetDiagnosticHistoryEnabled(false);
+        fast->SetPacketSink(&sink);
+        Oot3dNativeGame::Oot3dGspCommandPacket upload{};
+        upload.Control = 1;
+        upload.Parameters[0] = 0x14004800U;
+        // One upload: table and position, then `count` words derived from seed.
+        const auto step = [&](uint32_t table, uint32_t position, uint32_t count, uint32_t seed, bool draw) {
+            std::vector<uint32_t> words{(table << 8U) | position, 0x000F01C5U, seed,
+                                        0x000F01C8U | ((count - 1U) << 20U)};
+            for (uint32_t index = 1; index < count; ++index) words.push_back(seed + index * 0x101U);
+            if ((words.size() & 1U) != 0U) words.push_back(0U);
+            upload.Parameters[1] = static_cast<uint32_t>(words.size() * sizeof(uint32_t));
+            Require(reference->SubmitGspCommand(upload, words, &error) &&
+                        fast->SubmitGspCommand(upload, words, &error),
+                    error);
+            if (!draw) return;
+            Require(reference->SubmitGspCommand(fogDraw, fogDrawCommands, &error) &&
+                        fast->SubmitGspCommand(fogDraw, fogDrawCommands, &error),
+                    error);
+            const auto expected = reference->PendingDrawPackets().back().LightingLuts;
+            Require(!sink.Draws.empty() && sink.Draws.back() != nullptr && expected != nullptr &&
+                        sink.Draws.back()->PackedEntries == expected->PackedEntries &&
+                        sink.Draws.back()->ContentHashAvailable &&
+                        sink.Draws.back()->ContentHash ==
+                            Oot3dNativeGame::ComputeOot3dPicaLightingLutContentHash(*expected),
+                    "lighting tables or hash of a draw differ from the per-word path");
+        };
+        for (uint32_t round = 0; round < 4U; ++round) {
+            step(0U, 0U, 200U, 0x100U, true);          // content A
+            step(0U, 0U, 200U, 0x900U, true);          // content B
+            step(3U, 250U, 20U, 0x333U, false);        // two uploads, one draw
+            step(1U, 10U, 30U, 0x444U, true);
+            step(0U, 0U, 200U, 0x900U, true);          // unchanged table 0
+            step(3U, 250U, 20U, 0x555U, true);
+        }
+        // Content never seen, from a state seen often.
+        step(1U, 10U, 30U, 0x999U, true);
+        step(0U, 0U, 200U, 0x100U, true);
+        // The state with uploads not applied yet equals the reference's.
+        step(2U, 5U, 40U, 0x777U, false);
+        auto referenceState = reference->CaptureState();
+        auto fastState = fast->CaptureState();
+        referenceState.erase("diagnostic_history_enabled");
+        fastState.erase("diagnostic_history_enabled");
+        Require(referenceState.dump() == fastState.dump(),
+                "frontend state with lighting-table uploads pending differs");
+        Require(fast->RestoreState(fast->CaptureState(), &error), error);
+        step(2U, 5U, 40U, 0x778U, true);
+    }
+
+    // A vertex program uploaded again with the same words between two draws
+    // is one table for both draws (not copied, same mutation identity). A
+    // changed word gives the later draw another table and leaves the table
+    // the earlier draws hold as it was.
+    {
+        struct ProgramSink final : Oot3dNativeGame::Oot3dPicaPacketSink {
+            bool SubmitHardwareRegisterWrite(const Oot3dNativeGame::Oot3dPicaHardwareRegisterWrite&,
+                                             std::string*) override {
+                return true;
+            }
+            bool SubmitDrawPacket(const Oot3dNativeGame::Oot3dPicaDrawPacket& packet, std::string*) override {
+                Programs.push_back(packet.VertexShader.Program);
+                Swizzles.push_back(packet.VertexShader.Swizzles);
+                return true;
+            }
+            std::vector<Oot3dNativeGame::Oot3dPicaSharedArray<uint32_t, 4096>> Programs;
+            std::vector<Oot3dNativeGame::Oot3dPicaSharedArray<uint32_t, 4096>> Swizzles;
+        };
+        auto frontend = std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+        // The per-word path (history on) says what each draw must carry.
+        auto reference = std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+        ProgramSink sink;
+        frontend->SetDiagnosticHistoryEnabled(false);
+        frontend->SetPacketSink(&sink);
+        Oot3dNativeGame::Oot3dGspCommandPacket upload{};
+        upload.Control = 1;
+        upload.Parameters[0] = 0x14004C00U;
+        const auto uploadAndDraw = [&](uint32_t changedWord) {
+            constexpr uint32_t kCount = 40U;
+            std::vector<uint32_t> words;
+            for (const uint32_t base : {0x2CBU, 0x2D5U}) {
+                words.insert(words.end(), {3U, 0x000F0000U | base, 0x08000000U + base,
+                                           (0x000F0000U | (base + 1U)) | ((kCount - 1U) << 20U)});
+                for (uint32_t index = 1; index < kCount; ++index) {
+                    words.push_back(0x08000000U + base + index * 0x11U + (index == 7U ? changedWord : 0U));
+                }
+                if ((words.size() & 1U) != 0U) words.push_back(0U);
+            }
+            upload.Parameters[1] = static_cast<uint32_t>(words.size() * sizeof(uint32_t));
+            Require(frontend->SubmitGspCommand(upload, words, &error) &&
+                        reference->SubmitGspCommand(upload, words, &error),
+                    error);
+            Require(frontend->SubmitGspCommand(fogDraw, fogDrawCommands, &error) &&
+                        reference->SubmitGspCommand(fogDraw, fogDrawCommands, &error),
+                    error);
+            const auto& expected = reference->PendingDrawPackets().back().VertexShader;
+            Require(!sink.Programs.empty() && sink.Programs.back().Values() == expected.Program.Values() &&
+                        sink.Swizzles.back().Values() == expected.Swizzles.Values(),
+                    "vertex program tables of a draw differ from the per-word path");
+        };
+        uploadAndDraw(0U);
+        uploadAndDraw(0U);
+        uploadAndDraw(0x100U);
+        uploadAndDraw(0x100U);
+        // Back and forth between the two programs: each content keeps its
+        // one table (a change seen before, or a content seen before).
+        uploadAndDraw(0U);
+        uploadAndDraw(0x100U);
+        uploadAndDraw(0U);
+        uploadAndDraw(0x100U);
+        uploadAndDraw(0x200U);
+        uploadAndDraw(0U);
+        Require(sink.Programs.size() == 10U, "program upload test did not get its ten draws");
+        for (const size_t draw : {4U, 6U, 9U}) {
+            Require(sink.Programs[draw].Values().data() == sink.Programs[0].Values().data() &&
+                        sink.Programs[draw].MutationIdentity() == sink.Programs[0].MutationIdentity() &&
+                        sink.Swizzles[draw].Values().data() == sink.Swizzles[0].Values().data(),
+                    "a vertex program seen before got another table");
+        }
+        for (const size_t draw : {5U, 7U}) {
+            Require(sink.Programs[draw].Values().data() == sink.Programs[2].Values().data() &&
+                        sink.Swizzles[draw].Values().data() == sink.Swizzles[2].Values().data(),
+                    "the second vertex program seen before got another table");
+        }
+        Require(sink.Programs[8].Values().data() != sink.Programs[0].Values().data() &&
+                    sink.Programs[8].Values().data() != sink.Programs[2].Values().data(),
+                "a third vertex program took the table of another one");
+        {
+            auto referenceState = reference->CaptureState();
+            auto state = frontend->CaptureState();
+            referenceState.erase("diagnostic_history_enabled");
+            state.erase("diagnostic_history_enabled");
+            Require(referenceState.dump() == state.dump(),
+                    "frontend state after program uploads differs from the per-word path");
+        }
+        Require(sink.Programs[0].MutationIdentity() == sink.Programs[1].MutationIdentity() &&
+                    sink.Programs[0].Values().data() == sink.Programs[1].Values().data() &&
+                    sink.Swizzles[0].Values().data() == sink.Swizzles[1].Values().data(),
+                "a vertex program uploaded again unchanged became another table");
+        Require(sink.Programs[2].MutationIdentity() != sink.Programs[1].MutationIdentity() &&
+                    sink.Programs[2].Values().data() != sink.Programs[1].Values().data() &&
+                    sink.Programs[2].Values().data() == sink.Programs[3].Values().data() &&
+                    sink.Swizzles[2].Values().data() != sink.Swizzles[1].Values().data(),
+                "a changed vertex program kept the table of the earlier draws");
+        Require(sink.Programs[1].Values()[3U + 7U] == 0x08000000U + 0x2CBU + 7U * 0x11U &&
+                    sink.Programs[3].Values()[3U + 7U] == 0x08000000U + 0x2CBU + 7U * 0x11U + 0x100U &&
+                    sink.Programs[3].Values()[3U + 8U] == 0x08000000U + 0x2CBU + 8U * 0x11U &&
+                    sink.Swizzles[3].Values()[3U + 7U] == 0x08000000U + 0x2D5U + 7U * 0x11U + 0x100U,
+                "vertex program words of a draw are not the uploaded ones");
+    }
+
+    auto procTexFrontend =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>();
+    Oot3dNativeGame::Oot3dGspCommandPacket procTexUpload{};
+    procTexUpload.Control = 1;
+    procTexUpload.Parameters[0] = 0x14004200U;
+    constexpr uint32_t procTexValue127 = 0x00123045U;
+    constexpr uint32_t procTexValue0 = 0x00ABC678U;
+    constexpr std::array<uint32_t, 5> procTexUploadCommands{
+        (2U << 8U) | 127U, 0x000F00AFU, procTexValue127,
+        0x801F00B0U, procTexValue0};
+    procTexUpload.Parameters[1] = static_cast<uint32_t>(
+        procTexUploadCommands.size() * sizeof(uint32_t));
+    Require(procTexFrontend->SubmitGspCommand(
+                procTexUpload, procTexUploadCommands, &error),
+            error);
+    Oot3dNativeGame::Oot3dGspCommandPacket procTexDraw{};
+    procTexDraw.Control = 1;
+    procTexDraw.Parameters[0] = 0x14004300U;
+    procTexDraw.Parameters[1] = 8U;
+    Require(procTexFrontend->SubmitGspCommand(
+                procTexDraw, fogDrawCommands, &error),
+            error);
+    const auto& procTexUploadedPacket =
+        procTexFrontend->PendingDrawPackets().back();
+    Require((procTexFrontend->ReadPicaRegister(0x0AFU).value_or(0U) & 0xFFU) ==
+                129U &&
+                procTexUploadedPacket.ProcTexLuts.ColorMap[127] ==
+                    procTexValue127 &&
+                procTexUploadedPacket.ProcTexLuts.ColorMap[0] == procTexValue0,
+            "PICA procedural texture LUT upload did not preserve native "
+            "index and table modulo semantics");
+
+    auto procTexPacket = fragmentPacket;
+    procTexPacket.Registers[0x080U] = (1U << 10U) | (1U << 8U);
+    procTexPacket.Registers[0x0A8U] = 1U | (1U << 3U);
+    procTexPacket.Registers[0x0ACU] = 128U << 11U;
+    procTexPacket.Registers[0x0ADU] = 0U;
+    procTexPacket.Registers[0x0C0U] = 0x00060006U;
+    for (size_t index = 0; index < procTexPacket.ProcTexLuts.ColorMap.size();
+         ++index) {
+        const uint32_t value = static_cast<uint32_t>(index * 4095U / 127U);
+        procTexPacket.ProcTexLuts.ColorMap[index] = value;
+        procTexPacket.ProcTexLuts.AlphaMap[index] = value;
+    }
+    for (size_t index = 0; index < procTexPacket.ProcTexLuts.Color.size();
+         ++index) {
+        const uint32_t value = static_cast<uint32_t>(index);
+        procTexPacket.ProcTexLuts.Color[index] =
+            value | (value << 8U) | (value << 16U) | 0xFF000000U;
+    }
+    Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(
+                procTexPacket, fragmentState, &error) &&
+                Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                    procTexPacket, fragmentState, generatedFragment, &error),
+            error);
+    const auto procTexFeatures =
+        Oot3dNativeGame::AnalyzeOot3dPicaFragmentFeatures(
+            procTexPacket, fragmentState);
+    const auto procTexIdentity =
+        Oot3dNativeGame::BuildOot3dPicaCanonicalDrawIdentity(
+            procTexPacket, fragmentState);
+    const uint64_t procTexStateKey = generatedFragment.StateKey;
+    Require(procTexFeatures.ProceduralTextureEnabled &&
+                procTexFeatures.ProceduralTextureReferenced &&
+                procTexFeatures.FullySupported() &&
+                generatedFragment.Source.find("pica_sample_proctex()") !=
+                    std::string::npos &&
+                generatedFragment.Source.find(
+                    "pica_proctex_color_lut[256]") != std::string::npos,
+            "native PICA procedural texture shader was not generated");
+    procTexPacket.ProcTexLuts.ColorMap[0] ^= 1U;
+    Require(Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                procTexPacket, fragmentState, generatedFragment, &error),
+            error);
+    const auto changedProcTexIdentity =
+        Oot3dNativeGame::BuildOot3dPicaCanonicalDrawIdentity(
+            procTexPacket, fragmentState);
+    Require(generatedFragment.StateKey != procTexStateKey &&
+                changedProcTexIdentity.FragmentProgramId !=
+                    procTexIdentity.FragmentProgramId,
+            "procedural texture LUT data was omitted from shader identity");
+    {
+        // Depth left to fixed function is another specialized program: two
+        // draws differing only in their depth mapping are two pipelines.
+        auto rasterState = fragmentState;
+        rasterState.OutputMerger.FragmentOperationMode = 0;
+        rasterState.Viewport.ZBuffering = true;
+        rasterState.Viewport.DepthRange = -1.0F;
+        rasterState.Viewport.NearPlane = 0.0F;
+        auto explicitState = rasterState;
+        explicitState.Viewport.DepthRange = -0.5F;
+        Require(Oot3dNativeGame::Oot3dPicaFragmentDepthIsRasterDepth(rasterState) &&
+                    !Oot3dNativeGame::Oot3dPicaFragmentDepthIsRasterDepth(explicitState) &&
+                    Oot3dNativeGame::BuildOot3dPicaCanonicalDrawIdentity(procTexPacket, rasterState)
+                            .FragmentProgramId !=
+                        Oot3dNativeGame::BuildOot3dPicaCanonicalDrawIdentity(procTexPacket, explicitState)
+                            .FragmentProgramId,
+                "fixed-function depth was omitted from the fragment program identity");
+    }
+
+    Oot3dNativeGame::Oot3dGspCommandPacket irqSubmit{};
+    irqSubmit.Control = 1;
+    irqSubmit.Parameters[0] = 0x14003000U;
+    irqSubmit.Parameters[1] = 8U;
+    constexpr std::array<uint32_t, 2> irqCommandList{
+        0x12345678U, 0x000F0010U};
+    Require(frontend.SubmitGspCommand(irqSubmit, irqCommandList, &error),
+            error);
+    const auto interrupts = frontend.TakePendingInterrupts();
+    Require(interrupts.size() == 1 &&
+                interrupts[0] ==
+                    Oot3dNativeGame::Oot3dPicaInterruptId::P3d,
+            "PICA IRQ request did not produce the native P3D interrupt");
+
+    // CMDBUF_JUMP0/1 (0x23C/0x23D): a lista enviada pelo GSP salta para outro
+    // buffer (endereço físico = CMDBUF_ADDRn * 8, tamanho = CMDBUF_SIZEn * 8)
+    // e o resto do buffer atual não roda. O SM3DL chama uma sub-rotina assim
+    // (salto 0 para a sub-rotina, que volta com salto 1) e o IRQ de fim de
+    // lista (0x010) só existe no buffer de retorno: sem o salto não há P3D e
+    // a lista nunca conclui.
+    {
+        Oot3dNativeGame::Oot3dNativePicaFrontend jumpFrontend;
+        // Sub-rotina (físico 0x18001000, 3 pares): marca 0x041, salta para o
+        // retorno (CMDBUF_JUMP1) e a escrita depois do salto não pode rodar.
+        const std::vector<uint32_t> subroutine{
+            0x00000041U, 0x000F0041U,
+            0x00000001U, 0x000F023DU,
+            0xDEADBEEFU, 0x000F0043U};
+        // Retorno (físico 0x20002000, 3 pares): marca 0x042 e pede o IRQ.
+        const std::vector<uint32_t> returnBuffer{
+            0x00000042U, 0x000F0042U,
+            0x12345678U, 0x000F0020U,
+            0x12345678U, 0x000F0010U};
+        uint32_t reads = 0;
+        jumpFrontend.SetCommandBufferReader(
+            [&](uint32_t physicalAddress, uint32_t byteSize,
+                std::vector<uint32_t>& words, uint32_t& guestAddress) {
+                ++reads;
+                const std::vector<uint32_t>* source =
+                    physicalAddress == 0x18001000U   ? &subroutine
+                    : physicalAddress == 0x20002000U ? &returnBuffer
+                                                     : nullptr;
+                if (source == nullptr || byteSize > source->size() * 4U)
+                    return false;
+                words.assign(source->begin(),
+                             source->begin() + byteSize / 4U);
+                guestAddress = physicalAddress == 0x18001000U ? 0x1F001000U
+                                                              : 0x14002000U;
+                return true;
+            });
+        // Lista do GSP: CMDBUF_SIZE0/1, ADDR0/1 e JUMP0 numa escrita agrupada
+        // (como o SM3DL monta) e uma escrita depois do salto que não roda.
+        const std::array<uint32_t, 8> callList{
+            subroutine.size() * 4U / 8U, 0x804F0238U,
+            returnBuffer.size() * 4U / 8U, 0x18001000U / 8U,
+            0x20002000U / 8U, 0x00000001U,
+            0xDEADBEEFU, 0x000F0044U};
+        Oot3dNativeGame::Oot3dGspCommandPacket callSubmit{};
+        callSubmit.Control = 1;
+        callSubmit.Parameters[0] = 0x14004000U;
+        callSubmit.Parameters[1] = static_cast<uint32_t>(callList.size() * 4U);
+        Require(jumpFrontend.SubmitGspCommand(callSubmit, callList, &error),
+                "PICA command buffer jump failed: " + error);
+        const auto jumpInterrupts = jumpFrontend.TakePendingInterrupts();
+        Require(reads == 2U &&
+                    jumpFrontend.ReadPicaRegister(0x41U) == 0x41U &&
+                    jumpFrontend.ReadPicaRegister(0x42U) == 0x42U,
+                "PICA CMDBUF_JUMP0/1 did not run the subroutine and the "
+                "return buffer");
+        Require(jumpFrontend.ReadPicaRegister(0x43U) == 0U &&
+                    jumpFrontend.ReadPicaRegister(0x44U) == 0U,
+                "PICA ran the words after a command buffer jump");
+        Require(jumpInterrupts.size() == 1U &&
+                    jumpInterrupts[0] ==
+                        Oot3dNativeGame::Oot3dPicaInterruptId::P3d,
+                "the IRQ request in the return buffer gave no P3D");
+        const auto jumpWrite = std::find_if(
+            jumpFrontend.PendingRegisterWrites().begin(),
+            jumpFrontend.PendingRegisterWrites().end(),
+            [](const auto& write) { return write.RegisterId == 0x42U; });
+        Require(jumpWrite != jumpFrontend.PendingRegisterWrites().end() &&
+                    jumpWrite->CommandListAddress == 0x14002000U,
+                "a jumped buffer write is not attributed to its own address");
+
+        // Sem leitor o salto é erro explícito (antes: ignorado em silêncio e
+        // o jogo esperava para sempre um P3D que não vinha).
+        Oot3dNativeGame::Oot3dNativePicaFrontend noReader;
+        Require(!noReader.SubmitGspCommand(callSubmit, callList, &error) &&
+                    error.find("jump") != std::string::npos,
+                "a PICA command buffer jump without a reader was ignored");
+        // Buffer que salta para si mesmo: o limite de saltos encerra.
+        Oot3dNativeGame::Oot3dNativePicaFrontend loopFrontend;
+        const std::vector<uint32_t> selfJump{
+            0x00000001U, 0x000F023CU};
+        loopFrontend.SetCommandBufferReader(
+            [&](uint32_t, uint32_t byteSize, std::vector<uint32_t>& words,
+                uint32_t& guestAddress) {
+                if (byteSize != selfJump.size() * 4U) return false;
+                words = selfJump;
+                guestAddress = 0x14005000U;
+                return true;
+            });
+        const std::array<uint32_t, 6> loopList{
+            1U, 0x000F0238U, 0x20005000U / 8U, 0x000F023AU,
+            0x00000001U, 0x000F023CU};
+        callSubmit.Parameters[1] = static_cast<uint32_t>(loopList.size() * 4U);
+        Require(!loopFrontend.SubmitGspCommand(callSubmit, loopList, &error) &&
+                    error.find("jump") != std::string::npos,
+                "a self-jumping PICA command buffer did not stop");
+    }
+
+    MemoryFillSink runtimeSink;
+    auto runtimeFrontendStorage =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>(
+            &runtimeSink);
+    auto& runtimeFrontend = *runtimeFrontendStorage;
+    runtimeFrontend.SetDiagnosticHistoryEnabled(false);
+    Require(runtimeFrontend.SubmitGspCommand(
+                drawSubmit, drawCommandList, &error) &&
+                runtimeSink.DrawCount == 1U &&
+                runtimeFrontend.PendingGspCommands().empty() &&
+                runtimeFrontend.PendingRegisterWrites().empty() &&
+                runtimeFrontend.PendingDrawPackets().empty() &&
+                runtimeFrontend.ReadPicaRegister(0x228U) == 3U,
+            "history-free PICA runtime changed draw submission state");
+
+    const auto runtimeStateBytes = nlohmann::json::to_msgpack(
+        runtimeFrontend.CaptureState());
+    auto restoredFrontendStorage =
+        std::make_unique<Oot3dNativeGame::Oot3dNativePicaFrontend>(
+            &runtimeSink);
+    auto& restoredFrontend = *restoredFrontendStorage;
+    Require(restoredFrontend.RestoreState(
+                nlohmann::json::from_msgpack(runtimeStateBytes), &error) &&
+                restoredFrontend.ReadPicaRegister(0x228U) == 3U &&
+                restoredFrontend.PendingGspCommands().empty() &&
+                restoredFrontend.PendingDrawPackets().empty(),
+            "native PICA frontend state did not survive binary round-trip");
+
+    {
+        // Offline DVLB/DVLE + Yaz0 vertex program extractor test (synthetic SHBIN).
+        std::vector<uint8_t> dvlb;
+        const auto push16 = [&](uint16_t v) {
+            dvlb.push_back(static_cast<uint8_t>(v & 0xFFU));
+            dvlb.push_back(static_cast<uint8_t>((v >> 8U) & 0xFFU));
+        };
+        const auto push32 = [&](uint32_t v) {
+            for (unsigned shift = 0U; shift < 32U; shift += 8U) {
+                dvlb.push_back(static_cast<uint8_t>((v >> shift) & 0xFFU));
+            }
+        };
+        // DVLB header: 2 DVLEs (1 vertex, 1 geometry which must be skipped).
+        dvlb.insert(dvlb.end(), {'D', 'V', 'L', 'B'});
+        push32(2U);
+        const size_t dvle0PtrPos = dvlb.size();
+        push32(0U);
+        const size_t dvle1PtrPos = dvlb.size();
+        push32(0U);
+        // DVLP header (28 bytes) + 2 code words (MOV o0, v0; END) + 2 8-byte opdescs.
+        const size_t dvlpPos = dvlb.size();
+        (void)dvlpPos;
+        dvlb.insert(dvlb.end(), {'D', 'V', 'L', 'P'});
+        push32(0U);
+        push32(28U); // code offset
+        push32(2U);  // code words
+        push32(36U); // opdesc offset
+        push32(2U);  // opdesc count (8 bytes each: opdesc + mask)
+        push32(0U);
+        nihstro::SwizzlePattern idSwiz{0U};
+        idSwiz.SetSelectorSrc1(0, nihstro::SwizzlePattern::Selector::x);
+        idSwiz.SetSelectorSrc1(1, nihstro::SwizzlePattern::Selector::y);
+        idSwiz.SetSelectorSrc1(2, nihstro::SwizzlePattern::Selector::z);
+        idSwiz.SetSelectorSrc1(3, nihstro::SwizzlePattern::Selector::w);
+        idSwiz.dest_mask = 0xFU;
+        const uint32_t movInst = ArithmeticInstruction(
+            nihstro::OpCode::Id::MOV,
+            nihstro::DestRegister::FromTypeAndIndex(nihstro::RegisterType::Output, 0),
+            nihstro::SourceRegister::FromTypeAndIndex(nihstro::RegisterType::Input, 0),
+            nihstro::SourceRegister{0U}, 1U); // opdesc[1] tests 8-byte stride
+        nihstro::Instruction endInst{0U};
+        endInst.opcode = nihstro::OpCode::Id::END;
+        push32(movInst);
+        push32(endInst.hex);
+        push32(0U);
+        push32(0xDEADBEEFU); // opdesc[0] trailing mask word (must be skipped)
+        push32(idSwiz.hex);
+        push32(0xFU);
+        // DVLE 0: vertex (isGeo=0), o0=pos, o1=tc0.xy+tc1.zw, o2=tc2.xy.
+        const uint32_t dvle0Off = static_cast<uint32_t>(dvlb.size());
+        std::memcpy(dvlb.data() + dvle0PtrPos, &dvle0Off, 4U);
+        dvlb.insert(dvlb.end(), {'D', 'V', 'L', 'E'});
+        push16(0U);
+        dvlb.push_back(0U); // vertex
+        dvlb.push_back(0U);
+        push32(0U); // main
+        push32(2U); // end
+        push16(0x1U);
+        push16(0x7U); // outMask = o0|o1|o2
+        for (int i = 0; i < 5; ++i) push32(0U);
+        push32(0x40U); // outTblOffset
+        push32(4U);    // outTblCount
+        push32(0U); push32(0U); push32(0U); push32(0U);
+        // 4 out entries (8 bytes each): pos@o0, tc0@o1.xy, tc1@o1.zw, tc2@o2.xy
+        push16(0U); push16(0U); push16(0xFU); push16(0U);
+        push16(3U); push16(1U); push16(0x3U); push16(0U);
+        push16(5U); push16(1U); push16(0xCU); push16(0U);
+        push16(6U); push16(2U); push16(0x3U); push16(0U);
+        // DVLE 1: geometry (isGeo=1), must be ignored.
+        const uint32_t dvle1Off = static_cast<uint32_t>(dvlb.size());
+        std::memcpy(dvlb.data() + dvle1PtrPos, &dvle1Off, 4U);
+        dvlb.insert(dvlb.end(), {'D', 'V', 'L', 'E'});
+        push16(0U);
+        dvlb.push_back(1U); // geometry
+        dvlb.push_back(0U);
+        for (int i = 0; i < 12; ++i) push32(0U);
+
+        // Wrap in trivial all-literal Yaz0 stream to test DecompressYaz0IfNeeded.
+        std::vector<uint8_t> yaz0{'Y', 'a', 'z', '0'};
+        const uint32_t sz = static_cast<uint32_t>(dvlb.size());
+        yaz0.push_back(static_cast<uint8_t>((sz >> 24U) & 0xFFU));
+        yaz0.push_back(static_cast<uint8_t>((sz >> 16U) & 0xFFU));
+        yaz0.push_back(static_cast<uint8_t>((sz >> 8U) & 0xFFU));
+        yaz0.push_back(static_cast<uint8_t>(sz & 0xFFU));
+        for (int i = 0; i < 8; ++i) yaz0.push_back(0U);
+        for (size_t pos = 0U; pos < dvlb.size(); pos += 8U) {
+            yaz0.push_back(0xFFU);
+            for (size_t b = 0U; b < 8U && pos + b < dvlb.size(); ++b) {
+                yaz0.push_back(dvlb[pos + b]);
+            }
+        }
+        const auto decompressed = Oot3dNativeGame::DecompressYaz0IfNeeded(yaz0);
+        Require(decompressed == dvlb, "Yaz0 literal decompression mismatch");
+        const auto extracted =
+            Oot3dNativeGame::ExtractPicaDvlbVertexPrograms(decompressed, true);
+        // Primary mask 0x7 + subsets 0x3 (drop tc2@o2) and 0x1 (drop tc0/tc1@o1).
+        Require(extracted.size() == 3U && !extracted[0].SubsetVariant &&
+                    extracted[0].OutputMask == 0x7U &&
+                    extracted[1].OutputMask == 0x3U &&
+                    extracted[2].OutputMask == 0x1U,
+                "DVLB extractor did not emit expected vertex masks or failed to skip geo DVLE");
+        Oot3dNativeGame::Oot3dPicaGeneratedVertexShader vsh;
+        Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(
+                    extracted[0].Packet, extracted[0].State, vsh, &error) &&
+                    vsh.Source.find("pica_texcoord1 = vec2(pica_output1.z, pica_output1.w);") !=
+                        std::string::npos &&
+                    vsh.Source.find("pica_texcoord2 = vec2(pica_output2.x, pica_output2.y);") !=
+                        std::string::npos,
+                "DVLB extractor generated unexpected semantic wiring");
+    }
+
+    {
+        // Verify all 12 parametric fragment bases cover every runtime parametric draw variant
+        // (including lit draws with all LUTs disabled in 0x1C3 / 0x1C4).
+        std::vector<std::string> twelveBases;
+        for (unsigned index = 0U; index < 12U; ++index) {
+            const bool lighting = index >= 8U || (index & 1U) != 0U;
+            const bool integerTex0 = index >= 8U ? ((index - 8U) & 1U) != 0U : (index & 2U) != 0U;
+            const bool procTex = index >= 8U ? ((index - 8U) & 2U) != 0U : (index & 4U) != 0U;
+            const bool usesLuts = index < 8U;
+            Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader base;
+            Require(Oot3dNativeGame::GenerateOot3dPicaParametricBaseFragmentShader(
+                        lighting, integerTex0, base, &error, procTex, usesLuts),
+                    "failed to build parametric base shader");
+            twelveBases.push_back(std::move(base.Source));
+        }
+        Require(std::set<std::string>(twelveBases.begin(), twelveBases.end()).size() == 12U,
+                "12 parametric offline bases are not all distinct");
+        std::set<std::string> seenRuntimeBases;
+        auto lutState = std::make_shared<Oot3dNativeGame::Oot3dPicaLightingLutState>();
+        lutState->ContentHashAvailable = true;
+        lutState->ContentHash = 0x12345678ULL;
+        for (unsigned mask = 0U; mask < 64U; ++mask) {
+            auto pkt = std::make_unique<Oot3dNativeGame::Oot3dPicaDrawPacket>();
+            Oot3dNativeGame::Oot3dPicaDecodedDrawState st{};
+            const bool lit = (mask & 1U) != 0U;
+            const bool noLuts = (mask & 2U) != 0U;
+            const bool intTex = (mask & 4U) != 0U;
+            const bool ptex = (mask & 8U) != 0U;
+            const bool fog = (mask & 16U) != 0U;
+            const bool zbuf = (mask & 32U) != 0U;
+            pkt->Registers[0x08FU] = lit ? 1U : 0U;
+            pkt->Registers[0x1C2U] = 2U;
+            pkt->Registers[0x1C3U] = 0x00000011U;
+            pkt->Registers[0x1C4U] = noLuts ? 0xFFFFFFFFU : 0x00000100U;
+            pkt->Registers[0x1D9U] = 0x01234567U;
+            pkt->Registers[0x080U] = ptex ? (1U | (1U << 10U)) : 7U;
+            pkt->Registers[0x083U] = intTex ? (2U << 28U) : 0U;
+            pkt->Registers[0x0E0U] = fog ? 5U : 0U;
+            pkt->Registers[0x104U] = (mask & 8U) != 0U ? 0x71U : 0U;
+            pkt->Registers[0x0C0U] = 0x000F0F03U;
+            pkt->LightingLuts = lutState;
+            st.Textures[0].Enabled = (mask & 3U) != 0U;
+            st.Textures[0].Type = intTex ? 2U : 0U;
+            st.Textures[1].Enabled = true;
+            st.Viewport.ZBuffering = zbuf;
+            st.Viewport.DepthRange = -1.0F;
+            st.Viewport.NearPlane = 0.0F;
+            Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader runtimeUber;
+            Require(Oot3dNativeGame::GenerateOot3dPicaFragmentShader(
+                        *pkt, st, runtimeUber, &error,
+                        Oot3dNativeGame::Oot3dPicaShaderBuildPurpose::RuntimeDraw,
+                        Oot3dNativeGame::Oot3dPicaTevMode::Parametric),
+                    "runtime parametric shader failed");
+            Require(std::find(twelveBases.begin(), twelveBases.end(), runtimeUber.Source) !=
+                        twelveBases.end(),
+                    "runtime parametric shader text missing from 12 offline bases");
+            seenRuntimeBases.insert(runtimeUber.Source);
+        }
+        Require(seenRuntimeBases.size() == 12U,
+                "runtime parametric matrix did not exercise all 12 bases");
+    }
+
+    {
+        // Verify MayBeInf taint analysis, unsanitized DPH w=1, MOVA offset CSE invalidation,
+        // and forward-DAG jump lowering in DecompileProgram.
+        using nihstro::DestRegister;
+        using nihstro::OpCode;
+        using nihstro::RegisterType;
+        using nihstro::SourceRegister;
+        Oot3dNativeGame::Oot3dPicaDrawPacket pkt{};
+        pkt.Registers[0x4FU] = 1U;
+        pkt.Registers[0x50U] = 0x00000000U;
+        pkt.Registers[0x2B9U] = 3U;
+        pkt.Registers[0x2BDU] = 3U;
+        pkt.VertexShader.Swizzles[0] = Swizzle(0xFU);
+        pkt.VertexShader.SwizzleWordCount = 1U;
+        auto& prog = pkt.VertexShader.Program;
+        // 0: DPH r0, v0, c10        -> finite, must NOT emit sanitize_mul, must use vec4(..., 1.0)
+        // 1: MOVA v0
+        // 2: DP4 r1, c25[a0.x], r0  -> finite + CSE var
+        // 3: DP3 r2, c25[a0.x], r0  -> reuses CSE var
+        // 4: MOVA v1                -> invalidates CSE cache
+        // 5: DP4 r3, c25[a0.x], r0  -> fresh CSE var
+        // 6: RSQ r4, r0             -> seeds MayBeInf on r4
+        // 7: JMPU b0, -> 9          -> forward DAG jump
+        // 8: MUL r5, v0, r4         -> tainted by r4, MUST emit sanitize_mul
+        // 9: MOV o0, r5
+        // 10: MOV o1, r3
+        // 11: END
+        const auto v0 = SourceRegister::FromTypeAndIndex(RegisterType::Input, 0);
+        const auto v1 = SourceRegister::FromTypeAndIndex(RegisterType::Input, 1);
+        const auto c10 = SourceRegister::FromTypeAndIndex(RegisterType::FloatUniform, 10);
+        const auto c25 = SourceRegister::FromTypeAndIndex(RegisterType::FloatUniform, 25);
+        const auto r0s = SourceRegister::FromTypeAndIndex(RegisterType::Temporary, 0);
+        const auto r3s = SourceRegister::FromTypeAndIndex(RegisterType::Temporary, 3);
+        const auto r4s = SourceRegister::FromTypeAndIndex(RegisterType::Temporary, 4);
+        const auto r5s = SourceRegister::FromTypeAndIndex(RegisterType::Temporary, 5);
+        const auto r0d = DestRegister::FromTypeAndIndex(RegisterType::Temporary, 0);
+        const auto r1d = DestRegister::FromTypeAndIndex(RegisterType::Temporary, 1);
+        const auto r2d = DestRegister::FromTypeAndIndex(RegisterType::Temporary, 2);
+        const auto r3d = DestRegister::FromTypeAndIndex(RegisterType::Temporary, 3);
+        const auto r4d = DestRegister::FromTypeAndIndex(RegisterType::Temporary, 4);
+        const auto r5d = DestRegister::FromTypeAndIndex(RegisterType::Temporary, 5);
+        const auto o0d = DestRegister::FromTypeAndIndex(RegisterType::Output, 0);
+        const auto o1d = DestRegister::FromTypeAndIndex(RegisterType::Output, 1);
+        prog[0] = ArithmeticInstruction(OpCode::Id::DPH, r0d, c10, v0, 0U);
+        prog[1] = MovaInstruction(v0, 0U);
+        prog[2] = ArithmeticInstruction(OpCode::Id::DP4, r1d, c25, r0s, 0U, 1U);
+        prog[3] = ArithmeticInstruction(OpCode::Id::DP3, r2d, c25, r0s, 0U, 1U);
+        prog[4] = MovaInstruction(v1, 0U);
+        prog[5] = ArithmeticInstruction(OpCode::Id::DP4, r3d, c25, r0s, 0U, 1U);
+        prog[6] = ArithmeticInstruction(OpCode::Id::RSQ, r4d, r0s, SourceRegister{0U}, 0U);
+        nihstro::Instruction jmpu{0U};
+        jmpu.opcode = OpCode::Id::JMPU;
+        jmpu.flow_control.bool_uniform_id = 0U;
+        jmpu.flow_control.dest_offset = 9U;
+        prog[7] = jmpu.hex;
+        prog[8] = ArithmeticInstruction(OpCode::Id::MUL, r5d, v0, r4s, 0U);
+        prog[9] = ArithmeticInstruction(OpCode::Id::MOV, o0d, r5s, SourceRegister{0U}, 0U);
+        prog[10] = ArithmeticInstruction(OpCode::Id::MOV, o1d, r3s, SourceRegister{0U}, 0U);
+        prog[11] = TrivialInstruction(OpCode::Id::END);
+        pkt.VertexShader.ProgramWordCount = 12U;
+
+        Oot3dNativeGame::Oot3dPicaDecodedDrawState vst{};
+        Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(pkt, vst, &error),
+                "failed to decode synthetic vertex draw state");
+        Oot3dNativeGame::Oot3dPicaGeneratedVertexShader vsh;
+        Require(Oot3dNativeGame::GenerateOot3dPicaVertexShader(pkt, vst, vsh, &error),
+                "failed to generate synthetic vertex shader");
+        Require(vsh.Source.find("dot(vec4(uniforms.f[10].xyzw.xyz, 1.0), pica_input0.xyzw)") !=
+                    std::string::npos,
+                "unsanitized DPH did not force homogeneous w=1.0");
+        Require(vsh.Source.find("pica_off_2_1") != std::string::npos &&
+                    vsh.Source.find("pica_off_3_1") == std::string::npos &&
+                    vsh.Source.find("pica_off_5_1") != std::string::npos,
+                "get_offset_register CSE failed to reuse within block or invalidate on MOVA");
+        Require(vsh.Source.find("while (true)") == std::string::npos &&
+                    vsh.Source.find("if (jmp_to <= ") != std::string::npos,
+                "forward jump DAG was not lowered without while(true) switch");
+        Require(vsh.Source.find("sanitize_mul(pica_input0.xyzw, reg_tmp4.xyzw)") !=
+                    std::string::npos,
+                "RSQ taint did not guard downstream MUL with sanitize_mul");
+    }
+
+    std::cout << "oot3d_native_pica_frontend_tests: ok\n";
+    return 0;
+}

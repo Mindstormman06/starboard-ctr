@@ -1,0 +1,2472 @@
+#include "oot3d_native_pica_submission.h"
+#include "fast/backends/pica_ab_cycle.h"
+#include "oot3d_cpu_phase_probe.h"
+#include "oot3d_native_pica_transfer.h"
+#include "fast/renderer3ds/pica_framebuffer_encode.h"
+
+#include <algorithm>
+#include <bit>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <stdexcept>
+#include <tuple>
+#include <utility>
+
+#include <nlohmann/json.hpp>
+
+namespace Oot3dNativeGame {
+namespace {
+
+using RuntimeProfileClock = std::chrono::steady_clock;
+constexpr size_t kGeometrySnapshotCacheLimit = 4096U;
+constexpr size_t kMaximumTextureSnapshotCacheEntries = 65536U;
+constexpr size_t kMaximumSnapshotResourceBytes = 64U << 20U;
+// Bound the persisted raw-copy ownership ledger. Producers accumulate only
+// until a newer copy takes their bytes back, so the live count tracks distinct
+// copy destinations rather than elapsed frames.
+constexpr size_t kMaximumRawCopyProducers = 1024U;
+constexpr size_t kMaximumRawCopySpansPerProducer = 4096U;
+
+uint64_t RuntimeProfileElapsedNanoseconds(
+    RuntimeProfileClock::time_point start) {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            RuntimeProfileClock::now() - start).count());
+}
+
+void SetError(std::string* error, const char* message) {
+    if (error != nullptr) {
+        *error = message;
+    }
+}
+
+bool RangeFits(uint32_t baseAddress, size_t size) {
+    return size != 0U &&
+           static_cast<uint64_t>(baseAddress) + size <=
+               static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()) +
+                   1U;
+}
+
+uint64_t HashSnapshotBytes(std::span<const uint8_t> bytes) {
+    return HashOot3dPicaSnapshot(bytes);
+}
+
+// FNV-1a continued from `hash`: HashOot3dPicaSnapshot(a ++ b) equals
+// ContinueSnapshotHash(HashOot3dPicaSnapshot(a), b).
+uint64_t ContinueSnapshotHash(uint64_t hash, std::span<const uint8_t> bytes) {
+    for (const auto value : bytes) hash = (hash ^ value) * 1099511628211ULL;
+    return hash;
+}
+
+inline uint64_t MixSnapshotKey64(uint64_t x) noexcept {
+    x ^= x >> 30U;
+    x *= 0xbf58476d1ce4e5b9ULL;
+    x ^= x >> 27U;
+    x *= 0x94d049bb133111ebULL;
+    return x ^ (x >> 31U);
+}
+
+} // namespace
+
+Oot3dPicaPhysicalMemoryView::Oot3dPicaPhysicalMemoryView(
+    std::vector<Oot3dPicaPhysicalMemoryRegion> regions, ReadView readView,
+    WriteGeneration writeGeneration, MappingCheck mappingCheck,
+    bool stableViews)
+    : mRegions(std::move(regions)), mReadView(std::move(readView)),
+      mWriteGeneration(std::move(writeGeneration)),
+      mMappingCheck(std::move(mappingCheck)),
+      mStableViews(stableViews) {
+    if (!mReadView) {
+        throw std::invalid_argument("PICA memory view requires a read callback");
+    }
+    mValidRegions.reserve(mRegions.size());
+    for (const auto& region : mRegions) {
+        if (RangeFits(region.PhysicalBaseAddress, region.Size) &&
+            RangeFits(region.GuestBaseAddress, region.Size)) {
+            mValidRegions.push_back(region);
+        }
+    }
+    for (size_t i = 0; i < mValidRegions.size() && !mHasPhysicalAliases; ++i) {
+        const auto& a = mValidRegions[i];
+        const uint64_t aLow = a.PhysicalBaseAddress;
+        const uint64_t aHigh = aLow + a.Size;
+        for (size_t j = i + 1U; j < mValidRegions.size(); ++j) {
+            const auto& b = mValidRegions[j];
+            const uint64_t bLow = b.PhysicalBaseAddress;
+            const uint64_t bHigh = bLow + b.Size;
+            if (aLow < bHigh && bLow < aHigh) {
+                mHasPhysicalAliases = true;
+                break;
+            }
+        }
+    }
+}
+
+std::optional<uint32_t> Oot3dPicaPhysicalMemoryView::Translate(
+    uint32_t physicalAddress, size_t size) const {
+    if (!RangeFits(physicalAddress, size)) {
+        return std::nullopt;
+    }
+    for (const auto& region : mValidRegions) {
+        if (physicalAddress < region.PhysicalBaseAddress) {
+            continue;
+        }
+        const uint64_t offset =
+            static_cast<uint64_t>(physicalAddress) -
+            region.PhysicalBaseAddress;
+        if (offset + size <= region.Size) {
+            const uint32_t guestAddress =
+                region.GuestBaseAddress + static_cast<uint32_t>(offset);
+            const bool mapped =
+                mNativeMemory != nullptr
+                    ? NativeIsMapped(guestAddress, size)
+                    : (mMappingCheck ? mMappingCheck(guestAddress, size)
+                                     : mReadView(guestAddress, size).size() == size);
+            if (mapped) {
+                return guestAddress;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<uint32_t> Oot3dPicaPhysicalMemoryView::TranslateGuest(
+    uint32_t guestAddress, size_t size) const {
+    if (!RangeFits(guestAddress, size)) {
+        return std::nullopt;
+    }
+    for (const auto& region : mValidRegions) {
+        if (guestAddress < region.GuestBaseAddress) {
+            continue;
+        }
+        const uint64_t offset =
+            static_cast<uint64_t>(guestAddress) - region.GuestBaseAddress;
+        if (offset + size <= region.Size) {
+            return region.PhysicalBaseAddress + static_cast<uint32_t>(offset);
+        }
+    }
+    return std::nullopt;
+}
+
+bool Oot3dPicaPhysicalMemoryView::ForEachGuestAlias(
+    uint32_t physicalAddress, size_t size, const GuestAliasVisitor& visitor) const {
+    bool found = false;
+    if (!RangeFits(physicalAddress, size)) return false;
+    for (const auto& region : mValidRegions) {
+        if (physicalAddress < region.PhysicalBaseAddress) {
+            continue;
+        }
+        const uint64_t offset =
+            static_cast<uint64_t>(physicalAddress) -
+            region.PhysicalBaseAddress;
+        if (offset + size > region.Size) {
+            continue;
+        }
+        const uint32_t guestAddress =
+            region.GuestBaseAddress + static_cast<uint32_t>(offset);
+        const bool mapped =
+            mNativeMemory != nullptr
+                ? NativeIsMapped(guestAddress, size)
+                : (mMappingCheck ? mMappingCheck(guestAddress, size)
+                                 : mReadView(guestAddress, size).size() == size);
+        if (mapped) {
+            found = true;
+            if (!visitor(guestAddress, size)) return false;
+        }
+    }
+    return found;
+}
+
+std::optional<std::pair<uint32_t, size_t>>
+Oot3dPicaPhysicalMemoryView::GuestSegment(uint32_t guestAddress,
+                                          size_t size) const {
+    if (size == 0U) {
+        return std::nullopt;
+    }
+    for (const auto& region : mRegions) {
+        if (!RangeFits(region.GuestBaseAddress, region.Size) ||
+            guestAddress < region.GuestBaseAddress) {
+            continue;
+        }
+        const uint64_t offset =
+            static_cast<uint64_t>(guestAddress) - region.GuestBaseAddress;
+        if (offset >= region.Size) {
+            continue;
+        }
+        const size_t available = region.Size - static_cast<size_t>(offset);
+        return std::pair{guestAddress, std::min(size, available)};
+    }
+    return std::nullopt;
+}
+
+std::optional<std::span<const uint8_t>> Oot3dPicaPhysicalMemoryView::View(
+    uint32_t physicalAddress, size_t size) const {
+    if (mNativeMemory != nullptr && !mHasPhysicalAliases) {
+        if (!RangeFits(physicalAddress, size)) {
+            return std::nullopt;
+        }
+        for (const auto& region : mValidRegions) {
+            if (physicalAddress < region.PhysicalBaseAddress) {
+                continue;
+            }
+            const uint64_t offset =
+                static_cast<uint64_t>(physicalAddress) -
+                region.PhysicalBaseAddress;
+            if (offset + size <= region.Size) {
+                const uint32_t guestAddress =
+                    region.GuestBaseAddress + static_cast<uint32_t>(offset);
+                const auto bytes = NativeReadView(guestAddress, size);
+                return bytes.size() == size
+                           ? std::optional<std::span<const uint8_t>>(bytes)
+                           : std::nullopt;
+            }
+        }
+        return std::nullopt;
+    }
+    const auto guestAddress = Translate(physicalAddress, size);
+    if (!guestAddress.has_value()) {
+        return std::nullopt;
+    }
+    const auto bytes = mNativeMemory != nullptr
+                           ? NativeReadView(*guestAddress, size)
+                           : mReadView(*guestAddress, size);
+    if (bytes.size() != size) {
+        return std::nullopt;
+    }
+    return bytes;
+}
+
+std::optional<std::pair<std::span<const uint8_t>, uint32_t>>
+Oot3dPicaPhysicalMemoryView::ViewWithGuest(uint32_t physicalAddress,
+                                           size_t size) const {
+    if (mNativeMemory != nullptr && !mHasPhysicalAliases) {
+        if (!RangeFits(physicalAddress, size)) {
+            return std::nullopt;
+        }
+        for (const auto& region : mValidRegions) {
+            if (physicalAddress < region.PhysicalBaseAddress) {
+                continue;
+            }
+            const uint64_t offset =
+                static_cast<uint64_t>(physicalAddress) -
+                region.PhysicalBaseAddress;
+            if (offset + size <= region.Size) {
+                const uint32_t guestAddress =
+                    region.GuestBaseAddress + static_cast<uint32_t>(offset);
+                const auto bytes = NativeReadView(guestAddress, size);
+                if (bytes.size() != size) {
+                    return std::nullopt;
+                }
+                return std::pair<std::span<const uint8_t>, uint32_t>{
+                    bytes, guestAddress};
+            }
+        }
+        return std::nullopt;
+    }
+    const auto guestAddress = Translate(physicalAddress, size);
+    if (!guestAddress.has_value()) {
+        return std::nullopt;
+    }
+    const auto bytes = mNativeMemory != nullptr
+                           ? NativeReadView(*guestAddress, size)
+                           : mReadView(*guestAddress, size);
+    if (bytes.size() != size) {
+        return std::nullopt;
+    }
+    return std::pair<std::span<const uint8_t>, uint32_t>{bytes, *guestAddress};
+}
+
+bool Oot3dPicaPhysicalMemoryView::Read(
+    uint32_t physicalAddress, std::span<uint8_t> output) const {
+    if (output.empty()) {
+        return true;
+    }
+    const auto source = View(physicalAddress, output.size());
+    if (!source.has_value()) return false;
+    std::memcpy(output.data(), source->data(), output.size());
+    return true;
+}
+
+Oot3dPicaCommandBufferReader MakeOot3dPicaCommandBufferReader(
+    const Oot3dPicaPhysicalMemoryView& view) {
+    return [&view](uint32_t physicalAddress, uint32_t byteSize,
+                   std::vector<uint32_t>& words, uint32_t& guestAddress) {
+        if ((byteSize & 3U) != 0U) return false;
+        const auto resolved = view.ViewWithGuest(physicalAddress, byteSize);
+        if (!resolved.has_value()) return false;
+        const auto source = resolved->first;
+        const size_t wordCount = byteSize / 4U;
+        if ((reinterpret_cast<uintptr_t>(source.data()) &
+             (alignof(uint32_t) - 1U)) == 0U) {
+            const auto* wordPtr =
+                reinterpret_cast<const uint32_t*>(source.data());
+            words.assign(wordPtr, wordPtr + wordCount);
+        } else {
+            words.resize(wordCount);
+            std::memcpy(words.data(), source.data(), byteSize);
+        }
+        guestAddress = resolved->second;
+        return true;
+    };
+}
+
+Oot3dPicaCommandBufferViewReader MakeOot3dPicaCommandBufferViewReader(
+    const Oot3dPicaPhysicalMemoryView& view) {
+    return [&view](uint32_t physicalAddress, uint32_t byteSize,
+                   std::span<const uint32_t>& words, uint32_t& guestAddress) {
+        if (!view.HasStableViews() || (byteSize & 3U) != 0U) return false;
+        const auto resolved = view.ViewWithGuest(physicalAddress, byteSize);
+        if (!resolved.has_value()) return false;
+        const auto source = resolved->first;
+        if ((reinterpret_cast<uintptr_t>(source.data()) &
+             (alignof(uint32_t) - 1U)) != 0U) {
+            return false;
+        }
+        words = std::span<const uint32_t>(
+            reinterpret_cast<const uint32_t*>(source.data()), byteSize / 4U);
+        guestAddress = resolved->second;
+        return true;
+    };
+}
+
+bool Oot3dPicaPhysicalMemoryView::ReadGuest(
+    uint32_t guestAddress, std::span<uint8_t> output) const {
+    if (output.empty()) return true;
+    const auto source = ViewGuest(guestAddress, output.size());
+    if (source.size() != output.size()) return false;
+    std::memcpy(output.data(), source.data(), output.size());
+    return true;
+}
+
+Oot3dNativePicaSubmissionQueue::Oot3dNativePicaSubmissionQueue(
+    Oot3dPicaPhysicalMemoryView memory,
+    bool deferGpuBackedDisplayTransfers)
+    : mMemory(std::move(memory)),
+      mDeferGpuBackedDisplayTransfers(deferGpuBackedDisplayTransfers) {}
+
+void Oot3dNativePicaSubmissionQueue::SetRuntimeProfilingEnabled(
+    bool enabled) {
+    std::lock_guard guard(mQueueMutex);
+    mRuntimeProfilingEnabled = enabled;
+}
+
+void Oot3dNativePicaSubmissionQueue::SetTexturePayloadTransform(
+    TexturePayloadTransform transform) {
+    std::lock_guard guard(mQueueMutex);
+    mTexturePayloadTransform = std::move(transform);
+    mTextureSnapshotCache.clear();
+    mTextureSnapshotL1.fill(nullptr);
+}
+
+Oot3dPicaSubmissionRuntimeProfile
+Oot3dNativePicaSubmissionQueue::RuntimeProfile() const noexcept {
+    std::lock_guard guard(mQueueMutex);
+    return mRuntimeProfile;
+}
+
+bool Oot3dNativePicaSubmissionQueue::SubmitHardwareRegisterWrite(
+    const Oot3dPicaHardwareRegisterWrite& write, std::string*) {
+    std::lock_guard guard(mQueueMutex);
+    mHardwareWrites.push_back(write);
+    return true;
+}
+
+bool Oot3dNativePicaSubmissionQueue::CaptureGeometryResource(
+    Oot3dPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
+    uint32_t firstElement, size_t byteCount,
+    Oot3dPicaSmallVector<Oot3dPicaResourceSnapshot, 5> &resources,
+    std::string *error, GeometrySnapshotCacheEntry **entryOut) {
+  const GeometrySnapshotKey key{kind, slot, physicalAddress, byteCount};
+  const size_t l1Slot =
+      GeometrySnapshotKeyHash{}(key) & (kSnapshotL1Slots - 1U);
+  const auto sourceWriteGeneration =
+      (byteCount > 0U && !mMemory.HasPhysicalAliases())
+          ? mMemory.RangeWriteGeneration(physicalAddress, byteCount)
+          : SnapshotWriteGeneration(physicalAddress, byteCount);
+  GeometrySnapshotCacheMap::value_type* cachedNode =
+      mGeometrySnapshotL1[l1Slot];
+  if (cachedNode == nullptr || !(cachedNode->first == key)) {
+    auto cached = mGeometrySnapshotCache.find(key);
+    if (cached != mGeometrySnapshotCache.end()) {
+      cachedNode = &*cached;
+      mGeometrySnapshotL1[l1Slot] = cachedNode;
+    } else {
+      cachedNode = nullptr;
+    }
+  }
+  if (mMemory.HasNativeMemory() && byteCount > 0U &&
+      cachedNode != nullptr && cachedNode->second.Bytes != nullptr &&
+      cachedNode->second.Bytes->size() == byteCount &&
+      sourceWriteGeneration.has_value() &&
+      cachedNode->second.SourceWriteGeneration == *sourceWriteGeneration) {
+    if (mRuntimeProfilingEnabled) {
+      ++mRuntimeProfile.GeometrySnapshotVersionHits;
+      ++mRuntimeProfile.GeometrySnapshotCacheHits;
+    }
+    cachedNode->second.LastUsedSequence = ++mGeometrySnapshotSequence;
+    if (entryOut != nullptr) *entryOut = &cachedNode->second;
+
+    resources.emplace_back(kind, slot, physicalAddress, firstElement,
+                           cachedNode->second.Bytes,
+                           cachedNode->second.ContentVersion);
+    return true;
+  }
+
+  const auto source = mMemory.View(physicalAddress, byteCount);
+  if (!source.has_value()) {
+    SetError(error, kind == Oot3dPicaResourceKind::IndexBuffer
+                        ? "PICA index buffer is outside mapped guest memory"
+                        : "PICA vertex loader is outside mapped guest memory");
+    return false;
+  }
+
+  const bool cacheEntryAvailable = cachedNode != nullptr;
+  const bool versionHit =
+      cacheEntryAvailable && cachedNode->second.Bytes != nullptr &&
+      cachedNode->second.Bytes->size() == source->size() &&
+      sourceWriteGeneration.has_value() &&
+      cachedNode->second.SourceWriteGeneration == *sourceWriteGeneration;
+  const bool compared = cacheEntryAvailable && !versionHit;
+  const bool contentMatch =
+      compared &&
+      ((cachedNode->second.Bytes != nullptr &&
+        cachedNode->second.Bytes->size() == source->size() &&
+        std::memcmp(cachedNode->second.Bytes->data(), source->data(),
+                    source->size()) == 0) ||
+       (cachedNode->second.Bytes == nullptr &&
+        cachedNode->second.ContentHash == HashSnapshotBytes(*source)));
+  const bool cacheHit =
+      versionHit || contentMatch;
+  if (compared && cachedNode->second.Bytes == nullptr) mCounters.HashedBytes += source->size();
+  if (mRuntimeProfilingEnabled) {
+    if (versionHit) {
+      ++mRuntimeProfile.GeometrySnapshotVersionHits;
+    } else {
+      ++mRuntimeProfile.GeometrySnapshotVersionMisses;
+    }
+    if (compared) {
+      mRuntimeProfile.GeometrySnapshotComparedBytes += source->size();
+    }
+    if (cacheHit) {
+      ++mRuntimeProfile.GeometrySnapshotCacheHits;
+    } else {
+      ++mRuntimeProfile.GeometrySnapshotCacheMisses;
+      mRuntimeProfile.GeometrySnapshotCopiedBytes += source->size();
+    }
+  }
+  if (!cacheHit) {
+    if (cachedNode == nullptr &&
+        mGeometrySnapshotCache.size() >= kGeometrySnapshotCacheLimit) {
+      const auto oldest = std::min_element(
+          mGeometrySnapshotCache.begin(), mGeometrySnapshotCache.end(),
+          [](const auto &left, const auto &right) {
+            return left.second.LastUsedSequence < right.second.LastUsedSequence;
+          });
+      if (oldest != mGeometrySnapshotCache.end()) {
+        const size_t evictedSlot =
+            GeometrySnapshotKeyHash{}(oldest->first) & (kSnapshotL1Slots - 1U);
+        if (mGeometrySnapshotL1[evictedSlot] == &*oldest) {
+          mGeometrySnapshotL1[evictedSlot] = nullptr;
+        }
+        mGeometrySnapshotCache.erase(oldest);
+      }
+    }
+    GeometrySnapshotCacheEntry entry;
+    entry.Bytes = std::make_shared<const std::vector<uint8_t>>(source->begin(),
+                                                               source->end());
+    mCounters.CopiedBytes += source->size();
+    if (mLeanCapture) {
+      // Only a savestate reads it (CaptureState hashes the bytes then).
+      entry.ContentHashValid = false;
+    } else {
+      entry.ContentHash = HashSnapshotBytes(*source);
+      mCounters.HashedBytes += source->size();
+    }
+    entry.ContentVersion = mNextGeometryContentVersion++;
+    entry.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
+    if (mNextGeometryContentVersion == 0U) {
+      mNextGeometryContentVersion = 1U;
+    }
+    if (cachedNode != nullptr) {
+      cachedNode->second = std::move(entry);
+    } else {
+      auto [inserted, _] =
+          mGeometrySnapshotCache.emplace(key, std::move(entry));
+      cachedNode = &*inserted;
+      mGeometrySnapshotL1[l1Slot] = cachedNode;
+    }
+  } else {
+    if (cachedNode->second.Bytes == nullptr) {
+      cachedNode->second.Bytes =
+          std::make_shared<const std::vector<uint8_t>>(source->begin(),
+                                                       source->end());
+      mCounters.CopiedBytes += source->size();
+    }
+    cachedNode->second.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
+  }
+  cachedNode->second.LastUsedSequence = ++mGeometrySnapshotSequence;
+  if (entryOut != nullptr) *entryOut = &cachedNode->second;
+
+  resources.emplace_back(kind, slot, physicalAddress, firstElement,
+                         cachedNode->second.Bytes,
+                         cachedNode->second.ContentVersion);
+  return true;
+}
+
+bool Oot3dNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
+    Oot3dPicaDrawSubmission &submission, std::string *error) {
+  const auto &vertex = submission.State.VertexInput;
+  if (vertex.VertexCount == 0U) {
+    return true;
+  }
+
+  // Only count enabled textures and reserve when the draw could exceed
+  // Oot3dPicaSmallVector's inline capacity (common draws fit inline with zero
+  // heap allocations).
+  size_t expectedResources = vertex.Indexed ? 1U : 0U;
+  uint32_t activeLoaderMask = 0U;
+  for (size_t loaderIndex = 0; loaderIndex < vertex.Loaders.size();
+       ++loaderIndex) {
+    const auto &loader = vertex.Loaders[loaderIndex];
+    if (loader.ComponentCount != 0U && loader.ByteStride != 0U) {
+      activeLoaderMask |= (1U << loaderIndex);
+      ++expectedResources;
+    }
+  }
+  if (submission.Resources.size() + expectedResources +
+          submission.State.Textures.size() >
+      submission.Resources.capacity()) [[unlikely]] {
+    for (const auto &texture : submission.State.Textures) {
+      if (texture.Enabled) {
+        ++expectedResources;
+      }
+    }
+    submission.Resources.reserve(submission.Resources.size() +
+                                 expectedResources);
+  }
+
+  uint32_t minimumIndex = vertex.VertexOffset;
+  uint32_t maximumIndex = 0;
+  if (vertex.Indexed) {
+    const size_t indexSize = vertex.IndicesAre16Bit ? 2U : 1U;
+    if (vertex.VertexCount > std::numeric_limits<size_t>::max() / indexSize) {
+      SetError(error, "PICA index buffer size overflows");
+      return false;
+    }
+    GeometrySnapshotCacheEntry* indexEntry = nullptr;
+    if (!CaptureGeometryResource(
+            Oot3dPicaResourceKind::IndexBuffer, 0U, vertex.IndexPhysicalAddress,
+            0U, static_cast<size_t>(vertex.VertexCount) * indexSize,
+            submission.Resources, error, &indexEntry)) {
+      return false;
+    }
+    const auto indexBytes = submission.Resources.back().ResolvedBytes();
+    const uint8_t rangeKind = vertex.IndicesAre16Bit ? 2U : 1U;
+    // The range is a function of the cached bytes (the snapshot reads
+    // exactly those) and of the index width: remembered with the entry.
+    if (mLeanCapture && indexEntry != nullptr &&
+        indexEntry->IndexRangeKind == rangeKind &&
+        indexEntry->Bytes != nullptr &&
+        indexEntry->Bytes->data() == indexBytes.data()) {
+      minimumIndex = indexEntry->IndexMinimum;
+      maximumIndex = indexEntry->IndexMaximum;
+      ++mCounters.IndexRangeReuses;
+    } else {
+      if (vertex.IndicesAre16Bit) {
+        uint16_t minV = std::numeric_limits<uint16_t>::max();
+        uint16_t maxV = 0U;
+        const uint8_t* ptr = indexBytes.data();
+        const size_t count = vertex.VertexCount;
+        for (size_t index = 0; index < count; ++index) {
+          uint16_t value = 0U;
+          std::memcpy(&value, ptr + index * 2U, sizeof(value));
+          if (value < minV) minV = value;
+          if (value > maxV) maxV = value;
+        }
+        minimumIndex = minV;
+        maximumIndex = maxV;
+      } else {
+        uint8_t minV = std::numeric_limits<uint8_t>::max();
+        uint8_t maxV = 0U;
+        const uint8_t* ptr = indexBytes.data();
+        const size_t count = vertex.VertexCount;
+        for (size_t index = 0; index < count; ++index) {
+          const uint8_t value = ptr[index];
+          if (value < minV) minV = value;
+          if (value > maxV) maxV = value;
+        }
+        minimumIndex = minV;
+        maximumIndex = maxV;
+      }
+      if (mLeanCapture && indexEntry != nullptr && indexEntry->Bytes != nullptr &&
+          indexEntry->Bytes->data() == indexBytes.data()) {
+        indexEntry->IndexRangeKind = rangeKind;
+        indexEntry->IndexMinimum = minimumIndex;
+        indexEntry->IndexMaximum = maximumIndex;
+      }
+    }
+  } else {
+    const uint64_t maximum =
+        static_cast<uint64_t>(vertex.VertexOffset) + vertex.VertexCount - 1U;
+    if (maximum > std::numeric_limits<uint32_t>::max()) {
+      SetError(error, "PICA non-indexed vertex range overflows");
+      return false;
+    }
+    maximumIndex = static_cast<uint32_t>(maximum);
+  }
+  submission.MinimumVertexIndex = minimumIndex;
+  submission.MaximumVertexIndex = maximumIndex;
+
+  const uint64_t elementCount =
+      static_cast<uint64_t>(maximumIndex) - minimumIndex + 1U;
+  for (uint32_t mask = activeLoaderMask; mask != 0U; mask &= mask - 1U) {
+    const size_t loaderIndex = static_cast<size_t>(std::countr_zero(mask));
+    const auto &loader = vertex.Loaders[loaderIndex];
+    const uint64_t byteOffset =
+        static_cast<uint64_t>(minimumIndex) * loader.ByteStride;
+    const uint64_t byteCount = elementCount * loader.ByteStride;
+    const uint64_t physicalAddress = loader.PhysicalAddress + byteOffset;
+    if (physicalAddress > std::numeric_limits<uint32_t>::max() ||
+        byteCount > std::numeric_limits<size_t>::max()) {
+      SetError(error, "PICA vertex loader snapshot range overflows");
+      return false;
+    }
+    if (!CaptureGeometryResource(Oot3dPicaResourceKind::VertexLoader,
+                                 static_cast<uint8_t>(loaderIndex),
+                                 static_cast<uint32_t>(physicalAddress),
+                                 minimumIndex, static_cast<size_t>(byteCount),
+                                 submission.Resources, error)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void Oot3dNativePicaSubmissionQueue::BindGuestWriteObservation(
+    GuestWriteRegistrar registrar) {
+    std::lock_guard guard(mQueueMutex);
+    mGuestWriteRegistrar = std::move(registrar);
+    ResetSnapshotObservation();
+}
+
+bool Oot3dNativePicaSubmissionQueue::HasGuestWriteObservation() const noexcept {
+    std::lock_guard guard(mQueueMutex);
+    return static_cast<bool>(mGuestWriteRegistrar);
+}
+
+void Oot3dNativePicaSubmissionQueue::NotifyGuestWrite(uint32_t guestAddress,
+                                                      size_t byteCount) {
+    if (byteCount == 0U) {
+        return;
+    }
+    std::lock_guard guard(mQueueMutex);
+    if (mRawCopyProducers.empty()) {
+        return;
+    }
+    // A write may cross the boundary of a mapped view: attribute every mapped
+    // segment instead of dropping the notification.
+    uint32_t current = guestAddress;
+    size_t remaining = byteCount;
+    bool attributed = false;
+    while (remaining != 0U) {
+        const auto segment = mMemory.GuestSegment(current, remaining);
+        if (!segment.has_value()) {
+            break;
+        }
+        const auto physical =
+            mMemory.TranslateGuest(segment->first, segment->second);
+        if (!physical.has_value()) {
+            break;
+        }
+        InvalidateRawCopyOwnership(*physical, segment->second);
+        attributed = true;
+        current += static_cast<uint32_t>(segment->second);
+        remaining -= segment->second;
+    }
+    if (!attributed || remaining != 0U) {
+        // A write that cannot be attributed to any physical range may still
+        // cover an owned subrange: ownership that cannot be certified is
+        // dropped instead of being assumed.
+        mRawCopyProducers.clear();
+        ResetSnapshotObservation();
+    }
+}
+
+
+void Oot3dNativePicaSubmissionQueue::CollectLiveCopyReferences(
+    std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const {
+    std::lock_guard guard(mQueueMutex);
+    // Newest producer first, the same order a snapshot resolves them in.
+    for (auto producer = mRawCopyProducers.rbegin();
+         producer != mRawCopyProducers.rend(); ++producer) {
+        for (const auto& span : producer->Owned) {
+            out.push_back({producer->CompletionId,
+                           producer->AfterDrawSubmissionId, span.Address,
+                           span.ByteCount});
+        }
+    }
+}
+
+bool Oot3dNativePicaSubmissionQueue::ObservePhysicalWriteSpan(
+    uint32_t address, size_t byteCount) {
+    return mGuestWriteRegistrar &&
+        mMemory.ForEachGuestAlias(address, byteCount, mGuestWriteRegistrar);
+}
+
+void Oot3dNativePicaSubmissionQueue::ResetSnapshotObservation() {
+    for (auto& [key, entry] : mGeometrySnapshotCache) entry.SourceWriteGeneration = 0;
+    for (auto& [key, entry] : mTextureSnapshotCache) entry.SourceWriteGeneration = 0;
+}
+
+std::optional<uint64_t> Oot3dNativePicaSubmissionQueue::SnapshotWriteGeneration(
+    uint32_t address, size_t byteCount) {
+    if (byteCount > 0U && !mMemory.HasPhysicalAliases()) {
+        return mMemory.RangeWriteGeneration(address, byteCount);
+    }
+    std::optional<uint32_t> first;
+    bool aliased = false;
+    if (!mMemory.ForEachGuestAlias(address, byteCount, [&](uint32_t guest, size_t) {
+            aliased = aliased || (first && *first != guest);
+            first = guest;
+            return true;
+        })) return std::nullopt;
+    // Distinct backing aliases still need byte synchronization. A single
+    // mapping needs no callback or write trap for cache version tracking.
+    if (aliased && !ObservePhysicalWriteSpan(address, byteCount)) return std::nullopt;
+    return mMemory.RangeWriteGeneration(address, byteCount);
+}
+
+
+void Oot3dNativePicaSubmissionQueue::SubtractOwnedSpan(
+    std::vector<RawCopySpan>& spans, uint32_t address, size_t byteCount) {
+    if (byteCount == 0U || spans.empty()) {
+        return;
+    }
+    const uint64_t removedLow = address;
+    const uint64_t removedHigh = removedLow + byteCount;
+    std::vector<RawCopySpan> kept;
+    kept.reserve(spans.size() + 1U);
+    for (const auto& span : spans) {
+        const uint64_t spanLow = span.Address;
+        const uint64_t spanHigh = spanLow + span.ByteCount;
+        if (spanHigh <= removedLow || spanLow >= removedHigh) {
+            kept.push_back(span);
+            continue;
+        }
+        if (spanLow < removedLow) {
+            kept.push_back(
+                {span.Address,
+                 static_cast<uint32_t>(removedLow - spanLow)});
+        }
+        if (spanHigh > removedHigh) {
+            kept.push_back(
+                {static_cast<uint32_t>(removedHigh),
+                 static_cast<uint32_t>(spanHigh - removedHigh)});
+        }
+    }
+    spans = std::move(kept);
+}
+
+void Oot3dNativePicaSubmissionQueue::InvalidateRawCopyOwnership(
+    uint32_t physicalAddress, size_t byteCount) {
+    for (auto& producer : mRawCopyProducers) {
+        SubtractOwnedSpan(producer.Owned, physicalAddress, byteCount);
+    }
+    std::erase_if(mRawCopyProducers, [](const RawCopyProducer& producer) {
+        return producer.Owned.empty();
+    });
+}
+
+bool Oot3dNativePicaSubmissionQueue::RegisterRawCopyProducer(
+    uint64_t completionId, uint64_t afterDrawSubmissionId,
+    std::span<const RawCopySpan> destinations, std::string* error) {
+    if (completionId == 0U) {
+        SetError(error, "raw PICA texture copy has no completion identity");
+        return false;
+    }
+    // A replay of the same transfer is the same producer, never a second owner.
+    for (const auto& producer : mRawCopyProducers) {
+        if (producer.CompletionId == completionId) {
+            return true;
+        }
+    }
+    if (!mGuestWriteRegistrar) {
+        SetError(error,
+                 "raw PICA texture copy requires guest write observation");
+        return false;
+    }
+    RawCopyProducer producer;
+    producer.CompletionId = completionId;
+    producer.AfterDrawSubmissionId = afterDrawSubmissionId;
+    for (const auto& span : destinations) {
+        if (span.ByteCount == 0U) {
+            continue;
+        }
+        if (!ObservePhysicalWriteSpan(span.Address, span.ByteCount)) {
+            SetError(error,
+                     "raw PICA texture copy destination cannot be observed: an "
+                     "escaped writable pointer overlaps it");
+            return false;
+        }
+        producer.Owned.push_back(span);
+    }
+    if (producer.Owned.empty()) {
+        SetError(error, "raw PICA texture copy owns no destination bytes");
+        return false;
+    }
+    // The newest copy takes its bytes back from every older producer.
+    for (auto& existing : mRawCopyProducers) {
+        for (const auto& span : producer.Owned) {
+            SubtractOwnedSpan(existing.Owned, span.Address, span.ByteCount);
+        }
+    }
+    std::erase_if(mRawCopyProducers, [](const RawCopyProducer& existing) {
+        return existing.Owned.empty();
+    });
+    mRawCopyProducers.push_back(std::move(producer));
+    return true;
+}
+
+void Oot3dNativePicaSubmissionQueue::CollectCopyReferences(
+    uint64_t drawSubmissionId, uint32_t physicalAddress, size_t byteCount,
+    std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const {
+    out.clear();
+    if (mRawCopyProducers.empty() || byteCount == 0U ||
+        byteCount > std::numeric_limits<uint32_t>::max()) {
+        return;
+    }
+    const uint32_t textureLow = physicalAddress;
+    const uint32_t textureHigh =
+        static_cast<uint32_t>(physicalAddress + byteCount);
+    std::vector<RawCopySpan> claimed;
+    uint64_t claimedBytes = 0U;
+    // Newest producer first: the latest copy owns every byte it still holds.
+    for (auto producer = mRawCopyProducers.rbegin();
+         producer != mRawCopyProducers.rend(); ++producer) {
+        if (producer->AfterDrawSubmissionId >= drawSubmissionId) {
+            continue;
+        }
+        for (const auto& span : producer->Owned) {
+            const uint32_t low = std::max(span.Address, textureLow);
+            const uint32_t high = std::min(
+                static_cast<uint32_t>(span.Address + span.ByteCount),
+                textureHigh);
+            if (low >= high) {
+                continue;
+            }
+            std::vector<RawCopySpan> remaining{{low,
+                                                static_cast<uint32_t>(high - low)}};
+            for (const auto& taken : claimed) {
+                SubtractOwnedSpan(remaining, taken.Address, taken.ByteCount);
+            }
+            for (const auto& piece : remaining) {
+                out.push_back({producer->CompletionId,
+                               producer->AfterDrawSubmissionId,
+                               piece.Address, piece.ByteCount});
+                claimed.push_back(piece);
+                claimedBytes += piece.ByteCount;
+            }
+        }
+        if (claimedBytes >= byteCount) {
+            break;
+        }
+    }
+}
+
+bool Oot3dNativePicaSubmissionQueue::CaptureTextureResources(
+    Oot3dPicaDrawSubmission& submission, std::string* error) {
+    for (size_t textureIndex = 0;
+         textureIndex < submission.State.Textures.size(); ++textureIndex) {
+        const auto& texture = submission.State.Textures[textureIndex];
+        if (!texture.Enabled) {
+            continue;
+        }
+        const TextureSnapshotKey key{
+            texture.PhysicalAddress,
+            texture.Width,
+            texture.Height,
+            texture.LodBiasRaw,
+            texture.Format,
+            texture.Type,
+            texture.WrapS,
+            texture.WrapT,
+            texture.MinMipLevel,
+            texture.MaxMipLevel,
+            texture.MinLinear,
+            texture.MagLinear,
+            texture.MipLinear,
+            0U,
+        };
+        const size_t l1Slot =
+            TextureSnapshotKeyHash{}(key) & (kSnapshotL1Slots - 1U);
+        TextureSnapshotCacheMap::value_type* cachedNode = nullptr;
+        bool lookedUpCache = false;
+        if (mRawCopyProducers.empty() && mMemory.HasNativeMemory()) {
+            cachedNode = mTextureSnapshotL1[l1Slot];
+            if (cachedNode == nullptr || !(cachedNode->first == key)) {
+                auto cached = mTextureSnapshotCache.find(key);
+                if (cached != mTextureSnapshotCache.end()) {
+                    cachedNode = &*cached;
+                    mTextureSnapshotL1[l1Slot] = cachedNode;
+                } else {
+                    cachedNode = nullptr;
+                }
+            }
+            lookedUpCache = true;
+            if (cachedNode != nullptr &&
+                cachedNode->second.SourceBytes != nullptr &&
+                cachedNode->second.ResolvedBytes != nullptr) {
+                const size_t cachedByteCount =
+                    cachedNode->second.SourceBytes->size();
+                if (cachedByteCount > 0U) {
+                    const auto sourceWriteGeneration =
+                        !mMemory.HasPhysicalAliases()
+                            ? mMemory.RangeWriteGeneration(
+                                  texture.PhysicalAddress, cachedByteCount)
+                            : SnapshotWriteGeneration(
+                                  texture.PhysicalAddress, cachedByteCount);
+                    if (sourceWriteGeneration.has_value() &&
+                        cachedNode->second.SourceWriteGeneration ==
+                            *sourceWriteGeneration) {
+                        if (mRuntimeProfilingEnabled) {
+                            ++mRuntimeProfile.TextureSnapshotCacheHits;
+                        }
+                        auto& resource = submission.Resources.emplace_back(
+                            Oot3dPicaResourceKind::Texture,
+                            static_cast<uint8_t>(textureIndex),
+                            texture.PhysicalAddress,
+                            cachedNode->second.ResolvedBytes,
+                            cachedNode->second.ContentHash,
+                            cachedNode->second.BaseLevelContentHash);
+                        if (mTextureSnapshotTransform) {
+                            mTextureSnapshotTransform(texture, resource);
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        const auto byteCount = Oot3dPicaTextureMipChainByteSize(texture);
+        if (!byteCount.has_value()) {
+            SetError(error, "PICA texture has an invalid native format or size");
+            return false;
+        }
+        Oot3dPicaResourceSnapshot resource;
+        resource.Kind = Oot3dPicaResourceKind::Texture;
+        resource.Slot = static_cast<uint8_t>(textureIndex);
+        resource.PhysicalAddress = texture.PhysicalAddress;
+        if (!mRawCopyProducers.empty()) {
+            CollectCopyReferences(submission.Id, resource.PhysicalAddress,
+                                  *byteCount, resource.CopyReferences);
+        }
+        if (!resource.CopyReferences.empty()) {
+            // Never read/hash a promised GPU write to build its own sampler.
+            // Keep only CPU-owned gaps in an immutable base; referenced slots
+            // are deliberately absent content, replaced by the GPU derivation.
+            std::sort(resource.CopyReferences.begin(), resource.CopyReferences.end(),
+                [](const auto& a, const auto& b) { return a.PhysicalAddress < b.PhysicalAddress; });
+            auto base = std::make_shared<std::vector<uint8_t>>(*byteCount, 0U);
+            uint64_t next = resource.PhysicalAddress;
+            const uint64_t end = next + *byteCount;
+            const auto copyGap = [&](uint64_t high) {
+                if (next >= high) return true;
+                return mMemory.Read(static_cast<uint32_t>(next),
+                    std::span<uint8_t>(*base).subspan(
+                        static_cast<size_t>(next - resource.PhysicalAddress),
+                        static_cast<size_t>(high - next)));
+            };
+            for (const auto& reference : resource.CopyReferences) {
+                if (!copyGap(reference.PhysicalAddress)) {
+                    SetError(error, "PICA copied texture has an unmapped CPU-owned gap");
+                    return false;
+                }
+                next = uint64_t{reference.PhysicalAddress} + reference.ByteCount;
+            }
+            if (!copyGap(end)) {
+                SetError(error, "PICA copied texture has an unmapped CPU-owned tail");
+                return false;
+            }
+            resource.SharedBytes = std::move(base);
+            if (mRuntimeProfilingEnabled) {
+                mRuntimeProfile.TextureCopyReferences += resource.CopyReferences.size();
+                for (const auto& reference : resource.CopyReferences)
+                    mRuntimeProfile.TextureCopyReferencedBytes += reference.ByteCount;
+            }
+            // Asset replacement/HD-font transforms require native CPU content;
+            // a device-produced version is not an immutable title asset.
+            submission.Resources.push_back(std::move(resource));
+            continue;
+        }
+        const auto sourceWriteGeneration =
+            (*byteCount > 0U && !mMemory.HasPhysicalAliases())
+                ? mMemory.RangeWriteGeneration(resource.PhysicalAddress,
+                                               *byteCount)
+                : SnapshotWriteGeneration(resource.PhysicalAddress, *byteCount);
+        if (!lookedUpCache) {
+            cachedNode = mTextureSnapshotL1[l1Slot];
+            if (cachedNode == nullptr || !(cachedNode->first == key)) {
+                auto cached = mTextureSnapshotCache.find(key);
+                if (cached != mTextureSnapshotCache.end()) {
+                    cachedNode = &*cached;
+                    mTextureSnapshotL1[l1Slot] = cachedNode;
+                } else {
+                    cachedNode = nullptr;
+                }
+            }
+        }
+        if (mMemory.HasNativeMemory() && *byteCount > 0U &&
+            cachedNode != nullptr && sourceWriteGeneration.has_value() &&
+            cachedNode->second.SourceBytes != nullptr &&
+            cachedNode->second.ResolvedBytes != nullptr &&
+            cachedNode->second.SourceBytes->size() == *byteCount &&
+            cachedNode->second.SourceWriteGeneration == *sourceWriteGeneration) {
+            if (mRuntimeProfilingEnabled) {
+                ++mRuntimeProfile.TextureSnapshotCacheHits;
+            }
+            resource.SharedBytes = cachedNode->second.ResolvedBytes;
+            resource.ContentHash = cachedNode->second.ContentHash;
+            resource.ContentHashAvailable = true;
+            resource.BaseLevelContentHash = cachedNode->second.BaseLevelContentHash;
+            resource.BaseLevelContentHashAvailable = true;
+            if (mTextureSnapshotTransform) mTextureSnapshotTransform(texture, resource);
+            submission.Resources.push_back(std::move(resource));
+            continue;
+        }
+        const auto source =
+            mMemory.View(resource.PhysicalAddress, *byteCount);
+        if (!source.has_value()) {
+            SetError(error, "PICA texture is outside mapped guest memory");
+            return false;
+        }
+        const bool cacheMetadataAvailable = cachedNode != nullptr;
+        const bool versionHit = cacheMetadataAvailable && sourceWriteGeneration.has_value() &&
+            cachedNode->second.SourceBytes != nullptr &&
+            cachedNode->second.SourceBytes->size() == source->size() &&
+            cachedNode->second.SourceWriteGeneration == *sourceWriteGeneration;
+        const bool compared = cacheMetadataAvailable && !versionHit;
+        const bool cacheHit = versionHit ||
+            (compared &&
+             ((cachedNode->second.SourceBytes != nullptr &&
+               cachedNode->second.SourceBytes->size() == source->size() &&
+               std::memcmp(cachedNode->second.SourceBytes->data(),
+                           source->data(), source->size()) == 0) ||
+              (cachedNode->second.SourceBytes == nullptr &&
+               cachedNode->second.SourceHash == HashSnapshotBytes(*source))));
+        if (mRuntimeProfilingEnabled) {
+            if (compared) mRuntimeProfile.TextureSnapshotComparedBytes += source->size();
+            if (cacheHit) {
+                ++mRuntimeProfile.TextureSnapshotCacheHits;
+            } else {
+                ++mRuntimeProfile.TextureSnapshotCacheMisses;
+                mRuntimeProfile.TextureSnapshotCopiedBytes += source->size();
+            }
+        }
+        if (!cacheHit || cachedNode->second.ResolvedBytes == nullptr) {
+            auto sourceBytes =
+                std::make_shared<std::vector<uint8_t>>(
+                    source->begin(), source->end());
+            std::shared_ptr<const std::vector<uint8_t>> resolvedBytes =
+                sourceBytes;
+            if (mTexturePayloadTransform) {
+                auto transformedBytes =
+                    std::make_shared<std::vector<uint8_t>>(*sourceBytes);
+                const auto baseLevelBytes =
+                    Oot3dPicaTextureMipLevelByteSize(texture, 0U);
+                if (!baseLevelBytes.has_value() ||
+                    *baseLevelBytes > transformedBytes->size()) {
+                    SetError(error, "PICA texture base mip is invalid");
+                    return false;
+                }
+                mTexturePayloadTransform(
+                    texture,
+                    std::span<uint8_t>(*transformedBytes)
+                        .first(*baseLevelBytes));
+                resolvedBytes = std::move(transformedBytes);
+            }
+            TextureSnapshotCacheEntry entry;
+            entry.SourceBytes = std::move(sourceBytes);
+            entry.ResolvedBytes = std::move(resolvedBytes);
+            mCounters.CopiedBytes += entry.SourceBytes->size();
+            const auto baseLevelBytes = Oot3dPicaTextureMipLevelByteSize(texture, 0U);
+            if (mLeanCapture && baseLevelBytes.has_value() &&
+                *baseLevelBytes <= entry.ResolvedBytes->size()) {
+                // One pass: FNV-1a is sequential, so the base level's hash is
+                // the state after its bytes, and without a payload transform
+                // the resolved bytes are the source bytes.
+                const std::span<const uint8_t> resolved(*entry.ResolvedBytes);
+                entry.BaseLevelContentHash =
+                    HashSnapshotBytes(resolved.first(*baseLevelBytes));
+                entry.ContentHash = ContinueSnapshotHash(
+                    entry.BaseLevelContentHash, resolved.subspan(*baseLevelBytes));
+                mCounters.HashedBytes += resolved.size();
+                if (entry.SourceBytes == entry.ResolvedBytes) {
+                    entry.SourceHash = entry.ContentHash;
+                } else {
+                    entry.SourceHash = HashSnapshotBytes(*entry.SourceBytes);
+                    mCounters.HashedBytes += entry.SourceBytes->size();
+                }
+            } else {
+            entry.SourceHash = HashSnapshotBytes(*entry.SourceBytes);
+            entry.ContentHash = HashSnapshotBytes(*entry.ResolvedBytes);
+            mCounters.HashedBytes += entry.SourceBytes->size() + entry.ResolvedBytes->size();
+            if (!baseLevelBytes.has_value() || *baseLevelBytes > entry.ResolvedBytes->size()) {
+                SetError(error, "PICA texture base mip is invalid");
+                return false;
+            }
+            // Both versions belong to the immutable, transformed payload.
+            // Savestate restore rebuilds that payload and these derived hashes.
+            entry.BaseLevelContentHash = *baseLevelBytes == entry.ResolvedBytes->size()
+                ? entry.ContentHash
+                : HashSnapshotBytes(std::span<const uint8_t>(*entry.ResolvedBytes).first(*baseLevelBytes));
+            if (*baseLevelBytes != entry.ResolvedBytes->size())
+                mCounters.HashedBytes += *baseLevelBytes;
+            }
+            if (cachedNode != nullptr) {
+                cachedNode->second = std::move(entry);
+            } else {
+                auto [inserted, _] =
+                    mTextureSnapshotCache.emplace(key, std::move(entry));
+                cachedNode = &*inserted;
+                mTextureSnapshotL1[l1Slot] = cachedNode;
+            }
+        }
+        cachedNode->second.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
+        resource.SharedBytes = cachedNode->second.ResolvedBytes;
+        resource.ContentHash = cachedNode->second.ContentHash;
+        resource.ContentHashAvailable = true;
+        resource.BaseLevelContentHash = cachedNode->second.BaseLevelContentHash;
+        resource.BaseLevelContentHashAvailable = true;
+        if (mTextureSnapshotTransform) mTextureSnapshotTransform(texture, resource);
+        submission.Resources.push_back(std::move(resource));
+    }
+    return true;
+}
+
+bool Oot3dNativePicaSubmissionQueue::SubmitDrawPacket(
+    const Oot3dPicaDrawPacket& packet, std::string* error) {
+    CpuPhaseProbe::Scope cpuLock(CpuPhaseProbe::Phase::QueueLock);
+    std::lock_guard guard(mQueueMutex);
+    cpuLock.Stop();
+    const auto countersStart = RuntimeProfileClock::now();
+    const auto totalStart =
+        mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
+                                 : RuntimeProfileClock::time_point{};
+    if (mRuntimeProfilingEnabled) {
+        ++mRuntimeProfile.DrawCalls;
+    }
+    const auto phaseStart =
+        mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
+                                 : RuntimeProfileClock::time_point{};
+    // Construct the PICA packet directly from its source and either copy
+    // the composer's already-decoded draw state or leave State uninitialized
+    // until DecodeOot3dPicaDrawState overwrites every field below.
+    const Oot3dPicaDecodedDrawState* predecoded =
+        std::exchange(mNextDrawDecodedState, nullptr);
+    if (predecoded != nullptr) {
+        mPendingDraws.emplace_back(mNextSubmissionId, packet, *predecoded);
+    } else {
+        mPendingDraws.emplace_back(mNextSubmissionId, packet,
+                                   kOot3dPicaUninitialized);
+    }
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.PacketCopyNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(phaseStart);
+    }
+    const bool submitted = SubmitDrawLocked(
+        mPendingDraws.back(), predecoded != nullptr, nullptr, error);
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.TotalNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(totalStart);
+    }
+    ++mCounters.Draws;
+    mCounters.Nanoseconds += RuntimeProfileElapsedNanoseconds(countersStart);
+    return submitted;
+}
+
+bool Oot3dNativePicaSubmissionQueue::SubmitDrawPacketSource(
+    const Oot3dPicaDrawPacketSource& source, std::string* error) {
+    CpuPhaseProbe::Scope cpuLock(CpuPhaseProbe::Phase::QueueLock);
+    std::lock_guard guard(mQueueMutex);
+    cpuLock.Stop();
+    const auto countersStart = RuntimeProfileClock::now();
+    const auto totalStart =
+        mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
+                                 : RuntimeProfileClock::time_point{};
+    if (mRuntimeProfilingEnabled) {
+        ++mRuntimeProfile.DrawCalls;
+    }
+    const auto phaseStart =
+        mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
+                                 : RuntimeProfileClock::time_point{};
+    // The packet is made from the frontend state right here: the same bytes
+    // as the frontend's own packet copied in, one ~11 KiB copy less.
+    const Oot3dPicaDecodedDrawState* predecoded =
+        std::exchange(mNextDrawDecodedState, nullptr);
+    if (predecoded != nullptr) {
+        mPendingDraws.emplace_back(mNextSubmissionId, source, *predecoded);
+    } else {
+        mPendingDraws.emplace_back(mNextSubmissionId, source,
+                                   kOot3dPicaUninitialized);
+    }
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.PacketCopyNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(phaseStart);
+    }
+    const bool submitted = SubmitDrawLocked(
+        mPendingDraws.back(), predecoded != nullptr, source.Registers, error);
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.TotalNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(totalStart);
+    }
+    ++mCounters.Draws;
+    mCounters.Nanoseconds += RuntimeProfileElapsedNanoseconds(countersStart);
+    return submitted;
+}
+
+void Oot3dNativePicaSubmissionQueue::BeginCommandListBatch() {
+    ++mCommandListBatchDepth;
+}
+
+void Oot3dNativePicaSubmissionQueue::EndCommandListBatch() {
+    if (mCommandListBatchDepth == 0U) {
+        return;
+    }
+    --mCommandListBatchDepth;
+    if (mCommandListBatchDepth == 0U &&
+        (mPendingColorStamp.Entry != nullptr ||
+         mPendingDepthStamp.Entry != nullptr)) {
+        std::lock_guard guard(mQueueMutex);
+        FlushPendingRenderTargetStampsLocked();
+    }
+}
+
+void Oot3dNativePicaSubmissionQueue::FlushPendingRenderTargetStampsLocked() {
+    if (mPendingColorStamp.Entry != nullptr) {
+        mPendingColorStamp.Entry->Generation = mMemory.RangeWriteGeneration(
+            mPendingColorStamp.Address, mPendingColorStamp.ByteCount);
+        mPendingColorStamp = {};
+    }
+    if (mPendingDepthStamp.Entry != nullptr) {
+        mPendingDepthStamp.Entry->Generation = mMemory.RangeWriteGeneration(
+            mPendingDepthStamp.Address, mPendingDepthStamp.ByteCount);
+        mPendingDepthStamp = {};
+    }
+}
+
+bool Oot3dNativePicaSubmissionQueue::SubmitDrawLocked(
+    Oot3dPicaDrawSubmission& submission, bool statePredecoded,
+    const std::array<uint32_t, 0x300>* rawRegisters, std::string* error) {
+    const Oot3dPicaDrawPacket& packet = submission.Packet;
+    auto phaseStart =
+        mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
+                                 : RuntimeProfileClock::time_point{};
+    // One-shot per-draw overrides cover this draw only, also when it is rejected.
+    const uint8_t overrideMask =
+        std::exchange(mNextDrawOverrideMask, uint8_t{0U});
+    if ((overrideMask & kOverrideUniformMask) != 0U) {
+        if ((overrideMask & kOverrideRowAdd) != 0U &&
+            static_cast<size_t>(mNextDrawRowAddFirst) + mNextDrawRowAdd.size() <=
+                submission.Packet.VertexShader.FloatUniforms.size()) {
+            auto& floats = submission.Packet.VertexShader.FloatUniforms;
+            size_t row = 0;
+            while (row < mNextDrawRowAdd.size()) {
+                const size_t targetRow =
+                    static_cast<size_t>(mNextDrawRowAddFirst) + row;
+                const size_t page =
+                    targetRow >> Oot3dPicaFloatUniformTable::PageShift;
+                auto& pageRows = floats.MutablePage(page);
+                while (row < mNextDrawRowAdd.size() &&
+                       ((static_cast<size_t>(mNextDrawRowAddFirst) + row) >>
+                        Oot3dPicaFloatUniformTable::PageShift) == page) {
+                    auto& target = pageRows[(static_cast<size_t>(
+                                                 mNextDrawRowAddFirst) +
+                                             row) &
+                                            Oot3dPicaFloatUniformTable::PageMask];
+                    for (size_t component = 0; component < 4U; ++component) {
+                        target[component] += mNextDrawRowAdd[row][component];
+                    }
+                    ++row;
+                }
+            }
+        }
+        if ((overrideMask & kOverrideUniformRow) != 0U &&
+            mNextDrawUniformRow <
+                submission.Packet.VertexShader.FloatUniforms.size()) {
+            auto& floats = submission.Packet.VertexShader.FloatUniforms;
+            const size_t page =
+                mNextDrawUniformRow >> Oot3dPicaFloatUniformTable::PageShift;
+            const uint64_t slabId = floats.ImmutableSlabId();
+            const uint16_t srcSlot = floats.PageSlot(page);
+            if (slabId != 0U && mLastScaledUniformPage.SlabId == slabId &&
+                mLastScaledUniformPage.Page == page &&
+                mLastScaledUniformPage.SrcSlot == srcSlot &&
+                mLastScaledUniformPage.Row == mNextDrawUniformRow &&
+                std::memcmp(&mLastScaledUniformPage.Scale,
+                            &mNextDrawUniformRowScale, sizeof(float)) == 0) {
+                floats.SetSameSlabSlot(page, mLastScaledUniformPage.DstSlot);
+            } else {
+                auto& pageRows = floats.MutablePage(page);
+                for (float& value :
+                     pageRows[mNextDrawUniformRow &
+                              Oot3dPicaFloatUniformTable::PageMask]) {
+                    value *= mNextDrawUniformRowScale;
+                }
+                if (slabId != 0U && floats.ImmutableSlabId() == slabId) {
+                    mLastScaledUniformPage = {
+                        slabId, page, srcSlot, floats.PageSlot(page),
+                        mNextDrawUniformRow, mNextDrawUniformRowScale};
+                }
+            }
+        }
+        if ((overrideMask & kOverrideScaledComponents) != 0U) {
+            const auto& scaled = mNextDrawScaledComponents;
+            const uint64_t anyLow =
+                scaled[0][0] | scaled[1][0] | scaled[2][0] | scaled[3][0];
+            const uint64_t anyHigh =
+                scaled[0][1] | scaled[1][1] | scaled[2][1] | scaled[3][1];
+            if (anyLow != 0U || anyHigh != 0U) {
+                auto& floats = submission.Packet.VertexShader.FloatUniforms;
+                for (size_t page = 0;
+                     page < Oot3dPicaFloatUniformTable::PageCount; ++page) {
+                    const size_t baseRow =
+                        page << Oot3dPicaFloatUniformTable::PageShift;
+                    const uint64_t pageBits =
+                        ((baseRow < 64U ? anyLow : anyHigh) >>
+                         (baseRow & 63U)) &
+                        0xFULL;
+                    if (pageBits == 0U) continue;
+                    auto& pageRows = floats.MutablePage(page);
+                    for (size_t offset = 0;
+                         offset < Oot3dPicaFloatUniformTable::PageElements;
+                         ++offset) {
+                        const size_t row = baseRow + offset;
+                        const uint64_t bit = uint64_t{1} << (row & 63U);
+                        const size_t half = row >> 6U;
+                        for (size_t component = 0; component < 4U;
+                             ++component) {
+                            if ((scaled[component][half] & bit) != 0U) {
+                                pageRows[offset][component] *=
+                                    mNextDrawComponentScale;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!statePredecoded) {
+        const uint64_t slabId = packet.Registers.ImmutableSlabId();
+        if (slabId != 0U) {
+            const uint64_t slabBase = slabId << 16U;
+            const auto pageId = [&](size_t page) noexcept -> uint64_t {
+                const uint16_t slot = packet.Registers.PageSlot(page);
+                return slot == 0U ? 0U : (slabBase | uint64_t{slot});
+            };
+            const uint64_t p2 = pageId(2U);
+            const uint64_t p3 = pageId(3U);
+            const uint64_t p4 = pageId(4U);
+            const uint64_t p8 = pageId(8U);
+            const uint64_t p16 = pageId(16U);
+            const uint64_t p17 = pageId(17U);
+            const uint64_t p18 = pageId(18U);
+            const uint64_t p21 = pageId(21U);
+            uint8_t dirtyGroups = 0U;
+            if (!mCachedDecodedStateValid) {
+                dirtyGroups = Oot3dPicaDrawStateDirtyGroup::kAll;
+            } else {
+                const auto& prev = mCachedDecodedPageIds;
+                if (((p2 ^ prev[0]) | (p3 ^ prev[1])) != 0U) {
+                    dirtyGroups |=
+                        Oot3dPicaDrawStateDirtyGroup::kViewportScissor;
+                }
+                if (p4 != prev[2]) {
+                    dirtyGroups |= Oot3dPicaDrawStateDirtyGroup::kTextures;
+                }
+                if (p8 != prev[3]) {
+                    dirtyGroups |=
+                        Oot3dPicaDrawStateDirtyGroup::kFramebufferOutput;
+                }
+                if (p16 != prev[4]) {
+                    dirtyGroups |= Oot3dPicaDrawStateDirtyGroup::kVertexInput;
+                } else if (p17 != prev[5]) {
+                    dirtyGroups |=
+                        Oot3dPicaDrawStateDirtyGroup::kVertexPage17;
+                }
+                if (p18 != prev[6]) {
+                    dirtyGroups |= Oot3dPicaDrawStateDirtyGroup::kTopology;
+                }
+                if (p21 != prev[7]) {
+                    dirtyGroups |=
+                        Oot3dPicaDrawStateDirtyGroup::kShaderInterface;
+                }
+            }
+            if (dirtyGroups == 0U) {
+                submission.State = mCachedDecodedState;
+                submission.State.VertexInput.Indexed = packet.Indexed;
+            } else {
+                const bool decoded =
+                    rawRegisters != nullptr
+                        ? DecodeOot3dPicaDrawStatePartial(
+                              *rawRegisters, packet.Indexed, dirtyGroups,
+                              mCachedDecodedState, error)
+                        : DecodeOot3dPicaDrawStatePartial(
+                              static_cast<
+                                  Fast::Renderer3ds::PicaPagedRegisterView>(
+                                  packet.Registers),
+                              packet.Indexed, dirtyGroups, mCachedDecodedState,
+                              error);
+                if (!decoded) {
+                    mCachedDecodedStateValid = false;
+                    mPendingDraws.pop_back();
+                    return false;
+                }
+                mCachedDecodedPageIds = {p2, p3, p4, p8, p16, p17, p18, p21};
+                mCachedDecodedStateValid = true;
+                submission.State = mCachedDecodedState;
+            }
+        } else {
+            const bool decoded =
+                rawRegisters != nullptr
+                    ? DecodeOot3dPicaDrawState(*rawRegisters, packet.Indexed,
+                                               submission.State, error)
+                    : DecodeOot3dPicaDrawState(packet, submission.State, error);
+            if (!decoded) {
+                mPendingDraws.pop_back();
+                return false;
+            }
+        }
+    }
+    if ((overrideMask & kOverrideStateMask) != 0U) {
+        if ((overrideMask & kOverrideViewport) != 0U) {
+            // The element left the screen it was laid out for: its scissor (the
+            // lower screen's rows of the target) would cut it on the upper image.
+            // With the clip switch the scissor moves with the viewport instead of
+            // being dropped, so what the game clips at the lower screen's edge is
+            // clipped at the edge of that screen's image (MoveOot3dPicaScissor).
+            // Without it a moved element larger than the lower screen is drawn
+            // over the whole upper image; in a level three such elements fill
+            // 1.6 to 2.7 screens with transparent pixels in every picture.
+            // On since 2026-11-28 (326 more identical picture pairs with a
+            // complete save: map with the special-world tabs, title, file
+            // select). Off: config/single_screen_clip starting with '0' on the
+            // console, TRIAEVUM_SINGLE_SCREEN_CLIP=0 on the desktop.
+            // 2 (tight clip): the clip is the element's measured bounds as
+            // well (SetNextDrawSourceClip). The level label and the status
+            // texts are drawn as quads that fill the whole moved screen and
+            // show their glyphs in a small part of it.
+            static const int clipMode = [] {
+#if defined(__SWITCH__)
+                std::ifstream file("sdmc:/switch/sm3dl/config/single_screen_clip");
+                if (!file) return 1;
+                char first = '1';
+                file.get(first);
+                return first == '0' ? 0 : first == '2' ? 2 : 1;
+#else
+                const char* value = std::getenv("TRIAEVUM_SINGLE_SCREEN_CLIP");
+                return value == nullptr ? 1 : value[0] == '0' ? 0 : value[0] == '2' ? 2 : 1;
+#endif
+            }();
+            const bool clipMoved = clipMode != 0;
+            const bool tightNow =
+                (clipMode == 2) != Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kTightClip);
+            // Without a scissor of its own the draw is clipped by the bounds of
+            // the lower screen's framebuffer: the whole framebuffer is the clip.
+            Oot3dPicaScissorState guestClip = submission.State.Scissor;
+            if (guestClip.Mode == Oot3dPicaScissorMode::Disabled && submission.State.Framebuffer.Width != 0U &&
+                submission.State.Framebuffer.Height != 0U) {
+                guestClip.Mode = Oot3dPicaScissorMode::Include;
+                guestClip.X1 = 0U;
+                guestClip.Y1 = 0U;
+                guestClip.X2 = static_cast<uint16_t>(submission.State.Framebuffer.Width - 1U);
+                guestClip.Y2 = static_cast<uint16_t>(submission.State.Framebuffer.Height - 1U);
+            }
+            // The comparison cycle (pica_ab_cycle.h) turns the switch around.
+            const bool clipNow = clipMoved != Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kClip);
+            if (clipNow && tightNow && (overrideMask & kOverrideSourceClip) != 0U &&
+                mNextDrawSourceClip.Mode == Oot3dPicaScissorMode::Include &&
+                guestClip.Mode == Oot3dPicaScissorMode::Include) {
+                guestClip.X1 = std::max(guestClip.X1, mNextDrawSourceClip.X1);
+                guestClip.Y1 = std::max(guestClip.Y1, mNextDrawSourceClip.Y1);
+                guestClip.X2 = std::min(guestClip.X2, mNextDrawSourceClip.X2);
+                guestClip.Y2 = std::min(guestClip.Y2, mNextDrawSourceClip.Y2);
+                if (guestClip.X1 > guestClip.X2 || guestClip.Y1 > guestClip.Y2) {
+                    // Nothing of the element lies on its screen: an empty clip.
+                    guestClip.X2 = guestClip.X1;
+                    guestClip.Y2 = guestClip.Y1;
+                }
+            }
+            const Oot3dPicaScissorState moved =
+                clipNow ? MoveOot3dPicaScissor(guestClip, submission.State.Viewport, mNextDrawViewport)
+                        : Oot3dPicaScissorState{};
+            submission.State.Viewport = mNextDrawViewport;
+            if ((overrideMask & kOverrideWidescreen) == 0U) {
+                submission.State.Viewport.WidePlacement = 0U;
+                submission.State.Viewport.WideCanvasShift = 0.0F;
+            }
+            if (moved.Mode == Oot3dPicaScissorMode::Include) {
+                submission.State.Scissor = moved;
+#if !defined(__SWITCH__)
+                // TRIAEVUM_SINGLE_SCREEN_CLIP_TEST=1 (picture test of the clip):
+                // only half of the rectangle, so a moved element must be cut.
+                static const bool clipTest = [] {
+                    const char* test = std::getenv("TRIAEVUM_SINGLE_SCREEN_CLIP_TEST");
+                    return test != nullptr && test[0] == '1';
+                }();
+                if (clipTest) {
+                    submission.State.Scissor.X2 = static_cast<uint16_t>((moved.X1 + moved.X2) / 2U);
+                    submission.State.Scissor.Y2 = static_cast<uint16_t>((moved.Y1 + moved.Y2) / 2U);
+                }
+#endif
+            } else {
+                submission.State.Scissor.Mode = Oot3dPicaScissorMode::Disabled;
+            }
+        }
+        if ((overrideMask & kOverrideTargetClip) != 0U) {
+            submission.State.Scissor = mNextDrawTargetClip;
+        }
+        if ((overrideMask & kOverrideWidescreen) != 0U) {
+            submission.State.Viewport.WidePlacement = mNextDrawWidePlacement;
+            submission.State.Viewport.WideCanvasShift = mNextDrawWideCanvasShift;
+        }
+        if ((overrideMask & kOverrideFlatRows) != 0U) {
+            submission.State.FlatRows = mNextDrawFlatRows;
+        }
+    }
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.DecodeNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(phaseStart);
+        phaseStart = RuntimeProfileClock::now();
+    }
+    CpuPhaseProbe::Scope cpuVertex(CpuPhaseProbe::Phase::VertexCapture);
+    if (!CaptureIndexAndVertexResources(submission, error)) {
+        mPendingDraws.pop_back();
+        return false;
+    }
+    cpuVertex.Stop();
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.VertexCaptureNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(phaseStart);
+        phaseStart = RuntimeProfileClock::now();
+    }
+    CpuPhaseProbe::Scope cpuTexture(CpuPhaseProbe::Phase::TextureCapture);
+    if (!CaptureTextureResources(submission, error)) {
+        mPendingDraws.pop_back();
+        return false;
+    }
+    cpuTexture.Stop();
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.TextureCaptureNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(phaseStart);
+        for (const auto& resource : submission.Resources) {
+            auto* byteCount = &mRuntimeProfile.VertexBytes;
+            if (resource.Kind == Oot3dPicaResourceKind::IndexBuffer) {
+                byteCount = &mRuntimeProfile.IndexBytes;
+            } else if (resource.Kind == Oot3dPicaResourceKind::Texture) {
+                byteCount = &mRuntimeProfile.TextureBytes;
+            }
+            *byteCount += resource.ResolvedBytes().size();
+        }
+        phaseStart = RuntimeProfileClock::now();
+    }
+    ++mNextSubmissionId;
+    phaseStart =
+        mRuntimeProfilingEnabled ? RuntimeProfileClock::now()
+                                 : RuntimeProfileClock::time_point{};
+    const uint32_t colorTarget =
+        submission.State.Framebuffer.ColorPhysicalAddress;
+    if (mLastKnownColorRenderTarget != colorTarget) {
+        mKnownColorRenderTargets.insert(colorTarget);
+        mInvalidatedColorRenderTargets.erase(colorTarget);
+        mLastKnownColorRenderTarget = colorTarget;
+    }
+    const auto& framebuffer = submission.State.Framebuffer;
+    const size_t pixels = size_t{framebuffer.Width} * framebuffer.Height;
+    const bool batchStamps = mCommandListBatchDepth > 0U;
+    const auto stampTarget = [&](uint32_t address, uint32_t bytesPerPixel,
+                                 CachedRenderTargetStamp& cachedStamp,
+                                 PendingRenderTargetStamp& pendingStamp) {
+        if (address == 0U || pixels == 0U || bytesPerPixel == 0U) return;
+        const size_t byteCount = pixels * bytesPerPixel;
+        RenderTargetStamp* entry = nullptr;
+        if (cachedStamp.Entry != nullptr && cachedStamp.Address == address) {
+            entry = cachedStamp.Entry;
+        } else {
+            entry = &mRenderTargetStamps[address];
+            cachedStamp = {address, entry};
+        }
+        if (batchStamps) {
+            if (pendingStamp.Entry != nullptr &&
+                (pendingStamp.Address != address ||
+                 pendingStamp.ByteCount != byteCount)) {
+                pendingStamp.Entry->Generation = mMemory.RangeWriteGeneration(
+                    pendingStamp.Address, pendingStamp.ByteCount);
+            }
+            entry->ByteCount = byteCount;
+            entry->Width = framebuffer.Width;
+            entry->BytesPerPixel = bytesPerPixel;
+            pendingStamp = {address, byteCount, entry};
+            return;
+        }
+        *entry = {byteCount, mMemory.RangeWriteGeneration(address, byteCount),
+                  framebuffer.Width, bytesPerPixel};
+    };
+    stampTarget(colorTarget, Fast::Renderer3ds::PicaColorFormatBytes(framebuffer.ColorFormat),
+                mLastColorStamp, mPendingColorStamp);
+    stampTarget(framebuffer.DepthPhysicalAddress,
+                Fast::Renderer3ds::PicaDepthFormatBytes(framebuffer.DepthFormat),
+                mLastDepthStamp, mPendingDepthStamp);
+    for (auto transfer = mRestoredDisplayTransfersAwaitingTarget.begin();
+         transfer != mRestoredDisplayTransfersAwaitingTarget.end();) {
+        if (transfer->InputPhysicalAddress != colorTarget) {
+            ++transfer;
+            continue;
+        }
+        transfer->AfterDrawSubmissionId = submission.Id;
+        mPendingDisplayTransfers.push_back(std::move(*transfer));
+        transfer = mRestoredDisplayTransfersAwaitingTarget.erase(transfer);
+    }
+    if (mRuntimeProfilingEnabled) {
+        mRuntimeProfile.EnqueueNanoseconds +=
+            RuntimeProfileElapsedNanoseconds(phaseStart);
+    }
+    return true;
+}
+
+bool Oot3dNativePicaSubmissionQueue::SubmitDisplayTransfer(
+    const Oot3dPicaDisplayTransfer& transfer, bool* deferredToGpu,
+    std::string* error, bool* cpuCopySuppressed) {
+    std::lock_guard guard(mQueueMutex);
+    FlushPendingRenderTargetStampsLocked();
+    if (deferredToGpu != nullptr) {
+        *deferredToGpu = false;
+    }
+    if (cpuCopySuppressed != nullptr) {
+        *cpuCopySuppressed = false;
+    }
+    const bool silent = mNextDisplayTransferSilent;
+    mNextDisplayTransferSilent = false;
+    const auto inputPhysical = mMemory.TranslateGuest(transfer.InputAddress, 1U);
+    Oot3dPicaTextureCopyPlan copyPlan;
+    std::vector<RawCopySpan> rawCopyDestinations;
+    if (transfer.TextureCopyBytes != 0U) {
+        // TRIAEVUM_LOG_RAW_COPIES=1: one stderr line per raw GSP texture copy,
+        // to find the frames of screen wipes (the line falls between the
+        // single-screen debug lines that carry the frame number).
+        static const bool logRawCopies = [] {
+            const char* value = std::getenv("TRIAEVUM_LOG_RAW_COPIES");
+            return value != nullptr && value[0] == '1';
+        }();
+        if (logRawCopies) {
+            std::fprintf(stderr,
+                         "TRIAEVUM_RAW_COPY submission=%llu input=0x%08X output=0x%08X bytes=%u in_size=0x%08X "
+                         "out_size=0x%08X gpu=%d\n",
+                         static_cast<unsigned long long>(mNextSubmissionId), transfer.InputAddress,
+                         transfer.OutputAddress, transfer.TextureCopyBytes, transfer.InputSize,
+                         transfer.OutputSize, mGpuRawTextureCopies ? 1 : 0);
+        }
+        if (!BuildOot3dPicaTextureCopyPlan(
+                {4U, {transfer.InputAddress, transfer.OutputAddress,
+                      transfer.TextureCopyBytes, transfer.InputSize, transfer.OutputSize, transfer.Flags}},
+                copyPlan, error)) return false;
+        rawCopyDestinations.reserve(copyPlan.Spans.size());
+        for (const auto& span : copyPlan.Spans) {
+            if (!mMemory.TranslateGuest(span.InputAddress, span.Size).has_value()) {
+                SetError(error, "PICA raw copy contains an unmapped range");
+                return false;
+            }
+            // The plan works in guest addresses; copy ownership is physical.
+            const auto destinationPhysical =
+                mMemory.TranslateGuest(span.OutputAddress, span.Size);
+            if (!destinationPhysical.has_value()) {
+                SetError(error, "PICA raw copy contains an unmapped range");
+                return false;
+            }
+            rawCopyDestinations.push_back({*destinationPhysical, span.Size});
+        }
+    }
+    if (mDeferGpuBackedDisplayTransfers && inputPhysical.has_value() &&
+        mInvalidatedColorRenderTargets.contains(*inputPhysical) && transfer.TextureCopyBytes == 0U) {
+        const auto outputPhysical =
+            mMemory.TranslateGuest(transfer.OutputAddress, 1U);
+        if (!outputPhysical.has_value()) {
+            SetError(error,
+                     "restored PICA display transfer output is outside "
+                     "physical memory");
+            return false;
+        }
+        if (mNextSubmissionId == 1U) {
+            SetError(error,
+                     "restored PICA display transfer has no preceding draw "
+                     "submission");
+            return false;
+        }
+        // The portable CPU path below remains authoritative until a draw
+        // recreates this GPU target. Allocate the original completion serial
+        // now, but replay without a second guest interrupt after that draw.
+        mRestoredDisplayTransfersAwaitingTarget.push_back(
+            {mNextCompletionId++, 0U, *inputPhysical, *outputPhysical,
+             transfer, false});
+        if (cpuCopySuppressed != nullptr) {
+            *cpuCopySuppressed = true;
+        }
+        return true;
+    }
+    uint32_t inputTarget = inputPhysical.value_or(0U);
+    uint16_t inputLineOffset = 0U;
+    if (mSubRectDisplayTransfers && inputPhysical.has_value() && transfer.TextureCopyBytes == 0U &&
+        !mKnownColorRenderTargets.contains(*inputPhysical)) {
+        // The source must start a tile row (8 lines) of a known color target
+        // of the same width; the transfer then reads that target from there.
+        for (const uint32_t target : mKnownColorRenderTargets) {
+            const auto stamp = mRenderTargetStamps.find(target);
+            if (target > *inputPhysical || stamp == mRenderTargetStamps.end()) continue;
+            const uint64_t offset = *inputPhysical - target;
+            const uint64_t lineBytes = uint64_t{stamp->second.Width} * stamp->second.BytesPerPixel;
+            if (lineBytes == 0U || offset >= stamp->second.ByteCount || offset % (lineBytes * 8U) != 0U ||
+                (transfer.InputSize & 0xFFFFU) != stamp->second.Width) continue;
+            inputTarget = target;
+            inputLineOffset = static_cast<uint16_t>(offset / lineBytes);
+            break;
+        }
+    }
+    if (transfer.TextureCopyBytes != 0U && !mGpuRawTextureCopies) {
+        return true;
+    }
+    if (!mDeferGpuBackedDisplayTransfers || !inputPhysical.has_value() ||
+        (!mKnownColorRenderTargets.contains(inputTarget) &&
+         !(transfer.TextureCopyBytes != 0U && mInvalidatedColorRenderTargets.contains(*inputPhysical)))) {
+        return true;
+    }
+    const auto outputPhysical =
+        mMemory.TranslateGuest(transfer.OutputAddress, 1U);
+    if (!outputPhysical.has_value()) {
+        SetError(error, "PICA display transfer output is outside physical memory");
+        return false;
+    }
+    if (mNextSubmissionId == 1U) {
+        SetError(error, "PICA display transfer has no preceding draw submission");
+        return false;
+    }
+    const uint64_t completionId = mNextCompletionId;
+    const uint64_t afterDrawSubmissionId = mNextSubmissionId - 1U;
+    if (transfer.TextureCopyBytes != 0U) {
+        // The source is a GPU render target, so its guest bytes are stale
+        // relative to the GPU render: keeping this copy on the CPU path would
+        // be a silent downgrade. Observation is required, and a destination
+        // that cannot be observed is an explicit failure, never a copy left
+        // owning bytes it cannot prove.
+        if (!mGuestWriteRegistrar) {
+            SetError(error,
+                     "GPU-backed raw PICA texture copy requires guest write "
+                     "observation");
+            return false;
+        }
+        // The ordered producer promise exists before the backend executes it, so
+        // a snapshot taken now already carries the identity of the version it
+        // will sample.
+        if (!RegisterRawCopyProducer(completionId, afterDrawSubmissionId,
+                                     rawCopyDestinations, error)) {
+            return false;
+        }
+    }
+    ++mNextCompletionId;
+    mPendingDisplayTransfers.push_back(
+        {completionId, afterDrawSubmissionId, inputTarget,
+         *outputPhysical, transfer, !silent, inputLineOffset});
+    if (deferredToGpu != nullptr) {
+        *deferredToGpu = true;
+    }
+    return true;
+}
+
+bool Oot3dNativePicaSubmissionQueue::SubmitMemoryFill(
+    const Oot3dPicaMemoryFillCommand& command, bool* deferredToGpu,
+    std::string* error) {
+    std::lock_guard guard(mQueueMutex);
+    FlushPendingRenderTargetStampsLocked();
+    if (deferredToGpu != nullptr) {
+        *deferredToGpu = false;
+    }
+    // A hold request covers this command only, whatever path it takes.
+    const std::optional<uint32_t> holdFillGuestStart = mHoldFillGuestStart;
+    mHoldFillGuestStart.reset();
+    if (!mDeferGpuBackedDisplayTransfers) {
+        return true;
+    }
+
+    struct TranslatedFill {
+        size_t Index = 0;
+        uint32_t Start = 0;
+        uint32_t End = 0;
+    };
+    std::vector<TranslatedFill> translated;
+    for (size_t index = 0; index < command.Fills.size(); ++index) {
+        const auto& fill = command.Fills[index];
+        if (fill.StartAddress == 0U || (fill.Control & 1U) == 0U) {
+            continue;
+        }
+        if (fill.EndAddress <= fill.StartAddress) {
+            SetError(error, "PICA memory fill range is invalid");
+            return false;
+        }
+        const size_t size =
+            static_cast<size_t>(fill.EndAddress - fill.StartAddress);
+        const auto physical = mMemory.TranslateGuest(fill.StartAddress, size);
+        if (!physical.has_value()) {
+            return true;
+        }
+        translated.push_back(
+            {index, *physical, *physical + static_cast<uint32_t>(size)});
+    }
+    if (translated.empty()) {
+        return true;
+    }
+
+    const bool hasBothBuffers = command.Fills[0].StartAddress != 0U &&
+                                command.Fills[1].StartAddress != 0U;
+    for (const auto& item : translated) {
+        const auto& fill = command.Fills[item.Index];
+        std::optional<Oot3dPicaInterruptId> interrupt;
+        if (item.Index == 0U && !hasBothBuffers) {
+            interrupt = Oot3dPicaInterruptId::Psc0;
+        } else if (item.Index == 1U) {
+            interrupt = hasBothBuffers ? Oot3dPicaInterruptId::Psc0
+                                       : Oot3dPicaInterruptId::Psc1;
+        }
+        if (holdFillGuestStart.has_value() && fill.StartAddress == *holdFillGuestStart &&
+            mNextSubmissionId > 1U) {
+            // Held, not queued (HoldNextColorFill). The guest still gets the
+            // interrupt this fill would have raised, after the work already
+            // queued. An earlier hold nobody resolved becomes a normal clear.
+            if (mHeldColorFill.has_value()) {
+                mPendingMemoryFills.push_back(*mHeldColorFill);
+            }
+            if (interrupt.has_value()) {
+                mPendingCompletions.push_back(
+                    {mNextCompletionId++, mNextSubmissionId - 1U, *interrupt});
+            }
+            mHeldColorFill = Oot3dPicaMemoryFillSubmission{
+                0U, mNextSubmissionId, item.Start, item.End, fill.Value, fill.Control, std::nullopt};
+            continue;
+        }
+        const uint64_t completionId =
+            interrupt.has_value() ? mNextCompletionId++ : 0U;
+        mPendingMemoryFills.push_back(
+            {completionId, mNextSubmissionId, item.Start, item.End,
+             fill.Value, fill.Control, interrupt});
+    }
+    if (deferredToGpu != nullptr) {
+        *deferredToGpu = true;
+    }
+    return true;
+}
+
+bool Oot3dNativePicaSubmissionQueue::HasHeldColorFill() const {
+    std::lock_guard guard(mQueueMutex);
+    return mHeldColorFill.has_value();
+}
+
+void Oot3dNativePicaSubmissionQueue::DiscardHeldColorFill() {
+    std::lock_guard guard(mQueueMutex);
+    mHeldColorFill.reset();
+}
+
+void Oot3dNativePicaSubmissionQueue::RestoreHeldColorFill() {
+    std::lock_guard guard(mQueueMutex);
+    if (!mHeldColorFill.has_value()) {
+        return;
+    }
+    // No draw may have been submitted since the hold (the caller's contract),
+    // so this is the position the clear had in the guest's order.
+    mHeldColorFill->BeforeDrawSubmissionId = mNextSubmissionId;
+    mPendingMemoryFills.push_back(*mHeldColorFill);
+    mHeldColorFill.reset();
+}
+
+bool Oot3dNativePicaSubmissionQueue::SubmitInterruptAfterGpuWork(
+    Oot3dPicaInterruptId interrupt, std::string* error) {
+    std::lock_guard guard(mQueueMutex);
+    FlushPendingRenderTargetStampsLocked();
+    if (mNextSubmissionId == 1U) {
+        SetError(error, "PICA completion has no preceding draw submission");
+        return false;
+    }
+    mPendingCompletions.push_back(
+        {mNextCompletionId++, mNextSubmissionId - 1U, interrupt});
+    return true;
+}
+
+std::span<const Oot3dPicaDrawSubmission>
+Oot3dNativePicaSubmissionQueue::PendingDraws() const {
+    return mPendingDraws;
+}
+
+std::vector<Oot3dPicaDrawSubmission>
+Oot3dNativePicaSubmissionQueue::TakePendingDraws() {
+    std::lock_guard guard(mQueueMutex);
+    std::vector<Oot3dPicaDrawSubmission> draws;
+    draws.swap(mPendingDraws);
+    return draws;
+}
+
+void Oot3dNativePicaSubmissionQueue::TakePendingDraws(
+    std::vector<Oot3dPicaDrawSubmission>& destination) {
+    std::lock_guard guard(mQueueMutex);
+    destination.clear();
+    destination.swap(mPendingDraws);
+}
+
+void Oot3dNativePicaSubmissionQueue::TakePendingAll(
+    std::vector<Oot3dPicaDrawSubmission>& draws,
+    std::vector<Oot3dPicaCompletionSubmission>& completions,
+    std::vector<Oot3dPicaDisplayTransferSubmission>& displayTransfers,
+    std::vector<Oot3dPicaMemoryFillSubmission>& memoryFills) {
+    std::lock_guard guard(mQueueMutex);
+    draws.clear();
+    draws.swap(mPendingDraws);
+    completions = std::move(mPendingCompletions);
+    mPendingCompletions.clear();
+    displayTransfers = std::move(mPendingDisplayTransfers);
+    mPendingDisplayTransfers.clear();
+    memoryFills = std::move(mPendingMemoryFills);
+    mPendingMemoryFills.clear();
+}
+
+std::span<const Oot3dPicaCompletionSubmission>
+Oot3dNativePicaSubmissionQueue::PendingCompletions() const {
+    return mPendingCompletions;
+}
+
+std::vector<Oot3dPicaCompletionSubmission>
+Oot3dNativePicaSubmissionQueue::TakePendingCompletions() {
+    std::lock_guard guard(mQueueMutex);
+    auto completions = std::move(mPendingCompletions);
+    mPendingCompletions.clear();
+    return completions;
+}
+
+std::span<const Oot3dPicaDisplayTransferSubmission>
+Oot3dNativePicaSubmissionQueue::PendingDisplayTransfers() const {
+    return mPendingDisplayTransfers;
+}
+
+std::vector<Oot3dPicaDisplayTransferSubmission>
+Oot3dNativePicaSubmissionQueue::TakePendingDisplayTransfers() {
+    std::lock_guard guard(mQueueMutex);
+    auto transfers = std::move(mPendingDisplayTransfers);
+    mPendingDisplayTransfers.clear();
+    return transfers;
+}
+
+std::span<const Oot3dPicaMemoryFillSubmission>
+Oot3dNativePicaSubmissionQueue::PendingMemoryFills() const {
+    return mPendingMemoryFills;
+}
+
+std::vector<Oot3dPicaMemoryFillSubmission>
+Oot3dNativePicaSubmissionQueue::TakePendingMemoryFills() {
+    std::lock_guard guard(mQueueMutex);
+    auto fills = std::move(mPendingMemoryFills);
+    mPendingMemoryFills.clear();
+    return fills;
+}
+
+Oot3dPicaSubmissionBatch
+Oot3dNativePicaSubmissionQueue::TakePendingBatch() {
+    std::lock_guard guard(mQueueMutex);
+    Oot3dPicaSubmissionBatch batch;
+    batch.Draws.swap(mPendingDraws);
+    batch.Completions.swap(mPendingCompletions);
+    batch.DisplayTransfers.swap(mPendingDisplayTransfers);
+    batch.MemoryFills.swap(mPendingMemoryFills);
+    return batch;
+}
+
+bool Oot3dNativePicaSubmissionQueue::IsQuiescent() const noexcept {
+    std::lock_guard guard(mQueueMutex);
+    return mPendingDraws.empty() && mPendingCompletions.empty() &&
+           mPendingDisplayTransfers.empty() && mPendingMemoryFills.empty();
+}
+
+bool Oot3dNativePicaSubmissionQueue::RenderTargetWrittenSinceDraw(
+    uint32_t physicalAddress) const {
+    std::lock_guard guard(mQueueMutex);
+    const auto stamp = mRenderTargetStamps.find(physicalAddress);
+    if (stamp == mRenderTargetStamps.end()) return false;
+    const auto now = mMemory.RangeWriteGeneration(physicalAddress, stamp->second.ByteCount);
+    return now.has_value() && now != stamp->second.Generation;
+}
+
+void Oot3dNativePicaSubmissionQueue::RestoreGpuColorRenderTargetOwnership(
+    std::span<const uint32_t> colorPhysicalAddresses) {
+    std::lock_guard guard(mQueueMutex);
+    for (const uint32_t address : colorPhysicalAddresses) {
+        if (address == 0U ||
+            !mInvalidatedColorRenderTargets.erase(address)) {
+            continue;
+        }
+        mKnownColorRenderTargets.insert(address);
+        std::erase_if(
+            mRestoredDisplayTransfersAwaitingTarget,
+            [address](const auto& transfer) {
+                return transfer.InputPhysicalAddress == address;
+            });
+    }
+}
+
+nlohmann::json Oot3dNativePicaSubmissionQueue::CaptureState() const {
+    std::lock_guard guard(mQueueMutex);
+    std::vector<uint32_t> knownColorRenderTargets(
+        mKnownColorRenderTargets.begin(), mKnownColorRenderTargets.end());
+    std::sort(knownColorRenderTargets.begin(),
+              knownColorRenderTargets.end());
+    std::vector<uint32_t> invalidatedColorRenderTargets(
+        mInvalidatedColorRenderTargets.begin(),
+        mInvalidatedColorRenderTargets.end());
+    std::sort(invalidatedColorRenderTargets.begin(),
+              invalidatedColorRenderTargets.end());
+    nlohmann::json restoredDisplayTransfers = nlohmann::json::array();
+    for (const auto &transfer : mRestoredDisplayTransfersAwaitingTarget) {
+        restoredDisplayTransfers.push_back(
+            {{"completion_id", transfer.CompletionId},
+             {"input_physical_address", transfer.InputPhysicalAddress},
+             {"output_physical_address", transfer.OutputPhysicalAddress},
+             {"input_address", transfer.Transfer.InputAddress},
+             {"output_address", transfer.Transfer.OutputAddress},
+             {"input_size", transfer.Transfer.InputSize},
+             {"output_size", transfer.Transfer.OutputSize},
+             {"flags", transfer.Transfer.Flags}});
+    }
+    std::vector<std::pair<GeometrySnapshotKey,
+                          const GeometrySnapshotCacheEntry*>>
+        geometryEntries;
+    geometryEntries.reserve(mGeometrySnapshotCache.size());
+    for (const auto& [key, entry] : mGeometrySnapshotCache) {
+        geometryEntries.emplace_back(key, &entry);
+    }
+    std::sort(geometryEntries.begin(), geometryEntries.end(),
+              [](const auto& left, const auto& right) {
+                  const auto& a = left.first;
+                  const auto& b = right.first;
+                  return std::tie(a.Kind, a.Slot, a.PhysicalAddress, a.Size) <
+                         std::tie(b.Kind, b.Slot, b.PhysicalAddress, b.Size);
+              });
+    nlohmann::json geometrySnapshotCache = nlohmann::json::array();
+    for (const auto& [key, entry] : geometryEntries) {
+        geometrySnapshotCache.push_back(
+            {{"kind", static_cast<uint8_t>(key.Kind)},
+             {"slot", key.Slot},
+             {"physical_address", key.PhysicalAddress},
+             {"size", key.Size},
+             {"content_hash", entry->ContentHashValid || entry->Bytes == nullptr
+                                  ? entry->ContentHash
+                                  : HashSnapshotBytes(*entry->Bytes)},
+             {"content_version", entry->ContentVersion},
+             {"last_used_sequence", entry->LastUsedSequence}});
+    }
+    std::vector<std::pair<TextureSnapshotKey,
+                          const TextureSnapshotCacheEntry*>>
+        textureEntries;
+    textureEntries.reserve(mTextureSnapshotCache.size());
+    for (const auto& [key, entry] : mTextureSnapshotCache) {
+        textureEntries.emplace_back(key, &entry);
+    }
+    std::sort(textureEntries.begin(), textureEntries.end(),
+              [](const auto& left, const auto& right) {
+                  const auto& a = left.first;
+                  const auto& b = right.first;
+                  return std::tie(a.PhysicalAddress, a.Width, a.Height,
+                                  a.Format, a.Type, a.WrapS, a.WrapT,
+                                  a.MinLinear, a.MagLinear, a.MipLinear,
+                                  a.LodBiasRaw, a.MinMipLevel,
+                                  a.MaxMipLevel) <
+                         std::tie(b.PhysicalAddress, b.Width, b.Height,
+                                  b.Format, b.Type, b.WrapS, b.WrapT,
+                                  b.MinLinear, b.MagLinear, b.MipLinear,
+                                  b.LodBiasRaw, b.MinMipLevel,
+                                  b.MaxMipLevel);
+              });
+    nlohmann::json textureSnapshotCache = nlohmann::json::array();
+    for (const auto& [key, entry] : textureEntries) {
+        textureSnapshotCache.push_back(
+            {{"physical_address", key.PhysicalAddress},
+             {"width", key.Width},
+             {"height", key.Height},
+             {"format", key.Format},
+             {"type", key.Type},
+             {"wrap_s", key.WrapS},
+             {"wrap_t", key.WrapT},
+             {"min_linear", key.MinLinear},
+             {"mag_linear", key.MagLinear},
+             {"mip_linear", key.MipLinear},
+             {"lod_bias_raw", key.LodBiasRaw},
+             {"min_mip_level", key.MinMipLevel},
+             {"max_mip_level", key.MaxMipLevel},
+             {"source_hash", entry->SourceHash},
+             {"content_hash", entry->ContentHash}});
+    }
+    nlohmann::json rawCopyProducers = nlohmann::json::array();
+    for (const auto& producer : mRawCopyProducers) {
+        nlohmann::json spans = nlohmann::json::array();
+        for (const auto& span : producer.Owned) {
+            spans.push_back({{"address", span.Address},
+                             {"byte_count", span.ByteCount}});
+        }
+        rawCopyProducers.push_back(
+            {{"completion_id", producer.CompletionId},
+             {"after_draw_submission_id", producer.AfterDrawSubmissionId},
+             {"spans", std::move(spans)}});
+    }
+    return {
+        {"format", "oot3d_native_pica_submission_state_v4"},
+        {"defer_gpu_backed_display_transfers",
+         mDeferGpuBackedDisplayTransfers},
+        {"next_submission_id", mNextSubmissionId},
+        {"next_completion_id", mNextCompletionId},
+        {"next_geometry_content_version", mNextGeometryContentVersion},
+        {"geometry_snapshot_sequence", mGeometrySnapshotSequence},
+        {"geometry_snapshot_cache", std::move(geometrySnapshotCache)},
+        {"texture_snapshot_cache", std::move(textureSnapshotCache)},
+        {"known_color_render_targets",
+         std::move(knownColorRenderTargets)},
+        {"invalidated_color_render_targets",
+         std::move(invalidatedColorRenderTargets)},
+        {"restored_display_transfers_awaiting_target",
+         std::move(restoredDisplayTransfers)},
+        {"raw_copy_producers", std::move(rawCopyProducers)},
+    };
+}
+
+bool Oot3dNativePicaSubmissionQueue::RestoreState(
+    const nlohmann::json& state, std::string* error) {
+    std::lock_guard guard(mQueueMutex);
+    try {
+        const std::string format = state.value("format", std::string{});
+        const bool copyProducerState =
+            format == "oot3d_native_pica_submission_state_v4";
+        const bool extendedTextureState =
+            copyProducerState ||
+            format == "oot3d_native_pica_submission_state_v3";
+        const bool cacheStateAvailable = extendedTextureState ||
+            format == "oot3d_native_pica_submission_state_v2";
+        if (!state.is_object() ||
+            (!cacheStateAvailable &&
+             format != "oot3d_native_pica_submission_state_v1") ||
+            state.at("defer_gpu_backed_display_transfers").get<bool>() !=
+                mDeferGpuBackedDisplayTransfers) {
+            if (error != nullptr) {
+                *error = "native PICA submission state is incompatible";
+            }
+            return false;
+        }
+        const uint64_t nextSubmissionId =
+            state.at("next_submission_id").get<uint64_t>();
+        const uint64_t nextCompletionId =
+            state.at("next_completion_id").get<uint64_t>();
+        if (nextSubmissionId == 0U || nextCompletionId == 0U) {
+            if (error != nullptr) {
+                *error = "native PICA submission sequence is invalid";
+            }
+            return false;
+        }
+        uint64_t nextGeometryContentVersion = 1U;
+        uint64_t geometrySnapshotSequence = 0U;
+        std::unordered_map<GeometrySnapshotKey,
+                           GeometrySnapshotCacheEntry,
+                           GeometrySnapshotKeyHash>
+            geometrySnapshotCache;
+        std::unordered_map<TextureSnapshotKey,
+                           TextureSnapshotCacheEntry,
+                           TextureSnapshotKeyHash>
+            textureSnapshotCache;
+        if (cacheStateAvailable) {
+            nextGeometryContentVersion =
+                state.at("next_geometry_content_version").get<uint64_t>();
+            geometrySnapshotSequence =
+                state.at("geometry_snapshot_sequence").get<uint64_t>();
+            if (nextGeometryContentVersion == 0U) {
+                if (error != nullptr) {
+                    *error = "native PICA geometry cache sequence is invalid";
+                }
+                return false;
+            }
+            const auto& encodedGeometry =
+                state.at("geometry_snapshot_cache");
+            if (!encodedGeometry.is_array() ||
+                encodedGeometry.size() > kGeometrySnapshotCacheLimit) {
+                if (error != nullptr) {
+                    *error = "native PICA geometry cache is invalid";
+                }
+                return false;
+            }
+            geometrySnapshotCache.reserve(encodedGeometry.size());
+            for (const auto& encoded : encodedGeometry) {
+                const uint8_t kindValue = encoded.at("kind").get<uint8_t>();
+                const size_t byteCount = encoded.at("size").get<size_t>();
+                GeometrySnapshotKey key{
+                    static_cast<Oot3dPicaResourceKind>(kindValue),
+                    encoded.at("slot").get<uint8_t>(),
+                    encoded.at("physical_address").get<uint32_t>(),
+                    byteCount};
+                GeometrySnapshotCacheEntry entry;
+                entry.ContentHash =
+                    encoded.at("content_hash").get<uint64_t>();
+                entry.ContentVersion =
+                    encoded.at("content_version").get<uint64_t>();
+                entry.LastUsedSequence =
+                    encoded.at("last_used_sequence").get<uint64_t>();
+                if (kindValue > static_cast<uint8_t>(
+                                    Oot3dPicaResourceKind::VertexLoader) ||
+                    key.Slot >= 16U || byteCount == 0U ||
+                    byteCount > kMaximumSnapshotResourceBytes ||
+                    entry.ContentVersion == 0U ||
+                    entry.LastUsedSequence == 0U ||
+                    entry.LastUsedSequence > geometrySnapshotSequence ||
+                    !geometrySnapshotCache.emplace(key, std::move(entry))
+                         .second) {
+                    if (error != nullptr) {
+                        *error = "native PICA geometry cache entry is invalid";
+                    }
+                    return false;
+                }
+            }
+            const auto& encodedTextures =
+                state.at("texture_snapshot_cache");
+            if (!encodedTextures.is_array() ||
+                encodedTextures.size() >
+                    kMaximumTextureSnapshotCacheEntries) {
+                if (error != nullptr) {
+                    *error = "native PICA texture cache is invalid";
+                }
+                return false;
+            }
+            textureSnapshotCache.reserve(encodedTextures.size());
+            for (const auto& encoded : encodedTextures) {
+                TextureSnapshotKey key{
+                    encoded.at("physical_address").get<uint32_t>(),
+                    encoded.at("width").get<uint16_t>(),
+                    encoded.at("height").get<uint16_t>(),
+                    extendedTextureState
+                        ? encoded.at("lod_bias_raw").get<int16_t>()
+                        : int16_t{0},
+                    encoded.at("format").get<uint8_t>(),
+                    encoded.at("type").get<uint8_t>(),
+                    encoded.at("wrap_s").get<uint8_t>(),
+                    encoded.at("wrap_t").get<uint8_t>(),
+                    extendedTextureState
+                        ? encoded.at("min_mip_level").get<uint8_t>()
+                        : uint8_t{0},
+                    extendedTextureState
+                        ? encoded.at("max_mip_level").get<uint8_t>()
+                        : uint8_t{0},
+                    encoded.at("min_linear").get<bool>(),
+                    encoded.at("mag_linear").get<bool>(),
+                    extendedTextureState
+                        ? encoded.at("mip_linear").get<bool>() : false,
+                    0U};
+                TextureSnapshotCacheEntry entry;
+                entry.SourceHash =
+                    encoded.at("source_hash").get<uint64_t>();
+                entry.ContentHash =
+                    encoded.at("content_hash").get<uint64_t>();
+                Oot3dPicaTextureState texture;
+                texture.Enabled = true;
+                texture.Width = key.Width;
+                texture.Height = key.Height;
+                texture.PhysicalAddress = key.PhysicalAddress;
+                texture.Format = key.Format;
+                texture.Type = key.Type;
+                texture.WrapS = key.WrapS;
+                texture.WrapT = key.WrapT;
+                texture.MinLinear = key.MinLinear;
+                texture.MagLinear = key.MagLinear;
+                texture.MipLinear = key.MipLinear;
+                texture.LodBiasRaw = key.LodBiasRaw;
+                texture.MinMipLevel = key.MinMipLevel;
+                texture.MaxMipLevel = key.MaxMipLevel;
+                const auto byteCount =
+                    Oot3dPicaTextureMipChainByteSize(texture);
+                if (!byteCount.has_value() ||
+                    *byteCount > kMaximumSnapshotResourceBytes ||
+                    !textureSnapshotCache.emplace(key, std::move(entry))
+                         .second) {
+                    if (error != nullptr) {
+                        *error = "native PICA texture cache entry is invalid";
+                    }
+                    return false;
+                }
+            }
+        }
+        std::unordered_set<uint32_t> knownColorRenderTargets;
+        for (const auto& encoded : state.at("known_color_render_targets")) {
+            if (!knownColorRenderTargets
+                     .insert(encoded.get<uint32_t>())
+                     .second) {
+                if (error != nullptr) {
+                    *error =
+                        "native PICA render target state is duplicated";
+                }
+                return false;
+            }
+        }
+        std::unordered_set<uint32_t> invalidatedColorRenderTargets;
+        const auto encodedInvalidated =
+            state.find("invalidated_color_render_targets");
+        if (encodedInvalidated != state.end()) {
+            for (const auto &encoded : *encodedInvalidated) {
+                if (!invalidatedColorRenderTargets
+                         .insert(encoded.get<uint32_t>())
+                         .second) {
+                    if (error != nullptr) {
+                        *error = "native PICA invalidated render target state "
+                                 "is duplicated";
+                    }
+                    return false;
+                }
+            }
+        }
+        std::vector<RawCopyProducer> rawCopyProducers;
+        if (copyProducerState) {
+            const auto& encodedProducers = state.at("raw_copy_producers");
+            if (!encodedProducers.is_array() ||
+                encodedProducers.size() > kMaximumRawCopyProducers) {
+                if (error != nullptr) {
+                    *error = "native PICA raw copy ledger is invalid";
+                }
+                return false;
+            }
+            rawCopyProducers.reserve(encodedProducers.size());
+            for (const auto& encoded : encodedProducers) {
+                RawCopyProducer producer;
+                producer.CompletionId =
+                    encoded.at("completion_id").get<uint64_t>();
+                producer.AfterDrawSubmissionId =
+                    encoded.at("after_draw_submission_id").get<uint64_t>();
+                const auto& encodedSpans = encoded.at("spans");
+                if (!encodedSpans.is_array() || encodedSpans.empty() ||
+                    encodedSpans.size() > kMaximumRawCopySpansPerProducer ||
+                    producer.CompletionId == 0U ||
+                    producer.CompletionId >= nextCompletionId ||
+                    producer.AfterDrawSubmissionId >= nextSubmissionId) {
+                    if (error != nullptr) {
+                        *error =
+                            "native PICA raw copy producer is invalid";
+                    }
+                    return false;
+                }
+                for (const auto& encodedSpan : encodedSpans) {
+                    const RawCopySpan span{
+                        encodedSpan.at("address").get<uint32_t>(),
+                        encodedSpan.at("byte_count").get<uint32_t>()};
+                    if (span.Address == 0U || span.ByteCount == 0U) {
+                        if (error != nullptr) {
+                            *error =
+                                "native PICA raw copy span is invalid";
+                        }
+                        return false;
+                    }
+                    producer.Owned.push_back(span);
+                }
+                rawCopyProducers.push_back(std::move(producer));
+            }
+        }
+        std::vector<Oot3dPicaDisplayTransferSubmission> restoredTransfers;
+        const auto encodedRestoredTransfers =
+            state.find("restored_display_transfers_awaiting_target");
+        if (encodedRestoredTransfers != state.end()) {
+            for (const auto &encoded : *encodedRestoredTransfers) {
+                Oot3dPicaDisplayTransferSubmission transfer;
+                transfer.CompletionId =
+                    encoded.at("completion_id").get<uint64_t>();
+                transfer.InputPhysicalAddress =
+                    encoded.at("input_physical_address").get<uint32_t>();
+                transfer.OutputPhysicalAddress =
+                    encoded.at("output_physical_address").get<uint32_t>();
+                transfer.Transfer = {
+                    encoded.at("input_address").get<uint32_t>(),
+                    encoded.at("output_address").get<uint32_t>(),
+                    encoded.at("input_size").get<uint32_t>(),
+                    encoded.at("output_size").get<uint32_t>(),
+                    encoded.at("flags").get<uint32_t>()};
+                transfer.SignalInterrupt = false;
+                if (transfer.CompletionId == 0U ||
+                    transfer.CompletionId >= nextCompletionId ||
+                    transfer.InputPhysicalAddress == 0U ||
+                    transfer.OutputPhysicalAddress == 0U) {
+                    if (error != nullptr) {
+                        *error = "native PICA restored display transfer state "
+                                 "is invalid";
+                    }
+                    return false;
+                }
+                restoredTransfers.push_back(std::move(transfer));
+            }
+        }
+        // Write observation is process state, not savestate state: re-arm every
+        // alias of each restored producer's destination. A reference this
+        // runtime cannot observe rejects the restore instead of silently
+        // dropping certified ranges.
+        for (const auto& producer : rawCopyProducers) {
+            for (const auto& span : producer.Owned) {
+                if (!ObservePhysicalWriteSpan(span.Address, span.ByteCount)) {
+                    if (error != nullptr) {
+                        *error =
+                            "native PICA raw copy producer cannot be observed "
+                            "after restore";
+                    }
+                    return false;
+                }
+            }
+        }
+        mHardwareWrites.clear();
+        mPendingDraws.clear();
+        mPendingCompletions.clear();
+        mPendingDisplayTransfers.clear();
+        mPendingMemoryFills.clear();
+        // Render-target images are host GPU resources and are deliberately
+        // absent from a portable guest savestate. Remember their addresses as
+        // invalidated: a CPU transfer remains safe immediately, and its GPU
+        // replay is materialized only after a real draw recreates ownership.
+        mKnownColorRenderTargets.clear();
+        mRenderTargetStamps.clear();
+        mLastKnownColorRenderTarget.reset();
+        mLastColorStamp = {};
+        mLastDepthStamp = {};
+        mPendingColorStamp = {};
+        mPendingDepthStamp = {};
+        mCommandListBatchDepth = 0U;
+        mNextDrawOverrideMask = 0U;
+        mNextDrawDecodedState = nullptr;
+        mCachedDecodedStateValid = false;
+        mInvalidatedColorRenderTargets =
+            std::move(invalidatedColorRenderTargets);
+        mInvalidatedColorRenderTargets.insert(
+            knownColorRenderTargets.begin(), knownColorRenderTargets.end());
+        mRestoredDisplayTransfersAwaitingTarget =
+            std::move(restoredTransfers);
+        mTextureSnapshotCache = std::move(textureSnapshotCache);
+        mGeometrySnapshotCache = std::move(geometrySnapshotCache);
+        mTextureSnapshotL1.fill(nullptr);
+        mGeometrySnapshotL1.fill(nullptr);
+        ResetSnapshotObservation();
+        mNextGeometryContentVersion = nextGeometryContentVersion;
+        mGeometrySnapshotSequence = geometrySnapshotSequence;
+        mNextSubmissionId = nextSubmissionId;
+        mNextCompletionId = nextCompletionId;
+        mRuntimeProfile = {};
+        mRawCopyProducers = std::move(rawCopyProducers);
+        return true;
+    } catch (const std::exception& exception) {
+        if (error != nullptr) {
+            *error =
+                std::string("native PICA submission state decode failed: ") +
+                exception.what();
+        }
+        return false;
+    }
+}
+
+} // namespace Oot3dNativeGame

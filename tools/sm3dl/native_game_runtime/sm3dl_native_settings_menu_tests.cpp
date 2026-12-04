@@ -1,0 +1,258 @@
+// Tests of the in-game settings menu's state machine
+// (oot3d_native_settings_menu.h): opening with the held combination, moving,
+// changing a value, the comparison-cycle bits and the file action, closing.
+#include "oot3d_native_settings_menu.h"
+
+#include <cstdio>
+#include <cstdlib>
+
+using namespace Oot3dNativeGame::SettingsMenu;
+
+namespace {
+int gFailures = 0;
+void Require(bool condition, const char* what) {
+    if (!condition) {
+        std::fprintf(stderr, "FAIL: %s\n", what);
+        ++gFailures;
+    }
+}
+
+constexpr uint32_t kShaderBit = 1U << 0;
+constexpr uint32_t kClipBit = 1U << 1;
+constexpr uint32_t kTightBit = 1U << 5;
+
+Menu MakeMenu() {
+    std::vector<Row> rows;
+    rows.push_back(Row{"fps_counter", "Show pictures per second", "fps_counter", Applies::Now,
+                       {{"off", std::nullopt, 0}, {"on", std::string("1"), 0}}, 0, 0});
+    // Configured on (the staged state): value 1.
+    rows.push_back(Row{"shader_fast", "Fast shaders", "shader_fast", Applies::Now,
+                       {{"off", std::string("0"), 0}, {"on", std::string("1"), kShaderBit}}, 1, 1});
+    // Clip configured 1 (no file): off / on / tight.
+    rows.push_back(Row{"single_screen_clip", "Clip", "single_screen_clip", Applies::Now,
+                       {{"off", std::string("0"), 0},
+                        {"on", std::nullopt, kClipBit},
+                        {"tight", std::string("2"), kClipBit | kTightBit}},
+                       1, 1});
+    rows.push_back(Row{"fps60", "60 pictures per second", "fps60", Applies::NextStart,
+                       {{"off", std::nullopt, 0}, {"on", std::string("1"), 0}}, 1, 1});
+    return Menu(std::move(rows));
+}
+
+void Step(Menu& menu, Buttons buttons, std::optional<Change>* change = nullptr) {
+    auto result = menu.Update(buttons, 1.0 / 30.0);
+    if (change != nullptr) *change = result;
+}
+} // namespace
+
+int main() {
+    Menu menu = MakeMenu();
+    Buttons none;
+    Buttons both;
+    both.L3 = both.R3 = true;
+
+    // A short press of both does nothing; half a second opens.
+    for (int i = 0; i < 10; ++i) Step(menu, both);
+    Require(!menu.Open(), "a third of a second does not open");
+    Step(menu, none);
+    for (int i = 0; i < 14; ++i) Step(menu, both);
+    Require(!menu.Open(), "14 samples (0.47 s) do not open");
+    Step(menu, both);
+    Require(menu.Open(), "15 samples (0.5 s) open");
+    // Holding on does not close it again.
+    for (int i = 0; i < 40; ++i) Step(menu, both);
+    Require(menu.Open(), "held on: stays open");
+    Step(menu, none);
+
+    // Moving: down twice, up once.
+    Buttons down;
+    down.Down = true;
+    Buttons up;
+    up.Up = true;
+    Step(menu, down);
+    Step(menu, down); // held: no second move
+    Require(menu.Selected() == 1U, "held down moves once");
+    Step(menu, none);
+    Step(menu, down);
+    Step(menu, none);
+    Require(menu.Selected() == 2U, "second press moves again");
+    Step(menu, up);
+    Step(menu, none);
+    Require(menu.Selected() == 1U, "up moves back");
+    Step(menu, up);
+    Step(menu, none);
+    Step(menu, up);
+    Step(menu, none);
+    Require(menu.Selected() == 3U, "up from the first row wraps to the last");
+    Step(menu, down);
+    Step(menu, none);
+    Step(menu, down);
+    Step(menu, none);
+    Require(menu.Selected() == 1U, "down wraps to the first row");
+
+    // A on "Fast shaders" (configured on): off, the bit turns, file "0".
+    Buttons a;
+    a.A = true;
+    std::optional<Change> change;
+    Step(menu, a, &change);
+    Require(change.has_value() && change->RowIndex == 1U && change->Value == 0, "A changes the row");
+    Require(menu.MenuBits() == kShaderBit, "shader bit turned");
+    Require(menu.TouchedBits() == kShaderBit, "shader bit touched");
+    Require(menu.FileText(1U).has_value() && *menu.FileText(1U) == "0", "file says 0");
+    Step(menu, a, &change);
+    Require(!change.has_value(), "held A changes once");
+    Step(menu, none);
+    Step(menu, a, &change);
+    Step(menu, none);
+    Require(change.has_value() && change->Value == 1, "A again: on");
+    Require(menu.MenuBits() == 0U, "back to configured: no bit");
+    Require(menu.TouchedBits() == kShaderBit, "touched stays");
+
+    // Clip: on -> tight -> off -> on.
+    Step(menu, down);
+    Step(menu, none);
+    Step(menu, a, &change);
+    Step(menu, none);
+    Require(menu.MenuBits() == kTightBit, "clip tight: only the tight bit turns");
+    Require(menu.FileText(2U).has_value() && *menu.FileText(2U) == "2", "tight writes 2");
+    Step(menu, a, &change);
+    Step(menu, none);
+    Require(menu.MenuBits() == kClipBit, "clip off: the clip bit turns");
+    Step(menu, a, &change);
+    Step(menu, none);
+    Require(menu.MenuBits() == 0U && !menu.FileText(2U).has_value(), "clip on: file deleted");
+
+    // A next-start row: changes the value and the file, no bit.
+    Step(menu, down);
+    Step(menu, none);
+    Step(menu, a, &change);
+    Step(menu, none);
+    Require(change.has_value() && change->RowIndex == 3U && change->Value == 0, "fps60 off");
+    Require(!menu.FileText(3U).has_value(), "fps60 off deletes the file");
+    Require(menu.MenuBits() == 0U, "next-start row has no bit");
+
+    // A direction held on: one step at once, the next after 0.4 s, then one
+    // every 0.1 s (samples of 1/30 s: the 12th held sample, then every 3rd).
+    {
+        Menu held = MakeMenu();
+        Buttons open;
+        open.Key = true;
+        Step(held, open);
+        Step(held, none);
+        Require(held.Selected() == 0U, "repeat test starts on the first row");
+        for (int i = 0; i < 12; ++i) Step(held, down);
+        Require(held.Selected() == 1U, "held down for 0.37 s: one step");
+        Step(held, down);
+        Require(held.Selected() == 2U, "held down for 0.4 s: second step");
+        Step(held, down);
+        Step(held, down);
+        Require(held.Selected() == 2U, "no step between repeats");
+        Step(held, down);
+        Require(held.Selected() == 3U, "0.1 s later: third step");
+        // A pressed while a direction is held does nothing.
+        Buttons downA = down;
+        downA.A = true;
+        std::optional<Change> none_;
+        Step(held, downA, &none_);
+        Require(!none_.has_value(), "A waits while a direction is held");
+        Step(held, none);
+        // Changing direction steps at once.
+        Step(held, up);
+        Require(held.Selected() == 2U, "up after down steps at once");
+        Step(held, none);
+    }
+
+    // B closes; buttons do nothing while closed. The menu keeps the pad
+    // until that B is up, so the game does not get the press.
+    Buttons b;
+    b.B = true;
+    Require(menu.HoldsInput(), "open: the menu holds the pad");
+    Step(menu, b);
+    Require(!menu.Open(), "B closes");
+    Require(menu.HoldsInput(), "B still down after closing: the menu still holds the pad");
+    Step(menu, b);
+    Require(menu.HoldsInput(), "B held on: still held");
+    Step(menu, none);
+    Require(!menu.HoldsInput(), "B up: the game gets the pad back");
+    Step(menu, a, &change);
+    Step(menu, none);
+    Require(!change.has_value(), "A does nothing while closed");
+
+    // The desktop key opens and closes at once, without holding the pad once
+    // no menu action button is down.
+    Buttons key;
+    key.Key = true;
+    Step(menu, key);
+    Step(menu, none);
+    Require(menu.Open(), "key opens");
+    Step(menu, key);
+    Require(!menu.Open() && !menu.HoldsInput(), "key closes without holding pad when A/B/sticks are up");
+    Step(menu, none);
+
+    // Opening with L3+R3 while a direction is already held (walking in-game)
+    // does not jump off the selected row on the first frame after opening.
+    {
+        Menu walking = MakeMenu();
+        Buttons bothDown = both;
+        bothDown.Down = true;
+        for (int i = 0; i < 15; ++i) Step(walking, bothDown);
+        Require(walking.Open() && walking.Selected() == 0U, "opened while holding down starts on row 0");
+        Buttons justDown = down;
+        Step(walking, justDown);
+        Require(walking.Selected() == 0U, "direction held across open does not immediately step");
+        Step(walking, none);
+        Step(walking, down);
+        Require(walking.Selected() == 1U, "fresh down press after release steps normally");
+    }
+
+    // The combination closes as it opens.
+    for (int i = 0; i < 15; ++i) Step(menu, both);
+    Require(menu.Open(), "combination opens again");
+    Step(menu, none);
+    for (int i = 0; i < 15; ++i) Step(menu, both);
+    Require(!menu.Open(), "combination closes");
+    Require(menu.HoldsInput(), "both sticks still down after closing: held");
+    Buttons one;
+    one.L3 = true;
+    Step(menu, one);
+    Require(!menu.HoldsInput(), "one stick button up: released");
+
+    // A start override (the fast pack is missing): the row shows off, its
+    // bit is turned and touched, nothing is reported as a change.
+    {
+        Menu started = MakeMenu();
+        Require(started.OverrideAtStart("shader_fast", 0), "start override applied");
+        Require(started.MenuBits() == kShaderBit && started.TouchedBits() == kShaderBit,
+                "start override turns and touches the shader bit");
+        Require(!started.OverrideAtStart("no_such_row", 0) && !started.OverrideAtStart("shader_fast", 5),
+                "start override rejects an unknown row or value");
+    }
+
+    // Hidden rows are skipped when moving, and the first listed row is
+    // selected at start.
+    {
+        std::vector<Row> rows;
+        for (const char* key : {"a", "b", "c", "d"}) {
+            rows.push_back(Row{key, key, key, Applies::Now, {{"off", std::nullopt, 0}, {"on", std::string("1"), 0}}, 0, 0});
+        }
+        rows[0].Hidden = true;
+        rows[2].Hidden = true;
+        Menu hidden(std::move(rows));
+        Require(hidden.Selected() == 1U, "the first listed row is selected at start");
+        Buttons open;
+        open.Key = true;
+        Step(hidden, open);
+        Step(hidden, none);
+        Step(hidden, down);
+        Step(hidden, none);
+        Require(hidden.Selected() == 3U, "down skips a hidden row");
+        Step(hidden, down);
+        Step(hidden, none);
+        Require(hidden.Selected() == 1U, "down wraps past a hidden first row");
+        Step(hidden, up);
+        Step(hidden, none);
+        Require(hidden.Selected() == 3U, "up wraps past hidden rows");
+    }
+    if (gFailures == 0) std::printf("oot3d_native_settings_menu_tests: all passed\n");
+    return gFailures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}

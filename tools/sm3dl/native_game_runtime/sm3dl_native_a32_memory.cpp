@@ -1,0 +1,1231 @@
+#include "oot3d_native_a32_memory.h"
+#include "oot3d_native_deferred_read_stats.h"
+
+#include "oot3d_native_guest_memory_exclusive.h"
+
+#include <algorithm>
+#include <atomic>
+#include <limits>
+#include <stdexcept>
+
+#include <nlohmann/json.hpp>
+
+namespace Oot3dNativeGame {
+namespace {
+
+bool RangeFits(uint32_t baseAddress, size_t size) {
+    return size != 0 &&
+           static_cast<uint64_t>(baseAddress) + static_cast<uint64_t>(size) <=
+               static_cast<uint64_t>(std::numeric_limits<uint32_t>::max()) + 1U;
+}
+
+bool RangesOverlap(uint32_t leftBase, size_t leftSize, uint32_t rightBase,
+                   size_t rightSize) {
+    const uint64_t leftEnd = static_cast<uint64_t>(leftBase) + leftSize;
+    const uint64_t rightEnd = static_cast<uint64_t>(rightBase) + rightSize;
+    return static_cast<uint64_t>(leftBase) < rightEnd &&
+           static_cast<uint64_t>(rightBase) < leftEnd;
+}
+
+bool IsSupportedSize(uint8_t size) {
+    return size == 1 || size == 2 || size == 4 || size == 8;
+}
+
+void AddWriteRange(std::vector<std::pair<uint32_t, size_t>>& ranges,
+                   uint32_t address, size_t size) {
+    uint64_t begin = address, end = begin + size;
+    auto first = std::lower_bound(ranges.begin(), ranges.end(), begin,
+        [](const auto& range, uint64_t value) {
+            return uint64_t{range.first} + range.second < value;
+        });
+    auto last = first;
+    while (last != ranges.end() && last->first <= end) {
+        begin = std::min(begin, uint64_t{last->first});
+        end = std::max(end, uint64_t{last->first} + last->second);
+        ++last;
+    }
+    const auto position = ranges.erase(first, last);
+    ranges.insert(position, {static_cast<uint32_t>(begin), static_cast<size_t>(end - begin)});
+}
+
+} // namespace
+
+namespace {
+std::atomic<GuestMemoryTableChangeHook> gTableChangeHook{nullptr};
+std::atomic<void*> gTableChangeHookUser{nullptr};
+} // namespace
+
+void SetGuestMemoryTableChangeHook(GuestMemoryTableChangeHook hook,
+                                   void* user) noexcept {
+    gTableChangeHook.store(nullptr, std::memory_order_release);
+    gTableChangeHookUser.store(user, std::memory_order_release);
+    gTableChangeHook.store(hook, std::memory_order_release);
+}
+
+void GuestMemoryBeforeTableChange() noexcept {
+    if (const auto hook = gTableChangeHook.load(std::memory_order_acquire)) {
+        hook(gTableChangeHookUser.load(std::memory_order_acquire));
+    }
+}
+
+NativeA32Memory::NativeA32Memory(const NativeA32Memory& other)
+    : mRegions((other.MaterializeDeferredWrites()
+                    ? other.mRegions
+                    : throw std::runtime_error("cannot copy deferred guest memory"))),
+      mRangeGeneration(other.WriteGeneration()),
+      mWriteTraceFingerprint(other.mWriteTraceFingerprint),
+      mTraceWriteFingerprint(other.mTraceWriteFingerprint),
+      mFastReadMismatchCount(other.mFastReadMismatchCount),
+      mLastFastReadMismatchAddress(other.mLastFastReadMismatchAddress),
+      mLastFastReadMismatchValue(other.mLastFastReadMismatchValue),
+      mLastCheckedReadMismatchValue(other.mLastCheckedReadMismatchValue) {
+    RebuildPageTable();
+}
+
+NativeA32Memory& NativeA32Memory::operator=(const NativeA32Memory& other) {
+    if (this != &other) {
+        if (!other.MaterializeDeferredWrites())
+            throw std::runtime_error("cannot copy deferred guest memory");
+        GuestMemoryBeforeTableChange();
+        const auto nextRangeGeneration = CurrentRangeGeneration() + 1U;
+        mDeferredWrites.clear();
+        mDeferredPages.clear();
+        mEscapedReadPointers.clear();
+        mEscapedWritePointers.clear();
+        mRegions = other.mRegions;
+        mRangeGeneration = nextRangeGeneration;
+        mRangeGenerationBias = nextRangeGeneration - other.WriteGeneration();
+        mRangeVersionsValid = mRangeVersionsValid && nextRangeGeneration != 0U;
+        mWriteTraceFingerprint = other.mWriteTraceFingerprint;
+        mTraceWriteFingerprint = other.mTraceWriteFingerprint;
+        mFastReadMismatchCount = other.mFastReadMismatchCount;
+        mLastFastReadMismatchAddress = other.mLastFastReadMismatchAddress;
+        mLastFastReadMismatchValue = other.mLastFastReadMismatchValue;
+        mLastCheckedReadMismatchValue = other.mLastCheckedReadMismatchValue;
+        RebuildPageTable();
+    }
+    return *this;
+}
+
+NativeA32Memory::NativeA32Memory(NativeA32Memory&& other) noexcept {
+    *this = std::move(other);
+}
+
+NativeA32Memory& NativeA32Memory::operator=(NativeA32Memory&& other) noexcept {
+    if (this == &other) return *this;
+    GuestMemoryBeforeTableChange();
+    const auto nextRangeGeneration = CurrentRangeGeneration() + 1U;
+    const bool versionsValid =
+        mRangeVersionsValid && other.mRangeVersionsValid && nextRangeGeneration != 0U;
+    mRegions = std::move(other.mRegions);
+    mPageRegions = std::move(other.mPageRegions);
+    // The read table follows the page table it mirrors; the moved-from
+    // image, left without groups, gets this one's table with every entry
+    // zeroed.
+    ClearFlatRead();
+    std::swap(mFlatRead, other.mFlatRead);
+    mFastPageGroups = std::move(other.mFastPageGroups);
+    mRangeGenerationBias = nextRangeGeneration - other.WriteGeneration();
+    mRangeGeneration = nextRangeGeneration;
+    mRangeVersionsValid = versionsValid;
+    mWriteTraceFingerprint = other.mWriteTraceFingerprint;
+    mTraceWriteFingerprint = other.mTraceWriteFingerprint;
+    mFastReadMismatchCount = other.mFastReadMismatchCount;
+    mLastFastReadMismatchAddress = other.mLastFastReadMismatchAddress;
+    mLastFastReadMismatchValue = other.mLastFastReadMismatchValue;
+    mLastCheckedReadMismatchValue = other.mLastCheckedReadMismatchValue;
+    mPendingTracedPointerWrites = std::move(other.mPendingTracedPointerWrites);
+    mWatchRanges = std::move(other.mWatchRanges);
+    mTrappedPages = std::move(other.mTrappedPages);
+    mWatchCounters = other.mWatchCounters;
+    mWatchActive = other.mWatchActive;
+    mWatchSuppressed = other.mWatchSuppressed;
+    mWriteObserver = std::move(other.mWriteObserver);
+    mObservedWriteRanges = std::move(other.mObservedWriteRanges);
+    mObservedWritePages = std::move(other.mObservedWritePages);
+    mEscapedWritePointers = std::move(other.mEscapedWritePointers);
+    mEscapedReadPointers = std::move(other.mEscapedReadPointers);
+    mDeferredWrites = std::move(other.mDeferredWrites);
+    mDeferredPages = std::move(other.mDeferredPages);
+    // Backing allocations and their fast pointers move together. Only the
+    // destination's certificate epoch changes; no page-table allocation.
+    for (auto& group : mFastPageGroups) {
+        if (!group) continue;
+        for (size_t page = 0; page < FastGroupPageCount; ++page)
+            group[page].WriteGeneration = nextRangeGeneration;
+    }
+    // A reused moved-from image must not revive its old certificates either.
+    other.mRangeVersionsValid = false;
+    return *this;
+}
+
+void NativeA32Memory::SetError(std::string* error, std::string_view message) {
+    if (error != nullptr) {
+        *error = message;
+    }
+}
+
+bool NativeA32Memory::MapRegion(const NativeA32MemoryRegionConfig& config,
+                                std::string* error) {
+    if (config.Name.empty()) {
+        SetError(error, "guest memory region has no name");
+        return false;
+    }
+    if (!RangeFits(config.BaseAddress, config.Size)) {
+        SetError(error, "guest memory region has an invalid address range");
+        return false;
+    }
+    if (config.InitialBytes.size() > config.Size) {
+        SetError(error, "guest memory initial image exceeds its region");
+        return false;
+    }
+    if (mRegions.size() >= AmbiguousPage - 1U) {
+        SetError(error, "guest memory has too many regions for its page table");
+        return false;
+    }
+    for (const auto& region : mRegions) {
+        if (RangesOverlap(config.BaseAddress, config.Size, region.BaseAddress,
+                          region.Bytes.size())) {
+            SetError(error, "guest memory regions overlap");
+            return false;
+        }
+    }
+
+    GuestMemoryBeforeTableChange();
+    Region region;
+    region.Name = config.Name;
+    region.BaseAddress = config.BaseAddress;
+    region.Bytes.assign(config.Size, 0);
+    std::copy(config.InitialBytes.begin(), config.InitialBytes.end(),
+              region.Bytes.begin());
+    region.Writable = config.Writable;
+    region.Executable = config.Executable;
+    mRegions.push_back(std::move(region));
+    std::sort(mRegions.begin(), mRegions.end(),
+              [](const Region& left, const Region& right) {
+                  return left.BaseAddress < right.BaseAddress;
+              });
+    RebuildPageTable();
+    return true;
+}
+
+void NativeA32Memory::RebuildPageTable() {
+    GuestMemoryBeforeTableChange();
+    mPageRegions.assign(PageCount, 0U);
+    ClearFlatRead();
+    for (auto& group : mFastPageGroups) {
+        group.reset();
+    }
+    for (size_t regionIndex = 0; regionIndex < mRegions.size();
+         ++regionIndex) {
+        auto& region = mRegions[regionIndex];
+        const uint64_t lastAddress =
+            static_cast<uint64_t>(region.BaseAddress) +
+            region.Bytes.size() - 1U;
+        const size_t firstPage = region.BaseAddress >> PageShift;
+        const size_t lastPage = static_cast<size_t>(lastAddress >> PageShift);
+        const uint16_t pageValue =
+            static_cast<uint16_t>(regionIndex + 1U);
+        for (size_t page = firstPage; page <= lastPage; ++page) {
+            auto& entry = mPageRegions[page];
+            if (entry == 0U) {
+                entry = pageValue;
+            } else if (entry != pageValue) {
+                entry = AmbiguousPage;
+            }
+            auto& group = mFastPageGroups[page / FastGroupPageCount];
+            if (!group) group = std::make_unique<FastPage[]>(FastGroupPageCount);
+            auto& fastPage = group[page & FastGroupPageMask];
+            fastPage.WriteGeneration = CurrentRangeGeneration();
+
+            const uint64_t pageAddress =
+                static_cast<uint64_t>(page) << PageShift;
+            const uint64_t regionEnd =
+                static_cast<uint64_t>(region.BaseAddress) +
+                region.Bytes.size();
+            if (pageAddress >= region.BaseAddress &&
+                pageAddress + PageSize <= regionEnd) {
+                const size_t offset = static_cast<size_t>(
+                    pageAddress - region.BaseAddress);
+                // Watched pages keep no fast entry: typed accesses then take
+                // the checked path, which reads and writes the same bytes.
+                const bool trapped =
+                    std::binary_search(mTrappedPages.begin(), mTrappedPages.end(), page) ||
+                    std::binary_search(mDeferredPages.begin(), mDeferredPages.end(), page);
+                if (trapped) {
+                    continue;
+                }
+                AssignFastPointers(page, fastPage, region.Bytes.data() + offset,
+                                   region.Writable);
+            }
+        }
+    }
+}
+
+bool NativeA32Memory::FlatReadTableConsistent() const noexcept {
+    for (size_t page = 0; page < PageCount; ++page) {
+        const auto& group = mFastPageGroups[page / FastGroupPageCount];
+        const uint8_t* read =
+            group ? group[page & FastGroupPageMask].Read : nullptr;
+        const uintptr_t expected =
+            read != nullptr ? reinterpret_cast<uintptr_t>(read) -
+                                  (static_cast<uintptr_t>(page) << PageShift)
+                            : uintptr_t{0};
+        if (mFlatRead[page] != expected) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void NativeA32Memory::AssignFastPointers(size_t page, FastPage& entry,
+                                         const uint8_t* bytes,
+                                         bool writable) const noexcept {
+    entry.Bytes = bytes;
+    // While write tracing is enabled no typed access may complete inline:
+    // reads must be cross-checked and writes recorded by the slow path.
+    entry.Read = mTraceWriteFingerprint ? nullptr : bytes;
+    SetFlatRead(page, entry.Read);
+    entry.Write = !mTraceWriteFingerprint && writable &&
+                          !std::binary_search(mObservedWritePages.begin(),
+                                              mObservedWritePages.end(), page)
+                      ? const_cast<uint8_t*>(bytes) : nullptr;
+}
+
+void NativeA32Memory::RefreshFastPointers() noexcept {
+    for (size_t groupIndex = 0; groupIndex < FastGroupCount; ++groupIndex) {
+        auto& group = mFastPageGroups[groupIndex];
+        if (!group) continue;
+        for (size_t index = 0; index < FastGroupPageCount; ++index) {
+            auto& entry = group[index];
+            if (entry.Bytes == nullptr) continue;
+            const size_t page = groupIndex * FastGroupPageCount + index;
+            const auto* region = FindRegion(
+                static_cast<uint32_t>(page << PageShift), PageSize);
+            AssignFastPointers(page, entry, entry.Bytes,
+                               region != nullptr && region->Writable);
+        }
+    }
+}
+
+NativeA32Memory::Region* NativeA32Memory::FindRegion(uint32_t address,
+                                                     size_t size) {
+    return const_cast<Region*>(
+        static_cast<const NativeA32Memory*>(this)->FindRegion(address, size));
+}
+
+namespace {
+
+template <typename RegionT>
+[[gnu::noinline]] const RegionT* FindRegionSlow(
+    const std::vector<RegionT>& regions, uint32_t address,
+    uint64_t end) noexcept {
+    auto found = std::upper_bound(
+        regions.begin(), regions.end(), address,
+        [](uint32_t candidate, const RegionT& region) {
+            return candidate < region.BaseAddress;
+        });
+    if (found == regions.begin()) {
+        return nullptr;
+    }
+    const auto& region = *(found - 1);
+    if (address >= region.BaseAddress &&
+        end <= static_cast<uint64_t>(region.BaseAddress) +
+                   region.Bytes.size()) {
+        return &region;
+    }
+    return nullptr;
+}
+
+template <typename RegionT>
+[[gnu::always_inline]] inline const RegionT* FindRegionFast(
+    const std::vector<RegionT>& regions,
+    const std::vector<uint16_t>& pageRegions,
+    uint32_t address, size_t size, uint32_t pageShift,
+    uint16_t ambiguousPage) noexcept {
+    if (!RangeFits(address, size)) [[unlikely]] {
+        return nullptr;
+    }
+    const uint64_t end = static_cast<uint64_t>(address) + size;
+    if (!pageRegions.empty()) [[likely]] {
+        const uint16_t pageEntry = pageRegions[address >> pageShift];
+        if (pageEntry != 0U && pageEntry != ambiguousPage) [[likely]] {
+            const size_t index = pageEntry - 1U;
+            if (index < regions.size()) [[likely]] {
+                const auto& region = regions[index];
+                if (address >= region.BaseAddress &&
+                    end <= static_cast<uint64_t>(region.BaseAddress) +
+                               region.Bytes.size()) [[likely]] {
+                    return &region;
+                }
+            }
+        }
+    }
+    return FindRegionSlow(regions, address, end);
+}
+
+} // namespace
+
+const NativeA32Memory::Region* NativeA32Memory::FindRegion(
+    uint32_t address, size_t size) const {
+    return FindRegionFast(mRegions, mPageRegions, address, size, PageShift,
+                          AmbiguousPage);
+}
+
+bool NativeA32Memory::IsMapped(uint32_t address, size_t size) const {
+    return FindRegion(address, size) != nullptr;
+}
+
+bool NativeA32Memory::IsWritable(uint32_t address, size_t size) const {
+    const auto* region = FindRegion(address, size);
+    return region != nullptr && region->Writable;
+}
+
+bool NativeA32Memory::IsExecutable(uint32_t address, size_t size) const {
+    const auto* region = FindRegion(address, size);
+    return region != nullptr && region->Executable;
+}
+
+size_t NativeA32Memory::RegionCount() const {
+    return mRegions.size();
+}
+
+uint64_t NativeA32Memory::WriteGeneration() const {
+    return mRangeGeneration - mRangeGenerationBias;
+}
+
+std::optional<uint64_t>
+NativeA32Memory::RangeWriteGeneration(uint32_t address,
+                                      size_t size) const noexcept {
+  if (!mRangeVersionsValid ||
+      FindRegionFast(mRegions, mPageRegions, address, size, PageShift,
+                     AmbiguousPage) == nullptr ||
+      (!mEscapedWritePointers.empty() && HasEscapedWritePointer(address, size))) {
+      return std::nullopt;
+  }
+  const size_t firstPage = address >> PageShift;
+  const size_t lastPage = (uint64_t{address} + size - 1U) >> PageShift;
+  if (firstPage == lastPage) {
+      const FastPage* pages = mFastPageGroups[firstPage >> (FastGroupShift - PageShift)].get();
+      if (pages == nullptr) [[unlikely]] return std::nullopt;
+      const uint64_t wg = pages[firstPage & FastGroupPageMask].WriteGeneration;
+      return wg != 0U ? std::optional<uint64_t>(wg) : std::nullopt;
+  }
+  uint64_t generation = 0;
+  const size_t firstGroup = firstPage >> (FastGroupShift - PageShift);
+  const size_t lastGroup = lastPage >> (FastGroupShift - PageShift);
+  for (size_t groupIndex = firstGroup; groupIndex <= lastGroup; ++groupIndex) {
+      const FastPage* pages = mFastPageGroups[groupIndex].get();
+      if (pages == nullptr) [[unlikely]] return std::nullopt;
+      const size_t start = groupIndex == firstGroup ? (firstPage & FastGroupPageMask) : 0U;
+      const size_t end = groupIndex == lastGroup ? (lastPage & FastGroupPageMask) : FastGroupPageMask;
+      const FastPage* const cur = pages + start;
+      const FastPage* const limit = pages + end + 1U;
+      const uint64_t first = cur->WriteGeneration;
+      if (first == 0U) [[unlikely]] return std::nullopt;
+      uint64_t diff0 = 0U;
+      uint64_t diff1 = 0U;
+      const FastPage* p = cur + 1U;
+      for (; p + 4U <= limit; p += 4U) {
+          diff0 |= (p[0].WriteGeneration ^ first) |
+                   (p[1].WriteGeneration ^ first);
+          diff1 |= (p[2].WriteGeneration ^ first) |
+                   (p[3].WriteGeneration ^ first);
+      }
+      for (; p < limit; ++p) {
+          diff0 |= (p->WriteGeneration ^ first);
+      }
+      if ((diff0 | diff1) == 0U) [[likely]] {
+          generation = first > generation ? first : generation;
+          continue;
+      }
+      uint64_t min0 = first;
+      uint64_t min1 = first;
+      uint64_t max0 = first > generation ? first : generation;
+      uint64_t max1 = max0;
+      p = cur + 1U;
+      for (; p + 2U <= limit; p += 2U) {
+          const uint64_t w0 = p[0].WriteGeneration;
+          const uint64_t w1 = p[1].WriteGeneration;
+          min0 = w0 < min0 ? w0 : min0;
+          min1 = w1 < min1 ? w1 : min1;
+          max0 = w0 > max0 ? w0 : max0;
+          max1 = w1 > max1 ? w1 : max1;
+      }
+      if (p < limit) {
+          const uint64_t w0 = p[0].WriteGeneration;
+          min0 = w0 < min0 ? w0 : min0;
+          max0 = w0 > max0 ? w0 : max0;
+      }
+      if ((min0 < min1 ? min0 : min1) == 0U) [[unlikely]] return std::nullopt;
+      generation = max0 > max1 ? max0 : max1;
+  }
+  return generation;
+}
+
+void NativeA32Memory::EnableWriteTraceFingerprint(bool enabled) noexcept {
+    const bool changed = mTraceWriteFingerprint != enabled;
+    mTraceWriteFingerprint = enabled;
+    mWriteTraceFingerprint = 14695981039346656037ULL;
+    mPendingTracedPointerWrites.clear();
+    // The trace state lives in the typed page entries (see FastPage).
+    if (changed) RefreshFastPointers();
+}
+
+uint64_t NativeA32Memory::WriteTraceFingerprint() noexcept {
+    FlushTracedPointerWrites();
+    return mWriteTraceFingerprint;
+}
+
+uint64_t NativeA32Memory::FastReadMismatchCount() const noexcept {
+    return mFastReadMismatchCount;
+}
+
+uint32_t NativeA32Memory::LastFastReadMismatchAddress() const noexcept {
+    return mLastFastReadMismatchAddress;
+}
+
+uint64_t NativeA32Memory::LastFastReadMismatchValue() const noexcept {
+    return mLastFastReadMismatchValue;
+}
+
+uint64_t NativeA32Memory::LastCheckedReadMismatchValue() const noexcept {
+    return mLastCheckedReadMismatchValue;
+}
+
+void NativeA32Memory::RecordTracedWrite(
+    uint32_t address, std::span<const uint8_t> bytes) noexcept {
+    if (!mTraceWriteFingerprint) {
+        return;
+    }
+    const auto append = [&](uint8_t byte) {
+        mWriteTraceFingerprint ^= byte;
+        mWriteTraceFingerprint *= 1099511628211ULL;
+    };
+    for (size_t index = 0; index < sizeof(address); ++index) {
+        append(static_cast<uint8_t>(address >> (index * 8U)));
+    }
+    const uint64_t size = bytes.size();
+    for (size_t index = 0; index < sizeof(size); ++index) {
+        append(static_cast<uint8_t>(size >> (index * 8U)));
+    }
+    for (const uint8_t byte : bytes) {
+        append(byte);
+    }
+}
+
+void NativeA32Memory::FlushTracedPointerWrites() noexcept {
+    for (const auto& [address, size] : mPendingTracedPointerWrites) {
+        const auto* region = FindRegion(address, size);
+        if (region == nullptr) {
+            continue;
+        }
+        const size_t offset =
+            static_cast<size_t>(address - region->BaseAddress);
+        RecordTracedWrite(
+            address,
+            std::span<const uint8_t>(region->Bytes.data() + offset, size));
+    }
+    mPendingTracedPointerWrites.clear();
+}
+
+uint64_t NativeA32Memory::ContentFingerprint() const {
+    if (!MaterializeDeferredWrites())
+        throw std::runtime_error("cannot fingerprint deferred guest memory");
+    uint64_t hash = 14695981039346656037ULL;
+    const auto append = [&](const void* data, size_t size) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        for (size_t index = 0; index < size; ++index) {
+            hash ^= bytes[index];
+            hash *= 1099511628211ULL;
+        }
+    };
+    for (const auto& region : mRegions) {
+        append(region.Name.data(), region.Name.size());
+        append(&region.BaseAddress, sizeof(region.BaseAddress));
+        append(&region.Writable, sizeof(region.Writable));
+        append(&region.Executable, sizeof(region.Executable));
+        if (!region.Bytes.empty()) {
+            append(region.Bytes.data(), region.Bytes.size());
+        }
+    }
+    return hash;
+}
+
+uint64_t NativeA32Memory::StateFingerprint() const {
+    if (!MaterializeDeferredWrites())
+        throw std::runtime_error("cannot fingerprint deferred guest memory");
+    uint64_t hash = 14695981039346656037ULL;
+    const auto append = [&](const void* data, size_t size) {
+        const auto* bytes = static_cast<const uint8_t*>(data);
+        for (size_t index = 0; index < size; ++index) {
+            hash ^= bytes[index];
+            hash *= 1099511628211ULL;
+        }
+    };
+    const uint64_t writeGeneration = WriteGeneration();
+    append(&writeGeneration, sizeof(writeGeneration));
+    for (const auto& region : mRegions) {
+        append(region.Name.data(), region.Name.size());
+        append(&region.BaseAddress, sizeof(region.BaseAddress));
+        append(&region.Writable, sizeof(region.Writable));
+        append(&region.Executable, sizeof(region.Executable));
+        if (!region.Bytes.empty()) {
+            append(region.Bytes.data(), region.Bytes.size());
+        }
+    }
+    return hash;
+}
+
+nlohmann::json NativeA32Memory::CaptureState() const {
+    if (!MaterializeDeferredWrites())
+        throw std::runtime_error("cannot capture deferred guest memory");
+    nlohmann::json regions = nlohmann::json::array();
+    for (const auto& region : mRegions) {
+        regions.push_back({
+            {"name", region.Name},
+            {"base_address", region.BaseAddress},
+            {"writable", region.Writable},
+            {"executable", region.Executable},
+            {"bytes", nlohmann::json::binary(region.Bytes)},
+        });
+    }
+    return {
+        {"format", "oot3d_native_a32_memory_state_v1"},
+        {"write_generation", WriteGeneration()},
+        {"regions", std::move(regions)},
+    };
+}
+
+bool NativeA32Memory::RestoreState(const nlohmann::json& state,
+                                   std::string* error) {
+    try {
+        if (!state.is_object() ||
+            state.value("format", std::string{}) !=
+                "oot3d_native_a32_memory_state_v1" ||
+            !state.contains("regions") || !state["regions"].is_array()) {
+            SetError(error, "native A32 memory state format is invalid");
+            return false;
+        }
+        NativeA32Memory staged;
+        for (const auto& encoded : state["regions"]) {
+            if (!encoded.is_object() || !encoded.contains("bytes") ||
+                !encoded["bytes"].is_binary()) {
+                SetError(error, "native A32 memory region state is invalid");
+                return false;
+            }
+            const auto& bytes = encoded["bytes"].get_binary();
+            NativeA32MemoryRegionConfig config;
+            config.Name = encoded.at("name").get<std::string>();
+            config.BaseAddress = encoded.at("base_address").get<uint32_t>();
+            config.Size = bytes.size();
+            config.Writable = encoded.at("writable").get<bool>();
+            config.Executable = encoded.at("executable").get<bool>();
+            config.InitialBytes = std::span<const uint8_t>(bytes.data(),
+                                                           bytes.size());
+            if (!staged.MapRegion(config, error)) {
+                return false;
+            }
+        }
+        // A fresh image has no bias: its range generation is architectural.
+        staged.mRangeGeneration =
+            state.at("write_generation").get<uint64_t>();
+        if (staged.mRangeGeneration == 0U) {
+            SetError(error,
+                     "native A32 memory write generation is invalid");
+            return false;
+        }
+        staged.mTraceWriteFingerprint = mTraceWriteFingerprint;
+        staged.PreserveAccessObserversFrom(*this);
+        *this = std::move(staged);
+        return true;
+    } catch (const std::exception& exception) {
+        if (error != nullptr) {
+            *error = std::string("native A32 memory state decode failed: ") +
+                     exception.what();
+        }
+        return false;
+    }
+}
+
+void NativeA32Memory::SetRangeWatch(
+    std::span<const std::pair<uint32_t, uint32_t>> ranges) {
+    mWatchRanges.assign(ranges.begin(), ranges.end());
+    mWatchActive = !mWatchRanges.empty();
+    std::vector<size_t> trapped;
+    for (const auto& range : mWatchRanges) {
+        if (range.second <= range.first) {
+            continue;
+        }
+        const size_t firstPage = range.first >> PageShift;
+        const size_t lastPage = static_cast<size_t>(
+            (static_cast<uint64_t>(range.second) - 1U) >> PageShift);
+        for (size_t page = firstPage; page <= lastPage; ++page) {
+            trapped.push_back(page);
+        }
+    }
+    std::sort(trapped.begin(), trapped.end());
+    trapped.erase(std::unique(trapped.begin(), trapped.end()), trapped.end());
+    // Trapping costs a page-table rebuild, so rebuild only when the trapped
+    // page set changes: the same destination every frame costs nothing after
+    // the first time.
+    if (trapped != mTrappedPages) {
+        mTrappedPages = std::move(trapped);
+        RebuildPageTable();
+    }
+}
+
+void NativeA32Memory::ClearRangeWatch() {
+    if (mWatchRanges.empty() && mTrappedPages.empty() && !mWatchActive) {
+        return;
+    }
+    mWatchRanges.clear();
+    mWatchActive = false;
+    if (!mTrappedPages.empty()) {
+        mTrappedPages.clear();
+        RebuildPageTable();
+    }
+}
+
+
+void NativeA32Memory::SetWriteObserver(WriteObserver observer) {
+    mWriteObserver = std::move(observer);
+    if (!mWriteObserver && !mObservedWritePages.empty()) {
+        mObservedWriteRanges.clear();
+        mObservedWritePages.clear();
+        RebuildPageTable();
+    }
+}
+
+bool NativeA32Memory::HasEscapedWritePointer(uint32_t address, size_t size) const noexcept {
+    return std::any_of(mEscapedWritePointers.begin(), mEscapedWritePointers.end(),
+        [&](const auto& range) { return RangesOverlap(address, size, range.first, range.second); });
+}
+
+bool NativeA32Memory::ObserveWrites(uint32_t address, size_t size) {
+    if (!mWriteObserver || !RangeFits(address, size) ||
+        !IsMapped(address, size) || HasEscapedWritePointer(address, size)) return false;
+    const auto covered = std::lower_bound(mObservedWriteRanges.begin(), mObservedWriteRanges.end(),
+        address, [](const auto& range, uint32_t value) {
+            return uint64_t{range.first} + range.second <= value;
+        });
+    if (covered != mObservedWriteRanges.end() && covered->first <= address &&
+        uint64_t{covered->first} + covered->second >= uint64_t{address} + size) return true;
+    AddWriteRange(mObservedWriteRanges, address, size);
+    const size_t first = address >> PageShift;
+    const size_t last = (uint64_t{address} + size - 1) >> PageShift;
+    for (size_t page = first; page <= last; ++page) {
+        const auto position = std::lower_bound(mObservedWritePages.begin(), mObservedWritePages.end(), page);
+        if (position == mObservedWritePages.end() || *position != page)
+            mObservedWritePages.insert(position, page);
+        auto& group = mFastPageGroups[page / FastGroupPageCount];
+        if (group) group[page & FastGroupPageMask].Write = nullptr;
+    }
+    return true;
+}
+
+void NativeA32Memory::NotifyObservedWrite(uint32_t address, size_t size) {
+    DiscardDeferredWrites(address, size);
+    if (!mWriteObserver || mWatchSuppressed) return;
+    const auto overlap = std::lower_bound(mObservedWriteRanges.begin(), mObservedWriteRanges.end(),
+        address, [](const auto& range, uint32_t value) {
+            return uint64_t{range.first} + range.second <= value;
+        });
+    if (overlap != mObservedWriteRanges.end() && overlap->first < uint64_t{address} + size)
+        mWriteObserver(address, size);
+}
+
+void NativeA32Memory::PreserveAccessObserversFrom(const NativeA32Memory& memory) {
+    mWriteObserver = memory.mWriteObserver;
+    mObservedWriteRanges = memory.mObservedWriteRanges;
+    mObservedWritePages = memory.mObservedWritePages;
+    mWatchRanges = memory.mWatchRanges;
+    mTrappedPages = memory.mTrappedPages;
+    mWatchCounters = memory.mWatchCounters;
+    mWatchActive = memory.mWatchActive;
+    // Escaped pointers referred to the replaced allocation, not this image.
+    RebuildPageTable();
+}
+
+void NativeA32Memory::ReleaseDeferredPageTraps() const {
+    if (!mDeferredWrites.empty()) return;
+    for (const size_t page : mDeferredPages) {
+        auto& group = mFastPageGroups[page / FastGroupPageCount];
+        if (!group || std::binary_search(mTrappedPages.begin(), mTrappedPages.end(), page))
+            continue;
+        const uint32_t address = static_cast<uint32_t>(page << PageShift);
+        const auto* region = FindRegion(address, PageSize);
+        if (!region) continue;
+        auto& entry = group[page & FastGroupPageMask];
+        auto* bytes = region->Bytes.data() + (address - region->BaseAddress);
+        AssignFastPointers(page, entry, bytes, region->Writable);
+    }
+    mDeferredPages.clear();
+}
+
+void NativeA32Memory::DiscardDeferredWrites(uint32_t address, size_t size) const {
+    if (mDeferredWrites.empty() || size == 0U) return;
+    const uint64_t end = uint64_t{address} + size;
+    // As in ResolveDeferredRead: a range that touches no page of
+    // mDeferredPages overlaps no deferred write, so nothing changes (and
+    // the page traps stay, because the list is not empty).
+    {
+        const size_t firstPage = address >> PageShift;
+        const size_t lastPage = static_cast<size_t>((end - 1U) >> PageShift);
+        const auto at = std::lower_bound(mDeferredPages.begin(), mDeferredPages.end(), firstPage);
+        if (at == mDeferredPages.end() || *at > lastPage) return;
+    }
+    bool tableChangeAnnounced = false;
+    for (size_t index = 0; index < mDeferredWrites.size();) {
+        auto& write = mDeferredWrites[index];
+        const uint64_t writeEnd = uint64_t{write.Address} + write.Size;
+        if (writeEnd <= address || write.Address >= end) { ++index; continue; }
+        if (!tableChangeAnnounced) {
+            // The list changes from here on (the index stays valid: another
+            // reader never changes the list).
+            GuestMemoryBeforeTableChange();
+            tableChangeAnnounced = true;
+        }
+        if (write.Address < address && writeEnd > end) {
+            DeferredWrite right{static_cast<uint32_t>(end),
+                                static_cast<size_t>(writeEnd - end), write.Reader};
+            write.Size = address - write.Address;
+            mDeferredWrites.insert(mDeferredWrites.begin() + index + 1, std::move(right));
+            index += 2;
+        } else if (write.Address < address) {
+            write.Size = address - write.Address;
+            ++index;
+        } else if (writeEnd > end) {
+            write.Address = static_cast<uint32_t>(end);
+            write.Size = static_cast<size_t>(writeEnd - end);
+            ++index;
+        } else {
+            mDeferredWrites.erase(mDeferredWrites.begin() + index);
+        }
+    }
+    ReleaseDeferredPageTraps();
+}
+
+bool NativeA32Memory::DeferWrites(
+    std::span<const std::pair<uint32_t, size_t>> ranges, DeferredRead reader) {
+    if (!reader || ranges.empty() || mTraceWriteFingerprint) return false;
+    GuestMemoryBeforeTableChange();
+    for (const auto& [address, size] : ranges) {
+        if (!RangeFits(address, size) || !IsWritable(address, size) ||
+            HasEscapedWritePointer(address, size) ||
+            std::any_of(mEscapedReadPointers.begin(), mEscapedReadPointers.end(),
+                [&](const auto& escaped) {
+                    return RangesOverlap(address, size, escaped.first, escaped.second);
+                })) return false;
+    }
+    auto owner = std::make_shared<const DeferredRead>(std::move(reader));
+    for (const auto& [address, size] : ranges) {
+        DiscardDeferredWrites(address, size);
+        mDeferredWrites.push_back({address, size, owner});
+        const size_t last = (uint64_t{address} + size - 1U) >> PageShift;
+        for (size_t page = address >> PageShift; page <= last; ++page) {
+            const auto at = std::lower_bound(mDeferredPages.begin(), mDeferredPages.end(), page);
+            if (at == mDeferredPages.end() || *at != page) mDeferredPages.insert(at, page);
+            auto& group = mFastPageGroups[page / FastGroupPageCount];
+            if (group) {
+                group[page & FastGroupPageMask].Read = nullptr;
+                SetFlatRead(page, nullptr);
+                group[page & FastGroupPageMask].Write = nullptr;
+                group[page & FastGroupPageMask].Bytes = nullptr;
+            }
+        }
+        // A logical device write invalidates exclusives now, not at readback.
+        ++mRangeGeneration;
+        MarkRangeWritten(address, size, CurrentRangeGeneration());
+    }
+    return true;
+}
+
+namespace {
+std::atomic<uint64_t> gDeferredReadResolves{0U};
+} // namespace
+
+uint64_t NativeA32DeferredReadResolves() noexcept {
+    return gDeferredReadResolves.load(std::memory_order_relaxed);
+}
+
+bool NativeA32Memory::ResolveDeferredRead(uint32_t address, size_t size) const {
+    if (mDeferredWrites.empty() || size == 0U) return true;
+    const uint64_t end = uint64_t{address} + size;
+    // Every deferred write lies inside the pages of mDeferredPages (sorted;
+    // DeferWrites adds a range's pages, a discard only shrinks or splits
+    // ranges, and the pages are cleared only when no write is left). A
+    // read that touches none of those pages overlaps no deferred write.
+    // After a screen wipe the leftovers of its copies stay listed for the
+    // whole level (about 150 pieces in World 1-1), and every read of the
+    // PICA frontend used to compare itself with each of them.
+    {
+        const size_t firstPage = address >> PageShift;
+        const size_t lastPage = static_cast<size_t>((end - 1U) >> PageShift);
+        const auto at = std::lower_bound(mDeferredPages.begin(), mDeferredPages.end(), firstPage);
+        if (at == mDeferredPages.end() || *at > lastPage) return true;
+    }
+    try {
+        for (;;) {
+            const auto found = std::find_if(mDeferredWrites.begin(), mDeferredWrites.end(),
+                [&](const auto& write) {
+                    return write.Address < end && uint64_t{write.Address} + write.Size > address;
+                });
+            if (found == mDeferredWrites.end()) return true;
+            const uint32_t low = std::max(address, found->Address);
+            const size_t count = static_cast<size_t>(
+                std::min(end, uint64_t{found->Address} + found->Size) - low);
+            const auto reader = found->Reader;
+            gDeferredReadResolves.fetch_add(1U, std::memory_order_relaxed);
+            auto* region = const_cast<NativeA32Memory*>(this)->FindRegion(low, count);
+            if (!region || !(*reader)(low, std::span<uint8_t>(
+                    region->Bytes.data() + (low - region->BaseAddress), count)))
+                return false;
+            DiscardDeferredWrites(low, count);
+        }
+    } catch (...) {
+        // The typed AOT bus is noexcept: fail the memory access, never expose
+        // stale bytes or let a renderer exception cross the title ABI.
+        return false;
+    }
+}
+
+bool NativeA32Memory::MaterializeDeferredWrites() const {
+    while (!mDeferredWrites.empty()) {
+        const auto address = mDeferredWrites.front().Address;
+        const auto size = mDeferredWrites.front().Size;
+        if (!ResolveDeferredRead(address, size)) return false;
+    }
+    return true;
+}
+
+std::span<const uint8_t> NativeA32Memory::SynchronousReadView(
+    uint32_t address, size_t size) const {
+    const auto* region = FindRegion(address, size);
+    if (!region || !ResolveDeferredRead(address, size)) return {};
+    return {region->Bytes.data() + (address - region->BaseAddress), size};
+}
+
+bool NativeA32Memory::ReadBytes(uint32_t address,
+                                std::span<uint8_t> bytes) const {
+    if (bytes.empty()) {
+        return true;
+    }
+    const auto* region = FindRegion(address, bytes.size());
+    if (region == nullptr) {
+        return false;
+    }
+    if (!ResolveDeferredRead(address, bytes.size())) return false;
+    const size_t offset = static_cast<size_t>(address - region->BaseAddress);
+    std::copy_n(region->Bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+                bytes.size(), bytes.begin());
+    if (!mWatchSuppressed && Watches(address, bytes.size())) [[unlikely]] {
+        ++mWatchCounters.ByteReads;
+    }
+    return true;
+}
+
+const uint8_t* NativeA32Memory::GetReadPointer(uint32_t address,
+                                               size_t size) const {
+    const auto* region = FindRegion(address, size);
+    if (region == nullptr) {
+        return nullptr;
+    }
+    if (!ResolveDeferredRead(address, size)) return nullptr;
+    GuestMemoryBeforeTableChange();
+    AddWriteRange(mEscapedReadPointers, address, size);
+    if (!mWatchSuppressed && Watches(address, size)) [[unlikely]] {
+        // Handing out a live pointer ends observability for this range: every
+        // later read through it happens outside any hook we own.
+        ++mWatchCounters.PointerReads;
+    }
+    return region->Bytes.data() +
+           static_cast<size_t>(address - region->BaseAddress);
+}
+
+uint8_t* NativeA32Memory::GetWritePointer(uint32_t address, size_t size) {
+    auto* region = FindRegion(address, size);
+    if (region == nullptr || !region->Writable) {
+        return nullptr;
+    }
+    if (!ResolveDeferredRead(address, size)) return nullptr;
+    if (!mWatchSuppressed && Watches(address, size)) [[unlikely]] {
+        ++mWatchCounters.PointerWrites;
+    }
+    uint8_t* destination = region->Bytes.data() +
+                           static_cast<size_t>(address - region->BaseAddress);
+    if (mTraceWriteFingerprint) {
+        mPendingTracedPointerWrites.emplace_back(address, size);
+    }
+    GuestMemoryBeforeTableChange();
+    AddWriteRange(mEscapedWritePointers, address, size);
+    NotifyObservedWrite(address, size);
+    ++mRangeGeneration;
+    MarkRangeWritten(address, size, CurrentRangeGeneration());
+    return destination;
+}
+
+std::optional<uint32_t>
+NativeA32Memory::GetGuestAddress(const void* pointer,
+                                 size_t size) const noexcept {
+    if (pointer == nullptr || size == 0U) {
+        return std::nullopt;
+    }
+    const uintptr_t candidate = reinterpret_cast<uintptr_t>(pointer);
+    for (const auto& region : mRegions) {
+        const uintptr_t base =
+            reinterpret_cast<uintptr_t>(region.Bytes.data());
+        if (candidate < base) {
+            continue;
+        }
+        const uintptr_t rawOffset = candidate - base;
+        if (rawOffset > region.Bytes.size()) {
+            continue;
+        }
+        const size_t offset = static_cast<size_t>(rawOffset);
+        if (size > region.Bytes.size() - offset) {
+            continue;
+        }
+        const uint64_t guestAddress =
+            static_cast<uint64_t>(region.BaseAddress) + offset;
+        if (guestAddress <= std::numeric_limits<uint32_t>::max()) {
+            return static_cast<uint32_t>(guestAddress);
+        }
+    }
+    return std::nullopt;
+}
+
+bool NativeA32Memory::WriteBytes(uint32_t address,
+                                 std::span<const uint8_t> bytes) {
+    if (bytes.empty()) {
+        return true;
+    }
+    auto* region = FindRegion(address, bytes.size());
+    if (region == nullptr || !region->Writable) {
+        return false;
+    }
+    const size_t offset = static_cast<size_t>(address - region->BaseAddress);
+    std::copy(bytes.begin(), bytes.end(),
+              region->Bytes.begin() + static_cast<std::ptrdiff_t>(offset));
+    if (Watches(address, bytes.size())) [[unlikely]] {
+        // Counted apart from typed writes. The renderer suppresses itself
+        // around its own materialization of these bytes: that traffic lands in
+        // SuppressedByteWrites, which doubles as the control that the trap is
+        // live in a run where no guest or service touched the range.
+        if (mWatchSuppressed) {
+            ++mWatchCounters.SuppressedByteWrites;
+        } else {
+            ++mWatchCounters.ByteWrites;
+        }
+    }
+    if (mTraceWriteFingerprint) [[unlikely]] {
+        RecordTracedWrite(address, bytes);
+    }
+    ++mRangeGeneration;
+    MarkRangeWritten(address, bytes.size(), CurrentRangeGeneration());
+    NotifyObservedWrite(address, bytes.size());
+    return true;
+}
+
+bool NativeA32Memory::RestampUnchangedBytes(uint32_t address, size_t size) {
+    if (size == 0U) {
+        return true;
+    }
+    const auto* region = FindRegion(address, size);
+    if (region == nullptr || !region->Writable || mTraceWriteFingerprint ||
+        Watches(address, size)) {
+        return false;
+    }
+    ++mRangeGeneration;
+    MarkRangeWritten(address, size, CurrentRangeGeneration());
+    NotifyObservedWrite(address, size);
+    return true;
+}
+
+bool NativeA32Memory::WriteHostBytes(
+    uint32_t address, std::span<const uint8_t> bytes) {
+    if (bytes.empty()) {
+        return true;
+    }
+    auto* region = FindRegion(address, bytes.size());
+    if (region == nullptr) {
+        return false;
+    }
+    const size_t offset = static_cast<size_t>(address - region->BaseAddress);
+    std::copy(bytes.begin(), bytes.end(),
+              region->Bytes.begin() + static_cast<std::ptrdiff_t>(offset));
+    if (mTraceWriteFingerprint) [[unlikely]] {
+        RecordTracedWrite(address, bytes);
+    }
+    ++mRangeGeneration;
+    MarkRangeWritten(address, bytes.size(), CurrentRangeGeneration());
+    if (!mWatchSuppressed && Watches(address, bytes.size())) [[unlikely]] {
+        ++mWatchCounters.HostByteWrites;
+    }
+    NotifyObservedWrite(address, bytes.size());
+    return true;
+}
+
+bool NativeA32Memory::Fill(uint32_t address, size_t size, uint8_t value) {
+    if (size == 0) {
+        return true;
+    }
+    auto* region = FindRegion(address, size);
+    if (region == nullptr || !region->Writable) {
+        return false;
+    }
+    const size_t offset = static_cast<size_t>(address - region->BaseAddress);
+    std::fill_n(region->Bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+                size, value);
+    if (mTraceWriteFingerprint) [[unlikely]] {
+        RecordTracedWrite(
+            address,
+            std::span<const uint8_t>(region->Bytes.data() + offset, size));
+    }
+    ++mRangeGeneration;
+    MarkRangeWritten(address, size, CurrentRangeGeneration());
+    if (!mWatchSuppressed && Watches(address, size)) [[unlikely]] {
+        ++mWatchCounters.Fills;
+    }
+    NotifyObservedWrite(address, size);
+    return true;
+}
+
+bool NativeA32Memory::ReadSized(uint32_t address, uint8_t size,
+                                uint64_t* value,
+                                uint32_t* faultAddress) const {
+    if (value == nullptr || !IsSupportedSize(size)) {
+        if (faultAddress != nullptr) {
+            *faultAddress = address;
+        }
+        return false;
+    }
+    const auto* region = FindRegion(address, size);
+    if (region == nullptr) {
+        if (faultAddress != nullptr) {
+            *faultAddress = address;
+        }
+        return false;
+    }
+    if (!ResolveDeferredRead(address, size)) {
+        if (faultAddress) *faultAddress = address;
+        return false;
+    }
+    const size_t offset = static_cast<size_t>(address - region->BaseAddress);
+    uint64_t decoded = 0;
+    for (uint8_t index = 0; index < size; ++index) {
+        decoded |= static_cast<uint64_t>(region->Bytes[offset + index])
+                   << (index * 8U);
+    }
+    *value = decoded;
+    if (Watches(address, size)) [[unlikely]] {
+        NoteWatchedRead(address, size);
+    }
+    return true;
+}
+
+bool NativeA32Memory::WriteSized(uint32_t address, uint8_t size,
+                                 uint64_t value, uint32_t* faultAddress) {
+    if (!IsSupportedSize(size)) {
+        if (faultAddress != nullptr) {
+            *faultAddress = address;
+        }
+        return false;
+    }
+    auto* region = FindRegion(address, size);
+    if (region == nullptr || !region->Writable) {
+        if (faultAddress != nullptr) {
+            *faultAddress = address;
+        }
+        return false;
+    }
+    const size_t offset = static_cast<size_t>(address - region->BaseAddress);
+    switch (size) {
+    case 1: std::memcpy(region->Bytes.data() + offset, &value, 1); break;
+    case 2: std::memcpy(region->Bytes.data() + offset, &value, 2); break;
+    case 4: std::memcpy(region->Bytes.data() + offset, &value, 4); break;
+    case 8: std::memcpy(region->Bytes.data() + offset, &value, 8); break;
+    }
+    if (mTraceWriteFingerprint) [[unlikely]] {
+        RecordTracedWrite(
+            address,
+            std::span<const uint8_t>(region->Bytes.data() + offset, size));
+    }
+    ++mRangeGeneration;
+    MarkRangeWritten(address, size, CurrentRangeGeneration());
+    if (Watches(address, size)) [[unlikely]] {
+        NoteWatchedWrite(address, size);
+    }
+    NotifyObservedWrite(address, size);
+    return true;
+}
+
+bool NativeA32Memory::Read8(uint32_t address, uint8_t* value) {
+    return ReadFast(address, value);
+}
+
+bool NativeA32Memory::Read16(uint32_t address, uint16_t* value) {
+    return ReadFast(address, value);
+}
+
+bool NativeA32Memory::Read32(uint32_t address, uint32_t* value) {
+    return ReadFast(address, value);
+}
+
+bool NativeA32Memory::Read64(uint32_t address, uint64_t* value,
+                             uint32_t* faultAddress) {
+    return ReadFast(address, value, faultAddress);
+}
+
+bool NativeA32Memory::Write8(uint32_t address, uint8_t value) {
+    return WriteFast(address, value);
+}
+
+bool NativeA32Memory::Write16(uint32_t address, uint16_t value) {
+    return WriteFast(address, value);
+}
+
+bool NativeA32Memory::Write32(uint32_t address, uint32_t value) {
+    return WriteFast(address, value);
+}
+
+bool NativeA32Memory::Write64(uint32_t address, uint64_t value,
+                             uint32_t* faultAddress) {
+    return WriteFast(address, value, faultAddress);
+}
+
+bool NativeA32Memory::LoadExclusive(uint32_t address, uint8_t size,
+                                    uint64_t* value, uint64_t* token,
+                                    uint32_t* faultAddress) {
+    if (token == nullptr || !ReadSized(address, size, value, faultAddress)) {
+        return false;
+    }
+    *token = WriteGeneration();
+    return true;
+}
+
+oot3d::recomp::a32::ExclusiveStoreResult NativeA32Memory::StoreExclusive(
+    uint32_t address, uint8_t size, uint64_t value, uint64_t token,
+    uint32_t* faultAddress) {
+    if (token != WriteGeneration()) {
+        return oot3d::recomp::a32::ExclusiveStoreResult::ReservationLost;
+    }
+    if (!WriteSized(address, size, value, faultAddress)) {
+        return oot3d::recomp::a32::ExclusiveStoreResult::MemoryFault;
+    }
+    return oot3d::recomp::a32::ExclusiveStoreResult::Success;
+}
+
+bool NativeA32Memory::AtomicSwap(uint32_t address, uint8_t size,
+                                 uint32_t replacement, uint32_t* previous,
+                                 uint32_t* faultAddress) {
+    uint64_t oldValue = 0;
+    if (previous == nullptr || !ReadSized(address, size, &oldValue, faultAddress) ||
+        !WriteSized(address, size, replacement, faultAddress)) {
+        return false;
+    }
+    *previous = static_cast<uint32_t>(oldValue);
+    return true;
+}
+
+} // namespace Oot3dNativeGame

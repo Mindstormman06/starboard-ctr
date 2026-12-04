@@ -1,0 +1,599 @@
+#pragma once
+
+// Single-screen presentation for a title that draws two screens.
+//
+// A 3DS title renders its upper screen, then its lower screen, as separate
+// passes of the same PICA command stream. This filter sits between the PICA
+// frontend and the submission queue and turns the lower pass into an overlay
+// of the upper image: the lower screen's background is dropped, each remaining
+// 2D element is moved onto the upper image by rewriting its viewport, and the
+// lower screen's display transfer is replaced by one more transfer of the
+// (now composed) upper target. Elements keep their own textures, blending and
+// shaders and are rasterized at the renderer's internal resolution, so they
+// look like part of the upper screen rather than a scaled inset.
+//
+// The second pass of a stereo pair (the right eye) is dropped as well: it
+// renders the same picture when 3D is off and nothing presents it.
+//
+// How a frame is followed:
+//  - a display transfer 400 lines high ends an upper pass, one 320 lines high
+//    ends the lower pass and the frame;
+//  - nothing is changed until one whole frame has been seen. From then on the
+//    number of upper passes of the last frame predicts the next one: with two,
+//    the second is the right eye;
+//  - the colour clear in front of a pass predicted to be the right eye or the
+//    lower pass is held back in the queue. The first draw into the composed
+//    target (or the pass's transfer) shows what the pass really is: for a
+//    lower pass or the right eye the clear is discarded and the upper image
+//    stays; for anything else the clear is put back and the stream goes
+//    through as the title sent it;
+//  - an upper pass where the lower one was expected is either the next frame
+//    (the lower pass was skipped) or one more upper pass of this frame. Its
+//    draws look the same; its transfer tells them apart: the next frame's
+//    writes to a framebuffer that earlier frames wrote their first upper
+//    transfer to;
+//  - when lower passes stop arriving the prediction is dropped until a whole
+//    frame has been seen again.
+//
+// Nothing here depends on a title's addresses. What is title-specific is the
+// layout: which lower-screen region goes where (ctr_single_screen_layout.h).
+
+#include "ctr_single_screen_layout.h"
+#include "oot3d_native_pica_frontend.h"
+#include "oot3d_native_pica_submission.h"
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Oot3dNativeGame {
+
+struct CtrSingleScreenStats {
+    uint64_t Frames = 0;
+    uint64_t ComposedFrames = 0;
+    uint64_t RelocatedDraws = 0;
+    uint64_t HiddenDraws = 0;
+    uint64_t UnknownBoundsDraws = 0;
+    uint64_t DroppedRightEyeDraws = 0;
+    // A pass predicted to be the lower one was something else (its clear was
+    // put back).
+    uint64_t MissedLowerPasses = 0;
+    // Upper transfers of a composed frame kept out of the queue (only the
+    // composed transfer presents), those submitted after all because the
+    // frame turned out not to be composed, and those that could not be.
+    uint64_t WithheldUpperTransfers = 0;
+    uint64_t ReleasedUpperTransfers = 0;
+    uint64_t LostUpperImages = 0;
+    // Times the prediction was dropped because lower passes stopped.
+    uint64_t Resets = 0;
+    // 2D draws of the upper pass moved by a scene's rule (the PAUSE title),
+    // and those a rule hides (the "3D" hint icons).
+    uint64_t MovedUpperDraws = 0;
+    uint64_t HiddenUpperDraws = 0;
+    // Frames whose lower-screen pieces were not drawn because the upper
+    // screen showed the cutscene bars.
+    uint64_t CutsceneBarFrames = 0;
+    // Raw GSP TextureCopy commands out of the composed target withheld until
+    // relocated lower draws finish so captured-frame wipes include them.
+    uint64_t WithheldRawCopies = 0;
+    CtrSingleScreenScene Scene = CtrSingleScreenScene::Unknown;
+};
+
+class CtrSingleScreenComposer final : public Oot3dPicaPacketSink {
+  public:
+    // A lower-pass draw of the last composed frame that was moved onto the
+    // upper screen.
+    struct PlacedElement {
+        CtrLowerScreenRect Bounds;          // lower-screen pixels
+        CtrSingleScreenViewport Viewport;   // the viewport it was drawn with
+        std::string_view Rule;              // region rule name, empty for the scene default
+        // Widescreen: how far right of its place on the centred 400-pixel
+        // picture the element is presented, in upper-screen pixels.
+        float PresentedShift = 0.0F;
+    };
+
+    CtrSingleScreenComposer(Oot3dNativePicaSubmissionQueue& queue,
+                            const Oot3dPicaPhysicalMemoryView& memory);
+
+    void SetDropRightEye(bool enabled) noexcept { mDropRightEye = enabled; }
+    void SetDebug(bool enabled) noexcept { mDebug = enabled; }
+    // With the debug report: it lists the upper screen's 2D layer in every
+    // scene (to write a rule from), not only where a scene has a rule.
+    void SetDebugUpperLayer(bool enabled) noexcept { mMeasureEveryUpperLayoutDraw = enabled; }
+    // Widescreen: the presented width over the native 400 pixels (16:9 over
+    // 5:3 = 16/15; 1 = off). The renderer widens the upper target by the same
+    // factor. Perspective draws of the upper pass are then stretched over
+    // the widened target with their projection widened to match, and 2D
+    // draws keep their size, anchored by PlaceCtrWidescreenElement.
+    void SetWidescreenFactor(float factor) noexcept { mWideFactor = factor > 1.0F ? factor : 1.0F; }
+    [[nodiscard]] float WidescreenFactor() const noexcept { return mWideFactor; }
+    // Uses this scene's layout whatever the lower screen shows (layout
+    // experiments; the world map has no signature of its own yet).
+    void SetForcedScene(std::optional<CtrSingleScreenScene> scene) noexcept { mForcedScene = scene; }
+    // Read on the thread that submits packets.
+    [[nodiscard]] const CtrSingleScreenStats& Stats() const noexcept { return mStats; }
+    // Draws measured from sample vertices because they lie far outside the
+    // view (NdcBounds::FarOutside), and upper draws whose flat rows were not
+    // tracked for that reason.
+    [[nodiscard]] uint64_t FarSampledDraws() const noexcept { return mMeasureFarSampled; }
+    [[nodiscard]] uint64_t FarFlatSkipped() const noexcept { return mFlatFarSkipped; }
+
+    // Maps a point of the presented upper screen (400x240) back to the lower
+    // screen through the placements of the last composed frame; nullopt when
+    // no relocated element is under the point. Safe to call from another
+    // thread than the one that submits packets.
+    [[nodiscard]] std::optional<std::pair<uint16_t, uint16_t>> MapTouch(float upperX, float upperY) const;
+    // The world map's selected world tab (0-7), -1 when not on the map or
+    // not known.
+    [[nodiscard]] int SelectedWorldTab() const noexcept { return mSelectedWorldTab.load(std::memory_order_relaxed); }
+    // The title demo's parallax sway is on and the title is shown: the
+    // window then sets the 3D slider to 1 (SetNativeA32CtrHost3dSlider).
+    [[nodiscard]] bool TitleParallaxActive() const noexcept {
+        return mTitleParallax > 0.0F && Scene() == CtrSingleScreenScene::Title;
+    }
+    // The title parallax is configured (config/title_parallax above 0).
+    [[nodiscard]] bool TitleParallaxEnabled() const noexcept { return mTitleParallax > 0.0F; }
+    // The map's lower screen showed the Mario/Luigi button in the last frame.
+    [[nodiscard]] bool CharacterButtonShown() const noexcept { return mCharacterButtonShown.load(std::memory_order_relaxed); }
+    // The last frame had a cutscene's black bars (the map's pieces are hidden).
+    [[nodiscard]] bool CutsceneBarsShown() const noexcept { return mLastCutsceneBars.load(std::memory_order_relaxed); }
+    // The lower screen's fade layer covered more than half of it in the last
+    // frame (its pieces are faded out; the button hints wait too).
+    [[nodiscard]] bool LowerScreenFadedOut() const noexcept { return mLastLowerFadedOut.load(std::memory_order_relaxed); }
+    // The button hints belong to the placed pieces: how strongly the last
+    // frame drew them (1 minus the lower screen's fade layer, also during the
+    // world map's fade at a world change), and whether it drew any (the first
+    // frame of a scene places none yet; the hints wait with them).
+    [[nodiscard]] float HintStrength() const noexcept { return mHintStrength.load(std::memory_order_relaxed); }
+    [[nodiscard]] bool PiecesPlaced() const noexcept { return mLastPiecesPlaced.load(std::memory_order_relaxed); }
+    // The last frame was the world map's fade at a world change: the hints
+    // of the map stay, at HintStrength.
+    [[nodiscard]] bool MapFadeActive() const noexcept { return mMapFadeHints.load(std::memory_order_relaxed); }
+    // The world map shows one world at rest: no world change's fade, and the
+    // new map's pieces have come in. The L/R world shortcut taps a tab only
+    // then (one world per press; the game takes a new tap while it still
+    // changes world).
+    [[nodiscard]] bool MapSettled() const noexcept { return mMapSettled.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint64_t FadeMemoHits() const noexcept { return mFadeMemoHits; }
+    [[nodiscard]] uint64_t FadeMemoMisses() const noexcept { return mFadeMemoMisses; }
+    [[nodiscard]] std::vector<PlacedElement> LastPlacedElements() const;
+    // The scene whose layout is in use. Safe to call from another thread.
+    [[nodiscard]] CtrSingleScreenScene Scene() const noexcept { return mPublishedScene.load(std::memory_order_relaxed); }
+
+    bool SubmitHardwareRegisterWrite(const Oot3dPicaHardwareRegisterWrite& write,
+                                     std::string* error = nullptr) override;
+    bool SubmitDrawPacket(const Oot3dPicaDrawPacket& packet, std::string* error = nullptr) override;
+    bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& source,
+                                std::string* error = nullptr) override;
+    bool SubmitInterruptAfterGpuWork(Oot3dPicaInterruptId interrupt,
+                                     std::string* error = nullptr) override;
+    bool SubmitDisplayTransfer(const Oot3dPicaDisplayTransfer& transfer, bool* deferredToGpu,
+                               std::string* error = nullptr,
+                               bool* cpuCopySuppressed = nullptr) override;
+    bool SubmitMemoryFill(const Oot3dPicaMemoryFillCommand& command, bool* deferredToGpu,
+                          std::string* error = nullptr) override;
+    void BeginCommandListBatch() override { mQueue.BeginCommandListBatch(); }
+    void EndCommandListBatch() override { mQueue.EndCommandListBatch(); }
+
+  private:
+    enum class DrawPass : uint8_t { Upper, Lower, Other };
+    // What the colour clear held in the queue was held for.
+    enum class HeldFill : uint8_t { None, RightEye, Lower };
+    enum class DrawAction : uint8_t { Forward, Drop, Compose, ComposeUpperSized };
+
+    // Borrowed slices of a draw packet or draw packet source needed to decode
+    // and measure vertex bounds without constructing an 11 KiB Oot3dPicaDrawPacket.
+    struct DrawView {
+        const std::array<uint32_t, 0x300>& Registers;
+        const Oot3dPicaShaderState& VertexShader;
+        const std::array<std::array<float, 4>, 96>& FloatUniforms;
+        const std::array<std::array<float, 4>, 16>& DefaultAttributes;
+        bool Indexed = false;
+        const Oot3dPicaRegisterFile* PagedRegisters = nullptr;
+    };
+
+    [[nodiscard]] static DrawPass ClassifyPass(const std::array<uint32_t, 0x300>& registers) noexcept;
+    [[nodiscard]] bool TargetsComposedBuffer(const std::array<uint32_t, 0x300>& registers) const noexcept;
+    [[nodiscard]] bool LowerPassComesNext() const noexcept;
+    [[nodiscard]] bool RightEyePassActive() const noexcept;
+    [[nodiscard]] DrawAction ReceiveDraw(const std::array<uint32_t, 0x300>& registers);
+    template <typename SubmitFn>
+    bool HandleLowerDraw(const DrawView& draw, bool compose, SubmitFn&& submit, std::string* error);
+    // A draw with the upper screen's viewport inside the composed lower pass:
+    // the 3D model of the stored item, which the game draws with a viewport of
+    // the whole target and clips to the item box of the lower screen. It is
+    // placed with the item box (the scene's reserve_item rule) or hidden.
+    template <typename SubmitFn>
+    bool HandleUpperSizedLowerDraw(const DrawView& draw, SubmitFn&& submit, std::string* error);
+    // Widescreen placement of an upper-pass draw, set on the queue for the
+    // draw submitted next.
+    // Upper-pass draws are looked at one by one: for widescreen, or because
+    // the scene moves 2D pieces of the upper screen (the PAUSE title).
+    [[nodiscard]] bool PlacesUpperDraws(const std::array<uint32_t, 0x300>& registers) const noexcept {
+        return mWideFactor > 1.0F || mMeasureEveryUpperLayoutDraw || FlatRowsActive() || TitleParallaxActive() ||
+               UpperRuleMayApply(registers);
+    }
+    // The scene has a rule that can apply to a draw with this first texture.
+    [[nodiscard]] bool UpperRuleMayApply(const std::array<uint32_t, 0x300>& registers) const noexcept {
+        constexpr uint16_t kTexture0DimensionsRegister = 0x082U;
+        const uint32_t dimensions = registers[kTexture0DimensionsRegister];
+        return CtrSingleScreenUpperRuleMayApply(mUpperScene, static_cast<uint16_t>((dimensions >> 16U) & 0x7FFU),
+                                                static_cast<uint16_t>(dimensions & 0x7FFU));
+    }
+    // Set by PlaceUpperDraw: the draw is not submitted (a hidden piece).
+    bool mDropUpperDraw = false;
+    // This frame's upper pass drew the cutscene frame's top bar.
+    bool mCutsceneBarsThisFrame = false;
+    // The upper screen's closing or opening circle (a death, a level's start,
+    // the Mario/Luigi switch): one 2D draw of 24 vertices with square bounds
+    // far larger than the screen, black with a round hole in its middle. The
+    // lower screen fades with a layer of its own at the same time, so its
+    // placed pieces stood over the black part (the item ring as a grey disc:
+    // the owner's video of 2026-12-01 23:39:31). While the circle is drawn, a
+    // placed piece whose middle lies outside the hole is left out
+    // (config/lower_iris, desktop TRIAEVUM_LOWER_IRIS; on unless it starts
+    // with 0). Presented upper pixels; radius 0 = none in this frame.
+    struct UpperIris {
+        float CenterX = 0.0F;
+        float CenterY = 0.0F;
+        float RadiusX = 0.0F;
+        float RadiusY = 0.0F;
+    };
+    UpperIris mUpperIris;
+    [[nodiscard]] bool OutsideUpperIris(float presentedX, float presentedY) const noexcept;
+    void NoteUpperIris(const DrawView& draw, const Oot3dPicaDecodedDrawState& state, const CtrLowerScreenRect& upper);
+    // A frame copy was seen in a file select (or its dialog) frame: the fade
+    // after a file is chosen (config/fade_capture). Cleared in any other scene.
+    bool mFileSelectFade = false;
+    bool mMeasureEveryUpperLayoutDraw = false;  // SetDebugUpperLayer
+    // config/interp_flat: draws of the 2D layer carry row facts to the queue
+    // (Oot3dPicaDecodedDrawState::FlatRows) for the in-between sampler.
+    bool mFlatRows = false;
+    // mFlatRows, flipped by the comparison cycle's and the settings menu's
+    // bit kFlat.
+    [[nodiscard]] bool FlatRowsActive() const noexcept;
+    // Set by PlaceUpperDraw: a draw of the upper screen's 2D layer.
+    bool mUpperFlatCandidate = false;
+    void NoteFlatRows(const DrawView& draw, const Oot3dPicaDecodedDrawState& state);
+    // Title demo parallax (config/title_parallax: the sway's amplitude in
+    // stereo separations, 1 by default; 0 = off). In the title scene the
+    // window sets the 3D slider to 1, so the game draws its right-eye pass
+    // with a stereo offset. The camera rows (c86-c92) of the first 3D draw of
+    // each eye's pass give that offset (right minus left: linear in the
+    // separation, so a blend is an in-between stereo camera), and every
+    // left-eye 3D draw gets it times a slow sine (centred between the eyes):
+    // the demo's blocks, made to be seen in 3D, show their depth by motion.
+    using CameraRows = std::array<std::array<float, 4>, 7>;
+    float mTitleParallax = 0.0F;
+    std::optional<CameraRows> mLeftCamera;
+    std::optional<CameraRows> mRightCamera;
+    std::optional<CameraRows> mStereoOffset;
+    void CaptureStereoCamera(const Oot3dPicaShaderState& shader, const std::array<uint32_t, 0x300>& registers);
+#if !defined(__SWITCH__)
+    void DumpParticleRows(const DrawView& draw);
+#endif
+    // The facts depend on the path through the program and the rows read
+    // through address registers, which only the vertex inputs, the integer
+    // and boolean uniforms and the Discrete rows decide: a draw with the same
+    // program, inputs and Discrete row values has the same facts.
+    struct FlatRowsMemo {
+        uint64_t ProgramIdentity = 0;
+        uint64_t SwizzleIdentity = 0;
+        uint64_t InputHash = 0;
+        uint32_t EntryPoint = 0;
+        uint32_t VertexCount = 0;
+        uint32_t OutputMask = 0;
+        std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
+        std::array<bool, 16> BooleanUniforms{};
+        std::vector<std::array<float, 4>> DiscreteValues;
+        Oot3dPicaFlatRowFacts Facts;
+    };
+    static constexpr size_t kFlatRowsMemoEntries = 96U;
+    std::vector<FlatRowsMemo> mFlatRowsMemo;
+    std::array<uint64_t, kFlatRowsMemoEntries> mFlatRowsMemoHashes{};
+    size_t mFlatRowsMemoNext = 0;
+    std::vector<std::array<std::array<float, 4>, 16>> mFlatGathered;
+    uint64_t mFlatRowsMemoHits = 0;
+    uint64_t mFlatRowsMemoMisses = 0;
+    void SetUpperViewport(const Oot3dPicaViewportState& original, const CtrSingleScreenViewport& moved);
+    bool MoveUpperLayoutDraw(const DrawView& draw, bool wide);
+    void PlaceUpperDraw(const DrawView& draw);
+    struct NdcBounds {
+        // Clip x / w and y / w of the vertices: y is the presented horizontal
+        // axis, x the vertical one.
+        float MinX = 0.0F, MaxX = 0.0F, MinY = 0.0F, MaxY = 0.0F;
+        bool Known = false;
+        // Some vertex had w different from 1 (a perspective draw).
+        bool Perspective = false;
+        // Some vertex was measured (Known: every one was).
+        bool Any = false;
+        // Wholly more than kFarOutsideView beyond one side of the view: the
+        // game parks layout panes there (the title's first step draws about
+        // 400 such draws once). Known is true; a draw of more than 64
+        // vertices may have been measured from sample vertices only.
+        bool FarOutside = false;
+    };
+    // cornersOnly: gives up (Known false) at the first vertex that is not on
+    // the left or right side of the view.
+    [[nodiscard]] NdcBounds MeasureNdc(const DrawView& draw, const Oot3dPicaDecodedDrawState& state,
+                                       bool cornersOnly = false) const;
+    // The float uniform components the draw's alpha output is proportional
+    // to: per component (x, y, z, w), bit n for row n.
+    using UniformComponents = std::array<std::array<uint64_t, 2>, 4>;
+    [[nodiscard]] std::optional<UniformComponents> AlphaColorComponents(
+        const DrawView& draw, const Oot3dPicaDecodedDrawState& state) const;
+    // The colour output (semantics R, G, B, A) of the draw's first vertex.
+    [[nodiscard]] std::optional<std::array<float, 4>> MeasureVertexColor(
+        const DrawView& draw, const Oot3dPicaDecodedDrawState& state) const;
+    [[nodiscard]] NdcBounds MeasureNdcUncached(
+        const DrawView& draw, const Oot3dPicaDecodedDrawState& state, bool cornersOnly,
+        std::array<uint64_t, 2>* uniformReads = nullptr,
+        std::vector<std::array<float, 2>>* points = nullptr,
+        bool farProbeOnly = false,
+        std::span<const std::array<std::array<float, 4>, 16>> preGathered = {}) const;
+    [[nodiscard]] bool SamplesRawCopy(const Oot3dPicaDecodedDrawState& state) const noexcept;
+    [[nodiscard]] bool SamplesWithheldRawCopy(const std::array<uint32_t, 0x300>& registers) const noexcept;
+    bool FlushWithheldRawCopies(std::string* error = nullptr);
+    [[nodiscard]] CtrLowerScreenElement Measure(const DrawView& draw,
+                                                const Oot3dPicaDecodedDrawState& state) const;
+    [[nodiscard]] bool IsKnownLeftEyeOutput(uint32_t guestAddress) const noexcept;
+    void StartFrameAfterMissedLowerPass();
+    void ResetPrediction();
+    void ReleaseWithheldUpperTransfer();
+    void DropWithheldUpperTransfer();
+    void FinishFrame(const Oot3dPicaDisplayTransfer& lowerTransfer);
+
+    Oot3dNativePicaSubmissionQueue& mQueue;
+    const Oot3dPicaPhysicalMemoryView& mMemory;
+    bool mDropRightEye = true;
+    bool mDebug = false;
+    float mWideFactor = 1.0F;
+    // The uniform rows of the matrix that produces the clip position, per
+    // vertex program seen (FindProjectionRows), keyed by a fingerprint of
+    // the program.
+    struct ProjectionRows {
+        uint64_t Fingerprint = 0;
+        bool Found = false;
+        uint8_t FirstRow = 0;
+        // Component of the w row that multiplies each of x, y, z, w of the
+        // position the matrix is applied to.
+        std::array<uint8_t, 4> Selector{0, 1, 2, 3};
+    };
+    std::vector<ProjectionRows> mProjectionRows;
+    // The projection row of clip y (the presented horizontal axis) of a lower
+    // draw's vertex program, for the frame copy of config/fade_capture; false
+    // when the program's projection was not found.
+    bool FindLowerClipYRow(const DrawView& draw, uint8_t& row) const;
+    // Texture memory the title filled with raw copies of a rendered target
+    // (screen wipes sample it): start address and byte count.
+    std::array<std::pair<uint32_t, uint32_t>, 8> mRawCopyOutputs{};
+    size_t mRawCopyOutputNext = 0;
+    // Debug report: the 2D draws of the upper pass placed this frame.
+    struct UpperPlaced {
+        float Left = 0.0F, Right = 0.0F, Top = 0.0F, Bottom = 0.0F;
+        bool Moved = false;  // by a scene's upper-screen rule
+        bool Known = false;
+        CtrWidescreenPlacement Placement;
+        uint32_t VertexCount = 0;
+    };
+    std::vector<UpperPlaced> mUpperPlaced;
+    // Recent measured draws (MeasureNdc): what the result depends on, and
+    // the result. Used on the thread that submits packets only.
+    static constexpr size_t kMeasureMemoEntries = 96U;
+    struct MeasureMemo {
+        uint64_t Key = 0;
+        uint64_t ProgramIdentity = 0;
+        uint64_t SwizzleIdentity = 0;
+        std::vector<uint32_t> Program;
+        std::vector<uint32_t> Swizzles;
+        // Values of only the float uniform rows marked in FloatUniformReads,
+        // in ascending row order.
+        std::vector<std::array<float, 4>> ReadFloatUniforms;
+        // Bit n: the program read float uniform n when Bounds was made.
+        std::array<uint64_t, 2> FloatUniformReads{};
+        std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
+        std::array<bool, 16> BooleanUniforms{};
+        uint32_t EntryPoint = 0;
+        uint32_t VertexCount = 0;
+        uint16_t ActiveRegMask = 0;
+        bool CornersOnly = false;
+        struct {
+            bool Found = false;
+            uint8_t Register = 0;
+            std::array<uint8_t, 4> Component{};
+        } Position;
+        // Compact vertex inputs for only the active input registers in
+        // ascending register order (VertexCount * popcount(ActiveRegMask)).
+        // Every other input register is guaranteed to be (0, 0, 0, 1).
+        std::vector<std::array<float, 4>> ActiveInputs;
+        NdcBounds Bounds;
+    };
+    mutable std::vector<MeasureMemo> mMeasureMemo;
+    mutable std::array<uint64_t, kMeasureMemoEntries> mMeasureMemoKeys{};
+    mutable size_t mMeasureMemoNext = 0;
+    mutable std::vector<std::array<float, 4>> mMeasureActiveInputs;
+    mutable std::vector<std::array<std::array<float, 4>, 16>> mMeasureGathered;
+    mutable std::vector<std::array<float, 4>> mFlatActiveInputs;
+    mutable const Oot3dPicaDecodedDrawState* mMeasureGatheredState = nullptr;
+    mutable uint32_t mMeasureGatheredVertexCount = 0;
+    mutable uint16_t mMeasureGatheredActiveMask = 0;
+    mutable uint8_t mMeasureGatheredActiveCount = 0;
+    mutable std::array<uint8_t, 16> mMeasureGatheredActiveRegs{};
+    mutable std::array<uint8_t, 16> mMeasureGatheredRegToSlot{};
+    mutable bool mMeasureGatheredValid = false;
+    mutable uint64_t mMeasureMemoHits = 0;
+    mutable uint64_t mMeasureMemoMisses = 0;
+    // Corner-only measurements (perspective draws of at most 12 vertices in
+    // a widened picture): calls, and those that went past the memo.
+    mutable uint64_t mMeasureCornerCalls = 0;
+    mutable uint64_t mMeasureCornerDirect = 0;
+    mutable uint64_t mMeasureLargeDraws = 0;
+    mutable uint64_t mMeasureFarSampled = 0;
+    uint64_t mFlatFarSkipped = 0;
+    // Vertex programs evaluated on the CPU, by place (debug report).
+    mutable std::array<uint64_t, 6> mEvaluations{};
+    // Memo of AlphaColorComponents behind off-by-default config/fade_memo
+    // (desktop TRIAEVUM_FADE_MEMO=1), keyed by program, output semantics,
+    // deduplicated vertex inputs and every float uniform row read.
+    struct FadeMemo {
+        uint64_t Key = 0;
+        std::vector<uint32_t> Program;
+        std::vector<uint32_t> Swizzles;
+        std::array<std::array<float, 4>, 96> FloatUniforms{};
+        std::array<uint64_t, 2> FloatUniformReads{};
+        std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
+        std::array<bool, 16> BooleanUniforms{};
+        uint32_t EntryPoint = 0;
+        uint32_t OutputMask = 0;
+        std::array<uint32_t, 7> OutputMap{};
+        std::vector<std::array<std::array<float, 4>, 16>> Inputs;
+        std::optional<UniformComponents> Found;
+    };
+    mutable std::vector<FadeMemo> mFadeMemo;
+    mutable size_t mFadeMemoNext = 0;
+    mutable uint64_t mFadeMemoHits = 0;
+    mutable uint64_t mFadeMemoMisses = 0;
+    uint64_t mWidePerspectiveDraws = 0;
+    uint64_t mWideViewFillingQuads = 0;
+    uint64_t mWideUnknownProgramDraws = 0;
+    std::optional<CtrSingleScreenScene> mForcedScene;
+
+    // Upper transfers seen since the last lower transfer, and how many a frame
+    // had last time (0 = not learned yet: the stream passes through untouched).
+    uint32_t mUpperTransfers = 0;
+    uint32_t mUpperTransfersPerFrame = 0;
+    std::optional<Oot3dPicaDisplayTransfer> mFirstUpperTransfer;
+    // Physical address of the colour buffer the first upper transfer read:
+    // the target the frame is composed in.
+    std::optional<uint32_t> mComposedTarget;
+    HeldFill mHeldFill = HeldFill::None;
+    bool mComposingLowerPass = false;
+    // Viewport corner of the lower pass's own draws (the reference for
+    // placing an upper-sized draw of that pass with the same transform).
+    int16_t mLowerViewportCornerX = 0;
+    int16_t mLowerViewportCornerY = 0;
+    // The pass being received was expected to be the lower one and is not.
+    bool mLowerPassMispredicted = false;
+    // Draws of the pass being received were dropped as the right eye.
+    bool mDroppedDrawsThisPass = false;
+    // The frame's first upper transfer while it is withheld (see
+    // SubmitDisplayTransfer), and whether the last finished frame was composed.
+    std::optional<Oot3dPicaDisplayTransfer> mWithheldLeftEye;
+    // Raw GSP TextureCopy commands out of *mComposedTarget withheld until
+    // relocated lower draws finish so screen wipes capture the composed picture.
+    std::vector<Oot3dPicaDisplayTransfer> mWithheldRawCopies;
+    // A colour clear of the composed target that the queue runs on the GPU
+    // arrived after the latest upper transfer (so a lower pass can be laid
+    // over the upper image); whether the last finished frame's lower pass was
+    // composed or could have been; and whether the frame being received has
+    // shown it will not be composed (its withheld transfer was released).
+    bool mClearSinceUpperTransfer = false;
+    bool mLastLowerPassComposable = false;
+    bool mFrameWillNotCompose = false;
+    uint32_t mConsecutiveMissedLowerPasses = 0;
+    // Output addresses of the first upper transfer of the last finished
+    // frames (a title swaps between two framebuffers per screen).
+    std::array<uint32_t, 4> mLeftEyeOutputs{};
+    size_t mLeftEyeOutputCount = 0;
+    size_t mNextLeftEyeOutput = 0;
+
+    // Elements of the lower pass being received. The scene is classified from
+    // the previous frame's elements: one frame late, but every draw of a frame
+    // then sees the same decision.
+    std::vector<CtrLowerScreenElement> mElements;
+    // The lower screen's fade layer (IsCtrLowerScreenFadeLayer, drawn after the
+    // pieces): the alpha measured in this frame, and last frame's, which the
+    // pieces take, with the scene it was measured in.
+    float mLowerFadeMeasured = 0.0F;
+    float mLowerFadeApplied = 0.0F;
+    CtrSingleScreenScene mLowerFadeScene = CtrSingleScreenScene::Unknown;
+    // The layer's place in the pass (index in mElements): pieces after it
+    // are not faded.
+    size_t mLowerFadeMeasuredIndex = 0;
+    size_t mLowerFadeAppliedIndex = 0;
+    // Some piece (not a backdrop) came before in this frame, placed or not.
+    bool mPieceThisFrame = false;
+    // What the lower pass has drawn so far in this frame (HandleLowerDraw).
+    uint32_t mPassBackdrops = 0;
+    bool mPassDimOverlay = false;
+    bool mPassWindowPiece = false;
+    bool mPassFrameCapture = false;
+    void ClearLowerElements() noexcept;
+    [[nodiscard]] float LowerFadeFor(const CtrLowerScreenElement& element, bool frameCapture) const noexcept;
+    std::vector<PlacedElement> mPlaced;
+    CtrSingleScreenScene mScene = CtrSingleScreenScene::Unknown;
+    // The scene whose rules place the upper screen's own pieces: mScene, or
+    // under a message window or a notice the scene before it.
+    CtrSingleScreenScene mUpperScene = CtrSingleScreenScene::Unknown;
+    std::atomic<CtrSingleScreenScene> mPublishedScene{CtrSingleScreenScene::Unknown};
+    CtrSingleScreenStats mStats;
+
+    mutable std::mutex mPlacedMutex;
+    std::vector<PlacedElement> mLastPlaced;
+    // The selected world tab on the map (0-7; -1 elsewhere), for the L/R
+    // shortcut of the input layer: the 40-pixel coloured base under the
+    // selected world's name. Read from the input thread.
+    std::atomic<int> mSelectedWorldTab{-1};
+    std::atomic<bool> mCharacterButtonShown{false};
+    std::atomic<bool> mLastCutsceneBars{false};
+    std::atomic<bool> mLastLowerFadedOut{false};
+    std::atomic<float> mHintStrength{1.0F};
+    std::atomic<bool> mLastPiecesPlaced{false};
+    std::atomic<bool> mMapFadeHints{false};
+    std::atomic<bool> mMapSettled{false};
+    // World map, world change (config/map_fade, on; desktop TRIAEVUM_MAP_FADE):
+    // the lower screen then draws a copy of the last picture and over it a
+    // white layer whose alpha rises to 1 in 20 game steps, while the upper
+    // screen fades to white. The map's placed pieces are in that copy, so
+    // they vanished at once (the owner's fifth console run). Pieces of the
+    // copy are drawn where the map's pieces were (mMapFadePatches: rectangles
+    // of the presented picture in upper-screen pixels, on the widened picture
+    // from its left edge), each with the white layer over it. A level entry
+    // starts with the same copy and then draws the wipe curtain: the patches
+    // end with the first frame that drew anything else after the copy.
+    std::vector<CtrLowerScreenRect> mMapFadePatches;
+    bool mMapFadeArmed = false;      // the last frame was the map, or such a fade
+    bool mMapFadeThisFrame = false;  // this frame's lower pass began with the copy
+    bool mMapFadeOtherPiece = false; // and then drew something else than the layer
+    float mMapFadeAlpha = 0.0F;      // the layer's alpha in this frame
+    // Map frames in a row before this one (0 in the first): the pieces of a
+    // map that has just appeared come in over kMapAppearFrames game steps.
+    static constexpr uint32_t kMapAppearFrames = 10U;
+    uint32_t mMapFrames = 0;
+    template <typename SubmitFn>
+    bool DrawMapFadePatches(const DrawView& draw, const Oot3dPicaDecodedDrawState& state,
+                            const CtrSingleScreenPlacement& placement, bool copy, SubmitFn&& submit,
+                            std::string* error);
+    // The scene of the last composed frame (MapTouch's fallback to its rules).
+    CtrSingleScreenScene mLastPlacedScene = CtrSingleScreenScene::Unknown;
+    // Scratch flat buffers used only when SubmitDrawPacket (or a source
+    // without flat pointers) is called from tests or diagnostic mode.
+    std::array<uint32_t, 0x300> mScratchRegisters{};
+    std::array<std::array<float, 4>, 96> mScratchFloatUniforms{};
+    // Reusable decoded draw state for the draw currently being processed so
+    // composer passes never zero-construct a fresh Oot3dPicaDecodedDrawState
+    // per draw and never decode the same draw more than once.
+    Oot3dPicaDecodedDrawState mScratchDecodedState{};
+    std::array<uint64_t, 8> mScratchDecodedPageIds{};
+    bool mScratchDecodedCacheValid = false;
+    bool mScratchDecodedValid = false;
+    bool EnsureScratchDecoded(const DrawView& draw);
+    struct LastProjectionLookup {
+        uint64_t ProgramIdentity = 0;
+        uint64_t SwizzleIdentity = 0;
+        size_t ProgramWordCount = 0;
+        size_t SwizzleWordCount = 0;
+        uint32_t EntryPoint = 0;
+        uint32_t PositionRegister = 0xFFU;
+        ProjectionRows Rows{};
+        bool Valid = false;
+    };
+    LastProjectionLookup mLastProjectionLookup{};
+};
+
+} // namespace Oot3dNativeGame

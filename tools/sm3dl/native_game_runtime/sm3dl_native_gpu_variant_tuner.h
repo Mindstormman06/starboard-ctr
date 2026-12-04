@@ -1,0 +1,254 @@
+#pragma once
+
+// Chooses between two ways of drawing the same picture, A (the plain way) and
+// B (for example the depth-only pass first, config/depth_prepass = auto), by
+// the GPU time the console measures for each picture. The two give the same
+// picture; which one is faster depends on the scene and the hardware, and the
+// laptop cannot time the console's GPU, so the console decides:
+//
+// - Idle: A, as long as the GPU time per picture stays low (its running mean
+//   under EnterMs). Nothing is tried in light scenes.
+// - Trial: the pictures alternate between A and B in blocks of BlockPictures
+//   until each has TrialPictures measured pictures; B is chosen when its mean
+//   is lower than A's by at least MinGain.
+// - Hold: the chosen way for HoldPictures measured pictures, then Idle again
+//   when the GPU time fell under ExitMs, or another Trial (the scene may have
+//   changed), or a Check when the choice was clear (below).
+//
+// What a trial costs (console run 4, World 3-2: 20.8 ms per picture without
+// the depth pass against 14.3 with it): its A blocks are slow pictures, so a
+// trial is cut short once the difference is clear (EarlyPictures pictures of
+// each, a difference of EarlyGain or more), a clear choice is held
+// LongHoldFactor times longer, and while holding, a GPU time that drifts
+// from the trial's by DriftRetrial or more (a new scene) starts the next
+// trial early (after MinimumHoldPictures).
+//
+// A choice that was clear is not tried in full again when its hold ends: one
+// block of the other way is drawn (Check, CheckPictures pictures) and compared
+// with the chosen way's pictures around it. While the other way is still
+// slower by ConfirmGain or more, the choice stands and its next hold is twice
+// as long (up to MaximumHoldFactor times HoldPictures); otherwise a full
+// trial follows. In a scene where one way is clearly faster this costs
+// CheckPictures slow pictures per hold instead of EarlyPictures or more.
+//
+// The GPU times arrive two or three pictures after the pictures were drawn,
+// each with the way it was drawn (the caller tags each picture), so a picture
+// is never counted for the wrong way. Pure, for the host tests; render thread.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace Oot3dNativeGame {
+
+class GpuVariantTuner {
+  public:
+    struct Config {
+        double EnterMs = 12.0;
+        double ExitMs = 8.0;
+        uint32_t BlockPictures = 4U;
+        uint32_t TrialPictures = 60U;
+        uint32_t HoldPictures = 1800U;
+        double MinGain = 0.03;
+        uint32_t EarlyPictures = 16U;
+        double EarlyGain = 0.15;
+        uint32_t LongHoldFactor = 3U;
+        uint32_t MinimumHoldPictures = 600U;
+        double DriftRetrial = 0.25;
+        // Check (0 pictures: a full trial after every hold, as before
+        // 2026-12-01).
+        uint32_t CheckPictures = 4U; // at most 16
+        double ConfirmGain = 0.075;
+        uint32_t MaximumHoldFactor = 12U;
+    };
+    enum class State : uint8_t { Idle, Trial, Hold, Check };
+
+    GpuVariantTuner() = default;
+    explicit GpuVariantTuner(const Config& config) : mConfig(config) {}
+
+    // The way to draw the next picture (true = B). Called once per picture.
+    [[nodiscard]] bool NextPicture() noexcept {
+        ++mPictures;
+        switch (mState) {
+        case State::Idle:
+            return false;
+        case State::Trial:
+            return ((mPictures / mConfig.BlockPictures) % 2U) == 1U;
+        case State::Hold:
+            return mChosenB;
+        case State::Check:
+            // One block of the other way, then the chosen way while the
+            // block's times come back.
+            if (mCheckIssued < mConfig.CheckPictures) {
+                ++mCheckIssued;
+                return !mChosenB;
+            }
+            return mChosenB;
+        }
+        return false;
+    }
+
+    // The measured GPU time of a picture drawn the way `usedB` says.
+    void Observe(bool usedB, double gpuMs) noexcept {
+        if (!(gpuMs > 0.0) || gpuMs > 1000.0) return;
+        constexpr double kKeep = 0.95;
+        mMeanMs = mHaveMean ? kKeep * mMeanMs + (1.0 - kKeep) * gpuMs : gpuMs;
+        mHaveMean = true;
+        switch (mState) {
+        case State::Idle:
+            if (!usedB && mMeanMs > mConfig.EnterMs) StartTrial();
+            break;
+        case State::Trial:
+            if (usedB) {
+                mSumB += gpuMs;
+                ++mCountB;
+            } else {
+                mSumA += gpuMs;
+                ++mCountA;
+            }
+            if (mCountA >= mConfig.EarlyPictures && mCountB >= mConfig.EarlyPictures) {
+                const double meanA = mSumA / static_cast<double>(mCountA);
+                const double meanB = mSumB / static_cast<double>(mCountB);
+                const bool full = mCountA >= mConfig.TrialPictures && mCountB >= mConfig.TrialPictures;
+                const bool clear = std::abs(meanA - meanB) >= mConfig.EarlyGain * std::max(meanA, meanB);
+                if (full || clear) {
+                    mLastMeanA = meanA;
+                    mLastMeanB = meanB;
+                    mChosenB = mLastMeanB < mLastMeanA * (1.0 - mConfig.MinGain);
+                    mHoldTarget = mConfig.HoldPictures;
+                    mChoiceClear = clear;
+                    if (clear) mHoldTarget *= mConfig.LongHoldFactor;
+                    mHoldMeanMs = mChosenB ? meanB : meanA;
+                    mState = State::Hold;
+                    mHeld = 0U;
+                    ++mTrials;
+                    if (mChosenB) ++mChoicesB;
+                }
+            }
+            break;
+        case State::Hold:
+            if (usedB != mChosenB) break; // a late result of the trial
+            ++mHeld;
+            if (mHeld >= mConfig.MinimumHoldPictures && mHoldMeanMs > 0.0 &&
+                std::abs(mMeanMs - mHoldMeanMs) >= mConfig.DriftRetrial * mHoldMeanMs && mMeanMs > mConfig.ExitMs) {
+                StartTrial();
+                break;
+            }
+            if (mHeld >= mHoldTarget) {
+                if (mMeanMs < mConfig.ExitMs) {
+                    mState = State::Idle;
+                    mChosenB = false;
+                } else if (mChoiceClear && mConfig.CheckPictures != 0U) {
+                    mState = State::Check;
+                    mCheckIssued = 0U;
+                    mCheckBaseMs = mMeanMs; // the chosen way's running mean, before the block
+                    mCheckOtherCount = mCheckChosenCount = 0U;
+                } else {
+                    StartTrial();
+                }
+            }
+            break;
+        case State::Check: {
+            // The block's pictures and the chosen way's pictures around it,
+            // compared by their medians: one hitch among four pictures (a
+            // texture load as a new area comes in) must not decide.
+            const bool other = usedB != mChosenB;
+            auto& samples = other ? mCheckOther : mCheckChosen;
+            uint32_t& count = other ? mCheckOtherCount : mCheckChosenCount;
+            if (count < kCheckSamples) samples[count] = gpuMs;
+            ++count;
+            if (other && mCheckOtherCount > mConfig.CheckPictures) {
+                // More pictures of the other way than the block has: they were
+                // not drawn the way they were asked for (a scene without
+                // anything for the pass, another switch turning it). A full
+                // trial sorts it out.
+                StartTrial();
+                break;
+            }
+            if (mCheckOtherCount < mConfig.CheckPictures || mCheckChosenCount < mConfig.CheckPictures) {
+                // The block's times never came back (pictures without a GPU
+                // time, a block that was not drawn): a full trial rather than
+                // holding for ever.
+                if (mCheckChosenCount >= 16U * mConfig.CheckPictures) StartTrial();
+                break;
+            }
+            const double chosenMean = Median(mCheckChosen, std::min(mCheckChosenCount, kCheckSamples));
+            const double otherMean = Median(mCheckOther, std::min(mCheckOtherCount, kCheckSamples));
+            ++mChecks;
+            if (otherMean >= chosenMean * (1.0 + mConfig.ConfirmGain)) {
+                // Still clearly the faster way: held again, twice as long.
+                ++mChecksConfirmed;
+                (mChosenB ? mLastMeanB : mLastMeanA) = chosenMean;
+                (mChosenB ? mLastMeanA : mLastMeanB) = otherMean;
+                // The drift rule compares with the running mean as it was
+                // before the block (the block's own pictures raise it for a
+                // while, and four pictures are a narrow sample).
+                mHoldMeanMs = mCheckBaseMs > 0.0 ? mCheckBaseMs : chosenMean;
+                const uint64_t longest = static_cast<uint64_t>(mConfig.HoldPictures) * mConfig.MaximumHoldFactor;
+                mHoldTarget = static_cast<uint32_t>(std::min<uint64_t>(static_cast<uint64_t>(mHoldTarget) * 2U,
+                                                                      std::max<uint64_t>(longest, mHoldTarget)));
+                mState = State::Hold;
+                mHeld = 0U;
+            } else {
+                StartTrial();
+            }
+            break;
+        }
+        }
+    }
+
+    [[nodiscard]] State CurrentState() const noexcept { return mState; }
+    [[nodiscard]] bool ChosenB() const noexcept { return mChosenB; }
+    [[nodiscard]] uint64_t Trials() const noexcept { return mTrials; }
+    [[nodiscard]] uint64_t ChoicesB() const noexcept { return mChoicesB; }
+    // Checks made at the end of a hold, and those that kept the choice.
+    [[nodiscard]] uint64_t Checks() const noexcept { return mChecks; }
+    [[nodiscard]] uint64_t ChecksConfirmed() const noexcept { return mChecksConfirmed; }
+    [[nodiscard]] double LastMeanA() const noexcept { return mLastMeanA; }
+    [[nodiscard]] double LastMeanB() const noexcept { return mLastMeanB; }
+    [[nodiscard]] double MeanMs() const noexcept { return mMeanMs; }
+
+  private:
+    static constexpr uint32_t kCheckSamples = 16U;
+    // Median of the first `count` values (count >= 1); the mean of the two
+    // middle ones for an even count.
+    [[nodiscard]] static double Median(std::array<double, kCheckSamples> values, uint32_t count) noexcept {
+        std::sort(values.begin(), values.begin() + count);
+        return (count & 1U) != 0U ? values[count / 2U] : 0.5 * (values[count / 2U - 1U] + values[count / 2U]);
+    }
+    void StartTrial() noexcept {
+        mState = State::Trial;
+        mSumA = mSumB = 0.0;
+        mCountA = mCountB = 0U;
+    }
+
+    Config mConfig{};
+    State mState = State::Idle;
+    uint64_t mPictures = 0U;
+    double mMeanMs = 0.0;
+    bool mHaveMean = false;
+    double mSumA = 0.0;
+    double mSumB = 0.0;
+    uint32_t mCountA = 0U;
+    uint32_t mCountB = 0U;
+    bool mChosenB = false;
+    uint32_t mHeld = 0U;
+    uint32_t mHoldTarget = 1800U;
+    double mHoldMeanMs = 0.0;
+    uint64_t mTrials = 0U;
+    uint64_t mChoicesB = 0U;
+    bool mChoiceClear = false;
+    double mCheckBaseMs = 0.0;
+    std::array<double, kCheckSamples> mCheckOther{};
+    std::array<double, kCheckSamples> mCheckChosen{};
+    uint32_t mCheckOtherCount = 0U;
+    uint32_t mCheckChosenCount = 0U;
+    uint32_t mCheckIssued = 0U;
+    uint64_t mChecks = 0U;
+    uint64_t mChecksConfirmed = 0U;
+    double mLastMeanA = 0.0;
+    double mLastMeanB = 0.0;
+};
+
+} // namespace Oot3dNativeGame

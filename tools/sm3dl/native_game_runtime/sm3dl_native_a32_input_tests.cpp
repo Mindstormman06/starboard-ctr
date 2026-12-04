@@ -1,0 +1,1387 @@
+#include "oot3d_native_controller_tap_latch.h"
+#include "oot3d_native_a32_input.h"
+#include "oot3d_native_input_frame_delay.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string_view>
+#include <nlohmann/json.hpp>
+
+namespace {
+
+using namespace Oot3dNativeGame;
+
+[[noreturn]] void Fail(std::string_view message) {
+    std::cerr << "oot3d_native_a32_input_tests: " << message << '\n';
+    std::exit(1);
+}
+
+void Require(bool condition, std::string_view message) {
+    if (!condition) {
+        Fail(message);
+    }
+}
+
+void WriteText(const std::filesystem::path& path, std::string_view text) {
+    std::ofstream output(path, std::ios::trunc);
+    Require(output.good(), "cannot create temporary timeline");
+    output << text;
+    Require(output.good(), "cannot write temporary timeline");
+}
+
+void RequireTouch(const NativeA32TouchMapping& touch, bool inside,
+                  bool pressed, uint16_t x, uint16_t y,
+                  std::string_view message) {
+    Require(touch.Inside == inside && touch.Pressed == pressed &&
+                touch.X == x && touch.Y == y,
+            message);
+}
+
+class ControllerButtonSource final : public ThreeDsRecomp::Input::HostButtonSource {
+  public:
+    NativeGamepadButton Held = NativeGamepadButton::None;
+    bool IsKeyboardKeyHeld(NativeKeyboardKey) const noexcept override { return false; }
+    bool IsMouseButtonHeld(NativeMouseButton) const noexcept override { return false; }
+    bool IsGamepadButtonHeld(NativeGamepadButton button) const noexcept override {
+        return button == Held;
+    }
+};
+
+void TestShoulderMappings() {
+    using ThreeDsRecomp::Input::IsHostBindingHeld;
+    constexpr std::array actions{NativeControlAction::L, NativeControlAction::R,
+                                 NativeControlAction::Zl, NativeControlAction::Zr};
+    constexpr std::array masks{NativeA32HidButtonMask(NativeA32HidButton::L),
+                               NativeA32HidButtonMask(NativeA32HidButton::R),
+                               NativeA32HidButtonMask(NativeA32HidButton::Zl),
+                               NativeA32HidButtonMask(NativeA32HidButton::Zr)};
+    std::array sources{NativeGamepadButton::LeftShoulder, NativeGamepadButton::RightShoulder,
+                       NativeGamepadButton::LeftTrigger, NativeGamepadButton::RightTrigger};
+    std::sort(sources.begin(), sources.end());
+    unsigned permutations = 0;
+    do {
+        auto config = NativeControlPreset(NativeControlProfile::Controller);
+        config.Profile = NativeControlProfile::Custom;
+        for (size_t i = 0; i < actions.size(); ++i)
+            config.Bindings[static_cast<size_t>(actions[i])].Gamepad = sources[i];
+        std::string json, error;
+        NativeControlConfig loaded;
+        Require(SerializeNativeControlConfigText(config, &json, &error) &&
+                    ParseNativeControlConfigText(json, &loaded, &error) && loaded == config,
+                "custom shoulder mapping did not survive save/reload");
+        ControllerButtonSource physical;
+        for (size_t i = 0; i < actions.size(); ++i) {
+            // Exercise the same host-binding -> title action -> native HID path as the window.
+            for (const bool held : {true, true, false}) {
+                physical.Held = held ? sources[i] : NativeGamepadButton::None;
+                NativeControlHostInputState host;
+                for (size_t j = 0; j < host.Actions.size(); ++j)
+                    host.Actions[j] = IsHostBindingHeld(loaded.Bindings[j], {}, physical);
+                const auto frame = MapNativeControlInput(loaded, host);
+                Require(frame.Hid.Buttons == (held ? masks[i] : 0U),
+                        "remapped shoulder lost ZL/ZR or leaked L/R into the item press");
+            }
+        }
+        ++permutations;
+    } while (std::next_permutation(sources.begin(), sources.end()));
+    Require(permutations == 24U, "not all shoulder/trigger assignments were exercised");
+}
+
+void EmitMouseAimTimeline(const std::filesystem::path& path, std::string_view axis) {
+    Require(axis == "pitch" || axis == "yaw", "probe axis must be pitch or yaw");
+    const auto config = NativeControlPreset(NativeControlProfile::KeyboardMouse);
+    ThreeDsRecomp::Input::VirtualMotionState motion;
+    nlohmann::json segments = nlohmann::json::array();
+    for (int frame = 0; frame < 320; ++frame) {
+        NativeControlHostInputState host;
+        host.SamplePeriodSeconds = 1.0 / 30.0;
+        if (frame >= 100 && frame < 140) {
+            if (axis == "pitch") host.MouseDeltaY = 3;
+            else host.MouseDeltaX = 3;
+        }
+        const auto mapped = MapNativeControlInput(config, host, {}, nullptr, true, &motion);
+        segments.push_back({{"start_frame", frame}, {"end_frame_exclusive", frame + 1},
+            {"buttons", frame >= 60 && frame < 310 ? nlohmann::json::array({"zr"}) : nlohmann::json::array()},
+            {"gyroscope_dps", mapped.Hid.GyroscopeDegreesPerSecond},
+            {"accelerometer_g", mapped.Hid.Accelerometer}});
+    }
+    WriteText(path, nlohmann::json{{"schema", "oot3d.native_game.input_timeline.v1"},
+        {"frame_origin", "run"}, {"segments", segments}}.dump(2));
+}
+
+// A two-screen title presented on one screen: the generic title profile
+// (ctr_title_profile.h). The OoT3D profile must not gain any of it.
+void TestSingleScreenInput() {
+    const auto oot3d = SelectCtrTitleProfile(std::nullopt);
+    const auto oot3dEurope = SelectCtrTitleProfile(0x0004000000033600ULL);
+    Require(!oot3d.SingleScreen && oot3d.ReserveItemShortcut.ButtonMask == 0U &&
+                !oot3dEurope.SingleScreen && oot3dEurope.ReserveItemShortcut.ButtonMask == 0U,
+            "the OoT3D profile gained single-screen input");
+    const auto generic = SelectCtrTitleProfile(0x0004000000053F00ULL);
+    const auto& shortcut = generic.ReserveItemShortcut;
+    Require(generic.SingleScreen && shortcut.ButtonMask == NativeA32HidButtonMask(NativeA32HidButton::DpadUp) &&
+                shortcut.TouchX == 160U && shortcut.TouchY == 131U && shortcut.HoldRefreshes == 3U &&
+                !shortcut.ConsumeButton,
+            "the generic profile does not tap the reserve item at (160, 131) with D-pad Up");
+    Require(generic.ZlZrAsShoulders && !oot3d.ZlZrAsShoulders,
+            "ZL/ZR as L/R must be on for the generic profile and off for OoT3D");
+    {
+        NativeA32InputFrame frame;
+        frame.Hid.Buttons = NativeA32HidButtonMask(NativeA32HidButton::Zl) |
+                            NativeA32HidButtonMask(NativeA32HidButton::B);
+        MirrorZlZrToShoulders(frame);
+        Require((frame.Hid.Buttons & NativeA32HidButtonMask(NativeA32HidButton::L)) != 0U &&
+                    (frame.Hid.Buttons & NativeA32HidButtonMask(NativeA32HidButton::R)) == 0U &&
+                    (frame.Hid.Buttons & NativeA32HidButtonMask(NativeA32HidButton::B)) != 0U,
+                "ZL does not also press L, or pressed R");
+        frame.Hid.Buttons = NativeA32HidButtonMask(NativeA32HidButton::Zr);
+        MirrorZlZrToShoulders(frame);
+        Require((frame.Hid.Buttons & NativeA32HidButtonMask(NativeA32HidButton::R)) != 0U,
+                "ZR does not also press R");
+    }
+    Require(generic.RightStickTurnsCamera && !oot3d.RightStickTurnsCamera,
+            "right stick camera must be on for the generic profile and off for OoT3D");
+    {
+        const uint32_t left = NativeA32HidButtonMask(NativeA32HidButton::DpadLeft);
+        const uint32_t right = NativeA32HidButtonMask(NativeA32HidButton::DpadRight);
+        RightStickDpadState state;
+        const auto apply = [&](int16_t x, bool allowed) {
+            NativeA32InputFrame frame;
+            frame.Hid.Buttons = NativeA32HidButtonMask(NativeA32HidButton::B);
+            frame.CStick.X = x;
+            MirrorRightStickToDpad(frame, state, allowed);
+            Require((frame.Hid.Buttons & NativeA32HidButtonMask(NativeA32HidButton::B)) != 0U,
+                    "right stick camera dropped a button");
+            return frame.Hid.Buttons & (left | right);
+        };
+        Require(apply(60, true) == 0U, "right stick under half pressed the D-pad");
+        Require(apply(100, true) == right, "right stick past half did not hold D-pad right");
+        Require(apply(40, true) == right, "right stick released D-pad right above the release point");
+        Require(apply(20, true) == 0U, "right stick did not release D-pad right");
+        Require(apply(-154, true) == left, "right stick did not hold D-pad left");
+        Require(apply(-154, false) == 0U, "right stick pressed the D-pad outside a level");
+        Require(state.Held == 0, "right stick state kept outside a level");
+        Require(apply(-40, true) == 0U, "right stick resumed a hold after leaving a level");
+    }
+    {
+        // Controller tap latch: presses of the selected controller only,
+        // triggers past the threshold, cleared by Take.
+        ControllerTapLatch taps;
+        taps.ObserveButtonDown(3, 1);
+        Require(taps.Peek() == 0U, "tap latch recorded a press before a controller was selected");
+        taps.SetController(3, 6000);
+        taps.ObserveButtonDown(4, 1);
+        Require(taps.Peek() == 0U, "tap latch recorded another controller's press");
+        taps.ObserveButtonDown(3, 1);
+        taps.ObserveButtonDown(3, 15);
+        taps.ObserveTrigger(3, true, 5000);
+        Require(ControllerTapLatch::Has(taps.Peek(), 1) && !ControllerTapLatch::Has(taps.Peek(), 0) &&
+                    !ControllerTapLatch::Has(taps.Peek(), ControllerTapLatch::kLeftTrigger),
+                "tap latch: B, an invalid button or a light trigger");
+        taps.ObserveTrigger(3, false, 7000);
+        const uint32_t taken = taps.Take();
+        Require(ControllerTapLatch::Has(taken, 1) && ControllerTapLatch::Has(taken, ControllerTapLatch::kRightTrigger),
+                "tap latch lost a press");
+        Require(taps.Peek() == 0U, "tap latch not cleared by Take");
+    }
+    Require(generic.CrouchJumpBuffer && !oot3d.CrouchJumpBuffer,
+            "crouch-jump buffer must be on for the generic profile and off for OoT3D");
+    {
+        const uint32_t l = NativeA32HidButtonMask(NativeA32HidButton::L);
+        const uint32_t b = NativeA32HidButtonMask(NativeA32HidButton::B);
+        const auto run = [&](const std::vector<uint32_t>& in, bool allowed) {
+            CrouchJumpBufferState state;
+            std::vector<uint32_t> out;
+            for (const uint32_t buttons : in) {
+                NativeA32InputFrame frame;
+                frame.Hid.Buttons = buttons;
+                ApplyCrouchJumpBuffer(frame, state, allowed);
+                out.push_back(frame.Hid.Buttons);
+            }
+            return out;
+        };
+        // L and B together: B two refreshes after L.
+        auto out = run({0U, l | b, l | b, l | b, l | b, l}, true);
+        Require(out == std::vector<uint32_t>({0U, l, l, l | b, l | b, l}),
+                "crouch and jump together: jump not passed two refreshes after the crouch");
+        // B one refresh after L: passed one refresh later.
+        out = run({0U, l, l | b, l | b, l | b}, true);
+        Require(out == std::vector<uint32_t>({0U, l, l, l | b, l | b}),
+                "jump one refresh after the crouch not moved to two refreshes after it");
+        // B two refreshes after L: unchanged.
+        out = run({0U, l, l, l | b, l | b}, true);
+        Require(out == std::vector<uint32_t>({0U, l, l, l | b, l | b}),
+                "jump two refreshes after the crouch was changed");
+        // A tap of B released while held back is still passed for two refreshes.
+        out = run({0U, l | b, l, l, l, l}, true);
+        Require(out == std::vector<uint32_t>({0U, l, l, l | b, l | b, l}),
+                "a short jump tap held back was lost");
+        // Jump already held when the crouch comes: unchanged (a ground pound
+        // during a jump).
+        out = run({b, b, l | b, l | b}, true);
+        Require(out == std::vector<uint32_t>({b, b, l | b, l | b}),
+                "a held jump was changed by a crouch");
+        // Outside a level nothing changes.
+        out = run({0U, l | b, l | b, l | b}, false);
+        Require(out == std::vector<uint32_t>({0U, l | b, l | b, l | b}),
+                "crouch-jump buffer acted outside a level");
+    }
+    {
+        // Late controller read: no delay until a whole window of pair passes
+        // was seen, then the smallest slack minus the margin, capped; a near
+        // miss turns it off for the cooldown; a pass that is not a pair resets.
+        InputFrameDelay delay;
+        for (size_t i = 0; i + 1U < InputFrameDelay::kWindow; ++i) delay.Observe(true, 10.0, 0.0);
+        Require(delay.NextDelayMs() == 0.0, "frame delay before a full window");
+        delay.Observe(true, 8.0, 0.0);
+        Require(std::fabs(delay.NextDelayMs() - (8.0 - InputFrameDelay::kMarginMs)) < 1e-9,
+                "frame delay is the smallest slack minus the margin");
+        delay.Observe(true, 2.0, 5.0);   // slack 7 with the delay applied
+        Require(std::fabs(delay.NextDelayMs() - (7.0 - InputFrameDelay::kMarginMs)) < 1e-9,
+                "frame delay counts the applied delay into the slack");
+        for (size_t i = 0; i < InputFrameDelay::kWindow; ++i) delay.Observe(true, 40.0, 0.0);
+        Require(delay.NextDelayMs() == InputFrameDelay::kCapMs, "frame delay is capped");
+        delay.Observe(true, 0.2, 6.0);   // near miss
+        Require(delay.NextDelayMs() == 0.0, "a near miss stops the frame delay");
+        InputFrameDelay reset;
+        for (size_t i = 0; i < InputFrameDelay::kWindow; ++i) reset.Observe(true, 10.0, 0.0);
+        reset.Observe(false, 10.0, 0.0);
+        Require(reset.NextDelayMs() == 0.0, "a pass that is not a pair resets the frame delay");
+    }
+    const auto& character = generic.MapCharacterShortcut;
+    Require(character.ButtonMask == NativeA32HidButtonMask(NativeA32HidButton::Select) && character.TouchX == 292U &&
+                character.TouchY == 192U && character.ConsumeButton,
+            "the generic profile does not turn Select on the map into the Mario/Luigi tap only");
+
+    // --- pointer on the presented upper screen ---
+    // The mapper stands for CtrSingleScreenComposer::MapTouch: here one
+    // element, lower (100..220, 90..150), drawn 40 pixels to the right.
+    float seenX = -1.0F;
+    float seenY = -1.0F;
+    unsigned calls = 0;
+    const NativeA32SingleScreenTouchMapper mapper =
+        [&](float upperX, float upperY) -> std::optional<std::pair<uint16_t, uint16_t>> {
+        seenX = upperX;
+        seenY = upperY;
+        ++calls;
+        if (upperX < 140.0F || upperX > 260.0F || upperY < 90.0F || upperY > 150.0F) return std::nullopt;
+        return std::pair<uint16_t, uint16_t>{static_cast<uint16_t>(upperX - 40.0F), static_cast<uint16_t>(upperY)};
+    };
+    // 1280x720: the 400x240 upper screen is fitted to 1200x720 at x 40.
+    RequireTouch(MapHostPointerToSingleScreenTouch(640, 360, 1280, 720, true, mapper), true, true, 160, 120,
+                 "the window centre did not map through the upper screen's centre");
+    Require(std::fabs(seenX - 200.0F) < 0.01F && std::fabs(seenY - 120.0F) < 0.01F,
+            "the mapper was not given upper-screen coordinates");
+    RequireTouch(MapHostPointerToSingleScreenTouch(40 + 150 * 3, 100 * 3, 1280, 720, true, mapper), true, true, 110,
+                 100, "an element's point did not map to its lower-screen position");
+    RequireTouch(MapHostPointerToSingleScreenTouch(640, 360, 1280, 720, false, mapper), true, false, 160, 120,
+                 "a released pointer did not keep its mapped position");
+    RequireTouch(MapHostPointerToSingleScreenTouch(40 + 20 * 3, 20 * 3, 1280, 720, true, mapper), false, false, 0, 0,
+                 "a point with no lower-screen element became a touch");
+    calls = 0;
+    RequireTouch(MapHostPointerToSingleScreenTouch(20, 360, 1280, 720, true, mapper), false, false, 0, 0,
+                 "the pillarbox became a touch");
+    Require(calls == 0U, "the mapper was asked about a point outside the upper screen");
+    // 1920x1080 and a 4:3 window.
+    RequireTouch(MapHostPointerToSingleScreenTouch(960, 540, 1920, 1080, true, mapper), true, true, 160, 120,
+                 "the 1080p centre did not map");
+    RequireTouch(MapHostPointerToSingleScreenTouch(400, 300, 800, 600, true, mapper), true, true, 160, 120,
+                 "the 4:3 centre did not map");
+    RequireTouch(MapHostPointerToSingleScreenTouch(400, 30, 800, 600, true, mapper), false, false, 0, 0,
+                 "the letterbox became a touch");
+    RequireTouch(MapHostPointerToSingleScreenTouch(640, 360, 1280, 720, true, {}), false, false, 0, 0,
+                 "a missing mapper produced a touch");
+    RequireTouch(MapHostPointerToSingleScreenTouch(640, 360, 0, 720, true, mapper), false, false, 0, 0,
+                 "an invalid window size produced a touch");
+    // Widescreen 16:9: the picture is 426.67 upper-screen pixels wide and
+    // fills a 1280x720 window (3 window pixels per upper-screen pixel); the
+    // native 400 are its middle, so the window's left edge is x -13.33.
+    SetNativeA32SingleScreenPresentedWidth(400.0F * 16.0F / 15.0F);
+    RequireTouch(MapHostPointerToSingleScreenTouch(640, 360, 1280, 720, true, mapper), true, true, 160, 120,
+                 "the widescreen window centre did not map through the upper screen's centre");
+    Require(std::fabs(seenX - 200.0F) < 0.01F, "the widescreen centre is not upper-screen x 200");
+    (void)MapHostPointerToSingleScreenTouch(20, 360, 1280, 720, true, mapper);
+    Require(std::fabs(seenX - (20.0F / 3.0F - 40.0F / 3.0F)) < 0.01F,
+            "a point in the widescreen margin was not given as a negative x");
+    SetNativeA32SingleScreenPresentedWidth(400.0F);
+
+    const NativeA32SingleScreenTouchMapper outside = [](float, float) {
+        return std::optional<std::pair<uint16_t, uint16_t>>{std::pair<uint16_t, uint16_t>{320U, 240U}};
+    };
+    RequireTouch(MapHostPointerToSingleScreenTouch(640, 360, 1280, 720, true, outside), false, false, 0, 0,
+                 "a position outside the lower screen became a touch");
+
+    // --- D-pad Up taps the reserve item ---
+    const uint32_t up = NativeA32HidButtonMask(NativeA32HidButton::DpadUp);
+    const uint32_t a = NativeA32HidButtonMask(NativeA32HidButton::A);
+    const auto sample = [&](uint32_t buttons, bool allowed, bool consume, CtrTouchShortcutState& state,
+                            const CtrTitleTouchShortcut& which, bool realTouch = false) {
+        NativeA32InputFrame frame;
+        frame.Hid.Buttons = buttons;
+        if (realTouch) {
+            frame.Hid.TouchX = 10U;
+            frame.Hid.TouchY = 20U;
+            frame.Hid.TouchPressed = true;
+        }
+        const bool applied = ApplyCtrTitleTouchShortcut(frame, which, allowed, consume, state);
+        Require(applied == (frame.Hid.TouchPressed && !realTouch), "the return value does not match the sample");
+        return frame;
+    };
+    {
+        // Held for exactly three consumed refreshes, once per press.
+        CtrTouchShortcutState state;
+        auto frame = sample(a, true, true, state, shortcut);
+        Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == a, "a touch appeared without D-pad Up");
+        for (unsigned refresh = 0; refresh < 3U; ++refresh) {
+            frame = sample(up | a, true, true, state, shortcut);
+            Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 160U && frame.Hid.TouchY == 131U,
+                    "D-pad Up did not tap the reserve item");
+            Require(frame.Hid.Buttons == (up | a), "the shortcut changed the buttons");
+        }
+        for (unsigned refresh = 0; refresh < 5U; ++refresh) {
+            frame = sample(up, true, true, state, shortcut);
+            Require(!frame.Hid.TouchPressed, "holding D-pad Up kept or repeated the tap");
+        }
+        frame = sample(0U, true, true, state, shortcut);
+        Require(!frame.Hid.TouchPressed, "releasing D-pad Up tapped");
+        frame = sample(up, true, true, state, shortcut);
+        Require(frame.Hid.TouchPressed, "a second press did not tap again");
+    }
+    {
+        // A press shorter than the tap still gives the whole tap.
+        CtrTouchShortcutState state;
+        Require(sample(up, true, true, state, shortcut).Hid.TouchPressed &&
+                    sample(0U, true, true, state, shortcut).Hid.TouchPressed &&
+                    sample(0U, true, true, state, shortcut).Hid.TouchPressed &&
+                    !sample(0U, true, true, state, shortcut).Hid.TouchPressed,
+                "a short press did not give a three-refresh tap");
+    }
+    {
+        // Host polls a guest refresh does not consume do not use the tap up.
+        CtrTouchShortcutState state;
+        for (unsigned poll = 0; poll < 6U; ++poll) {
+            Require(sample(up, true, false, state, shortcut).Hid.TouchPressed, "an unconsumed poll lost the tap");
+        }
+        Require(state.RemainingRefreshes == 3U, "unconsumed polls used the tap up");
+        Require(sample(up, true, true, state, shortcut).Hid.TouchPressed &&
+                    sample(up, true, true, state, shortcut).Hid.TouchPressed &&
+                    sample(up, true, true, state, shortcut).Hid.TouchPressed &&
+                    !sample(up, true, true, state, shortcut).Hid.TouchPressed,
+                "the tap did not last three consumed refreshes");
+    }
+    {
+        // Not in a level: D-pad Up is menu navigation and taps nothing, also
+        // when the level layout appears while it is still held.
+        CtrTouchShortcutState state;
+        Require(!sample(up, false, true, state, shortcut).Hid.TouchPressed &&
+                    !sample(up, true, true, state, shortcut).Hid.TouchPressed,
+                "D-pad Up tapped outside a level or without a new press");
+        Require(sample(0U, true, true, state, shortcut).Hid.Buttons == 0U &&
+                    sample(up, true, true, state, shortcut).Hid.TouchPressed,
+                "a new press in a level did not tap");
+    }
+    {
+        // A real touch wins and the tap is not replayed after it.
+        CtrTouchShortcutState state;
+        auto frame = sample(up, true, true, state, shortcut, true);
+        Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 10U && frame.Hid.TouchY == 20U,
+                "the shortcut replaced a real touch");
+        frame = sample(up, true, true, state, shortcut, true);
+        frame = sample(up, true, true, state, shortcut, true);
+        Require(!sample(up, true, true, state, shortcut).Hid.TouchPressed, "the tap was replayed after a real touch");
+    }
+    {
+        // ConsumeButton: the title does not see the button while allowed.
+        auto consuming = shortcut;
+        consuming.ConsumeButton = true;
+        CtrTouchShortcutState state;
+        auto frame = sample(up | a, true, true, state, consuming);
+        Require(frame.Hid.TouchPressed && frame.Hid.Buttons == a, "the consumed button reached the title");
+        frame = sample(up | a, false, true, state, consuming);
+        Require(frame.Hid.Buttons == (up | a), "the button was consumed although the shortcut is not allowed");
+    }
+    {
+        // No shortcut (OoT3D): nothing changes, whatever the arguments.
+        CtrTouchShortcutState state;
+        const auto frame = sample(up | a, true, true, state, oot3d.ReserveItemShortcut);
+        Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == (up | a) && !state.ButtonHeld &&
+                    state.RemainingRefreshes == 0U,
+                "a profile without a shortcut changed the input");
+    }
+}
+
+} // namespace
+
+// L and R on the world map tap the world tab left or right of the selected one.
+void TestMapWorldShortcut() {
+    const uint32_t l = NativeA32HidButtonMask(NativeA32HidButton::L);
+    const uint32_t r = NativeA32HidButtonMask(NativeA32HidButton::R);
+    const uint32_t b = NativeA32HidButtonMask(NativeA32HidButton::B);
+    const auto sample = [&](uint32_t buttons, int selected, bool allowed, CtrMapWorldShortcutState& state,
+                            bool realTouch = false, bool ready = true) {
+        NativeA32InputFrame frame;
+        frame.Hid.Buttons = buttons;
+        if (realTouch) {
+            frame.Hid.TouchX = 10U;
+            frame.Hid.TouchY = 20U;
+            frame.Hid.TouchPressed = true;
+        }
+        const bool applied = ApplyCtrMapWorldShortcut(frame, selected, allowed, true, state, ready);
+        Require(applied == (frame.Hid.TouchPressed && !realTouch), "the return value does not match the sample");
+        return frame;
+    };
+    {
+        // R at world 3 (tab 2): tab 3 (x 140) for three refreshes, once per press;
+        // L and R never reach the title on the map.
+        CtrMapWorldShortcutState state;
+        for (unsigned refresh = 0; refresh < kCtrMapWorldTapRefreshes; ++refresh) {
+            const auto frame = sample(r | b, 2, true, state);
+            Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 140U && frame.Hid.TouchY == 24U,
+                    "R did not tap the next world's tab");
+            Require(frame.Hid.Buttons == b, "R reached the title on the map");
+        }
+        // Still held, and the selected tab moved: no second tap.
+        auto frame = sample(r, 3, true, state);
+        Require(!frame.Hid.TouchPressed, "holding R tapped again");
+        frame = sample(0U, 3, true, state);
+        frame = sample(l, 3, true, state);
+        Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 100U, "L did not tap the previous world's tab");
+    }
+    {
+        // At the first tab L does nothing, at the last R does nothing, an
+        // unknown tab taps nothing.
+        CtrMapWorldShortcutState state;
+        Require(!sample(l, 0, true, state).Hid.TouchPressed, "L at the first world tapped something");
+        Require(!sample(r, 7, true, state).Hid.TouchPressed, "R at the last world tapped something");
+        Require(!sample(r, -1, true, state).Hid.TouchPressed, "R with no known world tapped something");
+    }
+    {
+        // While the map still changes world (not ready): a press taps nothing,
+        // stays away from the title and is not kept for later; the next
+        // press after the map is at rest taps one tab (owner, 2026-12-02:
+        // quick presses skipped several worlds).
+        CtrMapWorldShortcutState state;
+        auto frame = sample(r, 3, true, state, false, false);
+        Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == 0U, "R tapped or reached the title while the map changed world");
+        frame = sample(r, 3, true, state);
+        Require(!frame.Hid.TouchPressed, "a press made while the map changed world was kept");
+        frame = sample(0U, 3, true, state);
+        frame = sample(r, 3, true, state);
+        Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 180U, "R at rest did not tap the next world's tab");
+    }
+    {
+        // Not on the map: L and R pass through and nothing is tapped.
+        CtrMapWorldShortcutState state;
+        const auto frame = sample(l | r, 3, false, state);
+        Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == (l | r), "the shortcut acted outside the map");
+    }
+    {
+        // A real touch wins.
+        CtrMapWorldShortcutState state;
+        const auto frame = sample(r, 2, true, state, true);
+        Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 10U, "the tap replaced a real touch");
+    }
+}
+
+int main(int argc, char** argv) {
+    if (argc == 4 && std::string_view(argv[1]) == "--emit-mouse-aim") {
+        EmitMouseAimTimeline(argv[2], argv[3]);
+        return 0;
+    }
+    Require(argc == 1, "usage: [--emit-mouse-aim FILE pitch|yaw]");
+    TestShoulderMappings();
+    TestMapWorldShortcut();
+    const auto mousePreset = NativeControlPreset(NativeControlProfile::KeyboardMouse);
+    const auto controllerPreset = NativeControlPreset(NativeControlProfile::Controller);
+    Require(mousePreset.NativeAimSource == NativeMotionSource::Mouse &&
+            mousePreset.FreeCameraSource == NativeMotionSource::Mouse && mousePreset.CaptureMouseInGameplay,
+            "keyboard/mouse preset must use mouse for aim and free camera");
+    Require(controllerPreset.NativeAimSource == NativeMotionSource::Automatic &&
+            controllerPreset.FreeCameraSource == NativeMotionSource::RightStick,
+            "controller preset must discover aiming sensors without changing free camera");
+    NativeControlHostInputState controllerMotion;
+    controllerMotion.RightStickX = 28000;
+    controllerMotion.ControllerMotion.GyroscopeValid = true;
+    controllerMotion.ControllerMotion.GyroscopeDegreesPerSecond = {-90, 0, -90};
+    const auto controllerMapped = MapNativeControlInput(controllerPreset, controllerMotion);
+    controllerMotion.ControllerMotion = {};
+    const auto withoutSensor = MapNativeControlInput(controllerPreset, controllerMotion);
+    Require(controllerMapped.CStick.X > 0 && controllerMapped.CStick.X == withoutSensor.CStick.X &&
+            controllerMapped.Hid.GyroscopeDegreesPerSecond[0] < -89.0F &&
+            std::abs(controllerMapped.Hid.GyroscopeDegreesPerSecond[1]) > 1.0F,
+            "controller preset must combine stick and gyro in aim, but not in camera");
+    controllerMotion.RightStickX = 0;
+    controllerMotion.ControllerMotion.GyroscopeValid = true;
+    controllerMotion.ControllerMotion.AccelerometerValid = true;
+    controllerMotion.ControllerMotion.GyroscopeDegreesPerSecond = {-12, 23, 5};
+    controllerMotion.ControllerMotion.Accelerometer = {0.1F, -0.95F, 0.2F};
+    const auto automaticMotion = MapNativeControlInput(controllerPreset, controllerMotion);
+    Require(automaticMotion.Hid.GyroscopeDegreesPerSecond == controllerMotion.ControllerMotion.GyroscopeDegreesPerSecond &&
+            automaticMotion.Hid.Accelerometer == controllerMotion.ControllerMotion.Accelerometer &&
+            automaticMotion.CStick.X == 0 && automaticMotion.CStick.Y == 0,
+            "factory controller preset requires manual setup/calibration for motion aiming");
+    auto explicitStick = controllerPreset;
+    explicitStick.NativeAimSource = NativeMotionSource::RightStick;
+    Require(MapNativeControlInput(explicitStick, controllerMotion).Hid.GyroscopeDegreesPerSecond == std::array<float, 3>{},
+            "automatic motion overrides explicit stick-only choice");
+    const auto defaults = NativeControlDefaults();
+    Require(defaults.ControllerEnabled && defaults.KeyboardEnabled && defaults.MouseEnabled &&
+                defaults.MovementStick == NativeAnalogStick::Left &&
+                defaults.NativeAimSource == NativeMotionSource::Automatic &&
+                defaults.FreeCameraSource == NativeMotionSource::Automatic &&
+                defaults.PreferredControllerGuid.empty(),
+            "fresh-install controls must accept all devices without a device-specific GUID");
+    NativeControlHostInputState defaultGamepad;
+    defaultGamepad.LeftStickX = 32767;
+    defaultGamepad.RightStickY = 32767;
+    const auto mappedDefaultGamepad = MapNativeControlInput(defaults, defaultGamepad);
+    Require(mappedDefaultGamepad.Hid.CirclePadX == 154 && mappedDefaultGamepad.CStick.Y == 154,
+            "fresh-install defaults discarded controller movement or camera axes");
+    const auto keyboardMouse =
+        NativeControlPreset(NativeControlProfile::KeyboardMouse);
+    Require(keyboardMouse.Profile ==
+                NativeControlProfile::KeyboardMouse &&
+                keyboardMouse.KeyboardEnabled &&
+                keyboardMouse.MouseEnabled &&
+                keyboardMouse.Bindings[static_cast<size_t>(
+                    NativeControlAction::MoveForward)]
+                        .KeyboardPrimary == NativeKeyboardKey::W &&
+                keyboardMouse.Bindings[static_cast<size_t>(
+                    NativeControlAction::A)]
+                        .Mouse == NativeMouseButton::Left,
+            "keyboard/mouse preset lost its canonical bindings");
+
+    std::size_t nativeDigitalActions = 0;
+    std::size_t nativeTouchShortcuts = 0;
+    for (std::size_t index = 0; index < kNativeControlActionCount; ++index) {
+        const auto action = static_cast<NativeControlAction>(index);
+        ThreeDsRecomp::Input::DigitalControl control;
+        if (MapNativeControlActionToThreeDsControl(action, &control)) {
+            ++nativeDigitalActions;
+            Require(ThreeDsRecomp::Input::NativeRouteFor(control).Channel !=
+                        ThreeDsRecomp::Input::NativeChannelKind::None,
+                    "an OoT3D binding targets no native 3DS channel");
+            NativeControlHostInputState host;
+            host.Actions[index] = true;
+            auto frame = MapNativeControlInput(keyboardMouse, host);
+            ApplyNativeControlShortcutTouch(host, frame);
+            Require(!frame.Hid.TouchPressed,
+                    "a regular native control became a title shortcut");
+            continue;
+        }
+
+        ++nativeTouchShortcuts;
+        NativeControlHostInputState host;
+        host.Actions[index] = true;
+        const auto page = ResolveNativeControlPageShortcut(host);
+        auto frame = MapNativeControlInput(keyboardMouse, host);
+        Require(!frame.Hid.TouchPressed,
+                "a title shortcut bypassed its native touch adapter");
+        ApplyNativeControlShortcutTouch(host, frame);
+        const auto expected = MapTopScreenPageShortcutToNativeTouch(page);
+        Require(page != NativeA32TopScreenPage::None && expected.Pressed &&
+                    frame.Hid.TouchPressed && frame.Hid.TouchX == expected.X &&
+                    frame.Hid.TouchY == expected.Y,
+                "an OoT3D convenience binding did not synthesize native touch");
+    }
+    Require(nativeDigitalActions ==
+                ThreeDsRecomp::Input::kDigitalControlCount &&
+                nativeTouchShortcuts == 3U,
+            "OoT3D actions are duplicated or missing from native routes");
+
+    NativeControlHostInputState mappedHost;
+    mappedHost.Actions[static_cast<size_t>(
+        NativeControlAction::MoveForward)] = true;
+    mappedHost.Actions[static_cast<size_t>(
+        NativeControlAction::MoveRight)] = true;
+    mappedHost.Actions[static_cast<size_t>(NativeControlAction::A)] = true;
+    mappedHost.Actions[static_cast<size_t>(
+        NativeControlAction::Start)] = true;
+    mappedHost.MouseDeltaX = 2;
+    mappedHost.MouseDeltaY = -1;
+    mappedHost.SamplePeriodSeconds = 0.01;
+    const auto mappedKeyboardMouse =
+        MapNativeControlInput(keyboardMouse, mappedHost);
+    Require(mappedKeyboardMouse.Hid.CirclePadX == 154 &&
+                mappedKeyboardMouse.Hid.CirclePadY == 154 &&
+                (mappedKeyboardMouse.Hid.Buttons &
+                 NativeA32HidButtonMask(NativeA32HidButton::A)) != 0U &&
+                (mappedKeyboardMouse.Hid.Buttons &
+                 NativeA32HidButtonMask(NativeA32HidButton::Start)) != 0U &&
+                mappedKeyboardMouse.CStick.X == 8 &&
+                mappedKeyboardMouse.CStick.Y == 4 &&
+                mappedKeyboardMouse.CStick.Kind ==
+                    NativeFreeCameraInputKind::Relative &&
+                mappedKeyboardMouse.Hid.GyroscopeValid &&
+                std::abs(
+                    mappedKeyboardMouse.Hid
+                        .GyroscopeDegreesPerSecond[0] +
+                    35.0F) < 0.001F &&
+                std::abs(
+                    mappedKeyboardMouse.Hid
+                        .GyroscopeDegreesPerSecond[1] +
+                    70.0F) < 0.001F,
+            "keyboard/mouse profile did not map movement, buttons and "
+            "native gyro units");
+
+    auto controllerConfig =
+        NativeControlPreset(NativeControlProfile::Controller);
+    controllerConfig.GyroscopeBiasDegreesPerSecond =
+        {1.0F, 2.0F, 3.0F};
+    NativeControlHostInputState controllerHost;
+    controllerHost.LeftStickX = 32767;
+    controllerHost.RightStickY = 32767;
+    controllerHost.ControllerMotion.GyroscopeDegreesPerSecond =
+        {11.0F, 22.0F, 33.0F};
+    controllerHost.ControllerMotion.GyroscopeValid = true;
+    controllerHost.ControllerMotion.Accelerometer =
+        {0.25F, -0.9F, 0.1F};
+    controllerHost.ControllerMotion.AccelerometerValid = true;
+    const auto mappedController =
+        MapNativeControlInput(controllerConfig, controllerHost);
+    Require(mappedController.Hid.CirclePadX == 154 &&
+                mappedController.CStick.Y == 154 &&
+                mappedController.Hid.GyroscopeValid &&
+                mappedController.Hid.AccelerometerValid &&
+                std::abs(
+                    mappedController.Hid.GyroscopeDegreesPerSecond[0] -
+                    -170.0F) < 0.001F &&
+                std::abs(
+                    mappedController.Hid.GyroscopeDegreesPerSecond[2] -
+                    (20.0F * std::sin(3.14159265358979323846 / 120.0) +
+                     30.0F * std::cos(3.14159265358979323846 / 120.0))) < 0.001F,
+            "automatic controller profile did not compose calibrated motion with C-stick");
+    auto motionOnlyControllerHost = controllerHost;
+    motionOnlyControllerHost.RightStickY = 0;
+    auto automaticControllerConfig = controllerConfig;
+    automaticControllerConfig.NativeAimSource = NativeMotionSource::Automatic;
+    const auto mappedControllerMotion =
+        MapNativeControlInput(automaticControllerConfig, motionOnlyControllerHost);
+    Require(mappedControllerMotion.Hid.GyroscopeValid &&
+                mappedControllerMotion.Hid.AccelerometerValid &&
+                std::abs(mappedControllerMotion.Hid
+                             .GyroscopeDegreesPerSecond[0] -
+                         10.0F) < 0.001F &&
+                std::abs(mappedControllerMotion.Hid
+                             .GyroscopeDegreesPerSecond[2] -
+                         30.0F) < 0.001F,
+            "automatic controller profile lost calibrated motion fallback");
+
+    auto rightStickAimConfig = controllerConfig;
+    rightStickAimConfig.NativeAimSource = NativeMotionSource::RightStick;
+    rightStickAimConfig.LookStickDeadZonePercent = 0;
+    rightStickAimConfig.RightStickAimMaximumDegreesPerSecond = 180.0F;
+    NativeControlHostInputState rightStickAimHost;
+    rightStickAimHost.RightStickX = 32767;
+    rightStickAimHost.RightStickY = 32767;
+    const auto transformedRightStickAim = MapNativeControlInput(
+        rightStickAimConfig, rightStickAimHost,
+        {.RightStickScale = 2.0F, .RightStickInvertX = true});
+    Require(transformedRightStickAim.Hid.GyroscopeValid &&
+                std::abs(transformedRightStickAim.Hid
+                             .GyroscopeDegreesPerSecond[0] +
+                         360.0F) < 0.001F &&
+                transformedRightStickAim.Hid.GyroscopeDegreesPerSecond[1] > 0.0F &&
+                std::abs(std::hypot(transformedRightStickAim.Hid.GyroscopeDegreesPerSecond[1],
+                                    transformedRightStickAim.Hid.GyroscopeDegreesPerSecond[2]) -
+                         360.0F) < 0.001F,
+            "profile transform did not scale and invert right-stick aim");
+    auto smoothedRightStickConfig = rightStickAimConfig;
+    smoothedRightStickConfig.FreeCameraSource = NativeMotionSource::RightStick;
+    NativeRightStickProfileState rightStickState;
+    NativeAimProfileTransform smoothingTransform;
+    smoothingTransform.RightStickSmoothingCoefficient = 0.5F;
+    const auto firstSmoothedFrame = MapNativeControlInput(
+        smoothedRightStickConfig, rightStickAimHost, smoothingTransform,
+        &rightStickState, true);
+    const auto heldSmoothedFrame = MapNativeControlInput(
+        smoothedRightStickConfig, rightStickAimHost, smoothingTransform,
+        &rightStickState, false);
+    const auto secondSmoothedFrame = MapNativeControlInput(
+        smoothedRightStickConfig, rightStickAimHost, smoothingTransform,
+        &rightStickState, true);
+    Require(firstSmoothedFrame.CStick.X == 154 &&
+                heldSmoothedFrame.CStick.X == 154 &&
+                secondSmoothedFrame.CStick.X == 154 &&
+                std::abs(std::hypot(firstSmoothedFrame.Hid.GyroscopeDegreesPerSecond[1],
+                                    firstSmoothedFrame.Hid.GyroscopeDegreesPerSecond[2]) -
+                         90.0F) < 0.001F,
+            "C-stick aiming smoothing contaminated free-camera input");
+
+    NativeControlHostInputState fastMouseHost;
+    fastMouseHost.MouseDeltaX = 100;
+    const auto fastMouseFrame = MapNativeControlInput(
+        keyboardMouse, fastMouseHost);
+    Require(fastMouseFrame.CStick.X == 400 &&
+                fastMouseFrame.CStick.Kind ==
+                    NativeFreeCameraInputKind::Relative,
+            "relative free-camera mouse input was clamped as an analog stick");
+    NativeFreeCameraInputAccumulator freeCameraInput;
+    freeCameraInput.Observe(
+        {12, -7, NativeFreeCameraInputKind::Relative});
+    freeCameraInput.Observe(
+        {0, 0, NativeFreeCameraInputKind::Relative});
+    freeCameraInput.Observe(
+        {5, 3, NativeFreeCameraInputKind::Relative});
+    const auto retainedMouseInput = freeCameraInput.Consume();
+    Require(retainedMouseInput.X == 17 && retainedMouseInput.Y == -4 &&
+                retainedMouseInput.Kind ==
+                    NativeFreeCameraInputKind::Relative &&
+                freeCameraInput.Peek().X == 0 &&
+                freeCameraInput.Peek().Y == 0 &&
+                freeCameraInput.RelativeSamplesObserved() == 2U &&
+                freeCameraInput.RelativeSamplesConsumed() == 1U,
+            "relative free-camera input was lost before camera consumption");
+    freeCameraInput.Observe(
+        {80, -40, NativeFreeCameraInputKind::Absolute});
+    const auto heldAnalogInput = freeCameraInput.Consume();
+    Require(heldAnalogInput.X == 80 && heldAnalogInput.Y == -40 &&
+                freeCameraInput.Peek().X == 80 &&
+                freeCameraInput.Peek().Y == -40,
+            "held analog free-camera input was consumed as a mouse delta");
+    Require(ResolveNativeGameplayMouseOwnership(false, false, true, true) &&
+                !ResolveNativeGameplayMouseOwnership(true, false, true,
+                                                     true) &&
+                !ResolveNativeGameplayMouseOwnership(false, true, true,
+                                                     true),
+            "gameplay mouse ownership did not respect frontend and host GUI");
+    const auto unchangedPhysicalMotion = MapNativeControlInput(
+        automaticControllerConfig, motionOnlyControllerHost,
+        {.RightStickScale = 2.0F,
+         .RightStickInvertX = true,
+         .RightStickInvertY = true});
+    Require(std::abs(unchangedPhysicalMotion.Hid
+                         .GyroscopeDegreesPerSecond[0] -
+                     10.0F) < 0.001F &&
+                std::abs(unchangedPhysicalMotion.Hid
+                             .GyroscopeDegreesPerSecond[2] -
+                         30.0F) < 0.001F,
+            "right-stick profile transform contaminated physical motion");
+
+    std::string serializedControls;
+    std::string controlsError;
+    controllerConfig.PreferredControllerGuid = "test-pad";
+    controllerConfig.PreferredControllerSerial = "aa01";
+    Require(SerializeNativeControlConfigText(
+                controllerConfig, &serializedControls, &controlsError),
+            controlsError);
+    NativeControlConfig parsedControls;
+    Require(ParseNativeControlConfigText(
+                R"({"schema":"oot3d_native_controls_v1","profile":"controller","controller_guid":"legacy"})",
+                &parsedControls, &controlsError) &&
+                parsedControls.PreferredControllerGuid == "legacy" &&
+                parsedControls.PreferredControllerSerial.empty(),
+            "legacy GUID-only configuration did not load");
+    Require(ParseNativeControlConfigText(
+                serializedControls, &parsedControls, &controlsError) &&
+                parsedControls.Profile ==
+                    NativeControlProfile::Controller &&
+                parsedControls.PreferredControllerGuid == "test-pad" &&
+                parsedControls.PreferredControllerSerial == "aa01" &&
+                parsedControls.GyroscopeBiasDegreesPerSecond ==
+                    controllerConfig.GyroscopeBiasDegreesPerSecond,
+            "native control JSON did not round-trip");
+    for (const auto& config : {defaults, keyboardMouse}) {
+        Require(SerializeNativeControlConfigText(config, &serializedControls, &controlsError) &&
+                    ParseNativeControlConfigText(serializedControls, &parsedControls, &controlsError) &&
+                    parsedControls == config,
+                "control persistence changed combined defaults or an explicit keyboard-only preference");
+    }
+
+    Require(ParseNativeControlConfigText(
+                R"({"schema":"oot3d_native_controls_v1","profile":"controller","free_camera":{"source":"controller_motion","motion_sensitivity":4}})",
+                &parsedControls, &controlsError) &&
+                parsedControls.FreeCameraSource == NativeMotionSource::RightStick,
+            "legacy motion camera profile was not migrated");
+    parsedControls.FreeCameraSource = NativeMotionSource::ControllerAccelerometer;
+    NativeControlConfigRuntime migratedCamera({}, parsedControls);
+    Require(migratedCamera.Snapshot().Config.FreeCameraSource == NativeMotionSource::RightStick &&
+                migratedCamera.Preview(parsedControls, &controlsError) &&
+                migratedCamera.Snapshot().Config.FreeCameraSource == NativeMotionSource::RightStick &&
+                SerializeNativeControlConfigText(parsedControls, &serializedControls, &controlsError) &&
+                serializedControls.find("motion_sensitivity") == std::string::npos,
+            "programmatic camera profile or serialization retained motion routing");
+
+    RequireTouch(MapHostPointerToNativeA32Touch(160, 0, 1280, 720, true),
+                 true, true, 0, 0,
+                 "720p presentation origin did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(1119, 719, 1280, 720, true),
+                 true, true, 319, 239,
+                 "720p presentation extent did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(640, 360, 1280, 720, true),
+                 true, true, 160, 120,
+                 "720p presentation center did not map to native touch");
+    // A generic title's lower screen is a picture-in-picture at the window's
+    // bottom-right (PlaceUiPictureInPicture: 320x240 at 945.6, 465.6 in 720p);
+    // a click there is the 3DS touch, anywhere else is no touch (SM3DL).
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     1106, 586, 1280, 720, true,
+                     NativeA32TouchPresentation::LowerScreenPictureInPicture),
+                 true, true, 160, 120,
+                 "the picture-in-picture center did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     946, 466, 1280, 720, true,
+                     NativeA32TouchPresentation::LowerScreenPictureInPicture),
+                 true, true, 0, 0,
+                 "the picture-in-picture origin did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     640, 360, 1280, 720, true,
+                     NativeA32TouchPresentation::LowerScreenPictureInPicture),
+                 false, false, 0, 0,
+                 "a click on the top screen became a lower-screen touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(159, 360, 1280, 720, true),
+                 false, false, 0, 0,
+                 "left pillarbox accepted a native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(1120, 360, 1280, 720, true),
+                 false, false, 0, 0,
+                 "right pillarbox accepted a native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(1920, 1080, 3840, 2160, true),
+                 true, true, 160, 120,
+                 "4K presentation center did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(799, 599, 800, 600, true),
+                 true, true, 319, 239,
+                 "4:3 presentation extent did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(33, 350, 1000, 700, true),
+                 false, false, 0, 0,
+                 "fractional left pillarbox accepted a native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(34, 350, 1000, 700, true),
+                 true, true, 0, 120,
+                 "fractional presentation origin did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(966, 699, 1000, 700, true),
+                 true, true, 319, 239,
+                 "fractional presentation extent did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(967, 350, 1000, 700, true),
+                 false, false, 0, 0,
+                 "fractional right pillarbox accepted a native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(960, 540, 1920, 1080, false),
+                 true, false, 160, 120,
+                 "released pointer did not preserve its mapped position");
+    RequireTouch(MapHostPointerToNativeA32Touch(0, 0, 0, 1080, true), false,
+                 false, 0, 0,
+                 "invalid host extent accepted a native touch");
+    const auto topScreenPresentation =
+        NativeA32TouchPresentation::TopScreen400x240;
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     400, 663, 1280, 720, true, topScreenPresentation),
+                 true, true, 96, 221,
+                 "widescreen TopScreen Gear target did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     640, 663, 1280, 720, true, topScreenPresentation),
+                 true, true, 160, 221,
+                 "widescreen TopScreen Map target did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     880, 663, 1280, 720, true, topScreenPresentation),
+                 true, true, 224, 221,
+                 "widescreen TopScreen Items target did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     308, 643, 1024, 768, true, topScreenPresentation),
+                 true, true, 96, 221,
+                 "4:3 TopScreen Gear target did not map to native touch");
+    RequireTouch(MapHostPointerToNativeA32Touch(
+                     512, 76, 1024, 768, true, topScreenPresentation),
+                 false, false, 0, 0,
+                 "TopScreen letterbox accepted a native touch");
+    RequireTouch(MapTopScreenPageShortcutToNativeTouch(
+                     NativeA32TopScreenPage::Gear),
+                 true, true, 96, 221,
+                 "Gear shortcut did not preserve the native touch target");
+    RequireTouch(MapTopScreenPageShortcutToNativeTouch(
+                     NativeA32TopScreenPage::Map),
+                 true, true, 160, 221,
+                 "Map shortcut did not preserve the native touch target");
+    RequireTouch(MapTopScreenPageShortcutToNativeTouch(
+                     NativeA32TopScreenPage::Items),
+                 true, true, 224, 221,
+                 "Items shortcut did not preserve the native touch target");
+    RequireTouch(MapTopScreenPageShortcutToNativeTouch(
+                     NativeA32TopScreenPage::None),
+                 false, false, 0, 0,
+                 "inactive page shortcut synthesized a touch");
+    Require(IsTopScreenStartRoutingMode(0U) &&
+                !IsTopScreenStartRoutingMode(1U) &&
+                !IsTopScreenStartRoutingMode(2U),
+            "TopScreen START routing must leave the title demo's START alone");
+    Require(IsTopScreenGameplayInputMode(0U) &&
+                IsTopScreenGameplayInputMode(1U) &&
+                !IsTopScreenGameplayInputMode(2U) &&
+                !IsTopScreenGameplayInputMode(UINT32_MAX),
+            "TopScreen gameplay input mode gate drifted");
+
+    NativeA32PolledButtonLatch heldStart;
+    ObserveNativeA32PolledButton(true, heldStart);
+    Require(ResolveNativeA32PolledButton(true, heldStart) &&
+                !heldStart.PendingPressed &&
+                heldStart.ObservedPresses == 1U &&
+                heldStart.RecoveredShortPresses == 0U,
+            "held host START did not reach its first guest refresh");
+    Require(ResolveNativeA32PolledButton(true, heldStart),
+            "held host START became a one-refresh pulse");
+    ObserveNativeA32PolledButton(false, heldStart);
+    Require(!ResolveNativeA32PolledButton(false, heldStart),
+            "released host START remained asserted");
+
+    NativeA32PolledButtonLatch shortStart;
+    ObserveNativeA32PolledButton(true, shortStart);
+    ObserveNativeA32PolledButton(false, shortStart);
+    Require(ResolveNativeA32PolledButton(false, shortStart) &&
+                !shortStart.PendingPressed &&
+                shortStart.ObservedPresses == 1U &&
+                shortStart.RecoveredShortPresses == 1U,
+            "START tap between guest refreshes was lost");
+    Require(!ResolveNativeA32PolledButton(false, shortStart),
+            "recovered short START tap was delivered more than once");
+
+    NativeA32InputFrame defaultStart;
+    TopScreenStartRoutingState startRouting;
+    defaultStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(defaultStart, false, false, false, true,
+                               startRouting);
+    Require(defaultStart.Hid.Buttons ==
+                NativeA32HidButtonMask(NativeA32HidButton::Start) &&
+                !defaultStart.Hid.TouchPressed &&
+                !startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "default profile did not preserve native START");
+    startRouting = {};
+
+    Require(ResolveNativeA32TouchInputEnabled(false, true, false, false),
+            "default profile ignored native touch ownership");
+    Require(!ResolveNativeA32TouchInputEnabled(true, true, false, false),
+            "TopScreen gameplay inherited broad native touch ownership");
+    Require(ResolveNativeA32TouchInputEnabled(true, true, true, false) &&
+                ResolveNativeA32TouchInputEnabled(true, true, false, true),
+            "TopScreen did not retain frontend or pause-page touch ownership");
+
+    // TopScreen 2.1.1 reopens the last page that owned the pause UI
+    // (005E21C8): Items first, then Gear, then Map; other states keep it.
+    {
+        TopScreenStartRoutingState pageMemory;
+        const auto opened = [&](bool items, bool gear, bool map) {
+            ObserveTopScreenStartRoutingPage(items, gear, map, pageMemory);
+            NativeA32InputFrame start;
+            start.Hid.Buttons = NativeA32HidButtonMask(NativeA32HidButton::Start);
+            ReleaseTopScreenStartRoutingLatch(false, pageMemory);
+            ApplyTopScreenStartRouting(start, true, true, false, true, pageMemory);
+            Require(pageMemory.OpenRequested && !start.Hid.TouchPressed,
+                    "START did not capture a request without synthetic touch");
+            return pageMemory.LastPage;
+        };
+        Require(opened(false, false, false) == NativeA32TopScreenPage::Items &&
+                    opened(false, true, false) == NativeA32TopScreenPage::Gear &&
+                    opened(false, false, false) == NativeA32TopScreenPage::Gear &&
+                    opened(false, false, true) == NativeA32TopScreenPage::Map &&
+                    opened(true, true, true) == NativeA32TopScreenPage::Items,
+                "TopScreen START did not reopen the last native pause page");
+    }
+
+    NativeA32InputFrame gameplayStart;
+    gameplayStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::A) |
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(gameplayStart, true, true, false, false,
+                               startRouting);
+    Require(gameplayStart.Hid.Buttons ==
+                (NativeA32HidButtonMask(NativeA32HidButton::A) |
+                 NativeA32HidButtonMask(NativeA32HidButton::Start)) &&
+                !gameplayStart.Hid.TouchPressed &&
+                !startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "presentation-only frame consumed TopScreen gameplay START");
+
+    ApplyTopScreenStartRouting(gameplayStart, true, true, false, true,
+                               startRouting);
+    Require(gameplayStart.Hid.Buttons ==
+                NativeA32HidButtonMask(NativeA32HidButton::A) &&
+                !gameplayStart.Hid.TouchPressed &&
+                startRouting.OpenRequested &&
+                startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "TopScreen gameplay START did not request the last page");
+
+    NativeA32InputFrame continuedOpeningStart;
+    continuedOpeningStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(continuedOpeningStart, true, true, false, true,
+                               startRouting);
+    Require(continuedOpeningStart.Hid.Buttons == 0U &&
+                !continuedOpeningStart.Hid.TouchPressed &&
+                !startRouting.OpenRequested &&
+                startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "held opening START repeated its request or synthesized touch");
+
+    NativeA32InputFrame heldOpeningStart;
+    heldOpeningStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(heldOpeningStart, true, false, false, true,
+                               startRouting);
+    Require(heldOpeningStart.Hid.Buttons == 0U &&
+                !heldOpeningStart.Hid.TouchPressed &&
+                startRouting.OpenGestureHeld,
+            "transient ownership gap duplicated TopScreen opening START");
+
+    NativeA32InputFrame stillHeldOpeningStart;
+    stillHeldOpeningStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(stillHeldOpeningStart, true, false, true, true,
+                               startRouting);
+    Require(stillHeldOpeningStart.Hid.Buttons == 0U &&
+                !stillHeldOpeningStart.Hid.TouchPressed &&
+                startRouting.OpenGestureHeld,
+            "held TopScreen opening START reached the new pause owner");
+
+    NativeA32InputFrame releasedOpeningStart;
+    ApplyTopScreenStartRouting(releasedOpeningStart, true, false, true, false,
+                               startRouting);
+    Require(startRouting.OpenGestureHeld,
+            "presentation-only release cleared TopScreen START latch");
+    ApplyTopScreenStartRouting(releasedOpeningStart, true, false, true, true,
+                               startRouting);
+    Require(!startRouting.OpenGestureHeld,
+            "TopScreen opening START latch survived release");
+
+    NativeA32InputFrame pauseStart;
+    pauseStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(pauseStart, true, false, true, true,
+                               startRouting);
+    Require(pauseStart.Hid.Buttons ==
+                NativeA32HidButtonMask(NativeA32HidButton::Start) &&
+                !pauseStart.Hid.TouchPressed,
+            "TopScreen pause START did not remain native");
+
+    MarkTopScreenStartCloseGestureConsumed(startRouting);
+    NativeA32InputFrame heldClosingStart;
+    heldClosingStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(heldClosingStart, true, true, false, true,
+                               startRouting);
+    Require(heldClosingStart.Hid.Buttons == 0U &&
+                !heldClosingStart.Hid.TouchPressed &&
+                !startRouting.OpenGestureHeld &&
+                startRouting.CloseGestureHeld,
+            "held closing START reopened the TopScreen pause page");
+    NativeA32InputFrame releasedClosingStart;
+    ApplyTopScreenStartRouting(releasedClosingStart, true, true, false, true,
+                               startRouting);
+    Require(!startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "closing START latch survived the physical release");
+
+    MarkTopScreenStartOpenGestureConsumed(startRouting);
+    ReleaseTopScreenStartRoutingLatch(true, startRouting);
+    Require(startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "poll-rate latch release fired while START was still held");
+    ReleaseTopScreenStartRoutingLatch(false, startRouting);
+    Require(!startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "poll-rate latch release ignored the physical release");
+    NativeA32InputFrame repressedStart;
+    repressedStart.Hid.Buttons =
+        NativeA32HidButtonMask(NativeA32HidButton::Start);
+    ApplyTopScreenStartRouting(repressedStart, true, true, false, true,
+                               startRouting);
+    Require(!repressedStart.Hid.TouchPressed && startRouting.OpenRequested &&
+                startRouting.OpenGestureHeld &&
+                !startRouting.CloseGestureHeld,
+            "START re-press after a poll-rate release was swallowed");
+
+    ReleaseTopScreenStartRoutingLatch(false, startRouting);
+
+    // A held START that began outside gameplay does not become a fresh edge.
+    {
+        TopScreenStartRoutingState route;
+        NativeA32InputFrame sample;
+        sample.Hid.Buttons = NativeA32HidButtonMask(NativeA32HidButton::Start);
+        ApplyTopScreenStartRouting(sample, true, false, false, true, route);
+        Require(!route.OpenRequested, "ineligible START requested a page");
+        ApplyTopScreenStartRouting(sample, true, true, false, true, route);
+        Require(!route.OpenRequested, "held START became an edge on entering gameplay");
+        ReleaseTopScreenStartRoutingLatch(false, route);
+        sample.Hid.TouchPressed = true;
+        sample.Hid.TouchX = 31U;
+        sample.Hid.TouchY = 47U;
+        ApplyTopScreenStartRouting(sample, true, true, false, true, route);
+        Require(route.OpenRequested && sample.Hid.TouchPressed &&
+                    sample.Hid.TouchX == 31U && sample.Hid.TouchY == 47U,
+                "START changed an independent native touch sample");
+        sample.Hid.Buttons = 0U;
+        ApplyTopScreenStartRouting(sample, true, true, false, true, route);
+        Require(!route.OpenRequested && !route.OpenGestureHeld,
+                "short START request or gesture survived its consuming sample");
+    }
+
+    // One-screen title: the withheld version choice receives nothing until a
+    // START, A or touch press reveals it; that press never reaches the guest.
+    {
+        const uint32_t start = NativeA32HidButtonMask(NativeA32HidButton::Start);
+        const uint32_t a = NativeA32HidButtonMask(NativeA32HidButton::A);
+        const uint32_t right = NativeA32HidButtonMask(NativeA32HidButton::DpadRight);
+        TopScreenVersionChoiceRevealState reveal;
+        NativeA32InputFrame idle;
+        idle.Hid.Buttons = right;
+        idle.Hid.CirclePadX = 120;
+        Require(!ApplyTopScreenVersionChoiceReveal(idle, true, false, reveal) &&
+                    idle.Hid.Buttons == 0U && idle.Hid.CirclePadX == 0 &&
+                    !reveal.GestureHeld,
+                "withheld version choice received navigation");
+        NativeA32InputFrame press;
+        press.Hid.Buttons = start;
+        Require(ApplyTopScreenVersionChoiceReveal(press, true, false, reveal) &&
+                    press.Hid.Buttons == 0U && reveal.GestureHeld,
+                "START did not reveal the version choice");
+        NativeA32InputFrame held;
+        held.Hid.Buttons = start | right;
+        Require(!ApplyTopScreenVersionChoiceReveal(held, false, false, reveal) &&
+                    held.Hid.Buttons == 0U,
+                "the revealing START reached the revealed choice");
+        NativeA32InputFrame released;
+        released.Hid.Buttons = right;
+        Require(!ApplyTopScreenVersionChoiceReveal(released, false, false, reveal) &&
+                    released.Hid.Buttons == right && !reveal.GestureHeld,
+                "input after the revealing release was withheld");
+        NativeA32InputFrame confirm;
+        confirm.Hid.Buttons = a;
+        Require(!ApplyTopScreenVersionChoiceReveal(confirm, false, false, reveal) &&
+                    confirm.Hid.Buttons == a,
+                "A did not reach the revealed choice");
+        TopScreenVersionChoiceRevealState touchReveal;
+        NativeA32InputFrame touch;
+        touch.Hid.TouchPressed = true;
+        touch.Hid.TouchX = 100U;
+        Require(ApplyTopScreenVersionChoiceReveal(touch, true, false, touchReveal) &&
+                    !touch.Hid.TouchPressed,
+                "a touch did not reveal the version choice");
+        TopScreenVersionChoiceRevealState aReveal;
+        NativeA32InputFrame aPress;
+        aPress.Hid.Buttons = a;
+        Require(ApplyTopScreenVersionChoiceReveal(aPress, true, false, aReveal) &&
+                    aPress.Hid.Buttons == 0U,
+                "A did not reveal the version choice");
+        // START on the title prompt reaches the game (which brings the panels
+        // in) and is the reveal; holding it must not confirm a panel.
+        TopScreenVersionChoiceRevealState promptReveal;
+        NativeA32InputFrame promptStart;
+        promptStart.Hid.Buttons = start;
+        Require(ApplyTopScreenVersionChoiceReveal(promptStart, false, true, promptReveal) &&
+                    promptStart.Hid.Buttons == start && promptReveal.GestureHeld,
+                "START on the title prompt was not passed and counted as the reveal");
+        NativeA32InputFrame promptHeld;
+        promptHeld.Hid.Buttons = start;
+        Require(!ApplyTopScreenVersionChoiceReveal(promptHeld, false, false, promptReveal) &&
+                    promptHeld.Hid.Buttons == 0U,
+                "the held prompt START reached the panels");
+        NativeA32InputFrame promptIdle;
+        promptIdle.Hid.Buttons = right;
+        Require(!ApplyTopScreenVersionChoiceReveal(promptIdle, false, true, aReveal) &&
+                    promptIdle.Hid.Buttons == right,
+                "the title prompt withheld unrelated input");
+    }
+
+    const auto path = std::filesystem::temp_directory_path() /
+                      "oot3d_native_a32_input_timeline.json";
+    const auto controlsPath = std::filesystem::temp_directory_path() /
+                              "oot3d_native_controls_test.json";
+    std::filesystem::remove(controlsPath);
+    {
+        NativeControlConfigRuntime runtime(controlsPath, keyboardMouse);
+        auto preview = keyboardMouse;
+        preview.MouseFreeCameraUnitsPerPixel = 7.0F;
+        const auto initialRevision = runtime.Snapshot().Revision;
+        Require(runtime.Preview(preview, &controlsError) &&
+                    runtime.Snapshot().Revision == initialRevision + 1U &&
+                    runtime.Snapshot().Config == preview &&
+                    !std::filesystem::exists(controlsPath),
+                "control live preview was not isolated from persistence");
+        NativeControlDeviceDescriptor calibratedDevice{1, "gyro-pad", "Motion pad", true, true, "unit1", true};
+        runtime.ObserveDevices({calibratedDevice});
+        runtime.BeginMotionCalibration();
+        NativeControlMotionObservation observation;
+        observation.GyroscopeDegreesPerSecond = {1.0F, -2.0F, 3.0F};
+        observation.GyroscopeValid = true;
+        observation.Accelerometer = {0.1F, -0.95F, 0.2F};
+        observation.AccelerometerValid = true;
+        for (uint32_t sample = 0; sample < 60U; ++sample) {
+            runtime.ObserveMotion(observation);
+        }
+        const auto calibrated = runtime.Snapshot().Config;
+        Require(!runtime.CalibrationStatus().Active &&
+                    runtime.CalibrationStatus()
+                        .LastCalibrationSucceeded &&
+                    calibrated.GyroscopeBiasDegreesPerSecond ==
+                        observation.GyroscopeDegreesPerSecond &&
+                    calibrated.AccelerometerNeutral ==
+                        observation.Accelerometer &&
+                    std::filesystem::is_regular_file(controlsPath),
+                "motion calibration did not average and persist samples");
+        Require(calibrated.CalibrationControllerGuid == "gyro-pad" &&
+                calibrated.CalibrationControllerSerial == "unit1" &&
+                ControlsForDevice(calibrated, &calibratedDevice).GyroscopeBiasDegreesPerSecond ==
+                    observation.GyroscopeDegreesPerSecond,
+                "calibration was not associated with selected device");
+        calibratedDevice.Serial = "unit2";
+        Require(ControlsForDevice(calibrated, &calibratedDevice).GyroscopeBiasDegreesPerSecond ==
+                    std::array<float, 3>{}, "calibration leaked to another physical controller");
+        NativeControlConfig reloaded;
+        Require(LoadNativeControlConfig(controlsPath, &reloaded, &controlsError) && reloaded == calibrated,
+                "device-scoped calibration round trip");
+        runtime.BeginMotionCalibration();
+        runtime.ObserveDevices({});
+        Require(!runtime.CalibrationStatus().Active && !runtime.CalibrationStatus().Error.empty(),
+                "disconnect did not cancel calibration");
+        runtime.ObserveDevices({calibratedDevice});
+        observation.GyroscopeValid = false;
+        runtime.BeginMotionCalibration();
+        for (uint32_t sample = 0; sample < 60U; ++sample) runtime.ObserveMotion(observation);
+        Require(runtime.Snapshot().Config.GyroscopeBiasDegreesPerSecond == std::array<float, 3>{},
+                "partial calibration reused the previous controller's unavailable sensor bias");
+        runtime.BeginMotionCalibration();
+        Require(runtime.ResetMotionCalibration(&controlsError) && !runtime.CalibrationStatus().Active &&
+                runtime.Snapshot().Config.CalibrationControllerGuid.empty(),
+                "reset left pending calibration able to overwrite neutral values");
+        auto invalidTouch = calibrated;
+        invalidTouch.ControllerTouchpadIndex = -1;
+        Require(!ValidateNativeControlConfig(invalidTouch, &controlsError), "invalid touchpad index accepted");
+    }
+    WriteText(path, R"json({
+  "schema": "oot3d.native_game.input_timeline.v1",
+  "segments": [
+    {
+      "start_frame": 3,
+      "end_frame_exclusive": 6,
+      "buttons": ["a", "start"],
+      "topscreen_zr": true,
+      "circle_x": 1.0,
+      "circle_y": -0.5,
+      "right_x": 0.25,
+      "right_y": -0.75,
+      "touch": {"pressed": true, "x": 319, "y": 239}
+    },
+    {
+      "start_frame": 8,
+      "end_frame_exclusive": 9,
+      "buttons": ["b"]
+    }
+  ]
+})json");
+
+    const auto timeline = NativeA32InputTimeline::LoadFile(path);
+    Require(timeline.Enabled() && timeline.SegmentCount() == 2U,
+            "valid native input timeline was not loaded");
+    Require(timeline.FrameOrigin() ==
+                NativeA32InputTimelineFrameOrigin::Guest,
+            "legacy timeline did not retain guest-frame origin");
+    const auto gap = timeline.Sample(2, 1002);
+    Require(gap.Scripted && gap.ScriptSegmentIndex == -1 &&
+                gap.Hid.Buttons == 0U,
+            "scripted timeline gap did not resolve to neutral input");
+    const auto active = timeline.Sample(3, 1003);
+    Require(active.ScriptSegmentIndex == 0 &&
+                active.Hid.Buttons ==
+                    (NativeA32HidButtonMask(NativeA32HidButton::A) |
+                     NativeA32HidButtonMask(NativeA32HidButton::Start) |
+                     ThreeDsRecomp::Input::ButtonMask(
+                         ThreeDsRecomp::Input::Button::Zr)) &&
+                active.Hid.CirclePadX == 154 &&
+                active.Hid.CirclePadY == -77 &&
+                ThreeDsRecomp::Input::IsButtonHeld(
+                    active, ThreeDsRecomp::Input::Button::Zr) &&
+                !ThreeDsRecomp::Input::IsButtonHeld(
+                    active, ThreeDsRecomp::Input::Button::Zl) &&
+                active.CStick.X == 39 &&
+                active.CStick.Y == -116 &&
+                active.Hid.TouchPressed && active.Hid.TouchX == 319U &&
+                active.Hid.TouchY == 239U,
+            "native input segment payload was decoded incorrectly");
+
+    NativeA32InputDiagnostics diagnostics;
+    diagnostics.Observe(gap);
+    diagnostics.Observe(active);
+    Require(diagnostics.SampledFrameCount == 2U &&
+                diagnostics.ScriptedFrameCount == 2U &&
+                diagnostics.ActiveSegmentFrameCount == 1U &&
+                diagnostics.ButtonFrameCount == 1U &&
+                diagnostics.CirclePadFrameCount == 1U &&
+                diagnostics.TouchFrameCount == 1U,
+            "native input diagnostics did not preserve sampled states");
+
+    WriteText(path, R"json({
+  "schema": "oot3d.native_game.input_timeline.v1",
+  "frame_origin": "run",
+  "segments": [{"start_frame": 3, "end_frame_exclusive": 4,
+                "buttons": ["a"]}]
+})json");
+    const auto runTimeline = NativeA32InputTimeline::LoadFile(path);
+    Require(runTimeline.FrameOrigin() ==
+                NativeA32InputTimelineFrameOrigin::Run &&
+                runTimeline.Sample(3, 2).ScriptSegmentIndex == -1 &&
+                runTimeline.Sample(1003, 3).ScriptSegmentIndex == 0,
+            "run-relative input timeline used the guest frame");
+
+    WriteText(path, R"json({
+      "schema": "oot3d.native_game.input_timeline.v1",
+      "segments": [{"start_frame": 0, "end_frame_exclusive": 2,
+        "buttons": ["zr", "zl"], "gyroscope_dps": [10, -20, 30],
+        "accelerometer_g": [0.5, -1, 0.25]}]
+    })json");
+    const auto sensorTimeline = NativeA32InputTimeline::LoadFile(path);
+    const auto sensorFrame = sensorTimeline.Sample(0, 0);
+    Require(ThreeDsRecomp::Input::IsButtonHeld(sensorFrame, ThreeDsRecomp::Input::Button::Zr) &&
+            ThreeDsRecomp::Input::IsButtonHeld(sensorFrame, ThreeDsRecomp::Input::Button::Zl),
+            "absent legacy TopScreen aliases cleared explicit native shoulder buttons");
+    Require(sensorFrame.Hid.GyroscopeValid && sensorFrame.Hid.AccelerometerValid &&
+            sensorFrame.Hid.GyroscopeDegreesPerSecond == std::array<float, 3>{10, -20, 30} &&
+            sensorFrame.Hid.Accelerometer == std::array<float, 3>{0.5F, -1, 0.25F} &&
+            !sensorTimeline.Sample(2, 2).Hid.GyroscopeValid,
+            "timeline sensor units or sample lifetime changed");
+    WriteText(path, R"json({
+      "schema": "oot3d.native_game.input_timeline.v1",
+      "segments": [{"start_frame": 0, "end_frame_exclusive": 2, "gyroscope_dps": [1, 2]}]
+    })json");
+    bool rejectedMotion = false;
+    try { static_cast<void>(NativeA32InputTimeline::LoadFile(path)); }
+    catch (const std::runtime_error&) { rejectedMotion = true; }
+    Require(rejectedMotion, "malformed timeline motion vector was accepted");
+
+    WriteText(path, R"json({
+  "schema": "oot3d.native_game.input_timeline.v1",
+  "frame_origin": "invalid",
+  "segments": [{"start_frame": 0, "end_frame_exclusive": 1}]
+})json");
+    bool rejectedUnknownOrigin = false;
+    try {
+        static_cast<void>(NativeA32InputTimeline::LoadFile(path));
+    } catch (const std::runtime_error&) {
+        rejectedUnknownOrigin = true;
+    }
+    Require(rejectedUnknownOrigin,
+            "unknown native input timeline frame origin was accepted");
+
+    WriteText(path, R"json({
+  "schema": "oot3d.native_game.input_timeline.v1",
+  "segments": [{"start_frame": 0, "end_frame_exclusive": 1,
+                "buttons": ["unknown"]}]
+})json");
+    bool rejectedUnknownButton = false;
+    try {
+        static_cast<void>(NativeA32InputTimeline::LoadFile(path));
+    } catch (const std::runtime_error&) {
+        rejectedUnknownButton = true;
+    }
+    Require(rejectedUnknownButton, "unknown native HID button was accepted");
+
+    TestSingleScreenInput();
+
+    std::error_code ignored;
+    std::filesystem::remove(path, ignored);
+    std::filesystem::remove(controlsPath, ignored);
+    std::cout << "oot3d_native_a32_input_tests: ok\n";
+    return 0;
+}

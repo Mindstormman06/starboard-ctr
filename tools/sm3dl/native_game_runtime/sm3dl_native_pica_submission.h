@@ -1,0 +1,957 @@
+#pragma once
+
+#include "oot3d_native_pica_draw_state.h"
+
+#include "fast/renderer3ds/pica_native_state.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include <nlohmann/json_fwd.hpp>
+
+namespace Oot3dNativeGame {
+
+inline uint64_t HashOot3dPicaSnapshot(std::span<const uint8_t> bytes) {
+    uint64_t hash = 1469598103934665603ULL;
+    for (const auto value : bytes) hash = (hash ^ value) * 1099511628211ULL;
+    return hash;
+}
+
+class NativeA32Memory;
+
+struct Oot3dPicaPhysicalMemoryRegion {
+    uint32_t PhysicalBaseAddress = 0;
+    uint32_t GuestBaseAddress = 0;
+    size_t Size = 0;
+};
+
+class Oot3dPicaPhysicalMemoryView {
+  public:
+    using ReadView = std::function<std::span<const uint8_t>(
+        uint32_t guestAddress, size_t size)>;
+    using WriteGeneration = std::function<std::optional<uint64_t>(
+        uint32_t guestAddress, size_t size)>;
+    using MappingCheck = std::function<bool(uint32_t guestAddress, size_t size)>;
+    using GuestAliasVisitor = std::function<bool(uint32_t guestAddress, size_t size)>;
+
+    Oot3dPicaPhysicalMemoryView(
+        const NativeA32Memory& memory,
+        std::vector<Oot3dPicaPhysicalMemoryRegion> regions);
+    Oot3dPicaPhysicalMemoryView(
+        std::vector<Oot3dPicaPhysicalMemoryRegion> regions,
+        ReadView readView, WriteGeneration writeGeneration = {},
+        MappingCheck mappingCheck = {}, bool stableViews = false);
+
+    [[nodiscard]] bool HasStableViews() const noexcept { return mStableViews; }
+    std::optional<uint32_t> Translate(uint32_t physicalAddress,
+                                      size_t size) const;
+    std::optional<uint32_t> TranslateGuest(uint32_t guestAddress,
+                                           size_t size) const;
+    // Visit every mapped alias without allocating. False means no alias exists
+    // or a visitor rejected one; observation must cover every alias.
+    bool ForEachGuestAlias(uint32_t physicalAddress, size_t size,
+                           const GuestAliasVisitor& visitor) const;
+    // Longest mapped segment starting at guestAddress: a guest write may cross
+    // the boundary between two mapped views, and each segment still has to be
+    // attributed to its own physical range.
+    std::optional<std::pair<uint32_t, size_t>> GuestSegment(
+        uint32_t guestAddress, size_t size) const;
+    // Mirror a completed CPU write through its physical aliases before GPU
+    // ownership is invalidated. Never reads the untouched device-owned bytes.
+    bool SynchronizeGuestWrite(NativeA32Memory& memory,
+                               uint32_t guestAddress, size_t size) const;
+    [[nodiscard]] bool HasNativeMemory() const noexcept {
+        return mNativeMemory != nullptr;
+    }
+    [[nodiscard]] bool HasPhysicalAliases() const noexcept {
+        return mHasPhysicalAliases;
+    }
+    std::optional<std::span<const uint8_t>> View(
+        uint32_t physicalAddress, size_t size) const;
+    std::optional<std::pair<std::span<const uint8_t>, uint32_t>> ViewWithGuest(
+        uint32_t physicalAddress, size_t size) const;
+    std::optional<uint64_t> RangeWriteGeneration(uint32_t physicalAddress,
+                                                 size_t size) const;
+    bool Read(uint32_t physicalAddress, std::span<uint8_t> output) const;
+    bool ReadGuest(uint32_t guestAddress,
+                   std::span<uint8_t> output) const;
+    std::span<const uint8_t> ViewGuest(uint32_t address, size_t size) const {
+        if (mNativeMemory != nullptr) {
+            const auto view = NativeReadView(address, size);
+            return view.size() == size ? view : std::span<const uint8_t>{};
+        }
+        if (!mReadView) return {};
+        const auto view = mReadView(address, size);
+        return view.size() == size ? view : std::span<const uint8_t>{};
+    }
+
+  private:
+    std::span<const uint8_t> NativeReadView(uint32_t guestAddress,
+                                            size_t size) const;
+    std::optional<uint64_t> NativeRangeWriteGeneration(
+        uint32_t guestAddress, size_t size) const noexcept;
+    bool NativeIsMapped(uint32_t guestAddress, size_t size) const noexcept;
+
+    std::vector<Oot3dPicaPhysicalMemoryRegion> mRegions;
+    std::vector<Oot3dPicaPhysicalMemoryRegion> mValidRegions;
+    ReadView mReadView;
+    WriteGeneration mWriteGeneration;
+    MappingCheck mMappingCheck;
+    const NativeA32Memory* mNativeMemory = nullptr;
+    bool mStableViews = false;
+    bool mHasPhysicalAliases = false;
+};
+
+// Leitor de CMDBUF_JUMP0/1 do frontend sobre esta visão: endereço físico ->
+// palavras e endereço do guest. A visão precisa viver mais que o frontend.
+Oot3dPicaCommandBufferReader MakeOot3dPicaCommandBufferReader(
+    const Oot3dPicaPhysicalMemoryView& view);
+Oot3dPicaCommandBufferViewReader MakeOot3dPicaCommandBufferViewReader(
+    const Oot3dPicaPhysicalMemoryView& view);
+
+enum class Oot3dPicaResourceKind : uint8_t {
+    IndexBuffer,
+    VertexLoader,
+    Texture,
+};
+
+struct Oot3dPicaResourceSnapshot {
+    Oot3dPicaResourceSnapshot() noexcept = default;
+
+    // Fast-hit constructor for cached geometry snapshots (avoids zeroing
+    // fields and overwriting them immediately after).
+    Oot3dPicaResourceSnapshot(
+        Oot3dPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
+        uint32_t firstElement,
+        const std::shared_ptr<const std::vector<uint8_t>>& sharedBytes,
+        uint64_t contentVersion) noexcept
+        : SharedBytes(sharedBytes),
+          ContentVersion(contentVersion),
+          PhysicalAddress(physicalAddress),
+          FirstElement(firstElement),
+          Kind(kind),
+          Slot(slot),
+          ContentVersionAvailable(true) {}
+
+    // Fast-hit constructor for cached texture snapshots.
+    Oot3dPicaResourceSnapshot(
+        Oot3dPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
+        const std::shared_ptr<const std::vector<uint8_t>>& sharedBytes,
+        uint64_t contentHash, uint64_t baseLevelContentHash) noexcept
+        : SharedBytes(sharedBytes),
+          ContentHash(contentHash),
+          BaseLevelContentHash(baseLevelContentHash),
+          PhysicalAddress(physicalAddress),
+          Kind(kind),
+          Slot(slot),
+          ContentHashAvailable(true),
+          BaseLevelContentHashAvailable(true) {}
+
+    std::vector<uint8_t> Bytes;
+    std::shared_ptr<const std::vector<uint8_t>> SharedBytes;
+    // Explicit GPU producers of this immutable snapshot. Referenced bytes are
+    // not CPU payload: their slots in ResolvedBytes are zeroed and must be
+    // replaced by the immutable GPU version. Only uncovered bytes come from RAM.
+    std::vector<Fast::Renderer3ds::PicaTextureCopyReference> CopyReferences;
+    uint64_t ContentHash = 0;
+    uint64_t ContentVersion = 0;
+    uint64_t BaseLevelContentHash = 0;
+    uint32_t PhysicalAddress = 0;
+    uint32_t FirstElement = 0;
+    // Optional presentation texture extent; native decoded PICA state stays intact.
+    uint16_t ReplacementWidth = 0;
+    uint16_t ReplacementHeight = 0;
+    Oot3dPicaResourceKind Kind = Oot3dPicaResourceKind::VertexLoader;
+    uint8_t Slot = 0;
+    bool ContentHashAvailable = false;
+    bool ContentVersionAvailable = false;
+    bool BaseLevelContentHashAvailable = false;
+
+    [[nodiscard]] std::span<const uint8_t> ResolvedBytes() const {
+        return SharedBytes != nullptr
+                   ? std::span<const uint8_t>(*SharedBytes)
+                   : std::span<const uint8_t>(Bytes);
+    }
+};
+static_assert(std::is_nothrow_move_constructible_v<Oot3dPicaResourceSnapshot>);
+
+// Inline-storage small vector for non-trivial elements: holds up to InlineCap
+// entries inside the object with no heap allocation or zero-initialization of
+// unused slots, spilling to a heap allocation when a draw exceeds InlineCap.
+template <typename T, size_t InlineCap>
+class Oot3dPicaSmallVector {
+    static_assert(InlineCap > 0U);
+    static_assert(std::is_nothrow_move_constructible_v<T>);
+    static_assert(std::is_nothrow_move_assignable_v<T>);
+
+  public:
+    using value_type = T;
+    using size_type = size_t;
+    using iterator = T*;
+    using const_iterator = const T*;
+
+    Oot3dPicaSmallVector() noexcept
+        : mData(InlinePtr()), mSize(0U), mCapacity(InlineCap) {}
+
+    ~Oot3dPicaSmallVector() noexcept {
+        std::destroy_n(mData, mSize);
+        if (!IsInline()) {
+            std::allocator<T>{}.deallocate(mData, mCapacity);
+        }
+    }
+
+    Oot3dPicaSmallVector(const Oot3dPicaSmallVector& other)
+        : mData(InlinePtr()), mSize(0U), mCapacity(InlineCap) {
+        if (other.mSize > InlineCap) {
+            mData = std::allocator<T>{}.allocate(other.mSize);
+            mCapacity = other.mSize;
+        }
+        try {
+            std::uninitialized_copy_n(other.mData, other.mSize, mData);
+            mSize = other.mSize;
+        } catch (...) {
+            if (!IsInline()) {
+                std::allocator<T>{}.deallocate(mData, mCapacity);
+                mData = InlinePtr();
+                mCapacity = InlineCap;
+            }
+            throw;
+        }
+    }
+
+    Oot3dPicaSmallVector& operator=(const Oot3dPicaSmallVector& other) {
+        if (this == &other) return *this;
+        clear();
+        if (other.mSize > mCapacity) {
+            reserve(other.mSize);
+        }
+        std::uninitialized_copy_n(other.mData, other.mSize, mData);
+        mSize = other.mSize;
+        return *this;
+    }
+
+    Oot3dPicaSmallVector(Oot3dPicaSmallVector&& other) noexcept {
+        if (!other.IsInline()) {
+            mData = other.mData;
+            mSize = other.mSize;
+            mCapacity = other.mCapacity;
+            other.mData = other.InlinePtr();
+            other.mSize = 0U;
+            other.mCapacity = InlineCap;
+        } else {
+            mData = InlinePtr();
+            mCapacity = InlineCap;
+            std::uninitialized_move_n(other.mData, other.mSize, mData);
+            mSize = other.mSize;
+            std::destroy_n(other.mData, other.mSize);
+            other.mSize = 0U;
+        }
+    }
+
+    Oot3dPicaSmallVector& operator=(Oot3dPicaSmallVector&& other) noexcept {
+        if (this == &other) return *this;
+        clear();
+        if (!other.IsInline()) {
+            if (!IsInline()) {
+                std::allocator<T>{}.deallocate(mData, mCapacity);
+            }
+            mData = other.mData;
+            mSize = other.mSize;
+            mCapacity = other.mCapacity;
+            other.mData = other.InlinePtr();
+            other.mSize = 0U;
+            other.mCapacity = InlineCap;
+        } else {
+            std::uninitialized_move_n(other.mData, other.mSize, mData);
+            mSize = other.mSize;
+            std::destroy_n(other.mData, other.mSize);
+            other.mSize = 0U;
+        }
+        return *this;
+    }
+
+    void reserve(size_t newCap) {
+        if (newCap <= mCapacity) return;
+        GrowTo(newCap);
+    }
+
+    void clear() noexcept {
+        std::destroy_n(mData, mSize);
+        mSize = 0U;
+    }
+
+    template <typename... Args>
+    T& emplace_back(Args&&... args) {
+        if (mSize == mCapacity) [[unlikely]] {
+            GrowTo(mCapacity * 2U);
+        }
+        T* slot = ::new (static_cast<void*>(mData + mSize))
+            T(std::forward<Args>(args)...);
+        ++mSize;
+        return *slot;
+    }
+
+    void push_back(const T& value) { (void)emplace_back(value); }
+    void push_back(T&& value) { (void)emplace_back(std::move(value)); }
+
+    void pop_back() noexcept {
+        --mSize;
+        std::destroy_at(mData + mSize);
+    }
+
+    iterator erase(const_iterator pos) noexcept {
+        const size_t idx = static_cast<size_t>(pos - mData);
+        for (size_t i = idx + 1U; i < mSize; ++i) {
+            mData[i - 1U] = std::move(mData[i]);
+        }
+        --mSize;
+        std::destroy_at(mData + mSize);
+        return mData + idx;
+    }
+
+    [[nodiscard]] T* data() noexcept { return mData; }
+    [[nodiscard]] const T* data() const noexcept { return mData; }
+    [[nodiscard]] size_t size() const noexcept { return mSize; }
+    [[nodiscard]] size_t capacity() const noexcept { return mCapacity; }
+    [[nodiscard]] bool empty() const noexcept { return mSize == 0U; }
+    [[nodiscard]] iterator begin() noexcept { return mData; }
+    [[nodiscard]] iterator end() noexcept { return mData + mSize; }
+    [[nodiscard]] const_iterator begin() const noexcept { return mData; }
+    [[nodiscard]] const_iterator end() const noexcept { return mData + mSize; }
+    [[nodiscard]] T& front() noexcept { return mData[0]; }
+    [[nodiscard]] const T& front() const noexcept { return mData[0]; }
+    [[nodiscard]] T& back() noexcept { return mData[mSize - 1U]; }
+    [[nodiscard]] const T& back() const noexcept { return mData[mSize - 1U]; }
+    [[nodiscard]] T& operator[](size_t index) noexcept { return mData[index]; }
+    [[nodiscard]] const T& operator[](size_t index) const noexcept {
+        return mData[index];
+    }
+
+  private:
+    [[nodiscard]] T* InlinePtr() noexcept {
+        return std::launder(reinterpret_cast<T*>(mInline));
+    }
+    [[nodiscard]] const T* InlinePtr() const noexcept {
+        return std::launder(reinterpret_cast<const T*>(mInline));
+    }
+    [[nodiscard]] bool IsInline() const noexcept { return mData == InlinePtr(); }
+
+    [[gnu::noinline]] void GrowTo(size_t newCap) {
+        T* const next = std::allocator<T>{}.allocate(newCap);
+        std::uninitialized_move_n(mData, mSize, next);
+        std::destroy_n(mData, mSize);
+        if (!IsInline()) {
+            std::allocator<T>{}.deallocate(mData, mCapacity);
+        }
+        mData = next;
+        mCapacity = newCap;
+    }
+
+    T* mData;
+    size_t mSize;
+    size_t mCapacity;
+    alignas(T) std::byte mInline[InlineCap * sizeof(T)];
+};
+
+struct Oot3dPicaDrawSubmission {
+    Oot3dPicaDrawSubmission() = default;
+
+    Oot3dPicaDrawSubmission(uint64_t id,
+                            const Oot3dPicaDrawPacket& packet)
+        : Id(id), Packet(packet) {
+    }
+
+    Oot3dPicaDrawSubmission(uint64_t id,
+                            const Oot3dPicaDrawPacketSource& source)
+        : Id(id), Packet(source) {
+    }
+
+    Oot3dPicaDrawSubmission(uint64_t id,
+                            const Oot3dPicaDrawPacket& packet,
+                            Oot3dPicaUninitializedTag tag)
+        : Id(id), Packet(packet), State(tag) {
+    }
+
+    Oot3dPicaDrawSubmission(uint64_t id,
+                            const Oot3dPicaDrawPacketSource& source,
+                            Oot3dPicaUninitializedTag tag)
+        : Id(id), Packet(source), State(tag) {
+    }
+
+    Oot3dPicaDrawSubmission(uint64_t id,
+                            const Oot3dPicaDrawPacket& packet,
+                            const Oot3dPicaDecodedDrawState& predecodedState)
+        : Id(id), Packet(packet), State(predecodedState) {
+    }
+
+    Oot3dPicaDrawSubmission(uint64_t id,
+                            const Oot3dPicaDrawPacketSource& source,
+                            const Oot3dPicaDecodedDrawState& predecodedState)
+        : Id(id), Packet(source), State(predecodedState) {
+    }
+
+    uint64_t Id = 0;
+    Oot3dPicaDrawPacket Packet;
+    Oot3dPicaDecodedDrawState State;
+    uint32_t MinimumVertexIndex = 0;
+    uint32_t MaximumVertexIndex = 0;
+    Oot3dPicaSmallVector<Oot3dPicaResourceSnapshot, 5> Resources;
+};
+static_assert(std::is_nothrow_move_constructible_v<Oot3dPicaDrawSubmission>);
+
+struct Oot3dPicaCompletionSubmission {
+    uint64_t Id = 0;
+    uint64_t AfterDrawSubmissionId = 0;
+    Oot3dPicaInterruptId Interrupt = Oot3dPicaInterruptId::P3d;
+};
+
+struct Oot3dPicaDisplayTransferSubmission {
+    uint64_t CompletionId = 0;
+    uint64_t AfterDrawSubmissionId = 0;
+    uint32_t InputPhysicalAddress = 0;
+    uint32_t OutputPhysicalAddress = 0;
+    Oot3dPicaDisplayTransfer Transfer;
+    // A restored render target may need one GPU replay after its portable CPU
+    // fallback already delivered the guest PPF interrupt.
+    bool SignalInterrupt = true;
+    // Native lines from the start of the render target at
+    // InputPhysicalAddress to the transfer's source (SetSubRectDisplayTransfers).
+    uint16_t InputLineOffset = 0;
+};
+
+struct Oot3dPicaMemoryFillSubmission {
+    uint64_t CompletionId = 0;
+    uint64_t BeforeDrawSubmissionId = 0;
+    uint32_t StartPhysicalAddress = 0;
+    uint32_t EndPhysicalAddress = 0;
+    uint32_t Value = 0;
+    uint16_t Control = 0;
+    std::optional<Oot3dPicaInterruptId> Interrupt;
+};
+
+struct Oot3dPicaSubmissionBatch {
+    std::vector<Oot3dPicaDrawSubmission> Draws;
+    std::vector<Oot3dPicaCompletionSubmission> Completions;
+    std::vector<Oot3dPicaDisplayTransferSubmission> DisplayTransfers;
+    std::vector<Oot3dPicaMemoryFillSubmission> MemoryFills;
+
+    bool Empty() const noexcept {
+        return Draws.empty() && Completions.empty() &&
+               DisplayTransfers.empty() && MemoryFills.empty();
+    }
+};
+
+struct Oot3dPicaSubmissionRuntimeProfile {
+    uint64_t DrawCalls = 0;
+    uint64_t TotalNanoseconds = 0;
+    uint64_t PacketCopyNanoseconds = 0;
+    uint64_t DecodeNanoseconds = 0;
+    uint64_t VertexCaptureNanoseconds = 0;
+    uint64_t TextureCaptureNanoseconds = 0;
+    uint64_t EnqueueNanoseconds = 0;
+    uint64_t IndexBytes = 0;
+    uint64_t VertexBytes = 0;
+    uint64_t TextureBytes = 0;
+    uint64_t TextureSnapshotCacheHits = 0;
+    uint64_t TextureSnapshotCacheMisses = 0;
+    uint64_t TextureSnapshotComparedBytes = 0;
+    uint64_t TextureSnapshotCopiedBytes = 0;
+    uint64_t GeometrySnapshotCacheHits = 0;
+    uint64_t GeometrySnapshotCacheMisses = 0;
+    uint64_t GeometrySnapshotVersionHits = 0;
+    uint64_t GeometrySnapshotVersionMisses = 0;
+    uint64_t GeometrySnapshotComparedBytes = 0;
+    uint64_t GeometrySnapshotCopiedBytes = 0;
+    uint64_t TextureCopyReferences = 0;
+    uint64_t TextureCopyReferencedBytes = 0;
+};
+
+class Oot3dNativePicaSubmissionQueue final : public Oot3dPicaPacketSink {
+  public:
+    using TexturePayloadTransform =
+        std::function<void(const Oot3dPicaTextureState&,
+                           std::span<std::uint8_t>)>;
+    using TextureSnapshotTransform = std::function<void(
+        const Oot3dPicaTextureState&, Oot3dPicaResourceSnapshot&)>;
+    void SetTextureSnapshotTransform(TextureSnapshotTransform transform) {
+        mTextureSnapshotTransform = std::move(transform);
+    }
+
+    explicit Oot3dNativePicaSubmissionQueue(
+        Oot3dPicaPhysicalMemoryView memory,
+        bool deferGpuBackedDisplayTransfers = false);
+    void SetRuntimeProfilingEnabled(bool enabled);
+    // config/offload_capture: texture hashes in one pass over the bytes,
+    // geometry content hashes only when a savestate needs them, index
+    // ranges remembered with the cached index bytes. Same snapshots, same
+    // hashes; false keeps the previous passes.
+    void SetLeanCapture(bool enabled) noexcept { mLeanCapture = enabled; }
+    // A display transfer from inside a known color target, at the start of
+    // one of its tile rows, is that target's sub-rectangle and goes to the
+    // GPU with InputLineOffset (SM3DL draws its bottom screen into the lower
+    // lines of the top target). Off: such a source stays on the CPU path.
+    void SetSubRectDisplayTransfers(bool enabled) noexcept { mSubRectDisplayTransfers = enabled; }
+    // Raw texture copies out of a GPU render target (TextureCopyBytes != 0)
+    // need a backend that keeps the copy on the GPU and pins its versions
+    // (SetPinnedPicaTextureCopies: Vulkan only). Disabled, the copy stays on
+    // the CPU path and reads the guest bytes of the source, which are stale
+    // relative to the GPU render (a captured-screen transition shows the old
+    // bytes instead of the frame).
+    void SetGpuRawTextureCopies(bool enabled) noexcept { mGpuRawTextureCopies = enabled; }
+    [[nodiscard]] bool DefersRawTextureCopies() const noexcept {
+        return mDeferGpuBackedDisplayTransfers && mGpuRawTextureCopies && HasGuestWriteObservation();
+    }
+    // Single-screen composition (ctr_single_screen.h). The next submitted draw
+    // takes this viewport instead of the one its registers decode to (the
+    // PICA viewport corner is unsigned 10-bit; a relocated element may need a
+    // corner outside the target).
+    void SetNextDrawViewport(const Oot3dPicaViewportState& viewport) {
+        mNextDrawViewport = viewport;
+        mNextDrawOverrideMask |= kOverrideViewport;
+    }
+    // With SetNextDrawViewport: a rectangle of the draw's own framebuffer
+    // (pixels, inclusive, before the move) outside which the draw shows
+    // nothing: the element's measured bounds. Used by the tight clip
+    // (config/single_screen_clip containing 2).
+    void SetNextDrawSourceClip(const Oot3dPicaScissorState& clip) {
+        mNextDrawSourceClip = clip;
+        mNextDrawOverrideMask |= kOverrideSourceClip;
+    }
+    // The next submitted draw is clipped to this rectangle of the target it
+    // is drawn to (PICA framebuffer pixels, inclusive), whatever its own
+    // scissor and viewport give: a piece of a full-screen draw (the world
+    // map's fade, ctr_single_screen.cpp).
+    void SetNextDrawTargetClip(const Oot3dPicaScissorState& clip) {
+        mNextDrawTargetClip = clip;
+        mNextDrawOverrideMask |= kOverrideTargetClip;
+    }
+    // Widescreen (ctr_single_screen.h). The next submitted draw carries this
+    // placement on the widened top-screen target
+    // (Oot3dPicaViewportState::WidePlacement), with or without a viewport of
+    // SetNextDrawViewport.
+    // The next submitted draw carries these row facts
+    // (Oot3dPicaDecodedDrawState::FlatRows, config/interp_flat).
+    void SetNextDrawFlatRows(const Oot3dPicaFlatRowFacts& facts) noexcept {
+        mNextDrawFlatRows = facts;
+        mNextDrawOverrideMask |= kOverrideFlatRows;
+    }
+    void SetNextDrawWidescreen(uint8_t placement, float canvasShift) noexcept {
+        mNextDrawWidePlacement = placement;
+        mNextDrawWideCanvasShift = canvasShift;
+        mNextDrawOverrideMask |= kOverrideWidescreen;
+    }
+    // The next submitted draw has this row of its vertex shader's float
+    // uniforms multiplied by `scale` in the packet the queue keeps (a
+    // perspective projection's row of the presented horizontal axis, widened
+    // for a wider target). The frontend's own state is not changed.
+    void ScaleNextDrawVertexUniformRow(uint8_t row, float scale) noexcept {
+        mNextDrawUniformRow = row;
+        mNextDrawUniformRowScale = scale;
+        mNextDrawOverrideMask |= kOverrideUniformRow;
+    }
+    // The next submitted draw has these values added to its vertex shader's
+    // float uniform rows firstRow to firstRow + 6, before the scale above
+    // (the title demo's parallax sway: the camera rows c86-c92).
+    void AddToNextDrawVertexUniformRows(uint8_t firstRow, const std::array<std::array<float, 4>, 7>& values) noexcept {
+        mNextDrawRowAddFirst = firstRow;
+        mNextDrawRowAdd = values;
+        mNextDrawOverrideMask |= kOverrideRowAdd;
+    }
+    // The next submitted draw has the listed float uniform components (per
+    // component x, y, z, w: bit n for row n) multiplied by `scale` (the title
+    // prompt's alpha, faded with the lower screen's fade layer).
+    void ScaleNextDrawVertexUniformComponents(const std::array<std::array<uint64_t, 2>, 4>& components,
+                                              float scale) noexcept {
+        mNextDrawScaledComponents = components;
+        mNextDrawComponentScale = scale;
+        mNextDrawOverrideMask |= kOverrideScaledComponents;
+    }
+    // The next submitted draw reuses this already-decoded state (produced by
+    // the single-screen composer from the exact same registers and Indexed
+    // flag) instead of running DecodeOot3dPicaDrawState a second time.
+    // Consumed on the next SubmitDrawPacket/SubmitDrawPacketSource call.
+    void SetNextDrawDecodedState(const Oot3dPicaDecodedDrawState* state) noexcept {
+        mNextDrawDecodedState = state;
+    }
+    // The next display transfer raises no guest interrupt when it executes:
+    // the guest already had one for it (a transfer the single-screen composer
+    // withheld and then submitted after all). Covers exactly one call.
+    void SetNextDisplayTransferSilent() noexcept { mNextDisplayTransferSilent = true; }
+    // The next memory fill command does not queue the clear of the buffer that
+    // starts at this guest address. The queue holds that clear instead and
+    // queues the interrupt it would have raised, so the guest sees the fill
+    // complete either way. The caller then decides, before the next draw is
+    // submitted: DiscardHeldColorFill() keeps the buffer's contents,
+    // RestoreHeldColorFill() queues the clear after all (ahead of the next
+    // draw, without a second interrupt). Nothing is held when no draw was
+    // submitted yet or when the command does not fill that address.
+    void HoldNextColorFill(uint32_t guestStartAddress) { mHoldFillGuestStart = guestStartAddress; }
+    [[nodiscard]] bool HasHeldColorFill() const;
+    void DiscardHeldColorFill();
+    void RestoreHeldColorFill();
+    [[nodiscard]] bool LeanCapture() const noexcept { return mLeanCapture; }
+    // Always counted, cumulative (logs/perf.txt): time inside the draw
+    // submissions (the guest's GX command, on the guest thread) and the bytes
+    // copied into snapshots and hashed there.
+    struct CaptureCounters {
+        uint64_t Draws = 0;
+        uint64_t Nanoseconds = 0;
+        uint64_t CopiedBytes = 0;
+        uint64_t HashedBytes = 0;
+        uint64_t IndexRangeReuses = 0;
+    };
+    [[nodiscard]] CaptureCounters Counters() const noexcept {
+        std::lock_guard guard(mQueueMutex);
+        return mCounters;
+    }
+    void SetTexturePayloadTransform(TexturePayloadTransform transform);
+    Oot3dPicaSubmissionRuntimeProfile RuntimeProfile() const noexcept;
+
+    // Guest-write observation for raw copy destinations. `registrar` traps
+    // future writes into [guestAddress, guestAddress + byteCount) and returns
+    // false when an escaped mutable pointer makes that range unobservable.
+    // Without a registrar a raw copy cannot be assigned to the GPU: the queue
+    // reports the failure instead of assuming ownership.
+    using GuestWriteRegistrar =
+        std::function<bool(uint32_t guestAddress, size_t byteCount)>;
+    void BindGuestWriteObservation(GuestWriteRegistrar registrar);
+    [[nodiscard]] bool HasGuestWriteObservation() const noexcept;
+    // Entry point for the process memory's write observer. A guest write into a
+    // producer's owned subrange removes exactly the bytes it covers, including a
+    // same-value write, so a later snapshot never samples stale GPU bytes. Must
+    // not be reached from the renderer's own materialization: that scope is
+    // suppressed by the memory object.
+    void NotifyGuestWrite(uint32_t guestAddress, size_t byteCount);
+    // Appends the producers that still own copy destination bytes right now:
+    // the versions a future snapshot can reference. The caller combines them
+    // with the references of retained plans to pin the versions the backend
+    // must keep alive; a superseded or CPU-overwritten producer is absent.
+    void CollectLiveCopyReferences(
+        std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
+
+    bool SubmitHardwareRegisterWrite(
+        const Oot3dPicaHardwareRegisterWrite& write,
+        std::string* error = nullptr) override;
+    bool SubmitDrawPacket(const Oot3dPicaDrawPacket& packet,
+                          std::string* error = nullptr) override;
+    // The packet is constructed in the queue's own submission (one copy of
+    // the frontend state instead of two).
+    bool SubmitDrawPacketSource(const Oot3dPicaDrawPacketSource& source,
+                                std::string* error = nullptr) override;
+    bool SubmitInterruptAfterGpuWork(
+        Oot3dPicaInterruptId interrupt,
+        std::string* error = nullptr) override;
+    bool SubmitDisplayTransfer(
+        const Oot3dPicaDisplayTransfer& transfer, bool* deferredToGpu,
+        std::string* error = nullptr,
+        bool* cpuCopySuppressed = nullptr) override;
+    bool SubmitMemoryFill(
+        const Oot3dPicaMemoryFillCommand& command, bool* deferredToGpu,
+        std::string* error = nullptr) override;
+    void BeginCommandListBatch() override;
+    void EndCommandListBatch() override;
+
+    std::span<const Oot3dPicaDrawSubmission> PendingDraws() const;
+    std::vector<Oot3dPicaDrawSubmission> TakePendingDraws();
+    void TakePendingDraws(
+        std::vector<Oot3dPicaDrawSubmission>& destination);
+    std::span<const Oot3dPicaCompletionSubmission> PendingCompletions() const;
+    // All four pending lists in one step: with the GX worker adding to the
+    // queue from its own thread, separate takes could split a draw from the
+    // completion or transfer that follows it.
+    void TakePendingAll(
+        std::vector<Oot3dPicaDrawSubmission>& draws,
+        std::vector<Oot3dPicaCompletionSubmission>& completions,
+        std::vector<Oot3dPicaDisplayTransferSubmission>& displayTransfers,
+        std::vector<Oot3dPicaMemoryFillSubmission>& memoryFills);
+    std::vector<Oot3dPicaCompletionSubmission> TakePendingCompletions();
+    std::span<const Oot3dPicaDisplayTransferSubmission>
+    PendingDisplayTransfers() const;
+    std::vector<Oot3dPicaDisplayTransferSubmission>
+    TakePendingDisplayTransfers();
+    std::span<const Oot3dPicaMemoryFillSubmission> PendingMemoryFills() const;
+    std::vector<Oot3dPicaMemoryFillSubmission> TakePendingMemoryFills();
+    Oot3dPicaSubmissionBatch TakePendingBatch();
+    bool IsQuiescent() const noexcept;
+    void RestoreGpuColorRenderTargetOwnership(
+        std::span<const uint32_t> colorPhysicalAddresses);
+    bool RenderTargetWrittenSinceDraw(uint32_t physicalAddress) const;
+    nlohmann::json CaptureState() const;
+    bool RestoreState(const nlohmann::json& state,
+                      std::string* error = nullptr);
+
+  private:
+    static constexpr uint64_t MixSnapshotKey64(uint64_t x) noexcept {
+      x ^= x >> 33U;
+      x *= 0xff51afd7ed558ccdULL;
+      x ^= x >> 33U;
+      x *= 0xc4ceb9fe1a85ec53ULL;
+      return x ^ (x >> 33U);
+    }
+
+    struct GeometrySnapshotKey {
+      Oot3dPicaResourceKind Kind = Oot3dPicaResourceKind::VertexLoader;
+      uint8_t Slot = 0;
+      uint32_t PhysicalAddress = 0;
+      size_t Size = 0;
+
+      [[nodiscard]] uint64_t PackedHeader() const noexcept {
+        return (static_cast<uint64_t>(PhysicalAddress) << 32U) |
+               (static_cast<uint64_t>(Slot) << 8U) |
+               static_cast<uint64_t>(static_cast<uint8_t>(Kind));
+      }
+
+      [[nodiscard]] bool operator==(const GeometrySnapshotKey &rhs) const noexcept {
+        return ((PackedHeader() ^ rhs.PackedHeader()) | (Size ^ rhs.Size)) == 0U;
+      }
+    };
+
+    struct GeometrySnapshotKeyHash {
+      size_t operator()(const GeometrySnapshotKey &key) const noexcept {
+        return static_cast<size_t>(MixSnapshotKey64(
+            key.PackedHeader() ^ (static_cast<uint64_t>(key.Size) * 0x9e3779b97f4a7c15ULL)));
+      }
+    };
+
+    struct GeometrySnapshotCacheEntry {
+      std::shared_ptr<const std::vector<uint8_t>> Bytes;
+      uint64_t ContentHash = 0;
+      // Lean capture: the hash of Bytes is computed when first needed
+      // (savestate); a restored entry without bytes always has it.
+      bool ContentHashValid = true;
+      // Index range of Bytes read as 8- or 16-bit indices (lean capture):
+      // 0 = not computed, 1 = 8-bit, 2 = 16-bit.
+      uint8_t IndexRangeKind = 0;
+      uint32_t IndexMinimum = 0;
+      uint32_t IndexMaximum = 0;
+      uint64_t ContentVersion = 0;
+      uint64_t SourceWriteGeneration = 0;
+      uint64_t LastUsedSequence = 0;
+    };
+
+    struct TextureSnapshotKey {
+      uint32_t PhysicalAddress = 0;
+      uint16_t Width = 0;
+      uint16_t Height = 0;
+      int16_t LodBiasRaw = 0;
+      uint8_t Format = 0;
+      uint8_t Type = 0;
+      uint8_t WrapS = 0;
+      uint8_t WrapT = 0;
+      uint8_t MinMipLevel = 0;
+      uint8_t MaxMipLevel = 0;
+      bool MinLinear = false;
+      bool MagLinear = false;
+      bool MipLinear = false;
+      uint8_t Pad = 0;
+
+      [[nodiscard]] bool operator==(const TextureSnapshotKey &rhs) const noexcept {
+        static_assert(sizeof(TextureSnapshotKey) == 20U);
+        uint64_t a0 = 0U, b0 = 0U, a1 = 0U, b1 = 0U;
+        uint32_t a2 = 0U, b2 = 0U;
+        std::memcpy(&a0, this, 8U);
+        std::memcpy(&b0, &rhs, 8U);
+        std::memcpy(&a1, reinterpret_cast<const char *>(this) + 8U, 8U);
+        std::memcpy(&b1, reinterpret_cast<const char *>(&rhs) + 8U, 8U);
+        std::memcpy(&a2, reinterpret_cast<const char *>(this) + 16U, 4U);
+        std::memcpy(&b2, reinterpret_cast<const char *>(&rhs) + 16U, 4U);
+        return ((a0 ^ b0) | (a1 ^ b1) | static_cast<uint64_t>(a2 ^ b2)) == 0U;
+      }
+    };
+
+    struct TextureSnapshotKeyHash {
+        size_t operator()(const TextureSnapshotKey& key) const noexcept {
+            static_assert(sizeof(TextureSnapshotKey) == 20U);
+            uint64_t w0 = 0U, w1 = 0U;
+            uint32_t w2 = 0U;
+            std::memcpy(&w0, &key, 8U);
+            std::memcpy(&w1, reinterpret_cast<const char*>(&key) + 8U, 8U);
+            std::memcpy(&w2, reinterpret_cast<const char*>(&key) + 16U, 4U);
+            return static_cast<size_t>(MixSnapshotKey64(
+                w0 ^ MixSnapshotKey64(
+                         w1 ^ (static_cast<uint64_t>(w2) *
+                               0x9e3779b97f4a7c15ULL))));
+        }
+    };
+
+    struct TextureSnapshotCacheEntry {
+        std::shared_ptr<const std::vector<uint8_t>> SourceBytes;
+        std::shared_ptr<const std::vector<uint8_t>> ResolvedBytes;
+        uint64_t SourceHash = 0;
+        uint64_t ContentHash = 0;
+        uint64_t BaseLevelContentHash = 0;
+        uint64_t SourceWriteGeneration = 0;
+    };
+
+    // Ordered raw-copy producer: the physical destination subranges it still
+    // owns, in registration order. A newer copy truncates an older producer's
+    // overlapping subranges and a guest write truncates the bytes it covers, so
+    // the newest registration is always the owner of every byte it holds.
+    struct RawCopySpan {
+        uint32_t Address = 0;
+        uint32_t ByteCount = 0;
+    };
+
+    struct RawCopyProducer {
+        uint64_t CompletionId = 0;
+        uint64_t AfterDrawSubmissionId = 0;
+        std::vector<RawCopySpan> Owned;
+
+        bool operator==(const RawCopyProducer&) const = default;
+    };
+
+    // Removes [address, address + byteCount) from every span, keeping the parts
+    // a write or a newer copy did not touch.
+    static void SubtractOwnedSpan(std::vector<RawCopySpan>& spans,
+                                  uint32_t address, size_t byteCount);
+    // Certify all aliases, including pointers that escaped since the last draw.
+    bool ObservePhysicalWriteSpan(uint32_t address, size_t byteCount);
+    std::optional<uint64_t> SnapshotWriteGeneration(uint32_t address, size_t byteCount);
+    void ResetSnapshotObservation();
+    bool RegisterRawCopyProducer(uint64_t completionId,
+                                 uint64_t afterDrawSubmissionId,
+                                 std::span<const RawCopySpan> destinations,
+                                 std::string* error);
+    void InvalidateRawCopyOwnership(uint32_t physicalAddress,
+                                    size_t byteCount);
+    void CollectCopyReferences(
+        uint64_t drawSubmissionId, uint32_t physicalAddress, size_t byteCount,
+        std::vector<Fast::Renderer3ds::PicaTextureCopyReference>& out) const;
+
+    bool CaptureIndexAndVertexResources(Oot3dPicaDrawSubmission &submission,
+                                        std::string *error);
+    bool CaptureGeometryResource(
+        Oot3dPicaResourceKind kind, uint8_t slot, uint32_t physicalAddress,
+        uint32_t firstElement, size_t byteCount,
+        Oot3dPicaSmallVector<Oot3dPicaResourceSnapshot, 5> &resources,
+        std::string *error, GeometrySnapshotCacheEntry **entry = nullptr);
+    bool SubmitDrawLocked(
+        Oot3dPicaDrawSubmission& submission, bool statePredecoded,
+        const std::array<uint32_t, 0x300>* rawRegisters, std::string* error);
+    void FlushPendingRenderTargetStampsLocked();
+    bool CaptureTextureResources(Oot3dPicaDrawSubmission &submission,
+                                 std::string *error);
+
+    static constexpr uint8_t kOverrideViewport = 1U << 0U;
+    static constexpr uint8_t kOverrideSourceClip = 1U << 1U;
+    static constexpr uint8_t kOverrideTargetClip = 1U << 2U;
+    static constexpr uint8_t kOverrideFlatRows = 1U << 3U;
+    static constexpr uint8_t kOverrideWidescreen = 1U << 4U;
+    static constexpr uint8_t kOverrideUniformRow = 1U << 5U;
+    static constexpr uint8_t kOverrideRowAdd = 1U << 6U;
+    static constexpr uint8_t kOverrideScaledComponents = 1U << 7U;
+    static constexpr uint8_t kOverrideUniformMask =
+        kOverrideUniformRow | kOverrideRowAdd | kOverrideScaledComponents;
+    static constexpr uint8_t kOverrideStateMask =
+        kOverrideViewport | kOverrideTargetClip | kOverrideFlatRows |
+        kOverrideWidescreen;
+
+    Oot3dPicaPhysicalMemoryView mMemory;
+    mutable std::mutex mQueueMutex;
+    std::vector<Oot3dPicaHardwareRegisterWrite> mHardwareWrites;
+    std::vector<Oot3dPicaDrawSubmission> mPendingDraws;
+    std::vector<Oot3dPicaCompletionSubmission> mPendingCompletions;
+    std::vector<Oot3dPicaDisplayTransferSubmission> mPendingDisplayTransfers;
+    std::vector<Oot3dPicaMemoryFillSubmission> mPendingMemoryFills;
+    std::unordered_set<uint32_t> mKnownColorRenderTargets;
+    std::unordered_set<uint32_t> mInvalidatedColorRenderTargets;
+    // Write generation of each color/depth target at its last draw. A save
+    // writes GPU targets back over guest memory; a target the CPU wrote since
+    // then was abandoned and its memory reused (SM3DL W1-1, 2026-11-06).
+    struct RenderTargetStamp {
+        size_t ByteCount = 0;
+        std::optional<uint64_t> Generation;
+        uint32_t Width = 0;
+        uint32_t BytesPerPixel = 0;
+    };
+    std::unordered_map<uint32_t, RenderTargetStamp> mRenderTargetStamps;
+    std::vector<Oot3dPicaDisplayTransferSubmission>
+        mRestoredDisplayTransfersAwaitingTarget;
+    std::vector<RawCopyProducer> mRawCopyProducers;
+    GuestWriteRegistrar mGuestWriteRegistrar;
+    bool mDeferGpuBackedDisplayTransfers = false;
+    bool mSubRectDisplayTransfers = false;
+    bool mGpuRawTextureCopies = true;
+    uint8_t mNextDrawOverrideMask = 0U;
+    Oot3dPicaViewportState mNextDrawViewport{};
+    Oot3dPicaScissorState mNextDrawSourceClip{};
+    Oot3dPicaScissorState mNextDrawTargetClip{};
+    uint8_t mNextDrawWidePlacement = 0;
+    Oot3dPicaFlatRowFacts mNextDrawFlatRows;
+    float mNextDrawWideCanvasShift = 0.0F;
+    uint8_t mNextDrawUniformRow = 0xFFU;
+    uint8_t mNextDrawRowAddFirst = 0xFFU;
+    std::array<std::array<float, 4>, 7> mNextDrawRowAdd{};
+    float mNextDrawUniformRowScale = 1.0F;
+    std::array<std::array<uint64_t, 2>, 4> mNextDrawScaledComponents{};
+    float mNextDrawComponentScale = 1.0F;
+    const Oot3dPicaDecodedDrawState* mNextDrawDecodedState = nullptr;
+    bool mNextDisplayTransferSilent = false;
+    std::optional<uint32_t> mHoldFillGuestStart;
+    std::optional<Oot3dPicaMemoryFillSubmission> mHeldColorFill;
+    bool mRuntimeProfilingEnabled = false;
+    bool mLeanCapture = false;
+    CaptureCounters mCounters;
+    TexturePayloadTransform mTexturePayloadTransform;
+    TextureSnapshotTransform mTextureSnapshotTransform;
+    static constexpr size_t kSnapshotL1Slots = 128U;
+    using TextureSnapshotCacheMap =
+        std::unordered_map<TextureSnapshotKey, TextureSnapshotCacheEntry,
+                           TextureSnapshotKeyHash>;
+    using GeometrySnapshotCacheMap =
+        std::unordered_map<GeometrySnapshotKey, GeometrySnapshotCacheEntry,
+                           GeometrySnapshotKeyHash>;
+    TextureSnapshotCacheMap mTextureSnapshotCache;
+    GeometrySnapshotCacheMap mGeometrySnapshotCache;
+    std::array<TextureSnapshotCacheMap::value_type*, kSnapshotL1Slots>
+        mTextureSnapshotL1{};
+    std::array<GeometrySnapshotCacheMap::value_type*, kSnapshotL1Slots>
+        mGeometrySnapshotL1{};
+    Oot3dPicaSubmissionRuntimeProfile mRuntimeProfile;
+    uint64_t mNextGeometryContentVersion = 1;
+    uint64_t mGeometrySnapshotSequence = 0;
+    uint64_t mNextSubmissionId = 1;
+    uint64_t mNextCompletionId = 1;
+    struct ScaledUniformPageCache {
+        uint64_t SlabId = 0;
+        size_t Page = 0;
+        uint16_t SrcSlot = 0;
+        uint16_t DstSlot = 0;
+        uint8_t Row = 0xFFU;
+        float Scale = 1.0F;
+    };
+    ScaledUniformPageCache mLastScaledUniformPage{};
+    std::optional<uint32_t> mLastKnownColorRenderTarget;
+    struct CachedRenderTargetStamp {
+        uint32_t Address = 0U;
+        RenderTargetStamp* Entry = nullptr;
+    };
+    CachedRenderTargetStamp mLastColorStamp{};
+    CachedRenderTargetStamp mLastDepthStamp{};
+    struct PendingRenderTargetStamp {
+        uint32_t Address = 0U;
+        size_t ByteCount = 0U;
+        RenderTargetStamp* Entry = nullptr;
+    };
+    uint32_t mCommandListBatchDepth = 0U;
+    PendingRenderTargetStamp mPendingColorStamp{};
+    PendingRenderTargetStamp mPendingDepthStamp{};
+    Oot3dPicaDecodedDrawState mCachedDecodedState{};
+    std::array<uint64_t, 8> mCachedDecodedPageIds{};
+    bool mCachedDecodedStateValid = false;
+};
+
+} // namespace Oot3dNativeGame

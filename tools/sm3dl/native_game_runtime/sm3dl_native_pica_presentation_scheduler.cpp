@@ -1,0 +1,1185 @@
+#include "oot3d_native_pica_presentation_scheduler.h"
+#include "fast/backends/pica_ab_cycle.h"
+
+#include "oot3d_native_pica_vulkan_bridge.h"
+#include "oot3d_native_gpu_variant_tuner.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <chrono>
+#include <string_view>
+#include <utility>
+
+namespace Oot3dNativeGame {
+namespace {
+
+void SetError(std::string *error, std::string_view message) {
+  if (error != nullptr) {
+    *error = message;
+  }
+}
+
+bool SameTransfer(const Oot3dPicaDisplayTransferSubmission &left,
+                  const Oot3dPicaDisplayTransferSubmission &right) {
+  return left.CompletionId == right.CompletionId &&
+         left.InputPhysicalAddress == right.InputPhysicalAddress &&
+         left.OutputPhysicalAddress == right.OutputPhysicalAddress;
+}
+
+class OptionalTimer final {
+public:
+  OptionalTimer(bool enabled, double &destination)
+      : mEnabled(enabled), mDestination(destination),
+        mStarted(enabled ? std::chrono::steady_clock::now()
+                         : std::chrono::steady_clock::time_point{}) {
+  }
+
+  ~OptionalTimer() {
+    if (mEnabled) {
+      mDestination +=
+          std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                        mStarted)
+              .count();
+    }
+  }
+
+private:
+  bool mEnabled = false;
+  double &mDestination;
+  std::chrono::steady_clock::time_point mStarted;
+};
+
+} // namespace
+
+void Oot3dPicaPresentationScheduler::Capture(Oot3dPicaVulkanDrawPlan plan) {
+  ++mStats.ProducedGuestDraws;
+  mAccumulator.Append(std::move(plan));
+}
+
+Oot3dPicaVulkanDrawPlan &Oot3dPicaPresentationScheduler::CaptureInPlace() {
+  ++mStats.ProducedGuestDraws;
+  return mAccumulator.EmplaceDraw();
+}
+
+void Oot3dPicaPresentationScheduler::Capture(
+    Oot3dPicaMemoryFillSubmission fill) {
+  ++mStats.CapturedMemoryFills;
+  mAccumulator.Append(std::move(fill));
+}
+
+void Oot3dPicaPresentationScheduler::Capture(
+    Oot3dPicaDisplayTransferSubmission transfer) {
+  ++mStats.CapturedDisplayTransfers;
+  mAccumulator.Append(std::move(transfer));
+}
+
+std::optional<Oot3dPicaVisualFrame> Oot3dPicaPresentationScheduler::FinishFrame(
+    const Oot3dPicaDisplayTransferSubmission &topTransfer) {
+  auto frame = mAccumulator.Finish(topTransfer);
+  mStats.CompletedVisualFrames += frame.has_value() ? 1U : 0U;
+  return frame;
+}
+
+std::vector<Oot3dPicaVisualFrame> Oot3dPicaPresentationScheduler::FinishFrames(
+    const Oot3dPicaDisplayTransferSubmission &topTransfer,
+    std::span<const uint32_t> displayOutputs,
+    std::span<const Oot3dPicaViewportState> continuationViewports) {
+  auto frames = mAccumulator.FinishFrames(topTransfer, displayOutputs,
+                                          continuationViewports);
+  mStats.CompletedVisualFrames += frames.size();
+  mStats.SupersededVisualFrames += frames.empty() ? 0U : frames.size() - 1U;
+  return frames;
+}
+
+void Oot3dPicaPresentationScheduler::BeginPresentation(
+    uint64_t presentationSerial) {
+  if (mPresentationSerial == presentationSerial) {
+    return;
+  }
+  mPresentationSerial = presentationSerial;
+  for (auto& [targetNamespace, draws] : mExecutedDrawsThisPresentation) {
+    draws.clear();
+  }
+}
+
+bool Oot3dPicaPresentationScheduler::ViewDependencyWork(
+    Oot3dPicaVisualFrameViewSample& output) {
+  return mAccumulator.ViewDependencyWork(output);
+}
+
+Oot3dPicaPresentationSchedulerState
+Oot3dPicaPresentationScheduler::CaptureState() const {
+  return {mAccumulator.CaptureState(), mSnapshotCompletions};
+}
+
+bool Oot3dPicaPresentationScheduler::RestoreState(
+    Oot3dPicaPresentationSchedulerState state) {
+  if (!mAccumulator.RestoreState(std::move(state.Accumulator))) {
+    return false;
+  }
+  mSnapshotCompletions = std::move(state.SnapshotCompletions);
+  mPresentationSerial.reset();
+  mExecutedDrawsThisPresentation.clear();
+  return true;
+}
+
+template <typename Plan>
+static BottomSkipDraw BottomSkipDrawOf(const Plan &plan) {
+  const auto &framebuffer = plan.State.Framebuffer;
+  const auto colorBytes = [](uint8_t format) -> uint32_t {
+    return format == 0U ? 4U : (format == 1U ? 3U : 2U);
+  };
+  const auto depthBytes = [](uint8_t format) -> uint32_t {
+    return format == 0U ? 2U : (format == 2U ? 3U : 4U);
+  };
+    BottomSkipDraw draw;
+    draw.FramebufferWidth = framebuffer.Width;
+    draw.FramebufferHeight = framebuffer.Height;
+    const uint64_t pixels =
+        static_cast<uint64_t>(framebuffer.Width) * framebuffer.Height;
+    if (framebuffer.ColorPhysicalAddress != 0U)
+      draw.Color = {framebuffer.ColorPhysicalAddress,
+                    BottomSkipEnd(framebuffer.ColorPhysicalAddress,
+                                  pixels * colorBytes(framebuffer.ColorFormat))};
+    if (framebuffer.DepthPhysicalAddress != 0U)
+      draw.Depth = {framebuffer.DepthPhysicalAddress,
+                    BottomSkipEnd(framebuffer.DepthPhysicalAddress,
+                                  pixels * depthBytes(framebuffer.DepthFormat))};
+    for (size_t unit = 0; unit < draw.Textures.size(); ++unit) {
+      const auto &texture = plan.State.Textures[unit];
+      if (!texture.Enabled || texture.PhysicalAddress == 0U)
+        continue;
+      const auto bytes = Oot3dPicaTextureMipChainByteSize(texture);
+      draw.Textures[unit] = {
+          texture.PhysicalAddress,
+          BottomSkipEnd(texture.PhysicalAddress,
+                        bytes.has_value()
+                            ? *bytes
+                            : static_cast<uint64_t>(texture.Width) *
+                                  texture.Height * 4U)};
+    }
+  return draw;
+}
+
+// The transfer's output memory is sampled or rendered into by a draw of the
+// sample (4 bytes per pixel bound, as PlanBottomSkip).
+static bool TransferOutputRead(const Oot3dPicaVisualFrameViewSample &sample,
+                               const Oot3dPicaDisplayTransferSubmission &transfer) {
+  const uint64_t bytes =
+      transfer.Transfer.TextureCopyBytes != 0U
+          ? transfer.Transfer.TextureCopyBytes
+          : static_cast<uint64_t>(transfer.Transfer.OutputSize & 0xFFFFU) *
+                (transfer.Transfer.OutputSize >> 16U) * 4U;
+  const BottomSkipRange out{
+      transfer.OutputPhysicalAddress,
+      BottomSkipEnd(transfer.OutputPhysicalAddress, bytes == 0U ? 1U : bytes)};
+  for (const auto &view : sample.Draws) {
+    const auto draw = BottomSkipDrawOf(*view.BasePlan);
+    if (draw.Color.Overlaps(out) || draw.Depth.Overlaps(out))
+      return true;
+    for (const auto &texture : draw.Textures)
+      if (texture.Overlaps(out))
+        return true;
+  }
+  return false;
+}
+
+void Oot3dPicaPresentationScheduler::PlanBottomSkip(
+    const Oot3dPicaVisualFrameViewSample &sample, uint64_t renderTargetNamespace,
+    bool presentation) {
+  mBottomSkip.Active = false;
+  if (!mSkipBottomScreen || !presentation)
+    return;
+  mBottomSkipDraws.clear();
+  bool anyBottom = false;
+  bool anyOther = false;
+  for (const auto &view : sample.Draws) {
+    const auto &plan = *view.BasePlan;
+    const auto &framebuffer = plan.State.Framebuffer;
+    BottomSkipDraw draw = BottomSkipDrawOf(plan);
+    if (IsBottomScreenFramebuffer(draw.FramebufferWidth,
+                                  draw.FramebufferHeight)) {
+      // Once read without its image (a later transfer out of it): drawn.
+      if (mBottomSkipTracker.Unsafe(renderTargetNamespace,
+                                    framebuffer.ColorPhysicalAddress)) {
+        CountBottomSkip(BottomSkipReason::Unsafe);
+        return;
+      }
+      anyBottom = true;
+    } else {
+      anyOther = true;
+    }
+    mBottomSkipDraws.push_back(draw);
+  }
+  const auto gate = mBottomSkipMenuGate.Observe(anyBottom && !anyOther);
+  if (!anyBottom) {
+    CountBottomSkip(BottomSkipReason::NoBottom);
+    return;
+  }
+  if (gate != BottomSkipReason::Skipped) {
+    ++mStats.BottomSkipRefusedSamples;
+    CountBottomSkip(gate);
+    return;
+  }
+  mBottomSkipFills.clear();
+  for (const auto &fill : sample.MemoryFills)
+    mBottomSkipFills.push_back(
+        {fill.StartPhysicalAddress, fill.EndPhysicalAddress});
+  const auto extent = [](uint32_t address, uint32_t size,
+                         uint32_t textureCopyBytes) -> BottomSkipRange {
+    // Display transfer: size = height << 16 | width; 4 bytes per pixel
+    // bounds every format. TextureCopy: its byte count.
+    const uint64_t bytes =
+        textureCopyBytes != 0U
+            ? textureCopyBytes
+            : static_cast<uint64_t>(size & 0xFFFFU) * (size >> 16U) * 4U;
+    return {address, BottomSkipEnd(address, bytes == 0U ? 1U : bytes)};
+  };
+  mBottomSkipTransfers.clear();
+  bool topAmongTransfers = false;
+  for (const auto &transfer : sample.DisplayTransfers) {
+    topAmongTransfers =
+        topAmongTransfers || SameTransfer(transfer, sample.TopTransfer);
+    mBottomSkipTransfers.push_back(
+        {extent(transfer.InputPhysicalAddress, transfer.Transfer.InputSize,
+                transfer.Transfer.TextureCopyBytes),
+         extent(transfer.OutputPhysicalAddress, transfer.Transfer.OutputSize,
+                transfer.Transfer.TextureCopyBytes),
+         SameTransfer(transfer, sample.TopTransfer)});
+  }
+  // Submitted apart when not among them (Execute): it must see it too.
+  if (!topAmongTransfers) {
+    const auto &top = sample.TopTransfer;
+    mBottomSkipTransfers.push_back(
+        {extent(top.InputPhysicalAddress, top.Transfer.InputSize,
+                top.Transfer.TextureCopyBytes),
+         extent(top.OutputPhysicalAddress, top.Transfer.OutputSize,
+                top.Transfer.TextureCopyBytes),
+         true});
+  }
+  PlanBottomScreenSkip(mBottomSkipDraws, mBottomSkipFills,
+                       mBottomSkipTransfers, mBottomSkipScratch, mBottomSkip);
+  if (!mBottomSkip.Active)
+    ++mStats.BottomSkipRefusedSamples;
+  CountBottomSkip(mBottomSkip.Reason);
+}
+
+namespace {
+
+// config/sky_last (TRIAEVUM_SKY_LAST=1 on the desktop), turned by the
+// comparison cycle's "sky" variant (fast/backends/pica_ab_cycle.h).
+bool SkyLastEnabled() {
+  static const bool configured = [] {
+#if defined(__SWITCH__)
+    if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/sky_last", "rb")) {
+      const int first = std::fgetc(file);
+      std::fclose(file);
+      return first != '0';
+    }
+    return false;
+#else
+    const char *value = std::getenv("TRIAEVUM_SKY_LAST");
+    return value != nullptr && value[0] == '1';
+#endif
+  }();
+  return configured != Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kSkyLast);
+}
+
+// The draw's colour does not depend on what is under it: no blend, or the
+// factors One/Zero with an equation that uses them (Add or Subtract). With
+// Minimum or Maximum the factors are ignored and the result depends on the
+// destination; such draws (with One/Zero factors) are in the last castle, and
+// counting them as opaque changed a few pixels at wall seams there with the
+// depth-only pass (2026-11-29).
+bool OpaqueBlend(const Oot3dPicaBlendState &blend) {
+  const auto plainEquation = [](Oot3dPicaBlendEquation equation) {
+    return equation == Oot3dPicaBlendEquation::Add || equation == Oot3dPicaBlendEquation::Subtract;
+  };
+  return !blend.Enabled ||
+         (blend.SourceColor == Oot3dPicaBlendFactor::One &&
+          blend.DestinationColor == Oot3dPicaBlendFactor::Zero &&
+          blend.SourceAlpha == Oot3dPicaBlendFactor::One &&
+          blend.DestinationAlpha == Oot3dPicaBlendFactor::Zero &&
+          plainEquation(blend.ColorEquation) && plainEquation(blend.AlphaEquation));
+}
+
+// The game draws the sky first: an opaque dome that tests and writes depth
+// (draw A), in most levels followed by a second, blended layer that tests
+// depth and does not write it (draw B). Together they shade one to two
+// screens per picture, and the level drawn after them covers most of that
+// (World 1-1's start: 12% of the picture shows sky). Issued after the run of
+// opaque depth-writing draws that follows them, the GPU's depth test drops
+// the covered part before shading.
+//
+// Exactness: A and the draws of the run all test (same comparison) and
+// write depth and replace the colour, so their order does not change the
+// result. B is assumed to lie behind the level's opaque geometry, like A; a
+// surface between B and A would get B blended over it. That is why this is
+// a switch and not the default.
+//
+// Conditions: A is the first draw into the picture's target, has at most
+// 512 vertices and no stencil test; no memory fill or display transfer
+// falls between A and the end of the run.
+template <typename Skip>
+void PlanSkyLast(const Oot3dPicaVisualFrameViewSample &sample, Skip skip,
+                 std::vector<uint32_t> &order) {
+  const auto &draws = sample.Draws;
+  const uint32_t target = sample.TopTransfer.InputPhysicalAddress;
+  size_t a = draws.size();
+  for (size_t index = 0; index < draws.size(); ++index) {
+    if (skip(index) || draws[index].BasePlan == nullptr) continue;
+    if (draws[index].BasePlan->State.Framebuffer.ColorPhysicalAddress == target) {
+      a = index;
+      break;
+    }
+  }
+  if (a >= draws.size()) return;
+  const auto &planA = *draws[a].BasePlan;
+  const auto &mergerA = planA.State.OutputMerger;
+  if (!mergerA.Depth.TestEnabled || !mergerA.Depth.WriteEnabled ||
+      (mergerA.Depth.Compare != Oot3dPicaCompareFunction::Less &&
+       mergerA.Depth.Compare != Oot3dPicaCompareFunction::LessOrEqual) ||
+      !OpaqueBlend(mergerA.Blend) || mergerA.Stencil.Enabled ||
+      mergerA.FragmentOperationMode != 0U || planA.VertexCount > 512U) {
+    return;
+  }
+  // The first fill or transfer after A ends what may be reordered.
+  uint64_t limit = std::numeric_limits<uint64_t>::max();
+  for (const auto &fill : sample.MemoryFills) {
+    if (fill.BeforeDrawSubmissionId > planA.SubmissionId)
+      limit = std::min<uint64_t>(limit, fill.BeforeDrawSubmissionId);
+  }
+  for (const auto &transfer : sample.DisplayTransfers) {
+    if (transfer.AfterDrawSubmissionId >= planA.SubmissionId)
+      limit = std::min<uint64_t>(limit, transfer.AfterDrawSubmissionId);
+  }
+  const auto sameTarget = [&](const Oot3dPicaVulkanDrawPlan &plan) {
+    const auto &fb = plan.State.Framebuffer;
+    const auto &fbA = planA.State.Framebuffer;
+    return fb.ColorPhysicalAddress == fbA.ColorPhysicalAddress &&
+           fb.DepthPhysicalAddress == fbA.DepthPhysicalAddress &&
+           plan.SubmissionId < limit;
+  };
+  size_t next = a + 1U;
+  while (next < draws.size() && skip(next)) ++next;
+  size_t b = draws.size();
+  if (next < draws.size() && draws[next].BasePlan != nullptr) {
+    const auto &planB = *draws[next].BasePlan;
+    const auto &mergerB = planB.State.OutputMerger;
+    if (sameTarget(planB) && mergerB.Depth.TestEnabled && !mergerB.Depth.WriteEnabled &&
+        mergerB.Depth.Compare == mergerA.Depth.Compare && mergerB.Blend.Enabled &&
+        !OpaqueBlend(mergerB.Blend) && !mergerB.Stencil.Enabled &&
+        mergerB.FragmentOperationMode == 0U && planB.VertexCount <= 512U) {
+      b = next;
+      ++next;
+    }
+  }
+  // Without the blended second layer the first draw is not known to be a
+  // sky: in two indoor courses moving it cost 5% more fragments. (Desktop:
+  // TRIAEVUM_SKY_LAST_ANY=1 moves a lone first draw as well.)
+  static const bool anyFirstDraw = [] {
+    const char *value = std::getenv("TRIAEVUM_SKY_LAST_ANY");
+    return value != nullptr && value[0] == '1';
+  }();
+  if (b >= draws.size() && !anyFirstDraw) return;
+  // The run of opaque depth-writing draws.
+  size_t end = next;
+  size_t runLength = 0;
+  for (; end < draws.size(); ++end) {
+    if (skip(end)) continue;
+    if (draws[end].BasePlan == nullptr) break;
+    const auto &plan = *draws[end].BasePlan;
+    const auto &merger = plan.State.OutputMerger;
+    if (!sameTarget(plan) || !merger.Depth.TestEnabled || !merger.Depth.WriteEnabled ||
+        merger.Depth.Compare != mergerA.Depth.Compare || !OpaqueBlend(merger.Blend) ||
+        merger.Stencil.Enabled || merger.FragmentOperationMode != 0U) {
+      break;
+    }
+    ++runLength;
+  }
+  if (runLength == 0U) return;
+  // order: [0, a) [next, end) a (b) [end, size)
+  size_t position = a;
+  for (size_t index = next; index < end; ++index) order[position++] = static_cast<uint32_t>(index);
+  order[position++] = static_cast<uint32_t>(a);
+  if (b < draws.size()) order[position++] = static_cast<uint32_t>(b);
+  // Skipped draws between a and next keep a slot each.
+  for (size_t index = a + 1U; index < next; ++index) {
+    if (index != b) order[position++] = static_cast<uint32_t>(index);
+  }
+}
+
+// config/depth_prepass: "0" off, "auto" (or anything starting with 'a')
+// chosen per scene by the GPU time the console measures (GpuVariantTuner),
+// other content on. Without the file: auto. Desktop TRIAEVUM_DEPTH_PREPASS:
+// "1" on, "a" auto, otherwise off. The comparison cycle's "prepass" variant
+// and the settings menu turn it around: off becomes on, on and auto off.
+enum class DepthPrepassMode : uint8_t { Off, On, Auto };
+DepthPrepassMode ConfiguredDepthPrepassMode() {
+  static const DepthPrepassMode mode = [] {
+#if defined(__SWITCH__)
+    if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/depth_prepass", "rb")) {
+      const int first = std::fgetc(file);
+      std::fclose(file);
+      if (first == '0') return DepthPrepassMode::Off;
+      if (first == 'a' || first == 'A') return DepthPrepassMode::Auto;
+      return DepthPrepassMode::On;
+    }
+    return DepthPrepassMode::Auto;
+#else
+    const char *value = std::getenv("TRIAEVUM_DEPTH_PREPASS");
+    if (value == nullptr) return DepthPrepassMode::Off;
+    if (value[0] == '1') return DepthPrepassMode::On;
+    if (value[0] == 'a') return DepthPrepassMode::Auto;
+    return DepthPrepassMode::Off;
+#endif
+  }();
+  return mode;
+}
+
+GpuVariantTuner &DepthPrepassTuner() {
+  static GpuVariantTuner tuner;
+  return tuner;
+}
+
+// Whether the last presented picture was drawn with depth-only copies (the
+// tag its GPU time comes back with). Render thread.
+std::atomic<bool> gLastPictureUsedDepthPrepass{false};
+
+// The settings menu's choice for this run (-1: none; else a DepthPrepassMode).
+// The menu's row has three values (auto, off, on), which one cycle bit cannot
+// express, so the row sets the mode itself; the comparison cycle then leaves
+// the pass alone.
+std::atomic<int> gDepthPrepassMenuMode{-1};
+
+// Once per presented picture.
+bool DepthPrepassEnabled() {
+  const int menu = gDepthPrepassMenuMode.load(std::memory_order_relaxed);
+  const DepthPrepassMode mode = menu >= 0 ? static_cast<DepthPrepassMode>(menu) : ConfiguredDepthPrepassMode();
+  if (menu < 0 && Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kDepthPrepass)) return mode == DepthPrepassMode::Off;
+  if (mode == DepthPrepassMode::On) return true;
+  if (mode == DepthPrepassMode::Off) return false;
+  return DepthPrepassTuner().NextPicture();
+}
+
+// Depth-only pass of the opaque geometry. Before the first draw into the
+// picture's target, every eligible draw is issued once with colour writes
+// off, a fragment program without outputs and its depth pushed back by a few
+// depth units (PicaDrawView::DepthOnly); then the picture's draws run in
+// their own order, unchanged. The GPU's depth test then drops, before
+// shading, every fragment that a later opaque surface covers (the sky behind
+// the level, hidden parts of the level).
+//
+// Why the picture stays the same (the depth compare is Less or LessOrEqual):
+// - an eligible draw's own fragments are nearer than its pushed-back copy, so
+//   it still passes where it passed before and writes its true depth and
+//   colour;
+// - a fragment the pass rejects lies behind (or within the push of) an
+//   eligible surface at that pixel. If it comes after that surface, it failed
+//   against the surface's true depth before as well. If it comes before it,
+//   the opaque surface replaced its colour (all channels, no blend, no
+//   discard) and its depth (the surface passes there) later anyway;
+// - only draws before the first draw that tests stencil take part: when that
+//   draw runs (shadow volumes count depth failures), the depth buffer holds
+//   exactly the values it held without the pass.
+//
+// One assumption (reviewed 2026-12-01): no eligible surface lies behind a
+// see-through draw that writes depth and was issued before it (a solid object
+// drawn after, and under, depth-writing water). There the game itself would
+// drop the object, and with the pass a fragment farther than the object's copy
+// would be dropped too, so the see-through draw would blend over what was
+// behind that fragment. Ending the pass at the first see-through depth writer
+// was tried: pictures identical with and without it (World 1-1, 3-2, 6-1, the
+// last castle, Special 2-1; 207 pairs), while it took 74% of the copies in
+// World 6-1 and 59% in the last castle (the blended sky layer writes depth),
+// so the pass keeps its full range.
+//
+// Eligible: same colour and depth target as the first draw, before the first
+// memory fill or display transfer that follows it, depth test Less or
+// LessOrEqual with depth write, no stencil test, colour mask RGBA, no blend
+// (or One/Zero) and logic op Copy, no alpha test, fragment operation mode 0,
+// and a fragment text without discard and without a depth write of its own.
+template <typename Skip, typename Plain>
+size_t PlanDepthPrepass(const Oot3dPicaVisualFrameViewSample &sample, Skip skip, Plain plain,
+                        std::vector<uint32_t> &prepass) {
+  prepass.clear();
+  const auto &draws = sample.Draws;
+  const uint32_t target = sample.TopTransfer.InputPhysicalAddress;
+  size_t first = draws.size();
+  for (size_t index = 0; index < draws.size(); ++index) {
+    if (skip(index) || draws[index].BasePlan == nullptr) continue;
+    if (draws[index].BasePlan->State.Framebuffer.ColorPhysicalAddress == target) {
+      first = index;
+      break;
+    }
+  }
+  if (first >= draws.size()) return draws.size();
+  const auto &planA = *draws[first].BasePlan;
+  uint64_t limit = std::numeric_limits<uint64_t>::max();
+  for (const auto &fill : sample.MemoryFills) {
+    if (fill.BeforeDrawSubmissionId > planA.SubmissionId)
+      limit = std::min<uint64_t>(limit, fill.BeforeDrawSubmissionId);
+  }
+  for (const auto &transfer : sample.DisplayTransfers) {
+    if (transfer.AfterDrawSubmissionId >= planA.SubmissionId)
+      limit = std::min<uint64_t>(limit, transfer.AfterDrawSubmissionId);
+  }
+  for (size_t index = first; index < draws.size(); ++index) {
+    if (draws[index].BasePlan == nullptr) break;
+    const auto &plan = *draws[index].BasePlan;
+    if (plan.SubmissionId >= limit || plan.State.OutputMerger.Stencil.Enabled) break;
+    if (skip(index)) continue;
+    const auto &fb = plan.State.Framebuffer;
+    const auto &merger = plan.State.OutputMerger;
+    if (fb.ColorPhysicalAddress != planA.State.Framebuffer.ColorPhysicalAddress ||
+        fb.DepthPhysicalAddress != planA.State.Framebuffer.DepthPhysicalAddress) {
+      continue;
+    }
+    if (!merger.Depth.TestEnabled || !merger.Depth.WriteEnabled ||
+        (merger.Depth.Compare != Oot3dPicaCompareFunction::Less &&
+         merger.Depth.Compare != Oot3dPicaCompareFunction::LessOrEqual) ||
+        !OpaqueBlend(merger.Blend) || merger.ColorWriteMask != 0xFU ||
+        (!merger.Blend.Enabled && merger.LogicOperation != Oot3dPicaLogicOperation::Copy) ||
+        merger.FragmentOperationMode != 0U ||
+        DecodeOot3dPicaAlphaTest(plan.FragmentShader.Uniforms.FragmentControl[1]).Enabled ||
+        !plain(plan)) {
+      continue;
+    }
+    prepass.push_back(static_cast<uint32_t>(index));
+  }
+#if !defined(__SWITCH__)
+  // TRIAEVUM_DEPTH_PREPASS_RANGE=from:to (desktop bisection): only the
+  // eligible draws with ordinal in [from, to) take part.
+  static const std::pair<size_t, size_t> range = [] {
+    const char *value = std::getenv("TRIAEVUM_DEPTH_PREPASS_RANGE");
+    if (value == nullptr) return std::pair<size_t, size_t>{0U, SIZE_MAX};
+    char *end = nullptr;
+    const size_t from = std::strtoull(value, &end, 10);
+    const size_t to = (end != nullptr && *end == ':') ? std::strtoull(end + 1, nullptr, 10) : SIZE_MAX;
+    return std::pair<size_t, size_t>{from, to};
+  }();
+  if (range.first != 0U || range.second != SIZE_MAX) {
+    std::vector<uint32_t> kept;
+    for (size_t ordinal = range.first; ordinal < std::min(range.second, prepass.size()); ++ordinal)
+      kept.push_back(prepass[ordinal]);
+    prepass.swap(kept);
+    // With a range: each kept draw's state on stderr (bisection).
+    for (const uint32_t index : prepass) {
+      const auto &plan = *draws[index].BasePlan;
+      const auto &merger = plan.State.OutputMerger;
+      std::fprintf(stderr,
+                   "TRIAEVUM_DEPTH_PREPASS_DRAW submission=%llu index=%u vertices=%u indexed=%d vkey=%016llx "
+                   "fkey=%016llx compare=%d blend=%d src=%d dst=%d cull=%d viewport=%gx%g first=%zu\n",
+                   static_cast<unsigned long long>(plan.SubmissionId), index, plan.VertexCount,
+                   plan.Indexed ? 1 : 0, static_cast<unsigned long long>(plan.VertexShader.StateKey),
+                   static_cast<unsigned long long>(plan.FragmentShader.StateKey),
+                   static_cast<int>(merger.Depth.Compare), merger.Blend.Enabled ? 1 : 0,
+                   static_cast<int>(merger.Blend.SourceColor), static_cast<int>(merger.Blend.DestinationColor),
+                   static_cast<int>(plan.State.CullMode), double(plan.State.Viewport.HalfWidth) * 2.0,
+                   double(plan.State.Viewport.HalfHeight) * 2.0, first);
+    }
+  }
+#endif
+  return first;
+}
+
+} // namespace
+
+bool Oot3dPicaPresentationScheduler::Execute(
+    Oot3d::Renderer::PicaRenderBackend &backend,
+    const Oot3dPicaVisualFrameViewSample &sample,
+    uint64_t renderTargetNamespace, Oot3dPicaPresentationExecutionKind kind,
+    bool present, std::string *error) {
+  OptionalTimer executeTimer(mTimings.Enabled, mTimings.ExecuteSeconds);
+  if (!mPresentationSerial.has_value()) {
+    SetError(error, "PICA presentation execution began without a host frame");
+    return false;
+  }
+  if (sample.Draws.empty() && sample.DisplayTransfers.empty() &&
+      kind == Oot3dPicaPresentationExecutionKind::DependencyFlush) {
+    SetError(error, "PICA presentation sample is incomplete");
+    return false;
+  }
+
+  {
+    OptionalTimer validationTimer(mTimings.Enabled,
+                                  mTimings.ValidationSeconds);
+    auto &executedDraws =
+        mExecutedDrawsThisPresentation[renderTargetNamespace];
+    const size_t priorCount = executedDraws.size();
+    const uint64_t priorMax =
+        priorCount > 0U ? executedDraws[priorCount - 1U] : 0U;
+    if (executedDraws.capacity() < priorCount + sample.Draws.size()) {
+      executedDraws.reserve(
+          std::max(priorCount + sample.Draws.size(), size_t{256U}));
+    }
+    const auto rejectDuplicate = [&] {
+      executedDraws.resize(priorCount);
+      ++mStats.DuplicateDrawAttempts;
+      SetError(error,
+               "PICA draw would execute more than once in one presentation");
+      return false;
+    };
+    bool newDrawsSortedStrict = true;
+    bool allAfterPrior = true;
+    uint64_t prevNewId = 0U;
+    bool haveNewId = false;
+    for (const auto &draw : sample.Draws) {
+      if (draw.BasePlan == nullptr) {
+        return rejectDuplicate();
+      }
+      const uint64_t id = draw.BasePlan->SubmissionId;
+      if (haveNewId && id <= prevNewId) {
+        if (id == prevNewId) {
+          return rejectDuplicate();
+        }
+        newDrawsSortedStrict = false;
+      }
+      if (priorCount > 0U && id <= priorMax) {
+        if (id == priorMax ||
+            std::binary_search(executedDraws.begin(),
+                               executedDraws.begin() +
+                                   static_cast<std::ptrdiff_t>(priorCount),
+                               id)) {
+          return rejectDuplicate();
+        }
+        allAfterPrior = false;
+      }
+      executedDraws.push_back(id);
+      prevNewId = id;
+      haveNewId = true;
+    }
+    if (!newDrawsSortedStrict) {
+      const auto newBegin =
+          executedDraws.begin() + static_cast<std::ptrdiff_t>(priorCount);
+      std::sort(newBegin, executedDraws.end());
+      if (std::adjacent_find(newBegin, executedDraws.end()) !=
+          executedDraws.end()) {
+        return rejectDuplicate();
+      }
+    }
+    if (!allAfterPrior) {
+      std::inplace_merge(
+          executedDraws.begin(),
+          executedDraws.begin() + static_cast<std::ptrdiff_t>(priorCount),
+          executedDraws.end());
+    }
+  }
+  mStats.SelectedDraws += sample.Draws.size();
+
+  const bool presentation =
+      kind != Oot3dPicaPresentationExecutionKind::DependencyFlush &&
+      kind != Oot3dPicaPresentationExecutionKind::NativeFrame;
+  PlanBottomSkip(sample, renderTargetNamespace, presentation);
+  const auto skipDraw = [&](size_t index) {
+    return mBottomSkip.Active && mBottomSkip.SkipDraw[index] != 0U;
+  };
+
+  // The order the draws are issued in: native order, or with the sky moved
+  // behind the opaque geometry (PlanSkyLast).
+  static thread_local std::vector<uint32_t> order;
+  order.resize(sample.Draws.size());
+  for (size_t index = 0; index < order.size(); ++index)
+    order[index] = static_cast<uint32_t>(index);
+  // Depth-only pass (PlanDepthPrepass): it covers what the sky's move
+  // gains, so the two are not combined.
+  mDepthPrepassDraws.clear();
+  size_t depthPrepassAt = sample.Draws.size();
+  if (presentation && DepthPrepassEnabled() && backend.SupportsPicaDepthOnlyDraws()) {
+    const auto plain = [&](const Oot3dPicaVulkanDrawPlan &plan) {
+      const uint64_t key = plan.FragmentShader.StateKey;
+      const size_t slot =
+          ((key ^ (key >> 16U) ^ (key >> 32U)) * 0x9E3779B97F4A7C15ULL) >> 60U;
+      auto &l1 = mDepthPrepassPlainFragmentL1[slot];
+      if (l1.Valid && l1.Key == key) return l1.Plain;
+      const auto found = mDepthPrepassPlainFragment.find(key);
+      if (found != mDepthPrepassPlainFragment.end()) {
+        l1 = {key, true, found->second};
+        return found->second;
+      }
+      const std::string_view text = plan.ResolvedFragmentShaderSource();
+      const bool result = !text.empty() && text.find("discard") == std::string_view::npos &&
+                          text.find("gl_FragDepth") == std::string_view::npos;
+      mDepthPrepassPlainFragment.emplace(key, result);
+      l1 = {key, true, result};
+      return result;
+    };
+    depthPrepassAt = PlanDepthPrepass(sample, [&](size_t index) { return skipDraw(index); }, plain,
+                                      mDepthPrepassDraws);
+    if (mDepthPrepassDraws.empty()) depthPrepassAt = sample.Draws.size();
+  }
+  if (presentation) {
+    gLastPictureUsedDepthPrepass.store(!mDepthPrepassDraws.empty(), std::memory_order_relaxed);
+  }
+  if (presentation && depthPrepassAt >= sample.Draws.size() && SkyLastEnabled()) {
+    PlanSkyLast(sample, [&](size_t index) { return skipDraw(index); }, order);
+  }
+
+  mCompositionDrawScratch.clear();
+  mCompositionDrawScratch.reserve(sample.Draws.size());
+  for (size_t position = 0; position < sample.Draws.size(); ++position) {
+    const size_t drawIndex = order[position];
+    if (skipDraw(drawIndex))
+      continue;
+    const auto &draw = *sample.Draws[drawIndex].BasePlan;
+    const auto &framebuffer = draw.State.Framebuffer;
+    mCompositionDrawScratch.push_back({
+        .SubmissionId = draw.SubmissionId,
+        .Target = {
+            .RenderTargetNamespace = renderTargetNamespace,
+            .ColorPhysicalAddress = framebuffer.ColorPhysicalAddress,
+            .DepthPhysicalAddress = framebuffer.DepthPhysicalAddress,
+            .FramebufferWidth = framebuffer.Width,
+            .FramebufferHeight = framebuffer.Height,
+            .ColorFormat = framebuffer.ColorFormat,
+            .DepthFormat = framebuffer.DepthFormat,
+        },
+        .Domain = static_cast<Oot3d::Renderer::PicaCompositionDomain>(
+            static_cast<uint8_t>(draw.CompositionDomain)),
+        .Composition = {
+            .Layer = static_cast<Oot3d::Renderer::PicaCompositionLayer>(
+                static_cast<uint8_t>(draw.Composition.Layer)),
+            .Provenance =
+                static_cast<Oot3d::Renderer::PicaCompositionProvenance>(
+                    static_cast<uint8_t>(draw.Composition.Provenance)),
+            .SourcePc = draw.Composition.SourcePc,
+            .NativeValue = draw.Composition.NativeValue,
+            .NativeProjectedShadow = draw.Composition.NativeProjectedShadow,
+            .NativeActorGeometry = draw.Composition.NativeActorGeometry,
+            .NativeActorIdentity = draw.Composition.NativeActorIdentity,
+            .IsolatedLighting = draw.Composition.IsolatedLighting,
+            .TemporalIdentity = draw.Composition.TemporalIdentity,
+        },
+    });
+  }
+  uint64_t compositionSequenceId = mNextCompositionSequenceId++;
+  if (mNextCompositionSequenceId == 0U) {
+    mNextCompositionSequenceId = 1U;
+  }
+  {
+    OptionalTimer timer(mTimings.Enabled,
+                        mTimings.CompositionPublicationSeconds);
+    if (!backend.PublishPicaCompositionSequence(
+            {
+                .SchemaVersion = Oot3d::Renderer::
+                    kPicaCompositionSequenceSchemaVersion,
+                .SequenceId = compositionSequenceId,
+                .Draws = mCompositionDrawScratch,
+                .Purpose =
+                    presentation
+                        ? Oot3d::Renderer::PicaCompositionPurpose::Presentation
+                        : Oot3d::Renderer::PicaCompositionPurpose::NativeMemory,
+            },
+            error)) {
+      ++mStats.CompositionPublicationFailures;
+      return false;
+    }
+  }
+  ++mStats.CompositionSequencesPublished;
+  mStats.CompositionDrawReferencesPublished +=
+      mCompositionDrawScratch.size();
+
+  // Presentation work the backend needs ahead of native order (this sample's
+  // shadow casters before their receivers) receives the draws it selects
+  // first; every draw is still submitted below, in native order, exactly once.
+  // Native-memory execution keeps its canonical sequence untouched.
+  if (presentation) {
+    OptionalTimer timer(mTimings.Enabled, mTimings.DrawPreparationSeconds);
+    size_t compositionIndex = 0;
+    for (size_t position = 0; position < sample.Draws.size(); ++position) {
+      const size_t index = order[position];
+      if (skipDraw(index))
+        continue;
+      if (!backend.WantsPicaSequenceDrawPreparation(
+              mCompositionDrawScratch[compositionIndex++])) {
+        continue;
+      }
+      const auto &drawView = sample.Draws[index];
+      const auto overrides = drawView.Overrides();
+      if (!PrepareOot3dPicaVulkanSequenceDraw(backend, *drawView.BasePlan,
+                                              error, renderTargetNamespace,
+                                              &overrides)) {
+        return false;
+      }
+      ++mStats.PreparedDraws;
+    }
+  }
+
+  ++mStats.ExecutionLists;
+  switch (kind) {
+  case Oot3dPicaPresentationExecutionKind::CurrentFrame:
+    ++mStats.CurrentFrameLists;
+    break;
+  case Oot3dPicaPresentationExecutionKind::InterpolatedFrame:
+    ++mStats.InterpolatedFrameLists;
+    break;
+  case Oot3dPicaPresentationExecutionKind::RepeatedFrame:
+    ++mStats.RepeatedFrameLists;
+    break;
+  case Oot3dPicaPresentationExecutionKind::NativeFrame:
+    ++mStats.NativeFrameLists;
+    break;
+  case Oot3dPicaPresentationExecutionKind::DependencyFlush:
+    ++mStats.DependencyFlushes;
+    break;
+  }
+  mStats.InterpolatedDraws += sample.InterpolatedDraws;
+
+  size_t fillIndex = 0;
+  size_t transferIndex = 0;
+  bool topSnapshotExecuted = false;
+  bool topSourceSkipped = false;
+  const auto fills = sample.MemoryFills;
+  const auto transfers = sample.DisplayTransfers;
+  const auto submitFill = [&](const Oot3dPicaMemoryFillSubmission &fill) {
+    if (mBottomSkip.Active &&
+        mBottomSkip.SkipFill[static_cast<size_t>(&fill - fills.data())] != 0U)
+      return true;
+    OptionalTimer timer(mTimings.Enabled, mTimings.MemoryFillSeconds);
+    if (!SubmitOot3dPicaVulkanMemoryFill(backend, fill, error,
+                                         renderTargetNamespace)) {
+      return false;
+    }
+    ++mStats.MemoryFillsExecuted;
+    return true;
+  };
+  const auto submitTransfer = [&](const Oot3dPicaDisplayTransferSubmission
+                                      &transfer) {
+    // A lower-screen transfer (only ever one of the sample's own).
+    if (mBottomSkip.Active && &transfer >= transfers.data() &&
+        &transfer < transfers.data() + transfers.size() &&
+        mBottomSkip.SkipTransfer[static_cast<size_t>(&transfer -
+                                                     transfers.data())] != 0U)
+      return true;
+    // Out of a lower target skipped in an earlier sample: no GPU image to
+    // copy (the backend threw "source is missing"). Left out, and that
+    // target is drawn from now on.
+    if (mSkipBottomScreen &&
+        mBottomSkipTracker.ForTransfer(
+            renderTargetNamespace, transfer.InputPhysicalAddress,
+            SameTransfer(transfer, sample.TopTransfer) ||
+                TransferOutputRead(sample, transfer)) ==
+            BottomSkipTracker::TransferAction::Skip) {
+      ++mStats.BottomSkipMissingSources;
+      mBottomSkipMissing.fetch_add(1U, std::memory_order_relaxed);
+      if (SameTransfer(transfer, sample.TopTransfer))
+        topSourceSkipped = true;
+      return true;
+    }
+    OptionalTimer timer(mTimings.Enabled, mTimings.SnapshotTransferSeconds);
+    // Real execution publishes byte visibility and discharges PPF, including
+    // guarded deferred RAM. Replayed/interpolated/restored transfers recreate
+    // only the GPU version; they never publish a second guest write.
+    const bool materializeGuest =
+        kind == Oot3dPicaPresentationExecutionKind::DependencyFlush &&
+        transfer.Transfer.TextureCopyBytes != 0U && transfer.SignalInterrupt;
+    if (!SubmitOot3dPicaVulkanDisplayTransfer(backend, transfer, false, error,
+                                              renderTargetNamespace,
+                                              materializeGuest)) {
+      return false;
+    }
+    mSnapshotCompletions[MakeSnapshotTarget(transfer, renderTargetNamespace)] =
+        transfer.CompletionId;
+    ++mStats.DisplaySnapshotsExecuted;
+    topSnapshotExecuted =
+        topSnapshotExecuted || SameTransfer(transfer, sample.TopTransfer);
+    return true;
+  };
+
+  for (size_t position = 0; position < sample.Draws.size(); ++position) {
+    const size_t drawIndex = order[position];
+    const auto &drawView = sample.Draws[drawIndex];
+    const auto &draw = *drawView.BasePlan;
+    while (transferIndex < transfers.size() &&
+           transfers[transferIndex].AfterDrawSubmissionId < draw.SubmissionId) {
+      if (!submitTransfer(transfers[transferIndex++])) {
+        return false;
+      }
+    }
+    while (fillIndex < fills.size() &&
+           fills[fillIndex].BeforeDrawSubmissionId <= draw.SubmissionId) {
+      if (!submitFill(fills[fillIndex++])) {
+        return false;
+      }
+    }
+    if (drawIndex == depthPrepassAt) {
+      // The depth-only copies, right before the picture's first draw (its
+      // fills are done), with the same overrides as their own draws.
+      for (const uint32_t prepassIndex : mDepthPrepassDraws) {
+        const auto &prepassView = sample.Draws[prepassIndex];
+        auto prepassOverrides = prepassView.Overrides();
+        prepassOverrides.DepthOnly = true;
+        if (!SubmitOot3dPicaVulkanDrawPlan(backend, *prepassView.BasePlan, error, renderTargetNamespace,
+                                           &prepassOverrides, nullptr)) {
+          return false;
+        }
+      }
+      ++mStats.DepthPrepassPictures;
+      mStats.DepthPrepassDraws += mDepthPrepassDraws.size();
+#if !defined(__SWITCH__)
+      // TRIAEVUM_DEPTH_PREPASS_LOG=1: copies per picture, every 600 pictures.
+      static const bool log = [] {
+        const char *value = std::getenv("TRIAEVUM_DEPTH_PREPASS_LOG");
+        return value != nullptr && value[0] == '1';
+      }();
+      if (log && mStats.DepthPrepassPictures % 600U == 0U) {
+        std::fprintf(stderr, "TRIAEVUM_DEPTH_PREPASS pictures=%llu copies=%llu\n",
+                     static_cast<unsigned long long>(mStats.DepthPrepassPictures),
+                     static_cast<unsigned long long>(mStats.DepthPrepassDraws));
+      }
+#endif
+    }
+    if (skipDraw(drawIndex)) {
+      ++mStats.SkippedBottomDraws;
+      mBottomSkipDrawCount.fetch_add(1U, std::memory_order_relaxed);
+      mBottomSkipTracker.Skipped(renderTargetNamespace,
+                                 draw.State.Framebuffer.ColorPhysicalAddress);
+    } else {
+    if (mSkipBottomScreen)
+      mBottomSkipTracker.Drawn(renderTargetNamespace,
+                               draw.State.Framebuffer.ColorPhysicalAddress);
+    const auto overrides = drawView.Overrides();
+    {
+      OptionalTimer timer(mTimings.Enabled, mTimings.DrawSubmissionSeconds);
+      Oot3dPicaVulkanDrawBridgeTiming bridgeTiming;
+      const bool submitted = SubmitOot3dPicaVulkanDrawPlan(
+          backend, draw, error, renderTargetNamespace, &overrides,
+          mTimings.Enabled ? &bridgeTiming : nullptr);
+      if (mTimings.Enabled) {
+        mTimings.DrawUniformPackingSeconds +=
+            bridgeTiming.UniformPackingSeconds;
+        mTimings.DrawViewConstructionSeconds +=
+            bridgeTiming.ViewConstructionSeconds;
+        mTimings.DrawBackendSubmissionSeconds +=
+            bridgeTiming.BackendSubmissionSeconds;
+      }
+      if (!submitted) {
+        return false;
+      }
+    }
+    ++mStats.ExecutedDraws;
+    }
+    while (transferIndex < transfers.size() &&
+           transfers[transferIndex].AfterDrawSubmissionId ==
+               draw.SubmissionId) {
+      if (!submitTransfer(transfers[transferIndex++])) {
+        return false;
+      }
+    }
+  }
+  while (fillIndex < fills.size()) {
+    if (!submitFill(fills[fillIndex++])) {
+      return false;
+    }
+  }
+  while (transferIndex < transfers.size()) {
+    if (!submitTransfer(transfers[transferIndex++])) {
+      return false;
+    }
+  }
+
+  if (kind == Oot3dPicaPresentationExecutionKind::DependencyFlush) {
+    if (present) {
+      SetError(error, "PICA dependency flush cannot present a scanout");
+      return false;
+    }
+    mAccumulator.CompleteDependencyWork();
+    return true;
+  }
+  if (!topSnapshotExecuted) {
+    if (!submitTransfer(sample.TopTransfer)) {
+      return false;
+    }
+  } else {
+    ++mStats.RedundantTopSnapshotCopiesAvoided;
+  }
+  if (present && topSourceSkipped) {
+    // Nothing to show from this sample: the previous picture stays.
+    return true;
+  }
+  if (present) {
+    {
+      OptionalTimer timer(mTimings.Enabled, mTimings.PresentTransferSeconds);
+      if (!SubmitOot3dPicaVulkanDisplayTransfer(
+              backend, sample.TopTransfer, true, error,
+              renderTargetNamespace)) {
+        return false;
+      }
+    }
+    ++mStats.PresentedTransfers;
+  }
+  return true;
+}
+
+bool Oot3dPicaPresentationScheduler::PresentExisting(
+    Oot3d::Renderer::PicaRenderBackend &backend,
+    const Oot3dPicaDisplayTransferSubmission &transfer,
+    uint64_t renderTargetNamespace, std::string *error,
+    Oot3d::Renderer::PicaPresentationMode mode) {
+  OptionalTimer timer(mTimings.Enabled, mTimings.PresentExistingSeconds);
+  if (!HasSnapshot(transfer, renderTargetNamespace)) {
+    SetError(error, "PICA display snapshot has not been executed");
+    return false;
+  }
+  if (!SubmitOot3dPicaVulkanDisplayTransfer(backend, transfer, true, error,
+                                            renderTargetNamespace, false, mode)) {
+    return false;
+  }
+  ++mStats.PresentedTransfers;
+  ++mStats.ReusedSnapshots;
+  return true;
+}
+
+bool Oot3dPicaPresentationScheduler::HasSnapshot(
+    const Oot3dPicaDisplayTransferSubmission &transfer,
+    uint64_t renderTargetNamespace) const {
+  const auto found = mSnapshotCompletions.find(
+      MakeSnapshotTarget(transfer, renderTargetNamespace));
+  return found != mSnapshotCompletions.end() &&
+         found->second == transfer.CompletionId;
+}
+
+std::optional<uint64_t> Oot3dPicaPresentationScheduler::LatestSnapshotCompletion(
+    const Oot3dPicaDisplayTransferSubmission &transfer,
+    uint64_t renderTargetNamespace) const {
+  const auto found = mSnapshotCompletions.find(
+      MakeSnapshotTarget(transfer, renderTargetNamespace));
+  if (found == mSnapshotCompletions.end()) return std::nullopt;
+  return found->second;
+}
+
+void Oot3dPicaPresentationScheduler::SetTimingEnabled(bool enabled) noexcept {
+  if (mTimings.Enabled == enabled) {
+    return;
+  }
+  mTimings = {};
+  mTimings.Enabled = enabled;
+}
+
+void Oot3dPicaPresentationScheduler::Reset() {
+  const bool timingEnabled = mTimings.Enabled;
+  const bool moveFreeFinish = mAccumulator.MoveFreeFinish();
+  mAccumulator = {};
+  mAccumulator.SetMoveFreeFinish(moveFreeFinish);
+  mPresentationSerial.reset();
+  mExecutedDrawsThisPresentation.clear();
+  mCompositionDrawScratch.clear();
+  mSnapshotCompletions.clear();
+  mBottomSkipTracker.Reset();
+  mBottomSkipMenuGate.Reset();
+  mDepthPrepassPlainFragmentL1 = {};
+  mDepthPrepassPlainFragment.clear();
+  mTimings = {};
+  mTimings.Enabled = timingEnabled;
+  ++mStats.Resets;
+}
+
+size_t Oot3dPicaPresentationScheduler::PendingDrawCount() const {
+  return mAccumulator.PendingDrawCount();
+}
+
+bool Oot3dPicaPresentationScheduler::HasPendingRawCopyCompletion() const {
+  return mAccumulator.HasPendingRawCopyCompletion();
+}
+
+const Oot3dPicaPresentationSchedulerStats &
+Oot3dPicaPresentationScheduler::Stats() const noexcept {
+  return mStats;
+}
+
+const Oot3dPicaPresentationSchedulerTimings &
+Oot3dPicaPresentationScheduler::Timings() const noexcept {
+  return mTimings;
+}
+
+Oot3dPicaPresentationScheduler::SnapshotTarget
+Oot3dPicaPresentationScheduler::MakeSnapshotTarget(
+    const Oot3dPicaDisplayTransferSubmission &transfer,
+    uint64_t renderTargetNamespace) {
+  return {renderTargetNamespace, transfer.OutputPhysicalAddress};
+}
+
+bool Oot3dPicaLastPictureUsedDepthPrepass() noexcept {
+  return gLastPictureUsedDepthPrepass.load(std::memory_order_relaxed);
+}
+
+// The tuner belongs to the render thread; the perf line is written by the
+// game thread. What the line shows is published here after each observation.
+struct DepthPrepassTunerSnapshot {
+  std::atomic<uint32_t> State{0};
+  std::atomic<bool> ChosenB{false};
+  std::atomic<uint64_t> Trials{0};
+  std::atomic<uint64_t> ChoicesB{0};
+  std::atomic<uint64_t> Checks{0};
+  std::atomic<uint64_t> ChecksConfirmed{0};
+  std::atomic<double> LastMeanA{0.0};
+  std::atomic<double> LastMeanB{0.0};
+};
+static DepthPrepassTunerSnapshot gDepthPrepassTunerSnapshot;
+
+void ObserveOot3dPicaDepthPrepassGpuTime(bool usedPrepass, double gpuMs) {
+  // The mode in force, as in DepthPrepassEnabled: with the file saying off or
+  // on and the menu's row turned to auto, the tuner was never fed and stayed
+  // idle (the pass off) whatever the pictures cost.
+  const int menu = gDepthPrepassMenuMode.load(std::memory_order_relaxed);
+  const DepthPrepassMode mode = menu >= 0 ? static_cast<DepthPrepassMode>(menu) : ConfiguredDepthPrepassMode();
+  if (mode != DepthPrepassMode::Auto) return;
+  auto &tuner = DepthPrepassTuner();
+  tuner.Observe(usedPrepass, gpuMs);
+  auto &snapshot = gDepthPrepassTunerSnapshot;
+  snapshot.State.store(static_cast<uint32_t>(tuner.CurrentState()), std::memory_order_relaxed);
+  snapshot.ChosenB.store(tuner.ChosenB(), std::memory_order_relaxed);
+  snapshot.Trials.store(tuner.Trials(), std::memory_order_relaxed);
+  snapshot.ChoicesB.store(tuner.ChoicesB(), std::memory_order_relaxed);
+  snapshot.Checks.store(tuner.Checks(), std::memory_order_relaxed);
+  snapshot.ChecksConfirmed.store(tuner.ChecksConfirmed(), std::memory_order_relaxed);
+  snapshot.LastMeanA.store(tuner.LastMeanA(), std::memory_order_relaxed);
+  snapshot.LastMeanB.store(tuner.LastMeanB(), std::memory_order_relaxed);
+}
+
+int Oot3dPicaConfiguredDepthPrepassMenuValue() {
+  switch (ConfiguredDepthPrepassMode()) {
+  case DepthPrepassMode::Off: return 1;
+  case DepthPrepassMode::On: return 2;
+  default: return 0;
+  }
+}
+
+void SetOot3dPicaDepthPrepassMenuValue(int value) {
+  const DepthPrepassMode mode = value == 1 ? DepthPrepassMode::Off
+                                : value == 2 ? DepthPrepassMode::On
+                                             : DepthPrepassMode::Auto;
+  gDepthPrepassMenuMode.store(static_cast<int>(mode), std::memory_order_relaxed);
+}
+
+std::string Oot3dPicaDepthPrepassAutoReport() {
+  // prepass_mode: the mode in force (the menu's, else the file's);
+  // prepass_last: the last picture was drawn with the pass.
+  const int menu = gDepthPrepassMenuMode.load(std::memory_order_relaxed);
+  const DepthPrepassMode mode = menu >= 0 ? static_cast<DepthPrepassMode>(menu) : ConfiguredDepthPrepassMode();
+  const char *name = mode == DepthPrepassMode::Off ? "off" : mode == DepthPrepassMode::On ? "on" : "auto";
+  char text[288];
+  const int used = gLastPictureUsedDepthPrepass.load(std::memory_order_relaxed) ? 1 : 0;
+  if (mode != DepthPrepassMode::Auto) {
+    std::snprintf(text, sizeof(text), " prepass_auto=0 prepass_mode=%s%s prepass_last=%d", name,
+                  menu >= 0 ? "(menu)" : "", used);
+    return text;
+  }
+  const auto &tuner = gDepthPrepassTunerSnapshot;
+  std::snprintf(text, sizeof(text),
+                " prepass_auto=1 prepass_mode=%s%s prepass_last=%d prepass_state=%u prepass_on=%d prepass_trials=%llu "
+                "prepass_chosen=%llu prepass_checks=%llu prepass_confirmed=%llu prepass_ms_off=%.2f prepass_ms_on=%.2f",
+                name, menu >= 0 ? "(menu)" : "", used, static_cast<unsigned>(tuner.State.load(std::memory_order_relaxed)),
+                tuner.ChosenB.load(std::memory_order_relaxed) ? 1 : 0,
+                static_cast<unsigned long long>(tuner.Trials.load(std::memory_order_relaxed)),
+                static_cast<unsigned long long>(tuner.ChoicesB.load(std::memory_order_relaxed)),
+                static_cast<unsigned long long>(tuner.Checks.load(std::memory_order_relaxed)),
+                static_cast<unsigned long long>(tuner.ChecksConfirmed.load(std::memory_order_relaxed)),
+                tuner.LastMeanA.load(std::memory_order_relaxed), tuner.LastMeanB.load(std::memory_order_relaxed));
+  return text;
+}
+
+} // namespace Oot3dNativeGame

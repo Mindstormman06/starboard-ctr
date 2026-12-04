@@ -1,0 +1,826 @@
+// In-between pictures of the NW4C titles (Super Mario 3D Land): which draws
+// blend their uniforms between two game steps (oot3d_native_pica_visual_frame.cpp,
+// WeakPairPolicy and its predicates), and the lead mode (config/fps60_lead).
+//
+// Two guest frames with one draw of each kind; uniform row 10 stands for a
+// draw's own data (a model matrix, a particle's position) and row 0x5A for a
+// camera row. Policy 1 (the default):
+//   - a model draw of the 3D scene blends both;
+//   - the effect system's particle program (3D, at most 3 inputs, MOVA)
+//     takes the newer step's own rows and blends only the camera rows;
+//   - a draw that tests stencil (shadows) blends both when it is paired by
+//     identity (config/interp_stencil, on by default); with the cycle's bit
+//     kStencil it is treated like a particle draw;
+//   - a draw of the 2D layer (no projection rows) takes the newer step's
+//     values unchanged.
+// Shadow volumes (equal stencil draws) pair by their place in the world
+// (config/interp_stencil_place), not by their order.
+// Particle blend (bit kParticles): a particle draw paired by identity whose
+// rows changed by less than a quarter of their size blends them; one whose
+// rows changed more (a particle started or ended) keeps the weak rule.
+// Lead mode (the comparison cycle's bit kLead turned on here): the step
+// picture is the newer step itself, and the in-between picture extrapolates
+// the model-view rows half a step beyond it while other rows keep the newer
+// step's values.
+#include "oot3d_native_pica_visual_frame.h"
+#include "fast/backends/pica_ab_cycle.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <cstdio>
+#include <memory>
+#include <string>
+
+namespace {
+
+using namespace Oot3dNativeGame;
+
+constexpr uint32_t kTopColor = 0x18000000U;
+constexpr size_t kOwnRow = 10U;
+constexpr size_t kCameraRow = 0x5AU;
+constexpr size_t kModelViewRow = 4U; // first row of the model-view group in the lead test
+
+int gFailures = 0;
+
+void Check(bool condition, const std::string& message) {
+    std::printf("%s %s\n", condition ? "ok  " : "FAIL", message.c_str());
+    if (!condition) ++gFailures;
+}
+
+bool Near(float a, float b) {
+    return std::fabs(a - b) < 1.0e-4F;
+}
+
+std::shared_ptr<Oot3dPicaTemporalVertexProgram> Program(bool worldProjection, bool addressRegister) {
+    auto program = std::make_shared<Oot3dPicaTemporalVertexProgram>();
+    program->UsesWorldProjectionRows = worldProjection;
+    program->UsesAddressRegister = addressRegister;
+    program->AffineLayout.ModelView.FirstUniform = static_cast<uint8_t>(kModelViewRow);
+    program->AffineLayout.ModelView.MatrixCount = 1U;
+    return program;
+}
+
+struct Kind {
+    const char* Name;
+    std::shared_ptr<Oot3dPicaTemporalVertexProgram> TemporalProgram;
+    uint8_t Attributes;
+    bool Stencil;
+};
+
+Oot3dPicaVulkanDrawPlan Draw(uint64_t submission, uint64_t key, const Kind& kind, float own, float camera,
+                             float modelView) {
+    Oot3dPicaVulkanDrawPlan plan;
+    plan.SubmissionId = submission;
+    plan.CompositionDomain = Oot3dPicaCompositionDomain::Scene;
+    plan.Composition.Layer = Oot3dPicaCompositionLayer::OpaqueWorld;
+    plan.VertexShader.StateKey = key;
+    plan.FragmentShader.StateKey = key + 1000U;
+    plan.VertexShader.TemporalProgram = kind.TemporalProgram;
+    plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+    plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+    plan.State.Framebuffer.Width = 240U;
+    plan.State.Framebuffer.Height = 400U;
+    plan.State.Viewport.HalfWidth = 120.0F;
+    plan.State.Viewport.HalfHeight = 200.0F;
+    plan.State.Viewport.DepthRange = 1.0F;
+    plan.State.VertexInput.AttributeCount = kind.Attributes;
+    plan.State.OutputMerger.Stencil.Enabled = kind.Stencil;
+    plan.VertexCount = static_cast<uint32_t>(30U + key);
+    auto& u = plan.VertexShader.Uniforms;
+    u.Floats[kOwnRow] = {own, 0.0F, 0.0F, 1.0F};
+    u.Floats[kCameraRow] = {camera, 0.0F, 0.0F, 1.0F};
+    u.Floats[kModelViewRow] = {modelView, 0.0F, 0.0F, 0.0F};
+    u.Floats[kModelViewRow + 1U] = {0.0F, 1.0F, 0.0F, 0.0F};
+    u.Floats[kModelViewRow + 2U] = {0.0F, 0.0F, 1.0F, 0.0F};
+    return plan;
+}
+
+// The sampled value of a row of draw `index` (the plan's own value when the
+// sample did not override the uniforms).
+float Row(const Oot3dPicaVisualFrameViewSample& sample, size_t index, size_t row) {
+    const auto& view = sample.Draws[index];
+    const auto& floats = view.VertexUniforms ? view.VertexUniforms->Floats : view.BasePlan->VertexShader.Uniforms.Floats;
+    return floats[row][0];
+}
+
+} // namespace
+
+int main() {
+    // The old order (half lead is the default since 2026-11-29); the half-lead
+    // checks below turn it on through the cycle bit.
+    setenv("TRIAEVUM_FPS60_LEAD", "0", 1);
+    SetOot3dPicaVisualNw4cViewMatrixUniforms(true);
+    const Kind model{"model", Program(true, false), 12U, false};
+    const Kind particle{"particle", Program(true, true), 2U, false};
+    const Kind stencil{"stencil", Program(true, false), 12U, true};
+    const Kind flat{"2D layer", Program(false, false), 4U, false};
+    const Kind kinds[] = {model, particle, stencil, flat};
+
+    Oot3dPicaVisualFrame previous;
+    Oot3dPicaVisualFrame current;
+    previous.Sequence = 1U;
+    current.Sequence = 2U;
+    for (size_t index = 0; index < 4U; ++index) {
+        previous.Draws.push_back(Draw(index + 1U, 10U * (index + 1U), kinds[index], 1.0F, 1.0F, 1.0F));
+        current.Draws.push_back(Draw(index + 101U, 10U * (index + 1U), kinds[index], 3.0F, 3.0F, 3.0F));
+    }
+
+    // Policy 1, half way.
+    {
+        Oot3dPicaVisualTransitionStats stats;
+        Oot3dPicaVisualFrameViewSample sample;
+        const bool sampled = AnalyzeAndSampleOot3dPicaVisualFrameView(previous, current, 0.5F, stats, sample);
+        Check(sampled && sample.Draws.size() == 4U, "the in-between picture is sampled");
+        if (sampled && sample.Draws.size() == 4U) {
+            Check(Near(Row(sample, 0, kOwnRow), 2.0F) && Near(Row(sample, 0, kCameraRow), 2.0F),
+                  "a model draw blends its own rows and the camera rows");
+            Check(Near(Row(sample, 1, kOwnRow), 3.0F) && Near(Row(sample, 1, kCameraRow), 2.0F),
+                  "a particle draw keeps the newer step's own rows and blends the camera rows");
+            Check(Near(Row(sample, 2, kOwnRow), 2.0F) && Near(Row(sample, 2, kCameraRow), 2.0F),
+                  "a stencil draw paired by identity blends its own rows and the camera rows");
+            Check(Near(Row(sample, 3, kOwnRow), 3.0F) && Near(Row(sample, 3, kCameraRow), 3.0F),
+                  "a 2D layer draw is drawn as the newer step drew it");
+        }
+    }
+
+    // Stencil blend turned off (bit kStencil): the weak rule.
+    {
+        Fast::PicaAbCycle::gState.MenuBits.store(Fast::PicaAbCycle::kStencil);
+        Oot3dPicaVisualTransitionStats stats;
+        Oot3dPicaVisualFrameViewSample sample;
+        const bool sampled = AnalyzeAndSampleOot3dPicaVisualFrameView(previous, current, 0.5F, stats, sample) &&
+                             sample.Draws.size() == 4U;
+        Check(sampled && Near(Row(sample, 2, kOwnRow), 3.0F) && Near(Row(sample, 2, kCameraRow), 2.0F),
+              "stencil blend off: a stencil draw keeps the newer step's own rows and blends the camera rows");
+        Check(sampled && Near(Row(sample, 0, kOwnRow), 2.0F),
+              "stencil blend off: a model draw still blends its own rows");
+        Fast::PicaAbCycle::gState.MenuBits.store(0U);
+    }
+
+    // Particle blend: the same batch moved a little, and a batch whose rows
+    // jumped.
+    {
+        Oot3dPicaVisualFrame before;
+        Oot3dPicaVisualFrame after;
+        before.Sequence = 1U;
+        after.Sequence = 2U;
+        before.Draws.push_back(Draw(1U, 20U, particle, 10.0F, 1.0F, 1.0F));
+        after.Draws.push_back(Draw(101U, 20U, particle, 10.5F, 3.0F, 1.0F));
+        before.Draws.push_back(Draw(2U, 30U, particle, 1.0F, 1.0F, 1.0F));
+        after.Draws.push_back(Draw(102U, 30U, particle, 3.0F, 3.0F, 1.0F));
+        const auto sampleBoth = [&](Oot3dPicaVisualFrameViewSample& sample) {
+            Oot3dPicaVisualTransitionStats stats;
+            return AnalyzeAndSampleOot3dPicaVisualFrameView(before, after, 0.5F, stats, sample) &&
+                   sample.Draws.size() == 2U;
+        };
+        Oot3dPicaVisualFrameViewSample off;
+        Check(sampleBoth(off) && Near(Row(off, 0, kOwnRow), 10.5F) && Near(Row(off, 0, kCameraRow), 2.0F),
+              "particle blend off: a particle draw keeps the newer step's own rows");
+        Fast::PicaAbCycle::gState.MenuBits.store(Fast::PicaAbCycle::kParticles);
+        Oot3dPicaVisualFrameViewSample on;
+        const bool sampled = sampleBoth(on);
+        Check(sampled && Near(Row(on, 0, kOwnRow), 10.25F) && Near(Row(on, 0, kCameraRow), 2.0F),
+              "particle blend on: the same batch blends its own rows");
+        Check(sampled && Near(Row(on, 1, kOwnRow), 3.0F) && Near(Row(on, 1, kCameraRow), 2.0F),
+              "particle blend on: a batch whose rows jumped keeps the newer step's own rows");
+        Fast::PicaAbCycle::gState.MenuBits.store(0U);
+    }
+
+    // Lead mode through the prepared transition (as the window uses it).
+    {
+        Oot3dPicaPreparedVisualTransition transition;
+        Oot3dPicaVisualTransitionOptions options;
+        options.ExactStep = true;
+        transition.SetOptions(options);
+        Check(transition.Prepare(previous, current), "the transition is prepared");
+
+        Oot3dPicaVisualFrameViewSample step;
+        Check(transition.Sample(previous, current, 0.0F, step) && step.Draws.size() == 4U &&
+                  step.Draws[0].BasePlan == &previous.Draws[0],
+              "without lead the step picture is the older step");
+
+        Fast::PicaAbCycle::gState.MenuBits.store(Fast::PicaAbCycle::kLead);
+        Check(Oot3dPicaVisualLeadEnabled(), "the lead bit turns lead on");
+        Oot3dPicaVisualFrameViewSample leadStep;
+        Check(transition.Sample(previous, current, 0.0F, leadStep) && leadStep.Draws.size() == 4U &&
+                  leadStep.Draws[0].BasePlan == &current.Draws[0],
+              "with lead the step picture is the newer step");
+        Oot3dPicaVisualFrameViewSample ahead;
+        const bool sampled = transition.Sample(previous, current, 0.5F, ahead);
+        Check(sampled && ahead.Draws.size() == 4U, "the lead in-between picture is sampled");
+        if (sampled && ahead.Draws.size() == 4U) {
+            Check(Near(Row(ahead, 0, kModelViewRow), 4.0F) && Near(Row(ahead, 0, kCameraRow), 4.0F),
+                  "lead: a model draw's model-view and camera rows are half a step beyond the newer step");
+            Check(Near(Row(ahead, 0, kOwnRow), 3.0F),
+                  "lead: a model draw's other rows keep the newer step's values");
+            Check(Near(Row(ahead, 1, kOwnRow), 3.0F) && Near(Row(ahead, 1, kCameraRow), 4.0F),
+                  "lead: a particle draw keeps its own rows and moves with the camera");
+            Check(Near(Row(ahead, 3, kOwnRow), 3.0F) && Near(Row(ahead, 3, kCameraRow), 3.0F),
+                  "lead: a 2D layer draw is drawn as the newer step drew it");
+        }
+        Fast::PicaAbCycle::gState.MenuBits.store(0U);
+
+        // Half lead (bit kHalfLead): the step slot shows the picture half
+        // way, the in-between slot the newer step itself.
+        Fast::PicaAbCycle::gState.MenuBits.store(Fast::PicaAbCycle::kHalfLead);
+        Check(Oot3dPicaVisualLeadMode() == 1, "the half-lead bit turns half lead on");
+        Oot3dPicaVisualFrameViewSample halfStep;
+        const bool halfSampled = transition.Sample(previous, current, 0.0F, halfStep);
+        Check(halfSampled && halfStep.Draws.size() == 4U && Near(Row(halfStep, 0, kOwnRow), 2.0F) &&
+                  Near(Row(halfStep, 0, kCameraRow), 2.0F),
+              "half lead: the step slot is half way between the steps");
+        Oot3dPicaVisualFrameViewSample halfNext;
+        Check(transition.Sample(previous, current, 0.5F, halfNext) && halfNext.Draws.size() == 4U &&
+                  halfNext.Draws[0].BasePlan == &current.Draws[0] && Near(Row(halfNext, 0, kOwnRow), 3.0F),
+              "half lead: the in-between slot is the newer step");
+        Fast::PicaAbCycle::gState.MenuBits.store(0U);
+        Check(Oot3dPicaVisualLeadMode() == 0, "without bits no lead");
+    }
+
+    // Shadow volumes paired by place (config/interp_stencil_place, on by
+    // default): equal volumes of three blocks whose order changed between
+    // the steps, the camera moved by 2 along x (view rows c90-c92). Each
+    // volume blends with its own block's volume; a fourth block that took
+    // the place of another in the order is not blended with it.
+    {
+        const auto placed = [&](const Kind& kind, uint64_t submission, float blockX, float cameraX) {
+            Oot3dPicaVulkanDrawPlan plan = Draw(submission, 30U, kind, 0.0F, 0.0F, 0.0F);
+            auto& u = plan.VertexShader.Uniforms;
+            u.Floats[kOwnRow] = {0.0F, 0.0F, 0.0F, 1.0F};
+            u.Floats[kModelViewRow] = {0.0F, 0.0F, 0.0F, 0.0F};
+            u.Floats[kModelViewRow + 1U] = {0.0F, 0.0F, 0.0F, 0.0F};
+            u.Floats[kModelViewRow + 2U] = {0.0F, 0.0F, 0.0F, 0.0F};
+            // camera x model in rows 3-5: [I | block + camera].
+            u.Floats[3] = {1.0F, 0.0F, 0.0F, blockX + cameraX};
+            u.Floats[4] = {0.0F, 1.0F, 0.0F, 0.0F};
+            u.Floats[5] = {0.0F, 0.0F, 1.0F, 0.0F};
+            u.Floats[0x5A] = {1.0F, 0.0F, 0.0F, cameraX};
+            u.Floats[0x5B] = {0.0F, 1.0F, 0.0F, 0.0F};
+            u.Floats[0x5C] = {0.0F, 0.0F, 1.0F, 0.0F};
+            return plan;
+        };
+        const auto volume = [&](uint64_t submission, float blockX, float cameraX) {
+            return placed(stencil, submission, blockX, cameraX);
+        };
+        Oot3dPicaVisualFrame before;
+        Oot3dPicaVisualFrame after;
+        before.Sequence = 1U;
+        after.Sequence = 2U;
+        for (const float x : {100.0F, 200.0F, 300.0F}) before.Draws.push_back(volume(before.Draws.size() + 1U, x, 0.0F));
+        for (const float x : {300.0F, 100.0F, 200.0F}) after.Draws.push_back(volume(after.Draws.size() + 101U, x, 2.0F));
+        Oot3dPicaVisualTransitionStats stats;
+        Oot3dPicaVisualFrameViewSample sample;
+        const bool sampled =
+            AnalyzeAndSampleOot3dPicaVisualFrameView(before, after, 0.5F, stats, sample) && sample.Draws.size() == 3U;
+        const auto rowW = [&](size_t index) {
+            const auto& view = sample.Draws[index];
+            const auto& floats =
+                view.VertexUniforms ? view.VertexUniforms->Floats : view.BasePlan->VertexShader.Uniforms.Floats;
+            return floats[3][3];
+        };
+        Check(sampled && Near(rowW(0), 301.0F) && Near(rowW(1), 101.0F) && Near(rowW(2), 201.0F),
+              "shadow volumes whose order changed blend with their own block's volume");
+
+        Oot3dPicaVisualFrame swapped;
+        swapped.Sequence = 2U;
+        for (const float x : {100.0F, 200.0F, 900.0F}) swapped.Draws.push_back(volume(swapped.Draws.size() + 201U, x, 2.0F));
+        Oot3dPicaVisualFrameViewSample second;
+        const bool sampledSecond =
+            AnalyzeAndSampleOot3dPicaVisualFrameView(before, swapped, 0.5F, stats, second) && second.Draws.size() == 3U;
+        const auto rowSecond = [&](size_t index) {
+            const auto& view = second.Draws[index];
+            const auto& floats =
+                view.VertexUniforms ? view.VertexUniforms->Floats : view.BasePlan->VertexShader.Uniforms.Floats;
+            return floats[3][3];
+        };
+        Check(sampledSecond && Near(rowSecond(0), 101.0F) && Near(rowSecond(1), 201.0F),
+              "shadow volumes of blocks still in view blend with their own volume");
+        Check(sampledSecond && Near(rowSecond(2), 902.0F),
+              "a volume of a block that came into view is not blended with another block's volume");
+
+        // Equal models that are not stencil draws (config/interp_place_models,
+        // on by default): clouds the game sorts by distance, order changed.
+        Oot3dPicaVisualFrame cloudsBefore;
+        Oot3dPicaVisualFrame cloudsAfter;
+        cloudsBefore.Sequence = 1U;
+        cloudsAfter.Sequence = 2U;
+        for (const float x : {100.0F, 200.0F, 300.0F})
+            cloudsBefore.Draws.push_back(placed(model, cloudsBefore.Draws.size() + 1U, x, 0.0F));
+        for (const float x : {200.0F, 300.0F, 100.0F})
+            cloudsAfter.Draws.push_back(placed(model, cloudsAfter.Draws.size() + 101U, x, 2.0F));
+        Oot3dPicaVisualFrameViewSample clouds;
+        const bool sampledClouds =
+            AnalyzeAndSampleOot3dPicaVisualFrameView(cloudsBefore, cloudsAfter, 0.5F, stats, clouds) &&
+            clouds.Draws.size() == 3U;
+        const auto cloudRow = [&](size_t index) {
+            const auto& view = clouds.Draws[index];
+            const auto& floats =
+                view.VertexUniforms ? view.VertexUniforms->Floats : view.BasePlan->VertexShader.Uniforms.Floats;
+            return floats[3][3];
+        };
+        Check(sampledClouds && Near(cloudRow(0), 201.0F) && Near(cloudRow(1), 301.0F) && Near(cloudRow(2), 101.0F),
+              "equal models whose order changed blend with their own earlier draw");
+
+        // The order rule stays for a group that moved together by more than
+        // the smallest threshold (four models, each 30 further along x): the
+        // threshold follows the group's median distance.
+        Oot3dPicaVisualFrame movedBefore;
+        Oot3dPicaVisualFrame movedAfter;
+        movedBefore.Sequence = 1U;
+        movedAfter.Sequence = 2U;
+        for (const float x : {100.0F, 110.0F, 120.0F, 130.0F})
+            movedBefore.Draws.push_back(placed(model, movedBefore.Draws.size() + 1U, x, 0.0F));
+        for (const float x : {130.0F, 140.0F, 150.0F, 160.0F})
+            movedAfter.Draws.push_back(placed(model, movedAfter.Draws.size() + 101U, x, 0.0F));
+        Oot3dPicaVisualFrameViewSample moved;
+        const bool sampledMoved =
+            AnalyzeAndSampleOot3dPicaVisualFrameView(movedBefore, movedAfter, 0.5F, stats, moved) &&
+            moved.Draws.size() == 4U;
+        const auto movedRow = [&](size_t index) {
+            const auto& view = moved.Draws[index];
+            const auto& floats =
+                view.VertexUniforms ? view.VertexUniforms->Floats : view.BasePlan->VertexShader.Uniforms.Floats;
+            return floats[3][3];
+        };
+        Check(sampledMoved && Near(movedRow(0), 115.0F) && Near(movedRow(1), 125.0F) && Near(movedRow(2), 135.0F) &&
+                  Near(movedRow(3), 145.0F),
+              "a row of equal models that moved together keeps its order");
+
+        // config/interp_place_jump, first rule: equal models whose differing
+        // rows are several matrices in a row (a world matrix in c25-c27 and a
+        // palette matrix behind it: the moles of World 5-4). Their order
+        // changed; each blends with its own earlier draw.
+        const auto mole = [&](uint64_t submission, float x, float lean) {
+            Oot3dPicaVulkanDrawPlan plan = placed(model, submission, 0.0F, 0.0F);
+            auto& u = plan.VertexShader.Uniforms;
+            // Every row of both matrices differs between the two moles: one
+            // run of six rows.
+            u.Floats[0x19] = {1.0F, 0.0F, 0.0F, x};
+            u.Floats[0x1A] = {0.0F, 1.0F, 0.0F, 50.0F + x * 0.5F};
+            u.Floats[0x1B] = {0.0F, 0.0F, 1.0F, x * 0.25F};
+            u.Floats[0x1C] = {1.0F, lean, 0.0F, x + 3.0F};
+            u.Floats[0x1D] = {-lean, 1.0F, 0.0F, 60.0F + x * 0.5F};
+            u.Floats[0x1E] = {0.0F, 0.0F, 1.0F, 5.0F + x * 0.25F};
+            return plan;
+        };
+        Oot3dPicaVisualFrame molesBefore;
+        Oot3dPicaVisualFrame molesAfter;
+        molesBefore.Sequence = 1U;
+        molesAfter.Sequence = 2U;
+        molesBefore.Draws.push_back(mole(1U, 100.0F, 0.1F));
+        molesBefore.Draws.push_back(mole(2U, 700.0F, 0.2F));
+        molesAfter.Draws.push_back(mole(101U, 702.0F, 0.2F));
+        molesAfter.Draws.push_back(mole(102U, 100.0F, 0.1F));
+        Oot3dPicaVisualFrameViewSample moles;
+        const bool sampledMoles =
+            AnalyzeAndSampleOot3dPicaVisualFrameView(molesBefore, molesAfter, 0.5F, stats, moles) &&
+            moles.Draws.size() == 2U;
+        const auto rowOf = [](const Oot3dPicaVisualFrameViewSample& sample, size_t index, size_t row) {
+            const auto& view = sample.Draws[index];
+            const auto& floats =
+                view.VertexUniforms ? view.VertexUniforms->Floats : view.BasePlan->VertexShader.Uniforms.Floats;
+            return floats[row][3];
+        };
+        Check(sampledMoles && Near(rowOf(moles, 0, 0x19), 701.0F) && Near(rowOf(moles, 1, 0x19), 100.0F),
+              "equal models with several matrices in a row pair by the place of the first one");
+
+        // Second rule: a single draw whose world matrix (rows its program
+        // reads) jumps 900 units in a step is not blended across the jump (a
+        // flip panel of World 6-3); a move of 20 units is blended; a jump in
+        // rows the program does not read (left by another draw) changes
+        // nothing.
+        const auto reading = [](std::initializer_list<uint32_t> rows) {
+            auto program = Program(true, false);
+            std::vector<uint32_t> words;
+            for (const uint32_t row : rows) words.push_back((0x02U << 26U) | ((0x20U + row) << 12U));  // DP4 o0, c[row], v0
+            words.push_back(0x22U << 26U);                                                              // END
+            program->ProgramWords = std::make_shared<const std::vector<uint32_t>>(std::move(words));
+            return program;
+        };
+        const Kind worldReader{"world rows read", reading({0x19U, 0x1AU, 0x1BU, 86U}), 12U, false};
+        const Kind otherReader{"world rows not read", reading({3U, 4U, 5U, 86U}), 12U, false};
+        const auto panel = [&](const Kind& kind, uint64_t submission, float x) {
+            Oot3dPicaVulkanDrawPlan plan = placed(kind, submission, 0.0F, 0.0F);
+            plan.VertexShader.StateKey = 77U;
+            plan.FragmentShader.StateKey = 1077U;
+            auto& u = plan.VertexShader.Uniforms;
+            u.Floats[0x19] = {1.0F, 0.0F, 0.0F, x};
+            u.Floats[0x1A] = {0.0F, 1.0F, 0.0F, 400.0F};
+            u.Floats[0x1B] = {0.0F, 0.0F, 1.0F, -400.0F};
+            return plan;
+        };
+        // Three steps: the panel at `first`, `second`, `third`; the sampled
+        // place half way from the second to the third.
+        const auto panelAt = [&](const Kind& kind, float first, float second, float third) {
+            const auto frame = [&](uint64_t sequence, float x) {
+                Oot3dPicaVisualFrame made;
+                made.Sequence = sequence;
+                made.Draws.push_back(placed(model, sequence * 100U + 1U, 10.0F, 0.0F));
+                made.Draws.push_back(panel(kind, sequence * 100U + 2U, x));
+                return made;
+            };
+            const Oot3dPicaVisualFrame one = frame(11U, first);
+            const Oot3dPicaVisualFrame two = frame(12U, second);
+            const Oot3dPicaVisualFrame three = frame(13U, third);
+            Oot3dPicaVisualFrameViewSample sampleOne;
+            if (!AnalyzeAndSampleOot3dPicaVisualFrameView(one, two, 0.5F, stats, sampleOne) ||
+                !AnalyzeAndSampleOot3dPicaVisualFrameView(two, three, 0.5F, stats, sampleOne) ||
+                sampleOne.Draws.size() != 2U) {
+                return -1.0F;
+            }
+            return rowOf(sampleOne, 1, 0x19);
+        };
+        Check(Near(panelAt(worldReader, 250.0F, 250.0F, 1150.0F), 1150.0F),
+              "a draw whose place jumps is not blended across the jump");
+        Check(Near(panelAt(worldReader, 250.0F, 250.0F, 270.0F), 260.0F), "a draw that moves a little is blended");
+        Check(Near(panelAt(worldReader, 250.0F, 500.0F, 750.0F), 625.0F),
+              "a draw that moves fast and steadily (a fall) is blended");
+        Check(Near(panelAt(otherReader, 250.0F, 250.0F, 1150.0F), 700.0F),
+              "a jump in rows the program does not read changes nothing");
+    }
+
+    // B37: rigid interpolation of 3-row bone palette and model matrix groups
+    // (config/interp_rigid / TRIAEVUM_INTERP_RIGID, off by default).
+    {
+        Check(!Oot3dPicaVisualRigidMatrixBlendEnabled(),
+              "rigid matrix interpolation is off by default");
+
+        // Build a 3x4 TRS matrix: M = R(axis, angleDeg) * diag(sx, sy, sz) + T.
+        const auto makeTrs = [](std::array<float, 3> axis, float angleDeg,
+                                std::array<float, 3> scale,
+                                std::array<float, 3> trans) {
+            const double len = std::sqrt(double{axis[0]} * axis[0] +
+                                         double{axis[1]} * axis[1] +
+                                         double{axis[2]} * axis[2]);
+            const double ux = axis[0] / len, uy = axis[1] / len, uz = axis[2] / len;
+            const double rad = static_cast<double>(angleDeg) * 3.14159265358979323846 / 180.0;
+            const double c = std::cos(rad), s = std::sin(rad), ic = 1.0 - c;
+            const double r[3][3] = {
+                {c + ux * ux * ic, ux * uy * ic - uz * s, ux * uz * ic + uy * s},
+                {uy * ux * ic + uz * s, c + uy * uy * ic, uy * uz * ic - ux * s},
+                {uz * ux * ic - uy * s, uz * uy * ic + ux * s, c + uz * uz * ic},
+            };
+            std::array<std::array<float, 4>, 3> out{};
+            for (size_t row = 0; row < 3U; ++row) {
+                for (size_t col = 0; col < 3U; ++col) {
+                    out[row][col] = static_cast<float>(r[row][col] * scale[col]);
+                }
+                out[row][3] = trans[row];
+            }
+            return out;
+        };
+        const auto putMatrix = [](Oot3dPicaVulkanDrawPlan& plan, size_t baseRow,
+                                  const std::array<std::array<float, 4>, 3>& m) {
+            for (size_t r = 0; r < 3U; ++r) plan.VertexShader.Uniforms.Floats[baseRow + r] = m[r];
+        };
+        // Skinned vertex program reading c25[a0.x], c26[a0.x], c27[a0.x] (addr=1 in bits 19..20).
+        auto skinnedProgram = Program(true, true);
+        skinnedProgram->AffineLayout = {};
+        {
+            std::vector<uint32_t> words{
+                (0x02U << 26U) | (1U << 19U) | ((0x20U + 25U) << 12U),
+                (0x02U << 26U) | (1U << 19U) | ((0x20U + 26U) << 12U),
+                (0x02U << 26U) | (1U << 19U) | ((0x20U + 27U) << 12U),
+                (0x02U << 26U) | ((0x20U + 86U) << 12U),
+                0x22U << 26U,
+            };
+            skinnedProgram->ProgramWords = std::make_shared<const std::vector<uint32_t>>(std::move(words));
+        }
+        const Kind skinned{"skinned palette", skinnedProgram, 8U, false};
+
+        const auto checkOrthogonalAndLength = [](const std::array<std::array<float, 4>, 96>& u,
+                                                 size_t base, std::array<float, 3> expectedLen,
+                                                 bool checkRows) {
+            for (size_t i = 0; i < 3U; ++i) {
+                double normSq = 0.0;
+                for (size_t k = 0; k < 3U; ++k) {
+                    const double v = checkRows ? u[base + i][k] : u[base + k][i];
+                    normSq += v * v;
+                }
+                const double len = std::sqrt(normSq);
+                if (std::fabs(len - expectedLen[i]) > 0.01 * expectedLen[i]) return false;
+                for (size_t j = i + 1U; j < 3U; ++j) {
+                    double dot = 0.0, otherSq = 0.0;
+                    for (size_t k = 0; k < 3U; ++k) {
+                        const double a = checkRows ? u[base + i][k] : u[base + k][i];
+                        const double b = checkRows ? u[base + j][k] : u[base + k][j];
+                        dot += a * b;
+                        otherSq += b * b;
+                    }
+                    if (std::fabs(dot) > 0.01 * std::sqrt(normSq * otherSq)) return false;
+                }
+            }
+            return true;
+        };
+
+        auto makeSkinnedPair = [&](float angleDeg, bool varyScale) {
+            Oot3dPicaVisualFrame f0, f1;
+            f0.Sequence = 100U;
+            f1.Sequence = 101U;
+            auto d0 = Draw(1U, 200U, skinned, 1.0F, 1.0F, 1.0F);
+            auto d1 = Draw(2U, 200U, skinned, 3.0F, 1.0F, 1.0F);
+            // Zero default model-view rows so only c25..c30 (palette) + c10 (non-matrix) move.
+            for (size_t r = 0; r < 0x56U; ++r) {
+                d0.VertexShader.Uniforms.Floats[r] = {};
+                d1.VertexShader.Uniforms.Floats[r] = {};
+            }
+            // Non-matrix row c10 (must stay linearly blended).
+            d0.VertexShader.Uniforms.Floats[10] = {1.0F, 2.0F, 3.0F, 4.0F};
+            d1.VertexShader.Uniforms.Floats[10] = {5.0F, 6.0F, 7.0F, 8.0F};
+            // Bone 0 at c25..c27: uniform scale 1.5, Y-axis turn (row 26 stays (0, 1.5, 0, ty)!).
+            putMatrix(d0, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.5F, 1.5F, 1.5F}, {10.0F, 20.0F, 30.0F}));
+            putMatrix(d1, 25U, makeTrs({0.0F, 1.0F, 0.0F}, angleDeg, {1.5F, 1.5F, 1.5F}, {20.0F, 20.0F, 50.0F}));
+            // Bone 1 at c28..c30: non-uniform scale, oblique axis turn.
+            const std::array<float, 3> scale1 = varyScale ? std::array<float, 3>{1.4F, 2.0F, 1.2F}
+                                                          : std::array<float, 3>{1.0F, 2.0F, 0.8F};
+            putMatrix(d0, 28U, makeTrs({1.0F, 1.0F, 1.0F}, 15.0F, {1.0F, 2.0F, 0.8F}, {-4.0F, 6.0F, 2.0F}));
+            putMatrix(d1, 28U, makeTrs({1.0F, 1.0F, 1.0F}, 15.0F + angleDeg, scale1, {8.0F, -2.0F, 10.0F}));
+            f0.Draws.push_back(std::move(d0));
+            f1.Draws.push_back(std::move(d1));
+            return std::pair{std::move(f0), std::move(f1)};
+        };
+
+        // 1. 150-degree turn with switch OFF vs ON.
+        {
+            const auto [f0, f1] = makeSkinnedPair(150.0F, true);
+            Oot3dPicaVisualTransitionStats statsOff, statsOn;
+            Oot3dPicaVisualFrameViewSample sampleOff, sampleOn;
+            SetOot3dPicaVisualRigidMatrixBlendOverride(0);
+            Check(AnalyzeAndSampleOot3dPicaVisualFrameView(f0, f1, 0.5F, statsOff, sampleOff) &&
+                      sampleOff.Draws.size() == 1U,
+                  "B37 off: 150-degree skinned pair samples");
+            const auto& uOff = sampleOff.Draws[0].VertexUniforms->Floats;
+            // Old row-by-row blend shrinks bone 0 row 25 length from 1.5 to 1.5*cos(75 deg) ~= 0.388.
+            const float offRow25Len =
+                std::sqrt(uOff[25][0] * uOff[25][0] + uOff[25][1] * uOff[25][1] + uOff[25][2] * uOff[25][2]);
+            Check(offRow25Len < 0.5F, "B37 off: row-by-row blend still shrinks 150-degree turn as before");
+
+            SetOot3dPicaVisualRigidMatrixBlendOverride(1);
+            Check(AnalyzeAndSampleOot3dPicaVisualFrameView(f0, f1, 0.5F, statsOn, sampleOn) &&
+                      sampleOn.Draws.size() == 1U,
+                  "B37 on: 150-degree skinned pair samples");
+            const auto& uOn = sampleOn.Draws[0].VertexUniforms->Floats;
+            Check(checkOrthogonalAndLength(uOn, 25U, {1.5F, 1.5F, 1.5F}, true) &&
+                      checkOrthogonalAndLength(uOn, 25U, {1.5F, 1.5F, 1.5F}, false),
+                  "B37 on: bone 0 (150 deg, unchanged middle row) stays orthogonal and length within 1%");
+            Check(checkOrthogonalAndLength(uOn, 28U, {1.2F, 2.0F, 1.0F}, false),
+                  "B37 on: bone 1 (150 deg, non-uniform scale) stays orthogonal and scale within 1%");
+            Check(Near(uOn[25][3], 15.0F) && Near(uOn[26][3], 20.0F) && Near(uOn[27][3], 40.0F) &&
+                      Near(uOn[28][3], 2.0F) && Near(uOn[29][3], 2.0F) && Near(uOn[30][3], 6.0F),
+                  "B37 on: bone translations interpolate linearly");
+            Check(Near(uOn[10][0], 3.0F) && Near(uOn[10][1], 4.0F) && Near(uOn[10][2], 5.0F),
+                  "B37 on: non-matrix uniform rows keep linear blend");
+        }
+
+        // 2. 10-degree turn: rigid blend stays within 0.5% of the old blend.
+        {
+            const auto [f0, f1] = makeSkinnedPair(10.0F, false);
+            Oot3dPicaVisualTransitionStats statsOff, statsOn;
+            Oot3dPicaVisualFrameViewSample sampleOff, sampleOn;
+            SetOot3dPicaVisualRigidMatrixBlendOverride(0);
+            Check(AnalyzeAndSampleOot3dPicaVisualFrameView(f0, f1, 0.5F, statsOff, sampleOff),
+                  "B37 off: 10-degree skinned pair samples");
+            SetOot3dPicaVisualRigidMatrixBlendOverride(1);
+            Check(AnalyzeAndSampleOot3dPicaVisualFrameView(f0, f1, 0.5F, statsOn, sampleOn),
+                  "B37 on: 10-degree skinned pair samples");
+            const auto& uOff = sampleOff.Draws[0].VertexUniforms->Floats;
+            const auto& uOn = sampleOn.Draws[0].VertexUniforms->Floats;
+            bool withinHalfPercent = true;
+            for (size_t r = 25U; r < 31U; ++r) {
+                const float refScale =
+                    std::sqrt(uOn[r][0] * uOn[r][0] + uOn[r][1] * uOn[r][1] + uOn[r][2] * uOn[r][2]);
+                for (size_t c = 0; c < 3U; ++c) {
+                    if (std::fabs(uOn[r][c] - uOff[r][c]) > 0.005F * std::max(1.0F, refScale)) {
+                        withinHalfPercent = false;
+                    }
+                }
+                if (std::fabs(uOn[r][3] - uOff[r][3]) > 1.0e-4F) withinHalfPercent = false;
+            }
+            Check(withinHalfPercent, "B37 on: 10-degree turn matches old blend within 0.5%");
+        }
+
+        // 3. Unchanged identity bone 0 + X-axis turn bone 1 (leaves bone 1's first row unchanged!)
+        //    + mirrored (det < 0) bone 2 + sheared non-rigid rows after palette.
+        {
+            Oot3dPicaVisualFrame f0, f1;
+            f0.Sequence = 110U;
+            f1.Sequence = 111U;
+            auto d0 = Draw(1U, 201U, skinned, 0.0F, 1.0F, 0.0F);
+            auto d1 = Draw(2U, 201U, skinned, 0.0F, 1.0F, 0.0F);
+            for (size_t r = 0; r < 0x56U; ++r) {
+                d0.VertexShader.Uniforms.Floats[r] = {};
+                d1.VertexShader.Uniforms.Floats[r] = {};
+            }
+            // Bone 0 (c25..c27): unchanged identity.
+            putMatrix(d0, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+            putMatrix(d1, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+            // Bone 1 (c28..c30): pure X-axis 150-degree turn (row 28 unchanged!).
+            putMatrix(d0, 28U, makeTrs({1.0F, 0.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {1.0F, 2.0F, 3.0F}));
+            putMatrix(d1, 28U, makeTrs({1.0F, 0.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {1.0F, 4.0F, 5.0F}));
+            // Bone 2 (c31..c33): mirrored scale (-1, 1, 1) turning 150 deg around Z.
+            putMatrix(d0, 31U, makeTrs({0.0F, 0.0F, 1.0F}, 0.0F, {-1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+            putMatrix(d1, 31U, makeTrs({0.0F, 0.0F, 1.0F}, 150.0F, {-1.0F, 1.0F, 1.0F}, {2.0F, 4.0F, 6.0F}));
+            // Slot 3 (c34..c36): strongly sheared matrix -> must keep linear blend.
+            d0.VertexShader.Uniforms.Floats[34] = {1.0F, 0.6F, 0.0F, 0.0F};
+            d0.VertexShader.Uniforms.Floats[35] = {0.0F, 1.0F, 0.0F, 0.0F};
+            d0.VertexShader.Uniforms.Floats[36] = {0.0F, 0.0F, 1.0F, 0.0F};
+            d1.VertexShader.Uniforms.Floats[34] = {1.0F, 0.8F, 0.0F, 2.0F};
+            d1.VertexShader.Uniforms.Floats[35] = {0.0F, 1.0F, 0.0F, 0.0F};
+            d1.VertexShader.Uniforms.Floats[36] = {0.0F, 0.0F, 1.0F, 0.0F};
+            f0.Draws.push_back(std::move(d0));
+            f1.Draws.push_back(std::move(d1));
+
+            Oot3dPicaVisualTransitionStats statsOn;
+            Oot3dPicaVisualFrameViewSample sampleOn;
+            SetOot3dPicaVisualRigidMatrixBlendOverride(1);
+            Check(AnalyzeAndSampleOot3dPicaVisualFrameView(f0, f1, 0.5F, statsOn, sampleOn),
+                  "B37 on: mixed unchanged/X-turn/mirrored/sheared palette samples");
+            const auto& uOn = sampleOn.Draws[0].VertexUniforms->Floats;
+            Check(Near(uOn[25][0], 1.0F) && Near(uOn[26][1], 1.0F) && Near(uOn[27][2], 1.0F),
+                  "B37 on: unchanged identity bone 0 stays aligned and exact");
+            Check(checkOrthogonalAndLength(uOn, 28U, {1.0F, 1.0F, 1.0F}, true),
+                  "B37 on: X-axis 150-degree turn after unchanged bone stays aligned and orthogonal");
+            Check(checkOrthogonalAndLength(uOn, 31U, {1.0F, 1.0F, 1.0F}, false) &&
+                      Near(uOn[31][3], 1.0F) && Near(uOn[32][3], 2.0F) && Near(uOn[33][3], 3.0F),
+                  "B37 on: mirrored (det < 0) bone stays orthogonal");
+            Check(Near(uOn[34][1], 0.7F) && Near(uOn[34][3], 1.0F),
+                  "B37 on: sheared non-rigid matrix falls back to linear blend");
+        }
+
+        // 4. Lead mode (alpha = 1.5) extrapolates a turning model-view matrix rigidly.
+        {
+            Oot3dPicaVisualFrame f0, f1;
+            f0.Sequence = 120U;
+            f1.Sequence = 121U;
+            auto d0 = Draw(1U, 202U, model, 0.0F, 1.0F, 0.0F);
+            auto d1 = Draw(2U, 202U, model, 0.0F, 1.0F, 0.0F);
+            putMatrix(d0, kModelViewRow, makeTrs({0.0F, 0.0F, 1.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+            putMatrix(d1, kModelViewRow, makeTrs({0.0F, 0.0F, 1.0F}, 90.0F, {1.0F, 1.0F, 1.0F}, {10.0F, 0.0F, 0.0F}));
+            f0.Draws.push_back(std::move(d0));
+            f1.Draws.push_back(std::move(d1));
+
+            Oot3dPicaPreparedVisualTransition transition;
+            Oot3dPicaVisualTransitionOptions options;
+            options.ExactStep = true;
+            transition.SetOptions(options);
+            Check(transition.Prepare(f0, f1), "B37 lead: transition prepares");
+            Fast::PicaAbCycle::gState.MenuBits.store(Fast::PicaAbCycle::kLead);
+            SetOot3dPicaVisualRigidMatrixBlendOverride(1);
+            Oot3dPicaVisualFrameViewSample leadSample;
+            Check(transition.Sample(f0, f1, 0.5F, leadSample) && leadSample.Draws.size() == 1U,
+                  "B37 lead: extrapolated sample succeeds");
+            const auto& uLead = leadSample.Draws[0].VertexUniforms->Floats;
+            const float expectedCos135 = static_cast<float>(std::cos(135.0 * 3.14159265358979323846 / 180.0));
+            const float expectedSin135 = static_cast<float>(std::sin(135.0 * 3.14159265358979323846 / 180.0));
+            Check(checkOrthogonalAndLength(uLead, kModelViewRow, {1.0F, 1.0F, 1.0F}, true) &&
+                      Near(uLead[kModelViewRow][0], expectedCos135) &&
+                      Near(uLead[kModelViewRow][1], -expectedSin135) &&
+                      Near(uLead[kModelViewRow][3], 15.0F),
+                  "B37 lead: 90-degree turn extrapolates orthogonally to 135 degrees");
+            Fast::PicaAbCycle::gState.MenuBits.store(0U);
+        }
+
+        SetOot3dPicaVisualRigidMatrixBlendOverride(-1);
+    }
+
+    // Visual draw identity: fast zero-skipping FNV-1a must match a verbatim
+    // byte-by-byte FNV-1a across empty, sparse, and populated composition,
+    // loader, and texture fields.
+    {
+        constexpr uint64_t kRefOffset = 1469598103934665603ULL;
+        constexpr uint64_t kRefPrime = 1099511628211ULL;
+        const auto refHash = [](uint64_t& hash, const auto& value) {
+            const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+            for (size_t i = 0; i < sizeof(value); ++i) {
+                hash = (hash ^ bytes[i]) * kRefPrime;
+            }
+        };
+        const auto referenceIdentity = [&](const Oot3dPicaVulkanDrawPlan& plan) {
+            uint64_t h = kRefOffset;
+            refHash(h, plan.CompositionDomain);
+            refHash(h, plan.Composition.Layer);
+            refHash(h, plan.Composition.Provenance);
+            refHash(h, plan.Composition.SourcePc);
+            refHash(h, plan.Composition.NativeValue);
+            refHash(h, plan.Composition.NativeProjectedShadow);
+            refHash(h, plan.Composition.NativeActorGeometry);
+            refHash(h, plan.Composition.NativeActorIdentity);
+            const auto& t = plan.Composition.TemporalIdentity;
+            refHash(h, t.Owner);
+            refHash(h, t.Instance);
+            refHash(h, t.Part);
+            refHash(h, t.Slot);
+            refHash(h, t.Lifetime);
+            refHash(h, plan.Composition.IsolatedLighting);
+            refHash(h, plan.VertexShader.StateKey);
+            refHash(h, plan.FragmentShader.StateKey);
+            refHash(h, plan.Indexed);
+            refHash(h, plan.IndicesAre16Bit);
+            refHash(h, plan.VertexCount);
+            refHash(h, plan.State.VertexInput.PhysicalBaseAddress);
+            refHash(h, plan.State.VertexInput.IndexPhysicalAddress);
+            refHash(h, plan.State.VertexInput.VertexOffset);
+            for (const auto& loader : plan.State.VertexInput.Loaders) {
+                refHash(h, loader.PhysicalAddress);
+                refHash(h, loader.DataOffset);
+                refHash(h, loader.ByteStride);
+                refHash(h, loader.ComponentCount);
+                for (const uint8_t c : loader.Components) {
+                    refHash(h, c);
+                }
+            }
+            for (const auto& tex : plan.Textures) {
+                refHash(h, tex.Slot);
+                refHash(h, tex.State.PhysicalAddress);
+                refHash(h, tex.State.Width);
+                refHash(h, tex.State.Height);
+                refHash(h, tex.State.Format);
+                refHash(h, tex.State.Type);
+            }
+            refHash(h, plan.State.Framebuffer.Width);
+            refHash(h, plan.State.Framebuffer.Height);
+            refHash(h, plan.State.Framebuffer.ColorFormat);
+            refHash(h, plan.State.Framebuffer.DepthFormat);
+            refHash(h, plan.State.Topology);
+            return h;
+        };
+
+        uint64_t rng = 0x517cc1b727220a95ULL;
+        const auto nextRng = [&]() {
+            rng ^= rng >> 12U;
+            rng ^= rng << 25U;
+            rng ^= rng >> 27U;
+            return rng * 2685821657736338717ULL;
+        };
+        bool allIdentityEqual = true;
+        for (size_t trial = 0; trial < 200U; ++trial) {
+            Oot3dPicaVulkanDrawPlan plan;
+            plan.CompositionDomain = static_cast<Oot3dPicaCompositionDomain>(nextRng() % 3U);
+            plan.Composition.Layer = static_cast<Oot3dPicaCompositionLayer>(nextRng() % 5U);
+            plan.Composition.Provenance = static_cast<Oot3dPicaCompositionProvenance>(nextRng() % 4U);
+            if ((trial % 3U) != 0U) {
+                plan.Composition.SourcePc = static_cast<uint32_t>(nextRng());
+                plan.Composition.NativeValue = static_cast<uint32_t>(nextRng());
+                plan.Composition.NativeProjectedShadow = (nextRng() & 1U) != 0U;
+                plan.Composition.NativeActorGeometry = (nextRng() & 1U) != 0U;
+                plan.Composition.NativeActorIdentity = nextRng();
+                plan.Composition.IsolatedLighting = (nextRng() & 1U) != 0U;
+                if ((trial % 2U) == 0U) {
+                    plan.Composition.TemporalIdentity.Owner = nextRng();
+                    plan.Composition.TemporalIdentity.Instance = nextRng();
+                    plan.Composition.TemporalIdentity.Part = nextRng();
+                    plan.Composition.TemporalIdentity.Slot = nextRng();
+                    plan.Composition.TemporalIdentity.Lifetime = nextRng();
+                }
+            }
+            plan.VertexShader.StateKey = nextRng();
+            plan.FragmentShader.StateKey = nextRng();
+            plan.Indexed = (nextRng() & 1U) != 0U;
+            plan.IndicesAre16Bit = (nextRng() & 1U) != 0U;
+            plan.VertexCount = static_cast<uint32_t>(nextRng());
+            plan.State.VertexInput.PhysicalBaseAddress = static_cast<uint32_t>(nextRng());
+            plan.State.VertexInput.IndexPhysicalAddress = static_cast<uint32_t>(nextRng());
+            plan.State.VertexInput.VertexOffset = static_cast<uint32_t>(nextRng());
+            for (size_t i = 0; i < plan.State.VertexInput.Loaders.size(); ++i) {
+                const uint64_t mode = nextRng() % 5U;
+                if (mode == 0U) continue; // all-zero loader
+                auto& loader = plan.State.VertexInput.Loaders[i];
+                loader.PhysicalAddress = (mode == 1U) ? 0U : static_cast<uint32_t>(nextRng());
+                loader.DataOffset = (mode == 2U) ? 0U : static_cast<uint32_t>(nextRng());
+                loader.ByteStride = static_cast<uint8_t>(nextRng());
+                loader.ComponentCount = static_cast<uint8_t>(nextRng() % 13U);
+                if (mode >= 2U) {
+                    const size_t fill = (mode == 2U) ? 4U : (mode == 3U ? 8U : 12U);
+                    for (size_t c = 0; c < fill; ++c) {
+                        loader.Components[c] = static_cast<uint8_t>(nextRng());
+                    }
+                }
+            }
+            const size_t texCount = static_cast<size_t>(nextRng() % 4U);
+            for (size_t t = 0; t < texCount; ++t) {
+                Oot3dPicaVulkanTextureBinding binding;
+                binding.Slot = static_cast<uint8_t>(t);
+                binding.State.PhysicalAddress = static_cast<uint32_t>(nextRng());
+                binding.State.Width = static_cast<uint16_t>(nextRng());
+                binding.State.Height = static_cast<uint16_t>(nextRng());
+                binding.State.Format = static_cast<uint8_t>(nextRng());
+                binding.State.Type = static_cast<uint8_t>(nextRng());
+                plan.Textures.push_back(binding);
+            }
+            plan.State.Framebuffer.Width = static_cast<uint16_t>(nextRng());
+            plan.State.Framebuffer.Height = static_cast<uint16_t>(nextRng());
+            plan.State.Framebuffer.ColorFormat = static_cast<uint8_t>(nextRng());
+            plan.State.Framebuffer.DepthFormat = static_cast<uint8_t>(nextRng());
+            plan.State.Topology = static_cast<Oot3dPicaPrimitiveTopology>(nextRng() % 4U);
+            if (ComputeOot3dPicaVisualDrawIdentity(plan) != referenceIdentity(plan)) {
+                allIdentityEqual = false;
+                break;
+            }
+        }
+        Check(allIdentityEqual,
+              "ComputeOot3dPicaVisualDrawIdentity matches byte-by-byte FNV-1a across 200 randomized draws");
+    }
+
+    if (gFailures == 0) std::printf("oot3d_native_pica_weak_pairs_tests: all passed\n");
+    return gFailures == 0 ? 0 : 1;
+}

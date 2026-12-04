@@ -1,0 +1,902 @@
+#include "oot3d_native_settings_menu_runtime.h"
+
+#include "ctr_game_font.h"
+#include "fast/backends/gfx_deko3d_pica_plan.h"
+#include "fast/backends/pica_ab_cycle.h"
+#include "oot3d_native_pica_visual_frame.h"
+#include "oot3d_native_pica_presentation_scheduler.h"
+#include "oot3d_host_audio_stream.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <utility>
+
+namespace Oot3dNativeGame::SettingsMenuRuntime {
+namespace {
+
+using namespace SettingsMenu;
+namespace Ab = Fast::PicaAbCycle;
+
+constexpr const char* kConfigDirectory = "sdmc:/switch/sm3dl/config/";
+
+// What a switch's file (console) or environment variable (desktop) says:
+// the first line, or nullopt when there is none.
+std::optional<std::string> ReadSetting(const char* file, const char* env) {
+#if defined(__SWITCH__)
+    (void)env;
+    std::ifstream in(std::string(kConfigDirectory) + file, std::ios::binary);
+    if (!in) return std::nullopt;
+    std::string text;
+    std::getline(in, text);
+    return text;
+#else
+    (void)file;
+    const char* value = env != nullptr ? std::getenv(env) : nullptr;
+    if (value == nullptr) return std::nullopt;
+    return std::string(value);
+#endif
+}
+
+// The usual rule of this port's switches: a file that exists and does not
+// start with '0' (an empty file counts as on).
+bool OnUnlessZero(const std::optional<std::string>& text) {
+    return text.has_value() && (text->empty() || (*text)[0] != '0');
+}
+
+Row OnOff(std::string key, std::string label, Applies when, bool configuredOn, uint32_t bit,
+          std::optional<std::string> offText = std::nullopt, std::string onText = "1") {
+    Row row;
+    row.Key = key;
+    row.File = std::move(key);
+    row.Label = std::move(label);
+    row.When = when;
+    row.Values = {{"off", std::move(offText), 0U}, {"on", std::move(onText), bit}};
+    row.Configured = row.Current = configuredOn ? 1 : 0;
+    return row;
+}
+
+// A row's file written or deleted at once, on the frame loop's thread: one
+// small file per change, made while the player is in the menu. (Not on a
+// detached thread: libnx has no thread detach, std::thread::detach throws on
+// the Switch and ended the program at the first change.)
+void WriteSettingFile(const std::string& path, const std::optional<std::string>& text) {
+    if (text.has_value()) {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << *text;
+    } else {
+        std::remove(path.c_str());
+    }
+}
+
+struct ScriptStep {
+    uint64_t Frame = 0;
+    std::string Action;
+};
+
+struct GameFonts {
+    ImFont* Title = nullptr; // MarioFont32: the game's big outlined letters
+    ImFont* Text = nullptr;  // MessageFont18 (with the letters it lacks from MessageFont14)
+};
+
+struct State {
+    // NoteButtonHintButtons: the kinds held at the last sample and when each
+    // was released.
+    uint32_t HintHeld = 0;
+    std::array<std::optional<std::chrono::steady_clock::time_point>, 4> HintReleased{};
+    bool Initialised = false;
+    Menu TheMenu;
+    std::string ConfigDirectory; // empty: no writes (desktop without TRIAEVUM_SETTINGS_MENU_CONFIG_DIR)
+    std::vector<std::string> LogLines;
+    std::vector<ScriptStep> Script;
+    size_t ScriptIndex = 0;
+    uint64_t HostFrame = 0;
+    bool FpsCounter = false;
+    bool GpuTime = false;
+    bool ButtonHints = true;
+    bool PauseGame = true;
+    double GpuMs = 0.0;
+    std::chrono::steady_clock::time_point LastSample{};
+    GameFonts Fonts;
+};
+
+// Never destroyed (used until the process ends).
+State& Get() {
+    static State* state = new State;
+    return *state;
+}
+
+std::vector<ScriptStep> ParseScript(const std::string& text) {
+    std::vector<ScriptStep> steps;
+    std::stringstream in(text);
+    std::string item;
+    while (std::getline(in, item, ',')) {
+        const size_t colon = item.find(':');
+        if (colon == std::string::npos) continue;
+        ScriptStep step;
+        step.Frame = std::strtoull(item.substr(0, colon).c_str(), nullptr, 10);
+        step.Action = item.substr(colon + 1);
+        while (!step.Action.empty() && (step.Action.back() == '\n' || step.Action.back() == '\r' ||
+                                        step.Action.back() == ' ')) {
+            step.Action.pop_back();
+        }
+        steps.push_back(step);
+    }
+    std::stable_sort(steps.begin(), steps.end(),
+                     [](const ScriptStep& a, const ScriptStep& b) { return a.Frame < b.Frame; });
+    return steps;
+}
+
+std::vector<Row> MakeRows() {
+    std::vector<Row> rows;
+    rows.push_back(OnOff("fps_counter", "Show pictures per second", Applies::Now,
+                         ReadSetting("fps_counter", "TRIAEVUM_FPS_COUNTER").has_value(), 0U));
+    rows.push_back(OnOff("gpu_time_overlay", "Show GPU time", Applies::Now,
+                         ReadSetting("gpu_time_overlay", "TRIAEVUM_GPU_TIME_OVERLAY").has_value(), 0U));
+    {
+        // On by default: no file = on, 0 = off.
+        const auto text = ReadSetting("button_hints", "TRIAEVUM_BUTTON_HINTS");
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
+        rows.push_back(OnOff("button_hints", "Button hints", Applies::Now, on, 0U, std::string("0")));
+    }
+    {
+        // The fast pack is read when the file says so; the other pack is
+        // read the first time the menu turns the mode (gfx_deko3d_shaders.cpp).
+        const auto text = ReadSetting("shader_fast", "TRIAEVUM_SHADER_FAST");
+#if defined(__SWITCH__)
+        const bool on = OnUnlessZero(text);
+#else
+        const bool on = text.has_value() && !text->empty() && (*text)[0] == '1';
+#endif
+        rows.push_back(OnOff("shader_fast", "Fast shaders", Applies::Now, on, Ab::kShader, std::string("0")));
+    }
+    rows.push_back(OnOff("sky_last", "Sky after solid ground", Applies::Now,
+                         OnUnlessZero(ReadSetting("sky_last", "TRIAEVUM_SKY_LAST")), Ab::kSkyLast));
+    {
+        // off / half (h: half a step sooner, nothing extrapolated) / full (1).
+        Row row;
+        row.Key = row.File = "fps60_lead";
+        row.Label = "Shorter input delay";
+        row.When = Applies::Now;
+        // Half is the default since 2026-11-29: "off" writes 0, "half"
+        // removes the file.
+        row.Values = {{"off", std::string("0"), 0U}, {"half", std::nullopt, Ab::kHalfLead}, {"full", std::string("1"), Ab::kLead}};
+        const auto text = ReadSetting("fps60_lead", "TRIAEVUM_FPS60_LEAD");
+        int value = 1;
+        if (text.has_value()) {
+            const char first = text->empty() ? '1' : (*text)[0];
+            value = first == 'h' || first == 'H' ? 1 : first == '0' ? 0 : 2;
+#if !defined(__SWITCH__)
+            if (text->empty()) value = 1;   // desktop: an empty variable is the default
+            if (first != '1' && value == 2) value = 0;  // desktop: only 0, 1 or h
+#endif
+        }
+        row.Configured = row.Current = value;
+        rows.push_back(std::move(row));
+    }
+    rows.push_back(OnOff("input_frame_delay", "Read input later", Applies::Now,
+                         OnUnlessZero(ReadSetting("input_frame_delay", "TRIAEVUM_INPUT_FRAME_DELAY")),
+                         Ab::kFrameDelay));
+    {
+        // No file = auto since 2026-11-29 (the console keeps the pass where it
+        // measures it faster): auto removes the file. The row sets the mode
+        // itself (three values; the cycle bit only turns it around).
+        Row row;
+        row.Key = row.File = "depth_prepass";
+        row.Label = "Depth-only pass first";
+        row.When = Applies::Now;
+        row.Values = {{"auto", std::nullopt, 0U}, {"off", std::string("0"), 0U}, {"on", std::string("1"), 0U}};
+        row.Configured = row.Current = std::clamp(Oot3dPicaConfiguredDepthPrepassMenuValue(), 0, 2);
+        rows.push_back(std::move(row));
+    }
+    rows.push_back(OnOff("deko3d_alpha_zero_drop", "Skip see-through pixels", Applies::Now,
+                         OnUnlessZero(ReadSetting("deko3d_alpha_zero_drop", "TRIAEVUM_GL_ALPHA_ZERO_DROP")),
+                         Ab::kAlphaZero));
+    {
+        Row row;
+        row.Key = row.File = "interp_weak_pairs";
+        row.Label = "In-between picture rule";
+        row.When = Applies::Now;
+        row.Values = {{"0 old", std::string("0"), 0U}, {"1 new", std::string("1"), 0U}, {"2 strict", std::string("2"), 0U}};
+        row.Configured = row.Current = std::clamp(Oot3dPicaVisualConfiguredWeakPairPolicy(), 0, 2);
+        rows.push_back(std::move(row));
+    }
+    {
+        const auto text = ReadSetting("interp_stencil", "TRIAEVUM_INTERP_STENCIL");
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
+        rows.push_back(OnOff("interp_stencil", "Blend shadows", Applies::Now, on, Ab::kStencil, std::string("0")));
+    }
+    rows.push_back(OnOff("interp_particles", "Blend matching particles", Applies::Now,
+                         OnUnlessZero(ReadSetting("interp_particles", "TRIAEVUM_INTERP_PARTICLES")),
+                         Ab::kParticles));
+    {
+        // On by default since 2026-11-29 night: no file = on, 0 = off.
+        const auto text = ReadSetting("interp_flat", "TRIAEVUM_INTERP_FLAT");
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
+        rows.push_back(OnOff("interp_flat", "Smooth menus and HUD", Applies::Now, on, Ab::kFlat, std::string("0")));
+    }
+    {
+        Row row;
+        row.Key = row.File = "single_screen_clip";
+        row.Label = "Clip of lower-screen parts";
+        row.When = Applies::Now;
+        row.Values = {{"off", std::string("0"), 0U},
+                      {"on", std::nullopt, Ab::kClip},
+                      {"tight", std::string("2"), Ab::kClip | Ab::kTightClip}};
+        const auto text = ReadSetting("single_screen_clip", "TRIAEVUM_SINGLE_SCREEN_CLIP");
+        int value = 1;
+        if (text.has_value() && !text->empty()) value = (*text)[0] == '0' ? 0 : (*text)[0] == '2' ? 2 : 1;
+        row.Configured = row.Current = value;
+        rows.push_back(std::move(row));
+    }
+    {
+        // On by default since 2026-11-29: no file = on, 0 = off.
+        const auto text = ReadSetting("gx_hold_early", "TRIAEVUM_GX_HOLD_EARLY");
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
+        rows.push_back(OnOff("gx_hold_early", "Short worker pause after wipes", Applies::Now, on, Ab::kGxHold,
+                             std::string("0")));
+    }
+    rows.push_back(OnOff("deko3d_fb_compression", "Picture compression", Applies::Now,
+                         OnUnlessZero(ReadSetting("deko3d_fb_compression", nullptr)), Ab::kFbCompression));
+    // config/deko3d_early_submit (off): the scene goes to the GPU in parts
+    // while the render thread records the rest, so the GPU starts a picture
+    // several milliseconds sooner (gfx_deko3d_pica_plan.h). Listed: it is off
+    // and has not run on a console.
+    {
+        // Read as the backend reads it (" 0" is off, "0abc" is on with the
+        // default part size).
+        const auto text = ReadSetting("deko3d_early_submit", nullptr);
+        const bool on =
+            Fast::Deko3d::ParseEarlySubmitDraws(text.has_value(), text.has_value() ? *text : std::string()) != 0U;
+        rows.push_back(OnOff("deko3d_early_submit", "Send work to the GPU sooner", Applies::Now, on, Ab::kEarlySubmit));
+    }
+    {
+        // config/audio_target_frames: frames the sound queue is held at
+        // (48 kHz). Normal is the player's own (about 105 ms queued on the
+        // console in run 3); shorter values bring the sound closer to the
+        // picture and risk crackle when the game delivers sound in bursts.
+        Row row;
+        row.Key = row.File = "audio_target_frames";
+        row.Label = "Sound delay";
+        row.When = Applies::Now;
+        row.Values = {{"normal", std::nullopt, 0U}, {"shorter", std::string("2048"), 0U},
+                      {"shortest", std::string("1280"), 0U}};
+        const auto text = ReadSetting("audio_target_frames", "TRIAEVUM_AUDIO_TARGET_FRAMES");
+        int value = 0;
+        if (text.has_value()) {
+            const long frames = std::strtol(text->c_str(), nullptr, 10);
+            if (frames >= 512 && frames <= 1664) value = 2;
+            else if (frames > 1664 && frames <= 3072) value = 1;
+        }
+        row.Configured = row.Current = value;
+        rows.push_back(std::move(row));
+    }
+    rows.push_back(OnOff("fps60", "60 pictures per second", Applies::NextStart,
+                         ReadSetting("fps60", nullptr).has_value(), 0U));
+    // config/dynamic_resolution (off): the scene is drawn up to three steps
+    // of 0.25 smaller while a pair of pictures runs over budget (World 3-2
+    // docked: 16-18 ms of GPU per picture in the fourth run), and back at the
+    // configured scale when it fits (oot3d_native_dynamic_resolution.h). A
+    // trade-off of sharpness for steady 60 pictures; an empty file means the
+    // default lowest scale.
+    // config/gl_etc2 (off): ETC1 textures uploaded compressed (ETC2) instead
+    // of decoded to RGBA8 (deko3d and OpenGL): an eighth of the texture bytes
+    // the GPU reads. Not judged on a console yet.
+    rows.push_back(OnOff("gl_etc2", "Compressed textures", Applies::NextStart,
+                         [] {
+                             const auto text = ReadSetting("gl_etc2", "TRIAEVUM_GL_ETC2");
+                             return text.has_value() && !text->empty() && (*text)[0] == '1';
+                         }(),
+                         0U));
+    rows.push_back(OnOff("dynamic_resolution", "Lower resolution when slow", Applies::NextStart,
+                         ReadSetting("dynamic_resolution", "TRIAEVUM_DYNAMIC_RESOLUTION").has_value(), 0U,
+                         std::nullopt, std::string()));
+    {
+        const auto text = ReadSetting("ab_cycle", "TRIAEVUM_AB_CYCLE");
+        rows.push_back(OnOff("ab_cycle", "Comparison cycle", Applies::NextStart, text.has_value(), 0U,
+                             std::nullopt, text.has_value() && !text->empty() ? *text : std::string("8")));
+    }
+    // The rows of settings with no downside at their default (or none worth
+    // a choice) are not listed, so the menu is short (the owner, 2026-11-29);
+    // their files still work, and config/settings_menu_all (desktop
+    // TRIAEVUM_SETTINGS_MENU_ALL) lists every row for testing. "Read input
+    // later" stays listed: it is off and a trade-off (less delay against a
+    // possible dropped picture) for the owner to try.
+    static constexpr std::array<std::string_view, 11> kQuiet{
+        "shader_fast",        "sky_last",         "depth_prepass",
+        "deko3d_alpha_zero_drop", "interp_weak_pairs", "interp_stencil",  "interp_particles",
+        "interp_flat",        "single_screen_clip", "gx_hold_early",   "deko3d_fb_compression"};
+    if (!ReadSetting("settings_menu_all", "TRIAEVUM_SETTINGS_MENU_ALL").has_value()) {
+        for (auto& row : rows) {
+            row.Hidden = std::find(kQuiet.begin(), kQuiet.end(), row.Key) != kQuiet.end();
+        }
+    }
+    return rows;
+}
+
+// --- The game's fonts in ImGui's atlas -------------------------------------
+
+struct PendingGlyph {
+    int RectId = -1;
+    uint32_t Width = 0;
+    uint32_t Height = 0;
+    std::vector<uint8_t> La;
+};
+
+// A glyph of another font scaled to `scale` (bilinear), for letters the
+// first font lacks.
+CtrFontGlyph Scaled(const CtrFontGlyph& glyph, float scale) {
+    CtrFontGlyph out;
+    out.Code = glyph.Code;
+    out.Left = static_cast<int>(std::lround(glyph.Left * scale));
+    out.Width = std::max<uint32_t>(1U, static_cast<uint32_t>(std::lround(glyph.Width * scale)));
+    out.Height = std::max<uint32_t>(1U, static_cast<uint32_t>(std::lround(glyph.Height * scale)));
+    out.Advance = static_cast<uint32_t>(std::lround(glyph.Advance * scale));
+    out.La.assign(size_t{out.Width} * out.Height * 2U, 0U);
+    // A glyph without pixels (a space: width 0) stays transparent; the
+    // sampling below reads glyph.La and needs at least one pixel.
+    if (glyph.Width == 0U || glyph.Height == 0U || glyph.La.size() < size_t{glyph.Width} * glyph.Height * 2U) {
+        return out;
+    }
+    for (uint32_t y = 0; y < out.Height; ++y) {
+        for (uint32_t x = 0; x < out.Width; ++x) {
+            const float sx = std::clamp((x + 0.5F) / scale - 0.5F, 0.0F, static_cast<float>(glyph.Width - 1U));
+            const float sy = std::clamp((y + 0.5F) / scale - 0.5F, 0.0F, static_cast<float>(glyph.Height - 1U));
+            const uint32_t x0 = static_cast<uint32_t>(sx);
+            const uint32_t y0 = static_cast<uint32_t>(sy);
+            const uint32_t x1 = std::min(x0 + 1U, glyph.Width - 1U);
+            const uint32_t y1 = std::min(y0 + 1U, glyph.Height - 1U);
+            const float fx = sx - static_cast<float>(x0);
+            const float fy = sy - static_cast<float>(y0);
+            for (uint32_t c = 0; c < 2U; ++c) {
+                const auto at = [&](uint32_t px, uint32_t py) {
+                    return static_cast<float>(glyph.La[(size_t{py} * glyph.Width + px) * 2U + c]);
+                };
+                const float top = at(x0, y0) * (1.0F - fx) + at(x1, y0) * fx;
+                const float bottom = at(x0, y1) * (1.0F - fx) + at(x1, y1) * fx;
+                out.La[(size_t{y} * out.Width + x) * 2U + c] =
+                    static_cast<uint8_t>(std::clamp(top * (1.0F - fy) + bottom * fy + 0.5F, 0.0F, 255.0F));
+            }
+        }
+    }
+    return out;
+}
+
+ImFont* AddGameFont(const CtrFont& font, const CtrFont* fill, const char* name, std::vector<PendingGlyph>& pending) {
+    ImGuiIO& io = ImGui::GetIO();
+    static const ImWchar kSpaceOnly[] = {0x20, 0x20, 0};
+    ImFontConfig config;
+    config.SizePixels = static_cast<float>(font.CellHeight);
+    config.GlyphRanges = kSpaceOnly;
+    config.OversampleH = config.OversampleV = 1;
+    std::snprintf(config.Name, sizeof(config.Name), "%s", name);
+    ImFont* imFont = io.Fonts->AddFontDefault(&config);
+    const auto add = [&](const CtrFontGlyph& glyph) {
+        if (glyph.Code > 0xFFFFU) return;
+        PendingGlyph entry;
+        entry.Width = std::max<uint32_t>(1U, glyph.Width);
+        entry.Height = std::max<uint32_t>(1U, glyph.Height);
+        entry.La = glyph.La;
+        entry.La.resize(size_t{entry.Width} * entry.Height * 2U, 0U);
+        entry.RectId = io.Fonts->AddCustomRectFontGlyph(imFont, static_cast<ImWchar>(glyph.Code),
+                                                         static_cast<int>(entry.Width),
+                                                         static_cast<int>(entry.Height),
+                                                         static_cast<float>(glyph.Advance),
+                                                         ImVec2(static_cast<float>(glyph.Left), 0.0F));
+        pending.push_back(std::move(entry));
+    };
+    for (const auto& glyph : font.Glyphs) add(glyph);
+    if (fill != nullptr && fill->CellHeight != 0U) {
+        const float scale = static_cast<float>(font.CellHeight) / static_cast<float>(fill->CellHeight);
+        for (uint32_t code = 0x20; code < 0x7F; ++code) {
+            if (font.Find(code) != nullptr) continue;
+            if (const auto* glyph = fill->Find(code); glyph != nullptr) add(Scaled(*glyph, scale));
+        }
+    }
+    return imFont;
+}
+
+void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t size) {
+    // European English layout fonts (the language the port gives the game).
+    static constexpr const char* kArchive = "LocalizedData/EuEnglish/LayoutData/Font.szs";
+    std::string error;
+    const auto title = LoadCtrGameFont(image, offset, size, kArchive, "MarioFont32.bcfnt", &error);
+    if (!title.has_value()) {
+        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU font MarioFont32 not loaded: %s\n", error.c_str());
+        return;
+    }
+    const auto text = LoadCtrGameFont(image, offset, size, kArchive, "MessageFont18.bcfnt", &error);
+    const auto small = LoadCtrGameFont(image, offset, size, kArchive, "MessageFont14.bcfnt", &error);
+    if (!text.has_value()) {
+        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU font MessageFont18 not loaded: %s\n", error.c_str());
+        return;
+    }
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.Fonts->Locked) {
+        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU fonts not added: atlas in use\n");
+        return;
+    }
+    std::vector<PendingGlyph> pending;
+    auto& fonts = Get().Fonts;
+    fonts.Title = AddGameFont(*title, nullptr, "MarioFont32", pending);
+    fonts.Text = AddGameFont(*text, small.has_value() ? &*small : nullptr, "MessageFont18", pending);
+    if (!io.Fonts->Build()) {
+        std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU font atlas build failed\n");
+        fonts = {};
+        return;
+    }
+    unsigned char* pixels = nullptr;
+    int atlasWidth = 0;
+    int atlasHeight = 0;
+    io.Fonts->GetTexDataAsRGBA32(&pixels, &atlasWidth, &atlasHeight);
+    for (const auto& glyph : pending) {
+        const ImFontAtlasCustomRect* rect = io.Fonts->GetCustomRectByIndex(glyph.RectId);
+        if (rect == nullptr || !rect->IsPacked()) continue;
+        for (uint32_t y = 0; y < glyph.Height; ++y) {
+            for (uint32_t x = 0; x < glyph.Width; ++x) {
+                const size_t source = (size_t{y} * glyph.Width + x) * 2U;
+                unsigned char* target =
+                    pixels + (static_cast<size_t>(rect->Y + y) * static_cast<size_t>(atlasWidth) + rect->X + x) * 4U;
+                // Luminance as colour (the title font's black outline), alpha as alpha.
+                target[0] = target[1] = target[2] = glyph.La[source];
+                target[3] = glyph.La[source + 1U];
+            }
+        }
+    }
+    std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU fonts title=%zu text=%zu glyphs, atlas %dx%d\n",
+                 title->Glyphs.size(), text->Glyphs.size(), atlasWidth, atlasHeight);
+}
+
+// --- Changes ---------------------------------------------------------------
+
+void Apply(State& state, const Change& change) {
+    const Row& row = state.TheMenu.Rows()[change.RowIndex];
+    Ab::gState.MenuBits.store(state.TheMenu.MenuBits(), std::memory_order_relaxed);
+    Ab::gState.MenuTouched.store(state.TheMenu.TouchedBits(), std::memory_order_relaxed);
+    if (row.Key == "fps_counter") state.FpsCounter = row.Current == 1;
+    if (row.Key == "gpu_time_overlay") state.GpuTime = row.Current == 1;
+    if (row.Key == "button_hints") state.ButtonHints = row.Current == 1;
+    if (row.Key == "interp_weak_pairs") SetOot3dPicaVisualWeakPairPolicy(row.Current);
+    if (row.Key == "depth_prepass") SetOot3dPicaDepthPrepassMenuValue(row.Current);
+    if (row.Key == "audio_target_frames") {
+        SetHostAudioTargetFramesOverride(row.Current == 1   ? 2048
+                                         : row.Current == 2 ? 1280
+                                                            : HostAudioDefaultTargetFrames());
+    }
+    if (!state.ConfigDirectory.empty()) {
+        WriteSettingFile(state.ConfigDirectory + row.File, state.TheMenu.FileText(change.RowIndex));
+    }
+    std::string value = row.Values[static_cast<size_t>(row.Current)].Name;
+    std::replace(value.begin(), value.end(), ' ', '_');
+    state.LogLines.push_back(row.Key + "=" + value);
+}
+
+// --- Drawing ---------------------------------------------------------------
+
+float TextWidth(ImFont* font, float size, const char* text) {
+    ImFont* used = font != nullptr ? font : ImGui::GetFont();
+    return used->CalcTextSizeA(size, 1.0e9F, 0.0F, text).x;
+}
+
+void DrawText(ImDrawList* list, ImFont* font, float size, ImVec2 position, ImU32 colour, const char* text) {
+    list->AddText(font != nullptr ? font : ImGui::GetFont(), size, position, colour, text);
+}
+
+// The message font's strokes are thin at the menu's sizes (the owner found
+// them hard to read): drawn twice, the second copy shifted right by about
+// a twentieth of the size, the strokes come out thicker.
+void DrawBoldText(ImDrawList* list, ImFont* font, float size, ImVec2 position, ImU32 colour, const char* text) {
+    const float shift = std::max(1.0F, std::round(size * 0.05F));
+    DrawText(list, font, size, position, colour, text);
+    DrawText(list, font, size, ImVec2(position.x + shift, position.y), colour, text);
+}
+
+// The game's menus: yellow panels with a white rim, white rounded buttons
+// with dark brown text, the big outlined letters for titles.
+constexpr ImU32 kDim = IM_COL32(0, 0, 0, 110);
+constexpr ImU32 kShadow = IM_COL32(60, 30, 0, 90);
+constexpr ImU32 kRim = IM_COL32(255, 255, 255, 255);
+constexpr ImU32 kPanel = IM_COL32(255, 206, 28, 250);
+constexpr ImU32 kPanelLight = IM_COL32(255, 222, 92, 250);
+constexpr ImU32 kButton = IM_COL32(255, 238, 128, 255); // the "Best Time" bar of the level cards
+constexpr ImU32 kButtonSelected = IM_COL32(255, 255, 255, 255);
+constexpr ImU32 kSelectRim = IM_COL32(236, 112, 0, 255);
+constexpr ImU32 kText = IM_COL32(128, 60, 0, 255);
+constexpr ImU32 kTextSoft = IM_COL32(150, 104, 16, 255);
+constexpr ImU32 kOn = IM_COL32(52, 176, 52, 255);
+constexpr ImU32 kOff = IM_COL32(150, 146, 136, 255);
+constexpr ImU32 kOther = IM_COL32(40, 120, 232, 255);
+constexpr ImU32 kWhite = IM_COL32(255, 255, 255, 255);
+
+void DrawMenu(State& state, float width, float height) {
+    ImDrawList* list = ImGui::GetForegroundDrawList();
+    const auto& rows = state.TheMenu.Rows();
+    const GameFonts& fonts = state.Fonts;
+    const bool cycleRunning = Ab::GetConfig().Enabled && Ab::gState.Running.load(std::memory_order_relaxed);
+    const float titleSize = std::round(height * 0.075F);
+    // The rows shrink so that title, every row and the button line fit in
+    // 94% of the height (15 rows did not fit at 5.2% each; seen in the
+    // emulator, 2026-11-29). Per row: height plus a gap of 0.2; around them
+    // the button line (1.5) and a gap (0.2); with the cycle running, its
+    // note (0.46 x 1.3) under the title.
+    const size_t listed = static_cast<size_t>(std::count_if(rows.begin(), rows.end(), [](const Row& row) { return !row.Hidden; }));
+    const float rowUnits = static_cast<float>(listed) * 1.2F + 1.7F + (cycleRunning ? 0.598F : 0.0F);
+    const float fitted = (height * 0.94F - titleSize * 1.45F) / std::max(rowUnits, 1.0F);
+    const float rowHeight = std::round(std::min(height * 0.052F, fitted));
+    const float rowGap = std::round(rowHeight * 0.2F);
+    const float textSize = std::round(rowHeight * 0.68F);
+    const float smallSize = std::round(rowHeight * 0.46F);
+    const float titleBand = titleSize * 1.45F + (cycleRunning ? smallSize * 1.3F : 0.0F);
+    const float footerBand = rowHeight * 1.5F;
+    const float panelWidth = std::min(width * 0.66F, height * 1.18F);
+    const float panelHeight =
+        titleBand + static_cast<float>(listed) * (rowHeight + rowGap) + footerBand + rowGap;
+    const ImVec2 panelMin(std::round((width - panelWidth) * 0.5F), std::round((height - panelHeight) * 0.5F));
+    const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
+    const float rounding = rowHeight * 0.6F;
+    const float rim = std::max(3.0F, std::round(height * 0.006F));
+
+    list->AddRectFilled(ImVec2(0, 0), ImVec2(width, height), kDim);
+    const float shadow = std::round(height * 0.01F);
+    list->AddRectFilled(ImVec2(panelMin.x + shadow, panelMin.y + shadow),
+                        ImVec2(panelMax.x + shadow, panelMax.y + shadow), kShadow, rounding + rim);
+    list->AddRectFilled(ImVec2(panelMin.x - rim, panelMin.y - rim), ImVec2(panelMax.x + rim, panelMax.y + rim),
+                        kRim, rounding + rim);
+    list->AddRectFilled(panelMin, panelMax, kPanel, rounding);
+    // A lighter band behind the title, as on the game's level cards.
+    list->AddRectFilled(panelMin, ImVec2(panelMax.x, panelMin.y + titleBand), kPanelLight, rounding,
+                        ImDrawFlags_RoundCornersTop);
+
+    const char* title = "SETTINGS";
+    const float titleWidth = TextWidth(fonts.Title, titleSize, title);
+    DrawText(list, fonts.Title, titleSize,
+             ImVec2(std::round((width - titleWidth) * 0.5F), panelMin.y + titleSize * 0.25F),
+             fonts.Title != nullptr ? kWhite : kText, title);
+    if (cycleRunning) {
+        const char* note = "Comparison cycle running: your choices here win";
+        const float noteWidth = TextWidth(fonts.Text, smallSize, note);
+        DrawText(list, fonts.Text, smallSize,
+                 ImVec2(std::round((width - noteWidth) * 0.5F), panelMin.y + titleSize * 1.3F), kText, note);
+    }
+
+    // The widest value decides the chips' width, so they line up.
+    float chipWidth = 0.0F;
+    for (const auto& row : rows) {
+        if (row.Hidden) continue;
+        for (const auto& value : row.Values) {
+            chipWidth = std::max(chipWidth, TextWidth(fonts.Text, textSize, value.Name.c_str()));
+        }
+    }
+    chipWidth += rowHeight * 0.9F;
+    const float margin = rowHeight * 0.9F;
+    const float rowLeft = panelMin.x + margin;
+    const float rowRight = panelMax.x - margin * 0.6F;
+    float y = panelMin.y + titleBand;
+    for (size_t index = 0; index < rows.size(); ++index) {
+        const Row& row = rows[index];
+        if (row.Hidden) continue;
+        const bool selected = index == state.TheMenu.Selected();
+        const ImVec2 rowMin(rowLeft, y);
+        const ImVec2 rowMax(rowRight, y + rowHeight);
+        if (selected) {
+            const float grow = rowHeight * 0.06F;
+            list->AddRectFilled(ImVec2(rowMin.x - grow, rowMin.y - grow), ImVec2(rowMax.x + grow, rowMax.y + grow),
+                                kSelectRim, rowHeight * 0.5F + grow);
+            list->AddRectFilled(ImVec2(rowMin.x + grow, rowMin.y + grow), ImVec2(rowMax.x - grow, rowMax.y - grow),
+                                kButtonSelected, rowHeight * 0.5F - grow);
+            // The game's arrow sign (MarioFont32 ']') points at the row.
+            const float arrowSize = rowHeight * 1.05F;
+            const float arrowWidth = TextWidth(fonts.Title, arrowSize, "]");
+            if (fonts.Title != nullptr) {
+                DrawText(list, fonts.Title, arrowSize,
+                         ImVec2(rowMin.x - arrowWidth - rowHeight * 0.05F, y - (arrowSize - rowHeight) * 0.6F),
+                         kWhite, "]");
+            }
+        } else {
+            list->AddRectFilled(rowMin, rowMax, kButton, rowHeight * 0.5F);
+        }
+        const float textY = y + (rowHeight - textSize) * 0.5F;
+        DrawBoldText(list, fonts.Text, textSize, ImVec2(rowMin.x + rowHeight * 0.5F, textY), kText, row.Label.c_str());
+        // Value chip at the right end of the row.
+        const Value& value = row.Values[static_cast<size_t>(row.Current)];
+        const ImU32 chipColour = value.Name == "on" ? kOn : value.Name == "off" ? kOff : kOther;
+        const float inset = rowHeight * 0.14F;
+        const ImVec2 chipMin(rowMax.x - inset - chipWidth, y + inset);
+        const ImVec2 chipMax(rowMax.x - inset, y + rowHeight - inset);
+        list->AddRectFilled(chipMin, chipMax, chipColour, (chipMax.y - chipMin.y) * 0.5F);
+        const float valueWidth = TextWidth(fonts.Text, textSize, value.Name.c_str());
+        DrawBoldText(list, fonts.Text, textSize,
+                     ImVec2(std::round((chipMin.x + chipMax.x - valueWidth) * 0.5F), textY), kWhite,
+                     value.Name.c_str());
+        if (row.When == Applies::NextStart) {
+            const char* tag = "next start";
+            const float tagWidth = TextWidth(fonts.Text, smallSize, tag);
+            DrawText(list, fonts.Text, smallSize,
+                     ImVec2(chipMin.x - tagWidth - rowHeight * 0.3F, y + (rowHeight - smallSize) * 0.5F), kTextSoft,
+                     tag);
+        }
+        y += rowHeight + rowGap;
+    }
+
+    // Footer: the game's A sign, then B drawn the same way.
+    const float iconSize = rowHeight * 1.0F;
+    const float footerY = panelMax.y - footerBand + (footerBand - iconSize) * 0.5F;
+    const char* change = "Change";
+    const char* close = "Close";
+    const float spacing = rowHeight * 0.3F;
+    const float aWidth = fonts.Title != nullptr ? TextWidth(fonts.Title, iconSize, "$") : iconSize;
+    const float footerWidth = aWidth + spacing + TextWidth(fonts.Text, textSize, change) + rowHeight * 1.2F + iconSize +
+                              spacing + TextWidth(fonts.Text, textSize, close);
+    float x = std::round((width - footerWidth) * 0.5F);
+    const float footerTextY = footerY + (iconSize - textSize) * 0.5F;
+    if (fonts.Title != nullptr) {
+        DrawText(list, fonts.Title, iconSize, ImVec2(x, footerY), kWhite, "$");
+    } else {
+        DrawText(list, nullptr, textSize, ImVec2(x, footerTextY), kText, "A");
+    }
+    x += aWidth + spacing;
+    DrawText(list, fonts.Text, textSize, ImVec2(x, footerTextY), kText, change);
+    x += TextWidth(fonts.Text, textSize, change) + rowHeight * 1.2F;
+    const ImVec2 bCentre(x + iconSize * 0.5F, footerY + iconSize * 0.5F);
+    list->AddCircleFilled(bCentre, iconSize * 0.46F, IM_COL32(24, 24, 24, 255), 32);
+    list->AddCircleFilled(bCentre, iconSize * 0.40F, kWhite, 32);
+    const float bSize = iconSize * 0.62F;
+    const float bWidth = TextWidth(fonts.Text, bSize, "B");
+    DrawText(list, fonts.Text, bSize, ImVec2(bCentre.x - bWidth * 0.5F, bCentre.y - bSize * 0.52F),
+             IM_COL32(24, 24, 24, 255), "B");
+    x += iconSize + spacing;
+    DrawText(list, fonts.Text, textSize, ImVec2(x, footerTextY), kText, close);
+}
+
+} // namespace
+
+void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_t romfsSize) {
+    State& state = Get();
+    if (state.Initialised) return;
+    state.Initialised = true;
+    state.TheMenu = Menu(MakeRows());
+    if (const Row* row = state.TheMenu.Find("fps_counter")) state.FpsCounter = row->Current == 1;
+    if (const Row* row = state.TheMenu.Find("gpu_time_overlay")) state.GpuTime = row->Current == 1;
+    // Without this a saved "off" showed as off in the menu while the hints
+    // were drawn until the row was turned twice.
+    if (const Row* row = state.TheMenu.Find("button_hints")) state.ButtonHints = row->Current == 1;
+    {
+        // On without a file; a file that starts with 0 turns it off.
+        const auto pause = ReadSetting("menu_pause", "TRIAEVUM_MENU_PAUSE");
+        state.PauseGame = !pause.has_value() || pause->empty() || (*pause)[0] != '0';
+    }
+#if defined(__SWITCH__)
+    // config/shader_fast without shadercache/deko3d-fast.pack drew nothing
+    // (every fast fragment stage missing; seen in the emulator, 2026-11-29):
+    // the exact shaders are used instead, as if the row had been turned off
+    // (the file stays as it is; the deko3d store reads the exact pack when
+    // the mode turns).
+    if (const Row* row = state.TheMenu.Find("shader_fast"); row != nullptr && row->Configured == 1) {
+        std::FILE* pack = std::fopen("sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack", "rb");
+        if (pack != nullptr) {
+            std::fclose(pack);
+        } else if (state.TheMenu.OverrideAtStart("shader_fast", 0)) {
+            Ab::gState.MenuBits.store(state.TheMenu.MenuBits(), std::memory_order_relaxed);
+            Ab::gState.MenuTouched.store(state.TheMenu.TouchedBits(), std::memory_order_relaxed);
+            std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU shader_fast is on but deko3d-fast.pack is missing: exact shaders\n");
+        }
+    }
+    state.ConfigDirectory = kConfigDirectory;
+    if (std::ifstream script("sdmc:/switch/sm3dl/config/settings_menu_script"); script) {
+        std::stringstream text;
+        text << script.rdbuf();
+        state.Script = ParseScript(text.str());
+    }
+#else
+    if (const char* directory = std::getenv("TRIAEVUM_SETTINGS_MENU_CONFIG_DIR")) {
+        state.ConfigDirectory = std::string(directory) + "/";
+    }
+    if (const char* script = std::getenv("TRIAEVUM_SETTINGS_MENU_SCRIPT")) state.Script = ParseScript(script);
+#endif
+    if (!romfsImage.empty()) {
+        try {
+            LoadFonts(romfsImage, romfsOffset, romfsSize);
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU fonts not loaded: %s\n", error.what());
+        }
+    }
+    state.LastSample = std::chrono::steady_clock::now();
+    std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU rows=%zu script_steps=%zu config_writes=%d\n",
+                 state.TheMenu.Rows().size(), state.Script.size(), state.ConfigDirectory.empty() ? 0 : 1);
+}
+
+void BeginHostFrame(uint64_t hostFrame) { Get().HostFrame = hostFrame; }
+
+bool Sample(Buttons buttons) {
+    State& state = Get();
+    const uint64_t hostFrame = state.HostFrame;
+    if (!state.Initialised) return false;
+    // One scripted press per sample; the next sample releases it.
+    if (state.ScriptIndex < state.Script.size() && state.Script[state.ScriptIndex].Frame <= hostFrame) {
+        const std::string& action = state.Script[state.ScriptIndex].Action;
+        if (action == "open") buttons.Key = !state.TheMenu.Open();
+        else if (action == "close") buttons.Key = state.TheMenu.Open();
+        else if (action == "up") buttons.Up = true;
+        else if (action == "down") buttons.Down = true;
+        else if (action == "a") buttons.A = true;
+        else if (action == "b") buttons.B = true;
+        ++state.ScriptIndex;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const double seconds = std::chrono::duration<double>(now - state.LastSample).count();
+    state.LastSample = now;
+    const bool wasOpen = state.TheMenu.Open();
+    if (const auto change = state.TheMenu.Update(buttons, std::min(seconds, 0.25)); change.has_value()) {
+        // The menu must never end the game: a failure is logged and ignored.
+        try {
+            Apply(state, *change);
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "TRIAEVUM_SETTINGS_MENU change failed: %s\n", error.what());
+        }
+    }
+    if (wasOpen != state.TheMenu.Open()) {
+        state.LogLines.push_back(std::string("open=") + (state.TheMenu.Open() ? "1" : "0"));
+    }
+    // Also true just after closing while the closing button is still down
+    // (Menu::HoldsInput): the game must not get that press.
+    return state.TheMenu.HoldsInput();
+}
+
+bool IsOpen() {
+    const State& state = Get();
+    return state.Initialised && state.TheMenu.Open();
+}
+
+bool HoldsInput() {
+    const State& state = Get();
+    return state.Initialised && state.TheMenu.HoldsInput();
+}
+
+bool HoldsGame() {
+    const State& state = Get();
+    return state.Initialised && state.PauseGame && state.TheMenu.Open();
+}
+
+void Draw(uint32_t width, uint32_t height) {
+    State& state = Get();
+    if (!state.Initialised) return;
+    const float w = static_cast<float>(width);
+    const float h = static_cast<float>(height);
+    if (state.GpuTime) {
+        // Under the picture-rate counter (same font size and corner).
+        const float fontSize = std::max(16.0F, h / 24.0F);
+        const float y = fontSize * 0.4F + (state.FpsCounter ? fontSize * 1.15F : 0.0F);
+        char text[32];
+        std::snprintf(text, sizeof(text), "GPU %.1f ms", state.GpuMs);
+        ImDrawList* list = ImGui::GetForegroundDrawList();
+        list->AddText(ImGui::GetFont(), fontSize, ImVec2(fontSize * 0.5F + 2.0F, y + 2.0F), IM_COL32(0, 0, 0, 200),
+                      text);
+        list->AddText(ImGui::GetFont(), fontSize, ImVec2(fontSize * 0.5F, y), IM_COL32(120, 255, 160, 255), text);
+    }
+    if (state.TheMenu.Open()) DrawMenu(state, w, h);
+}
+
+void NoteButtonHintButtons(uint32_t heldKinds) {
+    State& state = Get();
+    const auto now = std::chrono::steady_clock::now();
+    for (uint32_t kind = 0; kind < state.HintReleased.size(); ++kind) {
+        const uint32_t bit = 1U << kind;
+        if ((state.HintHeld & bit) != 0U && (heldKinds & bit) == 0U) state.HintReleased[kind] = now;
+    }
+    state.HintHeld = heldKinds;
+}
+
+namespace {
+// 1 while the hint's button is held, then down to 0 over 0.2 s.
+float HintPressLevel(const State& state, CtrButtonHintKind kind) {
+    const auto index = static_cast<uint32_t>(kind);
+    if (index >= state.HintReleased.size()) return 0.0F;
+    if ((state.HintHeld & (1U << index)) != 0U) return 1.0F;
+    if (!state.HintReleased[index].has_value()) return 0.0F;
+    const float since =
+        std::chrono::duration<float>(std::chrono::steady_clock::now() - *state.HintReleased[index]).count();
+    return std::clamp(1.0F - since / 0.2F, 0.0F, 1.0F);
+}
+} // namespace
+
+void DrawButtonHints(uint32_t width, uint32_t height, float presentedWidth, std::span<const CtrButtonHint> hints,
+                     float strength) {
+    State& state = Get();
+    if (!state.Initialised || !state.ButtonHints || hints.empty() || state.TheMenu.Open()) return;
+    strength = std::clamp(strength, 0.0F, 1.0F);
+    if (strength <= 0.01F) return;
+    const auto faded = [strength](int r, int g, int b, int a) {
+        return IM_COL32(r, g, b, static_cast<int>(std::lround(static_cast<float>(a) * strength)));
+    };
+    // The picture fills the window's height (or its width, letterboxed).
+    const float w = static_cast<float>(width);
+    const float h = static_cast<float>(height);
+    const float aspect = std::max(presentedWidth, 1.0F) / 240.0F;
+    const float pictureW = std::min(w, h * aspect);
+    const float pictureH = pictureW / aspect;
+    const float left = (w - pictureW) * 0.5F;
+    const float top = (h - pictureH) * 0.5F;
+    const float scale = pictureH / 240.0F;
+    ImDrawList* list = ImGui::GetForegroundDrawList();
+    ImFont* font = state.Fonts.Title != nullptr ? state.Fonts.Title : ImGui::GetFont();
+    const auto mix = [](int from, int to, float t) {
+        return static_cast<int>(std::lround(static_cast<float>(from) + (static_cast<float>(to - from)) * t));
+    };
+    for (const auto& hint : hints) {
+        // Pressed: a light face with a dark symbol, a little smaller, no drop
+        // shadow (NoteButtonHintButtons).
+        const float press = HintPressLevel(state, hint.Kind);
+        const ImU32 fill = faded(mix(44, 235, press), mix(44, 235, press), mix(48, 240, press), 230);
+        const ImU32 edge = faded(255, 255, 255, 240);
+        const ImU32 ink = faded(mix(255, 30, press), mix(255, 30, press), mix(255, 34, press), 255);
+        const ImU32 shadow = faded(0, 0, 0, static_cast<int>(std::lround(90.0F * (1.0F - press))));
+        const float cx = left + hint.Center.X * scale;
+        const float cy = top + hint.Center.Y * scale;
+        const float size = hint.Height * scale * (1.0F - 0.08F * press);
+        const float line = std::max(1.0F, size * 0.09F);
+        const ImVec2 drop(size * 0.06F, size * 0.08F);
+        switch (hint.Kind) {
+        case CtrButtonHintKind::L:
+        case CtrButtonHintKind::R: {
+            // A shoulder button: a rounded bar with its letter.
+            const float halfW = size * 0.62F;
+            const float halfH = size * 0.5F;
+            const ImVec2 a(cx - halfW, cy - halfH);
+            const ImVec2 b(cx + halfW, cy + halfH);
+            list->AddRectFilled(ImVec2(a.x + drop.x, a.y + drop.y), ImVec2(b.x + drop.x, b.y + drop.y), shadow, halfH);
+            list->AddRectFilled(a, b, fill, halfH);
+            list->AddRect(a, b, edge, halfH, 0, line);
+            const char* letter = hint.Kind == CtrButtonHintKind::L ? "L" : "R";
+            const float fontSize = size * 0.78F;
+            const ImVec2 extent = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0F, letter);
+            list->AddText(font, fontSize, ImVec2(cx - extent.x * 0.5F, cy - extent.y * 0.5F), ink, letter);
+            break;
+        }
+        case CtrButtonHintKind::Minus: {
+            const float radius = size * 0.5F;
+            list->AddCircleFilled(ImVec2(cx + drop.x, cy + drop.y), radius, shadow);
+            list->AddCircleFilled(ImVec2(cx, cy), radius, fill);
+            list->AddCircle(ImVec2(cx, cy), radius, edge, 0, line);
+            list->AddRectFilled(ImVec2(cx - radius * 0.5F, cy - radius * 0.11F),
+                                ImVec2(cx + radius * 0.5F, cy + radius * 0.11F), ink, radius * 0.08F);
+            break;
+        }
+        case CtrButtonHintKind::DpadUp: {
+            // A D-pad with its upper arm lit.
+            const float radius = size * 0.5F;
+            list->AddCircleFilled(ImVec2(cx + drop.x, cy + drop.y), radius, shadow);
+            list->AddCircleFilled(ImVec2(cx, cy), radius, fill);
+            list->AddCircle(ImVec2(cx, cy), radius, edge, 0, line);
+            const float arm = radius * 0.24F;
+            const float reach = radius * 0.72F;
+            const ImU32 dim = faded(mix(140, 120, press), mix(140, 120, press), mix(150, 128, press), 255);
+            list->AddRectFilled(ImVec2(cx - reach, cy - arm), ImVec2(cx + reach, cy + arm), dim, arm * 0.4F);
+            list->AddRectFilled(ImVec2(cx - arm, cy - reach), ImVec2(cx + arm, cy + reach), dim, arm * 0.4F);
+            list->AddRectFilled(ImVec2(cx - arm, cy - reach), ImVec2(cx + arm, cy - arm * 0.4F), ink, arm * 0.4F);
+            break;
+        }
+        }
+    }
+}
+
+bool FpsCounterOn() { return Get().FpsCounter; }
+bool GpuTimeOn() { return Get().GpuTime; }
+void SetGpuMsStep(double milliseconds) { Get().GpuMs = milliseconds; }
+double GpuMsStep() { return Get().GpuMs; }
+
+std::vector<std::string> TakeLogLines() {
+    std::vector<std::string> lines;
+    lines.swap(Get().LogLines);
+    return lines;
+}
+
+} // namespace Oot3dNativeGame::SettingsMenuRuntime
