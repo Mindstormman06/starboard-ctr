@@ -169,8 +169,9 @@ bool DecodeNativeControlConfig(const nlohmann::json& document,
       return false;
     }
   }
-  if (document.value("schema", std::string{}) !=
-      std::string(kNativeControlConfigSchema)) {
+  if (!document.contains("schema") || !document.at("schema").is_string() ||
+      document.at("schema").get_ref<const std::string&>() !=
+          std::string(kNativeControlConfigSchema)) {
     SetError(error, "native control config schema must be " +
                         std::string(kNativeControlConfigSchema));
     return false;
@@ -314,6 +315,50 @@ bool DecodeNativeControlConfig(const nlohmann::json& document,
     }
   }
 
+  const auto readFloat = [&](const nlohmann::json& obj, const char* section,
+                             const char* key, float* value) {
+    const auto it = obj.find(key);
+    if (it == obj.end()) {
+      return true;
+    }
+    if (!it->is_number()) {
+      SetError(error, std::string("native control ") + section + "." + key +
+                          " must be numeric");
+      return false;
+    }
+    *value = static_cast<float>(it->get<double>());
+    return true;
+  };
+  const auto readBoolField = [&](const nlohmann::json& obj, const char* section,
+                                 const char* key, bool* value) {
+    const auto it = obj.find(key);
+    if (it == obj.end()) {
+      return true;
+    }
+    if (!it->is_boolean()) {
+      SetError(error, std::string("native control ") + section + "." + key +
+                          " must be boolean");
+      return false;
+    }
+    *value = it->get<bool>();
+    return true;
+  };
+  const auto readStringField = [&](const nlohmann::json& obj,
+                                   const char* section, const char* key,
+                                   std::string* value) {
+    const auto it = obj.find(key);
+    if (it == obj.end()) {
+      return true;
+    }
+    if (!it->is_string()) {
+      SetError(error, std::string("native control ") + section + "." + key +
+                          " must be a string");
+      return false;
+    }
+    *value = it->get<std::string>();
+    return true;
+  };
+
   if (document.contains("aim")) {
     const auto& aim = document.at("aim");
     if (!aim.is_object() ||
@@ -324,22 +369,18 @@ bool DecodeNativeControlConfig(const nlohmann::json& document,
                           : "native control aim must be an object");
       return false;
     }
-    parsed.MouseAimDegreesPerPixel =
-        aim.value("mouse_degrees_per_pixel",
-                  parsed.MouseAimDegreesPerPixel);
-    parsed.RightStickAimMaximumDegreesPerSecond =
-        aim.value("right_stick_max_degrees_per_second",
-                  parsed.RightStickAimMaximumDegreesPerSecond);
-    parsed.ControllerGyroscopeSensitivity =
-        aim.value("gyroscope_sensitivity",
-                  parsed.ControllerGyroscopeSensitivity);
-    parsed.ControllerAccelerometerSensitivity =
-        aim.value("accelerometer_sensitivity",
-                  parsed.ControllerAccelerometerSensitivity);
-    parsed.NativeAimInvertX =
-        aim.value("invert_x", parsed.NativeAimInvertX);
-    parsed.NativeAimInvertY =
-        aim.value("invert_y", parsed.NativeAimInvertY);
+    if (!readFloat(aim, "aim", "mouse_degrees_per_pixel",
+                   &parsed.MouseAimDegreesPerPixel) ||
+        !readFloat(aim, "aim", "right_stick_max_degrees_per_second",
+                   &parsed.RightStickAimMaximumDegreesPerSecond) ||
+        !readFloat(aim, "aim", "gyroscope_sensitivity",
+                   &parsed.ControllerGyroscopeSensitivity) ||
+        !readFloat(aim, "aim", "accelerometer_sensitivity",
+                   &parsed.ControllerAccelerometerSensitivity) ||
+        !readBoolField(aim, "aim", "invert_x", &parsed.NativeAimInvertX) ||
+        !readBoolField(aim, "aim", "invert_y", &parsed.NativeAimInvertY)) {
+      return false;
+    }
   }
 
   if (document.contains("free_camera")) {
@@ -352,9 +393,10 @@ bool DecodeNativeControlConfig(const nlohmann::json& document,
                           : "native control free_camera must be an object");
       return false;
     }
-    parsed.MouseFreeCameraUnitsPerPixel =
-        camera.value("mouse_units_per_pixel",
-                     parsed.MouseFreeCameraUnitsPerPixel);
+    if (!readFloat(camera, "free_camera", "mouse_units_per_pixel",
+                   &parsed.MouseFreeCameraUnitsPerPixel)) {
+      return false;
+    }
     parsed.FreeCameraSource = ThreeDsRecomp::Input::NormalizeCameraSource(parsed.FreeCameraSource);
   }
 
@@ -370,12 +412,17 @@ bool DecodeNativeControlConfig(const nlohmann::json& document,
                           : "native control calibration must be an object");
       return false;
     }
-  }
-  if (document.contains("calibration")) {
-    const auto& calibration = document.at("calibration");
-    parsed.CalibrationControllerGuid = calibration.value("controller_guid", std::string{});
-    parsed.CalibrationControllerSerial = ThreeDsRecomp::Input::NormalizeControllerSerial(
-        calibration.value("controller_serial", std::string{}));
+    std::string calGuid;
+    std::string calSerial;
+    if (!readStringField(calibration, "calibration", "controller_guid",
+                         &calGuid) ||
+        !readStringField(calibration, "calibration", "controller_serial",
+                         &calSerial)) {
+      return false;
+    }
+    parsed.CalibrationControllerGuid = std::move(calGuid);
+    parsed.CalibrationControllerSerial =
+        ThreeDsRecomp::Input::NormalizeControllerSerial(calSerial);
   }
   if (!ValidateNativeControlConfig(parsed, error)) {
     return false;
@@ -617,14 +664,12 @@ bool ValidateNativeControlConfig(const NativeControlConfig& config,
 bool ParseNativeControlConfigText(std::string_view text,
                                   NativeControlConfig* config,
                                   std::string* error) {
-  try {
-    return DecodeNativeControlConfig(nlohmann::json::parse(text), config,
-                                     error);
-  } catch (const nlohmann::json::exception& exception) {
-    SetError(error, "cannot parse native control config: " +
-                        std::string(exception.what()));
+  const auto document = nlohmann::json::parse(text, nullptr, false);
+  if (document.is_discarded()) {
+    SetError(error, "cannot parse native control config: malformed JSON");
     return false;
   }
+  return DecodeNativeControlConfig(document, config, error);
 }
 
 bool LoadNativeControlConfig(const std::filesystem::path& path,

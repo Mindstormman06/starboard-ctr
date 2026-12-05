@@ -146,6 +146,22 @@ add_executable(sm3dl_native_audio_tests EXCLUDE_FROM_ALL
 target_link_libraries(sm3dl_native_audio_tests PRIVATE sm3dl_native_audio)
 sm3dl_target_defaults(sm3dl_native_audio_tests FOLDER Tests)
 
+# B46: exception self-test helper and non-throwing startup config readers.
+add_executable(sm3dl_startup_config_safety_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_startup_config_safety_tests.cpp
+)
+target_include_directories(sm3dl_startup_config_safety_tests PRIVATE
+    tools/sm3dl/native_game_runtime
+    tools/sm3dl/ui_topscreen
+    runtime/three_ds_recomp/include
+)
+target_link_libraries(sm3dl_startup_config_safety_tests PRIVATE
+    sm3dl_native_control_config
+    sm3dl_ui_topscreen
+    three_ds_recomp_runtime
+)
+sm3dl_target_defaults(sm3dl_startup_config_safety_tests NO_WARNING_OVERRIDE FOLDER Tests)
+
 if(ANDROID)
     add_library(sm3dl_native_game SHARED EXCLUDE_FROM_ALL)
 else()
@@ -156,6 +172,7 @@ target_sources(sm3dl_native_game PRIVATE
     tools/sm3dl/native_game_runtime/sm3dl_product_info.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_game_bootstrap.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_game_launch_profile.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_hang_watchdog.cpp
 )
 if(WIN32)
     target_sources(sm3dl_native_game PRIVATE
@@ -367,7 +384,6 @@ if (TARGET sm3dl_native_a32_aot OR TARGET sm3dl_native_whole_aot OR
         tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_summary.cpp
         tools/sm3dl/native_game_runtime/sm3dl_native_preparation_screen.cpp
         tools/sm3dl/native_game_runtime/sm3dl_native_render_command_stream.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_hang_watchdog.cpp
         tools/sm3dl/native_game_runtime/sm3dl_heap_bin_check.cpp
         tools/sm3dl/native_game_runtime/sm3dl_top_screen_ocarina_text_runtime.cpp
         tools/sm3dl/native_game_runtime/sm3dl_top_screen_pause_transaction.cpp
@@ -566,6 +582,37 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     set(SM3DL_SWITCH_NRO_ICON
         "${CMAKE_CURRENT_SOURCE_DIR}/res/switch/icon.jpg" CACHE FILEPATH
         "256x256 JPEG icon of the NRO")
+    # B46: devkitA64 GCC 15.2.0 compiles libgcc.a(unwind-dw2.o) with
+    # chkfeat-guarded ARMv9.4 FEAT_GCS instructions (mrs x1, gcspr_el0 and
+    # gcspopm). On Switch hardware (Cortex-A57, ARMv8.0) chkfeat is a NOP so
+    # those branches are never taken, but Ryujinx 1.3.3's JIT compiles the
+    # untaken branch on the first C++ throw and aborts the emulator even when
+    # the exception is caught. Link a patched unwind-dw2.o ahead of -lgcc and
+    # verify the linked ELF contains zero FEAT_GCS unwind instructions.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_sm3dl_switch_unwind_obj "${CMAKE_CURRENT_BINARY_DIR}/unwind-dw2-nogcs.o")
+    add_custom_command(
+        OUTPUT "${_sm3dl_switch_unwind_obj}"
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
+            --compiler "${CMAKE_CXX_COMPILER}"
+            --ar "${CMAKE_AR}"
+            --output "${_sm3dl_switch_unwind_obj}"
+            -- -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
+        COMMENT "Stripping unreachable FEAT_GCS instructions from libgcc unwind-dw2.o"
+        VERBATIM)
+    set_source_files_properties("${_sm3dl_switch_unwind_obj}" PROPERTIES
+        EXTERNAL_OBJECT TRUE
+        GENERATED TRUE)
+    target_sources(sm3dl_native_game PRIVATE "${_sm3dl_switch_unwind_obj}")
+    add_custom_command(TARGET sm3dl_native_game POST_BUILD
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
+            --check-elf "$<TARGET_FILE:sm3dl_native_game>"
+        COMMENT "Verifying sm3dl_native_game ELF has no FEAT_GCS unwind instructions"
+        VERBATIM)
     nx_generate_nacp(sm3dl_native_game.nacp
         NAME "${SM3DL_SWITCH_NRO_NAME}"
         AUTHOR "${SM3DL_SWITCH_NRO_AUTHOR}"

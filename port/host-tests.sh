@@ -68,6 +68,7 @@ NEIGHBOURS=(
   sm3dl_native_pica_weak_pairs_tests
   pica_fragment_lighting_memo_tests
   sm3dl_native_audio_mix_equivalence_tests
+  sm3dl_startup_config_safety_tests
 )
 
 mkdir -p "$BUILD"
@@ -117,6 +118,11 @@ if python3 "$REPO/port/console_log_tools_tests.py" > "$BUILD/console_log_tools_t
   echo "  ok    console_log_tools_tests.py"
 else
   echo "  FAIL  console_log_tools_tests.py"; tail -10 "$BUILD/console_log_tools_tests.log" | sed 's/^/        /'; failed=1
+fi
+if python3 "$REPO/port/patch-switch-libgcc-unwind.py" --self-test > "$BUILD/patch_switch_libgcc_unwind_tests.log" 2>&1; then
+  echo "  ok    patch-switch-libgcc-unwind.py --self-test"
+else
+  echo "  FAIL  patch-switch-libgcc-unwind.py --self-test"; tail -10 "$BUILD/patch_switch_libgcc_unwind_tests.log" | sed 's/^/        /'; failed=1
 fi
 
 if [ "$WIRING" = 1 ]; then

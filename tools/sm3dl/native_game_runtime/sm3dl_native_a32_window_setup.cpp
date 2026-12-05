@@ -1301,8 +1301,11 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
   // No environment on the console/emulator: config/dev_lab turns the channel
   // on in sdmc:/switch/sm3dl/lab (warps in one session, e.g. a shader sweep).
-  else if (std::filesystem::exists("sdmc:/switch/sm3dl/config/dev_lab")) {
-    devLab = std::make_unique<Sm3dlNativeGame::DevLabChannel>("sdmc:/switch/sm3dl/lab");
+  else {
+    std::error_code devLabError;
+    if (std::filesystem::exists("sdmc:/switch/sm3dl/config/dev_lab", devLabError) && !devLabError) {
+      devLab = std::make_unique<Sm3dlNativeGame::DevLabChannel>("sdmc:/switch/sm3dl/lab");
+    }
   }
 #endif
   if (const char *emitters = std::getenv("SM3DL_DEV_EMITTERS"); emitters != nullptr && *emitters != '\0') {

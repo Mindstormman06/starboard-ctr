@@ -219,60 +219,68 @@ bool ReadScalar(const Json& parent, std::string_view name, T& output,
                 "missing value restored from defaults");
         return false;
     }
-    try {
-        if constexpr (std::is_same_v<T, bool>) {
-            if (!value->is_boolean()) {
-                throw std::domain_error("not boolean");
-            }
-            output = value->get<bool>();
-        } else if constexpr (std::is_floating_point_v<T>) {
-            if (!value->is_number()) {
-                throw std::domain_error("not numeric");
-            }
-            const double parsed = value->get<double>();
-            if (!std::isfinite(parsed) ||
-                parsed > static_cast<double>(
-                             std::numeric_limits<T>::max()) ||
-                parsed < -static_cast<double>(
-                             std::numeric_limits<T>::max())) {
-                throw std::out_of_range("non-finite or out of range");
-            }
-            output = static_cast<T>(parsed);
-        } else if constexpr (std::is_integral_v<T>) {
-            if (!value->is_number_integer() &&
-                !value->is_number_unsigned()) {
-                throw std::domain_error("not integer");
-            }
-            if constexpr (std::is_unsigned_v<T>) {
-                if (value->is_number_integer() &&
-                    value->get<int64_t>() < 0) {
-                    throw std::out_of_range("negative unsigned value");
-                }
-                const uint64_t parsed = value->get<uint64_t>();
-                if (parsed > std::numeric_limits<T>::max()) {
-                    throw std::out_of_range("integer out of range");
-                }
-                output = static_cast<T>(parsed);
-            } else {
-                const int64_t parsed = value->get<int64_t>();
-                if (parsed < std::numeric_limits<T>::min() ||
-                    parsed > std::numeric_limits<T>::max()) {
-                    throw std::out_of_range("integer out of range");
-                }
-                output = static_cast<T>(parsed);
-            }
-        } else if constexpr (std::is_same_v<T, std::string>) {
-            if (!value->is_string()) {
-                throw std::domain_error("not string");
-            }
-            output = value->get<std::string>();
-        }
-        return true;
-    } catch (const std::exception&) {
+    const auto reject = [&]() {
         Correct(result, std::string(path),
                 "invalid value restored from defaults");
         return false;
+    };
+    if constexpr (std::is_same_v<T, bool>) {
+        if (!value->is_boolean()) {
+            return reject();
+        }
+        output = value->get<bool>();
+    } else if constexpr (std::is_floating_point_v<T>) {
+        if (!value->is_number()) {
+            return reject();
+        }
+        const double parsed = value->get<double>();
+        if (!std::isfinite(parsed) ||
+            parsed > static_cast<double>(
+                         std::numeric_limits<T>::max()) ||
+            parsed < -static_cast<double>(
+                         std::numeric_limits<T>::max())) {
+            return reject();
+        }
+        output = static_cast<T>(parsed);
+    } else if constexpr (std::is_integral_v<T>) {
+        if (!value->is_number_integer() &&
+            !value->is_number_unsigned()) {
+            return reject();
+        }
+        if constexpr (std::is_unsigned_v<T>) {
+            if (value->is_number_integer() &&
+                value->get<int64_t>() < 0) {
+                return reject();
+            }
+            const uint64_t parsed = value->get<uint64_t>();
+            if (parsed > std::numeric_limits<T>::max()) {
+                return reject();
+            }
+            output = static_cast<T>(parsed);
+        } else {
+            if (value->is_number_unsigned()) {
+                const uint64_t parsedUnsigned = value->get<uint64_t>();
+                if (parsedUnsigned >
+                    static_cast<uint64_t>(std::numeric_limits<T>::max())) {
+                    return reject();
+                }
+                output = static_cast<T>(parsedUnsigned);
+                return true;
+            }
+            const int64_t parsed = value->get<int64_t>();
+            if (parsed < std::numeric_limits<T>::min() ||
+                parsed > std::numeric_limits<T>::max()) {
+                return reject();
+            }
+            output = static_cast<T>(parsed);
+        }
+    } else if constexpr (std::is_same_v<T, std::string>) {
+        if (!value->is_string()) {
+            return reject();
+        }
+        output = value->get<std::string>();
     }
+    return true;
 }
 
 template <typename Enum>

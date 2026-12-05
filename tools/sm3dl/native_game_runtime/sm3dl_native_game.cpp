@@ -34,6 +34,7 @@
 
 #if defined(__SWITCH__)
 #include <switch.h>
+#include "sm3dl_exception_selftest.h"
 #include "sm3dl_whole_aot_gcov.h"
 void PlaceSwitchMainThread(); // sm3dl_switch_threads.cpp
 #endif
@@ -201,6 +202,17 @@ int main(int argc, char** argv) {
                     }
                 });
             }
+        }
+        // config/exception_selftest (B46, off by default): throw and catch
+        // once on the main thread and once on a worker thread and log one line
+        // to stderr so the Switch build's unwinding can be verified on demand.
+        if (std::ifstream("sdmc:/switch/sm3dl/config/exception_selftest")) {
+            const auto selfTest = Sm3dlNativeGame::RunExceptionSelfTest();
+            std::fprintf(stderr,
+                         "SM3DL_EXCEPTION_SELFTEST %s main=%d(dtors=%d) thread=%d(dtors=%d)\n",
+                         selfTest.Passed() ? "ok" : "FAIL",
+                         selfTest.MainOk ? 1 : 0, selfTest.MainDtors,
+                         selfTest.ThreadOk ? 1 : 0, selfTest.ThreadDtors);
         }
         // Handheld performance profile: the system's default for handheld is
         // GPU 307.2 MHz and memory 1331.2 MHz; 0x92220007 is its own profile

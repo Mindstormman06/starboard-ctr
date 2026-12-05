@@ -175,7 +175,8 @@ void Config::Copy(const std::string& fromKey, const std::string& toKey) {
 }
 
 void Config::Reload() {
-    if (mPath == "None" || !fs::exists(mPath) || !fs::is_regular_file(mPath)) {
+    std::error_code ec;
+    if (mPath == "None" || !fs::exists(mPath, ec) || ec || !fs::is_regular_file(mPath, ec) || ec) {
         mIsNewInstance = true;
         mFlattenedJson = nlohmann::json::object();
         return;
@@ -184,12 +185,17 @@ void Config::Reload() {
 
     mNestedJson = nlohmann::json::object();
     mFlattenedJson = nlohmann::json::object();
-    try {
-        mNestedJson = nlohmann::json::parse(ifs);
-        mFlattenedJson = mNestedJson.flatten();
-    } catch (const nlohmann::json::exception& e) {
-        SPDLOG_ERROR("Failed to parse config file {}: {}", mPath, e.what());
-    } catch (const std::exception& e) { SPDLOG_ERROR("Unexpected error loading config file {}: {}", mPath, e.what()); }
+    if (!ifs) {
+        SPDLOG_ERROR("Failed to open config file {}", mPath);
+        return;
+    }
+    const auto parsed = nlohmann::json::parse(ifs, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        SPDLOG_ERROR("Failed to parse config file {}: malformed or non-object JSON", mPath);
+        return;
+    }
+    mNestedJson = parsed;
+    mFlattenedJson = mNestedJson.flatten();
 }
 
 bool Config::Save() {
