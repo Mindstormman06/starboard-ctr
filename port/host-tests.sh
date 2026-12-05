@@ -124,6 +124,11 @@ if python3 "$REPO/port/patch-switch-libgcc-unwind.py" --self-test > "$BUILD/patc
 else
   echo "  FAIL  patch-switch-libgcc-unwind.py --self-test"; tail -10 "$BUILD/patch_switch_libgcc_unwind_tests.log" | sed 's/^/        /'; failed=1
 fi
+if python3 "$REPO/port/check-pica-shader-inventories.py" --self-test > "$BUILD/check_pica_shader_inventories.log" 2>&1; then
+  echo "  ok    check-pica-shader-inventories.py"
+else
+  echo "  FAIL  check-pica-shader-inventories.py"; tail -10 "$BUILD/check_pica_shader_inventories.log" | sed 's/^/        /'; failed=1
+fi
 
 if [ "$WIRING" = 1 ]; then
   # The compile command of a source that is always part of sm3dl_native_game.
