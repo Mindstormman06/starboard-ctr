@@ -3351,7 +3351,10 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
         delta.BlendConstantColor =
             previousDraw.State.OutputMerger.Blend.ConstantColor !=
             currentDraw.State.OutputMerger.Blend.ConstantColor;
-        delta.LightBinding = previousDraw.LightBinding != currentDraw.LightBinding;
+        delta.LightBinding =
+            !(previousDraw.HasKnownDefaultLightBinding() &&
+              currentDraw.HasKnownDefaultLightBinding()) &&
+            (previousDraw.LightBinding != currentDraw.LightBinding);
         if (policy != 0) {
             const auto kind = matching.PreviousByCurrent[currentIndex]->Kind;
             bool jumps = false;
@@ -7028,7 +7031,10 @@ bool SampleVisualFrameWithMatching(const Sm3dlPicaVisualFrame& previous, const S
                 delta.BlendConstantColor =
                     previousDraw.State.OutputMerger.Blend.ConstantColor !=
                     currentDraw.State.OutputMerger.Blend.ConstantColor;
-                delta.LightBinding = previousDraw.LightBinding != currentDraw.LightBinding;
+                delta.LightBinding =
+                    !(previousDraw.HasKnownDefaultLightBinding() &&
+                      currentDraw.HasKnownDefaultLightBinding()) &&
+                    (previousDraw.LightBinding != currentDraw.LightBinding);
                 if (WeakPairPolicy() != 0 &&
                     (weakPair || FlatLayerDraw(currentDraw) ||
                      WeakParticleDraw(previousDraw, currentDraw, match->Kind) || WeakStencilDraw(previousDraw, currentDraw, match->Kind))) {

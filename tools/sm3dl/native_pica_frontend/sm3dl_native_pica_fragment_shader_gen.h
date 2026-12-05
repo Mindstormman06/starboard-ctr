@@ -22,35 +22,21 @@ struct Sm3dlPicaFragmentUniformState {
     using FogLutType = Sm3dlPicaZeroDefaultArray<std::array<float, 2>, 128>;
 
     Sm3dlPicaFragmentUniformState()
-        : TevConstants{}, CombinerBufferColor{}, AlphaReference(0),
-          FogColor{}, FogLut{}, TextureLodBias{}, Lighting{},
+        : FogLut{}, LightingRevision(0U), ProgramRevision(0U),
+          ProcTexProgram{}, TevConstants{}, CombinerBufferColor{},
+          AlphaReference(0), FogColor{}, TextureLodBias{}, Lighting{},
           ShadowTextureBias(0), ShadowOrthographic(0),
           ShadowBiasConstant(0.0F), ShadowBiasLinear(0.0F),
-          TevProgram{}, LightingProgram{}, FragmentControl{},
-          ProcTexProgram{}, LightingRevision(0U), ProgramRevision(0U) {}
+          TevProgram{}, LightingProgram{}, FragmentControl{} {}
     explicit Sm3dlPicaFragmentUniformState(
         Sm3dlPicaUninitializedTag tag) noexcept
-        : Lighting(tag),
-          TevProgram(Fast::Renderer3ds::PicaUninitializedTag{}),
-          LightingProgram(Fast::Renderer3ds::PicaUninitializedTag{}),
+        : LightingRevision(0U),
+          ProgramRevision(0U),
           ProcTexProgram(tag),
-          LightingRevision(0U),
-          ProgramRevision(0U) {}
-    std::array<std::array<float, 4>, 6> TevConstants;
-    std::array<float, 4> CombinerBufferColor;
-    int32_t AlphaReference;
-    std::array<float, 4> FogColor;
+          Lighting(tag),
+          TevProgram(Fast::Renderer3ds::PicaUninitializedTag{}),
+          LightingProgram(Fast::Renderer3ds::PicaUninitializedTag{}) {}
     FogLutType FogLut;
-    std::array<float, 4> TextureLodBias;
-    Sm3dlPicaFragmentLightingUniformState Lighting;
-    int32_t ShadowTextureBias;
-    int32_t ShadowOrthographic;
-    float ShadowBiasConstant;
-    float ShadowBiasLinear;
-    Fast::Renderer3ds::PicaTevProgram TevProgram;
-    Fast::Renderer3ds::PicaLightingProgram LightingProgram;
-    std::array<uint32_t, 4> FragmentControl; // native fog, alpha-test, texture main/config0
-    Sm3dlPicaProcTexUniformState ProcTexProgram;
     // Globally unique revision of Lighting when populated from cached decode
     // (0 when manually constructed, restored from savestate or interpolated).
     // Bit 63 (kSm3dlPicaLightingRevisionCleanBit) is set only when the packed
@@ -60,19 +46,42 @@ struct Sm3dlPicaFragmentUniformState {
     // Globally unique revision of TevProgram + LightingProgram when populated
     // from cached structural decode (0 when uncached or restored from savestate).
     uint64_t ProgramRevision;
+    Sm3dlPicaProcTexUniformState ProcTexProgram;
+    std::array<std::array<float, 4>, 6> TevConstants;
+    std::array<float, 4> CombinerBufferColor;
+    int32_t AlphaReference;
+    std::array<float, 4> FogColor;
+    std::array<float, 4> TextureLodBias;
+    Sm3dlPicaFragmentLightingUniformState Lighting;
+    int32_t ShadowTextureBias;
+    int32_t ShadowOrthographic;
+    float ShadowBiasConstant;
+    float ShadowBiasLinear;
+    Fast::Renderer3ds::PicaTevProgram TevProgram;
+    Fast::Renderer3ds::PicaLightingProgram LightingProgram;
+    std::array<uint32_t, 4> FragmentControl; // native fog, alpha-test, texture main/config0
 };
 
 inline constexpr uint64_t kSm3dlPicaLightingRevisionCleanBit = 1ULL << 63U;
 
 struct Sm3dlPicaGeneratedFragmentShader {
-    Sm3dlPicaGeneratedFragmentShader() = default;
-    explicit Sm3dlPicaGeneratedFragmentShader(Sm3dlPicaUninitializedTag tag)
-        : Uniforms(tag) {}
-    uint64_t StateKey = 0;
+    Sm3dlPicaGeneratedFragmentShader()
+        : Source(),
+          Uniforms(),
+          StateKey(0),
+          SourceIdentity(),
+          Hooks() {}
+    explicit Sm3dlPicaGeneratedFragmentShader(Sm3dlPicaUninitializedTag tag) noexcept
+        : Source(),
+          Uniforms(tag),
+          SourceIdentity(
+              Sm3dl::Renderer::PicaShaderSourceIdentity::UninitializedTag{}),
+          Hooks(Sm3dl::Renderer::PicaShaderHookLayout::UninitializedTag{}) {}
     std::string Source;
+    Sm3dlPicaFragmentUniformState Uniforms;
+    uint64_t StateKey;
     Sm3dl::Renderer::PicaShaderSourceIdentity SourceIdentity;
     Sm3dl::Renderer::PicaShaderHookLayout Hooks;
-    Sm3dlPicaFragmentUniformState Uniforms;
 };
 
 // True when a specialized program's PICA depth equals the rasterized depth

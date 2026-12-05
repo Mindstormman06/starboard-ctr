@@ -961,6 +961,109 @@ void TestDeferredMetaTrackingAndCopyInvalidation() {
                         ComputeSm3dlPicaVisualDrawIdentity(planLegacy),
                 "kCaches toggle changed plan canonical/geometry/draw identity");
     }
+
+    // 7. Known default LightBinding tracking: true for default-light consumed
+    // plans, false for custom-light plans, preserved across move, and cleared
+    // on copy so mutating copy.LightBinding is still detected in transitions.
+    {
+        auto subDefault = MakeSubmission(3100U, 1U, 0x1F000000U, false);
+        Sm3dlPicaVulkanDrawPlan planDefault;
+        const bool okDefault = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+            subDefault, planDefault, &error, &cache);
+        Require(okDefault, error);
+        Require(planDefault.HasKnownDefaultLightBinding() &&
+                    !planDefault.HasUninitializedLightBinding(),
+                "default-light consumed plan should set HasKnownDefaultLightBinding");
+
+        Sm3dlPicaVulkanDrawPlan movedDefault(std::move(planDefault));
+        Require(movedDefault.HasKnownDefaultLightBinding(),
+                "move should preserve HasKnownDefaultLightBinding");
+
+        auto subCustom = MakeSubmission(3101U, 1U, 0x1F000000U, false);
+        subCustom.Packet.LightBinding.Sources[0].Kind =
+            Fast::Renderer3ds::PicaNativeLightSource::Type::Directional;
+        subCustom.Packet.LightBinding.Sources[0].SourceIdentity = 42U;
+        Sm3dlPicaVulkanDrawPlan planCustom;
+        const bool okCustom = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+            subCustom, planCustom, &error, &cache);
+        Require(okCustom, error);
+        Require(!planCustom.HasKnownDefaultLightBinding() &&
+                    !planCustom.HasUninitializedLightBinding(),
+                "custom-light consumed plan must not set HasKnownDefaultLightBinding");
+
+        // Mutating a copied default-light plan must still show up as a
+        // LightBinding transition delta because copy clears DeferredMetaValid.
+        Sm3dlPicaVulkanDrawPlan mutatedCopy = movedDefault;
+        Require(!mutatedCopy.HasKnownDefaultLightBinding(),
+                "copy must clear HasKnownDefaultLightBinding");
+        mutatedCopy.LightBinding.Sources[0].Kind =
+            Fast::Renderer3ds::PicaNativeLightSource::Type::Point;
+        mutatedCopy.LightBinding.Sources[0].SourceIdentity = 99U;
+
+        Sm3dlPicaVisualFrame fPrev;
+        Sm3dlPicaVisualFrame fCur;
+        fPrev.Sequence = 30U;
+        fCur.Sequence = 31U;
+        fPrev.Draws.push_back(std::move(movedDefault));
+        fCur.Draws.push_back(std::move(mutatedCopy));
+        const auto trans = AnalyzeSm3dlPicaVisualTransition(fPrev, fCur);
+        Require(trans.MatchedDraws == 1U && trans.ChangedContinuousDraws == 1U,
+                "copied plan LightBinding mutation missed by transition analysis");
+    }
+
+    // 8. UninitializedTag plans and deferred placeholders must support copy,
+    // copy-assign, move, and move-assign without touching uninitialized fields
+    // (verified under UBSan/ASan), and building into an uninitialized slot must
+    // leave a fully valid plan.
+    {
+        Sm3dlPicaVulkanDrawPlan bareA(Sm3dlPicaUninitializedTag{});
+        Require(bareA.HasUninitializedLightBinding() &&
+                    !bareA.HasKnownDefaultLightBinding(),
+                "bare UninitializedTag plan should mark uninitialized light binding");
+        Sm3dlPicaVulkanDrawPlan bareCopy(bareA);
+        Require(bareCopy.HasUninitializedLightBinding(),
+                "copy of bare UninitializedTag plan should stay uninitialized");
+        Sm3dlPicaVulkanDrawPlan bareMoved(std::move(bareCopy));
+        Require(bareMoved.HasUninitializedLightBinding(),
+                "move of bare UninitializedTag plan should stay uninitialized");
+        Sm3dlPicaVulkanDrawPlan bareAssigned;
+        bareAssigned = bareA;
+        Require(bareAssigned.HasUninitializedLightBinding(),
+                "copy-assign from bare UninitializedTag plan should mark uninitialized");
+        Sm3dlPicaVulkanDrawPlan bareMoveAssigned;
+        bareMoveAssigned = std::move(bareMoved);
+        Require(bareMoveAssigned.HasUninitializedLightBinding(),
+                "move-assign from bare UninitializedTag plan should mark uninitialized");
+
+        Sm3dlPicaDeferredPlanBuilder deferredBuilder(cache);
+        deferredBuilder.Configure(true, false);
+        std::vector<Sm3dlPicaDrawSubmission> subs;
+        subs.push_back(MakeSubmission(3200U, 2U, 0x1F000000U, false));
+        auto batch = BeginOwned(deferredBuilder, std::move(subs));
+        Sm3dlPicaVulkanDrawPlan placeholder =
+            deferredBuilder.MakeDeferredPlan(batch, 0U);
+        Require(placeholder.Deferred != nullptr &&
+                    placeholder.HasUninitializedLightBinding(),
+                "deferred placeholder should keep uninitialized light flag");
+        Sm3dlPicaVulkanDrawPlan placeholderCopy(placeholder);
+        Require(placeholderCopy.Deferred != nullptr &&
+                    placeholderCopy.HasUninitializedLightBinding() &&
+                    placeholderCopy.SubmissionId == 3200U,
+                "copy of deferred placeholder should preserve header and deferred slot");
+        Sm3dlPicaVulkanDrawPlan placeholderMoved(std::move(placeholderCopy));
+        Require(placeholderMoved.Deferred != nullptr &&
+                    placeholderMoved.HasUninitializedLightBinding() &&
+                    placeholderMoved.SubmissionId == 3200U,
+                "move of deferred placeholder should preserve header and deferred slot");
+        deferredBuilder.Publish(batch);
+        const bool resolved =
+            ResolveSm3dlPicaDeferredDrawPlan(placeholderMoved, &error);
+        Require(resolved, error);
+        Require(placeholderMoved.Deferred == nullptr &&
+                    !placeholderMoved.HasUninitializedLightBinding() &&
+                    placeholderMoved.HasKnownDefaultLightBinding(),
+                "resolved default-light placeholder should become known-default");
+    }
 }
 
 int main() {

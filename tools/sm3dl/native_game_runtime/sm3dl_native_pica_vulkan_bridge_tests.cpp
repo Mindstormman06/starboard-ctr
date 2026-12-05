@@ -1127,6 +1127,85 @@ int main() {
             }
         }
     }
+    // TemporalVertexProgram caching by (ptr, InstanceId) and LightBinding
+    // fast-path vs copy-invalidation must forward exact backend views.
+    {
+        struct CaptureMetaBackend final : Sm3dl::Renderer::PicaRenderBackend {
+            std::string TemporalReg;
+            std::string TemporalBody;
+            uint64_t LightSource0Id = 0U;
+            bool LightDefault = true;
+            bool SubmitPicaDraw(const Sm3dl::Renderer::PicaDrawView& draw,
+                                std::string*) override {
+                TemporalReg = std::string(draw.TemporalVertexProgram.PreviousRegisterState);
+                TemporalBody = std::string(draw.TemporalVertexProgram.PreviousMainBody);
+                LightSource0Id = draw.LightBinding.Sources[0].SourceIdentity;
+                LightDefault = draw.LightBinding.IsDefault();
+                return true;
+            }
+            bool ClearPicaRenderTarget(uint64_t, uint32_t,
+                                       std::string*) override { return true; }
+            bool SubmitPicaMemoryFill(
+                const Sm3dl::Renderer::PicaMemoryFillView&,
+                std::string*) override { return true; }
+            bool SubmitPicaDisplayTransfer(
+                const Sm3dl::Renderer::PicaDisplayTransferView&,
+                std::string*) override { return true; }
+        } meta;
+
+        auto tpA = std::make_shared<Sm3dlNativeGame::Sm3dlPicaTemporalVertexProgram>();
+        tpA->PreviousRegisterState = "reg_A";
+        tpA->PreviousMainBody = "body_A";
+        auto tpB = std::make_shared<Sm3dlNativeGame::Sm3dlPicaTemporalVertexProgram>();
+        tpB->PreviousRegisterState = "reg_B";
+        tpB->PreviousMainBody = "body_B";
+        Require(tpA->InstanceId != tpB->InstanceId && tpA->InstanceId != 0U,
+                "distinct temporal programs must have distinct InstanceId");
+
+        auto pA = firstPlan;
+        pA.LightBinding = {};
+        pA.VertexShader.TemporalProgram = tpA;
+        pA.DeferredMetaValid.Value = true;
+        pA.LightBindingFlags =
+            Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan::kLightBindingDefaultFlag;
+        const bool ok1 = Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(meta, pA, &error);
+        Require(ok1, error);
+        Require(meta.TemporalReg == "reg_A" && meta.TemporalBody == "body_A" &&
+                    meta.LightDefault,
+                "first TemporalProgram/default-light view mismatch");
+
+        // Second submission with the same TemporalProgram hits the cache.
+        const bool ok2 = Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(meta, pA, &error);
+        Require(ok2, error);
+        Require(meta.TemporalReg == "reg_A" && meta.TemporalBody == "body_A" &&
+                    meta.LightDefault,
+                "cached TemporalProgram view mismatch");
+
+        // Copy + mutate LightBinding must clear HasKnownDefaultLightBinding and
+        // forward the mutated custom light binding to the backend.
+        auto pB = pA;
+        Require(!pB.HasKnownDefaultLightBinding(),
+                "plan copy should clear HasKnownDefaultLightBinding");
+        pB.VertexShader.TemporalProgram = tpB;
+        pB.LightBinding.Sources[0].Kind =
+            Fast::Renderer3ds::PicaNativeLightSource::Type::Directional;
+        pB.LightBinding.Sources[0].SourceIdentity = 777U;
+        const bool ok3 = Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(meta, pB, &error);
+        Require(ok3, error);
+        Require(meta.TemporalReg == "reg_B" && meta.TemporalBody == "body_B" &&
+                    !meta.LightDefault && meta.LightSource0Id == 777U,
+                "updated TemporalProgram/custom-light view mismatch");
+
+        // Clearing TemporalProgram resets draw.TemporalVertexProgram and returns
+        // to default light binding.
+        auto pNull = pA;
+        pNull.VertexShader.TemporalProgram.reset();
+        const bool ok4 = Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(meta, pNull, &error);
+        Require(ok4, error);
+        Require(meta.TemporalReg.empty() && meta.TemporalBody.empty() &&
+                    meta.LightDefault,
+                "null TemporalProgram/default-light reset mismatch");
+    }
     std::cout << "sm3dl_native_pica_vulkan_bridge_tests: ok\n";
     return 0;
 }

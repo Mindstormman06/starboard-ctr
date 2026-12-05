@@ -187,6 +187,7 @@ void Sm3dlPicaDeferredPlanBuilder::FillDeferredPlan(
     plan.Composition = submission.Packet.Composition;
     plan.State = submission.State;
     plan.DeferredMetaValid.Value = false;
+    plan.LightBindingFlags &= ~Sm3dlPicaVulkanDrawPlan::kLightBindingDefaultFlag;
     plan.NonZeroLoaderMask = 0x0FFFU;
     plan.VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
     // Aliasing pointer: the slot keeps its whole batch alive.

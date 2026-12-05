@@ -706,15 +706,15 @@ Sm3dlPicaCanonicalDrawIdentity BuildSm3dlPicaCanonicalDrawIdentity(
     uint64_t pipelineId) {
     const bool stateIds =
         gCanonicalStateIdsEnabled.load(std::memory_order_relaxed);
-    return {
-        kSm3dlPicaProgramDescriptorSchemaVersion,
-        vertexProgramId,
-        fragmentProgramId,
-        rasterStateId,
-        pipelineId,
-        stateIds ? BuildDynamicStateId(packet, state) : 0U,
-        stateIds ? BuildFullRegisterStateId(packet) : 0U,
-    };
+    Sm3dlPicaCanonicalDrawIdentity result;
+    result.SchemaVersion = kSm3dlPicaProgramDescriptorSchemaVersion;
+    result.VertexProgramId = vertexProgramId;
+    result.FragmentProgramId = fragmentProgramId;
+    result.RasterStateId = rasterStateId;
+    result.PipelineId = pipelineId;
+    result.DynamicStateId = stateIds ? BuildDynamicStateId(packet, state) : 0U;
+    result.FullRegisterStateId = stateIds ? BuildFullRegisterStateId(packet) : 0U;
+    return result;
 }
 
 } // namespace Sm3dlNativeGame

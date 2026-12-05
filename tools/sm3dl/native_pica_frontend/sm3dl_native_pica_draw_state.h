@@ -106,9 +106,19 @@ enum class Sm3dlPicaLogicOperation : uint8_t {
 inline constexpr Sm3dlPicaUninitializedTag kSm3dlPicaUninitialized{};
 
 struct Sm3dlPicaVertexAttributeState {
-    Sm3dlPicaVertexFormat Format = Sm3dlPicaVertexFormat::SignedByte;
-    uint8_t ComponentCount = 1;
-    bool Default = true;
+    constexpr Sm3dlPicaVertexAttributeState() noexcept
+        : Format(Sm3dlPicaVertexFormat::SignedByte),
+          ComponentCount(1),
+          Default(true) {}
+    constexpr Sm3dlPicaVertexAttributeState(Sm3dlPicaVertexFormat format,
+                                            uint8_t componentCount,
+                                            bool isDefault) noexcept
+        : Format(format), ComponentCount(componentCount), Default(isDefault) {}
+    explicit Sm3dlPicaVertexAttributeState(Sm3dlPicaUninitializedTag) noexcept {}
+
+    Sm3dlPicaVertexFormat Format;
+    uint8_t ComponentCount;
+    bool Default;
 };
 
 struct Sm3dlPicaVertexLoaderState {
@@ -130,7 +140,16 @@ struct Sm3dlPicaVertexInputState {
           IndexPhysicalAddress(0),
           VertexCount(0),
           VertexOffset(0) {}
-    explicit Sm3dlPicaVertexInputState(Sm3dlPicaUninitializedTag) noexcept {}
+    explicit Sm3dlPicaVertexInputState(Sm3dlPicaUninitializedTag tag) noexcept
+        : Attributes{
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag),
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag),
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag),
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag),
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag),
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag),
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag),
+              Sm3dlPicaVertexAttributeState(tag), Sm3dlPicaVertexAttributeState(tag)} {}
 
     uint32_t PhysicalBaseAddress;
     uint8_t AttributeCount;
@@ -144,20 +163,37 @@ struct Sm3dlPicaVertexInputState {
 };
 
 struct Sm3dlPicaTextureState {
-    bool Enabled = false;
-    uint16_t Width = 0;
-    uint16_t Height = 0;
-    uint32_t PhysicalAddress = 0;
-    uint8_t Format = 0;
-    uint8_t Type = 0;
-    uint8_t WrapS = 0;
-    uint8_t WrapT = 0;
-    bool MinLinear = false;
-    bool MagLinear = false;
-    bool MipLinear = false;
-    int16_t LodBiasRaw = 0;
-    uint8_t MinMipLevel = 0;
-    uint8_t MaxMipLevel = 0;
+    constexpr Sm3dlPicaTextureState() noexcept
+        : Enabled(false),
+          Width(0),
+          Height(0),
+          PhysicalAddress(0),
+          Format(0),
+          Type(0),
+          WrapS(0),
+          WrapT(0),
+          MinLinear(false),
+          MagLinear(false),
+          MipLinear(false),
+          LodBiasRaw(0),
+          MinMipLevel(0),
+          MaxMipLevel(0) {}
+    explicit Sm3dlPicaTextureState(Sm3dlPicaUninitializedTag) noexcept {}
+
+    bool Enabled;
+    uint16_t Width;
+    uint16_t Height;
+    uint32_t PhysicalAddress;
+    uint8_t Format;
+    uint8_t Type;
+    uint8_t WrapS;
+    uint8_t WrapT;
+    bool MinLinear;
+    bool MagLinear;
+    bool MipLinear;
+    int16_t LodBiasRaw;
+    uint8_t MinMipLevel;
+    uint8_t MaxMipLevel;
 };
 
 uint8_t Sm3dlPicaTextureMipLevelCount(
@@ -408,6 +444,8 @@ struct Sm3dlPicaDecodedDrawState {
           FlatRows() {}
     explicit Sm3dlPicaDecodedDrawState(Sm3dlPicaUninitializedTag tag) noexcept
         : VertexInput(tag),
+          Textures{Sm3dlPicaTextureState(tag), Sm3dlPicaTextureState(tag),
+                   Sm3dlPicaTextureState(tag)},
           Framebuffer(tag),
           Viewport(tag),
           Scissor(tag),

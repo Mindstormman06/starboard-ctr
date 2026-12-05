@@ -112,18 +112,25 @@ constexpr PicaShaderSemantic& operator|=(PicaShaderSemantic& left, PicaShaderSem
 
 struct PicaShaderHookLayout {
     static constexpr size_t Unavailable = static_cast<size_t>(-1);
+    struct UninitializedTag {};
 
-    uint32_t SchemaVersion = 0U;
-    size_t SourceSize = 0U;
-    std::array<size_t, static_cast<size_t>(PicaShaderHook::Count)> Offsets{};
-    PicaShaderSemantic Semantics = PicaShaderSemantic::None;
-    uint8_t SampledTextureMask = 0U;
+    uint32_t SchemaVersion;
+    size_t SourceSize;
+    std::array<size_t, static_cast<size_t>(PicaShaderHook::Count)> Offsets;
+    PicaShaderSemantic Semantics;
+    uint8_t SampledTextureMask;
     std::array<PicaTextureSampleLayout, 3U> TextureSamples{};
     PicaFragmentOutputContract Outputs;
 
-    PicaShaderHookLayout() noexcept {
+    PicaShaderHookLayout() noexcept
+        : SchemaVersion(0U),
+          SourceSize(0U),
+          Semantics(PicaShaderSemantic::None),
+          SampledTextureMask(0U) {
         Offsets.fill(Unavailable);
     }
+
+    explicit PicaShaderHookLayout(UninitializedTag) noexcept {}
 
     [[nodiscard]] bool Supports(PicaShaderHook hook) const noexcept {
         return Offsets[static_cast<size_t>(hook)] != Unavailable;

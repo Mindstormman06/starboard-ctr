@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -71,10 +72,9 @@ class Sm3dlPicaSmallTrivialVector {
         : mSize(other.mSize) {
         if (other.mHeap != nullptr) {
             mHeap = std::make_unique<std::vector<T>>(*other.mHeap);
-        } else {
-            for (uint32_t i = 0; i < mSize; ++i) {
-                mInline[i] = other.mInline[i];
-            }
+        } else if (mSize != 0U) {
+            std::memcpy(mInlineStorage, other.mInlineStorage,
+                        static_cast<size_t>(mSize) * sizeof(T));
         }
     }
 
@@ -92,8 +92,9 @@ class Sm3dlPicaSmallTrivialVector {
             }
         } else {
             mHeap.reset();
-            for (uint32_t i = 0; i < mSize; ++i) {
-                mInline[i] = other.mInline[i];
+            if (mSize != 0U) {
+                std::memcpy(mInlineStorage, other.mInlineStorage,
+                            static_cast<size_t>(mSize) * sizeof(T));
             }
         }
         return *this;
@@ -101,10 +102,9 @@ class Sm3dlPicaSmallTrivialVector {
 
     Sm3dlPicaSmallTrivialVector(Sm3dlPicaSmallTrivialVector&& other) noexcept
         : mSize(other.mSize), mHeap(std::move(other.mHeap)) {
-        if (mHeap == nullptr) {
-            for (uint32_t i = 0; i < mSize; ++i) {
-                mInline[i] = other.mInline[i];
-            }
+        if (mHeap == nullptr && mSize != 0U) {
+            std::memcpy(mInlineStorage, other.mInlineStorage,
+                        static_cast<size_t>(mSize) * sizeof(T));
         }
         other.mSize = 0U;
     }
@@ -116,10 +116,9 @@ class Sm3dlPicaSmallTrivialVector {
         }
         mSize = other.mSize;
         mHeap = std::move(other.mHeap);
-        if (mHeap == nullptr) {
-            for (uint32_t i = 0; i < mSize; ++i) {
-                mInline[i] = other.mInline[i];
-            }
+        if (mHeap == nullptr && mSize != 0U) {
+            std::memcpy(mInlineStorage, other.mInlineStorage,
+                        static_cast<size_t>(mSize) * sizeof(T));
         }
         other.mSize = 0U;
         return *this;
@@ -129,10 +128,10 @@ class Sm3dlPicaSmallTrivialVector {
     [[nodiscard]] bool empty() const noexcept { return mSize == 0U; }
 
     [[nodiscard]] T* data() noexcept {
-        return mHeap != nullptr ? mHeap->data() : mInline.data();
+        return mHeap != nullptr ? mHeap->data() : InlinePtr();
     }
     [[nodiscard]] const T* data() const noexcept {
-        return mHeap != nullptr ? mHeap->data() : mInline.data();
+        return mHeap != nullptr ? mHeap->data() : InlinePtr();
     }
 
     [[nodiscard]] iterator begin() noexcept { return data(); }
@@ -163,8 +162,9 @@ class Sm3dlPicaSmallTrivialVector {
 
     void resize(size_t count) {
         if (mHeap == nullptr && count <= InlineCapacity) {
+            T* ptr = InlinePtr();
             for (size_t i = mSize; i < count; ++i) {
-                mInline[i] = T{};
+                std::construct_at(ptr + i);
             }
             mSize = static_cast<uint32_t>(count);
             return;
@@ -187,7 +187,8 @@ class Sm3dlPicaSmallTrivialVector {
 
     void push_back(const T& value) {
         if (mHeap == nullptr && mSize < InlineCapacity) {
-            mInline[mSize++] = value;
+            std::construct_at(InlinePtr() + mSize, value);
+            ++mSize;
             return;
         }
         auto& heap = EnsureHeap();
@@ -198,9 +199,10 @@ class Sm3dlPicaSmallTrivialVector {
     template <typename... Args>
     T& emplace_back(Args&&... args) {
         if (mHeap == nullptr && mSize < InlineCapacity) {
-            T& slot = mInline[mSize++];
-            slot = T(std::forward<Args>(args)...);
-            return slot;
+            T* slot = std::construct_at(InlinePtr() + mSize,
+                                        std::forward<Args>(args)...);
+            ++mSize;
+            return *slot;
         }
         auto& heap = EnsureHeap();
         T& slot = heap.emplace_back(std::forward<Args>(args)...);
@@ -209,17 +211,24 @@ class Sm3dlPicaSmallTrivialVector {
     }
 
   private:
+    [[nodiscard]] T* InlinePtr() noexcept {
+        return std::launder(reinterpret_cast<T*>(mInlineStorage));
+    }
+    [[nodiscard]] const T* InlinePtr() const noexcept {
+        return std::launder(reinterpret_cast<const T*>(mInlineStorage));
+    }
+
     std::vector<T>& EnsureHeap() {
         if (mHeap == nullptr) {
-            mHeap = std::make_unique<std::vector<T>>(
-                mInline.data(), mInline.data() + mSize);
+            const T* ptr = InlinePtr();
+            mHeap = std::make_unique<std::vector<T>>(ptr, ptr + mSize);
         }
         return *mHeap;
     }
 
-    std::array<T, InlineCapacity> mInline;
     uint32_t mSize = 0U;
     std::unique_ptr<std::vector<T>> mHeap;
+    alignas(T) std::byte mInlineStorage[sizeof(T) * InlineCapacity];
 };
 
 enum class Sm3dlPicaVertexInputRate : uint8_t {
@@ -302,7 +311,13 @@ struct Sm3dlPicaDeferredPlanSlot {
 // Sm3dlPicaGeneratedFragmentShader here carried a 6,112-byte uniform state
 // nobody read, copied with every move of every plan (guia 4.8).
 struct Sm3dlPicaPlanUberFragmentShader {
-    uint64_t StateKey = 0;
+    Sm3dlPicaPlanUberFragmentShader()
+        : StateKey(0), SourceIdentity(), Hooks() {}
+    explicit Sm3dlPicaPlanUberFragmentShader(Sm3dlPicaUninitializedTag) noexcept
+        : SourceIdentity(
+              Sm3dl::Renderer::PicaShaderSourceIdentity::UninitializedTag{}),
+          Hooks(Sm3dl::Renderer::PicaShaderHookLayout::UninitializedTag{}) {}
+    uint64_t StateKey;
     Sm3dl::Renderer::PicaShaderSourceIdentity SourceIdentity;
     Sm3dl::Renderer::PicaShaderHookLayout Hooks;
 };
@@ -336,11 +351,136 @@ struct Sm3dlPicaInvalidatedOnCopyBool {
 };
 
 struct Sm3dlPicaVulkanDrawPlan {
-    Sm3dlPicaVulkanDrawPlan() = default;
+    static constexpr uint8_t kLightBindingDefaultFlag = 1U << 0U;
+    static constexpr uint8_t kLightBindingUninitializedFlag = 1U << 1U;
+
+    Sm3dlPicaVulkanDrawPlan()
+        : IndexPhysicalAddress(0),
+          IndexContentVersion(0),
+          GeometryIdentity(0),
+          GeometryContentVersion(0),
+          BaseVertex(0),
+          VertexCount(0),
+          IndexContentVersionAvailable(false),
+          Indexed(false),
+          IndicesAre16Bit(false),
+          GeometryIdentityAvailable(false) {}
     explicit Sm3dlPicaVulkanDrawPlan(Sm3dlPicaUninitializedTag tag)
-        : VertexShader(tag), FragmentShader(tag), State(tag) {}
-    Sm3dlPicaVulkanDrawPlan(const Sm3dlPicaVulkanDrawPlan&) = default;
-    Sm3dlPicaVulkanDrawPlan& operator=(const Sm3dlPicaVulkanDrawPlan&) = default;
+        : LightBindingFlags(kLightBindingUninitializedFlag),
+          State(tag),
+          CanonicalIdentity(tag),
+          FragmentFeatures(tag),
+          UberFragmentShader(tag),
+          LightBinding(Fast::Renderer3ds::PicaNativeLightBinding::UninitializedTag{}),
+          VertexShader(tag),
+          FragmentShader(tag) {}
+
+    Sm3dlPicaVulkanDrawPlan(const Sm3dlPicaVulkanDrawPlan& other)
+        : SubmissionId(other.SubmissionId),
+          CommandListAddress(other.CommandListAddress),
+          CommandListOffsetWords(other.CommandListOffsetWords),
+          CompositionDomain(other.CompositionDomain),
+          Composition(other.Composition),
+          Deferred(other.Deferred),
+          DeferredMetaValid(),
+          LightBindingFlags(
+              (other.Deferred != nullptr || other.HasUninitializedLightBinding())
+                  ? kLightBindingUninitializedFlag
+                  : uint8_t{0U}),
+          NonZeroLoaderMask(0x0FFFU),
+          VertexFloatUniformNonZeroPageMask(0x00FFFFFFU),
+          State(Sm3dlPicaUninitializedTag{}),
+          CanonicalIdentity(Sm3dlPicaUninitializedTag{}),
+          FragmentFeatures(Sm3dlPicaUninitializedTag{}),
+          UberFragmentShader(Sm3dlPicaUninitializedTag{}),
+          LightBinding(Fast::Renderer3ds::PicaNativeLightBinding::UninitializedTag{}),
+          VertexShader(Sm3dlPicaUninitializedTag{}),
+          FragmentShader(Sm3dlPicaUninitializedTag{}) {
+        if (Deferred != nullptr || !other.HasUninitializedLightBinding()) {
+            State = other.State;
+        }
+        if (Deferred == nullptr && !other.HasUninitializedLightBinding()) {
+            SharedVertexShaderSource = other.SharedVertexShaderSource;
+            SharedFragmentShaderSource = other.SharedFragmentShaderSource;
+            SharedUberFragmentShaderSource = other.SharedUberFragmentShaderSource;
+            SharedIndexBytes = other.SharedIndexBytes;
+            LightingLuts = other.LightingLuts;
+            VertexBindings = other.VertexBindings;
+            IndexBytes = other.IndexBytes;
+            Textures = other.Textures;
+            VertexAttributes = other.VertexAttributes;
+            LightBinding = other.LightBinding;
+            CanonicalIdentity = other.CanonicalIdentity;
+            FragmentFeatures = other.FragmentFeatures;
+            UberFragmentShader = other.UberFragmentShader;
+            IndexPhysicalAddress = other.IndexPhysicalAddress;
+            IndexContentVersion = other.IndexContentVersion;
+            IndexContentVersionAvailable = other.IndexContentVersionAvailable;
+            Indexed = other.Indexed;
+            IndicesAre16Bit = other.IndicesAre16Bit;
+            BaseVertex = other.BaseVertex;
+            VertexCount = other.VertexCount;
+            GeometryIdentity = other.GeometryIdentity;
+            GeometryContentVersion = other.GeometryContentVersion;
+            GeometryIdentityAvailable = other.GeometryIdentityAvailable;
+            VertexShader = other.VertexShader;
+            FragmentShader = other.FragmentShader;
+        }
+    }
+
+    Sm3dlPicaVulkanDrawPlan& operator=(const Sm3dlPicaVulkanDrawPlan& other) {
+        if (this == &other) {
+            return *this;
+        }
+        SubmissionId = other.SubmissionId;
+        CommandListAddress = other.CommandListAddress;
+        CommandListOffsetWords = other.CommandListOffsetWords;
+        CompositionDomain = other.CompositionDomain;
+        Composition = other.Composition;
+        if (other.Deferred != nullptr || !other.HasUninitializedLightBinding()) {
+            State = other.State;
+        }
+        if (other.Deferred != nullptr || other.HasUninitializedLightBinding()) {
+            ReleasePayloads();
+            Deferred = other.Deferred;
+            DeferredMetaValid.Value = false;
+            LightBindingFlags = kLightBindingUninitializedFlag;
+            NonZeroLoaderMask = 0x0FFFU;
+            VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
+            return *this;
+        }
+        Deferred.reset();
+        DeferredMetaValid.Value = false;
+        LightBindingFlags = 0U;
+        NonZeroLoaderMask = 0x0FFFU;
+        VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
+        SharedVertexShaderSource = other.SharedVertexShaderSource;
+        SharedFragmentShaderSource = other.SharedFragmentShaderSource;
+        SharedUberFragmentShaderSource = other.SharedUberFragmentShaderSource;
+        SharedIndexBytes = other.SharedIndexBytes;
+        LightingLuts = other.LightingLuts;
+        VertexBindings = other.VertexBindings;
+        IndexBytes = other.IndexBytes;
+        Textures = other.Textures;
+        VertexAttributes = other.VertexAttributes;
+        LightBinding = other.LightBinding;
+        CanonicalIdentity = other.CanonicalIdentity;
+        FragmentFeatures = other.FragmentFeatures;
+        UberFragmentShader = other.UberFragmentShader;
+        IndexPhysicalAddress = other.IndexPhysicalAddress;
+        IndexContentVersion = other.IndexContentVersion;
+        IndexContentVersionAvailable = other.IndexContentVersionAvailable;
+        Indexed = other.Indexed;
+        IndicesAre16Bit = other.IndicesAre16Bit;
+        BaseVertex = other.BaseVertex;
+        VertexCount = other.VertexCount;
+        GeometryIdentity = other.GeometryIdentity;
+        GeometryContentVersion = other.GeometryContentVersion;
+        GeometryIdentityAvailable = other.GeometryIdentityAvailable;
+        VertexShader = other.VertexShader;
+        FragmentShader = other.FragmentShader;
+        return *this;
+    }
 
     Sm3dlPicaVulkanDrawPlan(Sm3dlPicaVulkanDrawPlan&& other) noexcept
         : SubmissionId(other.SubmissionId),
@@ -348,13 +488,25 @@ struct Sm3dlPicaVulkanDrawPlan {
           CommandListOffsetWords(other.CommandListOffsetWords),
           CompositionDomain(other.CompositionDomain),
           Composition(std::move(other.Composition)),
+          Deferred(std::move(other.Deferred)),
+          LightBindingFlags(kLightBindingUninitializedFlag),
+          State(Sm3dlPicaUninitializedTag{}),
+          CanonicalIdentity(Sm3dlPicaUninitializedTag{}),
+          FragmentFeatures(Sm3dlPicaUninitializedTag{}),
+          UberFragmentShader(Sm3dlPicaUninitializedTag{}),
+          LightBinding(Fast::Renderer3ds::PicaNativeLightBinding::UninitializedTag{}),
           VertexShader(Sm3dlPicaUninitializedTag{}),
-          FragmentShader(Sm3dlPicaUninitializedTag{}),
-          State(other.State),
-          Deferred(std::move(other.Deferred)) {
-        if (Deferred == nullptr) {
-            if (!other.LightBinding.IsDefault()) {
+          FragmentShader(Sm3dlPicaUninitializedTag{}) {
+        if (Deferred != nullptr || !other.HasUninitializedLightBinding()) {
+            State = other.State;
+        }
+        if (Deferred == nullptr && !other.HasUninitializedLightBinding()) {
+            const bool otherDefaultLight =
+                other.HasKnownDefaultLightBinding() || other.LightBinding.IsDefault();
+            if (!otherDefaultLight) {
                 LightBinding = std::move(other.LightBinding);
+            } else {
+                LightBinding = {};
             }
             CanonicalIdentity = other.CanonicalIdentity;
             FragmentFeatures = other.FragmentFeatures;
@@ -383,6 +535,8 @@ struct Sm3dlPicaVulkanDrawPlan {
             GeometryContentVersion = other.GeometryContentVersion;
             GeometryIdentityAvailable = other.GeometryIdentityAvailable;
             DeferredMetaValid = std::move(other.DeferredMetaValid);
+            LightBindingFlags =
+                other.LightBindingFlags & ~kLightBindingUninitializedFlag;
             NonZeroLoaderMask = other.NonZeroLoaderMask;
             VertexFloatUniformNonZeroPageMask =
                 other.VertexFloatUniformNonZeroPageMask;
@@ -398,32 +552,14 @@ struct Sm3dlPicaVulkanDrawPlan {
         CommandListOffsetWords = other.CommandListOffsetWords;
         CompositionDomain = other.CompositionDomain;
         Composition = std::move(other.Composition);
-        State = other.State;
-        if (other.Deferred != nullptr) {
+        if (other.Deferred != nullptr || !other.HasUninitializedLightBinding()) {
+            State = other.State;
+        }
+        if (other.Deferred != nullptr || other.HasUninitializedLightBinding()) {
             ReleasePayloads();
             Deferred = std::move(other.Deferred);
-            if (!LightBinding.IsDefault()) {
-                LightBinding = {};
-            }
-            CanonicalIdentity = {};
-            FragmentFeatures = {};
-            VertexShader.StateKey = 0;
-            VertexShader.SourceIdentity = {};
-            FragmentShader.StateKey = 0;
-            FragmentShader.SourceIdentity = {};
-            FragmentShader.Hooks = {};
-            UberFragmentShader = {};
-            IndexPhysicalAddress = 0;
-            IndexContentVersion = 0;
-            IndexContentVersionAvailable = false;
-            Indexed = false;
-            IndicesAre16Bit = false;
-            BaseVertex = 0;
-            VertexCount = 0;
-            GeometryIdentity = 0;
-            GeometryContentVersion = 0;
-            GeometryIdentityAvailable = false;
             DeferredMetaValid.Value = false;
+            LightBindingFlags = kLightBindingUninitializedFlag;
             NonZeroLoaderMask = 0x0FFFU;
             VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
             return *this;
@@ -435,9 +571,13 @@ struct Sm3dlPicaVulkanDrawPlan {
     // Moves all builder-populated fields from `other` while keeping the header
     // fields and decoded State already written by FillDeferredPlan.
     void MoveResolvedPayloadFrom(Sm3dlPicaVulkanDrawPlan&& other) noexcept {
-        if (!other.LightBinding.IsDefault()) {
+        const bool otherDefaultLight =
+            other.HasKnownDefaultLightBinding() ||
+            (!other.HasUninitializedLightBinding() && other.LightBinding.IsDefault());
+        if (!otherDefaultLight) {
             LightBinding = std::move(other.LightBinding);
-        } else if (!LightBinding.IsDefault()) {
+        } else if (HasUninitializedLightBinding() ||
+                   (!HasKnownDefaultLightBinding() && !LightBinding.IsDefault())) {
             LightBinding = {};
         }
         CanonicalIdentity = other.CanonicalIdentity;
@@ -467,6 +607,8 @@ struct Sm3dlPicaVulkanDrawPlan {
         GeometryContentVersion = other.GeometryContentVersion;
         GeometryIdentityAvailable = other.GeometryIdentityAvailable;
         DeferredMetaValid = std::move(other.DeferredMetaValid);
+        LightBindingFlags =
+            other.LightBindingFlags & ~kLightBindingUninitializedFlag;
         NonZeroLoaderMask = other.NonZeroLoaderMask;
         VertexFloatUniformNonZeroPageMask =
             other.VertexFloatUniformNonZeroPageMask;
@@ -474,76 +616,100 @@ struct Sm3dlPicaVulkanDrawPlan {
     }
 
     void ReleasePayloads() noexcept {
-        if (LightBinding.ScenePoints != nullptr) LightBinding.ScenePoints.reset();
-        if (LightBinding.SceneDirectionals != nullptr) LightBinding.SceneDirectionals.reset();
-        if (LightBinding.Water != nullptr) LightBinding.Water.reset();
-        if (LightBinding.RoomShadows != nullptr) LightBinding.RoomShadows.reset();
+        if (Deferred != nullptr) Deferred.reset();
+        if (SharedVertexShaderSource != nullptr) SharedVertexShaderSource.reset();
+        if (SharedFragmentShaderSource != nullptr) SharedFragmentShaderSource.reset();
+        if (SharedUberFragmentShaderSource != nullptr) SharedUberFragmentShaderSource.reset();
+        if (SharedIndexBytes != nullptr) SharedIndexBytes.reset();
+        if (LightingLuts != nullptr) LightingLuts.reset();
+        if (!VertexBindings.empty()) VertexBindings.clear();
+        if (!IndexBytes.empty()) IndexBytes.clear();
+        if (!Textures.empty()) Textures.clear();
+        VertexAttributes.clear();
+        if (!HasKnownDefaultLightBinding() && !HasUninitializedLightBinding()) {
+            if (LightBinding.ScenePoints != nullptr) LightBinding.ScenePoints.reset();
+            if (LightBinding.SceneDirectionals != nullptr) LightBinding.SceneDirectionals.reset();
+            if (LightBinding.Water != nullptr) LightBinding.Water.reset();
+            if (LightBinding.RoomShadows != nullptr) LightBinding.RoomShadows.reset();
+        }
         if (!VertexShader.Source.empty()) VertexShader.Source.clear();
         if (VertexShader.TemporalProgram != nullptr) VertexShader.TemporalProgram.reset();
         if (!FragmentShader.Source.empty()) FragmentShader.Source.clear();
         FragmentShader.Uniforms.FogLut.ResetToZero();
         FragmentShader.Uniforms.ProcTexProgram.Lut.ResetToZero();
-        if (SharedVertexShaderSource != nullptr) SharedVertexShaderSource.reset();
-        if (SharedFragmentShaderSource != nullptr) SharedFragmentShaderSource.reset();
-        if (SharedUberFragmentShaderSource != nullptr) SharedUberFragmentShaderSource.reset();
-        if (!VertexBindings.empty()) VertexBindings.clear();
-        VertexAttributes.clear();
-        if (!IndexBytes.empty()) IndexBytes.clear();
-        if (SharedIndexBytes != nullptr) SharedIndexBytes.reset();
-        if (!Textures.empty()) Textures.clear();
-        if (LightingLuts != nullptr) LightingLuts.reset();
-        if (Deferred != nullptr) Deferred.reset();
     }
 
+    [[nodiscard]] bool HasKnownDefaultLightBinding() const noexcept {
+        return DeferredMetaValid.Value &&
+               (LightBindingFlags & kLightBindingDefaultFlag) != 0U;
+    }
+
+    [[nodiscard]] bool HasUninitializedLightBinding() const noexcept {
+        return (LightBindingFlags & kLightBindingUninitializedFlag) != 0U;
+    }
+
+    // Block 1: placeholder header, Deferred handle, and tracked metadata packed
+    // into contiguous leading cache lines touched by EmplaceDraw/FillDeferredPlan.
     uint64_t SubmissionId = 0;
     uint32_t CommandListAddress = 0;
     uint32_t CommandListOffsetWords = 0;
     Sm3dlPicaCompositionDomain CompositionDomain =
         Sm3dlPicaCompositionDomain::Unknown;
     Sm3dlPicaCompositionAttribution Composition;
-    Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
-    Sm3dlPicaCanonicalDrawIdentity CanonicalIdentity;
-    Sm3dlPicaFragmentFeatureSet FragmentFeatures;
-    Sm3dlPicaGeneratedVertexShader VertexShader;
-    Sm3dlPicaGeneratedFragmentShader FragmentShader;
-    std::shared_ptr<const std::string> SharedVertexShaderSource;
-    std::shared_ptr<const std::string> SharedFragmentShaderSource;
-    // The parametric program of the same draw (hybrid preparation); no source
-    // when the draw has none or the specialized program is already parametric.
-    Sm3dlPicaPlanUberFragmentShader UberFragmentShader;
-    std::shared_ptr<const std::string> SharedUberFragmentShaderSource;
-    Sm3dlPicaDecodedDrawState State;
-    std::vector<Sm3dlPicaVulkanVertexBinding> VertexBindings;
-    Sm3dlPicaSmallTrivialVector<Sm3dlPicaVulkanVertexAttribute, 16> VertexAttributes;
-    std::vector<uint8_t> IndexBytes;
-    std::shared_ptr<const std::vector<uint8_t>> SharedIndexBytes;
-    uint32_t IndexPhysicalAddress = 0;
-    uint64_t IndexContentVersion = 0;
-    bool IndexContentVersionAvailable = false;
-    bool Indexed = false;
-    bool IndicesAre16Bit = false;
-    int32_t BaseVertex = 0;
-    uint32_t VertexCount = 0;
-    std::vector<Sm3dlPicaVulkanTextureBinding> Textures;
-    std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
-    uint64_t GeometryIdentity = 0;
-    uint64_t GeometryContentVersion = 0;
-    bool GeometryIdentityAvailable = false;
-    // Packed into the 7 bytes of padding before Deferred (0 extra bytes):
-    // when DeferredMetaValid.Value is true, a 0 bit in page p of
-    // VertexFloatUniformNonZeroPageMask guarantees rows [p*4..p*4+3] are +0.0f,
-    // and a 0 bit in loader i of NonZeroLoaderMask guarantees all 22 bytes of
-    // State.VertexInput.Loaders[i] are zero.
-    Sm3dlPicaInvalidatedOnCopyBool DeferredMetaValid;
-    uint16_t NonZeroLoaderMask = 0x0FFFU;
-    uint32_t VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
     // Set on a placeholder whose build is deferred: only SubmissionId, the
     // command-list fields, the composition fields and State are valid until
     // ResolveSm3dlPicaDeferredDrawPlan replaces it with the built plan.
     std::shared_ptr<const Sm3dlPicaDeferredPlanSlot> Deferred;
+    // When DeferredMetaValid.Value is true, a 0 bit in page p of
+    // VertexFloatUniformNonZeroPageMask guarantees rows [p*4..p*4+3] are +0.0f,
+    // a 0 bit in loader i of NonZeroLoaderMask guarantees all 22 bytes of
+    // State.VertexInput.Loaders[i] are zero, and kLightBindingDefaultFlag in
+    // LightBindingFlags guarantees LightBinding.IsDefault().
+    Sm3dlPicaInvalidatedOnCopyBool DeferredMetaValid;
+    uint8_t LightBindingFlags = 0U;
+    uint16_t NonZeroLoaderMask = 0x0FFFU;
+    uint32_t VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
+
+    // Block 2: ref-counted handles and containers touched by EmplaceDraw,
+    // ReleasePayloads, and destruction.
+    std::shared_ptr<const std::string> SharedVertexShaderSource;
+    std::shared_ptr<const std::string> SharedFragmentShaderSource;
+    std::shared_ptr<const std::string> SharedUberFragmentShaderSource;
+    std::shared_ptr<const std::vector<uint8_t>> SharedIndexBytes;
+    std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
+    std::vector<Sm3dlPicaVulkanVertexBinding> VertexBindings;
+    std::vector<uint8_t> IndexBytes;
+    std::vector<Sm3dlPicaVulkanTextureBinding> Textures;
+
+    // Block 3: decoded PICA draw state written by FillDeferredPlan.
+    Sm3dlPicaDecodedDrawState State;
+
+    // Block 4: built-only fields ordered so non-trivial tails/heads coalesce
+    // into minimal cache lines for EmplaceDraw, ReleasePayloads, and ~Plan:
+    // (a) pure PODs untouched by EmplaceDraw,
+    // (b) LightBinding (initialized ptrs at tail) abutting VertexAttributes (header at head),
+    // (c) VertexShader (Source/TemporalProgram at tail) abutting FragmentShader (Source/FogLut/ProcTex.Lut at head).
+    Sm3dlPicaCanonicalDrawIdentity CanonicalIdentity;
+    Sm3dlPicaFragmentFeatureSet FragmentFeatures;
+    // The parametric program of the same draw (hybrid preparation); no source
+    // when the draw has none or the specialized program is already parametric.
+    Sm3dlPicaPlanUberFragmentShader UberFragmentShader;
+    uint32_t IndexPhysicalAddress;
+    uint64_t IndexContentVersion;
+    uint64_t GeometryIdentity;
+    uint64_t GeometryContentVersion;
+    int32_t BaseVertex;
+    uint32_t VertexCount;
+    bool IndexContentVersionAvailable;
+    bool Indexed;
+    bool IndicesAre16Bit;
+    bool GeometryIdentityAvailable;
+    Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
+    Sm3dlPicaSmallTrivialVector<Sm3dlPicaVulkanVertexAttribute, 16> VertexAttributes;
+    Sm3dlPicaGeneratedVertexShader VertexShader;
+    Sm3dlPicaGeneratedFragmentShader FragmentShader;
 
     [[nodiscard]]
-
     std::span<const uint8_t> ResolvedIndexBytes() const {
       return SharedIndexBytes != nullptr
                  ? std::span<const uint8_t>(*SharedIndexBytes)

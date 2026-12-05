@@ -14,13 +14,23 @@ namespace Sm3dlNativeGame {
 inline constexpr uint32_t kSm3dlPicaProgramDescriptorSchemaVersion = 3U;
 
 struct Sm3dlPicaCanonicalDrawIdentity {
-    uint32_t SchemaVersion = kSm3dlPicaProgramDescriptorSchemaVersion;
-    uint64_t VertexProgramId = 0;
-    uint64_t FragmentProgramId = 0;
-    uint64_t RasterStateId = 0;
-    uint64_t PipelineId = 0;
-    uint64_t DynamicStateId = 0;
-    uint64_t FullRegisterStateId = 0;
+    Sm3dlPicaCanonicalDrawIdentity() noexcept
+        : SchemaVersion(kSm3dlPicaProgramDescriptorSchemaVersion),
+          VertexProgramId(0),
+          FragmentProgramId(0),
+          RasterStateId(0),
+          PipelineId(0),
+          DynamicStateId(0),
+          FullRegisterStateId(0) {}
+    explicit Sm3dlPicaCanonicalDrawIdentity(Sm3dlPicaUninitializedTag) noexcept {}
+
+    uint32_t SchemaVersion;
+    uint64_t VertexProgramId;
+    uint64_t FragmentProgramId;
+    uint64_t RasterStateId;
+    uint64_t PipelineId;
+    uint64_t DynamicStateId;
+    uint64_t FullRegisterStateId;
 
     bool operator==(const Sm3dlPicaCanonicalDrawIdentity&) const = default;
 };
@@ -38,18 +48,38 @@ enum class Sm3dlPicaFragmentUnsupportedFeature : uint32_t {
 };
 
 struct Sm3dlPicaFragmentFeatureSet {
+    Sm3dlPicaFragmentFeatureSet() noexcept
+        : SurfaceColorResponse{},
+          FragmentLightingEnabled(false),
+          ProceduralTextureEnabled(false),
+          ProceduralTextureReferenced(false),
+          FogEnabled(false),
+          FogFlip(false),
+          GasEnabled(false),
+          FogMode(0),
+          Texture0Type(0),
+          EnabledTextureMask(0),
+          ReferencedTextureMask(0),
+          UnsupportedFeatureMask(0),
+          FragmentLighting{} {}
+    explicit Sm3dlPicaFragmentFeatureSet(Sm3dlPicaUninitializedTag) noexcept
+        : SurfaceColorResponse(
+              Fast::Renderer3ds::PicaSurfaceColorResponse::UninitializedTag{}),
+          FragmentLighting(
+              Sm3dl::Renderer::PicaFragmentLightingLayout::UninitializedTag{}) {}
+
     Fast::Renderer3ds::PicaSurfaceColorResponse SurfaceColorResponse;
-    bool FragmentLightingEnabled = false;
-    bool ProceduralTextureEnabled = false;
-    bool ProceduralTextureReferenced = false;
-    bool FogEnabled = false;
-    bool FogFlip = false;
-    bool GasEnabled = false;
-    uint8_t FogMode = 0;
-    uint8_t Texture0Type = 0;
-    uint8_t EnabledTextureMask = 0;
-    uint8_t ReferencedTextureMask = 0;
-    uint32_t UnsupportedFeatureMask = 0;
+    bool FragmentLightingEnabled;
+    bool ProceduralTextureEnabled;
+    bool ProceduralTextureReferenced;
+    bool FogEnabled;
+    bool FogFlip;
+    bool GasEnabled;
+    uint8_t FogMode;
+    uint8_t Texture0Type;
+    uint8_t EnabledTextureMask;
+    uint8_t ReferencedTextureMask;
+    uint32_t UnsupportedFeatureMask;
     Sm3dl::Renderer::PicaFragmentLightingLayout FragmentLighting;
 
     bool FullySupported() const noexcept {

@@ -8,8 +8,17 @@ namespace Fast::Renderer3ds {
 // Explicit capability for texture0 * primary RGB followed by RGB pass-through
 // stages. Other TEV expressions remain unavailable, never guessed from shaders.
 struct PicaSurfaceColorResponse {
-    uint32_t PackedScales = 0;
-    bool Available = false;
+    struct UninitializedTag {};
+
+    constexpr PicaSurfaceColorResponse() noexcept
+        : PackedScales(0), Available(false) {}
+    constexpr PicaSurfaceColorResponse(uint32_t packedScales,
+                                       bool available) noexcept
+        : PackedScales(packedScales), Available(available) {}
+    explicit PicaSurfaceColorResponse(UninitializedTag) noexcept {}
+
+    uint32_t PackedScales;
+    bool Available;
     bool operator==(const PicaSurfaceColorResponse&) const = default;
 };
 namespace Detail {

@@ -226,6 +226,8 @@ struct PackedUniformScratch {
     std::array<Sm3dl::Renderer::PicaVertexAttributeView, 16> Attributes{};
     std::array<Sm3dl::Renderer::PicaTextureView, 3> Textures{};
     Sm3dl::Renderer::PicaDrawView Draw{};
+    const Sm3dlPicaTemporalVertexProgram* LastTemporalProgramPtr = nullptr;
+    uint64_t LastTemporalProgramId = 0U;
     bool HasTemporalVertexProgram = false;
     bool HasUberFragmentShader = false;
     bool HasLightingLut = false;
@@ -432,13 +434,16 @@ bool WithSm3dlPicaVulkanDrawView(
         plan.Composition.IsolatedLighting,
         plan.Composition.TemporalIdentity,
     };
-    const auto& lightBinding =
-        overrides != nullptr && overrides->LightBinding != nullptr
-            ? *overrides->LightBinding
-            : plan.LightBinding;
-    const bool hasCustomLightBinding = !lightBinding.IsDefault();
+    const bool hasCustomLightBinding =
+        (overrides != nullptr && overrides->LightBinding != nullptr)
+            ? !overrides->LightBinding->IsDefault()
+            : (!plan.HasKnownDefaultLightBinding() &&
+               !plan.LightBinding.IsDefault());
     if (hasCustomLightBinding) {
-        draw.LightBinding = lightBinding;
+        draw.LightBinding =
+            overrides != nullptr && overrides->LightBinding != nullptr
+                ? *overrides->LightBinding
+                : plan.LightBinding;
     }
     struct ClearLightBinding {
         bool Active = false;
@@ -466,15 +471,24 @@ bool WithSm3dlPicaVulkanDrawView(
     // Immutable title-owned family: the backend selects the effective program
     // after applying typed instrumentation, never by a scene/material identity.
     draw.VertexArtifacts = TitleVertexArtifacts();
-    if (plan.VertexShader.TemporalProgram != nullptr) {
-        draw.TemporalVertexProgram = {
-            plan.VertexShader.TemporalProgram->Hooks,
-            plan.VertexShader.TemporalProgram->PreviousRegisterState,
-            plan.VertexShader.TemporalProgram->PreviousMainBody,
-        };
-        scratch.HasTemporalVertexProgram = true;
+    if (const auto* temporalProgram = plan.VertexShader.TemporalProgram.get();
+        temporalProgram != nullptr) {
+        if (!scratch.HasTemporalVertexProgram ||
+            scratch.LastTemporalProgramPtr != temporalProgram ||
+            scratch.LastTemporalProgramId != temporalProgram->InstanceId) {
+            draw.TemporalVertexProgram = {
+                temporalProgram->Hooks,
+                temporalProgram->PreviousRegisterState,
+                temporalProgram->PreviousMainBody,
+            };
+            scratch.LastTemporalProgramPtr = temporalProgram;
+            scratch.LastTemporalProgramId = temporalProgram->InstanceId;
+            scratch.HasTemporalVertexProgram = true;
+        }
     } else if (scratch.HasTemporalVertexProgram) {
         draw.TemporalVertexProgram = {};
+        scratch.LastTemporalProgramPtr = nullptr;
+        scratch.LastTemporalProgramId = 0U;
         scratch.HasTemporalVertexProgram = false;
     }
     if (!replaceFragmentShader) {

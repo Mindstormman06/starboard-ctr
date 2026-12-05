@@ -6,9 +6,18 @@
 namespace Fast::Renderer3ds {
 
 struct PicaShaderSourceIdentity {
-    uint64_t Id = 0;
-    uint64_t SecondaryHash = 0;
-    uint64_t Size = 0;
+    struct UninitializedTag {};
+
+    constexpr PicaShaderSourceIdentity() noexcept
+        : Id(0), SecondaryHash(0), Size(0) {}
+    constexpr PicaShaderSourceIdentity(uint64_t id, uint64_t secondaryHash,
+                                       uint64_t size) noexcept
+        : Id(id), SecondaryHash(secondaryHash), Size(size) {}
+    explicit PicaShaderSourceIdentity(UninitializedTag) noexcept {}
+
+    uint64_t Id;
+    uint64_t SecondaryHash;
+    uint64_t Size;
 
     [[nodiscard]] bool Available() const noexcept {
         return Id != 0U && SecondaryHash != 0U && Size != 0U;

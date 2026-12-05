@@ -1077,7 +1077,8 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                 AssignSharedPtr(plan.SharedUberFragmentShaderSource,
                                 cached.Uber.Source);
             } else {
-                if (plan.UberFragmentShader.StateKey != 0U) {
+                if (plan.HasUninitializedLightBinding() ||
+                    plan.UberFragmentShader.StateKey != 0U) {
                     plan.UberFragmentShader = {};
                 }
                 if (plan.SharedUberFragmentShaderSource != nullptr) {
@@ -1202,7 +1203,8 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
             }
         }
         if (!uberAttached) {
-            if (plan.UberFragmentShader.StateKey != 0U) {
+            if (plan.HasUninitializedLightBinding() ||
+                plan.UberFragmentShader.StateKey != 0U) {
                 plan.UberFragmentShader = {};
             }
             if (plan.SharedUberFragmentShaderSource != nullptr) {
@@ -1261,15 +1263,6 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         plan.CanonicalIdentity = BuildSm3dlPicaCanonicalDrawIdentity(
             submission.Packet, submission.State);
     }
-    if constexpr (ConsumeResources) {
-        plan.NonZeroLoaderMask = fullNonZeroLoaderMask;
-        plan.DeferredMetaValid.Value = true;
-    } else {
-        plan.DeferredMetaValid.Value = false;
-        plan.NonZeroLoaderMask = 0x0FFFU;
-        plan.VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
-    }
-
     if constexpr (CopyState) {
         plan.SubmissionId = submission.Id;
         plan.CommandListAddress = submission.Packet.CommandListAddress;
@@ -1278,14 +1271,31 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         plan.Composition = submission.Packet.Composition;
         plan.State = submission.State;
     }
-    if (!submission.Packet.LightBinding.IsDefault()) {
+    const bool subLightDefault = submission.Packet.LightBinding.IsDefault();
+    if (!subLightDefault) {
         if constexpr (ConsumeResources) {
             plan.LightBinding = std::move(submission.Packet.LightBinding);
         } else {
             plan.LightBinding = submission.Packet.LightBinding;
         }
-    } else if (!plan.LightBinding.IsDefault()) {
-        plan.LightBinding = {};
+        plan.LightBindingFlags = 0U;
+    } else {
+        if (plan.HasUninitializedLightBinding() ||
+            (!plan.HasKnownDefaultLightBinding() &&
+             !plan.LightBinding.IsDefault())) {
+            plan.LightBinding = {};
+        }
+        plan.LightBindingFlags =
+            ConsumeResources ? Sm3dlPicaVulkanDrawPlan::kLightBindingDefaultFlag
+                             : uint8_t{0U};
+    }
+    if constexpr (ConsumeResources) {
+        plan.NonZeroLoaderMask = fullNonZeroLoaderMask;
+        plan.DeferredMetaValid.Value = true;
+    } else {
+        plan.DeferredMetaValid.Value = false;
+        plan.NonZeroLoaderMask = 0x0FFFU;
+        plan.VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
     }
     if (submission.Packet.LightingLuts != nullptr) {
         if constexpr (ConsumeResources) {

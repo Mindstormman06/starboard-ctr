@@ -46,13 +46,23 @@ inline bool FloatSlicesEqual(const float* a, const float* b, size_t count) noexc
 // light, replaces native enable flags, or refers back to live guest memory.
 struct PicaNativeLightSource {
     enum class Type : uint8_t { Unavailable, Directional, Point };
+    struct UninitializedTag {};
 
-    Type Kind = Type::Unavailable;
-    uint64_t SourceIdentity = 0;
-    std::array<float, 3> PositionWorld{};
-    std::array<float, 3> UnattenuatedColor{};
-    std::array<float, 3> ReferenceColor{};
-    float Radius = 0.0F;
+    PicaNativeLightSource() noexcept
+        : Kind(Type::Unavailable),
+          SourceIdentity(0),
+          PositionWorld{},
+          UnattenuatedColor{},
+          ReferenceColor{},
+          Radius(0.0F) {}
+    explicit PicaNativeLightSource(UninitializedTag) noexcept {}
+
+    Type Kind;
+    uint64_t SourceIdentity;
+    std::array<float, 3> PositionWorld;
+    std::array<float, 3> UnattenuatedColor;
+    std::array<float, 3> ReferenceColor;
+    float Radius;
 
     bool operator==(const PicaNativeLightSource& other) const noexcept {
         if (Kind != other.Kind || SourceIdentity != other.SourceIdentity) {
@@ -251,7 +261,15 @@ inline constexpr float kDirectFull = 0.0F;
 }
 
 struct PicaNativeLightBinding {
-    std::array<PicaNativeLightSource, 3> Sources{};
+    struct UninitializedTag {};
+
+    PicaNativeLightBinding() noexcept : Sources{} {}
+    explicit PicaNativeLightBinding(UninitializedTag) noexcept
+        : Sources{PicaNativeLightSource(PicaNativeLightSource::UninitializedTag{}),
+                  PicaNativeLightSource(PicaNativeLightSource::UninitializedTag{}),
+                  PicaNativeLightSource(PicaNativeLightSource::UninitializedTag{})} {}
+
+    std::array<PicaNativeLightSource, 3> Sources;
     // Column-major world-to-view captured with the native geometry commands.
     // Replayed/interpolated with this draw, never read from a live camera.
     std::optional<std::array<float, 16>> WorldToView;

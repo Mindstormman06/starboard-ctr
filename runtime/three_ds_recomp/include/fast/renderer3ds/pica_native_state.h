@@ -256,10 +256,21 @@ enum class PicaFragmentLightingLutInput : uint8_t {
 };
 
 struct PicaFragmentLightingLutSamplerLayout {
-    PicaFragmentLightingLutInput Input =
-        PicaFragmentLightingLutInput::NormalHalf;
-    float Scale = 1.0F;
-    bool AbsoluteInput = true;
+    struct UninitializedTag {};
+
+    constexpr PicaFragmentLightingLutSamplerLayout() noexcept
+        : Input(PicaFragmentLightingLutInput::NormalHalf),
+          Scale(1.0F),
+          AbsoluteInput(true) {}
+    constexpr PicaFragmentLightingLutSamplerLayout(
+        PicaFragmentLightingLutInput input, float scale,
+        bool absoluteInput) noexcept
+        : Input(input), Scale(scale), AbsoluteInput(absoluteInput) {}
+    explicit PicaFragmentLightingLutSamplerLayout(UninitializedTag) noexcept {}
+
+    PicaFragmentLightingLutInput Input;
+    float Scale;
+    bool AbsoluteInput;
 
     [[nodiscard]] bool Valid() const noexcept {
         return std::isfinite(Scale) &&
@@ -273,38 +284,99 @@ struct PicaFragmentLightingLutSamplerLayout {
 };
 
 struct PicaFragmentLightLayout {
-    bool Directional = false;
-    bool TwoSidedDiffuse = false;
-    bool GeometricFactor0 = false;
-    bool GeometricFactor1 = false;
-    bool ShadowEnabled = false;
-    bool SpotAttenuationEnabled = false;
-    bool DistanceAttenuationEnabled = false;
+    struct UninitializedTag {};
+
+    constexpr PicaFragmentLightLayout() noexcept
+        : Directional(false),
+          TwoSidedDiffuse(false),
+          GeometricFactor0(false),
+          GeometricFactor1(false),
+          ShadowEnabled(false),
+          SpotAttenuationEnabled(false),
+          DistanceAttenuationEnabled(false) {}
+    constexpr PicaFragmentLightLayout(bool directional, bool twoSidedDiffuse,
+                                      bool geometricFactor0,
+                                      bool geometricFactor1, bool shadowEnabled,
+                                      bool spotAttenuationEnabled,
+                                      bool distanceAttenuationEnabled) noexcept
+        : Directional(directional),
+          TwoSidedDiffuse(twoSidedDiffuse),
+          GeometricFactor0(geometricFactor0),
+          GeometricFactor1(geometricFactor1),
+          ShadowEnabled(shadowEnabled),
+          SpotAttenuationEnabled(spotAttenuationEnabled),
+          DistanceAttenuationEnabled(distanceAttenuationEnabled) {}
+    explicit PicaFragmentLightLayout(UninitializedTag) noexcept {}
+
+    bool Directional;
+    bool TwoSidedDiffuse;
+    bool GeometricFactor0;
+    bool GeometricFactor1;
+    bool ShadowEnabled;
+    bool SpotAttenuationEnabled;
+    bool DistanceAttenuationEnabled;
 
     bool operator==(const PicaFragmentLightLayout&) const = default;
 };
 
 struct PicaFragmentLightingLayout {
-    uint32_t SchemaVersion = 0U;
-    uint8_t ActiveLightCount = 0U;
-    std::array<uint8_t, kPicaFragmentLightCount> LightPermutation{};
-    std::array<PicaFragmentLightLayout, kPicaFragmentLightCount> Lights{};
+    struct UninitializedTag {};
+
+    PicaFragmentLightingLayout() noexcept
+        : SchemaVersion(0U),
+          ActiveLightCount(0U),
+          LightPermutation{},
+          Lights{},
+          LutSamplers{},
+          EnvironmentConfiguration(0U),
+          FresnelSelector(0U),
+          BumpTextureUnit(0U),
+          ShadowTextureUnit(0U),
+          BumpMode(PicaFragmentLightingBumpMode::None),
+          ClampHighlights(false),
+          RecalculateBumpVectors(true),
+          ShadowFactorEnabled(false),
+          ShadowPrimary(false),
+          ShadowSecondary(false),
+          ShadowAlpha(false),
+          InvertShadow(false) {}
+    explicit PicaFragmentLightingLayout(UninitializedTag) noexcept
+        : Lights{PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{}),
+                 PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{}),
+                 PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{}),
+                 PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{}),
+                 PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{}),
+                 PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{}),
+                 PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{}),
+                 PicaFragmentLightLayout(PicaFragmentLightLayout::UninitializedTag{})},
+          LutSamplers{
+              PicaFragmentLightingLutSamplerLayout(PicaFragmentLightingLutSamplerLayout::UninitializedTag{}),
+              PicaFragmentLightingLutSamplerLayout(PicaFragmentLightingLutSamplerLayout::UninitializedTag{}),
+              PicaFragmentLightingLutSamplerLayout(PicaFragmentLightingLutSamplerLayout::UninitializedTag{}),
+              PicaFragmentLightingLutSamplerLayout(PicaFragmentLightingLutSamplerLayout::UninitializedTag{}),
+              PicaFragmentLightingLutSamplerLayout(PicaFragmentLightingLutSamplerLayout::UninitializedTag{}),
+              PicaFragmentLightingLutSamplerLayout(PicaFragmentLightingLutSamplerLayout::UninitializedTag{}),
+              PicaFragmentLightingLutSamplerLayout(PicaFragmentLightingLutSamplerLayout::UninitializedTag{})} {}
+
+    uint32_t SchemaVersion;
+    uint8_t ActiveLightCount;
+    std::array<uint8_t, kPicaFragmentLightCount> LightPermutation;
+    std::array<PicaFragmentLightLayout, kPicaFragmentLightCount> Lights;
     std::array<PicaFragmentLightingLutSamplerLayout,
                kPicaFragmentLightingLutSamplerCount>
-        LutSamplers{};
-    uint8_t EnvironmentConfiguration = 0U;
-    uint8_t FresnelSelector = 0U;
-    uint8_t BumpTextureUnit = 0U;
-    uint8_t ShadowTextureUnit = 0U;
-    PicaFragmentLightingBumpMode BumpMode =
-        PicaFragmentLightingBumpMode::None;
-    bool ClampHighlights = false;
-    bool RecalculateBumpVectors = true;
-    bool ShadowFactorEnabled = false;
-    bool ShadowPrimary = false;
-    bool ShadowSecondary = false;
-    bool ShadowAlpha = false;
-    bool InvertShadow = false;
+        LutSamplers;
+    uint8_t EnvironmentConfiguration;
+    uint8_t FresnelSelector;
+    uint8_t BumpTextureUnit;
+    uint8_t ShadowTextureUnit;
+    PicaFragmentLightingBumpMode BumpMode;
+    bool ClampHighlights;
+    bool RecalculateBumpVectors;
+    bool ShadowFactorEnabled;
+    bool ShadowPrimary;
+    bool ShadowSecondary;
+    bool ShadowAlpha;
+    bool InvertShadow;
 
     [[nodiscard]] bool Available() const noexcept {
         return SchemaVersion == kPicaFragmentLightingLayoutSchemaVersion;

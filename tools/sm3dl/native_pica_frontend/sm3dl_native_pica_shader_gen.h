@@ -7,6 +7,7 @@
 #include "sm3dl/renderer/pica_shader_source_identity.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -62,18 +63,31 @@ struct Sm3dlPicaTemporalVertexProgram {
         {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
         {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU}, {0xffU, 0xffU},
     }};
+    uint64_t InstanceId = NextInstanceId();
+
+    static uint64_t NextInstanceId() noexcept {
+        static std::atomic<uint64_t> counter{0U};
+        return counter.fetch_add(1U, std::memory_order_relaxed) + 1U;
+    }
 };
 
 struct Sm3dlPicaGeneratedVertexShader {
-    Sm3dlPicaGeneratedVertexShader() = default;
-    explicit Sm3dlPicaGeneratedVertexShader(Sm3dlPicaUninitializedTag tag)
-        : Uniforms(tag) {}
-    uint64_t StateKey = 0;
-    std::string Source;
+    Sm3dlPicaGeneratedVertexShader()
+        : Uniforms(),
+          StateKey(0),
+          SourceIdentity(),
+          Source(),
+          TemporalProgram() {}
+    explicit Sm3dlPicaGeneratedVertexShader(Sm3dlPicaUninitializedTag tag) noexcept
+        : Uniforms(tag),
+          SourceIdentity(
+              Sm3dl::Renderer::PicaShaderSourceIdentity::UninitializedTag{}) {}
+    Sm3dlPicaVertexUniformState Uniforms;
+    uint64_t StateKey;
     Sm3dl::Renderer::PicaShaderSourceIdentity SourceIdentity;
+    std::string Source;
     std::shared_ptr<const Sm3dlPicaTemporalVertexProgram>
         TemporalProgram;
-    Sm3dlPicaVertexUniformState Uniforms;
 };
 
 uint64_t ComputeSm3dlPicaVertexShaderStateKey(

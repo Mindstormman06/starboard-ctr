@@ -655,13 +655,12 @@ int main(int argc, char** argv) {
     Require(Sm3dlNativeGame::DecodeSm3dlPicaDrawState(
                 capturedDraw, decodedDraw, &error),
             error);
-    const Sm3dlNativeGame::Sm3dlPicaTextureState mipSizeTexture{
-        .Enabled = true,
-        .Width = 16U,
-        .Height = 16U,
-        .Format = 0U,
-        .MaxMipLevel = 1U,
-    };
+    Sm3dlNativeGame::Sm3dlPicaTextureState mipSizeTexture;
+    mipSizeTexture.Enabled = true;
+    mipSizeTexture.Width = 16U;
+    mipSizeTexture.Height = 16U;
+    mipSizeTexture.Format = 0U;
+    mipSizeTexture.MaxMipLevel = 1U;
     Require(Sm3dlNativeGame::Sm3dlPicaTextureMipLevelByteSize(
                 mipSizeTexture, 0U) == 1024U &&
                 Sm3dlNativeGame::Sm3dlPicaTextureMipLevelByteSize(

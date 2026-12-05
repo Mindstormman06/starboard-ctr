@@ -8,10 +8,10 @@
 namespace Sm3dlNativeGame {
 struct Sm3dlPicaProcTexUniformState {
     using LutTable = std::array<std::array<uint32_t, 4>, 224>;
-    Sm3dlPicaProcTexUniformState() : Registers{}, Lut{} {}
+    Sm3dlPicaProcTexUniformState() : Lut{}, Registers{} {}
     explicit Sm3dlPicaProcTexUniformState(Sm3dlPicaUninitializedTag) noexcept {}
-    std::array<std::array<uint32_t, 4>, 2> Registers;
     Sm3dlPicaZeroDefaultArray<std::array<uint32_t, 4>, 224> Lut;
+    std::array<std::array<uint32_t, 4>, 2> Registers;
 };
 
 Fast::Renderer3ds::PicaProcTexProgram BuildSm3dlPicaProcTexProgram(const Sm3dlPicaDrawPacket& packet);
