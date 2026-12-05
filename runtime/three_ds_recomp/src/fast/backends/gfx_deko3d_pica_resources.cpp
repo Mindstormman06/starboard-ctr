@@ -886,10 +886,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     const auto resolved = mGeometryRegistry.Resolve(request);
     for (const uint64_t evictedId : mGeometryRegistry.TakeEvictedIdentities()) {
         if (const auto it = mGeometryGpu.find(evictedId); it != mGeometryGpu.end()) {
-            auto& evictedSlot = mGeometryL1[GeometryL1Index(evictedId)];
-            if (evictedSlot.Identity == evictedId) {
-                evictedSlot = {};
-            }
+            InvalidateGeometryL1Entry(evictedId);
             RetireGeometryEntry(it->second);
             mGeometryGpu.erase(it);
         }
@@ -917,10 +914,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     }
 
     if (gpuIt != mGeometryGpu.end()) {
-        auto& slot = mGeometryL1[GeometryL1Index(draw.GeometryIdentity)];
-        if (slot.Identity == draw.GeometryIdentity) {
-            slot = {};
-        }
+        InvalidateGeometryL1Entry(draw.GeometryIdentity);
         RetireGeometryEntry(gpuIt->second);
         mGeometryGpu.erase(gpuIt);
     }
@@ -1105,10 +1099,12 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         if (bytes.empty()) {
             return true;
         }
+        const bool multiSlot = PicaAbCycle::UseNewCaches();
         const size_t send = PicaGlUniformTrim::SendBytes(mUniformTrim, usedBytes, bytes.size());
         const uint32_t maxBind = PicaUniformBindBytes(bytes.size());
         size = std::min<uint32_t>(maxBind, PicaUniformBindBytes(std::max<size_t>(send, 1U)));
-        if (const auto hit = cache.Find(mFrame, DK_GPU_ADDR_INVALID, bytes.size(), bytes, send, size); hit.Found) {
+        if (const auto hit = cache.Find(mFrame, DK_GPU_ADDR_INVALID, bytes.size(), bytes, send, size, multiSlot);
+            hit.Found) {
             address = hit.Address;
             size = hit.BoundSize;
             ++mStats.UniformReuses;
@@ -1124,7 +1120,7 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
             std::memcpy(stream.Cpu, bytes.data(), copy);
         }
         address = stream.Gpu;
-        cache.Remember(mFrame, stream.Gpu, size, bytes.size(), bytes, copy);
+        cache.Remember(mFrame, stream.Gpu, size, bytes.size(), bytes, copy, multiSlot);
         ++mStats.UniformUploads;
         mStats.UniformBytes += copy;
         return true;

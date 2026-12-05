@@ -795,6 +795,63 @@ void TestUniformDedupCache() {
   withOverflow.Reset();
   Require(!withOverflow.Find(1U, kInvalid, 600U, big, 600U, 768U).Found,
           "Reset clears overflow slot");
+
+  // 1-slot legacy mode (multiSlot=false, toggled by ab_cycle "caches"):
+  // alternating A and B evicts A from slot 0 while keeping B hit-able.
+  cache.Remember(4U, 0x8000U, 512U, 512U, a, 512U, false);
+  Require(cache.Find(4U, kInvalid, 512U, a, 512U, 512U, false).Found,
+          "1-slot mode hits most recent entry A");
+  cache.Remember(4U, 0x9000U, 256U, 512U, b, 256U, false);
+  Require(!cache.Find(4U, kInvalid, 512U, a, 512U, 512U, false).Found,
+          "1-slot mode evicts A once B is recorded");
+  const auto hitB1 = cache.Find(4U, kInvalid, 512U, b, 256U, 256U, false);
+  Require(hitB1.Found && hitB1.Address == 0x9000U,
+          "1-slot mode hits B in slot 0");
+}
+
+void TestCachesAbCycleVariant() {
+  using namespace Fast::PicaAbCycle;
+  const auto cfg = ParseConfig("8 caches");
+  Require(cfg.Enabled && cfg.Variants.size() == 1U &&
+              cfg.Variants[0].Bits == kCaches &&
+              std::string_view(cfg.Variants[0].Name) == "caches",
+          "ParseConfig(\"8 caches\") must resolve kCaches");
+
+  const uint32_t savedBits = gState.Bits.load();
+  const uint32_t savedMenuBits = gState.MenuBits.load();
+  const uint32_t savedMenuTouched = gState.MenuTouched.load();
+  struct RestoreAbCycle {
+    uint32_t Bits, MenuBits, MenuTouched;
+    ~RestoreAbCycle() {
+      gState.Bits.store(Bits);
+      gState.MenuBits.store(MenuBits);
+      gState.MenuTouched.store(MenuTouched);
+    }
+  } restore{savedBits, savedMenuBits, savedMenuTouched};
+
+  gState.MenuBits.store(0U);
+  gState.MenuTouched.store(0U);
+  gState.Bits.store(0U);
+  Require(UseNewCaches(), "UseNewCaches should be true in base state");
+  gState.Bits.store(kCaches);
+  Require(!UseNewCaches(), "UseNewCaches should be false when kCaches is active");
+
+  // PicaStageCache must resolve identically when toggling kCaches mid-run.
+  Fast::Deko3d::PicaStageCache<int> stages;
+  std::array<int, 80> payloads{};
+  for (int i = 0; i < 80; ++i) payloads[static_cast<size_t>(i)] = i + 1;
+  for (int round = 0; round < 4; ++round) {
+    gState.Bits.store((round & 1) != 0 ? kCaches : 0U);
+    for (int i = 0; i < 80; ++i) {
+      const Fast::Renderer3ds::PicaShaderSourceIdentity id{
+          static_cast<uint64_t>(i + 1), static_cast<uint64_t>(i * 31 + 7), 128U};
+      const int* got = stages.Get(id, [&]() { return &payloads[static_cast<size_t>(i)]; });
+      Require(got == &payloads[static_cast<size_t>(i)],
+              "PicaStageCache returned wrong stage across kCaches toggle");
+    }
+  }
+  Require(stages.Resolutions() == 80U,
+          "PicaStageCache must resolve each identity once across kCaches toggles");
 }
 
 int main() {
@@ -806,6 +863,7 @@ int main() {
   TestProgramPick();
   TestStageCacheResolvesOnce();
   TestUniformDedupCache();
+  TestCachesAbCycleVariant();
   TestSamplerAndTextureKeys();
   TestMipPlanAndSlots();
   TestTileHeight();

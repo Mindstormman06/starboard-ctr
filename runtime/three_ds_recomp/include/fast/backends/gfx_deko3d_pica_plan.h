@@ -727,7 +727,8 @@ class PicaUniformDedupCache {
     }
 
     [[nodiscard]] Match Find(uint64_t frame, uint64_t invalidAddress, size_t blockBytes,
-                             std::span<const uint8_t> bytes, size_t send, uint32_t size) noexcept {
+                             std::span<const uint8_t> bytes, size_t send, uint32_t size,
+                             bool multiSlot = true) noexcept {
         if (send > bytes.size()) {
             return {};
         }
@@ -779,14 +780,20 @@ class PicaUniformDedupCache {
         };
         if (send <= MaxBytes && mPayloads != nullptr) {
             const auto& payloads = *mPayloads;
-            if (matches(mMeta[mLastHit], payloads[mLastHit].data())) {
-                return {mMeta[mLastHit].Address, mMeta[mLastHit].BoundSize, true};
-            }
-            for (size_t offset = 1U; offset < Slots; ++offset) {
-                const size_t idx = (mLastHit + offset) & (Slots - 1U);
-                if (matches(mMeta[idx], payloads[idx].data())) {
-                    mLastHit = idx;
-                    return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
+            if (!multiSlot) {
+                if (matches(mMeta[0], payloads[0].data())) {
+                    return {mMeta[0].Address, mMeta[0].BoundSize, true};
+                }
+            } else {
+                if (matches(mMeta[mLastHit], payloads[mLastHit].data())) {
+                    return {mMeta[mLastHit].Address, mMeta[mLastHit].BoundSize, true};
+                }
+                for (size_t offset = 1U; offset < Slots; ++offset) {
+                    const size_t idx = (mLastHit + offset) & (Slots - 1U);
+                    if (matches(mMeta[idx], payloads[idx].data())) {
+                        mLastHit = idx;
+                        return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
+                    }
                 }
             }
         }
@@ -800,7 +807,7 @@ class PicaUniformDedupCache {
     }
 
     void Remember(uint64_t frame, uint64_t address, uint32_t boundSize, size_t blockBytes,
-                  std::span<const uint8_t> bytes, size_t copy) {
+                  std::span<const uint8_t> bytes, size_t copy, bool multiSlot = true) {
         if (copy > bytes.size()) {
             return;
         }
@@ -829,14 +836,17 @@ class PicaUniformDedupCache {
             if (mPayloads == nullptr) [[unlikely]] {
                 mPayloads = std::make_unique<std::array<std::array<uint8_t, MaxBytes>, Slots>>();
             }
-            size_t idx = mNext & (Slots - 1U);
-            if constexpr (Slots > 1U) {
-                if (idx == mLastHit && mMeta[idx].Frame == frame) {
-                    ++mNext;
-                    idx = mNext & (Slots - 1U);
+            size_t idx = 0U;
+            if (multiSlot) {
+                idx = mNext & (Slots - 1U);
+                if constexpr (Slots > 1U) {
+                    if (idx == mLastHit && mMeta[idx].Frame == frame) {
+                        ++mNext;
+                        idx = mNext & (Slots - 1U);
+                    }
                 }
+                ++mNext;
             }
-            ++mNext;
             fillMeta(mMeta[idx]);
             if (copy != 0U) {
                 std::memcpy((*mPayloads)[idx].data(), bytes.data(), copy);

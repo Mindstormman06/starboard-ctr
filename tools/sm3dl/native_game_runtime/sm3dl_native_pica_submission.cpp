@@ -479,8 +479,10 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
     Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
     std::string *error, GeometrySnapshotCacheEntry **entryOut) {
   const GeometrySnapshotKey key{kind, slot, physicalAddress, byteCount};
-  const size_t l1Slot =
-      GeometrySnapshotKeyHash{}(key) & (kSnapshotL1Slots - 1U);
+  const size_t l1Mask = Fast::PicaAbCycle::UseNewCaches()
+                            ? (kSnapshotL1Slots - 1U)
+                            : 127U;
+  const size_t l1Slot = GeometrySnapshotKeyHash{}(key) & l1Mask;
   const auto sourceWriteGeneration =
       (byteCount > 0U && !mMemory.HasPhysicalAliases())
           ? mMemory.RangeWriteGeneration(physicalAddress, byteCount)
@@ -565,10 +567,14 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
             return left.second.LastUsedSequence < right.second.LastUsedSequence;
           });
       if (oldest != mGeometrySnapshotCache.end()) {
-        const size_t evictedSlot =
-            GeometrySnapshotKeyHash{}(oldest->first) & (kSnapshotL1Slots - 1U);
-        if (mGeometrySnapshotL1[evictedSlot] == &*oldest) {
-          mGeometrySnapshotL1[evictedSlot] = nullptr;
+        const size_t evictedHash = GeometrySnapshotKeyHash{}(oldest->first);
+        const size_t evictedWide = evictedHash & (kSnapshotL1Slots - 1U);
+        if (mGeometrySnapshotL1[evictedWide] == &*oldest) {
+          mGeometrySnapshotL1[evictedWide] = nullptr;
+        }
+        const size_t evictedLegacy = evictedHash & 127U;
+        if (mGeometrySnapshotL1[evictedLegacy] == &*oldest) {
+          mGeometrySnapshotL1[evictedLegacy] = nullptr;
         }
         mGeometrySnapshotCache.erase(oldest);
       }
@@ -980,8 +986,10 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
             texture.MipLinear,
             0U,
         };
-        const size_t l1Slot =
-            TextureSnapshotKeyHash{}(key) & (kSnapshotL1Slots - 1U);
+        const size_t l1Mask = Fast::PicaAbCycle::UseNewCaches()
+                                  ? (kSnapshotL1Slots - 1U)
+                                  : 127U;
+        const size_t l1Slot = TextureSnapshotKeyHash{}(key) & l1Mask;
         TextureSnapshotCacheMap::value_type* cachedNode = nullptr;
         bool lookedUpCache = false;
         if (mRawCopyProducers.empty() && mMemory.HasNativeMemory()) {

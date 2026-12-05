@@ -1,4 +1,5 @@
 #include "fast/sm3dl/pica_geometry_registry.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #include <algorithm>
 #include <array>
@@ -171,6 +172,7 @@ bool BuildPreparedGeometry(const PicaGeometryRequest& request, uint64_t structur
 
 struct PicaGeometryRegistry::Impl {
     static constexpr size_t kL1Slots = 256U;
+    static constexpr size_t kL1LegacySlots = 64U;
     struct L1Slot {
         uint64_t Identity = 0U;
         PicaPreparedGeometry* Entry = nullptr;
@@ -179,8 +181,25 @@ struct PicaGeometryRegistry::Impl {
     explicit Impl(size_t capacity) : Capacity(std::max<size_t>(capacity, 1U)) {
     }
 
+    static size_t L1RawHash(uint64_t identity) noexcept {
+        return static_cast<size_t>(identity ^ (identity >> 16U) ^ (identity >> 32U));
+    }
+
     static size_t L1Index(uint64_t identity) noexcept {
-        return static_cast<size_t>((identity ^ (identity >> 16U) ^ (identity >> 32U)) & (kL1Slots - 1U));
+        const size_t mask = PicaAbCycle::UseNewCaches() ? (kL1Slots - 1U) : (kL1LegacySlots - 1U);
+        return L1RawHash(identity) & mask;
+    }
+
+    void InvalidateL1Entry(uint64_t identity) noexcept {
+        const size_t h = L1RawHash(identity);
+        auto& wideSlot = L1[h & (kL1Slots - 1U)];
+        if (wideSlot.Identity == identity) {
+            wideSlot = {};
+        }
+        auto& legacySlot = L1[h & (kL1LegacySlots - 1U)];
+        if (legacySlot.Identity == identity) {
+            legacySlot = {};
+        }
     }
 
     size_t Capacity = 1U;
@@ -249,10 +268,7 @@ PicaGeometryResolveResult PicaGeometryRegistry::Resolve(const PicaGeometryReques
                 });
             if (oldest != mImpl->Entries.end()) {
                 const uint64_t evictedId = oldest->first;
-                auto& evictedSlot = mImpl->L1[Impl::L1Index(evictedId)];
-                if (evictedSlot.Identity == evictedId) {
-                    evictedSlot = {};
-                }
+                mImpl->InvalidateL1Entry(evictedId);
                 mImpl->EvictedIdentities.push_back(evictedId);
                 mImpl->Entries.erase(oldest);
                 ++mImpl->Statistics.Evictions;

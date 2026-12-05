@@ -1,6 +1,7 @@
 // Deferred PICA planning must produce exactly the plans of the serial build,
 // whoever builds them (plan worker, render thread, dependency flush).
 #include "sm3dl_native_pica_deferred_plan.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #include <algorithm>
 #include <atomic>
@@ -936,6 +937,29 @@ void TestDeferredMetaTrackingAndCopyInvalidation() {
         Require(nanTrans.MatchedDraws == 1U &&
                     nanTrans.ChangedContinuousDraws == 1U,
                 "shared NaN FogLut should still register as differing");
+    }
+
+    // 6. Toggling ab_cycle kCaches OFF (v68 cache sizes) must produce identical
+    // canonical identities, geometry identities, and draw identities.
+    {
+        auto subBase = MakeSubmission(3000U, 3U, 0x1F000000U, true);
+        auto subLegacy = MakeSubmission(3000U, 3U, 0x1F000000U, true);
+        Sm3dlPicaVulkanDrawPlan planBase;
+        Sm3dlPicaVulkanDrawPlan planLegacy;
+        Fast::PicaAbCycle::gState.Bits.store(0U);
+        const bool okBase = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+            subBase, planBase, &error, &cache);
+        Require(okBase, error);
+        Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kCaches);
+        const bool okLegacy = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+            subLegacy, planLegacy, &error, &cache);
+        Fast::PicaAbCycle::gState.Bits.store(0U);
+        Require(okLegacy, error);
+        Require(planBase.CanonicalIdentity == planLegacy.CanonicalIdentity &&
+                    planBase.GeometryIdentity == planLegacy.GeometryIdentity &&
+                    ComputeSm3dlPicaVisualDrawIdentity(planBase) ==
+                        ComputeSm3dlPicaVisualDrawIdentity(planLegacy),
+                "kCaches toggle changed plan canonical/geometry/draw identity");
     }
 }
 

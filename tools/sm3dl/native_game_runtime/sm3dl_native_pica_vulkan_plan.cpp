@@ -1,4 +1,5 @@
 #include "sm3dl_native_pica_vulkan_plan.h"
+#include "fast/backends/pica_ab_cycle.h"
 #include "sm3dl_cpu_phase_probe.h"
 #include "sm3dl_native_pica_tev_expressions.h"
 #include "fast/sm3dl/pica_fragment_lighting.h"
@@ -356,7 +357,12 @@ void ResolveRasterAndPipelineIds(
         return true;
     };
 
+    const bool useNewCaches = Fast::PicaAbCycle::UseNewCaches();
     const auto resolvePipeline = [&](uint64_t rasterId) noexcept -> uint64_t {
+        if (!useNewCaches) {
+            return BuildSm3dlPicaCanonicalPipelineId(
+                vertexProgramId, fragmentProgramId, rasterId);
+        }
         constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
         constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
         const uint64_t ph =
@@ -376,8 +382,9 @@ void ResolveRasterAndPipelineIds(
         return id;
     };
 
-    if (shaderCache.LastRasterSlot <
-        Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots) {
+    if (useNewCaches &&
+        shaderCache.LastRasterSlot <
+            Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots) {
         const auto& lastSlot =
             shaderCache.RasterStateCache[shaderCache.LastRasterSlot];
         if (lastSlot.Scalars[0] == scalars[0] &&
@@ -428,7 +435,7 @@ void ResolveRasterAndPipelineIds(
         return;
     }
     auto& slot1 = shaderCache.RasterStateCache[baseSlot + 1U];
-    if (matchesRasterSlot(slot1)) {
+    if (useNewCaches && matchesRasterSlot(slot1)) {
         shaderCache.RasterSetNextVictim[setIdx] = 0U;
         shaderCache.LastRasterSlot = baseSlot + 1U;
         rasterStateIdOut = slot1.RasterStateId;
@@ -437,7 +444,8 @@ void ResolveRasterAndPipelineIds(
     }
 
     const uint32_t victimWay =
-        !slot0.Valid ? 0U
+        !useNewCaches ? 0U
+        : !slot0.Valid ? 0U
         : !slot1.Valid ? 1U
         : static_cast<uint32_t>(shaderCache.RasterSetNextVictim[setIdx] & 1U);
     shaderCache.RasterSetNextVictim[setIdx] = static_cast<uint8_t>(1U - victimWay);
@@ -552,9 +560,11 @@ void FinalizeGeometryContract(
                 (static_cast<uint64_t>(b.ByteStride) << 4U) ^ b.Binding)) *
           kMul;
     }
-    auto &slot = shaderCache->GeometryIdentityCache[
-        MixPlanHash64(h) &
-        (Sm3dlPicaVulkanShaderSourceCache::kGeometryIdentityCacheSlots - 1U)];
+    const size_t geomMask =
+        Fast::PicaAbCycle::UseNewCaches()
+            ? (Sm3dlPicaVulkanShaderSourceCache::kGeometryIdentityCacheSlots - 1U)
+            : 63U;
+    auto &slot = shaderCache->GeometryIdentityCache[MixPlanHash64(h) & geomMask];
     bool hit = slot.Valid &&
                slot.VertexCount == plan.VertexCount &&
                slot.BaseVertex == plan.BaseVertex &&
@@ -795,9 +805,13 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         structuralKey.InterfaceWords[11] = page21[0x2BDU & 31U];
         structuralKey.InputRegisterByAttribute =
             submission.State.ShaderInterface.InputRegisterByAttribute;
+        const size_t vL1Mask =
+            Fast::PicaAbCycle::UseNewCaches()
+                ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
+                : 63U;
         const size_t vL1Slot =
             MixPlanHash64(Sm3dlPicaVulkanVertexStructuralStateKeyHash{}(structuralKey)) &
-            (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U);
+            vL1Mask;
         auto* vNode = shaderCache->VertexStructuralL1[vL1Slot];
         if (vNode == nullptr || !(vNode->first == structuralKey)) {
             auto cached = shaderCache->VertexStructuralStates.find(structuralKey);
@@ -1030,9 +1044,13 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     const bool fragCacheable =
         shaderCache != nullptr && buildFragmentStructuralKey(fragStructuralKey);
     if (fragCacheable) {
+        const size_t fL1Mask =
+            Fast::PicaAbCycle::UseNewCaches()
+                ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
+                : 63U;
         fL1Slot =
             MixPlanHash64(Sm3dlPicaVulkanFragmentStructuralStateKeyHash{}(fragStructuralKey)) &
-            (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U);
+            fL1Mask;
         auto* fNode = shaderCache->FragmentStructuralL1[fL1Slot];
         if (fNode == nullptr || !(fNode->first == fragStructuralKey)) {
             const auto fragIt =

@@ -2,6 +2,7 @@
 #include "sm3dl_native_pica_vulkan_bridge.h"
 #include "sm3dl_native_vertex_binaries.h"
 
+#include "fast/backends/pica_ab_cycle.h"
 #include "fast/sm3dl/pica_uniform_layout.h"
 
 #include <algorithm>
@@ -322,7 +323,9 @@ bool WithSm3dlPicaVulkanDrawView(
     const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
                                  ? fragmentUniformState.ProgramRevision
                                  : fragmentUniformState.LightingRevision;
-    auto& fragmentSlot = scratch.FragmentSlots[slotKey & 15U];
+    const size_t fragmentSlotMask =
+        Fast::PicaAbCycle::UseNewCaches() ? 15U : 3U;
+    auto& fragmentSlot = scratch.FragmentSlots[slotKey & fragmentSlotMask];
     uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
     if (fragmentState) {
         PackFragmentUniformsInto(fragmentUniformState, viewport, fragmentPtr,

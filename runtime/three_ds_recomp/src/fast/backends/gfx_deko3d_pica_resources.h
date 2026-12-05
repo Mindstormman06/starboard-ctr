@@ -15,6 +15,7 @@
 #if defined(__SWITCH__)
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/gfx_rendering_api.h"
+#include "fast/backends/pica_ab_cycle.h"
 #include "fast/sm3dl/pica_geometry_registry.h"
 #include "gfx_deko3d_device.h"
 #include "sm3dl/renderer/azahar_texture_pack.h"
@@ -276,12 +277,14 @@ class PicaResources {
         Texture* Entry = nullptr;
     };
     static constexpr size_t kTextureL1Slots = 128U;
+    static constexpr size_t kTextureL1LegacySlots = 16U;
     static size_t TextureL1Index(uint64_t contentHash, const PicaTextureKey& key) noexcept {
         uint64_t h = contentHash ^ (contentHash >> 16U) ^
                      (static_cast<uint64_t>(key.PhysicalAddress) * 0x9E3779B97F4A7C15ULL) ^
                      (static_cast<uint64_t>(key.WrapS) << 2U) ^ key.WrapT;
         h = (h ^ (h >> 29U)) * 0x9E3779B97F4A7C15ULL;
-        return static_cast<size_t>((h >> 56U) & (kTextureL1Slots - 1U));
+        const size_t mask = PicaAbCycle::UseNewCaches() ? (kTextureL1Slots - 1U) : (kTextureL1LegacySlots - 1U);
+        return static_cast<size_t>((h >> 56U) & mask);
     }
 
     struct LutL1Entry {
@@ -302,8 +305,24 @@ class PicaResources {
         const GeometryGpuEntry* Entry = nullptr;
     };
     static constexpr size_t kGeometryL1Slots = 256U;
+    static constexpr size_t kGeometryL1LegacySlots = 64U;
+    static size_t GeometryL1RawHash(uint64_t identity) noexcept {
+        return static_cast<size_t>(identity ^ (identity >> 16U) ^ (identity >> 32U));
+    }
     static size_t GeometryL1Index(uint64_t identity) noexcept {
-        return static_cast<size_t>((identity ^ (identity >> 16U) ^ (identity >> 32U)) & (kGeometryL1Slots - 1U));
+        const size_t mask = PicaAbCycle::UseNewCaches() ? (kGeometryL1Slots - 1U) : (kGeometryL1LegacySlots - 1U);
+        return GeometryL1RawHash(identity) & mask;
+    }
+    void InvalidateGeometryL1Entry(uint64_t identity) noexcept {
+        const size_t h = GeometryL1RawHash(identity);
+        auto& wideSlot = mGeometryL1[h & (kGeometryL1Slots - 1U)];
+        if (wideSlot.Identity == identity) {
+            wideSlot = {};
+        }
+        auto& legacySlot = mGeometryL1[h & (kGeometryL1LegacySlots - 1U)];
+        if (legacySlot.Identity == identity) {
+            legacySlot = {};
+        }
     }
 
     struct RetiredGeometry {

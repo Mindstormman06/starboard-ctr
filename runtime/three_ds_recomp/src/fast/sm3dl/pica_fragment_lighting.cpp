@@ -1,4 +1,5 @@
 #include "fast/sm3dl/pica_fragment_lighting.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #include <algorithm>
 #include <atomic>
@@ -359,8 +360,9 @@ struct FragmentLightingDecodeCache {
         HashIndex[pos] = static_cast<uint8_t>(slotIdx + 1U);
     }
 
-    uint8_t AllocateSlot() noexcept {
-        const uint8_t slotIdx = NextVictim;
+    uint8_t AllocateSlot(uint8_t activeSlots = static_cast<uint8_t>(kContentSlots)) noexcept {
+        const uint8_t slotIdx =
+            static_cast<uint8_t>(NextVictim & static_cast<uint8_t>(activeSlots - 1U));
         NextVictim = static_cast<uint8_t>((slotIdx + 1U) & (kContentSlots - 1U));
         auto& slot = Slots[slotIdx];
         if (slot.Valid) {
@@ -431,26 +433,33 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
         static const PicaFragmentLightingState empty{};
         return empty;
     }
+    const bool useNewCaches = PicaAbCycle::UseNewCaches();
+    const uint8_t activeSlots =
+        useNewCaches ? static_cast<uint8_t>(FragmentLightingDecodeCache::kContentSlots)
+                     : uint8_t{4U};
     const uint32_t enable = registers[kEnableRegister];
     const uint32_t* lightingPtr = registers.data() + kFirstLightingRegister;
     const uint64_t lightingHash = HashLightingFlat(lightingPtr);
     size_t bucket =
         static_cast<size_t>(lightingHash) & FragmentLightingDecodeCache::kHashMask;
     while (const uint8_t entry = cache.HashIndex[bucket]) {
-        auto& slot = cache.Slots[entry - 1U];
-        if (slot.LightingHash == lightingHash &&
-            WordsEqual26(lightingPtr + 128U, slot.Lighting.data() + 128U) &&
-            WordsEqual32(lightingPtr, slot.Lighting.data()) &&
-            WordsEqual32(lightingPtr + 32U, slot.Lighting.data() + 32U) &&
-            WordsEqual32(lightingPtr + 64U, slot.Lighting.data() + 64U) &&
-            WordsEqual32(lightingPtr + 96U, slot.Lighting.data() + 96U)) {
-            FragmentLightingDecodeCache::RefreshEnable(slot, enable);
-            cache.LastReturnedRevision = slot.DataRevision;
-            return slot.State;
+        const uint8_t slotIdx = static_cast<uint8_t>(entry - 1U);
+        if (slotIdx < activeSlots) {
+            auto& slot = cache.Slots[slotIdx];
+            if (slot.LightingHash == lightingHash &&
+                WordsEqual26(lightingPtr + 128U, slot.Lighting.data() + 128U) &&
+                WordsEqual32(lightingPtr, slot.Lighting.data()) &&
+                WordsEqual32(lightingPtr + 32U, slot.Lighting.data() + 32U) &&
+                WordsEqual32(lightingPtr + 64U, slot.Lighting.data() + 64U) &&
+                WordsEqual32(lightingPtr + 96U, slot.Lighting.data() + 96U)) {
+                FragmentLightingDecodeCache::RefreshEnable(slot, enable);
+                cache.LastReturnedRevision = slot.DataRevision;
+                return slot.State;
+            }
         }
         bucket = (bucket + 1U) & FragmentLightingDecodeCache::kHashMask;
     }
-    const uint8_t slotIdx = cache.AllocateSlot();
+    const uint8_t slotIdx = cache.AllocateSlot(activeSlots);
     auto& slot = cache.Slots[slotIdx];
     DecodeUncachedInto(registers, slot.State);
     slot.LightingHash = lightingHash;
@@ -472,6 +481,10 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
         static const PicaFragmentLightingState empty{};
         return empty;
     }
+    const bool useNewCaches = PicaAbCycle::UseNewCaches();
+    const uint8_t activeSlots =
+        useNewCaches ? static_cast<uint8_t>(FragmentLightingDecodeCache::kContentSlots)
+                     : uint8_t{4U};
     const uint32_t enable = registers[kEnableRegister];
     const uint64_t p0 = registers.PageIdentity(10U);
     const uint64_t p1 = registers.PageIdentity(11U);
@@ -485,7 +498,7 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
          (p3 != kUncacheable) & (p4 != kUncacheable)) != 0;
     size_t l1Idx = 0U;
     if (allCacheable) {
-        if (cache.LastPage.Valid &&
+        if (cache.LastPage.Valid && cache.LastPage.SlotIndex < activeSlots &&
             ((cache.LastPage.PageIds[0] ^ p0) | (cache.LastPage.PageIds[1] ^ p1) |
              (cache.LastPage.PageIds[2] ^ p2) | (cache.LastPage.PageIds[3] ^ p3) |
              (cache.LastPage.PageIds[4] ^ p4)) == 0U) {
@@ -497,19 +510,21 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
                 return slot.State;
             }
         }
-        l1Idx = HashLightingPageIds(p0, p1, p2, p3, p4);
-        const auto& tag = cache.PageL1[l1Idx];
-        if (tag.Valid &&
-            ((tag.PageIds[0] ^ p0) | (tag.PageIds[1] ^ p1) |
-             (tag.PageIds[2] ^ p2) | (tag.PageIds[3] ^ p3) |
-             (tag.PageIds[4] ^ p4)) == 0U) {
-            auto& slot = cache.Slots[tag.SlotIndex];
-            if (slot.Valid && slot.DataRevision == tag.DataRevision) {
-                cache.LastPage = tag;
-                FragmentLightingDecodeCache::RefreshEnable(slot, enable);
-                cache.LastReturnedRevision = slot.DataRevision;
-                dataRevisionOut = slot.DataRevision;
-                return slot.State;
+        if (useNewCaches) {
+            l1Idx = HashLightingPageIds(p0, p1, p2, p3, p4);
+            const auto& tag = cache.PageL1[l1Idx];
+            if (tag.Valid &&
+                ((tag.PageIds[0] ^ p0) | (tag.PageIds[1] ^ p1) |
+                 (tag.PageIds[2] ^ p2) | (tag.PageIds[3] ^ p3) |
+                 (tag.PageIds[4] ^ p4)) == 0U) {
+                auto& slot = cache.Slots[tag.SlotIndex];
+                if (slot.Valid && slot.DataRevision == tag.DataRevision) {
+                    cache.LastPage = tag;
+                    FragmentLightingDecodeCache::RefreshEnable(slot, enable);
+                    cache.LastReturnedRevision = slot.DataRevision;
+                    dataRevisionOut = slot.DataRevision;
+                    return slot.State;
+                }
             }
         }
     }
@@ -526,27 +541,31 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
         static_cast<size_t>(lightingHash) & FragmentLightingDecodeCache::kHashMask;
     while (const uint8_t entry = cache.HashIndex[bucket]) {
         const uint8_t slotIdx = static_cast<uint8_t>(entry - 1U);
-        auto& slot = cache.Slots[slotIdx];
-        if (slot.LightingHash == lightingHash &&
-            WordsEqual26(page14, slot.Lighting.data() + 128U) &&
-            WordsEqual32(page10, slot.Lighting.data()) &&
-            WordsEqual32(page11, slot.Lighting.data() + 32U) &&
-            WordsEqual32(page12, slot.Lighting.data() + 64U) &&
-            WordsEqual32(page13, slot.Lighting.data() + 96U)) {
-            if (allCacheable) {
-                const FragmentLightingPageL1Entry tag{
-                    {p0, p1, p2, p3, p4}, slot.DataRevision, slotIdx, true};
-                cache.PageL1[l1Idx] = tag;
-                cache.LastPage = tag;
+        if (slotIdx < activeSlots) {
+            auto& slot = cache.Slots[slotIdx];
+            if (slot.LightingHash == lightingHash &&
+                WordsEqual26(page14, slot.Lighting.data() + 128U) &&
+                WordsEqual32(page10, slot.Lighting.data()) &&
+                WordsEqual32(page11, slot.Lighting.data() + 32U) &&
+                WordsEqual32(page12, slot.Lighting.data() + 64U) &&
+                WordsEqual32(page13, slot.Lighting.data() + 96U)) {
+                if (allCacheable) {
+                    const FragmentLightingPageL1Entry tag{
+                        {p0, p1, p2, p3, p4}, slot.DataRevision, slotIdx, true};
+                    if (useNewCaches) {
+                        cache.PageL1[l1Idx] = tag;
+                    }
+                    cache.LastPage = tag;
+                }
+                FragmentLightingDecodeCache::RefreshEnable(slot, enable);
+                cache.LastReturnedRevision = slot.DataRevision;
+                dataRevisionOut = slot.DataRevision;
+                return slot.State;
             }
-            FragmentLightingDecodeCache::RefreshEnable(slot, enable);
-            cache.LastReturnedRevision = slot.DataRevision;
-            dataRevisionOut = slot.DataRevision;
-            return slot.State;
         }
         bucket = (bucket + 1U) & FragmentLightingDecodeCache::kHashMask;
     }
-    const uint8_t slotIdx = cache.AllocateSlot();
+    const uint8_t slotIdx = cache.AllocateSlot(activeSlots);
     auto& slot = cache.Slots[slotIdx];
     DecodeUncachedInto(registers, slot.State);
     slot.LightingHash = lightingHash;
@@ -562,7 +581,9 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     if (allCacheable) {
         const FragmentLightingPageL1Entry tag{
             {p0, p1, p2, p3, p4}, slot.DataRevision, slotIdx, true};
-        cache.PageL1[l1Idx] = tag;
+        if (useNewCaches) {
+            cache.PageL1[l1Idx] = tag;
+        }
         cache.LastPage = tag;
     }
     cache.LastReturnedRevision = slot.DataRevision;

@@ -23,6 +23,9 @@
 //   submit   config/deko3d_early_submit (the scene goes to the GPU in parts
 //            while the render thread records the rest)
 //   rigid    config/interp_rigid (root-relative rigid bone palette blend)
+//   caches   new widened/multi-slot render, plan, and submission caches
+//            (base = new right-sized caches on; caches = v68 cache sizes and
+//            1-slot uniform dedup)
 //
 // The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
 // minutes, variants shader clip alpha0 tight (barrier and fbc only by name: the
@@ -68,6 +71,8 @@ enum Bit : uint32_t {
     kPlanCore0 = 1U << 17,
     // Root-relative rigid bone palette interpolation (config/interp_rigid, B37).
     kRigid = 1U << 18,
+    // Widened/multi-slot render, plan, and submission caches (B38).
+    kCaches = 1U << 19,
 };
 
 struct Variant {
@@ -75,7 +80,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 19> kKnownVariants{{
+inline constexpr std::array<Variant, 20> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -95,6 +100,7 @@ inline constexpr std::array<Variant, 19> kKnownVariants{{
     {"righteye", kRightEye},
     {"plan0", kPlanCore0},
     {"rigid", kRigid},
+    {"caches", kCaches},
 }};
 
 struct Config {
@@ -172,6 +178,13 @@ inline State gState;
     const uint32_t cycle = gState.Bits.load(std::memory_order_relaxed) &
                            ~gState.MenuTouched.load(std::memory_order_relaxed);
     return ((cycle ^ gState.MenuBits.load(std::memory_order_relaxed)) & bit) != 0U;
+}
+
+// True when the widened/multi-slot render, plan, and submission caches are
+// active (default on; toggled off by the "caches" comparison-cycle variant to
+// compare against the v68 cache sizes and 1-slot uniform dedup in one run).
+[[nodiscard]] inline bool UseNewCaches() noexcept {
+    return !Toggled(kCaches);
 }
 
 // The sequence base, v1, base, v2, ...: `step` counts variant slots.

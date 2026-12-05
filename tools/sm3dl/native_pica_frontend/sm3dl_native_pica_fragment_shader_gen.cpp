@@ -1,6 +1,7 @@
 #include "sm3dl_native_pica_fragment_shader_gen.h"
 #include "sm3dl_native_pica_tev_expressions.h"
 #include "sm3dl_native_pica_proctex.h"
+#include "fast/backends/pica_ab_cycle.h"
 #include "fast/sm3dl/pica_fragment_lighting.h"
 #include "fast/renderer3ds/pica_texture_program.h"
 
@@ -567,7 +568,9 @@ void PopulateSm3dlPicaFragmentUniformState(
                 lightingMemo =
                     std::make_unique<std::array<PackedLightingSlot, 32U>>();
             }
-            auto& slot = (*lightingMemo)[lightingRevision & 31U];
+            const size_t memoMask =
+                Fast::PicaAbCycle::UseNewCaches() ? 31U : 3U;
+            auto& slot = (*lightingMemo)[lightingRevision & memoMask];
             if (slot.Revision != lightingRevision) {
                 PopulateSm3dlPicaFragmentLightingUniformState(lighting, slot.Packed);
                 static_assert(sizeof(Sm3dlPicaFragmentLightingUniformState) ==

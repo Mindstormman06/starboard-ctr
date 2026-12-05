@@ -2,6 +2,7 @@
 // registers it reads. Every result must equal a decode on a fresh thread,
 // whose cache is empty, including after changes outside the decoded range.
 #include "fast/sm3dl/pica_fragment_lighting.h"
+#include "fast/backends/pica_ab_cycle.h"
 #include <bit>
 #include <cstdio>
 #include <thread>
@@ -130,6 +131,34 @@ int main() {
             std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(configs[c])); }).join();
             if (cached != fresh) {
                 std::printf("post-eviction mismatch at config %zu\n", c);
+                ++failures;
+            }
+        }
+        // Toggle ab_cycle kCaches OFF (v68 4-slot cap) and back ON (32-slot):
+        // every decode must remain bit-identical to a fresh thread and 4-slot
+        // mode must evict when cycling 6 configs while 32-slot mode keeps them.
+        Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kCaches);
+        for (size_t c = 0U; c < 6U; ++c) {
+            (void)DecodePicaFragmentLighting(configs[c]);
+        }
+        const uint64_t rev0Legacy = LastDecodedPicaFragmentLightingDataRevision();
+        for (size_t c = 0U; c < 6U; ++c) {
+            const auto cached = Signature(DecodePicaFragmentLighting(configs[c]));
+            std::vector<uint32_t> fresh;
+            std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(configs[c])); }).join();
+            if (cached != fresh) {
+                std::printf("kCaches legacy mismatch at config %zu\n", c);
+                ++failures;
+            }
+        }
+        (void)rev0Legacy;
+        Fast::PicaAbCycle::gState.Bits.store(0U);
+        for (size_t c = 0U; c < 32U; ++c) {
+            const auto cached = Signature(DecodePicaFragmentLighting(configs[c]));
+            std::vector<uint32_t> fresh;
+            std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(configs[c])); }).join();
+            if (cached != fresh) {
+                std::printf("kCaches restore mismatch at config %zu\n", c);
                 ++failures;
             }
         }

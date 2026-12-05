@@ -12,6 +12,7 @@
 // parametric (uber) program the draw carries (hybrid preparation), else it is
 // skipped and counted. Nothing is ever compiled on the render thread.
 
+#include "fast/backends/pica_ab_cycle.h"
 #include "fast/renderer3ds/pica_shader_source_identity.h"
 
 #include <array>
@@ -115,6 +116,7 @@ template <typename T> class PicaStageCache {
 
   private:
     static constexpr size_t kL1Size = 64;
+    static constexpr size_t kL1LegacySize = 32;
 
     struct L1Entry {
         bool Valid = false;
@@ -122,8 +124,9 @@ template <typename T> class PicaStageCache {
         PicaStageEntry<T> Value{};
     };
 
-    [[nodiscard]] static constexpr size_t L1Slot(const Renderer3ds::PicaShaderSourceIdentity& identity) noexcept {
-        return static_cast<size_t>(identity.Id ^ (identity.Id >> 16U)) & (kL1Size - 1U);
+    [[nodiscard]] static size_t L1Slot(const Renderer3ds::PicaShaderSourceIdentity& identity) noexcept {
+        const size_t mask = PicaAbCycle::UseNewCaches() ? (kL1Size - 1U) : (kL1LegacySize - 1U);
+        return static_cast<size_t>(identity.Id ^ (identity.Id >> 16U)) & mask;
     }
 
     std::unique_ptr<std::array<L1Entry, kL1Size>> mL1;
