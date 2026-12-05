@@ -59,7 +59,12 @@ constexpr std::array<uint64_t, 13> MakeFnvPrimePowTable() noexcept {
 constexpr auto kFnvPrimePow18 = MakeFnvPrimePowTable<18U>();
 constexpr auto kFnvPrimePow22 = MakeFnvPrimePowTable<22U>();
 
-template <typename Value> inline void HashValue(uint64_t& hash, const Value& value) noexcept {
+constexpr uint64_t kFnvPrime2 = FnvPrimePow(2U);
+constexpr uint64_t kFnvPrime4 = FnvPrimePow(4U);
+constexpr uint64_t kFnvPrime8 = FnvPrimePow(8U);
+
+template <typename Value>
+__attribute__((always_inline)) inline void HashValue(uint64_t& hash, const Value& value) noexcept {
     static_assert(std::is_trivially_copyable_v<Value>);
     if constexpr (sizeof(Value) == 1U) {
         uint8_t byte = 0;
@@ -68,26 +73,49 @@ template <typename Value> inline void HashValue(uint64_t& hash, const Value& val
     } else if constexpr (std::endian::native == std::endian::little && sizeof(Value) == 2U) {
         uint16_t word = 0;
         std::memcpy(&word, &value, 2U);
-        hash = (hash ^ (word & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ (word >> 8U)) * kFnvPrime;
+        if (word == 0U) {
+            hash *= kFnvPrime2;
+        } else if ((word >> 8U) == 0U) {
+            hash = (hash ^ word) * kFnvPrime2;
+        } else {
+            hash = (hash ^ (word & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ (word >> 8U)) * kFnvPrime;
+        }
     } else if constexpr (std::endian::native == std::endian::little && sizeof(Value) == 4U) {
         uint32_t word = 0;
         std::memcpy(&word, &value, 4U);
-        hash = (hash ^ (word & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 8U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 16U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ (word >> 24U)) * kFnvPrime;
+        if (word == 0U) {
+            hash *= kFnvPrime4;
+        } else if ((word >> 16U) == 0U) {
+            hash = (hash ^ (word & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ (word >> 8U)) * kFnvPrime;
+            hash *= kFnvPrime2;
+        } else {
+            hash = (hash ^ (word & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ ((word >> 8U) & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ ((word >> 16U) & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ (word >> 24U)) * kFnvPrime;
+        }
     } else if constexpr (std::endian::native == std::endian::little && sizeof(Value) == 8U) {
         uint64_t word = 0;
         std::memcpy(&word, &value, 8U);
-        hash = (hash ^ (word & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 8U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 16U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 24U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 32U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 40U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ ((word >> 48U) & 0xFFU)) * kFnvPrime;
-        hash = (hash ^ (word >> 56U)) * kFnvPrime;
+        if (word == 0U) {
+            hash *= kFnvPrime8;
+        } else {
+            hash = (hash ^ (word & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ ((word >> 8U) & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ ((word >> 16U) & 0xFFU)) * kFnvPrime;
+            hash = (hash ^ ((word >> 24U) & 0xFFU)) * kFnvPrime;
+            const uint32_t hi = static_cast<uint32_t>(word >> 32U);
+            if (hi == 0U) {
+                hash *= kFnvPrime4;
+            } else {
+                hash = (hash ^ (hi & 0xFFU)) * kFnvPrime;
+                hash = (hash ^ ((hi >> 8U) & 0xFFU)) * kFnvPrime;
+                hash = (hash ^ ((hi >> 16U) & 0xFFU)) * kFnvPrime;
+                hash = (hash ^ (hi >> 24U)) * kFnvPrime;
+            }
+        }
     } else {
         const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
         for (size_t index = 0; index < sizeof(Value); ++index) {
@@ -7909,15 +7937,20 @@ uint64_t ComputeSm3dlPicaVisualDrawIdentityFromSplit(
     HashValue(hash, state.VertexInput.PhysicalBaseAddress);
     HashValue(hash, state.VertexInput.IndexPhysicalAddress);
     HashValue(hash, state.VertexInput.VertexOffset);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, DataOffset) == 0U &&
+                  offsetof(Sm3dlPicaVertexLoaderState, PhysicalAddress) == 4U &&
+                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) == 8U &&
+                  offsetof(Sm3dlPicaVertexLoaderState, ComponentCount) == 9U &&
+                  offsetof(Sm3dlPicaVertexLoaderState, Components) == 10U);
     size_t zeroLoaders = 0;
     for (const auto& loader : state.VertexInput.Loaders) {
-        uint64_t compLo = 0;
-        uint32_t compHi = 0;
-        std::memcpy(&compLo, loader.Components.data(), 8U);
-        std::memcpy(&compHi, loader.Components.data() + 8U, 4U);
-        if ((loader.PhysicalAddress | loader.DataOffset | loader.ByteStride |
-             loader.ComponentCount | compHi) == 0U &&
-            compLo == 0U) {
+        uint64_t w0 = 0U;
+        uint64_t w1 = 0U;
+        uint64_t w2 = 0U;
+        std::memcpy(&w0, &loader.DataOffset, 8U);
+        std::memcpy(&w1, &loader.ByteStride, 8U);
+        std::memcpy(&w2, loader.Components.data() + 4U, 8U);
+        if ((w0 | w1 | w2) == 0U) {
             ++zeroLoaders;
             continue;
         }
@@ -7930,6 +7963,10 @@ uint64_t ComputeSm3dlPicaVisualDrawIdentityFromSplit(
         HashValue(hash, loader.ByteStride);
         HashValue(hash, loader.ComponentCount);
         if constexpr (std::endian::native == std::endian::little) {
+            uint64_t compLo = 0;
+            uint32_t compHi = 0;
+            std::memcpy(&compLo, loader.Components.data(), 8U);
+            std::memcpy(&compHi, loader.Components.data() + 8U, 4U);
             if (compLo == 0U && compHi == 0U) {
                 hash *= FnvPrimePow(12U);
             } else {
@@ -8113,20 +8150,25 @@ void CollectSm3dlPicaFrameCopyReferences(
 namespace {
 
 // Storages of dropped plan vectors (Sm3dlPicaPlanVector). Frames die on the
-// render thread and are taken on the guest thread, hence the lock; both run
-// once per frame. A handful is enough: an accumulator frame, the previous
-// and latest replay frames and one in flight.
+// render thread and are taken on the guest thread (empty spares) or plan worker
+// (warm spares whose plans already have VertexBindings/Textures capacity),
+// hence the lock; both run once per frame.
 struct PlanVectorPool {
     static constexpr size_t kMaxSpares = 6U;
+    static constexpr size_t kMaxWarmSpares = 4U;
     // Below this a vector is not worth keeping (its storage is small).
     static constexpr size_t kMinCapacity = 8U;
     std::mutex Mutex;
     std::vector<std::vector<Sm3dlPicaVulkanDrawPlan>> Spares;
+    std::vector<std::vector<Sm3dlPicaVulkanDrawPlan>> WarmSpares;
     uint64_t Taken = 0U;
     uint64_t Missed = 0U;
     uint64_t Returned = 0U;
 
-    PlanVectorPool() { Spares.reserve(kMaxSpares); }
+    PlanVectorPool() {
+        Spares.reserve(kMaxSpares);
+        WarmSpares.reserve(kMaxWarmSpares);
+    }
 };
 
 PlanVectorPool& PlanPool() {
@@ -8139,6 +8181,7 @@ PlanVectorPool& PlanPool() {
 
 Sm3dlPicaPlanVector Sm3dlPicaPlanVector::Take(size_t minimum) {
     Sm3dlPicaPlanVector result;
+    bool fromWarm = false;
     {
         auto& pool = PlanPool();
         std::lock_guard lock(pool.Mutex);
@@ -8152,9 +8195,22 @@ Sm3dlPicaPlanVector Sm3dlPicaPlanVector::Take(size_t minimum) {
             static_cast<Base&>(result) = std::move(*best);
             pool.Spares.erase(best);
             ++pool.Taken;
+        } else if (!pool.WarmSpares.empty()) {
+            auto best = std::max_element(
+                pool.WarmSpares.begin(), pool.WarmSpares.end(),
+                [](const auto& left, const auto& right) {
+                    return left.capacity() < right.capacity();
+                });
+            static_cast<Base&>(result) = std::move(*best);
+            pool.WarmSpares.erase(best);
+            fromWarm = true;
+            ++pool.Taken;
         } else {
             ++pool.Missed;
         }
+    }
+    if (fromWarm) {
+        result.clear();
     }
     if (result.capacity() < minimum) {
         result.reserve(minimum);
@@ -8162,34 +8218,103 @@ Sm3dlPicaPlanVector Sm3dlPicaPlanVector::Take(size_t minimum) {
     return result;
 }
 
+Sm3dlPicaPlanVector::Base Sm3dlPicaPlanVector::TakeWarmPlans() {
+    Base result;
+    auto& pool = PlanPool();
+    std::lock_guard lock(pool.Mutex);
+    if (!pool.WarmSpares.empty()) {
+        auto best = std::max_element(
+            pool.WarmSpares.begin(), pool.WarmSpares.end(),
+            [](const auto& left, const auto& right) {
+                return left.capacity() < right.capacity();
+            });
+        result = std::move(*best);
+        pool.WarmSpares.erase(best);
+        ++pool.Taken;
+    }
+    return result;
+}
+
+void Sm3dlPicaPlanVector::RecycleEmptyPlans(Base& plans) noexcept {
+    if (plans.capacity() < PlanVectorPool::kMinCapacity) {
+        plans.clear();
+        return;
+    }
+    plans.clear();
+    Base evicted;
+    {
+        auto& pool = PlanPool();
+        std::lock_guard lock(pool.Mutex);
+        if (pool.Spares.size() < PlanVectorPool::kMaxSpares) {
+            pool.Spares.push_back(std::move(plans));
+            ++pool.Returned;
+            return;
+        }
+        // Full: keep the larger storages, free the smallest outside the lock.
+        auto smallest = std::min_element(
+            pool.Spares.begin(), pool.Spares.end(),
+            [](const auto& left, const auto& right) {
+                return left.capacity() < right.capacity();
+            });
+        if (smallest->capacity() < plans.capacity()) {
+            evicted = std::move(*smallest);
+            *smallest = std::move(plans);
+            ++pool.Returned;
+        } else {
+            evicted = std::move(plans);
+        }
+    }
+}
+
 Sm3dlPicaPlanVector::PoolStats Sm3dlPicaPlanVector::Stats() noexcept {
     auto& pool = PlanPool();
     std::lock_guard lock(pool.Mutex);
-    return {pool.Taken, pool.Missed, pool.Returned, pool.Spares.size()};
+    return {pool.Taken, pool.Missed, pool.Returned,
+            pool.Spares.size() + pool.WarmSpares.size()};
 }
 
 void Sm3dlPicaPlanVector::Recycle() noexcept {
     if (capacity() < PlanVectorPool::kMinCapacity) {
         return;
     }
-    clear();
-    auto& pool = PlanPool();
-    std::lock_guard lock(pool.Mutex);
-    if (pool.Spares.size() < PlanVectorPool::kMaxSpares) {
-        pool.Spares.push_back(std::move(static_cast<Base&>(*this)));
-        ++pool.Returned;
-        return;
+    const bool isWarm =
+        size() >= PlanVectorPool::kMinCapacity &&
+        front().VertexBindings.capacity() > 0U;
+    if (isWarm) {
+        for (auto& plan : *this) {
+            plan.ReleasePayloads();
+        }
+        Base evicted;
+        bool parked = false;
+        {
+            auto& pool = PlanPool();
+            std::lock_guard lock(pool.Mutex);
+            if (pool.WarmSpares.size() < PlanVectorPool::kMaxWarmSpares) {
+                pool.WarmSpares.push_back(std::move(static_cast<Base&>(*this)));
+                ++pool.Returned;
+                parked = true;
+            } else {
+                auto smallest = std::min_element(
+                    pool.WarmSpares.begin(), pool.WarmSpares.end(),
+                    [](const auto& left, const auto& right) {
+                        return left.capacity() < right.capacity();
+                    });
+                if (smallest->capacity() < capacity()) {
+                    evicted = std::move(*smallest);
+                    *smallest = std::move(static_cast<Base&>(*this));
+                    ++pool.Returned;
+                    parked = true;
+                }
+            }
+        }
+        if (parked) {
+            if (!evicted.empty()) {
+                RecycleEmptyPlans(evicted);
+            }
+            return;
+        }
     }
-    // Full: keep the larger storages, free the smallest.
-    auto smallest = std::min_element(
-        pool.Spares.begin(), pool.Spares.end(),
-        [](const auto& left, const auto& right) {
-            return left.capacity() < right.capacity();
-        });
-    if (smallest->capacity() < capacity()) {
-        smallest->swap(static_cast<Base&>(*this));
-        ++pool.Returned;
-    }
+    RecycleEmptyPlans(static_cast<Base&>(*this));
 }
 
 void Sm3dlPicaVisualFrameAccumulator::Append(Sm3dlPicaVulkanDrawPlan plan) {

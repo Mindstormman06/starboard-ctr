@@ -220,7 +220,7 @@ struct PackedFragmentSlot {
 struct PackedUniformScratch {
     alignas(16) std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize>
         Vertex{};
-    std::array<PackedFragmentSlot, 16U> FragmentSlots{};
+    std::array<PackedFragmentSlot, 64U> FragmentSlots{};
     std::array<Sm3dl::Renderer::PicaVertexBindingView, 16> Bindings{};
     std::array<Sm3dl::Renderer::PicaVertexAttributeView, 16> Attributes{};
     std::array<Sm3dl::Renderer::PicaTextureView, 3> Textures{};
@@ -322,7 +322,7 @@ bool WithSm3dlPicaVulkanDrawView(
     const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
                                  ? fragmentUniformState.ProgramRevision
                                  : fragmentUniformState.LightingRevision;
-    auto& fragmentSlot = scratch.FragmentSlots[slotKey & 15U];
+    auto& fragmentSlot = scratch.FragmentSlots[slotKey & 63U];
     uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
     if (fragmentState) {
         PackFragmentUniformsInto(fragmentUniformState, viewport, fragmentPtr,
@@ -358,18 +358,30 @@ bool WithSm3dlPicaVulkanDrawView(
                                   binding.ResolvedBytes()};
     }
     auto& attributes = scratch.Attributes;
-    if (plan.VertexAttributes.size() > attributes.size()) {
+    const size_t attributeCount = plan.VertexAttributes.size();
+    if (attributeCount > attributes.size()) {
         if (error != nullptr) {
             *error = "native PICA draw exceeds the 16 vertex attribute limit";
         }
         return false;
     }
-    size_t attributeCount = 0;
-    for (const auto& attribute : plan.VertexAttributes) {
-        attributes[attributeCount++] = {
-            attribute.Location, attribute.Binding,
-            SameValueEnum<Sm3dl::Renderer::PicaVertexFormat>(attribute.Format),
-            attribute.ComponentCount, attribute.ByteOffset};
+    static_assert(sizeof(Sm3dlPicaVulkanVertexAttribute) ==
+                  sizeof(Sm3dl::Renderer::PicaVertexAttributeView));
+    static_assert(offsetof(Sm3dlPicaVulkanVertexAttribute, Location) ==
+                  offsetof(Sm3dl::Renderer::PicaVertexAttributeView, Location));
+    static_assert(offsetof(Sm3dlPicaVulkanVertexAttribute, Binding) ==
+                  offsetof(Sm3dl::Renderer::PicaVertexAttributeView, Binding));
+    static_assert(offsetof(Sm3dlPicaVulkanVertexAttribute, Format) ==
+                  offsetof(Sm3dl::Renderer::PicaVertexAttributeView, Format));
+    static_assert(offsetof(Sm3dlPicaVulkanVertexAttribute, ComponentCount) ==
+                  offsetof(Sm3dl::Renderer::PicaVertexAttributeView, ComponentCount));
+    static_assert(offsetof(Sm3dlPicaVulkanVertexAttribute, ByteOffset) ==
+                  offsetof(Sm3dl::Renderer::PicaVertexAttributeView, ByteOffset));
+    static_assert(std::is_trivially_copyable_v<Sm3dlPicaVulkanVertexAttribute> &&
+                  std::is_trivially_copyable_v<Sm3dl::Renderer::PicaVertexAttributeView>);
+    if (attributeCount != 0U) {
+        std::memcpy(attributes.data(), plan.VertexAttributes.data(),
+                    attributeCount * sizeof(Sm3dl::Renderer::PicaVertexAttributeView));
     }
     auto& textures = scratch.Textures;
     if (plan.Textures.size() > textures.size()) {

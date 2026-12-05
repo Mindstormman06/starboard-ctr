@@ -42,6 +42,10 @@ struct Sm3dlPicaDeferredPlanBatch {
     std::vector<SlotStatus> Status;
     std::vector<std::string> Errors;
     bool Published = false;
+    // Set when TryResolveWholeBatch swaps placeholder plans into Plans so
+    // BatchRecycler returns the placeholder vector to the empty spare pool
+    // and the next batch pulls a warmed plan vector instead.
+    bool PlansFromSwap = false;
     // Set once by WorkerLoop when every slot of the batch has been visited;
     // lets ResolveSm3dlPicaDeferredVisualFrame take the whole-vector swap fast
     // path without contending on mBuildMutex while the worker is still building.
@@ -154,13 +158,15 @@ class Sm3dlPicaDeferredPlanBuilder final {
         void operator()(Sm3dlPicaDeferredPlanBatch* batch) const noexcept;
     };
 
-    // Builds a pending slot; returns the nanoseconds spent (0: nothing to
-    // build). Callers accumulate and publish their counters in bulk.
-    uint64_t BuildSlotLocked(Sm3dlPicaDeferredPlanBatch& batch, size_t index);
+    static void EnsureBatchPlanStorageLocked(Sm3dlPicaDeferredPlanBatch& batch);
+    // Builds a pending slot without per-draw clock calls; returns true if the
+    // slot was Pending and built/failed here, false if already handled.
+    bool BuildSlotLockedUntimed(Sm3dlPicaDeferredPlanBatch& batch, size_t index);
     // Takes the build mutex, timing it only when it is contended.
     void LockBuild(std::unique_lock<std::mutex>& lock,
                    std::atomic<uint64_t>& waits,
-                   std::atomic<uint64_t>& nanoseconds);
+                   std::atomic<uint64_t>& nanoseconds,
+                   bool isConsumer = false);
     void WorkerLoop();
 
     Sm3dlPicaVulkanShaderSourceCache& mShaderCache;
@@ -169,6 +175,9 @@ class Sm3dlPicaDeferredPlanBuilder final {
     bool mWorker = false;
     std::atomic<bool> mPredecodeTextures{false};
     std::mutex mBuildMutex;
+    // Non-zero while a render/consumer thread is waiting for mBuildMutex so
+    // the chunked WorkerLoop yields after its current draw.
+    std::atomic<uint32_t> mConsumerWaiting{0U};
     mutable std::mutex mQueueMutex;
     std::condition_variable mQueueReady;
     std::deque<std::shared_ptr<Sm3dlPicaDeferredPlanBatch>> mQueue;

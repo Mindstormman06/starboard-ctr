@@ -7,6 +7,12 @@
 #include <cstring>
 #include <memory>
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
 namespace Fast::Sm3dl {
 namespace {
 
@@ -102,6 +108,64 @@ static_assert(kLightBase + 8U * kLightStride <= 0x1C0U);
 static_assert(kFirstLightingRegister == 10U * 32U);
 static_assert(kLastLightingRegister < 15U * 32U);
 static_assert((kLightingRegisterCount & 1U) == 0U);
+
+inline bool WordsEqual32(const uint32_t* a, const uint32_t* b) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint8_t* pa = reinterpret_cast<const uint8_t*>(a);
+    const uint8_t* pb = reinterpret_cast<const uint8_t*>(b);
+    uint8x16_t diff = vdupq_n_u8(0U);
+    for (size_t off = 0U; off < 128U; off += 16U) {
+        diff = vorrq_u8(diff, veorq_u8(vld1q_u8(pa + off), vld1q_u8(pb + off)));
+    }
+    return vmaxvq_u32(vreinterpretq_u32_u8(diff)) == 0U;
+#elif defined(__SSE2__)
+    const auto* pa = reinterpret_cast<const __m128i*>(a);
+    const auto* pb = reinterpret_cast<const __m128i*>(b);
+    __m128i diff = _mm_setzero_si128();
+    for (size_t i = 0U; i < 8U; ++i) {
+        diff = _mm_or_si128(
+            diff, _mm_xor_si128(_mm_loadu_si128(pa + i), _mm_loadu_si128(pb + i)));
+    }
+    return _mm_movemask_epi8(_mm_cmpeq_epi8(diff, _mm_setzero_si128())) == 0xFFFF;
+#else
+    return std::memcmp(a, b, 32U * sizeof(uint32_t)) == 0;
+#endif
+}
+
+inline bool WordsEqual26(const uint32_t* a, const uint32_t* b) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint8_t* pa = reinterpret_cast<const uint8_t*>(a);
+    const uint8_t* pb = reinterpret_cast<const uint8_t*>(b);
+    uint8x16_t diff = vdupq_n_u8(0U);
+    for (size_t off = 0U; off < 96U; off += 16U) {
+        diff = vorrq_u8(diff, veorq_u8(vld1q_u8(pa + off), vld1q_u8(pb + off)));
+    }
+    if (vmaxvq_u32(vreinterpretq_u32_u8(diff)) != 0U) return false;
+    uint64_t ta = 0U;
+    uint64_t tb = 0U;
+    std::memcpy(&ta, pa + 96U, 8U);
+    std::memcpy(&tb, pb + 96U, 8U);
+    return ta == tb;
+#elif defined(__SSE2__)
+    const auto* pa = reinterpret_cast<const __m128i*>(a);
+    const auto* pb = reinterpret_cast<const __m128i*>(b);
+    __m128i diff = _mm_setzero_si128();
+    for (size_t i = 0U; i < 6U; ++i) {
+        diff = _mm_or_si128(
+            diff, _mm_xor_si128(_mm_loadu_si128(pa + i), _mm_loadu_si128(pb + i)));
+    }
+    if (_mm_movemask_epi8(_mm_cmpeq_epi8(diff, _mm_setzero_si128())) != 0xFFFF) {
+        return false;
+    }
+    uint64_t ta = 0U;
+    uint64_t tb = 0U;
+    std::memcpy(&ta, a + 24U, 8U);
+    std::memcpy(&tb, b + 24U, 8U);
+    return ta == tb;
+#else
+    return std::memcmp(a, b, 26U * sizeof(uint32_t)) == 0;
+#endif
+}
 
 inline void HashLightingChunk(const uint32_t* words, size_t wordCount,
                               uint64_t& h0, uint64_t& h1) noexcept {
@@ -236,29 +300,74 @@ void DecodeUncachedInto(const RegisterSource& registers,
 
 struct FragmentLightingDecodeSlot {
     bool Valid = false;
-    bool PageIdsValid = false;
     uint64_t DataRevision = 0;
     uint64_t LightingHash = 0;
-    std::array<uint64_t, 5> PageIds{};
     std::array<uint32_t, kLightingRegisterCount> Lighting{};
     PicaFragmentLightingState State;
 };
 
+struct FragmentLightingPageL1Entry {
+    std::array<uint64_t, 5> PageIds{};
+    uint64_t DataRevision = 0U;
+    uint8_t SlotIndex = 0U;
+    bool Valid = false;
+};
+
 struct FragmentLightingDecodeCache {
-    static constexpr size_t kSlots = 16U;
-    std::array<FragmentLightingDecodeSlot, kSlots> Slots{};
-    std::array<uint8_t, kSlots> Order{
-        0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U,
-        8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U};
+    static constexpr size_t kContentSlots = 128U;
+    static constexpr size_t kHashBuckets = 512U;
+    static constexpr size_t kHashMask = kHashBuckets - 1U;
+    static constexpr size_t kPageL1Slots = 256U;
+    static_assert(kContentSlots <= 255U);
+    FragmentLightingPageL1Entry LastPage{};
+    std::array<FragmentLightingPageL1Entry, kPageL1Slots> PageL1{};
+    // Open-addressed index into Slots: 0 = empty, 1..kContentSlots = slotIdx+1.
+    // Load factor <= 25%, backward-shift deletion avoids tombstones and keeps
+    // all kContentSlots resident with zero set-associative conflict evictions.
+    std::array<uint8_t, kHashBuckets> HashIndex{};
+    uint8_t NextVictim = 0U;
+    std::array<FragmentLightingDecodeSlot, kContentSlots> Slots{};
     uint64_t LastReturnedRevision = 0;
 
-    void Promote(size_t pos) noexcept {
-        if (pos == 0U) return;
-        const uint8_t idx = Order[pos];
-        for (size_t i = pos; i > 0U; --i) {
-            Order[i] = Order[i - 1U];
+    void EraseFromIndex(uint8_t slotIdx, uint64_t lightingHash) noexcept {
+        const uint8_t target = static_cast<uint8_t>(slotIdx + 1U);
+        size_t pos = static_cast<size_t>(lightingHash) & kHashMask;
+        while (HashIndex[pos] != target) {
+            if (HashIndex[pos] == 0U) return;
+            pos = (pos + 1U) & kHashMask;
         }
-        Order[0] = idx;
+        size_t hole = pos;
+        size_t cur = (hole + 1U) & kHashMask;
+        while (HashIndex[cur] != 0U) {
+            const uint8_t curEntry = HashIndex[cur];
+            const size_t home =
+                static_cast<size_t>(Slots[curEntry - 1U].LightingHash) & kHashMask;
+            if (((hole - home) & kHashMask) < ((cur - home) & kHashMask)) {
+                HashIndex[hole] = curEntry;
+                hole = cur;
+            }
+            cur = (cur + 1U) & kHashMask;
+        }
+        HashIndex[hole] = 0U;
+    }
+
+    void InsertIntoIndex(uint8_t slotIdx, uint64_t lightingHash) noexcept {
+        size_t pos = static_cast<size_t>(lightingHash) & kHashMask;
+        while (HashIndex[pos] != 0U) {
+            pos = (pos + 1U) & kHashMask;
+        }
+        HashIndex[pos] = static_cast<uint8_t>(slotIdx + 1U);
+    }
+
+    uint8_t AllocateSlot() noexcept {
+        const uint8_t slotIdx = NextVictim;
+        NextVictim = static_cast<uint8_t>((slotIdx + 1U) & (kContentSlots - 1U));
+        auto& slot = Slots[slotIdx];
+        if (slot.Valid) {
+            EraseFromIndex(slotIdx, slot.LightingHash);
+            slot.Valid = false;
+        }
+        return slotIdx;
     }
 
     static void RefreshEnable(FragmentLightingDecodeSlot& slot,
@@ -273,6 +382,21 @@ struct FragmentLightingDecodeCache {
                     : 0U;
     }
 };
+
+inline size_t HashLightingPageIds(uint64_t p0, uint64_t p1, uint64_t p2,
+                                  uint64_t p3, uint64_t p4) noexcept {
+    constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
+    uint64_t h = (p0 ^ 0x243F6A8885A308D3ULL) * kMul;
+    h = (h ^ p1) * kMul;
+    h = (h ^ p2) * kMul;
+    h = (h ^ p3) * kMul;
+    h = (h ^ p4) * kMul;
+    h ^= h >> 30U;
+    h *= 0xBF58476D1CE4E5B9ULL;
+    h ^= h >> 27U;
+    return static_cast<size_t>(
+        h & (FragmentLightingDecodeCache::kPageL1Slots - 1U));
+}
 
 uint64_t NextGlobalLightingRevision() noexcept {
     static std::atomic<uint64_t> counter{0U};
@@ -295,8 +419,10 @@ uint64_t LastDecodedPicaFragmentLightingDataRevision() noexcept {
 
 // One draw decodes the same registers several times (feature analysis,
 // shader key, identity, uniforms). The decode is a pure function of the
-// registers named above, so a per-thread 16-slot MRU cache of [0x140..0x1D9]
-// returns exactly what decoding again would while refreshing 0x08F in place.
+// registers named above, so a per-thread O(1) PageL1 + conflict-free 128-slot
+// content cache of [0x140..0x1D9] returns exactly what decoding again would
+// while refreshing 0x08F in place without scanning or thrashing across
+// multi-material scenes.
 const PicaFragmentLightingState& DecodePicaFragmentLighting(
     std::span<const uint32_t> registers) {
     auto& cache = ThreadLightingDecodeCache();
@@ -308,28 +434,31 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     const uint32_t enable = registers[kEnableRegister];
     const uint32_t* lightingPtr = registers.data() + kFirstLightingRegister;
     const uint64_t lightingHash = HashLightingFlat(lightingPtr);
-    for (size_t pos = 0; pos < FragmentLightingDecodeCache::kSlots; ++pos) {
-        auto& slot = cache.Slots[cache.Order[pos]];
-        if (!slot.Valid) continue;
+    size_t bucket =
+        static_cast<size_t>(lightingHash) & FragmentLightingDecodeCache::kHashMask;
+    while (const uint8_t entry = cache.HashIndex[bucket]) {
+        auto& slot = cache.Slots[entry - 1U];
         if (slot.LightingHash == lightingHash &&
-            std::memcmp(lightingPtr, slot.Lighting.data(),
-                        kLightingRegisterCount * sizeof(uint32_t)) == 0) {
+            WordsEqual26(lightingPtr + 128U, slot.Lighting.data() + 128U) &&
+            WordsEqual32(lightingPtr, slot.Lighting.data()) &&
+            WordsEqual32(lightingPtr + 32U, slot.Lighting.data() + 32U) &&
+            WordsEqual32(lightingPtr + 64U, slot.Lighting.data() + 64U) &&
+            WordsEqual32(lightingPtr + 96U, slot.Lighting.data() + 96U)) {
             FragmentLightingDecodeCache::RefreshEnable(slot, enable);
-            cache.Promote(pos);
             cache.LastReturnedRevision = slot.DataRevision;
             return slot.State;
         }
+        bucket = (bucket + 1U) & FragmentLightingDecodeCache::kHashMask;
     }
-    const size_t victimPos = FragmentLightingDecodeCache::kSlots - 1U;
-    auto& slot = cache.Slots[cache.Order[victimPos]];
+    const uint8_t slotIdx = cache.AllocateSlot();
+    auto& slot = cache.Slots[slotIdx];
     DecodeUncachedInto(registers, slot.State);
-    slot.PageIdsValid = false;
     slot.LightingHash = lightingHash;
     std::memcpy(slot.Lighting.data(), lightingPtr,
                 kLightingRegisterCount * sizeof(uint32_t));
     slot.DataRevision = NextGlobalLightingRevision();
     slot.Valid = true;
-    cache.Promote(victimPos);
+    cache.InsertIntoIndex(slotIdx, lightingHash);
     cache.LastReturnedRevision = slot.DataRevision;
     return slot.State;
 }
@@ -354,33 +483,38 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     const bool allCacheable =
         ((p0 != kUncacheable) & (p1 != kUncacheable) & (p2 != kUncacheable) &
          (p3 != kUncacheable) & (p4 != kUncacheable)) != 0;
-    const auto matchesPageIds = [p0, p1, p2, p3, p4](
-                                    const FragmentLightingDecodeSlot& s) noexcept {
-        return ((s.PageIds[0] ^ p0) | (s.PageIds[1] ^ p1) |
-                (s.PageIds[2] ^ p2) | (s.PageIds[3] ^ p3) |
-                (s.PageIds[4] ^ p4)) == 0U;
-    };
+    size_t l1Idx = 0U;
     if (allCacheable) {
-        auto& mru = cache.Slots[cache.Order[0]];
-        if (mru.Valid && mru.PageIdsValid && matchesPageIds(mru)) {
-            FragmentLightingDecodeCache::RefreshEnable(mru, enable);
-            cache.LastReturnedRevision = mru.DataRevision;
-            dataRevisionOut = mru.DataRevision;
-            return mru.State;
-        }
-        for (size_t pos = 1U; pos < FragmentLightingDecodeCache::kSlots; ++pos) {
-            auto& slot = cache.Slots[cache.Order[pos]];
-            if (slot.Valid && slot.PageIdsValid && matchesPageIds(slot)) {
+        if (cache.LastPage.Valid &&
+            ((cache.LastPage.PageIds[0] ^ p0) | (cache.LastPage.PageIds[1] ^ p1) |
+             (cache.LastPage.PageIds[2] ^ p2) | (cache.LastPage.PageIds[3] ^ p3) |
+             (cache.LastPage.PageIds[4] ^ p4)) == 0U) {
+            auto& slot = cache.Slots[cache.LastPage.SlotIndex];
+            if (slot.Valid && slot.DataRevision == cache.LastPage.DataRevision) {
                 FragmentLightingDecodeCache::RefreshEnable(slot, enable);
-                cache.Promote(pos);
+                cache.LastReturnedRevision = slot.DataRevision;
+                dataRevisionOut = slot.DataRevision;
+                return slot.State;
+            }
+        }
+        l1Idx = HashLightingPageIds(p0, p1, p2, p3, p4);
+        const auto& tag = cache.PageL1[l1Idx];
+        if (tag.Valid &&
+            ((tag.PageIds[0] ^ p0) | (tag.PageIds[1] ^ p1) |
+             (tag.PageIds[2] ^ p2) | (tag.PageIds[3] ^ p3) |
+             (tag.PageIds[4] ^ p4)) == 0U) {
+            auto& slot = cache.Slots[tag.SlotIndex];
+            if (slot.Valid && slot.DataRevision == tag.DataRevision) {
+                cache.LastPage = tag;
+                FragmentLightingDecodeCache::RefreshEnable(slot, enable);
                 cache.LastReturnedRevision = slot.DataRevision;
                 dataRevisionOut = slot.DataRevision;
                 return slot.State;
             }
         }
     }
-    const std::array<uint64_t, 5> pageIds{p0, p1, p2, p3, p4};
     constexpr size_t kLastPageWords = kLightingRegisterCount - 128U;
+    static_assert(kLastPageWords == 26U);
     const uint32_t* const page10 = registers.Page(10U).data();
     const uint32_t* const page11 = registers.Page(11U).data();
     const uint32_t* const page12 = registers.Page(12U).data();
@@ -388,45 +522,49 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     const uint32_t* const page14 = registers.Page(14U).data();
     const uint64_t lightingHash =
         HashLightingPaged(page10, page11, page12, page13, page14);
-    for (size_t pos = 0; pos < FragmentLightingDecodeCache::kSlots; ++pos) {
-        auto& slot = cache.Slots[cache.Order[pos]];
-        if (!slot.Valid || slot.LightingHash != lightingHash) continue;
-        if (std::memcmp(page14, slot.Lighting.data() + 128U,
-                        kLastPageWords * sizeof(uint32_t)) == 0 &&
-            std::memcmp(page10, slot.Lighting.data(),
-                        32U * sizeof(uint32_t)) == 0 &&
-            std::memcmp(page11, slot.Lighting.data() + 32U,
-                        32U * sizeof(uint32_t)) == 0 &&
-            std::memcmp(page12, slot.Lighting.data() + 64U,
-                        32U * sizeof(uint32_t)) == 0 &&
-            std::memcmp(page13, slot.Lighting.data() + 96U,
-                        32U * sizeof(uint32_t)) == 0) {
+    size_t bucket =
+        static_cast<size_t>(lightingHash) & FragmentLightingDecodeCache::kHashMask;
+    while (const uint8_t entry = cache.HashIndex[bucket]) {
+        const uint8_t slotIdx = static_cast<uint8_t>(entry - 1U);
+        auto& slot = cache.Slots[slotIdx];
+        if (slot.LightingHash == lightingHash &&
+            WordsEqual26(page14, slot.Lighting.data() + 128U) &&
+            WordsEqual32(page10, slot.Lighting.data()) &&
+            WordsEqual32(page11, slot.Lighting.data() + 32U) &&
+            WordsEqual32(page12, slot.Lighting.data() + 64U) &&
+            WordsEqual32(page13, slot.Lighting.data() + 96U)) {
             if (allCacheable) {
-                slot.PageIds = pageIds;
-                slot.PageIdsValid = true;
+                const FragmentLightingPageL1Entry tag{
+                    {p0, p1, p2, p3, p4}, slot.DataRevision, slotIdx, true};
+                cache.PageL1[l1Idx] = tag;
+                cache.LastPage = tag;
             }
             FragmentLightingDecodeCache::RefreshEnable(slot, enable);
-            cache.Promote(pos);
             cache.LastReturnedRevision = slot.DataRevision;
             dataRevisionOut = slot.DataRevision;
             return slot.State;
         }
+        bucket = (bucket + 1U) & FragmentLightingDecodeCache::kHashMask;
     }
-    const size_t victimPos = FragmentLightingDecodeCache::kSlots - 1U;
-    auto& slot = cache.Slots[cache.Order[victimPos]];
+    const uint8_t slotIdx = cache.AllocateSlot();
+    auto& slot = cache.Slots[slotIdx];
     DecodeUncachedInto(registers, slot.State);
-    slot.PageIds = pageIds;
-    slot.PageIdsValid = allCacheable;
     slot.LightingHash = lightingHash;
-    for (size_t p = 0; p < 4U; ++p) {
-        std::memcpy(slot.Lighting.data() + p * 32U,
-                    registers.Page(10U + p).data(), 32U * sizeof(uint32_t));
-    }
-    std::memcpy(slot.Lighting.data() + 128U, registers.Page(14U).data(),
+    std::memcpy(slot.Lighting.data(), page10, 32U * sizeof(uint32_t));
+    std::memcpy(slot.Lighting.data() + 32U, page11, 32U * sizeof(uint32_t));
+    std::memcpy(slot.Lighting.data() + 64U, page12, 32U * sizeof(uint32_t));
+    std::memcpy(slot.Lighting.data() + 96U, page13, 32U * sizeof(uint32_t));
+    std::memcpy(slot.Lighting.data() + 128U, page14,
                 kLastPageWords * sizeof(uint32_t));
     slot.DataRevision = NextGlobalLightingRevision();
     slot.Valid = true;
-    cache.Promote(victimPos);
+    cache.InsertIntoIndex(slotIdx, lightingHash);
+    if (allCacheable) {
+        const FragmentLightingPageL1Entry tag{
+            {p0, p1, p2, p3, p4}, slot.DataRevision, slotIdx, true};
+        cache.PageL1[l1Idx] = tag;
+        cache.LastPage = tag;
+    }
     cache.LastReturnedRevision = slot.DataRevision;
     dataRevisionOut = slot.DataRevision;
     return slot.State;

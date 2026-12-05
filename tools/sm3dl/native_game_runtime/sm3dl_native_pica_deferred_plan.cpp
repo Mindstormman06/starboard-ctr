@@ -87,11 +87,16 @@ void Sm3dlPicaDeferredPlanBuilder::BatchRecycler::operator()(
     Sm3dlPicaDeferredPlanBatch* batch) const noexcept {
     using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
     // Release what the batch still references (submission snapshots, plans
-    // nobody took) but keep every vector's capacity.
+    // nobody took) but keep every vector's capacity. When PlansFromSwap is set,
+    // Plans holds only placeholders whose Deferred pointers were already cleared
+    // in TryResolveWholeBatch; leave their teardown to the worker thread off-lock
+    // so resolve_rt never pays for clearing 140 placeholder plans on the render thread.
     batch->Submissions.clear();
-    for (size_t index = 0; index < batch->Status.size(); ++index) {
-        if (batch->Status[index] == Status::Built) {
-            batch->Plans[index].ReleasePayloads();
+    if (!batch->PlansFromSwap) {
+        for (size_t index = 0; index < batch->Status.size(); ++index) {
+            if (batch->Status[index] == Status::Built) {
+                batch->Plans[index].ReleasePayloads();
+            }
         }
     }
     batch->Status.clear();
@@ -196,7 +201,12 @@ void Sm3dlPicaDeferredPlanBuilder::Publish(
     {
         // Ownership barrier: everything the guest thread wrote into the batch
         // happens before any build of it.
-        std::lock_guard buildLock(mBuildMutex);
+        std::unique_lock buildLock(mBuildMutex, std::defer_lock);
+        if (!buildLock.try_lock()) {
+            mConsumerWaiting.fetch_add(1U, std::memory_order_relaxed);
+            buildLock.lock();
+            mConsumerWaiting.fetch_sub(1U, std::memory_order_relaxed);
+        }
         batch->Published = true;
     }
     if (!mWorker) {
@@ -232,12 +242,18 @@ void Sm3dlPicaDeferredPlanBuilder::Publish(
 
 void Sm3dlPicaDeferredPlanBuilder::LockBuild(
     std::unique_lock<std::mutex>& lock, std::atomic<uint64_t>& waits,
-    std::atomic<uint64_t>& nanoseconds) {
+    std::atomic<uint64_t>& nanoseconds, bool isConsumer) {
     if (lock.try_lock()) {
         return;
     }
     const auto started = std::chrono::steady_clock::now();
+    if (isConsumer) {
+        mConsumerWaiting.fetch_add(1U, std::memory_order_relaxed);
+    }
     lock.lock();
+    if (isConsumer) {
+        mConsumerWaiting.fetch_sub(1U, std::memory_order_relaxed);
+    }
     waits.fetch_add(1U, std::memory_order_relaxed);
     nanoseconds.fetch_add(NanosecondsSince(started), std::memory_order_relaxed);
 }
@@ -293,20 +309,27 @@ void RunPredecodeJobs(std::vector<PredecodeJob>& jobs) {
     jobs.clear();
 }
 
+// Maximum consecutive slots the worker builds per mBuildMutex acquisition when
+// no consumer thread is waiting. Cuts lock/clock overhead while yielding after
+// the in-flight draw whenever the render or guest thread wants mBuildMutex.
+constexpr size_t kWorkerChunkSize = 8U;
+
 } // namespace
 
-uint64_t Sm3dlPicaDeferredPlanBuilder::BuildSlotLocked(
-    Sm3dlPicaDeferredPlanBatch& batch, size_t index) {
-    using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
-    if (batch.Status[index] != Status::Pending) {
-        return 0U;
+void Sm3dlPicaDeferredPlanBuilder::EnsureBatchPlanStorageLocked(
+    Sm3dlPicaDeferredPlanBatch& batch) {
+    const size_t needed = batch.Status.size();
+    if (batch.Plans.empty() && needed != 0U) {
+        auto warm = Sm3dlPicaPlanVector::TakeWarmPlans();
+        if (!warm.empty()) {
+            batch.Plans = std::move(warm);
+        }
     }
-    const auto started = std::chrono::steady_clock::now();
-    if (batch.Plans.size() < batch.Status.size()) {
+    if (batch.Plans.size() < needed) {
         // Plans are several kilobytes each: grown by a builder (never on the
-        // guest thread) and kept by the recycled batch.
-        batch.Plans.reserve(batch.Status.size());
-        while (batch.Plans.size() < batch.Status.size()) {
+        // guest thread) and kept by the recycled batch or warm spare pool.
+        batch.Plans.reserve(needed);
+        while (batch.Plans.size() < needed) {
             auto& slotPlan =
                 batch.Plans.emplace_back(Sm3dlPicaUninitializedTag{});
             // Keep State initialized once on first vector growth so any later
@@ -314,10 +337,20 @@ uint64_t Sm3dlPicaDeferredPlanBuilder::BuildSlotLocked(
             // State (placeholders already hold State from FillDeferredPlan).
             slotPlan.State = {};
         }
-        batch.Errors.resize(batch.Status.size());
     }
-    if (batch.StrictIdentities.size() < batch.Status.size()) {
-        batch.StrictIdentities.resize(batch.Status.size(), 0U);
+    if (batch.Errors.size() < needed) {
+        batch.Errors.resize(needed);
+    }
+    if (batch.StrictIdentities.size() < needed) {
+        batch.StrictIdentities.resize(needed, 0U);
+    }
+}
+
+bool Sm3dlPicaDeferredPlanBuilder::BuildSlotLockedUntimed(
+    Sm3dlPicaDeferredPlanBatch& batch, size_t index) {
+    using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
+    if (batch.Status[index] != Status::Pending) {
+        return false;
     }
     batch.Errors[index].clear();
     bool built = false;
@@ -341,8 +374,7 @@ uint64_t Sm3dlPicaDeferredPlanBuilder::BuildSlotLocked(
     // when the batch is recycled (or cleared below once every slot is built).
     batch.Submissions[index].Resources.clear();
     batch.Status[index] = built ? Status::Built : Status::Failed;
-    const uint64_t spent = NanosecondsSince(started);
-    return spent != 0U ? spent : 1U;
+    return true;
 }
 
 void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
@@ -356,6 +388,7 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
     // submissions are destroyed here, outside locks, instead of on the render
     // thread when BatchRecycler runs.
     std::vector<Sm3dlPicaDrawSubmission> discardSubmissions;
+    std::vector<Sm3dlPicaVulkanDrawPlan> discardPlaceholders;
     for (;;) {
         std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch;
         {
@@ -378,9 +411,12 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
         uint64_t builds = 0U;
         uint64_t nanoseconds = 0U;
         bool stopping = false;
+        bool storageReady = false;
         std::vector<PredecodeJob> predecode;
         const size_t slotCount = batch->Status.size();
-        for (size_t index = 0; index < slotCount; ++index) {
+        const bool predecodeEnabled =
+            mPredecodeTextures.load(std::memory_order_relaxed);
+        for (size_t index = 0; index < slotCount;) {
             // Nobody holds a placeholder of this batch any more (a dropped
             // frame, a reset): nothing left worth building.
             if (batch.use_count() <= 2) {
@@ -392,28 +428,57 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
             }
             std::unique_lock buildLock(mBuildMutex, std::defer_lock);
             LockBuild(buildLock, mWorkerLockWaits, mWorkerLockWaitNanoseconds);
-            const uint64_t spent = BuildSlotLocked(*batch, index);
-            if (spent != 0U) {
-                ++builds;
-                nanoseconds += spent;
-                if (mPredecodeTextures.load(std::memory_order_relaxed) && batch->Status[index] ==
-                        Sm3dlPicaDeferredPlanBatch::SlotStatus::Built) {
-                    CollectPredecodeJobs(batch->Plans[index], predecode);
+            if (!storageReady) {
+                if (batch->PlansFromSwap) {
+                    discardPlaceholders.swap(batch->Plans);
+                    batch->PlansFromSwap = false;
+                }
+                EnsureBatchPlanStorageLocked(*batch);
+                storageReady = true;
+            }
+            const auto chunkStart = std::chrono::steady_clock::now();
+            uint64_t chunkBuilds = 0U;
+            size_t chunkCount = 0U;
+            while (index < slotCount && chunkCount < kWorkerChunkSize) {
+                if (BuildSlotLockedUntimed(*batch, index)) {
+                    ++chunkBuilds;
+                    if (predecodeEnabled &&
+                        batch->Status[index] ==
+                            Sm3dlPicaDeferredPlanBatch::SlotStatus::Built) {
+                        CollectPredecodeJobs(batch->Plans[index], predecode);
+                    }
+                }
+                ++index;
+                ++chunkCount;
+                if (index == slotCount) {
+                    if (!batch->Submissions.empty()) {
+                        // Every Pending slot has transitioned to Built, Failed,
+                        // or Taken; swap Submissions out under the existing
+                        // lock so destruction happens off-lock here instead of
+                        // on the render thread inside BatchRecycler.
+                        discardSubmissions.swap(batch->Submissions);
+                    }
+                    batch->WorkerCompleted.store(true,
+                                                 std::memory_order_release);
+                    break;
+                }
+                if (!predecode.empty() ||
+                    mConsumerWaiting.load(std::memory_order_relaxed) != 0U ||
+                    mStopRequested.load(std::memory_order_relaxed) ||
+                    batch.use_count() <= 2) {
+                    break;
                 }
             }
-            if (index + 1U == slotCount) {
-                if (!batch->Submissions.empty()) {
-                    // Every Pending slot has transitioned to Built, Failed, or
-                    // Taken; swap Submissions out under the existing lock so
-                    // destruction happens off-lock here instead of on the render
-                    // thread inside BatchRecycler.
-                    discardSubmissions.swap(batch->Submissions);
-                }
-                batch->WorkerCompleted.store(true, std::memory_order_release);
+            if (chunkBuilds != 0U) {
+                const uint64_t spent = NanosecondsSince(chunkStart);
+                builds += chunkBuilds;
+                nanoseconds += spent >= chunkBuilds ? spent : chunkBuilds;
             }
             buildLock.unlock();
             // Outside the lock: the renderer may build or take plans meanwhile.
-            RunPredecodeJobs(predecode);
+            if (!predecode.empty()) {
+                RunPredecodeJobs(predecode);
+            }
         }
         mWorkerBuilds.fetch_add(builds, std::memory_order_relaxed);
         mWorkerNanoseconds.fetch_add(nanoseconds, std::memory_order_relaxed);
@@ -428,6 +493,9 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
         }
         batch.reset();
         discardSubmissions.clear();
+        if (!discardPlaceholders.empty()) {
+            Sm3dlPicaPlanVector::RecycleEmptyPlans(discardPlaceholders);
+        }
     }
 }
 
@@ -493,7 +561,7 @@ class DeferredPlanResolver {
             mLock = std::unique_lock<std::mutex>(mBuilder->mBuildMutex,
                                                  std::defer_lock);
             mBuilder->LockBuild(mLock, mBuilder->mConsumerLockWaits,
-                                mBuilder->mConsumerLockWaitNanoseconds);
+                                mBuilder->mConsumerLockWaitNanoseconds, true);
             mResolved = 0U;
             mBuiltHere = false;
         }
@@ -634,7 +702,7 @@ class DeferredPlanResolver {
         Sm3dlPicaDeferredPlanBuilder* const builder = batch->Builder;
         std::unique_lock<std::mutex> lock(builder->mBuildMutex, std::defer_lock);
         builder->LockBuild(lock, builder->mConsumerLockWaits,
-                           builder->mConsumerLockWaitNanoseconds);
+                           builder->mConsumerLockWaitNanoseconds, true);
         bool canSwap =
             batch->Published && batch->PlaceholderCount == count &&
             batch->Status.size() >= count && batch->Plans.size() >= count &&
@@ -655,6 +723,7 @@ class DeferredPlanResolver {
                 frame.Draws[i].Deferred.reset();
             }
             frame.Draws.swap(batch->Plans);
+            batch->PlansFromSwap = true;
             if (needIdentities) {
                 frame.StrictDrawIdentities.swap(batch->StrictIdentities);
             }

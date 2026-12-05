@@ -78,13 +78,60 @@ int main() {
                 }
             }
         }
-        // 17th config evicts LRU slot (config 0) while matching fresh decode.
+        // 17th config matches fresh decode.
         const auto cached17 = Signature(DecodePicaFragmentLighting(configs[16U]));
         std::vector<uint32_t> fresh17;
         std::thread([&] { fresh17 = Signature(DecodePicaFragmentLighting(configs[16U])); }).join();
         if (cached17 != fresh17) {
             std::printf("17th config mismatch\n");
             ++failures;
+        }
+    }
+    // 128 distinct lighting configurations must stay resident without conflict
+    // thrash, and evicting past 128 entries must keep HashIndex consistent.
+    {
+        std::vector<std::vector<uint32_t>> configs(160U, std::vector<uint32_t>(0x300, 0U));
+        for (size_t c = 0U; c < configs.size(); ++c) {
+            configs[c][0x08FU] = 1U;
+            configs[c][0x142U] = 0x00302010U + static_cast<uint32_t>(c) * 0x00030507U;
+            configs[c][0x1C0U] = 0x00403020U + static_cast<uint32_t>(c) * 0x00050301U;
+            configs[c][0x1C2U] = static_cast<uint32_t>(c & 7U);
+        }
+        std::vector<uint64_t> revisions(128U, 0U);
+        for (size_t c = 0U; c < 128U; ++c) {
+            (void)DecodePicaFragmentLighting(configs[c]);
+            revisions[c] = LastDecodedPicaFragmentLightingDataRevision();
+        }
+        for (int round = 0; round < 2; ++round) {
+            for (size_t c = 0U; c < 128U; ++c) {
+                (void)DecodePicaFragmentLighting(configs[c]);
+                if (LastDecodedPicaFragmentLightingDataRevision() != revisions[c]) {
+                    std::printf("128-slot thrash at round %d config %zu\n", round, c);
+                    ++failures;
+                }
+            }
+        }
+        // Push 32 more configs to exercise backward-shift deletion in HashIndex,
+        // then verify remaining 96 resident entries keep their revisions and all
+        // 160 configs still decode identically to a fresh thread.
+        for (size_t c = 128U; c < 160U; ++c) {
+            (void)DecodePicaFragmentLighting(configs[c]);
+        }
+        for (size_t c = 32U; c < 128U; ++c) {
+            (void)DecodePicaFragmentLighting(configs[c]);
+            if (LastDecodedPicaFragmentLightingDataRevision() != revisions[c]) {
+                std::printf("post-eviction thrash at config %zu\n", c);
+                ++failures;
+            }
+        }
+        for (size_t c = 0U; c < 160U; c += 17U) {
+            const auto cached = Signature(DecodePicaFragmentLighting(configs[c]));
+            std::vector<uint32_t> fresh;
+            std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(configs[c])); }).join();
+            if (cached != fresh) {
+                std::printf("post-eviction mismatch at config %zu\n", c);
+                ++failures;
+            }
         }
     }
     std::printf("%s (%d steps outside the decoded range)\n", failures ? "FAILED" : "lighting memo matches fresh decode", hits);

@@ -177,6 +177,7 @@ void ResolveRasterAndPipelineIds(
     Sm3dlPicaVulkanShaderSourceCache& shaderCache,
     uint64_t& rasterStateIdOut,
     uint64_t& pipelineIdOut) {
+    static_assert(std::endian::native == std::endian::little);
     static_assert(sizeof(Sm3dlPicaVertexAttributeState) == 3U &&
                   alignof(Sm3dlPicaVertexAttributeState) == 1U);
     static_assert(sizeof(state.VertexInput.Attributes) == 48U);
@@ -184,162 +185,242 @@ void ResolveRasterAndPipelineIds(
                   offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 1U);
     static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) ==
                   offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 2U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) + 12U ==
+                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 14U);
+    static_assert(offsetof(Sm3dlPicaOutputMergerState, ColorWriteMask) == 1U);
+    static_assert(offsetof(Sm3dlPicaOutputMergerState, LogicOperation) == 2U);
+    static_assert(offsetof(Sm3dlPicaOutputMergerState, Depth) == 3U);
+    static_assert(offsetof(Sm3dlPicaDepthState, WriteEnabled) == 1U &&
+                  offsetof(Sm3dlPicaDepthState, Compare) == 2U);
+    static_assert(offsetof(Sm3dlPicaOutputMergerState, Stencil) == 6U);
+    static_assert(offsetof(Sm3dlPicaStencilState, Compare) == 1U &&
+                  offsetof(Sm3dlPicaStencilState, CompareMask) == 3U &&
+                  offsetof(Sm3dlPicaStencilState, WriteMask) == 4U &&
+                  offsetof(Sm3dlPicaStencilState, Fail) == 5U &&
+                  offsetof(Sm3dlPicaStencilState, DepthFail) == 6U &&
+                  offsetof(Sm3dlPicaStencilState, Pass) == 7U);
+    static_assert(offsetof(Sm3dlPicaBlendState, ColorEquation) == 1U &&
+                  offsetof(Sm3dlPicaBlendState, AlphaEquation) == 2U &&
+                  offsetof(Sm3dlPicaBlendState, SourceColor) == 3U &&
+                  offsetof(Sm3dlPicaBlendState, DestinationColor) == 4U &&
+                  offsetof(Sm3dlPicaBlendState, SourceAlpha) == 5U &&
+                  offsetof(Sm3dlPicaBlendState, DestinationAlpha) == 6U);
+    static_assert(offsetof(Sm3dlPicaFramebufferState, DepthFormat) ==
+                  offsetof(Sm3dlPicaFramebufferState, ColorFormat) + 1U);
+    static_assert(offsetof(Sm3dlPicaFramebufferState, Flipped) ==
+                  offsetof(Sm3dlPicaFramebufferState, ColorFormat) + 2U);
+    static_assert(offsetof(Sm3dlPicaFramebufferState, ColorWriteEnabled) ==
+                  offsetof(Sm3dlPicaFramebufferState, ColorFormat) + 3U);
+    static_assert(offsetof(Sm3dlPicaTextureState, WrapT) ==
+                  offsetof(Sm3dlPicaTextureState, WrapS) + 1U);
+    static_assert(offsetof(Sm3dlPicaTextureState, MinLinear) ==
+                  offsetof(Sm3dlPicaTextureState, WrapS) + 2U);
+    static_assert(offsetof(Sm3dlPicaTextureState, MagLinear) ==
+                  offsetof(Sm3dlPicaTextureState, WrapS) + 3U);
 
     const uint32_t* page8 = packet.Registers.PageData(0x100U >> 5U);
     std::array<uint64_t, 4> regs64;
     std::memcpy(regs64.data(), page8, sizeof(regs64));
 
-    const uint64_t s0 =
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.Topology) & 3U)) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.CullMode) & 3U) << 2U) |
-        (static_cast<uint64_t>(state.VertexInput.AttributeCount) << 4U) |
-        (static_cast<uint64_t>(state.VertexInput.Indexed ? 1U : 0U) << 12U) |
-        (static_cast<uint64_t>(state.VertexInput.IndicesAre16Bit ? 1U : 0U) << 13U) |
-        (static_cast<uint64_t>(state.Framebuffer.ColorFormat) << 14U) |
-        (static_cast<uint64_t>(state.Framebuffer.DepthFormat) << 22U) |
-        (static_cast<uint64_t>(state.Framebuffer.Flipped ? 1U : 0U) << 30U) |
-        (static_cast<uint64_t>(state.Framebuffer.ColorWriteEnabled ? 1U : 0U) << 31U) |
-        (static_cast<uint64_t>(state.Framebuffer.DepthStencilWriteEnabled ? 1U : 0U) << 32U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.Scissor.Mode) & 3U) << 33U) |
-        (static_cast<uint64_t>(state.OutputMerger.FragmentOperationMode) << 35U) |
-        (static_cast<uint64_t>(state.OutputMerger.ColorWriteMask) << 43U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.LogicOperation) & 0xFU) << 51U) |
-        (static_cast<uint64_t>(state.OutputMerger.Depth.TestEnabled ? 1U : 0U) << 55U) |
-        (static_cast<uint64_t>(state.OutputMerger.Depth.WriteEnabled ? 1U : 0U) << 56U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Depth.Compare) & 7U) << 57U) |
-        (static_cast<uint64_t>(state.OutputMerger.Stencil.Enabled ? 1U : 0U) << 60U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Stencil.Compare) & 7U) << 61U);
+    uint64_t om0 = 0U;
+    std::memcpy(&om0, &state.OutputMerger.FragmentOperationMode, 8U);
+    uint32_t blLo = 0U;
+    uint16_t blMid = 0U;
+    std::memcpy(&blLo, &state.OutputMerger.Blend.Enabled, 4U);
+    std::memcpy(&blMid, &state.OutputMerger.Blend.DestinationColor, 2U);
+    uint32_t stLo = 0U;
+    std::memcpy(&stLo, &state.OutputMerger.Stencil.CompareMask, 4U);
+    uint32_t fbLo = 0U;
+    std::memcpy(&fbLo, &state.Framebuffer.ColorFormat, 4U);
+    uint32_t t0 = 0U;
+    uint32_t t1 = 0U;
+    uint32_t t2 = 0U;
+    std::memcpy(&t0, &state.Textures[0].WrapS, 4U);
+    std::memcpy(&t1, &state.Textures[1].WrapS, 4U);
+    std::memcpy(&t2, &state.Textures[2].WrapS, 4U);
 
-    const uint64_t s1 =
-        (static_cast<uint64_t>(state.OutputMerger.Stencil.CompareMask)) |
-        (static_cast<uint64_t>(state.OutputMerger.Stencil.WriteMask) << 8U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Stencil.Fail) & 7U) << 16U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Stencil.DepthFail) & 7U) << 19U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Stencil.Pass) & 7U) << 22U) |
-        (static_cast<uint64_t>(state.OutputMerger.Blend.Enabled ? 1U : 0U) << 25U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.ColorEquation) & 7U) << 26U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.AlphaEquation) & 7U) << 29U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.SourceColor) & 0xFU) << 32U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.DestinationColor) & 0xFU) << 36U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.SourceAlpha) & 0xFU) << 40U) |
-        (static_cast<uint64_t>(static_cast<uint8_t>(state.OutputMerger.Blend.DestinationAlpha) & 0xFU) << 44U);
-
-    const auto packTex = [](const Sm3dlPicaTextureState& tex) noexcept -> uint64_t {
-        return static_cast<uint64_t>(tex.WrapS) |
-               (static_cast<uint64_t>(tex.WrapT) << 8U) |
-               (static_cast<uint64_t>(tex.MinLinear ? 1U : 0U) << 16U) |
-               (static_cast<uint64_t>(tex.MagLinear ? 1U : 0U) << 17U);
+    const std::array<uint64_t, 5> scalars{
+        om0,
+        static_cast<uint64_t>(blLo) |
+            (static_cast<uint64_t>(blMid) << 32U) |
+            (static_cast<uint64_t>(
+                 static_cast<uint8_t>(state.OutputMerger.Blend.DestinationAlpha))
+             << 48U) |
+            (static_cast<uint64_t>(static_cast<uint8_t>(state.Topology)) << 56U),
+        static_cast<uint64_t>(stLo) |
+            (static_cast<uint64_t>(
+                 static_cast<uint8_t>(state.OutputMerger.Stencil.Pass))
+             << 32U) |
+            (static_cast<uint64_t>(
+                 state.Framebuffer.DepthStencilWriteEnabled ? 1U : 0U)
+             << 40U) |
+            (static_cast<uint64_t>(state.VertexInput.AttributeCount) << 48U) |
+            (static_cast<uint64_t>(static_cast<uint8_t>(state.CullMode)) << 56U),
+        static_cast<uint64_t>(fbLo) | (static_cast<uint64_t>(t2) << 32U),
+        static_cast<uint64_t>(t0) | (static_cast<uint64_t>(t1) << 32U),
     };
-    const uint64_t s2 = packTex(state.Textures[0]) |
-                        (packTex(state.Textures[1]) << 18U) |
-                        (packTex(state.Textures[2]) << 36U);
 
     std::array<uint64_t, 6> attrs64;
     std::memcpy(attrs64.data(), state.VertexInput.Attributes.data(),
                 sizeof(attrs64));
 
-    constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
-    uint64_t h0 = (0x243F6A8885A308D3ULL ^ s0) * kMul;
-    uint64_t h1 = (0x13198A2E03707344ULL ^ s1) * kMul;
-    uint64_t h2 = (0xA4093822299F31D0ULL ^ s2) * kMul;
-    uint64_t h3 = (0x082EFA98EC4E6C89ULL ^ regs64[0]) * kMul;
-    h0 = (h0 ^ regs64[1]) * kMul;
-    h1 = (h1 ^ regs64[2]) * kMul;
-    h2 = (h2 ^ regs64[3]) * kMul;
-    h3 = (h3 ^ attrs64[0]) * kMul;
-    h0 = (h0 ^ attrs64[1]) * kMul;
-    h1 = (h1 ^ attrs64[2]) * kMul;
-    h2 = (h2 ^ attrs64[3]) * kMul;
-    h3 = (h3 ^ attrs64[4]) * kMul;
-    h0 = (h0 ^ attrs64[5]) * kMul;
-
-    static_assert(std::endian::native == std::endian::little);
-    static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) + 12U ==
-                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 14U);
-    const auto readLoaderWords = [](const Sm3dlPicaVertexLoaderState& loader) noexcept
-        -> Sm3dlPicaVulkanCachedRasterState::LoaderWords {
-        const uint8_t* ptr = &loader.ByteStride;
+    std::array<Sm3dlPicaVulkanCachedRasterState::LoaderWords, 12> activeLoaders;
+    uint16_t nonZeroLoaderMask = 0U;
+    for (size_t i = 0; i < 12U; ++i) {
+        const uint8_t* ptr = &state.VertexInput.Loaders[i].ByteStride;
         uint64_t lo = 0U;
         uint64_t hi = 0U;
         std::memcpy(&lo, ptr, 8U);
         std::memcpy(&hi, ptr + 6U, 8U);
-        return {lo, hi >> 16U};
-    };
-
-    uint16_t nonZeroLoaderMask = 0U;
-    for (size_t i = 0; i < 12U; ++i) {
-        const auto lw = readLoaderWords(state.VertexInput.Loaders[i]);
-        if ((lw.Lo | lw.Hi) != 0U) {
+        hi >>= 16U;
+        if ((lo | hi) != 0U) {
             nonZeroLoaderMask |= static_cast<uint16_t>(1U << i);
-            h1 = (h1 ^ lw.Lo ^ (static_cast<uint64_t>(i) << 56U)) * kMul;
-            h2 = (h2 ^ lw.Hi) * kMul;
+            activeLoaders[i] = {lo, hi};
         }
     }
-    const uint64_t h = (h0 ^ (h1 >> 17U)) ^ (h2 * 0xBF58476D1CE4E5B9ULL) ^
-                       ((h3 ^ nonZeroLoaderMask) * 0x94D049BB133111EBULL);
 
-    auto& slot = shaderCache.RasterStateCache[
-        MixPlanHash64(h) & (Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots - 1U)];
-    const uint64_t diff =
-        (slot.NonZeroLoaderMask ^ nonZeroLoaderMask) |
-        (slot.Scalar0 ^ s0) | (slot.Scalar1 ^ s1) | (slot.Scalar2 ^ s2) |
-        (slot.Regs100To107[0] ^ regs64[0]) |
-        (slot.Regs100To107[1] ^ regs64[1]) |
-        (slot.Regs100To107[2] ^ regs64[2]) |
-        (slot.Regs100To107[3] ^ regs64[3]) |
-        (slot.Attributes[0] ^ attrs64[0]) |
-        (slot.Attributes[1] ^ attrs64[1]) |
-        (slot.Attributes[2] ^ attrs64[2]) |
-        (slot.Attributes[3] ^ attrs64[3]) |
-        (slot.Attributes[4] ^ attrs64[4]) |
-        (slot.Attributes[5] ^ attrs64[5]);
-    bool hit = slot.Valid && diff == 0U;
-    if (hit && nonZeroLoaderMask != 0U) {
-        uint64_t loaderDiff = 0U;
-        for (uint32_t m = nonZeroLoaderMask; m != 0U; m &= m - 1U) {
-            const size_t i = static_cast<size_t>(std::countr_zero(m));
-            const auto lw = readLoaderWords(state.VertexInput.Loaders[i]);
-            loaderDiff |= (slot.Loaders[i].Lo ^ lw.Lo) |
-                          (slot.Loaders[i].Hi ^ lw.Hi);
+    const uint64_t meta =
+        static_cast<uint64_t>(nonZeroLoaderMask) |
+        (static_cast<uint64_t>(state.VertexInput.Indexed ? 1U : 0U) << 16U) |
+        (static_cast<uint64_t>(state.VertexInput.IndicesAre16Bit ? 1U : 0U) << 17U) |
+        (static_cast<uint64_t>(static_cast<uint8_t>(state.Scissor.Mode)) << 24U);
+
+    const auto matchesRasterSlot =
+        [&](const Sm3dlPicaVulkanCachedRasterState& slot) noexcept -> bool {
+        if (!slot.Valid || slot.Meta != meta) {
+            return false;
         }
-        hit = loaderDiff == 0U;
-    }
-    if (hit) {
-        rasterStateIdOut = slot.RasterStateId;
-        for (const auto& entry : slot.Pipelines) {
-            if (entry.PipelineId != 0U &&
-                entry.VertexProgramId == vertexProgramId &&
-                entry.FragmentProgramId == fragmentProgramId) {
-                pipelineIdOut = entry.PipelineId;
-                return;
+        const uint64_t diff =
+            (slot.Scalars[0] ^ scalars[0]) | (slot.Scalars[1] ^ scalars[1]) |
+            (slot.Scalars[2] ^ scalars[2]) | (slot.Scalars[3] ^ scalars[3]) |
+            (slot.Scalars[4] ^ scalars[4]) |
+            (slot.Regs100To107[0] ^ regs64[0]) |
+            (slot.Regs100To107[1] ^ regs64[1]) |
+            (slot.Regs100To107[2] ^ regs64[2]) |
+            (slot.Regs100To107[3] ^ regs64[3]) |
+            (slot.Attributes[0] ^ attrs64[0]) |
+            (slot.Attributes[1] ^ attrs64[1]) |
+            (slot.Attributes[2] ^ attrs64[2]) |
+            (slot.Attributes[3] ^ attrs64[3]) |
+            (slot.Attributes[4] ^ attrs64[4]) |
+            (slot.Attributes[5] ^ attrs64[5]);
+        if (diff != 0U) {
+            return false;
+        }
+        if (nonZeroLoaderMask != 0U) {
+            uint64_t loaderDiff = 0U;
+            for (uint32_t m = nonZeroLoaderMask; m != 0U; m &= m - 1U) {
+                const size_t i = static_cast<size_t>(std::countr_zero(m));
+                loaderDiff |= (slot.Loaders[i].Lo ^ activeLoaders[i].Lo) |
+                              (slot.Loaders[i].Hi ^ activeLoaders[i].Hi);
+            }
+            if (loaderDiff != 0U) {
+                return false;
             }
         }
-        pipelineIdOut = BuildSm3dlPicaCanonicalPipelineId(
-            vertexProgramId, fragmentProgramId, rasterStateIdOut);
-        slot.Pipelines[slot.NextPipeline & 7U] = {
-            vertexProgramId, fragmentProgramId, pipelineIdOut};
-        ++slot.NextPipeline;
+        return true;
+    };
+
+    const auto resolvePipeline = [&](uint64_t rasterId) noexcept -> uint64_t {
+        constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
+        constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
+        const uint64_t ph =
+            MixPlanHash64(vertexProgramId ^ (fragmentProgramId * kMul1) ^
+                          (rasterId * kMul2));
+        auto& pSlot = shaderCache.PipelineIdCache[
+            ph & (Sm3dlPicaVulkanShaderSourceCache::kPipelineIdCacheSlots - 1U)];
+        if (pSlot.PipelineId != 0U &&
+            pSlot.VertexProgramId == vertexProgramId &&
+            pSlot.FragmentProgramId == fragmentProgramId &&
+            pSlot.RasterStateId == rasterId) {
+            return pSlot.PipelineId;
+        }
+        const uint64_t id = BuildSm3dlPicaCanonicalPipelineId(
+            vertexProgramId, fragmentProgramId, rasterId);
+        pSlot = {vertexProgramId, fragmentProgramId, rasterId, id};
+        return id;
+    };
+
+    if (shaderCache.LastRasterSlot <
+        Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots) {
+        const auto& lastSlot =
+            shaderCache.RasterStateCache[shaderCache.LastRasterSlot];
+        if (lastSlot.Scalars[0] == scalars[0] &&
+            lastSlot.Scalars[1] == scalars[1] &&
+            lastSlot.Scalars[2] == scalars[2] &&
+            matchesRasterSlot(lastSlot)) {
+            rasterStateIdOut = lastSlot.RasterStateId;
+            pipelineIdOut = resolvePipeline(rasterStateIdOut);
+            return;
+        }
+    }
+
+    constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
+    uint64_t h0 = (0x243F6A8885A308D3ULL ^ scalars[0]) * kMul;
+    uint64_t h1 = (0x13198A2E03707344ULL ^ scalars[1]) * kMul;
+    uint64_t h2 = (0xA4093822299F31D0ULL ^ scalars[2]) * kMul;
+    uint64_t h3 = (0x082EFA98EC4E6C89ULL ^ scalars[3]) * kMul;
+    h0 = (h0 ^ scalars[4]) * kMul;
+    h1 = (h1 ^ regs64[0]) * kMul;
+    h2 = (h2 ^ regs64[1]) * kMul;
+    h3 = (h3 ^ regs64[2]) * kMul;
+    h0 = (h0 ^ regs64[3]) * kMul;
+    h1 = (h1 ^ attrs64[0]) * kMul;
+    h2 = (h2 ^ attrs64[1]) * kMul;
+    h3 = (h3 ^ attrs64[2]) * kMul;
+    h0 = (h0 ^ attrs64[3]) * kMul;
+    h1 = (h1 ^ attrs64[4]) * kMul;
+    h2 = (h2 ^ attrs64[5]) * kMul;
+    for (uint32_t m = nonZeroLoaderMask; m != 0U; m &= m - 1U) {
+        const size_t i = static_cast<size_t>(std::countr_zero(m));
+        h1 = (h1 ^ activeLoaders[i].Lo ^ (static_cast<uint64_t>(i) << 56U)) * kMul;
+        h2 = (h2 ^ activeLoaders[i].Hi) * kMul;
+    }
+    const uint64_t h = (h0 ^ (h1 >> 17U)) ^ (h2 * 0xBF58476D1CE4E5B9ULL) ^
+                       ((h3 ^ meta) * 0x94D049BB133111EBULL);
+
+    const size_t setIdx = static_cast<size_t>(
+        MixPlanHash64(h) &
+        (Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSets - 1U));
+    const uint32_t baseSlot = static_cast<uint32_t>(
+        setIdx * Sm3dlPicaVulkanShaderSourceCache::kRasterCacheWays);
+    auto& slot0 = shaderCache.RasterStateCache[baseSlot];
+    if (matchesRasterSlot(slot0)) {
+        shaderCache.RasterSetNextVictim[setIdx] = 1U;
+        shaderCache.LastRasterSlot = baseSlot;
+        rasterStateIdOut = slot0.RasterStateId;
+        pipelineIdOut = resolvePipeline(rasterStateIdOut);
+        return;
+    }
+    auto& slot1 = shaderCache.RasterStateCache[baseSlot + 1U];
+    if (matchesRasterSlot(slot1)) {
+        shaderCache.RasterSetNextVictim[setIdx] = 0U;
+        shaderCache.LastRasterSlot = baseSlot + 1U;
+        rasterStateIdOut = slot1.RasterStateId;
+        pipelineIdOut = resolvePipeline(rasterStateIdOut);
         return;
     }
 
+    const uint32_t victimWay =
+        !slot0.Valid ? 0U
+        : !slot1.Valid ? 1U
+        : static_cast<uint32_t>(shaderCache.RasterSetNextVictim[setIdx] & 1U);
+    shaderCache.RasterSetNextVictim[setIdx] = static_cast<uint8_t>(1U - victimWay);
+    const uint32_t slotIdx = baseSlot + victimWay;
+    auto& slot = victimWay == 0U ? slot0 : slot1;
     rasterStateIdOut = BuildSm3dlPicaCanonicalRasterStateId(packet, state);
-    pipelineIdOut = BuildSm3dlPicaCanonicalPipelineId(
-        vertexProgramId, fragmentProgramId, rasterStateIdOut);
+    pipelineIdOut = resolvePipeline(rasterStateIdOut);
     slot.Valid = true;
-    slot.NonZeroLoaderMask = nonZeroLoaderMask;
-    slot.Scalar0 = s0;
-    slot.Scalar1 = s1;
-    slot.Scalar2 = s2;
+    slot.Meta = meta;
+    slot.Scalars = scalars;
     slot.Regs100To107 = regs64;
     slot.Attributes = attrs64;
     for (uint32_t m = nonZeroLoaderMask; m != 0U; m &= m - 1U) {
         const size_t i = static_cast<size_t>(std::countr_zero(m));
-        slot.Loaders[i] = readLoaderWords(state.VertexInput.Loaders[i]);
+        slot.Loaders[i] = activeLoaders[i];
     }
     slot.RasterStateId = rasterStateIdOut;
-    slot.Pipelines = {};
-    slot.Pipelines[0] = {vertexProgramId, fragmentProgramId, pipelineIdOut};
-    slot.NextPipeline = 1U;
+    shaderCache.LastRasterSlot = slotIdx;
 }
 
 bool ResolveTextureContentIdentity(
@@ -419,6 +500,7 @@ void FinalizeGeometryContract(
     uint64_t bVersions[4];
     uint8_t bAvailMask = 0U;
     const size_t bcount = plan.VertexBindings.size();
+    constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
     for (size_t i = 0; i < bcount; ++i) {
       const auto &b = plan.VertexBindings[i];
       const size_t bsize =
@@ -430,10 +512,10 @@ void FinalizeGeometryContract(
       } else {
         bVersions[i] = 0U;
       }
-      h ^= MixPlanHash64(
-          (static_cast<uint64_t>(b.SourcePhysicalAddress) << 32U) ^
-          (static_cast<uint64_t>(bsize) << 16U) ^
-          (static_cast<uint64_t>(b.ByteStride) << 4U) ^ b.Binding);
+      h = (h ^ ((static_cast<uint64_t>(b.SourcePhysicalAddress) << 32U) ^
+                (static_cast<uint64_t>(bsize) << 16U) ^
+                (static_cast<uint64_t>(b.ByteStride) << 4U) ^ b.Binding)) *
+          kMul;
     }
     auto &slot = shaderCache->GeometryIdentityCache[
         MixPlanHash64(h) &

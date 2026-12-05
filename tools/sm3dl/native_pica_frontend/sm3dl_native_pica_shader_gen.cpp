@@ -12,6 +12,12 @@
 #include <sstream>
 #include <vector>
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
 namespace Sm3dlNativeGame {
 namespace {
 
@@ -1201,6 +1207,55 @@ void PopulateSm3dlPicaVertexUniformState(
     Sm3dlPicaVertexUniformState& uniforms,
     int32_t flipViewport) noexcept {
     static_assert(sizeof(packet.VertexShader.BooleanUniforms) == 16U);
+    static_assert(sizeof(packet.VertexShader.IntegerUniforms) == 16U);
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint8x16_t rawBools = vld1q_u8(
+        reinterpret_cast<const uint8_t*>(
+            packet.VertexShader.BooleanUniforms.data()));
+    const uint8x16_t nonZeroBools =
+        vmvnq_u8(vceqq_u8(rawBools, vdupq_n_u8(0U)));
+    static constexpr uint8_t kBitWeights[16] = {
+        1U, 2U, 4U, 8U, 16U, 32U, 64U, 128U,
+        1U, 2U, 4U, 8U, 16U, 32U, 64U, 128U};
+    const uint8x16_t weightedBools =
+        vandq_u8(nonZeroBools, vld1q_u8(kBitWeights));
+    const uint32_t loMask = vaddv_u8(vget_low_u8(weightedBools));
+    const uint32_t hiMask = vaddv_u8(vget_high_u8(weightedBools));
+    uniforms.BooleanMask = loMask | (hiMask << 8U);
+    uniforms.FlipViewport = flipViewport;
+    uniforms.PaddingZero = 0U;
+
+    const uint8x16_t rawInts = vld1q_u8(
+        reinterpret_cast<const uint8_t*>(
+            packet.VertexShader.IntegerUniforms.data()));
+    const uint16x8_t u16Lo = vmovl_u8(vget_low_u8(rawInts));
+    const uint16x8_t u16Hi = vmovl_u8(vget_high_u8(rawInts));
+    auto* intDst = reinterpret_cast<uint32_t*>(uniforms.Integers.data());
+    vst1q_u32(intDst + 0U, vmovl_u16(vget_low_u16(u16Lo)));
+    vst1q_u32(intDst + 4U, vmovl_u16(vget_high_u16(u16Lo)));
+    vst1q_u32(intDst + 8U, vmovl_u16(vget_low_u16(u16Hi)));
+    vst1q_u32(intDst + 12U, vmovl_u16(vget_high_u16(u16Hi)));
+#elif defined(__SSE2__)
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i rawBools = _mm_loadu_si128(
+        reinterpret_cast<const __m128i*>(
+            packet.VertexShader.BooleanUniforms.data()));
+    const int zeroMask = _mm_movemask_epi8(_mm_cmpeq_epi8(rawBools, zero));
+    uniforms.BooleanMask = static_cast<uint32_t>(zeroMask ^ 0xFFFF);
+    uniforms.FlipViewport = flipViewport;
+    uniforms.PaddingZero = 0U;
+
+    const __m128i rawInts = _mm_loadu_si128(
+        reinterpret_cast<const __m128i*>(
+            packet.VertexShader.IntegerUniforms.data()));
+    const __m128i u16Lo = _mm_unpacklo_epi8(rawInts, zero);
+    const __m128i u16Hi = _mm_unpackhi_epi8(rawInts, zero);
+    auto* intDst = reinterpret_cast<__m128i*>(uniforms.Integers.data());
+    _mm_storeu_si128(intDst + 0, _mm_unpacklo_epi16(u16Lo, zero));
+    _mm_storeu_si128(intDst + 1, _mm_unpackhi_epi16(u16Lo, zero));
+    _mm_storeu_si128(intDst + 2, _mm_unpacklo_epi16(u16Hi, zero));
+    _mm_storeu_si128(intDst + 3, _mm_unpackhi_epi16(u16Hi, zero));
+#else
     uint64_t boolLo = 0U;
     uint64_t boolHi = 0U;
     std::memcpy(&boolLo, packet.VertexShader.BooleanUniforms.data(), 8U);
@@ -1217,7 +1272,6 @@ void PopulateSm3dlPicaVertexUniformState(
     uniforms.BooleanMask = booleanMask;
     uniforms.FlipViewport = flipViewport;
     uniforms.PaddingZero = 0U;
-    static_assert(sizeof(packet.VertexShader.IntegerUniforms) == 16U);
     uint64_t intLo = 0U;
     uint64_t intHi = 0U;
     std::memcpy(&intLo, packet.VertexShader.IntegerUniforms.data(), 8U);
@@ -1236,6 +1290,7 @@ void PopulateSm3dlPicaVertexUniformState(
             }
         }
     }
+#endif
     packet.VertexShader.FloatUniforms.CopyTo(uniforms.Floats);
 }
 

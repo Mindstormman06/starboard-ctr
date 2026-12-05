@@ -261,8 +261,13 @@ struct PicaNativeLightBinding {
     std::shared_ptr<const RoomShadowShellScene> RoomShadows;
 
     [[nodiscard]] bool IsDefault() const noexcept {
-        if (WorldToView.has_value() || ScenePoints || SceneDirectionals ||
-            Water || RoomShadows) {
+        const uintptr_t ptrs =
+            reinterpret_cast<uintptr_t>(ScenePoints.get()) |
+            reinterpret_cast<uintptr_t>(SceneDirectionals.get()) |
+            reinterpret_cast<uintptr_t>(Water.get()) |
+            reinterpret_cast<uintptr_t>(RoomShadows.get()) |
+            (WorldToView.has_value() ? uintptr_t{1U} : uintptr_t{0U});
+        if (ptrs != 0U) {
             return false;
         }
         static_assert(offsetof(PicaNativeLightSource, UnattenuatedColor) ==

@@ -734,7 +734,7 @@ class Sm3dlPicaPagedArray final {
 
     void CopyTo(Array& out) const noexcept {
         const Value* const base = mBase;
-        const auto slots = mSlots;
+        const uint16_t* const slots = mSlots.data();
         Value* const dst = out.data();
         for (size_t page = 0; page < PageCount; ++page) {
             std::memcpy(dst + (page << PageShift),

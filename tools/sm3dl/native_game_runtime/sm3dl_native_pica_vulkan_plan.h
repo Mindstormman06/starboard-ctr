@@ -442,6 +442,7 @@ struct Sm3dlPicaVulkanDrawPlan {
         if (!VertexShader.Source.empty()) VertexShader.Source.clear();
         if (VertexShader.TemporalProgram != nullptr) VertexShader.TemporalProgram.reset();
         if (!FragmentShader.Source.empty()) FragmentShader.Source.clear();
+        FragmentShader.Uniforms.FogLut.ResetToZero();
         FragmentShader.Uniforms.ProcTexProgram.Lut.ResetToZero();
         if (SharedVertexShaderSource != nullptr) SharedVertexShaderSource.reset();
         if (SharedFragmentShaderSource != nullptr) SharedFragmentShaderSource.reset();
@@ -532,24 +533,34 @@ struct Sm3dlPicaVulkanCachedShaderSource {
 };
 
 struct Sm3dlPicaVulkanVertexStructuralStateKey {
-    Sm3dlPicaVulkanVertexStructuralStateKey() = default;
+    Sm3dlPicaVulkanVertexStructuralStateKey() noexcept
+        : VertexProgramMutationIdentity(0),
+          VertexSwizzleMutationIdentity(0),
+          GeometryProgramMutationIdentity(0),
+          GeometrySwizzleMutationIdentity(0),
+          VertexProgramWordCount(0),
+          VertexSwizzleWordCount(0),
+          GeometryProgramWordCount(0),
+          GeometrySwizzleWordCount(0),
+          InterfaceWords{},
+          InputRegisterByAttribute{} {}
     explicit Sm3dlPicaVulkanVertexStructuralStateKey(
         Sm3dlPicaUninitializedTag) noexcept {}
 
-    uint64_t VertexProgramMutationIdentity = 0;
-    uint64_t VertexSwizzleMutationIdentity = 0;
-    uint64_t GeometryProgramMutationIdentity = 0;
-    uint64_t GeometrySwizzleMutationIdentity = 0;
-    size_t VertexProgramWordCount = 0;
-    size_t VertexSwizzleWordCount = 0;
-    size_t GeometryProgramWordCount = 0;
-    size_t GeometrySwizzleWordCount = 0;
+    uint64_t VertexProgramMutationIdentity;
+    uint64_t VertexSwizzleMutationIdentity;
+    uint64_t GeometryProgramMutationIdentity;
+    uint64_t GeometrySwizzleMutationIdentity;
+    size_t VertexProgramWordCount;
+    size_t VertexSwizzleWordCount;
+    size_t GeometryProgramWordCount;
+    size_t GeometrySwizzleWordCount;
     // 0x04f..0x056 plus shader-mode/input-map registers 0x229,
     // 0x2b9, 0x2ba and 0x2bd, plus decoded InputRegisterByAttribute
     // (0x2bb..0x2bc). These are the complete non-bytecode inputs
     // used by the canonical vertex-program identity.
-    std::array<uint32_t, 12> InterfaceWords{};
-    std::array<uint8_t, 16> InputRegisterByAttribute{};
+    std::array<uint32_t, 12> InterfaceWords;
+    std::array<uint8_t, 16> InputRegisterByAttribute;
 
     bool operator==(
         const Sm3dlPicaVulkanVertexStructuralStateKey& other) const noexcept {
@@ -605,7 +616,17 @@ struct Sm3dlPicaVulkanCachedUberFragment {
 };
 
 struct Sm3dlPicaVulkanFragmentStructuralStateKey {
-    Sm3dlPicaVulkanFragmentStructuralStateKey() = default;
+    Sm3dlPicaVulkanFragmentStructuralStateKey() noexcept
+        : StateFlags(0),
+          Reg080(0),
+          Reg08F(0),
+          Reg0E0(0),
+          Reg100Low(0),
+          Reg104Mask(0),
+          TevWords{},
+          LightingWords{},
+          ProcTexWords{},
+          ProcTexLutIdentities{} {}
     explicit Sm3dlPicaVulkanFragmentStructuralStateKey(
         Sm3dlPicaUninitializedTag) noexcept {}
 
@@ -619,21 +640,21 @@ struct Sm3dlPicaVulkanFragmentStructuralStateKey {
     //   bit 20     : FragmentFastMath
     //   bit 21     : UberFragments
     //   bit 22     : HasValidLightingLuts
-    uint32_t StateFlags = 0;
-    uint32_t Reg080 = 0;
-    uint32_t Reg08F = 0;
-    uint32_t Reg0E0 = 0;
-    uint32_t Reg100Low = 0;
-    uint32_t Reg104Mask = 0;
+    uint32_t StateFlags;
+    uint32_t Reg080;
+    uint32_t Reg08F;
+    uint32_t Reg0E0;
+    uint32_t Reg100Low;
+    uint32_t Reg104Mask;
     // 6 TEV stages x 4 words (base, base+1, base+2, base+4).
-    std::array<uint32_t, 24> TevWords{};
+    std::array<uint32_t, 24> TevWords;
     // Structural lighting registers (0x1C2, 0x1C3, 0x1C4, 0x1C6, 0x1D0, 0x1D1,
     // 0x1D2, 0x1D9 and light[0..7] config 0x149 + light*0x10).
-    std::array<uint32_t, 16> LightingWords{};
+    std::array<uint32_t, 16> LightingWords;
     // Procedural texture control registers 0x0A8..0x0AF.
-    std::array<uint32_t, 8> ProcTexWords{};
+    std::array<uint32_t, 8> ProcTexWords;
     // Mutation identities of the 5 ProcTex LUTs when (Reg080 & (1<<10)) != 0.
-    std::array<uint64_t, 5> ProcTexLutIdentities{};
+    std::array<uint64_t, 5> ProcTexLutIdentities;
 
     bool operator==(
         const Sm3dlPicaVulkanFragmentStructuralStateKey& other) const noexcept {
@@ -773,23 +794,21 @@ struct Sm3dlPicaVulkanCachedRasterState {
         uint64_t Lo = 0U;
         uint64_t Hi = 0U;
     };
-    struct PipelineEntry {
-        uint64_t VertexProgramId = 0U;
-        uint64_t FragmentProgramId = 0U;
-        uint64_t PipelineId = 0U;
-    };
     bool Valid = false;
-    uint8_t NextPipeline = 0U;
-    uint16_t NonZeroLoaderMask = 0U;
-    uint64_t Scalar0 = 0U;
-    uint64_t Scalar1 = 0U;
-    uint64_t Scalar2 = 0U;
+    uint64_t Meta = 0U;
+    std::array<uint64_t, 5> Scalars{};
     std::array<uint64_t, 4> Regs100To107{};
     // All 16 Sm3dlPicaVertexAttributeState entries packed as 6x64-bit words.
     std::array<uint64_t, 6> Attributes{};
     std::array<LoaderWords, 12> Loaders{};
     uint64_t RasterStateId = 0U;
-    std::array<PipelineEntry, 8> Pipelines{};
+};
+
+struct Sm3dlPicaVulkanCachedPipelineId {
+    uint64_t VertexProgramId = 0U;
+    uint64_t FragmentProgramId = 0U;
+    uint64_t RasterStateId = 0U;
+    uint64_t PipelineId = 0U;
 };
 
 struct Sm3dlPicaVulkanCachedGeometryIdentity {
@@ -831,7 +850,10 @@ struct Sm3dlPicaVulkanCachedFixedBinding {
 
 struct Sm3dlPicaVulkanShaderSourceCache {
     static constexpr size_t kStructuralL1Slots = 512U;
-    static constexpr size_t kRasterCacheSlots = 256U;
+    static constexpr size_t kRasterCacheSets = 256U;
+    static constexpr size_t kRasterCacheWays = 2U;
+    static constexpr size_t kRasterCacheSlots = kRasterCacheSets * kRasterCacheWays;
+    static constexpr size_t kPipelineIdCacheSlots = 1024U;
     static constexpr size_t kGeometryIdentityCacheSlots = 512U;
     static constexpr size_t kCustomFixedBindingL1Slots = 32U;
     using VertexStructuralMap = std::unordered_map<
@@ -870,6 +892,11 @@ struct Sm3dlPicaVulkanShaderSourceCache {
         FragmentStructuralL1;
     Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedRasterState, kRasterCacheSlots>
         RasterStateCache;
+    Sm3dlPicaNonCopyingCacheArray<uint8_t, kRasterCacheSets>
+        RasterSetNextVictim;
+    uint32_t LastRasterSlot = ~0U;
+    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedPipelineId, kPipelineIdCacheSlots>
+        PipelineIdCache;
     Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedGeometryIdentity,
                                   kGeometryIdentityCacheSlots>
         GeometryIdentityCache;

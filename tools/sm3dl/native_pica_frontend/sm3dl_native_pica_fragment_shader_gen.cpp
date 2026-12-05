@@ -559,13 +559,13 @@ void PopulateSm3dlPicaFragmentUniformState(
                 bool Clean = false;
                 Sm3dlPicaFragmentLightingUniformState Packed{};
             };
-            thread_local std::unique_ptr<std::array<PackedLightingSlot, 16U>>
+            thread_local std::unique_ptr<std::array<PackedLightingSlot, 128U>>
                 lightingMemo;
             if (lightingMemo == nullptr) [[unlikely]] {
                 lightingMemo =
-                    std::make_unique<std::array<PackedLightingSlot, 16U>>();
+                    std::make_unique<std::array<PackedLightingSlot, 128U>>();
             }
-            auto& slot = (*lightingMemo)[lightingRevision & 15U];
+            auto& slot = (*lightingMemo)[lightingRevision & 127U];
             if (slot.Revision != lightingRevision) {
                 PopulateSm3dlPicaFragmentLightingUniformState(lighting, slot.Packed);
                 static_assert(sizeof(Sm3dlPicaFragmentLightingUniformState) ==

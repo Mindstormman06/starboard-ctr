@@ -59,6 +59,12 @@ class Sm3dlPicaPlanVector : public std::vector<Sm3dlPicaVulkanDrawPlan> {
     // An empty vector with room for at least `minimum` plans, from the pool
     // when it has one.
     [[nodiscard]] static Sm3dlPicaPlanVector Take(size_t minimum);
+    // A vector of previously built plans whose payloads were released while
+    // keeping each plan's inner VertexBindings/Textures capacities warm.
+    [[nodiscard]] static Base TakeWarmPlans();
+    // Returns a placeholder-only vector (no inner heap capacities) to the
+    // empty spare pool after a whole-batch swap.
+    static void RecycleEmptyPlans(Base& plans) noexcept;
 
     struct PoolStats {
         uint64_t Taken = 0;     // Take() calls served from the pool
@@ -69,7 +75,8 @@ class Sm3dlPicaPlanVector : public std::vector<Sm3dlPicaVulkanDrawPlan> {
     [[nodiscard]] static PoolStats Stats() noexcept;
 
   private:
-    // Destroys the plans and hands the storage to the pool.
+    // Destroys the plans (or releases their payloads for warm reuse) and hands
+    // the storage to the pool.
     void Recycle() noexcept;
 };
 
