@@ -605,6 +605,9 @@ private:
   Sm3dlNativeGame::Sm3dlPicaPreparedVisualTransition preparedVisualTransition;
   std::optional<Sm3dlNativeGame::Sm3dlPicaVisualFrame> latestVisualFrame;
   std::optional<Sm3dlNativeGame::Sm3dlPicaVisualFrame> previousVisualFrame;
+  // Previous frame retired at step handoff and released after window.EndFrame()
+  // so destroying ~140 plans stays off rt_ms_step and the step swap deadline.
+  std::optional<Sm3dlNativeGame::Sm3dlPicaVisualFrame> retiredVisualFrame;
   bool latestVisualTransitionContinuous = false;
   uint64_t visualContinuityEpoch = 1U;
   std::map<uint32_t, Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission> displayTransfersByOutput;

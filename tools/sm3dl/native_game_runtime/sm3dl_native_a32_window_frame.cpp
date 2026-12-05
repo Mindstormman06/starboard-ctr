@@ -790,6 +790,7 @@ bool NativeA32WindowSession::RunFrame() {
       preparedVisualTransition.Reset();
       visualContinuityTracker = {};
       previousVisualFrame.reset();
+      retiredVisualFrame.reset();
       latestVisualFrame.reset();
       latestVisualTransitionContinuous = false;
       visualSampleCadence.Reset();
@@ -1469,6 +1470,7 @@ bool NativeA32WindowSession::RunFrame() {
     if (rendererFrameSkipped) {
       capturedTemporalSample.reset();
       window.EndFrame();
+      retiredVisualFrame.reset();
       realtimePacer.ResetDeadline();
       ObserveFrameSpike(0U, false, 0.0, spikeGuestFrame, true);
       return;
@@ -1525,6 +1527,7 @@ bool NativeA32WindowSession::RunFrame() {
     ObservePresentCadence(presentedKind);
     ObserveFrameSpike(presentedKind, thirtyStep, pacerWaitSeconds * 1000.0,
                       spikeGuestFrame, false);
+    retiredVisualFrame.reset();
     const bool stepPicture =
         presentedKind == static_cast<uint8_t>(Sm3dlNativeGame::RenderFrameKind::Step);
     const bool pairing = pairPass && stepPicture && InBetweenVisualSampleReady();
@@ -4177,6 +4180,7 @@ void NativeA32WindowSession::PresentPairedInBetweenPicture(
     window.EndFrame();
   }
   (void)RenderWaitClock().Take();
+  retiredVisualFrame.reset();
   ObservePresentCadence(presentedKind);
   ObserveFrameSpike(presentedKind, false, pacerWaitSeconds * 1000.0,
                     spikeGuestFrame, false);
@@ -4442,6 +4446,7 @@ void NativeA32WindowSession::PresentVisualFrame(
               // simulation.
               preparedVisualTransition.Reset();
               previousVisualFrame.reset();
+              retiredVisualFrame.reset();
               latestVisualFrame.reset();
               latestVisualTransitionContinuous = false;
             } else {
@@ -4610,6 +4615,7 @@ void NativeA32WindowSession::PresentVisualFrame(
                 presentedVisualSample = true;
               }
               if (latestVisualFrame.has_value()) {
+                retiredVisualFrame = std::move(previousVisualFrame);
                 previousVisualFrame = std::move(latestVisualFrame);
               } else {
                 latestVisualTransitionContinuous = false;

@@ -2079,12 +2079,42 @@ struct PlacePairingScratch {
     std::vector<uint8_t> PreviousTaken;
 };
 
+// Frame camera view rows and their place-pairing inverses, computed at most
+// once per transition across lead damping, place pairing groups, and analysis.
+struct VisualPreparedViews {
+    bool RowsResolved = false;
+    std::optional<VisualViewRows> PreviousRows;
+    std::optional<VisualViewRows> CurrentRows;
+    bool PlaceResolved = false;
+    std::optional<PlaceView> PreviousPlace;
+    std::optional<PlaceView> CurrentPlace;
+
+    void ResolveRows(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current) {
+        if (RowsResolved) return;
+        PreviousRows = FrameViewRows(previous);
+        CurrentRows = FrameViewRows(current);
+        RowsResolved = true;
+    }
+
+    bool ResolvePlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current) {
+        if (!PlaceResolved) {
+            ResolveRows(previous, current);
+            if (PreviousRows && CurrentRows) {
+                PreviousPlace = InvertPlaceView(*PreviousRows);
+                CurrentPlace = InvertPlaceView(*CurrentRows);
+            }
+            PlaceResolved = true;
+        }
+        return PreviousPlace.has_value() && CurrentPlace.has_value();
+    }
+};
+
 bool PairGroupByPlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
                       std::span<const VisualKeyedDraw> previousIndices,
                       std::span<const VisualKeyedDraw> currentIndices,
                       std::vector<std::optional<VisualDrawMatch>>& previousByCurrent,
                       uint8_t* previousMatched, uint8_t* currentMatched, VisualDrawMatchKind kind,
-                      size_t& matches) {
+                      size_t& matches, VisualPreparedViews* preparedViews = nullptr) {
     const size_t currentCount = currentIndices.size();
     const size_t previousCount = previousIndices.size();
     // Groups of up to kPlacePairingMaxGroup draws: the cost matrix grows with
@@ -2170,12 +2200,11 @@ bool PairGroupByPlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisua
         row = end;
     }
     if (firstRow == differs.size()) return false;
-    const auto previousViewRows = FrameViewRows(previous);
-    const auto currentViewRows = FrameViewRows(current);
-    if (!previousViewRows || !currentViewRows) return false;
-    const auto previousView = InvertPlaceView(*previousViewRows);
-    const auto currentView = InvertPlaceView(*currentViewRows);
-    if (!previousView || !currentView) return false;
+    VisualPreparedViews localViews;
+    VisualPreparedViews& views = preparedViews != nullptr ? *preparedViews : localViews;
+    if (!views.ResolvePlace(previous, current)) return false;
+    const PlaceView& previousView = *views.PreviousPlace;
+    const PlaceView& currentView = *views.CurrentPlace;
 
     static thread_local PlacePairingScratch scratch;
     const PlaceView worldRows;
@@ -2184,13 +2213,13 @@ bool PairGroupByPlace(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisua
         scratch.Current[reading].resize(currentCount);
         for (size_t n = 0; n < previousCount; ++n) {
             if (!MatrixPlace(&previousDraws[previousIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
-                             reading == 1U ? *previousView : worldRows, scratch.Previous[reading][n])) {
+                             reading == 1U ? previousView : worldRows, scratch.Previous[reading][n])) {
                 return false;
             }
         }
         for (size_t n = 0; n < currentCount; ++n) {
             if (!MatrixPlace(&currentDraws[currentIndices[n].second].VertexShader.Uniforms.Floats[firstRow],
-                             reading == 1U ? *currentView : worldRows, scratch.Current[reading][n])) {
+                             reading == 1U ? currentView : worldRows, scratch.Current[reading][n])) {
                 return false;
             }
         }
@@ -2294,7 +2323,8 @@ void MatchEqualCardinalityGroups(
     const CurrentIdentities& currentIdentities, VisualDrawMatchKind uniqueKind,
     VisualDrawMatchKind repeatedKind, size_t& uniqueMatches,
     size_t& repeatedMatches, size_t* ambiguousPrevious,
-    size_t* ambiguousCurrent) {
+    size_t* ambiguousCurrent,
+    VisualPreparedViews* preparedViews = nullptr) {
     uint8_t* const previousMatched = scratch.PreviousMatched.data();
     uint8_t* const currentMatched = scratch.CurrentMatched.data();
     CollectVisualKeys(previous.Draws.size(), current.Draws.size(), previousExcluded, previousMatched,
@@ -2308,7 +2338,8 @@ void MatchEqualCardinalityGroups(
         // place, also when the group grew or shrank by one.
         if (repeatedKind == VisualDrawMatchKind::StrictOrdinal &&
             PairGroupByPlace(previous, current, previousIndices, currentIndices, previousByCurrent,
-                             previousMatched, currentMatched, repeatedKind, repeatedMatches)) {
+                             previousMatched, currentMatched, repeatedKind, repeatedMatches,
+                             preparedViews)) {
             return;
         }
         if (previousIndices.size() != currentIndices.size()) {
@@ -2621,7 +2652,11 @@ void BuildVisualDrawMatching(
     const Sm3dlPicaVisualFrame& previous,
     const Sm3dlPicaVisualFrame& current,
     VisualDrawMatching& matching,
-    VisualMatchingScratch& scratch) {
+    VisualMatchingScratch& scratch,
+    VisualPreparedViews* preparedViews = nullptr) {
+    VisualPreparedViews localViews;
+    VisualPreparedViews* const activeViews =
+        preparedViews != nullptr ? preparedViews : &localViews;
     matching.PreviousByCurrent.assign(current.Draws.size(), std::nullopt);
     matching.StrictUniqueMatches = 0;
     matching.StrictOrdinalMatches = 0;
@@ -2686,7 +2721,7 @@ void BuildVisualDrawMatching(
             VisualDrawMatchKind::StrictUnique,
             VisualDrawMatchKind::StrictOrdinal, matching.StrictUniqueMatches,
             matching.StrictOrdinalMatches, &matching.AmbiguousPrevious,
-            &matching.AmbiguousCurrent);
+            &matching.AmbiguousCurrent, activeViews);
     }
 
     if (hasUnmatched(scratch.PreviousMatched) && hasUnmatched(scratch.CurrentMatched)) {
@@ -2757,7 +2792,8 @@ Sm3dlPicaVisualTransitionStats
 AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
                                     const VisualDrawMatching& matching,
                                     std::vector<VisualDrawDeltaFlags>* drawDeltas = nullptr,
-                                    std::vector<double>* topTargetScratch = nullptr) {
+                                    std::vector<double>* topTargetScratch = nullptr,
+                                    VisualPreparedViews* preparedViews = nullptr) {
     Sm3dlPicaVisualTransitionStats stats;
     stats.PreviousDraws = previous.Draws.size();
     stats.CurrentDraws = current.Draws.size();
@@ -2796,12 +2832,12 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
     std::optional<PlaceView> currentPlaceView;
     bool jumpRule = false;
     if (PlaceJumpRulesEnabled() && nw4cView) {
-        const auto previousViewRows = FrameViewRows(previous);
-        const auto currentViewRows = FrameViewRows(current);
-        if (previousViewRows && currentViewRows) {
-            previousPlaceView = InvertPlaceView(*previousViewRows);
-            currentPlaceView = InvertPlaceView(*currentViewRows);
-            jumpRule = previousPlaceView.has_value() && currentPlaceView.has_value();
+        VisualPreparedViews localViews;
+        VisualPreparedViews& views = preparedViews != nullptr ? *preparedViews : localViews;
+        if (views.ResolvePlace(previous, current)) {
+            previousPlaceView = views.PreviousPlace;
+            currentPlaceView = views.CurrentPlace;
+            jumpRule = true;
         }
     }
     // The moves of the transition that ended in this one's older frame.
@@ -6393,7 +6429,9 @@ void InterpolateVisualFragmentUniforms(
           kSm3dlPicaLightingRevisionCleanBit) != 0U &&
          prev.LightingRevision == cur.LightingRevision) ||
         SameInterpolatedFloatBlock(prev.Lighting, cur.Lighting, endpoint)) {
-        if (!initializedFromCurrent) {
+        if (!initializedFromCurrent &&
+            (cur.LightingRevision == 0U ||
+             fragmentUniforms.LightingRevision != cur.LightingRevision)) {
             fragmentUniforms.Lighting = cur.Lighting;
         }
         fragmentUniforms.LightingRevision = cur.LightingRevision;
@@ -7224,11 +7262,13 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
         mImpl = std::make_unique<Impl>();
     }
     Reset();
+    VisualPreparedViews preparedViews;
     {
         // Lead: the camera of the frame before `previous` (from the last
         // transition, when it ended at `previous`) and of the two frames here.
-        const auto previousView = FrameViewRows(previous);
-        const auto currentView = FrameViewRows(current);
+        preparedViews.ResolveRows(previous, current);
+        const auto& previousView = preparedViews.PreviousRows;
+        const auto& currentView = preparedViews.CurrentRows;
         const std::optional<VisualViewRows> beforeView =
             mImpl->HistoryCurrentSequence == previous.Sequence && mImpl->HistoryCurrentSequence != 0U
                 ? mImpl->HistoryPreviousView
@@ -7241,10 +7281,10 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
     }
 
     const auto matchingStart = std::chrono::steady_clock::now();
-    BuildVisualDrawMatching(previous, current, mImpl->Matching, mImpl->MatchingScratch);
+    BuildVisualDrawMatching(previous, current, mImpl->Matching, mImpl->MatchingScratch, &preparedViews);
     const auto analysisStart = std::chrono::steady_clock::now();
     mImpl->Transition = AnalyzeVisualTransitionWithMatching(
-        previous, current, mImpl->Matching, &mImpl->DrawDeltas, &mImpl->TopTargetDeltas);
+        previous, current, mImpl->Matching, &mImpl->DrawDeltas, &mImpl->TopTargetDeltas, &preparedViews);
     const auto finished = std::chrono::steady_clock::now();
     if (timing != nullptr) {
         timing->MatchingNanoseconds += static_cast<uint64_t>(

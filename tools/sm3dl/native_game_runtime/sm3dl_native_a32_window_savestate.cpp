@@ -204,6 +204,7 @@ void NativeA32WindowSession::RestoreSavestatePicaVisualReplayState(const Sm3dlNa
     preparedVisualTransition.Reset();
     latestVisualFrame.reset();
     previousVisualFrame.reset();
+    retiredVisualFrame.reset();
     latestVisualTransitionContinuous = false;
     visualSampleCadence.Reset();
     displayTransfersByOutput.clear();
@@ -224,6 +225,7 @@ void NativeA32WindowSession::RestoreSavestatePicaVisualReplayState(const Sm3dlNa
         "savestate native PICA visual replay restore failed: " +
         error);
   }
+  retiredVisualFrame.reset();
   previousVisualFrame = std::move(state.PreviousFrame);
   latestVisualFrame = std::move(state.LatestFrame);
   latestVisualTransitionContinuous =
@@ -551,6 +553,7 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   preparedVisualTransition.Reset();
   latestVisualFrame.reset();
   previousVisualFrame.reset();
+  retiredVisualFrame.reset();
   latestVisualTransitionContinuous = false;
   visualFrameSampleScratch = {};
   displayTransfersByOutput.clear();
