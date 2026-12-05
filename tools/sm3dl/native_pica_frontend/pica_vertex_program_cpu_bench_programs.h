@@ -132,4 +132,82 @@ inline BenchShader MakeMatrixLoopConditionalBenchShader() {
     return shader;
 }
 
+// Program 3: NW4C-style boolean-branched ubershader (IFU / CALLU / CALL / JMPU)
+// computing o0 position + o1 color + o2/o3 UVs + o4 lighting normal.
+inline BenchShader MakeBoolUberBenchShader() {
+    using namespace PicaVertexProgramTestAssembler;
+    BenchShader shader;
+    const uint32_t dAll = 0U;
+    const uint32_t dX = 1U;
+    const uint32_t dY = 2U;
+    const uint32_t dZ = 3U;
+    const uint32_t dW = 4U;
+    const uint32_t dXyzSplat = 5U;
+    shader.Descriptors = {
+        Descriptor("xyzw"),
+        Descriptor("x"),
+        Descriptor("y"),
+        Descriptor("z"),
+        Descriptor("w"),
+        Descriptor("xyz", "xyzw", "xxxx"),
+    };
+    shader.Code = {
+        // 0..3: world transform into r0
+        F1(DP4, R(0), C(10), V(0), dX),
+        F1(DP4, R(0), C(11), V(0), dY),
+        F1(DP4, R(0), C(12), V(0), dZ),
+        F1(MOV, R(0), C(13), 0, dW),
+        // 4: b0 = projection via subroutine at 19
+        F3(CALLU, 19, 4, 0),
+        // 5: b1 = vertex colour branch
+        F3(IFU, 9, 2, 1),
+        F1(MUL, R(2), V(3), C(20), dAll),
+        F1(ADD, O(1), R(2), C(21), dAll),
+        F2(NOP, 0, 0),
+        F1(MOV, O(1), C(22), 0, dAll),
+        F2(NOP, 0, 0),
+        // 11: b2 = UV0 + UV1 transform
+        F3(CALLU, 23, 6, 2),
+        // 12: b3 = skip normal/lighting block via JMPU
+        F3(JMPU, 18, 0, 3),
+        F1(DP3, R(3), C(30), V(1), dX),
+        F1(DP3, R(3), C(31), V(1), dY),
+        F1(DP3, R(3), C(32), V(1), dZ),
+        F1(DP3, R(4), R(3), R(3), dX),
+        F1(RSQ, R(4), R(4), 0, dX),
+        // 18: end
+        F2(END, 0, 0),
+        // 19..22: projection subroutine -> o0
+        F1(DP4, O(0), C(0), R(0), dX),
+        F1(DP4, O(0), C(1), R(0), dY),
+        F1(DP4, O(0), C(2), R(0), dZ),
+        F1(DP4, O(0), C(3), R(0), dW),
+        // 23..28: UV subroutine -> o2, o3, o4
+        F1(DP4, O(2), C(24), V(0), dX),
+        F1(DP4, O(2), C(25), V(0), dY),
+        F1(DP4, O(3), C(26), V(0), dX),
+        F1(DP4, O(3), C(27), V(0), dY),
+        F1(MUL, O(4), R(3), R(4), dXyzSplat),
+        F1(ADD, O(4), O(4), C(28), dAll),
+    };
+    // Note: O(4) cannot be read; fix last line to read R(3) instead of O(4).
+    shader.Code.back() = F1(ADD, O(4), R(3), C(28), dAll);
+    shader.Booleans[0] = true;
+    shader.Booleans[1] = true;
+    shader.Booleans[2] = true;
+    shader.Booleans[3] = false; // run normal block too
+    shader.Floats[0] = {1.25F, 0.0F, 0.0F, 0.0F};
+    shader.Floats[1] = {0.0F, 1.75F, 0.0F, 0.0F};
+    shader.Floats[2] = {0.0F, 0.0F, -1.02F, -0.20F};
+    shader.Floats[3] = {0.0F, 0.0F, -1.0F, 1.0F};
+    shader.Floats[10] = {1.0F, 0.0F, 0.0F, 2.0F};
+    shader.Floats[11] = {0.0F, 1.0F, 0.0F, -1.0F};
+    shader.Floats[12] = {0.0F, 0.0F, 1.0F, 4.0F};
+    shader.Floats[13] = {0.0F, 0.0F, 0.0F, 1.0F};
+    for (uint32_t r = 20U; r <= 32U; ++r) {
+        shader.Floats[r] = {0.5F, 0.25F, 0.75F, 1.0F};
+    }
+    return shader;
+}
+
 } // namespace PicaVertexProgramBenchPrograms

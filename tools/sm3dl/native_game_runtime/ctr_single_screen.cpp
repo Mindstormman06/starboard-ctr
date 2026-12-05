@@ -1364,9 +1364,10 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
         const std::array<std::array<float, 4>, 16>* inputsPtr = nullptr;
         if (!loadVertex(index, inputsPtr)) return std::nullopt;
         ++mEvaluations[0];
-        const auto result = EvaluatePicaVertexProgramOnCpu(program, *inputsPtr);
-        if (!result.Completed) return std::nullopt;
-        const auto& clip = result.Outputs[position.Register];
+        std::array<float, 4> clip;
+        if (!EvaluatePicaVertexProgramOutputOnCpu(program, *inputsPtr, position.Register, clip)) {
+            return std::nullopt;
+        }
         const float w = clip[position.Component[3]];
         if (!(w > 0.0F)) return std::nullopt;
         if (std::fabs(w - 1.0F) > 1.0e-4F) perspective = true;
@@ -1425,25 +1426,41 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
     // corner selector in consecutive vertices): the program is a function of
     // its inputs and the uniforms, so a vertex whose inputs equal one of the
     // last four adds the same point to the bounds and is not evaluated again.
-    std::array<std::array<std::array<float, 4>, 16>, 4> recent{};
+    // When preGathered is present, store indices instead of copying 256 B/vtx.
+    std::array<uint32_t, 4> recentIndices;
+    std::array<std::array<std::array<float, 4>, 16>, 4> recentStorage;
     size_t recentCount = 0;
     bool any = false;
     for (uint32_t index = 0; index < input.VertexCount; ++index) {
         const std::array<std::array<float, 4>, 16>* inputsPtr = nullptr;
         if (!loadVertex(index, inputsPtr)) return bounds;
         const auto& inputs = *inputsPtr;
-        const auto recentEnd =
-            recent.begin() + static_cast<std::ptrdiff_t>(std::min(recentCount, recent.size()));
-        if (std::find_if(recent.begin(), recentEnd, [&](const auto& earlier) {
-                return std::memcmp(earlier.data(), inputs.data(), sizeof(inputs)) == 0;
-            }) != recentEnd) {
-            continue;
+        const size_t known = std::min(recentCount, size_t{4U});
+        bool repeated = false;
+        if (hasPreGathered) {
+            for (size_t earlier = 0; earlier < known; ++earlier) {
+                if (std::memcmp(preGathered[recentIndices[earlier]].data(), inputs.data(), sizeof(inputs)) == 0) {
+                    repeated = true;
+                    break;
+                }
+            }
+            if (repeated) continue;
+            recentIndices[recentCount++ & 3U] = index;
+        } else {
+            for (size_t earlier = 0; earlier < known; ++earlier) {
+                if (std::memcmp(recentStorage[earlier].data(), inputs.data(), sizeof(inputs)) == 0) {
+                    repeated = true;
+                    break;
+                }
+            }
+            if (repeated) continue;
+            recentStorage[recentCount++ & 3U] = inputs;
         }
-        recent[recentCount++ % recent.size()] = inputs;
         ++mEvaluations[0];
-        const auto result = EvaluatePicaVertexProgramOnCpu(program, inputs);
-        if (!result.Completed) return bounds;
-        const auto& clip = result.Outputs[position.Register];
+        std::array<float, 4> clip;
+        if (!EvaluatePicaVertexProgramOutputOnCpu(program, inputs, position.Register, clip)) {
+            return bounds;
+        }
         const float w = clip[position.Component[3]];
         if (!(w > 0.0F)) return bounds;
         if (std::fabs(w - 1.0F) > 1.0e-4F) bounds.Perspective = true;

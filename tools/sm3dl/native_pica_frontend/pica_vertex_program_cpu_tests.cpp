@@ -1583,6 +1583,148 @@ void TestProgramIdentityCache() {
     Require(rEmpty1.Completed && rEmpty2.Completed, "empty swizzles with non-zero progId");
 }
 
+void TestStaticFlatteningAndOutputSlice() {
+    gSection = "static flattening and output slice";
+    // 1. NW4C-style boolean-branched ubershader with IFU, CALLU, JMPU, CALL,
+    // MOVA relative addressing, partial write masks, read-before-write temp,
+    // and multiple outputs (o0 position, o1 color, o2 uv, o3 unused):
+    // verify all 16 combinations of (b0, b1, b2, b3) match bit-for-bit between
+    // EvaluatePicaVertexProgramOnCpu, EvaluatePicaVertexProgramOutputOnCpu,
+    // and taint-mode full execution (which always runs the unflattened path).
+    Shader shader;
+    shader.Inputs[0] = {1.5F, -2.25F, 3.0F, 1.0F};
+    shader.Inputs[1] = {0.25F, 0.5F, 0.75F, 1.0F};
+    shader.Inputs[2] = {2.0F, 1.0F, 0.0F, 0.0F}; // MOVA offsets: a0.x = 2, a0.y = 1
+    for (size_t r = 0; r < 16U; ++r) {
+        shader.Floats[r] = {0.5F + 0.1F * static_cast<float>(r),
+                            -0.25F + 0.05F * static_cast<float>(r),
+                            0.125F * static_cast<float>(r + 1U),
+                            1.0F + 0.02F * static_cast<float>(r)};
+    }
+    const uint32_t all = shader.Desc("xyzw");
+    const uint32_t maskX = shader.Desc("x");
+    const uint32_t maskY = shader.Desc("y");
+    const uint32_t maskZ = shader.Desc("z");
+    const uint32_t maskW = shader.Desc("w");
+    const uint32_t maskXY = shader.Desc("xy");
+    const uint32_t maskZW = shader.Desc("zw");
+    const uint32_t swzYZXW = shader.Desc("xyzw", "yzxw", "xyzw");
+    shader.Code = {
+        // 0: r5 is read before write (must be zero-initialized!)
+        F1(ADD, R(0), V(0), R(5), all),
+        // 1: b0 selects MOVA offset vs fixed matrix row for o0.xy
+        F3(IFU, 5, 2, 0),
+        // 2 (then): a0.x = v2.x (2), DP4 o0.x = r0 . c[0 + a0.x]
+        F1(MOVA, 0, V(2), 0, maskXY),
+        F1(DP4, O(0), C(0), R(0), maskX, 1), // addrReg=1 (a0.x)
+        F1(DP4, O(0), C(1), R(0), maskY, 2), // addrReg=2 (a0.y)
+        // 5 (else): fixed rows c[4], c[5]
+        F1(DP4, O(0), C(4), R(0), maskX),
+        F1(DP4, O(0), C(5), R(0), maskY),
+        // 7: always compute o0.z, o0.w via subroutine at 15
+        F2(CALL, 15, 2),
+        // 8: b1 computes o1 color (dead for o0 slice!)
+        F3(CALLU, 17, 2, 1),
+        // 9: b2 skips o2 UV computation via JMPU
+        F3(JMPU, 12, 0, 2),
+        F1(MUL, R(3), V(1), C(8), swzYZXW),
+        F1(ADD, O(2), R(3), C(9), all),
+        // 12: b3 partially overwrites o0.zw via r1
+        F3(IFU, 14, 0, 3),
+        F1(ADD, O(0), R(1), C(10), maskZW),
+        // 14: END
+        F2(END, 0, 0),
+        // 15: subroutine A (o0.z, o0.w + r1)
+        F1(DP4, O(0), C(6), R(0), maskZ),
+        F1(MOV, R(1), C(7), 0, all),
+        // 17: subroutine B (o1 color — reads c11, c12)
+        F1(MUL, R(4), V(1), C(11), all),
+        F1(ADD, O(1), R(4), C(12), all),
+    };
+    for (unsigned bits = 0; bits < 16U; ++bits) {
+        for (unsigned b = 0; b < 4U; ++b) shader.Booleans[b] = ((bits >> b) & 1U) != 0U;
+        Sm3dlNativeGame::PicaVertexProgramCpuTaint taint{};
+        std::array<uint64_t, 2> refReads{};
+        PicaVertexProgramCpuInput refInput;
+        refInput.Program = shader.Code;
+        refInput.Swizzles = shader.Descriptors;
+        refInput.FloatUniforms = &shader.Floats;
+        refInput.IntegerUniforms = &shader.Integers;
+        refInput.BooleanUniforms = &shader.Booleans;
+        refInput.EntryPoint = 0U;
+        refInput.FloatUniformReads = &refReads;
+        refInput.Taint = &taint;
+        const auto ref = EvaluatePicaVertexProgramOnCpu(refInput, shader.Inputs);
+        Require(ref.Completed, "reference taint evaluation failed");
+
+        std::array<uint64_t, 2> flatReads{};
+        PicaVertexProgramCpuInput flatInput = refInput;
+        flatInput.Taint = nullptr;
+        flatInput.FloatUniformReads = &flatReads;
+        const auto flat = EvaluatePicaVertexProgramOnCpu(flatInput, shader.Inputs);
+        Require(flat.Completed, "flattened evaluation failed");
+        Require(flatReads == refReads, "flattened FloatUniformReads mismatch");
+        for (size_t o = 0; o < 16U; ++o) {
+            RequireVector(flat.Outputs[o], ref.Outputs[o],
+                          "flattened output mismatch for reg " + std::to_string(o));
+        }
+
+        // Single-output sliced evaluation must match every output register bit-for-bit,
+        // and for o0 must NOT read c11/c12 (which only feed o1!).
+        for (uint8_t o = 0; o < 6U; ++o) {
+            std::array<uint64_t, 2> sliceReads{};
+            PicaVertexProgramCpuInput sliceInput = flatInput;
+            sliceInput.FloatUniformReads = &sliceReads;
+            Vec4 sliced{};
+            Require(Sm3dlNativeGame::EvaluatePicaVertexProgramOutputOnCpu(
+                        sliceInput, shader.Inputs, o, sliced),
+                    "single-output slice failed");
+            RequireVector(sliced, ref.Outputs[o],
+                          "single-output slice mismatch for reg " + std::to_string(o));
+            if (o == 0U) {
+                // c11 and c12 only feed o1; c8 and c9 only feed o2.
+                Require((sliceReads[0] & ((uint64_t{1} << 8U) | (uint64_t{1} << 9U) |
+                                          (uint64_t{1} << 11U) | (uint64_t{1} << 12U))) == 0U,
+                        "o0 slice unexpectedly read dead uniform rows");
+            }
+        }
+    }
+
+    // 2. Dynamic LOOP/IFC fallback in EvaluatePicaVertexProgramOutputOnCpu.
+    {
+        Shader dyn;
+        dyn.Inputs[0] = {1.0F, 2.0F, 3.0F, 4.0F};
+        dyn.Integers[0] = {2U, 0U, 1U, 0U}; // 3 iterations: aL = 0, 1, 2
+        dyn.Floats[0] = {1.0F, 0.0F, 0.0F, 0.0F};
+        dyn.Floats[1] = {0.0F, 2.0F, 0.0F, 0.0F};
+        dyn.Floats[2] = {0.0F, 0.0F, 3.0F, 0.0F};
+        const uint32_t dAll = dyn.Desc("xyzw");
+        dyn.Code = {
+            F1(MOV, R(0), V(0), 0, dAll),
+            F3(LOOP, 2, 0, 0),
+            F1(ADD, R(0), C(0), R(0), dAll, 3), // addrReg=3 (aL)
+            F1(MOV, O(0), R(0), 0, dAll),
+            F2(END, 0, 0),
+        };
+        const auto full = dyn.Run();
+        Require(full.Completed, "dynamic loop full run failed");
+        PicaVertexProgramCpuInput inp;
+        inp.Program = dyn.Code;
+        inp.Swizzles = dyn.Descriptors;
+        inp.FloatUniforms = &dyn.Floats;
+        inp.IntegerUniforms = &dyn.Integers;
+        inp.BooleanUniforms = &dyn.Booleans;
+        Vec4 out0{};
+        Require(Sm3dlNativeGame::EvaluatePicaVertexProgramOutputOnCpu(inp, dyn.Inputs, 0U, out0),
+                "dynamic loop single-output failed");
+        RequireVector(out0, full.Outputs[0], "dynamic loop single-output mismatch");
+        Vec4 out3{};
+        Require(Sm3dlNativeGame::EvaluatePicaVertexProgramOutputOnCpu(inp, dyn.Inputs, 3U, out3),
+                "dynamic loop unwritten single-output failed");
+        RequireVector(out3, kZeros, "dynamic loop unwritten output was not zero");
+    }
+}
+
 int main() {
     TestEncoders();
     TestBinaryArithmetic();
@@ -1602,6 +1744,7 @@ int main() {
     TestRowTracking();
     TestRandomEquivalenceAgainstReference();
     TestProgramIdentityCache();
+    TestStaticFlatteningAndOutputSlice();
     std::cout << "sm3dl_pica_vertex_program_cpu_tests: ok\n";
     return 0;
 }

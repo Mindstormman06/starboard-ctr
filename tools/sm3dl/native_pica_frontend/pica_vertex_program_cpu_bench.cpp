@@ -53,6 +53,7 @@ std::vector<std::array<std::array<float, 4>, 16>> BuildInputPool(size_t count) {
 struct BenchTiming {
     double PlainNs = 0.0;
     double ReadsNs = 0.0;
+    double Out0Ns = 0.0;
     double TaintNs = 0.0;
 };
 
@@ -94,6 +95,16 @@ BenchTiming RunBench(const char* name, const BenchShader& shader,
         acc += res.Outputs[0][1] + static_cast<float>(reads[0] & 1U);
     }
     const auto endReads = std::chrono::steady_clock::now();
+
+    const auto startOut0 = std::chrono::steady_clock::now();
+    for (uint64_t i = 0; i < iterations; ++i) {
+        std::array<float, 4> out0;
+        if (Sm3dlNativeGame::EvaluatePicaVertexProgramOutputOnCpu(
+                input, pool[static_cast<size_t>(i) & mask], 0U, out0)) {
+            acc += out0[0] + static_cast<float>(reads[0] & 1U);
+        }
+    }
+    const auto endOut0 = std::chrono::steady_clock::now();
     input.FloatUniformReads = nullptr;
 
     double taintNs = 0.0;
@@ -118,15 +129,17 @@ BenchTiming RunBench(const char* name, const BenchShader& shader,
                      static_cast<double>(iterations);
     timing.ReadsNs = std::chrono::duration<double, std::nano>(endReads - startReads).count() /
                      static_cast<double>(iterations);
+    timing.Out0Ns = std::chrono::duration<double, std::nano>(endOut0 - startOut0).count() /
+                    static_cast<double>(iterations);
     timing.TaintNs = taintNs;
     if (includeTaint) {
-        std::printf("%-24s evals=%llu  plain=%7.2f ns/eval  reads=%7.2f ns/eval  taint=%7.2f ns/eval\n",
+        std::printf("%-24s evals=%llu  plain=%7.2f ns  reads=%7.2f ns  out0=%7.2f ns  taint=%7.2f ns\n",
                     name, static_cast<unsigned long long>(iterations),
-                    timing.PlainNs, timing.ReadsNs, timing.TaintNs);
+                    timing.PlainNs, timing.ReadsNs, timing.Out0Ns, timing.TaintNs);
     } else {
-        std::printf("%-24s evals=%llu  plain=%7.2f ns/eval  reads=%7.2f ns/eval\n",
+        std::printf("%-24s evals=%llu  plain=%7.2f ns  reads=%7.2f ns  out0=%7.2f ns\n",
                     name, static_cast<unsigned long long>(iterations),
-                    timing.PlainNs, timing.ReadsNs);
+                    timing.PlainNs, timing.ReadsNs, timing.Out0Ns);
     }
     return timing;
 }
@@ -148,8 +161,10 @@ int main(int argc, char** argv) {
     const auto pool = BuildInputPool(256U);
     const auto sprite = PicaVertexProgramBenchPrograms::MakeSpriteBenchShader();
     const auto matrix = PicaVertexProgramBenchPrograms::MakeMatrixLoopConditionalBenchShader();
+    const auto boolUber = PicaVertexProgramBenchPrograms::MakeBoolUberBenchShader();
 
     (void)RunBench("sprite (MakeDraw, 7w)", sprite, pool, iterations, includeTaint);
     (void)RunBench("matrix_loop_if (26w)", matrix, pool, iterations, includeTaint);
+    (void)RunBench("bool_uber (29w)", boolUber, pool, iterations, includeTaint);
     return 0;
 }
