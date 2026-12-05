@@ -951,63 +951,27 @@ struct Sm3dlPicaVulkanCachedFragmentStructuralState {
     Sm3dlPicaVulkanCachedUberFragment Uber;
 };
 
-template <typename Entry, size_t Slots>
-struct Sm3dlPicaNonCopyingL1Table {
-    std::unique_ptr<std::array<Entry*, Slots>> Entries;
+template <typename T>
+struct Sm3dlPicaNonCopyingBox {
+    std::unique_ptr<T> Value;
 
-    Sm3dlPicaNonCopyingL1Table() = default;
-    Sm3dlPicaNonCopyingL1Table(const Sm3dlPicaNonCopyingL1Table&) noexcept {}
-    Sm3dlPicaNonCopyingL1Table(Sm3dlPicaNonCopyingL1Table&&) noexcept {}
-    Sm3dlPicaNonCopyingL1Table& operator=(
-        const Sm3dlPicaNonCopyingL1Table&) noexcept {
-        Clear();
+    Sm3dlPicaNonCopyingBox() = default;
+    Sm3dlPicaNonCopyingBox(const Sm3dlPicaNonCopyingBox&) noexcept {}
+    Sm3dlPicaNonCopyingBox(Sm3dlPicaNonCopyingBox&&) noexcept {}
+    Sm3dlPicaNonCopyingBox& operator=(const Sm3dlPicaNonCopyingBox&) noexcept {
+        Value.reset();
         return *this;
     }
-    Sm3dlPicaNonCopyingL1Table& operator=(
-        Sm3dlPicaNonCopyingL1Table&&) noexcept {
-        Clear();
+    Sm3dlPicaNonCopyingBox& operator=(Sm3dlPicaNonCopyingBox&&) noexcept {
+        Value.reset();
         return *this;
     }
 
-    void Clear() noexcept {
-        if (Entries != nullptr) {
-            Entries->fill(nullptr);
+    T& Ensure() {
+        if (Value == nullptr) [[unlikely]] {
+            Value = std::make_unique<T>();
         }
-    }
-    Entry*& operator[](size_t index) {
-        if (Entries == nullptr) [[unlikely]] {
-            Entries = std::make_unique<std::array<Entry*, Slots>>();
-            Entries->fill(nullptr);
-        }
-        return (*Entries)[index];
-    }
-};
-
-template <typename Entry, size_t Slots>
-struct Sm3dlPicaNonCopyingCacheArray {
-    std::unique_ptr<std::array<Entry, Slots>> Entries;
-
-    Sm3dlPicaNonCopyingCacheArray() = default;
-    Sm3dlPicaNonCopyingCacheArray(const Sm3dlPicaNonCopyingCacheArray&) noexcept {}
-    Sm3dlPicaNonCopyingCacheArray(Sm3dlPicaNonCopyingCacheArray&&) noexcept = default;
-    Sm3dlPicaNonCopyingCacheArray& operator=(
-        const Sm3dlPicaNonCopyingCacheArray&) noexcept {
-        Entries.reset();
-        return *this;
-    }
-    Sm3dlPicaNonCopyingCacheArray& operator=(
-        Sm3dlPicaNonCopyingCacheArray&&) noexcept = default;
-
-    void Clear() noexcept {
-        if (Entries != nullptr) {
-            Entries->fill(Entry{});
-        }
-    }
-    Entry& operator[](size_t index) {
-        if (Entries == nullptr) [[unlikely]] {
-            Entries = std::make_unique<std::array<Entry, Slots>>();
-        }
-        return (*Entries)[index];
+        return *Value;
     }
 };
 
@@ -1018,12 +982,12 @@ struct Sm3dlPicaVulkanCachedRasterState {
     };
     bool Valid = false;
     uint64_t Meta = 0U;
+    uint64_t RasterStateId = 0U;
     std::array<uint64_t, 5> Scalars{};
     std::array<uint64_t, 4> Regs100To107{};
     // All 16 Sm3dlPicaVertexAttributeState entries packed as 6x64-bit words.
     std::array<uint64_t, 6> Attributes{};
     std::array<LoaderWords, 12> Loaders{};
-    uint64_t RasterStateId = 0U;
 };
 
 struct Sm3dlPicaVulkanCachedPipelineId {
@@ -1087,6 +1051,25 @@ struct Sm3dlPicaVulkanShaderSourceCache {
         Sm3dlPicaVulkanCachedFragmentStructuralState,
         Sm3dlPicaVulkanFragmentStructuralStateKeyHash>;
 
+    struct L1Tables {
+        alignas(64) std::array<VertexStructuralMap::value_type*, kStructuralL1Slots>
+            VertexStructuralL1{};
+        alignas(64) std::array<FragmentStructuralMap::value_type*, kStructuralL1Slots>
+            FragmentStructuralL1{};
+        alignas(64) std::array<Sm3dlPicaVulkanCachedPipelineId, kPipelineIdCacheSlots>
+            PipelineIdCache{};
+        alignas(64) std::array<Sm3dlPicaVulkanCachedRasterState, kRasterCacheSlots>
+            RasterStateCache{};
+        alignas(64) std::array<Sm3dlPicaVulkanCachedGeometryIdentity,
+                               kGeometryIdentityCacheSlots>
+            GeometryIdentityCache{};
+        alignas(64) std::array<Sm3dlPicaVulkanCachedFixedBinding,
+                               kCustomFixedBindingL1Slots>
+            CustomFixedBindingL1{};
+        alignas(64) std::array<uint8_t, kRasterCacheSets> RasterSetNextVictim{};
+        uint32_t LastRasterSlot = ~0U;
+    };
+
     Sm3dlPicaTevMode TevMode = Sm3dlPicaTevMode::Specialized;
     // Generate each specialized fragment program's parametric pair. The
     // specialized state key determines every input of the parametric program.
@@ -1108,29 +1091,12 @@ struct Sm3dlPicaVulkanShaderSourceCache {
     // function collides.
     VertexStructuralMap VertexStructuralStates;
     FragmentStructuralMap FragmentStructuralStates;
-    Sm3dlPicaNonCopyingL1Table<VertexStructuralMap::value_type, kStructuralL1Slots>
-        VertexStructuralL1;
-    Sm3dlPicaNonCopyingL1Table<FragmentStructuralMap::value_type, kStructuralL1Slots>
-        FragmentStructuralL1;
-    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedRasterState, kRasterCacheSlots>
-        RasterStateCache;
-    Sm3dlPicaNonCopyingCacheArray<uint8_t, kRasterCacheSets>
-        RasterSetNextVictim;
-    uint32_t LastRasterSlot = ~0U;
-    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedPipelineId, kPipelineIdCacheSlots>
-        PipelineIdCache;
-    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedGeometryIdentity,
-                                  kGeometryIdentityCacheSlots>
-        GeometryIdentityCache;
+    Sm3dlPicaNonCopyingBox<L1Tables> L1;
     // Fixed (default attribute) bindings by content hash. The defaults barely
     // change, so a warm build shares these bytes instead of allocating them:
     // the console's malloc has one lock for every thread.
     std::unordered_map<uint64_t, std::shared_ptr<const std::vector<uint8_t>>>
         FixedBindingBytes;
-    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedFixedBinding,
-                                  kCustomFixedBindingL1Slots>
-        CustomFixedBindingL1;
-    std::shared_ptr<const std::vector<uint8_t>> DefaultFixedBindingBytes;
     uint64_t VertexHits = 0;
     uint64_t VertexMisses = 0;
     uint64_t FragmentHits = 0;

@@ -166,6 +166,118 @@ int main() {
         }
         Fast::PicaAbCycle::gState.Bits.store(0U);
     }
+    // Exhaustive bit-exactness of color (256 byte values), signed fixed13
+    // (all 8192 values), and zero-light fast path against reference math.
+    {
+        for (uint32_t b = 0U; b < 256U; ++b) {
+            std::vector<uint32_t> r2(0x300U, 0U);
+            r2[0x08FU] = 1U;
+            r2[0x1C0U] = (b << 20U) | (((b + 17U) & 0xFFU) << 10U) | ((255U - b) & 0xFFU);
+            r2[0x140U] = r2[0x1C0U];
+            const auto& decoded = DecodePicaFragmentLighting(r2);
+            const float expectedR = static_cast<float>(b) / 255.0F;
+            const float expectedG = static_cast<float>((b + 17U) & 0xFFU) / 255.0F;
+            const float expectedB = static_cast<float>((255U - b) & 0xFFU) / 255.0F;
+            if (std::bit_cast<uint32_t>(decoded.GlobalAmbient.Rgb[0]) != std::bit_cast<uint32_t>(expectedR) ||
+                std::bit_cast<uint32_t>(decoded.GlobalAmbient.Rgb[1]) != std::bit_cast<uint32_t>(expectedG) ||
+                std::bit_cast<uint32_t>(decoded.GlobalAmbient.Rgb[2]) != std::bit_cast<uint32_t>(expectedB) ||
+                std::bit_cast<uint32_t>(decoded.Lights[0].Specular0.Rgb[0]) != std::bit_cast<uint32_t>(expectedR)) {
+                std::printf("color bit-exact mismatch at byte %u\n", b);
+                ++failures;
+                break;
+            }
+            // Lights[1..7] are all zero -> must stay exactly +0.0F.
+            for (size_t li = 1U; li < 8U; ++li) {
+                if (std::bit_cast<uint32_t>(decoded.Lights[li].Position[0]) != 0U ||
+                    std::bit_cast<uint32_t>(decoded.Lights[li].SpotDirection[2]) != 0U) {
+                    std::printf("zero-light fast path mismatch at light %zu\n", li);
+                    ++failures;
+                    break;
+                }
+            }
+        }
+        for (uint32_t raw = 0U; raw < 0x2000U; ++raw) {
+            std::vector<uint32_t> r2(0x300U, 0U);
+            r2[0x08FU] = 1U;
+            r2[0x146U] = raw | (raw << 16U);
+            r2[0x147U] = raw;
+            const auto& decoded = DecodePicaFragmentLighting(r2);
+            int32_t signedVal = static_cast<int32_t>(raw);
+            if ((signedVal & 0x1000) != 0) signedVal -= 0x2000;
+            const float expected = static_cast<float>(signedVal) / 2047.0F;
+            if (std::bit_cast<uint32_t>(decoded.Lights[0].SpotDirection[0]) != std::bit_cast<uint32_t>(expected) ||
+                std::bit_cast<uint32_t>(decoded.Lights[0].SpotDirection[1]) != std::bit_cast<uint32_t>(expected) ||
+                std::bit_cast<uint32_t>(decoded.Lights[0].SpotDirection[2]) != std::bit_cast<uint32_t>(expected)) {
+                std::printf("fixed13 bit-exact mismatch at raw %u\n", raw);
+                ++failures;
+                break;
+            }
+        }
+    }
+    // Paged view (PicaPagedRegisterView) tests under default 4-slot LRU mode:
+    // verify hot slot survives eviction of colder slots, PageL1 8-slot slice
+    // keeps 4 alternating materials resident without thrashing DataRevision,
+    // and uncacheable (ImmutableSlabId==0) views match fresh decode.
+    {
+        Fast::PicaAbCycle::gState.Bits.store(0U);
+        constexpr size_t kNumConfigs = 6U;
+        // Slab: slot 0 = all zero, then 2 pages per config (page 10 and page 14) + 1 enable page.
+        std::vector<uint32_t> slab((1U + kNumConfigs * 2U + 1U) * 32U, 0U);
+        const uint16_t enableSlot = static_cast<uint16_t>(1U + kNumConfigs * 2U);
+        slab[size_t{enableSlot} * 32U + (0x08FU & 31U)] = 1U;
+        std::array<std::array<uint16_t, 24>, kNumConfigs> slotTables{};
+        std::array<Fast::Renderer3ds::PicaPagedRegisterView, kNumConfigs> views{};
+        std::array<Fast::Renderer3ds::PicaPagedRegisterView, kNumConfigs> uncacheableViews{};
+        for (size_t c = 0U; c < kNumConfigs; ++c) {
+            const uint16_t p10 = static_cast<uint16_t>(1U + c * 2U);
+            const uint16_t p14 = static_cast<uint16_t>(2U + c * 2U);
+            slab[size_t{p10} * 32U + 2U] = 0x00112233U + static_cast<uint32_t>(c) * 0x00030507U;
+            slab[size_t{p14} * 32U + 0U] = 0x00445566U + static_cast<uint32_t>(c) * 0x00010101U;
+            slab[size_t{p14} * 32U + 2U] = static_cast<uint32_t>(c & 7U);
+            slotTables[c][0x08FU >> 5U] = enableSlot;
+            slotTables[c][10U] = p10;
+            slotTables[c][14U] = p14;
+            views[c] = {slab.data(), slotTables[c].data(), 1U};
+            uncacheableViews[c] = {slab.data(), slotTables[c].data(), 0U};
+        }
+        // Warm configs 0..3 and record their revisions.
+        std::array<uint64_t, 4> revs{};
+        for (size_t c = 0U; c < 4U; ++c) {
+            (void)DecodePicaFragmentLighting(views[c], revs[c]);
+        }
+        // Alternate all 4 configs across 3 rounds -> zero thrash.
+        for (int round = 0; round < 3; ++round) {
+            for (size_t c = 0U; c < 4U; ++c) {
+                uint64_t rev = 0U;
+                (void)DecodePicaFragmentLighting(views[c], rev);
+                if (rev != revs[c]) {
+                    std::printf("default 4-slot paged thrash round=%d cfg=%zu\n", round, c);
+                    ++failures;
+                }
+            }
+        }
+        // Touch config 0 right before inserting config 4 -> LRU must keep config 0
+        // resident (FIFO would have evicted slot 0!).
+        uint64_t rev0 = 0U;
+        (void)DecodePicaFragmentLighting(views[0], rev0);
+        uint64_t rev4 = 0U;
+        (void)DecodePicaFragmentLighting(views[4], rev4);
+        uint64_t rev0After = 0U;
+        (void)DecodePicaFragmentLighting(views[0], rev0After);
+        if (rev0After != revs[0]) {
+            std::printf("default 4-slot LRU failed to keep hot config 0 resident\n");
+            ++failures;
+        }
+        // Uncacheable repeat must hit LastSlotIndex and return identical signature.
+        uint64_t uRev1 = 0U;
+        uint64_t uRev2 = 0U;
+        const auto sig1 = Signature(DecodePicaFragmentLighting(uncacheableViews[5], uRev1));
+        const auto sig2 = Signature(DecodePicaFragmentLighting(uncacheableViews[5], uRev2));
+        if (sig1 != sig2 || uRev1 != uRev2) {
+            std::printf("uncacheable paged LastSlotIndex mismatch\n");
+            ++failures;
+        }
+    }
     std::printf("%s (%d steps outside the decoded range)\n", failures ? "FAILED" : "lighting memo matches fresh decode", hits);
     return failures != 0;
 }

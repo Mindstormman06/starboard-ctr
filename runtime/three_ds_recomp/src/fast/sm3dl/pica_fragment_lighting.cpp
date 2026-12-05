@@ -62,32 +62,34 @@ inline float DecodeFloat20(uint32_t raw) noexcept {
     return DecodePicaFloatFast<7U, 12U>(raw & 0xFFFFFU);
 }
 
-float DecodeSignedFixed13(uint32_t raw) {
-    int32_t value = static_cast<int32_t>(raw & 0x1FFFU);
+inline float DecodeSignedFixed13(uint32_t raw) noexcept {
+    const uint32_t masked = raw & 0x1FFFU;
+    if (masked == 0U) {
+        return 0.0F;
+    }
+    int32_t value = static_cast<int32_t>(masked);
     if ((value & 0x1000) != 0) {
         value -= 0x2000;
     }
-    return static_cast<float>(value) / 2047.0F;
+    // Bit-exact with static_cast<float>(value) / 2047.0F for all [-4096, 4095].
+    return static_cast<float>(static_cast<double>(value) * (1.0 / 2047.0));
 }
 
-PicaLightingColor DecodeLightingColor(uint32_t raw) {
+inline PicaLightingColor DecodeLightingColor(uint32_t raw) noexcept {
+    // Bit-exact with static_cast<float>(byte) / 255.0F for all [0, 255],
+    // avoiding both float division and a 1 KiB lookup table in L1D.
+    constexpr double kInv255 = 1.0 / 255.0;
     return { {
-        static_cast<float>((raw >> 20U) & 0xFFU) / 255.0F,
-        static_cast<float>((raw >> 10U) & 0xFFU) / 255.0F,
-        static_cast<float>(raw & 0xFFU) / 255.0F,
+        static_cast<float>(static_cast<double>((raw >> 20U) & 0xFFU) * kInv255),
+        static_cast<float>(static_cast<double>((raw >> 10U) & 0xFFU) * kInv255),
+        static_cast<float>(static_cast<double>(raw & 0xFFU) * kInv255),
     } };
 }
 
-float DecodeLutScale(uint8_t value) {
-    switch (value & 7U) {
-    case 0: return 1.0F;
-    case 1: return 2.0F;
-    case 2: return 4.0F;
-    case 3: return 8.0F;
-    case 6: return 0.25F;
-    case 7: return 0.5F;
-    default: return 1.0F;
-    }
+inline float DecodeLutScale(uint8_t value) noexcept {
+    static constexpr std::array<float, 8> kLutScales{
+        1.0F, 2.0F, 4.0F, 8.0F, 1.0F, 1.0F, 0.25F, 0.5F};
+    return kLutScales[value & 7U];
 }
 
 uint64_t HashWord(uint64_t hash, uint32_t word) {
@@ -219,18 +221,19 @@ inline uint64_t HashLightingPaged(const uint32_t* page10,
     return FinalizeLightingHash(h0, h1);
 }
 
-template <typename RegisterSource>
-void DecodeUncachedInto(const RegisterSource& registers,
-                        PicaFragmentLightingState& state) {
-    state.Enabled = (Register(registers, 0x08FU) & 1U) != 0U &&
-                    (Register(registers, 0x1C6U) & 1U) == 0U;
-    state.ActiveLightCount = state.Enabled
-                                 ? static_cast<uint8_t>(
-                                       (Register(registers, 0x1C2U) & 7U) + 1U)
-                                 : 0U;
-    state.Config0 = Register(registers, 0x1C3U);
-    state.Config1 = Register(registers, 0x1C4U);
-    state.GlobalAmbient = DecodeLightingColor(Register(registers, 0x1C0U));
+void DecodeUncachedFromPages(uint32_t enable,
+                             const uint32_t* page10,
+                             const uint32_t* page11,
+                             const uint32_t* page12,
+                             const uint32_t* page13,
+                             const uint32_t* page14,
+                             PicaFragmentLightingState& state) noexcept {
+    state.Enabled = (enable & 1U) != 0U && (page14[0x06U] & 1U) == 0U;
+    state.ActiveLightCount =
+        state.Enabled ? static_cast<uint8_t>((page14[0x02U] & 7U) + 1U) : 0U;
+    state.Config0 = page14[0x03U];
+    state.Config1 = page14[0x04U];
+    state.GlobalAmbient = DecodeLightingColor(page14[0x00U]);
     state.ShadowFactorEnabled = (state.Config0 & 1U) != 0U;
     state.FresnelSelector = static_cast<uint8_t>((state.Config0 >> 2U) & 3U);
     state.EnvironmentConfiguration =
@@ -246,48 +249,61 @@ void DecodeUncachedInto(const RegisterSource& registers,
         (state.Config0 >> 28U) & 3U);
     state.RecalculateBumpVectors = ((state.Config0 >> 30U) & 1U) == 0U;
 
-    const uint32_t permutation = Register(registers, 0x1D9U);
+    const uint32_t permutation = page14[0x19U];
     for (size_t slot = 0; slot < state.LightPermutation.size(); ++slot) {
         state.LightPermutation[slot] =
             static_cast<uint8_t>((permutation >> (slot * 4U)) & 7U);
     }
 
+    const uint32_t* const lightPages[4] = {page10, page11, page12, page13};
+    const uint32_t config1 = state.Config1;
     for (size_t lightIndex = 0; lightIndex < state.Lights.size(); ++lightIndex) {
-        const size_t base = kLightBase + lightIndex * kLightStride;
+        const uint32_t* const lp =
+            lightPages[lightIndex >> 1U] + ((lightIndex & 1U) << 4U);
         auto& light = state.Lights[lightIndex];
-        light.Specular0 = DecodeLightingColor(Register(registers, base));
-        light.Specular1 = DecodeLightingColor(Register(registers, base + 1U));
-        light.Diffuse = DecodeLightingColor(Register(registers, base + 2U));
-        light.Ambient = DecodeLightingColor(Register(registers, base + 3U));
-        const uint32_t xy = Register(registers, base + 4U);
-        light.Position = { DecodeFloat16(xy), DecodeFloat16(xy >> 16U),
-                           DecodeFloat16(Register(registers, base + 5U)) };
-        const uint32_t spotXy = Register(registers, base + 6U);
-        light.SpotDirection = {
-            DecodeSignedFixed13(spotXy),
-            DecodeSignedFixed13(spotXy >> 16U),
-            DecodeSignedFixed13(Register(registers, base + 7U)),
-        };
-        const uint32_t config = Register(registers, base + 9U);
-        light.Directional = (config & 1U) != 0U;
-        light.TwoSidedDiffuse = (config & 2U) != 0U;
-        light.GeometricFactor0 = (config & 4U) != 0U;
-        light.GeometricFactor1 = (config & 8U) != 0U;
-        light.DistanceAttenuationBias =
-            DecodeFloat20(Register(registers, base + 10U));
-        light.DistanceAttenuationScale =
-            DecodeFloat20(Register(registers, base + 11U));
-        light.ShadowEnabled = ((state.Config1 >> lightIndex) & 1U) == 0U;
+        const uint32_t w0 = lp[0];
+        const uint32_t w1 = lp[1];
+        const uint32_t w2 = lp[2];
+        const uint32_t w3 = lp[3];
+        const uint32_t w4 = lp[4];
+        const uint32_t w5 = lp[5];
+        const uint32_t w6 = lp[6];
+        const uint32_t w7 = lp[7];
+        const uint32_t w9 = lp[9];
+        const uint32_t w10 = lp[10];
+        const uint32_t w11 = lp[11];
+        if ((w0 | w1 | w2 | w3 | w4 | w5 | w6 | w7 | w9 | w10 | w11) == 0U) {
+            light = {};
+        } else {
+            light.Specular0 = DecodeLightingColor(w0);
+            light.Specular1 = DecodeLightingColor(w1);
+            light.Diffuse = DecodeLightingColor(w2);
+            light.Ambient = DecodeLightingColor(w3);
+            light.Position = { DecodeFloat16(w4), DecodeFloat16(w4 >> 16U),
+                               DecodeFloat16(w5) };
+            light.SpotDirection = {
+                DecodeSignedFixed13(w6),
+                DecodeSignedFixed13(w6 >> 16U),
+                DecodeSignedFixed13(w7),
+            };
+            light.Directional = (w9 & 1U) != 0U;
+            light.TwoSidedDiffuse = (w9 & 2U) != 0U;
+            light.GeometricFactor0 = (w9 & 4U) != 0U;
+            light.GeometricFactor1 = (w9 & 8U) != 0U;
+            light.DistanceAttenuationBias = DecodeFloat20(w10);
+            light.DistanceAttenuationScale = DecodeFloat20(w11);
+        }
+        light.ShadowEnabled = ((config1 >> lightIndex) & 1U) == 0U;
         light.SpotAttenuationEnabled =
-            ((state.Config1 >> (8U + lightIndex)) & 1U) == 0U;
+            ((config1 >> (8U + lightIndex)) & 1U) == 0U;
         light.DistanceAttenuationEnabled =
-            ((state.Config1 >> (24U + lightIndex)) & 1U) == 0U;
+            ((config1 >> (24U + lightIndex)) & 1U) == 0U;
     }
 
     constexpr std::array<uint8_t, 7> shifts{ 0, 4, 8, 12, 16, 20, 24 };
-    const uint32_t absolute = Register(registers, 0x1D0U);
-    const uint32_t input = Register(registers, 0x1D1U);
-    const uint32_t scale = Register(registers, 0x1D2U);
+    const uint32_t absolute = page14[0x10U];
+    const uint32_t input = page14[0x11U];
+    const uint32_t scale = page14[0x12U];
     for (size_t index = 0; index < state.LutSamplers.size(); ++index) {
         const uint8_t shift = shifts[index];
         auto& sampler = state.LutSamplers[index];
@@ -316,11 +332,14 @@ struct FragmentLightingPageL1Entry {
 
 struct FragmentLightingDecodeCache {
     static constexpr size_t kContentSlots = 32U;
+    static constexpr size_t kLegacySlots = 4U;
     static constexpr size_t kHashBuckets = 128U;
     static constexpr size_t kHashMask = kHashBuckets - 1U;
     static constexpr size_t kPageL1Slots = 64U;
     static_assert(kContentSlots <= 255U);
     FragmentLightingPageL1Entry LastPage{};
+    std::array<uint8_t, kLegacySlots> LegacyOrder{0U, 1U, 2U, 3U};
+    uint8_t LastSlotIndex = 0xFFU;
     std::array<FragmentLightingPageL1Entry, kPageL1Slots> PageL1{};
     // Open-addressed index into Slots: 0 = empty, 1..kContentSlots = slotIdx+1.
     // Load factor <= 25%, backward-shift deletion avoids tombstones and keeps
@@ -329,6 +348,20 @@ struct FragmentLightingDecodeCache {
     uint8_t NextVictim = 0U;
     std::array<FragmentLightingDecodeSlot, kContentSlots> Slots{};
     uint64_t LastReturnedRevision = 0;
+
+    inline void PromoteLegacyOrder(uint8_t slotIdx) noexcept {
+        if (LegacyOrder[0] == slotIdx || slotIdx >= kLegacySlots) {
+            return;
+        }
+        size_t pos = 1U;
+        while (pos < kLegacySlots - 1U && LegacyOrder[pos] != slotIdx) {
+            ++pos;
+        }
+        for (size_t i = pos; i > 0U; --i) {
+            LegacyOrder[i] = LegacyOrder[i - 1U];
+        }
+        LegacyOrder[0] = slotIdx;
+    }
 
     void EraseFromIndex(uint8_t slotIdx, uint64_t lightingHash) noexcept {
         const uint8_t target = static_cast<uint8_t>(slotIdx + 1U);
@@ -360,10 +393,15 @@ struct FragmentLightingDecodeCache {
         HashIndex[pos] = static_cast<uint8_t>(slotIdx + 1U);
     }
 
-    uint8_t AllocateSlot(uint8_t activeSlots = static_cast<uint8_t>(kContentSlots)) noexcept {
-        const uint8_t slotIdx =
-            static_cast<uint8_t>(NextVictim & static_cast<uint8_t>(activeSlots - 1U));
-        NextVictim = static_cast<uint8_t>((slotIdx + 1U) & (kContentSlots - 1U));
+    uint8_t AllocateSlot(bool useNewCaches) noexcept {
+        uint8_t slotIdx = 0U;
+        if (useNewCaches) {
+            slotIdx = static_cast<uint8_t>(NextVictim & (kContentSlots - 1U));
+            NextVictim = static_cast<uint8_t>((slotIdx + 1U) & (kContentSlots - 1U));
+        } else {
+            slotIdx = LegacyOrder[kLegacySlots - 1U];
+            PromoteLegacyOrder(slotIdx);
+        }
         auto& slot = Slots[slotIdx];
         if (slot.Valid) {
             EraseFromIndex(slotIdx, slot.LightingHash);
@@ -436,9 +474,25 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     const bool useNewCaches = PicaAbCycle::UseNewCaches();
     const uint8_t activeSlots =
         useNewCaches ? static_cast<uint8_t>(FragmentLightingDecodeCache::kContentSlots)
-                     : uint8_t{4U};
+                     : static_cast<uint8_t>(FragmentLightingDecodeCache::kLegacySlots);
     const uint32_t enable = registers[kEnableRegister];
     const uint32_t* lightingPtr = registers.data() + kFirstLightingRegister;
+    if (cache.LastSlotIndex < activeSlots) {
+        auto& lastSlot = cache.Slots[cache.LastSlotIndex];
+        if (lastSlot.Valid &&
+            WordsEqual26(lightingPtr + 128U, lastSlot.Lighting.data() + 128U) &&
+            WordsEqual32(lightingPtr, lastSlot.Lighting.data()) &&
+            WordsEqual32(lightingPtr + 32U, lastSlot.Lighting.data() + 32U) &&
+            WordsEqual32(lightingPtr + 64U, lastSlot.Lighting.data() + 64U) &&
+            WordsEqual32(lightingPtr + 96U, lastSlot.Lighting.data() + 96U)) {
+            if (!useNewCaches) {
+                cache.PromoteLegacyOrder(cache.LastSlotIndex);
+            }
+            FragmentLightingDecodeCache::RefreshEnable(lastSlot, enable);
+            cache.LastReturnedRevision = lastSlot.DataRevision;
+            return lastSlot.State;
+        }
+    }
     const uint64_t lightingHash = HashLightingFlat(lightingPtr);
     size_t bucket =
         static_cast<size_t>(lightingHash) & FragmentLightingDecodeCache::kHashMask;
@@ -452,6 +506,10 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
                 WordsEqual32(lightingPtr + 32U, slot.Lighting.data() + 32U) &&
                 WordsEqual32(lightingPtr + 64U, slot.Lighting.data() + 64U) &&
                 WordsEqual32(lightingPtr + 96U, slot.Lighting.data() + 96U)) {
+                if (!useNewCaches) {
+                    cache.PromoteLegacyOrder(slotIdx);
+                }
+                cache.LastSlotIndex = slotIdx;
                 FragmentLightingDecodeCache::RefreshEnable(slot, enable);
                 cache.LastReturnedRevision = slot.DataRevision;
                 return slot.State;
@@ -459,15 +517,18 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
         }
         bucket = (bucket + 1U) & FragmentLightingDecodeCache::kHashMask;
     }
-    const uint8_t slotIdx = cache.AllocateSlot(activeSlots);
+    const uint8_t slotIdx = cache.AllocateSlot(useNewCaches);
     auto& slot = cache.Slots[slotIdx];
-    DecodeUncachedInto(registers, slot.State);
+    DecodeUncachedFromPages(enable, lightingPtr, lightingPtr + 32U,
+                            lightingPtr + 64U, lightingPtr + 96U,
+                            lightingPtr + 128U, slot.State);
     slot.LightingHash = lightingHash;
     std::memcpy(slot.Lighting.data(), lightingPtr,
                 kLightingRegisterCount * sizeof(uint32_t));
     slot.DataRevision = NextGlobalLightingRevision();
     slot.Valid = true;
     cache.InsertIntoIndex(slotIdx, lightingHash);
+    cache.LastSlotIndex = slotIdx;
     cache.LastReturnedRevision = slot.DataRevision;
     return slot.State;
 }
@@ -484,7 +545,7 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     const bool useNewCaches = PicaAbCycle::UseNewCaches();
     const uint8_t activeSlots =
         useNewCaches ? static_cast<uint8_t>(FragmentLightingDecodeCache::kContentSlots)
-                     : uint8_t{4U};
+                     : static_cast<uint8_t>(FragmentLightingDecodeCache::kLegacySlots);
     const uint32_t enable = registers[kEnableRegister];
     const uint64_t p0 = registers.PageIdentity(10U);
     const uint64_t p1 = registers.PageIdentity(11U);
@@ -504,27 +565,35 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
              (cache.LastPage.PageIds[4] ^ p4)) == 0U) {
             auto& slot = cache.Slots[cache.LastPage.SlotIndex];
             if (slot.Valid && slot.DataRevision == cache.LastPage.DataRevision) {
+                if (!useNewCaches) {
+                    cache.PromoteLegacyOrder(cache.LastPage.SlotIndex);
+                }
+                cache.LastSlotIndex = cache.LastPage.SlotIndex;
                 FragmentLightingDecodeCache::RefreshEnable(slot, enable);
                 cache.LastReturnedRevision = slot.DataRevision;
                 dataRevisionOut = slot.DataRevision;
                 return slot.State;
             }
         }
-        if (useNewCaches) {
-            l1Idx = HashLightingPageIds(p0, p1, p2, p3, p4);
-            const auto& tag = cache.PageL1[l1Idx];
-            if (tag.Valid &&
-                ((tag.PageIds[0] ^ p0) | (tag.PageIds[1] ^ p1) |
-                 (tag.PageIds[2] ^ p2) | (tag.PageIds[3] ^ p3) |
-                 (tag.PageIds[4] ^ p4)) == 0U) {
-                auto& slot = cache.Slots[tag.SlotIndex];
-                if (slot.Valid && slot.DataRevision == tag.DataRevision) {
-                    cache.LastPage = tag;
-                    FragmentLightingDecodeCache::RefreshEnable(slot, enable);
-                    cache.LastReturnedRevision = slot.DataRevision;
-                    dataRevisionOut = slot.DataRevision;
-                    return slot.State;
+        const size_t pageL1Mask =
+            useNewCaches ? (FragmentLightingDecodeCache::kPageL1Slots - 1U) : 7U;
+        l1Idx = HashLightingPageIds(p0, p1, p2, p3, p4) & pageL1Mask;
+        const auto& tag = cache.PageL1[l1Idx];
+        if (tag.Valid && tag.SlotIndex < activeSlots &&
+            ((tag.PageIds[0] ^ p0) | (tag.PageIds[1] ^ p1) |
+             (tag.PageIds[2] ^ p2) | (tag.PageIds[3] ^ p3) |
+             (tag.PageIds[4] ^ p4)) == 0U) {
+            auto& slot = cache.Slots[tag.SlotIndex];
+            if (slot.Valid && slot.DataRevision == tag.DataRevision) {
+                cache.LastPage = tag;
+                cache.LastSlotIndex = tag.SlotIndex;
+                if (!useNewCaches) {
+                    cache.PromoteLegacyOrder(tag.SlotIndex);
                 }
+                FragmentLightingDecodeCache::RefreshEnable(slot, enable);
+                cache.LastReturnedRevision = slot.DataRevision;
+                dataRevisionOut = slot.DataRevision;
+                return slot.State;
             }
         }
     }
@@ -535,6 +604,23 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     const uint32_t* const page12 = registers.Page(12U).data();
     const uint32_t* const page13 = registers.Page(13U).data();
     const uint32_t* const page14 = registers.Page(14U).data();
+    if (!allCacheable && cache.LastSlotIndex < activeSlots) {
+        auto& lastSlot = cache.Slots[cache.LastSlotIndex];
+        if (lastSlot.Valid &&
+            WordsEqual26(page14, lastSlot.Lighting.data() + 128U) &&
+            WordsEqual32(page10, lastSlot.Lighting.data()) &&
+            WordsEqual32(page11, lastSlot.Lighting.data() + 32U) &&
+            WordsEqual32(page12, lastSlot.Lighting.data() + 64U) &&
+            WordsEqual32(page13, lastSlot.Lighting.data() + 96U)) {
+            if (!useNewCaches) {
+                cache.PromoteLegacyOrder(cache.LastSlotIndex);
+            }
+            FragmentLightingDecodeCache::RefreshEnable(lastSlot, enable);
+            cache.LastReturnedRevision = lastSlot.DataRevision;
+            dataRevisionOut = lastSlot.DataRevision;
+            return lastSlot.State;
+        }
+    }
     const uint64_t lightingHash =
         HashLightingPaged(page10, page11, page12, page13, page14);
     size_t bucket =
@@ -552,11 +638,13 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
                 if (allCacheable) {
                     const FragmentLightingPageL1Entry tag{
                         {p0, p1, p2, p3, p4}, slot.DataRevision, slotIdx, true};
-                    if (useNewCaches) {
-                        cache.PageL1[l1Idx] = tag;
-                    }
+                    cache.PageL1[l1Idx] = tag;
                     cache.LastPage = tag;
                 }
+                if (!useNewCaches) {
+                    cache.PromoteLegacyOrder(slotIdx);
+                }
+                cache.LastSlotIndex = slotIdx;
                 FragmentLightingDecodeCache::RefreshEnable(slot, enable);
                 cache.LastReturnedRevision = slot.DataRevision;
                 dataRevisionOut = slot.DataRevision;
@@ -565,9 +653,10 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
         }
         bucket = (bucket + 1U) & FragmentLightingDecodeCache::kHashMask;
     }
-    const uint8_t slotIdx = cache.AllocateSlot(activeSlots);
+    const uint8_t slotIdx = cache.AllocateSlot(useNewCaches);
     auto& slot = cache.Slots[slotIdx];
-    DecodeUncachedInto(registers, slot.State);
+    DecodeUncachedFromPages(enable, page10, page11, page12, page13, page14,
+                            slot.State);
     slot.LightingHash = lightingHash;
     std::memcpy(slot.Lighting.data(), page10, 32U * sizeof(uint32_t));
     std::memcpy(slot.Lighting.data() + 32U, page11, 32U * sizeof(uint32_t));
@@ -578,12 +667,11 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     slot.DataRevision = NextGlobalLightingRevision();
     slot.Valid = true;
     cache.InsertIntoIndex(slotIdx, lightingHash);
+    cache.LastSlotIndex = slotIdx;
     if (allCacheable) {
         const FragmentLightingPageL1Entry tag{
             {p0, p1, p2, p3, p4}, slot.DataRevision, slotIdx, true};
-        if (useNewCaches) {
-            cache.PageL1[l1Idx] = tag;
-        }
+        cache.PageL1[l1Idx] = tag;
         cache.LastPage = tag;
     }
     cache.LastReturnedRevision = slot.DataRevision;
