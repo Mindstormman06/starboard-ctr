@@ -314,10 +314,10 @@ struct FragmentLightingPageL1Entry {
 };
 
 struct FragmentLightingDecodeCache {
-    static constexpr size_t kContentSlots = 128U;
-    static constexpr size_t kHashBuckets = 512U;
+    static constexpr size_t kContentSlots = 32U;
+    static constexpr size_t kHashBuckets = 128U;
     static constexpr size_t kHashMask = kHashBuckets - 1U;
-    static constexpr size_t kPageL1Slots = 256U;
+    static constexpr size_t kPageL1Slots = 64U;
     static_assert(kContentSlots <= 255U);
     FragmentLightingPageL1Entry LastPage{};
     std::array<FragmentLightingPageL1Entry, kPageL1Slots> PageL1{};
@@ -419,7 +419,7 @@ uint64_t LastDecodedPicaFragmentLightingDataRevision() noexcept {
 
 // One draw decodes the same registers several times (feature analysis,
 // shader key, identity, uniforms). The decode is a pure function of the
-// registers named above, so a per-thread O(1) PageL1 + conflict-free 128-slot
+// registers named above, so a per-thread O(1) PageL1 + conflict-free 32-slot
 // content cache of [0x140..0x1D9] returns exactly what decoding again would
 // while refreshing 0x08F in place without scanning or thrashing across
 // multi-material scenes.

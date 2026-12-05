@@ -1098,8 +1098,10 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
     // Uniform blocks: trim to the prefix each shader stage actually reads
     // (config/gl_uniform_trim, default on) and deduplicate over that prefix
     // across a small per-frame cache so alternating materials reuse GPU streams.
-    const auto uniforms = [&]<size_t Slots>(std::span<const uint8_t> bytes, size_t usedBytes,
-                                            PicaUniformDedupCache<Slots>& cache, DkGpuAddr& address, uint32_t& size) {
+    const auto uniforms = [&]<size_t Slots, size_t MaxBytes, size_t OverflowMaxBytes>(
+                              std::span<const uint8_t> bytes, size_t usedBytes,
+                              PicaUniformDedupCache<Slots, MaxBytes, OverflowMaxBytes>& cache, DkGpuAddr& address,
+                              uint32_t& size) {
         if (bytes.empty()) {
             return true;
         }

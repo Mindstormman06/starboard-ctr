@@ -907,7 +907,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     CaptureCounters mCounters;
     TexturePayloadTransform mTexturePayloadTransform;
     TextureSnapshotTransform mTextureSnapshotTransform;
-    static constexpr size_t kSnapshotL1Slots = 1024U;
+    static constexpr size_t kSnapshotL1Slots = 512U;
     using TextureSnapshotCacheMap =
         std::unordered_map<TextureSnapshotKey, TextureSnapshotCacheEntry,
                            TextureSnapshotKeyHash>;

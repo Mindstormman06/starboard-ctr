@@ -220,7 +220,7 @@ struct PackedFragmentSlot {
 struct PackedUniformScratch {
     alignas(16) std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize>
         Vertex{};
-    std::array<PackedFragmentSlot, 64U> FragmentSlots{};
+    std::array<PackedFragmentSlot, 16U> FragmentSlots{};
     std::array<Sm3dl::Renderer::PicaVertexBindingView, 16> Bindings{};
     std::array<Sm3dl::Renderer::PicaVertexAttributeView, 16> Attributes{};
     std::array<Sm3dl::Renderer::PicaTextureView, 3> Textures{};
@@ -322,7 +322,7 @@ bool WithSm3dlPicaVulkanDrawView(
     const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
                                  ? fragmentUniformState.ProgramRevision
                                  : fragmentUniformState.LightingRevision;
-    auto& fragmentSlot = scratch.FragmentSlots[slotKey & 63U];
+    auto& fragmentSlot = scratch.FragmentSlots[slotKey & 15U];
     uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
     if (fragmentState) {
         PackFragmentUniformsInto(fragmentUniformState, viewport, fragmentPtr,

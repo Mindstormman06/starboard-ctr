@@ -692,15 +692,18 @@ struct GpuSceneSplit {
            (!timestamps || EarlySubmitMarksFit(marksUsed, marksMax));
 }
 
-// Per-frame multi-slot uniform deduplication cache. Checks the most recently
-// hit slot first (preserving 1-slot consecutive cost) and guards full memcmp
-// with an 8-byte tail check before scanning remaining slots. Supports prefix
-// reuse: a cached block with SentBytes >= send and BoundSize >= size satisfies
-// any shorter draw whose active prefix matches.
-template <size_t Slots, size_t MaxBytes = 6144U>
+// Per-frame multi-slot uniform deduplication cache. Keeps 64-byte slot
+// metadata (including head, offset-80 probe, mid, and tail words) separate from
+// payload buffers so misses reject in metadata cache lines without touching
+// payload memory or calling memcmp. Checks the most recently hit slot first
+// and supports shorter-prefix reuse when SentBytes >= send and BoundSize >= size.
+// Optional OverflowMaxBytes adds a single lazily allocated slot for rare larger
+// blocks (e.g., ProcTex fragment uniforms) without bloating the main ring.
+template <size_t Slots, size_t MaxBytes = 6144U, size_t OverflowMaxBytes = 0U>
 class PicaUniformDedupCache {
   public:
     static_assert(Slots >= 1U && (Slots & (Slots - 1U)) == 0U);
+    static_assert(OverflowMaxBytes == 0U || OverflowMaxBytes >= MaxBytes);
 
     struct Match {
         uint64_t Address = UINT64_MAX;
@@ -709,12 +712,15 @@ class PicaUniformDedupCache {
     };
 
     void Reset() noexcept {
-        if (mSlots != nullptr) {
-            for (auto& slot : *mSlots) {
-                slot.Frame = ~0ULL;
-                slot.Address = UINT64_MAX;
-                slot.SentBytes = 0U;
-            }
+        for (auto& meta : mMeta) {
+            meta.Frame = ~0ULL;
+            meta.Address = UINT64_MAX;
+            meta.SentBytes = 0U;
+        }
+        if (mOverflow != nullptr) {
+            mOverflow->Meta.Frame = ~0ULL;
+            mOverflow->Meta.Address = UINT64_MAX;
+            mOverflow->Meta.SentBytes = 0U;
         }
         mLastHit = 0U;
         mNext = 0U;
@@ -722,37 +728,72 @@ class PicaUniformDedupCache {
 
     [[nodiscard]] Match Find(uint64_t frame, uint64_t invalidAddress, size_t blockBytes,
                              std::span<const uint8_t> bytes, size_t send, uint32_t size) noexcept {
-        if (mSlots == nullptr || send > MaxBytes || send > bytes.size()) {
+        if (send > bytes.size()) {
             return {};
         }
-        const auto matches = [&](const Slot& slot) noexcept -> bool {
-            if (slot.Frame != frame || slot.Address == invalidAddress || slot.BlockBytes != blockBytes ||
-                slot.SentBytes < send || slot.BoundSize < size) {
+        uint64_t headB = 0U;
+        uint64_t probeB = 0U;
+        uint64_t midB = 0U;
+        uint64_t tailB = 0U;
+        if (send >= 8U) {
+            std::memcpy(&headB, bytes.data(), 8U);
+            std::memcpy(&tailB, bytes.data() + (send - 8U), 8U);
+            if (send >= 24U) {
+                std::memcpy(&midB, bytes.data() + ((send >> 1U) & ~size_t{7U}), 8U);
+            }
+            if (send >= 88U) {
+                std::memcpy(&probeB, bytes.data() + 80U, 8U);
+            }
+        }
+        const auto matches = [&](const SlotMeta& meta, const uint8_t* payload) noexcept -> bool {
+            if (meta.Frame != frame || meta.Address == invalidAddress || meta.BlockBytes != blockBytes ||
+                meta.SentBytes < send || meta.BoundSize < size) {
                 return false;
             }
             if (send == 0U) {
                 return true;
             }
             if (send >= 8U) {
-                uint64_t tailA = 0U;
-                uint64_t tailB = 0U;
-                std::memcpy(&tailA, slot.Bytes.data() + (send - 8U), 8U);
-                std::memcpy(&tailB, bytes.data() + (send - 8U), 8U);
-                if (tailA != tailB) {
+                if (meta.HeadWord != headB) {
                     return false;
                 }
+                if (send >= 88U && meta.ProbeWord != probeB) {
+                    return false;
+                }
+                if (meta.SentBytes == send) {
+                    if (meta.ExactTailWord != tailB) {
+                        return false;
+                    }
+                    if (send >= 24U && meta.ExactMidWord != midB) {
+                        return false;
+                    }
+                } else {
+                    uint64_t prefixTailA = 0U;
+                    std::memcpy(&prefixTailA, payload + (send - 8U), 8U);
+                    if (prefixTailA != tailB) {
+                        return false;
+                    }
+                }
             }
-            return std::memcmp(slot.Bytes.data(), bytes.data(), send) == 0;
+            return std::memcmp(payload, bytes.data(), send) == 0;
         };
-        const auto& slots = *mSlots;
-        if (matches(slots[mLastHit])) {
-            return {slots[mLastHit].Address, slots[mLastHit].BoundSize, true};
+        if (send <= MaxBytes && mPayloads != nullptr) {
+            const auto& payloads = *mPayloads;
+            if (matches(mMeta[mLastHit], payloads[mLastHit].data())) {
+                return {mMeta[mLastHit].Address, mMeta[mLastHit].BoundSize, true};
+            }
+            for (size_t offset = 1U; offset < Slots; ++offset) {
+                const size_t idx = (mLastHit + offset) & (Slots - 1U);
+                if (matches(mMeta[idx], payloads[idx].data())) {
+                    mLastHit = idx;
+                    return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
+                }
+            }
         }
-        for (size_t offset = 1U; offset < Slots; ++offset) {
-            const size_t idx = (mLastHit + offset) & (Slots - 1U);
-            if (matches(slots[idx])) {
-                mLastHit = idx;
-                return {slots[idx].Address, slots[idx].BoundSize, true};
+        if constexpr (OverflowMaxBytes > 0U) {
+            if (send <= OverflowMaxBytes && mOverflow != nullptr &&
+                matches(mOverflow->Meta, mOverflow->Bytes.data())) {
+                return {mOverflow->Meta.Address, mOverflow->Meta.BoundSize, true};
             }
         }
         return {};
@@ -760,43 +801,81 @@ class PicaUniformDedupCache {
 
     void Remember(uint64_t frame, uint64_t address, uint32_t boundSize, size_t blockBytes,
                   std::span<const uint8_t> bytes, size_t copy) {
-        if (copy > MaxBytes || copy > bytes.size()) {
+        if (copy > bytes.size()) {
             return;
         }
-        if (mSlots == nullptr) [[unlikely]] {
-            mSlots = std::make_unique<std::array<Slot, Slots>>();
+        const auto fillMeta = [&](SlotMeta& meta) noexcept {
+            meta.Frame = frame;
+            meta.Address = address;
+            meta.BoundSize = boundSize;
+            meta.SentBytes = static_cast<uint32_t>(copy);
+            meta.BlockBytes = blockBytes;
+            meta.HeadWord = 0U;
+            meta.ProbeWord = 0U;
+            meta.ExactMidWord = 0U;
+            meta.ExactTailWord = 0U;
+            if (copy >= 8U) {
+                std::memcpy(&meta.HeadWord, bytes.data(), 8U);
+                std::memcpy(&meta.ExactTailWord, bytes.data() + (copy - 8U), 8U);
+                if (copy >= 24U) {
+                    std::memcpy(&meta.ExactMidWord, bytes.data() + ((copy >> 1U) & ~size_t{7U}), 8U);
+                }
+                if (copy >= 88U) {
+                    std::memcpy(&meta.ProbeWord, bytes.data() + 80U, 8U);
+                }
+            }
+        };
+        if (copy <= MaxBytes) {
+            if (mPayloads == nullptr) [[unlikely]] {
+                mPayloads = std::make_unique<std::array<std::array<uint8_t, MaxBytes>, Slots>>();
+            }
+            size_t idx = mNext & (Slots - 1U);
+            if constexpr (Slots > 1U) {
+                if (idx == mLastHit && mMeta[idx].Frame == frame) {
+                    ++mNext;
+                    idx = mNext & (Slots - 1U);
+                }
+            }
+            ++mNext;
+            fillMeta(mMeta[idx]);
+            if (copy != 0U) {
+                std::memcpy((*mPayloads)[idx].data(), bytes.data(), copy);
+            }
+            mLastHit = idx;
+            return;
         }
-        size_t idx = mNext & (Slots - 1U);
-        if constexpr (Slots > 1U) {
-            if (idx == mLastHit && (*mSlots)[idx].Frame == frame) {
-                ++mNext;
-                idx = mNext & (Slots - 1U);
+        if constexpr (OverflowMaxBytes > 0U) {
+            if (copy <= OverflowMaxBytes) {
+                if (mOverflow == nullptr) [[unlikely]] {
+                    mOverflow = std::make_unique<OverflowSlot>();
+                }
+                fillMeta(mOverflow->Meta);
+                std::memcpy(mOverflow->Bytes.data(), bytes.data(), copy);
             }
         }
-        ++mNext;
-        Slot& slot = (*mSlots)[idx];
-        slot.Frame = frame;
-        slot.Address = address;
-        slot.BoundSize = boundSize;
-        slot.BlockBytes = blockBytes;
-        slot.SentBytes = copy;
-        if (copy != 0U) {
-            std::memcpy(slot.Bytes.data(), bytes.data(), copy);
-        }
-        mLastHit = idx;
     }
 
   private:
-    struct Slot {
+    struct SlotMeta {
         uint64_t Frame = ~0ULL;
         uint64_t Address = UINT64_MAX;
         uint32_t BoundSize = 0U;
+        uint32_t SentBytes = 0U;
         size_t BlockBytes = 0U;
-        size_t SentBytes = 0U;
-        std::array<uint8_t, MaxBytes> Bytes{};
+        uint64_t HeadWord = 0U;
+        uint64_t ProbeWord = 0U;
+        uint64_t ExactMidWord = 0U;
+        uint64_t ExactTailWord = 0U;
     };
 
-    std::unique_ptr<std::array<Slot, Slots>> mSlots;
+    struct OverflowSlot {
+        SlotMeta Meta{};
+        std::array<uint8_t, OverflowMaxBytes == 0U ? 1U : OverflowMaxBytes> Bytes{};
+    };
+
+    std::array<SlotMeta, Slots> mMeta{};
+    std::unique_ptr<std::array<std::array<uint8_t, MaxBytes>, Slots>> mPayloads;
+    std::unique_ptr<OverflowSlot> mOverflow;
     size_t mLastHit = 0U;
     size_t mNext = 0U;
 };

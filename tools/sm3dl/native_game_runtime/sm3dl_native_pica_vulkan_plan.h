@@ -849,12 +849,12 @@ struct Sm3dlPicaVulkanCachedFixedBinding {
 };
 
 struct Sm3dlPicaVulkanShaderSourceCache {
-    static constexpr size_t kStructuralL1Slots = 512U;
-    static constexpr size_t kRasterCacheSets = 256U;
+    static constexpr size_t kStructuralL1Slots = 256U;
+    static constexpr size_t kRasterCacheSets = 64U;
     static constexpr size_t kRasterCacheWays = 2U;
     static constexpr size_t kRasterCacheSlots = kRasterCacheSets * kRasterCacheWays;
-    static constexpr size_t kPipelineIdCacheSlots = 1024U;
-    static constexpr size_t kGeometryIdentityCacheSlots = 512U;
+    static constexpr size_t kPipelineIdCacheSlots = 256U;
+    static constexpr size_t kGeometryIdentityCacheSlots = 256U;
     static constexpr size_t kCustomFixedBindingL1Slots = 32U;
     using VertexStructuralMap = std::unordered_map<
         Sm3dlPicaVulkanVertexStructuralStateKey,

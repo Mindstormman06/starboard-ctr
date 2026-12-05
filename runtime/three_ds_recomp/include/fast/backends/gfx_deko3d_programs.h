@@ -114,7 +114,7 @@ template <typename T> class PicaStageCache {
     }
 
   private:
-    static constexpr size_t kL1Size = 256;
+    static constexpr size_t kL1Size = 64;
 
     struct L1Entry {
         bool Valid = false;

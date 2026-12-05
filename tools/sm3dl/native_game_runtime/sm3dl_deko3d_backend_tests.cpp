@@ -764,8 +764,37 @@ void TestUniformDedupCache() {
   std::array<uint8_t, 600U> big{};
   cache.Remember(2U, 0x5000U, 768U, 600U, big, 600U);
   Require(!cache.Find(2U, kInvalid, 600U, big, 600U, 768U).Found, "oversized block bypasses cache");
+  // Differences solely at head (offset 0) or probe (offset 80) must reject cleanly.
+  std::array<uint8_t, 512U> diffHead = a;
+  std::array<uint8_t, 512U> diffProbe = a;
+  diffHead[0] ^= 0xFFU;
+  diffProbe[80] ^= 0xFFU;
+  cache.Remember(3U, 0x6000U, 512U, 512U, a, 512U);
+  Require(!cache.Find(3U, kInvalid, 512U, diffHead, 512U, 512U).Found, "head mismatch rejects");
+  Require(!cache.Find(3U, kInvalid, 512U, diffProbe, 512U, 512U).Found, "offset-80 probe mismatch rejects");
+  Require(!cache.Find(3U, kInvalid, 512U, diffProbe, 256U, 256U).Found, "prefix probe mismatch rejects");
   cache.Reset();
   Require(!cache.Find(2U, kInvalid, 512U, b, 0U, 256U).Found, "Reset clears all slots");
+
+  // Cache with lazy OverflowMaxBytes caches rare oversized blocks and allows prefix reuse.
+  PicaUniformDedupCache<4U, 256U, 640U> withOverflow;
+  for (size_t i = 0; i < big.size(); ++i) {
+    big[i] = static_cast<uint8_t>(i * 7U + 5U);
+  }
+  withOverflow.Remember(1U, 0x7000U, 768U, 600U, big, 600U);
+  const auto hitOv = withOverflow.Find(1U, kInvalid, 600U, big, 600U, 768U);
+  Require(hitOv.Found && hitOv.Address == 0x7000U && hitOv.BoundSize == 768U,
+          "overflow slot hits exact oversized block");
+  const auto hitOvPrefix = withOverflow.Find(1U, kInvalid, 600U, big, 200U, 256U);
+  Require(hitOvPrefix.Found && hitOvPrefix.Address == 0x7000U,
+          "shorter prefix reuses cached overflow block");
+  std::array<uint8_t, 600U> bigDiff = big;
+  bigDiff[599] ^= 0x11U;
+  Require(!withOverflow.Find(1U, kInvalid, 600U, bigDiff, 600U, 768U).Found,
+          "overflow tail mismatch rejects");
+  withOverflow.Reset();
+  Require(!withOverflow.Find(1U, kInvalid, 600U, big, 600U, 768U).Found,
+          "Reset clears overflow slot");
 }
 
 int main() {

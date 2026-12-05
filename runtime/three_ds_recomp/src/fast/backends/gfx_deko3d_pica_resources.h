@@ -275,7 +275,7 @@ class PicaResources {
         DkResHandle Handle = 0;
         Texture* Entry = nullptr;
     };
-    static constexpr size_t kTextureL1Slots = 256U;
+    static constexpr size_t kTextureL1Slots = 128U;
     static size_t TextureL1Index(uint64_t contentHash, const PicaTextureKey& key) noexcept {
         uint64_t h = contentHash ^ (contentHash >> 16U) ^
                      (static_cast<uint64_t>(key.PhysicalAddress) * 0x9E3779B97F4A7C15ULL) ^
@@ -301,7 +301,7 @@ class PicaResources {
         uint64_t Identity = 0U;
         const GeometryGpuEntry* Entry = nullptr;
     };
-    static constexpr size_t kGeometryL1Slots = 512U;
+    static constexpr size_t kGeometryL1Slots = 256U;
     static size_t GeometryL1Index(uint64_t identity) noexcept {
         return static_cast<size_t>((identity ^ (identity >> 16U) ^ (identity >> 32U)) & (kGeometryL1Slots - 1U));
     }
@@ -399,8 +399,8 @@ class PicaResources {
     bool mImageUploaded = false;
     bool mDescriptorWritten = false;
     bool mFallbacksUploaded = false;
-    PicaUniformDedupCache<4U> mLastVertexUniforms;
-    PicaUniformDedupCache<8U> mLastFragmentUniforms;
+    PicaUniformDedupCache<2U, 1664U> mLastVertexUniforms;
+    PicaUniformDedupCache<4U, 2560U, 6144U> mLastFragmentUniforms;
     PicaResourceStats mStats{};
 };
 
