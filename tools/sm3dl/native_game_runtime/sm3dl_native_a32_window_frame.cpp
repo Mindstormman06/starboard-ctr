@@ -3,6 +3,7 @@
 #include "ctr_right_eye_skip.h"
 #include "sm3dl_native_gpu_frame_timer.h"
 #include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
 #include "sm3dl_native_a32_window_session.h"
 #include "sm3dl_native_deferred_read_stats.h"
 #include "sm3dl_native_input_frame_delay.h"
@@ -2320,6 +2321,19 @@ bool NativeA32WindowSession::RunFrame() {
              << " pica_submit_deliver_ms="
              << picaDeliverDelta * 1000.0 / hostFrames
              << " perf_line_ms=" << perfLineGameMs;
+        // The save's time on the card in this window, only in windows with a
+        // save (B35): sums and the longest single write or commit, in ms.
+        {
+          const auto saveIo = Sm3dlNativeGame::TakeCtrSaveIoTotals();
+          if (saveIo.Writes != 0U || saveIo.Commits != 0U) {
+            perf << " save_write_ms=" << static_cast<double>(saveIo.WriteNanoseconds) / 1.0e6
+                 << " save_write_max_ms=" << static_cast<double>(saveIo.WriteMaxNanoseconds) / 1.0e6
+                 << " save_writes=" << saveIo.Writes
+                 << " save_commit_ms=" << static_cast<double>(saveIo.CommitNanoseconds) / 1.0e6
+                 << " save_commit_max_ms=" << static_cast<double>(saveIo.CommitMaxNanoseconds) / 1.0e6
+                 << " save_commits=" << saveIo.Commits;
+          }
+        }
         if (perfWriter.has_value()) {
           const uint64_t writer = perfWriter->WriteNanoseconds();
           perf << " perf_writer_ms="

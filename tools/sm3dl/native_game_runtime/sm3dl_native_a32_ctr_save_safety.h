@@ -43,6 +43,24 @@
 
 namespace Sm3dlNativeGame {
 
+// Time spent on the card for the game's save (backlog B35): the game's
+// writes into the journal copy (each one opens, writes and closes the file)
+// and the commits that swap the copy in (CtrSaveJournal::CommitNow). Summed
+// per perf window by the Switch build (fields save_write_ms, save_commit_ms
+// and their longest single operation and count).
+struct CtrSaveIoTotals {
+    uint64_t WriteNanoseconds = 0U;
+    uint64_t WriteMaxNanoseconds = 0U;
+    uint64_t Writes = 0U;
+    uint64_t CommitNanoseconds = 0U;
+    uint64_t CommitMaxNanoseconds = 0U;
+    uint64_t Commits = 0U;
+};
+void RecordCtrSaveWrite(uint64_t nanoseconds) noexcept;
+void RecordCtrSaveCommit(uint64_t nanoseconds) noexcept;
+// The totals since the previous call; they start again from zero.
+CtrSaveIoTotals TakeCtrSaveIoTotals() noexcept;
+
 inline constexpr std::string_view kCtrSaveJournalTemporarySuffix = ".sm3dl-tmp";
 inline constexpr std::string_view kCtrSaveJournalCommittedSuffix = ".sm3dl-new";
 inline constexpr std::string_view kCtrSaveJournalPreviousSuffix = ".sm3dl-old";

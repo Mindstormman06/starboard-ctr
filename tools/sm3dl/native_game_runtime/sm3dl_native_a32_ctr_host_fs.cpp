@@ -274,6 +274,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
                 success = file.FileBackend->Write(offset, bytes, &written) && written == length;
                 if (success) file.FileSize = file.FileBackend->Size();
             } else {
+                // A save write (journal != nullptr) is timed for the perf line (B35).
+                const auto saveWriteStart = std::chrono::steady_clock::now();
                 if (journal != nullptr && !journal->BeginWrite(file.FilePath, file.SaveJournalWriter))
                     return fail(kFsBackendFailure, "save-journal-begin-failed", offset, length);
                 const auto target = diskPath();
@@ -292,6 +294,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
                 success = success && !error;
                 if (success) { file.FileSize = size; written = length; }
                 if (!success && journal != nullptr) journal->MarkFailed(file.FilePath);
+                if (journal != nullptr) {
+                    RecordCtrSaveWrite(static_cast<uint64_t>(
+                        std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now() - saveWriteStart)
+                            .count()));
+                }
             }
             if (!success) return fail(kFsBackendFailure, "backend-write-failed", offset, length);
             return reply(kFileWriteResponse, "Write", written, descriptor, address);

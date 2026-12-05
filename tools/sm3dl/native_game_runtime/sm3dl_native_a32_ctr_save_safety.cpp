@@ -3,6 +3,8 @@
 #include "sm3dl_native_a32_ctr_save_safety.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -18,6 +20,56 @@
 #endif
 
 namespace Sm3dlNativeGame {
+
+namespace {
+
+struct AtomicSaveIoTotals {
+    std::atomic<uint64_t> WriteNanoseconds{0U};
+    std::atomic<uint64_t> WriteMaxNanoseconds{0U};
+    std::atomic<uint64_t> Writes{0U};
+    std::atomic<uint64_t> CommitNanoseconds{0U};
+    std::atomic<uint64_t> CommitMaxNanoseconds{0U};
+    std::atomic<uint64_t> Commits{0U};
+};
+
+AtomicSaveIoTotals gSaveIoTotals;
+
+void RaiseMaximum(std::atomic<uint64_t>& maximum, uint64_t value) noexcept {
+    uint64_t current = maximum.load(std::memory_order_relaxed);
+    while (value > current &&
+           !maximum.compare_exchange_weak(current, value, std::memory_order_relaxed)) {
+    }
+}
+
+uint64_t NanosecondsSince(std::chrono::steady_clock::time_point start) noexcept {
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+}
+
+} // namespace
+
+void RecordCtrSaveWrite(uint64_t nanoseconds) noexcept {
+    gSaveIoTotals.WriteNanoseconds.fetch_add(nanoseconds, std::memory_order_relaxed);
+    gSaveIoTotals.Writes.fetch_add(1U, std::memory_order_relaxed);
+    RaiseMaximum(gSaveIoTotals.WriteMaxNanoseconds, nanoseconds);
+}
+
+void RecordCtrSaveCommit(uint64_t nanoseconds) noexcept {
+    gSaveIoTotals.CommitNanoseconds.fetch_add(nanoseconds, std::memory_order_relaxed);
+    gSaveIoTotals.Commits.fetch_add(1U, std::memory_order_relaxed);
+    RaiseMaximum(gSaveIoTotals.CommitMaxNanoseconds, nanoseconds);
+}
+
+CtrSaveIoTotals TakeCtrSaveIoTotals() noexcept {
+    CtrSaveIoTotals totals;
+    totals.WriteNanoseconds = gSaveIoTotals.WriteNanoseconds.exchange(0U, std::memory_order_relaxed);
+    totals.WriteMaxNanoseconds = gSaveIoTotals.WriteMaxNanoseconds.exchange(0U, std::memory_order_relaxed);
+    totals.Writes = gSaveIoTotals.Writes.exchange(0U, std::memory_order_relaxed);
+    totals.CommitNanoseconds = gSaveIoTotals.CommitNanoseconds.exchange(0U, std::memory_order_relaxed);
+    totals.CommitMaxNanoseconds = gSaveIoTotals.CommitMaxNanoseconds.exchange(0U, std::memory_order_relaxed);
+    totals.Commits = gSaveIoTotals.Commits.exchange(0U, std::memory_order_relaxed);
+    return totals;
+}
 
 namespace {
 
@@ -698,6 +750,11 @@ void CtrSaveJournal::MarkFailed(const std::filesystem::path& file) {
 bool CtrSaveJournal::CommitNow(const std::string& key) {
     const auto pending = mPending.find(key);
     if (pending == mPending.end()) return true;
+    // Every return below has touched the card: timed for the perf line (B35).
+    struct CommitTimer {
+        std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+        ~CommitTimer() { RecordCtrSaveCommit(NanosecondsSince(Start)); }
+    } commitTimer;
     const std::filesystem::path file(key);
     const auto temporary = WithSuffix(file, kCtrSaveJournalTemporarySuffix);
     if (pending->second.Failed) {

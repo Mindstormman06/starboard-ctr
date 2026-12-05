@@ -2,6 +2,7 @@
 #include "ctr_title_profile.h"
 #include "ctr_library_natives.h"
 #include "sm3dl_native_a32_ctr_host.h"
+#include "sm3dl_native_a32_ctr_save_safety.h"
 #include "sm3dl_native_a32_dsp_hle.h"
 #include "sm3dl_native_a32_guest_state_dump.h"
 #include "sm3dl_native_pica_frontend.h"
@@ -2291,6 +2292,16 @@ int main() {
                 memory.Read32(0x1FF82088, &response) &&
                 response == writeBytes.size(),
             "SaveData File:Write did not persist the mapped payload");
+    // B35: the save write above went through the journal and was timed; taking
+    // the totals starts them again from zero.
+    {
+        const auto saveIo = TakeCtrSaveIoTotals();
+        Require(saveIo.Writes >= 1U && saveIo.WriteMaxNanoseconds <= saveIo.WriteNanoseconds,
+                "SaveData File:Write was not counted in the save I/O totals");
+        const auto again = TakeCtrSaveIoTotals();
+        Require(again.Writes == 0U && again.WriteNanoseconds == 0U && again.Commits == 0U,
+                "save I/O totals did not start again from zero");
+    }
     // 05/11 (saves à prova de perda): o backend de pasta deixou de ser
     // write-through. Write e SetSize vão para <arquivo>.sm3dl-tmp e só
     // trocam o arquivo no Flush/Close/ControlArchive, como o save transacional
@@ -2321,6 +2332,11 @@ int main() {
                 memory.Read32(0x1FF82080, &response) &&
                 response == 0x08090040,
             "SaveData File:Flush did not resume");
+    {
+        const auto saveIo = TakeCtrSaveIoTotals();
+        Require(saveIo.Commits == 1U && saveIo.CommitMaxNanoseconds == saveIo.CommitNanoseconds,
+                "SaveData File:Flush was not counted as one save commit");
+    }
     const auto committed = persisted();
     Require(committed.size() >= 4U &&
                 std::equal(committed.begin(), committed.begin() + 4,
