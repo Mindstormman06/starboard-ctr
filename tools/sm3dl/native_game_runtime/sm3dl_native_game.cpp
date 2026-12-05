@@ -33,6 +33,7 @@
 #endif
 
 #if defined(__SWITCH__)
+#include <fcntl.h>
 #include <switch.h>
 #include "sm3dl_exception_selftest.h"
 #include "sm3dl_whole_aot_gcov.h"
@@ -182,25 +183,32 @@ int main(int argc, char** argv) {
         // config/stderr_log: the runtime's diagnostics (services without HLE,
         // filesystem requests, faults) go to logs/stderr.log. Homebrew has no
         // terminal, and without this a hang at a menu leaves no evidence.
+        // Open with O_SYNC so libnx's fsdev_write calls fsFileFlush after every
+        // write(): without O_SYNC, lines written after the last periodic fsync
+        // are lost when the process aborts or is closed from the HOME menu.
         if (std::ifstream("sdmc:/switch/sm3dl/config/stderr_log")) {
-            if (std::freopen("sdmc:/switch/sm3dl/logs/stderr.log", "w", stderr) != nullptr) {
-                std::setvbuf(stderr, nullptr, _IOLBF, 4096);
-                // The SD driver only commits on flush, and a homebrew that is
-                // closed from the HOME menu never closes the file: commit once
-                // a second. The thread is never joined or detached (devkitA64
-                // has no pthread_detach), so its handle is leaked on purpose.
-                new std::thread([] {
-                    long committed = 0;
-                    for (;;) {
-                        std::this_thread::sleep_for(std::chrono::seconds(1));
-                        std::fflush(stderr);
-                        const long pos = std::ftell(stderr);
-                        if (pos < 0 || pos != committed) {
-                            fsync(fileno(stderr));
-                            committed = pos;
-                        }
+            const int logFd = open("sdmc:/switch/sm3dl/logs/stderr.log",
+                                   O_WRONLY | O_CREAT | O_TRUNC | O_SYNC, 0644);
+            if (logFd >= 0) {
+                std::fflush(stderr);
+                if (dup2(logFd, STDERR_FILENO) >= 0) {
+                    if (logFd != STDERR_FILENO) {
+                        close(logFd);
                     }
-                });
+                    std::setvbuf(stderr, nullptr, _IOLBF, 4096);
+                    // Complete lines flush and sync on '\n'; also flush any
+                    // partial line without a trailing newline once a second.
+                    // The thread is never joined or detached (devkitA64 has no
+                    // pthread_detach), so its handle is leaked on purpose.
+                    new std::thread([] {
+                        for (;;) {
+                            std::this_thread::sleep_for(std::chrono::seconds(1));
+                            std::fflush(stderr);
+                        }
+                    });
+                } else {
+                    close(logFd);
+                }
             }
         }
         // config/exception_selftest (B46, off by default): throw and catch
