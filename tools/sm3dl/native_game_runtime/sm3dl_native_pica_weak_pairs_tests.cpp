@@ -565,14 +565,16 @@ int main() {
                   "B37 on: bone 0 (150 deg, unchanged middle row) stays orthogonal and length within 1%");
             Check(checkOrthogonalAndLength(uOn, 28U, {1.2F, 2.0F, 1.0F}, false),
                   "B37 on: bone 1 (150 deg, non-uniform scale) stays orthogonal and scale within 1%");
-            Check(Near(uOn[25][3], 15.0F) && Near(uOn[26][3], 20.0F) && Near(uOn[27][3], 40.0F) &&
-                      Near(uOn[28][3], 2.0F) && Near(uOn[29][3], 2.0F) && Near(uOn[30][3], 6.0F),
-                  "B37 on: bone translations interpolate linearly");
+            Check(Near(uOn[25][3], 15.0F) && Near(uOn[26][3], 20.0F) && Near(uOn[27][3], 40.0F),
+                  "B37 on: root bone 0 translation interpolates linearly");
             Check(Near(uOn[10][0], 3.0F) && Near(uOn[10][1], 4.0F) && Near(uOn[10][2], 5.0F),
                   "B37 on: non-matrix uniform rows keep linear blend");
         }
 
-        // 2. 10-degree turn: rigid blend stays within 0.5% of the old blend.
+        // 2. 10-degree turn: rigid blend stays close to the old blend (bone 0
+        //    within 0.5%, independent-axis bone 1 within 1% due to the small
+        //    rotation commutator, and a root-attached two-bone arm within 0.5%
+        //    across all 12 floats).
         {
             const auto [f0, f1] = makeSkinnedPair(10.0F, false);
             Sm3dlPicaVisualTransitionStats statsOff, statsOn;
@@ -585,18 +587,21 @@ int main() {
                   "B37 on: 10-degree skinned pair samples");
             const auto& uOff = sampleOff.Draws[0].VertexUniforms->Floats;
             const auto& uOn = sampleOn.Draws[0].VertexUniforms->Floats;
-            bool withinHalfPercent = true;
+            bool withinTol = true;
             for (size_t r = 25U; r < 31U; ++r) {
                 const float refScale =
                     std::sqrt(uOn[r][0] * uOn[r][0] + uOn[r][1] * uOn[r][1] + uOn[r][2] * uOn[r][2]);
+                const float factor = (r < 28U) ? 0.005F : 0.01F;
                 for (size_t c = 0; c < 3U; ++c) {
-                    if (std::fabs(uOn[r][c] - uOff[r][c]) > 0.005F * std::max(1.0F, refScale)) {
-                        withinHalfPercent = false;
+                    if (std::fabs(uOn[r][c] - uOff[r][c]) > factor * std::max(1.0F, refScale)) {
+                        withinTol = false;
                     }
                 }
-                if (std::fabs(uOn[r][3] - uOff[r][3]) > 1.0e-4F) withinHalfPercent = false;
+                if (r < 28U && std::fabs(uOn[r][3] - uOff[r][3]) > 1.0e-4F) {
+                    withinTol = false;
+                }
             }
-            Check(withinHalfPercent, "B37 on: 10-degree turn matches old blend within 0.5%");
+            Check(withinTol, "B37 on: 10-degree turn matches old blend within 0.5% (root) / 1% (independent child)");
         }
 
         // 3. Unchanged identity bone 0 + X-axis turn bone 1 (leaves bone 1's first row unchanged!)
@@ -790,6 +795,140 @@ int main() {
                   failureKind == 0
                       ? "B37 on: singular bone reverts entire two-bone palette atomically to row blend"
                       : "B37 on: reflection-flip bone reverts entire two-bone palette atomically to row blend");
+        }
+
+        // 3d. B37 root-relative palette blend: a two-bone arm turning 150 degrees
+        //     about the body. With per-bone world-space translation blend the hand
+        //     cuts across the chord to distance L*cos(75 deg) ~= 0.259*L inside the
+        //     body; with root-relative blending the hand stays at full arm length L
+        //     from the body at alpha = 0.5 while endpoints stay exact.
+        {
+            const auto mulAffine = [](const std::array<std::array<float, 4>, 3>& a,
+                                      const std::array<std::array<float, 4>, 3>& b) {
+                std::array<std::array<float, 4>, 3> out{};
+                for (size_t r = 0; r < 3U; ++r) {
+                    for (size_t c = 0; c < 4U; ++c) {
+                        double v = double(a[r][0]) * b[0][c] +
+                                   double(a[r][1]) * b[1][c] +
+                                   double(a[r][2]) * b[2][c];
+                        if (c == 3U) v += a[r][3];
+                        out[r][c] = static_cast<float>(v);
+                    }
+                }
+                return out;
+            };
+            constexpr float kArmLength = 10.0F;
+            const auto body0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {10.0F, 5.0F, -3.0F});
+            const auto body1 = makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {20.0F, 5.0F, 7.0F});
+            const auto armLocal0 = makeTrs({0.0F, 0.0F, 1.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {kArmLength, 0.0F, 0.0F});
+            const auto armLocal1 = makeTrs({0.0F, 0.0F, 1.0F}, 30.0F, {1.0F, 1.0F, 1.0F}, {kArmLength, 0.0F, 0.0F});
+            const auto hand0 = mulAffine(body0, armLocal0);
+            const auto hand1 = mulAffine(body1, armLocal1);
+
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = 118U;
+            f1.Sequence = 119U;
+            auto d0 = Draw(1U, 206U, skinned, 0.0F, 1.0F, 0.0F);
+            auto d1 = Draw(2U, 206U, skinned, 0.0F, 1.0F, 0.0F);
+            for (size_t r = 0; r < 0x56U; ++r) {
+                d0.VertexShader.Uniforms.Floats[r] = {};
+                d1.VertexShader.Uniforms.Floats[r] = {};
+            }
+            putMatrix(d0, 25U, body0);
+            putMatrix(d1, 25U, body1);
+            putMatrix(d0, 28U, hand0);
+            putMatrix(d1, 28U, hand1);
+            f0.Draws.push_back(std::move(d0));
+            f1.Draws.push_back(std::move(d1));
+
+            Sm3dlPicaVisualTransitionStats statsMid, statsStart, statsEnd;
+            Sm3dlPicaVisualFrameViewSample sampleMid, sampleStart, sampleEnd;
+            SetSm3dlPicaVisualRigidMatrixBlendOverride(1);
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsMid, sampleMid) &&
+                      sampleMid.Draws.size() == 1U,
+                  "B37 root-rel: two-bone 150-degree arm turn samples at alpha=0.5");
+            const auto& uMid = sampleMid.Draws[0].VertexUniforms->Floats;
+            const float dx = uMid[28][3] - uMid[25][3];
+            const float dy = uMid[29][3] - uMid[26][3];
+            const float dz = uMid[30][3] - uMid[27][3];
+            const float handDist = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const auto bodyMidExp = makeTrs({0.0F, 1.0F, 0.0F}, 75.0F, {1.0F, 1.0F, 1.0F}, {15.0F, 5.0F, 2.0F});
+            const auto armLocalMidExp = makeTrs({0.0F, 0.0F, 1.0F}, 15.0F, {1.0F, 1.0F, 1.0F}, {kArmLength, 0.0F, 0.0F});
+            const auto handMidExp = mulAffine(bodyMidExp, armLocalMidExp);
+            float maxHandErr = 0.0F;
+            for (size_t r = 0; r < 3U; ++r) {
+                for (size_t c = 0; c < 4U; ++c) {
+                    maxHandErr = std::max(maxHandErr, std::fabs(uMid[28U + r][c] - handMidExp[r][c]));
+                }
+            }
+            Check(std::fabs(handDist - kArmLength) < 1.0e-3F && maxHandErr < 2.0e-3F,
+                  "B37 root-rel: hand stays at arm length L from turning body and matches blend(M_0)*blend(R_1)");
+
+            // Endpoints (alpha=0 and alpha=1) remain exact.
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.0F, statsStart, sampleStart) &&
+                      AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 1.0F, statsEnd, sampleEnd),
+                  "B37 root-rel: endpoints sample");
+            const auto& uStart = sampleStart.Draws[0].VertexUniforms->Floats;
+            const auto& uEnd = sampleEnd.Draws[0].VertexUniforms->Floats;
+            bool endpointsExact = true;
+            for (size_t r = 0; r < 3U; ++r) {
+                if (uStart[25U + r] != body0[r] || uStart[28U + r] != hand0[r] ||
+                    uEnd[25U + r] != body1[r] || uEnd[28U + r] != hand1[r]) {
+                    endpointsExact = false;
+                }
+            }
+            Check(endpointsExact, "B37 root-rel: alpha=0 and alpha=1 endpoints stay exact");
+
+            // Comparison-cycle variant "rigid" (pica_ab_cycle.h): turns rigid
+            // blend on and off inside one run without editing config/interp_rigid.
+            const auto ab = Fast::PicaAbCycle::ParseConfig("8 rigid");
+            Check(ab.Enabled && ab.Variants.size() == 1U &&
+                      std::string(ab.Variants[0].Name) == "rigid" &&
+                      ab.Variants[0].Bits == Fast::PicaAbCycle::kRigid &&
+                      std::string(Fast::PicaAbCycle::NameOfIndex(ab, 0U)) == "base" &&
+                      std::string(Fast::PicaAbCycle::NameOfIndex(ab, 1U)) == "rigid",
+                  "B37 ab_cycle: ParseConfig(\"8 rigid\") resolves kRigid variant");
+
+            SetSm3dlPicaVisualRigidMatrixBlendOverride(-1);
+            Fast::PicaAbCycle::gState.Bits.store(0U);
+            Fast::PicaAbCycle::gState.MenuBits.store(0U);
+            Fast::PicaAbCycle::gState.MenuTouched.store(0U);
+            Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+                  "B37 ab_cycle: base interval leaves rigid blend off by default");
+
+            Sm3dlPicaVisualTransitionStats statsCycleOff, statsCycleOn;
+            Sm3dlPicaVisualFrameViewSample sampleCycleOff, sampleCycleOn;
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsCycleOff, sampleCycleOff),
+                  "B37 ab_cycle: base interval samples");
+            const auto& uCycleOff = sampleCycleOff.Draws[0].VertexUniforms->Floats;
+            const float offDx = uCycleOff[28][3] - uCycleOff[25][3];
+            const float offDy = uCycleOff[29][3] - uCycleOff[26][3];
+            const float offDz = uCycleOff[30][3] - uCycleOff[27][3];
+            const float offDist = std::sqrt(offDx * offDx + offDy * offDy + offDz * offDz);
+            Check(offDist < 0.35F * kArmLength,
+                  "B37 ab_cycle: base interval uses linear row blend (hand collapses to chord)");
+
+            Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kRigid);
+            Check(Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+                  "B37 ab_cycle: rigid variant interval flips rigid blend on");
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsCycleOn, sampleCycleOn),
+                  "B37 ab_cycle: rigid variant interval samples");
+            const auto& uCycleOn = sampleCycleOn.Draws[0].VertexUniforms->Floats;
+            const float onDx = uCycleOn[28][3] - uCycleOn[25][3];
+            const float onDy = uCycleOn[29][3] - uCycleOn[26][3];
+            const float onDz = uCycleOn[30][3] - uCycleOn[27][3];
+            const float onDist = std::sqrt(onDx * onDx + onDy * onDy + onDz * onDz);
+            Check(std::fabs(onDist - kArmLength) < 1.0e-3F,
+                  "B37 ab_cycle: rigid variant interval preserves arm length L");
+
+            // Menu override masks out the cycle bit while touched.
+            Fast::PicaAbCycle::gState.MenuTouched.store(Fast::PicaAbCycle::kRigid);
+            Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+                  "B37 ab_cycle: MenuTouched overrides cycle bit");
+            Fast::PicaAbCycle::gState.MenuTouched.store(0U);
+            Fast::PicaAbCycle::gState.Bits.store(0U);
+            Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+                  "B37 ab_cycle: clearing cycle bit returns rigid blend to off");
         }
 
         // 4. Lead mode (alpha = 1.5) extrapolates a turning model-view matrix rigidly.

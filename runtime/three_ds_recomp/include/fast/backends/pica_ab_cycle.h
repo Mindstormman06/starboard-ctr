@@ -22,6 +22,7 @@
 //            the newest step, the in-between picture half a step ahead)
 //   submit   config/deko3d_early_submit (the scene goes to the GPU in parts
 //            while the render thread records the rest)
+//   rigid    config/interp_rigid (root-relative rigid bone palette blend)
 //
 // The file's text: "<minutes> <name> <name> ..." (all optional). Default: 8
 // minutes, variants shader clip alpha0 tight (barrier and fbc only by name: the
@@ -65,6 +66,8 @@ enum Bit : uint32_t {
     kRightEye = 1U << 16,
     // Plan worker core mask 0|1|2 with ideal core 0 (sm3dl_switch_threads.h).
     kPlanCore0 = 1U << 17,
+    // Root-relative rigid bone palette interpolation (config/interp_rigid, B37).
+    kRigid = 1U << 18,
 };
 
 struct Variant {
@@ -72,7 +75,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 18> kKnownVariants{{
+inline constexpr std::array<Variant, 19> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -91,6 +94,7 @@ inline constexpr std::array<Variant, 18> kKnownVariants{{
     {"submit", kEarlySubmit},
     {"righteye", kRightEye},
     {"plan0", kPlanCore0},
+    {"rigid", kRigid},
 }};
 
 struct Config {

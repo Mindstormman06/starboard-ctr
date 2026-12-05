@@ -590,7 +590,8 @@ bool RigidMatrixBlendConfigured() {
 bool RigidMatrixBlendEnabled() {
     const int overrideMode = gRigidMatrixBlendOverride.load(std::memory_order_relaxed);
     if (overrideMode >= 0) return overrideMode != 0;
-    return RigidMatrixBlendConfigured();
+    return RigidMatrixBlendConfigured() !=
+           Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kRigid);
 }
 
 } // namespace
@@ -4220,11 +4221,10 @@ inline bool RowsEqual(const std::array<float, 4>& a,
 }
 
 // Fast orthogonality check for an unchanged 3-row group (no sqrt or division).
-bool HasRigidAxesFast(const std::array<std::array<float, 4>, 96>& m,
-                      size_t start, bool columns) noexcept {
-    const auto& r0 = m[start];
-    const auto& r1 = m[start + 1U];
-    const auto& r2 = m[start + 2U];
+bool HasRigidAxesFast(const std::array<float, 4>* rows, bool columns) noexcept {
+    const auto& r0 = rows[0];
+    const auto& r1 = rows[1];
+    const auto& r2 = rows[2];
     float a00, a01, a02, a10, a11, a12, a20, a21, a22;
     if (columns) {
         a00 = r0[0]; a01 = r1[0]; a02 = r2[0];
@@ -4251,10 +4251,8 @@ bool HasRigidAxesFast(const std::array<std::array<float, 4>, 96>& m,
            d12 * d12 <= 1.0e-3F * n1 * n2;
 }
 
-bool IsRigidTransform3x3(const std::array<std::array<float, 4>, 96>& m,
-                         size_t start) noexcept {
-    return HasRigidAxesFast(m, start, true) ||
-           HasRigidAxesFast(m, start, false);
+bool IsRigidTransform3x3(const std::array<float, 4>* rows) noexcept {
+    return HasRigidAxesFast(rows, true) || HasRigidAxesFast(rows, false);
 }
 
 struct DecomposedRigid3x4 {
@@ -4313,11 +4311,11 @@ struct DecomposedRigid3x4 {
 // so callers can skip testing the alternate axis convention on normal TRS bones.
 template <bool Columns>
 [[gnu::always_inline]] inline bool TryDecomposeRigid3x4(
-    const std::array<std::array<float, 4>, 96>& m, size_t start,
+    const std::array<float, 4>* rows,
     DecomposedRigid3x4& out, float& maxCosSqOut) noexcept {
-    const auto& r0 = m[start];
-    const auto& r1 = m[start + 1U];
-    const auto& r2 = m[start + 2U];
+    const auto& r0 = rows[0];
+    const auto& r1 = rows[1];
+    const auto& r2 = rows[2];
 #if defined(__SSE2__)
     if constexpr (Columns) {
         const __m128 v0 = _mm_loadu_ps(r0.data());
@@ -4624,8 +4622,7 @@ template <bool Columns>
 template <bool UseColumns>
 [[gnu::always_inline]] inline bool BlendDecomposedRigid3x4(
     const DecomposedRigid3x4& a, const DecomposedRigid3x4& b,
-    size_t start, float alpha,
-    std::array<std::array<float, 4>, 96>& output) noexcept {
+    float alpha, std::array<float, 4>* output) noexcept {
     if (a.Reflected != b.Reflected) [[unlikely]] return false;
 
     const float t = alpha;
@@ -4684,9 +4681,9 @@ template <bool UseColumns>
     const float r10 = 2.0F * (xy + wz), r11 = 1.0F - 2.0F * (xx + zz), r12 = 2.0F * (yz - wx);
     const float r20 = 2.0F * (xz - wy), r21 = 2.0F * (yz + wx), r22 = 1.0F - 2.0F * (xx + yy);
 
-    auto& out0 = output[start];
-    auto& out1 = output[start + 1U];
-    auto& out2 = output[start + 2U];
+    auto& out0 = output[0];
+    auto& out1 = output[1];
+    auto& out2 = output[2];
     if constexpr (UseColumns) {
         out0[0] = r00 * sc0;
         out0[1] = r01 * sc1;
@@ -4718,35 +4715,35 @@ template <bool UseColumns>
 }
 
 [[gnu::noinline]] bool InterpolateRigidTransform3x4Fallback(
-    const std::array<std::array<float, 4>, 96>& before,
-    const std::array<std::array<float, 4>, 96>& after, size_t start,
+    const std::array<float, 4>* before,
+    const std::array<float, 4>* after,
     float alpha, bool colOk, const DecomposedRigid3x4& colA,
     const DecomposedRigid3x4& colB, float colCosA, float colCosB,
-    std::array<std::array<float, 4>, 96>& output) noexcept {
+    std::array<float, 4>* output) noexcept {
     DecomposedRigid3x4 rowA, rowB;
     float rowCosA = 1.0F, rowCosB = 1.0F;
-    const bool rowOk = TryDecomposeRigid3x4<false>(before, start, rowA, rowCosA) &&
-                       TryDecomposeRigid3x4<false>(after, start, rowB, rowCosB);
+    const bool rowOk = TryDecomposeRigid3x4<false>(before, rowA, rowCosA) &&
+                       TryDecomposeRigid3x4<false>(after, rowB, rowCosB);
     if (!colOk && !rowOk) return false;
     if (rowOk && (!colOk || std::max(rowCosA, rowCosB) < std::max(colCosA, colCosB))) {
-        return BlendDecomposedRigid3x4<false>(rowA, rowB, start, alpha, output);
+        return BlendDecomposedRigid3x4<false>(rowA, rowB, alpha, output);
     }
-    return BlendDecomposedRigid3x4<true>(colA, colB, start, alpha, output);
+    return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output);
 }
 
 bool InterpolateRigidTransform3x4(
-    const std::array<std::array<float, 4>, 96>& before,
-    const std::array<std::array<float, 4>, 96>& after, size_t start,
-    float alpha, std::array<std::array<float, 4>, 96>& output) noexcept {
+    const std::array<float, 4>* before,
+    const std::array<float, 4>* after,
+    float alpha, std::array<float, 4>* output) noexcept {
     DecomposedRigid3x4 colA, colB;
     float colCosA = 1.0F, colCosB = 1.0F;
-    const bool colOk = TryDecomposeRigid3x4<true>(before, start, colA, colCosA) &&
-                       TryDecomposeRigid3x4<true>(after, start, colB, colCosB);
+    const bool colOk = TryDecomposeRigid3x4<true>(before, colA, colCosA) &&
+                       TryDecomposeRigid3x4<true>(after, colB, colCosB);
     if (colOk && colCosA == 0.0F && colCosB == 0.0F) [[likely]] {
-        return BlendDecomposedRigid3x4<true>(colA, colB, start, alpha, output);
+        return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output);
     }
     return InterpolateRigidTransform3x4Fallback(
-        before, after, start, alpha, colOk, colA, colB, colCosA, colCosB, output);
+        before, after, alpha, colOk, colA, colB, colCosA, colCosB, output);
 }
 
 // Polar decomposition M = R * S (R in SO(3), S symmetric 3x3) for non-rigid
@@ -4761,11 +4758,11 @@ struct DecomposedPolar3x4 {
 };
 
 [[gnu::noinline]] bool TryDecomposePolar3x4(
-    const std::array<std::array<float, 4>, 96>& rows, size_t start,
+    const std::array<float, 4>* rows,
     DecomposedPolar3x4& out) noexcept {
-    const auto& r0 = rows[start];
-    const auto& r1 = rows[start + 1U];
-    const auto& r2 = rows[start + 2U];
+    const auto& r0 = rows[0];
+    const auto& r1 = rows[1];
+    const auto& r2 = rows[2];
     const double m[3][3] = {
         {static_cast<double>(r0[0]), static_cast<double>(r0[1]), static_cast<double>(r0[2])},
         {static_cast<double>(r1[0]), static_cast<double>(r1[1]), static_cast<double>(r1[2])},
@@ -4900,12 +4897,12 @@ struct DecomposedPolar3x4 {
 }
 
 [[gnu::noinline]] bool InterpolatePolarTransform3x4(
-    const std::array<std::array<float, 4>, 96>& before,
-    const std::array<std::array<float, 4>, 96>& after, size_t start,
+    const std::array<float, 4>* before,
+    const std::array<float, 4>* after,
     float alpha, std::array<std::array<float, 4>, 3>& outRows) noexcept {
     DecomposedPolar3x4 a, b;
-    if (!TryDecomposePolar3x4(before, start, a) ||
-        !TryDecomposePolar3x4(after, start, b) ||
+    if (!TryDecomposePolar3x4(before, a) ||
+        !TryDecomposePolar3x4(after, b) ||
         a.Reflected != b.Reflected) {
         return false;
     }
@@ -4976,6 +4973,61 @@ struct DecomposedPolar3x4 {
     return true;
 }
 
+bool TryInvertAffine3x4(const std::array<float, 4>* rows,
+                        double out[3][4]) noexcept {
+    const double a = rows[0][0], b = rows[0][1], c = rows[0][2];
+    const double d = rows[1][0], e = rows[1][1], f = rows[1][2];
+    const double g = rows[2][0], h = rows[2][1], k = rows[2][2];
+    const double frobSq =
+        a * a + b * b + c * c + d * d + e * e + f * f + g * g + h * h + k * k;
+    if (!(frobSq > 1.0e-12) || !(frobSq < 1.0e36)) return false;
+    const double c00 = e * k - f * h;
+    const double c01 = c * h - b * k;
+    const double c02 = b * f - c * e;
+    const double c10 = f * g - d * k;
+    const double c11 = a * k - c * g;
+    const double c12 = c * d - a * f;
+    const double c20 = d * h - e * g;
+    const double c21 = b * g - a * h;
+    const double c22 = a * e - b * d;
+    const double det = a * c00 + b * c10 + c * c20;
+    const double rms = std::sqrt(frobSq / 3.0);
+    if (!(std::fabs(det) > 1.0e-6 * rms * rms * rms)) return false;
+    const double invDet = 1.0 / det;
+    out[0][0] = c00 * invDet; out[0][1] = c01 * invDet; out[0][2] = c02 * invDet;
+    out[1][0] = c10 * invDet; out[1][1] = c11 * invDet; out[1][2] = c12 * invDet;
+    out[2][0] = c20 * invDet; out[2][1] = c21 * invDet; out[2][2] = c22 * invDet;
+    const double tx = rows[0][3], ty = rows[1][3], tz = rows[2][3];
+    for (int r = 0; r < 3; ++r) {
+        out[r][3] = -(out[r][0] * tx + out[r][1] * ty + out[r][2] * tz);
+    }
+    return true;
+}
+
+inline void MultiplyAffine3x4(const double a[3][4],
+                              const std::array<float, 4>* b,
+                              std::array<std::array<float, 4>, 3>& out) noexcept {
+    for (int r = 0; r < 3; ++r) {
+        const double a0 = a[r][0], a1 = a[r][1], a2 = a[r][2], a3 = a[r][3];
+        out[r][0] = static_cast<float>(a0 * b[0][0] + a1 * b[1][0] + a2 * b[2][0]);
+        out[r][1] = static_cast<float>(a0 * b[0][1] + a1 * b[1][1] + a2 * b[2][1]);
+        out[r][2] = static_cast<float>(a0 * b[0][2] + a1 * b[1][2] + a2 * b[2][2]);
+        out[r][3] = static_cast<float>(a0 * b[0][3] + a1 * b[1][3] + a2 * b[2][3] + a3);
+    }
+}
+
+inline void ComposeAffine3x4(const std::array<std::array<float, 4>, 3>& a,
+                             const std::array<std::array<float, 4>, 3>& b,
+                             std::array<std::array<float, 4>, 3>& out) noexcept {
+    for (int r = 0; r < 3; ++r) {
+        const double a0 = a[r][0], a1 = a[r][1], a2 = a[r][2], a3 = a[r][3];
+        out[r][0] = static_cast<float>(a0 * b[0][0] + a1 * b[1][0] + a2 * b[2][0]);
+        out[r][1] = static_cast<float>(a0 * b[0][1] + a1 * b[1][1] + a2 * b[2][1]);
+        out[r][2] = static_cast<float>(a0 * b[0][2] + a1 * b[1][2] + a2 * b[2][2]);
+        out[r][3] = static_cast<float>(a0 * b[0][3] + a1 * b[1][3] + a2 * b[2][3] + a3);
+    }
+}
+
 void ApplyRigidUniformMatrixGroups(
     const Sm3dlPicaVulkanDrawPlan& previous,
     const Sm3dlPicaVulkanDrawPlan& current, float alpha,
@@ -5041,7 +5093,7 @@ void ApplyRigidUniformMatrixGroups(
                              !RowsEqual(before[start + 1U], after[start + 1U]) ||
                              !RowsEqual(before[start + 2U], after[start + 2U]);
         if (!changed) {
-            if (IsRigidTransform3x3(before, start)) {
+            if (IsRigidTransform3x3(&before[start])) {
                 markHandled3(start);
                 return true;
             }
@@ -5050,30 +5102,49 @@ void ApplyRigidUniformMatrixGroups(
         if (leadMoves != nullptr &&
             !((*leadMoves)[start] && (*leadMoves)[start + 1U] &&
               (*leadMoves)[start + 2U])) {
-            if (IsRigidTransform3x3(before, start) &&
-                IsRigidTransform3x3(after, start)) {
+            if (IsRigidTransform3x3(&before[start]) &&
+                IsRigidTransform3x3(&after[start])) {
                 markHandled3(start);
                 return true;
             }
             return false;
         }
-        if (InterpolateRigidTransform3x4(before, after, start, alpha,
-                                         vertexUniforms.Floats)) {
+        if (InterpolateRigidTransform3x4(&before[start], &after[start], alpha,
+                                         &vertexUniforms.Floats[start])) {
             markHandled3(start);
             return true;
         }
         return false;
     };
 
-    // Process one contiguous 3-row bone palette atomically: rigid bones take
-    // the orthogonal fast path, sheared/scaled non-singular bones take polar
-    // decomposition (M = R * S), unchanged unused slots do not terminate a
-    // palette prematurely, and if any active changed bone fails even polar
-    // decomposition the entire palette stays on the existing linear row blend
-    // so shared vertices never split between rigid and row-blended bones.
+    // Process one contiguous 3-row bone palette atomically with root-relative
+    // blending: the first valid bone M_0 is blended directly (rigid fast path
+    // or polar fallback); when M_0 changes, every other changed bone M_i is
+    // blended in the root's frame R_i = inv(M_0) * M_i and composed back as
+    // blend(M_0) * blend(R_i) so limbs turning around the body follow the arc
+    // instead of cutting across the chord (B37). If any active changed bone
+    // fails decomposition, the entire palette stays on the linear row blend.
     struct PendingBoneWrite {
         size_t Start;
         std::array<std::array<float, 4>, 3> Rows;
+    };
+    const auto blendBone3x4 = [&](const std::array<float, 4>* a,
+                                  const std::array<float, 4>* b,
+                                  std::array<std::array<float, 4>, 3>& out) noexcept -> bool {
+        if (RowsEqual(a[0], b[0]) && RowsEqual(a[1], b[1]) && RowsEqual(a[2], b[2])) {
+            DecomposedPolar3x4 unusedPolar;
+            if (!IsRigidTransform3x3(a) && !TryDecomposePolar3x4(a, unusedPolar)) {
+                return false;
+            }
+            out[0] = a[0];
+            out[1] = a[1];
+            out[2] = a[2];
+            return true;
+        }
+        if (InterpolateRigidTransform3x4(a, b, alpha, out.data())) {
+            return true;
+        }
+        return InterpolatePolarTransform3x4(a, b, alpha, out);
     };
     const auto processPaletteAt = [&](size_t base) noexcept -> bool {
         std::array<PendingBoneWrite, 32> pendingWrites;
@@ -5083,6 +5154,11 @@ void ApplyRigidUniformMatrixGroups(
         bool sawAnyValidBone = false;
         bool paletteFailed = false;
         bool seenUnchangedGap = false;
+        bool hasRoot = false;
+        bool rootRelativeActive = false;
+        double rootInvBefore[3][4]{};
+        double rootInvAfter[3][4]{};
+        std::array<std::array<float, 4>, 3> rootBlended{};
 
         for (size_t start = base; start + 3U <= kRows; start += 3U) {
             if (!isFree3(start)) break;
@@ -5100,9 +5176,20 @@ void ApplyRigidUniformMatrixGroups(
                                  !RowsEqual(before[start + 1U], after[start + 1U]) ||
                                  !RowsEqual(before[start + 2U], after[start + 2U]);
             if (!changed) {
+                const auto& b0 = before[start];
+                const auto& b1 = before[start + 1U];
+                const auto& b2 = before[start + 2U];
+                const bool zeroRow =
+                    (b0[0] == 0.0F && b0[1] == 0.0F && b0[2] == 0.0F) ||
+                    (b1[0] == 0.0F && b1[1] == 0.0F && b1[2] == 0.0F) ||
+                    (b2[0] == 0.0F && b2[1] == 0.0F && b2[2] == 0.0F);
                 DecomposedPolar3x4 unusedPolar;
-                if (IsRigidTransform3x3(before, start) ||
-                    TryDecomposePolar3x4(before, start, unusedPolar)) {
+                if (!zeroRow && (IsRigidTransform3x3(&before[start]) ||
+                                 TryDecomposePolar3x4(&before[start], unusedPolar))) {
+                    if (!hasRoot) {
+                        hasRoot = true;
+                        rootRelativeActive = false;
+                    }
                     paletteSlots[paletteSlotCount++] = start;
                     sawAnyValidBone = true;
                     seenUnchangedGap = false;
@@ -5117,28 +5204,32 @@ void ApplyRigidUniformMatrixGroups(
                 }
                 break;
             }
-            // Save the existing linear row blend before attempting rigid slerp
-            // so we can revert atomically if a later bone fails decomposition.
-            const std::array<std::array<float, 4>, 3> savedLinear{
-                vertexUniforms.Floats[start],
-                vertexUniforms.Floats[start + 1U],
-                vertexUniforms.Floats[start + 2U],
-            };
+
             std::array<std::array<float, 4>, 3> blendedRows{};
             bool ok = false;
-            if (InterpolateRigidTransform3x4(before, after, start, alpha,
-                                             vertexUniforms.Floats)) {
-                blendedRows[0] = vertexUniforms.Floats[start];
-                blendedRows[1] = vertexUniforms.Floats[start + 1U];
-                blendedRows[2] = vertexUniforms.Floats[start + 2U];
-                vertexUniforms.Floats[start] = savedLinear[0];
-                vertexUniforms.Floats[start + 1U] = savedLinear[1];
-                vertexUniforms.Floats[start + 2U] = savedLinear[2];
-                ok = true;
-            } else if (InterpolatePolarTransform3x4(before, after, start, alpha,
-                                                    blendedRows)) {
-                ok = true;
+            if (!hasRoot) {
+                ok = blendBone3x4(&before[start], &after[start], blendedRows);
+                if (ok) {
+                    hasRoot = true;
+                    rootBlended = blendedRows;
+                    rootRelativeActive =
+                        TryInvertAffine3x4(&before[start], rootInvBefore) &&
+                        TryInvertAffine3x4(&after[start], rootInvAfter);
+                }
+            } else if (rootRelativeActive) {
+                std::array<std::array<float, 4>, 3> relBefore{};
+                std::array<std::array<float, 4>, 3> relAfter{};
+                std::array<std::array<float, 4>, 3> relBlended{};
+                MultiplyAffine3x4(rootInvBefore, &before[start], relBefore);
+                MultiplyAffine3x4(rootInvAfter, &after[start], relAfter);
+                ok = blendBone3x4(relBefore.data(), relAfter.data(), relBlended);
+                if (ok) {
+                    ComposeAffine3x4(rootBlended, relBlended, blendedRows);
+                }
+            } else {
+                ok = blendBone3x4(&before[start], &after[start], blendedRows);
             }
+
             if (ok) {
                 pendingWrites[pendingCount++] = {start, blendedRows};
                 paletteSlots[paletteSlotCount++] = start;
