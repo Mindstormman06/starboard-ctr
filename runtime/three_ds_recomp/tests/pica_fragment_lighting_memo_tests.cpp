@@ -45,6 +45,9 @@ int main() {
         std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(regs)); }).join();
         if (cached != fresh && ++failures < 5) std::printf("mismatch at %d\n", i);
     }
+    // Enable widened caches (kCaches) to verify 16-slot and 32-slot residency
+    // without thrash, then verify default 4-slot (v68) mode and mid-run toggles.
+    Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kCaches);
     // 16 distinct lighting configurations must stay resident without thrashing
     // their DataRevision across rounds (mirrors multi-material scenes).
     {
@@ -134,10 +137,9 @@ int main() {
                 ++failures;
             }
         }
-        // Toggle ab_cycle kCaches OFF (v68 4-slot cap) and back ON (32-slot):
-        // every decode must remain bit-identical to a fresh thread and 4-slot
-        // mode must evict when cycling 6 configs while 32-slot mode keeps them.
-        Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kCaches);
+        // Toggle back to default (0U: v68 4-slot cap) and back to kCaches (32-slot):
+        // every decode must remain bit-identical to a fresh thread.
+        Fast::PicaAbCycle::gState.Bits.store(0U);
         for (size_t c = 0U; c < 6U; ++c) {
             (void)DecodePicaFragmentLighting(configs[c]);
         }
@@ -147,12 +149,12 @@ int main() {
             std::vector<uint32_t> fresh;
             std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(configs[c])); }).join();
             if (cached != fresh) {
-                std::printf("kCaches legacy mismatch at config %zu\n", c);
+                std::printf("kCaches default 4-slot mismatch at config %zu\n", c);
                 ++failures;
             }
         }
         (void)rev0Legacy;
-        Fast::PicaAbCycle::gState.Bits.store(0U);
+        Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kCaches);
         for (size_t c = 0U; c < 32U; ++c) {
             const auto cached = Signature(DecodePicaFragmentLighting(configs[c]));
             std::vector<uint32_t> fresh;
@@ -162,6 +164,7 @@ int main() {
                 ++failures;
             }
         }
+        Fast::PicaAbCycle::gState.Bits.store(0U);
     }
     std::printf("%s (%d steps outside the decoded range)\n", failures ? "FAILED" : "lighting memo matches fresh decode", hits);
     return failures != 0;

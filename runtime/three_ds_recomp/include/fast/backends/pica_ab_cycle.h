@@ -181,10 +181,11 @@ inline State gState;
 }
 
 // True when the widened/multi-slot render, plan, and submission caches are
-// active (default on; toggled off by the "caches" comparison-cycle variant to
-// compare against the v68 cache sizes and 1-slot uniform dedup in one run).
+// active (default off so runs keep the compact v68 cache sizes and 1-slot
+// uniform dedup; toggled on by the "caches" comparison-cycle variant for
+// console A/B measurement).
 [[nodiscard]] inline bool UseNewCaches() noexcept {
-    return !Toggled(kCaches);
+    return Toggled(kCaches);
 }
 
 // The sequence base, v1, base, v2, ...: `step` counts variant slots.

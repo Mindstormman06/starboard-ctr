@@ -8245,25 +8245,20 @@ void CollectSm3dlPicaFrameCopyReferences(
 namespace {
 
 // Storages of dropped plan vectors (Sm3dlPicaPlanVector). Frames die on the
-// render thread and are taken on the guest thread (empty spares) or plan worker
-// (warm spares whose plans already have VertexBindings/Textures capacity),
-// hence the lock; both run once per frame.
+// render thread and are taken on the guest thread, hence the lock; both run
+// once per frame. A handful is enough: an accumulator frame, the previous
+// and latest replay frames and one in flight.
 struct PlanVectorPool {
     static constexpr size_t kMaxSpares = 6U;
-    static constexpr size_t kMaxWarmSpares = 4U;
     // Below this a vector is not worth keeping (its storage is small).
     static constexpr size_t kMinCapacity = 8U;
     std::mutex Mutex;
     std::vector<std::vector<Sm3dlPicaVulkanDrawPlan>> Spares;
-    std::vector<std::vector<Sm3dlPicaVulkanDrawPlan>> WarmSpares;
     uint64_t Taken = 0U;
     uint64_t Missed = 0U;
     uint64_t Returned = 0U;
 
-    PlanVectorPool() {
-        Spares.reserve(kMaxSpares);
-        WarmSpares.reserve(kMaxWarmSpares);
-    }
+    PlanVectorPool() { Spares.reserve(kMaxSpares); }
 };
 
 PlanVectorPool& PlanPool() {
@@ -8276,7 +8271,6 @@ PlanVectorPool& PlanPool() {
 
 Sm3dlPicaPlanVector Sm3dlPicaPlanVector::Take(size_t minimum) {
     Sm3dlPicaPlanVector result;
-    bool fromWarm = false;
     {
         auto& pool = PlanPool();
         std::lock_guard lock(pool.Mutex);
@@ -8290,22 +8284,9 @@ Sm3dlPicaPlanVector Sm3dlPicaPlanVector::Take(size_t minimum) {
             static_cast<Base&>(result) = std::move(*best);
             pool.Spares.erase(best);
             ++pool.Taken;
-        } else if (!pool.WarmSpares.empty()) {
-            auto best = std::max_element(
-                pool.WarmSpares.begin(), pool.WarmSpares.end(),
-                [](const auto& left, const auto& right) {
-                    return left.capacity() < right.capacity();
-                });
-            static_cast<Base&>(result) = std::move(*best);
-            pool.WarmSpares.erase(best);
-            fromWarm = true;
-            ++pool.Taken;
         } else {
             ++pool.Missed;
         }
-    }
-    if (fromWarm) {
-        result.clear();
     }
     if (result.capacity() < minimum) {
         result.reserve(minimum);
@@ -8313,35 +8294,23 @@ Sm3dlPicaPlanVector Sm3dlPicaPlanVector::Take(size_t minimum) {
     return result;
 }
 
-Sm3dlPicaPlanVector::Base Sm3dlPicaPlanVector::TakeWarmPlans() {
-    Base result;
+Sm3dlPicaPlanVector::PoolStats Sm3dlPicaPlanVector::Stats() noexcept {
     auto& pool = PlanPool();
     std::lock_guard lock(pool.Mutex);
-    if (!pool.WarmSpares.empty()) {
-        auto best = std::max_element(
-            pool.WarmSpares.begin(), pool.WarmSpares.end(),
-            [](const auto& left, const auto& right) {
-                return left.capacity() < right.capacity();
-            });
-        result = std::move(*best);
-        pool.WarmSpares.erase(best);
-        ++pool.Taken;
-    }
-    return result;
+    return {pool.Taken, pool.Missed, pool.Returned, pool.Spares.size()};
 }
 
-void Sm3dlPicaPlanVector::RecycleEmptyPlans(Base& plans) noexcept {
-    if (plans.capacity() < PlanVectorPool::kMinCapacity) {
-        plans.clear();
+void Sm3dlPicaPlanVector::Recycle() noexcept {
+    if (capacity() < PlanVectorPool::kMinCapacity) {
         return;
     }
-    plans.clear();
+    clear();
     Base evicted;
     {
         auto& pool = PlanPool();
         std::lock_guard lock(pool.Mutex);
         if (pool.Spares.size() < PlanVectorPool::kMaxSpares) {
-            pool.Spares.push_back(std::move(plans));
+            pool.Spares.push_back(std::move(static_cast<Base&>(*this)));
             ++pool.Returned;
             return;
         }
@@ -8351,65 +8320,12 @@ void Sm3dlPicaPlanVector::RecycleEmptyPlans(Base& plans) noexcept {
             [](const auto& left, const auto& right) {
                 return left.capacity() < right.capacity();
             });
-        if (smallest->capacity() < plans.capacity()) {
+        if (smallest->capacity() < capacity()) {
             evicted = std::move(*smallest);
-            *smallest = std::move(plans);
+            *smallest = std::move(static_cast<Base&>(*this));
             ++pool.Returned;
-        } else {
-            evicted = std::move(plans);
         }
     }
-}
-
-Sm3dlPicaPlanVector::PoolStats Sm3dlPicaPlanVector::Stats() noexcept {
-    auto& pool = PlanPool();
-    std::lock_guard lock(pool.Mutex);
-    return {pool.Taken, pool.Missed, pool.Returned,
-            pool.Spares.size() + pool.WarmSpares.size()};
-}
-
-void Sm3dlPicaPlanVector::Recycle() noexcept {
-    if (capacity() < PlanVectorPool::kMinCapacity) {
-        return;
-    }
-    const bool isWarm =
-        size() >= PlanVectorPool::kMinCapacity &&
-        front().VertexBindings.capacity() > 0U;
-    if (isWarm) {
-        for (auto& plan : *this) {
-            plan.ReleasePayloads();
-        }
-        Base evicted;
-        bool parked = false;
-        {
-            auto& pool = PlanPool();
-            std::lock_guard lock(pool.Mutex);
-            if (pool.WarmSpares.size() < PlanVectorPool::kMaxWarmSpares) {
-                pool.WarmSpares.push_back(std::move(static_cast<Base&>(*this)));
-                ++pool.Returned;
-                parked = true;
-            } else {
-                auto smallest = std::min_element(
-                    pool.WarmSpares.begin(), pool.WarmSpares.end(),
-                    [](const auto& left, const auto& right) {
-                        return left.capacity() < right.capacity();
-                    });
-                if (smallest->capacity() < capacity()) {
-                    evicted = std::move(*smallest);
-                    *smallest = std::move(static_cast<Base&>(*this));
-                    ++pool.Returned;
-                    parked = true;
-                }
-            }
-        }
-        if (parked) {
-            if (!evicted.empty()) {
-                RecycleEmptyPlans(evicted);
-            }
-            return;
-        }
-    }
-    RecycleEmptyPlans(static_cast<Base&>(*this));
 }
 
 void Sm3dlPicaVisualFrameAccumulator::Append(Sm3dlPicaVulkanDrawPlan plan) {

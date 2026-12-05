@@ -832,9 +832,9 @@ void TestCachesAbCycleVariant() {
   gState.MenuBits.store(0U);
   gState.MenuTouched.store(0U);
   gState.Bits.store(0U);
-  Require(UseNewCaches(), "UseNewCaches should be true in base state");
+  Require(!UseNewCaches(), "UseNewCaches should be false in base state (v68 sizes)");
   gState.Bits.store(kCaches);
-  Require(!UseNewCaches(), "UseNewCaches should be false when kCaches is active");
+  Require(UseNewCaches(), "UseNewCaches should be true when kCaches is active");
 
   // PicaStageCache must resolve identically when toggling kCaches mid-run.
   Fast::Deko3d::PicaStageCache<int> stages;

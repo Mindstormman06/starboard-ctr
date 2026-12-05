@@ -623,7 +623,10 @@ struct Sm3dlPicaVulkanDrawPlan {
         if (SharedIndexBytes != nullptr) SharedIndexBytes.reset();
         if (LightingLuts != nullptr) LightingLuts.reset();
         if (!VertexBindings.empty()) VertexBindings.clear();
-        if (!IndexBytes.empty()) IndexBytes.clear();
+        if (IndexBytes.capacity() != 0U) {
+            IndexBytes.clear();
+            IndexBytes.shrink_to_fit();
+        }
         if (!Textures.empty()) Textures.clear();
         VertexAttributes.clear();
         if (!HasKnownDefaultLightBinding() && !HasUninitializedLightBinding()) {
@@ -632,9 +635,15 @@ struct Sm3dlPicaVulkanDrawPlan {
             if (LightBinding.Water != nullptr) LightBinding.Water.reset();
             if (LightBinding.RoomShadows != nullptr) LightBinding.RoomShadows.reset();
         }
-        if (!VertexShader.Source.empty()) VertexShader.Source.clear();
+        if (!VertexShader.Source.empty()) {
+            VertexShader.Source.clear();
+            VertexShader.Source.shrink_to_fit();
+        }
         if (VertexShader.TemporalProgram != nullptr) VertexShader.TemporalProgram.reset();
-        if (!FragmentShader.Source.empty()) FragmentShader.Source.clear();
+        if (!FragmentShader.Source.empty()) {
+            FragmentShader.Source.clear();
+            FragmentShader.Source.shrink_to_fit();
+        }
         FragmentShader.Uniforms.FogLut.ResetToZero();
         FragmentShader.Uniforms.ProcTexProgram.Lut.ResetToZero();
     }

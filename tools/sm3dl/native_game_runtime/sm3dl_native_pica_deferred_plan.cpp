@@ -87,16 +87,11 @@ void Sm3dlPicaDeferredPlanBuilder::BatchRecycler::operator()(
     Sm3dlPicaDeferredPlanBatch* batch) const noexcept {
     using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
     // Release what the batch still references (submission snapshots, plans
-    // nobody took) but keep every vector's capacity. When PlansFromSwap is set,
-    // Plans holds only placeholders whose Deferred pointers were already cleared
-    // in TryResolveWholeBatch; leave their teardown to the worker thread off-lock
-    // so resolve_rt never pays for clearing 140 placeholder plans on the render thread.
+    // nobody took) but keep every vector's capacity.
     batch->Submissions.clear();
-    if (!batch->PlansFromSwap) {
-        for (size_t index = 0; index < batch->Status.size(); ++index) {
-            if (batch->Status[index] == Status::Built) {
-                batch->Plans[index].ReleasePayloads();
-            }
+    for (size_t index = 0; index < batch->Status.size(); ++index) {
+        if (batch->Status[index] == Status::Built) {
+            batch->Plans[index].ReleasePayloads();
         }
     }
     batch->Status.clear();
@@ -323,15 +318,9 @@ constexpr size_t kWorkerChunkSize = 8U;
 void Sm3dlPicaDeferredPlanBuilder::EnsureBatchPlanStorageLocked(
     Sm3dlPicaDeferredPlanBatch& batch) {
     const size_t needed = batch.Status.size();
-    if (batch.Plans.empty() && needed != 0U) {
-        auto warm = Sm3dlPicaPlanVector::TakeWarmPlans();
-        if (!warm.empty()) {
-            batch.Plans = std::move(warm);
-        }
-    }
     if (batch.Plans.size() < needed) {
         // Plans are several kilobytes each: grown by a builder (never on the
-        // guest thread) and kept by the recycled batch or warm spare pool.
+        // guest thread) and kept by the recycled batch.
         batch.Plans.reserve(needed);
         while (batch.Plans.size() < needed) {
             auto& slotPlan =
@@ -392,7 +381,6 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
     // submissions are destroyed here, outside locks, instead of on the render
     // thread when BatchRecycler runs.
     std::vector<Sm3dlPicaDrawSubmission> discardSubmissions;
-    std::vector<Sm3dlPicaVulkanDrawPlan> discardPlaceholders;
     for (;;) {
         std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch;
         {
@@ -433,10 +421,6 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
             std::unique_lock buildLock(mBuildMutex, std::defer_lock);
             LockBuild(buildLock, mWorkerLockWaits, mWorkerLockWaitNanoseconds);
             if (!storageReady) {
-                if (batch->PlansFromSwap) {
-                    discardPlaceholders.swap(batch->Plans);
-                    batch->PlansFromSwap = false;
-                }
                 EnsureBatchPlanStorageLocked(*batch);
                 storageReady = true;
             }
@@ -497,9 +481,6 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
         }
         batch.reset();
         discardSubmissions.clear();
-        if (!discardPlaceholders.empty()) {
-            Sm3dlPicaPlanVector::RecycleEmptyPlans(discardPlaceholders);
-        }
     }
 }
 
@@ -727,7 +708,6 @@ class DeferredPlanResolver {
                 frame.Draws[i].Deferred.reset();
             }
             frame.Draws.swap(batch->Plans);
-            batch->PlansFromSwap = true;
             if (needIdentities) {
                 frame.StrictDrawIdentities.swap(batch->StrictIdentities);
             }
