@@ -67,6 +67,70 @@ bool ReadValue(const Sm3dlPicaPhysicalMemoryView& memory, uint32_t address, T& v
     return true;
 }
 
+inline bool SameBytes16(const void* a, const void* b) noexcept {
+    uint64_t a0 = 0U, a1 = 0U, b0 = 0U, b1 = 0U;
+    std::memcpy(&a0, a, 8U);
+    std::memcpy(&a1, static_cast<const uint8_t*>(a) + 8U, 8U);
+    std::memcpy(&b0, b, 8U);
+    std::memcpy(&b1, static_cast<const uint8_t*>(b) + 8U, 8U);
+    return ((a0 ^ b0) | (a1 ^ b1)) == 0U;
+}
+
+template <typename Entry, typename OffsetPtr, typename CountPtr, typename CapPtr>
+void StoreFloat4PoolSlice(std::vector<Entry>& entries,
+                          uint16_t slot,
+                          OffsetPtr offsetMember,
+                          CountPtr countMember,
+                          CapPtr capMember,
+                          std::vector<std::array<float, 4>>& pool,
+                          std::vector<std::array<float, 4>>& scratch,
+                          size_t& compactLimit,
+                          size_t minCompactLimit,
+                          const std::array<float, 4>* src,
+                          size_t count) {
+    using CountT = std::remove_reference_t<decltype(entries[slot].*countMember)>;
+    auto& target = entries[slot];
+    if (count == 0U) {
+        target.*countMember = 0U;
+        return;
+    }
+    if (count <= static_cast<size_t>(target.*capMember)) {
+        std::memcpy(pool.data() + target.*offsetMember, src, count * sizeof(std::array<float, 4>));
+        target.*countMember = static_cast<CountT>(count);
+        return;
+    }
+    target.*countMember = 0U;
+    target.*capMember = 0U;
+    if (pool.size() + count > compactLimit) {
+        scratch.clear();
+        size_t liveTotal = 0U;
+        for (const auto& entry : entries) {
+            liveTotal += static_cast<size_t>(entry.*countMember);
+        }
+        scratch.reserve(liveTotal + count);
+        for (auto& entry : entries) {
+            const size_t n = static_cast<size_t>(entry.*countMember);
+            if (n == 0U) {
+                entry.*offsetMember = 0U;
+                entry.*capMember = 0U;
+                continue;
+            }
+            const uint32_t newOff = static_cast<uint32_t>(scratch.size());
+            const auto* oldPtr = pool.data() + entry.*offsetMember;
+            scratch.insert(scratch.end(), oldPtr, oldPtr + n);
+            entry.*offsetMember = newOff;
+            entry.*capMember = static_cast<CountT>(n);
+        }
+        pool.swap(scratch);
+        compactLimit = std::max(minCompactLimit, (liveTotal + count) * 2U);
+    }
+    const uint32_t newOff = static_cast<uint32_t>(pool.size());
+    pool.insert(pool.end(), src, src + count);
+    target.*offsetMember = newOff;
+    target.*countMember = static_cast<CountT>(count);
+    target.*capMember = static_cast<CountT>(count);
+}
+
 // One vertex's 16 shader input registers, from the loaders and the fixed
 // attributes, exactly as the PICA assembles them.
 bool FetchVertex(const std::array<std::array<float, 4>, 16>& defaultAttributes,
@@ -533,11 +597,17 @@ struct PositionOutput {
 PositionOutput FindPositionOutput(const std::array<uint32_t, 0x300>& registers,
                                   const Sm3dlPicaDecodedDrawState& state) {
     PositionOutput result;
+    uint32_t mask = state.ShaderInterface.OutputMask & 0xFFFFU;
     unsigned mapIndex = 0;
-    for (unsigned reg = 0; reg < 16U; ++reg) {
-        if ((state.ShaderInterface.OutputMask & (1U << reg)) == 0U) continue;
-        const uint32_t map = registers[kOutputMapRegister + mapIndex];
-        ++mapIndex;
+    while (mask != 0U && mapIndex < 7U) {
+        const unsigned reg = static_cast<unsigned>(std::countr_zero(mask));
+        mask &= mask - 1U;
+        const uint32_t map = registers[kOutputMapRegister + mapIndex++];
+        if ((map & 0x1F1F1F1FU) == 0x03020100U) {
+            result.Register = static_cast<uint8_t>(reg);
+            result.Found = true;
+            return result;
+        }
         bool any = false;
         for (unsigned component = 0; component < 4U; ++component) {
             const uint32_t semantic = (map >> (component * 8U)) & 0x1FU;
@@ -551,7 +621,6 @@ PositionOutput FindPositionOutput(const std::array<uint32_t, 0x300>& registers,
             result.Found = true;
             return result;
         }
-        if (mapIndex >= 7U) break;
     }
     return result;
 }
@@ -1017,6 +1086,8 @@ bool CtrSingleScreenComposer::EnsureScratchDecoded(const DrawView& draw) {
 bool CtrSingleScreenComposer::SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet, std::string* error) {
     mScratchDecodedValid = false;
     mMeasureGatheredValid = false;
+    mLastMeasureHitSlot = MemoBucketIndex<kMeasureMemoEntries>::kEmpty;
+    mLastMeasureHitState = nullptr;
     packet.Registers.CopyTo(mScratchRegisters);
     packet.VertexShader.FloatUniforms.CopyTo(mScratchFloatUniforms);
     const DrawView view{mScratchRegisters, packet.VertexShader, mScratchFloatUniforms, packet.DefaultAttributes,
@@ -1057,6 +1128,8 @@ bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSo
                                                      std::string* error) {
     mScratchDecodedValid = false;
     mMeasureGatheredValid = false;
+    mLastMeasureHitSlot = MemoBucketIndex<kMeasureMemoEntries>::kEmpty;
+    mLastMeasureHitState = nullptr;
     const std::array<uint32_t, 0x300>* registersPtr = source.Registers;
     if (registersPtr == nullptr) {
         source.PagedRegisters->CopyTo(mScratchRegisters);
@@ -1140,7 +1213,10 @@ static bool MeasureCornerMemoEnabled() {
 // program on the CPU costs far more than comparing those inputs.
 CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, bool cornersOnly) const {
+    using MeasureIndex = MemoBucketIndex<kMeasureMemoEntries>;
     mMeasureGatheredValid = false;
+    mLastMeasureHitSlot = MeasureIndex::kEmpty;
+    mLastMeasureHitState = nullptr;
     constexpr uint32_t kMaximumMemoVertices = 64U;
     const auto& input = state.VertexInput;
     const auto& shader = draw.VertexShader;
@@ -1162,11 +1238,210 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         return MeasureNdcUncached(draw, state, cornersOnly);
     }
     const auto position = FindPositionOutput(draw.Registers, state);
+    if (!position.Found) {
+        return NdcBounds{};
+    }
+    const uint32_t posPacked =
+        uint32_t{position.Register} | (uint32_t{position.Component[0]} << 8U) |
+        (uint32_t{position.Component[1]} << 12U) | (uint32_t{position.Component[2]} << 16U) |
+        (uint32_t{position.Component[3]} << 20U);
+    const uint64_t programIdentity = shader.Program.MutationIdentity();
+    const uint64_t swizzleIdentity = shader.Swizzles.MutationIdentity();
+    const uint64_t currentFrame = mStats.Frames;
+    const uint64_t hitStamp = (currentFrame << 1U) | 1U;
+
+    static_assert(sizeof(shader.IntegerUniforms) == 16U);
+    static_assert(sizeof(shader.BooleanUniforms) == 16U);
+
+    const auto readUniformsMatch = [&](const MeasureMemo& memo) noexcept -> bool {
+        if (memo.ReadUniformCount == 0U) {
+            return true;
+        }
+        const auto* stored = mMeasureReadUniformPool.data() + memo.ReadUniformOffset;
+        size_t next = 0U;
+        for (uint64_t bits = memo.FloatUniformReads[0]; bits != 0U; bits &= bits - 1U) {
+            const size_t row = static_cast<size_t>(std::countr_zero(bits));
+            if (!SameBytes16(&stored[next++], &draw.FloatUniforms[row])) {
+                return false;
+            }
+        }
+        if (uint64_t bits = memo.FloatUniformReads[1]; bits != 0U) {
+            for (; bits != 0U; bits &= bits - 1U) {
+                const size_t row = 64U + static_cast<size_t>(std::countr_zero(bits));
+                if (!SameBytes16(&stored[next++], &draw.FloatUniforms[row])) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    // Zero-gather version-keyed fast hit path: when native memory has no
+    // physical aliases and the program/swizzle identities are tracked, verify
+    // attribute registers, active loaders, default attributes, read uniforms,
+    // and buffer write generations directly without fetching or hashing
+    // vertex/index bytes.
+    bool versionEligible = mMemory.HasNativeMemory() && !mMemory.HasPhysicalAliases() &&
+                           programIdentity != 0U && swizzleIdentity != 0U;
+    uint16_t activeLoaderMask = 0U;
+    uint8_t activeLoaderCount = 0U;
+    std::array<uint32_t, kMaxMeasureVersionLoaders> curLoaderPhys{};
+    std::array<uint64_t, kMaxMeasureVersionLoaders> curLoaderLayout{};
+    std::array<uint8_t, kMaxMeasureVersionLoaders> curLoaderStride{};
+    uint64_t attrFmtRegs = 0U;
+    uint64_t inputMapRegs = 0U;
+    uint16_t defaultAttrMask = 0U;
+    uint32_t indexOrOffset = 0U;
+    uint32_t indexBytes = 0U;
+    uint64_t versionMeta0 = 0U;
+    uint64_t versionMeta1 = 0U;
+    uint64_t versionKey = 0U;
+
+    if (versionEligible) {
+        const uint32_t* loaderRegs = &draw.Registers[0x203U];
+        for (size_t l = 0; l < 12U; ++l, loaderRegs += 3U) {
+            const uint32_t w2 = loaderRegs[2U];
+            if ((w2 & 0xF0000000U) == 0U || (w2 & 0x00FF0000U) == 0U) continue;
+            if (activeLoaderCount >= kMaxMeasureVersionLoaders) {
+                versionEligible = false;
+                break;
+            }
+            activeLoaderMask |= static_cast<uint16_t>(1U << l);
+            curLoaderPhys[activeLoaderCount] = input.Loaders[l].PhysicalAddress;
+            curLoaderStride[activeLoaderCount] = static_cast<uint8_t>((w2 >> 16U) & 0xFFU);
+            curLoaderLayout[activeLoaderCount] =
+                uint64_t{loaderRegs[1U]} | (uint64_t{w2 & 0xF0FFFFFFU} << 32U);
+            ++activeLoaderCount;
+        }
+    }
+    if (versionEligible) {
+        attrFmtRegs = uint64_t{draw.Registers[0x201U]} | (uint64_t{draw.Registers[0x202U]} << 32U);
+        inputMapRegs = uint64_t{draw.Registers[0x2BBU]} | (uint64_t{draw.Registers[0x2BCU]} << 32U);
+        const uint32_t clampedAttrCount = std::min<uint32_t>(input.AttributeCount, 12U);
+        defaultAttrMask = static_cast<uint16_t>(
+            ((draw.Registers[0x202U] >> 16U) & 0xFFFU) &
+            ((clampedAttrCount == 12U) ? 0xFFFU : ((1U << clampedAttrCount) - 1U)));
+        indexOrOffset = input.Indexed ? input.IndexPhysicalAddress : input.VertexOffset;
+        indexBytes = input.Indexed ? (input.VertexCount * (input.IndicesAre16Bit ? 2U : 1U)) : 0U;
+        versionMeta0 = (uint64_t{cornersOnly ? 1U : 0U} << 63U) |
+                       (uint64_t{input.Indexed ? 1U : 0U} << 62U) |
+                       (uint64_t{(input.Indexed && input.IndicesAre16Bit) ? 1U : 0U} << 61U) |
+                       (uint64_t{input.VertexCount} << 48U) |
+                       (uint64_t{state.ShaderInterface.VertexMainOffset} << 32U) |
+                       uint64_t{posPacked};
+        versionMeta1 = (uint64_t{shader.ProgramWordCount} << 32U) |
+                       (uint64_t{shader.SwizzleWordCount} << 16U) |
+                       (uint64_t{activeLoaderCount} << 12U) |
+                       uint64_t{activeLoaderMask};
+        versionKey = versionMeta0 ^ (versionMeta1 * 0x9E3779B97F4A7C15ULL);
+        versionKey = (versionKey ^ programIdentity) * 0x9E3779B97F4A7C15ULL;
+        versionKey = (versionKey ^ swizzleIdentity) * 0xBF58476D1CE4E5B9ULL;
+        versionKey = (versionKey ^ (uint64_t{indexOrOffset} | (uint64_t{defaultAttrMask} << 32U))) *
+                     0x9E3779B97F4A7C15ULL;
+        versionKey = (versionKey ^ attrFmtRegs ^ (inputMapRegs * 0x94D049BB133111EBULL)) *
+                     0x9E3779B97F4A7C15ULL;
+        for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
+            versionKey = (versionKey ^ curLoaderPhys[k] ^ curLoaderLayout[k]) * 0x9E3779B97F4A7C15ULL;
+        }
+        versionKey ^= versionKey >> 29U;
+
+        for (uint16_t slot = mMeasureVersionIndex.Head[MeasureIndex::BucketOf(versionKey)];
+             slot != MeasureIndex::kEmpty; slot = mMeasureVersionIndex.Next[slot]) {
+            if (mMeasureVersionKeys[slot] != versionKey) continue;
+            MeasureMemo& memo = mMeasureMemo[slot];
+            if ((memo.FirstReadRow != 0xFFU &&
+                 !SameBytes16(&memo.FirstReadUniform, &draw.FloatUniforms[memo.FirstReadRow])) ||
+                !memo.VersionValid ||
+                (((memo.VersionMeta0 ^ versionMeta0) | (memo.VersionMeta1 ^ versionMeta1) |
+                  (memo.ProgramIdentity ^ programIdentity) | (memo.SwizzleIdentity ^ swizzleIdentity) |
+                  (memo.AttrFmtRegs ^ attrFmtRegs) | (memo.InputMapRegs ^ inputMapRegs)) != 0U) ||
+                memo.VersionIndexOrOffset != indexOrOffset || memo.DefaultAttrMask != defaultAttrMask ||
+                !SameBytes16(&memo.IntegerUniforms, &shader.IntegerUniforms) ||
+                !SameBytes16(&memo.BooleanUniforms, &shader.BooleanUniforms)) {
+                continue;
+            }
+            bool loadersMatch = true;
+            for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
+                if (memo.VersionLoaders[k].PhysicalAddress != curLoaderPhys[k] ||
+                    memo.VersionLoaders[k].Layout64 != curLoaderLayout[k]) {
+                    loadersMatch = false;
+                    break;
+                }
+            }
+            if (!loadersMatch) continue;
+            if (defaultAttrMask != 0U) {
+                const auto* storedDef = mMeasureDefaultAttrPool.data() + memo.DefaultAttrOffset;
+                size_t d = 0U;
+                bool defaultsMatch = true;
+                for (uint16_t bits = defaultAttrMask; bits != 0U; bits &= static_cast<uint16_t>(bits - 1U)) {
+                    const size_t attrIdx = static_cast<size_t>(std::countr_zero(bits));
+                    if (!SameBytes16(&storedDef[d++], &draw.DefaultAttributes[attrIdx])) {
+                        defaultsMatch = false;
+                        break;
+                    }
+                }
+                if (!defaultsMatch) continue;
+            }
+            if (memo.ReadUniformCount != 0U && !readUniformsMatch(memo)) continue;
+            if (input.Indexed) {
+                const auto curIdxGen = mMemory.RangeWriteGeneration(input.IndexPhysicalAddress, indexBytes);
+                if (!curIdxGen.has_value() || *curIdxGen != memo.VersionIndexGen) continue;
+            }
+            bool gensMatch = true;
+            for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
+                const auto curGen = mMemory.RangeWriteGeneration(
+                    memo.VersionLoaders[k].SpanStart, memo.VersionLoaders[k].SpanBytes);
+                if (!curGen.has_value() || *curGen != memo.VersionLoaders[k].WriteGen) {
+                    gensMatch = false;
+                    break;
+                }
+            }
+            if (!gensMatch) continue;
+            if (memo.FrameState != hitStamp) {
+                memo.FrameState = hitStamp;
+            }
+            ++mMeasureMemoHits;
+            ++mMeasureVersionHits;
+            mLastMeasureHitSlot = slot;
+            mLastMeasureHitState = &state;
+            return memo.Bounds;
+        }
+    }
+
+    // Slow/content path: sample index write generation before reading indices,
+    // prepare batched views, then sample vertex loader write generations before
+    // reading vertex bytes so any concurrent CPU write strictly advances the
+    // generation above the certified snapshot.
+    std::optional<uint64_t> sampledIndexGen;
+    if (versionEligible && input.Indexed) {
+        sampledIndexGen = mMemory.RangeWriteGeneration(input.IndexPhysicalAddress, indexBytes);
+    }
     // The draw's active vertex inputs as the program receives them, fetched in
     // one batch view per buffer instead of one FindRegion per index and vertex.
     DrawVertexFetcher fetcher;
     fetcher.Init(draw.DefaultAttributes, state, /*needFullBase=*/false);
     fetcher.PrepareBatch(state, mMemory, input.VertexCount);
+    bool canCertifyVersion =
+        versionEligible && fetcher.FastLayout && fetcher.BatchReady &&
+        fetcher.LoaderCount == activeLoaderCount &&
+        (!input.Indexed || (sampledIndexGen.has_value() && *sampledIndexGen != 0U));
+    std::array<MeasureVersionLoader, kMaxMeasureVersionLoaders> sampledLoaders{};
+    if (canCertifyVersion) {
+        const uint64_t spanCount =
+            static_cast<uint64_t>(fetcher.BatchMaxVertex) - fetcher.BatchMinVertex + 1U;
+        for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
+            const uint32_t spanStart = static_cast<uint32_t>(
+                uint64_t{curLoaderPhys[k]} + uint64_t{fetcher.BatchMinVertex} * curLoaderStride[k]);
+            const uint32_t spanBytes = static_cast<uint32_t>(spanCount * curLoaderStride[k]);
+            const auto gen = mMemory.RangeWriteGeneration(spanStart, spanBytes);
+            if (!gen.has_value() || *gen == 0U) {
+                canCertifyVersion = false;
+                break;
+            }
+            sampledLoaders[k] = {curLoaderLayout[k], *gen, curLoaderPhys[k], spanStart, spanBytes, 0U};
+        }
+    }
+
     const size_t activeRegCount = fetcher.ActiveRegCount;
     const uint16_t activeMask = fetcher.ActiveRegMask;
     auto& activeInputs = mMeasureActiveInputs;
@@ -1208,57 +1483,60 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
             key ^= key >> 29U;
         }
     }
-    const uint64_t programIdentity = shader.Program.MutationIdentity();
-    const uint64_t swizzleIdentity = shader.Swizzles.MutationIdentity();
     const size_t programBytes = shader.ProgramWordCount * sizeof(uint32_t);
     const size_t swizzleBytes = shader.SwizzleWordCount * sizeof(uint32_t);
-    const auto sameFloat4 = [](const std::array<float, 4>& a,
-                               const std::array<float, 4>& b) noexcept -> bool {
-        uint64_t a0 = 0U, a1 = 0U, b0 = 0U, b1 = 0U;
-        std::memcpy(&a0, a.data(), 8U);
-        std::memcpy(&a1, a.data() + 2U, 8U);
-        std::memcpy(&b0, b.data(), 8U);
-        std::memcpy(&b1, b.data() + 2U, 8U);
-        return ((a0 ^ b0) | (a1 ^ b1)) == 0U;
-    };
-    const auto readUniformsMatch = [&](const MeasureMemo& memo) noexcept -> bool {
-        if (memo.ReadFloatUniforms.empty()) {
-            return true;
-        }
-        size_t next = 0U;
-        for (size_t half = 0; half < memo.FloatUniformReads.size(); ++half) {
-            for (uint64_t bits = memo.FloatUniformReads[half]; bits != 0U; bits &= bits - 1U) {
-                const size_t row = half * 64U + static_cast<size_t>(std::countr_zero(bits));
-                if (row < draw.FloatUniforms.size()) {
-                    if (!sameFloat4(memo.ReadFloatUniforms[next++], draw.FloatUniforms[row])) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
-    };
-    using MeasureIndex = MemoBucketIndex<kMeasureMemoEntries>;
     const size_t activeBytes = activeInputs.size() * sizeof(activeInputs[0]);
-    const uint64_t currentFrame = mStats.Frames;
-    const uint64_t hitStamp = (currentFrame << 1U) | 1U;
     uint16_t staleSameKeySlot = MeasureIndex::kEmpty;
     uint16_t unhitSameKeyOldest = MeasureIndex::kEmpty;
     size_t sameKeyUnhitCount = 0U;
+
+    const auto storeVersionFields = [&](uint16_t targetSlot) {
+        MeasureMemo& m = mMeasureMemo[targetSlot];
+        m.VersionMeta0 = versionMeta0;
+        m.VersionMeta1 = versionMeta1;
+        m.AttrFmtRegs = attrFmtRegs;
+        m.InputMapRegs = inputMapRegs;
+        m.VersionIndexOrOffset = indexOrOffset;
+        m.VersionIndexBytes = indexBytes;
+        m.VersionIndexGen = input.Indexed ? *sampledIndexGen : 0U;
+        m.DefaultAttrMask = defaultAttrMask;
+        m.VersionLoaderCount = activeLoaderCount;
+        for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
+            m.VersionLoaders[k] = sampledLoaders[k];
+        }
+        std::array<std::array<float, 4>, 12> defBuf{};
+        size_t defCount = 0U;
+        for (uint16_t bits = defaultAttrMask; bits != 0U; bits &= static_cast<uint16_t>(bits - 1U)) {
+            defBuf[defCount++] = draw.DefaultAttributes[static_cast<size_t>(std::countr_zero(bits))];
+        }
+        StoreFloat4PoolSlice(mMeasureMemo, targetSlot,
+                             &MeasureMemo::DefaultAttrOffset,
+                             &MeasureMemo::DefaultAttrCount,
+                             &MeasureMemo::DefaultAttrCapacity,
+                             mMeasureDefaultAttrPool, mMeasurePoolScratch,
+                             mDefaultAttrCompactLimit, 2048U,
+                             defBuf.data(), defCount);
+        mMeasureMemo[targetSlot].VersionValid = true;
+        mMeasureVersionKeys[targetSlot] = versionKey;
+        mMeasureVersionIndex.Relink(targetSlot, versionKey);
+    };
+
     for (uint16_t slot = mMeasureMemoIndex.Head[MeasureIndex::BucketOf(key)];
          slot != MeasureIndex::kEmpty; slot = mMeasureMemoIndex.Next[slot]) {
         if (mMeasureMemoKeys[slot] != key) continue;
         MeasureMemo& memo = mMeasureMemo[slot];
         if ((memo.FirstReadRow != 0xFFU &&
-             !sameFloat4(memo.FirstReadUniform, draw.FloatUniforms[memo.FirstReadRow])) ||
+             !SameBytes16(&memo.FirstReadUniform, &draw.FloatUniforms[memo.FirstReadRow])) ||
             memo.CornersOnly != cornersOnly || memo.VertexCount != input.VertexCount ||
-            memo.ActiveRegMask != activeMask || memo.ActiveInputs.size() != activeInputs.size() ||
-            memo.Program.size() != shader.ProgramWordCount || memo.Swizzles.size() != shader.SwizzleWordCount ||
-            memo.EntryPoint != state.ShaderInterface.VertexMainOffset || memo.Position.Found != position.Found ||
-            memo.Position.Register != position.Register || memo.Position.Component != position.Component ||
-            memo.IntegerUniforms != shader.IntegerUniforms || memo.BooleanUniforms != shader.BooleanUniforms ||
-            (!memo.ReadFloatUniforms.empty() && !readUniformsMatch(memo)) ||
-            (activeBytes != 0U && std::memcmp(memo.ActiveInputs.data(), activeInputs.data(), activeBytes) != 0)) {
+            memo.ActiveRegMask != activeMask || memo.ActiveInputCount != activeInputs.size() ||
+            memo.ProgramWordCount != shader.ProgramWordCount || memo.SwizzleWordCount != shader.SwizzleWordCount ||
+            memo.EntryPoint != state.ShaderInterface.VertexMainOffset || memo.PosPacked != posPacked ||
+            !SameBytes16(&memo.IntegerUniforms, &shader.IntegerUniforms) ||
+            !SameBytes16(&memo.BooleanUniforms, &shader.BooleanUniforms) ||
+            (memo.ReadUniformCount != 0U && !readUniformsMatch(memo)) ||
+            (activeBytes != 0U &&
+             std::memcmp(mMeasureActiveInputPool.data() + memo.ActiveInputOffset,
+                         activeInputs.data(), activeBytes) != 0)) {
             const uint64_t frameState = memo.FrameState;
             if ((frameState >> 1U) + 2U <= currentFrame) {
                 staleSameKeySlot = slot;
@@ -1271,16 +1549,47 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         }
         const bool sameProgram =
             (memo.ProgramIdentity != 0U && memo.ProgramIdentity == programIdentity) ||
-            std::memcmp(memo.Program.data(), shader.Program.data(), programBytes) == 0;
+            (memo.Program.size() == shader.ProgramWordCount &&
+             std::memcmp(memo.Program.data(), shader.Program.data(), programBytes) == 0);
         if (!sameProgram) continue;
         const bool sameSwizzles =
             (memo.SwizzleIdentity != 0U && memo.SwizzleIdentity == swizzleIdentity) ||
-            std::memcmp(memo.Swizzles.data(), shader.Swizzles.data(), swizzleBytes) == 0;
+            (memo.Swizzles.size() == shader.SwizzleWordCount &&
+             std::memcmp(memo.Swizzles.data(), shader.Swizzles.data(), swizzleBytes) == 0);
         if (!sameSwizzles) continue;
+        // Content hit! If this slot had the same buffer/layout (e.g. a page
+        // received an unrelated write or same-byte rewrite) or was previously
+        // uncertified, refresh its version certificate in place so subsequent
+        // frames take the zero-gather fast hit path again.
+        if (canCertifyVersion) {
+            bool sameVersionTarget = !memo.VersionValid;
+            if (!sameVersionTarget &&
+                mMeasureVersionKeys[slot] == versionKey &&
+                memo.VersionMeta0 == versionMeta0 && memo.VersionMeta1 == versionMeta1 &&
+                memo.VersionIndexOrOffset == indexOrOffset &&
+                memo.AttrFmtRegs == attrFmtRegs && memo.InputMapRegs == inputMapRegs &&
+                memo.DefaultAttrMask == defaultAttrMask) {
+                sameVersionTarget = true;
+                for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
+                    if (memo.VersionLoaders[k].PhysicalAddress != curLoaderPhys[k] ||
+                        memo.VersionLoaders[k].Layout64 != curLoaderLayout[k]) {
+                        sameVersionTarget = false;
+                        break;
+                    }
+                }
+            }
+            if (sameVersionTarget) {
+                memo.ProgramIdentity = programIdentity;
+                memo.SwizzleIdentity = swizzleIdentity;
+                storeVersionFields(slot);
+            }
+        }
         if (memo.FrameState != hitStamp) {
             memo.FrameState = hitStamp;
         }
         ++mMeasureMemoHits;
+        mLastMeasureHitSlot = slot;
+        mLastMeasureHitState = &state;
         return memo.Bounds;
     }
     ++mMeasureMemoMisses;
@@ -1321,9 +1630,11 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     MeasureMemo& memo = mMeasureMemo[slot];
     memo.Key = key;
     memo.FrameState = currentFrame << 1U;
-    memo.VertexCount = input.VertexCount;
+    memo.VertexCount = static_cast<uint16_t>(input.VertexCount);
     memo.ActiveRegMask = activeMask;
     memo.CornersOnly = cornersOnly;
+    memo.FlatValid = false;
+    memo.FlatDiscreteCount = 0U;
     if (memo.ProgramIdentity != programIdentity || memo.Program.size() != shader.ProgramWordCount) {
         memo.Program.assign(shader.Program.data(), shader.Program.data() + shader.ProgramWordCount);
         memo.ProgramIdentity = programIdentity;
@@ -1332,9 +1643,12 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         memo.Swizzles.assign(shader.Swizzles.data(), shader.Swizzles.data() + shader.SwizzleWordCount);
         memo.SwizzleIdentity = swizzleIdentity;
     }
-    memo.ReadFloatUniforms.clear();
+    memo.ProgramWordCount = static_cast<uint32_t>(shader.ProgramWordCount);
+    memo.SwizzleWordCount = static_cast<uint32_t>(shader.SwizzleWordCount);
     memo.FirstReadRow = 0xFFU;
     std::array<uint64_t, 2> restReads{};
+    std::array<std::array<float, 4>, 96> readBuf{};
+    size_t readCount = 0U;
     for (size_t half = 0; half < uniformReads.size(); ++half) {
         for (uint64_t bits = uniformReads[half]; bits != 0U; bits &= bits - 1U) {
             const uint64_t lsb = bits & (~bits + 1U);
@@ -1345,7 +1659,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
                     memo.FirstReadUniform = draw.FloatUniforms[row];
                 } else {
                     restReads[half] |= lsb;
-                    memo.ReadFloatUniforms.push_back(draw.FloatUniforms[row]);
+                    readBuf[readCount++] = draw.FloatUniforms[row];
                 }
             }
         }
@@ -1354,9 +1668,32 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     memo.IntegerUniforms = shader.IntegerUniforms;
     memo.BooleanUniforms = shader.BooleanUniforms;
     memo.EntryPoint = state.ShaderInterface.VertexMainOffset;
-    memo.Position = {position.Found, position.Register, position.Component};
-    memo.ActiveInputs.assign(activeInputs.begin(), activeInputs.end());
+    memo.PosPacked = posPacked;
     memo.Bounds = bounds;
+    StoreFloat4PoolSlice(mMeasureMemo, slot,
+                         &MeasureMemo::ReadUniformOffset,
+                         &MeasureMemo::ReadUniformCount,
+                         &MeasureMemo::ReadUniformCapacity,
+                         mMeasureReadUniformPool, mMeasurePoolScratch,
+                         mReadUniformCompactLimit, 8192U,
+                         readBuf.data(), readCount);
+    StoreFloat4PoolSlice(mMeasureMemo, slot,
+                         &MeasureMemo::ActiveInputOffset,
+                         &MeasureMemo::ActiveInputCount,
+                         &MeasureMemo::ActiveInputCapacity,
+                         mMeasureActiveInputPool, mMeasurePoolScratch,
+                         mActiveInputCompactLimit, 16384U,
+                         activeInputs.data(), activeInputs.size());
+    if (canCertifyVersion) {
+        storeVersionFields(slot);
+    } else {
+        mMeasureMemo[slot].VersionValid = false;
+        mMeasureMemo[slot].DefaultAttrCount = 0U;
+        mMeasureVersionKeys[slot] = 0U;
+        mMeasureVersionIndex.Unlink(slot);
+    }
+    mLastMeasureHitSlot = slot;
+    mLastMeasureHitState = &state;
     return bounds;
 }
 
@@ -1816,8 +2153,7 @@ std::optional<CtrSingleScreenComposer::UniformComponents> CtrSingleScreenCompose
             for (size_t half = 0; half < memo.FloatUniformReads.size(); ++half) {
                 for (uint64_t bits = memo.FloatUniformReads[half]; bits != 0U; bits &= bits - 1U) {
                     const size_t idx = half * 64U + static_cast<size_t>(std::countr_zero(bits));
-                    if (std::memcmp(memo.FloatUniforms[idx].data(), draw.FloatUniforms[idx].data(),
-                                    sizeof(draw.FloatUniforms[idx])) != 0) {
+                    if (!SameBytes16(&memo.FloatUniforms[idx], &draw.FloatUniforms[idx])) {
                         return false;
                     }
                 }
@@ -1829,7 +2165,8 @@ std::optional<CtrSingleScreenComposer::UniformComponents> CtrSingleScreenCompose
                 memo.Program.size() != shader.ProgramWordCount || memo.Swizzles.size() != shader.SwizzleWordCount ||
                 memo.EntryPoint != state.ShaderInterface.VertexMainOffset ||
                 memo.OutputMask != state.ShaderInterface.OutputMask || memo.OutputMap != outputMap ||
-                memo.IntegerUniforms != shader.IntegerUniforms || memo.BooleanUniforms != shader.BooleanUniforms ||
+                !SameBytes16(&memo.IntegerUniforms, &shader.IntegerUniforms) ||
+                !SameBytes16(&memo.BooleanUniforms, &shader.BooleanUniforms) ||
                 std::memcmp(memo.Inputs.data(), uniqueInputs.data(),
                             uniqueInputs.size() * sizeof(uniqueInputs[0])) != 0 ||
                 !readUniformsMatch(memo) ||
@@ -2264,6 +2601,70 @@ void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Sm3dlPica
         }
     }
 
+    // If MeasureNdc already certified this draw's program, integer/boolean
+    // uniforms, and all vertex inputs in a memo slot, reuse any attached
+    // FlatRowFacts for matching OutputMask/Position/Discrete rows without
+    // re-gathering vertices (critical for dynamic MOVA HUD sprites when
+    // MeasureNdc takes the zero-gather version hit path).
+    using MeasureIndex = MemoBucketIndex<kMeasureMemoEntries>;
+    const bool hasMeasureSlot =
+        mLastMeasureHitSlot != MeasureIndex::kEmpty && mLastMeasureHitState == &state;
+    if (hasMeasureSlot) {
+        const MeasureMemo& m = mMeasureMemo[mLastMeasureHitSlot];
+        if (m.FlatValid && m.FlatOutputMask == outputMask &&
+            m.FlatPositionRegister == position.Register &&
+            m.FlatPositionComponents == positionComponents) {
+            bool same = true;
+            if (m.FlatDiscreteCount != 0U) {
+                const auto* stored = mMeasureFlatDiscretePool.data() + m.FlatDiscreteOffset;
+                size_t next = 0U;
+                for (size_t half = 0; half < m.FlatFacts.Discrete.size() && same; ++half) {
+                    for (uint64_t bits = m.FlatFacts.Discrete[half]; bits != 0U; bits &= bits - 1U) {
+                        const size_t row = half * 64U + static_cast<size_t>(std::countr_zero(bits));
+                        if (row < draw.FloatUniforms.size()) {
+                            if (!SameBytes16(&stored[next++], &draw.FloatUniforms[row])) {
+                                same = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (same) {
+                ++mFlatRowsMemoHits;
+                mQueue.SetNextDrawFlatRows(m.FlatFacts);
+                return;
+            }
+        }
+    }
+
+    const auto attachFlatFactsToMeasureSlot = [&](const Sm3dlPicaFlatRowFacts& facts) {
+        if (!hasMeasureSlot) return;
+        std::array<std::array<float, 4>, 96> discBuf{};
+        size_t discCount = 0U;
+        for (size_t half = 0; half < facts.Discrete.size(); ++half) {
+            for (uint64_t bits = facts.Discrete[half]; bits != 0U; bits &= bits - 1U) {
+                const size_t row = half * 64U + static_cast<size_t>(std::countr_zero(bits));
+                if (row < draw.FloatUniforms.size()) {
+                    discBuf[discCount++] = draw.FloatUniforms[row];
+                }
+            }
+        }
+        StoreFloat4PoolSlice(mMeasureMemo, mLastMeasureHitSlot,
+                             &MeasureMemo::FlatDiscreteOffset,
+                             &MeasureMemo::FlatDiscreteCount,
+                             &MeasureMemo::FlatDiscreteCapacity,
+                             mMeasureFlatDiscretePool, mMeasurePoolScratch,
+                             mFlatDiscreteCompactLimit, 2048U,
+                             discBuf.data(), discCount);
+        MeasureMemo& m = mMeasureMemo[mLastMeasureHitSlot];
+        m.FlatOutputMask = static_cast<uint16_t>(outputMask);
+        m.FlatPositionRegister = position.Register;
+        m.FlatPositionComponents = static_cast<uint8_t>(positionComponents);
+        m.FlatFacts = facts;
+        m.FlatValid = true;
+    };
+
     // The inputs of every vertex, and a hash of the registers the
     // attributes go to (the others are (0, 0, 0, 1) in every vertex).
     // When MeasureNdc already gathered this draw's active inputs, reuse them
@@ -2329,8 +2730,9 @@ void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Sm3dlPica
         const FlatRowsMemo& memo = mFlatRowsMemo[slot];
         if (memo.ProgramIdentity != programIdentity || memo.SwizzleIdentity != swizzleIdentity ||
             memo.EntryPoint != entryPoint || memo.VertexCount != input.VertexCount ||
-            memo.OutputMask != state.ShaderInterface.OutputMask || memo.IntegerUniforms != shader.IntegerUniforms ||
-            memo.BooleanUniforms != shader.BooleanUniforms) {
+            memo.OutputMask != state.ShaderInterface.OutputMask ||
+            !SameBytes16(&memo.IntegerUniforms, &shader.IntegerUniforms) ||
+            !SameBytes16(&memo.BooleanUniforms, &shader.BooleanUniforms)) {
             continue;
         }
         size_t next = 0;
@@ -2339,8 +2741,7 @@ void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Sm3dlPica
             for (uint64_t bits = memo.Facts.Discrete[half]; bits != 0U; bits &= bits - 1U) {
                 const size_t row = half * 64U + static_cast<size_t>(std::countr_zero(bits));
                 if (row < draw.FloatUniforms.size()) {
-                    if (std::memcmp(memo.DiscreteValues[next++].data(), draw.FloatUniforms[row].data(),
-                                    sizeof(draw.FloatUniforms[row])) != 0) {
+                    if (!SameBytes16(&memo.DiscreteValues[next++], &draw.FloatUniforms[row])) {
                         same = false;
                         break;
                     }
@@ -2348,6 +2749,7 @@ void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Sm3dlPica
             }
         }
         if (!same) continue;
+        attachFlatFactsToMeasureSlot(memo.Facts);
         ++mFlatRowsMemoHits;
         mQueue.SetNextDrawFlatRows(memo.Facts);
         return;
@@ -2413,6 +2815,7 @@ void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Sm3dlPica
     facts.Read = read;
     facts.Discrete = discrete;
     facts.Known = true;
+    attachFlatFactsToMeasureSlot(facts);
     mQueue.SetNextDrawFlatRows(facts);
 
     if (mFlatRowsMemo.size() < kFlatRowsMemoEntries) mFlatRowsMemo.emplace_back();

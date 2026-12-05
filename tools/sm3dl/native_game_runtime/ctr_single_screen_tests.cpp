@@ -28,6 +28,72 @@
 #include <string_view>
 #include <vector>
 
+namespace Sm3dlNativeGame {
+
+struct CtrSingleScreenMeasureTestHook {
+    static CtrSingleScreenComposer::NdcBounds MeasureNdc(
+        const CtrSingleScreenComposer& composer,
+        const std::array<uint32_t, 0x300>& registers,
+        const Sm3dlPicaShaderState& shader,
+        const std::array<std::array<float, 4>, 96>& floatUniforms,
+        const std::array<std::array<float, 4>, 16>& defaultAttrs,
+        bool indexed,
+        const Sm3dlPicaDecodedDrawState& state,
+        bool cornersOnly) {
+        const CtrSingleScreenComposer::DrawView view{
+            registers, shader, floatUniforms, defaultAttrs, indexed, nullptr};
+        return composer.MeasureNdc(view, state, cornersOnly);
+    }
+    static CtrSingleScreenComposer::NdcBounds MeasureNdcUncached(
+        const CtrSingleScreenComposer& composer,
+        const std::array<uint32_t, 0x300>& registers,
+        const Sm3dlPicaShaderState& shader,
+        const std::array<std::array<float, 4>, 96>& floatUniforms,
+        const std::array<std::array<float, 4>, 16>& defaultAttrs,
+        bool indexed,
+        const Sm3dlPicaDecodedDrawState& state,
+        bool cornersOnly) {
+        const CtrSingleScreenComposer::DrawView view{
+            registers, shader, floatUniforms, defaultAttrs, indexed, nullptr};
+        return composer.MeasureNdcUncached(view, state, cornersOnly);
+    }
+    static void NoteFlatRows(
+        CtrSingleScreenComposer& composer,
+        const std::array<uint32_t, 0x300>& registers,
+        const Sm3dlPicaShaderState& shader,
+        const std::array<std::array<float, 4>, 96>& floatUniforms,
+        const std::array<std::array<float, 4>, 16>& defaultAttrs,
+        bool indexed,
+        const Sm3dlPicaDecodedDrawState& state) {
+        const CtrSingleScreenComposer::DrawView view{
+            registers, shader, floatUniforms, defaultAttrs, indexed, nullptr};
+        composer.NoteFlatRows(view, state);
+    }
+    static void AdvanceFrame(CtrSingleScreenComposer& composer) noexcept {
+        ++composer.mStats.Frames;
+    }
+    static uint64_t Hits(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureMemoHits;
+    }
+    static uint64_t VersionHits(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureVersionHits;
+    }
+    static uint64_t Misses(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureMemoMisses;
+    }
+    static size_t ActiveInputPoolSize(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureActiveInputPool.size();
+    }
+    static size_t ReadUniformPoolSize(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureReadUniformPool.size();
+    }
+    static bool LastGatheredValid(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureGatheredValid;
+    }
+};
+
+} // namespace Sm3dlNativeGame
+
 namespace {
 
 using namespace Sm3dlNativeGame;
@@ -2482,6 +2548,572 @@ void TestBatchedVertexFetchAndCompactMemos() {
     }
 }
 
+void TestMeasureNdcMemoEquivalence() {
+    gSection = "measure-ndc-equivalence";
+
+    auto sameBoundsExact = [](const auto& a, const auto& b) -> bool {
+        if (a.Known != b.Known || a.Any != b.Any ||
+            a.Perspective != b.Perspective || a.FarOutside != b.FarOutside) {
+            return false;
+        }
+        if (!a.Any) return true;
+        return std::memcmp(&a.MinX, &b.MinX, sizeof(float)) == 0 &&
+               std::memcmp(&a.MaxX, &b.MaxX, sizeof(float)) == 0 &&
+               std::memcmp(&a.MinY, &b.MinY, sizeof(float)) == 0 &&
+               std::memcmp(&a.MaxY, &b.MaxY, sizeof(float)) == 0;
+    };
+
+    uint64_t rng = 0x5EED1234C0FFEE11ULL;
+    auto nextU64 = [&]() -> uint64_t {
+        rng ^= rng >> 12U;
+        rng ^= rng << 25U;
+        rng ^= rng >> 27U;
+        return rng * 0x2545F4914F6CDD1DULL;
+    };
+    auto nextRange = [&](uint32_t bound) -> uint32_t {
+        return static_cast<uint32_t>(nextU64() % bound);
+    };
+    auto nextFloat = [&](float lo, float hi) -> float {
+        const float t = static_cast<float>(nextU64() & 0xFFFFU) / 65535.0F;
+        return lo + t * (hi - lo);
+    };
+
+    // Build 5 distinct vertex programs:
+    //  0: linear blend reading 10 uniform rows + v0 + v1 + v2 -> o0
+    //  1: IFU on b0 selecting between c10 and c11, reading 16 uniform rows -> o0
+    //  2: LOOP on i0 adding c12 (i0.x + 1) times -> o0
+    //  3: MOVA a0.x from c15 indexing c30..c33 + 24 uniform rows -> o0
+    //  4: writes position into o1 (semantics swapped) and color into o0
+    std::array<Sm3dlPicaShaderState, 5> basePrograms{};
+    for (size_t p = 0; p < basePrograms.size(); ++p) {
+        auto& sh = basePrograms[p];
+        sh.Swizzles[0] = Asm::Descriptor("xyzw");
+        sh.Swizzles[1] = Asm::Descriptor("xy", "yxyx", "xzxz", "ywyw");
+        sh.Swizzles[2] = Asm::Descriptor("zw");
+        sh.Swizzles[3] = Asm::Descriptor("x", "xxxx");
+        sh.SwizzleWordCount = 4U;
+        size_t pc = 0U;
+        if (p == 0U) {
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(2), Asm::C(20U), 0, 0);
+            for (uint32_t r = 1U; r < 10U; ++r) {
+                sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::C(20U + r), Asm::R(2), 0);
+            }
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::R(2), Asm::V(1), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::R(2), Asm::V(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::MUL, Asm::R(2), Asm::C(3), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(3), Asm::C(1), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::Mad(Asm::O(0), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+            sh.Program[pc++] = Asm::F2(Asm::END, 0, 0);
+        } else if (p == 1U) {
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(2), Asm::C(20U), 0, 0);
+            for (uint32_t r = 1U; r < 16U; ++r) {
+                sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::C(20U + r), Asm::R(2), 0);
+            }
+            const uint32_t ifIdx = static_cast<uint32_t>(pc);
+            sh.Program[pc++] = Asm::F3(Asm::IFU, ifIdx + 2U, 1U, 0U);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::C(10U), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::C(11U), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::R(2), Asm::V(1), 0);
+            sh.Program[pc++] = Asm::F1(Asm::MUL, Asm::R(2), Asm::C(3), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(3), Asm::C(1), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::Mad(Asm::O(0), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+            sh.Program[pc++] = Asm::F2(Asm::END, 0, 0);
+        } else if (p == 2U) {
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(2), Asm::C(20U), 0, 0);
+            const uint32_t loopIdx = static_cast<uint32_t>(pc);
+            sh.Program[pc++] = Asm::F3(Asm::LOOP, loopIdx + 1U, 0U, 0U);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::C(12U), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::R(2), Asm::V(1), 0);
+            sh.Program[pc++] = Asm::F1(Asm::MUL, Asm::R(2), Asm::C(3), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(3), Asm::C(1), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::Mad(Asm::O(0), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+            sh.Program[pc++] = Asm::F2(Asm::END, 0, 0);
+        } else if (p == 3U) {
+            sh.Program[pc++] = Asm::F1(Asm::MOVA, 0, Asm::C(15U), 0, 3);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(2), Asm::C(30U), 0, 0, Asm::A0X);
+            for (uint32_t r = 0U; r < 24U; ++r) {
+                sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::C(40U + r), Asm::R(2), 0);
+            }
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::R(2), Asm::V(1), 0);
+            sh.Program[pc++] = Asm::F1(Asm::MUL, Asm::R(2), Asm::C(3), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(3), Asm::C(1), Asm::R(2), 0);
+            sh.Program[pc++] = Asm::Mad(Asm::O(0), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(1), Asm::C(40U), 0, 0);
+            sh.Program[pc++] = Asm::F2(Asm::END, 0, 0);
+        } else {
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(16U), 0, 0);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(3), Asm::C(1), 0, 0);
+            sh.Program[pc++] = Asm::Mad(Asm::O(1), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(1), Asm::C(2), 0, 2);
+            sh.Program[pc++] = Asm::F2(Asm::END, 0, 0);
+        }
+        sh.ProgramWordCount = pc;
+        sh.IntegerUniforms[0] = {1U, 0U, 1U, 0U};
+        sh.FloatUniforms[1] = {-1.0F / 120.0F, 1.0F, -1.0F / 160.0F, 1.0F};
+        sh.FloatUniforms[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+        sh.FloatUniforms[3] = {0.002F, 0.002F, 0.002F, 0.002F};
+        sh.FloatUniforms[10] = {1.0F, 2.0F, 3.0F, 4.0F};
+        sh.FloatUniforms[11] = {-2.0F, 1.5F, -1.0F, 0.5F};
+        sh.FloatUniforms[12] = {0.25F, -0.5F, 0.75F, 0.1F};
+        sh.FloatUniforms[15] = {0.0F, 0.0F, 0.0F, 0.0F};
+        sh.FloatUniforms[16] = {1.0F, 0.5F, 0.25F, 1.0F};
+        for (uint32_t r = 20U; r < 70U; ++r) {
+            sh.FloatUniforms[r] = {
+                static_cast<float>(r) * 0.01F,
+                static_cast<float>(p + 1U) * 0.02F,
+                -0.01F * static_cast<float>(r & 7U),
+                0.5F,
+            };
+        }
+    }
+
+    auto runSuite = [&](bool withAliases) {
+        NativeA32Memory memory;
+        std::string error;
+        Require(memory.MapRegion({"ram", kGuestBase, kMemorySize, true, false}, &error), error);
+        std::vector<Sm3dlPicaPhysicalMemoryRegion> regions{
+            Sm3dlPicaPhysicalMemoryRegion{kPhysicalBase, kGuestBase, kMemorySize}};
+        if (withAliases) {
+            // Add a second guest alias covering the same physical span so HasPhysicalAliases() == true.
+            constexpr uint32_t kAliasGuestBase = 0x30000000U;
+            Require(memory.MapRegion({"ram_alias", kAliasGuestBase, kMemorySize, true, false}, &error), error);
+            regions.push_back(Sm3dlPicaPhysicalMemoryRegion{kPhysicalBase, kAliasGuestBase, kMemorySize});
+        }
+        Sm3dlPicaPhysicalMemoryView physView(memory, std::move(regions));
+        Require(physView.HasPhysicalAliases() == withAliases, "unexpected alias state");
+        Sm3dlNativePicaSubmissionQueue queue(physView, true);
+        CtrSingleScreenComposer composer(queue, physView);
+
+        struct RandSprite {
+            std::array<uint32_t, 0x300> Registers{};
+            Sm3dlPicaShaderState Shader;
+            std::array<std::array<float, 4>, 96> Floats{};
+            std::array<std::array<float, 4>, 16> Defaults{};
+            bool Indexed = false;
+            uint32_t VtxOff0 = 0;
+            uint32_t VtxOff1 = 0;
+            uint32_t IdxOff = 0;
+            uint32_t VtxCount = 6;
+            uint32_t LoaderMode = 0; // 0=1-loader, 1=2-loader, 2=0-loader(defaults), 3=5-loader, 4=dupReg
+            bool UseShortPos = false;
+        };
+
+        auto writeSpriteVtx = [&](const RandSprite& s, float xBase, float yBase, float extra) {
+            if (s.LoaderMode == 0U || s.LoaderMode == 4U) {
+                const uint32_t stride = s.UseShortPos ? 20U : 28U;
+                std::vector<uint8_t> vb(static_cast<size_t>(s.VtxCount + 8U) * stride, 0U);
+                for (uint32_t v = 0; v < s.VtxCount + 8U; ++v) {
+                    uint8_t* dst = vb.data() + static_cast<size_t>(v) * stride;
+                    const float x = xBase + static_cast<float>(v & 3U) * 20.0F;
+                    const float y = yBase + static_cast<float>((v >> 1U) & 3U) * 15.0F;
+                    if (s.UseShortPos) {
+                        const int16_t px = static_cast<int16_t>(x);
+                        const int16_t py = static_cast<int16_t>(y);
+                        std::memcpy(dst, &px, 2U);
+                        std::memcpy(dst + 2U, &py, 2U);
+                        const std::array<float, 4> uv{extra, static_cast<float>(v) * 0.05F, 0.25F, 1.0F};
+                        std::memcpy(dst + 4U, uv.data(), 16U);
+                    } else {
+                        const std::array<float, 3> pos{x, y, 0.0F};
+                        const std::array<float, 4> uv{extra, static_cast<float>(v) * 0.05F, 0.25F, 1.0F};
+                        std::memcpy(dst, pos.data(), 12U);
+                        std::memcpy(dst + 12U, uv.data(), 16U);
+                    }
+                }
+                Require(memory.WriteBytes(kGuestBase + s.VtxOff0, vb), "write vb0");
+                if (withAliases) {
+                    Require(memory.WriteBytes(0x30000000U + s.VtxOff0, vb), "write vb0 alias");
+                }
+            } else if (s.LoaderMode == 1U) {
+                std::vector<uint8_t> vb0(static_cast<size_t>(s.VtxCount + 8U) * 12U, 0U);
+                std::vector<uint8_t> vb1(static_cast<size_t>(s.VtxCount + 8U) * 16U, 0U);
+                for (uint32_t v = 0; v < s.VtxCount + 8U; ++v) {
+                    const std::array<float, 3> pos{
+                        xBase + static_cast<float>(v & 3U) * 25.0F,
+                        yBase + static_cast<float>((v >> 1U) & 3U) * 18.0F,
+                        0.0F};
+                    const std::array<float, 4> uv{extra, static_cast<float>(v) * 0.1F, 0.5F, 1.0F};
+                    std::memcpy(vb0.data() + static_cast<size_t>(v) * 12U, pos.data(), 12U);
+                    std::memcpy(vb1.data() + static_cast<size_t>(v) * 16U, uv.data(), 16U);
+                }
+                Require(memory.WriteBytes(kGuestBase + s.VtxOff0, vb0), "write 2-loader vb0");
+                Require(memory.WriteBytes(kGuestBase + s.VtxOff1, vb1), "write 2-loader vb1");
+                if (withAliases) {
+                    Require(memory.WriteBytes(0x30000000U + s.VtxOff0, vb0), "write alias vb0");
+                    Require(memory.WriteBytes(0x30000000U + s.VtxOff1, vb1), "write alias vb1");
+                }
+            } else if (s.LoaderMode == 3U) {
+                // 5 active loaders (forces > kMaxMeasureVersionLoaders content fallback!)
+                for (uint32_t l = 0; l < 5U; ++l) {
+                    std::vector<uint8_t> vb(static_cast<size_t>(s.VtxCount + 8U) * 16U, 0U);
+                    for (uint32_t v = 0; v < s.VtxCount + 8U; ++v) {
+                        const std::array<float, 4> val{
+                            l == 0U ? (xBase + static_cast<float>(v & 3U) * 16.0F) : extra,
+                            l == 0U ? (yBase + static_cast<float>((v >> 1U) & 3U) * 12.0F) : static_cast<float>(l),
+                            0.0F, 1.0F};
+                        std::memcpy(vb.data() + static_cast<size_t>(v) * 16U, val.data(), 16U);
+                    }
+                    const uint32_t off = s.VtxOff0 + l * 0x400U;
+                    Require(memory.WriteBytes(kGuestBase + off, vb), "write 5-loader vb");
+                    if (withAliases) {
+                        Require(memory.WriteBytes(0x30000000U + off, vb), "write 5-loader alias");
+                    }
+                }
+            }
+        };
+
+        auto writeSpriteIdx = [&](const RandSprite& s, bool is16Bit, uint32_t baseIdx) {
+            if (is16Bit) {
+                std::vector<uint16_t> ib(s.VtxCount);
+                for (uint32_t i = 0; i < s.VtxCount; ++i) {
+                    ib[i] = static_cast<uint16_t>(baseIdx + (i % 6U));
+                }
+                const std::span<const uint8_t> bytes{
+                    reinterpret_cast<const uint8_t*>(ib.data()), ib.size() * sizeof(uint16_t)};
+                Require(memory.WriteBytes(kGuestBase + s.IdxOff, bytes), "write ib16");
+                if (withAliases) Require(memory.WriteBytes(0x30000000U + s.IdxOff, bytes), "write ib16 alias");
+            } else {
+                std::vector<uint8_t> ib(s.VtxCount);
+                for (uint32_t i = 0; i < s.VtxCount; ++i) {
+                    ib[i] = static_cast<uint8_t>(baseIdx + (i % 6U));
+                }
+                Require(memory.WriteBytes(kGuestBase + s.IdxOff, ib), "write ib8");
+                if (withAliases) Require(memory.WriteBytes(0x30000000U + s.IdxOff, ib), "write ib8 alias");
+            }
+        };
+
+        constexpr size_t kSpritePool = 36U;
+        std::vector<RandSprite> sprites(kSpritePool);
+        for (size_t i = 0; i < kSpritePool; ++i) {
+            auto& s = sprites[i];
+            const size_t progIdx = i % basePrograms.size();
+            s.Shader = basePrograms[progIdx];
+            s.Shader.FloatUniforms.CopyTo(s.Floats);
+            for (auto& d : s.Defaults) d = {0.2F, 0.3F, 0.4F, 1.0F};
+            s.Defaults[0] = {40.0F + static_cast<float>(i), 30.0F, 0.0F, 1.0F};
+            s.Defaults[2] = {0.5F, -0.25F, 0.1F, 1.0F};
+            s.VtxCount = 6U * (1U + static_cast<uint32_t>(i % 6U));
+            s.Indexed = (i % 3U) != 0U;
+            const bool is16Bit = (i & 1U) == 0U;
+            s.VtxOff0 = 0x00020000U + static_cast<uint32_t>(i) * 0x2000U;
+            s.VtxOff1 = s.VtxOff0 + 0x1000U;
+            s.IdxOff = 0x00100000U + static_cast<uint32_t>(i) * 0x200U;
+            if (i == 0U) s.LoaderMode = 2U;       // 0 active loaders (default-only)
+            else if (i == 1U) s.LoaderMode = 3U;  // 5 active loaders (content fallback)
+            else if (i == 2U) s.LoaderMode = 4U;  // duplicate InputRegisterByAttribute
+            else s.LoaderMode = (i & 1U);         // 0 or 1 (1 or 2 active loaders)
+            s.UseShortPos = (s.LoaderMode == 0U) && ((i % 4U) == 0U);
+
+            auto& r = s.Registers;
+            r[0x04FU] = 1U;
+            if (progIdx == 4U) {
+                r[0x050U] = 0x0B0A0908U;
+                r[0x051U] = 0x03020100U;
+                r[0x2BDU] = 0x3U;
+            } else {
+                r[0x050U] = 0x03020100U;
+                r[0x051U] = 0x0B0A0908U;
+                r[0x2BDU] = (progIdx == 3U) ? 0x3U : 0x1U;
+            }
+            r[0x200U] = kPhysicalBase >> 3U;
+            if (s.LoaderMode == 2U) {
+                r[0x201U] = 0x00000FFBU;
+                r[0x202U] = (2U << 28U) | (0x7U << 16U); // all 3 default!
+                r[0x2B9U] = 2U;
+                r[0x2BBU] = 0x00000210U;
+            } else if (s.LoaderMode == 3U) {
+                r[0x201U] = 0x000FFFFFU; // 5 float4 attrs
+                r[0x202U] = (4U << 28U);
+                for (uint32_t l = 0; l < 5U; ++l) {
+                    r[0x203U + l * 3U] = s.VtxOff0 + l * 0x400U;
+                    r[0x204U + l * 3U] = l;
+                    r[0x205U + l * 3U] = (16U << 16U) | (1U << 28U);
+                }
+                r[0x2B9U] = 4U;
+                r[0x2BBU] = 0x00043210U;
+            } else if (s.LoaderMode == 1U) {
+                r[0x201U] = 0x00000FFBU;
+                r[0x202U] = (2U << 28U) | (1U << 18U); // attr2 default
+                r[0x203U] = s.VtxOff0;
+                r[0x204U] = 0x00000000U;
+                r[0x205U] = (12U << 16U) | (1U << 28U);
+                r[0x206U] = s.VtxOff1;
+                r[0x207U] = 0x00000001U;
+                r[0x208U] = (16U << 16U) | (1U << 28U);
+                r[0x2B9U] = 2U;
+                r[0x2BBU] = 0x00000210U;
+            } else {
+                const uint32_t fmt0 = s.UseShortPos ? 0x6U : 0xBU;
+                const uint32_t stride = s.UseShortPos ? 20U : 28U;
+                r[0x201U] = 0x00000FF0U | fmt0;
+                r[0x202U] = (2U << 28U) | (1U << 18U); // attr2 default
+                r[0x203U] = s.VtxOff0;
+                r[0x204U] = 0x00000010U;
+                r[0x205U] = (stride << 16U) | (2U << 28U);
+                r[0x2B9U] = 2U;
+                r[0x2BBU] = (s.LoaderMode == 4U) ? 0x00000100U : 0x00000210U;
+            }
+            r[0x227U] = s.Indexed ? ((is16Bit ? 0x80000000U : 0U) | s.IdxOff) : 0U;
+            r[0x228U] = s.VtxCount;
+            r[0x22AU] = s.Indexed ? 0U : (i % 3U);
+            r[0x2BAU] = 0U;
+
+            writeSpriteVtx(s, 10.0F + static_cast<float>(i) * 4.0F, 12.0F + static_cast<float>(i & 7U) * 8.0F,
+                           static_cast<float>(i) * 0.1F);
+            if (s.Indexed) writeSpriteIdx(s, is16Bit, 0U);
+        }
+
+        // First verify same-byte rewrite + unrelated same-page write refreshes version hit cleanly.
+        if (!withAliases) {
+            auto& sp = sprites[4];
+            Sm3dlPicaDecodedDrawState st;
+            Require(DecodeSm3dlPicaDrawState(sp.Registers, sp.Indexed, st, &error), error);
+            const auto b0 = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, sp.Registers, sp.Shader, sp.Floats, sp.Defaults, sp.Indexed, st, false);
+            const auto ref0 = CtrSingleScreenMeasureTestHook::MeasureNdcUncached(
+                composer, sp.Registers, sp.Shader, sp.Floats, sp.Defaults, sp.Indexed, st, false);
+            Require(sameBoundsExact(b0, ref0), "initial sprite bounds mismatch");
+            const uint64_t vhBefore = CtrSingleScreenMeasureTestHook::VersionHits(composer);
+            const auto b1 = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, sp.Registers, sp.Shader, sp.Floats, sp.Defaults, sp.Indexed, st, false);
+            Require(sameBoundsExact(b1, ref0), "second sprite bounds mismatch");
+            Require(CtrSingleScreenMeasureTestHook::VersionHits(composer) == vhBefore + 1U,
+                    "expected zero-gather version hit on unchanged sprite");
+            Require(!CtrSingleScreenMeasureTestHook::LastGatheredValid(composer),
+                    "version hit should not have gathered vertices");
+            // Unrelated write in the same 4 KB page bumps page generation without changing vertex bytes.
+            const std::array<uint8_t, 4> tag{0xAAU, 0xBBU, 0xCCU, 0xDDU};
+            Require(memory.WriteBytes(kGuestBase + sp.VtxOff0 + 0xF00U, tag), "write same-page tag");
+            const uint64_t missesBefore = CtrSingleScreenMeasureTestHook::Misses(composer);
+            const auto b2 = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, sp.Registers, sp.Shader, sp.Floats, sp.Defaults, sp.Indexed, st, false);
+            Require(sameBoundsExact(b2, ref0), "same-page unrelated write bounds mismatch");
+            Require(CtrSingleScreenMeasureTestHook::Misses(composer) == missesBefore,
+                    "same-page unrelated write should content-hit without re-evaluating shader");
+            // Following frame must return to zero-gather version hit after in-place gen refresh!
+            const uint64_t vhAfterRefresh = CtrSingleScreenMeasureTestHook::VersionHits(composer);
+            const auto b3 = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, sp.Registers, sp.Shader, sp.Floats, sp.Defaults, sp.Indexed, st, false);
+            Require(sameBoundsExact(b3, ref0), "post-refresh bounds mismatch");
+            Require(CtrSingleScreenMeasureTestHook::VersionHits(composer) == vhAfterRefresh + 1U,
+                    "expected version hit immediately after content-hit generation refresh");
+        }
+
+        // Run randomized frames with buffer writes, index changes, default-attribute
+        // changes, attribute/loader register changes, uniform/bool/int changes,
+        // and program/swizzle mutations, checking exact equality with MeasureNdcUncached.
+        const size_t totalFrames = withAliases ? 40U : 160U;
+        size_t totalChecks = 0U;
+        for (size_t f = 0; f < totalFrames; ++f) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            // Randomly mutate 4 sprites before drawing the frame.
+            for (size_t m = 0; m < 4U; ++m) {
+                const size_t idx = nextRange(static_cast<uint32_t>(kSpritePool));
+                auto& s = sprites[idx];
+                const uint32_t kind = nextRange(10U);
+                if (kind == 0U) {
+                    // Mutate vertex buffer bytes in guest memory.
+                    writeSpriteVtx(s, nextFloat(5.0F, 220.0F), nextFloat(5.0F, 180.0F), nextFloat(-2.0F, 2.0F));
+                } else if (kind == 1U && s.Indexed) {
+                    // Mutate index buffer bytes (shifts vertex range min/max!).
+                    const bool is16Bit = (s.Registers[0x227U] & 0x80000000U) != 0U;
+                    writeSpriteIdx(s, is16Bit, nextRange(6U));
+                } else if (kind == 2U) {
+                    // Mutate active DefaultAttributes (attr 0 or attr 2).
+                    s.Defaults[0][0] = nextFloat(10.0F, 200.0F);
+                    s.Defaults[2][0] = nextFloat(-3.0F, 3.0F);
+                } else if (kind == 3U) {
+                    // Mutate read float uniform row (c1, c10, c11, c12, c15, c20, c30..33, c40).
+                    const uint32_t pick = nextRange(5U);
+                    if (pick == 0U) s.Floats[1][3] = nextFloat(0.2F, 1.4F);
+                    else if (pick == 1U) s.Floats[20][0] = nextFloat(-5.0F, 5.0F);
+                    else if (pick == 2U) s.Floats[10][1] = nextFloat(-4.0F, 4.0F);
+                    else if (pick == 3U) s.Floats[15][0] = static_cast<float>(nextRange(4U));
+                    else s.Floats[30U + nextRange(4U)][0] = nextFloat(-2.0F, 2.0F);
+                } else if (kind == 4U) {
+                    // Mutate unread float uniform row c80 (should still hit!).
+                    s.Floats[80][0] = nextFloat(-100.0F, 100.0F);
+                } else if (kind == 5U) {
+                    // Toggle BooleanUniforms[0] or IntegerUniforms[0][0].
+                    s.Shader.BooleanUniforms[0] = !s.Shader.BooleanUniforms[0];
+                    s.Shader.IntegerUniforms[0][0] = static_cast<uint8_t>(nextRange(4U));
+                } else if (kind == 6U) {
+                    // Mutate VertexShader.Program in place (e.g. tweak c20 -> c21 in prog0/1/2).
+                    const size_t newProg = nextRange(static_cast<uint32_t>(basePrograms.size()));
+                    s.Shader = basePrograms[newProg];
+                    if ((nextU64() & 1U) != 0U && newProg == 0U) {
+                        // In-place mutation of tracked SharedArray changes MutationIdentity!
+                        s.Shader.Program[0] = Asm::F1(Asm::MOV, Asm::R(2), Asm::C(21U), 0, 0);
+                    }
+                    if (newProg == 4U) {
+                        s.Registers[0x050U] = 0x0B0A0908U;
+                        s.Registers[0x051U] = 0x03020100U;
+                        s.Registers[0x2BDU] = 0x3U;
+                    } else {
+                        s.Registers[0x050U] = 0x03020100U;
+                        s.Registers[0x051U] = 0x0B0A0908U;
+                        s.Registers[0x2BDU] = (newProg == 3U) ? 0x3U : 0x1U;
+                    }
+                } else if (kind == 7U && s.LoaderMode <= 1U) {
+                    // Change non-indexed VertexOffset or swap InputRegisterByAttribute.
+                    if (!s.Indexed) {
+                        s.Registers[0x22AU] = nextRange(5U);
+                    } else {
+                        s.Registers[0x2BBU] = ((nextU64() & 1U) != 0U) ? 0x00000120U : 0x00000210U;
+                    }
+                } else if (kind == 8U && s.LoaderMode == 0U) {
+                    // Toggle attr2 Default bit in 0x202!
+                    s.Registers[0x202U] ^= (1U << 18U);
+                } else {
+                    // Mutate swizzle in place on a copy of Program 0.
+                    s.Shader = basePrograms[0];
+                    s.Shader.Swizzles[0] = ((nextU64() & 1U) != 0U)
+                                               ? Asm::Descriptor("xyzw", "yxzw")
+                                               : Asm::Descriptor("xyzw");
+                    s.Registers[0x050U] = 0x03020100U;
+                    s.Registers[0x2BDU] = 0x1U;
+                }
+            }
+
+            // Draw ~28 sprites per frame and assert bit-exact equality with MeasureNdcUncached.
+            for (size_t d = 0; d < 28U; ++d) {
+                const size_t idx = (d < 24U) ? d : (24U + nextRange(static_cast<uint32_t>(kSpritePool - 24U)));
+                const auto& s = sprites[idx];
+                Sm3dlPicaDecodedDrawState state;
+                Require(DecodeSm3dlPicaDrawState(s.Registers, s.Indexed, state, &error), error);
+                const bool cornersOnly = (d == 27U) && ((f & 7U) == 0U);
+                const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                    composer, s.Registers, s.Shader, s.Floats, s.Defaults, s.Indexed, state, cornersOnly);
+                const auto ref = CtrSingleScreenMeasureTestHook::MeasureNdcUncached(
+                    composer, s.Registers, s.Shader, s.Floats, s.Defaults, s.Indexed, state, cornersOnly);
+                Require(sameBoundsExact(got, ref),
+                        "MeasureNdc diverged from MeasureNdcUncached in randomized equivalence test");
+                ++totalChecks;
+            }
+        }
+
+        if (!withAliases) {
+            Require(CtrSingleScreenMeasureTestHook::VersionHits(composer) > 1000U,
+                    "expected >1000 zero-gather version hits during randomized equivalence suite");
+            Require(totalChecks > 4000U, "expected >4000 randomized checks");
+
+            // Stress pool compaction with >320 distinct unique draws (>256 slots)
+            // and verify pools stay tightly bounded and results remain exact.
+            for (uint32_t k = 0; k < 340U; ++k) {
+                auto sp = sprites[5];
+                sp.Floats[20][0] = 50.0F + static_cast<float>(k) * 0.125F;
+                Sm3dlPicaDecodedDrawState st;
+                Require(DecodeSm3dlPicaDrawState(sp.Registers, sp.Indexed, st, &error), error);
+                const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                    composer, sp.Registers, sp.Shader, sp.Floats, sp.Defaults, sp.Indexed, st, false);
+                const auto ref = CtrSingleScreenMeasureTestHook::MeasureNdcUncached(
+                    composer, sp.Registers, sp.Shader, sp.Floats, sp.Defaults, sp.Indexed, st, false);
+                Require(sameBoundsExact(got, ref), "pool compaction stress diverged");
+            }
+            Require(CtrSingleScreenMeasureTestHook::ActiveInputPoolSize(composer) <= 65536U,
+                    "ActiveInputPool grew unbounded");
+            Require(CtrSingleScreenMeasureTestHook::ReadUniformPoolSize(composer) <= 32768U,
+                    "ReadUniformPool grew unbounded");
+
+            // Verify NoteFlatRows attached cache on dynamic MOVA shader across
+            // zero-gather MeasureNdc hits AND invalidation on OutputMask/Discrete changes.
+            auto movaSprite = sprites[3];
+            movaSprite.Shader = basePrograms[3];
+            movaSprite.Shader.FloatUniforms.CopyTo(movaSprite.Floats);
+            movaSprite.Floats[15][0] = 1.0F; // reads c31 via MOVA
+            movaSprite.Registers[0x050U] = 0x03020100U;
+            movaSprite.Registers[0x051U] = 0x0B0A0908U;
+            movaSprite.Registers[0x2BDU] = 0x3U;
+            Sm3dlPicaDecodedDrawState movaState;
+            Require(DecodeSm3dlPicaDrawState(movaSprite.Registers, movaSprite.Indexed, movaState, &error), error);
+
+            // Frame A: miss MeasureNdc + evaluate/attach NoteFlatRows
+            (void)CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState, false);
+            CtrSingleScreenMeasureTestHook::NoteFlatRows(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState);
+            Sm3dlPicaDrawPacketSource dummySrc{};
+            dummySrc.Indexed = movaSprite.Indexed;
+            dummySrc.Registers = &movaSprite.Registers;
+            dummySrc.VertexShader = &movaSprite.Shader;
+            dummySrc.VertexFloatUniforms = &movaSprite.Floats;
+            dummySrc.GeometryShader = &movaSprite.Shader;
+            Sm3dlPicaFogLutState fog;
+            Sm3dlPicaProcTexLutState pt;
+            auto luts = std::make_shared<Sm3dlPicaLightingLutState>();
+            dummySrc.FogLut = &fog;
+            dummySrc.ProcTexLuts = &pt;
+            dummySrc.LightingLuts = luts;
+            dummySrc.DefaultAttributes = &movaSprite.Defaults;
+            Require(queue.SubmitDrawPacketSource(dummySrc, &error), error);
+            const auto batchA = queue.TakePendingBatch();
+            Require(batchA.Draws.size() == 1U && batchA.Draws[0].State.FlatRows.Known &&
+                        (batchA.Draws[0].State.FlatRows.Read[0] & (uint64_t{1} << 31U)) != 0U &&
+                        (batchA.Draws[0].State.FlatRows.PositionOnly[0] & (uint64_t{1} << 40U)) == 0U,
+                    "MOVA NoteFlatRows initial facts wrong");
+
+            // Frame B: zero-gather version hit in MeasureNdc -> NoteFlatRows must hit attached FlatFacts!
+            const uint64_t vhMova = CtrSingleScreenMeasureTestHook::VersionHits(composer);
+            (void)CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState, false);
+            Require(CtrSingleScreenMeasureTestHook::VersionHits(composer) == vhMova + 1U &&
+                        !CtrSingleScreenMeasureTestHook::LastGatheredValid(composer),
+                    "MOVA sprite did not take zero-gather version hit");
+            CtrSingleScreenMeasureTestHook::NoteFlatRows(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState);
+            Require(queue.SubmitDrawPacketSource(dummySrc, &error), error);
+            const auto batchB = queue.TakePendingBatch();
+            Require(batchB.Draws.size() == 1U &&
+                        batchB.Draws[0].State.FlatRows.PositionOnly == batchA.Draws[0].State.FlatRows.PositionOnly &&
+                        batchB.Draws[0].State.FlatRows.Read == batchA.Draws[0].State.FlatRows.Read &&
+                        batchB.Draws[0].State.FlatRows.Discrete == batchA.Draws[0].State.FlatRows.Discrete,
+                    "attached MOVA NoteFlatRows diverged across zero-gather MeasureNdc hit");
+
+            // Frame C: change OutputMask to 0x1 (drop o1 which also read c40) -> c40 becomes PositionOnly!
+            movaSprite.Registers[0x2BDU] = 0x1U;
+            Require(DecodeSm3dlPicaDrawState(movaSprite.Registers, movaSprite.Indexed, movaState, &error), error);
+            (void)CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState, false);
+            CtrSingleScreenMeasureTestHook::NoteFlatRows(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState);
+            Require(queue.SubmitDrawPacketSource(dummySrc, &error), error);
+            const auto batchC = queue.TakePendingBatch();
+            Require(batchC.Draws.size() == 1U && batchC.Draws[0].State.FlatRows.Known &&
+                        (batchC.Draws[0].State.FlatRows.Read[0] & (uint64_t{1} << 31U)) != 0U &&
+                        (batchC.Draws[0].State.FlatRows.PositionOnly[0] & (uint64_t{1} << 40U)) != 0U,
+                    "attached MOVA NoteFlatRows did not invalidate on OutputMask change");
+
+            // Frame D: change discrete uniform c15 from 1.0 -> 2.0 (now reads c32 instead of c31)
+            movaSprite.Floats[15][0] = 2.0F;
+            (void)CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState, false);
+            CtrSingleScreenMeasureTestHook::NoteFlatRows(
+                composer, movaSprite.Registers, movaSprite.Shader, movaSprite.Floats,
+                movaSprite.Defaults, movaSprite.Indexed, movaState);
+            Require(queue.SubmitDrawPacketSource(dummySrc, &error), error);
+            const auto batchD = queue.TakePendingBatch();
+            Require(batchD.Draws.size() == 1U && batchD.Draws[0].State.FlatRows.Known &&
+                        (batchD.Draws[0].State.FlatRows.Read[0] & (uint64_t{1} << 32U)) != 0U &&
+                        (batchD.Draws[0].State.FlatRows.Read[0] & (uint64_t{1} << 31U)) == 0U,
+                    "attached MOVA NoteFlatRows did not invalidate on discrete uniform change");
+        }
+    };
+
+    runSuite(false);
+    runSuite(true);
+}
+
 } // namespace
 
 int main() {
@@ -2505,6 +3137,7 @@ int main() {
     TestMapStoredItemUpperRule();
     TestFadeMemoSwitch();
     TestBatchedVertexFetchAndCompactMemos();
+    TestMeasureNdcMemoEquivalence();
     TestDialogScene();
     TestWithheldRawCopyCapturesComposedFrame();
     TestForcedScene();

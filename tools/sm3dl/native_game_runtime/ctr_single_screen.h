@@ -181,6 +181,7 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     void EndCommandListBatch() override { mQueue.EndCommandListBatch(); }
 
   private:
+    friend struct CtrSingleScreenMeasureTestHook;
     enum class DrawPass : uint8_t { Upper, Lower, Other };
     // What the colour clear held in the queue was held for.
     enum class HeldFill : uint8_t { None, RightEye, Lower };
@@ -313,7 +314,7 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
             return static_cast<uint16_t>((key ^ (key >> 16U) ^ (key >> 32U)) & (Capacity - 1U));
         }
 
-        void Relink(uint16_t slot, uint64_t newKey) noexcept {
+        void Unlink(uint16_t slot) noexcept {
             const uint16_t oldBucket = Bucket[slot];
             if (oldBucket != kEmpty) {
                 const uint16_t p = Prev[slot];
@@ -326,7 +327,14 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
                 if (n != kEmpty) {
                     Prev[n] = p;
                 }
+                Prev[slot] = kEmpty;
+                Next[slot] = kEmpty;
+                Bucket[slot] = kEmpty;
             }
+        }
+
+        void Relink(uint16_t slot, uint64_t newKey) noexcept {
+            Unlink(slot);
             const uint16_t b = BucketOf(newKey);
             const uint16_t oldHead = Head[b];
             Prev[slot] = kEmpty;
@@ -432,41 +440,85 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     // Recent measured draws (MeasureNdc): what the result depends on, and
     // the result. Used on the thread that submits packets only.
     static constexpr size_t kMeasureMemoEntries = 256U;
+    static constexpr size_t kMaxMeasureVersionLoaders = 4U;
+    struct MeasureVersionLoader {
+        uint64_t Layout64 = 0;
+        uint64_t WriteGen = 0;
+        uint32_t PhysicalAddress = 0;
+        uint32_t SpanStart = 0;
+        uint32_t SpanBytes = 0;
+        uint32_t Reserved = 0;
+    };
     struct MeasureMemo {
         uint64_t Key = 0;
         // Bit 0: hit at least once since insert; bits 1..63: last used frame.
         uint64_t FrameState = 0;
-        std::array<float, 4> FirstReadUniform{};
-        uint8_t FirstReadRow = 0xFFU;
+        // Zero-gather version-hit metadata (active when VersionValid is true).
+        uint64_t VersionMeta0 = 0;
+        uint64_t VersionMeta1 = 0;
         uint64_t ProgramIdentity = 0;
         uint64_t SwizzleIdentity = 0;
-        std::vector<uint32_t> Program;
-        std::vector<uint32_t> Swizzles;
-        // Values of read float uniform rows after FirstReadRow, in ascending row order.
-        std::vector<std::array<float, 4>> ReadFloatUniforms;
+        uint64_t AttrFmtRegs = 0;
+        uint64_t InputMapRegs = 0;
+        std::array<float, 4> FirstReadUniform{};
         // Bit n: the program read float uniform n (excluding FirstReadRow).
         std::array<uint64_t, 2> FloatUniformReads{};
         std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
         std::array<bool, 16> BooleanUniforms{};
-        uint32_t EntryPoint = 0;
-        uint32_t VertexCount = 0;
-        uint16_t ActiveRegMask = 0;
+        uint64_t VersionIndexGen = 0;
+        uint32_t VersionIndexOrOffset = 0;
+        uint32_t VersionIndexBytes = 0;
+        uint32_t ReadUniformOffset = 0;
+        uint16_t ReadUniformCount = 0;
+        uint16_t ReadUniformCapacity = 0;
+        uint8_t FirstReadRow = 0xFFU;
+        uint8_t VersionLoaderCount = 0;
+        bool VersionValid = false;
         bool CornersOnly = false;
-        struct {
-            bool Found = false;
-            uint8_t Register = 0;
-            std::array<uint8_t, 4> Component{};
-        } Position;
-        // Compact vertex inputs for only the active input registers in
-        // ascending register order (VertexCount * popcount(ActiveRegMask)).
-        // Every other input register is guaranteed to be (0, 0, 0, 1).
-        std::vector<std::array<float, 4>> ActiveInputs;
+        uint16_t DefaultAttrMask = 0;
+        uint8_t DefaultAttrCount = 0;
+        uint8_t DefaultAttrCapacity = 0;
+        uint32_t DefaultAttrOffset = 0;
         NdcBounds Bounds;
+        std::array<MeasureVersionLoader, kMaxMeasureVersionLoaders> VersionLoaders{};
+        // Attached NoteFlatRows facts for dynamic MOVA sprites: reused without
+        // re-gathering vertices when MeasureNdc takes a zero-gather hit.
+        bool FlatValid = false;
+        uint8_t FlatPositionRegister = 0;
+        uint8_t FlatPositionComponents = 0;
+        uint8_t FlatDiscreteCount = 0;
+        uint8_t FlatDiscreteCapacity = 0;
+        uint16_t FlatOutputMask = 0;
+        uint32_t FlatDiscreteOffset = 0;
+        Sm3dlPicaFlatRowFacts FlatFacts;
+        // Content fallback metadata and pool slice (cold on version hits).
+        uint16_t ActiveRegMask = 0;
+        uint16_t VertexCount = 0;
+        uint32_t EntryPoint = 0;
+        uint32_t PosPacked = 0;
+        uint32_t ProgramWordCount = 0;
+        uint32_t SwizzleWordCount = 0;
+        uint32_t ActiveInputOffset = 0;
+        uint16_t ActiveInputCount = 0;
+        uint16_t ActiveInputCapacity = 0;
+        std::vector<uint32_t> Program;
+        std::vector<uint32_t> Swizzles;
     };
     mutable std::vector<MeasureMemo> mMeasureMemo;
     mutable std::array<uint64_t, kMeasureMemoEntries> mMeasureMemoKeys{};
     mutable MemoBucketIndex<kMeasureMemoEntries> mMeasureMemoIndex;
+    mutable std::array<uint64_t, kMeasureMemoEntries> mMeasureVersionKeys{};
+    mutable MemoBucketIndex<kMeasureMemoEntries> mMeasureVersionIndex;
     mutable size_t mMeasureMemoNext = 0;
+    mutable std::vector<std::array<float, 4>> mMeasureReadUniformPool;
+    mutable std::vector<std::array<float, 4>> mMeasureActiveInputPool;
+    mutable std::vector<std::array<float, 4>> mMeasureDefaultAttrPool;
+    mutable std::vector<std::array<float, 4>> mMeasureFlatDiscretePool;
+    mutable std::vector<std::array<float, 4>> mMeasurePoolScratch;
+    mutable size_t mReadUniformCompactLimit = 8192U;
+    mutable size_t mActiveInputCompactLimit = 16384U;
+    mutable size_t mDefaultAttrCompactLimit = 2048U;
+    mutable size_t mFlatDiscreteCompactLimit = 2048U;
     mutable std::vector<std::array<float, 4>> mMeasureActiveInputs;
     mutable std::vector<std::array<std::array<float, 4>, 16>> mMeasureGathered;
     mutable std::vector<std::array<float, 4>> mFlatActiveInputs;
@@ -477,7 +529,10 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     mutable std::array<uint8_t, 16> mMeasureGatheredActiveRegs{};
     mutable std::array<uint8_t, 16> mMeasureGatheredRegToSlot{};
     mutable bool mMeasureGatheredValid = false;
+    mutable uint16_t mLastMeasureHitSlot = MemoBucketIndex<kMeasureMemoEntries>::kEmpty;
+    mutable const Sm3dlPicaDecodedDrawState* mLastMeasureHitState = nullptr;
     mutable uint64_t mMeasureMemoHits = 0;
+    mutable uint64_t mMeasureVersionHits = 0;
     mutable uint64_t mMeasureMemoMisses = 0;
     // Corner-only measurements (perspective draws of at most 12 vertices in
     // a widened picture): calls, and those that went past the memo.
