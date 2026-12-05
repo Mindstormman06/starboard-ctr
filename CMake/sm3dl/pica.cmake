@@ -557,7 +557,7 @@ if(SM3DL_ENABLE_VULKAN_RENDERER AND TARGET three_ds_recomp_shaderc)
         set(_sm3dl_shader_compiler sm3dl_native_pica_aot_compiler)
     endif()
     set(SM3DL_PICA_DEFAULT_SHADER_INVENTORY
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_pica_frontend/profiles/sm3dl_pica_boot_title_kokiri_pipeline.json")
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_pica_frontend/profiles/sm3dl_pica_default_pipeline.json")
     set(SM3DL_PICA_DEFAULT_SHADER_PACK
         "${CMAKE_CURRENT_BINARY_DIR}/sm3dl_pica_default.o3ps")
     set(SM3DL_PICA_DEFAULT_SHADER_MANIFEST
