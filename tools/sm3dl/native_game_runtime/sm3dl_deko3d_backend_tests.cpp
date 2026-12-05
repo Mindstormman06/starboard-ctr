@@ -719,6 +719,55 @@ void TestEarlySubmit() {
           "comparison cycle variant \"submit\"");
 }
 
+void TestUniformDedupCache() {
+  using namespace Fast::Deko3d;
+  constexpr uint64_t kInvalid = UINT64_MAX;
+  PicaUniformDedupCache<8U, 512U> cache;
+  std::array<uint8_t, 512U> a{};
+  std::array<uint8_t, 512U> b{};
+  std::array<uint8_t, 512U> c{};
+  for (size_t i = 0; i < a.size(); ++i) {
+    a[i] = static_cast<uint8_t>(i * 3U + 1U);
+    b[i] = a[i];
+    c[i] = a[i];
+  }
+  // Differ only in tail bytes of a 256-byte prefix (shared header)
+  b[255] ^= 0x5AU;
+  c[120] ^= 0x33U;
+
+  Require(!cache.Find(1U, kInvalid, 512U, a, 256U, 256U).Found, "cold cache misses");
+  cache.Remember(1U, 0x1000U, 512U, 512U, a, 512U);
+  cache.Remember(1U, 0x2000U, 256U, 512U, b, 256U);
+  cache.Remember(1U, 0x3000U, 256U, 512U, c, 256U);
+
+  // Alternating A / B / C hits all three without re-uploading.
+  const auto hitA = cache.Find(1U, kInvalid, 512U, a, 512U, 512U);
+  const auto hitB = cache.Find(1U, kInvalid, 512U, b, 256U, 256U);
+  const auto hitC = cache.Find(1U, kInvalid, 512U, c, 256U, 256U);
+  Require(hitA.Found && hitA.Address == 0x1000U && hitA.BoundSize == 512U, "hits A after B and C");
+  Require(hitB.Found && hitB.Address == 0x2000U && hitB.BoundSize == 256U, "hits B with distinct tail");
+  Require(hitC.Found && hitC.Address == 0x3000U && hitC.BoundSize == 256U, "hits C with distinct middle");
+
+  // Shorter active prefix reuses A (which has SentBytes=512 >= 128 and matching prefix).
+  const auto hitPrefix = cache.Find(1U, kInvalid, 512U, a, 128U, 256U);
+  Require(hitPrefix.Found && hitPrefix.Address == 0x1000U && hitPrefix.BoundSize == 512U,
+          "shorter prefix reuses superset entry");
+  // Longer send than B's 256 must not match B, and B's tail differs from A.
+  Require(!cache.Find(1U, kInvalid, 512U, b, 512U, 512U).Found, "longer send does not match shorter entry");
+  // Frame advance invalidates prior frame entries without explicit reset.
+  Require(!cache.Find(2U, kInvalid, 512U, a, 256U, 256U).Found, "next frame invalidates old slots");
+  // Zero-byte send still records and reuses a dummy allocation.
+  cache.Remember(2U, 0x4000U, 256U, 512U, a, 0U);
+  const auto hitZero = cache.Find(2U, kInvalid, 512U, b, 0U, 256U);
+  Require(hitZero.Found && hitZero.Address == 0x4000U, "zero-byte send reuses cached dummy allocation");
+  // Oversized send (> MaxBytes) cleanly misses without crashing or clobbering.
+  std::array<uint8_t, 600U> big{};
+  cache.Remember(2U, 0x5000U, 768U, 600U, big, 600U);
+  Require(!cache.Find(2U, kInvalid, 600U, big, 600U, 768U).Found, "oversized block bypasses cache");
+  cache.Reset();
+  Require(!cache.Find(2U, kInvalid, 512U, b, 0U, 256U).Found, "Reset clears all slots");
+}
+
 int main() {
   TestEarlySubmit();
   TestRendererConfigSelection();
@@ -727,6 +776,7 @@ int main() {
   TestCommandGuard();
   TestProgramPick();
   TestStageCacheResolvesOnce();
+  TestUniformDedupCache();
   TestSamplerAndTextureKeys();
   TestMipPlanAndSlots();
   TestTileHeight();

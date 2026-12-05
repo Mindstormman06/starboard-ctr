@@ -18,6 +18,8 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -689,5 +691,114 @@ struct GpuSceneSplit {
     return partsThisFrame < kEarlySubmitMaxPartsPerFrame &&
            (!timestamps || EarlySubmitMarksFit(marksUsed, marksMax));
 }
+
+// Per-frame multi-slot uniform deduplication cache. Checks the most recently
+// hit slot first (preserving 1-slot consecutive cost) and guards full memcmp
+// with an 8-byte tail check before scanning remaining slots. Supports prefix
+// reuse: a cached block with SentBytes >= send and BoundSize >= size satisfies
+// any shorter draw whose active prefix matches.
+template <size_t Slots, size_t MaxBytes = 6144U>
+class PicaUniformDedupCache {
+  public:
+    static_assert(Slots >= 1U && (Slots & (Slots - 1U)) == 0U);
+
+    struct Match {
+        uint64_t Address = UINT64_MAX;
+        uint32_t BoundSize = 0U;
+        bool Found = false;
+    };
+
+    void Reset() noexcept {
+        if (mSlots != nullptr) {
+            for (auto& slot : *mSlots) {
+                slot.Frame = ~0ULL;
+                slot.Address = UINT64_MAX;
+                slot.SentBytes = 0U;
+            }
+        }
+        mLastHit = 0U;
+        mNext = 0U;
+    }
+
+    [[nodiscard]] Match Find(uint64_t frame, uint64_t invalidAddress, size_t blockBytes,
+                             std::span<const uint8_t> bytes, size_t send, uint32_t size) noexcept {
+        if (mSlots == nullptr || send > MaxBytes || send > bytes.size()) {
+            return {};
+        }
+        const auto matches = [&](const Slot& slot) noexcept -> bool {
+            if (slot.Frame != frame || slot.Address == invalidAddress || slot.BlockBytes != blockBytes ||
+                slot.SentBytes < send || slot.BoundSize < size) {
+                return false;
+            }
+            if (send == 0U) {
+                return true;
+            }
+            if (send >= 8U) {
+                uint64_t tailA = 0U;
+                uint64_t tailB = 0U;
+                std::memcpy(&tailA, slot.Bytes.data() + (send - 8U), 8U);
+                std::memcpy(&tailB, bytes.data() + (send - 8U), 8U);
+                if (tailA != tailB) {
+                    return false;
+                }
+            }
+            return std::memcmp(slot.Bytes.data(), bytes.data(), send) == 0;
+        };
+        const auto& slots = *mSlots;
+        if (matches(slots[mLastHit])) {
+            return {slots[mLastHit].Address, slots[mLastHit].BoundSize, true};
+        }
+        for (size_t offset = 1U; offset < Slots; ++offset) {
+            const size_t idx = (mLastHit + offset) & (Slots - 1U);
+            if (matches(slots[idx])) {
+                mLastHit = idx;
+                return {slots[idx].Address, slots[idx].BoundSize, true};
+            }
+        }
+        return {};
+    }
+
+    void Remember(uint64_t frame, uint64_t address, uint32_t boundSize, size_t blockBytes,
+                  std::span<const uint8_t> bytes, size_t copy) {
+        if (copy > MaxBytes || copy > bytes.size()) {
+            return;
+        }
+        if (mSlots == nullptr) [[unlikely]] {
+            mSlots = std::make_unique<std::array<Slot, Slots>>();
+        }
+        size_t idx = mNext & (Slots - 1U);
+        if constexpr (Slots > 1U) {
+            if (idx == mLastHit && (*mSlots)[idx].Frame == frame) {
+                ++mNext;
+                idx = mNext & (Slots - 1U);
+            }
+        }
+        ++mNext;
+        Slot& slot = (*mSlots)[idx];
+        slot.Frame = frame;
+        slot.Address = address;
+        slot.BoundSize = boundSize;
+        slot.BlockBytes = blockBytes;
+        slot.SentBytes = copy;
+        if (copy != 0U) {
+            std::memcpy(slot.Bytes.data(), bytes.data(), copy);
+        }
+        mLastHit = idx;
+    }
+
+  private:
+    struct Slot {
+        uint64_t Frame = ~0ULL;
+        uint64_t Address = UINT64_MAX;
+        uint32_t BoundSize = 0U;
+        size_t BlockBytes = 0U;
+        size_t SentBytes = 0U;
+        std::array<uint8_t, MaxBytes> Bytes{};
+    };
+
+    std::unique_ptr<std::array<Slot, Slots>> mSlots;
+    size_t mLastHit = 0U;
+    size_t mNext = 0U;
+};
 
 } // namespace Fast::Deko3d

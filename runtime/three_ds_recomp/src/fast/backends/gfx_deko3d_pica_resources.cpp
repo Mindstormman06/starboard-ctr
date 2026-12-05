@@ -179,6 +179,8 @@ void PicaResources::ClearGeometryCache() noexcept {
 
 void PicaResources::Shutdown() noexcept {
     InvalidateL1Caches();
+    mLastVertexUniforms.Reset();
+    mLastFragmentUniforms.Reset();
     for (auto& [key, texture] : mTextures) {
         Destroy(texture);
     }
@@ -422,10 +424,7 @@ void PicaResources::Evict() {
     }
     PicaGlResidency::CollectEvictions(mTextures, mFrame, mTextureBytes, policy, mTextureEvictions);
     if (!mTextureEvictions.empty()) {
-        for (auto& entry : mTextureL1) {
-            entry.Valid = false;
-            entry.Entry = nullptr;
-        }
+        InvalidateTextureL1();
     }
     for (const auto& key : mTextureEvictions) {
         const auto found = mTextures.find(key);
@@ -445,8 +444,7 @@ void PicaResources::Evict() {
     lutPolicy.BudgetBytes = 8ULL << 20;
     PicaGlResidency::CollectEvictions(mLuts, mFrame, mLutBytes, lutPolicy, mLutEvictions);
     if (!mLutEvictions.empty()) {
-        mLastLutValid = false;
-        mLastLutEntry = nullptr;
+        InvalidateLutL1();
     }
     for (const uint64_t key : mLutEvictions) {
         const auto found = mLuts.find(key);
@@ -464,10 +462,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     const DkResHandle fallback = dkMakeTextureHandle(kFallbackColorImage, kNearestSampler);
     const uint64_t contentHash = view.NativeContentHashAvailable ? view.NativeContentHash : HashBytes(view.NativeBytes);
     const PicaTextureKey key = MakePicaTextureKey(view, contentHash);
-    const size_t l1Slot = static_cast<size_t>(
-        (contentHash ^ (contentHash >> 16U) ^ key.PhysicalAddress ^ (static_cast<uint64_t>(key.WrapS) << 2U) ^
-         key.WrapT) &
-        15U);
+    const size_t l1Slot = TextureL1Index(contentHash, key);
     if (mTextureL1[l1Slot].Valid && mTextureL1[l1Slot].Key == key) {
         mTextureL1[l1Slot].Entry->LastUsedFrame = mFrame;
         return mTextureL1[l1Slot].Handle;
@@ -753,17 +748,15 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     if (!lut.Valid()) {
         return fallback;
     }
-    if (mLastLutValid && mLastLutHash == lut.ContentHash) {
-        mLastLutEntry->LastUsedFrame = mFrame;
-        return mLastLutHandle;
+    LutL1Entry& l1 = mLutL1[LutL1Index(lut.ContentHash)];
+    if (l1.Valid && l1.Hash == lut.ContentHash) {
+        l1.Entry->LastUsedFrame = mFrame;
+        return l1.Handle;
     }
     if (const auto found = mLuts.find(lut.ContentHash); found != mLuts.end()) {
         found->second.LastUsedFrame = mFrame;
         const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, kNearestSampler);
-        mLastLutValid = true;
-        mLastLutHash = lut.ContentHash;
-        mLastLutHandle = handle;
-        mLastLutEntry = &found->second;
+        l1 = {true, lut.ContentHash, handle, &found->second};
         return handle;
     }
     const uint32_t bytes = static_cast<uint32_t>(lut.PackedEntries.size_bytes());
@@ -786,10 +779,7 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     ++mStats.LutsCreated;
     const auto inserted = mLuts.emplace(lut.ContentHash, texture).first;
     const DkResHandle handle = dkMakeTextureHandle(inserted->second.ImageSlot, kNearestSampler);
-    mLastLutValid = true;
-    mLastLutHash = lut.ContentHash;
-    mLastLutHandle = handle;
-    mLastLutEntry = &inserted->second;
+    l1 = {true, lut.ContentHash, handle, &inserted->second};
     return handle;
 }
 
@@ -1096,20 +1086,19 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
     }
 
     // Uniform blocks: trim to the prefix each shader stage actually reads
-    // (config/gl_uniform_trim, default on) and deduplicate over that prefix.
-    const auto uniforms = [&](std::span<const uint8_t> bytes, size_t usedBytes, LastUniforms& last, DkGpuAddr& address,
-                              uint32_t& size) {
+    // (config/gl_uniform_trim, default on) and deduplicate over that prefix
+    // across a small per-frame cache so alternating materials reuse GPU streams.
+    const auto uniforms = [&]<size_t Slots>(std::span<const uint8_t> bytes, size_t usedBytes,
+                                            PicaUniformDedupCache<Slots>& cache, DkGpuAddr& address, uint32_t& size) {
         if (bytes.empty()) {
             return true;
         }
         const size_t send = PicaGlUniformTrim::SendBytes(mUniformTrim, usedBytes, bytes.size());
         const uint32_t maxBind = PicaUniformBindBytes(bytes.size());
         size = std::min<uint32_t>(maxBind, PicaUniformBindBytes(std::max<size_t>(send, 1U)));
-        if (last.Frame == mFrame && last.Address != DK_GPU_ADDR_INVALID && last.BlockBytes == bytes.size() &&
-            last.SentBytes >= send && last.BoundSize >= size && send <= last.Bytes.size() &&
-            (send == 0U || std::memcmp(last.Bytes.data(), bytes.data(), send) == 0)) {
-            address = last.Address;
-            size = last.BoundSize;
+        if (const auto hit = cache.Find(mFrame, DK_GPU_ADDR_INVALID, bytes.size(), bytes, send, size); hit.Found) {
+            address = hit.Address;
+            size = hit.BoundSize;
             ++mStats.UniformReuses;
             return true;
         }
@@ -1123,16 +1112,7 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
             std::memcpy(stream.Cpu, bytes.data(), copy);
         }
         address = stream.Gpu;
-        last.Frame = mFrame;
-        last.Address = stream.Gpu;
-        last.BoundSize = size;
-        last.BlockBytes = bytes.size();
-        last.SentBytes = copy;
-        if (copy <= last.Bytes.size() && copy != 0U) {
-            std::memcpy(last.Bytes.data(), bytes.data(), copy);
-        } else {
-            last.SentBytes = 0U;
-        }
+        cache.Remember(mFrame, stream.Gpu, size, bytes.size(), bytes, copy);
         ++mStats.UniformUploads;
         mStats.UniformBytes += copy;
         return true;

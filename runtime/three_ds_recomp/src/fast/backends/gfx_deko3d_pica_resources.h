@@ -271,6 +271,25 @@ class PicaResources {
         DkResHandle Handle = 0;
         Texture* Entry = nullptr;
     };
+    static constexpr size_t kTextureL1Slots = 256U;
+    static size_t TextureL1Index(uint64_t contentHash, const PicaTextureKey& key) noexcept {
+        uint64_t h = contentHash ^ (contentHash >> 16U) ^
+                     (static_cast<uint64_t>(key.PhysicalAddress) * 0x9E3779B97F4A7C15ULL) ^
+                     (static_cast<uint64_t>(key.WrapS) << 2U) ^ key.WrapT;
+        h = (h ^ (h >> 29U)) * 0x9E3779B97F4A7C15ULL;
+        return static_cast<size_t>((h >> 56U) & (kTextureL1Slots - 1U));
+    }
+
+    struct LutL1Entry {
+        bool Valid = false;
+        uint64_t Hash = 0;
+        DkResHandle Handle = 0;
+        Texture* Entry = nullptr;
+    };
+    static constexpr size_t kLutL1Slots = 16U;
+    static size_t LutL1Index(uint64_t hash) noexcept {
+        return static_cast<size_t>((hash ^ (hash >> 16U) ^ (hash >> 32U)) & (kLutL1Slots - 1U));
+    }
 
     using GeometryGpuEntry = PicaCachedGeometry;
 
@@ -278,7 +297,7 @@ class PicaResources {
         uint64_t Identity = 0U;
         const GeometryGpuEntry* Entry = nullptr;
     };
-    static constexpr size_t kGeometryL1Slots = 64U;
+    static constexpr size_t kGeometryL1Slots = 512U;
     static size_t GeometryL1Index(uint64_t identity) noexcept {
         return static_cast<size_t>((identity ^ (identity >> 16U) ^ (identity >> 32U)) & (kGeometryL1Slots - 1U));
     }
@@ -290,27 +309,28 @@ class PicaResources {
         uint64_t Frame = 0;
     };
 
-    struct LastUniforms {
-        uint64_t Frame = ~0ULL;
-        DkGpuAddr Address = DK_GPU_ADDR_INVALID;
-        uint32_t BoundSize = 0;
-        size_t BlockBytes = 0;
-        size_t SentBytes = 0;
-        std::array<uint8_t, 6144> Bytes{};
-    };
-
     void InvalidateGeometryL1() noexcept {
         mGeometryL1.fill({});
     }
 
-    void InvalidateL1Caches() noexcept {
+    void InvalidateTextureL1() noexcept {
         for (auto& entry : mTextureL1) {
             entry.Valid = false;
             entry.Entry = nullptr;
         }
+    }
+
+    void InvalidateLutL1() noexcept {
+        for (auto& entry : mLutL1) {
+            entry.Valid = false;
+            entry.Entry = nullptr;
+        }
+    }
+
+    void InvalidateL1Caches() noexcept {
+        InvalidateTextureL1();
         mGeometryL1.fill({});
-        mLastLutValid = false;
-        mLastLutEntry = nullptr;
+        InvalidateLutL1();
     }
 
     DkResHandle TextureHandle(const Renderer3ds::PicaTextureView& texture);
@@ -363,11 +383,8 @@ class PicaResources {
     uint64_t mReplacementBytesThisFrame = 0;   // pack uploads are spread over frames
     std::unordered_map<PicaImageKey, Texture, PicaImageKeyHash> mTextures;
     std::unordered_map<uint64_t, Texture> mLuts;
-    std::array<TextureL1Entry, 16> mTextureL1{};
-    bool mLastLutValid = false;
-    uint64_t mLastLutHash = 0;
-    DkResHandle mLastLutHandle = 0;
-    Texture* mLastLutEntry = nullptr;
+    std::array<TextureL1Entry, kTextureL1Slots> mTextureL1{};
+    std::array<LutL1Entry, kLutL1Slots> mLutL1{};
     std::vector<PicaImageKey> mTextureEvictions;
     std::vector<uint64_t> mLutEvictions;
     uint64_t mTextureBytes = 0;
@@ -378,8 +395,8 @@ class PicaResources {
     bool mImageUploaded = false;
     bool mDescriptorWritten = false;
     bool mFallbacksUploaded = false;
-    LastUniforms mLastVertexUniforms;
-    LastUniforms mLastFragmentUniforms;
+    PicaUniformDedupCache<4U> mLastVertexUniforms;
+    PicaUniformDedupCache<8U> mLastFragmentUniforms;
     PicaResourceStats mStats{};
 };
 

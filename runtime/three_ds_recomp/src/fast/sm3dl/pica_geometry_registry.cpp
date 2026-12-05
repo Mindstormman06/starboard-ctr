@@ -170,7 +170,7 @@ bool BuildPreparedGeometry(const PicaGeometryRequest& request, uint64_t structur
 } // namespace
 
 struct PicaGeometryRegistry::Impl {
-    static constexpr size_t kL1Slots = 64U;
+    static constexpr size_t kL1Slots = 512U;
     struct L1Slot {
         uint64_t Identity = 0U;
         PicaPreparedGeometry* Entry = nullptr;

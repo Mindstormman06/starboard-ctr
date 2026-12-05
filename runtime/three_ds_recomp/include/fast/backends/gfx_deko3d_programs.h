@@ -17,6 +17,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 
 namespace Fast::Deko3d {
@@ -78,7 +79,10 @@ template <typename T> class PicaStageCache {
 
     template <typename ResolveEntry>
     PicaStageEntry<T> GetEntry(const Renderer3ds::PicaShaderSourceIdentity& identity, ResolveEntry&& resolve) {
-        L1Entry& l1 = mL1[L1Slot(identity)];
+        if (mL1 == nullptr) [[unlikely]] {
+            mL1 = std::make_unique<std::array<L1Entry, kL1Size>>();
+        }
+        L1Entry& l1 = (*mL1)[L1Slot(identity)];
         if (l1.Valid && l1.Key == identity) {
             return l1.Value;
         }
@@ -95,8 +99,10 @@ template <typename T> class PicaStageCache {
 
     void Clear() noexcept {
         mStages.clear();
-        for (auto& l1 : mL1) {
-            l1.Valid = false;
+        if (mL1 != nullptr) {
+            for (auto& l1 : *mL1) {
+                l1.Valid = false;
+            }
         }
     }
 
@@ -108,7 +114,7 @@ template <typename T> class PicaStageCache {
     }
 
   private:
-    static constexpr size_t kL1Size = 32;
+    static constexpr size_t kL1Size = 256;
 
     struct L1Entry {
         bool Valid = false;
@@ -120,7 +126,7 @@ template <typename T> class PicaStageCache {
         return static_cast<size_t>(identity.Id ^ (identity.Id >> 16U)) & (kL1Size - 1U);
     }
 
-    std::array<L1Entry, kL1Size> mL1{};
+    std::unique_ptr<std::array<L1Entry, kL1Size>> mL1;
     std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PicaStageEntry<T>, PicaShaderIdentityHash> mStages;
     uint64_t mResolutions = 0;
 };
