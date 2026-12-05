@@ -487,6 +487,121 @@ void TestResolvedFrameOutlivesItsBatch(bool worker) {
                     "view after reuse");
 }
 
+void TestPrecomputedAndMixedStrictIdentities() {
+    constexpr size_t kDraws = 16U;
+    const auto expected = SerialPlans(MakeSubmissions(300U, kDraws));
+
+    // 1. All worker-built: wait for worker before resolving so every strict
+    // identity comes from batch.StrictIdentities[index] (and Submissions are
+    // cleared off-thread by the worker before BatchRecycler runs).
+    {
+        Sm3dlPicaVulkanShaderSourceCache cache;
+        Sm3dlPicaDeferredPlanBuilder builder(cache);
+        builder.Configure(true, true);
+        auto batch = BeginOwned(builder, MakeSubmissions(300U, kDraws));
+        Sm3dlPicaVisualFrameAccumulator accumulator;
+        for (size_t i = 0; i < kDraws; ++i) {
+            accumulator.Append(builder.MakeDeferredPlan(batch, i));
+        }
+        builder.Publish(std::move(batch));
+        for (int wait = 0; wait < 2000 && builder.Stats().WorkerBuilds < kDraws; ++wait) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        Require(builder.Stats().WorkerBuilds == kDraws,
+                "worker did not build all slots before resolution");
+        Sm3dlPicaDisplayTransferSubmission top;
+        top.CompletionId = 301U;
+        top.AfterDrawSubmissionId = 300U + kDraws;
+        top.InputPhysicalAddress = 0x1F000000U;
+        top.OutputPhysicalAddress = 0x1E000000U;
+        auto frames = accumulator.FinishFrames(top, {});
+        Require(frames.size() == 1U && frames[0].StrictDrawIdentities.empty(),
+                "worker-built frame expected deferred identities");
+        std::string error;
+        Require(ResolveSm3dlPicaDeferredVisualFrame(frames[0], &error), error);
+        Require(builder.Stats().ConsumerBuilds == 0U,
+                "worker-built resolution unexpectedly ran consumer builds");
+        Require(frames[0].StrictDrawIdentities.size() == kDraws,
+                "worker-built strict identity count");
+        for (size_t i = 0; i < kDraws; ++i) {
+            Require(frames[0].StrictDrawIdentities[i] ==
+                        ComputeSm3dlPicaVisualDrawIdentity(expected[i]),
+                    "worker-precomputed strict identity differed from direct computation");
+            Require(frames[0].StrictDrawIdentities[i] ==
+                        ComputeSm3dlPicaVisualDrawIdentity(frames[0].Draws[i]),
+                    "worker-precomputed strict identity differed from resolved draw");
+        }
+    }
+
+    // 2. Mixed frame: non-deferred prefix + worker-built deferred middle +
+    // consumer-built deferred + non-deferred suffix.
+    {
+        Sm3dlPicaVulkanShaderSourceCache workerCache;
+        Sm3dlPicaDeferredPlanBuilder workerBuilder(workerCache);
+        workerBuilder.Configure(true, true);
+        Sm3dlPicaVulkanShaderSourceCache consumerCache;
+        Sm3dlPicaDeferredPlanBuilder consumerBuilder(consumerCache);
+        consumerBuilder.Configure(true, false);
+
+        auto allSubs = MakeSubmissions(300U, kDraws);
+        std::vector<Sm3dlPicaDrawSubmission> workerSubs(
+            std::make_move_iterator(allSubs.begin() + 2),
+            std::make_move_iterator(allSubs.begin() + 6));
+        std::vector<Sm3dlPicaDrawSubmission> consumerSubs(
+            std::make_move_iterator(allSubs.begin() + 6),
+            std::make_move_iterator(allSubs.begin() + 10));
+        auto workerBatch = BeginOwned(workerBuilder, std::move(workerSubs));
+        auto consumerBatch = BeginOwned(consumerBuilder, std::move(consumerSubs));
+
+        Sm3dlPicaVisualFrame frame;
+        frame.Draws.push_back(expected[0]);
+        frame.Draws.push_back(expected[1]);
+        for (size_t i = 0; i < 4U; ++i) {
+            frame.Draws.push_back(workerBuilder.MakeDeferredPlan(workerBatch, i));
+        }
+        for (size_t i = 0; i < 4U; ++i) {
+            frame.Draws.push_back(consumerBuilder.MakeDeferredPlan(consumerBatch, i));
+        }
+        frame.Draws.push_back(expected[10]);
+        frame.Draws.push_back(expected[11]);
+
+        workerBuilder.Publish(std::move(workerBatch));
+        consumerBuilder.Publish(std::move(consumerBatch));
+        for (int wait = 0; wait < 2000 && workerBuilder.Stats().WorkerBuilds < 4U; ++wait) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::string error;
+        Require(ResolveSm3dlPicaDeferredVisualFrame(frame, &error), error);
+        Require(frame.StrictDrawIdentities.size() == frame.Draws.size(),
+                "mixed frame strict identity count");
+        for (size_t i = 0; i < frame.Draws.size(); ++i) {
+            Require(frame.StrictDrawIdentities[i] ==
+                        ComputeSm3dlPicaVisualDrawIdentity(expected[i]),
+                    "mixed frame strict identity mismatch");
+        }
+    }
+
+    // 3. Error mid-frame clears StrictDrawIdentities instead of leaving partial data.
+    {
+        Sm3dlPicaVulkanShaderSourceCache cache;
+        Sm3dlPicaDeferredPlanBuilder builder(cache);
+        builder.Configure(true, false);
+        auto subs = MakeSubmissions(400U, 3U);
+        subs[2].Resources.erase(subs[2].Resources.begin() + 1);
+        auto batch = BeginOwned(builder, std::move(subs));
+        Sm3dlPicaVisualFrame frame;
+        for (size_t i = 0; i < 3U; ++i) {
+            frame.Draws.push_back(builder.MakeDeferredPlan(batch, i));
+        }
+        builder.Publish(std::move(batch));
+        std::string error;
+        Require(!ResolveSm3dlPicaDeferredVisualFrame(frame, &error),
+                "broken frame unexpectedly succeeded");
+        Require(frame.StrictDrawIdentities.empty(),
+                "failed resolution left partial StrictDrawIdentities");
+    }
+}
+
 int main() {
     TestPlanBuildAllocations();
     TestResolvedFrameOutlivesItsBatch(true);
@@ -496,6 +611,7 @@ int main() {
     TestSkippedAndFailedSlots();
     TestUnpublishedAndStoppedWorker();
     TestConcurrentBatches();
+    TestPrecomputedAndMixedStrictIdentities();
     std::cout << "sm3dl_native_pica_deferred_plan_tests: ok\n";
     return 0;
 }

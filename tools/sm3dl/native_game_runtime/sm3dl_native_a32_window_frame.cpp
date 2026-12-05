@@ -4337,20 +4337,20 @@ void NativeA32WindowSession::PresentVisualFrame(
         {
           if (completedFrame != nullptr && supersededFrames != nullptr) {
             for (auto &superseded : *supersededFrames) {
-              auto &sample = visualFrameSampleScratch;
-              (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
-                  superseded, sample, true);
-              const auto nativeTemporalSample =
-                  Fast::Sm3dl::BuildNativeFrameTemporalSample(
-                      frameCompositionPolicy,
-                      Fast::Sm3dl::NativeFrameTemporalSampleKind::
-                          Authoritative,
-                      superseded.Sequence, superseded.Sequence,
-                      visualContinuityEpoch, 1.0F,
-                      static_cast<float>(presentationElapsedSeconds));
               if (skipNativeReplay) {
                 ++nativeReplaysSkippedThisFrame;
               } else {
+                auto &sample = visualFrameSampleScratch;
+                (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
+                    superseded, sample, true);
+                const auto nativeTemporalSample =
+                    Fast::Sm3dl::BuildNativeFrameTemporalSample(
+                        frameCompositionPolicy,
+                        Fast::Sm3dl::NativeFrameTemporalSampleKind::
+                            Authoritative,
+                        superseded.Sequence, superseded.Sequence,
+                        visualContinuityEpoch, 1.0F,
+                        static_cast<float>(presentationElapsedSeconds));
                 ExecuteVisualSample(
                     sample,
                     Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::
@@ -4385,25 +4385,25 @@ void NativeA32WindowSession::PresentVisualFrame(
             // none comes, at its first draw into the target.
             ++Fast::PicaGlDynamicScale::gState.FrameSerial;
             auto &sample = visualFrameSampleScratch;
-            // Keep the canonical target complete independently of the
-            // delayed visual target. Raw-copy prefixes have already
-            // executed; only the native suffix remains here.
-            (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
-                *currentVisualFrame, sample, true);
-            const auto nativeTemporalSample =
-                Fast::Sm3dl::BuildNativeFrameTemporalSample(
-                    frameCompositionPolicy,
-                    Fast::Sm3dl::NativeFrameTemporalSampleKind::
-                        Authoritative,
-                    currentVisualFrame->Sequence,
-                    currentVisualFrame->Sequence, visualContinuityEpoch,
-                    1.0F, static_cast<float>(presentationElapsedSeconds));
             // The native namespace exists for read-backs into guest memory;
-            // a backend that never reads it (GL) skips the replay, a whole
-            // scene drawn for nothing (config/native_replay=1 keeps it).
+            // a backend that never reads it (GL/deko3d) skips the replay, a
+            // whole scene drawn for nothing (config/native_replay=1 keeps it).
             if (skipNativeReplay) {
               ++nativeReplaysSkippedThisFrame;
             } else {
+              // Keep the canonical target complete independently of the
+              // delayed visual target. Raw-copy prefixes have already
+              // executed; only the native suffix remains here.
+              (void)Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
+                  *currentVisualFrame, sample, true);
+              const auto nativeTemporalSample =
+                  Fast::Sm3dl::BuildNativeFrameTemporalSample(
+                      frameCompositionPolicy,
+                      Fast::Sm3dl::NativeFrameTemporalSampleKind::
+                          Authoritative,
+                      currentVisualFrame->Sequence,
+                      currentVisualFrame->Sequence, visualContinuityEpoch,
+                      1.0F, static_cast<float>(presentationElapsedSeconds));
               ExecuteVisualSample(
                   sample,
                   Sm3dlNativeGame::Sm3dlPicaPresentationExecutionKind::

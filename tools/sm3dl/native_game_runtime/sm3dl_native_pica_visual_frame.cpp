@@ -7518,11 +7518,13 @@ Sm3dlPicaVulkanDrawOverrides Sm3dlPicaVisualDrawView::Overrides() const {
     return overrides;
 }
 
-uint64_t
-ComputeSm3dlPicaVisualDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan) {
+uint64_t ComputeSm3dlPicaVisualDrawIdentityFromSplit(
+    Sm3dlPicaCompositionDomain compositionDomain,
+    const Sm3dlPicaCompositionAttribution& comp,
+    const Sm3dlPicaDecodedDrawState& state,
+    const Sm3dlPicaVulkanDrawPlan& plan) {
     uint64_t hash = kFnvOffset;
-    HashValue(hash, plan.CompositionDomain);
-    const auto& comp = plan.Composition;
+    HashValue(hash, compositionDomain);
     const auto& temporal = comp.TemporalIdentity;
     HashValue(hash, comp.Layer);
     HashValue(hash, comp.Provenance);
@@ -7566,11 +7568,11 @@ ComputeSm3dlPicaVisualDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan) {
     HashValue(hash, plan.Indexed);
     HashValue(hash, plan.IndicesAre16Bit);
     HashValue(hash, plan.VertexCount);
-    HashValue(hash, plan.State.VertexInput.PhysicalBaseAddress);
-    HashValue(hash, plan.State.VertexInput.IndexPhysicalAddress);
-    HashValue(hash, plan.State.VertexInput.VertexOffset);
+    HashValue(hash, state.VertexInput.PhysicalBaseAddress);
+    HashValue(hash, state.VertexInput.IndexPhysicalAddress);
+    HashValue(hash, state.VertexInput.VertexOffset);
     size_t zeroLoaders = 0;
-    for (const auto& loader : plan.State.VertexInput.Loaders) {
+    for (const auto& loader : state.VertexInput.Loaders) {
         uint64_t compLo = 0;
         uint32_t compHi = 0;
         std::memcpy(&compLo, loader.Components.data(), 8U);
@@ -7617,12 +7619,18 @@ ComputeSm3dlPicaVisualDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan) {
         HashValue(hash, texture.State.Format);
         HashValue(hash, texture.State.Type);
     }
-    HashValue(hash, plan.State.Framebuffer.Width);
-    HashValue(hash, plan.State.Framebuffer.Height);
-    HashValue(hash, plan.State.Framebuffer.ColorFormat);
-    HashValue(hash, plan.State.Framebuffer.DepthFormat);
-    HashValue(hash, plan.State.Topology);
+    HashValue(hash, state.Framebuffer.Width);
+    HashValue(hash, state.Framebuffer.Height);
+    HashValue(hash, state.Framebuffer.ColorFormat);
+    HashValue(hash, state.Framebuffer.DepthFormat);
+    HashValue(hash, state.Topology);
     return hash;
+}
+
+uint64_t
+ComputeSm3dlPicaVisualDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan) {
+    return ComputeSm3dlPicaVisualDrawIdentityFromSplit(
+        plan.CompositionDomain, plan.Composition, plan.State, plan);
 }
 
 bool AreSm3dlPicaVisualDrawsCompatible(const Sm3dlPicaVulkanDrawPlan& previous,

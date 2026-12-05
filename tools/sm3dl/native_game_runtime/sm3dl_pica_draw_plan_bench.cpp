@@ -1249,6 +1249,187 @@ void RunRigidInterpBenchmark(size_t totalDraws) {
     benchCase("rigid_1matrix", false, 1U, 25U);
 }
 
+void RunRenderStepBenchmark(size_t totalDraws) {
+    constexpr size_t kDrawsPerFrame = 140U;
+    constexpr size_t kVariants = 12U;
+    const size_t frames = std::max<size_t>(20U, totalDraws / kDrawsPerFrame);
+
+    SharedFixtureAssets assets;
+    Sm3dlPicaDrawPacket basePacket;
+    basePacket.VertexShader.Program[0] = 0x88000000U;
+    basePacket.VertexShader.ProgramWordCount = 1U;
+    basePacket.VertexShader.SwizzleWordCount = 1U;
+
+    std::vector<Sm3dlPicaDrawSubmission> templates;
+    templates.reserve(kDrawsPerFrame);
+    for (size_t d = 0; d < kDrawsPerFrame; ++d) {
+        auto sub = MakeSyntheticSubmission(assets, basePacket, d + 1U, true, true);
+        const size_t variant = d % kVariants;
+        // Distinct valid TEV program + distinct lighting registers across 12 variants
+        // (mirrors World 3-2's multi-material scene that thrashes 4-slot caches).
+        constexpr std::array<uint32_t, 4> kValidTevSources{0x0U, 0x1U, 0x3U, 0xEU};
+        constexpr std::array<uint32_t, 3> kValidTevCombine{0x0U, 0x1U, 0x2U};
+        sub.Packet.Registers[0x0C0U] =
+            kValidTevSources[variant & 3U] | (0xEU << 4U) | (0xEU << 8U);
+        sub.Packet.Registers[0x0C3U] = kValidTevCombine[(variant / 4U) % 3U];
+        sub.Packet.Registers[0x0C4U] = 0x10101010U + static_cast<uint32_t>(variant) * 0x01020304U;
+        sub.Packet.Registers[0x142U] = 0x00101010U + static_cast<uint32_t>(variant) * 0x00050301U;
+        sub.Packet.Registers[0x1C0U] = 0x00202020U + static_cast<uint32_t>(variant) * 0x00010203U;
+        // Distinct vertex buffer address per draw so each draw gets a unique strict identity.
+        sub.State.VertexInput.PhysicalBaseAddress =
+            0x20000000U + static_cast<uint32_t>(d) * 0x100U;
+        sub.State.Framebuffer.ColorPhysicalAddress = 0x18200000U;
+        sub.Packet.VertexShader.FloatUniforms[0x59U] = {1.0F, 0.0F, 0.0F, 0.0F};
+        sub.Packet.VertexShader.FloatUniforms[0x5AU] = {0.0F, 1.0F, 0.0F, 0.0F};
+        sub.Packet.VertexShader.FloatUniforms[0x5BU] = {0.0F, 0.0F, 1.0F, -10.0F};
+        sub.Packet.VertexShader.FloatUniforms[0x04U] = {1.0F, 0.0F, 0.0F, static_cast<float>(d)};
+        sub.Packet.VertexShader.FloatUniforms[0x05U] = {0.0F, 1.0F, 0.0F, 0.0F};
+        sub.Packet.VertexShader.FloatUniforms[0x06U] = {0.0F, 0.0F, 1.0F, 0.0F};
+        templates.push_back(std::move(sub));
+    }
+
+    Sm3dlPicaVulkanShaderSourceCache shaderCache;
+    shaderCache.UberFragments = true;
+    Sm3dlPicaDeferredPlanBuilder planBuilder(shaderCache);
+    planBuilder.Configure(true, true);
+    Sm3dlPicaVisualFrameAccumulator accumulator;
+    accumulator.SetMoveFreeFinish(true);
+    Sm3dlPicaPreparedVisualTransition transition;
+    Sm3dlPicaVisualTransitionOptions options;
+    options.ExactStep = true;
+    transition.SetOptions(options);
+    Sm3dlPicaVisualFrameViewSample sample;
+    NullRenderBackend backend;
+    std::string error;
+
+    uint64_t workerWaitNs = 0;
+    uint64_t resolveNs = 0;
+    uint64_t prepareNs = 0;
+    uint64_t sampleNs = 0;
+    uint64_t submitNs = 0;
+    uint64_t destroyNs = 0;
+    Sm3dlPicaVisualInterpolationTiming interpTiming{};
+
+    auto buildOneFrame = [&](size_t frameIdx, bool measure) -> Sm3dlPicaVisualFrame {
+        std::vector<Sm3dlPicaDrawSubmission> subs;
+        subs.reserve(kDrawsPerFrame);
+        for (size_t d = 0; d < kDrawsPerFrame; ++d) {
+            auto sub = templates[d];
+            sub.Id = frameIdx * 1000U + d + 1U;
+            sub.Packet.VertexShader.FloatUniforms[0x04U][3] =
+                static_cast<float>(d) + static_cast<float>(frameIdx) * 0.5F;
+            subs.push_back(std::move(sub));
+        }
+        auto batch = planBuilder.BeginBatch(subs);
+        for (size_t d = 0; d < kDrawsPerFrame; ++d) {
+            planBuilder.FillDeferredPlan(batch, d, accumulator.EmplaceDraw());
+        }
+        const uint64_t beforeWorker = planBuilder.Stats().WorkerBuilds;
+        const auto tWorkerStart = Clock::now();
+        planBuilder.Publish(std::move(batch));
+        // Wait for the background worker to finish all slots so resolve measures
+        // purely the render-thread resolution path (not consumer builds).
+        while (planBuilder.Stats().WorkerBuilds < beforeWorker + kDrawsPerFrame) {
+            std::this_thread::yield();
+        }
+        const auto tWorkerEnd = Clock::now();
+        if (measure) {
+            workerWaitNs += static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(tWorkerEnd - tWorkerStart)
+                    .count());
+        }
+        Sm3dlPicaDisplayTransferSubmission top{};
+        top.CompletionId = frameIdx + 1U;
+        top.AfterDrawSubmissionId = frameIdx * 1000U + kDrawsPerFrame + 10U;
+        top.InputPhysicalAddress = 0x18200000U;
+        top.OutputPhysicalAddress = 0x18400000U;
+        auto closed = accumulator.FinishFrames(top, {});
+        Require(closed.size() == 1U, "render_step expected one closed frame");
+        const auto tResolveStart = Clock::now();
+        Require(ResolveSm3dlPicaDeferredVisualFrame(closed[0], &error), error);
+        const auto tResolveEnd = Clock::now();
+        if (measure) {
+            resolveNs += static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(tResolveEnd - tResolveStart)
+                    .count());
+        }
+        return std::move(closed[0]);
+    };
+
+    // Warmup caches and pools.
+    Sm3dlPicaVisualFrame prevFrame = buildOneFrame(0U, false);
+    for (size_t w = 1U; w <= 3U; ++w) {
+        Sm3dlPicaVisualFrame cur = buildOneFrame(w, false);
+        Require(transition.Prepare(prevFrame, cur), "render_step warmup prepare failed");
+        Require(transition.Sample(prevFrame, cur, 0.5F, sample), "render_step warmup sample failed");
+        for (const auto& d : cur.Draws) {
+            Require(SubmitSm3dlPicaVulkanDrawPlan(backend, d, &error), error);
+        }
+        prevFrame = std::move(cur);
+    }
+
+    const uint64_t workerBefore = planBuilder.Stats().WorkerBuildNanoseconds;
+    const uint64_t consumerBefore = planBuilder.Stats().ConsumerBuilds;
+    for (size_t f = 0; f < frames; ++f) {
+        Sm3dlPicaVisualFrame cur = buildOneFrame(10U + f, true);
+        const auto tPrepStart = Clock::now();
+        Require(transition.Prepare(prevFrame, cur, &interpTiming), "render_step prepare failed");
+        const auto tPrepEnd = Clock::now();
+        Require(transition.Sample(prevFrame, cur, 0.5F, sample, &interpTiming),
+                "render_step sample failed");
+        const auto tSampEnd = Clock::now();
+        for (const auto& d : cur.Draws) {
+            Require(SubmitSm3dlPicaVulkanDrawPlan(backend, d, &error), error);
+        }
+        const auto tSubEnd = Clock::now();
+        {
+            Sm3dlPicaVisualFrame doomed = std::move(prevFrame);
+            prevFrame = std::move(cur);
+            const auto tDestStart = Clock::now();
+            doomed = {};
+            const auto tDestEnd = Clock::now();
+            destroyNs += static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(tDestEnd - tDestStart)
+                    .count());
+        }
+        prepareNs += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(tPrepEnd - tPrepStart).count());
+        sampleNs += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(tSampEnd - tPrepEnd).count());
+        submitNs += static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(tSubEnd - tSampEnd).count());
+    }
+    const auto stats = planBuilder.Stats();
+    const uint64_t workerBuildNs = stats.WorkerBuildNanoseconds - workerBefore;
+    Require(stats.ConsumerBuilds == consumerBefore, "render_step expected zero consumer builds");
+    planBuilder.StopWorker();
+
+    const double invFramesUs = 1.0 / (static_cast<double>(frames) * 1000.0);
+    const double invDrawsNs = 1.0 / static_cast<double>(frames * kDrawsPerFrame);
+    std::printf("render_step (140 draws x %zu frames, %zu variants, sink=%u):\n",
+                frames, kVariants, static_cast<unsigned>(backend.Sink));
+    std::printf("  worker_build    %7.1f us/frame  (%6.1f ns/draw)\n",
+                static_cast<double>(workerBuildNs) * invFramesUs,
+                static_cast<double>(workerBuildNs) * invDrawsNs);
+    std::printf("  resolve_rt      %7.1f us/frame  (%6.1f ns/draw)\n",
+                static_cast<double>(resolveNs) * invFramesUs,
+                static_cast<double>(resolveNs) * invDrawsNs);
+    std::printf("  prepare_total   %7.1f us/frame  (match=%6.1f  analysis=%6.1f)\n",
+                static_cast<double>(prepareNs) * invFramesUs,
+                static_cast<double>(interpTiming.MatchingNanoseconds) * invFramesUs,
+                static_cast<double>(interpTiming.AnalysisNanoseconds) * invFramesUs);
+    std::printf("  sample_interp   %7.1f us/frame  (%6.1f ns/draw)\n",
+                static_cast<double>(sampleNs) * invFramesUs,
+                static_cast<double>(sampleNs) * invDrawsNs);
+    std::printf("  bridge_submit   %7.1f us/frame  (%6.1f ns/draw)\n",
+                static_cast<double>(submitNs) * invFramesUs,
+                static_cast<double>(submitNs) * invDrawsNs);
+    std::printf("  destroy_frame   %7.1f us/frame  (%6.1f ns/draw)\n",
+                static_cast<double>(destroyNs) * invFramesUs,
+                static_cast<double>(destroyNs) * invDrawsNs);
+    (void)workerWaitNs;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1280,6 +1461,8 @@ int main(int argc, char** argv) {
         RunGxWorkerBenchmark(plans);
     } else if (mode == "rigid") {
         RunRigidInterpBenchmark(plans);
+    } else if (mode == "render_step") {
+        RunRenderStepBenchmark(plans);
     } else if (mode == "both") {
         RunPlanBenchmark(plans, copyCallersMode);
         RunPipelineBenchmark(plans);
@@ -1288,8 +1471,9 @@ int main(int argc, char** argv) {
         RunPipelineBenchmark(plans);
         RunGxWorkerBenchmark(plans);
         RunRigidInterpBenchmark(plans);
+        RunRenderStepBenchmark(plans);
     } else {
-        Fail("unknown --mode (expected plan, pipeline, gx, rigid, both or all)");
+        Fail("unknown --mode (expected plan, pipeline, gx, rigid, render_step, both or all)");
     }
     return 0;
 }

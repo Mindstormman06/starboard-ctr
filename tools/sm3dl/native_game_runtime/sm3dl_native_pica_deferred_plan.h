@@ -38,6 +38,7 @@ struct Sm3dlPicaDeferredPlanBatch {
     std::vector<Sm3dlPicaDrawSubmission> Submissions;
     std::vector<Sm3dlPicaDeferredPlanSlot> Slots;
     std::vector<Sm3dlPicaVulkanDrawPlan> Plans;
+    std::vector<uint64_t> StrictIdentities;
     std::vector<SlotStatus> Status;
     std::vector<std::string> Errors;
     bool Published = false;

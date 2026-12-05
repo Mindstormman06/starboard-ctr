@@ -175,6 +175,15 @@ struct Sm3dlPicaVisualInterpolationTiming {
 uint64_t
 ComputeSm3dlPicaVisualDrawIdentity(const Sm3dlPicaVulkanDrawPlan& plan);
 
+// Same identity when the guest-side header/state fields live in the
+// submission snapshot and only the resolved payload lives in `resolvedPayload`
+// (precomputed on the plan worker in BuildSlotLocked).
+uint64_t ComputeSm3dlPicaVisualDrawIdentityFromSplit(
+    Sm3dlPicaCompositionDomain compositionDomain,
+    const Sm3dlPicaCompositionAttribution& composition,
+    const Sm3dlPicaDecodedDrawState& state,
+    const Sm3dlPicaVulkanDrawPlan& resolvedPayload);
+
 // Frame interpolation: vertex float uniforms 0x59 and 0x5C are matrix rows
 // (projection c86-c89, view c90-c92: Super Mario 3D Land's model shaders),
 // not the material selectors they are in SM3DL. Set once at start-up.
