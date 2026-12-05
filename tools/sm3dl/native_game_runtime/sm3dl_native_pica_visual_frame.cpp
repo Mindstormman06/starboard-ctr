@@ -5293,7 +5293,11 @@ bool TryDecomposePolar3x4Cached(const std::array<float, 4>* rows, DecomposedPola
         bool Decomposable = false;
         DecomposedPolar3x4 Polar{};
     };
-    thread_local std::array<Entry, 512> cache{};
+    // One table per thread, on the heap: a thread_local array would add its
+    // 72 KB to the TLS block of every thread the console creates.
+    thread_local std::unique_ptr<std::array<Entry, 512>> table;
+    if (!table) table = std::make_unique<std::array<Entry, 512>>();
+    auto& cache = *table;
     std::array<uint32_t, 12> bits;
     for (size_t row = 0; row < 3U; ++row) std::memcpy(bits.data() + row * 4U, rows[row].data(), 16U);
     uint64_t hash = 0xcbf29ce484222325ULL;
