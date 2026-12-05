@@ -96,6 +96,7 @@ void Sm3dlPicaDeferredPlanBuilder::BatchRecycler::operator()(
     }
     batch->Status.clear();
     batch->Published = false;
+    batch->WorkerCompleted.store(false, std::memory_order_relaxed);
     batch->Builder = nullptr;
     Pool->Live.fetch_sub(1U, std::memory_order_relaxed);
     std::unique_ptr<Sm3dlPicaDeferredPlanBatch> owned(batch);
@@ -125,6 +126,7 @@ Sm3dlPicaDeferredPlanBuilder::BeginBatch(
                                                       BatchRecycler{mPool});
     batch->Builder = this;
     batch->Published = false;
+    batch->WorkerCompleted.store(false, std::memory_order_relaxed);
     batch->PlaceholderCount = 0U;
     // The recycled vector is empty and keeps its capacity: the submission
     // queue fills it next, without regrowing.
@@ -320,7 +322,7 @@ uint64_t Sm3dlPicaDeferredPlanBuilder::BuildSlotLocked(
     batch.Errors[index].clear();
     bool built = false;
     try {
-        built = BuildSm3dlPicaVulkanDrawPlanAndConsumeResourcesKeepingState(
+        built = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
             batch.Submissions[index], batch.Plans[index],
             &batch.Errors[index], &mShaderCache);
     } catch (const std::exception& exception) {
@@ -329,10 +331,8 @@ uint64_t Sm3dlPicaDeferredPlanBuilder::BuildSlotLocked(
         batch.Errors[index] = "native PICA deferred plan build threw";
     }
     if (built) {
-        batch.StrictIdentities[index] = ComputeSm3dlPicaVisualDrawIdentityFromSplit(
-            batch.Submissions[index].Packet.CompositionDomain,
-            batch.Submissions[index].Packet.Composition,
-            batch.Submissions[index].State, batch.Plans[index]);
+        batch.StrictIdentities[index] =
+            ComputeSm3dlPicaVisualDrawIdentity(batch.Plans[index]);
     }
     // Release the snapshot payloads the plan did not take. Never assign a
     // default submission here: a default packet allocates four fresh 16 KiB
@@ -401,12 +401,15 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
                     CollectPredecodeJobs(batch->Plans[index], predecode);
                 }
             }
-            if (index + 1U == slotCount && !batch->Submissions.empty()) {
-                // Every Pending slot has transitioned to Built, Failed, or
-                // Taken; swap Submissions out under the existing lock so
-                // destruction happens off-lock here instead of on the render
-                // thread inside BatchRecycler.
-                discardSubmissions.swap(batch->Submissions);
+            if (index + 1U == slotCount) {
+                if (!batch->Submissions.empty()) {
+                    // Every Pending slot has transitioned to Built, Failed, or
+                    // Taken; swap Submissions out under the existing lock so
+                    // destruction happens off-lock here instead of on the render
+                    // thread inside BatchRecycler.
+                    discardSubmissions.swap(batch->Submissions);
+                }
+                batch->WorkerCompleted.store(true, std::memory_order_release);
             }
             buildLock.unlock();
             // Outside the lock: the renderer may build or take plans meanwhile.
@@ -598,6 +601,80 @@ class DeferredPlanResolver {
         // True once this run built a slot itself (the worker had not).
         bool mBuiltHere = false;
     };
+
+    // Fast path when every draw in `frame` maps 1:1 to slots [0..N-1] of a
+    // single fully worker-built batch that owns no other placeholders: swaps
+    // `frame.Draws` (and `StrictDrawIdentities`) directly with `batch->Plans`
+    // in O(1), avoiding ~4 KiB/draw MoveResolvedPayloadFrom copies on the
+    // render thread.
+    static bool TryResolveWholeBatch(Sm3dlPicaVisualFrame& frame,
+                                     bool needIdentities) {
+        using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
+        const size_t count = frame.Draws.size();
+        if (count == 0U) {
+            return false;
+        }
+        const auto& firstSlot = frame.Draws[0].Deferred;
+        if (firstSlot == nullptr || firstSlot->Index != 0U) {
+            return false;
+        }
+        Sm3dlPicaDeferredPlanBatch* const batch = firstSlot->Batch;
+        if (!batch->WorkerCompleted.load(std::memory_order_acquire)) {
+            return false;
+        }
+        for (size_t i = 1U; i < count; ++i) {
+            const auto& slot = frame.Draws[i].Deferred;
+            if (slot == nullptr || slot->Batch != batch || slot->Index != i) {
+                return false;
+            }
+        }
+        // Keep the batch alive past lock release so BatchRecycler never runs
+        // under mBuildMutex.
+        std::shared_ptr<const Sm3dlPicaDeferredPlanSlot> keeper = firstSlot;
+        Sm3dlPicaDeferredPlanBuilder* const builder = batch->Builder;
+        std::unique_lock<std::mutex> lock(builder->mBuildMutex, std::defer_lock);
+        builder->LockBuild(lock, builder->mConsumerLockWaits,
+                           builder->mConsumerLockWaitNanoseconds);
+        bool canSwap =
+            batch->Published && batch->PlaceholderCount == count &&
+            batch->Status.size() >= count && batch->Plans.size() >= count &&
+            (!needIdentities || batch->StrictIdentities.size() >= count);
+        if (canSwap) {
+            for (size_t i = 0U; i < count; ++i) {
+                if (batch->Status[i] != Status::Built) {
+                    canSwap = false;
+                    break;
+                }
+            }
+        }
+        if (canSwap) {
+            for (size_t i = 0U; i < count; ++i) {
+                batch->Status[i] = Status::Taken;
+                // Break the aliasing reference before swapping placeholders
+                // into batch->Plans so batch never holds a self-reference.
+                frame.Draws[i].Deferred.reset();
+            }
+            frame.Draws.swap(batch->Plans);
+            if (needIdentities) {
+                frame.StrictDrawIdentities.swap(batch->StrictIdentities);
+            }
+        }
+        lock.unlock();
+        builder->mConsumerLocks.fetch_add(1U, std::memory_order_relaxed);
+        keeper.reset();
+        if (!canSwap) {
+            return false;
+        }
+        // Trim any excess tail slots left from an earlier larger batch outside
+        // the build lock.
+        if (frame.Draws.size() > count) {
+            frame.Draws.resize(count);
+        }
+        if (needIdentities && frame.StrictDrawIdentities.size() > count) {
+            frame.StrictDrawIdentities.resize(count);
+        }
+        return true;
+    }
 };
 
 bool ResolveSm3dlPicaDeferredDrawPlan(Sm3dlPicaVulkanDrawPlan& plan,
@@ -622,6 +699,9 @@ bool ResolveSm3dlPicaDeferredVisualFrame(Sm3dlPicaVisualFrame& frame,
                                          std::string* error) {
     const bool needIdentities =
         frame.StrictDrawIdentities.size() != frame.Draws.size();
+    if (DeferredPlanResolver::TryResolveWholeBatch(frame, needIdentities)) {
+        return true;
+    }
     bool resolved = false;
     {
         // Consecutive placeholders of one batch share a lock acquisition

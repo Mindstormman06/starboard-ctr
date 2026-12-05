@@ -602,6 +602,151 @@ void TestPrecomputedAndMixedStrictIdentities() {
     }
 }
 
+void TestWholeBatchSwapAndFallback() {
+    Sm3dlPicaVulkanShaderSourceCache serialCache;
+    Sm3dlPicaVulkanShaderSourceCache deferredCache;
+    Sm3dlPicaDeferredPlanBuilder builder(deferredCache);
+    builder.Configure(true, true);
+
+    const auto waitForWorker = [&](uint64_t expectedBuilds) {
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (builder.Stats().WorkerBuilds < expectedBuilds &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        Require(builder.Stats().WorkerBuilds >= expectedBuilds,
+                "worker did not finish batch before whole-batch resolve");
+        // Let WorkerLoop store WorkerCompleted before returning.
+        while (builder.Stats().QueuedBatches != 0U &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+
+    Sm3dlPicaDisplayTransferSubmission top{};
+    top.InputPhysicalAddress = 0x1F000000U;
+    top.OutputPhysicalAddress = 0x1E000000U;
+
+    // 1. Large batch (12 draws) followed by smaller batch (5 draws) reusing
+    // the recycled batch: both must take the single-lock whole-batch swap,
+    // produce exact plans + strict identities, and recycle without cycles.
+    uint64_t totalWorkerBuilds = 0U;
+    for (const size_t drawCount : {size_t{12}, size_t{5}}) {
+        auto serialSubmissions = MakeSubmissions(600U + drawCount * 10U, drawCount);
+        auto deferredSubmissions = serialSubmissions;
+        Sm3dlPicaVisualFrameAccumulator serialAcc;
+        for (auto& s : serialSubmissions) {
+            Sm3dlPicaVulkanDrawPlan plan;
+            std::string error;
+            Require(BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+                        s, plan, &error, &serialCache),
+                    error);
+            serialAcc.Append(std::move(plan));
+        }
+        auto serialFrames = serialAcc.FinishFrames(top, {});
+        Require(serialFrames.size() == 1U, "expected one serial frame");
+
+        Sm3dlPicaVisualFrameAccumulator deferredAcc;
+        auto batch = builder.BeginBatch(deferredSubmissions);
+        for (size_t i = 0; i < drawCount; ++i) {
+            deferredAcc.Append(builder.MakeDeferredPlan(batch, i));
+        }
+        builder.Publish(std::move(batch));
+        totalWorkerBuilds += drawCount;
+        waitForWorker(totalWorkerBuilds);
+
+        auto deferredFrames = deferredAcc.FinishFrames(top, {});
+        Require(deferredFrames.size() == 1U, "expected one deferred frame");
+        const auto* const placeholderBuf = deferredFrames[0].Draws.data();
+        const uint64_t locksBefore = builder.Stats().ConsumerLocks;
+        std::string error;
+        Require(ResolveSm3dlPicaDeferredVisualFrame(deferredFrames[0], &error),
+                error);
+        Require(deferredFrames[0].Draws.data() != placeholderBuf,
+                "whole-batch swap did not exchange backing vector");
+        Require(builder.Stats().ConsumerLocks == locksBefore + 1U,
+                "whole-batch swap took more than one build lock");
+        Require(deferredFrames[0].Draws.size() == drawCount,
+                "whole-batch swap left wrong draw count after shrink");
+        Require(deferredFrames[0].StrictDrawIdentities.size() == drawCount,
+                "whole-batch swap left wrong StrictDrawIdentities count");
+        for (size_t i = 0; i < drawCount; ++i) {
+            RequireSamePlan(serialFrames[0].Draws[i], deferredFrames[0].Draws[i],
+                            "whole-batch swap");
+            Require(deferredFrames[0].StrictDrawIdentities[i] ==
+                        ComputeSm3dlPicaVisualDrawIdentity(
+                            deferredFrames[0].Draws[i]),
+                    "whole-batch swap StrictDrawIdentity mismatch");
+        }
+        deferredFrames.clear();
+        Require(builder.Stats().LiveBatches == 0U,
+                "whole-batch swap leaked batch reference (self-cycle)");
+    }
+
+    // 2. Single batch with trailing Unused slots (e.g. skipped backdrop draws)
+    // still swaps cleanly and recycles back to zero live batches.
+    {
+        auto submissions = MakeSubmissions(800U, 8U);
+        Sm3dlPicaVisualFrameAccumulator acc;
+        auto batch = builder.BeginBatch(submissions);
+        for (size_t i = 0; i < 5U; ++i) {
+            acc.Append(builder.MakeDeferredPlan(batch, i));
+        }
+        builder.Publish(std::move(batch));
+        totalWorkerBuilds += 5U;
+        waitForWorker(totalWorkerBuilds);
+        auto frames = acc.FinishFrames(top, {});
+        Require(frames.size() == 1U, "expected one frame with unused tail");
+        std::string error;
+        Require(ResolveSm3dlPicaDeferredVisualFrame(frames[0], &error), error);
+        Require(frames[0].Draws.size() == 5U &&
+                    frames[0].StrictDrawIdentities.size() == 5U,
+                "unused-tail whole-batch swap left wrong size");
+        frames.clear();
+        Require(builder.Stats().LiveBatches == 0U,
+                "unused-tail batch leaked");
+    }
+
+    // 3. One batch split across two frames must fall back to per-slot resolve
+    // without stealing the second frame's slots.
+    {
+        std::vector<Sm3dlPicaDrawSubmission> submissions;
+        for (size_t i = 0; i < 6U; ++i) {
+            submissions.push_back(MakeSubmission(
+                900U + i, static_cast<uint32_t>(i), 0x1F000000U, i % 2U == 0U));
+        }
+        Sm3dlPicaVisualFrameAccumulator accA;
+        Sm3dlPicaVisualFrameAccumulator accB;
+        auto batch = builder.BeginBatch(submissions);
+        for (size_t i = 0; i < 3U; ++i) {
+            accA.Append(builder.MakeDeferredPlan(batch, i));
+        }
+        for (size_t i = 3U; i < 6U; ++i) {
+            accB.Append(builder.MakeDeferredPlan(batch, i));
+        }
+        builder.Publish(std::move(batch));
+        totalWorkerBuilds += 6U;
+        waitForWorker(totalWorkerBuilds);
+        auto framesA = accA.FinishFrames(top, {});
+        auto framesB = accB.FinishFrames(top, {});
+        std::string error;
+        Require(ResolveSm3dlPicaDeferredVisualFrame(framesA[0], &error), error);
+        Require(ResolveSm3dlPicaDeferredVisualFrame(framesB[0], &error), error);
+        Require(framesA[0].Draws.size() == 3U && framesB[0].Draws.size() == 3U,
+                "split batch lost draws");
+        Require(framesA[0].Draws[0].SubmissionId == 900U &&
+                    framesB[0].Draws[0].SubmissionId == 903U,
+                "split batch resolved wrong slots");
+        framesA.clear();
+        framesB.clear();
+        Require(builder.Stats().LiveBatches == 0U,
+                "split batch leaked");
+    }
+
+    builder.StopWorker();
+}
+
 int main() {
     TestPlanBuildAllocations();
     TestResolvedFrameOutlivesItsBatch(true);
@@ -612,6 +757,7 @@ int main() {
     TestUnpublishedAndStoppedWorker();
     TestConcurrentBatches();
     TestPrecomputedAndMixedStrictIdentities();
+    TestWholeBatchSwapAndFallback();
     std::cout << "sm3dl_native_pica_deferred_plan_tests: ok\n";
     return 0;
 }

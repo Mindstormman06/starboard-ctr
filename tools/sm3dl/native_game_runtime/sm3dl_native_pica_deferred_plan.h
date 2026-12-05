@@ -42,6 +42,10 @@ struct Sm3dlPicaDeferredPlanBatch {
     std::vector<SlotStatus> Status;
     std::vector<std::string> Errors;
     bool Published = false;
+    // Set once by WorkerLoop when every slot of the batch has been visited;
+    // lets ResolveSm3dlPicaDeferredVisualFrame take the whole-vector swap fast
+    // path without contending on mBuildMutex while the worker is still building.
+    std::atomic<bool> WorkerCompleted{false};
     // Placeholders made by MakeDeferredPlan (guest thread only): counted
     // into the builder's stats once, at Publish, not with an atomic per draw.
     uint32_t PlaceholderCount = 0U;
