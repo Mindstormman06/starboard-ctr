@@ -2318,6 +2318,20 @@ void TestBatchedVertexFetchAndCompactMemos() {
         Require(p4[0].Rule == "lives" && Near(p4[0].Bounds.Left, 234.0F, 0.5F) &&
                     !SameViewport(b1.Draws[2].State.Viewport, b4.Draws[2].State.Viewport),
                 "read uniform change did not invalidate MeasureMemo");
+
+        // Exercise >256 MeasureMemo inserts (wraparound eviction + bucket Relink with
+        // identical vertex-input key and distinct read float uniforms), then re-query
+        // a recent entry and verify exact bounds and rule.
+        for (unsigned i = 0U; i < 270U; ++i) {
+            const float shift = (i == 269U) ? 1.4F : static_cast<float>(i % 40U) * 0.01F;
+            (void)runFrameWith(makeIndexedDraw(true, shift, 1.0F, false), 10U + i);
+        }
+        const auto bWrap = runFrameWith(makeIndexedDraw(true, 1.4F, 1.0F, false), 290U);
+        const auto pWrap = composer.LastPlacedElements();
+        Require(!pWrap.empty() && pWrap[0].Rule == "lives" &&
+                    Near(pWrap[0].Bounds.Left, 234.0F, 0.5F) &&
+                    SameViewport(b4.Draws[2].State.Viewport, bWrap.Draws[2].State.Viewport),
+                "MeasureMemo bucket wraparound returned wrong bounds");
     }
 }
 

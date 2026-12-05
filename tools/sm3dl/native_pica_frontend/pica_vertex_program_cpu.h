@@ -252,12 +252,16 @@ struct FlatVariant {
     uint16_t BoolMask = 0;
     bool Valid = false;
     bool StraightLine = false;
+    bool HasMova = false;
+    bool StaticTaintReady = false;
     uint16_t TempZeroMask = 0;
     uint16_t OutputZeroMask = 0xFFFFU;
     std::vector<DecodedInst> Insts;
     std::array<OutputSlice, 4> Slices{};
     uint8_t SliceMru = 0;
     uint8_t SliceNext = 0;
+    Rows StaticReadMask{};
+    std::unique_ptr<PicaVertexProgramCpuTaint> StaticTaint;
 };
 
 struct DecodedProgram {
@@ -506,6 +510,9 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
     for (auto& variant : out.FlatCache) {
         variant.Valid = false;
         variant.StraightLine = false;
+        variant.HasMova = false;
+        variant.StaticTaintReady = false;
+        variant.StaticReadMask = {};
         variant.Insts.clear();
         for (auto& slice : variant.Slices) {
             slice.Valid = false;
@@ -581,6 +588,9 @@ inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, ui
     out.BoolMask = boolMask;
     out.Valid = true;
     out.StraightLine = false;
+    out.HasMova = false;
+    out.StaticTaintReady = false;
+    out.StaticReadMask = {};
     out.TempZeroMask = 0xFFFFU;
     out.OutputZeroMask = 0xFFFFU;
     out.Insts.clear();
@@ -617,6 +627,9 @@ inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, ui
         uint32_t target = next;
         if (inst.Op <= DecodedOp::Nop) {
             if (inst.Op != DecodedOp::Nop) {
+                if (inst.Op == DecodedOp::Mova) {
+                    out.HasMova = true;
+                }
                 out.Insts.push_back(inst);
             }
         } else {
@@ -1600,7 +1613,259 @@ inline bool EvaluateWithTaint(const PicaVertexProgramCpuInput& input, const Deco
     return completed;
 }
 
+inline void BuildStaticTaint(FlatVariant& variant) {
+    if (variant.StaticTaint == nullptr) {
+        variant.StaticTaint = std::make_unique<PicaVertexProgramCpuTaint>();
+    }
+    PicaVertexProgramCpuTaint& outTaint = *variant.StaticTaint;
+    outTaint = {};
+    Rows staticReadMask{};
+    std::array<RowVector, 16> tempRows{};
+
+    const auto noteRead = [&](const DecodedOperand& op) noexcept {
+        if (op.Reg >= 0x20U) {
+            const uint32_t idx = static_cast<uint32_t>(op.Reg - 0x20U) & 0x7FU;
+            if (idx < 96U) {
+                staticReadMask[idx >> 6U] |= uint64_t{1} << (idx & 63U);
+            }
+        }
+    };
+
+    const auto sourceRows = [&](const DecodedOperand& op) noexcept -> RowVector {
+        if (op.Reg < 0x10U) return {};
+        if (op.Reg < 0x20U) {
+            const RowVector& tr = tempRows[op.Reg - 0x10U];
+            return {tr[op.Swz[0]], tr[op.Swz[1]], tr[op.Swz[2]], tr[op.Swz[3]]};
+        }
+        Rows rows{};
+        const uint32_t idx = static_cast<uint32_t>(op.Reg - 0x20U) & 0x7FU;
+        if (idx < 96U) {
+            rows[idx >> 6U] |= uint64_t{1} << (idx & 63U);
+        }
+        return {rows, rows, rows, rows};
+    };
+
+    const auto storeRows = [&](uint8_t dst, uint8_t mask, const RowVector& rows) noexcept {
+        RowVector& destination = dst < 0x10U ? outTaint.Outputs[dst] : tempRows[(dst - 0x10U) & 0xFU];
+        for (unsigned c = 0; c < 4U; ++c) {
+            if ((mask & (0x8U >> c)) == 0U) continue;
+            destination[c] = rows[c];
+            outTaint.Read = Union(outTaint.Read, rows[c]);
+        }
+    };
+
+    for (const DecodedInst& inst : variant.Insts) {
+        if (inst.Op == DecodedOp::End) break;
+        if (inst.Op == DecodedOp::Nop) continue;
+        const unsigned srcCount = DataOpSourceCount(inst.Op);
+        for (unsigned s = 0; s < srcCount; ++s) {
+            noteRead(inst.Src[s]);
+        }
+        if (inst.Op == DecodedOp::Cmp) {
+            const RowVector ra = sourceRows(inst.Src[0]);
+            const RowVector rb = sourceRows(inst.Src[1]);
+            for (unsigned i = 0; i < 2U; ++i) {
+                outTaint.Read = Union(outTaint.Read, Union(ra[i], rb[i]));
+            }
+        } else if (inst.Op == DecodedOp::Mad) {
+            const RowVector ra = sourceRows(inst.Src[0]);
+            const RowVector rb = sourceRows(inst.Src[1]);
+            const RowVector rc = sourceRows(inst.Src[2]);
+            RowVector rows{};
+            for (unsigned i = 0; i < 4U; ++i) rows[i] = Union(Union(ra[i], rb[i]), rc[i]);
+            storeRows(inst.Dst, inst.WriteMask, rows);
+        } else {
+            const RowVector ra = sourceRows(inst.Src[0]);
+            RowVector rows{};
+            const auto mergeAll = [&](unsigned countA, bool withB, unsigned countB) {
+                Rows merged{};
+                for (unsigned i = 0; i < countA; ++i) merged = Union(merged, ra[i]);
+                if (withB) {
+                    const RowVector rb = sourceRows(inst.Src[1]);
+                    for (unsigned i = 0; i < countB; ++i) merged = Union(merged, rb[i]);
+                }
+                rows.fill(merged);
+            };
+            switch (inst.Op) {
+            case DecodedOp::Dp3: mergeAll(3U, true, 3U); break;
+            case DecodedOp::Dp4: mergeAll(4U, true, 4U); break;
+            case DecodedOp::Dph: mergeAll(3U, true, 4U); break;
+            case DecodedOp::Dst: {
+                const RowVector rb = sourceRows(inst.Src[1]);
+                rows = {Rows{}, Union(ra[1], rb[1]), ra[2], rb[3]};
+                break;
+            }
+            case DecodedOp::Ex2:
+            case DecodedOp::Lg2:
+            case DecodedOp::Rcp:
+            case DecodedOp::Rsq:
+                mergeAll(1U, false, 0U);
+                break;
+            case DecodedOp::Mov:
+            case DecodedOp::MovFast:
+            case DecodedOp::Flr:
+                rows = ra;
+                break;
+            default: {
+                const RowVector rb = sourceRows(inst.Src[1]);
+                for (unsigned i = 0; i < 4U; ++i) rows[i] = Union(ra[i], rb[i]);
+                break;
+            }
+            }
+            storeRows(inst.Dst, inst.WriteMask, rows);
+        }
+    }
+    variant.StaticReadMask = staticReadMask;
+    variant.StaticTaintReady = true;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input, const DecodedProgram& prog,
+                                          const FlatVariant& variant, const std::array<Vector, 16>& inputs,
+                                          PicaVertexProgramCpuResult& result) noexcept {
+    PicaVertexProgramCpuTaint& outTaint = *input.Taint;
+    outTaint = {};
+    std::array<RowVector, 16> tempRows;
+    for (uint8_t t = 0; t < prog.TempInitCount; ++t) tempRows[t] = {};
+    std::array<Rows, 3> addrRows{};
+
+    FastContext<true> ctx(inputs, *input.FloatUniforms, *input.IntegerUniforms, *input.BooleanUniforms,
+                          result.Outputs, variant.TempZeroMask);
+
+    const auto sourceRows = [&](const DecodedOperand& op) noexcept -> RowVector {
+        if (op.Reg < 0x10U) return {};
+        if (op.Reg < 0x20U) {
+            const RowVector& tr = tempRows[op.Reg - 0x10U];
+            return {tr[op.Swz[0]], tr[op.Swz[1]], tr[op.Swz[2]], tr[op.Swz[3]]};
+        }
+        Rows rows = op.AddrReg != 0U ? addrRows[op.AddrReg - 1U] : Rows{};
+        int32_t index = static_cast<int32_t>(op.Reg - 0x20U);
+        if (op.AddrReg != 0U) {
+            int32_t offset = ctx.Address[op.AddrReg - 1U];
+            if (offset < -128 || offset > 127) offset = 0;
+            index = (index + offset) & 0x7F;
+        }
+        if (index < 96) {
+            rows[static_cast<size_t>(index) >> 6U] |= uint64_t{1} << (static_cast<size_t>(index) & 63U);
+        }
+        return {rows, rows, rows, rows};
+    };
+
+    const auto storeRows = [&](uint8_t dst, uint8_t mask, const RowVector& rows) noexcept {
+        RowVector& destination = dst < 0x10U ? outTaint.Outputs[dst] : tempRows[(dst - 0x10U) & 0xFU];
+        for (unsigned c = 0; c < 4U; ++c) {
+            if ((mask & (0x8U >> c)) == 0U) continue;
+            destination[c] = rows[c];
+            outTaint.Read = Union(outTaint.Read, rows[c]);
+        }
+    };
+
+    bool completed = false;
+    for (const DecodedInst& inst : variant.Insts) {
+        if (inst.Op == DecodedOp::End) {
+            completed = true;
+            break;
+        }
+        if (inst.Op == DecodedOp::Mova) {
+            const RowVector ra = sourceRows(inst.Src[0]);
+            (void)ctx.ExecDataOp(inst);
+            for (unsigned i = 0; i < 2U; ++i) {
+                if ((inst.WriteMask & (0x8U >> i)) == 0U) continue;
+                addrRows[i] = ra[i];
+                outTaint.Discrete = Union(outTaint.Discrete, addrRows[i]);
+                outTaint.Read = Union(outTaint.Read, ra[i]);
+            }
+        } else if (inst.Op == DecodedOp::Cmp) {
+            (void)ctx.ExecDataOp(inst);
+            const RowVector ra = sourceRows(inst.Src[0]);
+            const RowVector rb = sourceRows(inst.Src[1]);
+            for (unsigned i = 0; i < 2U; ++i) {
+                outTaint.Read = Union(outTaint.Read, Union(ra[i], rb[i]));
+            }
+        } else if (inst.Op == DecodedOp::Mad) {
+            (void)ctx.ExecDataOp(inst);
+            const RowVector ra = sourceRows(inst.Src[0]);
+            const RowVector rb = sourceRows(inst.Src[1]);
+            const RowVector rc = sourceRows(inst.Src[2]);
+            RowVector rows{};
+            for (unsigned i = 0; i < 4U; ++i) rows[i] = Union(Union(ra[i], rb[i]), rc[i]);
+            storeRows(inst.Dst, inst.WriteMask, rows);
+        } else if (inst.Op != DecodedOp::Nop) {
+            if (!ctx.ExecDataOp(inst)) break;
+            const RowVector ra = sourceRows(inst.Src[0]);
+            RowVector rows{};
+            const auto mergeAll = [&](unsigned countA, bool withB, unsigned countB) {
+                Rows merged{};
+                for (unsigned i = 0; i < countA; ++i) merged = Union(merged, ra[i]);
+                if (withB) {
+                    const RowVector rb = sourceRows(inst.Src[1]);
+                    for (unsigned i = 0; i < countB; ++i) merged = Union(merged, rb[i]);
+                }
+                rows.fill(merged);
+            };
+            switch (inst.Op) {
+            case DecodedOp::Dp3: mergeAll(3U, true, 3U); break;
+            case DecodedOp::Dp4: mergeAll(4U, true, 4U); break;
+            case DecodedOp::Dph: mergeAll(3U, true, 4U); break;
+            case DecodedOp::Dst: {
+                const RowVector rb = sourceRows(inst.Src[1]);
+                rows = {Rows{}, Union(ra[1], rb[1]), ra[2], rb[3]};
+                break;
+            }
+            case DecodedOp::Ex2:
+            case DecodedOp::Lg2:
+            case DecodedOp::Rcp:
+            case DecodedOp::Rsq:
+                mergeAll(1U, false, 0U);
+                break;
+            case DecodedOp::Mov:
+            case DecodedOp::MovFast:
+            case DecodedOp::Flr:
+                rows = ra;
+                break;
+            default: {
+                const RowVector rb = sourceRows(inst.Src[1]);
+                for (unsigned i = 0; i < 4U; ++i) rows[i] = Union(ra[i], rb[i]);
+                break;
+            }
+            }
+            storeRows(inst.Dst, inst.WriteMask, rows);
+        }
+    }
+
+    if (input.FloatUniformReads != nullptr) {
+        (*input.FloatUniformReads)[0] |= ctx.Read0;
+        (*input.FloatUniformReads)[1] |= ctx.Read1;
+    }
+    return completed;
+}
+
 } // namespace PicaVertexProgramCpuDetail
+
+// Returns cached static row taint when the program's control flow flattens
+// statically for (EntryPoint, BooleanUniforms) and contains no MOVA
+// instructions, meaning the taint is independent of vertex inputs and float
+// uniform values. Returns nullptr otherwise.
+[[nodiscard]] inline const PicaVertexProgramCpuTaint* TryGetStaticPicaVertexProgramTaint(
+    const PicaVertexProgramCpuInput& input) {
+    if (input.BooleanUniforms == nullptr || input.Program.empty()) {
+        return nullptr;
+    }
+    auto& prog = PicaVertexProgramCpuDetail::GetDecodedProgram(
+        input.Program, input.Swizzles, input.ProgramIdentity, input.SwizzleIdentity);
+    const uint16_t boolMask =
+        prog.HasBranches ? PicaVertexProgramCpuDetail::PackBooleanUniformMask(*input.BooleanUniforms) : uint16_t{0U};
+    auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(prog, input.EntryPoint, boolMask);
+    if (!variant.StraightLine || variant.HasMova) {
+        return nullptr;
+    }
+    if (!variant.StaticTaintReady) [[unlikely]] {
+        PicaVertexProgramCpuDetail::BuildStaticTaint(variant);
+    }
+    return variant.StaticTaint.get();
+}
 
 // inputs: the 16 shader input registers of one vertex.
 [[nodiscard]] inline PicaVertexProgramCpuResult EvaluatePicaVertexProgramOnCpu(
@@ -1613,6 +1878,30 @@ inline bool EvaluateWithTaint(const PicaVertexProgramCpuInput& input, const Deco
     auto& prog = PicaVertexProgramCpuDetail::GetDecodedProgram(
         input.Program, input.Swizzles, input.ProgramIdentity, input.SwizzleIdentity);
     if (input.Taint != nullptr) [[unlikely]] {
+        const uint16_t boolMask =
+            prog.HasBranches ? PicaVertexProgramCpuDetail::PackBooleanUniformMask(*input.BooleanUniforms)
+                             : uint16_t{0U};
+        auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(prog, input.EntryPoint, boolMask);
+        if (variant.StraightLine) [[likely]] {
+            if (!variant.HasMova) {
+                if (!variant.StaticTaintReady) [[unlikely]] {
+                    PicaVertexProgramCpuDetail::BuildStaticTaint(variant);
+                }
+                *input.Taint = *variant.StaticTaint;
+                if (input.FloatUniformReads != nullptr) {
+                    (*input.FloatUniformReads)[0] |= variant.StaticReadMask[0];
+                    (*input.FloatUniformReads)[1] |= variant.StaticReadMask[1];
+                }
+                PicaVertexProgramCpuDetail::FastContext<false> ctx(
+                    inputs, *input.FloatUniforms, *input.IntegerUniforms, *input.BooleanUniforms,
+                    result.Outputs, variant.TempZeroMask);
+                result.Completed = ctx.RunStraightLineSlice(variant.Insts.data(), variant.Insts.size());
+                return result;
+            }
+            result.Completed =
+                PicaVertexProgramCpuDetail::EvaluateWithTaintStraightLine(input, prog, variant, inputs, result);
+            return result;
+        }
         result.Completed = PicaVertexProgramCpuDetail::EvaluateWithTaint(input, prog, inputs, result);
         return result;
     }

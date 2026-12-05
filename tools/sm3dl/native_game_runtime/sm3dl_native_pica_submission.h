@@ -907,19 +907,34 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     CaptureCounters mCounters;
     TexturePayloadTransform mTexturePayloadTransform;
     TextureSnapshotTransform mTextureSnapshotTransform;
-    static constexpr size_t kSnapshotL1Slots = 128U;
+    static constexpr size_t kSnapshotL1Slots = 1024U;
     using TextureSnapshotCacheMap =
         std::unordered_map<TextureSnapshotKey, TextureSnapshotCacheEntry,
                            TextureSnapshotKeyHash>;
     using GeometrySnapshotCacheMap =
         std::unordered_map<GeometrySnapshotKey, GeometrySnapshotCacheEntry,
                            GeometrySnapshotKeyHash>;
+    template <typename Entry>
+    struct LazySnapshotL1 {
+        std::unique_ptr<std::array<Entry*, kSnapshotL1Slots>> Entries;
+
+        void fill(Entry* value) noexcept {
+            if (Entries != nullptr) {
+                Entries->fill(value);
+            }
+        }
+        Entry*& operator[](size_t index) {
+            if (Entries == nullptr) [[unlikely]] {
+                Entries = std::make_unique<std::array<Entry*, kSnapshotL1Slots>>();
+                Entries->fill(nullptr);
+            }
+            return (*Entries)[index];
+        }
+    };
     TextureSnapshotCacheMap mTextureSnapshotCache;
     GeometrySnapshotCacheMap mGeometrySnapshotCache;
-    std::array<TextureSnapshotCacheMap::value_type*, kSnapshotL1Slots>
-        mTextureSnapshotL1{};
-    std::array<GeometrySnapshotCacheMap::value_type*, kSnapshotL1Slots>
-        mGeometrySnapshotL1{};
+    LazySnapshotL1<TextureSnapshotCacheMap::value_type> mTextureSnapshotL1;
+    LazySnapshotL1<GeometrySnapshotCacheMap::value_type> mGeometrySnapshotL1;
     Sm3dlPicaSubmissionRuntimeProfile mRuntimeProfile;
     uint64_t mNextGeometryContentVersion = 1;
     uint64_t mGeometrySnapshotSequence = 0;

@@ -293,9 +293,56 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
         std::vector<std::array<float, 4>> DiscreteValues;
         Sm3dlPicaFlatRowFacts Facts;
     };
-    static constexpr size_t kFlatRowsMemoEntries = 96U;
+    template <size_t Capacity>
+    struct MemoBucketIndex {
+        static_assert(Capacity >= 1U && Capacity < 0xFFFFU && (Capacity & (Capacity - 1U)) == 0U);
+        static constexpr uint16_t kEmpty = 0xFFFFU;
+        std::array<uint16_t, Capacity> Head;
+        std::array<uint16_t, Capacity> Prev;
+        std::array<uint16_t, Capacity> Next;
+        std::array<uint16_t, Capacity> Bucket;
+
+        MemoBucketIndex() noexcept {
+            Head.fill(kEmpty);
+            Prev.fill(kEmpty);
+            Next.fill(kEmpty);
+            Bucket.fill(kEmpty);
+        }
+
+        static constexpr uint16_t BucketOf(uint64_t key) noexcept {
+            return static_cast<uint16_t>((key ^ (key >> 16U) ^ (key >> 32U)) & (Capacity - 1U));
+        }
+
+        void Relink(uint16_t slot, uint64_t newKey) noexcept {
+            const uint16_t oldBucket = Bucket[slot];
+            if (oldBucket != kEmpty) {
+                const uint16_t p = Prev[slot];
+                const uint16_t n = Next[slot];
+                if (p != kEmpty) {
+                    Next[p] = n;
+                } else {
+                    Head[oldBucket] = n;
+                }
+                if (n != kEmpty) {
+                    Prev[n] = p;
+                }
+            }
+            const uint16_t b = BucketOf(newKey);
+            const uint16_t oldHead = Head[b];
+            Prev[slot] = kEmpty;
+            Next[slot] = oldHead;
+            if (oldHead != kEmpty) {
+                Prev[oldHead] = slot;
+            }
+            Head[b] = slot;
+            Bucket[slot] = b;
+        }
+    };
+
+    static constexpr size_t kFlatRowsMemoEntries = 256U;
     std::vector<FlatRowsMemo> mFlatRowsMemo;
     std::array<uint64_t, kFlatRowsMemoEntries> mFlatRowsMemoHashes{};
+    MemoBucketIndex<kFlatRowsMemoEntries> mFlatRowsMemoIndex;
     size_t mFlatRowsMemoNext = 0;
     std::vector<std::array<std::array<float, 4>, 16>> mFlatGathered;
     uint64_t mFlatRowsMemoHits = 0;
@@ -384,7 +431,7 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     std::vector<UpperPlaced> mUpperPlaced;
     // Recent measured draws (MeasureNdc): what the result depends on, and
     // the result. Used on the thread that submits packets only.
-    static constexpr size_t kMeasureMemoEntries = 96U;
+    static constexpr size_t kMeasureMemoEntries = 256U;
     struct MeasureMemo {
         uint64_t Key = 0;
         uint64_t ProgramIdentity = 0;
@@ -415,6 +462,7 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     };
     mutable std::vector<MeasureMemo> mMeasureMemo;
     mutable std::array<uint64_t, kMeasureMemoEntries> mMeasureMemoKeys{};
+    mutable MemoBucketIndex<kMeasureMemoEntries> mMeasureMemoIndex;
     mutable size_t mMeasureMemoNext = 0;
     mutable std::vector<std::array<float, 4>> mMeasureActiveInputs;
     mutable std::vector<std::array<std::array<float, 4>, 16>> mMeasureGathered;

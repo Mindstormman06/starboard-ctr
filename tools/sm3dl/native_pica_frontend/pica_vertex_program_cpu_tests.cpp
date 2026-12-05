@@ -1643,7 +1643,7 @@ void TestStaticFlatteningAndOutputSlice() {
     };
     for (unsigned bits = 0; bits < 16U; ++bits) {
         for (unsigned b = 0; b < 4U; ++b) shader.Booleans[b] = ((bits >> b) & 1U) != 0U;
-        Sm3dlNativeGame::PicaVertexProgramCpuTaint taint{};
+        Sm3dlNativeGame::PicaVertexProgramCpuTaint refTaint{};
         std::array<uint64_t, 2> refReads{};
         PicaVertexProgramCpuInput refInput;
         refInput.Program = shader.Code;
@@ -1653,9 +1653,41 @@ void TestStaticFlatteningAndOutputSlice() {
         refInput.BooleanUniforms = &shader.Booleans;
         refInput.EntryPoint = 0U;
         refInput.FloatUniformReads = &refReads;
-        refInput.Taint = &taint;
-        const auto ref = EvaluatePicaVertexProgramOnCpu(refInput, shader.Inputs);
-        Require(ref.Completed, "reference taint evaluation failed");
+        refInput.Taint = &refTaint;
+        // Reference: run general interpreter directly (bypasses static taint / straight-line shortcuts).
+        Sm3dlNativeGame::PicaVertexProgramCpuResult ref{};
+        auto& decoded = Sm3dlNativeGame::PicaVertexProgramCpuDetail::GetDecodedProgram(
+            refInput.Program, refInput.Swizzles, 0U, 0U);
+        ref.Completed = Sm3dlNativeGame::PicaVertexProgramCpuDetail::EvaluateWithTaint(
+            refInput, decoded, shader.Inputs, ref);
+        Require(ref.Completed, "reference general taint evaluation failed");
+
+        Sm3dlNativeGame::PicaVertexProgramCpuTaint fastTaint{};
+        std::array<uint64_t, 2> fastTaintReads{};
+        PicaVertexProgramCpuInput fastTaintInput = refInput;
+        fastTaintInput.Taint = &fastTaint;
+        fastTaintInput.FloatUniformReads = &fastTaintReads;
+        const auto fastTaintRes = EvaluatePicaVertexProgramOnCpu(fastTaintInput, shader.Inputs);
+        Require(fastTaintRes.Completed, "fast taint evaluation failed");
+        Require(fastTaintReads == refReads, "fast taint FloatUniformReads mismatch");
+        Require(fastTaint.Outputs == refTaint.Outputs && fastTaint.Discrete == refTaint.Discrete &&
+                    fastTaint.Read == refTaint.Read,
+                "fast taint struct mismatch against general interpreter");
+        for (size_t o = 0; o < 16U; ++o) {
+            RequireVector(fastTaintRes.Outputs[o], ref.Outputs[o],
+                          "fast taint output mismatch for reg " + std::to_string(o));
+        }
+
+        const auto* staticTaint = Sm3dlNativeGame::TryGetStaticPicaVertexProgramTaint(refInput);
+        if ((bits & 1U) != 0U) {
+            // b0 == true executes MOVA: taint depends on vertex inputs and cannot be static.
+            Require(staticTaint == nullptr, "TryGetStaticPicaVertexProgramTaint must reject MOVA variant");
+        } else {
+            Require(staticTaint != nullptr, "TryGetStaticPicaVertexProgramTaint should succeed without MOVA");
+            Require(staticTaint->Outputs == refTaint.Outputs && staticTaint->Discrete == refTaint.Discrete &&
+                        staticTaint->Read == refTaint.Read,
+                    "static taint mismatch against general interpreter");
+        }
 
         std::array<uint64_t, 2> flatReads{};
         PicaVertexProgramCpuInput flatInput = refInput;
@@ -1690,7 +1722,50 @@ void TestStaticFlatteningAndOutputSlice() {
         }
     }
 
-    // 2. Dynamic LOOP/IFC fallback in EvaluatePicaVertexProgramOutputOnCpu.
+    // 2. Masked-out write + CMP: FloatUniformReads records c20 even though mask is empty (taint.Read does not).
+    {
+        Shader masked;
+        masked.Inputs[0] = {1.0F, 2.0F, 3.0F, 4.0F};
+        masked.Floats[5] = {2.0F, 0.0F, 0.0F, 0.0F};
+        masked.Floats[20] = {7.0F, 8.0F, 9.0F, 10.0F};
+        masked.Floats[21] = {3.0F, 4.0F, 5.0F, 6.0F};
+        const uint32_t dAll = masked.Desc("xyzw");
+        const uint32_t dEmpty = masked.Desc("");
+        masked.Code = {
+            F1(ADD, O(0), V(0), C(5), dAll),
+            F1(MOV, O(1), C(20), 0, dEmpty), // empty write mask: read by Fetch, not written to taint.Read
+            Cmp(C(21), V(0), EQ, LT, dAll),  // CMP marks c21 in both taint.Read and FloatUniformReads
+            F2(END, 0, 0),
+        };
+        Sm3dlNativeGame::PicaVertexProgramCpuTaint refTaint{}, fastTaint{};
+        std::array<uint64_t, 2> refReads{}, fastReads{};
+        PicaVertexProgramCpuInput inp;
+        inp.Program = masked.Code;
+        inp.Swizzles = masked.Descriptors;
+        inp.FloatUniforms = &masked.Floats;
+        inp.IntegerUniforms = &masked.Integers;
+        inp.BooleanUniforms = &masked.Booleans;
+        inp.FloatUniformReads = &refReads;
+        inp.Taint = &refTaint;
+        Sm3dlNativeGame::PicaVertexProgramCpuResult ref{};
+        auto& decoded = Sm3dlNativeGame::PicaVertexProgramCpuDetail::GetDecodedProgram(
+            inp.Program, inp.Swizzles, 0U, 0U);
+        ref.Completed = Sm3dlNativeGame::PicaVertexProgramCpuDetail::EvaluateWithTaint(
+            inp, decoded, masked.Inputs, ref);
+        Require(ref.Completed, "masked reference failed");
+        inp.FloatUniformReads = &fastReads;
+        inp.Taint = &fastTaint;
+        const auto fast = EvaluatePicaVertexProgramOnCpu(inp, masked.Inputs);
+        Require(fast.Completed && fastReads == refReads, "masked FloatUniformReads mismatch");
+        Require(fastTaint.Outputs == refTaint.Outputs && fastTaint.Read == refTaint.Read &&
+                    fastTaint.Discrete == refTaint.Discrete,
+                "masked static taint mismatch");
+        Require((fastReads[0] & (uint64_t{1} << 20U)) != 0U && (fastTaint.Read[0] & (uint64_t{1} << 20U)) == 0U,
+                "empty write mask must keep Fetch read distinct from taint.Read");
+        Require((fastTaint.Read[0] & (uint64_t{1} << 21U)) != 0U, "CMP must record c21 in taint.Read");
+    }
+
+    // 3. Dynamic LOOP/IFC fallback in EvaluatePicaVertexProgramOutputOnCpu and TryGetStaticPicaVertexProgramTaint.
     {
         Shader dyn;
         dyn.Inputs[0] = {1.0F, 2.0F, 3.0F, 4.0F};
@@ -1714,6 +1789,8 @@ void TestStaticFlatteningAndOutputSlice() {
         inp.FloatUniforms = &dyn.Floats;
         inp.IntegerUniforms = &dyn.Integers;
         inp.BooleanUniforms = &dyn.Booleans;
+        Require(Sm3dlNativeGame::TryGetStaticPicaVertexProgramTaint(inp) == nullptr,
+                "dynamic LOOP must not return static taint");
         Vec4 out0{};
         Require(Sm3dlNativeGame::EvaluatePicaVertexProgramOutputOnCpu(inp, dyn.Inputs, 0U, out0),
                 "dynamic loop single-output failed");
