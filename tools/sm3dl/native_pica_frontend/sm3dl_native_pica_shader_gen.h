@@ -82,7 +82,9 @@ uint64_t ComputeSm3dlPicaVertexShaderStateKey(
 void PopulateSm3dlPicaVertexUniformState(
     const Sm3dlPicaDrawPacket& packet,
     Sm3dlPicaVertexUniformState& uniforms,
-    int32_t flipViewport = -1) noexcept;
+    int32_t flipViewport = -1,
+    uint32_t* nonZeroFloatPageMask = nullptr,
+    bool prevFloatPageMaskValid = false) noexcept;
 
 Sm3dlPicaVertexUniformState BuildSm3dlPicaVertexUniformState(
     const Sm3dlPicaDrawPacket& packet);

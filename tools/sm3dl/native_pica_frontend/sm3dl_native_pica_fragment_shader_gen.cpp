@@ -542,6 +542,8 @@ void PopulateSm3dlPicaFragmentUniformState(
                     &Sm3dlPicaFragmentUniformState::FogLutType::ZeroArray(),
                     sizeof(dstLut)) == 0) {
                 decoded.ResetToZero();
+            } else {
+                decoded.MarkCleanFinite();
             }
             fogMemo.RawIdentity = rawIdentity;
             fogMemo.Decoded = decoded;

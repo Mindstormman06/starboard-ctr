@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <iostream>
 #include <memory>
@@ -747,6 +749,196 @@ void TestWholeBatchSwapAndFallback() {
     builder.StopWorker();
 }
 
+void TestDeferredMetaTrackingAndCopyInvalidation() {
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    std::string error;
+
+    // 1. Direct BuildSm3dlPicaVulkanDrawPlan leaves DeferredMetaValid false
+    // (safe for callers that mutate Floats/Loaders afterward), while
+    // BuildSm3dlPicaVulkanDrawPlanAndConsumeResources sets exact masks.
+    {
+        auto sub = MakeSubmission(1000U, 1U, 0x1F000000U, false);
+        sub.Packet.VertexShader.FloatUniforms[21] = {2.0F, 3.0F, 4.0F, 5.0F}; // page 5
+        sub.Packet.VertexShader.FloatUniforms[88] = {6.0F, 7.0F, 8.0F, 9.0F}; // page 22
+        Sm3dlPicaVulkanDrawPlan directPlan;
+        Require(BuildSm3dlPicaVulkanDrawPlan(sub, directPlan, &error, &cache), error);
+        Require(!directPlan.DeferredMetaValid.Value,
+                "direct plan build should not enable deferred metadata");
+        Require(directPlan.NonZeroLoaderMask == 0x0FFFU &&
+                    directPlan.VertexFloatUniformNonZeroPageMask == 0x00FFFFFFU,
+                "direct plan build should keep conservative full masks");
+
+        Sm3dlPicaVulkanDrawPlan consumedPlan;
+        Require(BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+                    sub, consumedPlan, &error, &cache),
+                error);
+        Require(consumedPlan.DeferredMetaValid.Value,
+                "consumed plan build should enable deferred metadata");
+        const uint32_t expectedFloatMask =
+            (uint32_t{1U} << 0U) | (uint32_t{1U} << 5U) | (uint32_t{1U} << 22U);
+        Require(consumedPlan.VertexFloatUniformNonZeroPageMask == expectedFloatMask,
+                "unexpected vertex float uniform non-zero page mask");
+        Require(consumedPlan.NonZeroLoaderMask == 0x0001U,
+                "unexpected non-zero loader mask");
+        Require(ComputeSm3dlPicaVisualDrawIdentity(consumedPlan) ==
+                    ComputeSm3dlPicaVisualDrawIdentity(directPlan),
+                "deferred-meta draw identity diverged from untracked identity");
+
+        // 2. Warm-plan recycling: page 5 and page 22 transition back to zero,
+        // while page 10 becomes non-zero. Zeroed pages must be cleared to +0.0f.
+        consumedPlan.ReleasePayloads();
+        Require(consumedPlan.DeferredMetaValid.Value,
+                "ReleasePayloads should preserve warm float-page tracking");
+        auto sub2 = MakeSubmission(1001U, 2U, 0x1F000000U, false);
+        sub2.Packet.VertexShader.FloatUniforms[41] = {10.0F, 11.0F, 12.0F, 13.0F}; // page 10
+        Require(BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
+                    sub2, consumedPlan, &error, &cache),
+                error);
+        const uint32_t expectedFloatMask2 =
+            (uint32_t{1U} << 0U) | (uint32_t{1U} << 10U);
+        Require(consumedPlan.DeferredMetaValid.Value &&
+                    consumedPlan.VertexFloatUniformNonZeroPageMask == expectedFloatMask2,
+                "warm-plan recycle did not update float page mask");
+        const std::array<float, 4> zeroRow{0.0F, 0.0F, 0.0F, 0.0F};
+        Require(consumedPlan.VertexShader.Uniforms.Floats[21] == zeroRow &&
+                    consumedPlan.VertexShader.Uniforms.Floats[88] == zeroRow,
+                "warm-plan recycle failed to zero pages that became inactive");
+        Require(consumedPlan.VertexShader.Uniforms.Floats[41][0] == 10.0F,
+                "warm-plan recycle lost newly active float uniform page");
+
+        // 3. Copy invalidation: copying a tracked plan clears DeferredMetaValid
+        // so direct mutation of previously-zero pages/loaders is still detected.
+        Sm3dlPicaVulkanDrawPlan copied = consumedPlan;
+        Require(consumedPlan.DeferredMetaValid.Value && !copied.DeferredMetaValid.Value,
+                "plan copy did not invalidate DeferredMetaValid");
+        copied.VertexShader.Uniforms.Floats[60] = {9.0F, 8.0F, 7.0F, 6.0F};
+        Sm3dlPicaVisualFrame frameA;
+        frameA.Sequence = 1U;
+        frameA.Draws.push_back(std::move(consumedPlan));
+        Sm3dlPicaVisualFrame frameB;
+        frameB.Sequence = 2U;
+        frameB.Draws.push_back(copied);
+        const auto diffTrans = AnalyzeSm3dlPicaVisualTransition(frameA, frameB);
+        Require(diffTrans.MatchedDraws == 1U &&
+                    diffTrans.ChangedContinuousDraws == 1U,
+                "copied plan mutation in previously-zero float page was missed");
+
+        Sm3dlPicaVulkanDrawPlan loaderMutated = copied;
+        loaderMutated.State.VertexInput.Loaders[7].ByteStride = 16U;
+        Require(ComputeSm3dlPicaVisualDrawIdentity(loaderMutated) !=
+                    ComputeSm3dlPicaVisualDrawIdentity(copied),
+                "copied plan mutation in previously-zero loader missed by identity");
+    }
+
+    // 4. Bit-exact equivalence between tracked (DeferredMetaValid=true) and
+    // untracked (copied, DeferredMetaValid=false) frames across transition
+    // analysis and sampling, including shared clean-finite FogLut + NaN check.
+    {
+        Sm3dlPicaZeroDefaultArray<uint32_t, 128> sharedRawFogLut;
+        sharedRawFogLut.Mutable()[0] = 0x00080100U;
+        sharedRawFogLut.Mutable()[1] = 0x00100200U;
+        auto makeFrameSub = [&](uint64_t id, uint32_t variant, float tx) {
+            auto sub = MakeSubmission(id, variant, 0x1F000000U, false);
+            sub.Packet.VertexShader.FloatUniforms[0] = {1.0F, 0.0F, 0.0F, tx};
+            sub.Packet.VertexShader.FloatUniforms[36] = {0.0F, 1.0F, 0.0F, tx * 0.5F};
+            // Populate valid PICA fog mode (5) and shared Fog LUT so decoded
+            // FogLut shares clean-finite Storage via fogMemo.
+            sub.Packet.Registers[0x0E0U] = 0x00000005U;
+            sub.Packet.FogLut = sharedRawFogLut;
+            sub.State.VertexInput.Loaders[3].DataOffset = 64U;
+            return sub;
+        };
+
+        Sm3dlPicaVisualFrame trackedPrev;
+        Sm3dlPicaVisualFrame trackedCur;
+        trackedPrev.Sequence = 10U;
+        trackedCur.Sequence = 11U;
+        for (size_t i = 0; i < 4U; ++i) {
+            auto sPrev = makeFrameSub(2000U + i, static_cast<uint32_t>(i), 1.0F + static_cast<float>(i));
+            auto sCur = makeFrameSub(2100U + i, static_cast<uint32_t>(i), 1.5F + static_cast<float>(i));
+            Sm3dlPicaVulkanDrawPlan pPrev;
+            Sm3dlPicaVulkanDrawPlan pCur;
+            const bool okPrev = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(sPrev, pPrev, &error, &cache);
+            Require(okPrev, error);
+            const bool okCur = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(sCur, pCur, &error, &cache);
+            Require(okCur, error);
+            Require(pPrev.DeferredMetaValid.Value && pCur.DeferredMetaValid.Value,
+                    "expected tracked plans");
+            Require(pPrev.FragmentShader.Uniforms.FogLut.SameStorage(
+                        pCur.FragmentShader.Uniforms.FogLut) &&
+                        pPrev.FragmentShader.Uniforms.FogLut.IsCleanFinite(),
+                    "expected shared clean-finite FogLut storage");
+            trackedPrev.Draws.push_back(std::move(pPrev));
+            trackedCur.Draws.push_back(std::move(pCur));
+        }
+
+        // Untracked copy (copy ctor resets DeferredMetaValid to false on every draw).
+        Sm3dlPicaVisualFrame untrackedPrev = trackedPrev;
+        Sm3dlPicaVisualFrame untrackedCur = trackedCur;
+        for (size_t i = 0; i < trackedPrev.Draws.size(); ++i) {
+            Require(!untrackedPrev.Draws[i].DeferredMetaValid.Value &&
+                        !untrackedCur.Draws[i].DeferredMetaValid.Value,
+                    "frame copy should clear DeferredMetaValid");
+            Require(ComputeSm3dlPicaVisualDrawIdentity(trackedPrev.Draws[i]) ==
+                        ComputeSm3dlPicaVisualDrawIdentity(untrackedPrev.Draws[i]),
+                    "tracked vs untracked prev draw identity mismatch");
+            Require(ComputeSm3dlPicaVisualDrawIdentity(trackedCur.Draws[i]) ==
+                        ComputeSm3dlPicaVisualDrawIdentity(untrackedCur.Draws[i]),
+                    "tracked vs untracked cur draw identity mismatch");
+        }
+
+        const auto trackedTrans = AnalyzeSm3dlPicaVisualTransition(trackedPrev, trackedCur);
+        const auto untrackedTrans = AnalyzeSm3dlPicaVisualTransition(untrackedPrev, untrackedCur);
+        Require(trackedTrans.MatchedDraws == untrackedTrans.MatchedDraws &&
+                    trackedTrans.ChangedContinuousDraws == untrackedTrans.ChangedContinuousDraws &&
+                    trackedTrans.StrictUniqueMatchedDraws == untrackedTrans.StrictUniqueMatchedDraws &&
+                    trackedTrans.MedianNormalizedContinuousDelta ==
+                        untrackedTrans.MedianNormalizedContinuousDelta &&
+                    trackedTrans.P90NormalizedContinuousDelta ==
+                        untrackedTrans.P90NormalizedContinuousDelta,
+                "tracked vs untracked transition analysis mismatch");
+
+        Sm3dlPicaVisualFrameSample trackedSample;
+        Sm3dlPicaVisualFrameSample untrackedSample;
+        Require(SampleSm3dlPicaVisualFrame(trackedPrev, trackedCur, 0.5F, trackedSample),
+                "tracked sample failed");
+        Require(SampleSm3dlPicaVisualFrame(untrackedPrev, untrackedCur, 0.5F, untrackedSample),
+                "untracked sample failed");
+        Require(trackedSample.Draws.size() == untrackedSample.Draws.size() &&
+                    trackedSample.InterpolatedDraws == untrackedSample.InterpolatedDraws,
+                "tracked vs untracked sample size mismatch");
+        for (size_t i = 0; i < trackedSample.Draws.size(); ++i) {
+            Require(trackedSample.Draws[i].VertexShader.Uniforms.Floats ==
+                        untrackedSample.Draws[i].VertexShader.Uniforms.Floats &&
+                        trackedSample.Draws[i].FragmentShader.Uniforms.FogLut.Values() ==
+                            untrackedSample.Draws[i].FragmentShader.Uniforms.FogLut.Values(),
+                    "tracked vs untracked sampled uniforms mismatch");
+        }
+
+        // 5. FogLut Mutable() must clear CleanFinite so shared storage with NaN
+        // is NOT falsely treated as equal.
+        Sm3dlPicaVisualFrame nanPrev;
+        Sm3dlPicaVisualFrame nanCur;
+        nanPrev.Sequence = 20U;
+        nanCur.Sequence = 21U;
+        Sm3dlPicaVulkanDrawPlan nanPlan = untrackedPrev.Draws[0];
+        nanPlan.FragmentShader.Uniforms.FogLut.Mutable()[0][0] =
+            std::numeric_limits<float>::quiet_NaN();
+        Require(!nanPlan.FragmentShader.Uniforms.FogLut.IsCleanFinite(),
+                "FogLut::Mutable() failed to clear CleanFinite");
+        Sm3dlPicaVulkanDrawPlan nanPlanCopy = nanPlan;
+        Require(nanPlan.FragmentShader.Uniforms.FogLut.SameStorage(
+                    nanPlanCopy.FragmentShader.Uniforms.FogLut),
+                "expected shared FogLut storage across copy");
+        nanPrev.Draws.push_back(std::move(nanPlan));
+        nanCur.Draws.push_back(std::move(nanPlanCopy));
+        const auto nanTrans = AnalyzeSm3dlPicaVisualTransition(nanPrev, nanCur);
+        Require(nanTrans.MatchedDraws == 1U &&
+                    nanTrans.ChangedContinuousDraws == 1U,
+                "shared NaN FogLut should still register as differing");
+    }
+}
+
 int main() {
     TestPlanBuildAllocations();
     TestResolvedFrameOutlivesItsBatch(true);
@@ -758,6 +950,7 @@ int main() {
     TestConcurrentBatches();
     TestPrecomputedAndMixedStrictIdentities();
     TestWholeBatchSwapAndFallback();
+    TestDeferredMetaTrackingAndCopyInvalidation();
     std::cout << "sm3dl_native_pica_deferred_plan_tests: ok\n";
     return 0;
 }

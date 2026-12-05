@@ -186,6 +186,9 @@ void Sm3dlPicaDeferredPlanBuilder::FillDeferredPlan(
     plan.CompositionDomain = submission.Packet.CompositionDomain;
     plan.Composition = submission.Packet.Composition;
     plan.State = submission.State;
+    plan.DeferredMetaValid.Value = false;
+    plan.NonZeroLoaderMask = 0x0FFFU;
+    plan.VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
     // Aliasing pointer: the slot keeps its whole batch alive.
     plan.Deferred = std::shared_ptr<const Sm3dlPicaDeferredPlanSlot>(
         batch, &slot);

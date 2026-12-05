@@ -307,6 +307,34 @@ struct Sm3dlPicaPlanUberFragmentShader {
     Sm3dl::Renderer::PicaShaderHookLayout Hooks;
 };
 
+// 1-byte validity flag automatically invalidated on copy so callers that copy
+// a built plan and mutate its uniform/loader arrays directly fall back to full
+// scans, while moves and warm-plan recycling preserve tracked bitmasks.
+struct Sm3dlPicaInvalidatedOnCopyBool {
+    bool Value = false;
+    Sm3dlPicaInvalidatedOnCopyBool() = default;
+    Sm3dlPicaInvalidatedOnCopyBool(const Sm3dlPicaInvalidatedOnCopyBool&) noexcept
+        : Value(false) {}
+    Sm3dlPicaInvalidatedOnCopyBool& operator=(
+        const Sm3dlPicaInvalidatedOnCopyBool&) noexcept {
+        Value = false;
+        return *this;
+    }
+    Sm3dlPicaInvalidatedOnCopyBool(
+        Sm3dlPicaInvalidatedOnCopyBool&& other) noexcept
+        : Value(other.Value) {
+        other.Value = false;
+    }
+    Sm3dlPicaInvalidatedOnCopyBool& operator=(
+        Sm3dlPicaInvalidatedOnCopyBool&& other) noexcept {
+        if (this != &other) {
+            Value = other.Value;
+            other.Value = false;
+        }
+        return *this;
+    }
+};
+
 struct Sm3dlPicaVulkanDrawPlan {
     Sm3dlPicaVulkanDrawPlan() = default;
     explicit Sm3dlPicaVulkanDrawPlan(Sm3dlPicaUninitializedTag tag)
@@ -354,6 +382,10 @@ struct Sm3dlPicaVulkanDrawPlan {
             GeometryIdentity = other.GeometryIdentity;
             GeometryContentVersion = other.GeometryContentVersion;
             GeometryIdentityAvailable = other.GeometryIdentityAvailable;
+            DeferredMetaValid = std::move(other.DeferredMetaValid);
+            NonZeroLoaderMask = other.NonZeroLoaderMask;
+            VertexFloatUniformNonZeroPageMask =
+                other.VertexFloatUniformNonZeroPageMask;
         }
     }
 
@@ -391,6 +423,9 @@ struct Sm3dlPicaVulkanDrawPlan {
             GeometryIdentity = 0;
             GeometryContentVersion = 0;
             GeometryIdentityAvailable = false;
+            DeferredMetaValid.Value = false;
+            NonZeroLoaderMask = 0x0FFFU;
+            VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
             return *this;
         }
         MoveResolvedPayloadFrom(std::move(other));
@@ -431,6 +466,10 @@ struct Sm3dlPicaVulkanDrawPlan {
         GeometryIdentity = other.GeometryIdentity;
         GeometryContentVersion = other.GeometryContentVersion;
         GeometryIdentityAvailable = other.GeometryIdentityAvailable;
+        DeferredMetaValid = std::move(other.DeferredMetaValid);
+        NonZeroLoaderMask = other.NonZeroLoaderMask;
+        VertexFloatUniformNonZeroPageMask =
+            other.VertexFloatUniformNonZeroPageMask;
         Deferred.reset();
     }
 
@@ -490,6 +529,14 @@ struct Sm3dlPicaVulkanDrawPlan {
     uint64_t GeometryIdentity = 0;
     uint64_t GeometryContentVersion = 0;
     bool GeometryIdentityAvailable = false;
+    // Packed into the 7 bytes of padding before Deferred (0 extra bytes):
+    // when DeferredMetaValid.Value is true, a 0 bit in page p of
+    // VertexFloatUniformNonZeroPageMask guarantees rows [p*4..p*4+3] are +0.0f,
+    // and a 0 bit in loader i of NonZeroLoaderMask guarantees all 22 bytes of
+    // State.VertexInput.Loaders[i] are zero.
+    Sm3dlPicaInvalidatedOnCopyBool DeferredMetaValid;
+    uint16_t NonZeroLoaderMask = 0x0FFFU;
+    uint32_t VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
     // Set on a placeholder whose build is deferred: only SubmissionId, the
     // command-list fields, the composition fields and State are valid until
     // ResolveSm3dlPicaDeferredDrawPlan replaces it with the built plan.

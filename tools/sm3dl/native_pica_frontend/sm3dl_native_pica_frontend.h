@@ -849,6 +849,45 @@ class Sm3dlPicaPagedArray final {
         }
     }
 
+    // Copies all pages into `out` and records the bitmask of non-zero pages
+    // (slot != 0) in `nonZeroPageMask`. When `prevMaskValid` is true, pages
+    // whose slot is 0 in both source and `out` skip memset without dirtying
+    // `out`'s cache lines.
+    void CopyToTrackingZeroPages(Array& out, uint32_t& nonZeroPageMask,
+                                 bool prevMaskValid) const noexcept
+        requires(PageCount <= 32U) {
+        const Value* const base = mBase;
+        const uint16_t* const slots = mSlots.data();
+        Value* const dst = out.data();
+        const uint32_t clearMask = prevMaskValid ? nonZeroPageMask : ~0U;
+        uint32_t newMask = 0U;
+        for (size_t page = 0; page < PageCount; ++page) {
+            const uint16_t slot = slots[page];
+            const uint32_t bit = uint32_t{1U} << page;
+            if (slot != 0U) {
+                newMask |= bit;
+                std::memcpy(dst + (page << PageShift),
+                            base + (size_t{slot} << PageShift),
+                            sizeof(Page));
+            } else if ((clearMask & bit) != 0U) {
+                std::memset(dst + (page << PageShift), 0, sizeof(Page));
+            }
+        }
+        nonZeroPageMask = newMask;
+    }
+
+    [[nodiscard]] uint32_t NonZeroPageMask() const noexcept
+        requires(PageCount <= 32U) {
+        const uint16_t* const slots = mSlots.data();
+        uint32_t mask = 0U;
+        for (size_t page = 0; page < PageCount; ++page) {
+            if (slots[page] != 0U) {
+                mask |= uint32_t{1U} << page;
+            }
+        }
+        return mask;
+    }
+
     [[nodiscard]] Array ToArray() const noexcept {
         Array out;
         CopyTo(out);
@@ -965,6 +1004,17 @@ class Sm3dlPicaZeroDefaultArray final {
         const Sm3dlPicaZeroDefaultArray& other) const noexcept {
         return mStorage == other.mStorage;
     }
+    // Marks the current unique backing array as free of NaN and -0.0f so
+    // callers sharing Storage can short-circuit float equality/interpolation.
+    // Automatically cleared before any subsequent Mutable() write.
+    void MarkCleanFinite() noexcept {
+        if (mStorage != nullptr && mStorage.IsUnique()) {
+            mStorage->CleanFinite = true;
+        }
+    }
+    [[nodiscard]] bool IsCleanFinite() const noexcept {
+        return mStorage == nullptr || mStorage->CleanFinite;
+    }
     // 0 when untouched/zero; otherwise a monotonic process-wide identity
     // bumped before every mutable access.
     [[nodiscard]] uint64_t MutationIdentity() const noexcept {
@@ -987,6 +1037,7 @@ class Sm3dlPicaZeroDefaultArray final {
         } else if (!mStorage.IsUnique()) {
             mStorage.reset(new Storage(mStorage->Values));
         } else {
+            mStorage->CleanFinite = false;
             mStorage->MutationIdentity = NextMutationIdentity();
         }
         return mStorage->Values;
@@ -1032,6 +1083,7 @@ class Sm3dlPicaZeroDefaultArray final {
   private:
     struct Storage final {
         std::atomic<uint32_t> RefCount{1U};
+        bool CleanFinite = false;
         uint64_t MutationIdentity = NextMutationIdentity();
         Array Values{};
 

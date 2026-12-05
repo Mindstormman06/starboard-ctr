@@ -1193,19 +1193,56 @@ inline bool SameFloatRows3Bits(const std::array<float, 4>* a,
            SameFloatRowBits(a[2], b[2]);
 }
 
+inline uint32_t ActiveVertexFloatPageMask(
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current) noexcept {
+    if (previous.DeferredMetaValid.Value && current.DeferredMetaValid.Value) {
+        return previous.VertexFloatUniformNonZeroPageMask |
+               current.VertexFloatUniformNonZeroPageMask;
+    }
+    return 0x00FFFFFFU;
+}
+
+inline uint16_t ActiveLoaderMask(
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current) noexcept {
+    if (previous.DeferredMetaValid.Value && current.DeferredMetaValid.Value) {
+        return static_cast<uint16_t>(previous.NonZeroLoaderMask |
+                                     current.NonZeroLoaderMask);
+    }
+    return 0x0FFFU;
+}
+
 bool ContinuousVertexUniformValuesDiffer(
     const Sm3dlPicaVulkanDrawPlan& previous,
     const Sm3dlPicaVulkanDrawPlan& current) {
     const auto& before = previous.VertexShader.Uniforms.Floats;
     const auto& after = current.VertexShader.Uniforms.Floats;
-    // Rows [0, 0x59) are unconditionally continuous; check them in one SIMD pass.
-    if (FloatArraysDiffer(before[0].data(), after[0].data(), 0x59U * 4U)) {
-        return true;
+    static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(before)>> == 96U);
+    const uint32_t activePages = ActiveVertexFloatPageMask(previous, current);
+    // Rows [0, 0x59) are unconditionally continuous.
+    if (activePages == 0x00FFFFFFU) {
+        if (FloatArraysDiffer(before[0].data(), after[0].data(), 0x59U * 4U)) {
+            return true;
+        }
+    } else {
+        for (uint32_t pages = activePages & 0x003FFFFFU; pages != 0U;
+             pages &= pages - 1U) {
+            const size_t row = static_cast<size_t>(std::countr_zero(pages)) * 4U;
+            if (FloatArraysDiffer(before[row].data(), after[row].data(), 16U)) {
+                return true;
+            }
+        }
+        if ((activePages & (uint32_t{1U} << 22U)) != 0U &&
+            before[0x58U] != after[0x58U]) {
+            return true;
+        }
     }
     const bool nw4cView = gNw4cViewMatrixUniforms.load(std::memory_order_relaxed);
     const size_t limit = std::min(before.size(), nw4cView ? size_t{0x5DU} : size_t{0x5CU});
     for (size_t index = 0x59U; index < limit; ++index) {
-        if (!IsContinuousVertexUniform(index, nw4cView)) {
+        if (!IsContinuousVertexUniform(index, nw4cView) ||
+            (activePages & (uint32_t{1U} << (index >> 2U))) == 0U) {
             continue;
         }
         if (before[index] != after[index]) {
@@ -1239,7 +1276,7 @@ bool ContinuousFragmentUniformValuesDiffer(
                           228U)) {
         return true;
     }
-    if (!(prev.FogLut.IsZero() && cur.FogLut.IsZero()) &&
+    if (!(prev.FogLut.SameStorage(cur.FogLut) && prev.FogLut.IsCleanFinite()) &&
         FloatArraysDiffer(prev.FogLut.Values()[0].data(), cur.FogLut.Values()[0].data(),
                           prev.FogLut.Values().size() * 2U)) {
         return true;
@@ -1316,11 +1353,13 @@ double NormalizedVertexUniformDelta(
     double maximum = 0.0;
     const auto& before = previous.VertexShader.Uniforms.Floats;
     const auto& after = current.VertexShader.Uniforms.Floats;
+    static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(before)>> == 96U);
+    const uint32_t activePages = ActiveVertexFloatPageMask(previous, current);
     const bool nw4cView = gNw4cViewMatrixUniforms.load(std::memory_order_relaxed);
     const size_t limit = std::min(before.size(), nw4cView ? size_t{0x5DU} : size_t{0x5CU});
-    const size_t prefixLimit = std::min<size_t>(limit, 0x59U);
-    size_t index = 0;
-    for (; index + 4U <= prefixLimit; index += 4U) {
+    for (uint32_t pages = activePages & 0x003FFFFFU; pages != 0U;
+         pages &= pages - 1U) {
+        const size_t index = static_cast<size_t>(std::countr_zero(pages)) * 4U;
         uint32_t mask = DiffFloatRows4Mask(&before[index], &after[index]);
         while (mask != 0U) {
             const size_t k = static_cast<size_t>(std::countr_zero(mask));
@@ -1328,14 +1367,14 @@ double NormalizedVertexUniformDelta(
             mask &= mask - 1U;
         }
     }
-    for (; index < prefixLimit; ++index) {
-        if (!SameFloatRowBits(before[index], after[index])) {
-            UpdateRowNormalizedDelta(before[index], after[index], maximum);
-        }
+    if ((activePages & (uint32_t{1U} << 22U)) != 0U &&
+        !SameFloatRowBits(before[0x58U], after[0x58U])) {
+        UpdateRowNormalizedDelta(before[0x58U], after[0x58U], maximum);
     }
     const size_t tailStart = nw4cView ? size_t{0x59U} : size_t{0x5AU};
     for (size_t tail = tailStart; tail < limit; ++tail) {
-        if (!SameFloatRowBits(before[tail], after[tail])) {
+        if ((activePages & (uint32_t{1U} << (tail >> 2U))) != 0U &&
+            !SameFloatRowBits(before[tail], after[tail])) {
             UpdateRowNormalizedDelta(before[tail], after[tail], maximum);
         }
     }
@@ -1542,8 +1581,9 @@ bool HaveMatchingStructuralLayout(const Sm3dlPicaVulkanDrawPlan& previous,
     static_assert(offsetof(Sm3dlPicaVertexLoaderState, ByteStride) == 8U);
     static_assert(offsetof(Sm3dlPicaVertexLoaderState, ComponentCount) == 9U);
     static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) == 10U);
-    uint64_t loaderDiff = 0U;
-    for (size_t index = 0; index < previous.State.VertexInput.Loaders.size(); ++index) {
+    for (uint32_t bits = ActiveLoaderMask(previous, current); bits != 0U;
+         bits &= bits - 1U) {
+        const size_t index = static_cast<size_t>(std::countr_zero(bits));
         const auto& left = previous.State.VertexInput.Loaders[index];
         const auto& right = current.State.VertexInput.Loaders[index];
         const auto* lb = reinterpret_cast<const uint8_t*>(&left);
@@ -1553,10 +1593,12 @@ bool HaveMatchingStructuralLayout(const Sm3dlPicaVulkanDrawPlan& previous,
         std::memcpy(&r0, rb + 8U, 8U);
         std::memcpy(&l1, lb + 14U, 8U);
         std::memcpy(&r1, rb + 14U, 8U);
-        loaderDiff |= static_cast<uint64_t>(left.DataOffset ^ right.DataOffset) |
-                      (l0 ^ r0) | (l1 ^ r1);
+        if ((static_cast<uint64_t>(left.DataOffset ^ right.DataOffset) |
+             (l0 ^ r0) | (l1 ^ r1)) != 0U) {
+            return false;
+        }
     }
-    return loaderDiff == 0U;
+    return true;
 }
 
 bool HaveMatchingPipelineLayout(const Sm3dlPicaVulkanDrawPlan& previous,
@@ -2622,34 +2664,38 @@ std::array<uint64_t, 2> ComputeGroupActiveUniformRows(
     std::span<const VisualKeyedDraw> currentIndices,
     bool nw4cView) noexcept {
     std::array<uint64_t, 2> activeRows{};
-    const auto& ref = previousDraws[previousIndices[0].second].VertexShader.Uniforms.Floats;
+    const auto& refPlan = previousDraws[previousIndices[0].second];
+    const auto& ref = refPlan.VertexShader.Uniforms.Floats;
+    static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(ref)>> == 96U);
     const size_t limit = std::min(ref.size(), nw4cView ? size_t{0x5DU} : size_t{0x5CU});
-    const size_t prefixLimit = std::min<size_t>(limit, 0x59U);
     const size_t tailStart = nw4cView ? size_t{0x59U} : size_t{0x5AU};
-    const auto accumulate = [&](const std::array<std::array<float, 4>, 96>& floats) noexcept {
-        size_t index = 0;
-        for (; index + 4U <= prefixLimit; index += 4U) {
+    const auto accumulate = [&](const Sm3dlPicaVulkanDrawPlan& drawPlan) noexcept {
+        const auto& floats = drawPlan.VertexShader.Uniforms.Floats;
+        const uint32_t activePages = ActiveVertexFloatPageMask(refPlan, drawPlan);
+        for (uint32_t pages = activePages & 0x003FFFFFU; pages != 0U;
+             pages &= pages - 1U) {
+            const size_t index = static_cast<size_t>(std::countr_zero(pages)) * 4U;
             const uint32_t mask = DiffFloatRows4Mask(&ref[index], &floats[index]);
             if (mask != 0U) {
                 activeRows[index >> 6U] |= static_cast<uint64_t>(mask) << (index & 63U);
             }
         }
-        for (; index < prefixLimit; ++index) {
-            if (!SameFloatRowBits(ref[index], floats[index])) {
-                activeRows[index >> 6U] |= uint64_t{1} << (index & 63U);
-            }
+        if ((activePages & (uint32_t{1U} << 22U)) != 0U &&
+            !SameFloatRowBits(ref[0x58U], floats[0x58U])) {
+            activeRows[0x58U >> 6U] |= uint64_t{1} << (0x58U & 63U);
         }
         for (size_t tail = tailStart; tail < limit; ++tail) {
-            if (!SameFloatRowBits(ref[tail], floats[tail])) {
+            if ((activePages & (uint32_t{1U} << (tail >> 2U))) != 0U &&
+                !SameFloatRowBits(ref[tail], floats[tail])) {
                 activeRows[tail >> 6U] |= uint64_t{1} << (tail & 63U);
             }
         }
     };
     for (size_t i = 1U; i < previousIndices.size(); ++i) {
-        accumulate(previousDraws[previousIndices[i].second].VertexShader.Uniforms.Floats);
+        accumulate(previousDraws[previousIndices[i].second]);
     }
     for (size_t j = 0U; j < currentIndices.size(); ++j) {
-        accumulate(currentDraws[currentIndices[j].second].VertexShader.Uniforms.Floats);
+        accumulate(currentDraws[currentIndices[j].second]);
     }
     return activeRows;
 }
@@ -3100,13 +3146,23 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
         ContinuousVertexUniformAnalysis result;
         const auto& before = previousDraw.VertexShader.Uniforms.Floats;
         const auto& after = currentDraw.VertexShader.Uniforms.Floats;
+        static_assert(std::tuple_size_v<std::remove_cvref_t<decltype(before)>> == 96U);
+        const uint32_t activePages = ActiveVertexFloatPageMask(previousDraw, currentDraw);
         if (!needDelta) {
             result.Differ = ContinuousVertexUniformValuesDiffer(previousDraw, currentDraw);
             if (result.Differ && needQuiet) {
                 const size_t rows = std::min<size_t>({before.size(), after.size(), 0x56U});
-                for (size_t row = 0; row < rows; ++row) {
-                    if (!(std::abs(before[row][3] - after[row][3]) < kPlaceQuietMove)) {
-                        result.Quiet = false;
+                for (uint32_t pages = activePages & 0x003FFFFFU; pages != 0U;
+                     pages &= pages - 1U) {
+                    const size_t base = static_cast<size_t>(std::countr_zero(pages)) * 4U;
+                    const size_t end = std::min<size_t>(base + 4U, rows);
+                    for (size_t row = base; row < end; ++row) {
+                        if (!(std::abs(before[row][3] - after[row][3]) < kPlaceQuietMove)) {
+                            result.Quiet = false;
+                            break;
+                        }
+                    }
+                    if (!result.Quiet) {
                         break;
                     }
                 }
@@ -3114,7 +3170,6 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
             return result;
         }
         const size_t limit = std::min(before.size(), nw4cView ? size_t{0x5DU} : size_t{0x5CU});
-        const size_t prefixLimit = std::min<size_t>(limit, 0x59U);
         const size_t quietEnd = needQuiet ? std::min<size_t>(limit, 0x56U) : 0U;
         uint64_t equalRowNonFinite = 0ULL;
         const auto accumulateRowNonFinite = [&equalRowNonFinite](const std::array<float, 4>& row) noexcept {
@@ -3143,8 +3198,9 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
         const __m128i expAdd = _mm_set1_epi32(0x00800000);
         __m128i equalVecNonFinite = _mm_setzero_si128();
 #endif
-        size_t index = 0;
-        for (; index + 4U <= prefixLimit; index += 4U) {
+        for (uint32_t pages = activePages & 0x003FFFFFU; pages != 0U;
+             pages &= pages - 1U) {
+            const size_t index = static_cast<size_t>(std::countr_zero(pages)) * 4U;
             const uint32_t diffMask = DiffFloatRows4Mask(&before[index], &after[index]);
             if (diffMask == 0U) {
                 if (!result.Differ || index < quietEnd) {
@@ -3190,17 +3246,20 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
                 }
             }
         }
-        for (; index < prefixLimit; ++index) {
-            if (SameFloatRowBits(before[index], after[index])) {
-                if (!result.Differ || index < quietEnd) {
-                    accumulateRowNonFinite(after[index]);
+        if ((activePages & (uint32_t{1U} << 22U)) != 0U) {
+            if (SameFloatRowBits(before[0x58U], after[0x58U])) {
+                if (!result.Differ) {
+                    accumulateRowNonFinite(after[0x58U]);
                 }
-                continue;
+            } else {
+                handleDifferingRow(0x58U);
             }
-            handleDifferingRow(index);
         }
         const size_t tailStart = nw4cView ? size_t{0x59U} : size_t{0x5AU};
         for (size_t tail = tailStart; tail < limit; ++tail) {
+            if ((activePages & (uint32_t{1U} << (tail >> 2U))) == 0U) {
+                continue;
+            }
             if (SameFloatRowBits(before[tail], after[tail])) {
                 if (!result.Differ || tail < quietEnd) {
                     accumulateRowNonFinite(after[tail]);
@@ -3241,20 +3300,43 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
         const bool isTopTarget =
             currentDraw.State.Framebuffer.ColorPhysicalAddress == topTargetAddress;
         VisualDrawDeltaFlags delta;
-        bool hasPerInstance = false;
-        for (const auto& binding : currentDraw.VertexBindings) {
-            if (binding.InputRate == Sm3dlPicaVertexInputRate::PerInstance) {
-                hasPerInstance = true;
-                break;
+        const bool checkPerVertex =
+            PerVertexBlendAllowed(currentDraw) &&
+            previousDraw.BaseVertex == currentDraw.BaseVertex &&
+            EqualIndexBytes(previousDraw, currentDraw);
+        bool perInstanceCandidateDiff = false;
+        bool perVertexCandidateDiff = false;
+        for (size_t idx = 0; idx < currentDraw.VertexBindings.size(); ++idx) {
+            const auto& right = currentDraw.VertexBindings[idx];
+            if (right.InputRate == Sm3dlPicaVertexInputRate::PerInstance) {
+                if (!perInstanceCandidateDiff) {
+                    const auto* left =
+                        FindVertexBindingHint(previousDraw, right.Binding, idx);
+                    if (left != nullptr &&
+                        left->InputRate == Sm3dlPicaVertexInputRate::PerInstance &&
+                        left->ByteStride == right.ByteStride &&
+                        !EqualBindingBytes(*left, right)) {
+                        perInstanceCandidateDiff = true;
+                    }
+                }
+            } else if (checkPerVertex && !perVertexCandidateDiff &&
+                       right.InputRate == Sm3dlPicaVertexInputRate::PerVertex) {
+                const auto* left =
+                    FindVertexBindingHint(previousDraw, right.Binding, idx);
+                if (left != nullptr &&
+                    left->InputRate == Sm3dlPicaVertexInputRate::PerVertex &&
+                    left->ByteStride == right.ByteStride &&
+                    !EqualBindingBytes(*left, right)) {
+                    perVertexCandidateDiff = true;
+                }
             }
         }
         delta.PerInstanceVertex =
-            hasPerInstance &&
-            InterpolatableVertexValuesDiffer(previousDraw, currentDraw, Sm3dlPicaVertexInputRate::PerInstance);
+            perInstanceCandidateDiff &&
+            InterpolatableVertexValuesDiffer(
+                previousDraw, currentDraw, Sm3dlPicaVertexInputRate::PerInstance);
         delta.PerVertex =
-            PerVertexBlendAllowed(currentDraw) &&
-            previousDraw.BaseVertex == currentDraw.BaseVertex &&
-            EqualIndexBytes(previousDraw, currentDraw) &&
+            perVertexCandidateDiff &&
             InterpolatableVertexValuesDiffer(
                 previousDraw, currentDraw, Sm3dlPicaVertexInputRate::PerVertex);
         const ContinuousVertexUniformAnalysis vertexUniformAnalysis =
@@ -6701,11 +6783,12 @@ void InterpolateVisualFragmentUniforms(
             InterpolateFinite(prev.FogColor[component],
                               cur.FogColor[component], alpha);
     }
-    if ((prev.FogLut.IsZero() && cur.FogLut.IsZero()) ||
+    if ((prev.FogLut.SameStorage(cur.FogLut) &&
+         (endpoint || prev.FogLut.IsCleanFinite())) ||
         SameInterpolatedFloatBlock(prev.FogLut.Values(), cur.FogLut.Values(),
                                    endpoint)) {
         if (!initializedFromCurrent &&
-            !(prev.FogLut.IsZero() && cur.FogLut.IsZero() && fragmentUniforms.FogLut.IsZero())) {
+            !fragmentUniforms.FogLut.SameStorage(cur.FogLut)) {
             fragmentUniforms.FogLut = cur.FogLut;
         }
     } else {
@@ -7942,8 +8025,14 @@ uint64_t ComputeSm3dlPicaVisualDrawIdentityFromSplit(
                   offsetof(Sm3dlPicaVertexLoaderState, ByteStride) == 8U &&
                   offsetof(Sm3dlPicaVertexLoaderState, ComponentCount) == 9U &&
                   offsetof(Sm3dlPicaVertexLoaderState, Components) == 10U);
-    size_t zeroLoaders = 0;
-    for (const auto& loader : state.VertexInput.Loaders) {
+    const uint32_t activeLoaderMask =
+        (&state == &plan.State && plan.DeferredMetaValid.Value)
+            ? static_cast<uint32_t>(plan.NonZeroLoaderMask)
+            : 0x0FFFU;
+    size_t prevIndex = 0;
+    for (uint32_t bits = activeLoaderMask; bits != 0U; bits &= bits - 1U) {
+        const size_t index = static_cast<size_t>(std::countr_zero(bits));
+        const auto& loader = state.VertexInput.Loaders[index];
         uint64_t w0 = 0U;
         uint64_t w1 = 0U;
         uint64_t w2 = 0U;
@@ -7951,13 +8040,13 @@ uint64_t ComputeSm3dlPicaVisualDrawIdentityFromSplit(
         std::memcpy(&w1, &loader.ByteStride, 8U);
         std::memcpy(&w2, loader.Components.data() + 4U, 8U);
         if ((w0 | w1 | w2) == 0U) {
-            ++zeroLoaders;
             continue;
         }
-        if (zeroLoaders != 0U) {
-            hash *= kFnvPrimePow22[zeroLoaders];
-            zeroLoaders = 0;
+        const size_t zeroRun = index - prevIndex;
+        if (zeroRun != 0U) {
+            hash *= kFnvPrimePow22[zeroRun];
         }
+        prevIndex = index + 1U;
         HashValue(hash, loader.PhysicalAddress);
         HashValue(hash, loader.DataOffset);
         HashValue(hash, loader.ByteStride);
@@ -7983,8 +8072,8 @@ uint64_t ComputeSm3dlPicaVisualDrawIdentityFromSplit(
             }
         }
     }
-    if (zeroLoaders != 0U) {
-        hash *= kFnvPrimePow22[zeroLoaders];
+    if (prevIndex < 12U) {
+        hash *= kFnvPrimePow22[12U - prevIndex];
     }
     for (const auto& texture : plan.Textures) {
         HashValue(hash, texture.Slot);

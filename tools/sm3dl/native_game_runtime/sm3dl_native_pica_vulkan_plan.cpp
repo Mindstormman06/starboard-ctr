@@ -169,6 +169,28 @@ uint64_t DefaultFixedBindingHash() noexcept {
   return hash;
 }
 
+uint16_t ComputeFullNonZeroLoaderMask(
+    const std::array<Sm3dlPicaVertexLoaderState, 12>& loaders) noexcept {
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, DataOffset) == 0U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, PhysicalAddress) == 4U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, ByteStride) == 8U);
+    uint16_t mask = 0U;
+    for (size_t i = 0; i < 12U; ++i) {
+        const auto& loader = loaders[i];
+        uint64_t addrPair = 0U;
+        uint64_t lo = 0U;
+        uint64_t hi = 0U;
+        std::memcpy(&addrPair, &loader.DataOffset, 8U);
+        std::memcpy(&lo, &loader.ByteStride, 8U);
+        std::memcpy(&hi, &loader.ByteStride + 6U, 8U);
+        hi >>= 16U;
+        if ((addrPair | lo | hi) != 0U) {
+            mask |= static_cast<uint16_t>(1U << i);
+        }
+    }
+    return mask;
+}
+
 void ResolveRasterAndPipelineIds(
     const Sm3dlPicaDrawPacket& packet,
     const Sm3dlPicaDecodedDrawState& state,
@@ -176,11 +198,15 @@ void ResolveRasterAndPipelineIds(
     uint64_t fragmentProgramId,
     Sm3dlPicaVulkanShaderSourceCache& shaderCache,
     uint64_t& rasterStateIdOut,
-    uint64_t& pipelineIdOut) {
+    uint64_t& pipelineIdOut,
+    uint16_t* fullNonZeroLoaderMaskOut = nullptr) {
     static_assert(std::endian::native == std::endian::little);
     static_assert(sizeof(Sm3dlPicaVertexAttributeState) == 3U &&
                   alignof(Sm3dlPicaVertexAttributeState) == 1U);
     static_assert(sizeof(state.VertexInput.Attributes) == 48U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, DataOffset) == 0U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, PhysicalAddress) == 4U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, ByteStride) == 8U);
     static_assert(offsetof(Sm3dlPicaVertexLoaderState, ComponentCount) ==
                   offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 1U);
     static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) ==
@@ -266,17 +292,26 @@ void ResolveRasterAndPipelineIds(
 
     std::array<Sm3dlPicaVulkanCachedRasterState::LoaderWords, 12> activeLoaders;
     uint16_t nonZeroLoaderMask = 0U;
+    uint32_t addrNonZeroMask = 0U;
     for (size_t i = 0; i < 12U; ++i) {
-        const uint8_t* ptr = &state.VertexInput.Loaders[i].ByteStride;
+        const auto& loader = state.VertexInput.Loaders[i];
+        const uint8_t* ptr = &loader.ByteStride;
+        uint64_t addrPair = 0U;
         uint64_t lo = 0U;
         uint64_t hi = 0U;
+        std::memcpy(&addrPair, &loader.DataOffset, 8U);
         std::memcpy(&lo, ptr, 8U);
         std::memcpy(&hi, ptr + 6U, 8U);
         hi >>= 16U;
+        addrNonZeroMask |= static_cast<uint32_t>(addrPair != 0U) << i;
         if ((lo | hi) != 0U) {
             nonZeroLoaderMask |= static_cast<uint16_t>(1U << i);
             activeLoaders[i] = {lo, hi};
         }
+    }
+    if (fullNonZeroLoaderMaskOut != nullptr) {
+        *fullNonZeroLoaderMaskOut =
+            static_cast<uint16_t>(nonZeroLoaderMask | addrNonZeroMask);
     }
 
     const uint64_t meta =
@@ -787,6 +822,8 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
             ComputeSm3dlPicaVertexShaderStateKey(submission.Packet);
     }
 
+    const bool prevFloatPageMaskValid =
+        ConsumeResources && plan.DeferredMetaValid.Value;
     if (vertexEntry != nullptr && vertexEntry->HasSource &&
         vertexEntry->ParametricVertex == parametricVertex) {
         plan.VertexShader.StateKey = vertexShaderKey;
@@ -794,9 +831,17 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         plan.VertexShader.SourceIdentity = vertexEntry->Identity;
         AssignSharedPtr(plan.VertexShader.TemporalProgram,
                         vertexEntry->TemporalProgram);
-        PopulateSm3dlPicaVertexUniformState(
-            submission.Packet, plan.VertexShader.Uniforms,
-            submission.State.Framebuffer.Flipped ? 1 : 0);
+        if constexpr (ConsumeResources) {
+            PopulateSm3dlPicaVertexUniformState(
+                submission.Packet, plan.VertexShader.Uniforms,
+                submission.State.Framebuffer.Flipped ? 1 : 0,
+                &plan.VertexFloatUniformNonZeroPageMask,
+                prevFloatPageMaskValid);
+        } else {
+            PopulateSm3dlPicaVertexUniformState(
+                submission.Packet, plan.VertexShader.Uniforms,
+                submission.State.Framebuffer.Flipped ? 1 : 0);
+        }
         ++shaderCache->VertexHits;
     } else {
         const auto cachedVertex =
@@ -825,15 +870,28 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                 vertexEntry->Identity = plan.VertexShader.SourceIdentity;
                 vertexEntry->TemporalProgram = plan.VertexShader.TemporalProgram;
             }
-            PopulateSm3dlPicaVertexUniformState(
-                submission.Packet, plan.VertexShader.Uniforms,
-                submission.State.Framebuffer.Flipped ? 1 : 0);
+            if constexpr (ConsumeResources) {
+                PopulateSm3dlPicaVertexUniformState(
+                    submission.Packet, plan.VertexShader.Uniforms,
+                    submission.State.Framebuffer.Flipped ? 1 : 0,
+                    &plan.VertexFloatUniformNonZeroPageMask,
+                    prevFloatPageMaskValid);
+            } else {
+                PopulateSm3dlPicaVertexUniformState(
+                    submission.Packet, plan.VertexShader.Uniforms,
+                    submission.State.Framebuffer.Flipped ? 1 : 0);
+            }
             ++shaderCache->VertexHits;
         } else {
             if (!GenerateSm3dlPicaVertexShader(
                     submission.Packet, submission.State, plan.VertexShader,
                     error, parametricVertex)) {
                 return false;
+            }
+            if constexpr (ConsumeResources) {
+                plan.VertexFloatUniformNonZeroPageMask =
+                    submission.Packet.VertexShader.FloatUniforms
+                        .NonZeroPageMask();
             }
             if (shaderCache != nullptr) {
                 plan.SharedVertexShaderSource =
@@ -1164,20 +1222,34 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         }
     }
 
+    uint16_t fullNonZeroLoaderMask = 0x0FFFU;
     if (shaderCache != nullptr) {
         uint64_t rasterStateId = 0U;
         uint64_t pipelineId = 0U;
         ResolveRasterAndPipelineIds(
             submission.Packet, submission.State,
             canonicalVertexProgramId, canonicalFragmentProgramId,
-            *shaderCache, rasterStateId, pipelineId);
+            *shaderCache, rasterStateId, pipelineId,
+            ConsumeResources ? &fullNonZeroLoaderMask : nullptr);
         plan.CanonicalIdentity = BuildSm3dlPicaCanonicalDrawIdentity(
             submission.Packet, submission.State,
             canonicalVertexProgramId, canonicalFragmentProgramId,
             rasterStateId, pipelineId);
     } else {
+        if constexpr (ConsumeResources) {
+            fullNonZeroLoaderMask =
+                ComputeFullNonZeroLoaderMask(submission.State.VertexInput.Loaders);
+        }
         plan.CanonicalIdentity = BuildSm3dlPicaCanonicalDrawIdentity(
             submission.Packet, submission.State);
+    }
+    if constexpr (ConsumeResources) {
+        plan.NonZeroLoaderMask = fullNonZeroLoaderMask;
+        plan.DeferredMetaValid.Value = true;
+    } else {
+        plan.DeferredMetaValid.Value = false;
+        plan.NonZeroLoaderMask = 0x0FFFU;
+        plan.VertexFloatUniformNonZeroPageMask = 0x00FFFFFFU;
     }
 
     if constexpr (CopyState) {

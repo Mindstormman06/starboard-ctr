@@ -1205,7 +1205,9 @@ uint64_t ComputeSm3dlPicaVertexShaderStateKey(
 void PopulateSm3dlPicaVertexUniformState(
     const Sm3dlPicaDrawPacket& packet,
     Sm3dlPicaVertexUniformState& uniforms,
-    int32_t flipViewport) noexcept {
+    int32_t flipViewport,
+    uint32_t* nonZeroFloatPageMask,
+    bool prevFloatPageMaskValid) noexcept {
     static_assert(sizeof(packet.VertexShader.BooleanUniforms) == 16U);
     static_assert(sizeof(packet.VertexShader.IntegerUniforms) == 16U);
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -1291,7 +1293,12 @@ void PopulateSm3dlPicaVertexUniformState(
         }
     }
 #endif
-    packet.VertexShader.FloatUniforms.CopyTo(uniforms.Floats);
+    if (nonZeroFloatPageMask != nullptr) {
+        packet.VertexShader.FloatUniforms.CopyToTrackingZeroPages(
+            uniforms.Floats, *nonZeroFloatPageMask, prevFloatPageMaskValid);
+    } else {
+        packet.VertexShader.FloatUniforms.CopyTo(uniforms.Floats);
+    }
 }
 
 Sm3dlPicaVertexUniformState BuildSm3dlPicaVertexUniformState(
