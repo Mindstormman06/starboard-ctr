@@ -5279,30 +5279,38 @@ struct DecomposedPolar3x4 {
     return true;
 }
 
-// Whether TryDecomposePolar3x4 succeeds for these three rows, remembered by
-// their exact bits. The palette scan asks it for every unchanged bone slot
-// that is not a pure rotation; in World 3-2 that was 57% of all
-// decompositions (bones with scale that stand still give the same rows
-// picture after picture). The answer depends only on the 48 bytes, so a hit
-// gives exactly the decomposition's answer (B37).
-bool PolarDecomposableCached(const std::array<float, 4>* rows) noexcept {
+// TryDecomposePolar3x4 remembered by the three rows' exact bits (B37). The
+// palette scan asks it for every unchanged bone slot that is not a pure
+// rotation (57% of all decompositions in World 3-2: bones with scale that
+// stand still), and a polar blend decomposes the bone's matrices of two game
+// steps, the newer of which is the older one of the next step's blend. The
+// result depends only on the 48 bytes, so a hit returns exactly what the
+// decomposition returned for them.
+bool TryDecomposePolar3x4Cached(const std::array<float, 4>* rows, DecomposedPolar3x4& out) noexcept {
     struct Entry {
         std::array<uint32_t, 12> Bits{};
         bool Used = false;
         bool Decomposable = false;
+        DecomposedPolar3x4 Polar{};
     };
-    thread_local std::array<Entry, 256> cache{};
+    thread_local std::array<Entry, 512> cache{};
     std::array<uint32_t, 12> bits;
     for (size_t row = 0; row < 3U; ++row) std::memcpy(bits.data() + row * 4U, rows[row].data(), 16U);
     uint64_t hash = 0xcbf29ce484222325ULL;
     for (const uint32_t word : bits) hash = (hash ^ word) * 0x100000001b3ULL;
-    Entry& entry = cache[static_cast<size_t>((hash ^ (hash >> 32U)) & 255U)];
-    if (entry.Used && entry.Bits == bits) return entry.Decomposable;
-    DecomposedPolar3x4 unusedPolar;
-    entry.Decomposable = TryDecomposePolar3x4(rows, unusedPolar);
-    entry.Bits = bits;
-    entry.Used = true;
+    Entry& entry = cache[static_cast<size_t>((hash ^ (hash >> 32U)) & 511U)];
+    if (!entry.Used || entry.Bits != bits) {
+        entry.Decomposable = TryDecomposePolar3x4(rows, entry.Polar);
+        entry.Bits = bits;
+        entry.Used = true;
+    }
+    if (entry.Decomposable) out = entry.Polar;
     return entry.Decomposable;
+}
+
+bool PolarDecomposableCached(const std::array<float, 4>* rows) noexcept {
+    DecomposedPolar3x4 unusedPolar;
+    return TryDecomposePolar3x4Cached(rows, unusedPolar);
 }
 
 [[gnu::noinline]] bool InterpolatePolarTransform3x4(
@@ -5311,8 +5319,8 @@ bool PolarDecomposableCached(const std::array<float, 4>* rows) noexcept {
     float alpha, std::array<std::array<float, 4>, 3>& outRows,
     float* absQuatDotOut = nullptr) noexcept {
     DecomposedPolar3x4 a, b;
-    if (!TryDecomposePolar3x4(before, a) ||
-        !TryDecomposePolar3x4(after, b) ||
+    if (!TryDecomposePolar3x4Cached(before, a) ||
+        !TryDecomposePolar3x4Cached(after, b) ||
         a.Reflected != b.Reflected) {
         return false;
     }
@@ -5611,7 +5619,7 @@ void ApplyRigidUniformMatrixGroups(
                                   float* absQuatDotOut = nullptr) noexcept -> bool {
         if (RowsEqual(a[0], b[0]) && RowsEqual(a[1], b[1]) && RowsEqual(a[2], b[2])) {
             DecomposedPolar3x4 unusedPolar;
-            if (!IsRigidTransform3x3(a) && !TryDecomposePolar3x4(a, unusedPolar)) {
+            if (!IsRigidTransform3x3(a) && !TryDecomposePolar3x4Cached(a, unusedPolar)) {
                 return false;
             }
             out[0] = a[0];
