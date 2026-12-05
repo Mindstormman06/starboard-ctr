@@ -518,7 +518,7 @@ if(SM3DL_ENABLE_CPU_PHASE_PROBE)
 endif()
 
 set(_sm3dl_vulkan_hosts
-    sm3dl_sm3dl_module_host
+    sm3dl_module_host
     sm3dl_native_game)
 if(SM3DL_ENABLE_VULKAN_RENDERER AND TARGET three_ds_recomp_shaderc)
     if(TARGET sm3dl_native_pica_default_pack)

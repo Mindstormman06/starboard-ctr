@@ -137,24 +137,24 @@ set_property(TARGET sm3dl_native_a32_ctr_service_host PROPERTY FOLDER Tools)
 add_dependencies(sm3dl_native_a32_ctr_host ctr_open_source_archives_data)
 add_dependencies(sm3dl_native_a32_ctr_service_host ctr_open_source_archives_data)
 
-add_library(sm3dl_sm3dl_pica_client_bridge STATIC EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_client_bridge.cpp
+add_library(sm3dl_pica_client_bridge STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_pica_client_bridge.cpp
 )
-target_include_directories(sm3dl_sm3dl_pica_client_bridge PUBLIC
+target_include_directories(sm3dl_pica_client_bridge PUBLIC
     tools/sm3dl/native_game_runtime
 )
-target_link_libraries(sm3dl_sm3dl_pica_client_bridge PUBLIC
+target_link_libraries(sm3dl_pica_client_bridge PUBLIC
     sm3dl_module)
-target_compile_options(sm3dl_sm3dl_pica_client_bridge PRIVATE
+target_compile_options(sm3dl_pica_client_bridge PRIVATE
     "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    target_compile_definitions(sm3dl_sm3dl_pica_client_bridge PRIVATE
+    target_compile_definitions(sm3dl_pica_client_bridge PRIVATE
         NOMINMAX)
-    set_property(TARGET sm3dl_sm3dl_pica_client_bridge PROPERTY
+    set_property(TARGET sm3dl_pica_client_bridge PROPERTY
         MSVC_RUNTIME_LIBRARY
         "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
-set_property(TARGET sm3dl_sm3dl_pica_client_bridge PROPERTY FOLDER Tools)
+set_property(TARGET sm3dl_pica_client_bridge PROPERTY FOLDER Tools)
 
 if (SM3DL_DIRECT_AOT_PLUGIN)
     add_library(sm3dl_title_aot_stub SHARED EXCLUDE_FROM_ALL
@@ -195,7 +195,7 @@ if (SM3DL_WHOLE_AOT_PRODUCT_MODE AND
         sm3dl_native_a32_process_image
         sm3dl_native_a32_ctr_service_host
         sm3dl_ui_topscreen
-        sm3dl_sm3dl_pica_client_bridge
+        sm3dl_pica_client_bridge
         sm3dl_module
         nlohmann_json::nlohmann_json)
     if (SM3DL_DIRECT_AOT_PLUGIN)
@@ -228,21 +228,21 @@ if (SM3DL_WHOLE_AOT_PRODUCT_MODE AND
     sm3dl_target_defaults(sm3dl_game_module_smoke NO_WARNING_OVERRIDE FOLDER Tests)
 endif()
 
-add_executable(sm3dl_sm3dl_pica_client_bridge_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_client_bridge_tests.cpp
+add_executable(sm3dl_pica_client_bridge_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_pica_client_bridge_tests.cpp
 )
-target_link_libraries(sm3dl_sm3dl_pica_client_bridge_tests PRIVATE
-    sm3dl_sm3dl_pica_client_bridge)
-target_compile_options(sm3dl_sm3dl_pica_client_bridge_tests PRIVATE
+target_link_libraries(sm3dl_pica_client_bridge_tests PRIVATE
+    sm3dl_pica_client_bridge)
+target_compile_options(sm3dl_pica_client_bridge_tests PRIVATE
     "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    target_compile_definitions(sm3dl_sm3dl_pica_client_bridge_tests PRIVATE
+    target_compile_definitions(sm3dl_pica_client_bridge_tests PRIVATE
         NOMINMAX)
-    set_property(TARGET sm3dl_sm3dl_pica_client_bridge_tests PROPERTY
+    set_property(TARGET sm3dl_pica_client_bridge_tests PROPERTY
         MSVC_RUNTIME_LIBRARY
         "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
-set_property(TARGET sm3dl_sm3dl_pica_client_bridge_tests PROPERTY
+set_property(TARGET sm3dl_pica_client_bridge_tests PROPERTY
     FOLDER Tests)
 
 add_executable(sm3dl_native_a32_process_tests EXCLUDE_FROM_ALL

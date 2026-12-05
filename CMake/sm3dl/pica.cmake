@@ -42,36 +42,36 @@ target_link_libraries(sm3dl_native_pica_frontend PUBLIC
     nlohmann_json::nlohmann_json)
 sm3dl_target_defaults(sm3dl_native_pica_frontend FOLDER Tools)
 
-add_library(sm3dl_sm3dl_pica_service STATIC EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_host.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_memory.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_service.cpp
+add_library(sm3dl_pica_service STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_pica_host.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_pica_memory.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_pica_service.cpp
 )
-target_include_directories(sm3dl_sm3dl_pica_service PUBLIC
+target_include_directories(sm3dl_pica_service PUBLIC
     tools/sm3dl/native_game_runtime
 )
-target_link_libraries(sm3dl_sm3dl_pica_service PUBLIC
+target_link_libraries(sm3dl_pica_service PUBLIC
     sm3dl_module
     sm3dl_native_pica_submission
 )
-target_compile_options(sm3dl_sm3dl_pica_service PRIVATE
+target_compile_options(sm3dl_pica_service PRIVATE
     "${WARNING_OVERRIDE}")
-sm3dl_target_defaults(sm3dl_sm3dl_pica_service NO_WARNING_OVERRIDE FOLDER Tools)
+sm3dl_target_defaults(sm3dl_pica_service NO_WARNING_OVERRIDE FOLDER Tools)
 
-add_executable(sm3dl_sm3dl_pica_service_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_service_tests.cpp
+add_executable(sm3dl_pica_service_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_pica_service_tests.cpp
 )
-target_link_libraries(sm3dl_sm3dl_pica_service_tests PRIVATE
-    sm3dl_sm3dl_pica_service)
-target_compile_options(sm3dl_sm3dl_pica_service_tests PRIVATE
+target_link_libraries(sm3dl_pica_service_tests PRIVATE
+    sm3dl_pica_service)
+target_compile_options(sm3dl_pica_service_tests PRIVATE
     "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    target_compile_definitions(sm3dl_sm3dl_pica_service_tests PRIVATE
+    target_compile_definitions(sm3dl_pica_service_tests PRIVATE
         NOMINMAX)
-    set_property(TARGET sm3dl_sm3dl_pica_service_tests PROPERTY
+    set_property(TARGET sm3dl_pica_service_tests PROPERTY
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
-set_property(TARGET sm3dl_sm3dl_pica_service_tests PROPERTY FOLDER Tests)
+set_property(TARGET sm3dl_pica_service_tests PROPERTY FOLDER Tests)
 
 add_executable(sm3dl_native_pica_frontend_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_pica_frontend/sm3dl_native_pica_frontend_tests.cpp
@@ -622,19 +622,19 @@ target_link_libraries(sm3dl_pica_draw_copy_equivalence_tests PRIVATE
     sm3dl_native_pica_vulkan_bridge)
 sm3dl_target_defaults(sm3dl_pica_draw_copy_equivalence_tests FOLDER Tests)
 
-add_library(sm3dl_sm3dl_pica_renderer STATIC EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_batch.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_renderer.cpp
+add_library(sm3dl_pica_renderer STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_pica_batch.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_pica_renderer.cpp
 )
-target_include_directories(sm3dl_sm3dl_pica_renderer PUBLIC
+target_include_directories(sm3dl_pica_renderer PUBLIC
     tools/sm3dl/native_game_runtime
 )
-target_link_libraries(sm3dl_sm3dl_pica_renderer PUBLIC
-    sm3dl_sm3dl_pica_service
+target_link_libraries(sm3dl_pica_renderer PUBLIC
+    sm3dl_pica_service
     sm3dl_native_pica_vulkan_bridge)
-target_compile_options(sm3dl_sm3dl_pica_renderer PRIVATE
+target_compile_options(sm3dl_pica_renderer PRIVATE
     "${WARNING_OVERRIDE}")
-sm3dl_target_defaults(sm3dl_sm3dl_pica_renderer NO_WARNING_OVERRIDE FOLDER Tools)
+sm3dl_target_defaults(sm3dl_pica_renderer NO_WARNING_OVERRIDE FOLDER Tools)
 
 add_library(sm3dl_forge_content_filesystem STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_forge_content_filesystem.cpp)
@@ -653,59 +653,59 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
 endif()
 set_property(TARGET sm3dl_forge_content_filesystem PROPERTY FOLDER Tools)
 
-add_executable(sm3dl_sm3dl_pica_batch_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_batch_tests.cpp
+add_executable(sm3dl_pica_batch_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_pica_batch_tests.cpp
 )
-target_link_libraries(sm3dl_sm3dl_pica_batch_tests PRIVATE
-    sm3dl_sm3dl_pica_renderer)
-target_compile_options(sm3dl_sm3dl_pica_batch_tests PRIVATE
+target_link_libraries(sm3dl_pica_batch_tests PRIVATE
+    sm3dl_pica_renderer)
+target_compile_options(sm3dl_pica_batch_tests PRIVATE
     "${WARNING_OVERRIDE}")
-sm3dl_target_defaults(sm3dl_sm3dl_pica_batch_tests NO_WARNING_OVERRIDE FOLDER Tests)
+sm3dl_target_defaults(sm3dl_pica_batch_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
-add_executable(sm3dl_sm3dl_pica_renderer_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_pica_renderer_tests.cpp
+add_executable(sm3dl_pica_renderer_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_pica_renderer_tests.cpp
 )
-target_link_libraries(sm3dl_sm3dl_pica_renderer_tests PRIVATE
-    sm3dl_sm3dl_pica_renderer)
-target_compile_options(sm3dl_sm3dl_pica_renderer_tests PRIVATE
+target_link_libraries(sm3dl_pica_renderer_tests PRIVATE
+    sm3dl_pica_renderer)
+target_compile_options(sm3dl_pica_renderer_tests PRIVATE
     "${WARNING_OVERRIDE}")
-sm3dl_target_defaults(sm3dl_sm3dl_pica_renderer_tests NO_WARNING_OVERRIDE FOLDER Tests)
+sm3dl_target_defaults(sm3dl_pica_renderer_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 # Developer vertical for a private Forge-produced title module. The host is
 # deliberately independent of sm3dl_game_module: public runtime builds do not
 # link any user-derived title image and load it only through the stable ABI.
-add_executable(sm3dl_sm3dl_module_host EXCLUDE_FROM_ALL
+add_executable(sm3dl_module_host EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_audio_player_backend.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_input_backend.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_input_backend.cpp
     tools/sm3dl/native_game_runtime/sm3dl_runtime_layout.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_sm3dl_module_host.cpp)
-target_link_libraries(sm3dl_sm3dl_module_host PRIVATE
+    tools/sm3dl/native_game_runtime/sm3dl_module_host.cpp)
+target_link_libraries(sm3dl_module_host PRIVATE
     sm3dl_native_application_host
     sm3dl_native_a32_input
-    sm3dl_sm3dl_pica_renderer
+    sm3dl_pica_renderer
     sm3dl_module
     sm3dl_forge_content_filesystem)
-target_compile_options(sm3dl_sm3dl_module_host PRIVATE
+target_compile_options(sm3dl_module_host PRIVATE
     "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    target_compile_definitions(sm3dl_sm3dl_module_host PRIVATE NOMINMAX)
-    set_property(TARGET sm3dl_sm3dl_module_host PROPERTY
+    target_compile_definitions(sm3dl_module_host PRIVATE NOMINMAX)
+    set_property(TARGET sm3dl_module_host PROPERTY
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     find_package(SDL2 CONFIG REQUIRED)
     if (TARGET SDL2::SDL2)
         get_target_property(_sm3dl_sdl2_type SDL2::SDL2 TYPE)
         if (_sm3dl_sdl2_type STREQUAL "SHARED_LIBRARY")
-            add_custom_command(TARGET sm3dl_sm3dl_module_host POST_BUILD
+            add_custom_command(TARGET sm3dl_module_host POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                         $<TARGET_FILE:SDL2::SDL2>
-                        $<TARGET_FILE_DIR:sm3dl_sm3dl_module_host>
-                COMMENT "Deploying SDL2 for sm3dl_sm3dl_module_host")
+                        $<TARGET_FILE_DIR:sm3dl_module_host>
+                COMMENT "Deploying SDL2 for sm3dl_module_host")
         endif()
         unset(_sm3dl_sdl2_type)
     endif()
 endif()
-set_property(TARGET sm3dl_sm3dl_module_host PROPERTY FOLDER Tools)
-set_property(TARGET sm3dl_sm3dl_module_host PROPERTY OUTPUT_NAME Sm3dlModuleDiagnostic)
+set_property(TARGET sm3dl_module_host PROPERTY FOLDER Tools)
+set_property(TARGET sm3dl_module_host PROPERTY OUTPUT_NAME Sm3dlModuleDiagnostic)
 
 add_executable(sm3dl_runtime_layout_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_runtime_layout.cpp

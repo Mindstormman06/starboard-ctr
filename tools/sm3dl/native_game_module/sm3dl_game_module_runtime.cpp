@@ -12,7 +12,7 @@
 #include "sm3dl/pica_service_client.h"
 #include "sm3dl/sha256.h"
 #include "sm3dl_ctr_filesystem_client_bridge.h"
-#include "sm3dl_sm3dl_pica_client_bridge.h"
+#include "sm3dl_pica_client_bridge.h"
 
 #include <algorithm>
 #include <array>
