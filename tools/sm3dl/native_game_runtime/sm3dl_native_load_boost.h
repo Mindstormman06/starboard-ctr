@@ -21,6 +21,7 @@
 // refresh for nothing: after kMaximumBoostedRefreshes refreshes in a row the
 // boost stops until a refresh ends with no low-priority thread ready.
 
+#include <algorithm>
 #include <charconv>
 #include <cstdint>
 #include <string_view>
@@ -42,14 +43,37 @@ class NativeLoadBoost {
         if (milliseconds > kMaximumBudgetMilliseconds) milliseconds = kMaximumBudgetMilliseconds;
         mBudgetSeconds = milliseconds / 1000.0;
     }
+    // Optional smaller budget for refreshes that drew a frame (such as saving
+    // on the world map, where the render thread still needs step headroom).
+    // Never exceeds BudgetSeconds().
+    void SetDrawBudgetMilliseconds(double milliseconds) noexcept {
+        if (!(milliseconds > 0.0)) milliseconds = 0.0;
+        if (milliseconds > kMaximumBudgetMilliseconds) milliseconds = kMaximumBudgetMilliseconds;
+        mDrawBudgetSeconds = milliseconds / 1000.0;
+        mHasDrawBudget = true;
+    }
+    void ClearDrawBudget() noexcept {
+        mDrawBudgetSeconds = 0.0;
+        mHasDrawBudget = false;
+    }
     [[nodiscard]] double BudgetSeconds() const noexcept { return mBudgetSeconds; }
+    [[nodiscard]] bool HasDrawBudget() const noexcept { return mHasDrawBudget; }
+    [[nodiscard]] double DrawBudgetSeconds() const noexcept {
+        return mHasDrawBudget ? std::min(mDrawBudgetSeconds, mBudgetSeconds) : mBudgetSeconds;
+    }
     [[nodiscard]] bool Enabled() const noexcept { return mBudgetSeconds > 0.0; }
 
     // The refresh may give a low-priority thread another slice:
     // lowPriorityReady = the guest came back with only such threads ready,
-    // elapsedSeconds = the time the refresh has used so far.
-    [[nodiscard]] bool Allows(bool lowPriorityReady, double elapsedSeconds) const noexcept {
-        return Enabled() && lowPriorityReady && !mSuspended && elapsedSeconds < mBudgetSeconds;
+    // elapsedSeconds = time used by this host frame's guest pass so far,
+    // catchingUp = this host frame is already running more than one refresh
+    //   (never burn extra time on background threads during catch-up),
+    // hadDraws = this refresh already submitted native PICA draws.
+    [[nodiscard]] bool Allows(bool lowPriorityReady, double elapsedSeconds,
+                              bool catchingUp = false,
+                              bool hadDraws = false) const noexcept {
+        const double limit = hadDraws ? DrawBudgetSeconds() : mBudgetSeconds;
+        return Enabled() && lowPriorityReady && !mSuspended && !catchingUp && elapsedSeconds < limit;
     }
 
     // Once at the end of every refresh. boosted: Allows was true at least
@@ -70,8 +94,10 @@ class NativeLoadBoost {
 
   private:
     double mBudgetSeconds = 0.0;
+    double mDrawBudgetSeconds = 0.0;
     uint32_t mBoostedInARow = 0;
     uint64_t mTotalBoostedRefreshes = 0;
+    bool mHasDrawBudget = false;
     bool mSuspended = false;
 };
 

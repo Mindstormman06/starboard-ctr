@@ -1205,6 +1205,27 @@ void NativeA32WindowSession::Setup() {
     }
 #endif
     loadBoost.SetBudgetMilliseconds(loadBoostMilliseconds);
+    {
+      // Optional smaller load-boost cap on refreshes that submitted native
+      // draws (for example while saving on the world map). Unset by default
+      // (uses load_boost_ms).
+      double drawBudgetMilliseconds = -1.0;
+#if defined(__SWITCH__)
+      std::ifstream drawBoostConfig("sdmc:/switch/sm3dl/config/load_boost_draw_ms");
+      if (drawBoostConfig) {
+        std::string text;
+        std::getline(drawBoostConfig, text);
+        drawBudgetMilliseconds = Sm3dlNativeGame::ParseLoadBoostMilliseconds(text, -1.0);
+      }
+#else
+      if (const char* value = std::getenv("SM3DL_LOAD_BOOST_DRAW_MS")) {
+        drawBudgetMilliseconds = Sm3dlNativeGame::ParseLoadBoostMilliseconds(value, -1.0);
+      }
+#endif
+      if (drawBudgetMilliseconds >= 0.0) {
+        loadBoost.SetDrawBudgetMilliseconds(drawBudgetMilliseconds);
+      }
+    }
 #if defined(__SWITCH__)
     {
       // config/cpu_boost_load (a file; "0" inside turns it off): the
@@ -1221,7 +1242,9 @@ void NativeA32WindowSession::Setup() {
       std::fprintf(stderr, "SM3DL_CPU_BOOST_LOAD enabled=%d\n", loadCpuBoost.Enabled() ? 1 : 0);
     }
 #endif
-    std::fprintf(stderr, "SM3DL_LOAD_BOOST budget_ms=%.0f\n", loadBoost.BudgetSeconds() * 1000.0);
+    std::fprintf(stderr, "SM3DL_LOAD_BOOST budget_ms=%.0f draw_ms=%.0f\n",
+                 loadBoost.BudgetSeconds() * 1000.0,
+                 loadBoost.DrawBudgetSeconds() * 1000.0);
   }
 #if defined(__SWITCH__)
   if (offload.Perf) {

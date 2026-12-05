@@ -299,7 +299,8 @@ private:
       bool &topScreenStartRoutingEligible,
       Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
   void DeliverDspAudioFrames(uint32_t dspAudioFrames);
-  void RunGuestRefresh();
+  void RunGuestRefresh(std::chrono::steady_clock::time_point hostFrameGuestStart,
+                       bool loadBoostCatchingUp);
   void PresentVisualFrame(const double &presentationElapsedSeconds, const float &visualInterpolationAlpha);
   // Render thread: the in-between picture (see the definitions).
   bool InBetweenVisualSampleReady() const;

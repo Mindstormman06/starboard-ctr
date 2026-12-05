@@ -58,6 +58,45 @@ int main() {
     }
     Require(!boost.Suspended(), "refreshes that were not boosted counted towards the limit");
 
+    // Catch-up passes never steal time for background threads.
+    Require(!boost.Allows(true, 0.0, /*catchingUp=*/true, /*hadDraws=*/false),
+            "a catch-up pass was boosted");
+    Require(!boost.Allows(true, 0.0, /*catchingUp=*/true, /*hadDraws=*/true),
+            "a catch-up pass with draws was boosted");
+
+    // Draw-refresh budget defaults to BudgetSeconds() until explicitly set.
+    Require(!boost.HasDrawBudget() && boost.DrawBudgetSeconds() == boost.BudgetSeconds(),
+            "draw budget did not default to the overall budget");
+    Require(boost.Allows(true, 0.010, false, true),
+            "draw refresh inside default budget was blocked");
+
+    // Explicit draw budget caps only refreshes with native draws, and never
+    // exceeds the overall budget.
+    boost.SetDrawBudgetMilliseconds(3.0);
+    Require(boost.HasDrawBudget() && boost.DrawBudgetSeconds() == 0.003,
+            "draw budget was not stored");
+    Require(boost.Allows(true, 0.002, false, true),
+            "draw refresh inside draw budget was blocked");
+    Require(!boost.Allows(true, 0.003, false, true),
+            "draw refresh at draw budget was boosted");
+    Require(boost.Allows(true, 0.010, false, false),
+            "non-draw refresh was capped by draw budget");
+    boost.SetDrawBudgetMilliseconds(0.0);
+    Require(!boost.Allows(true, 0.0, false, true),
+            "zero draw budget still boosted a draw refresh");
+    Require(boost.Allows(true, 0.005, false, false),
+            "zero draw budget disabled non-draw refreshes");
+    boost.SetDrawBudgetMilliseconds(14.0);
+    Require(boost.DrawBudgetSeconds() == boost.BudgetSeconds(),
+            "draw budget exceeded overall budget");
+    boost.SetBudgetMilliseconds(0.0);
+    Require(boost.DrawBudgetSeconds() == 0.0 && !boost.Allows(true, 0.0, false, true),
+            "draw budget stayed active when load boost was off");
+    boost.SetBudgetMilliseconds(11.0);
+    boost.ClearDrawBudget();
+    Require(!boost.HasDrawBudget() && boost.DrawBudgetSeconds() == boost.BudgetSeconds(),
+            "ClearDrawBudget did not restore default");
+
     // Config text.
     Require(ParseLoadBoostMilliseconds("0", 11.0) == 0.0, "\"0\" does not turn the boost off");
     Require(ParseLoadBoostMilliseconds("8\n", 11.0) == 8.0 && ParseLoadBoostMilliseconds(" 14 ", 11.0) == 14.0,
@@ -65,6 +104,9 @@ int main() {
     Require(ParseLoadBoostMilliseconds("", 11.0) == 11.0 && ParseLoadBoostMilliseconds("on", 11.0) == 11.0 &&
                 ParseLoadBoostMilliseconds("8ms", 11.0) == 11.0,
             "text that is not a number does not give the default");
+    Require(ParseLoadBoostMilliseconds("0", -1.0) == 0.0 && ParseLoadBoostMilliseconds("3\n", -1.0) == 3.0 &&
+                ParseLoadBoostMilliseconds("bad", -1.0) == -1.0,
+            "optional config sentinel parsing failed");
     std::cout << "sm3dl_native_load_boost_tests: ok\n";
     return 0;
 }

@@ -1254,12 +1254,13 @@ bool NativeA32WindowSession::RunFrame() {
   // first (its input and services were set when it started). While the mode
   // is active such a pass then runs at most the one refresh that follows,
   // and a pass that did not finish one may pause a refresh it starts.
+  const auto hostFrameGuestStart = std::chrono::steady_clock::now();
   const bool continuedGuestRefresh = guestRefreshInterrupted;
   uint32_t guestRefreshesRunThisPass = 0U;
   if (continuedGuestRefresh) {
     ++guestRefreshesRunThisPass;
     Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
-    RunGuestRefresh();
+    RunGuestRefresh(hostFrameGuestStart, /*loadBoostCatchingUp=*/true);
     ++frameCount;
   }
   uint32_t guestRefreshesThisPass = guestRefreshesDue;
@@ -1269,6 +1270,8 @@ bool NativeA32WindowSession::RunFrame() {
   // Any refresh of such a pass may be paused: a pass often starts with the
   // short refresh that follows a step, and the step's refresh comes second.
   const bool halfStepPass = !continuedGuestRefresh && halfStepPresents.Active();
+  const bool loadBoostCatchingUp =
+      continuedGuestRefresh || guestRefreshesThisPass > 1U;
   const uint32_t guestRefreshIterations =
       std::max<uint32_t>(1U, guestRefreshesThisPass);
   for (uint32_t guestRefreshIndex = 0;
@@ -1291,7 +1294,7 @@ bool NativeA32WindowSession::RunFrame() {
       }
       Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
       halfStepArmed = halfStepPass;
-      RunGuestRefresh();
+      RunGuestRefresh(hostFrameGuestStart, loadBoostCatchingUp);
       halfStepArmed = false;
       ++guestRefreshesRunThisPass;
       // Paused: this pass presents now and runs nothing more.
@@ -3234,7 +3237,9 @@ void NativeA32WindowSession::DeliverDspAudioFrames(uint32_t dspAudioFrames) {
 }
 
 // Runs the guest until it waits and drains the PICA work it submitted during the refresh.
-void NativeA32WindowSession::RunGuestRefresh() {
+void NativeA32WindowSession::RunGuestRefresh(
+    std::chrono::steady_clock::time_point hostFrameGuestStart,
+    bool loadBoostCatchingUp) {
   auto &hostServices = *hostServicesStorage;
   auto &process = *processStorage;
   auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
@@ -3341,7 +3346,9 @@ void NativeA32WindowSession::RunGuestRefresh() {
           processResult.Kind ==
               Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded &&
           process.OnlyBackgroundThreadsReady();
-      if (!loadBoost.Allows(lowPriorityReady, SecondsSince(guestRefreshStart))) {
+      if (!loadBoost.Allows(lowPriorityReady,
+                            SecondsSince(hostFrameGuestStart),
+                            loadBoostCatchingUp, refreshHadNativeDraws)) {
         break;
       }
       const auto sliceStart = std::chrono::steady_clock::now();
