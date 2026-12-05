@@ -1830,6 +1830,110 @@ int main(int argc, char** argv) {
                 "RSQ taint did not guard downstream MUL with sanitize_mul");
     }
 
+    // Lighting LUT (>48) and vertex program (>192) transition-index wraparound +
+    // fast non-diagnostic vs diagnostic SubmitGspCommand parity.
+    {
+        struct CollectorSink final : Sm3dlNativeGame::Sm3dlPicaPacketSink {
+            std::vector<Sm3dlNativeGame::Sm3dlPicaDrawPacket> Packets;
+            bool SubmitHardwareRegisterWrite(
+                const Sm3dlNativeGame::Sm3dlPicaHardwareRegisterWrite&,
+                std::string*) override {
+                return true;
+            }
+            bool SubmitDrawPacket(const Sm3dlNativeGame::Sm3dlPicaDrawPacket& p,
+                                  std::string*) override {
+                Packets.push_back(p);
+                return true;
+            }
+            bool SubmitDrawPacketSource(
+                const Sm3dlNativeGame::Sm3dlPicaDrawPacketSource& src,
+                std::string*) override {
+                Packets.emplace_back(src);
+                return true;
+            }
+        };
+
+        CollectorSink fastSink;
+        CollectorSink refSink;
+        Sm3dlNativeGame::Sm3dlNativePicaFrontend fastFe(&fastSink);
+        Sm3dlNativeGame::Sm3dlNativePicaFrontend refFe(&refSink);
+        fastFe.SetDiagnosticHistoryEnabled(false);
+        fastFe.SetInPlaceDrawPackets(true);
+        refFe.SetDiagnosticHistoryEnabled(true);
+        refFe.SetInPlaceDrawPackets(false);
+
+        auto appendCmd = [](std::vector<uint32_t>& w, uint16_t reg, uint32_t val,
+                            uint8_t mask = 0xFU, bool grouped = false,
+                            std::span<const uint32_t> extras = {}) {
+            const uint32_t header =
+                static_cast<uint32_t>(reg) | (static_cast<uint32_t>(mask) << 16U) |
+                (static_cast<uint32_t>(extras.size()) << 20U) |
+                (grouped ? (1U << 31U) : 0U);
+            w.push_back(val);
+            w.push_back(header);
+            w.insert(w.end(), extras.begin(), extras.end());
+            if ((w.size() & 1U) != 0U) w.push_back(0U);
+        };
+
+        std::vector<uint32_t> list;
+        // Exercise 64 distinct LUT transitions (>48 ring size) and 210 distinct
+        // vertex program transitions (>192 ring size), mixed with pure-store bursts.
+        for (uint32_t step = 0U; step < 210U; ++step) {
+            appendCmd(list, 0x0C3U, 0x10203000U + step);
+            appendCmd(list, 0x2CBU, 0U);
+            std::array<uint32_t, 5> progWords{
+                0x88000000U + step, 0x88000001U + step * 3U,
+                0x88000002U + step * 5U, 0x88000003U + step * 7U,
+                0x88000004U + step * 11U};
+            appendCmd(list, 0x2CCU, progWords[0], 0xFU, false,
+                      std::span<const uint32_t>(progWords).subspan(1U));
+            if (step < 64U) {
+                appendCmd(list, 0x1C5U, (step & 3U) << 8U);
+                std::array<uint32_t, 8> lutWords{};
+                for (size_t k = 0; k < lutWords.size(); ++k) {
+                    lutWords[k] = ((step * 17U + static_cast<uint32_t>(k)) & 0xFFFU) |
+                                  ((k * 3U) << 12U);
+                }
+                appendCmd(list, 0x1C8U, lutWords[0], 0xFU, false,
+                          std::span<const uint32_t>(lutWords).subspan(1U));
+            }
+            // Also re-hit recent transitions to test post-eviction hash lookups.
+            if (step >= 50U && step < 58U) {
+                appendCmd(list, 0x1C5U, ((step - 10U) & 3U) << 8U);
+                std::array<uint32_t, 8> lutWords{};
+                for (size_t k = 0; k < lutWords.size(); ++k) {
+                    lutWords[k] =
+                        (((step - 10U) * 17U + static_cast<uint32_t>(k)) & 0xFFFU) |
+                        ((k * 3U) << 12U);
+                }
+                appendCmd(list, 0x1C8U, lutWords[0], 0xFU, false,
+                          std::span<const uint32_t>(lutWords).subspan(1U));
+            }
+            appendCmd(list, 0x22EU, 1U);
+        }
+
+        Sm3dlNativeGame::Sm3dlGspCommandPacket cmd{};
+        cmd.Control = static_cast<uint32_t>(Sm3dlNativeGame::Sm3dlGspCommandId::SubmitCommandList);
+        cmd.Parameters[0] = 0x14010000U;
+        cmd.Parameters[1] = static_cast<uint32_t>(list.size() * sizeof(uint32_t));
+        Require(fastFe.SubmitGspCommand(cmd, list, &error), error);
+        Require(refFe.SubmitGspCommand(cmd, list, &error), error);
+        Require(fastSink.Packets.size() == refSink.Packets.size() &&
+                    fastSink.Packets.size() == 210U,
+                "transition wraparound draw count mismatch");
+        for (size_t i = 0; i < fastSink.Packets.size(); ++i) {
+            const auto& a = fastSink.Packets[i];
+            const auto& b = refSink.Packets[i];
+            Require(a.Registers[0x0C3U] == b.Registers[0x0C3U] &&
+                        a.VertexShader.Program.Values() == b.VertexShader.Program.Values() &&
+                        a.LightingLuts->ContentHashAvailable &&
+                        b.LightingLuts->ContentHashAvailable &&
+                        a.LightingLuts->ContentHash == b.LightingLuts->ContentHash &&
+                        a.LightingLuts->PackedEntries == b.LightingLuts->PackedEntries,
+                    "fast vs diagnostic transition wraparound parity mismatch");
+        }
+    }
+
     std::cout << "sm3dl_native_pica_frontend_tests: ok\n";
     return 0;
 }

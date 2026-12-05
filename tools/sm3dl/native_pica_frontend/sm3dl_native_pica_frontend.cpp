@@ -182,15 +182,55 @@ inline float DecodeFloat24(uint32_t raw) noexcept {
     return std::bit_cast<float>(bits);
 }
 
+template <typename IndexEntry, size_t Buckets, typename GetHashFn>
+void EraseOpenIndex(std::array<IndexEntry, Buckets>& table, size_t slotIdx,
+                    uint64_t slotHash, GetHashFn&& getHash) noexcept {
+    constexpr size_t kMask = Buckets - 1U;
+    static_assert((Buckets & kMask) == 0U);
+    const auto target = static_cast<IndexEntry>(slotIdx + 1U);
+    size_t pos = static_cast<size_t>(slotHash) & kMask;
+    while (table[pos] != target) {
+        if (table[pos] == 0U) return;
+        pos = (pos + 1U) & kMask;
+    }
+    size_t hole = pos;
+    size_t cur = (hole + 1U) & kMask;
+    while (table[cur] != 0U) {
+        const IndexEntry curEntry = table[cur];
+        const size_t home =
+            static_cast<size_t>(getHash(static_cast<size_t>(curEntry) - 1U)) &
+            kMask;
+        if (((hole - home) & kMask) < ((cur - home) & kMask)) {
+            table[hole] = curEntry;
+            hole = cur;
+        }
+        cur = (cur + 1U) & kMask;
+    }
+    table[hole] = 0U;
+}
+
+template <typename IndexEntry, size_t Buckets>
+void InsertOpenIndex(std::array<IndexEntry, Buckets>& table, size_t slotIdx,
+                     uint64_t slotHash) noexcept {
+    constexpr size_t kMask = Buckets - 1U;
+    static_assert((Buckets & kMask) == 0U);
+    size_t pos = static_cast<size_t>(slotHash) & kMask;
+    while (table[pos] != 0U) {
+        pos = (pos + 1U) & kMask;
+    }
+    table[pos] = static_cast<IndexEntry>(slotIdx + 1U);
+}
+
 inline std::array<float, 4> DecodePackedFloat24Words(
     uint32_t w0, uint32_t w1, uint32_t w2) noexcept {
+    const uint64_t lo64 = (uint64_t{w1} << 32U) | w2;
+    const uint64_t hi64 = (uint64_t{w0} << 32U) | w1;
+    const uint32_t l0 = w2 & 0xFFFFFFU;
+    const uint32_t l1 = static_cast<uint32_t>(lo64 >> 24U) & 0xFFFFFFU;
+    const uint32_t l2 = static_cast<uint32_t>(hi64 >> 16U) & 0xFFFFFFU;
+    const uint32_t l3 = w0 >> 8U;
 #if defined(__aarch64__) && defined(__ARM_NEON)
-    const uint32_t lanes[4] = {
-        w2 & 0xFFFFFFU,
-        ((w1 & 0xFFFFU) << 8U) | (w2 >> 24U),
-        ((w0 & 0xFFU) << 16U) | (w1 >> 16U),
-        w0 >> 8U,
-    };
+    const uint32_t lanes[4] = {l0, l1, l2, l3};
     const uint32x4_t raw = vld1q_u32(lanes);
     const uint32x4_t body = vandq_u32(raw, vdupq_n_u32(0x7FFFFFU));
     const uint32x4_t sign =
@@ -205,11 +245,8 @@ inline std::array<float, 4> DecodePackedFloat24Words(
     vst1q_f32(out.data(), vreinterpretq_f32_u32(bits));
     return out;
 #elif defined(__SSE2__)
-    const __m128i raw = _mm_set_epi32(
-        static_cast<int>(w0 >> 8U),
-        static_cast<int>(((w0 & 0xFFU) << 16U) | (w1 >> 16U)),
-        static_cast<int>(((w1 & 0xFFFFU) << 8U) | (w2 >> 24U)),
-        static_cast<int>(w2 & 0xFFFFFFU));
+    const __m128i raw = _mm_set_epi32(static_cast<int>(l3), static_cast<int>(l2),
+                                      static_cast<int>(l1), static_cast<int>(l0));
     const __m128i body = _mm_and_si128(raw, _mm_set1_epi32(0x7FFFFF));
     const __m128i sign =
         _mm_slli_epi32(_mm_and_si128(raw, _mm_set1_epi32(0x800000)), 8);
@@ -226,23 +263,24 @@ inline std::array<float, 4> DecodePackedFloat24Words(
     return out;
 #else
     return {
-        DecodeFloat24(w2 & 0xFFFFFFU),
-        DecodeFloat24(((w1 & 0xFFFFU) << 8U) | ((w2 >> 24U) & 0xFFU)),
-        DecodeFloat24(((w0 & 0xFFU) << 16U) | ((w1 >> 16U) & 0xFFFFU)),
-        DecodeFloat24(w0 >> 8U),
+        DecodeFloat24(l0),
+        DecodeFloat24(l1),
+        DecodeFloat24(l2),
+        DecodeFloat24(l3),
     };
 #endif
 }
 
 inline bool DecodeAndStorePackedFloat24(uint32_t w0, uint32_t w1, uint32_t w2,
                                         std::array<float, 4>& dst) noexcept {
+    const uint64_t lo64 = (uint64_t{w1} << 32U) | w2;
+    const uint64_t hi64 = (uint64_t{w0} << 32U) | w1;
+    const uint32_t l0 = w2 & 0xFFFFFFU;
+    const uint32_t l1 = static_cast<uint32_t>(lo64 >> 24U) & 0xFFFFFFU;
+    const uint32_t l2 = static_cast<uint32_t>(hi64 >> 16U) & 0xFFFFFFU;
+    const uint32_t l3 = w0 >> 8U;
 #if defined(__aarch64__) && defined(__ARM_NEON)
-    const uint32_t lanes[4] = {
-        w2 & 0xFFFFFFU,
-        ((w1 & 0xFFFFU) << 8U) | (w2 >> 24U),
-        ((w0 & 0xFFU) << 16U) | (w1 >> 16U),
-        w0 >> 8U,
-    };
+    const uint32_t lanes[4] = {l0, l1, l2, l3};
     const uint32x4_t raw = vld1q_u32(lanes);
     const uint32x4_t body = vandq_u32(raw, vdupq_n_u32(0x7FFFFFU));
     const uint32x4_t sign =
@@ -260,11 +298,8 @@ inline bool DecodeAndStorePackedFloat24(uint32_t w0, uint32_t w1, uint32_t w2,
     const uint32x2_t folded = vorr_u32(vget_low_u32(diff), vget_high_u32(diff));
     return vget_lane_u64(vreinterpret_u64_u32(folded), 0) != 0ULL;
 #elif defined(__SSE2__)
-    const __m128i raw = _mm_set_epi32(
-        static_cast<int>(w0 >> 8U),
-        static_cast<int>(((w0 & 0xFFU) << 16U) | (w1 >> 16U)),
-        static_cast<int>(((w1 & 0xFFFFU) << 8U) | (w2 >> 24U)),
-        static_cast<int>(w2 & 0xFFFFFFU));
+    const __m128i raw = _mm_set_epi32(static_cast<int>(l3), static_cast<int>(l2),
+                                      static_cast<int>(l1), static_cast<int>(l0));
     const __m128i body = _mm_and_si128(raw, _mm_set1_epi32(0x7FFFFF));
     const __m128i sign =
         _mm_slli_epi32(_mm_and_si128(raw, _mm_set1_epi32(0x800000)), 8);
@@ -619,25 +654,55 @@ void Sm3dlNativePicaFrontend::ApplyShaderStageRegisterSideEffects(
 void Sm3dlNativePicaFrontend::HashLightingLuts() {
     std::shared_ptr<const Sm3dlPicaLightingLutState> from;
     uint64_t transitionKey = 0;
+    uint64_t transitionBucketHash = 0;
     if (!mPendingLutRuns.empty()) {
-        transitionKey = 0x9E3779B97F4A7C15ULL ^ mPendingLutWords.size();
-        const auto mix = [&transitionKey](uint64_t value) {
-            transitionKey = (transitionKey ^ value) * 0x9E3779B97F4A7C15ULL;
-            transitionKey ^= transitionKey >> 29U;
-        };
+        constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
+        uint64_t h0 = kMul ^ mPendingLutWords.size();
+        uint64_t h1 = 0xBF58476D1CE4E5B9ULL ^ mPendingLutRuns.size();
         for (const LightingLutRun& run : mPendingLutRuns) {
-            mix((uint64_t{run.Table} << 40U) | (uint64_t{run.Index} << 32U) | run.Count);
+            const uint64_t v =
+                (uint64_t{run.Table} << 40U) | (uint64_t{run.Index} << 32U) | run.Count;
+            h0 = (h0 ^ v) * kMul;
+            h0 ^= h0 >> 29U;
         }
-        size_t word = 0;
-        for (; word + 2U <= mPendingLutWords.size(); word += 2U) {
-            mix((uint64_t{mPendingLutWords[word]} << 32U) | mPendingLutWords[word + 1U]);
+        const uint32_t* const lutWords = mPendingLutWords.data();
+        const size_t wordCount = mPendingLutWords.size();
+        size_t word = 0U;
+        for (; word + 4U <= wordCount; word += 4U) {
+            const uint64_t p0 =
+                (uint64_t{lutWords[word]} << 32U) | lutWords[word + 1U];
+            const uint64_t p1 =
+                (uint64_t{lutWords[word + 2U]} << 32U) | lutWords[word + 3U];
+            h0 = (h0 ^ p0) * kMul;
+            h1 = (h1 ^ p1) * kMul;
         }
-        if (word < mPendingLutWords.size()) mix(mPendingLutWords[word]);
-        for (const LightingLutTransition& transition : mLutTransitions) {
-            if (transition.From.get() == mLightingLuts.get() &&
-                transition.Key == transitionKey &&
+        for (; word + 2U <= wordCount; word += 2U) {
+            const uint64_t p0 =
+                (uint64_t{lutWords[word]} << 32U) | lutWords[word + 1U];
+            h0 = (h0 ^ p0) * kMul;
+        }
+        if (word < wordCount) {
+            h0 = (h0 ^ lutWords[word]) * kMul;
+        }
+        transitionKey = h0 ^ (h1 * 0xBF58476D1CE4E5B9ULL);
+        transitionKey ^= transitionKey >> 29U;
+        const uintptr_t fromPtr =
+            reinterpret_cast<uintptr_t>(mLightingLuts.get());
+        transitionBucketHash =
+            transitionKey ^ (static_cast<uint64_t>(fromPtr) * kMul);
+        transitionBucketHash ^= transitionBucketHash >> 30U;
+
+        constexpr size_t kBucketMask = kLutTransitionBuckets - 1U;
+        size_t bucket = static_cast<size_t>(transitionBucketHash) & kBucketMask;
+        while (const uint8_t entry = mLutTransitionIndex[bucket]) {
+            const LightingLutTransition& transition =
+                mLutTransitions[static_cast<size_t>(entry) - 1U];
+            if (transition.Key == transitionKey &&
+                transition.From.get() == mLightingLuts.get() &&
+                transition.Words.size() == wordCount &&
                 transition.Runs == mPendingLutRuns &&
-                transition.Words == mPendingLutWords) {
+                std::memcmp(transition.Words.data(), lutWords,
+                            wordCount * sizeof(uint32_t)) == 0) {
                 mLightingLuts = transition.To;
                 mLightingLutPrefilterLanes = transition.ToLanes;
                 mLightingLutPrefilterValid = true;
@@ -648,6 +713,7 @@ void Sm3dlNativePicaFrontend::HashLightingLuts() {
                 ++mLutTransitionHits;
                 return;
             }
+            bucket = (bucket + 1U) & kBucketMask;
         }
         ++mLutTransitionMisses;
         from = mLightingLuts;
@@ -691,14 +757,23 @@ void Sm3dlNativePicaFrontend::HashLightingLuts() {
         mLightingLutsCanonical = true;
     }
     if (from != nullptr && mLightingLutsCanonical && mLightingLutPrefilterValid) {
-        LightingLutTransition& transition = mLutTransitions[mLutTransitionNext];
-        mLutTransitionNext = (mLutTransitionNext + 1U) % mLutTransitions.size();
+        const size_t slotIdx = mLutTransitionNext;
+        mLutTransitionNext = (slotIdx + 1U) % mLutTransitions.size();
+        LightingLutTransition& transition = mLutTransitions[slotIdx];
+        if (transition.From != nullptr) {
+            EraseOpenIndex(mLutTransitionIndex, slotIdx, transition.BucketHash,
+                           [&](size_t idx) noexcept {
+                               return mLutTransitions[idx].BucketHash;
+                           });
+        }
         transition.From = std::move(from);
         transition.Key = transitionKey;
+        transition.BucketHash = transitionBucketHash;
         transition.Runs = mFlushingLutRuns;
         transition.Words = mFlushingLutWords;
         transition.To = mLightingLuts;
         transition.ToLanes = mLightingLutPrefilterLanes;
+        InsertOpenIndex(mLutTransitionIndex, slotIdx, transitionBucketHash);
     }
     static const bool stats =
         std::getenv("SM3DL_LUT_HASH_STATS") != nullptr;
@@ -1190,7 +1265,7 @@ uint64_t HashProgramTable(const std::array<uint32_t, 4096>& values) {
 void Sm3dlNativePicaFrontend::ApplyProgramTableRun(
     ProgramTable& table, size_t index, std::span<const uint32_t> head,
     std::span<const uint32_t> extras) {
-    const auto same = [&](const uint32_t* at) {
+    const auto same = [&](const uint32_t* at) noexcept {
         return (head.empty() || at[0] == head[0]) &&
                (extras.empty() ||
                 std::memcmp(at + head.size(), extras.data(),
@@ -1201,7 +1276,22 @@ void Sm3dlNativePicaFrontend::ApplyProgramTableRun(
     }
     const uint64_t from = table.MutationIdentity();
     const size_t count = head.size() + extras.size();
-    for (const auto& transition : mProgramTableTransitions) {
+    const uint32_t firstWord =
+        !head.empty() ? head[0] : (!extras.empty() ? extras[0] : 0U);
+    constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
+    uint64_t bucketHash =
+        ((from ^ (static_cast<uint64_t>(index) * 0xBF58476D1CE4E5B9ULL)) *
+         kMul) ^
+        ((static_cast<uint64_t>(count) << 32U) | firstWord);
+    bucketHash ^= bucketHash >> 30U;
+    bucketHash *= 0xBF58476D1CE4E5B9ULL;
+    bucketHash ^= bucketHash >> 27U;
+
+    constexpr size_t kBucketMask = kProgramTableTransitionBuckets - 1U;
+    size_t bucket = static_cast<size_t>(bucketHash) & kBucketMask;
+    while (const uint16_t entry = mProgramTableTransitionIndex[bucket]) {
+        const auto& transition =
+            mProgramTableTransitions[static_cast<size_t>(entry) - 1U];
         if (transition.From == from && transition.Index == index &&
             transition.Words.size() == count &&
             same(transition.Words.data())) {
@@ -1209,6 +1299,7 @@ void Sm3dlNativePicaFrontend::ApplyProgramTableRun(
             ++mProgramTableTransitionHits;
             return;
         }
+        bucket = (bucket + 1U) & kBucketMask;
     }
     ++mProgramTableTransitionMisses;
     {
@@ -1237,20 +1328,29 @@ void Sm3dlNativePicaFrontend::ApplyProgramTableRun(
         mProgramTableContentNext =
             (mProgramTableContentNext + 1U) % kMaximumProgramTableContents;
     }
-    ProgramTableTransition* transition = nullptr;
+    size_t slotIdx = 0U;
     if (mProgramTableTransitions.size() < kMaximumProgramTableTransitions) {
-        transition = &mProgramTableTransitions.emplace_back();
+        slotIdx = mProgramTableTransitions.size();
+        mProgramTableTransitions.emplace_back();
     } else {
-        transition = &mProgramTableTransitions[mProgramTableTransitionNext];
-        mProgramTableTransitionNext = (mProgramTableTransitionNext + 1U) %
-                                      kMaximumProgramTableTransitions;
+        slotIdx = mProgramTableTransitionNext;
+        mProgramTableTransitionNext =
+            (slotIdx + 1U) % kMaximumProgramTableTransitions;
+        EraseOpenIndex(mProgramTableTransitionIndex, slotIdx,
+                       mProgramTableTransitions[slotIdx].BucketHash,
+                       [&](size_t idx) noexcept {
+                           return mProgramTableTransitions[idx].BucketHash;
+                       });
     }
-    transition->From = from;
-    transition->Index = index;
-    transition->Words.assign(head.begin(), head.end());
-    transition->Words.insert(transition->Words.end(), extras.begin(),
-                             extras.end());
-    transition->To = table;
+    ProgramTableTransition& transition = mProgramTableTransitions[slotIdx];
+    transition.From = from;
+    transition.Index = index;
+    transition.BucketHash = bucketHash;
+    transition.Words.assign(head.begin(), head.end());
+    transition.Words.insert(transition.Words.end(), extras.begin(),
+                            extras.end());
+    transition.To = table;
+    InsertOpenIndex(mProgramTableTransitionIndex, slotIdx, bucketHash);
     static const bool stats =
         std::getenv("SM3DL_LUT_HASH_STATS") != nullptr;
     if (stats && mProgramTableTransitionMisses % 100U == 0U) {
@@ -1578,14 +1678,39 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
     // trocam a cada CMDBUF_JUMP0/1 (o resto do buffer anterior não roda).
     uint32_t commandListAddress = command.Parameters[0];
     std::span<const uint32_t> commandListWords = submittedListWords;
-    std::optional<uint32_t> pendingJumpChannel;
-    uint32_t jumpCount = 0;
     const uint32_t commandListSize = command.Parameters[1];
     if ((commandListSize & 3U) != 0 ||
         commandListSize > kMaximumCommandListBytes ||
         commandListWords.size_bytes() != commandListSize) {
         SetError(error, "GSP submit command-list size is invalid");
         return false;
+    }
+
+    if (!mDiagnosticHistoryEnabled && mInPlaceDrawPackets &&
+        mPacketSink != nullptr) {
+        if (mCompositionSpanCommandListAddress == commandListAddress &&
+            mCompositionSpanCommandListSize == commandListSize) {
+            auto compositionSpans = std::move(mNextCommandListCompositionSpans);
+            mCompositionSpanCommandListAddress = 0U;
+            mCompositionSpanCommandListSize = 0U;
+            mNextCommandListCompositionSpans.clear();
+            mPacketSink->BeginCommandListBatch();
+            const bool ok = ExecuteCommandListFast(
+                commandListAddress, commandListWords, compositionSpans, error);
+            mPacketSink->EndCommandListBatch();
+            return ok;
+        }
+        if (mCompositionSpanCommandListAddress != 0U ||
+            mCompositionSpanCommandListSize != 0U) {
+            mCompositionSpanCommandListAddress = 0U;
+            mCompositionSpanCommandListSize = 0U;
+            mNextCommandListCompositionSpans.clear();
+        }
+        mPacketSink->BeginCommandListBatch();
+        const bool ok = ExecuteCommandListFast(
+            commandListAddress, commandListWords, {}, error);
+        mPacketSink->EndCommandListBatch();
+        return ok;
     }
 
     std::vector<Sm3dlPicaCommandListCompositionSpan> compositionSpans;
@@ -1596,27 +1721,6 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
     mCompositionSpanCommandListAddress = 0U;
     mCompositionSpanCommandListSize = 0U;
     mNextCommandListCompositionSpans.clear();
-
-    const auto resolveComposition =
-        [&](uint32_t offsetWords) -> const Sm3dlPicaCommandListCompositionSpan* {
-        if (mCommandListCompositionDomain ==
-            Sm3dlPicaCompositionDomain::Ui) {
-            return nullptr;
-        }
-        const uint64_t address = static_cast<uint64_t>(commandListAddress) +
-                                 static_cast<uint64_t>(offsetWords) * 4U;
-        const auto found = std::upper_bound(
-            compositionSpans.begin(), compositionSpans.end(), address,
-            [](uint64_t value,
-               const Sm3dlPicaCommandListCompositionSpan& span) {
-                return value < span.BeginAddress;
-            });
-        if (found == compositionSpans.begin()) {
-            return nullptr;
-        }
-        const auto& candidate = *std::prev(found);
-        return address < candidate.EndAddress ? &candidate : nullptr;
-    };
 
     const bool diagnostic = mDiagnosticHistoryEnabled;
     struct CommandListBatchGuard {
@@ -1632,204 +1736,552 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
     }
     const CommandListBatchGuard batchGuard{mPacketSink};
 
-    const uint32_t* words = commandListWords.data();
-    size_t totalWords = commandListWords.size();
+    uint32_t jumpCount = 0;
     size_t cursor = 0;
     bool stopRequested = false;
     bool drawSubmitted = false;
 
-    const auto performJump = [&](uint32_t channel) -> bool {
-        if (!mCommandBufferViewReader && !mCommandBufferReader) {
-            SetError(error,
-                     "PICA command buffer jump has no memory reader");
-            return false;
-        }
-        if (++jumpCount > kMaximumCommandBufferJumps) {
-            SetError(error, "PICA command buffer jump limit exceeded");
-            return false;
-        }
-        const uint64_t jumpSize =
-            uint64_t{mPicaRegisters[kPicaCommandBufferSize0 + channel] &
-                     0x000FFFFFU} * 8U;
-        const uint32_t jumpAddress =
-            (mPicaRegisters[kPicaCommandBufferAddress0 + channel] &
-             0x0FFFFFFFU) * 8U;
-        uint32_t nextGuestAddress = 0;
-        if (jumpSize == 0U || jumpSize > kMaximumCommandListBytes) {
-            SetError(error,
-                     "PICA command buffer jump target is not readable");
-            return false;
-        }
-        std::span<const uint32_t> nextSpan;
-        if (mCommandBufferViewReader &&
-            mCommandBufferViewReader(jumpAddress,
-                                     static_cast<uint32_t>(jumpSize),
-                                     nextSpan, nextGuestAddress) &&
-            nextSpan.size() * 4U == jumpSize) {
-            commandListWords = nextSpan;
-            words = commandListWords.data();
-            totalWords = commandListWords.size();
-            commandListAddress = nextGuestAddress;
-            cursor = 0;
-            return true;
-        }
-        if (!mCommandBufferReader) {
-            SetError(error,
-                     "PICA command buffer jump target is not readable");
-            return false;
-        }
-        // Two buffers in turn: the list being read stays valid while
-        // the next one is read, and neither is allocated per jump.
-        std::vector<uint32_t>& nextWords =
-            mJumpListWords[mJumpListNext];
-        mJumpListNext ^= 1U;
-        if (!mCommandBufferReader(jumpAddress,
-                                  static_cast<uint32_t>(jumpSize),
-                                  nextWords, nextGuestAddress) ||
-            nextWords.size() * 4U != jumpSize) {
-            SetError(error,
-                     "PICA command buffer jump target is not readable");
-            return false;
-        }
-        commandListWords = nextWords;
-        words = commandListWords.data();
-        totalWords = commandListWords.size();
-        commandListAddress = nextGuestAddress;
-        cursor = 0;
-        return true;
-    };
-
     while (true) {
         cursor += (cursor & 1U);
-        if (cursor >= totalWords) {
+        if (cursor >= commandListWords.size()) {
             break;
         }
-        if (cursor + 2U > totalWords) {
+        if (cursor + 2U > commandListWords.size()) {
             SetError(error, "PICA command list ends before its header");
             return false;
         }
         const uint32_t valueOffset = static_cast<uint32_t>(cursor);
-        const uint32_t value = words[cursor];
-        const uint32_t header = words[cursor + 1U];
+        const uint32_t value = commandListWords[cursor];
+        const uint32_t header = commandListWords[cursor + 1U];
         cursor += 2U;
         const uint16_t registerId = static_cast<uint16_t>(header);
+        if (!ExecuteCommandListSlowCommand(
+                commandListAddress, commandListWords, cursor, jumpCount,
+                valueOffset, value, header, registerId, drawSubmitted,
+                stopRequested, compositionSpans, error)) {
+            return false;
+        }
+        if (stopRequested) {
+            break;
+        }
+    }
+    if (diagnostic) {
+        mPendingGspCommands.push_back(command);
+    }
+    return true;
+}
 
-        // Hot burst path: consecutive single full-word pure-store commands
-        // keep mDirtyRegisterPagesMask in a local register and stay 8-byte
-        // aligned without per-command header bit unpacking.
-        if (!diagnostic && (header & 0x0FFF0000U) == 0x000F0000U &&
-            registerId < kPicaRegisterCount) {
-            if (kPureStoreRunMax[registerId] != 0U) {
-                uint32_t dirtyPages = mDirtyRegisterPagesMask;
-                uint32_t* const regs = mPicaRegisters.data();
-                {
-                    const uint32_t old = regs[registerId];
-                    regs[registerId] = value;
-                    dirtyPages |=
-                        static_cast<uint32_t>(value != old)
-                        << (registerId >> Sm3dlPicaRegisterFile::PageShift);
-                }
-                while (cursor + 2U <= totalWords) {
-                    const uint32_t nextHeader = words[cursor + 1U];
-                    if ((nextHeader & 0x0FFF0000U) != 0x000F0000U) {
-                        break;
-                    }
-                    const uint16_t nextReg = static_cast<uint16_t>(nextHeader);
-                    if (nextReg >= kPicaRegisterCount ||
-                        kPureStoreRunMax[nextReg] == 0U) {
-                        break;
-                    }
-                    const uint32_t nextVal = words[cursor];
-                    const uint32_t old = regs[nextReg];
-                    regs[nextReg] = nextVal;
-                    dirtyPages |=
-                        static_cast<uint32_t>(nextVal != old)
-                        << (nextReg >> Sm3dlPicaRegisterFile::PageShift);
-                    cursor += 2U;
-                }
-                mDirtyRegisterPagesMask = dirtyPages;
-                continue;
+[[gnu::noinline]] bool Sm3dlNativePicaFrontend::PerformCommandBufferJump(
+    uint32_t channel, uint32_t& jumpCount,
+    std::span<const uint32_t>& commandListWords, uint32_t& commandListAddress,
+    std::string* error) {
+    if (!mCommandBufferViewReader && !mCommandBufferReader) {
+        SetError(error, "PICA command buffer jump has no memory reader");
+        return false;
+    }
+    if (++jumpCount > kMaximumCommandBufferJumps) {
+        SetError(error, "PICA command buffer jump limit exceeded");
+        return false;
+    }
+    const uint64_t jumpSize =
+        uint64_t{mPicaRegisters[kPicaCommandBufferSize0 + channel] &
+                 0x000FFFFFU} *
+        8U;
+    const uint32_t jumpAddress =
+        (mPicaRegisters[kPicaCommandBufferAddress0 + channel] & 0x0FFFFFFFU) *
+        8U;
+    uint32_t nextGuestAddress = 0;
+    if (jumpSize == 0U || jumpSize > kMaximumCommandListBytes) {
+        SetError(error, "PICA command buffer jump target is not readable");
+        return false;
+    }
+    std::span<const uint32_t> nextSpan;
+    if (mCommandBufferViewReader &&
+        mCommandBufferViewReader(jumpAddress, static_cast<uint32_t>(jumpSize),
+                                 nextSpan, nextGuestAddress) &&
+        nextSpan.size() * 4U == jumpSize) {
+        commandListWords = nextSpan;
+        commandListAddress = nextGuestAddress;
+        return true;
+    }
+    if (!mCommandBufferReader) {
+        SetError(error, "PICA command buffer jump target is not readable");
+        return false;
+    }
+    // Two buffers in turn: the list being read stays valid while
+    // the next one is read, and neither is allocated per jump.
+    std::vector<uint32_t>& nextWords = mJumpListWords[mJumpListNext];
+    mJumpListNext ^= 1U;
+    if (!mCommandBufferReader(jumpAddress, static_cast<uint32_t>(jumpSize),
+                              nextWords, nextGuestAddress) ||
+        nextWords.size() * 4U != jumpSize) {
+        SetError(error, "PICA command buffer jump target is not readable");
+        return false;
+    }
+    commandListWords = nextWords;
+    commandListAddress = nextGuestAddress;
+    return true;
+}
+
+[[gnu::noinline]] bool Sm3dlNativePicaFrontend::SubmitDrawTriggerFast(
+    uint32_t commandListAddress, uint32_t valueOffset, bool indexed,
+    std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
+    std::string* error) {
+    if (!mLightingLuts->ContentHashAvailable || !mPendingLutRuns.empty()) {
+        HashLightingLuts();
+    }
+    const Sm3dlPicaCommandListCompositionSpan* metadata = nullptr;
+    if (!compositionSpans.empty() &&
+        mCommandListCompositionDomain != Sm3dlPicaCompositionDomain::Ui) {
+        const uint64_t address = static_cast<uint64_t>(commandListAddress) +
+                                 static_cast<uint64_t>(valueOffset) * 4U;
+        const auto found = std::upper_bound(
+            compositionSpans.begin(), compositionSpans.end(), address,
+            [](uint64_t value,
+               const Sm3dlPicaCommandListCompositionSpan& span) {
+                return value < span.BeginAddress;
+            });
+        if (found != compositionSpans.begin()) {
+            const auto& candidate = *std::prev(found);
+            if (address < candidate.EndAddress) {
+                metadata = &candidate;
             }
-            if (registerId == kPicaCommandBufferJump0 ||
-                registerId == kPicaCommandBufferJump1) {
-                SetPicaRegister(registerId, value);
-                if (!performJump(registerId - kPicaCommandBufferJump0)) {
-                    return false;
-                }
-                continue;
+        }
+    }
+    Sm3dlPicaCompositionAttribution composition{};
+    if (metadata != nullptr) {
+        composition = metadata->Attribution;
+        if (composition.TemporalIdentity.Available()) {
+            const uint64_t address = uint64_t{commandListAddress} +
+                                     uint64_t{valueOffset} * 4U;
+            if (composition.TemporalPacketBeginAddress == 0 ||
+                address < composition.TemporalPacketBeginAddress ||
+                address >= metadata->EndAddress) {
+                composition.TemporalIdentity = {};
+            } else {
+                composition.TemporalIdentity.Slot +=
+                    address - composition.TemporalPacketBeginAddress;
             }
-            if ((registerId == kPicaTriggerDraw ||
-                 registerId == kPicaTriggerDrawIndexed) &&
-                mInPlaceDrawPackets && mPacketSink != nullptr) {
-                SetPicaRegister(registerId, value);
-                if (!mLightingLuts->ContentHashAvailable ||
-                    !mPendingLutRuns.empty()) {
-                    HashLightingLuts();
+        }
+        composition.TemporalPacketBeginAddress = 0;
+    } else if (mCommandListCompositionDomain ==
+               Sm3dlPicaCompositionDomain::Ui) {
+        composition = {Sm3dlPicaCompositionLayer::Ui,
+                       Sm3dlPicaCompositionProvenance::NativeUiLifecycle, 0U,
+                       0U};
+    }
+    auto domain = mCommandListCompositionDomain;
+    switch (composition.Layer) {
+        case Sm3dlPicaCompositionLayer::OpaqueWorld:
+        case Sm3dlPicaCompositionLayer::TransparentWorld:
+        case Sm3dlPicaCompositionLayer::Atmosphere:
+            domain = Sm3dlPicaCompositionDomain::Scene;
+            break;
+        case Sm3dlPicaCompositionLayer::Ui:
+            domain = Sm3dlPicaCompositionDomain::Ui;
+            break;
+        case Sm3dlPicaCompositionLayer::Unknown:
+            break;
+    }
+    mRegisterWriter.SnapshotInto(mPicaRegisters, mDirtyRegisterPagesMask,
+                                 mPagedRegisters);
+    mVertexFloatWriter.SnapshotInto(mVertexFloatUniforms,
+                                    mDirtyVertexFloatPagesMask,
+                                    mVertexShader.FloatUniforms);
+    if (!mGeometryShaderMirrored) {
+        mGeometryFloatWriter.SnapshotInto(mGeometryFloatUniforms,
+                                          mDirtyGeometryFloatPagesMask,
+                                          mGeometryShader.FloatUniforms);
+    }
+    const Sm3dlPicaShaderState& geometryShader =
+        mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
+    Sm3dlPicaDrawPacketSource source;
+    source.CommandListAddress = commandListAddress;
+    source.CommandListOffsetWords = valueOffset;
+    source.CompositionDomain = domain;
+    source.Composition = composition;
+    if (metadata != nullptr && domain == Sm3dlPicaCompositionDomain::Scene) {
+        source.LightBinding = &metadata->LightBinding;
+    }
+    source.Indexed = indexed;
+    source.Registers = &mPicaRegisters;
+    source.PagedRegisters = &mPagedRegisters;
+    source.VertexShader = &mVertexShader;
+    source.VertexFloatUniforms = &mVertexFloatUniforms;
+    source.GeometryShader = &geometryShader;
+    source.FogLut = &mFogLut;
+    source.ProcTexLuts = &mProcTexLuts;
+    source.LightingLuts = mLightingLuts;
+    source.DefaultAttributes = &mDefaultAttributes;
+    return mPacketSink->SubmitDrawPacketSource(source, error);
+}
+
+bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
+    uint32_t commandListAddress, std::span<const uint32_t> commandListWords,
+    std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
+    std::string* error) {
+    const uint32_t* words = commandListWords.data();
+    size_t totalWords = commandListWords.size();
+    size_t cursor = 0U;
+    uint32_t jumpCount = 0U;
+    bool drawSubmitted = false;
+    bool stopRequested = false;
+    uint32_t* const regs = mPicaRegisters.data();
+
+    while (true) {
+        cursor += (cursor & 1U);
+        if (cursor >= totalWords) {
+            return true;
+        }
+        if (cursor + 2U > totalWords) [[unlikely]] {
+            SetError(error, "PICA command list ends before its header");
+            return false;
+        }
+        uint32_t valueOffset = static_cast<uint32_t>(cursor);
+        uint32_t value = words[cursor];
+        uint32_t header = words[cursor + 1U];
+        cursor += 2U;
+        uint16_t registerId = static_cast<uint16_t>(header);
+
+        // Tight single-word pure-store burst: stays pinned in registers and
+        // hands the terminating non-pure-store command straight to dispatch.
+        if ((header & 0x0FFF0000U) == 0x000F0000U &&
+            registerId < kPicaRegisterCount &&
+            kPureStoreRunMax[registerId] != 0U) {
+            uint32_t dirtyPages = mDirtyRegisterPagesMask;
+            for (;;) {
+                const uint32_t old = regs[registerId];
+                regs[registerId] = value;
+                dirtyPages |=
+                    static_cast<uint32_t>(value != old)
+                    << (registerId >> Sm3dlPicaRegisterFile::PageShift);
+                if (cursor + 2U > totalWords) {
+                    mDirtyRegisterPagesMask = dirtyPages;
+                    goto next_command;
                 }
-                const auto* metadata =
-                    compositionSpans.empty()
-                        ? nullptr
-                        : resolveComposition(valueOffset);
-                Sm3dlPicaCompositionAttribution composition{};
-                if (metadata != nullptr) {
-                    composition = metadata->Attribution;
-                    if (composition.TemporalIdentity.Available()) {
-                        const uint64_t address =
-                            uint64_t{commandListAddress} +
-                            uint64_t{valueOffset} * 4U;
-                        if (composition.TemporalPacketBeginAddress == 0 ||
-                            address < composition.TemporalPacketBeginAddress ||
-                            address >= metadata->EndAddress) {
-                            composition.TemporalIdentity = {};
+                valueOffset = static_cast<uint32_t>(cursor);
+                value = words[cursor];
+                header = words[cursor + 1U];
+                cursor += 2U;
+                registerId = static_cast<uint16_t>(header);
+                if ((header & 0x0FFF0000U) != 0x000F0000U ||
+                    registerId >= kPicaRegisterCount ||
+                    kPureStoreRunMax[registerId] == 0U) {
+                    mDirtyRegisterPagesMask = dirtyPages;
+                    break;
+                }
+            }
+        }
+
+        if (registerId < kPicaRegisterCount) [[likely]] {
+            if ((header & 0x0FFF0000U) == 0x000F0000U) {
+                if (registerId == kPicaCommandBufferJump0 ||
+                    registerId == kPicaCommandBufferJump1) {
+                    SetPicaRegister(registerId, value);
+                    if (!PerformCommandBufferJump(
+                            registerId - kPicaCommandBufferJump0, jumpCount,
+                            commandListWords, commandListAddress, error)) {
+                        return false;
+                    }
+                    words = commandListWords.data();
+                    totalWords = commandListWords.size();
+                    cursor = 0U;
+                    continue;
+                }
+                if (registerId == kPicaTriggerDraw ||
+                    registerId == kPicaTriggerDrawIndexed) {
+                    SetPicaRegister(registerId, value);
+                    if (!SubmitDrawTriggerFast(
+                            commandListAddress, valueOffset,
+                            registerId == kPicaTriggerDrawIndexed,
+                            compositionSpans, error)) {
+                        return false;
+                    }
+                    drawSubmitted = true;
+                    continue;
+                }
+            }
+
+            const uint8_t parameterMask =
+                static_cast<uint8_t>((header >> 16U) & 0xFU);
+            const uint32_t extraDataLength = (header >> 20U) & 0xFFU;
+            const bool grouped = (header >> 31U) != 0;
+            const CommandHandler handler = kRegisterCommandHandler[registerId];
+            if (handler != CommandHandler::None &&
+                extraDataLength <= totalWords - cursor) {
+                const std::span<const uint32_t> commandExtras(
+                    words + cursor, extraDataLength);
+                bool handled = false;
+                switch (handler) {
+                case CommandHandler::VertexFloatUniform:
+                    if (parameterMask == 0xFU &&
+                        (!grouped || registerId + extraDataLength <=
+                                         kPicaVertexShaderBase + 0x18U)) {
+                        WriteVertexFloatUniformWords({&value, 1U},
+                                                     commandExtras);
+                        if (!grouped) {
+                            SetPicaRegister(registerId,
+                                            extraDataLength == 0U
+                                                ? value
+                                                : commandExtras.back());
                         } else {
-                            composition.TemporalIdentity.Slot +=
-                                address -
-                                composition.TemporalPacketBeginAddress;
+                            SetPicaRegister(registerId, value);
+                            for (size_t i = 0; i < extraDataLength; ++i) {
+                                SetPicaRegister(registerId + 1U + i,
+                                                commandExtras[i]);
+                            }
+                        }
+                        handled = true;
+                    }
+                    break;
+                case CommandHandler::LightingLut:
+                    if (parameterMask == 0xFU &&
+                        (!grouped || registerId + extraDataLength <=
+                                         kPicaLightingLutDataEnd)) {
+                        WriteLightingLutWords({&value, 1U}, commandExtras);
+                        if (!grouped) {
+                            SetPicaRegister(registerId,
+                                            extraDataLength == 0U
+                                                ? value
+                                                : commandExtras.back());
+                        } else {
+                            SetPicaRegister(registerId, value);
+                            for (size_t i = 0; i < extraDataLength; ++i) {
+                                SetPicaRegister(registerId + 1U + i,
+                                                commandExtras[i]);
+                            }
+                        }
+                        handled = true;
+                    }
+                    break;
+                case CommandHandler::DefaultAttribute:
+                    handled = ApplyDefaultAttributeCommand(
+                        registerId, grouped, parameterMask, value,
+                        commandExtras);
+                    break;
+                case CommandHandler::VertexProgram:
+                    handled = ApplyVertexProgramCommand(
+                        registerId, grouped, parameterMask, value,
+                        commandExtras);
+                    break;
+                case CommandHandler::None:
+                    break;
+                }
+                if (handled) {
+                    cursor += extraDataLength;
+                    continue;
+                }
+            } else {
+                const uint16_t pureRun = kPureStoreRunMax[registerId];
+                if (pureRun != 0U) {
+                    if (extraDataLength == 0U) {
+                        if (parameterMask == 0xFU) {
+                            SetPicaRegister(registerId, value);
+                        } else {
+                            const uint32_t mask =
+                                kExpandedParameterMasks[parameterMask];
+                            SetPicaRegister(
+                                registerId,
+                                (regs[registerId] & ~mask) | (value & mask));
+                        }
+                        continue;
+                    }
+                    if (extraDataLength <= totalWords - cursor) {
+                        if (!grouped) {
+                            const uint32_t lastValue =
+                                words[cursor + extraDataLength - 1U];
+                            if (parameterMask == 0xFU) {
+                                SetPicaRegister(registerId, lastValue);
+                            } else {
+                                const uint32_t mask =
+                                    kExpandedParameterMasks[parameterMask];
+                                SetPicaRegister(
+                                    registerId,
+                                    (regs[registerId] & ~mask) |
+                                        (lastValue & mask));
+                            }
+                            cursor += extraDataLength;
+                            continue;
+                        }
+                        if (extraDataLength < pureRun) {
+                            uint32_t dirtyPages = mDirtyRegisterPagesMask;
+                            const auto writeReg = [&](size_t id, uint32_t val) {
+                                const uint32_t old = regs[id];
+                                regs[id] = val;
+                                dirtyPages |=
+                                    static_cast<uint32_t>(val != old)
+                                    << (id >> Sm3dlPicaRegisterFile::PageShift);
+                            };
+                            if (parameterMask == 0xFU) {
+                                writeReg(registerId, value);
+                                for (uint32_t i = 0; i < extraDataLength; ++i) {
+                                    writeReg(registerId + 1U + i,
+                                             words[cursor + i]);
+                                }
+                            } else {
+                                const uint32_t mask =
+                                    kExpandedParameterMasks[parameterMask];
+                                const uint32_t keep = ~mask;
+                                writeReg(registerId,
+                                         (regs[registerId] & keep) |
+                                             (value & mask));
+                                for (uint32_t i = 0; i < extraDataLength; ++i) {
+                                    const size_t id = registerId + 1U + i;
+                                    writeReg(id,
+                                             (regs[id] & keep) |
+                                                 (words[cursor + i] & mask));
+                                }
+                            }
+                            mDirtyRegisterPagesMask = dirtyPages;
+                            cursor += extraDataLength;
+                            continue;
                         }
                     }
-                    composition.TemporalPacketBeginAddress = 0;
-                } else if (mCommandListCompositionDomain ==
-                           Sm3dlPicaCompositionDomain::Ui) {
-                    composition = {
-                        Sm3dlPicaCompositionLayer::Ui,
-                        Sm3dlPicaCompositionProvenance::NativeUiLifecycle, 0U,
-                        0U};
                 }
-                auto domain = mCommandListCompositionDomain;
-                switch (composition.Layer) {
-                    case Sm3dlPicaCompositionLayer::OpaqueWorld:
-                    case Sm3dlPicaCompositionLayer::TransparentWorld:
-                    case Sm3dlPicaCompositionLayer::Atmosphere:
-                        domain = Sm3dlPicaCompositionDomain::Scene;
-                        break;
-                    case Sm3dlPicaCompositionLayer::Ui:
-                        domain = Sm3dlPicaCompositionDomain::Ui;
-                        break;
-                    case Sm3dlPicaCompositionLayer::Unknown:
-                        break;
+            }
+        }
+
+        if (!ExecuteCommandListSlowCommand(
+                commandListAddress, commandListWords, cursor, jumpCount,
+                valueOffset, value, header, registerId, drawSubmitted,
+                stopRequested, compositionSpans, error)) {
+            return false;
+        }
+        words = commandListWords.data();
+        totalWords = commandListWords.size();
+        if (stopRequested) {
+            return true;
+        }
+    next_command:;
+    }
+}
+
+[[gnu::noinline]] bool Sm3dlNativePicaFrontend::ExecuteCommandListSlowCommand(
+    uint32_t& commandListAddress, std::span<const uint32_t>& commandListWords,
+    size_t& cursor, uint32_t& jumpCount, uint32_t valueOffset, uint32_t value,
+    uint32_t header, uint16_t registerId, bool& drawSubmitted,
+    bool& stopRequested,
+    std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
+    std::string* error) {
+    const bool diagnostic = mDiagnosticHistoryEnabled;
+    const uint8_t parameterMask = static_cast<uint8_t>((header >> 16U) & 0xFU);
+    const uint32_t extraDataLength = (header >> 20U) & 0xFFU;
+    const bool grouped = (header >> 31U) != 0;
+    const uint32_t* words = commandListWords.data();
+    const size_t totalWords = commandListWords.size();
+    std::optional<uint32_t> pendingJumpChannel;
+
+    const auto resolveComposition =
+        [&](uint32_t offsetWords) -> const Sm3dlPicaCommandListCompositionSpan* {
+        if (mCommandListCompositionDomain == Sm3dlPicaCompositionDomain::Ui) {
+            return nullptr;
+        }
+        const uint64_t address = static_cast<uint64_t>(commandListAddress) +
+                                 static_cast<uint64_t>(offsetWords) * 4U;
+        const auto found = std::upper_bound(
+            compositionSpans.begin(), compositionSpans.end(), address,
+            [](uint64_t v, const Sm3dlPicaCommandListCompositionSpan& span) {
+                return v < span.BeginAddress;
+            });
+        if (found == compositionSpans.begin()) {
+            return nullptr;
+        }
+        const auto& candidate = *std::prev(found);
+        return address < candidate.EndAddress ? &candidate : nullptr;
+    };
+
+    const auto applyWrite = [&](uint16_t id, uint32_t writeValue,
+                                uint32_t offsetWords) -> bool {
+        const bool supported = id < kPicaRegisterCount;
+        uint32_t finalValue = writeValue;
+        if (supported) {
+            const uint32_t mask = kExpandedParameterMasks[parameterMask];
+            finalValue =
+                (mPicaRegisters[id] & ~mask) | (writeValue & mask);
+            SetPicaRegister(id, finalValue);
+            if (id != kPicaTriggerDraw && id != kPicaTriggerDrawIndexed &&
+                id != kPicaCommandBufferJump0 &&
+                id != kPicaCommandBufferJump1 && id != kPicaIrqRequest) {
+                ApplyShaderRegisterSideEffects(id, finalValue);
+            }
+        }
+        if (mDiagnosticHistoryEnabled) {
+            mPendingRegisterWrites.push_back(
+                {commandListAddress, offsetWords, id, parameterMask, supported,
+                 writeValue, finalValue});
+        }
+        if (id == kPicaCommandBufferJump0 || id == kPicaCommandBufferJump1) {
+            pendingJumpChannel = id - kPicaCommandBufferJump0;
+        }
+        if (id == kPicaTriggerDraw || id == kPicaTriggerDrawIndexed) {
+            if (!mLightingLuts->ContentHashAvailable ||
+                !mPendingLutRuns.empty()) {
+                HashLightingLuts();
+            }
+            const auto* metadata = resolveComposition(offsetWords);
+            auto composition =
+                metadata != nullptr
+                    ? metadata->Attribution
+                    : (mCommandListCompositionDomain ==
+                               Sm3dlPicaCompositionDomain::Ui
+                           ? Sm3dlPicaCompositionAttribution{
+                                 Sm3dlPicaCompositionLayer::Ui,
+                                 Sm3dlPicaCompositionProvenance::
+                                     NativeUiLifecycle,
+                                 0U, 0U}
+                           : Sm3dlPicaCompositionAttribution{});
+            if (composition.TemporalIdentity.Available()) {
+                const uint64_t address = uint64_t{commandListAddress} +
+                                         uint64_t{offsetWords} * 4U;
+                if (metadata == nullptr ||
+                    composition.TemporalPacketBeginAddress == 0 ||
+                    address < composition.TemporalPacketBeginAddress ||
+                    address >= metadata->EndAddress) {
+                    composition.TemporalIdentity = {};
+                } else {
+                    composition.TemporalIdentity.Slot +=
+                        address - composition.TemporalPacketBeginAddress;
                 }
-                mRegisterWriter.SnapshotInto(
-                    mPicaRegisters, mDirtyRegisterPagesMask, mPagedRegisters);
-                mVertexFloatWriter.SnapshotInto(
-                    mVertexFloatUniforms, mDirtyVertexFloatPagesMask,
-                    mVertexShader.FloatUniforms);
-                if (!mGeometryShaderMirrored) {
-                    mGeometryFloatWriter.SnapshotInto(
-                        mGeometryFloatUniforms, mDirtyGeometryFloatPagesMask,
-                        mGeometryShader.FloatUniforms);
-                }
-                const Sm3dlPicaShaderState& geometryShader =
-                    mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
+            }
+            composition.TemporalPacketBeginAddress = 0;
+            auto domain = mCommandListCompositionDomain;
+            switch (composition.Layer) {
+                case Sm3dlPicaCompositionLayer::OpaqueWorld:
+                case Sm3dlPicaCompositionLayer::TransparentWorld:
+                case Sm3dlPicaCompositionLayer::Atmosphere:
+                    domain = Sm3dlPicaCompositionDomain::Scene;
+                    break;
+                case Sm3dlPicaCompositionLayer::Ui:
+                    domain = Sm3dlPicaCompositionDomain::Ui;
+                    break;
+                case Sm3dlPicaCompositionLayer::Unknown:
+                    break;
+            }
+            mRegisterWriter.SnapshotInto(mPicaRegisters,
+                                         mDirtyRegisterPagesMask,
+                                         mPagedRegisters);
+            mVertexFloatWriter.SnapshotInto(mVertexFloatUniforms,
+                                            mDirtyVertexFloatPagesMask,
+                                            mVertexShader.FloatUniforms);
+            if (!mGeometryShaderMirrored) {
+                mGeometryFloatWriter.SnapshotInto(
+                    mGeometryFloatUniforms, mDirtyGeometryFloatPagesMask,
+                    mGeometryShader.FloatUniforms);
+            }
+            const Sm3dlPicaShaderState& geometryShader =
+                mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
+            if (mInPlaceDrawPackets && !mDiagnosticHistoryEnabled &&
+                mPacketSink != nullptr) {
                 Sm3dlPicaDrawPacketSource source;
                 source.CommandListAddress = commandListAddress;
-                source.CommandListOffsetWords = valueOffset;
+                source.CommandListOffsetWords = offsetWords;
                 source.CompositionDomain = domain;
                 source.Composition = composition;
                 if (metadata != nullptr &&
                     domain == Sm3dlPicaCompositionDomain::Scene) {
                     source.LightBinding = &metadata->LightBinding;
                 }
-                source.Indexed = registerId == kPicaTriggerDrawIndexed;
+                source.Indexed = id == kPicaTriggerDrawIndexed;
                 source.Registers = &mPicaRegisters;
                 source.PagedRegisters = &mPagedRegisters;
                 source.VertexShader = &mVertexShader;
@@ -1843,193 +2295,16 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
                     return false;
                 }
                 drawSubmitted = true;
-                continue;
-            }
-        }
-
-        const uint8_t parameterMask =
-            static_cast<uint8_t>((header >> 16U) & 0xFU);
-        const uint32_t extraDataLength = (header >> 20U) & 0xFFU;
-        const bool grouped = (header >> 31U) != 0;
-
-        // Remaining pure masked stores (partial parameter masks, repeated
-        // writes to one register, and grouped bursts whose entire range is
-        // effect-free).
-        if (!diagnostic && registerId < kPicaRegisterCount) {
-            const uint16_t pureRun = kPureStoreRunMax[registerId];
-            if (pureRun != 0U) {
-                if (extraDataLength == 0U) {
-                    if (parameterMask == 0xFU) {
-                        SetPicaRegister(registerId, value);
-                    } else {
-                        const uint32_t mask =
-                            kExpandedParameterMasks[parameterMask];
-                        SetPicaRegister(registerId,
-                                        (mPicaRegisters[registerId] & ~mask) |
-                                            (value & mask));
-                    }
-                    continue;
-                }
-                if (extraDataLength <= totalWords - cursor) {
-                    if (!grouped) {
-                        const uint32_t lastValue =
-                            words[cursor + extraDataLength - 1U];
-                        if (parameterMask == 0xFU) {
-                            SetPicaRegister(registerId, lastValue);
-                        } else {
-                            const uint32_t mask =
-                                kExpandedParameterMasks[parameterMask];
-                            SetPicaRegister(
-                                registerId,
-                                (mPicaRegisters[registerId] & ~mask) |
-                                    (lastValue & mask));
-                        }
-                        cursor += extraDataLength;
-                        continue;
-                    }
-                    if (extraDataLength < pureRun) {
-                        uint32_t dirtyPages = mDirtyRegisterPagesMask;
-                        const auto writeReg = [&](size_t id, uint32_t val) {
-                            const uint32_t old = mPicaRegisters[id];
-                            mPicaRegisters[id] = val;
-                            dirtyPages |=
-                                static_cast<uint32_t>(val != old)
-                                << (id >> Sm3dlPicaRegisterFile::PageShift);
-                        };
-                        if (parameterMask == 0xFU) {
-                            writeReg(registerId, value);
-                            for (uint32_t i = 0; i < extraDataLength; ++i) {
-                                writeReg(registerId + 1U + i,
-                                         words[cursor + i]);
-                            }
-                        } else {
-                            const uint32_t mask =
-                                kExpandedParameterMasks[parameterMask];
-                            const uint32_t keep = ~mask;
-                            writeReg(registerId,
-                                     (mPicaRegisters[registerId] & keep) |
-                                         (value & mask));
-                            for (uint32_t i = 0; i < extraDataLength; ++i) {
-                                const size_t id = registerId + 1U + i;
-                                writeReg(id,
-                                         (mPicaRegisters[id] & keep) |
-                                             (words[cursor + i] & mask));
-                            }
-                        }
-                        mDirtyRegisterPagesMask = dirtyPages;
-                        cursor += extraDataLength;
-                        continue;
-                    }
-                }
-            }
-        }
-
-        const auto applyWrite = [&](uint16_t id, uint32_t writeValue,
-                                    uint32_t offsetWords) -> bool {
-            const bool supported = id < kPicaRegisterCount;
-            uint32_t finalValue = writeValue;
-            if (supported) {
-                const uint32_t mask =
-                    kExpandedParameterMasks[parameterMask];
-                finalValue = (mPicaRegisters[id] & ~mask) |
-                             (writeValue & mask);
-                SetPicaRegister(id, finalValue);
-                if (id != kPicaTriggerDraw && id != kPicaTriggerDrawIndexed &&
-                    id != kPicaCommandBufferJump0 &&
-                    id != kPicaCommandBufferJump1 && id != kPicaIrqRequest) {
-                    ApplyShaderRegisterSideEffects(id, finalValue);
-                }
-            }
-            if (mDiagnosticHistoryEnabled) {
-                mPendingRegisterWrites.push_back(
-                    {commandListAddress, offsetWords, id, parameterMask,
-                     supported, writeValue, finalValue});
-            }
-            if (id == kPicaCommandBufferJump0 ||
-                id == kPicaCommandBufferJump1) {
-                pendingJumpChannel = id - kPicaCommandBufferJump0;
-            }
-            if (id == kPicaTriggerDraw ||
-                id == kPicaTriggerDrawIndexed) {
-                if (!mLightingLuts->ContentHashAvailable ||
-                    !mPendingLutRuns.empty()) {
-                    HashLightingLuts();
-                }
-                const auto* metadata = resolveComposition(offsetWords);
-                auto composition = metadata != nullptr
-                    ? metadata->Attribution
-                    : mCommandListCompositionDomain == Sm3dlPicaCompositionDomain::Ui
-                        ? Sm3dlPicaCompositionAttribution{
-                              Sm3dlPicaCompositionLayer::Ui,
-                              Sm3dlPicaCompositionProvenance::NativeUiLifecycle, 0U, 0U}
-                        : Sm3dlPicaCompositionAttribution{};
-                if (composition.TemporalIdentity.Available()) {
-                    const uint64_t address = uint64_t{commandListAddress} + uint64_t{offsetWords} * 4U;
-                    if (metadata == nullptr || composition.TemporalPacketBeginAddress == 0 ||
-                        address < composition.TemporalPacketBeginAddress || address >= metadata->EndAddress)
-                        composition.TemporalIdentity = {};
-                    else
-                        composition.TemporalIdentity.Slot += address - composition.TemporalPacketBeginAddress;
-                }
-                composition.TemporalPacketBeginAddress = 0;
-                auto domain = mCommandListCompositionDomain;
-                switch (composition.Layer) {
-                    case Sm3dlPicaCompositionLayer::OpaqueWorld:
-                    case Sm3dlPicaCompositionLayer::TransparentWorld:
-                    case Sm3dlPicaCompositionLayer::Atmosphere:
-                        domain = Sm3dlPicaCompositionDomain::Scene;
-                        break;
-                    case Sm3dlPicaCompositionLayer::Ui:
-                        domain = Sm3dlPicaCompositionDomain::Ui;
-                        break;
-                    case Sm3dlPicaCompositionLayer::Unknown:
-                        break;
-                }
-                mRegisterWriter.SnapshotInto(
-                    mPicaRegisters, mDirtyRegisterPagesMask, mPagedRegisters);
-                mVertexFloatWriter.SnapshotInto(
-                    mVertexFloatUniforms, mDirtyVertexFloatPagesMask,
-                    mVertexShader.FloatUniforms);
-                if (!mGeometryShaderMirrored) {
-                    mGeometryFloatWriter.SnapshotInto(
-                        mGeometryFloatUniforms, mDirtyGeometryFloatPagesMask,
-                        mGeometryShader.FloatUniforms);
-                }
-                const Sm3dlPicaShaderState& geometryShader =
-                    mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
-                if (mInPlaceDrawPackets && !mDiagnosticHistoryEnabled &&
-                    mPacketSink != nullptr) {
-                    // The sink constructs the packet where it keeps it.
-                    Sm3dlPicaDrawPacketSource source;
-                    source.CommandListAddress = commandListAddress;
-                    source.CommandListOffsetWords = offsetWords;
-                    source.CompositionDomain = domain;
-                    source.Composition = composition;
-                    if (metadata != nullptr && domain == Sm3dlPicaCompositionDomain::Scene)
-                        source.LightBinding = &metadata->LightBinding;
-                    source.Indexed = id == kPicaTriggerDrawIndexed;
-                    source.Registers = &mPicaRegisters;
-                    source.PagedRegisters = &mPagedRegisters;
-                    source.VertexShader = &mVertexShader;
-                    source.VertexFloatUniforms = &mVertexFloatUniforms;
-                    source.GeometryShader = &geometryShader;
-                    source.FogLut = &mFogLut;
-                    source.ProcTexLuts = &mProcTexLuts;
-                    source.LightingLuts = mLightingLuts;
-                    source.DefaultAttributes = &mDefaultAttributes;
-                    if (!mPacketSink->SubmitDrawPacketSource(source, error)) {
-                        return false;
-                    }
-                    drawSubmitted = true;
-                } else {
+            } else {
                 Sm3dlPicaDrawPacket draw(
-                    commandListAddress, offsetWords,
-                    domain, composition,
+                    commandListAddress, offsetWords, domain, composition,
                     id == kPicaTriggerDrawIndexed, mPagedRegisters,
                     mVertexShader, geometryShader, mFogLut, mProcTexLuts,
                     mLightingLuts, mDefaultAttributes);
-                if (metadata != nullptr && domain == Sm3dlPicaCompositionDomain::Scene)
+                if (metadata != nullptr &&
+                    domain == Sm3dlPicaCompositionDomain::Scene) {
                     draw.LightBinding = metadata->LightBinding;
+                }
                 if (mPacketSink != nullptr &&
                     !mPacketSink->SubmitDrawPacket(draw, error)) {
                     return false;
@@ -2038,161 +2313,79 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
                 if (mDiagnosticHistoryEnabled) {
                     mPendingDrawPackets.push_back(std::move(draw));
                 }
-                }
-            }
-            if (id == kPicaIrqRequest && supported) {
-                const uint32_t request = mPicaRegisters[kPicaIrqRequest];
-                const uint32_t compare = mPicaRegisters[kPicaIrqCompare];
-                const bool byteMatches =
-                    (request & 0xFFU) == (compare & 0xFFU) ||
-                    ((request >> 8U) & 0xFFU) ==
-                        ((compare >> 8U) & 0xFFU) ||
-                    ((request >> 16U) & 0xFFU) ==
-                        ((compare >> 16U) & 0xFFU) ||
-                    ((request >> 24U) & 0xFFU) ==
-                        ((compare >> 24U) & 0xFFU);
-                if (byteMatches) {
-                    if (!drawSubmitted) {
-                        mPendingInterrupts.push_back(
-                            Sm3dlPicaInterruptId::P3d);
-                    } else if (mPacketSink != nullptr &&
-                               !mPacketSink->SubmitInterruptAfterGpuWork(
-                                   Sm3dlPicaInterruptId::P3d, error)) {
-                        return false;
-                    }
-                    stopRequested =
-                        mPicaRegisters[kPicaIrqAutoStop] != 0U;
-                }
-            }
-            return true;
-        };
-        // A vertex program or operand-descriptor upload is handled as one
-        // unit, first word included (ApplyProgramTableRun).
-        // (So are a float uniform upload that starts at a data register and
-        // a fixed attribute.)
-        if (!diagnostic && registerId < kPicaRegisterCount &&
-            kRegisterCommandHandler[registerId] != CommandHandler::None &&
-            extraDataLength <= totalWords - cursor) {
-            const auto commandExtras =
-                commandListWords.subspan(cursor, extraDataLength);
-            bool handled = false;
-            switch (kRegisterCommandHandler[registerId]) {
-            case CommandHandler::VertexProgram:
-                handled = ApplyVertexProgramCommand(
-                    registerId, grouped, parameterMask, value, commandExtras);
-                break;
-            case CommandHandler::VertexFloatUniform:
-                if (parameterMask == 0xFU &&
-                    (!grouped || registerId + extraDataLength <=
-                                     kPicaVertexShaderBase + 0x18U)) {
-                    WriteVertexFloatUniformWords({&value, 1U}, commandExtras);
-                    if (!grouped) {
-                        SetPicaRegister(registerId,
-                                        extraDataLength == 0U
-                                            ? value
-                                            : commandExtras.back());
-                    } else {
-                        SetPicaRegister(registerId, value);
-                        for (size_t i = 0; i < extraDataLength; ++i) {
-                            SetPicaRegister(registerId + 1U + i,
-                                            commandExtras[i]);
-                        }
-                    }
-                    handled = true;
-                }
-                break;
-            case CommandHandler::DefaultAttribute:
-                handled = ApplyDefaultAttributeCommand(
-                    registerId, grouped, parameterMask, value, commandExtras);
-                break;
-            case CommandHandler::LightingLut:
-                if (parameterMask == 0xFU &&
-                    (!grouped ||
-                     registerId + extraDataLength <= kPicaLightingLutDataEnd)) {
-                    WriteLightingLutWords({&value, 1U}, commandExtras);
-                    if (!grouped) {
-                        SetPicaRegister(registerId,
-                                        extraDataLength == 0U
-                                            ? value
-                                            : commandExtras.back());
-                    } else {
-                        SetPicaRegister(registerId, value);
-                        for (size_t i = 0; i < extraDataLength; ++i) {
-                            SetPicaRegister(registerId + 1U + i,
-                                            commandExtras[i]);
-                        }
-                    }
-                    handled = true;
-                }
-                break;
-            case CommandHandler::None:
-                break;
-            }
-            if (handled) {
-                cursor += extraDataLength;
-                continue;
             }
         }
-        // Most writes are masked stores with no effect: done here, without
-        // the checks of applyWrite.
-        const uint32_t storeMask = kExpandedParameterMasks[parameterMask];
-        const auto storesOnly = [&](uint32_t id) {
-            return id < kPicaRegisterCount && !kRegisterWriteHasEffect[id] &&
-                   !diagnostic;
-        };
-        if (storesOnly(registerId)) {
-            SetPicaRegister(registerId,
-                            (mPicaRegisters[registerId] & ~storeMask) |
-                                (value & storeMask));
-        } else if (!applyWrite(registerId, value, valueOffset)) {
-            return false;
-        }
-        if (extraDataLength > totalWords - cursor) {
-            SetError(error, "PICA command list extra data is truncated");
-            return false;
-        }
-        const auto extraWords =
-            commandListWords.subspan(cursor, extraDataLength);
-        if (extraDataLength != 0U && registerId < kPicaRegisterCount &&
-            kRegisterStartsDataRun[registerId] &&
-            (ApplyVertexFloatUniformRun(registerId, grouped, parameterMask,
-                                        extraWords) ||
-             ApplyLightingLutRun(registerId, grouped, parameterMask,
-                                 extraWords) ||
-             ApplyVertexProgramRun(registerId, grouped, parameterMask,
-                                   extraWords))) {
-            cursor += extraDataLength;
-        } else {
-            for (uint32_t index = 0; index < extraDataLength; ++index) {
-                const uint32_t extraOffset = static_cast<uint32_t>(cursor);
-                const uint16_t extraRegister = static_cast<uint16_t>(
-                    registerId + (grouped ? index + 1U : 0U));
-                const uint32_t extraValue = words[cursor++];
-                if (storesOnly(extraRegister)) {
-                    SetPicaRegister(extraRegister,
-                                    (mPicaRegisters[extraRegister] & ~storeMask) |
-                                        (extraValue & storeMask));
-                } else if (!applyWrite(extraRegister, extraValue,
-                                       extraOffset)) {
+        if (id == kPicaIrqRequest && supported) {
+            const uint32_t request = mPicaRegisters[kPicaIrqRequest];
+            const uint32_t compare = mPicaRegisters[kPicaIrqCompare];
+            const bool byteMatches =
+                (request & 0xFFU) == (compare & 0xFFU) ||
+                ((request >> 8U) & 0xFFU) == ((compare >> 8U) & 0xFFU) ||
+                ((request >> 16U) & 0xFFU) == ((compare >> 16U) & 0xFFU) ||
+                ((request >> 24U) & 0xFFU) == ((compare >> 24U) & 0xFFU);
+            if (byteMatches) {
+                if (!drawSubmitted) {
+                    mPendingInterrupts.push_back(Sm3dlPicaInterruptId::P3d);
+                } else if (mPacketSink != nullptr &&
+                           !mPacketSink->SubmitInterruptAfterGpuWork(
+                               Sm3dlPicaInterruptId::P3d, error)) {
                     return false;
                 }
+                stopRequested = mPicaRegisters[kPicaIrqAutoStop] != 0U;
             }
         }
-        if (pendingJumpChannel.has_value()) {
-            // O salto vale ao fim do pacote que o escreveu (o SM3DL escreve
-            // SIZE0/1, ADDR0/1 e JUMP0 numa só escrita agrupada).
-            const uint32_t channel = *pendingJumpChannel;
-            pendingJumpChannel.reset();
-            if (!performJump(channel)) {
+        return true;
+    };
+
+    const uint32_t storeMask = kExpandedParameterMasks[parameterMask];
+    const auto storesOnly = [&](uint32_t id) {
+        return id < kPicaRegisterCount && !kRegisterWriteHasEffect[id] &&
+               !diagnostic;
+    };
+    if (storesOnly(registerId)) {
+        SetPicaRegister(registerId, (mPicaRegisters[registerId] & ~storeMask) |
+                                        (value & storeMask));
+    } else if (!applyWrite(registerId, value, valueOffset)) {
+        return false;
+    }
+    if (extraDataLength > totalWords - cursor) {
+        SetError(error, "PICA command list extra data is truncated");
+        return false;
+    }
+    const auto extraWords = commandListWords.subspan(cursor, extraDataLength);
+    if (extraDataLength != 0U && registerId < kPicaRegisterCount &&
+        kRegisterStartsDataRun[registerId] &&
+        (ApplyVertexFloatUniformRun(registerId, grouped, parameterMask,
+                                    extraWords) ||
+         ApplyLightingLutRun(registerId, grouped, parameterMask, extraWords) ||
+         ApplyVertexProgramRun(registerId, grouped, parameterMask,
+                               extraWords))) {
+        cursor += extraDataLength;
+    } else {
+        for (uint32_t index = 0; index < extraDataLength; ++index) {
+            const uint32_t extraOffset = static_cast<uint32_t>(cursor);
+            const uint16_t extraRegister = static_cast<uint16_t>(
+                registerId + (grouped ? index + 1U : 0U));
+            const uint32_t extraValue = words[cursor++];
+            if (storesOnly(extraRegister)) {
+                SetPicaRegister(extraRegister,
+                                (mPicaRegisters[extraRegister] & ~storeMask) |
+                                    (extraValue & storeMask));
+            } else if (!applyWrite(extraRegister, extraValue, extraOffset)) {
                 return false;
             }
         }
-        if (stopRequested) {
-            break;
-        }
     }
-    if (mDiagnosticHistoryEnabled) {
-        mPendingGspCommands.push_back(command);
+    if (pendingJumpChannel.has_value()) {
+        // O salto vale ao fim do pacote que o escreveu (o SM3DL escreve
+        // SIZE0/1, ADDR0/1 e JUMP0 numa só escrita agrupada).
+        const uint32_t channel = *pendingJumpChannel;
+        pendingJumpChannel.reset();
+        if (!PerformCommandBufferJump(channel, jumpCount, commandListWords,
+                                      commandListAddress, error)) {
+            return false;
+        }
+        cursor = 0U;
     }
     return true;
 }

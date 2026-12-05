@@ -142,11 +142,15 @@ struct PicaCachedGeometry {
     uint8_t SourceBindingCount = 0;
     uint8_t SourceAttributeCount = 0;
     std::array<uint32_t, kPicaConstantVertexBinding> BindingByteSizes{};
+    std::array<Renderer3ds::PicaVertexAttributeView, kPicaVertexAttributeCount> SourceAttributes{};
     std::array<DkVtxAttribState, kPicaVertexAttributeCount> DkAttribs{};
     std::array<DkVtxBufferState, kPicaVertexAttributeCount> DkBuffers{};
     std::array<DkBufExtents, kPicaVertexAttributeCount> DkExtents{};
     uint32_t DkBufferCount = 1;
 };
+
+static_assert(sizeof(Renderer3ds::PicaVertexAttributeView) == 6U &&
+              std::has_unique_object_representations_v<Renderer3ds::PicaVertexAttributeView>);
 
 // What one draw binds: texture handles for bindings 1..3 and 13, the vertex
 // streams and the uniform blocks (vertex binding 0, fragment binding 4).
@@ -347,7 +351,7 @@ class PicaResources {
     // config/gl_etc2: ETC1 (and fully opaque ETC1A4) uploaded as ETC2 blocks,
     // every level or none (0: not taken, the RGBA8 path follows).
     DkResHandle UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaImageKey& key,
-                           const PicaSamplerKey& samplerKey, uint32_t levels);
+                           const PicaSamplerKey& samplerKey, uint32_t levels, Texture** storedOut = nullptr);
     DkResHandle UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaImageKey& key,
                                   const ::Sm3dl::Renderer::AzaharTextureReplacement& replacement);
     void Evict();

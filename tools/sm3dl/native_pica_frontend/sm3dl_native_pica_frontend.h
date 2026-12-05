@@ -286,9 +286,30 @@ class Sm3dlPicaPagedArray final {
     };
 
     static constexpr uint32_t Popcount24(uint32_t x) noexcept {
-        x -= (x >> 1U) & 0x55555555U;
-        x = (x & 0x33333333U) + ((x >> 2U) & 0x33333333U);
-        return (((x + (x >> 4U)) & 0x0F0F0F0FU) * 0x01010101U) >> 24U;
+        return static_cast<uint32_t>(std::popcount(x));
+    }
+
+    static bool IsZeroPage(const Value* src) noexcept {
+        static_assert(sizeof(Page) % sizeof(uint64_t) == 0U);
+        constexpr size_t kWords = sizeof(Page) / sizeof(uint64_t);
+        const auto* bytes = reinterpret_cast<const uint8_t*>(src);
+        uint64_t acc0 = 0U;
+        uint64_t acc1 = 0U;
+        size_t i = 0U;
+        for (; i + 1U < kWords; i += 2U) {
+            uint64_t w0 = 0U;
+            uint64_t w1 = 0U;
+            std::memcpy(&w0, bytes + i * 8U, 8U);
+            std::memcpy(&w1, bytes + (i + 1U) * 8U, 8U);
+            acc0 |= w0;
+            acc1 |= w1;
+        }
+        if (i < kWords) {
+            uint64_t w0 = 0U;
+            std::memcpy(&w0, bytes + i * 8U, 8U);
+            acc0 |= w0;
+        }
+        return (acc0 | acc1) == 0U;
     }
 
     struct PooledSlab final : Slab {
@@ -605,7 +626,7 @@ class Sm3dlPicaPagedArray final {
             const Value* const flatData = flat.data();
             for (size_t page = 0; page < PageCount; ++page) {
                 const Value* src = flatData + (page << PageShift);
-                if (std::memcmp(src, kZeroPage.data(), sizeof(Page)) != 0) {
+                if (!IsZeroPage(src)) {
                     std::memcpy(pages[nextSlot].data(), src, sizeof(Page));
                     mSlots[page] = static_cast<uint16_t>(nextSlot);
                     ++nextSlot;
@@ -629,7 +650,7 @@ class Sm3dlPicaPagedArray final {
         std::array<uint16_t, PageCount> slots{};
         for (size_t page = 0; page < PageCount; ++page) {
             const Value* src = values.data() + (page << PageShift);
-            if (std::memcmp(src, kZeroPage.data(), sizeof(Page)) != 0) {
+            if (!IsZeroPage(src)) {
                 if (slab == nullptr) {
                     slab = AcquirePrivateSlab();
                 }
@@ -1312,6 +1333,27 @@ class Sm3dlNativePicaFrontend {
         uint16_t registerId, uint32_t writeValue, uint16_t stageBase,
         Sm3dlPicaShaderState& shader, PackedAttributeQueue& uniformQueue,
         bool mirrorToGeometryShader);
+    bool PerformCommandBufferJump(uint32_t channel, uint32_t& jumpCount,
+                                  std::span<const uint32_t>& commandListWords,
+                                  uint32_t& commandListAddress,
+                                  std::string* error);
+    bool SubmitDrawTriggerFast(
+        uint32_t commandListAddress, uint32_t valueOffset, bool indexed,
+        std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
+        std::string* error);
+    bool ExecuteCommandListFast(
+        uint32_t commandListAddress,
+        std::span<const uint32_t> commandListWords,
+        std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
+        std::string* error);
+    bool ExecuteCommandListSlowCommand(
+        uint32_t& commandListAddress,
+        std::span<const uint32_t>& commandListWords, size_t& cursor,
+        uint32_t& jumpCount, uint32_t valueOffset, uint32_t value,
+        uint32_t header, uint16_t registerId, bool& drawSubmitted,
+        bool& stopRequested,
+        std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
+        std::string* error);
 
     Sm3dlPicaPacketSink* mPacketSink = nullptr;
     Sm3dlPicaCommandBufferReader mCommandBufferReader;
@@ -1371,12 +1413,15 @@ class Sm3dlNativePicaFrontend {
     struct LightingLutTransition {
         std::shared_ptr<const Sm3dlPicaLightingLutState> From;
         uint64_t Key = 0;
+        uint64_t BucketHash = 0;
         std::vector<LightingLutRun> Runs;
         std::vector<uint32_t> Words;
         std::shared_ptr<Sm3dlPicaLightingLutState> To;
         std::array<uint64_t, 4> ToLanes{};
     };
+    static constexpr size_t kLutTransitionBuckets = 128U;
     std::array<LightingLutTransition, 48> mLutTransitions{};
+    std::array<uint8_t, kLutTransitionBuckets> mLutTransitionIndex{};
     size_t mLutTransitionNext = 0;
     // Program and operand-descriptor tables seen (one table per content, so
     // a content has one mutation identity while it is kept here), and from
@@ -1390,14 +1435,18 @@ class Sm3dlNativePicaFrontend {
     struct ProgramTableTransition {
         uint64_t From = 0;
         size_t Index = 0;
+        uint64_t BucketHash = 0;
         std::vector<uint32_t> Words;
         ProgramTable To;
     };
     static constexpr size_t kMaximumProgramTableContents = 64U;
     static constexpr size_t kMaximumProgramTableTransitions = 192U;
+    static constexpr size_t kProgramTableTransitionBuckets = 512U;
     std::vector<ProgramTableContent> mProgramTableContents;
     size_t mProgramTableContentNext = 0;
     std::vector<ProgramTableTransition> mProgramTableTransitions;
+    std::array<uint16_t, kProgramTableTransitionBuckets>
+        mProgramTableTransitionIndex{};
     size_t mProgramTableTransitionNext = 0;
     uint64_t mProgramTableTransitionHits = 0;
     uint64_t mProgramTableTransitionMisses = 0;

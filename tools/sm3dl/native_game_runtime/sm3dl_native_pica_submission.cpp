@@ -17,6 +17,12 @@
 
 #include <nlohmann/json.hpp>
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
 namespace Sm3dlNativeGame {
 namespace {
 
@@ -41,6 +47,109 @@ void SetError(std::string* error, const char* message) {
     if (error != nullptr) {
         *error = message;
     }
+}
+
+void ScanIndexRange16(const uint8_t* ptr, size_t count,
+                      uint32_t& minOut, uint32_t& maxOut) noexcept {
+    uint16_t minV = std::numeric_limits<uint16_t>::max();
+    uint16_t maxV = 0U;
+    size_t index = 0U;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    if (count >= 8U) {
+        uint16x8_t vmin = vdupq_n_u16(0xFFFFU);
+        uint16x8_t vmax = vdupq_n_u16(0U);
+        for (; index + 8U <= count; index += 8U) {
+            const uint16x8_t v =
+                vreinterpretq_u16_u8(vld1q_u8(ptr + index * 2U));
+            vmin = vminq_u16(vmin, v);
+            vmax = vmaxq_u16(vmax, v);
+        }
+        minV = vminvq_u16(vmin);
+        maxV = vmaxvq_u16(vmax);
+    }
+#elif defined(__SSE2__)
+    if constexpr (std::endian::native == std::endian::little) {
+        if (count >= 8U) {
+            const __m128i bias = _mm_set1_epi16(static_cast<short>(-32768));
+            __m128i vmin = _mm_set1_epi16(32767);
+            __m128i vmax = _mm_set1_epi16(static_cast<short>(-32768));
+            for (; index + 8U <= count; index += 8U) {
+                const __m128i v = _mm_xor_si128(
+                    _mm_loadu_si128(
+                        reinterpret_cast<const __m128i*>(ptr + index * 2U)),
+                    bias);
+                vmin = _mm_min_epi16(vmin, v);
+                vmax = _mm_max_epi16(vmax, v);
+            }
+            vmin = _mm_min_epi16(vmin, _mm_srli_si128(vmin, 8));
+            vmin = _mm_min_epi16(vmin, _mm_srli_si128(vmin, 4));
+            vmin = _mm_min_epi16(vmin, _mm_srli_si128(vmin, 2));
+            vmax = _mm_max_epi16(vmax, _mm_srli_si128(vmax, 8));
+            vmax = _mm_max_epi16(vmax, _mm_srli_si128(vmax, 4));
+            vmax = _mm_max_epi16(vmax, _mm_srli_si128(vmax, 2));
+            minV = static_cast<uint16_t>(
+                static_cast<uint16_t>(_mm_cvtsi128_si32(vmin)) ^ 0x8000U);
+            maxV = static_cast<uint16_t>(
+                static_cast<uint16_t>(_mm_cvtsi128_si32(vmax)) ^ 0x8000U);
+        }
+    }
+#endif
+    for (; index < count; ++index) {
+        uint16_t value = 0U;
+        std::memcpy(&value, ptr + index * 2U, sizeof(value));
+        if (value < minV) minV = value;
+        if (value > maxV) maxV = value;
+    }
+    minOut = minV;
+    maxOut = maxV;
+}
+
+void ScanIndexRange8(const uint8_t* ptr, size_t count,
+                     uint32_t& minOut, uint32_t& maxOut) noexcept {
+    uint8_t minV = std::numeric_limits<uint8_t>::max();
+    uint8_t maxV = 0U;
+    size_t index = 0U;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    if (count >= 16U) {
+        uint8x16_t vmin = vdupq_n_u8(0xFFU);
+        uint8x16_t vmax = vdupq_n_u8(0U);
+        for (; index + 16U <= count; index += 16U) {
+            const uint8x16_t v = vld1q_u8(ptr + index);
+            vmin = vminq_u8(vmin, v);
+            vmax = vmaxq_u8(vmax, v);
+        }
+        minV = vminvq_u8(vmin);
+        maxV = vmaxvq_u8(vmax);
+    }
+#elif defined(__SSE2__)
+    if (count >= 16U) {
+        __m128i vmin = _mm_set1_epi8(static_cast<char>(0xFF));
+        __m128i vmax = _mm_setzero_si128();
+        for (; index + 16U <= count; index += 16U) {
+            const __m128i v =
+                _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + index));
+            vmin = _mm_min_epu8(vmin, v);
+            vmax = _mm_max_epu8(vmax, v);
+        }
+        vmin = _mm_min_epu8(vmin, _mm_srli_si128(vmin, 8));
+        vmin = _mm_min_epu8(vmin, _mm_srli_si128(vmin, 4));
+        vmin = _mm_min_epu8(vmin, _mm_srli_si128(vmin, 2));
+        vmin = _mm_min_epu8(vmin, _mm_srli_si128(vmin, 1));
+        vmax = _mm_max_epu8(vmax, _mm_srli_si128(vmax, 8));
+        vmax = _mm_max_epu8(vmax, _mm_srli_si128(vmax, 4));
+        vmax = _mm_max_epu8(vmax, _mm_srli_si128(vmax, 2));
+        vmax = _mm_max_epu8(vmax, _mm_srli_si128(vmax, 1));
+        minV = static_cast<uint8_t>(_mm_cvtsi128_si32(vmin));
+        maxV = static_cast<uint8_t>(_mm_cvtsi128_si32(vmax));
+    }
+#endif
+    for (; index < count; ++index) {
+        const uint8_t value = ptr[index];
+        if (value < minV) minV = value;
+        if (value > maxV) maxV = value;
+    }
+    minOut = minV;
+    maxOut = maxV;
 }
 
 bool RangeFits(uint32_t baseAddress, size_t size) {
@@ -204,20 +313,15 @@ Sm3dlPicaPhysicalMemoryView::GuestSegment(uint32_t guestAddress,
 
 std::optional<std::span<const uint8_t>> Sm3dlPicaPhysicalMemoryView::View(
     uint32_t physicalAddress, size_t size) const {
-    if (mNativeMemory != nullptr && !mHasPhysicalAliases) {
-        if (!RangeFits(physicalAddress, size)) {
+    if (mNativeMemory != nullptr && !mHasPhysicalAliases) [[likely]] {
+        if (size == 0U) [[unlikely]] {
             return std::nullopt;
         }
         for (const auto& region : mValidRegions) {
-            if (physicalAddress < region.PhysicalBaseAddress) {
-                continue;
-            }
-            const uint64_t offset =
-                static_cast<uint64_t>(physicalAddress) -
-                region.PhysicalBaseAddress;
-            if (offset + size <= region.Size) {
-                const uint32_t guestAddress =
-                    region.GuestBaseAddress + static_cast<uint32_t>(offset);
+            const uint32_t offset =
+                physicalAddress - region.PhysicalBaseAddress;
+            if (offset < region.Size && size <= region.Size - offset) {
+                const uint32_t guestAddress = region.GuestBaseAddress + offset;
                 const auto bytes = NativeReadView(guestAddress, size);
                 return bytes.size() == size
                            ? std::optional<std::span<const uint8_t>>(bytes)
@@ -242,20 +346,15 @@ std::optional<std::span<const uint8_t>> Sm3dlPicaPhysicalMemoryView::View(
 std::optional<std::pair<std::span<const uint8_t>, uint32_t>>
 Sm3dlPicaPhysicalMemoryView::ViewWithGuest(uint32_t physicalAddress,
                                            size_t size) const {
-    if (mNativeMemory != nullptr && !mHasPhysicalAliases) {
-        if (!RangeFits(physicalAddress, size)) {
+    if (mNativeMemory != nullptr && !mHasPhysicalAliases) [[likely]] {
+        if (size == 0U) [[unlikely]] {
             return std::nullopt;
         }
         for (const auto& region : mValidRegions) {
-            if (physicalAddress < region.PhysicalBaseAddress) {
-                continue;
-            }
-            const uint64_t offset =
-                static_cast<uint64_t>(physicalAddress) -
-                region.PhysicalBaseAddress;
-            if (offset + size <= region.Size) {
-                const uint32_t guestAddress =
-                    region.GuestBaseAddress + static_cast<uint32_t>(offset);
+            const uint32_t offset =
+                physicalAddress - region.PhysicalBaseAddress;
+            if (offset < region.Size && size <= region.Size - offset) {
+                const uint32_t guestAddress = region.GuestBaseAddress + offset;
                 const auto bytes = NativeReadView(guestAddress, size);
                 if (bytes.size() != size) {
                     return std::nullopt;
@@ -576,30 +675,11 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureIndexAndVertexResources(
       ++mCounters.IndexRangeReuses;
     } else {
       if (vertex.IndicesAre16Bit) {
-        uint16_t minV = std::numeric_limits<uint16_t>::max();
-        uint16_t maxV = 0U;
-        const uint8_t* ptr = indexBytes.data();
-        const size_t count = vertex.VertexCount;
-        for (size_t index = 0; index < count; ++index) {
-          uint16_t value = 0U;
-          std::memcpy(&value, ptr + index * 2U, sizeof(value));
-          if (value < minV) minV = value;
-          if (value > maxV) maxV = value;
-        }
-        minimumIndex = minV;
-        maximumIndex = maxV;
+        ScanIndexRange16(indexBytes.data(), vertex.VertexCount, minimumIndex,
+                         maximumIndex);
       } else {
-        uint8_t minV = std::numeric_limits<uint8_t>::max();
-        uint8_t maxV = 0U;
-        const uint8_t* ptr = indexBytes.data();
-        const size_t count = vertex.VertexCount;
-        for (size_t index = 0; index < count; ++index) {
-          const uint8_t value = ptr[index];
-          if (value < minV) minV = value;
-          if (value > maxV) maxV = value;
-        }
-        minimumIndex = minV;
-        maximumIndex = maxV;
+        ScanIndexRange8(indexBytes.data(), vertex.VertexCount, minimumIndex,
+                        maximumIndex);
       }
       if (mLeanCapture && indexEntry != nullptr && indexEntry->Bytes != nullptr &&
           indexEntry->Bytes->data() == indexBytes.data()) {

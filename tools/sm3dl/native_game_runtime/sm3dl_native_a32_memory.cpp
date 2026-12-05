@@ -373,16 +373,19 @@ const NativeA32Memory::Region* NativeA32Memory::FindRegion(
 }
 
 bool NativeA32Memory::IsMapped(uint32_t address, size_t size) const {
-    return FindRegion(address, size) != nullptr;
+    return FindRegionFast(mRegions, mPageRegions, address, size, PageShift,
+                          AmbiguousPage) != nullptr;
 }
 
 bool NativeA32Memory::IsWritable(uint32_t address, size_t size) const {
-    const auto* region = FindRegion(address, size);
+    const auto* region = FindRegionFast(mRegions, mPageRegions, address, size,
+                                        PageShift, AmbiguousPage);
     return region != nullptr && region->Writable;
 }
 
 bool NativeA32Memory::IsExecutable(uint32_t address, size_t size) const {
-    const auto* region = FindRegion(address, size);
+    const auto* region = FindRegionFast(mRegions, mPageRegions, address, size,
+                                        PageShift, AmbiguousPage);
     return region != nullptr && region->Executable;
 }
 
@@ -901,8 +904,12 @@ bool NativeA32Memory::MaterializeDeferredWrites() const {
 
 std::span<const uint8_t> NativeA32Memory::SynchronousReadView(
     uint32_t address, size_t size) const {
-    const auto* region = FindRegion(address, size);
-    if (!region || !ResolveDeferredRead(address, size)) return {};
+    const auto* region = FindRegionFast(mRegions, mPageRegions, address, size,
+                                        PageShift, AmbiguousPage);
+    if (region == nullptr ||
+        (!mDeferredWrites.empty() && !ResolveDeferredRead(address, size))) {
+        return {};
+    }
     return {region->Bytes.data() + (address - region->BaseAddress), size};
 }
 
@@ -911,11 +918,14 @@ bool NativeA32Memory::ReadBytes(uint32_t address,
     if (bytes.empty()) {
         return true;
     }
-    const auto* region = FindRegion(address, bytes.size());
+    const auto* region = FindRegionFast(mRegions, mPageRegions, address,
+                                        bytes.size(), PageShift, AmbiguousPage);
     if (region == nullptr) {
         return false;
     }
-    if (!ResolveDeferredRead(address, bytes.size())) return false;
+    if (!mDeferredWrites.empty() && !ResolveDeferredRead(address, bytes.size())) {
+        return false;
+    }
     const size_t offset = static_cast<size_t>(address - region->BaseAddress);
     std::copy_n(region->Bytes.begin() + static_cast<std::ptrdiff_t>(offset),
                 bytes.size(), bytes.begin());
@@ -927,11 +937,14 @@ bool NativeA32Memory::ReadBytes(uint32_t address,
 
 const uint8_t* NativeA32Memory::GetReadPointer(uint32_t address,
                                                size_t size) const {
-    const auto* region = FindRegion(address, size);
+    const auto* region = FindRegionFast(mRegions, mPageRegions, address, size,
+                                        PageShift, AmbiguousPage);
     if (region == nullptr) {
         return nullptr;
     }
-    if (!ResolveDeferredRead(address, size)) return nullptr;
+    if (!mDeferredWrites.empty() && !ResolveDeferredRead(address, size)) {
+        return nullptr;
+    }
     GuestMemoryBeforeTableChange();
     AddWriteRange(mEscapedReadPointers, address, size);
     if (!mWatchSuppressed && Watches(address, size)) [[unlikely]] {
@@ -944,11 +957,14 @@ const uint8_t* NativeA32Memory::GetReadPointer(uint32_t address,
 }
 
 uint8_t* NativeA32Memory::GetWritePointer(uint32_t address, size_t size) {
-    auto* region = FindRegion(address, size);
+    auto* region = const_cast<Region*>(FindRegionFast(
+        mRegions, mPageRegions, address, size, PageShift, AmbiguousPage));
     if (region == nullptr || !region->Writable) {
         return nullptr;
     }
-    if (!ResolveDeferredRead(address, size)) return nullptr;
+    if (!mDeferredWrites.empty() && !ResolveDeferredRead(address, size)) {
+        return nullptr;
+    }
     if (!mWatchSuppressed && Watches(address, size)) [[unlikely]] {
         ++mWatchCounters.PointerWrites;
     }
@@ -1000,7 +1016,9 @@ bool NativeA32Memory::WriteBytes(uint32_t address,
     if (bytes.empty()) {
         return true;
     }
-    auto* region = FindRegion(address, bytes.size());
+    auto* region = const_cast<Region*>(FindRegionFast(
+        mRegions, mPageRegions, address, bytes.size(), PageShift,
+        AmbiguousPage));
     if (region == nullptr || !region->Writable) {
         return false;
     }
@@ -1031,7 +1049,8 @@ bool NativeA32Memory::RestampUnchangedBytes(uint32_t address, size_t size) {
     if (size == 0U) {
         return true;
     }
-    const auto* region = FindRegion(address, size);
+    const auto* region = FindRegionFast(mRegions, mPageRegions, address, size,
+                                        PageShift, AmbiguousPage);
     if (region == nullptr || !region->Writable || mTraceWriteFingerprint ||
         Watches(address, size)) {
         return false;
@@ -1047,7 +1066,9 @@ bool NativeA32Memory::WriteHostBytes(
     if (bytes.empty()) {
         return true;
     }
-    auto* region = FindRegion(address, bytes.size());
+    auto* region = const_cast<Region*>(FindRegionFast(
+        mRegions, mPageRegions, address, bytes.size(), PageShift,
+        AmbiguousPage));
     if (region == nullptr) {
         return false;
     }
@@ -1070,7 +1091,8 @@ bool NativeA32Memory::Fill(uint32_t address, size_t size, uint8_t value) {
     if (size == 0) {
         return true;
     }
-    auto* region = FindRegion(address, size);
+    auto* region = const_cast<Region*>(FindRegionFast(
+        mRegions, mPageRegions, address, size, PageShift, AmbiguousPage));
     if (region == nullptr || !region->Writable) {
         return false;
     }
@@ -1100,14 +1122,15 @@ bool NativeA32Memory::ReadSized(uint32_t address, uint8_t size,
         }
         return false;
     }
-    const auto* region = FindRegion(address, size);
+    const auto* region = FindRegionFast(mRegions, mPageRegions, address, size,
+                                        PageShift, AmbiguousPage);
     if (region == nullptr) {
         if (faultAddress != nullptr) {
             *faultAddress = address;
         }
         return false;
     }
-    if (!ResolveDeferredRead(address, size)) {
+    if (!mDeferredWrites.empty() && !ResolveDeferredRead(address, size)) {
         if (faultAddress) *faultAddress = address;
         return false;
     }
@@ -1132,7 +1155,8 @@ bool NativeA32Memory::WriteSized(uint32_t address, uint8_t size,
         }
         return false;
     }
-    auto* region = FindRegion(address, size);
+    auto* region = const_cast<Region*>(FindRegionFast(
+        mRegions, mPageRegions, address, size, PageShift, AmbiguousPage));
     if (region == nullptr || !region->Writable) {
         if (faultAddress != nullptr) {
             *faultAddress = address;

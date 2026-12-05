@@ -861,6 +861,82 @@ int main() {
                 "draw after RestoreState failed L1 cache reload");
     }
 
+    // SIMD 16-bit and 8-bit index range scan: unsigned boundary values
+    // (0x7FFF / 0x8000 / 0xFFFF and 0x7F / 0x80 / 0xFF) across SIMD + tail counts.
+    {
+        Sm3dlNativeGame::NativeA32Memory mem;
+        Require(mem.MapRegion({"fcram", 0x14000000U, 0x100000U, true, false}, &error), error);
+        std::vector<uint8_t> vb(0x10000U * 4U, 0x3CU);
+        // Map enough guest memory for indices up to 0xFFFF (stride 2 = 128 KiB).
+        Require(mem.WriteBytes(0x14040000U, std::span<const uint8_t>(vb.data(), 0x20000U)),
+                "write vertex region");
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView view(
+            mem, {Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryRegion{0x20000000U, 0x14000000U, 0x100000U}});
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue q(std::move(view), true);
+        q.SetLeanCapture(false);
+
+        Sm3dlNativeGame::Sm3dlPicaDrawPacket base;
+        base.Indexed = true;
+        base.Registers[0x11D] = 0x20080000U >> 3U;
+        base.Registers[0x11C] = 0x20090000U >> 3U;
+        base.Registers[0x11E] = 16U | (15U << 12U);
+        base.Registers[0x116] = 0U;
+        base.Registers[0x117] = 0U;
+        base.Registers[0x200] = 0x20000000U >> 3U;
+        base.Registers[0x201] = 0x0000000BU;
+        base.Registers[0x202] = 0U;
+        base.Registers[0x203] = 0x40000U;
+        base.Registers[0x204] = 0U;
+        base.Registers[0x205] = (2U << 16U) | (1U << 28U); // stride 2
+
+        const std::array<size_t, 9> counts{1U, 7U, 8U, 9U, 15U, 16U, 17U, 24U, 33U};
+        for (const size_t n : counts) {
+            std::vector<uint16_t> idx16(n, 0x8000U);
+            idx16[0] = 0x7FFFU;
+            if (n > 1U) idx16[n - 1U] = 0xFFFFU;
+            if (n > 4U) idx16[3] = 0x8001U;
+            if (n > 9U) idx16[8] = 0x0005U;
+            uint16_t expMin16 = 0xFFFFU, expMax16 = 0U;
+            for (uint16_t v : idx16) {
+                expMin16 = std::min(expMin16, v);
+                expMax16 = std::max(expMax16, v);
+            }
+            Require(mem.WriteBytes(0x14001000U,
+                                   {reinterpret_cast<const uint8_t*>(idx16.data()),
+                                    idx16.size() * sizeof(uint16_t)}),
+                    "write idx16");
+            auto p = base;
+            p.Registers[0x227] = 0x80001000U;
+            p.Registers[0x228] = static_cast<uint32_t>(n);
+            Require(q.SubmitDrawPacket(p, &error), error);
+            const auto draws = q.TakePendingDraws();
+            Require(draws.size() == 1U &&
+                        draws[0].MinimumVertexIndex == expMin16 &&
+                        draws[0].MaximumVertexIndex == expMax16,
+                    "16-bit SIMD index min/max mismatch");
+
+            std::vector<uint8_t> idx8(n, 0x80U);
+            idx8[0] = 0x7FU;
+            if (n > 1U) idx8[n - 1U] = 0xFFU;
+            if (n > 16U) idx8[16] = 0x03U;
+            uint8_t expMin8 = 0xFFU, expMax8 = 0U;
+            for (uint8_t v : idx8) {
+                expMin8 = std::min(expMin8, v);
+                expMax8 = std::max(expMax8, v);
+            }
+            Require(mem.WriteBytes(0x14002000U, idx8), "write idx8");
+            auto p8 = base;
+            p8.Registers[0x227] = 0x00002000U;
+            p8.Registers[0x228] = static_cast<uint32_t>(n);
+            Require(q.SubmitDrawPacket(p8, &error), error);
+            const auto draws8 = q.TakePendingDraws();
+            Require(draws8.size() == 1U &&
+                        draws8[0].MinimumVertexIndex == expMin8 &&
+                        draws8[0].MaximumVertexIndex == expMax8,
+                    "8-bit SIMD index min/max mismatch");
+        }
+    }
+
     std::cout << "sm3dl_native_pica_submission_tests: ok\n";
     return 0;
 }

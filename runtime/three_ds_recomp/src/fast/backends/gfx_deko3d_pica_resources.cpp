@@ -533,7 +533,11 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     // config/gl_etc2 without a texture pack: transcode directly to ETC2 before
     // decoding RGBA8 on the CPU; refused textures fall through to RGBA8 below.
     if (!mTexturePack && (view.NativeFormat == 12U || view.NativeFormat == 13U) && Sm3dl::PicaEtc2UploadEnabled()) {
-        if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels)) {
+        Texture* stored = nullptr;
+        if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels, &stored)) {
+            if (stored != nullptr) {
+                mTextureL1[l1Slot] = {true, key, handle, stored};
+            }
             return handle;
         }
     }
@@ -575,7 +579,11 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     // (its hash needs the decoded pixels), ETC1 goes to the GPU as ETC2.
     if (mTexturePack && (view.NativeFormat == 12U || view.NativeFormat == 13U) && Sm3dl::PicaEtc2UploadEnabled() &&
         pack.State != ::Sm3dl::Renderer::AzaharTextureResolveState::Pending) {
-        if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels)) {
+        Texture* stored = nullptr;
+        if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels, &stored)) {
+            if (stored != nullptr) {
+                mTextureL1[l1Slot] = {true, key, handle, stored};
+            }
             return handle;
         }
     }
@@ -630,7 +638,7 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
 }
 
 DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaImageKey& key,
-                                      const PicaSamplerKey& samplerKey, uint32_t levels) {
+                                      const PicaSamplerKey& samplerKey, uint32_t levels, Texture** storedOut) {
     if (levels == 0U || levels > kMaxPicaMipLevels) {
         return 0U;
     }
@@ -692,6 +700,9 @@ DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, 
     ++mStats.TexturesCreated;
     ++mStats.TexturesEtc2;
     const auto inserted = mTextures.emplace(key, texture).first;
+    if (storedOut != nullptr) {
+        *storedOut = &inserted->second;
+    }
     return dkMakeTextureHandle(inserted->second.ImageSlot, samplerSlot);
 }
 
@@ -816,16 +827,11 @@ bool PicaResources::TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& dr
             return false;
         }
     }
-    for (const auto& a : draw.VertexAttributes) {
-        if (a.Location >= kPicaVertexAttributeCount ||
-            (cached.Vertices.AttributeMask & (1U << a.Location)) == 0U) {
-            return false;
-        }
-        const auto& slot = cached.Vertices.Attributes[a.Location];
-        if (slot.Binding != a.Binding || slot.Kind != ToPicaAttributeKind(a.Format) ||
-            slot.Components != a.ComponentCount || slot.Offset != a.ByteOffset) {
-            return false;
-        }
+    if (cached.SourceAttributeCount != 0U &&
+        std::memcmp(cached.SourceAttributes.data(), draw.VertexAttributes.data(),
+                    static_cast<size_t>(cached.SourceAttributeCount) *
+                        sizeof(Renderer3ds::PicaVertexAttributeView)) != 0) {
+        return false;
     }
     if (!mGeometryRegistry.TouchHit(draw.GeometryIdentity, draw.GeometryContentVersion, mFrame)) {
         return false;
@@ -932,9 +938,13 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     entry.SourceBindingCount = static_cast<uint8_t>(std::min<size_t>(draw.VertexBindings.size(), 255U));
     entry.SourceAttributeCount = static_cast<uint8_t>(std::min<size_t>(draw.VertexAttributes.size(), 255U));
     entry.FastMatchEligible =
-        draw.VertexBindings.size() <= 255U && draw.VertexAttributes.size() <= 255U &&
+        draw.VertexBindings.size() <= 255U && draw.VertexAttributes.size() <= kPicaVertexAttributeCount &&
         draw.VertexBindings.size() == static_cast<size_t>(std::popcount(entry.Vertices.BindingMask)) &&
         draw.VertexAttributes.size() == static_cast<size_t>(std::popcount(entry.Vertices.AttributeMask));
+    if (entry.FastMatchEligible && !draw.VertexAttributes.empty()) {
+        std::memcpy(entry.SourceAttributes.data(), draw.VertexAttributes.data(),
+                    draw.VertexAttributes.size() * sizeof(Renderer3ds::PicaVertexAttributeView));
+    }
     for (const auto& b : draw.VertexBindings) {
         if (b.Binding < kPicaConstantVertexBinding) {
             if (b.Bytes.size() > UINT32_MAX) {
