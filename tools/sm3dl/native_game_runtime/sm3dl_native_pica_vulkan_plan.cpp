@@ -316,7 +316,7 @@ void ResolveRasterAndPipelineIds(
         }
         pipelineIdOut = BuildSm3dlPicaCanonicalPipelineId(
             vertexProgramId, fragmentProgramId, rasterStateIdOut);
-        slot.Pipelines[slot.NextPipeline & 3U] = {
+        slot.Pipelines[slot.NextPipeline & 7U] = {
             vertexProgramId, fragmentProgramId, pipelineIdOut};
         ++slot.NextPipeline;
         return;
@@ -1314,17 +1314,24 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         fixedBinding.ContentVersionAvailable = true;
         if (shaderCache != nullptr) {
             bool l1Hit = false;
+            size_t l1Slot = 0U;
             if (fixedBytes.Size <= 64U) {
-                for (const auto& slot : shaderCache->CustomFixedBindingL1) {
-                    if (slot.Size == fixedBytes.Size &&
-                        slot.SharedBytes != nullptr &&
-                        std::memcmp(slot.Bytes.data(), fixedBytes.Bytes.data(),
-                                    fixedBytes.Size) == 0) {
-                        fixedBinding.ContentVersion = slot.Hash;
-                        fixedBinding.SharedBytes = slot.SharedBytes;
-                        l1Hit = true;
-                        break;
-                    }
+                uint64_t quick = static_cast<uint64_t>(fixedBytes.Size) << 48U;
+                for (size_t off = 16U; off + 8U <= fixedBytes.Size; off += 8U) {
+                    uint64_t word = 0U;
+                    std::memcpy(&word, fixedBytes.Bytes.data() + off, 8U);
+                    quick = (quick ^ word) * 0x9E3779B97F4A7C15ULL;
+                }
+                l1Slot = MixPlanHash64(quick) &
+                         (Sm3dlPicaVulkanShaderSourceCache::kCustomFixedBindingL1Slots - 1U);
+                const auto& slot = shaderCache->CustomFixedBindingL1[l1Slot];
+                if (slot.Size == fixedBytes.Size &&
+                    slot.SharedBytes != nullptr &&
+                    std::memcmp(slot.Bytes.data(), fixedBytes.Bytes.data(),
+                                fixedBytes.Size) == 0) {
+                    fixedBinding.ContentVersion = slot.Hash;
+                    fixedBinding.SharedBytes = slot.SharedBytes;
+                    l1Hit = true;
                 }
             }
             if (!l1Hit) {
@@ -1337,18 +1344,14 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                 } else {
                     if (shared.size() >= kMaxFixedBindingBytes) {
                         shared.clear();
-                        for (auto& slot : shaderCache->CustomFixedBindingL1) {
-                            slot.Size = 0U;
-                            slot.SharedBytes.reset();
-                        }
+                        shaderCache->CustomFixedBindingL1.Clear();
                     }
                     fixedBinding.SharedBytes = std::make_shared<const std::vector<uint8_t>>(
                         fixedBytes.View().begin(), fixedBytes.View().end());
                     shared.insert_or_assign(fixedBinding.ContentVersion, fixedBinding.SharedBytes);
                 }
                 if (fixedBytes.Size <= 64U) {
-                    auto& dst = shaderCache->CustomFixedBindingL1[
-                        shaderCache->CustomFixedBindingNext++ & 3U];
+                    auto& dst = shaderCache->CustomFixedBindingL1[l1Slot];
                     dst.Size = static_cast<uint8_t>(fixedBytes.Size);
                     std::memcpy(dst.Bytes.data(), fixedBytes.Bytes.data(), fixedBytes.Size);
                     dst.Hash = fixedBinding.ContentVersion;

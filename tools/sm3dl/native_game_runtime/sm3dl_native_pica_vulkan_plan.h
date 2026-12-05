@@ -710,24 +710,62 @@ struct Sm3dlPicaVulkanCachedFragmentStructuralState {
 
 template <typename Entry, size_t Slots>
 struct Sm3dlPicaNonCopyingL1Table {
-    std::array<Entry*, Slots> Entries{};
+    std::unique_ptr<std::array<Entry*, Slots>> Entries;
 
     Sm3dlPicaNonCopyingL1Table() = default;
     Sm3dlPicaNonCopyingL1Table(const Sm3dlPicaNonCopyingL1Table&) noexcept {}
     Sm3dlPicaNonCopyingL1Table(Sm3dlPicaNonCopyingL1Table&&) noexcept {}
     Sm3dlPicaNonCopyingL1Table& operator=(
         const Sm3dlPicaNonCopyingL1Table&) noexcept {
-        Entries.fill(nullptr);
+        Clear();
         return *this;
     }
     Sm3dlPicaNonCopyingL1Table& operator=(
         Sm3dlPicaNonCopyingL1Table&&) noexcept {
-        Entries.fill(nullptr);
+        Clear();
         return *this;
     }
 
-    void Clear() noexcept { Entries.fill(nullptr); }
-    Entry*& operator[](size_t index) noexcept { return Entries[index]; }
+    void Clear() noexcept {
+        if (Entries != nullptr) {
+            Entries->fill(nullptr);
+        }
+    }
+    Entry*& operator[](size_t index) {
+        if (Entries == nullptr) [[unlikely]] {
+            Entries = std::make_unique<std::array<Entry*, Slots>>();
+            Entries->fill(nullptr);
+        }
+        return (*Entries)[index];
+    }
+};
+
+template <typename Entry, size_t Slots>
+struct Sm3dlPicaNonCopyingCacheArray {
+    std::unique_ptr<std::array<Entry, Slots>> Entries;
+
+    Sm3dlPicaNonCopyingCacheArray() = default;
+    Sm3dlPicaNonCopyingCacheArray(const Sm3dlPicaNonCopyingCacheArray&) noexcept {}
+    Sm3dlPicaNonCopyingCacheArray(Sm3dlPicaNonCopyingCacheArray&&) noexcept = default;
+    Sm3dlPicaNonCopyingCacheArray& operator=(
+        const Sm3dlPicaNonCopyingCacheArray&) noexcept {
+        Entries.reset();
+        return *this;
+    }
+    Sm3dlPicaNonCopyingCacheArray& operator=(
+        Sm3dlPicaNonCopyingCacheArray&&) noexcept = default;
+
+    void Clear() noexcept {
+        if (Entries != nullptr) {
+            Entries->fill(Entry{});
+        }
+    }
+    Entry& operator[](size_t index) {
+        if (Entries == nullptr) [[unlikely]] {
+            Entries = std::make_unique<std::array<Entry, Slots>>();
+        }
+        return (*Entries)[index];
+    }
 };
 
 struct Sm3dlPicaVulkanCachedRasterState {
@@ -751,7 +789,7 @@ struct Sm3dlPicaVulkanCachedRasterState {
     std::array<uint64_t, 6> Attributes{};
     std::array<LoaderWords, 12> Loaders{};
     uint64_t RasterStateId = 0U;
-    std::array<PipelineEntry, 4> Pipelines{};
+    std::array<PipelineEntry, 8> Pipelines{};
 };
 
 struct Sm3dlPicaVulkanCachedGeometryIdentity {
@@ -792,9 +830,10 @@ struct Sm3dlPicaVulkanCachedFixedBinding {
 };
 
 struct Sm3dlPicaVulkanShaderSourceCache {
-    static constexpr size_t kStructuralL1Slots = 64U;
-    static constexpr size_t kRasterCacheSlots = 64U;
-    static constexpr size_t kGeometryIdentityCacheSlots = 64U;
+    static constexpr size_t kStructuralL1Slots = 512U;
+    static constexpr size_t kRasterCacheSlots = 256U;
+    static constexpr size_t kGeometryIdentityCacheSlots = 512U;
+    static constexpr size_t kCustomFixedBindingL1Slots = 32U;
     using VertexStructuralMap = std::unordered_map<
         Sm3dlPicaVulkanVertexStructuralStateKey,
         Sm3dlPicaVulkanCachedVertexStructuralState,
@@ -829,17 +868,19 @@ struct Sm3dlPicaVulkanShaderSourceCache {
         VertexStructuralL1;
     Sm3dlPicaNonCopyingL1Table<FragmentStructuralMap::value_type, kStructuralL1Slots>
         FragmentStructuralL1;
-    std::array<Sm3dlPicaVulkanCachedRasterState, kRasterCacheSlots>
-        RasterStateCache{};
-    std::array<Sm3dlPicaVulkanCachedGeometryIdentity, kGeometryIdentityCacheSlots>
-        GeometryIdentityCache{};
+    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedRasterState, kRasterCacheSlots>
+        RasterStateCache;
+    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedGeometryIdentity,
+                                  kGeometryIdentityCacheSlots>
+        GeometryIdentityCache;
     // Fixed (default attribute) bindings by content hash. The defaults barely
     // change, so a warm build shares these bytes instead of allocating them:
     // the console's malloc has one lock for every thread.
     std::unordered_map<uint64_t, std::shared_ptr<const std::vector<uint8_t>>>
         FixedBindingBytes;
-    std::array<Sm3dlPicaVulkanCachedFixedBinding, 4> CustomFixedBindingL1{};
-    size_t CustomFixedBindingNext = 0U;
+    Sm3dlPicaNonCopyingCacheArray<Sm3dlPicaVulkanCachedFixedBinding,
+                                  kCustomFixedBindingL1Slots>
+        CustomFixedBindingL1;
     std::shared_ptr<const std::vector<uint8_t>> DefaultFixedBindingBytes;
     uint64_t VertexHits = 0;
     uint64_t VertexMisses = 0;

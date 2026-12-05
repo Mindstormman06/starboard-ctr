@@ -365,6 +365,80 @@ void RunPlanBenchmark(size_t totalPlans, bool copyCallersMode) {
                 static_cast<double>(elapsedNs) / static_cast<double>(totalPlans),
                 totalPlans, sizeof(Sm3dlPicaVulkanDrawPlan),
                 static_cast<unsigned long long>(sink & 0xFFFFULL));
+
+    // Realistic 140-draw scene working set (World 3-2 scale: 48 fragment
+    // structural variants, 40 raster variants, 96 geometry identities, 12
+    // custom default-attribute fixed bindings) to measure L1 cache pressure.
+    if (!copyCallersMode) {
+        constexpr size_t kSceneDraws = 140U;
+        std::vector<Sm3dlPicaDrawSubmission> sceneTemplate;
+        sceneTemplate.reserve(kSceneDraws);
+        constexpr std::array<uint32_t, 4> kTevSources{0x0U, 0x1U, 0x3U, 0xEU};
+        constexpr std::array<uint32_t, 3> kTevModes{0U, 1U, 2U};
+        for (size_t d = 0; d < kSceneDraws; ++d) {
+            auto sub = templates[d & 3U];
+            sub.Id = 50000U + d;
+            // 48 distinct fragment structural states.
+            const size_t fVar = d % 48U;
+            const uint32_t srcA = kTevSources[fVar & 3U];
+            const uint32_t srcB = kTevSources[(fVar >> 2U) & 3U];
+            const uint32_t mode = kTevModes[(fVar >> 4U) % 3U];
+            sub.Packet.Registers[0x0C0U] =
+                (srcA) | (srcB << 4U) | (0xEU << 8U) |
+                (srcA << 16U) | (srcB << 20U) | (0xEU << 24U);
+            sub.Packet.Registers[0x0C2U] = mode | (mode << 16U);
+            // 40 distinct raster states (cull + depth/color write + blend).
+            const size_t rVar = d % 40U;
+            sub.State.CullMode =
+                static_cast<Sm3dlPicaCullMode>(rVar % 3U);
+            sub.State.OutputMerger.Depth.WriteEnabled = (rVar & 4U) != 0U;
+            sub.State.OutputMerger.ColorWriteMask =
+                static_cast<uint8_t>(0x0FU - (rVar & 3U));
+            sub.State.OutputMerger.Blend.Enabled = (rVar & 8U) != 0U;
+            sub.Packet.Registers[0x101U] =
+                0x00000010U | (static_cast<uint32_t>(rVar % 5U) << 8U);
+            // 96 distinct geometry identities (distinct VBO physical addresses).
+            const size_t gVar = d % 96U;
+            for (auto& res : sub.Resources) {
+                if (res.Kind == Sm3dlPicaResourceKind::VertexLoader) {
+                    res.PhysicalAddress =
+                        0x14101000U + static_cast<uint32_t>(gVar) * 0x100U;
+                }
+            }
+            // 12 distinct custom default-attribute fixed bindings.
+            const size_t defVar = d % 12U;
+            sub.Packet.DefaultAttributes[1] = {
+                static_cast<float>(defVar) * 0.1F, 0.5F, 0.25F, 1.0F};
+            sceneTemplate.push_back(std::move(sub));
+        }
+        Sm3dlPicaVulkanShaderSourceCache sceneCache;
+        sceneCache.UberFragments = true;
+        // Warm all 140 draws once.
+        for (size_t d = 0; d < kSceneDraws; ++d) {
+            Require(BuildSm3dlPicaVulkanDrawPlan(
+                        sceneTemplate[d], plan, &error, &sceneCache),
+                    error);
+        }
+        const size_t sceneFrames = std::max<size_t>(totalPlans / kSceneDraws, 50U);
+        const auto s0 = Clock::now();
+        uint64_t sceneSink = 0U;
+        for (size_t f = 0; f < sceneFrames; ++f) {
+            for (size_t d = 0; d < kSceneDraws; ++d) {
+                Require(BuildSm3dlPicaVulkanDrawPlan(
+                            sceneTemplate[d], plan, &error, &sceneCache),
+                        error);
+                sceneSink ^= plan.GeometryIdentity ^ plan.CanonicalIdentity.PipelineId;
+            }
+        }
+        const auto sceneNs =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - s0)
+                .count();
+        const size_t sceneTotal = sceneFrames * kSceneDraws;
+        std::printf("plan_scene (140d/48f/40r/96g)%8.1f ns/plan  (%zu plans, sizeof(Cache)=%zu, sink=%llx)\n",
+                    static_cast<double>(sceneNs) / static_cast<double>(sceneTotal),
+                    sceneTotal, sizeof(Sm3dlPicaVulkanShaderSourceCache),
+                    static_cast<unsigned long long>(sceneSink & 0xFFFFULL));
+    }
 }
 
 // Exercises graphics worker command list + jump + LUT run + packet capture,
