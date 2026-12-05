@@ -813,6 +813,8 @@ void Sm3dlNativePicaFrontend::ApplyLightingLutWordsNow(
     if (mLightingLuts.use_count() != 1) {
         mLightingLuts =
             std::make_shared<Sm3dlPicaLightingLutState>(*mLightingLuts);
+    } else {
+        std::atomic_thread_fence(std::memory_order_acquire);
     }
     uint32_t* words = mLightingLuts->PackedEntries.data();
     for (const uint32_t word : values) {

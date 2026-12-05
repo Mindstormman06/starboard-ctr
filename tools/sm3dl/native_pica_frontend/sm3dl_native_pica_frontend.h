@@ -27,6 +27,77 @@ namespace Sm3dlNativeGame {
 
 struct Sm3dlPicaUninitializedTag final {};
 
+// Intrusive reference-counted pointer for copy-on-write PICA snapshots.
+// Unlike std::shared_ptr::use_count() (relaxed), IsUnique() performs an
+// acquire load paired with Release()'s acq_rel decrement so in-place COW
+// mutation formally synchronizes-with prior concurrent readers on AArch64 and
+// under ThreadSanitizer, while halving pointer size and removing control blocks.
+template <typename T, typename Destroyer>
+class Sm3dlPicaIntrusiveRefPtr final {
+  public:
+    Sm3dlPicaIntrusiveRefPtr() = default;
+    explicit Sm3dlPicaIntrusiveRefPtr(T* ptr) noexcept : mPtr(ptr) {}
+    Sm3dlPicaIntrusiveRefPtr(const Sm3dlPicaIntrusiveRefPtr& other) noexcept
+        : mPtr(other.mPtr) {
+        if (mPtr != nullptr) {
+            mPtr->RefCount.fetch_add(1U, std::memory_order_relaxed);
+        }
+    }
+    Sm3dlPicaIntrusiveRefPtr(Sm3dlPicaIntrusiveRefPtr&& other) noexcept
+        : mPtr(std::exchange(other.mPtr, nullptr)) {}
+    Sm3dlPicaIntrusiveRefPtr& operator=(
+        const Sm3dlPicaIntrusiveRefPtr& other) noexcept {
+        if (mPtr != other.mPtr) {
+            if (other.mPtr != nullptr) {
+                other.mPtr->RefCount.fetch_add(1U, std::memory_order_relaxed);
+            }
+            reset(other.mPtr);
+        }
+        return *this;
+    }
+    Sm3dlPicaIntrusiveRefPtr& operator=(
+        Sm3dlPicaIntrusiveRefPtr&& other) noexcept {
+        if (this != &other) {
+            reset();
+            mPtr = std::exchange(other.mPtr, nullptr);
+        }
+        return *this;
+    }
+    ~Sm3dlPicaIntrusiveRefPtr() noexcept { reset(); }
+
+    void reset(T* ptr = nullptr) noexcept {
+        T* const old = std::exchange(mPtr, ptr);
+        if (old != nullptr &&
+            old->RefCount.fetch_sub(1U, std::memory_order_acq_rel) == 1U) {
+            Destroyer{}(old);
+        }
+    }
+    [[nodiscard]] bool IsUnique() const noexcept {
+        return mPtr != nullptr &&
+               mPtr->RefCount.load(std::memory_order_acquire) == 1U;
+    }
+    [[nodiscard]] T* get() const noexcept { return mPtr; }
+    [[nodiscard]] T* operator->() const noexcept { return mPtr; }
+    [[nodiscard]] bool operator==(std::nullptr_t) const noexcept {
+        return mPtr == nullptr;
+    }
+    [[nodiscard]] bool operator!=(std::nullptr_t) const noexcept {
+        return mPtr != nullptr;
+    }
+    [[nodiscard]] bool operator==(
+        const Sm3dlPicaIntrusiveRefPtr& other) const noexcept {
+        return mPtr == other.mPtr;
+    }
+
+  private:
+    T* mPtr = nullptr;
+};
+
+template <typename T>
+struct Sm3dlPicaDefaultDelete final {
+    void operator()(T* ptr) const noexcept { delete ptr; }
+};
+
 // Shader programs are uploaded rarely and then referenced by every draw.
 // Copy-on-write storage keeps each submitted packet as an immutable snapshot
 // without copying the complete 16 KiB backing array on the hot draw path.
@@ -35,13 +106,13 @@ class Sm3dlPicaSharedArray final {
   public:
     using Array = std::array<Value, Size>;
 
-    Sm3dlPicaSharedArray() : mStorage(std::make_shared<Storage>()) {}
+    Sm3dlPicaSharedArray() : mStorage(new Storage()) {}
 
     explicit Sm3dlPicaSharedArray(Array values)
-        : mStorage(std::make_shared<Storage>(std::move(values))) {}
+        : mStorage(new Storage(std::move(values))) {}
 
     Sm3dlPicaSharedArray& operator=(Array values) {
-        mStorage = std::make_shared<Storage>(std::move(values));
+        mStorage.reset(new Storage(std::move(values)));
         return *this;
     }
 
@@ -77,8 +148,9 @@ class Sm3dlPicaSharedArray final {
 
   private:
     struct Storage final {
-        Array Values{};
+        std::atomic<uint32_t> RefCount{1U};
         uint64_t MutationIdentity = NextMutationIdentity();
+        Array Values{};
 
         Storage() = default;
         explicit Storage(Array values) : Values(std::move(values)) {}
@@ -90,14 +162,14 @@ class Sm3dlPicaSharedArray final {
     }
 
     void MakeMutable() {
-        if (mStorage.use_count() != 1) {
-            mStorage = std::make_shared<Storage>(mStorage->Values);
+        if (!mStorage.IsUnique()) {
+            mStorage.reset(new Storage(mStorage->Values));
         } else {
             mStorage->MutationIdentity = NextMutationIdentity();
         }
     }
 
-    std::shared_ptr<Storage> mStorage;
+    Sm3dlPicaIntrusiveRefPtr<Storage, Sm3dlPicaDefaultDelete<Storage>> mStorage;
 };
 
 struct Sm3dlPicaHardwareRegisterWrite {
@@ -263,8 +335,9 @@ class Sm3dlPicaPagedArray final {
 
   private:
     struct Slab {
-        uint64_t Id = 0;
+        std::atomic<uint32_t> RefCount{1U};
         uint32_t Capacity = 0;
+        uint64_t Id = 0;
         bool Pooled = false;
         std::atomic<uint32_t> NextSlot{1U};
         Page* Pages = nullptr;
@@ -312,7 +385,10 @@ class Sm3dlPicaPagedArray final {
         return (acc0 | acc1) == 0U;
     }
 
+    struct SlabPool;
+
     struct PooledSlab final : Slab {
+        std::weak_ptr<SlabPool> Pool;
         Page Storage[PoolSlabCapacity];
         PooledSlab() {
             this->Capacity = PoolSlabCapacity;
@@ -343,12 +419,32 @@ class Sm3dlPicaPagedArray final {
         }
     };
 
+    struct SlabDestroyer final {
+        void operator()(Slab* base) const noexcept {
+            if (base->Pooled) {
+                auto* pooled = static_cast<PooledSlab*>(base);
+                if (auto livePool = pooled->Pool.lock()) {
+                    std::lock_guard guard(livePool->Mutex);
+                    if (livePool->Free.size() < SlabPool::kMaximumPooled) {
+                        livePool->Free.emplace_back(pooled);
+                        return;
+                    }
+                }
+                delete pooled;
+            } else {
+                delete static_cast<PrivateSlab*>(base);
+            }
+        }
+    };
+
+    using SlabPtr = Sm3dlPicaIntrusiveRefPtr<Slab, SlabDestroyer>;
+
     static uint64_t NextSlabId() noexcept {
         static std::atomic<uint64_t> next{1U};
         return next.fetch_add(1U, std::memory_order_relaxed);
     }
 
-    static std::shared_ptr<Slab> AcquirePooledSlab() {
+    static SlabPtr AcquirePooledSlab() {
         auto pool = SlabPool::Instance();
         PooledSlab* raw = nullptr;
         {
@@ -360,27 +456,16 @@ class Sm3dlPicaPagedArray final {
         }
         if (raw == nullptr) {
             raw = new PooledSlab();
+            raw->Pool = pool;
         }
+        raw->RefCount.store(1U, std::memory_order_relaxed);
         raw->Id = NextSlabId();
         raw->NextSlot.store(1U, std::memory_order_relaxed);
-        std::weak_ptr<SlabPool> weakPool = pool;
-        return std::shared_ptr<Slab>(raw, [weakPool](Slab* base) {
-            auto* pooled = static_cast<PooledSlab*>(base);
-            if (auto livePool = weakPool.lock()) {
-                std::lock_guard guard(livePool->Mutex);
-                if (livePool->Free.size() < SlabPool::kMaximumPooled) {
-                    livePool->Free.emplace_back(pooled);
-                    return;
-                }
-            }
-            delete pooled;
-        });
+        return SlabPtr(raw);
     }
 
-    static std::shared_ptr<Slab> AcquirePrivateSlab() {
-        return std::shared_ptr<Slab>(new PrivateSlab(), [](Slab* base) {
-            delete static_cast<PrivateSlab*>(base);
-        });
+    static SlabPtr AcquirePrivateSlab() {
+        return SlabPtr(new PrivateSlab());
     }
 
     inline static constexpr Page kZeroPage{};
@@ -636,7 +721,7 @@ class Sm3dlPicaPagedArray final {
             mPagesCopied += static_cast<uint64_t>(nextSlot - 1U);
         }
 
-        std::shared_ptr<Slab> mSlab;
+        SlabPtr mSlab;
         std::array<uint16_t, PageCount> mSlots{};
         uint64_t mPagesCopied = 0U;
     };
@@ -646,7 +731,7 @@ class Sm3dlPicaPagedArray final {
     Sm3dlPicaPagedArray(const Array& values) { *this = values; }
 
     Sm3dlPicaPagedArray& operator=(const Array& values) {
-        std::shared_ptr<Slab> slab;
+        SlabPtr slab;
         std::array<uint16_t, PageCount> slots{};
         for (size_t page = 0; page < PageCount; ++page) {
             const Value* src = values.data() + (page << PageShift);
@@ -714,7 +799,7 @@ class Sm3dlPicaPagedArray final {
     void SetSameSlabSlot(size_t page, uint16_t slot) noexcept { mSlots[page] = slot; }
 
     [[nodiscard]] Page& MutablePage(size_t page) {
-        if (mSlab != nullptr && !mSlab->Pooled && mSlab.use_count() == 1) {
+        if (mSlab != nullptr && !mSlab->Pooled && mSlab.IsUnique()) {
             uint16_t slot = mSlots[page];
             if (slot == 0U) {
                 slot = static_cast<uint16_t>(
@@ -733,7 +818,7 @@ class Sm3dlPicaPagedArray final {
             }
         }
         // Detach into a fresh private slab so subsequent writes are in-place.
-        std::shared_ptr<Slab> fresh = AcquirePrivateSlab();
+        SlabPtr fresh = AcquirePrivateSlab();
         std::array<uint16_t, PageCount> newSlots{};
         for (size_t p = 0; p < PageCount; ++p) {
             if (mSlots[p] != 0U) {
@@ -824,7 +909,7 @@ class Sm3dlPicaPagedArray final {
 
   private:
     const Value* mBase = kZeroPage.data();
-    std::shared_ptr<Slab> mSlab;
+    SlabPtr mSlab;
     std::array<uint16_t, PageCount> mSlots{};
 };
 
@@ -898,9 +983,9 @@ class Sm3dlPicaZeroDefaultArray final {
 
     [[nodiscard]] Array& Mutable() {
         if (mStorage == nullptr) {
-            mStorage = std::make_shared<Storage>();
-        } else if (mStorage.use_count() != 1) {
-            mStorage = std::make_shared<Storage>(mStorage->Values);
+            mStorage.reset(new Storage());
+        } else if (!mStorage.IsUnique()) {
+            mStorage.reset(new Storage(mStorage->Values));
         } else {
             mStorage->MutationIdentity = NextMutationIdentity();
         }
@@ -946,8 +1031,9 @@ class Sm3dlPicaZeroDefaultArray final {
 
   private:
     struct Storage final {
-        Array Values{};
+        std::atomic<uint32_t> RefCount{1U};
         uint64_t MutationIdentity = NextMutationIdentity();
+        Array Values{};
 
         Storage() = default;
         explicit Storage(const Array& values) : Values(values) {}
@@ -959,7 +1045,7 @@ class Sm3dlPicaZeroDefaultArray final {
     }
 
     inline static constexpr Array kZero{};
-    std::shared_ptr<Storage> mStorage;
+    Sm3dlPicaIntrusiveRefPtr<Storage, Sm3dlPicaDefaultDelete<Storage>> mStorage;
 };
 
 using Sm3dlPicaFogLutState = Sm3dlPicaZeroDefaultArray<uint32_t, 128>;
