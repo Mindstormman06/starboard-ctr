@@ -69,6 +69,8 @@ NEIGHBOURS=(
   pica_fragment_lighting_memo_tests
   sm3dl_native_audio_mix_equivalence_tests
   sm3dl_startup_config_safety_tests
+  sm3dl_pica_texture_predecode_tests
+  sm3dl_pica_etc1_transcode_tests
 )
 
 mkdir -p "$BUILD"
