@@ -208,6 +208,233 @@ inline Rows GroupMatrix(std::span<const std::array<float, 4>> uniforms,
     }
     return rows;
 }
+inline bool GroupRowsFinite(const std::array<float, 4>* rows) noexcept {
+    uint64_t nonFinite = 0ULL;
+    const auto* bytes = reinterpret_cast<const uint8_t*>(rows);
+    for (size_t w = 0; w < 6U; ++w) {
+        uint64_t word = 0ULL;
+        std::memcpy(&word, bytes + w * 8U, 8U);
+        nonFinite |= (word & 0x7F8000007F800000ULL) + 0x0080000000800000ULL;
+    }
+    return (nonFinite & 0x8000000080000000ULL) == 0ULL;
+}
+
+inline double MatrixCarriedSquaredError(const Rows& inverse, const Rows& m0, const Rows& m1) noexcept {
+    double squared = 0.0;
+#if defined(__SSE2__) && !defined(__FMA__)
+    const __m128d b0Lo = _mm_loadu_pd(&m1[0][0]);
+    const __m128d b0Hi = _mm_loadu_pd(&m1[0][2]);
+    const __m128d b1Lo = _mm_loadu_pd(&m1[1][0]);
+    const __m128d b1Hi = _mm_loadu_pd(&m1[1][2]);
+    const __m128d b2Lo = _mm_loadu_pd(&m1[2][0]);
+    const __m128d b2Hi = _mm_loadu_pd(&m1[2][2]);
+    const __m128d zero = _mm_setzero_pd();
+    for (size_t i = 0; i < 3; ++i) {
+        const __m128d a0 = _mm_set1_pd(inverse[i][0]);
+        const __m128d a1 = _mm_set1_pd(inverse[i][1]);
+        const __m128d a2 = _mm_set1_pd(inverse[i][2]);
+        const __m128d initHi = _mm_set_pd(inverse[i][3], 0.0);
+        __m128d lo = _mm_add_pd(zero, _mm_mul_pd(a0, b0Lo));
+        lo = _mm_add_pd(lo, _mm_mul_pd(a1, b1Lo));
+        lo = _mm_add_pd(lo, _mm_mul_pd(a2, b2Lo));
+        __m128d hi = _mm_add_pd(initHi, _mm_mul_pd(a0, b0Hi));
+        hi = _mm_add_pd(hi, _mm_mul_pd(a1, b1Hi));
+        hi = _mm_add_pd(hi, _mm_mul_pd(a2, b2Hi));
+        const __m128d dLo = _mm_sub_pd(lo, _mm_loadu_pd(&m0[i][0]));
+        const __m128d dHi = _mm_sub_pd(hi, _mm_loadu_pd(&m0[i][2]));
+        const __m128d sqLo = _mm_mul_pd(dLo, dLo);
+        const __m128d sqHi = _mm_mul_pd(dHi, dHi);
+        squared += _mm_cvtsd_f64(sqLo);
+        squared += _mm_cvtsd_f64(_mm_unpackhi_pd(sqLo, sqLo));
+        squared += _mm_cvtsd_f64(sqHi);
+        squared += _mm_cvtsd_f64(_mm_unpackhi_pd(sqHi, sqHi));
+    }
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    const float64x2_t b0Lo = vld1q_f64(&m1[0][0]);
+    const float64x2_t b0Hi = vld1q_f64(&m1[0][2]);
+    const float64x2_t b1Lo = vld1q_f64(&m1[1][0]);
+    const float64x2_t b1Hi = vld1q_f64(&m1[1][2]);
+    const float64x2_t b2Lo = vld1q_f64(&m1[2][0]);
+    const float64x2_t b2Hi = vld1q_f64(&m1[2][2]);
+    const float64x2_t zero = vdupq_n_f64(0.0);
+    for (size_t i = 0; i < 3; ++i) {
+        const float64x2_t a0 = vdupq_n_f64(inverse[i][0]);
+        const float64x2_t a1 = vdupq_n_f64(inverse[i][1]);
+        const float64x2_t a2 = vdupq_n_f64(inverse[i][2]);
+        const double initArr[2] = {0.0, inverse[i][3]};
+        const float64x2_t initHi = vld1q_f64(initArr);
+        float64x2_t lo = zero + a0 * b0Lo;
+        lo = lo + a1 * b1Lo;
+        lo = lo + a2 * b2Lo;
+        float64x2_t hi = initHi + a0 * b0Hi;
+        hi = hi + a1 * b1Hi;
+        hi = hi + a2 * b2Hi;
+        const float64x2_t dLo = lo - vld1q_f64(&m0[i][0]);
+        const float64x2_t dHi = hi - vld1q_f64(&m0[i][2]);
+        const float64x2_t sqLo = dLo * dLo;
+        const float64x2_t sqHi = dHi * dHi;
+        squared += vgetq_lane_f64(sqLo, 0);
+        squared += vgetq_lane_f64(sqLo, 1);
+        squared += vgetq_lane_f64(sqHi, 0);
+        squared += vgetq_lane_f64(sqHi, 1);
+    }
+#else
+    const Rows carried = Product(inverse, m1);
+    for (size_t i = 0; i < 3; ++i) {
+        const double d0 = carried[i][0] - m0[i][0];
+        const double d1 = carried[i][1] - m0[i][1];
+        const double d2 = carried[i][2] - m0[i][2];
+        const double d3 = carried[i][3] - m0[i][3];
+        squared += d0 * d0;
+        squared += d1 * d1;
+        squared += d2 * d2;
+        squared += d3 * d3;
+    }
+#endif
+    return squared;
+}
+
+inline bool BlendPreparedSlot(
+    const std::array<float, 4>* beforeRows,
+    const std::array<float, 4>* afterRows,
+    const Rows& inverse,
+    const Rows& motion,
+    double oneMinusAlpha,
+    double alphaD,
+    std::array<std::array<float, 4>, 3>& outFloats) noexcept {
+    if (!GroupRowsFinite(beforeRows) || !GroupRowsFinite(afterRows)) return false;
+    constexpr double kMaxFloat = static_cast<double>(std::numeric_limits<float>::max());
+#if defined(__SSE2__) && !defined(__FMA__)
+    const __m128 af0 = _mm_loadu_ps(afterRows[0].data());
+    const __m128 af1 = _mm_loadu_ps(afterRows[1].data());
+    const __m128 af2 = _mm_loadu_ps(afterRows[2].data());
+    const __m128d a0Lo = _mm_cvtps_pd(af0);
+    const __m128d a0Hi = _mm_cvtps_pd(_mm_movehl_ps(af0, af0));
+    const __m128d a1Lo = _mm_cvtps_pd(af1);
+    const __m128d a1Hi = _mm_cvtps_pd(_mm_movehl_ps(af1, af1));
+    const __m128d a2Lo = _mm_cvtps_pd(af2);
+    const __m128d a2Hi = _mm_cvtps_pd(_mm_movehl_ps(af2, af2));
+    const __m128d zero = _mm_setzero_pd();
+    const __m128d vOneMinus = _mm_set1_pd(oneMinusAlpha);
+    const __m128d vAlpha = _mm_set1_pd(alphaD);
+
+    __m128d resLo[3];
+    __m128d resHi[3];
+    for (size_t i = 0; i < 3; ++i) {
+        const __m128d inv0 = _mm_set1_pd(inverse[i][0]);
+        const __m128d inv1 = _mm_set1_pd(inverse[i][1]);
+        const __m128d inv2 = _mm_set1_pd(inverse[i][2]);
+        const __m128d initHi = _mm_set_pd(inverse[i][3], 0.0);
+        __m128d lo = _mm_add_pd(zero, _mm_mul_pd(inv0, a0Lo));
+        lo = _mm_add_pd(lo, _mm_mul_pd(inv1, a1Lo));
+        lo = _mm_add_pd(lo, _mm_mul_pd(inv2, a2Lo));
+        __m128d hi = _mm_add_pd(initHi, _mm_mul_pd(inv0, a0Hi));
+        hi = _mm_add_pd(hi, _mm_mul_pd(inv1, a1Hi));
+        hi = _mm_add_pd(hi, _mm_mul_pd(inv2, a2Hi));
+        const __m128 bf = _mm_loadu_ps(beforeRows[i].data());
+        const __m128d bLo = _mm_cvtps_pd(bf);
+        const __m128d bHi = _mm_cvtps_pd(_mm_movehl_ps(bf, bf));
+        resLo[i] = _mm_add_pd(_mm_mul_pd(vOneMinus, bLo), _mm_mul_pd(vAlpha, lo));
+        resHi[i] = _mm_add_pd(_mm_mul_pd(vOneMinus, bHi), _mm_mul_pd(vAlpha, hi));
+    }
+
+    const __m128d absMask = _mm_castsi128_pd(_mm_set1_epi64x(0x7FFFFFFFFFFFFFFFLL));
+    const __m128d vMaxFloat = _mm_set1_pd(kMaxFloat);
+    __m128d okMask = _mm_cmpeq_pd(zero, zero);
+    for (size_t i = 0; i < 3; ++i) {
+        const __m128d m0 = _mm_set1_pd(motion[i][0]);
+        const __m128d m1 = _mm_set1_pd(motion[i][1]);
+        const __m128d m2 = _mm_set1_pd(motion[i][2]);
+        const __m128d initHi = _mm_set_pd(motion[i][3], 0.0);
+        __m128d lo = _mm_add_pd(zero, _mm_mul_pd(m0, resLo[0]));
+        lo = _mm_add_pd(lo, _mm_mul_pd(m1, resLo[1]));
+        lo = _mm_add_pd(lo, _mm_mul_pd(m2, resLo[2]));
+        __m128d hi = _mm_add_pd(initHi, _mm_mul_pd(m0, resHi[0]));
+        hi = _mm_add_pd(hi, _mm_mul_pd(m1, resHi[1]));
+        hi = _mm_add_pd(hi, _mm_mul_pd(m2, resHi[2]));
+        okMask = _mm_and_pd(okMask, _mm_cmple_pd(_mm_and_pd(lo, absMask), vMaxFloat));
+        okMask = _mm_and_pd(okMask, _mm_cmple_pd(_mm_and_pd(hi, absMask), vMaxFloat));
+        _mm_storeu_ps(outFloats[i].data(), _mm_movelh_ps(_mm_cvtpd_ps(lo), _mm_cvtpd_ps(hi)));
+    }
+    return _mm_movemask_pd(okMask) == 3;
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    const float32x4_t af0 = vld1q_f32(afterRows[0].data());
+    const float32x4_t af1 = vld1q_f32(afterRows[1].data());
+    const float32x4_t af2 = vld1q_f32(afterRows[2].data());
+    const float64x2_t a0Lo = vcvt_f64_f32(vget_low_f32(af0));
+    const float64x2_t a0Hi = vcvt_high_f64_f32(af0);
+    const float64x2_t a1Lo = vcvt_f64_f32(vget_low_f32(af1));
+    const float64x2_t a1Hi = vcvt_high_f64_f32(af1);
+    const float64x2_t a2Lo = vcvt_f64_f32(vget_low_f32(af2));
+    const float64x2_t a2Hi = vcvt_high_f64_f32(af2);
+    const float64x2_t zero = vdupq_n_f64(0.0);
+    const float64x2_t vOneMinus = vdupq_n_f64(oneMinusAlpha);
+    const float64x2_t vAlpha = vdupq_n_f64(alphaD);
+
+    float64x2_t resLo[3];
+    float64x2_t resHi[3];
+    for (size_t i = 0; i < 3; ++i) {
+        const float64x2_t inv0 = vdupq_n_f64(inverse[i][0]);
+        const float64x2_t inv1 = vdupq_n_f64(inverse[i][1]);
+        const float64x2_t inv2 = vdupq_n_f64(inverse[i][2]);
+        const double initArr[2] = {0.0, inverse[i][3]};
+        const float64x2_t initHi = vld1q_f64(initArr);
+        float64x2_t lo = zero + inv0 * a0Lo;
+        lo = lo + inv1 * a1Lo;
+        lo = lo + inv2 * a2Lo;
+        float64x2_t hi = initHi + inv0 * a0Hi;
+        hi = hi + inv1 * a1Hi;
+        hi = hi + inv2 * a2Hi;
+        const float32x4_t bf = vld1q_f32(beforeRows[i].data());
+        const float64x2_t bLo = vcvt_f64_f32(vget_low_f32(bf));
+        const float64x2_t bHi = vcvt_high_f64_f32(bf);
+        resLo[i] = vOneMinus * bLo + vAlpha * lo;
+        resHi[i] = vOneMinus * bHi + vAlpha * hi;
+    }
+
+    const float64x2_t vMaxFloat = vdupq_n_f64(kMaxFloat);
+    uint64x2_t okMask = vdupq_n_u64(~uint64_t{0});
+    for (size_t i = 0; i < 3; ++i) {
+        const float64x2_t m0 = vdupq_n_f64(motion[i][0]);
+        const float64x2_t m1 = vdupq_n_f64(motion[i][1]);
+        const float64x2_t m2 = vdupq_n_f64(motion[i][2]);
+        const double initArr[2] = {0.0, motion[i][3]};
+        const float64x2_t initHi = vld1q_f64(initArr);
+        float64x2_t lo = zero + m0 * resLo[0];
+        lo = lo + m1 * resLo[1];
+        lo = lo + m2 * resLo[2];
+        float64x2_t hi = initHi + m0 * resHi[0];
+        hi = hi + m1 * resHi[1];
+        hi = hi + m2 * resHi[2];
+        okMask = vandq_u64(okMask, vcleq_f64(vabsq_f64(lo), vMaxFloat));
+        okMask = vandq_u64(okMask, vcleq_f64(vabsq_f64(hi), vMaxFloat));
+        vst1q_f32(outFloats[i].data(), vcvt_high_f32_f64(vcvt_f32_f64(lo), hi));
+    }
+    return (vgetq_lane_u64(okMask, 0) & vgetq_lane_u64(okMask, 1)) != 0ULL;
+#else
+    Rows beforeSlot, afterSlot;
+    for (size_t i = 0; i < 3; ++i) {
+        for (size_t j = 0; j < 4; ++j) {
+            beforeSlot[i][j] = beforeRows[i][j];
+            afterSlot[i][j] = afterRows[i][j];
+        }
+    }
+    Rows residual = Product(inverse, afterSlot);
+    for (size_t i = 0; i < 3; ++i)
+        for (size_t j = 0; j < 4; ++j)
+            residual[i][j] = oneMinusAlpha * beforeSlot[i][j] + alphaD * residual[i][j];
+    const Rows blended = Product(motion, residual);
+    for (size_t i = 0; i < 3; ++i) {
+        for (size_t j = 0; j < 4; ++j) {
+            const double x = blended[i][j];
+            if (!(std::abs(x) <= kMaxFloat)) return false;
+            outFloats[i][j] = static_cast<float>(x);
+        }
+    }
+    return true;
+#endif
+}
+
 inline bool RowsBoundedForSquaredNorm(const Rows& m) noexcept {
     for (size_t i = 0; i < 3; ++i) {
         for (size_t j = 0; j < 4; ++j) {
@@ -252,12 +479,7 @@ inline std::optional<PicaRigidMotionRows> PicaLeastResidualMotion(
             return motion;
         }
         const Rows inverse = InverseRigid(motion);
-        const Rows carried = Product(inverse, candidate[1]);
-        double squared = 0.0;
-        for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j) {
-            const double d = carried[i][j] - candidate[0][i][j];
-            squared += d * d;
-        }
+        const double squared = MatrixCarriedSquaredError(inverse, candidate[0], candidate[1]);
         if (std::sqrt(squared) < std::numeric_limits<double>::infinity()) {
             return motion;
         }
@@ -293,20 +515,7 @@ inline std::optional<PicaRigidMotionRows> PicaLeastResidualMotion(
         const Rows inverse = InverseRigid(motion);
         double residual = 0.0;
         for (const auto& matrix : matrices) {
-            const Rows carried = Product(inverse, matrix[1]);
-            const auto& m0 = matrix[0];
-            double squared = 0.0;
-            for (size_t i = 0; i < 3; ++i) {
-                const double d0 = carried[i][0] - m0[i][0];
-                const double d1 = carried[i][1] - m0[i][1];
-                const double d2 = carried[i][2] - m0[i][2];
-                const double d3 = carried[i][3] - m0[i][3];
-                squared += d0 * d0;
-                squared += d1 * d1;
-                squared += d2 * d2;
-                squared += d3 * d3;
-            }
-            residual += std::sqrt(squared);
+            residual += std::sqrt(MatrixCarriedSquaredError(inverse, matrix[0], matrix[1]));
             if (!(residual < bestResidual)) break;
         }
         if (residual < bestResidual) {
@@ -353,62 +562,47 @@ inline bool InterpolatePicaFactoredUniformGroupPrepared(
     const bool atEnd = alpha == 1.0F;
     if ((selected & (selected - 1U)) == 0U) {
         const size_t slot = static_cast<size_t>(std::countr_zero(selected));
-        const Rows before0 = GroupMatrix(previous, group, slot);
-        const Rows after0 = GroupMatrix(current, group, slot);
-        for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j)
-            if (!std::isfinite(before0[i][j]) || !std::isfinite(after0[i][j])) return false;
-        Rows residual = Product(inverse, after0);
-        for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j)
-            residual[i][j] = oneMinusAlpha * before0[i][j] + alphaD * residual[i][j];
-        const Rows blended = Product(motion, residual);
-        for (const auto& row : blended) for (double x : row)
-            if (!std::isfinite(x) || std::abs(x) > std::numeric_limits<float>::max()) return false;
-        for (size_t i = 0; i < 3; ++i) {
-            const size_t row = group.FirstUniform + 3U * slot + i;
-            if (atStart) {
-                output[row] = previous[row];
-            } else if (atEnd) {
-                output[row] = current[row];
-            } else {
-                for (size_t j = 0; j < 4; ++j) {
-                    output[row][j] = static_cast<float>(blended[i][j]);
-                }
-            }
+        const size_t base = group.FirstUniform + 3U * slot;
+        std::array<std::array<float, 4>, 3> outSlot;
+        if (!BlendPreparedSlot(&previous[base], &current[base], inverse, motion, oneMinusAlpha, alphaD, outSlot)) {
+            return false;
+        }
+        if (atStart) {
+            std::memcpy(&output[base], &previous[base], 3U * sizeof(output[0]));
+        } else if (atEnd) {
+            std::memcpy(&output[base], &current[base], 3U * sizeof(output[0]));
+        } else {
+            std::memcpy(&output[base], outSlot.data(), sizeof(outSlot));
         }
         return true;
     }
-    std::array<Rows, 32> blended;
+    std::array<std::array<std::array<float, 4>, 3>, 32> blended;
     std::array<uint8_t, 32> slots;
     size_t count = 0;
     for (uint32_t mask = selected; mask != 0U; mask &= mask - 1U) {
         const size_t slot = static_cast<size_t>(std::countr_zero(mask));
-        const Rows beforeSlot = GroupMatrix(previous, group, slot);
-        const Rows afterSlot = GroupMatrix(current, group, slot);
-        for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j)
-            if (!std::isfinite(beforeSlot[i][j]) || !std::isfinite(afterSlot[i][j])) return false;
-        Rows residual = Product(inverse, afterSlot);
-        for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 4; ++j)
-            residual[i][j] = oneMinusAlpha * beforeSlot[i][j] + alphaD * residual[i][j];
-        const Rows outSlot = Product(motion, residual);
-        for (const auto& row : outSlot) for (double x : row)
-            if (!std::isfinite(x) || std::abs(x) > std::numeric_limits<float>::max()) return false;
-        blended[count] = outSlot;
+        const size_t base = group.FirstUniform + 3U * slot;
+        if (!BlendPreparedSlot(&previous[base], &current[base], inverse, motion, oneMinusAlpha, alphaD,
+                               blended[count])) {
+            return false;
+        }
         slots[count] = static_cast<uint8_t>(slot);
         ++count;
     }
-    for (size_t k = 0; k < count; ++k) {
-        const size_t slot = slots[k];
-        for (size_t i = 0; i < 3; ++i) {
-            const size_t row = group.FirstUniform + 3U * slot + i;
-            if (atStart) {
-                output[row] = previous[row];
-            } else if (atEnd) {
-                output[row] = current[row];
-            } else {
-                for (size_t j = 0; j < 4; ++j) {
-                    output[row][j] = static_cast<float>(blended[k][i][j]);
-                }
-            }
+    if (atStart) {
+        for (size_t k = 0; k < count; ++k) {
+            const size_t base = group.FirstUniform + 3U * slots[k];
+            std::memcpy(&output[base], &previous[base], 3U * sizeof(output[0]));
+        }
+    } else if (atEnd) {
+        for (size_t k = 0; k < count; ++k) {
+            const size_t base = group.FirstUniform + 3U * slots[k];
+            std::memcpy(&output[base], &current[base], 3U * sizeof(output[0]));
+        }
+    } else {
+        for (size_t k = 0; k < count; ++k) {
+            const size_t base = group.FirstUniform + 3U * slots[k];
+            std::memcpy(&output[base], blended[k].data(), sizeof(blended[k]));
         }
     }
     return true;

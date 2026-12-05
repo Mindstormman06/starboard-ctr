@@ -20,17 +20,24 @@ struct PicaCameraTemporalDelta {
     }
 };
 
+namespace PicaCameraTemporalDetail {
+
 template <typename Uniforms>
+struct RowSlice {
+    const Uniforms& Data;
+    size_t Base;
+    const auto& operator[](size_t index) const noexcept { return Data[Base + index]; }
+};
+
+template <typename PrevView, typename CurView, typename PrevProj, typename CurProj>
 [[nodiscard]] std::optional<PicaCameraTemporalDelta>
-MeasurePicaCameraTemporalDelta(const PicaVertexTransformLayout& layout, const Uniforms& previous,
-                               const Uniforms& current) noexcept {
-    if (!layout.Available())
-        return std::nullopt;
-    const auto eye = [&](const Uniforms& uniforms) -> std::optional<std::array<double, 3>> {
+MeasurePicaCameraTemporalDeltaRows(const PrevView& prevView, const CurView& curView,
+                                   const PrevProj& prevProj, const CurProj& curProj) noexcept {
+    const auto eye = [](const auto& view) -> std::optional<std::array<double, 3>> {
         double rows[3][4];
         for (size_t i = 0; i < 3; ++i)
             for (size_t j = 0; j < 4; ++j) {
-                rows[i][j] = uniforms[layout.ViewFirstUniform + i][j];
+                rows[i][j] = view[i][j];
                 if (!std::isfinite(rows[i][j]))
                     return std::nullopt;
             }
@@ -56,13 +63,13 @@ MeasurePicaCameraTemporalDelta(const PicaVertexTransformLayout& layout, const Un
         }
         return std::array<double, 3>{ -rows[0][3], -rows[1][3], -rows[2][3] };
     };
-    const auto oldEye = eye(previous), newEye = eye(current);
+    const auto oldEye = eye(prevView), newEye = eye(curView);
     if (!oldEye || !newEye)
         return std::nullopt;
     PicaCameraTemporalDelta delta;
     for (size_t row = 0; row < 3; ++row) {
-        const auto& a = previous[layout.ViewFirstUniform + row];
-        const auto& b = current[layout.ViewFirstUniform + row];
+        const auto& a = prevView[row];
+        const auto& b = curView[row];
         double aa = 0, bb = 0, ab = 0;
         for (size_t j = 0; j < 3; ++j) {
             aa += a[j] * a[j];
@@ -75,9 +82,9 @@ MeasurePicaCameraTemporalDelta(const PicaVertexTransformLayout& layout, const Un
             delta.BasisChord, std::sqrt(std::max(0.0, 2.0 - 2.0 * std::clamp(ab / std::sqrt(aa * bb), -1.0, 1.0))));
     }
     // Use the projection's depth scale as a unit, never title/world-unit constants.
-    const auto nearDistance = [&](const Uniforms& u) {
-        const auto& z = u[layout.ProjectionFirstUniform + 2];
-        const auto& w = u[layout.ProjectionFirstUniform + 3];
+    const auto nearDistance = [](const auto& proj) {
+        const auto& z = proj[2];
+        const auto& w = proj[3];
         double distance = 0;
         // PICA's native clip-depth interval is [-w, 0], before backend conversion.
         for (double boundary : { -1.0, 0.0 }) {
@@ -90,28 +97,46 @@ MeasurePicaCameraTemporalDelta(const PicaVertexTransformLayout& layout, const Un
         }
         return distance;
     };
-    const double near = std::max(nearDistance(previous), nearDistance(current));
+    const double near = std::max(nearDistance(prevProj), nearDistance(curProj));
     double travel2 = 0;
-    for (size_t i = 0; i < 3; ++i)
-        travel2 += std::pow((*oldEye)[i] - (*newEye)[i], 2);
+    for (size_t i = 0; i < 3; ++i) {
+        const double diff = (*oldEye)[i] - (*newEye)[i];
+        travel2 += diff * diff;
+    }
     double viewScale2 = 0;
     for (size_t row = 0; row < 3; ++row)
         for (size_t col = 0; col < 3; ++col) {
-            const double value = current[layout.ViewFirstUniform + row][col];
+            const double value = curView[row][col];
             viewScale2 += value * value / 3.0;
         }
     if (near > 0)
         delta.NearPlaneTravel = std::sqrt(travel2 * viewScale2) / near;
     for (size_t row = 0; row < 4; ++row)
         for (size_t col = 0; col < 4; ++col) {
-            const double a = previous[layout.ProjectionFirstUniform + row][col];
-            const double b = current[layout.ProjectionFirstUniform + row][col];
+            const double a = prevProj[row][col];
+            const double b = curProj[row][col];
             if (!std::isfinite(a) || !std::isfinite(b))
                 return std::nullopt;
             delta.ProjectionDelta =
                 std::max(delta.ProjectionDelta, std::abs(a - b) / std::max({ 1.0, std::abs(a), std::abs(b) }));
         }
     return delta;
+}
+
+} // namespace PicaCameraTemporalDetail
+
+template <typename Uniforms>
+[[nodiscard]] std::optional<PicaCameraTemporalDelta>
+MeasurePicaCameraTemporalDelta(const PicaVertexTransformLayout& layout, const Uniforms& previous,
+                               const Uniforms& current) noexcept {
+    if (!layout.Available())
+        return std::nullopt;
+    using PicaCameraTemporalDetail::RowSlice;
+    return PicaCameraTemporalDetail::MeasurePicaCameraTemporalDeltaRows(
+        RowSlice<Uniforms>{ previous, layout.ViewFirstUniform },
+        RowSlice<Uniforms>{ current, layout.ViewFirstUniform },
+        RowSlice<Uniforms>{ previous, layout.ProjectionFirstUniform },
+        RowSlice<Uniforms>{ current, layout.ProjectionFirstUniform });
 }
 
 // Producers may precompose the camera into the model rows and leave view as
@@ -123,6 +148,28 @@ MeasurePicaRigidViewTemporalDelta(const PicaVertexTransformLayout& layout, const
                                   const Uniforms& current) noexcept {
     if (!layout.Available())
         return std::nullopt;
+    const bool overlap =
+        layout.ViewFirstUniform < layout.ProjectionFirstUniform + 4U &&
+        layout.ProjectionFirstUniform < layout.ViewFirstUniform + 3U;
+    if (!overlap) [[likely]] {
+        const auto composeView = [&](const Uniforms& input) noexcept {
+            std::array<std::array<float, 4>, 3> view{};
+            for (size_t row = 0; row < 3; ++row)
+                for (size_t col = 0; col < 4; ++col) {
+                    double value = col == 3 ? input[layout.ViewFirstUniform + row][3] : 0;
+                    for (size_t j = 0; j < 3; ++j)
+                        value += static_cast<double>(input[layout.ViewFirstUniform + row][j]) *
+                                 input[layout.ModelFirstUniform + j][col];
+                    view[row][col] = static_cast<float>(value);
+                }
+            return view;
+        };
+        using PicaCameraTemporalDetail::RowSlice;
+        return PicaCameraTemporalDetail::MeasurePicaCameraTemporalDeltaRows(
+            composeView(previous), composeView(current),
+            RowSlice<Uniforms>{ previous, layout.ProjectionFirstUniform },
+            RowSlice<Uniforms>{ current, layout.ProjectionFirstUniform });
+    }
     const auto composed = [&](const Uniforms& input) {
         auto output = input;
         for (size_t row = 0; row < 3; ++row)

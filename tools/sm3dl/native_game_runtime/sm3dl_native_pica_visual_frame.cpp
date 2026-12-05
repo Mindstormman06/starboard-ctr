@@ -689,16 +689,37 @@ bool EqualIndexBytes(const Sm3dlPicaVulkanDrawPlan &left,
   return EqualBytes(left.ResolvedIndexBytes(), right.ResolvedIndexBytes());
 }
 
+const Sm3dlPicaVulkanVertexBinding* FindVertexBindingHint(
+    const Sm3dlPicaVulkanDrawPlan& plan, uint8_t binding, size_t hint) noexcept {
+    if (hint < plan.VertexBindings.size() &&
+        plan.VertexBindings[hint].Binding == binding) {
+        return &plan.VertexBindings[hint];
+    }
+    return FindVertexBinding(plan, binding);
+}
+
+inline long RoundHalfAwayFromZeroFinite(float value) noexcept {
+    if (std::isfinite(value) && std::abs(value) <= 65536.0F) [[likely]] {
+        // Every float in [-65536, 65536] converts exactly to double and has at
+        // most 40 bits of precision needed when adding/subtracting 0.5 (double
+        // has 53 mantissa bits), so truncation matches std::lround bit-for-bit.
+        const double d = static_cast<double>(value);
+        return static_cast<long>(d >= 0.0 ? (d + 0.5) : (d - 0.5));
+    }
+    return std::lround(value);
+}
+
 bool InterpolatableVertexValuesDiffer(
     const Sm3dlPicaVulkanDrawPlan& previous,
     const Sm3dlPicaVulkanDrawPlan& current,
     Sm3dlPicaVertexInputRate inputRate) {
     bool candidateBytesDiffer = false;
-    for (const auto& right : current.VertexBindings) {
+    for (size_t idx = 0; idx < current.VertexBindings.size(); ++idx) {
+        const auto& right = current.VertexBindings[idx];
         if (right.InputRate != inputRate) {
             continue;
         }
-        const auto* left = FindVertexBinding(previous, right.Binding);
+        const auto* left = FindVertexBindingHint(previous, right.Binding, idx);
         if (left != nullptr && left->InputRate == inputRate &&
             left->ByteStride == right.ByteStride &&
             !EqualBindingBytes(*left, right)) {
@@ -793,8 +814,74 @@ bool InterpolateVertexValues(
                 dstData != leftData && dstData != rightData) {
                 const size_t floatCount = (totalBytes / stride) * componentCount;
                 size_t i = 0;
-                uint32_t anyNonFinite = 0U;
                 bool anyDiff = false;
+                bool hasNonFinite = false;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+                const float32x4_t vAlpha = vdupq_n_f32(alpha);
+                const uint32x4_t expMask = vdupq_n_u32(0x7F800000U);
+                const uint32x4_t expAdd = vdupq_n_u32(0x00800000U);
+                uint32x4_t nonFiniteVec = vdupq_n_u32(0U);
+                uint32x4_t allEqVec = vdupq_n_u32(~uint32_t{0});
+                for (; i + 8U <= floatCount; i += 8U) {
+                    const float32x4_t vl0 = vld1q_f32(reinterpret_cast<const float*>(leftData + i * 4U));
+                    const float32x4_t vr0 = vld1q_f32(reinterpret_cast<const float*>(rightData + i * 4U));
+                    const float32x4_t vl1 = vld1q_f32(reinterpret_cast<const float*>(leftData + (i + 4U) * 4U));
+                    const float32x4_t vr1 = vld1q_f32(reinterpret_cast<const float*>(rightData + (i + 4U) * 4U));
+                    const float32x4_t vd0 = vl0 + (vr0 - vl0) * vAlpha;
+                    const float32x4_t vd1 = vl1 + (vr1 - vl1) * vAlpha;
+                    vst1q_f32(reinterpret_cast<float*>(dstData + i * 4U), vd0);
+                    vst1q_f32(reinterpret_cast<float*>(dstData + (i + 4U) * 4U), vd1);
+                    allEqVec = vandq_u32(allEqVec, vandq_u32(vceqq_f32(vl0, vr0), vceqq_f32(vl1, vr1)));
+                    const uint32x4_t nf0 = vaddq_u32(vandq_u32(vreinterpretq_u32_f32(vd0), expMask), expAdd);
+                    const uint32x4_t nf1 = vaddq_u32(vandq_u32(vreinterpretq_u32_f32(vd1), expMask), expAdd);
+                    nonFiniteVec = vorrq_u32(nonFiniteVec, vorrq_u32(nf0, nf1));
+                }
+                for (; i + 4U <= floatCount; i += 4U) {
+                    const float32x4_t vl0 = vld1q_f32(reinterpret_cast<const float*>(leftData + i * 4U));
+                    const float32x4_t vr0 = vld1q_f32(reinterpret_cast<const float*>(rightData + i * 4U));
+                    const float32x4_t vd0 = vl0 + (vr0 - vl0) * vAlpha;
+                    vst1q_f32(reinterpret_cast<float*>(dstData + i * 4U), vd0);
+                    allEqVec = vandq_u32(allEqVec, vceqq_f32(vl0, vr0));
+                    nonFiniteVec = vorrq_u32(
+                        nonFiniteVec,
+                        vaddq_u32(vandq_u32(vreinterpretq_u32_f32(vd0), expMask), expAdd));
+                }
+                anyDiff = vminvq_u32(allEqVec) == 0U;
+                hasNonFinite = vmaxvq_u32(vshrq_n_u32(nonFiniteVec, 31)) != 0U;
+#elif defined(__SSE2__) && !defined(__FMA__)
+                const __m128 vAlpha = _mm_set1_ps(alpha);
+                const __m128i expMask = _mm_set1_epi32(0x7F800000);
+                const __m128i expAdd = _mm_set1_epi32(0x00800000);
+                __m128i nonFiniteVec = _mm_setzero_si128();
+                __m128 allEqVec = _mm_cmpeq_ps(_mm_setzero_ps(), _mm_setzero_ps());
+                for (; i + 8U <= floatCount; i += 8U) {
+                    const __m128 vl0 = _mm_loadu_ps(reinterpret_cast<const float*>(leftData + i * 4U));
+                    const __m128 vr0 = _mm_loadu_ps(reinterpret_cast<const float*>(rightData + i * 4U));
+                    const __m128 vl1 = _mm_loadu_ps(reinterpret_cast<const float*>(leftData + (i + 4U) * 4U));
+                    const __m128 vr1 = _mm_loadu_ps(reinterpret_cast<const float*>(rightData + (i + 4U) * 4U));
+                    const __m128 vd0 = _mm_add_ps(vl0, _mm_mul_ps(_mm_sub_ps(vr0, vl0), vAlpha));
+                    const __m128 vd1 = _mm_add_ps(vl1, _mm_mul_ps(_mm_sub_ps(vr1, vl1), vAlpha));
+                    _mm_storeu_ps(reinterpret_cast<float*>(dstData + i * 4U), vd0);
+                    _mm_storeu_ps(reinterpret_cast<float*>(dstData + (i + 4U) * 4U), vd1);
+                    allEqVec = _mm_and_ps(allEqVec, _mm_and_ps(_mm_cmpeq_ps(vl0, vr0), _mm_cmpeq_ps(vl1, vr1)));
+                    const __m128i nf0 = _mm_add_epi32(_mm_and_si128(_mm_castps_si128(vd0), expMask), expAdd);
+                    const __m128i nf1 = _mm_add_epi32(_mm_and_si128(_mm_castps_si128(vd1), expMask), expAdd);
+                    nonFiniteVec = _mm_or_si128(nonFiniteVec, _mm_or_si128(nf0, nf1));
+                }
+                for (; i + 4U <= floatCount; i += 4U) {
+                    const __m128 vl0 = _mm_loadu_ps(reinterpret_cast<const float*>(leftData + i * 4U));
+                    const __m128 vr0 = _mm_loadu_ps(reinterpret_cast<const float*>(rightData + i * 4U));
+                    const __m128 vd0 = _mm_add_ps(vl0, _mm_mul_ps(_mm_sub_ps(vr0, vl0), vAlpha));
+                    _mm_storeu_ps(reinterpret_cast<float*>(dstData + i * 4U), vd0);
+                    allEqVec = _mm_and_ps(allEqVec, _mm_cmpeq_ps(vl0, vr0));
+                    nonFiniteVec = _mm_or_si128(
+                        nonFiniteVec,
+                        _mm_add_epi32(_mm_and_si128(_mm_castps_si128(vd0), expMask), expAdd));
+                }
+                anyDiff = _mm_movemask_ps(allEqVec) != 0xF;
+                hasNonFinite = _mm_movemask_ps(_mm_castsi128_ps(nonFiniteVec)) != 0;
+#else
+                uint32_t anyNonFinite = 0U;
                 for (; i + 4U <= floatCount; i += 4U) {
                     float lf[4], rf[4], df[4];
                     uint32_t lu[4], ru[4];
@@ -810,6 +897,8 @@ bool InterpolateVertexValues(
                     }
                     std::memcpy(dstData + i * 4U, df, 16U);
                 }
+                hasNonFinite = (anyNonFinite & 0x80000000U) != 0U;
+#endif
                 for (; i < floatCount; ++i) {
                     float lv = 0.0F, rv = 0.0F;
                     std::memcpy(&lv, leftData + i * 4U, 4U);
@@ -818,7 +907,7 @@ bool InterpolateVertexValues(
                     std::memcpy(dstData + i * 4U, &encoded, 4U);
                     anyDiff |= (lv != rv);
                 }
-                if ((anyNonFinite & 0x80000000U) != 0U) [[unlikely]] {
+                if (hasNonFinite) [[unlikely]] {
                     for (size_t k = 0; k < (floatCount & ~size_t{3U}); ++k) {
                         float lv = 0.0F, rv = 0.0F;
                         std::memcpy(&lv, leftData + k * 4U, 4U);
@@ -861,8 +950,8 @@ bool InterpolateVertexValues(
                         continue;
                     }
                     const auto value = std::clamp<long>(
-                        std::lround(InterpolateFinite(static_cast<float>(leftValue),
-                                                      static_cast<float>(rightValue), alpha)),
+                        RoundHalfAwayFromZeroFinite(InterpolateFinite(static_cast<float>(leftValue),
+                                                                      static_cast<float>(rightValue), alpha)),
                         std::numeric_limits<int16_t>::min(),
                         std::numeric_limits<int16_t>::max());
                     const int16_t encoded = static_cast<int16_t>(value);
@@ -885,8 +974,8 @@ bool InterpolateVertexValues(
                         continue;
                     }
                     const auto value = std::clamp<long>(
-                        std::lround(InterpolateFinite(static_cast<float>(leftValue),
-                                                      static_cast<float>(rightValue), alpha)),
+                        RoundHalfAwayFromZeroFinite(InterpolateFinite(static_cast<float>(leftValue),
+                                                                      static_cast<float>(rightValue), alpha)),
                         std::numeric_limits<int8_t>::min(),
                         std::numeric_limits<int8_t>::max());
                     dstData[offset] = static_cast<uint8_t>(static_cast<int8_t>(value));
@@ -1146,6 +1235,29 @@ bool ContinuousViewportValuesDiffer(
 inline void UpdateRowNormalizedDelta(const std::array<float, 4>& beforeRow,
                                      const std::array<float, 4>& afterRow,
                                      double& maximum) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const float32x4_t bf = vld1q_f32(beforeRow.data());
+    const float32x4_t af = vld1q_f32(afterRow.data());
+    const float64x2_t diffLo = vabsq_f64(vsubq_f64(vcvt_f64_f32(vget_low_f32(af)), vcvt_f64_f32(vget_low_f32(bf))));
+    const float64x2_t diffHi = vabsq_f64(vsubq_f64(vcvt_high_f64_f32(af), vcvt_high_f64_f32(bf)));
+    const float64x2_t vMax = vdupq_n_f64(maximum);
+    const uint64x2_t le = vandq_u64(vcleq_f64(diffLo, vMax), vcleq_f64(diffHi, vMax));
+    if ((vgetq_lane_u64(le, 0) & vgetq_lane_u64(le, 1)) != 0ULL) [[likely]] {
+        return;
+    }
+#elif defined(__SSE2__)
+    const __m128 bf = _mm_loadu_ps(beforeRow.data());
+    const __m128 af = _mm_loadu_ps(afterRow.data());
+    const __m128d absMask = _mm_castsi128_pd(_mm_set1_epi64x(0x7FFFFFFFFFFFFFFFLL));
+    const __m128d diffLo = _mm_and_pd(_mm_sub_pd(_mm_cvtps_pd(af), _mm_cvtps_pd(bf)), absMask);
+    const __m128d diffHi = _mm_and_pd(
+        _mm_sub_pd(_mm_cvtps_pd(_mm_movehl_ps(af, af)), _mm_cvtps_pd(_mm_movehl_ps(bf, bf))), absMask);
+    const __m128d vMax = _mm_set1_pd(maximum);
+    const __m128d le = _mm_and_pd(_mm_cmple_pd(diffLo, vMax), _mm_cmple_pd(diffHi, vMax));
+    if (_mm_movemask_pd(le) == 3) [[likely]] {
+        return;
+    }
+#endif
     for (size_t component = 0; component < 4U; ++component) {
         if (std::bit_cast<uint32_t>(beforeRow[component]) ==
             std::bit_cast<uint32_t>(afterRow[component])) {
@@ -1197,6 +1309,31 @@ double NormalizedVertexUniformDelta(
     for (size_t tail = tailStart; tail < limit; ++tail) {
         if (!SameFloatRowBits(before[tail], after[tail])) {
             UpdateRowNormalizedDelta(before[tail], after[tail], maximum);
+        }
+    }
+    return maximum;
+}
+
+double NormalizedVertexUniformDeltaMasked(
+    const Sm3dlPicaVulkanDrawPlan& previous,
+    const Sm3dlPicaVulkanDrawPlan& current,
+    const std::array<uint64_t, 2>& activeRows) noexcept {
+    if ((activeRows[0] | activeRows[1]) == 0ULL) {
+        return 0.0;
+    }
+    double maximum = 0.0;
+    const auto& before = previous.VertexShader.Uniforms.Floats;
+    const auto& after = current.VertexShader.Uniforms.Floats;
+    for (uint64_t bits = activeRows[0]; bits != 0ULL; bits &= bits - 1ULL) {
+        const size_t row = static_cast<size_t>(std::countr_zero(bits));
+        if (!SameFloatRowBits(before[row], after[row])) {
+            UpdateRowNormalizedDelta(before[row], after[row], maximum);
+        }
+    }
+    for (uint64_t bits = activeRows[1]; bits != 0ULL; bits &= bits - 1ULL) {
+        const size_t row = 64U + static_cast<size_t>(std::countr_zero(bits));
+        if (!SameFloatRowBits(before[row], after[row])) {
+            UpdateRowNormalizedDelta(before[row], after[row], maximum);
         }
     }
     return maximum;
@@ -2450,6 +2587,45 @@ bool FullAlignmentForced() {
 #endif
 }
 
+std::array<uint64_t, 2> ComputeGroupActiveUniformRows(
+    const Sm3dlPicaVulkanDrawPlan* previousDraws,
+    std::span<const VisualKeyedDraw> previousIndices,
+    const Sm3dlPicaVulkanDrawPlan* currentDraws,
+    std::span<const VisualKeyedDraw> currentIndices,
+    bool nw4cView) noexcept {
+    std::array<uint64_t, 2> activeRows{};
+    const auto& ref = previousDraws[previousIndices[0].second].VertexShader.Uniforms.Floats;
+    const size_t limit = std::min(ref.size(), nw4cView ? size_t{0x5DU} : size_t{0x5CU});
+    const size_t prefixLimit = std::min<size_t>(limit, 0x59U);
+    const size_t tailStart = nw4cView ? size_t{0x59U} : size_t{0x5AU};
+    const auto accumulate = [&](const std::array<std::array<float, 4>, 96>& floats) noexcept {
+        size_t index = 0;
+        for (; index + 4U <= prefixLimit; index += 4U) {
+            const uint32_t mask = DiffFloatRows4Mask(&ref[index], &floats[index]);
+            if (mask != 0U) {
+                activeRows[index >> 6U] |= static_cast<uint64_t>(mask) << (index & 63U);
+            }
+        }
+        for (; index < prefixLimit; ++index) {
+            if (!SameFloatRowBits(ref[index], floats[index])) {
+                activeRows[index >> 6U] |= uint64_t{1} << (index & 63U);
+            }
+        }
+        for (size_t tail = tailStart; tail < limit; ++tail) {
+            if (!SameFloatRowBits(ref[tail], floats[tail])) {
+                activeRows[tail >> 6U] |= uint64_t{1} << (tail & 63U);
+            }
+        }
+    };
+    for (size_t i = 1U; i < previousIndices.size(); ++i) {
+        accumulate(previousDraws[previousIndices[i].second].VertexShader.Uniforms.Floats);
+    }
+    for (size_t j = 0U; j < currentIndices.size(); ++j) {
+        accumulate(currentDraws[currentIndices[j].second].VertexShader.Uniforms.Floats);
+    }
+    return activeRows;
+}
+
 // The alignment of MatchMonotonicGroups restricted to the cells (i, j) with
 // i + lo <= j <= i + hi, lo = min(0, m - n) - band, hi = max(0, m - n) + band
 // (n previous, m current draws). The end cell is always inside the band; the
@@ -2460,6 +2636,7 @@ template <typename Compatible>
 void AlignBanded(std::span<const VisualKeyedDraw> previousIndices, std::span<const VisualKeyedDraw> currentIndices,
                  const Sm3dlPicaVulkanDrawPlan* previousDraws, const Sm3dlPicaVulkanDrawPlan* currentDraws,
                  size_t previousDrawCount, size_t currentDrawCount, Compatible compatible,
+                 bool allCompatible, const std::array<uint64_t, 2>* activeRows,
                  std::vector<VisualAlignmentCell>& cells) {
     const size_t n = previousIndices.size();
     const size_t m = currentIndices.size();
@@ -2487,6 +2664,8 @@ void AlignBanded(std::span<const VisualKeyedDraw> previousIndices, std::span<con
         if (first > last) continue;
         const size_t previousIndex = previousIndices[i - 1U].second;
         const auto& previousDraw = previousDraws[previousIndex];
+        const double previousOrder =
+            (static_cast<double>(previousIndex) + 0.5) / std::max<size_t>(previousDrawCount, 1U);
         VisualAlignmentCell* const row = table + i * rowWidth;
         const VisualAlignmentCell* const above = row - rowWidth;
         for (std::ptrdiff_t signedJ = first; signedJ <= last; ++signedJ) {
@@ -2503,15 +2682,15 @@ void AlignBanded(std::span<const VisualKeyedDraw> previousIndices, std::span<con
             }
             const size_t currentIndex = currentIndices[j - 1U].second;
             const auto& currentDraw = currentDraws[currentIndex];
-            if (!above[j - 1U].Unreachable && compatible(previousDraw, currentDraw)) {
+            if (!above[j - 1U].Unreachable && (allCompatible || compatible(previousDraw, currentDraw))) {
                 VisualAlignmentCell match = above[j - 1U];
                 ++match.Matches;
-                const double previousOrder =
-                    (static_cast<double>(previousIndex) + 0.5) / std::max<size_t>(previousDrawCount, 1U);
                 const double currentOrder =
                     (static_cast<double>(currentIndex) + 0.5) / std::max<size_t>(currentDrawCount, 1U);
-                match.Cost += NormalizedVertexUniformDelta(previousDraw, currentDraw) +
-                              std::abs(previousOrder - currentOrder);
+                const double delta = activeRows != nullptr
+                                         ? NormalizedVertexUniformDeltaMasked(previousDraw, currentDraw, *activeRows)
+                                         : NormalizedVertexUniformDelta(previousDraw, currentDraw);
+                match.Cost += delta + std::abs(previousOrder - currentOrder);
                 match.Action = 3U;
                 if (best.Unreachable || IsBetterAlignment(match, best)) best = match;
             }
@@ -2546,6 +2725,7 @@ void MatchMonotonicGroups(
                       previousIdentities, currentIdentities, scratch);
     const auto* const previousDraws = previous.Draws.data();
     const auto* const currentDraws = current.Draws.data();
+    const bool nw4cView = gNw4cViewMatrixUniforms.load(std::memory_order_relaxed);
     auto& cells = scratch.Cells;
     ForEachCommonVisualGroup(scratch.PreviousKeys, scratch.CurrentKeys,
                              [&](std::span<const VisualKeyedDraw> previousIndices,
@@ -2554,9 +2734,34 @@ void MatchMonotonicGroups(
         const size_t currentCountTotal = currentIndices.size();
         const size_t rowWidth = currentCountTotal + 1U;
         CountMonotonicAlignment(previousCountTotal, currentCountTotal);
+        bool allCompatible = false;
+        bool useActiveRows = false;
+        std::array<uint64_t, 2> activeRows{};
+        if (previousCountTotal * currentCountTotal >= 8U) {
+            const auto& refDraw = previousDraws[previousIndices[0].second];
+            allCompatible = true;
+            for (size_t i = 1U; i < previousCountTotal; ++i) {
+                if (!compatible(refDraw, previousDraws[previousIndices[i].second])) {
+                    allCompatible = false;
+                    break;
+                }
+            }
+            if (allCompatible) {
+                for (size_t j = 0U; j < currentCountTotal; ++j) {
+                    if (!compatible(refDraw, currentDraws[currentIndices[j].second])) {
+                        allCompatible = false;
+                        break;
+                    }
+                }
+            }
+            activeRows = ComputeGroupActiveUniformRows(
+                previousDraws, previousIndices, currentDraws, currentIndices, nw4cView);
+            useActiveRows = true;
+        }
         if (previousCountTotal * currentCountTotal > kFullAlignmentCells && !FullAlignmentForced()) {
             AlignBanded(previousIndices, currentIndices, previousDraws, currentDraws, previous.Draws.size(),
-                        current.Draws.size(), compatible, cells);
+                        current.Draws.size(), compatible, allCompatible,
+                        useActiveRows ? &activeRows : nullptr, cells);
         } else {
         cells.assign((previousCountTotal + 1U) * rowWidth, VisualAlignmentCell{});
         VisualAlignmentCell* const table = cells.data();
@@ -2569,6 +2774,9 @@ void MatchMonotonicGroups(
         for (size_t previousCount = 1; previousCount <= previousCountTotal; ++previousCount) {
             const size_t previousIndex = previousIndices[previousCount - 1U].second;
             const auto& previousDraw = previousDraws[previousIndex];
+            const double previousOrder =
+                (static_cast<double>(previousIndex) + 0.5) /
+                std::max<size_t>(previous.Draws.size(), 1U);
             VisualAlignmentCell* const row = table + previousCount * rowWidth;
             const VisualAlignmentCell* const above = row - rowWidth;
             for (size_t currentCount = 1; currentCount <= currentCountTotal; ++currentCount) {
@@ -2581,18 +2789,17 @@ void MatchMonotonicGroups(
                 }
                 const size_t currentIndex = currentIndices[currentCount - 1U].second;
                 const auto& currentDraw = currentDraws[currentIndex];
-                if (compatible(previousDraw, currentDraw)) {
+                if (allCompatible || compatible(previousDraw, currentDraw)) {
                     VisualAlignmentCell match = above[currentCount - 1U];
                     ++match.Matches;
                     // Spelled as before: -ffast-math must contract it alike.
-                    const double previousOrder =
-                        (static_cast<double>(previousIndex) + 0.5) /
-                        std::max<size_t>(previous.Draws.size(), 1U);
                     const double currentOrder =
                         (static_cast<double>(currentIndex) + 0.5) /
                         std::max<size_t>(current.Draws.size(), 1U);
-                    match.Cost += NormalizedVertexUniformDelta(previousDraw, currentDraw) +
-                                  std::abs(previousOrder - currentOrder);
+                    const double delta = useActiveRows
+                                             ? NormalizedVertexUniformDeltaMasked(previousDraw, currentDraw, activeRows)
+                                             : NormalizedVertexUniformDelta(previousDraw, currentDraw);
+                    match.Cost += delta + std::abs(previousOrder - currentOrder);
                     match.Action = 3U;
                     if (IsBetterAlignment(match, best)) {
                         best = match;
@@ -2937,15 +3144,22 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
                 }
                 continue;
             }
-            for (size_t k = 0; k < 4U; ++k) {
-                const size_t rowIdx = index + k;
-                if ((diffMask & (1U << k)) == 0U) {
-                    if (!result.Differ || rowIdx < quietEnd) {
-                        accumulateRowNonFinite(after[rowIdx]);
-                    }
-                    continue;
+            if (result.Differ && index >= quietEnd) {
+                for (uint32_t m = diffMask; m != 0U; m &= m - 1U) {
+                    const size_t k = static_cast<size_t>(std::countr_zero(m));
+                    UpdateRowNormalizedDelta(before[index + k], after[index + k], result.MaxDelta);
                 }
-                handleDifferingRow(rowIdx);
+            } else {
+                for (size_t k = 0; k < 4U; ++k) {
+                    const size_t rowIdx = index + k;
+                    if ((diffMask & (1U << k)) == 0U) {
+                        if (!result.Differ || rowIdx < quietEnd) {
+                            accumulateRowNonFinite(after[rowIdx]);
+                        }
+                        continue;
+                    }
+                    handleDifferingRow(rowIdx);
+                }
             }
         }
         for (; index < prefixLimit; ++index) {
@@ -2999,7 +3213,15 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
         const bool isTopTarget =
             currentDraw.State.Framebuffer.ColorPhysicalAddress == topTargetAddress;
         VisualDrawDeltaFlags delta;
+        bool hasPerInstance = false;
+        for (const auto& binding : currentDraw.VertexBindings) {
+            if (binding.InputRate == Sm3dlPicaVertexInputRate::PerInstance) {
+                hasPerInstance = true;
+                break;
+            }
+        }
         delta.PerInstanceVertex =
+            hasPerInstance &&
             InterpolatableVertexValuesDiffer(previousDraw, currentDraw, Sm3dlPicaVertexInputRate::PerInstance);
         delta.PerVertex =
             PerVertexBlendAllowed(currentDraw) &&
@@ -3523,27 +3745,22 @@ struct CmbSlotsMemo {
     std::shared_ptr<const std::vector<uint8_t>> PreviousBytes, CurrentBytes, Indices;
     std::array<uint64_t, 6> Layout{};
     uint64_t Hash = 0U;
+    uint64_t LastUsedGeneration = 0U;
     std::optional<uint32_t> Result;
 };
 
-const std::shared_ptr<const std::vector<uint8_t>>* SharedAttributeBytes(
-    const Sm3dlPicaVulkanDrawPlan& plan, const Sm3dlPicaVulkanVertexAttribute& attribute) {
-    const auto* binding = FindVertexBinding(plan, attribute.Binding);
-    return binding != nullptr && binding->SharedBytes != nullptr ? &binding->SharedBytes : nullptr;
-}
-
 std::array<uint64_t, 6> CmbSlotsLayout(
-    const Sm3dlPicaVulkanDrawPlan& previous, const Sm3dlPicaVulkanVertexAttribute& left,
-    const Sm3dlPicaVulkanDrawPlan& current, const Sm3dlPicaVulkanVertexAttribute& right, size_t influences) {
-    const auto binding = [](const Sm3dlPicaVulkanDrawPlan& plan, const Sm3dlPicaVulkanVertexAttribute& attribute) {
-        const auto* found = FindVertexBinding(plan, attribute.Binding);
-        return (uint64_t(found->ByteStride) << 8) | uint64_t(found->InputRate == Sm3dlPicaVertexInputRate::PerInstance);
+    const Sm3dlPicaVulkanVertexBinding& prevBinding, const Sm3dlPicaVulkanVertexAttribute& left,
+    const Sm3dlPicaVulkanVertexBinding& curBinding, const Sm3dlPicaVulkanVertexAttribute& right,
+    const Sm3dlPicaVulkanDrawPlan& current, size_t influences) noexcept {
+    const auto bindingBits = [](const Sm3dlPicaVulkanVertexBinding& binding) noexcept {
+        return (uint64_t(binding.ByteStride) << 8) | uint64_t(binding.InputRate == Sm3dlPicaVertexInputRate::PerInstance);
     };
-    const auto attributeBits = [](const Sm3dlPicaVulkanVertexAttribute& attribute) {
+    const auto attributeBits = [](const Sm3dlPicaVulkanVertexAttribute& attribute) noexcept {
         return (uint64_t(attribute.Binding) << 48) | (uint64_t(static_cast<uint8_t>(attribute.Format)) << 40) |
                (uint64_t(attribute.ComponentCount) << 32) | uint64_t(attribute.ByteOffset);
     };
-    return {binding(previous, left), binding(current, right), attributeBits(left), attributeBits(right),
+    return {bindingBits(prevBinding), bindingBits(curBinding), attributeBits(left), attributeBits(right),
             (uint64_t(current.VertexCount) << 8) | (current.Indexed ? 2U : 0U) | (current.IndicesAre16Bit ? 1U : 0U),
             (uint64_t(uint32_t(current.BaseVertex)) << 8) | uint64_t(influences)};
 }
@@ -3569,8 +3786,12 @@ inline uint64_t HashCmbSlotsKey(const std::vector<uint8_t>* previousBytes,
 }
 
 struct CmbSlotsCache {
-    std::vector<CmbSlotsMemo> Previous, Current;
-    std::vector<int32_t> PreviousTable, CurrentTable;
+    static constexpr size_t kPruneThreshold = 512U;
+    static constexpr uint64_t kStaleGenerations = 4U;
+
+    std::vector<CmbSlotsMemo> Entries;
+    std::vector<int32_t> Table;
+    uint64_t Generation = 0U;
 
     static size_t TableSizeFor(size_t entries) noexcept {
         size_t size = 32U;
@@ -3578,72 +3799,81 @@ struct CmbSlotsCache {
         return size;
     }
 
-    static void RebuildTable(const std::vector<CmbSlotsMemo>& entries, std::vector<int32_t>& table) {
-        if (entries.empty()) {
-            table.clear();
+    void RebuildTable() {
+        if (Entries.empty()) {
+            Table.clear();
             return;
         }
-        const size_t size = TableSizeFor(entries.size());
-        table.assign(size, -1);
+        const size_t size = TableSizeFor(Entries.size());
+        Table.assign(size, -1);
         const size_t mask = size - 1U;
-        for (size_t i = 0; i < entries.size(); ++i) {
-            size_t slot = static_cast<size_t>(entries[i].Hash) & mask;
-            while (table[slot] >= 0) slot = (slot + 1U) & mask;
-            table[slot] = static_cast<int32_t>(i);
+        for (size_t i = 0; i < Entries.size(); ++i) {
+            size_t slot = static_cast<size_t>(Entries[i].Hash) & mask;
+            while (Table[slot] >= 0) slot = (slot + 1U) & mask;
+            Table[slot] = static_cast<int32_t>(i);
         }
     }
 
-    static const CmbSlotsMemo* Lookup(const std::vector<CmbSlotsMemo>& entries,
-                                      const std::vector<int32_t>& table,
-                                      uint64_t hash,
-                                      const std::vector<uint8_t>* previousBytes,
-                                      const std::vector<uint8_t>* currentBytes,
-                                      const std::vector<uint8_t>* indices,
-                                      const std::array<uint64_t, 6>& layout) noexcept {
-        if (table.empty()) return nullptr;
-        const size_t mask = table.size() - 1U;
+    CmbSlotsMemo* Lookup(uint64_t hash,
+                         const std::vector<uint8_t>* previousBytes,
+                         const std::vector<uint8_t>* currentBytes,
+                         const std::vector<uint8_t>* indices,
+                         const std::array<uint64_t, 6>& layout) noexcept {
+        if (Table.empty()) return nullptr;
+        const size_t mask = Table.size() - 1U;
         size_t slot = static_cast<size_t>(hash) & mask;
         while (true) {
-            const int32_t idx = table[slot];
+            const int32_t idx = Table[slot];
             if (idx < 0) return nullptr;
-            const auto& memo = entries[static_cast<size_t>(idx)];
+            auto& memo = Entries[static_cast<size_t>(idx)];
             if (memo.Hash == hash && memo.PreviousBytes.get() == previousBytes &&
                 memo.CurrentBytes.get() == currentBytes && memo.Indices.get() == indices &&
                 memo.Layout == layout) {
+                memo.LastUsedGeneration = Generation;
                 return &memo;
             }
             slot = (slot + 1U) & mask;
         }
     }
 
-    void InsertCurrent(CmbSlotsMemo&& memo) {
-        const size_t idx = Current.size();
-        Current.push_back(std::move(memo));
-        if (CurrentTable.empty() || Current.size() * 2U + 4U >= CurrentTable.size()) {
-            RebuildTable(Current, CurrentTable);
+    void Insert(CmbSlotsMemo&& memo) {
+        memo.LastUsedGeneration = Generation;
+        const size_t idx = Entries.size();
+        Entries.push_back(std::move(memo));
+        if (Table.empty() || Entries.size() * 2U + 4U >= Table.size()) {
+            RebuildTable();
             return;
         }
-        const size_t mask = CurrentTable.size() - 1U;
-        size_t slot = static_cast<size_t>(Current[idx].Hash) & mask;
-        while (CurrentTable[slot] >= 0) slot = (slot + 1U) & mask;
-        CurrentTable[slot] = static_cast<int32_t>(idx);
+        const size_t mask = Table.size() - 1U;
+        size_t slot = static_cast<size_t>(Entries[idx].Hash) & mask;
+        while (Table[slot] >= 0) slot = (slot + 1U) & mask;
+        Table[slot] = static_cast<int32_t>(idx);
     }
 
-    void Begin(size_t expectedEntries) {
-        std::swap(Previous, Current);
-        std::swap(PreviousTable, CurrentTable);
-        Current.clear();
-        if (!CurrentTable.empty()) {
-            const size_t target = TableSizeFor(std::min<size_t>(expectedEntries, std::max<size_t>(Previous.size(), 16U)));
-            CurrentTable.assign(target, -1);
+    void Begin(size_t /*expectedEntries*/) {
+        ++Generation;
+        if (Entries.size() >= kPruneThreshold) {
+            size_t write = 0U;
+            for (size_t read = 0U; read < Entries.size(); ++read) {
+                if (Generation - Entries[read].LastUsedGeneration <= kStaleGenerations) {
+                    if (write != read) {
+                        Entries[write] = std::move(Entries[read]);
+                    }
+                    ++write;
+                }
+            }
+            if (write < Entries.size()) {
+                Entries.resize(write);
+                RebuildTable();
+            } else if (Entries.size() >= kPruneThreshold * 2U) {
+                Clear();
+            }
         }
     }
 
     void Clear() {
-        Current.clear();
-        Previous.clear();
-        CurrentTable.clear();
-        PreviousTable.clear();
+        Entries.clear();
+        Table.clear();
     }
 };
 
@@ -3687,35 +3917,30 @@ std::optional<uint32_t> CmbPaletteSlots(
     if (context == nullptr || context->Cache == nullptr) {
         return CmbPaletteVertexSlots(previous, *left, current, *right, influences);
     }
-    const auto* previousBytes = SharedAttributeBytes(previous, *left);
-    const auto* currentBytes = SharedAttributeBytes(current, *right);
+    const auto* prevBinding = FindVertexBinding(previous, left->Binding);
+    const auto* curBinding = FindVertexBinding(current, right->Binding);
     const bool sharedIndices = !current.Indexed || current.SharedIndexBytes != nullptr;
-    if (previousBytes == nullptr || currentBytes == nullptr || !sharedIndices) {
+    if (prevBinding == nullptr || curBinding == nullptr ||
+        prevBinding->SharedBytes == nullptr || curBinding->SharedBytes == nullptr || !sharedIndices) {
         return CmbPaletteVertexSlots(previous, *left, current, *right, influences);
     }
     auto& cache = *context->Cache;
-    const auto layout = CmbSlotsLayout(previous, *left, current, *right, influences);
-    const auto* prevPtr = previousBytes->get();
-    const auto* curPtr = currentBytes->get();
+    const auto layout = CmbSlotsLayout(*prevBinding, *left, *curBinding, *right, current, influences);
+    const auto* prevPtr = prevBinding->SharedBytes.get();
+    const auto* curPtr = curBinding->SharedBytes.get();
     const auto* indices = current.Indexed ? current.SharedIndexBytes.get() : nullptr;
     const uint64_t hash = HashCmbSlotsKey(prevPtr, curPtr, indices, layout);
-    if (const auto* hitCurrent = CmbSlotsCache::Lookup(
-            cache.Current, cache.CurrentTable, hash, prevPtr, curPtr, indices, layout)) {
-        return hitCurrent->Result;
+    if (const auto* hit = cache.Lookup(hash, prevPtr, curPtr, indices, layout)) {
+        return hit->Result;
     }
-    std::optional<uint32_t> result;
-    if (const auto* hitPrev = CmbSlotsCache::Lookup(
-            cache.Previous, cache.PreviousTable, hash, prevPtr, curPtr, indices, layout)) {
-        result = hitPrev->Result;
-    } else {
-        result = CmbPaletteVertexSlots(previous, *left, current, *right, influences);
-    }
-    cache.InsertCurrent(CmbSlotsMemo{
-        *previousBytes,
-        *currentBytes,
+    const std::optional<uint32_t> result = CmbPaletteVertexSlots(previous, *left, current, *right, influences);
+    cache.Insert(CmbSlotsMemo{
+        prevBinding->SharedBytes,
+        curBinding->SharedBytes,
         current.Indexed ? current.SharedIndexBytes : nullptr,
         layout,
         hash,
+        0U,
         result,
     });
     return result;
@@ -5569,18 +5794,28 @@ void InterpolateFloatRowsFast(std::array<float, 4>* __restrict dst,
     const uint32x4_t expAdd = vdupq_n_u32(0x00800000U);
     uint32x4_t anyNonFinite = vdupq_n_u32(0U);
     size_t i = 0;
-    for (; i + 2U <= count; i += 2U) {
+    for (; i + 4U <= count; i += 4U) {
         const float32x4_t vb0 = vld1q_f32(before[i].data());
         const float32x4_t va0 = vld1q_f32(after[i].data());
         const float32x4_t vb1 = vld1q_f32(before[i + 1U].data());
         const float32x4_t va1 = vld1q_f32(after[i + 1U].data());
+        const float32x4_t vb2 = vld1q_f32(before[i + 2U].data());
+        const float32x4_t va2 = vld1q_f32(after[i + 2U].data());
+        const float32x4_t vb3 = vld1q_f32(before[i + 3U].data());
+        const float32x4_t va3 = vld1q_f32(after[i + 3U].data());
         const float32x4_t vr0 = vb0 + (va0 - vb0) * vAlpha;
         const float32x4_t vr1 = vb1 + (va1 - vb1) * vAlpha;
+        const float32x4_t vr2 = vb2 + (va2 - vb2) * vAlpha;
+        const float32x4_t vr3 = vb3 + (va3 - vb3) * vAlpha;
         vst1q_f32(dst[i].data(), vr0);
         vst1q_f32(dst[i + 1U].data(), vr1);
+        vst1q_f32(dst[i + 2U].data(), vr2);
+        vst1q_f32(dst[i + 3U].data(), vr3);
         const uint32x4_t nf0 = vaddq_u32(vandq_u32(vreinterpretq_u32_f32(vr0), expMask), expAdd);
         const uint32x4_t nf1 = vaddq_u32(vandq_u32(vreinterpretq_u32_f32(vr1), expMask), expAdd);
-        anyNonFinite = vorrq_u32(anyNonFinite, vorrq_u32(nf0, nf1));
+        const uint32x4_t nf2 = vaddq_u32(vandq_u32(vreinterpretq_u32_f32(vr2), expMask), expAdd);
+        const uint32x4_t nf3 = vaddq_u32(vandq_u32(vreinterpretq_u32_f32(vr3), expMask), expAdd);
+        anyNonFinite = vorrq_u32(anyNonFinite, vorrq_u32(vorrq_u32(nf0, nf1), vorrq_u32(nf2, nf3)));
     }
     for (; i < count; ++i) {
         const float32x4_t vb0 = vld1q_f32(before[i].data());
@@ -5598,18 +5833,28 @@ void InterpolateFloatRowsFast(std::array<float, 4>* __restrict dst,
     const __m128i expAdd = _mm_set1_epi32(0x00800000);
     __m128i anyNonFinite = _mm_setzero_si128();
     size_t i = 0;
-    for (; i + 2U <= count; i += 2U) {
+    for (; i + 4U <= count; i += 4U) {
         const __m128 vb0 = _mm_loadu_ps(before[i].data());
         const __m128 va0 = _mm_loadu_ps(after[i].data());
         const __m128 vb1 = _mm_loadu_ps(before[i + 1U].data());
         const __m128 va1 = _mm_loadu_ps(after[i + 1U].data());
+        const __m128 vb2 = _mm_loadu_ps(before[i + 2U].data());
+        const __m128 va2 = _mm_loadu_ps(after[i + 2U].data());
+        const __m128 vb3 = _mm_loadu_ps(before[i + 3U].data());
+        const __m128 va3 = _mm_loadu_ps(after[i + 3U].data());
         const __m128 vr0 = _mm_add_ps(vb0, _mm_mul_ps(_mm_sub_ps(va0, vb0), vAlpha));
         const __m128 vr1 = _mm_add_ps(vb1, _mm_mul_ps(_mm_sub_ps(va1, vb1), vAlpha));
+        const __m128 vr2 = _mm_add_ps(vb2, _mm_mul_ps(_mm_sub_ps(va2, vb2), vAlpha));
+        const __m128 vr3 = _mm_add_ps(vb3, _mm_mul_ps(_mm_sub_ps(va3, vb3), vAlpha));
         _mm_storeu_ps(dst[i].data(), vr0);
         _mm_storeu_ps(dst[i + 1U].data(), vr1);
+        _mm_storeu_ps(dst[i + 2U].data(), vr2);
+        _mm_storeu_ps(dst[i + 3U].data(), vr3);
         const __m128i nf0 = _mm_add_epi32(_mm_and_si128(_mm_castps_si128(vr0), expMask), expAdd);
         const __m128i nf1 = _mm_add_epi32(_mm_and_si128(_mm_castps_si128(vr1), expMask), expAdd);
-        anyNonFinite = _mm_or_si128(anyNonFinite, _mm_or_si128(nf0, nf1));
+        const __m128i nf2 = _mm_add_epi32(_mm_and_si128(_mm_castps_si128(vr2), expMask), expAdd);
+        const __m128i nf3 = _mm_add_epi32(_mm_and_si128(_mm_castps_si128(vr3), expMask), expAdd);
+        anyNonFinite = _mm_or_si128(anyNonFinite, _mm_or_si128(_mm_or_si128(nf0, nf1), _mm_or_si128(nf2, nf3)));
     }
     for (; i < count; ++i) {
         const __m128 vb0 = _mm_loadu_ps(before[i].data());
@@ -5906,77 +6151,80 @@ void InterpolateVisualVertexUniforms(
             if (eligible) {
                 constexpr std::array<uint8_t, 6> kTexSemantics{12U, 13U, 14U, 15U, 22U, 23U};
                 const auto& outSem = currentProgram->OutputSemantics;
+                // Cached pure-texcoord row mask & alias info per (program, swizzles, entry, booleans, ints, semantics).
+                struct TexTaintEntry {
+                    std::shared_ptr<const std::vector<uint32_t>> ProgramWords;
+                    std::shared_ptr<const std::vector<uint32_t>> SwizzleWords;
+                    uint32_t MainOffset = 0U;
+                    uint32_t BooleanMask = 0U;
+                    std::array<std::array<uint8_t, 4>, 4> Integers{};
+                    std::array<std::array<uint8_t, 2>, 24> Semantics{};
+                    std::array<uint64_t, 2> PureRows{};
+                    std::array<bool, 6> TexAliased{};
+                    bool AnyTexMapped = false;
+                };
+                static thread_local std::vector<TexTaintEntry> taintMemo;
+                static thread_local const std::vector<uint32_t>* lastProg = nullptr;
+                static thread_local const std::vector<uint32_t>* lastSwiz = nullptr;
+                static thread_local uint32_t lastEntry = 0U;
+                static thread_local uint32_t lastBools = 0U;
+                static thread_local std::array<std::array<uint32_t, 4>, 4> lastRawInts{};
+                static thread_local std::array<std::array<uint8_t, 2>, 24> lastSem{};
+                static thread_local std::array<uint64_t, 2> lastPureRows{};
+                static thread_local std::array<bool, 6> lastTexAliased{};
+                static thread_local bool lastAnyTexMapped = false;
+
+                std::array<uint64_t, 2> pureRows{};
                 std::array<bool, 6> texAliased{};
                 bool anyTexMapped = false;
-                for (size_t tc = 0; tc < 6U; ++tc) {
-                    const auto [reg, comp] = outSem[kTexSemantics[tc]];
-                    if (reg >= 16U || comp >= 4U) continue;
-                    anyTexMapped = true;
-                    for (size_t s = 0; s < 24U; ++s) {
-                        if (s == kTexSemantics[tc]) continue;
-                        if (outSem[s][0] == reg && outSem[s][1] == comp) {
-                            texAliased[tc] = true;
-                            break;
-                        }
-                    }
-                }
-                if (anyTexMapped) {
-                    std::array<bool, 16> bools{};
-                    for (size_t i = 0; i < 16U; ++i) {
-                        bools[i] = ((current.VertexShader.Uniforms.BooleanMask >> i) & 1U) != 0U;
-                    }
+                const auto* progPtr = currentProgram->ProgramWords.get();
+                const auto* swizPtr = currentProgram->SwizzleWords.get();
+                const auto& rawInts = current.VertexShader.Uniforms.Integers;
+                if (lastProg == progPtr && lastSwiz == swizPtr &&
+                    lastEntry == currentProgram->MainOffset &&
+                    lastBools == current.VertexShader.Uniforms.BooleanMask &&
+                    lastRawInts == rawInts && lastSem == outSem) [[likely]] {
+                    pureRows = lastPureRows;
+                    texAliased = lastTexAliased;
+                    anyTexMapped = lastAnyTexMapped;
+                } else {
                     std::array<std::array<uint8_t, 4>, 4> ints{};
                     for (size_t i = 0; i < 4U; ++i) {
                         for (size_t c = 0; c < 4U; ++c) {
-                            ints[i][c] = static_cast<uint8_t>(
-                                current.VertexShader.Uniforms.Integers[i][c] & 0xFFU);
+                            ints[i][c] = static_cast<uint8_t>(rawInts[i][c] & 0xFFU);
                         }
                     }
-                    // Cached pure-texcoord row mask per (program, swizzles, entry, booleans, ints, semantics).
-                    struct TexTaintEntry {
-                        std::shared_ptr<const std::vector<uint32_t>> ProgramWords;
-                        std::shared_ptr<const std::vector<uint32_t>> SwizzleWords;
-                        uint32_t MainOffset = 0U;
-                        uint32_t BooleanMask = 0U;
-                        std::array<std::array<uint8_t, 4>, 4> Integers{};
-                        std::array<std::array<uint8_t, 2>, 24> Semantics{};
-                        std::array<uint64_t, 2> PureRows{};
-                    };
-                    static thread_local std::vector<TexTaintEntry> taintMemo;
-                    static thread_local const std::vector<uint32_t>* lastProg = nullptr;
-                    static thread_local const std::vector<uint32_t>* lastSwiz = nullptr;
-                    static thread_local uint32_t lastEntry = 0U;
-                    static thread_local uint32_t lastBools = 0U;
-                    static thread_local std::array<std::array<uint8_t, 4>, 4> lastInts{};
-                    static thread_local std::array<std::array<uint8_t, 2>, 24> lastSem{};
-                    static thread_local std::array<uint64_t, 2> lastPureRows{};
-
-                    std::array<uint64_t, 2> pureRows{};
-                    const auto* progPtr = currentProgram->ProgramWords.get();
-                    const auto* swizPtr = currentProgram->SwizzleWords.get();
-                    if (lastProg == progPtr && lastSwiz == swizPtr &&
-                        lastEntry == currentProgram->MainOffset &&
-                        lastBools == current.VertexShader.Uniforms.BooleanMask &&
-                        lastInts == ints && lastSem == outSem) [[likely]] {
-                        pureRows = lastPureRows;
-                    } else {
-                        bool hit = false;
-                        for (const auto& entry : taintMemo) {
-                            if (entry.ProgramWords.get() == progPtr &&
-                                entry.SwizzleWords.get() == swizPtr &&
-                                entry.MainOffset == currentProgram->MainOffset &&
-                                entry.BooleanMask == current.VertexShader.Uniforms.BooleanMask &&
-                                entry.Integers == ints && entry.Semantics == outSem) {
-                                pureRows = entry.PureRows;
-                                hit = true;
-                                break;
+                    bool hit = false;
+                    for (const auto& entry : taintMemo) {
+                        if (entry.ProgramWords.get() == progPtr &&
+                            entry.SwizzleWords.get() == swizPtr &&
+                            entry.MainOffset == currentProgram->MainOffset &&
+                            entry.BooleanMask == current.VertexShader.Uniforms.BooleanMask &&
+                            entry.Integers == ints && entry.Semantics == outSem) {
+                            pureRows = entry.PureRows;
+                            texAliased = entry.TexAliased;
+                            anyTexMapped = entry.AnyTexMapped;
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if (!hit) {
+                        for (size_t tc = 0; tc < 6U; ++tc) {
+                            const auto [reg, comp] = outSem[kTexSemantics[tc]];
+                            if (reg >= 16U || comp >= 4U) continue;
+                            anyTexMapped = true;
+                            for (size_t s = 0; s < 24U; ++s) {
+                                if (s == kTexSemantics[tc]) continue;
+                                if (outSem[s][0] == reg && outSem[s][1] == comp) {
+                                    texAliased[tc] = true;
+                                    break;
+                                }
                             }
                         }
-                        if (!hit) {
-                            std::array<std::array<float, 4>, 16> taintInput{};
-                            for (size_t r = 0; r < 16U; ++r) {
-                                taintInput[r] = {0.25F + 0.03F * float(r), 0.5F - 0.02F * float(r),
-                                                 0.75F + 0.01F * float(r), 1.0F};
+                        if (anyTexMapped) {
+                            std::array<bool, 16> bools{};
+                            for (size_t i = 0; i < 16U; ++i) {
+                                bools[i] = ((current.VertexShader.Uniforms.BooleanMask >> i) & 1U) != 0U;
                             }
                             PicaVertexProgramCpuTaint taint{};
                             PicaVertexProgramCpuInput cpuIn{};
@@ -5986,17 +6234,29 @@ void InterpolateVisualVertexUniforms(
                             cpuIn.IntegerUniforms = &ints;
                             cpuIn.BooleanUniforms = &bools;
                             cpuIn.EntryPoint = currentProgram->MainOffset;
-                            cpuIn.Taint = &taint;
-                            const auto res = EvaluatePicaVertexProgramOnCpu(cpuIn, taintInput);
-                            if (res.Completed) {
+                            const PicaVertexProgramCpuTaint* resolvedTaint =
+                                TryGetStaticPicaVertexProgramTaint(cpuIn);
+                            if (resolvedTaint == nullptr) {
+                                std::array<std::array<float, 4>, 16> taintInput{};
+                                for (size_t r = 0; r < 16U; ++r) {
+                                    taintInput[r] = {0.25F + 0.03F * float(r), 0.5F - 0.02F * float(r),
+                                                     0.75F + 0.01F * float(r), 1.0F};
+                                }
+                                cpuIn.Taint = &taint;
+                                const auto res = EvaluatePicaVertexProgramOnCpu(cpuIn, taintInput);
+                                if (res.Completed) {
+                                    resolvedTaint = &taint;
+                                }
+                            }
+                            if (resolvedTaint != nullptr) {
                                 std::array<uint64_t, 2> texRows{};
-                                std::array<uint64_t, 2> nonTexRows = taint.Discrete;
+                                std::array<uint64_t, 2> nonTexRows = resolvedTaint->Discrete;
                                 for (size_t s = 0; s < 24U; ++s) {
                                     const auto [reg, comp] = outSem[s];
                                     if (reg >= 16U || comp >= 4U) continue;
                                     const bool isTex = (s == 12U || s == 13U || s == 14U ||
                                                         s == 15U || s == 22U || s == 23U);
-                                    const auto& rows = taint.Outputs[reg][comp];
+                                    const auto& rows = resolvedTaint->Outputs[reg][comp];
                                     if (isTex) {
                                         texRows[0] |= rows[0];
                                         texRows[1] |= rows[1];
@@ -6009,20 +6269,24 @@ void InterpolateVisualVertexUniforms(
                                 pureRows[0] = texRows[0] & ~nonTexRows[0];
                                 pureRows[1] = (texRows[1] & ~nonTexRows[1]) & kHighRowMask;
                             }
-                            if (taintMemo.size() >= 64U) taintMemo.clear();
-                            taintMemo.push_back({currentProgram->ProgramWords, currentProgram->SwizzleWords,
-                                                 currentProgram->MainOffset, current.VertexShader.Uniforms.BooleanMask,
-                                                 ints, outSem, pureRows});
                         }
-                        lastProg = progPtr;
-                        lastSwiz = swizPtr;
-                        lastEntry = currentProgram->MainOffset;
-                        lastBools = current.VertexShader.Uniforms.BooleanMask;
-                        lastInts = ints;
-                        lastSem = outSem;
-                        lastPureRows = pureRows;
+                        if (taintMemo.size() >= 64U) taintMemo.clear();
+                        taintMemo.push_back({currentProgram->ProgramWords, currentProgram->SwizzleWords,
+                                             currentProgram->MainOffset, current.VertexShader.Uniforms.BooleanMask,
+                                             ints, outSem, pureRows, texAliased, anyTexMapped});
                     }
+                    lastProg = progPtr;
+                    lastSwiz = swizPtr;
+                    lastEntry = currentProgram->MainOffset;
+                    lastBools = current.VertexShader.Uniforms.BooleanMask;
+                    lastRawInts = rawInts;
+                    lastSem = outSem;
+                    lastPureRows = pureRows;
+                    lastTexAliased = texAliased;
+                    lastAnyTexMapped = anyTexMapped;
+                }
 
+                if (anyTexMapped && (pureRows[0] | pureRows[1]) != 0U) {
                     // Collect only changed components of pure-texcoord rows.
                     struct ChangedComp {
                         uint8_t Row;
@@ -6049,6 +6313,16 @@ void InterpolateVisualVertexUniforms(
                     }
 
                     if (changedCount > 0U) {
+                        std::array<bool, 16> bools{};
+                        for (size_t i = 0; i < 16U; ++i) {
+                            bools[i] = ((current.VertexShader.Uniforms.BooleanMask >> i) & 1U) != 0U;
+                        }
+                        std::array<std::array<uint8_t, 4>, 4> ints{};
+                        for (size_t i = 0; i < 4U; ++i) {
+                            for (size_t c = 0; c < 4U; ++c) {
+                                ints[i][c] = static_cast<uint8_t>(rawInts[i][c] & 0xFFU);
+                            }
+                        }
                         // Build two distinct probe vertices honoring vertex attribute arity
                         // and constant Instance-rate default attribute bindings
                         // (PICA hardware fills missing components with (0, 0, 0, 1)).
@@ -6834,7 +7108,25 @@ bool SampleVisualFrameViewWithMatching(const Sm3dlPicaVisualFrame& previous, con
             sampled.BlendConstantColor.reset();
         }
         if ((delta.PerInstanceVertex || delta.PerVertex) && alpha <= 1.0F) {
-            sampled.VertexBindings = currentDraw.VertexBindings;
+            const auto& srcBindings = currentDraw.VertexBindings;
+            auto& dstBindings = sampled.VertexBindings;
+            dstBindings.resize(srcBindings.size());
+            for (size_t k = 0; k < srcBindings.size(); ++k) {
+                const auto& s = srcBindings[k];
+                auto& d = dstBindings[k];
+                d.Binding = s.Binding;
+                d.ByteStride = s.ByteStride;
+                d.InputRate = s.InputRate;
+                d.SourcePhysicalAddress = s.SourcePhysicalAddress;
+                d.ContentVersion = s.ContentVersion;
+                d.ContentVersionAvailable = s.ContentVersionAvailable;
+                d.SharedBytes = s.SharedBytes;
+                if (s.SharedBytes == nullptr) {
+                    d.Bytes.assign(s.Bytes.begin(), s.Bytes.end());
+                } else {
+                    d.Bytes.clear();
+                }
+            }
             sampled.HasVertexBindingOverrides = true;
             if (delta.PerInstanceVertex) {
                 InterpolateVertexValues(previousDraw, currentDraw, alpha, Sm3dlPicaVertexInputRate::PerInstance,
