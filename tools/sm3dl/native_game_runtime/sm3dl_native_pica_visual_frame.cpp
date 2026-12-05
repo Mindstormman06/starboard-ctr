@@ -4622,7 +4622,8 @@ template <bool Columns>
 template <bool UseColumns>
 [[gnu::always_inline]] inline bool BlendDecomposedRigid3x4(
     const DecomposedRigid3x4& a, const DecomposedRigid3x4& b,
-    float alpha, std::array<float, 4>* output) noexcept {
+    float alpha, std::array<float, 4>* output,
+    float* absQuatDotOut = nullptr) noexcept {
     if (a.Reflected != b.Reflected) [[unlikely]] return false;
 
     const float t = alpha;
@@ -4644,6 +4645,9 @@ template <bool UseColumns>
     if (dot < 0.0F) {
         dot = -dot;
         qbx = -qbx; qby = -qby; qbz = -qbz; qbw = -qbw;
+    }
+    if (absQuatDotOut != nullptr) {
+        *absQuatDotOut = dot;
     }
 
     float qx, qy, qz, qw;
@@ -4719,31 +4723,33 @@ template <bool UseColumns>
     const std::array<float, 4>* after,
     float alpha, bool colOk, const DecomposedRigid3x4& colA,
     const DecomposedRigid3x4& colB, float colCosA, float colCosB,
-    std::array<float, 4>* output) noexcept {
+    std::array<float, 4>* output,
+    float* absQuatDotOut = nullptr) noexcept {
     DecomposedRigid3x4 rowA, rowB;
     float rowCosA = 1.0F, rowCosB = 1.0F;
     const bool rowOk = TryDecomposeRigid3x4<false>(before, rowA, rowCosA) &&
                        TryDecomposeRigid3x4<false>(after, rowB, rowCosB);
     if (!colOk && !rowOk) return false;
     if (rowOk && (!colOk || std::max(rowCosA, rowCosB) < std::max(colCosA, colCosB))) {
-        return BlendDecomposedRigid3x4<false>(rowA, rowB, alpha, output);
+        return BlendDecomposedRigid3x4<false>(rowA, rowB, alpha, output, absQuatDotOut);
     }
-    return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output);
+    return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output, absQuatDotOut);
 }
 
 bool InterpolateRigidTransform3x4(
     const std::array<float, 4>* before,
     const std::array<float, 4>* after,
-    float alpha, std::array<float, 4>* output) noexcept {
+    float alpha, std::array<float, 4>* output,
+    float* absQuatDotOut = nullptr) noexcept {
     DecomposedRigid3x4 colA, colB;
     float colCosA = 1.0F, colCosB = 1.0F;
     const bool colOk = TryDecomposeRigid3x4<true>(before, colA, colCosA) &&
                        TryDecomposeRigid3x4<true>(after, colB, colCosB);
     if (colOk && colCosA == 0.0F && colCosB == 0.0F) [[likely]] {
-        return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output);
+        return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output, absQuatDotOut);
     }
     return InterpolateRigidTransform3x4Fallback(
-        before, after, alpha, colOk, colA, colB, colCosA, colCosB, output);
+        before, after, alpha, colOk, colA, colB, colCosA, colCosB, output, absQuatDotOut);
 }
 
 // Polar decomposition M = R * S (R in SO(3), S symmetric 3x3) for non-rigid
@@ -4899,7 +4905,8 @@ struct DecomposedPolar3x4 {
 [[gnu::noinline]] bool InterpolatePolarTransform3x4(
     const std::array<float, 4>* before,
     const std::array<float, 4>* after,
-    float alpha, std::array<std::array<float, 4>, 3>& outRows) noexcept {
+    float alpha, std::array<std::array<float, 4>, 3>& outRows,
+    float* absQuatDotOut = nullptr) noexcept {
     DecomposedPolar3x4 a, b;
     if (!TryDecomposePolar3x4(before, a) ||
         !TryDecomposePolar3x4(after, b) ||
@@ -4931,6 +4938,9 @@ struct DecomposedPolar3x4 {
     if (dot < 0.0F) {
         dot = -dot;
         qbx = -qbx; qby = -qby; qbz = -qbz; qbw = -qbw;
+    }
+    if (absQuatDotOut != nullptr) {
+        *absQuatDotOut = dot;
     }
 
     float qx, qy, qz, qw;
@@ -5028,6 +5038,66 @@ inline void ComposeAffine3x4(const std::array<std::array<float, 4>, 3>& a,
     }
 }
 
+bool IsRigidRootScaleEligible(const DecomposedRigid3x4& a,
+                              const DecomposedRigid3x4& b) noexcept {
+    if (a.Reflected != b.Reflected) return false;
+    const float a0 = std::fabs(a.Scale[0]);
+    const float a1 = std::fabs(a.Scale[1]);
+    const float a2 = std::fabs(a.Scale[2]);
+    const float b0 = std::fabs(b.Scale[0]);
+    const float b1 = std::fabs(b.Scale[1]);
+    const float b2 = std::fabs(b.Scale[2]);
+    const float aMin = std::min(a0, std::min(a1, a2));
+    const float aMax = std::max(a0, std::max(a1, a2));
+    const float bMin = std::min(b0, std::min(b1, b2));
+    const float bMax = std::max(b0, std::max(b1, b2));
+    if (!(aMin > 0.0F) || !(bMin > 0.0F)) return false;
+    // Isotropic at both steps, |det| near 1, and stable scale across the step
+    // so inv(M_0) cannot distort relative bones or inflate them by (a+b)^2/(4ab).
+    if (aMax > 1.05F * aMin || bMax > 1.05F * bMin) return false;
+    const float detA = a0 * a1 * a2;
+    const float detB = b0 * b1 * b2;
+    if (detA < 0.5F || detA > 2.0F || detB < 0.5F || detB > 2.0F) return false;
+    const float minAll = std::min(aMin, bMin);
+    const float maxAll = std::max(aMax, bMax);
+    return maxAll <= 1.05F * minAll;
+}
+
+bool RootPlaceJumps(const std::array<std::array<float, 4>, 96>& before,
+                    const std::array<std::array<float, 4>, 96>& after,
+                    size_t rootStart) noexcept {
+    const PlaceView worldRows;
+    DrawPlace wFrom, wTo;
+    if (!MatrixPlace(&before[rootStart], worldRows, wFrom) ||
+        !MatrixPlace(&after[rootStart], worldRows, wTo)) {
+        return true;
+    }
+    const auto transDistSq = [](const DrawPlace& x, const DrawPlace& y) noexcept {
+        const float dx = y.Translation[0] - x.Translation[0];
+        const float dy = y.Translation[1] - x.Translation[1];
+        const float dz = y.Translation[2] - x.Translation[2];
+        return dx * dx + dy * dy + dz * dz;
+    };
+    float bestCost = PlaceCost(wFrom, wTo);
+    float bestTransSq = transDistSq(wFrom, wTo);
+    const auto prevView = InvertPlaceView({before[0x5AU], before[0x5BU], before[0x5CU]});
+    const auto curView = InvertPlaceView({after[0x5AU], after[0x5BU], after[0x5CU]});
+    if (prevView && curView) {
+        DrawPlace vFrom, vTo;
+        if (MatrixPlace(&before[rootStart], *prevView, vFrom) &&
+            MatrixPlace(&after[rootStart], *curView, vTo)) {
+            const float viewCost = PlaceCost(vFrom, vTo);
+            if (viewCost < bestCost) {
+                bestCost = viewCost;
+                bestTransSq = transDistSq(vFrom, vTo);
+            }
+        }
+    }
+    constexpr float kMaxRootTranslation = 120.0F;
+    return bestCost > kPlaceMaxThreshold ||
+           bestTransSq > kMaxRootTranslation * kMaxRootTranslation;
+}
+
 void ApplyRigidUniformMatrixGroups(
     const Sm3dlPicaVulkanDrawPlan& previous,
     const Sm3dlPicaVulkanDrawPlan& current, float alpha,
@@ -5117,20 +5187,25 @@ void ApplyRigidUniformMatrixGroups(
         return false;
     };
 
-    // Process one contiguous 3-row bone palette atomically with root-relative
-    // blending: the first valid bone M_0 is blended directly (rigid fast path
-    // or polar fallback); when M_0 changes, every other changed bone M_i is
-    // blended in the root's frame R_i = inv(M_0) * M_i and composed back as
-    // blend(M_0) * blend(R_i) so limbs turning around the body follow the arc
-    // instead of cutting across the chord (B37). If any active changed bone
-    // fails decomposition, the entire palette stays on the linear row blend.
+    // Process one contiguous 3-row bone palette atomically with guarded
+    // root-relative blending: when the first valid bone M_0 is strictly rigid,
+    // isotropic with |det| near 1 and stable scale at both steps, rotates by
+    // at least ~6 degrees and does not jump (MeasurePairMove rules), every
+    // other changed bone M_i is blended in M_0's frame R_i = inv(M_0) * M_i
+    // and composed back as blend(M_0) * blend(R_i) so limbs turning around the
+    // body follow the arc instead of cutting across the chord (B37). If any
+    // child bone turns more than 90 degrees or jumps relative to M_0, or fails
+    // relative decomposition, the entire palette falls back atomically to the
+    // per-bone rigid/polar blend; if any active changed bone fails that too,
+    // the entire palette stays on the linear row blend.
     struct PendingBoneWrite {
         size_t Start;
         std::array<std::array<float, 4>, 3> Rows;
     };
     const auto blendBone3x4 = [&](const std::array<float, 4>* a,
                                   const std::array<float, 4>* b,
-                                  std::array<std::array<float, 4>, 3>& out) noexcept -> bool {
+                                  std::array<std::array<float, 4>, 3>& out,
+                                  float* absQuatDotOut = nullptr) noexcept -> bool {
         if (RowsEqual(a[0], b[0]) && RowsEqual(a[1], b[1]) && RowsEqual(a[2], b[2])) {
             DecomposedPolar3x4 unusedPolar;
             if (!IsRigidTransform3x3(a) && !TryDecomposePolar3x4(a, unusedPolar)) {
@@ -5139,26 +5214,40 @@ void ApplyRigidUniformMatrixGroups(
             out[0] = a[0];
             out[1] = a[1];
             out[2] = a[2];
+            if (absQuatDotOut != nullptr) {
+                *absQuatDotOut = 1.0F;
+            }
             return true;
         }
-        if (InterpolateRigidTransform3x4(a, b, alpha, out.data())) {
+        if (InterpolateRigidTransform3x4(a, b, alpha, out.data(), absQuatDotOut)) {
             return true;
         }
-        return InterpolatePolarTransform3x4(a, b, alpha, out);
+        return InterpolatePolarTransform3x4(a, b, alpha, out, absQuatDotOut);
     };
-    const auto processPaletteAt = [&](size_t base) noexcept -> bool {
-        std::array<PendingBoneWrite, 32> pendingWrites;
-        std::array<size_t, 32> paletteSlots;
-        size_t pendingCount = 0U;
-        size_t paletteSlotCount = 0U;
-        bool sawAnyValidBone = false;
-        bool paletteFailed = false;
+    const auto runPaletteScan = [&](size_t base, bool allowRootRelative,
+                                    std::array<PendingBoneWrite, 32>& pendingWrites,
+                                    size_t& pendingCount,
+                                    std::array<size_t, 32>& paletteSlots,
+                                    size_t& paletteSlotCount,
+                                    bool& sawAnyValidBone,
+                                    bool& paletteFailed,
+                                    bool& rootRelativeRejected) noexcept {
+        pendingCount = 0U;
+        paletteSlotCount = 0U;
+        sawAnyValidBone = false;
+        paletteFailed = false;
+        rootRelativeRejected = false;
         bool seenUnchangedGap = false;
         bool hasRoot = false;
         bool rootRelativeActive = false;
         double rootInvBefore[3][4]{};
         double rootInvAfter[3][4]{};
         std::array<std::array<float, 4>, 3> rootBlended{};
+
+        // cos(3 deg): root turned >= ~6 deg; cos(45 deg): relative turn <= 90 deg.
+        constexpr float kMaxRootQuatDotForRootRel = 0.99863F;
+        constexpr float kMinRelativeQuatDot = 0.70710678F;
+        constexpr float kMaxRelativeTranslationJump = 120.0F;
 
         for (size_t start = base; start + 3U <= kRows; start += 3U) {
             if (!isFree3(start)) break;
@@ -5208,13 +5297,39 @@ void ApplyRigidUniformMatrixGroups(
             std::array<std::array<float, 4>, 3> blendedRows{};
             bool ok = false;
             if (!hasRoot) {
-                ok = blendBone3x4(&before[start], &after[start], blendedRows);
-                if (ok) {
-                    hasRoot = true;
-                    rootBlended = blendedRows;
-                    rootRelativeActive =
-                        TryInvertAffine3x4(&before[start], rootInvBefore) &&
-                        TryInvertAffine3x4(&after[start], rootInvAfter);
+                if (allowRootRelative) {
+                    DecomposedRigid3x4 colA, colB;
+                    float colCosA = 1.0F, colCosB = 1.0F;
+                    const bool strictColRigid =
+                        TryDecomposeRigid3x4<true>(&before[start], colA, colCosA) &&
+                        TryDecomposeRigid3x4<true>(&after[start], colB, colCosB) &&
+                        colCosA == 0.0F && colCosB == 0.0F;
+                    if (strictColRigid) {
+                        float rootDot = 1.0F;
+                        ok = BlendDecomposedRigid3x4<true>(colA, colB, alpha, blendedRows.data(), &rootDot);
+                        if (ok) {
+                            hasRoot = true;
+                            rootBlended = blendedRows;
+                            rootRelativeActive =
+                                rootDot <= kMaxRootQuatDotForRootRel &&
+                                IsRigidRootScaleEligible(colA, colB) &&
+                                !RootPlaceJumps(before, after, start) &&
+                                TryInvertAffine3x4(&before[start], rootInvBefore) &&
+                                TryInvertAffine3x4(&after[start], rootInvAfter);
+                        }
+                    } else {
+                        ok = blendBone3x4(&before[start], &after[start], blendedRows);
+                        if (ok) {
+                            hasRoot = true;
+                            rootRelativeActive = false;
+                        }
+                    }
+                } else {
+                    ok = blendBone3x4(&before[start], &after[start], blendedRows);
+                    if (ok) {
+                        hasRoot = true;
+                        rootRelativeActive = false;
+                    }
                 }
             } else if (rootRelativeActive) {
                 std::array<std::array<float, 4>, 3> relBefore{};
@@ -5222,9 +5337,36 @@ void ApplyRigidUniformMatrixGroups(
                 std::array<std::array<float, 4>, 3> relBlended{};
                 MultiplyAffine3x4(rootInvBefore, &before[start], relBefore);
                 MultiplyAffine3x4(rootInvAfter, &after[start], relAfter);
-                ok = blendBone3x4(relBefore.data(), relAfter.data(), relBlended);
-                if (ok) {
+                const float rdx = relAfter[0][3] - relBefore[0][3];
+                const float rdy = relAfter[1][3] - relBefore[1][3];
+                const float rdz = relAfter[2][3] - relBefore[2][3];
+                const float relTransSq = rdx * rdx + rdy * rdy + rdz * rdz;
+                float relDot = 0.0F;
+                if (PlainFloat(relTransSq) &&
+                    relTransSq <= kMaxRelativeTranslationJump * kMaxRelativeTranslationJump &&
+                    blendBone3x4(relBefore.data(), relAfter.data(), relBlended, &relDot) &&
+                    relDot >= kMinRelativeQuatDot) {
                     ComposeAffine3x4(rootBlended, relBlended, blendedRows);
+                    bool finiteOut = true;
+                    for (int r = 0; r < 3 && finiteOut; ++r) {
+                        for (int c = 0; c < 4; ++c) {
+                            if (!PlainFloat(blendedRows[r][c])) {
+                                finiteOut = false;
+                                break;
+                            }
+                        }
+                    }
+                    ok = finiteOut;
+                }
+                if (!ok) {
+                    if (seenUnchangedGap) {
+                        break;
+                    }
+                    // Reject root-relative for this entire palette and retry
+                    // with the per-bone rigid/polar blend so a non-coherent
+                    // child bone never mixes frames or reverts a valid palette.
+                    rootRelativeRejected = true;
+                    return;
                 }
             } else {
                 ok = blendBone3x4(&before[start], &after[start], blendedRows);
@@ -5245,6 +5387,22 @@ void ApplyRigidUniformMatrixGroups(
             paletteSlots[paletteSlotCount++] = start;
             paletteFailed = true;
             break;
+        }
+    };
+    const auto processPaletteAt = [&](size_t base) noexcept -> bool {
+        std::array<PendingBoneWrite, 32> pendingWrites;
+        std::array<size_t, 32> paletteSlots;
+        size_t pendingCount = 0U;
+        size_t paletteSlotCount = 0U;
+        bool sawAnyValidBone = false;
+        bool paletteFailed = false;
+        bool rootRelativeRejected = false;
+
+        runPaletteScan(base, true, pendingWrites, pendingCount, paletteSlots, paletteSlotCount,
+                       sawAnyValidBone, paletteFailed, rootRelativeRejected);
+        if (rootRelativeRejected) {
+            runPaletteScan(base, false, pendingWrites, pendingCount, paletteSlots, paletteSlotCount,
+                           sawAnyValidBone, paletteFailed, rootRelativeRejected);
         }
 
         if (!paletteFailed && sawAnyValidBone) {
@@ -5332,9 +5490,6 @@ void ApplyRigidUniformMatrixGroups(
 
     // 3. Synthetic plans without ProgramWords: honour explicit AffineLayout
     //    groups if present, or scan when UsesAddressRegister is set.
-    if (program->AffineLayout.Palette.Valid()) {
-        (void)processPaletteAt(static_cast<size_t>(program->AffineLayout.Palette.FirstUniform));
-    }
     if (program->AffineLayout.ModelView.Valid()) {
         for (size_t slot = 0; slot < program->AffineLayout.ModelView.MatrixCount; ++slot) {
             const size_t start =
@@ -5343,7 +5498,9 @@ void ApplyRigidUniformMatrixGroups(
             (void)processDirectGroup(start);
         }
     }
-    if (program->UsesAddressRegister) {
+    if (program->AffineLayout.Palette.Valid()) {
+        (void)processPaletteAt(static_cast<size_t>(program->AffineLayout.Palette.FirstUniform));
+    } else if (program->UsesAddressRegister) {
         for (size_t row = 0; row + 3U <= kRows;) {
             if (isHandled(row)) {
                 ++row;

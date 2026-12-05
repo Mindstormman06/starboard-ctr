@@ -879,6 +879,133 @@ int main() {
             }
             Check(endpointsExact, "B37 root-rel: alpha=0 and alpha=1 endpoints stay exact");
 
+            // 3e. B37 root-relative guards (laptop sweep sw67rr findings):
+            //     (a) non-unit / scaling root (Bob-omb inflating several times
+            //         its size via AM-HM (a+b)^2/(4ab) when root scales 0.15->1.0)
+            //         and squashed/anisotropic root fall back to per-bone blend.
+            {
+                const auto samplePair = [&](const std::array<std::array<float, 4>, 3>& m0a,
+                                            const std::array<std::array<float, 4>, 3>& m0b,
+                                            const std::array<std::array<float, 4>, 3>& m1a,
+                                            const std::array<std::array<float, 4>, 3>& m1b,
+                                            const std::array<float, 3>* camShift = nullptr) {
+                    Sm3dlPicaVisualFrame gf0, gf1;
+                    gf0.Sequence = 130U;
+                    gf1.Sequence = 131U;
+                    auto gd0 = Draw(1U, 207U, skinned, 0.0F, 1.0F, 0.0F);
+                    auto gd1 = Draw(2U, 207U, skinned, 0.0F, 1.0F, 0.0F);
+                    for (size_t r = 0; r < 0x56U; ++r) {
+                        gd0.VertexShader.Uniforms.Floats[r] = {};
+                        gd1.VertexShader.Uniforms.Floats[r] = {};
+                    }
+                    if (camShift != nullptr) {
+                        gd0.VertexShader.Uniforms.Floats[0x5AU] = {1.0F, 0.0F, 0.0F, 0.0F};
+                        gd0.VertexShader.Uniforms.Floats[0x5BU] = {0.0F, 1.0F, 0.0F, 0.0F};
+                        gd0.VertexShader.Uniforms.Floats[0x5CU] = {0.0F, 0.0F, 1.0F, 0.0F};
+                        gd1.VertexShader.Uniforms.Floats[0x5AU] = {1.0F, 0.0F, 0.0F, (*camShift)[0]};
+                        gd1.VertexShader.Uniforms.Floats[0x5BU] = {0.0F, 1.0F, 0.0F, (*camShift)[1]};
+                        gd1.VertexShader.Uniforms.Floats[0x5CU] = {0.0F, 0.0F, 1.0F, (*camShift)[2]};
+                    }
+                    putMatrix(gd0, 25U, m0a);
+                    putMatrix(gd1, 25U, m0b);
+                    putMatrix(gd0, 28U, m1a);
+                    putMatrix(gd1, 28U, m1b);
+                    gf0.Draws.push_back(std::move(gd0));
+                    gf1.Draws.push_back(std::move(gd1));
+                    Sm3dlPicaVisualTransitionStats st;
+                    Sm3dlPicaVisualFrameViewSample sp;
+                    SetSm3dlPicaVisualRigidMatrixBlendOverride(1);
+                    const bool ok = AnalyzeAndSampleSm3dlPicaVisualFrameView(gf0, gf1, 0.5F, st, sp) &&
+                                    sp.Draws.size() == 1U && sp.Draws[0].VertexUniforms.has_value();
+                    Check(ok, "B37 guard case samples");
+                    return sp.Draws[0].VertexUniforms->Floats;
+                };
+                const auto colLen = [](const std::array<std::array<float, 4>, 96>& u, size_t base, size_t col) {
+                    return std::sqrt(u[base][col] * u[base][col] +
+                                     u[base + 1U][col] * u[base + 1U][col] +
+                                     u[base + 2U][col] * u[base + 2U][col]);
+                };
+
+                // Guard 1a: scaling root (0.15 -> 1.0) must not inflate unit child bone.
+                {
+                    const auto r0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {0.15F, 0.15F, 0.15F}, {0.0F, 0.0F, 0.0F});
+                    const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, 90.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+                    const auto c0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {5.0F, 0.0F, 0.0F});
+                    const auto c1 = makeTrs({0.0F, 1.0F, 0.0F}, 90.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, -5.0F});
+                    const auto u = samplePair(r0, r1, c0, c1);
+                    const float cScale = colLen(u, 28U, 0U);
+                    Check(std::fabs(cScale - 1.0F) < 1.0e-3F,
+                          "B37 guard: scaling root (0.15->1.0) falls back to per-bone without inflating child");
+                }
+                // Guard 1b: squashed/anisotropic root falls back to per-bone blend.
+                {
+                    const auto r0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.5F, 0.35F, 1.5F}, {0.0F, 0.0F, 0.0F});
+                    const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.5F, 0.35F, 1.5F}, {0.0F, 0.0F, 0.0F});
+                    const auto c0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {kArmLength, 0.0F, 0.0F});
+                    const auto c1 = makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F},
+                                            {-kArmLength * 0.8660254F, 0.0F, -kArmLength * 0.5F});
+                    const auto u = samplePair(r0, r1, c0, c1);
+                    // Per-bone linear translation lands on the chord (~0.259*L), not arc (L).
+                    const float dist = std::sqrt(u[28][3] * u[28][3] + u[30][3] * u[30][3]);
+                    Check(dist < 0.4F * kArmLength && std::fabs(colLen(u, 28U, 1U) - 1.0F) < 1.0e-3F,
+                          "B37 guard: squashed anisotropic root falls back to per-bone blend");
+                }
+                // Guard 2a: jumping root (> kPlaceMaxThreshold) skips root-relative.
+                {
+                    const auto r0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+                    const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {350.0F, 0.0F, 0.0F});
+                    const auto c0 = mulAffine(r0, armLocal0);
+                    const auto c1 = mulAffine(r1, armLocal1);
+                    const auto u = samplePair(r0, r1, c0, c1);
+                    const float dxJ = u[28][3] - u[25][3];
+                    const float dzJ = u[30][3] - u[27][3];
+                    const float distJ = std::sqrt(dxJ * dxJ + dzJ * dzJ);
+                    Check(distJ < 0.4F * kArmLength,
+                          "B37 guard: jumping root (> 200 units) falls back to per-bone blend");
+                }
+                // Guard 2b: moving camera with non-jumping world root still uses root-relative.
+                {
+                    const std::array<float, 3> camShift{350.0F, 0.0F, 0.0F};
+                    const auto r0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+                    const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {352.0F, 0.0F, 0.0F});
+                    const auto c0 = mulAffine(r0, armLocal0);
+                    const auto c1 = mulAffine(r1, armLocal1);
+                    const auto u = samplePair(r0, r1, c0, c1, &camShift);
+                    const float dxC = u[28][3] - u[25][3];
+                    const float dzC = u[30][3] - u[27][3];
+                    const float distC = std::sqrt(dxC * dxC + dzC * dzC);
+                    Check(std::fabs(distC - kArmLength) < 1.0e-2F,
+                          "B37 guard: camera shift without world root jump still uses root-relative");
+                }
+                // Guard 3: child turning > 90 deg relative to root (e.g. bone 1
+                // staying fixed in world while bone 0 turns 150 deg) falls back
+                // atomically to per-bone instead of collapsing bone 1 toward root.
+                {
+                    const auto r0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+                    const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+                    const auto c0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {50.0F, 0.0F, 0.0F});
+                    const auto c1 = makeTrs({0.0F, 1.0F, 0.0F}, 5.0F, {1.0F, 1.0F, 1.0F}, {51.0F, 0.0F, 0.0F});
+                    const auto u = samplePair(r0, r1, c0, c1);
+                    Check(std::fabs(u[28][3] - 50.5F) < 1.0e-3F && std::fabs(u[30][3]) < 1.0e-3F,
+                          "B37 guard: >90 deg relative turn falls back atomically to per-bone");
+                }
+                // Guard 4: child jumping > 120 units relative to root falls back
+                // atomically to per-bone.
+                {
+                    const auto r0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+                    const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, 120.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+                    const auto far0 = makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {10.0F, 0.0F, 0.0F});
+                    const auto far1 = makeTrs({0.0F, 1.0F, 0.0F}, 10.0F, {1.0F, 1.0F, 1.0F}, {200.0F, 0.0F, 0.0F});
+                    const auto c0 = mulAffine(r0, far0);
+                    const auto c1 = mulAffine(r1, far1);
+                    const auto u = samplePair(r0, r1, c0, c1);
+                    const float linX = 0.5F * (c0[0][3] + c1[0][3]);
+                    const float linZ = 0.5F * (c0[2][3] + c1[2][3]);
+                    Check(std::fabs(u[28][3] - linX) < 1.0e-3F && std::fabs(u[30][3] - linZ) < 1.0e-3F,
+                          "B37 guard: >120 unit relative translation jump falls back to per-bone");
+                }
+            }
+
             // Comparison-cycle variant "rigid" (pica_ab_cycle.h): turns rigid
             // blend on and off inside one run without editing config/interp_rigid.
             const auto ab = Fast::PicaAbCycle::ParseConfig("8 rigid");
