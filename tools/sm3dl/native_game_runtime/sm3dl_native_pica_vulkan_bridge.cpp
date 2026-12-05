@@ -220,7 +220,7 @@ struct PackedFragmentSlot {
 struct PackedUniformScratch {
     alignas(16) std::array<uint8_t, Fast::Sm3dl::kPicaPackedVertexUniformSize>
         Vertex{};
-    std::array<PackedFragmentSlot, 4U> FragmentSlots{};
+    std::array<PackedFragmentSlot, 16U> FragmentSlots{};
     std::array<Sm3dl::Renderer::PicaVertexBindingView, 16> Bindings{};
     std::array<Sm3dl::Renderer::PicaVertexAttributeView, 16> Attributes{};
     std::array<Sm3dl::Renderer::PicaTextureView, 3> Textures{};
@@ -230,6 +230,16 @@ struct PackedUniformScratch {
     bool HasLightingLut = false;
     bool InUse = false;
 };
+
+// Shared across all WithSm3dlPicaVulkanDrawView template instantiations and
+// allocated lazily on the heap so Switch static TLS stays tiny.
+PackedUniformScratch& ThreadPackedUniformScratch() {
+    thread_local std::unique_ptr<PackedUniformScratch> scratch;
+    if (scratch == nullptr) [[unlikely]] {
+        scratch = std::make_unique<PackedUniformScratch>();
+    }
+    return *scratch;
+}
 
 // Builds the backend view of a plan and hands it to `consume`; the view and
 // the packed state it references live only for that call. A view without
@@ -278,7 +288,7 @@ bool WithSm3dlPicaVulkanDrawView(
 #endif
     const bool plainDepthOnly = depthOnly && !realFragment && !green;
     const bool replaceFragmentShader = depthOnly && !realFragment;
-    thread_local PackedUniformScratch tlsScratch;
+    PackedUniformScratch& tlsScratch = ThreadPackedUniformScratch();
     const bool useTls = !tlsScratch.InUse;
     if (useTls) {
         tlsScratch.InUse = true;
@@ -312,7 +322,7 @@ bool WithSm3dlPicaVulkanDrawView(
     const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
                                  ? fragmentUniformState.ProgramRevision
                                  : fragmentUniformState.LightingRevision;
-    auto& fragmentSlot = scratch.FragmentSlots[slotKey & 3U];
+    auto& fragmentSlot = scratch.FragmentSlots[slotKey & 15U];
     uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
     if (fragmentState) {
         PackFragmentUniformsInto(fragmentUniformState, viewport, fragmentPtr,

@@ -2205,6 +2205,16 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
             Require(SameFloatBits(uniforms.Lighting.Position[0][0], ref0) &&
                         SameFloatBits(uniforms.Lighting.Position[0][1], ref1),
                     "DecodeFloat16 in fragment lighting diverged from std::ldexp");
+            const bool cleanBit =
+                (uniforms.LightingRevision & kSm3dlPicaLightingRevisionCleanBit) != 0U;
+            const auto hasNaNOrNegZero = [](float v) {
+                const uint32_t bits = std::bit_cast<uint32_t>(v);
+                return (bits & 0x7FFFFFFFU) > 0x7F800000U || bits == 0x80000000U;
+            };
+            const bool expectClean =
+                !hasNaNOrNegZero(ref0) && !hasNaNOrNegZero(ref1);
+            Require(cleanBit == expectClean,
+                    "LightingRevision clean bit mismatched NaN/-0.0f presence");
         }
 
         const std::array<uint32_t, 7> mantissas{

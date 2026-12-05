@@ -1084,25 +1084,48 @@ int main() {
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progB, &error), error);
         Require(cap.Fragment == fragProgB, "returning to rev 7002 after rev 0 produced stale program bytes");
 
-        // Same-slot eviction (slot 0: 7000 -> 0 -> 7000 -> 7004 -> 7000) and
-        // interleaved reuse across slots (7001 <-> 7002).
+        // Same-slot eviction (slot 8 mod 16: 7000 -> 0 -> 7000 -> 7016 -> 7000)
+        // and interleaved reuse across all 16 slots (7000..7015).
         auto progSlot0A = progA;
         progSlot0A.FragmentShader.Uniforms.ProgramRevision = 7000U;
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
-        Require(cap.Fragment == refProgA, "slot 0 rev 7000 differed from reference");
+        Require(cap.Fragment == refProgA, "slot rev 7000 differed from reference");
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progC, &error), error);
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
-        Require(cap.Fragment == refProgA, "returning to slot 0 rev 7000 after rev 0 was stale");
+        Require(cap.Fragment == refProgA, "returning to rev 7000 after rev 0 was stale");
         auto progSlot0B = progB;
-        progSlot0B.FragmentShader.Uniforms.ProgramRevision = 7004U;
+        progSlot0B.FragmentShader.Uniforms.ProgramRevision = 7016U;
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0B, &error), error);
-        Require(cap.Fragment == fragProgB, "same-slot eviction rev 7004 differed from reference");
+        Require(cap.Fragment == fragProgB, "same-slot eviction rev 7016 differed from reference");
         Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progSlot0A, &error), error);
-        Require(cap.Fragment == refProgA, "reloading rev 7000 after rev 7004 eviction was stale");
-        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progA, &error), error);
-        Require(cap.Fragment == refProgA, "interleaved slot 1 rev 7001 differed");
-        Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, progB, &error), error);
-        Require(cap.Fragment == fragProgB, "interleaved slot 2 rev 7002 differed");
+        Require(cap.Fragment == refProgA, "reloading rev 7000 after rev 7016 eviction was stale");
+        std::vector<Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan> sixteenPlans;
+        std::vector<std::vector<uint8_t>> sixteenRefs;
+        sixteenPlans.reserve(16U);
+        sixteenRefs.reserve(16U);
+        for (uint32_t s = 0U; s < 16U; ++s) {
+            auto p = progA;
+            p.FragmentShader.Uniforms.TevProgram.Stages[0] = {
+                0x10000000U + s, 0x20000000U + s, 0x30000000U + s, 0x40000000U + s};
+            p.FragmentShader.Uniforms.Lighting.Diffuse[0][0] =
+                static_cast<float>(s + 1U) / 16.0F;
+            p.FragmentShader.Uniforms.ProgramRevision = 0U;
+            p.FragmentShader.Uniforms.LightingRevision = 0U;
+            Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(cap, p, &error), error);
+            sixteenRefs.push_back(cap.Fragment);
+            p.FragmentShader.Uniforms.ProgramRevision = 8000U + s;
+            p.FragmentShader.Uniforms.LightingRevision = 9100U + s;
+            sixteenPlans.push_back(std::move(p));
+        }
+        for (int round = 0; round < 3; ++round) {
+            for (uint32_t s = 0U; s < 16U; ++s) {
+                Require(Sm3dlNativeGame::SubmitSm3dlPicaVulkanDrawPlan(
+                            cap, sixteenPlans[s], &error),
+                        error);
+                Require(cap.Fragment == sixteenRefs[s],
+                        "16-slot interleaved fragment packing differed from reference");
+            }
+        }
     }
     std::cout << "sm3dl_native_pica_vulkan_bridge_tests: ok\n";
     return 0;

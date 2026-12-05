@@ -5,6 +5,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <memory>
 
 namespace Fast::Sm3dl {
 namespace {
@@ -100,10 +101,62 @@ constexpr size_t kLightingRegisterCount =
 static_assert(kLightBase + 8U * kLightStride <= 0x1C0U);
 static_assert(kFirstLightingRegister == 10U * 32U);
 static_assert(kLastLightingRegister < 15U * 32U);
+static_assert((kLightingRegisterCount & 1U) == 0U);
+
+inline void HashLightingChunk(const uint32_t* words, size_t wordCount,
+                              uint64_t& h0, uint64_t& h1) noexcept {
+    constexpr uint64_t kMul = 0x9E3779B97F4A7C15ULL;
+    const size_t pairs = wordCount >> 1U;
+    size_t i = 0U;
+    for (; i + 1U < pairs; i += 2U) {
+        uint64_t w0 = 0U;
+        uint64_t w1 = 0U;
+        std::memcpy(&w0, words + (i * 2U), sizeof(w0));
+        std::memcpy(&w1, words + ((i + 1U) * 2U), sizeof(w1));
+        h0 = (h0 ^ w0) * kMul;
+        h1 = (h1 ^ w1) * kMul;
+    }
+    if (i < pairs) {
+        uint64_t w0 = 0U;
+        std::memcpy(&w0, words + (i * 2U), sizeof(w0));
+        h0 = (h0 ^ w0) * kMul;
+    }
+}
+
+inline uint64_t FinalizeLightingHash(uint64_t h0, uint64_t h1) noexcept {
+    uint64_t h = h0 ^ (h1 * 0xBF58476D1CE4E5B9ULL);
+    h ^= h >> 30U;
+    h *= 0xBF58476D1CE4E5B9ULL;
+    h ^= h >> 27U;
+    return h;
+}
+
+inline uint64_t HashLightingFlat(const uint32_t* lightingPtr) noexcept {
+    uint64_t h0 = 0x243F6A8885A308D3ULL;
+    uint64_t h1 = 0x13198A2E03707344ULL;
+    HashLightingChunk(lightingPtr, kLightingRegisterCount, h0, h1);
+    return FinalizeLightingHash(h0, h1);
+}
+
+inline uint64_t HashLightingPaged(const uint32_t* page10,
+                                  const uint32_t* page11,
+                                  const uint32_t* page12,
+                                  const uint32_t* page13,
+                                  const uint32_t* page14) noexcept {
+    constexpr size_t kLastPageWords = kLightingRegisterCount - 128U;
+    uint64_t h0 = 0x243F6A8885A308D3ULL;
+    uint64_t h1 = 0x13198A2E03707344ULL;
+    HashLightingChunk(page10, 32U, h0, h1);
+    HashLightingChunk(page11, 32U, h0, h1);
+    HashLightingChunk(page12, 32U, h0, h1);
+    HashLightingChunk(page13, 32U, h0, h1);
+    HashLightingChunk(page14, kLastPageWords, h0, h1);
+    return FinalizeLightingHash(h0, h1);
+}
 
 template <typename RegisterSource>
-PicaFragmentLightingState DecodeUncached(const RegisterSource& registers) {
-    PicaFragmentLightingState state;
+void DecodeUncachedInto(const RegisterSource& registers,
+                        PicaFragmentLightingState& state) {
     state.Enabled = (Register(registers, 0x08FU) & 1U) != 0U &&
                     (Register(registers, 0x1C6U) & 1U) == 0U;
     state.ActiveLightCount = state.Enabled
@@ -179,23 +232,24 @@ PicaFragmentLightingState DecodeUncached(const RegisterSource& registers) {
         sampler.Scale = DecodeLutScale(
             static_cast<uint8_t>((scale >> shift) & 7U));
     }
-    return state;
 }
 
 struct FragmentLightingDecodeSlot {
     bool Valid = false;
     bool PageIdsValid = false;
     uint64_t DataRevision = 0;
+    uint64_t LightingHash = 0;
     std::array<uint64_t, 5> PageIds{};
     std::array<uint32_t, kLightingRegisterCount> Lighting{};
     PicaFragmentLightingState State;
 };
 
 struct FragmentLightingDecodeCache {
-    static constexpr size_t kSlots = 4U;
+    static constexpr size_t kSlots = 16U;
     std::array<FragmentLightingDecodeSlot, kSlots> Slots{};
-    std::array<uint8_t, kSlots> Order{0U, 1U, 2U, 3U};
-    uint64_t NextRevision = 0;
+    std::array<uint8_t, kSlots> Order{
+        0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U,
+        8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U};
     uint64_t LastReturnedRevision = 0;
 
     void Promote(size_t pos) noexcept {
@@ -226,8 +280,11 @@ uint64_t NextGlobalLightingRevision() noexcept {
 }
 
 FragmentLightingDecodeCache& ThreadLightingDecodeCache() {
-    thread_local FragmentLightingDecodeCache cache;
-    return cache;
+    thread_local std::unique_ptr<FragmentLightingDecodeCache> cache;
+    if (cache == nullptr) [[unlikely]] {
+        cache = std::make_unique<FragmentLightingDecodeCache>();
+    }
+    return *cache;
 }
 
 } // namespace
@@ -238,7 +295,7 @@ uint64_t LastDecodedPicaFragmentLightingDataRevision() noexcept {
 
 // One draw decodes the same registers several times (feature analysis,
 // shader key, identity, uniforms). The decode is a pure function of the
-// registers named above, so a per-thread 4-slot MRU cache of [0x140..0x1D9]
+// registers named above, so a per-thread 16-slot MRU cache of [0x140..0x1D9]
 // returns exactly what decoding again would while refreshing 0x08F in place.
 const PicaFragmentLightingState& DecodePicaFragmentLighting(
     std::span<const uint32_t> registers) {
@@ -250,10 +307,12 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     }
     const uint32_t enable = registers[kEnableRegister];
     const uint32_t* lightingPtr = registers.data() + kFirstLightingRegister;
+    const uint64_t lightingHash = HashLightingFlat(lightingPtr);
     for (size_t pos = 0; pos < FragmentLightingDecodeCache::kSlots; ++pos) {
         auto& slot = cache.Slots[cache.Order[pos]];
         if (!slot.Valid) continue;
-        if (std::memcmp(lightingPtr, slot.Lighting.data(),
+        if (slot.LightingHash == lightingHash &&
+            std::memcmp(lightingPtr, slot.Lighting.data(),
                         kLightingRegisterCount * sizeof(uint32_t)) == 0) {
             FragmentLightingDecodeCache::RefreshEnable(slot, enable);
             cache.Promote(pos);
@@ -263,8 +322,9 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     }
     const size_t victimPos = FragmentLightingDecodeCache::kSlots - 1U;
     auto& slot = cache.Slots[cache.Order[victimPos]];
-    slot.State = DecodeUncached(registers);
+    DecodeUncachedInto(registers, slot.State);
     slot.PageIdsValid = false;
+    slot.LightingHash = lightingHash;
     std::memcpy(slot.Lighting.data(), lightingPtr,
                 kLightingRegisterCount * sizeof(uint32_t));
     slot.DataRevision = NextGlobalLightingRevision();
@@ -326,9 +386,11 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     const uint32_t* const page12 = registers.Page(12U).data();
     const uint32_t* const page13 = registers.Page(13U).data();
     const uint32_t* const page14 = registers.Page(14U).data();
+    const uint64_t lightingHash =
+        HashLightingPaged(page10, page11, page12, page13, page14);
     for (size_t pos = 0; pos < FragmentLightingDecodeCache::kSlots; ++pos) {
         auto& slot = cache.Slots[cache.Order[pos]];
-        if (!slot.Valid) continue;
+        if (!slot.Valid || slot.LightingHash != lightingHash) continue;
         if (std::memcmp(page14, slot.Lighting.data() + 128U,
                         kLastPageWords * sizeof(uint32_t)) == 0 &&
             std::memcmp(page10, slot.Lighting.data(),
@@ -352,9 +414,10 @@ const PicaFragmentLightingState& DecodePicaFragmentLighting(
     }
     const size_t victimPos = FragmentLightingDecodeCache::kSlots - 1U;
     auto& slot = cache.Slots[cache.Order[victimPos]];
-    slot.State = DecodeUncached(registers);
+    DecodeUncachedInto(registers, slot.State);
     slot.PageIds = pageIds;
     slot.PageIdsValid = allCacheable;
+    slot.LightingHash = lightingHash;
     for (size_t p = 0; p < 4U; ++p) {
         std::memcpy(slot.Lighting.data() + p * 32U,
                     registers.Page(10U + p).data(), 32U * sizeof(uint32_t));

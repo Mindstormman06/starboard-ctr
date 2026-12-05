@@ -7,6 +7,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <utility>
 
@@ -551,19 +552,42 @@ void PopulateSm3dlPicaFragmentUniformState(
     const auto& lighting =
         Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers, lightingRevision);
     if (lightingRevision != 0U) {
-        if (uniforms.LightingRevision != lightingRevision) {
+        if ((uniforms.LightingRevision & ~kSm3dlPicaLightingRevisionCleanBit) !=
+            lightingRevision) {
             struct PackedLightingSlot {
                 uint64_t Revision = 0U;
+                bool Clean = false;
                 Sm3dlPicaFragmentLightingUniformState Packed{};
             };
-            thread_local std::array<PackedLightingSlot, 4U> lightingMemo{};
-            auto& slot = lightingMemo[lightingRevision & 3U];
+            thread_local std::unique_ptr<std::array<PackedLightingSlot, 16U>>
+                lightingMemo;
+            if (lightingMemo == nullptr) [[unlikely]] {
+                lightingMemo =
+                    std::make_unique<std::array<PackedLightingSlot, 16U>>();
+            }
+            auto& slot = (*lightingMemo)[lightingRevision & 15U];
             if (slot.Revision != lightingRevision) {
                 PopulateSm3dlPicaFragmentLightingUniformState(lighting, slot.Packed);
+                static_assert(sizeof(Sm3dlPicaFragmentLightingUniformState) ==
+                              228U * sizeof(uint32_t));
+                bool clean = true;
+                const auto* words =
+                    reinterpret_cast<const uint32_t*>(&slot.Packed);
+                for (size_t i = 0U; i < 228U; ++i) {
+                    const uint32_t bits = words[i];
+                    if ((bits & 0x7FFFFFFFU) > 0x7F800000U ||
+                        bits == 0x80000000U) {
+                        clean = false;
+                        break;
+                    }
+                }
+                slot.Clean = clean;
                 slot.Revision = lightingRevision;
             }
             uniforms.Lighting = slot.Packed;
-            uniforms.LightingRevision = lightingRevision;
+            uniforms.LightingRevision =
+                lightingRevision |
+                (slot.Clean ? kSm3dlPicaLightingRevisionCleanBit : 0U);
         }
     } else {
         uniforms.LightingRevision = 0U;

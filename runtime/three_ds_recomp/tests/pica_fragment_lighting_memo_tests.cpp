@@ -44,6 +44,49 @@ int main() {
         std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(regs)); }).join();
         if (cached != fresh && ++failures < 5) std::printf("mismatch at %d\n", i);
     }
+    // 16 distinct lighting configurations must stay resident without thrashing
+    // their DataRevision across rounds (mirrors multi-material scenes).
+    {
+        std::vector<std::vector<uint32_t>> configs(17U, std::vector<uint32_t>(0x300, 0U));
+        for (size_t c = 0U; c < configs.size(); ++c) {
+            configs[c][0x08FU] = 1U;
+            configs[c][0x142U] = 0x00101010U + static_cast<uint32_t>(c) * 0x00070503U;
+            configs[c][0x1C0U] = 0x00202020U + static_cast<uint32_t>(c) * 0x00010305U;
+            configs[c][0x1C2U] = static_cast<uint32_t>(c & 7U);
+        }
+        std::vector<uint64_t> revisions(16U, 0U);
+        for (size_t c = 0U; c < 16U; ++c) {
+            const auto cached = Signature(DecodePicaFragmentLighting(configs[c]));
+            revisions[c] = LastDecodedPicaFragmentLightingDataRevision();
+            if (revisions[c] == 0U) {
+                std::printf("missing revision for config %zu\n", c);
+                ++failures;
+            }
+            std::vector<uint32_t> fresh;
+            std::thread([&] { fresh = Signature(DecodePicaFragmentLighting(configs[c])); }).join();
+            if (cached != fresh) {
+                std::printf("16-slot mismatch at %zu\n", c);
+                ++failures;
+            }
+        }
+        for (int round = 0; round < 3; ++round) {
+            for (size_t c = 0U; c < 16U; ++c) {
+                (void)DecodePicaFragmentLighting(configs[c]);
+                if (LastDecodedPicaFragmentLightingDataRevision() != revisions[c]) {
+                    std::printf("16-slot thrash at round %d config %zu\n", round, c);
+                    ++failures;
+                }
+            }
+        }
+        // 17th config evicts LRU slot (config 0) while matching fresh decode.
+        const auto cached17 = Signature(DecodePicaFragmentLighting(configs[16U]));
+        std::vector<uint32_t> fresh17;
+        std::thread([&] { fresh17 = Signature(DecodePicaFragmentLighting(configs[16U])); }).join();
+        if (cached17 != fresh17) {
+            std::printf("17th config mismatch\n");
+            ++failures;
+        }
+    }
     std::printf("%s (%d steps outside the decoded range)\n", failures ? "FAILED" : "lighting memo matches fresh decode", hits);
     return failures != 0;
 }

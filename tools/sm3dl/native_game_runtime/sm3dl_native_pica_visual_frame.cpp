@@ -1115,7 +1115,10 @@ bool ContinuousFragmentUniformValuesDiffer(
         return true;
     }
     static_assert(sizeof(Sm3dlPicaFragmentLightingUniformState) == 228U * sizeof(float));
-    if (FloatArraysDiffer(prev.Lighting.Specular0[0].data(), cur.Lighting.Specular0[0].data(),
+    if (!((prev.LightingRevision & cur.LightingRevision &
+           kSm3dlPicaLightingRevisionCleanBit) != 0U &&
+          prev.LightingRevision == cur.LightingRevision) &&
+        FloatArraysDiffer(prev.Lighting.Specular0[0].data(), cur.Lighting.Specular0[0].data(),
                           228U)) {
         return true;
     }
@@ -6386,7 +6389,10 @@ void InterpolateVisualFragmentUniforms(
             prev.TextureLodBias[component],
             cur.TextureLodBias[component], alpha);
     }
-    if (SameInterpolatedFloatBlock(prev.Lighting, cur.Lighting, endpoint)) {
+    if (((prev.LightingRevision & cur.LightingRevision &
+          kSm3dlPicaLightingRevisionCleanBit) != 0U &&
+         prev.LightingRevision == cur.LightingRevision) ||
+        SameInterpolatedFloatBlock(prev.Lighting, cur.Lighting, endpoint)) {
         if (!initializedFromCurrent) {
             fragmentUniforms.Lighting = cur.Lighting;
         }

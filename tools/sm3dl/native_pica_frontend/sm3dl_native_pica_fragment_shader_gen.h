@@ -53,11 +53,16 @@ struct Sm3dlPicaFragmentUniformState {
     Sm3dlPicaProcTexUniformState ProcTexProgram;
     // Globally unique revision of Lighting when populated from cached decode
     // (0 when manually constructed, restored from savestate or interpolated).
+    // Bit 63 (kSm3dlPicaLightingRevisionCleanBit) is set only when the packed
+    // lighting floats contain neither NaN nor -0.0f, allowing O(1) equality
+    // checks across transitions.
     uint64_t LightingRevision;
     // Globally unique revision of TevProgram + LightingProgram when populated
     // from cached structural decode (0 when uncached or restored from savestate).
     uint64_t ProgramRevision;
 };
+
+inline constexpr uint64_t kSm3dlPicaLightingRevisionCleanBit = 1ULL << 63U;
 
 struct Sm3dlPicaGeneratedFragmentShader {
     Sm3dlPicaGeneratedFragmentShader() = default;
