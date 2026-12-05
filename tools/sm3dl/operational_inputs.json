@@ -1,0 +1,58 @@
+{
+  "format": "sm3dl_operational_inputs_v1",
+  "policy": {
+    "purpose": "Portable path index for extracted game inputs used by the A32 whole-AOT generator and process manifest builder.",
+    "rule": "Override variables through the environment as SM3DL_OPERATIONAL_<variable>, for example SM3DL_OPERATIONAL_sm3dlExtractRoot=/path/to/extract."
+  },
+  "variables": {
+    "repoRoot": ".",
+    "sm3dlExtractRoot": "work/extract"
+  },
+  "entries": [
+    {
+      "id": "repo_root",
+      "kind": "directory",
+      "path": "${repoRoot}",
+      "required": true,
+      "purpose": "Repository root (resolved automatically to REPO_ROOT)."
+    },
+    {
+      "id": "sm3dl_code_bin",
+      "kind": "file",
+      "path": "${sm3dlExtractRoot}/exefs/code.bin",
+      "required": true,
+      "min_length": 4000000,
+      "purpose": "Extracted ExeFS code.bin image."
+    },
+    {
+      "id": "sm3dl_exheader",
+      "kind": "file",
+      "path": "${sm3dlExtractRoot}/ncch0/exheader.bin",
+      "required": true,
+      "min_length": 1024,
+      "purpose": "Extracted ExHeader defining process segments, entrypoint, stack and BSS."
+    },
+    {
+      "id": "sm3dl_exefs_root",
+      "kind": "directory",
+      "path": "${sm3dlExtractRoot}/exefs",
+      "required": true,
+      "purpose": "Extracted ExeFS directory."
+    },
+    {
+      "id": "sm3dl_romfs_root",
+      "kind": "directory",
+      "path": "${sm3dlExtractRoot}/romfs",
+      "required": true,
+      "purpose": "Extracted RomFS directory."
+    },
+    {
+      "id": "sm3dl_romfs_image",
+      "kind": "file",
+      "path": "${sm3dlExtractRoot}/ncch0/romfs.bin",
+      "required": true,
+      "min_length": 400000000,
+      "purpose": "Extracted RomFS image exposed to native FS sessions."
+    }
+  ]
+}
