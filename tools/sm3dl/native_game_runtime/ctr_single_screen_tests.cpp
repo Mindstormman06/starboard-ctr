@@ -2332,6 +2332,153 @@ void TestBatchedVertexFetchAndCompactMemos() {
                     Near(pWrap[0].Bounds.Left, 234.0F, 0.5F) &&
                     SameViewport(b4.Draws[2].State.Viewport, bWrap.Draws[2].State.Viewport),
                 "MeasureMemo bucket wraparound returned wrong bounds");
+
+        // Moving sprite sharing the same vertex-input key as static HUD icons
+        // across 260 frames must overwrite its stale same-key slot in place
+        // without evicting the static HUD entries or corrupting bounds.
+        {
+            const std::array<float, 10> staticShifts{
+                0.000F, 0.005F, 0.010F, 0.015F, 0.020F,
+                0.025F, 0.030F, 0.035F, 0.040F, 1.380F};
+            auto buildMixedLower = [&](float movingShift, bool extraSameFrameMoves) {
+                std::vector<Sm3dlPicaDrawPacket> lower{
+                    MakeDraw(Backdrop, Pass::Lower),
+                    MakeDraw(StripBackground, Pass::Lower),
+                };
+                for (const float s : staticShifts) {
+                    lower.push_back(makeIndexedDraw(true, s, 1.0F, false));
+                }
+                lower.push_back(makeIndexedDraw(true, movingShift, 1.0F, false));
+                if (extraSameFrameMoves) {
+                    for (unsigned k = 0U; k < 20U; ++k) {
+                        lower.push_back(makeIndexedDraw(true, 0.640F + static_cast<float>(k) * 0.002F, 1.0F, false));
+                    }
+                }
+                lower.push_back(MakeDraw(StarMedals, Pass::Lower));
+                lower.push_back(MakeDraw(Lives, Pass::Lower));
+                lower.push_back(MakeDraw(ReserveBox, Pass::Lower));
+                lower.push_back(MakeDraw(CameraLeft, Pass::Lower));
+                lower.push_back(MakeDraw(CameraRight, Pass::Lower));
+                return lower;
+            };
+            // Warm static icons for 2 frames so FrameState marks them hit.
+            FeedCustomLowerFrame(stream, buildMixedLower(0.650F, false), 300U);
+            (void)fixture.Queue->TakePendingBatch();
+            FeedCustomLowerFrame(stream, buildMixedLower(0.655F, false), 301U);
+            const auto baselineMixed = fixture.Queue->TakePendingBatch();
+            const auto baselinePlaced = composer.LastPlacedElements();
+            Require(baselinePlaced.size() >= staticShifts.size() + 1U,
+                    "expected placed elements for static + moving sprites");
+            for (unsigned f = 0U; f < 260U; ++f) {
+                const float movingShift = 0.640F + static_cast<float>(f % 45U) * 0.001F;
+                FeedCustomLowerFrame(stream, buildMixedLower(movingShift, f == 259U), 302U + f);
+                (void)fixture.Queue->TakePendingBatch();
+            }
+            FeedCustomLowerFrame(stream, buildMixedLower(0.655F, false), 570U);
+            const auto afterMixed = fixture.Queue->TakePendingBatch();
+            const auto afterPlaced = composer.LastPlacedElements();
+            Require(afterMixed.Draws.size() == baselineMixed.Draws.size() &&
+                        afterPlaced.size() == baselinePlaced.size(),
+                    "moving-sprite soak changed placed element count");
+            for (size_t idx = 0U; idx <= staticShifts.size(); ++idx) {
+                Require(Near(afterPlaced[idx].Bounds.Left, baselinePlaced[idx].Bounds.Left, 1.0e-3F) &&
+                            Near(afterPlaced[idx].Bounds.Right, baselinePlaced[idx].Bounds.Right, 1.0e-3F) &&
+                            SameViewport(afterMixed.Draws[2U + idx].State.Viewport,
+                                         baselineMixed.Draws[2U + idx].State.Viewport),
+                        "static HUD or moving sprite bounds drifted after 260-frame soak");
+            }
+        }
+
+        // StaticFlatFactsCache in NoteFlatRows: positive hit, OutputMask
+        // invalidation, BooleanUniforms invalidation, PositionRegister
+        // invalidation, and negative MOVA shader fallback.
+        {
+            std::array<uint32_t, 4096> flatProg{};
+            std::array<uint32_t, 4096> flatSwiz{};
+            flatSwiz[0] = Asm::Descriptor("xyzw");
+            flatSwiz[1] = Asm::Descriptor("xy", "yxyx", "xzxz", "ywyw");
+            flatSwiz[2] = Asm::Descriptor("zw");
+            flatProg[0] = Asm::F1(Asm::MOV, Asm::R(3), Asm::C(1), 0, 0);
+            flatProg[1] = Asm::F3(Asm::IFU, 5U, 1U, 0U);
+            flatProg[2] = Asm::F1(Asm::MOV, Asm::R(4), Asm::C(4), 0, 0);
+            flatProg[3] = Asm::Mad(Asm::O(1), Asm::V(0), Asm::C(4), Asm::R(4), 1);
+            flatProg[4] = Asm::F1(Asm::MOV, Asm::O(1), Asm::C(5), 0, 2);
+            flatProg[5] = Asm::F1(Asm::MOV, Asm::O(1), Asm::C(6), 0, 0);
+            flatProg[6] = Asm::Mad(Asm::O(0), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+            flatProg[7] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+            flatProg[8] = Asm::F2(Asm::END, 0, 0);
+
+            auto makeFlatDraw = [&](uint32_t outputMask, bool b0, bool posInO1) {
+                Sm3dlPicaDrawPacket draw = makeIndexedDraw(true, 0.0F, 1.0F, false);
+                draw.VertexShader.Program = flatProg;
+                draw.VertexShader.Swizzles = flatSwiz;
+                draw.VertexShader.ProgramWordCount = 9U;
+                draw.VertexShader.SwizzleWordCount = 3U;
+                draw.VertexShader.BooleanUniforms[0] = b0;
+                draw.VertexShader.FloatUniforms[4] = draw.VertexShader.FloatUniforms[1];
+                draw.VertexShader.FloatUniforms[5] = draw.VertexShader.FloatUniforms[2];
+                draw.VertexShader.FloatUniforms[6] = {1.0F, 0.75F, 0.5F, 0.25F};
+                draw.Registers[0x2BDU] = outputMask;
+                if (posInO1) {
+                    // Swap semantics so o0 carries RGBA (8..11) and o1 carries position (0..3).
+                    draw.Registers[0x050U] = 0x0B0A0908U;
+                    draw.Registers[0x051U] = 0x03020100U;
+                } else {
+                    draw.Registers[0x050U] = 0x03020100U;
+                    draw.Registers[0x051U] = 0x0B0A0908U;
+                }
+                return draw;
+            };
+
+            const auto bf1 = runFrameWith(makeFlatDraw(0x1U, false, false), 600U);
+            const auto bf2 = runFrameWith(makeFlatDraw(0x1U, false, false), 601U);
+            const auto& f1 = bf1.Draws[2].State.FlatRows;
+            const auto& f2 = bf2.Draws[2].State.FlatRows;
+            Require(f1.Known && f2.Known &&
+                        f1.PositionOnly == f2.PositionOnly && f1.Read == f2.Read &&
+                        ((f1.PositionOnly[0] & ((uint64_t{1} << 1U) | (uint64_t{1} << 2U))) ==
+                         ((uint64_t{1} << 1U) | (uint64_t{1} << 2U))),
+                    "StaticFlatFactsCache failed positive static hit");
+
+            // Enabling o1 (OutputMask 0x3) with b0=false adds c6 to other outputs (not PositionOnly).
+            const auto bfMask = runFrameWith(makeFlatDraw(0x3U, false, false), 602U);
+            const auto& fMask = bfMask.Draws[2].State.FlatRows;
+            Require(fMask.Known &&
+                        (fMask.Read[0] & (uint64_t{1} << 6U)) != 0U &&
+                        (fMask.Read[0] & (uint64_t{1} << 4U)) == 0U &&
+                        (fMask.PositionOnly[0] & (uint64_t{1} << 6U)) == 0U,
+                    "StaticFlatFactsCache did not invalidate on OutputMask change");
+
+            // Toggling BooleanUniforms[0] switches o1 from c6 to c4/c5.
+            const auto bfBool = runFrameWith(makeFlatDraw(0x3U, true, false), 603U);
+            const auto& fBool = bfBool.Draws[2].State.FlatRows;
+            Require(fBool.Known &&
+                        (fBool.Read[0] & (uint64_t{1} << 4U)) != 0U &&
+                        (fBool.Read[0] & (uint64_t{1} << 6U)) == 0U &&
+                        (fBool.PositionOnly[0] & (uint64_t{1} << 4U)) == 0U,
+                    "StaticFlatFactsCache did not invalidate on BooleanUniforms change");
+
+            // Swapping PositionRegister to o1 makes c4/c5 position-only instead of c1/c2.
+            const auto bfPos = runFrameWith(makeFlatDraw(0x3U, true, true), 604U);
+            const auto& fPos = bfPos.Draws[2].State.FlatRows;
+            Require(fPos.Known &&
+                        (fPos.PositionOnly[0] & ((uint64_t{1} << 4U) | (uint64_t{1} << 5U))) ==
+                            ((uint64_t{1} << 4U) | (uint64_t{1} << 5U)) &&
+                        (fPos.PositionOnly[0] & (uint64_t{1} << 1U)) == 0U,
+                    "StaticFlatFactsCache did not invalidate on PositionRegister change");
+
+            // Dynamic MOVA shader (MakeDraw uses MOVA a0.x) hits negative IsStatic=false
+            // cache entry on repeated frames and still populates exact per-vertex FlatRows.
+            const auto bfMova1 = runFrameWith(MakeDraw(LevelLabel, Pass::Lower), 605U);
+            const auto bfMova2 = runFrameWith(MakeDraw(LevelLabel, Pass::Lower), 606U);
+            Require(bfMova1.Draws[2].State.FlatRows.Known &&
+                        bfMova2.Draws[2].State.FlatRows.Known &&
+                        bfMova1.Draws[2].State.FlatRows.PositionOnly ==
+                            bfMova2.Draws[2].State.FlatRows.PositionOnly &&
+                        bfMova1.Draws[2].State.FlatRows.Read ==
+                            bfMova2.Draws[2].State.FlatRows.Read,
+                    "StaticFlatFactsCache negative MOVA fallback diverged");
+        }
     }
 }
 

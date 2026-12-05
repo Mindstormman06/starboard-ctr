@@ -434,14 +434,17 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     static constexpr size_t kMeasureMemoEntries = 256U;
     struct MeasureMemo {
         uint64_t Key = 0;
+        // Bit 0: hit at least once since insert; bits 1..63: last used frame.
+        uint64_t FrameState = 0;
+        std::array<float, 4> FirstReadUniform{};
+        uint8_t FirstReadRow = 0xFFU;
         uint64_t ProgramIdentity = 0;
         uint64_t SwizzleIdentity = 0;
         std::vector<uint32_t> Program;
         std::vector<uint32_t> Swizzles;
-        // Values of only the float uniform rows marked in FloatUniformReads,
-        // in ascending row order.
+        // Values of read float uniform rows after FirstReadRow, in ascending row order.
         std::vector<std::array<float, 4>> ReadFloatUniforms;
-        // Bit n: the program read float uniform n when Bounds was made.
+        // Bit n: the program read float uniform n (excluding FirstReadRow).
         std::array<uint64_t, 2> FloatUniformReads{};
         std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
         std::array<bool, 16> BooleanUniforms{};
@@ -642,6 +645,20 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
         bool Valid = false;
     };
     LastProjectionLookup mLastProjectionLookup{};
+    static constexpr size_t kStaticFlatFactsSlots = 32U;
+    struct StaticFlatFactsEntry {
+        // Bit 63: Valid; bit 62: IsStatic; bits 0..12: ProgramWordCount;
+        // bits 13..25: SwizzleWordCount; bits 26..37: EntryPoint;
+        // bits 38..53: OutputMask; bits 54..57: PositionRegister;
+        // bits 58..61: PositionComponents.
+        uint64_t Meta = 0U;
+        uint64_t ProgramIdentity = 0U;
+        uint64_t SwizzleIdentity = 0U;
+        uint64_t BoolLo = 0U;
+        uint64_t BoolHi = 0U;
+        Sm3dlPicaFlatRowFacts Facts;
+    };
+    std::array<StaticFlatFactsEntry, kStaticFlatFactsSlots> mStaticFlatFactsCache{};
 };
 
 } // namespace Sm3dlNativeGame

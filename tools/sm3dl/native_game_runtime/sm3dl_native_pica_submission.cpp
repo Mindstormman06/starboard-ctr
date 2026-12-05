@@ -457,7 +457,7 @@ void Sm3dlNativePicaSubmissionQueue::SetTexturePayloadTransform(
     std::lock_guard guard(mQueueMutex);
     mTexturePayloadTransform = std::move(transform);
     mTextureSnapshotCache.clear();
-    mTextureSnapshotL1.fill(nullptr);
+    mTextureSnapshotL1.clear();
 }
 
 Sm3dlPicaSubmissionRuntimeProfile
@@ -479,23 +479,21 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
     Sm3dlPicaSmallVector<Sm3dlPicaResourceSnapshot, 5> &resources,
     std::string *error, GeometrySnapshotCacheEntry **entryOut) {
   const GeometrySnapshotKey key{kind, slot, physicalAddress, byteCount};
-  const size_t l1Mask = Fast::PicaAbCycle::UseNewCaches()
-                            ? (kSnapshotL1Slots - 1U)
-                            : 127U;
-  const size_t l1Slot = GeometrySnapshotKeyHash{}(key) & l1Mask;
+  const size_t l1SetMask = Fast::PicaAbCycle::UseNewCaches()
+                               ? (kSnapshotL1Sets - 1U)
+                               : (kSnapshotL1LegacySets - 1U);
+  const size_t l1Set = GeometrySnapshotKeyHash{}(key) & l1SetMask;
   const auto sourceWriteGeneration =
       (byteCount > 0U && !mMemory.HasPhysicalAliases())
           ? mMemory.RangeWriteGeneration(physicalAddress, byteCount)
           : SnapshotWriteGeneration(physicalAddress, byteCount);
   GeometrySnapshotCacheMap::value_type* cachedNode =
-      mGeometrySnapshotL1[l1Slot];
-  if (cachedNode == nullptr || !(cachedNode->first == key)) {
+      mGeometrySnapshotL1.Find(l1Set, key);
+  if (cachedNode == nullptr) {
     auto cached = mGeometrySnapshotCache.find(key);
     if (cached != mGeometrySnapshotCache.end()) {
       cachedNode = &*cached;
-      mGeometrySnapshotL1[l1Slot] = cachedNode;
-    } else {
-      cachedNode = nullptr;
+      mGeometrySnapshotL1.Insert(l1Set, cachedNode);
     }
   }
   if (mMemory.HasNativeMemory() && byteCount > 0U &&
@@ -568,14 +566,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
           });
       if (oldest != mGeometrySnapshotCache.end()) {
         const size_t evictedHash = GeometrySnapshotKeyHash{}(oldest->first);
-        const size_t evictedWide = evictedHash & (kSnapshotL1Slots - 1U);
-        if (mGeometrySnapshotL1[evictedWide] == &*oldest) {
-          mGeometrySnapshotL1[evictedWide] = nullptr;
-        }
-        const size_t evictedLegacy = evictedHash & 127U;
-        if (mGeometrySnapshotL1[evictedLegacy] == &*oldest) {
-          mGeometrySnapshotL1[evictedLegacy] = nullptr;
-        }
+        mGeometrySnapshotL1.Erase(evictedHash, &*oldest);
         mGeometrySnapshotCache.erase(oldest);
       }
     }
@@ -601,7 +592,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
       auto [inserted, _] =
           mGeometrySnapshotCache.emplace(key, std::move(entry));
       cachedNode = &*inserted;
-      mGeometrySnapshotL1[l1Slot] = cachedNode;
+      mGeometrySnapshotL1.Insert(l1Set, cachedNode);
     }
   } else {
     if (cachedNode->second.Bytes == nullptr) {
@@ -964,6 +955,9 @@ void Sm3dlNativePicaSubmissionQueue::CollectCopyReferences(
 
 bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
     Sm3dlPicaDrawSubmission& submission, std::string* error) {
+    const size_t l1SetMask = Fast::PicaAbCycle::UseNewCaches()
+                                 ? (kSnapshotL1Sets - 1U)
+                                 : (kSnapshotL1LegacySets - 1U);
     for (size_t textureIndex = 0;
          textureIndex < submission.State.Textures.size(); ++textureIndex) {
         const auto& texture = submission.State.Textures[textureIndex];
@@ -986,21 +980,16 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
             texture.MipLinear,
             0U,
         };
-        const size_t l1Mask = Fast::PicaAbCycle::UseNewCaches()
-                                  ? (kSnapshotL1Slots - 1U)
-                                  : 127U;
-        const size_t l1Slot = TextureSnapshotKeyHash{}(key) & l1Mask;
+        const size_t l1Set = TextureSnapshotKeyHash{}(key) & l1SetMask;
         TextureSnapshotCacheMap::value_type* cachedNode = nullptr;
         bool lookedUpCache = false;
         if (mRawCopyProducers.empty() && mMemory.HasNativeMemory()) {
-            cachedNode = mTextureSnapshotL1[l1Slot];
-            if (cachedNode == nullptr || !(cachedNode->first == key)) {
+            cachedNode = mTextureSnapshotL1.Find(l1Set, key);
+            if (cachedNode == nullptr) {
                 auto cached = mTextureSnapshotCache.find(key);
                 if (cached != mTextureSnapshotCache.end()) {
                     cachedNode = &*cached;
-                    mTextureSnapshotL1[l1Slot] = cachedNode;
-                } else {
-                    cachedNode = nullptr;
+                    mTextureSnapshotL1.Insert(l1Set, cachedNode);
                 }
             }
             lookedUpCache = true;
@@ -1094,14 +1083,12 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
                                                *byteCount)
                 : SnapshotWriteGeneration(resource.PhysicalAddress, *byteCount);
         if (!lookedUpCache) {
-            cachedNode = mTextureSnapshotL1[l1Slot];
-            if (cachedNode == nullptr || !(cachedNode->first == key)) {
+            cachedNode = mTextureSnapshotL1.Find(l1Set, key);
+            if (cachedNode == nullptr) {
                 auto cached = mTextureSnapshotCache.find(key);
                 if (cached != mTextureSnapshotCache.end()) {
                     cachedNode = &*cached;
-                    mTextureSnapshotL1[l1Slot] = cachedNode;
-                } else {
-                    cachedNode = nullptr;
+                    mTextureSnapshotL1.Insert(l1Set, cachedNode);
                 }
             }
         }
@@ -1218,7 +1205,7 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
                 auto [inserted, _] =
                     mTextureSnapshotCache.emplace(key, std::move(entry));
                 cachedNode = &*inserted;
-                mTextureSnapshotL1[l1Slot] = cachedNode;
+                mTextureSnapshotL1.Insert(l1Set, cachedNode);
             }
         }
         cachedNode->second.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
@@ -2537,8 +2524,8 @@ bool Sm3dlNativePicaSubmissionQueue::RestoreState(
             std::move(restoredTransfers);
         mTextureSnapshotCache = std::move(textureSnapshotCache);
         mGeometrySnapshotCache = std::move(geometrySnapshotCache);
-        mTextureSnapshotL1.fill(nullptr);
-        mGeometrySnapshotL1.fill(nullptr);
+        mTextureSnapshotL1.clear();
+        mGeometrySnapshotL1.clear();
         ResetSnapshotObservation();
         mNextGeometryContentVersion = nextGeometryContentVersion;
         mGeometrySnapshotSequence = geometrySnapshotSequence;

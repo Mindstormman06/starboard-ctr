@@ -1212,14 +1212,25 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     const uint64_t swizzleIdentity = shader.Swizzles.MutationIdentity();
     const size_t programBytes = shader.ProgramWordCount * sizeof(uint32_t);
     const size_t swizzleBytes = shader.SwizzleWordCount * sizeof(uint32_t);
-    const auto readUniformsMatch = [&](const MeasureMemo& memo) {
+    const auto sameFloat4 = [](const std::array<float, 4>& a,
+                               const std::array<float, 4>& b) noexcept -> bool {
+        uint64_t a0 = 0U, a1 = 0U, b0 = 0U, b1 = 0U;
+        std::memcpy(&a0, a.data(), 8U);
+        std::memcpy(&a1, a.data() + 2U, 8U);
+        std::memcpy(&b0, b.data(), 8U);
+        std::memcpy(&b1, b.data() + 2U, 8U);
+        return ((a0 ^ b0) | (a1 ^ b1)) == 0U;
+    };
+    const auto readUniformsMatch = [&](const MeasureMemo& memo) noexcept -> bool {
+        if (memo.ReadFloatUniforms.empty()) {
+            return true;
+        }
         size_t next = 0U;
         for (size_t half = 0; half < memo.FloatUniformReads.size(); ++half) {
             for (uint64_t bits = memo.FloatUniformReads[half]; bits != 0U; bits &= bits - 1U) {
                 const size_t row = half * 64U + static_cast<size_t>(std::countr_zero(bits));
                 if (row < draw.FloatUniforms.size()) {
-                    if (std::memcmp(memo.ReadFloatUniforms[next++].data(), draw.FloatUniforms[row].data(),
-                                    sizeof(draw.FloatUniforms[row])) != 0) {
+                    if (!sameFloat4(memo.ReadFloatUniforms[next++], draw.FloatUniforms[row])) {
                         return false;
                     }
                 }
@@ -1227,20 +1238,35 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         }
         return true;
     };
-    const size_t activeBytes = activeInputs.size() * sizeof(activeInputs[0]);
     using MeasureIndex = MemoBucketIndex<kMeasureMemoEntries>;
+    const size_t activeBytes = activeInputs.size() * sizeof(activeInputs[0]);
+    const uint64_t currentFrame = mStats.Frames;
+    const uint64_t hitStamp = (currentFrame << 1U) | 1U;
+    uint16_t staleSameKeySlot = MeasureIndex::kEmpty;
+    uint16_t unhitSameKeyOldest = MeasureIndex::kEmpty;
+    size_t sameKeyUnhitCount = 0U;
     for (uint16_t slot = mMeasureMemoIndex.Head[MeasureIndex::BucketOf(key)];
          slot != MeasureIndex::kEmpty; slot = mMeasureMemoIndex.Next[slot]) {
         if (mMeasureMemoKeys[slot] != key) continue;
-        const MeasureMemo& memo = mMeasureMemo[slot];
-        if (memo.CornersOnly != cornersOnly || memo.VertexCount != input.VertexCount ||
+        MeasureMemo& memo = mMeasureMemo[slot];
+        if ((memo.FirstReadRow != 0xFFU &&
+             !sameFloat4(memo.FirstReadUniform, draw.FloatUniforms[memo.FirstReadRow])) ||
+            memo.CornersOnly != cornersOnly || memo.VertexCount != input.VertexCount ||
             memo.ActiveRegMask != activeMask || memo.ActiveInputs.size() != activeInputs.size() ||
             memo.Program.size() != shader.ProgramWordCount || memo.Swizzles.size() != shader.SwizzleWordCount ||
             memo.EntryPoint != state.ShaderInterface.VertexMainOffset || memo.Position.Found != position.Found ||
             memo.Position.Register != position.Register || memo.Position.Component != position.Component ||
             memo.IntegerUniforms != shader.IntegerUniforms || memo.BooleanUniforms != shader.BooleanUniforms ||
-            (activeBytes != 0U && std::memcmp(memo.ActiveInputs.data(), activeInputs.data(), activeBytes) != 0) ||
-            !readUniformsMatch(memo)) {
+            (!memo.ReadFloatUniforms.empty() && !readUniformsMatch(memo)) ||
+            (activeBytes != 0U && std::memcmp(memo.ActiveInputs.data(), activeInputs.data(), activeBytes) != 0)) {
+            const uint64_t frameState = memo.FrameState;
+            if ((frameState >> 1U) + 2U <= currentFrame) {
+                staleSameKeySlot = slot;
+            }
+            if ((frameState & 1U) == 0U) {
+                ++sameKeyUnhitCount;
+                unhitSameKeyOldest = slot;
+            }
             continue;
         }
         const bool sameProgram =
@@ -1251,6 +1277,9 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
             (memo.SwizzleIdentity != 0U && memo.SwizzleIdentity == swizzleIdentity) ||
             std::memcmp(memo.Swizzles.data(), shader.Swizzles.data(), swizzleBytes) == 0;
         if (!sameSwizzles) continue;
+        if (memo.FrameState != hitStamp) {
+            memo.FrameState = hitStamp;
+        }
         ++mMeasureMemoHits;
         return memo.Bounds;
     }
@@ -1277,13 +1306,21 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     }
     std::array<uint64_t, 2> uniformReads{};
     const NdcBounds bounds = MeasureNdcUncached(draw, state, cornersOnly, &uniformReads, nullptr, false, gatheredSpan);
-    if (mMeasureMemo.size() < kMeasureMemoEntries) mMeasureMemo.emplace_back();
-    const uint16_t slot = static_cast<uint16_t>(mMeasureMemoNext % mMeasureMemo.size());
-    mMeasureMemoNext = (mMeasureMemoNext + 1U) % kMeasureMemoEntries;
-    mMeasureMemoKeys[slot] = key;
-    mMeasureMemoIndex.Relink(slot, key);
+    uint16_t slot = MeasureIndex::kEmpty;
+    if (staleSameKeySlot != MeasureIndex::kEmpty) {
+        slot = staleSameKeySlot;
+    } else if (sameKeyUnhitCount >= 16U && unhitSameKeyOldest != MeasureIndex::kEmpty) {
+        slot = unhitSameKeyOldest;
+    } else {
+        if (mMeasureMemo.size() < kMeasureMemoEntries) mMeasureMemo.emplace_back();
+        slot = static_cast<uint16_t>(mMeasureMemoNext % mMeasureMemo.size());
+        mMeasureMemoNext = (mMeasureMemoNext + 1U) % kMeasureMemoEntries;
+        mMeasureMemoKeys[slot] = key;
+        mMeasureMemoIndex.Relink(slot, key);
+    }
     MeasureMemo& memo = mMeasureMemo[slot];
     memo.Key = key;
+    memo.FrameState = currentFrame << 1U;
     memo.VertexCount = input.VertexCount;
     memo.ActiveRegMask = activeMask;
     memo.CornersOnly = cornersOnly;
@@ -1295,21 +1332,30 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         memo.Swizzles.assign(shader.Swizzles.data(), shader.Swizzles.data() + shader.SwizzleWordCount);
         memo.SwizzleIdentity = swizzleIdentity;
     }
-    memo.FloatUniformReads = uniformReads;
     memo.ReadFloatUniforms.clear();
+    memo.FirstReadRow = 0xFFU;
+    std::array<uint64_t, 2> restReads{};
     for (size_t half = 0; half < uniformReads.size(); ++half) {
         for (uint64_t bits = uniformReads[half]; bits != 0U; bits &= bits - 1U) {
+            const uint64_t lsb = bits & (~bits + 1U);
             const size_t row = half * 64U + static_cast<size_t>(std::countr_zero(bits));
             if (row < draw.FloatUniforms.size()) {
-                memo.ReadFloatUniforms.push_back(draw.FloatUniforms[row]);
+                if (memo.FirstReadRow == 0xFFU) {
+                    memo.FirstReadRow = static_cast<uint8_t>(row);
+                    memo.FirstReadUniform = draw.FloatUniforms[row];
+                } else {
+                    restReads[half] |= lsb;
+                    memo.ReadFloatUniforms.push_back(draw.FloatUniforms[row]);
+                }
             }
         }
     }
+    memo.FloatUniformReads = restReads;
     memo.IntegerUniforms = shader.IntegerUniforms;
     memo.BooleanUniforms = shader.BooleanUniforms;
     memo.EntryPoint = state.ShaderInterface.VertexMainOffset;
     memo.Position = {position.Found, position.Register, position.Component};
-    memo.ActiveInputs = activeInputs;
+    memo.ActiveInputs.assign(activeInputs.begin(), activeInputs.end());
     memo.Bounds = bounds;
     return bounds;
 }
@@ -2118,44 +2164,103 @@ void CtrSingleScreenComposer::NoteFlatRows(const DrawView& draw, const Sm3dlPica
     const uint64_t programIdentity = shader.Program.MutationIdentity();
     const uint64_t swizzleIdentity = shader.Swizzles.MutationIdentity();
     const uint32_t entryPoint = state.ShaderInterface.VertexMainOffset;
+    const uint32_t outputMask = state.ShaderInterface.OutputMask & 0xFFFFU;
     if (shader.ProgramWordCount <= shader.Program.size() &&
         shader.SwizzleWordCount <= shader.Swizzles.size()) {
-        PicaVertexProgramCpuInput staticQuery;
-        staticQuery.Program = {shader.Program.data(), shader.ProgramWordCount};
-        staticQuery.Swizzles = {shader.Swizzles.data(), shader.SwizzleWordCount};
-        staticQuery.ProgramIdentity = programIdentity;
-        staticQuery.SwizzleIdentity = swizzleIdentity;
-        staticQuery.BooleanUniforms = &shader.BooleanUniforms;
-        staticQuery.EntryPoint = entryPoint;
-        if (const PicaVertexProgramCpuTaint* staticTaint =
-                TryGetStaticPicaVertexProgramTaint(staticQuery)) {
-            using Rows = std::array<uint64_t, 2>;
-            Rows vertexPosition{};
-            Rows otherRows{};
-            const auto add = [](Rows& to, const Rows& from) noexcept {
-                to[0] |= from[0];
-                to[1] |= from[1];
-            };
-            for (uint32_t outMask = state.ShaderInterface.OutputMask & 0xFFFFU;
-                 outMask != 0U; outMask &= outMask - 1U) {
-                const unsigned reg = static_cast<unsigned>(std::countr_zero(outMask));
-                for (unsigned component = 0; component < 4U; ++component) {
-                    const bool isPosition =
-                        reg == position.Register && (positionComponents & (1U << component)) != 0U;
-                    add(isPosition ? vertexPosition : otherRows, staticTaint->Outputs[reg][component]);
+        static_assert(sizeof(shader.BooleanUniforms) == 16U);
+        constexpr uint64_t kValidFlag = uint64_t{1} << 63U;
+        constexpr uint64_t kStaticFlag = uint64_t{1} << 62U;
+        uint64_t boolLo = 0U;
+        uint64_t boolHi = 0U;
+        std::memcpy(&boolLo, shader.BooleanUniforms.data(), 8U);
+        std::memcpy(&boolHi, shader.BooleanUniforms.data() + 8U, 8U);
+        const bool cacheable =
+            programIdentity != 0U && swizzleIdentity != 0U &&
+            entryPoint < 4096U && position.Register < 16U;
+        uint64_t meta = 0U;
+        StaticFlatFactsEntry* cacheSlot = nullptr;
+        bool skipStaticQuery = false;
+        if (cacheable) {
+            meta = kValidFlag |
+                   static_cast<uint64_t>(shader.ProgramWordCount) |
+                   (static_cast<uint64_t>(shader.SwizzleWordCount) << 13U) |
+                   (static_cast<uint64_t>(entryPoint) << 26U) |
+                   (static_cast<uint64_t>(outputMask) << 38U) |
+                   (static_cast<uint64_t>(position.Register) << 54U) |
+                   (static_cast<uint64_t>(positionComponents) << 58U);
+            const size_t slot = static_cast<size_t>(
+                ((programIdentity ^ swizzleIdentity ^ meta ^ boolLo ^ boolHi) *
+                 0x9E3779B97F4A7C15ULL) >>
+                59U);
+            cacheSlot = &mStaticFlatFactsCache[slot];
+            const uint64_t storedMeta = cacheSlot->Meta;
+            if ((((storedMeta ^ meta) & ~kStaticFlag) |
+                 (cacheSlot->ProgramIdentity ^ programIdentity) |
+                 (cacheSlot->SwizzleIdentity ^ swizzleIdentity) |
+                 (cacheSlot->BoolLo ^ boolLo) |
+                 (cacheSlot->BoolHi ^ boolHi)) == 0U) {
+                if ((storedMeta & kStaticFlag) != 0U) {
+                    ++mFlatRowsMemoHits;
+                    mQueue.SetNextDrawFlatRows(cacheSlot->Facts);
+                    return;
                 }
+                skipStaticQuery = true;
             }
-            Sm3dlPicaFlatRowFacts facts;
-            for (size_t word = 0; word < 2U; ++word) {
-                facts.PositionOnly[word] =
-                    vertexPosition[word] & ~otherRows[word] & ~staticTaint->Discrete[word];
+        }
+        if (!skipStaticQuery) {
+            PicaVertexProgramCpuInput staticQuery;
+            staticQuery.Program = {shader.Program.data(), shader.ProgramWordCount};
+            staticQuery.Swizzles = {shader.Swizzles.data(), shader.SwizzleWordCount};
+            staticQuery.ProgramIdentity = programIdentity;
+            staticQuery.SwizzleIdentity = swizzleIdentity;
+            staticQuery.BooleanUniforms = &shader.BooleanUniforms;
+            staticQuery.EntryPoint = entryPoint;
+            const PicaVertexProgramCpuTaint* staticTaint =
+                TryGetStaticPicaVertexProgramTaint(staticQuery);
+            if (staticTaint != nullptr) {
+                using Rows = std::array<uint64_t, 2>;
+                Rows vertexPosition{};
+                Rows otherRows{};
+                const auto add = [](Rows& to, const Rows& from) noexcept {
+                    to[0] |= from[0];
+                    to[1] |= from[1];
+                };
+                for (uint32_t outMask = outputMask; outMask != 0U; outMask &= outMask - 1U) {
+                    const unsigned reg = static_cast<unsigned>(std::countr_zero(outMask));
+                    for (unsigned component = 0; component < 4U; ++component) {
+                        const bool isPosition =
+                            reg == position.Register && (positionComponents & (1U << component)) != 0U;
+                        add(isPosition ? vertexPosition : otherRows, staticTaint->Outputs[reg][component]);
+                    }
+                }
+                Sm3dlPicaFlatRowFacts facts;
+                for (size_t word = 0; word < 2U; ++word) {
+                    facts.PositionOnly[word] =
+                        vertexPosition[word] & ~otherRows[word] & ~staticTaint->Discrete[word];
+                }
+                facts.Read = staticTaint->Read;
+                facts.Discrete = staticTaint->Discrete;
+                facts.Known = true;
+                if (cacheSlot != nullptr) {
+                    *cacheSlot = {meta | kStaticFlag,
+                                  programIdentity,
+                                  swizzleIdentity,
+                                  boolLo,
+                                  boolHi,
+                                  facts};
+                }
+                ++mFlatRowsMemoHits;
+                mQueue.SetNextDrawFlatRows(facts);
+                return;
             }
-            facts.Read = staticTaint->Read;
-            facts.Discrete = staticTaint->Discrete;
-            facts.Known = true;
-            ++mFlatRowsMemoHits;
-            mQueue.SetNextDrawFlatRows(facts);
-            return;
+            if (cacheSlot != nullptr) {
+                *cacheSlot = {meta,
+                              programIdentity,
+                              swizzleIdentity,
+                              boolLo,
+                              boolHi,
+                              {}};
+            }
         }
     }
 

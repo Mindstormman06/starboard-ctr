@@ -34,6 +34,34 @@ Sm3dlPicaPhysicalMemoryView::NativeRangeWriteGeneration(
     return mNativeMemory->RangeWriteGeneration(guestAddress, size);
 }
 
+namespace {
+
+[[gnu::noinline]] std::optional<uint64_t> RangeWriteGenerationSlow(
+    const Sm3dlPicaPhysicalMemoryView& view,
+    const NativeA32Memory* nativeMemory,
+    const Sm3dlPicaPhysicalMemoryView::WriteGeneration& writeGeneration,
+    uint32_t physicalAddress, size_t size) {
+    if (!writeGeneration) return std::nullopt;
+    std::optional<uint64_t> generation;
+    const bool certified = view.ForEachGuestAlias(
+        physicalAddress, size, [&](uint32_t guest, size_t bytes) {
+            const auto alias =
+                nativeMemory != nullptr
+                    ? nativeMemory->RangeWriteGeneration(guest, bytes)
+                    : writeGeneration(guest, bytes);
+            if (!alias || !*alias || (generation && *generation != *alias)) {
+                return false;
+            }
+            generation = alias;
+            return true;
+        });
+    // Providers may use independent opaque tokens for aliases. Unequal tokens
+    // cannot be reduced with max/hash into a collision-free certificate.
+    return certified ? generation : std::nullopt;
+}
+
+} // namespace
+
 std::optional<uint64_t>
 Sm3dlPicaPhysicalMemoryView::RangeWriteGeneration(uint32_t physicalAddress,
                                                   size_t size) const {
@@ -45,30 +73,15 @@ Sm3dlPicaPhysicalMemoryView::RangeWriteGeneration(uint32_t physicalAddress,
             const uint32_t offset =
                 physicalAddress - region.PhysicalBaseAddress;
             if (offset < region.Size && size <= region.Size - offset) {
-                const auto generation = mNativeMemory->RangeWriteGeneration(
+                // NativeA32Memory::RangeWriteGeneration never returns 0.
+                return mNativeMemory->RangeWriteGeneration(
                     region.GuestBaseAddress + offset, size);
-                return (generation && *generation) ? generation : std::nullopt;
             }
         }
         return std::nullopt;
     }
-    if (!mWriteGeneration) return std::nullopt;
-    std::optional<uint64_t> generation;
-    const bool certified = ForEachGuestAlias(
-        physicalAddress, size, [&](uint32_t guest, size_t bytes) {
-            const auto alias =
-                mNativeMemory != nullptr
-                    ? mNativeMemory->RangeWriteGeneration(guest, bytes)
-                    : mWriteGeneration(guest, bytes);
-            if (!alias || !*alias || (generation && *generation != *alias)) {
-                return false;
-            }
-            generation = alias;
-            return true;
-        });
-    // Providers may use independent opaque tokens for aliases. Unequal tokens
-    // cannot be reduced with max/hash into a collision-free certificate.
-    return certified ? generation : std::nullopt;
+    return RangeWriteGenerationSlow(*this, mNativeMemory, mWriteGeneration,
+                                    physicalAddress, size);
 }
 
 bool Sm3dlPicaPhysicalMemoryView::NativeIsMapped(
