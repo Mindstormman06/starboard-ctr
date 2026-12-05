@@ -133,6 +133,13 @@ int main() {
     const auto stats = cache.Snapshot();
     Require(stats.Hits == 1U && stats.Misses == 2U && stats.Entries == 0U && stats.Bytes == 0U,
             "estatísticas");
+    // Textura evictada na GPU volta a poder ser pré-decodificada pelo worker.
+    Require(!cache.Claim(key), "ainda vista antes do forget");
+    cache.Forget(key);
+    Require(cache.Claim(key), "claim volta a aceitar após forget");
+    cache.Put(key, DecodePicaTextureMips(0, 8, 8, 0, Pattern(256, 2)));
+    auto retaken = cache.Take(key);
+    Require(retaken && retaken->Mips[0].size() == 256U, "take acerta após forget");
   }
   {
     // Teto de memória: os mais antigos saem primeiro e a conta fecha.

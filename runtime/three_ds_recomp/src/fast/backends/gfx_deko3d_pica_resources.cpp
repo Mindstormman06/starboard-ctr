@@ -13,21 +13,19 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 
 namespace Fast::Deko3d {
 namespace {
 constexpr uint32_t kDescriptorBytes = 32U;
 constexpr uint32_t kStagingAlignment = 256U;
-constexpr uint64_t kTextureMaxIdleFrames = 18000U;
 constexpr const char* kBudgetPath = "sdmc:/switch/sm3dl/config/gl_texture_budget_mb";
 // Present = load the Azahar-style texture pack (tex1_WxH_HASH_fmt_mip0.png). First line: its folder.
 constexpr const char* kTexturePackPath = "sdmc:/switch/sm3dl/config/texture_pack";
 constexpr const char* kTexturePackDefaultFolder = "sdmc:/switch/sm3dl/textures";
 // Pack images are big (4x a native one); more than this per frame waits for the next frames.
 constexpr uint64_t kReplacementBytesPerFrame = 16ULL << 20;
-// The replacement lives under the native key with this mixed into the content hash.
-constexpr uint64_t kReplacementKeySalt = 0x5245504C41434531ULL; // "REPLACE1"
 
 // Bytes of the base level in the native PICA encoding (the pack hashes only these).
 size_t PicaBaseLevelBytes(uint8_t format, uint32_t width, uint32_t height) {
@@ -412,16 +410,15 @@ void PicaResources::BeginFrame(uint64_t frame) {
 }
 
 void PicaResources::Evict() {
-    // Idle textures stay five minutes, not the GL backend's 30 seconds: the
-    // first console run re-created about 1,000 textures in 11 minutes while
-    // 3 to 10 MiB of the 96 MiB budget were in use (every return to the map
-    // or to a level decoded and uploaded its textures again). The budget
-    // still releases the oldest first when it is exceeded.
-    // The 30 seconds return while three quarters of the image descriptors
-    // are taken (many small textures fit the budget many times over).
+    // Keep decoded images resident while both VRAM usage is within mBudgetBytes
+    // and fewer than three quarters of the image descriptors are taken: a
+    // 5-minute idle timeout evicted map/level textures while only 20-36 MiB of
+    // 96 MiB were used, causing 25 ms decode stalls when returning to the map
+    // (run9 frame 69629). Above mBudgetBytes the least recently used images go
+    // first; above 3/4 of the descriptor slots the 30 s idle trim returns.
     PicaGlResidency::Policy policy{mBudgetBytes};
     if (mTextures.size() + mLuts.size() < (kMaxImages / 4U) * 3U) {
-        policy.MaxIdleFrames = kTextureMaxIdleFrames;
+        policy.MaxIdleFrames = std::numeric_limits<uint64_t>::max();
     }
     PicaGlResidency::CollectEvictions(mTextures, mFrame, mTextureBytes, policy, mTextureEvictions);
     if (!mTextureEvictions.empty()) {
@@ -439,6 +436,10 @@ void PicaResources::Evict() {
         Destroy(found->second);
         mTextures.erase(found);
         ++mStats.TexturesEvicted;
+        if (!key.IsReplacement && key.Levels != 0U) {
+            Sm3dl::SharedPicaPredecodeCache().Forget(
+                {key.ContentHash, key.Width, key.Height, key.Format, key.Levels});
+        }
     }
     PicaGlResidency::Policy lutPolicy;
     lutPolicy.BudgetBytes = 8ULL << 20;
@@ -463,22 +464,29 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     const DkResHandle fallback = dkMakeTextureHandle(kFallbackColorImage, kNearestSampler);
     const uint64_t contentHash = view.NativeContentHashAvailable ? view.NativeContentHash : HashBytes(view.NativeBytes);
     const PicaTextureKey key = MakePicaTextureKey(view, contentHash);
-    const size_t l1Slot = static_cast<size_t>((contentHash ^ (contentHash >> 16U) ^ key.PhysicalAddress) & 15U);
+    const size_t l1Slot = static_cast<size_t>(
+        (contentHash ^ (contentHash >> 16U) ^ key.PhysicalAddress ^ (static_cast<uint64_t>(key.WrapS) << 2U) ^
+         key.WrapT) &
+        15U);
     if (mTextureL1[l1Slot].Valid && mTextureL1[l1Slot].Key == key) {
         mTextureL1[l1Slot].Entry->LastUsedFrame = mFrame;
         return mTextureL1[l1Slot].Handle;
     }
-    PicaTextureKey replacementKey = key;
-    replacementKey.ContentHash ^= kReplacementKeySalt;
+    const uint32_t levels = Sm3dl::PicaTextureMipCount(view.Width, view.Height, view.MaxMipLevel);
+    const PicaSamplerKey samplerKey = MakePicaSamplerKey(view, levels);
+    const PicaImageKey imageKey = MakePicaImageKey(view, contentHash, levels, samplerKey.MinLevel, samplerKey.MaxLevel);
+    const PicaImageKey replacementKey = MakePicaReplacementImageKey(view, contentHash);
     if (mTexturePack) {
         if (const auto found = mTextures.find(replacementKey); found != mTextures.end()) {
             found->second.LastUsedFrame = mFrame;
-            const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, found->second.SamplerSlot);
+            const uint32_t samplerSlot = SamplerSlot(
+                MakePicaReplacementSamplerKey(view, found->second.ReplacementWidth, found->second.ReplacementHeight));
+            const DkResHandle handle = dkMakeTextureHandle(found->second.ImageSlot, samplerSlot);
             mTextureL1[l1Slot] = {true, key, handle, &found->second};
             return handle;
         }
     }
-    if (const auto found = mTextures.find(key); found != mTextures.end()) {
+    if (const auto found = mTextures.find(imageKey); found != mTextures.end()) {
         Texture& native = found->second;
         native.LastUsedFrame = mFrame;
         if (native.PackPending) {
@@ -493,7 +501,9 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                 native.PackPending = false;
             }
         }
-        const DkResHandle handle = dkMakeTextureHandle(native.ImageSlot, native.SamplerSlot);
+        const uint32_t samplerSlot =
+            native.ImageSlot == kFallbackColorImage ? kNearestSampler : SamplerSlot(samplerKey);
+        const DkResHandle handle = dkMakeTextureHandle(native.ImageSlot, samplerSlot);
         if (!native.PackPending) {
             mTextureL1[l1Slot] = {true, key, handle, &native};
         }
@@ -509,22 +519,28 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                     .count());
         }
     } createTimer{mStats.TextureCreateNanoseconds};
-    const uint32_t levels = Sm3dl::PicaTextureMipCount(view.Width, view.Height, view.MaxMipLevel);
     std::array<PicaMipPlan, kMaxPicaMipLevels> mips{};
     const uint32_t stagingBytes = PlanPicaRgba8Mips(view.Width, view.Height, levels, kStagingAlignment, mips);
     // A texture that cannot decode is remembered as the fallback (no new
-    // decode attempt every draw); it leaves with the usual idle eviction.
+    // decode attempt every draw); it leaves with the usual eviction.
     const auto rememberFallback = [&] {
         Texture failed;
         failed.ImageSlot = kFallbackColorImage;
         failed.SamplerSlot = kNearestSampler;
         failed.LastUsedFrame = mFrame;
-        mTextures.emplace(key, failed);
+        mTextures.emplace(imageKey, failed);
         return fallback;
     };
     if (stagingBytes == 0U) {
         ++mStats.TextureFailures;
         return rememberFallback();
+    }
+    // config/gl_etc2 without a texture pack: transcode directly to ETC2 before
+    // decoding RGBA8 on the CPU; refused textures fall through to RGBA8 below.
+    if (!mTexturePack && (view.NativeFormat == 12U || view.NativeFormat == 13U) && Sm3dl::PicaEtc2UploadEnabled()) {
+        if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels)) {
+            return handle;
+        }
     }
     auto decoded = Sm3dl::SharedPicaPredecodeCache().Take(
         {contentHash, view.Width, view.Height, view.NativeFormat, static_cast<uint8_t>(levels)});
@@ -560,11 +576,11 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
             }
         }
     }
-    // config/gl_etc2: after the texture pack had its look (its hash needs the
-    // decoded pixels), ETC1 goes to the GPU as ETC2 when every level can.
-    if ((view.NativeFormat == 12U || view.NativeFormat == 13U) && Sm3dl::PicaEtc2UploadEnabled() &&
+    // config/gl_etc2 with a texture pack: after the texture pack had its look
+    // (its hash needs the decoded pixels), ETC1 goes to the GPU as ETC2.
+    if (mTexturePack && (view.NativeFormat == 12U || view.NativeFormat == 13U) && Sm3dl::PicaEtc2UploadEnabled() &&
         pack.State != ::Sm3dl::Renderer::AzaharTextureResolveState::Pending) {
-        if (const DkResHandle handle = UploadEtc2(view, key, levels)) {
+        if (const DkResHandle handle = UploadEtc2(view, imageKey, samplerKey, levels)) {
             return handle;
         }
     }
@@ -591,11 +607,11 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
                     std::min<size_t>(bytes.size(), mip.Bytes));
         UploadLevel(texture, level, mip.Width, mip.Height, staging.Gpu + mip.Offset);
     }
-    PicaSamplerKey samplerKey = MakePicaSamplerKey(view, levels);
     if (samplerKey.WrapS == PicaWrap::Unsupported || samplerKey.WrapT == PicaWrap::Unsupported) {
         ++mStats.UnsupportedWraps;
     }
-    texture.SamplerSlot = SamplerSlot(samplerKey);
+    const uint32_t samplerSlot = SamplerSlot(samplerKey);
+    texture.SamplerSlot = samplerSlot;
     // The view starts at GL_TEXTURE_BASE_LEVEL and ends at GL_TEXTURE_MAX_LEVEL.
     DkImageView imageView;
     dkImageViewDefaults(&imageView, &texture.Image);
@@ -610,12 +626,16 @@ DkResHandle PicaResources::TextureHandle(const Renderer3ds::PicaTextureView& vie
     mStats.TextureBytes = mTextureBytes;
     mStats.TextureUploadBytes += stagingBytes;
     ++mStats.TexturesCreated;
-    const auto inserted = mTextures.emplace(key, texture).first;
-    return dkMakeTextureHandle(inserted->second.ImageSlot, inserted->second.SamplerSlot);
+    const auto inserted = mTextures.emplace(imageKey, texture).first;
+    const DkResHandle handle = dkMakeTextureHandle(inserted->second.ImageSlot, samplerSlot);
+    if (!inserted->second.PackPending) {
+        mTextureL1[l1Slot] = {true, key, handle, &inserted->second};
+    }
+    return handle;
 }
 
-DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
-                                      uint32_t levels) {
+DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaImageKey& key,
+                                      const PicaSamplerKey& samplerKey, uint32_t levels) {
     if (levels == 0U || levels > kMaxPicaMipLevels) {
         return 0U;
     }
@@ -657,11 +677,11 @@ DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, 
         UploadLevel(texture, level, std::max(1U, static_cast<uint32_t>(view.Width) >> level),
                     std::max(1U, static_cast<uint32_t>(view.Height) >> level), staging.Gpu + offsets[level]);
     }
-    PicaSamplerKey samplerKey = MakePicaSamplerKey(view, levels);
     if (samplerKey.WrapS == PicaWrap::Unsupported || samplerKey.WrapT == PicaWrap::Unsupported) {
         ++mStats.UnsupportedWraps;
     }
-    texture.SamplerSlot = SamplerSlot(samplerKey);
+    const uint32_t samplerSlot = SamplerSlot(samplerKey);
+    texture.SamplerSlot = samplerSlot;
     DkImageView imageView;
     dkImageViewDefaults(&imageView, &texture.Image);
     imageView.mipLevelOffset = samplerKey.MinLevel;
@@ -677,10 +697,10 @@ DkResHandle PicaResources::UploadEtc2(const Renderer3ds::PicaTextureView& view, 
     ++mStats.TexturesCreated;
     ++mStats.TexturesEtc2;
     const auto inserted = mTextures.emplace(key, texture).first;
-    return dkMakeTextureHandle(inserted->second.ImageSlot, inserted->second.SamplerSlot);
+    return dkMakeTextureHandle(inserted->second.ImageSlot, samplerSlot);
 }
 
-DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
+DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaImageKey& key,
                                              const ::Sm3dl::Renderer::AzaharTextureReplacement& replacement) {
     const auto& rgba = replacement.Rgba8;
     const uint64_t bytes = static_cast<uint64_t>(replacement.Width) * replacement.Height * 4U;
@@ -702,7 +722,11 @@ DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView&
     }
     std::memcpy(staging.Cpu, rgba->data(), bytes);
     UploadLevel(texture, 0U, replacement.Width, replacement.Height, staging.Gpu);
-    texture.SamplerSlot = SamplerSlot(MakePicaReplacementSamplerKey(view, replacement.Width, replacement.Height));
+    const uint32_t samplerSlot =
+        SamplerSlot(MakePicaReplacementSamplerKey(view, replacement.Width, replacement.Height));
+    texture.SamplerSlot = samplerSlot;
+    texture.ReplacementWidth = replacement.Width;
+    texture.ReplacementHeight = replacement.Height;
     DkImageView imageView;
     dkImageViewDefaults(&imageView, &texture.Image);
     DkImageDescriptor descriptor;
@@ -721,7 +745,7 @@ DkResHandle PicaResources::UploadReplacement(const Renderer3ds::PicaTextureView&
         entry.Valid = false;
         entry.Entry = nullptr;
     }
-    return dkMakeTextureHandle(inserted->second.ImageSlot, inserted->second.SamplerSlot);
+    return dkMakeTextureHandle(inserted->second.ImageSlot, samplerSlot);
 }
 
 DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutView& lut) {

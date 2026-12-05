@@ -257,6 +257,8 @@ class PicaResources {
         DkImage Image{};
         uint32_t ImageSlot = 0;
         uint32_t SamplerSlot = 0;
+        uint32_t ReplacementWidth = 0;
+        uint32_t ReplacementHeight = 0;
         uint64_t Bytes = 0;
         uint64_t LastUsedFrame = 0;
         uint64_t PackHash = 0;          // texture pack identity while its image is still being decoded
@@ -324,8 +326,9 @@ class PicaResources {
     // The texture pack image (larger than the native one) under the replacement key; 0 when not now.
     // config/gl_etc2: ETC1 (and fully opaque ETC1A4) uploaded as ETC2 blocks,
     // every level or none (0: not taken, the RGBA8 path follows).
-    DkResHandle UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key, uint32_t levels);
-    DkResHandle UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaTextureKey& key,
+    DkResHandle UploadEtc2(const Renderer3ds::PicaTextureView& view, const PicaImageKey& key,
+                           const PicaSamplerKey& samplerKey, uint32_t levels);
+    DkResHandle UploadReplacement(const Renderer3ds::PicaTextureView& view, const PicaImageKey& key,
                                   const ::Sm3dl::Renderer::AzaharTextureReplacement& replacement);
     void Evict();
 
@@ -358,14 +361,14 @@ class PicaResources {
     bool mUniformTrim = true;                  // config/gl_uniform_trim ("0" disables)
     bool mAnisotropic = false;                 // config/deko3d_aniso enables 4x AF
     uint64_t mReplacementBytesThisFrame = 0;   // pack uploads are spread over frames
-    std::unordered_map<PicaTextureKey, Texture, PicaTextureKeyHash> mTextures;
+    std::unordered_map<PicaImageKey, Texture, PicaImageKeyHash> mTextures;
     std::unordered_map<uint64_t, Texture> mLuts;
     std::array<TextureL1Entry, 16> mTextureL1{};
     bool mLastLutValid = false;
     uint64_t mLastLutHash = 0;
     DkResHandle mLastLutHandle = 0;
     Texture* mLastLutEntry = nullptr;
-    std::vector<PicaTextureKey> mTextureEvictions;
+    std::vector<PicaImageKey> mTextureEvictions;
     std::vector<uint64_t> mLutEvictions;
     uint64_t mTextureBytes = 0;
     uint64_t mLutBytes = 0;

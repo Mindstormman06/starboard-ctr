@@ -151,6 +151,58 @@ struct PicaTextureKeyHash {
             texture.MinMipLevel, texture.MaxMipLevel};
 }
 
+// Identity of a GPU DkImage + DkImageView in deko3d. Unlike OpenGL, deko3d
+// binds image and sampler descriptors separately, so draws sampling the same
+// content with different wrap/filter/LOD-bias or reloaded at another PICA
+// physical address share one decoded GPU image instead of re-decoding and
+// duplicating VRAM.
+struct PicaImageKey {
+    uint64_t ContentHash = 0;
+    uint16_t Width = 0;
+    uint16_t Height = 0;
+    uint8_t Format = 0;
+    uint8_t Type = 0;
+    uint8_t Levels = 0;
+    uint8_t MinLevel = 0;
+    uint8_t MaxLevel = 0;
+    bool IsReplacement = false;
+
+    bool operator==(const PicaImageKey&) const = default;
+};
+
+struct PicaImageKeyHash {
+    size_t operator()(const PicaImageKey& key) const noexcept {
+        uint64_t value = key.ContentHash;
+        const auto mix = [&](uint64_t part) {
+            value ^= part + 0x9E3779B97F4A7C15ULL + (value << 6U) + (value >> 2U);
+        };
+        mix((static_cast<uint64_t>(key.Width) << 16U) | key.Height);
+        mix((static_cast<uint64_t>(key.Format) << 32U) | (static_cast<uint64_t>(key.Type) << 24U) |
+            (static_cast<uint64_t>(key.Levels) << 16U) | (static_cast<uint64_t>(key.MinLevel) << 8U) |
+            static_cast<uint64_t>(key.MaxLevel) | (static_cast<uint64_t>(key.IsReplacement) << 40U));
+        return static_cast<size_t>(value);
+    }
+};
+
+[[nodiscard]] constexpr PicaImageKey MakePicaImageKey(const Renderer3ds::PicaTextureView& texture,
+                                                      uint64_t contentHash, uint32_t levels,
+                                                      uint8_t minLevel, uint8_t maxLevel) noexcept {
+    return {contentHash,
+            texture.Width,
+            texture.Height,
+            texture.NativeFormat,
+            texture.NativeType,
+            static_cast<uint8_t>(levels),
+            minLevel,
+            maxLevel,
+            false};
+}
+
+[[nodiscard]] constexpr PicaImageKey MakePicaReplacementImageKey(const Renderer3ds::PicaTextureView& texture,
+                                                                 uint64_t contentHash) noexcept {
+    return {contentHash, texture.Width, texture.Height, texture.NativeFormat, texture.NativeType, 1U, 0U, 0U, true};
+}
+
 enum class PicaTextureUse : uint8_t {
     Color,       // RGBA8 image from the decoded mips
     Shadow2D,    // integer Shadow2D image: not in the first version (fallback)

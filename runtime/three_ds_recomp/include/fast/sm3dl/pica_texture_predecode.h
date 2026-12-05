@@ -170,6 +170,13 @@ class PicaPredecodeCache {
         return texture;
     }
 
+    // Backend, when a GPU texture is evicted: forget its key so the plan
+    // worker predecodes it again if the game draws it later.
+    void Forget(const PicaPredecodeKey& key) {
+        std::lock_guard lock(mMutex);
+        mSeen.erase(key);
+    }
+
     struct Stats {
         uint64_t Hits = 0U, Misses = 0U, Evicted = 0U;
         size_t Bytes = 0U, Entries = 0U;

@@ -3790,6 +3790,13 @@ void TrimPicaGlResidency(GfxRenderingAPIOGL::NativePicaState& state,
         glDeleteTextures(1, &found->second.Handle);
         state.TextureBytes -= std::min(state.TextureBytes, found->second.Bytes);
         state.Textures.erase(found);
+        if (key.Type != 2U) {
+            const uint32_t levels = Sm3dl::PicaTextureMipCount(key.Width, key.Height, key.MaxMipLevel);
+            if (levels != 0U) {
+                Sm3dl::SharedPicaPredecodeCache().Forget(
+                    {key.ContentHash, key.Width, key.Height, key.Format, static_cast<uint8_t>(levels)});
+            }
+        }
     }
     state.Counters.TexturesEvicted.fetch_add(state.TextureEvictions.size(),
                                              std::memory_order_relaxed);

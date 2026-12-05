@@ -224,6 +224,21 @@ void TestSamplerAndTextureKeys() {
   Require(!(textureKey == MakePicaTextureKey(other, 0x1234)), "estado do sampler entra na chave (como no GL)");
   PicaTextureKeyHash textureHash;
   Require(textureHash(textureKey) == textureHash(MakePicaTextureKey(view, 0x1234)), "hash de textura estável");
+  auto movedSampler = view;
+  movedSampler.PhysicalAddress = 0x20123400U;
+  movedSampler.NativeWrapS = 0;
+  movedSampler.NativeWrapT = 0;
+  movedSampler.MinLinear = false;
+  movedSampler.MagLinear = false;
+  movedSampler.MipLinear = false;
+  movedSampler.LodBiasRaw = 64;
+  const auto imgKey = MakePicaImageKey(view, 0x1234, 4U, key.MinLevel, key.MaxLevel);
+  const auto imgKeyOther = MakePicaImageKey(movedSampler, 0x1234, 4U, key.MinLevel, key.MaxLevel);
+  PicaImageKeyHash imageHash;
+  Require(imgKey == imgKeyOther && imageHash(imgKey) == imageHash(imgKeyOther),
+          "mesmo conteúdo com outro sampler ou endereço físico partilha a mesma DkImage");
+  Require(!(imgKey == MakePicaImageKey(view, 0x1234, 4U, 0U, 3U)), "view de mips diferente = chave de imagem diferente");
+  Require(!(imgKey == MakePicaReplacementImageKey(view, 0x1234)), "substituição do texture pack tem chave própria");
   Require(ClassifyPicaTexture(view) == PicaTextureUse::Color, "tipo 0 = cor");
   view.NativeType = 2;
   Require(ClassifyPicaTexture(view) == PicaTextureUse::Shadow2D, "tipo 2 no slot 0 = Shadow2D");
