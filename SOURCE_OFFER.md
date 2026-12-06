@@ -1,32 +1,16 @@
 # Corresponding source
 
-Every the port binary release must include the exact corresponding source used
-to build it under `source/`, together with its source commit and dependency
-identities in `release-manifest.json`. Build and installation instructions must
-be sufficient to recreate the distributed runtime and Forge binaries without
-access to a game dump.
+This repository is the complete corresponding source of the port (GPL-3.0-or-later, full text in
+`LICENSES/GPL-3.0.txt`; third-party notices in `LICENSES/README.md`). No built program is
+distributed with it: the build kit (`kit/`) builds the Switch program on the player's own computer
+from the player's own decrypted copy of the game, and the translated game code, the program and the
+SD card folder it makes stay on that computer.
 
-The generic runtime source is separate from the translated title source. Under
-the precompiled release model, `source/titles/` also contains the exact generated
-C++ and a source snapshot for the title's support/wrapper/build tools. The
-catalog binds both to the shipped title DLL. ROM inputs, extracted assets and
-local user data remain excluded. Original-game rights are not relicensed by
-including translated source; see `LICENSE_SCOPE.md`.
+The GPL grant covers this repository's code only. A program built with the kit also contains code
+translated from the player's game; no licence in this repository covers that part. Anyone who
+distributes a program built from this source must offer its corresponding source as section 6 of
+the GPL requires; the commit a program was built from is part of its version (`0.1.0-<commit>`),
+which the Homebrew Menu shows.
 
-The source archive is independently buildable without Git metadata or any
-decompiled title source. CMake reads the recorded source commit from
-`SOURCE_ARCHIVE_MANIFEST.json`, excludes development-only evidence targets when
-their inputs are absent, and still builds the distributed runtime, Forge-facing
-generic module and their verification tests. Developer title rebuilding is
-documented in `docs/SM3DL_PRECOMPILED_RELEASE.md`; users never perform it.
-
-Public releases and their matching source archives are published at
-https://github.com/coccofresco/Sm3dl/releases. Source is supplied directly
-inside every binary package under `source/`; no separate request is required.
-The public source repository is https://github.com/coccofresco/Sm3dl.
-
-The public repository starts from a policy-filtered source snapshot rather than
-the private development history. `SOURCE_ARCHIVE_MANIFEST.json` records the
-original runtime/dependency revisions; `recipes/precompiled-titles.json` records
-the separate title-build revision and source hashes. Use these manifests, not
-the new public Git commit ID, to identify the code paired with a binary release.
+This code descends from TriAevum by coccofresco and Gustavo Henrique Rocha
+(https://github.com/coccofresco/TriAevum), whose history and credits are kept.
