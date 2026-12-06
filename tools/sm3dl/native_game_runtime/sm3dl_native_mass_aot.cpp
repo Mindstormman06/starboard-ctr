@@ -1,7 +1,6 @@
 #include "sm3dl_native_mass_aot.h"
 
 #include "sm3dl_native_a32_memory.h"
-#include "sm3dl_typed_gameplay_bridge.h"
 
 #if defined(SM3DL_NATIVE_GENERATED_MASS_AOT)
 #include "sm3dl_mass_function_boundaries.h"
@@ -128,17 +127,6 @@ const MassAotEntryCatalog& GetMassAotEntryCatalog() {
             }
         }
 #endif
-        std::sort(result.ExcludedBoundaries.begin(),
-                  result.ExcludedBoundaries.end());
-        result.ExcludedBoundaries.erase(
-            std::unique(result.ExcludedBoundaries.begin(),
-                        result.ExcludedBoundaries.end()),
-            result.ExcludedBoundaries.end());
-        const auto typedGameplayEntries =
-            Sm3dlTypedGameplayEntryPoints();
-        result.ExcludedBoundaries.insert(
-            result.ExcludedBoundaries.end(), typedGameplayEntries.begin(),
-            typedGameplayEntries.end());
         std::sort(result.ExcludedBoundaries.begin(),
                   result.ExcludedBoundaries.end());
         result.ExcludedBoundaries.erase(

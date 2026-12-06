@@ -131,11 +131,6 @@ bool ParseSm3dlNativeGameArgs(int argc, char** argv, Sm3dlNativeGameLaunch& laun
                     argv[++index], &launch.UiProfile)) {
                 return false;
             }
-        } else if (arg == "--topscreen-texture-overrides" &&
-                   index + 1 < argc) {
-            launch.TopScreenTextureOverridePackPath = argv[++index];
-        } else if (arg == "--topscreen-config" && index + 1 < argc) {
-            launch.TopScreenConfigPath = argv[++index];
         } else if (arg == "--controls-config" && index + 1 < argc) {
 #if defined(__SWITCH__)
             // devoptab paths (sdmc:/...) are absolute to Horizon even though
@@ -445,38 +440,6 @@ bool ParseSm3dlNativeGameArgs(int argc, char** argv, Sm3dlNativeGameLaunch& laun
     launch.DisableVisualInterpolation =
         launch.GameplayTiming !=
         Sm3dlNativeGame::GameplayTimingMode::Native30Interpolated;
-
-    if (!launch.TopScreenTextureOverridePackPath.empty()) {
-        if (launch.UiProfile != Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-            throw std::runtime_error(
-                "--topscreen-texture-overrides requires --ui-profile "
-                "topscreen");
-        }
-        if (!std::filesystem::is_regular_file(
-                launch.TopScreenTextureOverridePackPath)) {
-            throw std::runtime_error(
-                "TopScreen texture override pack does not exist: " +
-                launch.TopScreenTextureOverridePackPath.string());
-        }
-    }
-
-    if (!launch.TopScreenConfigPath.empty()) {
-        if (launch.UiProfile != Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-            throw std::runtime_error(
-                "--topscreen-config requires --ui-profile topscreen");
-        }
-        if (!std::filesystem::is_regular_file(launch.TopScreenConfigPath)) {
-            throw std::runtime_error(
-                "TopScreen UI config does not exist: " +
-                launch.TopScreenConfigPath.string());
-        }
-        std::string configError;
-        if (!Sm3dlNativeGame::LoadTopScreenUiConfig(
-                launch.TopScreenConfigPath, &launch.TopScreenConfig,
-                &configError)) {
-            throw std::runtime_error(configError);
-        }
-    }
 
     if (launch.ControlConfigPath.empty()) {
         std::filesystem::path runtimePath(launch.Host.ConfigurationPath);

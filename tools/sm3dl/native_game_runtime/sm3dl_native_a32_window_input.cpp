@@ -130,8 +130,6 @@ Sm3dlNativeGame::NativeA32InputFrame
 PollNativeA32Input(Fast::Fast3dWindow &window,
                    bool nativeFrontendTouchEnabled,
                    bool hostGuiVisible,
-                   bool topScreenUiProfile,
-                   bool topScreenFreeCameraEnabled,
                    Sm3dlNativeGame::NativeControlConfigRuntime &controls,
                    const Sm3dlNativeGame::NativeAimProfileTransform
                        &aimTransform,
@@ -357,10 +355,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
 
   const bool sourceUsesMouse =
       config.NativeAimSource == NativeMotionSource::Mouse ||
-      config.NativeAimSource == NativeMotionSource::Automatic ||
-      (topScreenUiProfile && topScreenFreeCameraEnabled &&
-       (config.FreeCameraSource == NativeMotionSource::Mouse ||
-        config.FreeCameraSource == NativeMotionSource::Automatic));
+      config.NativeAimSource == NativeMotionSource::Automatic;
   const bool gameplayMouseEligible = ResolveNativeGameplayMouseOwnership(
       nativeFrontendTouchEnabled, hostGuiVisible, config.MouseEnabled,
       sourceUsesMouse);
@@ -465,8 +460,6 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
         lowerScreenPictureInPicture
             ? Sm3dlNativeGame::NativeA32TouchPresentation::
                   LowerScreenPictureInPicture
-        : topScreenUiProfile
-            ? Sm3dlNativeGame::NativeA32TouchPresentation::TopScreen400x240
             : Sm3dlNativeGame::NativeA32TouchPresentation::
                   NativeLowerScreen320x240);
     frame.Hid.TouchX = touch.X;
@@ -489,10 +482,7 @@ Sm3dlNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
     const Sm3dlNativeGame::NativeA32InputFrame &physical,
     const Sm3dlNativeGame::NativeA32InputTimeline &timeline,
     uint32_t guestFrameIndex, uint32_t runFrameIndex,
-    bool nativeFrontendTouchEnabled,
-    bool topScreenStartRoutingEligible, bool topScreenUiProfile,
     Sm3dlNativeGame::NativeA32PolledButtonLatch &startButtonLatch,
-    Sm3dlNativeGame::TopScreenStartRoutingState &startRoutingState,
     const Sm3dlNativeGame::CtrTitleTouchShortcut *touchShortcut,
     bool touchShortcutAllowed,
     Sm3dlNativeGame::CtrTouchShortcutState *touchShortcutState) {
@@ -511,9 +501,6 @@ Sm3dlNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
       resolved.Hid.Buttons &= ~start;
     }
   }
-  Sm3dlNativeGame::ApplyTopScreenStartRouting(
-      resolved, topScreenUiProfile, topScreenStartRoutingEligible,
-      nativeFrontendTouchEnabled, true, startRoutingState);
   // A title's pad shortcut for a touch-only action (ctr_title_profile.h).
   // After the timeline, so a scripted button press taps as well. This sample
   // is the one the guest refresh consumes.
@@ -523,26 +510,6 @@ Sm3dlNativeGame::NativeA32InputFrame ResolveNativeA32GuestInput(
         *touchShortcutState);
   }
   return resolved;
-}
-
-bool ResolveNativeA32TouchInputEnabled(
-    Sm3dlNativeGame::NativeA32Memory &memory,
-    const Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge &uiLifecycleBridge,
-    bool topScreenUiProfile) {
-  bool nativePausePageActive = false;
-  if (topScreenUiProfile) {
-    Sm3dlNativeGame::TopScreenPauseDrawInputs pauseInputs;
-    nativePausePageActive =
-        Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(memory, &pauseInputs) &&
-        pauseInputs.AnyPageGateActive;
-  }
-  return Sm3dlNativeGame::ResolveNativeA32TouchInputEnabled(
-      topScreenUiProfile,
-      uiLifecycleBridge.NativeTouchPresentationActive(),
-      // A touch on the title also reveals the withheld version choice.
-      uiLifecycleBridge.NativeFrontendPresentationActive() ||
-          uiLifecycleBridge.NativeVersionChoiceAwaitingReveal(),
-      nativePausePageActive);
 }
 
 } // namespace Sm3dlA32Window

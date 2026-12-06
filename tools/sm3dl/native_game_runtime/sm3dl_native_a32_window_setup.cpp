@@ -150,14 +150,9 @@ void NativeA32WindowSession::Setup() {
         "the native process requires the OpenGL or NRI/Vulkan backend");
   }
 
-  topScreenConfigRuntime =
-      std::make_shared<Sm3dlNativeGame::TopScreenUiConfigRuntime>(
-          launch.TopScreenConfigPath, launch.TopScreenConfig);
   controlConfigRuntime =
       std::make_shared<Sm3dlNativeGame::NativeControlConfigRuntime>(
           launch.ControlConfigPath, launch.ControlConfig);
-  activeTopScreenConfig =
-      topScreenConfigRuntime->Snapshot().Config;
 #if defined(__SWITCH__)
   gSwitchUiProfile = Sm3dlNativeGame::Sm3dlUiProfileName(launch.UiProfile);
   gSwitchGameplayTiming =
@@ -184,11 +179,6 @@ void NativeA32WindowSession::Setup() {
                "SM3DL_TITLE_PROFILE title_id=%016llx profile=%s\n",
                static_cast<unsigned long long>(manifest->TitleId.value_or(0U)),
                std::string(titleProfile.Name).c_str());
-  if (!titleProfile.TopScreenUi &&
-      launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-    throw std::runtime_error(
-        "--ui-profile topscreen is unsupported for this title");
-  }
 
   if (!launch.ScenarioId.empty()) {
     scenarioCatalog =
@@ -203,29 +193,6 @@ void NativeA32WindowSession::Setup() {
     std::cout << "sm3dl_native_game: structural scenario " << recipe->Id
               << " selects " << recipe->ScenePath << " entrance "
               << recipe->EntranceIndex << '\n';
-  }
-
-  if (!launch.TopScreenTextureOverridePackPath.empty()) {
-    const auto fontPath = launch.TopScreenTextureOverridePackPath.parent_path() / "font_coverage.zip";
-    if (std::filesystem::is_regular_file(fontPath)) {
-      hdFontsLoaded = hdFonts.Load(fontPath, &error);
-      if (!hdFontsLoaded) std::cerr << "HD font coverage unavailable; re-run Forge: " << error << '\n';
-    }
-  }
-  if (!launch.TopScreenTextureOverridePackPath.empty()) {
-    if (!topScreenTextureOverridePack.Load(
-            launch.TopScreenTextureOverridePackPath, &error)) {
-      throw std::runtime_error("cannot load TopScreen texture overrides: " +
-                               error);
-    }
-    topScreenTextureOverridePackPointer = &topScreenTextureOverridePack;
-#if defined(__SWITCH__)
-    gSwitchTopScreen211Assets =
-        topScreenTextureOverridePack.FindProfileTexture(
-            Sm3dlNativeGame::kTopScreen211MenuAtlasSemantic) != nullptr &&
-        topScreenTextureOverridePack.FindProfileTexture(
-            "sm3dl/topscreen/2.1.1/font_atlas") != nullptr;
-#endif
   }
 
   picaFrontend.SetDiagnosticHistoryEnabled(false);
@@ -351,16 +318,11 @@ void NativeA32WindowSession::Setup() {
   }
 #endif
   auto &frameRatePolicy = frameRatePolicyStorage.emplace(frameRateContract);
-  widescreenProjection.HdFonts = hdFontsLoaded ? &hdFonts : nullptr;
   widescreenProjection.FrameRatePolicy = &frameRatePolicy;
   widescreenProjection.FrameBoundary = frameBoundaryProvider.get();
   widescreenProjection.SceneViewProbe = &sceneViewProbe;
   widescreenProjection.PlayerTimingProbe = &playerTimingProbe;
   widescreenProjection.TemporalEventLedger = &temporalEventLedger;
-  if (frameRateContract.Mode ==
-      Sm3dlNativeGame::GameplayTimingMode::Enhanced60) {
-    widescreenProjection.PlayerTemporalBridge = &playerTemporalBridge;
-  }
   widescreenProjection.CollectExtendedDiagnostics = launch.ExtendedDiagnostics;
   widescreenProjection.ProfileA32Blocks = launch.ProfileA32Blocks;
   widescreenProjection.TraceA32Blocks = !launch.A32BlockTracePath.empty();
@@ -461,137 +423,13 @@ void NativeA32WindowSession::Setup() {
   }
   auto &blockTraceWriter = blockTraceWriterStorage.emplace(
       launch.A32BlockTracePath, widescreenProjection);
-  blockEntryHooks = std::vector<uint32_t>{
-      kMtx4x4BuildFrustum,
-      kMtx4x4BuildOrthographicProjectionRotated,
-      Sm3dlNativeGame::kSm3dlPlayerUpdateEntry,
-      Sm3dlNativeGame::kSm3dlMeshCommandPacketSubmitEntry,
-  };
   const auto frameBoundaryHooks = frameBoundaryProvider->GuestHookPcs();
-  blockEntryHooks.insert(blockEntryHooks.end(), frameBoundaryHooks.begin(),
-                         frameBoundaryHooks.end());
-  const auto actorVisibilityHooks =
-      Sm3dlNativeGame::NativeActorVisibilityHookPcs();
-  blockEntryHooks.insert(blockEntryHooks.end(), actorVisibilityHooks.begin(),
-                         actorVisibilityHooks.end());
-  widescreenProjection.ActorVisibility.Diagnostics =
-      std::getenv("SM3DL_ACTOR_VISIBILITY_DIAGNOSTICS") != nullptr;
+  blockEntryHooks.assign(frameBoundaryHooks.begin(), frameBoundaryHooks.end());
   picaCompositionHooks =
       Sm3dlNativeGame::Sm3dlNativePicaCompositionHookPcs();
   blockEntryHooks.insert(blockEntryHooks.end(),
                          picaCompositionHooks.begin(),
                          picaCompositionHooks.end());
-  if (widescreenProjection.PlayerTemporalBridge != nullptr) {
-    const auto temporalHooks =
-        Sm3dlNativeGame::NativeA32PlayerTemporalHookPcs();
-    blockEntryHooks.insert(blockEntryHooks.end(), temporalHooks.begin(),
-                           temporalHooks.end());
-  }
-  typedGameplayObservableExitHooks =
-      Sm3dlNativeGame::Sm3dlTypedGameplayObservableExitPoints();
-#if !defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
-  blockEntryHooks.insert(blockEntryHooks.end(),
-                         typedGameplayObservableExitHooks.begin(),
-                         typedGameplayObservableExitHooks.end());
-#endif
-  const auto &uiLifecycleEntries =
-      Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge::GuestEntryPoints();
-  blockEntryHooks.insert(blockEntryHooks.end(), uiLifecycleEntries.begin(),
-                         uiLifecycleEntries.end());
-  if (launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-    const std::array topScreenHooks{
-        Sm3dlNativeGame::kTopScreenQuestMaterializedHook,
-        Sm3dlNativeGame::kTopScreenQuestSubmitModelsHook,
-        Sm3dlNativeGame::kTopScreenQuestDrawHook,
-        0x00300588U,
-        0x002FEABCU,
-        0x00311364U,
-        kPauseProjectionPrepare,
-        kPauseUiDraw,
-        kPauseUiDrawReturn,
-        kPauseRendererVisibilityNativeDraw,
-        kPauseIconBuild};
-    // Texture payloads are patched when the native pause owner has loaded
-    // them, before its update can submit HUD or pause draws.
-    blockEntryHooks.push_back(kPauseUiUpdate);
-    blockEntryHooks.insert(blockEntryHooks.end(), topScreenHooks.begin(),
-                           topScreenHooks.end());
-    const std::array topScreenSourcePortHooks{
-        kPauseTouchButtonsDrawCall,
-        kPauseTouchButtonsTouchBranch,
-        kPauseLowerScreenBlock,
-        kPauseUiNativeUpdateCall,
-        kPauseProjectionPrepareCall,
-        kPauseAlternateViewportDrawCall,
-        kPauseConditionalDrawCall,
-        kPauseRoutedCommandCallA,
-        kPauseRoutedCommandCallB,
-        kPauseOverlayViewportDrawCall,
-        kPauseAlternateRendererUpdateCall,
-        kPauseSceneSevenDrawCall,
-        kPauseSceneViewportDrawCall,
-        kPauseSceneFiveDrawCall,
-        Sm3dlNativeGame::kTopScreenSystemPageBoundary,
-        kPauseTouchButtonsHeldDownQuery,
-        kPauseTouchCoordinateUpdateCall,
-        kPauseRendererVisibilityCall,
-        kPauseControllerDrawCall,
-        kTopScreenCameraNormal1Scalar,
-        kTopScreenCameraFovScalar,
-        kTopScreenCameraUpdateEntry,
-        kTopScreenCameraUpdatePatchSite,
-        kTopScreenGameplayCompositionPrefix,
-        Sm3dlNativeGame::kTopScreenPageProjectionUploadCall,
-        Sm3dlNativeGame::kTopScreenItemsPageDrawCall,
-        Sm3dlNativeGame::kTopScreenItemsCursorDrawCallA,
-        Sm3dlNativeGame::kTopScreenItemsCursorDrawCallB,
-    };
-    blockEntryHooks.insert(blockEntryHooks.end(),
-                           topScreenSourcePortHooks.begin(),
-                           topScreenSourcePortHooks.end());
-    for (const auto &contract :
-         Sm3dlNativeGame::TopScreenVerifiedControlFlowContracts()) {
-      blockEntryHooks.push_back(contract.Entry);
-    }
-    for (const auto &contract :
-         Sm3dlNativeGame::TopScreenVerifiedFloatLoadContracts()) {
-      blockEntryHooks.push_back(contract.Entry);
-    }
-    for (const auto pc : Sm3dlNativeGame::TopScreenDungeonMapIconCoordinateSites())
-      blockEntryHooks.push_back(pc);
-    const auto itemHooks = Sm3dlNativeGame::TopScreenItemDispatchEntries();
-    blockEntryHooks.insert(blockEntryHooks.end(), itemHooks.begin(), itemHooks.end());
-    blockEntryHooks.push_back(Sm3dlNativeGame::kTopScreenInputUpdateBoundary);
-  }
-  if (launch.ExtendedDiagnostics) {
-    const std::array diagnosticHooks{
-        kEnMagInit,
-        kEnMagUpdate,
-        kEnMagDraw,
-        kPauseUiUpdate,
-        kPauseUiDraw,
-        kFileSelectUpdate,
-        kFileSelectInit,
-        kFileChooseInit,
-        kPlayTransitionUpdate,
-        kFileSelectActivate,
-        kBlockingQueuePop,
-        kBlockingQueuePush,
-        kRendererCommandQueueProcessPending,
-        kBlockingQueueTryPush,
-        kTaskQueueTakeFirstFromPriority,
-        kTaskQueueEnqueuePriorityNode,
-        kTaskQueueWorkerDrainPriorityNodes,
-        kNngxP3dCallback,
-        kNngxCommonInterruptHandler,
-        kNngxCmdlistCompletionDispatch,
-        kRendererGlobalCallbackAfterLookup,
-    };
-    blockEntryHooks.insert(blockEntryHooks.end(), diagnosticHooks.begin(),
-                           diagnosticHooks.end());
-  }
-  std::sort(blockEntryHooks.begin(), blockEntryHooks.end());
-  if (hdFontsLoaded) blockEntryHooks.push_back(Sm3dlNativeGame::kNativeQbfA4Blit);
   std::sort(blockEntryHooks.begin(), blockEntryHooks.end());
   blockEntryHooks.erase(
       std::unique(blockEntryHooks.begin(), blockEntryHooks.end()),
@@ -659,24 +497,16 @@ void NativeA32WindowSession::Setup() {
       Sm3dlNativeGame::Sm3dlCompiledFunctionEntryPoints(
           enableWholeAot,
           enableCompiledFunctions && enableManualCompiledFunctions);
-  typedGameplayEntries =
-      Sm3dlNativeGame::Sm3dlTypedGameplayEntryPoints();
   if (enableMassAot) {
     const auto massAotEntries = Sm3dlNativeGame::Sm3dlMassAotBlockEntryPoints();
     nativeCandidateEntries.insert(nativeCandidateEntries.end(),
                                   massAotEntries.begin(), massAotEntries.end());
     Sm3dlNativeGame::ResetSm3dlMassAotStats();
   }
-  if (enableCompiledFunctions && !genericTitle) {
-    nativeCandidateEntries.insert(nativeCandidateEntries.end(),
-                                  typedGameplayEntries.begin(),
-                                  typedGameplayEntries.end());
-  }
   if (enableCompiledFunctions) {
     nativeCandidateEntries.insert(nativeCandidateEntries.end(),
                                   compiledFunctionEntries.begin(),
                                   compiledFunctionEntries.end());
-    Sm3dlNativeGame::ResetSm3dlTypedGameplayStats();
     Sm3dlNativeGame::ResetSm3dlCompiledFunctionStats();
     Sm3dlNativeGame::SetSm3dlCompiledFunctionProfilingEnabled(
         launch.ProfileA32Runtime);
@@ -687,140 +517,16 @@ void NativeA32WindowSession::Setup() {
     Sm3dlNativeGame::ResetSm3dlTrueAotBlockStats();
   }
 #if !defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
-  wholeAotObservableExitBlocks.push_back(
-      Sm3dlNativeGame::kSm3dlMeshCommandPacketSubmitEntry);
   wholeAotObservableExitBlocks.insert(
       wholeAotObservableExitBlocks.end(), picaCompositionHooks.begin(),
       picaCompositionHooks.end());
 #endif
-#if !defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
-  if (enableCompiledFunctions && !launch.DisableTypedGameplay) {
-    wholeAotObservableExitBlocks.insert(
-        wholeAotObservableExitBlocks.end(),
-        typedGameplayObservableExitHooks.begin(),
-        typedGameplayObservableExitHooks.end());
-  }
-#endif
-  // Sorted TopScreen entries the product hook owns (product builds only).
-  std::vector<uint32_t> productTopScreenBlocks;
-  if (launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-    topScreenSourcePortBlocks = {
-        kPauseTouchButtonsDrawCall,       kPauseTouchButtonsTouchBranch,
-        kPauseTouchButtonsHeldDownQuery,
-        kPauseLowerScreenBlock,           kPauseUiNativeUpdateCall,
-        kPauseProjectionPrepareCall,
-        kPauseAlternateViewportDrawCall,  kPauseConditionalDrawCall,
-        kPauseRoutedCommandCallA,         kPauseRoutedCommandCallB,
-        kPauseOverlayViewportDrawCall,    kPauseAlternateRendererUpdateCall,
-        kPauseSceneSevenDrawCall,         kPauseSceneViewportDrawCall,
-        kPauseSceneFiveDrawCall,          kPauseUiDrawReturn,
-        Sm3dlNativeGame::kTopScreenSystemPageBoundary,
-        kPauseTouchCoordinateUpdateCall,  kPauseRendererVisibilityCall,
-        kPauseControllerDrawCall,         kTopScreenCameraNormal1Scalar,
-        kTopScreenCameraFovScalar,
-        kTopScreenCameraUpdateEntry,      kTopScreenCameraUpdatePatchSite,
-        kTopScreenTitleLogoFadeHoldPrefix,
-        Sm3dlNativeGame::kTopScreenPageProjectionUploadCall,
-        Sm3dlNativeGame::kTopScreenItemsPageDrawCall,
-        Sm3dlNativeGame::kTopScreenItemsCursorDrawCallA,
-        Sm3dlNativeGame::kTopScreenItemsCursorDrawCallB};
-    for (const auto &contract :
-         Sm3dlNativeGame::TopScreenVerifiedControlFlowContracts()) {
-      topScreenSourcePortBlocks.push_back(contract.Entry);
-    }
-    for (const auto &contract :
-         Sm3dlNativeGame::TopScreenVerifiedFloatLoadContracts()) {
-      topScreenSourcePortBlocks.push_back(contract.Entry);
-    }
-    const auto mapIconSites =
-        Sm3dlNativeGame::TopScreenDungeonMapIconCoordinateSites();
-    topScreenSourcePortBlocks.insert(topScreenSourcePortBlocks.end(),
-                                    mapIconSites.begin(), mapIconSites.end());
-    const auto itemEntries = Sm3dlNativeGame::TopScreenItemDispatchEntries();
-    topScreenSourcePortBlocks.insert(topScreenSourcePortBlocks.end(),
-                                    itemEntries.begin(), itemEntries.end());
-    topScreenSourcePortBlocks.push_back(kTopScreenGameplayCompositionPrefix);
-    topScreenSourcePortBlocks.push_back(Sm3dlNativeGame::kTopScreenInputUpdateBoundary);
-    // These source ports are reached from inside large AOT regions. Make
-    // their native entries observable so execution returns to the dispatcher
-    // before applying the typed replacement. Keep this list sorted because
-    // the whole-AOT block-entry callback uses binary_search.
-    const std::array topScreenObservableExitBlocks{
-        kTopScreenCameraNormal1Scalar,
-        kTopScreenCameraUpdateEntry,
-        kTopScreenGameplayCompositionPrefix,
-        kTopScreenTitleLogoFadeHoldPrefix,
-    };
-#if !defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
-    wholeAotObservableExitBlocks.insert(
-        wholeAotObservableExitBlocks.end(),
-        topScreenObservableExitBlocks.begin(),
-        topScreenObservableExitBlocks.end());
-#else
-    // The product runs the same TopScreen source port as developer builds:
-    // every block is an observable exit of the whole-AOT graph, because the
-    // product keeps whole-AOT execution through pause routes.
-    wholeAotObservableExitBlocks.insert(wholeAotObservableExitBlocks.end(),
-                                       topScreenObservableExitBlocks.begin(),
-                                       topScreenObservableExitBlocks.end());
-    wholeAotObservableExitBlocks.insert(wholeAotObservableExitBlocks.end(),
-                                       topScreenSourcePortBlocks.begin(),
-                                       topScreenSourcePortBlocks.end());
-    productTopScreenBlocks = topScreenSourcePortBlocks;
-    productTopScreenBlocks.push_back(kPauseRendererVisibilityNativeDraw);
-    productTopScreenBlocks.insert(productTopScreenBlocks.end(), itemEntries.begin(),
-                                  itemEntries.end());
-    std::sort(productTopScreenBlocks.begin(), productTopScreenBlocks.end());
-    // The whole-AOT graph reports only its block starts: a hook or resume pc
-    // that is not an entry of the title module would silently never run.
-    // tools/sm3dl/native_a32_runtime/whole_aot_observed_sites.json makes the
-    // generator start a block at each of them.
-    {
-      std::vector<uint32_t> required = productTopScreenBlocks;
-      for (const auto &contract :
-           Sm3dlNativeGame::TopScreenVerifiedControlFlowContracts())
-        required.push_back(contract.Target);
-      for (const auto &contract :
-           Sm3dlNativeGame::TopScreenVerifiedFloatLoadContracts())
-        required.push_back(contract.Entry + 4U);
-      for (const auto pc : mapIconSites)
-        required.push_back(pc + 4U);
-      required.push_back(kTopScreenCameraFovScalar + 4U);
-      const auto entries = Sm3dlNativeGame::Sm3dlWholeAotEntryPoints();
-      std::vector<uint32_t> sortedEntries(entries.begin(), entries.end());
-      std::sort(sortedEntries.begin(), sortedEntries.end());
-      std::string missing;
-      for (const uint32_t pc : required) {
-        if (!std::binary_search(sortedEntries.begin(), sortedEntries.end(), pc)) {
-          char text[16];
-          std::snprintf(text, sizeof(text), " 0x%08X", pc);
-          missing += text;
-        }
-      }
-      if (!missing.empty())
-        throw std::runtime_error(
-            "the title module does not start a block at the TopScreen sites" + missing +
-            "; rebuild it with whole_aot_observed_sites.json");
-    }
-#endif
-    wholeAotObservableExitBlocks.push_back(Sm3dlNativeGame::kTopScreenInputUpdateBoundary);
-    wholeAotObservableExitBlocks.push_back(kPauseRendererVisibilityNativeDraw);
-    wholeAotObservableExitBlocks.insert(wholeAotObservableExitBlocks.end(),
-                                       itemEntries.begin(), itemEntries.end());
-    nativeCandidateEntries.insert(nativeCandidateEntries.end(),
-                                  topScreenSourcePortBlocks.begin(),
-                                  topScreenSourcePortBlocks.end());
-  }
   if (genericTitle) {
-    // Só os ganchos da fronteira de quadro do perfil (o do GSP não pede
-    // nenhum): todos os outros são PCs do SM3DL (projeção, PlayState,
-    // composição PICA, UI, typed gameplay, diagnósticos).
     blockEntryHooks.assign(frameBoundaryHooks.begin(), frameBoundaryHooks.end());
     // Frame interpolation: this title's view matrix is in c90-c92.
     Sm3dlNativeGame::SetSm3dlPicaVisualNw4cViewMatrixUniforms(true);
     std::sort(blockEntryHooks.begin(), blockEntryHooks.end());
     picaCompositionHooks = {};
-    typedGameplayObservableExitHooks = {};
     wholeAotObservableExitBlocks.clear();
   }
   std::sort(wholeAotObservableExitBlocks.begin(),
@@ -864,20 +570,10 @@ void NativeA32WindowSession::Setup() {
   auto &process = processStorage.emplace(
       Sm3dlNativeGame::Sm3dlNativeA32Registry(), hostServices);
   widescreenProjection.TraceMemory = &process.Memory();
-  widescreenProjection.ActorVisibility.HostMemory = &process.Memory();
   process.Memory().EnableWriteTraceFingerprint(
       widescreenProjection.TraceA32Blocks);
-  auto &uiLifecycleBridge = uiLifecycleBridgeStorage.emplace(
-      process.Memory());
-  uiLifecycleBridge.SetTopScreenConfig(activeTopScreenConfig);
-  uiLifecycleBridge.SetVersionChoiceRevealRequired(
-      launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen);
-  widescreenProjection.UiLifecycleBridge = &uiLifecycleBridge;
   widescreenProjection.PicaCompositionDomain = &picaCompositionDomain;
   widescreenProjection.PicaCompositionTracker = &picaCompositionTracker;
-  widescreenProjection.TopScreenUiProfile =
-      launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen;
-  widescreenProjection.TopScreenConfig = activeTopScreenConfig;
   const bool blockEntryForAll =
       launch.ProfileA32Blocks || widescreenProjection.TraceA32Blocks;
   if (guestProfiler.Active()) {
@@ -901,9 +597,6 @@ void NativeA32WindowSession::Setup() {
       Sm3dlNativeGame::BuildSm3dlMassAotPcFilter(
           wholeAotObservableExitBlocks, false),
       &process.Memory(),
-      {static_cast<float>(frameRateContract.NativeUpdateRate),
-       &frameRatePolicy.GameplayClock().Context()},
-      enableCompiledFunctions && !launch.DisableTypedGameplay && !genericTitle,
       enableMassAot,
       enableCompiledFunctions,
       enableWholeAot,
@@ -931,54 +624,7 @@ void NativeA32WindowSession::Setup() {
   }
 #endif
   nativeCandidateDispatch.LibraryNatives = std::move(libraryNatives);
-  nativeCandidateDispatch.TopScreenUiProfile =
-      launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen;
-  // After the rebuild above, which would discard an earlier assignment.
-  nativeCandidateDispatch.ProductTopScreenBlocks = std::move(productTopScreenBlocks);
-  if (nativeCandidateDispatch.TopScreenUiProfile) {
-    // Depuração: força o Game Over depois de N segundos de jogo (o texto do
-    // arquivo é N; vazio = 10). Sem o arquivo/variável, nada muda.
-#if defined(__SWITCH__)
-    std::ifstream debugGameOver("sdmc:/switch/sm3dl/config/debug_force_game_over");
-    if (debugGameOver) {
-      std::string text;
-      std::getline(debugGameOver, text);
-      nativeCandidateDispatch.TopScreenDebugGameOver.RequiredCalls =
-          Sm3dlNativeGame::ParseTopScreenDebugGameOverCalls(text);
-    }
-#else
-    if (const char *text = std::getenv("SM3DL_DEBUG_FORCE_GAME_OVER"))
-      nativeCandidateDispatch.TopScreenDebugGameOver.RequiredCalls =
-          Sm3dlNativeGame::ParseTopScreenDebugGameOverCalls(text);
-#endif
-  }
-  widescreenProjection.TopScreenInput =
-      &nativeCandidateDispatch.TopScreenInput;
-  widescreenProjection.TopScreenInputClock =
-      &nativeCandidateDispatch.TopScreenInputClock;
-  widescreenProjection.ObservedExitPc = &nativeCandidateDispatch.ObservedExitPc;
-  nativeCandidateDispatch.TopScreenPausePageRedrawActive =
-      &widescreenProjection.TopScreenPausePageRedrawActive;
-  widescreenProjection.TopScreenItems = &nativeCandidateDispatch.TopScreenItems;
-  // After the dispatch state is rebuilt: an earlier pointer would name the
-  // free camera that assignment destroyed.
-  widescreenProjection.DevFreeCamera = nativeCandidateDispatch.DevFreeCamera.get();
-  nativeCandidateDispatch.TopScreenItems.TraceEnabled = launch.ExtendedDiagnostics;
-  nativeCandidateDispatch.UiLifecycleBridge = &uiLifecycleBridge;
   nativeCandidateDispatch.PicaCompositionDomain = &picaCompositionDomain;
-  nativeCandidateDispatch.TopScreenPauseProjection =
-      &uiLifecycleBridge.TopScreenPauseProjection();
-  nativeCandidateDispatch.TopScreenConfig = &activeTopScreenConfig;
-  Sm3dlNativeGame::ApplyTopScreenFreeCameraConfig(
-      nativeCandidateDispatch.TopScreenCamera.Camera, activeTopScreenConfig);
-  appliedTopScreenConfigRevision =
-      topScreenConfigRuntime->Snapshot().Revision;
-  widescreenProjection.TopScreenPauseTargetRoute =
-      &nativeCandidateDispatch.TopScreenPauseRoute;
-  widescreenProjection.TopScreenTouchCoordinateRoute =
-      &nativeCandidateDispatch.TopScreenTouchCoordinateRoute;
-  widescreenProjection.WholeAotObservableExitPcs =
-      wholeAotObservableExitBlocks;
   process.SetTimingEnabled(launch.ProfileA32Runtime);
   // Guest time per guest thread in logs/perf.txt (config/gpu_timing or
   // config/thread_timing): which thread the audio chain runs on and its cost.
@@ -993,11 +639,6 @@ void NativeA32WindowSession::Setup() {
     process.SetNativeBlockCallback(&ExecuteNativeCandidate,
                                    &nativeCandidateDispatch);
   }
-#else
-  if (nativeCandidateDispatch.TopScreenUiProfile) {
-    process.SetNativeBlockCallback(&ExecuteProductTopScreenHook,
-                                   &nativeCandidateDispatch);
-  }
 #endif
   if (!Sm3dlNativeGame::MountNativeA32ProcessImage(
           process, *manifest, std::filesystem::path{}, &error)) {
@@ -1010,12 +651,6 @@ void NativeA32WindowSession::Setup() {
   picaMemoryRegions = BuildPicaMemoryRegions(*manifest);
   const auto &picaMemoryView = picaMemoryViewStorage.emplace(
       process.Memory(), picaMemoryRegions);
-  if (topScreenTextureOverridePackPointer != nullptr) {
-    topScreenTextureOverrideRuntime.emplace(topScreenTextureOverridePack,
-                                            picaMemoryView);
-    widescreenProjection.TopScreenTextureOverrides =
-        &*topScreenTextureOverrideRuntime;
-  }
   auto &submissionQueue = submissionQueueStorage.emplace(
       picaMemoryView, true);
   // Generated title code links its own checked memory helpers. Only a module
@@ -1039,18 +674,6 @@ void NativeA32WindowSession::Setup() {
         });
   }
   copyWriteObserverLifetime.emplace(process.Memory());
-  if (hdFontsLoaded) submissionQueue.SetTextureSnapshotTransform(
-      [&](const Sm3dlNativeGame::Sm3dlPicaTextureState& texture,
-          Sm3dlNativeGame::Sm3dlPicaResourceSnapshot& resource) {
-        hdFonts.Resolve(picaMemoryView, texture, resource);
-      });
-  if (topScreenTextureOverrideRuntime.has_value()) {
-    submissionQueue.SetTexturePayloadTransform(
-        [&](const Sm3dlNativeGame::Sm3dlPicaTextureState &texture,
-            std::span<std::uint8_t> payload) {
-          topScreenTextureOverrideRuntime->Transform(texture, payload);
-        });
-  }
   submissionQueue.SetRuntimeProfilingEnabled(launch.ProfileA32Runtime);
   picaFrontend.SetPacketSink(&submissionQueue);
   // Single-screen presentation (ctr_single_screen.h), for the titles whose
@@ -1310,48 +933,6 @@ void NativeA32WindowSession::Setup() {
   // Controls, HUD and Game (Save states, Language) after the graphics tabs.
   applicationSettingsTabs.push_back(Sm3dlNativeGame::CreateSceneEnvironmentPanel(sceneEnvironment));
 #if defined(SM3DL_DEVELOPER_TOOLS)
-  if (const char *tour = std::getenv("SM3DL_DEV_FREECAM_TOUR"); tour != nullptr && *tour != '\0') {
-    std::string text = tour;
-    size_t start = 0;
-    while (start < text.size()) {
-      const size_t end = std::min(text.find(';', start), text.size());
-      DevFreeCameraTourPose pose;
-      std::string entry = text.substr(start, end - start);
-      if (!entry.empty() && entry.front() == '@') {
-        pose.Absolute = true;
-        entry.erase(0, 1);
-      }
-      if (std::sscanf(entry.c_str(), "%f,%f,%f,%f,%f", &pose.Forward, &pose.Right, &pose.Up, &pose.Yaw,
-                      &pose.Pitch) == 5)
-        devTourPoses.push_back(pose);
-      start = end + 1;
-    }
-    const char *out = std::getenv("SM3DL_DEV_FREECAM_TOUR_OUT");
-    devTourDirectory = out != nullptr ? std::filesystem::path(out) : std::filesystem::current_path();
-    std::filesystem::create_directories(devTourDirectory);
-    // A boot warp point is noticed when it is requested (UpdateDevFreeCameraTour).
-    devTourAfterWarp = std::getenv("SM3DL_DEV_WARP") != nullptr;
-    std::fprintf(stderr, "SM3DL_DEV_FREECAM_TOUR poses=%zu out=%s\n", devTourPoses.size(),
-                 devTourDirectory.string().c_str());
-  }
-  if (const char *lab = std::getenv("SM3DL_DEV_LAB"); lab != nullptr && *lab != '\0') {
-    devLab = std::make_unique<Sm3dlNativeGame::DevLabChannel>(lab);
-    std::fprintf(stderr, "SM3DL_DEV_LAB %s\n", lab);
-  }
-#if defined(__SWITCH__)
-  // No environment on the console/emulator: config/dev_lab turns the channel
-  // on in sdmc:/switch/sm3dl/lab (warps in one session, e.g. a shader sweep).
-  else {
-    std::error_code devLabError;
-    if (std::filesystem::exists("sdmc:/switch/sm3dl/config/dev_lab", devLabError) && !devLabError) {
-      devLab = std::make_unique<Sm3dlNativeGame::DevLabChannel>("sdmc:/switch/sm3dl/lab");
-    }
-  }
-#endif
-  if (const char *emitters = std::getenv("SM3DL_DEV_EMITTERS"); emitters != nullptr && *emitters != '\0') {
-    devEmitterLog = std::make_unique<Sm3dlNativeGame::NativeEmitterInventoryLog>(emitters);
-    std::fprintf(stderr, "SM3DL_DEV_EMITTERS %s\n", emitters);
-  }
   // Agents edit scene profiles on disk while the game runs.
   if (const char *reload = std::getenv("SM3DL_ENVIRONMENT_HOT_RELOAD"); reload != nullptr && *reload != '0') {
     sceneEnvironment->SetHotReload(true);
@@ -1360,77 +941,13 @@ void NativeA32WindowSession::Setup() {
 #endif
   applicationSettingsTabs.push_back(
       Sm3dlNativeGame::CreateNativeControlsSettingsPanel(
-          controlConfigRuntime,
-          launch.UiProfile ==
-                  Sm3dlNativeGame::Sm3dlUiProfile::TopScreen
-              ? topScreenConfigRuntime
-              : nullptr));
-  if (launch.UiProfile ==
-      Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-    applicationSettingsTabs.push_back(
-        Sm3dlNativeGame::CreateTopScreenSettingsPanel(
-            topScreenConfigRuntime));
-  }
+          controlConfigRuntime));
   applicationSettingsTabs.push_back(
       Sm3dlNativeGame::CreateSavestatePanel(savestateLibrary));
   applicationSettingsTabs.push_back(Sm3dlNativeGame::CreateGameLanguagePanel(languageSettings));
 #if defined(__SWITCH__)
   applicationSettingsTabs.push_back(
       Sm3dlNativeGame::CreateVideoSettingsPanel("sdmc:/switch/sm3dl/config"));
-#endif
-#if defined(SM3DL_DEVELOPER_TOOLS)
-  devWarp = std::make_shared<Sm3dlNativeGame::DevWarpRuntime>(
-      std::filesystem::path(launch.Host.ConfigurationPath).parent_path() / "developer-tools.json");
-#if defined(__SWITCH__)
-  {
-    // The input bench (sm3dl_input_bench.h): replay wins over record.
-    using Bench = Sm3dlNativeGame::InputBench;
-    std::error_code ignored;
-    const std::filesystem::path root = "sdmc:/switch/sm3dl";
-    if (std::filesystem::exists(root / "config" / "bench_replay", ignored)) {
-      try {
-        inputBench = Bench(Bench::Mode::Replay,
-                           Sm3dlNativeGame::NativeA32InputTimeline::LoadFile(root / "bench" / "input.json"));
-      } catch (const std::exception &exception) {
-        std::ofstream(root / "logs" / "bench_status.txt", std::ios::trunc)
-            << "failed " << exception.what() << '\n';
-      }
-    } else if (std::filesystem::exists(root / "config" / "bench_record", ignored)) {
-      inputBench = Bench(Bench::Mode::Record);
-    }
-  }
-#endif
-  applicationSettingsTabs.push_back(
-      Sm3dlNativeGame::CreateDevToolsPanel(devWarp, nativeCandidateDispatch.DevFreeCamera,
-                                           languageSettings->BootLanguage()));
-  // Scripted check of the Better list without the menu:
-  // SM3DL_DEV_WARP=<scene>:<entrance>:<child|adult>:<day|night> (list
-  // indices), requested when gameplay first starts.
-  // SM3DL_DEV_FREECAM=<x>,<y>,<z>,<yaw>,<pitch>: the free camera at a fixed
-  // pose from the start (degrees; yaw 0 faces +Z, pitch positive up).
-  if (const char *pose = std::getenv("SM3DL_DEV_FREECAM")) {
-    std::array<float, 3> eye{};
-    float yaw = 0.0F, pitch = 0.0F;
-    if (std::sscanf(pose, "%f,%f,%f,%f,%f", &eye[0], &eye[1], &eye[2], &yaw, &pitch) != 5)
-      throw std::runtime_error("SM3DL_DEV_FREECAM must be <x>,<y>,<z>,<yaw>,<pitch>");
-    nativeCandidateDispatch.DevFreeCamera->SetPose(eye, yaw, pitch);
-    std::fprintf(stderr, "SM3DL_DEV_FREECAM pose=%.1f,%.1f,%.1f yaw=%.1f pitch=%.1f\n", eye[0], eye[1], eye[2], yaw, pitch);
-  }
-  if (const char *script = std::getenv("SM3DL_DEV_WARP")) {
-    int scene = -1, entrance = -1;
-    char age[8]{}, time[8]{};
-    const auto scenes = Sm3dlNativeGame::DevWarpBetterScenes();
-    if (std::sscanf(script, "%d:%d:%7[a-z]:%7[a-z]", &scene, &entrance, age, time) != 4 || scene < 0 ||
-        scene >= static_cast<int>(scenes.size()) || entrance < 0 ||
-        entrance >= static_cast<int>(scenes[static_cast<size_t>(scene)].Count)) {
-      throw std::runtime_error("SM3DL_DEV_WARP must be <scene>:<entrance>:<child|adult>:<day|night>");
-    }
-    devWarp->WarpTo(Sm3dlNativeGame::DevWarpBetterEntrances()[scenes[static_cast<size_t>(scene)].First +
-                                                               static_cast<size_t>(entrance)],
-                    std::string_view(age) == "adult" ? Sm3dlNativeGame::DevWarpAge::Adult
-                                                     : Sm3dlNativeGame::DevWarpAge::Child,
-                    std::string_view(time) == "night");
-  }
 #endif
   Fast::Sm3dl::InstallGraphicsSettingsPanelTabs(
       std::move(applicationSettingsTabs));
@@ -1489,30 +1006,6 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
   WriteSwitchBootStage("opengl_renderer_initialized");
 #endif
-  auto &nativeUiTextureProvider = nativeUiTextureProviderStorage.emplace(
-      picaMemoryView, topScreenTextureOverridePackPointer);
-  if (hdFontsLoaded) nativeUiTextureProvider.SetGeneratedTextureTransform(
-      [&](const Sm3dlNativeGame::Sm3dlPicaTextureState& texture,
-          Sm3dlNativeGame::Sm3dlPicaResourceSnapshot& resource) {
-        hdFonts.Resolve(picaMemoryView, texture, resource);
-      });
-  auto &ocarinaText = ocarinaTextStorage.emplace(process.Memory(), nativeUiTextureProvider);
-  nativeCandidateDispatch.OcarinaText = &ocarinaText;
-  widescreenProjection.OcarinaText = &ocarinaText;
-  auto &pauseTransaction = pauseTransactionStorage.emplace(process.Memory());
-  nativeCandidateDispatch.PauseTransaction = &pauseTransaction;
-  widescreenProjection.PauseTransaction = &pauseTransaction;
-  auto &systemPage = systemPageStorage.emplace(process.Memory());
-  nativeCandidateDispatch.SystemPage = &systemPage;
-  widescreenProjection.SystemPage = &systemPage;
-  auto &itemDescription = itemDescriptionStorage.emplace(process.Memory());
-  nativeCandidateDispatch.ItemDescription = &itemDescription;
-  widescreenProjection.ItemDescription = &itemDescription;
-  auto &wideItems = wideItemsStorage.emplace(process.Memory());
-  nativeCandidateDispatch.WideItems = &wideItems;
-  auto &uiRenderBackend = uiRenderBackendStorage.emplace(api);
-  auto &n64UiRenderer = n64UiRendererStorage.emplace(uiRenderBackend,
-                                               &ocarinaText);
   window.SetTextureFilter(Fast::FILTER_LINEAR);
   inputTimeline = Sm3dlNativeGame::NativeA32InputTimeline::LoadFile(
       launch.Host.InputTimelinePath);
@@ -1660,8 +1153,6 @@ void NativeA32WindowSession::Setup() {
     ApplyLoadedSavestateSettings(restoredRuntime, launch.LoadStateWithSettings);
     if (restoredRuntime.HostSettingsAvailable)
       initialStateHostSettings = restoredRuntime.HostSettingsJson;
-    Sm3dlNativeGame::ResetSm3dlTypedGameplayTransientState();
-    hdFonts.Reset();
     const auto restoredGravity = hostServices.HidRuntimeProfile().LastAccelerometer;
     nativeControlPollingState.VirtualMotion.RestoreGravity(
         {static_cast<float>(restoredGravity[0]), static_cast<float>(restoredGravity[1]),
@@ -1676,7 +1167,6 @@ void NativeA32WindowSession::Setup() {
     processResult.Kind = static_cast<Sm3dlNativeGame::NativeA32ProcessRunKind>(
         restoredRuntime.ProcessRunKind);
     RestoreSavestateTiming(restoredRuntime);
-    ApplySelectedUiProfile();
     if (!api.ResetPicaState(&error)) {
       throw std::runtime_error(
           "native PICA reset before initial savestate restore failed: " +
@@ -1692,7 +1182,6 @@ void NativeA32WindowSession::Setup() {
     RestoreSavestatePicaColorTargets(restoredRuntime);
     RestoreSavestatePicaPresentationState(restoredRuntime);
     RestoreSavestatePicaVisualReplayState(restoredRuntime);
-    RestoreSavestateTopScreenTemporalState(restoredRuntime);
     ++savestateStats.LoadCount;
     savestateStats.LoadBytes += ioResult.FileBytes;
     savestateStats.LoadSeconds += SecondsSince(phaseStart);
@@ -1703,7 +1192,6 @@ void NativeA32WindowSession::Setup() {
               << frameCount << " from " << launch.LoadStatePath.string()
               << '\n';
   } else {
-    ApplySelectedUiProfile();
 #if defined(__SWITCH__)
     WriteSwitchBootStage("initial_guest_dispatch");
 #endif
@@ -1826,18 +1314,6 @@ void NativeA32WindowSession::Setup() {
   guestInterpolationEnabled = visualInterpolationEnabled;
   lastPresentationTime = std::chrono::steady_clock::now();
   picaPresentationScheduler.SetTimingEnabled(launch.ExtendedDiagnostics);
-#if defined(__SWITCH__)
-  // config/skip_bottom_screen (TopScreen only; absent = drawn as before):
-  // the lower screen is never shown in that profile
-  // (sm3dl_native_bottom_screen_skip.h).
-  {
-    std::error_code skipBottomError;
-    picaPresentationScheduler.SetSkipBottomScreen(
-        launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen &&
-        std::filesystem::exists("sdmc:/switch/sm3dl/config/skip_bottom_screen",
-                                skipBottomError));
-  }
-#endif
   api.SetPicaPhysicalMemoryAccess(
       [&](uint32_t address, std::span<uint8_t> bytes) {
         RequireStoppedGuest();
@@ -2182,59 +1658,6 @@ void NativeA32WindowSession::Setup() {
 #endif
 }
 
-void NativeA32WindowSession::ApplyTopScreenConfigSnapshot() {
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
-  const auto snapshot = topScreenConfigRuntime->Snapshot();
-  if (snapshot.Revision == appliedTopScreenConfigRevision) {
-    return;
-  }
-  activeTopScreenConfig = snapshot.Config;
-  appliedTopScreenConfigRevision = snapshot.Revision;
-  uiLifecycleBridge.SetTopScreenConfig(activeTopScreenConfig);
-  widescreenProjection.TopScreenConfig = activeTopScreenConfig;
-  Sm3dlNativeGame::ApplyTopScreenFreeCameraConfig(
-      nativeCandidateDispatch.TopScreenCamera.Camera,
-      activeTopScreenConfig);
-  if (!activeTopScreenConfig.FreeCameraEnabled) {
-    nativeCandidateDispatch.TopScreenCameraInput.Reset();
-  }
-}
-
-void NativeA32WindowSession::SetTopScreenSessionMinimapVisible(bool visible) {
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
-  activeTopScreenConfig.MinimapVisible = visible;
-  uiLifecycleBridge.SetTopScreenConfig(activeTopScreenConfig);
-  widescreenProjection.TopScreenConfig = activeTopScreenConfig;
-}
-
-void NativeA32WindowSession::ApplySelectedUiProfile() {
-  auto &process = *processStorage;
-  if (launch.UiProfile != Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-    return;
-  }
-  Sm3dlNativeGame::TopScreenLayoutApplyStats layoutStats;
-  if (!Sm3dlNativeGame::ApplyTopScreenVerifiedLayout(process.Memory(),
-                                                     &layoutStats, &error)) {
-    throw std::runtime_error(
-        "TopScreen source-port layout rejected the process image: " + error);
-  }
-  Sm3dlNativeGame::TopScreenRuntimeGeometryApplyStats geometryStats;
-  if (layoutStats.WordsChanged != 0U &&
-      !Sm3dlNativeGame::RebindTopScreenVerifiedRuntimeGeometry(
-          process.Memory(), &geometryStats, &error)) {
-    throw std::runtime_error(
-        "TopScreen source-port runtime geometry rejected the process "
-        "image: " +
-        error);
-  }
-  std::cout << "TopScreen source-port layout: contracts="
-            << layoutStats.ContractsChecked
-            << " words=" << layoutStats.WordsWritten
-            << " changed_words=" << layoutStats.WordsChanged
-            << " rebound_streams=" << geometryStats.StreamsRebound
-            << " rebound_quads=" << geometryStats.QuadsRebound << '\n';
-}
-
 void NativeA32WindowSession::UpdateScenePresentation() {
   auto &window = *windowPointer;
   uint32_t sceneWidth = std::max<uint32_t>(1, window.GetWidth());
@@ -2258,25 +1681,10 @@ void NativeA32WindowSession::UpdateScenePresentation() {
       Fast::Sm3dl::ResolveScenePresentationPolicy(sceneWidth, sceneHeight);
   const auto graphics = Fast::Sm3dl::GraphicsSettingsRuntime::Instance().Snapshot();
   widescreenProjection.Projection.FovMultiplier = graphics.FovMultiplier;
-  auto &visibility = widescreenProjection.ActorVisibility;
-  visibility.ExtendedDrawDistance = graphics.ExtendedDrawDistance;
-  visibility.Presentation = widescreenProjection.Projection.Presentation;
-  visibility.FovMultiplier = graphics.FovMultiplier;
 }
 
 bool NativeA32WindowSession::WidescreenMenuCornersActive() {
-  if (apiPointer == nullptr || windowPointer == nullptr ||
-      std::string_view(apiPointer->GetName()) != "OpenGL" ||
-      !nativeCandidateDispatch.TopScreenUiProfile ||
-      !uiLifecycleBridgeStorage.has_value() ||
-      !uiLifecycleBridgeStorage->NativeFrontendPresentationActive() ||
-      !Fast::Sm3dl::GlWidescreenEnabled() ||
-      !Fast::Sm3dl::GlWidescreenMenusEnabled() ||
-      !Fast::Sm3dl::GlWidescreenMenuCornersEnabled()) {
-    return false;
-  }
-  auto &window = *windowPointer;
-  return Fast::Sm3dl::GlWidescreenFactor(window.GetWidth(), window.GetHeight()) > 1.0F;
+  return false;
 }
 
 Fast::Sm3dl::FrameRateMode NativeA32WindowSession::EffectiveFrameRateMode() const {

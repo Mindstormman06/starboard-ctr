@@ -268,17 +268,10 @@ sm3dl_target_defaults(sm3dl_native_pica_submission_tests FOLDER Tests)
 
 add_library(sm3dl_native_pica_composition STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_composition.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_a32_lighting.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_a32_fire_emitters.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_light_selection.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_static_emitters.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_room_shadow_shell.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_interior_sun_prebuild.cpp
 )
-set_source_files_properties(
-    tools/sm3dl/native_game_runtime/sm3dl_native_a32_lighting.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_pica_composition_tests.cpp
-    PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/decomp_support/include")
 target_include_directories(sm3dl_native_pica_composition PUBLIC
     tools/sm3dl/native_game_runtime
     tools/sm3dl/native_pica_frontend
@@ -292,26 +285,6 @@ target_compile_options(sm3dl_native_pica_composition PRIVATE
     "${WARNING_OVERRIDE}")
 sm3dl_target_defaults(sm3dl_native_pica_composition NO_WARNING_OVERRIDE FOLDER Tools)
 
-add_executable(sm3dl_native_pica_composition_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_native_pica_composition_tests.cpp
-)
-
-  add_executable(sm3dl_native_room_shadow_shell_tests EXCLUDE_FROM_ALL
-      tools/sm3dl/native_game_runtime/sm3dl_native_room_shadow_shell_tests.cpp)
-  target_link_libraries(sm3dl_native_room_shadow_shell_tests PRIVATE sm3dl_native_pica_composition)
-  sm3dl_target_defaults(sm3dl_native_room_shadow_shell_tests FOLDER Tests)
-target_link_libraries(sm3dl_native_pica_composition_tests PRIVATE
-    sm3dl_native_pica_composition)
-target_compile_options(sm3dl_native_pica_composition_tests PRIVATE
-    "${WARNING_OVERRIDE}")
-if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    target_compile_definitions(sm3dl_native_pica_composition_tests PRIVATE
-        NOMINMAX)
-    set_property(TARGET sm3dl_native_pica_composition_tests PROPERTY
-        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-endif()
-set_property(TARGET sm3dl_native_pica_composition_tests PROPERTY FOLDER Tests)
-
 add_library(sm3dl_native_pica_vulkan_plan STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_plan.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_visual_frame.cpp
@@ -324,12 +297,6 @@ target_include_directories(sm3dl_native_pica_vulkan_plan PUBLIC
 target_link_libraries(sm3dl_native_pica_vulkan_plan PUBLIC
     sm3dl_native_pica_submission sm3dl_renderer_texture_decode)
 sm3dl_target_defaults(sm3dl_native_pica_vulkan_plan FOLDER Tools)
-
-add_executable(sm3dl_native_pica_temporal_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_native_pica_temporal_tests.cpp)
-target_link_libraries(sm3dl_native_pica_temporal_tests PRIVATE
-    sm3dl_native_pica_composition sm3dl_native_pica_vulkan_plan)
-sm3dl_target_defaults(sm3dl_native_pica_temporal_tests FOLDER Tests)
 
 add_executable(sm3dl_native_pica_deferred_plan_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_deferred_plan_tests.cpp
