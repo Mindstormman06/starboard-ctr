@@ -222,7 +222,10 @@ if not ignore_fp and m.get("runtime_fingerprint") != expected_fp:
     raise SystemExit(1)
 if not (root / m.get("unwind_obj", "")).is_file():
     raise SystemExit(1)
-for rel in m.get("libraries", []):
+libs = m.get("libraries", [])
+if not libs:
+    raise SystemExit(1)
+for rel in libs:
     if not (root / rel).is_file():
         raise SystemExit(1)
 PY

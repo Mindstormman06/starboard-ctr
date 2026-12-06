@@ -191,6 +191,27 @@ manifest = {
 print(f"staged {len(libs_rel)} libraries + unwind-dw2-nogcs.o + headers -> {stage}")
 PY
 
+# Bundle GPL-3.0, project notices, and all statically linked third-party licenses.
+cp -a "$REPO/LICENSES" "$STAGE/LICENSES"
+mkdir -p "$STAGE/LICENSES/third_party"
+[ -f "$REPO/runtime/three_ds_recomp/LICENSE" ] && \
+  cp -a "$REPO/runtime/three_ds_recomp/LICENSE" "$STAGE/LICENSES/third_party/libultraship-LICENSE.txt"
+if [ -d "$DEPS" ]; then
+  for dep_dir in "$DEPS"/*; do
+    [ -d "$dep_dir" ] || continue
+    dep_name=$(basename "$dep_dir")
+    for lic in LICENSE LICENSE.txt LICENSE.MIT LICENCE.md COPYING; do
+      if [ -f "$dep_dir/$lic" ]; then
+        cp -a "$dep_dir/$lic" "$STAGE/LICENSES/third_party/${dep_name}-${lic}"
+        break
+      fi
+    done
+  done
+fi
+if [ ! -f "$STAGE/LICENSES/third_party/uam-LICENSE" ] && [ -f "$W/uam-src/LICENSE" ]; then
+  cp -a "$W/uam-src/LICENSE" "$STAGE/LICENSES/third_party/uam-LICENSE"
+fi
+
 # Verify patched unwind object has zero FEAT_GCS instructions.
 python3 -I "$REPO/port/patch-switch-libgcc-unwind.py" --check-elf "$STAGE/obj/unwind-dw2-nogcs.o"
 
