@@ -30,7 +30,13 @@ differs or no profile is available, the kit stops rather than silently producing
 - `PROFILE_URL=...` (optional `PROFILE_SHA256=...`): fetch from a custom URL.
 - `KIT_ALLOW_NO_PROFILE=1`: build without PGO (slower game code).
 
-When the generator's output changes, collect a new profile (`work/pgo-pipeline.sh`), pack it with
-`kit/pack-profile.sh <src_dir> <out_dir> <tag>` (inside `sm3dl-kit:2` or with `zstd`), upload the
-resulting `.tar.zst` to GitHub Releases, and update `archive_url`, `archive_sha256`, and the
-digests in `profile.json`.
+When the generator's output changes, collect a new profile (`work/pgo-pipeline.sh`: an instrumented
+build and training run in the emulator), pack it with `kit/pack-profile.sh <src_dir> <out_dir> <tag>`
+(inside `sm3dl-kit:2` or with `zstd`), upload the resulting `.tar.zst` to GitHub Releases, and
+update `archive_url`, `archive_sha256`, and the digests in `profile.json`. Its `generated_sha256`
+must always be taken from the **training build's own** generated folder and its `generator_options`
+must be exactly the options that build was translated with so a kit run reproduces that folder byte
+for byte. (On 2026-12-06 the first version listed one option the training build did not use,
+`--huge-function-instructions 7000`, and took the digest from a kit run; the check passed, but four
+pieces of the game code, among them the most-run one, were built without their counters. Fixed the
+same evening.)

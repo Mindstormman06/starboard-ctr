@@ -56,11 +56,12 @@ pinned open-source dependency sources, about 1 GB total) and then:
 7. creates the SD card folder in `out/sd/switch/sm3dl/`.
 
 Copy `out/sd/switch` to your SD card's `switch` folder and start the game from the Homebrew
-Menu (use a game's title override for full memory).
+Menu (see "Playing").
 
 ## Build options
 
-- `JOBS=N` — number of parallel translation and compilation jobs (defaults to all CPU cores).
+- `JOBS=N` — number of parallel translation and compilation jobs (defaults to your CPU threads,
+  capped at one per 1.5 GB of available memory).
 - `NO_PREBUILT=1` — skip the prebuilt Switch runtime archive and compile the entire runtime and
   UAM from source inside the container (works offline once the container image is built).
 - `KIT_ALLOW_NO_PROFILE=1` — continue without the PGO profile if you are experimenting with an
@@ -70,9 +71,10 @@ Menu (use a game's title override for full memory).
 
 - Start the Homebrew Menu from a game's title override (hold R while starting any game): the
   port needs full memory, which the album's applet mode does not provide.
-- The first time each shader is needed the console compiles it and caches it on the SD card
-  (`switch/sm3dl/shadercache/compiled/`). While a shader compiles (a fraction of a second), that
-  object is briefly skipped; after the first minutes of a new area, later runs read them back.
+- The first time each shader is needed the console compiles it and keeps it on the card
+  (`switch/sm3dl/shadercache/compiled/`); while it compiles (a fraction of a second) that object
+  is not drawn yet. The first minutes of a new area can show this; later runs read the shaders
+  back from the card and it does not happen again.
 - Saves are kept in `sdmc:/switch/sm3dl/savedata/`. To update the port, build again with a newer
   version of this repository and copy `out/sd/switch` over the old folder: your saves, settings,
   and compiled shaders stay intact.
