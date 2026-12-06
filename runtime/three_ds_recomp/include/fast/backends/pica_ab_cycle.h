@@ -23,6 +23,7 @@
 //   submit   config/deko3d_early_submit (the scene goes to the GPU in parts
 //            while the render thread records the rest)
 //   rigid    config/interp_rigid (root-relative rigid bone palette blend)
+//   texunwrap config/interp_tex_unwrap (texture scroll unwrap of the in-between pictures)
 //   caches   new widened/multi-slot render, plan, and submission caches
 //            (base = new right-sized caches on; caches = v68 cache sizes and
 //            1-slot uniform dedup)
@@ -73,6 +74,9 @@ enum Bit : uint32_t {
     kRigid = 1U << 18,
     // Widened/multi-slot render, plan, and submission caches (B38).
     kCaches = 1U << 19,
+    // Texture scroll unwrap of the in-between pictures (config/interp_tex_unwrap,
+    // B42: the World 6-1 waterfall); also the settings menu's "Waterfall fix".
+    kTexUnwrap = 1U << 20,
 };
 
 struct Variant {
@@ -80,7 +84,7 @@ struct Variant {
     uint32_t Bits;
 };
 
-inline constexpr std::array<Variant, 20> kKnownVariants{{
+inline constexpr std::array<Variant, 21> kKnownVariants{{
     {"shader", kShader},
     {"clip", kClip},
     {"alpha0", kAlphaZero},
@@ -101,6 +105,7 @@ inline constexpr std::array<Variant, 20> kKnownVariants{{
     {"plan0", kPlanCore0},
     {"rigid", kRigid},
     {"caches", kCaches},
+    {"texunwrap", kTexUnwrap},
 }};
 
 struct Config {

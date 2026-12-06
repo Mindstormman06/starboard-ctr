@@ -6250,8 +6250,10 @@ void InterpolateVisualVertexUniforms(
                    !currentProgram->ProgramWords->empty() && !currentProgram->SwizzleWords->empty()) {
             // B42: Generic non-CMB (e.g. NW4C / SM3DL) periodic texture-scroll
             // unwrap (default on; SM3DL_INTERP_TEX_UNWRAP=0 or Switch
-            // config/interp_tex_unwrap containing 0 disables for A/B checks).
-            static const bool kGenericTexUnwrapEnabled = [] {
+            // config/interp_tex_unwrap containing 0 disables it). The settings
+            // menu's "Waterfall fix" row and the comparison cycle's texunwrap
+            // variant turn it from that configured state while the game runs.
+            static const bool kGenericTexUnwrapConfigured = [] {
 #if defined(__SWITCH__)
                 if (std::FILE* f = std::fopen("sdmc:/switch/sm3dl/config/interp_tex_unwrap", "rb")) {
                     const int ch = std::fgetc(f);
@@ -6264,7 +6266,8 @@ void InterpolateVisualVertexUniforms(
                 return env == nullptr || env[0] != '0';
 #endif
             }();
-            if (kGenericTexUnwrapEnabled) {
+            if (kGenericTexUnwrapConfigured !=
+                Fast::PicaAbCycle::Toggled(Fast::PicaAbCycle::kTexUnwrap)) {
             // Cached taint pass isolates float uniform rows that reach
             // ONLY texcoord outputs (zero non-texcoord leakage and no MOVA or
             // branch dependence), and only changed rows are probed at two

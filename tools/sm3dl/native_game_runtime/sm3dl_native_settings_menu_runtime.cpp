@@ -9,6 +9,10 @@
 
 #include <imgui.h>
 
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -17,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <utility>
@@ -86,6 +91,11 @@ struct ScriptStep {
 struct GameFonts {
     ImFont* Title = nullptr; // MarioFont32: the game's big outlined letters
     ImFont* Text = nullptr;  // MessageFont18 (with the letters it lacks from MessageFont14)
+    // The rows, values and button line: the console's own system font (on the
+    // desktop a system font of the PC). The owner found the game's message
+    // font hard to read in the menu (2026-12-06); the title stays the game's.
+    // Null: the rows use Text, drawn twice for thicker strokes, as before.
+    ImFont* Body = nullptr;
 };
 
 struct State {
@@ -223,6 +233,25 @@ std::vector<Row> MakeRows() {
         const auto text = ReadSetting("interp_flat", "SM3DL_INTERP_FLAT");
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
         rows.push_back(OnOff("interp_flat", "Smooth menus and HUD", Applies::Now, on, Ab::kFlat, std::string("0")));
+    }
+    {
+        // B37: the face fix (bone palettes of the in-between pictures blended
+        // as whole turns). Off unless its file says otherwise (an empty file
+        // counts as off here, as in RigidMatrixBlendConfigured); in the menu
+        // so the owner can try it while playing (the owner's preference over
+        // config files, 2026-12-06).
+        const auto text = ReadSetting("interp_rigid", "SM3DL_INTERP_RIGID");
+        const bool on = text.has_value() && !text->empty() && (*text)[0] != '0';
+        rows.push_back(OnOff("interp_rigid", "Face fix when turning", Applies::Now, on, Ab::kRigid));
+    }
+    {
+        // B42: the texture scroll of the in-between pictures unwrapped (the
+        // World 6-1 waterfall). On unless its file starts with '0' (staged at
+        // 0 until the owner compares the waterfall with it on and off).
+        const auto text = ReadSetting("interp_tex_unwrap", "SM3DL_INTERP_TEX_UNWRAP");
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
+        rows.push_back(OnOff("interp_tex_unwrap", "Waterfall fix", Applies::Now, on, Ab::kTexUnwrap,
+                             std::string("0")));
     }
     {
         Row row;
@@ -405,6 +434,66 @@ ImFont* AddGameFont(const CtrFont& font, const CtrFont* fill, const char* name, 
     return imFont;
 }
 
+// The rows' font is baked at this size and drawn scaled (the rows are about
+// 28 pixels high docked at 1080p and 19 in the hand at 720p).
+constexpr float kBodyFontPixels = 36.0F;
+
+// The body font's file, kept for the whole run: the atlas keeps a pointer to
+// it (FontDataOwnedByAtlas = false).
+std::vector<unsigned char>& BodyFontData() {
+    static auto* data = new std::vector<unsigned char>;
+    return *data;
+}
+
+// The console's shared system font (pl:u, Standard: the Latin letters of the
+// system menus), read from the console at run time; on the desktop a system
+// font of the PC (SM3DL_SETTINGS_MENU_FONT names another file). Null when
+// there is none: the rows then keep the game's message font.
+ImFont* AddSystemBodyFont() {
+    auto& data = BodyFontData();
+    const char* source = "none";
+#if defined(__SWITCH__)
+    if (R_SUCCEEDED(plInitialize(PlServiceType_User))) {
+        PlFontData font{};
+        if (R_SUCCEEDED(plGetSharedFontByType(&font, PlSharedFontType_Standard)) && font.address != nullptr &&
+            font.size != 0U) {
+            const auto* bytes = static_cast<const unsigned char*>(font.address);
+            data.assign(bytes, bytes + font.size);
+            source = "system";
+        }
+        plExit();
+    }
+#else
+    const char* candidates[] = {std::getenv("SM3DL_SETTINGS_MENU_FONT"),
+                                "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+                                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
+    for (const char* candidate : candidates) {
+        if (candidate == nullptr || candidate[0] == '\0') continue;
+        std::ifstream in(candidate, std::ios::binary);
+        if (!in) continue;
+        data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        if (!data.empty()) {
+            source = candidate;
+            break;
+        }
+    }
+#endif
+    if (data.empty()) {
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU body font: none (the game's message font)\n");
+        return nullptr;
+    }
+    ImFontConfig config;
+    config.FontDataOwnedByAtlas = false;
+    config.OversampleH = 2;
+    config.OversampleV = 2;
+    std::snprintf(config.Name, sizeof(config.Name), "%s", "MenuBody");
+    ImFont* font = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data.data(), static_cast<int>(data.size()),
+                                                              kBodyFontPixels, &config);
+    std::fprintf(stderr, "SM3DL_SETTINGS_MENU body font: %s (%zu bytes)%s\n", source, data.size(),
+                 font != nullptr ? "" : " not added");
+    return font;
+}
+
 void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t size) {
     // European English layout fonts (the language the port gives the game).
     static constexpr const char* kArchive = "LocalizedData/EuEnglish/LayoutData/Font.szs";
@@ -429,6 +518,7 @@ void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t siz
     auto& fonts = Get().Fonts;
     fonts.Title = AddGameFont(*title, nullptr, "MarioFont32", pending);
     fonts.Text = AddGameFont(*text, small.has_value() ? &*small : nullptr, "MessageFont18", pending);
+    fonts.Body = AddSystemBodyFont();
     if (!io.Fonts->Build()) {
         std::fprintf(stderr, "SM3DL_SETTINGS_MENU font atlas build failed\n");
         fonts = {};
@@ -452,8 +542,9 @@ void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t siz
             }
         }
     }
-    std::fprintf(stderr, "SM3DL_SETTINGS_MENU fonts title=%zu text=%zu glyphs, atlas %dx%d\n",
-                 title->Glyphs.size(), text->Glyphs.size(), atlasWidth, atlasHeight);
+    std::fprintf(stderr, "SM3DL_SETTINGS_MENU fonts title=%zu text=%zu glyphs body=%s, atlas %dx%d\n",
+                 title->Glyphs.size(), text->Glyphs.size(), fonts.Body != nullptr ? "system" : "game", atlasWidth,
+                 atlasHeight);
 }
 
 // --- Changes ---------------------------------------------------------------
@@ -498,6 +589,21 @@ void DrawBoldText(ImDrawList* list, ImFont* font, float size, ImVec2 position, I
     const float shift = std::max(1.0F, std::round(size * 0.05F));
     DrawText(list, font, size, position, colour, text);
     DrawText(list, font, size, ImVec2(position.x + shift, position.y), colour, text);
+}
+
+// The rows' font: the system font when there is one, else the game's message
+// font drawn twice (thicker strokes).
+ImFont* BodyFont(const GameFonts& fonts) {
+    return fonts.Body != nullptr ? fonts.Body : fonts.Text;
+}
+
+void DrawBodyText(ImDrawList* list, const GameFonts& fonts, float size, ImVec2 position, ImU32 colour,
+                  const char* text) {
+    if (fonts.Body != nullptr) {
+        DrawText(list, fonts.Body, size, position, colour, text);
+    } else {
+        DrawBoldText(list, fonts.Text, size, position, colour, text);
+    }
 }
 
 // The game's menus: yellow panels with a white rim, white rounded buttons
@@ -563,8 +669,8 @@ void DrawMenu(State& state, float width, float height) {
              fonts.Title != nullptr ? kWhite : kText, title);
     if (cycleRunning) {
         const char* note = "Comparison cycle running: your choices here win";
-        const float noteWidth = TextWidth(fonts.Text, smallSize, note);
-        DrawText(list, fonts.Text, smallSize,
+        const float noteWidth = TextWidth(BodyFont(fonts), smallSize, note);
+        DrawText(list, BodyFont(fonts), smallSize,
                  ImVec2(std::round((width - noteWidth) * 0.5F), panelMin.y + titleSize * 1.3F), kText, note);
     }
 
@@ -573,7 +679,7 @@ void DrawMenu(State& state, float width, float height) {
     for (const auto& row : rows) {
         if (row.Hidden) continue;
         for (const auto& value : row.Values) {
-            chipWidth = std::max(chipWidth, TextWidth(fonts.Text, textSize, value.Name.c_str()));
+            chipWidth = std::max(chipWidth, TextWidth(BodyFont(fonts), textSize, value.Name.c_str()));
         }
     }
     chipWidth += rowHeight * 0.9F;
@@ -605,7 +711,7 @@ void DrawMenu(State& state, float width, float height) {
             list->AddRectFilled(rowMin, rowMax, kButton, rowHeight * 0.5F);
         }
         const float textY = y + (rowHeight - textSize) * 0.5F;
-        DrawBoldText(list, fonts.Text, textSize, ImVec2(rowMin.x + rowHeight * 0.5F, textY), kText, row.Label.c_str());
+        DrawBodyText(list, fonts, textSize, ImVec2(rowMin.x + rowHeight * 0.5F, textY), kText, row.Label.c_str());
         // Value chip at the right end of the row.
         const Value& value = row.Values[static_cast<size_t>(row.Current)];
         const ImU32 chipColour = value.Name == "on" ? kOn : value.Name == "off" ? kOff : kOther;
@@ -613,14 +719,14 @@ void DrawMenu(State& state, float width, float height) {
         const ImVec2 chipMin(rowMax.x - inset - chipWidth, y + inset);
         const ImVec2 chipMax(rowMax.x - inset, y + rowHeight - inset);
         list->AddRectFilled(chipMin, chipMax, chipColour, (chipMax.y - chipMin.y) * 0.5F);
-        const float valueWidth = TextWidth(fonts.Text, textSize, value.Name.c_str());
-        DrawBoldText(list, fonts.Text, textSize,
+        const float valueWidth = TextWidth(BodyFont(fonts), textSize, value.Name.c_str());
+        DrawBodyText(list, fonts, textSize,
                      ImVec2(std::round((chipMin.x + chipMax.x - valueWidth) * 0.5F), textY), kWhite,
                      value.Name.c_str());
         if (row.When == Applies::NextStart) {
             const char* tag = "next start";
-            const float tagWidth = TextWidth(fonts.Text, smallSize, tag);
-            DrawText(list, fonts.Text, smallSize,
+            const float tagWidth = TextWidth(BodyFont(fonts), smallSize, tag);
+            DrawText(list, BodyFont(fonts), smallSize,
                      ImVec2(chipMin.x - tagWidth - rowHeight * 0.3F, y + (rowHeight - smallSize) * 0.5F), kTextSoft,
                      tag);
         }
@@ -634,8 +740,8 @@ void DrawMenu(State& state, float width, float height) {
     const char* close = "Close";
     const float spacing = rowHeight * 0.3F;
     const float aWidth = fonts.Title != nullptr ? TextWidth(fonts.Title, iconSize, "$") : iconSize;
-    const float footerWidth = aWidth + spacing + TextWidth(fonts.Text, textSize, change) + rowHeight * 1.2F + iconSize +
-                              spacing + TextWidth(fonts.Text, textSize, close);
+    const float footerWidth = aWidth + spacing + TextWidth(BodyFont(fonts), textSize, change) + rowHeight * 1.2F +
+                              iconSize + spacing + TextWidth(BodyFont(fonts), textSize, close);
     float x = std::round((width - footerWidth) * 0.5F);
     const float footerTextY = footerY + (iconSize - textSize) * 0.5F;
     if (fonts.Title != nullptr) {
@@ -644,17 +750,17 @@ void DrawMenu(State& state, float width, float height) {
         DrawText(list, nullptr, textSize, ImVec2(x, footerTextY), kText, "A");
     }
     x += aWidth + spacing;
-    DrawText(list, fonts.Text, textSize, ImVec2(x, footerTextY), kText, change);
-    x += TextWidth(fonts.Text, textSize, change) + rowHeight * 1.2F;
+    DrawText(list, BodyFont(fonts), textSize, ImVec2(x, footerTextY), kText, change);
+    x += TextWidth(BodyFont(fonts), textSize, change) + rowHeight * 1.2F;
     const ImVec2 bCentre(x + iconSize * 0.5F, footerY + iconSize * 0.5F);
     list->AddCircleFilled(bCentre, iconSize * 0.46F, IM_COL32(24, 24, 24, 255), 32);
     list->AddCircleFilled(bCentre, iconSize * 0.40F, kWhite, 32);
     const float bSize = iconSize * 0.62F;
-    const float bWidth = TextWidth(fonts.Text, bSize, "B");
-    DrawText(list, fonts.Text, bSize, ImVec2(bCentre.x - bWidth * 0.5F, bCentre.y - bSize * 0.52F),
+    const float bWidth = TextWidth(BodyFont(fonts), bSize, "B");
+    DrawText(list, BodyFont(fonts), bSize, ImVec2(bCentre.x - bWidth * 0.5F, bCentre.y - bSize * 0.52F),
              IM_COL32(24, 24, 24, 255), "B");
     x += iconSize + spacing;
-    DrawText(list, fonts.Text, textSize, ImVec2(x, footerTextY), kText, close);
+    DrawText(list, BodyFont(fonts), textSize, ImVec2(x, footerTextY), kText, close);
 }
 
 } // namespace
