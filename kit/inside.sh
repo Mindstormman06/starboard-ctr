@@ -50,6 +50,13 @@ if [ "$expected" = "$actual" ]; then
     case "$b" in CMakeFiles#*) cp "$f" "$W/profile/$b" ;; *) cp "$f" "$W/profile/$prefix$b" ;; esac
   done
   PROFILE_ARGS=(-DSM3DL_WHOLE_AOT_PROFILE_MODE=use -DSM3DL_WHOLE_AOT_PROFILE_FILE="$W/profile")
+  # The build does not see the counter files as inputs: when the profile changed since the last
+  # build (a newer repository with the same translation), every game piece is compiled again.
+  profile_sum=$(cat "$REPO/kit/profile/profile.json" "$REPO/kit/profile/gcda/"*.gcda | sha256sum | cut -c1-64)
+  if [ -f "$W/profile.sha256" ] && [ "$(cat "$W/profile.sha256")" != "$profile_sum" ]; then
+    touch "$W/cpp/"*
+  fi
+  echo "$profile_sum" > "$W/profile.sha256"
   echo "profile: matches this game version and generator ($(ls "$W/profile" | wc -l) files)"
 elif [ "${KIT_ALLOW_NO_PROFILE:-0}" = 1 ]; then
   echo "profile: does NOT match (generated $actual); building without it (slower game code)"
