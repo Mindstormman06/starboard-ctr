@@ -41,9 +41,31 @@ The first time you play, the console compiles each shader the first time it is n
 it on the card (`switch/sm3dl/shadercache/compiled/`): the first minutes can show short stops
 and simplified shading while that happens; later runs read them back.
 
+## Playing
+
+- Start the Homebrew Menu from a game's title override (hold R while starting any game): the
+  port needs the full memory, which the album's applet mode does not give.
+- The first time each shader is needed the console compiles it and keeps it on the card; while it
+  compiles (a fraction of a second) that object is not drawn yet. The first minutes of a new area
+  can show this; it does not happen again.
+- Saves are kept in `sdmc:/switch/sm3dl/savedata/`. To update the port, build again with a newer
+  version of this repository and copy `out/sd/switch` over the old folder: your saves, settings and
+  compiled shaders stay.
+
 ## Settings
 
-Hold both sticks (L3 + R3) for half a second in the game for the settings menu.
+Hold both sticks (L3 + R3) for half a second in the game. The rows:
+
+- **Show pictures per second**: a counter in the corner.
+- **60 pictures per second**: the game runs its logic 30 times a second; with this on (the
+  default) the port draws a blended picture between two steps.
+- **Lower resolution when slow**: drops the resolution a little while a scene is too heavy.
+- **Keep 60 when the GPU is busy** (docked): draws a blended picture at a lower resolution instead
+  of skipping it when the GPU is short of time.
+- **Shorter input delay**: how soon the picture follows the controller (half is the default).
+- **Sound delay**: shorter values bring the sound closer to the picture, with a risk of crackle.
+
+Rows marked as acting at the next start take effect when the game is started again.
 
 ## Reporting problems
 
