@@ -25,7 +25,10 @@ The first run downloads the toolchain (about 1 GB) and then:
 
 1. reads your dump and checks its version;
 2. finds the game's functions in its executable;
-3. translates them to C++;
+3. translates them to C++, and checks that the translation is the one the shipped profile
+   (`kit/profile/`) was made for: the game code is built with that profile, as the port's own
+   builds are (it holds counts of how often the translated code's branches ran in a training
+   run, no game code or assets; without it the game code runs about half as fast);
 4. builds the console's shader compiler;
 5. configures and
 6. compiles the program (the longest step; `JOBS=N` sets the number of parallel jobs);
