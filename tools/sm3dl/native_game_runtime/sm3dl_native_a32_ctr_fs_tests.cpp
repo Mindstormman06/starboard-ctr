@@ -1426,6 +1426,68 @@ std::vector<fs::path> BackupFiles(const fs::path& backups) {
 // transação como falha: Close, Flush e ControlArchive não instalam o
 // temporário meio escrito; o save antigo fica e o temporário vai para
 // <save>-backups/incompleto-*. A transação seguinte recomeça do save antigo.
+// B35: the write that opens a transaction, from offset 0 over the whole file,
+// starts from an empty temporary instead of a copy of the old save (three card
+// operations fewer per save); a partial write still copies. Each commits
+// exactly the bytes the copy would have given.
+void TestWholeFileWriteSkipsTheCopy() {
+#if defined(__linux__)
+    const auto root = FreshRoot("escrita_inteira");
+    const auto save = root / "savedata";
+    const ZeldaSave zelda;
+    zelda.Write(save);
+    // Small files, so each write below is one request (the fixture sends at
+    // most 1 KB per request; the game writes its save in one request).
+    const auto small = Pattern(512U, 0x21U);
+    WriteAll(save / "small_a.bin", small);
+    WriteAll(save / "small_b.bin", small);
+    WriteAll(save / "small_c.bin", small);
+    // Copies into the save folder's journal temporaries only (the session's
+    // backup copy goes through <backups>/.../<name>.sm3dl-tmp too).
+    size_t temporaryCopies = 0;
+    SetCtrSaveCopyFaultForTesting([&](const fs::path& destination) {
+        if (destination.parent_path() == save && destination.filename().string().ends_with(".sm3dl-tmp"))
+            ++temporaryCopies;
+    });
+    {
+        DirFs f(save);
+        const uint32_t archive = f.OpenArchive();
+        // The whole file from offset 0: no copy, exactly the new bytes.
+        uint32_t file = f.OpenFile(archive, "small_a.bin", 3U);
+        const auto whole = Pattern(512U, 0x5AU);
+        f.Write(file, 0U, whole);
+        f.Close(file);
+        Require(temporaryCopies == 0U, "a whole-file write still copied the old save into the temporary");
+        Require(ReadAll(save / "small_a.bin") == whole, "a whole-file write did not commit its bytes");
+        // Longer than the file (it grows): no copy either.
+        file = f.OpenFile(archive, "small_b.bin", 3U);
+        const auto longer = Pattern(900U, 0x6BU);
+        f.Write(file, 0U, longer);
+        f.Close(file);
+        Require(temporaryCopies == 0U, "a growing whole-file write copied the old save");
+        Require(ReadAll(save / "small_b.bin") == longer, "a growing whole-file write did not commit its bytes");
+        // Only the start from offset 0: the copy is still made and the old tail kept.
+        file = f.OpenFile(archive, "small_c.bin", 3U);
+        const auto head = Pattern(256U, 0x7CU);
+        f.Write(file, 0U, head);
+        f.Close(file);
+        Require(temporaryCopies == 1U, "a partial write did not copy the old save first");
+        auto expected = small;
+        std::copy(head.begin(), head.end(), expected.begin());
+        Require(ReadAll(save / "small_c.bin") == expected, "a partial write lost the old tail");
+        // A large save written in 1 KB requests (the fixture's way): the first
+        // request covers only the start, so the copy is made as before.
+        file = f.OpenFile(archive, "save00.bin", 3U);
+        const auto chunked = Pattern(kZeldaSaveSize, 0x3DU);
+        f.Write(file, 0U, chunked);
+        f.Close(file);
+        Require(temporaryCopies == 2U, "a save written in parts did not copy the old save first");
+        Require(ReadAll(save / "save00.bin") == chunked, "a save written in parts did not commit its bytes");
+    }
+    SetCtrSaveCopyFaultForTesting(nullptr);
+#endif
+}
+
 void TestFailedWriteIsNotCommitted() {
 #if defined(__linux__)
     const auto root = FreshRoot("escrita_falha");
@@ -1819,6 +1881,7 @@ int main(int argc, char** argv) {
         {"TestBackupPruneKeepsOnlyCopies", TestBackupPruneKeepsOnlyCopies},
         {"TestTitleSaveLayout", TestTitleSaveLayout},
         {"TestLegacySaveMigration", TestLegacySaveMigration},
+        {"TestWholeFileWriteSkipsTheCopy", TestWholeFileWriteSkipsTheCopy},
         {"TestFailedWriteIsNotCommitted", TestFailedWriteIsNotCommitted},
         {"TestReadOnlyCloseDoesNotCommit", TestReadOnlyCloseDoesNotCommit},
         {"TestBackupPruneUsesSequence", TestBackupPruneUsesSequence},

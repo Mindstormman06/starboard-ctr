@@ -159,7 +159,13 @@ class CtrSaveJournal {
     // Antes de escrever/redimensionar: backup (1x por execução), cópia para o
     // temporário (1x por transação) e registro do handle como escritor.
     // writer = identificador do handle (0: o diário atribui um novo).
-    bool BeginWrite(const std::filesystem::path& file, uint64_t& writer);
+    // coversFromStartTo: the write that opens the transaction starts at offset
+    // 0 and ends there. When the file on the card is no larger, that write
+    // replaces every byte the copy would bring, so the temporary starts empty
+    // (as for a new file) instead of as a verified copy: three card operations
+    // fewer per save (B35, the lag when saving).
+    bool BeginWrite(const std::filesystem::path& file, uint64_t& writer,
+                    std::optional<uint64_t> coversFromStartTo = std::nullopt);
     // Write/SetSize falhou depois do BeginWrite: a transação não é instalada.
     void MarkFailed(const std::filesystem::path& file);
     // FSFILE_Flush do handle writer: confirma se ele é o único escritor.

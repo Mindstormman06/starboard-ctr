@@ -716,7 +716,8 @@ bool CtrSaveJournal::InstallStranded(const std::string& key) {
     return true;
 }
 
-bool CtrSaveJournal::BeginWrite(const std::filesystem::path& file, uint64_t& writer) {
+bool CtrSaveJournal::BeginWrite(const std::filesystem::path& file, uint64_t& writer,
+                                std::optional<uint64_t> coversFromStartTo) {
     RecoverOnce();
     if (writer == 0U) writer = mNextWriter++;
     const auto key = Key(file);
@@ -732,7 +733,16 @@ bool CtrSaveJournal::BeginWrite(const std::filesystem::path& file, uint64_t& wri
     Backup(file, false);
     const auto temporary = WithSuffix(file, kCtrSaveJournalTemporarySuffix);
     std::error_code error;
-    const bool copied = std::filesystem::exists(file, error)
+    const bool exists = std::filesystem::exists(file, error);
+    // The opening write covers the whole file: every byte of a copy would be
+    // overwritten, so the temporary starts empty (see the declaration).
+    bool covered = false;
+    if (exists && coversFromStartTo.has_value()) {
+        std::error_code sizeError;
+        const auto size = std::filesystem::file_size(file, sizeError);
+        covered = !sizeError && size <= *coversFromStartTo;
+    }
+    const bool copied = exists && !covered
                             ? CopyBytes(file, temporary)
                             : static_cast<bool>(std::ofstream(temporary, std::ios::binary | std::ios::trunc));
     if (!copied) {

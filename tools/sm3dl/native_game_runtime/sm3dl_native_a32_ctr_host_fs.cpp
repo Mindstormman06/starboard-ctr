@@ -276,7 +276,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
             } else {
                 // A save write (journal != nullptr) is timed for the perf line (B35).
                 const auto saveWriteStart = std::chrono::steady_clock::now();
-                if (journal != nullptr && !journal->BeginWrite(file.FilePath, file.SaveJournalWriter))
+                if (journal != nullptr &&
+                    !journal->BeginWrite(file.FilePath, file.SaveJournalWriter,
+                                         offset == 0U ? std::optional<uint64_t>(length) : std::nullopt))
                     return fail(kFsBackendFailure, "save-journal-begin-failed", offset, length);
                 const auto target = diskPath();
                 std::fstream stream(target, std::ios::binary | std::ios::in | std::ios::out);
