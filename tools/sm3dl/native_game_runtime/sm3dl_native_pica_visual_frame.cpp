@@ -8492,6 +8492,38 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                 .count());
     }
 
+    // Desktop diagnostics: SM3DL_INTERP_UNMATCHED_DUMP=<file> lists, per pair
+    // of game frames, the draws of the newer frame that found no partner
+    // (drawn in the in-between picture without their own motion: they move
+    // 30 times a second; owner, 2026-12-06: "sometimes a jittery 60").
+    static std::FILE* const unmatchedDump = [] {
+        const char* path = std::getenv("SM3DL_INTERP_UNMATCHED_DUMP");
+        return path != nullptr ? std::fopen(path, "w") : nullptr;
+    }();
+    if (unmatchedDump != nullptr) {
+        size_t unmatched = 0;
+        for (size_t currentIndex = 0; currentIndex < current.Draws.size(); ++currentIndex) {
+            if (mImpl->Matching.PreviousByCurrent[currentIndex].has_value()) continue;
+            ++unmatched;
+            const auto& draw = current.Draws[currentIndex];
+            const bool mova = draw.VertexShader.TemporalProgram && draw.VertexShader.TemporalProgram->UsesAddressRegister;
+            std::fprintf(unmatchedDump,
+                         "unmatched %llu cur=%zu layer=%d vkey=%016llx fkey=%016llx vertices=%u blend=%d "
+                         "mova=%d stencil=%d\n",
+                         static_cast<unsigned long long>(current.Sequence), currentIndex,
+                         static_cast<int>(draw.Composition.Layer),
+                         static_cast<unsigned long long>(draw.VertexShader.StateKey),
+                         static_cast<unsigned long long>(draw.FragmentShader.StateKey),
+                         static_cast<unsigned>(draw.VertexCount),
+                         static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
+                         mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0);
+        }
+        std::fprintf(unmatchedDump, "frame %llu draws=%zu unmatched=%zu previous_unmatched=%zu\n",
+                     static_cast<unsigned long long>(current.Sequence), current.Draws.size(), unmatched,
+                     mImpl->Matching.UnmatchedPrevious);
+        std::fflush(unmatchedDump);
+    }
+
     // Desktop diagnostics: SM3DL_INTERP_MATCH_DUMP=<file> lists, per pair
     // of game frames, the paired draws whose vertex uniforms change by more
     // than 0.2 (normalized), with the row that changes most.
