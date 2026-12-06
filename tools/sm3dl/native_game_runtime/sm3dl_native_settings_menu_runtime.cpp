@@ -329,6 +329,20 @@ std::vector<Row> MakeRows() {
     rows.push_back(OnOff("dynamic_resolution", "Lower resolution when slow", Applies::NextStart,
                          ReadSetting("dynamic_resolution", "SM3DL_DYNAMIC_RESOLUTION").has_value(), 0U,
                          std::nullopt, std::string()));
+    // config/interp_scale (off): an in-between picture that would not fit on
+    // the GPU at full size is drawn at scale 3.75 (900 lines) instead of being
+    // dropped (the step picture shown twice); the step pictures stay at the
+    // configured scale. 3.75 lies between the handheld (3) and docked (4.5)
+    // scales, so it only acts docked; on-demand mode (only when the full
+    // in-between picture does not fit). In the owner's docked run9, World
+    // 6-1's bridge with the big jumping fish dropped 30 of 75 in-between
+    // pictures in one window. Read at start (sm3dl_native_interpolation_pacing.h).
+    rows.push_back(OnOff("interp_scale", "Keep 60 when the GPU is busy", Applies::NextStart,
+                         [] {
+                             const auto text = ReadSetting("interp_scale", "SM3DL_INTERP_SCALE");
+                             return text.has_value() && !text->empty() && (*text)[0] != '0';
+                         }(),
+                         0U, std::nullopt, std::string("3.75")));
     {
         const auto text = ReadSetting("ab_cycle", "SM3DL_AB_CYCLE");
         rows.push_back(OnOff("ab_cycle", "Comparison cycle", Applies::NextStart, text.has_value(), 0U,
