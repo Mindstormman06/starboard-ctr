@@ -36,19 +36,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
     find_package(Git QUIET)
     if(GIT_FOUND)
         execute_process(
-            COMMAND "${GIT_EXECUTABLE}" branch --show-current
+            COMMAND "${GIT_EXECUTABLE}" -c safe.directory=* branch --show-current
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             OUTPUT_VARIABLE GIT_BRANCH
             OUTPUT_STRIP_TRAILING_WHITESPACE
             ERROR_QUIET)
         execute_process(
-            COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+            COMMAND "${GIT_EXECUTABLE}" -c safe.directory=* rev-parse HEAD
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             OUTPUT_VARIABLE GIT_COMMIT_HASH
             OUTPUT_STRIP_TRAILING_WHITESPACE
             ERROR_QUIET)
         execute_process(
-            COMMAND "${GIT_EXECUTABLE}" describe --tags --abbrev=0 --exact-match HEAD
+            COMMAND "${GIT_EXECUTABLE}" -c safe.directory=* describe --tags --abbrev=0 --exact-match HEAD
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
             OUTPUT_VARIABLE GIT_COMMIT_TAG
             OUTPUT_STRIP_TRAILING_WHITESPACE
