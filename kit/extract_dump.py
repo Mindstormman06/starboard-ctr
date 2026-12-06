@@ -101,7 +101,7 @@ def extract_from_stream(stream, size: int, out: Path) -> None:
     for index in range(10):
         name, offset, length = struct.unpack_from("<8sII", header, index * 16)
         name = name.rstrip(b"\0").decode("ascii", "replace")
-        if not name or length == 0 or name == ".code":
+        if not name or length == 0 or name == ".code" or "/" in name or "\\" in name or name in {".", ".."}:
             continue
         stream.seek(exefs_offset + 0x200 + offset)
         (out / "exefs" / name).write_bytes(stream.read(length))
@@ -176,6 +176,7 @@ def main() -> int:
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
     match = [v for v in supported if v["code_sha256"] == code and v["exheader_sha256"] == exheader]
     if not match:
+        shutil.rmtree(out, ignore_errors=True)
         raise SystemExit(f"this game version is not supported yet (code.bin sha256 {code});\n"
                          "supported: " + "; ".join(v["name"] for v in supported))
     write_icon_and_title(out)
