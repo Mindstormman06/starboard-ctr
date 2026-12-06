@@ -106,6 +106,9 @@ class ShaderStore {
     };
     static void CompileWorkerEntry(void* self);
     bool mCompileEnabled = false;
+    // config/shader_compile = "block": every compile blocks the draw (no uber
+    // program while a specialized stage compiles; diagnosis).
+    bool mCompileAlwaysBlocks = false;
     std::unordered_set<uint64_t> mCachedKeys; // shadercache/compiled at start, plus what this run wrote
     std::mutex mUamMutex;                     // UAM is not reentrant
     std::mutex mJobMutex;

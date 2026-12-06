@@ -135,6 +135,11 @@ bool ShaderStore::Init(Device& device) {
     Log("shaders: %zu precompiled stages in the pack", mPack.Count());
 #if defined(SM3DL_HAVE_UAM)
     mCompileEnabled = ShaderCompilerOnConsole();
+    if (std::ifstream flag(kCompileSwitchPath); flag) {
+        std::string word;
+        flag >> word;
+        mCompileAlwaysBlocks = word == "block";
+    }
     if (mCompileEnabled) {
         std::error_code error;
         std::filesystem::create_directories(kCompiledDirectory, error);
@@ -233,6 +238,7 @@ const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::strin
 // compiled it; else compiled now (block) or queued for the worker.
 const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std::string_view text, bool block,
                                             bool* pending) {
+    block = block || mCompileAlwaysBlocks;
     if (mCachedKeys.count(key) != 0U) {
         const std::vector<uint8_t> cached = ReadWholeFile(CompiledPath(key));
         if (const DkShader* shader = cached.empty() ? nullptr : Load(key, cached); shader != nullptr) {
