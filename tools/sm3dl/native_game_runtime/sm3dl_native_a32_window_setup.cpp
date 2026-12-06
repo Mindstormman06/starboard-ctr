@@ -409,9 +409,18 @@ void NativeA32WindowSession::Setup() {
     const std::filesystem::path guestSpikeSummary = "guest_spikes_summary.txt";
 #endif
     std::error_code spikeError;
-    const bool guestSpikes =
+    const bool guestSpikeFile =
         !guestSpikeConfig.empty() &&
         std::filesystem::exists(guestSpikeConfig, spikeError);
+#if defined(SM3DL_GUEST_SPIKE_DEFAULT_MS)
+    // Profiling build (CMake SM3DL_GUEST_SPIKE_DEFAULT_MS, with
+    // SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=ON): the spike profile is on without
+    // the config file, so the normal build, which refuses a run that needs
+    // block hooks, never sees a file it cannot honour.
+    const bool guestSpikes = true;
+#else
+    const bool guestSpikes = guestSpikeFile;
+#endif
     Sm3dlNativeGame::GuestProfileOptions guestProfileOptions;
     bool guestProfileOn = Sm3dlNativeGame::GuestBlockProfiler::LoadConfig(
         guestProfileConfig, guestProfileOutput, guestFunctionMap,
@@ -433,10 +442,14 @@ void NativeA32WindowSession::Setup() {
     if (guestSpikes && guestProfiler.Active()) {
       Sm3dlNativeGame::GuestSpikeConfig spikeConfig;
       std::string text;
-      {
+      if (guestSpikeFile) {
         std::ifstream file(guestSpikeConfig);
         std::getline(file, text, '\0');
       }
+#if defined(SM3DL_GUEST_SPIKE_DEFAULT_MS)
+      if (!guestSpikeFile)
+        text = std::to_string(SM3DL_GUEST_SPIKE_DEFAULT_MS) + " 400";
+#endif
       Sm3dlNativeGame::ParseGuestSpikeConfig(text, &spikeConfig);
       const bool on = guestProfiler.EnableSpikes(spikeConfig, guestSpikeLog,
                                                  guestSpikeSummary);

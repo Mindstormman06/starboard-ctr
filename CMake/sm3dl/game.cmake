@@ -360,6 +360,19 @@ if (SM3DL_WHOLE_AOT_GCOV_GENERATE)
         SM3DL_WHOLE_AOT_GCOV_GENERATE=1
         "SM3DL_WHOLE_AOT_GCOV_DIR=\"${SM3DL_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR}\"")
 endif()
+# Profiling build: the guest spike profile on without config/guest_spike_ms
+# (threshold in ms). Needs SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=ON. Empty: off.
+set(SM3DL_GUEST_SPIKE_DEFAULT_MS "" CACHE STRING
+    "Profiling build: guest spike profile threshold in ms, on without a config file (empty: off)")
+if (NOT SM3DL_GUEST_SPIKE_DEFAULT_MS STREQUAL "")
+    if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+        message(FATAL_ERROR "SM3DL_GUEST_SPIKE_DEFAULT_MS needs SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=ON")
+    endif()
+    set_property(SOURCE
+        tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_setup.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS
+        SM3DL_GUEST_SPIKE_DEFAULT_MS=${SM3DL_GUEST_SPIKE_DEFAULT_MS})
+endif()
 if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
     # The window checks that the run installs no block-entry hook.
     set_property(SOURCE
