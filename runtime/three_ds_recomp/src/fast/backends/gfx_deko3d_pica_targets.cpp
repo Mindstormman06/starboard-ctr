@@ -279,7 +279,7 @@ void PicaTargets::BeginFrame(uint64_t frame) {
                 ++it;
             }
         }
-        Log("targets: fb compression %s (comparison cycle)", wantCompression ? "on" : "off");
+        Log("targets: fb compression %s (top-screen targets made again)", wantCompression ? "on" : "off");
     }
 }
 
