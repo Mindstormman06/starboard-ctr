@@ -725,12 +725,9 @@ void NativeA32WindowSession::UpdateRightEyeSkip(Sm3dlNativeGame::NativeA32Memory
 
 bool NativeA32WindowSession::RunFrame() {
   auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &window = *windowPointer;
   auto &api = *apiPointer;
   auto &preparationScreen = *preparationScreenStorage;
-  auto &ocarinaText = *ocarinaTextStorage;
-  auto &n64UiRenderer = *n64UiRendererStorage;
   auto &picaSemanticTrace = *picaSemanticTraceStorage;
   auto &presentationScheduler = *presentationSchedulerStorage;
   auto &realtimePacer = *realtimePacerStorage;
@@ -910,16 +907,9 @@ bool NativeA32WindowSession::RunFrame() {
   const bool cadenceThirtyPair = false;
   const float visualInterpolationAlpha = static_cast<float>(
       std::clamp(presentationStep.InterpolationAlpha, 0.0, 1.0));
-  ApplyTopScreenConfigSnapshot();
-  uiLifecycleBridge.BeginHostFrame(
-      static_cast<uint32_t>(presentationFrameCount));
-  if (topScreenTextureOverrideRuntime.has_value()) {
-    topScreenTextureOverrideRuntime->Observe(uiLifecycleBridge);
-  }
 
   const uint32_t width = std::max<uint32_t>(1, window.GetWidth());
   const uint32_t height = std::max<uint32_t>(1, window.GetHeight());
-  hdFonts.SetOutputHeight(height);
   UpdateScenePresentation();
   phaseStart = std::chrono::steady_clock::now();
   Fast::Renderer3ds::SlowStepTrace hostStartSteps("host_frame_start");
@@ -1054,33 +1044,9 @@ bool NativeA32WindowSession::RunFrame() {
   if (pictureInPictureKeyDown && !bottomScreenPictureInPictureKeyWasDown)
     bottomScreenPictureInPictureVisible = !bottomScreenPictureInPictureVisible;
   bottomScreenPictureInPictureKeyWasDown = pictureInPictureKeyDown;
-  bool nativeFrontendTouchEnabled = ResolveNativeA32TouchInputEnabled(
-      process.Memory(), uiLifecycleBridge,
-      nativeCandidateDispatch.TopScreenUiProfile);
-  uint32_t topScreenNativeGameMode = UINT32_MAX;
-  const bool topScreenGameplayInputMode =
-      process.Memory().Read32(kNativeGameMode, &topScreenNativeGameMode) &&
-      Sm3dlNativeGame::IsTopScreenGameplayInputMode(topScreenNativeGameMode);
   picaCompositionDomain =
-      topScreenGameplayInputMode
-          ? Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Scene
-          : Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Unknown;
-  bool topScreenStartRoutingEligible =
-      uiLifecycleBridge.NativeGameplayPresentationActive() &&
-      topScreenGameplayInputMode &&
-      Sm3dlNativeGame::IsTopScreenStartRoutingMode(topScreenNativeGameMode);
+      Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Unknown;
   Sm3dlNativeGame::NativeAimProfileTransform aimProfileTransform;
-  if (nativeCandidateDispatch.TopScreenUiProfile) {
-    const auto topScreenAim =
-        Sm3dlNativeGame::ResolveTopScreenCStickAimPolicy(
-            activeTopScreenConfig);
-    aimProfileTransform.RightStickScale = topScreenAim.SpeedMultiplier;
-    aimProfileTransform.RightStickSmoothingCoefficient =
-        Sm3dlNativeGame::ResolveTopScreenCStickSmoothingCoefficient(
-            activeTopScreenConfig.FreeCameraSmoothing);
-    aimProfileTransform.RightStickInvertX = topScreenAim.InvertX;
-    aimProfileTransform.RightStickInvertY = topScreenAim.InvertY;
-  }
   const bool hostGuiVisible =
       gui->GetMenuOrMenubarVisible() || gui->GetAnyGuiWindowVisible();
   // A click on a generic title's lower-screen picture-in-picture is its touch.
@@ -1092,11 +1058,8 @@ bool NativeA32WindowSession::RunFrame() {
   Sm3dlNativeGame::SettingsMenuRuntime::BeginHostFrame(runFrameCount);
   auto physicalInputFrame =
       PollNativeA32Input(window,
-                         nativeFrontendTouchEnabled || lowerScreenPictureInPicture ||
-                             singleScreenTouch,
+                         lowerScreenPictureInPicture || singleScreenTouch,
                          hostGuiVisible,
-                         nativeCandidateDispatch.TopScreenUiProfile,
-                         activeTopScreenConfig.FreeCameraEnabled,
                          *controlConfigRuntime, aimProfileTransform,
                          presentationElapsedSeconds,
                          guestRefreshesDue != 0U,
@@ -1114,8 +1077,7 @@ bool NativeA32WindowSession::RunFrame() {
       (void)perfWriter->Push(std::move(line));
     }
   }
-  if (physicalInputFrame.Exit || devLabQuit) {
-    if (devLabQuit) scriptedExit = true;
+  if (physicalInputFrame.Exit) {
     window.Close();
     return false;
   }
@@ -1146,8 +1108,6 @@ bool NativeA32WindowSession::RunFrame() {
         (physicalInputFrame.Hid.Buttons & start) != 0U;
     Sm3dlNativeGame::ObserveNativeA32PolledButton(
         physicalStartHeld, nativeCandidateDispatch.StartButtonLatch);
-    Sm3dlNativeGame::ReleaseTopScreenStartRoutingLatch(
-        physicalStartHeld, nativeCandidateDispatch.TopScreenStartRouting);
   }
   Sm3dlNativeGame::NativeA32InputFrame inputFrame;
   phaseTiming.InputPollSeconds += SecondsSince(inputPhaseStart);
@@ -1283,14 +1243,11 @@ bool NativeA32WindowSession::RunFrame() {
     if (advanceGuest) {
       if (!SampleGuestRefreshInput(
               guestRefreshIndex,
-              nativeFrontendTouchEnabled,
-              topScreenNativeGameMode,
-              topScreenStartRoutingEligible,
               physicalInputFrame,
               inputFrame)) {
         break;
       }
-      if (!UpdateGuestServicesForRefresh(topScreenStartRoutingEligible, inputFrame)) {
+      if (!UpdateGuestServicesForRefresh(inputFrame)) {
         break;
       }
       Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::GuestRefresh);
@@ -1380,67 +1337,6 @@ bool NativeA32WindowSession::RunFrame() {
 
   if (launch.ExtendedDiagnostics) {
     inputConsumerDiagnostics.Observe(process.Memory(), frameCount);
-  }
-
-  Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::UiSubmit);
-  for (std::size_t subsystemIndex = 0;
-       subsystemIndex < sm3dl::ui::kUiSubsystemCount; ++subsystemIndex) {
-    const auto subsystem =
-        static_cast<sm3dl::ui::UiSubsystem>(subsystemIndex);
-    const bool topScreenProfile =
-        launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen;
-    if (topScreenProfile &&
-        subsystem != sm3dl::ui::UiSubsystem::GameplayHud &&
-        subsystem != sm3dl::ui::UiSubsystem::TouchControls) {
-      continue;
-    }
-    const bool topScreenPresentation = topScreenProfile;
-    if (!topScreenPresentation && !uiLifecycleBridge.Runtime()
-                                       .PlanFrame(subsystem)
-                                       .run_host_presentation) {
-      continue;
-    }
-    auto primitives =
-        topScreenPresentation
-            ? uiLifecycleBridge.BuildTopScreenPresentation(subsystem)
-            : uiLifecycleBridge.BuildShadowPresentation(subsystem);
-    if (topScreenPresentation &&
-        subsystem == sm3dl::ui::UiSubsystem::GameplayHud) {
-      Sm3dlNativeGame::AppendTopScreenFreeCameraOptionPresentation(
-          nativeCandidateDispatch.TopScreenCamera.Camera, primitives);
-    }
-    if (topScreenPresentation && subsystem == sm3dl::ui::UiSubsystem::TouchControls) {
-      ocarinaText.Append(primitives);
-    }
-    if (topScreenPresentation) {
-      lastTopScreenPrimitivesBySubsystem[subsystemIndex] = primitives;
-    }
-    const auto canvasMode =
-        topScreenPresentation
-            ? sm3dl::ui::N64UiCanvasMode::NativeTopScreen400x240
-            : sm3dl::ui::N64UiCanvasMode::Widescreen16x9;
-    // Texture payloads are read from guest memory here; the renderer
-    // only uploads them.
-    auto preparedTextures = n64UiRenderer.PrepareTextures(primitives);
-    renderStream.Submit([&, primitives = std::move(primitives), width,
-                         height, canvasMode,
-                         prepared = std::move(preparedTextures)]() mutable {
-      if (rendererFrameSkipped) {
-        n64UiRenderer.Stage(std::move(prepared));
-        return;
-      }
-      struct UiCost {
-        double &Total;
-        std::chrono::steady_clock::time_point Start =
-            std::chrono::steady_clock::now();
-        ~UiCost() { Total += SecondsSince(Start) * 1000.0; }
-      } uiCost{renderFrameCpuMs};
-      if (!n64UiRenderer.Render(primitives, width, height, canvasMode,
-                                std::move(prepared), &renderError)) {
-        throw std::runtime_error("integrated N64 UI presentation failed: " +
-                                 renderError);
-      }
-    });
   }
 
   Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PresentSubmit);
@@ -2552,36 +2448,17 @@ bool NativeA32WindowSession::RunFrame() {
   return true;
 }
 
-// The guest input of one refresh: touch and TopScreen routing state, the input timeline or the polled
-// frame. False when the input asked to close the window.
+// The guest input of one refresh: the input timeline or the polled frame.
+// False when the input asked to close the window.
 bool NativeA32WindowSession::SampleGuestRefreshInput(
     const uint32_t &guestRefreshIndex,
-    bool &nativeFrontendTouchEnabled,
-    uint32_t &topScreenNativeGameMode,
-    bool &topScreenStartRoutingEligible,
     Sm3dlNativeGame::NativeA32InputFrame &physicalInputFrame,
     Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
   auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &window = *windowPointer;
   if (guestRefreshIndex != 0U) {
-    nativeFrontendTouchEnabled = ResolveNativeA32TouchInputEnabled(
-        process.Memory(), uiLifecycleBridge,
-        nativeCandidateDispatch.TopScreenUiProfile);
-    topScreenNativeGameMode = UINT32_MAX;
-    const bool refreshedTopScreenGameplayInputMode =
-        process.Memory().Read32(kNativeGameMode,
-                                &topScreenNativeGameMode) &&
-        Sm3dlNativeGame::IsTopScreenGameplayInputMode(
-            topScreenNativeGameMode);
-    topScreenStartRoutingEligible =
-        uiLifecycleBridge.NativeGameplayPresentationActive() &&
-        refreshedTopScreenGameplayInputMode &&
-        Sm3dlNativeGame::IsTopScreenStartRoutingMode(topScreenNativeGameMode);
     picaCompositionDomain =
-        refreshedTopScreenGameplayInputMode
-            ? Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Scene
-            : Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Unknown;
+        Sm3dlNativeGame::Sm3dlPicaCompositionDomain::Unknown;
   }
   // Re-arm after any state restore: RestoreState replaces the memory
   // image, and the watch is diagnostic state that must not disappear with
@@ -2592,10 +2469,7 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   }
   inputFrame = ResolveNativeA32GuestInput(
       physicalInputFrame, inputTimeline, frameCount, runFrameCount,
-      nativeFrontendTouchEnabled, topScreenStartRoutingEligible,
-      nativeCandidateDispatch.TopScreenUiProfile,
       nativeCandidateDispatch.StartButtonLatch,
-      nativeCandidateDispatch.TopScreenStartRouting,
       // The reserve item shortcut taps only while the lower screen shows the
       // in-level layout: elsewhere the button is menu navigation. On the
       // world map the shortcut is the Mario/Luigi button's.
@@ -2741,21 +2615,6 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
                    static_cast<unsigned long long>(crouchJumpBufferState.Buffered));
     }
   }
-  if (nativeCandidateDispatch.TopScreenUiProfile &&
-      Sm3dlNativeGame::ApplyTopScreenVersionChoiceReveal(
-          inputFrame, uiLifecycleBridge.NativeVersionChoiceAwaitingReveal(),
-          uiLifecycleBridge.NativeVersionChoicePrompting(),
-          nativeCandidateDispatch.TopScreenVersionChoiceReveal)) {
-    uiLifecycleBridge.RevealNativeVersionChoice();
-  }
-#if defined(SM3DL_DEVELOPER_TOOLS)
-  UpdateInputBench(inputFrame);
-  if (devLabStickX != 0 || devLabStickY != 0) {
-    inputFrame.Hid.CirclePadX = devLabStickX;
-    inputFrame.Hid.CirclePadY = devLabStickY;
-  }
-  inputFrame.Hid.Buttons |= devLabButtons;
-#endif
   inputDiagnostics.Observe(inputFrame);
   if (inputFrame.Exit) {
     window.Close();
@@ -2764,293 +2623,14 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   return true;
 }
 
-// Before the guest runs a refresh: TopScreen input routing, the structural scenario, the guest clock to the
+// Before the guest runs a refresh: the structural scenario, the guest clock to the
 // next vblank, HID and DSP audio. False when the scenario closed the window.
 bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
-    bool &topScreenStartRoutingEligible,
     Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
   auto &hostServices = *hostServicesStorage;
   auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &window = *windowPointer;
   auto &dspHle = *dspHleStorage;
-#if defined(SM3DL_DEVELOPER_TOOLS)
-  UpdateDevFreeCamera(inputFrame);
-#endif
-  const uint32_t topScreenButtons = inputFrame.Hid.Buttons;
-  const uint32_t topScreenPressed =
-      topScreenButtons &
-      ~nativeCandidateDispatch.PreviousTopScreenButtons;
-  const auto topScreenButton =
-      [](Sm3dlNativeGame::NativeA32HidButton value) {
-        return Sm3dlNativeGame::NativeA32HidButtonMask(value);
-      };
-  Sm3dlNativeGame::TopScreenDpadActionState topScreenDpadActions;
-  Sm3dlNativeGame::TopScreenOcarinaState ocarinaOwner;
-  const bool ocarinaOwnsDpad = nativeCandidateDispatch.TopScreenUiProfile &&
-      Sm3dlNativeGame::ReadTopScreenOcarinaState(process.Memory(), &ocarinaOwner) &&
-      ocarinaOwner.Active;
-  if (nativeCandidateDispatch.TopScreenUiProfile &&
-      topScreenStartRoutingEligible && !ocarinaOwnsDpad) {
-    bool childLink = false;
-    std::string childLinkError;
-    if (!Sm3dlNativeGame::ReadTopScreenChildLink(
-            process.Memory(), &childLink, &childLinkError)) {
-      throw std::runtime_error("TopScreen Link age decode failed: " +
-                               childLinkError);
-    }
-    Sm3dlNativeGame::TopScreenDpadPhysicalState dpadPhysical;
-    dpadPhysical.ChildLink = childLink;
-    constexpr std::array<Sm3dlNativeGame::NativeA32HidButton, 4>
-        kDpadButtons{Sm3dlNativeGame::NativeA32HidButton::DpadUp,
-                     Sm3dlNativeGame::NativeA32HidButton::DpadDown,
-                     Sm3dlNativeGame::NativeA32HidButton::DpadLeft,
-                     Sm3dlNativeGame::NativeA32HidButton::DpadRight};
-    for (std::size_t direction = 0U;
-         direction < kDpadButtons.size(); ++direction) {
-      const auto mask = topScreenButton(kDpadButtons[direction]);
-      dpadPhysical.Pressed[direction] =
-          (topScreenPressed & mask) != 0U;
-      dpadPhysical.Held[direction] =
-          (topScreenButtons & mask) != 0U;
-    }
-    topScreenDpadActions = Sm3dlNativeGame::ResolveTopScreenDpadActions(
-        activeTopScreenConfig, dpadPhysical);
-  }
-  const bool zrHeld = ThreeDsRecomp::Input::IsButtonHeld(
-      inputFrame, ThreeDsRecomp::Input::Button::Zr);
-  const bool zlHeld = ThreeDsRecomp::Input::IsButtonHeld(
-      inputFrame, ThreeDsRecomp::Input::Button::Zl);
-  Sm3dlNativeGame::TopScreenExtendedInputFrame sampledTopScreenInput = {
-      .ZrHeld =
-          zrHeld ||
-          topScreenDpadActions.IsHeld(
-              Sm3dlNativeGame::TopScreenDpadAction::ItemZr),
-      .ZlHeld =
-          zlHeld ||
-          topScreenDpadActions.IsHeld(
-              Sm3dlNativeGame::TopScreenDpadAction::ItemZl),
-      .DpadLeftHeld =
-          (inputFrame.Hid.Buttons &
-           Sm3dlNativeGame::NativeA32HidButtonMask(
-               Sm3dlNativeGame::NativeA32HidButton::DpadLeft)) != 0U,
-      .DpadRightHeld =
-          (inputFrame.Hid.Buttons &
-           Sm3dlNativeGame::NativeA32HidButtonMask(
-               Sm3dlNativeGame::NativeA32HidButton::DpadRight)) != 0U};
-  sampledTopScreenInput.DpadUpHeld =
-      (inputFrame.Hid.Buttons & topScreenButton(
-          Sm3dlNativeGame::NativeA32HidButton::DpadUp)) != 0U;
-  if (ocarinaOwnsDpad) {
-    inputFrame.Hid.Buttons &= ~(topScreenButton(Sm3dlNativeGame::NativeA32HidButton::DpadLeft) |
-                               (ocarinaOwner.Page == 12 ? topScreenButton(
-                                   Sm3dlNativeGame::NativeA32HidButton::DpadUp) : 0U) |
-                               topScreenButton(Sm3dlNativeGame::NativeA32HidButton::DpadRight));
-  }
-  sampledTopScreenInput.XHeld =
-      (topScreenButtons &
-       topScreenButton(Sm3dlNativeGame::NativeA32HidButton::X)) != 0U;
-  sampledTopScreenInput.YHeld =
-      (topScreenButtons &
-       topScreenButton(Sm3dlNativeGame::NativeA32HidButton::Y)) != 0U;
-  sampledTopScreenInput.GameplayDpadActionsOwned = true;
-  sampledTopScreenInput.RestorationLayout =
-      activeTopScreenConfig.HudLayout ==
-      Sm3dlNativeGame::TopScreenHudLayout::Restoration;
-  nativeCandidateDispatch.TopScreenInputClock.ObserveGuest(sampledTopScreenInput);
-  if (nativeCandidateDispatch.TopScreenUiProfile &&
-      activeTopScreenConfig.FreeCameraEnabled &&
-      nativeControlPollingState.GameplayMouseOwned) {
-    nativeCandidateDispatch.TopScreenCameraInput.Observe(
-        inputFrame.CStick);
-  } else if (inputFrame.CStick.Kind ==
-             Sm3dlNativeGame::NativeFreeCameraInputKind::Absolute) {
-    nativeCandidateDispatch.TopScreenCameraInput.Observe(
-        inputFrame.CStick);
-  } else {
-    nativeCandidateDispatch.TopScreenCameraInput.Reset();
-  }
-  if (nativeCandidateDispatch.TopScreenUiProfile) {
-    const uint32_t buttons = inputFrame.Hid.Buttons;
-    const uint32_t pressed =
-        buttons & ~nativeCandidateDispatch.PreviousTopScreenButtons;
-    const auto button = [](Sm3dlNativeGame::NativeA32HidButton value) {
-      return Sm3dlNativeGame::NativeA32HidButtonMask(value);
-    };
-    const bool gameplayViewPressed = topScreenDpadActions.WasPressed(
-        Sm3dlNativeGame::TopScreenDpadAction::View);
-    const bool gameplayOcarinaPressed =
-        topScreenDpadActions.WasPressed(
-            Sm3dlNativeGame::TopScreenDpadAction::Ocarina);
-    const bool leftShoulderHeld =
-        (buttons &
-         button(Sm3dlNativeGame::NativeA32HidButton::L)) != 0U;
-    const bool rightShoulderHeld =
-        (buttons &
-         button(Sm3dlNativeGame::NativeA32HidButton::R)) != 0U;
-    bool selectPressed =
-        (pressed &
-         button(Sm3dlNativeGame::NativeA32HidButton::Select)) != 0U;
-    // R6 (2.1.1 0x005D5730..5BC0): on an open Items/Gear page SELECT toggles
-    // the item description; it reaches the gameplay routes (minimap, Save)
-    // only while the pause controller is in its gameplay state.
-    if (Sm3dlNativeGame::TopScreenItemDescriptionInputs description;
-        Sm3dlNativeGame::ReadTopScreenItemDescriptionInputs(process.Memory(), &description)) {
-      auto &descriptionRuntime = *nativeCandidateDispatch.ItemDescription;
-      if (Sm3dlNativeGame::UpdateTopScreenItemDescription(
-              description, selectPressed, descriptionRuntime.VisibleState())) {
-        descriptionRuntime.CountToggle();
-        std::string soundError;
-        if (!Sm3dlNativeGame::PlayTopScreenUiSound(process, 0x01000498U,
-                                                   kTopScreenDirectCallReturn, &soundError))
-          throw std::runtime_error("TopScreen description sound failed: " + soundError);
-      }
-      if (selectPressed && Sm3dlNativeGame::TopScreenItemDescriptionOwnsSelect(description)) {
-        selectPressed = false;
-        inputFrame.Hid.Buttons &= ~button(Sm3dlNativeGame::NativeA32HidButton::Select);
-      }
-    }
-    if (topScreenDpadActions.WasPressed(
-            Sm3dlNativeGame::TopScreenDpadAction::MinimapToggle) ||
-        (selectPressed &&
-         activeTopScreenConfig.SelectAction ==
-             Sm3dlNativeGame::TopScreenSelectAction::MinimapToggle)) {
-      SetTopScreenSessionMinimapVisible(
-          !activeTopScreenConfig.MinimapVisible);
-    }
-    if (selectPressed &&
-        activeTopScreenConfig.SelectAction ==
-            Sm3dlNativeGame::TopScreenSelectAction::MinimapToggle) {
-      inputFrame.Hid.Buttons &=
-          ~button(Sm3dlNativeGame::NativeA32HidButton::Select);
-    }
-    // 2.1.1 0x005D5BC0..0x005D5C70 (issue 80): the source port disables the
-    // native Save route at 0x0042EC2C, so SELECT opens Save/Quit through the
-    // pause transaction, delivered at the native UI input boundary.
-    if (selectPressed &&
-        activeTopScreenConfig.SelectAction ==
-            Sm3dlNativeGame::TopScreenSelectAction::SaveScreen) {
-      nativeCandidateDispatch.PauseTransaction->RequestSelectSave();
-      nativeCandidateDispatch.ItemDescription->Hide();
-      inputFrame.Hid.Buttons &=
-          ~button(Sm3dlNativeGame::NativeA32HidButton::Select);
-    }
-
-    if (gameplayViewPressed || gameplayOcarinaPressed) {
-      ++nativeCandidateDispatch.TopScreenGameplayDpadAttempts;
-      Sm3dlNativeGame::TopScreenGameplayDpadResult dpadResult;
-      std::string dpadError;
-      if (!Sm3dlNativeGame::PrepareTopScreenGameplayDpadGuest(
-              process.Memory(),
-              {.ViewPressed = gameplayViewPressed,
-               .OcarinaPressed = gameplayOcarinaPressed,
-               .LeftShoulderHeld = leftShoulderHeld,
-               .RightShoulderHeld = rightShoulderHeld},
-              &dpadResult, &dpadError)) {
-        throw std::runtime_error(
-            "TopScreen gameplay D-pad prepare failed: " + dpadError);
-      }
-      nativeCandidateDispatch.TopScreenNaviViewActivations +=
-          dpadResult.NaviViewActivated ? 1U : 0U;
-      if (dpadResult.OcarinaQueryRequired) {
-        ++nativeCandidateDispatch.TopScreenOcarinaQueries;
-        uint32_t nativeEligibility = 0U;
-        constexpr std::array<std::uint32_t, 0> kNoArguments{};
-        if (!process.InvokeFunctionWithResult(
-                kTopScreenOcarinaEligibility, kNoArguments,
-                kTopScreenDirectCallReturn, &nativeEligibility,
-                &dpadError) ||
-            !Sm3dlNativeGame::CommitTopScreenGameplayOcarinaGuest(
-                process.Memory(), nativeEligibility, &dpadResult,
-                &dpadError)) {
-          throw std::runtime_error(
-              "TopScreen ocarina D-pad route failed: " + dpadError);
-        }
-        nativeCandidateDispatch.TopScreenOcarinaActivations +=
-            dpadResult.OcarinaActivated ? 1U : 0U;
-      }
-    }
-    std::string gameplayActionError;
-    if (const auto sound = uiLifecycleBridge.TakeOcarinaGuideSound(); sound != 0U) {
-      if (!Sm3dlNativeGame::PlayTopScreenUiSound(
-              process, sound, kTopScreenDirectCallReturn, &gameplayActionError)) {
-        throw std::runtime_error("TopScreen ocarina guide sound failed: " + gameplayActionError);
-      }
-    }
-    if (!Sm3dlNativeGame::ConsumeTopScreenGameplayActions(
-            process, topScreenDpadActions,
-            nativeCandidateDispatch.TopScreenInput.ZrPressed ||
-                nativeCandidateDispatch.TopScreenInput.ZlPressed,
-            kTopScreenDirectCallReturn,
-            &nativeCandidateDispatch.TopScreenGameplayActionRuntime,
-            &nativeCandidateDispatch.TopScreenGameplayActions,
-            &gameplayActionError)) {
-      throw std::runtime_error(
-          "TopScreen gameplay action failed: " +
-          gameplayActionError);
-    }
-    nativeCandidateDispatch.PreviousTopScreenButtons = buttons;
-    nativeCandidateDispatch.TopScreenItems.DirectItemId =
-        nativeCandidateDispatch.TopScreenGameplayActionRuntime.DirectItem.ActiveItemId;
-    nativeCandidateDispatch.PauseTransaction->AgeUndelivered();
-    Sm3dlNativeGame::TopScreenPauseDrawInputs pauseInputs;
-    if (!Sm3dlNativeGame::ReadTopScreenPauseDrawInputs(process.Memory(),
-                                                       &pauseInputs)) {
-      nativeCandidateDispatch.TopScreenPauseAotBarrier = true;
-    } else {
-      // ChildStates: [0] Gear 0x00504484, [1] Items 0x0050672C,
-      // [2] Dungeon/World Map 0x00506CE8.
-      Sm3dlNativeGame::ObserveTopScreenStartRoutingPage(
-          pauseInputs.ChildStates[1] != 0U, pauseInputs.ChildStates[0] != 0U,
-          pauseInputs.ChildStates[2] != 0U,
-          nativeCandidateDispatch.TopScreenStartRouting);
-      const auto closePlan =
-          Sm3dlNativeGame::ResolveTopScreenPauseStartClose(
-              pauseInputs,
-              (pressed &
-               button(Sm3dlNativeGame::NativeA32HidButton::Start)) != 0U);
-      // The transactions run inside this refresh's native UI update
-      // (sm3dl_top_screen_pause_transaction.h), not here: the guest may be
-      // suspended inside a routine whose tail would undo them.
-      if (closePlan.Page !=
-          Sm3dlNativeGame::TopScreenPauseClosePage::None) {
-        nativeCandidateDispatch.PauseTransaction->RequestStartClose();
-        Sm3dlNativeGame::MarkTopScreenStartCloseGestureConsumed(
-            nativeCandidateDispatch.TopScreenStartRouting);
-        inputFrame.Hid.Buttons &=
-            ~button(Sm3dlNativeGame::NativeA32HidButton::Start);
-        // START wins: a pending Save/Quit of the same page is dropped.
-        nativeCandidateDispatch.TopScreenPauseSystemOpen = {};
-      } else if (nativeCandidateDispatch.TopScreenStartRouting.OpenRequested) {
-        nativeCandidateDispatch.PauseTransaction->RequestOpenLastPage(
-            nativeCandidateDispatch.TopScreenStartRouting.LastPage);
-      } else if (activeTopScreenConfig.ExitItemsToSaveScreen) {
-        const auto systemOpenPlan =
-            Sm3dlNativeGame::ResolveTopScreenPauseBSystemOpen(
-                pauseInputs,
-                (pressed &
-                 button(Sm3dlNativeGame::NativeA32HidButton::B)) != 0U,
-                nativeCandidateDispatch.TopScreenPauseSystemOpen);
-        if (systemOpenPlan.Page !=
-            Sm3dlNativeGame::TopScreenPauseClosePage::None) {
-          nativeCandidateDispatch.PauseTransaction->RequestSystemOpen(
-              systemOpenPlan);
-          // 0x005D5478..5558: B-to-Save clears the description.
-          nativeCandidateDispatch.ItemDescription->Hide();
-        }
-      }
-      const bool sceneRuntimeRoute = pauseInputs.HasScene &&
-                                     pauseInputs.SceneMode == 3U &&
-                                     (pauseInputs.RuntimeMode == 1U ||
-                                      pauseInputs.RuntimeMode == 2U);
-      nativeCandidateDispatch.TopScreenPauseAotBarrier =
-          sceneRuntimeRoute ||
-          Sm3dlNativeGame::ResolveTopScreenPauseRouteActive(
-              pauseInputs,
-              &nativeCandidateDispatch.TopScreenAotPauseRoute);
-    }
-  }
-  nativeCandidateDispatch.TopScreenStartRouting.OpenRequested = false;
   if (scenarioBootstrap.has_value() && !scenarioBootstrap->Finished()) {
     std::string scenarioError;
     if (!scenarioBootstrap->Advance(
@@ -3070,16 +2650,6 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
       return false;
     }
   }
-#if defined(SM3DL_DEVELOPER_TOOLS)
-  // F1 > Dev Tools warps run at the same guest-frame boundary as the
-  // structural scenarios, through the same native transition request.
-  if (devWarp != nullptr) {
-    if (devWarpGuest == nullptr) devWarpGuest = Sm3dlNativeGame::MakeDevWarpProcessGuest(process);
-    devWarp->Advance(*devWarpGuest, sceneViewProbe.Stats().LastPlayStateAddress, frameCount);
-    UpdateDevFreeCameraTour(frameCount);
-    if (devLab) UpdateDevLab(frameCount);
-  }
-#endif
   refreshTickRemainder += kCtrArm11TicksPerSecond;
   nextVblankTick += refreshTickRemainder / kGuestDisplayRefreshRate;
   refreshTickRemainder %= kGuestDisplayRefreshRate;
@@ -3262,7 +2832,6 @@ void NativeA32WindowSession::RunGuestRefresh(
     bool loadBoostCatchingUp) {
   auto &hostServices = *hostServicesStorage;
   auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   const auto &picaMemoryView = *picaMemoryViewStorage;
   auto &submissionQueue = *submissionQueueStorage;
   auto &picaSemanticTrace = *picaSemanticTraceStorage;
@@ -3443,63 +3012,7 @@ void NativeA32WindowSession::RunGuestRefresh(
     refreshTraceDraws += draws.size();
     refreshTraceTransfers += displayTransfers.size();
     refreshTraceFills += memoryFills.size();
-    const bool suppressTopScreenFrontendBackdrop =
-        Sm3dlNativeGame::ShouldSuppressTopScreenFrontendBackdrop(
-            launch.UiProfile,
-            uiLifecycleBridge.NativeFrontendPresentationActive());
-    // The native menu backdrops TopScreen removes: the shared
-    // CommonBackground00 of File Select and Name Entry, and the version
-    // choice's own background.
-    std::array<std::optional<uint32_t>, 2> frontendBackdropPhysicalAddresses{};
-    if (suppressTopScreenFrontendBackdrop) {
-      const std::array<std::optional<uint32_t>, 2> frontendBackdropGuestAddresses{
-          uiLifecycleBridge.NativePauseSharedTextureGuestAddress(
-              sm3dl::ui::UiPauseSharedTextureSlot::CommonBackground00),
-          uiLifecycleBridge.NativeVersionChoiceBackdropGuestAddress()};
-      for (size_t index = 0; index < frontendBackdropGuestAddresses.size();
-           ++index) {
-        if (frontendBackdropGuestAddresses[index].has_value()) {
-          frontendBackdropPhysicalAddresses[index] =
-              picaMemoryView.TranslateGuest(
-                  *frontendBackdropGuestAddresses[index], 1U);
-        }
-      }
-    }
-    const auto usesFrontendBackdrop =
-        [&](const Sm3dlNativeGame::Sm3dlPicaDecodedDrawState& state) {
-          return std::any_of(
-              state.Textures.begin(), state.Textures.end(),
-              [&](const auto &texture) {
-                return texture.Enabled &&
-                       std::any_of(frontendBackdropPhysicalAddresses.begin(),
-                                   frontendBackdropPhysicalAddresses.end(),
-                                   [&](const auto &address) {
-                                     return address.has_value() &&
-                                            texture.PhysicalAddress == *address;
-                                   });
-              });
-        };
-    std::vector<Sm3dlNativeGame::TopScreenFrontendCanvas>
-        frontendBackdropCanvases;
-    const auto rememberFrontendBackdropCanvas =
-        [&](const Sm3dlNativeGame::Sm3dlPicaDecodedDrawState& state) {
-          if (state.Framebuffer.ColorPhysicalAddress != 0U &&
-              std::none_of(frontendBackdropCanvases.begin(),
-                           frontendBackdropCanvases.end(),
-                           [&](const auto& canvas) {
-                             return canvas.Matches(state);
-                           })) {
-            frontendBackdropCanvases.push_back(
-                {state.Framebuffer.ColorPhysicalAddress, state.Viewport});
-          }
-        };
-    if (suppressTopScreenFrontendBackdrop) {
-      for (const auto &draw : draws) {
-        if (usesFrontendBackdrop(draw.State)) {
-          rememberFrontendBackdropCanvas(draw.State);
-        }
-      }
-    }
+    constexpr bool suppressTopScreenFrontendBackdrop = false;
     bool signaledPicaCompletion = false;
     size_t completionIndex = 0;
     size_t memoryFillIndex = 0;
@@ -3676,23 +3189,9 @@ void NativeA32WindowSession::RunGuestRefresh(
                  draw.Id) {
         submitMemoryFill(memoryFills[memoryFillIndex++]);
       }
-      const bool usesCommonBackground =
-          suppressTopScreenFrontendBackdrop && usesFrontendBackdrop(draw.State);
-      const bool targetsFrontendBackdrop =
-          std::any_of(frontendBackdropCanvases.begin(),
-                      frontendBackdropCanvases.end(),
-                      [&](const auto& canvas) {
-                        return canvas.Matches(draw.State);
-                      });
-      const bool isOpaqueTargetInitialization =
-          IsNativeFrontendOpaqueTargetInitializationDraw(draw);
-      // The menu's own backdrop stays (config/topscreen_menu_backdrop); only
-      // its canvas clear is removed so the upper sky stays beside the menu.
-      const bool suppressNativeFrontendBackdropDraw =
-          Sm3dlNativeGame::OmitTopScreenFrontendMenuDraw(
-              suppressTopScreenFrontendBackdrop, targetsFrontendBackdrop,
-              usesCommonBackground, isOpaqueTargetInitialization,
-              Sm3dlNativeGame::TopScreenMenuBackdropEnabled());
+      constexpr bool usesCommonBackground = false;
+      constexpr bool isOpaqueTargetInitialization = false;
+      constexpr bool suppressNativeFrontendBackdropDraw = false;
       if (deferredPlans != nullptr && offload.Plan) {
         // config/offload_plan: the placeholder is written where the
         // accumulator keeps it; no plan is built, moved or copied here.
@@ -4218,8 +3717,6 @@ void NativeA32WindowSession::PresentVisualFrame(
     const double &presentationElapsedSeconds,
     const float &visualInterpolationAlpha) {
   auto &hostServices = *hostServicesStorage;
-  auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &api = *apiPointer;
   auto &picaSemanticTrace = *picaSemanticTraceStorage;
   CpuProbe::Scope cpuVisual(CpuProbe::Phase::VisualPresentation);
@@ -4272,26 +3769,14 @@ void NativeA32WindowSession::PresentVisualFrame(
         std::shared_ptr<std::vector<Sm3dlNativeGame::Sm3dlPicaVisualFrame>>
             supersededFrames;
         std::vector<Fast::Sm3dl::GrassInteractor> frameActors;
-        bool suppressTopScreenBackdrop = false;
         if (topSelection.CompletionId !=
             lastSelectedTopTransferCompletionId) {
           lastSelectedTopTransferCompletionId =
               topSelection.CompletionId;
           ++picaStats.SelectedTopTransferCount;
-          // TopScreen draws the relocated lower menu onto the upper target
-          // after the upper snapshot: that work completes the same frame.
-          const bool relocatedFrontend =
-              Sm3dlNativeGame::ShouldSuppressTopScreenFrontendBackdrop(
-                  launch.UiProfile,
-                  uiLifecycleBridge.NativeFrontendPresentationActive());
-          const auto frontendMenuCanvases =
-              Sm3dlNativeGame::TopScreenFrontendMenuCanvases();
           auto finishedFrames = picaPresentationScheduler.FinishFrames(
               topSelection, topDisplayOutputs,
-              relocatedFrontend
-                  ? std::span<const Sm3dlNativeGame::Sm3dlPicaViewportState>(
-                        frontendMenuCanvases)
-                  : std::span<const Sm3dlNativeGame::Sm3dlPicaViewportState>());
+              std::span<const Sm3dlNativeGame::Sm3dlPicaViewportState>());
           if (std::find(topDisplayOutputs.begin(), topDisplayOutputs.end(),
                         topSelection.OutputPhysicalAddress) == topDisplayOutputs.end()) {
             if (topDisplayOutputs.size() == 4U)
@@ -4308,18 +3793,7 @@ void NativeA32WindowSession::PresentVisualFrame(
                   std::move(finishedFrames));
           }
           if (finished.has_value()) {
-            // The grass colliders are read only by the Vulkan/NRI grass;
-            // config/offload_actors skips the walk on the GL backend.
-            const bool actorsRead =
-                !offload.Actors || api.PicaNativeNamespaceObservable();
-            if (actorsRead) {
-              frameActors = Sm3dlNativeGame::CollectNativeActorInteractions(
-                  process.Memory(),
-                  sceneViewProbe.Stats().LastPlayStateAddress,
-                  finished->Sequence);
-            }
             ++visualStats.SnapshotCount;
-            suppressTopScreenBackdrop = relocatedFrontend;
             completedFrame =
                 std::make_shared<Sm3dlNativeGame::Sm3dlPicaVisualFrame>(
                     std::move(*finished));
@@ -4327,7 +3801,7 @@ void NativeA32WindowSession::PresentVisualFrame(
           }
         }
         renderStream.Submit([&, topSelection, completedFrame, supersededFrames,
-                             frameActors, suppressTopScreenBackdrop,
+                             frameActors,
                              presentationElapsedSeconds,
                              visualInterpolationAlpha, frameCount = frameCount,
                              guestReferences =
@@ -4390,8 +3864,6 @@ void NativeA32WindowSession::PresentVisualFrame(
                     kNativeDependencyRenderTargetNamespace);
               }
               if (visualInterpolationEnabled) {
-                Sm3dlNativeGame::ComposeTopScreenFrontendFrame(
-                    superseded, suppressTopScreenBackdrop);
                 preparedVisualTransition.Reset();
                 if (latestVisualFrame.has_value())
                   previousVisualFrame = std::move(latestVisualFrame);
@@ -4442,8 +3914,6 @@ void NativeA32WindowSession::PresentVisualFrame(
                   false, nativeTemporalSample,
                   kNativeDependencyRenderTargetNamespace);
             }
-            Sm3dlNativeGame::ComposeTopScreenFrontendFrame(
-                *currentVisualFrame, suppressTopScreenBackdrop);
             if (!visualInterpolationEnabled) {
               if (Sm3dlNativeGame::ViewSm3dlPicaVisualFrame(
                       *currentVisualFrame, sample)) {
@@ -4710,10 +4180,6 @@ void NativeA32WindowSession::PresentVisualFrame(
       }
     }
 
-    const bool presentNativeBottomFrontend =
-        Sm3dlNativeGame::ShouldPresentNativeBottomFrontend(
-            launch.UiProfile,
-            uiLifecycleBridge.NativeFrontendPresentationActive());
     const auto bottomFramebuffer = hostServices.BottomFramebuffer();
     const auto findBottomTransfer = [&] {
       auto selected =
@@ -4728,8 +4194,7 @@ void NativeA32WindowSession::PresentVisualFrame(
       return selected;
     };
     // A generic title's lower screen goes over the top one, in a corner
-    // (ctr_title_profile.h); SM3DL presents its own through the native
-    // frontend below.
+    // (ctr_title_profile.h).
     if (titleProfile.BottomScreenPictureInPicture &&
         bottomScreenPictureInPictureVisible &&
         bottomFramebuffer.has_value()) {
@@ -4762,453 +4227,10 @@ void NativeA32WindowSession::PresentVisualFrame(
             });
       }
     }
-    if (presentNativeBottomFrontend &&
-        bottomFramebuffer.has_value()) {
-      ++picaStats.NativeFrontendPresentationActiveCount;
-      auto selectedBottom = findBottomTransfer();
-      picaStats.NativeFrontendBottomTransferHitCount +=
-          selectedBottom != displayTransfersByOutput.end() ? 1U : 0U;
-      if (selectedBottom != displayTransfersByOutput.end()) {
-        renderStream.Submit(
-            [&, bottomSelection = selectedBottom->second] {
-              if (rendererFrameSkipped ||
-                  !picaPresentationScheduler.HasSnapshot(
-                      bottomSelection,
-                      presentationRenderTargetNamespace)) {
-                return;
-              }
-              if (!picaPresentationScheduler.PresentExisting(
-                      api, bottomSelection,
-                      presentationRenderTargetNamespace, &renderError)) {
-                throw std::runtime_error(
-                    "native bottom-screen frontend presentation "
-                    "failed: " + renderError);
-              }
-              ++picaStats.NativeBottomFrontendPresentationCount;
-            });
-      }
-    }
   }
   phaseTiming.VisualPresentationSeconds +=
       SecondsSince(visualPresentationStart);
 }
-
-#if defined(SM3DL_DEVELOPER_TOOLS)
-void NativeA32WindowSession::UpdateDevFreeCameraTour(uint64_t guestFrame) {
-  if (devTourPoses.empty() || devTourIndex >= static_cast<int>(devTourPoses.size()) || devWarp == nullptr) return;
-  constexpr uint32_t kStartFrames = 90U;  // the scene's title card fades
-  // Held for 45 frames in which the game took the free view (an intro or
-  // other cutscene camera does not count), at most 900 frames.
-  constexpr uint32_t kHoldFrames = 45U;
-  constexpr uint32_t kGiveUpFrames = 900U;
-  constexpr float kRadians = 3.14159265F / 180.0F;
-  const auto status = devWarp->Status();
-  const auto pose = [&](int index) {
-    const auto &p = devTourPoses[static_cast<size_t>(index)];
-    const float yaw = devTourAnchorYaw * kRadians;
-    const std::array<float, 3> forward{std::sin(yaw), 0.0F, std::cos(yaw)};
-    const std::array<float, 3> right{std::cos(yaw), 0.0F, -std::sin(yaw)};
-    std::array<float, 3> eye{p.Forward, p.Right, p.Up};
-    if (!p.Absolute)
-      for (size_t axis = 0; axis < 3; ++axis)
-        eye[axis] = devTourAnchor[axis] + forward[axis] * p.Forward + right[axis] * p.Right + (axis == 1 ? p.Up : 0.0F);
-    const float viewYaw = p.Absolute ? p.Yaw : devTourAnchorYaw + p.Yaw;
-    nativeCandidateDispatch.DevFreeCamera->SetPose(eye, viewYaw, p.Pitch);
-    devTourAppliedAtPose = nativeCandidateDispatch.DevFreeCamera->AppliedCount();
-    std::fprintf(stderr, "SM3DL_DEV_FREECAM_TOUR pose=%d eye=%.1f,%.1f,%.1f yaw=%.1f pitch=%.1f frame=%llu\n", index,
-                 eye[0], eye[1], eye[2], viewYaw, p.Pitch, static_cast<unsigned long long>(guestFrame));
-  };
-  if (devTourIndex < 0) {
-    // A boot warp point is requested once gameplay starts: wait for it too.
-    if (status.Phase != Sm3dlNativeGame::DevWarpPhase::Idle) devTourAfterWarp = true;
-    const bool ready = devTourAfterWarp ? status.Phase == Sm3dlNativeGame::DevWarpPhase::Arrived
-                                        : status.Observation.Gameplay && status.Observation.Player;
-    if (!ready) {
-      devTourFrames = 0;
-      return;
-    }
-    if (++devTourFrames < kStartFrames) return;
-    devTourAnchor = {status.Observation.Position[0], status.Observation.Position[1], status.Observation.Position[2]};
-    devTourAnchorYaw = static_cast<float>(status.Observation.RotY) * (180.0F / 32768.0F);
-    devTourIndex = 0;
-    devTourFrames = 0;
-    pose(0);
-    return;
-  }
-  ++devTourFrames;
-  // Only frames drawn from the main camera count: PlayState +0xA64 is the
-  // active camera's index (cameras at +0xA54), 0 the main camera.
-  int16_t activeCamera = -1;
-  const uint32_t playState = sceneViewProbe.Stats().LastPlayStateAddress;
-  if (playState != 0U) (void)processStorage->Memory().Read16(playState + 0xA64U, reinterpret_cast<uint16_t *>(&activeCamera));
-  const uint64_t appliedNow = nativeCandidateDispatch.DevFreeCamera->AppliedCount();
-  if (activeCamera != 0) devTourAppliedAtPose = appliedNow;
-  const uint64_t applied = appliedNow - devTourAppliedAtPose;
-  if (applied < kHoldFrames && devTourFrames < kGiveUpFrames) return;
-  char name[32];
-  std::snprintf(name, sizeof(name), "tour-%02d.bmp", devTourIndex);
-  pendingForcedScreenshot = devTourDirectory / name;
-  std::fprintf(stderr, "SM3DL_DEV_FREECAM_TOUR capture=%s applied=%llu%s\n",
-               pendingForcedScreenshot.string().c_str(), static_cast<unsigned long long>(applied),
-               applied < kHoldFrames ? " not-applied" : "");
-  devTourFrames = 0;
-  if (++devTourIndex < static_cast<int>(devTourPoses.size()))
-    pose(devTourIndex);
-  else
-    std::fprintf(stderr, "SM3DL_DEV_FREECAM_TOUR done\n");
-}
-
-void NativeA32WindowSession::UpdateDevLab(uint64_t guestFrame) {
-  using Json = nlohmann::json;
-  auto &camera = *nativeCandidateDispatch.DevFreeCamera;
-  const auto status = devWarp->Status();
-  const auto &seen = status.Observation;
-  const auto place = [&] {
-    return Json{{"frame", guestFrame},
-                {"scene", seen.Scene},
-                {"room", seen.Room},
-                {"position", {seen.Position[0], seen.Position[1], seen.Position[2]}},
-                {"yaw", static_cast<float>(seen.RotY) * (180.0F / 32768.0F)},
-                {"gameplay", seen.Gameplay}};
-  };
-  const auto finish = [&](std::string_view result, Json detail) {
-    devLab->Answer(*devLabCommand, result, detail);
-    devLabCommand.reset();
-  };
-  const auto vector3 = [](const Json &value) {
-    return std::array<float, 3>{value.at(0).get<float>(), value.at(1).get<float>(), value.at(2).get<float>()};
-  };
-  if (!devLabCommand) {
-    devLabCommand = devLab->Next();
-    if (!devLabCommand) return;
-    devLabFrames = 0;
-    devLabSawArrival = false;
-    const auto &command = *devLabCommand;
-    const std::string op = command["op"].get<std::string>();
-    try {
-      if (op == "warp" && command.contains("better")) {
-        // An entrance of the Debug Warp Screen's Better list ([scene, entrance]
-        // indices), with age ("child"/"adult") and time ("day"/"night").
-        const auto scenes = Sm3dlNativeGame::DevWarpBetterScenes();
-        const auto scene = command["better"].at(0).get<size_t>();
-        const auto entrance = command["better"].at(1).get<size_t>();
-        if (scene >= scenes.size() || entrance >= scenes[scene].Count)
-          throw std::out_of_range("no such Better scene/entrance");
-        devWarp->WarpTo(Sm3dlNativeGame::DevWarpBetterEntrances()[scenes[scene].First + entrance],
-                        command.value("age", std::string("child")) == "adult" ? Sm3dlNativeGame::DevWarpAge::Adult
-                                                                               : Sm3dlNativeGame::DevWarpAge::Child,
-                        command.value("time", std::string("day")) == "night");
-      } else if (op == "warp") {
-        // Link respawns at the position in the room (SoH's warp point), facing yaw.
-        Sm3dlNativeGame::DevWarpPoint point;
-        point.EntranceId = command.value("entrance", 0);
-        point.RoomNum = static_cast<int8_t>(command.value("room", 0));
-        const auto position = vector3(command.at("position"));
-        std::copy(position.begin(), position.end(), point.Position);
-        point.RotY = static_cast<int16_t>(std::lround(command.value("yaw", 0.0) * 32768.0 / 180.0));
-        devWarp->WarpToPlace("lab " + command.value("id", Json()).dump(), point);
-      } else if (op == "camera") {
-        camera.SetPose(vector3(command.at("eye")), command.value("yaw", 0.0F), command.value("pitch", 0.0F));
-        devLabAppliedAt = camera.AppliedCount();
-      } else if (op == "camera_off") {
-        camera.SetActive(false);
-        finish("ok", place());
-      } else if (op == "stick") {
-        // Held on the circle pad from the next input frame until another
-        // "stick" (x/y in -1..1; y=1 walks forward, 0/0 releases).
-        devLabStickX = static_cast<int16_t>(std::lround(std::clamp(command.value("x", 0.0), -1.0, 1.0) * 154.0));
-        devLabStickY = static_cast<int16_t>(std::lround(std::clamp(command.value("y", 0.0), -1.0, 1.0) * 154.0));
-        // "buttons": 3DS buttons held with it (["R"] raises the shield).
-        devLabButtons = 0U;
-        static constexpr std::pair<const char *, ThreeDsRecomp::Input::Button> kNames[] = {
-            {"A", ThreeDsRecomp::Input::Button::A}, {"B", ThreeDsRecomp::Input::Button::B},
-            {"X", ThreeDsRecomp::Input::Button::X}, {"Y", ThreeDsRecomp::Input::Button::Y},
-            {"L", ThreeDsRecomp::Input::Button::L}, {"R", ThreeDsRecomp::Input::Button::R},
-            {"ZL", ThreeDsRecomp::Input::Button::Zl}, {"ZR", ThreeDsRecomp::Input::Button::Zr}};
-        for (const auto &name : command.value("buttons", Json::array())) {
-          for (const auto &[label, button] : kNames)
-            if (name == label) devLabButtons |= ThreeDsRecomp::Input::ButtonMask(button);
-        }
-        finish("ok", {{"frame", guestFrame}, {"x", devLabStickX}, {"y", devLabStickY}, {"buttons", devLabButtons}});
-      } else if (op == "capture") {
-        // Written by the render stream with this frame; the file appears shortly after.
-        pendingForcedScreenshot = command.at("path").get<std::string>();
-        finish("ok", {{"frame", guestFrame}, {"path", pendingForcedScreenshot.string()}});
-      } else if (op == "status") {
-        const auto environment = sceneEnvironment->Snapshot();
-        auto detail = place();
-        detail["playState"] = sceneViewProbe.Stats().LastPlayStateAddress;
-        detail["warp"] = status.Message;
-        detail["profile"] = {{"file", environment.FileExists ? environment.Path.string() : std::string()},
-                             {"enabled", environment.Profile.Enabled},
-                             {"revision", environment.Revision},
-                             {"error", environment.Error}};
-        finish("ok", detail);
-      } else if (op == "graphics") {
-        // A partial "Graphics" block, applied like an F1 commit (not saved),
-        // as the qualification schedule does.
-        auto &graphicsSettings = Fast::Sm3dl::GraphicsSettingsRuntime::Instance();
-        const auto current = graphicsSettings.Snapshot();
-        const auto decoded = Fast::Sm3dl::DeserializeGraphicsSettings(
-            Sm3dlNativeGame::MergeScheduledGraphics(Fast::Sm3dl::SerializeGraphicsSettings(current),
-                                                    command.at("graphics")),
-            current);
-        const auto applied = graphicsSettings.Apply(decoded.Value, false);
-        const auto issueDetails = [](const auto& issues, const char* phase) {
-          auto details = Json::array();
-          for (const auto& issue : issues) {
-            details.push_back({{"field", issue.Field}, {"message", issue.Message}, {"corrected", issue.Corrected}});
-            std::fprintf(stderr, "SM3DL_DEV_LAB_GRAPHICS_ISSUE phase=%s field=\"%s\" corrected=%d message=\"%s\"\n",
-                         phase, issue.Field.c_str(), issue.Corrected, issue.Message.c_str());
-          }
-          return details;
-        };
-        const auto effective = graphicsSettings.SnapshotForRendering();
-        const auto effectiveJson = Fast::Sm3dl::SerializeGraphicsSettings(effective.Value);
-        finish(applied.Accepted() && !decoded.UnsupportedFutureVersion ? "ok" : "failed",
-               {{"frame", guestFrame}, {"decodeIssues", decoded.Issues.size()},
-                {"applyIssues", applied.Issues.size()},
-                {"decodeIssueDetails", issueDetails(decoded.Issues, "decode")},
-                {"applyIssueDetails", issueDetails(applied.Issues, "apply")},
-                {"effectiveSurfaceLighting", effectiveJson["Effects"]["SurfaceLighting"]},
-                {"effectiveDirectionalShadows", effectiveJson["Effects"]["DirectionalShadows"]["Mode"]},
-                {"effectiveCasterFaces", static_cast<unsigned>(effective.Environment.CasterFaces)}});
-      } else if (op == "surface_trace") {
-        // The surface-lighting candidates of the next frames, one JSON line each.
-        Fast::Renderer3ds::PicaSurfaceDebug::Instance().RequestTrace(command.at("path").get<std::string>(),
-                                                                     command.value("frames", 1U),
-                                                                     command.value("census", false));
-        finish("ok", {{"frame", guestFrame}});
-      } else if (op == "surface_exempt") {
-        // Candidates first..last keep their native appearance ({} clears).
-        Fast::Renderer3ds::PicaSurfaceDebug::Instance().SetExemptRange(command.value("first", 1U),
-                                                                       command.value("last", 0U));
-        finish("ok", {{"frame", guestFrame}});
-      } else if (op == "peek") {
-        // Guest memory as hex (at most 4 KiB): finding actor fields.
-        const uint32_t address = command.at("address").get<uint32_t>();
-        const uint32_t size = std::min(command.value("size", 256U), 4096U);
-        std::string hex;
-        hex.reserve(size * 2U);
-        static constexpr char kDigits[] = "0123456789abcdef";
-        bool readable = true;
-        for (uint32_t i = 0; i < size && readable; ++i) {
-          uint8_t byte = 0;
-          readable = processStorage->Memory().Read8(address + i, &byte);
-          hex += kDigits[byte >> 4U];
-          hex += kDigits[byte & 15U];
-        }
-        finish(readable ? "ok" : "failed", {{"frame", guestFrame}, {"address", address}, {"hex", hex}});
-      } else if (op == "poke16") {
-        // One halfword written into guest memory (developer experiments only).
-        const uint32_t address = command.at("address").get<uint32_t>();
-        const uint16_t value = static_cast<uint16_t>(command.at("value").get<int>());
-        const bool written = processStorage->Memory().Write16(address, value);
-        finish(written ? "ok" : "failed", {{"frame", guestFrame}, {"address", address}});
-      } else if (op == "water") {
-        // The scene's water boxes as the renderer receives them.
-        const auto water = Sm3dlNativeGame::CaptureNativeWaterBodies(sceneViewProbe.Stats().LastPlayStateAddress, processStorage->Memory());
-        Json bodies = Json::array();
-        for (uint32_t i = 0; i < water.Count; ++i) {
-          const auto &body = water.Bodies[i];
-          bodies.push_back({{"min", {body.MinimumXZ[0], body.MinimumXZ[1]}},
-                            {"max", {body.MaximumXZ[0], body.MaximumXZ[1]}},
-                            {"y", body.SurfaceY},
-                            {"properties", body.Properties}});
-        }
-        auto detail = place();
-        detail["water"] = std::move(bodies);
-        finish("ok", detail);
-      } else if (op == "actors") {
-        // The live actors (optionally only some ids): id, params, instance,
-        // room, world position and scale.
-        Json actors = Json::array();
-        std::vector<uint16_t> only;
-        if (command.contains("ids"))
-          for (const auto &id : command["ids"]) only.push_back(id.get<uint16_t>());
-        for (const auto &a : Sm3dlNativeGame::CaptureNativeActors(sceneViewProbe.Stats().LastPlayStateAddress,
-                                                                  processStorage->Memory())) {
-          if (!only.empty() && std::find(only.begin(), only.end(), a.Id) == only.end()) continue;
-          actors.push_back({{"id", a.Id},
-                            {"params", a.Params},
-                            {"category", a.Category},
-                            {"room", a.Room},
-                            {"address", a.Address},
-                            {"position", {a.Position[0], a.Position[1], a.Position[2]}},
-                            {"scale", {a.Scale[0], a.Scale[1], a.Scale[2]}}});
-        }
-        auto detail = place();
-        detail["actors"] = std::move(actors);
-        finish("ok", detail);
-      } else if (op == "emitters") {
-        // The native lights linked now (LightContext), with their owners.
-        Json lights = Json::array();
-        const uint32_t playState = sceneViewProbe.Stats().LastPlayStateAddress;
-        for (const auto &e : Sm3dlNativeGame::CaptureNativeEmitters(playState, processStorage->Memory())) {
-          Json light = {{"type", e.Type},
-                        {"position", {e.Position[0], e.Position[1], e.Position[2]}},
-                        {"direction", {e.Direction[0], e.Direction[1], e.Direction[2]}},
-                        {"color", {e.Color[0], e.Color[1], e.Color[2]}},
-                        {"radius", e.Radius}};
-          if (e.Owner && e.Owner->Kind == "actor")
-            light["owner"] = {{"kind", "actor"},
-                              {"actorId", e.Owner->ActorId},
-                              {"actor", e.Owner->ActorAddress},
-                              {"params", e.Owner->Params},
-                              {"offset", e.Owner->Offset}};
-          else if (e.Owner)
-            light["owner"] = {{"kind", e.Owner->Kind}, {"offset", e.Owner->Offset}};
-          lights.push_back(std::move(light));
-        }
-        auto detail = place();
-        detail["lights"] = std::move(lights);
-        finish("ok", detail);
-      } else if (op == "gizmos") {
-        sceneEnvironment->ShowLightGizmos(command.value("shown", true));
-        finish("ok", {{"frame", guestFrame}});
-      } else if (op == "quit") {
-        finish("ok", place());
-        devLabQuit = true;
-      } else if (op != "wait" && op != "gameplay") {
-        finish("rejected", {{"reason", "unknown op"}});
-      }
-    } catch (const std::exception &error) {
-      finish("rejected", {{"reason", error.what()}});
-    }
-    return;
-  }
-  ++devLabFrames;
-  const auto &command = *devLabCommand;
-  const std::string op = command["op"].get<std::string>();
-  if (op == "warp") {
-    // Settled: the given frames after arriving (title cards and fades).
-    if (status.Phase == Sm3dlNativeGame::DevWarpPhase::Failed) {
-      finish("failed", {{"reason", status.Message}});
-    } else if (status.Phase == Sm3dlNativeGame::DevWarpPhase::Arrived) {
-      if (!devLabSawArrival) {
-        devLabSawArrival = true;
-        devLabFrames = 0;
-      } else if (devLabFrames >= command.value("settleFrames", 60U)) {
-        finish("ok", place());
-      }
-    } else if (devLabFrames >= 3600U) {
-      finish("timeout", {{"reason", status.Message}});
-    }
-  } else if (op == "camera") {
-    // Held until the game took the free view for the given frames from the
-    // main camera (PlayState +0xA64, 0): a cutscene camera does not count.
-    int16_t activeCamera = -1;
-    const uint32_t playState = sceneViewProbe.Stats().LastPlayStateAddress;
-    if (playState != 0U)
-      (void)processStorage->Memory().Read16(playState + 0xA64U, reinterpret_cast<uint16_t *>(&activeCamera));
-    if (activeCamera != 0) devLabAppliedAt = camera.AppliedCount();
-    const uint64_t applied = camera.AppliedCount() - devLabAppliedAt;
-    if (applied >= command.value("holdFrames", 45U))
-      finish("ok", {{"frame", guestFrame}, {"applied", applied}});
-    else if (devLabFrames >= command.value("timeoutFrames", 900U))
-      finish("timeout", {{"frame", guestFrame}, {"applied", applied}, {"activeCamera", activeCamera}});
-  } else if (op == "wait") {
-    if (devLabFrames >= command.value("frames", 30U)) finish("ok", place());
-  } else if (op == "gameplay") {
-    // Until the player is in control (a script started at boot waits here
-    // through the title screen and the file select).
-    if (seen.Gameplay) finish("ok", place());
-  }
-}
-
-void NativeA32WindowSession::UpdateInputBench(Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
-  using Bench = Sm3dlNativeGame::InputBench;
-  if (inputBench.GetMode() == Bench::Mode::Off || devWarp == nullptr) return;
-  const auto warpStatus = devWarp->Status();
-  const bool arrived = warpStatus.Phase == Sm3dlNativeGame::DevWarpPhase::Arrived;
-  const bool gameplay = warpStatus.Observation.Gameplay;
-#if defined(__SWITCH__)
-  const bool stop = Fast::Sm3dl::DebugMenuOpen();
-  const std::filesystem::path root = "sdmc:/switch/sm3dl";
-#else
-  const bool stop = false;
-  const std::filesystem::path root = ".";
-#endif
-  const auto event = inputBench.Step(frameCount, gameplay, arrived, stop, inputFrame);
-  if (event == Bench::Event::None) return;
-  const bool recording = inputBench.GetMode() == Bench::Mode::Record;
-  std::ofstream status(root / "logs" / "bench_status.txt", std::ios::trunc);
-  if (event == Bench::Event::Started) {
-    inputBenchStarted = std::chrono::steady_clock::now();
-    status << (recording ? "recording" : "replaying") << " guest_frame=" << frameCount << '\n';
-    return;
-  }
-  const double seconds =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - inputBenchStarted).count();
-  const uint32_t frames = inputBench.WalkFrame();
-  if (recording) {
-    std::error_code ignored;
-    std::filesystem::create_directories(root / "bench", ignored);
-    std::ofstream(root / "bench" / "input.json", std::ios::trunc) << inputBench.Recording().ToJson();
-    status << "recorded frames=" << inputBench.Recording().EndFrame()
-           << " segments=" << inputBench.Recording().SegmentCount() << " seconds=" << seconds << '\n';
-  } else {
-    status << "done frames=" << frames << " seconds=" << seconds
-           << " guest_fps=" << (seconds > 0.0 ? frames / seconds : 0.0) << '\n';
-  }
-}
-
-void NativeA32WindowSession::UpdateDevFreeCamera(Sm3dlNativeGame::NativeA32InputFrame &inputFrame) {
-  auto &freeCamera = *nativeCandidateDispatch.DevFreeCamera;
-  const Uint8 *keys = SDL_GetKeyboardState(nullptr);
-  const auto &io = ImGui::GetIO();
-#if defined(__SWITCH__)
-  // Console build: controller only (Fast3dWindow ignores the keyboard too).
-  const bool keyboard = false;
-  (void)io;
-#else
-  const bool keyboard = keys != nullptr && !io.WantCaptureKeyboard;
-#endif
-  const bool toggle = keyboard && keys[SDL_SCANCODE_F6] != 0U;
-  if (toggle && !devFreeCameraToggleHeld) freeCamera.SetActive(!freeCamera.Active());
-  devFreeCameraToggleHeld = toggle;
-  const auto now = std::chrono::steady_clock::now();
-  const float seconds = devFreeCameraLastRefresh.time_since_epoch().count() == 0
-      ? 0.0F
-      : std::min(std::chrono::duration<float>(now - devFreeCameraLastRefresh).count(), 0.1F);
-  devFreeCameraLastRefresh = now;
-  // Physical sources, not the game's bindings (its R is the right mouse
-  // button): the mouse motion since the last refresh, the pad as it is.
-  auto &sources = nativeControlPollingState;
-  const float mouseX = static_cast<float>(sources.DevMouseDeltaX);
-  const float mouseY = static_cast<float>(sources.DevMouseDeltaY);
-  sources.DevMouseDeltaX = sources.DevMouseDeltaY = 0;
-  if (!freeCamera.Active()) return;
-  // Pad: left stick moves, right stick looks (120 degrees per second), L/R
-  // shoulders down/up.
-  float forward = sources.DevPadLeftStick[1];
-  float right = sources.DevPadLeftStick[0];
-  float up = (sources.DevPadRightShoulder ? 1.0F : 0.0F) - (sources.DevPadLeftShoulder ? 1.0F : 0.0F);
-  float yaw = -sources.DevPadRightStick[0] * 120.0F * seconds;
-  float pitch = sources.DevPadRightStick[1] * 120.0F * seconds;
-  float multiplier = 1.0F;
-  if (keyboard) {
-    // WASD moves, Q/E down/up, Shift faster, Ctrl slower.
-    forward += (keys[SDL_SCANCODE_W] ? 1.0F : 0.0F) - (keys[SDL_SCANCODE_S] ? 1.0F : 0.0F);
-    right += (keys[SDL_SCANCODE_D] ? 1.0F : 0.0F) - (keys[SDL_SCANCODE_A] ? 1.0F : 0.0F);
-    up += (keys[SDL_SCANCODE_E] ? 1.0F : 0.0F) - (keys[SDL_SCANCODE_Q] ? 1.0F : 0.0F);
-    if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) multiplier = 4.0F;
-    if (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]) multiplier = 0.25F;
-  }
-  // Right mouse button held: look (0.15 degrees per pixel).
-  if (sources.DevMouseRightHeld && !io.WantCaptureMouse) {
-    yaw -= mouseX * 0.15F;
-    pitch -= mouseY * 0.15F;
-  }
-  const auto clampAxis = [](float value) { return std::clamp(value, -1.0F, 1.0F); };
-  freeCamera.Move(clampAxis(forward), clampAxis(right), clampAxis(up), yaw, pitch, seconds, multiplier);
-  // Link stays still: the game sees no pad, sticks or touch.
-  inputFrame.Hid.Buttons = 0U;
-  inputFrame.Hid.CirclePadX = inputFrame.Hid.CirclePadY = 0;
-  inputFrame.Hid.TouchPressed = false;
-  inputFrame.CStick = {};
-}
-#endif
 
 void NativeA32WindowSession::PublishNativeSceneView() {
   auto &process = *processStorage;
@@ -5221,8 +4243,6 @@ void NativeA32WindowSession::PublishNativeSceneView() {
   if (environmentTime)
     environmentTime->Group = Sm3dlNativeGame::CaptureNativeEnvironmentGroup(
         snapshot->PlayStateAddress, process.Memory(), &environmentTime->AuthoredScene);
-  // Where Link is (world position +0x28, shape yaw +0xBE: 0 faces +Z,
-  // 0x4000 +X), for lights placed from F1.
   std::optional<Sm3dlNativeGame::ScenePlayerPlacement> player;
   if (const uint32_t actor = playerTimingProbe.Stats().LastPlayerAddress; actor != 0U) {
     Sm3dlNativeGame::ScenePlayerPlacement placement;
@@ -5240,13 +4260,7 @@ void NativeA32WindowSession::PublishNativeSceneView() {
         player = placement;
     }
   }
-  // Light gizmos also show while the developer free camera looks around.
-  bool freeCamera = false;
-#if defined(SM3DL_DEVELOPER_TOOLS)
-  freeCamera = nativeCandidateDispatch.DevFreeCamera->Active();
-  if (devEmitterLog && snapshot)
-    devEmitterLog->Observe(++devEmitterFrames, snapshot->PlayStateAddress, snapshot->SceneId, process.Memory());
-#endif
+  const bool freeCamera = false;
   renderStream.Submit([&, snapshot, environmentTime, player, freeCamera] {
   Fast::GlPerf::SectionScope perfScene(Fast::GlPerf::Section::SceneEnv);
   if (frameSpikesEnabled && snapshot && snapshot->SceneId.has_value()) {

@@ -11,23 +11,15 @@ What remains:
 | Path | Role |
 |---|---|
 | `sm3dl_demo_host_{context,io,screenshot,window_timing}.{h,cpp}`, `sm3dl_demo_host_types.h` | The application host the game links (`sm3dl_native_application_host`): window, renderer, audio, framebuffer capture, frame timing and the host launch arguments (`Args`). |
-| `input_timelines/` | Deterministic input timelines for qualification runs (for example `kokiri_renderer_parity.json`, used by `scripts/sm3dl/Invoke-Sm3dlNativeGameRendererParity.ps1`). Diagnostic input only; never consulted by an interactive run or used as a source of gameplay values. |
 | `lighting_tables/sm3dl_pica_lighting_semantics.json` | Lighting semantics read by the asset tool's playable pack (`sm3dl_asset_tool/playable_pack.py`). |
-| `sm3dl_pica_trace_import.py` | Normalizes an Azahar PICA command-list trace into JSON (`scripts/sm3dl/Convert-Sm3dlNativePicaTrace.ps1`). |
-| `sm3dl_pica_command_list_watchlist.py` | Builds Azahar memory-watch ranges from a PICA frame JSONL dump (`scripts/sm3dl/Invoke-Sm3dlKokiriSlot5EmulatorDump.ps1`). |
-| `sm3dl_pica_light_origin_probe.py`, `sm3dl_pica_native_origin_audit.py` | Diagnostic audits that trace observed PICA state back to native asset or code.bin evidence. The emulator trace is a query source only. |
+| `sm3dl_pica_trace_import.py` | Normalizes an Azahar PICA command-list trace into JSON. |
+| `sm3dl_pica_command_list_watchlist.py` | Builds Azahar memory-watch ranges from a PICA frame JSONL dump. |
+| `sm3dl_pica_light_origin_probe.py` | Diagnostic probe that traces observed PICA lighting state. |
 
 ## Deterministic renderer parity
 
 The game accepts a test-only input timeline together with a fixed time step;
-interactive runs keep keyboard input and wall-clock timing. The Kokiri parity
-runner drives both renderers through the same updates, captures each
-framebuffer through the rendering API, compares runtime checkpoints and applies
-an RMSE threshold to rasterization differences:
-
-```powershell
-.\scripts\sm3dl\Invoke-Sm3dlNativeGameRendererParity.ps1
-```
+interactive runs keep keyboard/controller input and wall-clock timing.
 
 ## Azahar PICA writer trace
 

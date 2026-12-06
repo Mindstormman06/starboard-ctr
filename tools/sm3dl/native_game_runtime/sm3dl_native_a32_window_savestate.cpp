@@ -42,52 +42,6 @@ void NativeA32WindowSession::RestoreSavestateTiming(const Sm3dlNativeGame::Nativ
   }
 }
 
-void NativeA32WindowSession::RestoreSavestateTopScreenTemporalState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
-  if (launch.UiProfile !=
-      Sm3dlNativeGame::Sm3dlUiProfile::TopScreen) {
-    return;
-  }
-  if (!runtime.TopScreenTemporalStateAvailable ||
-      !runtime.TopScreenTemporalState.ProfileActive) {
-    ++savestateStats.LegacyTopScreenTemporalRestoreCount;
-    return;
-  }
-  const auto &state = runtime.TopScreenTemporalState;
-  if (state.ProjectionAvailable) {
-    uiLifecycleBridge.TopScreenPauseProjection() = state.Projection;
-    uiLifecycleBridge.TopScreenPauseProjection().AlternatePage =
-        activeTopScreenConfig.MinimapVisible;
-  }
-  widescreenProjection.TopScreenPausePageRedrawActive =
-      state.PausePageRedrawActive;
-  widescreenProjection.TopScreenPausePageRedraw.DelayCalls =
-      state.PausePageRedrawDelayCalls;
-  widescreenProjection.TopScreenPauseDrawRouting
-      .NativeTransitionLatched =
-      state.PauseDrawNativeTransitionLatched;
-  widescreenProjection.TopScreenPauseDrawRouting
-      .SuppressionDelayArmed =
-      state.PauseDrawSuppressionDelayArmed;
-  widescreenProjection.TopScreenPauseDrawRouting
-      .SuppressionDelayCommands =
-      state.PauseDrawSuppressionDelayCommands;
-  nativeCandidateDispatch.TopScreenPauseRoute.PreviousRuntimeMode =
-      state.PauseRoutePreviousRuntimeMode;
-  nativeCandidateDispatch.TopScreenPauseRoute.TransitionPhase =
-      state.PauseRouteTransitionPhase;
-  nativeCandidateDispatch.TopScreenPauseRoute.RemainingCalls =
-      state.PauseRouteRemainingCalls;
-  nativeCandidateDispatch.TopScreenAotPauseRoute.PreviousRuntimeMode =
-      state.AotPauseRoutePreviousRuntimeMode;
-  nativeCandidateDispatch.TopScreenAotPauseRoute.TransitionPhase =
-      state.AotPauseRouteTransitionPhase;
-  nativeCandidateDispatch.TopScreenAotPauseRoute.RemainingCalls =
-      state.AotPauseRouteRemainingCalls;
-  nativeCandidateDispatch.TopScreenTouchCoordinateRoute
-      .RuntimeSceneLatch = state.TouchCoordinateRuntimeSceneLatch;
-}
-
 void NativeA32WindowSession::RestoreSavestatePicaTextureCache(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime) {
   auto &api = *apiPointer;
   if (!runtime.PicaTextureCacheAvailable) {
@@ -263,10 +217,8 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   auto &hostServices = *hostServicesStorage;
   auto &frameRatePolicy = *frameRatePolicyStorage;
   auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &submissionQueue = *submissionQueueStorage;
   auto &api = *apiPointer;
-  auto &ocarinaText = *ocarinaTextStorage;
   auto &dspHle = *dspHleStorage;
   auto &presentationScheduler = *presentationSchedulerStorage;
   // The GX worker has nothing left and its finished requests are delivered:
@@ -276,14 +228,6 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   renderStream.Drain();
   // Leaving the game: discarded render commands left that state incomplete.
   if (renderStream.ShutdownRequested()) return SaveStateOutcome::Deferred;
-  // Host-owned continuation registers must never escape into a standalone savestate.
-  if (ocarinaText.Pending()) return SaveStateOutcome::Deferred;
-  if (pauseTransactionStorage->NeedsExecution()) return SaveStateOutcome::Deferred;
-  if (systemPageStorage->Pending() || widescreenProjection.PendingTopScreenPauseChildRestore.has_value())
-    return SaveStateOutcome::Deferred;
-  if (itemDescriptionStorage->Pending()) return SaveStateOutcome::Deferred;
-  if (Sm3dlNativeGame::NativeActorVisibilityHasPendingRestore(widescreenProjection.ActorVisibility))
-    return SaveStateOutcome::Deferred;
   const auto started = std::chrono::steady_clock::now();
   Sm3dlNativeGame::NativeA32SavestateRuntimeState runtime;
   runtime.FrameCount = frameCount;
@@ -299,39 +243,6 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   runtime.FrameRatePolicyTemporalStateAvailable = true;
   runtime.FrameRatePolicyTemporalState =
       frameRatePolicy.CaptureTemporalState();
-  runtime.TopScreenTemporalStateAvailable = true;
-  auto &topScreenState = runtime.TopScreenTemporalState;
-  topScreenState.ProjectionAvailable = true;
-  topScreenState.Projection = uiLifecycleBridge.TopScreenPauseProjection();
-  topScreenState.ProfileActive =
-      launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen;
-  topScreenState.PausePageRedrawActive =
-      widescreenProjection.TopScreenPausePageRedrawActive;
-  topScreenState.PausePageRedrawDelayCalls =
-      widescreenProjection.TopScreenPausePageRedraw.DelayCalls;
-  topScreenState.PauseDrawNativeTransitionLatched =
-      widescreenProjection.TopScreenPauseDrawRouting
-          .NativeTransitionLatched;
-  topScreenState.PauseDrawSuppressionDelayArmed =
-      widescreenProjection.TopScreenPauseDrawRouting.SuppressionDelayArmed;
-  topScreenState.PauseDrawSuppressionDelayCommands =
-      widescreenProjection.TopScreenPauseDrawRouting
-          .SuppressionDelayCommands;
-  topScreenState.PauseRoutePreviousRuntimeMode =
-      nativeCandidateDispatch.TopScreenPauseRoute.PreviousRuntimeMode;
-  topScreenState.PauseRouteTransitionPhase =
-      nativeCandidateDispatch.TopScreenPauseRoute.TransitionPhase;
-  topScreenState.PauseRouteRemainingCalls =
-      nativeCandidateDispatch.TopScreenPauseRoute.RemainingCalls;
-  topScreenState.AotPauseRoutePreviousRuntimeMode =
-      nativeCandidateDispatch.TopScreenAotPauseRoute.PreviousRuntimeMode;
-  topScreenState.AotPauseRouteTransitionPhase =
-      nativeCandidateDispatch.TopScreenAotPauseRoute.TransitionPhase;
-  topScreenState.AotPauseRouteRemainingCalls =
-      nativeCandidateDispatch.TopScreenAotPauseRoute.RemainingCalls;
-  topScreenState.TouchCoordinateRuntimeSceneLatch =
-      nativeCandidateDispatch.TopScreenTouchCoordinateRoute
-          .RuntimeSceneLatch;
   // Presentation state (visual replay, interpolation targets, display
   // images) is not the game moment: the restoring session starts its
   // presentation afresh and the next guest frame rebuilds it.
@@ -427,11 +338,8 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
                                        bool applySettings) {
   auto &hostServices = *hostServicesStorage;
   auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &submissionQueue = *submissionQueueStorage;
   auto &api = *apiPointer;
-  auto &ocarinaText = *ocarinaTextStorage;
-  auto &n64UiRenderer = *n64UiRendererStorage;
   auto &dspHle = *dspHleStorage;
   auto &realtimePacer = *realtimePacerStorage;
   // As in SaveState: nothing of the state about to be replaced is with the
@@ -453,8 +361,6 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   // Settings first: the renderer restore below rebuilds the saved content at
   // the scale they select.
   ApplyLoadedSavestateSettings(runtime, applySettings);
-  Sm3dlNativeGame::ResetSm3dlTypedGameplayTransientState();
-  Sm3dlNativeGame::ResetNativeActorVisibilityAfterStateLoad(widescreenProjection.ActorVisibility);
   picaCompositionTracker.Reset();
   const auto restoredGravity = hostServices.HidRuntimeProfile().LastAccelerometer;
   nativeControlPollingState.VirtualMotion.RestoreGravity(
@@ -463,7 +369,6 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   nativeControlPollingState.PendingMouseDeltaX = 0;
   nativeControlPollingState.PendingMouseDeltaY = 0;
   nativeControlPollingState.PendingInputSeconds = 0.0;
-  ApplySelectedUiProfile();
   if (!api.ResetPicaState(&error)) {
     throw std::runtime_error(
         "native PICA reset after savestate load failed: " + error);
@@ -497,57 +402,12 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
       singleScreenComposerStorage.has_value()
           ? static_cast<Sm3dlNativeGame::Sm3dlPicaPacketSink *>(&*singleScreenComposerStorage)
           : &submissionQueue);
-  uiLifecycleBridge.ResetAfterStateLoad(frameCount);
-  hdFonts.Reset();
-  ocarinaText.Reset();
-  pauseTransactionStorage->Reset();
-  systemPageStorage->Reset();
-  itemDescriptionStorage->Reset();
-  wideItemsStorage->Reset();
-  uiLifecycleBridge.SetTopScreenConfig(activeTopScreenConfig);
-  widescreenProjection.TopScreenPauseDrawRouting = {};
-  widescreenProjection.TopScreenPausePageRedraw = {};
-  widescreenProjection.TopScreenPausePageRedrawActive = false;
-  widescreenProjection.TopScreenPausePageCompositionCalls = 0U;
-  widescreenProjection.TopScreenPausePageRedraws = 0U;
-  widescreenProjection.TopScreenPausePageRedrawSkips = 0U;
-  widescreenProjection.PendingTopScreenPauseChildRestore.reset();
-  nativeCandidateDispatch.TopScreenInput = {};
-  nativeCandidateDispatch.TopScreenInputClock.Reset();
-  nativeCandidateDispatch.TopScreenGameplayActionRuntime = {};
-  nativeCandidateDispatch.PreviousTopScreenButtons = 0U;
   nativeCandidateDispatch.StartButtonLatch = {};
-  nativeCandidateDispatch.TopScreenStartRouting = {};
-  nativeCandidateDispatch.TopScreenVersionChoiceReveal = {};
-  nativeCandidateDispatch.TopScreenPauseSystemOpen = {};
-  nativeCandidateDispatch.TopScreenViewportDrawPhase = 0U;
-  nativeCandidateDispatch.TopScreenViewportDrawArgument = 0U;
-  nativeCandidateDispatch.TopScreenOverlayViewportDrawPhase = 0U;
-  nativeCandidateDispatch.TopScreenTouchCoordinateUpdatePhase = 0U;
-  nativeCandidateDispatch.TopScreenAlternateRendererRestore.reset();
-  nativeCandidateDispatch.TopScreenPauseRoute = {};
-  nativeCandidateDispatch.TopScreenTouchCoordinateRoute = {};
-  nativeCandidateDispatch.TopScreenRendererVisibilityRoute = {};
-  nativeCandidateDispatch.TopScreenGameOverDrawPhase = 0U;
-  nativeCandidateDispatch.TopScreenPauseController = {};
-  nativeCandidateDispatch.TopScreenPauseControllerDrawPhase = 0U;
-  nativeCandidateDispatch.TopScreenPauseControllerVisibleRenderers = {};
-  nativeCandidateDispatch.TopScreenItems.PendingSelection = 0U;
-  nativeCandidateDispatch.TopScreenItems.PreviousSelectionButtons = 0U;
-  nativeCandidateDispatch.TopScreenItems.PreviousSelectionPressed = 0U;
-  nativeCandidateDispatch.TopScreenCamera = {};
-  nativeCandidateDispatch.TopScreenCameraInput.Reset();
-  Sm3dlNativeGame::ApplyTopScreenFreeCameraConfig(
-      nativeCandidateDispatch.TopScreenCamera.Camera,
-      activeTopScreenConfig);
-  nativeCandidateDispatch.TopScreenExtendedCameraActive = false;
-  RestoreSavestateTopScreenTemporalState(runtime);
   sceneViewProbe.Reset();
   sceneEnvironment->ObserveScene(std::nullopt);
   Fast::Sm3dl::GrassInteractionBridge::Instance().Reset();
   temporalEventLedger.Reset();
   lastPublishedSceneViewSerial = 0;
-  n64UiRenderer.Release();
   picaPresentationScheduler.Reset();
   visualContinuityTracker = {};
   preparedVisualTransition.Reset();
@@ -592,15 +452,11 @@ void NativeA32WindowSession::ApplyLoadedSavestateSettings(
     std::cout << "sm3dl_native_game: savestate settings: " << line << '\n';
     lastSavestateMessage += (lastSavestateMessage.empty() ? "" : "\n") + line;
   }
-  if (topScreenConfigRuntime != nullptr) ApplyTopScreenConfigSnapshot();
 }
 
 Sm3dlNativeGame::SavestateSettingsOwners
 NativeA32WindowSession::SavestateSettingsOwners() const {
-  return {launch.UiProfile == Sm3dlNativeGame::Sm3dlUiProfile::TopScreen
-              ? topScreenConfigRuntime
-              : nullptr,
-          controlConfigRuntime, languageSettings};
+  return {controlConfigRuntime, languageSettings};
 }
 
 void NativeA32WindowSession::ServiceSavestateRequests() {

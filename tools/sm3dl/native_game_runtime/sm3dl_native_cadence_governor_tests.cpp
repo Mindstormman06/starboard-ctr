@@ -636,7 +636,7 @@ void SweepMargin() {
 }
 
 // GpuHiddenMs against tour15: 2.5-3 ms reproduces 55.8 FPS at a measured
-// 14.95 ms per replay (Kakariko) and 59+ at 13.15-13.6.
+// 14.95 ms per replay and 59+ at 13.15-13.6.
 void Calibrate() {
   for (double hidden : {0.0, 1.0, 1.5, 2.0, 2.5, 3.0}) {
     std::printf("oculto %.1f:", hidden);

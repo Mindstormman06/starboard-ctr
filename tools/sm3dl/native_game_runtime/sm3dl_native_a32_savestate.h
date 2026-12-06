@@ -8,11 +8,31 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <array>
 #include "sm3dl/renderer/pica_render_backend.h"
 #include "sm3dl_native_frame_rate.h"
-#include "../ui_topscreen/sm3dl_top_screen_projection_state.h"
 
 namespace Sm3dlNativeGame {
+
+struct TopScreenPauseProjectionState {
+    struct TrackedPosition {
+        uint32_t Address = 0;
+        uint32_t OriginalBits = 0;
+        uint32_t LastWrittenBits = 0;
+        bool Valid = false;
+        bool operator==(const TrackedPosition&) const = default;
+    };
+
+    bool AlternatePage = true;
+    float OffsetX = 0.0F;
+    float OffsetY = 0.0F;
+    bool NativeQuestGate = false;
+    bool QuestDrawModelAdjusted = false;
+    TrackedPosition MapX;
+    TrackedPosition MapY;
+    std::array<TrackedPosition, 4U * 64U> IconX;
+    bool operator==(const TopScreenPauseProjectionState&) const = default;
+};
 
 class NativeA32CtrHostServices;
 class NativeA32DspHle;

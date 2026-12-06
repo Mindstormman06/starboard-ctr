@@ -7,7 +7,6 @@
 #include "fast/sm3dl/presentation_settings_transaction.h"
 #include "sm3dl_game_language.h"
 #include "sm3dl_native_control_config.h"
-#include "../ui_topscreen/sm3dl_top_screen_config.h"
 
 namespace Sm3dlNativeGame {
 namespace {
@@ -23,10 +22,6 @@ std::string CaptureSavestateSettings(const SavestateSettingsOwners& owners) {
                        Fast::Sm3dl::GraphicsSettingsRuntime::Instance().Snapshot())},
   };
   std::string text;
-  if (owners.TopScreen != nullptr &&
-      SerializeTopScreenUiConfigText(owners.TopScreen->Snapshot().Config, &text)) {
-    document["topscreen"] = nlohmann::json::parse(text, nullptr, false);
-  }
   if (owners.Controls != nullptr &&
       SerializeNativeControlConfigText(owners.Controls->Snapshot().Config, &text)) {
     document["controls"] = nlohmann::json::parse(text, nullptr, false);
@@ -77,20 +72,6 @@ SavestateSettingsApplyResult ApplySavestateSettings(
            (validation.Issues.empty() ? std::string("invalid")
                                       : validation.Issues.front().Message) +
            ")");
-    }
-  }
-  if (const auto topscreen = document.find("topscreen"); topscreen != document.end()) {
-    if (owners.TopScreen == nullptr) {
-      result.Lines.push_back("TopScreen: stored, not active in this UI profile");
-    } else {
-      TopScreenUiConfig config;
-      std::string error;
-      if (ParseTopScreenUiConfigText(topscreen->dump(), &config, &error) &&
-          owners.TopScreen->Apply(config, &error)) {
-        result.Lines.push_back("TopScreen: applied");
-      } else {
-        fail("TopScreen: " + error);
-      }
     }
   }
   if (const auto controls = document.find("controls"); controls != document.end() &&

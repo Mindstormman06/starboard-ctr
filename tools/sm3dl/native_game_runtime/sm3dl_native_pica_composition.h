@@ -1,12 +1,8 @@
 #pragma once
 
 #include "sm3dl_native_pica_frontend.h"
-#include "sm3dl_native_a32_lighting.h"
 
 #include <cstdint>
-#include <deque>
-#include <optional>
-#include <unordered_map>
 #include <span>
 #include <string>
 #include <vector>
@@ -17,41 +13,6 @@ struct GuestState;
 } // namespace sm3dl::recomp::a32
 
 namespace Sm3dlNativeGame {
-
-inline constexpr uint32_t kSm3dlCmbRendererSubmitDrawHandleEntry =
-    0x0030F4D0U;
-inline constexpr uint32_t kSm3dlObjectKankyoDrawEntry = 0x00297508U;
-inline constexpr uint32_t kSm3dlActorDrawEntry = 0x002D5F68U;
-inline constexpr uint32_t kSm3dlActorDrawCallbackReturn = 0x002D6314U;
-// ACTOR_EN_MAG: the title logo composited over the opening. The full
-// per-pixel model lights it by its own native lights, apart from the scene.
-inline constexpr uint16_t kSm3dlTitleLogoActorId = 0x0171U;
-// Actor draw identities are (actor id << 32) | actor address.
-[[nodiscard]] constexpr bool IsTitleLogoActor(uint64_t actorIdentity) noexcept {
-    return actorIdentity != 0U && (actorIdentity >> 32U) == kSm3dlTitleLogoActorId;
-}
-inline constexpr uint32_t kSm3dlSceneRendererSubmitConfiguredModelPassEntry =
-    0x002D9664U;
-inline constexpr uint32_t kSm3dlEnvironmentRendererUpdateGameplayFadeLayersEntry =
-    0x0046423CU;
-inline constexpr uint32_t kSm3dlEnvironmentRendererUpdateRandomizedOverlayEntry =
-    0x0045C25CU;
-inline constexpr uint32_t kSm3dlGameplayDrawRandomizedTextureStageModelsEntry =
-    0x0045FEB0U;
-inline constexpr uint32_t kSm3dlGameplayDrawPrecipitationEffectsEntry =
-    0x00463544U;
-inline constexpr uint32_t kSm3dlGameplayDrawCosineScaledOverlayEntry =
-    0x0045945CU;
-inline constexpr uint32_t kSm3dlGameplayDrawConfiguredProjectedOverlayEntry =
-    0x0045FE28U;
-inline constexpr uint32_t kSm3dlEnvironmentRendererSubmitNormalizedColor4Entry =
-    0x002D9490U;
-inline constexpr uint32_t kSm3dlndererCommandListExecuteEntry = 0x0035BF50U;
-inline constexpr uint32_t kSm3dlKankyoEffectPrimitiveDrawEntry = 0x003FB5ECU;
-inline constexpr uint32_t kSm3dlPicaPrimitivePacketBuilderEntry = 0x00313444U;
-inline constexpr uint32_t kSm3dlGameplayDrawEntry = 0x002E25F0U;
-inline constexpr uint32_t kSm3dlModelQueueSubmitEntry = 0x00372170U;
-inline constexpr uint32_t kSm3dlModelQueueSetSlotEntry = 0x0031487CU;
 
 std::span<const uint32_t> Sm3dlNativePicaCompositionHookPcs() noexcept;
 
@@ -95,9 +56,6 @@ struct Sm3dlNativePicaCompositionStats {
     uint64_t ReadFailures = 0;
 };
 
-// Observes native draw-control boundaries and exact mesh packet appends. It
-// records byte provenance only; no PICA register, material, texture or scene
-// identity participates in classification.
 class Sm3dlNativePicaCompositionTracker final
     : public Sm3dlPicaCommandListCompositionProvider {
   public:
@@ -111,60 +69,13 @@ class Sm3dlNativePicaCompositionTracker final
         std::string* error = nullptr) override;
 
     void Reset() noexcept;
-    void SetRoomShadowShellsEnabled(bool enabled) { mLighting.SetRoomShadowShellsEnabled(enabled); }
+    void SetRoomShadowShellsEnabled(bool enabled) noexcept {
+        static_cast<void>(enabled);
+    }
     [[nodiscard]] const Sm3dlNativePicaCompositionStats& Stats() const
         noexcept;
 
   private:
-    struct ActiveAtmosphereScope {
-        uint32_t SourcePc = 0;
-        uint32_t ReturnPc = 0;
-        uint32_t BeginAddress = 0;
-        uint32_t NativeValue = 0;
-        bool BeginAddressValid = false;
-        std::vector<Sm3dlPicaCommandListCompositionSpan> PacketSpans;
-    };
-
-    struct ActivePrimitivePacket {
-        uint32_t ContextAddress = 0;
-        uint32_t BeginAddress = 0;
-        uint32_t ReturnPc = 0;
-        bool BeginAddressValid = false;
-        Sm3dlPicaCompositionAttribution Attribution;
-        Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
-    };
-
-    bool RecordPendingSpan(Sm3dlPicaCommandListCompositionSpan span);
-
-    static constexpr size_t MaximumPendingSpans = 16384U;
-    struct QueuedComposition {
-        uint32_t SlotAddress = 0;
-        Sm3dlPicaCompositionAttribution Attribution;
-    };
-    std::vector<QueuedComposition> mQueuedComposition;
-    Sm3dlPicaCompositionAttribution mActiveCmbAttribution;
-    std::vector<uint64_t> mActorDrawStack;
-
-
-    std::optional<uint8_t> mActiveCmbPass;
-    uint32_t mActiveCmbRenderer = 0;
-    // Native actor lifetimes are independent: recycling one actor must not
-    // invalidate a surviving instance. Non-actor CMBs use the tracker lifetime
-    // together with the renderer's continuity epoch.
-    uint64_t mNextTemporalLifetime = 1;
-    uint64_t mWorldTemporalLifetime = 1;
-    std::unordered_map<uint32_t, uint64_t> mActorLifetimes;
-    [[nodiscard]] uint64_t ActorTemporalLifetime(uint64_t owner) const {
-        const auto found = mActorLifetimes.find(static_cast<uint32_t>(owner));
-        return found == mActorLifetimes.end() ? 0 : found->second;
-    }
-    std::vector<uint32_t> mProjectedShadowRenderers;
-    NativeA32LightingProbe mLighting;
-    std::optional<uint32_t> mActiveCmbReturnPc;
-    std::optional<ActiveAtmosphereScope> mActiveAtmosphereScope;
-    std::optional<ActiveAtmosphereScope> mActiveUiScope;
-    std::optional<ActivePrimitivePacket> mActivePrimitivePacket;
-    std::deque<Sm3dlPicaCommandListCompositionSpan> mPendingSpans;
     Sm3dlNativePicaCompositionStats mStats;
 };
 

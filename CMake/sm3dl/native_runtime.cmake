@@ -2,6 +2,18 @@
 # whole-function, mass and true AOT variants, typed gameplay, the A32 process, and their tests.
 # Included from the root CMakeLists.txt, in its scope.
 
+add_library(sm3dl_switch_loading_screen STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_switch_loading_screen.cpp
+)
+target_include_directories(sm3dl_switch_loading_screen PUBLIC
+    tools/sm3dl/native_game_runtime
+)
+target_include_directories(sm3dl_switch_loading_screen PRIVATE
+    $<TARGET_PROPERTY:ImGui,INTERFACE_INCLUDE_DIRECTORIES>
+)
+target_compile_features(sm3dl_switch_loading_screen PUBLIC cxx_std_20)
+sm3dl_target_defaults(sm3dl_switch_loading_screen NO_WARNING_OVERRIDE FOLDER Tools)
+
 add_library(sm3dl_native_application_host STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_demo_host/sm3dl_demo_host_context.cpp
     tools/sm3dl/native_demo_host/sm3dl_demo_host_io.cpp
@@ -10,9 +22,11 @@ add_library(sm3dl_native_application_host STATIC EXCLUDE_FROM_ALL
 )
 target_include_directories(sm3dl_native_application_host PUBLIC
     tools/sm3dl/native_demo_host
-    tools/sm3dl/decomp_support/include
 )
-target_link_libraries(sm3dl_native_application_host PUBLIC three_ds_recomp_runtime)
+target_link_libraries(sm3dl_native_application_host PUBLIC
+    three_ds_recomp_runtime
+    sm3dl_switch_loading_screen
+)
 target_compile_options(sm3dl_native_application_host PRIVATE
     "${WARNING_OVERRIDE}")
 sm3dl_target_defaults(sm3dl_native_application_host NO_WARNING_OVERRIDE FOLDER Tools)
@@ -27,15 +41,8 @@ target_link_libraries(sm3dl_demo_host_png_tests PRIVATE nlohmann_json::nlohmann_
 sm3dl_target_defaults(sm3dl_demo_host_png_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 add_library(sm3dl_native_audio STATIC EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_native_cseq.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio_profiles.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio_mixer.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio_dsp.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio_resampler.cpp
     tools/sm3dl/native_game_runtime/sm3dl_host_audio_resampler.cpp
     tools/sm3dl/native_game_runtime/sm3dl_host_audio_stream.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio_service.cpp
 )
 target_include_directories(sm3dl_native_audio PUBLIC
     tools/sm3dl/native_game_runtime
@@ -53,15 +60,13 @@ set(SM3DL_WHOLE_AOT_GENERATED_DIR
 set(SM3DL_WHOLE_AOT_PROGRAM
     "${CMAKE_BINARY_DIR}/sm3dl_whole_aot/aot_program.json"
     CACHE FILEPATH "Audited structural program consumed by whole-AOT codegen")
-set(SM3DL_WHOLE_AOT_SELECTION
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_functions.json"
+set(SM3DL_WHOLE_AOT_SELECTION ""
     CACHE FILEPATH "Byte-exact whole-AOT function selection")
 set(SM3DL_WHOLE_AOT_CODE_BIN "" CACHE FILEPATH
     "Legally extracted code.bin used by the whole-AOT product audit")
 set(SM3DL_WHOLE_AOT_EXHEADER "" CACHE FILEPATH
     "Legally extracted ExHeader used by the whole-AOT product audit")
-set(SM3DL_WHOLE_AOT_PRODUCT_MANIFEST
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_product_manifest.json"
+set(SM3DL_WHOLE_AOT_PRODUCT_MANIFEST ""
     CACHE FILEPATH "Immutable whole-AOT product closure contract")
 set(SM3DL_WHOLE_AOT_PREBUILT_LIBRARY
     "${CMAKE_BINARY_DIR}/sm3dl_native_whole_aot.lib"
@@ -281,48 +286,14 @@ if (NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json REQUIRED)
 endif()
 
-add_library(sm3dl_typed_gameplay STATIC EXCLUDE_FROM_ALL
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_actor.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_animation.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_camera.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_camera_animation.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_cutscene.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_math.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_player.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_quake.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_skel_anime.cpp
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_time.cpp
-)
-target_include_directories(sm3dl_typed_gameplay PUBLIC
-    tools/sm3dl/typed_gameplay
-)
-sm3dl_target_defaults(sm3dl_typed_gameplay FOLDER Tools)
-
-add_executable(sm3dl_gameplay_time_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/typed_gameplay/sm3dl_gameplay_time_tests.cpp
-)
-target_link_libraries(sm3dl_gameplay_time_tests PRIVATE
-    sm3dl_typed_gameplay)
-target_compile_options(sm3dl_gameplay_time_tests PRIVATE
-    "${WARNING_OVERRIDE}")
-sm3dl_target_defaults(sm3dl_gameplay_time_tests NO_WARNING_OVERRIDE FOLDER Tests)
-
 add_library(sm3dl_native_a32_process STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_gameplay_time.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_process.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_registry.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_owner_call_adapter.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_mass_aot.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_actor_lifecycle.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_actor_update_records.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_audio_request_callback.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_dyna_interaction_reset.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_game_state.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_pause_ui_alpha.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_player_lock_on.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_record_initializer.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_typed_gameplay_bridge.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_true_aot_blocks.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_whole_aot_runtime.cpp
 )
@@ -330,7 +301,6 @@ target_include_directories(sm3dl_native_a32_process PUBLIC
     tools/sm3dl/native_game_runtime
 )
 target_link_libraries(sm3dl_native_a32_process PUBLIC
-    sm3dl_typed_gameplay
     nlohmann_json::nlohmann_json)
 if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
     if(SM3DL_DIRECT_AOT_PLUGIN)
@@ -691,7 +661,6 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                     "${SM3DL_WHOLE_AOT_CODE_BIN}"
                     "${SM3DL_WHOLE_AOT_EXHEADER}"
                     "${SM3DL_WHOLE_AOT_PRODUCT_MANIFEST}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_functions.json"
                     "${_sm3dl_whole_aot_generated_manifest}"
                 COMMENT "Auditing zero-residual whole-AOT product closure"
                 VERBATIM)
@@ -764,35 +733,6 @@ if (EXISTS "${SM3DL_MASS_AOT_GENERATED_DIR}/sm3dl_mass_generated.h" AND
     endif()
 endif()
 
-if (TARGET sm3dl_native_a32_aot)
-    add_executable(sm3dl_typed_gameplay_tests EXCLUDE_FROM_ALL
-        tools/sm3dl/native_game_runtime/sm3dl_typed_gameplay_tests.cpp
-    )
-    target_include_directories(sm3dl_typed_gameplay_tests PRIVATE
-        ${SM3DL_A32_AOT_GENERATED_DIR}
-    )
-    target_link_libraries(sm3dl_typed_gameplay_tests PRIVATE
-        sm3dl_native_a32_process
-        sm3dl_native_a32_aot
-    )
-    target_compile_options(sm3dl_typed_gameplay_tests PRIVATE
-        "${WARNING_OVERRIDE}")
-    sm3dl_target_defaults(sm3dl_typed_gameplay_tests NO_WARNING_OVERRIDE FOLDER Tests)
-
-    add_executable(sm3dl_typed_player_gameplay_tests EXCLUDE_FROM_ALL
-        tools/sm3dl/native_game_runtime/sm3dl_typed_player_gameplay_tests.cpp
-    )
-    target_include_directories(sm3dl_typed_player_gameplay_tests PRIVATE
-        ${SM3DL_A32_AOT_GENERATED_DIR}
-    )
-    target_link_libraries(sm3dl_typed_player_gameplay_tests PRIVATE
-        sm3dl_native_a32_process
-        sm3dl_native_a32_aot
-    )
-    target_compile_options(sm3dl_typed_player_gameplay_tests PRIVATE
-        "${WARNING_OVERRIDE}")
-    sm3dl_target_defaults(sm3dl_typed_player_gameplay_tests NO_WARNING_OVERRIDE FOLDER Tests)
-endif()
 target_compile_options(sm3dl_native_a32_process PRIVATE "${WARNING_OVERRIDE}")
 if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
     target_compile_options(sm3dl_native_a32_process PRIVATE

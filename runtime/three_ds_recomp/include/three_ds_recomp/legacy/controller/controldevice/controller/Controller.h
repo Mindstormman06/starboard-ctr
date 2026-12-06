@@ -7,7 +7,7 @@
 #include <queue>
 #include <vector>
 #include <map>
-#include "three_ds_recomp/legacy/libultra/controller.h"
+#include "three_ds_recomp/legacy/controller/LegacyPadTypes.h"
 #include "ship/utils/color.h"
 #include <unordered_map>
 #include "ship/controller/controldevice/controller/Controller.h"

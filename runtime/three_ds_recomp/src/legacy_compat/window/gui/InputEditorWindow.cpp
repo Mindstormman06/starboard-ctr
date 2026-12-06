@@ -6,7 +6,7 @@
 #include "ship/config/ConsoleVariable.h"
 #include "ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h"
 #include "ship/controller/controldeck/ControlDeck.h"
-#include "three_ds_recomp/legacy/libultra/controller.h"
+#include "three_ds_recomp/legacy/controller/LegacyPadTypes.h"
 
 #define SCALE_IMGUI_SIZE(value) ((value / 13.0f) * ImGui::GetFontSize())
 

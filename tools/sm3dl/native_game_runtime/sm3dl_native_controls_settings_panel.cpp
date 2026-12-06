@@ -1,6 +1,6 @@
 #include "sm3dl_key_hint.h"
 #include "sm3dl_native_controls_settings_panel.h"
-#include "sm3dl_top_screen_control_widgets.h"
+#include "sm3dl_control_settings_widgets.h"
 
 #include <imgui.h>
 
@@ -195,10 +195,9 @@ bool SourceUses(NativeMotionSource configured,
 class NativeControlsSettingsPanel final
     : public Fast::Sm3dl::GraphicsSettingsPanelTab {
  public:
-  NativeControlsSettingsPanel(
-      std::shared_ptr<NativeControlConfigRuntime> controls,
-      std::shared_ptr<TopScreenUiConfigRuntime> topScreen)
-      : mControls(std::move(controls)), mTopScreen(std::move(topScreen)) {}
+  explicit NativeControlsSettingsPanel(
+      std::shared_ptr<NativeControlConfigRuntime> controls)
+      : mControls(std::move(controls)) {}
 
   [[nodiscard]] const char* Label() const noexcept override {
     return "Controls";
@@ -207,8 +206,6 @@ class NativeControlsSettingsPanel final
   void Draw() override {
     SynchronizeDrafts();
     const NativeControlConfig frameStartDraft = mControlDraft;
-    if (mTopScreen) mTopDraft = mTopScreen->Snapshot().Config;
-    const auto frameStartTopDraft = mTopDraft;
 
     DrawProfile();
     if (ImGui::BeginTabBar("##ControlSections")) {
@@ -224,18 +221,12 @@ class NativeControlsSettingsPanel final
       };
       section("Bindings", [&] { DrawBindings(); });
       section("Camera", [&] {
-        if (ImGui::CollapsingHeader("Free camera", ImGuiTreeNodeFlags_DefaultOpen)) DrawFreeCamera();
-        if (ImGui::CollapsingHeader("Aiming")) DrawNativeAim();
-        if (mTopScreen && ImGui::CollapsingHeader("C-stick aiming")) DrawTopScreenStickAiming(mTopDraft);
+        if (ImGui::CollapsingHeader("Aiming", ImGuiTreeNodeFlags_DefaultOpen)) DrawNativeAim();
       });
       section("Devices", [&] {
         DrawDevices(); DrawControllerSelection();
         if (ImGui::CollapsingHeader("Analog sticks and triggers")) DrawAnalog();
         if (ImGui::CollapsingHeader("Motion calibration")) DrawCalibration();
-      });
-      section("Shortcuts", [&] {
-        if (mTopScreen) DrawTopScreenActionBindings(mTopDraft);
-        else ImGui::TextDisabled("TopScreen profile is not active");
       });
       ImGui::EndTabBar();
     }
@@ -250,12 +241,6 @@ class NativeControlsSettingsPanel final
       } else {
         mStatus = std::move(error);
       }
-    }
-    if (mTopScreen && mTopDraft != frameStartTopDraft) {
-      mTopScreen->Preview(mTopDraft);
-      mTopDraft = mTopScreen->Snapshot().Config;
-      mCameraDirty = true;
-      mStatus = "Live preview";
     }
     DrawPersistence();
   }
@@ -363,7 +348,6 @@ class NativeControlsSettingsPanel final
     const auto controlSnapshot = mControls->Snapshot();
     if (!mInitialized) {
       mSavedControls = controlSnapshot.Config;
-      if (mTopScreen) mSavedTop = mTopScreen->Snapshot().Config;
     }
     if (!mInitialized ||
         controlSnapshot.Revision != mObservedControlRevision) {
@@ -619,33 +603,6 @@ class NativeControlsSettingsPanel final
     }
   }
 
-  void DrawFreeCamera() {
-    if (mTopScreen == nullptr) {
-      ImGui::TextDisabled("TopScreen profile is not active");
-      return;
-    }
-    DrawTopScreenCameraBehavior(mTopDraft);
-    const bool enabled = mTopDraft.FreeCameraEnabled;
-    bool controlChanged =
-        EnumCombo("Free-camera source",
-                  &mControlDraft.FreeCameraSource,
-                  kCameraSources, NativeMotionSourceName);
-    if (SourceUses(mControlDraft.FreeCameraSource,
-                   NativeMotionSource::Mouse)) {
-      controlChanged |= ControlWidgets::SliderFloat(
-          "Free-camera mouse sensitivity",
-          &mControlDraft.MouseFreeCameraUnitsPerPixel,
-          0.25F, 16.0F, "%.2f",
-          ImGuiSliderFlags_Logarithmic);
-    }
-    if (controlChanged) {
-      MarkCustom(mControlDraft, mControlDirty);
-    }
-    if (!enabled) {
-      ImGui::TextDisabled("Free camera disabled");
-    }
-  }
-
   void DrawCalibration() {
     const auto calibration = mControls->CalibrationStatus();
     const auto motion = mControls->MotionStatus();
@@ -688,16 +645,9 @@ class NativeControlsSettingsPanel final
     }
     if (ImGui::Button("Save controls")) {
       std::string error;
-      bool saved = mControls->Apply(mControlDraft, &error);
-      if (saved) mSavedControls = mControlDraft;
-      if (saved && mTopScreen && mCameraDirty) {
-        saved = mTopScreen->Apply(mTopScreen->Snapshot().Config, &error);
-        if (saved) {
-          mSavedTop = mTopScreen->Snapshot().Config;
-          mCameraDirty = false;
-        }
-      }
+      const bool saved = mControls->Apply(mControlDraft, &error);
       if (saved) {
+        mSavedControls = mControlDraft;
         mObservedControlRevision = mControls->Snapshot().Revision;
         mControlDirty = false;
         mStatus = "Saved";
@@ -712,41 +662,26 @@ class NativeControlsSettingsPanel final
     if (ImGui::Button("Revert changes")) {
       std::string error;
       NativeControlConfig loadedControls = mSavedControls;
-      TopScreenUiConfig loadedTop = mSavedTop;
       // Before the first save, revert to the initial runtime profile. A missing
       // file is distinct from an unreadable or invalid existing configuration.
       std::error_code fileError;
       const bool controlFile = mControls->Persistent() && std::filesystem::exists(mControls->Path(), fileError);
       bool loaded = !fileError && (!controlFile || LoadNativeControlConfig(mControls->Path(), &loadedControls, &error));
       if (fileError) error = fileError.message();
-      if (loaded && mTopScreen && mCameraDirty) {
-        const bool topFile = mTopScreen->Persistent() && std::filesystem::exists(mTopScreen->Path(), fileError);
-        loaded = !fileError && (!topFile || LoadTopScreenUiConfig(mTopScreen->Path(), &loadedTop, &error));
-        if (fileError) error = fileError.message();
-      }
       if (loaded) {
-        // Parse both files before applying either; a failed read must not leave
-        // a half-reverted live configuration.
         loaded = mControls->Preview(loadedControls, &error);
       }
       if (loaded) {
-        if (mTopScreen && mCameraDirty) {
-          auto currentTop = mTopScreen->Snapshot().Config;
-          CopyTopScreenControlSettings(loadedTop, currentTop);
-          mTopScreen->Preview(currentTop);
-        }
-        mCameraDirty = false;
         mControlDirty = false;
         mSavedControls = loadedControls;
-        mSavedTop = loadedTop;
         mStatus = "Restored saved controls";
       } else {
         mStatus = std::move(error);
       }
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-      ImGui::SetTooltip("Restore saved bindings, camera and shortcuts. HUD layout is unchanged.");
-    ImGui::TextUnformatted(mControlDirty || mCameraDirty ? "Unsaved changes" : "No pending changes");
+      ImGui::SetTooltip("Restore saved bindings and aiming settings.");
+    ImGui::TextUnformatted(mControlDirty ? "Unsaved changes" : "No pending changes");
     if (!mStatus.empty() && mStatus != "Live preview") {
       ImGui::TextUnformatted(mStatus.c_str());
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", mStatus.c_str());
@@ -754,12 +689,8 @@ class NativeControlsSettingsPanel final
   }
 
   std::shared_ptr<NativeControlConfigRuntime> mControls;
-  std::shared_ptr<TopScreenUiConfigRuntime> mTopScreen;
   NativeControlConfig mControlDraft;
-  TopScreenUiConfig mTopDraft;
   NativeControlConfig mSavedControls;
-  TopScreenUiConfig mSavedTop;
-  bool mCameraDirty = false;
   std::uint64_t mObservedControlRevision = 0;
   bool mInitialized = false;
   bool mControlDirty = false;
@@ -778,10 +709,8 @@ class NativeControlsSettingsPanel final
 
 std::shared_ptr<Fast::Sm3dl::GraphicsSettingsPanelTab>
 CreateNativeControlsSettingsPanel(
-    std::shared_ptr<NativeControlConfigRuntime> controls,
-    std::shared_ptr<TopScreenUiConfigRuntime> topScreen) {
-  return std::make_shared<NativeControlsSettingsPanel>(
-      std::move(controls), std::move(topScreen));
+    std::shared_ptr<NativeControlConfigRuntime> controls) {
+  return std::make_shared<NativeControlsSettingsPanel>(std::move(controls));
 }
 
 } // namespace Sm3dlNativeGame

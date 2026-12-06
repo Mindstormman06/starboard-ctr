@@ -444,10 +444,10 @@ int main() {
     }
 
     // B37: rigid interpolation of 3-row bone palette and model matrix groups
-    // (config/interp_rigid / SM3DL_INTERP_RIGID, off by default).
+    // (config/interp_rigid / SM3DL_INTERP_RIGID, on by default since b1f28d9).
     {
-        Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
-              "rigid matrix interpolation is off by default");
+        Check(Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+              "rigid matrix interpolation is on by default");
 
         // Build a 3x4 TRS matrix: M = R(axis, angleDeg) * diag(sx, sy, sz) + T.
         const auto makeTrs = [](std::array<float, 3> axis, float angleDeg,
@@ -1024,42 +1024,42 @@ int main() {
             Fast::PicaAbCycle::gState.Bits.store(0U);
             Fast::PicaAbCycle::gState.MenuBits.store(0U);
             Fast::PicaAbCycle::gState.MenuTouched.store(0U);
-            Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
-                  "B37 ab_cycle: base interval leaves rigid blend off by default");
-
-            Sm3dlPicaVisualTransitionStats statsCycleOff, statsCycleOn;
-            Sm3dlPicaVisualFrameViewSample sampleCycleOff, sampleCycleOn;
-            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsCycleOff, sampleCycleOff),
-                  "B37 ab_cycle: base interval samples");
-            const auto& uCycleOff = sampleCycleOff.Draws[0].VertexUniforms->Floats;
-            const float offDx = uCycleOff[28][3] - uCycleOff[25][3];
-            const float offDy = uCycleOff[29][3] - uCycleOff[26][3];
-            const float offDz = uCycleOff[30][3] - uCycleOff[27][3];
-            const float offDist = std::sqrt(offDx * offDx + offDy * offDy + offDz * offDz);
-            Check(offDist < 0.35F * kArmLength,
-                  "B37 ab_cycle: base interval uses linear row blend (hand collapses to chord)");
-
-            Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kRigid);
             Check(Sm3dlPicaVisualRigidMatrixBlendEnabled(),
-                  "B37 ab_cycle: rigid variant interval flips rigid blend on");
+                  "B37 ab_cycle: base interval leaves rigid blend on by default");
+
+            Sm3dlPicaVisualTransitionStats statsCycleOn, statsCycleOff;
+            Sm3dlPicaVisualFrameViewSample sampleCycleOn, sampleCycleOff;
             Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsCycleOn, sampleCycleOn),
-                  "B37 ab_cycle: rigid variant interval samples");
+                  "B37 ab_cycle: base interval samples");
             const auto& uCycleOn = sampleCycleOn.Draws[0].VertexUniforms->Floats;
             const float onDx = uCycleOn[28][3] - uCycleOn[25][3];
             const float onDy = uCycleOn[29][3] - uCycleOn[26][3];
             const float onDz = uCycleOn[30][3] - uCycleOn[27][3];
             const float onDist = std::sqrt(onDx * onDx + onDy * onDy + onDz * onDz);
             Check(std::fabs(onDist - kArmLength) < 1.0e-3F,
-                  "B37 ab_cycle: rigid variant interval preserves arm length L");
+                  "B37 ab_cycle: base interval preserves arm length L");
+
+            Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kRigid);
+            Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+                  "B37 ab_cycle: rigid variant interval flips rigid blend off");
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, statsCycleOff, sampleCycleOff),
+                  "B37 ab_cycle: rigid variant interval samples");
+            const auto& uCycleOff = sampleCycleOff.Draws[0].VertexUniforms->Floats;
+            const float offDx = uCycleOff[28][3] - uCycleOff[25][3];
+            const float offDy = uCycleOff[29][3] - uCycleOff[26][3];
+            const float offDz = uCycleOff[30][3] - uCycleOff[27][3];
+            const float offDist = std::sqrt(offDx * offDx + offDy * offDy + offDz * offDz);
+            Check(offDist < 0.35F * kArmLength,
+                  "B37 ab_cycle: rigid variant interval uses linear row blend (hand collapses to chord)");
 
             // Menu override masks out the cycle bit while touched.
             Fast::PicaAbCycle::gState.MenuTouched.store(Fast::PicaAbCycle::kRigid);
-            Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+            Check(Sm3dlPicaVisualRigidMatrixBlendEnabled(),
                   "B37 ab_cycle: MenuTouched overrides cycle bit");
             Fast::PicaAbCycle::gState.MenuTouched.store(0U);
             Fast::PicaAbCycle::gState.Bits.store(0U);
-            Check(!Sm3dlPicaVisualRigidMatrixBlendEnabled(),
-                  "B37 ab_cycle: clearing cycle bit returns rigid blend to off");
+            Check(Sm3dlPicaVisualRigidMatrixBlendEnabled(),
+                  "B37 ab_cycle: clearing cycle bit returns rigid blend to on");
         }
 
         // 4. Lead mode (alpha = 1.5) extrapolates a turning model-view matrix rigidly.

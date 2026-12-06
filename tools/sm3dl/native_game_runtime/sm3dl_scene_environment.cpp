@@ -27,8 +27,7 @@ Fast::Renderer3ds::PicaEnvironmentLighting HistoryInputs(Fast::Renderer3ds::Pica
 } // namespace
 
 SceneEnvironmentProfile BaseSceneEnvironmentProfile() {
-  // Captured 2026-10-06 from the Kokiri play configuration's title intro
-  // profile (scene-006B.environment.json).
+  // Default scene environment profile.
   SceneEnvironmentProfile base;
   base.Enabled = true;
   base.PreserveSceneBrightness = false;
