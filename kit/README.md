@@ -13,7 +13,10 @@ build runs on your computer, inside a container with devkitPro's official Switch
   Encrypted dumps are refused; this kit has no keys and no decryption. Supported version: see `supported.json`
   (the European release at first).
 - A computer with Linux, macOS or Windows (WSL2), with **podman** or **docker**, about 15 GB free
-  disk space and 8 GB of memory.
+  disk space and 8 GB of memory. On macOS (and with Docker Desktop on Windows) the build runs in
+  podman's or Docker's virtual machine: give it at least 8 GB of memory and all CPU cores in its
+  settings (podman: `podman machine set --memory 8192 --cpus N`). The kit uses one parallel job
+  per 1.5 GB of that memory.
 
 ## Build
 
