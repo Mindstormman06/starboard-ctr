@@ -4597,11 +4597,154 @@ inline bool RowsEqual(const std::array<float, 4>& a,
     return a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
 }
 
+[[gnu::always_inline]] inline bool Rows3Equal(
+    const std::array<float, 4>* a,
+    const std::array<float, 4>* b) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint32x4_t eq0 = vceqq_f32(vld1q_f32(a[0].data()), vld1q_f32(b[0].data()));
+    const uint32x4_t eq1 = vceqq_f32(vld1q_f32(a[1].data()), vld1q_f32(b[1].data()));
+    const uint32x4_t eq2 = vceqq_f32(vld1q_f32(a[2].data()), vld1q_f32(b[2].data()));
+    return vminvq_u32(vandq_u32(vandq_u32(eq0, eq1), eq2)) != 0U;
+#elif defined(__SSE2__)
+    const __m128 eq0 = _mm_cmpeq_ps(_mm_loadu_ps(a[0].data()), _mm_loadu_ps(b[0].data()));
+    const __m128 eq1 = _mm_cmpeq_ps(_mm_loadu_ps(a[1].data()), _mm_loadu_ps(b[1].data()));
+    const __m128 eq2 = _mm_cmpeq_ps(_mm_loadu_ps(a[2].data()), _mm_loadu_ps(b[2].data()));
+    return _mm_movemask_ps(_mm_and_ps(_mm_and_ps(eq0, eq1), eq2)) == 0xF;
+#else
+    return RowsEqual(a[0], b[0]) && RowsEqual(a[1], b[1]) && RowsEqual(a[2], b[2]);
+#endif
+}
+
+[[gnu::always_inline]] inline bool Matrix3x3RowsEqual(
+    const std::array<float, 4>* a,
+    const std::array<float, 4>* b) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint32x4_t x0 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[0].data())),
+                                    vld1q_u32(reinterpret_cast<const uint32_t*>(b[0].data())));
+    const uint32x4_t x1 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[1].data())),
+                                    vld1q_u32(reinterpret_cast<const uint32_t*>(b[1].data())));
+    const uint32x4_t x2 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[2].data())),
+                                    vld1q_u32(reinterpret_cast<const uint32_t*>(b[2].data())));
+    const uint32x4_t any = vsetq_lane_u32(0U, vorrq_u32(vorrq_u32(x0, x1), x2), 3);
+    return vmaxvq_u32(any) == 0U;
+#elif defined(__SSE2__)
+    const __m128i x0 = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[0].data())),
+                                     _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[0].data())));
+    const __m128i x1 = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[1].data())),
+                                     _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[1].data())));
+    const __m128i x2 = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[2].data())),
+                                     _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[2].data())));
+    const __m128i any = _mm_or_si128(_mm_or_si128(x0, x1), x2);
+    const __m128i eq = _mm_cmpeq_epi32(any, _mm_setzero_si128());
+    return (_mm_movemask_ps(_mm_castsi128_ps(eq)) & 7) == 7;
+#else
+    return std::memcmp(a[0].data(), b[0].data(), 12U) == 0 &&
+           std::memcmp(a[1].data(), b[1].data(), 12U) == 0 &&
+           std::memcmp(a[2].data(), b[2].data(), 12U) == 0;
+#endif
+}
+
+[[gnu::always_inline]] inline bool HasZeroRow3x3(const std::array<float, 4>* rows) noexcept {
+    const auto& b0 = rows[0];
+    const auto& b1 = rows[1];
+    const auto& b2 = rows[2];
+    return (b0[0] == 0.0F && b0[1] == 0.0F && b0[2] == 0.0F) ||
+           (b1[0] == 0.0F && b1[1] == 0.0F && b1[2] == 0.0F) ||
+           (b2[0] == 0.0F && b2[1] == 0.0F && b2[2] == 0.0F);
+}
+
+[[gnu::always_inline]] inline bool Rows3AllPlain(const std::array<float, 4>* rows) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint32x4_t expMask = vdupq_n_u32(0x7F800000U);
+    const uint32x4_t expLimit = vdupq_n_u32((127U + 60U) << 23U);
+    const uint32x4_t r0 = vreinterpretq_u32_f32(vld1q_f32(rows[0].data()));
+    const uint32x4_t r1 = vreinterpretq_u32_f32(vld1q_f32(rows[1].data()));
+    const uint32x4_t r2 = vreinterpretq_u32_f32(vld1q_f32(rows[2].data()));
+    const uint32x4_t ok0 = vcltq_u32(vandq_u32(r0, expMask), expLimit);
+    const uint32x4_t ok1 = vcltq_u32(vandq_u32(r1, expMask), expLimit);
+    const uint32x4_t ok2 = vcltq_u32(vandq_u32(r2, expMask), expLimit);
+    return vminvq_u32(vandq_u32(vandq_u32(ok0, ok1), ok2)) != 0U;
+#elif defined(__SSE2__)
+    const __m128i expMask = _mm_set1_epi32(0x7F800000);
+    const __m128i expLimit = _mm_set1_epi32(static_cast<int>((127U + 60U) << 23U));
+    const __m128i r0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rows[0].data()));
+    const __m128i r1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rows[1].data()));
+    const __m128i r2 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(rows[2].data()));
+    const __m128i ok0 = _mm_cmplt_epi32(_mm_and_si128(r0, expMask), expLimit);
+    const __m128i ok1 = _mm_cmplt_epi32(_mm_and_si128(r1, expMask), expLimit);
+    const __m128i ok2 = _mm_cmplt_epi32(_mm_and_si128(r2, expMask), expLimit);
+    return _mm_movemask_epi8(_mm_and_si128(_mm_and_si128(ok0, ok1), ok2)) == 0xFFFF;
+#else
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            if (!PlainFloat(rows[r][c])) return false;
+        }
+    }
+    return true;
+#endif
+}
+
 // Fast orthogonality check for an unchanged 3-row group (no sqrt or division).
 bool HasRigidAxesFast(const std::array<float, 4>* rows, bool columns) noexcept {
     const auto& r0 = rows[0];
     const auto& r1 = rows[1];
     const auto& r2 = rows[2];
+#if defined(__SSE2__)
+    if (columns) {
+        const __m128 v0 = _mm_loadu_ps(r0.data());
+        const __m128 v1 = _mm_loadu_ps(r1.data());
+        const __m128 v2 = _mm_loadu_ps(r2.data());
+        const __m128 vn = _mm_add_ps(
+            _mm_add_ps(_mm_mul_ps(v0, v0), _mm_mul_ps(v1, v1)),
+            _mm_mul_ps(v2, v2));
+        const float n0 = _mm_cvtss_f32(vn);
+        const float n1 = _mm_cvtss_f32(_mm_shuffle_ps(vn, vn, _MM_SHUFFLE(1, 1, 1, 1)));
+        const float n2 = _mm_cvtss_f32(_mm_movehl_ps(vn, vn));
+        const float n3 = _mm_cvtss_f32(_mm_shuffle_ps(vn, vn, _MM_SHUFFLE(3, 3, 3, 3)));
+        if (!((n0 + n1 + n2 + n3) < 1.0e36F)) return false;
+        constexpr int kRot3 = _MM_SHUFFLE(3, 0, 2, 1);
+        const __m128 vnRot1 = _mm_shuffle_ps(vn, vn, kRot3);
+        const __m128 vnRot2 = _mm_shuffle_ps(vn, vn, _MM_SHUFFLE(3, 1, 0, 2));
+        const float least = _mm_cvtss_f32(_mm_min_ss(vn, _mm_min_ss(vnRot1, vnRot2)));
+        const float most = _mm_cvtss_f32(_mm_max_ss(vn, _mm_max_ss(vnRot1, vnRot2)));
+        if (!(least > 1.0e-8F) || most > 16.0F * least) return false;
+        const __m128 vd = _mm_add_ps(
+            _mm_add_ps(_mm_mul_ps(v0, _mm_shuffle_ps(v0, v0, kRot3)),
+                       _mm_mul_ps(v1, _mm_shuffle_ps(v1, v1, kRot3))),
+            _mm_mul_ps(v2, _mm_shuffle_ps(v2, v2, kRot3)));
+        const __m128 vsq = _mm_mul_ps(vd, vd);
+        const __m128 vp = _mm_mul_ps(vn, vnRot1);
+        return (_mm_movemask_ps(_mm_cmple_ps(vsq, _mm_mul_ps(_mm_set1_ps(1.0e-3F), vp))) & 7) == 7;
+    }
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    if (columns) {
+        const auto rot3 = [](float32x4_t v) noexcept -> float32x4_t {
+            const float32x2_t lo = vget_low_f32(v);
+            const float32x2_t hi = vget_high_f32(v);
+            return vcombine_f32(vext_f32(lo, hi, 1),
+                                vset_lane_f32(vget_lane_f32(lo, 0), hi, 0));
+        };
+        const float32x4_t v0 = vld1q_f32(r0.data());
+        const float32x4_t v1 = vld1q_f32(r1.data());
+        const float32x4_t v2 = vld1q_f32(r2.data());
+        const float32x4_t vn = vfmaq_f32(vfmaq_f32(vmulq_f32(v0, v0), v1, v1), v2, v2);
+        const float n0 = vgetq_lane_f32(vn, 0);
+        const float n1 = vgetq_lane_f32(vn, 1);
+        const float n2 = vgetq_lane_f32(vn, 2);
+        const float n3 = vgetq_lane_f32(vn, 3);
+        if (!((n0 + n1 + n2 + n3) < 1.0e36F)) return false;
+        const float32x4_t vn3 = vsetq_lane_f32(n0, vn, 3);
+        const float least = vminvq_f32(vn3);
+        const float most = vmaxvq_f32(vn3);
+        if (!(least > 1.0e-8F) || most > 16.0F * least) return false;
+        const float32x4_t vd = vfmaq_f32(
+            vfmaq_f32(vmulq_f32(v0, rot3(v0)), v1, rot3(v1)), v2, rot3(v2));
+        const float32x4_t vsq = vmulq_f32(vd, vd);
+        const float32x4_t vp = vmulq_f32(vn, rot3(vn));
+        const uint32x4_t cmp = vcleq_f32(vsq, vmulq_n_f32(vp, 1.0e-3F));
+        return vminvq_u32(vsetq_lane_u32(0xFFFFFFFFU, cmp, 3)) != 0U;
+    }
+#endif
     float a00, a01, a02, a10, a11, a12, a20, a21, a22;
     if (columns) {
         a00 = r0[0]; a01 = r1[0]; a02 = r2[0];
@@ -4654,24 +4797,21 @@ struct DecomposedRigid3x4 {
     float& s0, float& s1, float& s2,
     float& inv0, float& inv1, float& inv2) noexcept {
 #if defined(__aarch64__) && defined(__ARM_NEON)
-    alignas(16) const float nArr[4] = {n0, n1, n2, 1.0F};
-    const float32x4_t vs = vsqrtq_f32(vld1q_f32(nArr));
+    const float32x4_t vn = vsetq_lane_f32(
+        1.0F, vsetq_lane_f32(n2, vsetq_lane_f32(n1, vdupq_n_f32(n0), 1), 2), 3);
+    const float32x4_t vs = vsqrtq_f32(vn);
     const float32x4_t vinv = vdivq_f32(vdupq_n_f32(1.0F), vs);
-    alignas(16) float sArr[4];
-    alignas(16) float invArr[4];
-    vst1q_f32(sArr, vs);
-    vst1q_f32(invArr, vinv);
-    s0 = sArr[0]; s1 = sArr[1]; s2 = sArr[2];
-    inv0 = invArr[0]; inv1 = invArr[1]; inv2 = invArr[2];
+    s0 = vgetq_lane_f32(vs, 0); s1 = vgetq_lane_f32(vs, 1); s2 = vgetq_lane_f32(vs, 2);
+    inv0 = vgetq_lane_f32(vinv, 0); inv1 = vgetq_lane_f32(vinv, 1); inv2 = vgetq_lane_f32(vinv, 2);
 #elif defined(__SSE2__)
     const __m128 vs = _mm_sqrt_ps(_mm_setr_ps(n0, n1, n2, 1.0F));
     const __m128 vinv = _mm_div_ps(_mm_set1_ps(1.0F), vs);
-    alignas(16) float sArr[4];
-    alignas(16) float invArr[4];
-    _mm_store_ps(sArr, vs);
-    _mm_store_ps(invArr, vinv);
-    s0 = sArr[0]; s1 = sArr[1]; s2 = sArr[2];
-    inv0 = invArr[0]; inv1 = invArr[1]; inv2 = invArr[2];
+    s0 = _mm_cvtss_f32(vs);
+    s1 = _mm_cvtss_f32(_mm_shuffle_ps(vs, vs, _MM_SHUFFLE(1, 1, 1, 1)));
+    s2 = _mm_cvtss_f32(_mm_movehl_ps(vs, vs));
+    inv0 = _mm_cvtss_f32(vinv);
+    inv1 = _mm_cvtss_f32(_mm_shuffle_ps(vinv, vinv, _MM_SHUFFLE(1, 1, 1, 1)));
+    inv2 = _mm_cvtss_f32(_mm_movehl_ps(vinv, vinv));
 #else
     s0 = std::sqrt(n0);
     s1 = std::sqrt(n1);
@@ -4680,6 +4820,24 @@ struct DecomposedRigid3x4 {
     inv1 = 1.0F / s1;
     inv2 = 1.0F / s2;
 #endif
+}
+
+[[gnu::noinline]] bool FinishLooseOrthogonalAxes(
+    float x0, float x1, float x2,
+    float& y0, float& y1, float& y2,
+    float z0, float z1, float z2,
+    float& u20, float& u21, float& u22) noexcept {
+    // Gram-Schmidt projection onto proper SO(3) when axes are slightly loose.
+    const float dot01 = x0 * y0 + x1 * y1 + x2 * y2;
+    y0 -= dot01 * x0; y1 -= dot01 * x1; y2 -= dot01 * x2;
+    const float len1 = SqrtPositiveFast(y0 * y0 + y1 * y1 + y2 * y2);
+    if (!(len1 > 0.9F)) return false;
+    const float invL1 = 1.0F / len1;
+    y0 *= invL1; y1 *= invL1; y2 *= invL1;
+    u20 = x1 * y2 - x2 * y1;
+    u21 = x2 * y0 - x0 * y2;
+    u22 = x0 * y1 - x1 * y0;
+    return (u20 * z0 + u21 * z1 + u22 * z2) >= 0.9F;
 }
 
 // Single-pass rigid 3x4 decomposition for either column-scaled (R * diag(s))
@@ -4702,23 +4860,26 @@ template <bool Columns>
         const __m128 vn = _mm_add_ps(
             _mm_add_ps(_mm_mul_ps(v0, v0), _mm_mul_ps(v1, v1)),
             _mm_mul_ps(v2, v2));
-        alignas(16) float nArr[4];
-        _mm_store_ps(nArr, vn);
-        const float n0 = nArr[0], n1 = nArr[1], n2 = nArr[2];
-        if (!((n0 + n1 + n2 + nArr[3]) < 1.0e36F)) [[unlikely]] return false;
-        const float least = std::min(n0, std::min(n1, n2));
-        const float most = std::max(n0, std::max(n1, n2));
+        const float n0 = _mm_cvtss_f32(vn);
+        const float n1 = _mm_cvtss_f32(_mm_shuffle_ps(vn, vn, _MM_SHUFFLE(1, 1, 1, 1)));
+        const float n2 = _mm_cvtss_f32(_mm_movehl_ps(vn, vn));
+        const float n3 = _mm_cvtss_f32(_mm_shuffle_ps(vn, vn, _MM_SHUFFLE(3, 3, 3, 3)));
+        if (!((n0 + n1 + n2 + n3) < 1.0e36F)) [[unlikely]] return false;
+        constexpr int kRot3 = _MM_SHUFFLE(3, 0, 2, 1);
+        const __m128 vnRot1 = _mm_shuffle_ps(vn, vn, kRot3);
+        const __m128 vnRot2 = _mm_shuffle_ps(vn, vn, _MM_SHUFFLE(3, 1, 0, 2));
+        const float least = _mm_cvtss_f32(_mm_min_ss(vn, _mm_min_ss(vnRot1, vnRot2)));
+        const float most = _mm_cvtss_f32(_mm_max_ss(vn, _mm_max_ss(vnRot1, vnRot2)));
         if (!(least > 1.0e-8F) || most > 16.0F * least) [[unlikely]] return false;
 
         // Shuffle (x, y, z, w) -> (y, z, x, w) so vd = [d01, d12, d02, tSq]
         // and vp = [n0*n1, n1*n2, n2*n0, tSq^2].
-        constexpr int kRot3 = _MM_SHUFFLE(3, 0, 2, 1);
         const __m128 vd = _mm_add_ps(
             _mm_add_ps(_mm_mul_ps(v0, _mm_shuffle_ps(v0, v0, kRot3)),
                        _mm_mul_ps(v1, _mm_shuffle_ps(v1, v1, kRot3))),
             _mm_mul_ps(v2, _mm_shuffle_ps(v2, v2, kRot3)));
         const __m128 vsq = _mm_mul_ps(vd, vd);
-        const __m128 vp = _mm_mul_ps(vn, _mm_shuffle_ps(vn, vn, kRot3));
+        const __m128 vp = _mm_mul_ps(vn, vnRot1);
         if ((_mm_movemask_ps(_mm_cmple_ps(vsq, _mm_mul_ps(_mm_set1_ps(1.0e-3F), vp))) & 7) != 7) [[unlikely]] {
             return false;
         }
@@ -4739,15 +4900,21 @@ template <bool Columns>
         } else {
             const __m128 vs = _mm_sqrt_ps(vn);
             const __m128 vinv = _mm_div_ps(_mm_set1_ps(1.0F), vs);
-            alignas(16) float sArr[4], u0Arr[4], u1Arr[4], u2Arr[4];
-            _mm_store_ps(sArr, vs);
-            _mm_store_ps(u0Arr, _mm_mul_ps(v0, vinv));
-            _mm_store_ps(u1Arr, _mm_mul_ps(v1, vinv));
-            _mm_store_ps(u2Arr, _mm_mul_ps(v2, vinv));
-            s0 = sArr[0]; s1 = sArr[1]; s2 = sArr[2];
-            x0 = u0Arr[0]; x1 = u1Arr[0]; x2 = u2Arr[0];
-            y0 = u0Arr[1]; y1 = u1Arr[1]; y2 = u2Arr[1];
-            z0 = u0Arr[2]; z1 = u1Arr[2]; z2 = u2Arr[2];
+            const __m128 vu0 = _mm_mul_ps(v0, vinv);
+            const __m128 vu1 = _mm_mul_ps(v1, vinv);
+            const __m128 vu2 = _mm_mul_ps(v2, vinv);
+            s0 = _mm_cvtss_f32(vs);
+            s1 = _mm_cvtss_f32(_mm_shuffle_ps(vs, vs, _MM_SHUFFLE(1, 1, 1, 1)));
+            s2 = _mm_cvtss_f32(_mm_movehl_ps(vs, vs));
+            x0 = _mm_cvtss_f32(vu0);
+            y0 = _mm_cvtss_f32(_mm_shuffle_ps(vu0, vu0, _MM_SHUFFLE(1, 1, 1, 1)));
+            z0 = _mm_cvtss_f32(_mm_movehl_ps(vu0, vu0));
+            x1 = _mm_cvtss_f32(vu1);
+            y1 = _mm_cvtss_f32(_mm_shuffle_ps(vu1, vu1, _MM_SHUFFLE(1, 1, 1, 1)));
+            z1 = _mm_cvtss_f32(_mm_movehl_ps(vu1, vu1));
+            x2 = _mm_cvtss_f32(vu2);
+            y2 = _mm_cvtss_f32(_mm_shuffle_ps(vu2, vu2, _MM_SHUFFLE(1, 1, 1, 1)));
+            z2 = _mm_cvtss_f32(_mm_movehl_ps(vu2, vu2));
         }
 
         float u20 = x1 * y2 - x2 * y1;
@@ -4761,21 +4928,13 @@ template <bool Columns>
             z0 = -z0; z1 = -z1; z2 = -z2;
         }
         if (!tight) [[unlikely]] {
-            alignas(16) float sqArr[4], pArr[4];
-            _mm_store_ps(sqArr, vsq);
-            _mm_store_ps(pArr, vp);
-            maxCosSqOut = std::max(sqArr[0] / pArr[0],
-                                   std::max(sqArr[1] / pArr[1], sqArr[2] / pArr[2]));
-            const float dot01 = x0 * y0 + x1 * y1 + x2 * y2;
-            y0 -= dot01 * x0; y1 -= dot01 * x1; y2 -= dot01 * x2;
-            const float len1 = SqrtPositiveFast(y0 * y0 + y1 * y1 + y2 * y2);
-            if (!(len1 > 0.9F)) return false;
-            const float invL1 = 1.0F / len1;
-            y0 *= invL1; y1 *= invL1; y2 *= invL1;
-            u20 = x1 * y2 - x2 * y1;
-            u21 = x2 * y0 - x0 * y2;
-            u22 = x0 * y1 - x1 * y0;
-            if (u20 * z0 + u21 * z1 + u22 * z2 < 0.9F) return false;
+            const __m128 vr = _mm_div_ps(vsq, vp);
+            const __m128 vr1 = _mm_shuffle_ps(vr, vr, _MM_SHUFFLE(1, 1, 1, 1));
+            const __m128 vr2 = _mm_movehl_ps(vr, vr);
+            maxCosSqOut = _mm_cvtss_f32(_mm_max_ss(vr, _mm_max_ss(vr1, vr2)));
+            if (!FinishLooseOrthogonalAxes(x0, x1, x2, y0, y1, y2, z0, z1, z2, u20, u21, u22)) {
+                return false;
+            }
         } else {
             maxCosSqOut = 0.0F;
         }
@@ -4801,12 +4960,14 @@ template <bool Columns>
         const float32x4_t v1 = vld1q_f32(r1.data());
         const float32x4_t v2 = vld1q_f32(r2.data());
         const float32x4_t vn = vfmaq_f32(vfmaq_f32(vmulq_f32(v0, v0), v1, v1), v2, v2);
-        alignas(16) float nArr[4];
-        vst1q_f32(nArr, vn);
-        const float n0 = nArr[0], n1 = nArr[1], n2 = nArr[2];
-        if (!((n0 + n1 + n2 + nArr[3]) < 1.0e36F)) [[unlikely]] return false;
-        const float least = std::min(n0, std::min(n1, n2));
-        const float most = std::max(n0, std::max(n1, n2));
+        const float n0 = vgetq_lane_f32(vn, 0);
+        const float n1 = vgetq_lane_f32(vn, 1);
+        const float n2 = vgetq_lane_f32(vn, 2);
+        const float n3 = vgetq_lane_f32(vn, 3);
+        if (!((n0 + n1 + n2 + n3) < 1.0e36F)) [[unlikely]] return false;
+        const float32x4_t vn3 = vsetq_lane_f32(n0, vn, 3);
+        const float least = vminvq_f32(vn3);
+        const float most = vmaxvq_f32(vn3);
         if (!(least > 1.0e-8F) || most > 16.0F * least) [[unlikely]] return false;
 
         const float32x4_t vd = vfmaq_f32(
@@ -4828,15 +4989,13 @@ template <bool Columns>
         } else {
             const float32x4_t vs = vsqrtq_f32(vn);
             const float32x4_t vinv = vdivq_f32(vdupq_n_f32(1.0F), vs);
-            alignas(16) float sArr[4], u0Arr[4], u1Arr[4], u2Arr[4];
-            vst1q_f32(sArr, vs);
-            vst1q_f32(u0Arr, vmulq_f32(v0, vinv));
-            vst1q_f32(u1Arr, vmulq_f32(v1, vinv));
-            vst1q_f32(u2Arr, vmulq_f32(v2, vinv));
-            s0 = sArr[0]; s1 = sArr[1]; s2 = sArr[2];
-            x0 = u0Arr[0]; x1 = u1Arr[0]; x2 = u2Arr[0];
-            y0 = u0Arr[1]; y1 = u1Arr[1]; y2 = u2Arr[1];
-            z0 = u0Arr[2]; z1 = u1Arr[2]; z2 = u2Arr[2];
+            const float32x4_t vu0 = vmulq_f32(v0, vinv);
+            const float32x4_t vu1 = vmulq_f32(v1, vinv);
+            const float32x4_t vu2 = vmulq_f32(v2, vinv);
+            s0 = vgetq_lane_f32(vs, 0); s1 = vgetq_lane_f32(vs, 1); s2 = vgetq_lane_f32(vs, 2);
+            x0 = vgetq_lane_f32(vu0, 0); y0 = vgetq_lane_f32(vu0, 1); z0 = vgetq_lane_f32(vu0, 2);
+            x1 = vgetq_lane_f32(vu1, 0); y1 = vgetq_lane_f32(vu1, 1); z1 = vgetq_lane_f32(vu1, 2);
+            x2 = vgetq_lane_f32(vu2, 0); y2 = vgetq_lane_f32(vu2, 1); z2 = vgetq_lane_f32(vu2, 2);
         }
 
         float u20 = x1 * y2 - x2 * y1;
@@ -4850,21 +5009,11 @@ template <bool Columns>
             z0 = -z0; z1 = -z1; z2 = -z2;
         }
         if (!tight) [[unlikely]] {
-            alignas(16) float sqArr[4], pArr[4];
-            vst1q_f32(sqArr, vsq);
-            vst1q_f32(pArr, vp);
-            maxCosSqOut = std::max(sqArr[0] / pArr[0],
-                                   std::max(sqArr[1] / pArr[1], sqArr[2] / pArr[2]));
-            const float dot01 = x0 * y0 + x1 * y1 + x2 * y2;
-            y0 -= dot01 * x0; y1 -= dot01 * x1; y2 -= dot01 * x2;
-            const float len1 = SqrtPositiveFast(y0 * y0 + y1 * y1 + y2 * y2);
-            if (!(len1 > 0.9F)) return false;
-            const float invL1 = 1.0F / len1;
-            y0 *= invL1; y1 *= invL1; y2 *= invL1;
-            u20 = x1 * y2 - x2 * y1;
-            u21 = x2 * y0 - x0 * y2;
-            u22 = x0 * y1 - x1 * y0;
-            if (u20 * z0 + u21 * z1 + u22 * z2 < 0.9F) return false;
+            const float32x4_t vr = vdivq_f32(vsq, vp);
+            maxCosSqOut = vmaxvq_f32(vsetq_lane_f32(vgetq_lane_f32(vr, 0), vr, 3));
+            if (!FinishLooseOrthogonalAxes(x0, x1, x2, y0, y1, y2, z0, z1, z2, u20, u21, u22)) {
+                return false;
+            }
         } else {
             maxCosSqOut = 0.0F;
         }
@@ -4930,17 +5079,9 @@ template <bool Columns>
         z0 = -z0; z1 = -z1; z2 = -z2;
     }
     if (!tight) [[unlikely]] {
-        // Gram-Schmidt projection onto proper SO(3) when axes are slightly loose.
-        const float dot01 = x0 * y0 + x1 * y1 + x2 * y2;
-        y0 -= dot01 * x0; y1 -= dot01 * x1; y2 -= dot01 * x2;
-        const float len1 = SqrtPositiveFast(y0 * y0 + y1 * y1 + y2 * y2);
-        if (!(len1 > 0.9F)) return false;
-        const float invL1 = 1.0F / len1;
-        y0 *= invL1; y1 *= invL1; y2 *= invL1;
-        u20 = x1 * y2 - x2 * y1;
-        u21 = x2 * y0 - x0 * y2;
-        u22 = x0 * y1 - x1 * y0;
-        if (u20 * z0 + u21 * z1 + u22 * z2 < 0.9F) return false;
+        if (!FinishLooseOrthogonalAxes(x0, x1, x2, y0, y1, y2, z0, z1, z2, u20, u21, u22)) {
+            return false;
+        }
     }
     z0 = u20; z1 = u21; z2 = u22;
 
@@ -4996,28 +5137,22 @@ template <bool Columns>
     qw = (r[1][0] - r[0][1]) * invS;
 }
 
-template <bool UseColumns>
-[[gnu::always_inline]] inline bool BlendDecomposedRigid3x4(
-    const DecomposedRigid3x4& a, const DecomposedRigid3x4& b,
-    float alpha, std::array<float, 4>* output,
+[[gnu::noinline]] void SlerpGeneralWeights(
+    float dot, float t, float oneMinusT, float& wa, float& wb) noexcept {
+    const float phi = std::acos(std::clamp(dot, -1.0F, 1.0F));
+    const float invSin = 1.0F / std::sin(phi);
+    wa = std::sin(oneMinusT * phi) * invSin;
+    wb = std::sin(t * phi) * invSin;
+}
+
+[[gnu::always_inline]] inline bool SlerpUnitQuaternionsToMatrix(
+    const float qa[4], const float qbIn[4], float t, float oneMinusT,
+    float& r00, float& r01, float& r02,
+    float& r10, float& r11, float& r12,
+    float& r20, float& r21, float& r22,
     float* absQuatDotOut = nullptr) noexcept {
-    if (a.Reflected != b.Reflected) [[unlikely]] return false;
-
-    const float t = alpha;
-    const float oneMinusT = 1.0F - t;
-    const float sc0 = oneMinusT * a.Scale[0] + t * b.Scale[0];
-    const float sc1 = oneMinusT * a.Scale[1] + t * b.Scale[1];
-    const float sc2 = oneMinusT * a.Scale[2] + t * b.Scale[2];
-    // Lead extrapolation must not flip an axis through zero.
-    if (t > 1.0F && (sc0 * b.Scale[0] <= 0.0F || sc1 * b.Scale[1] <= 0.0F ||
-                     sc2 * b.Scale[2] <= 0.0F)) [[unlikely]] {
-        return false;
-    }
-
-    float qax, qay, qaz, qaw;
-    float qbx, qby, qbz, qbw;
-    MatrixToQuaternion(a.R, qax, qay, qaz, qaw);
-    MatrixToQuaternion(b.R, qbx, qby, qbz, qbw);
+    const float qax = qa[0], qay = qa[1], qaz = qa[2], qaw = qa[3];
+    float qbx = qbIn[0], qby = qbIn[1], qbz = qbIn[2], qbw = qbIn[3];
     float dot = qax * qbx + qay * qby + qaz * qbz + qaw * qbw;
     if (dot < 0.0F) {
         dot = -dot;
@@ -5026,7 +5161,6 @@ template <bool UseColumns>
     if (absQuatDotOut != nullptr) {
         *absQuatDotOut = dot;
     }
-
     float qx, qy, qz, qw;
     if (t == 0.5F) [[likely]] {
         // Exact midpoint slerp on unit quaternions with dot >= 0:
@@ -5041,10 +5175,8 @@ template <bool UseColumns>
         qz = oneMinusT * qaz + t * qbz;
         qw = oneMinusT * qaw + t * qbw;
     } else {
-        const float phi = std::acos(std::clamp(dot, -1.0F, 1.0F));
-        const float invSin = 1.0F / std::sin(phi);
-        const float wa = std::sin(oneMinusT * phi) * invSin;
-        const float wb = std::sin(t * phi) * invSin;
+        float wa, wb;
+        SlerpGeneralWeights(dot, t, oneMinusT, wa, wb);
         qx = wa * qax + wb * qbx;
         qy = wa * qay + wb * qby;
         qz = wa * qaz + wb * qbz;
@@ -5058,9 +5190,37 @@ template <bool UseColumns>
     const float xx = qx * qx, yy = qy * qy, zz = qz * qz;
     const float xy = qx * qy, xz = qx * qz, yz = qy * qz;
     const float wx = qw * qx, wy = qw * qy, wz = qw * qz;
-    const float r00 = 1.0F - 2.0F * (yy + zz), r01 = 2.0F * (xy - wz), r02 = 2.0F * (xz + wy);
-    const float r10 = 2.0F * (xy + wz), r11 = 1.0F - 2.0F * (xx + zz), r12 = 2.0F * (yz - wx);
-    const float r20 = 2.0F * (xz - wy), r21 = 2.0F * (yz + wx), r22 = 1.0F - 2.0F * (xx + yy);
+    r00 = 1.0F - 2.0F * (yy + zz); r01 = 2.0F * (xy - wz); r02 = 2.0F * (xz + wy);
+    r10 = 2.0F * (xy + wz); r11 = 1.0F - 2.0F * (xx + zz); r12 = 2.0F * (yz - wx);
+    r20 = 2.0F * (xz - wy); r21 = 2.0F * (yz + wx); r22 = 1.0F - 2.0F * (xx + yy);
+    return true;
+}
+
+template <bool UseColumns>
+[[gnu::always_inline]] inline bool BlendQuatScaleRigid3x4(
+    const float qa[4], const float scaleA[3], const float transA[3], bool reflA,
+    const float qb[4], const float scaleB[3], const float transB[3], bool reflB,
+    float alpha, std::array<float, 4>* output,
+    float* absQuatDotOut = nullptr) noexcept {
+    if (reflA != reflB) [[unlikely]] return false;
+
+    const float t = alpha;
+    const float oneMinusT = 1.0F - t;
+    const float sc0 = oneMinusT * scaleA[0] + t * scaleB[0];
+    const float sc1 = oneMinusT * scaleA[1] + t * scaleB[1];
+    const float sc2 = oneMinusT * scaleA[2] + t * scaleB[2];
+    // Lead extrapolation must not flip an axis through zero.
+    if (t > 1.0F && (sc0 * scaleB[0] <= 0.0F || sc1 * scaleB[1] <= 0.0F ||
+                     sc2 * scaleB[2] <= 0.0F)) [[unlikely]] {
+        return false;
+    }
+
+    float r00, r01, r02, r10, r11, r12, r20, r21, r22;
+    if (!SlerpUnitQuaternionsToMatrix(qa, qb, t, oneMinusT,
+                                      r00, r01, r02, r10, r11, r12, r20, r21, r22,
+                                      absQuatDotOut)) [[unlikely]] {
+        return false;
+    }
 
     auto& out0 = output[0];
     auto& out1 = output[1];
@@ -5069,37 +5229,50 @@ template <bool UseColumns>
         out0[0] = r00 * sc0;
         out0[1] = r01 * sc1;
         out0[2] = r02 * sc2;
-        out0[3] = oneMinusT * a.Translation[0] + t * b.Translation[0];
+        out0[3] = oneMinusT * transA[0] + t * transB[0];
         out1[0] = r10 * sc0;
         out1[1] = r11 * sc1;
         out1[2] = r12 * sc2;
-        out1[3] = oneMinusT * a.Translation[1] + t * b.Translation[1];
+        out1[3] = oneMinusT * transA[1] + t * transB[1];
         out2[0] = r20 * sc0;
         out2[1] = r21 * sc1;
         out2[2] = r22 * sc2;
-        out2[3] = oneMinusT * a.Translation[2] + t * b.Translation[2];
+        out2[3] = oneMinusT * transA[2] + t * transB[2];
     } else {
         out0[0] = r00 * sc0;
         out0[1] = r01 * sc0;
         out0[2] = r02 * sc0;
-        out0[3] = oneMinusT * a.Translation[0] + t * b.Translation[0];
+        out0[3] = oneMinusT * transA[0] + t * transB[0];
         out1[0] = r10 * sc1;
         out1[1] = r11 * sc1;
         out1[2] = r12 * sc1;
-        out1[3] = oneMinusT * a.Translation[1] + t * b.Translation[1];
+        out1[3] = oneMinusT * transA[1] + t * transB[1];
         out2[0] = r20 * sc2;
         out2[1] = r21 * sc2;
         out2[2] = r22 * sc2;
-        out2[3] = oneMinusT * a.Translation[2] + t * b.Translation[2];
+        out2[3] = oneMinusT * transA[2] + t * transB[2];
     }
     return true;
+}
+
+template <bool UseColumns>
+[[gnu::always_inline]] inline bool BlendDecomposedRigid3x4(
+    const DecomposedRigid3x4& a, const DecomposedRigid3x4& b,
+    float alpha, std::array<float, 4>* output,
+    float* absQuatDotOut = nullptr) noexcept {
+    float qa[4], qb[4];
+    MatrixToQuaternion(a.R, qa[0], qa[1], qa[2], qa[3]);
+    MatrixToQuaternion(b.R, qb[0], qb[1], qb[2], qb[3]);
+    return BlendQuatScaleRigid3x4<UseColumns>(
+        qa, a.Scale, a.Translation, a.Reflected,
+        qb, b.Scale, b.Translation, b.Reflected,
+        alpha, output, absQuatDotOut);
 }
 
 [[gnu::noinline]] bool InterpolateRigidTransform3x4Fallback(
     const std::array<float, 4>* before,
     const std::array<float, 4>* after,
-    float alpha, bool colOk, const DecomposedRigid3x4& colA,
-    const DecomposedRigid3x4& colB, float colCosA, float colCosB,
+    float alpha, bool colOk,
     std::array<float, 4>* output,
     float* absQuatDotOut = nullptr) noexcept {
     DecomposedRigid3x4 rowA, rowB;
@@ -5107,26 +5280,17 @@ template <bool UseColumns>
     const bool rowOk = TryDecomposeRigid3x4<false>(before, rowA, rowCosA) &&
                        TryDecomposeRigid3x4<false>(after, rowB, rowCosB);
     if (!colOk && !rowOk) return false;
-    if (rowOk && (!colOk || std::max(rowCosA, rowCosB) < std::max(colCosA, colCosB))) {
+    if (!colOk) {
         return BlendDecomposedRigid3x4<false>(rowA, rowB, alpha, output, absQuatDotOut);
     }
-    return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output, absQuatDotOut);
-}
-
-bool InterpolateRigidTransform3x4(
-    const std::array<float, 4>* before,
-    const std::array<float, 4>* after,
-    float alpha, std::array<float, 4>* output,
-    float* absQuatDotOut = nullptr) noexcept {
     DecomposedRigid3x4 colA, colB;
     float colCosA = 1.0F, colCosB = 1.0F;
-    const bool colOk = TryDecomposeRigid3x4<true>(before, colA, colCosA) &&
-                       TryDecomposeRigid3x4<true>(after, colB, colCosB);
-    if (colOk && colCosA == 0.0F && colCosB == 0.0F) [[likely]] {
-        return BlendDecomposedRigid3x4<true>(colA, colB, alpha, output, absQuatDotOut);
+    const bool colReOk = TryDecomposeRigid3x4<true>(before, colA, colCosA) &&
+                         TryDecomposeRigid3x4<true>(after, colB, colCosB);
+    if (rowOk && (!colReOk || std::max(rowCosA, rowCosB) < std::max(colCosA, colCosB))) {
+        return BlendDecomposedRigid3x4<false>(rowA, rowB, alpha, output, absQuatDotOut);
     }
-    return InterpolateRigidTransform3x4Fallback(
-        before, after, alpha, colOk, colA, colB, colCosA, colCosB, output, absQuatDotOut);
+    return colReOk && BlendDecomposedRigid3x4<true>(colA, colB, alpha, output, absQuatDotOut);
 }
 
 // Polar decomposition M = R * S (R in SO(3), S symmetric 3x3) for non-rigid
@@ -5213,9 +5377,9 @@ struct DecomposedPolar3x4 {
         if (maxDiff < 1.0e-6) break;
     }
 
-    // Verify convergence to SO(3) and orthonormalize columns.
+    // Verify convergence to SO(3) (symmetric Gram matrix) and orthonormalize columns.
     for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
+        for (int j = i; j < 3; ++j) {
             const double dot = x[0][i] * x[0][j] + x[1][i] * x[1][j] + x[2][i] * x[2][j];
             if (std::fabs(dot - (i == j ? 1.0 : 0.0)) > 1.0e-3) return false;
         }
@@ -5279,62 +5443,189 @@ struct DecomposedPolar3x4 {
     return true;
 }
 
-// TryDecomposePolar3x4 remembered by the three rows' exact bits (B37). The
-// palette scan asks it for every unchanged bone slot that is not a pure
-// rotation (57% of all decompositions in World 3-2: bones with scale that
-// stand still), and a polar blend decomposes the bone's matrices of two game
-// steps, the newer of which is the older one of the next step's blend. The
-// result depends only on the 48 bytes, so a hit returns exactly what the
-// decomposition returned for them.
-bool TryDecomposePolar3x4Cached(const std::array<float, 4>* rows, DecomposedPolar3x4& out) noexcept {
-    struct Entry {
-        std::array<uint32_t, 12> Bits{};
-        bool Used = false;
-        bool Decomposable = false;
-        DecomposedPolar3x4 Polar{};
+// Dedicated per-thread 2-way LRU cache of 3x3 polar decompositions keyed by
+// the 3x3's exact 36 bytes (B37). Rigid transforms bypass this cache entirely
+// and decompose inline in ~25 SIMD ops with zero memory traffic, so rigid
+// bones never pollute or evict expensive Higham-Newton polar entries.
+// Precomputing Q[4] eliminates MatrixToQuaternion on every polar hit and avoids
+// copying DecomposedPolar3x4 structs out of the cache.
+struct CachedPolar3x3Entry {
+    uint32_t Key[9]{};
+    uint8_t Status = 0U;  // 0=Empty, 1=Valid, 2=Invalid
+    uint8_t Reflected = 0U;
+    uint8_t Pad[2]{};
+    double FrobSq = 0.0;
+    float Q[4]{};
+    float S[3][3]{};
+};
+
+struct Polar3x3CacheSet {
+    CachedPolar3x3Entry Ways[2]{};
+    uint8_t NextEvict = 0U;
+};
+
+struct Polar3x3CacheTable {
+    static constexpr size_t kSets = 512U;
+    std::array<Polar3x3CacheSet, kSets> Sets{};
+};
+
+[[gnu::always_inline]] inline void LoadMatrix3x3Bits(
+    const std::array<float, 4>* rows, uint32_t out[9]) noexcept {
+    std::memcpy(out + 0U, rows[0].data(), 12U);
+    std::memcpy(out + 3U, rows[1].data(), 12U);
+    std::memcpy(out + 6U, rows[2].data(), 12U);
+}
+
+[[gnu::always_inline]] inline bool Matrix3x3BitsEqual(
+    const uint32_t a[9], const uint32_t b[9]) noexcept {
+    uint64_t a0, a1, a2, a3, b0, b1, b2, b3;
+    std::memcpy(&a0, a + 0U, 8U); std::memcpy(&b0, b + 0U, 8U);
+    std::memcpy(&a1, a + 2U, 8U); std::memcpy(&b1, b + 2U, 8U);
+    std::memcpy(&a2, a + 4U, 8U); std::memcpy(&b2, b + 4U, 8U);
+    std::memcpy(&a3, a + 6U, 8U); std::memcpy(&b3, b + 6U, 8U);
+    return ((a0 ^ b0) | (a1 ^ b1) | (a2 ^ b2) | (a3 ^ b3) |
+            static_cast<uint64_t>(a[8] ^ b[8])) == 0U;
+}
+
+[[gnu::always_inline]] inline uint64_t HashMatrix3x3Bits(const uint32_t k[9]) noexcept {
+    uint64_t w0, w1, w2, w3;
+    std::memcpy(&w0, k + 0U, 8U);
+    std::memcpy(&w1, k + 2U, 8U);
+    std::memcpy(&w2, k + 4U, 8U);
+    std::memcpy(&w3, k + 6U, 8U);
+    uint64_t h0 = (w0 ^ 0x9e3779b97f4a7c15ULL) * 0xbf58476d1ce4e5b9ULL;
+    uint64_t h1 = (w1 ^ 0x94d049bb133111ebULL) * 0x94d049bb133111ebULL;
+    h0 ^= (w2 * 0x9e3779b97f4a7c15ULL);
+    h1 ^= ((w3 ^ (static_cast<uint64_t>(k[8]) << 32U)) * 0xbf58476d1ce4e5b9ULL);
+    const uint64_t h = (h0 ^ (h1 >> 17U)) * 0x94d049bb133111ebULL;
+    return h ^ (h >> 32U);
+}
+
+[[gnu::always_inline]] inline bool TranslationWithinFrobBoundDouble(
+    const CachedPolar3x3Entry& entry, const std::array<float, 4>* rows) noexcept {
+    const double t0 = static_cast<double>(rows[0][3]);
+    const double t1 = static_cast<double>(rows[1][3]);
+    const double t2 = static_cast<double>(rows[2][3]);
+    return (entry.FrobSq + t0 * t0 + t1 * t1 + t2 * t2) < 1.0e36;
+}
+
+[[gnu::noinline]] void PopulatePolar3x3Entry(
+    CachedPolar3x3Entry& entry,
+    const std::array<float, 4>* rows,
+    const uint32_t bits[9]) noexcept {
+    std::memcpy(entry.Key, bits, sizeof(entry.Key));
+    const std::array<float, 4> m3x3[3] = {
+        {rows[0][0], rows[0][1], rows[0][2], 0.0F},
+        {rows[1][0], rows[1][1], rows[1][2], 0.0F},
+        {rows[2][0], rows[2][1], rows[2][2], 0.0F},
     };
-    // One table per thread, on the heap: a thread_local array would add its
-    // 72 KB to the TLS block of every thread the console creates.
-    thread_local std::unique_ptr<std::array<Entry, 512>> table;
-    if (!table) table = std::make_unique<std::array<Entry, 512>>();
-    auto& cache = *table;
-    std::array<uint32_t, 12> bits;
-    for (size_t row = 0; row < 3U; ++row) std::memcpy(bits.data() + row * 4U, rows[row].data(), 16U);
-    uint64_t hash = 0xcbf29ce484222325ULL;
-    for (const uint32_t word : bits) hash = (hash ^ word) * 0x100000001b3ULL;
-    Entry& entry = cache[static_cast<size_t>((hash ^ (hash >> 32U)) & 511U)];
-    if (!entry.Used || entry.Bits != bits) {
-        entry.Decomposable = TryDecomposePolar3x4(rows, entry.Polar);
-        entry.Bits = bits;
-        entry.Used = true;
+    double frobSq = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            const double v = static_cast<double>(m3x3[i][j]);
+            frobSq += v * v;
+        }
     }
-    if (entry.Decomposable) out = entry.Polar;
-    return entry.Decomposable;
+    entry.FrobSq = frobSq;
+    DecomposedPolar3x4 polar{};
+    if (TryDecomposePolar3x4(m3x3, polar)) {
+        entry.Status = 1U;
+        entry.Reflected = polar.Reflected ? 1U : 0U;
+        MatrixToQuaternion(polar.R, entry.Q[0], entry.Q[1], entry.Q[2], entry.Q[3]);
+        std::memcpy(entry.S, polar.S, sizeof(entry.S));
+    } else {
+        entry.Status = 2U;
+        entry.Reflected = 0U;
+    }
 }
 
-bool PolarDecomposableCached(const std::array<float, 4>* rows) noexcept {
-    DecomposedPolar3x4 unusedPolar;
-    return TryDecomposePolar3x4Cached(rows, unusedPolar);
+[[gnu::always_inline]] inline const CachedPolar3x3Entry& LookupPolar3x3Cached(
+    const std::array<float, 4>* rows,
+    const CachedPolar3x3Entry* pinned = nullptr) noexcept {
+    thread_local std::unique_ptr<Polar3x3CacheTable> table;
+    if (!table) [[unlikely]] table = std::make_unique<Polar3x3CacheTable>();
+    uint32_t bits[9];
+    LoadMatrix3x3Bits(rows, bits);
+    const size_t setIdx = static_cast<size_t>(HashMatrix3x3Bits(bits) & (Polar3x3CacheTable::kSets - 1U));
+    Polar3x3CacheSet& set = table->Sets[setIdx];
+    for (uint8_t way = 0U; way < 2U; ++way) {
+        CachedPolar3x3Entry& entry = set.Ways[way];
+        if (entry.Status != 0U && Matrix3x3BitsEqual(entry.Key, bits)) {
+            set.NextEvict = way ^ 1U;
+            return entry;
+        }
+    }
+    uint8_t victim = (set.Ways[0].Status == 0U)
+                         ? 0U
+                         : ((set.Ways[1].Status == 0U) ? 1U : set.NextEvict);
+    if (&set.Ways[victim] == pinned) [[unlikely]] {
+        victim ^= 1U;
+    }
+    set.NextEvict = victim ^ 1U;
+    CachedPolar3x3Entry& slot = set.Ways[victim];
+    PopulatePolar3x3Entry(slot, rows, bits);
+    return slot;
 }
 
-[[gnu::noinline]] bool InterpolatePolarTransform3x4(
+bool InterpolateRigidTransform3x4(
     const std::array<float, 4>* before,
     const std::array<float, 4>* after,
+    float alpha, std::array<float, 4>* output,
+    float* absQuatDotOut = nullptr) noexcept {
+    DecomposedRigid3x4 colA, colB;
+    float colCosA = 1.0F, colCosB = 1.0F;
+    const bool colOkA = TryDecomposeRigid3x4<true>(before, colA, colCosA);
+    if (!colOkA) [[unlikely]] {
+        return InterpolateRigidTransform3x4Fallback(before, after, alpha, false, output, absQuatDotOut);
+    }
+    if (colCosA == 0.0F) [[likely]] {
+        float qa[4], qb[4];
+        float scaleB[3];
+        float transB[3];
+        bool reflB;
+        if (Matrix3x3RowsEqual(before, after)) {
+            const float n0 = after[0][0] * after[0][0] + after[1][0] * after[1][0] + after[2][0] * after[2][0];
+            const float n1 = after[0][1] * after[0][1] + after[1][1] * after[1][1] + after[2][1] * after[2][1];
+            const float n2 = after[0][2] * after[0][2] + after[1][2] * after[1][2] + after[2][2] * after[2][2];
+            const float tSqB = after[0][3] * after[0][3] + after[1][3] * after[1][3] + after[2][3] * after[2][3];
+            if (!((n0 + n1 + n2 + tSqB) < 1.0e36F)) [[unlikely]] return false;
+            MatrixToQuaternion(colA.R, qa[0], qa[1], qa[2], qa[3]);
+            qb[0] = qa[0]; qb[1] = qa[1]; qb[2] = qa[2]; qb[3] = qa[3];
+            scaleB[0] = colA.Scale[0]; scaleB[1] = colA.Scale[1]; scaleB[2] = colA.Scale[2];
+            transB[0] = after[0][3]; transB[1] = after[1][3]; transB[2] = after[2][3];
+            reflB = colA.Reflected;
+        } else {
+            const bool colOkB = TryDecomposeRigid3x4<true>(after, colB, colCosB);
+            if (!colOkB || colCosB != 0.0F) [[unlikely]] {
+                return InterpolateRigidTransform3x4Fallback(before, after, alpha, colOkB, output, absQuatDotOut);
+            }
+            MatrixToQuaternion(colA.R, qa[0], qa[1], qa[2], qa[3]);
+            MatrixToQuaternion(colB.R, qb[0], qb[1], qb[2], qb[3]);
+            scaleB[0] = colB.Scale[0]; scaleB[1] = colB.Scale[1]; scaleB[2] = colB.Scale[2];
+            transB[0] = colB.Translation[0]; transB[1] = colB.Translation[1]; transB[2] = colB.Translation[2];
+            reflB = colB.Reflected;
+        }
+        return BlendQuatScaleRigid3x4<true>(
+            qa, colA.Scale, colA.Translation, colA.Reflected,
+            qb, scaleB, transB, reflB,
+            alpha, output, absQuatDotOut);
+    }
+    const bool colOkB = TryDecomposeRigid3x4<true>(after, colB, colCosB);
+    return InterpolateRigidTransform3x4Fallback(before, after, alpha, colOkB, output, absQuatDotOut);
+}
+
+inline bool BlendCachedPolarTransform3x4(
+    const float qa[4], const float sa[3][3], const float transA[3], bool reflA,
+    const float qb[4], const float sb[3][3], const float transB[3], bool reflB,
     float alpha, std::array<std::array<float, 4>, 3>& outRows,
     float* absQuatDotOut = nullptr) noexcept {
-    DecomposedPolar3x4 a, b;
-    if (!TryDecomposePolar3x4Cached(before, a) ||
-        !TryDecomposePolar3x4Cached(after, b) ||
-        a.Reflected != b.Reflected) {
-        return false;
-    }
-
+    if (reflA != reflB) return false;
     const float t = alpha;
     const float oneMinusT = 1.0F - t;
     float st[3][3];
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
-            st[i][j] = oneMinusT * a.S[i][j] + t * b.S[i][j];
+            st[i][j] = oneMinusT * sa[i][j] + t * sb[i][j];
         }
     }
     if (t > 1.0F) {
@@ -5342,60 +5633,81 @@ bool PolarDecomposableCached(const std::array<float, 4>* rows) noexcept {
             st[0][0] * (st[1][1] * st[2][2] - st[1][2] * st[2][1]) -
             st[0][1] * (st[1][0] * st[2][2] - st[1][2] * st[2][0]) +
             st[0][2] * (st[1][0] * st[2][1] - st[1][1] * st[2][0]);
-        if ((a.Reflected ? -detSt : detSt) <= 1.0e-6F) return false;
+        if ((reflA ? -detSt : detSt) <= 1.0e-6F) return false;
     }
-
-    float qax, qay, qaz, qaw;
-    float qbx, qby, qbz, qbw;
-    MatrixToQuaternion(a.R, qax, qay, qaz, qaw);
-    MatrixToQuaternion(b.R, qbx, qby, qbz, qbw);
-    float dot = qax * qbx + qay * qby + qaz * qbz + qaw * qbw;
-    if (dot < 0.0F) {
-        dot = -dot;
-        qbx = -qbx; qby = -qby; qbz = -qbz; qbw = -qbw;
+    float r00, r01, r02, r10, r11, r12, r20, r21, r22;
+    if (!SlerpUnitQuaternionsToMatrix(qa, qb, t, oneMinusT,
+                                      r00, r01, r02, r10, r11, r12, r20, r21, r22,
+                                      absQuatDotOut)) {
+        return false;
     }
-    if (absQuatDotOut != nullptr) {
-        *absQuatDotOut = dot;
-    }
-
-    float qx, qy, qz, qw;
-    if (t == 0.5F) [[likely]] {
-        qx = qax + qbx; qy = qay + qby; qz = qaz + qbz; qw = qaw + qbw;
-    } else if (dot > 0.99995F) {
-        qx = oneMinusT * qax + t * qbx;
-        qy = oneMinusT * qay + t * qby;
-        qz = oneMinusT * qaz + t * qbz;
-        qw = oneMinusT * qaw + t * qbw;
-    } else {
-        const float phi = std::acos(std::clamp(dot, -1.0F, 1.0F));
-        const float invSin = 1.0F / std::sin(phi);
-        const float wa = std::sin(oneMinusT * phi) * invSin;
-        const float wb = std::sin(t * phi) * invSin;
-        qx = wa * qax + wb * qbx;
-        qy = wa * qay + wb * qby;
-        qz = wa * qaz + wb * qbz;
-        qw = wa * qaw + wb * qbw;
-    }
-    const float qNormSq = qx * qx + qy * qy + qz * qz + qw * qw;
-    if (!(qNormSq > 1.0e-12F)) return false;
-    const float invQ = 1.0F / SqrtPositiveFast(qNormSq);
-    qx *= invQ; qy *= invQ; qz *= invQ; qw *= invQ;
-
-    const float xx = qx * qx, yy = qy * qy, zz = qz * qz;
-    const float xy = qx * qy, xz = qx * qz, yz = qy * qz;
-    const float wx = qw * qx, wy = qw * qy, wz = qw * qz;
     const float rt[3][3] = {
-        {1.0F - 2.0F * (yy + zz), 2.0F * (xy - wz), 2.0F * (xz + wy)},
-        {2.0F * (xy + wz), 1.0F - 2.0F * (xx + zz), 2.0F * (yz - wx)},
-        {2.0F * (xz - wy), 2.0F * (yz + wx), 1.0F - 2.0F * (xx + yy)},
+        {r00, r01, r02},
+        {r10, r11, r12},
+        {r20, r21, r22},
     };
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
             outRows[i][j] = rt[i][0] * st[0][j] + rt[i][1] * st[1][j] + rt[i][2] * st[2][j];
         }
-        outRows[i][3] = oneMinusT * a.Translation[i] + t * b.Translation[i];
+        outRows[i][3] = oneMinusT * transA[i] + t * transB[i];
     }
     return true;
+}
+
+[[gnu::noinline]] bool InterpolatePolarTransform3x4(
+    const std::array<float, 4>* before,
+    const std::array<float, 4>* after,
+    float alpha, std::array<std::array<float, 4>, 3>& outRows,
+    float* absQuatDotOut = nullptr) noexcept {
+    const CachedPolar3x3Entry& ea = LookupPolar3x3Cached(before);
+    if (ea.Status != 1U || !TranslationWithinFrobBoundDouble(ea, before)) return false;
+    const bool same3x3 = Matrix3x3RowsEqual(before, after);
+    const CachedPolar3x3Entry& eb = same3x3 ? ea : LookupPolar3x3Cached(after, &ea);
+    if (eb.Status != 1U || !TranslationWithinFrobBoundDouble(eb, after)) return false;
+
+    const float transA[3] = {before[0][3], before[1][3], before[2][3]};
+    const float transB[3] = {after[0][3], after[1][3], after[2][3]};
+    return BlendCachedPolarTransform3x4(
+        ea.Q, ea.S, transA, ea.Reflected != 0U,
+        eb.Q, eb.S, transB, eb.Reflected != 0U,
+        alpha, outRows, absQuatDotOut);
+}
+
+// Fast exact validity check for unchanged skeletal slots without running polar
+// decomposition or polluting Polar3x3CacheTable: any 3x3 matrix with
+// frobSq in (1e-6, 1e14), totalSq < 1e36, and |det| > 1e-3 * rms^3 has
+// condition number < 2600 and gamma in (1e-7, 3e6) subset (1e-9, 1e9), so
+// Higham Frobenius-scaled Newton is guaranteed to converge in <= 6 steps.
+// Only the thin near-singular/extreme sliver falls back to Polar3x3CacheTable.
+inline bool IsValidTransform3x4(const std::array<float, 4>* rows) noexcept {
+    if (IsRigidTransform3x3(rows)) return true;
+    const auto& r0 = rows[0];
+    const auto& r1 = rows[1];
+    const auto& r2 = rows[2];
+    const double m00 = r0[0], m01 = r0[1], m02 = r0[2];
+    const double m10 = r1[0], m11 = r1[1], m12 = r1[2];
+    const double m20 = r2[0], m21 = r2[1], m22 = r2[2];
+    const double frobSq =
+        m00 * m00 + m01 * m01 + m02 * m02 +
+        m10 * m10 + m11 * m11 + m12 * m12 +
+        m20 * m20 + m21 * m21 + m22 * m22;
+    const double t0 = r0[3], t1 = r1[3], t2 = r2[3];
+    const double totalSq = frobSq + t0 * t0 + t1 * t1 + t2 * t2;
+    if (!(totalSq < 1.0e36) || !(frobSq > 1.0e-8)) return false;
+    const double det =
+        m00 * (m11 * m22 - m12 * m21) -
+        m01 * (m10 * m22 - m12 * m20) +
+        m02 * (m10 * m21 - m11 * m20);
+    const double rms = std::sqrt(frobSq / 3.0);
+    const double rms3 = rms * rms * rms;
+    const double absDet = std::fabs(det);
+    if (!(absDet > 1.0e-4 * rms3)) return false;
+    if (frobSq > 1.0e-6 && frobSq < 1.0e14 && absDet > 1.0e-3 * rms3) [[likely]] {
+        return true;
+    }
+    const CachedPolar3x3Entry& e = LookupPolar3x3Cached(rows);
+    return e.Status == 1U && TranslationWithinFrobBoundDouble(e, rows);
 }
 
 bool TryInvertAffine3x4(const std::array<float, 4>* rows,
@@ -5432,6 +5744,55 @@ bool TryInvertAffine3x4(const std::array<float, 4>* rows,
 inline void MultiplyAffine3x4(const double a[3][4],
                               const std::array<float, 4>* b,
                               std::array<std::array<float, 4>, 3>& out) noexcept {
+#if defined(__SSE2__)
+    const __m128 bf0 = _mm_loadu_ps(b[0].data());
+    const __m128 bf1 = _mm_loadu_ps(b[1].data());
+    const __m128 bf2 = _mm_loadu_ps(b[2].data());
+    const __m128d b0lo = _mm_cvtps_pd(bf0);
+    const __m128d b0hi = _mm_cvtps_pd(_mm_movehl_ps(bf0, bf0));
+    const __m128d b1lo = _mm_cvtps_pd(bf1);
+    const __m128d b1hi = _mm_cvtps_pd(_mm_movehl_ps(bf1, bf1));
+    const __m128d b2lo = _mm_cvtps_pd(bf2);
+    const __m128d b2hi = _mm_cvtps_pd(_mm_movehl_ps(bf2, bf2));
+    for (int r = 0; r < 3; ++r) {
+        const __m128d a0 = _mm_set1_pd(a[r][0]);
+        const __m128d a1 = _mm_set1_pd(a[r][1]);
+        const __m128d a2 = _mm_set1_pd(a[r][2]);
+        const __m128d a3 = _mm_set_pd(a[r][3], 0.0);
+        const __m128d lo = _mm_add_pd(_mm_add_pd(_mm_mul_pd(a0, b0lo), _mm_mul_pd(a1, b1lo)),
+                                      _mm_mul_pd(a2, b2lo));
+        const __m128d hi = _mm_add_pd(
+            _mm_add_pd(_mm_add_pd(_mm_mul_pd(a0, b0hi), _mm_mul_pd(a1, b1hi)),
+                       _mm_mul_pd(a2, b2hi)),
+            a3);
+        const __m128 flo = _mm_cvtpd_ps(lo);
+        const __m128 fhi = _mm_cvtpd_ps(hi);
+        _mm_storeu_ps(out[r].data(), _mm_movelh_ps(flo, fhi));
+    }
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    const float32x4_t bf0 = vld1q_f32(b[0].data());
+    const float32x4_t bf1 = vld1q_f32(b[1].data());
+    const float32x4_t bf2 = vld1q_f32(b[2].data());
+    const float64x2_t b0lo = vcvt_f64_f32(vget_low_f32(bf0));
+    const float64x2_t b0hi = vcvt_high_f64_f32(bf0);
+    const float64x2_t b1lo = vcvt_f64_f32(vget_low_f32(bf1));
+    const float64x2_t b1hi = vcvt_high_f64_f32(bf1);
+    const float64x2_t b2lo = vcvt_f64_f32(vget_low_f32(bf2));
+    const float64x2_t b2hi = vcvt_high_f64_f32(bf2);
+    for (int r = 0; r < 3; ++r) {
+        const float64x2_t a0 = vdupq_n_f64(a[r][0]);
+        const float64x2_t a1 = vdupq_n_f64(a[r][1]);
+        const float64x2_t a2 = vdupq_n_f64(a[r][2]);
+        const float64x2_t a3 = vsetq_lane_f64(a[r][3], vdupq_n_f64(0.0), 1);
+        const float64x2_t lo = vaddq_f64(vaddq_f64(vmulq_f64(a0, b0lo), vmulq_f64(a1, b1lo)),
+                                         vmulq_f64(a2, b2lo));
+        const float64x2_t hi = vaddq_f64(
+            vaddq_f64(vaddq_f64(vmulq_f64(a0, b0hi), vmulq_f64(a1, b1hi)),
+                      vmulq_f64(a2, b2hi)),
+            a3);
+        vst1q_f32(out[r].data(), vcombine_f32(vcvt_f32_f64(lo), vcvt_f32_f64(hi)));
+    }
+#else
     for (int r = 0; r < 3; ++r) {
         const double a0 = a[r][0], a1 = a[r][1], a2 = a[r][2], a3 = a[r][3];
         out[r][0] = static_cast<float>(a0 * b[0][0] + a1 * b[1][0] + a2 * b[2][0]);
@@ -5439,11 +5800,61 @@ inline void MultiplyAffine3x4(const double a[3][4],
         out[r][2] = static_cast<float>(a0 * b[0][2] + a1 * b[1][2] + a2 * b[2][2]);
         out[r][3] = static_cast<float>(a0 * b[0][3] + a1 * b[1][3] + a2 * b[2][3] + a3);
     }
+#endif
 }
 
 inline void ComposeAffine3x4(const std::array<std::array<float, 4>, 3>& a,
                              const std::array<std::array<float, 4>, 3>& b,
                              std::array<std::array<float, 4>, 3>& out) noexcept {
+#if defined(__SSE2__)
+    const __m128 bf0 = _mm_loadu_ps(b[0].data());
+    const __m128 bf1 = _mm_loadu_ps(b[1].data());
+    const __m128 bf2 = _mm_loadu_ps(b[2].data());
+    const __m128d b0lo = _mm_cvtps_pd(bf0);
+    const __m128d b0hi = _mm_cvtps_pd(_mm_movehl_ps(bf0, bf0));
+    const __m128d b1lo = _mm_cvtps_pd(bf1);
+    const __m128d b1hi = _mm_cvtps_pd(_mm_movehl_ps(bf1, bf1));
+    const __m128d b2lo = _mm_cvtps_pd(bf2);
+    const __m128d b2hi = _mm_cvtps_pd(_mm_movehl_ps(bf2, bf2));
+    for (int r = 0; r < 3; ++r) {
+        const __m128d a0 = _mm_set1_pd(static_cast<double>(a[r][0]));
+        const __m128d a1 = _mm_set1_pd(static_cast<double>(a[r][1]));
+        const __m128d a2 = _mm_set1_pd(static_cast<double>(a[r][2]));
+        const __m128d a3 = _mm_set_pd(static_cast<double>(a[r][3]), 0.0);
+        const __m128d lo = _mm_add_pd(_mm_add_pd(_mm_mul_pd(a0, b0lo), _mm_mul_pd(a1, b1lo)),
+                                      _mm_mul_pd(a2, b2lo));
+        const __m128d hi = _mm_add_pd(
+            _mm_add_pd(_mm_add_pd(_mm_mul_pd(a0, b0hi), _mm_mul_pd(a1, b1hi)),
+                       _mm_mul_pd(a2, b2hi)),
+            a3);
+        const __m128 flo = _mm_cvtpd_ps(lo);
+        const __m128 fhi = _mm_cvtpd_ps(hi);
+        _mm_storeu_ps(out[r].data(), _mm_movelh_ps(flo, fhi));
+    }
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    const float32x4_t bf0 = vld1q_f32(b[0].data());
+    const float32x4_t bf1 = vld1q_f32(b[1].data());
+    const float32x4_t bf2 = vld1q_f32(b[2].data());
+    const float64x2_t b0lo = vcvt_f64_f32(vget_low_f32(bf0));
+    const float64x2_t b0hi = vcvt_high_f64_f32(bf0);
+    const float64x2_t b1lo = vcvt_f64_f32(vget_low_f32(bf1));
+    const float64x2_t b1hi = vcvt_high_f64_f32(bf1);
+    const float64x2_t b2lo = vcvt_f64_f32(vget_low_f32(bf2));
+    const float64x2_t b2hi = vcvt_high_f64_f32(bf2);
+    for (int r = 0; r < 3; ++r) {
+        const float64x2_t a0 = vdupq_n_f64(static_cast<double>(a[r][0]));
+        const float64x2_t a1 = vdupq_n_f64(static_cast<double>(a[r][1]));
+        const float64x2_t a2 = vdupq_n_f64(static_cast<double>(a[r][2]));
+        const float64x2_t a3 = vsetq_lane_f64(static_cast<double>(a[r][3]), vdupq_n_f64(0.0), 1);
+        const float64x2_t lo = vaddq_f64(vaddq_f64(vmulq_f64(a0, b0lo), vmulq_f64(a1, b1lo)),
+                                         vmulq_f64(a2, b2lo));
+        const float64x2_t hi = vaddq_f64(
+            vaddq_f64(vaddq_f64(vmulq_f64(a0, b0hi), vmulq_f64(a1, b1hi)),
+                      vmulq_f64(a2, b2hi)),
+            a3);
+        vst1q_f32(out[r].data(), vcombine_f32(vcvt_f32_f64(lo), vcvt_f32_f64(hi)));
+    }
+#else
     for (int r = 0; r < 3; ++r) {
         const double a0 = a[r][0], a1 = a[r][1], a2 = a[r][2], a3 = a[r][3];
         out[r][0] = static_cast<float>(a0 * b[0][0] + a1 * b[1][0] + a2 * b[2][0]);
@@ -5451,17 +5862,18 @@ inline void ComposeAffine3x4(const std::array<std::array<float, 4>, 3>& a,
         out[r][2] = static_cast<float>(a0 * b[0][2] + a1 * b[1][2] + a2 * b[2][2]);
         out[r][3] = static_cast<float>(a0 * b[0][3] + a1 * b[1][3] + a2 * b[2][3] + a3);
     }
+#endif
 }
 
-bool IsRigidRootScaleEligible(const DecomposedRigid3x4& a,
-                              const DecomposedRigid3x4& b) noexcept {
-    if (a.Reflected != b.Reflected) return false;
-    const float a0 = std::fabs(a.Scale[0]);
-    const float a1 = std::fabs(a.Scale[1]);
-    const float a2 = std::fabs(a.Scale[2]);
-    const float b0 = std::fabs(b.Scale[0]);
-    const float b1 = std::fabs(b.Scale[1]);
-    const float b2 = std::fabs(b.Scale[2]);
+bool IsRigidRootScaleEligible(bool reflA, const float scaleA[3],
+                              bool reflB, const float scaleB[3]) noexcept {
+    if (reflA != reflB) return false;
+    const float a0 = std::fabs(scaleA[0]);
+    const float a1 = std::fabs(scaleA[1]);
+    const float a2 = std::fabs(scaleA[2]);
+    const float b0 = std::fabs(scaleB[0]);
+    const float b1 = std::fabs(scaleB[1]);
+    const float b2 = std::fabs(scaleB[2]);
     const float aMin = std::min(a0, std::min(a1, a2));
     const float aMax = std::max(a0, std::max(a1, a2));
     const float bMin = std::min(b0, std::min(b1, b2));
@@ -5478,39 +5890,199 @@ bool IsRigidRootScaleEligible(const DecomposedRigid3x4& a,
     return maxAll <= 1.05F * minAll;
 }
 
+std::optional<PlaceView> InvertPlaceViewCached(const std::array<float, 4>* viewRows) noexcept {
+    struct CachedView {
+        std::array<std::array<float, 4>, 3> Rows{};
+        std::optional<PlaceView> View;
+        bool Used = false;
+    };
+    thread_local std::array<CachedView, 4> cache{};
+    thread_local size_t nextSlot = 0U;
+    for (const auto& entry : cache) {
+        if (entry.Used && Sm3dlPicaBytesEqualFixed16<48>(entry.Rows.data(), viewRows)) {
+            return entry.View;
+        }
+    }
+    auto& slot = cache[nextSlot];
+    nextSlot = (nextSlot + 1U) & 3U;
+    std::memcpy(slot.Rows.data(), viewRows, 48U);
+    slot.View = InvertPlaceView({viewRows[0], viewRows[1], viewRows[2]});
+    slot.Used = true;
+    return slot.View;
+}
+
 bool RootPlaceJumps(const std::array<std::array<float, 4>, 96>& before,
                     const std::array<std::array<float, 4>, 96>& after,
-                    size_t rootStart) noexcept {
-    const PlaceView worldRows;
-    DrawPlace wFrom, wTo;
-    if (!MatrixPlace(&before[rootStart], worldRows, wFrom) ||
-        !MatrixPlace(&after[rootStart], worldRows, wTo)) {
+                    size_t rootStart, bool& usedCameraView) noexcept {
+    const std::array<float, 4>* b = &before[rootStart];
+    const std::array<float, 4>* a = &after[rootStart];
+    if (!Rows3AllPlain(b) || !Rows3AllPlain(a)) {
         return true;
     }
-    const auto transDistSq = [](const DrawPlace& x, const DrawPlace& y) noexcept {
-        const float dx = y.Translation[0] - x.Translation[0];
-        const float dy = y.Translation[1] - x.Translation[1];
-        const float dz = y.Translation[2] - x.Translation[2];
-        return dx * dx + dy * dy + dz * dz;
-    };
-    float bestCost = PlaceCost(wFrom, wTo);
-    float bestTransSq = transDistSq(wFrom, wTo);
-    const auto prevView = InvertPlaceView({before[0x5AU], before[0x5BU], before[0x5CU]});
-    const auto curView = InvertPlaceView({after[0x5AU], after[0x5BU], after[0x5CU]});
+    // World-space PlaceView is the identity (zero translation): compute
+    // MatrixPlace + PlaceCost directly without a 3x3 identity multiply.
+    float normB = 0.0F;
+    float normA = 0.0F;
+    float linearDiffSq = 0.0F;
+    for (size_t r = 0; r < 3U; ++r) {
+        for (size_t c = 0; c < 3U; ++c) {
+            const float vb = b[r][c];
+            const float va = a[r][c];
+            normB += vb * vb;
+            normA += va * va;
+            const float d = vb - va;
+            linearDiffSq += d * d;
+        }
+    }
+    const float lenB = SqrtPositiveFast(normB);
+    const float lenA = SqrtPositiveFast(normA);
+    if (!PlainFloat(lenB) || !PlainFloat(lenA)) {
+        return true;
+    }
+    const float dx = a[0][3] - b[0][3];
+    const float dy = a[1][3] - b[1][3];
+    const float dz = a[2][3] - b[2][3];
+    float bestTransSq = dx * dx + dy * dy + dz * dz;
+    const float scale = 0.5F * (lenB + lenA) + 1.0e-6F;
+    float bestCost = SqrtPositiveFast(bestTransSq) +
+                     kPlaceLinearWeight * SqrtPositiveFast(linearDiffSq) / scale;
+    constexpr float kMaxRootTranslation = 120.0F;
+    // Since sqrt(viewTransSq) <= viewCost, if bestCost <= kMaxRootTranslation
+    // (<= kPlaceMaxThreshold), any viewCost < bestCost also satisfies
+    // viewTransSq < kMaxRootTranslation^2, so the answer is guaranteed false.
+    if (bestCost <= kMaxRootTranslation) [[likely]] {
+        return false;
+    }
+    usedCameraView = true;
+    const auto prevView = InvertPlaceViewCached(&before[0x5AU]);
+    const auto curView = InvertPlaceViewCached(&after[0x5AU]);
     if (prevView && curView) {
         DrawPlace vFrom, vTo;
-        if (MatrixPlace(&before[rootStart], *prevView, vFrom) &&
-            MatrixPlace(&after[rootStart], *curView, vTo)) {
+        if (MatrixPlace(b, *prevView, vFrom) && MatrixPlace(a, *curView, vTo)) {
             const float viewCost = PlaceCost(vFrom, vTo);
             if (viewCost < bestCost) {
                 bestCost = viewCost;
-                bestTransSq = transDistSq(vFrom, vTo);
+                const float vdx = vTo.Translation[0] - vFrom.Translation[0];
+                const float vdy = vTo.Translation[1] - vFrom.Translation[1];
+                const float vdz = vTo.Translation[2] - vFrom.Translation[2];
+                bestTransSq = vdx * vdx + vdy * vdy + vdz * vdz;
             }
         }
     }
-    constexpr float kMaxRootTranslation = 120.0F;
     return bestCost > kPlaceMaxThreshold ||
            bestTransSq > kMaxRootTranslation * kMaxRootTranslation;
+}
+
+// Two-stage admission-filtered per-thread memo of completed multi-bone palette
+// blends (B37). Skinned characters split into many submesh draws share the
+// same bone palette (e.g. Mario's ~30 draws per frame in World 3-2).
+// - Unique draws (seen once) hash only the 3-row root bone (96 bytes), scan
+//   32 uint64 tags in L1 (4 cache lines), record an 8-byte seen tag, and skip
+//   the ~3 KB memo copy completely.
+// - On the 2nd draw with the same root bone, the blended palette is admitted
+//   into one of 16 clock-LRU slots; draws #3..#N replay bit-identical outputs
+//   after verifying every inspected input row (plus camera view if used).
+struct PaletteMemoEntry {
+    static constexpr size_t kMaxRows = 86U;
+    static constexpr size_t kMaxSlots = 29U;
+    uint32_t AlphaBits = 0U;
+    uint8_t Base = 0U;
+    uint8_t TrimmedEnd = 0U;
+    uint8_t InspectedRows = 0U;
+    uint8_t PendingCount = 0U;
+    uint8_t PaletteSlotCount = 0U;
+    uint8_t Flags = 0U;  // bit0=Used, bit1=SawAnyValidBone, bit2=PaletteFailed, bit3=StoppedEarly, bit4=UsedCam
+    std::array<uint8_t, kMaxSlots> PaletteSlots{};
+    std::array<uint8_t, kMaxSlots> PendingStarts{};
+    std::array<std::array<float, 4>, 3> CamBefore{};
+    std::array<std::array<float, 4>, 3> CamAfter{};
+    std::array<std::array<float, 4>, kMaxRows> BeforeRows{};
+    std::array<std::array<float, 4>, kMaxRows> AfterRows{};
+    std::array<std::array<std::array<float, 4>, 3>, kMaxSlots> PendingRows{};
+};
+
+struct PaletteMemoTable {
+    static constexpr size_t kEntries = 16U;
+    static constexpr size_t kSeenSize = 16U;
+    alignas(64) std::array<uint64_t, kEntries> EntryTags{};
+    alignas(64) std::array<uint64_t, kSeenSize> SeenTags{};
+    std::array<uint8_t, kEntries> ClockRef{};
+    uint8_t NextInsert = 0U;
+    uint8_t SeenNext = 0U;
+    std::array<PaletteMemoEntry, kEntries> Entries{};
+};
+
+inline bool RowsRangeEqual(
+    const std::array<float, 4>* a,
+    const std::array<float, 4>* b,
+    size_t rowCount) noexcept {
+#if defined(__SSE2__)
+    size_t i = 0U;
+    __m128i acc = _mm_setzero_si128();
+    for (; i + 4U <= rowCount; i += 4U) {
+        const __m128i d0 = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[i].data())),
+                                         _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[i].data())));
+        const __m128i d1 = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[i + 1U].data())),
+                                         _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[i + 1U].data())));
+        const __m128i d2 = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[i + 2U].data())),
+                                         _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[i + 2U].data())));
+        const __m128i d3 = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[i + 3U].data())),
+                                         _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[i + 3U].data())));
+        acc = _mm_or_si128(acc, _mm_or_si128(_mm_or_si128(d0, d1), _mm_or_si128(d2, d3)));
+    }
+    for (; i < rowCount; ++i) {
+        const __m128i d = _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a[i].data())),
+                                        _mm_loadu_si128(reinterpret_cast<const __m128i*>(b[i].data())));
+        acc = _mm_or_si128(acc, d);
+    }
+    return _mm_movemask_epi8(_mm_cmpeq_epi8(acc, _mm_setzero_si128())) == 0xFFFF;
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    size_t i = 0U;
+    uint32x4_t acc = vdupq_n_u32(0U);
+    for (; i + 4U <= rowCount; i += 4U) {
+        const uint32x4_t d0 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[i].data())),
+                                        vld1q_u32(reinterpret_cast<const uint32_t*>(b[i].data())));
+        const uint32x4_t d1 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[i + 1U].data())),
+                                        vld1q_u32(reinterpret_cast<const uint32_t*>(b[i + 1U].data())));
+        const uint32x4_t d2 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[i + 2U].data())),
+                                        vld1q_u32(reinterpret_cast<const uint32_t*>(b[i + 2U].data())));
+        const uint32x4_t d3 = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[i + 3U].data())),
+                                        vld1q_u32(reinterpret_cast<const uint32_t*>(b[i + 3U].data())));
+        acc = vorrq_u32(acc, vorrq_u32(vorrq_u32(d0, d1), vorrq_u32(d2, d3)));
+    }
+    for (; i < rowCount; ++i) {
+        const uint32x4_t d = veorq_u32(vld1q_u32(reinterpret_cast<const uint32_t*>(a[i].data())),
+                                       vld1q_u32(reinterpret_cast<const uint32_t*>(b[i].data())));
+        acc = vorrq_u32(acc, d);
+    }
+    return vmaxvq_u32(acc) == 0U;
+#else
+    return std::memcmp(a, b, rowCount * 16U) == 0;
+#endif
+}
+
+[[gnu::always_inline]] inline uint64_t HashPaletteRootTag(
+    size_t base, uint32_t alphaBits,
+    const std::array<float, 4>* beforeBase,
+    const std::array<float, 4>* afterBase) noexcept {
+    uint64_t h0 = (static_cast<uint64_t>(base) |
+                   (static_cast<uint64_t>(alphaBits) << 8U)) *
+                  0x9e3779b97f4a7c15ULL;
+    uint64_t h1 = 0xbf58476d1ce4e5b9ULL;
+    const auto* pb = reinterpret_cast<const uint8_t*>(beforeBase);
+    const auto* pa = reinterpret_cast<const uint8_t*>(afterBase);
+    for (size_t off = 0U; off < 48U; off += 16U) {
+        uint64_t b0, b1, a0, a1;
+        std::memcpy(&b0, pb + off, 8U);
+        std::memcpy(&b1, pb + off + 8U, 8U);
+        std::memcpy(&a0, pa + off, 8U);
+        std::memcpy(&a1, pa + off + 8U, 8U);
+        h0 = (h0 ^ (b0 + a0 * 0x9e3779b97f4a7c15ULL)) * 0xbf58476d1ce4e5b9ULL;
+        h1 = (h1 ^ (b1 + a1 * 0x94d049bb133111ebULL)) * 0x94d049bb133111ebULL;
+    }
+    const uint64_t h = (h0 ^ (h1 >> 17U)) * 0x94d049bb133111ebULL;
+    const uint64_t tag = h ^ (h >> 32U);
+    return tag != 0U ? tag : 1ULL;
 }
 
 void ApplyRigidUniformMatrixGroups(
@@ -5574,9 +6146,7 @@ void ApplyRigidUniformMatrixGroups(
     };
     const auto processDirectGroup = [&](size_t start) noexcept -> bool {
         if (!isFree3(start)) return false;
-        const bool changed = !RowsEqual(before[start], after[start]) ||
-                             !RowsEqual(before[start + 1U], after[start + 1U]) ||
-                             !RowsEqual(before[start + 2U], after[start + 2U]);
+        const bool changed = !Rows3Equal(&before[start], &after[start]);
         if (!changed) {
             if (IsRigidTransform3x3(&before[start])) {
                 markHandled3(start);
@@ -5621,9 +6191,8 @@ void ApplyRigidUniformMatrixGroups(
                                   const std::array<float, 4>* b,
                                   std::array<std::array<float, 4>, 3>& out,
                                   float* absQuatDotOut = nullptr) noexcept -> bool {
-        if (RowsEqual(a[0], b[0]) && RowsEqual(a[1], b[1]) && RowsEqual(a[2], b[2])) {
-            DecomposedPolar3x4 unusedPolar;
-            if (!IsRigidTransform3x3(a) && !TryDecomposePolar3x4Cached(a, unusedPolar)) {
+        if (Rows3Equal(a, b)) {
+            if (!IsValidTransform3x4(a)) {
                 return false;
             }
             out[0] = a[0];
@@ -5639,56 +6208,41 @@ void ApplyRigidUniformMatrixGroups(
         }
         return InterpolatePolarTransform3x4(a, b, alpha, out, absQuatDotOut);
     };
-    const auto runPaletteScan = [&](size_t base, bool allowRootRelative,
+    const auto runPaletteScan = [&](size_t base, size_t limitEnd, bool allowRootRelative,
                                     std::array<PendingBoneWrite, 32>& pendingWrites,
                                     size_t& pendingCount,
                                     std::array<size_t, 32>& paletteSlots,
                                     size_t& paletteSlotCount,
                                     bool& sawAnyValidBone,
                                     bool& paletteFailed,
-                                    bool& rootRelativeRejected) noexcept {
+                                    bool& rootRelativeRejected,
+                                    size_t& inspectedEndOut,
+                                    bool& stoppedEarlyOut,
+                                    bool& usedCameraViewOut) noexcept {
         pendingCount = 0U;
         paletteSlotCount = 0U;
         sawAnyValidBone = false;
         paletteFailed = false;
         rootRelativeRejected = false;
+        inspectedEndOut = base;
+        stoppedEarlyOut = false;
         bool seenUnchangedGap = false;
         bool hasRoot = false;
         bool rootRelativeActive = false;
-        double rootInvBefore[3][4]{};
-        double rootInvAfter[3][4]{};
-        std::array<std::array<float, 4>, 3> rootBlended{};
+        double rootInvBefore[3][4];
+        double rootInvAfter[3][4];
+        std::array<std::array<float, 4>, 3> rootBlended;
 
         // cos(3 deg): root turned >= ~6 deg; cos(45 deg): relative turn <= 90 deg.
         constexpr float kMaxRootQuatDotForRootRel = 0.99863F;
         constexpr float kMinRelativeQuatDot = 0.70710678F;
         constexpr float kMaxRelativeTranslationJump = 120.0F;
 
-        for (size_t start = base; start + 3U <= kRows; start += 3U) {
-            if (!isFree3(start)) break;
-            if (maskBit(directOnly0, directOnly1, start) ||
-                maskBit(directOnly0, directOnly1, start + 1U) ||
-                maskBit(directOnly0, directOnly1, start + 2U)) {
-                break;
-            }
-            if (leadMoves != nullptr &&
-                !((*leadMoves)[start] && (*leadMoves)[start + 1U] &&
-                  (*leadMoves)[start + 2U])) {
-                break;
-            }
-            const bool changed = !RowsEqual(before[start], after[start]) ||
-                                 !RowsEqual(before[start + 1U], after[start + 1U]) ||
-                                 !RowsEqual(before[start + 2U], after[start + 2U]);
+        for (size_t start = base; start + 3U <= limitEnd; start += 3U) {
+            inspectedEndOut = start + 3U;
+            const bool changed = !Rows3Equal(&before[start], &after[start]);
             if (!changed) {
-                const auto& b0 = before[start];
-                const auto& b1 = before[start + 1U];
-                const auto& b2 = before[start + 2U];
-                const bool zeroRow =
-                    (b0[0] == 0.0F && b0[1] == 0.0F && b0[2] == 0.0F) ||
-                    (b1[0] == 0.0F && b1[1] == 0.0F && b1[2] == 0.0F) ||
-                    (b2[0] == 0.0F && b2[1] == 0.0F && b2[2] == 0.0F);
-                if (!zeroRow && (IsRigidTransform3x3(&before[start]) ||
-                                 PolarDecomposableCached(&before[start]))) {
+                if (!HasZeroRow3x3(&before[start]) && IsValidTransform3x4(&before[start])) {
                     if (!hasRoot) {
                         hasRoot = true;
                         rootRelativeActive = false;
@@ -5705,50 +6259,52 @@ void ApplyRigidUniformMatrixGroups(
                     seenUnchangedGap = true;
                     continue;
                 }
+                stoppedEarlyOut = true;
                 break;
             }
 
-            std::array<std::array<float, 4>, 3> blendedRows{};
+            auto& dstRows = pendingWrites[pendingCount].Rows;
             bool ok = false;
             if (!hasRoot) {
                 if (allowRootRelative) {
-                    DecomposedRigid3x4 colA, colB;
-                    float colCosA = 1.0F, colCosB = 1.0F;
-                    const bool strictColRigid =
-                        TryDecomposeRigid3x4<true>(&before[start], colA, colCosA) &&
-                        TryDecomposeRigid3x4<true>(&after[start], colB, colCosB) &&
-                        colCosA == 0.0F && colCosB == 0.0F;
-                    if (strictColRigid) {
+                    DecomposedRigid3x4 rootA, rootB;
+                    float cosA = 1.0F, cosB = 1.0F;
+                    const bool colOk = TryDecomposeRigid3x4<true>(&before[start], rootA, cosA) &&
+                                       TryDecomposeRigid3x4<true>(&after[start], rootB, cosB);
+                    if (colOk && cosA == 0.0F && cosB == 0.0F) [[likely]] {
                         float rootDot = 1.0F;
-                        ok = BlendDecomposedRigid3x4<true>(colA, colB, alpha, blendedRows.data(), &rootDot);
+                        ok = BlendDecomposedRigid3x4<true>(rootA, rootB, alpha, dstRows.data(), &rootDot);
                         if (ok) {
                             hasRoot = true;
-                            rootBlended = blendedRows;
+                            rootBlended = dstRows;
                             rootRelativeActive =
                                 rootDot <= kMaxRootQuatDotForRootRel &&
-                                IsRigidRootScaleEligible(colA, colB) &&
-                                !RootPlaceJumps(before, after, start) &&
+                                IsRigidRootScaleEligible(rootA.Reflected, rootA.Scale,
+                                                         rootB.Reflected, rootB.Scale) &&
+                                !RootPlaceJumps(before, after, start, usedCameraViewOut) &&
                                 TryInvertAffine3x4(&before[start], rootInvBefore) &&
                                 TryInvertAffine3x4(&after[start], rootInvAfter);
                         }
                     } else {
-                        ok = blendBone3x4(&before[start], &after[start], blendedRows);
+                        ok = InterpolateRigidTransform3x4Fallback(
+                                 &before[start], &after[start], alpha, colOk, dstRows.data()) ||
+                             InterpolatePolarTransform3x4(&before[start], &after[start], alpha, dstRows);
                         if (ok) {
                             hasRoot = true;
                             rootRelativeActive = false;
                         }
                     }
                 } else {
-                    ok = blendBone3x4(&before[start], &after[start], blendedRows);
+                    ok = blendBone3x4(&before[start], &after[start], dstRows);
                     if (ok) {
                         hasRoot = true;
                         rootRelativeActive = false;
                     }
                 }
             } else if (rootRelativeActive) {
-                std::array<std::array<float, 4>, 3> relBefore{};
-                std::array<std::array<float, 4>, 3> relAfter{};
-                std::array<std::array<float, 4>, 3> relBlended{};
+                std::array<std::array<float, 4>, 3> relBefore;
+                std::array<std::array<float, 4>, 3> relAfter;
+                std::array<std::array<float, 4>, 3> relBlended;
                 MultiplyAffine3x4(rootInvBefore, &before[start], relBefore);
                 MultiplyAffine3x4(rootInvAfter, &after[start], relAfter);
                 const float rdx = relAfter[0][3] - relBefore[0][3];
@@ -5760,34 +6316,27 @@ void ApplyRigidUniformMatrixGroups(
                     relTransSq <= kMaxRelativeTranslationJump * kMaxRelativeTranslationJump &&
                     blendBone3x4(relBefore.data(), relAfter.data(), relBlended, &relDot) &&
                     relDot >= kMinRelativeQuatDot) {
-                    ComposeAffine3x4(rootBlended, relBlended, blendedRows);
-                    bool finiteOut = true;
-                    for (int r = 0; r < 3 && finiteOut; ++r) {
-                        for (int c = 0; c < 4; ++c) {
-                            if (!PlainFloat(blendedRows[r][c])) {
-                                finiteOut = false;
-                                break;
-                            }
-                        }
-                    }
-                    ok = finiteOut;
+                    ComposeAffine3x4(rootBlended, relBlended, dstRows);
+                    ok = Rows3AllPlain(dstRows.data());
                 }
                 if (!ok) {
                     if (seenUnchangedGap) {
+                        stoppedEarlyOut = true;
                         break;
                     }
                     // Reject root-relative for this entire palette and retry
                     // with the per-bone rigid/polar blend so a non-coherent
                     // child bone never mixes frames or reverts a valid palette.
                     rootRelativeRejected = true;
+                    stoppedEarlyOut = true;
                     return;
                 }
             } else {
-                ok = blendBone3x4(&before[start], &after[start], blendedRows);
+                ok = blendBone3x4(&before[start], &after[start], dstRows);
             }
 
             if (ok) {
-                pendingWrites[pendingCount++] = {start, blendedRows};
+                pendingWrites[pendingCount++].Start = start;
                 paletteSlots[paletteSlotCount++] = start;
                 sawAnyValidBone = true;
                 seenUnchangedGap = false;
@@ -5796,14 +6345,145 @@ void ApplyRigidUniformMatrixGroups(
             if (seenUnchangedGap) {
                 // Past an unchanged unused slot: stale non-matrix uniforms from
                 // an unrelated earlier draw do not invalidate prior valid bones.
+                stoppedEarlyOut = true;
                 break;
             }
             paletteSlots[paletteSlotCount++] = start;
             paletteFailed = true;
+            stoppedEarlyOut = true;
             break;
         }
     };
+    const uint32_t alphaBits = std::bit_cast<uint32_t>(alpha);
     const auto processPaletteAt = [&](size_t base) noexcept -> bool {
+        // Compute the contiguous scan bound [base, scanEnd) in O(1) via the
+        // first blocked row (already handled or strictly-direct), then tighten
+        // for leadMoves if active.
+        const uint64_t blocked0 = handled0 | directOnly0;
+        const uint64_t blocked1 = handled1 | directOnly1;
+        size_t firstBlocked = kRows;
+        if (base < 64U) {
+            const uint64_t b0 = blocked0 >> base;
+            if (b0 != 0U) {
+                firstBlocked = base + static_cast<size_t>(std::countr_zero(b0));
+            } else if (blocked1 != 0U) {
+                firstBlocked = 64U + static_cast<size_t>(std::countr_zero(blocked1));
+            }
+        } else {
+            const uint64_t b1 = blocked1 >> (base - 64U);
+            if (b1 != 0U) {
+                firstBlocked = base + static_cast<size_t>(std::countr_zero(b1));
+            }
+        }
+        if (firstBlocked > kRows) firstBlocked = kRows;
+        size_t scanEnd = (firstBlocked >= base)
+                             ? (base + ((firstBlocked - base) / 3U) * 3U)
+                             : base;
+        if (leadMoves != nullptr) [[unlikely]] {
+            size_t leadEnd = base;
+            for (; leadEnd + 3U <= scanEnd; leadEnd += 3U) {
+                if (!((*leadMoves)[leadEnd] && (*leadMoves)[leadEnd + 1U] &&
+                      (*leadMoves)[leadEnd + 2U])) {
+                    break;
+                }
+            }
+            scanEnd = leadEnd;
+        }
+        // Trim trailing unchanged zero-row slots (unused palette tail like
+        // c73..c84): if any valid bone precedes them runPaletteScan skips them
+        // as gaps, and if none precedes them it stops before reaching them.
+        size_t trimmedEnd = scanEnd;
+        while (trimmedEnd >= base + 3U) {
+            const size_t slotStart = trimmedEnd - 3U;
+            if (Rows3Equal(&before[slotStart], &after[slotStart]) &&
+                HasZeroRow3x3(&before[slotStart])) {
+                trimmedEnd = slotStart;
+            } else {
+                break;
+            }
+        }
+        if (trimmedEnd == base) {
+            return false;
+        }
+
+        const bool usePaletteMemo = (leadMoves == nullptr) && (trimmedEnd - base >= 6U);
+        PaletteMemoTable* memoTable = nullptr;
+        uint64_t rootTag = 0U;
+        bool admitToMemo = false;
+        if (usePaletteMemo) {
+            thread_local std::unique_ptr<PaletteMemoTable> paletteMemo;
+            if (!paletteMemo) [[unlikely]] paletteMemo = std::make_unique<PaletteMemoTable>();
+            memoTable = paletteMemo.get();
+            rootTag = HashPaletteRootTag(base, alphaBits, &before[base], &after[base]);
+
+            const auto matchesEntry = [&](const PaletteMemoEntry& e) noexcept -> bool {
+                if ((e.Flags & 1U) == 0U || e.Base != base || e.AlphaBits != alphaBits) return false;
+                const bool stoppedEarly = (e.Flags & 8U) != 0U;
+                if (e.TrimmedEnd != trimmedEnd &&
+                    !(stoppedEarly && trimmedEnd >= base + static_cast<size_t>(e.InspectedRows))) {
+                    return false;
+                }
+                const size_t rowsToCheck = e.InspectedRows;
+                if (rowsToCheck == 0U || base + rowsToCheck > kRows) return false;
+                if ((e.Flags & 16U) != 0U &&
+                    (!Sm3dlPicaBytesEqualFixed16<48>(&before[0x5AU], e.CamBefore.data()) ||
+                     !Sm3dlPicaBytesEqualFixed16<48>(&after[0x5AU], e.CamAfter.data()))) {
+                    return false;
+                }
+                return RowsRangeEqual(&before[base], e.BeforeRows.data(), rowsToCheck) &&
+                       RowsRangeEqual(&after[base], e.AfterRows.data(), rowsToCheck);
+            };
+
+            const auto replayEntry = [&](const PaletteMemoEntry& e) noexcept -> bool {
+                const bool sawValid = (e.Flags & 2U) != 0U;
+                const bool failed = (e.Flags & 4U) != 0U;
+                if (!failed && sawValid) {
+                    for (size_t i = 0; i < e.PendingCount; ++i) {
+                        const size_t s = e.PendingStarts[i];
+                        vertexUniforms.Floats[s] = e.PendingRows[i][0];
+                        vertexUniforms.Floats[s + 1U] = e.PendingRows[i][1];
+                        vertexUniforms.Floats[s + 2U] = e.PendingRows[i][2];
+                    }
+                    for (size_t i = 0; i < e.PaletteSlotCount; ++i) {
+                        markHandled3(e.PaletteSlots[i]);
+                    }
+                    return true;
+                }
+                if (failed) {
+                    for (size_t i = 0; i < e.PaletteSlotCount; ++i) {
+                        markHandled3(e.PaletteSlots[i]);
+                    }
+                    return true;
+                }
+                return false;
+            };
+
+            // 1. Scan 16 root tags in L1 (2 cache lines, full 16-way associativity).
+            for (size_t i = 0U; i < PaletteMemoTable::kEntries; ++i) {
+                if (memoTable->EntryTags[i] == rootTag) {
+                    const PaletteMemoEntry& e = memoTable->Entries[i];
+                    if (matchesEntry(e)) {
+                        memoTable->ClockRef[i] = 1U;
+                        return replayEntry(e);
+                    }
+                }
+            }
+
+            // 2. Admission filter: only pay the ~3 KB memo copy once a root
+            //    bone has appeared at least twice (shared character submeshes).
+            for (size_t i = 0U; i < PaletteMemoTable::kSeenSize; ++i) {
+                if (memoTable->SeenTags[i] == rootTag) {
+                    admitToMemo = true;
+                    break;
+                }
+            }
+            if (!admitToMemo) {
+                memoTable->SeenTags[memoTable->SeenNext] = rootTag;
+                memoTable->SeenNext =
+                    static_cast<uint8_t>((memoTable->SeenNext + 1U) & (PaletteMemoTable::kSeenSize - 1U));
+            }
+        }
+
         std::array<PendingBoneWrite, 32> pendingWrites;
         std::array<size_t, 32> paletteSlots;
         size_t pendingCount = 0U;
@@ -5811,12 +6491,62 @@ void ApplyRigidUniformMatrixGroups(
         bool sawAnyValidBone = false;
         bool paletteFailed = false;
         bool rootRelativeRejected = false;
+        size_t inspectedEnd1 = base;
+        bool stoppedEarly1 = false;
+        bool usedCameraView = false;
 
-        runPaletteScan(base, true, pendingWrites, pendingCount, paletteSlots, paletteSlotCount,
-                       sawAnyValidBone, paletteFailed, rootRelativeRejected);
+        runPaletteScan(base, trimmedEnd, true, pendingWrites, pendingCount, paletteSlots, paletteSlotCount,
+                       sawAnyValidBone, paletteFailed, rootRelativeRejected,
+                       inspectedEnd1, stoppedEarly1, usedCameraView);
+        size_t inspectedEnd = inspectedEnd1;
+        bool stoppedEarly = stoppedEarly1;
         if (rootRelativeRejected) {
-            runPaletteScan(base, false, pendingWrites, pendingCount, paletteSlots, paletteSlotCount,
-                           sawAnyValidBone, paletteFailed, rootRelativeRejected);
+            size_t inspectedEnd2 = base;
+            bool stoppedEarly2 = false;
+            runPaletteScan(base, trimmedEnd, false, pendingWrites, pendingCount, paletteSlots, paletteSlotCount,
+                           sawAnyValidBone, paletteFailed, rootRelativeRejected,
+                           inspectedEnd2, stoppedEarly2, usedCameraView);
+            inspectedEnd = std::max(inspectedEnd1, inspectedEnd2);
+            stoppedEarly = stoppedEarly2;
+        }
+
+        if (admitToMemo && memoTable != nullptr &&
+            inspectedEnd > base &&
+            pendingCount <= PaletteMemoEntry::kMaxSlots &&
+            paletteSlotCount <= PaletteMemoEntry::kMaxSlots) {
+            uint8_t slotIdx = memoTable->NextInsert;
+            while (memoTable->EntryTags[slotIdx] != 0U && memoTable->ClockRef[slotIdx] != 0U) {
+                memoTable->ClockRef[slotIdx] = 0U;
+                slotIdx = static_cast<uint8_t>((slotIdx + 1U) & (PaletteMemoTable::kEntries - 1U));
+            }
+            memoTable->NextInsert =
+                static_cast<uint8_t>((slotIdx + 1U) & (PaletteMemoTable::kEntries - 1U));
+            memoTable->EntryTags[slotIdx] = rootTag;
+            memoTable->ClockRef[slotIdx] = 1U;
+            PaletteMemoEntry& dst = memoTable->Entries[slotIdx];
+            const size_t inspectedRows = inspectedEnd - base;
+            dst.AlphaBits = alphaBits;
+            dst.Base = static_cast<uint8_t>(base);
+            dst.TrimmedEnd = static_cast<uint8_t>(trimmedEnd);
+            dst.InspectedRows = static_cast<uint8_t>(inspectedRows);
+            dst.PendingCount = static_cast<uint8_t>(pendingCount);
+            dst.PaletteSlotCount = static_cast<uint8_t>(paletteSlotCount);
+            dst.Flags = static_cast<uint8_t>(
+                1U | (sawAnyValidBone ? 2U : 0U) | (paletteFailed ? 4U : 0U) |
+                (stoppedEarly ? 8U : 0U) | (usedCameraView ? 16U : 0U));
+            std::memcpy(dst.BeforeRows.data(), &before[base], inspectedRows * 16U);
+            std::memcpy(dst.AfterRows.data(), &after[base], inspectedRows * 16U);
+            if (usedCameraView) {
+                std::memcpy(dst.CamBefore.data(), &before[0x5AU], 48U);
+                std::memcpy(dst.CamAfter.data(), &after[0x5AU], 48U);
+            }
+            for (size_t i = 0; i < pendingCount; ++i) {
+                dst.PendingStarts[i] = static_cast<uint8_t>(pendingWrites[i].Start);
+                dst.PendingRows[i] = pendingWrites[i].Rows;
+            }
+            for (size_t i = 0; i < paletteSlotCount; ++i) {
+                dst.PaletteSlots[i] = static_cast<uint8_t>(paletteSlots[i]);
+            }
         }
 
         if (!paletteFailed && sawAnyValidBone) {

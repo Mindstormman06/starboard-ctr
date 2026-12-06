@@ -1354,6 +1354,312 @@ void RunRigidInterpBenchmark(size_t totalDraws) {
     benchCase("skinned_16bones", true, 16U, 25U);
     benchCase("skinned_2bones", true, 2U, 25U);
     benchCase("rigid_1matrix", false, 1U, 25U);
+
+    // Realistic World 3-2 cases:
+    // 1. Shared palette (4 characters x 8 submeshes = 32 draws sharing 4 palettes, 150-deg turn).
+    // 2. Unique moving rigid bones (32 distinct draws x 16 unique bones turning 10 deg each).
+    // 3. Mixed rigid + sheared/polar + unchanged scaled/sheared + zero slots (32 distinct draws).
+    // 4. Unique single-matrix rigid world draws (32 distinct draws x 1 unique matrix).
+    auto benchRealistic = [&](const char* label, int variant) {
+        constexpr size_t kDrawsInFrame = 32U;
+        const bool indexed = (variant != 3);
+        const uint32_t baseRow = 25U;
+        const auto prog = makeProgram(indexed, baseRow);
+        Sm3dlPicaVisualFrame f0, f1;
+        f0.Sequence = 10U + static_cast<uint64_t>(variant) * 2U;
+        f1.Sequence = f0.Sequence + 1U;
+        auto makeSheared = [&](float angleDeg, std::array<float, 3> scale, float shearDeg,
+                               std::array<float, 3> trans) {
+            const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, angleDeg, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto r2 = makeTrs({0.0F, 0.0F, 1.0F}, shearDeg, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            std::array<std::array<float, 4>, 3> out{};
+            for (size_t r = 0; r < 3U; ++r) {
+                for (size_t c = 0; c < 3U; ++c) {
+                    float v = 0.0F;
+                    for (size_t k = 0; k < 3U; ++k) {
+                        v += r1[r][k] * scale[k] * r2[k][c];
+                    }
+                    out[r][c] = v;
+                }
+                out[r][3] = trans[r];
+            }
+            return out;
+        };
+        for (size_t d = 0; d < kDrawsInFrame; ++d) {
+            const size_t group = (variant == 0) ? (d / 8U) : d;
+            auto makePlan = [&](uint64_t subId, bool second) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = subId;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
+                plan.VertexShader.StateKey = 600U + static_cast<uint64_t>(variant) * 64U + d;
+                plan.FragmentShader.StateKey = 1600U + static_cast<uint64_t>(variant) * 64U + d;
+                plan.VertexShader.TemporalProgram = prog;
+                plan.State.Framebuffer.ColorPhysicalAddress = 0x18000000U;
+                plan.State.Framebuffer.DepthPhysicalAddress = 0x18100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+                plan.State.VertexInput.AttributeCount = 8U;
+                plan.VertexCount = 120U + static_cast<uint32_t>(d);
+                const float gOff = static_cast<float>(group) * 3.7F;
+                if (variant == 0) {
+                    // 4 characters x 8 submeshes, 16 bones turning 150 deg cleanly in root frame.
+                    const float ang = second ? (150.0F + gOff) : gOff;
+                    const float shift = second ? 0.5F : 0.0F;
+                    for (size_t m = 0; m < 16U; ++m) {
+                        const auto trs = makeTrs(
+                            {0.0F, 1.0F, 0.0F}, ang + static_cast<float>(m) * 4.0F,
+                            {1.0F, 1.0F, 1.0F},
+                            {static_cast<float>(m) + shift + gOff * 0.1F, 2.0F, -3.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = trs[r];
+                        }
+                    }
+                    // Different trailing material uniform per submesh (past active bones).
+                    plan.VertexShader.Uniforms.Floats[80] = {static_cast<float>(d), 0.5F, 0.25F, 1.0F};
+                } else if (variant == 1) {
+                    // 32 unique draws x 16 unique moving rigid bones (4-deg step, per-bone path).
+                    const float ang = second ? (4.0F + gOff) : gOff;
+                    const float shift = second ? 0.4F : 0.0F;
+                    for (size_t m = 0; m < 16U; ++m) {
+                        const auto trs = makeTrs(
+                            {0.2F * static_cast<float>((m + group) & 3U), 1.0F,
+                             0.3F * static_cast<float>((m + 1U) & 3U)},
+                            ang + static_cast<float>(m) * 5.0F,
+                            {1.0F, 1.0F, 1.0F},
+                            {static_cast<float>(m) + shift, static_cast<float>(group) * 0.1F, -3.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = trs[r];
+                        }
+                    }
+                } else if (variant == 2) {
+                    // Mixed: 6 moving rigid + 4 moving sheared/polar + 6 unchanged scaled/sheared.
+                    const float delta = second ? 4.0F : 0.0F;
+                    const float shift = second ? 0.3F : 0.0F;
+                    for (size_t m = 0; m < 6U; ++m) {
+                        const auto trs = makeTrs(
+                            {0.1F * static_cast<float>(m), 1.0F, 0.2F},
+                            gOff + delta + static_cast<float>(m) * 6.0F,
+                            {1.0F, 1.0F, 1.0F},
+                            {static_cast<float>(m) + shift, 1.0F, -2.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = trs[r];
+                        }
+                    }
+                    for (size_t m = 6U; m < 10U; ++m) {
+                        const auto sh = makeSheared(
+                            gOff + delta + static_cast<float>(m) * 5.0F,
+                            {1.2F, 0.7F, 1.1F}, 25.0F + static_cast<float>(m) * 3.0F,
+                            {static_cast<float>(m) + shift, 0.5F, -1.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = sh[r];
+                        }
+                    }
+                    for (size_t m = 10U; m < 16U; ++m) {
+                        const auto sh = makeSheared(
+                            gOff + static_cast<float>(m) * 7.0F,
+                            {1.3F, 0.65F, 1.0F}, 30.0F,
+                            {static_cast<float>(m), 0.0F, 0.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = sh[r];
+                        }
+                    }
+                } else {
+                    // 32 unique single-matrix rigid world draws.
+                    const float ang = second ? (20.0F + gOff) : gOff;
+                    const auto trs = makeTrs(
+                        {0.1F * static_cast<float>(group & 7U), 1.0F, 0.2F},
+                        ang, {1.0F, 1.0F, 1.0F},
+                        {static_cast<float>(group), second ? 1.0F : 0.0F, -5.0F});
+                    for (size_t r = 0; r < 3U; ++r) {
+                        plan.VertexShader.Uniforms.Floats[baseRow + r] = trs[r];
+                    }
+                }
+                return plan;
+            };
+            f0.Draws.push_back(makePlan(d + 1U, false));
+            f1.Draws.push_back(makePlan(1000U + d + 1U, true));
+        }
+        Sm3dlPicaPreparedVisualTransition transition;
+        Sm3dlPicaVisualTransitionOptions options;
+        options.ExactStep = true;
+        transition.SetOptions(options);
+        Require(transition.Prepare(f0, f1), "rigid realistic bench prepare failed");
+
+        const size_t iters = std::max<size_t>(1U, totalDraws / kDrawsInFrame);
+        const size_t measuredDraws = iters * kDrawsInFrame;
+        Sm3dlPicaVisualFrameViewSample sample;
+        SetSm3dlPicaVisualRigidMatrixBlendOverride(1);
+        for (size_t w = 0; w < 4U; ++w) {
+            Require(transition.Sample(f0, f1, 0.5F, sample), "rigid realistic bench warmup failed");
+        }
+        // Checksum ALL interpolated rows across all 32 draws for exact bit-equality verification.
+        uint64_t hash = 0xcbf29ce484222325ULL;
+        for (const auto& draw : sample.Draws) {
+            if (!draw.VertexUniforms.has_value()) continue;
+            const auto* bytes = reinterpret_cast<const uint8_t*>(draw.VertexUniforms->Floats.data());
+            const size_t n = 86U * 16U;
+            for (size_t i = 0; i < n; ++i) {
+                hash = (hash ^ bytes[i]) * 0x100000001b3ULL;
+            }
+        }
+        float sink = 0.0F;
+        const auto start = Clock::now();
+        for (size_t i = 0; i < iters; ++i) {
+            Require(transition.Sample(f0, f1, 0.5F, sample), "rigid realistic bench sample failed");
+            sink += sample.Draws[0].VertexUniforms->Floats[baseRow][0];
+        }
+        const auto elapsedNs =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        std::printf("interp_rigid %-18s rigid=1  %8.1f ns/draw  (%zu draws, hash=%016llx, sink=%.3f)\n",
+                    label, static_cast<double>(elapsedNs) / static_cast<double>(measuredDraws),
+                    measuredDraws, static_cast<unsigned long long>(hash), sink);
+        SetSm3dlPicaVisualRigidMatrixBlendOverride(-1);
+    };
+
+    benchRealistic("w32_mario_shared", 0);
+    benchRealistic("w32_unique_rigid", 1);
+    benchRealistic("w32_mixed_polar", 2);
+    benchRealistic("w32_unique_1mat", 3);
+
+    // Advancing-step realistic cases: each step advances every bone to a brand-new
+    // pose (step N's 'after' becomes step N+1's 'before'), so palette-level caches
+    // get 0% cross-frame hits on unique characters while 1-step matrix reuse (50%)
+    // matches real 30->60fps gameplay.
+    auto benchAdvancing = [&](const char* label, bool mixedPolar) {
+        constexpr size_t kDrawsInFrame = 32U;
+        constexpr size_t kSteps = 48U;
+        const uint32_t baseRow = 25U;
+        const auto prog = makeProgram(true, baseRow);
+        auto makeSheared = [&](float angleDeg, std::array<float, 3> scale, float shearDeg,
+                               std::array<float, 3> trans) {
+            const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, angleDeg, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto r2 = makeTrs({0.0F, 0.0F, 1.0F}, shearDeg, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            std::array<std::array<float, 4>, 3> out{};
+            for (size_t r = 0; r < 3U; ++r) {
+                for (size_t c = 0; c < 3U; ++c) {
+                    float v = 0.0F;
+                    for (size_t k = 0; k < 3U; ++k) {
+                        v += r1[r][k] * scale[k] * r2[k][c];
+                    }
+                    out[r][c] = v;
+                }
+                out[r][3] = trans[r];
+            }
+            return out;
+        };
+        std::vector<Sm3dlPicaVisualFrame> frames(kSteps + 1U);
+        for (size_t s = 0; s <= kSteps; ++s) {
+            frames[s].Sequence = 100U + s;
+            for (size_t d = 0; d < kDrawsInFrame; ++d) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = s * 100U + d + 1U;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
+                plan.VertexShader.StateKey = 900U + (mixedPolar ? 64U : 0U) + d;
+                plan.FragmentShader.StateKey = 1900U + (mixedPolar ? 64U : 0U) + d;
+                plan.VertexShader.TemporalProgram = prog;
+                plan.State.Framebuffer.ColorPhysicalAddress = 0x18000000U;
+                plan.State.Framebuffer.DepthPhysicalAddress = 0x18100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+                plan.State.VertexInput.AttributeCount = 8U;
+                plan.VertexCount = 120U + static_cast<uint32_t>(d);
+                const float baseAng = static_cast<float>(d) * 4.3F + static_cast<float>(s) * 3.5F;
+                const float shift = static_cast<float>(s) * 0.25F;
+                if (!mixedPolar) {
+                    for (size_t m = 0; m < 16U; ++m) {
+                        const auto trs = makeTrs(
+                            {0.2F * static_cast<float>((m + d) & 3U), 1.0F,
+                             0.3F * static_cast<float>((m + 1U) & 3U)},
+                            baseAng + static_cast<float>(m) * 5.0F,
+                            {1.0F, 1.0F, 1.0F},
+                            {static_cast<float>(m) + shift, static_cast<float>(d) * 0.1F, -3.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = trs[r];
+                        }
+                    }
+                } else {
+                    for (size_t m = 0; m < 6U; ++m) {
+                        const auto trs = makeTrs(
+                            {0.1F * static_cast<float>(m), 1.0F, 0.2F},
+                            baseAng + static_cast<float>(m) * 6.0F,
+                            {1.0F, 1.0F, 1.0F},
+                            {static_cast<float>(m) + shift, 1.0F, -2.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = trs[r];
+                        }
+                    }
+                    for (size_t m = 6U; m < 10U; ++m) {
+                        const auto sh = makeSheared(
+                            baseAng + static_cast<float>(m) * 5.0F,
+                            {1.2F, 0.7F, 1.1F}, 25.0F + static_cast<float>(m) * 3.0F,
+                            {static_cast<float>(m) + shift, 0.5F, -1.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = sh[r];
+                        }
+                    }
+                    for (size_t m = 10U; m < 16U; ++m) {
+                        // Unchanged sheared bones across steps (57% of W3-2 polar checks).
+                        const auto sh = makeSheared(
+                            static_cast<float>(d) * 4.3F + static_cast<float>(m) * 7.0F,
+                            {1.3F, 0.65F, 1.0F}, 30.0F,
+                            {static_cast<float>(m), 0.0F, 0.0F});
+                        for (size_t r = 0; r < 3U; ++r) {
+                            plan.VertexShader.Uniforms.Floats[baseRow + 3U * m + r] = sh[r];
+                        }
+                    }
+                }
+                frames[s].Draws.push_back(std::move(plan));
+            }
+        }
+        std::vector<Sm3dlPicaPreparedVisualTransition> transitions(kSteps);
+        Sm3dlPicaVisualTransitionOptions options;
+        options.ExactStep = true;
+        for (size_t s = 0; s < kSteps; ++s) {
+            transitions[s].SetOptions(options);
+            Require(transitions[s].Prepare(frames[s], frames[s + 1U]), "advancing rigid prepare failed");
+        }
+        Sm3dlPicaVisualFrameViewSample sample;
+        SetSm3dlPicaVisualRigidMatrixBlendOverride(1);
+        uint64_t hash = 0xcbf29ce484222325ULL;
+        const size_t passes = std::max<size_t>(1U, totalDraws / (kSteps * kDrawsInFrame));
+        const size_t measuredDraws = passes * kSteps * kDrawsInFrame;
+        float sink = 0.0F;
+        const auto start = Clock::now();
+        for (size_t p = 0; p < passes; ++p) {
+            for (size_t s = 0; s < kSteps; ++s) {
+                Require(transitions[s].Sample(frames[s], frames[s + 1U], 0.5F, sample),
+                        "advancing rigid sample failed");
+                sink += sample.Draws[0].VertexUniforms->Floats[baseRow][0];
+                if (p == 0U && s == kSteps - 1U) {
+                    for (const auto& draw : sample.Draws) {
+                        if (!draw.VertexUniforms.has_value()) continue;
+                        const auto* bytes =
+                            reinterpret_cast<const uint8_t*>(draw.VertexUniforms->Floats.data());
+                        for (size_t i = 0; i < 86U * 16U; ++i) {
+                            hash = (hash ^ bytes[i]) * 0x100000001b3ULL;
+                        }
+                    }
+                }
+            }
+        }
+        const auto elapsedNs =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        std::printf("interp_rigid %-18s rigid=1  %8.1f ns/draw  (%zu draws, hash=%016llx, sink=%.3f)\n",
+                    label, static_cast<double>(elapsedNs) / static_cast<double>(measuredDraws),
+                    measuredDraws, static_cast<unsigned long long>(hash), sink);
+        SetSm3dlPicaVisualRigidMatrixBlendOverride(-1);
+    };
+
+    benchAdvancing("w32_step_rigid", false);
+    benchAdvancing("w32_step_mixed", true);
 }
 
 void RunRenderStepBenchmark(size_t totalDraws) {
