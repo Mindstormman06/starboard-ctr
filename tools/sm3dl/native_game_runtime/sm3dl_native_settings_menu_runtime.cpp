@@ -453,7 +453,15 @@ ImFont* AddSystemBodyFont() {
     auto& data = BodyFontData();
     const char* source = "none";
 #if defined(__SWITCH__)
-    if (R_SUCCEEDED(plInitialize(PlServiceType_User))) {
+    // config/menu_system_font containing 0: the game's font (the emulator's
+    // test runs set it: Ryujinx without the console's firmware ends at the
+    // shared font request).
+    bool wanted = true;
+    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/menu_system_font", "rb")) {
+        wanted = std::fgetc(file) != '0';
+        std::fclose(file);
+    }
+    if (wanted && R_SUCCEEDED(plInitialize(PlServiceType_User))) {
         PlFontData font{};
         if (R_SUCCEEDED(plGetSharedFontByType(&font, PlSharedFontType_Standard)) && font.address != nullptr &&
             font.size != 0U) {
@@ -463,7 +471,23 @@ ImFont* AddSystemBodyFont() {
         }
         plExit();
     }
+    // Without the system font: a TTF file on the card, config/menu_font.ttf
+    // (how the emulator's runs check this path; the console has the system font).
+    if (data.empty()) {
+        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/menu_font.ttf", "rb")) {
+            unsigned char buffer[16384];
+            size_t got = 0;
+            while ((got = std::fread(buffer, 1, sizeof(buffer), file)) > 0) data.insert(data.end(), buffer, buffer + got);
+            std::fclose(file);
+            if (!data.empty()) source = "config/menu_font.ttf";
+        }
+    }
 #else
+    const char* wantedText = std::getenv("SM3DL_MENU_SYSTEM_FONT");
+    if (wantedText != nullptr && wantedText[0] == '0') {
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU body font: off (the game's message font)\n");
+        return nullptr;
+    }
     const char* candidates[] = {std::getenv("SM3DL_SETTINGS_MENU_FONT"),
                                 "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
                                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"};
