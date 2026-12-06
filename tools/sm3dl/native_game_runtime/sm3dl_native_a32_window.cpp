@@ -8,13 +8,37 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <thread>
+
+#if defined(__SWITCH__)
+#include <switch.h>
+#endif
 
 namespace Sm3dlA32Window {
 
 #if defined(__SWITCH__)
+namespace {
+// The program's own start: static initialization, right after the homebrew
+// loader has read the NRO from the card and mapped it (the time that loader
+// takes is before this and is not measured here).
+const uint64_t gSwitchBootStartTick = armGetSystemTick();
+// " stage:ms" for each stage the first time it is written (the owner,
+// 2026-12-06: a long black screen before the preparation screen).
+std::string gSwitchBootTimeline;
+} // namespace
+
 void WriteSwitchBootStage(const char* stage) {
+  const std::string key = std::string(" ") + stage + ":";
+  if (gSwitchBootTimeline.find(key) == std::string::npos) {
+    const uint64_t milliseconds =
+        armTicksToNs(armGetSystemTick() - gSwitchBootStartTick) / 1000000U;
+    gSwitchBootTimeline += key + std::to_string(milliseconds);
+    std::fprintf(stderr, "SM3DL_BOOT stage=%s ms=%llu\n", stage,
+                 static_cast<unsigned long long>(milliseconds));
+  }
   std::ofstream stream("sdmc:/switch/sm3dl/boot-status.txt",
                        std::ios::trunc);
   if (!stream) {
@@ -22,6 +46,7 @@ void WriteSwitchBootStage(const char* stage) {
   }
   stream << "status=launching\n"
          << "stage=" << stage << '\n'
+         << "timeline_ms=" << gSwitchBootTimeline << '\n'
          << "whole_aot_functions=12419\n"
          << "host_boundaries=3\n"
          << "residual_a32=0\n"

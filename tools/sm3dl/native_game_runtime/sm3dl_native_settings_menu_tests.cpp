@@ -253,6 +253,47 @@ int main() {
         Step(hidden, none);
         Require(hidden.Selected() == 3U, "up wraps past hidden rows");
     }
+
+    // Advanced rows are listed only while the "More settings" row shows its
+    // second value; turning it back hides them again.
+    {
+        std::vector<Row> rows;
+        for (const char* key : {"main", "more", "adv1", "adv2"}) {
+            rows.push_back(Row{key, key, key, Applies::Now, {{"off", std::nullopt, 0}, {"on", std::string("1"), 0}}, 0, 0});
+        }
+        rows[1].RevealsAdvanced = true;
+        rows[2].Advanced = true;
+        rows[3].Advanced = true;
+        Menu more(std::move(rows));
+        Require(more.ListedCount() == 2U && !more.Listed(2) && !more.Listed(3), "advanced rows start hidden");
+        Buttons open;
+        open.Key = true;
+        Step(more, open);
+        Step(more, none);
+        Step(more, down);
+        Step(more, none);
+        Require(more.Selected() == 1U, "down reaches the More settings row");
+        Step(more, down);
+        Step(more, none);
+        Require(more.Selected() == 0U, "down wraps past hidden advanced rows");
+        Step(more, up);
+        Step(more, none);
+        std::optional<Change> change;
+        Buttons a;
+        a.A = true;
+        Step(more, a, &change);
+        Step(more, none);
+        Require(change.has_value() && change->RowIndex == 1U && more.AdvancedShown(), "A on More settings shows them");
+        Require(more.ListedCount() == 4U && more.Listed(2) && more.Listed(3), "advanced rows listed");
+        Step(more, down);
+        Step(more, none);
+        Require(more.Selected() == 2U, "down reaches the first advanced row");
+        Step(more, up);
+        Step(more, none);
+        Step(more, a, &change);
+        Step(more, none);
+        Require(!more.AdvancedShown() && more.ListedCount() == 2U, "A again hides them");
+    }
     if (gFailures == 0) std::printf("sm3dl_native_settings_menu_tests: all passed\n");
     return gFailures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

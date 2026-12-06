@@ -4035,6 +4035,24 @@ bool CtrSingleScreenComposer::HandleLowerDraw(const DrawView& draw, bool compose
 
     const auto* rule = FindCtrSingleScreenRegionRule(mScene, element);
     auto placement = PlaceCtrLowerScreenElement(mScene, element);
+    if (mScene == CtrSingleScreenScene::Map && rule != nullptr && !placement.Hidden && element.BoundsKnown) {
+        // A world chosen with L and R and not tapped yet: the arrow and the
+        // selected tab's light square (a 40 x 40 piece at the top) move by
+        // whole tabs to it, so the choice shows before the world changes.
+        const int preview = mMapTabPreview.load(std::memory_order_relaxed);
+        const int selected = mSelectedWorldTab.load(std::memory_order_relaxed);
+        if (preview >= 0 && selected >= 0 && preview != selected) {
+            constexpr float kTab = 40.0F;
+            constexpr float kSlack = 4.0F;
+            const auto& bounds = element.Bounds;
+            const bool pointer = rule->Name == "map_tab_pointer";
+            const bool selectedSquare = rule->Name == "map_tabs" && std::fabs(bounds.Width() - kTab) <= kSlack &&
+                                        std::fabs(bounds.Height() - kTab) <= kSlack && std::fabs(bounds.Top) <= kSlack;
+            if (pointer || selectedSquare) {
+                placement.TargetX += static_cast<float>(preview - selected) * kTab * placement.Scale;
+            }
+        }
+    }
     const bool frameCapture = CtrSingleScreenFadeCapture() && IsCtrLowerScreenFrameCapture(element);
     if (mMapFadeArmed && CtrSingleScreenFadeCapture() && MapFadeEnabled()) {
         // The world map's fade at a world change (see mMapFadePatches).

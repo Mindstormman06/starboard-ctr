@@ -131,6 +131,10 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     // The world map's selected world tab (0-7), -1 when not on the map or
     // not known.
     [[nodiscard]] int SelectedWorldTab() const noexcept { return mSelectedWorldTab.load(std::memory_order_relaxed); }
+    // The world chosen with L and R before its tab is tapped
+    // (CtrMapWorldPreviewTab, -1: none): the map's arrow and the selected
+    // tab's light square are drawn at that tab.
+    void SetMapTabPreview(int tab) noexcept { mMapTabPreview.store(tab, std::memory_order_relaxed); }
     // The title demo's parallax sway is on and the title is shown: the
     // window then sets the 3D slider to 1 (SetNativeA32CtrHost3dSlider).
     [[nodiscard]] bool TitleParallaxActive() const noexcept {
@@ -657,6 +661,7 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     // shortcut of the input layer: the 40-pixel coloured base under the
     // selected world's name. Read from the input thread.
     std::atomic<int> mSelectedWorldTab{-1};
+    std::atomic<int> mMapTabPreview{-1};
     std::atomic<bool> mCharacterButtonShown{false};
     std::atomic<bool> mLastCutsceneBars{false};
     std::atomic<bool> mLastLowerFadedOut{false};

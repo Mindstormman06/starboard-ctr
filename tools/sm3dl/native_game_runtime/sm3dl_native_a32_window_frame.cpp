@@ -2468,6 +2468,9 @@ bool NativeA32WindowSession::RunFrame() {
         std::chrono::duration<double, std::milli>(completedFrameTime - lastCompletedFrameTime).count(),
         completedFrameTime);
     if (preparationScreen.Done()) {
+#if defined(__SWITCH__)
+      WriteSwitchBootStage("preparation_done");
+#endif
       std::fprintf(stderr,
                    "SM3DL_INITIAL_PREPARATION parts=%zu startup_seconds=%.3f wait_seconds=%.3f "
                    "first_frames=%u first_frames_seconds=%.3f\n",
@@ -2671,14 +2674,17 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
     }
   }
   // World tabs, touch-only on the 3DS: on the world map L or R (and ZL/ZR)
-  // taps the tab of the previous or next world. Each call here is a guest
-  // refresh that consumes the sample.
+  // choose the previous or next world (the arrow moves at once) and half a
+  // second after the last press the chosen world's tab is tapped. Each call
+  // here is a guest refresh that consumes the sample.
   if (titleProfile.MapWorldTabShortcut && singleScreenComposerStorage.has_value()) {
     const bool onMap = singleScreenComposerStorage->Scene() ==
                        Sm3dlNativeGame::CtrSingleScreenScene::Map;
     Sm3dlNativeGame::ApplyCtrMapWorldShortcut(
         inputFrame, singleScreenComposerStorage->SelectedWorldTab(), onMap, true,
         mapWorldShortcutState, singleScreenComposerStorage->MapSettled());
+    singleScreenComposerStorage->SetMapTabPreview(
+        Sm3dlNativeGame::CtrMapWorldPreviewTab(mapWorldShortcutState));
   }
   // The right stick turns the camera in a level on titles that turn it with
   // D-pad left/right (ctr_title_profile.h). Switch: config/rstick_camera

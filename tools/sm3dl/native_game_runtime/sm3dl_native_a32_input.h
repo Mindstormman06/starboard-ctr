@@ -265,8 +265,28 @@ struct CtrMapWorldShortcutState {
     uint8_t RemainingRefreshes = 0;
     uint16_t TouchX = 0;
     uint16_t TouchY = 0;
+    // The world chosen with L and R and not tapped yet (-1: none), and the
+    // guest refreshes since the last press.
+    int8_t Pending = -1;
+    uint16_t IdleRefreshes = 0;
+    // The tab last tapped, kept until the game shows it selected (or
+    // kCtrMapWorldPreviewRefreshes passed), so the arrow stays there and
+    // further presses count from it.
+    int8_t Tapped = -1;
+    uint16_t TappedRefreshes = 0;
 };
 inline constexpr uint8_t kCtrMapWorldTapRefreshes = 3U;
+// L and R choose a world; the tab is tapped once this many guest refreshes
+// (60 a second) after the last press, so several quick presses go to the
+// world they add up to with one change of world (the owner, 2026-12-06:
+// "navigate many worlds when spamming L and R, ... half a second").
+inline constexpr uint16_t kCtrMapWorldSettleRefreshes = 30U;
+inline constexpr uint16_t kCtrMapWorldPreviewRefreshes = 90U;
+// The world the map's arrow should point at while a choice is made (-1: the
+// game's own selection).
+[[nodiscard]] inline int CtrMapWorldPreviewTab(const CtrMapWorldShortcutState& state) noexcept {
+    return state.Pending >= 0 ? state.Pending : state.Tapped;
+}
 bool ApplyCtrMapWorldShortcut(NativeA32InputFrame& frame, int selectedTab, bool allowed,
                               bool guestRefreshWillConsume, CtrMapWorldShortcutState& state, bool ready = true) noexcept;
 

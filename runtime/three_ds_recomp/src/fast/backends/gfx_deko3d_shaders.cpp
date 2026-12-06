@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -22,6 +23,7 @@ constexpr const char* kFastSwitchPath = "sdmc:/switch/sm3dl/config/shader_fast";
 constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/logs/deko3d_shaders";
 
 void LoadPack(const char* path, ShaderPackIndex& pack) {
+    const auto started = std::chrono::steady_clock::now();
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) {
         Log("shaders: %s not found (every program of it will be missing)", path);
@@ -35,6 +37,12 @@ void LoadPack(const char* path, ShaderPackIndex& pack) {
         Log("shaders: %s could not be read", path);
         return;
     }
+    // The card's read speed (MiB/s) also tells how long the homebrew loader
+    // took to read the program file before the program started.
+    const double readMs =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    const double mib = static_cast<double>(bytes.size()) / (1024.0 * 1024.0);
+    Log("shaders: read %.1f MiB in %.0f ms (%.1f MiB/s)", mib, readMs, readMs > 0.0 ? mib * 1000.0 / readMs : 0.0);
     std::string error;
     if (!pack.Parse(std::move(bytes), &error)) {
         Log("shaders: %s rejected: %s", path, error.c_str());

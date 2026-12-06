@@ -348,22 +348,60 @@ std::vector<Row> MakeRows() {
         rows.push_back(OnOff("ab_cycle", "Comparison cycle", Applies::NextStart, text.has_value(), 0U,
                              std::nullopt, text.has_value() && !text->empty() ? *text : std::string("8")));
     }
+    {
+        // "More settings": shows the advanced rows below it (remembered in
+        // config/settings_more).
+        Row row;
+        row.Key = row.File = "settings_more";
+        row.Label = "More settings";
+        row.When = Applies::Now;
+        row.Values = {{"hide", std::nullopt, 0U}, {"show", std::string("1"), 0U}};
+        row.Configured = row.Current = ReadSetting("settings_more", "SM3DL_SETTINGS_MORE").has_value() ? 1 : 0;
+        row.RevealsAdvanced = true;
+        rows.push_back(std::move(row));
+    }
     // The rows of settings with no downside at their default (or none worth
     // a choice) are not listed, so the menu is short (the owner, 2026-11-29);
     // their files still work, and config/settings_menu_all (desktop
-    // SM3DL_SETTINGS_MENU_ALL) lists every row for testing. "Read input
-    // later" stays listed: it is off and a trade-off (less delay against a
-    // possible dropped picture) for the owner to try.
-    static constexpr std::array<std::string_view, 11> kQuiet{
+    // SM3DL_SETTINGS_MENU_ALL) lists every row for testing. Button hints are
+    // always on (the owner, 2026-12-06): not listed.
+    static constexpr std::array<std::string_view, 12> kQuiet{
         "shader_fast",        "sky_last",         "depth_prepass",
         "deko3d_alpha_zero_drop", "interp_weak_pairs", "interp_stencil",  "interp_particles",
-        "interp_flat",        "single_screen_clip", "gx_hold_early",   "deko3d_fb_compression"};
+        "interp_flat",        "single_screen_clip", "gx_hold_early",   "deko3d_fb_compression",
+        "button_hints"};
     if (!ReadSetting("settings_menu_all", "SM3DL_SETTINGS_MENU_ALL").has_value()) {
         for (auto& row : rows) {
             row.Hidden = std::find(kQuiet.begin(), kQuiet.end(), row.Key) != kQuiet.end();
         }
     }
-    return rows;
+    // The menu a player sees (the owner, 2026-12-06: "some excess settings"):
+    // these rows in this order, then "More settings"; every other listed row
+    // only under "More settings" (tests and trade-offs: GPU time, reading
+    // input later, the face and waterfall fixes until they are the default,
+    // sending work sooner, compressed textures, the comparison cycle).
+    static constexpr std::array<std::string_view, 6> kMain{
+        "fps_counter", "fps60", "dynamic_resolution", "interp_scale", "fps60_lead", "audio_target_frames"};
+    std::vector<Row> ordered;
+    ordered.reserve(rows.size());
+    std::vector<bool> taken(rows.size(), false);
+    const auto take = [&](size_t index, bool advanced) {
+        taken[index] = true;
+        rows[index].Advanced = advanced;
+        ordered.push_back(std::move(rows[index]));
+    };
+    for (const auto key : kMain) {
+        for (size_t index = 0; index < rows.size(); ++index) {
+            if (!taken[index] && rows[index].Key == key) take(index, false);
+        }
+    }
+    for (size_t index = 0; index < rows.size(); ++index) {
+        if (!taken[index] && rows[index].RevealsAdvanced) take(index, false);
+    }
+    for (size_t index = 0; index < rows.size(); ++index) {
+        if (!taken[index]) take(index, true);
+    }
+    return ordered;
 }
 
 // --- The game's fonts in ImGui's atlas -------------------------------------
@@ -655,7 +693,6 @@ constexpr ImU32 kButton = IM_COL32(255, 238, 128, 255); // the "Best Time" bar o
 constexpr ImU32 kButtonSelected = IM_COL32(255, 255, 255, 255);
 constexpr ImU32 kSelectRim = IM_COL32(236, 112, 0, 255);
 constexpr ImU32 kText = IM_COL32(128, 60, 0, 255);
-constexpr ImU32 kTextSoft = IM_COL32(150, 104, 16, 255);
 constexpr ImU32 kOn = IM_COL32(52, 176, 52, 255);
 constexpr ImU32 kOff = IM_COL32(150, 146, 136, 255);
 constexpr ImU32 kOther = IM_COL32(40, 120, 232, 255);
@@ -665,25 +702,24 @@ void DrawMenu(State& state, float width, float height) {
     ImDrawList* list = ImGui::GetForegroundDrawList();
     const auto& rows = state.TheMenu.Rows();
     const GameFonts& fonts = state.Fonts;
-    const bool cycleRunning = Ab::GetConfig().Enabled && Ab::gState.Running.load(std::memory_order_relaxed);
     const float titleSize = std::round(height * 0.075F);
-    // The rows shrink so that title, every row and the button line fit in
-    // 94% of the height (15 rows did not fit at 5.2% each; seen in the
-    // emulator, 2026-11-29). Per row: height plus a gap of 0.2; around them
-    // the button line (1.5) and a gap (0.2); with the cycle running, its
-    // note (0.46 x 1.3) under the title.
-    const size_t listed = static_cast<size_t>(std::count_if(rows.begin(), rows.end(), [](const Row& row) { return !row.Hidden; }));
-    const float rowUnits = static_cast<float>(listed) * 1.2F + 1.7F + (cycleRunning ? 0.598F : 0.0F);
+    // The rows shrink so that title, every row, the note line and the button
+    // line fit in 94% of the height (15 rows did not fit at 5.2% each; seen
+    // in the emulator, 2026-11-29). Per row: height plus a gap of 0.2; around
+    // them the note line (0.9), the button line (1.5) and a gap (0.2).
+    const size_t listed = state.TheMenu.ListedCount();
+    const float rowUnits = static_cast<float>(listed) * 1.2F + 2.6F;
     const float fitted = (height * 0.94F - titleSize * 1.45F) / std::max(rowUnits, 1.0F);
     const float rowHeight = std::round(std::min(height * 0.052F, fitted));
     const float rowGap = std::round(rowHeight * 0.2F);
     const float textSize = std::round(rowHeight * 0.68F);
-    const float smallSize = std::round(rowHeight * 0.46F);
-    const float titleBand = titleSize * 1.45F + (cycleRunning ? smallSize * 1.3F : 0.0F);
+    const float noteSize = std::round(rowHeight * 0.56F);
+    const float titleBand = titleSize * 1.45F;
+    const float noteBand = rowHeight * 0.9F;
     const float footerBand = rowHeight * 1.5F;
     const float panelWidth = std::min(width * 0.66F, height * 1.18F);
     const float panelHeight =
-        titleBand + static_cast<float>(listed) * (rowHeight + rowGap) + footerBand + rowGap;
+        titleBand + static_cast<float>(listed) * (rowHeight + rowGap) + noteBand + footerBand + rowGap;
     const ImVec2 panelMin(std::round((width - panelWidth) * 0.5F), std::round((height - panelHeight) * 0.5F));
     const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
     const float rounding = rowHeight * 0.6F;
@@ -705,18 +741,12 @@ void DrawMenu(State& state, float width, float height) {
     DrawText(list, fonts.Title, titleSize,
              ImVec2(std::round((width - titleWidth) * 0.5F), panelMin.y + titleSize * 0.25F),
              fonts.Title != nullptr ? kWhite : kText, title);
-    if (cycleRunning) {
-        const char* note = "Comparison cycle running: your choices here win";
-        const float noteWidth = TextWidth(BodyFont(fonts), smallSize, note);
-        DrawText(list, BodyFont(fonts), smallSize,
-                 ImVec2(std::round((width - noteWidth) * 0.5F), panelMin.y + titleSize * 1.3F), kText, note);
-    }
 
     // The widest value decides the chips' width, so they line up.
     float chipWidth = 0.0F;
-    for (const auto& row : rows) {
-        if (row.Hidden) continue;
-        for (const auto& value : row.Values) {
+    for (size_t index = 0; index < rows.size(); ++index) {
+        if (!state.TheMenu.Listed(index)) continue;
+        for (const auto& value : rows[index].Values) {
             chipWidth = std::max(chipWidth, TextWidth(BodyFont(fonts), textSize, value.Name.c_str()));
         }
     }
@@ -727,7 +757,7 @@ void DrawMenu(State& state, float width, float height) {
     float y = panelMin.y + titleBand;
     for (size_t index = 0; index < rows.size(); ++index) {
         const Row& row = rows[index];
-        if (row.Hidden) continue;
+        if (!state.TheMenu.Listed(index)) continue;
         const bool selected = index == state.TheMenu.Selected();
         const ImVec2 rowMin(rowLeft, y);
         const ImVec2 rowMax(rowRight, y + rowHeight);
@@ -761,14 +791,18 @@ void DrawMenu(State& state, float width, float height) {
         DrawBodyText(list, fonts, textSize,
                      ImVec2(std::round((chipMin.x + chipMax.x - valueWidth) * 0.5F), textY), kWhite,
                      value.Name.c_str());
-        if (row.When == Applies::NextStart) {
-            const char* tag = "next start";
-            const float tagWidth = TextWidth(BodyFont(fonts), smallSize, tag);
-            DrawText(list, BodyFont(fonts), smallSize,
-                     ImVec2(chipMin.x - tagWidth - rowHeight * 0.3F, y + (rowHeight - smallSize) * 0.5F), kTextSoft,
-                     tag);
-        }
         y += rowHeight + rowGap;
+    }
+
+    // One line between the rows and the buttons: for a row that acts at the
+    // next start, says so (in place of a small tag on every such row, which
+    // the owner found hard to read, 2026-12-06).
+    if (const size_t selected = state.TheMenu.Selected();
+        selected < rows.size() && rows[selected].When == Applies::NextStart) {
+        const char* note = "Takes effect the next time the game starts";
+        const float noteWidth = TextWidth(BodyFont(fonts), noteSize, note);
+        DrawBodyText(list, fonts, noteSize,
+                     ImVec2(std::round((width - noteWidth) * 0.5F), y + (noteBand - noteSize) * 0.5F), kText, note);
     }
 
     // Footer: the game's A sign, then B drawn the same way.

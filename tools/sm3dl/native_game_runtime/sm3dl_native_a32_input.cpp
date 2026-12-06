@@ -451,16 +451,44 @@ bool ApplyCtrMapWorldShortcut(NativeA32InputFrame& frame, int selectedTab, bool 
     const uint32_t rightMask = NativeA32HidButtonMask(NativeA32HidButton::R);
     const bool left = (frame.Hid.Buttons & leftMask) != 0U;
     const bool right = (frame.Hid.Buttons & rightMask) != 0U;
-    // ready: the map is at rest. A press while it still changes world is
-    // swallowed (L and R stay away from the game on the map) and not kept.
-    if (allowed && ready && state.RemainingRefreshes == 0U && selectedTab >= 0 && selectedTab < kTabCount) {
-        int target = -1;
-        if (left && !state.LeftHeld) target = selectedTab - 1;
-        else if (right && !state.RightHeld) target = selectedTab + 1;
-        if (target >= 0 && target < kTabCount) {
+    const bool tabKnown = selectedTab >= 0 && selectedTab < kTabCount;
+    if (!allowed) {
+        // Off the map: a choice in progress is dropped.
+        state.Pending = -1;
+        state.Tapped = -1;
+    } else if (tabKnown) {
+        // A press moves the choice one world, from the world already chosen
+        // or tapped, else from the selected one. Presses made while the map
+        // still changes world count too.
+        const bool leftPress = left && !state.LeftHeld;
+        const bool rightPress = right && !state.RightHeld;
+        if (leftPress != rightPress) {
+            const int from = state.Pending >= 0 ? state.Pending : state.Tapped >= 0 ? state.Tapped : selectedTab;
+            state.Pending = static_cast<int8_t>(std::clamp(from + (rightPress ? 1 : -1), 0, kTabCount - 1));
+            state.IdleRefreshes = 0U;
+        }
+    }
+    if (allowed && guestRefreshWillConsume && state.Pending >= 0 && state.IdleRefreshes < 0xFFFFU) {
+        ++state.IdleRefreshes;
+    }
+    // Half a second without a press, and the map at rest: the chosen world's
+    // tab is tapped once (nothing when it is the selected world).
+    if (allowed && ready && tabKnown && state.Pending >= 0 && state.RemainingRefreshes == 0U &&
+        state.IdleRefreshes >= kCtrMapWorldSettleRefreshes) {
+        if (state.Pending != selectedTab) {
             state.RemainingRefreshes = kCtrMapWorldTapRefreshes;
-            state.TouchX = static_cast<uint16_t>(target * kTabWidth + kTabWidth / 2);
+            state.TouchX = static_cast<uint16_t>(state.Pending * kTabWidth + kTabWidth / 2);
             state.TouchY = kTabTouchY;
+            state.Tapped = state.Pending;
+            state.TappedRefreshes = 0U;
+        }
+        state.Pending = -1;
+    }
+    if (state.Tapped >= 0) {
+        if (selectedTab == state.Tapped) {
+            state.Tapped = -1;
+        } else if (guestRefreshWillConsume && ++state.TappedRefreshes > kCtrMapWorldPreviewRefreshes) {
+            state.Tapped = -1;
         }
     }
     state.LeftHeld = left;

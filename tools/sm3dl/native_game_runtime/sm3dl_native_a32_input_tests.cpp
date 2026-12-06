@@ -413,7 +413,8 @@ void TestSingleScreenInput() {
 
 } // namespace
 
-// L and R on the world map tap the world tab left or right of the selected one.
+// L and R on the world map choose a world (the arrow shows it); half a
+// second after the last press that world's tab is tapped once.
 void TestMapWorldShortcut() {
     const uint32_t l = NativeA32HidButtonMask(NativeA32HidButton::L);
     const uint32_t r = NativeA32HidButtonMask(NativeA32HidButton::R);
@@ -431,56 +432,106 @@ void TestMapWorldShortcut() {
         Require(applied == (frame.Hid.TouchPressed && !realTouch), "the return value does not match the sample");
         return frame;
     };
+    // Refreshes with nothing pressed until the tap (or `limit`); returns the
+    // tap's x, 0 when there was none.
+    const auto waitForTap = [&](int selected, CtrMapWorldShortcutState& state, unsigned limit, bool ready = true) {
+        for (unsigned refresh = 0; refresh < limit; ++refresh) {
+            const auto frame = sample(0U, selected, true, state, false, ready);
+            if (frame.Hid.TouchPressed) return static_cast<unsigned>(frame.Hid.TouchX);
+        }
+        return 0U;
+    };
     {
-        // R at world 3 (tab 2): tab 3 (x 140) for three refreshes, once per press;
+        // R at world 3 (tab 2): nothing at once, the arrow goes to tab 3;
+        // tab 3 (x 140) is tapped for three refreshes half a second later;
         // L and R never reach the title on the map.
         CtrMapWorldShortcutState state;
-        for (unsigned refresh = 0; refresh < kCtrMapWorldTapRefreshes; ++refresh) {
-            const auto frame = sample(r | b, 2, true, state);
-            Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 140U && frame.Hid.TouchY == 24U,
-                    "R did not tap the next world's tab");
-            Require(frame.Hid.Buttons == b, "R reached the title on the map");
+        auto frame = sample(r | b, 2, true, state);
+        Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == b, "R tapped at once or reached the title");
+        Require(CtrMapWorldPreviewTab(state) == 3, "the arrow did not move to the chosen world");
+        unsigned refresh = 1;
+        while (refresh < kCtrMapWorldSettleRefreshes - 1U) {
+            frame = sample(0U, 2, true, state);
+            Require(!frame.Hid.TouchPressed, "tapped before half a second without a press");
+            ++refresh;
         }
-        // Still held, and the selected tab moved: no second tap.
-        auto frame = sample(r, 3, true, state);
-        Require(!frame.Hid.TouchPressed, "holding R tapped again");
-        frame = sample(0U, 3, true, state);
-        frame = sample(l, 3, true, state);
-        Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 100U, "L did not tap the previous world's tab");
+        unsigned taps = 0;
+        for (unsigned more = 0; more < 6U; ++more) {
+            frame = sample(0U, 2, true, state);
+            if (frame.Hid.TouchPressed) {
+                ++taps;
+                Require(frame.Hid.TouchX == 140U && frame.Hid.TouchY == 24U, "the tap was not on world 4's tab");
+            }
+        }
+        Require(taps == kCtrMapWorldTapRefreshes, "the tap did not last three refreshes");
+        Require(CtrMapWorldPreviewTab(state) == 3, "the arrow left the tapped world before the game selected it");
+        sample(0U, 3, true, state);
+        Require(CtrMapWorldPreviewTab(state) == -1, "the arrow was kept after the game selected the world");
     }
     {
-        // At the first tab L does nothing, at the last R does nothing, an
-        // unknown tab taps nothing.
+        // Three quick presses of L from world 6 (tab 5): one tap, on world 3.
         CtrMapWorldShortcutState state;
-        Require(!sample(l, 0, true, state).Hid.TouchPressed, "L at the first world tapped something");
-        Require(!sample(r, 7, true, state).Hid.TouchPressed, "R at the last world tapped something");
-        Require(!sample(r, -1, true, state).Hid.TouchPressed, "R with no known world tapped something");
+        for (int press = 0; press < 3; ++press) {
+            sample(l, 5, true, state);
+            sample(0U, 5, true, state);
+        }
+        Require(CtrMapWorldPreviewTab(state) == 2, "three presses of L did not choose three worlds back");
+        Require(waitForTap(5, state, 60U) == 100U, "three presses of L did not tap world 3's tab");
     }
     {
-        // While the map still changes world (not ready): a press taps nothing,
-        // stays away from the title and is not kept for later; the next
-        // press after the map is at rest taps one tab (owner, 2026-12-02:
-        // quick presses skipped several worlds).
+        // L then R: back where it started, nothing is tapped. At the first
+        // tab L does nothing, at the last R does nothing, an unknown tab
+        // taps nothing.
+        CtrMapWorldShortcutState state;
+        sample(l, 4, true, state);
+        sample(0U, 4, true, state);
+        sample(r, 4, true, state);
+        Require(waitForTap(4, state, 60U) == 0U && CtrMapWorldPreviewTab(state) == -1, "L then R tapped something");
+        sample(0U, 0, true, state);
+        sample(l, 0, true, state);
+        Require(waitForTap(0, state, 60U) == 0U, "L at the first world tapped something");
+        sample(r, 7, true, state);
+        Require(waitForTap(7, state, 60U) == 0U, "R at the last world tapped something");
+        CtrMapWorldShortcutState unknown;
+        sample(r, -1, true, unknown);
+        Require(waitForTap(-1, unknown, 60U) == 0U, "R with no known world tapped something");
+    }
+    {
+        // While the map still changes world (not ready): presses count and
+        // stay away from the title; the tap waits until the map is at rest.
         CtrMapWorldShortcutState state;
         auto frame = sample(r, 3, true, state, false, false);
         Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == 0U, "R tapped or reached the title while the map changed world");
-        frame = sample(r, 3, true, state);
-        Require(!frame.Hid.TouchPressed, "a press made while the map changed world was kept");
-        frame = sample(0U, 3, true, state);
-        frame = sample(r, 3, true, state);
-        Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 180U, "R at rest did not tap the next world's tab");
+        sample(0U, 3, true, state, false, false);
+        sample(r, 3, true, state, false, false);
+        Require(waitForTap(3, state, 60U, false) == 0U, "tapped while the map changed world");
+        Require(waitForTap(3, state, 5U) == 220U, "the two presses did not tap world 6's tab once the map was at rest");
     }
     {
-        // Not on the map: L and R pass through and nothing is tapped.
+        // A press after the tap counts from the tapped world.
         CtrMapWorldShortcutState state;
+        sample(r, 1, true, state);
+        Require(waitForTap(1, state, 60U) == 100U, "R did not tap world 3's tab");
+        sample(r, 1, true, state);
+        Require(CtrMapWorldPreviewTab(state) == 3, "a press after the tap did not count from the tapped world");
+    }
+    {
+        // Not on the map: L and R pass through, nothing is tapped, and a
+        // choice in progress is dropped.
+        CtrMapWorldShortcutState state;
+        sample(r, 3, true, state);
         const auto frame = sample(l | r, 3, false, state);
         Require(!frame.Hid.TouchPressed && frame.Hid.Buttons == (l | r), "the shortcut acted outside the map");
+        Require(CtrMapWorldPreviewTab(state) == -1, "a choice was kept outside the map");
     }
     {
         // A real touch wins.
         CtrMapWorldShortcutState state;
-        const auto frame = sample(r, 2, true, state, true);
-        Require(frame.Hid.TouchPressed && frame.Hid.TouchX == 10U, "the tap replaced a real touch");
+        sample(r, 2, true, state);
+        for (unsigned refresh = 0; refresh < 40U; ++refresh) {
+            const auto frame = sample(0U, 2, true, state, true);
+            Require(frame.Hid.TouchX == 10U, "the tap replaced a real touch");
+        }
     }
 }
 
