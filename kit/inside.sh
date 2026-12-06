@@ -2,6 +2,9 @@
 # kit/inside.sh DUMP OUT: the whole build, inside the kit's container (kit/build.sh starts it).
 # Writes OUT/sd/switch/sm3dl/ (copy OUT/sd/switch to the SD card's switch folder) and keeps its
 # work in OUT/.work (delete it to start from scratch; a second run reuses what it can).
+# Release flags without -g (devkitPro's default has it): debug information for the 326 MB of
+# generated code made a large shard take 367 s instead of 145 s and 14.6 MB instead of 1.1 MB;
+# GCC's code is the same with and without it, and the symbol names stay for crash reports.
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DUMP=$1; OUT=$2; JOBS=${JOBS:-$(nproc)}
@@ -34,9 +37,12 @@ if [ ! -s "$W/uam/lib/libuam.a" ]; then
 fi
 
 step "5/7 Configuring"
+# The homebrew menu shows this version: the source commit names the code a tester built.
+VERSION="0.1.0-$(git -c safe.directory='*' -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
 mkdir -p "$W/build/sem_registro_a32"
 cmake -S "$REPO" -B "$W/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
   -DSM3DL_ENABLE_VULKAN_RENDERER=OFF -DSM3DL_WHOLE_AOT_PRODUCT_MODE=OFF -DSM3DL_DIRECT_AOT_PLUGIN=OFF \
   -DSM3DL_REQUIRE_WHOLE_AOT=ON -DSM3DL_REBUILD_WHOLE_AOT=ON -DSM3DL_REGENERATE_WHOLE_AOT=OFF \
   -DSM3DL_WHOLE_AOT_LEAN_STATS=ON -DSM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=OFF -DSM3DL_WHOLE_AOT_PROFILE_MODE=none \
@@ -46,7 +52,7 @@ cmake -S "$REPO" -B "$W/build" -G Ninja \
   -DSM3DL_WHOLE_AOT_EXHEADER="$W/game/exheader.bin" -DSM3DL_A32_AOT_GENERATED_DIR="$W/build/sem_registro_a32" \
   -DSM3DL_UAM_DIR="$W/uam" -DSM3DL_SWITCH_HEAP_MB=0 \
   -DSM3DL_SWITCH_NRO_NAME="$(cat "$W/game/title.txt")" -DSM3DL_SWITCH_NRO_AUTHOR="built with the sm3dl kit" \
-  -DSM3DL_SWITCH_NRO_ICON="$W/game/icon.jpg" > "$W/configure.log" 2>&1 \
+  -DSM3DL_SWITCH_NRO_ICON="$W/game/icon.jpg" -DSM3DL_SWITCH_NRO_VERSION="$VERSION" > "$W/configure.log" 2>&1 \
   || { tail -30 "$W/configure.log"; exit 1; }
 
 step "6/7 Compiling with $JOBS jobs (the longest step)"

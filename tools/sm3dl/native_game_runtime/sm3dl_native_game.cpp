@@ -34,6 +34,7 @@
 
 #if defined(__SWITCH__)
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <switch.h>
 #include "sm3dl_exception_selftest.h"
 #include "sm3dl_whole_aot_gcov.h"
@@ -179,6 +180,19 @@ int main(int argc, char** argv) {
         NativeGameArguments preparedArguments;
 #if defined(__SWITCH__)
         PlaceSwitchMainThread();
+        // The logs that every run appends to stay bounded on the card: one
+        // over 8 MiB becomes NAME.old.txt (the previous old one is removed),
+        // so each takes at most about twice that (public testers play for
+        // weeks; the owner's card had a 14 MB perf.txt after ten runs).
+        for (const char* name : {"perf", "hitches", "spikes", "guest_spikes"}) {
+            const std::string path = std::string("sdmc:/switch/sm3dl/logs/") + name + ".txt";
+            struct stat info{};
+            if (stat(path.c_str(), &info) == 0 && info.st_size > (8 << 20)) {
+                const std::string old = std::string("sdmc:/switch/sm3dl/logs/") + name + ".old.txt";
+                std::remove(old.c_str());
+                std::rename(path.c_str(), old.c_str());
+            }
+        }
         // config/stderr_log: the runtime's diagnostics (services without HLE,
         // filesystem requests, faults) go to logs/stderr.log. Homebrew has no
         // terminal, and without this a hang at a menu leaves no evidence.

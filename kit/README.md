@@ -7,9 +7,10 @@ build runs on your computer, inside a container with devkitPro's official Switch
 ## What you need
 
 - A Nintendo Switch that runs homebrew (Atmosphère and the Homebrew Menu).
-- Your own copy of the game, dumped from your own cartridge to a **decrypted** `.3ds`/`.cci`
-  file (for example with GodMode9 on a 3DS: "Dump Cart (decrypted)"). Encrypted dumps are
-  refused; this kit has no keys and no decryption. Supported version: see `supported.json`
+- Your own copy of the game, dumped from your own cartridge or console as a **decrypted** file:
+  `.3ds`/`.cci` (for example GodMode9 on a 3DS: "Dump Cart (decrypted)"), `.cia` (a decrypted
+  CIA) or `.cxi`; or a folder with `code.bin`, `exheader.bin`, `romfs.bin` and `exefs/`.
+  Encrypted dumps are refused; this kit has no keys and no decryption. Supported version: see `supported.json`
   (the European release at first).
 - A computer with Linux, macOS or Windows (WSL2), with **podman** or **docker**, about 15 GB free
   disk space and 8 GB of memory.
@@ -17,7 +18,7 @@ build runs on your computer, inside a container with devkitPro's official Switch
 ## Build
 
 ```
-kit/build.sh "/path/to/your game.3ds"
+kit/build.sh "/path/to/your game.3ds"      # or .cci, .cia, .cxi, or a folder
 ```
 
 The first run downloads the toolchain (about 1 GB) and then:
@@ -40,3 +41,9 @@ and simplified shading while that happens; later runs read them back.
 ## Settings
 
 Hold both sticks (L3 + R3) for half a second in the game for the settings menu.
+
+## Reporting problems
+
+Open an issue with the bug report template: the version from the Homebrew Menu, docked or
+handheld, and the files in `sdmc:/switch/sm3dl/logs/` with `sdmc:/switch/sm3dl/boot-status.txt`.
+Never attach game files or anything made from your dump.
