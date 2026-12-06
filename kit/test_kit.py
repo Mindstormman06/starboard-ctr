@@ -415,7 +415,7 @@ class BuildShTests(unittest.TestCase):
         # Provide a minimal clean PATH containing our mock docker and essential POSIX tools
         # without picking up any real podman on the host.
         for tool in ("bash", "dirname", "basename", "mkdir", "cat", "sha256sum", "shasum",
-                     "cut", "df", "awk", "getconf", "readlink", "id", "printf"):
+                     "cut", "df", "awk", "getconf", "readlink", "id", "printf", "uname"):
             found = shutil.which(tool)
             if found:
                 (bin_dir / tool).symlink_to(found)
@@ -504,6 +504,32 @@ class BuildShTests(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 2)
             self.assertIn("not running", res.stderr.lower())
+
+    def test_build_sh_passes_amd64_platform_on_arm64_host(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=1)
+            # Replace uname symlink with a mock reporting Apple Silicon arm64
+            (bin_dir / "uname").unlink()
+            (bin_dir / "uname").write_text("#!/usr/bin/env bash\necho arm64\n", encoding="utf-8")
+            (bin_dir / "uname").chmod(0o755)
+            dump = tmp / "g.3ds"
+            dump.write_bytes(b"FAKE")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            build_calls = [c for c in calls if c.startswith("build ")]
+            run_calls = [c for c in calls if c.startswith("run ")]
+            self.assertEqual(len(build_calls), 1, calls)
+            self.assertIn("--platform linux/amd64", build_calls[0])
+            self.assertEqual(len(run_calls), 1, calls)
+            self.assertIn("--platform linux/amd64", run_calls[0])
 
 
 if __name__ == "__main__":

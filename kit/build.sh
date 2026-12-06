@@ -71,9 +71,14 @@ if [ -z "${JOBS:-}" ]; then
   JOBS=$(( threads < by_mem ? threads : by_mem ))
   echo "Using $JOBS parallel jobs ($threads threads, $((mem_mb / 1024)) GB memory available; JOBS=N to change)."
 fi
+PLAT_ARGS=()
+case "$(uname -m 2>/dev/null || echo x86_64)" in
+  x86_64|amd64) ;;
+  *) PLAT_ARGS=(--platform linux/amd64) ;;
+esac
 if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
   echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
-  $C build -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
+  $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
 fi
 
 EXTRA_ARGS=()
@@ -100,7 +105,7 @@ if [ -n "${PROFILE_ARCHIVE:-}" ]; then
   PROFILE_ARCH_ABS=$(abs_existing "$PROFILE_ARCHIVE")
   EXTRA_ARGS+=(-v "$PROFILE_ARCH_ABS:/pgo-profile.tar.zst:ro" -e PROFILE_ARCHIVE=/pgo-profile.tar.zst)
 fi
-exec $C run --rm $USERNS --security-opt label=disable \
+exec $C run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable \
   -v "$REPO:/repo:ro" -v "$OUT:/out" \
   -e HOME="/out/.work/home" \
   -e HOST_OUT_DISPLAY="$OUT" \
@@ -114,5 +119,5 @@ exec $C run --rm $USERNS --security-opt label=disable \
   -e KIT_ALLOW_NO_PROFILE="${KIT_ALLOW_NO_PROFILE:-}" \
   -e WHOLE_AOT_EXTRA_FLAGS="${WHOLE_AOT_EXTRA_FLAGS:-}" \
   -e WHOLE_AOT_PCH="${WHOLE_AOT_PCH:-}" \
-  "${EXTRA_ARGS[@]}" \
+  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
   "$IMAGE" bash /repo/kit/inside.sh "$CONTAINER_DUMP" /out

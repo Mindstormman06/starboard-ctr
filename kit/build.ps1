@@ -123,6 +123,9 @@ $Sha.Dispose()
 $Ms.Dispose()
 $Image = if ($env:IMAGE) { $env:IMAGE } else { "sm3dl-kit:2-$KitHash" }
 
+$HostArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+$PlatArgs = if ($HostArch -and $HostArch -ne "AMD64") { @("--platform", "linux/amd64") } else { @() }
+
 $NeedBuild = ($env:REBUILD_IMAGE -eq "1")
 if (-not $NeedBuild) {
     & $Runtime image inspect $Image *> $null
@@ -130,14 +133,14 @@ if (-not $NeedBuild) {
 }
 if ($NeedBuild) {
     Write-Host "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
-    & $Runtime build -q -f (Join-Path $KitDir "Containerfile") -t $Image $KitDir | Out-Null
+    $BuildArgs = @("build") + $PlatArgs + @("-q", "-f", (Join-Path $KitDir "Containerfile"), "-t", $Image, $KitDir)
+    & $Runtime @BuildArgs | Out-Null
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
 }
 
-$RunArgs = @(
-    "run", "--rm",
+$RunArgs = @("run", "--rm") + $PlatArgs + @(
     "-v", "${RepoDir}:/repo:ro",
     "-v", "${OutFull}:/out",
     "-e", "HOME=/out/.work/home",
