@@ -132,6 +132,11 @@ if python3 "$REPO/port/check-pica-shader-inventories.py" --self-test > "$BUILD/c
 else
   echo "  FAIL  check-pica-shader-inventories.py"; tail -10 "$BUILD/check_pica_shader_inventories.log" | sed 's/^/        /'; failed=1
 fi
+if python3 "$REPO/kit/test_kit.py" > "$BUILD/kit_tests.log" 2>&1; then
+  echo "  ok    kit/test_kit.py"
+else
+  echo "  FAIL  kit/test_kit.py"; tail -10 "$BUILD/kit_tests.log" | sed 's/^/        /'; failed=1
+fi
 
 if [ "$WIRING" = 1 ]; then
   # The compile command of a source that is always part of sm3dl_native_game.

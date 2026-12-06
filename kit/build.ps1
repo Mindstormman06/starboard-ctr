@@ -87,13 +87,30 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     Write-Error "This kit needs Docker Desktop (WSL2 backend) or Podman. See kit/README.md."
     exit 2
 }
-
-$Image = if ($env:IMAGE) { $env:IMAGE } else { "sm3dl-kit:2" }
-
-Write-Host "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
-& $Runtime build -q -t $Image $KitDir | Out-Null
+& $Runtime info *> $null
 if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
+    Write-Error "$Runtime is installed, but its engine is not running. Start Docker Desktop (or Podman) first."
+    exit 2
+}
+
+$Sha = [System.Security.Cryptography.SHA256]::Create()
+$KitBytes = [System.IO.File]::ReadAllBytes((Join-Path $KitDir "Containerfile")) +
+            [System.IO.File]::ReadAllBytes((Join-Path $KitDir "fetch-deps.sh"))
+$KitHash = ([System.BitConverter]::ToString($Sha.ComputeHash($KitBytes)) -replace "-", "").ToLowerInvariant().Substring(0, 12)
+$Sha.Dispose()
+$Image = if ($env:IMAGE) { $env:IMAGE } else { "sm3dl-kit:2-$KitHash" }
+
+$NeedBuild = ($env:REBUILD_IMAGE -eq "1")
+if (-not $NeedBuild) {
+    & $Runtime image inspect $Image *> $null
+    if ($LASTEXITCODE -ne 0) { $NeedBuild = $true }
+}
+if ($NeedBuild) {
+    Write-Host "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
+    & $Runtime build -q -f (Join-Path $KitDir "Containerfile") -t $Image $KitDir | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
 }
 
 $RunArgs = @(

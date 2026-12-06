@@ -5,16 +5,49 @@
 #   OUT_DIR  where the SD card folder goes (default: ./out); copy OUT_DIR/sd/switch to your card
 # Needs podman or docker. Everything happens on your computer; nothing is uploaded.
 set -euo pipefail
-KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(dirname "$KIT")
-DUMP=$(realpath "${1:?usage: kit/build.sh DUMP [OUT_DIR]}")
-OUT=$(realpath -m "${2:-$PWD/out}")
-[ -e "$DUMP" ] || { echo "no such file or folder: $DUMP" >&2; exit 2; }
+
+# Portable absolute path helper (works on Linux, macOS BSD, and WSL2 without GNU realpath -m).
+abs_existing() {
+  local target=$1
+  while [ -L "$target" ]; do
+    local dir link
+    dir=$(cd -P "$(dirname "$target")" && pwd -P)
+    link=$(readlink "$target")
+    case "$link" in
+      /*) target=$link ;;
+      *)  target=$dir/$link ;;
+    esac
+  done
+  if [ -d "$target" ]; then
+    (cd -P "$target" && pwd -P)
+  else
+    printf '%s/%s\n' "$(cd -P "$(dirname "$target")" && pwd -P)" "$(basename "$target")"
+  fi
+}
+
+DUMP_ARG=${1:?usage: kit/build.sh DUMP [OUT_DIR]}
+[ -e "$DUMP_ARG" ] || { echo "no such file or folder: $DUMP_ARG" >&2; exit 2; }
+DUMP=$(abs_existing "$DUMP_ARG")
+OUT_ARG=${2:-$PWD/out}
+mkdir -p "$OUT_ARG"
+OUT=$(cd "$OUT_ARG" && pwd -P)
+
 if command -v podman > /dev/null; then C=podman; USERNS="--userns=keep-id"
 elif command -v docker > /dev/null; then C=docker; USERNS="--user $(id -u):$(id -g)"
 else echo "the kit needs podman or docker (see kit/README.md)" >&2; exit 2; fi
-IMAGE=${IMAGE:-sm3dl-kit:2}
-mkdir -p "$OUT"
+if ! "$C" info > /dev/null 2>&1; then
+  echo "$C is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+  exit 2
+fi
+
+if command -v sha256sum > /dev/null; then
+  KIT_HASH=$(cat "$KIT/Containerfile" "$KIT/fetch-deps.sh" | sha256sum | cut -c1-12)
+else
+  KIT_HASH=$(cat "$KIT/Containerfile" "$KIT/fetch-deps.sh" | shasum -a 256 | cut -c1-12)
+fi
+IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
 # Disk: the image (about 3 GB), the game files (about 0.6 GB) and the build (about 3 GB).
 free_gb=$(df -Pk "$OUT" | awk 'NR==2{print int($4/1048576)}')
 if [ "${free_gb:-0}" -lt 8 ]; then
@@ -30,27 +63,39 @@ if [ -z "${JOBS:-}" ]; then
   JOBS=$(( threads < by_mem ? threads : by_mem ))
   echo "Using $JOBS parallel jobs ($threads threads, $((mem_mb / 1024)) GB memory available; JOBS=N to change)."
 fi
-echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
-$C build -q -t "$IMAGE" "$KIT" > /dev/null
-DUMP_DIR=$(dirname "$DUMP")
+if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
+  echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
+  $C build -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
+fi
+
 EXTRA_ARGS=()
+if [ -d "$DUMP" ]; then
+  EXTRA_ARGS+=(-v "$DUMP:/dump:ro")
+  CONTAINER_DUMP="/dump"
+else
+  DUMP_DIR=$(dirname "$DUMP")
+  EXTRA_ARGS+=(-v "$DUMP_DIR:/dump:ro")
+  CONTAINER_DUMP="/dump/$(basename "$DUMP")"
+fi
 if [ -n "${PREBUILT_DIR:-}" ]; then
-  PREBUILT_ABS=$(realpath "$PREBUILT_DIR")
-  [ -d "$PREBUILT_ABS" ] || { echo "no such prebuilt runtime folder: $PREBUILT_DIR" >&2; exit 2; }
+  [ -d "$PREBUILT_DIR" ] || { echo "no such prebuilt runtime folder: $PREBUILT_DIR" >&2; exit 2; }
+  PREBUILT_ABS=$(abs_existing "$PREBUILT_DIR")
   EXTRA_ARGS+=(-v "$PREBUILT_ABS:/prebuilt:ro" -e PREBUILT_DIR=/prebuilt)
 fi
 if [ -n "${PROFILE_DIR:-}" ]; then
-  PROFILE_ABS=$(realpath "$PROFILE_DIR")
-  [ -d "$PROFILE_ABS" ] || { echo "no such PGO profile folder: $PROFILE_DIR" >&2; exit 2; }
+  [ -d "$PROFILE_DIR" ] || { echo "no such PGO profile folder: $PROFILE_DIR" >&2; exit 2; }
+  PROFILE_ABS=$(abs_existing "$PROFILE_DIR")
   EXTRA_ARGS+=(-v "$PROFILE_ABS:/pgo-profile:ro" -e PROFILE_DIR=/pgo-profile)
 fi
 if [ -n "${PROFILE_ARCHIVE:-}" ]; then
-  PROFILE_ARCH_ABS=$(realpath "$PROFILE_ARCHIVE")
-  [ -f "$PROFILE_ARCH_ABS" ] || { echo "no such PGO profile archive: $PROFILE_ARCHIVE" >&2; exit 2; }
+  [ -f "$PROFILE_ARCHIVE" ] || { echo "no such PGO profile archive: $PROFILE_ARCHIVE" >&2; exit 2; }
+  PROFILE_ARCH_ABS=$(abs_existing "$PROFILE_ARCHIVE")
   EXTRA_ARGS+=(-v "$PROFILE_ARCH_ABS:/pgo-profile.tar.zst:ro" -e PROFILE_ARCHIVE=/pgo-profile.tar.zst)
 fi
 exec $C run --rm $USERNS --security-opt label=disable \
-  -v "$REPO:$REPO:ro" -v "$DUMP_DIR:$DUMP_DIR:ro" -v "$OUT:$OUT" -e HOME="$OUT/.work/home" \
+  -v "$REPO:/repo:ro" -v "$OUT:/out" \
+  -e HOME="/out/.work/home" \
+  -e HOST_OUT_DISPLAY="$OUT" \
   -e JOBS="$JOBS" \
   -e NO_PREBUILT="${NO_PREBUILT:-}" \
   -e PREBUILT_URL="${PREBUILT_URL:-}" \
@@ -62,4 +107,4 @@ exec $C run --rm $USERNS --security-opt label=disable \
   -e WHOLE_AOT_EXTRA_FLAGS="${WHOLE_AOT_EXTRA_FLAGS:-}" \
   -e WHOLE_AOT_PCH="${WHOLE_AOT_PCH:-}" \
   "${EXTRA_ARGS[@]}" \
-  "$IMAGE" bash "$KIT/inside.sh" "$DUMP" "$OUT"
+  "$IMAGE" bash /repo/kit/inside.sh "$CONTAINER_DUMP" /out
