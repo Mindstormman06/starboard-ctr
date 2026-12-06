@@ -3858,14 +3858,15 @@ void CtrSingleScreenComposer::FinishFrame(const Sm3dlPicaDisplayTransfer& lowerT
                      static_cast<unsigned long long>(mStats.Resets),
                      static_cast<unsigned long long>(mStats.CutsceneBarFrames));
         std::fprintf(stderr, "  measure memo: hits=%llu misses=%llu corner_calls=%llu corner_direct=%llu large=%llu "
-                     "far_sampled=%llu flat_far_skipped=%llu\n",
+                     "far_sampled=%llu flat_far_skipped=%llu version_hits=%llu\n",
                      static_cast<unsigned long long>(mMeasureMemoHits),
                      static_cast<unsigned long long>(mMeasureMemoMisses),
                      static_cast<unsigned long long>(mMeasureCornerCalls),
                      static_cast<unsigned long long>(mMeasureCornerDirect),
                      static_cast<unsigned long long>(mMeasureLargeDraws),
                      static_cast<unsigned long long>(mMeasureFarSampled),
-                     static_cast<unsigned long long>(mFlatFarSkipped));
+                     static_cast<unsigned long long>(mFlatFarSkipped),
+                     static_cast<unsigned long long>(mMeasureVersionHits));
         // Vertex programs evaluated on the CPU, by place: the measurement, the
         // fade search (probe, first pass, one pass per uniform row), a
         // vertex colour, the flat rows.
