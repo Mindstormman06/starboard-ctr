@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # build-uam.sh OUT_DIR: builds UAM (deko3d's shader compiler, github.com/devkitPro/uam) as a Switch
 # static library for compiling shaders on the console (gfx_deko3d_shaders.h, SM3DL_HAVE_UAM).
-# Output: OUT_DIR/include/uam_api.h and OUT_DIR/lib/libuam.a, with only uam_compile_dksh and
-# uam_free global (UAM is a mesa fork, and the port also links mesa's GL driver for its OpenGL
+# Output: OUT_DIR/include/uam_api.h and OUT_DIR/lib/libuam.a, with every symbol UAM defines
+# renamed (uamx_ prefix) and made local except uam_compile_dksh and uam_free (UAM is a mesa fork, and the port also links mesa's GL driver for its OpenGL
 # renderer). Configure the Switch build with -DSM3DL_UAM_DIR=OUT_DIR.
 # Needs podman (or CONTAINER=docker) and the port's toolchain image (port/Containerfile).
 set -euo pipefail
@@ -23,7 +23,11 @@ $CONTAINER run --rm --userns=keep-id --security-opt label=disable -v "$WORK:$WOR
   ninja -C '$WORK/build' -j\$(nproc) > '$WORK/ninja.log'
   B=/opt/devkitpro/devkitA64/bin/aarch64-none-elf
   \$B-ld -r --whole-archive '$WORK/build/libuam.a' -o '$WORK/uam_all.o'
-  \$B-objcopy --localize-hidden '$WORK/uam_all.o'
+  # Every symbol UAM defines gets a prefix (the linker merges COMDAT groups - vtables, inline
+  # functions - by name, local or not), then all but the API are made local.
+  \$B-nm --defined-only '$WORK/uam_all.o' | awk '{print \$3}' | grep -v -x -e uam_compile_dksh -e uam_free -e '' | sort -u | awk '{print \$1\" uamx_\"\$1}' > '$WORK/rename.txt'
+  \$B-objcopy --redefine-syms='$WORK/rename.txt' '$WORK/uam_all.o'
+  \$B-objcopy --keep-global-symbol=uam_compile_dksh --keep-global-symbol=uam_free '$WORK/uam_all.o'
   mkdir -p '$OUT/include' '$OUT/lib'; rm -f '$OUT/lib/libuam.a'
   \$B-gcc-ar rcs '$OUT/lib/libuam.a' '$WORK/uam_all.o'
   cp '$WORK/uam/source/uam_api.h' '$OUT/include/'
