@@ -42,6 +42,35 @@
 #include <thread>
 #include <vector>
 
+namespace Sm3dlNativeGame {
+
+struct CtrSingleScreenMeasureTestHook {
+    static CtrSingleScreenComposer::NdcBounds MeasureNdc(
+        const CtrSingleScreenComposer& composer,
+        const std::array<uint32_t, 0x300>& registers,
+        const Sm3dlPicaShaderState& shader,
+        const std::array<std::array<float, 4>, 96>& floatUniforms,
+        const std::array<std::array<float, 4>, 16>& defaultAttrs,
+        bool indexed,
+        const Sm3dlPicaDecodedDrawState& state,
+        bool cornersOnly) {
+        const CtrSingleScreenComposer::DrawView view{
+            registers, shader, floatUniforms, defaultAttrs, indexed, nullptr};
+        return composer.MeasureNdc(view, state, cornersOnly);
+    }
+    static void AdvanceFrame(CtrSingleScreenComposer& composer) noexcept {
+        ++composer.mStats.Frames;
+    }
+    static uint64_t Hits(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureMemoHits;
+    }
+    static uint64_t Misses(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mMeasureMemoMisses;
+    }
+};
+
+} // namespace Sm3dlNativeGame
+
 namespace {
 
 using namespace Sm3dlNativeGame;
@@ -1504,6 +1533,375 @@ void RunRenderStepBenchmark(size_t totalDraws) {
     (void)workerWaitNs;
 }
 
+void RunMeasureNdcBenchmark(size_t totalDraws) {
+    namespace Asm = PicaVertexProgramTestAssembler;
+    setenv("SM3DL_SINGLE_SCREEN_CLIP", "0", 1);
+    setenv("SM3DL_WITHHOLD_RAW_COPIES", "0", 1);
+
+    constexpr uint32_t kGuestBase = 0x14000000U;
+    constexpr uint32_t kPhysBase = 0x20000000U;
+    constexpr uint32_t kMemSize = 0x00800000U;
+    constexpr uint32_t kVtxBaseOffset = 0x00010000U;
+    constexpr uint32_t kIdxBaseOffset = 0x00080000U;
+    constexpr uint32_t kTexOffset = 0x000C0000U;
+    constexpr uint32_t kColorOffset = 0x00100000U;
+    constexpr uint32_t kDepthOffset = 0x00180000U;
+    constexpr uint32_t kLowerTransferInOffset = kColorOffset + 80U * 240U * 4U;
+    constexpr uint32_t kLeftFbOffset = 0x00400000U;
+    constexpr uint32_t kLowerFbOffset = 0x00600000U;
+    constexpr uint32_t kTargetBytes = 240U * 400U * 4U;
+    constexpr uint32_t kUpperTransferSize = 240U | (400U << 16U);
+    constexpr uint32_t kLowerTransferSize = 240U | (320U << 16U);
+
+    NativeA32Memory memory;
+    std::string error;
+    Require(memory.MapRegion({"fcram", kGuestBase, kMemSize, true, false}, &error), error);
+    const std::vector<uint8_t> texBytes(8U * 8U * 4U, 0xFFU);
+    Require(memory.WriteBytes(kGuestBase + kTexOffset, texBytes), "write tex");
+
+    // 4 vertex programs reading 10, 20, 30, and 40 float uniform rows (c20..c20+R-1)
+    // plus c1/c2 for 2D clip placement.
+    constexpr std::array<uint32_t, 4> kReadRowCounts{10U, 20U, 30U, 40U};
+    std::array<Sm3dlPicaShaderState, 4> programs{};
+    for (size_t p = 0; p < programs.size(); ++p) {
+        auto& sh = programs[p];
+        sh.Swizzles[0] = Asm::Descriptor("xyzw");
+        sh.Swizzles[1] = Asm::Descriptor("xy", "yxyx", "xzxz", "ywyw");
+        sh.Swizzles[2] = Asm::Descriptor("zw");
+        sh.Swizzles[3] = Asm::Descriptor("x", "xxxx");
+        sh.SwizzleWordCount = 4U;
+        size_t pc = 0U;
+        // Accumulate R uniform rows (c20..c(20+R-1)) into r2; scaled by c3 (=0)
+        // so clip bounds stay strictly inside the target Course HUD regions
+        // while every uniform row is genuinely read and tracked.
+        // PICA Format 1 requires 7-bit C(...) in src1 and 5-bit R/V in src2.
+        if (p == 3U) {
+            sh.Program[pc++] = Asm::F1(Asm::MOVA, 0, Asm::C(3), 0, 3);
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(2), Asm::C(20U), 0, 0, Asm::A0X);
+        } else {
+            sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(2), Asm::C(20U), 0, 0);
+        }
+        for (uint32_t r = 1U; r < kReadRowCounts[p]; ++r) {
+            sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::C(20U + r), Asm::R(2), 0);
+        }
+        // Fold v1 and v2 so active input registers are genuinely live.
+        sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::R(2), Asm::V(1), 0);
+        sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(2), Asm::R(2), Asm::V(2), 0);
+        sh.Program[pc++] = Asm::F1(Asm::MUL, Asm::R(2), Asm::C(3), Asm::R(2), 0);
+        sh.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(3), Asm::C(1), Asm::R(2), 0);
+        sh.Program[pc++] = Asm::Mad(Asm::O(0), Asm::V(0), Asm::C(1), Asm::R(3), 1);
+        sh.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+        sh.Program[pc++] = Asm::F2(Asm::END, 0, 0);
+        sh.ProgramWordCount = pc;
+        sh.FloatUniforms[1] = {-1.0F / 120.0F, 1.0F, -1.0F / 160.0F, 1.0F};
+        sh.FloatUniforms[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+        sh.FloatUniforms[3] = {0.0F, 0.0F, 0.0F, 0.0F};
+        for (uint32_t r = 0U; r < 40U; ++r) {
+            sh.FloatUniforms[20U + r] = {
+                static_cast<float>(r + 1U) * 0.01F,
+                static_cast<float>(p + 1U) * 0.02F,
+                0.5F,
+                1.0F,
+            };
+        }
+    }
+
+    // Build 30 distinct lower HUD sprites: 6..36 vertices, 2 or 3 active
+    // input registers, mix of indexed 16-bit and non-indexed, reading 10..40
+    // uniform rows. Place sprites across Course HUD regions so the composer
+    // recognizes Course scene and relocates them.
+    constexpr size_t kSpritesPerFrame = 30U;
+    struct Rect { float Left, Top, Right, Bottom; };
+    constexpr std::array<Rect, 8> kCourseAnchors{{
+        {0.0F, 0.0F, 320.0F, 240.0F},     // Backdrop
+        {0.0F, 0.0F, 320.0F, 43.0F},      // StripBackground
+        {10.0F, 8.0F, 95.0F, 36.0F},      // LevelLabel
+        {112.0F, 6.0F, 205.0F, 38.0F},    // StarMedals
+        {220.0F, 6.0F, 312.0F, 38.0F},    // Lives
+        {78.0F, 49.0F, 242.0F, 215.0F},   // ReserveBox
+        {4.0F, 180.0F, 60.0F, 236.0F},    // CameraLeft
+        {260.0F, 180.0F, 316.0F, 236.0F}, // CameraRight
+    }};
+
+    struct SpriteDraw {
+        std::array<uint32_t, 0x300> Registers{};
+        Sm3dlPicaRegisterFile PagedRegisters;
+        Sm3dlPicaShaderState Shader;
+        std::array<std::array<float, 4>, 96> FlatFloats{};
+        std::array<std::array<float, 4>, 16> DefaultAttrs{};
+        Sm3dlPicaFogLutState FogLut;
+        Sm3dlPicaProcTexLutState ProcTexLuts;
+        std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
+        bool Indexed = false;
+    };
+
+    auto lightingLuts = std::make_shared<Sm3dlPicaLightingLutState>();
+    lightingLuts->ContentHash = ComputeSm3dlPicaLightingLutContentHash(*lightingLuts);
+    lightingLuts->ContentHashAvailable = true;
+
+    auto makeSprite = [&](size_t idx, bool upper) -> SpriteDraw {
+        SpriteDraw s;
+        s.LightingLuts = lightingLuts;
+        for (auto& a : s.DefaultAttrs) a = {0.0F, 0.0F, 0.0F, 1.0F};
+        const Rect rect = upper ? Rect{0.0F, 0.0F, 320.0F, 240.0F}
+                                : kCourseAnchors[idx < 8U ? idx : (2U + (idx % 3U))];
+        const uint32_t vtxCount = upper ? 6U : static_cast<uint32_t>(6U * (1U + (idx % 6U))); // 6..36
+        const bool threeAttrs = !upper && ((idx & 1U) != 0U);
+        const bool useDefaultAttr = !upper && ((idx % 5U) == 4U);
+        s.Indexed = !upper && ((idx % 3U) != 0U);
+
+        // Stride: attr0 float3 (12B) + attr1 float4 (16B) + optional attr2 float4 (16B)
+        const uint32_t stride = threeAttrs && !useDefaultAttr ? 44U : 28U;
+        const uint32_t vtxOffset = kVtxBaseOffset + static_cast<uint32_t>(idx) * 0x1000U;
+        const uint32_t idxOffset = kIdxBaseOffset + static_cast<uint32_t>(idx) * 0x200U;
+        std::vector<uint8_t> vb(static_cast<size_t>(vtxCount) * stride, 0U);
+        const std::array<std::array<float, 2>, 6> corners{{
+            {rect.Left, rect.Top},
+            {rect.Right, rect.Top},
+            {rect.Left, rect.Bottom},
+            {rect.Left, rect.Bottom},
+            {rect.Right, rect.Top},
+            {rect.Right, rect.Bottom},
+        }};
+        for (uint32_t v = 0U; v < vtxCount; ++v) {
+            const auto& c = corners[v % 6U];
+            const float x = c[0] + static_cast<float>(v / 6U) * 0.25F;
+            const float y = c[1];
+            uint8_t* dst = vb.data() + static_cast<size_t>(v) * stride;
+            const std::array<float, 3> pos{x, y, 0.0F};
+            const std::array<float, 4> uv{static_cast<float>(v) * 0.1F, 0.25F, 0.5F, 1.0F};
+            std::memcpy(dst, pos.data(), 12U);
+            std::memcpy(dst + 12U, uv.data(), 16U);
+            if (stride == 44U) {
+                const std::array<float, 4> extra{1.0F, 0.5F, 0.25F, 1.0F};
+                std::memcpy(dst + 28U, extra.data(), 16U);
+            }
+        }
+        Require(memory.WriteBytes(kGuestBase + vtxOffset, vb), "write sprite vb");
+        if (s.Indexed) {
+            std::vector<uint16_t> ib(vtxCount);
+            for (uint32_t v = 0U; v < vtxCount; ++v) ib[v] = static_cast<uint16_t>(v);
+            Require(memory.WriteBytes(
+                        kGuestBase + idxOffset,
+                        {reinterpret_cast<const uint8_t*>(ib.data()), ib.size() * sizeof(uint16_t)}),
+                    "write sprite ib");
+        }
+
+        auto& r = s.Registers;
+        r[0x041U] = EncodeFloat24Bench(120.0F);
+        r[0x042U] = 0U;
+        r[0x043U] = EncodeFloat24Bench(upper ? 200.0F : 160.0F);
+        r[0x044U] = 0U;
+        r[0x04FU] = 1U;
+        r[0x050U] = 0x03020100U;
+        r[0x080U] = 1U;
+        r[0x082U] = (8U << 16U) | 8U;
+        r[0x085U] = (kPhysBase + kTexOffset) >> 3U;
+        r[0x08EU] = 0U;
+        r[0x113U] = 0xFU;
+        r[0x115U] = 3U;
+        r[0x116U] = 3U;
+        r[0x117U] = 0U;
+        r[0x11CU] = (kPhysBase + kDepthOffset) >> 3U;
+        r[0x11DU] = (kPhysBase + kColorOffset) >> 3U;
+        r[0x11EU] = 240U | (399U << 12U) | (1U << 24U);
+        r[0x200U] = kPhysBase >> 3U;
+        // attr0: Float x 3 (0xB), attr1: Float x 4 (0xF), attr2: Float x 4 (0xF)
+        r[0x201U] = threeAttrs ? 0x00000FFBU : 0x000000FBU;
+        const uint32_t attrCountMinus1 = threeAttrs ? 2U : 1U;
+        const uint32_t defaultMask = (threeAttrs && useDefaultAttr) ? (1U << 2U) : 0U;
+        r[0x202U] = (attrCountMinus1 << 28U) | (defaultMask << 16U);
+        r[0x203U] = vtxOffset;
+        r[0x204U] = (stride == 44U) ? 0x00000210U : 0x00000010U;
+        const uint32_t loaderComps = (stride == 44U) ? 3U : 2U;
+        r[0x205U] = (stride << 16U) | (loaderComps << 28U);
+        r[0x227U] = s.Indexed ? (0x80000000U | idxOffset) : 0U;
+        r[0x228U] = vtxCount;
+        r[0x22AU] = 0U;
+        r[0x25EU] = 0U;
+        r[0x2B9U] = attrCountMinus1;
+        r[0x2BAU] = 0U;
+        r[0x2BBU] = threeAttrs ? 0x00000210U : 0x00000010U;
+        r[0x2BDU] = 1U;
+        s.PagedRegisters = r;
+        s.Shader = programs[idx % programs.size()];
+        // Give each sprite slightly distinct uniform values in c20.w so entries
+        // are distinct per sprite.
+        s.Shader.FloatUniforms[20] = {
+            static_cast<float>(idx + 1U) * 0.01F,
+            0.02F,
+            0.5F,
+            static_cast<float>(idx + 1U),
+        };
+        s.Shader.FloatUniforms.CopyTo(s.FlatFloats);
+        return s;
+    };
+
+    const SpriteDraw upperDraw = makeSprite(31U, true);
+    std::vector<SpriteDraw> lowerDraws;
+    lowerDraws.reserve(kSpritesPerFrame);
+    for (size_t i = 0; i < kSpritesPerFrame; ++i) {
+        lowerDraws.push_back(makeSprite(i, false));
+    }
+
+    auto runCase = [&](const char* label, bool withMoving) {
+        Sm3dlPicaPhysicalMemoryView physView(
+            memory, {Sm3dlPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, kMemSize}});
+        Sm3dlNativePicaSubmissionQueue queue(physView, true);
+        queue.SetLeanCapture(true);
+        CtrSingleScreenComposer composer(queue, physView);
+        composer.SetDropRightEye(true);
+
+        auto submitSprite = [&](const SpriteDraw& s) {
+            Sm3dlPicaDrawPacketSource src{};
+            src.Indexed = s.Indexed;
+            src.Registers = &s.Registers;
+            src.PagedRegisters = &s.PagedRegisters;
+            src.VertexShader = &s.Shader;
+            src.VertexFloatUniforms = &s.FlatFloats;
+            src.GeometryShader = &s.Shader;
+            src.FogLut = &s.FogLut;
+            src.ProcTexLuts = &s.ProcTexLuts;
+            src.LightingLuts = s.LightingLuts;
+            src.DefaultAttributes = &s.DefaultAttrs;
+            Require(composer.SubmitDrawPacketSource(src, &error), error);
+        };
+        auto submitFill = [&]() {
+            Sm3dlPicaMemoryFillCommand fill{};
+            fill.Fills[0] = {kGuestBase + kColorOffset, kGuestBase + kColorOffset + kTargetBytes, 0x11223344U, 0x0201U};
+            fill.Fills[1] = {kGuestBase + kDepthOffset, kGuestBase + kDepthOffset + kTargetBytes, 0x00FFFFFFU, 0x0201U};
+            bool deferred = false;
+            Require(composer.SubmitMemoryFill(fill, &deferred, &error), error);
+        };
+        auto submitTransfer = [&](uint32_t inGuest, uint32_t outGuest, uint32_t size) {
+            bool deferred = false;
+            bool suppressed = false;
+            Require(composer.SubmitDisplayTransfer({inGuest, outGuest, size, size, 0U, 0U},
+                                                   &deferred, &error, &suppressed),
+                    error);
+        };
+
+        std::vector<Sm3dlPicaDrawSubmission> drainedDraws;
+        std::vector<Sm3dlPicaCompletionSubmission> drainedCompletions;
+        std::vector<Sm3dlPicaDisplayTransferSubmission> drainedTransfers;
+        std::vector<Sm3dlPicaMemoryFillSubmission> drainedFills;
+        uint64_t sink = 0U;
+
+        auto runFrame = [&](size_t frameIdx) -> size_t {
+            submitFill();
+            submitSprite(upperDraw);
+            submitTransfer(kGuestBase + kColorOffset, kGuestBase + kLeftFbOffset, kUpperTransferSize);
+            submitFill();
+            for (size_t i = 0; i < kSpritesPerFrame; ++i) {
+                if (withMoving && i >= kSpritesPerFrame - 3U) {
+                    const float val = 10.0F + static_cast<float>(frameIdx) * 0.001F + static_cast<float>(i);
+                    lowerDraws[i].FlatFloats[20][0] = val;
+                    lowerDraws[i].Shader.FloatUniforms[20] = lowerDraws[i].FlatFloats[20];
+                }
+                submitSprite(lowerDraws[i]);
+            }
+            submitTransfer(kGuestBase + kLowerTransferInOffset, kGuestBase + kLowerFbOffset, kLowerTransferSize);
+            queue.TakePendingAll(drainedDraws, drainedCompletions, drainedTransfers, drainedFills);
+            for (const auto& d : drainedDraws) {
+                uint32_t v0 = 0U;
+                std::memcpy(&v0, &d.State.Viewport.HalfWidth, 4U);
+                sink = (sink * 1315423911ULL) ^ v0 ^ static_cast<uint64_t>(d.State.Viewport.CornerX) ^
+                       (static_cast<uint64_t>(d.State.Viewport.CornerY) << 16U);
+            }
+            drainedDraws.clear();
+            drainedCompletions.clear();
+            drainedTransfers.clear();
+            drainedFills.clear();
+            return kSpritesPerFrame;
+        };
+
+        // Warmup 4 frames so Course scene is learned and memo entries settle.
+        for (size_t f = 0; f < 4U; ++f) (void)runFrame(f);
+        Require(composer.Stats().ComposedFrames > 0U && composer.Stats().RelocatedDraws > 0U,
+                "measure_ndc benchmark did not compose/relocate Course HUD draws");
+
+        const size_t frames = std::max<size_t>((totalDraws + kSpritesPerFrame - 1U) / kSpritesPerFrame, 10U);
+        const auto start = Clock::now();
+        size_t measuredSprites = 0U;
+        for (size_t f = 0; f < frames; ++f) {
+            measuredSprites += runFrame(f + 4U);
+        }
+        const auto elapsedNs =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        std::printf("%-28s %8.1f ns/sprite  (%zu lower sprites across %zu frames, relocated=%llu, sink=%llx)\n",
+                    label,
+                    static_cast<double>(elapsedNs) / static_cast<double>(measuredSprites),
+                    measuredSprites, frames,
+                    static_cast<unsigned long long>(composer.Stats().RelocatedDraws),
+                    static_cast<unsigned long long>(sink & 0xFFFFFFFFULL));
+    };
+
+    runCase("measure_ndc_composer_hits", false);
+    runCase("measure_ndc_composer_27_3", true);
+
+    // Direct MeasureNdc loop (isolates MeasureNdc hit/miss cost without queue submission).
+    auto runDirectCase = [&](const char* label, bool withMoving) {
+        Sm3dlPicaPhysicalMemoryView physView(
+            memory, {Sm3dlPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, kMemSize}});
+        Sm3dlNativePicaSubmissionQueue queue(physView, true);
+        CtrSingleScreenComposer composer(queue, physView);
+
+        std::vector<Sm3dlPicaDecodedDrawState> states(kSpritesPerFrame);
+        for (size_t i = 0; i < kSpritesPerFrame; ++i) {
+            Require(DecodeSm3dlPicaDrawState(lowerDraws[i].Registers, lowerDraws[i].Indexed, states[i], &error),
+                    error);
+        }
+
+        auto callSprite = [&](size_t i, size_t frameIdx) -> uint64_t {
+            if (withMoving && i >= kSpritesPerFrame - 3U) {
+                const float val = 10.0F + static_cast<float>(frameIdx) * 0.001F + static_cast<float>(i);
+                lowerDraws[i].FlatFloats[20][0] = val;
+            }
+            const auto bounds = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, lowerDraws[i].Registers, lowerDraws[i].Shader, lowerDraws[i].FlatFloats,
+                lowerDraws[i].DefaultAttrs, lowerDraws[i].Indexed, states[i], false);
+            Require(bounds.Known, "direct measure_ndc bounds not known");
+            uint32_t x0 = 0U, y0 = 0U, x1 = 0U, y1 = 0U;
+            std::memcpy(&x0, &bounds.MinX, 4U);
+            std::memcpy(&y0, &bounds.MinY, 4U);
+            std::memcpy(&x1, &bounds.MaxX, 4U);
+            std::memcpy(&y1, &bounds.MaxY, 4U);
+            return (uint64_t{x0} ^ (uint64_t{y0} << 16U)) + (uint64_t{x1} ^ (uint64_t{y1} << 24U));
+        };
+
+        // Warmup 4 frames so all 30 sprites enter the memo.
+        for (size_t f = 0; f < 4U; ++f) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            for (size_t i = 0; i < kSpritesPerFrame; ++i) (void)callSprite(i, f);
+        }
+
+        const uint64_t hitsBefore = CtrSingleScreenMeasureTestHook::Hits(composer);
+        const uint64_t missesBefore = CtrSingleScreenMeasureTestHook::Misses(composer);
+        const size_t frames = std::max<size_t>((totalDraws + kSpritesPerFrame - 1U) / kSpritesPerFrame, 10U);
+        uint64_t sink = 0U;
+        const auto start = Clock::now();
+        for (size_t f = 0; f < frames; ++f) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            for (size_t i = 0; i < kSpritesPerFrame; ++i) {
+                sink = (sink * 1315423911ULL) ^ callSprite(i, f + 4U);
+            }
+        }
+        const auto elapsedNs =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        const size_t totalCalls = frames * kSpritesPerFrame;
+        std::printf("%-28s %8.1f ns/call    (%zu calls across %zu frames, hits=%llu, misses=%llu, sink=%llx)\n",
+                    label,
+                    static_cast<double>(elapsedNs) / static_cast<double>(totalCalls),
+                    totalCalls, frames,
+                    static_cast<unsigned long long>(CtrSingleScreenMeasureTestHook::Hits(composer) - hitsBefore),
+                    static_cast<unsigned long long>(CtrSingleScreenMeasureTestHook::Misses(composer) - missesBefore),
+                    static_cast<unsigned long long>(sink & 0xFFFFFFFFULL));
+    };
+
+    runDirectCase("measure_ndc_direct_hits", false);
+    runDirectCase("measure_ndc_direct_27_3", true);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1533,6 +1931,8 @@ int main(int argc, char** argv) {
         RunPipelineBenchmark(plans);
     } else if (mode == "gx") {
         RunGxWorkerBenchmark(plans);
+    } else if (mode == "measure_ndc") {
+        RunMeasureNdcBenchmark(plans);
     } else if (mode == "rigid") {
         RunRigidInterpBenchmark(plans);
     } else if (mode == "render_step") {
@@ -1544,10 +1944,11 @@ int main(int argc, char** argv) {
         RunPlanBenchmark(plans, copyCallersMode);
         RunPipelineBenchmark(plans);
         RunGxWorkerBenchmark(plans);
+        RunMeasureNdcBenchmark(plans);
         RunRigidInterpBenchmark(plans);
         RunRenderStepBenchmark(plans);
     } else {
-        Fail("unknown --mode (expected plan, pipeline, gx, rigid, render_step, both or all)");
+        Fail("unknown --mode (expected plan, pipeline, gx, measure_ndc, rigid, render_step, both or all)");
     }
     return 0;
 }

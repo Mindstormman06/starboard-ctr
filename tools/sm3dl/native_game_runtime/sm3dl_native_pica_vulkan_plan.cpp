@@ -62,8 +62,8 @@ size_t AlignUp(size_t value, size_t alignment) {
 }
 
 template <typename Submission>
-auto FindResource(Submission& submission, Sm3dlPicaResourceKind kind,
-                  uint8_t slot = 0) -> decltype(submission.Resources.data()) {
+inline auto FindResource(Submission& submission, Sm3dlPicaResourceKind kind,
+                         uint8_t slot = 0) -> decltype(submission.Resources.data()) {
     for (auto& resource : submission.Resources) {
         if (resource.Kind == kind && resource.Slot == slot) {
             return &resource;
@@ -170,6 +170,18 @@ uint64_t DefaultFixedBindingHash() noexcept {
   return hash;
 }
 
+// Unowned aliasing shared_ptr (null control block) pointing to immortal static
+// bytes: copying and destroying it across worker and render threads performs
+// zero atomic refcount updates and zero guard checks.
+const std::vector<uint8_t> kDefaultFixedBindingBytes = [] {
+  const std::array<float, 4> zeroOne{0.0F, 0.0F, 0.0F, 1.0F};
+  std::vector<uint8_t> bytes(sizeof(zeroOne));
+  std::memcpy(bytes.data(), zeroOne.data(), sizeof(zeroOne));
+  return bytes;
+}();
+const std::shared_ptr<const std::vector<uint8_t>> kDefaultFixedBindingShared(
+    std::shared_ptr<void>{}, &kDefaultFixedBindingBytes);
+
 uint16_t ComputeFullNonZeroLoaderMask(
     const std::array<Sm3dlPicaVertexLoaderState, 12>& loaders) noexcept {
     static_assert(offsetof(Sm3dlPicaVertexLoaderState, DataOffset) == 0U);
@@ -197,7 +209,8 @@ void ResolveRasterAndPipelineIds(
     const Sm3dlPicaDecodedDrawState& state,
     uint64_t vertexProgramId,
     uint64_t fragmentProgramId,
-    Sm3dlPicaVulkanShaderSourceCache& shaderCache,
+    Sm3dlPicaVulkanShaderSourceCache::L1Tables& l1,
+    bool useNewCaches,
     uint64_t& rasterStateIdOut,
     uint64_t& pipelineIdOut,
     uint16_t* fullNonZeroLoaderMaskOut = nullptr) {
@@ -357,19 +370,17 @@ void ResolveRasterAndPipelineIds(
         return true;
     };
 
-    const bool useNewCaches = Fast::PicaAbCycle::UseNewCaches();
+    const size_t pipelineMask =
+        useNewCaches
+            ? (Sm3dlPicaVulkanShaderSourceCache::kPipelineIdCacheSlots - 1U)
+            : 63U;
     const auto resolvePipeline = [&](uint64_t rasterId) noexcept -> uint64_t {
-        if (!useNewCaches) {
-            return BuildSm3dlPicaCanonicalPipelineId(
-                vertexProgramId, fragmentProgramId, rasterId);
-        }
         constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
         constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
         const uint64_t ph =
             MixPlanHash64(vertexProgramId ^ (fragmentProgramId * kMul1) ^
                           (rasterId * kMul2));
-        auto& pSlot = shaderCache.PipelineIdCache[
-            ph & (Sm3dlPicaVulkanShaderSourceCache::kPipelineIdCacheSlots - 1U)];
+        auto& pSlot = l1.PipelineIdCache[ph & pipelineMask];
         if (pSlot.PipelineId != 0U &&
             pSlot.VertexProgramId == vertexProgramId &&
             pSlot.FragmentProgramId == fragmentProgramId &&
@@ -382,12 +393,13 @@ void ResolveRasterAndPipelineIds(
         return id;
     };
 
-    if (useNewCaches &&
-        shaderCache.LastRasterSlot <
-            Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots) {
-        const auto& lastSlot =
-            shaderCache.RasterStateCache[shaderCache.LastRasterSlot];
-        if (lastSlot.Scalars[0] == scalars[0] &&
+    const uint32_t activeRasterSlots = static_cast<uint32_t>(
+        useNewCaches ? Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots
+                     : Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSets);
+    if (l1.LastRasterSlot < activeRasterSlots) {
+        const auto& lastSlot = l1.RasterStateCache[l1.LastRasterSlot];
+        if (lastSlot.Meta == meta &&
+            lastSlot.Scalars[0] == scalars[0] &&
             lastSlot.Scalars[1] == scalars[1] &&
             lastSlot.Scalars[2] == scalars[2] &&
             matchesRasterSlot(lastSlot)) {
@@ -421,40 +433,43 @@ void ResolveRasterAndPipelineIds(
     const uint64_t h = (h0 ^ (h1 >> 17U)) ^ (h2 * 0xBF58476D1CE4E5B9ULL) ^
                        ((h3 ^ meta) * 0x94D049BB133111EBULL);
 
-    const size_t setIdx = static_cast<size_t>(
-        MixPlanHash64(h) &
-        (Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSets - 1U));
-    const uint32_t baseSlot = static_cast<uint32_t>(
-        setIdx * Sm3dlPicaVulkanShaderSourceCache::kRasterCacheWays);
-    auto& slot0 = shaderCache.RasterStateCache[baseSlot];
+    constexpr size_t kSets = Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSets;
+    const size_t setIdx = static_cast<size_t>(MixPlanHash64(h) & (kSets - 1U));
+    const uint32_t way0Idx = static_cast<uint32_t>(setIdx);
+    auto& slot0 = l1.RasterStateCache[way0Idx];
     if (matchesRasterSlot(slot0)) {
-        shaderCache.RasterSetNextVictim[setIdx] = 1U;
-        shaderCache.LastRasterSlot = baseSlot;
+        if (useNewCaches) {
+            l1.RasterSetNextVictim[setIdx] = 1U;
+        }
+        l1.LastRasterSlot = way0Idx;
         rasterStateIdOut = slot0.RasterStateId;
         pipelineIdOut = resolvePipeline(rasterStateIdOut);
         return;
     }
-    auto& slot1 = shaderCache.RasterStateCache[baseSlot + 1U];
-    if (useNewCaches && matchesRasterSlot(slot1)) {
-        shaderCache.RasterSetNextVictim[setIdx] = 0U;
-        shaderCache.LastRasterSlot = baseSlot + 1U;
-        rasterStateIdOut = slot1.RasterStateId;
-        pipelineIdOut = resolvePipeline(rasterStateIdOut);
-        return;
+    uint32_t slotIdx = way0Idx;
+    if (useNewCaches) {
+        const uint32_t way1Idx = static_cast<uint32_t>(setIdx + kSets);
+        auto& slot1 = l1.RasterStateCache[way1Idx];
+        if (matchesRasterSlot(slot1)) {
+            l1.RasterSetNextVictim[setIdx] = 0U;
+            l1.LastRasterSlot = way1Idx;
+            rasterStateIdOut = slot1.RasterStateId;
+            pipelineIdOut = resolvePipeline(rasterStateIdOut);
+            return;
+        }
+        const uint32_t victimWay =
+            !slot0.Valid ? 0U
+            : !slot1.Valid ? 1U
+            : static_cast<uint32_t>(l1.RasterSetNextVictim[setIdx] & 1U);
+        l1.RasterSetNextVictim[setIdx] = static_cast<uint8_t>(1U - victimWay);
+        slotIdx = victimWay == 0U ? way0Idx : way1Idx;
     }
-
-    const uint32_t victimWay =
-        !useNewCaches ? 0U
-        : !slot0.Valid ? 0U
-        : !slot1.Valid ? 1U
-        : static_cast<uint32_t>(shaderCache.RasterSetNextVictim[setIdx] & 1U);
-    shaderCache.RasterSetNextVictim[setIdx] = static_cast<uint8_t>(1U - victimWay);
-    const uint32_t slotIdx = baseSlot + victimWay;
-    auto& slot = victimWay == 0U ? slot0 : slot1;
+    auto& slot = l1.RasterStateCache[slotIdx];
     rasterStateIdOut = BuildSm3dlPicaCanonicalRasterStateId(packet, state);
     pipelineIdOut = resolvePipeline(rasterStateIdOut);
     slot.Valid = true;
     slot.Meta = meta;
+    slot.RasterStateId = rasterStateIdOut;
     slot.Scalars = scalars;
     slot.Regs100To107 = regs64;
     slot.Attributes = attrs64;
@@ -462,8 +477,7 @@ void ResolveRasterAndPipelineIds(
         const size_t i = static_cast<size_t>(std::countr_zero(m));
         slot.Loaders[i] = activeLoaders[i];
     }
-    slot.RasterStateId = rasterStateIdOut;
-    shaderCache.LastRasterSlot = slotIdx;
+    l1.LastRasterSlot = slotIdx;
 }
 
 bool ResolveTextureContentIdentity(
@@ -505,7 +519,8 @@ bool ResolveTextureContentIdentity(
 void FinalizeGeometryContract(
     Sm3dlPicaVulkanDrawPlan &plan,
     Sm3dlPicaPrimitiveTopology topology,
-    Sm3dlPicaVulkanShaderSourceCache *shaderCache = nullptr) {
+    Sm3dlPicaVulkanShaderSourceCache::L1Tables *l1 = nullptr,
+    bool useNewCaches = false) {
   const size_t indexByteSize = plan.Indexed ? plan.ResolvedIndexBytes().size() : 0U;
   auto computeVersion = [&](uint64_t &finalVersionOut, bool &versionAvailableOut) {
     uint64_t version = kGeometryFnvOffset;
@@ -529,7 +544,7 @@ void FinalizeGeometryContract(
     versionAvailableOut = versionAvailable;
   };
 
-  if (shaderCache != nullptr && plan.VertexBindings.size() <= 4U &&
+  if (l1 != nullptr && plan.VertexBindings.size() <= 4U &&
       plan.VertexAttributes.size() == 16U) {
     static_assert(16U * sizeof(Sm3dlPicaVulkanVertexAttribute) == 96U);
     uint64_t h = (static_cast<uint64_t>(plan.VertexCount) << 32U) ^
@@ -539,7 +554,7 @@ void FinalizeGeometryContract(
                  (static_cast<uint64_t>(static_cast<uint8_t>(topology)) << 3U) ^
                  (plan.Indexed ? 1ULL : 0ULL) ^
                  (plan.IndicesAre16Bit ? 2ULL : 0ULL);
-    Sm3dlPicaVulkanCachedGeometryIdentity::BindingKey bkeys[4];
+    size_t bSizes[4];
     uint64_t bVersions[4];
     uint8_t bAvailMask = 0U;
     const size_t bcount = plan.VertexBindings.size();
@@ -548,7 +563,7 @@ void FinalizeGeometryContract(
       const auto &b = plan.VertexBindings[i];
       const size_t bsize =
           b.SharedBytes != nullptr ? b.SharedBytes->size() : b.Bytes.size();
-      bkeys[i] = {b.Binding, b.InputRate, b.ByteStride, b.SourcePhysicalAddress, bsize};
+      bSizes[i] = bsize;
       if (b.ContentVersionAvailable) {
         bAvailMask |= static_cast<uint8_t>(1U << i);
         bVersions[i] = b.ContentVersion;
@@ -561,10 +576,10 @@ void FinalizeGeometryContract(
           kMul;
     }
     const size_t geomMask =
-        Fast::PicaAbCycle::UseNewCaches()
+        useNewCaches
             ? (Sm3dlPicaVulkanShaderSourceCache::kGeometryIdentityCacheSlots - 1U)
             : 63U;
-    auto &slot = shaderCache->GeometryIdentityCache[MixPlanHash64(h) & geomMask];
+    auto &slot = l1->GeometryIdentityCache[MixPlanHash64(h) & geomMask];
     bool hit = slot.Valid &&
                slot.VertexCount == plan.VertexCount &&
                slot.BaseVertex == plan.BaseVertex &&
@@ -576,7 +591,13 @@ void FinalizeGeometryContract(
                                   slot.IndexByteSize == indexByteSize));
     if (hit) {
       for (size_t i = 0; i < bcount; ++i) {
-        if (!(slot.Bindings[i] == bkeys[i])) {
+        const auto &b = plan.VertexBindings[i];
+        const auto &sb = slot.Bindings[i];
+        if (sb.SourcePhysicalAddress != b.SourcePhysicalAddress ||
+            sb.ByteSize != bSizes[i] ||
+            sb.ByteStride != b.ByteStride ||
+            sb.Binding != b.Binding ||
+            sb.InputRate != b.InputRate) {
           hit = false;
           break;
         }
@@ -630,11 +651,12 @@ void FinalizeGeometryContract(
     HashGeometryValue(identity, plan.VertexCount);
     HashGeometryValue(identity, topology);
     for (size_t i = 0; i < bcount; ++i) {
-      HashGeometryValue(identity, bkeys[i].Binding);
-      HashGeometryValue(identity, bkeys[i].ByteStride);
-      HashGeometryValue(identity, bkeys[i].InputRate);
-      HashGeometryValue(identity, bkeys[i].SourcePhysicalAddress);
-      HashGeometryValue(identity, bkeys[i].ByteSize);
+      const auto &b = plan.VertexBindings[i];
+      HashGeometryValue(identity, b.Binding);
+      HashGeometryValue(identity, b.ByteStride);
+      HashGeometryValue(identity, b.InputRate);
+      HashGeometryValue(identity, b.SourcePhysicalAddress);
+      HashGeometryValue(identity, bSizes[i]);
     }
     for (const auto &attribute : plan.VertexAttributes) {
       HashGeometryValue(identity, attribute.Location);
@@ -661,7 +683,9 @@ void FinalizeGeometryContract(
     slot.IndexPhysicalAddress = plan.IndexPhysicalAddress;
     slot.IndexByteSize = indexByteSize;
     for (size_t i = 0; i < bcount; ++i) {
-      slot.Bindings[i] = bkeys[i];
+      const auto &b = plan.VertexBindings[i];
+      slot.Bindings[i] = {b.Binding, b.InputRate, b.ByteStride,
+                          b.SourcePhysicalAddress, bSizes[i]};
     }
     std::memcpy(slot.Attributes.data(), plan.VertexAttributes.data(),
                 16U * sizeof(Sm3dlPicaVulkanVertexAttribute));
@@ -772,6 +796,9 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     uint64_t vertexShaderKey = 0;
     uint64_t canonicalVertexProgramId = 0;
     const auto& packet = submission.Packet;
+    const bool useNewCaches =
+        shaderCache != nullptr && Fast::PicaAbCycle::UseNewCaches();
+    auto* l1 = shaderCache != nullptr ? &shaderCache->L1.Ensure() : nullptr;
     const bool parametricVertex =
         shaderCache != nullptr &&
         shaderCache->TevMode == Sm3dlPicaTevMode::Parametric;
@@ -806,13 +833,13 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         structuralKey.InputRegisterByAttribute =
             submission.State.ShaderInterface.InputRegisterByAttribute;
         const size_t vL1Mask =
-            Fast::PicaAbCycle::UseNewCaches()
+            useNewCaches
                 ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
                 : 63U;
         const size_t vL1Slot =
             MixPlanHash64(Sm3dlPicaVulkanVertexStructuralStateKeyHash{}(structuralKey)) &
             vL1Mask;
-        auto* vNode = shaderCache->VertexStructuralL1[vL1Slot];
+        auto* vNode = l1->VertexStructuralL1[vL1Slot];
         if (vNode == nullptr || !(vNode->first == structuralKey)) {
             auto cached = shaderCache->VertexStructuralStates.find(structuralKey);
             if (cached == shaderCache->VertexStructuralStates.end()) {
@@ -826,7 +853,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                     std::move(structuralKey), std::move(cachedState)).first;
             }
             vNode = &*cached;
-            shaderCache->VertexStructuralL1[vL1Slot] = vNode;
+            l1->VertexStructuralL1[vL1Slot] = vNode;
         }
         vertexEntry = &vNode->second;
         vertexShaderKey = vertexEntry->ShaderStateKey;
@@ -1045,19 +1072,19 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         shaderCache != nullptr && buildFragmentStructuralKey(fragStructuralKey);
     if (fragCacheable) {
         const size_t fL1Mask =
-            Fast::PicaAbCycle::UseNewCaches()
+            useNewCaches
                 ? (Sm3dlPicaVulkanShaderSourceCache::kStructuralL1Slots - 1U)
                 : 63U;
         fL1Slot =
             MixPlanHash64(Sm3dlPicaVulkanFragmentStructuralStateKeyHash{}(fragStructuralKey)) &
             fL1Mask;
-        auto* fNode = shaderCache->FragmentStructuralL1[fL1Slot];
+        auto* fNode = l1->FragmentStructuralL1[fL1Slot];
         if (fNode == nullptr || !(fNode->first == fragStructuralKey)) {
             const auto fragIt =
                 shaderCache->FragmentStructuralStates.find(fragStructuralKey);
             if (fragIt != shaderCache->FragmentStructuralStates.end()) {
                 fNode = &*fragIt;
-                shaderCache->FragmentStructuralL1[fL1Slot] = fNode;
+                l1->FragmentStructuralL1[fL1Slot] = fNode;
             } else {
                 fNode = nullptr;
             }
@@ -1216,7 +1243,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
             if (shaderCache->FragmentStructuralStates.size() >=
                 kMaxFragmentStructuralStates) {
                 shaderCache->FragmentStructuralStates.clear();
-                shaderCache->FragmentStructuralL1.Clear();
+                l1->FragmentStructuralL1.fill(nullptr);
             }
             Sm3dlPicaVulkanCachedFragmentStructuralState entry;
             entry.CanonicalProgramId = canonicalFragmentProgramId;
@@ -1238,18 +1265,18 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
             }
             auto [inserted, _] = shaderCache->FragmentStructuralStates.emplace(
                 std::move(fragStructuralKey), std::move(entry));
-            shaderCache->FragmentStructuralL1[fL1Slot] = &*inserted;
+            l1->FragmentStructuralL1[fL1Slot] = &*inserted;
         }
     }
 
     uint16_t fullNonZeroLoaderMask = 0x0FFFU;
-    if (shaderCache != nullptr) {
+    if (l1 != nullptr) {
         uint64_t rasterStateId = 0U;
         uint64_t pipelineId = 0U;
         ResolveRasterAndPipelineIds(
             submission.Packet, submission.State,
             canonicalVertexProgramId, canonicalFragmentProgramId,
-            *shaderCache, rasterStateId, pipelineId,
+            *l1, useNewCaches, rasterStateId, pipelineId,
             ConsumeResources ? &fullNonZeroLoaderMask : nullptr);
         plan.CanonicalIdentity = BuildSm3dlPicaCanonicalDrawIdentity(
             submission.Packet, submission.State,
@@ -1481,13 +1508,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         fixedBinding.ByteStride = 16U;
         fixedBinding.ContentVersion = DefaultFixedBindingHash();
         fixedBinding.ContentVersionAvailable = true;
-        if (shaderCache->DefaultFixedBindingBytes == nullptr) {
-            fixedBytes.Append({0.0F, 0.0F, 0.0F, 1.0F});
-            shaderCache->DefaultFixedBindingBytes =
-                std::make_shared<const std::vector<uint8_t>>(
-                    fixedBytes.View().begin(), fixedBytes.View().end());
-        }
-        fixedBinding.SharedBytes = shaderCache->DefaultFixedBindingBytes;
+        fixedBinding.SharedBytes = kDefaultFixedBindingShared;
     } else {
         if (!hasCustomDefaults) {
             fixedBytes.Append({0.0F, 0.0F, 0.0F, 1.0F});
@@ -1506,7 +1527,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                 }
                 l1Slot = MixPlanHash64(quick) &
                          (Sm3dlPicaVulkanShaderSourceCache::kCustomFixedBindingL1Slots - 1U);
-                const auto& slot = shaderCache->CustomFixedBindingL1[l1Slot];
+                const auto& slot = l1->CustomFixedBindingL1[l1Slot];
                 if (slot.Size == fixedBytes.Size &&
                     slot.SharedBytes != nullptr &&
                     std::memcmp(slot.Bytes.data(), fixedBytes.Bytes.data(),
@@ -1526,14 +1547,14 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
                 } else {
                     if (shared.size() >= kMaxFixedBindingBytes) {
                         shared.clear();
-                        shaderCache->CustomFixedBindingL1.Clear();
+                        l1->CustomFixedBindingL1.fill({});
                     }
                     fixedBinding.SharedBytes = std::make_shared<const std::vector<uint8_t>>(
                         fixedBytes.View().begin(), fixedBytes.View().end());
                     shared.insert_or_assign(fixedBinding.ContentVersion, fixedBinding.SharedBytes);
                 }
                 if (fixedBytes.Size <= 64U) {
-                    auto& dst = shaderCache->CustomFixedBindingL1[l1Slot];
+                    auto& dst = l1->CustomFixedBindingL1[l1Slot];
                     dst.Size = static_cast<uint8_t>(fixedBytes.Size);
                     std::memcpy(dst.Bytes.data(), fixedBytes.Bytes.data(), fixedBytes.Size);
                     dst.Hash = fixedBinding.ContentVersion;
@@ -1560,7 +1581,7 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
         failureGuard.Succeeded = true;
         return true;
     }
-    FinalizeGeometryContract(plan, submission.State.Topology, shaderCache);
+    FinalizeGeometryContract(plan, submission.State.Topology, l1, useNewCaches);
 
     for (uint32_t texBits = enabledTextureMask; texBits != 0U;
          texBits &= texBits - 1U) {

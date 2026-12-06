@@ -1,5 +1,6 @@
 #include "sm3dl_native_pica_submission.h"
 #include "sm3dl_native_a32_memory.h"
+#include "fast/backends/pica_ab_cycle.h"
 
 #include <nlohmann/json.hpp>
 
@@ -935,6 +936,111 @@ int main() {
                         draws8[0].MaximumVertexIndex == expMax8,
                     "8-bit SIMD index min/max mismatch");
         }
+    }
+
+    // 2-way LazySnapshotL1 set-collision preservation (both ways in the same
+    // 64-set default cache and 256-set kCaches cache), in-place write refresh,
+    // and Sm3dlPicaPhysicalMemoryView::RangeWriteGeneration fast vs aliased slow path.
+    {
+        Sm3dlNativeGame::NativeA32Memory mem;
+        Require(mem.MapRegion({"fcram", 0x14000000U, 0x20000U, true, false}, &error), error);
+        Require(mem.MapRegion({"alias", 0x15000000U, 0x20000U, true, false}, &error), error);
+        std::vector<uint8_t> buf(0x10000U, 0U);
+        for (size_t i = 0; i < buf.size(); ++i) buf[i] = static_cast<uint8_t>(i & 0xFFU);
+        Require(mem.WriteBytes(0x14000000U, buf), "write 2-way L1 geometry/texture region");
+        Require(mem.WriteBytes(0x15000000U, buf), "write aliased region");
+
+        // Fast direct view vs slow aliased/callback RangeWriteGeneration contract.
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView directView(
+            mem, {{0x20000000U, 0x14000000U, 0x20000U}});
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView aliasedView(
+            mem, {{0x20000000U, 0x14000000U, 0x20000U},
+                  {0x20000000U, 0x15000000U, 0x20000U}});
+        uint64_t callbackToken = 42U;
+        Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView callbackView(
+            {{0x20000000U, 0x14000000U, 0x20000U},
+             {0x20000000U, 0x15000000U, 0x20000U}},
+            [&mem](uint32_t addr, size_t sz) { return mem.SynchronousReadView(addr, sz); },
+            [&callbackToken](uint32_t, size_t) -> std::optional<uint64_t> { return callbackToken; },
+            [&mem](uint32_t addr, size_t sz) { return mem.IsMapped(addr, sz); });
+        const auto directGen1 = directView.RangeWriteGeneration(0x20000100U, 64U);
+        const auto cbGen1 = callbackView.RangeWriteGeneration(0x20000100U, 64U);
+        // Unequal generations across the two aliases must return nullopt.
+        Require(directGen1.has_value() &&
+                    cbGen1.has_value() && *cbGen1 == 42U &&
+                    !aliasedView.RangeWriteGeneration(0x20000100U, 64U).has_value() &&
+                    !directView.RangeWriteGeneration(0x20000100U, 0U).has_value() &&
+                    !directView.RangeWriteGeneration(0x20030000U, 64U).has_value(),
+                "RangeWriteGeneration fast/slow boundary check failed");
+        const std::array<uint8_t, 4> touch{0xAAU, 0xBBU, 0xCCU, 0xDDU};
+        Require(mem.WriteBytes(0x14000100U, touch), "write direct page");
+        const auto directGen2 = directView.RangeWriteGeneration(0x20000100U, 64U);
+        Require(directGen2.has_value() && *directGen2 != *directGen1,
+                "RangeWriteGeneration fast path missed guest write");
+        callbackToken = 0U;
+        Require(!callbackView.RangeWriteGeneration(0x20000100U, 64U).has_value(),
+                "RangeWriteGeneration slow path accepted zero token");
+
+        // Submit 140 distinct vertex buffers + 140 distinct textures so pigeonhole
+        // guarantees many 2-way set collisions in the 64-set default L1 cache.
+        Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue q(directView, true);
+        q.SetLeanCapture(true);
+        auto makeDrawAt = [&](uint32_t idx) {
+            Sm3dlNativeGame::Sm3dlPicaDrawPacket p;
+            p.Indexed = false;
+            p.Registers[0x11DU] = 0x20018000U >> 3U;
+            p.Registers[0x11CU] = 0x2001C000U >> 3U;
+            p.Registers[0x11EU] = 16U | (15U << 12U);
+            p.Registers[0x200U] = 0x20000000U >> 3U;
+            p.Registers[0x201U] = 0x0000000BU;
+            p.Registers[0x202U] = 0U;
+            p.Registers[0x203U] = 0x0100U + idx * 32U;
+            p.Registers[0x204U] = 0U;
+            p.Registers[0x205U] = (4U << 16U) | (1U << 28U);
+            p.Registers[0x228U] = 4U;
+            p.Registers[0x080U] = 1U;
+            p.Registers[0x082U] = (8U << 16U) | 8U;
+            p.Registers[0x085U] = (0x20004000U + idx * 256U) >> 3U;
+            p.Registers[0x08EU] = 0U; // RGBA8 (256 B for 8x8)
+            return p;
+        };
+
+        std::vector<std::shared_ptr<const std::vector<uint8_t>>> firstVtx(140U);
+        std::vector<std::shared_ptr<const std::vector<uint8_t>>> firstTex(140U);
+        for (uint32_t i = 0U; i < 140U; ++i) {
+            Require(q.SubmitDrawPacket(makeDrawAt(i), &error), error);
+            const auto d = q.TakePendingDraws();
+            Require(d.size() == 1U && d[0].Resources.size() == 2U, "expected 2 resources");
+            firstVtx[i] = d[0].Resources[0].SharedBytes;
+            firstTex[i] = d[0].Resources[1].SharedBytes;
+        }
+        // Re-submit in both default (64-set 2-way) and kCaches (256-set 2-way) modes.
+        for (const uint32_t cacheBits :
+             {uint32_t{0U}, static_cast<uint32_t>(Fast::PicaAbCycle::kCaches)}) {
+            Fast::PicaAbCycle::gState.Bits.store(cacheBits, std::memory_order_relaxed);
+            for (uint32_t i = 0U; i < 140U; ++i) {
+                Require(q.SubmitDrawPacket(makeDrawAt(i), &error), error);
+                const auto d = q.TakePendingDraws();
+                Require(d.size() == 1U &&
+                            d[0].Resources[0].SharedBytes == firstVtx[i] &&
+                            d[0].Resources[1].SharedBytes == firstTex[i],
+                        "2-way L1 cache did not reuse identical SharedBytes");
+            }
+        }
+        Fast::PicaAbCycle::gState.Bits.store(0U, std::memory_order_relaxed);
+
+        // Mutate one colliding vertex & texture buffer in place and verify refresh.
+        const std::array<uint8_t, 4> mutated{0x55U, 0x66U, 0x77U, 0x88U};
+        Require(mem.WriteBytes(0x14000100U + 73U * 32U, mutated), "mutate vtx 73");
+        Require(mem.WriteBytes(0x14004000U + 73U * 256U, mutated), "mutate tex 73");
+        Require(q.SubmitDrawPacket(makeDrawAt(73U), &error), error);
+        const auto dRefreshed = q.TakePendingDraws();
+        Require(dRefreshed.size() == 1U &&
+                    dRefreshed[0].Resources[0].SharedBytes != firstVtx[73U] &&
+                    dRefreshed[0].Resources[0].ResolvedBytes()[0] == 0x55U &&
+                    dRefreshed[0].Resources[1].SharedBytes != firstTex[73U] &&
+                    dRefreshed[0].Resources[1].ResolvedBytes()[0] == 0x55U,
+                "2-way L1 cache missed in-place mutation");
     }
 
     std::cout << "sm3dl_native_pica_submission_tests: ok\n";

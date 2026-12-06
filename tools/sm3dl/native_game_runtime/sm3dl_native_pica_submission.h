@@ -907,7 +907,8 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
     CaptureCounters mCounters;
     TexturePayloadTransform mTexturePayloadTransform;
     TextureSnapshotTransform mTextureSnapshotTransform;
-    static constexpr size_t kSnapshotL1Slots = 512U;
+    static constexpr size_t kSnapshotL1Sets = 256U;
+    static constexpr size_t kSnapshotL1LegacySets = 64U;
     using TextureSnapshotCacheMap =
         std::unordered_map<TextureSnapshotKey, TextureSnapshotCacheEntry,
                            TextureSnapshotKeyHash>;
@@ -916,19 +917,59 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
                            GeometrySnapshotKeyHash>;
     template <typename Entry>
     struct LazySnapshotL1 {
-        std::unique_ptr<std::array<Entry*, kSnapshotL1Slots>> Entries;
+        struct alignas(16) Set {
+            Entry* Way0 = nullptr;
+            Entry* Way1 = nullptr;
+        };
+        std::unique_ptr<std::array<Set, kSnapshotL1Sets>> Sets;
 
-        void fill(Entry* value) noexcept {
-            if (Entries != nullptr) {
-                Entries->fill(value);
+        void clear() noexcept {
+            if (Sets != nullptr) {
+                Sets->fill(Set{});
             }
         }
-        Entry*& operator[](size_t index) {
-            if (Entries == nullptr) [[unlikely]] {
-                Entries = std::make_unique<std::array<Entry*, kSnapshotL1Slots>>();
-                Entries->fill(nullptr);
+        template <typename Key>
+        Entry* Find(size_t setIndex, const Key& key) noexcept {
+            if (Sets == nullptr) [[unlikely]] {
+                return nullptr;
             }
-            return (*Entries)[index];
+            Set& set = (*Sets)[setIndex];
+            if (set.Way0 != nullptr && set.Way0->first == key) {
+                return set.Way0;
+            }
+            if (set.Way1 != nullptr && set.Way1->first == key) {
+                Entry* hit = set.Way1;
+                set.Way1 = set.Way0;
+                set.Way0 = hit;
+                return hit;
+            }
+            return nullptr;
+        }
+        void Insert(size_t setIndex, Entry* node) {
+            if (Sets == nullptr) [[unlikely]] {
+                Sets = std::make_unique<std::array<Set, kSnapshotL1Sets>>();
+            }
+            Set& set = (*Sets)[setIndex];
+            if (set.Way0 != node) {
+                set.Way1 = set.Way0;
+                set.Way0 = node;
+            }
+        }
+        void Erase(size_t hash, Entry* node) noexcept {
+            if (Sets == nullptr) {
+                return;
+            }
+            auto clearSet = [&](size_t idx) noexcept {
+                Set& set = (*Sets)[idx];
+                if (set.Way0 == node) {
+                    set.Way0 = set.Way1;
+                    set.Way1 = nullptr;
+                } else if (set.Way1 == node) {
+                    set.Way1 = nullptr;
+                }
+            };
+            clearSet(hash & (kSnapshotL1Sets - 1U));
+            clearSet(hash & (kSnapshotL1LegacySets - 1U));
         }
     };
     TextureSnapshotCacheMap mTextureSnapshotCache;

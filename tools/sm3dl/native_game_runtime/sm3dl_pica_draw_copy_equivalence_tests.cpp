@@ -9,6 +9,7 @@
 #include "sm3dl_native_pica_visual_savestate.h"
 #include "sm3dl_native_pica_vulkan_bridge.h"
 
+#include "fast/backends/pica_ab_cycle.h"
 #include "fast/sm3dl/pica_fragment_lighting.h"
 #include "fast/sm3dl/pica_uniform_layout.h"
 
@@ -2448,6 +2449,48 @@ void TestFragmentStructuralCacheAndFloatDecodeEquivalence() {
                 refPlan.UberFragmentShader = copiedPlan.UberFragmentShader;
                 refPlan.SharedUberFragmentShaderSource = copiedPlan.SharedUberFragmentShaderSource;
                 RequireSamePlanComplete(refPlan, copiedPlan, "B29 copied shaderCache L1 safety");
+            }
+            // Immortal default fixed binding bytes (no custom default attributes):
+            // verify unowned shared_ptr resolves to (0,0,0,1) and MutableBytes()
+            // detaches safely without corrupting subsequent plans.
+            {
+                auto noDefaultsSub = baseSub;
+                for (auto& attr : noDefaultsSub.State.VertexInput.Attributes) {
+                    attr.Default = false;
+                }
+                Sm3dlPicaVulkanDrawPlan p1, p2;
+                std::string e1, e2;
+                Require(BuildSm3dlPicaVulkanDrawPlan(noDefaultsSub, p1, &e1, &cache), e1);
+                Require(!p1.VertexBindings.empty(), "default fixed binding missing");
+                auto& fb1 = p1.VertexBindings.back();
+                Require(fb1.SharedBytes != nullptr, "default fixed binding should use SharedBytes");
+                Require(fb1.SharedBytes.use_count() == 0, "default fixed binding should use unowned aliasing shared_ptr");
+                Require(fb1.ResolvedBytes().size() == 16U, "default fixed binding size 16");
+                auto& mut = fb1.MutableBytes();
+                Require(fb1.SharedBytes == nullptr && mut.size() == 16U, "MutableBytes detaches immortal shared_ptr");
+                mut[0] = 0x5AU;
+                Require(BuildSm3dlPicaVulkanDrawPlan(noDefaultsSub, p2, &e2, &cache), e2);
+                Require(p2.VertexBindings.back().ResolvedBytes()[0] == 0U,
+                        "mutating detached fixed binding must not affect subsequent plans");
+            }
+            // Toggle kCaches on -> warm 2-way raster/256-slot pipeline/geom -> toggle off
+            // -> repeat consecutive & alternating raster states: every plan must match uncached.
+            {
+                const uint32_t savedBits = Fast::PicaAbCycle::gState.Bits.load();
+                auto altSub = customSub;
+                altSub.State.CullMode = Sm3dlPicaCullMode::KeepClockwise;
+                altSub.State.OutputMerger.Blend.Enabled = !altSub.State.OutputMerger.Blend.Enabled;
+                Fast::PicaAbCycle::gState.Bits.store(Fast::PicaAbCycle::kCaches);
+                verifyAgainstUncached(customSub, "kCaches=1 custom 1");
+                verifyAgainstUncached(customSub, "kCaches=1 custom LastRasterSlot hit");
+                verifyAgainstUncached(altSub, "kCaches=1 alt 1");
+                verifyAgainstUncached(altSub, "kCaches=1 alt LastRasterSlot hit");
+                Fast::PicaAbCycle::gState.Bits.store(0U);
+                verifyAgainstUncached(altSub, "kCaches=0 after toggle alt");
+                verifyAgainstUncached(altSub, "kCaches=0 alt LastRasterSlot hit");
+                verifyAgainstUncached(customSub, "kCaches=0 custom");
+                verifyAgainstUncached(customSub, "kCaches=0 custom LastRasterSlot hit");
+                Fast::PicaAbCycle::gState.Bits.store(savedBits);
             }
         }
     }
