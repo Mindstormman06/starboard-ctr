@@ -441,11 +441,12 @@ Sm3dlPicaDrawPacketSource SourceOf(const Sm3dlPicaDrawPacket& packet) {
     source.Indexed = packet.Indexed;
     source.PagedRegisters = &packet.Registers;
     source.VertexShader = &packet.VertexShader;
-    source.GeometryShader = &packet.GeometryShader;
+    source.GeometryShader = &packet.GeometryShaderView();
     source.FogLut = &packet.FogLut;
     source.ProcTexLuts = &packet.ProcTexLuts;
     source.LightingLuts = packet.LightingLuts;
-    source.DefaultAttributes = &packet.DefaultAttributes;
+    source.DefaultAttributes = &packet.DefaultAttributes.Values();
+    source.DefaultAttributesSnapshot = &packet.DefaultAttributes;
     return source;
 }
 

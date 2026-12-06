@@ -93,32 +93,67 @@ constexpr std::array<bool, kPicaRegisterCount> kRegisterWriteHasEffect = [] {
     return effect;
 }();
 
-// How a command is taken as one unit when its register is a data register
-// (ApplyVertexProgramCommand, ApplyVertexFloatUniformCommand,
-// ApplyDefaultAttributeCommand).
-enum class CommandHandler : uint8_t {
-    None,
-    VertexProgram,
-    VertexFloatUniform,
-    DefaultAttribute,
-    LightingLut,
-};
-constexpr std::array<CommandHandler, kPicaRegisterCount> kRegisterCommandHandler = [] {
-    std::array<CommandHandler, kPicaRegisterCount> handler{};
-    const auto range = [&](size_t first, size_t last, CommandHandler value) {
-        for (size_t id = first; id <= last; ++id) handler[id] = value;
+// Unified 1-byte-per-register dispatch table (768 B total, replacing separate
+// kPureStoreRunMax and kRegisterCommandHandler tables):
+//   0:       slow command (side effect without a fast batch handler)
+//   1..250:  consecutive pure-store run length starting at id
+//   251..254: fast command handlers (VertexProgram, VertexFloatUniform,
+//             DefaultAttribute, LightingLut)
+constexpr uint8_t kRegDispatchSlow = 0U;
+constexpr uint8_t kRegDispatchMaxPureRun = 250U;
+constexpr uint8_t kRegDispatchVertexProgram = 251U;
+constexpr uint8_t kRegDispatchVertexFloatUniform = 252U;
+constexpr uint8_t kRegDispatchDefaultAttribute = 253U;
+constexpr uint8_t kRegDispatchLightingLut = 254U;
+
+constexpr std::array<uint8_t, kPicaRegisterCount> kRegDispatch = [] {
+    std::array<uint8_t, kPicaRegisterCount> table{};
+    uint16_t suffix = 0U;
+    for (size_t idx = kPicaRegisterCount; idx > 0U; --idx) {
+        const size_t id = idx - 1U;
+        if (kRegisterWriteHasEffect[id]) {
+            suffix = 0U;
+        } else {
+            suffix = suffix < kRegDispatchMaxPureRun
+                         ? static_cast<uint16_t>(suffix + 1U)
+                         : uint16_t{kRegDispatchMaxPureRun};
+            table[id] = static_cast<uint8_t>(suffix);
+        }
+    }
+    const auto range = [&](size_t first, size_t last, uint8_t value) {
+        for (size_t id = first; id <= last; ++id) table[id] = value;
     };
     range(kPicaVertexShaderBase + 0x11U, kPicaVertexShaderBase + 0x18U,
-          CommandHandler::VertexFloatUniform);
+          kRegDispatchVertexFloatUniform);
     range(kPicaVertexShaderBase + 0x1CU, kPicaVertexShaderBase + 0x23U,
-          CommandHandler::VertexProgram);
+          kRegDispatchVertexProgram);
     range(kPicaVertexShaderBase + 0x26U, kPicaVertexShaderBase + 0x2DU,
-          CommandHandler::VertexProgram);
-    handler[kPicaDefaultAttributeIndex] = CommandHandler::DefaultAttribute;
+          kRegDispatchVertexProgram);
+    table[kPicaDefaultAttributeIndex] = kRegDispatchDefaultAttribute;
     range(kPicaLightingLutDataBegin, kPicaLightingLutDataEnd,
-          CommandHandler::LightingLut);
-    return handler;
+          kRegDispatchLightingLut);
+    return table;
 }();
+
+static_assert([] {
+    uint16_t maxRun = 0U;
+    uint16_t suffix = 0U;
+    for (size_t idx = kPicaRegisterCount; idx > 0U; --idx) {
+        const size_t id = idx - 1U;
+        if (kRegisterWriteHasEffect[id]) {
+            suffix = 0U;
+        } else {
+            ++suffix;
+            if (suffix > maxRun) maxRun = suffix;
+        }
+        const uint8_t d = kRegDispatch[id];
+        if (d >= 1U && d <= kRegDispatchMaxPureRun &&
+            kRegisterWriteHasEffect[id]) {
+            return false;
+        }
+    }
+    return maxRun <= kRegDispatchMaxPureRun;
+}());
 
 // Registers whose extra words a run handler may take (ApplyLightingLutRun,
 // ApplyVertexFloatUniformRun, ApplyVertexProgramRun): the first extra word
@@ -135,36 +170,6 @@ constexpr std::array<bool, kPicaRegisterCount> kRegisterStartsDataRun = [] {
     range(kPicaVertexShaderBase + 0x25U, kPicaVertexShaderBase + 0x2DU);
     return starts;
 }();
-
-// Number of consecutive side-effect-free registers starting at id (0 if id
-// itself has a side effect), capped at 256 so a grouped command with
-// extraDataLength extra words is pure-store iff extraDataLength < table[id].
-constexpr std::array<uint16_t, kPicaRegisterCount> kPureStoreRunMax = [] {
-    std::array<uint16_t, kPicaRegisterCount> run{};
-    uint16_t suffix = 0U;
-    for (size_t idx = kPicaRegisterCount; idx > 0U; --idx) {
-        const size_t id = idx - 1U;
-        if (kRegisterWriteHasEffect[id]) {
-            suffix = 0U;
-        } else {
-            suffix = suffix < 256U ? static_cast<uint16_t>(suffix + 1U)
-                                   : uint16_t{256U};
-        }
-        run[id] = suffix;
-    }
-    return run;
-}();
-
-static_assert([] {
-    for (size_t id = 0; id < kPicaRegisterCount; ++id) {
-        if (kPureStoreRunMax[id] != 0U &&
-            (kRegisterWriteHasEffect[id] ||
-             kRegisterCommandHandler[id] != CommandHandler::None)) {
-            return false;
-        }
-    }
-    return true;
-}());
 
 void SetError(std::string* error, const char* message) {
     if (error != nullptr) {
@@ -221,17 +226,19 @@ void InsertOpenIndex(std::array<IndexEntry, Buckets>& table, size_t slotIdx,
     table[pos] = static_cast<IndexEntry>(slotIdx + 1U);
 }
 
-inline std::array<float, 4> DecodePackedFloat24Words(
-    uint32_t w0, uint32_t w1, uint32_t w2) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+inline uint32x4_t DecodePackedFloat24Neon(uint32_t w0, uint32_t w1,
+                                          uint32_t w2) noexcept {
     const uint64_t lo64 = (uint64_t{w1} << 32U) | w2;
     const uint64_t hi64 = (uint64_t{w0} << 32U) | w1;
-    const uint32_t l0 = w2 & 0xFFFFFFU;
-    const uint32_t l1 = static_cast<uint32_t>(lo64 >> 24U) & 0xFFFFFFU;
-    const uint32_t l2 = static_cast<uint32_t>(hi64 >> 16U) & 0xFFFFFFU;
-    const uint32_t l3 = w0 >> 8U;
-#if defined(__aarch64__) && defined(__ARM_NEON)
-    const uint32_t lanes[4] = {l0, l1, l2, l3};
-    const uint32x4_t raw = vld1q_u32(lanes);
+    // Upper 8 bits of each 32-bit lane are masked out by body/sign below.
+    const uint64_t packLo =
+        uint64_t{w2} | (static_cast<uint64_t>(static_cast<uint32_t>(lo64 >> 24U)) << 32U);
+    const uint64_t packHi =
+        uint64_t{static_cast<uint32_t>(hi64 >> 16U)} |
+        (static_cast<uint64_t>(w0 >> 8U) << 32U);
+    const uint32x4_t raw = vreinterpretq_u32_u64(
+        vcombine_u64(vcreate_u64(packLo), vcreate_u64(packHi)));
     const uint32x4_t body = vandq_u32(raw, vdupq_n_u32(0x7FFFFFU));
     const uint32x4_t sign =
         vshlq_n_u32(vandq_u32(raw, vdupq_n_u32(0x800000U)), 8);
@@ -240,13 +247,21 @@ inline std::array<float, 4> DecodePackedFloat24Words(
     const uint32x4_t biasBase = vdupq_n_u32(0x20000000U);
     const uint32x4_t bias = vaddq_u32(biasBase, vandq_u32(isInfNan, biasBase));
     const uint32x4_t nonZeroBits = vaddq_u32(vshlq_n_u32(body, 7), bias);
-    const uint32x4_t bits = vorrq_u32(sign, vbicq_u32(nonZeroBits, isZero));
-    std::array<float, 4> out;
-    vst1q_f32(out.data(), vreinterpretq_f32_u32(bits));
-    return out;
+    return vorrq_u32(sign, vbicq_u32(nonZeroBits, isZero));
+}
 #elif defined(__SSE2__)
-    const __m128i raw = _mm_set_epi32(static_cast<int>(l3), static_cast<int>(l2),
-                                      static_cast<int>(l1), static_cast<int>(l0));
+inline __m128i DecodePackedFloat24Sse2(uint32_t w0, uint32_t w1,
+                                       uint32_t w2) noexcept {
+    const uint64_t lo64 = (uint64_t{w1} << 32U) | w2;
+    const uint64_t hi64 = (uint64_t{w0} << 32U) | w1;
+    // Upper 8 bits of each 32-bit lane are masked out by body/sign below.
+    const uint64_t packLo =
+        uint64_t{w2} | (static_cast<uint64_t>(static_cast<uint32_t>(lo64 >> 24U)) << 32U);
+    const uint64_t packHi =
+        uint64_t{static_cast<uint32_t>(hi64 >> 16U)} |
+        (static_cast<uint64_t>(w0 >> 8U) << 32U);
+    const __m128i raw = _mm_set_epi64x(static_cast<long long>(packHi),
+                                       static_cast<long long>(packLo));
     const __m128i body = _mm_and_si128(raw, _mm_set1_epi32(0x7FFFFF));
     const __m128i sign =
         _mm_slli_epi32(_mm_and_si128(raw, _mm_set1_epi32(0x800000)), 8);
@@ -256,41 +271,52 @@ inline std::array<float, 4> DecodePackedFloat24Words(
     const __m128i bias =
         _mm_add_epi32(biasBase, _mm_and_si128(isInfNan, biasBase));
     const __m128i nonZeroBits = _mm_add_epi32(_mm_slli_epi32(body, 7), bias);
-    const __m128i bits =
-        _mm_or_si128(sign, _mm_andnot_si128(isZero, nonZeroBits));
+    return _mm_or_si128(sign, _mm_andnot_si128(isZero, nonZeroBits));
+}
+#endif
+
+inline std::array<float, 4> DecodePackedFloat24Words(
+    uint32_t w0, uint32_t w1, uint32_t w2) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
     std::array<float, 4> out;
-    _mm_storeu_ps(out.data(), _mm_castsi128_ps(bits));
+    vst1q_f32(out.data(),
+              vreinterpretq_f32_u32(DecodePackedFloat24Neon(w0, w1, w2)));
+    return out;
+#elif defined(__SSE2__)
+    std::array<float, 4> out;
+    _mm_storeu_ps(out.data(),
+                  _mm_castsi128_ps(DecodePackedFloat24Sse2(w0, w1, w2)));
     return out;
 #else
+    const uint64_t lo64 = (uint64_t{w1} << 32U) | w2;
+    const uint64_t hi64 = (uint64_t{w0} << 32U) | w1;
     return {
-        DecodeFloat24(l0),
-        DecodeFloat24(l1),
-        DecodeFloat24(l2),
-        DecodeFloat24(l3),
+        DecodeFloat24(w2),
+        DecodeFloat24(static_cast<uint32_t>(lo64 >> 24U)),
+        DecodeFloat24(static_cast<uint32_t>(hi64 >> 16U)),
+        DecodeFloat24(w0 >> 8U),
     };
+#endif
+}
+
+inline void DecodeAndStorePackedFloat24Unconditional(
+    uint32_t w0, uint32_t w1, uint32_t w2,
+    std::array<float, 4>& dst) noexcept {
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    vst1q_f32(dst.data(),
+              vreinterpretq_f32_u32(DecodePackedFloat24Neon(w0, w1, w2)));
+#elif defined(__SSE2__)
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst.data()),
+                     DecodePackedFloat24Sse2(w0, w1, w2));
+#else
+    dst = DecodePackedFloat24Words(w0, w1, w2);
 #endif
 }
 
 inline bool DecodeAndStorePackedFloat24(uint32_t w0, uint32_t w1, uint32_t w2,
                                         std::array<float, 4>& dst) noexcept {
-    const uint64_t lo64 = (uint64_t{w1} << 32U) | w2;
-    const uint64_t hi64 = (uint64_t{w0} << 32U) | w1;
-    const uint32_t l0 = w2 & 0xFFFFFFU;
-    const uint32_t l1 = static_cast<uint32_t>(lo64 >> 24U) & 0xFFFFFFU;
-    const uint32_t l2 = static_cast<uint32_t>(hi64 >> 16U) & 0xFFFFFFU;
-    const uint32_t l3 = w0 >> 8U;
 #if defined(__aarch64__) && defined(__ARM_NEON)
-    const uint32_t lanes[4] = {l0, l1, l2, l3};
-    const uint32x4_t raw = vld1q_u32(lanes);
-    const uint32x4_t body = vandq_u32(raw, vdupq_n_u32(0x7FFFFFU));
-    const uint32x4_t sign =
-        vshlq_n_u32(vandq_u32(raw, vdupq_n_u32(0x800000U)), 8);
-    const uint32x4_t isInfNan = vcgeq_u32(body, vdupq_n_u32(0x7F0000U));
-    const uint32x4_t isZero = vceqq_u32(body, vdupq_n_u32(0U));
-    const uint32x4_t biasBase = vdupq_n_u32(0x20000000U);
-    const uint32x4_t bias = vaddq_u32(biasBase, vandq_u32(isInfNan, biasBase));
-    const uint32x4_t nonZeroBits = vaddq_u32(vshlq_n_u32(body, 7), bias);
-    const uint32x4_t bits = vorrq_u32(sign, vbicq_u32(nonZeroBits, isZero));
+    const uint32x4_t bits = DecodePackedFloat24Neon(w0, w1, w2);
     const uint32x4_t oldBits =
         vreinterpretq_u32_f32(vld1q_f32(dst.data()));
     vst1q_f32(dst.data(), vreinterpretq_f32_u32(bits));
@@ -298,19 +324,7 @@ inline bool DecodeAndStorePackedFloat24(uint32_t w0, uint32_t w1, uint32_t w2,
     const uint32x2_t folded = vorr_u32(vget_low_u32(diff), vget_high_u32(diff));
     return vget_lane_u64(vreinterpret_u64_u32(folded), 0) != 0ULL;
 #elif defined(__SSE2__)
-    const __m128i raw = _mm_set_epi32(static_cast<int>(l3), static_cast<int>(l2),
-                                      static_cast<int>(l1), static_cast<int>(l0));
-    const __m128i body = _mm_and_si128(raw, _mm_set1_epi32(0x7FFFFF));
-    const __m128i sign =
-        _mm_slli_epi32(_mm_and_si128(raw, _mm_set1_epi32(0x800000)), 8);
-    const __m128i isInfNan = _mm_cmpgt_epi32(body, _mm_set1_epi32(0x7EFFFF));
-    const __m128i isZero = _mm_cmpeq_epi32(body, _mm_setzero_si128());
-    const __m128i biasBase = _mm_set1_epi32(0x20000000);
-    const __m128i bias =
-        _mm_add_epi32(biasBase, _mm_and_si128(isInfNan, biasBase));
-    const __m128i nonZeroBits = _mm_add_epi32(_mm_slli_epi32(body, 7), bias);
-    const __m128i bits =
-        _mm_or_si128(sign, _mm_andnot_si128(isZero, nonZeroBits));
+    const __m128i bits = DecodePackedFloat24Sse2(w0, w1, w2);
     const __m128i oldBits =
         _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst.data()));
     _mm_storeu_si128(reinterpret_cast<__m128i*>(dst.data()), bits);
@@ -1044,10 +1058,15 @@ void Sm3dlNativePicaFrontend::WriteVertexFloatUniformWords(
             const uint32_t w2 = values[1];
             if (!mirrorNow &&
                 index < Sm3dlPicaShaderState::FloatUniformCount) {
-                const bool changed = DecodeAndStorePackedFloat24(
-                    w0, w1, w2, mVertexFloatUniforms[index]);
-                dirtyVtx |= static_cast<uint32_t>(changed)
-                            << (index >> Sm3dlPicaFloatUniformTable::PageShift);
+                const uint32_t pageBit =
+                    uint32_t{1U} << (index >> Sm3dlPicaFloatUniformTable::PageShift);
+                if ((dirtyVtx & pageBit) != 0U) {
+                    DecodeAndStorePackedFloat24Unconditional(
+                        w0, w1, w2, mVertexFloatUniforms[index]);
+                } else if (DecodeAndStorePackedFloat24(
+                               w0, w1, w2, mVertexFloatUniforms[index])) {
+                    dirtyVtx |= pageBit;
+                }
                 index = (index + 1U) & 0x7FU;
             } else {
                 storeDecoded(DecodePackedFloat24Words(w0, w1, w2));
@@ -1116,12 +1135,19 @@ void Sm3dlNativePicaFrontend::WriteVertexFloatUniformWords(
             if (!mirrorNow &&
                 index + fullVectors <= Sm3dlPicaShaderState::FloatUniformCount) {
                 for (size_t vec = 0; vec < fullVectors; ++vec, offset += 3U) {
-                    const bool changed = DecodeAndStorePackedFloat24(
-                        data[offset], data[offset + 1U], data[offset + 2U],
-                        mVertexFloatUniforms[index]);
-                    dirtyVtx |= static_cast<uint32_t>(changed)
-                                << (index >>
-                                    Sm3dlPicaFloatUniformTable::PageShift);
+                    const uint32_t pageBit =
+                        uint32_t{1U}
+                        << (index >> Sm3dlPicaFloatUniformTable::PageShift);
+                    if ((dirtyVtx & pageBit) != 0U) {
+                        DecodeAndStorePackedFloat24Unconditional(
+                            data[offset], data[offset + 1U], data[offset + 2U],
+                            mVertexFloatUniforms[index]);
+                    } else if (DecodeAndStorePackedFloat24(
+                                   data[offset], data[offset + 1U],
+                                   data[offset + 2U],
+                                   mVertexFloatUniforms[index])) {
+                        dirtyVtx |= pageBit;
+                    }
                     ++index;
                 }
             } else {
@@ -1214,19 +1240,33 @@ bool Sm3dlNativePicaFrontend::ApplyDefaultAttributeCommand(
     }
     // The index register restarts the word queue; the third data word
     // completes the vector at the index, which advances.
-    mDefaultAttributeQueue.Words[0] = extraWords[0];
-    mDefaultAttributeQueue.Words[1] = extraWords[1];
-    mDefaultAttributeQueue.Words[2] = extraWords[2];
+    const uint32_t w0 = extraWords[0];
+    const uint32_t w1 = extraWords[1];
+    const uint32_t w2 = extraWords[2];
+    mDefaultAttributeQueue.Words[0] = w0;
+    mDefaultAttributeQueue.Words[1] = w1;
+    mDefaultAttributeQueue.Words[2] = w2;
     mDefaultAttributeQueue.Count = 0;
-    SetPicaRegister(kPicaDefaultAttributeDataBegin, extraWords[0]);
-    SetPicaRegister(kPicaDefaultAttributeDataBegin + 1U, extraWords[1]);
-    SetPicaRegister(kPicaDefaultAttributeDataBegin + 2U, extraWords[2]);
+    const uint32_t nextIdx = value < 15U ? (value + 1U) : value;
+    uint32_t regDiff =
+        (mPicaRegisters[kPicaDefaultAttributeIndex] ^ nextIdx) |
+        (mPicaRegisters[kPicaDefaultAttributeDataBegin] ^ w0) |
+        (mPicaRegisters[kPicaDefaultAttributeDataBegin + 1U] ^ w1) |
+        (mPicaRegisters[kPicaDefaultAttributeDataBegin + 2U] ^ w2);
+    mPicaRegisters[kPicaDefaultAttributeIndex] = nextIdx;
+    mPicaRegisters[kPicaDefaultAttributeDataBegin] = w0;
+    mPicaRegisters[kPicaDefaultAttributeDataBegin + 1U] = w1;
+    mPicaRegisters[kPicaDefaultAttributeDataBegin + 2U] = w2;
+    static_assert((kPicaDefaultAttributeIndex >> Sm3dlPicaRegisterFile::PageShift) ==
+                  ((kPicaDefaultAttributeDataBegin + 2U) >>
+                   Sm3dlPicaRegisterFile::PageShift));
+    mDirtyRegisterPagesMask |=
+        static_cast<uint32_t>(regDiff != 0U)
+        << (kPicaDefaultAttributeIndex >> Sm3dlPicaRegisterFile::PageShift);
     if (value < 15U) {
-        mDefaultAttributes[value] =
-            DecodePackedFloat24(mDefaultAttributeQueue.Words);
-        SetPicaRegister(kPicaDefaultAttributeIndex, value + 1U);
-    } else {
-        SetPicaRegister(kPicaDefaultAttributeIndex, value);
+        if (DecodeAndStorePackedFloat24(w0, w1, w2, mDefaultAttributes[value])) {
+            mDefaultAttributesDirty = true;
+        }
     }
     return true;
 }
@@ -1519,8 +1559,13 @@ void Sm3dlNativePicaFrontend::ApplyShaderRegisterSideEffects(
         if (mDefaultAttributeQueue.Count == 3U) {
             const size_t index = mPicaRegisters[kPicaDefaultAttributeIndex];
             if (index < 15U) {
-                mDefaultAttributes[index] =
-                    DecodePackedFloat24(mDefaultAttributeQueue.Words);
+                if (DecodeAndStorePackedFloat24(
+                        mDefaultAttributeQueue.Words[0],
+                        mDefaultAttributeQueue.Words[1],
+                        mDefaultAttributeQueue.Words[2],
+                        mDefaultAttributes[index])) {
+                    mDefaultAttributesDirty = true;
+                }
                 SetPicaRegister(kPicaDefaultAttributeIndex,
                                 static_cast<uint32_t>(index + 1U));
             }
@@ -1696,10 +1741,13 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
             mCompositionSpanCommandListAddress = 0U;
             mCompositionSpanCommandListSize = 0U;
             mNextCommandListCompositionSpans.clear();
+            mCachedSpanMetadata = nullptr;
             mPacketSink->BeginCommandListBatch();
             const bool ok = ExecuteCommandListFast(
                 commandListAddress, commandListWords, compositionSpans, error);
             mPacketSink->EndCommandListBatch();
+            mCachedSpanMetadata = nullptr;
+            mCachedSpanLightBinding.Reset();
             return ok;
         }
         if (mCompositionSpanCommandListAddress != 0U ||
@@ -1708,10 +1756,13 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
             mCompositionSpanCommandListSize = 0U;
             mNextCommandListCompositionSpans.clear();
         }
+        mCachedSpanMetadata = nullptr;
         mPacketSink->BeginCommandListBatch();
         const bool ok = ExecuteCommandListFast(
             commandListAddress, commandListWords, {}, error);
         mPacketSink->EndCommandListBatch();
+        mCachedSpanMetadata = nullptr;
+        mCachedSpanLightBinding.Reset();
         return ok;
     }
 
@@ -1725,18 +1776,24 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
     mNextCommandListCompositionSpans.clear();
 
     const bool diagnostic = mDiagnosticHistoryEnabled;
+    mCachedSpanMetadata = nullptr;
     struct CommandListBatchGuard {
         Sm3dlPicaPacketSink* Sink = nullptr;
+        Sm3dlNativePicaFrontend* Frontend = nullptr;
         ~CommandListBatchGuard() {
             if (Sink != nullptr) {
                 Sink->EndCommandListBatch();
+            }
+            if (Frontend != nullptr) {
+                Frontend->mCachedSpanMetadata = nullptr;
+                Frontend->mCachedSpanLightBinding.Reset();
             }
         }
     };
     if (mPacketSink != nullptr) {
         mPacketSink->BeginCommandListBatch();
     }
-    const CommandListBatchGuard batchGuard{mPacketSink};
+    const CommandListBatchGuard batchGuard{mPacketSink, this};
 
     uint32_t jumpCount = 0;
     size_t cursor = 0;
@@ -1837,16 +1894,25 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
         mCommandListCompositionDomain != Sm3dlPicaCompositionDomain::Ui) {
         const uint64_t address = static_cast<uint64_t>(commandListAddress) +
                                  static_cast<uint64_t>(valueOffset) * 4U;
-        const auto found = std::upper_bound(
-            compositionSpans.begin(), compositionSpans.end(), address,
-            [](uint64_t value,
-               const Sm3dlPicaCommandListCompositionSpan& span) {
-                return value < span.BeginAddress;
-            });
-        if (found != compositionSpans.begin()) {
-            const auto& candidate = *std::prev(found);
-            if (address < candidate.EndAddress) {
-                metadata = &candidate;
+        const auto* spansEnd = compositionSpans.data() + compositionSpans.size();
+        if (mCachedSpanMetadata != nullptr &&
+            address >= mCachedSpanMetadata->BeginAddress &&
+            address < mCachedSpanMetadata->EndAddress &&
+            (mCachedSpanMetadata + 1 == spansEnd ||
+             address < (mCachedSpanMetadata + 1)->BeginAddress)) {
+            metadata = mCachedSpanMetadata;
+        } else {
+            const auto found = std::upper_bound(
+                compositionSpans.begin(), compositionSpans.end(), address,
+                [](uint64_t value,
+                   const Sm3dlPicaCommandListCompositionSpan& span) {
+                    return value < span.BeginAddress;
+                });
+            if (found != compositionSpans.begin()) {
+                const auto& candidate = *std::prev(found);
+                if (address < candidate.EndAddress) {
+                    metadata = &candidate;
+                }
             }
         }
     }
@@ -1868,9 +1934,9 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
         composition.TemporalPacketBeginAddress = 0;
     } else if (mCommandListCompositionDomain ==
                Sm3dlPicaCompositionDomain::Ui) {
-        composition = {Sm3dlPicaCompositionLayer::Ui,
-                       Sm3dlPicaCompositionProvenance::NativeUiLifecycle, 0U,
-                       0U};
+        composition.Layer = Sm3dlPicaCompositionLayer::Ui;
+        composition.Provenance =
+            Sm3dlPicaCompositionProvenance::NativeUiLifecycle;
     }
     auto domain = mCommandListCompositionDomain;
     switch (composition.Layer) {
@@ -1897,24 +1963,31 @@ bool Sm3dlNativePicaFrontend::SubmitGspCommand(
     }
     const Sm3dlPicaShaderState& geometryShader =
         mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
-    Sm3dlPicaDrawPacketSource source;
-    source.CommandListAddress = commandListAddress;
-    source.CommandListOffsetWords = valueOffset;
-    source.CompositionDomain = domain;
-    source.Composition = composition;
-    if (metadata != nullptr && domain == Sm3dlPicaCompositionDomain::Scene) {
-        source.LightBinding = &metadata->LightBinding;
-    }
-    source.Indexed = indexed;
-    source.Registers = &mPicaRegisters;
-    source.PagedRegisters = &mPagedRegisters;
-    source.VertexShader = &mVertexShader;
-    source.VertexFloatUniforms = &mVertexFloatUniforms;
-    source.GeometryShader = &geometryShader;
-    source.FogLut = &mFogLut;
-    source.ProcTexLuts = &mProcTexLuts;
-    source.LightingLuts = mLightingLuts;
-    source.DefaultAttributes = &mDefaultAttributes;
+    const Sm3dlPicaSharedLightBinding* sharedLight =
+        (metadata != nullptr && domain == Sm3dlPicaCompositionDomain::Scene)
+            ? ResolveSpanLightBinding(metadata)
+            : nullptr;
+    const Sm3dlPicaDefaultAttributesState& defaultAttrsSnapshot =
+        SnapshotDefaultAttributes();
+    const Sm3dlPicaDrawPacketSource source{
+        commandListAddress,
+        valueOffset,
+        domain,
+        composition,
+        nullptr,
+        sharedLight,
+        indexed,
+        &mPicaRegisters,
+        &mPagedRegisters,
+        &mVertexShader,
+        &mVertexFloatUniforms,
+        &geometryShader,
+        &mFogLut,
+        &mProcTexLuts,
+        mLightingLuts,
+        &mDefaultAttributes,
+        &defaultAttrsSnapshot,
+    };
     return mPacketSink->SubmitDrawPacketSource(source, error);
 }
 
@@ -1923,79 +1996,84 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
     std::span<const Sm3dlPicaCommandListCompositionSpan> compositionSpans,
     std::string* error) {
     const uint32_t* words = commandListWords.data();
-    size_t totalWords = commandListWords.size();
-    size_t cursor = 0U;
+    const uint32_t* end = words + commandListWords.size();
+    const uint32_t* p = words;
     uint32_t jumpCount = 0U;
     bool drawSubmitted = false;
     bool stopRequested = false;
     uint32_t* const regs = mPicaRegisters.data();
 
     while (true) {
-        cursor += (cursor & 1U);
-        if (cursor >= totalWords) {
+        p += static_cast<size_t>(p - words) & 1U;
+        if (p >= end) {
             return true;
         }
-        if (cursor + 2U > totalWords) [[unlikely]] {
+        if (static_cast<size_t>(end - p) < 2U) [[unlikely]] {
             SetError(error, "PICA command list ends before its header");
             return false;
         }
-        uint32_t valueOffset = static_cast<uint32_t>(cursor);
-        uint32_t value = words[cursor];
-        uint32_t header = words[cursor + 1U];
-        cursor += 2U;
-        uint16_t registerId = static_cast<uint16_t>(header);
+        uint32_t value = p[0];
+        uint32_t header = p[1];
+        p += 2U;
 
         // Tight single-word pure-store burst: stays pinned in registers and
         // hands the terminating non-pure-store command straight to dispatch.
-        if ((header & 0x0FFF0000U) == 0x000F0000U &&
-            registerId < kPicaRegisterCount &&
-            kPureStoreRunMax[registerId] != 0U) {
+        uint32_t fastReg = (header & 0x0FFFFFFFU) - 0x000F0000U;
+        if (fastReg < kPicaRegisterCount &&
+            static_cast<uint8_t>(kRegDispatch[fastReg] - 1U) <
+                kRegDispatchMaxPureRun) {
             uint32_t dirtyPages = mDirtyRegisterPagesMask;
             for (;;) {
-                const uint32_t old = regs[registerId];
-                regs[registerId] = value;
+                const uint32_t old = regs[fastReg];
+                regs[fastReg] = value;
                 dirtyPages |=
                     static_cast<uint32_t>(value != old)
-                    << (registerId >> Sm3dlPicaRegisterFile::PageShift);
-                if (cursor + 2U > totalWords) {
+                    << (fastReg >> Sm3dlPicaRegisterFile::PageShift);
+                if (static_cast<size_t>(end - p) < 2U) {
                     mDirtyRegisterPagesMask = dirtyPages;
-                    goto next_command;
+                    if (p >= end) {
+                        return true;
+                    }
+                    SetError(error, "PICA command list ends before its header");
+                    return false;
                 }
-                valueOffset = static_cast<uint32_t>(cursor);
-                value = words[cursor];
-                header = words[cursor + 1U];
-                cursor += 2U;
-                registerId = static_cast<uint16_t>(header);
-                if ((header & 0x0FFF0000U) != 0x000F0000U ||
-                    registerId >= kPicaRegisterCount ||
-                    kPureStoreRunMax[registerId] == 0U) {
+                value = p[0];
+                header = p[1];
+                p += 2U;
+                fastReg = (header & 0x0FFFFFFFU) - 0x000F0000U;
+                if (fastReg >= kPicaRegisterCount ||
+                    static_cast<uint8_t>(kRegDispatch[fastReg] - 1U) >=
+                        kRegDispatchMaxPureRun) {
                     mDirtyRegisterPagesMask = dirtyPages;
                     break;
                 }
             }
         }
 
+        const uint16_t registerId = static_cast<uint16_t>(header);
         if (registerId < kPicaRegisterCount) [[likely]] {
-            if ((header & 0x0FFF0000U) == 0x000F0000U) {
-                if (registerId == kPicaCommandBufferJump0 ||
-                    registerId == kPicaCommandBufferJump1) {
+            if (fastReg < kPicaRegisterCount) {
+                if (fastReg == kPicaCommandBufferJump0 ||
+                    fastReg == kPicaCommandBufferJump1) {
                     SetPicaRegister(registerId, value);
                     if (!PerformCommandBufferJump(
-                            registerId - kPicaCommandBufferJump0, jumpCount,
+                            fastReg - kPicaCommandBufferJump0, jumpCount,
                             commandListWords, commandListAddress, error)) {
                         return false;
                     }
                     words = commandListWords.data();
-                    totalWords = commandListWords.size();
-                    cursor = 0U;
+                    end = words + commandListWords.size();
+                    p = words;
                     continue;
                 }
-                if (registerId == kPicaTriggerDraw ||
-                    registerId == kPicaTriggerDrawIndexed) {
+                if (fastReg == kPicaTriggerDraw ||
+                    fastReg == kPicaTriggerDrawIndexed) {
+                    const uint32_t valueOffset =
+                        static_cast<uint32_t>(p - words) - 2U;
                     SetPicaRegister(registerId, value);
                     if (!SubmitDrawTriggerFast(
                             commandListAddress, valueOffset,
-                            registerId == kPicaTriggerDrawIndexed,
+                            fastReg == kPicaTriggerDrawIndexed,
                             compositionSpans, error)) {
                         return false;
                     }
@@ -2008,14 +2086,13 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                 static_cast<uint8_t>((header >> 16U) & 0xFU);
             const uint32_t extraDataLength = (header >> 20U) & 0xFFU;
             const bool grouped = (header >> 31U) != 0;
-            const CommandHandler handler = kRegisterCommandHandler[registerId];
-            if (handler != CommandHandler::None &&
-                extraDataLength <= totalWords - cursor) {
-                const std::span<const uint32_t> commandExtras(
-                    words + cursor, extraDataLength);
+            const uint8_t disp = kRegDispatch[registerId];
+            const size_t remaining = static_cast<size_t>(end - p);
+            if (disp > kRegDispatchMaxPureRun && extraDataLength <= remaining) {
+                const std::span<const uint32_t> commandExtras(p, extraDataLength);
                 bool handled = false;
-                switch (handler) {
-                case CommandHandler::VertexFloatUniform:
+                switch (disp) {
+                case kRegDispatchVertexFloatUniform:
                     if (parameterMask == 0xFU &&
                         (!grouped || registerId + extraDataLength <=
                                          kPicaVertexShaderBase + 0x18U)) {
@@ -2027,16 +2104,24 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                                                 ? value
                                                 : commandExtras.back());
                         } else {
-                            SetPicaRegister(registerId, value);
+                            uint32_t dirtyPages = mDirtyRegisterPagesMask;
+                            const auto writeReg = [&](size_t id, uint32_t val) {
+                                const uint32_t old = regs[id];
+                                regs[id] = val;
+                                dirtyPages |=
+                                    static_cast<uint32_t>(val != old)
+                                    << (id >> Sm3dlPicaRegisterFile::PageShift);
+                            };
+                            writeReg(registerId, value);
                             for (size_t i = 0; i < extraDataLength; ++i) {
-                                SetPicaRegister(registerId + 1U + i,
-                                                commandExtras[i]);
+                                writeReg(registerId + 1U + i, commandExtras[i]);
                             }
+                            mDirtyRegisterPagesMask = dirtyPages;
                         }
                         handled = true;
                     }
                     break;
-                case CommandHandler::LightingLut:
+                case kRegDispatchLightingLut:
                     if (parameterMask == 0xFU &&
                         (!grouped || registerId + extraDataLength <=
                                          kPicaLightingLutDataEnd)) {
@@ -2047,65 +2132,6 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                                                 ? value
                                                 : commandExtras.back());
                         } else {
-                            SetPicaRegister(registerId, value);
-                            for (size_t i = 0; i < extraDataLength; ++i) {
-                                SetPicaRegister(registerId + 1U + i,
-                                                commandExtras[i]);
-                            }
-                        }
-                        handled = true;
-                    }
-                    break;
-                case CommandHandler::DefaultAttribute:
-                    handled = ApplyDefaultAttributeCommand(
-                        registerId, grouped, parameterMask, value,
-                        commandExtras);
-                    break;
-                case CommandHandler::VertexProgram:
-                    handled = ApplyVertexProgramCommand(
-                        registerId, grouped, parameterMask, value,
-                        commandExtras);
-                    break;
-                case CommandHandler::None:
-                    break;
-                }
-                if (handled) {
-                    cursor += extraDataLength;
-                    continue;
-                }
-            } else {
-                const uint16_t pureRun = kPureStoreRunMax[registerId];
-                if (pureRun != 0U) {
-                    if (extraDataLength == 0U) {
-                        if (parameterMask == 0xFU) {
-                            SetPicaRegister(registerId, value);
-                        } else {
-                            const uint32_t mask =
-                                kExpandedParameterMasks[parameterMask];
-                            SetPicaRegister(
-                                registerId,
-                                (regs[registerId] & ~mask) | (value & mask));
-                        }
-                        continue;
-                    }
-                    if (extraDataLength <= totalWords - cursor) {
-                        if (!grouped) {
-                            const uint32_t lastValue =
-                                words[cursor + extraDataLength - 1U];
-                            if (parameterMask == 0xFU) {
-                                SetPicaRegister(registerId, lastValue);
-                            } else {
-                                const uint32_t mask =
-                                    kExpandedParameterMasks[parameterMask];
-                                SetPicaRegister(
-                                    registerId,
-                                    (regs[registerId] & ~mask) |
-                                        (lastValue & mask));
-                            }
-                            cursor += extraDataLength;
-                            continue;
-                        }
-                        if (extraDataLength < pureRun) {
                             uint32_t dirtyPages = mDirtyRegisterPagesMask;
                             const auto writeReg = [&](size_t id, uint32_t val) {
                                 const uint32_t old = regs[id];
@@ -2114,35 +2140,99 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                                     static_cast<uint32_t>(val != old)
                                     << (id >> Sm3dlPicaRegisterFile::PageShift);
                             };
-                            if (parameterMask == 0xFU) {
-                                writeReg(registerId, value);
-                                for (uint32_t i = 0; i < extraDataLength; ++i) {
-                                    writeReg(registerId + 1U + i,
-                                             words[cursor + i]);
-                                }
-                            } else {
-                                const uint32_t mask =
-                                    kExpandedParameterMasks[parameterMask];
-                                const uint32_t keep = ~mask;
-                                writeReg(registerId,
-                                         (regs[registerId] & keep) |
-                                             (value & mask));
-                                for (uint32_t i = 0; i < extraDataLength; ++i) {
-                                    const size_t id = registerId + 1U + i;
-                                    writeReg(id,
-                                             (regs[id] & keep) |
-                                                 (words[cursor + i] & mask));
-                                }
+                            writeReg(registerId, value);
+                            for (size_t i = 0; i < extraDataLength; ++i) {
+                                writeReg(registerId + 1U + i, commandExtras[i]);
                             }
                             mDirtyRegisterPagesMask = dirtyPages;
-                            cursor += extraDataLength;
-                            continue;
                         }
+                        handled = true;
+                    }
+                    break;
+                case kRegDispatchDefaultAttribute:
+                    handled = ApplyDefaultAttributeCommand(
+                        registerId, grouped, parameterMask, value,
+                        commandExtras);
+                    break;
+                case kRegDispatchVertexProgram:
+                    handled = ApplyVertexProgramCommand(
+                        registerId, grouped, parameterMask, value,
+                        commandExtras);
+                    break;
+                default:
+                    break;
+                }
+                if (handled) {
+                    p += extraDataLength;
+                    continue;
+                }
+            } else if (disp != kRegDispatchSlow &&
+                       disp <= kRegDispatchMaxPureRun) {
+                if (extraDataLength == 0U) {
+                    if (parameterMask == 0xFU) {
+                        SetPicaRegister(registerId, value);
+                    } else {
+                        const uint32_t mask =
+                            kExpandedParameterMasks[parameterMask];
+                        SetPicaRegister(
+                            registerId,
+                            (regs[registerId] & ~mask) | (value & mask));
+                    }
+                    continue;
+                }
+                if (extraDataLength <= remaining) {
+                    if (!grouped) {
+                        const uint32_t lastValue = p[extraDataLength - 1U];
+                        if (parameterMask == 0xFU) {
+                            SetPicaRegister(registerId, lastValue);
+                        } else {
+                            const uint32_t mask =
+                                kExpandedParameterMasks[parameterMask];
+                            SetPicaRegister(
+                                registerId,
+                                (regs[registerId] & ~mask) |
+                                    (lastValue & mask));
+                        }
+                        p += extraDataLength;
+                        continue;
+                    }
+                    if (extraDataLength < disp) {
+                        uint32_t dirtyPages = mDirtyRegisterPagesMask;
+                        const auto writeReg = [&](size_t id, uint32_t val) {
+                            const uint32_t old = regs[id];
+                            regs[id] = val;
+                            dirtyPages |=
+                                static_cast<uint32_t>(val != old)
+                                << (id >> Sm3dlPicaRegisterFile::PageShift);
+                        };
+                        if (parameterMask == 0xFU) {
+                            writeReg(registerId, value);
+                            for (uint32_t i = 0; i < extraDataLength; ++i) {
+                                writeReg(registerId + 1U + i, p[i]);
+                            }
+                        } else {
+                            const uint32_t mask =
+                                kExpandedParameterMasks[parameterMask];
+                            const uint32_t keep = ~mask;
+                            writeReg(registerId,
+                                     (regs[registerId] & keep) |
+                                         (value & mask));
+                            for (uint32_t i = 0; i < extraDataLength; ++i) {
+                                const size_t id = registerId + 1U + i;
+                                writeReg(id,
+                                         (regs[id] & keep) | (p[i] & mask));
+                            }
+                        }
+                        mDirtyRegisterPagesMask = dirtyPages;
+                        p += extraDataLength;
+                        continue;
                     }
                 }
             }
         }
 
+        const uint32_t valueOffset = static_cast<uint32_t>(p - words) - 2U;
+        size_t cursor = static_cast<size_t>(p - words);
         if (!ExecuteCommandListSlowCommand(
                 commandListAddress, commandListWords, cursor, jumpCount,
                 valueOffset, value, header, registerId, drawSubmitted,
@@ -2150,11 +2240,11 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
             return false;
         }
         words = commandListWords.data();
-        totalWords = commandListWords.size();
+        end = words + commandListWords.size();
+        p = words + cursor;
         if (stopRequested) {
             return true;
         }
-    next_command:;
     }
 }
 
@@ -2272,6 +2362,8 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
             }
             const Sm3dlPicaShaderState& geometryShader =
                 mGeometryShaderMirrored ? mVertexShader : mGeometryShader;
+            const Sm3dlPicaDefaultAttributesState& defaultAttrsSnapshot =
+                SnapshotDefaultAttributes();
             if (mInPlaceDrawPackets && !mDiagnosticHistoryEnabled &&
                 mPacketSink != nullptr) {
                 Sm3dlPicaDrawPacketSource source;
@@ -2281,7 +2373,7 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                 source.Composition = composition;
                 if (metadata != nullptr &&
                     domain == Sm3dlPicaCompositionDomain::Scene) {
-                    source.LightBinding = &metadata->LightBinding;
+                    source.SharedLightBinding = ResolveSpanLightBinding(metadata);
                 }
                 source.Indexed = id == kPicaTriggerDrawIndexed;
                 source.Registers = &mPicaRegisters;
@@ -2293,6 +2385,7 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                 source.ProcTexLuts = &mProcTexLuts;
                 source.LightingLuts = mLightingLuts;
                 source.DefaultAttributes = &mDefaultAttributes;
+                source.DefaultAttributesSnapshot = &defaultAttrsSnapshot;
                 if (!mPacketSink->SubmitDrawPacketSource(source, error)) {
                     return false;
                 }
@@ -2302,10 +2395,13 @@ bool Sm3dlNativePicaFrontend::ExecuteCommandListFast(
                     commandListAddress, offsetWords, domain, composition,
                     id == kPicaTriggerDrawIndexed, mPagedRegisters,
                     mVertexShader, geometryShader, mFogLut, mProcTexLuts,
-                    mLightingLuts, mDefaultAttributes);
+                    mLightingLuts, defaultAttrsSnapshot);
                 if (metadata != nullptr &&
                     domain == Sm3dlPicaCompositionDomain::Scene) {
-                    draw.LightBinding = metadata->LightBinding;
+                    if (const auto* sharedLight =
+                            ResolveSpanLightBinding(metadata)) {
+                        draw.LightBinding = *sharedLight;
+                    }
                 }
                 if (mPacketSink != nullptr &&
                     !mPacketSink->SubmitDrawPacket(draw, error)) {
@@ -2593,6 +2689,10 @@ bool Sm3dlNativePicaFrontend::RestoreState(const nlohmann::json& state,
         mPendingLutTablesMask = 0U;
         mDefaultAttributes = state.at("default_attributes")
                                  .get<decltype(mDefaultAttributes)>();
+        mDefaultAttributesSnapshot.ResetToZero();
+        mDefaultAttributesDirty = true;
+        mCachedSpanMetadata = nullptr;
+        mCachedSpanLightBinding.Reset();
         mVertexUniformQueue = vertexQueue;
         mGeometryUniformQueue = geometryQueue;
         mDefaultAttributeQueue = defaultQueue;

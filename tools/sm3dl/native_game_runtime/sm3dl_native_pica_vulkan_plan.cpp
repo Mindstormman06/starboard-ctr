@@ -806,22 +806,23 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     if (shaderCache != nullptr) {
         Sm3dlPicaVulkanVertexStructuralStateKey structuralKey(
             kSm3dlPicaUninitialized);
+        const auto& geomShader = packet.GeometryShaderView();
         structuralKey.VertexProgramMutationIdentity =
             packet.VertexShader.Program.MutationIdentity();
         structuralKey.VertexSwizzleMutationIdentity =
             packet.VertexShader.Swizzles.MutationIdentity();
         structuralKey.GeometryProgramMutationIdentity =
-            packet.GeometryShader.Program.MutationIdentity();
+            geomShader.Program.MutationIdentity();
         structuralKey.GeometrySwizzleMutationIdentity =
-            packet.GeometryShader.Swizzles.MutationIdentity();
+            geomShader.Swizzles.MutationIdentity();
         structuralKey.VertexProgramWordCount =
             packet.VertexShader.ProgramWordCount;
         structuralKey.VertexSwizzleWordCount =
             packet.VertexShader.SwizzleWordCount;
         structuralKey.GeometryProgramWordCount =
-            packet.GeometryShader.ProgramWordCount;
+            geomShader.ProgramWordCount;
         structuralKey.GeometrySwizzleWordCount =
-            packet.GeometryShader.SwizzleWordCount;
+            geomShader.SwizzleWordCount;
         const uint32_t* page2 = packet.Registers.PageData(0x040U >> 5U);
         std::memcpy(structuralKey.InterfaceWords.data(), page2 + (0x04FU & 31U),
                     8U * sizeof(uint32_t));
@@ -1301,9 +1302,9 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     const bool subLightDefault = submission.Packet.LightBinding.IsDefault();
     if (!subLightDefault) {
         if constexpr (ConsumeResources) {
-            plan.LightBinding = std::move(submission.Packet.LightBinding);
+            plan.LightBinding = submission.Packet.LightBinding.TakeOrCopy();
         } else {
-            plan.LightBinding = submission.Packet.LightBinding;
+            plan.LightBinding = submission.Packet.LightBinding.Value();
         }
         plan.LightBindingFlags = 0U;
     } else {
@@ -1493,7 +1494,8 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
             hasCustomDefaults = true;
         }
         const size_t byteOffset = fixedBytes.Size;
-        if (!fixedBytes.Append(submission.Packet.DefaultAttributes[attributeIndex])) {
+        if (!fixedBytes.Append(
+                submission.Packet.DefaultAttributes.Values()[attributeIndex])) {
             SetError(error, "native PICA default attributes exceed the fixed binding");
             return false;
         }

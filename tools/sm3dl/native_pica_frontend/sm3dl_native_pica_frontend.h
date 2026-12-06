@@ -335,12 +335,12 @@ class Sm3dlPicaPagedArray final {
 
   private:
     struct Slab {
-        std::atomic<uint32_t> RefCount{1U};
-        uint32_t Capacity = 0;
+        alignas(64) std::atomic<uint32_t> RefCount{1U};
+        alignas(64) std::atomic<uint32_t> NextSlot{1U};
+        alignas(64) Page* Pages = nullptr;
         uint64_t Id = 0;
+        uint32_t Capacity = 0;
         bool Pooled = false;
-        std::atomic<uint32_t> NextSlot{1U};
-        Page* Pages = nullptr;
 
         [[nodiscard]] uint32_t TryAllocateSlots(uint32_t count) noexcept {
             uint32_t current = NextSlot.load(std::memory_order_relaxed);
@@ -389,7 +389,7 @@ class Sm3dlPicaPagedArray final {
 
     struct PooledSlab final : Slab {
         std::weak_ptr<SlabPool> Pool;
-        Page Storage[PoolSlabCapacity];
+        alignas(64) Page Storage[PoolSlabCapacity];
         PooledSlab() {
             this->Capacity = PoolSlabCapacity;
             this->Pooled = true;
@@ -399,7 +399,7 @@ class Sm3dlPicaPagedArray final {
     };
 
     struct PrivateSlab final : Slab {
-        Page Storage[PrivateSlabCapacity];
+        alignas(64) Page Storage[PrivateSlabCapacity];
         PrivateSlab() {
             this->Capacity = PrivateSlabCapacity;
             this->Pooled = false;
@@ -987,9 +987,15 @@ class Sm3dlPicaZeroDefaultArray final {
 
     Sm3dlPicaZeroDefaultArray& operator=(const Array& values) {
         if (std::memcmp(&values, &kZero, sizeof(Array)) == 0) {
-            mStorage.reset();
+            if (mStorage != nullptr) {
+                mStorage.reset();
+            }
+        } else if (mStorage == nullptr || !mStorage.IsUnique()) {
+            mStorage.reset(new Storage(values));
         } else {
-            Mutable() = values;
+            mStorage->CleanFinite = false;
+            mStorage->MutationIdentity = NextMutationIdentity();
+            mStorage->Values = values;
         }
         return *this;
     }
@@ -1101,6 +1107,168 @@ class Sm3dlPicaZeroDefaultArray final {
 };
 
 using Sm3dlPicaFogLutState = Sm3dlPicaZeroDefaultArray<uint32_t, 128>;
+using Sm3dlPicaDefaultAttributesState =
+    Sm3dlPicaZeroDefaultArray<std::array<float, 4>, 16>;
+
+// Copy-on-write light binding whose default state is nullptr: avoids zeroing
+// 312 B on every draw packet and makes IsDefault() O(1) on the plan worker.
+class Sm3dlPicaSharedLightBinding final {
+  public:
+    Sm3dlPicaSharedLightBinding() = default;
+
+    Sm3dlPicaSharedLightBinding(
+        const Fast::Renderer3ds::PicaNativeLightBinding& value) {
+        *this = value;
+    }
+
+    Sm3dlPicaSharedLightBinding& operator=(
+        const Fast::Renderer3ds::PicaNativeLightBinding& value) {
+        if (value.IsDefault()) {
+            Reset();
+        } else if (mStorage != nullptr && mStorage.IsUnique()) {
+            mStorage->Value = value;
+            mStorage->KnownNonDefault = true;
+        } else {
+            mStorage.reset(new Storage(value, true));
+        }
+        return *this;
+    }
+
+    void Reset() noexcept {
+        if (mStorage != nullptr) [[unlikely]] {
+            mStorage.reset();
+        }
+    }
+    [[nodiscard]] bool HasValue() const noexcept { return mStorage != nullptr; }
+
+    [[nodiscard]] bool IsDefault() const noexcept {
+        if (mStorage == nullptr) {
+            return true;
+        }
+        if (mStorage->KnownNonDefault) {
+            return false;
+        }
+        return mStorage->Value.IsDefault();
+    }
+
+    [[nodiscard]] const Fast::Renderer3ds::PicaNativeLightBinding& Value()
+        const noexcept {
+        return mStorage != nullptr ? mStorage->Value : DefaultValue();
+    }
+
+    operator const Fast::Renderer3ds::PicaNativeLightBinding&() const noexcept {
+        return Value();
+    }
+
+    [[nodiscard]] Fast::Renderer3ds::PicaNativeLightBinding& Mutable() {
+        if (mStorage == nullptr) {
+            mStorage.reset(new Storage());
+        } else if (!mStorage.IsUnique()) {
+            mStorage.reset(new Storage(mStorage->Value, false));
+        } else {
+            mStorage->KnownNonDefault = false;
+        }
+        return mStorage->Value;
+    }
+
+    [[nodiscard]] Fast::Renderer3ds::PicaNativeLightBinding TakeOrCopy() {
+        if (mStorage == nullptr) {
+            return {};
+        }
+        if (mStorage.IsUnique()) {
+            auto out = std::move(mStorage->Value);
+            mStorage.reset();
+            return out;
+        }
+        return mStorage->Value;
+    }
+
+    [[nodiscard]] bool operator==(
+        const Sm3dlPicaSharedLightBinding& other) const noexcept {
+        if (mStorage == other.mStorage) {
+            return true;
+        }
+        if (IsDefault() && other.IsDefault()) {
+            return true;
+        }
+        return Value() == other.Value();
+    }
+
+    [[nodiscard]] bool operator==(
+        const Fast::Renderer3ds::PicaNativeLightBinding& other) const noexcept {
+        if (mStorage == nullptr) {
+            return other.IsDefault();
+        }
+        return mStorage->Value == other;
+    }
+
+    [[nodiscard]] friend bool operator==(
+        const Fast::Renderer3ds::PicaNativeLightBinding& lhs,
+        const Sm3dlPicaSharedLightBinding& rhs) noexcept {
+        return rhs == lhs;
+    }
+
+  private:
+    struct Storage final {
+        std::atomic<uint32_t> RefCount{1U};
+        bool KnownNonDefault = false;
+        Fast::Renderer3ds::PicaNativeLightBinding Value;
+
+        Storage() = default;
+        Storage(const Fast::Renderer3ds::PicaNativeLightBinding& value,
+                bool knownNonDefault)
+            : KnownNonDefault(knownNonDefault), Value(value) {}
+    };
+
+    static const Fast::Renderer3ds::PicaNativeLightBinding&
+    DefaultValue() noexcept {
+        static const Fast::Renderer3ds::PicaNativeLightBinding kDefault{};
+        return kDefault;
+    }
+
+    Sm3dlPicaIntrusiveRefPtr<Storage, Sm3dlPicaDefaultDelete<Storage>> mStorage;
+};
+
+// Copy-on-write box for an independent (non-mirrored) geometry shader state.
+class Sm3dlPicaSharedShaderState final {
+  public:
+    Sm3dlPicaSharedShaderState() = default;
+    explicit Sm3dlPicaSharedShaderState(const Sm3dlPicaShaderState& value)
+        : mStorage(new Storage(value)) {}
+
+    void Reset() noexcept { mStorage.reset(); }
+    [[nodiscard]] bool HasValue() const noexcept { return mStorage != nullptr; }
+
+    [[nodiscard]] const Sm3dlPicaShaderState& Value() const noexcept {
+        return mStorage != nullptr ? mStorage->Value : DefaultValue();
+    }
+
+    [[nodiscard]] Sm3dlPicaShaderState& Mutable(
+        const Sm3dlPicaShaderState& seed) {
+        if (mStorage == nullptr) {
+            mStorage.reset(new Storage(seed));
+        } else if (!mStorage.IsUnique()) {
+            mStorage.reset(new Storage(mStorage->Value));
+        }
+        return mStorage->Value;
+    }
+
+    [[nodiscard]] static const Sm3dlPicaShaderState& DefaultValue() noexcept {
+        static const Sm3dlPicaShaderState kDefault{};
+        return kDefault;
+    }
+
+  private:
+    struct Storage final {
+        std::atomic<uint32_t> RefCount{1U};
+        Sm3dlPicaShaderState Value;
+
+        Storage() = default;
+        explicit Storage(const Sm3dlPicaShaderState& value) : Value(value) {}
+    };
+
+    Sm3dlPicaIntrusiveRefPtr<Storage, Sm3dlPicaDefaultDelete<Storage>> mStorage;
+};
 
 struct Sm3dlPicaProcTexLutState {
     Sm3dlPicaZeroDefaultArray<uint32_t, 128> Noise;
@@ -1146,6 +1314,8 @@ struct Sm3dlPicaDrawPacketSource {
     Sm3dlPicaCompositionAttribution Composition;
     // nullptr: the packet keeps its default light binding.
     const Fast::Renderer3ds::PicaNativeLightBinding* LightBinding = nullptr;
+    // Optional pre-wrapped COW light binding shared across draws in a span.
+    const Sm3dlPicaSharedLightBinding* SharedLightBinding = nullptr;
     bool Indexed = false;
     // Flat register file (owned by the frontend during SubmitDrawPacketSource)
     // for zero-copy composer reads; optional when PagedRegisters is set.
@@ -1155,11 +1325,15 @@ struct Sm3dlPicaDrawPacketSource {
     const Sm3dlPicaShaderState* VertexShader = nullptr;
     // Optional flat vertex float uniforms for zero-copy composer reads.
     const std::array<std::array<float, 4>, 96>* VertexFloatUniforms = nullptr;
+    // When equal to VertexShader (or nullptr), the packet records mirrored
+    // geometry shader state without copying 128 B or touching refcounts.
     const Sm3dlPicaShaderState* GeometryShader = nullptr;
     const Sm3dlPicaFogLutState* FogLut = nullptr;
     const Sm3dlPicaProcTexLutState* ProcTexLuts = nullptr;
     std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
     const std::array<std::array<float, 4>, 16>* DefaultAttributes = nullptr;
+    // Optional pre-snapped COW default attributes (8 B copy when unchanged).
+    const Sm3dlPicaDefaultAttributesState* DefaultAttributesSnapshot = nullptr;
 };
 
 struct Sm3dlPicaDrawPacket {
@@ -1169,19 +1343,33 @@ struct Sm3dlPicaDrawPacket {
         : CommandListAddress(source.CommandListAddress),
           CommandListOffsetWords(source.CommandListOffsetWords),
           CompositionDomain(source.CompositionDomain),
-          Composition(source.Composition),
           Indexed(source.Indexed),
+          mGeometryShaderMirrorsVertex(
+              source.GeometryShader == nullptr ||
+              source.GeometryShader == source.VertexShader),
+          Composition(source.Composition),
           Registers(source.PagedRegisters != nullptr
                         ? *source.PagedRegisters
                         : Sm3dlPicaRegisterFile(*source.Registers)),
           VertexShader(*source.VertexShader),
-          GeometryShader(*source.GeometryShader),
           FogLut(*source.FogLut),
           ProcTexLuts(*source.ProcTexLuts),
           LightingLuts(source.LightingLuts),
-          DefaultAttributes(*source.DefaultAttributes) {
-        if (source.LightBinding != nullptr) [[unlikely]] {
+          DefaultAttributes(
+              source.DefaultAttributesSnapshot != nullptr
+                  ? *source.DefaultAttributesSnapshot
+                  : (source.DefaultAttributes != nullptr
+                         ? Sm3dlPicaDefaultAttributesState(
+                               *source.DefaultAttributes)
+                         : Sm3dlPicaDefaultAttributesState{})) {
+        if (source.SharedLightBinding != nullptr) {
+            LightBinding = *source.SharedLightBinding;
+        } else if (source.LightBinding != nullptr) [[unlikely]] {
             LightBinding = *source.LightBinding;
+        }
+        if (!mGeometryShaderMirrorsVertex) [[unlikely]] {
+            mCustomGeometryShader =
+                Sm3dlPicaSharedShaderState(*source.GeometryShader);
         }
     }
 
@@ -1195,14 +1383,23 @@ struct Sm3dlPicaDrawPacket {
         const Sm3dlPicaFogLutState& fogLut,
         const Sm3dlPicaProcTexLutState& procTexLuts,
         std::shared_ptr<const Sm3dlPicaLightingLutState> lightingLuts,
-        const std::array<std::array<float, 4>, 16>& defaultAttributes)
+        const Sm3dlPicaDefaultAttributesState& defaultAttributes)
         : CommandListAddress(commandListAddress),
           CommandListOffsetWords(commandListOffsetWords),
-          CompositionDomain(compositionDomain), Composition(composition),
-          Indexed(indexed), Registers(registers), VertexShader(vertexShader),
-          GeometryShader(geometryShader), FogLut(fogLut),
-          ProcTexLuts(procTexLuts), LightingLuts(std::move(lightingLuts)),
-          DefaultAttributes(defaultAttributes) {}
+          CompositionDomain(compositionDomain),
+          Indexed(indexed),
+          mGeometryShaderMirrorsVertex(&geometryShader == &vertexShader),
+          Composition(composition),
+          Registers(registers),
+          VertexShader(vertexShader),
+          FogLut(fogLut),
+          ProcTexLuts(procTexLuts),
+          LightingLuts(std::move(lightingLuts)),
+          DefaultAttributes(defaultAttributes) {
+        if (!mGeometryShaderMirrorsVertex) {
+            mCustomGeometryShader = Sm3dlPicaSharedShaderState(geometryShader);
+        }
+    }
 
     Sm3dlPicaDrawPacket(
         uint32_t commandListAddress, uint32_t commandListOffsetWords,
@@ -1214,29 +1411,73 @@ struct Sm3dlPicaDrawPacket {
         const Sm3dlPicaFogLutState& fogLut,
         const Sm3dlPicaProcTexLutState& procTexLuts,
         std::shared_ptr<const Sm3dlPicaLightingLutState> lightingLuts,
-        const std::array<std::array<float, 4>, 16>& defaultAttributes)
+        const Sm3dlPicaDefaultAttributesState& defaultAttributes)
         : CommandListAddress(commandListAddress),
           CommandListOffsetWords(commandListOffsetWords),
-          CompositionDomain(compositionDomain), Composition(composition),
-          Indexed(indexed), Registers(registers), VertexShader(vertexShader),
-          GeometryShader(geometryShader), FogLut(fogLut),
-          ProcTexLuts(procTexLuts), LightingLuts(std::move(lightingLuts)),
-          DefaultAttributes(defaultAttributes) {}
+          CompositionDomain(compositionDomain),
+          Indexed(indexed),
+          mGeometryShaderMirrorsVertex(&geometryShader == &vertexShader),
+          Composition(composition),
+          Registers(registers),
+          VertexShader(vertexShader),
+          FogLut(fogLut),
+          ProcTexLuts(procTexLuts),
+          LightingLuts(std::move(lightingLuts)),
+          DefaultAttributes(defaultAttributes) {
+        if (!mGeometryShaderMirrorsVertex) {
+            mCustomGeometryShader = Sm3dlPicaSharedShaderState(geometryShader);
+        }
+    }
+
+    [[nodiscard]] bool GeometryShaderMirrorsVertex() const noexcept {
+        return mGeometryShaderMirrorsVertex &&
+               !mCustomGeometryShader.HasValue();
+    }
+
+    [[nodiscard]] const Sm3dlPicaShaderState& GeometryShaderView()
+        const noexcept {
+        if (mCustomGeometryShader.HasValue()) {
+            return mCustomGeometryShader.Value();
+        }
+        return mGeometryShaderMirrorsVertex
+                   ? VertexShader
+                   : Sm3dlPicaSharedShaderState::DefaultValue();
+    }
+
+    [[nodiscard]] Sm3dlPicaShaderState& MutableGeometryShader() {
+        const Sm3dlPicaShaderState& seed =
+            mGeometryShaderMirrorsVertex
+                ? VertexShader
+                : Sm3dlPicaSharedShaderState::DefaultValue();
+        mGeometryShaderMirrorsVertex = false;
+        return mCustomGeometryShader.Mutable(seed);
+    }
+
+    void SetGeometryShader(const Sm3dlPicaShaderState& shader) {
+        if (&shader == &VertexShader) {
+            mCustomGeometryShader.Reset();
+            mGeometryShaderMirrorsVertex = true;
+            return;
+        }
+        mGeometryShaderMirrorsVertex = false;
+        mCustomGeometryShader = Sm3dlPicaSharedShaderState(shader);
+    }
 
     uint32_t CommandListAddress = 0;
     uint32_t CommandListOffsetWords = 0;
     Sm3dlPicaCompositionDomain CompositionDomain =
         Sm3dlPicaCompositionDomain::Unknown;
-    Sm3dlPicaCompositionAttribution Composition;
-    Fast::Renderer3ds::PicaNativeLightBinding LightBinding;
     bool Indexed = false;
+    bool mGeometryShaderMirrorsVertex = false;
+    Sm3dlPicaCompositionAttribution Composition;
+    Sm3dlPicaSharedLightBinding LightBinding;
     Sm3dlPicaRegisterFile Registers;
     Sm3dlPicaShaderState VertexShader;
-    Sm3dlPicaShaderState GeometryShader;
+    Sm3dlPicaSharedShaderState mCustomGeometryShader;
     Sm3dlPicaFogLutState FogLut;
     Sm3dlPicaProcTexLutState ProcTexLuts;
     std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
-    std::array<std::array<float, 4>, 16> DefaultAttributes{};
+    Sm3dlPicaDefaultAttributesState DefaultAttributes;
 };
 
 class Sm3dlPicaPacketSink {
@@ -1595,7 +1836,39 @@ class Sm3dlNativePicaFrontend {
     bool mLightingLutPrefilterValid = false;
     uint64_t mLightingLutHashLookups = 0;
     uint64_t mLightingLutHashHits = 0;
+    [[nodiscard]] const Sm3dlPicaDefaultAttributesState&
+    SnapshotDefaultAttributes() {
+        if (mDefaultAttributesDirty) [[unlikely]] {
+            mDefaultAttributesSnapshot = mDefaultAttributes;
+            mDefaultAttributesDirty = false;
+        }
+        return mDefaultAttributesSnapshot;
+    }
+
+    [[nodiscard]] const Sm3dlPicaSharedLightBinding* ResolveSpanLightBinding(
+        const Sm3dlPicaCommandListCompositionSpan* metadata) {
+        if (metadata == nullptr) {
+            return nullptr;
+        }
+        if (metadata != mCachedSpanMetadata) {
+            if (metadata->LightBinding.IsDefault()) {
+                mCachedSpanLightBinding.Reset();
+            } else if (!mCachedSpanLightBinding.HasValue() ||
+                       !(mCachedSpanLightBinding.Value() ==
+                         metadata->LightBinding)) {
+                mCachedSpanLightBinding = metadata->LightBinding;
+            }
+            mCachedSpanMetadata = metadata;
+        }
+        return mCachedSpanLightBinding.HasValue() ? &mCachedSpanLightBinding
+                                                  : nullptr;
+    }
+
     std::array<std::array<float, 4>, 16> mDefaultAttributes{};
+    Sm3dlPicaDefaultAttributesState mDefaultAttributesSnapshot;
+    bool mDefaultAttributesDirty = false;
+    const Sm3dlPicaCommandListCompositionSpan* mCachedSpanMetadata = nullptr;
+    Sm3dlPicaSharedLightBinding mCachedSpanLightBinding;
     PackedAttributeQueue mVertexUniformQueue;
     PackedAttributeQueue mGeometryUniformQueue;
     PackedAttributeQueue mDefaultAttributeQueue;

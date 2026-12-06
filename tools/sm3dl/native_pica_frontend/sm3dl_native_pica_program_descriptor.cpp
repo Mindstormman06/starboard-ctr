@@ -173,7 +173,7 @@ uint64_t BuildVertexProgramIdImpl(const Sm3dlPicaDrawPacket& packet,
     AppendShaderProgram(hash, packet.VertexShader);
     hash.AppendBool(state.ShaderInterface.GeometryShaderEnabled);
     if (state.ShaderInterface.GeometryShaderEnabled) {
-        AppendShaderProgram(hash, packet.GeometryShader);
+        AppendShaderProgram(hash, packet.GeometryShaderView());
     }
     hash.AppendU16(state.ShaderInterface.VertexMainOffset);
     hash.AppendU8(state.ShaderInterface.MaximumInputAttribute);

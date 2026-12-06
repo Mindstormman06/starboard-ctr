@@ -583,8 +583,8 @@ int main(int argc, char** argv) {
                 shaderDrawPacket.VertexShader.FloatUniforms[5] ==
                     std::array<float, 4>{4.0F, 3.0F, 2.0F, 1.0F},
             "PICA vertex shader upload state was not retained by the draw");
-    Require(shaderDrawPacket.GeometryShader.Program[3] == 0xAABBCCDDU &&
-                shaderDrawPacket.GeometryShader.FloatUniforms[5] ==
+    Require(shaderDrawPacket.GeometryShaderView().Program[3] == 0xAABBCCDDU &&
+                shaderDrawPacket.GeometryShaderView().FloatUniforms[5] ==
                     shaderDrawPacket.VertexShader.FloatUniforms[5],
             "shared shader unit did not mirror native vertex state");
 

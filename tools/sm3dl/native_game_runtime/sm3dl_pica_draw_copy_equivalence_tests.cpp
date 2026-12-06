@@ -709,7 +709,7 @@ Sm3dlPicaDrawSubmission BuildVariantSubmission(
             static_cast<float>(r) * 0.25F + static_cast<float>(spec.Seed) * 0.5F,
             -0.5F, 1.25F, 1.0F};
     }
-    pkt.GeometryShader = pkt.VertexShader;
+    pkt.SetGeometryShader(pkt.VertexShader);
     for (size_t i = 0; i < pkt.FogLut.size(); ++i) {
         pkt.FogLut[i] = static_cast<uint32_t>(((i * 7U + spec.Seed) & 0x7FFU) << 13U) |
                         static_cast<uint32_t>((i * 3U) & 0xFFFU);
@@ -1562,7 +1562,7 @@ void TestPagedStateAndSubmissionEquivalence() {
             std::array<std::array<float, 4>, 96> gotGeom{};
             pkt.Registers.CopyTo(gotRegs);
             pkt.VertexShader.FloatUniforms.CopyTo(gotVtx);
-            pkt.GeometryShader.FloatUniforms.CopyTo(gotGeom);
+            pkt.GeometryShaderView().FloatUniforms.CopyTo(gotGeom);
             if (!SameBits(gotRegs, expected[i].Regs)) {
                 for (size_t r = 0; r < gotRegs.size(); ++r) {
                     if (gotRegs[r] != expected[i].Regs[r]) {
@@ -1638,7 +1638,7 @@ void TestPagedStateAndSubmissionEquivalence() {
         std::array<std::array<float, 4>, 96> restoredGeom{};
         collector.Packets.back().Registers.CopyTo(restoredRegs);
         collector.Packets.back().VertexShader.FloatUniforms.CopyTo(restoredVtx);
-        collector.Packets.back().GeometryShader.FloatUniforms.CopyTo(restoredGeom);
+        collector.Packets.back().GeometryShaderView().FloatUniforms.CopyTo(restoredGeom);
         Require(SameBits(restoredRegs, expected.back().Regs) &&
                     SameBits(restoredVtx, expected.back().VtxFloats) &&
                     SameBits(restoredGeom, expected.back().GeomFloats),
@@ -1938,8 +1938,8 @@ void TestPagedStateAndSubmissionEquivalence() {
             Require(fastCol.Packets[i].VertexShader.FloatUniforms.BitEquals(
                         refCol.Packets[i].VertexShader.FloatUniforms),
                     "bulk vertex float uniform upload diverged");
-            Require(fastCol.Packets[i].GeometryShader.FloatUniforms.BitEquals(
-                        refCol.Packets[i].GeometryShader.FloatUniforms),
+            Require(fastCol.Packets[i].GeometryShaderView().FloatUniforms.BitEquals(
+                        refCol.Packets[i].GeometryShaderView().FloatUniforms),
                     "geometry float uniform mirror state diverged");
         }
         // Truncated extra data on a pure-store register must still fail cleanly.
@@ -3477,6 +3477,262 @@ void TestSmallResourceVectorAndOverrideMaskEquivalence() {
     }
 }
 
+void TestDrawPacketCompactCowAndFrontendFastPath() {
+    static_assert(sizeof(Sm3dlPicaDrawPacket) <= 448U,
+                  "Sm3dlPicaDrawPacket regressed above compact COW footprint");
+
+    // 1. Sm3dlPicaSharedLightBinding: default, custom, COW isolation, TakeOrCopy.
+    {
+        Sm3dlPicaSharedLightBinding empty;
+        Require(!empty.HasValue() && empty.IsDefault(),
+                "default shared light binding should be null and default");
+
+        Fast::Renderer3ds::PicaNativeLightBinding defaultVal{};
+        empty = defaultVal;
+        Require(!empty.HasValue() && empty.IsDefault(),
+                "assigning default light binding must keep null storage");
+
+        Fast::Renderer3ds::PicaNativeLightBinding custom{};
+        custom.Sources[0].Kind =
+            Fast::Renderer3ds::PicaNativeLightSource::Type::Directional;
+        custom.Sources[0].SourceIdentity = 99U;
+        custom.WorldToView = std::array<float, 16>{
+            1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F,
+            0.0F, 0.0F, 1.0F, 0.0F, 3.0F, 4.0F, 5.0F, 1.0F};
+
+        Sm3dlPicaSharedLightBinding shared(custom);
+        Require(shared.HasValue() && !shared.IsDefault() && shared == custom,
+                "custom shared light binding mismatch");
+        Sm3dlPicaSharedLightBinding copy = shared;
+        Require(copy == shared && !copy.IsDefault(),
+                "copied shared light binding mismatch");
+
+        // Mutating copy detaches cleanly without affecting original.
+        copy.Mutable().Sources[0].SourceIdentity = 123U;
+        Require(shared.Value().Sources[0].SourceIdentity == 99U &&
+                    copy.Value().Sources[0].SourceIdentity == 123U,
+                "shared light binding COW isolation failed");
+
+        // Mutating back to default makes IsDefault() return true again.
+        copy.Mutable() = {};
+        Require(copy.IsDefault(),
+                "mutated-to-default shared light binding must report IsDefault()");
+
+        // TakeOrCopy on shared storage copies; on unique storage moves and resets.
+        Sm3dlPicaSharedLightBinding alias = shared;
+        const auto copiedOut = alias.TakeOrCopy();
+        Require(copiedOut == custom && alias.HasValue() && shared == custom,
+                "TakeOrCopy on shared storage mutated owner");
+        alias.Reset();
+        const auto movedOut = shared.TakeOrCopy();
+        Require(movedOut == custom && !shared.HasValue() && shared.IsDefault(),
+                "TakeOrCopy on unique storage did not move and reset");
+    }
+
+    // 2. GeometryShader mirrored vs custom COW isolation on Sm3dlPicaDrawPacket.
+    {
+        Sm3dlPicaDrawPacket pkt;
+        Require(!pkt.GeometryShaderMirrorsVertex() &&
+                    pkt.GeometryShaderView().ProgramWordCount == 0U,
+                "default packet should have empty non-mirrored geometry shader");
+        pkt.VertexShader.ProgramWordCount = 4U;
+        pkt.VertexShader.Program[0] = 0x11223344U;
+        Require(pkt.GeometryShaderView().ProgramWordCount == 0U,
+                "mutating VertexShader on default packet must not mutate empty GeometryShader");
+        pkt.SetGeometryShader(pkt.VertexShader);
+        Require(pkt.GeometryShaderMirrorsVertex() &&
+                    pkt.GeometryShaderView().ProgramWordCount == 4U &&
+                    pkt.GeometryShaderView().Program[0] == 0x11223344U,
+                "SetGeometryShader(VertexShader) did not mirror");
+
+        Sm3dlPicaDrawPacket copy = pkt;
+        copy.MutableGeometryShader().Program[0] = 0xAABBCCDDU;
+        Require(!copy.GeometryShaderMirrorsVertex() &&
+                    copy.GeometryShaderView().Program[0] == 0xAABBCCDDU &&
+                    pkt.GeometryShaderMirrorsVertex() &&
+                    pkt.GeometryShaderView().Program[0] == 0x11223344U,
+                "GeometryShader COW detach broke isolation");
+    }
+
+    // 3. Frontend fast vs diagnostic-slow equivalence with multi-draw composition
+    //    spans (light binding caching), repeated/mutated default attributes,
+    //    and clean + already-dirty float24 uniform page uploads (incl. -0, inf, nan).
+    {
+        struct CollectorSink final : Sm3dlPicaPacketSink {
+            std::vector<Sm3dlPicaDrawPacket> Packets;
+            bool SubmitHardwareRegisterWrite(const Sm3dlPicaHardwareRegisterWrite&,
+                                             std::string*) override {
+                return true;
+            }
+            bool SubmitDrawPacket(const Sm3dlPicaDrawPacket& packet,
+                                  std::string*) override {
+                Packets.push_back(packet);
+                return true;
+            }
+            bool SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSource& source,
+                                        std::string*) override {
+                Packets.emplace_back(source);
+                return true;
+            }
+        };
+
+        CollectorSink fastCol;
+        CollectorSink slowCol;
+        Sm3dlNativePicaFrontend fastFe(&fastCol);
+        Sm3dlNativePicaFrontend slowFe(&slowCol);
+        fastFe.SetDiagnosticHistoryEnabled(false);
+        fastFe.SetInPlaceDrawPackets(true);
+        slowFe.SetDiagnosticHistoryEnabled(true);
+        slowFe.SetInPlaceDrawPackets(false);
+
+        const uint32_t kListAddr = 0x14004000U;
+        std::vector<uint32_t> words;
+        const auto appendWord = [&](uint32_t val, uint32_t hdr) {
+            words.push_back(val);
+            words.push_back(hdr);
+        };
+        const auto appendDefaultAttr = [&](uint32_t idx, uint32_t w0, uint32_t w1,
+                                           uint32_t w2) {
+            // Grouped 4-word write to 0x232..0x235 (extra=3, mask=0xF, grouped=1).
+            words.push_back(idx);
+            words.push_back(0x803F0232U);
+            words.push_back(w0);
+            words.push_back(w1);
+            words.push_back(w2);
+            if ((words.size() & 1U) != 0U) words.push_back(0U);
+        };
+        const auto appendFloat24Burst = [&](uint32_t startRow,
+                                            const std::vector<uint32_t>& raw) {
+            appendWord(startRow, 0x000F02C0U); // float24 mode, uniform index
+            // Ungrouped write to 0x2C1 with extra = raw.size() - 1.
+            words.push_back(raw[0]);
+            words.push_back((static_cast<uint32_t>(raw.size() - 1U) << 20U) |
+                            0x000F02C1U);
+            for (size_t i = 1; i < raw.size(); ++i) words.push_back(raw[i]);
+            if ((words.size() & 1U) != 0U) words.push_back(0U);
+        };
+
+        // Pure-store burst + masked store + grouped pure-store run.
+        appendWord(0x11111111U, 0x000F0040U);
+        appendWord(0x22222222U, 0x000F0041U);
+        appendWord(0x00AA00BBU, 0x00050041U); // partial mask
+        words.push_back(0x01020304U);
+        words.push_back(0x802F0050U); // grouped pure-store 0x50..0x52
+        words.push_back(0x05060708U);
+        words.push_back(0x090A0B0CU);
+
+        // Default attr 2 = (1, 0, -0, 1) and float24 rows spanning 2 pages
+        // (including 0, -0, normal, inf, nan) written twice so second write hits
+        // already-dirty pages.
+        appendDefaultAttr(2U, 0x3F00003FU, 0x00008000U, 0x0000003FU);
+        const std::vector<uint32_t> f24A{
+            0x3F000080U, 0x00007F00U, 0x007F8001U, // row 0: nan/inf/-0/normal
+            0x00000000U, 0x00000000U, 0x00000000U, // row 1: all +0
+            0x80000080U, 0x00008000U, 0x00800000U, // row 2: all -0
+            0x4000003FU, 0x80003F00U, 0x003F0000U, // row 3: mixed normals
+            0x3F000040U, 0x00003F80U, 0x00BF0000U, // row 4: next page
+            0x7F0000FFU, 0x00007F00U, 0x00000000U, // row 5: inf/-inf/0
+        };
+        appendFloat24Burst(0U, f24A);
+
+        const uint32_t draw0Begin = kListAddr + static_cast<uint32_t>(words.size() * 4U);
+        appendWord(1U, 0x000F022EU); // draw 0 (span 0, custom light A)
+        // Re-upload identical default attr 2 -> should reuse DefaultAttributes snapshot!
+        appendDefaultAttr(2U, 0x3F00003FU, 0x00008000U, 0x0000003FU);
+        // Overwrite rows 0..5 again while pages are clean after draw 0, then overwrite
+        // row 1..3 on already-dirty page 0.
+        const std::vector<uint32_t> f24B{
+            0x4100003FU, 0x00003F00U, 0x003F0000U,
+            0x42000040U, 0x00004000U, 0x00400000U,
+            0x80000000U, 0x00000000U, 0x00000000U,
+        };
+        appendFloat24Burst(0U, f24B);
+        appendFloat24Burst(1U, f24B); // page 0 already dirty -> unconditional path!
+        appendWord(1U, 0x000F022EU); // draw 1 (span 0, same custom light A)
+        const uint32_t draw0End = kListAddr + static_cast<uint32_t>(words.size() * 4U);
+
+        // Mutate default attr 2 -> must detach snapshot for draw 2.
+        const uint32_t draw2Begin = draw0End;
+        appendDefaultAttr(2U, 0x40000040U, 0x00004000U, 0x00400000U);
+        appendWord(1U, 0x000F022FU); // draw 2 (span 1, default light)
+        const uint32_t draw2End = kListAddr + static_cast<uint32_t>(words.size() * 4U);
+
+        const uint32_t draw3Begin = draw2End;
+        appendWord(1U, 0x000F022EU); // draw 3 (span 2, custom light B)
+        const uint32_t draw3End = kListAddr + static_cast<uint32_t>(words.size() * 4U);
+
+        std::vector<Sm3dlPicaCommandListCompositionSpan> spans;
+        Sm3dlPicaCommandListCompositionSpan s0{
+            draw0Begin, draw0End,
+            {Sm3dlPicaCompositionLayer::OpaqueWorld,
+             Sm3dlPicaCompositionProvenance::NativeCmbDrawPass, 0x100U, 1U}};
+        s0.LightBinding.Sources[0].Kind =
+            Fast::Renderer3ds::PicaNativeLightSource::Type::Directional;
+        s0.LightBinding.Sources[0].SourceIdentity = 7U;
+        Sm3dlPicaCommandListCompositionSpan s1{
+            draw2Begin, draw2End,
+            {Sm3dlPicaCompositionLayer::OpaqueWorld,
+             Sm3dlPicaCompositionProvenance::NativeCmbDrawPass, 0x200U, 2U}};
+        // s1.LightBinding stays default.
+        Sm3dlPicaCommandListCompositionSpan s2{
+            draw3Begin, draw3End,
+            {Sm3dlPicaCompositionLayer::OpaqueWorld,
+             Sm3dlPicaCompositionProvenance::NativeCmbDrawPass, 0x300U, 3U}};
+        s2.LightBinding.Sources[1].Kind =
+            Fast::Renderer3ds::PicaNativeLightSource::Type::Point;
+        s2.LightBinding.Sources[1].SourceIdentity = 19U;
+        spans.push_back(s0);
+        spans.push_back(s1);
+        spans.push_back(s2);
+
+        Sm3dlGspCommandPacket cmd{};
+        cmd.Control = static_cast<uint32_t>(Sm3dlGspCommandId::SubmitCommandList);
+        cmd.Parameters[0] = kListAddr;
+        cmd.Parameters[1] = static_cast<uint32_t>(words.size() * 4U);
+
+        std::string err;
+        fastFe.SetNextCommandListCompositionSpans(kListAddr, cmd.Parameters[1], spans);
+        slowFe.SetNextCommandListCompositionSpans(kListAddr, cmd.Parameters[1], spans);
+        Require(fastFe.SubmitGspCommand(cmd, words, &err), err);
+        Require(slowFe.SubmitGspCommand(cmd, words, &err), err);
+
+        Require(fastCol.Packets.size() == 4U && slowCol.Packets.size() == 4U,
+                "expected 4 draws from fast and slow frontend paths");
+        for (size_t i = 0; i < 4U; ++i) {
+            const auto& f = fastCol.Packets[i];
+            const auto& s = slowCol.Packets[i];
+            Require(f.Registers.BitEquals(s.Registers),
+                    "compact frontend fast vs slow Registers mismatch");
+            Require(f.VertexShader.FloatUniforms.BitEquals(s.VertexShader.FloatUniforms),
+                    "compact frontend fast vs slow FloatUniforms mismatch");
+            Require(f.GeometryShaderView().FloatUniforms.BitEquals(
+                        s.GeometryShaderView().FloatUniforms),
+                    "compact frontend fast vs slow GeometryShader mismatch");
+            Require(SameBits(f.DefaultAttributes.Values(), s.DefaultAttributes.Values()),
+                    "compact frontend fast vs slow DefaultAttributes mismatch");
+            Require(f.LightBinding == s.LightBinding,
+                    "compact frontend fast vs slow LightBinding mismatch");
+            Require(f.GeometryShaderMirrorsVertex(),
+                    "mirrored frontend draw should not allocate custom GeometryShader");
+        }
+        // Draw 0 & Draw 1 had identical default attributes -> shared COW storage.
+        Require(fastCol.Packets[0].DefaultAttributes.SameStorage(
+                    fastCol.Packets[1].DefaultAttributes),
+                "identical default attribute re-upload should reuse COW storage");
+        Require(!fastCol.Packets[1].DefaultAttributes.SameStorage(
+                    fastCol.Packets[2].DefaultAttributes),
+                "mutated default attribute must detach COW storage");
+        // Draw 2 had default span light binding -> null storage (HasValue() == false).
+        Require(fastCol.Packets[0].LightBinding.HasValue() &&
+                    fastCol.Packets[1].LightBinding.HasValue() &&
+                    !fastCol.Packets[2].LightBinding.HasValue() &&
+                    fastCol.Packets[2].LightBinding.IsDefault() &&
+                    fastCol.Packets[3].LightBinding.HasValue() &&
+                    fastCol.Packets[3].LightBinding.Value().Sources[1].SourceIdentity == 19U,
+                "span light binding caching produced unexpected storage state");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -3489,6 +3745,7 @@ int main() {
     TestSmallTrivialVectorAndPlanFastPathsEquivalence();
     TestIncrementalDrawStateAndFloat24SimdEquivalence();
     TestSmallResourceVectorAndOverrideMaskEquivalence();
+    TestDrawPacketCompactCowAndFrontendFastPath();
     std::puts("sm3dl_pica_draw_copy_equivalence_tests: ok");
     return 0;
 }

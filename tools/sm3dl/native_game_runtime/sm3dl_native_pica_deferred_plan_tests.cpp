@@ -980,9 +980,9 @@ void TestDeferredMetaTrackingAndCopyInvalidation() {
                 "move should preserve HasKnownDefaultLightBinding");
 
         auto subCustom = MakeSubmission(3101U, 1U, 0x1F000000U, false);
-        subCustom.Packet.LightBinding.Sources[0].Kind =
+        subCustom.Packet.LightBinding.Mutable().Sources[0].Kind =
             Fast::Renderer3ds::PicaNativeLightSource::Type::Directional;
-        subCustom.Packet.LightBinding.Sources[0].SourceIdentity = 42U;
+        subCustom.Packet.LightBinding.Mutable().Sources[0].SourceIdentity = 42U;
         Sm3dlPicaVulkanDrawPlan planCustom;
         const bool okCustom = BuildSm3dlPicaVulkanDrawPlanAndConsumeResources(
             subCustom, planCustom, &error, &cache);
