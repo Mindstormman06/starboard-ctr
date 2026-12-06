@@ -9,7 +9,7 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DUMP=$1; OUT=$2; JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
-W=$OUT/.work; mkdir -p "$W"
+W=$OUT/.work; mkdir -p "$W/home"
 A32=$REPO/tools/sm3dl/native_a32_runtime
 T0=$(date +%s)
 fmt_elapsed() {

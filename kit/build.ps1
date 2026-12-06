@@ -36,7 +36,7 @@ $KitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoDir = Split-Path -Parent $KitDir
 
 if (-not (Test-Path -LiteralPath $Dump)) {
-    Write-Error "No such file or folder: $Dump"
+    [Console]::Error.WriteLine("No such file or folder: $Dump")
     exit 2
 }
 $DumpPath = (Resolve-Path -LiteralPath $Dump).Path
@@ -56,7 +56,7 @@ try {
     $DriveInfo = New-Object System.IO.DriveInfo($DriveRoot)
     $FreeGb = [int]([math]::Floor($DriveInfo.AvailableFreeSpace / 1GB))
     if ($FreeGb -lt 8) {
-        Write-Error "Only $FreeGb GB free where the output goes ($OutFull); the kit needs about 8 GB."
+        [Console]::Error.WriteLine("Only $FreeGb GB free where the output goes ($OutFull); the kit needs about 8 GB.")
         exit 2
     }
 } catch {
@@ -69,12 +69,17 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 } elseif (Get-Command podman -ErrorAction SilentlyContinue) {
     $Runtime = "podman"
 } else {
-    Write-Error "This kit needs Docker Desktop (WSL2 backend) or Podman. See kit/README.md."
+    [Console]::Error.WriteLine("This kit needs Docker Desktop (WSL2 backend) or Podman. See kit/README.md.")
     exit 2
 }
+
+# Native container commands frequently write status or probe errors to stderr;
+# check $LASTEXITCODE explicitly rather than letting Windows PowerShell 5.1
+# turn stderr into a terminating NativeCommandError.
+$ErrorActionPreference = "Continue"
 & $Runtime info *> $null
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "$Runtime is installed, but its engine is not running. Start Docker Desktop (or Podman) first."
+    [Console]::Error.WriteLine("$Runtime is installed, but its engine is not running. Start Docker Desktop (or Podman) first.")
     exit 2
 }
 
@@ -85,14 +90,12 @@ if ([string]::IsNullOrWhiteSpace($JobsVal)) {
     $Threads = [Environment]::ProcessorCount
     $MemMb = 8192
     $VmInfo = ""
-    try {
-        if ($Runtime -eq "podman") {
-            $VmInfo = (& $Runtime info --format "{{.Host.MemTotal}} {{.Host.CPUs}}" 2>$null | Out-String).Trim()
-        }
-        if ([string]::IsNullOrWhiteSpace($VmInfo)) {
-            $VmInfo = (& $Runtime info --format "{{.MemTotal}} {{.NCPU}}" 2>$null | Out-String).Trim()
-        }
-    } catch {}
+    if ($Runtime -eq "podman") {
+        $VmInfo = (& $Runtime info --format "{{.Host.MemTotal}} {{.Host.CPUs}}" 2>$null | Out-String).Trim()
+    }
+    if ([string]::IsNullOrWhiteSpace($VmInfo)) {
+        $VmInfo = (& $Runtime info --format "{{.MemTotal}} {{.NCPU}}" 2>$null | Out-String).Trim()
+    }
     if ($VmInfo -match '^(\d+)\s+(\d+)$') {
         $MemMb = [int]([math]::Floor([double]$Matches[1] / 1048576))
         $Threads = [int]$Matches[2]
@@ -109,11 +112,15 @@ if ([string]::IsNullOrWhiteSpace($JobsVal)) {
     Write-Host "Using $JobsVal parallel jobs ($Threads threads, $([int]([math]::Floor($MemMb / 1024))) GB memory available; set `$env:JOBS to change)."
 }
 
+$Ms = New-Object System.IO.MemoryStream
+$ContainerfileBytes = [System.IO.File]::ReadAllBytes((Join-Path $KitDir "Containerfile"))
+$FetchDepsBytes = [System.IO.File]::ReadAllBytes((Join-Path $KitDir "fetch-deps.sh"))
+$Ms.Write($ContainerfileBytes, 0, $ContainerfileBytes.Length)
+$Ms.Write($FetchDepsBytes, 0, $FetchDepsBytes.Length)
 $Sha = [System.Security.Cryptography.SHA256]::Create()
-$KitBytes = [System.IO.File]::ReadAllBytes((Join-Path $KitDir "Containerfile")) +
-            [System.IO.File]::ReadAllBytes((Join-Path $KitDir "fetch-deps.sh"))
-$KitHash = ([System.BitConverter]::ToString($Sha.ComputeHash($KitBytes)) -replace "-", "").ToLowerInvariant().Substring(0, 12)
+$KitHash = ([System.BitConverter]::ToString($Sha.ComputeHash($Ms.ToArray())) -replace "-", "").ToLowerInvariant().Substring(0, 12)
 $Sha.Dispose()
+$Ms.Dispose()
 $Image = if ($env:IMAGE) { $env:IMAGE } else { "sm3dl-kit:2-$KitHash" }
 
 $NeedBuild = ($env:REBUILD_IMAGE -eq "1")
@@ -167,7 +174,7 @@ foreach ($VarName in @(
 
 if ($env:PREBUILT_DIR) {
     if (-not (Test-Path -LiteralPath $env:PREBUILT_DIR -PathType Container)) {
-        Write-Error "No such prebuilt runtime folder: $($env:PREBUILT_DIR)"
+        [Console]::Error.WriteLine("No such prebuilt runtime folder: $($env:PREBUILT_DIR)")
         exit 2
     }
     $PrebuiltFull = (Resolve-Path -LiteralPath $env:PREBUILT_DIR).Path
@@ -176,7 +183,7 @@ if ($env:PREBUILT_DIR) {
 
 if ($env:PROFILE_DIR) {
     if (-not (Test-Path -LiteralPath $env:PROFILE_DIR -PathType Container)) {
-        Write-Error "No such PGO profile folder: $($env:PROFILE_DIR)"
+        [Console]::Error.WriteLine("No such PGO profile folder: $($env:PROFILE_DIR)")
         exit 2
     }
     $ProfileDirFull = (Resolve-Path -LiteralPath $env:PROFILE_DIR).Path
@@ -185,7 +192,7 @@ if ($env:PROFILE_DIR) {
 
 if ($env:PROFILE_ARCHIVE) {
     if (-not (Test-Path -LiteralPath $env:PROFILE_ARCHIVE -PathType Leaf)) {
-        Write-Error "No such PGO profile archive: $($env:PROFILE_ARCHIVE)"
+        [Console]::Error.WriteLine("No such PGO profile archive: $($env:PROFILE_ARCHIVE)")
         exit 2
     }
     $ProfileArchFull = (Resolve-Path -LiteralPath $env:PROFILE_ARCHIVE).Path
