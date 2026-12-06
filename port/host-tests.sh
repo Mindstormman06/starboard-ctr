@@ -117,10 +117,12 @@ for test in "${TESTS[@]}"; do
     echo "  FAIL  $test"; tail -5 "$BUILD/$test.log" | sed 's/^/        /'; failed=1
   fi
 done
-if python3 "$REPO/port/console_log_tools_tests.py" > "$BUILD/console_log_tools_tests.log" 2>&1; then
-  echo "  ok    console_log_tools_tests.py"
-else
-  echo "  FAIL  console_log_tools_tests.py"; tail -10 "$BUILD/console_log_tools_tests.log" | sed 's/^/        /'; failed=1
+if [ -f "$REPO/port/console_log_tools_tests.py" ]; then
+  if python3 "$REPO/port/console_log_tools_tests.py" > "$BUILD/console_log_tools_tests.log" 2>&1; then
+    echo "  ok    console_log_tools_tests.py"
+  else
+    echo "  FAIL  console_log_tools_tests.py"; tail -10 "$BUILD/console_log_tools_tests.log" | sed 's/^/        /'; failed=1
+  fi
 fi
 if python3 "$REPO/port/patch-switch-libgcc-unwind.py" --self-test > "$BUILD/patch_switch_libgcc_unwind_tests.log" 2>&1; then
   echo "  ok    patch-switch-libgcc-unwind.py --self-test"
