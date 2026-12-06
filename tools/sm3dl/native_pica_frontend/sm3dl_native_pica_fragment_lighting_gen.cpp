@@ -5,7 +5,15 @@
 
 #include <array>
 #include <charconv>
+#include <cstddef>
+#include <cstring>
 #include <sstream>
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace Sm3dlNativeGame {
 namespace {
@@ -245,6 +253,47 @@ void PopulateSm3dlPicaFragmentLightingUniformState(
     const Fast::Sm3dl::PicaFragmentLightingState &lighting,
     Sm3dlPicaFragmentLightingUniformState &uniforms) noexcept {
   uniforms.GlobalAmbient = ColorVector(lighting.GlobalAmbient);
+#if (defined(__aarch64__) && defined(__ARM_NEON)) || defined(__SSE2__)
+  // All six vec3 fields are followed by initialized floats inside
+  // PicaFragmentLight, so a 16-byte load masked to xyz is in-bounds and exact.
+  static_assert(offsetof(Fast::Sm3dl::PicaFragmentLight, SpotDirection) + 16U <=
+                sizeof(Fast::Sm3dl::PicaFragmentLight));
+  static_assert(offsetof(Fast::Sm3dl::PicaFragmentLight, DistanceAttenuationScale) ==
+                offsetof(Fast::Sm3dl::PicaFragmentLight, DistanceAttenuationBias) + 4U);
+#if defined(__aarch64__) && defined(__ARM_NEON)
+  const uint32x4_t maskXyz = {0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU, 0U};
+  const float32x2_t zero2 = vdup_n_f32(0.0F);
+  const auto storeVec3 = [&](std::array<float, 4> &dst, const float *src) noexcept {
+    const uint32x4_t v = vandq_u32(
+        vreinterpretq_u32_f32(vld1q_f32(src)), maskXyz);
+    vst1q_f32(dst.data(), vreinterpretq_f32_u32(v));
+  };
+  const auto storeVec2 = [&](std::array<float, 4> &dst, const float *src) noexcept {
+    vst1q_f32(dst.data(), vcombine_f32(vld1_f32(src), zero2));
+  };
+#else
+  const __m128i maskXyz = _mm_set_epi32(0, -1, -1, -1);
+  const auto storeVec3 = [&](std::array<float, 4> &dst, const float *src) noexcept {
+    const __m128i v = _mm_and_si128(
+        _mm_loadu_si128(reinterpret_cast<const __m128i *>(src)), maskXyz);
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(dst.data()), v);
+  };
+  const auto storeVec2 = [&](std::array<float, 4> &dst, const float *src) noexcept {
+    const __m128i v = _mm_loadl_epi64(reinterpret_cast<const __m128i *>(src));
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(dst.data()), v);
+  };
+#endif
+  for (size_t index = 0; index < lighting.Lights.size(); ++index) {
+    const auto &light = lighting.Lights[index];
+    storeVec3(uniforms.Specular0[index], light.Specular0.Rgb.data());
+    storeVec3(uniforms.Specular1[index], light.Specular1.Rgb.data());
+    storeVec3(uniforms.Diffuse[index], light.Diffuse.Rgb.data());
+    storeVec3(uniforms.Ambient[index], light.Ambient.Rgb.data());
+    storeVec3(uniforms.Position[index], light.Position.data());
+    storeVec3(uniforms.SpotDirection[index], light.SpotDirection.data());
+    storeVec2(uniforms.Attenuation[index], &light.DistanceAttenuationBias);
+  }
+#else
   for (size_t index = 0; index < lighting.Lights.size(); ++index) {
     const auto &light = lighting.Lights[index];
     uniforms.Specular0[index] = ColorVector(light.Specular0);
@@ -259,6 +308,7 @@ void PopulateSm3dlPicaFragmentLightingUniformState(
     uniforms.Attenuation[index] = {light.DistanceAttenuationBias,
                                    light.DistanceAttenuationScale, 0.0F, 0.0F};
   }
+#endif
 }
 
 Sm3dlPicaFragmentLightingUniformState

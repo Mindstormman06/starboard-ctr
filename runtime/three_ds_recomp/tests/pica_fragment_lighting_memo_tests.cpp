@@ -278,6 +278,98 @@ int main() {
             ++failures;
         }
     }
+    // packedFloatsCleanOut exactness for Float16/Float20 NaN, -0.0f, and ±Inf,
+    // plus cross-overload (flat -> paged) coherence with zero-slot vs all-zero
+    // non-zero slot pages and slot reuse after clearing non-zero lights.
+    {
+        Fast::PicaAbCycle::gState.Bits.store(0U);
+        std::vector<uint32_t> slab(16U * 32U, 0U);
+        // Slot 1: all-zero non-zero page; Slot 2: enable; Slot 3..8: lighting tests.
+        slab[2U * 32U + (0x08FU & 31U)] = 1U;
+        // Slot 3: clean normal values + ±Inf in Float16 (0x7C00, 0xFC00) and Float20 (0x7F000, 0xFF000)
+        slab[3U * 32U + 4U] = 0xFC007C00U;
+        slab[3U * 32U + 5U] = 0x3C00U;
+        slab[3U * 32U + 10U] = 0x7F000U;
+        slab[3U * 32U + 11U] = 0xFF000U;
+        // Slot 4: Float16 -0.0f in position.z
+        slab[4U * 32U + 5U] = 0x8000U;
+        // Slot 5: Float16 NaN in position.y
+        slab[5U * 32U + 4U] = 0x7C010000U;
+        // Slot 6: Float20 -0.0f in attenuation bias
+        slab[6U * 32U + 10U] = 0x80000U;
+        // Slot 7: Float20 NaN in attenuation scale (light 3 -> offset +16)
+        slab[7U * 32U + 16U + 11U] = 0xFF001U;
+        // Slot 8: non-zero light 0 with color + spot + atten, then evicted by all-zero
+        slab[8U * 32U + 0U] = 0x0FF0FF0FU;
+        slab[8U * 32U + 6U] = 0x12340567U;
+        slab[8U * 32U + 10U] = 0x3F000U;
+
+        auto makeView = [&](uint16_t p10, uint16_t p11, uint16_t p14) {
+            std::array<uint16_t, 24> slots{};
+            slots[0x08FU >> 5U] = 2U;
+            slots[10U] = p10;
+            slots[11U] = p11;
+            slots[14U] = p14;
+            return slots;
+        };
+        auto checkClean = [&](uint16_t p10, uint16_t p11, bool expectClean, const char* label) {
+            auto slots = makeView(p10, p11, 1U);
+            Fast::Renderer3ds::PicaPagedRegisterView view{slab.data(), slots.data(), 77U};
+            uint64_t rev = 0U;
+            bool clean = !expectClean;
+            const auto sig = Signature(DecodePicaFragmentLighting(view, rev, &clean));
+            // Second call hits PageL1/LastPage and must return same clean bit.
+            uint64_t rev2 = 0U;
+            bool clean2 = !expectClean;
+            const auto sig2 = Signature(DecodePicaFragmentLighting(view, rev2, &clean2));
+            if (clean != expectClean || clean2 != expectClean || rev != rev2 || sig != sig2) {
+                std::printf("packedFloatsClean mismatch for %s (got %d/%d expect %d)\n",
+                            label, int(clean), int(clean2), int(expectClean));
+                ++failures;
+            }
+        };
+        checkClean(3U, 0U, true, "f16/f20 +/-Inf clean");
+        checkClean(4U, 0U, false, "f16 -0.0f dirty");
+        checkClean(5U, 0U, false, "f16 NaN dirty");
+        checkClean(6U, 0U, false, "f20 -0.0f dirty");
+        checkClean(0U, 7U, false, "f20 NaN on light 3 dirty");
+        checkClean(8U, 0U, true, "normal light clean");
+
+        // Flat insert followed by paged hit with slot-0 zero pages and non-zero all-zero slot 1.
+        std::vector<uint32_t> flatRegs(0x300U, 0U);
+        flatRegs[0x08FU] = 1U;
+        flatRegs[0x140U + 0U] = slab[8U * 32U + 0U];
+        flatRegs[0x140U + 6U] = slab[8U * 32U + 6U];
+        flatRegs[0x140U + 10U] = slab[8U * 32U + 10U];
+        const auto flatSig = Signature(DecodePicaFragmentLighting(flatRegs));
+        const uint64_t flatRev = LastDecodedPicaFragmentLightingDataRevision();
+        auto pagedSlots = makeView(8U, 0U, 1U);
+        Fast::Renderer3ds::PicaPagedRegisterView uncacheablePaged{slab.data(), pagedSlots.data(), 0U};
+        uint64_t pagedRev = 0U;
+        bool pagedClean = false;
+        const auto pagedSig = Signature(DecodePicaFragmentLighting(uncacheablePaged, pagedRev, &pagedClean));
+        if (pagedSig != flatSig || pagedRev != flatRev || !pagedClean) {
+            std::printf("flat->paged cache hit coherence mismatch\n");
+            ++failures;
+        }
+        // All-zero via slot 0 vs all-zero via non-zero slot 1 must hash and match identically.
+        auto zeroSlotsA = makeView(0U, 0U, 0U);
+        auto zeroSlotsB = makeView(1U, 1U, 1U);
+        uint64_t zRevA = 0U, zRevB = 0U;
+        bool zCleanA = false, zCleanB = false;
+        const auto zSigA = Signature(DecodePicaFragmentLighting(
+            {slab.data(), zeroSlotsA.data(), 0U}, zRevA, &zCleanA));
+        const auto zSigB = Signature(DecodePicaFragmentLighting(
+            {slab.data(), zeroSlotsB.data(), 0U}, zRevB, &zCleanB));
+        std::vector<uint32_t> zeroFlat(0x300U, 0U);
+        zeroFlat[0x08FU] = 1U;
+        std::vector<uint32_t> zFresh;
+        std::thread([&] { zFresh = Signature(DecodePicaFragmentLighting(zeroFlat)); }).join();
+        if (zSigA != zFresh || zSigB != zFresh || zRevA != zRevB || !zCleanA || !zCleanB) {
+            std::printf("zero-slot vs all-zero non-zero slot mismatch\n");
+            ++failures;
+        }
+    }
     std::printf("%s (%d steps outside the decoded range)\n", failures ? "FAILED" : "lighting memo matches fresh decode", hits);
     return failures != 0;
 }

@@ -7,10 +7,18 @@
 
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <sstream>
+#include <type_traits>
 #include <utility>
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#elif defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace Sm3dlNativeGame {
 namespace {
@@ -112,21 +120,43 @@ uint64_t HashWord(uint64_t hash, uint32_t word) {
     return hash;
 }
 
-constexpr std::array<float, 256> kByteToNormalizedFloat = [] {
-    std::array<float, 256> table{};
-    for (size_t i = 0; i < table.size(); ++i) {
-        table[i] = static_cast<float>(i) / 255.0F;
-    }
-    return table;
-}();
-
 inline std::array<float, 4> DecodeColor(uint32_t value) noexcept {
-    return {
-        kByteToNormalizedFloat[value & 0xFFU],
-        kByteToNormalizedFloat[(value >> 8U) & 0xFFU],
-        kByteToNormalizedFloat[(value >> 16U) & 0xFFU],
-        kByteToNormalizedFloat[(value >> 24U) & 0xFFU],
+    // Bit-exact with static_cast<float>(byte) / 255.0F for all bytes [0, 255]:
+    // b / 255 = b / 256 (exact in float32) + b / 65280 (error < 2^-8 ulp).
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    const uint8x8_t bytes = vreinterpret_u8_u32(vdup_n_u32(value));
+    const uint16x4_t u16 = vget_low_u16(vmovl_u8(bytes));
+    const float32x4_t f = vcvtq_f32_u32(vmovl_u16(u16));
+    const float32x4_t r = vfmaq_f32(
+        vmulq_f32(f, vdupq_n_f32(1.0F / 256.0F)),
+        f, vdupq_n_f32(1.0F / 65280.0F));
+    std::array<float, 4> out;
+    vst1q_f32(out.data(), r);
+    return out;
+#elif defined(__SSE2__)
+    const __m128i zero = _mm_setzero_si128();
+    __m128i v = _mm_cvtsi32_si128(static_cast<int>(value));
+    v = _mm_unpacklo_epi8(v, zero);
+    v = _mm_unpacklo_epi16(v, zero);
+    const __m128 f = _mm_cvtepi32_ps(v);
+    const __m128 r = _mm_add_ps(
+        _mm_mul_ps(f, _mm_set1_ps(1.0F / 256.0F)),
+        _mm_mul_ps(f, _mm_set1_ps(1.0F / 65280.0F)));
+    std::array<float, 4> out;
+    _mm_storeu_ps(out.data(), r);
+    return out;
+#else
+    const auto conv = [](uint32_t b) noexcept {
+        const float f = static_cast<float>(b);
+        return f * (1.0F / 256.0F) + f * (1.0F / 65280.0F);
     };
+    return {
+        conv(value & 0xFFU),
+        conv((value >> 8U) & 0xFFU),
+        conv((value >> 16U) & 0xFFU),
+        conv((value >> 24U) & 0xFFU),
+    };
+#endif
 }
 
 inline float DecodeFloat16(uint32_t raw) noexcept {
@@ -552,14 +582,14 @@ void PopulateSm3dlPicaFragmentUniformState(
         }
     }
     uint64_t lightingRevision = 0U;
-    const auto& lighting =
-        Fast::Sm3dl::DecodePicaFragmentLighting(packet.Registers, lightingRevision);
+    bool lightingFloatsClean = false;
+    const auto& lighting = Fast::Sm3dl::DecodePicaFragmentLighting(
+        packet.Registers, lightingRevision, &lightingFloatsClean);
     if (lightingRevision != 0U) {
         if ((uniforms.LightingRevision & ~kSm3dlPicaLightingRevisionCleanBit) !=
             lightingRevision) {
             struct PackedLightingSlot {
                 uint64_t Revision = 0U;
-                bool Clean = false;
                 Sm3dlPicaFragmentLightingUniformState Packed{};
             };
             thread_local std::unique_ptr<std::array<PackedLightingSlot, 32U>>
@@ -573,26 +603,15 @@ void PopulateSm3dlPicaFragmentUniformState(
             auto& slot = (*lightingMemo)[lightingRevision & memoMask];
             if (slot.Revision != lightingRevision) {
                 PopulateSm3dlPicaFragmentLightingUniformState(lighting, slot.Packed);
-                static_assert(sizeof(Sm3dlPicaFragmentLightingUniformState) ==
-                              228U * sizeof(uint32_t));
-                bool clean = true;
-                const auto* words =
-                    reinterpret_cast<const uint32_t*>(&slot.Packed);
-                for (size_t i = 0U; i < 228U; ++i) {
-                    const uint32_t bits = words[i];
-                    if ((bits & 0x7FFFFFFFU) > 0x7F800000U ||
-                        bits == 0x80000000U) {
-                        clean = false;
-                        break;
-                    }
-                }
-                slot.Clean = clean;
                 slot.Revision = lightingRevision;
             }
-            uniforms.Lighting = slot.Packed;
+            static_assert(std::is_trivially_copyable_v<
+                          Sm3dlPicaFragmentLightingUniformState>);
+            std::memcpy(&uniforms.Lighting, &slot.Packed,
+                        sizeof(uniforms.Lighting));
             uniforms.LightingRevision =
                 lightingRevision |
-                (slot.Clean ? kSm3dlPicaLightingRevisionCleanBit : 0U);
+                (lightingFloatsClean ? kSm3dlPicaLightingRevisionCleanBit : 0U);
         }
     } else {
         uniforms.LightingRevision = 0U;
