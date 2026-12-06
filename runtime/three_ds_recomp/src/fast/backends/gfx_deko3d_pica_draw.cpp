@@ -141,6 +141,7 @@ void GfxRenderingAPIDeko3d::InitPica() {
         widescreen = Sm3dl::GlWidescreenFactor(mDevice.Width(), mDevice.Height());
     }
     mTargets.Init(mDevice, mResources, ReadResolutionScale(), widescreen);
+    mTargets.SetDocked(appletGetOperationMode() == AppletOperationMode_Console);
     if (const auto lean = ReadFirstLine("sdmc:/switch/sm3dl/config/gl_lean")) {
         mPicaLean = PicaGlScale::ParseLeanSetting(*lean, true);
     }

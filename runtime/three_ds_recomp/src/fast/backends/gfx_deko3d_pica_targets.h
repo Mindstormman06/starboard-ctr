@@ -133,6 +133,12 @@ class PicaTargets {
     [[nodiscard]] float NamespaceScale(uint64_t targetNamespace) const noexcept;
     bool SetNamespaceScale(uint64_t targetNamespace, float scale);
     void ReconfigureScale(float scale, float widescreenFactor);
+    // The operation mode the targets are made for: without the file
+    // config/deko3d_fb_compression, colour compression of the top-screen targets
+    // is on when docked and off in the hand (the owner's docked console runs:
+    // about 10% less GPU time per picture with it; handheld no gain). The file
+    // decides when it exists; the comparison cycle's fbc turns it as before.
+    void SetDocked(bool docked);
 
     PicaDisplay* GetDisplay(uint64_t targetNamespace, uint32_t outputAddress, uint32_t width, uint32_t height,
                             uint32_t allocWidth, uint32_t allocHeight);
@@ -184,6 +190,7 @@ class PicaTargets {
     PicaResources* mResources = nullptr;
     uint32_t mRenderFlags = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
     bool mCompressionConfigured = false; // config/deko3d_fb_compression (the comparison cycle turns it)
+    int mCompressionFile = -1;           // the file: 0 or 1; -1 without it (the mode decides)
     bool mBlitBarrier = false;
     float mScale = 1.0F;
     float mWidescreenFactor = 1.0F;

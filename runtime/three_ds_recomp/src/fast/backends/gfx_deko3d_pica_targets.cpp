@@ -66,6 +66,7 @@ bool PicaTargets::Init(Device& device, PicaResources& resources, float scale, fl
     if (std::FILE* comp = std::fopen("sdmc:/switch/sm3dl/config/deko3d_fb_compression", "rb")) {
         const int first = std::fgetc(comp);
         std::fclose(comp);
+        mCompressionFile = first != '0' ? 1 : 0;
         if (first != '0') {
             mRenderFlags |= DkImageFlags_HwCompression;
         }
@@ -127,6 +128,14 @@ bool PicaTargets::SetNamespaceScale(uint64_t targetNamespace, float scale) {
         }
     }
     return true;
+}
+
+void PicaTargets::SetDocked(bool docked) {
+    if (mCompressionFile >= 0) return;  // the file decides
+    if (mCompressionConfigured == docked) return;
+    mCompressionConfigured = docked;
+    // BeginFrame turns the flag and makes the top-screen targets again.
+    Log("targets: fb compression %s by default (%s)", docked ? "on" : "off", docked ? "docked" : "handheld");
 }
 
 void PicaTargets::ReconfigureScale(float scale, float widescreenFactor) {

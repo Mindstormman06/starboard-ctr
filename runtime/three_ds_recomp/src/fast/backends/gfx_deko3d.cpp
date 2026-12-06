@@ -170,6 +170,7 @@ void GfxRenderingAPIDeko3d::OnResize() {
         const float widescreen =
             Sm3dl::GlWidescreenEnabled() ? Sm3dl::GlWidescreenFactor(width, height) : 1.0F;
         mTargets.ReconfigureScale(newScale, widescreen);
+        mTargets.SetDocked(docked);
         Deko3d::Log("dock change at frame %llu: %s, window %ux%u, resolution scale %.2f, widescreen factor %.3f",
                     static_cast<unsigned long long>(mDevice.Frame()), docked ? "docked" : "handheld", width, height,
                     static_cast<double>(newScale), static_cast<double>(widescreen));
