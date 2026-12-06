@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Build and package the dump-free prebuilt Switch runtime archive inside the
+# kit container (sm3dl-kit:2). Contains only the port's own Switch static
+# libraries, third-party dependencies, UAM, patched libgcc unwind-dw2.o, and
+# required headers — zero game data or game-derived code.
+#
+# Usage:
+#   kit/build-prebuilt-runtime.sh OUT_DIR [TAG]
+#
+# Writes:
+#   OUT_DIR/prebuilt/                             unpacked archive directory
+#   OUT_DIR/sm3dl-switch-runtime-<TAG>.tar.zst    compressed release archive
+#   OUT_DIR/sm3dl-switch-runtime-<TAG>.tar.zst.sha256
+set -euo pipefail
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+OUT=${1:?usage: kit/build-prebuilt-runtime.sh OUT_DIR [TAG]}
+TAG=${2:-$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo dev)}
+JOBS=${JOBS:-$(nproc)}
+DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
+W=$OUT/.work-prebuilt
+STAGE=$OUT/prebuilt
+ARCHIVE=$OUT/sm3dl-switch-runtime-${TAG}.tar.zst
+
+mkdir -p "$W" "$OUT"
+T0=$(date +%s)
+step() { printf '\n[%s, +%ds] %s\n' "$(date +%H:%M:%S)" $(( $(date +%s) - T0 )) "$*"; }
+
+step "1/4 Building UAM for Switch"
+if [ ! -s "$W/uam/lib/libuam.a" ]; then
+  UAM_SOURCE_DIR="${DEPS}/uam" "$REPO/tools/sm3dl/uam/fetch-uam.sh" "$W/uam-src"
+  "$REPO/tools/sm3dl/uam/build-uam-inside.sh" "$W/uam-src" "$W/uam-build" "$W/uam"
+fi
+
+step "2/4 Configuring Switch runtime build (dump-free)"
+EXTRA_CMAKE=()
+if [ -d "$DEPS/imgui" ]; then
+  PATCH="$REPO/runtime/three_ds_recomp/cmake/dependencies/patches/imgui-fixes-and-config.patch"
+  PATCH_HASH=$(sha256sum "$PATCH" | awk '{print $1}')
+  if [ ! -f "$W/deps/imgui/.patch-sha256" ] || [ "$(cat "$W/deps/imgui/.patch-sha256")" != "$PATCH_HASH" ]; then
+    rm -rf "$W/deps/imgui"
+    mkdir -p "$W/deps"
+    cp -a "$DEPS/imgui" "$W/deps/imgui"
+    git -C "$W/deps/imgui" init -q
+    git -C "$W/deps/imgui" apply "$PATCH"
+    rm -rf "$W/deps/imgui/.git"
+    printf '%s\n' "$PATCH_HASH" > "$W/deps/imgui/.patch-sha256"
+  fi
+  EXTRA_CMAKE+=(
+    -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+    -DFETCHCONTENT_SOURCE_DIR_IMGUI="$W/deps/imgui"
+    -DFETCHCONTENT_SOURCE_DIR_THREADPOOL="$DEPS/threadpool"
+    -DFETCHCONTENT_SOURCE_DIR_PRISM="$DEPS/prism"
+    -DFETCHCONTENT_SOURCE_DIR_MONOCYPHER="$DEPS/monocypher"
+    -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON="$DEPS/nlohmann_json"
+    -DFETCHCONTENT_SOURCE_DIR_TINYXML2="$DEPS/tinyxml2"
+    -DFETCHCONTENT_SOURCE_DIR_LIBZIP="$DEPS/libzip"
+    -DFETCHCONTENT_SOURCE_DIR_SPDLOG="$DEPS/spdlog"
+    -DFETCHCONTENT_SOURCE_DIR_ZSTD="$DEPS/zstd"
+    -DSM3DL_STB_IMAGE_HEADER="$DEPS/stb/stb_image.h"
+  )
+fi
+
+cmake -S "$REPO" -B "$W/build" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+  -DSM3DL_ENABLE_VULKAN_RENDERER=OFF \
+  -DSM3DL_WHOLE_AOT_PRODUCT_MODE=OFF \
+  -DSM3DL_DIRECT_AOT_PLUGIN=OFF \
+  -DSM3DL_REQUIRE_WHOLE_AOT=OFF \
+  -DSM3DL_REBUILD_WHOLE_AOT=OFF \
+  -DSM3DL_REGENERATE_WHOLE_AOT=OFF \
+  -DSM3DL_WHOLE_AOT_LEAN_STATS=ON \
+  -DSM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=OFF \
+  -DSM3DL_WHOLE_AOT_PROFILE_MODE=none \
+  -DSM3DL_WHOLE_AOT_THINLTO=OFF \
+  -DSM3DL_UAM_DIR="$W/uam" \
+  -DSM3DL_SWITCH_HEAP_MB=0 \
+  "${EXTRA_CMAKE[@]}" \
+  > "$W/configure.log" 2>&1 \
+  || { tail -40 "$W/configure.log"; exit 1; }
+
+step "3/4 Compiling prebuilt Switch runtime libraries with $JOBS jobs"
+ninja -C "$W/build" -j"$JOBS" sm3dl_switch_prebuilt_runtime > "$W/build.log" 2>&1 \
+  || { grep -m10 -B2 -A10 "error:" "$W/build.log" || tail -40 "$W/build.log"; exit 1; }
+
+step "4/4 Packaging archive and verifying contents"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/lib" "$STAGE/obj" "$STAGE/include"
+
+FINGERPRINT=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+COMMIT=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo "unknown")
+COMPILER_VER=$(aarch64-none-elf-g++ --version | head -n 1)
+
+python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" <<'PY'
+import hashlib, json, shutil, sys
+from pathlib import Path
+
+meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+stage = Path(sys.argv[2])
+fingerprint, commit, compiler_ver = sys.argv[3], sys.argv[4], sys.argv[5]
+
+libs_rel = []
+seen = set()
+lib_paths = list(meta["libraries"])
+if meta.get("uam_library"):
+    lib_paths.append(meta["uam_library"])
+
+for src_str in lib_paths:
+    src = Path(src_str)
+    if not src.is_file():
+        raise SystemExit(f"missing built library: {src}")
+    name = src.name
+    if name in seen:
+        raise SystemExit(f"duplicate library basename: {name}")
+    seen.add(name)
+    shutil.copy2(src, stage / "lib" / name)
+    libs_rel.append(f"lib/{name}")
+
+unwind_src = Path(meta["unwind_obj"])
+if not unwind_src.is_file():
+    raise SystemExit(f"missing unwind object: {unwind_src}")
+shutil.copy2(unwind_src, stage / "obj" / "unwind-dw2-nogcs.o")
+
+inc_root = stage / "include"
+
+def copy_headers(dirs_spec: str, dest_sub: str = "", glob_pat: str | None = None) -> None:
+    if not dirs_spec:
+        return
+    for raw_dir in dirs_spec.split(";"):
+        if not raw_dir:
+            continue
+        src_dir = Path(raw_dir)
+        if not src_dir.is_dir():
+            continue
+        dst = inc_root / dest_sub if dest_sub else inc_root
+        dst.mkdir(parents=True, exist_ok=True)
+        if glob_pat:
+            for item in src_dir.glob(glob_pat):
+                if item.is_file():
+                    shutil.copy2(item, dst / item.name)
+        else:
+            for item in src_dir.iterdir():
+                if item.is_dir():
+                    shutil.copytree(item, dst / item.name, dirs_exist_ok=True)
+                elif item.suffix in {".h", ".hpp", ".hh", ".inl", ".inc"}:
+                    shutil.copy2(item, dst / item.name)
+
+inc_dirs = meta["include_dirs"]
+copy_headers(inc_dirs.get("nlohmann_json", ""))
+copy_headers(inc_dirs.get("spdlog", ""))
+copy_headers(inc_dirs.get("tinyxml2", ""), glob_pat="tinyxml2.h")
+copy_headers(inc_dirs.get("stb", ""), glob_pat="stb_image.h")
+copy_headers(inc_dirs.get("libzip", ""), glob_pat="zip*.h")
+copy_headers(inc_dirs.get("threadpool", ""), glob_pat="*.hpp")
+
+# ImGui headers (top-level + backends) go under include/imgui/ so paths match
+# common.cmake's ${imgui_SOURCE_DIR} and ${imgui_SOURCE_DIR}/backends.
+imgui_dirs = [Path(d) for d in inc_dirs.get("imgui", "").split(";") if d]
+if imgui_dirs:
+    imgui_top = imgui_dirs[0]
+    dst_imgui = inc_root / "imgui"
+    dst_imgui.mkdir(parents=True, exist_ok=True)
+    for item in imgui_top.glob("*.h"):
+        shutil.copy2(item, dst_imgui / item.name)
+    backends_src = imgui_top / "backends"
+    if backends_src.is_dir():
+        dst_backends = dst_imgui / "backends"
+        dst_backends.mkdir(parents=True, exist_ok=True)
+        for item in backends_src.glob("*.h"):
+            shutil.copy2(item, dst_backends / item.name)
+
+if meta.get("uam_include_dir"):
+    uam_hdr = Path(meta["uam_include_dir"]) / "uam_api.h"
+    if uam_hdr.is_file():
+        shutil.copy2(uam_hdr, inc_root / "uam_api.h")
+
+manifest = {
+    "format": "sm3dl_switch_prebuilt_runtime_v1",
+    "runtime_fingerprint": fingerprint,
+    "git_commit": commit,
+    "compiler_version": compiler_ver,
+    "block_entry_hooks": bool(meta["block_entry_hooks"]),
+    "has_uam": bool(meta["has_uam"]),
+    "unwind_obj": "obj/unwind-dw2-nogcs.o",
+    "libraries": libs_rel,
+}
+(stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+print(f"staged {len(libs_rel)} libraries + unwind-dw2-nogcs.o + headers -> {stage}")
+PY
+
+# Verify patched unwind object has zero FEAT_GCS instructions.
+python3 -I "$REPO/port/patch-switch-libgcc-unwind.py" --check-elf "$STAGE/obj/unwind-dw2-nogcs.o"
+
+# Verify zero whole-AOT generated game symbols leaked into the prebuilt archive.
+if aarch64-none-elf-nm -g --defined-only "$STAGE"/lib/*.a 2>/dev/null | grep -q "ExecuteSm3dlWholeAotFunction"; then
+  echo "ERROR: generated whole-AOT symbol found in prebuilt archive!" >&2
+  exit 1
+fi
+
+tar --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner \
+  -C "$STAGE" -cf - . | zstd -T0 -12 -q -f -o "$ARCHIVE"
+( cd "$OUT" && sha256sum "$(basename "$ARCHIVE")" > "$(basename "$ARCHIVE").sha256" )
+
+SHA256=$(awk '{print $1}' "${ARCHIVE}.sha256")
+SIZE=$(du -h "$ARCHIVE" | cut -f1)
+step "Done: $ARCHIVE ($SIZE, sha256=$SHA256, fingerprint=$FINGERPRINT)"

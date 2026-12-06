@@ -207,6 +207,16 @@ if(SM3DL_DEVELOPER_TOOLS AND NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
 endif()
 option(SM3DL_ENABLE_VULKAN_RENDERER
     "Build the Vulkan renderer used by native SM3DL executables" ON)
+set(SM3DL_PREBUILT_RUNTIME_DIR "" CACHE PATH
+    "Prebuilt Switch runtime archive directory (skips building third-party and port runtime libraries)")
+if(SM3DL_PREBUILT_RUNTIME_DIR)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+        message(FATAL_ERROR
+            "SM3DL_PREBUILT_RUNTIME_DIR is only supported for NintendoSwitch builds")
+    endif()
+    include(CMake/sm3dl/prebuilt_switch.cmake)
+    return()
+endif()
 set(THREE_DS_RECOMP_ENABLE_VULKAN ${SM3DL_ENABLE_VULKAN_RENDERER} CACHE BOOL
     "Build the native 3DS Vulkan backend" FORCE)
 # Before the sub-projects, so the build tree's root test file includes theirs.
