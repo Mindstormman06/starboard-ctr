@@ -685,9 +685,8 @@ if(THREE_DS_RECOMP_ENABLE_IMMERSE)
     target_include_directories(renderer_spirv_pack_tests PRIVATE ../src)
     target_compile_definitions(renderer_spirv_pack_tests PRIVATE ENABLE_SM3DL_IMMERSE)
 endif()
-sm3dl_add_spirv_pack(renderer_spirv_pack_tests
-    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp
-    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex.spvpack)
+target_sources(renderer_spirv_pack_tests PRIVATE
+    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp)
 set_property(TARGET renderer_spirv_pack_tests PROPERTY CXX_STANDARD 20)
 target_include_directories(renderer_spirv_pack_tests PRIVATE ../include ../../../tools/sm3dl/native_pica_frontend)
 # The startup program parts (pica_startup_programs.h) are checked against the

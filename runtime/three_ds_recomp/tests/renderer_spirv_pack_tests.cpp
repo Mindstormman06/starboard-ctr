@@ -145,10 +145,8 @@ TEST(SpirvPack, EmbeddedFamiliesHoldTheirModules) {
     const auto mxaoEntries = ReadSpirvPack(Fast::Immerse::MxaoPassPack());
     ExpectSpirvModules(PassShaderArtifactsFromPack(mxaoEntries), 6U);
 #endif
-    ExpectSpirvModules(Sm3dlNativeGame::TitleVertexArtifacts(), 8U);
-    ExpectSpirvModules(Sm3dlNativeGame::TitlePassArtifacts(), 6U);
-    for (const auto& artifact : Sm3dlNativeGame::TitleVertexArtifacts())
-        EXPECT_TRUE(artifact.Source.Available());
+    EXPECT_TRUE(Sm3dlNativeGame::TitleVertexArtifacts().empty());
+    EXPECT_TRUE(Sm3dlNativeGame::TitlePassArtifacts().empty());
     // Every lookup key is unique within its family.
     const auto native = Fast::Renderer3ds::NativeFragmentArtifacts();
     for (size_t i = 0; i < native.size(); ++i)
@@ -171,6 +169,10 @@ TEST(SpirvPack, StartupProgramPartsLinkTheEmbeddedFamiliesValidly) {
         for (const auto samples : {VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_4_BIT}) {
             const PicaStartupProgramDevice device{VK_FORMAT_D32_SFLOAT, samples, geometry};
             const auto parts = PicaStartupProgramParts(vertices, superset, canonical, device);
+            if (vertices.empty()) {
+                EXPECT_TRUE(parts.empty());
+                continue;
+            }
             size_t supersetItems = 0;
             for (const auto& part : parts) {
                 EXPECT_TRUE(PicaStageInterfaceLinks(part.Vertex, part.Fragment));

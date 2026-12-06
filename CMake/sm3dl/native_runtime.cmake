@@ -53,15 +53,13 @@ set(SM3DL_WHOLE_AOT_GENERATED_DIR
 set(SM3DL_WHOLE_AOT_PROGRAM
     "${CMAKE_BINARY_DIR}/sm3dl_whole_aot/aot_program.json"
     CACHE FILEPATH "Audited structural program consumed by whole-AOT codegen")
-set(SM3DL_WHOLE_AOT_SELECTION
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_functions.json"
+set(SM3DL_WHOLE_AOT_SELECTION ""
     CACHE FILEPATH "Byte-exact whole-AOT function selection")
 set(SM3DL_WHOLE_AOT_CODE_BIN "" CACHE FILEPATH
     "Legally extracted code.bin used by the whole-AOT product audit")
 set(SM3DL_WHOLE_AOT_EXHEADER "" CACHE FILEPATH
     "Legally extracted ExHeader used by the whole-AOT product audit")
-set(SM3DL_WHOLE_AOT_PRODUCT_MANIFEST
-    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_product_manifest.json"
+set(SM3DL_WHOLE_AOT_PRODUCT_MANIFEST ""
     CACHE FILEPATH "Immutable whole-AOT product closure contract")
 set(SM3DL_WHOLE_AOT_PREBUILT_LIBRARY
     "${CMAKE_BINARY_DIR}/sm3dl_native_whole_aot.lib"
@@ -683,7 +681,6 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                     "${SM3DL_WHOLE_AOT_CODE_BIN}"
                     "${SM3DL_WHOLE_AOT_EXHEADER}"
                     "${SM3DL_WHOLE_AOT_PRODUCT_MANIFEST}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_functions.json"
                     "${_sm3dl_whole_aot_generated_manifest}"
                 COMMENT "Auditing zero-residual whole-AOT product closure"
                 VERBATIM)

@@ -129,13 +129,10 @@ add_executable(sm3dl_native_pica_capture_inventory EXCLUDE_FROM_ALL
     tools/sm3dl/native_pica_frontend/sm3dl_native_pica_capture_inventory.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_plan.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_bridge.cpp
+    tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp
     runtime/three_ds_recomp/src/fast/sm3dl/pica_pipeline_manifest.cpp
     runtime/three_ds_recomp/src/fast/sm3dl/pica_aot_shader_pack.cpp
     runtime/three_ds_recomp/src/fast/renderer3ds/pica_nri_shader_contract.cpp)
-include(runtime/three_ds_recomp/cmake/spirv_pack.cmake)
-sm3dl_add_spirv_pack(sm3dl_native_pica_capture_inventory
-    tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp
-    tools/sm3dl/native_pica_frontend/sm3dl_native_vertex.spvpack)
 target_include_directories(sm3dl_native_pica_capture_inventory PRIVATE tools/sm3dl/native_game_runtime)
 target_link_libraries(sm3dl_native_pica_capture_inventory PRIVATE
     sm3dl_native_pica_frontend sm3dl_native_pica_azahar_capture)
@@ -590,12 +587,8 @@ add_library(sm3dl_native_pica_vulkan_bridge STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_presentation_scheduler.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_visual_savestate.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_pica_vulkan_bridge.cpp
-)
-# The translated title vertex family (title-derived, not title-neutral).
-include(runtime/three_ds_recomp/cmake/spirv_pack.cmake)
-sm3dl_add_spirv_pack(sm3dl_native_pica_vulkan_bridge
     tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp
-    tools/sm3dl/native_pica_frontend/sm3dl_native_vertex.spvpack)
+)
 target_include_directories(sm3dl_native_pica_vulkan_bridge PUBLIC
     tools/sm3dl/native_game_runtime
 )

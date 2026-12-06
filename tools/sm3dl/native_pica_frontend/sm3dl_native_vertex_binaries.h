@@ -1,9 +1,6 @@
 #pragma once
-// Generated translated SM3DL title vertex SPIR-V. Not title-neutral code.
-// Source: original SHBIN interfaces + maintained GLSL wrapper and translated body.
-// Citra/Azahar translator donor: GPL-2.0-or-later; preserve donor notices.
-// Regenerate sm3dl_native_vertex.spvpack with
-// tools/renderer/tev_program/build_vertex_artifacts (see the provenance JSON).
+// Optional title-specific precompiled vertex SPIR-V artifacts.
+// No title-derived vertex binaries are embedded in the repository.
 #include "fast/renderer3ds/pica_vertex_artifact.h"
 #include "fast/renderer/pass_shader_artifact.h"
 
