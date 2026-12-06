@@ -25,7 +25,7 @@ their imported source.
 | Azahar PICA subset | GPL-2.0-or-later | File headers and `tools/sm3dl/third_party/azahar_audio/LICENSE.txt` |
 | Azahar audio subset | GPL-2.0-or-later | `tools/sm3dl/third_party/azahar_audio/LICENSE.txt` |
 | nihstro subset | BSD-3-Clause | `tools/sm3dl/third_party/azahar_pica/NIHSTRO_LICENSE.txt` |
-| libultraship | MIT | Upstream submodule `runtime/three_ds_recomp/LICENSE` |
+| libultraship | MIT | `runtime/three_ds_recomp/LICENSE` |
 | NVIDIA NRI | MIT | `LICENSES/NRI-MIT.txt` and pinned upstream source |
 | TriAevum DLSS module (separately licensed) | MIT for its integration code; NVIDIA's NGX SDK library linked into it under NVIDIA's terms | `LICENSES/dlss-LICENSE.md` |
 | NVIDIA DLSS SDK (NGX library, `nvngx_dlss` runtime) | NVIDIA RTX SDKs licence | `LICENSES/NVIDIA-DLSS-SDK-LICENSE.txt`, copied by the packager from the SDK |
@@ -182,8 +182,8 @@ or Dusklight's game-specific controls.
 ## libultraship
 
 `runtime/three_ds_recomp` descends from
-[Kenix3/libultraship](https://github.com/Kenix3/libultraship), retained as the
-`three_ds_recomp_runtime` submodule. libultraship is licensed under the MIT
+[Kenix3/libultraship](https://github.com/Kenix3/libultraship), kept in this
+repository as ordinary files. libultraship is licensed under the MIT
 License, copyright 2022 kenix3. Its upstream license must be included in source
 and binary distributions that contain this component.
 
