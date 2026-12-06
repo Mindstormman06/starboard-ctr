@@ -22,7 +22,8 @@ step "3/7 Translating the game's code to C++"
 rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
 python3 -E -s "$A32/generate_whole_aot_cpp.py" --program "$W/aot_program.json" --selection "$W/functions.json" \
   --code "$W/game/code.bin" --shards 256 --shard-strategy affinity --native-vfp-aarch64 --vfp-zero-aware \
-  --lean-stack --giant-function-instructions 1000 --interprocedural-flags --output "$W/cpp.tmp" > "$W/generate.log"
+  --lean-stack --giant-function-instructions 1000 --huge-function-instructions 4000 --interprocedural-flags \
+  --output "$W/cpp.tmp" > "$W/generate.log"
 # Only replaced when the new files differ: an unchanged second run recompiles nothing.
 if [ -d "$W/cpp" ] && diff -rq "$W/cpp" "$W/cpp.tmp" > /dev/null; then rm -rf "$W/cpp.tmp"; else rm -rf "$W/cpp"; mv "$W/cpp.tmp" "$W/cpp"; fi
 
