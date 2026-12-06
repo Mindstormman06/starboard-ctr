@@ -8517,6 +8517,47 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                          static_cast<unsigned>(draw.VertexCount),
                          static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
                          mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0);
+            // Draws of the previous frame with the same programs and vertex
+            // count: what differs (the reason the tiers found no partner).
+            size_t candidates = 0;
+            for (size_t p = 0; p < previous.Draws.size(); ++p) {
+                const auto& other = previous.Draws[p];
+                if (other.VertexShader.StateKey != draw.VertexShader.StateKey ||
+                    other.FragmentShader.StateKey != draw.FragmentShader.StateKey ||
+                    other.VertexCount != draw.VertexCount) {
+                    continue;
+                }
+                if (candidates++ >= 2U) continue;
+                bool matchedElsewhere = false;
+                for (const auto& m : mImpl->Matching.PreviousByCurrent) {
+                    if (m.has_value() && m->PreviousIndex == p) matchedElsewhere = true;
+                }
+                const auto indexA = other.ResolvedIndexBytes();
+                const auto indexB = draw.ResolvedIndexBytes();
+                std::fprintf(unmatchedDump,
+                             "  prev=%zu taken=%d structural_equal=%d pipeline_equal=%d base_vertex=%u/%u "
+                             "vertex_offset=%u/%u index_equal=%d bindings=%zu/%zu",
+                             p, matchedElsewhere ? 1 : 0,
+                             ComputeStructuralDrawIdentity(other) == ComputeStructuralDrawIdentity(draw) ? 1 : 0,
+                             ComputePipelineDrawIdentity(other) == ComputePipelineDrawIdentity(draw) ? 1 : 0,
+                             static_cast<unsigned>(other.BaseVertex), static_cast<unsigned>(draw.BaseVertex),
+                             static_cast<unsigned>(other.State.VertexInput.VertexOffset),
+                             static_cast<unsigned>(draw.State.VertexInput.VertexOffset),
+                             indexA.size() == indexB.size() &&
+                                     std::equal(indexA.begin(), indexA.end(), indexB.begin()) ? 1 : 0,
+                             other.VertexBindings.size(), draw.VertexBindings.size());
+                for (size_t b = 0; b < std::min(other.VertexBindings.size(), draw.VertexBindings.size()); ++b) {
+                    std::fprintf(unmatchedDump, " size%zu=%zu/%zu", b, other.VertexBindings[b].ResolvedBytes().size(),
+                                 draw.VertexBindings[b].ResolvedBytes().size());
+                }
+                for (size_t l = 0; l < std::min<size_t>(3U, other.State.VertexInput.Loaders.size()); ++l) {
+                    std::fprintf(unmatchedDump, " loader%zu=%u/%u", l,
+                                 static_cast<unsigned>(other.State.VertexInput.Loaders[l].DataOffset),
+                                 static_cast<unsigned>(draw.State.VertexInput.Loaders[l].DataOffset));
+                }
+                std::fprintf(unmatchedDump, "\n");
+            }
+            std::fprintf(unmatchedDump, "  candidates=%zu\n", candidates);
         }
         std::fprintf(unmatchedDump, "frame %llu draws=%zu unmatched=%zu previous_unmatched=%zu\n",
                      static_cast<unsigned long long>(current.Sequence), current.Draws.size(), unmatched,
