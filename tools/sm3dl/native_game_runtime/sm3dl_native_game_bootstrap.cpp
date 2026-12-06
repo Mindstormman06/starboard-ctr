@@ -108,8 +108,8 @@ void PrintSm3dlNativeGameUsage() {
 }
 
 bool ParseSm3dlNativeGameArgs(int argc, char** argv, Sm3dlNativeGameLaunch& launch) {
-    // The window title: the Ocarina of Time 3D project of Sm3dl (UTF-8).
-    launch.Host.ApplicationName = "Sm3dl \xE2\x80\x94 Echoes of Time";
+    // Default window title (UTF-8).
+    launch.Host.ApplicationName = "Super Mario 3D Land";
     launch.Host.ApplicationId = "sm3dl_native_game";
     launch.Host.ConfigurationPath = "sm3dl_native_game.json";
     launch.Host.BackendId = 2;

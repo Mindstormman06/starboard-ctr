@@ -118,8 +118,8 @@ bool ParseArguments(int argc, char **argv, ModuleHostArguments *arguments) {
     return false;
   }
   arguments->ExecutablePath = argv[0];
-  // The window title: the Ocarina of Time 3D project of Sm3dl (UTF-8).
-  arguments->Host.ApplicationName = "Sm3dl \xE2\x80\x94 Echoes of Time";
+  // Default window title (UTF-8).
+  arguments->Host.ApplicationName = "Super Mario 3D Land";
   arguments->Host.ApplicationId = "sm3dl";
   arguments->Host.Renderer = "nri";
   arguments->Host.BackendId = Fast::WindowBackend::FAST3D_SDL_SM3DL_VULKAN;

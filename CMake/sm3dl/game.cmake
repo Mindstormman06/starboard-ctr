@@ -135,12 +135,6 @@ add_executable(sm3dl_native_bottom_screen_skip_tests EXCLUDE_FROM_ALL
 target_compile_features(sm3dl_native_bottom_screen_skip_tests PRIVATE cxx_std_20)
 sm3dl_target_defaults(sm3dl_native_bottom_screen_skip_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
-add_executable(sm3dl_native_audio_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio_tests.cpp
-)
-target_link_libraries(sm3dl_native_audio_tests PRIVATE sm3dl_native_audio)
-sm3dl_target_defaults(sm3dl_native_audio_tests FOLDER Tests)
-
 # B46: exception self-test helper and non-throwing startup config readers.
 add_executable(sm3dl_startup_config_safety_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_startup_config_safety_tests.cpp

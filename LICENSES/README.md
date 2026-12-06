@@ -7,6 +7,10 @@ All license texts and upstream notices are consolidated in this `LICENSES/` dire
 (`LICENSE_SCOPE.md` and `THIRD_PARTY_NOTICES.md` were merged below, and the GPL-3.0
 text was moved from the repository root to `LICENSES/GPL-3.0.txt`).
 
+Note: `runtime/three_ds_recomp/src/fast/immerse/` (MXAO by Pascal Gilcher, whose
+upstream permission applied exclusively to TriAevum) and the upstream Ocarina of
+Time 3D title-specific modules have been removed from this fork.
+
 ---
 
 # License inventory
