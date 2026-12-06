@@ -2,7 +2,7 @@
 
 This folder turns your own decrypted copy of the game into a folder for your Switch's SD card.
 Nothing from the game is included in this repository, and nothing is uploaded anywhere: the
-build runs on your computer, inside a container with devkitPro's official Switch toolchain.
+build runs locally on your computer, inside a container with devkitPro's official Switch toolchain.
 
 ## What you need
 
@@ -10,47 +10,81 @@ build runs on your computer, inside a container with devkitPro's official Switch
 - Your own copy of the game, dumped from your own cartridge or console as a **decrypted** file:
   `.3ds`/`.cci` (for example GodMode9 on a 3DS: "Dump Cart (decrypted)"), `.cia` (a decrypted
   CIA) or `.cxi`; or a folder with `code.bin`, `exheader.bin`, `romfs.bin` and `exefs/`.
-  Encrypted dumps are refused; this kit has no keys and no decryption. Supported version: see `supported.json`
-  (the European release at first).
-- A computer with Linux, macOS or Windows (WSL2), with **podman** or **docker**, about 15 GB free
-  disk space and 8 GB of memory. On macOS (and with Docker Desktop on Windows) the build runs in
-  podman's or Docker's virtual machine: give it at least 8 GB of memory and all CPU cores in its
-  settings (podman: `podman machine set --memory 8192 --cpus N`). The kit uses one parallel job
-  per 1.5 GB of that memory.
+  Encrypted dumps are refused; this kit has no keys and no decryption. Supported version: see
+  `supported.json` (the European release at first).
+- A computer with Linux, macOS, or Windows, about 15 GB of free disk space, and 8 GB of memory:
+  - **Linux / macOS:** **Podman** or **Docker**.
+  - **Windows:** **Docker Desktop** (with the default WSL2 backend) from PowerShell/Command Prompt,
+    or `kit/build.sh` inside a WSL2 Linux shell with Docker/Podman.
+  - On macOS (and with Docker Desktop on Windows) the build runs in Podman's or Docker's virtual
+    machine: give it at least 8 GB of memory and all CPU cores in its settings (Podman:
+    `podman machine set --memory 8192 --cpus N`). The kit uses one parallel job per 1.5 GB of
+    that memory.
 
 ## Build
 
-```
+### Linux and macOS (or Windows inside WSL2)
+
+```bash
 kit/build.sh "/path/to/your game.3ds"      # or .cci, .cia, .cxi, or a folder
 ```
 
-The first run downloads the toolchain (about 1 GB) and then:
+### Windows (Command Prompt or PowerShell with Docker Desktop)
+
+Open Command Prompt or PowerShell in the repository folder and run:
+
+```bat
+kit\build.cmd "C:\path\to\your game.3ds"
+```
+
+(`kit\build.cmd` launches `kit\build.ps1` with `-ExecutionPolicy Bypass`, so it works out of the
+box on stock Windows even from a downloaded ZIP; you can also invoke `.\kit\build.ps1` directly.)
+
+You can pass a custom output folder as a second argument (`kit\build.cmd "C:\game.3ds" "C:\out"`).
+To limit parallel compiler jobs, set `JOBS` before running (`JOBS=8 kit/build.sh ...` on Linux/macOS,
+or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
+
+## What the kit does
+
+The first run builds the local container image (downloading devkitPro's Switch toolchain and
+pinned open-source dependency sources, about 1 GB total) and then:
 
 1. reads your dump and checks its version;
 2. finds the game's functions in its executable;
-3. translates them to C++, and checks that the translation is the one the shipped profile
-   (`kit/profile/`) was made for: the game code is built with that profile, as the port's own
-   builds are (it holds counts of how often the translated code's branches ran in a training
-   run, no game code or assets; without it the game code runs about half as fast);
-4. builds the console's shader compiler;
+3. translates them to C++ in parallel and checks that the translation matches the verified
+   profile-guided optimisation (PGO) archive referenced by `kit/profile/profile.json` (GCC branch
+   counts and hot-function addresses from a training run; no game code or assets; without it the
+   game code runs roughly half as fast);
+4. fetches and verifies the prebuilt Switch runtime archive (`kit/prebuilt.json`, built without any
+   game files) — or builds the runtime and shader compiler (UAM) from the baked dependency sources
+   automatically if `NO_PREBUILT=1` is set or no matching release archive is available;
 5. configures and
-6. compiles the program (the longest step; `JOBS=N` sets the number of parallel jobs);
-7. makes the SD card folder in `out/sd/switch/sm3dl/`.
+6. compiles the translated game code and links `sm3dl.nro`;
+7. creates the SD card folder in `out/sd/switch/sm3dl/`.
 
 Copy `out/sd/switch` to your SD card's `switch` folder and start the game from the Homebrew
 Menu (see "Playing").
 
+## Build options
+
+- `JOBS=N` — number of parallel translation and compilation jobs (defaults to your CPU threads,
+  capped at one per 1.5 GB of available memory).
+- `NO_PREBUILT=1` — skip the prebuilt Switch runtime archive and compile the entire runtime and
+  UAM from source inside the container (works offline once the container image is built).
+- `KIT_ALLOW_NO_PROFILE=1` — continue without the PGO profile if you are experimenting with an
+  unmatched translation (game code will run significantly slower).
+
 ## Playing
 
 - Start the Homebrew Menu from a game's title override (hold R while starting any game): the
-  port needs the full memory, which the album's applet mode does not give.
+  port needs full memory, which the album's applet mode does not provide.
 - The first time each shader is needed the console compiles it and keeps it on the card
   (`switch/sm3dl/shadercache/compiled/`); while it compiles (a fraction of a second) that object
   is not drawn yet. The first minutes of a new area can show this; later runs read the shaders
   back from the card and it does not happen again.
 - Saves are kept in `sdmc:/switch/sm3dl/savedata/`. To update the port, build again with a newer
-  version of this repository and copy `out/sd/switch` over the old folder: your saves, settings and
-  compiled shaders stay.
+  version of this repository and copy `out/sd/switch` over the old folder: your saves, settings,
+  and compiled shaders stay intact.
 
 ## Settings
 

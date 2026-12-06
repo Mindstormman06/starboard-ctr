@@ -54,10 +54,16 @@ class OffsetView:
 def cia_first_content(stream, file_size: int) -> tuple[int, int]:
     """Offset and size of a CIA's first content (the application NCCH); refuses an encrypted one."""
     header = stream.read(0x20)
+    if len(header) < 0x20:
+        raise SystemExit("the .cia file is truncated (smaller than a CIA header)")
     header_size, _, _, cert_size, ticket_size, tmd_size, _, content_size = struct.unpack("<IHHIIIIQ", header)
+    if header_size < 0x20:
+        raise SystemExit("the .cia has an invalid header size")
     align = lambda value: (value + 63) & ~63  # noqa: E731
     tmd_offset = align(align(align(header_size) + cert_size) + ticket_size)
     content_offset = align(tmd_offset + tmd_size)
+    if tmd_offset + 4 > file_size:
+        raise SystemExit("the .cia is shorter than its title metadata")
     stream.seek(tmd_offset)
     signature_type = struct.unpack(">I", stream.read(4))[0]
     signature_sizes = {0x10000: 0x200 + 0x3C, 0x10001: 0x100 + 0x3C, 0x10002: 0x3C + 0x40,
@@ -66,11 +72,13 @@ def cia_first_content(stream, file_size: int) -> tuple[int, int]:
         raise SystemExit("the .cia has no readable title metadata")
     header_offset = tmd_offset + 4 + signature_sizes[signature_type]
     chunks = header_offset + 0xC4 + 64 * 0x24
+    if chunks + 16 > file_size:
+        raise SystemExit("the .cia is shorter than its content table")
     stream.seek(chunks)
     _, _, content_type, size = struct.unpack(">IHHQ", stream.read(16))
     if content_type & 1:
         raise SystemExit("this .cia is encrypted; the kit needs a decrypted dump (see kit/README.md)")
-    if content_offset + size > file_size or size > content_size:
+    if size == 0 or content_offset + size > file_size or size > content_size:
         raise SystemExit("the .cia is shorter than its first content")
     return content_offset, size
 
@@ -93,16 +101,19 @@ def extract_from_stream(stream, size: int, out: Path) -> None:
     for index in range(10):
         name, offset, length = struct.unpack_from("<8sII", header, index * 16)
         name = name.rstrip(b"\0").decode("ascii", "replace")
-        if not name or length == 0 or name == ".code":
+        if not name or length == 0 or name == ".code" or "/" in name or "\\" in name or name in {".", ".."}:
             continue
         stream.seek(exefs_offset + 0x200 + offset)
         (out / "exefs" / name).write_bytes(stream.read(length))
 
 
 def write_icon_and_title(out: Path) -> None:
-    smdh = (out / "exefs" / "icon").read_bytes()
-    if smdh[:4] != b"SMDH":
-        raise SystemExit("the dump's icon has no SMDH header")
+    icon_path = out / "exefs" / "icon"
+    if not icon_path.is_file():
+        raise SystemExit("the dump has no ExeFS icon file (exefs/icon)")
+    smdh = icon_path.read_bytes()
+    if len(smdh) < 0x24C0 + 48 * 48 * 2 or smdh[:4] != b"SMDH":
+        raise SystemExit("the dump's icon has no valid SMDH header")
     title = smdh[8 + 0x200:8 + 0x200 + 0x80].decode("utf-16-le").split("\0")[0].strip()
     (out / "title.txt").write_text(title.title() if title.isupper() else title)
     # The large icon: 48x48 RGB565 in 8x8 tiles, pixels of a tile in Morton order.
@@ -129,13 +140,23 @@ def main() -> int:
         print(__doc__)
         return 64
     dump, out = Path(sys.argv[1]).expanduser(), Path(sys.argv[2]).expanduser()
+    if not dump.exists():
+        raise SystemExit(f"no such file or folder: {dump}")
+    if dump.resolve() == out.resolve():
+        raise SystemExit(f"output directory cannot be the same as the input dump: {dump}")
+    if dump.is_file() and dump.suffix.lower() in {".zip", ".7z", ".rar", ".gz", ".tar", ".xz"}:
+        raise SystemExit(f"{dump.name} is a compressed archive; extract it first "
+                         "(the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder)")
     if out.exists():
         shutil.rmtree(out)
     if dump.is_dir():
-        out.mkdir(parents=True)
         for name in ("code.bin", "exheader.bin", "romfs.bin"):
             if not (dump / name).is_file():
                 raise SystemExit(f"{dump} has no {name}")
+        if not (dump / "exefs").is_dir():
+            raise SystemExit(f"{dump} has no exefs/ folder")
+        out.mkdir(parents=True)
+        for name in ("code.bin", "exheader.bin", "romfs.bin"):
             shutil.copyfile(dump / name, out / name)
         shutil.copytree(dump / "exefs", out / "exefs")
     else:
@@ -155,6 +176,7 @@ def main() -> int:
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
     match = [v for v in supported if v["code_sha256"] == code and v["exheader_sha256"] == exheader]
     if not match:
+        shutil.rmtree(out, ignore_errors=True)
         raise SystemExit(f"this game version is not supported yet (code.bin sha256 {code});\n"
                          "supported: " + "; ".join(v["name"] for v in supported))
     write_icon_and_title(out)

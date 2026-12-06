@@ -344,36 +344,81 @@ if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
         APPEND PROPERTY COMPILE_DEFINITIONS
         SM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
 endif()
+add_library(sm3dl_native_game_window STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_window.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_setup.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_frame.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_pica_gx_worker.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_guest_profile.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_savestate.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_candidate_dispatch.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_projection_policy.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_input.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_settings_menu_runtime.cpp
+    tools/sm3dl/native_game_runtime/ctr_game_font.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_summary.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_preparation_screen.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_render_command_stream.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_heap_bin_check.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_pcm_diagnostics.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_controls_settings_panel.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_game_language_panel.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_video_settings_panel.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_savestate_panel.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_savestate_settings.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_scene_environment.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_scene_environment_blend.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_light_gizmo.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_scene_environment_codec.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_scene_environment_panel.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_graphics_settings_schedule.cpp
+)
+target_include_directories(sm3dl_native_game_window PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/sm3dl-product"
+    tools/sm3dl/native_demo_host
+    tools/sm3dl/native_game_runtime
+)
+target_link_libraries(sm3dl_native_game_window PUBLIC
+    sm3dl_native_application_host
+    sm3dl_native_game_runtime
+    sm3dl_native_a32_savestate
+    sm3dl_native_control_config
+    sm3dl_native_a32_input
+    sm3dl_native_a32_process_image
+    sm3dl_native_a32_ctr_host
+    sm3dl_native_pica_composition
+    sm3dl_native_pica_submission
+    sm3dl_native_pica_semantic_trace
+    sm3dl_native_pica_vulkan_bridge
+)
+target_compile_definitions(sm3dl_native_game_window PRIVATE
+    SM3DL_NATIVE_A32_WINDOW_AVAILABLE=1)
+target_compile_options(sm3dl_native_game_window PRIVATE "${WARNING_OVERRIDE}")
+if (SM3DL_WHOLE_AOT_GCOV_GENERATE)
+    target_compile_definitions(sm3dl_native_game_window PRIVATE
+        SM3DL_WHOLE_AOT_GCOV_GENERATE=1
+        "SM3DL_WHOLE_AOT_GCOV_DIR=\"${SM3DL_WHOLE_AOT_GCC_PROFILE_RUNTIME_DIR}\"")
+endif()
+if (SM3DL_DEVELOPER_TOOLS)
+    target_compile_definitions(sm3dl_native_game_window PRIVATE SM3DL_DEVELOPER_TOOLS=1)
+endif()
+if (TARGET sm3dl_native_a32_aot)
+    target_link_libraries(sm3dl_native_game_window PUBLIC sm3dl_native_a32_aot)
+endif()
+if (SM3DL_DIRECT_AOT_PLUGIN)
+    target_link_libraries(sm3dl_native_game_window PUBLIC sm3dl_title_aot_stub)
+    target_compile_definitions(sm3dl_native_game_window PRIVATE
+        SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2=1
+        SM3DL_NATIVE_DIRECT_AOT_PLUGIN=1)
+endif()
+if (SM3DL_WHOLE_AOT_PRODUCT_MODE)
+    target_link_libraries(sm3dl_native_game_window PUBLIC sm3dl_native_crash_diagnostics)
+    target_compile_definitions(sm3dl_native_game_window PRIVATE SM3DL_WHOLE_AOT_PRODUCT_MODE=1)
+endif()
+sm3dl_target_defaults(sm3dl_native_game_window NO_WARNING_OVERRIDE FOLDER Tools)
+
 if (TARGET sm3dl_native_a32_aot OR TARGET sm3dl_native_whole_aot OR
     SM3DL_DIRECT_AOT_PLUGIN)
-    target_sources(sm3dl_native_game PRIVATE
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_window.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_setup.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_frame.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_pica_gx_worker.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_guest_profile.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_savestate.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_candidate_dispatch.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_projection_policy.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_input.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_settings_menu_runtime.cpp
-        tools/sm3dl/native_game_runtime/ctr_game_font.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_window_summary.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_preparation_screen.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_render_command_stream.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_heap_bin_check.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_pcm_diagnostics.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_controls_settings_panel.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_game_language_panel.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_video_settings_panel.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_savestate_panel.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_savestate_settings.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_scene_environment.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_scene_environment_blend.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_light_gizmo.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_scene_environment_codec.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_scene_environment_panel.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_graphics_settings_schedule.cpp)
     if(SM3DL_DEVELOPER_TOOLS)
         target_compile_definitions(sm3dl_native_game PRIVATE SM3DL_DEVELOPER_TOOLS=1)
         add_executable(sm3dl_video_settings_tests EXCLUDE_FROM_ALL
@@ -393,20 +438,8 @@ if (TARGET sm3dl_native_a32_aot OR TARGET sm3dl_native_whole_aot OR
         sm3dl_target_defaults(sm3dl_environment_tests FOLDER Tests)
     endif()
     target_link_libraries(sm3dl_native_game PRIVATE
-        sm3dl_native_a32_input
-        sm3dl_native_a32_process_image
-        sm3dl_native_a32_ctr_host
-        sm3dl_native_pica_composition
-        sm3dl_native_pica_submission
-        sm3dl_native_pica_semantic_trace
-        sm3dl_native_pica_vulkan_bridge)
-    if (TARGET sm3dl_native_a32_aot)
-        target_link_libraries(sm3dl_native_game PRIVATE
-            sm3dl_native_a32_aot)
-    endif()
+        sm3dl_native_game_window)
     if (SM3DL_DIRECT_AOT_PLUGIN)
-        target_link_libraries(sm3dl_native_game PRIVATE
-            sm3dl_title_aot_stub)
         target_compile_definitions(sm3dl_native_game PRIVATE
             SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2=1
             SM3DL_NATIVE_DIRECT_AOT_PLUGIN=1)
@@ -441,9 +474,9 @@ endif()
 option(SM3DL_ENABLE_CPU_PHASE_PROBE
     "Developer-only Windows main-thread CPU/wall accounting (not clean performance timing)" OFF)
 if(SM3DL_ENABLE_CPU_PHASE_PROBE)
-    foreach(_cpu_probe_target IN ITEMS sm3dl_native_a32_process
+    foreach(_cpu_probe_target IN ITEMS sm3dl_native_a32_process_core sm3dl_native_a32_process
             sm3dl_native_a32_ctr_host sm3dl_native_pica_submission
-            sm3dl_native_pica_vulkan_plan sm3dl_native_game)
+            sm3dl_native_pica_vulkan_plan sm3dl_native_game_window sm3dl_native_game)
         target_compile_definitions(${_cpu_probe_target} PRIVATE SM3DL_ENABLE_CPU_PHASE_PROBE=1)
     endforeach()
     unset(_cpu_probe_target)
@@ -556,5 +589,82 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     nx_create_nro(sm3dl_native_game
         NACP sm3dl_native_game.nacp
         ICON ${SM3DL_SWITCH_NRO_ICON})
+
+    # Prebuilt Switch runtime bundle: every dump-independent port and third-party
+    # static library plus the patched unwind object. Built without any game files
+    # (kit/build-prebuilt-runtime.sh) so end users compile only generated code.
+    set(_sm3dl_switch_prebuilt_targets
+        three_ds_recomp_runtime
+        ImGui
+        stb
+        libzip::zip
+        tinyxml2::tinyxml2
+        prism
+        monocypher
+        spdlog::spdlog
+        libzstd_static
+        renderer_3ds_pica_core
+        renderer_extension_core
+        sm3dl_renderer_texture_decode
+        sm3dl_renderer_fragment_lighting
+        renderer_3ds_tev_program
+        sm3dl_switch_loading_screen
+        sm3dl_native_application_host
+        sm3dl_native_audio
+        sm3dl_native_a32_runtime
+        sm3dl_native_a32_process_core
+        sm3dl_native_game_runtime
+        sm3dl_native_a32_process_image
+        sm3dl_native_pica_frontend
+        sm3dl_native_pica_transfer
+        sm3dl_native_pica_submission
+        sm3dl_native_pica_composition
+        sm3dl_native_pica_vulkan_plan
+        sm3dl_native_pica_semantic_trace
+        sm3dl_native_pica_vulkan_bridge
+        three_ds_recomp_input
+        sm3dl_native_control_config
+        sm3dl_native_a32_input
+        sm3dl_native_a32_ctr_host
+        sm3dl_native_a32_savestate
+        sm3dl_native_game_window
+    )
+    add_custom_target(sm3dl_switch_prebuilt_runtime
+        DEPENDS ${_sm3dl_switch_prebuilt_targets} "${_sm3dl_switch_unwind_obj}")
+    set(_sm3dl_prebuilt_libs_json "")
+    foreach(_sm3dl_ptgt IN LISTS _sm3dl_switch_prebuilt_targets)
+        if(_sm3dl_prebuilt_libs_json)
+            string(APPEND _sm3dl_prebuilt_libs_json ",\n")
+        endif()
+        string(APPEND _sm3dl_prebuilt_libs_json "    \"$<TARGET_FILE:${_sm3dl_ptgt}>\"")
+    endforeach()
+    set(_sm3dl_prebuilt_uam_lib "")
+    set(_sm3dl_prebuilt_uam_inc "")
+    set(_sm3dl_prebuilt_has_uam "false")
+    if(UAM_LIBRARY)
+        set(_sm3dl_prebuilt_uam_lib "${UAM_LIBRARY}")
+        set(_sm3dl_prebuilt_uam_inc "${UAM_INCLUDE_DIR}")
+        set(_sm3dl_prebuilt_has_uam "true")
+    endif()
+    set(_sm3dl_prebuilt_beh "false")
+    if(SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+        set(_sm3dl_prebuilt_beh "true")
+    endif()
+    include(FetchContent)
+    FetchContent_GetProperties(ThreadPool SOURCE_DIR _sm3dl_threadpool_src_dir)
+    if(NOT _sm3dl_threadpool_src_dir AND DEFINED FETCHCONTENT_SOURCE_DIR_THREADPOOL)
+        set(_sm3dl_threadpool_src_dir "${FETCHCONTENT_SOURCE_DIR_THREADPOOL}")
+    endif()
+    file(GENERATE
+        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sm3dl_switch_prebuilt_targets.json"
+        CONTENT "{\n  \"format\": \"sm3dl_switch_prebuilt_targets_v1\",\n  \"block_entry_hooks\": ${_sm3dl_prebuilt_beh},\n  \"has_uam\": ${_sm3dl_prebuilt_has_uam},\n  \"uam_library\": \"${_sm3dl_prebuilt_uam_lib}\",\n  \"uam_include_dir\": \"${_sm3dl_prebuilt_uam_inc}\",\n  \"unwind_obj\": \"${_sm3dl_switch_unwind_obj}\",\n  \"include_dirs\": {\n    \"nlohmann_json\": \"$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"spdlog\": \"$<TARGET_PROPERTY:spdlog::spdlog,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"imgui\": \"$<TARGET_PROPERTY:ImGui,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"tinyxml2\": \"$<TARGET_PROPERTY:tinyxml2::tinyxml2,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"stb\": \"$<TARGET_PROPERTY:stb,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"libzip\": \"$<TARGET_PROPERTY:libzip::zip,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"threadpool\": \"${_sm3dl_threadpool_src_dir}/include\"\n  },\n  \"libraries\": [\n${_sm3dl_prebuilt_libs_json}\n  ]\n}\n")
+    unset(_sm3dl_threadpool_src_dir)
+    unset(_sm3dl_switch_prebuilt_targets)
+    unset(_sm3dl_prebuilt_libs_json)
+    unset(_sm3dl_ptgt)
+    unset(_sm3dl_prebuilt_uam_lib)
+    unset(_sm3dl_prebuilt_uam_inc)
+    unset(_sm3dl_prebuilt_has_uam)
+    unset(_sm3dl_prebuilt_beh)
 endif()
 set_property(TARGET sm3dl_native_game PROPERTY FOLDER Tools)

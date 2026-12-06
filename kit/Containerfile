@@ -1,12 +1,17 @@
 # The build kit's container: devkitPro's official Switch toolchain image (pinned), brought up to
 # date, plus what the build needs (Python with Pillow for the icon, Ninja, and UAM's build tools).
-FROM docker.io/devkitpro/devkita64@sha256:82575ea78651b530b2e232bb3799cfd1fe331514e053d5f724bb4b28191fb79d
+ARG BASE_IMAGE=docker.io/devkitpro/devkita64@sha256:82575ea78651b530b2e232bb3799cfd1fe331514e053d5f724bb4b28191fb79d
+FROM ${BASE_IMAGE}
 RUN dkp-pacman -Syu --noconfirm && dkp-pacman -Scc --noconfirm
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-pil python3-pip ninja-build git xxd file bison flex meson python3-mako \
+      ca-certificates curl python3 python3-pil python3-pip ninja-build git xxd file \
+      bison flex meson python3-mako zstd \
     && rm -rf /var/lib/apt/lists/*
 # The disassembler the function finder uses, at the version the port's own builds use (a
 # different version could decode the game's code differently).
 RUN pip install --no-cache-dir --break-system-packages capstone==5.0.7
-ENV DEVKITPRO=/opt/devkitpro DEVKITA64=/opt/devkitpro/devkitA64
+# Pinned third-party source trees for offline CMake configure and fallback UAM builds.
+COPY fetch-deps.sh /tmp/fetch-deps.sh
+RUN bash /tmp/fetch-deps.sh /opt/sm3dl-deps && rm -f /tmp/fetch-deps.sh
+ENV DEVKITPRO=/opt/devkitpro DEVKITA64=/opt/devkitpro/devkitA64 SM3DL_DEPS_DIR=/opt/sm3dl-deps
 ENV PATH=/opt/devkitpro/devkitA64/bin:/opt/devkitpro/tools/bin:/opt/devkitpro/portlibs/switch/bin:$PATH

@@ -1,0 +1,488 @@
+#!/usr/bin/env python3
+"""Unit tests for the dump-free build kit scripts (kit/).
+
+Builds synthetic NCSD (.3ds/.cci), NCCH (.cxi), CIA (.cia), SMDH, and folder
+inputs using dummy bytes only — no game data, keys, or ROM files.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+KIT_DIR = Path(__file__).resolve().parent
+REPO_DIR = KIT_DIR.parent
+MEDIA_UNIT = 0x200
+
+
+def _load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _make_smdh(short_title: str = "SYNTHETIC TEST TITLE") -> bytes:
+    buf = bytearray(0x24C0 + 48 * 48 * 2)
+    buf[0:4] = b"SMDH"
+    encoded = short_title.encode("utf-16-le")
+    buf[8 + 0x200 : 8 + 0x200 + len(encoded)] = encoded
+    # Fill 48x48 RGB565 icon with a deterministic gradient
+    offset = 0x24C0
+    for idx in range(48 * 48):
+        r = idx % 32
+        g = (idx // 32) % 64
+        b = (idx // 64) % 32
+        struct.pack_into("<H", buf, offset + idx * 2, (r << 11) | (g << 5) | b)
+    return bytes(buf)
+
+
+def _align(value: int, step: int) -> int:
+    return (value + step - 1) & ~(step - 1)
+
+
+def _build_synthetic_ncch(
+    code: bytes,
+    exheader: bytes,
+    romfs: bytes,
+    icon: bytes,
+    *,
+    banner: bytes = b"SYNTH_BANNER",
+    corrupt_romfs_magic: bool = False,
+) -> bytes:
+    assert len(exheader) == 0x800
+    # ExeFS layout: 0x200 header + .code + icon + banner (each padded to 0x200)
+    exefs_header = bytearray(0x200)
+    sections = [
+        (b".code", code),
+        (b"icon", icon),
+        (b"banner", banner),
+    ]
+    exefs_body = bytearray()
+    for idx, (sec_name, sec_data) in enumerate(sections):
+        rel_off = len(exefs_body)
+        struct.pack_into("<8sII", exefs_header, idx * 16, sec_name, rel_off, len(sec_data))
+        exefs_body.extend(sec_data)
+        pad = _align(len(exefs_body), MEDIA_UNIT) - len(exefs_body)
+        exefs_body.extend(b"\0" * pad)
+    exefs_blob = bytes(exefs_header) + bytes(exefs_body)
+
+    romfs_padded = bytearray(romfs)
+    if corrupt_romfs_magic:
+        romfs_padded[0:4] = b"\xDE\xAD\xBE\xEF"
+    pad_romfs = _align(len(romfs_padded), MEDIA_UNIT) - len(romfs_padded)
+    romfs_padded.extend(b"\0" * pad_romfs)
+
+    # Partition layout:
+    # 0x0000: NCCH header (0x200)
+    # 0x0200: ExHeader (0x800)
+    # 0x0A00: ExeFS
+    # next:   RomFS
+    exefs_offset = 0x200 + 0x800
+    romfs_offset = exefs_offset + len(exefs_blob)
+    total_size = romfs_offset + len(romfs_padded)
+
+    ncch_hdr = bytearray(0x200)
+    ncch_hdr[0x100:0x104] = b"NCCH"
+    struct.pack_into("<I", ncch_hdr, 0x104, total_size // MEDIA_UNIT)
+    struct.pack_into("<Q", ncch_hdr, 0x118, 0x0004000000053F00)
+    struct.pack_into("<I", ncch_hdr, 0x180, 0x400)  # ExHeader size (non-zero)
+    ncch_hdr[0x18D] = 0x02  # executable flag
+    ncch_hdr[0x18F] = 0x04  # NoCrypto
+    struct.pack_into("<II", ncch_hdr, 0x1A0, exefs_offset // MEDIA_UNIT, len(exefs_blob) // MEDIA_UNIT)
+    struct.pack_into("<II", ncch_hdr, 0x1B0, romfs_offset // MEDIA_UNIT, len(romfs_padded) // MEDIA_UNIT)
+
+    return bytes(ncch_hdr) + exheader + exefs_blob + bytes(romfs_padded)
+
+
+def _wrap_ncsd(ncch: bytes) -> bytes:
+    part_offset = 0x4000
+    hdr = bytearray(part_offset)
+    hdr[0x100:0x104] = b"NCSD"
+    struct.pack_into("<I", hdr, 0x104, (part_offset + len(ncch)) // MEDIA_UNIT)
+    struct.pack_into("<II", hdr, 0x120, part_offset // MEDIA_UNIT, len(ncch) // MEDIA_UNIT)
+    return bytes(hdr) + ncch
+
+
+def _wrap_cia(ncch: bytes, *, encrypted: bool = False) -> bytes:
+    header_size = 0x2020
+    cert_size = 0xA00
+    ticket_size = 0x350
+    sig_type = 0x10001  # RSA-2048 SHA-256 (0x100 + 0x3C)
+    sig_payload_size = 0x100 + 0x3C
+    tmd_chunk_offset = 4 + sig_payload_size + 0xC4 + 64 * 0x24
+    tmd_size = tmd_chunk_offset + 0x30
+
+    header = bytearray(header_size)
+    struct.pack_into(
+        "<IHHIIIIQ",
+        header,
+        0,
+        header_size,
+        0,
+        0,
+        cert_size,
+        ticket_size,
+        tmd_size,
+        0,
+        len(ncch),
+    )
+
+    tmd = bytearray(tmd_size)
+    struct.pack_into(">I", tmd, 0, sig_type)
+    content_type = 1 if encrypted else 0
+    struct.pack_into(">IHHQ", tmd, tmd_chunk_offset, 0, 0, content_type, len(ncch))
+
+    out = bytearray()
+    out.extend(header)
+    out.extend(b"\0" * (_align(len(out), 64) - len(out)))
+    out.extend(b"\0" * cert_size)
+    out.extend(b"\0" * (_align(len(out), 64) - len(out)))
+    out.extend(b"\0" * ticket_size)
+    out.extend(b"\0" * (_align(len(out), 64) - len(out)))
+    out.extend(tmd)
+    out.extend(b"\0" * (_align(len(out), 64) - len(out)))
+    out.extend(ncch)
+    return bytes(out)
+
+
+class ExtractDumpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mod = _load_module("extract_dump", KIT_DIR / "extract_dump.py")
+        cls.has_pil = importlib.util.find_spec("PIL") is not None
+
+    def _make_inputs(self):
+        code = b"\x00\x00\xA0\xE1" * 128
+        exheader = bytearray(0x800)
+        exheader[0:8] = b"TESTGAME"
+        exheader[0x0D] = 0  # uncompressed .code
+        romfs = b"IVFC" + (b"\x11" * 0x3FC)
+        icon = _make_smdh("TEST GAME 3D")
+        return code, bytes(exheader), romfs, icon
+
+    def _run_extract_with_supported(self, dump_path: Path, out_dir: Path, code: bytes, exheader: bytes) -> int:
+        fake_supported = json.dumps({
+            "versions": [{
+                "name": "Synthetic Test Region",
+                "code_sha256": hashlib.sha256(code).hexdigest(),
+                "exheader_sha256": hashlib.sha256(exheader).hexdigest(),
+            }]
+        })
+        orig_read_text = Path.read_text
+
+        def patched_read_text(path_self: Path, *args, **kwargs):
+            if path_self == KIT_DIR / "supported.json":
+                return fake_supported
+            return orig_read_text(path_self, *args, **kwargs)
+
+        with mock.patch.object(sys, "argv", ["extract_dump.py", str(dump_path), str(out_dir)]), \
+             mock.patch.object(Path, "read_text", patched_read_text):
+            return self.mod.main()
+
+    def test_all_four_decrypted_formats_produce_identical_outputs(self) -> None:
+        if not self.has_pil:
+            self.skipTest("Pillow (PIL) not installed in host Python; run inside sm3dl-kit:2")
+        code, exheader, romfs, icon = self._make_inputs()
+        ncch = _build_synthetic_ncch(code, exheader, romfs, icon)
+        ncsd = _wrap_ncsd(ncch)
+        cia = _wrap_cia(ncch, encrypted=False)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cxi_path = tmp / "game.cxi"
+            cci_path = tmp / "game.3ds"
+            cia_path = tmp / "game.cia"
+            dir_path = tmp / "game_dir"
+            cxi_path.write_bytes(ncch)
+            cci_path.write_bytes(ncsd)
+            cia_path.write_bytes(cia)
+            (dir_path / "exefs").mkdir(parents=True)
+            (dir_path / "code.bin").write_bytes(code)
+            (dir_path / "exheader.bin").write_bytes(exheader)
+            (dir_path / "romfs.bin").write_bytes(romfs)
+            (dir_path / "exefs" / "icon").write_bytes(icon)
+            (dir_path / "exefs" / "banner").write_bytes(b"SYNTH_BANNER")
+
+            outs = {}
+            for label, inp in [("cxi", cxi_path), ("3ds", cci_path), ("cia", cia_path), ("dir", dir_path)]:
+                out = tmp / f"out_{label}"
+                rc = self._run_extract_with_supported(inp, out, code, exheader)
+                self.assertEqual(rc, 0)
+                outs[label] = out
+                self.assertEqual((out / "code.bin").read_bytes(), code)
+                self.assertEqual((out / "exheader.bin").read_bytes(), exheader)
+                self.assertEqual((out / "romfs.bin").read_bytes(), romfs)
+                self.assertEqual((out / "exefs" / "icon").read_bytes(), icon)
+                self.assertEqual((out / "title.txt").read_text(), "Test Game 3D")
+                self.assertTrue((out / "icon.jpg").is_file())
+
+            from PIL import Image
+            with Image.open(outs["3ds"] / "icon.jpg") as img:
+                self.assertEqual(img.size, (256, 256))
+            ref_icon_jpg = (outs["3ds"] / "icon.jpg").read_bytes()
+            for label in ("cxi", "cia", "dir"):
+                self.assertEqual((outs[label] / "icon.jpg").read_bytes(), ref_icon_jpg)
+
+    def test_encrypted_cia_is_refused(self) -> None:
+        code, exheader, romfs, icon = self._make_inputs()
+        cia = _wrap_cia(_build_synthetic_ncch(code, exheader, romfs, icon), encrypted=True)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cia_path = tmp / "enc.cia"
+            cia_path.write_bytes(cia)
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_extract_with_supported(cia_path, tmp / "out", code, exheader)
+            self.assertIn("encrypted", str(ctx.exception).lower())
+
+    def test_encrypted_cxi_romfs_is_refused(self) -> None:
+        code, exheader, romfs, icon = self._make_inputs()
+        ncch = _build_synthetic_ncch(code, exheader, romfs, icon, corrupt_romfs_magic=True)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cxi_path = tmp / "enc.cxi"
+            cxi_path.write_bytes(ncch)
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_extract_with_supported(cxi_path, tmp / "out", code, exheader)
+            self.assertIn("cannot read", str(ctx.exception).lower())
+
+    def test_bad_inputs_produce_clean_system_exit(self) -> None:
+        code, exheader, romfs, icon = self._make_inputs()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            # 1. Truncated CIA
+            trunc_cia = tmp / "short.cia"
+            trunc_cia.write_bytes(b"\x00" * 12)
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_extract_with_supported(trunc_cia, tmp / "o1", code, exheader)
+            self.assertIn("truncated", str(ctx.exception).lower())
+
+            # 2. Compressed archive (.zip)
+            zip_path = tmp / "game.zip"
+            zip_path.write_bytes(b"PK\x03\x04")
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_extract_with_supported(zip_path, tmp / "o2", code, exheader)
+            self.assertIn("extract it first", str(ctx.exception).lower())
+
+            # 3. Folder missing exefs/
+            bad_dir = tmp / "no_exefs"
+            bad_dir.mkdir()
+            (bad_dir / "code.bin").write_bytes(code)
+            (bad_dir / "exheader.bin").write_bytes(exheader)
+            (bad_dir / "romfs.bin").write_bytes(romfs)
+            with self.assertRaises(SystemExit) as ctx:
+                self._run_extract_with_supported(bad_dir, tmp / "o3", code, exheader)
+            self.assertIn("exefs/", str(ctx.exception))
+
+            # 4. Unsupported version hash
+            ok_dir = tmp / "unsupported"
+            (ok_dir / "exefs").mkdir(parents=True)
+            (ok_dir / "code.bin").write_bytes(code)
+            (ok_dir / "exheader.bin").write_bytes(exheader)
+            (ok_dir / "romfs.bin").write_bytes(romfs)
+            (ok_dir / "exefs" / "icon").write_bytes(icon)
+            with mock.patch.object(sys, "argv", ["extract_dump.py", str(ok_dir), str(tmp / "o4")]):
+                with self.assertRaises(SystemExit) as ctx:
+                    self.mod.main()
+            self.assertIn("not supported", str(ctx.exception).lower())
+
+
+class KitHelperTests(unittest.TestCase):
+    def test_generated_digest_ignores_non_cpp_h_files(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "b.cpp").write_text("int b() { return 2; }\n", encoding="utf-8")
+            (d / "a.h").write_text("int b();\n", encoding="utf-8")
+            out1 = subprocess.check_output(
+                [sys.executable, "-I", str(KIT_DIR / "generated_digest.py"), str(d)],
+                text=True,
+            ).strip()
+            (d / "whole_aot_cpp_manifest.json").write_text('{"x": 1}\n', encoding="utf-8")
+            out2 = subprocess.check_output(
+                [sys.executable, "-I", str(KIT_DIR / "generated_digest.py"), str(d)],
+                text=True,
+            ).strip()
+            self.assertEqual(out1, out2)
+            self.assertEqual(len(out1), 64)
+            (d / "b.cpp").write_text("int b() { return 3; }\n", encoding="utf-8")
+            out3 = subprocess.check_output(
+                [sys.executable, "-I", str(KIT_DIR / "generated_digest.py"), str(d)],
+                text=True,
+            ).strip()
+            self.assertNotEqual(out1, out3)
+
+    def test_runtime_fingerprint_stability_and_sensitivity(self) -> None:
+        fp_mod = _load_module("runtime_fingerprint", KIT_DIR / "runtime-fingerprint.py")
+        with tempfile.TemporaryDirectory() as td:
+            fake = Path(td)
+            (fake / "CMakeLists.txt").write_text("project(test)\n", encoding="utf-8")
+            (fake / "kit").mkdir()
+            (fake / "kit" / "Containerfile").write_text("FROM scratch\n", encoding="utf-8")
+            (fake / "kit" / "prebuilt.json").write_text('{"url": ""}\n', encoding="utf-8")
+            (fake / "README.md").write_text("hello\n", encoding="utf-8")
+            fp1 = fp_mod.compute_fingerprint(fake)
+            # Editing non-runtime metadata files must NOT change fingerprint
+            (fake / "kit" / "prebuilt.json").write_text('{"url": "https://example.invalid/a.tar.zst"}\n', encoding="utf-8")
+            (fake / "README.md").write_text("updated docs\n", encoding="utf-8")
+            fp2 = fp_mod.compute_fingerprint(fake)
+            self.assertEqual(fp1, fp2)
+            # Editing a runtime build file MUST change fingerprint
+            (fake / "kit" / "Containerfile").write_text("FROM scratch\nRUN true\n", encoding="utf-8")
+            fp3 = fp_mod.compute_fingerprint(fake)
+            self.assertNotEqual(fp1, fp3)
+
+    def test_pack_profile_deterministic_and_audits_inputs(self) -> None:
+        if shutil.which("zstd") is None:
+            self.skipTest("zstd not installed on host; run inside sm3dl-kit:2")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            src = tmp / "src"
+            (src / "gcda").mkdir(parents=True)
+            (src / "gcda" / "sm3dl_whole_aot_shard_000.gcda").write_bytes(b"adcg" + b"\x00" * 60)
+            (src / "hot-functions.txt").write_text(
+                "00292354  # Execute_direct_target_00292354_00292354 12345\n",
+                encoding="utf-8",
+            )
+            out1 = tmp / "out1"
+            out2 = tmp / "out2"
+            subprocess.run(["bash", str(KIT_DIR / "pack-profile.sh"), str(src), str(out1), "t1"], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["bash", str(KIT_DIR / "pack-profile.sh"), str(src), str(out2), "t1"], check=True, stdout=subprocess.DEVNULL)
+            sha1 = (out1 / "sm3dl-pgo-profile-t1.tar.zst.sha256").read_text().split()[0]
+            sha2 = (out2 / "sm3dl-pgo-profile-t1.tar.zst.sha256").read_text().split()[0]
+            self.assertEqual(sha1, sha2)
+
+            # Reject bad magic in .gcda
+            bad_gcda = tmp / "bad_gcda"
+            (bad_gcda / "gcda").mkdir(parents=True)
+            (bad_gcda / "gcda" / "bad.gcda").write_bytes(b"NOPE" + b"\x00" * 32)
+            (bad_gcda / "hot-functions.txt").write_text("00292354\n", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "pack-profile.sh"), str(bad_gcda), str(tmp / "o_bad1"), "t1"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+
+            # Reject non-address line in hot-functions.txt
+            bad_hot = tmp / "bad_hot"
+            (bad_hot / "gcda").mkdir(parents=True)
+            (bad_hot / "gcda" / "ok.gcda").write_bytes(b"adcg" + b"\x00" * 32)
+            (bad_hot / "hot-functions.txt").write_text("not_an_address\n", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "pack-profile.sh"), str(bad_hot), str(tmp / "o_bad2"), "t1"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+
+
+class BuildShTests(unittest.TestCase):
+    def _make_mock_bin(self, root: Path, *, info_rc: int = 0, inspect_rc: int = 1) -> tuple[Path, Path]:
+        bin_dir = root / "bin"
+        bin_dir.mkdir(parents=True)
+        log_file = root / "docker.log"
+        # Provide a minimal clean PATH containing our mock docker and essential POSIX tools
+        # without picking up any real podman on the host.
+        for tool in ("bash", "dirname", "basename", "mkdir", "cat", "sha256sum", "shasum",
+                     "cut", "df", "awk", "getconf", "readlink", "id", "printf"):
+            found = shutil.which(tool)
+            if found:
+                (bin_dir / tool).symlink_to(found)
+        docker_script = bin_dir / "docker"
+        docker_script.write_text(
+            "#!/usr/bin/env bash\n"
+            f'printf "%s\\n" "$*" >> "{log_file}"\n'
+            'case "$1" in\n'
+            f"  info) exit {info_rc} ;;\n"
+            f"  image) exit {inspect_rc} ;;\n"
+            "  build) exit 0 ;;\n"
+            "  run) exit 0 ;;\n"
+            "esac\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        docker_script.chmod(0o755)
+        return bin_dir, log_file
+
+    def test_build_sh_mounts_symlinks_spaces_and_containerfile(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=1)
+            out_dir = tmp / "my out dir"
+            out_dir.mkdir()
+            real_dump = out_dir / "My Game Dump.3ds"
+            real_dump.write_bytes(b"FAKE")
+            link_dump = tmp / "link to dump.3ds"
+            link_dump.symlink_to(real_dump)
+            profile_arch = tmp / "pgo.tar.zst"
+            profile_arch.write_bytes(b"ZSTD")
+
+            env = {
+                "PATH": str(bin_dir),
+                "HOME": str(tmp),
+                "JOBS": "2",
+                "PROFILE_ARCHIVE": str(profile_arch),
+            }
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(link_dump), str(out_dir)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            build_calls = [c for c in calls if c.startswith("build ")]
+            run_calls = [c for c in calls if c.startswith("run ")]
+            self.assertEqual(len(build_calls), 1, calls)
+            self.assertIn(f"-f {KIT_DIR / 'Containerfile'}", build_calls[0])
+            self.assertEqual(len(run_calls), 1, calls)
+            run_cmd = run_calls[0]
+            self.assertIn(f"-v {REPO_DIR.resolve()}:/repo:ro", run_cmd)
+            self.assertIn(f"-v {out_dir.resolve()}:/out", run_cmd)
+            self.assertIn(f"-v {out_dir.resolve()}:/dump:ro", run_cmd)
+            self.assertIn("/dump/My Game Dump.3ds /out", run_cmd)
+            self.assertIn(f"-v {profile_arch.resolve()}:/pgo-profile.tar.zst:ro", run_cmd)
+
+            # Second run with cached image (inspect_rc=0) must skip docker build.
+            bin_dir2, log_file2 = self._make_mock_bin(tmp / "cached", info_rc=0, inspect_rc=0)
+            env2 = dict(env, PATH=str(bin_dir2))
+            res2 = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(link_dump), str(out_dir)],
+                env=env2,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            calls2 = log_file2.read_text(encoding="utf-8").splitlines()
+            self.assertFalse(any(c.startswith("build ") for c in calls2), calls2)
+
+    def test_build_sh_reports_stopped_daemon(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, _ = self._make_mock_bin(tmp, info_rc=1, inspect_rc=1)
+            dump = tmp / "g.3ds"
+            dump.write_bytes(b"FAKE")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
+                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("not running", res.stderr.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
