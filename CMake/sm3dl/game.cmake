@@ -592,6 +592,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         "Homebrew menu name of the NRO")
     set(SM3DL_SWITCH_NRO_AUTHOR "sm3dl port" CACHE STRING
         "Homebrew menu author of the NRO")
+    # The homebrew menu's version (at most 15 characters): the build kit
+    # puts the source commit in it so a tester's report names the code.
+    set(SM3DL_SWITCH_NRO_VERSION "0.1.0" CACHE STRING
+        "Homebrew menu version of the NRO")
     set(SM3DL_SWITCH_NRO_ICON
         "${CMAKE_CURRENT_SOURCE_DIR}/res/switch/icon.jpg" CACHE FILEPATH
         "256x256 JPEG icon of the NRO")
@@ -629,7 +633,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     nx_generate_nacp(sm3dl_native_game.nacp
         NAME "${SM3DL_SWITCH_NRO_NAME}"
         AUTHOR "${SM3DL_SWITCH_NRO_AUTHOR}"
-        VERSION "0.1.0")
+        VERSION "${SM3DL_SWITCH_NRO_VERSION}")
     nx_create_nro(sm3dl_native_game
         NACP sm3dl_native_game.nacp
         ICON ${SM3DL_SWITCH_NRO_ICON})

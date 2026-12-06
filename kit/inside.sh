@@ -37,6 +37,8 @@ if [ ! -s "$W/uam/lib/libuam.a" ]; then
 fi
 
 step "5/7 Configuring"
+# The homebrew menu shows this version: the source commit names the code a tester built.
+VERSION="0.1.0-$(git -c safe.directory='*' -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
 mkdir -p "$W/build/sem_registro_a32"
 cmake -S "$REPO" -B "$W/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release \
@@ -50,7 +52,7 @@ cmake -S "$REPO" -B "$W/build" -G Ninja \
   -DSM3DL_WHOLE_AOT_EXHEADER="$W/game/exheader.bin" -DSM3DL_A32_AOT_GENERATED_DIR="$W/build/sem_registro_a32" \
   -DSM3DL_UAM_DIR="$W/uam" -DSM3DL_SWITCH_HEAP_MB=0 \
   -DSM3DL_SWITCH_NRO_NAME="$(cat "$W/game/title.txt")" -DSM3DL_SWITCH_NRO_AUTHOR="built with the sm3dl kit" \
-  -DSM3DL_SWITCH_NRO_ICON="$W/game/icon.jpg" > "$W/configure.log" 2>&1 \
+  -DSM3DL_SWITCH_NRO_ICON="$W/game/icon.jpg" -DSM3DL_SWITCH_NRO_VERSION="$VERSION" > "$W/configure.log" 2>&1 \
   || { tail -30 "$W/configure.log"; exit 1; }
 
 step "6/7 Compiling with $JOBS jobs (the longest step)"
