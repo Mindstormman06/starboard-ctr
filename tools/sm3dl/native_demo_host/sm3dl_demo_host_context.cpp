@@ -22,6 +22,7 @@
 #include "ship/config/ConsoleVariable.h"
 #include "ship/controller/physicaldevice/ConnectedPhysicalDeviceManager.h"
 #include "ship/resource/ResourceLoader.h"
+#include "sm3dl_switch_loading_screen.h"
 
 namespace {
 
@@ -35,6 +36,7 @@ std::string ResolveHostResourcePath(const std::filesystem::path& path) {
 
 #if defined(__SWITCH__)
 void RecordSwitchHostInitStage(const char* stage) {
+    Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage(stage != nullptr ? stage : "");
     std::ofstream stream("sdmc:/switch/sm3dl/boot-status.txt",
                          std::ios::trunc);
     if (!stream) {
@@ -47,7 +49,8 @@ void RecordSwitchHostInitStage(const char* stage) {
            << "residual_a32=0\n";
 }
 #else
-void RecordSwitchHostInitStage(const char*) {
+void RecordSwitchHostInitStage(const char* stage) {
+    Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage(stage != nullptr ? stage : "");
 }
 #endif
 
@@ -155,6 +158,9 @@ void InitContextForDemo(const Args& args) {
     if (args.Renderer == "nri" || args.Renderer == "vulkan") {
         window->EnableSm3dlVulkanBackend();
     }
+    // Release the pre-renderer libnx Framebuffer on nwindowGetDefault() before
+    // deko3d or SDL/EGL acquires the native window for its swapchain.
+    Sm3dlNativeGame::StopSwitchLoadingScreenFramebuffer();
     if (!context->InitWindow(window)) {
         throw std::runtime_error("failed to initialize Fast3dWindow");
     }

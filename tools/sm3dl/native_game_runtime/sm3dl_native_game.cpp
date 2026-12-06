@@ -26,6 +26,7 @@
 #include "sm3dl_native_game_launch_profile.h"
 #include "sm3dl_product_info.h"
 #include "sm3dl_native_a32_window.h"
+#include "sm3dl_switch_loading_screen.h"
 #if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
 #include "sm3dl_native_direct_aot.h"
 #include "sm3dl_title_plugin_loader.h"
@@ -173,6 +174,7 @@ int main(int argc, char** argv) {
             WriteSm3dlProductInfo(std::cout);
             return 0;
         }
+        Sm3dlNativeGame::SwitchLoadingScreenScope loadingScreenGuard;
         Sm3dlNativeGameLaunch launch;
         NativeGameArguments preparedArguments;
 #if defined(__SWITCH__)
@@ -208,6 +210,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        Sm3dlNativeGame::SwitchLoadingScreen::Instance().Start();
         // config/exception_selftest (B46, off by default): throw and catch
         // once on the main thread and once on a worker thread and log one line
         // to stderr so the Switch build's unwinding can be verified on demand.

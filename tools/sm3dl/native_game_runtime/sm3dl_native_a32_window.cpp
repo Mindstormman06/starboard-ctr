@@ -4,6 +4,7 @@
 #include "sm3dl_native_a32_window_summary.h"
 #include "sm3dl_hang_watchdog.h"
 #include "sm3dl_switch_guard_alloc.h"
+#include "sm3dl_switch_loading_screen.h"
 #include "fast/backends/gfx_deko3d.h"
 
 #include <algorithm>
@@ -31,6 +32,7 @@ std::string gSwitchBootTimeline;
 } // namespace
 
 void WriteSwitchBootStage(const char* stage) {
+  Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage(stage != nullptr ? stage : "");
   const std::string key = std::string(" ") + stage + ":";
   if (gSwitchBootTimeline.find(key) == std::string::npos) {
     const uint64_t milliseconds =

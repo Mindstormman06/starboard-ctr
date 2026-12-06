@@ -831,6 +831,8 @@ void Fast3dGui::ImGuiRenderDrawData(ImDrawData* data) {
                 gDeferredGuiReplay = draw;
                 draw();
             });
+        } else if (data != nullptr && data->TotalVtxCount > 0) {
+            Deko3dRenderImGuiDrawData(data);
         }
         return;
     }

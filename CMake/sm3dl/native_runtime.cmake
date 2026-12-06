@@ -2,6 +2,18 @@
 # whole-function, mass and true AOT variants, typed gameplay, the A32 process, and their tests.
 # Included from the root CMakeLists.txt, in its scope.
 
+add_library(sm3dl_switch_loading_screen STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_switch_loading_screen.cpp
+)
+target_include_directories(sm3dl_switch_loading_screen PUBLIC
+    tools/sm3dl/native_game_runtime
+)
+target_include_directories(sm3dl_switch_loading_screen PRIVATE
+    $<TARGET_PROPERTY:ImGui,INTERFACE_INCLUDE_DIRECTORIES>
+)
+target_compile_features(sm3dl_switch_loading_screen PUBLIC cxx_std_20)
+sm3dl_target_defaults(sm3dl_switch_loading_screen NO_WARNING_OVERRIDE FOLDER Tools)
+
 add_library(sm3dl_native_application_host STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_demo_host/sm3dl_demo_host_context.cpp
     tools/sm3dl/native_demo_host/sm3dl_demo_host_io.cpp
@@ -11,7 +23,10 @@ add_library(sm3dl_native_application_host STATIC EXCLUDE_FROM_ALL
 target_include_directories(sm3dl_native_application_host PUBLIC
     tools/sm3dl/native_demo_host
 )
-target_link_libraries(sm3dl_native_application_host PUBLIC three_ds_recomp_runtime)
+target_link_libraries(sm3dl_native_application_host PUBLIC
+    three_ds_recomp_runtime
+    sm3dl_switch_loading_screen
+)
 target_compile_options(sm3dl_native_application_host PRIVATE
     "${WARNING_OVERRIDE}")
 sm3dl_target_defaults(sm3dl_native_application_host NO_WARNING_OVERRIDE FOLDER Tools)

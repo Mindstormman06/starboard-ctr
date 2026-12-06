@@ -149,6 +149,16 @@ target_link_libraries(sm3dl_startup_config_safety_tests PRIVATE
 )
 sm3dl_target_defaults(sm3dl_startup_config_safety_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
+# Startup loading screen: stage mapping, RGBA8888 software rendering (8x8 fallback
+# and imstb_truetype.h TTF), bottom-right rotating icon animation, thread safety.
+add_executable(sm3dl_switch_loading_screen_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_switch_loading_screen_tests.cpp
+)
+target_link_libraries(sm3dl_switch_loading_screen_tests PRIVATE
+    sm3dl_switch_loading_screen
+)
+sm3dl_target_defaults(sm3dl_switch_loading_screen_tests NO_WARNING_OVERRIDE FOLDER Tests)
+
 if(ANDROID)
     add_library(sm3dl_native_game SHARED EXCLUDE_FROM_ALL)
 else()

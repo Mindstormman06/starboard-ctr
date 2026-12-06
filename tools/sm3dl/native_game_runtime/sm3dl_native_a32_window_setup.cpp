@@ -6,6 +6,8 @@
 #include "sm3dl_native_a32_ctr_save_safety.h"
 #include "sm3dl_native_guest_overrides.h"
 #include "sm3dl_switch_threads.h"
+#include "sm3dl_switch_loading_screen.h"
+#include <cmath>
 #if defined(__SWITCH__)
 #include <EGL/egl.h>
 #include <glad/glad.h>
@@ -165,6 +167,7 @@ void NativeA32WindowSession::Setup() {
       !launch.DisableOpenGlPicaGeometryCache;
 #endif
 
+  Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage("reading_game_files");
   manifest = Sm3dlNativeGame::LoadNativeA32ProcessImageManifest(
       launch.A32ProcessManifestPath, &error);
   if (!manifest.has_value()) {
@@ -172,6 +175,8 @@ void NativeA32WindowSession::Setup() {
   }
 #if defined(__SWITCH__)
   WriteSwitchBootStage("manifest_loaded");
+#else
+  Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage("manifest_loaded");
 #endif
   titleProfile = Sm3dlNativeGame::SelectCtrTitleProfile(manifest->TitleId);
   genericTitle = !titleProfile.LegacyGuestHooks;
@@ -1005,7 +1010,47 @@ void NativeA32WindowSession::Setup() {
                                              manifest->RomFsImageSize);
 #if defined(__SWITCH__)
   WriteSwitchBootStage("opengl_renderer_initialized");
+#else
+  Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage("opengl_renderer_initialized");
 #endif
+  const auto drawStartupLoadingFrame = [&](const char* stageKey,
+                                           std::string_view detail = {},
+                                           float progressOverride = -1.0F) {
+    auto& loading = Sm3dlNativeGame::SwitchLoadingScreen::Instance();
+    if (stageKey != nullptr && stageKey[0] != '\0') {
+      loading.SetStage(stageKey, detail);
+    } else if (progressOverride >= 0.0F) {
+      loading.SetProgress(progressOverride, detail);
+    }
+    if (hostArgs.ThroughputBenchmark || hostArgs.FixedDeltaSeconds > 0.0 ||
+        !window.IsRunning()) {
+      return;
+    }
+    const uint32_t w = std::max<uint32_t>(1U, window.GetWidth());
+    const uint32_t h = std::max<uint32_t>(1U, window.GetHeight());
+    window.GetMouseStateManager()->StartFrame();
+    window.StartFrame();
+    gui->StartDraw();
+    api.UpdateFramebufferParameters(0, w, h, 1, false, true, true, true);
+    api.StartFrame();
+    if (api.HasActiveFrame()) {
+      Fast::ResetDeferredGuiReplay();
+      api.StartDrawToFramebuffer(0, 1.0F);
+      api.SetClearColor(Sm3dlNativeGame::kLoadingBgR,
+                        Sm3dlNativeGame::kLoadingBgG,
+                        Sm3dlNativeGame::kLoadingBgB, 1.0F);
+      api.ClearFramebuffer(true, true);
+      api.SetViewport(0, 0, static_cast<int>(w), static_cast<int>(h));
+      api.SetScissor(0, 0, static_cast<int>(w), static_cast<int>(h));
+      const auto snap = loading.Snapshot();
+      Sm3dlNativeGame::DrawLoadingScreenImGui(
+          snap.Label.c_str(), snap.Detail.c_str(),
+          snap.Fraction, snap.ElapsedSeconds);
+    }
+    gui->EndDraw();
+    window.EndFrame();
+  };
+  drawStartupLoadingFrame("opengl_renderer_initialized");
   window.SetTextureFilter(Fast::FILTER_LINEAR);
   inputTimeline = Sm3dlNativeGame::NativeA32InputTimeline::LoadFile(
       launch.Host.InputTimelinePath);
@@ -1114,6 +1159,7 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
   WriteSwitchBootStage("audio_runtime_initialized");
 #endif
+  drawStartupLoadingFrame("audio_runtime_initialized");
   phaseStart = std::chrono::steady_clock::now();
   auto &presentationScheduler = presentationSchedulerStorage.emplace(
       frameRateContract.SimulationRateHz,
@@ -1142,6 +1188,7 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
     WriteSwitchBootStage("initial_savestate_loading");
 #endif
+    drawStartupLoadingFrame("initial_savestate_loading");
     Sm3dlNativeGame::NativeA32SavestateRuntimeState restoredRuntime;
     Sm3dlNativeGame::NativeA32SavestateIoResult ioResult;
     if (!Sm3dlNativeGame::LoadNativeA32State(
@@ -1195,8 +1242,32 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
     WriteSwitchBootStage("initial_guest_dispatch");
 #endif
-    processResult =
-        RunUntilGuestWait(process, launch.WholeAotBlockBudget);
+    if (!hostArgs.ThroughputBenchmark && hostArgs.FixedDeltaSeconds <= 0.0) {
+      drawStartupLoadingFrame("initial_guest_dispatch", "Initialising game engine");
+      const auto waitStart = std::chrono::steady_clock::now();
+      for (;;) {
+        const auto sliceDeadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(33);
+        processResult = RunUntilGuestWait(process, launch.WholeAotBlockBudget,
+                                          nullptr, &sliceDeadline);
+        if (processResult.Kind != Sm3dlNativeGame::NativeA32ProcessRunKind::Yielded ||
+            process.OnlyBackgroundThreadsReady()) {
+          break;
+        }
+        const double waitSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - waitStart).count();
+        const float subFraction =
+            0.80F + 0.075F * static_cast<float>(1.0 - std::exp(-waitSeconds / 2.5));
+        char detailText[64];
+        std::snprintf(detailText, sizeof(detailText), "Initialising game engine (%.1f s)",
+                      waitSeconds);
+        drawStartupLoadingFrame(nullptr, detailText, subFraction);
+      }
+      drawStartupLoadingFrame("initial_guest_wait", "Waiting for the first frame");
+    } else {
+      processResult =
+          RunUntilGuestWait(process, launch.WholeAotBlockBudget);
+    }
 #if defined(__SWITCH__)
     WriteSwitchBootStage("initial_guest_wait");
 #endif
