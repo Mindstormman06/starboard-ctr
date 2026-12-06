@@ -41,3 +41,9 @@ and simplified shading while that happens; later runs read them back.
 ## Settings
 
 Hold both sticks (L3 + R3) for half a second in the game for the settings menu.
+
+## Reporting problems
+
+Open an issue with the bug report template: the version from the Homebrew Menu, docked or
+handheld, and the files in `sdmc:/switch/sm3dl/logs/` with `sdmc:/switch/sm3dl/boot-status.txt`.
+Never attach game files or anything made from your dump.
