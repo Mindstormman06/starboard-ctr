@@ -7,7 +7,6 @@
 set -euo pipefail
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(dirname "$KIT")
-
 # Portable absolute path helper (works on Linux, macOS BSD, and WSL2 without GNU realpath -m).
 abs_existing() {
   local target=$1
@@ -58,8 +57,17 @@ fi
 if [ -z "${JOBS:-}" ]; then
   threads=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
   if [ -r /proc/meminfo ]; then mem_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
-  else mem_mb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1048576 )); fi
+  else
+    # macOS: the build runs in podman's or Docker's virtual machine; count its memory and threads.
+    vm=$($C info --format '{{.Host.MemTotal}} {{.Host.CPUs}}' 2>/dev/null \
+      || $C info --format '{{.MemTotal}} {{.NCPU}}' 2>/dev/null || true)
+    case "$vm" in
+      [0-9]*' '[0-9]*) mem_mb=$(( ${vm%% *} / 1048576 )); threads=${vm##* } ;;
+      *) mem_mb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1048576 )) ;;
+    esac
+  fi
   by_mem=$(( mem_mb / 1536 )); [ "$by_mem" -lt 1 ] && by_mem=1
+  [ "${threads:-0}" -lt 1 ] && threads=1
   JOBS=$(( threads < by_mem ? threads : by_mem ))
   echo "Using $JOBS parallel jobs ($threads threads, $((mem_mb / 1024)) GB memory available; JOBS=N to change)."
 fi

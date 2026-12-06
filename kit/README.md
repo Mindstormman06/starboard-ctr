@@ -14,8 +14,12 @@ build runs locally on your computer, inside a container with devkitPro's officia
   `supported.json` (the European release at first).
 - A computer with Linux, macOS, or Windows, about 15 GB of free disk space, and 8 GB of memory:
   - **Linux / macOS:** **Podman** or **Docker**.
-  - **Windows:** **Docker Desktop** (with the default WSL2 backend) from PowerShell, or
-    `kit/build.sh` inside a WSL2 Linux shell with Docker/Podman.
+  - **Windows:** **Docker Desktop** (with the default WSL2 backend) from PowerShell/Command Prompt,
+    or `kit/build.sh` inside a WSL2 Linux shell with Docker/Podman.
+  - On macOS (and with Docker Desktop on Windows) the build runs in Podman's or Docker's virtual
+    machine: give it at least 8 GB of memory and all CPU cores in its settings (Podman:
+    `podman machine set --memory 8192 --cpus N`). The kit uses one parallel job per 1.5 GB of
+    that memory.
 
 ## Build
 
