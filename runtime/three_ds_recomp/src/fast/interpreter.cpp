@@ -35,8 +35,6 @@
 #include "ship/Context.h"
 #include "ship/config/ConsoleVariable.h"
 
-#include "three_ds_recomp/legacy/libultra/os.h"
-
 #include <spdlog/fmt/fmt.h>
 
 #ifdef _WIN32
@@ -3026,8 +3024,8 @@ void Interpreter::Gfxs2dexBgCopy(F3DuObjBg* bg) {
         data = (uintptr_t) reinterpret_cast<char*>(tex->ImageData);
     }
 
-    s16 dsdx = 4 << 10;
-    s16 uls = bg->b.imageX << 3;
+    int16_t dsdx = 4 << 10;
+    int16_t uls = bg->b.imageX << 3;
     // Flip flag only flips horizontally
     if (bg->b.imageFlip == G_BG_FLAG_FLIPS) {
         dsdx = -dsdx;
@@ -3064,11 +3062,11 @@ void Interpreter::Gfxs2dexBg1cyc(F3DuObjBg* bg) {
     }
 
     // TODO: Implement bg scaling correctly
-    s16 uls = bg->b.imageX >> 2;
-    s16 lrs = bg->b.imageW >> 2;
+    int16_t uls = bg->b.imageX >> 2;
+    int16_t lrs = bg->b.imageW >> 2;
 
-    s16 dsdxRect = 1 << 10;
-    s16 ulsRect = bg->b.imageX << 3;
+    int16_t dsdxRect = 1 << 10;
+    int16_t ulsRect = bg->b.imageX << 3;
     // Flip flag only flips horizontally
     if (bg->b.imageFlip == G_BG_FLAG_FLIPS) {
         dsdxRect = -dsdxRect;
@@ -3088,8 +3086,8 @@ void Interpreter::Gfxs2dexBg1cyc(F3DuObjBg* bg) {
 }
 
 void Interpreter::Gfxs2dexRecyCopy(F3DuObjSprite* spr) {
-    s16 dsdx = 4 << 10;
-    [[maybe_unused]] s16 uls = spr->s.objX << 3;
+    int16_t dsdx = 4 << 10;
+    [[maybe_unused]] int16_t uls = spr->s.objX << 3;
     // Flip flag only flips horizontally
     if (spr->s.imageFlags == G_BG_FLAG_FLIPS) {
         dsdx = -dsdx;
@@ -3107,7 +3105,7 @@ void Interpreter::Gfxs2dexRecyCopy(F3DuObjSprite* spr) {
     int testY = (realY + (realH / realSH));
 
     GfxDpTextureRectangle(realX << 2, realY << 2, testX << 2, testY << 2, G_TX_RENDERTILE,
-                          (s32)mRdp->texture_tile[0].uls << 3, (s32)mRdp->texture_tile[0].ult << 3,
+                          (int32_t)mRdp->texture_tile[0].uls << 3, (int32_t)mRdp->texture_tile[0].ult << 3,
                           (float)(1 << 10) * realSW, (float)(1 << 10) * realSH, false);
 }
 
