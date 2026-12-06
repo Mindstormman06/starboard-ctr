@@ -22,13 +22,36 @@ python3 -E -s "$A32/discover_functions.py" --code "$W/game/code.bin" --exheader 
   --selection-output "$W/functions.json" > "$W/discover.log"
 
 step "3/7 Translating the game's code to C++"
+# The options of the training build the profile was made with (kit/profile/profile.json).
+mapfile -t GEN_OPTIONS < <(python3 -I -c "import json,sys; print('\n'.join(json.load(open(sys.argv[1]))['generator_options']))" "$REPO/kit/profile/profile.json")
+for i in "${!GEN_OPTIONS[@]}"; do [ "${GEN_OPTIONS[$i]}" = kit/profile/hot-functions.txt ] && GEN_OPTIONS[$i]="$REPO/kit/profile/hot-functions.txt"; done
 rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
 python3 -E -s "$A32/generate_whole_aot_cpp.py" --program "$W/aot_program.json" --selection "$W/functions.json" \
-  --code "$W/game/code.bin" --shards 256 --shard-strategy affinity --native-vfp-aarch64 --vfp-zero-aware \
-  --lean-stack --giant-function-instructions 1000 --huge-function-instructions 4000 --interprocedural-flags \
-  --output "$W/cpp.tmp" > "$W/generate.log"
+  --code "$W/game/code.bin" "${GEN_OPTIONS[@]}" --output "$W/cpp.tmp" > "$W/generate.log"
 # Only replaced when the new files differ: an unchanged second run recompiles nothing.
 if [ -d "$W/cpp" ] && diff -rq "$W/cpp" "$W/cpp.tmp" > /dev/null; then rm -rf "$W/cpp.tmp"; else rm -rf "$W/cpp"; mv "$W/cpp.tmp" "$W/cpp"; fi
+# The profile: only for generated C++ identical to the training build's.
+PROFILE_ARGS=(-DSM3DL_WHOLE_AOT_PROFILE_MODE=none)
+expected=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['generated_sha256'])" "$REPO/kit/profile/profile.json")
+actual=$(python3 -I "$REPO/kit/generated_digest.py" "$W/cpp")
+if [ "$expected" = "$actual" ]; then
+  # GCC names each .gcda after its object's path in the build folder ('/' -> '#').
+  rm -rf "$W/profile"; mkdir -p "$W/profile"
+  prefix="CMakeFiles#sm3dl_native_whole_aot.dir#$(printf '%s' "${W#/}/cpp" | tr '/' '#')#"
+  for f in "$REPO/kit/profile/gcda/"*.gcda; do
+    b=$(basename "$f")
+    case "$b" in CMakeFiles#*) cp "$f" "$W/profile/$b" ;; *) cp "$f" "$W/profile/$prefix$b" ;; esac
+  done
+  PROFILE_ARGS=(-DSM3DL_WHOLE_AOT_PROFILE_MODE=use -DSM3DL_WHOLE_AOT_PROFILE_FILE="$W/profile")
+  echo "profile: matches this game version and generator ($(ls "$W/profile" | wc -l) files)"
+elif [ "${KIT_ALLOW_NO_PROFILE:-0}" = 1 ]; then
+  echo "profile: does NOT match (generated $actual); building without it (slower game code)"
+else
+  echo "profile: does NOT match this translation (expected $expected, got $actual)." >&2
+  echo "The game code would be about twice as slow without it. Use the supported game version and" >&2
+  echo "the repository's own generator, or set KIT_ALLOW_NO_PROFILE=1 to build without it." >&2
+  exit 1
+fi
 
 step "4/7 Building the console's shader compiler (UAM)"
 if [ ! -s "$W/uam/lib/libuam.a" ]; then
@@ -45,7 +68,7 @@ cmake -S "$REPO" -B "$W/build" -G Ninja \
   -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
   -DSM3DL_ENABLE_VULKAN_RENDERER=OFF -DSM3DL_WHOLE_AOT_PRODUCT_MODE=OFF -DSM3DL_DIRECT_AOT_PLUGIN=OFF \
   -DSM3DL_REQUIRE_WHOLE_AOT=ON -DSM3DL_REBUILD_WHOLE_AOT=ON -DSM3DL_REGENERATE_WHOLE_AOT=OFF \
-  -DSM3DL_WHOLE_AOT_LEAN_STATS=ON -DSM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=OFF -DSM3DL_WHOLE_AOT_PROFILE_MODE=none \
+  -DSM3DL_WHOLE_AOT_LEAN_STATS=ON -DSM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=OFF "${PROFILE_ARGS[@]}" \
   -DSM3DL_WHOLE_AOT_THINLTO=OFF -DSM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES="$JOBS" \
   -DSM3DL_WHOLE_AOT_GENERATED_DIR="$W/cpp" -DSM3DL_WHOLE_AOT_PROGRAM="$W/aot_program.json" \
   -DSM3DL_WHOLE_AOT_SELECTION="$W/functions.json" -DSM3DL_WHOLE_AOT_CODE_BIN="$W/game/code.bin" \
