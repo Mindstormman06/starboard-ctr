@@ -194,7 +194,6 @@ if (SM3DL_WHOLE_AOT_PRODUCT_MODE AND
     target_link_libraries(sm3dl_game_module PRIVATE
         sm3dl_native_a32_process_image
         sm3dl_native_a32_ctr_service_host
-        sm3dl_ui_topscreen
         sm3dl_pica_client_bridge
         sm3dl_module
         nlohmann_json::nlohmann_json)
@@ -433,7 +432,10 @@ sm3dl_target_defaults(sm3dl_native_a32_savestate FOLDER Tools)
 
 add_executable(sm3dl_native_a32_savestate_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_savestate_tests.cpp
+    runtime/three_ds_recomp/src/ship/config/ConfigPersistence.cpp
 )
+target_include_directories(sm3dl_native_a32_savestate_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/three_ds_recomp/include)
 target_link_libraries(sm3dl_native_a32_savestate_tests PRIVATE
     sm3dl_native_a32_savestate sm3dl_zstd)
 sm3dl_target_defaults(sm3dl_native_a32_savestate_tests FOLDER Tests)
@@ -441,7 +443,10 @@ sm3dl_target_defaults(sm3dl_native_a32_savestate_tests FOLDER Tests)
 # Developer tool: what differs between two states of one game moment.
 add_executable(sm3dl_native_a32_savestate_diff EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_savestate_diff.cpp
+    runtime/three_ds_recomp/src/ship/config/ConfigPersistence.cpp
 )
+target_include_directories(sm3dl_native_a32_savestate_diff PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/three_ds_recomp/include)
 target_link_libraries(sm3dl_native_a32_savestate_diff PRIVATE
     sm3dl_native_a32_savestate)
 sm3dl_target_defaults(sm3dl_native_a32_savestate_diff FOLDER Tools)

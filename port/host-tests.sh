@@ -69,6 +69,7 @@ NEIGHBOURS=(
   pica_fragment_lighting_memo_tests
   sm3dl_native_audio_mix_equivalence_tests
   sm3dl_startup_config_safety_tests
+  sm3dl_switch_loading_screen_tests
   sm3dl_pica_texture_predecode_tests
   sm3dl_pica_etc1_transcode_tests
 )
@@ -142,7 +143,7 @@ if [ "$WIRING" = 1 ]; then
               sm3dl_native_a32_window_frame.cpp sm3dl_native_a32_window_input.cpp \
               sm3dl_native_a32_window_savestate.cpp; do
     if (cd "$BUILD" && eval "$COMMAND -DSM3DL_NATIVE_A32_WINDOW_AVAILABLE=1 \
-          -I$REPO/tools/sm3dl/ui_n64 -fsyntax-only \
+          -fsyntax-only \
           $REPO/tools/sm3dl/native_game_runtime/$file") > "$BUILD/syntax-$file.log" 2>&1; then
       echo "  ok    syntax $file"
     else

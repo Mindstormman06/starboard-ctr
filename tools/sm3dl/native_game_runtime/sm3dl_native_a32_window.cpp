@@ -4,6 +4,7 @@
 #include "sm3dl_native_a32_window_summary.h"
 #include "sm3dl_hang_watchdog.h"
 #include "sm3dl_switch_guard_alloc.h"
+#include "sm3dl_switch_loading_screen.h"
 #include "fast/backends/gfx_deko3d.h"
 
 #include <algorithm>
@@ -31,6 +32,7 @@ std::string gSwitchBootTimeline;
 } // namespace
 
 void WriteSwitchBootStage(const char* stage) {
+  Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage(stage != nullptr ? stage : "");
   const std::string key = std::string(" ") + stage + ":";
   if (gSwitchBootTimeline.find(key) == std::string::npos) {
     const uint64_t milliseconds =
@@ -322,14 +324,10 @@ void NativeA32WindowSession::Finish() {
   auto &frameRatePolicy = *frameRatePolicyStorage;
   auto &blockTraceWriter = *blockTraceWriterStorage;
   auto &process = *processStorage;
-  auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   auto &submissionQueue = *submissionQueueStorage;
   auto &window = *windowPointer;
   auto &api = *apiPointer;
   auto &preparationScreen = *preparationScreenStorage;
-  auto &nativeUiTextureProvider = *nativeUiTextureProviderStorage;
-  auto &ocarinaText = *ocarinaTextStorage;
-  auto &n64UiRenderer = *n64UiRendererStorage;
   auto &picaSemanticTrace = *picaSemanticTraceStorage;
   auto &presentationScheduler = *presentationSchedulerStorage;
   auto &realtimePacer = *realtimePacerStorage;
@@ -363,13 +361,13 @@ void NativeA32WindowSession::Finish() {
   picaSemanticTrace.Finish();
 
   WriteNativeA32WindowRuntimeSummary({launch,
-      controlConfigRuntime, activeTopScreenConfig, scenarioBootstrap, hdFonts,
-      hdFontsLoaded, quickStatePath, hostServices, frameRatePolicy,
-      sceneViewProbe, playerTimingProbe, temporalEventLedger, playerTemporalBridge,
+      controlConfigRuntime, scenarioBootstrap,
+      quickStatePath, hostServices, frameRatePolicy,
+      sceneViewProbe, playerTimingProbe, temporalEventLedger,
       widescreenProjection, enableCompiledFunctions, wholeAotAvailable, enableWholeAot,
-      enableManualCompiledFunctions, process, uiLifecycleBridge, nativeCandidateDispatch,
+      enableManualCompiledFunctions, process, nativeCandidateDispatch,
       submissionQueue, hostArgs, window, api,
-      nativeUiTextureProvider, ocarinaText, n64UiRenderer, inputTimeline,
+      inputTimeline,
       phaseTiming, inputDiagnostics, inputConsumerDiagnostics, nativeControlPollingState,
       shaderSourceCache, audioPlayer, processResult, frameCount,
       runFrameCount, presentationFrameCount, nextVblankTick, lateVblankDeadlineCount,
@@ -380,8 +378,8 @@ void NativeA32WindowSession::Finish() {
       visualInterpolationEnabled, audioOutputDiagnostics, pcmContinuityDiagnostics, pcmDumpSamples,
       screenshotState, publishedSceneViewCount, automatedStateSavedAtRunFrame, automatedStateSavedAtGuestFrame,
       benchmark, benchmarkFrameTimes, cpuProbeRequested, benchmarkCpuPhases,
-      picaCompositionTracker, topScreenTextureOverridePackPointer, topScreenTextureOverrideRuntime, preparationScreen,
-      lastTopScreenPrimitivesBySubsystem, picaPresentationScheduler, parallelPresentation});
+      picaCompositionTracker, preparationScreen,
+      picaPresentationScheduler, parallelPresentation});
 
   if (launch.ExtendedDiagnostics &&
       (process.Memory().RangeWatchActive() || watchReportRequested)) {

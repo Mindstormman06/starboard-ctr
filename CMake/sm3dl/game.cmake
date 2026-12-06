@@ -9,14 +9,11 @@ add_library(sm3dl_native_game_runtime STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_frame_rate.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_presentation_pacer.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_temporal_event_ledger.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_player_temporal_bridge.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_root_motion.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_skel_anime.cpp
 )
 target_include_directories(sm3dl_native_game_runtime PUBLIC
-    tools/sm3dl/decomp_support/include
     tools/sm3dl/native_demo_host
     tools/sm3dl/native_game_runtime
+    runtime/three_ds_recomp/include
 )
 target_compile_options(sm3dl_native_game_runtime PRIVATE "${WARNING_OVERRIDE}")
 target_link_libraries(sm3dl_native_game_runtime PUBLIC
@@ -31,13 +28,11 @@ endif()
 sm3dl_target_defaults(sm3dl_native_game_runtime NO_WARNING_OVERRIDE FOLDER Tools)
 
 add_executable(sm3dl_native_game_runtime_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_native_game_runtime_tests_main.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_frame_rate_tests.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_temporal_event_ledger_tests.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_player_temporal_bridge_tests.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_scene_view_tests.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_timing_probe_tests.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_root_motion_tests.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_skel_anime_tests.cpp
 )
 target_link_libraries(sm3dl_native_game_runtime_tests PRIVATE sm3dl_native_game_runtime)
 sm3dl_target_defaults(sm3dl_native_game_runtime_tests FOLDER Tests)
@@ -140,27 +135,29 @@ add_executable(sm3dl_native_bottom_screen_skip_tests EXCLUDE_FROM_ALL
 target_compile_features(sm3dl_native_bottom_screen_skip_tests PRIVATE cxx_std_20)
 sm3dl_target_defaults(sm3dl_native_bottom_screen_skip_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
-add_executable(sm3dl_native_audio_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_native_audio_tests.cpp
-)
-target_link_libraries(sm3dl_native_audio_tests PRIVATE sm3dl_native_audio)
-sm3dl_target_defaults(sm3dl_native_audio_tests FOLDER Tests)
-
 # B46: exception self-test helper and non-throwing startup config readers.
 add_executable(sm3dl_startup_config_safety_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_startup_config_safety_tests.cpp
 )
 target_include_directories(sm3dl_startup_config_safety_tests PRIVATE
     tools/sm3dl/native_game_runtime
-    tools/sm3dl/ui_topscreen
     runtime/three_ds_recomp/include
 )
 target_link_libraries(sm3dl_startup_config_safety_tests PRIVATE
     sm3dl_native_control_config
-    sm3dl_ui_topscreen
     three_ds_recomp_runtime
 )
 sm3dl_target_defaults(sm3dl_startup_config_safety_tests NO_WARNING_OVERRIDE FOLDER Tests)
+
+# Startup loading screen: stage mapping, RGBA8888 software rendering (8x8 fallback
+# and imstb_truetype.h TTF), bottom-right rotating icon animation, thread safety.
+add_executable(sm3dl_switch_loading_screen_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_switch_loading_screen_tests.cpp
+)
+target_link_libraries(sm3dl_switch_loading_screen_tests PRIVATE
+    sm3dl_switch_loading_screen
+)
+sm3dl_target_defaults(sm3dl_switch_loading_screen_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 if(ANDROID)
     add_library(sm3dl_native_game SHARED EXCLUDE_FROM_ALL)
@@ -280,37 +277,6 @@ endif()
 set_property(TARGET sm3dl_graphics_settings_schedule_tests PROPERTY
     FOLDER Tests)
 
-add_executable(sm3dl_actor_visibility_policy_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_actor_visibility_policy.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_actor_visibility_policy_tests.cpp
-)
-target_compile_options(sm3dl_actor_visibility_policy_tests PRIVATE
-    "${WARNING_OVERRIDE}")
-if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    set_property(TARGET sm3dl_actor_visibility_policy_tests PROPERTY
-        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-endif()
-set_property(TARGET sm3dl_actor_visibility_policy_tests PROPERTY
-    FOLDER Tests)
-
-add_executable(sm3dl_native_a32_actor_visibility_tests EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_actor_visibility_policy.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_a32_actor_visibility.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_a32_actor_visibility_tests.cpp
-    runtime/three_ds_recomp/src/fast/sm3dl/perspective_fov_policy.cpp
-)
-target_include_directories(sm3dl_native_a32_actor_visibility_tests PRIVATE
-    runtime/three_ds_recomp/include)
-target_link_libraries(sm3dl_native_a32_actor_visibility_tests PRIVATE
-    sm3dl_native_a32_process)
-target_compile_options(sm3dl_native_a32_actor_visibility_tests PRIVATE
-    "${WARNING_OVERRIDE}")
-if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
-    set_property(TARGET sm3dl_native_a32_actor_visibility_tests PROPERTY
-        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-endif()
-set_property(TARGET sm3dl_native_a32_actor_visibility_tests PROPERTY FOLDER Tests)
-
 add_library(sm3dl_native_crash_diagnostics STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_crash_diagnostics.cpp
 )
@@ -344,14 +310,12 @@ set_property(TARGET sm3dl_native_crash_diagnostics_tests PROPERTY FOLDER Tools)
 target_include_directories(sm3dl_native_game PRIVATE
     tools/sm3dl/native_demo_host
     tools/sm3dl/native_game_runtime
-    tools/sm3dl/ui_topscreen
 )
 target_link_libraries(sm3dl_native_game PRIVATE
     sm3dl_native_application_host
     sm3dl_native_game_runtime
     sm3dl_native_a32_savestate
-    sm3dl_native_control_config
-    sm3dl_ui_topscreen)
+    sm3dl_native_control_config)
 target_sources(sm3dl_native_game PRIVATE tools/sm3dl/native_game_runtime/sm3dl_game_language.cpp)
 if (SM3DL_WHOLE_AOT_GCOV_GENERATE)
     # GCC profile-generate build of the whole-AOT shards (native_runtime.cmake):
@@ -398,13 +362,6 @@ if (TARGET sm3dl_native_a32_aot OR TARGET sm3dl_native_whole_aot OR
         tools/sm3dl/native_game_runtime/sm3dl_native_preparation_screen.cpp
         tools/sm3dl/native_game_runtime/sm3dl_native_render_command_stream.cpp
         tools/sm3dl/native_game_runtime/sm3dl_heap_bin_check.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_top_screen_ocarina_text_runtime.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_top_screen_pause_transaction.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_top_screen_item_description_runtime.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_top_screen_wide_items_runtime.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_actor_interactions.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_actor_visibility_policy.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_native_a32_actor_visibility.cpp
         tools/sm3dl/native_game_runtime/sm3dl_native_pcm_diagnostics.cpp
         tools/sm3dl/native_game_runtime/sm3dl_native_controls_settings_panel.cpp
         tools/sm3dl/native_game_runtime/sm3dl_game_language_panel.cpp
@@ -416,45 +373,12 @@ if (TARGET sm3dl_native_a32_aot OR TARGET sm3dl_native_whole_aot OR
         tools/sm3dl/native_game_runtime/sm3dl_light_gizmo.cpp
         tools/sm3dl/native_game_runtime/sm3dl_scene_environment_codec.cpp
         tools/sm3dl/native_game_runtime/sm3dl_scene_environment_panel.cpp
-        tools/sm3dl/native_game_runtime/sm3dl_top_screen_settings_panel.cpp
         tools/sm3dl/native_game_runtime/sm3dl_graphics_settings_schedule.cpp)
-    set_source_files_properties(tools/sm3dl/native_game_runtime/sm3dl_native_actor_interactions.cpp
-        PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/decomp_support/include")
-    # Developer tools (F1 > Dev Tools: SoH's Debug Warp Screen and Warp
-    # Points). Never in a public build: --product-info reports the capability
-    # and the release workflow refuses a runtime that has it.
     if(SM3DL_DEVELOPER_TOOLS)
-        target_sources(sm3dl_native_game PRIVATE
-            tools/sm3dl/native_game_runtime/sm3dl_dev_warp.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_dev_tools_panel.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_dev_warp_process.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_dev_emitter_inventory.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_dev_lab.cpp)
-        set_source_files_properties(tools/sm3dl/native_game_runtime/sm3dl_dev_warp.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_dev_emitter_inventory.cpp
-            PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/decomp_support/include")
         target_compile_definitions(sm3dl_native_game PRIVATE SM3DL_DEVELOPER_TOOLS=1)
-        add_executable(sm3dl_dev_warp_tests EXCLUDE_FROM_ALL
-            tools/sm3dl/native_game_runtime/sm3dl_dev_warp.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_dev_warp_tests.cpp)
-        target_include_directories(sm3dl_dev_warp_tests PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/decomp_support/include")
-        target_link_libraries(sm3dl_dev_warp_tests PRIVATE sm3dl_native_game_runtime)
-        sm3dl_target_defaults(sm3dl_dev_warp_tests FOLDER Tests)
         add_executable(sm3dl_video_settings_tests EXCLUDE_FROM_ALL
             tools/sm3dl/native_game_runtime/sm3dl_video_settings_tests.cpp)
         sm3dl_target_defaults(sm3dl_video_settings_tests FOLDER Tests)
-        # Scene environment profiles for agents and scripts (validate, format,
-        # explain), without starting the game.
-        add_executable(sm3dl_environment_tool EXCLUDE_FROM_ALL
-            tools/sm3dl/native_game_runtime/sm3dl_environment_tool.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_interior_sun_prebuild.cpp
-            tools/sm3dl/native_game_runtime/sm3dl_scene_environment_codec.cpp)
-        target_include_directories(sm3dl_environment_tool PRIVATE
-            "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime")
-        target_link_libraries(sm3dl_environment_tool PRIVATE three_ds_recomp_runtime sm3dl_native_pica_composition)
-        sm3dl_target_defaults(sm3dl_environment_tool FOLDER Tools)
         # The scene environment runtime's developer hot reload.
         add_executable(sm3dl_environment_tests EXCLUDE_FROM_ALL
             tools/sm3dl/native_game_runtime/sm3dl_scene_environment_tests.cpp
@@ -472,11 +396,6 @@ if (TARGET sm3dl_native_a32_aot OR TARGET sm3dl_native_whole_aot OR
         sm3dl_native_a32_input
         sm3dl_native_a32_process_image
         sm3dl_native_a32_ctr_host
-        sm3dl_native_ui_lifecycle_bridge
-        sm3dl_native_ui_texture_provider
-        sm3dl_ui_legacy_adapters
-        sm3dl_top_screen_texture_runtime
-        sm3dl_top_screen_runtime_consumer
         sm3dl_native_pica_composition
         sm3dl_native_pica_submission
         sm3dl_native_pica_semantic_trace

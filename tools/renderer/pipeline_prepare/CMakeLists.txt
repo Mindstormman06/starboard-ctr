@@ -52,9 +52,9 @@ target_link_libraries(sm3dl_nri_pipeline_prepare PRIVATE sm3dl_pipeline_preparat
 # --startup-programs embeds the translated title vertex family, as the runtime
 # executable does: this helper is the title's Forge tool, not title-neutral.
 target_include_directories(sm3dl_nri_pipeline_prepare PRIVATE "${root}/tools/sm3dl/native_pica_frontend")
+target_sources(sm3dl_nri_pipeline_prepare PRIVATE
+    "${root}/tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp")
 include("${runtime}/cmake/spirv_pack.cmake")
-sm3dl_add_spirv_pack(sm3dl_nri_pipeline_prepare "${root}/tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp"
-    "${root}/tools/sm3dl/native_pica_frontend/sm3dl_native_vertex.spvpack")
 foreach(_pack renderer3ds/pica_native_fragment sm3dl/pica_temporal_fragment sm3dl/pica_toon_fragment
               sm3dl/pica_uber_fragment)
     sm3dl_add_spirv_pack(sm3dl_nri_pipeline_prepare "${runtime}/src/fast/${_pack}_binaries.cpp"

@@ -19,16 +19,6 @@ source_group("bridge" FILES ${Source_Files__Bridge})
 
 target_sources(three_ds_recomp_runtime PRIVATE ${Source_Files__Bridge})
 
-#=================== libultra ===================
-
-source_group("libultra")
-
-file(GLOB Source_Files__Libultra RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "libultra/*.cpp")
-
-source_group("libultra" FILES ${Source_Files__Libultra})
-
-target_sources(three_ds_recomp_runtime PRIVATE ${Source_Files__Libultra})
-
 #=================== Log ===================
 
 file(GLOB Source_Files__Log RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} "log/*.cpp")

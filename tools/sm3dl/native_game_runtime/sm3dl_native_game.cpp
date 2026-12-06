@@ -1,4 +1,3 @@
-#include "sm3dl_interior_sun_prebuild.h"
 #include <cstdlib>
 #include "sm3dl_game_language.h"
 #include <array>
@@ -27,6 +26,7 @@
 #include "sm3dl_native_game_launch_profile.h"
 #include "sm3dl_product_info.h"
 #include "sm3dl_native_a32_window.h"
+#include "sm3dl_switch_loading_screen.h"
 #if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
 #include "sm3dl_native_direct_aot.h"
 #include "sm3dl_title_plugin_loader.h"
@@ -153,8 +153,6 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     try {
-        if (argc >= 2 && std::string_view(argv[1]) == "--prebuild-interior-sun")
-            return Sm3dlNativeGame::InteriorSunToolMain(argc, argv);
 #if defined(__ANDROID__)
         InitializeAndroidGameHost();
 #endif
@@ -176,6 +174,7 @@ int main(int argc, char** argv) {
             WriteSm3dlProductInfo(std::cout);
             return 0;
         }
+        Sm3dlNativeGame::SwitchLoadingScreenScope loadingScreenGuard;
         Sm3dlNativeGameLaunch launch;
         NativeGameArguments preparedArguments;
 #if defined(__SWITCH__)
@@ -211,6 +210,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        Sm3dlNativeGame::SwitchLoadingScreen::Instance().Start();
         // config/exception_selftest (B46, off by default): throw and catch
         // once on the main thread and once on a worker thread and log one line
         // to stderr so the Switch build's unwinding can be verified on demand.
@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
         SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "1");
         launch.ControlConfig = Sm3dlNativeGame::NativeControlPreset(
             Sm3dlNativeGame::NativeControlProfile::Controller);
-        std::array<char*, 21> homebrewArguments{
+        std::array<char*, 17> homebrewArguments{
             argc > 0 ? argv[0] : const_cast<char*>("sm3dl_native_game.nro"),
             const_cast<char*>("--a32-process-manifest"),
             const_cast<char*>(
@@ -292,13 +292,7 @@ int main(int argc, char** argv) {
             const_cast<char*>("--save-data"),
             const_cast<char*>("sdmc:/switch/sm3dl/savedata"),
             const_cast<char*>("--ui-profile"),
-            const_cast<char*>("topscreen"),
-            const_cast<char*>("--topscreen-config"),
-            const_cast<char*>(
-                "sdmc:/switch/sm3dl/config/topscreen_ui.json"),
-            const_cast<char*>("--topscreen-texture-overrides"),
-            const_cast<char*>(
-                "sdmc:/switch/sm3dl/config/atlas_overrides.o3tu"),
+            const_cast<char*>("sm3dl"),
             const_cast<char*>("--controls-config"),
             const_cast<char*>(
                 "sdmc:/switch/sm3dl/config/sm3dl_controls.json"),
@@ -312,38 +306,16 @@ int main(int argc, char** argv) {
         // Doubles the GPU and render-thread work; pair it with a lower
         // config/resolution_scale.
         if (std::ifstream("sdmc:/switch/sm3dl/config/fps60")) {
-            homebrewArguments[18] = const_cast<char*>("native30_interpolated");
-            homebrewArguments[20] = const_cast<char*>("60");
+            homebrewArguments[14] = const_cast<char*>("native30_interpolated");
+            homebrewArguments[16] = const_cast<char*>("60");
         }
-        // Any title other than SM3DL has no TopScreen pack: it starts with the
-        // plain UI profile and none of the TopScreen inputs (which the generic
-        // title profile refuses). The pack's presence on the SD is what marks
-        // an SM3DL install, so no build flag separates the two.
-        std::array<char*, 17> genericHomebrewArguments{
-            homebrewArguments[0],
-            homebrewArguments[1], homebrewArguments[2],   // manifest
-            homebrewArguments[3], homebrewArguments[4],   // resources
-            homebrewArguments[5], homebrewArguments[6],   // renderer
-            homebrewArguments[7], homebrewArguments[8],   // save data
-            const_cast<char*>("--ui-profile"), const_cast<char*>("sm3dl"),
-            homebrewArguments[15], homebrewArguments[16], // controls
-            homebrewArguments[17], homebrewArguments[18], // gameplay timing
-            homebrewArguments[19], homebrewArguments[20], // presentation rate
-        };
-        const bool topScreenInstalled = static_cast<bool>(std::ifstream(
-            "sdmc:/switch/sm3dl/config/atlas_overrides.o3tu"));
         // config/extra_args.txt: one argument per line, appended to the default
         // homebrew arguments (screenshots, input timelines, diagnostics) so a
         // test run on the console or in an emulator needs no rebuild.
         static std::vector<std::string> extraArgumentStorage;
         static std::vector<char*> extendedArguments;
         if (argc <= 1) {
-            if (topScreenInstalled) {
-                extendedArguments.assign(homebrewArguments.begin(), homebrewArguments.end());
-            } else {
-                extendedArguments.assign(genericHomebrewArguments.begin(),
-                                         genericHomebrewArguments.end());
-            }
+            extendedArguments.assign(homebrewArguments.begin(), homebrewArguments.end());
             if (std::ifstream extra("sdmc:/switch/sm3dl/config/extra_args.txt"); extra) {
                 std::string line;
                 while (std::getline(extra, line)) {

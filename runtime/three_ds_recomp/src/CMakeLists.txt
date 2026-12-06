@@ -217,9 +217,7 @@ if(THREE_DS_RECOMP_ENABLE_VULKAN)
         target_link_libraries(three_ds_recomp_runtime PRIVATE sm3dl_cacao)
         target_compile_definitions(three_ds_recomp_runtime PRIVATE ENABLE_SM3DL_CACAO)
     endif()
-    # The iMMERSE module is under its own licence (fast/immerse/LICENSE.md):
-    # a separate shared library the runtime loads when it is installed.
-    if(THREE_DS_RECOMP_ENABLE_IMMERSE)
+    if(THREE_DS_RECOMP_ENABLE_IMMERSE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/fast/immerse/immerse.cmake")
         include(${CMAKE_CURRENT_SOURCE_DIR}/fast/immerse/immerse.cmake)
     endif()
     # The DLSS module links NVIDIA's NGX SDK under NVIDIA's licence

@@ -378,8 +378,7 @@ add_executable(build_vertex_artifacts build_vertex_artifacts.cpp
     "${runtime}/src/fast/sm3dl/pica_directional_shadow_caster.cpp"
     "${runtime}/src/fast/renderer3ds/pica_nri_shader_contract.cpp"
     "${runtime}/src/fast/renderer3ds/pica_surface_lighting.cpp")
-sm3dl_add_spirv_pack(build_vertex_artifacts "${frontend}/sm3dl_native_vertex_binaries.cpp"
-    "${frontend}/sm3dl_native_vertex.spvpack")
+target_sources(build_vertex_artifacts PRIVATE "${frontend}/sm3dl_native_vertex_binaries.cpp")
 target_compile_features(build_vertex_artifacts PRIVATE cxx_std_20)
 target_include_directories(build_vertex_artifacts PRIVATE "${frontend}" "${runtime}/include"
     "${frontend}/../third_party/azahar_pica" "${SHADERC_INCLUDE_DIR}"

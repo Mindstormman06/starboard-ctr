@@ -34,7 +34,6 @@
 
 #include "fast/backends/gfx_metal_shader.h"
 
-#include "three_ds_recomp/legacy/libultra/abi.h"
 #include "ship/Context.h"
 #include "ship/config/ConsoleVariable.h"
 

@@ -6,7 +6,6 @@
 //    wrong field types cleanly without throwing exceptions.
 #include "sm3dl_exception_selftest.h"
 #include "sm3dl_native_control_config.h"
-#include "sm3dl_top_screen_config.h"
 
 #include "fast/sm3dl/graphics_settings_persistence.h"
 #include "ship/config/Config.h"
@@ -82,38 +81,6 @@ void TestControlConfigSafety() {
             "ParseNativeControlConfigText round-trip succeeded");
 }
 
-void TestTopScreenConfigSafety() {
-    const std::string schema(Sm3dlNativeGame::kTopScreenUiConfigSchema);
-    const std::vector<std::string> badInputs{
-        "{malformed",
-        "12345",
-        "{\"schema\": 7}",
-        "{\"schema\": \"" + schema + "\", \"hud_scale\": \"big\"}",
-        "{\"schema\": \"" + schema + "\", \"minimap_visible\": \"yes\"}",
-    };
-    for (const auto& text : badInputs) {
-        Sm3dlNativeGame::TopScreenUiConfig cfg;
-        std::string error;
-        bool ok = true;
-        try {
-            ok = Sm3dlNativeGame::ParseTopScreenUiConfigText(text, &cfg, &error);
-        } catch (...) {
-            Require(false, "ParseTopScreenUiConfigText threw on bad input");
-            continue;
-        }
-        Require(!ok && !error.empty(), "ParseTopScreenUiConfigText rejected bad input with error");
-    }
-
-    Sm3dlNativeGame::TopScreenUiConfig defaults;
-    std::string serialized;
-    std::string error;
-    Require(Sm3dlNativeGame::SerializeTopScreenUiConfigText(defaults, &serialized, &error),
-            "SerializeTopScreenUiConfigText succeeded");
-    Sm3dlNativeGame::TopScreenUiConfig parsed;
-    Require(Sm3dlNativeGame::ParseTopScreenUiConfigText(serialized, &parsed, &error),
-            "ParseTopScreenUiConfigText round-trip succeeded");
-}
-
 void TestGraphicsSettingsSafety() {
     const Fast::Sm3dl::GraphicsSettings defaults{};
     nlohmann::json doc = Fast::Sm3dl::SerializeGraphicsSettings(defaults);
@@ -174,7 +141,6 @@ void TestShipConfigSafety() {
 int main() {
     TestExceptionSelfTest();
     TestControlConfigSafety();
-    TestTopScreenConfigSafety();
     TestGraphicsSettingsSafety();
     TestShipConfigSafety();
     if (gFailures != 0) {

@@ -90,14 +90,11 @@ cmake_dependent_option(
 	OFF)
 option(THREE_DS_RECOMP_ENABLE_SSSR "Enable FidelityFX SSSR for the native 3DS Vulkan backend" ${THREE_DS_RECOMP_ENABLE_NRI})
 option(THREE_DS_RECOMP_ENABLE_CACAO "Enable original FidelityFX CACAO alongside GTAO" ${THREE_DS_RECOMP_ENABLE_NRI})
-# The iMMERSE module (src/fast/immerse: MXAO by Pascal Gilcher) is not covered
-# by Sm3dl's GPL: it stays under the original iMMERSE licence and is used
-# under the author's explicit permission, granted exclusively to Sm3dl (see
-# src/fast/immerse/LICENSE.md). ON builds it as its own shared library,
-# sm3dl_immerse, which the runtime loads when installed; the runtime is the
-# same either way and complete without it.
+# The optional iMMERSE module (MXAO by Pascal Gilcher) is separately licensed
+# and omitted from this distribution. Leave OFF unless an external module
+# source tree is provided locally.
 cmake_dependent_option(THREE_DS_RECOMP_ENABLE_IMMERSE
-	"Build the iMMERSE module (MXAO), under its own licence" ON
+	"Build the optional external iMMERSE module (MXAO)" OFF
 	"THREE_DS_RECOMP_ENABLE_VULKAN;THREE_DS_RECOMP_ENABLE_NRI" OFF)
 # Brixelizer GI shares the pinned SDK and Vulkan backend with SSSR. Shader
 # permutations are compiled with the Windows FidelityFX compiler; portable

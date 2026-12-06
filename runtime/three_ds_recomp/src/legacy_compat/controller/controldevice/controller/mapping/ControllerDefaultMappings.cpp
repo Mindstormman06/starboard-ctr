@@ -1,5 +1,5 @@
 #include "three_ds_recomp/legacy/controller/controldevice/controller/mapping/ControllerDefaultMappings.h"
-#include "three_ds_recomp/legacy/libultra/controller.h"
+#include "three_ds_recomp/legacy/controller/LegacyPadTypes.h"
 
 namespace ThreeDsRecomp::Legacy {
 ControllerDefaultMappings::ControllerDefaultMappings(

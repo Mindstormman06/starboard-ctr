@@ -29,8 +29,6 @@
 #include "sm3dl_demo_host_io.h"
 #include "sm3dl_demo_host_screenshot.h"
 #include "sm3dl_demo_host_window_timing.h"
-#include "sm3dl_legacy_ui_adapters.h"
-#include "sm3dl_n64_ui_renderer.h"
 #include "sm3dl_native_a32_ctr_host.h"
 #include "sm3dl_native_a32_guest_state_dump.h"
 #include "ctr_right_eye_skip.h"
@@ -43,7 +41,6 @@
 #include "sm3dl_native_a32_registry.h"
 #include "sm3dl_native_a32_savestate.h"
 #include "sm3dl_native_a32_scene_view.h"
-#include "sm3dl_native_actor_interactions.h"
 #include "fast/sm3dl/grass_interaction_bridge.h"
 #include "sm3dl_native_a32_timing_probe.h"
 #include "sm3dl_native_compiled_functions.h"
@@ -79,31 +76,13 @@
 #include "sm3dl_hitch_recorder.h"
 #include "sm3dl_frame_spike_log.h"
 #include "sm3dl_vsync_clock.h"
-#include "sm3dl_native_player_temporal_bridge.h"
 #include "sm3dl_native_scenario_bootstrap.h"
 #include "sm3dl_native_temporal_event_ledger.h"
 #include "sm3dl_native_true_aot_blocks.h"
-#include "sm3dl_native_ui_lifecycle_bridge.h"
-#include "sm3dl_native_ui_texture_provider.h"
-#include "sm3dl_top_screen_ocarina_text_runtime.h"
 #include "sm3dl_native_whole_aot_runtime.h"
 #ifdef SM3DL_NATIVE_DIRECT_AOT_PLUGIN
 #include "sm3dl_native_direct_aot.h"
 #endif
-#include "sm3dl_top_screen_camera_guest.h"
-#include "sm3dl_top_screen_controls.h"
-#include "sm3dl_top_screen_frontend_composition.h"
-#include "sm3dl_top_screen_gameplay_actions.h"
-#include "sm3dl_top_screen_gameplay_action_consumer.h"
-#include "sm3dl_top_screen_item_guest.h"
-#include "sm3dl_top_screen_item_dispatch.h"
-#include "sm3dl_top_screen_input_cadence.h"
-#include "sm3dl_top_screen_items_hint.h"
-#include "sm3dl_top_screen_settings_panel.h"
-#include "sm3dl_top_screen_texture_overrides.h"
-#include "sm3dl_native_hd_font_runtime.h"
-#include "sm3dl_top_screen_texture_runtime.h"
-#include "sm3dl_typed_gameplay_bridge.h"
 
 #include "fast/Fast3dGui.h"
 #include "fast/Fast3dWindow.h"
@@ -159,12 +138,6 @@
 
 #include "sm3dl_native_a32_window_shared.h"
 #include "sm3dl_native_a32_window_stats.h"
-#if defined(SM3DL_DEVELOPER_TOOLS)
-#include "sm3dl_dev_tools_panel.h"
-#include "sm3dl_dev_warp.h"
-#include "sm3dl_dev_emitter_inventory.h"
-#include "sm3dl_dev_lab.h"
-#endif
 
 namespace Sm3dlA32Window {
 
@@ -290,13 +263,9 @@ private:
   // The phases of one guest refresh inside RunFrame() (sm3dl_native_a32_window_frame.cpp).
   bool SampleGuestRefreshInput(
       const uint32_t &guestRefreshIndex,
-      bool &nativeFrontendTouchEnabled,
-      uint32_t &topScreenNativeGameMode,
-      bool &topScreenStartRoutingEligible,
       Sm3dlNativeGame::NativeA32InputFrame &physicalInputFrame,
       Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
   bool UpdateGuestServicesForRefresh(
-      bool &topScreenStartRoutingEligible,
       Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
   void DeliverDspAudioFrames(uint32_t dspAudioFrames);
   void RunGuestRefresh(std::chrono::steady_clock::time_point hostFrameGuestStart,
@@ -313,15 +282,9 @@ private:
   // first thing Finish and the destructor do.
   void StopRendering() noexcept;
   // The setup's former lambdas.
-  void ApplyTopScreenConfigSnapshot();
-  void SetTopScreenSessionMinimapVisible(bool visible);
-  void ApplySelectedUiProfile();
   void UpdateScenePresentation();
-  // The OpenGL widescreen moves the relocated lower menu's bottom corners to
-  // the window's corners (TopScreen frontend menus); touch follows.
   bool WidescreenMenuCornersActive();
   void RestoreSavestateTiming(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
-  void RestoreSavestateTopScreenTemporalState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
   void RestoreSavestatePicaTextureCache(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
   void RestoreSavestatePicaColorTargets(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
   void RestoreSavestatePicaPresentationState(const Sm3dlNativeGame::NativeA32SavestateRuntimeState &runtime);
@@ -370,71 +333,14 @@ private:
   // The former locals, in declaration order: construction (in Setup()), lifetime and destruction order are
   // those of the function.
   const Sm3dlNativeGameLaunch &launch;
-  std::shared_ptr<Sm3dlNativeGame::TopScreenUiConfigRuntime> topScreenConfigRuntime{};
   std::shared_ptr<Sm3dlNativeGame::NativeControlConfigRuntime> controlConfigRuntime{};
-  Sm3dlNativeGame::TopScreenUiConfig activeTopScreenConfig{};
   std::string error;
   std::optional<Sm3dlNativeGame::NativeA32ProcessImageManifest> manifest{};
   std::optional<Sm3dlNativeGame::NativeScenarioCatalog> scenarioCatalog;
   std::optional<Sm3dlNativeGame::NativeScenarioBootstrap> scenarioBootstrap;
-#if defined(SM3DL_DEVELOPER_TOOLS)
-  // F1 > Dev Tools warping (developer builds only).
-  std::shared_ptr<Sm3dlNativeGame::DevWarpRuntime> devWarp;
-  std::unique_ptr<Sm3dlNativeGame::DevWarpGuest> devWarpGuest;
-  // SM3DL_DEV_FREECAM_TOUR="f,r,u,yaw,pitch;...": free camera poses
-  // relative to Link (forward/right/up units, yaw offset and pitch in
-  // degrees), from 3 s after the scripted warp arrives (or gameplay starts),
-  // each held 1.5 s then captured to SM3DL_DEV_FREECAM_TOUR_OUT/tour-NN.bmp.
-  // A pose written "@x,y,z,yaw,pitch" is absolute (world units, yaw 0
-  // facing +Z): Forward/Right/Up then hold x/y/z.
-  struct DevFreeCameraTourPose {
-    float Forward = 0.0F, Right = 0.0F, Up = 0.0F, Yaw = 0.0F, Pitch = 0.0F;
-    bool Absolute = false;
-  };
-  std::vector<DevFreeCameraTourPose> devTourPoses;
-  std::filesystem::path devTourDirectory;
-  bool devTourAfterWarp = false;
-  int devTourIndex = -1;
-  uint32_t devTourFrames = 0;
-  uint64_t devTourAppliedAtPose = 0;
-  std::array<float, 3> devTourAnchor{};
-  float devTourAnchorYaw = 0.0F;
-  void UpdateDevFreeCameraTour(uint64_t guestFrame);
-  // SM3DL_DEV_LAB=<dir>: commands from an agent (sm3dl_dev_lab.h), one
-  // at a time: warp, camera, camera_off, wait, capture, graphics, gizmos,
-  // status, quit.
-  std::unique_ptr<Sm3dlNativeGame::DevLabChannel> devLab;
-  std::optional<nlohmann::json> devLabCommand;
-  uint32_t devLabFrames = 0;
-  uint64_t devLabAppliedAt = 0;
-  bool devLabSawArrival = false;
-  int16_t devLabStickX = 0;
-  int16_t devLabStickY = 0;
-  uint32_t devLabButtons = 0U;
-  void UpdateDevLab(uint64_t guestFrame);
-  // SM3DL_DEV_EMITTERS=<file.jsonl>: the native lights per scene/room.
-  std::unique_ptr<Sm3dlNativeGame::NativeEmitterInventoryLog> devEmitterLog;
-  uint64_t devEmitterFrames = 0;
-  // F6 (free camera) rising edge and the free camera's refresh clock.
-  bool devFreeCameraToggleHeld = false;
-  std::chrono::steady_clock::time_point devFreeCameraLastRefresh{};
-  // Moves the free camera from the pad, keyboard and mouse and withholds that
-  // input from the game while it is active.
-  void UpdateDevFreeCamera(Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
-  // config/bench_record, config/bench_replay: a walk recorded or replayed
-  // from the boot warp's arrival (sm3dl_input_bench.h); the result goes to
-  // logs/bench_status.txt, the recording to bench/input.json.
-  Sm3dlNativeGame::InputBench inputBench;
-  std::chrono::steady_clock::time_point inputBenchStarted{};
-  void UpdateInputBench(Sm3dlNativeGame::NativeA32InputFrame &inputFrame);
-#endif
   // The game's right-eye draw list (ctr_right_eye_skip.h), once per game refresh.
   Sm3dlNativeGame::CtrRightEyeSkip rightEyeSkip;
   void UpdateRightEyeSkip(Sm3dlNativeGame::NativeA32Memory &memory, uint64_t frame);
-  Sm3dlNativeGame::TopScreenTextureOverridePack topScreenTextureOverridePack;
-  Sm3dlNativeGame::NativeHdFontRuntime hdFonts;
-  bool hdFontsLoaded = false;
-  const Sm3dlNativeGame::TopScreenTextureOverridePack *topScreenTextureOverridePackPointer = nullptr;
   Sm3dlNativeGame::Sm3dlNativePicaFrontend picaFrontend;
   Sm3dlNativeGame::Sm3dlNativePicaCompositionTracker picaCompositionTracker;
   Sm3dlNativeGame::Sm3dlPicaCompositionDomain picaCompositionDomain{};
@@ -448,21 +354,13 @@ private:
   std::optional<Sm3dlNativeGame::NativeA32CtrHostServices> hostServicesStorage;
   Sm3dlNativeGame::NativeFrameRateContract frameRateContract{};
   std::optional<Sm3dlNativeGame::NativeFrameRatePolicy> frameRatePolicyStorage;
-  // Escolhida pelo program id do manifesto (ctr_title_profile.h): SM3DL =
-  // PCs do code.bin; outro título = commit de framebuffer no GSP.
   std::unique_ptr<Sm3dlNativeGame::FrameBoundaryProvider> frameBoundaryProvider;
-  // Perfil de título (ctr_title_profile.h), escolhido pelo program id do
-  // manifesto. SM3DL: tudo como sempre. Outro título (genérico): sem ganchos
-  // por PC do SM3DL, sem núcleos manuais, typed gameplay, mass/true AOT nem
-  // substituições; só o whole-AOT do próprio título.
   Sm3dlNativeGame::CtrTitleProfile titleProfile{};
   bool genericTitle = false;
-  // Genérico sem nenhum gancho: nenhum callback de entrada de bloco.
   bool genericTitleWithoutHooks = false;
   Sm3dlNativeGame::NativeA32SceneViewProbe sceneViewProbe;
   Sm3dlNativeGame::NativeA32PlayerTimingProbe playerTimingProbe;
   Sm3dlNativeGame::NativeTemporalEventLedger temporalEventLedger;
-  Sm3dlNativeGame::NativeA32PlayerTemporalBridge playerTemporalBridge;
   NativeWidescreenProjectionState widescreenProjection;
   std::optional<ScopedA32BlockTraceWriter> blockTraceWriterStorage;
   // Perfil por função do código guest (config/guest_profile); inativo por padrão.
@@ -470,7 +368,6 @@ private:
   bool guestProfilerInstalled = true;
   std::vector<uint32_t> blockEntryHooks{};
   std::span<const uint32_t> picaCompositionHooks{};
-  std::span<const uint32_t> typedGameplayObservableExitHooks{};
   bool enableCompiledFunctions{};
   bool wholeAotAvailable{};
   bool enableWholeAot{};
@@ -479,15 +376,11 @@ private:
   bool enableManualCompiledFunctions{};
   std::span<const uint32_t> trueAotEntries{};
   std::span<const uint32_t> compiledFunctionEntries{};
-  std::span<const uint32_t> typedGameplayEntries{};
   std::vector<uint32_t> nativeCandidateEntries;
-  std::vector<uint32_t> topScreenSourcePortBlocks;
   std::vector<uint32_t> wholeAotObservableExitBlocks;
   std::optional<Sm3dlNativeGame::NativeA32Process> processStorage;
-  std::optional<Sm3dlNativeGame::Sm3dlNativeUiLifecycleBridge> uiLifecycleBridgeStorage;
   std::span<const uint32_t> nativeBlockEntryPcs{};
   NativeCandidateDispatchState nativeCandidateDispatch{};
-  std::uint64_t appliedTopScreenConfigRevision{};
   std::vector<Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryRegion> picaMemoryRegions{};
   std::optional<Sm3dlNativeGame::Sm3dlPicaPhysicalMemoryView> picaMemoryViewStorage;
   std::optional<Sm3dlNativeGame::CtrSingleScreenComposer> singleScreenComposerStorage;
@@ -497,7 +390,6 @@ private:
   Sm3dlNativeGame::CtrMapWorldShortcutState mapWorldShortcutState;
   Sm3dlNativeGame::RightStickDpadState rightStickDpadState;
   Sm3dlNativeGame::CrouchJumpBufferState crouchJumpBufferState;
-  std::optional<Sm3dlNativeGame::TopScreenTextureOverrideRuntime> topScreenTextureOverrideRuntime;
   std::optional<Sm3dlNativeGame::Sm3dlNativePicaSubmissionQueue> submissionQueueStorage;
   // GX requests off the game thread (config/gx_worker, SM3DL_GX_WORKER;
   // sm3dl_native_pica_gx_worker.h). Declared after what it uses, so that it
@@ -550,15 +442,6 @@ private:
   std::optional<Sm3dlNativeGame::NativePreparationScreen> preparationScreenStorage;
   Fast::Sm3dl::TitleRenderBackend *titleRenderBackend{};
   std::shared_ptr<Ship::Gui> gui{};
-  std::optional<Sm3dlNativeGame::Sm3dlNativeA32UiTextureProvider> nativeUiTextureProviderStorage;
-  std::optional<Sm3dlNativeGame::TopScreenOcarinaTextRuntime> ocarinaTextStorage;
-  std::optional<Sm3dlNativeGame::TopScreenPauseTransactionRuntime> pauseTransactionStorage;
-  std::optional<Sm3dlNativeGame::TopScreenSystemPageRuntime> systemPageStorage;
-  std::optional<Sm3dlNativeGame::TopScreenItemDescriptionRuntime> itemDescriptionStorage;
-  std::optional<Sm3dlNativeGame::TopScreenWideItemsRuntime> wideItemsStorage;
-  std::optional<sm3dl::ui::Fast3dUiRenderBackend> uiRenderBackendStorage;
-  std::optional<sm3dl::ui::N64UiFast3dRenderer> n64UiRendererStorage;
-  std::array<std::vector<sm3dl::ui::UiPrimitive>, sm3dl::ui::kUiSubsystemCount> lastTopScreenPrimitivesBySubsystem;
   Sm3dlNativeGame::NativeA32InputTimeline inputTimeline{};
   Sm3dlNativeGame::GraphicsSettingsSchedule graphicsSettingsSchedule{};
   NativeFramePhaseTiming phaseTiming;
@@ -591,8 +474,6 @@ private:
   uint32_t runFrameCount = 0;
   // A one-frame capture path requested by a developer camera tour.
   std::filesystem::path pendingForcedScreenshot;
-  // A developer lab asked the session to end (closes like the window).
-  bool devLabQuit = false;
   uint64_t presentationFrameCount = 0;
   uint64_t refreshTickRemainder = 0;
   uint64_t nextVblankTick = 0;

@@ -15,13 +15,11 @@
 
 namespace Sm3dlNativeGame {
 
-class TopScreenUiConfigRuntime;
 class NativeControlConfigRuntime;
 class GameLanguageSettings;
 
 struct SavestateSettingsOwners {
-  // Null owners are skipped (for example TopScreen outside its profile).
-  std::shared_ptr<TopScreenUiConfigRuntime> TopScreen;
+  // Null owners are skipped.
   std::shared_ptr<NativeControlConfigRuntime> Controls;
   std::shared_ptr<GameLanguageSettings> Language;
 };

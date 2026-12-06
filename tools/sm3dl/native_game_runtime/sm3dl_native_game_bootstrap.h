@@ -10,14 +10,26 @@
 #include "sm3dl_demo_host_types.h"
 #include "sm3dl_native_control_config.h"
 #include "sm3dl_native_frame_rate.h"
-#include "sm3dl_top_screen_config.h"
-#include "sm3dl_top_screen_mod_profile.h"
+
+namespace Sm3dlNativeGame {
+enum class Sm3dlUiProfile : uint8_t {
+    Sm3dl = 0,
+};
+inline const char* Sm3dlUiProfileName(Sm3dlUiProfile) noexcept {
+    return "sm3dl";
+}
+inline bool ParseSm3dlUiProfile(const std::string& text, Sm3dlUiProfile* out) noexcept {
+    if (text == "sm3dl" || text == "native" || text == "default") {
+        if (out != nullptr) *out = Sm3dlUiProfile::Sm3dl;
+        return true;
+    }
+    return false;
+}
+} // namespace Sm3dlNativeGame
 
 struct Sm3dlNativeGameLaunch {
     Args Host;
     std::filesystem::path A32ProcessManifestPath;
-    std::filesystem::path TopScreenTextureOverridePackPath;
-    std::filesystem::path TopScreenConfigPath;
     std::filesystem::path ControlConfigPath;
     std::filesystem::path SaveDataDirectory;
     std::filesystem::path AudioPcmDumpPath;
@@ -45,7 +57,6 @@ struct Sm3dlNativeGameLaunch {
     std::string ScenarioId;
     Sm3dlNativeGame::Sm3dlUiProfile UiProfile =
         Sm3dlNativeGame::Sm3dlUiProfile::Sm3dl;
-    Sm3dlNativeGame::TopScreenUiConfig TopScreenConfig;
     Sm3dlNativeGame::NativeControlConfig ControlConfig =
         Sm3dlNativeGame::NativeControlDefaults();
     bool ExtendedDiagnostics = false;

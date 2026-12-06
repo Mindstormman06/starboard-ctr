@@ -87,4 +87,10 @@ class NativePreparationScreen {
     double mFirstFramesSeconds = 0.0;
 };
 
+// Draws the unified startup/preparation loading screen over the active ImGui
+// viewport using the same palette, layout, progress bar, and bottom-right
+// animated loading icon as the pre-renderer Switch CPU framebuffer screen.
+void DrawLoadingScreenImGui(const char* label, const char* detail, float fraction,
+                            double elapsedSeconds);
+
 } // namespace Sm3dlNativeGame

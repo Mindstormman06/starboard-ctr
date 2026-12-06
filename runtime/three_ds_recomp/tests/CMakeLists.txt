@@ -678,16 +678,14 @@ foreach(_pack renderer/builtin_pass renderer3ds/pica_native_fragment sm3dl/pica_
               sm3dl/pica_toon_fragment sm3dl/pica_uber_fragment sm3dl/pica_caster_fragment)
     sm3dl_add_spirv_pack(renderer_spirv_pack_tests ../src/fast/${_pack}_binaries.cpp ../src/fast/${_pack}.spvpack)
 endforeach()
-# The iMMERSE module's pack, when the module is built (src/fast/immerse/LICENSE.md).
-if(THREE_DS_RECOMP_ENABLE_IMMERSE)
+if(THREE_DS_RECOMP_ENABLE_IMMERSE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../src/fast/immerse/mxao_pass.spvpack")
     sm3dl_add_spirv_pack(renderer_spirv_pack_tests ../src/fast/immerse/mxao_pass_binaries.cpp
         ../src/fast/immerse/mxao_pass.spvpack)
     target_include_directories(renderer_spirv_pack_tests PRIVATE ../src)
     target_compile_definitions(renderer_spirv_pack_tests PRIVATE ENABLE_SM3DL_IMMERSE)
 endif()
-sm3dl_add_spirv_pack(renderer_spirv_pack_tests
-    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp
-    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex.spvpack)
+target_sources(renderer_spirv_pack_tests PRIVATE
+    ../../../tools/sm3dl/native_pica_frontend/sm3dl_native_vertex_binaries.cpp)
 set_property(TARGET renderer_spirv_pack_tests PROPERTY CXX_STANDARD 20)
 target_include_directories(renderer_spirv_pack_tests PRIVATE ../include ../../../tools/sm3dl/native_pica_frontend)
 # The startup program parts (pica_startup_programs.h) are checked against the
