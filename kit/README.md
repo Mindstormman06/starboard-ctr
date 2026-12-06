@@ -35,19 +35,16 @@ The first run downloads the toolchain (about 1 GB) and then:
 7. makes the SD card folder in `out/sd/switch/sm3dl/`.
 
 Copy `out/sd/switch` to your SD card's `switch` folder and start the game from the Homebrew
-Menu (best from a game's title override, for full memory).
-
-The first time you play, the console compiles each shader the first time it is needed and keeps
-it on the card (`switch/sm3dl/shadercache/compiled/`): the first minutes can show short stops
-and simplified shading while that happens; later runs read them back.
+Menu (see "Playing").
 
 ## Playing
 
 - Start the Homebrew Menu from a game's title override (hold R while starting any game): the
   port needs the full memory, which the album's applet mode does not give.
-- The first time each shader is needed the console compiles it and keeps it on the card; while it
-  compiles (a fraction of a second) that object is not drawn yet. The first minutes of a new area
-  can show this; it does not happen again.
+- The first time each shader is needed the console compiles it and keeps it on the card
+  (`switch/sm3dl/shadercache/compiled/`); while it compiles (a fraction of a second) that object
+  is not drawn yet. The first minutes of a new area can show this; later runs read the shaders
+  back from the card and it does not happen again.
 - Saves are kept in `sdmc:/switch/sm3dl/savedata/`. To update the port, build again with a newer
   version of this repository and copy `out/sd/switch` over the old folder: your saves, settings and
   compiled shaders stay.
