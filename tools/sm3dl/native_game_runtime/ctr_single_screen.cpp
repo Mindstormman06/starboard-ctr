@@ -1343,11 +1343,30 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
             versionKey = (versionKey ^ curLoaderPhys[k] ^ curLoaderLayout[k]) * 0x9E3779B97F4A7C15ULL;
         }
+        // The integer and boolean uniforms are part of the key too (laptop,
+        // 2026-12-06): HUD sprites sharing a program and a vertex buffer
+        // differ in them, and without them their entries shared one key (World
+        // 3-2: about 52 candidates walked per lookup, most rejected by these
+        // uniforms or by the first read uniform row).
+        {
+            static_assert(sizeof(shader.IntegerUniforms) == 16U && sizeof(shader.BooleanUniforms) == 16U);
+            uint64_t uniformWords[4];
+            std::memcpy(&uniformWords[0], &shader.IntegerUniforms, 16U);
+            std::memcpy(&uniformWords[2], &shader.BooleanUniforms, 16U);
+            for (const uint64_t word : uniformWords) versionKey = (versionKey ^ word) * 0x9E3779B97F4A7C15ULL;
+        }
         versionKey ^= versionKey >> 29U;
 
+        // At most kMaxVersionCandidates entries of the same key are tried: a
+        // long chain of sprites that moved costs more than the full path saves
+        // (newest entries first; a draw past the limit takes the full path).
+        constexpr uint32_t kMaxVersionCandidates = 8U;
+        uint32_t versionCandidates = 0U;
         for (uint16_t slot = mMeasureVersionIndex.Head[MeasureIndex::BucketOf(versionKey)];
-             slot != MeasureIndex::kEmpty; slot = mMeasureVersionIndex.Next[slot]) {
+             slot != MeasureIndex::kEmpty && versionCandidates < kMaxVersionCandidates;
+             slot = mMeasureVersionIndex.Next[slot]) {
             if (mMeasureVersionKeys[slot] != versionKey) continue;
+            ++versionCandidates;
             MeasureMemo& memo = mMeasureMemo[slot];
             if ((memo.FirstReadRow != 0xFFU &&
                  !SameBytes16(&memo.FirstReadUniform, &draw.FloatUniforms[memo.FirstReadRow])) ||
