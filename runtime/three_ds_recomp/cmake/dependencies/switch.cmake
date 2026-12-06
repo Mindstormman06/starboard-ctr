@@ -93,6 +93,16 @@ if(SM3DL_DEKO3D_DEBUG)
     set(DEKO3D_LIBRARY "${DEKO3D_DEBUG_LIBRARY}")
 endif()
 
+# Shaders compiled on the console (config/shader_compile): UAM, deko3d's
+# shader compiler, built as a Switch static library with the port's patch
+# (tools/sm3dl/uam/build-uam.sh). SM3DL_UAM_DIR holds include/uam_api.h and
+# lib/libuam.a; empty: the program uses only precompiled packs.
+set(SM3DL_UAM_DIR "" CACHE PATH "Folder with include/uam_api.h and lib/libuam.a (Switch build of UAM)")
+if(SM3DL_UAM_DIR)
+    find_library(UAM_LIBRARY uam HINTS "${SM3DL_UAM_DIR}/lib" NO_DEFAULT_PATH REQUIRED)
+    find_path(UAM_INCLUDE_DIR uam_api.h HINTS "${SM3DL_UAM_DIR}/include" NO_DEFAULT_PATH REQUIRED)
+endif()
+
 # ImGui and Fast3D must share the same loader on Horizon OS.
 target_compile_definitions(ImGui PRIVATE
     IMGUI_IMPL_OPENGL_LOADER_CUSTOM

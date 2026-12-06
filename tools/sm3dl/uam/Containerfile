@@ -1,0 +1,4 @@
+# The tools UAM's meson build needs, over the port's Switch toolchain image (port/Containerfile).
+ARG BASE=localhost/sm3dl-dkp
+FROM ${BASE}
+RUN apt-get update && apt-get install -y --no-install-recommends bison flex meson python3-mako git && rm -rf /var/lib/apt/lists/*

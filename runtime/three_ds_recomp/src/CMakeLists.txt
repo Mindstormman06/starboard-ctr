@@ -138,6 +138,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         ${GLAPI_LIBRARY}
         ${DRM_NOUVEAU_LIBRARY}
         ${DEKO3D_LIBRARY})
+    if(UAM_LIBRARY)
+        target_include_directories(three_ds_recomp_runtime PRIVATE "${UAM_INCLUDE_DIR}")
+        target_compile_definitions(three_ds_recomp_runtime PRIVATE SM3DL_HAVE_UAM=1)
+        target_link_libraries(three_ds_recomp_runtime PRIVATE ${UAM_LIBRARY})
+    endif()
 endif()
 
 if (CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")

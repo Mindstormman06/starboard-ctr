@@ -1,0 +1,161 @@
+diff --git a/meson.build b/meson.build
+index 1486cbc..2aaad90 100644
+--- a/meson.build
++++ b/meson.build
+@@ -78,9 +78,18 @@ uam_incs = []
+ subdir('source')
+ subdir('mesa-imported')
+ 
+-uam = executable(
++uam_lib = static_library(
+ 	'uam',
+ 	uam_files,
+ 	include_directories: uam_incs,
+ 	install: true,
+ )
++if not meson.is_cross_build()
++	uam = executable(
++		'uam',
++		uam_main_files,
++		link_with: uam_lib,
++		include_directories: uam_incs,
++		install: true,
++	)
++endif
+diff --git a/source/compiler_iface.cpp b/source/compiler_iface.cpp
+index 7ce5809..97c0261 100644
+--- a/source/compiler_iface.cpp
++++ b/source/compiler_iface.cpp
+@@ -659,6 +659,42 @@ void DekoCompiler::OutputDksh(const char* dkshFile)
+ 	}
+ }
+ 
++size_t DekoCompiler::OutputDkshMemory(void* out, size_t capacity)
++{
++	DkshHeader hdr = {};
++	hdr.magic        = DKSH_MAGIC;
++	hdr.header_sz    = sizeof(DkshHeader);
++	hdr.control_sz   = Align256(sizeof(DkshHeader) + sizeof(DkshProgramHeader));
++	hdr.code_sz      = Align256((m_stage != pipeline_stage_compute ? 0x80 : 0x00) + m_codeSize) + Align256(m_dataSize);
++	hdr.programs_off = sizeof(DkshHeader);
++	hdr.num_programs = 1;
++
++	const size_t total = hdr.control_sz + hdr.code_sz;
++	if (out == NULL || capacity < total)
++		return total;
++	uint8_t* bytes = static_cast<uint8_t*>(out);
++	memset(bytes, 0, total);
++	size_t pos = 0;
++	memcpy(bytes + pos, &hdr, sizeof(hdr)); pos += sizeof(hdr);
++	memcpy(bytes + pos, &m_dkph, sizeof(m_dkph)); pos += sizeof(m_dkph);
++	pos = Align256(pos);
++	if (m_stage != pipeline_stage_compute)
++	{
++		// The same filler as OutputDksh, so both outputs are byte-identical.
++		static const char s_padding[s_shaderStartOffset] = "lol nvidia why did you make us waste space here";
++		memcpy(bytes + pos, s_padding, sizeof(s_padding)); pos += sizeof(s_padding);
++		memcpy(bytes + pos, &m_nvsh, sizeof(m_nvsh)); pos += sizeof(m_nvsh);
++	}
++	memcpy(bytes + pos, m_code, m_codeSize); pos += m_codeSize;
++	pos = Align256(pos);
++	if (m_dataSize)
++	{
++		memcpy(bytes + pos, m_data, m_dataSize); pos += m_dataSize;
++		pos = Align256(pos);
++	}
++	return total;
++}
++
+ void DekoCompiler::OutputRawCode(const char* rawFile)
+ {
+ 	FILE* f = fopen(rawFile, "wb");
+diff --git a/source/compiler_iface.h b/source/compiler_iface.h
+index 63e1042..ee88b67 100644
+--- a/source/compiler_iface.h
++++ b/source/compiler_iface.h
+@@ -39,6 +39,8 @@ public:
+ 
+ 	bool CompileGlsl(const char* glsl);
+ 	void OutputDksh(const char* dkshFile);
++	// The same DKSH in memory: bytes needed; written when capacity suffices.
++	size_t OutputDkshMemory(void* out, size_t capacity);
+ 	void OutputRawCode(const char* rawFile);
+ 	void OutputTgsi(const char* tgsiFile);
+ };
+diff --git a/source/meson.build b/source/meson.build
+index ea60677..3d39c86 100644
+--- a/source/meson.build
++++ b/source/meson.build
+@@ -2,7 +2,8 @@
+ uam_files += files(
+ 	'compiler_iface.cpp',
+ 	'glsl_frontend.cpp',
+-	'main.cpp',
+ 	'mini-os.c',
+ 	'tgsi_support.cpp',
++	'uam_api.cpp',
+ )
++uam_main_files = files('main.cpp')
+diff --git a/source/uam_api.cpp b/source/uam_api.cpp
+new file mode 100644
+index 0000000..b768cc6
+--- /dev/null
++++ b/source/uam_api.cpp
+@@ -0,0 +1,34 @@
++#include "uam_api.h"
++#include "compiler_iface.h"
++
++#include <cstdlib>
++
++extern "C" int uam_compile_dksh(int stage, const char* glsl, void** out_dksh, size_t* out_size)
++{
++	static bool s_initialised = false;
++	if (!s_initialised)
++	{
++		glsl_frontend_init();
++		s_initialised = true;
++	}
++	if (out_dksh == NULL || out_size == NULL || glsl == NULL || stage < 0 || stage > pipeline_stage_compute)
++		return 0;
++	*out_dksh = NULL;
++	*out_size = 0;
++	DekoCompiler compiler{static_cast<pipeline_stage>(stage)};
++	if (!compiler.CompileGlsl(glsl))
++		return 0;
++	const size_t size = compiler.OutputDkshMemory(NULL, 0);
++	void* bytes = std::malloc(size);
++	if (bytes == NULL)
++		return 0;
++	compiler.OutputDkshMemory(bytes, size);
++	*out_dksh = bytes;
++	*out_size = size;
++	return 1;
++}
++
++extern "C" void uam_free(void* dksh)
++{
++	std::free(dksh);
++}
+diff --git a/source/uam_api.h b/source/uam_api.h
+new file mode 100644
+index 0000000..96def4e
+--- /dev/null
++++ b/source/uam_api.h
+@@ -0,0 +1,17 @@
++#pragma once
++// C interface to UAM for use inside a program (added for the Switch port of
++// a game that compiles its shaders on the console): GLSL text in, DKSH out.
++#include <stddef.h>
++#define UAM_API __attribute__((visibility("default")))
++#ifdef __cplusplus
++extern "C" {
++#endif
++// stage: 0 vertex, 1 tess control, 2 tess evaluation, 3 geometry,
++// 4 fragment, 5 compute (UAM's pipeline_stage). On success returns 1 and a
++// malloc'd DKSH in *out_dksh (free with uam_free). Not reentrant: call from
++// one thread at a time.
++UAM_API int uam_compile_dksh(int stage, const char* glsl, void** out_dksh, size_t* out_size);
++UAM_API void uam_free(void* dksh);
++#ifdef __cplusplus
++}
++#endif

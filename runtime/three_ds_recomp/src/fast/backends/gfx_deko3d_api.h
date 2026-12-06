@@ -195,7 +195,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     // The shaders of a draw (package 3); no draw ever compiles.
     PicaProgram ResolvePicaProgram(const GfxNativePicaDrawView& draw);
     Deko3d::PicaStageEntry<DkShader> ResolvePicaStage(Deko3d::ShaderStage stage, std::string_view canonical,
-                                                      Renderer3ds::PicaShaderSourceIdentity identity);
+                                                      Renderer3ds::PicaShaderSourceIdentity identity, bool block = true);
     void LogPicaProgramCounters(const char* when);
     // Package 5 (gfx_deko3d_pica_draw.cpp).
     void InitPica();
@@ -359,6 +359,14 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     bool mPicaLean = true;       // config/gl_lean (identical display copies skipped)
     Deko3d::PicaStageCache<DkShader> mVertexStages;
     Deko3d::PicaStageCache<DkShader> mFragmentStages;
+    // Fragment stages the console compiler is working on (identity -> key and
+    // used uniform bytes): looked at before the stage cache.
+    struct PendingStage {
+        uint64_t Key = 0;
+        size_t UsedUniformBytes = static_cast<size_t>(-1);
+    };
+    std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PendingStage, Deko3d::PicaShaderIdentityHash>
+        mPendingFragmentStages;
     uint64_t mTranslationFailures = 0;
     bool mDeviceReady = false;
     std::vector<Deko3dFramebuffer> mFramebuffers;
