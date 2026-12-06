@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # kit/build.sh DUMP [OUT_DIR]: builds the Switch port from your own decrypted dump.
-#   DUMP     a decrypted .3ds/.cci of the game (see kit/README.md), or a folder with code.bin,
-#            exheader.bin, romfs.bin and exefs/
+#   DUMP     a decrypted .3ds, .cci, .cia or .cxi of the game (see kit/README.md), or a folder
+#            with code.bin, exheader.bin, romfs.bin and exefs/
 #   OUT_DIR  where the SD card folder goes (default: ./out); copy OUT_DIR/sd/switch to your card
 # Needs podman or docker. Everything happens on your computer; nothing is uploaded.
 set -euo pipefail

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """extract_dump.py DUMP OUT_DIR: the files the port reads from the player's own decrypted dump.
 
-DUMP is a decrypted .3ds/.cci cartridge image, or a folder that already holds code.bin (the
-decompressed ExeFS .code), exheader.bin, romfs.bin and exefs/{icon,banner,logo}. Writes OUT_DIR/
+DUMP is a decrypted .3ds/.cci cartridge image, a decrypted .cia (its first content), a decrypted
+.cxi (a bare NCCH), or a folder that already holds code.bin (the decompressed ExeFS .code),
+exheader.bin, romfs.bin and exefs/{icon,banner,logo}. Writes OUT_DIR/
 code.bin, exheader.bin, romfs.bin, exefs/*, icon.jpg (the dump's own 48x48 icon at 256x256 for the
 homebrew menu) and title.txt (the dump's English title), after checking the version against
 supported.json. There is no decryption here: an encrypted image is refused.
@@ -29,24 +30,73 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def extract_exefs_files(rom: Path, out: Path) -> None:
-    """icon, banner and logo from the application partition's ExeFS (the .code section is
-    extracted, decompressed, by ctr_rom)."""
-    with rom.open("rb") as stream:
-        layout = ctr_rom._find_title_layout(stream, rom.stat().st_size)
-        stream.seek(layout.partition_base)
-        ncch = stream.read(0x200)
-        exefs_offset = layout.partition_base + struct.unpack_from("<I", ncch, 0x1A0)[0] * MEDIA_UNIT
-        stream.seek(exefs_offset)
-        header = stream.read(0x200)
-        (out / "exefs").mkdir(parents=True, exist_ok=True)
-        for index in range(10):
-            name, offset, size = struct.unpack_from("<8sII", header, index * 16)
-            name = name.rstrip(b"\0").decode("ascii", "replace")
-            if not name or size == 0 or name == ".code":
-                continue
-            stream.seek(exefs_offset + 0x200 + offset)
-            (out / "exefs" / name).write_bytes(stream.read(size))
+class OffsetView:
+    """A read-only window of a file (a .cia's first content) for ctr_rom's readers."""
+
+    def __init__(self, stream, base: int, size: int) -> None:
+        self._stream, self._base, self._size, self._pos = stream, base, size, 0
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        self._pos = offset if whence == 0 else (self._pos + offset if whence == 1 else self._size + offset)
+        return self._pos
+
+    def tell(self) -> int:
+        return self._pos
+
+    def read(self, count: int = -1) -> bytes:
+        count = self._size - self._pos if count < 0 else min(count, max(0, self._size - self._pos))
+        self._stream.seek(self._base + self._pos)
+        data = self._stream.read(count)
+        self._pos += len(data)
+        return data
+
+
+def cia_first_content(stream, file_size: int) -> tuple[int, int]:
+    """Offset and size of a CIA's first content (the application NCCH); refuses an encrypted one."""
+    header = stream.read(0x20)
+    header_size, _, _, cert_size, ticket_size, tmd_size, _, content_size = struct.unpack("<IHHIIIIQ", header)
+    align = lambda value: (value + 63) & ~63  # noqa: E731
+    tmd_offset = align(align(align(header_size) + cert_size) + ticket_size)
+    content_offset = align(tmd_offset + tmd_size)
+    stream.seek(tmd_offset)
+    signature_type = struct.unpack(">I", stream.read(4))[0]
+    signature_sizes = {0x10000: 0x200 + 0x3C, 0x10001: 0x100 + 0x3C, 0x10002: 0x3C + 0x40,
+                       0x10003: 0x200 + 0x3C, 0x10004: 0x100 + 0x3C, 0x10005: 0x3C + 0x40}
+    if signature_type not in signature_sizes:
+        raise SystemExit("the .cia has no readable title metadata")
+    header_offset = tmd_offset + 4 + signature_sizes[signature_type]
+    chunks = header_offset + 0xC4 + 64 * 0x24
+    stream.seek(chunks)
+    _, _, content_type, size = struct.unpack(">IHHQ", stream.read(16))
+    if content_type & 1:
+        raise SystemExit("this .cia is encrypted; the kit needs a decrypted dump (see kit/README.md)")
+    if content_offset + size > file_size or size > content_size:
+        raise SystemExit("the .cia is shorter than its first content")
+    return content_offset, size
+
+
+def extract_from_stream(stream, size: int, out: Path) -> None:
+    """code.bin (decompressed), exheader.bin, romfs.bin and the other ExeFS sections of an
+    NCSD or NCCH image read through `stream` (decrypted images only, ctr_rom's readers)."""
+    out.mkdir(parents=True)
+    layout = ctr_rom._find_title_layout(stream, size)
+    (out / "exheader.bin").write_bytes(ctr_rom._read_exact(stream, layout.exheader_offset, ctr_rom.EXHEADER_SIZE, "ExHeader"))
+    code = ctr_rom._read_exact(stream, layout.code_offset, layout.code_size, "ExeFS .code")
+    (out / "code.bin").write_bytes(ctr_rom.decompress_exefs_code(code) if layout.compressed_code else code)
+    ctr_rom._copy_region(stream, layout.romfs_offset, layout.romfs_size, out / "romfs.bin")
+    stream.seek(layout.partition_base)
+    ncch = stream.read(0x200)
+    exefs_offset = layout.partition_base + struct.unpack_from("<I", ncch, 0x1A0)[0] * MEDIA_UNIT
+    stream.seek(exefs_offset)
+    header = stream.read(0x200)
+    (out / "exefs").mkdir(parents=True, exist_ok=True)
+    for index in range(10):
+        name, offset, length = struct.unpack_from("<8sII", header, index * 16)
+        name = name.rstrip(b"\0").decode("ascii", "replace")
+        if not name or length == 0 or name == ".code":
+            continue
+        stream.seek(exefs_offset + 0x200 + offset)
+        (out / "exefs" / name).write_bytes(stream.read(length))
 
 
 def write_icon_and_title(out: Path) -> None:
@@ -90,11 +140,17 @@ def main() -> int:
         shutil.copytree(dump / "exefs", out / "exefs")
     else:
         try:
-            ctr_rom.extract_decrypted_rom(dump, out, require_rom_suffix=False)
+            with dump.open("rb") as stream:
+                size = dump.stat().st_size
+                if dump.suffix.lower() == ".cia":
+                    base, length = cia_first_content(stream, size)
+                    extract_from_stream(OffsetView(stream, base, length), length, out)
+                else:
+                    extract_from_stream(stream, size, out)
         except ctr_rom.CtrRomError as error:
-            raise SystemExit(f"cannot read {dump}: {error}\n(the kit needs a decrypted .3ds/.cci; "
-                             "see kit/README.md)")
-        extract_exefs_files(dump, out)
+            shutil.rmtree(out, ignore_errors=True)
+            raise SystemExit(f"cannot read {dump}: {error}\n(the kit needs a decrypted .3ds, .cci, .cia "
+                             "or .cxi; see kit/README.md)")
     supported = json.loads((HERE / "supported.json").read_text())["versions"]
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
     match = [v for v in supported if v["code_sha256"] == code and v["exheader_sha256"] == exheader]

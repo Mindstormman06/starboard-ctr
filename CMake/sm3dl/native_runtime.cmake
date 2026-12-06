@@ -414,6 +414,14 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             target_compile_options(sm3dl_native_whole_aot PRIVATE
                 -finline-functions)
         endif()
+        # Extra flags for the generated game code only (after the build
+        # type's): the build kit's trade between build time and game speed
+        # (e.g. "-O1"; measured on the laptop, 2026-12-06).
+        set(SM3DL_WHOLE_AOT_EXTRA_FLAGS "" CACHE STRING
+            "Extra compile flags for the generated game code (semicolon list)")
+        if (SM3DL_WHOLE_AOT_EXTRA_FLAGS)
+            target_compile_options(sm3dl_native_whole_aot PRIVATE ${SM3DL_WHOLE_AOT_EXTRA_FLAGS})
+        endif()
         if (SM3DL_WHOLE_AOT_GCSE_MEMORY_KB AND
             CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
             # Funções cujo PRE/cprop/gcse-after-reload do RTL excederia esse
