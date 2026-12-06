@@ -222,6 +222,29 @@ void TestSamplerAndTextureKeys() {
   auto other = view;
   other.NativeWrapS = 0;
   Require(!(textureKey == MakePicaTextureKey(other, 0x1234)), "estado do sampler entra na chave (como no GL)");
+  {
+    auto mutate = [&](auto&& fn, const char* what) {
+      PicaTextureKey k = textureKey;
+      fn(k);
+      Require(!(textureKey == k) && !(k == textureKey), what);
+    };
+    mutate([](PicaTextureKey& k) { k.ContentHash ^= 1U; }, "PicaTextureKey ContentHash mismatch");
+    mutate([](PicaTextureKey& k) { k.PhysicalAddress ^= 0x10U; }, "PicaTextureKey PhysicalAddress mismatch");
+    mutate([](PicaTextureKey& k) { k.Width ^= 1U; }, "PicaTextureKey Width mismatch");
+    mutate([](PicaTextureKey& k) { k.Height ^= 1U; }, "PicaTextureKey Height mismatch");
+    mutate([](PicaTextureKey& k) { k.Format ^= 1U; }, "PicaTextureKey Format mismatch");
+    mutate([](PicaTextureKey& k) { k.Type ^= 1U; }, "PicaTextureKey Type mismatch");
+    mutate([](PicaTextureKey& k) { k.WrapS ^= 1U; }, "PicaTextureKey WrapS mismatch");
+    mutate([](PicaTextureKey& k) { k.WrapT ^= 1U; }, "PicaTextureKey WrapT mismatch");
+    mutate([](PicaTextureKey& k) { k.MinLinear = !k.MinLinear; }, "PicaTextureKey MinLinear mismatch");
+    mutate([](PicaTextureKey& k) { k.MagLinear = !k.MagLinear; }, "PicaTextureKey MagLinear mismatch");
+    mutate([](PicaTextureKey& k) { k.MipLinear = !k.MipLinear; }, "PicaTextureKey MipLinear mismatch");
+    mutate([](PicaTextureKey& k) { k.LodBiasRaw = static_cast<int16_t>(k.LodBiasRaw + 1); },
+           "PicaTextureKey LodBiasRaw mismatch");
+    mutate([](PicaTextureKey& k) { k.MinMipLevel ^= 1U; }, "PicaTextureKey MinMipLevel mismatch");
+    mutate([](PicaTextureKey& k) { k.MaxMipLevel ^= 1U; }, "PicaTextureKey MaxMipLevel mismatch");
+    Require(textureKey == MakePicaTextureKey(view, 0x1234), "PicaTextureKey exact match");
+  }
   PicaTextureKeyHash textureHash;
   Require(textureHash(textureKey) == textureHash(MakePicaTextureKey(view, 0x1234)), "hash de textura estável");
   auto movedSampler = view;
@@ -798,9 +821,42 @@ void TestUniformDedupCache() {
 
   // 1-slot legacy mode (multiSlot=false, toggled by ab_cycle "caches"):
   // alternating A and B evicts A from slot 0 while keeping B hit-able.
+  PicaUniformDedupCache<4U, 512U> coldSingle;
+  Require(!coldSingle.Find(1U, kInvalid, 512U, a, 512U, 512U, false).Found,
+          "1-slot cold cache rejects before allocation");
   cache.Remember(4U, 0x8000U, 512U, 512U, a, 512U, false);
   Require(cache.Find(4U, kInvalid, 512U, a, 512U, 512U, false).Found,
           "1-slot mode hits most recent entry A");
+  Require(!cache.Find(5U, kInvalid, 512U, a, 512U, 512U, false).Found,
+          "1-slot mode rejects mismatched frame");
+  Require(!cache.Find(4U, kInvalid, 256U, a, 256U, 256U, false).Found,
+          "1-slot mode rejects mismatched blockBytes");
+  // Differences solely at quarter-point (offset 128) or equal flips at mid (256) + quarter (128) reject cleanly.
+  std::array<uint8_t, 512U> diffQuarter = a;
+  diffQuarter[128] ^= 0xAAU;
+  Require(!cache.Find(4U, kInvalid, 512U, diffQuarter, 512U, 512U, false).Found,
+          "quarter-point mismatch rejects");
+  std::array<uint8_t, 512U> diffMidAndQuarter = a;
+  diffMidAndQuarter[128] ^= 0x55U;
+  diffMidAndQuarter[256] ^= 0x55U;
+  Require(!cache.Find(4U, kInvalid, 512U, diffMidAndQuarter, 512U, 512U, false).Found,
+          "identical mid and quarter-point flip still rejects");
+  // Small send around the 40-byte quarter-point threshold.
+  std::array<uint8_t, 40U> smallBuf{};
+  for (size_t i = 0; i < smallBuf.size(); ++i) smallBuf[i] = static_cast<uint8_t>(i + 3U);
+  cache.Remember(6U, 0xA000U, 256U, 40U, smallBuf, 40U, false);
+  Require(cache.Find(6U, kInvalid, 40U, smallBuf, 40U, 256U, false).Found,
+          "40-byte exact send hits");
+  auto smallDiff = smallBuf;
+  smallDiff[8] ^= 0x01U;
+  Require(!cache.Find(6U, kInvalid, 40U, smallDiff, 40U, 256U, false).Found,
+          "40-byte quarter-point mismatch rejects");
+  // Overflow prefix reuse still works under multiSlot=false when main payloads are null.
+  PicaUniformDedupCache<4U, 256U, 640U> ovSingle;
+  ovSingle.Remember(1U, 0xB000U, 768U, 600U, big, 600U, false);
+  const auto hitOvSingle = ovSingle.Find(1U, kInvalid, 600U, big, 200U, 256U, false);
+  Require(hitOvSingle.Found && hitOvSingle.Address == 0xB000U,
+          "overflow prefix reuse works in 1-slot mode when main payloads are null");
   cache.Remember(4U, 0x9000U, 256U, 512U, b, 256U, false);
   Require(!cache.Find(4U, kInvalid, 512U, a, 512U, 512U, false).Found,
           "1-slot mode evicts A once B is recorded");

@@ -124,7 +124,27 @@ struct PicaTextureKey {
     uint8_t MinMipLevel = 0;
     uint8_t MaxMipLevel = 0;
 
-    bool operator==(const PicaTextureKey&) const = default;
+    constexpr bool operator==(const PicaTextureKey& other) const noexcept {
+        if (ContentHash != other.ContentHash) {
+            return false;
+        }
+        const uint32_t diff =
+            (PhysicalAddress ^ other.PhysicalAddress) |
+            (static_cast<uint32_t>(Width) ^ static_cast<uint32_t>(other.Width)) |
+            (static_cast<uint32_t>(Height) ^ static_cast<uint32_t>(other.Height)) |
+            (static_cast<uint32_t>(Format) ^ static_cast<uint32_t>(other.Format)) |
+            (static_cast<uint32_t>(Type) ^ static_cast<uint32_t>(other.Type)) |
+            (static_cast<uint32_t>(WrapS) ^ static_cast<uint32_t>(other.WrapS)) |
+            (static_cast<uint32_t>(WrapT) ^ static_cast<uint32_t>(other.WrapT)) |
+            (static_cast<uint32_t>(MinLinear) ^ static_cast<uint32_t>(other.MinLinear)) |
+            (static_cast<uint32_t>(MagLinear) ^ static_cast<uint32_t>(other.MagLinear)) |
+            (static_cast<uint32_t>(MipLinear) ^ static_cast<uint32_t>(other.MipLinear)) |
+            (static_cast<uint32_t>(static_cast<uint16_t>(LodBiasRaw)) ^
+             static_cast<uint32_t>(static_cast<uint16_t>(other.LodBiasRaw))) |
+            (static_cast<uint32_t>(MinMipLevel) ^ static_cast<uint32_t>(other.MinMipLevel)) |
+            (static_cast<uint32_t>(MaxMipLevel) ^ static_cast<uint32_t>(other.MaxMipLevel));
+        return diff == 0U;
+    }
 };
 
 struct PicaTextureKeyHash {
@@ -732,6 +752,21 @@ class PicaUniformDedupCache {
         if (send > bytes.size()) {
             return {};
         }
+        const bool checkMain = send <= MaxBytes && mPayloads != nullptr;
+        bool checkOverflow = false;
+        if constexpr (OverflowMaxBytes > 0U) {
+            checkOverflow = send <= OverflowMaxBytes && mOverflow != nullptr;
+        }
+        if (!checkMain && !checkOverflow) {
+            return {};
+        }
+        if (!multiSlot && !checkOverflow) {
+            const SlotMeta& meta = mMeta[0];
+            if (meta.Frame != frame || meta.Address == invalidAddress || meta.BlockBytes != blockBytes ||
+                meta.SentBytes < send || meta.BoundSize < size) {
+                return {};
+            }
+        }
         uint64_t headB = 0U;
         uint64_t probeB = 0U;
         uint64_t midB = 0U;
@@ -741,6 +776,11 @@ class PicaUniformDedupCache {
             std::memcpy(&tailB, bytes.data() + (send - 8U), 8U);
             if (send >= 24U) {
                 std::memcpy(&midB, bytes.data() + ((send >> 1U) & ~size_t{7U}), 8U);
+                if (send >= 40U) {
+                    uint64_t quarterB = 0U;
+                    std::memcpy(&quarterB, bytes.data() + ((send >> 2U) & ~size_t{7U}), 8U);
+                    midB ^= std::rotl(quarterB, 17);
+                }
             }
             if (send >= 88U) {
                 std::memcpy(&probeB, bytes.data() + 80U, 8U);
@@ -778,7 +818,7 @@ class PicaUniformDedupCache {
             }
             return std::memcmp(payload, bytes.data(), send) == 0;
         };
-        if (send <= MaxBytes && mPayloads != nullptr) {
+        if (checkMain) {
             const auto& payloads = *mPayloads;
             if (!multiSlot) {
                 if (matches(mMeta[0], payloads[0].data())) {
@@ -798,8 +838,7 @@ class PicaUniformDedupCache {
             }
         }
         if constexpr (OverflowMaxBytes > 0U) {
-            if (send <= OverflowMaxBytes && mOverflow != nullptr &&
-                matches(mOverflow->Meta, mOverflow->Bytes.data())) {
+            if (checkOverflow && matches(mOverflow->Meta, mOverflow->Bytes.data())) {
                 return {mOverflow->Meta.Address, mOverflow->Meta.BoundSize, true};
             }
         }
@@ -825,7 +864,14 @@ class PicaUniformDedupCache {
                 std::memcpy(&meta.HeadWord, bytes.data(), 8U);
                 std::memcpy(&meta.ExactTailWord, bytes.data() + (copy - 8U), 8U);
                 if (copy >= 24U) {
-                    std::memcpy(&meta.ExactMidWord, bytes.data() + ((copy >> 1U) & ~size_t{7U}), 8U);
+                    uint64_t mid = 0U;
+                    std::memcpy(&mid, bytes.data() + ((copy >> 1U) & ~size_t{7U}), 8U);
+                    if (copy >= 40U) {
+                        uint64_t quarter = 0U;
+                        std::memcpy(&quarter, bytes.data() + ((copy >> 2U) & ~size_t{7U}), 8U);
+                        mid ^= std::rotl(quarter, 17);
+                    }
+                    meta.ExactMidWord = mid;
                 }
                 if (copy >= 88U) {
                     std::memcpy(&meta.ProbeWord, bytes.data() + 80U, 8U);
@@ -877,6 +923,7 @@ class PicaUniformDedupCache {
         uint64_t ExactMidWord = 0U;
         uint64_t ExactTailWord = 0U;
     };
+    static_assert(sizeof(SlotMeta) == 64U);
 
     struct OverflowSlot {
         SlotMeta Meta{};
