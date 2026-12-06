@@ -265,8 +265,12 @@ bool WithSm3dlPicaVulkanDrawView(
                                            : plan.FragmentShader.Uniforms;
     const auto& viewport =
         overrides != nullptr && overrides->Viewport != nullptr ? *overrides->Viewport : plan.State.Viewport;
-    const auto& vertexBindings =
-        overrides != nullptr && overrides->VertexBindings != nullptr ? *overrides->VertexBindings : plan.VertexBindings;
+    const std::span<const Sm3dlPicaVulkanVertexBinding> vertexBindings =
+        overrides != nullptr && overrides->VertexBindings != nullptr
+            ? std::span<const Sm3dlPicaVulkanVertexBinding>(
+                  *overrides->VertexBindings)
+            : std::span<const Sm3dlPicaVulkanVertexBinding>(
+                  plan.VertexBindings.data(), plan.VertexBindings.size());
     const auto& blendConstantColor = overrides != nullptr && overrides->BlendConstantColor != nullptr
                                          ? *overrides->BlendConstantColor
                                          : plan.State.OutputMerger.Blend.ConstantColor;

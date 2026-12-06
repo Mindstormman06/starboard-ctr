@@ -677,7 +677,7 @@ const Sm3dlPicaVulkanVertexBinding* FindVertexBinding(
     return found != plan.VertexBindings.end() ? &*found : nullptr;
 }
 
-Sm3dlPicaVulkanVertexBinding* FindVertexBinding(std::vector<Sm3dlPicaVulkanVertexBinding>& bindings, uint8_t binding) {
+Sm3dlPicaVulkanVertexBinding* FindVertexBinding(std::span<Sm3dlPicaVulkanVertexBinding> bindings, uint8_t binding) {
     const auto found = std::find_if(bindings.begin(), bindings.end(),
         [binding](const auto& candidate) {
             return candidate.Binding == binding;
@@ -799,7 +799,7 @@ bool InterpolateVertexValues(
     const Sm3dlPicaVulkanDrawPlan& previous,
     const Sm3dlPicaVulkanDrawPlan& current, float alpha,
     Sm3dlPicaVertexInputRate inputRate,
-    std::vector<Sm3dlPicaVulkanVertexBinding>& outputBindings) {
+    std::span<Sm3dlPicaVulkanVertexBinding> outputBindings) {
     bool interpolated = false;
     for (const auto& attribute : current.VertexAttributes) {
         if (attribute.Format == Sm3dlPicaVertexFormat::UnsignedByte ||
@@ -1547,12 +1547,19 @@ bool HaveMatchingStructuralLayout(const Sm3dlPicaVulkanDrawPlan& previous,
         return false;
     }
     static_assert(sizeof(Sm3dlPicaVulkanVertexAttribute) == 6U);
-    if (!previous.VertexAttributes.empty() &&
-        std::memcmp(previous.VertexAttributes.data(),
-                    current.VertexAttributes.data(),
-                    previous.VertexAttributes.size() *
-                        sizeof(Sm3dlPicaVulkanVertexAttribute)) != 0) {
-        return false;
+    if (!previous.VertexAttributes.empty()) {
+        const size_t attrCount = previous.VertexAttributes.size();
+        const bool sameAttrs =
+            attrCount == 16U
+                ? Sm3dlPicaBytesEqualFixed16<96U>(
+                      previous.VertexAttributes.data(),
+                      current.VertexAttributes.data())
+                : std::memcmp(previous.VertexAttributes.data(),
+                              current.VertexAttributes.data(),
+                              attrCount * sizeof(Sm3dlPicaVulkanVertexAttribute)) == 0;
+        if (!sameAttrs) {
+            return false;
+        }
     }
     for (size_t index = 0; index < previous.VertexBindings.size(); ++index) {
         const auto& left = previous.VertexBindings[index];
@@ -1625,12 +1632,19 @@ bool HaveMatchingPipelineLayout(const Sm3dlPicaVulkanDrawPlan& previous,
         return false;
     }
     static_assert(sizeof(Sm3dlPicaVulkanVertexAttribute) == 6U);
-    if (!previous.VertexAttributes.empty() &&
-        std::memcmp(previous.VertexAttributes.data(),
-                    current.VertexAttributes.data(),
-                    previous.VertexAttributes.size() *
-                        sizeof(Sm3dlPicaVulkanVertexAttribute)) != 0) {
-        return false;
+    if (!previous.VertexAttributes.empty()) {
+        const size_t attrCount = previous.VertexAttributes.size();
+        const bool sameAttrs =
+            attrCount == 16U
+                ? Sm3dlPicaBytesEqualFixed16<96U>(
+                      previous.VertexAttributes.data(),
+                      current.VertexAttributes.data())
+                : std::memcmp(previous.VertexAttributes.data(),
+                              current.VertexAttributes.data(),
+                              attrCount * sizeof(Sm3dlPicaVulkanVertexAttribute)) == 0;
+        if (!sameAttrs) {
+            return false;
+        }
     }
     for (size_t index = 0; index < previous.VertexBindings.size(); ++index) {
         const auto& left = previous.VertexBindings[index];
@@ -3463,12 +3477,12 @@ AnalyzeVisualTransitionWithMatching(const Sm3dlPicaVisualFrame& previous, const 
                                       layout.ModelFirstUniform + 3U <= prevFloats.size() &&
                                       layout.ProjectionFirstUniform + 4U <= prevFloats.size();
                 if (inBounds && cameraMemo.Valid && cameraMemo.Layout == layout &&
-                    std::memcmp(cameraMemo.PrevView.data(), &prevFloats[layout.ViewFirstUniform], 3U * 16U) == 0 &&
-                    std::memcmp(cameraMemo.PrevModel.data(), &prevFloats[layout.ModelFirstUniform], 3U * 16U) == 0 &&
-                    std::memcmp(cameraMemo.CurView.data(), &curFloats[layout.ViewFirstUniform], 3U * 16U) == 0 &&
-                    std::memcmp(cameraMemo.CurModel.data(), &curFloats[layout.ModelFirstUniform], 3U * 16U) == 0 &&
-                    std::memcmp(cameraMemo.PrevProj.data(), &prevFloats[layout.ProjectionFirstUniform], 4U * 16U) == 0 &&
-                    std::memcmp(cameraMemo.CurProj.data(), &curFloats[layout.ProjectionFirstUniform], 4U * 16U) == 0) {
+                    Sm3dlPicaBytesEqualFixed16<48U>(cameraMemo.PrevView.data(), &prevFloats[layout.ViewFirstUniform]) &&
+                    Sm3dlPicaBytesEqualFixed16<48U>(cameraMemo.PrevModel.data(), &prevFloats[layout.ModelFirstUniform]) &&
+                    Sm3dlPicaBytesEqualFixed16<48U>(cameraMemo.CurView.data(), &curFloats[layout.ViewFirstUniform]) &&
+                    Sm3dlPicaBytesEqualFixed16<48U>(cameraMemo.CurModel.data(), &curFloats[layout.ModelFirstUniform]) &&
+                    Sm3dlPicaBytesEqualFixed16<64U>(cameraMemo.PrevProj.data(), &prevFloats[layout.ProjectionFirstUniform]) &&
+                    Sm3dlPicaBytesEqualFixed16<64U>(cameraMemo.CurProj.data(), &curFloats[layout.ProjectionFirstUniform])) {
                     camera = cameraMemo.Result;
                 } else {
                     camera = Fast::Renderer3ds::MeasurePicaRigidViewTemporalDelta(layout, prevFloats, curFloats);
@@ -8205,10 +8219,10 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if (inBounds && carryMemo.Valid &&
             carryMemo.ViewFirst == layout->ViewFirstUniform &&
             carryMemo.ModelFirst == layout->ModelFirstUniform &&
-            std::memcmp(carryMemo.PrevView.data(), &prevFloats[layout->ViewFirstUniform], 3U * 16U) == 0 &&
-            std::memcmp(carryMemo.PrevModel.data(), &prevFloats[layout->ModelFirstUniform], 3U * 16U) == 0 &&
-            std::memcmp(carryMemo.CurView.data(), &curFloats[layout->ViewFirstUniform], 3U * 16U) == 0 &&
-            std::memcmp(carryMemo.CurModel.data(), &curFloats[layout->ModelFirstUniform], 3U * 16U) == 0) {
+            Sm3dlPicaBytesEqualFixed16<48U>(carryMemo.PrevView.data(), &prevFloats[layout->ViewFirstUniform]) &&
+            Sm3dlPicaBytesEqualFixed16<48U>(carryMemo.PrevModel.data(), &prevFloats[layout->ModelFirstUniform]) &&
+            Sm3dlPicaBytesEqualFixed16<48U>(carryMemo.CurView.data(), &curFloats[layout->ViewFirstUniform]) &&
+            Sm3dlPicaBytesEqualFixed16<48U>(carryMemo.CurModel.data(), &curFloats[layout->ModelFirstUniform])) {
             if (carryMemo.HasDelta) {
                 carry.Candidates.push_back({carryMemo.Delta, static_cast<uint32_t>(c)});
             }

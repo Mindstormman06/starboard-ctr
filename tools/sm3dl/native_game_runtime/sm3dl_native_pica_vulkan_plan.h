@@ -243,8 +243,8 @@ struct Sm3dlPicaVulkanVertexBinding {
         Sm3dlPicaVertexInputRate::PerVertex;
     std::vector<uint8_t> Bytes;
     std::shared_ptr<const std::vector<uint8_t>> SharedBytes;
-    uint32_t SourcePhysicalAddress = 0;
     uint64_t ContentVersion = 0;
+    uint32_t SourcePhysicalAddress = 0;
     bool ContentVersionAvailable = false;
 
     [[nodiscard]] std::span<const uint8_t> ResolvedBytes() const {
@@ -274,12 +274,12 @@ struct Sm3dlPicaVulkanVertexAttribute {
 struct Sm3dlPicaVulkanTextureBinding {
     uint8_t Slot = 0;
     Sm3dlPicaTextureState State;
+    bool NativeContentHashAvailable = false;
+    bool NativeBaseLevelContentHashAvailable = false;
     std::vector<uint8_t> NativeBytes;
     std::shared_ptr<const std::vector<uint8_t>> SharedNativeBytes;
     uint64_t NativeContentHash = 0;
-    bool NativeContentHashAvailable = false;
     uint64_t NativeBaseLevelContentHash = 0;
-    bool NativeBaseLevelContentHashAvailable = false;
     // Explicit producers of this binding's bytes, carried from the immutable
     // draw snapshot. Empty for an ordinary CPU-owned texture; never derived
     // from a hash or from an absent hash.
@@ -623,11 +623,13 @@ struct Sm3dlPicaVulkanDrawPlan {
         if (SharedIndexBytes != nullptr) SharedIndexBytes.reset();
         if (LightingLuts != nullptr) LightingLuts.reset();
         if (!VertexBindings.empty()) VertexBindings.clear();
+        VertexBindings.shrink_to_fit();
         if (IndexBytes.capacity() != 0U) {
             IndexBytes.clear();
             IndexBytes.shrink_to_fit();
         }
         if (!Textures.empty()) Textures.clear();
+        Textures.shrink_to_fit();
         VertexAttributes.clear();
         if (!HasKnownDefaultLightBinding() && !HasUninitializedLightBinding()) {
             if (LightBinding.ScenePoints != nullptr) LightBinding.ScenePoints.reset();
@@ -686,9 +688,9 @@ struct Sm3dlPicaVulkanDrawPlan {
     std::shared_ptr<const std::string> SharedUberFragmentShaderSource;
     std::shared_ptr<const std::vector<uint8_t>> SharedIndexBytes;
     std::shared_ptr<const Sm3dlPicaLightingLutState> LightingLuts;
-    std::vector<Sm3dlPicaVulkanVertexBinding> VertexBindings;
     std::vector<uint8_t> IndexBytes;
-    std::vector<Sm3dlPicaVulkanTextureBinding> Textures;
+    Sm3dlPicaSmallVector<Sm3dlPicaVulkanVertexBinding, 2> VertexBindings;
+    Sm3dlPicaSmallVector<Sm3dlPicaVulkanTextureBinding, 2> Textures;
 
     // Block 3: decoded PICA draw state written by FillDeferredPlan.
     Sm3dlPicaDecodedDrawState State;

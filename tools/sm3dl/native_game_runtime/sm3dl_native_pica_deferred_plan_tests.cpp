@@ -1066,6 +1066,75 @@ void TestDeferredMetaTrackingAndCopyInvalidation() {
     }
 }
 
+void TestSmallVectorSpillAndFreshPlanAllocations() {
+    Sm3dlPicaVulkanShaderSourceCache cache;
+    Sm3dlPicaDeferredPlanBuilder builder(cache);
+    std::string error;
+
+    // Warm shader cache, then build into a brand-new plan: neither
+    // VertexBindings nor Textures should allocate on the heap for <=2 entries.
+    for (bool textured : {false, true}) {
+        const auto source = MakeSubmission(4100U, 1U, 0x1F000000U, textured);
+        auto warm = source;
+        Sm3dlPicaVulkanDrawPlan warmPlan;
+        Require(builder.Build(warm, warmPlan, &error), error);
+
+        auto sub = source;
+        Sm3dlPicaVulkanDrawPlan freshPlan;
+        const uint64_t before = gAllocations.load();
+        Require(builder.Build(sub, freshPlan, &error), error);
+        const uint64_t spent = gAllocations.load() - before;
+        Require(spent == 0U,
+                "warm fresh plan build should not heap-allocate bindings or textures");
+    }
+
+    // Spill VertexBindings and Textures past inline capacity (2), verify copy,
+    // move, resize(), and ReleasePayloads() shrink_to_fit() back to inline.
+    Sm3dlPicaVulkanDrawPlan plan;
+    for (uint8_t i = 0; i < 4U; ++i) {
+        Sm3dlPicaVulkanVertexBinding vb;
+        vb.Binding = i;
+        vb.ByteStride = static_cast<uint16_t>(16U + i * 4U);
+        vb.Bytes = {i, static_cast<uint8_t>(i + 1U)};
+        plan.VertexBindings.push_back(std::move(vb));
+    }
+    for (uint8_t i = 0; i < 3U; ++i) {
+        Sm3dlPicaVulkanTextureBinding tb;
+        tb.Slot = i;
+        tb.State.Enabled = true;
+        tb.State.Width = static_cast<uint16_t>(8U << i);
+        tb.NativeBytes = {i, static_cast<uint8_t>(i + 10U)};
+        plan.Textures.push_back(std::move(tb));
+    }
+    Require(plan.VertexBindings.size() == 4U && plan.VertexBindings.capacity() >= 4U &&
+                plan.Textures.size() == 3U && plan.Textures.capacity() >= 3U,
+            "SmallVector failed to spill beyond inline capacity");
+
+    Sm3dlPicaVulkanDrawPlan copied = plan;
+    Require(copied.VertexBindings.size() == 4U && copied.VertexBindings[3].Binding == 3U &&
+                copied.VertexBindings[3].Bytes[1] == 4U &&
+                copied.Textures.size() == 3U && copied.Textures[2].Slot == 2U &&
+                copied.Textures[2].State.Width == 32U,
+            "SmallVector spill copy corrupted elements");
+
+    Sm3dlPicaVulkanDrawPlan moved = std::move(copied);
+    Require(moved.VertexBindings.size() == 4U && moved.VertexBindings[2].Binding == 2U &&
+                moved.Textures.size() == 3U && moved.Textures[1].Slot == 1U,
+            "SmallVector spill move corrupted elements");
+
+    moved.VertexBindings.resize(2U);
+    Require(moved.VertexBindings.size() == 2U && moved.VertexBindings[1].Binding == 1U,
+            "SmallVector shrink resize failed");
+    moved.VertexBindings.resize(5U);
+    Require(moved.VertexBindings.size() == 5U && moved.VertexBindings[4].Binding == 0U,
+            "SmallVector grow resize failed");
+
+    moved.ReleasePayloads();
+    Require(moved.VertexBindings.empty() && moved.VertexBindings.capacity() == 2U &&
+                moved.Textures.empty() && moved.Textures.capacity() == 2U,
+            "ReleasePayloads should shrink spilled SmallVectors back to inline storage");
+}
+
 int main() {
     TestPlanBuildAllocations();
     TestResolvedFrameOutlivesItsBatch(true);
@@ -1078,6 +1147,7 @@ int main() {
     TestPrecomputedAndMixedStrictIdentities();
     TestWholeBatchSwapAndFallback();
     TestDeferredMetaTrackingAndCopyInvalidation();
+    TestSmallVectorSpillAndFreshPlanAllocations();
     std::cout << "sm3dl_native_pica_deferred_plan_tests: ok\n";
     return 0;
 }

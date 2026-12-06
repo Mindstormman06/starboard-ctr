@@ -115,10 +115,21 @@ class CanonicalHashBuilder {
         mHash = CanonicalHashDetail::AppendWord(mHash, value);
     }
 
-    void AppendU64(uint64_t value) {
-        for (uint32_t shift = 0; shift < 64U; shift += 8U) {
-            AppendU8(static_cast<uint8_t>(value >> shift));
+    void AppendU64(uint64_t value) noexcept {
+        if (value == 0U) {
+            mHash *= kFnvPrimePowers[8];
+            return;
         }
+        uint64_t h = mHash;
+        h = (h ^ static_cast<uint8_t>(value)) * kFnvPrime;
+        h = (h ^ static_cast<uint8_t>(value >> 8U)) * kFnvPrime;
+        h = (h ^ static_cast<uint8_t>(value >> 16U)) * kFnvPrime;
+        h = (h ^ static_cast<uint8_t>(value >> 24U)) * kFnvPrime;
+        h = (h ^ static_cast<uint8_t>(value >> 32U)) * kFnvPrime;
+        h = (h ^ static_cast<uint8_t>(value >> 40U)) * kFnvPrime;
+        h = (h ^ static_cast<uint8_t>(value >> 48U)) * kFnvPrime;
+        h = (h ^ static_cast<uint8_t>(value >> 56U)) * kFnvPrime;
+        mHash = h;
     }
 
     void AppendS16(int16_t value) {
@@ -264,47 +275,68 @@ uint64_t BuildRasterStateId(const Sm3dlPicaDrawPacket& packet,
     hash.AppendU8(static_cast<uint8_t>(state.Topology));
     hash.AppendU8(static_cast<uint8_t>(state.CullMode));
     hash.AppendU8(state.VertexInput.AttributeCount);
+    size_t zeroRun = 0U;
     for (const auto& attribute : state.VertexInput.Attributes) {
         const uint8_t fmt = static_cast<uint8_t>(attribute.Format);
         const uint8_t cnt = attribute.ComponentCount;
         const uint8_t def = attribute.Default ? 1U : 0U;
         if ((fmt | cnt | def) == 0U) {
-            hash.AppendZeroBytes(3U);
+            zeroRun += 3U;
         } else {
+            if (zeroRun != 0U) {
+                hash.AppendZeroBytes(zeroRun);
+                zeroRun = 0U;
+            }
             hash.AppendU8(fmt);
             hash.AppendU8(cnt);
             hash.AppendU8(def);
         }
     }
-    static constexpr std::array<uint8_t, 12> kZeroComponents{};
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, ComponentCount) ==
+                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 1U);
+    static_assert(offsetof(Sm3dlPicaVertexLoaderState, Components) ==
+                  offsetof(Sm3dlPicaVertexLoaderState, ByteStride) + 2U);
     for (const auto& loader : state.VertexInput.Loaders) {
-        const bool componentsZero =
-            std::memcmp(loader.Components.data(), kZeroComponents.data(), 12U) == 0;
-        if (loader.ByteStride == 0U && loader.ComponentCount == 0U && componentsZero) {
-            hash.AppendZeroBytes(14U);
+        uint64_t lo = 0U;
+        uint64_t hi = 0U;
+        std::memcpy(&lo, &loader.ByteStride, 8U);
+        std::memcpy(&hi, &loader.ByteStride + 6U, 8U);
+        hi >>= 16U;
+        if ((lo | hi) == 0U) {
+            zeroRun += 14U;
+            continue;
+        }
+        if (zeroRun != 0U) {
+            hash.AppendZeroBytes(zeroRun);
+            zeroRun = 0U;
+        }
+        hash.AppendU8(loader.ByteStride);
+        hash.AppendU8(loader.ComponentCount);
+        if (((lo >> 16U) | hi) == 0U) {
+            zeroRun += 12U;
         } else {
-            hash.AppendU8(loader.ByteStride);
-            hash.AppendU8(loader.ComponentCount);
-            if (componentsZero) {
-                hash.AppendZeroBytes(12U);
-            } else {
-                const size_t active = std::min<size_t>(loader.ComponentCount, 12U);
-                for (size_t c = 0; c < active; ++c) {
-                    hash.AppendU8(loader.Components[c]);
+            const size_t active = std::min<size_t>(loader.ComponentCount, 12U);
+            for (size_t c = 0; c < active; ++c) {
+                hash.AppendU8(loader.Components[c]);
+            }
+            const size_t tail = 12U - active;
+            if (tail != 0U) {
+                uint8_t tailOr = 0U;
+                for (size_t c = active; c < 12U; ++c) {
+                    tailOr |= loader.Components[c];
                 }
-                const size_t tail = 12U - active;
-                if (tail != 0U) {
-                    if (std::memcmp(loader.Components.data() + active,
-                                    kZeroComponents.data(), tail) == 0) {
-                        hash.AppendZeroBytes(tail);
-                    } else {
-                        for (size_t c = active; c < 12U; ++c) {
-                            hash.AppendU8(loader.Components[c]);
-                        }
+                if (tailOr == 0U) {
+                    zeroRun += tail;
+                } else {
+                    for (size_t c = active; c < 12U; ++c) {
+                        hash.AppendU8(loader.Components[c]);
                     }
                 }
             }
         }
+    }
+    if (zeroRun != 0U) {
+        hash.AppendZeroBytes(zeroRun);
     }
     hash.AppendBool(state.VertexInput.Indexed);
     hash.AppendBool(state.VertexInput.IndicesAre16Bit);
@@ -346,8 +378,14 @@ uint64_t BuildRasterStateId(const Sm3dlPicaDrawPacket& packet,
     }
     // Preserve raw output-merger encodings as a collision guard while the
     // decoded contract grows to cover remaining PICA modes.
-    for (uint16_t reg = 0x100U; reg <= 0x107U; ++reg) {
-        hash.AppendU32(packet.Registers[reg]);
+    const uint32_t* const page8 = packet.Registers.PageData(0x100U >> 5U);
+    for (size_t reg = 0U; reg < 8U; ++reg) {
+        const uint32_t word = page8[reg];
+        if (word == 0U) {
+            hash.AppendZeroBytes(4U);
+        } else {
+            hash.AppendU32(word);
+        }
     }
     return hash.Finish();
 }

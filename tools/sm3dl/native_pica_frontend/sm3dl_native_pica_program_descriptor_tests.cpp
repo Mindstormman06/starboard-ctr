@@ -204,12 +204,173 @@ void TestIncrementalRegisterFileHash() {
     std::cout << "register-file ID: 3000 incremental draws match full hashes\n";
 }
 
+void TestRasterAndPipelineIdDifferential() {
+    using namespace Sm3dlNativeGame;
+    const auto refRaster = [](const Sm3dlPicaDrawPacket& packet,
+                              const Sm3dlPicaDecodedDrawState& state) {
+        uint64_t hash = 1469598103934665603ULL;
+        const auto appendU8 = [&](uint8_t byte) {
+            hash = (hash ^ byte) * 1099511628211ULL;
+        };
+        const auto appendBool = [&](bool value) {
+            appendU8(value ? 1U : 0U);
+        };
+        const auto appendU32 = [&](uint32_t word) {
+            for (unsigned shift = 0; shift < 32U; shift += 8U) {
+                appendU8(static_cast<uint8_t>(word >> shift));
+            }
+        };
+        constexpr std::string_view domain = "sm3dl.pica.raster_state";
+        appendU32(kSm3dlPicaProgramDescriptorSchemaVersion);
+        appendU32(static_cast<uint32_t>(domain.size()));
+        for (const char c : domain) appendU8(static_cast<uint8_t>(c));
+        appendU8(static_cast<uint8_t>(state.Topology));
+        appendU8(static_cast<uint8_t>(state.CullMode));
+        appendU8(state.VertexInput.AttributeCount);
+        for (const auto& attr : state.VertexInput.Attributes) {
+            appendU8(static_cast<uint8_t>(attr.Format));
+            appendU8(attr.ComponentCount);
+            appendBool(attr.Default);
+        }
+        for (const auto& loader : state.VertexInput.Loaders) {
+            appendU8(loader.ByteStride);
+            appendU8(loader.ComponentCount);
+            for (const uint8_t comp : loader.Components) appendU8(comp);
+        }
+        appendBool(state.VertexInput.Indexed);
+        appendBool(state.VertexInput.IndicesAre16Bit);
+        appendU8(state.Framebuffer.ColorFormat);
+        appendU8(state.Framebuffer.DepthFormat);
+        appendBool(state.Framebuffer.Flipped);
+        appendBool(state.Framebuffer.ColorWriteEnabled);
+        appendBool(state.Framebuffer.DepthStencilWriteEnabled);
+        appendU8(static_cast<uint8_t>(state.Scissor.Mode));
+        appendU8(state.OutputMerger.FragmentOperationMode);
+        appendU8(state.OutputMerger.ColorWriteMask);
+        appendU8(static_cast<uint8_t>(state.OutputMerger.LogicOperation));
+        appendBool(state.OutputMerger.Depth.TestEnabled);
+        appendBool(state.OutputMerger.Depth.WriteEnabled);
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Depth.Compare));
+        appendBool(state.OutputMerger.Stencil.Enabled);
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Stencil.Compare));
+        appendU8(state.OutputMerger.Stencil.CompareMask);
+        appendU8(state.OutputMerger.Stencil.WriteMask);
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Stencil.Fail));
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Stencil.DepthFail));
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Stencil.Pass));
+        appendBool(state.OutputMerger.Blend.Enabled);
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Blend.ColorEquation));
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Blend.AlphaEquation));
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Blend.SourceColor));
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Blend.DestinationColor));
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Blend.SourceAlpha));
+        appendU8(static_cast<uint8_t>(state.OutputMerger.Blend.DestinationAlpha));
+        for (const auto& texture : state.Textures) {
+            appendU8(texture.WrapS);
+            appendU8(texture.WrapT);
+            appendBool(texture.MinLinear);
+            appendBool(texture.MagLinear);
+        }
+        for (uint16_t reg = 0x100U; reg <= 0x107U; ++reg) {
+            appendU32(packet.Registers[reg]);
+        }
+        return hash == 0U ? 1U : hash;
+    };
+    const auto refPipeline = [](uint64_t vId, uint64_t fId, uint64_t rId) {
+        uint64_t hash = 1469598103934665603ULL;
+        const auto appendU8 = [&](uint8_t byte) {
+            hash = (hash ^ byte) * 1099511628211ULL;
+        };
+        const auto appendU32 = [&](uint32_t word) {
+            for (unsigned shift = 0; shift < 32U; shift += 8U) {
+                appendU8(static_cast<uint8_t>(word >> shift));
+            }
+        };
+        const auto appendU64 = [&](uint64_t word) {
+            for (unsigned shift = 0; shift < 64U; shift += 8U) {
+                appendU8(static_cast<uint8_t>(word >> shift));
+            }
+        };
+        constexpr std::string_view domain = "sm3dl.pica.pipeline";
+        appendU32(kSm3dlPicaProgramDescriptorSchemaVersion);
+        appendU32(static_cast<uint32_t>(domain.size()));
+        for (const char c : domain) appendU8(static_cast<uint8_t>(c));
+        appendU64(vId);
+        appendU64(fId);
+        appendU64(rId);
+        return hash == 0U ? 1U : hash;
+    };
+
+    uint64_t rng = 0xD1B54A32D192ED03ULL;
+    const auto next64 = [&]() -> uint64_t {
+        rng ^= rng >> 12;
+        rng ^= rng << 25;
+        rng ^= rng >> 27;
+        return rng * 0x2545F4914F6CDD1DULL;
+    };
+    for (int i = 0; i < 512; ++i) {
+        Sm3dlPicaDrawPacket packet;
+        Sm3dlPicaDecodedDrawState state;
+        state.VertexInput.AttributeCount = static_cast<uint8_t>(next64() % 17U);
+        for (size_t a = 0; a < state.VertexInput.Attributes.size(); ++a) {
+            if ((next64() & 3U) != 0U) {
+                state.VertexInput.Attributes[a].Format =
+                    static_cast<Sm3dlPicaVertexFormat>(next64() % 4U);
+                state.VertexInput.Attributes[a].ComponentCount =
+                    static_cast<uint8_t>(next64() % 5U);
+                state.VertexInput.Attributes[a].Default = (next64() & 1U) != 0U;
+            }
+        }
+        for (size_t l = 0; l < state.VertexInput.Loaders.size(); ++l) {
+            auto& loader = state.VertexInput.Loaders[l];
+            const uint64_t kind = next64() % 5U;
+            if (kind == 0U) {
+                // all zero
+            } else if (kind == 1U) {
+                // non-zero stride, all-zero components
+                loader.ByteStride = static_cast<uint8_t>(1U + (next64() % 64U));
+            } else if (kind == 2U) {
+                // active prefix non-zero, zero tail
+                loader.ByteStride = 32U;
+                loader.ComponentCount = static_cast<uint8_t>(1U + (next64() % 6U));
+                for (size_t c = 0; c < loader.ComponentCount; ++c) {
+                    loader.Components[c] = static_cast<uint8_t>(next64() % 16U);
+                }
+            } else if (kind == 3U) {
+                // zero active count, non-zero tail component (edge case!)
+                loader.ByteStride = 16U;
+                loader.ComponentCount = static_cast<uint8_t>(next64() % 6U);
+                loader.Components[11] = static_cast<uint8_t>(1U + (next64() % 15U));
+            } else {
+                // non-zero ByteStride/ComponentCount=0 but non-zero middle component
+                loader.Components[next64() % 12U] = static_cast<uint8_t>(1U + (next64() % 15U));
+            }
+        }
+        for (uint16_t reg = 0x100U; reg <= 0x107U; ++reg) {
+            if ((next64() & 1U) != 0U) {
+                packet.Registers[reg] = static_cast<uint32_t>(next64());
+            }
+        }
+        const uint64_t gotRaster = BuildSm3dlPicaCanonicalRasterStateId(packet, state);
+        const uint64_t wantRaster = refRaster(packet, state);
+        Require(gotRaster == wantRaster,
+                "BuildSm3dlPicaCanonicalRasterStateId diverged from bytewise FNV-1a");
+        const uint64_t vId = (i & 3) == 0 ? 0ULL : next64();
+        const uint64_t fId = (i & 7) == 0 ? 0ULL : next64();
+        const uint64_t rId = (i & 15) == 0 ? 0ULL : gotRaster;
+        Require(BuildSm3dlPicaCanonicalPipelineId(vId, fId, rId) ==
+                    refPipeline(vId, fId, rId),
+                "BuildSm3dlPicaCanonicalPipelineId diverged from bytewise FNV-1a");
+    }
+}
+
 } // namespace
 
 int main() {
     using namespace Sm3dlNativeGame;
     TestCanonicalHashZeroRuns();
     TestIncrementalRegisterFileHash();
+    TestRasterAndPipelineIdDifferential();
     auto packet = MakePacket();
     auto state = MakeState();
     const auto baseline = BuildSm3dlPicaCanonicalDrawIdentity(packet, state);
