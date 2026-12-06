@@ -373,10 +373,21 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
         // vertices may have been measured from sample vertices only.
         bool FarOutside = false;
     };
+    struct CompactActiveInputsView {
+        const std::array<float, 4>* Data = nullptr;
+        const uint8_t* ActiveRegs = nullptr;
+        const uint8_t* RegToSlot = nullptr;
+        uint32_t VertexCount = 0;
+        uint16_t ActiveRegMask = 0;
+        uint8_t ActiveRegCount = 0;
+    };
     // cornersOnly: gives up (Known false) at the first vertex that is not on
     // the left or right side of the view.
+    // allowFarProbe: allows the strided far-outside sample shortcut (upper
+    // screen layout panes; disabled for lower-screen Measure() misses where
+    // draws are never parked far outside).
     [[nodiscard]] NdcBounds MeasureNdc(const DrawView& draw, const Sm3dlPicaDecodedDrawState& state,
-                                       bool cornersOnly = false) const;
+                                       bool cornersOnly = false, bool allowFarProbe = true) const;
     // The float uniform components the draw's alpha output is proportional
     // to: per component (x, y, z, w), bit n for row n.
     using UniformComponents = std::array<std::array<uint64_t, 2>, 4>;
@@ -390,7 +401,9 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
         std::array<uint64_t, 2>* uniformReads = nullptr,
         std::vector<std::array<float, 2>>* points = nullptr,
         bool farProbeOnly = false,
-        std::span<const std::array<std::array<float, 4>, 16>> preGathered = {}) const;
+        const CompactActiveInputsView* compactInputs = nullptr,
+        bool allowFarProbe = true,
+        bool* farSampledOut = nullptr) const;
     [[nodiscard]] bool SamplesRawCopy(const Sm3dlPicaDecodedDrawState& state) const noexcept;
     [[nodiscard]] bool SamplesWithheldRawCopy(const std::array<uint32_t, 0x300>& registers) const noexcept;
     bool FlushWithheldRawCopies(std::string* error = nullptr);
@@ -520,7 +533,6 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
     mutable size_t mDefaultAttrCompactLimit = 2048U;
     mutable size_t mFlatDiscreteCompactLimit = 2048U;
     mutable std::vector<std::array<float, 4>> mMeasureActiveInputs;
-    mutable std::vector<std::array<std::array<float, 4>, 16>> mMeasureGathered;
     mutable std::vector<std::array<float, 4>> mFlatActiveInputs;
     mutable const Sm3dlPicaDecodedDrawState* mMeasureGatheredState = nullptr;
     mutable uint32_t mMeasureGatheredVertexCount = 0;

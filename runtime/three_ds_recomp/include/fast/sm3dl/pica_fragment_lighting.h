@@ -117,7 +117,8 @@ struct PicaLightingLutEntry {
 [[nodiscard]] const PicaFragmentLightingState& DecodePicaFragmentLighting(
     Renderer3ds::PicaPagedRegisterView registers);
 [[nodiscard]] const PicaFragmentLightingState& DecodePicaFragmentLighting(
-    Renderer3ds::PicaPagedRegisterView registers, uint64_t& dataRevisionOut);
+    Renderer3ds::PicaPagedRegisterView registers, uint64_t& dataRevisionOut,
+    bool* packedFloatsCleanOut = nullptr);
 // Thread-local revision of the [0x140..0x1D9] lighting data returned by the
 // most recent DecodePicaFragmentLighting call on this thread (0 if empty).
 [[nodiscard]] uint64_t LastDecodedPicaFragmentLightingDataRevision() noexcept;

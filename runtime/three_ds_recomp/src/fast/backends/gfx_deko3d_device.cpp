@@ -390,6 +390,7 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     }
     mTimestamps = MakeBlock(DK_MEMBLOCK_ALIGNMENT, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached,
                             "timestamps");
+    mTimestampsGpu = mTimestamps != nullptr ? dkMemBlockGetGpuAddr(mTimestamps) : DK_GPU_ADDR_INVALID;
     if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_sync_check", "rb")) {
         char word[64];
         while (std::fscanf(file, "%63s", word) == 1) {
@@ -568,8 +569,8 @@ void Device::Destroy() noexcept {
             (void)size;
             dkMemBlockDestroy(block);
         }
-        for (DkMemBlock block : slot.StreamBlocks) {
-            dkMemBlockDestroy(block);
+        for (const StreamBlockInfo& info : slot.StreamBlocks) {
+            dkMemBlockDestroy(info.Block);
         }
         slot = FrameSlot{};
     }
@@ -592,6 +593,7 @@ void Device::Destroy() noexcept {
     if (mTimestamps != nullptr) {
         dkMemBlockDestroy(mTimestamps);
         mTimestamps = nullptr;
+        mTimestampsGpu = DK_GPU_ADDR_INVALID;
     }
     gPerfLive.store(false, std::memory_order_release);
     if (mDevice != nullptr) {
@@ -678,6 +680,15 @@ void Device::BeginFrame() {
     }
     slot.StreamBlock = 0;
     slot.StreamUsed = 0;
+    if (!slot.StreamBlocks.empty()) {
+        slot.ActiveStreamCpu = slot.StreamBlocks[0].Cpu;
+        slot.ActiveStreamGpu = slot.StreamBlocks[0].Gpu;
+        slot.ActiveStreamSize = slot.StreamBlocks[0].Size;
+    } else {
+        slot.ActiveStreamCpu = nullptr;
+        slot.ActiveStreamGpu = DK_GPU_ADDR_INVALID;
+        slot.ActiveStreamSize = 0;
+    }
     slot.CommandOverflowUsed = 0;
     // dkCmdBufClear rewinds to the memory fed last (the previous frame's):
     // feed this slot's first chunk explicitly.
@@ -687,7 +698,7 @@ void Device::BeginFrame() {
     mStats.CommandBytes += kCommandChunkBytes;
     if (mTimestamps != nullptr) {
         dkCmdBufReportCounter(mCmd, DkCounter_TimestampPipelineTop,
-                              dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes);
+                              mTimestampsGpu + mSlot * kTimestampSlotBytes);
     }
     slot.MarkCount = 0;
     slot.PartSubmits = 0;
@@ -698,7 +709,7 @@ void Device::BeginFrame() {
     mFrameStartSubmits = mStats.Submits;
 }
 
-void Device::Mark(GpuMark phase) {
+void Device::MarkSlow(GpuMark phase) {
     if (mTimestamps == nullptr || !mFrameOpen || mWindowSlot >= 0) {
         return; // no timer, or after the acquire (the tail has its own pair)
     }
@@ -707,7 +718,7 @@ void Device::Mark(GpuMark phase) {
         return;
     }
     dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
-                          dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes +
+                          mTimestampsGpu + mSlot * kTimestampSlotBytes +
                               (4U + slot.MarkCount) * kTimestampBytes);
     slot.MarkKinds[slot.MarkCount++] = static_cast<uint8_t>(phase);
 }
@@ -756,7 +767,7 @@ bool Device::SubmitTail() {
     // wait is the fence, and a stamp there would count the wait as GPU time.
     if (mTimestamps != nullptr) {
         dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
-                              dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes + 3U * kTimestampBytes);
+                              mTimestampsGpu + mSlot * kTimestampSlotBytes + 3U * kTimestampBytes);
     }
     slot.TailStamped = true;
     Submit();
@@ -770,7 +781,7 @@ const DkImageView& Device::AcquireWindow(AcquireHook hook) {
         // The scene recorded so far goes to the GPU before the wait.
         if (mTimestamps != nullptr) {
             dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
-                                  dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes + kTimestampBytes);
+                                  mTimestampsGpu + mSlot * kTimestampSlotBytes + kTimestampBytes);
         }
         Submit();
         if (hook != nullptr) {
@@ -802,7 +813,7 @@ const DkImageView& Device::AcquireWindow(AcquireHook hook) {
         }
         if (mTimestamps != nullptr) {
             dkCmdBufReportCounter(mCmd, DkCounter_TimestampPipelineTop,
-                                  dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes + 2U * kTimestampBytes);
+                                  mTimestampsGpu + mSlot * kTimestampSlotBytes + 2U * kTimestampBytes);
             mSlots[mSlot].Split = true;
         }
         const uint64_t acquireNs = NowNanoseconds() - begin;
@@ -834,7 +845,7 @@ void Device::EndFrame(AcquireHook hook) {
     if (mTimestamps != nullptr) {
         if (!slot.TailStamped) {
             dkCmdBufReportCounter(mCmd, DkCounter_Timestamp,
-                                  dkMemBlockGetGpuAddr(mTimestamps) + mSlot * kTimestampSlotBytes +
+                                  mTimestampsGpu + mSlot * kTimestampSlotBytes +
                                       3U * kTimestampBytes);
         }
         slot.Timed = true;
@@ -1136,20 +1147,21 @@ void Device::WaitIdle() {
     }
 }
 
-StreamSpan Device::Stream(uint32_t size, uint32_t alignment) {
+StreamSpan Device::StreamSlow(uint32_t size, uint32_t alignment) {
     BeginFrame();
     FrameSlot& slot = mSlots[mSlot];
     alignment = std::max<uint32_t>(alignment, 4U);
     while (true) {
         if (slot.StreamBlock < slot.StreamBlocks.size()) {
-            const uint32_t blockSize = slot.StreamBlockSizes[slot.StreamBlock];
+            const StreamBlockInfo& info = slot.StreamBlocks[slot.StreamBlock];
             const uint32_t offset = AlignUp(slot.StreamUsed, alignment);
-            if (offset + size <= blockSize) {
-                DkMemBlock block = slot.StreamBlocks[slot.StreamBlock];
+            if (offset >= slot.StreamUsed && size <= info.Size && offset <= info.Size - size) {
                 slot.StreamUsed = offset + size;
+                slot.ActiveStreamCpu = info.Cpu;
+                slot.ActiveStreamGpu = info.Gpu;
+                slot.ActiveStreamSize = info.Size;
                 mStats.StreamBytes += size;
-                return {static_cast<uint8_t*>(dkMemBlockGetCpuAddr(block)) + offset,
-                        dkMemBlockGetGpuAddr(block) + offset, size};
+                return {info.Cpu + offset, info.Gpu + offset, size};
             }
             ++slot.StreamBlock;
             slot.StreamUsed = 0;
@@ -1160,8 +1172,8 @@ StreamSpan Device::Stream(uint32_t size, uint32_t alignment) {
         if (block == nullptr) {
             return {};
         }
-        slot.StreamBlocks.push_back(block);
-        slot.StreamBlockSizes.push_back(blockSize);
+        slot.StreamBlocks.push_back(
+            {block, static_cast<uint8_t*>(dkMemBlockGetCpuAddr(block)), dkMemBlockGetGpuAddr(block), blockSize});
         ++mStats.StreamBlocks;
         if (mStats.StreamBlocks > kFramesInFlight) {
             Log("stream memory: slot %u grew to %zu blocks (%u KiB asked)", mSlot, slot.StreamBlocks.size(),
@@ -1264,7 +1276,7 @@ void Device::CollectTimestamps(uint32_t slotIndex) {
     }
 }
 
-bool Device::Checkpoint(const char* what, uint64_t a, uint64_t b) {
+bool Device::CheckpointSlow(const char* what, uint64_t a, uint64_t b) {
     if (!mSyncCheck || mSyncFailed || !mFrameOpen || mQueue == nullptr) {
         return false;
     }

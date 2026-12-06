@@ -13,6 +13,7 @@
 #include "ctr_single_screen.h"
 
 #include "ctr_title_profile.h"
+#include "pica_vertex_program_cpu.h"
 #include "sm3dl_native_a32_memory.h"
 #include "pica_vertex_program_test_assembler.h"
 
@@ -31,6 +32,7 @@
 namespace Sm3dlNativeGame {
 
 struct CtrSingleScreenMeasureTestHook {
+    using Bounds = CtrSingleScreenComposer::NdcBounds;
     static CtrSingleScreenComposer::NdcBounds MeasureNdc(
         const CtrSingleScreenComposer& composer,
         const std::array<uint32_t, 0x300>& registers,
@@ -39,10 +41,11 @@ struct CtrSingleScreenMeasureTestHook {
         const std::array<std::array<float, 4>, 16>& defaultAttrs,
         bool indexed,
         const Sm3dlPicaDecodedDrawState& state,
-        bool cornersOnly) {
+        bool cornersOnly,
+        bool allowFarProbe = true) {
         const CtrSingleScreenComposer::DrawView view{
             registers, shader, floatUniforms, defaultAttrs, indexed, nullptr};
-        return composer.MeasureNdc(view, state, cornersOnly);
+        return composer.MeasureNdc(view, state, cornersOnly, allowFarProbe);
     }
     static CtrSingleScreenComposer::NdcBounds MeasureNdcUncached(
         const CtrSingleScreenComposer& composer,
@@ -52,10 +55,12 @@ struct CtrSingleScreenMeasureTestHook {
         const std::array<std::array<float, 4>, 16>& defaultAttrs,
         bool indexed,
         const Sm3dlPicaDecodedDrawState& state,
-        bool cornersOnly) {
+        bool cornersOnly,
+        bool allowFarProbe = true) {
         const CtrSingleScreenComposer::DrawView view{
             registers, shader, floatUniforms, defaultAttrs, indexed, nullptr};
-        return composer.MeasureNdcUncached(view, state, cornersOnly);
+        return composer.MeasureNdcUncached(view, state, cornersOnly, nullptr, nullptr, false, nullptr,
+                                           allowFarProbe);
     }
     static void NoteFlatRows(
         CtrSingleScreenComposer& composer,
@@ -80,6 +85,9 @@ struct CtrSingleScreenMeasureTestHook {
     }
     static uint64_t Misses(const CtrSingleScreenComposer& composer) noexcept {
         return composer.mMeasureMemoMisses;
+    }
+    static uint64_t MeasureEvaluations(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mEvaluations[0];
     }
     static size_t ActiveInputPoolSize(const CtrSingleScreenComposer& composer) noexcept {
         return composer.mMeasureActiveInputPool.size();
@@ -433,11 +441,12 @@ Sm3dlPicaDrawPacketSource SourceOf(const Sm3dlPicaDrawPacket& packet) {
     source.Indexed = packet.Indexed;
     source.PagedRegisters = &packet.Registers;
     source.VertexShader = &packet.VertexShader;
-    source.GeometryShader = &packet.GeometryShader;
+    source.GeometryShader = &packet.GeometryShaderView();
     source.FogLut = &packet.FogLut;
     source.ProcTexLuts = &packet.ProcTexLuts;
     source.LightingLuts = packet.LightingLuts;
-    source.DefaultAttributes = &packet.DefaultAttributes;
+    source.DefaultAttributes = &packet.DefaultAttributes.Values();
+    source.DefaultAttributesSnapshot = &packet.DefaultAttributes;
     return source;
 }
 
@@ -3114,6 +3123,407 @@ void TestMeasureNdcMemoEquivalence() {
     runSuite(true);
 }
 
+void TestMovingSpriteMissEquivalence() {
+    gSection = "moving-sprite-miss-equivalence";
+    using namespace Asm;
+    using NdcBounds = CtrSingleScreenMeasureTestHook::Bounds;
+
+    auto sameBoundsExact = [](const NdcBounds& a, const NdcBounds& b) -> bool {
+        if (a.Known != b.Known || a.Any != b.Any ||
+            a.Perspective != b.Perspective || a.FarOutside != b.FarOutside) {
+            return false;
+        }
+        if (!a.Any) return true;
+        return std::memcmp(&a.MinX, &b.MinX, sizeof(float)) == 0 &&
+               std::memcmp(&a.MaxX, &b.MaxX, sizeof(float)) == 0 &&
+               std::memcmp(&a.MinY, &b.MinY, sizeof(float)) == 0 &&
+               std::memcmp(&a.MaxY, &b.MaxY, sizeof(float)) == 0;
+    };
+
+    // Independent brute-force reference: reads every vertex directly from
+    // memory and runs full EvaluatePicaVertexProgramOnCpu on every vertex with
+    // no affine shortcut, no far probe, and no deduplication.
+    auto bruteForceMeasure = [](const NativeA32Memory& mem, uint32_t vtxGuestAddr,
+                                uint32_t strideBytes, uint32_t vtxCount, uint32_t firstVtx,
+                                const Sm3dlPicaShaderState& shader,
+                                const std::array<std::array<float, 4>, 96>& floats,
+                                uint32_t entryPoint = 0U,
+                                uint8_t posReg = 0U) -> NdcBounds {
+        NdcBounds out;
+        PicaVertexProgramCpuInput prog;
+        prog.Program = {shader.Program.data(), shader.ProgramWordCount};
+        prog.Swizzles = {shader.Swizzles.data(), shader.SwizzleWordCount};
+        prog.FloatUniforms = &floats;
+        prog.IntegerUniforms = &shader.IntegerUniforms;
+        prog.BooleanUniforms = &shader.BooleanUniforms;
+        prog.EntryPoint = entryPoint;
+        bool any = false;
+        for (uint32_t i = 0U; i < vtxCount; ++i) {
+            std::array<std::array<float, 4>, 16> inputs;
+            for (auto& r : inputs) r = {0.0F, 0.0F, 0.0F, 1.0F};
+            std::vector<uint8_t> raw(strideBytes, 0U);
+            Require(mem.ReadBytes(vtxGuestAddr + (firstVtx + i) * strideBytes, raw),
+                    "brute force vertex read failed");
+            const size_t floatsToCopy = std::min<size_t>(strideBytes / sizeof(float), 4U);
+            for (size_t c = 0U; c < floatsToCopy; ++c) {
+                std::memcpy(&inputs[0][c], raw.data() + c * sizeof(float), sizeof(float));
+            }
+            const auto res = EvaluatePicaVertexProgramOnCpu(prog, inputs);
+            if (!res.Completed) return out;
+            const auto& clip = res.Outputs[posReg];
+            const float w = clip[3];
+            if (!(w > 0.0F)) return out;
+            if (std::fabs(w - 1.0F) > 1.0e-4F) out.Perspective = true;
+            const float x = clip[0] / w;
+            const float y = clip[1] / w;
+            if (!any) {
+                out.MinX = out.MaxX = x;
+                out.MinY = out.MaxY = y;
+                any = true;
+            } else {
+                out.MinX = std::min(out.MinX, x);
+                out.MaxX = std::max(out.MaxX, x);
+                out.MinY = std::min(out.MinY, y);
+                out.MaxY = std::max(out.MaxY, y);
+            }
+            out.Any = true;
+        }
+        out.Known = any;
+        out.FarOutside = any && (out.MinX > 4.0F || out.MaxX < -4.0F ||
+                                 out.MinY > 4.0F || out.MaxY < -4.0F);
+        return out;
+    };
+
+    Fixture fixture;
+    auto& mem = fixture.Memory;
+    auto& composer = *fixture.Composer;
+    std::string error;
+
+    // Helper to write float3/float4 vertex buffer and build base registers.
+    auto makeBaseRegs = [](uint32_t vtxOffset, uint32_t stride, uint32_t fmt0,
+                           uint32_t vtxCount, uint32_t firstVtx = 0U) {
+        std::array<uint32_t, 0x300> r{};
+        r[0x041U] = EncodeFloat24(120.0F);
+        r[0x043U] = EncodeFloat24(160.0F);
+        r[0x04FU] = 1U;
+        r[0x050U] = 0x03020100U;
+        r[0x200U] = (kPhysicalBase / 16U) << 1U;
+        r[0x201U] = fmt0;
+        r[0x202U] = 0U;
+        r[0x203U] = vtxOffset;
+        r[0x204U] = 0U;
+        r[0x205U] = (stride << 16U) | (1U << 28U);
+        r[0x228U] = vtxCount;
+        r[0x22AU] = firstVtx;
+        r[0x2B9U] = 0U;
+        r[0x2BAU] = 0U;
+        r[0x2BBU] = 0U;
+        r[0x2BDU] = 1U;
+        return r;
+    };
+
+    std::array<std::array<float, 4>, 16> defaults{};
+    for (auto& d : defaults) d = {0.0F, 0.0F, 0.0F, 1.0F};
+
+    // Case 1: 24-vertex (4-quad) MOVA corner-selector + quad-index moving lower sprite
+    // (MakeIrisDraw shape: 16 distinct inputs across 4 quads, uniforms move every frame).
+    {
+        auto pkt = MakeIrisDraw(30.0F, 20.0F);
+        pkt.Registers[0x043U] = EncodeFloat24(160.0F);
+        std::array<uint32_t, 0x300> flatRegs{};
+        pkt.Registers.CopyTo(flatRegs);
+        std::array<std::array<float, 4>, 96> floats{};
+        pkt.VertexShader.FloatUniforms.CopyTo(floats);
+        Sm3dlPicaDecodedDrawState state;
+        Require(DecodeSm3dlPicaDrawState(flatRegs, false, state, &error), error);
+        for (int step = 0; step < 12; ++step) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            const float dx = static_cast<float>(step) * 3.5F - 10.0F;
+            const float dy = static_cast<float>(step) * 2.25F - 5.0F;
+            floats[kSpriteUniformBase + IrisLeft] = {10.0F + dx, 20.0F + dy, 30.0F, 80.0F};
+            floats[kSpriteUniformBase + IrisRight] = {90.0F + dx, 20.0F + dy, 30.0F, 80.0F};
+            floats[kSpriteUniformBase + IrisTop] = {40.0F + dx, 20.0F + dy, 50.0F, 25.0F};
+            floats[kSpriteUniformBase + IrisBottom] = {40.0F + dx, 75.0F + dy, 50.0F, 25.0F};
+            const uint64_t evalsBefore = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer);
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, flatRegs, pkt.VertexShader, floats, defaults, false, state, false, false);
+            const uint64_t evalsUsed =
+                CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer) - evalsBefore;
+            const auto ref = bruteForceMeasure(
+                mem, kGuestBase + kVertexOffset, 12U, 24U, IrisLeft * 6U, pkt.VertexShader, floats);
+            Require(sameBoundsExact(got, ref), "24v MOVA 4-quad moving sprite mismatch vs brute force");
+            Require(evalsUsed <= 8U, "24v MOVA 4-quad moving sprite used too many evals");
+        }
+    }
+
+    // Case 2: 6-vertex MOVA moving lower sprite (MakeDraw shape -> 2 evals/miss).
+    {
+        auto pkt = MakeDraw(ButtonA, Pass::Lower);
+        std::array<uint32_t, 0x300> flatRegs{};
+        pkt.Registers.CopyTo(flatRegs);
+        std::array<std::array<float, 4>, 96> floats{};
+        pkt.VertexShader.FloatUniforms.CopyTo(floats);
+        Sm3dlPicaDecodedDrawState state;
+        Require(DecodeSm3dlPicaDrawState(flatRegs, false, state, &error), error);
+        for (int step = 0; step < 8; ++step) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            floats[kSpriteUniformBase + ButtonA] = {
+                16.0F + static_cast<float>(step) * 4.0F, 88.0F - static_cast<float>(step) * 2.0F,
+                288.0F, 64.0F};
+            const uint64_t evalsBefore = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer);
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, flatRegs, pkt.VertexShader, floats, defaults, false, state, false, false);
+            const uint64_t evalsUsed =
+                CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer) - evalsBefore;
+            const auto ref = bruteForceMeasure(
+                mem, kGuestBase + kVertexOffset, 12U, 6U, ButtonA * 6U, pkt.VertexShader, floats);
+            Require(sameBoundsExact(got, ref), "6v MOVA moving sprite mismatch vs brute force");
+            Require(evalsUsed == 2U, "6v MOVA moving sprite should evaluate only 2 opposite corners");
+        }
+    }
+
+    // Case 3: 24-vertex 1-register 16-selector MOVA sprite (v0.x in 0..15 indexes c10..c25;
+    // cannot group <= 8 -> exercises 64-entry live-reg dedup with allowFarProbe=false -> 16 evals).
+    {
+        constexpr uint32_t kSelVtxOff = 0x00020000U;
+        std::vector<float> selVerts;
+        for (uint32_t q = 0U; q < 4U; ++q) {
+            const uint32_t base = q * 4U;
+            const std::array<uint32_t, 6> idxs{base + 0U, base + 1U, base + 2U,
+                                               base + 2U, base + 1U, base + 3U};
+            for (const uint32_t idx : idxs) {
+                selVerts.push_back(static_cast<float>(idx));
+                selVerts.push_back(0.0F);
+                selVerts.push_back(0.0F);
+                selVerts.push_back(1.0F);
+            }
+        }
+        Require(mem.WriteBytes(kGuestBase + kSelVtxOff,
+                               {reinterpret_cast<const uint8_t*>(selVerts.data()),
+                                selVerts.size() * sizeof(float)}),
+                "write 16-selector vb");
+        Sm3dlPicaShaderState sh;
+        sh.Swizzles[0] = Descriptor("x", "xxxx");
+        sh.Swizzles[1] = Descriptor("xyzw");
+        sh.Swizzles[2] = Descriptor("zw");
+        sh.SwizzleWordCount = 3U;
+        sh.Program[0] = F1(MOVA, 0, V(0), 0, 0);
+        sh.Program[1] = F1(MOV, R(0), C(10), 0, 1, A0X);
+        sh.Program[2] = F1(ADD, O(0), C(1), R(0), 1);
+        sh.Program[3] = F1(MOV, O(0), C(2), 0, 2);
+        sh.Program[4] = F2(END, 0, 0);
+        sh.ProgramWordCount = 5U;
+        std::array<std::array<float, 4>, 96> floats{};
+        floats[1] = {0.0F, 0.0F, 0.0F, 0.0F};
+        floats[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+        for (uint32_t k = 0U; k < 16U; ++k) {
+            floats[10U + k] = {-0.8F + static_cast<float>(k) * 0.1F,
+                               -0.6F + static_cast<float>((k * 5U) & 15U) * 0.08F, 0.0F, 1.0F};
+        }
+        const auto regs = makeBaseRegs(kSelVtxOff, 16U, 0xFU, 24U);
+        Sm3dlPicaDecodedDrawState state;
+        Require(DecodeSm3dlPicaDrawState(regs, false, state, &error), error);
+        for (int step = 0; step < 6; ++step) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            floats[1][0] = static_cast<float>(step) * 0.03F;
+            floats[1][1] = -static_cast<float>(step) * 0.02F;
+            const uint64_t evalsBefore = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer);
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, sh, floats, defaults, false, state, false, false);
+            const uint64_t evalsUsed =
+                CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer) - evalsBefore;
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kSelVtxOff, 16U, 24U, 0U, sh, floats);
+            Require(sameBoundsExact(got, ref), "24v 16-selector MOVA mismatch vs brute force");
+            Require(evalsUsed == 16U, "24v 16-selector MOVA lower sprite must do 16 evals (no far probe)");
+        }
+    }
+
+    // Case 4: 24-vertex DP4 4x4 ortho (axis-aligned AND rotated 30 deg) + perspective +
+    // LOOP + dead-IFC ubershader + quadratic MUL + NaN/w<=0/-0.0F edge cases.
+    {
+        constexpr uint32_t kQuadVtxOff = 0x00024000U;
+        std::vector<float> quadVerts;
+        for (uint32_t q = 0U; q < 4U; ++q) {
+            const float x0 = 10.0F + static_cast<float>(q) * 50.0F;
+            const float y0 = 15.0F + static_cast<float>(q) * 22.0F;
+            const float x1 = x0 + 35.0F;
+            const float y1 = y0 + 28.0F;
+            const std::array<std::array<float, 2>, 6> pts{
+                {{x0, y0}, {x1, y0}, {x0, y1}, {x0, y1}, {x1, y0}, {x1, y1}}};
+            for (const auto& p : pts) {
+                quadVerts.push_back(p[0]);
+                quadVerts.push_back(p[1]);
+                quadVerts.push_back(0.5F + static_cast<float>(q) * 0.1F);
+                quadVerts.push_back(1.0F);
+            }
+        }
+        Require(mem.WriteBytes(kGuestBase + kQuadVtxOff,
+                               {reinterpret_cast<const uint8_t*>(quadVerts.data()),
+                                quadVerts.size() * sizeof(float)}),
+                "write dp4 24v vb");
+
+        // 4a: DP4 4x4 ortho (axis-aligned & rotated) + perspective.
+        Sm3dlPicaShaderState dp4;
+        dp4.Swizzles[0] = Descriptor("x", "xyzw", "xyzw");
+        dp4.Swizzles[1] = Descriptor("y", "xyzw", "xyzw");
+        dp4.Swizzles[2] = Descriptor("z", "xyzw", "xyzw");
+        dp4.Swizzles[3] = Descriptor("w", "xyzw", "xyzw");
+        dp4.SwizzleWordCount = 4U;
+        dp4.Program[0] = F1(DP4, O(0), C(4), V(0), 0);
+        dp4.Program[1] = F1(DP4, O(0), C(5), V(0), 1);
+        dp4.Program[2] = F1(DP4, O(0), C(6), V(0), 2);
+        dp4.Program[3] = F1(DP4, O(0), C(7), V(0), 3);
+        dp4.Program[4] = F2(END, 0, 0);
+        dp4.ProgramWordCount = 5U;
+        const auto regs = makeBaseRegs(kQuadVtxOff, 16U, 0xFU, 24U);
+        Sm3dlPicaDecodedDrawState state;
+        Require(DecodeSm3dlPicaDrawState(regs, false, state, &error), error);
+
+        std::array<std::array<float, 4>, 96> floats{};
+        floats[6] = {0.0F, 0.0F, 1.0F, 0.0F};
+        floats[7] = {0.0F, 0.0F, 0.0F, 1.0F};
+        // Axis-aligned ortho: should use <= 4 evals/miss.
+        for (int step = 0; step < 6; ++step) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            floats[4] = {0.0F, -1.0F / 120.0F, 0.0F, 1.0F - static_cast<float>(step) * 0.05F};
+            floats[5] = {-1.0F / 160.0F, 0.0F, 0.0F, 1.0F + static_cast<float>(step) * 0.03F};
+            const uint64_t before = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer);
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, dp4, floats, defaults, false, state, false, false);
+            const uint64_t used = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer) - before;
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kQuadVtxOff, 16U, 24U, 0U, dp4, floats);
+            Require(sameBoundsExact(got, ref), "24v DP4 axis-aligned ortho mismatch");
+            Require(used <= 4U, "24v DP4 axis-aligned ortho used too many evals");
+        }
+        // Rotated ortho (both x and y depend on v0.x and v0.y): uses multi-axis affine gradient shortcut.
+        for (int step = 0; step < 6; ++step) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            const float ang = 0.5F + static_cast<float>(step) * 0.35F;
+            const float c = std::cos(ang), s = std::sin(ang);
+            floats[4] = {c / 160.0F, -s / 120.0F, 0.0F, 0.1F * static_cast<float>(step)};
+            floats[5] = {s / 160.0F, c / 120.0F, 0.0F, -0.1F * static_cast<float>(step)};
+            const uint64_t before = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer);
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, dp4, floats, defaults, false, state, false, false);
+            const uint64_t used = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer) - before;
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kQuadVtxOff, 16U, 24U, 0U, dp4, floats);
+            Require(sameBoundsExact(got, ref), "24v DP4 rotated ortho mismatch");
+            Require(used <= 10U, "24v DP4 rotated ortho used too many evals");
+        }
+        // Perspective projection (c7 depends on v0.z): must bail out of affine shortcut and match brute force.
+        floats[7] = {0.0F, 0.0F, 0.8F, 1.0F};
+        {
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, dp4, floats, defaults, false, state, false, false);
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kQuadVtxOff, 16U, 24U, 0U, dp4, floats);
+            Require(sameBoundsExact(got, ref) && got.Perspective, "24v DP4 perspective mismatch");
+        }
+        // Negative w on one vertex (c7 = (0, 0, -10, 1)): must return Known=false like brute force.
+        floats[7] = {0.0F, 0.0F, -10.0F, 1.0F};
+        {
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, dp4, floats, defaults, false, state, false, false);
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kQuadVtxOff, 16U, 24U, 0U, dp4, floats);
+            Require(sameBoundsExact(got, ref) && !got.Known, "24v DP4 negative-w mismatch");
+        }
+
+        // 4b: 24-vertex LOOP + dead-IFC ubershader (ortho DP4 for o0, dead IFC writing o1).
+        Sm3dlPicaShaderState uber;
+        uber.Swizzles[0] = Descriptor("xyzw");
+        uber.Swizzles[1] = Descriptor("x", "xyzw", "xyzw");
+        uber.Swizzles[2] = Descriptor("y", "xyzw", "xyzw");
+        uber.Swizzles[3] = Descriptor("z", "xyzw", "xyzw");
+        uber.Swizzles[4] = Descriptor("w", "xyzw", "xyzw");
+        uber.SwizzleWordCount = 5U;
+        uber.IntegerUniforms[0] = {2U, 0U, 1U, 0U}; // 3 iterations: aL = 0, 1, 2
+        size_t pc = 0U;
+        uber.Program[pc++] = F1(MOV, R(0), V(0), 0, 0);
+        uber.Program[pc++] = F3(LOOP, 3U, 0U, 0U);
+        uber.Program[pc++] = F1(ADD, R(0), C(10), R(0), 0, 3); // c[10 + aL]
+        uber.Program[pc++] = F2(NOP, 0, 0);
+        uber.Program[pc++] = F1(DP4, O(0), C(4), R(0), 1);
+        uber.Program[pc++] = F1(DP4, O(0), C(5), R(0), 2);
+        uber.Program[pc++] = F1(DP4, O(0), C(6), R(0), 3);
+        uber.Program[pc++] = F1(DP4, O(0), C(7), R(0), 4);
+        uber.Program[pc++] = Cmp(C(10), V(0), LT, EQ, 0);
+        uber.Program[pc++] = F2(IFC, 11U, 1U, CondX, true, false);
+        uber.Program[pc++] = F1(MOV, O(1), C(10), 0, 0);
+        uber.Program[pc++] = F1(MOV, O(1), C(11), 0, 0);
+        uber.Program[pc++] = F2(END, 0, 0);
+        uber.ProgramWordCount = pc;
+        floats[4] = {0.0F, -1.0F / 120.0F, 0.0F, 1.0F};
+        floats[5] = {-1.0F / 160.0F, 0.0F, 0.0F, 1.0F};
+        floats[6] = {0.0F, 0.0F, 1.0F, 0.0F};
+        floats[7] = {0.0F, 0.0F, 0.0F, 1.0F};
+        floats[10] = {1.0F, 2.0F, 0.0F, 0.0F};
+        floats[11] = {-0.5F, 1.5F, 0.0F, 0.0F};
+        floats[12] = {0.25F, -0.75F, 0.0F, 0.0F};
+        for (int step = 0; step < 5; ++step) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            floats[10][0] = 1.0F + static_cast<float>(step) * 2.0F;
+            const uint64_t before = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer);
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, uber, floats, defaults, false, state, false, false);
+            const uint64_t used = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer) - before;
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kQuadVtxOff, 16U, 24U, 0U, uber, floats);
+            Require(sameBoundsExact(got, ref), "24v LOOP+dead-IFC ubershader mismatch");
+            Require(used <= 4U, "24v LOOP+dead-IFC ortho ubershader should take affine shortcut");
+        }
+
+        // 4c: Quadratic non-affine shader (v0.x * v0.x shifted negative -> interior min at 0).
+        constexpr uint32_t kQuadNonAffOff = 0x00028000U;
+        const std::array<std::array<float, 4>, 6> nonAffVerts{{
+            {-2.0F, -1.0F, 0.0F, 1.0F},
+            {0.0F, 0.0F, 0.0F, 1.0F},
+            {2.0F, 1.0F, 0.0F, 1.0F},
+            {-1.0F, 0.5F, 0.0F, 1.0F},
+            {1.0F, -0.5F, 0.0F, 1.0F},
+            {0.5F, 0.25F, 0.0F, 1.0F},
+        }};
+        Require(mem.WriteBytes(kGuestBase + kQuadNonAffOff,
+                               {reinterpret_cast<const uint8_t*>(nonAffVerts.data()),
+                                sizeof(nonAffVerts)}),
+                "write quadratic vb");
+        Sm3dlPicaShaderState quadSh;
+        quadSh.Swizzles[0] = Descriptor("xyzw");
+        quadSh.Swizzles[1] = Descriptor("zw");
+        quadSh.SwizzleWordCount = 2U;
+        quadSh.Program[0] = F1(MUL, O(0), V(0), V(0), 0);
+        quadSh.Program[1] = F1(MOV, O(0), C(2), 0, 1);
+        quadSh.Program[2] = F2(END, 0, 0);
+        quadSh.ProgramWordCount = 3U;
+        floats[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+        const auto nonAffRegs = makeBaseRegs(kQuadNonAffOff, 16U, 0xFU, 6U);
+        Sm3dlPicaDecodedDrawState nonAffState;
+        Require(DecodeSm3dlPicaDrawState(nonAffRegs, false, nonAffState, &error), error);
+        {
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, nonAffRegs, quadSh, floats, defaults, false, nonAffState, false, false);
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kQuadNonAffOff, 16U, 6U, 0U, quadSh, floats);
+            Require(sameBoundsExact(got, ref) && Near(got.MinX, 0.0F, 1e-6F) && Near(got.MaxX, 4.0F, 1e-6F),
+                    "quadratic non-affine shader bounds mismatch");
+        }
+
+        // 4d: NaN vertex in the middle of an affine draw must return Known=false like brute force.
+        auto nanVerts = quadVerts;
+        nanVerts[4U * 4U + 0U] = std::numeric_limits<float>::quiet_NaN();
+        Require(mem.WriteBytes(kGuestBase + kQuadVtxOff,
+                               {reinterpret_cast<const uint8_t*>(nanVerts.data()),
+                                nanVerts.size() * sizeof(float)}),
+                "write nan vb");
+        floats[4] = {0.0F, -1.0F / 120.0F, 0.0F, 1.0F};
+        floats[5] = {-1.0F / 160.0F, 0.0F, 0.0F, 1.0F};
+        floats[7] = {0.0F, 0.0F, 0.0F, 1.0F};
+        {
+            const auto got = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, dp4, floats, defaults, false, state, false, false);
+            const auto ref = bruteForceMeasure(mem, kGuestBase + kQuadVtxOff, 16U, 24U, 0U, dp4, floats);
+            Require(sameBoundsExact(got, ref) && !got.Known,
+                    "NaN vertex affine draw diverged from brute force");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -3138,6 +3548,7 @@ int main() {
     TestFadeMemoSwitch();
     TestBatchedVertexFetchAndCompactMemos();
     TestMeasureNdcMemoEquivalence();
+    TestMovingSpriteMissEquivalence();
     TestDialogScene();
     TestWithheldRawCopyCapturesComposedFrame();
     TestForcedScene();

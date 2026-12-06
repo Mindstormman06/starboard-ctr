@@ -77,7 +77,7 @@ const Sm3dlPicaVulkanVertexBinding* FindVertexBinding(
     return found != plan.VertexBindings.end() ? &*found : nullptr;
 }
 
-Sm3dlPicaVulkanVertexBinding* FindVertexBinding(std::vector<Sm3dlPicaVulkanVertexBinding>& bindings, uint8_t binding) {
+Sm3dlPicaVulkanVertexBinding* FindVertexBinding(std::span<Sm3dlPicaVulkanVertexBinding> bindings, uint8_t binding) {
     const auto found = std::find_if(bindings.begin(), bindings.end(),
         [binding](const auto& candidate) {
             return candidate.Binding == binding;
@@ -178,7 +178,7 @@ bool InterpolateVertexValues(
     const Sm3dlPicaVulkanDrawPlan& previous,
     const Sm3dlPicaVulkanDrawPlan& current, float alpha,
     Sm3dlPicaVertexInputRate inputRate,
-                             std::vector<Sm3dlPicaVulkanVertexBinding>& outputBindings) {
+                             std::span<Sm3dlPicaVulkanVertexBinding> outputBindings) {
     bool interpolated = false;
     for (const auto& attribute : current.VertexAttributes) {
         if (attribute.Format == Sm3dlPicaVertexFormat::UnsignedByte ||
@@ -1701,7 +1701,8 @@ bool SampleVisualFrameViewWithMatching(const Sm3dlPicaVisualFrame& previous, con
                 *sampled.BlendConstantColor);
         }
         if (delta.PerInstanceVertex || delta.PerVertex) {
-            sampled.VertexBindings = currentDraw.VertexBindings;
+            sampled.VertexBindings.assign(currentDraw.VertexBindings.begin(),
+                                          currentDraw.VertexBindings.end());
             sampled.HasVertexBindingOverrides = true;
             if (delta.PerInstanceVertex) {
                 InterpolateVertexValues(previousDraw, currentDraw, alpha, Sm3dlPicaVertexInputRate::PerInstance,

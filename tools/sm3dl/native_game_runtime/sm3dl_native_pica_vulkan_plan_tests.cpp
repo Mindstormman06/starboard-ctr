@@ -870,7 +870,7 @@ int main() {
     auto roomPending = std::make_shared<Fast::Renderer3ds::RoomShadowShellScene>();
     roomPending->ScopeIdentity = 123;
     roomPending->Rooms.push_back({456, {}});
-    submission.Packet.LightBinding.RoomShadows = roomPending;
+    submission.Packet.LightBinding.Mutable().RoomShadows = roomPending;
     submission.Packet.VertexShader.Program[0] = 0x88000000U;
     submission.Packet.VertexShader.ProgramWordCount = 1U;
     submission.Packet.VertexShader.SwizzleWordCount = 1U;
@@ -1010,7 +1010,7 @@ int main() {
     submission.Packet.VertexShader.BooleanUniforms[3] = true;
     submission.Packet.Registers[0x0C3U] = 0x44332211U;
     auto roomPublished = std::make_shared<Fast::Renderer3ds::RoomShadowShellScene>(*roomPending);
-    submission.Packet.LightBinding.RoomShadows = roomPublished;
+    submission.Packet.LightBinding.Mutable().RoomShadows = roomPublished;
     Sm3dlNativeGame::Sm3dlPicaVulkanDrawPlan cachedPlan;
     Require(Sm3dlNativeGame::BuildSm3dlPicaVulkanDrawPlan(
                 submission, cachedPlan, &error, &shaderCache),

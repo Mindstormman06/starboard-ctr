@@ -46,6 +46,7 @@ class ShaderStore {
     // True once after new code was written: the caller issues
     // dkCmdBufBarrier(DkBarrier_None, DkInvalidateFlags_Shader) before the
     // next draw that might use it.
+    [[nodiscard]] bool HasCodeWritten() const noexcept { return mCodeWritten; }
     bool TakeCodeWritten() noexcept {
         const bool written = mCodeWritten;
         mCodeWritten = false;

@@ -181,15 +181,16 @@ Sm3dlPicaDrawPacketSource SourceOf(const Sm3dlPicaDrawPacket& packet) {
     source.CommandListOffsetWords = packet.CommandListOffsetWords;
     source.CompositionDomain = packet.CompositionDomain;
     source.Composition = packet.Composition;
-    source.LightBinding = &packet.LightBinding;
+    source.SharedLightBinding = &packet.LightBinding;
     source.Indexed = packet.Indexed;
     source.PagedRegisters = &packet.Registers;
     source.VertexShader = &packet.VertexShader;
-    source.GeometryShader = &packet.GeometryShader;
+    source.GeometryShader = &packet.GeometryShaderView();
     source.FogLut = &packet.FogLut;
     source.ProcTexLuts = &packet.ProcTexLuts;
     source.LightingLuts = packet.LightingLuts;
-    source.DefaultAttributes = &packet.DefaultAttributes;
+    source.DefaultAttributes = &packet.DefaultAttributes.Values();
+    source.DefaultAttributesSnapshot = &packet.DefaultAttributes;
     return source;
 }
 
@@ -212,13 +213,13 @@ bool SamePacket(const Sm3dlPicaDrawPacket& a, const Sm3dlPicaDrawPacket& b) {
            a.LightBinding == b.LightBinding &&
            a.Indexed == b.Indexed && a.Registers == b.Registers &&
            SameShader(a.VertexShader, b.VertexShader) &&
-           SameShader(a.GeometryShader, b.GeometryShader) && a.FogLut == b.FogLut &&
+           SameShader(a.GeometryShaderView(), b.GeometryShaderView()) && a.FogLut == b.FogLut &&
            a.ProcTexLuts.Noise == b.ProcTexLuts.Noise && a.ProcTexLuts.ColorMap == b.ProcTexLuts.ColorMap &&
            a.ProcTexLuts.AlphaMap == b.ProcTexLuts.AlphaMap && a.ProcTexLuts.Color == b.ProcTexLuts.Color &&
            a.ProcTexLuts.ColorDifference == b.ProcTexLuts.ColorDifference &&
            a.LightingLuts == b.LightingLuts &&
            std::memcmp(a.DefaultAttributes.data(), b.DefaultAttributes.data(),
-                       sizeof(a.DefaultAttributes)) == 0;
+                       sizeof(a.DefaultAttributes.Values())) == 0;
 }
 
 bool SameResource(const Sm3dlPicaResourceSnapshot& a, const Sm3dlPicaResourceSnapshot& b) {
@@ -351,18 +352,18 @@ void TestPacketSource() {
     std::mt19937_64 random(7U);
     for (int round = 0; round < 64; ++round) {
         auto packet = MakePacket(random);
-        packet.LightBinding = {};
+        packet.LightBinding.Reset();
         if (round % 2 == 0) {
             std::array<float, 16> view{};
             for (auto& value : view) value = static_cast<float>(random() % 1000U);
-            packet.LightBinding.WorldToView = view;
+            packet.LightBinding.Mutable().WorldToView = view;
         }
         packet.FogLut[round % 128] = static_cast<uint32_t>(random());
         packet.DefaultAttributes[round % 16][1] = static_cast<float>(round);
         packet.LightingLuts = std::make_shared<Sm3dlPicaLightingLutState>();
         const Sm3dlPicaDrawPacket copy(packet.CommandListAddress, packet.CommandListOffsetWords,
                                        packet.CompositionDomain, packet.Composition, packet.Indexed,
-                                       packet.Registers, packet.VertexShader, packet.GeometryShader,
+                                       packet.Registers, packet.VertexShader, packet.GeometryShaderView(),
                                        packet.FogLut, packet.ProcTexLuts, packet.LightingLuts,
                                        packet.DefaultAttributes);
         Sm3dlPicaDrawPacket withBinding = copy;
@@ -371,6 +372,7 @@ void TestPacketSource() {
                 "a packet built from the frontend source differs");
         auto source = SourceOf(packet);
         source.LightBinding = nullptr;
+        source.SharedLightBinding = nullptr;
         Require(SamePacket(Sm3dlPicaDrawPacket(source), copy),
                 "a packet without a light binding differs");
     }
@@ -470,10 +472,11 @@ void TestFrontendSource(uint64_t seed) {
                     x.LightBinding == y.LightBinding &&
                     x.VertexShader.Program.Values() == y.VertexShader.Program.Values() &&
                     x.VertexShader.FloatUniforms.BitEquals(y.VertexShader.FloatUniforms) &&
-                    x.GeometryShader.FloatUniforms.BitEquals(y.GeometryShader.FloatUniforms) &&
+                    x.GeometryShaderView().FloatUniforms.BitEquals(
+                        y.GeometryShaderView().FloatUniforms) &&
                     x.FogLut == y.FogLut &&
                     std::memcmp(x.DefaultAttributes.data(), y.DefaultAttributes.data(),
-                                sizeof(x.DefaultAttributes)) == 0 &&
+                                sizeof(x.DefaultAttributes.Values())) == 0 &&
                     x.LightingLuts->PackedEntries == y.LightingLuts->PackedEntries &&
                     x.LightingLuts->ContentHash == y.LightingLuts->ContentHash,
                 "a draw built from the frontend source differs from the copied packet");

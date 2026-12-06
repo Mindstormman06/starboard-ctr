@@ -319,7 +319,7 @@ bool DecodeSm3dlAzaharPicaDraw(const nlohmann::json &event,
   }
 
   if (!ReadShaderUniforms(event, "vs_uniforms", packet.VertexShader, error) ||
-      !ReadShaderUniforms(event, "gs_uniforms", packet.GeometryShader, error)) {
+      !ReadShaderUniforms(event, "gs_uniforms", packet.MutableGeometryShader(), error)) {
     return false;
   }
   const auto identity = event.find("shader_identity");

@@ -326,7 +326,11 @@ void NativeA32WindowSession::Setup() {
       Sm3dlNativeGame::CtrFrameBoundarySource::GspPresent) {
     hostConfig.FrameBoundary = frameBoundaryProvider.get();
   }
+  hostConfig.BackupSaveDataOnOpen = true;
   auto &hostServices = hostServicesStorage.emplace(std::move(hostConfig));
+  // Make the session's verified save backup before gameplay starts so the
+  // game's first save write does not stall waiting on backup I/O (B35).
+  hostServices.PrepareSessionSaveBackup();
   frameRateContract =
       Sm3dlNativeGame::ResolveNativeFrameRateContract(
           launch.GameplayTiming, launch.PresentationRateHz);

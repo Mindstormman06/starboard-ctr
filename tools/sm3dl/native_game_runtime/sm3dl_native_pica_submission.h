@@ -254,16 +254,21 @@ class Sm3dlPicaSmallVector {
         } else {
             mData = InlinePtr();
             mCapacity = InlineCap;
-            std::uninitialized_move_n(other.mData, other.mSize, mData);
             mSize = other.mSize;
-            std::destroy_n(other.mData, other.mSize);
-            other.mSize = 0U;
+            if (mSize != 0U) {
+                std::uninitialized_move_n(other.mData, mSize, mData);
+                std::destroy_n(other.mData, mSize);
+                other.mSize = 0U;
+            }
         }
     }
 
     Sm3dlPicaSmallVector& operator=(Sm3dlPicaSmallVector&& other) noexcept {
         if (this == &other) return *this;
-        clear();
+        if (mSize != 0U) {
+            std::destroy_n(mData, mSize);
+            mSize = 0U;
+        }
         if (!other.IsInline()) {
             if (!IsInline()) {
                 std::allocator<T>{}.deallocate(mData, mCapacity);
@@ -274,10 +279,10 @@ class Sm3dlPicaSmallVector {
             other.mData = other.InlinePtr();
             other.mSize = 0U;
             other.mCapacity = InlineCap;
-        } else {
-            std::uninitialized_move_n(other.mData, other.mSize, mData);
+        } else if (other.mSize != 0U) {
             mSize = other.mSize;
-            std::destroy_n(other.mData, other.mSize);
+            std::uninitialized_move_n(other.mData, mSize, mData);
+            std::destroy_n(other.mData, mSize);
             other.mSize = 0U;
         }
         return *this;
@@ -289,8 +294,33 @@ class Sm3dlPicaSmallVector {
     }
 
     void clear() noexcept {
-        std::destroy_n(mData, mSize);
-        mSize = 0U;
+        if (mSize != 0U) {
+            std::destroy_n(mData, mSize);
+            mSize = 0U;
+        }
+    }
+
+    void resize(size_t newSize) {
+        if (newSize < mSize) {
+            std::destroy_n(mData + newSize, mSize - newSize);
+            mSize = newSize;
+            return;
+        }
+        if (newSize > mSize) {
+            if (newSize > mCapacity) {
+                GrowTo(newSize);
+            }
+            std::uninitialized_value_construct_n(mData + mSize, newSize - mSize);
+            mSize = newSize;
+        }
+    }
+
+    void shrink_to_fit() noexcept {
+        if (mSize == 0U && !IsInline()) {
+            std::allocator<T>{}.deallocate(mData, mCapacity);
+            mData = InlinePtr();
+            mCapacity = InlineCap;
+        }
     }
 
     template <typename... Args>

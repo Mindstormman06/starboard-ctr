@@ -25,11 +25,15 @@
 #include "sm3dl_native_pica_visual_frame.h"
 #include "fast/backends/pica_ab_cycle.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -1398,6 +1402,334 @@ int main() {
                       "B42 clamp guard: Repeat S unwraps while ClampToEdge T keeps linear blend");
             }
         }
+    }
+
+    // B37 fast-path, 2-stage palette memo, polar cache, and thread-safety tests.
+    {
+        auto makeTrs = [](std::array<float, 3> axis, float angleDeg,
+                          std::array<float, 3> scale, std::array<float, 3> trans) {
+            const float len = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+            const float ux = axis[0] / len, uy = axis[1] / len, uz = axis[2] / len;
+            const float rad = angleDeg * 3.14159265358979323846F / 180.0F;
+            const float c = std::cos(rad), s = std::sin(rad), t = 1.0F - c;
+            const float r[3][3] = {
+                {t * ux * ux + c,      t * ux * uy - s * uz, t * ux * uz + s * uy},
+                {t * ux * uy + s * uz, t * uy * uy + c,      t * uy * uz - s * ux},
+                {t * ux * uz - s * uy, t * uy * uz + s * ux, t * uz * uz + c},
+            };
+            std::array<std::array<float, 4>, 3> out{};
+            for (size_t row = 0; row < 3U; ++row) {
+                out[row] = {r[row][0] * scale[0], r[row][1] * scale[1], r[row][2] * scale[2], trans[row]};
+            }
+            return out;
+        };
+        auto makeSheared = [&](float angleDeg, std::array<float, 3> scale, float shearDeg,
+                               std::array<float, 3> trans) {
+            const auto r1 = makeTrs({0.0F, 1.0F, 0.0F}, angleDeg, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto r2 = makeTrs({0.0F, 0.0F, 1.0F}, shearDeg, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            std::array<std::array<float, 4>, 3> out{};
+            for (size_t r = 0; r < 3U; ++r) {
+                for (size_t c = 0; c < 3U; ++c) {
+                    float v = 0.0F;
+                    for (size_t k = 0; k < 3U; ++k) v += r1[r][k] * scale[k] * r2[k][c];
+                    out[r][c] = v;
+                }
+                out[r][3] = trans[r];
+            }
+            return out;
+        };
+        auto makeSkinnedProg = [](uint32_t baseRow) {
+            auto prog = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+            prog->UsesWorldProjectionRows = true;
+            prog->UsesAddressRegister = true;
+            prog->AffineLayout.Palette.FirstUniform = static_cast<uint8_t>(baseRow);
+            prog->AffineLayout.Palette.MatrixCount = 16U;
+            auto encDp4 = [](uint32_t dst, uint32_t src1, uint32_t idx, uint32_t src2) {
+                return (0x02U << 26U) | ((dst & 0x1FU) << 21U) | ((idx & 0x3U) << 19U) |
+                       ((src1 & 0x7FU) << 12U) | ((src2 & 0x1FU) << 7U);
+            };
+            prog->ProgramWords = std::make_shared<const std::vector<uint32_t>>(std::vector<uint32_t>{
+                encDp4(16U, 32U + baseRow, 1U, 0U),
+                encDp4(17U, 32U + baseRow + 1U, 1U, 0U),
+                encDp4(18U, 32U + baseRow + 2U, 1U, 0U),
+                encDp4(0U, 32U + 86U, 0U, 16U),
+                encDp4(0U, 32U + 87U, 0U, 16U),
+                encDp4(0U, 32U + 88U, 0U, 16U),
+                encDp4(0U, 32U + 89U, 0U, 16U),
+                0x21U << 26U,
+            });
+            return prog;
+        };
+        auto makeBasePlan = [&](const std::shared_ptr<Sm3dlPicaTemporalVertexProgram>& prog,
+                                uint64_t subId, uint64_t key) {
+            Sm3dlPicaVulkanDrawPlan plan;
+            plan.SubmissionId = subId;
+            plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+            plan.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
+            plan.VertexShader.StateKey = key;
+            plan.FragmentShader.StateKey = key + 10000U;
+            plan.VertexShader.TemporalProgram = prog;
+            plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+            plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+            plan.State.Framebuffer.Width = 240U;
+            plan.State.Framebuffer.Height = 400U;
+            plan.State.Viewport.HalfWidth = 120.0F;
+            plan.State.Viewport.HalfHeight = 200.0F;
+            plan.State.Viewport.DepthRange = 1.0F;
+            plan.State.VertexInput.AttributeCount = 8U;
+            plan.VertexCount = 60U + static_cast<uint32_t>(key & 0x3FU);
+            auto& u = plan.VertexShader.Uniforms.Floats;
+            u[86] = {1.0F, 0.0F, 0.0F, 0.0F};
+            u[87] = {0.0F, 1.0F, 0.0F, 0.0F};
+            u[88] = {0.0F, 0.0F, 1.0F, 0.0F};
+            u[89] = {0.0F, 0.0F, 0.0F, 1.0F};
+            u[90] = {1.0F, 0.0F, 0.0F, 0.0F};
+            u[91] = {0.0F, 1.0F, 0.0F, 0.0F};
+            u[92] = {0.0F, 0.0F, 1.0F, 0.0F};
+            return plan;
+        };
+        auto writeBone = [](Sm3dlPicaVulkanDrawPlan& plan, size_t row,
+                            const std::array<std::array<float, 4>, 3>& mat) {
+            plan.VertexShader.Uniforms.Floats[row] = mat[0];
+            plan.VertexShader.Uniforms.Floats[row + 1U] = mat[1];
+            plan.VertexShader.Uniforms.Floats[row + 2U] = mat[2];
+        };
+
+        const auto prog = makeSkinnedProg(25U);
+        SetSm3dlPicaVisualRigidMatrixBlendOverride(1);
+
+        // 1. Shared submeshes (cold -> admission -> memo replay) + distinct trailing c80 uniform.
+        {
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = 700U;
+            f1.Sequence = 701U;
+            for (size_t d = 0; d < 8U; ++d) {
+                auto p0 = makeBasePlan(prog, 1U + d, 0xB37000ULL + d);
+                auto p1 = makeBasePlan(prog, 101U + d, 0xB37000ULL + d);
+                for (size_t m = 0; m < 8U; ++m) {
+                    writeBone(p0, 25U + 3U * m, makeTrs({0.0F, 1.0F, 0.0F}, 10.0F + 5.0F * static_cast<float>(m),
+                                                        {1.0F, 1.0F, 1.0F}, {static_cast<float>(m), 1.0F, -2.0F}));
+                    writeBone(p1, 25U + 3U * m, makeTrs({0.0F, 1.0F, 0.0F}, 160.0F + 5.0F * static_cast<float>(m),
+                                                        {1.0F, 1.0F, 1.0F}, {static_cast<float>(m) + 0.5F, 1.0F, -2.0F}));
+                }
+                p0.VertexShader.Uniforms.Floats[80] = {static_cast<float>(d), 0.0F, 0.0F, 1.0F};
+                p1.VertexShader.Uniforms.Floats[80] = {static_cast<float>(d) + 2.0F, 0.0F, 0.0F, 1.0F};
+                f0.Draws.push_back(std::move(p0));
+                f1.Draws.push_back(std::move(p1));
+            }
+            Sm3dlPicaVisualTransitionStats st;
+            Sm3dlPicaVisualFrameViewSample sample;
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, st, sample) &&
+                      sample.Draws.size() == 8U,
+                  "B37 memo: 8 shared submeshes sample");
+            bool allBonesExact = true;
+            bool allC80Distinct = true;
+            const auto& ref = sample.Draws[0].VertexUniforms->Floats;
+            for (size_t d = 1U; d < 8U; ++d) {
+                const auto& cur = sample.Draws[d].VertexUniforms->Floats;
+                if (std::memcmp(&ref[25], &cur[25], 24U * 16U) != 0) allBonesExact = false;
+                if (!Near(cur[80][0], static_cast<float>(d) + 1.0F)) allC80Distinct = false;
+            }
+            Check(allBonesExact, "B37 memo: cold, admitted, and replayed submeshes match bit-for-bit on all bones");
+            Check(allC80Distinct, "B37 memo: distinct per-submesh trailing c80 uniforms preserved");
+        }
+
+        // 2. Root-tag collision (identical root bone c25..c27, different child bone c28..c30) + alpha distinction.
+        {
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = 710U;
+            f1.Sequence = 711U;
+            // Draws 0..2 share palette A (trains and hits memo); draw 3 has same root but rotated child B.
+            for (size_t d = 0; d < 4U; ++d) {
+                auto p0 = makeBasePlan(prog, 1U + d, 0xB37100ULL + d);
+                auto p1 = makeBasePlan(prog, 101U + d, 0xB37100ULL + d);
+                writeBone(p0, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+                writeBone(p1, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 120.0F, {1.0F, 1.0F, 1.0F}, {1.0F, 0.0F, 0.0F}));
+                const float childAng = (d == 3U) ? 75.0F : 15.0F;
+                writeBone(p0, 28U, makeTrs({0.0F, 0.0F, 1.0F}, childAng, {1.0F, 1.0F, 1.0F}, {2.0F, 0.0F, 0.0F}));
+                writeBone(p1, 28U, makeTrs({0.0F, 0.0F, 1.0F}, childAng + 30.0F, {1.0F, 1.0F, 1.0F}, {2.0F, 1.0F, 0.0F}));
+                f0.Draws.push_back(std::move(p0));
+                f1.Draws.push_back(std::move(p1));
+            }
+            Sm3dlPicaPreparedVisualTransition tr;
+            Sm3dlPicaVisualTransitionOptions opts;
+            opts.ExactStep = true;
+            tr.SetOptions(opts);
+            Check(tr.Prepare(f0, f1), "B37 memo collision: transition prepares");
+            Sm3dlPicaVisualFrameViewSample sHalf, sQuarter;
+            Check(tr.Sample(f0, f1, 0.5F, sHalf) && tr.Sample(f0, f1, 0.25F, sQuarter),
+                  "B37 memo collision: samples at alpha=0.5 and 0.25");
+            const bool sameChild02 =
+                std::memcmp(&sHalf.Draws[0].VertexUniforms->Floats[28],
+                            &sHalf.Draws[2].VertexUniforms->Floats[28], 48U) == 0;
+            const bool diffChild3 =
+                std::memcmp(&sHalf.Draws[0].VertexUniforms->Floats[28],
+                            &sHalf.Draws[3].VertexUniforms->Floats[28], 48U) != 0;
+            const bool diffAlpha =
+                std::memcmp(&sHalf.Draws[2].VertexUniforms->Floats[25],
+                            &sQuarter.Draws[2].VertexUniforms->Floats[25], 48U) != 0;
+            Check(sameChild02 && diffChild3,
+                  "B37 memo collision: identical root with distinct child bone does not replay stale entry");
+            Check(diffAlpha, "B37 memo: distinct alpha values do not collide");
+        }
+
+        // 3. Camera-view guard in PaletteMemo when RootPlaceJumps exceeds 120 units in world space.
+        {
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = 720U;
+            f1.Sequence = 721U;
+            for (size_t d = 0; d < 4U; ++d) {
+                auto p0 = makeBasePlan(prog, 1U + d, 0xB37200ULL + d);
+                auto p1 = makeBasePlan(prog, 101U + d, 0xB37200ULL + d);
+                // World root jumps 260 units (> 120); draws 0..2 also shift camera by 260 (view move = 0 -> root-rel on),
+                // draw 3 keeps camera fixed (view move = 260 -> root-rel rejected -> falls back to per-bone).
+                writeBone(p0, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F}));
+                writeBone(p1, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {260.0F, 0.0F, 0.0F}));
+                writeBone(p0, 28U, makeTrs({0.0F, 1.0F, 0.0F}, 0.0F, {1.0F, 1.0F, 1.0F}, {4.0F, 0.0F, 0.0F}));
+                writeBone(p1, 28U, makeTrs({0.0F, 1.0F, 0.0F}, 150.0F, {1.0F, 1.0F, 1.0F},
+                                           {260.0F + 4.0F * std::cos(150.0F * 3.14159265F / 180.0F),
+                                            0.0F, -4.0F * std::sin(150.0F * 3.14159265F / 180.0F)}));
+                if (d < 3U) {
+                    p1.VertexShader.Uniforms.Floats[90][3] = 260.0F;
+                }
+                f0.Draws.push_back(std::move(p0));
+                f1.Draws.push_back(std::move(p1));
+            }
+            Sm3dlPicaVisualTransitionStats st;
+            Sm3dlPicaVisualFrameViewSample sample;
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, st, sample) &&
+                      sample.Draws.size() == 4U,
+                  "B37 memo camera guard: samples");
+            // Draws 0..2 use root-relative (arc arm length ~4); draw 3 rejects root-relative (chord length ~1.035).
+            const auto armLen = [&](size_t idx) {
+                const auto& u = sample.Draws[idx].VertexUniforms->Floats;
+                const float dx = u[28][3] - u[25][3];
+                const float dy = u[29][3] - u[26][3];
+                const float dz = u[30][3] - u[27][3];
+                return std::sqrt(dx * dx + dy * dy + dz * dz);
+            };
+            Check(std::fabs(armLen(2U) - 4.0F) < 0.05F && armLen(3U) < 2.0F,
+                  "B37 memo camera guard: changing camera view invalidates memo entry when RootPlaceJumps read camera");
+        }
+
+        // 4. Pure-translation rigid & polar fast paths, row-scaled/loose fallback, and unchanged validity edge cases.
+        {
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = 730U;
+            f1.Sequence = 731U;
+            auto p0 = makeBasePlan(prog, 1U, 0xB37300ULL);
+            auto p1 = makeBasePlan(prog, 101U, 0xB37300ULL);
+            // Slot 0 (c25): pure-translating rigid bone (same 3x3, different translation).
+            writeBone(p0, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 35.0F, {1.0F, 1.0F, 1.0F}, {1.0F, 2.0F, 3.0F}));
+            writeBone(p1, 25U, makeTrs({0.0F, 1.0F, 0.0F}, 35.0F, {1.0F, 1.0F, 1.0F}, {5.0F, 6.0F, 7.0F}));
+            // Slot 1 (c28): pure-translating sheared/polar bone (same 3x3).
+            writeBone(p0, 28U, makeSheared(20.0F, {1.25F, 0.75F, 1.1F}, 28.0F, {0.0F, 1.0F, 0.0F}));
+            writeBone(p1, 28U, makeSheared(20.0F, {1.25F, 0.75F, 1.1F}, 28.0F, {2.0F, 3.0F, 4.0F}));
+            // Slot 2 (c31): unchanged well-conditioned sheared bone (IsValidTransform3x4 fast-path).
+            const auto shFixed = makeSheared(45.0F, {1.3F, 0.7F, 1.0F}, 32.0F, {0.0F, 0.0F, 0.0F});
+            writeBone(p0, 31U, shFixed);
+            writeBone(p1, 31U, shFixed);
+            // Slot 3 (c34): unchanged near-singular sliver (|det|/rms^3 ~ 4e-4, falls through to polar cache).
+            const std::array<std::array<float, 4>, 3> sliver = {{
+                {1.0F, 0.0F, 0.0F, 0.0F},
+                {0.0F, 1.0F, 0.0F, 0.0F},
+                {0.0F, 0.0F, 4.0e-4F, 0.0F},
+            }};
+            writeBone(p0, 34U, sliver);
+            writeBone(p1, 34U, sliver);
+            // Slot 4 (c37): row-scaled rigid bone (exercises non-escaping InterpolateRigidTransform3x4Fallback).
+            const auto rA = makeTrs({0.0F, 0.0F, 1.0F}, 10.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            const auto rB = makeTrs({0.0F, 0.0F, 1.0F}, 150.0F, {1.0F, 1.0F, 1.0F}, {0.0F, 0.0F, 0.0F});
+            std::array<std::array<float, 4>, 3> rowA{}, rowB{};
+            const float rScale[3] = {2.0F, 0.8F, 1.0F};
+            for (size_t r = 0; r < 3U; ++r) {
+                for (size_t c = 0; c < 3U; ++c) {
+                    rowA[r][c] = rScale[r] * rA[r][c];
+                    rowB[r][c] = rScale[r] * rB[r][c];
+                }
+            }
+            writeBone(p0, 37U, rowA);
+            writeBone(p1, 37U, rowB);
+            f0.Draws.push_back(std::move(p0));
+            f1.Draws.push_back(std::move(p1));
+
+            Sm3dlPicaVisualTransitionStats st;
+            Sm3dlPicaVisualFrameViewSample sample;
+            Check(AnalyzeAndSampleSm3dlPicaVisualFrameView(f0, f1, 0.5F, st, sample) &&
+                      sample.Draws.size() == 1U && sample.Draws[0].VertexUniforms.has_value(),
+                  "B37 edge cases: pure-translation rigid/polar + sliver + row-scaled palette samples");
+            const auto& u = sample.Draws[0].VertexUniforms->Floats;
+            Check(Near(u[25][3], 3.0F) && Near(u[26][3], 4.0F) && Near(u[27][3], 5.0F),
+                  "B37 edge cases: pure-translation rigid midpoint translation exact");
+            Check(Near(u[28][3], 1.0F) && Near(u[29][3], 2.0F) && Near(u[30][3], 2.0F),
+                  "B37 edge cases: pure-translation polar midpoint translation exact");
+            const float row0Len = std::sqrt(u[37][0] * u[37][0] + u[37][1] * u[37][1] + u[37][2] * u[37][2]);
+            Check(std::fabs(row0Len - 2.0F) < 0.02F,
+                  "B37 edge cases: row-scaled rigid fallback preserves row length through 140-deg turn");
+        }
+
+        // 5. Multi-threaded concurrency test (thread-local Polar3x3Cache, PaletteMemo, InvertPlaceViewCached).
+        {
+            Sm3dlPicaVisualFrame f0, f1;
+            f0.Sequence = 740U;
+            f1.Sequence = 741U;
+            for (size_t d = 0; d < 12U; ++d) {
+                const size_t group = d / 3U;
+                auto p0 = makeBasePlan(prog, 1U + d, 0xB37400ULL + d);
+                auto p1 = makeBasePlan(prog, 101U + d, 0xB37400ULL + d);
+                const float gOff = static_cast<float>(group) * 11.0F;
+                for (size_t m = 0; m < 4U; ++m) {
+                    writeBone(p0, 25U + 3U * m, makeTrs({0.0F, 1.0F, 0.0F}, gOff + 5.0F * static_cast<float>(m),
+                                                        {1.0F, 1.0F, 1.0F}, {static_cast<float>(m), 0.0F, 0.0F}));
+                    writeBone(p1, 25U + 3U * m, makeTrs({0.0F, 1.0F, 0.0F}, gOff + 140.0F + 5.0F * static_cast<float>(m),
+                                                        {1.0F, 1.0F, 1.0F}, {static_cast<float>(m) + 0.5F, 0.0F, 0.0F}));
+                }
+                for (size_t m = 4U; m < 6U; ++m) {
+                    writeBone(p0, 25U + 3U * m, makeSheared(gOff + 7.0F * static_cast<float>(m),
+                                                            {1.2F, 0.7F, 1.1F}, 25.0F, {static_cast<float>(m), 1.0F, 0.0F}));
+                    writeBone(p1, 25U + 3U * m, makeSheared(gOff + 15.0F + 7.0F * static_cast<float>(m),
+                                                            {1.2F, 0.7F, 1.1F}, 25.0F, {static_cast<float>(m) + 0.2F, 1.0F, 0.0F}));
+                }
+                f0.Draws.push_back(std::move(p0));
+                f1.Draws.push_back(std::move(p1));
+            }
+            Sm3dlPicaPreparedVisualTransition tr;
+            Sm3dlPicaVisualTransitionOptions opts;
+            opts.ExactStep = true;
+            tr.SetOptions(opts);
+            Check(tr.Prepare(f0, f1), "B37 concurrency: transition prepares");
+            Sm3dlPicaVisualFrameViewSample refSample;
+            Check(tr.Sample(f0, f1, 0.5F, refSample) && refSample.Draws.size() == 12U,
+                  "B37 concurrency: reference sample succeeds");
+
+            std::atomic<bool> allThreadsExact{true};
+            std::vector<std::thread> workers;
+            for (int t = 0; t < 4; ++t) {
+                workers.emplace_back([&]() {
+                    Sm3dlPicaVisualFrameViewSample local;
+                    for (int iter = 0; iter < 40; ++iter) {
+                        if (!tr.Sample(f0, f1, 0.5F, local) || local.Draws.size() != refSample.Draws.size()) {
+                            allThreadsExact.store(false, std::memory_order_relaxed);
+                            return;
+                        }
+                        for (size_t i = 0; i < local.Draws.size(); ++i) {
+                            if (!local.Draws[i].VertexUniforms.has_value() ||
+                                std::memcmp(local.Draws[i].VertexUniforms->Floats.data(),
+                                            refSample.Draws[i].VertexUniforms->Floats.data(),
+                                            86U * 16U) != 0) {
+                                allThreadsExact.store(false, std::memory_order_relaxed);
+                                return;
+                            }
+                        }
+                    }
+                });
+            }
+            for (auto& w : workers) w.join();
+            Check(allThreadsExact.load(),
+                  "B37 concurrency: 4 concurrent threads produce bit-identical results across all draws");
+        }
+
+        SetSm3dlPicaVisualRigidMatrixBlendOverride(-1);
     }
 
     if (gFailures == 0) std::printf("sm3dl_native_pica_weak_pairs_tests: all passed\n");

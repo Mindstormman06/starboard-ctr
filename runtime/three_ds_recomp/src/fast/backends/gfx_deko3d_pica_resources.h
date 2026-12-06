@@ -124,10 +124,34 @@ inline uint32_t FillDkVertexInputState(const PicaVertexPlan& plan, DkGpuAddr ver
     return bufferCount;
 }
 
+[[nodiscard]] inline uint64_t ComputeDkVertexInputLayoutHash(
+    const std::array<DkVtxAttribState, kPicaVertexAttributeCount>& attribs,
+    const std::array<DkVtxBufferState, kPicaVertexAttributeCount>& buffers, uint32_t bufferCount) noexcept {
+    static_assert(sizeof(DkVtxAttribState) == 4U && sizeof(DkVtxBufferState) == 8U);
+    uint64_t hash = 0x9E3779B97F4A7C15ULL ^ bufferCount;
+    const auto mix = [&](uint64_t word) noexcept {
+        hash ^= word + 0x9E3779B97F4A7C15ULL + (hash << 6U) + (hash >> 2U);
+    };
+    const auto* attribBytes = reinterpret_cast<const uint8_t*>(attribs.data());
+    for (size_t offset = 0U; offset < sizeof(attribs); offset += 8U) {
+        uint64_t word = 0U;
+        std::memcpy(&word, attribBytes + offset, 8U);
+        mix(word);
+    }
+    const auto* bufferBytes = reinterpret_cast<const uint8_t*>(buffers.data());
+    for (uint32_t index = 0U; index < bufferCount; ++index) {
+        uint64_t word = 0U;
+        std::memcpy(&word, bufferBytes + static_cast<size_t>(index) * 8U, 8U);
+        mix(word);
+    }
+    return hash == 0U ? 1U : hash;
+}
+
 struct PicaCachedGeometry {
     uint64_t CacheRevision = 0;
     uint64_t ContentVersion = 0;
     uint64_t StructuralSignature = 0;
+    uint64_t DkLayoutHash = 0;
     SlabAllocation Slab;
     DkMemBlock DedicatedMemory = nullptr;
     uint32_t DedicatedBytes = 0;
@@ -212,6 +236,9 @@ class PicaResources {
 
     // Separated invalidations so steady-state frames without copy-engine image
     // uploads never stall command-list prefetch behind DkBarrier_Full.
+    [[nodiscard]] bool HasPendingInvalidation() const noexcept {
+        return mBeginFrameInvalidate || mImageUploaded || mDescriptorWritten;
+    }
     bool TakeBeginFrameInvalidate() noexcept {
         const bool pending = mBeginFrameInvalidate;
         mBeginFrameInvalidate = false;
@@ -390,7 +417,12 @@ class PicaResources {
     std::unordered_map<PicaSamplerKey, uint32_t, PicaSamplerKeyHash> mSamplers;
     std::vector<DkMemBlock> mImageSlabs;
     SlabPool mImageSlabPool{kImageSlabBytes};
-    std::vector<DkMemBlock> mGeometrySlabs;
+    struct GeometrySlabInfo {
+        DkMemBlock Block = nullptr;
+        uint8_t* Cpu = nullptr;
+        DkGpuAddr Gpu = DK_GPU_ADDR_INVALID;
+    };
+    std::vector<GeometrySlabInfo> mGeometrySlabs;
     SlabPool mGeometrySlabPool{kGeometrySlabBytes};
     Sm3dl::PicaGeometryRegistry mGeometryRegistry{2048U};
     std::unordered_map<uint64_t, GeometryGpuEntry> mGeometryGpu;

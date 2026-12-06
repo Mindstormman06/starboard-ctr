@@ -77,6 +77,52 @@ DkScissor ToDkScissor(const PicaRect& rect, uint32_t width, uint32_t height) {
             static_cast<uint32_t>(clipped.Height)};
 }
 
+[[nodiscard]] inline bool DkAttribsEqual(
+    const std::array<DkVtxAttribState, kPicaVertexAttributeCount>& a,
+    const std::array<DkVtxAttribState, kPicaVertexAttributeCount>& b) noexcept {
+    static_assert(sizeof(a) == 64U);
+    const auto* pa = reinterpret_cast<const uint8_t*>(a.data());
+    const auto* pb = reinterpret_cast<const uint8_t*>(b.data());
+    uint64_t diff = 0U;
+    for (size_t offset = 0U; offset < 64U; offset += 8U) {
+        uint64_t wa = 0U;
+        uint64_t wb = 0U;
+        std::memcpy(&wa, pa + offset, 8U);
+        std::memcpy(&wb, pb + offset, 8U);
+        diff |= (wa ^ wb);
+    }
+    return diff == 0U;
+}
+
+[[nodiscard]] inline bool DkBuffersEqual(
+    const std::array<DkVtxBufferState, kPicaVertexAttributeCount>& a,
+    const std::array<DkVtxBufferState, kPicaVertexAttributeCount>& b, uint32_t bufferCount) noexcept {
+    static_assert(sizeof(DkVtxBufferState) == 8U);
+    const auto* pa = reinterpret_cast<const uint8_t*>(a.data());
+    const auto* pb = reinterpret_cast<const uint8_t*>(b.data());
+    uint64_t diff = 0U;
+    for (uint32_t index = 0U; index < bufferCount; ++index) {
+        uint64_t wa = 0U;
+        uint64_t wb = 0U;
+        std::memcpy(&wa, pa + static_cast<size_t>(index) * 8U, 8U);
+        std::memcpy(&wb, pb + static_cast<size_t>(index) * 8U, 8U);
+        diff |= (wa ^ wb);
+    }
+    return diff == 0U;
+}
+
+[[nodiscard]] inline bool Float4BitEqual(const float* a, const float* b) noexcept {
+    uint64_t a0 = 0U;
+    uint64_t a1 = 0U;
+    uint64_t b0 = 0U;
+    uint64_t b1 = 0U;
+    std::memcpy(&a0, a, 8U);
+    std::memcpy(&a1, a + 2, 8U);
+    std::memcpy(&b0, b, 8U);
+    std::memcpy(&b1, b + 2, 8U);
+    return ((a0 ^ b0) | (a1 ^ b1)) == 0U;
+}
+
 // ResolvePicaGlWidescreenPlacement of the GL backend without its diagnostic
 // log (config/widescreen_menus_log) and without the corner passes.
 Sm3dl::GlWidescreenDrawPlacement ResolveWidescreenPlacement(const GfxNativePicaDrawView& draw,
@@ -225,6 +271,9 @@ void GfxRenderingAPIDeko3d::BindPicaTarget(PicaTarget& target) {
 }
 
 void GfxRenderingAPIDeko3d::FlushPicaInvalidations() {
+    if (!mResources.HasPendingInvalidation() && !mShaders.HasCodeWritten()) [[likely]] {
+        return;
+    }
     uint32_t flags = 0U;
     DkBarrier mode = DkBarrier_None;
     const bool beginFrame = mResources.TakeBeginFrameInvalidate();
@@ -473,11 +522,14 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         ++mCounters.PicaDrawsSkipped;
         return true;
     }
-    if (mTargets.ApplyDynamicScale(key, *target)) {
+    if (target->DynamicEligible && target->ScaleSerial != PicaGlDynamicScale::gState.FrameSerial &&
+        mTargets.ApplyDynamicScale(key, *target)) {
         mBoundTarget = target; // bound by the logical clear
         mDrawState.ScissorValid = false;
     }
-    ApplyPendingPicaFills(key, *target);
+    if (!mPendingFills.empty()) [[unlikely]] {
+        ApplyPendingPicaFills(key, *target);
+    }
     if (draw.FragmentOperationMode == 3U) {
         // Shadow2D producer: writes an R32UI image through image stores,
         // which no packed program declares yet. Its consumers read the
@@ -487,7 +539,8 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         return true;
     }
 
-    const uint64_t shadersLoadedBefore = mShaders.Stats().Loaded;
+    const bool syncCheck = mDevice.SyncCheck();
+    const uint64_t shadersLoadedBefore = syncCheck ? mShaders.Stats().Loaded : 0U;
     const PicaProgram program = ResolvePicaProgram(draw);
     if (program.Vertex == nullptr || program.Fragment == nullptr) {
         ++mCounters.PicaDrawsSkipped;
@@ -525,7 +578,7 @@ bool GfxRenderingAPIDeko3d::SubmitPicaDraw(const GfxNativePicaDrawView& draw, st
         ++mCounters.PicaDrawsIssued;
     }
     mDevice.Checkpoint("draw", mCalls.Draws, draw.VertexCount);
-    if (mDevice.TakeSyncFailure()) {
+    if (syncCheck && mDevice.TakeSyncFailure()) [[unlikely]] {
         LogFailedPicaDraw(draw, mDrawResources, *target, mShaders.Stats().Loaded - shadersLoadedBefore);
     }
     MaybeSubmitScenePart();
@@ -654,9 +707,9 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         const uint32_t bufferCount = cached.DkBufferCount;
         if (!mDrawState.VertexInputValid || mDrawState.VertexInputCacheRevision != cached.CacheRevision) {
             if (!mDrawState.VertexInputValid || mDrawState.ActiveBufferCount != bufferCount ||
-                std::memcmp(mDrawState.Attribs.data(), cached.DkAttribs.data(), sizeof(cached.DkAttribs)) != 0 ||
-                std::memcmp(mDrawState.Buffers.data(), cached.DkBuffers.data(),
-                            bufferCount * sizeof(DkVtxBufferState)) != 0) {
+                (mDrawState.VertexInputLayoutHash != 0U && mDrawState.VertexInputLayoutHash != cached.DkLayoutHash) ||
+                !DkAttribsEqual(mDrawState.Attribs, cached.DkAttribs) ||
+                !DkBuffersEqual(mDrawState.Buffers, cached.DkBuffers, bufferCount)) {
                 dkCmdBufBindVtxAttribState(cmd, cached.DkAttribs.data(),
                                            static_cast<uint32_t>(cached.DkAttribs.size()));
                 dkCmdBufBindVtxBufferState(cmd, cached.DkBuffers.data(), bufferCount);
@@ -666,6 +719,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
                             bufferCount * sizeof(DkVtxBufferState));
                 mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
             }
+            mDrawState.VertexInputLayoutHash = cached.DkLayoutHash;
             dkCmdBufBindVtxBuffers(cmd, 0, cached.DkExtents.data(), bufferCount);
             mDrawState.VertexInputCacheRevision = cached.CacheRevision;
         }
@@ -676,14 +730,15 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         const uint32_t bufferCount = FillDkVertexInputState(
             res.Vertices, res.VertexStream, mResources.ConstantAttribute(), attributes, buffers, extents);
         if (!mDrawState.VertexInputValid || mDrawState.ActiveBufferCount != bufferCount ||
-            std::memcmp(mDrawState.Attribs.data(), attributes.data(), sizeof(attributes)) != 0 ||
-            std::memcmp(mDrawState.Buffers.data(), buffers.data(), bufferCount * sizeof(DkVtxBufferState)) != 0) {
+            !DkAttribsEqual(mDrawState.Attribs, attributes) ||
+            !DkBuffersEqual(mDrawState.Buffers, buffers, bufferCount)) {
             dkCmdBufBindVtxAttribState(cmd, attributes.data(), static_cast<uint32_t>(attributes.size()));
             dkCmdBufBindVtxBufferState(cmd, buffers.data(), bufferCount);
             mDrawState.VertexInputValid = true;
             mDrawState.Attribs = attributes;
             std::memcpy(mDrawState.Buffers.data(), buffers.data(), bufferCount * sizeof(DkVtxBufferState));
             mDrawState.ActiveBufferCount = static_cast<uint8_t>(bufferCount);
+            mDrawState.VertexInputLayoutHash = 0U;
         }
         dkCmdBufBindVtxBuffers(cmd, 0, extents.data(), bufferCount);
         mDrawState.VertexInputCacheRevision = 0U;
@@ -714,8 +769,7 @@ bool GfxRenderingAPIDeko3d::RecordPicaDraw(const GfxNativePicaDrawView& draw, co
         }
         if (merger.UsesConstantColor &&
             (!mDrawState.BlendConstValid ||
-             std::memcmp(mDrawState.BlendConst.data(), draw.Blend.ConstantColor,
-                         sizeof(draw.Blend.ConstantColor)) != 0)) {
+             !Float4BitEqual(mDrawState.BlendConst.data(), draw.Blend.ConstantColor))) {
             dkCmdBufSetBlendConst(cmd, draw.Blend.ConstantColor[0], draw.Blend.ConstantColor[1],
                                   draw.Blend.ConstantColor[2], draw.Blend.ConstantColor[3]);
             mDrawState.BlendConstValid = true;

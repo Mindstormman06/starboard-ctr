@@ -139,7 +139,20 @@ class Device {
     void WaitIdle();
 
     // Per-frame CPU-visible memory (valid until this slot comes round again).
-    StreamSpan Stream(uint32_t size, uint32_t alignment);
+    StreamSpan Stream(uint32_t size, uint32_t alignment) {
+        if (mFrameOpen) [[likely]] {
+            FrameSlot& slot = mSlots[mSlot];
+            const uint32_t align = alignment < 4U ? 4U : alignment;
+            const uint32_t offset = AlignUp(slot.StreamUsed, align);
+            if (slot.ActiveStreamCpu != nullptr && offset >= slot.StreamUsed &&
+                size <= slot.ActiveStreamSize && offset <= slot.ActiveStreamSize - size) [[likely]] {
+                slot.StreamUsed = offset + size;
+                mStats.StreamBytes += size;
+                return {slot.ActiveStreamCpu + offset, slot.ActiveStreamGpu + offset, size};
+            }
+        }
+        return StreamSlow(size, alignment);
+    }
 
     DkMemBlock MakeBlock(uint32_t size, uint32_t flags, const char* what);
 
@@ -149,7 +162,12 @@ class Device {
     [[nodiscard]] bool SyncCheck() const noexcept { return mSyncCheck; }
     // True only at the checkpoint where the queue failed (the caller can log
     // what it recorded).
-    bool Checkpoint(const char* what, uint64_t a = 0, uint64_t b = 0);
+    bool Checkpoint(const char* what, uint64_t a = 0, uint64_t b = 0) {
+        if (!mSyncCheck) [[likely]] {
+            return false;
+        }
+        return CheckpointSlow(what, a, b);
+    }
     // True once after the checkpoint that failed.
     [[nodiscard]] bool TakeSyncFailure() noexcept {
         const bool failed = mSyncFailurePending;
@@ -160,6 +178,8 @@ class Device {
   private:
     static void AddCommandMemory(void* user, DkCmdBuf cmd, size_t minimumSize);
     void FeedCommandMemory(size_t minimumSize);
+    StreamSpan StreamSlow(uint32_t size, uint32_t alignment);
+    bool CheckpointSlow(const char* what, uint64_t a, uint64_t b);
 
     // Marks inside a frame's scene part (perf.txt gpu_fill_ms, gpu_draw_ms,
     // gpu_barrier_ms): each is a GPU timestamp taken when the work recorded
@@ -173,7 +193,12 @@ class Device {
     enum class GpuMark : uint8_t { Draws = 0, Fill = 1, Barrier = 2, Stencil = 3, Idle = kGpuMarkIdle };
     static constexpr uint32_t kGpuMarkKinds = kGpuMarkKindCount;
     static constexpr uint32_t kMaxGpuMarks = 64U;
-    void Mark(GpuMark phase);
+    void Mark(GpuMark phase) {
+        if (mTimestamps == nullptr || !mFrameOpen || mWindowSlot >= 0) {
+            return; // no timer, or after the acquire (the tail has its own pair)
+        }
+        MarkSlow(phase);
+    }
 
     // config/deko3d_early_submit: hands the part of the scene recorded so far
     // to the GPU, so it works on it while the render thread records the rest
@@ -195,14 +220,23 @@ class Device {
     [[nodiscard]] bool EarlyTail() const noexcept { return mEarlyTail; }
 
   private:
+    void MarkSlow(GpuMark phase);
+    struct StreamBlockInfo {
+        DkMemBlock Block = nullptr;
+        uint8_t* Cpu = nullptr;
+        DkGpuAddr Gpu = DK_GPU_ADDR_INVALID;
+        uint32_t Size = 0;
+    };
     struct FrameSlot {
         uint32_t CommandUsed = 0;
         std::vector<std::pair<DkMemBlock, uint32_t>> CommandOverflow;
         size_t CommandOverflowUsed = 0;
-        std::vector<DkMemBlock> StreamBlocks;
-        std::vector<uint32_t> StreamBlockSizes;
+        std::vector<StreamBlockInfo> StreamBlocks;
         size_t StreamBlock = 0;
         uint32_t StreamUsed = 0;
+        uint8_t* ActiveStreamCpu = nullptr;
+        DkGpuAddr ActiveStreamGpu = DK_GPU_ADDR_INVALID;
+        uint32_t ActiveStreamSize = 0;
         DkFence Fence{};
         bool Fenced = false;
         bool Timed = false; // its frame top and end timestamps were recorded
@@ -242,6 +276,7 @@ class Device {
     DkMemBlock mCommandMemory = nullptr;
     DkMemBlock mSwapchainMemory = nullptr;
     DkMemBlock mTimestamps = nullptr; // two reports per slot
+    DkGpuAddr mTimestampsGpu = DK_GPU_ADDR_INVALID;
     DkMemBlock mReadback = nullptr;   // screenshots (ReadWindowRgb8), made at the first one
     DkSwapchain mSwapchain = nullptr;
     std::array<DkImage, kMaxSwapchainImages> mSwapchainImages{};

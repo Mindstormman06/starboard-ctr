@@ -97,7 +97,7 @@ constexpr uint64_t kGeometryFnvPrime4 = kGeometryFnvPrime2 * kGeometryFnvPrime2;
 constexpr uint64_t kGeometryFnvPrime8 = kGeometryFnvPrime4 * kGeometryFnvPrime4;
 
 template <typename Value>
-inline void HashGeometryValue(uint64_t &hash, const Value &value) noexcept {
+[[gnu::always_inline]] inline void HashGeometryValue(uint64_t &hash, const Value &value) noexcept {
   if constexpr (sizeof(Value) == 1U) {
     uint8_t b = 0U;
     std::memcpy(&b, &value, 1U);
@@ -202,6 +202,73 @@ uint16_t ComputeFullNonZeroLoaderMask(
         }
     }
     return mask;
+}
+
+[[gnu::always_inline]] inline bool MatchesRasterSlot(
+    const Sm3dlPicaVulkanCachedRasterState& slot,
+    uint64_t meta,
+    uint16_t nonZeroLoaderMask,
+    const std::array<uint64_t, 5>& scalars,
+    const std::array<uint64_t, 4>& regs64,
+    const std::array<uint64_t, 6>& attrs64,
+    const std::array<Sm3dlPicaVulkanCachedRasterState::LoaderWords, 12>&
+        activeLoaders) noexcept {
+    if (!slot.Valid || slot.Meta != meta) {
+        return false;
+    }
+    const uint64_t diff =
+        (slot.Scalars[0] ^ scalars[0]) | (slot.Scalars[1] ^ scalars[1]) |
+        (slot.Scalars[2] ^ scalars[2]) | (slot.Scalars[3] ^ scalars[3]) |
+        (slot.Scalars[4] ^ scalars[4]) |
+        (slot.Regs100To107[0] ^ regs64[0]) |
+        (slot.Regs100To107[1] ^ regs64[1]) |
+        (slot.Regs100To107[2] ^ regs64[2]) |
+        (slot.Regs100To107[3] ^ regs64[3]) |
+        (slot.Attributes[0] ^ attrs64[0]) |
+        (slot.Attributes[1] ^ attrs64[1]) |
+        (slot.Attributes[2] ^ attrs64[2]) |
+        (slot.Attributes[3] ^ attrs64[3]) |
+        (slot.Attributes[4] ^ attrs64[4]) |
+        (slot.Attributes[5] ^ attrs64[5]);
+    if (diff != 0U) {
+        return false;
+    }
+    if (nonZeroLoaderMask != 0U) {
+        uint64_t loaderDiff = 0U;
+        for (uint32_t m = nonZeroLoaderMask; m != 0U; m &= m - 1U) {
+            const size_t i = static_cast<size_t>(std::countr_zero(m));
+            loaderDiff |= (slot.Loaders[i].Lo ^ activeLoaders[i].Lo) |
+                          (slot.Loaders[i].Hi ^ activeLoaders[i].Hi);
+        }
+        if (loaderDiff != 0U) {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[gnu::always_inline]] inline uint64_t ResolvePipelineId(
+    Sm3dlPicaVulkanShaderSourceCache::L1Tables& l1,
+    size_t pipelineMask,
+    uint64_t vertexProgramId,
+    uint64_t fragmentProgramId,
+    uint64_t rasterId) noexcept {
+    constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
+    constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
+    const uint64_t ph =
+        MixPlanHash64(vertexProgramId ^ (fragmentProgramId * kMul1) ^
+                      (rasterId * kMul2));
+    auto& pSlot = l1.PipelineIdCache[ph & pipelineMask];
+    if (pSlot.PipelineId != 0U &&
+        pSlot.VertexProgramId == vertexProgramId &&
+        pSlot.FragmentProgramId == fragmentProgramId &&
+        pSlot.RasterStateId == rasterId) {
+        return pSlot.PipelineId;
+    }
+    const uint64_t id = BuildSm3dlPicaCanonicalPipelineId(
+        vertexProgramId, fragmentProgramId, rasterId);
+    pSlot = {vertexProgramId, fragmentProgramId, rasterId, id};
+    return id;
 }
 
 void ResolveRasterAndPipelineIds(
@@ -334,77 +401,22 @@ void ResolveRasterAndPipelineIds(
         (static_cast<uint64_t>(state.VertexInput.IndicesAre16Bit ? 1U : 0U) << 17U) |
         (static_cast<uint64_t>(static_cast<uint8_t>(state.Scissor.Mode)) << 24U);
 
-    const auto matchesRasterSlot =
-        [&](const Sm3dlPicaVulkanCachedRasterState& slot) noexcept -> bool {
-        if (!slot.Valid || slot.Meta != meta) {
-            return false;
-        }
-        const uint64_t diff =
-            (slot.Scalars[0] ^ scalars[0]) | (slot.Scalars[1] ^ scalars[1]) |
-            (slot.Scalars[2] ^ scalars[2]) | (slot.Scalars[3] ^ scalars[3]) |
-            (slot.Scalars[4] ^ scalars[4]) |
-            (slot.Regs100To107[0] ^ regs64[0]) |
-            (slot.Regs100To107[1] ^ regs64[1]) |
-            (slot.Regs100To107[2] ^ regs64[2]) |
-            (slot.Regs100To107[3] ^ regs64[3]) |
-            (slot.Attributes[0] ^ attrs64[0]) |
-            (slot.Attributes[1] ^ attrs64[1]) |
-            (slot.Attributes[2] ^ attrs64[2]) |
-            (slot.Attributes[3] ^ attrs64[3]) |
-            (slot.Attributes[4] ^ attrs64[4]) |
-            (slot.Attributes[5] ^ attrs64[5]);
-        if (diff != 0U) {
-            return false;
-        }
-        if (nonZeroLoaderMask != 0U) {
-            uint64_t loaderDiff = 0U;
-            for (uint32_t m = nonZeroLoaderMask; m != 0U; m &= m - 1U) {
-                const size_t i = static_cast<size_t>(std::countr_zero(m));
-                loaderDiff |= (slot.Loaders[i].Lo ^ activeLoaders[i].Lo) |
-                              (slot.Loaders[i].Hi ^ activeLoaders[i].Hi);
-            }
-            if (loaderDiff != 0U) {
-                return false;
-            }
-        }
-        return true;
-    };
-
     const size_t pipelineMask =
         useNewCaches
             ? (Sm3dlPicaVulkanShaderSourceCache::kPipelineIdCacheSlots - 1U)
             : 63U;
-    const auto resolvePipeline = [&](uint64_t rasterId) noexcept -> uint64_t {
-        constexpr uint64_t kMul1 = 0x9E3779B97F4A7C15ULL;
-        constexpr uint64_t kMul2 = 0xBF58476D1CE4E5B9ULL;
-        const uint64_t ph =
-            MixPlanHash64(vertexProgramId ^ (fragmentProgramId * kMul1) ^
-                          (rasterId * kMul2));
-        auto& pSlot = l1.PipelineIdCache[ph & pipelineMask];
-        if (pSlot.PipelineId != 0U &&
-            pSlot.VertexProgramId == vertexProgramId &&
-            pSlot.FragmentProgramId == fragmentProgramId &&
-            pSlot.RasterStateId == rasterId) {
-            return pSlot.PipelineId;
-        }
-        const uint64_t id = BuildSm3dlPicaCanonicalPipelineId(
-            vertexProgramId, fragmentProgramId, rasterId);
-        pSlot = {vertexProgramId, fragmentProgramId, rasterId, id};
-        return id;
-    };
 
     const uint32_t activeRasterSlots = static_cast<uint32_t>(
         useNewCaches ? Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSlots
                      : Sm3dlPicaVulkanShaderSourceCache::kRasterCacheSets);
     if (l1.LastRasterSlot < activeRasterSlots) {
         const auto& lastSlot = l1.RasterStateCache[l1.LastRasterSlot];
-        if (lastSlot.Meta == meta &&
-            lastSlot.Scalars[0] == scalars[0] &&
-            lastSlot.Scalars[1] == scalars[1] &&
-            lastSlot.Scalars[2] == scalars[2] &&
-            matchesRasterSlot(lastSlot)) {
+        if (MatchesRasterSlot(lastSlot, meta, nonZeroLoaderMask, scalars, regs64,
+                              attrs64, activeLoaders)) {
             rasterStateIdOut = lastSlot.RasterStateId;
-            pipelineIdOut = resolvePipeline(rasterStateIdOut);
+            pipelineIdOut = ResolvePipelineId(
+                l1, pipelineMask, vertexProgramId, fragmentProgramId,
+                rasterStateIdOut);
             return;
         }
     }
@@ -437,24 +449,29 @@ void ResolveRasterAndPipelineIds(
     const size_t setIdx = static_cast<size_t>(MixPlanHash64(h) & (kSets - 1U));
     const uint32_t way0Idx = static_cast<uint32_t>(setIdx);
     auto& slot0 = l1.RasterStateCache[way0Idx];
-    if (matchesRasterSlot(slot0)) {
+    if (MatchesRasterSlot(slot0, meta, nonZeroLoaderMask, scalars, regs64,
+                          attrs64, activeLoaders)) {
         if (useNewCaches) {
             l1.RasterSetNextVictim[setIdx] = 1U;
         }
         l1.LastRasterSlot = way0Idx;
         rasterStateIdOut = slot0.RasterStateId;
-        pipelineIdOut = resolvePipeline(rasterStateIdOut);
+        pipelineIdOut = ResolvePipelineId(l1, pipelineMask, vertexProgramId,
+                                          fragmentProgramId, rasterStateIdOut);
         return;
     }
     uint32_t slotIdx = way0Idx;
     if (useNewCaches) {
         const uint32_t way1Idx = static_cast<uint32_t>(setIdx + kSets);
         auto& slot1 = l1.RasterStateCache[way1Idx];
-        if (matchesRasterSlot(slot1)) {
+        if (MatchesRasterSlot(slot1, meta, nonZeroLoaderMask, scalars, regs64,
+                              attrs64, activeLoaders)) {
             l1.RasterSetNextVictim[setIdx] = 0U;
             l1.LastRasterSlot = way1Idx;
             rasterStateIdOut = slot1.RasterStateId;
-            pipelineIdOut = resolvePipeline(rasterStateIdOut);
+            pipelineIdOut = ResolvePipelineId(
+                l1, pipelineMask, vertexProgramId, fragmentProgramId,
+                rasterStateIdOut);
             return;
         }
         const uint32_t victimWay =
@@ -466,7 +483,8 @@ void ResolveRasterAndPipelineIds(
     }
     auto& slot = l1.RasterStateCache[slotIdx];
     rasterStateIdOut = BuildSm3dlPicaCanonicalRasterStateId(packet, state);
-    pipelineIdOut = resolvePipeline(rasterStateIdOut);
+    pipelineIdOut = ResolvePipelineId(l1, pipelineMask, vertexProgramId,
+                                      fragmentProgramId, rasterStateIdOut);
     slot.Valid = true;
     slot.Meta = meta;
     slot.RasterStateId = rasterStateIdOut;
@@ -659,11 +677,17 @@ void FinalizeGeometryContract(
       HashGeometryValue(identity, bSizes[i]);
     }
     for (const auto &attribute : plan.VertexAttributes) {
-      HashGeometryValue(identity, attribute.Location);
-      HashGeometryValue(identity, attribute.Binding);
-      HashGeometryValue(identity, attribute.Format);
-      HashGeometryValue(identity, attribute.ComponentCount);
-      HashGeometryValue(identity, attribute.ByteOffset);
+      identity = (identity ^ attribute.Location) * kGeometryFnvPrime;
+      identity = (identity ^ attribute.Binding) * kGeometryFnvPrime;
+      identity = (identity ^ static_cast<uint8_t>(attribute.Format)) * kGeometryFnvPrime;
+      identity = (identity ^ attribute.ComponentCount) * kGeometryFnvPrime;
+      const uint16_t off = attribute.ByteOffset;
+      if (off == 0U) {
+        identity *= kGeometryFnvPrime2;
+      } else {
+        identity = (identity ^ static_cast<uint8_t>(off)) * kGeometryFnvPrime;
+        identity = (identity ^ static_cast<uint8_t>(off >> 8U)) * kGeometryFnvPrime;
+      }
     }
     if (plan.Indexed) {
       HashGeometryValue(identity, plan.IndexPhysicalAddress);
@@ -723,11 +747,17 @@ void FinalizeGeometryContract(
     HashGeometryValue(identity, bytes.size());
   }
   for (const auto &attribute : plan.VertexAttributes) {
-    HashGeometryValue(identity, attribute.Location);
-    HashGeometryValue(identity, attribute.Binding);
-    HashGeometryValue(identity, attribute.Format);
-    HashGeometryValue(identity, attribute.ComponentCount);
-    HashGeometryValue(identity, attribute.ByteOffset);
+    identity = (identity ^ attribute.Location) * kGeometryFnvPrime;
+    identity = (identity ^ attribute.Binding) * kGeometryFnvPrime;
+    identity = (identity ^ static_cast<uint8_t>(attribute.Format)) * kGeometryFnvPrime;
+    identity = (identity ^ attribute.ComponentCount) * kGeometryFnvPrime;
+    const uint16_t off = attribute.ByteOffset;
+    if (off == 0U) {
+      identity *= kGeometryFnvPrime2;
+    } else {
+      identity = (identity ^ static_cast<uint8_t>(off)) * kGeometryFnvPrime;
+      identity = (identity ^ static_cast<uint8_t>(off >> 8U)) * kGeometryFnvPrime;
+    }
   }
   if (plan.Indexed) {
     HashGeometryValue(identity, plan.IndexPhysicalAddress);
@@ -806,22 +836,23 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     if (shaderCache != nullptr) {
         Sm3dlPicaVulkanVertexStructuralStateKey structuralKey(
             kSm3dlPicaUninitialized);
+        const auto& geomShader = packet.GeometryShaderView();
         structuralKey.VertexProgramMutationIdentity =
             packet.VertexShader.Program.MutationIdentity();
         structuralKey.VertexSwizzleMutationIdentity =
             packet.VertexShader.Swizzles.MutationIdentity();
         structuralKey.GeometryProgramMutationIdentity =
-            packet.GeometryShader.Program.MutationIdentity();
+            geomShader.Program.MutationIdentity();
         structuralKey.GeometrySwizzleMutationIdentity =
-            packet.GeometryShader.Swizzles.MutationIdentity();
+            geomShader.Swizzles.MutationIdentity();
         structuralKey.VertexProgramWordCount =
             packet.VertexShader.ProgramWordCount;
         structuralKey.VertexSwizzleWordCount =
             packet.VertexShader.SwizzleWordCount;
         structuralKey.GeometryProgramWordCount =
-            packet.GeometryShader.ProgramWordCount;
+            geomShader.ProgramWordCount;
         structuralKey.GeometrySwizzleWordCount =
-            packet.GeometryShader.SwizzleWordCount;
+            geomShader.SwizzleWordCount;
         const uint32_t* page2 = packet.Registers.PageData(0x040U >> 5U);
         std::memcpy(structuralKey.InterfaceWords.data(), page2 + (0x04FU & 31U),
                     8U * sizeof(uint32_t));
@@ -1301,9 +1332,9 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
     const bool subLightDefault = submission.Packet.LightBinding.IsDefault();
     if (!subLightDefault) {
         if constexpr (ConsumeResources) {
-            plan.LightBinding = std::move(submission.Packet.LightBinding);
+            plan.LightBinding = submission.Packet.LightBinding.TakeOrCopy();
         } else {
-            plan.LightBinding = submission.Packet.LightBinding;
+            plan.LightBinding = submission.Packet.LightBinding.Value();
         }
         plan.LightBindingFlags = 0U;
     } else {
@@ -1493,7 +1524,8 @@ bool BuildSm3dlPicaVulkanDrawPlanImpl(
             hasCustomDefaults = true;
         }
         const size_t byteOffset = fixedBytes.Size;
-        if (!fixedBytes.Append(submission.Packet.DefaultAttributes[attributeIndex])) {
+        if (!fixedBytes.Append(
+                submission.Packet.DefaultAttributes.Values()[attributeIndex])) {
             SetError(error, "native PICA default attributes exceed the fixed binding");
             return false;
         }

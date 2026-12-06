@@ -167,9 +167,9 @@ void PicaResources::ClearGeometryCache() noexcept {
     mGeometryGpu.clear();
     mRetiredGeometry.clear();
     mGeometryRegistry.Clear();
-    for (DkMemBlock slab : mGeometrySlabs) {
-        if (slab != nullptr) {
-            dkMemBlockDestroy(slab);
+    for (const GeometrySlabInfo& slab : mGeometrySlabs) {
+        if (slab.Block != nullptr) {
+            dkMemBlockDestroy(slab.Block);
         }
     }
     mGeometrySlabs.clear();
@@ -794,6 +794,56 @@ DkResHandle PicaResources::LightingLutHandle(const Renderer3ds::PicaLightingLutV
     return handle;
 }
 
+namespace {
+[[nodiscard]] inline bool SourceAttributesEqual(const Renderer3ds::PicaVertexAttributeView* a,
+                                                const Renderer3ds::PicaVertexAttributeView* b,
+                                                uint8_t count) noexcept {
+    static_assert(sizeof(Renderer3ds::PicaVertexAttributeView) == 6U);
+    if (count == 0U) {
+        return true;
+    }
+    const auto* pa = reinterpret_cast<const uint8_t*>(a);
+    const auto* pb = reinterpret_cast<const uint8_t*>(b);
+    if (count == kPicaVertexAttributeCount) [[likely]] {
+        uint64_t diff = 0U;
+        for (size_t offset = 0U; offset < kPicaVertexAttributeCount * 6U; offset += 8U) {
+            uint64_t wa = 0U;
+            uint64_t wb = 0U;
+            std::memcpy(&wa, pa + offset, 8U);
+            std::memcpy(&wb, pb + offset, 8U);
+            diff |= (wa ^ wb);
+        }
+        return diff == 0U;
+    }
+    const size_t bytes = static_cast<size_t>(count) * 6U;
+    if (bytes < 8U) {
+        uint32_t a0 = 0U, b0 = 0U;
+        uint16_t a1 = 0U, b1 = 0U;
+        std::memcpy(&a0, pa, 4U);
+        std::memcpy(&b0, pb, 4U);
+        std::memcpy(&a1, pa + 4U, 2U);
+        std::memcpy(&b1, pb + 4U, 2U);
+        return ((a0 ^ b0) | (static_cast<uint32_t>(a1) ^ static_cast<uint32_t>(b1))) == 0U;
+    }
+    uint64_t diff = 0U;
+    for (size_t offset = 0U; offset + 8U <= bytes; offset += 8U) {
+        uint64_t wa = 0U;
+        uint64_t wb = 0U;
+        std::memcpy(&wa, pa + offset, 8U);
+        std::memcpy(&wb, pb + offset, 8U);
+        diff |= (wa ^ wb);
+    }
+    if ((bytes & 7U) != 0U) {
+        uint64_t wa = 0U;
+        uint64_t wb = 0U;
+        std::memcpy(&wa, pa + (bytes - 8U), 8U);
+        std::memcpy(&wb, pb + (bytes - 8U), 8U);
+        diff |= (wa ^ wb);
+    }
+    return diff == 0U;
+}
+} // namespace
+
 bool PicaResources::TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& draw, PicaDrawResources& out) {
     if (!draw.GeometryIdentityAvailable || draw.GeometryIdentity == 0U || draw.GeometryContentVersion == 0U) {
         return false;
@@ -827,10 +877,8 @@ bool PicaResources::TryPrepareCachedGeometryFast(const GfxNativePicaDrawView& dr
             return false;
         }
     }
-    if (cached.SourceAttributeCount != 0U &&
-        std::memcmp(cached.SourceAttributes.data(), draw.VertexAttributes.data(),
-                    static_cast<size_t>(cached.SourceAttributeCount) *
-                        sizeof(Renderer3ds::PicaVertexAttributeView)) != 0) {
+    if (!SourceAttributesEqual(cached.SourceAttributes.data(), draw.VertexAttributes.data(),
+                               cached.SourceAttributeCount)) {
         return false;
     }
     if (!mGeometryRegistry.TouchHit(draw.GeometryIdentity, draw.GeometryContentVersion, mFrame)) {
@@ -956,15 +1004,16 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
                 mDevice->MakeBlock(kGeometrySlabBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached,
                                    "geometry slab");
             if (slab != nullptr) {
-                mGeometrySlabs.push_back(slab);
+                mGeometrySlabs.push_back(
+                    {slab, static_cast<uint8_t*>(dkMemBlockGetCpuAddr(slab)), dkMemBlockGetGpuAddr(slab)});
                 mGeometrySlabPool.AddSlab(kGeometrySlabBytes);
                 entry.Slab = mGeometrySlabPool.TryAllocate(payloadBytes, kPicaVertexStreamAlignment);
             }
         }
         if (entry.Slab.Valid()) {
-            DkMemBlock block = mGeometrySlabs[entry.Slab.SlabIndex];
-            dstCpu = static_cast<uint8_t*>(dkMemBlockGetCpuAddr(block)) + entry.Slab.Offset;
-            entry.BaseGpu = dkMemBlockGetGpuAddr(block) + entry.Slab.Offset;
+            const GeometrySlabInfo& slab = mGeometrySlabs[entry.Slab.SlabIndex];
+            dstCpu = slab.Cpu + entry.Slab.Offset;
+            entry.BaseGpu = slab.Gpu + entry.Slab.Offset;
         }
     }
     if (dstCpu == nullptr) {
@@ -992,6 +1041,7 @@ bool PicaResources::PrepareCachedGeometry(const GfxNativePicaDrawView& draw, Pic
     }
     entry.DkBufferCount = FillDkVertexInputState(entry.Vertices, entry.BaseGpu, mConstantGpu, entry.DkAttribs,
                                                  entry.DkBuffers, entry.DkExtents);
+    entry.DkLayoutHash = ComputeDkVertexInputLayoutHash(entry.DkAttribs, entry.DkBuffers, entry.DkBufferCount);
 
     const auto& stored = mGeometryGpu.emplace(draw.GeometryIdentity, entry).first->second;
     mGeometryL1[GeometryL1Index(draw.GeometryIdentity)] = {draw.GeometryIdentity, &stored};
