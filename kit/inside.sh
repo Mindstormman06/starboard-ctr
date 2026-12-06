@@ -7,7 +7,7 @@
 # GCC's code is the same with and without it, and the symbol names stay for crash reports.
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-DUMP=$1; OUT=$2; JOBS=${JOBS:-$(nproc)}
+DUMP=$1; OUT=${2%/}; OUT=${OUT:-/}; JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
 W=$OUT/.work; mkdir -p "$W/home"
 A32=$REPO/tools/sm3dl/native_a32_runtime

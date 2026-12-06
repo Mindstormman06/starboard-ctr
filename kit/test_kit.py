@@ -283,17 +283,32 @@ class ExtractDumpTests(unittest.TestCase):
                 self._run_extract_with_supported(bad_dir, tmp / "o3", code, exheader)
             self.assertIn("exefs/", str(ctx.exception))
 
-            # 4. Unsupported version hash
+            # 4. Unsupported version hash (and output directory is cleaned up)
             ok_dir = tmp / "unsupported"
             (ok_dir / "exefs").mkdir(parents=True)
             (ok_dir / "code.bin").write_bytes(code)
             (ok_dir / "exheader.bin").write_bytes(exheader)
             (ok_dir / "romfs.bin").write_bytes(romfs)
             (ok_dir / "exefs" / "icon").write_bytes(icon)
-            with mock.patch.object(sys, "argv", ["extract_dump.py", str(ok_dir), str(tmp / "o4")]):
+            o4 = tmp / "o4"
+            with mock.patch.object(sys, "argv", ["extract_dump.py", str(ok_dir), str(o4)]):
                 with self.assertRaises(SystemExit) as ctx:
                     self.mod.main()
             self.assertIn("not supported", str(ctx.exception).lower())
+            self.assertFalse(o4.exists())
+
+            # 5. ExeFS section name containing path traversal is skipped safely
+            bad_ncch = bytearray(_build_synthetic_ncch(code, exheader, romfs, icon))
+            exefs_off = 0x200 + 0x800
+            struct.pack_into("<8s", bad_ncch, exefs_off + 2 * 16, b"../evil\x00")
+            bad_cxi = tmp / "traversal.cxi"
+            bad_cxi.write_bytes(bytes(bad_ncch))
+            o5 = tmp / "o5"
+            rc = self._run_extract_with_supported(bad_cxi, o5, code, exheader)
+            self.assertEqual(rc, 0)
+            self.assertFalse((o5 / "evil").exists())
+            self.assertFalse((tmp / "evil").exists())
+            self.assertEqual(sorted(p.name for p in (o5 / "exefs").iterdir()), ["icon"])
 
 
 class KitHelperTests(unittest.TestCase):
@@ -329,6 +344,9 @@ class KitHelperTests(unittest.TestCase):
             (fake / "kit" / "Containerfile").write_text("FROM scratch\n", encoding="utf-8")
             (fake / "kit" / "prebuilt.json").write_text('{"url": ""}\n', encoding="utf-8")
             (fake / "README.md").write_text("hello\n", encoding="utf-8")
+            hdr_dir = fake / "tools" / "sm3dl" / "native_a32_runtime"
+            hdr_dir.mkdir(parents=True)
+            (hdr_dir / "sm3dl_native_mtx3x4_kernel.h").write_text("// v1\n", encoding="utf-8")
             fp1 = fp_mod.compute_fingerprint(fake)
             # Editing non-runtime metadata files must NOT change fingerprint
             (fake / "kit" / "prebuilt.json").write_text('{"url": "https://example.invalid/a.tar.zst"}\n', encoding="utf-8")
@@ -339,6 +357,10 @@ class KitHelperTests(unittest.TestCase):
             (fake / "kit" / "Containerfile").write_text("FROM scratch\nRUN true\n", encoding="utf-8")
             fp3 = fp_mod.compute_fingerprint(fake)
             self.assertNotEqual(fp1, fp3)
+            # Editing a runtime-included A32 header MUST change fingerprint
+            (hdr_dir / "sm3dl_native_mtx3x4_kernel.h").write_text("// v2\n", encoding="utf-8")
+            fp4 = fp_mod.compute_fingerprint(fake)
+            self.assertNotEqual(fp3, fp4)
 
     def test_pack_profile_deterministic_and_audits_inputs(self) -> None:
         if shutil.which("zstd") is None:
