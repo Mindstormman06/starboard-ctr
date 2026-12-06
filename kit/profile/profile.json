@@ -1,6 +1,8 @@
 {
- "comment": "Profile of the translated game code (GCC .gcda counters: how often each branch of the generated C++ ran in a training run), used by kit/inside.sh to build with -fprofile-use. Holds no game code or assets. It applies only to generated C++ identical to the training build's: generated_sha256 (kit/generated_digest.py over the kit's output) must match, which needs the same dump (code_sha256), the same generator and the options below.",
+ "comment": "Metadata for the translated game code's GCC PGO profile (gcda/*.gcda branch counts and hot-functions.txt). Distributed as a verified zstd release archive (~624 KB) rather than binary blobs in Git. Holds no game code or assets. Applies only to generated C++ identical to the training build's: generated_sha256 (kit/generated_digest.py over the kit's output) must match.",
  "collected": "2026-12-06, World 1-1 in the emulator (TAG=s1 work/pgo-pipeline.sh on the laptop)",
+ "archive_url": "",
+ "archive_sha256": "7be5b032d89b3b4569f2438eec1d6353ac3a6a8cab0416724e129d26f07f5874",
  "code_sha256": "e1d7e188ff88467df776c17cec45c44857fadf5b699944baa8cddcae7d939e64",
  "program_sha256": "33b25d044d7e4a324fcc046edaa496702129fd348cab8bd93bef4289ca2a0848",
  "selection_sha256": "cf988f81b18fd39b50191c0d1ca963d2cfad9506202627538f49646b3f0d0887",

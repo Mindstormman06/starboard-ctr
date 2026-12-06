@@ -1,0 +1,137 @@
+<#
+.SYNOPSIS
+    Builds the Nintendo Switch port from your own decrypted 3DS game dump.
+
+.DESCRIPTION
+    Runs the self-contained build kit inside Docker Desktop (WSL2 backend) or
+    Podman on Windows. Everything runs locally on your computer; nothing is
+    uploaded.
+
+.PARAMETER Dump
+    Path to a decrypted .3ds, .cci, .cia, or .cxi dump of the game, or a folder
+    containing code.bin, exheader.bin, romfs.bin, and exefs\.
+
+.PARAMETER OutDir
+    Output directory for the SD card layout (default: .\out). Copy
+    OUT_DIR\sd\switch to your SD card's switch folder.
+
+.EXAMPLE
+    .\kit\build.ps1 "C:\dumps\sm3dl.3ds"
+
+.EXAMPLE
+    $env:JOBS = "8"; .\kit\build.ps1 "C:\dumps\sm3dl.3ds" "C:\out\sm3dl"
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true, Position = 0)]
+    [string]$Dump,
+
+    [Parameter(Position = 1)]
+    [string]$OutDir = ""
+)
+
+$ErrorActionPreference = "Stop"
+
+$KitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RepoDir = Split-Path -Parent $KitDir
+
+if (-not (Test-Path -LiteralPath $Dump)) {
+    Write-Error "No such file or folder: $Dump"
+    exit 2
+}
+$DumpPath = (Resolve-Path -LiteralPath $Dump).Path
+
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $OutFull = Join-Path (Get-Location).Path "out"
+} elseif ([System.IO.Path]::IsPathRooted($OutDir)) {
+    $OutFull = [System.IO.Path]::GetFullPath($OutDir)
+} else {
+    $OutFull = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $OutDir))
+}
+New-Item -ItemType Directory -Force -Path $OutFull | Out-Null
+
+$Runtime = $null
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    $Runtime = "docker"
+} elseif (Get-Command podman -ErrorAction SilentlyContinue) {
+    $Runtime = "podman"
+} else {
+    Write-Error "This kit needs Docker Desktop (WSL2 backend) or Podman. See kit/README.md."
+    exit 2
+}
+
+$Image = if ($env:IMAGE) { $env:IMAGE } else { "sm3dl-kit:2" }
+
+Write-Host "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
+& $Runtime build -q -t $Image $KitDir | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
+$RunArgs = @(
+    "run", "--rm",
+    "-v", "${RepoDir}:/repo:ro",
+    "-v", "${OutFull}:/out",
+    "-e", "HOME=/out/.work/home",
+    "-e", "HOST_OUT_DISPLAY=$OutFull"
+)
+
+if (Test-Path -LiteralPath $DumpPath -PathType Container) {
+    $RunArgs += @("-v", "${DumpPath}:/dump:ro")
+    $ContainerDump = "/dump"
+} else {
+    $DumpParent = Split-Path -Parent $DumpPath
+    $DumpLeaf = Split-Path -Leaf $DumpPath
+    $RunArgs += @("-v", "${DumpParent}:/dump:ro")
+    $ContainerDump = "/dump/$DumpLeaf"
+}
+
+foreach ($VarName in @(
+    "JOBS",
+    "NO_PREBUILT",
+    "PREBUILT_URL",
+    "PREBUILT_SHA256",
+    "PREBUILT_IGNORE_FINGERPRINT",
+    "PROFILE_URL",
+    "PROFILE_SHA256",
+    "KIT_ALLOW_NO_PROFILE",
+    "WHOLE_AOT_EXTRA_FLAGS",
+    "WHOLE_AOT_PCH"
+)) {
+    $Val = [Environment]::GetEnvironmentVariable($VarName)
+    if ($null -ne $Val -and $Val -ne "") {
+        $RunArgs += @("-e", "${VarName}=${Val}")
+    }
+}
+
+if ($env:PREBUILT_DIR) {
+    if (-not (Test-Path -LiteralPath $env:PREBUILT_DIR -PathType Container)) {
+        Write-Error "No such prebuilt runtime folder: $($env:PREBUILT_DIR)"
+        exit 2
+    }
+    $PrebuiltFull = (Resolve-Path -LiteralPath $env:PREBUILT_DIR).Path
+    $RunArgs += @("-v", "${PrebuiltFull}:/prebuilt:ro", "-e", "PREBUILT_DIR=/prebuilt")
+}
+
+if ($env:PROFILE_DIR) {
+    if (-not (Test-Path -LiteralPath $env:PROFILE_DIR -PathType Container)) {
+        Write-Error "No such PGO profile folder: $($env:PROFILE_DIR)"
+        exit 2
+    }
+    $ProfileDirFull = (Resolve-Path -LiteralPath $env:PROFILE_DIR).Path
+    $RunArgs += @("-v", "${ProfileDirFull}:/pgo-profile:ro", "-e", "PROFILE_DIR=/pgo-profile")
+}
+
+if ($env:PROFILE_ARCHIVE) {
+    if (-not (Test-Path -LiteralPath $env:PROFILE_ARCHIVE -PathType Leaf)) {
+        Write-Error "No such PGO profile archive: $($env:PROFILE_ARCHIVE)"
+        exit 2
+    }
+    $ProfileArchFull = (Resolve-Path -LiteralPath $env:PROFILE_ARCHIVE).Path
+    $RunArgs += @("-v", "${ProfileArchFull}:/pgo-profile.tar.zst:ro", "-e", "PROFILE_ARCHIVE=/pgo-profile.tar.zst")
+}
+
+$RunArgs += @($Image, "bash", "/repo/kit/inside.sh", $ContainerDump, "/out")
+
+& $Runtime @RunArgs
+exit $LASTEXITCODE
