@@ -29,17 +29,20 @@ build runs locally on your computer, inside a container with devkitPro's officia
 kit/build.sh "/path/to/your game.3ds"      # or .cci, .cia, .cxi, or a folder
 ```
 
-### Windows (PowerShell with Docker Desktop)
+### Windows (Command Prompt or PowerShell with Docker Desktop)
 
-Open PowerShell in the repository folder and run:
+Open Command Prompt or PowerShell in the repository folder and run:
 
-```powershell
-.\kit\build.ps1 "C:\path\to\your game.3ds"
+```bat
+kit\build.cmd "C:\path\to\your game.3ds"
 ```
 
-You can also pass a custom output folder as a second argument (`.\kit\build.ps1 "C:\game.3ds" "C:\out"`).
+(`kit\build.cmd` launches `kit\build.ps1` with `-ExecutionPolicy Bypass`, so it works out of the
+box on stock Windows even from a downloaded ZIP; you can also invoke `.\kit\build.ps1` directly.)
+
+You can pass a custom output folder as a second argument (`kit\build.cmd "C:\game.3ds" "C:\out"`).
 To limit parallel compiler jobs, set `JOBS` before running (`JOBS=8 kit/build.sh ...` on Linux/macOS,
-or `$env:JOBS = "8"; .\kit\build.ps1 ...` in PowerShell).
+or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
 ## What the kit does
 

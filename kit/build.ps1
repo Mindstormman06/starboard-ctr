@@ -63,21 +63,6 @@ try {
     # Skip free-space check on non-standard / UNC paths.
 }
 
-# Parallel jobs: one per thread, capped at one per 1.5 GB of available memory.
-$JobsVal = $env:JOBS
-if ([string]::IsNullOrWhiteSpace($JobsVal)) {
-    $Threads = [Environment]::ProcessorCount
-    $MemMb = 8192
-    try {
-        $OsInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-        $MemMb = [int]([math]::Floor($OsInfo.FreePhysicalMemory / 1024))
-    } catch {}
-    $ByMem = [int]([math]::Floor($MemMb / 1536))
-    if ($ByMem -lt 1) { $ByMem = 1 }
-    $JobsVal = [string]([math]::Min($Threads, $ByMem))
-    Write-Host "Using $JobsVal parallel jobs ($Threads threads, $([int]([math]::Floor($MemMb / 1024))) GB memory available; set `$env:JOBS to change)."
-}
-
 $Runtime = $null
 if (Get-Command docker -ErrorAction SilentlyContinue) {
     $Runtime = "docker"
@@ -91,6 +76,37 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
 if ($LASTEXITCODE -ne 0) {
     Write-Error "$Runtime is installed, but its engine is not running. Start Docker Desktop (or Podman) first."
     exit 2
+}
+
+# Parallel jobs: one per thread, capped at one per 1.5 GB of container VM memory
+# (falling back to Windows host memory if the container engine does not report it).
+$JobsVal = $env:JOBS
+if ([string]::IsNullOrWhiteSpace($JobsVal)) {
+    $Threads = [Environment]::ProcessorCount
+    $MemMb = 8192
+    $VmInfo = ""
+    try {
+        if ($Runtime -eq "podman") {
+            $VmInfo = (& $Runtime info --format "{{.Host.MemTotal}} {{.Host.CPUs}}" 2>$null | Out-String).Trim()
+        }
+        if ([string]::IsNullOrWhiteSpace($VmInfo)) {
+            $VmInfo = (& $Runtime info --format "{{.MemTotal}} {{.NCPU}}" 2>$null | Out-String).Trim()
+        }
+    } catch {}
+    if ($VmInfo -match '^(\d+)\s+(\d+)$') {
+        $MemMb = [int]([math]::Floor([double]$Matches[1] / 1048576))
+        $Threads = [int]$Matches[2]
+    } else {
+        try {
+            $OsInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+            $MemMb = [int]([math]::Floor($OsInfo.FreePhysicalMemory / 1024))
+        } catch {}
+    }
+    if ($Threads -lt 1) { $Threads = 1 }
+    $ByMem = [int]([math]::Floor($MemMb / 1536))
+    if ($ByMem -lt 1) { $ByMem = 1 }
+    $JobsVal = [string]([math]::Min($Threads, $ByMem))
+    Write-Host "Using $JobsVal parallel jobs ($Threads threads, $([int]([math]::Floor($MemMb / 1024))) GB memory available; set `$env:JOBS to change)."
 }
 
 $Sha = [System.Security.Cryptography.SHA256]::Create()

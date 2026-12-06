@@ -34,7 +34,7 @@ for p in gcda_files:
     if hdr not in (b"adcg", b"gcda"):
         raise SystemExit(f"unexpected magic in {p.name}: {hdr!r}")
 
-hot_re = re.compile(r"^[0-9A-Fa-f]{6,8}\s*(?:#\s*Execute_[A-Za-z0-9_]+\s+\d+)?\s*$")
+hot_re = re.compile(r"^(?:0[xX])?[0-9A-Fa-f]{6,8}\s*(?:#\s*Execute_[A-Za-z0-9_]+\s+\d+)?\s*$")
 lines = (src / "hot-functions.txt").read_text(encoding="utf-8").splitlines()
 if not lines:
     raise SystemExit("hot-functions.txt is empty")

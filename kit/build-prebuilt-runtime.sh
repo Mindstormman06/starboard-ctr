@@ -15,14 +15,14 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 OUT=${1:?usage: kit/build-prebuilt-runtime.sh OUT_DIR [TAG]}
-TAG=${2:-$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo dev)}
+TAG=${2:-$(git -c safe.directory='*' -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo dev)}
 JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
 W=$OUT/.work-prebuilt
 STAGE=$OUT/prebuilt
 ARCHIVE=$OUT/sm3dl-switch-runtime-${TAG}.tar.zst
 
-mkdir -p "$W" "$OUT"
+mkdir -p "$W/home" "$OUT"
 T0=$(date +%s)
 step() { printf '\n[%s, +%ds] %s\n' "$(date +%H:%M:%S)" $(( $(date +%s) - T0 )) "$*"; }
 
@@ -91,7 +91,7 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/lib" "$STAGE/obj" "$STAGE/include"
 
 FINGERPRINT=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
-COMMIT=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo "unknown")
+COMMIT=$(git -c safe.directory='*' -C "$REPO" rev-parse HEAD 2>/dev/null || echo "unknown")
 COMPILER_VER=$(aarch64-none-elf-g++ --version | head -n 1)
 
 python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" <<'PY'
