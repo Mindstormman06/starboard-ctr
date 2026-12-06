@@ -1,10 +1,10 @@
 {
- "comment": "Profile of the translated game code (GCC .gcda counters: how often each branch of the generated C++ ran in a training run), used by kit/inside.sh to build with -fprofile-use. Holds no game code or assets. It applies only to generated C++ identical to the training build's: generated_sha256 (kit/generated_digest.py over the kit's output) must match, which needs the same dump (code_sha256), the same generator and the options below.",
+ "comment": "Profile of the translated game code (GCC .gcda counters: how often each branch of the generated C++ ran in a training run), used by kit/inside.sh to build with -fprofile-use. Holds no game code or assets. It applies only to generated C++ identical to the training build's: generated_sha256 is kit/generated_digest.py over the TRAINING build's own generated folder (never over a kit run's output), and the kit's translation must match it, which needs the same dump (code_sha256), the same generator and exactly the training build's options below.",
  "collected": "2026-12-06, World 1-1 in the emulator (TAG=s1 work/pgo-pipeline.sh on the laptop)",
  "code_sha256": "e1d7e188ff88467df776c17cec45c44857fadf5b699944baa8cddcae7d939e64",
  "program_sha256": "33b25d044d7e4a324fcc046edaa496702129fd348cab8bd93bef4289ca2a0848",
  "selection_sha256": "cf988f81b18fd39b50191c0d1ca963d2cfad9506202627538f49646b3f0d0887",
- "generated_sha256": "edf5b651ead3618cc2cdff2375dd914f04ad6cba5ec5fcae19c5abbd8f839b9f",
+ "generated_sha256": "98096547ac309c85efa45f26328e188a3449ccf080dddb802d4e153f7a0ab6d2",
  "generator_options": [
   "--shards",
   "256",
@@ -19,8 +19,6 @@
   "kit/profile/hot-functions.txt",
   "--hot-shards",
   "100",
-  "--interprocedural-flags",
-  "--huge-function-instructions",
-  "7000"
+  "--interprocedural-flags"
  ]
 }

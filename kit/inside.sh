@@ -28,8 +28,15 @@ for i in "${!GEN_OPTIONS[@]}"; do [ "${GEN_OPTIONS[$i]}" = kit/profile/hot-funct
 rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
 python3 -E -s "$A32/generate_whole_aot_cpp.py" --program "$W/aot_program.json" --selection "$W/functions.json" \
   --code "$W/game/code.bin" "${GEN_OPTIONS[@]}" --output "$W/cpp.tmp" > "$W/generate.log"
-# Only replaced when the new files differ: an unchanged second run recompiles nothing.
-if [ -d "$W/cpp" ] && diff -rq "$W/cpp" "$W/cpp.tmp" > /dev/null; then rm -rf "$W/cpp.tmp"; else rm -rf "$W/cpp"; mv "$W/cpp.tmp" "$W/cpp"; fi
+# Only the files whose content changed are replaced (new time stamps), so a second run recompiles
+# only the pieces that changed (an unchanged run recompiles nothing).
+if [ -d "$W/cpp" ]; then
+  for f in "$W/cpp.tmp"/*; do b=${f##*/}; cmp -s "$f" "$W/cpp/$b" || cp "$f" "$W/cpp/$b"; done
+  for f in "$W/cpp"/*; do [ -e "$W/cpp.tmp/${f##*/}" ] || rm -f "$f"; done
+  rm -rf "$W/cpp.tmp"
+else
+  mv "$W/cpp.tmp" "$W/cpp"
+fi
 # The profile: only for generated C++ identical to the training build's.
 PROFILE_ARGS=(-DSM3DL_WHOLE_AOT_PROFILE_MODE=none)
 expected=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['generated_sha256'])" "$REPO/kit/profile/profile.json")

@@ -18,4 +18,9 @@ per frame).
 
 When the generator's output changes, the laptop collects a new profile (`work/pgo-pipeline.sh`:
 an instrumented build, a training run in the emulator, the counters copied here) and updates
-`profile.json`.
+`profile.json`. Its `generated_sha256` is taken from the training build's own generated folder and
+its `generator_options` are exactly the options that build was translated with: a kit run then
+reproduces that folder byte for byte. (On 2026-12-06 the first version listed one option the
+training build did not use, `--huge-function-instructions 7000`, and took the digest from a kit
+run; the check passed, but four pieces of the game code, among them the most-run one, were built
+without their counters. Fixed the same evening.)
