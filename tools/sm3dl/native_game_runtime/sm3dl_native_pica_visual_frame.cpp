@@ -1882,6 +1882,29 @@ bool ModelPlacePairingEnabled() {
 }
 constexpr size_t kPlacePairingMaxGroup = 64U;
 
+// config/interp_place_final (desktop SM3DL_INTERP_PLACE_FINAL; off unless it
+// starts with 1 while it is being checked): after every other tier, each draw
+// still without a partner takes the closest free draw of the same structure
+// in the step before (BuildVisualDrawMatching). B48, World 6-1 on Linux (2026-12-06): 2600 of the 3886 draws left
+// unpaired in steady play had a free draw of the same structure in the step
+// before; unpaired, they move 30 times a second in a 60-a-second picture.
+bool PlaceFinalPairingEnabled() {
+    static const bool enabled = [] {
+#if defined(__SWITCH__)
+        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_place_final", "rb")) {
+            const int first = std::fgetc(file);
+            std::fclose(file);
+            return first == '1';
+        }
+        return false;
+#else
+        const char* value = std::getenv("SM3DL_INTERP_PLACE_FINAL");
+        return value != nullptr && value[0] == '1';
+#endif
+    }();
+    return enabled;
+}
+
 // config/interp_place_jump (desktop SM3DL_INTERP_PLACE_JUMP; on unless it
 // starts with 0), two rules found with the course sweep of 2026-12-01:
 // - PairGroupByPlace also takes groups whose differing rows are a long run
@@ -3057,6 +3080,89 @@ void BuildVisualDrawMatching(
             previousPipeline, currentPipeline,
             HaveMatchingPipelineLayout, VisualDrawMatchKind::PipelineOrdinal,
             matching.PipelineOrdinalMatches);
+    }
+
+    if (PlaceFinalPairingEnabled()) {
+        // Each draw still without a partner takes the free draw of the step
+        // before with the same structure (model part, vertex count, index
+        // buffer, textures) whose vertex uniforms are closest, when that is
+        // close (kFinalPairMaxDelta) and clearly closer than the second
+        // closest (kFinalPairRatio), so look-alike copies are not swapped.
+        // Free and unpaired are read from the pairs themselves: the tiers
+        // above also settle draws they leave unpaired (a draw with the game's
+        // own identity, a group paired by place). The jump rule still keeps
+        // a pair from blending across a jump.
+        constexpr double kFinalPairMaxDelta = 0.2;
+        constexpr double kFinalPairRatio = 0.5;
+        static thread_local std::vector<uint8_t> previousTaken;
+        previousTaken.assign(previous.Draws.size(), 0U);
+        size_t unpaired = 0;
+        for (const auto& match : matching.PreviousByCurrent) {
+            if (match.has_value()) previousTaken[match->PreviousIndex] = 1U;
+            else ++unpaired;
+        }
+        if (unpaired != 0U && std::find(previousTaken.begin(), previousTaken.end(), 0U) != previousTaken.end()) {
+            struct Keyed {
+                uint64_t Key;
+                uint32_t Index;
+                bool operator<(const Keyed& other) const noexcept {
+                    return Key != other.Key ? Key < other.Key : Index < other.Index;
+                }
+            };
+            static thread_local std::vector<Keyed> freePrevious, openCurrent;
+            freePrevious.clear();
+            openCurrent.clear();
+            for (size_t p = 0; p < previous.Draws.size(); ++p)
+                if (previousTaken[p] == 0U)
+                    freePrevious.push_back({ComputeStructuralDrawIdentity(previous.Draws[p]), static_cast<uint32_t>(p)});
+            for (size_t c = 0; c < current.Draws.size(); ++c)
+                if (!matching.PreviousByCurrent[c].has_value())
+                    openCurrent.push_back({ComputeStructuralDrawIdentity(current.Draws[c]), static_cast<uint32_t>(c)});
+            std::sort(freePrevious.begin(), freePrevious.end());
+            struct FinalPair {
+                double Delta;
+                uint32_t Current;
+                uint32_t Previous;
+            };
+            static thread_local std::vector<FinalPair> finalPairs;
+            finalPairs.clear();
+            for (const auto& open : openCurrent) {
+                const auto first = std::lower_bound(freePrevious.begin(), freePrevious.end(), Keyed{open.Key, 0U});
+                auto last = first;
+                while (last != freePrevious.end() && last->Key == open.Key) ++last;
+                if (first == last || static_cast<size_t>(last - first) > kPlacePairingMaxGroup) continue;
+                const auto& currentDraw = current.Draws[open.Index];
+                double best = std::numeric_limits<double>::infinity();
+                double second = best;
+                uint32_t bestPrevious = 0;
+                for (auto it = first; it != last; ++it) {
+                    const auto& previousDraw = previous.Draws[it->Index];
+                    if (!HaveMatchingStructuralLayout(previousDraw, currentDraw)) continue;
+                    const double delta = NormalizedVertexUniformDelta(previousDraw, currentDraw);
+                    if (delta < best) {
+                        second = best;
+                        best = delta;
+                        bestPrevious = it->Index;
+                    } else if (delta < second) {
+                        second = delta;
+                    }
+                }
+                if (best <= kFinalPairMaxDelta && (!std::isfinite(second) || best <= kFinalPairRatio * second)) {
+                    finalPairs.push_back({best, open.Index, bestPrevious});
+                }
+            }
+            std::sort(finalPairs.begin(), finalPairs.end(), [](const FinalPair& a, const FinalPair& b) {
+                if (a.Delta != b.Delta) return a.Delta < b.Delta;
+                return a.Current < b.Current;
+            });
+            for (const auto& pair : finalPairs) {
+                if (previousTaken[pair.Previous] != 0U || matching.PreviousByCurrent[pair.Current].has_value()) continue;
+                matching.PreviousByCurrent[pair.Current] =
+                    VisualDrawMatch{pair.Previous, VisualDrawMatchKind::StructuralOrdinal};
+                previousTaken[pair.Previous] = 1U;
+                ++matching.StructuralOrdinalMatches;
+            }
+        }
     }
 
     if (const uint32_t off = InterpDisableMask(); (off & 0x700U) != 0U) {
@@ -8519,7 +8625,25 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                          mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0);
             // Draws of the previous frame with the same programs and vertex
             // count: what differs (the reason the tiers found no partner).
-            size_t candidates = 0;
+            size_t candidates = 0, sameStructure = 0, sameStructureFree = 0, samePipelineFree = 0;
+            const uint64_t structure = ComputeStructuralDrawIdentity(draw);
+            const uint64_t pipeline = ComputePipelineDrawIdentity(draw);
+            for (size_t p = 0; p < previous.Draws.size(); ++p) {
+                const auto& other = previous.Draws[p];
+                if (other.VertexShader.StateKey != draw.VertexShader.StateKey ||
+                    other.FragmentShader.StateKey != draw.FragmentShader.StateKey ||
+                    other.VertexCount != draw.VertexCount) {
+                    continue;
+                }
+                bool taken = false;
+                for (const auto& m : mImpl->Matching.PreviousByCurrent) {
+                    if (m.has_value() && m->PreviousIndex == p) taken = true;
+                }
+                const bool sameS = ComputeStructuralDrawIdentity(other) == structure;
+                sameStructure += sameS ? 1U : 0U;
+                sameStructureFree += sameS && !taken ? 1U : 0U;
+                samePipelineFree += !taken && ComputePipelineDrawIdentity(other) == pipeline ? 1U : 0U;
+            }
             for (size_t p = 0; p < previous.Draws.size(); ++p) {
                 const auto& other = previous.Draws[p];
                 if (other.VertexShader.StateKey != draw.VertexShader.StateKey ||
@@ -8557,7 +8681,9 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                 }
                 std::fprintf(unmatchedDump, "\n");
             }
-            std::fprintf(unmatchedDump, "  candidates=%zu\n", candidates);
+            std::fprintf(unmatchedDump, "  candidates=%zu same_structure=%zu same_structure_free=%zu "
+                                        "same_pipeline_free=%zu\n",
+                         candidates, sameStructure, sameStructureFree, samePipelineFree);
         }
         std::fprintf(unmatchedDump, "frame %llu draws=%zu unmatched=%zu previous_unmatched=%zu\n",
                      static_cast<unsigned long long>(current.Sequence), current.Draws.size(), unmatched,
