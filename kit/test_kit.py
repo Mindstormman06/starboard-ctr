@@ -385,5 +385,104 @@ class KitHelperTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
 
 
+class BuildShTests(unittest.TestCase):
+    def _make_mock_bin(self, root: Path, *, info_rc: int = 0, inspect_rc: int = 1) -> tuple[Path, Path]:
+        bin_dir = root / "bin"
+        bin_dir.mkdir(parents=True)
+        log_file = root / "docker.log"
+        # Provide a minimal clean PATH containing our mock docker and essential POSIX tools
+        # without picking up any real podman on the host.
+        for tool in ("bash", "dirname", "basename", "mkdir", "cat", "sha256sum", "shasum",
+                     "cut", "df", "awk", "getconf", "readlink", "id", "printf"):
+            found = shutil.which(tool)
+            if found:
+                (bin_dir / tool).symlink_to(found)
+        docker_script = bin_dir / "docker"
+        docker_script.write_text(
+            "#!/usr/bin/env bash\n"
+            f'printf "%s\\n" "$*" >> "{log_file}"\n'
+            'case "$1" in\n'
+            f"  info) exit {info_rc} ;;\n"
+            f"  image) exit {inspect_rc} ;;\n"
+            "  build) exit 0 ;;\n"
+            "  run) exit 0 ;;\n"
+            "esac\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        docker_script.chmod(0o755)
+        return bin_dir, log_file
+
+    def test_build_sh_mounts_symlinks_spaces_and_containerfile(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=1)
+            out_dir = tmp / "my out dir"
+            out_dir.mkdir()
+            real_dump = out_dir / "My Game Dump.3ds"
+            real_dump.write_bytes(b"FAKE")
+            link_dump = tmp / "link to dump.3ds"
+            link_dump.symlink_to(real_dump)
+            profile_arch = tmp / "pgo.tar.zst"
+            profile_arch.write_bytes(b"ZSTD")
+
+            env = {
+                "PATH": str(bin_dir),
+                "HOME": str(tmp),
+                "JOBS": "2",
+                "PROFILE_ARCHIVE": str(profile_arch),
+            }
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(link_dump), str(out_dir)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            build_calls = [c for c in calls if c.startswith("build ")]
+            run_calls = [c for c in calls if c.startswith("run ")]
+            self.assertEqual(len(build_calls), 1, calls)
+            self.assertIn(f"-f {KIT_DIR / 'Containerfile'}", build_calls[0])
+            self.assertEqual(len(run_calls), 1, calls)
+            run_cmd = run_calls[0]
+            self.assertIn(f"-v {REPO_DIR.resolve()}:/repo:ro", run_cmd)
+            self.assertIn(f"-v {out_dir.resolve()}:/out", run_cmd)
+            self.assertIn(f"-v {out_dir.resolve()}:/dump:ro", run_cmd)
+            self.assertIn("/dump/My Game Dump.3ds /out", run_cmd)
+            self.assertIn(f"-v {profile_arch.resolve()}:/pgo-profile.tar.zst:ro", run_cmd)
+
+            # Second run with cached image (inspect_rc=0) must skip docker build.
+            bin_dir2, log_file2 = self._make_mock_bin(tmp / "cached", info_rc=0, inspect_rc=0)
+            env2 = dict(env, PATH=str(bin_dir2))
+            res2 = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(link_dump), str(out_dir)],
+                env=env2,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr + res2.stdout)
+            calls2 = log_file2.read_text(encoding="utf-8").splitlines()
+            self.assertFalse(any(c.startswith("build ") for c in calls2), calls2)
+
+    def test_build_sh_reports_stopped_daemon(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, _ = self._make_mock_bin(tmp, info_rc=1, inspect_rc=1)
+            dump = tmp / "g.3ds"
+            dump.write_bytes(b"FAKE")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
+                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("not running", res.stderr.lower())
+
+
 if __name__ == "__main__":
     unittest.main()
