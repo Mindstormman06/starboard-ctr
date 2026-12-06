@@ -191,8 +191,9 @@ manifest = {
 print(f"staged {len(libs_rel)} libraries + unwind-dw2-nogcs.o + headers -> {stage}")
 PY
 
-# Bundle GPL-3.0, project notices, and all statically linked third-party licenses.
+# Bundle GPL-3.0, source offer, project notices, and all statically linked third-party licenses.
 cp -a "$REPO/LICENSES" "$STAGE/LICENSES"
+[ -f "$REPO/SOURCE_OFFER.md" ] && cp -a "$REPO/SOURCE_OFFER.md" "$STAGE/SOURCE_OFFER.md"
 mkdir -p "$STAGE/LICENSES/third_party"
 [ -f "$REPO/runtime/three_ds_recomp/LICENSE" ] && \
   cp -a "$REPO/runtime/three_ds_recomp/LICENSE" "$STAGE/LICENSES/third_party/libultraship-LICENSE.txt"

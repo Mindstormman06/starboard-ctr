@@ -406,6 +406,19 @@ class KitHelperTests(unittest.TestCase):
             )
             self.assertNotEqual(res.returncode, 0)
 
+            # Reject stray non-.gcda file inside gcda/
+            bad_stray = tmp / "bad_stray"
+            (bad_stray / "gcda").mkdir(parents=True)
+            (bad_stray / "gcda" / "ok.gcda").write_bytes(b"adcg" + b"\x00" * 32)
+            (bad_stray / "gcda" / "notes.txt").write_text("stray\n", encoding="utf-8")
+            (bad_stray / "hot-functions.txt").write_text("00292354\n", encoding="utf-8")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "pack-profile.sh"), str(bad_stray), str(tmp / "o_bad3"), "t1"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+
 
 class BuildShTests(unittest.TestCase):
     def _make_mock_bin(self, root: Path, *, info_rc: int = 0, inspect_rc: int = 1) -> tuple[Path, Path]:

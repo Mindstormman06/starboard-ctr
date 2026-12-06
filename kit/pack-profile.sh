@@ -26,7 +26,11 @@ import re, sys
 from pathlib import Path
 
 src = Path(sys.argv[1])
-gcda_files = sorted((src / "gcda").glob("*.gcda"))
+gcda_dir = src / "gcda"
+for entry in sorted(gcda_dir.iterdir()):
+    if not entry.is_file() or entry.suffix != ".gcda":
+        raise SystemExit(f"unexpected non-.gcda entry in gcda/: {entry.name}")
+gcda_files = sorted(gcda_dir.glob("*.gcda"))
 if not gcda_files:
     raise SystemExit("no .gcda files found")
 for p in gcda_files:
