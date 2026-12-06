@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# kit/inside.sh DUMP OUT: the whole build, inside the kit's container (kit/build.sh starts it).
+# Writes OUT/sd/switch/sm3dl/ (copy OUT/sd/switch to the SD card's switch folder) and keeps its
+# work in OUT/.work (delete it to start from scratch; a second run reuses what it can).
+set -euo pipefail
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+DUMP=$1; OUT=$2; JOBS=${JOBS:-$(nproc)}
+W=$OUT/.work; mkdir -p "$W"
+A32=$REPO/tools/sm3dl/native_a32_runtime
+T0=$(date +%s)
+step() { printf '\n[%s, %d min] %s\n' "$(date +%H:%M:%S)" $(( ($(date +%s) - T0) / 60 )) "$*"; }
+
+step "1/7 Reading your dump"
+python3 -I "$REPO/kit/extract_dump.py" "$DUMP" "$W/game"
+
+step "2/7 Finding the game's functions"
+python3 -E -s "$A32/discover_functions.py" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
+  --output "$W/inventory.csv" --profile title --program-output "$W/aot_program.json" \
+  --selection-output "$W/functions.json" > "$W/discover.log"
+
+step "3/7 Translating the game's code to C++"
+rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
+python3 -E -s "$A32/generate_whole_aot_cpp.py" --program "$W/aot_program.json" --selection "$W/functions.json" \
+  --code "$W/game/code.bin" --shards 256 --shard-strategy affinity --native-vfp-aarch64 --vfp-zero-aware \
+  --lean-stack --giant-function-instructions 1000 --interprocedural-flags --output "$W/cpp.tmp" > "$W/generate.log"
+# Only replaced when the new files differ: an unchanged second run recompiles nothing.
+if [ -d "$W/cpp" ] && diff -rq "$W/cpp" "$W/cpp.tmp" > /dev/null; then rm -rf "$W/cpp.tmp"; else rm -rf "$W/cpp"; mv "$W/cpp.tmp" "$W/cpp"; fi
+
+step "4/7 Building the console's shader compiler (UAM)"
+if [ ! -s "$W/uam/lib/libuam.a" ]; then
+  "$REPO/tools/sm3dl/uam/fetch-uam.sh" "$W/uam-src"
+  "$REPO/tools/sm3dl/uam/build-uam-inside.sh" "$W/uam-src" "$W/uam-build" "$W/uam"
+fi
+
+step "5/7 Configuring"
+mkdir -p "$W/build/sem_registro_a32"
+cmake -S "$REPO" -B "$W/build" -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=Release \
+  -DSM3DL_ENABLE_VULKAN_RENDERER=OFF -DSM3DL_WHOLE_AOT_PRODUCT_MODE=OFF -DSM3DL_DIRECT_AOT_PLUGIN=OFF \
+  -DSM3DL_REQUIRE_WHOLE_AOT=ON -DSM3DL_REBUILD_WHOLE_AOT=ON -DSM3DL_REGENERATE_WHOLE_AOT=OFF \
+  -DSM3DL_WHOLE_AOT_LEAN_STATS=ON -DSM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=OFF -DSM3DL_WHOLE_AOT_PROFILE_MODE=none \
+  -DSM3DL_WHOLE_AOT_THINLTO=OFF -DSM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES="$JOBS" \
+  -DSM3DL_WHOLE_AOT_GENERATED_DIR="$W/cpp" -DSM3DL_WHOLE_AOT_PROGRAM="$W/aot_program.json" \
+  -DSM3DL_WHOLE_AOT_SELECTION="$W/functions.json" -DSM3DL_WHOLE_AOT_CODE_BIN="$W/game/code.bin" \
+  -DSM3DL_WHOLE_AOT_EXHEADER="$W/game/exheader.bin" -DSM3DL_A32_AOT_GENERATED_DIR="$W/build/sem_registro_a32" \
+  -DSM3DL_UAM_DIR="$W/uam" -DSM3DL_SWITCH_HEAP_MB=0 \
+  -DSM3DL_SWITCH_NRO_NAME="$(cat "$W/game/title.txt")" -DSM3DL_SWITCH_NRO_AUTHOR="built with the sm3dl kit" \
+  -DSM3DL_SWITCH_NRO_ICON="$W/game/icon.jpg" > "$W/configure.log" 2>&1 \
+  || { tail -30 "$W/configure.log"; exit 1; }
+
+step "6/7 Compiling with $JOBS jobs (the longest step)"
+ninja -C "$W/build" -j"$JOBS" sm3dl_native_game_nro > "$W/build.log" 2>&1 \
+  || { grep -m5 -B2 -A10 "error" "$W/build.log"; exit 1; }
+
+step "7/7 Making the SD card folder"
+D=$OUT/sd/switch/sm3dl
+mkdir -p "$D/game/exefs" "$D/config" "$D/savedata" "$D/logs" "$D/shadercache"
+install -m 0644 "$W/build/sm3dl_native_game.nro" "$D/sm3dl.nro"
+for f in code.bin exheader.bin romfs.bin; do
+  cmp -s "$W/game/$f" "$D/game/$f" || install -m 0644 "$W/game/$f" "$D/game/$f"
+done
+cp -f "$W/game/exefs/"* "$D/game/exefs/"
+( cd "$D/game" && python3 -E -s "$A32/build_process_manifest.py" --exheader exheader.bin --code-bin code.bin \
+    --romfs-image romfs.bin --exefs-dir exefs --output sm3dl_native_process_manifest.json > /dev/null )
+python3 -I - "$D/game/sm3dl_native_process_manifest.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+m = json.load(open(path)); s = m["source"]
+s["code_bin_path"] = "code.bin"; s["exheader_path"] = "exheader.bin"; s["romfs_image_path"] = "romfs.bin"
+if "exefs_directory" in s: s["exefs_directory"] = "exefs"
+json.dump(m, open(path, "w"), indent=1)
+PY
+R=$(mktemp -d); mkdir -p "$R/shaders/opengl"
+install -m 0644 "$REPO/runtime/three_ds_recomp/src/fast/shaders/opengl/default.shader.glsl" "$R/shaders/opengl/"
+( cd "$R" && cmake -E tar cf resources.o2r --format=zip shaders ) && install -m 0644 "$R/resources.o2r" "$D/resources.o2r"
+rm -rf "$R"
+# Default settings, only where the card has none (a second build keeps the player's choices).
+for f in "$REPO/kit/config-defaults/"*; do
+  [ -e "$D/config/$(basename "$f")" ] || install -m 0644 "$f" "$D/config/"
+done
+step "Done in $(( ($(date +%s) - T0) / 60 )) min: copy $OUT/sd/switch to your SD card's switch folder"

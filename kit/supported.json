@@ -1,0 +1,10 @@
+{
+  "comment": "Game versions the kit can build, identified by the SHA-256 of the decompressed ExeFS .code (code.bin) and of the ExHeader of the player's own decrypted dump. Only hashes; no game data.",
+  "versions": [
+    {
+      "name": "Europe, v0 (CTR-P-AREP, title 0004000000053F00)",
+      "code_sha256": "e1d7e188ff88467df776c17cec45c44857fadf5b699944baa8cddcae7d939e64",
+      "exheader_sha256": "f5268dc8ded67760359a9290d835daa0b7b2ae07c318dfd3f7076a781083b229"
+    }
+  ]
+}

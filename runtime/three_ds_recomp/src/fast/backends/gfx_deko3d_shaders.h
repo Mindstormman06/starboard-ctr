@@ -30,7 +30,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -105,6 +104,7 @@ class ShaderStore {
         uint64_t Key = 0;
         std::string Text;
     };
+    static void CompileWorkerEntry(void* self);
     bool mCompileEnabled = false;
     std::unordered_set<uint64_t> mCachedKeys; // shadercache/compiled at start, plus what this run wrote
     std::mutex mUamMutex;                     // UAM is not reentrant
@@ -115,7 +115,12 @@ class ShaderStore {
     std::unordered_set<uint64_t> mQueued;
     std::unordered_set<uint64_t> mCompileFailed;
     bool mStopWorker = false;
-    std::thread mWorker;
+    // Every compile runs on this one thread: its 4 MiB stack (mesa's GLSL
+    // compiler recurses deeply; libnx gives std::thread a small stack), a
+    // blocking lookup waits for it (mJobFinished).
+    std::condition_variable mJobFinished;
+    void* mWorkerThread = nullptr; // libnx Thread*
+    bool mWorkerStarted = false;
 
     DkMemBlock mCode = nullptr;
     uint32_t mCodeUsed = 0;

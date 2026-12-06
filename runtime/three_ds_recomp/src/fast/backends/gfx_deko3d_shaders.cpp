@@ -88,6 +88,22 @@ void LoadPack(const char* path, ShaderPackIndex& pack) {
 
 } // namespace
 
+bool ShaderCompilerOnConsole() noexcept {
+#if defined(SM3DL_HAVE_UAM)
+    static const bool enabled = [] {
+        if (std::FILE* flag = std::fopen(kCompileSwitchPath, "rb")) {
+            const int first = std::fgetc(flag);
+            std::fclose(flag);
+            return first != '0';
+        }
+        return true;
+    }();
+    return enabled;
+#else
+    return false;
+#endif
+}
+
 bool ShaderStore::Init(Device& device) {
     mCode = device.MakeBlock(kCodeBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached |
                                              DkMemBlockFlags_Code,
@@ -118,12 +134,7 @@ bool ShaderStore::Init(Device& device) {
     mStats.PackEntries = mPack.Count();
     Log("shaders: %zu precompiled stages in the pack", mPack.Count());
 #if defined(SM3DL_HAVE_UAM)
-    mCompileEnabled = true;
-    if (std::ifstream flag(kCompileSwitchPath); flag) {
-        char first = '1';
-        flag.get(first);
-        mCompileEnabled = first != '0';
-    }
+    mCompileEnabled = ShaderCompilerOnConsole();
     if (mCompileEnabled) {
         std::error_code error;
         std::filesystem::create_directories(kCompiledDirectory, error);
@@ -132,7 +143,21 @@ bool ShaderStore::Init(Device& device) {
             if (name.size() != 21U || name.substr(16) != ".dksh") continue;
             mCachedKeys.insert(std::strtoull(name.substr(0, 16).c_str(), nullptr, 16));
         }
-        mWorker = std::thread([this] { CompileWorker(); });
+        auto* thread = new Thread{};
+        // Priority 0x3B (the game's threads run at 0x2B-0x2E and Horizon does
+        // not time-slice between priorities): compiles use the time the game
+        // leaves, except when a draw waits for one (a blocking lookup).
+        // Any of the three cores (the game thread holds one for long stretches,
+        // and a draw may be waiting for this compile).
+        if (R_SUCCEEDED(threadCreate(thread, &ShaderStore::CompileWorkerEntry, this, nullptr, 4U << 20, 0x3B, 2)) &&
+            R_SUCCEEDED(svcSetThreadCoreMask(thread->handle, -1, 0x7)) && R_SUCCEEDED(threadStart(thread))) {
+            mWorkerThread = thread;
+            mWorkerStarted = true;
+        } else {
+            delete thread;
+            mCompileEnabled = false;
+            Log("shaders: the compile thread could not start; console compiler off");
+        }
         Log("shaders: compiled on the console when missing (%zu already in %s)", mCachedKeys.size(),
             kCompiledDirectory);
     } else {
@@ -143,14 +168,21 @@ bool ShaderStore::Init(Device& device) {
 }
 
 void ShaderStore::Shutdown() noexcept {
-    if (mWorker.joinable()) {
+#if defined(SM3DL_HAVE_UAM)
+    if (mWorkerStarted) {
         {
             std::lock_guard lock(mJobMutex);
             mStopWorker = true;
         }
         mJobReady.notify_all();
-        mWorker.join();
+        auto* thread = static_cast<Thread*>(mWorkerThread);
+        threadWaitForExit(thread);
+        threadClose(thread);
+        delete thread;
+        mWorkerThread = nullptr;
+        mWorkerStarted = false;
     }
+#endif
     mLoaded.clear();
     if (mCode != nullptr) {
         dkMemBlockDestroy(mCode);
@@ -210,18 +242,41 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
         mCachedKeys.erase(key); // unreadable or refused: compiled again
     }
     if (block) {
+        // On the worker (its stack), at the front of the queue; this thread
+        // waits for it.
         std::vector<uint8_t> dksh;
-        bool queuedFailed = false;
         {
-            std::lock_guard lock(mJobMutex);
-            queuedFailed = mCompileFailed.count(key) != 0U;
+            std::unique_lock lock(mJobMutex);
+            if (mCompileFailed.count(key) == 0U && mCompiledDone.count(key) == 0U) {
+                if (mQueued.insert(key).second) {
+                    mJobs.push_front({stage, key, std::string(text)});
+                } else {
+                    // Already queued by a non-blocking lookup: move it to the front.
+                    for (auto it = mJobs.begin(); it != mJobs.end(); ++it) {
+                        if (it->Key == key) {
+                            CompileJob job = std::move(*it);
+                            mJobs.erase(it);
+                            mJobs.push_front(std::move(job));
+                            break;
+                        }
+                    }
+                }
+                mJobReady.notify_one();
+            }
+            mJobFinished.wait(lock, [&] {
+                return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
+            });
+            if (const auto done = mCompiledDone.find(key); done != mCompiledDone.end()) {
+                dksh = std::move(done->second);
+                mCompiledDone.erase(done);
+                mQueued.erase(key);
+            }
         }
-        if (queuedFailed || !CompileNow(stage, key, text, dksh)) {
+        if (dksh.empty()) {
             RecordMissing(stage, key, text);
             return nullptr;
         }
         ++mStats.BlockingCompiles;
-        WriteCompiled(key, dksh);
         mCachedKeys.insert(key);
         return Load(key, dksh);
     }
@@ -299,12 +354,11 @@ bool ShaderStore::CompileNow(ShaderStage stage, uint64_t key, std::string_view t
 #endif
 }
 
-// Low priority (0x3B: the game's threads run at 0x2B-0x2E and Horizon does
-// not time-slice between priorities), so compiles use time the game leaves.
+void ShaderStore::CompileWorkerEntry(void* self) {
+    static_cast<ShaderStore*>(self)->CompileWorker();
+}
+
 void ShaderStore::CompileWorker() {
-#if defined(SM3DL_HAVE_UAM)
-    svcSetThreadPriority(CUR_THREAD_HANDLE, 0x3B);
-#endif
     for (;;) {
         CompileJob job;
         {
@@ -317,13 +371,16 @@ void ShaderStore::CompileWorker() {
         std::vector<uint8_t> dksh;
         const bool compiled = CompileNow(job.Stage, job.Key, job.Text, dksh);
         if (compiled) WriteCompiled(job.Key, dksh);
-        std::lock_guard lock(mJobMutex);
-        if (compiled) {
-            mCompiledDone.emplace(job.Key, std::move(dksh));
-        } else {
-            mCompileFailed.insert(job.Key);
-            mQueued.erase(job.Key);
+        {
+            std::lock_guard lock(mJobMutex);
+            if (compiled) {
+                mCompiledDone.emplace(job.Key, std::move(dksh));
+            } else {
+                mCompileFailed.insert(job.Key);
+                mQueued.erase(job.Key);
+            }
         }
+        mJobFinished.notify_all();
     }
 }
 
