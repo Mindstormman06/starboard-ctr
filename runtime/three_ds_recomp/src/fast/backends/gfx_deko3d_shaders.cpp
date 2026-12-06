@@ -12,6 +12,11 @@
 #include <string>
 #include <vector>
 
+#if defined(SM3DL_HAVE_UAM)
+#include <switch.h>
+#include "uam_api.h"
+#endif
+
 namespace Fast::Deko3d {
 namespace {
 constexpr const char* kExactPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pack";
@@ -21,6 +26,38 @@ constexpr const char* kExactPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pa
 constexpr const char* kFastPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack";
 constexpr const char* kFastSwitchPath = "sdmc:/switch/sm3dl/config/shader_fast";
 constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/logs/deko3d_shaders";
+constexpr const char* kCompiledDirectory = "sdmc:/switch/sm3dl/shadercache/compiled";
+constexpr const char* kCompileSwitchPath = "sdmc:/switch/sm3dl/config/shader_compile";
+
+std::string CompiledPath(uint64_t key) {
+    char name[40];
+    std::snprintf(name, sizeof(name), "/%016llx.dksh", static_cast<unsigned long long>(key));
+    return std::string(kCompiledDirectory) + name;
+}
+
+std::vector<uint8_t> ReadWholeFile(const std::string& path) {
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) return {};
+    std::vector<uint8_t> bytes(static_cast<size_t>(file.tellg()));
+    file.seekg(0);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) return {};
+    return bytes;
+}
+
+// Written under a temporary name and renamed, so a stop while writing never
+// leaves a short file that would be read as a shader.
+void WriteCompiled(uint64_t key, const std::vector<uint8_t>& dksh) {
+    const std::string path = CompiledPath(key);
+    const std::string temporary = path + ".tmp";
+    {
+        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+        if (!file) return;
+        file.write(reinterpret_cast<const char*>(dksh.data()), static_cast<std::streamsize>(dksh.size()));
+        if (!file) return;
+    }
+    std::error_code error;
+    std::filesystem::rename(temporary, path, error);
+}
 
 void LoadPack(const char* path, ShaderPackIndex& pack) {
     const auto started = std::chrono::steady_clock::now();
@@ -51,6 +88,22 @@ void LoadPack(const char* path, ShaderPackIndex& pack) {
 
 } // namespace
 
+bool ShaderCompilerOnConsole() noexcept {
+#if defined(SM3DL_HAVE_UAM)
+    static const bool enabled = [] {
+        if (std::FILE* flag = std::fopen(kCompileSwitchPath, "rb")) {
+            const int first = std::fgetc(flag);
+            std::fclose(flag);
+            return first != '0';
+        }
+        return true;
+    }();
+    return enabled;
+#else
+    return false;
+#endif
+}
+
 bool ShaderStore::Init(Device& device) {
     mCode = device.MakeBlock(kCodeBytes, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached |
                                              DkMemBlockFlags_Code,
@@ -80,10 +133,62 @@ bool ShaderStore::Init(Device& device) {
     }
     mStats.PackEntries = mPack.Count();
     Log("shaders: %zu precompiled stages in the pack", mPack.Count());
+#if defined(SM3DL_HAVE_UAM)
+    mCompileEnabled = ShaderCompilerOnConsole();
+    if (std::ifstream flag(kCompileSwitchPath); flag) {
+        std::string word;
+        flag >> word;
+        mCompileAlwaysBlocks = word == "block";
+        mPendingUsesUber = word == "uber";
+    }
+    if (mCompileEnabled) {
+        std::error_code error;
+        std::filesystem::create_directories(kCompiledDirectory, error);
+        for (const auto& entry : std::filesystem::directory_iterator(kCompiledDirectory, error)) {
+            const std::string name = entry.path().filename().string();
+            if (name.size() != 21U || name.substr(16) != ".dksh") continue;
+            mCachedKeys.insert(std::strtoull(name.substr(0, 16).c_str(), nullptr, 16));
+        }
+        auto* thread = new Thread{};
+        // Priority 0x3B (the game's threads run at 0x2B-0x2E and Horizon does
+        // not time-slice between priorities): compiles use the time the game
+        // leaves, except when a draw waits for one (a blocking lookup).
+        // Any of the three cores (the game thread holds one for long stretches,
+        // and a draw may be waiting for this compile).
+        if (R_SUCCEEDED(threadCreate(thread, &ShaderStore::CompileWorkerEntry, this, nullptr, 4U << 20, 0x3B, 2)) &&
+            R_SUCCEEDED(svcSetThreadCoreMask(thread->handle, -1, 0x7)) && R_SUCCEEDED(threadStart(thread))) {
+            mWorkerThread = thread;
+            mWorkerStarted = true;
+        } else {
+            delete thread;
+            mCompileEnabled = false;
+            Log("shaders: the compile thread could not start; console compiler off");
+        }
+        Log("shaders: compiled on the console when missing (%zu already in %s)", mCachedKeys.size(),
+            kCompiledDirectory);
+    } else {
+        Log("shaders: console compiler off (config/shader_compile)");
+    }
+#endif
     return true;
 }
 
 void ShaderStore::Shutdown() noexcept {
+#if defined(SM3DL_HAVE_UAM)
+    if (mWorkerStarted) {
+        {
+            std::lock_guard lock(mJobMutex);
+            mStopWorker = true;
+        }
+        mJobReady.notify_all();
+        auto* thread = static_cast<Thread*>(mWorkerThread);
+        threadWaitForExit(thread);
+        threadClose(thread);
+        delete thread;
+        mWorkerThread = nullptr;
+        mWorkerStarted = false;
+    }
+#endif
     mLoaded.clear();
     if (mCode != nullptr) {
         dkMemBlockDestroy(mCode);
@@ -92,11 +197,16 @@ void ShaderStore::Shutdown() noexcept {
     mCodeUsed = 0;
 }
 
-const DkShader* ShaderStore::Find(ShaderStage stage, std::string_view text) {
-    return FindKey(stage, ShaderTextKey(stage, text), text);
+const DkShader* ShaderStore::Find(ShaderStage stage, std::string_view text, bool block, bool* pending,
+                                  uint64_t* keyOut) {
+    const uint64_t key = ShaderTextKey(stage, text);
+    if (keyOut != nullptr) *keyOut = key;
+    return FindKey(stage, key, text, block, pending);
 }
 
-const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::string_view textForRecord) {
+const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::string_view textForRecord, bool block,
+                                     bool* pending) {
+    if (pending != nullptr) *pending = false;
     if (const auto found = mLoaded.find(key); found != mLoaded.end()) {
         return found->second.get();
     }
@@ -116,10 +226,169 @@ const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::strin
         dksh = mPackOther.Find(key, &packedStage);
     }
     if (dksh.empty() || packedStage != stage) {
+        if (mCompileEnabled && !textForRecord.empty()) {
+            return CompileOrQueue(stage, key, textForRecord, block, pending);
+        }
         RecordMissing(stage, key, textForRecord);
         return nullptr;
     }
     return Load(key, dksh);
+}
+
+// A stage no pack holds: from shadercache/compiled when an earlier run
+// compiled it; else compiled now (block) or queued for the worker.
+const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std::string_view text, bool block,
+                                            bool* pending) {
+    block = block || mCompileAlwaysBlocks;
+    if (mCachedKeys.count(key) != 0U) {
+        const std::vector<uint8_t> cached = ReadWholeFile(CompiledPath(key));
+        if (const DkShader* shader = cached.empty() ? nullptr : Load(key, cached); shader != nullptr) {
+            ++mStats.CachedLoads;
+            return shader;
+        }
+        mCachedKeys.erase(key); // unreadable or refused: compiled again
+    }
+    if (block) {
+        // On the worker (its stack), at the front of the queue; this thread
+        // waits for it.
+        std::vector<uint8_t> dksh;
+        {
+            std::unique_lock lock(mJobMutex);
+            if (mCompileFailed.count(key) == 0U && mCompiledDone.count(key) == 0U) {
+                if (mQueued.insert(key).second) {
+                    mJobs.push_front({stage, key, std::string(text)});
+                } else {
+                    // Already queued by a non-blocking lookup: move it to the front.
+                    for (auto it = mJobs.begin(); it != mJobs.end(); ++it) {
+                        if (it->Key == key) {
+                            CompileJob job = std::move(*it);
+                            mJobs.erase(it);
+                            mJobs.push_front(std::move(job));
+                            break;
+                        }
+                    }
+                }
+                mJobReady.notify_one();
+            }
+            mJobFinished.wait(lock, [&] {
+                return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
+            });
+            if (const auto done = mCompiledDone.find(key); done != mCompiledDone.end()) {
+                dksh = std::move(done->second);
+                mCompiledDone.erase(done);
+                mQueued.erase(key);
+            }
+        }
+        if (dksh.empty()) {
+            RecordMissing(stage, key, text);
+            return nullptr;
+        }
+        ++mStats.BlockingCompiles;
+        mCachedKeys.insert(key);
+        return Load(key, dksh);
+    }
+    std::lock_guard lock(mJobMutex);
+    if (mCompileFailed.count(key) != 0U) {
+        RecordMissing(stage, key, text);
+        return nullptr;
+    }
+    if (mQueued.insert(key).second) {
+        mJobs.push_back({stage, key, std::string(text)});
+        mJobReady.notify_one();
+    }
+    if (pending != nullptr) *pending = true;
+    return nullptr;
+}
+
+const DkShader* ShaderStore::TakeCompiled(uint64_t key, bool* failed) {
+    if (failed != nullptr) *failed = false;
+    if (const auto found = mLoaded.find(key); found != mLoaded.end()) return found->second.get();
+    std::vector<uint8_t> dksh;
+    {
+        std::lock_guard lock(mJobMutex);
+        if (mCompileFailed.count(key) != 0U) {
+            if (failed != nullptr) *failed = true;
+            return nullptr;
+        }
+        const auto done = mCompiledDone.find(key);
+        if (done == mCompiledDone.end()) return nullptr;
+        dksh = std::move(done->second);
+        mCompiledDone.erase(done);
+        mQueued.erase(key);
+    }
+    mCachedKeys.insert(key);
+    const DkShader* shader = Load(key, dksh);
+    if (shader == nullptr && failed != nullptr) *failed = true;
+    return shader;
+}
+
+bool ShaderStore::CompileNow(ShaderStage stage, uint64_t key, std::string_view text, std::vector<uint8_t>& out) {
+#if defined(SM3DL_HAVE_UAM)
+    const std::string nulTerminated(text);
+    const auto started = std::chrono::steady_clock::now();
+    void* dksh = nullptr;
+    size_t size = 0;
+    int result = 0;
+    {
+        std::lock_guard lock(mUamMutex);
+        result = uam_compile_dksh(stage == ShaderStage::Vertex ? 0 : 4, nulTerminated.c_str(), &dksh, &size);
+    }
+    const auto nanoseconds = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - started).count());
+    if (result == 0 || dksh == nullptr) {
+        if (mCompileFailures.fetch_add(1U, std::memory_order_relaxed) < 10U) {
+            Log("shaders: %s %016llx could not be compiled on the console",
+                stage == ShaderStage::Vertex ? "vertex" : "fragment", static_cast<unsigned long long>(key));
+        }
+        return false;
+    }
+    out.assign(static_cast<const uint8_t*>(dksh), static_cast<const uint8_t*>(dksh) + size);
+    uam_free(dksh);
+    const uint64_t compiled = mCompiled.fetch_add(1U, std::memory_order_relaxed) + 1U;
+    mCompileNanoseconds.fetch_add(nanoseconds, std::memory_order_relaxed);
+    if (compiled <= 20U) {
+        Log("shaders: %s %016llx compiled on the console in %.0f ms (%zu bytes)",
+            stage == ShaderStage::Vertex ? "vertex" : "fragment", static_cast<unsigned long long>(key),
+            static_cast<double>(nanoseconds) / 1.0e6, size);
+    }
+    return true;
+#else
+    (void)stage;
+    (void)key;
+    (void)text;
+    (void)out;
+    return false;
+#endif
+}
+
+void ShaderStore::CompileWorkerEntry(void* self) {
+    static_cast<ShaderStore*>(self)->CompileWorker();
+}
+
+void ShaderStore::CompileWorker() {
+    for (;;) {
+        CompileJob job;
+        {
+            std::unique_lock lock(mJobMutex);
+            mJobReady.wait(lock, [this] { return mStopWorker || !mJobs.empty(); });
+            if (mStopWorker) return;
+            job = std::move(mJobs.front());
+            mJobs.pop_front();
+        }
+        std::vector<uint8_t> dksh;
+        const bool compiled = CompileNow(job.Stage, job.Key, job.Text, dksh);
+        if (compiled) WriteCompiled(job.Key, dksh);
+        {
+            std::lock_guard lock(mJobMutex);
+            if (compiled) {
+                mCompiledDone.emplace(job.Key, std::move(dksh));
+            } else {
+                mCompileFailed.insert(job.Key);
+                mQueued.erase(job.Key);
+            }
+        }
+        mJobFinished.notify_all();
+    }
 }
 
 const DkShader* ShaderStore::Embedded(uint64_t key, std::span<const uint8_t> dksh) {

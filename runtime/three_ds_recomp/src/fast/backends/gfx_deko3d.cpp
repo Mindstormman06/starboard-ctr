@@ -490,13 +490,15 @@ void GfxRenderingAPIDeko3d::SetNativePicaGeometryCacheEnabled(bool enabled) noex
 
 void GfxRenderingAPIDeko3d::PrepareNativePicaPrograms(std::span<const Renderer3ds::PicaVertexArtifact> vertices) {
     // Nothing to build ahead: every stage is a precompiled DKSH loaded at its
-    // first draw (a copy into code memory, no compilation).
+    // first draw (a copy into code memory), or compiled on the console the
+    // first time a card meets it (gfx_deko3d_shaders.h).
     Deko3d::Log("programs: hybrid preparation, %zu vertex artifacts, %llu stages in the pack", vertices.size(),
                 static_cast<unsigned long long>(mShaders.Stats().PackEntries));
 }
 
 Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
-    Deko3d::ShaderStage stage, std::string_view canonical, Renderer3ds::PicaShaderSourceIdentity identity) {
+    Deko3d::ShaderStage stage, std::string_view canonical, Renderer3ds::PicaShaderSourceIdentity identity,
+    bool block) {
     if (canonical.empty()) {
         return {};
     }
@@ -504,6 +506,21 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
         identity = Renderer3ds::IdentifyPicaShaderSource(canonical);
     }
     auto& cache = stage == Deko3d::ShaderStage::Vertex ? mVertexStages : mFragmentStages;
+    // A fragment stage the console compiler is working on: taken when ready,
+    // pending (the caller draws with the uber program) until then.
+    if (!mPendingFragmentStages.empty() && stage == Deko3d::ShaderStage::Fragment) {
+        if (const auto pending = mPendingFragmentStages.find(identity); pending != mPendingFragmentStages.end()) {
+            bool failed = false;
+            const DkShader* shader = mShaders.TakeCompiled(pending->second.Key, &failed);
+            if (shader == nullptr && !failed) {
+                return {nullptr, pending->second.UsedUniformBytes, true};
+            }
+            const Deko3d::PicaStageEntry<DkShader> entry{shader, pending->second.UsedUniformBytes, false};
+            cache.Insert(identity, entry);
+            mPendingFragmentStages.erase(pending);
+            return entry;
+        }
+    }
     return cache.GetEntry(identity, [&]() -> Deko3d::PicaStageEntry<DkShader> {
         // Render-thread time of a stage's first use (the hitch log's prog_ms).
         struct LoadTimer {
@@ -526,10 +543,16 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
             }
             return {};
         }
-        const DkShader* shader = mShaders.Find(stage, translated);
+        bool pending = false;
+        uint64_t key = 0;
+        const DkShader* shader = mShaders.Find(stage, translated, block, &pending, &key);
         const size_t usedBytes = stage == Deko3d::ShaderStage::Vertex
                                      ? PicaGlUniformTrim::VertexUsedBytes(translated)
                                      : PicaGlUniformTrim::FragmentUsedBytes(translated);
+        if (pending) {
+            mPendingFragmentStages.insert_or_assign(identity, PendingStage{key, usedBytes});
+            return {nullptr, usedBytes, true};
+        }
         return {shader, usedBytes};
     });
 }
@@ -551,8 +574,19 @@ GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(con
     Deko3d::PicaStageEntry<DkShader> specialized;
     Deko3d::PicaStageEntry<DkShader> uber;
     if (program.Vertex != nullptr) {
+        // Not blocking: a specialized stage the console compiles goes to the
+        // worker. Until it is ready the draw is skipped (config/shader_compile
+        // default: a short pop-in the first time something is drawn) or drawn
+        // with the uber program ("uber"; in Ryujinx the uber programs made the
+        // emulated GPU take over a second per frame, 2026-12-06).
         specialized = ResolvePicaStage(Deko3d::ShaderStage::Fragment, draw.FragmentShaderSource,
-                                       draw.FragmentShaderSourceIdentity);
+                                       draw.FragmentShaderSourceIdentity, false);
+        if (specialized.Pending && !mShaders.PendingUsesUber()) {
+            ++mCounters.PicaDrawsSkippedCompiling;
+            program.Pick = Deko3d::PickPicaProgram(true, false, false);
+            mCounters.Programs.Count(program.Pick);
+            return program;
+        }
         if (specialized.Shader == nullptr) {
             uber = ResolvePicaStage(Deko3d::ShaderStage::Fragment, draw.UberFragmentShaderSource,
                                     draw.UberFragmentShaderSourceIdentity);
@@ -577,6 +611,16 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(programs.NoFragment), mVertexStages.Size(), mFragmentStages.Size(),
                 static_cast<unsigned long long>(shaders.Loaded), static_cast<unsigned long long>(shaders.Missing),
                 static_cast<unsigned long long>(shaders.CodeBytes >> 10));
+    if (shaders.Compiled != 0U || shaders.CachedLoads != 0U || shaders.CompileFailures != 0U) {
+        Deko3d::Log("programs (%s): compiled on the console %llu (%.0f ms in all, %llu blocking, %llu failed), "
+                    "read from the card %llu, draws skipped while compiling %llu",
+                    when, static_cast<unsigned long long>(shaders.Compiled),
+                    static_cast<double>(shaders.CompileNanoseconds) / 1.0e6,
+                    static_cast<unsigned long long>(shaders.BlockingCompiles),
+                    static_cast<unsigned long long>(shaders.CompileFailures),
+                    static_cast<unsigned long long>(shaders.CachedLoads),
+                    static_cast<unsigned long long>(mCounters.PicaDrawsSkippedCompiling));
+    }
     const auto& resources = mResources.Stats();
     Deko3d::Log("resources (%s): draws prepared=%llu rejected=%llu; textures created=%llu evicted=%llu "
                 "live=%llu MiB predecoded=%llu etc2=%llu failures=%llu shadow_fallbacks=%llu unsupported_wraps=%llu "

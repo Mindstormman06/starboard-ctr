@@ -1,0 +1,42 @@
+# Building the Switch port from your own game
+
+This folder turns your own decrypted copy of the game into a folder for your Switch's SD card.
+Nothing from the game is included in this repository, and nothing is uploaded anywhere: the
+build runs on your computer, inside a container with devkitPro's official Switch toolchain.
+
+## What you need
+
+- A Nintendo Switch that runs homebrew (Atmosphère and the Homebrew Menu).
+- Your own copy of the game, dumped from your own cartridge to a **decrypted** `.3ds`/`.cci`
+  file (for example with GodMode9 on a 3DS: "Dump Cart (decrypted)"). Encrypted dumps are
+  refused; this kit has no keys and no decryption. Supported version: see `supported.json`
+  (the European release at first).
+- A computer with Linux, macOS or Windows (WSL2), with **podman** or **docker**, about 15 GB free
+  disk space and 8 GB of memory.
+
+## Build
+
+```
+kit/build.sh "/path/to/your game.3ds"
+```
+
+The first run downloads the toolchain (about 1 GB) and then:
+
+1. reads your dump and checks its version;
+2. finds the game's functions in its executable;
+3. translates them to C++;
+4. builds the console's shader compiler;
+5. configures and
+6. compiles the program (the longest step; `JOBS=N` sets the number of parallel jobs);
+7. makes the SD card folder in `out/sd/switch/sm3dl/`.
+
+Copy `out/sd/switch` to your SD card's `switch` folder and start the game from the Homebrew
+Menu (best from a game's title override, for full memory).
+
+The first time you play, the console compiles each shader the first time it is needed and keeps
+it on the card (`switch/sm3dl/shadercache/compiled/`): the first minutes can show short stops
+and simplified shading while that happens; later runs read them back.
+
+## Settings
+
+Hold both sticks (L3 + R3) for half a second in the game for the settings menu.

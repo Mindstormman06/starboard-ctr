@@ -66,6 +66,9 @@ struct PicaShaderIdentityHash {
 template <typename T> struct PicaStageEntry {
     const T* Shader = nullptr;
     size_t UsedUniformBytes = static_cast<size_t>(-1);
+    // Being compiled (deko3d: the console compiler's worker has the text):
+    // not cached, so a later lookup can take the compiled stage.
+    bool Pending = false;
 };
 
 // Stage resolutions by canonical source identity. T is the shader object
@@ -93,9 +96,19 @@ template <typename T> class PicaStageCache {
         }
         ++mResolutions;
         const PicaStageEntry<T> entry = resolve();
+        if (entry.Pending) return entry;
         mStages.emplace(identity, entry);
         l1 = {true, identity, entry};
         return entry;
+    }
+
+    // A stage that finished compiling after its lookup reported it pending.
+    void Insert(const Renderer3ds::PicaShaderSourceIdentity& identity, const PicaStageEntry<T>& entry) {
+        mStages.insert_or_assign(identity, entry);
+        if (mL1 != nullptr) {
+            L1Entry& l1 = (*mL1)[L1Slot(identity)];
+            if (l1.Valid && l1.Key == identity) l1.Value = entry;
+        }
     }
 
     void Clear() noexcept {

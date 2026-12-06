@@ -1,5 +1,9 @@
 #include "sm3dl_native_settings_menu_runtime.h"
 
+#if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d_shader_pack.h"
+#endif
+
 #include "ctr_game_font.h"
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/pica_ab_cycle.h"
@@ -833,9 +837,13 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
     // (the file stays as it is; the deko3d store reads the exact pack when
     // the mode turns).
     if (const Row* row = state.TheMenu.Find("shader_fast"); row != nullptr && row->Configured == 1) {
+        // With the console compiler (Fast::Deko3d::ShaderCompilerOnConsole)
+        // the fast texts are compiled when missing, so no pack is needed.
         std::FILE* pack = std::fopen("sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack", "rb");
         if (pack != nullptr) {
             std::fclose(pack);
+        } else if (Fast::Deko3d::ShaderCompilerOnConsole()) {
+            std::fprintf(stderr, "SM3DL_SETTINGS_MENU shader_fast without deko3d-fast.pack: compiled on the console\n");
         } else if (state.TheMenu.OverrideAtStart("shader_fast", 0)) {
             Ab::gState.MenuBits.store(state.TheMenu.MenuBits(), std::memory_order_relaxed);
             Ab::gState.MenuTouched.store(state.TheMenu.TouchedBits(), std::memory_order_relaxed);

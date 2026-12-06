@@ -1,0 +1,12 @@
+# The build kit's container: devkitPro's official Switch toolchain image (pinned), brought up to
+# date, plus what the build needs (Python with Pillow for the icon, Ninja, and UAM's build tools).
+FROM docker.io/devkitpro/devkita64@sha256:82575ea78651b530b2e232bb3799cfd1fe331514e053d5f724bb4b28191fb79d
+RUN dkp-pacman -Syu --noconfirm && dkp-pacman -Scc --noconfirm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3 python3-pil python3-pip ninja-build git xxd file bison flex meson python3-mako \
+    && rm -rf /var/lib/apt/lists/*
+# The disassembler the function finder uses, at the version the port's own builds use (a
+# different version could decode the game's code differently).
+RUN pip install --no-cache-dir --break-system-packages capstone==5.0.7
+ENV DEVKITPRO=/opt/devkitpro DEVKITA64=/opt/devkitpro/devkitA64
+ENV PATH=/opt/devkitpro/devkitA64/bin:/opt/devkitpro/tools/bin:/opt/devkitpro/portlibs/switch/bin:$PATH

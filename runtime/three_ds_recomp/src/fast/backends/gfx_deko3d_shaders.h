@@ -1,21 +1,38 @@
 #pragma once
 // deko3d shaders (Switch): precompiled DKSH from shadercache/deko3d.pack
 // (tools/sm3dl/deko3d_shader_pack.py), loaded into code memory at first use.
-// Nothing is compiled on the render thread: a stage missing from the pack
-// makes the program unavailable (the draw then uses the parametric uber
-// fragment program, or is skipped and counted), and its GLSL text is saved to
+//
+// Shaders compiled on the console (SM3DL_HAVE_UAM, config/shader_compile on
+// unless it starts with 0; the owner's choice of 2026-12-06 for a public
+// build that ships no game-derived pack): a stage no pack holds is compiled
+// with UAM (deko3d's compiler built for the Switch, uam_api.h) and kept in
+// shadercache/compiled/<key>.dksh, so each stage is compiled once per card.
+// A blocking lookup (vertex stages, the uber fragment programs) compiles at
+// once on the calling thread; a non-blocking one (specialized fragment
+// stages) queues the text for a low-priority worker thread and reports it
+// pending, so the draw uses the uber program until TakeCompiled returns it.
+//
+// Without the compiler, a stage missing from the pack makes the program
+// unavailable (the draw then uses the parametric uber fragment program, or
+// is skipped and counted), and its GLSL text is saved to
 // logs/deko3d_shaders/{vert,frag}_<key>.glsl to be packed offline.
 
 #if defined(__SWITCH__)
 #include "fast/backends/gfx_deko3d_shader_pack.h"
 #include "gfx_deko3d_device.h"
 
+#include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace Fast::Deko3d {
 
@@ -25,6 +42,11 @@ struct ShaderStoreStats {
     uint64_t Missing = 0;      // distinct texts not in the pack
     uint64_t CodeBytes = 0;
     uint64_t LoadFailures = 0;
+    uint64_t Compiled = 0;       // compiled on the console this run
+    uint64_t CompileFailures = 0;
+    uint64_t CompileNanoseconds = 0;
+    uint64_t BlockingCompiles = 0;
+    uint64_t CachedLoads = 0;    // read from shadercache/compiled
 };
 
 class ShaderStore {
@@ -34,11 +56,20 @@ class ShaderStore {
     bool Init(Device& device);
     void Shutdown() noexcept;
 
-    // The shader of a stage text, or nullptr when the pack does not have it
-    // (recorded once for offline compilation).
-    const DkShader* Find(ShaderStage stage, std::string_view text);
+    // The shader of a stage text, or nullptr when no pack has it (then
+    // compiled: at once when `block`, else queued with *pending set; without
+    // the compiler recorded once for offline compilation). *keyOut gets the
+    // text's key.
+    const DkShader* Find(ShaderStage stage, std::string_view text, bool block = true, bool* pending = nullptr,
+                         uint64_t* keyOut = nullptr);
     // An already computed key (internal shaders embedded in the binary).
-    const DkShader* FindKey(ShaderStage stage, uint64_t key, std::string_view textForRecord);
+    const DkShader* FindKey(ShaderStage stage, uint64_t key, std::string_view textForRecord, bool block = true,
+                            bool* pending = nullptr);
+    // A stage queued by a non-blocking lookup: loaded and returned once the
+    // worker compiled it; nullptr while it is compiling, and *failed set
+    // when it could not be compiled.
+    const DkShader* TakeCompiled(uint64_t key, bool* failed);
+    [[nodiscard]] bool PendingUsesUber() const noexcept { return mPendingUsesUber; }
 
     // A DKSH built into the binary (the scanout), loaded once under `key`.
     const DkShader* Embedded(uint64_t key, std::span<const uint8_t> dksh);
@@ -53,11 +84,49 @@ class ShaderStore {
         return written;
     }
 
-    [[nodiscard]] const ShaderStoreStats& Stats() const noexcept { return mStats; }
+    [[nodiscard]] const ShaderStoreStats& Stats() const noexcept {
+        // The compile counters are updated on the worker thread too.
+        mStats.Compiled = mCompiled.load(std::memory_order_relaxed);
+        mStats.CompileFailures = mCompileFailures.load(std::memory_order_relaxed);
+        mStats.CompileNanoseconds = mCompileNanoseconds.load(std::memory_order_relaxed);
+        return mStats;
+    }
 
   private:
     const DkShader* Load(uint64_t key, std::span<const uint8_t> dksh);
     void RecordMissing(ShaderStage stage, uint64_t key, std::string_view text);
+    const DkShader* CompileOrQueue(ShaderStage stage, uint64_t key, std::string_view text, bool block,
+                                   bool* pending);
+    bool CompileNow(ShaderStage stage, uint64_t key, std::string_view text, std::vector<uint8_t>& dksh);
+    void CompileWorker();
+
+    struct CompileJob {
+        ShaderStage Stage = ShaderStage::Vertex;
+        uint64_t Key = 0;
+        std::string Text;
+    };
+    static void CompileWorkerEntry(void* self);
+    bool mCompileEnabled = false;
+    // config/shader_compile: "block" = every compile blocks the draw; "uber" =
+    // a draw whose specialized stage is compiling uses the uber program;
+    // anything else (default) = such a draw is skipped until it is ready.
+    bool mCompileAlwaysBlocks = false;
+    bool mPendingUsesUber = false;
+    std::unordered_set<uint64_t> mCachedKeys; // shadercache/compiled at start, plus what this run wrote
+    std::mutex mUamMutex;                     // UAM is not reentrant
+    std::mutex mJobMutex;
+    std::condition_variable mJobReady;
+    std::deque<CompileJob> mJobs;
+    std::unordered_map<uint64_t, std::vector<uint8_t>> mCompiledDone;
+    std::unordered_set<uint64_t> mQueued;
+    std::unordered_set<uint64_t> mCompileFailed;
+    bool mStopWorker = false;
+    // Every compile runs on this one thread: its 4 MiB stack (mesa's GLSL
+    // compiler recurses deeply; libnx gives std::thread a small stack), a
+    // blocking lookup waits for it (mJobFinished).
+    std::condition_variable mJobFinished;
+    void* mWorkerThread = nullptr; // libnx Thread*
+    bool mWorkerStarted = false;
 
     DkMemBlock mCode = nullptr;
     uint32_t mCodeUsed = 0;
@@ -68,7 +137,10 @@ class ShaderStore {
     bool mPackOtherTried = false; // loaded at start (cycle) or when the settings menu turns the mode
     std::unordered_map<uint64_t, std::unique_ptr<DkShader>> mLoaded;
     std::unordered_set<uint64_t> mMissing;
-    ShaderStoreStats mStats{};
+    mutable ShaderStoreStats mStats{};
+    std::atomic<uint64_t> mCompiled{0};
+    std::atomic<uint64_t> mCompileFailures{0};
+    std::atomic<uint64_t> mCompileNanoseconds{0};
 };
 
 } // namespace Fast::Deko3d

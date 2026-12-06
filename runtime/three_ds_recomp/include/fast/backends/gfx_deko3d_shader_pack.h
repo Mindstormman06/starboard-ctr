@@ -29,6 +29,11 @@ enum class ShaderStage : uint32_t {
     Fragment = 1,
 };
 
+// True when this build compiles missing shaders on the console (UAM linked,
+// SM3DL_HAVE_UAM) and config/shader_compile does not turn it off; defined
+// in gfx_deko3d_shaders.cpp. A shader mode without its pack still draws then.
+bool ShaderCompilerOnConsole() noexcept;
+
 // FNV-1a 64 over the stage byte and the text (the pack tool computes the same).
 inline uint64_t ShaderTextKey(ShaderStage stage, std::string_view text) {
     uint64_t hash = 1469598103934665603ULL;
