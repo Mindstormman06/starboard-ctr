@@ -575,9 +575,18 @@ GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(con
     Deko3d::PicaStageEntry<DkShader> uber;
     if (program.Vertex != nullptr) {
         // Not blocking: a specialized stage the console compiles goes to the
-        // worker, and the draw uses the uber program until it is ready.
+        // worker. Until it is ready the draw is skipped (config/shader_compile
+        // default: a short pop-in the first time something is drawn) or drawn
+        // with the uber program ("uber"; in Ryujinx the uber programs made the
+        // emulated GPU take over a second per frame, 2026-12-06).
         specialized = ResolvePicaStage(Deko3d::ShaderStage::Fragment, draw.FragmentShaderSource,
                                        draw.FragmentShaderSourceIdentity, false);
+        if (specialized.Pending && !mShaders.PendingUsesUber()) {
+            ++mCounters.PicaDrawsSkippedCompiling;
+            program.Pick = Deko3d::PickPicaProgram(true, false, false);
+            mCounters.Programs.Count(program.Pick);
+            return program;
+        }
         if (specialized.Shader == nullptr) {
             uber = ResolvePicaStage(Deko3d::ShaderStage::Fragment, draw.UberFragmentShaderSource,
                                     draw.UberFragmentShaderSourceIdentity);
@@ -602,6 +611,16 @@ void GfxRenderingAPIDeko3d::LogPicaProgramCounters(const char* when) {
                 static_cast<unsigned long long>(programs.NoFragment), mVertexStages.Size(), mFragmentStages.Size(),
                 static_cast<unsigned long long>(shaders.Loaded), static_cast<unsigned long long>(shaders.Missing),
                 static_cast<unsigned long long>(shaders.CodeBytes >> 10));
+    if (shaders.Compiled != 0U || shaders.CachedLoads != 0U || shaders.CompileFailures != 0U) {
+        Deko3d::Log("programs (%s): compiled on the console %llu (%.0f ms in all, %llu blocking, %llu failed), "
+                    "read from the card %llu, draws skipped while compiling %llu",
+                    when, static_cast<unsigned long long>(shaders.Compiled),
+                    static_cast<double>(shaders.CompileNanoseconds) / 1.0e6,
+                    static_cast<unsigned long long>(shaders.BlockingCompiles),
+                    static_cast<unsigned long long>(shaders.CompileFailures),
+                    static_cast<unsigned long long>(shaders.CachedLoads),
+                    static_cast<unsigned long long>(mCounters.PicaDrawsSkippedCompiling));
+    }
     const auto& resources = mResources.Stats();
     Deko3d::Log("resources (%s): draws prepared=%llu rejected=%llu; textures created=%llu evicted=%llu "
                 "live=%llu MiB predecoded=%llu etc2=%llu failures=%llu shadow_fallbacks=%llu unsupported_wraps=%llu "

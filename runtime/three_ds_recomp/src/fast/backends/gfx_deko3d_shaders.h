@@ -69,6 +69,7 @@ class ShaderStore {
     // worker compiled it; nullptr while it is compiling, and *failed set
     // when it could not be compiled.
     const DkShader* TakeCompiled(uint64_t key, bool* failed);
+    [[nodiscard]] bool PendingUsesUber() const noexcept { return mPendingUsesUber; }
 
     // A DKSH built into the binary (the scanout), loaded once under `key`.
     const DkShader* Embedded(uint64_t key, std::span<const uint8_t> dksh);
@@ -106,9 +107,11 @@ class ShaderStore {
     };
     static void CompileWorkerEntry(void* self);
     bool mCompileEnabled = false;
-    // config/shader_compile = "block": every compile blocks the draw (no uber
-    // program while a specialized stage compiles; diagnosis).
+    // config/shader_compile: "block" = every compile blocks the draw; "uber" =
+    // a draw whose specialized stage is compiling uses the uber program;
+    // anything else (default) = such a draw is skipped until it is ready.
     bool mCompileAlwaysBlocks = false;
+    bool mPendingUsesUber = false;
     std::unordered_set<uint64_t> mCachedKeys; // shadercache/compiled at start, plus what this run wrote
     std::mutex mUamMutex;                     // UAM is not reentrant
     std::mutex mJobMutex;

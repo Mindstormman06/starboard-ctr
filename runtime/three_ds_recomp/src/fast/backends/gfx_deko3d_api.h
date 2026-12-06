@@ -60,6 +60,7 @@ struct Deko3dPicaCalls {
 
 struct Deko3dBackendCounters {
     uint64_t PicaDrawsSkipped = 0;  // no program, no target or no effect
+    uint64_t PicaDrawsSkippedCompiling = 0; // the fragment stage was compiling on the console
     uint64_t PicaDrawsPrepared = 0; // program + resources ready
     uint64_t PicaDrawsIssued = 0;   // recorded into the command buffer
     uint64_t ProgramLoadNanoseconds = 0; // first use of a stage: translation, pack lookup, load (prog_ms)

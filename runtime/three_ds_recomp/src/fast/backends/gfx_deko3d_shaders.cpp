@@ -139,6 +139,7 @@ bool ShaderStore::Init(Device& device) {
         std::string word;
         flag >> word;
         mCompileAlwaysBlocks = word == "block";
+        mPendingUsesUber = word == "uber";
     }
     if (mCompileEnabled) {
         std::error_code error;
