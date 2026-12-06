@@ -269,6 +269,33 @@ void AppendBackupOrder(const std::filesystem::path& backupRoot, const std::strin
     output << name << '\n';
 }
 
+// Newest existing backup generation using the exact same ordering as
+// PruneCtrSaveBackups (sequence rank in kCtrSaveBackupOrderFile, then date/n).
+std::optional<std::filesystem::path> FindLatestBackupGeneration(const std::filesystem::path& backupRoot) {
+    std::error_code error;
+    if (!std::filesystem::is_directory(backupRoot, error) || error) return std::nullopt;
+    const auto order = ReadBackupOrder(backupRoot);
+    std::optional<std::tuple<long, std::string, unsigned>> bestOrder;
+    std::filesystem::path bestPath;
+    for (std::filesystem::directory_iterator entry(backupRoot, error), end; !error && entry != end;
+         entry.increment(error)) {
+        std::error_code typeError;
+        if (!entry->is_directory(typeError)) continue;
+        const auto name = entry->path().filename().string();
+        const auto parsed = ParseGeneration(name);
+        if (!parsed) continue;
+        const auto listed = std::find(order.begin(), order.end(), name);
+        const long rank = listed == order.end() ? -1L : static_cast<long>(listed - order.begin());
+        const auto candidateOrder = std::make_tuple(rank, parsed->first, parsed->second);
+        if (!bestOrder.has_value() || *bestOrder < candidateOrder) {
+            bestOrder = candidateOrder;
+            bestPath = entry->path();
+        }
+    }
+    if (!bestOrder.has_value()) return std::nullopt;
+    return bestPath;
+}
+
 // Põe os arquivos (de dentro de directory) em <backups>/incompleto-<data>/,
 // com o mesmo caminho relativo. Nunca apaga sem antes ter a cópia conferida.
 void MoveAside(const std::filesystem::path& directory, const std::filesystem::path& backupRoot,
@@ -666,6 +693,32 @@ void CtrSaveJournal::RecoverOnce() {
     MoveAside(mDirectory, mBackupRoot, temporary, "escrita não confirmada");
 }
 
+void CtrSaveJournal::PrepareSessionBackup() {
+    RecoverOnce();
+    const auto files = FilesIn(mDirectory, false);
+    if (files.empty()) return;
+    const auto latestGeneration = FindLatestBackupGeneration(mBackupRoot);
+    for (const auto& relative : files) {
+        const auto file = mDirectory / relative;
+        const auto key = Key(file);
+        if (mBackedUp.contains(key)) continue;
+        if (latestGeneration.has_value()) {
+            const auto existingBackup = *latestGeneration / relative;
+            std::error_code backupError;
+            if (std::filesystem::is_regular_file(existingBackup, backupError) && !backupError) {
+                std::vector<char> sourceBytes, backupBytes;
+                if (ReadBytes(ActivePath(file), sourceBytes) &&
+                    ReadBytes(existingBackup, backupBytes) &&
+                    sourceBytes == backupBytes) {
+                    mBackedUp.insert(key);
+                    continue;
+                }
+            }
+        }
+        Backup(file, false);
+    }
+}
+
 std::filesystem::path CtrSaveJournal::ActivePath(const std::filesystem::path& file) const {
     const auto key = Key(file);
     if (mPending.contains(key)) return WithSuffix(file, kCtrSaveJournalTemporarySuffix);
@@ -717,7 +770,10 @@ bool CtrSaveJournal::InstallStranded(const std::string& key) {
 }
 
 bool CtrSaveJournal::BeginWrite(const std::filesystem::path& file, uint64_t& writer,
-                                std::optional<uint64_t> coversFromStartTo) {
+                                std::optional<uint64_t> coversFromStartTo,
+                                bool* truncateOnOpen,
+                                std::optional<uint64_t> knownExistingSize) {
+    if (truncateOnOpen != nullptr) *truncateOnOpen = false;
     RecoverOnce();
     if (writer == 0U) writer = mNextWriter++;
     const auto key = Key(file);
@@ -732,16 +788,32 @@ bool CtrSaveJournal::BeginWrite(const std::filesystem::path& file, uint64_t& wri
     // Sem backup o save continua protegido pela troca atômica: não bloqueia.
     Backup(file, false);
     const auto temporary = WithSuffix(file, kCtrSaveJournalTemporarySuffix);
-    std::error_code error;
-    const bool exists = std::filesystem::exists(file, error);
-    // The opening write covers the whole file: every byte of a copy would be
-    // overwritten, so the temporary starts empty (see the declaration).
+    bool exists = false;
     bool covered = false;
-    if (exists && coversFromStartTo.has_value()) {
+    if (knownExistingSize.has_value()) {
+        exists = true;
+        covered = coversFromStartTo.has_value() && *knownExistingSize <= *coversFromStartTo;
+    } else {
         std::error_code sizeError;
         const auto size = std::filesystem::file_size(file, sizeError);
-        covered = !sizeError && size <= *coversFromStartTo;
+        if (!sizeError) {
+            exists = true;
+            covered = coversFromStartTo.has_value() && size <= *coversFromStartTo;
+        } else if (sizeError != std::errc::no_such_file_or_directory) {
+            std::error_code existsError;
+            exists = std::filesystem::exists(file, existsError);
+        }
     }
+    // The opening write covers the whole file (or the file is new): every byte
+    // of a copy would be overwritten, so the temporary starts empty. When the
+    // caller can open with truncation, skip opening and closing an empty file
+    // here so the card sees one open+close instead of two (B35).
+    if ((!exists || covered) && truncateOnOpen != nullptr) {
+        *truncateOnOpen = true;
+        mPending[key].Writers.insert(writer);
+        return true;
+    }
+    std::error_code error;
     const bool copied = exists && !covered
                             ? CopyBytes(file, temporary)
                             : static_cast<bool>(std::ofstream(temporary, std::ios::binary | std::ios::trunc));
@@ -771,7 +843,9 @@ bool CtrSaveJournal::CommitNow(const std::string& key) {
         // Write/SetSize falhou: o temporário tem buraco ou tamanho errado.
         // Nunca é instalado; o save continua o anterior.
         mPending.erase(pending);
-        MoveAside(mDirectory, mBackupRoot, {temporary}, "transação com escrita que falhou");
+        std::error_code existsError;
+        if (std::filesystem::exists(temporary, existsError))
+            MoveAside(mDirectory, mBackupRoot, {temporary}, "transação com escrita que falhou");
         return false;
     }
     const auto committed = WithSuffix(file, kCtrSaveJournalCommittedSuffix);

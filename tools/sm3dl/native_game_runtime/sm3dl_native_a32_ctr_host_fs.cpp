@@ -63,6 +63,12 @@ CtrSaveJournal* NativeA32CtrHostServices::SaveJournal() {
     return mSaveJournal.get();
 }
 
+void NativeA32CtrHostServices::PrepareSessionSaveBackup() {
+    if (auto* journal = SaveJournal(); journal != nullptr) {
+        journal->PrepareSessionBackup();
+    }
+}
+
 void NativeA32CtrHostServices::WriteFsRequestSummary() const {
     std::fprintf(stderr, "SM3DL_FS_REQUEST_SUMMARY unserved=%llu\n",
                  static_cast<unsigned long long>(mRuntimeProfile.FsUnservedRequests));
@@ -212,12 +218,16 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
         mSvcEvents.push_back(std::move(event));
         return {NativeA32HostAction::Resume};
     };
-    if (!romfs) {
+    const bool needsCurrentSize =
+        event.Detail != kFileFlushRequest && event.Detail != kFileCloseRequest;
+    std::filesystem::path initialDiskPath;
+    if (!romfs && needsCurrentSize) {
         if (file.FileBackend) {
             file.FileSize = file.FileBackend->Size();
         } else {
             std::error_code error;
-            const auto size = std::filesystem::file_size(diskPath(), error);
+            initialDiskPath = diskPath();
+            const auto size = std::filesystem::file_size(initialDiskPath, error);
             if (error) return fail(kFsBackendFailure, "stat-failed");
             file.FileSize = size;
         }
@@ -276,25 +286,34 @@ NativeA32HostResult NativeA32CtrHostServices::HandleRomFsRequest(
             } else {
                 // A save write (journal != nullptr) is timed for the perf line (B35).
                 const auto saveWriteStart = std::chrono::steady_clock::now();
+                bool truncateTarget = false;
+                const std::optional<uint64_t> knownSize =
+                    (journal != nullptr && initialDiskPath == file.FilePath)
+                        ? std::optional<uint64_t>(file.FileSize)
+                        : std::nullopt;
                 if (journal != nullptr &&
                     !journal->BeginWrite(file.FilePath, file.SaveJournalWriter,
-                                         offset == 0U ? std::optional<uint64_t>(length) : std::nullopt))
+                                         offset == 0U ? std::optional<uint64_t>(length) : std::nullopt,
+                                         &truncateTarget, knownSize))
                     return fail(kFsBackendFailure, "save-journal-begin-failed", offset, length);
                 const auto target = diskPath();
-                std::fstream stream(target, std::ios::binary | std::ios::in | std::ios::out);
-                stream.seekp(static_cast<std::streamoff>(offset));
+                std::fstream stream(target, truncateTarget
+                                                ? (std::ios::binary | std::ios::out | std::ios::trunc)
+                                                : (std::ios::binary | std::ios::in | std::ios::out));
+                if (!truncateTarget) stream.seekp(static_cast<std::streamoff>(offset));
                 if (length) stream.write(reinterpret_cast<const char*>(bytes.data()), length);
                 // Each write reaches the file it targets before replying. For
                 // save files that is the journal copy (<name>.sm3dl-tmp);
                 // Flush/Close/ControlArchive swap it in. Extdata is direct.
                 stream.flush();
-                success = static_cast<bool>(stream);
+                // Take the resulting size from the open stream instead of an
+                // extra filesystem stat on the card (B35).
+                stream.seekp(0, std::ios::end);
+                const auto endPos = stream.tellp();
+                success = static_cast<bool>(stream) && endPos >= std::streampos(0);
                 stream.close();
                 success = success && !stream.fail();
-                std::error_code error;
-                const auto size = std::filesystem::file_size(target, error);
-                success = success && !error;
-                if (success) { file.FileSize = size; written = length; }
+                if (success) { file.FileSize = static_cast<uint64_t>(endPos); written = length; }
                 if (!success && journal != nullptr) journal->MarkFailed(file.FilePath);
                 if (journal != nullptr) {
                     RecordCtrSaveWrite(static_cast<uint64_t>(
@@ -1073,7 +1092,11 @@ NativeA32HostResult NativeA32CtrHostServices::HandleFsRequest(
                 openedSaveRoot = !directoryError;
                 // Primeira abertura da execução: termina troca interrompida e
                 // tira de dentro do save a escrita que não foi confirmada.
-                if (openedSaveRoot) SaveJournal()->RecoverOnce();
+                if (openedSaveRoot) {
+                    auto* journal = SaveJournal();
+                    journal->RecoverOnce();
+                    if (mConfig.BackupSaveDataOnOpen) journal->PrepareSessionBackup();
+                }
             }
             if (openedSaveRoot) {
                 const uint64_t archiveHandle = mNextArchiveHandle++;

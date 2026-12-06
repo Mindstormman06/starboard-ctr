@@ -764,12 +764,14 @@ std::vector<fs::path> DirectoriesStartingWith(const fs::path& backups, std::stri
 struct DirFs {
     static constexpr uint32_t Tls = FsFixture::Tls, Cmd = FsFixture::Cmd, Path = FsFixture::Buffer;
     static constexpr uint32_t Data = 0x10000000U, DataSize = 0x4000U;
-    static NativeA32CtrHostConfig Config(const fs::path& save) {
+    static NativeA32CtrHostConfig Config(const fs::path& save, bool backupOnOpen = false) {
         auto config = MakeConfig();
         config.SaveDataDirectory = save;
+        config.BackupSaveDataOnOpen = backupOnOpen;
         return config;
     }
-    explicit DirFs(const fs::path& save) : Host(Config(save)), Process(Registry, Host) {
+    explicit DirFs(const fs::path& save, bool backupOnOpen = false)
+        : Host(Config(save, backupOnOpen)), Process(Registry, Host) {
         std::string error;
         Require(Memory.MapRegion({"tls", Tls, 0x1000U, true, false, {}}, &error), error);
         Require(Memory.MapRegion({"data", Data, DataSize, true, false, {}}, &error), error);
@@ -1857,6 +1859,186 @@ void TestRenameFailureNeverLosesSave() {
     fs::remove_all(root);
 }
 
+// B35: when the session backup is prepared at startup or archive open (or already
+// exists byte-identical in the latest backup generation), the game's first save
+// write makes zero backup copies, commits atomically, and derives the post-write
+// size from the write stream for same-size, growing, partial, and sparse writes.
+void TestSessionBackupPreparedBeforeFirstWrite() {
+    const auto root = FreshRoot("backup_preparo");
+    const auto save = root / "savedata";
+    const auto backups = root / "savedata-backups";
+    const ZeldaSave zelda;
+    zelda.Write(save);
+
+    size_t backupCopies = 0U;
+    size_t tempCopies = 0U;
+    bool corruptNextBackup = false;
+    fs::path currentBackups = backups;
+    SetCtrSaveCopyFaultForTesting([&](const fs::path& destination) {
+        if (CtrPathWithin(currentBackups, destination)) {
+            ++backupCopies;
+            if (corruptNextBackup) {
+                corruptNextBackup = false;
+                std::fstream stream(destination, std::ios::binary | std::ios::in | std::ios::out);
+                stream.seekp(16);
+                stream.put('\xEE');
+            }
+        } else if (destination.parent_path() == save &&
+                   destination.filename().string().ends_with(".sm3dl-tmp")) {
+            ++tempCopies;
+        }
+    });
+
+    // 1. BackupSaveDataOnOpen backs up existing files on OpenArchive so the
+    //    first whole-file write of the session makes zero backup copies and
+    //    zero journal-temporary copies.
+    const auto v1 = Pattern(kZeldaSaveSize, 0xA1U);
+    SetCtrSaveRenameFailsOnExistingForTesting(true);
+    {
+        DirFs f(save, /*backupOnOpen=*/true);
+        const uint32_t archive = f.OpenArchive();
+        Require(backupCopies == 4U, "OpenArchive with BackupSaveDataOnOpen did not back up all 4 files");
+        const auto gens = Generations(backups);
+        Require(gens.size() == 1U && ReadAll(gens[0] / "save00.bin") == zelda.Save00 &&
+                    ReadAll(gens[0] / "system.dat") == zelda.System,
+                "OpenArchive backup did not preserve pre-session files");
+        backupCopies = 0U;
+        tempCopies = 0U;
+        const uint32_t file = f.OpenFile(archive, "save00.bin", 3U);
+        Require(f.TryWrite(file, 0U, v1) == 0U, "first whole-file write failed");
+        Require(f.Size(file) == kZeldaSaveSize, "post-write size mismatch on whole-file write");
+        f.Flush(file);
+        f.Close(file);
+        f.Commit(archive);
+        Require(backupCopies == 0U, "first write of a session made a backup copy when the backup already existed");
+        Require(tempCopies == 0U, "whole-file write made a journal copy");
+        Require(ReadAll(save / "save00.bin") == v1, "first write did not commit atomically");
+        Require(ListTree(save) == kZeldaFiles, "journal leftovers after whole-file write commit");
+    }
+    SetCtrSaveRenameFailsOnExistingForTesting(false);
+
+    // 2. Startup PrepareSessionSaveBackup backs up only the modified file
+    //    (save00.bin = v1) and skips unchanged files already preserved byte-for-byte
+    //    in the latest generation; OpenArchive and the first write then make
+    //    zero backup copies.
+    backupCopies = 0U;
+    tempCopies = 0U;
+    const auto v2 = Pattern(kZeldaSaveSize + 256U, 0xB2U);
+    {
+        DirFs f(save, /*backupOnOpen=*/true);
+        f.Host.PrepareSessionSaveBackup();
+        Require(backupCopies == 1U, "PrepareSessionSaveBackup recopied unchanged files already in latest backup");
+        const auto gens = Generations(backups);
+        Require(gens.size() == 2U && ReadAll(gens[1] / "save00.bin") == v1,
+                "second generation did not back up modified save00.bin");
+        backupCopies = 0U;
+        const uint32_t archive = f.OpenArchive();
+        Require(backupCopies == 0U, "OpenArchive duplicated backup after PrepareSessionSaveBackup");
+        // Growing whole-file write, partial overwrite, sparse extend, and 0-byte past-EOF write:
+        // stream-derived FileSize must match actual file size in every case.
+        const uint32_t file = f.OpenFile(archive, "save00.bin", 3U);
+        Require(f.TryWrite(file, 0U, v2) == 0U, "growing whole-file write failed");
+        Require(backupCopies == 0U && tempCopies == 0U, "growing first write made unexpected copies");
+        Require(f.Size(file) == v2.size(), "stream size wrong after growing whole-file write");
+        f.Close(file);
+        Require(ReadAll(save / "save00.bin") == v2, "growing whole-file write did not commit");
+
+        const uint32_t partial = f.OpenFile(archive, "save03.bin", 3U);
+        const auto head = Pattern(128U, 0xC3U);
+        Require(f.TryWrite(partial, 0U, head) == 0U, "partial write failed");
+        Require(backupCopies == 0U, "partial write of pre-backed-up file made backup copy");
+        Require(f.Size(partial) == kZeldaSaveSize, "stream size wrong after partial write");
+        const auto tail = Pattern(32U, 0xD4U);
+        Require(f.TryWrite(partial, kZeldaSaveSize + 64U, tail) == 0U, "sparse extending write failed");
+        Require(f.Size(partial) == kZeldaSaveSize + 96U, "stream size wrong after sparse extending write");
+        Require(f.TryWrite(partial, kZeldaSaveSize + 512U, {}) == 0U, "zero-byte write past EOF failed");
+        Require(f.Size(partial) == kZeldaSaveSize + 96U, "zero-byte write past EOF changed file size");
+        f.Close(partial);
+        Require(fs::file_size(save / "save03.bin") == kZeldaSaveSize + 96U,
+                "committed sparse file size mismatch");
+    }
+
+    // 3. A read-only session whose save already matches the latest generation
+    //    creates no redundant generation and makes zero backup copies.
+    const auto dedupRoot = FreshRoot("backup_dedup");
+    const auto dedupSave = dedupRoot / "savedata";
+    const auto dedupBackups = dedupRoot / "savedata-backups";
+    const auto gameData = Pattern(4096U, 0x42U);
+    WriteAll(dedupSave / "GameData.bin", gameData);
+    currentBackups = dedupBackups;
+    backupCopies = 0U;
+    {
+        DirFs f(dedupSave, /*backupOnOpen=*/true);
+        f.Host.PrepareSessionSaveBackup();
+        Require(backupCopies == 1U && Generations(dedupBackups).size() == 1U,
+                "initial PrepareSessionSaveBackup did not create first generation");
+    }
+    // Second read-only launch: byte-identical backup already exists in newest generation.
+    backupCopies = 0U;
+    {
+        DirFs f(dedupSave, /*backupOnOpen=*/true);
+        f.Host.PrepareSessionSaveBackup();
+        const uint32_t archive = f.OpenArchive();
+        Require(backupCopies == 0U && Generations(dedupBackups).size() == 1U,
+                "unchanged read-only launch created a duplicate backup generation");
+        // First write in that session still makes zero backup copies because
+        // GameData.bin is already verified in the latest backup generation.
+        const uint32_t file = f.OpenFile(archive, "GameData.bin", 3U);
+        const auto updated = Pattern(4096U, 0x55U);
+        Require(f.TryWrite(file, 0U, updated) == 0U, "write after deduped backup failed");
+        Require(backupCopies == 0U, "first write copied backup despite verified latest generation");
+        f.Close(file);
+        Require(ReadAll(dedupSave / "GameData.bin") == updated, "write after deduped backup did not commit");
+    }
+    // Corrupt the backup on disk: next session must detect the mismatch and create a fresh verified copy.
+    WriteAll(dedupSave / "GameData.bin", gameData);
+    {
+        const auto latest = Generations(dedupBackups).back();
+        std::fstream corrupt(latest / "GameData.bin", std::ios::binary | std::ios::in | std::ios::out);
+        corrupt.seekp(8);
+        corrupt.put('\xFF');
+    }
+    backupCopies = 0U;
+    {
+        DirFs f(dedupSave, /*backupOnOpen=*/true);
+        f.Host.PrepareSessionSaveBackup();
+        Require(backupCopies == 1U && Generations(dedupBackups).size() == 2U,
+                "corrupted latest backup was not detected and replaced");
+        Require(ReadAll(Generations(dedupBackups).back() / "GameData.bin") == gameData,
+                "replacement backup did not preserve exact bytes");
+    }
+    // Failed PrepareSessionSaveBackup (copy verification fails) must NOT mark
+    // the file backed up, so the subsequent first write still makes a verified backup.
+    const auto retryRoot = FreshRoot("backup_retry");
+    const auto retrySave = retryRoot / "savedata";
+    const auto retryBackups = retryRoot / "savedata-backups";
+    WriteAll(retrySave / "GameData.bin", gameData);
+    currentBackups = retryBackups;
+    backupCopies = 0U;
+    corruptNextBackup = true;
+    {
+        DirFs f(retrySave, /*backupOnOpen=*/false);
+        f.Host.PrepareSessionSaveBackup();
+        Require(backupCopies == 1U && BackupFiles(retryBackups).empty(),
+                "failed pre-backup kept a corrupted copy");
+        const uint32_t archive = f.OpenArchive();
+        const uint32_t file = f.OpenFile(archive, "GameData.bin", 3U);
+        const auto updated = Pattern(4096U, 0x66U);
+        Require(f.TryWrite(file, 0U, updated) == 0U, "write after failed pre-backup failed");
+        f.Close(file);
+        Require(backupCopies == 2U, "first write did not retry backup after failed pre-backup");
+        Require(Generations(retryBackups).size() == 1U &&
+                    ReadAll(Generations(retryBackups)[0] / "GameData.bin") == gameData,
+                "retried backup on first write did not preserve exact bytes");
+        Require(ReadAll(retrySave / "GameData.bin") == updated, "write after backup retry did not commit");
+    }
+
+    SetCtrSaveCopyFaultForTesting(nullptr);
+    fs::remove_all(retryRoot);
+    fs::remove_all(dedupRoot);
+    fs::remove_all(root);
+}
+
 int main(int argc, char** argv) {
     // Sem argumento: todos. Com nomes: só esses (para ver um teste falhar sozinho).
     const std::vector<std::pair<std::string_view, void (*)()>> tests{
@@ -1888,6 +2070,7 @@ int main(int argc, char** argv) {
         {"TestBackupIsVerified", TestBackupIsVerified},
         {"TestRecoveryBeforeFirstAccess", TestRecoveryBeforeFirstAccess},
         {"TestRenameFailureNeverLosesSave", TestRenameFailureNeverLosesSave},
+        {"TestSessionBackupPreparedBeforeFirstWrite", TestSessionBackupPreparedBeforeFirstWrite},
     };
     for (const auto& [name, test] : tests) {
         bool selected = argc <= 1;

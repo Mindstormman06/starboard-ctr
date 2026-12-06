@@ -272,6 +272,9 @@ struct NativeA32CtrHostConfig {
     bool KernelWaitTimeouts = false;
     // Frame boundary via GSP (ctr_frame_boundary.h).
     FrameBoundaryProvider* FrameBoundary = nullptr;
+    // Make the session's verified save backup when the save archive opens
+    // (or via PrepareSessionSaveBackup), instead of inside the first write (B35).
+    bool BackupSaveDataOnOpen = false;
 };
 
 // The 3D slider the title reads from the shared page (0 to 1; 0 at start).
@@ -287,6 +290,9 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     static constexpr uint64_t HidGyroscopeUpdateTicks = 268111856ULL / 101ULL;
 
     explicit NativeA32CtrHostServices(NativeA32CtrHostConfig config = {});
+    // Prepare the session's verified save backup ahead of the game's first
+    // save write (no-op when SaveDataDirectory is unset or uses a backend).
+    void PrepareSessionSaveBackup();
     NativeA32HostResult HandleSvc(uint32_t immediate,
                                   sm3dl::recomp::a32::GuestState& state,
                                   NativeA32Memory& memory,
