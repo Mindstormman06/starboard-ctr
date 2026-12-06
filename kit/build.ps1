@@ -50,6 +50,34 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 }
 New-Item -ItemType Directory -Force -Path $OutFull | Out-Null
 
+# Disk: the image (~3 GB), game files (~0.6 GB), and build (~3 GB).
+try {
+    $DriveRoot = [System.IO.Path]::GetPathRoot($OutFull)
+    $DriveInfo = New-Object System.IO.DriveInfo($DriveRoot)
+    $FreeGb = [int]([math]::Floor($DriveInfo.AvailableFreeSpace / 1GB))
+    if ($FreeGb -lt 8) {
+        Write-Error "Only $FreeGb GB free where the output goes ($OutFull); the kit needs about 8 GB."
+        exit 2
+    }
+} catch {
+    # Skip free-space check on non-standard / UNC paths.
+}
+
+# Parallel jobs: one per thread, capped at one per 1.5 GB of available memory.
+$JobsVal = $env:JOBS
+if ([string]::IsNullOrWhiteSpace($JobsVal)) {
+    $Threads = [Environment]::ProcessorCount
+    $MemMb = 8192
+    try {
+        $OsInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $MemMb = [int]([math]::Floor($OsInfo.FreePhysicalMemory / 1024))
+    } catch {}
+    $ByMem = [int]([math]::Floor($MemMb / 1536))
+    if ($ByMem -lt 1) { $ByMem = 1 }
+    $JobsVal = [string]([math]::Min($Threads, $ByMem))
+    Write-Host "Using $JobsVal parallel jobs ($Threads threads, $([int]([math]::Floor($MemMb / 1024))) GB memory available; set `$env:JOBS to change)."
+}
+
 $Runtime = $null
 if (Get-Command docker -ErrorAction SilentlyContinue) {
     $Runtime = "docker"
@@ -73,7 +101,8 @@ $RunArgs = @(
     "-v", "${RepoDir}:/repo:ro",
     "-v", "${OutFull}:/out",
     "-e", "HOME=/out/.work/home",
-    "-e", "HOST_OUT_DISPLAY=$OutFull"
+    "-e", "HOST_OUT_DISPLAY=$OutFull",
+    "-e", "JOBS=$JobsVal"
 )
 
 if (Test-Path -LiteralPath $DumpPath -PathType Container) {
@@ -87,7 +116,6 @@ if (Test-Path -LiteralPath $DumpPath -PathType Container) {
 }
 
 foreach ($VarName in @(
-    "JOBS",
     "NO_PREBUILT",
     "PREBUILT_URL",
     "PREBUILT_SHA256",
