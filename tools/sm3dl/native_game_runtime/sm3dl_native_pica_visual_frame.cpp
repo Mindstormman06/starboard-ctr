@@ -591,11 +591,13 @@ bool FlatPositionRows(const Sm3dlPicaVulkanDrawPlan& previous, const Sm3dlPicaVu
     return rows[0] != 0U || rows[1] != 0U;
 }
 
-// config/interp_rigid (desktop SM3DL_INTERP_RIGID, off by default):
-// interpolate 3-row transform matrix groups (skinned bone palettes read
-// through MOVA, and single model matrices) with per-axis linear scale,
-// shortest-arc quaternion slerp, and linear translation so a large turn
-// between two steps does not shrink or distort meshes (B37).
+// config/interp_rigid (desktop SM3DL_INTERP_RIGID; on by default since
+// 2026-12-06, the owner: "something like this should be built in", a file or
+// value starting with 0 turns it off): interpolate 3-row transform matrix
+// groups (skinned bone palettes read through MOVA, and single model
+// matrices) with per-axis linear scale, shortest-arc quaternion slerp, and
+// linear translation so a large turn between two steps does not shrink or
+// distort meshes (B37: Mario's face at the turns on the map).
 std::atomic<int> gRigidMatrixBlendOverride{-1};
 
 bool RigidMatrixBlendConfigured() {
@@ -604,12 +606,12 @@ bool RigidMatrixBlendConfigured() {
         if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_rigid", "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
-            return first != EOF && first != '0';
+            return first != '0';
         }
-        return false;
+        return true;
 #else
         const char* value = std::getenv("SM3DL_INTERP_RIGID");
-        return value != nullptr && value[0] != '\0' && value[0] != '0';
+        return value == nullptr || value[0] != '0';
 #endif
     }();
     return configured;

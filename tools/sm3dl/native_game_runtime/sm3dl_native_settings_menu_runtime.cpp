@@ -150,8 +150,13 @@ std::vector<Row> MakeRows() {
     std::vector<Row> rows;
     rows.push_back(OnOff("fps_counter", "Show pictures per second", Applies::Now,
                          ReadSetting("fps_counter", "SM3DL_FPS_COUNTER").has_value(), 0U));
-    rows.push_back(OnOff("gpu_time_overlay", "Show GPU time", Applies::Now,
-                         ReadSetting("gpu_time_overlay", "SM3DL_GPU_TIME_OVERLAY").has_value(), 0U));
+    {
+        // A file starting with 0 is off too (a staged file can turn off one
+        // the menu wrote before the row was taken out of the list).
+        const auto text = ReadSetting("gpu_time_overlay", "SM3DL_GPU_TIME_OVERLAY");
+        rows.push_back(OnOff("gpu_time_overlay", "Show GPU time", Applies::Now,
+                             text.has_value() && (text->empty() || (*text)[0] != '0'), 0U));
+    }
     {
         // On by default: no file = on, 0 = off.
         const auto text = ReadSetting("button_hints", "SM3DL_BUTTON_HINTS");
@@ -236,12 +241,10 @@ std::vector<Row> MakeRows() {
     }
     {
         // B37: the face fix (bone palettes of the in-between pictures blended
-        // as whole turns). Off unless its file says otherwise (an empty file
-        // counts as off here, as in RigidMatrixBlendConfigured); in the menu
-        // so the owner can try it while playing (the owner's preference over
-        // config files, 2026-12-06).
+        // as whole turns). On unless its file starts with 0, as in
+        // RigidMatrixBlendConfigured (built in since 2026-12-06).
         const auto text = ReadSetting("interp_rigid", "SM3DL_INTERP_RIGID");
-        const bool on = text.has_value() && !text->empty() && (*text)[0] != '0';
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
         rows.push_back(OnOff("interp_rigid", "Face fix when turning", Applies::Now, on, Ab::kRigid));
     }
     {
@@ -348,58 +351,29 @@ std::vector<Row> MakeRows() {
         rows.push_back(OnOff("ab_cycle", "Comparison cycle", Applies::NextStart, text.has_value(), 0U,
                              std::nullopt, text.has_value() && !text->empty() ? *text : std::string("8")));
     }
-    {
-        // "More settings": shows the advanced rows below it (remembered in
-        // config/settings_more).
-        Row row;
-        row.Key = row.File = "settings_more";
-        row.Label = "More settings";
-        row.When = Applies::Now;
-        row.Values = {{"hide", std::nullopt, 0U}, {"show", std::string("1"), 0U}};
-        row.Configured = row.Current = ReadSetting("settings_more", "SM3DL_SETTINGS_MORE").has_value() ? 1 : 0;
-        row.RevealsAdvanced = true;
-        rows.push_back(std::move(row));
-    }
-    // The rows of settings with no downside at their default (or none worth
-    // a choice) are not listed, so the menu is short (the owner, 2026-11-29);
-    // their files still work, and config/settings_menu_all (desktop
-    // SM3DL_SETTINGS_MENU_ALL) lists every row for testing. Button hints are
-    // always on (the owner, 2026-12-06): not listed.
-    static constexpr std::array<std::string_view, 12> kQuiet{
-        "shader_fast",        "sky_last",         "depth_prepass",
-        "deko3d_alpha_zero_drop", "interp_weak_pairs", "interp_stencil",  "interp_particles",
-        "interp_flat",        "single_screen_clip", "gx_hold_early",   "deko3d_fb_compression",
-        "button_hints"};
-    if (!ReadSetting("settings_menu_all", "SM3DL_SETTINGS_MENU_ALL").has_value()) {
-        for (auto& row : rows) {
-            row.Hidden = std::find(kQuiet.begin(), kQuiet.end(), row.Key) != kQuiet.end();
-        }
-    }
-    // The menu a player sees (the owner, 2026-12-06: "some excess settings"):
-    // these rows in this order, then "More settings"; every other listed row
-    // only under "More settings" (tests and trade-offs: GPU time, reading
-    // input later, the face and waterfall fixes until they are the default,
-    // sending work sooner, compressed textures, the comparison cycle).
+    // The menu a player sees (the owner, 2026-12-06: "some excess settings",
+    // "don't make the settings too complicated"): these rows, in this order.
+    // Every other row is not listed; its file still works, and
+    // config/settings_menu_all (desktop SM3DL_SETTINGS_MENU_ALL) lists every
+    // row for testing. Button hints, the face fix and the waterfall fix are
+    // always on (their files can still turn them off).
     static constexpr std::array<std::string_view, 6> kMain{
         "fps_counter", "fps60", "dynamic_resolution", "interp_scale", "fps60_lead", "audio_target_frames"};
+    const bool listAll = ReadSetting("settings_menu_all", "SM3DL_SETTINGS_MENU_ALL").has_value();
     std::vector<Row> ordered;
     ordered.reserve(rows.size());
     std::vector<bool> taken(rows.size(), false);
-    const auto take = [&](size_t index, bool advanced) {
-        taken[index] = true;
-        rows[index].Advanced = advanced;
-        ordered.push_back(std::move(rows[index]));
-    };
     for (const auto key : kMain) {
         for (size_t index = 0; index < rows.size(); ++index) {
-            if (!taken[index] && rows[index].Key == key) take(index, false);
+            if (taken[index] || rows[index].Key != key) continue;
+            taken[index] = true;
+            ordered.push_back(std::move(rows[index]));
         }
     }
     for (size_t index = 0; index < rows.size(); ++index) {
-        if (!taken[index] && rows[index].RevealsAdvanced) take(index, false);
-    }
-    for (size_t index = 0; index < rows.size(); ++index) {
-        if (!taken[index]) take(index, true);
+        if (taken[index]) continue;
+        rows[index].Hidden = !listAll;
+        ordered.push_back(std::move(rows[index]));
     }
     return ordered;
 }

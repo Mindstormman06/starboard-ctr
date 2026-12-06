@@ -200,8 +200,8 @@ bool Sm3dlPicaVisualLeadEnabled();
 // step); 2: lead (as Sm3dlPicaVisualLeadEnabled).
 int Sm3dlPicaVisualLeadMode();
 void SetSm3dlPicaVisualWeakPairPolicy(int policy) noexcept;
-// config/interp_rigid (desktop SM3DL_INTERP_RIGID, off by default):
-// interpolate 3-row rigid+scale uniform matrix groups (skinned bone palettes
+// config/interp_rigid (desktop SM3DL_INTERP_RIGID, on by default; 0 turns it
+// off): interpolate 3-row rigid+scale uniform matrix groups (skinned bone palettes
 // and model matrices) by linear scale, shortest-arc quaternion slerp, and
 // linear translation instead of row-by-row blending.
 bool Sm3dlPicaVisualRigidMatrixBlendEnabled();

@@ -48,11 +48,6 @@ struct Row {
     // Not listed (a setting with no downside at its default; its file still
     // works): the menu skips it.
     bool Hidden = false;
-    // Listed only while the row with RevealsAdvanced shows its second value
-    // ("More settings": settings for testing and trade-offs most players do
-    // not need; the owner, 2026-12-06: the menu had too many rows).
-    bool Advanced = false;
-    bool RevealsAdvanced = false;
 };
 
 struct Buttons {
@@ -162,19 +157,9 @@ class Menu {
     [[nodiscard]] bool HoldsInput() const noexcept { return mOpen || mReleaseWait; }
     void SetOpen(bool open) noexcept { mOpen = open; }
     [[nodiscard]] size_t Selected() const noexcept { return mSelected; }
-    // Advanced rows are shown: a row with RevealsAdvanced is at its second
-    // value.
-    [[nodiscard]] bool AdvancedShown() const noexcept {
-        for (const auto& row : mRows) {
-            if (row.RevealsAdvanced && row.Current == 1) return true;
-        }
-        return false;
-    }
     // The row is drawn and can be selected.
     [[nodiscard]] bool Listed(size_t index) const noexcept {
-        if (index >= mRows.size()) return false;
-        const Row& row = mRows[index];
-        return !row.Hidden && (!row.Advanced || AdvancedShown());
+        return index < mRows.size() && !mRows[index].Hidden;
     }
     [[nodiscard]] size_t ListedCount() const noexcept {
         size_t count = 0;
