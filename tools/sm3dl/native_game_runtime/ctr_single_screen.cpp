@@ -1212,7 +1212,7 @@ static bool MeasureCornerMemoEnabled() {
 // program, uniforms and vertices frame after frame, and evaluating its vertex
 // program on the CPU costs far more than comparing those inputs.
 CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
-    const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, bool cornersOnly) const {
+    const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, bool cornersOnly, bool allowFarProbe) const {
     using MeasureIndex = MemoBucketIndex<kMeasureMemoEntries>;
     mMeasureGatheredValid = false;
     mLastMeasureHitSlot = MeasureIndex::kEmpty;
@@ -1229,13 +1229,13 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         ++mMeasureCornerCalls;
         if (!MeasureCornerMemoEnabled()) {
             ++mMeasureCornerDirect;
-            return MeasureNdcUncached(draw, state, true);
+            return MeasureNdcUncached(draw, state, true, nullptr, nullptr, false, nullptr, allowFarProbe);
         }
     }
     if (input.VertexCount == 0U || input.VertexCount > kMaximumMemoVertices ||
         shader.ProgramWordCount > shader.Program.size() || shader.SwizzleWordCount > shader.Swizzles.size()) {
         ++mMeasureLargeDraws;
-        return MeasureNdcUncached(draw, state, cornersOnly);
+        return MeasureNdcUncached(draw, state, cornersOnly, nullptr, nullptr, false, nullptr, allowFarProbe);
     }
     const auto position = FindPositionOutput(draw.Registers, state);
     if (!position.Found) {
@@ -1470,7 +1470,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         if (!fetcher.VertexIndex(state, mMemory, index, vertex) ||
             !fetcher.FetchActive(draw.DefaultAttributes, state, mMemory, vertex,
                                  activeInputs.data() + static_cast<size_t>(index) * activeRegCount)) {
-            return MeasureNdcUncached(draw, state, cornersOnly);
+            return MeasureNdcUncached(draw, state, cornersOnly, nullptr, nullptr, false, nullptr, allowFarProbe);
         }
     }
     // Share the gathered active vertex inputs with NoteFlatRows for the same draw.
@@ -1612,28 +1612,19 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         return memo.Bounds;
     }
     ++mMeasureMemoMisses;
-    ExpandActiveInputsToFull(activeInputs, input.VertexCount, fetcher.ActiveRegs, activeRegCount, mMeasureGathered);
-    const std::span<const std::array<std::array<float, 4>, 16>> gatheredSpan(mMeasureGathered);
-    // A draw parked far outside the view (the title's layout panes): taken
-    // from samples and not kept in the memo (the samples do not read every
-    // uniform row the other vertices would). Allowed for TriangleList and for
-    // topology 3 (GeometryShader) when no geometry shader is enabled: all three
-    // backends (gfx_deko3d_pica_pipeline.h, gfx_opengl_pica.cpp,
-    // gfx_vulkan_pica_internal.h) assemble topology 3 as independent TRIANGLES
-    // and BuildSm3dlPicaVulkanDrawPlan rejects GeometryShaderEnabled == true.
-    // Strip and fan topologies stay excluded because vertices between samples
-    // can form visible triangles.
-    const bool farSampleableTopology =
-        state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList ||
-        (state.Topology == Sm3dlPicaPrimitiveTopology::GeometryShader &&
-         !state.ShaderInterface.GeometryShaderEnabled);
-    if (!cornersOnly && farSampleableTopology &&
-        input.VertexCount > kFarSampleStride * 2U) {
-        const NdcBounds far = MeasureNdcUncached(draw, state, false, nullptr, nullptr, true, gatheredSpan);
-        if (far.FarOutside) return far;
-    }
+    const CompactActiveInputsView compactView{
+        activeInputs.data(),
+        fetcher.ActiveRegs.data(),
+        fetcher.RegToActiveSlot.data(),
+        input.VertexCount,
+        activeMask,
+        static_cast<uint8_t>(activeRegCount),
+    };
     std::array<uint64_t, 2> uniformReads{};
-    const NdcBounds bounds = MeasureNdcUncached(draw, state, cornersOnly, &uniformReads, nullptr, false, gatheredSpan);
+    bool farSampled = false;
+    const NdcBounds bounds = MeasureNdcUncached(
+        draw, state, cornersOnly, &uniformReads, nullptr, false, &compactView, allowFarProbe, &farSampled);
+    if (farSampled) return bounds;
     uint16_t slot = MeasureIndex::kEmpty;
     if (staleSameKeySlot != MeasureIndex::kEmpty) {
         slot = staleSameKeySlot;
@@ -1719,9 +1710,10 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
 CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
     const DrawView& draw, const Sm3dlPicaDecodedDrawState& state, bool cornersOnly,
     std::array<uint64_t, 2>* uniformReads, std::vector<std::array<float, 2>>* points, bool farProbeOnly,
-    std::span<const std::array<std::array<float, 4>, 16>> preGathered) const {
+    const CompactActiveInputsView* compactInputs, bool allowFarProbe, bool* farSampledOut) const {
     // farProbeOnly: only the sample test below; bounds with FarOutside when
     // the draw lies far outside, otherwise bounds that are not Known.
+    if (farSampledOut != nullptr) *farSampledOut = false;
     NdcBounds bounds;
     const auto& input = state.VertexInput;
     if (input.VertexCount == 0U || input.VertexCount > kMaximumMeasuredVertices) return bounds;
@@ -1739,59 +1731,508 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
     program.EntryPoint = state.ShaderInterface.VertexMainOffset;
     program.FloatUniformReads = uniformReads;
 
-    const bool hasPreGathered = preGathered.size() >= input.VertexCount;
+    PicaVertexProgramOutputSession session;
+    if (!session.Init(program, position.Register)) return bounds;
+
+    const bool hasCompactIn = compactInputs != nullptr && compactInputs->VertexCount >= input.VertexCount;
     DrawVertexFetcher fetcher;
-    if (!hasPreGathered) {
+    if (!hasCompactIn) {
         fetcher.Init(draw.DefaultAttributes, state);
         if (!cornersOnly) {
             fetcher.PrepareBatch(state, mMemory, input.VertexCount);
         }
     }
-    std::array<std::array<float, 4>, 16> scratchInputs;
-    const auto loadVertex = [&](uint32_t index,
-                                const std::array<std::array<float, 4>, 16>*& out) -> bool {
-        if (hasPreGathered) {
-            out = &preGathered[index];
+
+    const uint8_t posX = position.Component[0];
+    const uint8_t posY = position.Component[1];
+    const uint8_t posW = position.Component[3];
+    const uint16_t sliceInputMask = session.LiveInputRegMask();
+
+    // Reusable 16-register input buffer initialized to hardware defaults
+    // (0, 0, 0, 1); compact loading overwrites only the live active registers.
+    std::array<std::array<float, 4>, 16> evalInputs;
+    for (auto& reg : evalInputs) reg = {0.0F, 0.0F, 0.0F, 1.0F};
+
+    const auto buildLiveMap = [&](const CompactActiveInputsView& view,
+                                  std::array<uint8_t, 16>& liveRegs,
+                                  std::array<uint8_t, 16>& liveSlots) noexcept -> size_t {
+        size_t count = 0U;
+        const uint16_t liveMask = static_cast<uint16_t>(view.ActiveRegMask & sliceInputMask);
+        for (uint16_t bits = liveMask; bits != 0U; bits &= static_cast<uint16_t>(bits - 1U)) {
+            const uint8_t reg = static_cast<uint8_t>(std::countr_zero(bits));
+            liveRegs[count] = reg;
+            liveSlots[count] = view.RegToSlot[reg];
+            ++count;
+        }
+        return count;
+    };
+
+    std::array<uint8_t, 16> liveRegs{};
+    std::array<uint8_t, 16> liveSlots{};
+    size_t liveRegCount = 0U;
+    if (hasCompactIn) {
+        liveRegCount = buildLiveMap(*compactInputs, liveRegs, liveSlots);
+    }
+
+    const auto loadCompactIntoEval = [&](const CompactActiveInputsView& view, uint32_t index) noexcept {
+        const auto* srcRow = view.Data + static_cast<size_t>(index) * view.ActiveRegCount;
+        for (size_t k = 0U; k < liveRegCount; ++k) {
+            evalInputs[liveRegs[k]] = srcRow[liveSlots[k]];
+        }
+    };
+
+    const auto loadVertex = [&](uint32_t index) -> bool {
+        if (hasCompactIn) {
+            loadCompactIntoEval(*compactInputs, index);
             return true;
         }
         uint32_t vertex = 0U;
-        if (!fetcher.VertexIndex(state, mMemory, index, vertex) ||
-            !fetcher.Fetch(draw.DefaultAttributes, state, mMemory, vertex, scratchInputs)) {
-            return false;
-        }
-        out = &scratchInputs;
-        return true;
+        return fetcher.VertexIndex(state, mMemory, index, vertex) &&
+               fetcher.Fetch(draw.DefaultAttributes, state, mMemory, vertex, evalInputs);
     };
-    // A vertex's presented point (x, y after the divide); nullopt when it
-    // cannot be read or evaluated, or w is not positive.
-    const auto pointOf = [&](uint32_t index, bool& perspective) -> std::optional<std::array<float, 2>> {
-        const std::array<std::array<float, 4>, 16>* inputsPtr = nullptr;
-        if (!loadVertex(index, inputsPtr)) return std::nullopt;
-        ++mEvaluations[0];
-        std::array<float, 4> clip;
-        if (!EvaluatePicaVertexProgramOutputOnCpu(program, *inputsPtr, position.Register, clip)) {
-            return std::nullopt;
+
+    const bool canAffine = session.CanUseAffineBounds(position.Component);
+    const bool canFixedAddrAffine = !canAffine && session.CanUseFixedAddrAffineBounds(position.Component);
+
+    // If compact active inputs were not supplied (e.g. >64-vertex text lines
+    // or direct MeasureNdcUncached calls) and the output slice is statically
+    // affine-eligible, gather compact active inputs once so large draws also
+    // benefit from the affine shortcut and live-register deduplication.
+    const CompactActiveInputsView* activeCompact = hasCompactIn ? compactInputs : nullptr;
+    std::array<std::array<float, 4>, 256> stackCompactBuf;
+    std::vector<std::array<float, 4>> heapCompactBuf;
+    CompactActiveInputsView localCompactView{};
+    if (!farProbeOnly && activeCompact == nullptr && !cornersOnly && points == nullptr &&
+        input.VertexCount >= 4U && (canAffine || canFixedAddrAffine)) {
+        const size_t regCount = fetcher.ActiveRegCount;
+        const size_t totalVecs = static_cast<size_t>(input.VertexCount) * regCount;
+        std::array<float, 4>* dstPtr = nullptr;
+        if (totalVecs <= stackCompactBuf.size()) {
+            dstPtr = stackCompactBuf.data();
+        } else {
+            heapCompactBuf.resize(totalVecs);
+            dstPtr = heapCompactBuf.data();
         }
-        const float w = clip[position.Component[3]];
-        if (!(w > 0.0F)) return std::nullopt;
-        if (std::fabs(w - 1.0F) > 1.0e-4F) perspective = true;
-        return std::array<float, 2>{clip[position.Component[0]] / w, clip[position.Component[1]] / w};
+        bool gatheredAll = true;
+        for (uint32_t idx = 0U; idx < input.VertexCount; ++idx) {
+            uint32_t vertex = 0U;
+            if (!fetcher.VertexIndex(state, mMemory, idx, vertex) ||
+                !fetcher.FetchActive(draw.DefaultAttributes, state, mMemory, vertex,
+                                     dstPtr + static_cast<size_t>(idx) * regCount)) {
+                gatheredAll = false;
+                break;
+            }
+        }
+        if (gatheredAll) {
+            localCompactView = {
+                dstPtr,
+                fetcher.ActiveRegs.data(),
+                fetcher.RegToActiveSlot.data(),
+                input.VertexCount,
+                fetcher.ActiveRegMask,
+                static_cast<uint8_t>(regCount),
+            };
+            activeCompact = &localCompactView;
+            liveRegCount = buildLiveMap(*activeCompact, liveRegs, liveSlots);
+        }
+    }
+
+    const auto evalIndicesExact = [&](const uint32_t* indices, size_t count,
+                                      NdcBounds& outBounds) -> bool {
+        NdcBounds b;
+        bool anyPt = false;
+        for (size_t i = 0U; i < count; ++i) {
+            loadCompactIntoEval(*activeCompact, indices[i]);
+            ++mEvaluations[0];
+            std::array<float, 4> clip;
+            if (!session.Eval(evalInputs, clip)) return false;
+            const float w = clip[posW];
+            if (!(w > 0.0F) || !std::isfinite(w)) return false;
+            const float x = clip[posX] / w;
+            const float y = clip[posY] / w;
+            if (!std::isfinite(x) || !std::isfinite(y)) return false;
+            if (std::fabs(w - 1.0F) > 1.0e-4F) b.Perspective = true;
+            if (!anyPt) {
+                b.MinX = b.MaxX = x;
+                b.MinY = b.MaxY = y;
+                anyPt = true;
+            } else {
+                b.MinX = std::min(b.MinX, x);
+                b.MaxX = std::max(b.MaxX, x);
+                b.MinY = std::min(b.MinY, y);
+                b.MaxY = std::max(b.MaxY, y);
+            }
+            b.Any = true;
+        }
+        b.Known = anyPt;
+        b.FarOutside = anyPt && (b.MinX > kFarOutsideView || b.MaxX < -kFarOutsideView ||
+                                 b.MinY > kFarOutsideView || b.MaxY < -kFarOutsideView);
+        outBounds = b;
+        return anyPt;
     };
+
+    const bool farSampleableTopology =
+        state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList ||
+        (state.Topology == Sm3dlPicaPrimitiveTopology::GeometryShader &&
+         !state.ShaderInterface.GeometryShaderEnabled);
+    const bool tryFarProbe =
+        allowFarProbe && farSampleableTopology && !cornersOnly && points == nullptr &&
+        FarSamplingEnabled() &&
+        (farProbeOnly ||
+         (farSampledOut != nullptr && input.VertexCount > kFarSampleStride * 2U) ||
+         (uniformReads == nullptr && input.VertexCount > kFarSampleMinimumVertices));
+
+    const auto finishAffineReturn = [&](const NdcBounds& result) noexcept -> NdcBounds {
+        if (tryFarProbe && !result.Perspective && result.FarOutside) {
+            ++mMeasureFarSampled;
+            if (farSampledOut != nullptr) *farSampledOut = true;
+        }
+        return result;
+    };
+
+    // Exact affine bounds shortcut: uses cached static OutputSlice affine
+    // metadata first (zero per-draw symbolic walk when clip.w is draw-constant
+    // and each varying axis is monotone), falling back to draw-time
+    // zero-uniform refinement only when needed (e.g. DP4 ortho matrices).
+    // Runs ahead of the strided far-outside probe because 2-5 exact evals are
+    // both faster and exact compared to strided probing.
+    if (!farProbeOnly && activeCompact != nullptr && !cornersOnly && points == nullptr &&
+        input.VertexCount >= 4U && canAffine) {
+        const auto* slice = session.Slice();
+        auto effClass = slice->OutputClass;
+        auto effDepMask = slice->CompDepMask;
+        auto effDupMask = slice->CompDupMask;
+        const uint64_t posDepMask = effDepMask[posX] | effDepMask[posY] | effDepMask[posW];
+        std::array<uint8_t, 16> depReg{};
+        std::array<uint8_t, 16> depSlot{};
+        std::array<uint8_t, 16> depComp{};
+        std::array<uint8_t, 16> depScalar{};
+        size_t depCount = 0U;
+        bool depOk = true;
+        for (uint64_t bits = posDepMask; bits != 0ULL; bits &= bits - 1ULL) {
+            const uint8_t scalar = static_cast<uint8_t>(std::countr_zero(bits));
+            const uint8_t reg = static_cast<uint8_t>(scalar >> 2U);
+            if ((activeCompact->ActiveRegMask & (1U << reg)) == 0U) continue;
+            if (depCount >= depScalar.size()) {
+                depOk = false;
+                break;
+            }
+            depReg[depCount] = reg;
+            depSlot[depCount] = activeCompact->RegToSlot[reg];
+            depComp[depCount] = static_cast<uint8_t>(scalar & 3U);
+            depScalar[depCount] = scalar;
+            ++depCount;
+        }
+        if (depOk) {
+            std::array<float, 16> minVal{};
+            std::array<float, 16> maxVal{};
+            std::array<uint32_t, 16> minIdx{};
+            std::array<uint32_t, 16> maxIdx{};
+            bool allFinite = true;
+            const auto* compactData = activeCompact->Data;
+            const size_t strideRegs = activeCompact->ActiveRegCount;
+            for (size_t d = 0U; d < depCount; ++d) {
+                const float v0 = compactData[depSlot[d]][depComp[d]];
+                if (!std::isfinite(v0)) {
+                    allFinite = false;
+                    break;
+                }
+                minVal[d] = maxVal[d] = v0;
+                minIdx[d] = maxIdx[d] = 0U;
+            }
+            for (uint32_t v = 1U; v < input.VertexCount && allFinite; ++v) {
+                const auto* row = compactData + static_cast<size_t>(v) * strideRegs;
+                for (size_t d = 0U; d < depCount; ++d) {
+                    const float val = row[depSlot[d]][depComp[d]];
+                    if (!std::isfinite(val)) {
+                        allFinite = false;
+                        break;
+                    }
+                    if (val < minVal[d]) {
+                        minVal[d] = val;
+                        minIdx[d] = v;
+                    } else if (val > maxVal[d] ||
+                               std::memcmp(&val, &maxVal[d], sizeof(float)) == 0) {
+                        maxVal[d] = val;
+                        maxIdx[d] = v;
+                    }
+                }
+            }
+            if (allFinite) {
+                uint64_t varyingMask = 0ULL;
+                for (size_t d = 0U; d < depCount; ++d) {
+                    if (minVal[d] != maxVal[d]) {
+                        varyingMask |= uint64_t{1} << depScalar[d];
+                    }
+                }
+                bool wConst = effClass[posW] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+                              (effDepMask[posW] & varyingMask) == 0ULL;
+                uint64_t varyX = effDepMask[posX] & varyingMask;
+                uint64_t varyY = effDepMask[posY] & varyingMask;
+                bool monoX = (varyX == 0ULL) ||
+                             (std::popcount(varyX) == 1 && (effDupMask[posX] & varyX) == 0ULL);
+                bool monoY = (varyY == 0ULL) ||
+                             (std::popcount(varyY) == 1 && (effDupMask[posY] & varyY) == 0ULL);
+                // Lazily refine with draw-time zero uniforms only when static
+                // dependencies did not already prove draw-constant w and
+                // separable 1D monotone axes.
+                if (!wConst || !monoX || !monoY) {
+                    if (session.RefineAffineForDraw(effClass, effDepMask, effDupMask) &&
+                        effClass[posX] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+                        effClass[posY] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+                        effClass[posW] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine) {
+                        wConst = (effDepMask[posW] & varyingMask) == 0ULL;
+                        varyX = effDepMask[posX] & varyingMask;
+                        varyY = effDepMask[posY] & varyingMask;
+                        monoX = (varyX == 0ULL) ||
+                                (std::popcount(varyX) == 1 && (effDupMask[posX] & varyX) == 0ULL);
+                        monoY = (varyY == 0ULL) ||
+                                (std::popcount(varyY) == 1 && (effDupMask[posY] & varyY) == 0ULL);
+                    } else {
+                        wConst = false;
+                    }
+                }
+                if (wConst) {
+                    const uint64_t posVaryMask = varyX | varyY;
+                    std::array<size_t, 16> varyDepIdx{};
+                    size_t varyCount = 0U;
+                    for (size_t d = 0U; d < depCount; ++d) {
+                        if ((posVaryMask & (uint64_t{1} << depScalar[d])) != 0ULL) {
+                            varyDepIdx[varyCount++] = d;
+                        }
+                    }
+                    auto findDepOfScalar = [&](uint64_t mask) noexcept -> size_t {
+                        const uint8_t targetScalar = static_cast<uint8_t>(std::countr_zero(mask));
+                        for (size_t d = 0U; d < depCount; ++d) {
+                            if (depScalar[d] == targetScalar) return d;
+                        }
+                        return depCount;
+                    };
+                    if (varyCount == 0U) {
+                        const uint32_t onlyZero = 0U;
+                        if (evalIndicesExact(&onlyZero, 1U, bounds)) {
+                            return finishAffineReturn(bounds);
+                        }
+                    } else if (monoX && monoY) {
+                        std::array<uint32_t, 5> picks{};
+                        size_t pickCount = 0U;
+                        const auto addPick = [&](uint32_t idx) noexcept {
+                            for (size_t p = 0U; p < pickCount; ++p) {
+                                if (picks[p] == idx) return;
+                            }
+                            picks[pickCount++] = idx;
+                        };
+                        if (varyX != 0ULL) {
+                            const size_t dx = findDepOfScalar(varyX);
+                            addPick(minIdx[dx]);
+                            addPick(maxIdx[dx]);
+                        }
+                        if (varyY != 0ULL) {
+                            const size_t dy = findDepOfScalar(varyY);
+                            addPick(minIdx[dy]);
+                            addPick(maxIdx[dy]);
+                        }
+                        if (pickCount == 0U) addPick(0U);
+                        std::sort(picks.begin(), picks.begin() + static_cast<std::ptrdiff_t>(pickCount));
+                        if (evalIndicesExact(picks.data(), pickCount, bounds)) {
+                            return finishAffineReturn(bounds);
+                        }
+                    } else if (varyCount <= 4U && input.VertexCount > varyCount + 4U) {
+                        loadCompactIntoEval(*activeCompact, 0U);
+                        ++mEvaluations[0];
+                        std::array<float, 4> clip0;
+                        bool probesOk = session.Eval(evalInputs, clip0) && clip0[posW] > 0.0F &&
+                                        std::isfinite(clip0[posX]) && std::isfinite(clip0[posY]) &&
+                                        std::isfinite(clip0[posW]);
+                        std::array<double, 4> gx{};
+                        std::array<double, 4> gy{};
+                        std::array<float, 4> v0Vals{};
+                        double scaleX = std::fabs(static_cast<double>(clip0[posX])) + 1.0;
+                        double scaleY = std::fabs(static_cast<double>(clip0[posY])) + 1.0;
+                        for (size_t k = 0U; k < varyCount && probesOk; ++k) {
+                            const size_t d = varyDepIdx[k];
+                            const uint8_t reg = depReg[d];
+                            const uint8_t comp = depComp[d];
+                            const float baseVal = evalInputs[reg][comp];
+                            v0Vals[k] = baseVal;
+                            const float farVal =
+                                std::fabs(maxVal[d] - baseVal) >= std::fabs(baseVal - minVal[d])
+                                    ? maxVal[d]
+                                    : minVal[d];
+                            const double delta = static_cast<double>(farVal) - static_cast<double>(baseVal);
+                            if (delta == 0.0) {
+                                probesOk = false;
+                                break;
+                            }
+                            evalInputs[reg][comp] = farVal;
+                            ++mEvaluations[0];
+                            std::array<float, 4> clipK;
+                            const bool ok = session.Eval(evalInputs, clipK);
+                            evalInputs[reg][comp] = baseVal;
+                            if (!ok || clipK[posW] != clip0[posW] ||
+                                !std::isfinite(clipK[posX]) || !std::isfinite(clipK[posY])) {
+                                probesOk = false;
+                                break;
+                            }
+                            gx[k] = (static_cast<double>(clipK[posX]) - static_cast<double>(clip0[posX])) / delta;
+                            gy[k] = (static_cast<double>(clipK[posY]) - static_cast<double>(clip0[posY])) / delta;
+                            if (!std::isfinite(gx[k]) || !std::isfinite(gy[k])) {
+                                probesOk = false;
+                                break;
+                            }
+                            const double span =
+                                static_cast<double>(maxVal[d]) - static_cast<double>(minVal[d]);
+                            scaleX += std::fabs(gx[k]) * span;
+                            scaleY += std::fabs(gy[k]) * span;
+                        }
+                        if (probesOk) {
+                            double minSx = 0.0, maxSx = 0.0, minSy = 0.0, maxSy = 0.0;
+                            for (uint32_t v = 1U; v < input.VertexCount; ++v) {
+                                const auto* row = compactData + static_cast<size_t>(v) * strideRegs;
+                                double sx = 0.0;
+                                double sy = 0.0;
+                                for (size_t k = 0U; k < varyCount; ++k) {
+                                    const size_t d = varyDepIdx[k];
+                                    const double dv =
+                                        static_cast<double>(row[depSlot[d]][depComp[d]]) -
+                                        static_cast<double>(v0Vals[k]);
+                                    sx += gx[k] * dv;
+                                    sy += gy[k] * dv;
+                                }
+                                if (sx < minSx) minSx = sx;
+                                if (sx > maxSx) maxSx = sx;
+                                if (sy < minSy) minSy = sy;
+                                if (sy > maxSy) maxSy = sy;
+                            }
+                            const double tolX = 1.0e-4 * scaleX;
+                            const double tolY = 1.0e-4 * scaleY;
+                            const size_t maxCand =
+                                std::min<size_t>(12U, static_cast<size_t>(input.VertexCount) - varyCount - 2U);
+                            std::array<uint32_t, 12> cand{};
+                            std::array<std::array<float, 4>, 12> candTuples{};
+                            size_t candCount = 0U;
+                            const auto tryAddCand = [&](uint32_t v) noexcept -> bool {
+                                const auto* row = compactData + static_cast<size_t>(v) * strideRegs;
+                                std::array<float, 4> tup{};
+                                for (size_t k = 0U; k < varyCount; ++k) {
+                                    const size_t d = varyDepIdx[k];
+                                    tup[k] = row[depSlot[d]][depComp[d]];
+                                }
+                                for (size_t c = 0U; c < candCount; ++c) {
+                                    if (std::memcmp(candTuples[c].data(), tup.data(),
+                                                    varyCount * sizeof(float)) == 0) {
+                                        return true;
+                                    }
+                                }
+                                if (candCount >= maxCand) return false;
+                                cand[candCount] = v;
+                                candTuples[candCount] = tup;
+                                ++candCount;
+                                return true;
+                            };
+                            bool candOk = tryAddCand(0U);
+                            if (candOk && monoX && varyX != 0ULL) {
+                                const size_t dx = findDepOfScalar(varyX);
+                                candOk = tryAddCand(minIdx[dx]) && tryAddCand(maxIdx[dx]);
+                            }
+                            if (candOk && monoY && varyY != 0ULL) {
+                                const size_t dy = findDepOfScalar(varyY);
+                                candOk = tryAddCand(minIdx[dy]) && tryAddCand(maxIdx[dy]);
+                            }
+                            if (candOk && (!monoX || !monoY)) {
+                                for (uint32_t v = 1U; v < input.VertexCount && candOk; ++v) {
+                                    const auto* row = compactData + static_cast<size_t>(v) * strideRegs;
+                                    double sx = 0.0;
+                                    double sy = 0.0;
+                                    for (size_t k = 0U; k < varyCount; ++k) {
+                                        const size_t d = varyDepIdx[k];
+                                        const double dv =
+                                            static_cast<double>(row[depSlot[d]][depComp[d]]) -
+                                            static_cast<double>(v0Vals[k]);
+                                        sx += gx[k] * dv;
+                                        sy += gy[k] * dv;
+                                    }
+                                    const bool hitX = !monoX && (sx <= minSx + tolX || sx >= maxSx - tolX);
+                                    const bool hitY = !monoY && (sy <= minSy + tolY || sy >= maxSy - tolY);
+                                    if (hitX || hitY) {
+                                        candOk = tryAddCand(v);
+                                    }
+                                }
+                            }
+                            if (candOk) {
+                                std::sort(cand.begin(), cand.begin() + static_cast<std::ptrdiff_t>(candCount));
+                                NdcBounds b;
+                                const float w0 = clip0[posW];
+                                const float x0 = clip0[posX] / w0;
+                                const float y0 = clip0[posY] / w0;
+                                bool evalOk = std::isfinite(x0) && std::isfinite(y0);
+                                b.MinX = b.MaxX = x0;
+                                b.MinY = b.MaxY = y0;
+                                b.Perspective = std::fabs(w0 - 1.0F) > 1.0e-4F;
+                                b.Any = true;
+                                for (size_t c = 0U; c < candCount && evalOk; ++c) {
+                                    if (cand[c] == 0U) continue;
+                                    loadCompactIntoEval(*activeCompact, cand[c]);
+                                    ++mEvaluations[0];
+                                    std::array<float, 4> clip;
+                                    if (!session.Eval(evalInputs, clip)) {
+                                        evalOk = false;
+                                        break;
+                                    }
+                                    const float w = clip[posW];
+                                    if (w != w0) {
+                                        evalOk = false;
+                                        break;
+                                    }
+                                    const float x = clip[posX] / w;
+                                    const float y = clip[posY] / w;
+                                    if (!std::isfinite(x) || !std::isfinite(y)) {
+                                        evalOk = false;
+                                        break;
+                                    }
+                                    b.MinX = std::min(b.MinX, x);
+                                    b.MaxX = std::max(b.MaxX, x);
+                                    b.MinY = std::min(b.MinY, y);
+                                    b.MaxY = std::max(b.MaxY, y);
+                                }
+                                if (evalOk) {
+                                    b.Known = true;
+                                    b.FarOutside =
+                                        b.MinX > kFarOutsideView || b.MaxX < -kFarOutsideView ||
+                                        b.MinY > kFarOutsideView || b.MaxY < -kFarOutsideView;
+                                    return finishAffineReturn(b);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // A large orthographic independent-triangle draw (TriangleList, or topology
     // 3 with GeometryShaderEnabled == false, which all backends assemble as
     // independent TRIANGLES) whose sample vertices all lie far beyond the same
     // side of the view is taken as wholly there (NdcBounds::FarOutside). Not
     // for strips/fans, active geometry shaders, perspective draws (where a
     // vertex near w = 0+ projects far out while its triangle crosses the view),
-    // the memo, corner tests or point lists. Non-multiples of 6 step by 3 so no
-    // odd triangle is skipped.
-    const bool farSampleableTopology =
-        state.Topology == Sm3dlPicaPrimitiveTopology::TriangleList ||
-        (state.Topology == Sm3dlPicaPrimitiveTopology::GeometryShader &&
-         !state.ShaderInterface.GeometryShaderEnabled);
-    if ((farProbeOnly || input.VertexCount > kFarSampleMinimumVertices) &&
-        farSampleableTopology && !cornersOnly &&
-        uniformReads == nullptr && points == nullptr && FarSamplingEnabled()) {
+    // corner tests or point lists. Non-multiples of 6 step by 3 so no odd
+    // triangle is skipped. Runs after the single-group affine shortcut and
+    // before grouped MOVA evaluation so parked multi-pane upper layout draws
+    // are caught in one stride without polluting the measurement memo.
+    if (tryFarProbe) {
+        const auto pointOf = [&](uint32_t index, bool& perspective) -> std::optional<std::array<float, 2>> {
+            if (!loadVertex(index)) return std::nullopt;
+            ++mEvaluations[0];
+            std::array<float, 4> clip;
+            if (!session.Eval(evalInputs, clip)) {
+                return std::nullopt;
+            }
+            const float w = clip[posW];
+            if (!(w > 0.0F)) return std::nullopt;
+            if (std::fabs(w - 1.0F) > 1.0e-4F) perspective = true;
+            return std::array<float, 2>{clip[posX] / w, clip[posY] / w};
+        };
         const uint32_t stride = (input.VertexCount % kFarSampleStride == 0U) ? kFarSampleStride : 3U;
         NdcBounds sampled;
         bool perspective = false;
@@ -1822,54 +2263,319 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
             sampled.Perspective = false;
             sampled.FarOutside = true;
             ++mMeasureFarSampled;
+            if (farSampledOut != nullptr) *farSampledOut = true;
             return sampled;
         }
     }
     if (farProbeOnly) return NdcBounds{};
-    // Sprites repeat vertices (0 1 2, 2 1 3 as indices, or as the same
-    // corner selector in consecutive vertices): the program is a function of
-    // its inputs and the uniforms, so a vertex whose inputs equal one of the
-    // last four adds the same point to the bounds and is not evaluated again.
-    // When preGathered is present, store indices instead of copying 256 B/vtx.
-    std::array<uint32_t, 4> recentIndices;
+
+    // Grouped affine shortcut for input-driven MOVA sprite shaders (e.g.
+    // corner-selector + quad-index draws): vertices sharing identical
+    // AddrDepMask bits compute identical a0 values, so within each group
+    // clip.x/y are separable affine and clip.w is constant. Evaluates only
+    // 2 corners per axis-aligned quad instead of all 4 (8 vs 21 on a
+    // 24-vertex 4-quad lower sprite, 2 vs 4 on a 6-vertex sprite).
+    if (activeCompact != nullptr && !cornersOnly && points == nullptr &&
+        input.VertexCount >= 4U && canFixedAddrAffine) {
+        const auto* slice = session.Slice();
+        auto effClass = slice->FixedAddrClass;
+        auto effDepMask = slice->FixedAddrDepMask;
+        auto effDupMask = slice->FixedAddrDupMask;
+        std::array<uint8_t, 2> addrSlot{};
+        std::array<uint8_t, 2> addrComp{};
+        size_t addrCount = 0U;
+        for (uint64_t bits = slice->AddrDepMask; bits != 0ULL && addrCount < 2U; bits &= bits - 1ULL) {
+            const uint8_t scalar = static_cast<uint8_t>(std::countr_zero(bits));
+            const uint8_t reg = static_cast<uint8_t>(scalar >> 2U);
+            if ((activeCompact->ActiveRegMask & (1U << reg)) == 0U) continue;
+            addrSlot[addrCount] = activeCompact->RegToSlot[reg];
+            addrComp[addrCount] = static_cast<uint8_t>(scalar & 3U);
+            ++addrCount;
+        }
+        const uint64_t posDepMask =
+            (effDepMask[posX] | effDepMask[posY] | effDepMask[posW]) & ~slice->AddrDepMask;
+        std::array<uint8_t, 8> depSlot{};
+        std::array<uint8_t, 8> depComp{};
+        std::array<uint8_t, 8> depScalar{};
+        size_t depCount = 0U;
+        bool depOk = true;
+        for (uint64_t bits = posDepMask; bits != 0ULL; bits &= bits - 1ULL) {
+            const uint8_t scalar = static_cast<uint8_t>(std::countr_zero(bits));
+            const uint8_t reg = static_cast<uint8_t>(scalar >> 2U);
+            if ((activeCompact->ActiveRegMask & (1U << reg)) == 0U) continue;
+            if (depCount >= depScalar.size()) {
+                depOk = false;
+                break;
+            }
+            depSlot[depCount] = activeCompact->RegToSlot[reg];
+            depComp[depCount] = static_cast<uint8_t>(scalar & 3U);
+            depScalar[depCount] = scalar;
+            ++depCount;
+        }
+        if (depOk && depCount > 0U) {
+            constexpr size_t kMaxAddrGroups = 8U;
+            struct AddrGroup {
+                uint64_t Key = 0U;
+                uint32_t FirstIdx = 0U;
+                std::array<float, 8> MinVal{};
+                std::array<float, 8> MaxVal{};
+                std::array<uint32_t, 8> MinIdx{};
+                std::array<uint32_t, 8> MaxIdx{};
+            };
+            std::array<AddrGroup, kMaxAddrGroups> groups{};
+            size_t groupCount = 0U;
+            bool groupOk = true;
+            const auto* compactData = activeCompact->Data;
+            const size_t strideRegs = activeCompact->ActiveRegCount;
+            for (uint32_t v = 0U; v < input.VertexCount && groupOk; ++v) {
+                const auto* row = compactData + static_cast<size_t>(v) * strideRegs;
+                uint64_t key = 0U;
+                for (size_t a = 0U; a < addrCount; ++a) {
+                    const float av = row[addrSlot[a]][addrComp[a]];
+                    if (!std::isfinite(av)) {
+                        groupOk = false;
+                        break;
+                    }
+                    uint32_t bits = 0U;
+                    std::memcpy(&bits, &av, sizeof(uint32_t));
+                    key |= uint64_t{bits} << (a * 32U);
+                }
+                if (!groupOk) break;
+                size_t g = 0U;
+                for (; g < groupCount; ++g) {
+                    if (groups[g].Key == key) break;
+                }
+                if (g == groupCount) {
+                    if (groupCount >= kMaxAddrGroups) {
+                        groupOk = false;
+                        break;
+                    }
+                    auto& grp = groups[groupCount++];
+                    grp.Key = key;
+                    grp.FirstIdx = v;
+                    for (size_t d = 0U; d < depCount; ++d) {
+                        const float val = row[depSlot[d]][depComp[d]];
+                        if (!std::isfinite(val)) {
+                            groupOk = false;
+                            break;
+                        }
+                        grp.MinVal[d] = grp.MaxVal[d] = val;
+                        grp.MinIdx[d] = grp.MaxIdx[d] = v;
+                    }
+                } else {
+                    auto& grp = groups[g];
+                    for (size_t d = 0U; d < depCount; ++d) {
+                        const float val = row[depSlot[d]][depComp[d]];
+                        if (!std::isfinite(val)) {
+                            groupOk = false;
+                            break;
+                        }
+                        if (val < grp.MinVal[d]) {
+                            grp.MinVal[d] = val;
+                            grp.MinIdx[d] = v;
+                        } else if (val > grp.MaxVal[d] ||
+                                   std::memcmp(&val, &grp.MaxVal[d], sizeof(float)) == 0) {
+                            grp.MaxVal[d] = val;
+                            grp.MaxIdx[d] = v;
+                        }
+                    }
+                }
+            }
+            if (groupOk && groupCount > 0U && groupCount * 2U < input.VertexCount) {
+                uint64_t anyVaryMask = 0ULL;
+                for (size_t g = 0U; g < groupCount; ++g) {
+                    for (size_t d = 0U; d < depCount; ++d) {
+                        if (groups[g].MinVal[d] != groups[g].MaxVal[d]) {
+                            anyVaryMask |= uint64_t{1} << depScalar[d];
+                        }
+                    }
+                }
+                bool wConst = effClass[posW] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+                              (effDepMask[posW] & anyVaryMask) == 0ULL;
+                uint64_t varyX = effDepMask[posX] & anyVaryMask;
+                uint64_t varyY = effDepMask[posY] & anyVaryMask;
+                bool monoX = (varyX == 0ULL) ||
+                             (std::popcount(varyX) == 1 && (effDupMask[posX] & varyX) == 0ULL);
+                bool monoY = (varyY == 0ULL) ||
+                             (std::popcount(varyY) == 1 && (effDupMask[posY] & varyY) == 0ULL);
+                if (!wConst || !monoX || !monoY) {
+                    if (session.RefineFixedAddrAffineForDraw(effClass, effDepMask, effDupMask) &&
+                        effClass[posX] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+                        effClass[posY] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+                        effClass[posW] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine) {
+                        wConst = (effDepMask[posW] & anyVaryMask) == 0ULL;
+                        varyX = effDepMask[posX] & anyVaryMask;
+                        varyY = effDepMask[posY] & anyVaryMask;
+                        monoX = (varyX == 0ULL) ||
+                                (std::popcount(varyX) == 1 && (effDupMask[posX] & varyX) == 0ULL);
+                        monoY = (varyY == 0ULL) ||
+                                (std::popcount(varyY) == 1 && (effDupMask[posY] & varyY) == 0ULL);
+                    } else {
+                        wConst = false;
+                    }
+                }
+                if (wConst && monoX && monoY) {
+                    auto findDep = [&](uint64_t mask) noexcept -> size_t {
+                        const uint8_t targetScalar = static_cast<uint8_t>(std::countr_zero(mask));
+                        for (size_t d = 0U; d < depCount; ++d) {
+                            if (depScalar[d] == targetScalar) return d;
+                        }
+                        return depCount;
+                    };
+                    const size_t dx = varyX != 0ULL ? findDep(varyX) : depCount;
+                    const size_t dy = varyY != 0ULL ? findDep(varyY) : depCount;
+                    std::array<uint32_t, kMaxAddrGroups * 4U> picks{};
+                    size_t pickCount = 0U;
+                    const auto addPick = [&](uint32_t idx) noexcept {
+                        for (size_t p = 0U; p < pickCount; ++p) {
+                            if (picks[p] == idx) return;
+                        }
+                        picks[pickCount++] = idx;
+                    };
+                    for (size_t g = 0U; g < groupCount; ++g) {
+                        const auto& grp = groups[g];
+                        bool addedAny = false;
+                        if (dx < depCount && grp.MinVal[dx] != grp.MaxVal[dx]) {
+                            addPick(grp.MinIdx[dx]);
+                            addPick(grp.MaxIdx[dx]);
+                            addedAny = true;
+                        }
+                        if (dy < depCount && grp.MinVal[dy] != grp.MaxVal[dy]) {
+                            addPick(grp.MinIdx[dy]);
+                            addPick(grp.MaxIdx[dy]);
+                            addedAny = true;
+                        }
+                        if (!addedAny) {
+                            addPick(grp.FirstIdx);
+                        }
+                    }
+                    if (pickCount > 0U && pickCount < input.VertexCount) {
+                        std::sort(picks.begin(), picks.begin() + static_cast<std::ptrdiff_t>(pickCount));
+                        if (evalIndicesExact(picks.data(), pickCount, bounds)) {
+                            return bounds;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Deduplicated evaluation path: compare only the live input registers read
+    // by the output slice across up to 64 unique vertices (avoiding 256-byte
+    // full-input copies and re-evaluating shared corners across multi-quad
+    // sprites). When points != nullptr (NoteUpperIris), keep the rolling-4
+    // deduplication window so inner-hole coordinate sampling stays unchanged.
+    if (activeCompact != nullptr && points == nullptr) {
+        const auto* compactData = activeCompact->Data;
+        const size_t strideRegs = activeCompact->ActiveRegCount;
+        std::array<uint64_t, 64> uniqueLo{};
+        std::array<uint64_t, 64> uniqueHi{};
+        std::array<uint32_t, 64> uniqueIdx{};
+        size_t uniqueCount = 0U;
+        bool any = false;
+        for (uint32_t index = 0; index < input.VertexCount; ++index) {
+            const auto* row = compactData + static_cast<size_t>(index) * strideRegs;
+            const size_t known = std::min(uniqueCount, size_t{64U});
+            if (liveRegCount == 0U) {
+                if (uniqueCount != 0U) continue;
+                uniqueCount = 1U;
+            } else if (liveRegCount == 1U) {
+                uint64_t lo = 0U, hi = 0U;
+                const auto& vec = row[liveSlots[0]];
+                std::memcpy(&lo, vec.data(), 8U);
+                std::memcpy(&hi, vec.data() + 2U, 8U);
+                bool repeated = false;
+                for (size_t e = 0U; e < known; ++e) {
+                    if (((uniqueLo[e] ^ lo) | (uniqueHi[e] ^ hi)) == 0U) {
+                        repeated = true;
+                        break;
+                    }
+                }
+                if (repeated) continue;
+                const size_t slot = uniqueCount++ & 63U;
+                uniqueLo[slot] = lo;
+                uniqueHi[slot] = hi;
+                evalInputs[liveRegs[0]] = vec;
+            } else {
+                bool repeated = false;
+                for (size_t e = 0U; e < known; ++e) {
+                    const auto* prevRow = compactData + static_cast<size_t>(uniqueIdx[e]) * strideRegs;
+                    bool same = true;
+                    for (size_t k = 0U; k < liveRegCount; ++k) {
+                        if (!SameBytes16(&prevRow[liveSlots[k]], &row[liveSlots[k]])) {
+                            same = false;
+                            break;
+                        }
+                    }
+                    if (same) {
+                        repeated = true;
+                        break;
+                    }
+                }
+                if (repeated) continue;
+                uniqueIdx[uniqueCount++ & 63U] = index;
+                for (size_t k = 0U; k < liveRegCount; ++k) {
+                    evalInputs[liveRegs[k]] = row[liveSlots[k]];
+                }
+            }
+            ++mEvaluations[0];
+            std::array<float, 4> clip;
+            if (!session.Eval(evalInputs, clip)) {
+                return bounds;
+            }
+            const float w = clip[posW];
+            if (!(w > 0.0F)) return bounds;
+            if (std::fabs(w - 1.0F) > 1.0e-4F) bounds.Perspective = true;
+            const float x = clip[posX] / w;
+            const float y = clip[posY] / w;
+            // A draw that spans the view from side to side has every vertex on
+            // one of its two sides (y is the presented horizontal axis).
+            if (cornersOnly && std::fabs(y) < 0.995F) return bounds;
+            if (!any) {
+                bounds.MinX = bounds.MaxX = x;
+                bounds.MinY = bounds.MaxY = y;
+                any = true;
+            } else {
+                bounds.MinX = std::min(bounds.MinX, x);
+                bounds.MaxX = std::max(bounds.MaxX, x);
+                bounds.MinY = std::min(bounds.MinY, y);
+                bounds.MaxY = std::max(bounds.MaxY, y);
+            }
+            bounds.Any = true;
+        }
+        bounds.Known = any;
+        bounds.FarOutside = any && (bounds.MinX > kFarOutsideView || bounds.MaxX < -kFarOutsideView ||
+                                    bounds.MinY > kFarOutsideView || bounds.MaxY < -kFarOutsideView);
+        return bounds;
+    }
+
+    // Streaming fallback (cornersOnly without compact inputs, points != nullptr,
+    // or failed batch fetch).
     std::array<std::array<std::array<float, 4>, 16>, 4> recentStorage;
     size_t recentCount = 0;
     bool any = false;
     for (uint32_t index = 0; index < input.VertexCount; ++index) {
-        const std::array<std::array<float, 4>, 16>* inputsPtr = nullptr;
-        if (!loadVertex(index, inputsPtr)) return bounds;
-        const auto& inputs = *inputsPtr;
+        if (!loadVertex(index)) return bounds;
         const size_t known = std::min(recentCount, size_t{4U});
         bool repeated = false;
-        if (hasPreGathered) {
-            for (size_t earlier = 0; earlier < known; ++earlier) {
-                if (std::memcmp(preGathered[recentIndices[earlier]].data(), inputs.data(), sizeof(inputs)) == 0) {
-                    repeated = true;
-                    break;
-                }
+        for (size_t earlier = 0; earlier < known; ++earlier) {
+            if (std::memcmp(recentStorage[earlier].data(), evalInputs.data(), sizeof(evalInputs)) == 0) {
+                repeated = true;
+                break;
             }
-            if (repeated) continue;
-            recentIndices[recentCount++ & 3U] = index;
-        } else {
-            for (size_t earlier = 0; earlier < known; ++earlier) {
-                if (std::memcmp(recentStorage[earlier].data(), inputs.data(), sizeof(inputs)) == 0) {
-                    repeated = true;
-                    break;
-                }
-            }
-            if (repeated) continue;
-            recentStorage[recentCount++ & 3U] = inputs;
         }
+        if (repeated) continue;
+        recentStorage[recentCount++ & 3U] = evalInputs;
         ++mEvaluations[0];
         std::array<float, 4> clip;
-        if (!EvaluatePicaVertexProgramOutputOnCpu(program, inputs, position.Register, clip)) {
+        if (!session.Eval(evalInputs, clip)) {
             return bounds;
         }
-        const float w = clip[position.Component[3]];
+        const float w = clip[posW];
         if (!(w > 0.0F)) return bounds;
         if (std::fabs(w - 1.0F) > 1.0e-4F) bounds.Perspective = true;
-        const float x = clip[position.Component[0]] / w;
-        const float y = clip[position.Component[1]] / w;
+        const float x = clip[posX] / w;
+        const float y = clip[posY] / w;
         // A draw that spans the view from side to side has every vertex on
         // one of its two sides (y is the presented horizontal axis).
         if (cornersOnly && std::fabs(y) < 0.995F) return bounds;
@@ -2914,7 +3620,7 @@ CtrLowerScreenElement CtrSingleScreenComposer::Measure(const DrawView& draw,
         }
     }
     element.VertexCount = state.VertexInput.VertexCount;
-    const NdcBounds bounds = MeasureNdc(draw, state);
+    const NdcBounds bounds = MeasureNdc(draw, state, /*cornersOnly=*/false, /*allowFarProbe=*/false);
     if (bounds.Any) {
         // The same rectangle as including each vertex's point: the mapping
         // is separate and monotonic per axis.

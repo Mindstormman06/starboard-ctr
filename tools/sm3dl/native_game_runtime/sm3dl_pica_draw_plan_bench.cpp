@@ -53,10 +53,11 @@ struct CtrSingleScreenMeasureTestHook {
         const std::array<std::array<float, 4>, 16>& defaultAttrs,
         bool indexed,
         const Sm3dlPicaDecodedDrawState& state,
-        bool cornersOnly) {
+        bool cornersOnly,
+        bool allowFarProbe = true) {
         const CtrSingleScreenComposer::DrawView view{
             registers, shader, floatUniforms, defaultAttrs, indexed, nullptr};
-        return composer.MeasureNdc(view, state, cornersOnly);
+        return composer.MeasureNdc(view, state, cornersOnly, allowFarProbe);
     }
     static void AdvanceFrame(CtrSingleScreenComposer& composer) noexcept {
         ++composer.mStats.Frames;
@@ -66,6 +67,9 @@ struct CtrSingleScreenMeasureTestHook {
     }
     static uint64_t Misses(const CtrSingleScreenComposer& composer) noexcept {
         return composer.mMeasureMemoMisses;
+    }
+    static uint64_t MeasureEvaluations(const CtrSingleScreenComposer& composer) noexcept {
+        return composer.mEvaluations[0];
     }
 };
 
@@ -1900,6 +1904,219 @@ void RunMeasureNdcBenchmark(size_t totalDraws) {
 
     runDirectCase("measure_ndc_direct_hits", false);
     runDirectCase("measure_ndc_direct_27_3", true);
+
+    // Moving lower-screen sprite miss sub-benchmarks (every call changes a
+    // position uniform, matching the World 3-2 24-vertex and 6-vertex lower-
+    // screen misses with one active input register).
+    auto runMovingMissCase = [&](const char* label, uint32_t vtxCount, uint32_t stride,
+                                 uint32_t fmt0, const std::vector<float>& vbFloats,
+                                 const Sm3dlPicaShaderState& sh,
+                                 std::array<std::array<float, 4>, 96> floats,
+                                 uint32_t moveRow, uint32_t moveLane = 0U) {
+        constexpr uint32_t kMissVtxOff = 0x00070000U;
+        Require(memory.WriteBytes(kGuestBase + kMissVtxOff,
+                                  {reinterpret_cast<const uint8_t*>(vbFloats.data()),
+                                   vbFloats.size() * sizeof(float)}),
+                "write moving-miss vb");
+        Sm3dlPicaPhysicalMemoryView physView(
+            memory, {Sm3dlPicaPhysicalMemoryRegion{kPhysBase, kGuestBase, kMemSize}});
+        Sm3dlNativePicaSubmissionQueue queue(physView, true);
+        CtrSingleScreenComposer composer(queue, physView);
+        std::array<uint32_t, 0x300> regs{};
+        regs[0x041U] = EncodeFloat24Bench(120.0F);
+        regs[0x043U] = EncodeFloat24Bench(160.0F);
+        regs[0x04FU] = 1U;
+        regs[0x050U] = 0x03020100U;
+        regs[0x200U] = kPhysBase >> 3U;
+        regs[0x201U] = fmt0;
+        regs[0x202U] = 0U;
+        regs[0x203U] = kMissVtxOff;
+        regs[0x204U] = 0U;
+        regs[0x205U] = (stride << 16U) | (1U << 28U);
+        regs[0x228U] = vtxCount;
+        regs[0x22AU] = 0U;
+        regs[0x2B9U] = 0U;
+        regs[0x2BAU] = 0U;
+        regs[0x2BBU] = 0U;
+        regs[0x2BDU] = 1U;
+        Sm3dlPicaDecodedDrawState state;
+        Require(DecodeSm3dlPicaDrawState(regs, false, state, &error), error);
+        std::array<std::array<float, 4>, 16> defs{};
+        for (auto& d : defs) d = {0.0F, 0.0F, 0.0F, 1.0F};
+
+        // Warmup shader decode & memo slot.
+        for (size_t w = 0U; w < 8U; ++w) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            floats[moveRow][moveLane] = 0.5F + static_cast<float>(w) * 0.01F;
+            const auto b = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, sh, floats, defs, false, state, false, false);
+            Require(b.Known, "moving-miss warmup bounds not known");
+        }
+
+        const size_t iters = std::max<size_t>(totalDraws / 2U, 1000U);
+        const uint64_t missesBefore = CtrSingleScreenMeasureTestHook::Misses(composer);
+        const uint64_t evalsBefore = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer);
+        uint64_t sink = 0U;
+        const auto start = Clock::now();
+        for (size_t i = 0U; i < iters; ++i) {
+            CtrSingleScreenMeasureTestHook::AdvanceFrame(composer);
+            floats[moveRow][moveLane] = 0.1F + static_cast<float>(i) * 0.0005F;
+            const auto b = CtrSingleScreenMeasureTestHook::MeasureNdc(
+                composer, regs, sh, floats, defs, false, state, false, false);
+            uint32_t x0 = 0U, y0 = 0U, x1 = 0U, y1 = 0U;
+            std::memcpy(&x0, &b.MinX, 4U);
+            std::memcpy(&y0, &b.MinY, 4U);
+            std::memcpy(&x1, &b.MaxX, 4U);
+            std::memcpy(&y1, &b.MaxY, 4U);
+            sink = (sink * 1315423911ULL) ^ (uint64_t{x0} ^ (uint64_t{y0} << 16U)) ^
+                   (uint64_t{x1} ^ (uint64_t{y1} << 24U));
+        }
+        const auto elapsedNs =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
+        const uint64_t misses = CtrSingleScreenMeasureTestHook::Misses(composer) - missesBefore;
+        const uint64_t evals = CtrSingleScreenMeasureTestHook::MeasureEvaluations(composer) - evalsBefore;
+        std::printf("%-28s %8.1f ns/miss    (%zu misses, %.1f evals/miss, sink=%llx)\n",
+                    label,
+                    static_cast<double>(elapsedNs) / static_cast<double>(iters),
+                    static_cast<size_t>(misses),
+                    static_cast<double>(evals) / static_cast<double>(std::max<uint64_t>(misses, 1U)),
+                    static_cast<unsigned long long>(sink & 0xFFFFFFFFULL));
+    };
+
+    // 1. 24v 4-quad MOVA sprite (MakeDraw shape, 16 distinct corners across 4 quads)
+    {
+        std::vector<float> vb;
+        constexpr std::array<std::array<float, 2>, 6> c6{
+            {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}, {0.0F, 1.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}}};
+        for (uint32_t q = 0U; q < 4U; ++q) {
+            for (const auto& c : c6) {
+                vb.push_back(c[0]);
+                vb.push_back(c[1]);
+                vb.push_back(static_cast<float>(q));
+            }
+        }
+        Sm3dlPicaShaderState sh;
+        sh.Swizzles[0] = Asm::Descriptor("x", "zzzz");
+        sh.Swizzles[1] = Asm::Descriptor("xyzw");
+        sh.Swizzles[2] = Asm::Descriptor("xy", "xyzw", "zwzw", "xyzw");
+        sh.Swizzles[3] = Asm::Descriptor("xy", "yxyx", "xzxz", "ywyw");
+        sh.Swizzles[4] = Asm::Descriptor("zw");
+        sh.SwizzleWordCount = 5U;
+        sh.Program[0] = Asm::F1(Asm::MOVA, 0, Asm::V(0), 0, 0);
+        sh.Program[1] = Asm::F1(Asm::MOV, Asm::R(1), Asm::C(8), 0, 1, Asm::A0X);
+        sh.Program[2] = Asm::Mad(Asm::R(0), Asm::V(0), Asm::R(1), Asm::R(1), 2);
+        sh.Program[3] = Asm::F1(Asm::MOV, Asm::R(3), Asm::C(1), 0, 1);
+        sh.Program[4] = Asm::Mad(Asm::O(0), Asm::R(0), Asm::C(1), Asm::R(3), 3);
+        sh.Program[5] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 4);
+        sh.Program[6] = Asm::F2(Asm::END, 0, 0);
+        sh.ProgramWordCount = 7U;
+        std::array<std::array<float, 4>, 96> fl{};
+        fl[1] = {-1.0F / 120.0F, 1.0F, -1.0F / 160.0F, 1.0F};
+        fl[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+        for (uint32_t q = 0U; q < 4U; ++q) {
+            fl[8U + q] = {10.0F + static_cast<float>(q) * 40.0F, 20.0F, 32.0F, 32.0F};
+        }
+        runMovingMissCase("miss_24v_mova_4quad", 24U, 12U, 0xBU, vb, sh, fl, 8U, 0U);
+        std::vector<float> vb6(vb.begin(), vb.begin() + 18);
+        runMovingMissCase("miss_6v_mova_sprite", 6U, 12U, 0xBU, vb6, sh, fl, 8U, 0U);
+    }
+
+    // 2. 24v 1-register 16-selector MOVA sprite (16 distinct uniform indices 0..15)
+    {
+        std::vector<float> vb;
+        for (uint32_t q = 0U; q < 4U; ++q) {
+            const uint32_t b = q * 4U;
+            for (const uint32_t idx : {b, b + 1U, b + 2U, b + 2U, b + 1U, b + 3U}) {
+                vb.push_back(static_cast<float>(idx));
+                vb.push_back(0.0F);
+                vb.push_back(0.0F);
+                vb.push_back(1.0F);
+            }
+        }
+        Sm3dlPicaShaderState sh;
+        sh.Swizzles[0] = Asm::Descriptor("x", "xxxx");
+        sh.Swizzles[1] = Asm::Descriptor("xyzw");
+        sh.Swizzles[2] = Asm::Descriptor("zw");
+        sh.SwizzleWordCount = 3U;
+        sh.Program[0] = Asm::F1(Asm::MOVA, 0, Asm::V(0), 0, 0);
+        sh.Program[1] = Asm::F1(Asm::MOV, Asm::R(0), Asm::C(10), 0, 1, Asm::A0X);
+        sh.Program[2] = Asm::F1(Asm::ADD, Asm::O(0), Asm::C(1), Asm::R(0), 1);
+        sh.Program[3] = Asm::F1(Asm::MOV, Asm::O(0), Asm::C(2), 0, 2);
+        sh.Program[4] = Asm::F2(Asm::END, 0, 0);
+        sh.ProgramWordCount = 5U;
+        std::array<std::array<float, 4>, 96> fl{};
+        fl[1] = {0.0F, 0.0F, 0.0F, 0.0F};
+        fl[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+        for (uint32_t k = 0U; k < 16U; ++k) {
+            fl[10U + k] = {-0.8F + static_cast<float>(k) * 0.1F, -0.5F, 0.0F, 1.0F};
+        }
+        runMovingMissCase("miss_24v_mova_16sel", 24U, 16U, 0xFU, vb, sh, fl, 1U, 0U);
+    }
+
+    // 3. 24v 4-quad DP4 ortho sprite (axis-aligned & rotated) + 24v LOOP + dead-IFC ubershader
+    {
+        std::vector<float> vb;
+        for (uint32_t q = 0U; q < 4U; ++q) {
+            const float x0 = 10.0F + static_cast<float>(q) * 50.0F;
+            const float y0 = 20.0F + static_cast<float>(q) * 18.0F;
+            const std::array<std::array<float, 2>, 6> pts{
+                {{x0, y0}, {x0 + 30.0F, y0}, {x0, y0 + 24.0F},
+                 {x0, y0 + 24.0F}, {x0 + 30.0F, y0}, {x0 + 30.0F, y0 + 24.0F}}};
+            for (const auto& p : pts) {
+                vb.push_back(p[0]);
+                vb.push_back(p[1]);
+                vb.push_back(0.5F);
+                vb.push_back(1.0F);
+            }
+        }
+        Sm3dlPicaShaderState dp4;
+        dp4.Swizzles[0] = Asm::Descriptor("x", "xyzw", "xyzw");
+        dp4.Swizzles[1] = Asm::Descriptor("y", "xyzw", "xyzw");
+        dp4.Swizzles[2] = Asm::Descriptor("z", "xyzw", "xyzw");
+        dp4.Swizzles[3] = Asm::Descriptor("w", "xyzw", "xyzw");
+        dp4.SwizzleWordCount = 4U;
+        dp4.Program[0] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(4), Asm::V(0), 0);
+        dp4.Program[1] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(5), Asm::V(0), 1);
+        dp4.Program[2] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(6), Asm::V(0), 2);
+        dp4.Program[3] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(7), Asm::V(0), 3);
+        dp4.Program[4] = Asm::F2(Asm::END, 0, 0);
+        dp4.ProgramWordCount = 5U;
+        std::array<std::array<float, 4>, 96> fl{};
+        fl[4] = {0.0F, -1.0F / 120.0F, 0.0F, 1.0F};
+        fl[5] = {-1.0F / 160.0F, 0.0F, 0.0F, 1.0F};
+        fl[6] = {0.0F, 0.0F, 1.0F, 0.0F};
+        fl[7] = {0.0F, 0.0F, 0.0F, 1.0F};
+        fl[10] = {1.0F, 2.0F, 0.0F, 0.0F};
+        fl[11] = {-0.5F, 1.5F, 0.0F, 0.0F};
+        fl[12] = {0.25F, -0.75F, 0.0F, 0.0F};
+        runMovingMissCase("miss_24v_dp4_ortho", 24U, 16U, 0xFU, vb, dp4, fl, 4U, 3U);
+        runMovingMissCase("miss_24v_dp4_rotated", 24U, 16U, 0xFU, vb, dp4, fl, 4U, 0U);
+
+        Sm3dlPicaShaderState uber;
+        uber.Swizzles[0] = Asm::Descriptor("xyzw");
+        uber.Swizzles[1] = Asm::Descriptor("x", "xyzw", "xyzw");
+        uber.Swizzles[2] = Asm::Descriptor("y", "xyzw", "xyzw");
+        uber.Swizzles[3] = Asm::Descriptor("z", "xyzw", "xyzw");
+        uber.Swizzles[4] = Asm::Descriptor("w", "xyzw", "xyzw");
+        uber.SwizzleWordCount = 5U;
+        uber.IntegerUniforms[0] = {2U, 0U, 1U, 0U};
+        size_t pc = 0U;
+        uber.Program[pc++] = Asm::F1(Asm::MOV, Asm::R(0), Asm::V(0), 0, 0);
+        uber.Program[pc++] = Asm::F3(Asm::LOOP, 3U, 0U, 0U);
+        uber.Program[pc++] = Asm::F1(Asm::ADD, Asm::R(0), Asm::C(10), Asm::R(0), 0, 3);
+        uber.Program[pc++] = Asm::F2(Asm::NOP, 0, 0);
+        uber.Program[pc++] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(4), Asm::R(0), 1);
+        uber.Program[pc++] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(5), Asm::R(0), 2);
+        uber.Program[pc++] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(6), Asm::R(0), 3);
+        uber.Program[pc++] = Asm::F1(Asm::DP4, Asm::O(0), Asm::C(7), Asm::R(0), 4);
+        uber.Program[pc++] = Asm::Cmp(Asm::C(10), Asm::V(0), Asm::LT, Asm::EQ, 0);
+        uber.Program[pc++] = Asm::F2(Asm::IFC, 11U, 1U, Asm::CondX, true, false);
+        uber.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(1), Asm::C(10), 0, 0);
+        uber.Program[pc++] = Asm::F1(Asm::MOV, Asm::O(1), Asm::C(11), 0, 0);
+        uber.Program[pc++] = Asm::F2(Asm::END, 0, 0);
+        uber.ProgramWordCount = pc;
+        runMovingMissCase("miss_24v_loop_ifc_uber", 24U, 16U, 0xFU, vb, uber, fl, 10U, 0U);
+    }
 }
 
 } // namespace

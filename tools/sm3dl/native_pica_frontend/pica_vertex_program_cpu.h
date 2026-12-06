@@ -157,6 +157,7 @@ class RingStack {
     [[nodiscard]] bool Empty() const noexcept { return mCount == 0U; }
     [[nodiscard]] size_t Size() const noexcept { return mCount; }
     [[nodiscard]] Entry& Top() noexcept { return mEntries[mCount - 1U]; }
+    [[nodiscard]] const Entry& At(size_t index) const noexcept { return mEntries[index]; }
 
   private:
     std::array<Entry, Capacity> mEntries;
@@ -239,11 +240,35 @@ struct DecodedInst {
 };
 static_assert(sizeof(DecodedInst) == 32U);
 
+enum class PicaSliceValueClass : uint8_t {
+    Zero = 0,
+    Uniform = 1,
+    Affine = 2,
+    NonAffine = 3,
+};
+
 struct OutputSlice {
     uint8_t OutputReg = 0;
     bool Valid = false;
+    bool HasStraightLine = false;
     bool NeedsTargetZero = true;
+    bool HasMova = false;
+    bool MovaIsUniformOnly = true;
     uint16_t TempZeroMask = 0;
+    uint16_t InputRegMask = 0;
+    Rows StaticUniformReads{};
+    std::array<PicaSliceValueClass, 4> OutputClass{
+        PicaSliceValueClass::NonAffine, PicaSliceValueClass::NonAffine,
+        PicaSliceValueClass::NonAffine, PicaSliceValueClass::NonAffine};
+    std::array<uint64_t, 4> CompDepMask{};
+    std::array<uint64_t, 4> CompDupMask{};
+    uint64_t AddrDepMask = 0;
+    bool FixedAddrValid = false;
+    std::array<PicaSliceValueClass, 4> FixedAddrClass{
+        PicaSliceValueClass::NonAffine, PicaSliceValueClass::NonAffine,
+        PicaSliceValueClass::NonAffine, PicaSliceValueClass::NonAffine};
+    std::array<uint64_t, 4> FixedAddrDepMask{};
+    std::array<uint64_t, 4> FixedAddrDupMask{};
     std::vector<DecodedInst> Insts;
 };
 
@@ -254,6 +279,8 @@ struct FlatVariant {
     bool StraightLine = false;
     bool HasMova = false;
     bool StaticTaintReady = false;
+    bool HasLoopInts = false;
+    std::array<uint32_t, 4> LoopInts{};
     uint16_t TempZeroMask = 0;
     uint16_t OutputZeroMask = 0xFFFFU;
     std::vector<DecodedInst> Insts;
@@ -268,11 +295,16 @@ struct DecodedProgram {
     std::vector<uint32_t> CodeWords;
     std::vector<uint32_t> SwizzleWords;
     std::vector<DecodedInst> Insts;
+    std::vector<uint32_t> ReachableOutWrites;
+    std::vector<uint32_t> MaxRemainingSteps;
     uint64_t QuickKey = 0;
     uint64_t ProgramIdentity = 0;
     uint64_t SwizzleIdentity = 0;
     uint8_t TempInitCount = 0;
+    uint8_t UsedLoopIntMask = 0;
     bool HasBranches = false;
+    bool HasDynamicBranches = false;
+    bool CanEarlyExitOutput = false;
     std::array<FlatVariant, 16> FlatCache{};
     uint8_t FlatMru = 0;
     uint8_t FlatNext = 0;
@@ -317,6 +349,8 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
     out.SwizzleIdentity = swizzleIdentity;
     int maxTemp = -1;
     bool hasBranches = false;
+    bool hasDynamicBranches = false;
+    uint8_t usedLoopIntMask = 0U;
 
     const auto swzDesc = [&](uint32_t id) noexcept -> uint32_t {
         return id < swizzles.size() ? swizzles[id] : 0U;
@@ -366,6 +400,7 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
             case 0x20:
                 inst.Op = DecodedOp::Break;
                 hasBranches = true;
+                hasDynamicBranches = true;
                 break;
             case 0x21:
                 inst.Op = DecodedOp::Nop;
@@ -377,6 +412,7 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
                 inst.Op = DecodedOp::Breakc;
                 inst.WriteMask = packCond(word);
                 hasBranches = true;
+                hasDynamicBranches = true;
                 break;
             case 0x24:
                 inst.Op = DecodedOp::Call;
@@ -390,6 +426,7 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
                 inst.Target = static_cast<uint16_t>(destination);
                 inst.EndOrCount = static_cast<uint16_t>(destination + count);
                 hasBranches = true;
+                hasDynamicBranches = true;
                 break;
             case 0x26:
                 inst.Op = DecodedOp::Callu;
@@ -411,18 +448,22 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
                 inst.Target = static_cast<uint16_t>(destination);
                 inst.EndOrCount = static_cast<uint16_t>(destination + count);
                 hasBranches = true;
+                hasDynamicBranches = true;
                 break;
             case 0x29:
                 inst.Op = DecodedOp::Loop;
                 inst.UniformId = static_cast<uint8_t>(uniformId & 3U);
                 inst.EndOrCount = static_cast<uint16_t>(destination + 1U);
                 hasBranches = true;
+                hasDynamicBranches = true;
+                usedLoopIntMask |= static_cast<uint8_t>(1U << inst.UniformId);
                 break;
             case 0x2C:
                 inst.Op = DecodedOp::Jmpc;
                 inst.WriteMask = packCond(word);
                 inst.Target = static_cast<uint16_t>(destination);
                 hasBranches = true;
+                hasDynamicBranches = true;
                 break;
             case 0x2D:
                 inst.Op = DecodedOp::Jmpu;
@@ -504,7 +545,117 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
         out.Insts[pc] = inst;
     }
     out.TempInitCount = static_cast<uint8_t>(maxTemp + 1);
+    out.UsedLoopIntMask = usedLoopIntMask;
     out.HasBranches = hasBranches;
+    out.HasDynamicBranches = hasDynamicBranches;
+    out.CanEarlyExitOutput = false;
+    out.ReachableOutWrites.clear();
+    out.MaxRemainingSteps.clear();
+    if (hasDynamicBranches && !out.Insts.empty()) {
+        const size_t n = out.Insts.size();
+        out.ReachableOutWrites.assign(n, 0U);
+        out.MaxRemainingSteps.assign(n, 0U);
+        constexpr uint32_t kFailBit = uint32_t{1U} << 16U;
+        constexpr uint32_t kStepOverflow = kMaximumSteps + 1U;
+        bool converged = false;
+        for (unsigned iter = 0U; iter < 16U; ++iter) {
+            bool changed = false;
+            for (size_t pc = n; pc-- > 0U;) {
+                const DecodedInst& inst = out.Insts[pc];
+                uint32_t newReach = 0U;
+                uint32_t newSteps = kStepOverflow;
+                if (inst.Op == DecodedOp::End) {
+                    newReach = 0U;
+                    newSteps = 1U;
+                } else if (inst.Op <= DecodedOp::Nop) {
+                    uint32_t local = 0U;
+                    if (inst.Op != DecodedOp::Mova && inst.Op != DecodedOp::Cmp &&
+                        inst.Op != DecodedOp::Nop && inst.Dst < 0x10U && inst.WriteMask != 0U) {
+                        local = uint32_t{1U} << inst.Dst;
+                    }
+                    if (pc + 1U < n) {
+                        newReach = local | out.ReachableOutWrites[pc + 1U];
+                        newSteps = std::min<uint32_t>(kStepOverflow, 1U + out.MaxRemainingSteps[pc + 1U]);
+                    } else {
+                        newReach = local | kFailBit;
+                        newSteps = kStepOverflow;
+                    }
+                } else if (inst.Op == DecodedOp::Ifu || inst.Op == DecodedOp::Ifc) {
+                    if (pc + 1U < n && inst.Target < n && inst.Target >= pc + 1U &&
+                        inst.EndOrCount <= n && inst.EndOrCount >= inst.Target) {
+                        const uint32_t afterReach =
+                            inst.EndOrCount < n ? out.ReachableOutWrites[inst.EndOrCount] : kFailBit;
+                        const uint32_t afterSteps =
+                            inst.EndOrCount < n ? out.MaxRemainingSteps[inst.EndOrCount] : kStepOverflow;
+                        newReach = out.ReachableOutWrites[pc + 1U] |
+                                   out.ReachableOutWrites[inst.Target] | afterReach;
+                        const uint32_t branchMax = std::max(
+                            std::max(out.MaxRemainingSteps[pc + 1U], out.MaxRemainingSteps[inst.Target]),
+                            afterSteps);
+                        newSteps = std::min<uint32_t>(kStepOverflow, 1U + branchMax);
+                    } else {
+                        newReach = kFailBit;
+                    }
+                } else if (inst.Op == DecodedOp::Jmpu || inst.Op == DecodedOp::Jmpc) {
+                    if (pc + 1U < n && inst.Target < n && inst.Target > pc) {
+                        newReach = out.ReachableOutWrites[pc + 1U] | out.ReachableOutWrites[inst.Target];
+                        newSteps = std::min<uint32_t>(
+                            kStepOverflow,
+                            1U + std::max(out.MaxRemainingSteps[pc + 1U], out.MaxRemainingSteps[inst.Target]));
+                    } else {
+                        newReach = kFailBit;
+                    }
+                } else if (inst.Op == DecodedOp::Call || inst.Op == DecodedOp::Callu ||
+                           inst.Op == DecodedOp::Callc) {
+                    if (pc + 1U < n && inst.Target < n && inst.EndOrCount <= n &&
+                        inst.EndOrCount > inst.Target) {
+                        bool pureLeaf = true;
+                        uint32_t leafOut = 0U;
+                        for (uint32_t sp = inst.Target; sp < inst.EndOrCount; ++sp) {
+                            const DecodedInst& si = out.Insts[sp];
+                            if (si.Op > DecodedOp::Nop) {
+                                pureLeaf = false;
+                                break;
+                            }
+                            if (si.Op != DecodedOp::Mova && si.Op != DecodedOp::Cmp &&
+                                si.Op != DecodedOp::Nop && si.Dst < 0x10U && si.WriteMask != 0U) {
+                                leafOut |= uint32_t{1U} << si.Dst;
+                            }
+                        }
+                        if (pureLeaf) {
+                            newReach = leafOut | out.ReachableOutWrites[pc + 1U];
+                            newSteps = std::min<uint32_t>(
+                                kStepOverflow,
+                                1U + static_cast<uint32_t>(inst.EndOrCount - inst.Target) +
+                                    out.MaxRemainingSteps[pc + 1U]);
+                        } else {
+                            newReach = out.ReachableOutWrites[pc + 1U] | out.ReachableOutWrites[inst.Target];
+                            newSteps = std::min<uint32_t>(
+                                kStepOverflow,
+                                1U + out.MaxRemainingSteps[inst.Target] + out.MaxRemainingSteps[pc + 1U]);
+                        }
+                    } else {
+                        newReach = kFailBit;
+                    }
+                } else {
+                    newReach = kFailBit;
+                }
+                if (newSteps > kMaximumSteps) {
+                    newReach |= kFailBit;
+                }
+                if (newReach != out.ReachableOutWrites[pc] || newSteps != out.MaxRemainingSteps[pc]) {
+                    out.ReachableOutWrites[pc] = newReach;
+                    out.MaxRemainingSteps[pc] = newSteps;
+                    changed = true;
+                }
+            }
+            if (!changed) {
+                converged = true;
+                break;
+            }
+        }
+        out.CanEarlyExitOutput = converged;
+    }
     out.FlatMru = 0U;
     out.FlatNext = 0U;
     for (auto& variant : out.FlatCache) {
@@ -512,10 +663,13 @@ inline void DecodeProgramInto(std::span<const uint32_t> code, std::span<const ui
         variant.StraightLine = false;
         variant.HasMova = false;
         variant.StaticTaintReady = false;
+        variant.HasLoopInts = false;
+        variant.LoopInts = {};
         variant.StaticReadMask = {};
         variant.Insts.clear();
         for (auto& slice : variant.Slices) {
             slice.Valid = false;
+            slice.HasStraightLine = false;
             slice.Insts.clear();
         }
     }
@@ -582,10 +736,45 @@ inline void ComputeZeroMasks(const std::vector<DecodedInst>& insts, uint16_t& te
     }
 }
 
+[[nodiscard]] inline std::array<uint32_t, 4> PackLoopIntUniforms(
+    uint8_t usedLoopIntMask, const std::array<std::array<uint8_t, 4>, 4>* ints) noexcept {
+    std::array<uint32_t, 4> packed{};
+    if (usedLoopIntMask == 0U || ints == nullptr) return packed;
+    for (unsigned k = 0U; k < 4U; ++k) {
+        if ((usedLoopIntMask & (1U << k)) != 0U) {
+            const auto& u = (*ints)[k];
+            packed[k] = static_cast<uint32_t>(u[0]) |
+                        (static_cast<uint32_t>(u[1]) << 8U) |
+                        (static_cast<uint32_t>(u[2]) << 16U);
+        }
+    }
+    return packed;
+}
+
+[[nodiscard]] inline bool ResolveAlOperands(DecodedInst& inst, int32_t curAL) noexcept {
+    const unsigned srcCount = DataOpSourceCount(inst.Op);
+    for (unsigned s = 0U; s < srcCount; ++s) {
+        auto& src = inst.Src[s];
+        if (src.AddrReg != 3U) continue;
+        int32_t offset = curAL;
+        if (offset < -128 || offset > 127) offset = 0;
+        const uint32_t idx =
+            static_cast<uint32_t>((static_cast<int32_t>(src.Reg - 0x20U) + offset) & 0x7F);
+        if (idx >= 96U) return false;
+        src.Reg = static_cast<uint8_t>(0x20U + idx);
+        src.AddrReg = 0U;
+    }
+    return true;
+}
+
 inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, uint16_t boolMask,
+                             const std::array<std::array<uint8_t, 4>, 4>* intUniforms,
+                             const std::array<uint32_t, 4>& loopInts, bool hasLoopInts,
                              FlatVariant& out) {
     out.EntryPoint = entryPoint;
     out.BoolMask = boolMask;
+    out.HasLoopInts = hasLoopInts;
+    out.LoopInts = loopInts;
     out.Valid = true;
     out.StraightLine = false;
     out.HasMova = false;
@@ -598,6 +787,7 @@ inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, ui
     out.SliceNext = 0U;
     for (auto& slice : out.Slices) {
         slice.Valid = false;
+        slice.HasStraightLine = false;
         slice.Insts.clear();
     }
 
@@ -607,7 +797,9 @@ inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, ui
 
     RingStack<CallEntry, 4> calls;
     RingStack<IfEntry, 8> ifs;
+    RingStack<LoopEntry, 4> loops;
     uint8_t activeScopes = 0U;
+    int32_t curAL = 0;
     uint32_t pc = entryPoint;
     constexpr uint32_t kMaxFlatSteps = 512U;
 
@@ -625,15 +817,28 @@ inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, ui
             return;
         }
         uint32_t target = next;
+        bool breakLoop = false;
         if (inst.Op <= DecodedOp::Nop) {
             if (inst.Op != DecodedOp::Nop) {
-                if (inst.Op == DecodedOp::Mova) {
+                DecodedInst emitted = inst;
+                if (!ResolveAlOperands(emitted, curAL)) {
+                    out.Insts.clear();
+                    return;
+                }
+                if (emitted.Op == DecodedOp::Mova) {
                     out.HasMova = true;
                 }
-                out.Insts.push_back(inst);
+                out.Insts.push_back(emitted);
             }
         } else {
             switch (inst.Op) {
+            case DecodedOp::Break:
+                if ((activeScopes & 4U) == 0U) {
+                    out.Insts.clear();
+                    return;
+                }
+                breakLoop = true;
+                break;
             case DecodedOp::Call:
                 calls.Push({inst.EndOrCount, next});
                 activeScopes |= 1U;
@@ -654,14 +859,26 @@ inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, ui
                     target = inst.Target;
                 }
                 break;
+            case DecodedOp::Loop: {
+                if (intUniforms == nullptr) {
+                    out.Insts.clear();
+                    return;
+                }
+                const auto& parameters = (*intUniforms)[inst.UniformId];
+                loops.Push({next, inst.EndOrCount, parameters[0], parameters[2],
+                            static_cast<uint8_t>(curAL)});
+                activeScopes |= 4U;
+                curAL = parameters[1];
+                break;
+            }
             case DecodedOp::Jmpu:
                 if ((((boolMask >> inst.UniformId) & 1U) != 0U) == (inst.WriteMask != 0U)) {
                     target = inst.Target;
                 }
                 break;
             default:
-                // Dynamic control flow (LOOP, IFC, CALLC, JMPC, BREAK, BREAKC)
-                // or Invalid opcode: let RunGeneral execute verbatim.
+                // Dynamic conditional control flow (IFC, CALLC, JMPC, BREAKC)
+                // or Invalid opcode: let BuildOutputFlatSlice or RunGeneral handle it.
                 out.Insts.clear();
                 return;
             }
@@ -685,41 +902,448 @@ inline void BuildFlatVariant(const DecodedProgram& prog, uint32_t entryPoint, ui
                 ifs.Pop();
                 if (ifs.Empty()) activeScopes &= ~2U;
             }
+            if ((activeScopes & 4U) != 0U && (loops.Top().EndAddress == next || breakLoop)) {
+                auto& loop = loops.Top();
+                curAL += loop.Increment;
+                if (!breakLoop && loop.Remaining-- != 0U) {
+                    pc = loop.EntryAddress;
+                } else {
+                    pc = loop.EndAddress;
+                    if (loops.Size() > 1U) curAL = loop.PreviousCounter;
+                    loops.Pop();
+                    if (loops.Empty()) activeScopes &= ~4U;
+                }
+            }
         }
     }
     out.Insts.clear();
 }
 
-[[nodiscard]] inline FlatVariant& GetFlatVariant(DecodedProgram& prog, uint32_t entryPoint,
-                                                 uint16_t boolMask) {
+[[nodiscard]] inline FlatVariant& GetFlatVariant(
+    DecodedProgram& prog, uint32_t entryPoint, uint16_t boolMask,
+    const std::array<std::array<uint8_t, 4>, 4>* intUniforms = nullptr) {
+    if (prog.UsedLoopIntMask == 0U) [[likely]] {
+        auto& mruEntry = prog.FlatCache[prog.FlatMru];
+        if (mruEntry.Valid && mruEntry.EntryPoint == entryPoint && mruEntry.BoolMask == boolMask) [[likely]] {
+            return mruEntry;
+        }
+        for (size_t i = 0; i < prog.FlatCache.size(); ++i) {
+            if (i == prog.FlatMru) continue;
+            auto& entry = prog.FlatCache[i];
+            if (entry.Valid && entry.EntryPoint == entryPoint && entry.BoolMask == boolMask) {
+                prog.FlatMru = static_cast<uint8_t>(i);
+                return entry;
+            }
+        }
+        const uint8_t slot = prog.FlatNext;
+        prog.FlatNext = static_cast<uint8_t>((slot + 1U) % prog.FlatCache.size());
+        static constexpr std::array<uint32_t, 4> kZeroLoopInts{};
+        BuildFlatVariant(prog, entryPoint, boolMask, nullptr, kZeroLoopInts, false, prog.FlatCache[slot]);
+        prog.FlatMru = slot;
+        return prog.FlatCache[slot];
+    }
+    const bool hasLoopInts = intUniforms != nullptr;
+    const std::array<uint32_t, 4> loopInts =
+        hasLoopInts ? PackLoopIntUniforms(prog.UsedLoopIntMask, intUniforms) : std::array<uint32_t, 4>{};
+    const auto matches = [&](const FlatVariant& entry) noexcept {
+        return entry.Valid && entry.EntryPoint == entryPoint && entry.BoolMask == boolMask &&
+               entry.HasLoopInts == hasLoopInts && entry.LoopInts == loopInts;
+    };
     auto& mruEntry = prog.FlatCache[prog.FlatMru];
-    if (mruEntry.Valid && mruEntry.EntryPoint == entryPoint && mruEntry.BoolMask == boolMask) [[likely]] {
+    if (matches(mruEntry)) [[likely]] {
         return mruEntry;
     }
     for (size_t i = 0; i < prog.FlatCache.size(); ++i) {
         if (i == prog.FlatMru) continue;
         auto& entry = prog.FlatCache[i];
-        if (entry.Valid && entry.EntryPoint == entryPoint && entry.BoolMask == boolMask) {
+        if (matches(entry)) {
             prog.FlatMru = static_cast<uint8_t>(i);
             return entry;
         }
     }
     const uint8_t slot = prog.FlatNext;
     prog.FlatNext = static_cast<uint8_t>((slot + 1U) % prog.FlatCache.size());
-    BuildFlatVariant(prog, entryPoint, boolMask, prog.FlatCache[slot]);
+    BuildFlatVariant(prog, entryPoint, boolMask, intUniforms, loopInts, hasLoopInts, prog.FlatCache[slot]);
     prog.FlatMru = slot;
     return prog.FlatCache[slot];
 }
 
-inline void BuildOutputSlice(const FlatVariant& variant, uint8_t targetOutReg, OutputSlice& slice) {
+struct AffineLane {
+    PicaSliceValueClass Class = PicaSliceValueClass::Zero;
+    uint64_t DepMask = 0U;
+    uint64_t DupMask = 0U;
+};
+
+template <bool WithFloatUniforms, bool AssumeMovaFixed = false>
+[[nodiscard]] inline bool AnalyzeAffineSliceImpl(
+    const std::vector<DecodedInst>& insts, uint8_t targetOutReg,
+    const std::array<Vector, 96>* floatUniforms,
+    std::array<PicaSliceValueClass, 4>& outClass,
+    std::array<uint64_t, 4>& outDepMask,
+    std::array<uint64_t, 4>& outDupMask,
+    bool* hasMovaOut = nullptr,
+    bool* movaUniformOnlyOut = nullptr,
+    uint16_t* inputRegMaskOut = nullptr,
+    Rows* staticUniformReadsOut = nullptr,
+    uint64_t* addrDepMaskOut = nullptr) noexcept {
+    std::array<std::array<AffineLane, 4>, 16> temp;
+    uint16_t tempValidMask = 0U;
+    std::array<AffineLane, 4> target{};
+    std::array<bool, 2> addrUniformOnly{true, true};
+    std::array<uint64_t, 2> addrDep{0U, 0U};
+    bool hasMova = false;
+    bool movaUniformOnly = true;
+    uint16_t inputRegMask = 0U;
+    Rows staticReads{};
+    uint64_t totalAddrDep = 0U;
+
+    const auto noteOperandMeta = [&](const DecodedOperand& op) noexcept {
+        if constexpr (!WithFloatUniforms && !AssumeMovaFixed) {
+            if (op.Reg < 0x10U) {
+                inputRegMask |= static_cast<uint16_t>(1U << op.Reg);
+            } else if (op.Reg >= 0x20U && op.AddrReg == 0U) {
+                const uint32_t idx = static_cast<uint32_t>(op.Reg - 0x20U);
+                if (idx < 96U) {
+                    staticReads[idx >> 6U] |= uint64_t{1} << (idx & 63U);
+                }
+            }
+        }
+    };
+
+    bool uniformFinite = true;
+    const auto readLane = [&](const DecodedOperand& op, unsigned comp) noexcept -> AffineLane {
+        if (op.Reg < 0x10U) {
+            const unsigned scalar = static_cast<unsigned>(op.Reg) * 4U + op.Swz[comp];
+            return {PicaSliceValueClass::Affine, uint64_t{1} << scalar, 0U};
+        }
+        if (op.Reg < 0x20U) {
+            const unsigned t = op.Reg - 0x10U;
+            if (((tempValidMask >> t) & 1U) == 0U) {
+                return {PicaSliceValueClass::Zero, 0U, 0U};
+            }
+            return temp[t][op.Swz[comp]];
+        }
+        if (op.AddrReg == 0U) {
+            if constexpr (WithFloatUniforms) {
+                const uint32_t idx = static_cast<uint32_t>(op.Reg - 0x20U);
+                if (idx < 96U) {
+                    const float val = (*floatUniforms)[idx][op.Swz[comp]];
+                    if (!std::isfinite(val)) {
+                        uniformFinite = false;
+                        return {PicaSliceValueClass::NonAffine, 0U, 0U};
+                    }
+                    if (val == 0.0F) {
+                        return {PicaSliceValueClass::Zero, 0U, 0U};
+                    }
+                }
+            }
+            return {PicaSliceValueClass::Uniform, 0U, 0U};
+        }
+        if (op.AddrReg == 1U || op.AddrReg == 2U) {
+            if constexpr (AssumeMovaFixed) {
+                return {PicaSliceValueClass::Uniform, 0U, 0U};
+            }
+            if (addrUniformOnly[op.AddrReg - 1U]) {
+                return {PicaSliceValueClass::Uniform, 0U, 0U};
+            }
+            const uint64_t dep = addrDep[op.AddrReg - 1U];
+            return {PicaSliceValueClass::NonAffine, dep, dep};
+        }
+        return {PicaSliceValueClass::NonAffine, ~uint64_t{0ULL}, ~uint64_t{0ULL}};
+    };
+
+    const auto combineAdd = [](const AffineLane& a, const AffineLane& b) noexcept -> AffineLane {
+        if (a.Class == PicaSliceValueClass::Zero) return b;
+        if (b.Class == PicaSliceValueClass::Zero) return a;
+        const uint64_t dep = a.DepMask | b.DepMask;
+        const uint64_t dup = a.DupMask | b.DupMask | (a.DepMask & b.DepMask);
+        if (a.Class == PicaSliceValueClass::NonAffine || b.Class == PicaSliceValueClass::NonAffine) {
+            return {PicaSliceValueClass::NonAffine, dep, dup};
+        }
+        const auto cls = a.Class > b.Class ? a.Class : b.Class;
+        return {cls, dep, dup};
+    };
+
+    const auto combineMul = [](const AffineLane& a, const AffineLane& b) noexcept -> AffineLane {
+        if (a.Class == PicaSliceValueClass::Zero || b.Class == PicaSliceValueClass::Zero) {
+            return {PicaSliceValueClass::Zero, 0U, 0U};
+        }
+        if (a.Class == PicaSliceValueClass::Uniform && b.Class == PicaSliceValueClass::Uniform) {
+            return {PicaSliceValueClass::Uniform, 0U, 0U};
+        }
+        if (a.Class == PicaSliceValueClass::Uniform && b.Class == PicaSliceValueClass::Affine) {
+            return b;
+        }
+        if (a.Class == PicaSliceValueClass::Affine && b.Class == PicaSliceValueClass::Uniform) {
+            return a;
+        }
+        const uint64_t dep = a.DepMask | b.DepMask;
+        const uint64_t dup = a.DupMask | b.DupMask | (a.DepMask & b.DepMask);
+        return {PicaSliceValueClass::NonAffine, dep, dup};
+    };
+
+    for (const DecodedInst& inst : insts) {
+        if (inst.Op == DecodedOp::End) break;
+        if (inst.Op == DecodedOp::Nop || inst.Op == DecodedOp::Cmp) continue;
+        const unsigned srcCount = DataOpSourceCount(inst.Op);
+        for (unsigned s = 0U; s < srcCount; ++s) {
+            noteOperandMeta(inst.Src[s]);
+        }
+        if (inst.Op == DecodedOp::Mova) {
+            hasMova = true;
+            if ((inst.WriteMask & 0x8U) != 0U) {
+                const AffineLane l0 = readLane(inst.Src[0], 0U);
+                addrUniformOnly[0] = l0.Class <= PicaSliceValueClass::Uniform;
+                addrDep[0] = l0.DepMask;
+                totalAddrDep |= l0.DepMask;
+                if (!addrUniformOnly[0]) movaUniformOnly = false;
+            }
+            if ((inst.WriteMask & 0x4U) != 0U) {
+                const AffineLane l1 = readLane(inst.Src[0], 1U);
+                addrUniformOnly[1] = l1.Class <= PicaSliceValueClass::Uniform;
+                addrDep[1] = l1.DepMask;
+                totalAddrDep |= l1.DepMask;
+                if (!addrUniformOnly[1]) movaUniformOnly = false;
+            }
+            continue;
+        }
+        std::array<AffineLane, 4> res;
+        switch (inst.Op) {
+        case DecodedOp::MovFast:
+        case DecodedOp::Mov:
+            for (unsigned c = 0U; c < 4U; ++c) res[c] = readLane(inst.Src[0], c);
+            break;
+        case DecodedOp::Add:
+            for (unsigned c = 0U; c < 4U; ++c) {
+                res[c] = combineAdd(readLane(inst.Src[0], c), readLane(inst.Src[1], c));
+            }
+            break;
+        case DecodedOp::Mul:
+            for (unsigned c = 0U; c < 4U; ++c) {
+                res[c] = combineMul(readLane(inst.Src[0], c), readLane(inst.Src[1], c));
+            }
+            break;
+        case DecodedOp::Mad:
+            for (unsigned c = 0U; c < 4U; ++c) {
+                res[c] = combineAdd(combineMul(readLane(inst.Src[0], c), readLane(inst.Src[1], c)),
+                                    readLane(inst.Src[2], c));
+            }
+            break;
+        case DecodedOp::Dp4: {
+            AffineLane acc = combineMul(readLane(inst.Src[0], 0U), readLane(inst.Src[1], 0U));
+            for (unsigned k = 1U; k < 4U; ++k) {
+                acc = combineAdd(acc, combineMul(readLane(inst.Src[0], k), readLane(inst.Src[1], k)));
+            }
+            res.fill(acc);
+            break;
+        }
+        case DecodedOp::Dp3: {
+            AffineLane acc = combineMul(readLane(inst.Src[0], 0U), readLane(inst.Src[1], 0U));
+            for (unsigned k = 1U; k < 3U; ++k) {
+                acc = combineAdd(acc, combineMul(readLane(inst.Src[0], k), readLane(inst.Src[1], k)));
+            }
+            res.fill(acc);
+            break;
+        }
+        case DecodedOp::Dph: {
+            AffineLane acc = combineMul(readLane(inst.Src[0], 0U), readLane(inst.Src[1], 0U));
+            for (unsigned k = 1U; k < 3U; ++k) {
+                acc = combineAdd(acc, combineMul(readLane(inst.Src[0], k), readLane(inst.Src[1], k)));
+            }
+            acc = combineAdd(acc, readLane(inst.Src[1], 3U));
+            res.fill(acc);
+            break;
+        }
+        case DecodedOp::Dst:
+            res[0] = {PicaSliceValueClass::Uniform, 0U, 0U};
+            res[1] = combineMul(readLane(inst.Src[0], 1U), readLane(inst.Src[1], 1U));
+            res[2] = readLane(inst.Src[0], 2U);
+            res[3] = readLane(inst.Src[1], 3U);
+            break;
+        case DecodedOp::Ex2:
+        case DecodedOp::Lg2:
+        case DecodedOp::Rcp:
+        case DecodedOp::Rsq: {
+            const AffineLane a0 = readLane(inst.Src[0], 0U);
+            const AffineLane lane = a0.Class <= PicaSliceValueClass::Uniform
+                                        ? AffineLane{PicaSliceValueClass::Uniform, 0U, 0U}
+                                        : AffineLane{PicaSliceValueClass::NonAffine, a0.DepMask, a0.DepMask};
+            res.fill(lane);
+            break;
+        }
+        case DecodedOp::Flr:
+            for (unsigned c = 0U; c < 4U; ++c) {
+                const AffineLane a = readLane(inst.Src[0], c);
+                res[c] = a.Class <= PicaSliceValueClass::Uniform
+                             ? AffineLane{PicaSliceValueClass::Uniform, 0U, 0U}
+                             : AffineLane{PicaSliceValueClass::NonAffine, a.DepMask, a.DepMask};
+            }
+            break;
+        default: // Max, Min, Sge, Slt
+            for (unsigned c = 0U; c < 4U; ++c) {
+                const AffineLane a = readLane(inst.Src[0], c);
+                const AffineLane b = readLane(inst.Src[1], c);
+                if (a.Class <= PicaSliceValueClass::Uniform && b.Class <= PicaSliceValueClass::Uniform) {
+                    res[c] = {PicaSliceValueClass::Uniform, 0U, 0U};
+                } else {
+                    const uint64_t dep = a.DepMask | b.DepMask;
+                    res[c] = {PicaSliceValueClass::NonAffine, dep, dep};
+                }
+            }
+            break;
+        }
+        if (inst.Dst < 0x10U) {
+            if (inst.Dst == targetOutReg) {
+                for (unsigned c = 0U; c < 4U; ++c) {
+                    if ((inst.WriteMask & (0x8U >> c)) != 0U) target[c] = res[c];
+                }
+            }
+        } else {
+            const unsigned t = (inst.Dst - 0x10U) & 0xFU;
+            auto& dstTemp = temp[t];
+            if (((tempValidMask >> t) & 1U) == 0U) {
+                tempValidMask |= static_cast<uint16_t>(1U << t);
+                if (inst.WriteMask != 0xFU) {
+                    dstTemp = {};
+                }
+            }
+            for (unsigned c = 0U; c < 4U; ++c) {
+                if ((inst.WriteMask & (0x8U >> c)) != 0U) dstTemp[c] = res[c];
+            }
+        }
+    }
+
+    if constexpr (WithFloatUniforms) {
+        if (!uniformFinite) return false;
+        if (hasMova) {
+            // Ensure any uniform row reachable through MOVA is also finite.
+            for (const auto& row : *floatUniforms) {
+                if (!std::isfinite(row[0]) || !std::isfinite(row[1]) ||
+                    !std::isfinite(row[2]) || !std::isfinite(row[3])) {
+                    return false;
+                }
+            }
+        }
+    }
+    for (unsigned c = 0U; c < 4U; ++c) {
+        outClass[c] = target[c].Class;
+        outDepMask[c] = target[c].DepMask;
+        outDupMask[c] = target[c].DupMask;
+    }
+    if (hasMovaOut != nullptr) *hasMovaOut = hasMova;
+    if (movaUniformOnlyOut != nullptr) *movaUniformOnlyOut = movaUniformOnly;
+    if (inputRegMaskOut != nullptr) *inputRegMaskOut = inputRegMask;
+    if (staticUniformReadsOut != nullptr) *staticUniformReadsOut = staticReads;
+    if (addrDepMaskOut != nullptr) *addrDepMaskOut = totalAddrDep;
+    return true;
+}
+
+struct SkippedControlRegion {
+    size_t EmitPos = 0;
+    uint8_t WrittenTargetLanes = 0;
+    uint8_t WritesAddr = 0;
+    std::array<uint8_t, 16> WrittenTempLanes{};
+};
+
+[[nodiscard]] inline bool OuterScopeEndsInRange(const RingStack<CallEntry, 4>& calls,
+                                                const RingStack<IfEntry, 8>& ifs,
+                                                const RingStack<LoopEntry, 4>& loops,
+                                                uint8_t activeScopes, uint32_t lo,
+                                                uint32_t hi) noexcept {
+    if ((activeScopes & 1U) != 0U) {
+        for (size_t i = 0; i < calls.Size(); ++i) {
+            const uint32_t endAddr = calls.At(i).EndAddress;
+            if (endAddr >= lo && endAddr <= hi) return true;
+        }
+    }
+    if ((activeScopes & 2U) != 0U) {
+        for (size_t i = 0; i < ifs.Size(); ++i) {
+            const uint32_t elseAddr = ifs.At(i).ElseAddress;
+            if (elseAddr >= lo && elseAddr <= hi) return true;
+        }
+    }
+    if ((activeScopes & 4U) != 0U) {
+        for (size_t i = 0; i < loops.Size(); ++i) {
+            const uint32_t endAddr = loops.At(i).EndAddress;
+            if (endAddr >= lo && endAddr <= hi) return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] inline bool ScanPureDataRegion(const DecodedInst* base, uint32_t codeSize,
+                                             uint32_t startPc, uint32_t endPc, uint8_t targetOutReg,
+                                             bool insideCall, size_t callDepth, size_t ifBudget,
+                                             SkippedControlRegion& region, uint32_t& maxSteps) noexcept {
+    if (startPc > endPc || endPc > codeSize || callDepth > 4U) return false;
+    size_t localIfCount = 0U;
+    for (uint32_t p = startPc; p < endPc; ++p) {
+        if (++maxSteps > 4096U) return false;
+        const DecodedInst& di = base[p];
+        if (di.Op <= DecodedOp::Nop) {
+            if (di.Op == DecodedOp::Mova) {
+                if ((di.WriteMask & 0x8U) != 0U) region.WritesAddr |= 1U;
+                if ((di.WriteMask & 0x4U) != 0U) region.WritesAddr |= 2U;
+            } else if (di.Op != DecodedOp::Cmp && di.Op != DecodedOp::Nop && di.WriteMask != 0U) {
+                if (di.Dst < 0x10U) {
+                    if (di.Dst == targetOutReg) region.WrittenTargetLanes |= di.WriteMask;
+                } else {
+                    region.WrittenTempLanes[(di.Dst - 0x10U) & 0xFU] |= di.WriteMask;
+                }
+            }
+        } else if (di.Op == DecodedOp::Ifu || di.Op == DecodedOp::Ifc) {
+            ++localIfCount;
+            if (localIfCount > ifBudget) return false;
+            const uint32_t limit = insideCall ? (endPc - 1U) : endPc;
+            if (di.Target < p + 1U || di.Target > limit || di.EndOrCount < di.Target ||
+                di.EndOrCount > limit) {
+                return false;
+            }
+        } else if (di.Op == DecodedOp::Call || di.Op == DecodedOp::Callu ||
+                   di.Op == DecodedOp::Callc) {
+            if (callDepth >= 4U || di.Target >= codeSize || di.EndOrCount > codeSize ||
+                di.EndOrCount <= di.Target) {
+                return false;
+            }
+            if (insideCall && p + 1U == endPc) return false;
+            if (!ScanPureDataRegion(base, codeSize, di.Target, di.EndOrCount, targetOutReg, true,
+                                    callDepth + 1U, ifBudget - localIfCount, region, maxSteps)) {
+                return false;
+            }
+        } else if (di.Op == DecodedOp::Jmpu || di.Op == DecodedOp::Jmpc) {
+            const uint32_t limit = insideCall ? (endPc - 1U) : endPc;
+            if (di.Target <= p || di.Target > limit) return false;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] inline bool BuildOutputSliceFromInsts(
+    const std::vector<DecodedInst>& sourceInsts,
+    const std::vector<SkippedControlRegion>& skippedRegions,
+    uint8_t targetOutReg, OutputSlice& slice) {
     slice.OutputReg = targetOutReg;
     slice.Valid = true;
+    slice.HasStraightLine = false;
+    slice.NeedsTargetZero = true;
+    slice.HasMova = false;
+    slice.MovaIsUniformOnly = true;
+    slice.TempZeroMask = 0xFFFFU;
+    slice.InputRegMask = 0xFFFFU;
+    slice.StaticUniformReads = {};
+    slice.OutputClass.fill(PicaSliceValueClass::NonAffine);
+    slice.CompDepMask = {};
+    slice.CompDupMask = {};
+    slice.AddrDepMask = 0U;
+    slice.FixedAddrValid = false;
+    slice.FixedAddrClass.fill(PicaSliceValueClass::NonAffine);
+    slice.FixedAddrDepMask = {};
+    slice.FixedAddrDupMask = {};
     slice.Insts.clear();
-    if (!variant.StraightLine || variant.Insts.empty()) {
-        slice.NeedsTargetZero = true;
-        slice.TempZeroMask = 0xFFFFU;
-        return;
-    }
+    if (sourceInsts.empty()) return false;
+
     std::array<uint8_t, 16> liveTemp{};
     uint8_t liveTarget = 0xFU;
     uint8_t liveAddr = 0U; // bit 0: a0.x, bit 1: a0.y
@@ -740,77 +1364,117 @@ inline void BuildOutputSlice(const FlatVariant& variant, uint8_t targetOutReg, O
         return lanes;
     };
 
-    const size_t n = variant.Insts.size();
+    size_t skipIdx = skippedRegions.size();
+    const auto checkSkippedAt = [&](size_t emitPos) noexcept -> bool {
+        while (skipIdx > 0U && skippedRegions[skipIdx - 1U].EmitPos == emitPos) {
+            const auto& region = skippedRegions[--skipIdx];
+            if ((region.WrittenTargetLanes & liveTarget) != 0U ||
+                (region.WritesAddr & liveAddr) != 0U) {
+                return false;
+            }
+            for (unsigned t = 0U; t < 16U; ++t) {
+                if ((region.WrittenTempLanes[t] & liveTemp[t]) != 0U) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    const size_t n = sourceInsts.size();
     for (size_t i = n; i-- > 0U;) {
-        const DecodedInst& inst = variant.Insts[i];
+        const DecodedInst& inst = sourceInsts[i];
         if (inst.Op == DecodedOp::End || inst.Op == DecodedOp::Nop || inst.Op == DecodedOp::Cmp) {
+            if (!checkSkippedAt(i)) {
+                slice.Insts.clear();
+                return false;
+            }
             continue;
         }
         if (inst.Op == DecodedOp::Mova) {
             const uint8_t writesAddr = static_cast<uint8_t>(((inst.WriteMask & 0x8U) != 0U ? 1U : 0U) |
                                                             ((inst.WriteMask & 0x4U) != 0U ? 2U : 0U));
             const uint8_t usedAddr = liveAddr & writesAddr;
-            if (usedAddr == 0U) continue;
-            liveAddr &= static_cast<uint8_t>(~writesAddr);
-            uint8_t compMask = 0U;
-            if ((usedAddr & 1U) != 0U) compMask |= 0x8U;
-            if ((usedAddr & 2U) != 0U) compMask |= 0x4U;
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], compMask));
-            slice.Insts.push_back(inst);
+            if (usedAddr != 0U) {
+                liveAddr &= static_cast<uint8_t>(~writesAddr);
+                uint8_t compMask = 0U;
+                if ((usedAddr & 1U) != 0U) compMask |= 0x8U;
+                if ((usedAddr & 2U) != 0U) compMask |= 0x4U;
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], compMask));
+                slice.Insts.push_back(inst);
+            }
+            if (!checkSkippedAt(i)) {
+                slice.Insts.clear();
+                return false;
+            }
             continue;
         }
         uint8_t usedMask = 0U;
         if (inst.Dst < 0x10U) {
-            if (inst.Dst != targetOutReg) continue;
-            usedMask = liveTarget & inst.WriteMask;
-            if (usedMask == 0U) continue;
-            liveTarget &= static_cast<uint8_t>(~inst.WriteMask);
+            if (inst.Dst == targetOutReg) {
+                usedMask = liveTarget & inst.WriteMask;
+                if (usedMask != 0U) {
+                    liveTarget &= static_cast<uint8_t>(~inst.WriteMask);
+                }
+            }
         } else {
             const uint8_t t = static_cast<uint8_t>((inst.Dst - 0x10U) & 0xFU);
             usedMask = liveTemp[t] & inst.WriteMask;
-            if (usedMask == 0U) continue;
-            liveTemp[t] &= static_cast<uint8_t>(~inst.WriteMask);
+            if (usedMask != 0U) {
+                liveTemp[t] &= static_cast<uint8_t>(~inst.WriteMask);
+            }
         }
-        switch (inst.Op) {
-        case DecodedOp::Dp4:
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], 0xFU));
-            markSrc(inst.Src[1], swzLanes(inst.Src[1], 0xFU));
-            break;
-        case DecodedOp::Dp3:
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], 0xEU));
-            markSrc(inst.Src[1], swzLanes(inst.Src[1], 0xEU));
-            break;
-        case DecodedOp::Dph:
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], 0xEU));
-            markSrc(inst.Src[1], swzLanes(inst.Src[1], 0xFU));
-            break;
-        case DecodedOp::Dst:
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], static_cast<uint8_t>(usedMask & 0x6U)));
-            markSrc(inst.Src[1], swzLanes(inst.Src[1], static_cast<uint8_t>(usedMask & 0x5U)));
-            break;
-        case DecodedOp::Ex2:
-        case DecodedOp::Lg2:
-        case DecodedOp::Rcp:
-        case DecodedOp::Rsq:
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], 0x8U));
-            break;
-        case DecodedOp::Mad:
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], usedMask));
-            markSrc(inst.Src[1], swzLanes(inst.Src[1], usedMask));
-            markSrc(inst.Src[2], swzLanes(inst.Src[2], usedMask));
-            break;
-        case DecodedOp::MovFast:
-        case DecodedOp::Mov:
-        case DecodedOp::Flr:
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], usedMask));
-            break;
-        default: // Mul, Add, Max, Min, Sge, Slt
-            markSrc(inst.Src[0], swzLanes(inst.Src[0], usedMask));
-            markSrc(inst.Src[1], swzLanes(inst.Src[1], usedMask));
-            break;
+        if (usedMask != 0U) {
+            switch (inst.Op) {
+            case DecodedOp::Dp4:
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], 0xFU));
+                markSrc(inst.Src[1], swzLanes(inst.Src[1], 0xFU));
+                break;
+            case DecodedOp::Dp3:
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], 0xEU));
+                markSrc(inst.Src[1], swzLanes(inst.Src[1], 0xEU));
+                break;
+            case DecodedOp::Dph:
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], 0xEU));
+                markSrc(inst.Src[1], swzLanes(inst.Src[1], 0xFU));
+                break;
+            case DecodedOp::Dst:
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], static_cast<uint8_t>(usedMask & 0x6U)));
+                markSrc(inst.Src[1], swzLanes(inst.Src[1], static_cast<uint8_t>(usedMask & 0x5U)));
+                break;
+            case DecodedOp::Ex2:
+            case DecodedOp::Lg2:
+            case DecodedOp::Rcp:
+            case DecodedOp::Rsq:
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], 0x8U));
+                break;
+            case DecodedOp::Mad:
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], usedMask));
+                markSrc(inst.Src[1], swzLanes(inst.Src[1], usedMask));
+                markSrc(inst.Src[2], swzLanes(inst.Src[2], usedMask));
+                break;
+            case DecodedOp::MovFast:
+            case DecodedOp::Mov:
+            case DecodedOp::Flr:
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], usedMask));
+                break;
+            default: // Mul, Add, Max, Min, Sge, Slt
+                markSrc(inst.Src[0], swzLanes(inst.Src[0], usedMask));
+                markSrc(inst.Src[1], swzLanes(inst.Src[1], usedMask));
+                break;
+            }
+            slice.Insts.push_back(inst);
         }
-        slice.Insts.push_back(inst);
+        if (!checkSkippedAt(i)) {
+            slice.Insts.clear();
+            return false;
+        }
     }
+    if (skipIdx != 0U) {
+        slice.Insts.clear();
+        return false;
+    }
+
     std::reverse(slice.Insts.begin(), slice.Insts.end());
     DecodedInst endInst{};
     endInst.Op = DecodedOp::End;
@@ -818,9 +1482,225 @@ inline void BuildOutputSlice(const FlatVariant& variant, uint8_t targetOutReg, O
     uint16_t sliceOutZeroMask = 0xFFFFU;
     ComputeZeroMasks(slice.Insts, slice.TempZeroMask, sliceOutZeroMask);
     slice.NeedsTargetZero = ((sliceOutZeroMask >> targetOutReg) & 1U) != 0U;
+    (void)AnalyzeAffineSliceImpl<false>(slice.Insts, targetOutReg, nullptr, slice.OutputClass,
+                                        slice.CompDepMask, slice.CompDupMask, &slice.HasMova,
+                                        &slice.MovaIsUniformOnly, &slice.InputRegMask,
+                                        &slice.StaticUniformReads, &slice.AddrDepMask);
+    if (slice.HasMova && !slice.MovaIsUniformOnly && slice.AddrDepMask != 0ULL &&
+        std::popcount(slice.AddrDepMask) <= 2) {
+        slice.FixedAddrValid = AnalyzeAffineSliceImpl<false, true>(
+            slice.Insts, targetOutReg, nullptr, slice.FixedAddrClass,
+            slice.FixedAddrDepMask, slice.FixedAddrDupMask);
+    }
+    slice.HasStraightLine = true;
+    return true;
 }
 
-[[nodiscard]] inline const OutputSlice& GetOutputSlice(FlatVariant& variant, uint8_t targetOutReg) {
+inline void BuildOutputFlatSlice(const DecodedProgram& prog, uint32_t entryPoint, uint16_t boolMask,
+                                 const std::array<std::array<uint8_t, 4>, 4>* intUniforms,
+                                 uint8_t targetOutReg, OutputSlice& slice) {
+    slice.OutputReg = targetOutReg;
+    slice.Valid = true;
+    slice.HasStraightLine = false;
+    slice.NeedsTargetZero = true;
+    slice.TempZeroMask = 0xFFFFU;
+    slice.InputRegMask = 0xFFFFU;
+    slice.Insts.clear();
+
+    const DecodedInst* const base = prog.Insts.data();
+    const uint32_t codeSize = static_cast<uint32_t>(prog.Insts.size());
+    if (entryPoint >= codeSize) return;
+
+    std::vector<DecodedInst> emitted;
+    emitted.reserve(64U);
+    std::vector<SkippedControlRegion> skipped;
+
+    RingStack<CallEntry, 4> calls;
+    RingStack<IfEntry, 8> ifs;
+    RingStack<LoopEntry, 4> loops;
+    uint8_t activeScopes = 0U;
+    int32_t curAL = 0;
+    uint32_t pc = entryPoint;
+    uint32_t worstCaseSteps = 0U;
+    constexpr uint32_t kMaxFlatSteps = 512U;
+
+    for (uint32_t step = 0; step < kMaxFlatSteps; ++step) {
+        if (pc >= codeSize) return;
+        if (++worstCaseSteps >= kMaximumSteps) return;
+        if (activeScopes == 0U && prog.CanEarlyExitOutput &&
+            (prog.ReachableOutWrites[pc] &
+             ((uint32_t{1U} << targetOutReg) | (uint32_t{1U} << 16U))) == 0U &&
+            worstCaseSteps + prog.MaxRemainingSteps[pc] <= kMaximumSteps) {
+            DecodedInst endInst{};
+            endInst.Op = DecodedOp::End;
+            emitted.push_back(endInst);
+            (void)BuildOutputSliceFromInsts(emitted, skipped, targetOutReg, slice);
+            return;
+        }
+        const DecodedInst& inst = base[pc];
+        const uint32_t next = pc + 1U;
+        if (inst.Op == DecodedOp::End) {
+            emitted.push_back(inst);
+            (void)BuildOutputSliceFromInsts(emitted, skipped, targetOutReg, slice);
+            return;
+        }
+        uint32_t target = next;
+        bool breakLoop = false;
+        if (inst.Op <= DecodedOp::Nop) {
+            if (inst.Op != DecodedOp::Nop) {
+                DecodedInst resolved = inst;
+                if (!ResolveAlOperands(resolved, curAL)) return;
+                emitted.push_back(resolved);
+            }
+        } else {
+            switch (inst.Op) {
+            case DecodedOp::Break:
+                if ((activeScopes & 4U) == 0U) return;
+                breakLoop = true;
+                break;
+            case DecodedOp::Call:
+                calls.Push({inst.EndOrCount, next});
+                activeScopes |= 1U;
+                target = inst.Target;
+                break;
+            case DecodedOp::Callu:
+                if (((boolMask >> inst.UniformId) & 1U) != 0U) {
+                    calls.Push({inst.EndOrCount, next});
+                    activeScopes |= 1U;
+                    target = inst.Target;
+                }
+                break;
+            case DecodedOp::Ifu:
+                if (((boolMask >> inst.UniformId) & 1U) != 0U) {
+                    ifs.Push({inst.Target, inst.EndOrCount});
+                    activeScopes |= 2U;
+                } else {
+                    target = inst.Target;
+                }
+                break;
+            case DecodedOp::Loop: {
+                if (intUniforms == nullptr) return;
+                const auto& parameters = (*intUniforms)[inst.UniformId];
+                loops.Push({next, inst.EndOrCount, parameters[0], parameters[2],
+                            static_cast<uint8_t>(curAL)});
+                activeScopes |= 4U;
+                curAL = parameters[1];
+                break;
+            }
+            case DecodedOp::Jmpu:
+                if ((((boolMask >> inst.UniformId) & 1U) != 0U) == (inst.WriteMask != 0U)) {
+                    target = inst.Target;
+                }
+                break;
+            case DecodedOp::Ifc: {
+                if (inst.Target < next || inst.EndOrCount < inst.Target || inst.EndOrCount > codeSize ||
+                    ifs.Size() >= 8U ||
+                    OuterScopeEndsInRange(calls, ifs, loops, activeScopes, next, inst.EndOrCount)) {
+                    return;
+                }
+                SkippedControlRegion region;
+                region.EmitPos = emitted.size();
+                uint32_t blockSteps = 0U;
+                if (!ScanPureDataRegion(base, codeSize, next, inst.EndOrCount, targetOutReg, false,
+                                        calls.Size(), 7U - ifs.Size(), region, blockSteps)) {
+                    return;
+                }
+                worstCaseSteps += blockSteps;
+                if (worstCaseSteps >= kMaximumSteps) return;
+                skipped.push_back(region);
+                pc = inst.EndOrCount;
+                continue;
+            }
+            case DecodedOp::Callc: {
+                if (calls.Size() >= 4U || inst.Target >= codeSize || inst.EndOrCount > codeSize ||
+                    inst.EndOrCount <= inst.Target ||
+                    OuterScopeEndsInRange(calls, ifs, loops, activeScopes, next, next)) {
+                    return;
+                }
+                SkippedControlRegion region;
+                region.EmitPos = emitted.size();
+                uint32_t blockSteps = 0U;
+                if (!ScanPureDataRegion(base, codeSize, inst.Target, inst.EndOrCount, targetOutReg, true,
+                                        calls.Size() + 1U, 8U - ifs.Size(), region, blockSteps)) {
+                    return;
+                }
+                worstCaseSteps += blockSteps;
+                if (worstCaseSteps >= kMaximumSteps) return;
+                skipped.push_back(region);
+                pc = next;
+                continue;
+            }
+            case DecodedOp::Jmpc: {
+                if (inst.Target <= next || inst.Target > codeSize ||
+                    OuterScopeEndsInRange(calls, ifs, loops, activeScopes, next, inst.Target)) {
+                    return;
+                }
+                SkippedControlRegion region;
+                region.EmitPos = emitted.size();
+                uint32_t blockSteps = 0U;
+                if (!ScanPureDataRegion(base, codeSize, next, inst.Target, targetOutReg, false,
+                                        calls.Size(), 8U - ifs.Size(), region, blockSteps)) {
+                    return;
+                }
+                worstCaseSteps += blockSteps;
+                if (worstCaseSteps >= kMaximumSteps) return;
+                skipped.push_back(region);
+                pc = inst.Target;
+                continue;
+            }
+            default:
+                return;
+            }
+        }
+        pc = target;
+        if (activeScopes != 0U) {
+            if ((activeScopes & 1U) != 0U && calls.Top().EndAddress == next) {
+                uint32_t callPc = next;
+                for (unsigned popped = 0; popped < 4U; ++popped) {
+                    if (calls.Empty() || calls.Top().EndAddress != callPc) break;
+                    if (popped < 3U) {
+                        pc = calls.Top().ReturnAddress;
+                        callPc = pc;
+                    }
+                    calls.Pop();
+                }
+                if (calls.Empty()) activeScopes &= ~1U;
+            }
+            if ((activeScopes & 2U) != 0U && ifs.Top().ElseAddress == next) {
+                pc = ifs.Top().EndAddress;
+                ifs.Pop();
+                if (ifs.Empty()) activeScopes &= ~2U;
+            }
+            if ((activeScopes & 4U) != 0U && (loops.Top().EndAddress == next || breakLoop)) {
+                auto& loop = loops.Top();
+                curAL += loop.Increment;
+                if (!breakLoop && loop.Remaining-- != 0U) {
+                    pc = loop.EntryAddress;
+                } else {
+                    pc = loop.EndAddress;
+                    if (loops.Size() > 1U) curAL = loop.PreviousCounter;
+                    loops.Pop();
+                    if (loops.Empty()) activeScopes &= ~4U;
+                }
+            }
+        }
+    }
+}
+
+inline void BuildOutputSlice(const DecodedProgram& prog, const FlatVariant& variant,
+                             const std::array<std::array<uint8_t, 4>, 4>* intUniforms,
+                             uint8_t targetOutReg, OutputSlice& slice) {
+    if (variant.StraightLine && !variant.Insts.empty()) {
+        static const std::vector<SkippedControlRegion> kNoSkipped;
+        (void)BuildOutputSliceFromInsts(variant.Insts, kNoSkipped, targetOutReg, slice);
+        return;
+    }
+    BuildOutputFlatSlice(prog, variant.EntryPoint, variant.BoolMask, intUniforms, targetOutReg, slice);
+}
+
+[[nodiscard]] inline const OutputSlice& GetOutputSlice(
+    const DecodedProgram& prog, FlatVariant& variant,
+    const std::array<std::array<uint8_t, 4>, 4>* intUniforms, uint8_t targetOutReg) {
     auto& mruSlice = variant.Slices[variant.SliceMru];
     if (mruSlice.Valid && mruSlice.OutputReg == targetOutReg) [[likely]] {
         return mruSlice;
@@ -834,7 +1714,7 @@ inline void BuildOutputSlice(const FlatVariant& variant, uint8_t targetOutReg, O
     }
     const uint8_t slot = variant.SliceNext;
     variant.SliceNext = static_cast<uint8_t>((slot + 1U) % variant.Slices.size());
-    BuildOutputSlice(variant, targetOutReg, variant.Slices[slot]);
+    BuildOutputSlice(prog, variant, intUniforms, targetOutReg, variant.Slices[slot]);
     variant.SliceMru = slot;
     return variant.Slices[slot];
 }
@@ -973,7 +1853,7 @@ inline void StoreScalarFast(Vector& dest, uint8_t lane, uint8_t mask, float valu
     StoreScalar(dest, mask, value);
 }
 
-template <bool WithReads>
+template <bool WithReads, bool DynamicReadsOnly = false>
 struct FastContext {
     const std::array<Vector, 16>& Inputs;
     const std::array<Vector, 96>& FloatUniforms;
@@ -1012,8 +1892,13 @@ struct FastContext {
             if (offset < -128 || offset > 127) [[unlikely]] offset = 0;
             idx = static_cast<uint32_t>((static_cast<int32_t>(idx) + offset) & 0x7F);
             if (idx >= 96U) [[unlikely]] return kOnesVector;
+            if constexpr (WithReads && DynamicReadsOnly) {
+                const uint64_t bit = uint64_t{1} << (idx & 63U);
+                if (idx < 64U) Read0 |= bit;
+                else Read1 |= bit;
+            }
         }
-        if constexpr (WithReads) {
+        if constexpr (WithReads && !DynamicReadsOnly) {
             const uint64_t bit = uint64_t{1} << (idx & 63U);
             if (idx < 64U) Read0 |= bit;
             else Read1 |= bit;
@@ -1200,7 +2085,9 @@ struct FastContext {
         return RunStraightLineSlice(prog.Insts.data() + entryPoint, limit - entryPoint);
     }
 
-    [[nodiscard]] bool RunGeneral(const DecodedProgram& prog, uint32_t entryPoint) noexcept {
+    template <bool SingleOutput>
+    [[nodiscard]] bool RunGeneralImpl(const DecodedProgram& prog, uint32_t entryPoint,
+                                      uint8_t targetOutReg) noexcept {
         RingStack<CallEntry, 4> calls;
         RingStack<IfEntry, 8> ifs;
         RingStack<LoopEntry, 4> loops;
@@ -1208,9 +2095,19 @@ struct FastContext {
         const DecodedInst* const base = prog.Insts.data();
         const uint32_t codeSize = static_cast<uint32_t>(prog.Insts.size());
         uint32_t pc = entryPoint;
+        const uint32_t earlyExitMask =
+            SingleOutput ? ((uint32_t{1U} << targetOutReg) | (uint32_t{1U} << 16U)) : 0U;
+        const bool canEarlyExit = SingleOutput && prog.CanEarlyExitOutput;
 
         for (uint32_t step = 0; step < kMaximumSteps; ++step) {
             if (pc >= codeSize) [[unlikely]] return false;
+            if constexpr (SingleOutput) {
+                if (activeScopes == 0U && canEarlyExit &&
+                    (prog.ReachableOutWrites[pc] & earlyExitMask) == 0U &&
+                    step + prog.MaxRemainingSteps[pc] <= kMaximumSteps) {
+                    return true;
+                }
+            }
             const DecodedInst& inst = base[pc];
             const uint32_t next = pc + 1U;
             if (inst.Op <= DecodedOp::Nop) [[likely]] {
@@ -1353,6 +2250,15 @@ struct FastContext {
             }
         }
         return false;
+    }
+
+    [[nodiscard]] bool RunGeneral(const DecodedProgram& prog, uint32_t entryPoint) noexcept {
+        return RunGeneralImpl<false>(prog, entryPoint, 0U);
+    }
+
+    [[nodiscard]] bool RunGeneralForOutput(const DecodedProgram& prog, uint32_t entryPoint,
+                                           uint8_t targetOutReg) noexcept {
+        return RunGeneralImpl<true>(prog, entryPoint, targetOutReg);
     }
 };
 
@@ -1855,9 +2761,12 @@ inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input
     }
     auto& prog = PicaVertexProgramCpuDetail::GetDecodedProgram(
         input.Program, input.Swizzles, input.ProgramIdentity, input.SwizzleIdentity);
+    if (prog.UsedLoopIntMask != 0U) {
+        return nullptr;
+    }
     const uint16_t boolMask =
         prog.HasBranches ? PicaVertexProgramCpuDetail::PackBooleanUniformMask(*input.BooleanUniforms) : uint16_t{0U};
-    auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(prog, input.EntryPoint, boolMask);
+    auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(prog, input.EntryPoint, boolMask, nullptr);
     if (!variant.StraightLine || variant.HasMova) {
         return nullptr;
     }
@@ -1881,7 +2790,8 @@ inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input
         const uint16_t boolMask =
             prog.HasBranches ? PicaVertexProgramCpuDetail::PackBooleanUniformMask(*input.BooleanUniforms)
                              : uint16_t{0U};
-        auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(prog, input.EntryPoint, boolMask);
+        auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(
+            prog, input.EntryPoint, boolMask, input.IntegerUniforms);
         if (variant.StraightLine) [[likely]] {
             if (!variant.HasMova) {
                 if (!variant.StaticTaintReady) [[unlikely]] {
@@ -1924,7 +2834,8 @@ inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input
         return result;
     }
     const uint16_t boolMask = PicaVertexProgramCpuDetail::PackBooleanUniformMask(*input.BooleanUniforms);
-    const auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(prog, input.EntryPoint, boolMask);
+    const auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(
+        prog, input.EntryPoint, boolMask, input.IntegerUniforms);
     if (variant.StraightLine) [[likely]] {
         if (input.FloatUniformReads == nullptr) {
             PicaVertexProgramCpuDetail::FastContext<false> ctx(
@@ -1959,13 +2870,195 @@ inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input
     return result;
 }
 
+// Draw-scoped single-output evaluator: resolves DecodedProgram, FlatVariant
+// (including LOOP unrolling) and OutputSlice (including dead-IFC/CALLC/JMPC
+// pruning and static affine analysis) once per draw instead of once per vertex.
+// When the output slice has no MOVA, uniform read bits are folded once so each
+// vertex executes via FastContext<false>.
+class PicaVertexProgramOutputSession {
+  public:
+    PicaVertexProgramOutputSession() noexcept = default;
+    ~PicaVertexProgramOutputSession() noexcept { FlushReads(); }
+
+    PicaVertexProgramOutputSession(const PicaVertexProgramOutputSession&) = delete;
+    PicaVertexProgramOutputSession& operator=(const PicaVertexProgramOutputSession&) = delete;
+
+    [[nodiscard]] bool Init(const PicaVertexProgramCpuInput& input, uint8_t outputReg) {
+        FlushReads();
+        mProg = nullptr;
+        mSlice = nullptr;
+        mFloatUniforms = nullptr;
+        mIntegerUniforms = nullptr;
+        mBooleanUniforms = nullptr;
+        mFloatUniformReads = nullptr;
+        mRead0 = 0U;
+        mRead1 = 0U;
+        mStaticReadsPending = false;
+        mTrackDynamicReads = false;
+        if (outputReg >= 16U || input.FloatUniforms == nullptr || input.IntegerUniforms == nullptr ||
+            input.BooleanUniforms == nullptr || input.Program.empty() || input.Taint != nullptr) {
+            return false;
+        }
+        auto& prog = PicaVertexProgramCpuDetail::GetDecodedProgram(
+            input.Program, input.Swizzles, input.ProgramIdentity, input.SwizzleIdentity);
+        const uint16_t boolMask =
+            prog.HasBranches ? PicaVertexProgramCpuDetail::PackBooleanUniformMask(*input.BooleanUniforms)
+                             : uint16_t{0U};
+        auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(
+            prog, input.EntryPoint, boolMask, input.IntegerUniforms);
+        const auto& slice = PicaVertexProgramCpuDetail::GetOutputSlice(
+            prog, variant, input.IntegerUniforms, outputReg);
+        mProg = &prog;
+        mSlice = &slice;
+        mFloatUniforms = input.FloatUniforms;
+        mIntegerUniforms = input.IntegerUniforms;
+        mBooleanUniforms = input.BooleanUniforms;
+        mFloatUniformReads = input.FloatUniformReads;
+        mEntryPoint = input.EntryPoint;
+        mOutputReg = outputReg;
+        mGeneralTempMask =
+            PicaVertexProgramCpuDetail::FastContext<false>::TempMaskFromCount(prog.TempInitCount);
+        if (mFloatUniformReads != nullptr) {
+            if (slice.HasStraightLine) {
+                mStaticReadsPending = true;
+                mTrackDynamicReads = slice.HasMova;
+            } else {
+                mStaticReadsPending = false;
+                mTrackDynamicReads = true;
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool Eval(const std::array<std::array<float, 4>, 16>& inputs,
+                            std::array<float, 4>& outValue) noexcept {
+        if (mProg == nullptr || mSlice == nullptr) return false;
+        bool completed = false;
+        if (mSlice->HasStraightLine) [[likely]] {
+            if (mSlice->NeedsTargetZero) {
+                mOutputs[mOutputReg] = {};
+            }
+            if (mStaticReadsPending) {
+                mRead0 |= mSlice->StaticUniformReads[0];
+                mRead1 |= mSlice->StaticUniformReads[1];
+                mStaticReadsPending = false;
+            }
+            if (!mTrackDynamicReads) [[likely]] {
+                PicaVertexProgramCpuDetail::FastContext<false> ctx(
+                    inputs, *mFloatUniforms, *mIntegerUniforms, *mBooleanUniforms,
+                    mOutputs, mSlice->TempZeroMask);
+                completed = ctx.RunStraightLineSlice(mSlice->Insts.data(), mSlice->Insts.size());
+            } else {
+                PicaVertexProgramCpuDetail::FastContext<true, true> ctx(
+                    inputs, *mFloatUniforms, *mIntegerUniforms, *mBooleanUniforms,
+                    mOutputs, mSlice->TempZeroMask);
+                completed = ctx.RunStraightLineSlice(mSlice->Insts.data(), mSlice->Insts.size());
+                mRead0 |= ctx.Read0;
+                mRead1 |= ctx.Read1;
+                if (completed && mSlice->MovaIsUniformOnly) {
+                    mTrackDynamicReads = false;
+                }
+            }
+        } else {
+            mOutputs[mOutputReg] = {};
+            if (!mTrackDynamicReads) {
+                PicaVertexProgramCpuDetail::FastContext<false> ctx(
+                    inputs, *mFloatUniforms, *mIntegerUniforms, *mBooleanUniforms,
+                    mOutputs, mGeneralTempMask);
+                completed = ctx.RunGeneralForOutput(*mProg, mEntryPoint, mOutputReg);
+            } else {
+                PicaVertexProgramCpuDetail::FastContext<true> ctx(
+                    inputs, *mFloatUniforms, *mIntegerUniforms, *mBooleanUniforms,
+                    mOutputs, mGeneralTempMask);
+                completed = ctx.RunGeneralForOutput(*mProg, mEntryPoint, mOutputReg);
+                mRead0 |= ctx.Read0;
+                mRead1 |= ctx.Read1;
+            }
+        }
+        if (completed) {
+            outValue = mOutputs[mOutputReg];
+        }
+        return completed;
+    }
+
+    void FlushReads() noexcept {
+        if (mFloatUniformReads != nullptr && (mRead0 | mRead1) != 0U) {
+            (*mFloatUniformReads)[0] |= mRead0;
+            (*mFloatUniformReads)[1] |= mRead1;
+            mRead0 = 0U;
+            mRead1 = 0U;
+        }
+    }
+
+    [[nodiscard]] bool HasStraightLineSlice() const noexcept {
+        return mSlice != nullptr && mSlice->HasStraightLine;
+    }
+
+    [[nodiscard]] uint16_t LiveInputRegMask() const noexcept {
+        return HasStraightLineSlice() ? mSlice->InputRegMask : uint16_t{0xFFFFU};
+    }
+
+    [[nodiscard]] bool CanUseAffineBounds(const std::array<uint8_t, 4>& posComp) const noexcept {
+        if (!HasStraightLineSlice()) return false;
+        if (mSlice->HasMova && !mSlice->MovaIsUniformOnly) return false;
+        return mSlice->OutputClass[posComp[0]] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+               mSlice->OutputClass[posComp[1]] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+               mSlice->OutputClass[posComp[3]] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine;
+    }
+
+    [[nodiscard]] bool CanUseFixedAddrAffineBounds(const std::array<uint8_t, 4>& posComp) const noexcept {
+        if (!HasStraightLineSlice() || !mSlice->FixedAddrValid) return false;
+        return mSlice->FixedAddrClass[posComp[0]] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+               mSlice->FixedAddrClass[posComp[1]] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine &&
+               mSlice->FixedAddrClass[posComp[3]] <= PicaVertexProgramCpuDetail::PicaSliceValueClass::Affine;
+    }
+
+    [[nodiscard]] bool RefineAffineForDraw(
+        std::array<PicaVertexProgramCpuDetail::PicaSliceValueClass, 4>& outClass,
+        std::array<uint64_t, 4>& outDepMask,
+        std::array<uint64_t, 4>& outDupMask) const noexcept {
+        if (!HasStraightLineSlice() || mFloatUniforms == nullptr) return false;
+        return PicaVertexProgramCpuDetail::AnalyzeAffineSliceImpl<true, false>(
+            mSlice->Insts, mOutputReg, mFloatUniforms, outClass, outDepMask, outDupMask);
+    }
+
+    [[nodiscard]] bool RefineFixedAddrAffineForDraw(
+        std::array<PicaVertexProgramCpuDetail::PicaSliceValueClass, 4>& outClass,
+        std::array<uint64_t, 4>& outDepMask,
+        std::array<uint64_t, 4>& outDupMask) const noexcept {
+        if (!HasStraightLineSlice() || !mSlice->FixedAddrValid || mFloatUniforms == nullptr) return false;
+        return PicaVertexProgramCpuDetail::AnalyzeAffineSliceImpl<true, true>(
+            mSlice->Insts, mOutputReg, mFloatUniforms, outClass, outDepMask, outDupMask);
+    }
+
+    [[nodiscard]] const PicaVertexProgramCpuDetail::OutputSlice* Slice() const noexcept {
+        return mSlice;
+    }
+
+  private:
+    const PicaVertexProgramCpuDetail::DecodedProgram* mProg = nullptr;
+    const PicaVertexProgramCpuDetail::OutputSlice* mSlice = nullptr;
+    const std::array<std::array<float, 4>, 96>* mFloatUniforms = nullptr;
+    const std::array<std::array<uint8_t, 4>, 4>* mIntegerUniforms = nullptr;
+    const std::array<bool, 16>* mBooleanUniforms = nullptr;
+    std::array<uint64_t, 2>* mFloatUniformReads = nullptr;
+    uint32_t mEntryPoint = 0;
+    uint16_t mGeneralTempMask = 0xFFFFU;
+    uint8_t mOutputReg = 0;
+    bool mStaticReadsPending = false;
+    bool mTrackDynamicReads = false;
+    uint64_t mRead0 = 0;
+    uint64_t mRead1 = 0;
+    std::array<std::array<float, 4>, 16> mOutputs;
+};
+
 // Single-output specialization (for callers such as MeasureNdcUncached that
 // only read the position output register): runs the backward-sliced straight-line
-// instruction sequence for `outputReg` when boolean control flow flattens
-// statically, skipping dead outputs and unused 256-byte zero-initializations.
-// When FloatUniformReads is non-null, records the float uniform rows read by
-// the slice that computes `outputReg` (exact for any caller whose result only
-// depends on `outputReg`).
+// instruction sequence for `outputReg` when control flow flattens or dynamic
+// branches are proven dead for `outputReg`, skipping dead outputs and unused
+// 256-byte zero-initializations. When FloatUniformReads is non-null, records
+// the float uniform rows read by the slice that computes `outputReg` (exact
+// for any caller whose result only depends on `outputReg`).
 [[nodiscard]] inline bool EvaluatePicaVertexProgramOutputOnCpu(
     const PicaVertexProgramCpuInput& input, const std::array<std::array<float, 4>, 16>& inputs,
     uint8_t outputReg, std::array<float, 4>& outValue) {
@@ -1977,21 +3070,29 @@ inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input
         input.Program, input.Swizzles, input.ProgramIdentity, input.SwizzleIdentity);
     const uint16_t boolMask =
         prog.HasBranches ? PicaVertexProgramCpuDetail::PackBooleanUniformMask(*input.BooleanUniforms) : uint16_t{0U};
-    auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(prog, input.EntryPoint, boolMask);
+    auto& variant = PicaVertexProgramCpuDetail::GetFlatVariant(
+        prog, input.EntryPoint, boolMask, input.IntegerUniforms);
+    const auto& slice = PicaVertexProgramCpuDetail::GetOutputSlice(
+        prog, variant, input.IntegerUniforms, outputReg);
     std::array<std::array<float, 4>, 16> outputs;
-    if (variant.StraightLine) [[likely]] {
-        const auto& slice = PicaVertexProgramCpuDetail::GetOutputSlice(variant, outputReg);
+    if (slice.HasStraightLine) [[likely]] {
         if (slice.NeedsTargetZero) {
             outputs[outputReg] = {};
         }
         bool completed = false;
-        if (input.FloatUniformReads == nullptr) {
+        if (input.FloatUniformReads == nullptr || !slice.HasMova) {
+            if (input.FloatUniformReads != nullptr) {
+                (*input.FloatUniformReads)[0] |= slice.StaticUniformReads[0];
+                (*input.FloatUniformReads)[1] |= slice.StaticUniformReads[1];
+            }
             PicaVertexProgramCpuDetail::FastContext<false> ctx(
                 inputs, *input.FloatUniforms, *input.IntegerUniforms, *input.BooleanUniforms,
                 outputs, slice.TempZeroMask);
             completed = ctx.RunStraightLineSlice(slice.Insts.data(), slice.Insts.size());
         } else {
-            PicaVertexProgramCpuDetail::FastContext<true> ctx(
+            (*input.FloatUniformReads)[0] |= slice.StaticUniformReads[0];
+            (*input.FloatUniformReads)[1] |= slice.StaticUniformReads[1];
+            PicaVertexProgramCpuDetail::FastContext<true, true> ctx(
                 inputs, *input.FloatUniforms, *input.IntegerUniforms, *input.BooleanUniforms,
                 outputs, slice.TempZeroMask);
             completed = ctx.RunStraightLineSlice(slice.Insts.data(), slice.Insts.size());
@@ -2003,8 +3104,6 @@ inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input
         }
         return completed;
     }
-    // PICA200 output registers are write-only, so even on the RunGeneral fallback
-    // only the requested output register needs zero-initialization.
     outputs[outputReg] = {};
     const uint16_t tempMask =
         PicaVertexProgramCpuDetail::FastContext<false>::TempMaskFromCount(prog.TempInitCount);
@@ -2013,12 +3112,12 @@ inline bool EvaluateWithTaintStraightLine(const PicaVertexProgramCpuInput& input
         PicaVertexProgramCpuDetail::FastContext<false> ctx(
             inputs, *input.FloatUniforms, *input.IntegerUniforms, *input.BooleanUniforms,
             outputs, tempMask);
-        completed = ctx.RunGeneral(prog, input.EntryPoint);
+        completed = ctx.RunGeneralForOutput(prog, input.EntryPoint, outputReg);
     } else {
         PicaVertexProgramCpuDetail::FastContext<true> ctx(
             inputs, *input.FloatUniforms, *input.IntegerUniforms, *input.BooleanUniforms,
             outputs, tempMask);
-        completed = ctx.RunGeneral(prog, input.EntryPoint);
+        completed = ctx.RunGeneralForOutput(prog, input.EntryPoint, outputReg);
         (*input.FloatUniformReads)[0] |= ctx.Read0;
         (*input.FloatUniformReads)[1] |= ctx.Read1;
     }

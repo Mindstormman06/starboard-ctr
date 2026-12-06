@@ -1475,12 +1475,25 @@ void TestRandomEquivalenceAgainstReference() {
             inFast.EntryPoint = shader.EntryPoint;
             PicaVertexProgramCpuInput inRef = inFast;
 
+            auto sameFloatBits = [](float a, float b) noexcept -> bool {
+                if (std::isnan(a) && std::isnan(b)) return true;
+                return std::memcmp(&a, &b, sizeof(float)) == 0;
+            };
+            auto sameOutputs = [&](const std::array<Vec4, 16>& a, const std::array<Vec4, 16>& b) noexcept -> bool {
+                for (size_t reg = 0; reg < 16U; ++reg) {
+                    for (size_t comp = 0; comp < 4U; ++comp) {
+                        if (!sameFloatBits(a[reg][comp], b[reg][comp])) return false;
+                    }
+                }
+                return true;
+            };
+
             // 1. Plain evaluation.
             const auto resFast = EvaluatePicaVertexProgramOnCpu(inFast, v);
             const auto resRef = EvaluatePicaVertexProgramOnCpuReference(inRef, v);
             Require(resFast.Completed == resRef.Completed,
                     "Completed mismatch on plain run (prog " + std::to_string(progIdx) + ")");
-            Require(std::memcmp(&resFast.Outputs, &resRef.Outputs, sizeof(resFast.Outputs)) == 0,
+            Require(sameOutputs(resFast.Outputs, resRef.Outputs),
                     "Outputs bit-for-bit mismatch on plain run (prog " + std::to_string(progIdx) + ")");
 
             // 2. FloatUniformReads evaluation (seeded with non-zero bits to test additive OR).
@@ -1491,10 +1504,48 @@ void TestRandomEquivalenceAgainstReference() {
             const auto resReadsFast = EvaluatePicaVertexProgramOnCpu(inFast, v);
             const auto resReadsRef = EvaluatePicaVertexProgramOnCpuReference(inRef, v);
             Require(resReadsFast.Completed == resReadsRef.Completed && readsFast == readsRef &&
-                        std::memcmp(&resReadsFast.Outputs, &resReadsRef.Outputs, sizeof(resReadsFast.Outputs)) == 0,
+                        sameOutputs(resReadsFast.Outputs, resReadsRef.Outputs),
                     "FloatUniformReads or Outputs mismatch (prog " + std::to_string(progIdx) + ")");
 
-            // 3. Taint + FloatUniformReads evaluation (every 4th trial to keep test runtime ~0.2 s).
+            // 3. Single-output session & EvaluatePicaVertexProgramOutputOnCpu equivalence.
+            {
+                const uint8_t targetReg = static_cast<uint8_t>(trial & 7U);
+                std::array<uint64_t, 2> outReads{};
+                PicaVertexProgramCpuInput outIn = inFast;
+                outIn.Taint = nullptr;
+                outIn.FloatUniformReads = &outReads;
+                Sm3dlNativeGame::PicaVertexProgramOutputSession session;
+                Require(session.Init(outIn, targetReg), "output session init failed");
+                Vec4 sessVal{};
+                const bool sessOk = session.Eval(v, sessVal);
+                session.FlushReads();
+                Require(sessOk == resRef.Completed,
+                        "OutputSession Completed mismatch (prog " + std::to_string(progIdx) + ")");
+                if (sessOk) {
+                    for (size_t c = 0; c < 4U; ++c) {
+                        Require(sameFloatBits(sessVal[c], resRef.Outputs[targetReg][c]),
+                                "OutputSession value mismatch (prog " + std::to_string(progIdx) +
+                                    " reg " + std::to_string(targetReg) + ")");
+                    }
+                    // Slice reads must be a subset of full-program reads.
+                    Require((outReads[0] & ~readsRef[0]) == 0U && (outReads[1] & ~readsRef[1]) == 0U,
+                            "OutputSession recorded unread uniform bit (prog " + std::to_string(progIdx) + ")");
+                }
+                Vec4 directVal{};
+                outIn.FloatUniformReads = nullptr;
+                const bool directOk = Sm3dlNativeGame::EvaluatePicaVertexProgramOutputOnCpu(
+                    outIn, v, targetReg, directVal);
+                Require(directOk == resRef.Completed,
+                        "EvaluatePicaVertexProgramOutputOnCpu Completed mismatch");
+                if (directOk) {
+                    for (size_t c = 0; c < 4U; ++c) {
+                        Require(sameFloatBits(directVal[c], resRef.Outputs[targetReg][c]),
+                                "EvaluatePicaVertexProgramOutputOnCpu value mismatch");
+                    }
+                }
+            }
+
+            // 4. Taint + FloatUniformReads evaluation (every 4th trial to keep test runtime ~0.2 s).
             if ((trial & 3U) == 0U) {
                 Sm3dlNativeGame::PicaVertexProgramCpuTaint taintFast;
                 Sm3dlNativeGame::PicaVertexProgramCpuTaint taintRef;
@@ -1504,7 +1555,7 @@ void TestRandomEquivalenceAgainstReference() {
                 const auto resTaintFast = EvaluatePicaVertexProgramOnCpu(inFast, v);
                 const auto resTaintRef = EvaluatePicaVertexProgramOnCpuReference(inRef, v);
                 Require(resTaintFast.Completed == resTaintRef.Completed && readsFast == readsRef &&
-                            std::memcmp(&resTaintFast.Outputs, &resTaintRef.Outputs, sizeof(resTaintFast.Outputs)) == 0 &&
+                            sameOutputs(resTaintFast.Outputs, resTaintRef.Outputs) &&
                             std::memcmp(&taintFast, &taintRef, sizeof(taintFast)) == 0,
                         "Taint bit-for-bit mismatch (prog " + std::to_string(progIdx) + ")");
             }
@@ -1802,6 +1853,295 @@ void TestStaticFlatteningAndOutputSlice() {
     }
 }
 
+void TestLoopUnrollingDeadBranchSlicingAndAffine() {
+    using namespace PicaVertexProgramTestAssembler;
+    using Sm3dlNativeGame::PicaVertexProgramCpuDetail::PicaSliceValueClass;
+
+    auto verifyAllOutputsAgainstRef = [](const Shader& sh, std::string_view label,
+                                         uint8_t checkCount = 4U) {
+        std::array<uint64_t, 2> refReads{};
+        PicaVertexProgramCpuInput refInp;
+        refInp.Program = sh.Code;
+        refInp.Swizzles = sh.Descriptors;
+        refInp.FloatUniforms = &sh.Floats;
+        refInp.IntegerUniforms = &sh.Integers;
+        refInp.BooleanUniforms = &sh.Booleans;
+        refInp.EntryPoint = sh.EntryPoint;
+        refInp.FloatUniformReads = &refReads;
+        const auto ref = ReferenceEvaluator::EvaluatePicaVertexProgramOnCpuReference(refInp, sh.Inputs);
+        std::array<uint64_t, 2> fastReads{};
+        PicaVertexProgramCpuInput inp = refInp;
+        inp.FloatUniformReads = &fastReads;
+        const auto fast = EvaluatePicaVertexProgramOnCpu(inp, sh.Inputs);
+        Require(fast.Completed == ref.Completed, std::string(label) + ": completion mismatch");
+        if (!ref.Completed) return;
+        Require(fastReads == refReads, std::string(label) + ": full-eval read mask mismatch");
+        for (uint8_t o = 0U; o < checkCount; ++o) {
+            RequireVector(fast.Outputs[o], ref.Outputs[o],
+                          std::string(label) + ": full output mismatch o" + std::to_string(o));
+            std::array<uint64_t, 2> singleReads{};
+            inp.FloatUniformReads = &singleReads;
+            Vec4 singleOut{};
+            Require(Sm3dlNativeGame::EvaluatePicaVertexProgramOutputOnCpu(inp, sh.Inputs, o, singleOut),
+                    std::string(label) + ": single-output failed");
+            RequireVector(singleOut, ref.Outputs[o],
+                          std::string(label) + ": single-output mismatch o" + std::to_string(o));
+            std::array<uint64_t, 2> sessReads{};
+            inp.FloatUniformReads = &sessReads;
+            Sm3dlNativeGame::PicaVertexProgramOutputSession session;
+            Require(session.Init(inp, o), std::string(label) + ": session init failed");
+            Vec4 sessOut{};
+            Require(session.Eval(sh.Inputs, sessOut), std::string(label) + ": session eval failed");
+            session.FlushReads();
+            RequireVector(sessOut, ref.Outputs[o],
+                          std::string(label) + ": session output mismatch o" + std::to_string(o));
+            Require(sessReads == singleReads,
+                    std::string(label) + ": session read mask diverged from single-output");
+        }
+    };
+
+    // 1. LOOP unrolling with multiple IntegerUniforms, nested LOOP, unconditional BREAK,
+    //    aL >= 128 wrap, and out-of-range resolvedIdx >= 96 fallback.
+    {
+        Shader sh;
+        sh.Inputs[0] = {1.0F, 2.0F, 3.0F, 1.0F};
+        for (uint32_t i = 0; i < 16U; ++i) {
+            sh.Floats[i] = {static_cast<float>(i + 1U), -0.5F * static_cast<float>(i), 0.25F, 1.0F};
+        }
+        const uint32_t dAll = sh.Desc("xyzw");
+        sh.Code = {
+            F1(MOV, R(0), V(0), 0, dAll),
+            F3(LOOP, 3, 0, 0),
+            F1(ADD, R(0), C(0), R(0), dAll, 3), // c[0 + aL]
+            F2(NOP, 0, 0),
+            F1(MOV, O(0), R(0), 0, dAll),
+            F2(END, 0, 0),
+        };
+        // Cache keying across different i0 count/start/step values.
+        const std::array<std::array<uint8_t, 4>, 4> intCases{{
+            {0U, 0U, 1U, 0U},
+            {3U, 1U, 2U, 0U},
+            {2U, 127U, 1U, 0U}, // wraps aL across 128 -> offset clamped to 0 in hardware
+            {2U, 95U, 1U, 0U},  // hits idx == 96 -> clean fallback to RunGeneral
+        }};
+        for (size_t c = 0; c < intCases.size(); ++c) {
+            sh.Integers[0] = intCases[c];
+            verifyAllOutputsAgainstRef(sh, "loop-unroll-case-" + std::to_string(c), 2U);
+        }
+    }
+    // Nested LOOP + unconditional BREAK.
+    {
+        Shader sh;
+        sh.Inputs[0] = {0.5F, -1.0F, 2.0F, 1.0F};
+        sh.Integers[0] = {2U, 0U, 1U, 0U};
+        sh.Integers[1] = {3U, 4U, 1U, 0U};
+        for (uint32_t i = 0; i < 12U; ++i) sh.Floats[i] = {0.1F * static_cast<float>(i + 1U), 0.2F, 0.3F, 0.4F};
+        const uint32_t dAll = sh.Desc("xyzw");
+        sh.Code = {
+            F1(MOV, R(0), V(0), 0, dAll),
+            F3(LOOP, 6, 0, 0),                     // outer i0: pc 2..6
+            F1(ADD, R(0), C(0), R(0), dAll, 3),    // c[0 + outer_aL]
+            F3(LOOP, 5, 0, 1),                     // inner i1: pc 4..5
+            F1(ADD, R(0), C(0), R(0), dAll, 3),    // c[0 + inner_aL]
+            F2(BREAK, 0, 0),                       // breaks inner loop immediately
+            F1(ADD, R(0), C(1), R(0), dAll, 3),    // outer_aL restored after inner pop
+            F1(MOV, O(0), R(0), 0, dAll),
+            F2(END, 0, 0),
+        };
+        verifyAllOutputsAgainstRef(sh, "nested-loop-break", 2U);
+    }
+
+    // 2. Dead IFC / CALLC / JMPC pruning for o0 slice, plus live-IFC rejection and
+    //    outer-CALL scope-boundary collision safety.
+    {
+        Shader sh;
+        sh.Inputs[0] = {10.0F, 20.0F, 0.0F, 1.0F};
+        sh.Inputs[1] = {-1.0F, 2.0F, 0.5F, 1.0F};
+        sh.Floats[0] = {0.0F, 0.0F, 0.0F, 1.0F};
+        sh.Floats[1] = {1.0F, 2.0F, 3.0F, 4.0F};
+        sh.Floats[2] = {5.0F, 6.0F, 7.0F, 8.0F};
+        const uint32_t dAll = sh.Desc("xyzw");
+        // o0 only depends on v0 + c0; dead IFC, CALLC, and JMPC only write o1/r5.
+        sh.Code = {
+            F1(ADD, O(0), C(0), V(0), dAll),             // 0: o0 = c0 + v0
+            Cmp(C(0), V(1), LT, EQ, dAll),               // 1
+            F2(IFC, 5, 2, CondX, true, false),           // 2: then 3..4, else 5..6 -> end 7
+            F1(MOV, R(5), C(1), 0, dAll),                // 3
+            F1(MOV, O(1), R(5), 0, dAll),                // 4
+            F1(MOV, R(5), C(2), 0, dAll),                // 5
+            F1(MOV, O(1), R(5), 0, dAll),                // 6
+            F2(CALLC, 12, 2, CondX, true, false),        // 7: calls 12..13 (writes r6, o2)
+            F2(JMPC, 10, 0, CondX, true, false),         // 8: skips 9 (writes o1)
+            F1(ADD, O(1), C(1), R(5), dAll),             // 9
+            F2(END, 0, 0),                               // 10
+            F2(NOP, 0, 0),                               // 11
+            F1(MOV, R(6), C(2), 0, dAll),                // 12
+            F1(MOV, O(2), R(6), 0, dAll),                // 13
+        };
+        verifyAllOutputsAgainstRef(sh, "dead-ifc-callc-jmpc-true", 3U);
+        sh.Inputs[1] = {5.0F, 2.0F, 0.5F, 1.0F};
+        verifyAllOutputsAgainstRef(sh, "dead-ifc-callc-jmpc-false", 3U);
+
+        PicaVertexProgramCpuInput inp;
+        inp.Program = sh.Code;
+        inp.Swizzles = sh.Descriptors;
+        inp.FloatUniforms = &sh.Floats;
+        inp.IntegerUniforms = &sh.Integers;
+        inp.BooleanUniforms = &sh.Booleans;
+        Sm3dlNativeGame::PicaVertexProgramOutputSession s0;
+        Require(s0.Init(inp, 0U) && s0.HasStraightLineSlice(),
+                "dead IFC/CALLC/JMPC must produce a straight-line o0 slice");
+        Sm3dlNativeGame::PicaVertexProgramOutputSession s1;
+        Require(s1.Init(inp, 1U) && !s1.HasStraightLineSlice(),
+                "live IFC writing o1 must not flatten into a straight-line slice");
+    }
+
+    // Outer CALL scope-boundary collision: IFC inside CALL ends at exact CALL EndAddress (pc 5).
+    // Hardware pops IFC on then-branch without closing CALL, continuing to pc 5 instead of returning!
+    {
+        Shader sh;
+        sh.Inputs[0] = {1.0F, 2.0F, 3.0F, 1.0F};
+        sh.Floats[0] = {0.0F, 0.0F, 0.0F, 0.0F};
+        sh.Floats[1] = {9.0F, 8.0F, 7.0F, 6.0F};
+        sh.Floats[2] = {3.0F, 4.0F, 5.0F, 6.0F};
+        const uint32_t dAll = sh.Desc("xyzw");
+        sh.Code = {
+            F2(CALL, 3, 3),                              // 0: call 3..5, return to 1
+            F1(MOV, O(0), C(1), 0, dAll),                // 1
+            F2(END, 0, 0),                               // 2
+            Cmp(C(0), V(0), LT, EQ, dAll),               // 3: inside CALL (3..5)
+            F2(IFC, 6, 0, CondX, true, false),           // 4: then 5..5, else=6, end=6 (touches CALL end=6!)
+            F1(MOV, O(1), C(0), 0, dAll),                // 5: last inst of CALL
+            F1(MOV, O(0), C(2), 0, dAll),                // 6: reached if CALL wasn't popped
+            F2(END, 0, 0),                               // 7
+        };
+        verifyAllOutputsAgainstRef(sh, "ifc-outer-call-boundary-true", 2U);
+        sh.Inputs[0] = {-1.0F, 2.0F, 3.0F, 1.0F};
+        verifyAllOutputsAgainstRef(sh, "ifc-outer-call-boundary-false", 2U);
+    }
+
+    // 3. RunGeneralForOutput early exit: live IFC writes o0 early, followed by heavy
+    //    trailing IFC/LOOP only writing o1.
+    {
+        Shader sh;
+        sh.Inputs[0] = {2.0F, 3.0F, 4.0F, 1.0F};
+        sh.Floats[0] = {0.0F, 0.0F, 0.0F, 1.0F};
+        sh.Floats[1] = {1.0F, 1.0F, 1.0F, 1.0F};
+        sh.Floats[2] = {2.0F, 2.0F, 2.0F, 1.0F};
+        const uint32_t dAll = sh.Desc("xyzw");
+        sh.Code = {
+            Cmp(C(0), V(0), LT, EQ, dAll),               // 0
+            F2(IFC, 3, 1, CondX, true, false),           // 1: live IFC writing o0
+            F1(ADD, O(0), C(1), V(0), dAll),             // 2
+            F1(ADD, O(0), C(2), V(0), dAll),             // 3
+            F2(IFC, 6, 1, CondX, true, false),           // 4: trailing dead IFC for o0
+            F1(MOV, O(1), C(1), 0, dAll),                // 5
+            F1(MOV, O(1), C(2), 0, dAll),                // 6
+            F2(END, 0, 0),                               // 7
+        };
+        verifyAllOutputsAgainstRef(sh, "general-early-exit-true", 2U);
+        sh.Inputs[0] = {-2.0F, 3.0F, 4.0F, 1.0F};
+        verifyAllOutputsAgainstRef(sh, "general-early-exit-false", 2U);
+    }
+
+    // 4. Affine + Draw-time zero refinement + FixedAddr analysis + DynamicReadsOnly MOVA session.
+    {
+        // 4a: DP4 4x4 projection (ortho vs perspective refinement).
+        Shader dp4;
+        dp4.Inputs[0] = {10.0F, 20.0F, 0.5F, 1.0F};
+        dp4.Floats[0] = {0.0F, -1.0F / 120.0F, 0.0F, 1.0F};
+        dp4.Floats[1] = {-1.0F / 160.0F, 0.0F, 0.0F, 1.0F};
+        dp4.Floats[2] = {0.0F, 0.0F, 1.0F, 0.0F};
+        dp4.Floats[3] = {0.0F, 0.0F, 0.0F, 1.0F};
+        const uint32_t dx = dp4.Desc("x", "xyzw", "xyzw");
+        const uint32_t dy = dp4.Desc("y", "xyzw", "xyzw");
+        const uint32_t dz = dp4.Desc("z", "xyzw", "xyzw");
+        const uint32_t dw = dp4.Desc("w", "xyzw", "xyzw");
+        dp4.Code = {
+            F1(DP4, O(0), C(0), V(0), dx),
+            F1(DP4, O(0), C(1), V(0), dy),
+            F1(DP4, O(0), C(2), V(0), dz),
+            F1(DP4, O(0), C(3), V(0), dw),
+            F2(END, 0, 0),
+        };
+        PicaVertexProgramCpuInput inp;
+        inp.Program = dp4.Code;
+        inp.Swizzles = dp4.Descriptors;
+        inp.FloatUniforms = &dp4.Floats;
+        inp.IntegerUniforms = &dp4.Integers;
+        inp.BooleanUniforms = &dp4.Booleans;
+        Sm3dlNativeGame::PicaVertexProgramOutputSession sess;
+        Require(sess.Init(inp, 0U) && sess.CanUseAffineBounds({0U, 1U, 2U, 3U}),
+                "DP4 projection must be statically affine-eligible");
+        std::array<PicaSliceValueClass, 4> cls{};
+        std::array<uint64_t, 4> dep{}, dup{};
+        Require(sess.RefineAffineForDraw(cls, dep, dup), "ortho DP4 refinement failed");
+        Require(cls[3] == PicaSliceValueClass::Affine && dep[3] == (uint64_t{1} << 3U),
+                "ortho DP4 w must refine to depend solely on v0.w");
+        Require(dep[0] == ((uint64_t{1} << 1U) | (uint64_t{1} << 3U)) &&
+                    dep[1] == ((uint64_t{1} << 0U) | (uint64_t{1} << 3U)),
+                "ortho DP4 x/y must refine to single separable input axis plus v0.w");
+        // Perspective c3 = (0, 0, -1, 0): w stays Affine depending on v0.z.
+        dp4.Floats[3] = {0.0F, 0.0F, -1.0F, 0.0F};
+        Require(sess.RefineAffineForDraw(cls, dep, dup), "persp DP4 refinement failed");
+        Require(cls[3] == PicaSliceValueClass::Affine && dep[3] == (uint64_t{1} << 2U),
+                "perspective DP4 w must stay Affine depending on v0.z");
+
+        // 4b: Quadratic MUL (v0.x * v0.x) must be classified NonAffine.
+        Shader quad;
+        const uint32_t dAll = quad.Desc("xyzw");
+        quad.Code = {
+            F1(MUL, O(0), V(0), V(0), dAll),
+            F2(END, 0, 0),
+        };
+        inp.Program = quad.Code;
+        inp.Swizzles = quad.Descriptors;
+        inp.FloatUniforms = &quad.Floats;
+        Require(sess.Init(inp, 0U) && !sess.CanUseAffineBounds({0U, 1U, 2U, 3U}),
+                "quadratic MUL must not be classified Affine");
+
+        // 4c: Input-driven MOVA sprite shader (MakeDraw shape) -> CanUseFixedAddrAffineBounds +
+        //     DynamicReadsOnly exact read mask across multiple vertices.
+        Shader mova;
+        mova.Floats[1] = {-1.0F / 120.0F, 1.0F, -1.0F / 160.0F, 1.0F};
+        mova.Floats[2] = {0.0F, 0.0F, 0.5F, 1.0F};
+        mova.Floats[8] = {10.0F, 20.0F, 80.0F, 40.0F};
+        mova.Floats[9] = {100.0F, 50.0F, 60.0F, 30.0F};
+        const uint32_t dm0 = mova.Desc("x", "zzzz");
+        const uint32_t dm1 = mova.Desc("xyzw");
+        const uint32_t dm2 = mova.Desc("xy", "xyzw", "zwzw", "xyzw");
+        const uint32_t dm3 = mova.Desc("xy", "yxyx", "xzxz", "ywyw");
+        const uint32_t dm4 = mova.Desc("zw");
+        mova.Code = {
+            F1(MOVA, 0, V(0), 0, dm0),
+            F1(MOV, R(1), C(8), 0, dm1, A0X),
+            Mad(R(0), V(0), R(1), R(1), dm2),
+            F1(MOV, R(3), C(1), 0, dm1),
+            Mad(O(0), R(0), C(1), R(3), dm3),
+            F1(MOV, O(0), C(2), 0, dm4),
+            F2(END, 0, 0),
+        };
+        std::array<uint64_t, 2> sessReads{};
+        inp.Program = mova.Code;
+        inp.Swizzles = mova.Descriptors;
+        inp.FloatUniforms = &mova.Floats;
+        inp.FloatUniformReads = &sessReads;
+        Require(sess.Init(inp, 0U) && !sess.CanUseAffineBounds({0U, 1U, 2U, 3U}) &&
+                    sess.CanUseFixedAddrAffineBounds({0U, 1U, 2U, 3U}),
+                "MOVA sprite shader must be FixedAddr affine-eligible");
+        Vec4 outA{}, outB{};
+        mova.Inputs[0] = {0.0F, 0.0F, 0.0F, 1.0F};
+        Require(sess.Eval(mova.Inputs, outA), "MOVA session eval A failed");
+        mova.Inputs[0] = {1.0F, 1.0F, 1.0F, 1.0F};
+        Require(sess.Eval(mova.Inputs, outB), "MOVA session eval B failed");
+        sess.FlushReads();
+        const uint64_t expectedReads =
+            (uint64_t{1} << 1U) | (uint64_t{1} << 2U) | (uint64_t{1} << 8U) | (uint64_t{1} << 9U);
+        Require(sessReads[0] == expectedReads && sessReads[1] == 0ULL,
+                "DynamicReadsOnly MOVA session recorded wrong read mask");
+    }
+}
+
 int main() {
     TestEncoders();
     TestBinaryArithmetic();
@@ -1822,6 +2162,7 @@ int main() {
     TestRandomEquivalenceAgainstReference();
     TestProgramIdentityCache();
     TestStaticFlatteningAndOutputSlice();
+    TestLoopUnrollingDeadBranchSlicingAndAffine();
     std::cout << "sm3dl_pica_vertex_program_cpu_tests: ok\n";
     return 0;
 }
