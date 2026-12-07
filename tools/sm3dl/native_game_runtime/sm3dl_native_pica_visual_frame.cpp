@@ -63,6 +63,19 @@ constexpr uint64_t kFnvPrime2 = FnvPrimePow(2U);
 constexpr uint64_t kFnvPrime4 = FnvPrimePow(4U);
 constexpr uint64_t kFnvPrime8 = FnvPrimePow(8U);
 
+// Tag bit 63 to keep Sm3dlPicaTemporalVertexProgram::InstanceId disjoint from
+// Sm3dlPicaSharedArray::MutationIdentity() in the thread-local CPU program cache.
+constexpr uint64_t kTemporalProgramIdentityTag = uint64_t{1} << 63U;
+
+[[nodiscard]] inline uint64_t TemporalProgramCpuIdentity(
+    const Sm3dlPicaTemporalVertexProgram& program) noexcept {
+    if (program.InstanceId == 0U ||
+        (program.InstanceId & kTemporalProgramIdentityTag) != 0U) {
+        return 0U;
+    }
+    return kTemporalProgramIdentityTag | program.InstanceId;
+}
+
 template <typename Value>
 __attribute__((always_inline)) inline void HashValue(uint64_t& hash, const Value& value) noexcept {
     static_assert(std::is_trivially_copyable_v<Value>);
@@ -7245,6 +7258,9 @@ void InterpolateVisualVertexUniforms(
                             PicaVertexProgramCpuInput cpuIn{};
                             cpuIn.Program = *currentProgram->ProgramWords;
                             cpuIn.Swizzles = *currentProgram->SwizzleWords;
+                            const uint64_t progId = TemporalProgramCpuIdentity(*currentProgram);
+                            cpuIn.ProgramIdentity = progId;
+                            cpuIn.SwizzleIdentity = progId;
                             cpuIn.FloatUniforms = &after;
                             cpuIn.IntegerUniforms = &ints;
                             cpuIn.BooleanUniforms = &bools;
@@ -7401,11 +7417,14 @@ void InterpolateVisualVertexUniforms(
                             }
                         }
 
+                        const uint64_t progId = TemporalProgramCpuIdentity(*currentProgram);
                         const auto evalAt = [&](const std::array<std::array<float, 4>, 96>& floats,
                                                 const std::array<std::array<float, 4>, 16>& verts) {
                             PicaVertexProgramCpuInput cpuIn{};
                             cpuIn.Program = *currentProgram->ProgramWords;
                             cpuIn.Swizzles = *currentProgram->SwizzleWords;
+                            cpuIn.ProgramIdentity = progId;
+                            cpuIn.SwizzleIdentity = progId;
                             cpuIn.FloatUniforms = &floats;
                             cpuIn.IntegerUniforms = &ints;
                             cpuIn.BooleanUniforms = &bools;
@@ -8460,6 +8479,9 @@ uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
     PicaVertexProgramCpuInput cpuIn{};
     cpuIn.Program = *program->ProgramWords;
     cpuIn.Swizzles = *program->SwizzleWords;
+    const uint64_t progId = TemporalProgramCpuIdentity(*program);
+    cpuIn.ProgramIdentity = progId;
+    cpuIn.SwizzleIdentity = progId;
     cpuIn.FloatUniforms = &draw.VertexShader.Uniforms.Floats;
     cpuIn.IntegerUniforms = &ints;
     cpuIn.BooleanUniforms = &bools;
