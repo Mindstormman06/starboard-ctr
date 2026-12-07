@@ -699,6 +699,9 @@ int main(int argc, char** argv) {
     // order got their own rule (camera rows only, WeakPairPolicy in
     // sm3dl_native_pica_visual_frame.cpp): compare with that rule off.
     setenv("SM3DL_INTERP_WEAK_PAIRS", "0", 1);
+    // Nor does it know the last pairing pass for draws left without a partner
+    // (B48, on by default since the course sweeps sw84on/sw84off).
+    setenv("SM3DL_INTERP_PLACE_FINAL", "0", 1);
     if (argc > 1 && std::string_view(argv[1]) == "--bench") {
         const size_t frames = argc > 2 ? static_cast<size_t>(std::strtoul(argv[2], nullptr, 10)) : 300U;
         Bench(200, frames);
