@@ -1,0 +1,1156 @@
+#include "sm3dl_whole_aot_asm_helpers.h"
+#include "sm3dl_native_a32_memory.h"
+
+#include <atomic>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+
+namespace Sm3dlNativeGame::GeneratedWholeAot {
+
+Sm3dlWholeAotFlow ExecuteSm3dlWholeAotIndirect(
+    uint32_t pc, Sm3dlWholeAotFrame& frame,
+    Sm3dlWholeAotContext& context, Sm3dlAotArchitecturalState& state);
+
+} // namespace Sm3dlNativeGame::GeneratedWholeAot
+
+namespace Sm3dlNativeGame {
+namespace a32 = sm3dl::recomp::a32;
+
+// Compile-time ABI contract checked against the fixed offsets emitted by
+// tools/sm3dl/native_a32_runtime/whole_aot_aarch64_asm.py.
+#if defined(__aarch64__)
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
+static_assert(sizeof(Sm3dlWholeAotFlow) == 16U);
+static_assert(offsetof(Sm3dlWholeAotFlow, Kind) == 0U);
+static_assert(offsetof(Sm3dlWholeAotFlow, Pc) == 4U);
+static_assert(offsetof(Sm3dlWholeAotFlow, Detail) == 8U);
+static_assert(offsetof(Sm3dlAotArchitecturalState, R) == 0U);
+static_assert(offsetof(Sm3dlAotArchitecturalState, Flags) == 60U);
+static_assert(sizeof(Sm3dlAotLazyFlags) == 4U);
+static_assert(sizeof(Sm3dlAotArchitecturalState) == 80U);
+static_assert(offsetof(Sm3dlWholeAotFrame, Guest) == 0U);
+static_assert(sizeof(Sm3dlAsmRead64Result) == 16U);
+static_assert(offsetof(Sm3dlAsmRead64Result, Value) == 0U);
+static_assert(offsetof(Sm3dlAsmRead64Result, Ok) == 8U);
+static_assert(offsetof(Sm3dlAsmRead64Result, FaultAddress) == 12U);
+static_assert(offsetof(Sm3dlWholeAotContext, Memory) == 0U);
+static_assert(offsetof(Sm3dlWholeAotContext, Stats) == 16U);
+static_assert(offsetof(Sm3dlWholeAotStats, DirectCalls) == 8U);
+static_assert(offsetof(Sm3dlWholeAotContext, BlocksRemaining) == 76U);
+static_assert(offsetof(Sm3dlWholeAotContext, BlockBudget) == 80U);
+static_assert(offsetof(Sm3dlWholeAotContext, BlockEntryGate) == 88U);
+static_assert(offsetof(a32::GuestState, r) == 0U);
+static_assert(offsetof(a32::GuestState, cpsr) == 64U);
+static_assert(offsetof(a32::GuestState, fpscr) == 68U);
+static_assert(offsetof(a32::GuestState, thread_pointer) == 72U);
+static_assert(offsetof(a32::GuestState, vfp) == 76U);
+static_assert(offsetof(a32::GuestState, exclusive_address) == 204U);
+static_assert(offsetof(a32::GuestState, exclusive_token) == 208U);
+static_assert(offsetof(a32::GuestState, exclusive_size) == 216U);
+static_assert(offsetof(a32::GuestState, exclusive_valid) == 217U);
+static_assert(NativeA32Memory::WriteObservationAbiVersion() == 3U);
+#if !defined(_GLIBCXX_DEBUG)
+static_assert(sizeof(NativeA32Memory) == 33248U);
+#endif
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+#endif
+
+namespace {
+
+inline uint32_t ReadCoreReg(const Sm3dlAotArchitecturalState& state,
+                            uint32_t reg, uint32_t pc) noexcept {
+    return reg == 15U ? (pc + 8U) : state.R[reg];
+}
+
+inline uint32_t VfpLane(uint32_t raw, uint32_t regShift, uint32_t extBit) noexcept {
+    return (((raw >> regShift) & 0xFU) * 2U) + ((raw >> extBit) & 1U);
+}
+
+inline bool VfpBinary64Supported(uint32_t raw) noexcept {
+    if ((raw & 0xF0000000U) == 0xF0000000U) {
+        return false;
+    }
+    const uint32_t ternary = raw & 0x0FB00F50U;
+    if (ternary == 0x0E000B00U || ternary == 0x0E000B40U ||
+        ternary == 0x0E200B00U || ternary == 0x0E300B00U ||
+        ternary == 0x0E300B40U || ternary == 0x0E800B00U) {
+        return (raw & ((1U << 22U) | (1U << 7U) | (1U << 5U))) == 0U;
+    }
+    const uint32_t unary = raw & 0x0FBF0FD0U;
+    if (unary == 0x0EB10B40U || unary == 0x0EB10BC0U ||
+        unary == 0x0EB40B40U || unary == 0x0EB40BC0U) {
+        return (raw & ((1U << 22U) | (1U << 5U))) == 0U;
+    }
+    if (unary == 0x0EB80BC0U || unary == 0x0EB70AC0U) {
+        return (raw & (1U << 22U)) == 0U;
+    }
+    if (unary == 0x0EBD0BC0U || unary == 0x0EBC0BC0U || unary == 0x0EB70BC0U) {
+        return (raw & (1U << 5U)) == 0U;
+    }
+    return false;
+}
+
+inline Sm3dlWholeAotFlow FlowOk() noexcept {
+    return {Sm3dlWholeAotFlowKind::Returned, 0U, 0U};
+}
+
+} // namespace
+} // namespace Sm3dlNativeGame
+
+using namespace Sm3dlNativeGame;
+namespace a32 = sm3dl::recomp::a32;
+
+extern "C" {
+
+uint64_t sm3dl_asm_read8(const NativeA32Memory* memory, uint32_t address) {
+    uint8_t value = 0U;
+    if (!memory->ReadFast<uint8_t>(address, &value)) {
+        return 0ULL;
+    }
+    return (UINT64_C(1) << 32U) | static_cast<uint64_t>(value);
+}
+
+uint64_t sm3dl_asm_read16(const NativeA32Memory* memory, uint32_t address) {
+    uint16_t value = 0U;
+    if (!memory->ReadFast<uint16_t>(address, &value)) {
+        return 0ULL;
+    }
+    return (UINT64_C(1) << 32U) | static_cast<uint64_t>(value);
+}
+
+uint64_t sm3dl_asm_read32(const NativeA32Memory* memory, uint32_t address) {
+    uint32_t value = 0U;
+    if (!memory->ReadFast<uint32_t>(address, &value)) {
+        return 0ULL;
+    }
+    return (UINT64_C(1) << 32U) | static_cast<uint64_t>(value);
+}
+
+Sm3dlAsmRead64Result sm3dl_asm_read64(const NativeA32Memory* memory, uint32_t address) {
+    Sm3dlAsmRead64Result out{};
+    out.FaultAddress = address;
+    if (memory->ReadFast<uint64_t>(address, &out.Value, &out.FaultAddress)) {
+        out.Ok = 1U;
+    }
+    return out;
+}
+
+uint32_t sm3dl_asm_write8(NativeA32Memory* memory, uint32_t address, uint32_t value) {
+    return memory->WriteFast<uint8_t>(address, static_cast<uint8_t>(value)) ? 1U : 0U;
+}
+
+uint32_t sm3dl_asm_write16(NativeA32Memory* memory, uint32_t address, uint32_t value) {
+    return memory->WriteFast<uint16_t>(address, static_cast<uint16_t>(value)) ? 1U : 0U;
+}
+
+uint32_t sm3dl_asm_write32(NativeA32Memory* memory, uint32_t address, uint32_t value) {
+    return memory->WriteFast<uint32_t>(address, value) ? 1U : 0U;
+}
+
+uint64_t sm3dl_asm_write64(NativeA32Memory* memory, uint32_t address, uint64_t value) {
+    uint32_t faultAddress = address;
+    if (!memory->WriteFast<uint64_t>(address, value, &faultAddress)) {
+        return static_cast<uint64_t>(faultAddress);
+    }
+    return UINT64_C(1) << 32U;
+}
+
+uint64_t sm3dl_asm_ldm(const NativeA32Memory* memory,
+                       uint32_t firstAddress,
+                       uint32_t regMask,
+                       uint32_t* stateRegs) {
+    uint32_t regs[16];
+    uint32_t count = 0U;
+    for (uint32_t r = 0U; r < 16U; ++r) {
+        if ((regMask & (1U << r)) != 0U) {
+            regs[count++] = r;
+        }
+    }
+    uint32_t words[16]{};
+    if (count >= 2U) {
+        if (!memory->ReadWordsFast(firstAddress, words, count)) {
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t addr = firstAddress + i * 4U;
+                if (!memory->ReadFast<uint32_t>(addr, &words[i])) {
+                    return static_cast<uint64_t>(addr);
+                }
+            }
+        }
+    } else if (count == 1U) {
+        if (!memory->ReadFast<uint32_t>(firstAddress, &words[0])) {
+            return static_cast<uint64_t>(firstAddress);
+        }
+    }
+    uint32_t loadedPc = 0U;
+    for (uint32_t i = 0U; i < count; ++i) {
+        if (regs[i] == 15U) {
+            loadedPc = words[i];
+        } else {
+            stateRegs[regs[i]] = words[i];
+        }
+    }
+    return (UINT64_C(1) << 32U) | static_cast<uint64_t>(loadedPc);
+}
+
+uint64_t sm3dl_asm_stm(NativeA32Memory* memory,
+                       uint32_t firstAddress,
+                       uint32_t regMask,
+                       uint32_t pcPlus8,
+                       const uint32_t* stateRegs) {
+    uint32_t words[16];
+    uint32_t count = 0U;
+    for (uint32_t r = 0U; r < 16U; ++r) {
+        if ((regMask & (1U << r)) != 0U) {
+            words[count++] = (r == 15U) ? pcPlus8 : stateRegs[r];
+        }
+    }
+    if (count >= 2U) {
+        if (!memory->WriteWordsFast(firstAddress, words, count)) {
+            for (uint32_t i = 0U; i < count; ++i) {
+                const uint32_t addr = firstAddress + i * 4U;
+                if (!memory->WriteFast<uint32_t>(addr, words[i])) {
+                    return static_cast<uint64_t>(addr);
+                }
+            }
+        }
+    } else if (count == 1U) {
+        if (!memory->WriteFast<uint32_t>(firstAddress, words[0])) {
+            return static_cast<uint64_t>(firstAddress);
+        }
+    }
+    return UINT64_C(1) << 32U;
+}
+
+uint64_t sm3dl_asm_shift_reg(uint32_t value,
+                             uint32_t shiftType,
+                             uint32_t amount,
+                             uint32_t oldCarry) noexcept {
+    const Sm3dlAotShiftResult res =
+        Sm3dlAotShiftRegister(value, shiftType, amount, oldCarry != 0U);
+    return (static_cast<uint64_t>(res.Carry ? 1U : 0U) << 32U) |
+           static_cast<uint64_t>(res.Value);
+}
+
+Sm3dlWholeAotFlow sm3dl_asm_block_limit(Sm3dlWholeAotContext* context, uint32_t pc) noexcept {
+    return Sm3dlAotBlockLimit(*context, pc);
+}
+
+Sm3dlWholeAotFlow sm3dl_asm_memory_fault(Sm3dlWholeAotContext* context,
+                                         uint32_t pc,
+                                         uint32_t address) noexcept {
+    return Sm3dlAotMemoryFault(*context, pc, address);
+}
+
+Sm3dlWholeAotFlow sm3dl_asm_svc(Sm3dlWholeAotContext* context,
+                                uint32_t pc,
+                                uint32_t imm) noexcept {
+    return Sm3dlAotSvc(*context, pc, imm);
+}
+
+Sm3dlWholeAotFlow sm3dl_asm_call_external(Sm3dlWholeAotContext* context,
+                                          uint32_t target,
+                                          Sm3dlWholeAotFrame* frame,
+                                          Sm3dlAotArchitecturalState* state) {
+    return Sm3dlAotCallExternal(*context, target, *frame, *state);
+}
+
+Sm3dlWholeAotFlow sm3dl_asm_call_indirect(uint32_t target,
+                                          Sm3dlWholeAotFrame* frame,
+                                          Sm3dlWholeAotContext* context,
+                                          Sm3dlAotArchitecturalState* state) {
+    SM3DL_AOT_STAT(context->Stats.IndirectCalls);
+    return GeneratedWholeAot::ExecuteSm3dlWholeAotIndirect(target, *frame, *context, *state);
+}
+
+void sm3dl_asm_run_block_hook(Sm3dlWholeAotContext* context,
+                              Sm3dlWholeAotFrame* frame,
+                              Sm3dlAotArchitecturalState* state,
+                              uint32_t pc) {
+    const bool firstBlock = context->BlocksConsumed() == 1U;
+    if (!Sm3dlAotShouldNotifyBlock(*context, pc, firstBlock)) {
+        return;
+    }
+    state->Flush(0x7FFFU, true);
+    {
+        Sm3dlGuestFpHostCallScope hostFp(frame->Guest.fpscr);
+        context->BlockEntry(pc, frame->Guest, context->CallbackMemory,
+                            context->BlockEntryUser);
+    }
+    state->Reload(0x7FFFU, true);
+}
+
+} // extern "C"
+
+namespace {
+
+inline Sm3dlWholeAotFlow ExecVfpBinary32Dp(uint32_t raw,
+                                           uint32_t pc,
+                                           a32::GuestState& guest,
+                                           uint32_t vfpMode) noexcept {
+    if ((guest.fpscr & 0x00379F00U) != 0U) {
+        return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+    }
+    const uint32_t dst = VfpLane(raw, 12U, 22U);
+    const uint32_t left = VfpLane(raw, 16U, 7U);
+    const uint32_t right = VfpLane(raw, 0U, 5U);
+    const uint32_t ternary = raw & 0x0FB00F50U;
+    if (vfpMode == 2U) {
+        switch (ternary) {
+            case 0x0E000A00U:
+                Sm3dlVfpZeroAwareMultiplyAccumulate(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E000A40U:
+                Sm3dlVfpZeroAwareMultiplySubtract(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E100A40U:
+                Sm3dlVfpZeroAwareNegativeMultiplyAccumulate(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E100A00U:
+                Sm3dlVfpZeroAwareNegativeMultiplySubtract(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E200A00U:
+                Sm3dlVfpZeroAwareMultiply(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E200A40U:
+                Sm3dlVfpZeroAwareNegativeMultiply(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E300A00U:
+                Sm3dlVfpZeroAwareAdd(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E300A40U:
+                Sm3dlVfpZeroAwareSubtract(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E800A00U:
+                Sm3dlVfpZeroAwareDivide(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            default:
+                break;
+        }
+    } else if (vfpMode == 1U) {
+        switch (ternary) {
+            case 0x0E000A00U:
+                Sm3dlVfpNativeMultiplyAccumulate(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E000A40U:
+                Sm3dlVfpNativeMultiplySubtract(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E100A40U:
+                Sm3dlVfpNativeNegativeMultiplyAccumulate(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E100A00U:
+                Sm3dlVfpNativeNegativeMultiplySubtract(
+                    guest.vfp[dst], guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E200A00U:
+                Sm3dlVfpNativeMultiply(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E200A40U:
+                Sm3dlVfpNativeNegativeMultiply(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E300A00U:
+                Sm3dlVfpNativeAdd(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E300A40U:
+                Sm3dlVfpNativeSubtract(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            case 0x0E800A00U:
+                Sm3dlVfpNativeDivide(
+                    guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr);
+                return FlowOk();
+            default:
+                break;
+        }
+    } else {
+        switch (ternary) {
+            case 0x0E000A00U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpMultiplyAccumulate(guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E000A40U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpMultiplySubtract(guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E100A40U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpNegativeMultiplyAccumulate(guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E100A00U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpNegativeMultiplySubtract(guest.vfp[dst], guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E200A00U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpMultiply(guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E200A40U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpNegativeMultiply(guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E300A00U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpAdd(guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E300A40U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpSubtract(guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            case 0x0E800A00U:
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    a32::VfpBinary32Divide(guest.vfp[left], guest.vfp[right], guest.fpscr));
+                return FlowOk();
+            default:
+                break;
+        }
+    }
+
+    const uint32_t unary = raw & 0x0FBF0FD0U;
+    switch (unary) {
+        case 0x0EB00AC0U: // VABS
+            guest.vfp[dst] = guest.vfp[right] & 0x7FFFFFFFU;
+            return FlowOk();
+        case 0x0EB10A40U: // VNEG
+            guest.vfp[dst] = guest.vfp[right] ^ 0x80000000U;
+            return FlowOk();
+        case 0x0EB10AC0U: // VSQRT
+            if (vfpMode == 2U) {
+                Sm3dlVfpZeroAwareSquareRoot(guest.vfp[dst], guest.vfp[right], guest.fpscr);
+            } else if (vfpMode == 1U) {
+                Sm3dlVfpNativeSquareRoot(guest.vfp[dst], guest.vfp[right], guest.fpscr);
+            } else {
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    a32::VfpBinary32SquareRoot(guest.vfp[right], guest.fpscr));
+            }
+            return FlowOk();
+        case 0x0EB40A40U: // VCMP
+        case 0x0EB40AC0U: { // VCMPE
+            const bool sig = (unary == 0x0EB40AC0U);
+            if (vfpMode != 0U) {
+                Sm3dlVfpNativeCompare(guest.vfp[dst], guest.vfp[right], sig, guest.fpscr);
+            } else {
+                const auto cmp = a32::VfpBinary32Compare(guest.vfp[dst], guest.vfp[right], sig);
+                guest.fpscr = (guest.fpscr & ~0xF0000000U) | (cmp.value & 0xF0000000U);
+                guest.fpscr |= cmp.exception_flags;
+            }
+            return FlowOk();
+        }
+        case 0x0EB80AC0U: // VCVT.F32.S32
+            if (vfpMode != 0U) {
+                Sm3dlVfpNativeFromSigned(guest.vfp[dst], guest.vfp[right], guest.fpscr);
+            } else {
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    Sm3dlVfpFromSigned(guest.vfp[right], guest.fpscr));
+            }
+            return FlowOk();
+        case 0x0EB80A40U: // VCVT.F32.U32
+            if (vfpMode != 0U) {
+                Sm3dlVfpNativeFromUnsigned(guest.vfp[dst], guest.vfp[right], guest.fpscr);
+            } else {
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    a32::VfpBinary32FromUnsigned(guest.vfp[right], guest.fpscr));
+            }
+            return FlowOk();
+        case 0x0EBC0AC0U: // VCVT.U32.F32
+            if (vfpMode != 0U) {
+                Sm3dlVfpNativeToUnsigned(guest.vfp[dst], guest.vfp[right], guest.fpscr);
+            } else {
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    a32::VfpBinary32ToUnsigned(guest.vfp[right], guest.fpscr));
+            }
+            return FlowOk();
+        case 0x0EBD0AC0U: // VCVT.S32.F32
+            if (vfpMode != 0U) {
+                Sm3dlVfpNativeToSigned(guest.vfp[dst], guest.vfp[right], guest.fpscr);
+            } else {
+                Sm3dlAotCommitVfp(guest.vfp[dst], guest.fpscr,
+                    a32::VfpBinary32ToSigned(guest.vfp[right], guest.fpscr));
+            }
+            return FlowOk();
+        default:
+            return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+    }
+}
+
+} // namespace
+
+extern "C" {
+
+Sm3dlWholeAotFlow sm3dl_asm_exec_vfp(uint32_t raw,
+                                     uint32_t pc,
+                                     Sm3dlWholeAotFrame* frame,
+                                     Sm3dlWholeAotContext* context,
+                                     Sm3dlAotArchitecturalState* state,
+                                     uint32_t vfpMode) {
+    a32::GuestState& guest = frame->Guest;
+    NativeA32Memory& memory = context->Memory;
+
+    // Fast path: scalar binary32 VFP data processing (coproc 10, bits 27:24=0xE,
+    // bit 4=0), excluding VMOV.F32 reg (0x0EB00A40) and VCVT.F64.F32 (0x0EB70AC0).
+    if ((raw & 0x0F000F10U) == 0x0E000A00U) {
+        const uint32_t unaryCheck = raw & 0x0FBF0FD0U;
+        if (unaryCheck != 0x0EB00A40U && unaryCheck != 0x0EB70AC0U) {
+            return ExecVfpBinary32Dp(raw, pc, guest, vfpMode);
+        }
+    }
+
+    // VPUSH / VPOP
+    const bool push = (raw & 0x0FBF0E00U) == 0x0D2D0A00U;
+    const bool pop = (raw & 0x0FBF0E00U) == 0x0CBD0A00U;
+    if (push || pop) {
+        const uint32_t words = raw & 0xFFU;
+        const bool dbl = (raw & (1U << 8U)) != 0U;
+        const bool highBit = (raw & (1U << 22U)) != 0U;
+        uint32_t first = ((raw >> 12U) & 0xFU) * 2U;
+        if (!dbl && highBit) {
+            first += 1U;
+        }
+        if (words == 0U || (dbl && (highBit || (words & 1U) != 0U)) || first + words > 32U) {
+            return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+        }
+        const uint32_t byteCount = words * 4U;
+        if (push) {
+            state->R[13] -= byteCount;
+            const uint32_t firstAddress = state->R[13];
+            if (words >= 2U) {
+                if (!memory.WriteWordsFast(firstAddress, &guest.vfp[first], words)) {
+                    for (uint32_t i = 0U; i < words; ++i) {
+                        const uint32_t addr = firstAddress + i * 4U;
+                        if (!memory.WriteFast<uint32_t>(addr, guest.vfp[first + i])) {
+                            return Sm3dlAotMemoryFault(*context, pc, addr);
+                        }
+                    }
+                }
+            } else {
+                if (!memory.WriteFast<uint32_t>(firstAddress, guest.vfp[first])) {
+                    return Sm3dlAotMemoryFault(*context, pc, firstAddress);
+                }
+            }
+        } else {
+            const uint32_t firstAddress = state->R[13];
+            if (words >= 2U) {
+                if (!memory.ReadWordsFast(firstAddress, &guest.vfp[first], words)) {
+                    uint32_t tmp[32]{};
+                    for (uint32_t i = 0U; i < words; ++i) {
+                        const uint32_t addr = firstAddress + i * 4U;
+                        if (!memory.ReadFast<uint32_t>(addr, &tmp[i])) {
+                            return Sm3dlAotMemoryFault(*context, pc, addr);
+                        }
+                    }
+                    for (uint32_t i = 0U; i < words; ++i) {
+                        guest.vfp[first + i] = tmp[i];
+                    }
+                }
+            } else {
+                uint32_t val = 0U;
+                if (!memory.ReadFast<uint32_t>(firstAddress, &val)) {
+                    return Sm3dlAotMemoryFault(*context, pc, firstAddress);
+                }
+                guest.vfp[first] = val;
+            }
+            state->R[13] += byteCount;
+        }
+        return FlowOk();
+    }
+
+    // VMOV core-pair <-> Dd
+    if ((raw & 0x0FF00FD0U) == 0x0C400B10U || (raw & 0x0FF00FD0U) == 0x0C500B10U) {
+        const bool toCore = (raw & (1U << 20U)) != 0U;
+        const uint32_t firstCore = (raw >> 12U) & 0xFU;
+        const uint32_t secondCore = (raw >> 16U) & 0xFU;
+        const uint32_t dblReg = (raw & 0xFU) + (((raw >> 5U) & 1U) * 16U);
+        if (firstCore == 15U || secondCore == 15U || dblReg >= 16U) {
+            return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+        }
+        const uint32_t firstLane = dblReg * 2U;
+        if (toCore) {
+            state->R[firstCore] = guest.vfp[firstLane];
+            state->R[secondCore] = guest.vfp[firstLane + 1U];
+        } else {
+            guest.vfp[firstLane] = state->R[firstCore];
+            guest.vfp[firstLane + 1U] = state->R[secondCore];
+        }
+        return FlowOk();
+    }
+
+    // VLDR / VSTR
+    if ((raw & 0x0F300E00U) == 0x0D000A00U || (raw & 0x0F300E00U) == 0x0D100A00U) {
+        const bool load = (raw & (1U << 20U)) != 0U;
+        const bool addOffset = (raw & (1U << 23U)) != 0U;
+        const uint32_t rn = (raw >> 16U) & 0xFU;
+        const bool dbl = (raw & (1U << 8U)) != 0U;
+        if ((dbl && (raw & (1U << 22U)) != 0U) || (!load && rn == 15U)) {
+            return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+        }
+        const uint32_t lane = VfpLane(raw, 12U, 22U);
+        const uint32_t offset = (raw & 0xFFU) * 4U;
+        const uint32_t base = (rn == 15U) ? ((pc + 8U) & ~3U) : state->R[rn];
+        const uint32_t address = addOffset ? (base + offset) : (base - offset);
+        if (dbl) {
+            if (load) {
+                uint64_t val = 0U;
+                if (!memory.ReadFast<uint64_t>(address, &val)) {
+                    return Sm3dlAotMemoryFault(*context, pc, address);
+                }
+                guest.vfp[lane] = static_cast<uint32_t>(val);
+                guest.vfp[lane + 1U] = static_cast<uint32_t>(val >> 32U);
+            } else {
+                const uint64_t val = static_cast<uint64_t>(guest.vfp[lane]) |
+                                     (static_cast<uint64_t>(guest.vfp[lane + 1U]) << 32U);
+                if (!memory.WriteFast<uint64_t>(address, val)) {
+                    return Sm3dlAotMemoryFault(*context, pc, address);
+                }
+            }
+        } else if (load) {
+            uint32_t val = 0U;
+            if (!memory.ReadFast<uint32_t>(address, &val)) {
+                return Sm3dlAotMemoryFault(*context, pc, address);
+            }
+            guest.vfp[lane] = val;
+        } else {
+            if (!memory.WriteFast<uint32_t>(address, guest.vfp[lane])) {
+                return Sm3dlAotMemoryFault(*context, pc, address);
+            }
+        }
+        return FlowOk();
+    }
+
+    // VLDM / VSTM
+    if ((raw & 0x0E000E00U) == 0x0C000A00U) {
+        const bool preIndex = (raw & (1U << 24U)) != 0U;
+        const bool addOffset = (raw & (1U << 23U)) != 0U;
+        const bool highBit = (raw & (1U << 22U)) != 0U;
+        const bool writeback = (raw & (1U << 21U)) != 0U;
+        const bool load = (raw & (1U << 20U)) != 0U;
+        const uint32_t rn = (raw >> 16U) & 0xFU;
+        const bool dbl = (raw & (1U << 8U)) != 0U;
+        const uint32_t words = raw & 0xFFU;
+        uint32_t first = ((raw >> 12U) & 0xFU) * 2U;
+        if (!dbl && highBit) {
+            first += 1U;
+        }
+        if (rn == 15U || words == 0U || (dbl && (highBit || (words & 1U) != 0U)) ||
+            first + words > 32U || !((!preIndex && addOffset) || (preIndex && !addOffset))) {
+            return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+        }
+        const uint32_t byteCount = words * 4U;
+        const uint32_t firstAddress = addOffset ? state->R[rn] : (state->R[rn] - byteCount);
+        const uint32_t updated = addOffset ? (state->R[rn] + byteCount) : firstAddress;
+        if (load) {
+            if (words >= 2U) {
+                if (!memory.ReadWordsFast(firstAddress, &guest.vfp[first], words)) {
+                    uint32_t tmp[32]{};
+                    for (uint32_t i = 0U; i < words; ++i) {
+                        const uint32_t addr = firstAddress + i * 4U;
+                        if (!memory.ReadFast<uint32_t>(addr, &tmp[i])) {
+                            return Sm3dlAotMemoryFault(*context, pc, addr);
+                        }
+                    }
+                    for (uint32_t i = 0U; i < words; ++i) {
+                        guest.vfp[first + i] = tmp[i];
+                    }
+                }
+            } else {
+                uint32_t val = 0U;
+                if (!memory.ReadFast<uint32_t>(firstAddress, &val)) {
+                    return Sm3dlAotMemoryFault(*context, pc, firstAddress);
+                }
+                guest.vfp[first] = val;
+            }
+        } else {
+            if (words >= 2U) {
+                if (!memory.WriteWordsFast(firstAddress, &guest.vfp[first], words)) {
+                    for (uint32_t i = 0U; i < words; ++i) {
+                        const uint32_t addr = firstAddress + i * 4U;
+                        if (!memory.WriteFast<uint32_t>(addr, guest.vfp[first + i])) {
+                            return Sm3dlAotMemoryFault(*context, pc, addr);
+                        }
+                    }
+                }
+            } else {
+                if (!memory.WriteFast<uint32_t>(firstAddress, guest.vfp[first])) {
+                    return Sm3dlAotMemoryFault(*context, pc, firstAddress);
+                }
+            }
+        }
+        if (writeback) {
+            state->R[rn] = updated;
+        }
+        return FlowOk();
+    }
+
+    // VMOV (register)
+    if ((raw & 0x0FBF0ED0U) == 0x0EB00A40U) {
+        if ((raw & (1U << 8U)) != 0U) {
+            if ((raw & ((1U << 22U) | (1U << 5U))) != 0U) {
+                return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+            }
+            const uint32_t dst = ((raw >> 12U) & 0xFU) * 2U;
+            const uint32_t src = (raw & 0xFU) * 2U;
+            const uint32_t lo = guest.vfp[src];
+            const uint32_t hi = guest.vfp[src + 1U];
+            guest.vfp[dst] = lo;
+            guest.vfp[dst + 1U] = hi;
+        } else {
+            guest.vfp[VfpLane(raw, 12U, 22U)] = guest.vfp[VfpLane(raw, 0U, 5U)];
+        }
+        return FlowOk();
+    }
+
+    // VMOV Sn, Rt / VMOV Rt, Sn
+    if ((raw & 0x0FF00F7FU) == 0x0E000A10U) {
+        const uint32_t core = (raw >> 12U) & 0xFU;
+        guest.vfp[VfpLane(raw, 16U, 7U)] = ReadCoreReg(*state, core, pc);
+        return FlowOk();
+    }
+    if ((raw & 0x0FF00F7FU) == 0x0E100A10U) {
+        const uint32_t core = (raw >> 12U) & 0xFU;
+        if (core < 15U) {
+            state->R[core] = guest.vfp[VfpLane(raw, 16U, 7U)];
+        }
+        return FlowOk();
+    }
+
+    // VMRS / VMSR
+    if ((raw & 0x0FFF0FFFU) == 0x0EF10A10U) {
+        const uint32_t core = (raw >> 12U) & 0xFU;
+        if (core == 15U) {
+            state->Flags.AssignPackedNzcv(guest.fpscr);
+        } else {
+#if SM3DL_GUEST_FP_AARCH64
+            if (vfpMode != 0U) {
+                Sm3dlGuestFpFoldFlags(guest.fpscr);
+            }
+#endif
+            state->R[core] = guest.fpscr;
+        }
+        return FlowOk();
+    }
+    if ((raw & 0x0FFF0FFFU) == 0x0EE10A10U) {
+        const uint32_t core = (raw >> 12U) & 0xFU;
+        if (core == 15U) {
+            return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+        }
+        guest.fpscr = state->R[core];
+#if SM3DL_GUEST_FP_AARCH64
+        if (vfpMode != 0U) {
+            Sm3dlGuestFpLoadControl(guest.fpscr);
+        }
+#endif
+        return FlowOk();
+    }
+
+    // VFP binary64 & binary32<->binary64 conversions
+    if (VfpBinary64Supported(raw)) {
+        const auto vfpFlow = a32::ExecuteVfpBinary64(raw, pc, guest);
+        if (vfpFlow.kind != a32::ExitKind::Fallthrough || vfpFlow.pc != pc + 4U) {
+            return {Sm3dlWholeAotFlowKind::Unsupported, vfpFlow.pc, raw};
+        }
+        return FlowOk();
+    }
+
+    return ExecVfpBinary32Dp(raw, pc, guest, vfpMode);
+}
+
+Sm3dlWholeAotFlow sm3dl_asm_exec_misc(uint32_t raw,
+                                      uint32_t pc,
+                                      Sm3dlWholeAotFrame* frame,
+                                      Sm3dlWholeAotContext* context,
+                                      Sm3dlAotArchitecturalState* state) {
+    a32::GuestState& guest = frame->Guest;
+    NativeA32Memory& memory = context->Memory;
+
+    // Exclusive loads/stores: LDREX/STREX (B/H/W/D)
+    const uint32_t op8 = (raw >> 20U) & 0xFFU;
+    if (((raw >> 28U) & 0xFU) != 0xFU && op8 >= 0x18U && op8 <= 0x1FU &&
+        (raw & 0x00000FF0U) == 0x00000F90U) {
+        const bool load = (op8 & 1U) != 0U;
+        const uint8_t size = (op8 <= 0x19U) ? 4U
+                           : (op8 <= 0x1BU) ? 8U
+                           : (op8 <= 0x1DU) ? 1U
+                                            : 2U;
+        const uint32_t rn = (raw >> 16U) & 0xFU;
+        const uint32_t rd = (raw >> 12U) & 0xFU;
+        uint32_t rt = load ? rd : (raw & 0xFU);
+        if (size == 8U) {
+            rt &= 0xEU;
+        }
+        const uint32_t address = ReadCoreReg(*state, rn, pc);
+        if (load) {
+            uint64_t value = 0U;
+            uint64_t token = 0U;
+            uint32_t faultAddress = address;
+            if (!memory.LoadExclusive(address, size, &value, &token, &faultAddress)) {
+                return Sm3dlAotMemoryFault(*context, pc, faultAddress);
+            }
+            state->R[rt] = static_cast<uint32_t>(value);
+            if (size == 8U) {
+                state->R[rt + 1U] = static_cast<uint32_t>(value >> 32U);
+            }
+            guest.exclusive_address = address;
+            guest.exclusive_token = token;
+            guest.exclusive_size = size;
+            guest.exclusive_valid = true;
+        } else {
+            auto storeResult = a32::ExclusiveStoreResult::ReservationLost;
+            if (guest.exclusive_valid && guest.exclusive_address == address &&
+                guest.exclusive_size == size) {
+                uint64_t value = ReadCoreReg(*state, rt, pc);
+                if (size == 8U) {
+                    value |= static_cast<uint64_t>(ReadCoreReg(*state, rt + 1U, pc)) << 32U;
+                }
+                uint32_t faultAddress = address;
+                storeResult = memory.StoreExclusive(
+                    address, size, value, guest.exclusive_token, &faultAddress);
+                if (storeResult == a32::ExclusiveStoreResult::MemoryFault) {
+                    return Sm3dlAotMemoryFault(*context, pc, faultAddress);
+                }
+            }
+            state->R[rd] = (storeResult == a32::ExclusiveStoreResult::Success) ? 0U : 1U;
+            guest.exclusive_address = 0U;
+            guest.exclusive_token = 0U;
+            guest.exclusive_size = 0U;
+            guest.exclusive_valid = false;
+        }
+        return FlowOk();
+    }
+
+    // MRS / MSR (CPSR)
+    if ((raw & 0x0FBF0FFFU) == 0x010F0000U) {
+        const uint32_t rd = (raw >> 12U) & 0xFU;
+        state->R[rd] = state->Flags.Materialize(state->PreservedCpsr());
+        return FlowOk();
+    }
+    if ((raw & 0x0FB0FFF0U) == 0x0120F000U) {
+        const uint32_t rm = raw & 0xFU;
+        const uint32_t value = ReadCoreReg(*state, rm, pc);
+        state->SetPreservedCpsrBits(0xFF000000U, value);
+        state->Flags.AssignPackedNzcv(value);
+        return FlowOk();
+    }
+
+    // Dual signed long multiply (SMLALD / SMLSLD)
+    if ((raw & 0x0FF000D0U) == 0x07400010U || (raw & 0x0FF000D0U) == 0x07400050U) {
+        const uint32_t rdHi = (raw >> 16U) & 0xFU;
+        const uint32_t rdLo = (raw >> 12U) & 0xFU;
+        const uint32_t rs = (raw >> 8U) & 0xFU;
+        const uint32_t rm = raw & 0xFU;
+        const bool exchange = (raw & (1U << 5U)) != 0U;
+        const bool sub = (raw & 0x0FF000D0U) == 0x07400050U;
+        const uint32_t left = state->R[rm];
+        const uint32_t right = state->R[rs];
+        const int64_t loProd =
+            static_cast<int64_t>(static_cast<int16_t>(left)) *
+            static_cast<int16_t>(right >> (exchange ? 16U : 0U));
+        const int64_t hiProd =
+            static_cast<int64_t>(static_cast<int16_t>(left >> 16U)) *
+            static_cast<int16_t>(right >> (exchange ? 0U : 16U));
+        uint64_t value = (static_cast<uint64_t>(state->R[rdHi]) << 32U) | state->R[rdLo];
+        value += static_cast<uint64_t>(sub ? (loProd - hiProd) : (loProd + hiProd));
+        state->R[rdLo] = static_cast<uint32_t>(value);
+        state->R[rdHi] = static_cast<uint32_t>(value >> 32U);
+        return FlowOk();
+    }
+
+    // Dual signed multiply (SMLAD / SMLSD / SMUAD / SMUSD)
+    if ((raw & 0x0FF000D0U) == 0x07000010U || (raw & 0x0FF000D0U) == 0x07000050U) {
+        const uint32_t rd = (raw >> 16U) & 0xFU;
+        const uint32_t ra = (raw >> 12U) & 0xFU;
+        const uint32_t rm = (raw >> 8U) & 0xFU;
+        const uint32_t rn = raw & 0xFU;
+        const bool exchange = (raw & (1U << 5U)) != 0U;
+        const bool sub = (raw & (1U << 6U)) != 0U;
+        const uint32_t left = state->R[rn];
+        const uint32_t right = state->R[rm];
+        const int64_t loProd =
+            static_cast<int64_t>(static_cast<int16_t>(left)) *
+            static_cast<int16_t>(right >> (exchange ? 16U : 0U));
+        const int64_t hiProd =
+            static_cast<int64_t>(static_cast<int16_t>(left >> 16U)) *
+            static_cast<int16_t>(right >> (exchange ? 0U : 16U));
+        int64_t result = sub ? (loProd - hiProd) : (loProd + hiProd);
+        if (ra != 15U) {
+            result += static_cast<int32_t>(state->R[ra]);
+        }
+        state->R[rd] = static_cast<uint32_t>(result);
+        state->SetSaturationFlag(result != static_cast<int32_t>(static_cast<uint32_t>(result)));
+        return FlowOk();
+    }
+
+    // Saturating arithmetic (QADD / QSUB / QDADD / QDSUB)
+    const uint32_t satForm = raw & 0x0FF000F0U;
+    if (satForm == 0x01000050U || satForm == 0x01200050U ||
+        satForm == 0x01400050U || satForm == 0x01600050U) {
+        const uint32_t rn = (raw >> 16U) & 0xFU;
+        const uint32_t rd = (raw >> 12U) & 0xFU;
+        const uint32_t rm = raw & 0xFU;
+        const bool dbl = (satForm == 0x01400050U || satForm == 0x01600050U);
+        const bool sub = (satForm == 0x01200050U || satForm == 0x01600050U);
+        bool saturated = false;
+        const int64_t left = static_cast<int32_t>(state->R[rm]);
+        int64_t right = static_cast<int32_t>(state->R[rn]);
+        if (dbl) {
+            right = static_cast<int32_t>(Sm3dlAotSaturateSigned32(right * 2, saturated));
+        }
+        state->R[rd] = Sm3dlAotSaturateSigned32(sub ? (left - right) : (left + right), saturated);
+        state->SetSaturationFlag(saturated);
+        return FlowOk();
+    }
+
+    // Signed half multiply (SMLAxy / SMLALxy / SMULxy)
+    const uint32_t halfForm = raw & 0x0FF00090U;
+    if ((raw & 0x0C000000U) == 0U &&
+        (halfForm == 0x01000080U || halfForm == 0x01400080U || halfForm == 0x01600080U)) {
+        const uint32_t dstHi = (raw >> 16U) & 0xFU;
+        const uint32_t accOrLo = (raw >> 12U) & 0xFU;
+        const uint32_t rightReg = (raw >> 8U) & 0xFU;
+        const uint32_t leftReg = raw & 0xFU;
+        const uint32_t leftShift = (raw & (1U << 5U)) != 0U ? 16U : 0U;
+        const uint32_t rightShift = (raw & (1U << 6U)) != 0U ? 16U : 0U;
+        const int32_t left = static_cast<int16_t>(state->R[leftReg] >> leftShift);
+        const int32_t right = static_cast<int16_t>(state->R[rightReg] >> rightShift);
+        if (halfForm == 0x01600080U) {
+            state->R[dstHi] = static_cast<uint32_t>(left * right);
+        } else if (halfForm == 0x01000080U) {
+            const int64_t value =
+                static_cast<int64_t>(left) * right + static_cast<int32_t>(state->R[accOrLo]);
+            const bool saturated = value < -INT64_C(2147483648) || value > INT64_C(2147483647);
+            state->R[dstHi] = static_cast<uint32_t>(value);
+            state->SetSaturationFlag(saturated);
+        } else {
+            const int64_t product = static_cast<int64_t>(left) * right;
+            uint64_t value = (static_cast<uint64_t>(state->R[dstHi]) << 32U) | state->R[accOrLo];
+            value += static_cast<uint64_t>(product);
+            state->R[accOrLo] = static_cast<uint32_t>(value);
+            state->R[dstHi] = static_cast<uint32_t>(value >> 32U);
+        }
+        return FlowOk();
+    }
+
+    // Media / Extension group ((raw & 0x0F000010) == 0x06000010)
+    if ((raw & 0x0F000010U) == 0x06000010U) {
+        const uint32_t rd = (raw >> 12U) & 0xFU;
+        const uint32_t rm = raw & 0xFU;
+        const uint32_t rev = raw & 0x0FFF0FF0U;
+        if (rev == 0x06BF0F30U) {
+            const uint32_t v = state->R[rm];
+            state->R[rd] = ((v & 0x000000FFU) << 24U) | ((v & 0x0000FF00U) << 8U) |
+                           ((v & 0x00FF0000U) >> 8U) | ((v & 0xFF000000U) >> 24U);
+            return FlowOk();
+        }
+        if (rev == 0x06BF0FB0U) {
+            const uint32_t v = state->R[rm];
+            state->R[rd] = ((v & 0x00FF00FFU) << 8U) | ((v & 0xFF00FF00U) >> 8U);
+            return FlowOk();
+        }
+        if (rev == 0x06FF0FB0U) {
+            const uint32_t v = state->R[rm];
+            const uint16_t swapped = static_cast<uint16_t>(((v & 0x00FFU) << 8U) | ((v & 0xFF00U) >> 8U));
+            state->R[rd] = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(swapped)));
+            return FlowOk();
+        }
+        const uint32_t pack = raw & 0x0FF00070U;
+        if (pack == 0x06800010U || pack == 0x06800050U) {
+            const uint32_t rn = (raw >> 16U) & 0xFU;
+            const uint32_t amount = (raw >> 7U) & 0x1FU;
+            const uint32_t stype = (pack == 0x06800010U) ? 0U : 2U;
+            const auto shifted = Sm3dlAotShiftImmediate(state->R[rm], stype, amount, state->Flags.C());
+            const uint32_t loMask = (stype == 0U) ? 0x0000FFFFU : 0xFFFF0000U;
+            const uint32_t hiMask = (stype == 0U) ? 0xFFFF0000U : 0x0000FFFFU;
+            state->R[rd] = (state->R[rn] & loMask) | (shifted.Value & hiMask);
+            return FlowOk();
+        }
+        const uint32_t sat = raw & 0x0FE00030U;
+        if (sat == 0x06A00010U || sat == 0x06E00010U) {
+            const bool isSigned = (sat == 0x06A00010U);
+            const uint32_t stype = (raw & (1U << 6U)) != 0U ? 2U : 0U;
+            const uint32_t amount = (raw >> 7U) & 0x1FU;
+            const uint32_t bits = ((raw >> 16U) & 0x1FU) + (isSigned ? 1U : 0U);
+            const auto shifted = Sm3dlAotShiftImmediate(state->R[rm], stype, amount, state->Flags.C());
+            const int64_t source = static_cast<int32_t>(shifted.Value);
+            int64_t low = 0;
+            int64_t high = 0;
+            if (isSigned) {
+                if (bits == 32U) {
+                    low = -INT64_C(2147483648);
+                    high = INT64_C(2147483647);
+                } else {
+                    low = -(INT64_C(1) << (bits - 1U));
+                    high = (INT64_C(1) << (bits - 1U)) - 1;
+                }
+            } else {
+                low = 0;
+                high = (bits == 0U) ? 0 : ((INT64_C(1) << bits) - 1);
+            }
+            const int64_t clamped = source < low ? low : (source > high ? high : source);
+            state->R[rd] = static_cast<uint32_t>(clamped);
+            state->SetSaturationFlag(clamped != source);
+            return FlowOk();
+        }
+        if ((raw & 0x0FF000F0U) == 0x066000F0U) { // UQSUB8
+            const uint32_t rn = (raw >> 16U) & 0xFU;
+            const uint32_t left = state->R[rn];
+            const uint32_t right = state->R[rm];
+            uint32_t value = 0U;
+            for (unsigned lane = 0U; lane < 4U; ++lane) {
+                const unsigned shift = lane * 8U;
+                const unsigned a = (left >> shift) & 0xFFU;
+                const unsigned b = (right >> shift) & 0xFFU;
+                value |= (a > b ? a - b : 0U) << shift;
+            }
+            state->R[rd] = value;
+            return FlowOk();
+        }
+        if ((raw & 0x0FF00FF0U) == 0x06A00F30U || (raw & 0x0FF00FF0U) == 0x06E00F30U) { // SSAT16/USAT16
+            const uint32_t rn = raw & 0xFU;
+            const bool isSigned = (raw & 0x0FF00000U) == 0x06A00000U;
+            const uint32_t bits = ((raw >> 16U) & 0xFU) + (isSigned ? 1U : 0U);
+            const int32_t low = isSigned ? -(1 << (bits - 1U)) : 0;
+            const int32_t high = isSigned ? ((1 << (bits - 1U)) - 1) : ((1 << bits) - 1);
+            const uint32_t source = state->R[rn];
+            const int32_t lane0 = static_cast<int16_t>(source);
+            const int32_t lane1 = static_cast<int16_t>(source >> 16U);
+            const int32_t c0 = lane0 < low ? low : (lane0 > high ? high : lane0);
+            const int32_t c1 = lane1 < low ? low : (lane1 > high ? high : lane1);
+            state->R[rd] = (static_cast<uint32_t>(c0) & 0xFFFFU) | (static_cast<uint32_t>(c1) << 16U);
+            state->SetSaturationFlag(c0 != lane0 || c1 != lane1);
+            return FlowOk();
+        }
+        if ((raw & 0x0F800010U) == 0x06000010U) { // Parallel add/subtract
+            const uint32_t op1 = (raw >> 20U) & 7U;
+            const uint32_t op2 = (raw >> 5U) & 7U;
+            if (op1 == 0U || op1 == 4U) {
+                return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+            }
+            const uint32_t rn = (raw >> 16U) & 0xFU;
+            const bool isSigned = (op1 == 1U || op1 == 2U || op1 == 3U);
+            const bool setGe = (op1 == 1U || op1 == 5U);
+            const bool sat = (op1 == 2U || op1 == 6U);
+            const bool halve = (op1 == 3U || op1 == 7U);
+            const uint32_t left = state->R[rn];
+            const uint32_t right = state->R[rm];
+            uint32_t value = 0U;
+            uint32_t ge = 0U;
+            auto laneVal = [&](uint32_t src, uint32_t laneIdx, uint32_t width) -> int32_t {
+                const uint32_t shifted = src >> (laneIdx * width);
+                if (width == 16U) {
+                    return isSigned ? static_cast<int32_t>(static_cast<int16_t>(shifted))
+                                    : static_cast<int32_t>(static_cast<uint16_t>(shifted));
+                }
+                return isSigned ? static_cast<int32_t>(static_cast<int8_t>(shifted))
+                                : static_cast<int32_t>(static_cast<uint8_t>(shifted));
+            };
+            auto applyLane = [&](uint32_t idx, uint32_t width, uint32_t lLane, uint32_t rLane, bool isSub) {
+                const uint32_t mask = (1U << width) - 1U;
+                const int32_t res = isSub ? (laneVal(left, lLane, width) - laneVal(right, rLane, width))
+                                          : (laneVal(left, lLane, width) + laneVal(right, rLane, width));
+                int32_t outLane = res;
+                if (sat) {
+                    const int32_t lo = isSigned ? -(1 << (width - 1U)) : 0;
+                    const int32_t hi = isSigned ? ((1 << (width - 1U)) - 1) : static_cast<int32_t>(mask);
+                    outLane = res < lo ? lo : (res > hi ? hi : res);
+                } else if (halve) {
+                    outLane = res >> 1;
+                }
+                value |= (static_cast<uint32_t>(outLane) & mask) << (idx * width);
+                if (setGe) {
+                    const int32_t threshold = (!isSigned && !isSub) ? static_cast<int32_t>(mask + 1U) : 0;
+                    const uint32_t geBits = (width == 16U) ? (0x3U << (idx * 2U)) : (1U << idx);
+                    if (res >= threshold) {
+                        ge |= geBits;
+                    }
+                }
+            };
+            if (op2 == 0U) {
+                applyLane(0U, 16U, 0U, 0U, false);
+                applyLane(1U, 16U, 1U, 1U, false);
+            } else if (op2 == 1U) {
+                applyLane(0U, 16U, 0U, 1U, true);
+                applyLane(1U, 16U, 1U, 0U, false);
+            } else if (op2 == 2U) {
+                applyLane(0U, 16U, 0U, 1U, false);
+                applyLane(1U, 16U, 1U, 0U, true);
+            } else if (op2 == 3U) {
+                applyLane(0U, 16U, 0U, 0U, true);
+                applyLane(1U, 16U, 1U, 1U, true);
+            } else if (op2 == 4U || op2 == 7U) {
+                const bool isSub = (op2 == 7U);
+                for (uint32_t i = 0U; i < 4U; ++i) {
+                    applyLane(i, 8U, i, i, isSub);
+                }
+            } else {
+                return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+            }
+            state->R[rd] = value;
+            if (setGe) {
+                state->SetPreservedCpsrBits(0x000F0000U, ge << 16U);
+            }
+            return FlowOk();
+        }
+        // SXT/UXT/SXTA/UXTA/SXTB16/UXTB16/SXTAB16/UXTAB16
+        const uint32_t ext = raw & 0x0FF000F0U;
+        const bool isSigned = (ext == 0x06800070U || ext == 0x06A00070U || ext == 0x06B00070U);
+        const bool isUnsigned = (ext == 0x06C00070U || ext == 0x06E00070U || ext == 0x06F00070U);
+        if (isSigned || isUnsigned) {
+            const uint32_t rn = (raw >> 16U) & 0xFU;
+            const uint32_t rotate = ((raw >> 10U) & 3U) * 8U;
+            const uint32_t source = Sm3dlAotRor(ReadCoreReg(*state, rm, pc), rotate);
+            const bool byte16 = (ext == 0x06800070U || ext == 0x06C00070U);
+            if (byte16) {
+                const uint32_t loSrc = isSigned
+                    ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(source)))
+                    : static_cast<uint32_t>(static_cast<uint8_t>(source));
+                const uint32_t hiSrc = isSigned
+                    ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(source >> 16U)))
+                    : static_cast<uint32_t>(static_cast<uint8_t>(source >> 16U));
+                if (rn != 15U) {
+                    const uint32_t base = state->R[rn];
+                    const uint32_t lo = (base + loSrc) & 0xFFFFU;
+                    const uint32_t hi = ((base >> 16U) + hiSrc) & 0xFFFFU;
+                    state->R[rd] = lo | (hi << 16U);
+                } else {
+                    state->R[rd] = (loSrc & 0xFFFFU) | ((hiSrc & 0xFFFFU) << 16U);
+                }
+                return FlowOk();
+            }
+            const bool isByte = (ext == 0x06A00070U || ext == 0x06E00070U);
+            uint32_t value = 0U;
+            if (isSigned) {
+                value = isByte ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(source)))
+                               : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(source)));
+            } else {
+                value = isByte ? static_cast<uint32_t>(static_cast<uint8_t>(source))
+                               : static_cast<uint32_t>(static_cast<uint16_t>(source));
+            }
+            if (rn != 15U) {
+                value += state->R[rn];
+            }
+            state->R[rd] = value;
+            return FlowOk();
+        }
+    }
+
+    return {Sm3dlWholeAotFlowKind::Unsupported, pc, raw};
+}
+
+} // extern "C"

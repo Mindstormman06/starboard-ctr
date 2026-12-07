@@ -1,0 +1,103 @@
+#pragma once
+
+#include "sm3dl_native_whole_aot_runtime.h"
+
+#include <cstdint>
+
+namespace Sm3dlNativeGame {
+
+struct Sm3dlAsmRead64Result {
+    uint64_t Value = 0U;
+    uint32_t Ok = 0U;
+    uint32_t FaultAddress = 0U;
+};
+static_assert(sizeof(Sm3dlAsmRead64Result) == 16U);
+
+} // namespace Sm3dlNativeGame
+
+extern "C" {
+
+// Typed memory access helpers for direct AArch64 assembly AOT shards.
+// Return layout for Read8/16/32: (1ULL << 32) | value on success, 0 on fault.
+uint64_t sm3dl_asm_read8(
+    const Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address);
+uint64_t sm3dl_asm_read16(
+    const Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address);
+uint64_t sm3dl_asm_read32(
+    const Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address);
+Sm3dlNativeGame::Sm3dlAsmRead64Result sm3dl_asm_read64(
+    const Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address);
+
+// Write8/16/32 return 1 on success, 0 on fault.
+// Write64 returns (1ULL << 32) on success, faultAddress in low 32 bits on fault.
+uint32_t sm3dl_asm_write8(
+    Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address, uint32_t value);
+uint32_t sm3dl_asm_write16(
+    Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address, uint32_t value);
+uint32_t sm3dl_asm_write32(
+    Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address, uint32_t value);
+uint64_t sm3dl_asm_write64(
+    Sm3dlNativeGame::NativeA32Memory* memory, uint32_t address, uint64_t value);
+
+// Multi-word block transfers (LDM/STM) preserving ReadWordsFast/WriteWordsFast
+// fast paths, exact fault order, and partial-write semantics.
+// LDM returns (1ULL << 32) | loadedPcValue on success, faultAddress on fault.
+// STM returns (1ULL << 32) on success, faultAddress on fault.
+uint64_t sm3dl_asm_ldm(
+    const Sm3dlNativeGame::NativeA32Memory* memory,
+    uint32_t firstAddress,
+    uint32_t regMask,
+    uint32_t* stateRegs);
+uint64_t sm3dl_asm_stm(
+    Sm3dlNativeGame::NativeA32Memory* memory,
+    uint32_t firstAddress,
+    uint32_t regMask,
+    uint32_t pcPlus8,
+    const uint32_t* stateRegs);
+
+// Register-specified ARM32 barrel shifter: returns (carry << 32) | value.
+uint64_t sm3dl_asm_shift_reg(
+    uint32_t value, uint32_t shiftType, uint32_t amount, uint32_t oldCarry) noexcept;
+
+// Control-flow, block-hook, and exit helpers.
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_asm_block_limit(
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context, uint32_t pc) noexcept;
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_asm_memory_fault(
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context, uint32_t pc, uint32_t address) noexcept;
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_asm_svc(
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context, uint32_t pc, uint32_t imm) noexcept;
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_asm_call_external(
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context,
+    uint32_t target,
+    Sm3dlNativeGame::Sm3dlWholeAotFrame* frame,
+    Sm3dlNativeGame::Sm3dlAotArchitecturalState* state);
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_asm_call_indirect(
+    uint32_t target,
+    Sm3dlNativeGame::Sm3dlWholeAotFrame* frame,
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context,
+    Sm3dlNativeGame::Sm3dlAotArchitecturalState* state);
+void sm3dl_asm_run_block_hook(
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context,
+    Sm3dlNativeGame::Sm3dlWholeAotFrame* frame,
+    Sm3dlNativeGame::Sm3dlAotArchitecturalState* state,
+    uint32_t pc);
+
+// Bit-exact VFP and miscellaneous (PSR/media/saturating/exclusive) executors.
+// vfpMode: 0 = software VFP, 1 = native AArch64 VFP, 2 = native zero-aware VFP.
+// Return Sm3dlWholeAotFlowKind::Returned on normal fallthrough, or
+// MemoryFault / Unsupported if the instruction faulted or is unsupported.
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_asm_exec_vfp(
+    uint32_t raw,
+    uint32_t pc,
+    Sm3dlNativeGame::Sm3dlWholeAotFrame* frame,
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context,
+    Sm3dlNativeGame::Sm3dlAotArchitecturalState* state,
+    uint32_t vfpMode);
+Sm3dlNativeGame::Sm3dlWholeAotFlow sm3dl_asm_exec_misc(
+    uint32_t raw,
+    uint32_t pc,
+    Sm3dlNativeGame::Sm3dlWholeAotFrame* frame,
+    Sm3dlNativeGame::Sm3dlWholeAotContext* context,
+    Sm3dlNativeGame::Sm3dlAotArchitecturalState* state);
+
+} // extern "C"
