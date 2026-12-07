@@ -214,9 +214,9 @@ RUN_CMD=(
 if [ -n "${SEND_TO:-}" ]; then
   "${RUN_CMD[@]}"
   if [ "$SEND_TO" = "auto" ] || [ "$SEND_TO" = "1" ]; then
-    exec "$KIT/send.sh" "$OUT"
+    exec bash "$KIT/send.sh" "$OUT"
   else
-    exec "$KIT/send.sh" "$OUT" "$SEND_TO"
+    exec bash "$KIT/send.sh" "$OUT" "$SEND_TO"
   fi
 fi
 exec "${RUN_CMD[@]}"

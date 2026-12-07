@@ -41,7 +41,7 @@ PY
   PGO_GCC=${_pgo_meta[1]:-}
 fi
 
-"$REPO/kit/fetch-release-files.sh" profile "$REPO" "$W" "$W/.profile-bundle.path"
+bash "$REPO/kit/fetch-release-files.sh" profile "$REPO" "$W" "$W/.profile-bundle.path"
 PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
 rm -f "$W/.profile-bundle.path"
 
@@ -121,15 +121,15 @@ fi
 
 step "4/7 Preparing the Switch runtime"
 EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
-"$REPO/kit/fetch-release-files.sh" prebuilt "$REPO" "$W" "$EXPECTED_FP" "$GXX_NOW" "$W/.prebuilt.path"
+bash "$REPO/kit/fetch-release-files.sh" prebuilt "$REPO" "$W" "$EXPECTED_FP" "$GXX_NOW" "$W/.prebuilt.path"
 PREBUILT=$(cat "$W/.prebuilt.path")
 rm -f "$W/.prebuilt.path"
 
 if [ -z "$PREBUILT" ]; then
   if [ ! -s "$W/uam/lib/libuam.a" ]; then
     echo "  Building the console's shader compiler (UAM)..."
-    UAM_SOURCE_DIR="${DEPS}/uam" "$REPO/tools/sm3dl/uam/fetch-uam.sh" "$W/uam-src"
-    "$REPO/tools/sm3dl/uam/build-uam-inside.sh" "$W/uam-src" "$W/uam-build" "$W/uam"
+    UAM_SOURCE_DIR="${DEPS}/uam" bash "$REPO/tools/sm3dl/uam/fetch-uam.sh" "$W/uam-src"
+    bash "$REPO/tools/sm3dl/uam/build-uam-inside.sh" "$W/uam-src" "$W/uam-build" "$W/uam"
   fi
 fi
 
