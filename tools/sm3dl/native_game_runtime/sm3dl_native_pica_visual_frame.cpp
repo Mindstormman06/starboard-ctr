@@ -8717,6 +8717,22 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                 std::fprintf(unmatchedDump, "  rows world_projection=%d direct=%s indexed=%s\n",
                              draw.VertexShader.TemporalProgram->UsesWorldProjectionRows ? 1 : 0,
                              rowList(reads.Direct).c_str(), rowList(reads.Indexed).c_str());
+                // A program without the camera rows: whether its rows c0-c3 hold the scene's
+                // projection (c86-c89, left by the model draws) and c4-c6 its view (c90-c92).
+                const auto& f = draw.VertexShader.Uniforms.Floats;
+                if (!draw.VertexShader.TemporalProgram->UsesWorldProjectionRows && f.size() >= 0x5DU) {
+                    const auto same = [&](size_t a, size_t b, size_t n) {
+                        for (size_t i = 0; i < n; ++i)
+                            if (std::memcmp(f[a + i].data(), f[b + i].data(), sizeof(f[a + i])) != 0) return false;
+                        return true;
+                    };
+                    std::fprintf(unmatchedDump,
+                                 "  cam c0-c3=c86-c89:%d c4-c6=c90-c92:%d c0=%g,%g,%g,%g c86=%g,%g,%g,%g "
+                                 "c4=%g,%g,%g,%g c90=%g,%g,%g,%g\n",
+                                 same(0U, 0x56U, 4U) ? 1 : 0, same(4U, 0x5AU, 3U) ? 1 : 0,
+                                 f[0][0], f[0][1], f[0][2], f[0][3], f[0x56][0], f[0x56][1], f[0x56][2], f[0x56][3],
+                                 f[4][0], f[4][1], f[4][2], f[4][3], f[0x5A][0], f[0x5A][1], f[0x5A][2], f[0x5A][3]);
+                }
             }
             // Draws of the previous frame with the same programs and vertex
             // count: what differs (the reason the tiers found no partner).
