@@ -193,19 +193,30 @@ if [ -n "${PROFILE_ARCHIVE:-}" ]; then
   PROFILE_ARCH_ABS=$(abs_existing "$PROFILE_ARCHIVE")
   EXTRA_ARGS+=(-v "$PROFILE_ARCH_ABS:/pgo-profile.tar.zst:ro" -e PROFILE_ARCHIVE=/pgo-profile.tar.zst)
 fi
-exec $C run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable \
-  -v "$REPO:/repo:ro" -v "$OUT:/out" \
-  -e HOME="/out/.work/home" \
-  -e HOST_OUT_DISPLAY="$OUT" \
-  -e JOBS="$JOBS" \
-  -e NO_PREBUILT="${NO_PREBUILT:-}" \
-  -e PREBUILT_URL="${PREBUILT_URL:-}" \
-  -e PREBUILT_SHA256="${PREBUILT_SHA256:-}" \
-  -e PREBUILT_IGNORE_FINGERPRINT="${PREBUILT_IGNORE_FINGERPRINT:-}" \
-  -e PROFILE_URL="${PROFILE_URL:-}" \
-  -e PROFILE_SHA256="${PROFILE_SHA256:-}" \
-  -e KIT_ALLOW_NO_PROFILE="${KIT_ALLOW_NO_PROFILE:-}" \
-  -e WHOLE_AOT_EXTRA_FLAGS="${WHOLE_AOT_EXTRA_FLAGS:-}" \
-  -e WHOLE_AOT_PCH="${WHOLE_AOT_PCH:-}" \
-  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
+RUN_CMD=(
+  "$C" run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable
+  -v "$REPO:/repo:ro" -v "$OUT:/out"
+  -e HOME="/out/.work/home"
+  -e HOST_OUT_DISPLAY="$OUT"
+  -e JOBS="$JOBS"
+  -e NO_PREBUILT="${NO_PREBUILT:-}"
+  -e PREBUILT_URL="${PREBUILT_URL:-}"
+  -e PREBUILT_SHA256="${PREBUILT_SHA256:-}"
+  -e PREBUILT_IGNORE_FINGERPRINT="${PREBUILT_IGNORE_FINGERPRINT:-}"
+  -e PROFILE_URL="${PROFILE_URL:-}"
+  -e PROFILE_SHA256="${PROFILE_SHA256:-}"
+  -e KIT_ALLOW_NO_PROFILE="${KIT_ALLOW_NO_PROFILE:-}"
+  -e WHOLE_AOT_EXTRA_FLAGS="${WHOLE_AOT_EXTRA_FLAGS:-}"
+  -e WHOLE_AOT_PCH="${WHOLE_AOT_PCH:-}"
+  ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
   "$IMAGE" bash /repo/kit/inside.sh "$CONTAINER_DUMP" /out
+)
+if [ -n "${SEND_TO:-}" ]; then
+  "${RUN_CMD[@]}"
+  if [ "$SEND_TO" = "auto" ] || [ "$SEND_TO" = "1" ]; then
+    exec "$KIT/send.sh" "$OUT"
+  else
+    exec "$KIT/send.sh" "$OUT" "$SEND_TO"
+  fi
+fi
+exec "${RUN_CMD[@]}"

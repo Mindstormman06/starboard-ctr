@@ -1196,5 +1196,138 @@ class FetchReleaseFilesTests(unittest.TestCase):
                 thread.join(timeout=5)
 
 
+class SendShTests(unittest.TestCase):
+    @staticmethod
+    def _make_mock_bin(tmp: Path, *, inspect_rc: int = 0) -> tuple[Path, Path]:
+        import shlex
+
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        log_file = tmp / "docker.log"
+        docker_script = bin_dir / "docker"
+        docker_script.write_text(
+            f"""#!/usr/bin/env bash
+printf '%s\\n' "$*" >> {shlex.quote(str(log_file))}
+case "${{1:-}}" in
+  info) exit 0 ;;
+  image) exit {inspect_rc} ;;
+  run) exit 0 ;;
+  *) exit 0 ;;
+esac
+""",
+            encoding="utf-8",
+        )
+        docker_script.chmod(0o755)
+        for tool in ("bash", "cat", "cut", "dirname", "basename", "id", "mkdir", "pwd", "sha256sum", "shasum", "uname", "awk", "df", "nproc"):
+            found = shutil.which(tool)
+            if found:
+                (bin_dir / tool).symlink_to(found)
+        return bin_dir, log_file
+
+    def test_send_sh_explicit_ip_auto_discovery_custom_path_and_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, inspect_rc=0)
+            out_dir = tmp / "my out"
+            nro_dir = out_dir / "sd" / "switch" / "sm3dl"
+            nro_dir.mkdir(parents=True)
+            (nro_dir / "sm3dl.nro").write_bytes(b"NRO0")
+            env = {"PATH": str(bin_dir), "HOME": str(tmp)}
+
+            # 1. Explicit OUT_DIR + IP
+            r1 = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), str(out_dir), "192.168.1.50"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr + r1.stdout)
+            calls1 = log_file.read_text(encoding="utf-8").splitlines()
+            run1 = [c for c in calls1 if c.startswith("run ")][-1]
+            self.assertIn("--network host", run1)
+            self.assertIn(f"-v {nro_dir.resolve()}:/send:ro", run1)
+            self.assertIn("/opt/devkitpro/tools/bin/nxlink -a 192.168.1.50 -p sm3dl/sm3dl.nro -r 10 /send/sm3dl.nro", run1)
+
+            # 2. Auto-discovery (no IP) + custom --path / --retries
+            log_file.unlink()
+            r2 = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), "--path", "sm3dl/sm3dl-new.nro", "--retries", "5", str(out_dir)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r2.returncode, 0, r2.stderr + r2.stdout)
+            run2 = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
+            self.assertIn("--network host", run2)
+            self.assertNotIn(" -a ", run2)
+            self.assertIn("/opt/devkitpro/tools/bin/nxlink -p sm3dl/sm3dl-new.nro -r 5 /send/sm3dl.nro", run2)
+
+            # 3. Single IP argument uses default ./out
+            default_out = tmp / "out" / "sd" / "switch" / "sm3dl"
+            default_out.mkdir(parents=True)
+            (default_out / "sm3dl.nro").write_bytes(b"NRO0")
+            log_file.unlink()
+            r3 = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), "10.0.0.9"],
+                cwd=str(tmp),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r3.returncode, 0, r3.stderr + r3.stdout)
+            run3 = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
+            self.assertIn("/opt/devkitpro/tools/bin/nxlink -a 10.0.0.9 -p sm3dl/sm3dl.nro -r 10 /send/sm3dl.nro", run3)
+
+            # 4. Path traversal rejected; missing NRO rejected
+            r_bad_path = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), "--path", "../evil.nro", str(out_dir)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_bad_path.returncode, 0)
+            r_missing = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), str(tmp / "missing_out")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(r_missing.returncode, 0)
+
+    def test_build_sh_send_to_triggers_send_sh_after_build(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, inspect_rc=0)
+            dump = tmp / "game.3ds"
+            dump.write_bytes(b"FAKE")
+            out_dir = tmp / "out"
+            nro_dir = out_dir / "sd" / "switch" / "sm3dl"
+            nro_dir.mkdir(parents=True)
+            (nro_dir / "sm3dl.nro").write_bytes(b"NRO0")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(out_dir)],
+                env={
+                    "PATH": str(bin_dir),
+                    "HOME": str(tmp),
+                    "JOBS": "2",
+                    "KIT_MIN_FREE_GB": "0",
+                    "SEND_TO": "192.168.1.77",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            runs = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")]
+            self.assertEqual(len(runs), 2, runs)
+            self.assertIn("bash /repo/kit/inside.sh", runs[0])
+            self.assertIn("/opt/devkitpro/tools/bin/nxlink -a 192.168.1.77 -p sm3dl/sm3dl.nro", runs[1])
+
+
 if __name__ == "__main__":
     unittest.main()

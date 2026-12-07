@@ -93,6 +93,44 @@ Menu (see "Playing").
   UAM from source inside the container (works offline once the container image is built).
 - `KIT_ALLOW_NO_PROFILE=1` — continue without the PGO profile if you are experimenting with an
   unmatched translation (game code will run significantly slower).
+- `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
+  Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
+
+## Updating over Wi-Fi (untested on hardware yet)
+
+After you have copied `out/sd/switch` to your SD card once (so `sdmc:/switch/sm3dl/` and your game
+files already exist on the card), later updates only need the new `sm3dl.nro`. You can send it over
+Wi-Fi with devkitPro's `nxlink` inside the kit container instead of removing the SD card:
+
+1. On the Switch, open the Homebrew Menu (title override) and press **Y** to start NetLoader.
+2. On your computer, run:
+
+   ```bash
+   kit/send.sh out 192.168.1.50              # Linux / macOS (omit the IP on Linux for UDP discovery)
+   ```
+
+   Or build and send in one step:
+
+   ```bash
+   SEND_TO=192.168.1.50 kit/build.sh "/path/to/your game.3ds"
+   ```
+
+   On Windows PowerShell:
+
+   ```powershell
+   $env:SEND_TO = "192.168.1.50"; kit\build.cmd "C:\path\to\your game.3ds"
+   ```
+
+Notes (based on `nx-hbmenu`'s network loader; **not yet tested on console hardware**):
+
+- `nx-hbmenu` writes relative to `sdmc:/switch/` (`sm3dl/sm3dl.nro` by default) and does **not**
+  create folders, so the first installation still goes on the SD card.
+- `nx-hbmenu` overwrites the target file in place and **deletes it if Wi-Fi drops mid-transfer**
+  (your saves, settings, and compiled shaders stay intact, and you can send again or copy
+  `sm3dl.nro` via SD card). To keep your working copy untouched while updating, send under a second
+  name first: `kit/send.sh --path sm3dl/sm3dl-new.nro out 192.168.1.50`.
+- On macOS and Windows, Docker Desktop runs inside a VM where UDP broadcast discovery usually cannot
+  reach your LAN, so pass the Switch's IPv4 address shown on the NetLoader screen.
 
 ## Playing
 
