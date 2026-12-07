@@ -996,79 +996,87 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
     std::vector<uint8_t> symCopy;
     std::vector<uint8_t> strCopy;
 
+    // Materialize and relocate once into a single page-aligned buffer; free the
+    // raw file buffer immediately so peak RAM stays minimal on both paths.
+    void* backing = aligned_alloc(kPageSize, totalSize);
+    if (backing == nullptr) {
+        cleanupReservation();
+        return SetError(error, "aligned_alloc failed for module backing");
+    }
+    std::span<uint8_t> backingSpan(static_cast<uint8_t*>(backing), totalSize);
+    if (!MaterializeAArch64ElfImage(fileBytes, layout, backingSpan, error)) {
+        std::free(backing);
+        cleanupReservation();
+        return false;
+    }
+    releaseRawFile();
+    if (!ApplyAArch64ElfRelocations(layout, backingSpan, loadBias, imports, error)) {
+        std::free(backing);
+        cleanupReservation();
+        return false;
+    }
+    copySymbolTables(backingSpan, symCopy, strCopy);
+
+    bool mappedProcessCodeMem = false;
     if (hasProcessCodeMem) {
-        // Materialize and relocate directly into the page-aligned backing buffer,
-        // avoiding a redundant full-image staging copy on Atmosphère hardware.
-        void* backing = aligned_alloc(kPageSize, totalSize);
-        if (backing == nullptr) {
-            cleanupReservation();
-            return SetError(error, "aligned_alloc failed for module backing");
-        }
-        std::span<uint8_t> backingSpan(static_cast<uint8_t*>(backing), totalSize);
-        if (!MaterializeAArch64ElfImage(fileBytes, layout, backingSpan, error)) {
-            std::free(backing);
-            cleanupReservation();
-            return false;
-        }
-        releaseRawFile();
-        if (!ApplyAArch64ElfRelocations(layout, backingSpan, loadBias, imports, error)) {
-            std::free(backing);
-            cleanupReservation();
-            return false;
-        }
-        copySymbolTables(backingSpan, symCopy, strCopy);
         armDCacheFlush(backing, totalSize);
         const Handle ownProc = envGetOwnProcessHandle();
         Result rc = svcMapProcessCodeMemory(ownProc, static_cast<u64>(loadBias),
                                             reinterpret_cast<u64>(backing), totalSize);
-        if (R_FAILED(rc)) {
-            std::free(backing);
-            cleanupReservation();
-            char buf[96];
-            std::snprintf(buf, sizeof(buf), "svcMapProcessCodeMemory failed rc=0x%x", static_cast<unsigned>(rc));
-            return SetError(error, buf);
-        }
-        for (const SwitchElfSegment& seg : layout.Segments) {
-            u32 perm = Perm_R;
-            if ((seg.Flags & SwitchElfLayout::kPfX) != 0U) {
-                perm = Perm_Rx;
-            } else if ((seg.Flags & SwitchElfLayout::kPfW) != 0U) {
-                perm = Perm_Rw;
+        if (R_SUCCEEDED(rc)) {
+            bool permsOk = true;
+            for (const SwitchElfSegment& seg : layout.Segments) {
+                u32 perm = Perm_R;
+                if ((seg.Flags & SwitchElfLayout::kPfX) != 0U) {
+                    perm = Perm_Rx;
+                } else if ((seg.Flags & SwitchElfLayout::kPfW) != 0U) {
+                    perm = Perm_Rw;
+                }
+                rc = svcSetProcessMemoryPermission(ownProc,
+                                                   static_cast<u64>(loadBias + seg.PageStart),
+                                                   seg.PageEnd - seg.PageStart, perm);
+                if (R_FAILED(rc)) {
+                    svcUnmapProcessCodeMemory(ownProc, static_cast<u64>(loadBias),
+                                              reinterpret_cast<u64>(backing), totalSize);
+                    permsOk = false;
+                    break;
+                }
             }
-            rc = svcSetProcessMemoryPermission(ownProc,
-                                               static_cast<u64>(loadBias + seg.PageStart),
-                                               seg.PageEnd - seg.PageStart, perm);
-            if (R_FAILED(rc)) {
-                svcUnmapProcessCodeMemory(ownProc, static_cast<u64>(loadBias),
-                                          reinterpret_cast<u64>(backing), totalSize);
+            if (permsOk) {
+                armICacheInvalidate(reservedAddr, totalSize);
+                mRxBacking = backing;
+                mRxSize = totalSize;
+                mUsedProcessCodeMem = true;
+                mMappingMode = "process-code-memory";
+                backing = nullptr;
+                mappedProcessCodeMem = true;
+            } else if (!hasCodeMemory) {
                 std::free(backing);
                 cleanupReservation();
                 char buf[96];
                 std::snprintf(buf, sizeof(buf), "svcSetProcessMemoryPermission failed rc=0x%x",
                               static_cast<unsigned>(rc));
                 return SetError(error, buf);
+            } else {
+                std::fprintf(stderr,
+                             "SM3DL_SWITCH_ELF svcSetProcessMemoryPermission rc=0x%x; falling back to CodeMemory\n",
+                             static_cast<unsigned>(rc));
             }
-        }
-        armICacheInvalidate(reservedAddr, totalSize);
-        mRxBacking = backing;
-        mRxSize = totalSize;
-        mUsedProcessCodeMem = true;
-        mMappingMode = "process-code-memory";
-    } else {
-        // Stage and relocate in ordinary RW memory; free the raw file buffer before
-        // allocating CodeMemory backing pages to keep peak RAM bounded.
-        std::vector<uint8_t> staged(totalSize, 0U);
-        if (!MaterializeAArch64ElfImage(fileBytes, layout, staged, error)) {
+        } else if (!hasCodeMemory) {
+            std::free(backing);
             cleanupReservation();
-            return false;
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "svcMapProcessCodeMemory failed rc=0x%x", static_cast<unsigned>(rc));
+            return SetError(error, buf);
+        } else {
+            std::fprintf(stderr,
+                         "SM3DL_SWITCH_ELF svcMapProcessCodeMemory rc=0x%x; falling back to CodeMemory\n",
+                         static_cast<unsigned>(rc));
         }
-        releaseRawFile();
-        if (!ApplyAArch64ElfRelocations(layout, staged, loadBias, imports, error)) {
-            cleanupReservation();
-            return false;
-        }
-        copySymbolTables(staged, symCopy, strCopy);
+    }
 
+    if (!mappedProcessCodeMem) {
+        const auto* stagedData = static_cast<const uint8_t*>(backing);
         const size_t rxSize = static_cast<size_t>(layout.RxSpan);
         const size_t rwSize = totalSize - rxSize;
         void* rxBacking = aligned_alloc(kPageSize, rxSize);
@@ -1076,6 +1084,7 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
         if (rxBacking == nullptr || (rwSize > 0U && rwBacking == nullptr)) {
             std::free(rxBacking);
             std::free(rwBacking);
+            std::free(backing);
             cleanupReservation();
             return SetError(error, "aligned_alloc failed for split RX/RW code memory");
         }
@@ -1098,7 +1107,7 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
                 rc = svcControlCodeMemory(rxHandle, CodeMapOperation_MapOwner,
                                           tempOwner, rxSize, Perm_Rw);
                 if (R_SUCCEEDED(rc)) {
-                    std::memcpy(tempOwner, staged.data(), rxSize);
+                    std::memcpy(tempOwner, stagedData, rxSize);
                     armDCacheFlush(tempOwner, rxSize);
                     rc = svcControlCodeMemory(rxHandle, CodeMapOperation_UnmapOwner,
                                               tempOwner, rxSize, 0);
@@ -1123,10 +1132,12 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
                                           rwDest, rwSize, Perm_Rw);
                 if (R_SUCCEEDED(rc)) {
                     rwMappedOwner = true;
-                    std::memcpy(rwDest, staged.data() + rxSize, rwSize);
+                    std::memcpy(rwDest, stagedData + rxSize, rwSize);
                 }
             }
         }
+        std::free(backing);
+        backing = nullptr;
         if (R_FAILED(rc)) {
             if (rwHandle != INVALID_HANDLE) {
                 if (rwMappedOwner) {
@@ -1159,7 +1170,6 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
         mRwHandle = rwHandle;
         mUsedProcessCodeMem = false;
         mMappingMode = "code-memory-split";
-        std::vector<uint8_t>().swap(staged);
     }
 
     mLayout = std::move(layout);
