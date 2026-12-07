@@ -8630,6 +8630,15 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                          static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
                          mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0,
                          carryLayout ? 1 : 0, carryWorld ? 1 : 0, carryTop ? 1 : 0);
+            if (!carryLayout && draw.VertexShader.TemporalProgram) {
+                // Which part of the transform layout is missing (the carry itself reads only the
+                // view and projection rows).
+                const auto& t = draw.VertexShader.TemporalProgram->Hooks.Transform;
+                std::fprintf(unmatchedDump, "  layout op=%d proj=%d/%d view=%d/%d model=%d/%d pos=%d normal=%d\n",
+                             static_cast<int>(t.Operation), t.ProjectionFirstUniform, t.ProjectionRowCount,
+                             t.ViewFirstUniform, t.ViewRowCount, t.ModelFirstUniform, t.ModelRowCount,
+                             t.PositionInputRegister, t.NormalInputRegister);
+            }
             // Draws of the previous frame with the same programs and vertex
             // count: what differs (the reason the tiers found no partner).
             size_t candidates = 0, sameStructure = 0, sameStructureFree = 0, samePipelineFree = 0;
