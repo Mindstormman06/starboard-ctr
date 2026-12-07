@@ -8696,6 +8696,27 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                              static_cast<int>(t.Operation), t.ProjectionFirstUniform, t.ProjectionRowCount,
                              t.ViewFirstUniform, t.ViewRowCount, t.ModelFirstUniform, t.ModelRowCount,
                              t.PositionInputRegister, t.NormalInputRegister);
+                // The float rows the program reads at this entry point (direct and through the
+                // address register), to see where a program without the camera rows gets its camera.
+                const auto rowList = [](const RowMask& mask) {
+                    std::string text;
+                    const auto has = [&](size_t row) { return ((mask[row / 64U] >> (row % 64U)) & 1U) != 0U; };
+                    for (size_t row = 0; row < 96U; ++row) {
+                        if (!has(row)) continue;
+                        size_t end = row;
+                        while (end + 1U < 96U && has(end + 1U)) ++end;
+                        char part[32];
+                        if (end == row) std::snprintf(part, sizeof(part), "%sc%zu", text.empty() ? "" : ",", row);
+                        else std::snprintf(part, sizeof(part), "%sc%zu-c%zu", text.empty() ? "" : ",", row, end);
+                        text += part;
+                        row = end;
+                    }
+                    return text.empty() ? std::string("-") : text;
+                };
+                const DrawUniformReads reads = UniformReadsByDraw(draw);
+                std::fprintf(unmatchedDump, "  rows world_projection=%d direct=%s indexed=%s\n",
+                             draw.VertexShader.TemporalProgram->UsesWorldProjectionRows ? 1 : 0,
+                             rowList(reads.Direct).c_str(), rowList(reads.Indexed).c_str());
             }
             // Draws of the previous frame with the same programs and vertex
             // count: what differs (the reason the tiers found no partner).
