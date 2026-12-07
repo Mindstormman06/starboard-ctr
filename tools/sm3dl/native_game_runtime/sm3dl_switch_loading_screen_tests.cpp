@@ -234,11 +234,60 @@ void TestConcurrentStageUpdatesAndSnapshots() {
     Require(!screen.FramebufferActive(), "framebuffer remains inactive after StopAndClose");
 }
 
+void TestNoticeWrappingAndRendering(const std::string& ttfPath) {
+    using namespace Sm3dlNativeGame;
+    Require(!IsSwitchAppletMode(), "IsSwitchAppletMode must be false on host");
+
+    const auto wrapped = WrapNoticeText(
+        "This port needs full memory and cannot run from the Album.\n\n"
+        "Hold R while starting any installed game, or check sdmc:/switch/sm3dl/game/sm3dl_native_process_manifest.json.",
+        32U, 5U);
+    Require(!wrapped.empty() && wrapped.size() <= 5U, "wrapped notice lines stay within maxLines");
+    for (const auto& line : wrapped) {
+        Require(line.size() <= 32U, "every wrapped notice line fits within maxCharsPerLine");
+    }
+    Require(wrapped.back().size() >= 3U &&
+                wrapped.back().substr(wrapped.back().size() - 3U) == "...",
+            "overflowing notice text ends with ellipsis");
+
+    LoadingScreenSoftwareRenderer renderer;
+    if (!ttfPath.empty()) {
+        Require(renderer.LoadTtfFromFile(ttfPath), "notice test TTF should load");
+    }
+    constexpr uint32_t kWidth = 1280U;
+    constexpr uint32_t kHeight = 720U;
+    constexpr uint32_t kStride = kWidth * 4U;
+    std::vector<uint8_t> frameA(static_cast<size_t>(kStride) * kHeight, 0U);
+    std::vector<uint8_t> frameB(static_cast<size_t>(kStride) * kHeight, 0U);
+
+    renderer.RenderNoticeRgba8888(
+        frameA.data(), kWidth, kHeight, kStride,
+        "Full memory mode required",
+        "Hold R while starting any installed game to open the Homebrew Menu in title override mode.",
+        "Press + or B to return to the Homebrew Menu");
+    renderer.RenderNoticeRgba8888(
+        frameB.data(), kWidth, kHeight, kStride,
+        "Could not start",
+        "Missing game files in sdmc:/switch/sm3dl/. Copy the entire out/sd/switch folder.",
+        "Press + or B to return to the Homebrew Menu");
+
+    const uint64_t hashA = LoadingScreenSoftwareRenderer::HashRgba8888(
+        frameA.data(), kWidth, kHeight, kStride);
+    const uint64_t hashB = LoadingScreenSoftwareRenderer::HashRgba8888(
+        frameB.data(), kWidth, kHeight, kStride);
+    Require(hashA != 0U && hashB != 0U && hashA != hashB,
+            "distinct notice messages must produce distinct rendered frames");
+    const uint32_t cardPixels = CountNonBackgroundPixels(
+        frameA, kWidth, kHeight, kStride, 200U, 150U, 1080U, 570U);
+    Require(cardPixels > 100000U, "notice card and text must be drawn visibly");
+}
+
 } // namespace
 
 int main() {
     TestStageTableAndMonotonicProgress();
     TestSoftwareRenderingAndAnimation("");
+    TestNoticeWrappingAndRendering("");
 
     const char* ttfCandidates[] = {
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -248,6 +297,7 @@ int main() {
     for (const char* candidate : ttfCandidates) {
         if (std::filesystem::is_regular_file(candidate)) {
             TestSoftwareRenderingAndAnimation(candidate);
+            TestNoticeWrappingAndRendering(candidate);
             testedTtf = true;
             break;
         }

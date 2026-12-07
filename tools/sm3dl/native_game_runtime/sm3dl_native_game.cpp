@@ -153,6 +153,10 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+#if defined(__SWITCH__)
+    const bool switchInteractiveLaunch =
+        argc <= 1 && !std::ifstream("sdmc:/switch/sm3dl/config/extra_args.txt").good();
+#endif
     try {
 #if defined(__ANDROID__)
         InitializeAndroidGameHost();
@@ -223,6 +227,23 @@ int main(int argc, char** argv) {
                     close(logFd);
                 }
             }
+        }
+        // Refuse low-memory Album applet mode with an on-screen explanation
+        // instead of crashing out of memory mid-boot. Title override (hold R
+        // while launching any game) and emulators report Application mode.
+        if (!std::ifstream("sdmc:/switch/sm3dl/config/allow_applet_mode").good() &&
+            Sm3dlNativeGame::IsSwitchAppletMode()) {
+            std::fprintf(stderr, "SM3DL_APPLET_MODE refused (type=%d); title override required\n",
+                         static_cast<int>(appletGetAppletType()));
+            WriteSwitchBootStatus("applet_mode", "launched in applet mode; title override required");
+            Sm3dlNativeGame::ShowSwitchStartupNotice(
+                "Full memory mode required",
+                "This port needs full memory and cannot run from the Album (applet mode).\n\n"
+                "Hold R while starting any installed game to open the Homebrew Menu in title "
+                "override mode, then start it again.",
+                "Press + or B to return to the Homebrew Menu",
+                switchInteractiveLaunch);
+            return 0;
         }
         Sm3dlNativeGame::SwitchLoadingScreen::Instance().Start();
         // config/exception_selftest (B46, off by default): throw and catch
@@ -319,9 +340,13 @@ int main(int argc, char** argv) {
         // runtime interpolates an extra frame between steps (60 Hz output).
         // Doubles the GPU and render-thread work; pair it with a lower
         // config/resolution_scale.
-        if (std::ifstream("sdmc:/switch/sm3dl/config/fps60")) {
-            homebrewArguments[14] = const_cast<char*>("native30_interpolated");
-            homebrewArguments[16] = const_cast<char*>("60");
+        if (std::ifstream fpsFile("sdmc:/switch/sm3dl/config/fps60"); fpsFile) {
+            std::string fpsText;
+            std::getline(fpsFile, fpsText);
+            if (fpsText.empty() || fpsText[0] != '0') {
+                homebrewArguments[14] = const_cast<char*>("native30_interpolated");
+                homebrewArguments[16] = const_cast<char*>("60");
+            }
         }
         // config/extra_args.txt: one argument per line, appended to the default
         // homebrew arguments (screenshots, input timelines, diagnostics) so a
@@ -329,6 +354,14 @@ int main(int argc, char** argv) {
         static std::vector<std::string> extraArgumentStorage;
         static std::vector<char*> extendedArguments;
         if (argc <= 1) {
+            // Friendly early check for the most common SD card copy mistake.
+            if (switchInteractiveLaunch &&
+                (!std::ifstream("sdmc:/switch/sm3dl/game/sm3dl_native_process_manifest.json").good() ||
+                 !std::ifstream("sdmc:/switch/sm3dl/resources.o2r").good())) {
+                throw std::runtime_error(
+                    "Missing game files in sdmc:/switch/sm3dl/. Copy the entire out/sd/switch "
+                    "folder from the build kit onto your SD card.");
+            }
             extendedArguments.assign(homebrewArguments.begin(), homebrewArguments.end());
             if (std::ifstream extra("sdmc:/switch/sm3dl/config/extra_args.txt"); extra) {
                 std::string line;
@@ -403,7 +436,17 @@ int main(int argc, char** argv) {
         WriteSwitchBootStatus("failed", ex.what());
 #endif
         LogFatalErrorForDemo(ex.what());
+        Sm3dlNativeGame::StopSwitchLoadingScreenFramebuffer();
         DestroyContextForDemo();
+#if defined(__SWITCH__)
+        if (switchInteractiveLaunch) {
+            Sm3dlNativeGame::ShowSwitchStartupNotice(
+                "Could not start",
+                ex.what(),
+                "Press + or B to return to the Homebrew Menu",
+                true);
+        }
+#endif
         return 1;
     }
 }

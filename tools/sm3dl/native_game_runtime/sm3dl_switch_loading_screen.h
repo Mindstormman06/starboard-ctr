@@ -122,6 +122,12 @@ class LoadingScreenSoftwareRenderer {
     void RenderRgba8888(uint8_t* pixels, uint32_t width, uint32_t height, uint32_t strideBytes,
                         const LoadingScreenSnapshot& snapshot);
 
+    // Renders a clean centered notice card (used on Switch for applet-mode
+    // warnings or startup errors before the GPU renderer is active).
+    void RenderNoticeRgba8888(uint8_t* pixels, uint32_t width, uint32_t height, uint32_t strideBytes,
+                              std::string_view title, std::string_view body,
+                              std::string_view footer);
+
     // Fast FNV-1a 64-bit hash over visible pixel rows (useful for tests).
     [[nodiscard]] static uint64_t HashRgba8888(const uint8_t* pixels, uint32_t width,
                                                uint32_t height, uint32_t strideBytes) noexcept;
@@ -131,6 +137,23 @@ class LoadingScreenSoftwareRenderer {
     Impl* mImpl = nullptr;
     std::string mFontSource = "bitmap8x8";
 };
+
+// Word-wraps notice body text into bounded lines so long paths or exception
+// messages stay readable inside the 1280x720 notice card.
+[[nodiscard]] std::vector<std::string> WrapNoticeText(std::string_view text,
+                                                      size_t maxCharsPerLine,
+                                                      size_t maxLines = 8U);
+
+// Returns true on Nintendo Switch when launched in low-memory applet mode
+// (e.g. via Album) instead of title override / application mode. Always false
+// on desktop hosts.
+[[nodiscard]] bool IsSwitchAppletMode() noexcept;
+
+// Displays a centered notice on the Switch linear framebuffer (closing any
+// active loading screen thread first). When `waitForDismiss` is true, waits
+// for +, B, A, or HOME exit before closing the framebuffer. No-op on host.
+bool ShowSwitchStartupNotice(std::string_view title, std::string_view body,
+                             std::string_view footer, bool waitForDismiss = true);
 
 // Process-wide loading screen controller.
 // On Switch, Start() acquires a linear libnx Framebuffer on nwindowGetDefault()

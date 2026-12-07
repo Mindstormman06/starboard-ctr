@@ -583,6 +583,252 @@ void LoadingScreenSoftwareRenderer::RenderRgba8888(uint8_t* pixels, uint32_t wid
     }
 }
 
+std::vector<std::string> WrapNoticeText(std::string_view text, size_t maxCharsPerLine,
+                                        size_t maxLines) {
+    std::vector<std::string> lines;
+    if (maxCharsPerLine == 0U || maxLines == 0U) {
+        return lines;
+    }
+    bool truncated = false;
+    auto pushLine = [&](std::string line) {
+        if (lines.size() < maxLines) {
+            lines.push_back(std::move(line));
+        } else {
+            truncated = true;
+        }
+    };
+
+    size_t pos = 0U;
+    while (pos <= text.size()) {
+        const size_t nl = text.find('\n', pos);
+        const std::string_view para =
+            (nl == std::string_view::npos) ? text.substr(pos) : text.substr(pos, nl - pos);
+        if (para.empty()) {
+            if (!lines.empty() && !lines.back().empty()) {
+                pushLine("");
+            }
+        } else {
+            std::string current;
+            size_t i = 0U;
+            while (i < para.size()) {
+                while (i < para.size() && (para[i] == ' ' || para[i] == '\r' || para[i] == '\t')) {
+                    ++i;
+                }
+                if (i >= para.size()) {
+                    break;
+                }
+                size_t end = i;
+                while (end < para.size() && para[end] != ' ' && para[end] != '\r' &&
+                       para[end] != '\t') {
+                    ++end;
+                }
+                std::string_view word = para.substr(i, end - i);
+                i = end;
+                while (!word.empty()) {
+                    if (current.empty()) {
+                        if (word.size() <= maxCharsPerLine) {
+                            current.assign(word.begin(), word.end());
+                            word = {};
+                        } else {
+                            pushLine(std::string(word.substr(0U, maxCharsPerLine)));
+                            word.remove_prefix(maxCharsPerLine);
+                        }
+                    } else if (current.size() + 1U + word.size() <= maxCharsPerLine) {
+                        current.push_back(' ');
+                        current.append(word.begin(), word.end());
+                        word = {};
+                    } else {
+                        pushLine(std::move(current));
+                        current.clear();
+                    }
+                }
+            }
+            if (!current.empty()) {
+                pushLine(std::move(current));
+            }
+        }
+        if (nl == std::string_view::npos) {
+            break;
+        }
+        pos = nl + 1U;
+    }
+
+    while (!lines.empty() && lines.back().empty()) {
+        lines.pop_back();
+    }
+    if (truncated && !lines.empty()) {
+        std::string& last = lines.back();
+        if (last.size() + 3U > maxCharsPerLine) {
+            const size_t keep = (maxCharsPerLine > 3U) ? (maxCharsPerLine - 3U) : 0U;
+            last.resize(keep);
+        }
+        last.append("...");
+    }
+    return lines;
+}
+
+void LoadingScreenSoftwareRenderer::RenderNoticeRgba8888(uint8_t* pixels, uint32_t width,
+                                                         uint32_t height, uint32_t strideBytes,
+                                                         std::string_view title,
+                                                         std::string_view body,
+                                                         std::string_view footer) {
+    if (pixels == nullptr || width == 0U || height == 0U || strideBytes < width * 4U) {
+        return;
+    }
+
+    FillBackground(pixels, width, height, strideBytes);
+
+    const float scale = std::max(1.0F, static_cast<float>(height) / 720.0F);
+    const float centerX = static_cast<float>(width) * 0.5F;
+    const float centerY = static_cast<float>(height) * 0.5F;
+
+    // Centered subtle card with warm amber accent stripe along the top edge.
+    const float cardW = std::min(static_cast<float>(width) * 0.80F, 920.0F * scale);
+    const float cardH = std::min(static_cast<float>(height) * 0.68F, 440.0F * scale);
+    const float cardX0 = centerX - cardW * 0.5F;
+    const float cardY0 = centerY - cardH * 0.5F;
+    const float cardX1 = cardX0 + cardW;
+    const float cardY1 = cardY0 + cardH;
+    const float cardRadius = 14.0F * scale;
+
+    FillRoundedRect(pixels, width, height, strideBytes, cardX0 - 1.0F, cardY0 - 1.0F,
+                    cardX1 + 1.0F, cardY1 + 1.0F, cardRadius + 1.0F,
+                    kLoadingTrackBorderR8, kLoadingTrackBorderG8, kLoadingTrackBorderB8, 255U);
+    FillRoundedRect(pixels, width, height, strideBytes, cardX0, cardY0, cardX1, cardY1,
+                    cardRadius, 22U, 28U, 40U, 255U);
+    FillRoundedRect(pixels, width, height, strideBytes, cardX0 + 28.0F * scale,
+                    cardY0 + 18.0F * scale, cardX1 - 28.0F * scale, cardY0 + 23.0F * scale,
+                    2.5F * scale, 235U, 165U, 68U, 255U);
+
+    const std::string_view effectiveTitle =
+        title.empty() ? std::string_view("Notice") : title;
+    const size_t wrapWidth = mImpl->HasTtf ? 56U : 44U;
+    const std::vector<std::string> bodyLines = WrapNoticeText(body, wrapWidth, 7U);
+
+    const float titleY = cardY0 + 52.0F * scale;
+    const float bodyStartY = cardY0 + 122.0F * scale;
+    const float lineStep = (mImpl->HasTtf ? 32.0F : 28.0F) * scale;
+    const float footerY = cardY1 - 54.0F * scale;
+
+    if (mImpl->HasTtf) {
+        const int titlePx = static_cast<int>(std::lround(32.0F * scale));
+        const int bodyPx = static_cast<int>(std::lround(21.0F * scale));
+        const int footerPx = static_cast<int>(std::lround(20.0F * scale));
+        mImpl->DrawTtfTextCentered(pixels, width, height, strideBytes, effectiveTitle, centerX,
+                                   titleY, titlePx, kLoadingTitleR8, kLoadingTitleG8,
+                                   kLoadingTitleB8);
+        for (size_t i = 0U; i < bodyLines.size(); ++i) {
+            if (!bodyLines[i].empty()) {
+                mImpl->DrawTtfTextCentered(pixels, width, height, strideBytes, bodyLines[i],
+                                           centerX, bodyStartY + static_cast<float>(i) * lineStep,
+                                           bodyPx, kLoadingDetailR8, kLoadingDetailG8,
+                                           kLoadingDetailB8);
+            }
+        }
+        if (!footer.empty()) {
+            mImpl->DrawTtfTextCentered(pixels, width, height, strideBytes, footer, centerX,
+                                       footerY, footerPx, kLoadingFillTipR8, kLoadingFillTipG8,
+                                       kLoadingFillTipB8);
+        }
+    } else {
+        const int titleScale = std::max(2, static_cast<int>(std::lround(3.0F * scale)));
+        const int bodyScale = std::max(1, static_cast<int>(std::lround(2.0F * scale)));
+        DrawBitmapTextCentered(pixels, width, height, strideBytes, effectiveTitle, centerX, titleY,
+                               titleScale, kLoadingTitleR8, kLoadingTitleG8, kLoadingTitleB8);
+        for (size_t i = 0U; i < bodyLines.size(); ++i) {
+            if (!bodyLines[i].empty()) {
+                DrawBitmapTextCentered(pixels, width, height, strideBytes, bodyLines[i], centerX,
+                                       bodyStartY + static_cast<float>(i) * lineStep, bodyScale,
+                                       kLoadingDetailR8, kLoadingDetailG8, kLoadingDetailB8);
+            }
+        }
+        if (!footer.empty()) {
+            DrawBitmapTextCentered(pixels, width, height, strideBytes, footer, centerX, footerY,
+                                   bodyScale, kLoadingFillTipR8, kLoadingFillTipG8,
+                                   kLoadingFillTipB8);
+        }
+    }
+}
+
+bool IsSwitchAppletMode() noexcept {
+#if defined(__SWITCH__)
+    const AppletType type = appletGetAppletType();
+    return type == AppletType_LibraryApplet ||
+           type == AppletType_SystemApplet ||
+           type == AppletType_OverlayApplet;
+#else
+    return false;
+#endif
+}
+
+bool ShowSwitchStartupNotice(std::string_view title, std::string_view body,
+                             std::string_view footer, bool waitForDismiss) {
+#if defined(__SWITCH__)
+    StopSwitchLoadingScreenFramebuffer();
+
+    LoadingScreenSoftwareRenderer renderer;
+    renderer.LoadPlatformFont();
+
+    constexpr uint32_t kWidth = 1280U;
+    constexpr uint32_t kHeight = 720U;
+    Framebuffer fb{};
+    Result rc = framebufferCreate(&fb, nwindowGetDefault(), kWidth, kHeight,
+                                  PIXEL_FORMAT_RGBA_8888, 2U);
+    if (R_FAILED(rc)) {
+        std::fprintf(stderr, "SM3DL_NOTICE framebufferCreate failed rc=0x%x\n",
+                     static_cast<unsigned>(rc));
+        return false;
+    }
+    rc = framebufferMakeLinear(&fb);
+    if (R_FAILED(rc)) {
+        std::fprintf(stderr, "SM3DL_NOTICE framebufferMakeLinear failed rc=0x%x\n",
+                     static_cast<unsigned>(rc));
+        framebufferClose(&fb);
+        return false;
+    }
+
+    auto presentOnce = [&]() {
+        u32 stride = 0U;
+        if (void* raw = framebufferBegin(&fb, &stride)) {
+            renderer.RenderNoticeRgba8888(static_cast<uint8_t*>(raw), kWidth, kHeight, stride,
+                                          title, body, footer);
+            framebufferEnd(&fb);
+        }
+    };
+
+    presentOnce();
+
+    if (waitForDismiss) {
+        padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+        PadState pad{};
+        padInitializeDefault(&pad);
+        const auto start = std::chrono::steady_clock::now();
+        while (appletMainLoop()) {
+            padUpdate(&pad);
+            const u64 down = padGetButtonsDown(&pad);
+            const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                       std::chrono::steady_clock::now() - start)
+                                       .count();
+            if (elapsedMs >= 250 &&
+                (down & (HidNpadButton_Plus | HidNpadButton_B | HidNpadButton_A)) != 0ULL) {
+                break;
+            }
+            presentOnce();
+            std::this_thread::sleep_for(std::chrono::milliseconds(33));
+        }
+    }
+
+    framebufferClose(&fb);
+    return true;
+#else
+    (void)title;
+    (void)body;
+    (void)footer;
+    (void)waitForDismiss;
+    return false;
+#endif
+}
+
 uint64_t LoadingScreenSoftwareRenderer::HashRgba8888(const uint8_t* pixels, uint32_t width,
                                                      uint32_t height,
                                                      uint32_t strideBytes) noexcept {

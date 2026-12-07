@@ -48,7 +48,13 @@ void LogLine(const char* format, ...) {
 int main() {
     using namespace Sm3dlNativeGame;
     std::remove("sdmc:/switch/sm3dl/logs/dk3load.txt");
-    LogLine("start");
+    LogLine("start applet_type=%d applet_mode=%d",
+            static_cast<int>(appletGetAppletType()),
+            IsSwitchAppletMode() ? 1 : 0);
+    if (IsSwitchAppletMode()) {
+        LogLine("FAIL: IsSwitchAppletMode unexpectedly true in Application/Ryujinx mode");
+        return 1;
+    }
 
     bool ok = true;
     auto& loading = SwitchLoadingScreen::Instance();
@@ -107,6 +113,15 @@ int main() {
         ok = false;
     }
     LogLine("closed framebuffer ok");
+
+    // Verify startup notice framebuffer open/render/close cleanly releases nwindowGetDefault().
+    if (!ShowSwitchStartupNotice("Notice self-test", "Checking framebuffer acquire and release.",
+                                 "Continuing automatically", false)) {
+        LogLine("FAIL: ShowSwitchStartupNotice returned false");
+        ok = false;
+    } else {
+        LogLine("notice_screen ok");
+    }
 
     // Now verify deko3d takes over nwindowGetDefault() and presents cleanly.
     Fast::Deko3d::Device device;
