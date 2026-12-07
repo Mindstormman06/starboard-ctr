@@ -44,6 +44,19 @@ You can pass a custom output folder as a second argument (`kit\build.cmd "C:\gam
 To limit parallel compiler jobs, set `JOBS` before running (`JOBS=8 kit/build.sh ...` on Linux/macOS,
 or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
+## How long it takes
+
+- **The first time only:** devkitPro's toolchain and the build container are downloaded and
+  prepared (about 1 GB; a few minutes on a fast connection).
+- **The build:** most of the time is compiling the translated game code, about 6,800 CPU-seconds
+  (measured on a laptop): roughly 30 minutes with 4 parallel jobs, 15 with 8, 8 with 16 and 4 with
+  32. The kit runs one job per CPU thread but at most one per 1.5 GB of memory, so a machine with
+  8 GB of memory runs about 4 to 5 jobs whatever its number of threads. The port's own part is
+  downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release has it) add about
+  a third.
+- **Updates:** the kit keeps its work folder (`out/.work`); a newer version of this repository
+  recompiles only what changed, often a few minutes.
+
 ## What the kit does
 
 The first run builds the local container image (downloading devkitPro's Switch toolchain and
