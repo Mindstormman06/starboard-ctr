@@ -8227,6 +8227,63 @@ const Fast::Renderer3ds::PicaVertexTransformLayout* CarryLayout(const Sm3dlPicaV
     return &program->Hooks.Transform;
 }
 
+// config/interp_carry_rows (desktop SM3DL_INTERP_CARRY_ROWS=1; off while it is checked, B48): an
+// unpaired draw of the 3D scene whose program has no known model/view/projection layout (the effect
+// system's particle batches: 6 vertices a particle, so a batch's vertex count changes whenever a
+// particle starts or ends and it loses its partner; billboards without normals) is carried with the
+// camera through the title's fixed camera rows (projection c86-c89, view c90-c92) when its program
+// reads them. Without it such a draw keeps the newer step's camera in the in-between picture and
+// jumps against the scene 30 times a second.
+bool CarryCameraRowsEnabled() {
+    static const bool enabled = [] {
+#if defined(__SWITCH__)
+        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_carry_rows", "rb")) {
+            const int first = std::fgetc(file);
+            std::fclose(file);
+            return first == '1';
+        }
+        return false;
+#else
+        const char* value = std::getenv("SM3DL_INTERP_CARRY_ROWS");
+        return value != nullptr && value[0] == '1';
+#endif
+    }();
+    return enabled;
+}
+
+// The camera rows of the title's model shaders, as a layout the carry can use (it reads only the view
+// and projection rows).
+const Fast::Renderer3ds::PicaVertexTransformLayout& CarryCameraRowsLayout() {
+    static const Fast::Renderer3ds::PicaVertexTransformLayout layout = [] {
+        Fast::Renderer3ds::PicaVertexTransformLayout rows;
+        rows.Operation = Fast::Renderer3ds::PicaVertexTransformOperation::ModelViewProjection3x4;
+        rows.ProjectionFirstUniform = 0x56U;
+        rows.ProjectionRowCount = 4U;
+        rows.ViewFirstUniform = 0x5AU;
+        rows.ViewRowCount = 3U;
+        return rows;
+    }();
+    return layout;
+}
+
+// Whether a draw's program reads all seven camera rows on the title of the generic profile.
+bool ReadsCameraRows(const Sm3dlPicaVulkanDrawPlan& draw) {
+    const auto& program = draw.VertexShader.TemporalProgram;
+    if (!gNw4cViewMatrixUniforms.load(std::memory_order_relaxed) || !program || !program->UsesWorldProjectionRows)
+        return false;
+    const RowMask read = RowsReadByDraw(draw);
+    for (size_t row = 0x56U; row <= 0x5CU; ++row)
+        if (((read[row / 64U] >> (row % 64U)) & 1U) == 0U) return false;
+    return true;
+}
+
+// The layout an UNPAIRED draw is carried with: its own, or the camera rows (see above).
+const Fast::Renderer3ds::PicaVertexTransformLayout* CarryLayoutUnpaired(const Sm3dlPicaVulkanDrawPlan& draw) {
+    if (const auto* layout = CarryLayout(draw)) return layout;
+    if (CarryCameraRowsEnabled() && ReadsCameraRows(draw)) return &CarryCameraRowsLayout();
+    return nullptr;
+}
+
 bool CarryWorldLayer(const Sm3dlPicaVulkanDrawPlan& draw) {
     return draw.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld ||
            draw.Composition.Layer == Sm3dlPicaCompositionLayer::TransparentWorld;
@@ -8393,7 +8450,7 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
     for (size_t c = 0; c < current.Draws.size(); ++c) {
         if (matching.PreviousByCurrent[c]) continue;
         const auto& draw = current.Draws[c];
-        if (CarryLayout(draw) == nullptr || !CarryWorldLayer(draw) ||
+        if (CarryLayoutUnpaired(draw) == nullptr || !CarryWorldLayer(draw) ||
             draw.State.Framebuffer.ColorPhysicalAddress != topInput)
             continue;
         if (!carry.Camera) {
@@ -8416,7 +8473,7 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             continue;
         }
         const auto& draw = previous.Draws[p];
-        if (CarryLayout(draw) == nullptr || !CarryWorldLayer(draw) || !sameTop ||
+        if (CarryLayoutUnpaired(draw) == nullptr || !CarryWorldLayer(draw) || !sameTop ||
             draw.State.Framebuffer.ColorPhysicalAddress != topInput)
             continue;
         // After the current partner of its previous neighbour, on the same
@@ -8482,7 +8539,7 @@ void ApplyVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if (view.VertexUniforms) continue;  // an actor's carried palette won
         const auto& draw = current.Draws[c];
         view.VertexUniforms.emplace(draw.VertexShader.Uniforms);
-        CarryVisualUniforms(*CarryLayout(draw), carry.Forward, true, carry.ProjectionCurrent,
+        CarryVisualUniforms(*CarryLayoutUnpaired(draw), carry.Forward, true, carry.ProjectionCurrent,
                             carry.ProjectionPrevious, alpha, view.VertexUniforms->Floats);
         ++output.InterpolatedDraws;
     }
@@ -8500,7 +8557,7 @@ void ApplyVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             const auto& draw = previous.Draws[entry.Previous];
             ResetVisualDrawView(view, &draw);
             view.VertexUniforms.emplace(draw.VertexShader.Uniforms);
-            CarryVisualUniforms(*CarryLayout(draw), carry.Backward, false, carry.ProjectionPrevious,
+            CarryVisualUniforms(*CarryLayoutUnpaired(draw), carry.Backward, false, carry.ProjectionPrevious,
                                 carry.ProjectionCurrent, alpha, view.VertexUniforms->Floats);
             ++output.InterpolatedDraws;
         }
@@ -8619,9 +8676,10 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
             const bool carryLayout = CarryLayout(draw) != nullptr;
             const bool carryWorld = CarryWorldLayer(draw);
             const bool carryTop = draw.State.Framebuffer.ColorPhysicalAddress == current.TopTransfer.InputPhysicalAddress;
+            const bool carryRows = !carryLayout && ReadsCameraRows(draw);
             std::fprintf(unmatchedDump,
                          "unmatched %llu cur=%zu layer=%d vkey=%016llx fkey=%016llx vertices=%u blend=%d "
-                         "mova=%d stencil=%d carry_layout=%d carry_world=%d carry_top=%d\n",
+                         "mova=%d stencil=%d carry_layout=%d carry_world=%d carry_top=%d carry_rows=%d\n",
                          static_cast<unsigned long long>(current.Sequence), currentIndex,
                          static_cast<int>(draw.Composition.Layer),
                          static_cast<unsigned long long>(draw.VertexShader.StateKey),
@@ -8629,7 +8687,7 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                          static_cast<unsigned>(draw.VertexCount),
                          static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
                          mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0,
-                         carryLayout ? 1 : 0, carryWorld ? 1 : 0, carryTop ? 1 : 0);
+                         carryLayout ? 1 : 0, carryWorld ? 1 : 0, carryTop ? 1 : 0, carryRows ? 1 : 0);
             if (!carryLayout && draw.VertexShader.TemporalProgram) {
                 // Which part of the transform layout is missing (the carry itself reads only the
                 // view and projection rows).
