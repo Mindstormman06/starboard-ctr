@@ -4,6 +4,8 @@
 #include "sm3dl_native_pica_gx_worker.h"
 #endif
 
+#include <array>
+#include <span>
 #include <stdexcept>
 
 namespace Sm3dlNativeGame {
@@ -93,10 +95,23 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
         const uint32_t source = packet.Parameters[0];
         const uint32_t destination = packet.Parameters[1];
         const uint32_t size = packet.Parameters[2];
-        std::vector<uint8_t> dmaBytes(size);
-        submitted =
-            memory.ReadBytes(source, dmaBytes) &&
-            memory.WriteBytes(destination, dmaBytes);
+        if (size == 0U) {
+            submitted = true;
+        } else if (!memory.IsMapped(source, size) ||
+                   !memory.IsWritable(destination, size)) {
+            submitted = false;
+        } else if (size <= 4096U) {
+            std::array<uint8_t, 4096U> stackBytes;
+            const std::span<uint8_t> dmaBytes(stackBytes.data(), size);
+            submitted =
+                memory.ReadBytes(source, dmaBytes) &&
+                memory.WriteBytes(destination, dmaBytes);
+        } else {
+            std::vector<uint8_t> dmaBytes(size);
+            submitted =
+                memory.ReadBytes(source, dmaBytes) &&
+                memory.WriteBytes(destination, dmaBytes);
+        }
         if (submitted) {
             submitted = QueueGspInterrupt(
                 memory, static_cast<uint8_t>(

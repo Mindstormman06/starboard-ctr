@@ -740,6 +740,11 @@ private:
   // discards them.
   std::atomic<bool> scriptedExit{false};
   std::vector<Sm3dlNativeGame::Sm3dlPicaDrawSubmission> drainedDraws;
+  std::vector<Sm3dlNativeGame::Sm3dlPicaCompletionSubmission> drainedCompletions;
+  std::vector<Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission>
+      drainedDisplayTransfers;
+  std::vector<Sm3dlNativeGame::Sm3dlPicaMemoryFillSubmission>
+      drainedMemoryFills;
   bool quickSaveKeyWasDown = false;
   bool quickLoadKeyWasDown = false;
   // F7 hides/shows a generic title's lower-screen picture-in-picture.

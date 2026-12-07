@@ -2,6 +2,7 @@
 #include "sm3dl_switch_threads.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -40,20 +41,21 @@ double Correlation(const float* a, const float* b, size_t count) {
 size_t FindPeriodLimited(const int16_t* stereo, size_t frames, bool anchorEnd,
                          size_t maximumPeriod) {
     constexpr size_t kMinimum = HostAudioStretcher::MinimumPeriod;
-    const size_t maxPeriod = std::min(maximumPeriod, frames / 2U);
+    const size_t maxPeriod =
+        std::min({maximumPeriod, HostAudioStretcher::MaximumPeriod, frames / 2U});
     if (maxPeriod < kMinimum) {
         return 0;
     }
     const size_t windowFrames = maxPeriod * 2U;
     const size_t base = anchorEnd ? frames - windowFrames : 0U;
     // Full-rate mono of the window and a 2:1 decimation for the coarse search.
-    std::vector<float> mono(windowFrames);
+    std::array<float, HostAudioStretcher::MaximumPeriod * 2U> mono;
     for (size_t frame = 0; frame < windowFrames; ++frame) {
         const size_t at = (base + frame) * 2U;
         mono[frame] = static_cast<float>(stereo[at]) + static_cast<float>(stereo[at + 1U]);
     }
     const size_t decimatedCount = windowFrames / 2U;
-    std::vector<float> decimated(decimatedCount);
+    std::array<float, HostAudioStretcher::MaximumPeriod> decimated;
     for (size_t index = 0; index < decimatedCount; ++index) {
         decimated[index] = mono[index * 2U] + mono[index * 2U + 1U];
     }
@@ -544,22 +546,19 @@ void HostAudioStream::Pump() {
     const auto now = std::chrono::steady_clock::now();
     const double milliseconds =
         std::chrono::duration<double, std::milli>(now - start).count();
-    {
-        std::lock_guard<std::mutex> stats(mStatsMutex);
-        if (mLastQueuedAfter >= 0 && queued <= mLastQueuedAfter) {
-            mWindowConsumedFrames += static_cast<uint64_t>(mLastQueuedAfter - queued);
-        }
-        mLastQueuedAfter = queuedAfter;
-        mWindowInputFrames += mWork.size() / 2U;
-        mWindowQueuedSum += static_cast<double>(queued);
-        ++mWindowQueuedCount;
-        if (!mWindowStarted) {
-            mWindowStarted = true;
-            mWindowStart = NowSeconds();
-        }
-        mRateAdjustment = mResampler.has_value() ? mResampler->RateAdjustment() : 0.0;
-    }
     std::lock_guard<std::mutex> stats(mStatsMutex);
+    if (mLastQueuedAfter >= 0 && queued <= mLastQueuedAfter) {
+        mWindowConsumedFrames += static_cast<uint64_t>(mLastQueuedAfter - queued);
+    }
+    mLastQueuedAfter = queuedAfter;
+    mWindowInputFrames += mWork.size() / 2U;
+    mWindowQueuedSum += static_cast<double>(queued);
+    ++mWindowQueuedCount;
+    if (!mWindowStarted) {
+        mWindowStarted = true;
+        mWindowStart = NowSeconds();
+    }
+    mRateAdjustment = mResampler.has_value() ? mResampler->RateAdjustment() : 0.0;
     ++mStats.Pumps;
     mStats.InsertedFrames = mStretcher.InsertedFrames();
     mStats.RemovedFrames = mStretcher.RemovedFrames();

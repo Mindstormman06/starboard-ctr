@@ -2981,10 +2981,9 @@ void NativeA32WindowSession::RunGuestRefresh(
     }
     PublishNativeSceneView();
     auto &draws = drainedDraws;
-    std::vector<Sm3dlNativeGame::Sm3dlPicaCompletionSubmission> completions;
-    std::vector<Sm3dlNativeGame::Sm3dlPicaDisplayTransferSubmission>
-        displayTransfers;
-    std::vector<Sm3dlNativeGame::Sm3dlPicaMemoryFillSubmission> memoryFills;
+    auto &completions = drainedCompletions;
+    auto &displayTransfers = drainedDisplayTransfers;
+    auto &memoryFills = drainedMemoryFills;
     submissionQueue.TakePendingAll(draws, completions, displayTransfers,
                                    memoryFills);
     phaseTiming.PicaSubmitDeliverSeconds += SecondsSince(deliverStart);

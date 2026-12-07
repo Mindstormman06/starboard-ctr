@@ -3512,6 +3512,47 @@ int main() {
                 gspInterruptCount == 4 && dmaInterrupt == 6,
             "GSP DMA did not copy memory and signal native completion");
 
+    // Oversized or unmapped GSP DMA must fail bounds checking before any host
+    // allocation instead of attempting a multi-gigabyte temporary buffer.
+    {
+        constexpr uint32_t hugeUnmappedSize = 0xFFFF0000U;
+        Require(memory.Write32(gspCommandQueue, 0x00000100) &&
+                    memory.Write32(gspCommand, 0x01000100) &&
+                    memory.Write32(gspCommand + 4U, dmaSource) &&
+                    memory.Write32(gspCommand + 8U, dmaDestination) &&
+                    memory.Write32(gspCommand + 12U, hugeUnmappedSize) &&
+                    memory.Write32(0x1FF82080, 0x000C0000),
+                "cannot prepare oversized GSP DMA command");
+        state.r[0] = gspSession;
+        const auto hugeDmaResult = host.HandleSvc(0x32, state, memory, context);
+        uint8_t interruptCountAfterReject = 0;
+        Require(hugeDmaResult.Action == NativeA32HostAction::Fault &&
+                    memory.Read8(0x10000001, &interruptCountAfterReject) &&
+                    interruptCountAfterReject == gspInterruptCount,
+                "oversized unmapped GSP DMA was not cleanly rejected");
+    }
+    // Zero-length GSP DMA must still succeed and advance the queue.
+    {
+        Require(memory.Write32(gspCommandQueue, 0x00000100) &&
+                    memory.Write32(gspCommand, 0x01000100) &&
+                    memory.Write32(gspCommand + 4U, 0U) &&
+                    memory.Write32(gspCommand + 8U, 0U) &&
+                    memory.Write32(gspCommand + 12U, 0U) &&
+                    memory.Write32(0x1FF82080, 0x000C0000),
+                "cannot prepare zero-length GSP DMA command");
+        state.r[0] = gspSession;
+        Require(host.HandleSvc(0x32, state, memory, context).Action ==
+                    NativeA32HostAction::Resume,
+                "zero-length GSP DMA did not resume");
+        uint8_t interruptCountAfterZero = 0;
+        Require(memory.Read8(0x10000001, &interruptCountAfterZero) &&
+                    interruptCountAfterZero == gspInterruptCount + 1U,
+                "zero-length GSP DMA did not queue completion interrupt");
+        // Restore gspInterruptCount to match subsequent assertions.
+        Require(memory.Write8(0x10000001, gspInterruptCount),
+                "cannot restore GSP interrupt count after zero-length DMA test");
+    }
+
     // GX worker (sm3dl_native_pica_gx_worker.h), host side. A memory fill is
     // queued; its guest memory is written at once, in the guest's order; its
     // interrupt comes when the game thread takes the finished request.

@@ -2002,12 +2002,12 @@ void Sm3dlNativePicaSubmissionQueue::TakePendingAll(
     std::lock_guard guard(mQueueMutex);
     draws.clear();
     draws.swap(mPendingDraws);
-    completions = std::move(mPendingCompletions);
-    mPendingCompletions.clear();
-    displayTransfers = std::move(mPendingDisplayTransfers);
-    mPendingDisplayTransfers.clear();
-    memoryFills = std::move(mPendingMemoryFills);
-    mPendingMemoryFills.clear();
+    completions.clear();
+    completions.swap(mPendingCompletions);
+    displayTransfers.clear();
+    displayTransfers.swap(mPendingDisplayTransfers);
+    memoryFills.clear();
+    memoryFills.swap(mPendingMemoryFills);
 }
 
 std::span<const Sm3dlPicaCompletionSubmission>

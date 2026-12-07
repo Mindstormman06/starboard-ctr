@@ -418,6 +418,9 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   visualFrameSampleScratch = {};
   displayTransfersByOutput.clear();
   drainedDraws.clear();
+  drainedCompletions.clear();
+  drainedDisplayTransfers.clear();
+  drainedMemoryFills.clear();
   lastSubmittedDrawId = 0;
   lastSelectedTopTransferCompletionId = 0;
   ++visualContinuityEpoch;
