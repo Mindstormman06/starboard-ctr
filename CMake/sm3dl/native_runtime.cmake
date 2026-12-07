@@ -546,7 +546,15 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.h"
                     <atomic>)
             endif()
-            set(_sm3dl_whole_aot_cold_objects $<TARGET_OBJECTS:sm3dl_native_whole_aot_cold>)
+            # The cold objects go into an archive of their own, linked after the main one. The static link
+            # keeps the first copy it meets of an inline helper that is not inlined everywhere (WriteFastSlow,
+            # ReadFastSlow, SetAdd, AddWithCarry, ShiftRegister, the VFP zero-aware helpers); the cold units'
+            # copies are -Og, and in one archive CMake puts the cold objects before the hot shards, so the hot
+            # code called the -Og copies (seen in the kit's tier-1 ELF, 2026-12-07). The main archive's
+            # dispatch table references every shard, so every hot member is pulled before the cold archive.
+            add_library(sm3dl_native_whole_aot_cold_lib STATIC EXCLUDE_FROM_ALL
+                $<TARGET_OBJECTS:sm3dl_native_whole_aot_cold>)
+            set_target_properties(sm3dl_native_whole_aot_cold_lib PROPERTIES LINKER_LANGUAGE CXX)
         endif()
         file(GLOB _sm3dl_whole_aot_asm_shards CONFIGURE_DEPENDS
             "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_shard_*.S")
@@ -597,8 +605,10 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             ${_sm3dl_whole_aot_hot_shards}
             ${_sm3dl_whole_aot_generated_source}
             tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
-            ${_sm3dl_whole_aot_cold_objects}
             ${_sm3dl_whole_aot_asm_objects})
+        if (TARGET sm3dl_native_whole_aot_cold_lib)
+            target_link_libraries(sm3dl_native_whole_aot INTERFACE sm3dl_native_whole_aot_cold_lib)
+        endif()
         target_include_directories(sm3dl_native_whole_aot PRIVATE
             ${SM3DL_WHOLE_AOT_GENERATED_DIR}
             tools/sm3dl/native_game_runtime
