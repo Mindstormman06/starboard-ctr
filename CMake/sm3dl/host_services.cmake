@@ -273,6 +273,28 @@ if (SM3DL_WHOLE_AOT_PRODUCT_MODE)
 endif()
 sm3dl_target_defaults(sm3dl_native_a32_process_tests FOLDER Tests)
 
+# Exercise DispatchWholeAotProduct (SM3DL_WHOLE_AOT_PRODUCT_MODE=1) meeting
+# external functions that are RVCT library natives (__aeabi_f2ulz / __aeabi_f2lz)
+# vs unrecognised externals that must stop at MissingBlock ("WAOT").
+add_executable(sm3dl_native_a32_product_library_native_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_product_library_native_tests.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_process.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_native_a32_registry.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_gameplay_time.cpp
+)
+target_include_directories(sm3dl_native_a32_product_library_native_tests PRIVATE
+    tools/sm3dl/native_game_runtime
+)
+target_compile_definitions(sm3dl_native_a32_product_library_native_tests PRIVATE
+    SM3DL_WHOLE_AOT_PRODUCT_MODE=1
+)
+target_link_libraries(sm3dl_native_a32_product_library_native_tests PRIVATE
+    sm3dl_native_a32_runtime
+    nlohmann_json::nlohmann_json
+)
+sm3dl_target_defaults(sm3dl_native_a32_product_library_native_tests FOLDER Tests)
+
 add_executable(sm3dl_native_a32_ctr_host_tests EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_ctr_host_tests.cpp
 )

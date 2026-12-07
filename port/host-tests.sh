@@ -53,6 +53,7 @@ NEIGHBOURS=(
   sm3dl_native_pica_transfer_tests
   sm3dl_native_pica_program_descriptor_tests
   sm3dl_native_a32_process_tests
+  sm3dl_native_a32_product_library_native_tests
   sm3dl_native_load_boost_tests
   sm3dl_native_load_cpu_boost_tests
   sm3dl_native_half_step_tests
@@ -150,13 +151,22 @@ if [ "$WIRING" = 1 ]; then
   [ -n "$COMMAND" ] || { echo "cannot find the game target's compile command" >&2; exit 1; }
   for file in sm3dl_native_a32_window.cpp sm3dl_native_a32_window_setup.cpp \
               sm3dl_native_a32_window_frame.cpp sm3dl_native_a32_window_input.cpp \
-              sm3dl_native_a32_window_savestate.cpp; do
+              sm3dl_native_a32_window_savestate.cpp sm3dl_native_a32_candidate_dispatch.cpp; do
     if (cd "$BUILD" && eval "$COMMAND -DSM3DL_NATIVE_A32_WINDOW_AVAILABLE=1 \
           -fsyntax-only \
           $REPO/tools/sm3dl/native_game_runtime/$file") > "$BUILD/syntax-$file.log" 2>&1; then
       echo "  ok    syntax $file"
     else
       echo "  FAIL  syntax $file"; grep -E 'error' "$BUILD/syntax-$file.log" | head -10 | sed 's/^/        /'; failed=1
+    fi
+  done
+  for file in sm3dl_native_a32_window_setup.cpp sm3dl_native_a32_candidate_dispatch.cpp; do
+    if (cd "$BUILD" && eval "$COMMAND -DSM3DL_NATIVE_A32_WINDOW_AVAILABLE=1 \
+          -DSM3DL_WHOLE_AOT_PRODUCT_MODE=1 -fsyntax-only \
+          $REPO/tools/sm3dl/native_game_runtime/$file") > "$BUILD/syntax-product-$file.log" 2>&1; then
+      echo "  ok    syntax-product $file"
+    else
+      echo "  FAIL  syntax-product $file"; grep -E 'error' "$BUILD/syntax-product-$file.log" | head -10 | sed 's/^/        /'; failed=1
     fi
   done
 fi
