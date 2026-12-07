@@ -101,6 +101,18 @@ Hold both sticks (L3 + R3) for half a second in the game. The rows:
 
 Rows marked as acting at the next start take effect when the game is started again.
 
+## Known issues
+
+- **The first minutes of each new area:** objects can appear a moment late while the console
+  compiles their shaders for the first time; this happens once per shader (see "Playing").
+- **Only the European release** of the game is supported for now.
+- **Full memory is needed:** start the Homebrew Menu from a game's title override, not from the
+  album.
+- **One picture of a dark streak** (Mario's shadow running down a wall at some edges) is the
+  game's own and shows on the 3DS too.
+- The port has been tested in an emulator and on one console so far: please report anything that
+  looks, sounds or plays wrong, with the logs (below).
+
 ## Reporting problems
 
 Open an issue with the bug report template: the version from the Homebrew Menu, docked or
