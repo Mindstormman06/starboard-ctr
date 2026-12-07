@@ -49,7 +49,7 @@ $RepoDir = Split-Path -Parent $KitDir
 function Test-LaunchedFromExplorer {
     try {
         $CurPid = $PID
-        for ($i = 0; $i -lt 3; $i++) {
+        for ($i = 0; $i -lt 5; $i++) {
             $Proc = Get-CimInstance Win32_Process -Filter "ProcessId = $CurPid" -ErrorAction Stop
             if (-not $Proc -or -not $Proc.ParentProcessId) { break }
             $Parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($Proc.ParentProcessId)" -ErrorAction Stop
@@ -129,7 +129,8 @@ if ($env:SKIP_PREFLIGHT -ne "1") {
     $PyPrefix = @()
     foreach ($Cand in @(
         @{ Exe = "py"; Prefix = @("-3") },
-        @{ Exe = "python"; Prefix = @() }
+        @{ Exe = "python"; Prefix = @() },
+        @{ Exe = "python3"; Prefix = @() }
     )) {
         $CmdInfo = Get-Command $Cand.Exe -ErrorAction SilentlyContinue
         if ($null -eq $CmdInfo -or $CmdInfo.Source -like "*\WindowsApps\*") { continue }
@@ -374,11 +375,17 @@ $PlatArgs = if ($HostArch -and $HostArch -ne "AMD64") { @("--platform", "linux/a
 
 $NeedBuild = ($env:REBUILD_IMAGE -eq "1")
 if (-not $NeedBuild) {
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     & $Runtime image inspect $Image *> $null
-    if ($LASTEXITCODE -ne 0) { $NeedBuild = $true }
+    $InspectExit = $LASTEXITCODE
+    $ErrorActionPreference = $PrevEap
+    if ($InspectExit -ne 0) { $NeedBuild = $true }
 }
 if ($NeedBuild) {
     Write-Host "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     if ($env:KIT_QUIET_BUILD -eq "1") {
         $BuildArgs = @("build") + $PlatArgs + @("-q", "-f", (Join-Path $KitDir "Containerfile"), "-t", $Image, $KitDir)
         & $Runtime @BuildArgs | Out-Null
@@ -386,8 +393,10 @@ if ($NeedBuild) {
         $BuildArgs = @("build") + $PlatArgs + @("-f", (Join-Path $KitDir "Containerfile"), "-t", $Image, $KitDir)
         & $Runtime @BuildArgs
     }
-    if ($LASTEXITCODE -ne 0) {
-        Exit-Kit $LASTEXITCODE
+    $ImgBuildExit = $LASTEXITCODE
+    $ErrorActionPreference = $PrevEap
+    if ($ImgBuildExit -ne 0) {
+        Exit-Kit $ImgBuildExit
     }
 }
 
@@ -455,8 +464,12 @@ if ($env:PROFILE_ARCHIVE) {
 
 $RunArgs += @($Image, "bash", "/repo/kit/inside.sh", $ContainerDump, "/out")
 
+$PrevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 & $Runtime @RunArgs
 $BuildExit = $LASTEXITCODE
+$ErrorActionPreference = $PrevEap
+
 if ($BuildExit -eq 0 -and $env:SEND_TO) {
     $NroDir = Join-Path $OutDir "sd\switch\sm3dl"
     $NroFile = Join-Path $NroDir "sm3dl.nro"
@@ -470,9 +483,15 @@ if ($BuildExit -eq 0 -and $env:SEND_TO) {
     $SendArgs = @("run", "--rm") + $PlatArgs + @("-v", "${NroDir}:/send:ro", $Image, "/opt/devkitpro/tools/bin/nxlink")
     if ($env:SEND_TO -ne "auto" -and $env:SEND_TO -ne "1") {
         $SendArgs += @("-a", $env:SEND_TO)
+    } else {
+        Write-Host "Note: UDP auto-discovery usually cannot cross Docker Desktop's VM; set `$env:SEND_TO = '192.168.x.x' if it times out."
     }
     $SendArgs += @("-p", $RemotePath, "-r", "10", "/send/sm3dl.nro")
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     & $Runtime @SendArgs
-    Exit-Kit $LASTEXITCODE
+    $SendExit = $LASTEXITCODE
+    $ErrorActionPreference = $PrevEap
+    Exit-Kit $SendExit
 }
 Exit-Kit $BuildExit

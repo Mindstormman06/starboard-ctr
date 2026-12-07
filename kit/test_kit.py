@@ -283,17 +283,25 @@ class ExtractDumpTests(unittest.TestCase):
                 self._run_extract_with_supported(bad_dir, tmp / "o3", code, exheader)
             self.assertIn("exefs/", str(ctx.exception))
 
-            # 4. Unsupported version hash (and output directory is cleaned up)
+            # 4. Unsupported version hash reports SMDH region (both --check-only and extract) and cleans output
+            na_icon = bytearray(icon)
+            struct.pack_into("<I", na_icon, 0x2018, 1 << 1)  # North America
             ok_dir = tmp / "unsupported"
             (ok_dir / "exefs").mkdir(parents=True)
             (ok_dir / "code.bin").write_bytes(code)
             (ok_dir / "exheader.bin").write_bytes(exheader)
             (ok_dir / "romfs.bin").write_bytes(romfs)
-            (ok_dir / "exefs" / "icon").write_bytes(icon)
+            (ok_dir / "exefs" / "icon").write_bytes(bytes(na_icon))
+            with mock.patch.object(sys, "argv", ["extract_dump.py", "--check-only", str(ok_dir)]):
+                with self.assertRaises(SystemExit) as ctx_chk:
+                    self.mod.main()
+            self.assertIn("the release for North America", str(ctx_chk.exception))
+            self.assertIn("not supported", str(ctx_chk.exception).lower())
             o4 = tmp / "o4"
             with mock.patch.object(sys, "argv", ["extract_dump.py", str(ok_dir), str(o4)]):
                 with self.assertRaises(SystemExit) as ctx:
                     self.mod.main()
+            self.assertIn("the release for North America", str(ctx.exception))
             self.assertIn("not supported", str(ctx.exception).lower())
             self.assertFalse(o4.exists())
 
@@ -834,6 +842,22 @@ class WindowsKitStaticTests(unittest.TestCase):
             self.assertNotIn(op, code, f"PowerShell 7-only operator {op!r} breaks PS 5.1")
         self.assertEqual(code.count("{"), code.count("}"), "unbalanced braces in kit/build.ps1")
         self.assertEqual(code.count("("), code.count(")"), "unbalanced parens in kit/build.ps1")
+
+        # Verify every `& $Runtime` call in kit/build.ps1 runs with ErrorActionPreference="Continue"
+        # so Windows PowerShell 5.1 does not abort on Docker BuildKit / container stderr progress lines.
+        cur_eap = "Continue"
+        for lineno, line in enumerate(ps1_text.splitlines(), 1):
+            m_eap = re.search(r'\$ErrorActionPreference\s*=\s*"(Stop|Continue)"', line)
+            if m_eap:
+                cur_eap = m_eap.group(1)
+            elif re.search(r'\$ErrorActionPreference\s*=\s*\$PrevEap', line):
+                cur_eap = "Stop"
+            if "& $Runtime" in line:
+                self.assertEqual(
+                    cur_eap,
+                    "Continue",
+                    f"kit/build.ps1:{lineno}: `& $Runtime` under ErrorActionPreference=Stop aborts on Docker stderr in PS 5.1",
+                )
 
 
 class SwitchReleaseManifestTests(unittest.TestCase):
