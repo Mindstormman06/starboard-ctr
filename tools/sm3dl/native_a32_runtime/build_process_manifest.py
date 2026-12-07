@@ -379,7 +379,7 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=REPO_ROOT / "build-codex/sm3dl_native_process_manifest.json",
+        default=REPO_ROOT / "build/sm3dl_native_process_manifest.json",
     )
     parser.add_argument("--expected-code-sha256")
     parser.add_argument(

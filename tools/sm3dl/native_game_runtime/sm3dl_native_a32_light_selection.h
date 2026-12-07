@@ -2,7 +2,7 @@
 
 // Chooses, once per captured native frame, which of the candidate scene point
 // lights the renderer receives, and how strongly: the economy of the Modern
-// scene lights (designed with Codex). Groups 0 and 1 (Navi and the fairies,
+// scene lights. Groups 0 and 1 (Navi and the fairies,
 // the title's own lights) always pass. The added lights (flames, architecture)
 // are ranked by their light at Link, fade out with distance, keep their slot
 // against a slightly stronger challenger, fade in and out instead of popping,
