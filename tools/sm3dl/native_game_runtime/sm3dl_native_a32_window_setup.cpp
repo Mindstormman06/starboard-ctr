@@ -644,6 +644,17 @@ void NativeA32WindowSession::Setup() {
     process.SetNativeBlockCallback(&ExecuteNativeCandidate,
                                    &nativeCandidateDispatch);
   }
+#else
+  // The product still needs the RVCT library routines that function
+  // discovery leaves out (external_functions, "open CFG": __aeabi_f2ulz at
+  // 0x003A0D38 in Super Mario 3D Land, called at the first frame). They are
+  // compiler runtime code found by their bytes (ctr_library_natives.h), not
+  // gameplay substitutes; without them the plugin build stopped at
+  // MissingBlock 0x003A0D38 (laptop, 2026-12-07).
+  if (!nativeCandidateDispatch.LibraryNatives.empty()) {
+    process.SetNativeBlockCallback(&ExecuteLibraryNative,
+                                   &nativeCandidateDispatch);
+  }
 #endif
   if (!Sm3dlNativeGame::MountNativeA32ProcessImage(
           process, *manifest, std::filesystem::path{}, &error)) {

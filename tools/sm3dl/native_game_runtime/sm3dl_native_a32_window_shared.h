@@ -377,6 +377,14 @@ bool ExecuteNativeCandidate(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
                             uint32_t blockBudget, uint32_t *blocksConsumed,
                             void *user);
 
+// Only the RVCT library routines found by their bytes (LibraryNatives); the
+// product build's native block callback (no other native candidate).
+bool ExecuteLibraryNative(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+                          sm3dl::recomp::a32::MemoryBus &memory,
+                          sm3dl::recomp::a32::ExecutionResult *result,
+                          uint32_t blockBudget, uint32_t *blocksConsumed,
+                          void *user);
+
 void ApplyNativeWidescreenProjectionPolicy(
     uint32_t pc, sm3dl::recomp::a32::GuestState &state,
     sm3dl::recomp::a32::MemoryBus &memory, void *user);

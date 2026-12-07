@@ -3,26 +3,43 @@
 
 namespace Sm3dlA32Window {
 
+bool ExecuteLibraryNative(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
+                          sm3dl::recomp::a32::MemoryBus &memory,
+                          sm3dl::recomp::a32::ExecutionResult *result,
+                          uint32_t blockBudget, uint32_t *blocksConsumed,
+                          void *user) {
+  static_cast<void>(memory);
+  static_cast<void>(blockBudget);
+  const auto &dispatch = *static_cast<const NativeCandidateDispatchState *>(user);
+  if (dispatch.LibraryNatives.empty()) {
+    return false;
+  }
+  const auto *library =
+      Sm3dlNativeGame::FindCtrLibraryNative(dispatch.LibraryNatives, pc);
+  if (library == nullptr) {
+    return false;
+  }
+  const uint32_t next =
+      Sm3dlNativeGame::ExecuteCtrLibraryNative(library->Kind, state);
+  if (result != nullptr) {
+    *result = {sm3dl::recomp::a32::ExitKind::Branch, next,
+               sm3dl::recomp::a32::FallbackReason::None, pc};
+  }
+  if (blocksConsumed != nullptr) {
+    *blocksConsumed = 1U;
+  }
+  return true;
+}
+
 bool ExecuteNativeCandidate(uint32_t pc, sm3dl::recomp::a32::GuestState &state,
                             sm3dl::recomp::a32::MemoryBus &memory,
                             sm3dl::recomp::a32::ExecutionResult *result,
                             uint32_t blockBudget, uint32_t *blocksConsumed,
                             void *user) {
   auto &dispatch = *static_cast<NativeCandidateDispatchState *>(user);
-  if (!dispatch.LibraryNatives.empty()) {
-    if (const auto *library =
-            Sm3dlNativeGame::FindCtrLibraryNative(dispatch.LibraryNatives, pc)) {
-      const uint32_t next =
-          Sm3dlNativeGame::ExecuteCtrLibraryNative(library->Kind, state);
-      if (result != nullptr) {
-        *result = {sm3dl::recomp::a32::ExitKind::Branch, next,
-                   sm3dl::recomp::a32::FallbackReason::None, pc};
-      }
-      if (blocksConsumed != nullptr) {
-        *blocksConsumed = 1U;
-      }
-      return true;
-    }
+  if (ExecuteLibraryNative(pc, state, memory, result, blockBudget,
+                           blocksConsumed, user)) {
+    return true;
   }
   bool sample = false;
   if (dispatch.ProfileRuntime) {
