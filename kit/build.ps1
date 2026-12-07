@@ -277,23 +277,36 @@ try {
     # Skip free-space check on non-standard / UNC paths.
 }
 
-$Runtime = $null
-if (Get-Command docker -ErrorAction SilentlyContinue) {
-    $Runtime = "docker"
-} elseif (Get-Command podman -ErrorAction SilentlyContinue) {
-    $Runtime = "podman"
-} else {
-    [Console]::Error.WriteLine("This kit needs Docker Desktop (WSL2 backend) or Podman. See kit/README.md.")
-    Exit-Kit 2
-}
-
 # Native container commands frequently write status or probe errors to stderr;
 # check $LASTEXITCODE explicitly rather than letting Windows PowerShell 5.1
 # turn stderr into a terminating NativeCommandError.
 $ErrorActionPreference = "Continue"
-& $Runtime info *> $null
-if ($LASTEXITCODE -ne 0) {
-    [Console]::Error.WriteLine("$Runtime is installed, but its engine is not running. Start Docker Desktop (or Podman) first.")
+
+$Runtime = $null
+$InstalledRuntime = $null
+$Candidates = if (-not [string]::IsNullOrWhiteSpace($env:CONTAINER_ENGINE)) {
+    @($env:CONTAINER_ENGINE)
+} else {
+    @("docker", "podman")
+}
+foreach ($Cand in $Candidates) {
+    if (Get-Command $Cand -ErrorAction SilentlyContinue) {
+        if ($null -eq $InstalledRuntime) { $InstalledRuntime = $Cand }
+        & $Cand info *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $Runtime = $Cand
+            break
+        }
+    }
+}
+if ($null -eq $Runtime) {
+    if ($null -ne $InstalledRuntime) {
+        [Console]::Error.WriteLine("$InstalledRuntime is installed, but its engine is not running. Start Docker Desktop (or Podman) first.")
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:CONTAINER_ENGINE)) {
+        [Console]::Error.WriteLine("CONTAINER_ENGINE=$($env:CONTAINER_ENGINE) is not installed.")
+    } else {
+        [Console]::Error.WriteLine("This kit needs Docker Desktop (WSL2 backend) or Podman. See kit/README.md.")
+    }
     Exit-Kit 2
 }
 if ($Runtime -eq "docker") {

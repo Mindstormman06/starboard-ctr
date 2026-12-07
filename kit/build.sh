@@ -74,12 +74,42 @@ OUT_ARG=${2:-$PWD/out}
 mkdir -p "$OUT_ARG"
 OUT=$(cd "$OUT_ARG" && pwd -P)
 
-if command -v podman > /dev/null; then C=podman; USERNS="--userns=keep-id"
-elif command -v docker > /dev/null; then C=docker; USERNS="--user $(id -u):$(id -g)"
-else echo "the kit needs podman or docker (see kit/README.md)" >&2; exit 2; fi
-if ! "$C" info > /dev/null 2>&1; then
-  echo "$C is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
-  exit 2
+C=""
+USERNS=""
+pick_engine() {
+  local cand=$1
+  command -v "$cand" > /dev/null 2>&1 || return 1
+  "$cand" info > /dev/null 2>&1 || return 1
+  C=$cand
+  if [ "$cand" = "podman" ]; then
+    USERNS="--userns=keep-id"
+  else
+    USERNS="--user $(id -u):$(id -g)"
+  fi
+  return 0
+}
+if [ -n "${CONTAINER_ENGINE:-}" ]; then
+  if ! command -v "$CONTAINER_ENGINE" > /dev/null 2>&1; then
+    echo "CONTAINER_ENGINE=$CONTAINER_ENGINE is not installed" >&2
+    exit 2
+  fi
+  if ! pick_engine "$CONTAINER_ENGINE"; then
+    echo "$CONTAINER_ENGINE is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+    exit 2
+  fi
+else
+  if ! pick_engine podman && ! pick_engine docker; then
+    if command -v podman > /dev/null 2>&1; then
+      echo "podman is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+      exit 2
+    elif command -v docker > /dev/null 2>&1; then
+      echo "docker is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+      exit 2
+    else
+      echo "the kit needs podman or docker (see kit/README.md)" >&2
+      exit 2
+    fi
+  fi
 fi
 
 if command -v sha256sum > /dev/null; then
@@ -90,7 +120,7 @@ fi
 IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
 # Disk: the image (about 3 GB), the game files (about 0.6 GB) and the build (about 3 GB).
 MIN_FREE_GB=${KIT_MIN_FREE_GB:-8}
-free_gb=$(df -Pk "$OUT" | awk 'NR==2{print int($4/1048576)}')
+free_gb=$(df -Pk "$OUT" | awk 'NR==2{for(i=1;i<=NF;i++)if($i~/%$/){print int($(i-1)/1048576);exit}}')
 if [ "${free_gb:-0}" -lt "$MIN_FREE_GB" ]; then
   echo "only ${free_gb} GB free where the output goes ($OUT); the kit needs about ${MIN_FREE_GB} GB" >&2; exit 2
 fi

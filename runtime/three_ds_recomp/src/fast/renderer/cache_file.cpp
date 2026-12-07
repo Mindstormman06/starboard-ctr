@@ -32,7 +32,20 @@ bool WriteCacheFileAtomically(const std::filesystem::path& path,
         if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             throw std::runtime_error("cache atomic replacement failed");
 #else
-        std::filesystem::rename(temporary, path);
+        std::error_code replaceError;
+        std::filesystem::rename(temporary, path, replaceError);
+#if defined(__SWITCH__)
+        // Horizon's FS cannot rename over an existing file (EEXIST).
+        if (replaceError == std::errc::file_exists) {
+            std::error_code removeError;
+            std::filesystem::remove(path, removeError);
+            replaceError.clear();
+            std::filesystem::rename(temporary, path, replaceError);
+        }
+#endif
+        if (replaceError) {
+            throw std::runtime_error("cache atomic replacement failed: " + replaceError.message());
+        }
 #endif
         if (error) error->clear();
         return true;

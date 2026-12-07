@@ -728,6 +728,135 @@ class BuildShTests(unittest.TestCase):
             self.assertIn("encrypted", r3.stderr.lower())
             self.assertFalse(log_file.exists())
 
+    def test_build_sh_falls_back_from_stopped_podman_to_docker_and_handles_df_spaces(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=0)
+            # Install a stopped podman ahead of working docker.
+            (bin_dir / "podman").write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
+            (bin_dir / "podman").chmod(0o755)
+            # Mock df -Pk with spaces in both filesystem and mount-point columns (20 GB available).
+            (bin_dir / "df").unlink(missing_ok=True)
+            (bin_dir / "df").write_text(
+                "#!/usr/bin/env bash\n"
+                "echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'\n"
+                "echo '//nas/my share 52428800 31457280 20971520 60% /Volumes/My Drive/out'\n",
+                encoding="utf-8",
+            )
+            (bin_dir / "df").chmod(0o755)
+            dump = tmp / "g.3ds"
+            dump.write_bytes(b"FAKE")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "my out")],
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "8"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(any(c.startswith("run ") for c in calls), calls)
+
+
+class SwitchReleaseManifestTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mod = _load_module("pack_switch_release_manifest", KIT_DIR / "pack-switch-release-manifest.py")
+
+    @staticmethod
+    def _make_synthetic_nro(body_size: int = 0x400, *, with_aset: bool = True) -> bytes:
+        buf = bytearray(body_size)
+        buf[0x10:0x14] = b"NRO0"
+        struct.pack_into("<I", buf, 0x18, body_size)
+        if with_aset:
+            aset = bytearray(0x80)
+            aset[0:4] = b"ASET"
+            buf.extend(aset)
+        return bytes(buf)
+
+    def test_emit_and_verify_manifest_roundtrip(self) -> None:
+        nro_bytes = self._make_synthetic_nro(0x400, with_aset=True)
+        url = "https://github.com/example/sm3dl-switch/releases/download/v0.2.0/sm3dl.nro"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            nro_path = tmp / "sm3dl.nro"
+            manifest_path = tmp / "sm3dl-switch-release.json"
+            nro_path.write_bytes(nro_bytes)
+            rc = self.mod.main([
+                "--nro", str(nro_path),
+                "--out", str(manifest_path),
+                "--version", "0.2.0",
+                "--nro-url", url,
+                "--notes", "Synthetic test release",
+                "--write-sha256",
+            ])
+            self.assertEqual(rc, 0)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["schema_version"], 1)
+            self.assertEqual(manifest["version"], "0.2.0")
+            self.assertEqual(manifest["tag"], "v0.2.0")
+            self.assertEqual(manifest["title_plugin_abi"], 2)
+            self.assertEqual(manifest["memory_write_obs_abi"], 3)
+            self.assertEqual(manifest["nro_size"], len(nro_bytes))
+            self.assertEqual(manifest["nro_sha256"], hashlib.sha256(nro_bytes).hexdigest())
+            sha_file = tmp / "sm3dl.nro.sha256"
+            self.assertTrue(sha_file.is_file())
+            self.assertIn(manifest["nro_sha256"], sha_file.read_text(encoding="utf-8"))
+
+            rc_verify = self.mod.main(["--nro", str(nro_path), "--verify", str(manifest_path)])
+            self.assertEqual(rc_verify, 0)
+
+            # Mutating one byte must fail --verify
+            tampered = bytearray(nro_bytes)
+            tampered[-1] ^= 0xFF
+            nro_path.write_bytes(bytes(tampered))
+            rc_bad = self.mod.main(["--nro", str(nro_path), "--verify", str(manifest_path)])
+            self.assertEqual(rc_bad, 2)
+
+    def test_rejects_invalid_nro_urls_and_contaminated_elf(self) -> None:
+        valid_url = "https://github.com/example/sm3dl-switch/releases/download/v0.2.0/sm3dl.nro"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            # Corrupt NRO magic
+            bad_magic = bytearray(self._make_synthetic_nro(0x200, with_aset=False))
+            bad_magic[0x10:0x14] = b"NOPE"
+            p_magic = tmp / "bad_magic.nro"
+            p_magic.write_bytes(bytes(bad_magic))
+            with self.assertRaises(ValueError):
+                self.mod.build_manifest(p_magic, version="0.2.0", nro_url=valid_url)
+
+            # Trailing bytes without ASET magic
+            bad_aset = bytearray(self._make_synthetic_nro(0x200, with_aset=True))
+            bad_aset[0x200:0x204] = b"XXXX"
+            p_aset = tmp / "bad_aset.nro"
+            p_aset.write_bytes(bytes(bad_aset))
+            with self.assertRaises(ValueError):
+                self.mod.build_manifest(p_aset, version="0.2.0", nro_url=valid_url)
+
+            # Disallowed URLs and invalid semver
+            good_nro = tmp / "good.nro"
+            good_nro.write_bytes(self._make_synthetic_nro(0x200, with_aset=False))
+            for bad_url in (
+                "http://github.com/example/repo/releases/download/v1/sm3dl.nro",
+                "https://evil.example.com/sm3dl.nro",
+                "https://github.com/example/repo/releases/download/../sm3dl.nro",
+                "https://github.com/example/repo/releases/download/v1/sm3dl .nro",
+            ):
+                with self.assertRaises(ValueError, msg=bad_url):
+                    self.mod.build_manifest(good_nro, version="0.2.0", nro_url=bad_url)
+            with self.assertRaises(ValueError):
+                self.mod.build_manifest(good_nro, version="not-a-semver", nro_url=valid_url)
+
+            # Contaminated ELF rejected; clean ELF accepted
+            dirty_elf = tmp / "dirty.elf"
+            dirty_elf.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"sm3dl_whole_aot_generated_foo\x00")
+            with self.assertRaises(ValueError):
+                self.mod.audit_dump_free_elf(dirty_elf)
+
+            clean_elf = tmp / "clean.elf"
+            clean_elf.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"Sm3dlSwitchRuntimeOnly\x00")
+            self.mod.audit_dump_free_elf(clean_elf)
+
 
 if __name__ == "__main__":
     unittest.main()
