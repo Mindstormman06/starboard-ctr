@@ -699,6 +699,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     uint32_t mHidGyroscopeEnableCount = 0;
     bool mNdmSchedulerSuspended = false;
     bool mNdmSchedulerRunsInBackground = false;
+    std::vector<uint8_t> mGspDmaScratch;
 };
 
 } // namespace Sm3dlNativeGame

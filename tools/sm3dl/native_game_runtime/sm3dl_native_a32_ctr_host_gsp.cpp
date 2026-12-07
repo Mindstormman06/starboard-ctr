@@ -107,10 +107,13 @@ bool NativeA32CtrHostServices::FinishGspCommandPacket(
                 memory.ReadBytes(source, dmaBytes) &&
                 memory.WriteBytes(destination, dmaBytes);
         } else {
-            std::vector<uint8_t> dmaBytes(size);
+            mGspDmaScratch.resize(size);
             submitted =
-                memory.ReadBytes(source, dmaBytes) &&
-                memory.WriteBytes(destination, dmaBytes);
+                memory.ReadBytes(source, mGspDmaScratch) &&
+                memory.WriteBytes(destination, mGspDmaScratch);
+            if (mGspDmaScratch.capacity() > 262144U) {
+                std::vector<uint8_t>().swap(mGspDmaScratch);
+            }
         }
         if (submitted) {
             submitted = QueueGspInterrupt(
@@ -343,11 +346,12 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
             const uint32_t shouldStop = queueHeader >> 24U;
             bool submitted = index < 15U && commandCount <= 15U;
             uint32_t processed = 0;
-            std::ostringstream commandDetail;
+            std::optional<std::ostringstream> commandDetail;
             if (mConfig.DetailedSvcDiagnostics) {
-                commandDetail << ":queue_before=0x" << std::hex
-                              << std::setw(8) << std::setfill('0')
-                              << initialQueueHeader;
+                commandDetail.emplace();
+                *commandDetail << ":queue_before=0x" << std::hex
+                               << std::setw(8) << std::setfill('0')
+                               << initialQueueHeader;
             }
             while (submitted && commandCount != 0U && status == 0U &&
                    shouldStop == 0U) {
@@ -369,8 +373,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                 if (mConfig.ProfileRuntime) {
                     ++mRuntimeProfile.CommandPackets;
                 }
-                if (mConfig.DetailedSvcDiagnostics) {
-                    commandDetail
+                if (commandDetail.has_value()) {
+                    *commandDetail
                         << ":command=" << std::dec << processed
                         << ",control=0x" << std::hex << std::setw(8)
                         << packet.Control << ",id=" << std::dec
@@ -580,9 +584,9 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
             }
             queueHeader = index | (commandCount << 8U) |
                           (status << 16U) | (shouldStop << 24U);
-            if (mConfig.DetailedSvcDiagnostics) {
-                commandDetail << ":queue_after=0x" << std::hex
-                              << std::setw(8) << queueHeader;
+            if (commandDetail.has_value()) {
+                *commandDetail << ":queue_after=0x" << std::hex
+                               << std::setw(8) << queueHeader;
             }
             if (submitted &&
                 memory.Write32(queueAddress, queueHeader) &&
@@ -591,8 +595,8 @@ NativeA32HostResult NativeA32CtrHostServices::HandleGspRequest(
                 memory.Write32(commandBuffer + 4U, kResultSuccess)) {
                 state.r[0] = kResultSuccess;
                 event.Name += ":TriggerCmdReqQueue";
-                if (mConfig.DetailedSvcDiagnostics) {
-                    event.Name += commandDetail.str();
+                if (commandDetail.has_value()) {
+                    event.Name += commandDetail->str();
                 }
                 event.Detail = processed;
                 event.Handled = true;

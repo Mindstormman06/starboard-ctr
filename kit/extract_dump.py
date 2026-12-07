@@ -93,7 +93,9 @@ def extract_from_stream(stream, size: int, out: Path) -> None:
     (out / "exheader.bin").write_bytes(ctr_rom._read_exact(stream, layout.exheader_offset, ctr_rom.EXHEADER_SIZE, "ExHeader"))
     code = ctr_rom._read_exact(stream, layout.code_offset, layout.code_size, "ExeFS .code")
     (out / "code.bin").write_bytes(ctr_rom.decompress_exefs_code(code) if layout.compressed_code else code)
-    ctr_rom._copy_region(stream, layout.romfs_offset, layout.romfs_size, out / "romfs.bin")
+    ctr_rom._copy_region(
+        stream, layout.romfs_offset, layout.romfs_size, out / "romfs.bin", compute_sha256=False
+    )
     stream.seek(layout.partition_base)
     ncch = stream.read(0x200)
     exefs_offset = layout.partition_base + struct.unpack_from("<I", ncch, 0x1A0)[0] * MEDIA_UNIT

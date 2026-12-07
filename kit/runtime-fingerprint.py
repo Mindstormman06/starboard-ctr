@@ -21,6 +21,7 @@ ROOTS = (
     "kit/build-prebuilt-runtime.sh",
     "kit/fetch-deps.sh",
     "port/patch-switch-libgcc-unwind.py",
+    "runtime/sm3dl_module",
     "runtime/three_ds_recomp",
     "tools/sm3dl/native_a32_runtime/mass_cpp",
     "tools/sm3dl/native_a32_runtime/sm3dl_aot_architectural_state.h",

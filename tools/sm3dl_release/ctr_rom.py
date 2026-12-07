@@ -281,12 +281,20 @@ def decompress_exefs_code(compressed: bytes) -> bytes:
     index = len(compressed) - footer_size
     stop_index = len(compressed) - encoded_size
     output_index = decompressed_size
+    out_len = decompressed_size
     output = bytearray(decompressed_size)
     output[: len(compressed)] = compressed
 
     while index > stop_index:
         index -= 1
         control = compressed[index]
+        if control == 0 and index - 8 >= stop_index and output_index >= 8:
+            next_index = index - 8
+            next_out = output_index - 8
+            output[next_out:output_index] = compressed[next_index:index]
+            index = next_index
+            output_index = next_out
+            continue
         for _ in range(8):
             if index <= stop_index or output_index == 0:
                 break
@@ -301,14 +309,22 @@ def decompress_exefs_code(compressed: bytes) -> bytes:
                 segment_offset = (segment & 0xFFF) + 2
                 if output_index < segment_size:
                     raise CtrRomError("compressed ExeFS .code output underflow")
-                for _ in range(segment_size):
-                    source = output_index + segment_offset
-                    if source >= len(output):
-                        raise CtrRomError(
-                            "compressed ExeFS .code back-reference is out of range"
-                        )
-                    output_index -= 1
-                    output[output_index] = output[source]
+                if output_index + segment_offset >= out_len:
+                    raise CtrRomError(
+                        "compressed ExeFS .code back-reference is out of range"
+                    )
+                delta = segment_offset + 1
+                next_out = output_index - segment_size
+                if delta >= segment_size:
+                    output[next_out:output_index] = output[
+                        next_out + delta : output_index + delta
+                    ]
+                    output_index = next_out
+                else:
+                    for _ in range(segment_size):
+                        source = output_index + segment_offset
+                        output_index -= 1
+                        output[output_index] = output[source]
             else:
                 if index <= stop_index or output_index == 0:
                     raise CtrRomError("compressed ExeFS .code literal is truncated")
@@ -325,9 +341,14 @@ def _write_bytes(path: Path, data: bytes) -> ExtractedFile:
 
 
 def _copy_region(
-    stream: BinaryIO, offset: int, size: int, destination: Path
+    stream: BinaryIO,
+    offset: int,
+    size: int,
+    destination: Path,
+    *,
+    compute_sha256: bool = True,
 ) -> ExtractedFile:
-    digest = hashlib.sha256()
+    digest = hashlib.sha256() if compute_sha256 else None
     remaining = size
     stream.seek(offset)
     with destination.open("xb") as output:
@@ -336,9 +357,12 @@ def _copy_region(
             if not chunk:
                 raise CtrRomError("the ROM ended while extracting RomFS")
             output.write(chunk)
-            digest.update(chunk)
+            if digest is not None:
+                digest.update(chunk)
             remaining -= len(chunk)
-    return ExtractedFile(destination.resolve(), size, digest.hexdigest())
+    return ExtractedFile(
+        destination.resolve(), size, digest.hexdigest() if digest is not None else ""
+    )
 
 
 def extract_decrypted_rom(
