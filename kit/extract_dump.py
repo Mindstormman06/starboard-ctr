@@ -107,6 +107,22 @@ def extract_from_stream(stream, size: int, out: Path) -> None:
         (out / "exefs" / name).write_bytes(stream.read(length))
 
 
+def release_regions(out: Path) -> str:
+    """The regions the game's icon data (SMDH) names, for a clearer message about versions."""
+    try:
+        smdh = (out / "exefs" / "icon").read_bytes()
+        if smdh[:4] != b"SMDH" or len(smdh) < 0x201C:
+            return ""
+        flags = int.from_bytes(smdh[0x2018:0x201C], "little")
+    except OSError:
+        return ""
+    if flags == 0x7FFFFFFF:
+        return "region free"
+    names = [name for bit, name in ((0, "Japan"), (1, "North America"), (2, "Europe"), (3, "Australia"),
+                                    (4, "China"), (5, "Korea"), (6, "Taiwan")) if flags & (1 << bit)]
+    return ", ".join(names)
+
+
 def write_icon_and_title(out: Path) -> None:
     icon_path = out / "exefs" / "icon"
     if not icon_path.is_file():
@@ -176,8 +192,11 @@ def main() -> int:
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
     match = [v for v in supported if v["code_sha256"] == code and v["exheader_sha256"] == exheader]
     if not match:
+        regions = release_regions(out)
         shutil.rmtree(out, ignore_errors=True)
-        raise SystemExit(f"this game version is not supported yet (code.bin sha256 {code});\n"
+        which = f"the release for {regions}" if regions else "this release"
+        raise SystemExit(f"this copy of the game is {which}, which is not supported yet "
+                         f"(code.bin sha256 {code});\n"
                          "supported: " + "; ".join(v["name"] for v in supported))
     write_icon_and_title(out)
     print(f"dump: {match[0]['name']}, title '{(out / 'title.txt').read_text()}'")
