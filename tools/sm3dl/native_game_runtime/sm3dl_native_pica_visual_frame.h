@@ -207,6 +207,8 @@ void SetSm3dlPicaVisualWeakPairPolicy(int policy) noexcept;
 bool Sm3dlPicaVisualRigidMatrixBlendEnabled();
 // Override for host tests (-1 = configured value, 0 = off, 1 = on).
 void SetSm3dlPicaVisualRigidMatrixBlendOverride(int mode) noexcept;
+void SetSm3dlPicaVisualCarryCameraRowsOverride(int mode) noexcept;
+void SetSm3dlPicaVisualCarryParticlesOverride(int mode) noexcept;
 
 bool AreSm3dlPicaVisualDrawsCompatible(const Sm3dlPicaVulkanDrawPlan& previous,
                                        const Sm3dlPicaVulkanDrawPlan& current);

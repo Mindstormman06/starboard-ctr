@@ -1732,6 +1732,444 @@ int main() {
         SetSm3dlPicaVisualRigidMatrixBlendOverride(-1);
     }
 
+    // B48 (Task 3 & Task 5): Unpaired camera-row carry (config/interp_carry_rows, off by default)
+    // and particle per-particle matrix carry without camera rows (config/interp_carry_particles,
+    // off by default).
+    {
+        const auto f1Addr = [](uint32_t op, uint32_t dst, uint32_t addrReg, uint32_t src1, uint32_t src2,
+                               uint32_t swiz) -> uint32_t {
+            return (op << 26U) | (dst << 21U) | ((addrReg & 3U) << 19U) | (src1 << 12U) | (src2 << 7U) | swiz;
+        };
+        const auto swizDesc = [](uint32_t mask) -> uint32_t {
+            return (mask & 0xFU) | (0x1BU << 5U) | (0x1BU << 14U) | (0x1BU << 23U);
+        };
+        constexpr uint32_t kOpDp4 = 0x02U;
+        constexpr uint32_t kOpMova = 0x12U;
+        constexpr uint32_t kOpMov = 0x13U;
+        constexpr uint32_t kOpEnd = 0x22U;
+
+        using Rows3 = std::array<std::array<float, 4>, 3>;
+        const auto mulAffine = [](const Rows3& a, const Rows3& b) -> Rows3 {
+            Rows3 out{};
+            for (size_t r = 0; r < 3U; ++r) {
+                for (size_t c = 0; c < 4U; ++c) {
+                    double v = (c == 3U) ? static_cast<double>(a[r][3]) : 0.0;
+                    for (size_t k = 0; k < 3U; ++k) {
+                        v += static_cast<double>(a[r][k]) * static_cast<double>(b[k][c]);
+                    }
+                    out[r][c] = static_cast<float>(v);
+                }
+            }
+            return out;
+        };
+        const auto rowsNear = [](const Rows3& a, const Rows3& b, float tol = 1.0e-3F) -> bool {
+            for (size_t r = 0; r < 3U; ++r)
+                for (size_t c = 0; c < 4U; ++c)
+                    if (std::abs(a[r][c] - b[r][c]) > tol) return false;
+            return true;
+        };
+        const auto readRows3 = [](const std::array<std::array<float, 4>, 96>& f, size_t base) -> Rows3 {
+            return {f[base], f[base + 1U], f[base + 2U]};
+        };
+        const auto writeRows3 = [](std::array<std::array<float, 4>, 96>& f, size_t base, const Rows3& rows) {
+            for (size_t r = 0; r < 3U; ++r) f[base + r] = rows[r];
+        };
+
+        // Pure yaw + translation camera motion so Forward = V_prev * inv(V_cur) is exact and clear.
+        const auto makeYawView = [](float yawDeg, float tx, float ty, float tz) -> Rows3 {
+            const float rad = yawDeg * 3.14159265358979323846F / 180.0F;
+            const float c = std::cos(rad);
+            const float s = std::sin(rad);
+            return {{{c, 0.0F, -s, tx}, {0.0F, 1.0F, 0.0F, ty}, {s, 0.0F, c, tz}}};
+        };
+        const Rows3 viewPrev = makeYawView(0.0F, 1.0F, -2.0F, -5.0F);
+        const Rows3 viewCur = makeYawView(12.0F, 3.0F, -2.0F, -4.0F);
+        // Forward * viewCur == viewPrev, Backward * viewPrev == viewCur.
+        const auto invertRigid = [](const Rows3& m) -> Rows3 {
+            Rows3 inv{};
+            for (size_t r = 0; r < 3U; ++r)
+                for (size_t c = 0; c < 3U; ++c) inv[r][c] = m[c][r];
+            for (size_t r = 0; r < 3U; ++r) {
+                inv[r][3] = -(inv[r][0] * m[0][3] + inv[r][1] * m[1][3] + inv[r][2] * m[2][3]);
+            }
+            return inv;
+        };
+        const Rows3 deltaForward = mulAffine(viewPrev, invertRigid(viewCur));
+        const Rows3 deltaBackward = mulAffine(viewCur, invertRigid(viewPrev));
+
+        // 3 static paired world donors so BuildVisualUnmatchedCarry votes the exact camera motion.
+        auto donorProgram = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+        donorProgram->UsesWorldProjectionRows = true;
+        donorProgram->Hooks.Transform.Operation = Fast::Renderer3ds::PicaVertexTransformOperation::ModelViewProjection3x4;
+        donorProgram->Hooks.Transform.ProjectionFirstUniform = 0x56U;
+        donorProgram->Hooks.Transform.ProjectionRowCount = 4U;
+        donorProgram->Hooks.Transform.ViewFirstUniform = 0x5AU;
+        donorProgram->Hooks.Transform.ViewRowCount = 3U;
+        donorProgram->Hooks.Transform.ModelFirstUniform = 0x10U;
+        donorProgram->Hooks.Transform.ModelRowCount = 3U;
+        donorProgram->Hooks.Transform.PositionInputRegister = 0U;
+        donorProgram->Hooks.Transform.NormalInputRegister = 1U;
+
+        const auto makeDonor = [&](uint64_t subId, uint32_t pieceIdx, const Rows3& viewRows) {
+            Sm3dlPicaVulkanDrawPlan plan;
+            plan.SubmissionId = subId;
+            plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+            plan.Composition.Layer = Sm3dlPicaCompositionLayer::OpaqueWorld;
+            plan.Composition.TemporalIdentity = {100U + pieceIdx, 0x1000U + pieceIdx, 0x2000U, 1U, 1U};
+            plan.VertexShader.StateKey = 0xB48D0001ULL;
+            plan.FragmentShader.StateKey = 0xB48D0002ULL;
+            plan.VertexShader.TemporalProgram = donorProgram;
+            plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+            plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+            plan.State.Framebuffer.Width = 240U;
+            plan.State.Framebuffer.Height = 400U;
+            plan.State.Viewport.HalfWidth = 120.0F;
+            plan.State.Viewport.HalfHeight = 200.0F;
+            plan.State.Viewport.DepthRange = 1.0F;
+            plan.VertexCount = 30U + pieceIdx;
+            auto& f = plan.VertexShader.Uniforms.Floats;
+            f[0x56] = {0.0F, 2.4142136F, 0.0F, 0.0F};
+            f[0x57] = {-1.4485281F, 0.0F, 0.0F, 0.0F};
+            f[0x58] = {0.0F, 0.0F, -1.0F, -2.0F};
+            f[0x59] = {0.0F, 0.0F, -1.0F, 0.0F};
+            writeRows3(f, 0x5AU, viewRows);
+            const Rows3 model{{{1.0F, 0.0F, 0.0F, 4.0F * static_cast<float>(pieceIdx)},
+                               {0.0F, 1.0F, 0.0F, 0.0F},
+                               {0.0F, 0.0F, 1.0F, -10.0F}}};
+            writeRows3(f, 0x10U, model);
+            return plan;
+        };
+
+        const auto makeBaseFrames = [&](Sm3dlPicaVisualFrame& prev, Sm3dlPicaVisualFrame& cur) {
+            prev = {};
+            cur = {};
+            prev.Sequence = 801U;
+            cur.Sequence = 802U;
+            prev.TopTransfer.InputPhysicalAddress = kTopColor;
+            prev.TopTransfer.OutputPhysicalAddress = 0x1F000000U;
+            cur.TopTransfer.InputPhysicalAddress = kTopColor;
+            cur.TopTransfer.OutputPhysicalAddress = 0x1F000000U;
+            for (uint32_t i = 0; i < 3U; ++i) {
+                prev.Draws.push_back(makeDonor(10U + i, i, viewPrev));
+                cur.Draws.push_back(makeDonor(20U + i, i, viewCur));
+            }
+        };
+
+        // --- Task 3: config/interp_carry_rows (off by default) ---
+        {
+            // Program with NO Hooks.Transform layout that directly reads c86-c92 (0x56-0x5C).
+            auto camRowWords = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5AU, 0U, 1U),
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5BU, 0U, 2U),
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5CU, 0U, 3U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x56U, 16U, 1U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x57U, 16U, 2U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x58U, 16U, 3U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x59U, 16U, 4U),
+                kOpEnd << 26U,
+            });
+            auto camSwiz = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                swizDesc(0xFU), swizDesc(0x8U), swizDesc(0x4U), swizDesc(0x2U), swizDesc(0x1U),
+            });
+            auto camRowProg = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+            camRowProg->UsesWorldProjectionRows = true;
+            camRowProg->ProgramWords = camRowWords;
+            camRowProg->SwizzleWords = camSwiz;
+
+            // Program with NO transform layout that does NOT read c86-c92.
+            auto noCamWords = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0U, 0U, 1U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 1U, 0U, 2U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 2U, 0U, 3U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 3U, 0U, 4U),
+                kOpEnd << 26U,
+            });
+            auto noCamProg = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+            noCamProg->UsesWorldProjectionRows = false;
+            noCamProg->ProgramWords = noCamWords;
+            noCamProg->SwizzleWords = camSwiz;
+
+            const auto makeUnpaired = [&](uint64_t subId, uint64_t vkey,
+                                          std::shared_ptr<const Sm3dlPicaTemporalVertexProgram> prog,
+                                          const Rows3& viewRows) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = subId;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::TransparentWorld;
+                plan.VertexShader.StateKey = vkey;
+                plan.FragmentShader.StateKey = 0xB48F0001ULL;
+                plan.VertexShader.TemporalProgram = std::move(prog);
+                plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+                plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+                plan.VertexCount = 12U;
+                auto& f = plan.VertexShader.Uniforms.Floats;
+                f[0x56] = {0.0F, 2.4142136F, 0.0F, 0.0F};
+                f[0x57] = {-1.4485281F, 0.0F, 0.0F, 0.0F};
+                f[0x58] = {0.0F, 0.0F, -1.0F, -2.0F};
+                f[0x59] = {0.0F, 0.0F, -1.0F, 0.0F};
+                writeRows3(f, 0x5AU, viewRows);
+                return plan;
+            };
+
+            Sm3dlPicaVisualFrame prev, cur;
+            makeBaseFrames(prev, cur);
+            cur.Draws.push_back(makeUnpaired(100U, 0xB48C0001ULL, camRowProg, viewCur));
+            cur.Draws.push_back(makeUnpaired(101U, 0xB48C0002ULL, noCamProg, viewCur));
+            prev.Draws.push_back(makeUnpaired(102U, 0xB48C0003ULL, camRowProg, viewPrev));
+
+            const Sm3dlPicaVisualTransitionOptions opts{.ExactStep = true, .CarryUnmatched = true};
+
+            // Switch OFF: nothing carried for either unpaired draw.
+            SetSm3dlPicaVisualCarryCameraRowsOverride(0);
+            SetSm3dlPicaVisualCarryParticlesOverride(0);
+            {
+                Sm3dlPicaPreparedVisualTransition tr;
+                tr.SetOptions(opts);
+                Check(tr.Prepare(prev, cur), "B48 carry_rows off: transition prepares");
+                Check(tr.UnmatchedStats().CarriedCurrent == 0U && tr.UnmatchedStats().InsertedPrevious == 0U,
+                      "B48 carry_rows off: switch off leaves layout-less draws uncarried");
+                Sm3dlPicaVisualFrameViewSample sample;
+                Check(tr.Sample(prev, cur, 0.5F, sample) && sample.Draws.size() == cur.Draws.size(),
+                      "B48 carry_rows off: sample keeps current draw count");
+                Check(!sample.Draws[3].VertexUniforms.has_value() && !sample.Draws[4].VertexUniforms.has_value(),
+                      "B48 carry_rows off: unpaired draws keep untouched uniforms");
+            }
+
+            // Switch ON: program reading c86-c92 is carried (current + previous); one not reading them is not.
+            SetSm3dlPicaVisualCarryCameraRowsOverride(1);
+            {
+                Sm3dlPicaPreparedVisualTransition tr;
+                tr.SetOptions(opts);
+                Check(tr.Prepare(prev, cur), "B48 carry_rows on: transition prepares");
+                Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().CarriedCurrent == 1U &&
+                          tr.UnmatchedStats().InsertedPrevious == 1U,
+                      "B48 carry_rows on: carries c86-c92 current and previous draws and skips non-camera draw");
+                Sm3dlPicaVisualFrameViewSample sample;
+                Check(tr.Sample(prev, cur, 0.5F, sample) && sample.Draws.size() == cur.Draws.size() + 1U,
+                      "B48 carry_rows on: inserts previous-only c86-c92 draw");
+                Rows3 midView{};
+                for (size_t r = 0; r < 3U; ++r)
+                    for (size_t c = 0; c < 4U; ++c) midView[r][c] = 0.5F * (viewPrev[r][c] + viewCur[r][c]);
+                bool sawCurrentCam = false;
+                bool sawInsertedPrev = false;
+                bool sawNonCamUntouched = false;
+                for (const auto& d : sample.Draws) {
+                    if (d.BasePlan->SubmissionId == 100U) {
+                        sawCurrentCam = d.VertexUniforms.has_value() &&
+                                        rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), midView);
+                    } else if (d.BasePlan->SubmissionId == 102U) {
+                        sawInsertedPrev = d.VertexUniforms.has_value() &&
+                                          rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), midView);
+                    } else if (d.BasePlan->SubmissionId == 101U) {
+                        sawNonCamUntouched = !d.VertexUniforms.has_value();
+                    }
+                }
+                Check(sawCurrentCam, "B48 carry_rows on: current unpaired c86-c92 draw moves with camera");
+                Check(sawInsertedPrev, "B48 carry_rows on: previous unpaired c86-c92 draw inserted and carried");
+                Check(sawNonCamUntouched, "B48 carry_rows on: draw not reading c86-c92 is left alone");
+            }
+            SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
+        }
+
+        // --- Task 5: config/interp_carry_particles (off by default) ---
+        {
+            // Synthetic particle program matching SM3DL's particle shaders:
+            // reads c0-c4 directly, reads c32-c35 and c64 through a0.x (from v0.x), never c86-c92.
+            auto particleWords = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                f1Addr(kOpMova, 0U, 0U, 0U, 0U, 1U),            // a0.x = int(v0.x)
+                f1Addr(kOpDp4, 16U, 1U, 32U + 32U, 1U, 1U),     // r0.x = dot(c32[a0.x], v1)
+                f1Addr(kOpDp4, 16U, 1U, 32U + 33U, 1U, 2U),     // r0.y = dot(c33[a0.x], v1)
+                f1Addr(kOpDp4, 16U, 1U, 32U + 34U, 1U, 3U),     // r0.z = dot(c34[a0.x], v1)
+                f1Addr(kOpMov, 16U, 0U, 32U + 4U, 0U, 4U),      // r0.w = c4.w
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0U, 16U, 1U),      // o0.x = dot(c0, r0)
+                f1Addr(kOpDp4, 0U, 0U, 32U + 1U, 16U, 2U),      // o0.y = dot(c1, r0)
+                f1Addr(kOpDp4, 0U, 0U, 32U + 2U, 16U, 3U),      // o0.z = dot(c2, r0)
+                f1Addr(kOpDp4, 0U, 0U, 32U + 3U, 16U, 4U),      // o0.w = dot(c3, r0)
+                f1Addr(kOpMov, 1U, 1U, 32U + 64U, 0U, 0U),      // o1 = c64[a0.x]
+                f1Addr(kOpMov, 2U, 1U, 32U + 35U, 0U, 0U),      // o2 = c35[a0.x] (per-particle extra row)
+                kOpEnd << 26U,
+            });
+            auto particleSwiz = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                swizDesc(0xFU), swizDesc(0x8U), swizDesc(0x4U), swizDesc(0x2U), swizDesc(0x1U),
+            });
+            auto particleProg = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+            particleProg->UsesWorldProjectionRows = false;
+            particleProg->ProgramWords = particleWords;
+            particleProg->SwizzleWords = particleSwiz;
+
+            const Rows3 p0World{{{1.0F, 0.0F, 0.0F, 2.0F}, {0.0F, 1.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 1.0F, -8.0F}}};
+            const Rows3 p1World{{{0.0F, -1.0F, 0.0F, -3.0F}, {1.0F, 0.0F, 0.0F, 2.5F}, {0.0F, 0.0F, 1.0F, -12.0F}}};
+            const Rows3 unusedMat{{{1.0F, 0.0F, 0.0F, 99.0F}, {0.0F, 1.0F, 0.0F, -77.0F}, {0.0F, 0.0F, 1.0F, 55.0F}}};
+            const Rows3 p0Cur = mulAffine(viewCur, p0World);
+            const Rows3 p1Cur = mulAffine(viewCur, p1World);
+            const Rows3 p0Prev = mulAffine(viewPrev, p0World);
+            const Rows3 p1Prev = mulAffine(viewPrev, p1World);
+
+            const auto makeParticleDraw = [&](uint64_t subId, uint64_t vkey, bool perspective, bool indexed,
+                                              const Rows3& m0, const Rows3& m1) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = subId;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::TransparentWorld;
+                plan.VertexShader.StateKey = vkey;
+                plan.FragmentShader.StateKey = 0xB48F0010ULL;
+                plan.VertexShader.TemporalProgram = particleProg;
+                plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+                plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+
+                // 2 particles, 6 vertices each = 12 vertices: v0.x = 0 (c32..c34) and 4 (c36..c38).
+                // Matrix at c40..c42 (a0.x = 8) is populated but never reached by any vertex.
+                struct PVert {
+                    float a0Idx;
+                    float pos[3];
+                };
+                Sm3dlPicaVulkanVertexBinding vb;
+                vb.Binding = 0U;
+                vb.ByteStride = sizeof(PVert);
+                vb.InputRate = Sm3dlPicaVertexInputRate::PerVertex;
+                vb.Bytes.resize(12U * sizeof(PVert));
+                for (size_t i = 0; i < 12U; ++i) {
+                    PVert v{};
+                    v.a0Idx = (i < 6U) ? 0.0F : 4.0F;
+                    v.pos[0] = (i % 2U == 0U) ? -0.5F : 0.5F;
+                    v.pos[1] = (i % 3U == 0U) ? -0.5F : 0.5F;
+                    v.pos[2] = 0.0F;
+                    std::memcpy(vb.Bytes.data() + i * sizeof(PVert), &v, sizeof(PVert));
+                }
+                plan.VertexBindings.push_back(std::move(vb));
+                plan.VertexAttributes.push_back({0U, 0U, Sm3dlPicaVertexFormat::Float, 1U, 0U});
+                plan.VertexAttributes.push_back({1U, 0U, Sm3dlPicaVertexFormat::Float, 3U, 4U});
+                plan.VertexCount = 12U;
+                if (indexed) {
+                    plan.Indexed = true;
+                    plan.IndicesAre16Bit = true;
+                    plan.BaseVertex = -10;
+                    plan.IndexBytes.resize(12U * 2U);
+                    for (uint16_t i = 0; i < 12U; ++i) {
+                        const uint16_t idx = static_cast<uint16_t>(10U + i);
+                        std::memcpy(plan.IndexBytes.data() + i * 2U, &idx, 2U);
+                    }
+                }
+
+                auto& f = plan.VertexShader.Uniforms.Floats;
+                if (perspective) {
+                    // 3DS rotated perspective projection with 2.41421 focal factor.
+                    f[0] = {0.0F, 2.4142136F, 0.0F, 0.0F};
+                    f[1] = {-1.4485281F, 0.0F, 0.0F, 0.0F};
+                    f[2] = {0.0F, 0.0F, -1.0F, -2.0F};
+                    f[3] = {0.0F, 0.0F, -1.0F, 0.0F};
+                } else {
+                    // Screen-space orthographic projection (1/120).
+                    f[0] = {1.0F / 120.0F, 0.0F, 0.0F, 0.0F};
+                    f[1] = {0.0F, 1.0F / 200.0F, 0.0F, 0.0F};
+                    f[2] = {0.0F, 0.0F, -1.0F, 0.0F};
+                    f[3] = {0.0F, 0.0F, 0.0F, 1.0F};
+                }
+                f[4] = {0.0F, 0.0F, 0.0F, 1.0F};
+                writeRows3(f, 32U, m0);
+                f[35] = {0.25F, 0.5F, 0.75F, 1.0F};  // per-particle extra row (must not be modified)
+                writeRows3(f, 36U, m1);
+                f[39] = {0.1F, 0.2F, 0.3F, 0.4F};
+                writeRows3(f, 40U, unusedMat);       // unused matrix slot (no vertex reaches a0.x = 8)
+                f[64] = {1.0F, 2.0F, 3.0F, 4.0F};
+                f[68] = {5.0F, 6.0F, 7.0F, 8.0F};
+                return plan;
+            };
+
+            Sm3dlPicaVisualFrame prev, cur;
+            makeBaseFrames(prev, cur);
+            cur.Draws.push_back(makeParticleDraw(200U, 0x4F045738F1B3B5E0ULL, true, false, p0Cur, p1Cur));
+            cur.Draws.push_back(makeParticleDraw(201U, 0xE610D159DC16CC79ULL, false, false, p0Cur, p1Cur));
+            cur.Draws.push_back(makeParticleDraw(202U, 0x4F045738F1B3B5E1ULL, true, true, p0Cur, p1Cur));
+            prev.Draws.push_back(makeParticleDraw(203U, 0x4F045738F1B3B5E2ULL, true, false, p0Prev, p1Prev));
+
+            const Sm3dlPicaVisualTransitionOptions opts{.ExactStep = true, .CarryUnmatched = true};
+
+            // Switch OFF: all particle draws untouched.
+            SetSm3dlPicaVisualCarryCameraRowsOverride(0);
+            SetSm3dlPicaVisualCarryParticlesOverride(0);
+            {
+                Sm3dlPicaPreparedVisualTransition tr;
+                tr.SetOptions(opts);
+                Check(tr.Prepare(prev, cur), "B48 carry_particles off: transition prepares");
+                Check(tr.UnmatchedStats().CarriedCurrent == 0U && tr.UnmatchedStats().InsertedPrevious == 0U,
+                      "B48 carry_particles off: switch off leaves particle batches uncarried");
+            }
+
+            // Switch ON: perspective batches carried (non-indexed, indexed with BaseVertex, and previous insert);
+            // screen-space 1/120 batch untouched; unused c40-c42 matrix and c35/c64/c68 rows untouched.
+            SetSm3dlPicaVisualCarryParticlesOverride(1);
+            {
+                Sm3dlPicaPreparedVisualTransition tr;
+                tr.SetOptions(opts);
+                Check(tr.Prepare(prev, cur), "B48 carry_particles on: transition prepares");
+                Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().CarriedCurrent == 2U &&
+                          tr.UnmatchedStats().InsertedPrevious == 1U,
+                      "B48 carry_particles on: carries 2 perspective current batches + 1 previous batch, skips 1/120");
+                Sm3dlPicaVisualFrameViewSample sample;
+                Check(tr.Sample(prev, cur, 0.5F, sample) && sample.Draws.size() == cur.Draws.size() + 1U,
+                      "B48 carry_particles on: sample succeeds with inserted previous particle batch");
+
+                const auto midOf = [](const Rows3& a, const Rows3& b) -> Rows3 {
+                    Rows3 out{};
+                    for (size_t r = 0; r < 3U; ++r)
+                        for (size_t c = 0; c < 4U; ++c) out[r][c] = 0.5F * (a[r][c] + b[r][c]);
+                    return out;
+                };
+                const Rows3 expectP0 = midOf(mulAffine(deltaForward, p0Cur), p0Cur);
+                const Rows3 expectP1 = midOf(mulAffine(deltaForward, p1Cur), p1Cur);
+                const Rows3 expectPrevP0 = midOf(p0Prev, mulAffine(deltaBackward, p0Prev));
+                const Rows3 expectPrevP1 = midOf(p1Prev, mulAffine(deltaBackward, p1Prev));
+
+                bool okCurNonIdx = false, okScreenSpace = false, okCurIndexed = false, okPrevInsert = false;
+                bool okUnusedUntouched = false, okExtraRowsUntouched = false;
+                for (const auto& d : sample.Draws) {
+                    if (d.BasePlan->SubmissionId == 200U && d.VertexUniforms.has_value()) {
+                        const auto& fl = d.VertexUniforms->Floats;
+                        okCurNonIdx = rowsNear(readRows3(fl, 32U), expectP0) &&
+                                      rowsNear(readRows3(fl, 36U), expectP1);
+                        okUnusedUntouched = std::memcmp(&fl[40], &unusedMat[0], 3U * 16U) == 0;
+                        okExtraRowsUntouched =
+                            fl[35] == std::array<float, 4>{0.25F, 0.5F, 0.75F, 1.0F} &&
+                            fl[39] == std::array<float, 4>{0.1F, 0.2F, 0.3F, 0.4F} &&
+                            fl[64] == std::array<float, 4>{1.0F, 2.0F, 3.0F, 4.0F} &&
+                            fl[68] == std::array<float, 4>{5.0F, 6.0F, 7.0F, 8.0F};
+                    } else if (d.BasePlan->SubmissionId == 201U) {
+                        okScreenSpace = !d.VertexUniforms.has_value();
+                    } else if (d.BasePlan->SubmissionId == 202U && d.VertexUniforms.has_value()) {
+                        const auto& fl = d.VertexUniforms->Floats;
+                        okCurIndexed = rowsNear(readRows3(fl, 32U), expectP0) &&
+                                       rowsNear(readRows3(fl, 36U), expectP1) &&
+                                       std::memcmp(&fl[40], &unusedMat[0], 3U * 16U) == 0;
+                    } else if (d.BasePlan->SubmissionId == 203U && d.VertexUniforms.has_value()) {
+                        const auto& fl = d.VertexUniforms->Floats;
+                        okPrevInsert = rowsNear(readRows3(fl, 32U), expectPrevP0) &&
+                                       rowsNear(readRows3(fl, 36U), expectPrevP1) &&
+                                       std::memcmp(&fl[40], &unusedMat[0], 3U * 16U) == 0;
+                    }
+                }
+                Check(okCurNonIdx, "B48 carry_particles on: both particles in batch carried with camera");
+                Check(okUnusedUntouched, "B48 carry_particles on: unused matrix slot c40-c42 left alone");
+                Check(okExtraRowsUntouched, "B48 carry_particles on: non-matrix rows c35/c39/c64/c68 left alone");
+                Check(okScreenSpace, "B48 carry_particles on: screen-space 1/120 projection left alone");
+                Check(okCurIndexed, "B48 carry_particles on: indexed batch with non-zero BaseVertex carried");
+                Check(okPrevInsert, "B48 carry_particles on: previous-only particle batch inserted and carried");
+            }
+            SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
+            SetSm3dlPicaVisualCarryParticlesOverride(-1);
+        }
+    }
+
     if (gFailures == 0) std::printf("sm3dl_native_pica_weak_pairs_tests: all passed\n");
     return gFailures == 0 ? 0 : 1;
 }
