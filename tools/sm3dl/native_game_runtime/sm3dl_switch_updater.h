@@ -166,6 +166,10 @@ class SwitchUpdaterUiController {
                                        const SwitchReleaseManifest& manifest,
                                        std::string* error = nullptr);
 
+// Removes stale .part (and .bak only when targetNroPath exists) left behind
+// if the console lost power mid-update. Never deletes .bak if targetNroPath is absent.
+void CleanupStaleUpdaterArtifacts(const std::filesystem::path& targetNroPath) noexcept;
+
 // Returns true for HTTP 301/302/303/307/308 redirect status codes.
 [[nodiscard]] bool IsSwitchHttpsRedirectStatus(long httpStatus) noexcept;
 

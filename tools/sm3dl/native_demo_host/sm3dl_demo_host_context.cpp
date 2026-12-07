@@ -42,8 +42,25 @@ void RecordSwitchHostInitStage(const char* stage) {
     if (!stream) {
         return;
     }
-    stream << "status=launching\n"
-           << "stage=" << stage << '\n'
+    static const std::string version = [] {
+        std::ifstream file("sdmc:/switch/sm3dl/version.txt");
+        std::string line;
+        std::getline(file, line);
+        while (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+#if defined(SM3DL_SWITCH_APP_VERSION)
+        if (line.empty()) {
+            line = SM3DL_SWITCH_APP_VERSION;
+        }
+#endif
+        return line;
+    }();
+    stream << "status=launching\n";
+    if (!version.empty()) {
+        stream << "version=" << version << '\n';
+    }
+    stream << "stage=" << stage << '\n'
            << "whole_aot_functions=12419\n"
            << "host_boundaries=3\n"
            << "residual_a32=0\n";

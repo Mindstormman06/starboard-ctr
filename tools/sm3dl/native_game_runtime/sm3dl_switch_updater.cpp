@@ -414,6 +414,36 @@ bool VerifyNroFileOnDisk(const std::filesystem::path& filePath,
     return true;
 }
 
+namespace {
+
+std::string FormatManifestVersionText(const SwitchReleaseManifest& manifest) {
+    std::string_view ver = manifest.Version;
+    if (!ver.empty() && (ver.front() == 'v' || ver.front() == 'V')) {
+        ver.remove_prefix(1U);
+    }
+    std::string out(ver);
+    if (!manifest.Commit.empty() && out.find('-') == std::string::npos) {
+        std::string shortCommit;
+        shortCommit.reserve(7U);
+        for (char ch : manifest.Commit) {
+            if (std::isxdigit(static_cast<unsigned char>(ch))) {
+                shortCommit.push_back(
+                    static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+                if (shortCommit.size() == 7U) {
+                    break;
+                }
+            }
+        }
+        if (!shortCommit.empty()) {
+            out.push_back('-');
+            out.append(shortCommit);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 bool FinalizeStagedNroFile(const std::filesystem::path& stagedPartPath,
                            const std::filesystem::path& targetNroPath,
                            const SwitchReleaseManifest& manifest,
@@ -452,6 +482,19 @@ bool FinalizeStagedNroFile(const std::filesystem::path& stagedPartPath,
 
     if (hadExisting) {
         std::filesystem::remove(bakPath, ec);
+    }
+    if (const auto parent = targetNroPath.parent_path(); !parent.empty()) {
+        const std::string versionText = FormatManifestVersionText(manifest);
+        if (!versionText.empty()) {
+            try {
+                std::ofstream versionFile(parent / "version.txt", std::ios::binary | std::ios::trunc);
+                if (versionFile) {
+                    versionFile << versionText << '\n';
+                }
+            } catch (...) {
+                // Best-effort metadata update; the NRO swap has already succeeded.
+            }
+        }
     }
     return true;
 }
@@ -492,6 +535,24 @@ bool StageAndSwapNroFile(const std::filesystem::path& targetNroPath,
     }
 
     return FinalizeStagedNroFile(partPath, targetNroPath, manifest, error);
+}
+
+void CleanupStaleUpdaterArtifacts(const std::filesystem::path& targetNroPath) noexcept {
+    if (targetNroPath.empty()) {
+        return;
+    }
+    try {
+        std::error_code ec;
+        const std::filesystem::path partPath = targetNroPath.string() + ".part";
+        std::filesystem::remove(partPath, ec);
+        ec.clear();
+        if (std::filesystem::exists(targetNroPath, ec) && !ec) {
+            const std::filesystem::path bakPath = targetNroPath.string() + ".bak";
+            std::filesystem::remove(bakPath, ec);
+        }
+    } catch (...) {
+        // Startup hygiene is strictly best-effort and must never abort launch.
+    }
 }
 
 namespace {

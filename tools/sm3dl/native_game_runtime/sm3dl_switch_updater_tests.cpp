@@ -148,9 +148,18 @@ int main() {
             f.read(reinterpret_cast<char*>(swapped.data()), static_cast<std::streamsize>(swapped.size()));
         }
         Require(swapped == fakeNro, "swapped file bytes match new NRO");
+        {
+            std::ifstream vf(tmpDir / "version.txt");
+            std::string verLine;
+            std::getline(vf, verLine);
+            Require(verLine == "0.3.0-1234abc", "version.txt updated with version-commit7: " + verLine);
+        }
 
-        // Bad bytes must NOT touch existing installed NRO.
-        Require(!StageAndSwapNroFile(targetPath, corruptNro, manifest, &err),
+        // Bad bytes must NOT touch existing installed NRO or version.txt.
+        SwitchReleaseManifest corruptManifest = manifest;
+        corruptManifest.Version = "0.9.9";
+        corruptManifest.Commit = "deadbeef";
+        Require(!StageAndSwapNroFile(targetPath, corruptNro, corruptManifest, &err),
                 "corrupt bytes rejected before swap");
         std::vector<uint8_t> stillGood(512U, 0U);
         {
@@ -158,6 +167,50 @@ int main() {
             f.read(reinterpret_cast<char*>(stillGood.data()), static_cast<std::streamsize>(stillGood.size()));
         }
         Require(stillGood == fakeNro, "existing NRO intact after rejected update");
+        {
+            std::ifstream vf(tmpDir / "version.txt");
+            std::string verLine;
+            std::getline(vf, verLine);
+            Require(verLine == "0.3.0-1234abc", "version.txt untouched after rejected update");
+        }
+
+        // Commit-less release writes bare semver; prerelease does not double-dash.
+        SwitchReleaseManifest noCommitManifest = manifest;
+        noCommitManifest.Version = "v0.3.1";
+        noCommitManifest.Commit.clear();
+        Require(StageAndSwapNroFile(targetPath, fakeNro, noCommitManifest, &err),
+                "StageAndSwapNroFile without commit: " + err);
+        {
+            std::ifstream vf(tmpDir / "version.txt");
+            std::string verLine;
+            std::getline(vf, verLine);
+            Require(verLine == "0.3.1", "commit-less version.txt strips leading v: " + verLine);
+        }
+
+        // Startup hygiene: removes .part and .bak when target exists; preserves .bak when target is absent.
+        {
+            const std::filesystem::path partPath = targetPath.string() + ".part";
+            const std::filesystem::path bakPath = targetPath.string() + ".bak";
+            {
+                std::ofstream(partPath, std::ios::binary) << "partial";
+                std::ofstream(bakPath, std::ios::binary) << "backup";
+            }
+            CleanupStaleUpdaterArtifacts(targetPath);
+            Require(!std::filesystem::exists(partPath), "cleanup removed stale .part");
+            Require(!std::filesystem::exists(bakPath), "cleanup removed stale .bak when target exists");
+            Require(std::filesystem::exists(targetPath), "cleanup kept intact target NRO");
+
+            std::filesystem::remove(targetPath);
+            {
+                std::ofstream(partPath, std::ios::binary) << "partial";
+                std::ofstream(bakPath, std::ios::binary) << "backup";
+            }
+            CleanupStaleUpdaterArtifacts(targetPath);
+            Require(!std::filesystem::exists(partPath), "cleanup removed stale .part when target missing");
+            Require(std::filesystem::exists(bakPath), "cleanup preserved .bak when target is missing");
+
+            CleanupStaleUpdaterArtifacts({});
+        }
         std::filesystem::remove_all(tmpDir);
 
         // 6. Self-NRO path normalisation (Switch Homebrew Loader argv[0]).

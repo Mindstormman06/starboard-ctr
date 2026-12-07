@@ -28,8 +28,8 @@ step() { printf '\n[%s, +%ds] %s\n' "$(date +%H:%M:%S)" $(( $(date +%s) - T0 )) 
 
 step "1/4 Building UAM for Switch"
 if [ ! -s "$W/uam/lib/libuam.a" ]; then
-  UAM_SOURCE_DIR="${DEPS}/uam" "$REPO/tools/sm3dl/uam/fetch-uam.sh" "$W/uam-src"
-  "$REPO/tools/sm3dl/uam/build-uam-inside.sh" "$W/uam-src" "$W/uam-build" "$W/uam"
+  UAM_SOURCE_DIR="${DEPS}/uam" bash "$REPO/tools/sm3dl/uam/fetch-uam.sh" "$W/uam-src"
+  bash "$REPO/tools/sm3dl/uam/build-uam-inside.sh" "$W/uam-src" "$W/uam-build" "$W/uam"
 fi
 
 step "2/4 Configuring Switch runtime build (dump-free)"

@@ -1,8 +1,8 @@
 # UAM on the console
 
-The deko3d renderer needs each shader as a precompiled DKSH. A public build ships no shader pack
-made from the game (the owner's decision of 2026-12-06), so the console compiles each shader the
-first time a card meets it and keeps it in `sdmc:/switch/sm3dl/shadercache/compiled/`
+The deko3d renderer needs each shader as a precompiled DKSH. Because the public repository ships no
+game-derived shader pack, the console compiles each shader the first time it is encountered and
+caches it in `sdmc:/switch/sm3dl/shadercache/compiled/`
 (`runtime/three_ds_recomp/src/fast/backends/gfx_deko3d_shaders.h`).
 
 The compiler is UAM, devkitPro's deko3d shader compiler (github.com/devkitPro/uam, uam 1.1.0,

@@ -60,6 +60,14 @@ void WriteSwitchBootStatus(const char* status, const std::string& detail = {}) {
         std::ifstream file("sdmc:/switch/sm3dl/version.txt");
         std::string line;
         std::getline(file, line);
+        while (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+#if defined(SM3DL_SWITCH_APP_VERSION)
+        if (line.empty()) {
+            line = SM3DL_SWITCH_APP_VERSION;
+        }
+#endif
         return line;
     }();
     stream << "status=" << status << '\n';

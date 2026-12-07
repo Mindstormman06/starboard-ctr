@@ -601,8 +601,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
             SM3DL_ENABLE_SWITCH_UPDATER_CURL=1
             "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\""
             "SM3DL_SWITCH_UPDATE_MANIFEST_URL=\"${SM3DL_SWITCH_UPDATE_MANIFEST_URL}\"")
+        target_compile_definitions(sm3dl_native_application_host PRIVATE
+            "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\"")
         target_compile_definitions(sm3dl_native_game PRIVATE
-            SM3DL_ENABLE_SWITCH_UPDATER=1)
+            SM3DL_ENABLE_SWITCH_UPDATER=1
+            "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\"")
         target_link_libraries(sm3dl_native_game PRIVATE
             curl z)
     endif()

@@ -1232,6 +1232,7 @@ std::vector<std::string> TakeLogLines() {
 void SetSelfNroPath(const char* argv0) {
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     Get().SelfNroPath = ResolveSwitchSelfNroPath(argv0 != nullptr ? argv0 : "");
+    CleanupStaleUpdaterArtifacts(Get().SelfNroPath);
 #else
     (void)argv0;
 #endif
