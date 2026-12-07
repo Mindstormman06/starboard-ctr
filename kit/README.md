@@ -93,6 +93,13 @@ Menu (see "Playing").
   UAM from source inside the container (works offline once the container image is built).
 - `KIT_ALLOW_NO_PROFILE=1` — continue without the PGO profile if you are experimenting with an
   unmatched translation (game code will run significantly slower).
+- `WHOLE_AOT_COLD_OPT_LEVEL=Og|O1|Os|O0|none` — optimisation level used for cold (unprofiled)
+  shards while keeping hot shards at `-O3` with PGO (defaults to `Og`; set `none` to compile all
+  shards at `-O3`).
+- `WHOLE_AOT_ASM_MODE=none|cold|all` — experimental fast-build option that assembles cold shards
+  (`cold`, keeping profiled hot shards at `-O3` with PGO) or all shards (`all`) directly as
+  AArch64 assembly (`.S`) instead of compiling them through GCC (defaults to the profile's mode,
+  currently `none`; **not yet benchmarked on the full game on Switch hardware**).
 - `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
   Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
 
