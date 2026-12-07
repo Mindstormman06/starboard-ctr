@@ -32,6 +32,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if ([string]::IsNullOrWhiteSpace($Dump) -and -not [string]::IsNullOrWhiteSpace($env:KIT_ARG1)) {
+    $Dump = $env:KIT_ARG1
+}
+if ([string]::IsNullOrWhiteSpace($OutDir) -and -not [string]::IsNullOrWhiteSpace($env:KIT_ARG2)) {
+    $OutDir = $env:KIT_ARG2
+}
+$env:KIT_ARG1 = $null
+$env:KIT_ARG2 = $null
+
 $KitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoDir = Split-Path -Parent $KitDir
 
@@ -66,11 +75,17 @@ if ([string]::IsNullOrWhiteSpace($Dump)) {
     if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
         try {
             Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-            $Dialog = New-Object System.Windows.Forms.OpenFileDialog
-            $Dialog.Title = "Select your decrypted 3DS game dump (.3ds, .cci, .cia, or .cxi)"
-            $Dialog.Filter = "3DS game dumps (*.3ds;*.cci;*.cia;*.cxi)|*.3ds;*.cci;*.cia;*.cxi|All files (*.*)|*.*"
-            if ($Dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-                $Dump = $Dialog.FileName
+            $Owner = New-Object System.Windows.Forms.Form
+            $Owner.TopMost = $true
+            try {
+                $Dialog = New-Object System.Windows.Forms.OpenFileDialog
+                $Dialog.Title = "Select your decrypted 3DS game dump (.3ds, .cci, .cia, or .cxi)"
+                $Dialog.Filter = "3DS game dumps (*.3ds;*.cci;*.cia;*.cxi)|*.3ds;*.cci;*.cia;*.cxi|All files (*.*)|*.*"
+                if ($Dialog.ShowDialog($Owner) -eq [System.Windows.Forms.DialogResult]::OK) {
+                    $Dump = $Dialog.FileName
+                }
+            } finally {
+                $Owner.Dispose()
             }
         } catch {}
         if ([string]::IsNullOrWhiteSpace($Dump)) {

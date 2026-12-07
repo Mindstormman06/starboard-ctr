@@ -100,39 +100,44 @@ inline constexpr Vector kOnesVector{1.0F, 1.0F, 1.0F, 1.0F};
     return (!std::isnan(a) && !std::isnan(b)) ? 0.0F : product;
 }
 
+[[nodiscard]]
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-[[nodiscard]] inline Vector MulSlow(const Vector& a, const Vector& b) noexcept {
+inline Vector MulSlow(const Vector& a, const Vector& b) noexcept {
     return {Multiply(a[0], b[0]), Multiply(a[1], b[1]), Multiply(a[2], b[2]), Multiply(a[3], b[3])};
 }
 
+[[nodiscard]]
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-[[nodiscard]] inline Vector MadSlow(const Vector& a, const Vector& b, const Vector& c) noexcept {
+inline Vector MadSlow(const Vector& a, const Vector& b, const Vector& c) noexcept {
     return {Multiply(a[0], b[0]) + c[0], Multiply(a[1], b[1]) + c[1],
             Multiply(a[2], b[2]) + c[2], Multiply(a[3], b[3]) + c[3]};
 }
 
+[[nodiscard]]
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-[[nodiscard]] inline float Dp4Slow(const Vector& a, const Vector& b) noexcept {
+inline float Dp4Slow(const Vector& a, const Vector& b) noexcept {
     return Multiply(a[0], b[0]) + Multiply(a[1], b[1]) + Multiply(a[2], b[2]) + Multiply(a[3], b[3]);
 }
 
+[[nodiscard]]
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-[[nodiscard]] inline float Dp3Slow(const Vector& a, const Vector& b) noexcept {
+inline float Dp3Slow(const Vector& a, const Vector& b) noexcept {
     return Multiply(a[0], b[0]) + Multiply(a[1], b[1]) + Multiply(a[2], b[2]);
 }
 
+[[nodiscard]]
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-[[nodiscard]] inline float DphSlow(const Vector& a, const Vector& b) noexcept {
+inline float DphSlow(const Vector& a, const Vector& b) noexcept {
     return Multiply(a[0], b[0]) + Multiply(a[1], b[1]) + Multiply(a[2], b[2]) + b[3];
 }
 
@@ -1931,10 +1936,11 @@ struct FastContext {
     // normal completion, 0 on End, -1 on Invalid/control-flow. Compact form
     // sharing binary operand loads and vector/scalar store tails so compilers
     // inline it directly into RunStraightLine and RunGeneral.
+    [[nodiscard]]
 #if defined(__GNUC__) || defined(__clang__)
     __attribute__((always_inline))
 #endif
-    [[nodiscard]] inline int ExecDataOpInline(const DecodedInst& inst) noexcept {
+    inline int ExecDataOpInline(const DecodedInst& inst) noexcept {
         Vector sa, sb, sc, r;
         float scalar;
         if (inst.Op <= DecodedOp::Dst) {

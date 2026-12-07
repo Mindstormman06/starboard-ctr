@@ -30,6 +30,15 @@ std::atomic<uint64_t> gAllocatedBytes{0};
 std::atomic<uint64_t> gAllocations{0};
 } // namespace
 
+#if defined(__has_feature)
+#define SM3DL_DEFERRED_PLAN_SOAK_SANITIZER (__has_feature(address_sanitizer) || __has_feature(thread_sanitizer))
+#elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define SM3DL_DEFERRED_PLAN_SOAK_SANITIZER 1
+#else
+#define SM3DL_DEFERRED_PLAN_SOAK_SANITIZER 0
+#endif
+
+#if !SM3DL_DEFERRED_PLAN_SOAK_SANITIZER
 void* operator new(std::size_t size) {
     gAllocatedBytes.fetch_add(size, std::memory_order_relaxed);
     gAllocations.fetch_add(1U, std::memory_order_relaxed);
@@ -41,6 +50,7 @@ void operator delete(void* pointer) noexcept { std::free(pointer); }
 void operator delete[](void* pointer) noexcept { std::free(pointer); }
 void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); }
 void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer); }
+#endif
 
 namespace {
 

@@ -389,6 +389,7 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     const DkShader* mUiTexturedVertex = nullptr;
     const DkShader* mUiTexturedFragment = nullptr;
     uint32_t mImGuiFontTexture = 0;
+    std::vector<float> mImGuiVertices;
     int mCurrentFramebuffer = 0;
     bool mWindowBound = false;
     bool mWindowClearPending = false;

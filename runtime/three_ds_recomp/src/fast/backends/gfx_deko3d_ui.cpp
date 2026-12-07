@@ -71,6 +71,8 @@ void GfxRenderingAPIDeko3d::ShutdownUi() {
         mResources.FreeImageSlot(retired.ImageSlot);
     }
     mUiRetired.clear();
+    mImGuiVertices.clear();
+    mImGuiVertices.shrink_to_fit();
     mImGuiFontTexture = 0;
 }
 
@@ -424,7 +426,6 @@ void GfxRenderingAPIDeko3d::RenderImGui(const ImDrawData* data) {
     static constexpr float kIdentity[16] = {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F, 0.0F,
                                             0.0F, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F};
     const UiRect whole = {0U, 0U, width, height};
-    std::vector<float> vertices;
     for (const ImDrawList* list : data->CmdLists) {
         for (const ImDrawCmd& command : list->CmdBuffer) {
             if (command.UserCallback != nullptr || command.ElemCount == 0U) {
@@ -444,17 +445,19 @@ void GfxRenderingAPIDeko3d::RenderImGui(const ImDrawData* data) {
             if (scissor.Width == 0U || scissor.Height == 0U) {
                 continue;
             }
-            vertices.clear();
-            vertices.reserve(static_cast<size_t>(command.ElemCount) * kUiTexturedFloats);
+            const size_t floatCount = static_cast<size_t>(command.ElemCount) * kUiTexturedFloats;
+            mImGuiVertices.resize(floatCount);
+            float* dst = mImGuiVertices.data();
             for (uint32_t element = 0U; element < command.ElemCount; ++element) {
                 const ImDrawIdx index = list->IdxBuffer[static_cast<int>(command.IdxOffset + element)];
                 const ImDrawVert& vertex = list->VtxBuffer[static_cast<int>(command.VtxOffset + index)];
                 const auto packed =
                     ImGuiVertexToUi(vertex.pos.x, vertex.pos.y, vertex.uv.x, vertex.uv.y, vertex.col,
                                     data->DisplayPos.x, data->DisplayPos.y, displayWidth, displayHeight);
-                vertices.insert(vertices.end(), packed.begin(), packed.end());
+                std::memcpy(dst, packed.data(), sizeof(packed));
+                dst += kUiTexturedFloats;
             }
-            if (RecordUiDraw(vertices.data(), vertices.size(), command.ElemCount, UiVertexLayout::Textured,
+            if (RecordUiDraw(mImGuiVertices.data(), mImGuiVertices.size(), command.ElemCount, UiVertexLayout::Textured,
                              &atlas->second, whole, scissor, UiClipYScale(false), true, kIdentity)) {
                 ++mCounters.ImGuiCommands;
             }

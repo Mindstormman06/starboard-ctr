@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -409,15 +410,17 @@ void LogFailedPicaDraw(const GfxNativePicaDrawView& draw, const Deko3d::PicaDraw
         static_cast<unsigned long long>(Deko3d::ShaderTextKey(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource)),
         static_cast<unsigned long long>(
             Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, draw.FragmentShaderSource)));
-    // The texts, to compile and inspect the shaders offline.
+    // Keep shader texts out of logs/ (testers attach logs/ to public bug reports).
+    std::error_code dirError;
+    std::filesystem::create_directories("sdmc:/switch/sm3dl/shadercache/failed", dirError);
     const auto save = [](const char* path, std::string_view text) {
         if (std::FILE* file = std::fopen(path, "wb")) {
             std::fwrite(text.data(), 1, text.size(), file);
             std::fclose(file);
         }
     };
-    save("sdmc:/switch/sm3dl/logs/deko3d_failed_draw.vert", draw.VertexShaderSource);
-    save("sdmc:/switch/sm3dl/logs/deko3d_failed_draw.frag", draw.FragmentShaderSource);
+    save("sdmc:/switch/sm3dl/shadercache/failed/deko3d_failed_draw.vert", draw.VertexShaderSource);
+    save("sdmc:/switch/sm3dl/shadercache/failed/deko3d_failed_draw.frag", draw.FragmentShaderSource);
     Log("failed draw: vs %016llx fs %016llx topology %u indexed %d (16-bit %d, %u index bytes, base %d) vertices %u",
         static_cast<unsigned long long>(draw.VertexShaderKey), static_cast<unsigned long long>(draw.FragmentShaderKey),
         static_cast<unsigned>(draw.Topology), draw.Indexed ? 1 : 0, draw.IndicesAre16Bit ? 1 : 0, res.IndexBytes,

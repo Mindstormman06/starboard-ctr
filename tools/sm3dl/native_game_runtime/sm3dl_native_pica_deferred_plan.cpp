@@ -377,10 +377,10 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
     // builds itself. Core 1 (layout fixed) or 1|2 (float), away from the
     // render worker's core 2.
     PlaceSwitchThread(SwitchThreadRole::PicaPlan);
-    // Retains submission-vector capacity across batches so finished
-    // submissions are destroyed here, outside locks, instead of on the render
-    // thread when BatchRecycler runs.
+    // Retains vector capacity across batches so finished submissions and
+    // predecode job lists avoid per-batch heap allocation/destruction on hot paths.
     std::vector<Sm3dlPicaDrawSubmission> discardSubmissions;
+    std::vector<PredecodeJob> predecode;
     for (;;) {
         std::shared_ptr<Sm3dlPicaDeferredPlanBatch> batch;
         {
@@ -404,7 +404,7 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
         uint64_t nanoseconds = 0U;
         bool stopping = false;
         bool storageReady = false;
-        std::vector<PredecodeJob> predecode;
+        predecode.clear();
         const size_t slotCount = batch->Status.size();
         const bool predecodeEnabled =
             mPredecodeTextures.load(std::memory_order_relaxed);
@@ -481,6 +481,7 @@ void Sm3dlPicaDeferredPlanBuilder::WorkerLoop() {
         }
         batch.reset();
         discardSubmissions.clear();
+        predecode.clear();
     }
 }
 

@@ -22,6 +22,15 @@
 // renderer behind the low-priority plan worker (hang watchdog, 2026-10-22).
 std::atomic<uint64_t> gAllocations{0};
 
+#if defined(__has_feature)
+#define SM3DL_DEFERRED_PLAN_TEST_SANITIZER (__has_feature(address_sanitizer) || __has_feature(thread_sanitizer))
+#elif defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define SM3DL_DEFERRED_PLAN_TEST_SANITIZER 1
+#else
+#define SM3DL_DEFERRED_PLAN_TEST_SANITIZER 0
+#endif
+
+#if !SM3DL_DEFERRED_PLAN_TEST_SANITIZER
 void* operator new(std::size_t size) {
     gAllocations.fetch_add(1U, std::memory_order_relaxed);
     if (void* pointer = std::malloc(size != 0U ? size : 1U)) return pointer;
@@ -29,6 +38,7 @@ void* operator new(std::size_t size) {
 }
 void operator delete(void* pointer) noexcept { std::free(pointer); }
 void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); }
+#endif
 
 namespace {
 

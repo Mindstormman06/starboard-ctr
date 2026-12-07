@@ -184,6 +184,11 @@ int main(int argc, char** argv) {
         NativeGameArguments preparedArguments;
 #if defined(__SWITCH__)
         PlaceSwitchMainThread();
+        for (const char* dir : {"sdmc:/switch/sm3dl/logs", "sdmc:/switch/sm3dl/config",
+                                "sdmc:/switch/sm3dl/savedata", "sdmc:/switch/sm3dl/shadercache"}) {
+            std::error_code dirError;
+            std::filesystem::create_directories(dir, dirError);
+        }
         // The logs that every run appends to stay bounded on the card: one
         // over 8 MiB becomes NAME.old.txt (the previous old one is removed),
         // so each takes at most about twice that (public testers play for

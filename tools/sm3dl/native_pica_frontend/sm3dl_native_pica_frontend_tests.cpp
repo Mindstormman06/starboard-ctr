@@ -1488,8 +1488,8 @@ int main(int argc, char** argv) {
         // Lista do GSP: CMDBUF_SIZE0/1, ADDR0/1 e JUMP0 numa escrita agrupada
         // (como o SM3DL monta) e uma escrita depois do salto que não roda.
         const std::array<uint32_t, 8> callList{
-            subroutine.size() * 4U / 8U, 0x804F0238U,
-            returnBuffer.size() * 4U / 8U, 0x18001000U / 8U,
+            static_cast<uint32_t>(subroutine.size() * 4U / 8U), 0x804F0238U,
+            static_cast<uint32_t>(returnBuffer.size() * 4U / 8U), 0x18001000U / 8U,
             0x20002000U / 8U, 0x00000001U,
             0xDEADBEEFU, 0x000F0044U};
         Sm3dlNativeGame::Sm3dlGspCommandPacket callSubmit{};
