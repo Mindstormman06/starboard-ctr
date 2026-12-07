@@ -107,8 +107,8 @@ if [ ${#POSITIONAL[@]} -eq 0 ]; then
   OUT_ARG="$PWD/out"
 elif [ ${#POSITIONAL[@]} -eq 1 ]; then
   arg1=${POSITIONAL[0]}
-  # Convenience: allow `kit/send.sh 192.168.1.50` when the default ./out folder is used.
-  if [ ! -e "$arg1" ] && [[ "$arg1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  # Convenience: allow `kit/send.sh 192.168.1.50` or `kit/send.sh auto` with the default ./out folder.
+  if [ ! -e "$arg1" ] && { [ "$arg1" = "auto" ] || [[ "$arg1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; }; then
     OUT_ARG="$PWD/out"
     SWITCH_IP="$arg1"
   else

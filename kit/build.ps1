@@ -471,16 +471,20 @@ $BuildExit = $LASTEXITCODE
 $ErrorActionPreference = $PrevEap
 
 if ($BuildExit -eq 0 -and $env:SEND_TO) {
-    $NroDir = Join-Path $OutDir "sd\switch\sm3dl"
+    $NroDir = Join-Path $OutFull "sd\switch\sm3dl"
     $NroFile = Join-Path $NroDir "sm3dl.nro"
     if (-not (Test-Path -LiteralPath $NroFile -PathType Leaf)) {
         [Console]::Error.WriteLine("Built program not found for SEND_TO: $NroFile")
         Exit-Kit 2
     }
-    $RemotePath = if ($env:SEND_PATH) { $env:SEND_PATH.TrimStart("/") } else { "sm3dl/sm3dl.nro" }
+    $RemotePath = if ($env:SEND_PATH) { $env:SEND_PATH.Replace("\", "/").TrimStart("/") } else { "sm3dl/sm3dl.nro" }
+    if ([string]::IsNullOrWhiteSpace($RemotePath) -or ("/$RemotePath/" -like "*/../*")) {
+        [Console]::Error.WriteLine("Invalid SEND_PATH (must stay under sdmc:/switch/ without '..'): $RemotePath")
+        Exit-Kit 2
+    }
     Write-Host "Sending $NroFile -> sdmc:/switch/$RemotePath via Homebrew Menu NetLoader (press Y)..."
     Write-Host "Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops (saves stay safe)."
-    $SendArgs = @("run", "--rm") + $PlatArgs + @("-v", "${NroDir}:/send:ro", $Image, "/opt/devkitpro/tools/bin/nxlink")
+    $SendArgs = @("run", "--rm") + $PlatArgs + @("--network", "host", "-v", "${NroDir}:/send:ro", $Image, "/opt/devkitpro/tools/bin/nxlink")
     if ($env:SEND_TO -ne "auto" -and $env:SEND_TO -ne "1") {
         $SendArgs += @("-a", $env:SEND_TO)
     } else {

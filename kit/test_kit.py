@@ -858,6 +858,8 @@ class WindowsKitStaticTests(unittest.TestCase):
                     "Continue",
                     f"kit/build.ps1:{lineno}: `& $Runtime` under ErrorActionPreference=Stop aborts on Docker stderr in PS 5.1",
                 )
+        self.assertIn('Join-Path $OutFull "sd\\switch\\sm3dl"', ps1_text)
+        self.assertNotIn('Join-Path $OutDir "sd\\switch\\sm3dl"', ps1_text)
 
 
 class SwitchReleaseManifestTests(unittest.TestCase):
@@ -1304,6 +1306,21 @@ esac
             self.assertEqual(r3.returncode, 0, r3.stderr + r3.stdout)
             run3 = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
             self.assertIn("/opt/devkitpro/tools/bin/nxlink -a 10.0.0.9 -p sm3dl/sm3dl.nro -r 10 /send/sm3dl.nro", run3)
+
+            # 3b. Single 'auto' argument uses default ./out + UDP auto-discovery
+            log_file.unlink()
+            r3b = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), "auto"],
+                cwd=str(tmp),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r3b.returncode, 0, r3b.stderr + r3b.stdout)
+            run3b = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
+            self.assertNotIn(" -a ", run3b)
+            self.assertIn("/opt/devkitpro/tools/bin/nxlink -p sm3dl/sm3dl.nro -r 10 /send/sm3dl.nro", run3b)
 
             # 4. Path traversal rejected; missing NRO rejected
             r_bad_path = subprocess.run(
