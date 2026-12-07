@@ -38,6 +38,9 @@
 #include <switch.h>
 #include "sm3dl_exception_selftest.h"
 #include "sm3dl_whole_aot_gcov.h"
+#if defined(SM3DL_ENABLE_SWITCH_UPDATER)
+#include "sm3dl_native_settings_menu_runtime.h"
+#endif
 void PlaceSwitchMainThread(); // sm3dl_switch_threads.cpp
 #endif
 
@@ -184,6 +187,9 @@ int main(int argc, char** argv) {
         NativeGameArguments preparedArguments;
 #if defined(__SWITCH__)
         PlaceSwitchMainThread();
+#if defined(SM3DL_ENABLE_SWITCH_UPDATER)
+        Sm3dlNativeGame::SettingsMenuRuntime::SetSelfNroPath(argc > 0 ? argv[0] : nullptr);
+#endif
         for (const char* dir : {"sdmc:/switch/sm3dl/logs", "sdmc:/switch/sm3dl/config",
                                 "sdmc:/switch/sm3dl/savedata", "sdmc:/switch/sm3dl/shadercache"}) {
             std::error_code dirError;

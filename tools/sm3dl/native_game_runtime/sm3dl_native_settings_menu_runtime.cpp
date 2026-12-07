@@ -15,6 +15,14 @@
 
 #if defined(__SWITCH__)
 #include <switch.h>
+#if defined(SM3DL_ENABLE_SWITCH_UPDATER)
+#include "sm3dl_native_a32_memory.h"
+#include "sm3dl_switch_updater.h"
+#include "sm3dl_title_whole_aot_abi.h"
+#include <atomic>
+#include <memory>
+#include <thread>
+#endif
 #endif
 
 #include <algorithm>
@@ -121,7 +129,36 @@ struct State {
     double GpuMs = 0.0;
     std::chrono::steady_clock::time_point LastSample{};
     GameFonts Fonts;
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    std::unique_ptr<SwitchUpdaterUiController> Updater;
+    std::thread UpdaterThread;
+    std::atomic<bool> UpdaterRestartRequested{false};
+    std::string SelfNroPath = "sdmc:/switch/sm3dl/sm3dl.nro";
+#endif
 };
+
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+void JoinUpdaterThread(State& state) {
+    if (state.UpdaterThread.joinable()) {
+        state.UpdaterThread.join();
+    }
+}
+
+std::string TrimLine(std::string text) {
+    while (!text.empty() &&
+           (text.back() == '\n' || text.back() == '\r' || text.back() == ' ' || text.back() == '\t')) {
+        text.pop_back();
+    }
+    size_t start = 0U;
+    while (start < text.size() && (text[start] == ' ' || text[start] == '\t')) {
+        ++start;
+    }
+    if (start > 0U) {
+        text.erase(0U, start);
+    }
+    return text;
+}
+#endif
 
 // Never destroyed (used until the process ends).
 State& Get() {
@@ -359,14 +396,30 @@ std::vector<Row> MakeRows() {
         rows.push_back(OnOff("ab_cycle", "Comparison cycle", Applies::NextStart, text.has_value(), 0U,
                              std::nullopt, text.has_value() && !text->empty() ? *text : std::string("8")));
     }
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    {
+        Row row;
+        row.Key = "check_updates";
+        row.Label = "Check for updates";
+        row.When = Applies::Now;
+        row.Values = {{"check", std::nullopt, 0U}};
+        rows.push_back(std::move(row));
+    }
+#endif
     // The menu a player sees (the owner, 2026-12-06: "some excess settings",
     // "don't make the settings too complicated"): these rows, in this order.
     // Every other row is not listed; its file still works, and
     // config/settings_menu_all (desktop SM3DL_SETTINGS_MENU_ALL) lists every
     // row for testing. Button hints, the face fix and the waterfall fix are
     // always on (their files can still turn them off).
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    static constexpr std::array<std::string_view, 7> kMain{
+        "fps_counter", "fps60", "dynamic_resolution", "interp_scale",
+        "fps60_lead",  "audio_target_frames", "check_updates"};
+#else
     static constexpr std::array<std::string_view, 6> kMain{
         "fps_counter", "fps60", "dynamic_resolution", "interp_scale", "fps60_lead", "audio_target_frames"};
+#endif
     const bool listAll = ReadSetting("settings_menu_all", "SM3DL_SETTINGS_MENU_ALL").has_value();
     std::vector<Row> ordered;
     ordered.reserve(rows.size());
@@ -609,6 +662,50 @@ void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t siz
 
 void Apply(State& state, const Change& change) {
     const Row& row = state.TheMenu.Rows()[change.RowIndex];
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    if (row.Key == "check_updates") {
+        if (state.Updater == nullptr) return;
+        SwitchReleaseManifest toInstall{};
+        const SwitchUpdaterUiAction action = state.Updater->Activate(&toInstall);
+        if (action == SwitchUpdaterUiAction::StartCheck) {
+            JoinUpdaterThread(state);
+            const std::string url = state.Updater->ManifestUrl();
+            SwitchUpdaterUiController* controller = state.Updater.get();
+            state.UpdaterThread = std::thread([controller, url]() {
+                SwitchReleaseManifest fetched{};
+                std::string err;
+                const bool ok = FetchSwitchReleaseManifestHttps(url, fetched, &err);
+                controller->OnCheckCompleted(ok, fetched, err);
+            });
+            state.LogLines.push_back("check_updates=checking");
+        } else if (action == SwitchUpdaterUiAction::StartDownloadAndInstall) {
+            JoinUpdaterThread(state);
+            const std::string nroPath = state.SelfNroPath;
+            SwitchUpdaterUiController* controller = state.Updater.get();
+            state.UpdaterThread = std::thread([controller, toInstall, nroPath]() {
+                const auto onProgress = [](uint64_t downloaded, uint64_t total, void* user) {
+                    static_cast<SwitchUpdaterUiController*>(user)->OnDownloadProgress(downloaded, total);
+                };
+                std::string err;
+                const bool ok = DownloadAndInstallSwitchUpdateHttps(toInstall, nroPath, onProgress, controller, &err);
+                controller->OnInstallCompleted(ok, err);
+            });
+            state.LogLines.push_back("check_updates=downloading_" + toInstall.Version);
+        } else if (action == SwitchUpdaterUiAction::RestartApp) {
+            JoinUpdaterThread(state);
+            std::string err;
+            if (ScheduleSwitchNroReload(state.SelfNroPath.c_str(), &err)) {
+                state.UpdaterRestartRequested.store(true, std::memory_order_release);
+                state.TheMenu.SetOpen(false);
+                state.LogLines.push_back("check_updates=restart");
+            } else {
+                state.Updater->OnReloadUnavailable(err);
+                state.LogLines.push_back("check_updates=manual_relaunch");
+            }
+        }
+        return;
+    }
+#endif
     Ab::gState.MenuBits.store(state.TheMenu.MenuBits(), std::memory_order_relaxed);
     Ab::gState.MenuTouched.store(state.TheMenu.TouchedBits(), std::memory_order_relaxed);
     if (row.Key == "fps_counter") state.FpsCounter = row.Current == 1;
@@ -725,6 +822,10 @@ void DrawMenu(State& state, float width, float height) {
              fonts.Title != nullptr ? kWhite : kText, title);
 
     // The widest value decides the chips' width, so they line up.
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    const std::optional<SwitchUpdaterUiSnapshot> updaterSnap =
+        state.Updater != nullptr ? std::optional<SwitchUpdaterUiSnapshot>(state.Updater->Snapshot()) : std::nullopt;
+#endif
     float chipWidth = 0.0F;
     for (size_t index = 0; index < rows.size(); ++index) {
         if (!state.TheMenu.Listed(index)) continue;
@@ -732,6 +833,13 @@ void DrawMenu(State& state, float width, float height) {
             chipWidth = std::max(chipWidth, TextWidth(BodyFont(fonts), textSize, value.Name.c_str()));
         }
     }
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    if (updaterSnap.has_value()) {
+        for (const char* label : {"verifying", "PC build", updaterSnap->ChipText.c_str()}) {
+            chipWidth = std::max(chipWidth, TextWidth(BodyFont(fonts), textSize, label));
+        }
+    }
+#endif
     chipWidth += rowHeight * 0.9F;
     const float margin = rowHeight * 0.9F;
     const float rowLeft = panelMin.x + margin;
@@ -764,27 +872,52 @@ void DrawMenu(State& state, float width, float height) {
         DrawBodyText(list, fonts, textSize, ImVec2(rowMin.x + rowHeight * 0.5F, textY), kText, row.Label.c_str());
         // Value chip at the right end of the row.
         const Value& value = row.Values[static_cast<size_t>(row.Current)];
-        const ImU32 chipColour = value.Name == "on" ? kOn : value.Name == "off" ? kOff : kOther;
+        const char* chipText = value.Name.c_str();
+        ImU32 chipColour = value.Name == "on" ? kOn : value.Name == "off" ? kOff : kOther;
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+        if (row.Key == "check_updates" && updaterSnap.has_value()) {
+            chipText = updaterSnap->ChipText.c_str();
+            if (updaterSnap->Phase == SwitchUpdaterUiPhase::UpdateAvailable ||
+                updaterSnap->Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart) {
+                chipColour = kOn;
+            } else if (updaterSnap->Phase == SwitchUpdaterUiPhase::UpToDate ||
+                       updaterSnap->Phase == SwitchUpdaterUiPhase::Checking) {
+                chipColour = kOff;
+            } else {
+                chipColour = kOther;
+            }
+        }
+#endif
         const float inset = rowHeight * 0.14F;
         const ImVec2 chipMin(rowMax.x - inset - chipWidth, y + inset);
         const ImVec2 chipMax(rowMax.x - inset, y + rowHeight - inset);
         list->AddRectFilled(chipMin, chipMax, chipColour, (chipMax.y - chipMin.y) * 0.5F);
-        const float valueWidth = TextWidth(BodyFont(fonts), textSize, value.Name.c_str());
+        const float valueWidth = TextWidth(BodyFont(fonts), textSize, chipText);
         DrawBodyText(list, fonts, textSize,
                      ImVec2(std::round((chipMin.x + chipMax.x - valueWidth) * 0.5F), textY), kWhite,
-                     value.Name.c_str());
+                     chipText);
         y += rowHeight + rowGap;
     }
 
     // One line between the rows and the buttons: for a row that acts at the
     // next start, says so (in place of a small tag on every such row, which
     // the owner found hard to read, 2026-12-06).
-    if (const size_t selected = state.TheMenu.Selected();
-        selected < rows.size() && rows[selected].When == Applies::NextStart) {
-        const char* note = "Takes effect the next time the game starts";
-        const float noteWidth = TextWidth(BodyFont(fonts), noteSize, note);
-        DrawBodyText(list, fonts, noteSize,
-                     ImVec2(std::round((width - noteWidth) * 0.5F), y + (noteBand - noteSize) * 0.5F), kText, note);
+    if (const size_t selected = state.TheMenu.Selected(); selected < rows.size()) {
+        const char* note = nullptr;
+        if (rows[selected].When == Applies::NextStart) {
+            note = "Takes effect the next time the game starts";
+        }
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+        if (rows[selected].Key == "check_updates" && updaterSnap.has_value() && !updaterSnap->NoteText.empty()) {
+            note = updaterSnap->NoteText.c_str();
+        }
+#endif
+        if (note != nullptr) {
+            const float noteWidth = TextWidth(BodyFont(fonts), noteSize, note);
+            DrawBodyText(list, fonts, noteSize,
+                         ImVec2(std::round((width - noteWidth) * 0.5F), y + (noteBand - noteSize) * 0.5F), kText,
+                         note);
+        }
     }
 
     // Footer: the game's A sign, then B drawn the same way.
@@ -860,6 +993,29 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
         text << script.rdbuf();
         state.Script = ParseScript(text.str());
     }
+#if defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    {
+        std::string manifestUrl;
+        if (const auto configuredUrl = ReadSetting("update_url", nullptr); configuredUrl.has_value()) {
+            manifestUrl = TrimLine(*configuredUrl);
+        }
+#if defined(SM3DL_SWITCH_UPDATE_MANIFEST_URL)
+        if (manifestUrl.empty()) {
+            manifestUrl = SM3DL_SWITCH_UPDATE_MANIFEST_URL;
+        }
+#endif
+        const std::string appVersion =
+#if defined(SM3DL_SWITCH_APP_VERSION)
+            SM3DL_SWITCH_APP_VERSION;
+#else
+            "0.1.0";
+#endif
+        state.Updater = std::make_unique<SwitchUpdaterUiController>(
+            SwitchInstalledVersion{appVersion, kSm3dlWholeAotPluginAbiV2,
+                                   NativeA32Memory::WriteObservationAbiVersion()},
+            std::move(manifestUrl));
+    }
+#endif
 #else
     if (const char* directory = std::getenv("SM3DL_SETTINGS_MENU_CONFIG_DIR")) {
         state.ConfigDirectory = std::string(directory) + "/";
@@ -1061,6 +1217,28 @@ std::vector<std::string> TakeLogLines() {
     std::vector<std::string> lines;
     lines.swap(Get().LogLines);
     return lines;
+}
+
+void SetSelfNroPath(const char* argv0) {
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    Get().SelfNroPath = ResolveSwitchSelfNroPath(argv0 != nullptr ? argv0 : "");
+#else
+    (void)argv0;
+#endif
+}
+
+bool RestartRequested() {
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    return Get().UpdaterRestartRequested.load(std::memory_order_acquire);
+#else
+    return false;
+#endif
+}
+
+void Shutdown() {
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    JoinUpdaterThread(Get());
+#endif
 }
 
 } // namespace Sm3dlNativeGame::SettingsMenuRuntime

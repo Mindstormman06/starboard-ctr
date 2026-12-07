@@ -60,6 +60,7 @@ done
 
 if [ -z "$NLOHMANN_INC" ]; then
   for cand in \
+    /opt/sm3dl-deps/nlohmann_json/include \
     /opt/sm3dl-deps/nlohmann_json-src/include \
     "$REPO/../build-switch-sm3dl/_deps/nlohmann_json-src/include" \
     "$REPO/build-switch/_deps/nlohmann_json-src/include" \

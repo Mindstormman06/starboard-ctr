@@ -69,4 +69,11 @@ void SetGpuMsStep(double milliseconds);
 // them to logs/perf.txt as "menu host_frames=N name=value").
 [[nodiscard]] std::vector<std::string> TakeLogLines();
 
+// Optional Switch self-NRO path (argv[0]) for the opt-in in-console updater.
+void SetSelfNroPath(const char* argv0);
+// True after an in-console update finished and the player confirmed restart.
+[[nodiscard]] bool RestartRequested();
+// Joins any active background updater worker thread cleanly before exit.
+void Shutdown();
+
 } // namespace Sm3dlNativeGame::SettingsMenuRuntime

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -403,6 +404,248 @@ bool StageAndSwapNroFile(const std::filesystem::path& targetNroPath,
         std::filesystem::remove(bakPath, ec);
     }
     return true;
+}
+
+namespace {
+
+std::string FormatSizeMiB(uint64_t bytes) {
+    char buf[32];
+    const double mib = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    if (mib >= 0.1) {
+        std::snprintf(buf, sizeof(buf), "%.1f MB", mib);
+    } else {
+        const unsigned long long kib =
+            static_cast<unsigned long long>((bytes + 1023U) / 1024U);
+        std::snprintf(buf, sizeof(buf), "%llu KB", kib);
+    }
+    return buf;
+}
+
+std::string TruncateUiText(std::string_view text, size_t maxChars) {
+    if (text.size() <= maxChars) {
+        return std::string(text);
+    }
+    if (maxChars <= 3U) {
+        return std::string(text.substr(0U, maxChars));
+    }
+    return std::string(text.substr(0U, maxChars - 3U)) + "...";
+}
+
+bool EndsWithNroInsensitive(std::string_view text) noexcept {
+    if (text.size() < 4U) {
+        return false;
+    }
+    const size_t n = text.size();
+    return text[n - 4U] == '.' &&
+           std::tolower(static_cast<unsigned char>(text[n - 3U])) == 'n' &&
+           std::tolower(static_cast<unsigned char>(text[n - 2U])) == 'r' &&
+           std::tolower(static_cast<unsigned char>(text[n - 1U])) == 'o';
+}
+
+} // namespace
+
+std::string ResolveSwitchSelfNroPath(std::string_view argv0) {
+    static constexpr const char* kDefaultNroPath = "sdmc:/switch/sm3dl/sm3dl.nro";
+    if (argv0.empty() || argv0.size() > 512U || !EndsWithNroInsensitive(argv0)) {
+        return kDefaultNroPath;
+    }
+    if (argv0.find("..") != std::string_view::npos) {
+        return kDefaultNroPath;
+    }
+    for (unsigned char c : argv0) {
+        if (c <= 0x1FU || c >= 0x7FU || c == '\\') {
+            return kDefaultNroPath;
+        }
+    }
+    if (argv0.starts_with("sdmc:/") && argv0.size() > 10U) {
+        return std::string(argv0);
+    }
+    if (argv0.starts_with("/") && argv0.size() > 5U) {
+        return std::string("sdmc:") + std::string(argv0);
+    }
+    return kDefaultNroPath;
+}
+
+SwitchUpdaterUiController::SwitchUpdaterUiController(SwitchInstalledVersion installed,
+                                                     std::string manifestUrl)
+    : mInstalled(std::move(installed)), mManifestUrl(std::move(manifestUrl)) {}
+
+void SwitchUpdaterUiController::SetManifestUrl(std::string manifestUrl) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mManifestUrl = std::move(manifestUrl);
+}
+
+std::string SwitchUpdaterUiController::ManifestUrl() const {
+    std::lock_guard<std::mutex> lock(mMutex);
+    return mManifestUrl;
+}
+
+SwitchUpdaterUiAction SwitchUpdaterUiController::Activate(
+    SwitchReleaseManifest* outManifestToInstall) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase == SwitchUpdaterUiPhase::Checking ||
+        mPhase == SwitchUpdaterUiPhase::Downloading) {
+        return SwitchUpdaterUiAction::None;
+    }
+    if (mPhase == SwitchUpdaterUiPhase::InstalledReadyToRestart) {
+        return SwitchUpdaterUiAction::RestartApp;
+    }
+    if (mPhase == SwitchUpdaterUiPhase::UpdateAvailable && mHasPendingManifest) {
+        mPhase = SwitchUpdaterUiPhase::Downloading;
+        mDownloadedBytes = 0U;
+        mTotalBytes = mPendingManifest.NroSize;
+        mProgressPercent = 0U;
+        mErrorMessage.clear();
+        mManualRelaunchNote = false;
+        if (outManifestToInstall != nullptr) {
+            *outManifestToInstall = mPendingManifest;
+        }
+        return SwitchUpdaterUiAction::StartDownloadAndInstall;
+    }
+    if (!ValidateSwitchReleaseUrl(mManifestUrl)) {
+        mPhase = SwitchUpdaterUiPhase::Error;
+        mHasPendingManifest = false;
+        mErrorMessage = mManifestUrl.empty()
+                            ? "No update URL configured (config/update_url)"
+                            : "Update URL is not an allowed GitHub HTTPS URL";
+        return SwitchUpdaterUiAction::None;
+    }
+    mPhase = SwitchUpdaterUiPhase::Checking;
+    mHasPendingManifest = false;
+    mManualRelaunchNote = false;
+    mErrorMessage.clear();
+    return SwitchUpdaterUiAction::StartCheck;
+}
+
+void SwitchUpdaterUiController::OnCheckCompleted(bool ok,
+                                                 const SwitchReleaseManifest& manifest,
+                                                 std::string_view error) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (!ok) {
+        mPhase = SwitchUpdaterUiPhase::Error;
+        mHasPendingManifest = false;
+        mErrorMessage = error.empty() ? "Could not reach GitHub Releases" : std::string(error);
+        return;
+    }
+    const SwitchUpdateEvaluation eval = EvaluateSwitchUpdate(mInstalled, manifest);
+    switch (eval.Status) {
+    case SwitchUpdateStatus::UpToDate:
+        mPhase = SwitchUpdaterUiPhase::UpToDate;
+        mPendingManifest = manifest;
+        mHasPendingManifest = false;
+        mErrorMessage.clear();
+        break;
+    case SwitchUpdateStatus::Available:
+        mPhase = SwitchUpdaterUiPhase::UpdateAvailable;
+        mPendingManifest = manifest;
+        mHasPendingManifest = true;
+        mErrorMessage.clear();
+        break;
+    case SwitchUpdateStatus::RequiresPcRebuild:
+        mPhase = SwitchUpdaterUiPhase::RequiresPcRebuild;
+        mPendingManifest = manifest;
+        mHasPendingManifest = false;
+        mErrorMessage.clear();
+        break;
+    case SwitchUpdateStatus::Invalid:
+        mPhase = SwitchUpdaterUiPhase::Error;
+        mHasPendingManifest = false;
+        mErrorMessage = eval.Message;
+        break;
+    }
+}
+
+void SwitchUpdaterUiController::OnDownloadProgress(uint64_t downloadedBytes,
+                                                   uint64_t totalBytes) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase != SwitchUpdaterUiPhase::Downloading) {
+        return;
+    }
+    mDownloadedBytes = downloadedBytes;
+    if (totalBytes > 0U) {
+        mTotalBytes = totalBytes;
+        const uint64_t pct =
+            downloadedBytes >= totalBytes ? 100U : (downloadedBytes * 100U) / totalBytes;
+        mProgressPercent = static_cast<uint8_t>(std::min<uint64_t>(100U, pct));
+    }
+}
+
+void SwitchUpdaterUiController::OnInstallCompleted(bool ok, std::string_view error) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (!ok) {
+        mPhase = SwitchUpdaterUiPhase::Error;
+        mErrorMessage = error.empty() ? "Update install failed" : std::string(error);
+        return;
+    }
+    mInstalled.Version = mPendingManifest.Version;
+    mPhase = SwitchUpdaterUiPhase::InstalledReadyToRestart;
+    mProgressPercent = 100U;
+    mManualRelaunchNote = false;
+    mErrorMessage.clear();
+}
+
+void SwitchUpdaterUiController::OnReloadUnavailable(std::string_view detail) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase != SwitchUpdaterUiPhase::InstalledReadyToRestart) {
+        return;
+    }
+    mManualRelaunchNote = true;
+    mErrorMessage = std::string(detail);
+}
+
+SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
+    std::lock_guard<std::mutex> lock(mMutex);
+    SwitchUpdaterUiSnapshot snap;
+    snap.Phase = mPhase;
+    snap.ProgressPercent = mProgressPercent;
+    snap.HasPendingManifest = mHasPendingManifest;
+    snap.PendingManifest = mPendingManifest;
+    switch (mPhase) {
+    case SwitchUpdaterUiPhase::Idle:
+        snap.ChipText = "check";
+        snap.NoteText = "Current " + mInstalled.Version + " - press A to check GitHub Releases";
+        break;
+    case SwitchUpdaterUiPhase::Checking:
+        snap.ChipText = "checking";
+        snap.NoteText = "Checking GitHub Releases...";
+        break;
+    case SwitchUpdaterUiPhase::UpToDate:
+        snap.ChipText = "current";
+        snap.NoteText = "Already up to date (" + mInstalled.Version + ") - press A to check again";
+        break;
+    case SwitchUpdaterUiPhase::UpdateAvailable:
+        snap.ChipText = "install";
+        snap.NoteText = "Version " + mPendingManifest.Version + " (" +
+                        FormatSizeMiB(mPendingManifest.NroSize) + ") - press A to install";
+        break;
+    case SwitchUpdaterUiPhase::RequiresPcRebuild:
+        snap.ChipText = "PC build";
+        snap.NoteText =
+            "Version " + mPendingManifest.Version + " needs a PC rebuild of sm3dl_title_aot.so";
+        break;
+    case SwitchUpdaterUiPhase::Downloading:
+        if (mProgressPercent >= 100U) {
+            snap.ChipText = "verifying";
+            snap.NoteText = "Verifying and installing " + mPendingManifest.Version + "...";
+        } else {
+            snap.ChipText = std::to_string(mProgressPercent) + "%";
+            snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
+                            std::to_string(mProgressPercent) + "%)...";
+        }
+        break;
+    case SwitchUpdaterUiPhase::InstalledReadyToRestart:
+        snap.ChipText = "restart";
+        snap.NoteText = mManualRelaunchNote
+                            ? "Updated to " + mInstalled.Version +
+                                  " - close and reopen from Homebrew Menu"
+                            : "Updated to " + mInstalled.Version + " - press A to restart now";
+        break;
+    case SwitchUpdaterUiPhase::Error:
+        snap.ChipText = "retry";
+        snap.NoteText = "Update error: " + TruncateUiText(mErrorMessage, 68U);
+        break;
+    }
+    return snap;
 }
 
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER_CURL)

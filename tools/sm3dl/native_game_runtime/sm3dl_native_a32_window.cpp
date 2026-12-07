@@ -3,6 +3,7 @@
 #include "sm3dl_native_a32_window_session.h"
 #include "sm3dl_native_a32_window_summary.h"
 #include "sm3dl_hang_watchdog.h"
+#include "sm3dl_native_settings_menu_runtime.h"
 #include "sm3dl_switch_guard_alloc.h"
 #include "sm3dl_switch_loading_screen.h"
 #include "fast/backends/gfx_deko3d.h"
@@ -283,6 +284,7 @@ void NativeA32WindowSession::Run() {
 }
 
 NativeA32WindowSession::~NativeA32WindowSession() {
+  Sm3dlNativeGame::SettingsMenuRuntime::Shutdown();
 #if defined(__SWITCH__)
   // A run that left by an exception never reached Finish.
   Sm3dlNativeGame::HangWatch::Stop();
@@ -316,6 +318,7 @@ void NativeA32WindowSession::StopRendering() noexcept {
 }
 
 void NativeA32WindowSession::Finish() {
+  Sm3dlNativeGame::SettingsMenuRuntime::Shutdown();
 #if defined(__SWITCH__)
   // Before anything the watchdog's extra section reads goes away.
   Sm3dlNativeGame::HangWatch::Stop();

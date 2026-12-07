@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -45,6 +46,73 @@ enum class SwitchUpdateStatus {
 struct SwitchUpdateEvaluation {
     SwitchUpdateStatus Status = SwitchUpdateStatus::Invalid;
     std::string Message;
+};
+
+enum class SwitchUpdaterUiPhase : uint8_t {
+    Idle,
+    Checking,
+    UpToDate,
+    UpdateAvailable,
+    RequiresPcRebuild,
+    Downloading,
+    InstalledReadyToRestart,
+    Error,
+};
+
+enum class SwitchUpdaterUiAction : uint8_t {
+    None,
+    StartCheck,
+    StartDownloadAndInstall,
+    RestartApp,
+};
+
+struct SwitchUpdaterUiSnapshot {
+    SwitchUpdaterUiPhase Phase = SwitchUpdaterUiPhase::Idle;
+    std::string ChipText;
+    std::string NoteText;
+    uint8_t ProgressPercent = 0U;
+    bool HasPendingManifest = false;
+    SwitchReleaseManifest PendingManifest;
+};
+
+// Normalises Switch Homebrew Loader argv[0] to a safe sdmc:/.../*.nro path,
+// falling back to "sdmc:/switch/sm3dl/sm3dl.nro" if argv[0] is missing or invalid.
+[[nodiscard]] std::string ResolveSwitchSelfNroPath(std::string_view argv0);
+
+// Thread-safe state machine driving the opt-in Switch Settings menu updater row.
+// Pure and host-testable: networking and filesystem swap run on a caller-owned
+// joined worker thread and report completion through On* callbacks.
+class SwitchUpdaterUiController {
+  public:
+    SwitchUpdaterUiController(SwitchInstalledVersion installed, std::string manifestUrl);
+
+    void SetManifestUrl(std::string manifestUrl);
+    [[nodiscard]] std::string ManifestUrl() const;
+
+    // Triggered when the player presses A on the updater row.
+    [[nodiscard]] SwitchUpdaterUiAction Activate(
+        SwitchReleaseManifest* outManifestToInstall = nullptr);
+
+    void OnCheckCompleted(bool ok, const SwitchReleaseManifest& manifest,
+                          std::string_view error = {});
+    void OnDownloadProgress(uint64_t downloadedBytes, uint64_t totalBytes);
+    void OnInstallCompleted(bool ok, std::string_view error = {});
+    void OnReloadUnavailable(std::string_view detail = {});
+
+    [[nodiscard]] SwitchUpdaterUiSnapshot Snapshot() const;
+
+  private:
+    mutable std::mutex mMutex;
+    SwitchInstalledVersion mInstalled;
+    std::string mManifestUrl;
+    SwitchUpdaterUiPhase mPhase = SwitchUpdaterUiPhase::Idle;
+    SwitchReleaseManifest mPendingManifest;
+    bool mHasPendingManifest = false;
+    bool mManualRelaunchNote = false;
+    uint64_t mDownloadedBytes = 0U;
+    uint64_t mTotalBytes = 0U;
+    uint8_t mProgressPercent = 0U;
+    std::string mErrorMessage;
 };
 
 // Parses a semantic version string such as "0.2.1", "v1.0.0", or "0.2.0-rc1".

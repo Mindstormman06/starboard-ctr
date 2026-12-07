@@ -228,6 +228,9 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
       hostGuiVisible = true;
       pollingState.PendingInputSeconds = 0.0;
     }
+    if (Sm3dlNativeGame::SettingsMenuRuntime::RestartRequested()) {
+      window.Close();
+    }
   }
   const auto &io = ImGui::GetIO();
   const bool keyboardCaptured = hostGuiVisible || io.WantCaptureKeyboard;

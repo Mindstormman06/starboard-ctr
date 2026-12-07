@@ -582,6 +582,30 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     set(SM3DL_SWITCH_NRO_ICON
         "${CMAKE_CURRENT_SOURCE_DIR}/res/switch/icon.jpg" CACHE FILEPATH
         "256x256 JPEG icon of the NRO")
+    option(SM3DL_ENABLE_SWITCH_UPDATER
+        "Enable opt-in in-console GitHub Releases updater in the Switch Settings menu (requires SM3DL_DIRECT_AOT_PLUGIN=ON)"
+        OFF)
+    set(SM3DL_SWITCH_UPDATE_MANIFEST_URL "" CACHE STRING
+        "Default GitHub Releases manifest URL for the opt-in Switch updater (overrideable via config/update_url)")
+    if (SM3DL_ENABLE_SWITCH_UPDATER)
+        if (NOT SM3DL_DIRECT_AOT_PLUGIN)
+            message(FATAL_ERROR "SM3DL_ENABLE_SWITCH_UPDATER requires SM3DL_DIRECT_AOT_PLUGIN=ON")
+        endif()
+        target_sources(sm3dl_native_game_window PRIVATE
+            tools/sm3dl/native_game_runtime/sm3dl_switch_updater.cpp
+            runtime/sm3dl_module/src/sha256.cpp)
+        target_include_directories(sm3dl_native_game_window PRIVATE
+            runtime/sm3dl_module/include)
+        target_compile_definitions(sm3dl_native_game_window PRIVATE
+            SM3DL_ENABLE_SWITCH_UPDATER=1
+            SM3DL_ENABLE_SWITCH_UPDATER_CURL=1
+            "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\""
+            "SM3DL_SWITCH_UPDATE_MANIFEST_URL=\"${SM3DL_SWITCH_UPDATE_MANIFEST_URL}\"")
+        target_compile_definitions(sm3dl_native_game PRIVATE
+            SM3DL_ENABLE_SWITCH_UPDATER=1)
+        target_link_libraries(sm3dl_native_game PRIVATE
+            curl mbedtls mbedx509 mbedcrypto)
+    endif()
     # B46: devkitA64 GCC 15.2.0 compiles libgcc.a(unwind-dw2.o) with
     # chkfeat-guarded ARMv9.4 FEAT_GCS instructions (mrs x1, gcspr_el0 and
     # gcspopm). On Switch hardware (Cortex-A57, ARMv8.0) chkfeat is a NOP so

@@ -10,6 +10,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -158,6 +159,119 @@ int main() {
         }
         Require(stillGood == fakeNro, "existing NRO intact after rejected update");
         std::filesystem::remove_all(tmpDir);
+
+        // 6. Self-NRO path normalisation (Switch Homebrew Loader argv[0]).
+        Require(ResolveSwitchSelfNroPath("sdmc:/switch/sm3dl/sm3dl.nro") ==
+                    "sdmc:/switch/sm3dl/sm3dl.nro",
+                "preserve valid sdmc:/ NRO path");
+        Require(ResolveSwitchSelfNroPath("/switch/sm3dl/sm3dl.NRO") ==
+                    "sdmc:/switch/sm3dl/sm3dl.NRO",
+                "prepend sdmc: to absolute /switch/*.NRO path");
+        Require(ResolveSwitchSelfNroPath("") == "sdmc:/switch/sm3dl/sm3dl.nro",
+                "empty argv0 falls back to default");
+        Require(ResolveSwitchSelfNroPath("sm3dl.nro") == "sdmc:/switch/sm3dl/sm3dl.nro",
+                "relative argv0 falls back to default");
+        Require(ResolveSwitchSelfNroPath("sdmc:/switch/../evil.nro") ==
+                    "sdmc:/switch/sm3dl/sm3dl.nro",
+                "reject path traversal in argv0");
+        Require(ResolveSwitchSelfNroPath("sdmc:/switch/sm3dl/not_an_nro.bin") ==
+                    "sdmc:/switch/sm3dl/sm3dl.nro",
+                "reject non-.nro argv0");
+
+        // 7. SwitchUpdaterUiController full state machine & concurrent snapshot safety.
+        const std::string manifestUrl =
+            "https://github.com/example/sm3dl-switch/releases/latest/download/sm3dl-switch-release.json";
+        {
+            // Missing URL refuses network check cleanly.
+            SwitchUpdaterUiController unconfigured({"0.2.0", 2U, 3U}, "");
+            Require(unconfigured.Activate() == SwitchUpdaterUiAction::None,
+                    "empty manifest URL returns None");
+            const auto snap = unconfigured.Snapshot();
+            Require(snap.Phase == SwitchUpdaterUiPhase::Error && snap.ChipText == "retry" &&
+                        snap.NoteText.find("update_url") != std::string::npos,
+                    "empty manifest URL sets Error with guidance");
+        }
+        {
+            SwitchUpdaterUiController ui({"0.2.0", 2U, 3U}, manifestUrl);
+            Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::Idle &&
+                        ui.Snapshot().ChipText == "check",
+                    "initial Idle snapshot");
+            Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck,
+                    "first Activate starts check");
+            Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::Checking &&
+                        ui.Snapshot().ChipText == "checking",
+                    "Checking state active");
+            Require(ui.Activate() == SwitchUpdaterUiAction::None,
+                    "double press while Checking ignored");
+
+            // Network error -> Error -> retry starts check again.
+            ui.OnCheckCompleted(false, {}, "DNS lookup failed");
+            Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::Error &&
+                        ui.Snapshot().ChipText == "retry",
+                    "network failure transitions to Error");
+            Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck,
+                    "retry after Error starts check");
+
+            // Up-to-date -> UpToDate -> can re-check later.
+            SwitchReleaseManifest sameManifest = manifest;
+            sameManifest.Version = "0.2.0";
+            ui.OnCheckCompleted(true, sameManifest);
+            Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::UpToDate &&
+                        ui.Snapshot().ChipText == "current",
+                    "same version transitions to UpToDate");
+            Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck,
+                    "re-check from UpToDate");
+
+            // ABI mismatch -> RequiresPcRebuild (blocks unsafe NRO swap).
+            SwitchReleaseManifest abiManifest = manifest;
+            abiManifest.MemoryWriteObsAbi = 4U;
+            ui.OnCheckCompleted(true, abiManifest);
+            Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::RequiresPcRebuild &&
+                        ui.Snapshot().ChipText == "PC build",
+                    "ABI bump transitions to RequiresPcRebuild");
+            Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck,
+                    "activating RequiresPcRebuild only re-checks, never downloads");
+
+            // Compatible newer release -> UpdateAvailable -> confirm -> Download -> Restart.
+            ui.OnCheckCompleted(true, manifest);
+            Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::UpdateAvailable &&
+                        ui.Snapshot().ChipText == "install",
+                    "compatible release transitions to UpdateAvailable");
+            SwitchReleaseManifest toInstall{};
+            Require(ui.Activate(&toInstall) == SwitchUpdaterUiAction::StartDownloadAndInstall &&
+                        toInstall.Version == "0.3.0",
+                    "confirming UpdateAvailable returns StartDownloadAndInstall");
+            Require(ui.Activate() == SwitchUpdaterUiAction::None,
+                    "press during Downloading ignored");
+
+            // Threaded progress updates + concurrent UI snapshots (verified under TSan).
+            std::thread worker([&] {
+                for (uint64_t step = 0U; step <= 100U; step += 10U) {
+                    ui.OnDownloadProgress(step * 1024U, 100U * 1024U);
+                }
+                ui.OnInstallCompleted(true);
+            });
+            for (int i = 0; i < 64; ++i) {
+                const auto s = ui.Snapshot();
+                Require(!s.ChipText.empty() && !s.NoteText.empty(),
+                        "concurrent Snapshot always coherent");
+            }
+            worker.join();
+
+            const auto doneSnap = ui.Snapshot();
+            Require(doneSnap.Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart &&
+                        doneSnap.ChipText == "restart" && doneSnap.ProgressPercent == 100U,
+                    "completed install transitions to InstalledReadyToRestart");
+            Require(ui.Activate() == SwitchUpdaterUiAction::RestartApp,
+                    "pressing A after install returns RestartApp");
+
+            // Graceful note if Homebrew Loader reload is unavailable.
+            ui.OnReloadUnavailable("envSetNextLoad unsupported");
+            const auto manualSnap = ui.Snapshot();
+            Require(manualSnap.Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart &&
+                        manualSnap.NoteText.find("Homebrew Menu") != std::string::npos,
+                    "OnReloadUnavailable shows manual relaunch note");
+        }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;
