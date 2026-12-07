@@ -61,11 +61,14 @@ if [ -d "$DEPS/imgui" ]; then
   )
 fi
 
+# The archive is published: source paths in the objects (__FILE__ in asserts and logs) are
+# recorded relative to the repository, so no path of the machine that built it is in them.
+PREFIX_MAP="-ffile-prefix-map=$REPO=src -ffile-prefix-map=$DEPS=deps -ffile-prefix-map=$W=build"
 cmake -S "$REPO" -B "$W/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
-  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+  -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG $PREFIX_MAP" \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG $PREFIX_MAP" \
   -DSM3DL_ENABLE_VULKAN_RENDERER=OFF \
   -DSM3DL_WHOLE_AOT_PRODUCT_MODE=OFF \
   -DSM3DL_DIRECT_AOT_PLUGIN=OFF \
