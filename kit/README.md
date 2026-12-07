@@ -138,8 +138,9 @@ What the kit prints, and what to do:
   compiler after this version of the repository; get the newest version of the repository. With
   `KIT_ALLOW_NO_PROFILE=1` the build works, but the game code runs about half as fast.
 - **The build stops with "Killed" or "out of memory"**: run it again with fewer jobs, for example
-  `JOBS=2 kit/build.sh "your game.3ds"`. On macOS and Windows, also give the Docker or podman
-  virtual machine more memory (8 GB or more).
+  `JOBS=2 kit/build.sh "your game.3ds"` (in PowerShell: `$env:JOBS = "2"; kit\build.cmd "your
+  game.3ds"`). On macOS and Windows, also give the Docker or podman virtual machine more memory
+  (8 GB or more).
 - **On the Switch, the port closes or stops during its start**: start the Homebrew Menu through a
   game's title override (hold R while starting a game), not from the album, which gives programs
   less memory than the port needs.
