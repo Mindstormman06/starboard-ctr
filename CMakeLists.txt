@@ -67,7 +67,7 @@ elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/kit/source-commit")
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/kit/source-commit"
          KIT_SOURCE_COMMIT_RAW)
     string(STRIP "${KIT_SOURCE_COMMIT_RAW}" KIT_SOURCE_COMMIT_RAW)
-    if(KIT_SOURCE_COMMIT_RAW MATCHES "^[0-9a-fA-F]{7,40}$")
+    if(KIT_SOURCE_COMMIT_RAW MATCHES "^[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]+$")
         set(GIT_COMMIT_HASH "${KIT_SOURCE_COMMIT_RAW}")
     endif()
 endif()
