@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <span>
 #include <string>
 #include <string_view>
@@ -78,12 +79,27 @@ struct SwitchElfLayout {
                                          SwitchElfLayout& out,
                                          std::string* error = nullptr);
 
+// Parses and validates a 64-bit little-endian AArch64 ET_DYN ELF directly
+// from a seekable binary stream without buffering the full file in memory.
+[[nodiscard]] bool ParseAArch64SharedElfStream(std::istream& stream,
+                                               uint64_t fileSize,
+                                               SwitchElfLayout& out,
+                                               std::string* error = nullptr);
+
 // Copies PT_LOAD segments into a contiguous zero-initialized buffer of size
 // layout.TotalMemorySize.
 [[nodiscard]] bool MaterializeAArch64ElfImage(std::span<const uint8_t> fileImage,
                                               const SwitchElfLayout& layout,
                                               std::span<uint8_t> destImage,
                                               std::string* error = nullptr);
+
+// Streams PT_LOAD segments directly from a seekable binary stream into a
+// contiguous zero-initialized buffer of size layout.TotalMemorySize.
+[[nodiscard]] bool MaterializeAArch64ElfFromStream(std::istream& stream,
+                                                   uint64_t fileSize,
+                                                   const SwitchElfLayout& layout,
+                                                   std::span<uint8_t> destImage,
+                                                   std::string* error = nullptr);
 
 // Applies AArch64 dynamic relocations (RELATIVE, ABS64, GLOB_DAT, JUMP_SLOT)
 // directly into the materialized writable buffer using runtimeLoadBias.
@@ -130,10 +146,11 @@ class SwitchElfModule final {
     [[nodiscard]] void* FindSymbol(std::string_view symbolName) const noexcept;
 
   private:
-    [[nodiscard]] bool LoadInternal(std::vector<uint8_t>* ownedFileBytes,
-                                    std::span<const uint8_t> fileBytes,
-                                    std::span<const SwitchElfImport> imports,
-                                    std::string* error);
+    [[nodiscard]] bool MapAndFinalizeModule(SwitchElfLayout&& layout,
+                                            void* backing,
+                                            std::vector<uint8_t>&& tlsInitData,
+                                            std::span<const SwitchElfImport> imports,
+                                            std::string* error);
 
     SwitchElfLayout mLayout{};
     uintptr_t mBase = 0U;

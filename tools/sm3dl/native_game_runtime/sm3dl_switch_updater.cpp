@@ -893,6 +893,7 @@ size_t CurlWriteBytesCallback(char* ptr, size_t size, size_t nmemb, void* userda
 struct CurlFileState {
     CURL* Curl = nullptr;
     const std::filesystem::path* DestPath = nullptr;
+    std::vector<char> WriteBuf;
     std::ofstream Stream;
     bool Opened = false;
     uint64_t WrittenBytes = 0U;
@@ -940,6 +941,9 @@ size_t CurlWriteFileCallback(char* ptr, size_t size, size_t nmemb, void* userdat
     }
     if (!state->Opened) {
         try {
+            state->WriteBuf.resize(64U * 1024U);
+            state->Stream.rdbuf()->pubsetbuf(
+                state->WriteBuf.data(), static_cast<std::streamsize>(state->WriteBuf.size()));
             state->Stream.open(*state->DestPath, std::ios::binary | std::ios::trunc);
         } catch (...) {
             state->WriteFailed = true;
@@ -995,6 +999,7 @@ void ConfigureGitHubCurl(CURL* curl,
                          const std::atomic<bool>* cancelFlag) noexcept {
     curl_easy_setopt(curl, CURLOPT_URL, urlStr.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "sm3dl-switch-updater/1");
+    curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 65536L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));

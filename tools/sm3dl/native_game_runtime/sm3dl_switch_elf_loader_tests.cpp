@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -303,6 +304,70 @@ int main() {
                     BuildSyntheticAArch64Elf(false, false, 0U, true, 0U, 240U, 24U),
                     badLayout, &error),
                 "PT_TLS with non-power-of-two alignment must be rejected");
+
+        // 5. Streaming ELF parser and materializer match span path byte-for-byte.
+        auto makeStream = [](const std::vector<uint8_t>& bytes) {
+            return std::istringstream(
+                std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()),
+                std::ios::binary);
+        };
+        {
+            const auto tlsElf = BuildSyntheticAArch64Elf(false, false, 0U, true, 8U, 240U, 32U);
+            SwitchElfLayout spanLayout{};
+            SwitchElfLayout streamLayout{};
+            Require(ParseAArch64SharedElf(tlsElf, spanLayout, &error), "span parse TLS ELF: " + error);
+            auto stream = makeStream(tlsElf);
+            Require(ParseAArch64SharedElfStream(stream, tlsElf.size(), streamLayout, &error),
+                    "stream parse TLS ELF: " + error);
+            Require(streamLayout.TotalMemorySize == spanLayout.TotalMemorySize &&
+                        streamLayout.RxSpan == spanLayout.RxSpan &&
+                        streamLayout.SplitRxRwValid == spanLayout.SplitRxRwValid &&
+                        streamLayout.Segments.size() == spanLayout.Segments.size() &&
+                        streamLayout.RelaVaddr == spanLayout.RelaVaddr &&
+                        streamLayout.RelaSize == spanLayout.RelaSize &&
+                        streamLayout.JmpRelVaddr == spanLayout.JmpRelVaddr &&
+                        streamLayout.SymTabVaddr == spanLayout.SymTabVaddr &&
+                        streamLayout.SymCount == spanLayout.SymCount &&
+                        streamLayout.StrTabVaddr == spanLayout.StrTabVaddr &&
+                        streamLayout.EhFrameVaddr == spanLayout.EhFrameVaddr &&
+                        streamLayout.EhFrameSize == spanLayout.EhFrameSize &&
+                        streamLayout.HasTls == spanLayout.HasTls &&
+                        streamLayout.TlsFileOffset == spanLayout.TlsFileOffset &&
+                        streamLayout.TlsFileSize == spanLayout.TlsFileSize &&
+                        streamLayout.TlsMemSize == spanLayout.TlsMemSize &&
+                        streamLayout.TlsAlign == spanLayout.TlsAlign,
+                    "stream layout must match span layout identically");
+
+            std::vector<uint8_t> spanImg(static_cast<size_t>(spanLayout.TotalMemorySize), 0xCC);
+            std::vector<uint8_t> streamImg(static_cast<size_t>(streamLayout.TotalMemorySize), 0xDD);
+            Require(MaterializeAArch64ElfImage(tlsElf, spanLayout, spanImg, &error),
+                    "span materialize: " + error);
+            Require(MaterializeAArch64ElfFromStream(stream, tlsElf.size(), streamLayout, streamImg, &error),
+                    "stream materialize: " + error);
+            Require(spanImg == streamImg, "stream materialized image must match span byte-for-byte");
+
+            // Truncated stream (actual stream shorter than declared fileSize) fails cleanly.
+            std::vector<uint8_t> shortBytes(tlsElf.begin(), tlsElf.begin() + 0x1100);
+            auto truncStream = makeStream(shortBytes);
+            Require(!MaterializeAArch64ElfFromStream(truncStream, tlsElf.size(), streamLayout, streamImg, &error),
+                    "truncated stream materialize must fail");
+
+            // Oversized fileSize rejected cleanly.
+            auto okStream = makeStream(tlsElf);
+            Require(!ParseAArch64SharedElfStream(okStream, 512ULL * 1024ULL * 1024ULL, badLayout, &error),
+                    "oversized ELF stream must be rejected");
+            Require(!MaterializeAArch64ElfFromStream(okStream, 512ULL * 1024ULL * 1024ULL, streamLayout, streamImg, &error),
+                    "oversized ELF stream materialize must be rejected");
+
+            // Bad magic & overlapping pages rejected identically via stream.
+            auto badMagicStream = makeStream(badMagic);
+            Require(!ParseAArch64SharedElfStream(badMagicStream, badMagic.size(), badLayout, &error),
+                    "stream bad magic rejected");
+            const auto overlapElf = BuildSyntheticAArch64Elf(true, false, 0U);
+            auto overlapStream = makeStream(overlapElf);
+            Require(!ParseAArch64SharedElfStream(overlapStream, overlapElf.size(), badLayout, &error),
+                    "stream overlapping pages rejected");
+        }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

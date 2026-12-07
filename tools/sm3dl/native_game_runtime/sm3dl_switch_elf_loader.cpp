@@ -337,14 +337,43 @@ uintptr_t LookupExportFromTables(std::span<const uint8_t> symTab,
     return 0U;
 }
 
-} // namespace
+bool StreamReadExactAt(std::istream& stream,
+                       uint64_t fileSize,
+                       uint64_t offset,
+                       void* dst,
+                       size_t len) {
+    if (!CheckSpanInRange(offset, len, fileSize)) {
+        return false;
+    }
+    if (len == 0U) {
+        return true;
+    }
+    if (offset > static_cast<uint64_t>(std::numeric_limits<std::streamoff>::max()) ||
+        len > static_cast<size_t>(std::numeric_limits<std::streamsize>::max())) {
+        return false;
+    }
+    stream.clear();
+    stream.seekg(static_cast<std::streamoff>(offset), std::ios::beg);
+    if (!stream) {
+        return false;
+    }
+    stream.read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(len));
+    return static_cast<bool>(stream) &&
+           stream.gcount() == static_cast<std::streamsize>(len);
+}
 
-bool ParseAArch64SharedElf(std::span<const uint8_t> image,
-                           SwitchElfLayout& out,
-                           std::string* error) {
+template <typename ReadAtFn>
+bool ParseAArch64SharedElfImpl(uint64_t fileSize,
+                               ReadAtFn&& readAt,
+                               SwitchElfLayout& out,
+                               std::string* error) {
     out = SwitchElfLayout{};
+    auto readStruct = [&](uint64_t offset, auto& dst) -> bool {
+        return readAt(offset, &dst, sizeof(dst));
+    };
+
     Elf64Ehdr ehdr{};
-    if (!ReadStruct(image, 0U, ehdr)) {
+    if (!readStruct(0U, ehdr)) {
         return SetError(error, "ELF image is smaller than ELF64 header");
     }
     if (ehdr.e_ident[0] != 0x7FU || ehdr.e_ident[1] != 'E' ||
@@ -361,7 +390,7 @@ bool ParseAArch64SharedElf(std::span<const uint8_t> image,
         return SetError(error, "ELF has invalid program header table");
     }
     const uint64_t phTableSize = static_cast<uint64_t>(ehdr.e_phnum) * ehdr.e_phentsize;
-    if (!CheckSpanInRange(ehdr.e_phoff, phTableSize, image.size())) {
+    if (!CheckSpanInRange(ehdr.e_phoff, phTableSize, fileSize)) {
         return SetError(error, "ELF program header table exceeds file size");
     }
 
@@ -372,7 +401,7 @@ bool ParseAArch64SharedElf(std::span<const uint8_t> image,
 
     for (uint16_t i = 0U; i < ehdr.e_phnum; ++i) {
         Elf64Phdr phdr{};
-        if (!ReadStruct(image, ehdr.e_phoff + static_cast<uint64_t>(i) * ehdr.e_phentsize, phdr)) {
+        if (!readStruct(ehdr.e_phoff + static_cast<uint64_t>(i) * ehdr.e_phentsize, phdr)) {
             return SetError(error, "failed to read ELF program header");
         }
         if (phdr.p_type == kPtDynamic) {
@@ -391,7 +420,7 @@ bool ParseAArch64SharedElf(std::span<const uint8_t> image,
             if (phdr.p_memsz > kMaxTlsBytes) {
                 return SetError(error, "ELF PT_TLS segment exceeds maximum TLS size");
             }
-            if (!CheckSpanInRange(phdr.p_offset, phdr.p_filesz, image.size())) {
+            if (!CheckSpanInRange(phdr.p_offset, phdr.p_filesz, fileSize)) {
                 return SetError(error, "ELF PT_TLS segment exceeds file size");
             }
             const uint64_t align = phdr.p_align == 0U ? 1U : phdr.p_align;
@@ -414,7 +443,7 @@ bool ParseAArch64SharedElf(std::span<const uint8_t> image,
         if (phdr.p_filesz > phdr.p_memsz) {
             return SetError(error, "ELF PT_LOAD segment has p_filesz > p_memsz");
         }
-        if (!CheckSpanInRange(phdr.p_offset, phdr.p_filesz, image.size())) {
+        if (!CheckSpanInRange(phdr.p_offset, phdr.p_filesz, fileSize)) {
             return SetError(error, "ELF PT_LOAD segment exceeds file size");
         }
         if ((phdr.p_flags & (SwitchElfLayout::kPfX | SwitchElfLayout::kPfW)) ==
@@ -476,13 +505,13 @@ bool ParseAArch64SharedElf(std::span<const uint8_t> image,
     }
 
     if (hasDynamic) {
-        if (!CheckSpanInRange(dynOffset, dynFileSize, image.size()) || (dynFileSize % sizeof(Elf64Dyn)) != 0U) {
+        if (!CheckSpanInRange(dynOffset, dynFileSize, fileSize) || (dynFileSize % sizeof(Elf64Dyn)) != 0U) {
             return SetError(error, "ELF PT_DYNAMIC segment is invalid");
         }
         const uint64_t dynCount = dynFileSize / sizeof(Elf64Dyn);
         for (uint64_t i = 0U; i < dynCount; ++i) {
             Elf64Dyn dyn{};
-            if (!ReadStruct(image, dynOffset + i * sizeof(Elf64Dyn), dyn)) {
+            if (!readStruct(dynOffset + i * sizeof(Elf64Dyn), dyn)) {
                 return SetError(error, "failed to read ELF PT_DYNAMIC entry");
             }
             if (dyn.d_tag == static_cast<int64_t>(kDtNull)) {
@@ -511,19 +540,24 @@ bool ParseAArch64SharedElf(std::span<const uint8_t> image,
     // Optional section headers: locate SHT_DYNSYM exact count and .eh_frame range.
     if (ehdr.e_shoff != 0U && ehdr.e_shnum != 0U && ehdr.e_shentsize >= sizeof(Elf64Shdr)) {
         const uint64_t shTableSize = static_cast<uint64_t>(ehdr.e_shnum) * ehdr.e_shentsize;
-        if (CheckSpanInRange(ehdr.e_shoff, shTableSize, image.size())) {
-            std::span<const uint8_t> shStrTab;
+        if (CheckSpanInRange(ehdr.e_shoff, shTableSize, fileSize)) {
+            constexpr uint64_t kMaxShStrTabBytes = 4ULL * 1024ULL * 1024ULL;
+            std::vector<uint8_t> shStrBuf;
             if (ehdr.e_shstrndx < ehdr.e_shnum) {
                 Elf64Shdr shstr{};
-                if (ReadStruct(image, ehdr.e_shoff + static_cast<uint64_t>(ehdr.e_shstrndx) * ehdr.e_shentsize, shstr) &&
-                    CheckSpanInRange(shstr.sh_offset, shstr.sh_size, image.size())) {
-                    shStrTab = image.subspan(static_cast<size_t>(shstr.sh_offset),
-                                             static_cast<size_t>(shstr.sh_size));
+                if (readStruct(ehdr.e_shoff + static_cast<uint64_t>(ehdr.e_shstrndx) * ehdr.e_shentsize, shstr) &&
+                    shstr.sh_size > 0U && shstr.sh_size <= kMaxShStrTabBytes &&
+                    CheckSpanInRange(shstr.sh_offset, shstr.sh_size, fileSize)) {
+                    shStrBuf.resize(static_cast<size_t>(shstr.sh_size));
+                    if (!readAt(shstr.sh_offset, shStrBuf.data(), shStrBuf.size())) {
+                        shStrBuf.clear();
+                    }
                 }
             }
+            const std::span<const uint8_t> shStrTab(shStrBuf);
             for (uint16_t i = 0U; i < ehdr.e_shnum; ++i) {
                 Elf64Shdr shdr{};
-                if (!ReadStruct(image, ehdr.e_shoff + static_cast<uint64_t>(i) * ehdr.e_shentsize, shdr)) {
+                if (!readStruct(ehdr.e_shoff + static_cast<uint64_t>(i) * ehdr.e_shentsize, shdr)) {
                     break;
                 }
                 if (shdr.sh_type == kShtDynSym && shdr.sh_entsize >= sizeof(Elf64Sym)) {
@@ -552,6 +586,40 @@ bool ParseAArch64SharedElf(std::span<const uint8_t> image,
     return true;
 }
 
+} // namespace
+
+bool ParseAArch64SharedElf(std::span<const uint8_t> image,
+                           SwitchElfLayout& out,
+                           std::string* error) {
+    return ParseAArch64SharedElfImpl(
+        image.size(),
+        [&](uint64_t offset, void* dst, size_t len) noexcept {
+            if (!CheckSpanInRange(offset, len, image.size())) {
+                return false;
+            }
+            if (len != 0U) {
+                std::memcpy(dst, image.data() + offset, len);
+            }
+            return true;
+        },
+        out, error);
+}
+
+bool ParseAArch64SharedElfStream(std::istream& stream,
+                                 uint64_t fileSize,
+                                 SwitchElfLayout& out,
+                                 std::string* error) {
+    if (fileSize > kMaxModuleBytes) {
+        return SetError(error, "ELF stream exceeds maximum module size");
+    }
+    return ParseAArch64SharedElfImpl(
+        fileSize,
+        [&](uint64_t offset, void* dst, size_t len) {
+            return StreamReadExactAt(stream, fileSize, offset, dst, len);
+        },
+        out, error);
+}
+
 bool MaterializeAArch64ElfImage(std::span<const uint8_t> fileImage,
                                 const SwitchElfLayout& layout,
                                 std::span<uint8_t> destImage,
@@ -569,6 +637,34 @@ bool MaterializeAArch64ElfImage(std::span<const uint8_t> fileImage,
             std::memcpy(destImage.data() + seg.VirtualAddress,
                         fileImage.data() + seg.FileOffset,
                         static_cast<size_t>(seg.FileSize));
+        }
+    }
+    return true;
+}
+
+bool MaterializeAArch64ElfFromStream(std::istream& stream,
+                                     uint64_t fileSize,
+                                     const SwitchElfLayout& layout,
+                                     std::span<uint8_t> destImage,
+                                     std::string* error) {
+    if (layout.TotalMemorySize == 0U || destImage.size() < layout.TotalMemorySize) {
+        return SetError(error, "destination buffer is smaller than ELF image size");
+    }
+    if (fileSize > kMaxModuleBytes) {
+        return SetError(error, "ELF stream exceeds maximum module size");
+    }
+    std::memset(destImage.data(), 0, static_cast<size_t>(layout.TotalMemorySize));
+    for (const SwitchElfSegment& seg : layout.Segments) {
+        if (!CheckSpanInRange(seg.FileOffset, seg.FileSize, fileSize) ||
+            !CheckSpanInRange(seg.VirtualAddress, seg.MemorySize, layout.TotalMemorySize)) {
+            return SetError(error, "ELF segment bounds check failed during materialization");
+        }
+        if (seg.FileSize != 0U) {
+            if (!StreamReadExactAt(stream, fileSize, seg.FileOffset,
+                                   destImage.data() + seg.VirtualAddress,
+                                   static_cast<size_t>(seg.FileSize))) {
+                return SetError(error, "failed reading ELF PT_LOAD segment from stream");
+            }
         }
     }
     return true;
@@ -867,10 +963,14 @@ SwitchElfModule::~SwitchElfModule() noexcept {
 bool SwitchElfModule::LoadFromFile(const char* path,
                                    std::span<const SwitchElfImport> imports,
                                    std::string* error) {
+    Unload();
     if (path == nullptr || path[0] == '\0') {
         return SetError(error, "empty module path");
     }
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    std::vector<char> readBuf(64U * 1024U);
+    std::ifstream file;
+    file.rdbuf()->pubsetbuf(readBuf.data(), static_cast<std::streamsize>(readBuf.size()));
+    file.open(path, std::ios::binary | std::ios::ate);
     if (!file) {
         return SetError(error, std::string("could not open module: ") + path);
     }
@@ -878,49 +978,83 @@ bool SwitchElfModule::LoadFromFile(const char* path,
     if (size <= 0 || static_cast<uint64_t>(size) > kMaxModuleBytes) {
         return SetError(error, "module file is empty or exceeds size limit");
     }
-    std::vector<uint8_t> bytes(static_cast<size_t>(size));
-    file.seekg(0, std::ios::beg);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) {
-        return SetError(error, std::string("could not read module: ") + path);
+    const uint64_t fileSize = static_cast<uint64_t>(size);
+
+    SwitchElfLayout layout{};
+    if (!ParseAArch64SharedElfStream(file, fileSize, layout, error)) {
+        return false;
+    }
+
+    std::vector<uint8_t> tlsInitData;
+    if (layout.HasTls && layout.TlsFileSize != 0U) {
+        tlsInitData.resize(static_cast<size_t>(layout.TlsFileSize));
+        if (!StreamReadExactAt(file, fileSize, layout.TlsFileOffset,
+                               tlsInitData.data(), tlsInitData.size())) {
+            return SetError(error, std::string("could not read PT_TLS init data: ") + path);
+        }
+    }
+
+    const size_t totalSize = static_cast<size_t>(layout.TotalMemorySize);
+    void* backing = aligned_alloc(kPageSize, totalSize);
+    if (backing == nullptr) {
+        return SetError(error, "aligned_alloc failed for module backing");
+    }
+    std::span<uint8_t> backingSpan(static_cast<uint8_t*>(backing), totalSize);
+    if (!MaterializeAArch64ElfFromStream(file, fileSize, layout, backingSpan, error)) {
+        std::free(backing);
+        return false;
     }
     file.close();
-    return LoadInternal(&bytes, bytes, imports, error);
+    std::vector<char>().swap(readBuf);
+    return MapAndFinalizeModule(std::move(layout), backing, std::move(tlsInitData), imports, error);
 }
 
 bool SwitchElfModule::LoadFromBytes(std::span<const uint8_t> fileBytes,
                                     std::span<const SwitchElfImport> imports,
                                     std::string* error) {
-    return LoadInternal(nullptr, fileBytes, imports, error);
-}
-
-bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
-                                   std::span<const uint8_t> fileBytes,
-                                   std::span<const SwitchElfImport> imports,
-                                   std::string* error) {
     Unload();
     SwitchElfLayout layout{};
     if (!ParseAArch64SharedElf(fileBytes, layout, error)) {
         return false;
     }
+    std::vector<uint8_t> tlsInitData;
+    if (layout.HasTls && layout.TlsFileSize != 0U) {
+        tlsInitData.assign(
+            fileBytes.begin() + static_cast<std::ptrdiff_t>(layout.TlsFileOffset),
+            fileBytes.begin() + static_cast<std::ptrdiff_t>(layout.TlsFileOffset + layout.TlsFileSize));
+    }
+    const size_t totalSize = static_cast<size_t>(layout.TotalMemorySize);
+    void* backing = aligned_alloc(kPageSize, totalSize);
+    if (backing == nullptr) {
+        return SetError(error, "aligned_alloc failed for module backing");
+    }
+    std::span<uint8_t> backingSpan(static_cast<uint8_t*>(backing), totalSize);
+    if (!MaterializeAArch64ElfImage(fileBytes, layout, backingSpan, error)) {
+        std::free(backing);
+        return false;
+    }
+    return MapAndFinalizeModule(std::move(layout), backing, std::move(tlsInitData), imports, error);
+}
 
+bool SwitchElfModule::MapAndFinalizeModule(SwitchElfLayout&& layout,
+                                           void* backing,
+                                           std::vector<uint8_t>&& tlsInitData,
+                                           std::span<const SwitchElfImport> imports,
+                                           std::string* error) {
     // Reserve the isolated plugin TLS slot before mapping if the module uses PT_TLS.
     bool acquiredTlsSlot = false;
     if (layout.HasTls) {
         auto& desc = ActivePluginTls();
         std::lock_guard<std::mutex> lock(desc.Mutex);
         if (desc.Active) {
+            std::free(backing);
             return SetError(error, "another SwitchElfModule already owns the isolated TLS slot");
         }
         desc.Active = true;
         desc.DataOffset = layout.TlsDataOffset();
         desc.MemSize = layout.TlsMemSize;
         desc.Align = layout.TlsAlign;
-        desc.InitData.clear();
-        if (layout.TlsFileSize != 0U) {
-            desc.InitData.assign(
-                fileBytes.begin() + static_cast<std::ptrdiff_t>(layout.TlsFileOffset),
-                fileBytes.begin() + static_cast<std::ptrdiff_t>(layout.TlsFileOffset + layout.TlsFileSize));
-        }
+        desc.InitData = std::move(tlsInitData);
         ++desc.Generation;
         gActivePluginTlsGen.store(desc.Generation, std::memory_order_release);
         acquiredTlsSlot = true;
@@ -946,6 +1080,7 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
         envIsSyscallHinted(0x4B) && envIsSyscallHinted(0x4C) && layout.SplitRxRwValid;
 
     if (!hasProcessCodeMem && !hasCodeMemory) {
+        std::free(backing);
         releaseTlsSlot();
         return SetError(error, "neither svcMapProcessCodeMemory nor svcCreateCodeMemory is available");
     }
@@ -958,6 +1093,7 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
         reservedAddr != nullptr ? virtmemAddReservation(reservedAddr, totalSize) : nullptr;
     virtmemUnlock();
     if (reservedAddr == nullptr || reservation == nullptr) {
+        std::free(backing);
         releaseTlsSlot();
         return SetError(error, "virtmemFindCodeMemory reservation failed");
     }
@@ -968,13 +1104,6 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
         virtmemRemoveReservation(reservation);
         virtmemUnlock();
         releaseTlsSlot();
-    };
-
-    auto releaseRawFile = [&]() {
-        if (ownedFileBytes != nullptr) {
-            std::vector<uint8_t>().swap(*ownedFileBytes);
-            fileBytes = {};
-        }
     };
 
     auto copySymbolTables = [&](std::span<const uint8_t> image,
@@ -996,20 +1125,7 @@ bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
     std::vector<uint8_t> symCopy;
     std::vector<uint8_t> strCopy;
 
-    // Materialize and relocate once into a single page-aligned buffer; free the
-    // raw file buffer immediately so peak RAM stays minimal on both paths.
-    void* backing = aligned_alloc(kPageSize, totalSize);
-    if (backing == nullptr) {
-        cleanupReservation();
-        return SetError(error, "aligned_alloc failed for module backing");
-    }
     std::span<uint8_t> backingSpan(static_cast<uint8_t*>(backing), totalSize);
-    if (!MaterializeAArch64ElfImage(fileBytes, layout, backingSpan, error)) {
-        std::free(backing);
-        cleanupReservation();
-        return false;
-    }
-    releaseRawFile();
     if (!ApplyAArch64ElfRelocations(layout, backingSpan, loadBias, imports, error)) {
         std::free(backing);
         cleanupReservation();
