@@ -166,6 +166,20 @@ class SwitchUpdaterUiController {
                                        const SwitchReleaseManifest& manifest,
                                        std::string* error = nullptr);
 
+// Returns true for HTTP 301/302/303/307/308 redirect status codes.
+[[nodiscard]] bool IsSwitchHttpsRedirectStatus(long httpStatus) noexcept;
+
+// Validates a redirect target URL returned by libcurl before following the hop.
+// Enforces the GitHub HTTPS allowlist so no request is ever sent to another host.
+[[nodiscard]] bool ValidateSwitchRedirectTarget(long httpStatus,
+                                                std::string_view redirectUrl,
+                                                std::string& nextUrl,
+                                                std::string* error = nullptr);
+
+// Formats the argv string passed to libnx envSetNextLoad(nroPath, argv),
+// quoting paths that contain spaces so Homebrew Loader keeps argv[0] intact.
+[[nodiscard]] std::string FormatSwitchNextLoadArgv(std::string_view nroPath);
+
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER_CURL)
 using SwitchUpdateProgressCallback = void (*)(uint64_t downloadedBytes,
                                               uint64_t totalBytes,

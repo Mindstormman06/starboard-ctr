@@ -17,6 +17,7 @@
 #     [--opt-level <O1|O2|O3>] \
 #     [--block-entry-hooks | --no-block-entry-hooks] \
 #     [--pch | --no-pch] \
+#     [--keep-symbols] \
 #     [--jobs <N>] \
 #     [--work-dir <dir>]
 set -euo pipefail
@@ -34,6 +35,7 @@ GCSE_MEMORY_KB=""
 OPT_LEVEL="O2"
 BLOCK_ENTRY_HOOKS=0
 USE_PCH=0
+KEEP_SYMBOLS=0
 JOBS=$(nproc 2>/dev/null || echo 4)
 WORK_DIR=""
 KEEP_WORK=0
@@ -52,10 +54,11 @@ while [ "$#" -gt 0 ]; do
     --no-block-entry-hooks) BLOCK_ENTRY_HOOKS=0; shift ;;
     --pch) USE_PCH=1; shift ;;
     --no-pch) USE_PCH=0; shift ;;
+    --keep-symbols) KEEP_SYMBOLS=1; shift ;;
     --jobs|-j) JOBS=$2; shift 2 ;;
     --work-dir) WORK_DIR=$2; KEEP_WORK=1; shift 2 ;;
     -h|--help)
-      sed -n '2,23p' "$0"
+      sed -n '2,24p' "$0"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -270,7 +273,7 @@ COMPILE_ONE="$WORK_DIR/compile_shard.sh"
 chmod +x "$COMPILE_ONE"
 
 echo "Compiling $SHARD_COUNT generated C++ unit(s) (largest-first, pch=$USE_PCH) with $JOBS worker(s)..."
-xargs -P "$JOBS" -n 1 "$COMPILE_ONE" < "$SHARD_LIST"
+tr '\n' '\0' < "$SHARD_LIST" | xargs -0 -P "$JOBS" -n 1 "$COMPILE_ONE"
 
 GEN_OBJS=()
 while IFS= read -r src; do
@@ -286,11 +289,17 @@ cat > "$WORK_DIR/eh_end.S" <<'ASM'
 ASM
 "$CC" -march=armv8-a+crc+crypto -fPIC -c "$WORK_DIR/eh_end.S" -o "$WORK_DIR/obj/eh_end.o"
 
-# 4. Link ET_DYN shared object with 4 KiB page separation and GC sections.
+# 4. Link ET_DYN shared object with 4 KiB page separation, GC sections, and
+# stripped non-allocated .symtab/.strtab (SwitchElfModule uses .dynsym/.dynstr).
+LINK_STRIP_FLAGS=()
+if [ "$KEEP_SYMBOLS" -eq 0 ]; then
+  LINK_STRIP_FLAGS+=(-Wl,-s)
+fi
 echo "Linking $OUT_SO..."
 "$CXX" -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft "-${OPT_LEVEL}" -fPIC \
   -nostdlib -shared -Wl,-Bsymbolic -Wl,--gc-sections \
   -Wl,-z,max-page-size=0x1000 -Wl,-z,separate-code \
+  "${LINK_STRIP_FLAGS[@]}" \
   "${SUPPORT_OBJS[@]}" "${GEN_OBJS[@]}" "$WORK_DIR/obj/eh_end.o" \
   -o "$OUT_SO"
 

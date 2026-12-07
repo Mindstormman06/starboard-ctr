@@ -541,7 +541,7 @@ std::string ResolveSwitchSelfNroPath(std::string_view argv0) {
         return kDefaultNroPath;
     }
     for (unsigned char c : argv0) {
-        if (c <= 0x1FU || c >= 0x7FU || c == '\\') {
+        if (c <= 0x1FU || c >= 0x7FU || c == '\\' || c == '"') {
             return kDefaultNroPath;
         }
     }
@@ -552,6 +552,42 @@ std::string ResolveSwitchSelfNroPath(std::string_view argv0) {
         return std::string("sdmc:") + std::string(argv0);
     }
     return kDefaultNroPath;
+}
+
+bool IsSwitchHttpsRedirectStatus(long httpStatus) noexcept {
+    return httpStatus == 301L || httpStatus == 302L || httpStatus == 303L ||
+           httpStatus == 307L || httpStatus == 308L;
+}
+
+bool ValidateSwitchRedirectTarget(long httpStatus,
+                                  std::string_view redirectUrl,
+                                  std::string& nextUrl,
+                                  std::string* error) {
+    nextUrl.clear();
+    if (!IsSwitchHttpsRedirectStatus(httpStatus)) {
+        return SetError(error, "HTTP status is not a supported redirect");
+    }
+    if (redirectUrl.empty()) {
+        return SetError(error, "HTTPS redirect response had no Location URL");
+    }
+    if (!ValidateSwitchReleaseUrl(redirectUrl)) {
+        return SetError(error, "HTTPS redirect left allowed GitHub release hosts");
+    }
+    nextUrl.assign(redirectUrl);
+    return true;
+}
+
+std::string FormatSwitchNextLoadArgv(std::string_view nroPath) {
+    if (nroPath.find(' ') == std::string_view::npos &&
+        nroPath.find('\t') == std::string_view::npos) {
+        return std::string(nroPath);
+    }
+    std::string quoted;
+    quoted.reserve(nroPath.size() + 2U);
+    quoted.push_back('"');
+    quoted.append(nroPath);
+    quoted.push_back('"');
+    return quoted;
 }
 
 SwitchUpdaterUiController::SwitchUpdaterUiController(SwitchInstalledVersion installed,
@@ -740,19 +776,27 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
 namespace {
 
 constexpr uint64_t kMaxManifestBytes = 64ULL * 1024ULL;
+constexpr int kMaxHttpsRedirects = 5;
 
 struct CurlBufferState {
+    CURL* Curl = nullptr;
     std::vector<uint8_t>* Buffer = nullptr;
     uint64_t MaxBytes = 0U;
     uint64_t ExpectedTotal = 0U;
     SwitchUpdateProgressCallback Progress = nullptr;
     void* ProgressUser = nullptr;
+    const std::atomic<bool>* CancelFlag = nullptr;
     bool Overflowed = false;
+    bool Cancelled = false;
 };
 
 size_t CurlWriteBytesCallback(char* ptr, size_t size, size_t nmemb, void* userdata) noexcept {
     auto* state = static_cast<CurlBufferState*>(userdata);
-    if (state == nullptr || state->Buffer == nullptr) {
+    if (state == nullptr || state->Buffer == nullptr || state->Curl == nullptr) {
+        return 0U;
+    }
+    if (state->CancelFlag != nullptr && state->CancelFlag->load(std::memory_order_acquire)) {
+        state->Cancelled = true;
         return 0U;
     }
     if (size != 0U && nmemb > std::numeric_limits<size_t>::max() / size) {
@@ -760,6 +804,13 @@ size_t CurlWriteBytesCallback(char* ptr, size_t size, size_t nmemb, void* userda
         return 0U;
     }
     const size_t chunk = size * nmemb;
+    // Discard HTTP 3xx redirect bodies (GitHub Releases 302 responses contain HTML)
+    // and non-200 error bodies so only the final 200 payload is buffered.
+    long httpCode = 0;
+    curl_easy_getinfo(state->Curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    if (httpCode != 200L) {
+        return chunk;
+    }
     if (chunk > state->MaxBytes || state->Buffer->size() > state->MaxBytes - chunk) {
         state->Overflowed = true;
         return 0U;
@@ -779,7 +830,10 @@ size_t CurlWriteBytesCallback(char* ptr, size_t size, size_t nmemb, void* userda
 }
 
 struct CurlFileState {
-    std::ofstream* Stream = nullptr;
+    CURL* Curl = nullptr;
+    const std::filesystem::path* DestPath = nullptr;
+    std::ofstream Stream;
+    bool Opened = false;
     uint64_t WrittenBytes = 0U;
     uint64_t MaxBytes = 0U;
     uint64_t ExpectedTotal = 0U;
@@ -801,7 +855,7 @@ int CurlXferInfoCancelCallback(void* clientp, curl_off_t, curl_off_t, curl_off_t
 
 size_t CurlWriteFileCallback(char* ptr, size_t size, size_t nmemb, void* userdata) noexcept {
     auto* state = static_cast<CurlFileState*>(userdata);
-    if (state == nullptr || state->Stream == nullptr) {
+    if (state == nullptr || state->Curl == nullptr || state->DestPath == nullptr) {
         return 0U;
     }
     if (state->CancelFlag != nullptr && state->CancelFlag->load(std::memory_order_acquire)) {
@@ -813,13 +867,32 @@ size_t CurlWriteFileCallback(char* ptr, size_t size, size_t nmemb, void* userdat
         return 0U;
     }
     const size_t chunk = size * nmemb;
+    // Ignore HTTP 3xx redirect HTML bodies and non-200 error pages without touching SD.
+    long httpCode = 0;
+    curl_easy_getinfo(state->Curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    if (httpCode != 200L) {
+        return chunk;
+    }
     if (chunk > state->MaxBytes || state->WrittenBytes > state->MaxBytes - chunk) {
         state->Overflowed = true;
         return 0U;
     }
+    if (!state->Opened) {
+        try {
+            state->Stream.open(*state->DestPath, std::ios::binary | std::ios::trunc);
+        } catch (...) {
+            state->WriteFailed = true;
+            return 0U;
+        }
+        if (!state->Stream) {
+            state->WriteFailed = true;
+            return 0U;
+        }
+        state->Opened = true;
+    }
     if (chunk > 0U) {
-        state->Stream->write(ptr, static_cast<std::streamsize>(chunk));
-        if (!(*state->Stream)) {
+        state->Stream.write(ptr, static_cast<std::streamsize>(chunk));
+        if (!state->Stream) {
             state->WriteFailed = true;
             return 0U;
         }
@@ -865,9 +938,12 @@ void ConfigureGitHubCurl(CURL* curl,
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
+    // Follow redirects manually so every hop is validated against the GitHub
+    // allowlist BEFORE connecting and 302 HTML bodies can never mix into payloads.
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 30L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSeconds);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     if (cancelFlag != nullptr) {
@@ -899,50 +975,75 @@ bool FetchGitHubHttpsBytes(std::string_view url,
     if (!InitSwitchCurlGlobal(error)) {
         return false;
     }
-    CURL* curl = curl_easy_init();
-    if (curl == nullptr) {
-        return SetError(error, "curl_easy_init failed");
-    }
-    if (expectedTotal > 0U && expectedTotal <= maxBytes) {
-        out.reserve(static_cast<size_t>(expectedTotal));
-    }
-    CurlBufferState state{&out, maxBytes, expectedTotal, progress, progressUser, false};
-    const std::string urlStr(url);
-    ConfigureGitHubCurl(curl, urlStr, 30L, cancelFlag);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteBytesCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
 
-    const CURLcode rc = curl_easy_perform(curl);
-    long httpCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-    const char* effectiveUrl = nullptr;
-    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effectiveUrl);
-    const bool effectiveAllowed =
-        effectiveUrl != nullptr && ValidateSwitchReleaseUrl(effectiveUrl);
-    curl_easy_cleanup(curl);
+    std::string currentUrl(url);
+    for (int hop = 0; hop <= kMaxHttpsRedirects; ++hop) {
+        if (!ValidateSwitchReleaseUrl(currentUrl)) {
+            out.clear();
+            return SetError(error, "HTTPS redirect left allowed GitHub release hosts");
+        }
+        if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire)) {
+            out.clear();
+            return SetError(error, "update cancelled");
+        }
+        out.clear();
+        if (expectedTotal > 0U && expectedTotal <= maxBytes) {
+            out.reserve(static_cast<size_t>(expectedTotal));
+        }
 
-    if (rc == CURLE_ABORTED_BY_CALLBACK ||
-        (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire))) {
-        out.clear();
-        return SetError(error, "update cancelled");
+        CURL* curl = curl_easy_init();
+        if (curl == nullptr) {
+            out.clear();
+            return SetError(error, "curl_easy_init failed");
+        }
+        CurlBufferState state{
+            curl, &out, maxBytes, expectedTotal, progress, progressUser, cancelFlag, false, false};
+        ConfigureGitHubCurl(curl, currentUrl, 30L, cancelFlag);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteBytesCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+
+        const CURLcode rc = curl_easy_perform(curl);
+        long httpCode = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+        const char* redirectUrl = nullptr;
+        curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirectUrl);
+        const std::string redirectCopy = redirectUrl != nullptr ? std::string(redirectUrl) : std::string();
+        curl_easy_cleanup(curl);
+
+        if (state.Cancelled || rc == CURLE_ABORTED_BY_CALLBACK ||
+            (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire))) {
+            out.clear();
+            return SetError(error, "update cancelled");
+        }
+        if (state.Overflowed) {
+            out.clear();
+            return SetError(error, "HTTPS response exceeded maximum allowed size");
+        }
+        if (rc != CURLE_OK) {
+            out.clear();
+            return SetError(error, std::string("HTTPS request failed: ") + curl_easy_strerror(rc));
+        }
+        if (IsSwitchHttpsRedirectStatus(httpCode)) {
+            if (hop == kMaxHttpsRedirects) {
+                out.clear();
+                return SetError(error, "HTTPS request exceeded maximum redirect count");
+            }
+            std::string nextUrl;
+            if (!ValidateSwitchRedirectTarget(httpCode, redirectCopy, nextUrl, error)) {
+                out.clear();
+                return false;
+            }
+            currentUrl = std::move(nextUrl);
+            continue;
+        }
+        if (httpCode != 200L) {
+            out.clear();
+            return SetError(error, "HTTPS request returned status " + std::to_string(httpCode));
+        }
+        return true;
     }
-    if (state.Overflowed) {
-        out.clear();
-        return SetError(error, "HTTPS response exceeded maximum allowed size");
-    }
-    if (rc != CURLE_OK) {
-        out.clear();
-        return SetError(error, std::string("HTTPS request failed: ") + curl_easy_strerror(rc));
-    }
-    if (httpCode != 200L) {
-        out.clear();
-        return SetError(error, "HTTPS request returned status " + std::to_string(httpCode));
-    }
-    if (!effectiveAllowed) {
-        out.clear();
-        return SetError(error, "HTTPS redirect left allowed GitHub release hosts");
-    }
-    return true;
+    out.clear();
+    return SetError(error, "HTTPS request exceeded maximum redirect count");
 }
 
 bool DownloadGitHubHttpsToFile(std::string_view url,
@@ -974,68 +1075,94 @@ bool DownloadGitHubHttpsToFile(std::string_view url,
         }
     }
 
-    std::ofstream out(destPath, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        return SetError(error, "could not open staged file: " + destPath.string());
-    }
+    std::string currentUrl(url);
+    for (int hop = 0; hop <= kMaxHttpsRedirects; ++hop) {
+        if (!ValidateSwitchReleaseUrl(currentUrl)) {
+            return SetError(error, "HTTPS redirect left allowed GitHub release hosts");
+        }
+        if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire)) {
+            return SetError(error, "update cancelled");
+        }
 
-    CURL* curl = curl_easy_init();
-    if (curl == nullptr) {
-        out.close();
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, "curl_easy_init failed");
-    }
+        CURL* curl = curl_easy_init();
+        if (curl == nullptr) {
+            return SetError(error, "curl_easy_init failed");
+        }
 
-    CurlFileState state{
-        &out, 0U, expectedSize, expectedSize, progress, progressUser, cancelFlag, false, false, false};
-    const std::string urlStr(url);
-    ConfigureGitHubCurl(curl, urlStr, 180L, cancelFlag);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteFileCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+        CurlFileState state{};
+        state.Curl = curl;
+        state.DestPath = &destPath;
+        state.MaxBytes = expectedSize;
+        state.ExpectedTotal = expectedSize;
+        state.Progress = progress;
+        state.ProgressUser = progressUser;
+        state.CancelFlag = cancelFlag;
 
-    const CURLcode rc = curl_easy_perform(curl);
-    long httpCode = 0;
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
-    const char* effectiveUrl = nullptr;
-    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effectiveUrl);
-    const bool effectiveAllowed =
-        effectiveUrl != nullptr && ValidateSwitchReleaseUrl(effectiveUrl);
-    curl_easy_cleanup(curl);
+        ConfigureGitHubCurl(curl, currentUrl, 180L, cancelFlag);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteFileCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
 
-    out.flush();
-    const bool streamOk = static_cast<bool>(out);
-    out.close();
+        const CURLcode rc = curl_easy_perform(curl);
+        long httpCode = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+        const char* redirectUrl = nullptr;
+        curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &redirectUrl);
+        const std::string redirectCopy = redirectUrl != nullptr ? std::string(redirectUrl) : std::string();
+        curl_easy_cleanup(curl);
 
-    if (state.Cancelled || rc == CURLE_ABORTED_BY_CALLBACK ||
-        (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire))) {
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, "update cancelled");
+        bool streamOk = true;
+        if (state.Opened) {
+            state.Stream.flush();
+            streamOk = static_cast<bool>(state.Stream);
+            state.Stream.close();
+        }
+
+        auto cleanupPart = [&]() {
+            if (state.Opened) {
+                std::filesystem::remove(destPath, ec);
+            }
+        };
+
+        if (state.Cancelled || rc == CURLE_ABORTED_BY_CALLBACK ||
+            (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire))) {
+            cleanupPart();
+            return SetError(error, "update cancelled");
+        }
+        if (state.WriteFailed || !streamOk) {
+            cleanupPart();
+            return SetError(error, "failed writing downloaded NRO to SD card");
+        }
+        if (state.Overflowed) {
+            cleanupPart();
+            return SetError(error, "downloaded NRO exceeded manifest size");
+        }
+        if (rc != CURLE_OK) {
+            cleanupPart();
+            return SetError(error, std::string("HTTPS download failed: ") + curl_easy_strerror(rc));
+        }
+        if (IsSwitchHttpsRedirectStatus(httpCode)) {
+            cleanupPart();
+            if (hop == kMaxHttpsRedirects) {
+                return SetError(error, "HTTPS download exceeded maximum redirect count");
+            }
+            std::string nextUrl;
+            if (!ValidateSwitchRedirectTarget(httpCode, redirectCopy, nextUrl, error)) {
+                return false;
+            }
+            currentUrl = std::move(nextUrl);
+            continue;
+        }
+        if (httpCode != 200L) {
+            cleanupPart();
+            return SetError(error, "HTTPS download returned status " + std::to_string(httpCode));
+        }
+        if (!state.Opened || state.WrittenBytes != expectedSize) {
+            cleanupPart();
+            return SetError(error, "downloaded NRO size does not match release manifest");
+        }
+        return true;
     }
-    if (state.WriteFailed || !streamOk) {
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, "failed writing downloaded NRO to SD card");
-    }
-    if (state.Overflowed) {
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, "downloaded NRO exceeded manifest size");
-    }
-    if (rc != CURLE_OK) {
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, std::string("HTTPS download failed: ") + curl_easy_strerror(rc));
-    }
-    if (httpCode != 200L) {
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, "HTTPS download returned status " + std::to_string(httpCode));
-    }
-    if (!effectiveAllowed) {
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, "HTTPS redirect left allowed GitHub release hosts");
-    }
-    if (state.WrittenBytes != expectedSize) {
-        std::filesystem::remove(destPath, ec);
-        return SetError(error, "downloaded NRO size does not match release manifest");
-    }
-    return true;
+    return SetError(error, "HTTPS download exceeded maximum redirect count");
 }
 
 } // namespace
@@ -1079,7 +1206,13 @@ bool ScheduleSwitchNroReload(const char* nroPath, std::string* error) noexcept {
     if (!envHasNextLoad()) {
         return SetError(error, "Homebrew Loader does not support automatic relaunch; please reopen manually");
     }
-    const Result rc = envSetNextLoad(nroPath, nroPath);
+    std::string argvStr;
+    try {
+        argvStr = FormatSwitchNextLoadArgv(nroPath);
+    } catch (...) {
+        return SetError(error, "out of memory formatting reload arguments");
+    }
+    const Result rc = envSetNextLoad(nroPath, argvStr.c_str());
     if (R_FAILED(rc)) {
         return SetError(error, "envSetNextLoad failed");
     }

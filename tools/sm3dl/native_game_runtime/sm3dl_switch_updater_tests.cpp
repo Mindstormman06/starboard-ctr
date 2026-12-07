@@ -355,6 +355,48 @@ int main() {
 
             std::filesystem::remove_all(streamDir);
         }
+
+        // 7. Redirect status/target validation & space-safe envSetNextLoad argv formatting.
+        {
+            Require(IsSwitchHttpsRedirectStatus(301L), "301 is redirect");
+            Require(IsSwitchHttpsRedirectStatus(302L), "302 is redirect");
+            Require(IsSwitchHttpsRedirectStatus(303L), "303 is redirect");
+            Require(IsSwitchHttpsRedirectStatus(307L), "307 is redirect");
+            Require(IsSwitchHttpsRedirectStatus(308L), "308 is redirect");
+            Require(!IsSwitchHttpsRedirectStatus(200L), "200 is not redirect");
+            Require(!IsSwitchHttpsRedirectStatus(304L), "304 is not redirect");
+            Require(!IsSwitchHttpsRedirectStatus(404L), "404 is not redirect");
+
+            std::string nextUrl;
+            Require(ValidateSwitchRedirectTarget(
+                        302L, "https://objects.githubusercontent.com/github-production-release-asset/sm3dl.nro",
+                        nextUrl, &err),
+                    "accept GitHub CDN redirect: " + err);
+            Require(nextUrl == "https://objects.githubusercontent.com/github-production-release-asset/sm3dl.nro",
+                    "redirect nextUrl preserved");
+            Require(ValidateSwitchRedirectTarget(
+                        302L, "https://release-assets.githubusercontent.com/r/sm3dl.nro", nextUrl, &err),
+                    "accept release-assets redirect: " + err);
+            Require(!ValidateSwitchRedirectTarget(302L, "https://evil.example.com/sm3dl.nro", nextUrl, &err),
+                    "reject off-host redirect before connecting");
+            Require(nextUrl.empty(), "rejected redirect leaves nextUrl empty");
+            Require(!ValidateSwitchRedirectTarget(302L, "http://github.com/a/b/sm3dl.nro", nextUrl, &err),
+                    "reject HTTP downgrade redirect");
+            Require(!ValidateSwitchRedirectTarget(302L, "", nextUrl, &err),
+                    "reject empty Location redirect");
+            Require(!ValidateSwitchRedirectTarget(200L, "https://github.com/a/b/sm3dl.nro", nextUrl, &err),
+                    "reject non-redirect status");
+
+            Require(FormatSwitchNextLoadArgv("sdmc:/switch/sm3dl/sm3dl.nro") ==
+                        "sdmc:/switch/sm3dl/sm3dl.nro",
+                    "no spaces left unquoted");
+            Require(FormatSwitchNextLoadArgv("sdmc:/switch/Super Mario 3D Land/sm3dl.nro") ==
+                        "\"sdmc:/switch/Super Mario 3D Land/sm3dl.nro\"",
+                    "spaces wrapped in double quotes for envSetNextLoad");
+            Require(ResolveSwitchSelfNroPath("sdmc:/switch/bad\"quote/sm3dl.nro") ==
+                        "sdmc:/switch/sm3dl/sm3dl.nro",
+                    "reject embedded double quote in argv0");
+        }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

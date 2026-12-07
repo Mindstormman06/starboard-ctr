@@ -919,9 +919,13 @@ void DrawMenu(State& state, float width, float height) {
         }
 #endif
         if (note != nullptr) {
-            const float noteWidth = TextWidth(BodyFont(fonts), noteSize, note);
-            DrawBodyText(list, fonts, noteSize,
-                         ImVec2(std::round((width - noteWidth) * 0.5F), y + (noteBand - noteSize) * 0.5F), kText,
+            const float rawNoteWidth = TextWidth(BodyFont(fonts), noteSize, note);
+            const float maxNoteWidth = std::max(1.0F, panelWidth - margin * 1.5F);
+            const float fittedNoteSize =
+                rawNoteWidth > maxNoteWidth ? std::max(10.0F, noteSize * (maxNoteWidth / rawNoteWidth)) : noteSize;
+            const float noteWidth = TextWidth(BodyFont(fonts), fittedNoteSize, note);
+            DrawBodyText(list, fonts, fittedNoteSize,
+                         ImVec2(std::round((width - noteWidth) * 0.5F), y + (noteBand - fittedNoteSize) * 0.5F), kText,
                          note);
         }
     }
