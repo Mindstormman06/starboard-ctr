@@ -2,9 +2,6 @@
 # kit/inside.sh DUMP OUT: the whole build, inside the kit's container (kit/build.sh starts it).
 # Writes OUT/sd/switch/sm3dl/ (copy OUT/sd/switch to the SD card's switch folder) and keeps its
 # work in OUT/.work (delete it to start from scratch; a second run reuses what it can).
-# Release flags without -g (devkitPro's default has it): debug information for the 326 MB of
-# generated code made a large shard take 367 s instead of 145 s and 14.6 MB instead of 1.1 MB;
-# GCC's code is the same with and without it, and the symbol names stay for crash reports.
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DUMP=$1; OUT=${2%/}; OUT=${OUT:-/}; JOBS=${JOBS:-$(nproc)}
@@ -27,11 +24,7 @@ python3 -E -s "$A32/discover_functions.py" --code "$W/game/code.bin" --exheader 
   --selection-output "$W/functions.json" > "$W/discover.log"
 
 step "3/7 Translating the game's code to C++ ($JOBS jobs)"
-valid_profile_bundle() {
-  [ -d "$1/gcda" ] && [ -f "$1/hot-functions.txt" ] && compgen -G "$1/gcda/*.gcda" > /dev/null
-}
-
-PGO_URL="" PGO_SHA256="" PGO_GEN_SHA256="" PGO_GCC=""
+PGO_GEN_SHA256="" PGO_GCC=""
 # The compiler the profile and the prebuilt runtime must have been made with: GCC's counter files
 # do not apply across compiler versions, and the toolchain image is brought up to date when built.
 GCC_NOW=$(aarch64-none-elf-gcc -dumpfullversion 2>/dev/null || true)
@@ -40,106 +33,17 @@ if [ -f "$REPO/kit/profile/profile.json" ]; then
   mapfile -t _pgo_meta < <(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
-print(d.get("archive_url", ""))
-print(d.get("archive_sha256", ""))
 print(d.get("generated_sha256", ""))
 print(d.get("gcc_version", ""))
 PY
   )
-  PGO_URL=${_pgo_meta[0]:-}
-  PGO_SHA256=${_pgo_meta[1]:-}
-  PGO_GEN_SHA256=${_pgo_meta[2]:-}
-  PGO_GCC=${_pgo_meta[3]:-}
+  PGO_GEN_SHA256=${_pgo_meta[0]:-}
+  PGO_GCC=${_pgo_meta[1]:-}
 fi
 
-PROFILE_BUNDLE=""
-if [ -n "${PROFILE_DIR:-}" ]; then
-  if valid_profile_bundle "$PROFILE_DIR"; then
-    PROFILE_BUNDLE="$PROFILE_DIR"
-    echo "  Using local PGO profile folder: $PROFILE_BUNDLE"
-  else
-    echo "  Warning: PROFILE_DIR does not contain gcda/*.gcda and hot-functions.txt: $PROFILE_DIR" >&2
-  fi
-elif [ -n "${PROFILE_ARCHIVE:-}" ] && [ -f "$PROFILE_ARCHIVE" ]; then
-  ARCH_SHA=$(sha256sum "$PROFILE_ARCHIVE" | awk '{print $1}')
-  if valid_profile_bundle "$W/pgo-profile" && [ "$(cat "$W/pgo-profile/.archive-sha256" 2>/dev/null || true)" = "$ARCH_SHA" ]; then
-    PROFILE_BUNDLE="$W/pgo-profile"
-    echo "  Reusing unpacked local PGO profile archive."
-  else
-    rm -rf "$W/pgo-profile.tmp"; mkdir -p "$W/pgo-profile.tmp"
-    if zstd -d -c "$PROFILE_ARCHIVE" | tar -C "$W/pgo-profile.tmp" -xf - && valid_profile_bundle "$W/pgo-profile.tmp"; then
-      printf '%s\n' "$ARCH_SHA" > "$W/pgo-profile.tmp/.archive-sha256"
-      rm -rf "$W/pgo-profile"; mv "$W/pgo-profile.tmp" "$W/pgo-profile"
-      PROFILE_BUNDLE="$W/pgo-profile"
-      echo "  Unpacked local PGO profile archive."
-    else
-      rm -rf "$W/pgo-profile.tmp"
-      echo "  Warning: failed to unpack PROFILE_ARCHIVE: $PROFILE_ARCHIVE" >&2
-    fi
-  fi
-elif valid_profile_bundle "$REPO/kit/profile"; then
-  PROFILE_BUNDLE="$REPO/kit/profile"
-elif [ -z "${PROFILE_URL:-}" ] && valid_profile_bundle "$W/pgo-profile" && \
-     { [ -z "$PGO_SHA256" ] || [ "$(cat "$W/pgo-profile/.archive-sha256" 2>/dev/null || true)" = "$PGO_SHA256" ]; }; then
-  PROFILE_BUNDLE="$W/pgo-profile"
-  echo "  Reusing cached PGO profile."
-else
-  DL_PGO_URL="" DL_PGO_SHA256=""
-  if [ -n "${PROFILE_URL:-}" ]; then
-    DL_PGO_URL="$PROFILE_URL"
-    DL_PGO_SHA256="${PROFILE_SHA256:-}"
-  elif [ -n "$PGO_URL" ] && [ -n "$PGO_SHA256" ]; then
-    DL_PGO_URL="$PGO_URL"
-    DL_PGO_SHA256="$PGO_SHA256"
-  fi
-  if [ -n "$DL_PGO_URL" ]; then
-    echo "  Fetching verified PGO profile archive..."
-    PGO_FETCH_OK=1
-    if [ -f "$W/pgo-profile.tar.zst" ] && [ -n "$DL_PGO_SHA256" ] && \
-       printf '%s  %s\n' "$DL_PGO_SHA256" "$W/pgo-profile.tar.zst" | sha256sum -c --status -; then
-      echo "  Using cached PGO profile archive."
-    else
-      rm -f "$W/pgo-profile.tar.zst.part"
-      if curl -fsSL --retry 3 --connect-timeout 15 -o "$W/pgo-profile.tar.zst.part" "$DL_PGO_URL"; then
-        if [ -n "$DL_PGO_SHA256" ]; then
-          if printf '%s  %s\n' "$DL_PGO_SHA256" "$W/pgo-profile.tar.zst.part" | sha256sum -c --status -; then
-            mv "$W/pgo-profile.tar.zst.part" "$W/pgo-profile.tar.zst"
-          else
-            echo "  PGO profile archive checksum mismatch." >&2
-            rm -f "$W/pgo-profile.tar.zst.part"
-            PGO_FETCH_OK=0
-          fi
-        else
-          mv "$W/pgo-profile.tar.zst.part" "$W/pgo-profile.tar.zst"
-        fi
-      else
-        echo "  Could not download PGO profile archive." >&2
-        rm -f "$W/pgo-profile.tar.zst.part"
-        PGO_FETCH_OK=0
-      fi
-    fi
-    if [ "$PGO_FETCH_OK" = "1" ]; then
-      rm -rf "$W/pgo-profile.tmp"; mkdir -p "$W/pgo-profile.tmp"
-      if zstd -d -c "$W/pgo-profile.tar.zst" | tar -C "$W/pgo-profile.tmp" -xf - && \
-         valid_profile_bundle "$W/pgo-profile.tmp"; then
-        sha256sum "$W/pgo-profile.tar.zst" | awk '{print $1}' > "$W/pgo-profile.tmp/.archive-sha256"
-        rm -rf "$W/pgo-profile"; mv "$W/pgo-profile.tmp" "$W/pgo-profile"
-        PROFILE_BUNDLE="$W/pgo-profile"
-        echo "  Verified PGO profile archive."
-      else
-        rm -rf "$W/pgo-profile.tmp"
-      fi
-    fi
-  fi
-fi
-
-if [ -z "$PROFILE_BUNDLE" ] && [ "${KIT_ALLOW_NO_PROFILE:-0}" != "1" ]; then
-  echo "profile: PGO profile archive is not available." >&2
-  echo "The game code would be about twice as slow without it. Configure archive_url in" >&2
-  echo "kit/profile/profile.json, pass PROFILE_ARCHIVE=/path/to/sm3dl-pgo-profile.tar.zst" >&2
-  echo "(or PROFILE_DIR=...), or set KIT_ALLOW_NO_PROFILE=1 to build without it." >&2
-  exit 1
-fi
+"$REPO/kit/fetch-release-files.sh" profile "$REPO" "$W" "$W/.profile-bundle.path"
+PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
+rm -f "$W/.profile-bundle.path"
 
 # The options of the training build the profile was made with (kit/profile/profile.json).
 mapfile -t GEN_OPTIONS < <(python3 -I - "$REPO/kit/profile/profile.json" "$PROFILE_BUNDLE" <<'PY'
@@ -217,127 +121,9 @@ fi
 
 step "4/7 Preparing the Switch runtime"
 EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
-verify_prebuilt_dir() {
-  python3 -I - "$1" "$EXPECTED_FP" "${PREBUILT_IGNORE_FINGERPRINT:-0}" "$GXX_NOW" <<'PY'
-import json, sys
-from pathlib import Path
-
-root, expected_fp, ignore_fp = Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "1"
-compiler_now = sys.argv[4]
-manifest_path = root / "manifest.json"
-if not manifest_path.is_file():
-    raise SystemExit(1)
-try:
-    m = json.loads(manifest_path.read_text(encoding="utf-8"))
-except Exception:
-    raise SystemExit(1)
-if m.get("format") != "sm3dl_switch_prebuilt_runtime_v1":
-    raise SystemExit(1)
-if not ignore_fp and m.get("runtime_fingerprint") != expected_fp:
-    raise SystemExit(1)
-# Made with another compiler version (the toolchain image is brought up to date when built):
-# build the runtime from source instead of linking objects of two compilers.
-if m.get("compiler_version") and compiler_now and m["compiler_version"] != compiler_now:
-    raise SystemExit(1)
-if not (root / m.get("unwind_obj", "")).is_file():
-    raise SystemExit(1)
-libs = m.get("libraries", [])
-if not libs:
-    raise SystemExit(1)
-for rel in libs:
-    if not (root / rel).is_file():
-        raise SystemExit(1)
-PY
-}
-
-PREBUILT=""
-if [ "${NO_PREBUILT:-0}" = "1" ]; then
-  echo "  Prebuilt runtime disabled (NO_PREBUILT=1); building runtime from source."
-elif [ -n "${PREBUILT_DIR:-}" ]; then
-  if verify_prebuilt_dir "$PREBUILT_DIR"; then
-    PREBUILT="$PREBUILT_DIR"
-    echo "  Using local prebuilt Switch runtime: $PREBUILT"
-  else
-    echo "  Local PREBUILT_DIR does not match this runtime revision or compiler; building from source."
-  fi
-else
-  if verify_prebuilt_dir "$W/prebuilt"; then
-    PREBUILT="$W/prebuilt"
-    echo "  Reusing cached prebuilt Switch runtime."
-  else
-    CFG_URL="" CFG_SHA256="" CFG_FP=""
-    if [ -f "$REPO/kit/prebuilt.json" ]; then
-      mapfile -t _cfg_meta < <(python3 -I - "$REPO/kit/prebuilt.json" <<'PY'
-import json, sys
-try:
-    d = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    d = {}
-print(d.get("url", ""))
-print(d.get("sha256", ""))
-print(d.get("runtime_fingerprint", ""))
-PY
-      )
-      CFG_URL=${_cfg_meta[0]:-}
-      CFG_SHA256=${_cfg_meta[1]:-}
-      CFG_FP=${_cfg_meta[2]:-}
-    fi
-    DL_URL="" DL_SHA256=""
-    if [ -n "${PREBUILT_URL:-}" ]; then
-      DL_URL="$PREBUILT_URL"
-      DL_SHA256="${PREBUILT_SHA256:-}"
-    elif [ -n "$CFG_URL" ] && [ -n "$CFG_SHA256" ]; then
-      if [ "${PREBUILT_IGNORE_FINGERPRINT:-0}" = "1" ] || [ "$CFG_FP" = "$EXPECTED_FP" ]; then
-        DL_URL="$CFG_URL"
-        DL_SHA256="$CFG_SHA256"
-      else
-        echo "  Configured prebuilt runtime matches an older source revision; building from source."
-      fi
-    fi
-
-    if [ -n "$DL_URL" ]; then
-      echo "  Fetching prebuilt Switch runtime archive..."
-      FETCH_OK=1
-      if [ -f "$W/prebuilt.tar.zst" ] && [ -n "$DL_SHA256" ] && \
-         printf '%s  %s\n' "$DL_SHA256" "$W/prebuilt.tar.zst" | sha256sum -c --status -; then
-        echo "  Using cached prebuilt archive."
-      else
-        rm -f "$W/prebuilt.tar.zst.part"
-        if curl -fsSL --retry 3 --connect-timeout 15 -o "$W/prebuilt.tar.zst.part" "$DL_URL"; then
-          if [ -n "$DL_SHA256" ]; then
-            if printf '%s  %s\n' "$DL_SHA256" "$W/prebuilt.tar.zst.part" | sha256sum -c --status -; then
-              mv "$W/prebuilt.tar.zst.part" "$W/prebuilt.tar.zst"
-            else
-              echo "  Prebuilt archive checksum mismatch; falling back to building from source."
-              rm -f "$W/prebuilt.tar.zst.part"
-              FETCH_OK=0
-            fi
-          else
-            mv "$W/prebuilt.tar.zst.part" "$W/prebuilt.tar.zst"
-          fi
-        else
-          echo "  Could not download prebuilt runtime; falling back to building from source."
-          rm -f "$W/prebuilt.tar.zst.part"
-          FETCH_OK=0
-        fi
-      fi
-      if [ "$FETCH_OK" = "1" ]; then
-        rm -rf "$W/prebuilt.tmp"; mkdir -p "$W/prebuilt.tmp"
-        if zstd -d -c "$W/prebuilt.tar.zst" | tar -C "$W/prebuilt.tmp" -xf - && \
-           verify_prebuilt_dir "$W/prebuilt.tmp"; then
-          rm -rf "$W/prebuilt"; mv "$W/prebuilt.tmp" "$W/prebuilt"
-          PREBUILT="$W/prebuilt"
-          echo "  Verified prebuilt Switch runtime."
-        else
-          echo "  Prebuilt runtime archive failed verification; falling back to building from source."
-          rm -rf "$W/prebuilt.tmp"
-        fi
-      fi
-    elif [ -z "$CFG_URL" ]; then
-      echo "  No prebuilt runtime configured yet; building runtime from source."
-    fi
-  fi
-fi
+"$REPO/kit/fetch-release-files.sh" prebuilt "$REPO" "$W" "$EXPECTED_FP" "$GXX_NOW" "$W/.prebuilt.path"
+PREBUILT=$(cat "$W/.prebuilt.path")
+rm -f "$W/.prebuilt.path"
 
 if [ -z "$PREBUILT" ]; then
   if [ ! -s "$W/uam/lib/libuam.a" ]; then
@@ -371,8 +157,6 @@ VERSION="0.1.0-${COMMIT:-local}"
 COMMON_CMAKE=(
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake"
   -DCMAKE_BUILD_TYPE=Release
-  -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG"
-  -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
   -DSM3DL_WHOLE_AOT_LEAN_STATS=ON
   -DSM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=OFF
   "${PROFILE_ARGS[@]}"

@@ -936,5 +936,265 @@ class SwitchReleaseManifestTests(unittest.TestCase):
             self.mod.audit_dump_free_elf(clean_elf)
 
 
+class FetchReleaseFilesTests(unittest.TestCase):
+    """Test kit/fetch-release-files.sh against a local http.server without a game dump."""
+
+    @staticmethod
+    def _make_tar_zst(src_dir: Path, out_archive: Path) -> str:
+        with subprocess.Popen(
+            ["tar", "-C", str(src_dir), "-cf", "-", "."],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as tar_cmd:
+            assert tar_cmd.stdout is not None and tar_cmd.stderr is not None
+            zstd_res = subprocess.run(
+                ["zstd", "-q", "-f", "-o", str(out_archive)],
+                stdin=tar_cmd.stdout,
+                capture_output=True,
+                check=False,
+            )
+            tar_cmd.stdout.close()
+            tar_err = tar_cmd.stderr.read()
+            tar_rc = tar_cmd.wait()
+        if tar_rc != 0 or zstd_res.returncode != 0:
+            raise RuntimeError(
+                f"tar/zstd failed: tar={tar_rc} ({tar_err!r}) zstd={zstd_res.returncode} ({zstd_res.stderr!r})"
+            )
+        return hashlib.sha256(out_archive.read_bytes()).hexdigest()
+
+    @staticmethod
+    def _start_http_server(root: Path):
+        import functools
+        import http.server
+        import threading
+
+        requests_log: list[str] = []
+
+        class CountingHandler(http.server.SimpleHTTPRequestHandler):
+            def do_GET(self) -> None:
+                requests_log.append(self.path)
+                super().do_GET()
+
+            def log_message(self, format: str, *args) -> None:
+                pass
+
+        handler = functools.partial(CountingHandler, directory=str(root))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread, requests_log
+
+    def _run_fetch(self, args: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+        import os
+
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": os.environ.get("HOME", "/tmp"),
+            "KIT_CURL_RETRIES": "0",
+            "KIT_CURL_CONNECT_TIMEOUT": "5",
+        }
+        if extra_env:
+            env.update(extra_env)
+        return subprocess.run(
+            ["bash", str(KIT_DIR / "fetch-release-files.sh"), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_profile_download_verify_cache_refresh_and_failures(self) -> None:
+        if not shutil.which("zstd") or not shutil.which("curl"):
+            self.skipTest("zstd and curl required; run inside sm3dl-kit:2")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            srv_root = tmp / "www"
+            srv_root.mkdir()
+
+            def make_profile_archive(name: str, marker: bytes) -> tuple[Path, str]:
+                src = tmp / f"src_{name}"
+                (src / "gcda").mkdir(parents=True)
+                (src / "gcda" / "shard_000.gcda").write_bytes(marker)
+                (src / "hot-functions.txt").write_text("0x00100000\n", encoding="utf-8")
+                arch = srv_root / name
+                return arch, self._make_tar_zst(src, arch)
+
+            _, sha1 = make_profile_archive("pgo-v1.tar.zst", b"GCDA_V1")
+            _, sha2 = make_profile_archive("pgo-v2.tar.zst", b"GCDA_V2")
+
+            server, thread, reqs = self._start_http_server(srv_root)
+            try:
+                base_url = f"http://127.0.0.1:{server.server_address[1]}"
+                fake_repo = tmp / "repo"
+                (fake_repo / "kit" / "profile").mkdir(parents=True)
+                profile_json = fake_repo / "kit" / "profile" / "profile.json"
+
+                def write_profile_json(url: str, sha: str) -> None:
+                    profile_json.write_text(
+                        json.dumps({"archive_url": url, "archive_sha256": sha}),
+                        encoding="utf-8",
+                    )
+
+                # 1. Good archive: downloaded once, verified, unpacked.
+                w_ok = tmp / "w_ok"
+                res_file = tmp / "res_ok.txt"
+                write_profile_json(f"{base_url}/pgo-v1.tar.zst", sha1)
+                r1 = self._run_fetch(["profile", str(fake_repo), str(w_ok), str(res_file)])
+                self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+                self.assertIn("Verified PGO profile archive.", r1.stdout)
+                self.assertEqual(res_file.read_text(encoding="utf-8"), str(w_ok / "pgo-profile"))
+                self.assertEqual((w_ok / "pgo-profile" / "gcda" / "shard_000.gcda").read_bytes(), b"GCDA_V1")
+                self.assertEqual(reqs, ["/pgo-v1.tar.zst"])
+
+                # 2. Second run: cached copy reused with zero HTTP requests.
+                reqs.clear()
+                r2 = self._run_fetch(["profile", str(fake_repo), str(w_ok), str(res_file)])
+                self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+                self.assertIn("Reusing cached PGO profile.", r2.stdout)
+                self.assertEqual(reqs, [], "second run must not re-download cached profile")
+
+                # 3. Changed archive_sha256: triggers a fresh download and replaces cached profile.
+                write_profile_json(f"{base_url}/pgo-v2.tar.zst", sha2)
+                r3 = self._run_fetch(["profile", str(fake_repo), str(w_ok), str(res_file)])
+                self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+                self.assertIn("Verified PGO profile archive.", r3.stdout)
+                self.assertEqual(reqs, ["/pgo-v2.tar.zst"])
+                self.assertEqual((w_ok / "pgo-profile" / "gcda" / "shard_000.gcda").read_bytes(), b"GCDA_V2")
+
+                # 4. Wrong SHA-256: refused and nothing left behind.
+                w_bad = tmp / "w_bad"
+                res_bad = tmp / "res_bad.txt"
+                write_profile_json(f"{base_url}/pgo-v1.tar.zst", "0" * 64)
+                r4 = self._run_fetch(["profile", str(fake_repo), str(w_bad), str(res_bad)])
+                self.assertNotEqual(r4.returncode, 0)
+                self.assertIn("PGO profile archive checksum mismatch.", r4.stderr)
+                self.assertIn("profile: PGO profile archive is not available.", r4.stderr)
+                for leftover in ("pgo-profile", "pgo-profile.tmp", "pgo-profile.tar.zst", "pgo-profile.tar.zst.part"):
+                    self.assertFalse((w_bad / leftover).exists(), f"leftover {leftover} after bad SHA-256")
+
+                # 5. HTTP 404: clean kit error message and nothing left behind.
+                w_404 = tmp / "w_404"
+                write_profile_json(f"{base_url}/missing.tar.zst", sha1)
+                r5 = self._run_fetch(["profile", str(fake_repo), str(w_404), str(res_bad)])
+                self.assertNotEqual(r5.returncode, 0)
+                self.assertIn("Could not download PGO profile archive.", r5.stderr)
+                self.assertIn("profile: PGO profile archive is not available.", r5.stderr)
+                for leftover in ("pgo-profile", "pgo-profile.tmp", "pgo-profile.tar.zst", "pgo-profile.tar.zst.part"):
+                    self.assertFalse((w_404 / leftover).exists(), f"leftover {leftover} after 404")
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_prebuilt_download_verify_cache_refresh_and_failures(self) -> None:
+        if not shutil.which("zstd") or not shutil.which("curl"):
+            self.skipTest("zstd and curl required; run inside sm3dl-kit:2")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            srv_root = tmp / "www"
+            srv_root.mkdir()
+            expected_fp = "a" * 64
+            gxx_now = "aarch64-none-elf-g++ (devkitA64 release 30) 16.1.0"
+
+            def make_prebuilt_archive(name: str, marker: bytes, *, compiler: str = gxx_now) -> tuple[Path, str]:
+                src = tmp / f"src_{name}"
+                (src / "obj").mkdir(parents=True)
+                (src / "lib").mkdir(parents=True)
+                (src / "obj" / "unwind-dw2-nogcs.o").write_bytes(b"OBJ")
+                (src / "lib" / "libtest.a").write_bytes(marker)
+                manifest = {
+                    "format": "sm3dl_switch_prebuilt_runtime_v1",
+                    "runtime_fingerprint": expected_fp,
+                    "compiler_version": compiler,
+                    "unwind_obj": "obj/unwind-dw2-nogcs.o",
+                    "libraries": ["lib/libtest.a"],
+                }
+                (src / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+                arch = srv_root / name
+                return arch, self._make_tar_zst(src, arch)
+
+            _, sha1 = make_prebuilt_archive("prebuilt-v1.tar.zst", b"LIB_V1")
+            _, sha2 = make_prebuilt_archive("prebuilt-v2.tar.zst", b"LIB_V2")
+            _, sha_old_gcc = make_prebuilt_archive(
+                "prebuilt-oldgcc.tar.zst",
+                b"LIB_OLD",
+                compiler="aarch64-none-elf-g++ (devkitA64 release 29) 15.2.0",
+            )
+
+            server, thread, reqs = self._start_http_server(srv_root)
+            try:
+                base_url = f"http://127.0.0.1:{server.server_address[1]}"
+                fake_repo = tmp / "repo"
+                (fake_repo / "kit").mkdir(parents=True)
+                prebuilt_json = fake_repo / "kit" / "prebuilt.json"
+
+                def write_prebuilt_json(url: str, sha: str, fp: str = expected_fp) -> None:
+                    prebuilt_json.write_text(
+                        json.dumps({"url": url, "sha256": sha, "runtime_fingerprint": fp}),
+                        encoding="utf-8",
+                    )
+
+                # 1. Good archive: downloaded once, verified, unpacked.
+                w_ok = tmp / "w_ok"
+                res_file = tmp / "res_ok.txt"
+                write_prebuilt_json(f"{base_url}/prebuilt-v1.tar.zst", sha1)
+                r1 = self._run_fetch(["prebuilt", str(fake_repo), str(w_ok), expected_fp, gxx_now, str(res_file)])
+                self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+                self.assertIn("Verified prebuilt Switch runtime.", r1.stdout)
+                self.assertEqual(res_file.read_text(encoding="utf-8"), str(w_ok / "prebuilt"))
+                self.assertEqual((w_ok / "prebuilt" / "lib" / "libtest.a").read_bytes(), b"LIB_V1")
+                self.assertEqual(reqs, ["/prebuilt-v1.tar.zst"])
+
+                # 2. Second run: cached copy reused with zero HTTP requests.
+                reqs.clear()
+                r2 = self._run_fetch(["prebuilt", str(fake_repo), str(w_ok), expected_fp, gxx_now, str(res_file)])
+                self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+                self.assertIn("Reusing cached prebuilt Switch runtime.", r2.stdout)
+                self.assertEqual(reqs, [], "second run must not re-download cached prebuilt runtime")
+
+                # 3. Changed sha256: triggers a fresh download and updates cached prebuilt runtime.
+                write_prebuilt_json(f"{base_url}/prebuilt-v2.tar.zst", sha2)
+                r3 = self._run_fetch(["prebuilt", str(fake_repo), str(w_ok), expected_fp, gxx_now, str(res_file)])
+                self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+                self.assertIn("Verified prebuilt Switch runtime.", r3.stdout)
+                self.assertEqual(reqs, ["/prebuilt-v2.tar.zst"])
+                self.assertEqual((w_ok / "prebuilt" / "lib" / "libtest.a").read_bytes(), b"LIB_V2")
+
+                # 4. Wrong SHA-256: refused, falls back cleanly, nothing left behind.
+                w_bad = tmp / "w_bad"
+                res_bad = tmp / "res_bad.txt"
+                write_prebuilt_json(f"{base_url}/prebuilt-v1.tar.zst", "f" * 64)
+                r4 = self._run_fetch(["prebuilt", str(fake_repo), str(w_bad), expected_fp, gxx_now, str(res_bad)])
+                self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+                self.assertIn("Prebuilt archive checksum mismatch; falling back to building from source.", r4.stderr)
+                self.assertEqual(res_bad.read_text(encoding="utf-8"), "")
+                for leftover in ("prebuilt", "prebuilt.tmp", "prebuilt.tar.zst", "prebuilt.tar.zst.part"):
+                    self.assertFalse((w_bad / leftover).exists(), f"leftover {leftover} after bad SHA-256")
+
+                # 5. HTTP 404: falls back cleanly with kit message, nothing left behind.
+                w_404 = tmp / "w_404"
+                write_prebuilt_json(f"{base_url}/missing-prebuilt.tar.zst", sha1)
+                r5 = self._run_fetch(["prebuilt", str(fake_repo), str(w_404), expected_fp, gxx_now, str(res_bad)])
+                self.assertEqual(r5.returncode, 0, r5.stdout + r5.stderr)
+                self.assertIn("Could not download prebuilt runtime; falling back to building from source.", r5.stderr)
+                self.assertEqual(res_bad.read_text(encoding="utf-8"), "")
+                for leftover in ("prebuilt", "prebuilt.tmp", "prebuilt.tar.zst", "prebuilt.tar.zst.part"):
+                    self.assertFalse((w_404 / leftover).exists(), f"leftover {leftover} after 404")
+
+                # 6. Mismatched compiler inside manifest.json: refused and cleaned up.
+                w_gcc = tmp / "w_gcc"
+                write_prebuilt_json(f"{base_url}/prebuilt-oldgcc.tar.zst", sha_old_gcc)
+                r6 = self._run_fetch(["prebuilt", str(fake_repo), str(w_gcc), expected_fp, gxx_now, str(res_bad)])
+                self.assertEqual(r6.returncode, 0, r6.stdout + r6.stderr)
+                self.assertIn("Prebuilt runtime archive failed verification; falling back to building from source.", r6.stderr)
+                self.assertEqual(res_bad.read_text(encoding="utf-8"), "")
+                for leftover in ("prebuilt", "prebuilt.tmp", "prebuilt.tar.zst", "prebuilt.tar.zst.part"):
+                    self.assertFalse((w_gcc / leftover).exists(), f"leftover {leftover} after compiler mismatch")
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()
