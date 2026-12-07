@@ -272,6 +272,89 @@ int main() {
                         manualSnap.NoteText.find("Homebrew Menu") != std::string::npos,
                     "OnReloadUnavailable shows manual relaunch note");
         }
+
+        // 8. Multi-chunk streaming disk verification (including ASET magic
+        //    straddling the 64 KiB read boundary) and FinalizeStagedNroFile.
+        {
+            const auto streamDir = std::filesystem::temp_directory_path() / "sm3dl_updater_stream_dir";
+            std::filesystem::remove_all(streamDir);
+            std::filesystem::create_directories(streamDir);
+
+            // Header size = 65534 -> ASET at [65534..65538) straddles 64 KiB (65536).
+            auto largeNro = BuildFakeNro(65534U, 0x3CU);
+            for (size_t i = 0x20U; i < largeNro.size(); ++i) {
+                largeNro[i] = static_cast<uint8_t>((i * 131U + 17U) & 0xFFU);
+            }
+            largeNro.insert(largeNro.end(), {'A', 'S', 'E', 'T'});
+            for (size_t i = 0U; i < 70000U; ++i) {
+                largeNro.push_back(static_cast<uint8_t>((i * 29U + 7U) & 0xFFU));
+            }
+            SwitchReleaseManifest largeManifest = manifest;
+            largeManifest.NroSize = largeNro.size();
+            largeManifest.NroSha256 = ComputeSha256Hex(largeNro);
+
+            const auto targetPath = streamDir / "sm3dl.nro";
+            const auto partPath = streamDir / "sm3dl.nro.part";
+            const auto origNro = BuildFakeNro(512U, 0x22U);
+            {
+                std::ofstream f(targetPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(origNro.data()),
+                        static_cast<std::streamsize>(origNro.size()));
+            }
+            {
+                std::ofstream f(partPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(largeNro.data()),
+                        static_cast<std::streamsize>(largeNro.size()));
+            }
+            Require(VerifyNroFileOnDisk(partPath, largeManifest, &err),
+                    "streaming VerifyNroFileOnDisk with boundary-straddling ASET: " + err);
+            Require(FinalizeStagedNroFile(partPath, targetPath, largeManifest, &err),
+                    "FinalizeStagedNroFile multi-chunk swap: " + err);
+            Require(!std::filesystem::exists(partPath), "staged .part removed after finalize");
+            Require(std::filesystem::file_size(targetPath) == largeNro.size(),
+                    "target NRO has finalized multi-chunk size");
+
+            // Corrupt the boundary-straddling ASET byte ('T' in chunk 1) and ensure
+            // FinalizeStagedNroFile rejects, deletes .part, and leaves target intact.
+            auto badAsetLarge = largeNro;
+            badAsetLarge[65537U] = 'X';
+            SwitchReleaseManifest badAsetManifest = largeManifest;
+            badAsetManifest.NroSha256 = ComputeSha256Hex(badAsetLarge);
+            {
+                std::ofstream f(partPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(badAsetLarge.data()),
+                        static_cast<std::streamsize>(badAsetLarge.size()));
+            }
+            Require(!FinalizeStagedNroFile(partPath, targetPath, badAsetManifest, &err),
+                    "reject boundary-straddling bad ASET magic on disk");
+            Require(!std::filesystem::exists(partPath),
+                    "rejected staged .part cleaned up automatically");
+            Require(VerifyNroFileOnDisk(targetPath, largeManifest, &err),
+                    "existing target NRO untouched after rejected finalize: " + err);
+
+            // Corrupt trailing payload byte in chunk 2 (SHA-256 mismatch) & oversized file.
+            auto badShaLarge = largeNro;
+            badShaLarge.back() ^= 0x01U;
+            {
+                std::ofstream f(partPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(badShaLarge.data()),
+                        static_cast<std::streamsize>(badShaLarge.size()));
+            }
+            Require(!VerifyNroFileOnDisk(partPath, largeManifest, &err),
+                    "reject SHA-256 mismatch in later chunk");
+
+            auto oversized = largeNro;
+            oversized.push_back(0U);
+            {
+                std::ofstream f(partPath, std::ios::binary);
+                f.write(reinterpret_cast<const char*>(oversized.data()),
+                        static_cast<std::streamsize>(oversized.size()));
+            }
+            Require(!VerifyNroFileOnDisk(partPath, largeManifest, &err),
+                    "reject oversized staged NRO on disk");
+
+            std::filesystem::remove_all(streamDir);
+        }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
         return 1;

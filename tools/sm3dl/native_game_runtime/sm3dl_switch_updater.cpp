@@ -165,8 +165,9 @@ bool ValidateSwitchReleaseUrl(std::string_view url) noexcept {
     return true;
 }
 
-std::string ComputeSha256Hex(std::span<const uint8_t> bytes) {
-    const auto digest = sm3dl::module::detail::Sha256(bytes);
+namespace {
+
+std::string FormatSha256Hex(const std::array<uint8_t, 32>& digest) {
     static constexpr char kHex[] = "0123456789abcdef";
     std::string out(64U, '0');
     for (size_t i = 0U; i < digest.size(); ++i) {
@@ -174,6 +175,12 @@ std::string ComputeSha256Hex(std::span<const uint8_t> bytes) {
         out[i * 2U + 1U] = kHex[digest[i] & 0x0FU];
     }
     return out;
+}
+
+} // namespace
+
+std::string ComputeSha256Hex(std::span<const uint8_t> bytes) {
+    return FormatSha256Hex(sm3dl::module::detail::Sha256(bytes));
 }
 
 bool ParseSwitchReleaseManifestJson(std::string_view jsonText,
@@ -313,6 +320,142 @@ bool VerifyNroImageBytes(std::span<const uint8_t> bytes,
     return true;
 }
 
+bool VerifyNroFileOnDisk(const std::filesystem::path& filePath,
+                         const SwitchReleaseManifest& manifest,
+                         std::string* error) {
+    if (manifest.NroSize < kMinNroSize || manifest.NroSize > kMaxNroSize) {
+        return SetError(error, "manifest NRO size is out of bounds");
+    }
+    std::ifstream in(filePath, std::ios::binary);
+    if (!in) {
+        return SetError(error, "could not open staged NRO for verification");
+    }
+
+    constexpr size_t kChunkBytes = 64U * 1024U;
+    std::vector<uint8_t> chunk(kChunkBytes);
+    std::array<uint8_t, 0x20U> headerBytes{};
+    size_t headerCaptured = 0U;
+    bool headerChecked = false;
+    uint32_t headerSize = 0U;
+    std::array<uint8_t, 4U> asetMagic{};
+    size_t asetCaptured = 0U;
+    uint64_t totalBytes = 0U;
+    sm3dl::module::detail::Sha256Hasher hasher;
+
+    while (in) {
+        in.read(reinterpret_cast<char*>(chunk.data()), static_cast<std::streamsize>(chunk.size()));
+        const std::streamsize gotSigned = in.gcount();
+        if (gotSigned <= 0) {
+            break;
+        }
+        const size_t got = static_cast<size_t>(gotSigned);
+        if (got > manifest.NroSize || totalBytes > manifest.NroSize - got) {
+            return SetError(error, "staged NRO size mismatch on storage");
+        }
+        const uint64_t chunkStart = totalBytes;
+        const uint64_t chunkEnd = totalBytes + static_cast<uint64_t>(got);
+        hasher.Update(std::span<const uint8_t>(chunk.data(), got));
+
+        if (headerCaptured < headerBytes.size() && chunkStart < headerBytes.size()) {
+            const size_t copyCount = std::min<size_t>(
+                got, headerBytes.size() - static_cast<size_t>(chunkStart));
+            std::memcpy(headerBytes.data() + static_cast<size_t>(chunkStart),
+                        chunk.data(), copyCount);
+            headerCaptured = std::max(headerCaptured,
+                                      static_cast<size_t>(chunkStart) + copyCount);
+        }
+        if (!headerChecked && headerCaptured == headerBytes.size()) {
+            if (headerBytes[kNroMagicOffset + 0U] != 'N' ||
+                headerBytes[kNroMagicOffset + 1U] != 'R' ||
+                headerBytes[kNroMagicOffset + 2U] != 'O' ||
+                headerBytes[kNroMagicOffset + 3U] != '0') {
+                return SetError(error,
+                                "downloaded file does not contain a valid Switch NRO0 header");
+            }
+            headerSize = ReadU32Le(headerBytes, kNroSizeOffset);
+            if (headerSize < kMinNroSize || headerSize > manifest.NroSize) {
+                return SetError(error, "NRO0 header reports invalid image size");
+            }
+            headerChecked = true;
+        }
+        if (headerChecked && headerSize < manifest.NroSize) {
+            const uint64_t asetStart = headerSize;
+            const uint64_t asetEnd = asetStart + 4ULL;
+            if (chunkEnd > asetStart && chunkStart < asetEnd) {
+                const uint64_t overlapStart = std::max(chunkStart, asetStart);
+                const uint64_t overlapEnd = std::min(chunkEnd, asetEnd);
+                for (uint64_t off = overlapStart; off < overlapEnd; ++off) {
+                    asetMagic[static_cast<size_t>(off - asetStart)] =
+                        chunk[static_cast<size_t>(off - chunkStart)];
+                    ++asetCaptured;
+                }
+            }
+        }
+        totalBytes = chunkEnd;
+    }
+
+    if (in.bad()) {
+        return SetError(error, "failed re-reading staged NRO from storage");
+    }
+    if (totalBytes < kMinNroSize || totalBytes != manifest.NroSize || !headerChecked) {
+        return SetError(error, "staged NRO size mismatch on storage");
+    }
+    if (headerSize < totalBytes) {
+        if (asetCaptured != 4U || asetMagic[0] != 'A' || asetMagic[1] != 'S' ||
+            asetMagic[2] != 'E' || asetMagic[3] != 'T') {
+            return SetError(error, "NRO trailing asset section is missing ASET magic");
+        }
+    }
+    const std::string actualSha = FormatSha256Hex(hasher.Finalize());
+    if (actualSha != manifest.NroSha256) {
+        return SetError(error, "downloaded NRO SHA-256 mismatch (expected " +
+                                   manifest.NroSha256 + ", got " + actualSha + ")");
+    }
+    return true;
+}
+
+bool FinalizeStagedNroFile(const std::filesystem::path& stagedPartPath,
+                           const std::filesystem::path& targetNroPath,
+                           const SwitchReleaseManifest& manifest,
+                           std::string* error) {
+    if (targetNroPath.empty() || stagedPartPath.empty()) {
+        return SetError(error, "empty target or staged NRO path");
+    }
+    std::error_code ec;
+    if (!VerifyNroFileOnDisk(stagedPartPath, manifest, error)) {
+        std::filesystem::remove(stagedPartPath, ec);
+        return false;
+    }
+
+    const std::filesystem::path bakPath = targetNroPath.string() + ".bak";
+    std::filesystem::remove(bakPath, ec);
+    ec.clear();
+    const bool hadExisting = std::filesystem::exists(targetNroPath, ec);
+    if (hadExisting) {
+        std::filesystem::rename(targetNroPath, bakPath, ec);
+        if (ec) {
+            std::filesystem::remove(stagedPartPath, ec);
+            return SetError(error, "could not back up existing NRO before swap");
+        }
+    }
+
+    std::filesystem::rename(stagedPartPath, targetNroPath, ec);
+    if (ec) {
+        const std::string swapErr = ec.message();
+        std::error_code rollbackEc;
+        if (hadExisting) {
+            std::filesystem::rename(bakPath, targetNroPath, rollbackEc);
+        }
+        std::filesystem::remove(stagedPartPath, rollbackEc);
+        return SetError(error, "failed moving staged NRO into place (rolled back): " + swapErr);
+    }
+
+    if (hadExisting) {
+        std::filesystem::remove(bakPath, ec);
+    }
+    return true;
+}
+
 bool StageAndSwapNroFile(const std::filesystem::path& targetNroPath,
                          std::span<const uint8_t> nroBytes,
                          const SwitchReleaseManifest& manifest,
@@ -325,9 +468,7 @@ bool StageAndSwapNroFile(const std::filesystem::path& targetNroPath,
     }
 
     const std::filesystem::path partPath = targetNroPath.string() + ".part";
-    const std::filesystem::path bakPath = targetNroPath.string() + ".bak";
     std::error_code ec;
-
     if (const auto parent = targetNroPath.parent_path(); !parent.empty()) {
         std::filesystem::create_directories(parent, ec);
         if (ec) {
@@ -335,7 +476,6 @@ bool StageAndSwapNroFile(const std::filesystem::path& targetNroPath,
         }
     }
 
-    // 1. Write staged .part file and flush cleanly.
     {
         std::ofstream out(partPath, std::ios::binary | std::ios::trunc);
         if (!out) {
@@ -351,59 +491,7 @@ bool StageAndSwapNroFile(const std::filesystem::path& targetNroPath,
         }
     }
 
-    // 2. Re-read staged .part from storage and verify SHA-256 + NRO0 header to catch SD corruption.
-    {
-        std::ifstream verifyIn(partPath, std::ios::binary | std::ios::ate);
-        if (!verifyIn) {
-            std::filesystem::remove(partPath, ec);
-            return SetError(error, "could not re-open staged NRO for verification");
-        }
-        const std::streamoff diskSize = verifyIn.tellg();
-        if (diskSize < 0 || static_cast<uint64_t>(diskSize) != manifest.NroSize) {
-            verifyIn.close();
-            std::filesystem::remove(partPath, ec);
-            return SetError(error, "staged NRO size mismatch on storage");
-        }
-        std::vector<uint8_t> diskBytes(static_cast<size_t>(diskSize));
-        verifyIn.seekg(0, std::ios::beg);
-        if (!verifyIn.read(reinterpret_cast<char*>(diskBytes.data()), diskSize)) {
-            verifyIn.close();
-            std::filesystem::remove(partPath, ec);
-            return SetError(error, "failed re-reading staged NRO from storage");
-        }
-        if (!VerifyNroImageBytes(diskBytes, manifest, error)) {
-            std::filesystem::remove(partPath, ec);
-            return false;
-        }
-    }
-
-    // 3. Swap: remove stale .bak, move current -> .bak, move .part -> target (with rollback).
-    std::filesystem::remove(bakPath, ec);
-    ec.clear();
-    const bool hadExisting = std::filesystem::exists(targetNroPath, ec);
-    if (hadExisting) {
-        std::filesystem::rename(targetNroPath, bakPath, ec);
-        if (ec) {
-            std::filesystem::remove(partPath, ec);
-            return SetError(error, "could not back up existing NRO before swap");
-        }
-    }
-
-    std::filesystem::rename(partPath, targetNroPath, ec);
-    if (ec) {
-        const std::string swapErr = ec.message();
-        std::error_code rollbackEc;
-        if (hadExisting) {
-            std::filesystem::rename(bakPath, targetNroPath, rollbackEc);
-        }
-        std::filesystem::remove(partPath, rollbackEc);
-        return SetError(error, "failed moving staged NRO into place (rolled back): " + swapErr);
-    }
-
-    if (hadExisting) {
-        std::filesystem::remove(bakPath, ec);
-    }
-    return true;
+    return FinalizeStagedNroFile(partPath, targetNroPath, manifest, error);
 }
 
 namespace {
@@ -690,6 +778,59 @@ size_t CurlWriteBytesCallback(char* ptr, size_t size, size_t nmemb, void* userda
     return chunk;
 }
 
+struct CurlFileState {
+    std::ofstream* Stream = nullptr;
+    uint64_t WrittenBytes = 0U;
+    uint64_t MaxBytes = 0U;
+    uint64_t ExpectedTotal = 0U;
+    SwitchUpdateProgressCallback Progress = nullptr;
+    void* ProgressUser = nullptr;
+    const std::atomic<bool>* CancelFlag = nullptr;
+    bool Overflowed = false;
+    bool WriteFailed = false;
+    bool Cancelled = false;
+};
+
+int CurlXferInfoCancelCallback(void* clientp, curl_off_t, curl_off_t, curl_off_t, curl_off_t) noexcept {
+    const auto* cancelFlag = static_cast<const std::atomic<bool>*>(clientp);
+    if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire)) {
+        return 1;
+    }
+    return 0;
+}
+
+size_t CurlWriteFileCallback(char* ptr, size_t size, size_t nmemb, void* userdata) noexcept {
+    auto* state = static_cast<CurlFileState*>(userdata);
+    if (state == nullptr || state->Stream == nullptr) {
+        return 0U;
+    }
+    if (state->CancelFlag != nullptr && state->CancelFlag->load(std::memory_order_acquire)) {
+        state->Cancelled = true;
+        return 0U;
+    }
+    if (size != 0U && nmemb > std::numeric_limits<size_t>::max() / size) {
+        state->Overflowed = true;
+        return 0U;
+    }
+    const size_t chunk = size * nmemb;
+    if (chunk > state->MaxBytes || state->WrittenBytes > state->MaxBytes - chunk) {
+        state->Overflowed = true;
+        return 0U;
+    }
+    if (chunk > 0U) {
+        state->Stream->write(ptr, static_cast<std::streamsize>(chunk));
+        if (!(*state->Stream)) {
+            state->WriteFailed = true;
+            return 0U;
+        }
+        state->WrittenBytes += static_cast<uint64_t>(chunk);
+    }
+    if (state->Progress != nullptr) {
+        state->Progress(state->WrittenBytes, state->ExpectedTotal, state->ProgressUser);
+    }
+    return chunk;
+}
+
 struct ScopedSwitchSockets {
     bool Active = false;
     ScopedSwitchSockets() noexcept {
@@ -702,21 +843,7 @@ struct ScopedSwitchSockets {
     }
 };
 
-bool FetchGitHubHttpsBytes(std::string_view url,
-                           uint64_t maxBytes,
-                           uint64_t expectedTotal,
-                           std::vector<uint8_t>& out,
-                           SwitchUpdateProgressCallback progress,
-                           void* progressUser,
-                           std::string* error) {
-    out.clear();
-    if (!ValidateSwitchReleaseUrl(url)) {
-        return SetError(error, "URL is not an allowed GitHub HTTPS release URL");
-    }
-    ScopedSwitchSockets sockets;
-    if (!sockets.Active) {
-        return SetError(error, "could not initialise Switch network sockets (is Wi-Fi connected?)");
-    }
+bool InitSwitchCurlGlobal(std::string* error) {
     static std::once_flag curlInitOnce;
     static CURLcode curlInitResult = CURLE_FAILED_INIT;
     std::call_once(curlInitOnce, []() {
@@ -724,6 +851,53 @@ bool FetchGitHubHttpsBytes(std::string_view url,
     });
     if (curlInitResult != CURLE_OK) {
         return SetError(error, "curl_global_init failed");
+    }
+    return true;
+}
+
+void ConfigureGitHubCurl(CURL* curl,
+                         const std::string& urlStr,
+                         long timeoutSeconds,
+                         const std::atomic<bool>* cancelFlag) noexcept {
+    curl_easy_setopt(curl, CURLOPT_URL, urlStr.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "sm3dl-switch-updater/1");
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeoutSeconds);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    if (cancelFlag != nullptr) {
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, CurlXferInfoCancelCallback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(cancelFlag));
+    }
+}
+
+bool FetchGitHubHttpsBytes(std::string_view url,
+                           uint64_t maxBytes,
+                           uint64_t expectedTotal,
+                           std::vector<uint8_t>& out,
+                           SwitchUpdateProgressCallback progress,
+                           void* progressUser,
+                           const std::atomic<bool>* cancelFlag,
+                           std::string* error) {
+    out.clear();
+    if (!ValidateSwitchReleaseUrl(url)) {
+        return SetError(error, "URL is not an allowed GitHub HTTPS release URL");
+    }
+    if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire)) {
+        return SetError(error, "update cancelled");
+    }
+    ScopedSwitchSockets sockets;
+    if (!sockets.Active) {
+        return SetError(error, "could not initialise Switch network sockets (is Wi-Fi connected?)");
+    }
+    if (!InitSwitchCurlGlobal(error)) {
+        return false;
     }
     CURL* curl = curl_easy_init();
     if (curl == nullptr) {
@@ -734,17 +908,7 @@ bool FetchGitHubHttpsBytes(std::string_view url,
     }
     CurlBufferState state{&out, maxBytes, expectedTotal, progress, progressUser, false};
     const std::string urlStr(url);
-    curl_easy_setopt(curl, CURLOPT_URL, urlStr.c_str());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "sm3dl-switch-updater/1");
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
-    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
-    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
-    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    ConfigureGitHubCurl(curl, urlStr, 30L, cancelFlag);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteBytesCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
 
@@ -757,6 +921,11 @@ bool FetchGitHubHttpsBytes(std::string_view url,
         effectiveUrl != nullptr && ValidateSwitchReleaseUrl(effectiveUrl);
     curl_easy_cleanup(curl);
 
+    if (rc == CURLE_ABORTED_BY_CALLBACK ||
+        (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire))) {
+        out.clear();
+        return SetError(error, "update cancelled");
+    }
     if (state.Overflowed) {
         out.clear();
         return SetError(error, "HTTPS response exceeded maximum allowed size");
@@ -776,13 +945,107 @@ bool FetchGitHubHttpsBytes(std::string_view url,
     return true;
 }
 
+bool DownloadGitHubHttpsToFile(std::string_view url,
+                               uint64_t expectedSize,
+                               const std::filesystem::path& destPath,
+                               SwitchUpdateProgressCallback progress,
+                               void* progressUser,
+                               const std::atomic<bool>* cancelFlag,
+                               std::string* error) {
+    if (!ValidateSwitchReleaseUrl(url)) {
+        return SetError(error, "URL is not an allowed GitHub HTTPS release URL");
+    }
+    if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire)) {
+        return SetError(error, "update cancelled");
+    }
+    ScopedSwitchSockets sockets;
+    if (!sockets.Active) {
+        return SetError(error, "could not initialise Switch network sockets (is Wi-Fi connected?)");
+    }
+    if (!InitSwitchCurlGlobal(error)) {
+        return false;
+    }
+
+    std::error_code ec;
+    if (const auto parent = destPath.parent_path(); !parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            return SetError(error, "could not create target directory: " + ec.message());
+        }
+    }
+
+    std::ofstream out(destPath, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        return SetError(error, "could not open staged file: " + destPath.string());
+    }
+
+    CURL* curl = curl_easy_init();
+    if (curl == nullptr) {
+        out.close();
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, "curl_easy_init failed");
+    }
+
+    CurlFileState state{
+        &out, 0U, expectedSize, expectedSize, progress, progressUser, cancelFlag, false, false, false};
+    const std::string urlStr(url);
+    ConfigureGitHubCurl(curl, urlStr, 180L, cancelFlag);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, CurlWriteFileCallback);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &state);
+
+    const CURLcode rc = curl_easy_perform(curl);
+    long httpCode = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+    const char* effectiveUrl = nullptr;
+    curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effectiveUrl);
+    const bool effectiveAllowed =
+        effectiveUrl != nullptr && ValidateSwitchReleaseUrl(effectiveUrl);
+    curl_easy_cleanup(curl);
+
+    out.flush();
+    const bool streamOk = static_cast<bool>(out);
+    out.close();
+
+    if (state.Cancelled || rc == CURLE_ABORTED_BY_CALLBACK ||
+        (cancelFlag != nullptr && cancelFlag->load(std::memory_order_acquire))) {
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, "update cancelled");
+    }
+    if (state.WriteFailed || !streamOk) {
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, "failed writing downloaded NRO to SD card");
+    }
+    if (state.Overflowed) {
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, "downloaded NRO exceeded manifest size");
+    }
+    if (rc != CURLE_OK) {
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, std::string("HTTPS download failed: ") + curl_easy_strerror(rc));
+    }
+    if (httpCode != 200L) {
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, "HTTPS download returned status " + std::to_string(httpCode));
+    }
+    if (!effectiveAllowed) {
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, "HTTPS redirect left allowed GitHub release hosts");
+    }
+    if (state.WrittenBytes != expectedSize) {
+        std::filesystem::remove(destPath, ec);
+        return SetError(error, "downloaded NRO size does not match release manifest");
+    }
+    return true;
+}
+
 } // namespace
 
 bool FetchSwitchReleaseManifestHttps(std::string_view manifestUrl,
                                      SwitchReleaseManifest& out,
-                                     std::string* error) {
+                                     std::string* error,
+                                     const std::atomic<bool>* cancelFlag) {
     std::vector<uint8_t> body;
-    if (!FetchGitHubHttpsBytes(manifestUrl, kMaxManifestBytes, 0U, body, nullptr, nullptr, error)) {
+    if (!FetchGitHubHttpsBytes(manifestUrl, kMaxManifestBytes, 0U, body, nullptr, nullptr, cancelFlag, error)) {
         return false;
     }
     const std::string_view text(reinterpret_cast<const char*>(body.data()), body.size());
@@ -793,16 +1056,20 @@ bool DownloadAndInstallSwitchUpdateHttps(const SwitchReleaseManifest& manifest,
                                          const std::filesystem::path& targetNroPath,
                                          SwitchUpdateProgressCallback progress,
                                          void* progressUserData,
-                                         std::string* error) {
+                                         std::string* error,
+                                         const std::atomic<bool>* cancelFlag) {
+    if (targetNroPath.empty()) {
+        return SetError(error, "empty target NRO path");
+    }
     if (manifest.NroSize < kMinNroSize || manifest.NroSize > kMaxNroSize) {
         return SetError(error, "manifest NRO size is out of bounds");
     }
-    std::vector<uint8_t> nroBytes;
-    if (!FetchGitHubHttpsBytes(manifest.NroUrl, manifest.NroSize, manifest.NroSize,
-                               nroBytes, progress, progressUserData, error)) {
+    const std::filesystem::path partPath = targetNroPath.string() + ".part";
+    if (!DownloadGitHubHttpsToFile(manifest.NroUrl, manifest.NroSize, partPath,
+                                   progress, progressUserData, cancelFlag, error)) {
         return false;
     }
-    return StageAndSwapNroFile(targetNroPath, nroBytes, manifest, error);
+    return FinalizeStagedNroFile(partPath, targetNroPath, manifest, error);
 }
 
 bool ScheduleSwitchNroReload(const char* nroPath, std::string* error) noexcept {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
@@ -144,6 +145,20 @@ class SwitchUpdaterUiController {
                                        const SwitchReleaseManifest& manifest,
                                        std::string* error = nullptr);
 
+// Verifies a staged NRO file on disk using streaming 64 KiB reads (size, NRO0
+// header, optional ASET magic, and SHA-256) without buffering the full image in RAM.
+[[nodiscard]] bool VerifyNroFileOnDisk(const std::filesystem::path& filePath,
+                                       const SwitchReleaseManifest& manifest,
+                                       std::string* error = nullptr);
+
+// Re-verifies an already-written staged .part file on storage and atomically
+// swaps it into targetNroPath via .bak with rollback on rename failure.
+// Removes stagedPartPath if verification or swap fails.
+[[nodiscard]] bool FinalizeStagedNroFile(const std::filesystem::path& stagedPartPath,
+                                         const std::filesystem::path& targetNroPath,
+                                         const SwitchReleaseManifest& manifest,
+                                         std::string* error = nullptr);
+
 // Atomically stages, re-verifies on disk, and swaps targetNroPath via
 // .part/.bak with automatic rollback on rename failure.
 [[nodiscard]] bool StageAndSwapNroFile(const std::filesystem::path& targetNroPath,
@@ -156,21 +171,24 @@ using SwitchUpdateProgressCallback = void (*)(uint64_t downloadedBytes,
                                               uint64_t totalBytes,
                                               void* userData);
 
-// Fetches and parses sm3dl-switch-release.json over verified HTTPS (libcurl +
-// mbedtls using Horizon OS system root CAs). Strictly opt-in: caller invokes
-// only after explicit user action in the Settings menu.
+// Fetches and parses sm3dl-switch-release.json over verified HTTPS (libcurl
+// backed by Horizon OS native ssl service and system root CAs). Strictly opt-in:
+// caller invokes only after explicit user action in the Settings menu.
 [[nodiscard]] bool FetchSwitchReleaseManifestHttps(std::string_view manifestUrl,
                                                    SwitchReleaseManifest& out,
-                                                   std::string* error = nullptr);
+                                                   std::string* error = nullptr,
+                                                   const std::atomic<bool>* cancelFlag = nullptr);
 
-// Downloads the NRO referenced by manifest over verified HTTPS, validates NRO0
-// header + SHA-256, and atomically swaps targetNroPath via StageAndSwapNroFile.
+// Streams the NRO referenced by manifest directly to targetNroPath.part over
+// verified HTTPS, re-verifies NRO0/ASET + SHA-256 on storage, and atomically
+// swaps targetNroPath with rollback on error.
 [[nodiscard]] bool DownloadAndInstallSwitchUpdateHttps(
     const SwitchReleaseManifest& manifest,
     const std::filesystem::path& targetNroPath,
     SwitchUpdateProgressCallback progress = nullptr,
     void* progressUserData = nullptr,
-    std::string* error = nullptr);
+    std::string* error = nullptr,
+    const std::atomic<bool>* cancelFlag = nullptr);
 
 // Requests that the Switch Homebrew Loader relaunch nroPath when this process exits.
 [[nodiscard]] bool ScheduleSwitchNroReload(const char* nroPath,

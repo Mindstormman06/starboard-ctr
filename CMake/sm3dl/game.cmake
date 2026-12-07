@@ -604,7 +604,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         target_compile_definitions(sm3dl_native_game PRIVATE
             SM3DL_ENABLE_SWITCH_UPDATER=1)
         target_link_libraries(sm3dl_native_game PRIVATE
-            curl mbedtls mbedx509 mbedcrypto)
+            curl z)
     endif()
     # B46: devkitA64 GCC 15.2.0 compiles libgcc.a(unwind-dw2.o) with
     # chkfeat-guarded ARMv9.4 FEAT_GCS instructions (mrs x1, gcspr_el0 and

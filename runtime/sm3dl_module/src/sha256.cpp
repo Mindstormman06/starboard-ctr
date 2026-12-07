@@ -1,11 +1,11 @@
 #include "sm3dl/sha256.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <vector>
 
 namespace sm3dl::module::detail {
 namespace {
@@ -26,96 +26,136 @@ constexpr std::array<std::uint32_t, 64> kRoundConstants = {
     0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U,
 };
 
-std::uint32_t ReadBigEndian(const std::uint8_t *value) {
+std::uint32_t ReadBigEndian(const std::uint8_t *value) noexcept {
   return (static_cast<std::uint32_t>(value[0]) << 24U) |
          (static_cast<std::uint32_t>(value[1]) << 16U) |
          (static_cast<std::uint32_t>(value[2]) << 8U) |
          static_cast<std::uint32_t>(value[3]);
 }
 
-void WriteBigEndian(std::uint8_t *output, std::uint32_t value) {
+void WriteBigEndian(std::uint8_t *output, std::uint32_t value) noexcept {
   output[0] = static_cast<std::uint8_t>(value >> 24U);
   output[1] = static_cast<std::uint8_t>(value >> 16U);
   output[2] = static_cast<std::uint8_t>(value >> 8U);
   output[3] = static_cast<std::uint8_t>(value);
 }
 
+void CompressBlock(std::array<std::uint32_t, 8> &state,
+                   const std::uint8_t *block) noexcept {
+  std::array<std::uint32_t, 64> words{};
+  for (std::size_t index = 0; index < 16; ++index) {
+    words[index] = ReadBigEndian(block + index * 4U);
+  }
+  for (std::size_t index = 16; index < words.size(); ++index) {
+    const std::uint32_t s0 = std::rotr(words[index - 15U], 7) ^
+                             std::rotr(words[index - 15U], 18) ^
+                             (words[index - 15U] >> 3U);
+    const std::uint32_t s1 = std::rotr(words[index - 2U], 17) ^
+                             std::rotr(words[index - 2U], 19) ^
+                             (words[index - 2U] >> 10U);
+    words[index] = words[index - 16U] + s0 + words[index - 7U] + s1;
+  }
+
+  std::uint32_t a = state[0];
+  std::uint32_t b = state[1];
+  std::uint32_t c = state[2];
+  std::uint32_t d = state[3];
+  std::uint32_t e = state[4];
+  std::uint32_t f = state[5];
+  std::uint32_t g = state[6];
+  std::uint32_t h = state[7];
+  for (std::size_t index = 0; index < words.size(); ++index) {
+    const std::uint32_t choose = (e & f) ^ (~e & g);
+    const std::uint32_t majority = (a & b) ^ (a & c) ^ (b & c);
+    const std::uint32_t sum0 =
+        std::rotr(a, 2) ^ std::rotr(a, 13) ^ std::rotr(a, 22);
+    const std::uint32_t sum1 =
+        std::rotr(e, 6) ^ std::rotr(e, 11) ^ std::rotr(e, 25);
+    const std::uint32_t first =
+        h + sum1 + choose + kRoundConstants[index] + words[index];
+    const std::uint32_t second = sum0 + majority;
+    h = g;
+    g = f;
+    f = e;
+    e = d + first;
+    d = c;
+    c = b;
+    b = a;
+    a = first + second;
+  }
+  state[0] += a;
+  state[1] += b;
+  state[2] += c;
+  state[3] += d;
+  state[4] += e;
+  state[5] += f;
+  state[6] += g;
+  state[7] += h;
+}
+
 } // namespace
 
-std::array<std::uint8_t, 32> Sha256(std::span<const std::uint8_t> input) {
-  const std::uint64_t bitLength = static_cast<std::uint64_t>(input.size()) * 8U;
-  const std::size_t paddedSize = ((input.size() + 9U + 63U) / 64U) * 64U;
-  std::vector<std::uint8_t> padded(paddedSize, 0U);
-  if (!input.empty()) {
-    std::memcpy(padded.data(), input.data(), input.size());
+Sha256Hasher::Sha256Hasher() noexcept
+    : mState{
+          0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
+          0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U,
+      } {}
+
+void Sha256Hasher::Update(std::span<const std::uint8_t> input) noexcept {
+  const std::uint8_t *ptr = input.data();
+  std::size_t remaining = input.size();
+  mTotalBytes += static_cast<std::uint64_t>(remaining);
+  if (mBlockUsed > 0U && remaining > 0U) {
+    const std::size_t take = std::min(remaining, 64U - mBlockUsed);
+    std::memcpy(mBlock.data() + mBlockUsed, ptr, take);
+    mBlockUsed += take;
+    ptr += take;
+    remaining -= take;
+    if (mBlockUsed == 64U) {
+      CompressBlock(mState, mBlock.data());
+      mBlockUsed = 0U;
+    }
   }
-  padded[input.size()] = 0x80U;
+  while (remaining >= 64U) {
+    CompressBlock(mState, ptr);
+    ptr += 64U;
+    remaining -= 64U;
+  }
+  if (remaining > 0U) {
+    std::memcpy(mBlock.data(), ptr, remaining);
+    mBlockUsed = remaining;
+  }
+}
+
+std::array<std::uint8_t, 32> Sha256Hasher::Finalize() const noexcept {
+  auto state = mState;
+  std::array<std::uint8_t, 64> block = mBlock;
+  std::size_t used = mBlockUsed;
+  block[used++] = 0x80U;
+  if (used > 56U) {
+    std::fill(block.begin() + static_cast<std::ptrdiff_t>(used), block.end(), 0U);
+    CompressBlock(state, block.data());
+    used = 0U;
+  }
+  std::fill(block.begin() + static_cast<std::ptrdiff_t>(used),
+            block.begin() + 56, 0U);
+  const std::uint64_t bitLength = mTotalBytes * 8ULL;
   for (std::size_t index = 0; index < 8; ++index) {
-    padded[paddedSize - 1U - index] =
-        static_cast<std::uint8_t>(bitLength >> (index * 8U));
+    block[63U - index] = static_cast<std::uint8_t>(bitLength >> (index * 8U));
   }
-
-  std::array<std::uint32_t, 8> state = {
-      0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
-      0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U,
-  };
-  std::array<std::uint32_t, 64> words{};
-  for (std::size_t offset = 0; offset < padded.size(); offset += 64U) {
-    for (std::size_t index = 0; index < 16; ++index) {
-      words[index] = ReadBigEndian(padded.data() + offset + index * 4U);
-    }
-    for (std::size_t index = 16; index < words.size(); ++index) {
-      const std::uint32_t s0 = std::rotr(words[index - 15U], 7) ^
-                               std::rotr(words[index - 15U], 18) ^
-                               (words[index - 15U] >> 3U);
-      const std::uint32_t s1 = std::rotr(words[index - 2U], 17) ^
-                               std::rotr(words[index - 2U], 19) ^
-                               (words[index - 2U] >> 10U);
-      words[index] = words[index - 16U] + s0 + words[index - 7U] + s1;
-    }
-
-    std::uint32_t a = state[0];
-    std::uint32_t b = state[1];
-    std::uint32_t c = state[2];
-    std::uint32_t d = state[3];
-    std::uint32_t e = state[4];
-    std::uint32_t f = state[5];
-    std::uint32_t g = state[6];
-    std::uint32_t h = state[7];
-    for (std::size_t index = 0; index < words.size(); ++index) {
-      const std::uint32_t choose = (e & f) ^ (~e & g);
-      const std::uint32_t majority = (a & b) ^ (a & c) ^ (b & c);
-      const std::uint32_t sum0 =
-          std::rotr(a, 2) ^ std::rotr(a, 13) ^ std::rotr(a, 22);
-      const std::uint32_t sum1 =
-          std::rotr(e, 6) ^ std::rotr(e, 11) ^ std::rotr(e, 25);
-      const std::uint32_t first =
-          h + sum1 + choose + kRoundConstants[index] + words[index];
-      const std::uint32_t second = sum0 + majority;
-      h = g;
-      g = f;
-      f = e;
-      e = d + first;
-      d = c;
-      c = b;
-      b = a;
-      a = first + second;
-    }
-    state[0] += a;
-    state[1] += b;
-    state[2] += c;
-    state[3] += d;
-    state[4] += e;
-    state[5] += f;
-    state[6] += g;
-    state[7] += h;
-  }
+  CompressBlock(state, block.data());
 
   std::array<std::uint8_t, 32> digest{};
   for (std::size_t index = 0; index < state.size(); ++index) {
     WriteBigEndian(digest.data() + index * 4U, state[index]);
   }
   return digest;
+}
+
+std::array<std::uint8_t, 32> Sha256(std::span<const std::uint8_t> input) {
+  Sha256Hasher hasher;
+  hasher.Update(input);
+  return hasher.Finalize();
 }
 
 } // namespace sm3dl::module::detail

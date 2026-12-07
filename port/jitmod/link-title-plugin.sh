@@ -12,7 +12,9 @@
 #     --out <path/to/sm3dl_title_aot.so> \
 #     [--nlohmann-inc <dir>] \
 #     [--pgo-use <gcda_dir>] \
-#     [--pgo-prefix-path <build_dir>] \
+#     [--pgo-strict] \
+#     [--gcse-memory-kb <KB>] \
+#     [--opt-level <O1|O2|O3>] \
 #     [--block-entry-hooks | --no-block-entry-hooks] \
 #     [--pch | --no-pch] \
 #     [--jobs <N>] \
@@ -27,7 +29,9 @@ GEN_DIR=""
 OUT_SO=""
 NLOHMANN_INC=${NLOHMANN_INC:-}
 PGO_USE=""
-PGO_PREFIX=""
+PGO_STRICT=0
+GCSE_MEMORY_KB=""
+OPT_LEVEL="O2"
 BLOCK_ENTRY_HOOKS=0
 USE_PCH=0
 JOBS=$(nproc 2>/dev/null || echo 4)
@@ -40,7 +44,10 @@ while [ "$#" -gt 0 ]; do
     --out) OUT_SO=$2; shift 2 ;;
     --nlohmann-inc) NLOHMANN_INC=$2; shift 2 ;;
     --pgo-use) PGO_USE=$2; shift 2 ;;
-    --pgo-prefix-path) PGO_PREFIX=$2; shift 2 ;;
+    --pgo-prefix-path) shift 2 ;; # accepted for compatibility; .gcda names are staged automatically
+    --pgo-strict) PGO_STRICT=1; shift ;;
+    --gcse-memory-kb) GCSE_MEMORY_KB=$2; shift 2 ;;
+    --opt-level) OPT_LEVEL=${2#-}; shift 2 ;;
     --block-entry-hooks) BLOCK_ENTRY_HOOKS=1; shift ;;
     --no-block-entry-hooks) BLOCK_ENTRY_HOOKS=0; shift ;;
     --pch) USE_PCH=1; shift ;;
@@ -48,7 +55,7 @@ while [ "$#" -gt 0 ]; do
     --jobs|-j) JOBS=$2; shift 2 ;;
     --work-dir) WORK_DIR=$2; KEEP_WORK=1; shift 2 ;;
     -h|--help)
-      sed -n '2,20p' "$0"
+      sed -n '2,23p' "$0"
       exit 0
       ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -57,6 +64,7 @@ done
 
 [ -n "$GEN_DIR" ] || { echo "missing --generated-dir" >&2; exit 2; }
 [ -n "$OUT_SO" ] || { echo "missing --out" >&2; exit 2; }
+GEN_DIR=$(cd "$GEN_DIR" && pwd)
 [ -f "$GEN_DIR/sm3dl_whole_aot_generated.h" ] || {
   echo "missing $GEN_DIR/sm3dl_whole_aot_generated.h" >&2
   exit 1
@@ -91,6 +99,7 @@ if [ -z "$WORK_DIR" ]; then
   trap 'rm -rf "$WORK_DIR"' EXIT
 else
   mkdir -p "$WORK_DIR"
+  WORK_DIR=$(cd "$WORK_DIR" && pwd)
 fi
 mkdir -p "$WORK_DIR/obj" "$(dirname "$OUT_SO")"
 
@@ -102,7 +111,8 @@ BASE_FLAGS=(
   -march=armv8-a+crc+crypto
   -mtune=cortex-a57
   -mtp=soft
-  -O2
+  "-${OPT_LEVEL}"
+  -DNDEBUG
   -pipe
   -finline-functions
   -std=gnu++20
@@ -122,6 +132,11 @@ if [ "$BLOCK_ENTRY_HOOKS" -eq 0 ]; then
   BASE_FLAGS+=(-DSM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
 fi
 
+SHARD_EXTRA_FLAGS=()
+if [ -n "$GCSE_MEMORY_KB" ]; then
+  SHARD_EXTRA_FLAGS+=("--param=max-gcse-memory=${GCSE_MEMORY_KB}")
+fi
+
 COMMON_INC=(
   -I"$GEN_DIR"
   -I"$NLOHMANN_INC"
@@ -132,17 +147,67 @@ COMMON_INC=(
   -I"$REPO/tools/sm3dl/native_a32_runtime/mass_cpp"
 )
 
+SHARD_LIST="$WORK_DIR/shards.txt"
+python3 - "$GEN_DIR" "$SHARD_LIST" <<'PY'
+import sys
+from pathlib import Path
+gen_dir, out_list = Path(sys.argv[1]), Path(sys.argv[2])
+files = sorted(gen_dir.glob("*.cpp"), key=lambda p: (-p.stat().st_size, p.name))
+out_list.write_text("\n".join(str(p) for p in files) + ("\n" if files else ""), encoding="utf-8")
+PY
+SHARD_COUNT=$(wc -l < "$SHARD_LIST")
+[ "$SHARD_COUNT" -gt 0 ] || { echo "no generated .cpp files in $GEN_DIR" >&2; exit 1; }
+
 PGO_FLAGS=()
 if [ -n "$PGO_USE" ]; then
   [ -d "$PGO_USE" ] || { echo "missing PGO profile dir: $PGO_USE" >&2; exit 1; }
-  PGO_FLAGS+=(
-    "-fprofile-use=$PGO_USE"
-    -fprofile-partial-training
-    -Wno-missing-profile
-    -Wno-error=coverage-mismatch
+  PGO_USE=$(cd "$PGO_USE" && pwd)
+  PGO_STAGE="$WORK_DIR/pgo"
+  rm -rf "$PGO_STAGE"
+  mkdir -p "$PGO_STAGE"
+  # GCC resolves -fprofile-use=<dir> with -fprofile-prefix-path=$WORK_DIR/obj
+  # and relative -o "${base}.o" (run from $WORK_DIR/obj) to <dir>/${base}.gcda.
+  # Normalise flat, CMakeFiles#...#, and .cpp.gcda inputs into ${base}.gcda.
+  matched=$(python3 - "$PGO_USE" "$PGO_STAGE" "$SHARD_LIST" <<'PY'
+import os, sys
+from pathlib import Path
+
+pgo_src, pgo_stage, shard_list = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+bases = {Path(line.strip()).stem for line in shard_list.read_text(encoding="utf-8").splitlines() if line.strip()}
+staged = 0
+for gcda in sorted(pgo_src.glob("*.gcda")):
+    name = gcda.name
+    if "#" in name:
+        name = name.rsplit("#", 1)[1]
+    if name.endswith(".cpp.gcda"):
+        stem = name[:-9]
+    elif name.endswith(".gcda"):
+        stem = name[:-5]
+    else:
+        continue
+    dst = pgo_stage / f"{stem}.gcda"
+    if dst.exists() or dst.is_symlink():
+        dst.unlink()
+    os.symlink(gcda, dst)
+    if stem in bases:
+        staged += 1
+print(staged)
+PY
   )
-  if [ -n "$PGO_PREFIX" ]; then
-    PGO_FLAGS+=("-fprofile-prefix-path=$PGO_PREFIX")
+  echo "PGO staged: $matched/$SHARD_COUNT generated unit(s) matched in $PGO_USE"
+  if [ "$matched" -eq 0 ]; then
+    echo "error: no .gcda files in $PGO_USE matched generated shards in $GEN_DIR" >&2
+    exit 1
+  fi
+  PGO_FLAGS+=(
+    "-fprofile-use=$PGO_STAGE"
+    "-fprofile-prefix-path=$WORK_DIR/obj"
+    -fprofile-partial-training
+  )
+  if [ "$PGO_STRICT" -eq 1 ]; then
+    PGO_FLAGS+=(-Werror=missing-profile -Werror=coverage-mismatch)
+  else
+    PGO_FLAGS+=(-Wno-missing-profile -Wno-error=coverage-mismatch)
   fi
 fi
 
@@ -165,35 +230,42 @@ for src in "${SUPPORT_SRCS[@]}"; do
   idx=$((idx + 1))
 done
 
-# 2. Optional PCH for sm3dl_whole_aot_generated_internal.h, then compile shards largest-first.
+SHARD_WARN_FLAGS=(-w)
+if [ "$PGO_STRICT" -eq 1 ]; then
+  # GCC -w suppresses -Werror=missing-profile / -Werror=coverage-mismatch too!
+  SHARD_WARN_FLAGS=(-Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-label)
+fi
+
+# 2. Optional PCH (precompiled via -include so GCC loads it before #include
+# "sm3dl_whole_aot_generated_internal.h"), then compile shards largest-first.
 PCH_INC=()
 if [ "$USE_PCH" -eq 1 ] && [ -f "$GEN_DIR/sm3dl_whole_aot_generated_internal.h" ]; then
   mkdir -p "$WORK_DIR/pch"
-  "$CXX" "${BASE_FLAGS[@]}" -w "${PGO_FLAGS[@]}" "${COMMON_INC[@]}" \
-    -x c++-header "$GEN_DIR/sm3dl_whole_aot_generated_internal.h" \
-    -o "$WORK_DIR/pch/sm3dl_whole_aot_generated_internal.h.gch"
-  PCH_INC=(-I"$WORK_DIR/pch")
+  cat > "$WORK_DIR/pch/shard_pch.hpp" <<'HPP'
+#pragma once
+#include "sm3dl_whole_aot_generated_internal.h"
+#include "sm3dl_native_a32_memory.h"
+#include <atomic>
+HPP
+  PCH_PGO_FLAGS=()
+  if [ "${#PGO_FLAGS[@]}" -gt 0 ]; then
+    # PCH itself has no .gcda; match the shard PGO mode while silencing missing-profile.
+    PCH_PGO_FLAGS=("${PGO_FLAGS[@]}" -Wno-missing-profile)
+  fi
+  "$CXX" "${BASE_FLAGS[@]}" "${SHARD_EXTRA_FLAGS[@]}" -w "${PCH_PGO_FLAGS[@]}" "${COMMON_INC[@]}" \
+    -x c++-header "$WORK_DIR/pch/shard_pch.hpp" \
+    -o "$WORK_DIR/pch/shard_pch.hpp.gch"
+  PCH_INC=(-include "$WORK_DIR/pch/shard_pch.hpp")
 fi
-
-SHARD_LIST="$WORK_DIR/shards.txt"
-python3 - "$GEN_DIR" "$SHARD_LIST" <<'PY'
-import sys
-from pathlib import Path
-gen_dir, out_list = Path(sys.argv[1]), Path(sys.argv[2])
-files = sorted(gen_dir.glob("*.cpp"), key=lambda p: (-p.stat().st_size, p.name))
-out_list.write_text("\n".join(str(p) for p in files) + ("\n" if files else ""), encoding="utf-8")
-PY
-SHARD_COUNT=$(wc -l < "$SHARD_LIST")
-[ "$SHARD_COUNT" -gt 0 ] || { echo "no generated .cpp files in $GEN_DIR" >&2; exit 1; }
 
 COMPILE_ONE="$WORK_DIR/compile_shard.sh"
 {
-  printf '#!/usr/bin/env bash\nset -euo pipefail\nsrc=$1\nbase=$(basename "$src" .cpp)\n'
+  printf '#!/usr/bin/env bash\nset -euo pipefail\nsrc=$1\nbase=$(basename "$src" .cpp)\ncd %q\n' "$WORK_DIR/obj"
   printf 'exec %q' "$CXX"
-  for f in "${BASE_FLAGS[@]}" -w "${PGO_FLAGS[@]}" "${PCH_INC[@]}" "${COMMON_INC[@]}"; do
+  for f in "${BASE_FLAGS[@]}" "${SHARD_EXTRA_FLAGS[@]}" "${SHARD_WARN_FLAGS[@]}" "${PGO_FLAGS[@]}" "${PCH_INC[@]}" "${COMMON_INC[@]}"; do
     printf ' %q' "$f"
   done
-  printf ' -c "$src" -o %q/"gen_${base}.o"\n' "$WORK_DIR/obj"
+  printf ' -c "$src" -o "${base}.o"\n'
 } > "$COMPILE_ONE"
 chmod +x "$COMPILE_ONE"
 
@@ -203,7 +275,7 @@ xargs -P "$JOBS" -n 1 "$COMPILE_ONE" < "$SHARD_LIST"
 GEN_OBJS=()
 while IFS= read -r src; do
   base=$(basename "$src" .cpp)
-  GEN_OBJS+=("$WORK_DIR/obj/gen_${base}.o")
+  GEN_OBJS+=("$WORK_DIR/obj/${base}.o")
 done < "$SHARD_LIST"
 
 # 3. 4-byte zero terminator at end of .eh_frame for __register_frame_info.
@@ -216,7 +288,7 @@ ASM
 
 # 4. Link ET_DYN shared object with 4 KiB page separation and GC sections.
 echo "Linking $OUT_SO..."
-"$CXX" -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -O2 -fPIC \
+"$CXX" -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft "-${OPT_LEVEL}" -fPIC \
   -nostdlib -shared -Wl,-Bsymbolic -Wl,--gc-sections \
   -Wl,-z,max-page-size=0x1000 -Wl,-z,separate-code \
   "${SUPPORT_OBJS[@]}" "${GEN_OBJS[@]}" "$WORK_DIR/obj/eh_end.o" \

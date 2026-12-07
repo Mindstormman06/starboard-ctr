@@ -132,6 +132,7 @@ struct State {
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     std::unique_ptr<SwitchUpdaterUiController> Updater;
     std::thread UpdaterThread;
+    std::atomic<bool> UpdaterCancel{false};
     std::atomic<bool> UpdaterRestartRequested{false};
     std::string SelfNroPath = "sdmc:/switch/sm3dl/sm3dl.nro";
 #endif
@@ -669,25 +670,30 @@ void Apply(State& state, const Change& change) {
         const SwitchUpdaterUiAction action = state.Updater->Activate(&toInstall);
         if (action == SwitchUpdaterUiAction::StartCheck) {
             JoinUpdaterThread(state);
+            state.UpdaterCancel.store(false, std::memory_order_release);
             const std::string url = state.Updater->ManifestUrl();
             SwitchUpdaterUiController* controller = state.Updater.get();
-            state.UpdaterThread = std::thread([controller, url]() {
+            std::atomic<bool>* cancelFlag = &state.UpdaterCancel;
+            state.UpdaterThread = std::thread([controller, url, cancelFlag]() {
                 SwitchReleaseManifest fetched{};
                 std::string err;
-                const bool ok = FetchSwitchReleaseManifestHttps(url, fetched, &err);
+                const bool ok = FetchSwitchReleaseManifestHttps(url, fetched, &err, cancelFlag);
                 controller->OnCheckCompleted(ok, fetched, err);
             });
             state.LogLines.push_back("check_updates=checking");
         } else if (action == SwitchUpdaterUiAction::StartDownloadAndInstall) {
             JoinUpdaterThread(state);
+            state.UpdaterCancel.store(false, std::memory_order_release);
             const std::string nroPath = state.SelfNroPath;
             SwitchUpdaterUiController* controller = state.Updater.get();
-            state.UpdaterThread = std::thread([controller, toInstall, nroPath]() {
+            std::atomic<bool>* cancelFlag = &state.UpdaterCancel;
+            state.UpdaterThread = std::thread([controller, toInstall, nroPath, cancelFlag]() {
                 const auto onProgress = [](uint64_t downloaded, uint64_t total, void* user) {
                     static_cast<SwitchUpdaterUiController*>(user)->OnDownloadProgress(downloaded, total);
                 };
                 std::string err;
-                const bool ok = DownloadAndInstallSwitchUpdateHttps(toInstall, nroPath, onProgress, controller, &err);
+                const bool ok =
+                    DownloadAndInstallSwitchUpdateHttps(toInstall, nroPath, onProgress, controller, &err, cancelFlag);
                 controller->OnInstallCompleted(ok, err);
             });
             state.LogLines.push_back("check_updates=downloading_" + toInstall.Version);
@@ -1237,6 +1243,7 @@ bool RestartRequested() {
 
 void Shutdown() {
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    Get().UpdaterCancel.store(true, std::memory_order_release);
     JoinUpdaterThread(Get());
 #endif
 }
