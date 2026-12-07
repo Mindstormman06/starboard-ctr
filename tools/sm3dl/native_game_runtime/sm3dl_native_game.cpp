@@ -417,6 +417,9 @@ int main(int argc, char** argv) {
         }
 
 #if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
+#if defined(__SWITCH__)
+        Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage("loading_title_plugin");
+#endif
         if (!Sm3dlNativeGame::Sm3dlWholeAotPluginV2Available()) {
             const std::string& detail = Sm3dlNativeGame::SwitchTitlePluginLoadError();
             std::string message =

@@ -130,6 +130,11 @@ class SwitchElfModule final {
     [[nodiscard]] void* FindSymbol(std::string_view symbolName) const noexcept;
 
   private:
+    [[nodiscard]] bool LoadInternal(std::vector<uint8_t>* ownedFileBytes,
+                                    std::span<const uint8_t> fileBytes,
+                                    std::span<const SwitchElfImport> imports,
+                                    std::string* error);
+
     SwitchElfLayout mLayout{};
     uintptr_t mBase = 0U;
     void* mReservation = nullptr;

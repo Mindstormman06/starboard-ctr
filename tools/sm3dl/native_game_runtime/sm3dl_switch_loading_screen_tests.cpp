@@ -43,6 +43,7 @@ void TestStageTableAndMonotonicProgress() {
     using namespace Sm3dlNativeGame;
     const char* orderedStages[] = {
         "startup",
+        "loading_title_plugin",
         "reading_game_files",
         "manifest_loaded",
         "process_image_mounted",

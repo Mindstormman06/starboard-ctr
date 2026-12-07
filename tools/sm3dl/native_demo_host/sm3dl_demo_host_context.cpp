@@ -103,7 +103,14 @@ void ClearLaunchMarkerForDemo() noexcept {
 void InitContextForDemo(const Args& args) {
     RecordSwitchHostInitStage("host_create_context");
     ArmLaunchMarker(args.ConfigurationPath);
+#if defined(__SWITCH__)
+    {
+        std::error_code dirError;
+        std::filesystem::create_directories("sdmc:/switch/sm3dl/logs", dirError);
+    }
+#else
     std::filesystem::create_directories("logs");
+#endif
     auto* context = Ship::Context::CreateUninitializedInstance(
         args.ApplicationName, args.ApplicationId, args.ConfigurationPath);
     if (context == nullptr) {

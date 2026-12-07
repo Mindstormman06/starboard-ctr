@@ -883,12 +883,20 @@ bool SwitchElfModule::LoadFromFile(const char* path,
     if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) {
         return SetError(error, std::string("could not read module: ") + path);
     }
-    return LoadFromBytes(bytes, imports, error);
+    file.close();
+    return LoadInternal(&bytes, bytes, imports, error);
 }
 
 bool SwitchElfModule::LoadFromBytes(std::span<const uint8_t> fileBytes,
                                     std::span<const SwitchElfImport> imports,
                                     std::string* error) {
+    return LoadInternal(nullptr, fileBytes, imports, error);
+}
+
+bool SwitchElfModule::LoadInternal(std::vector<uint8_t>* ownedFileBytes,
+                                   std::span<const uint8_t> fileBytes,
+                                   std::span<const SwitchElfImport> imports,
+                                   std::string* error) {
     Unload();
     SwitchElfLayout layout{};
     if (!ParseAArch64SharedElf(fileBytes, layout, error)) {
@@ -955,32 +963,6 @@ bool SwitchElfModule::LoadFromBytes(std::span<const uint8_t> fileBytes,
     }
     const uintptr_t loadBias = reinterpret_cast<uintptr_t>(reservedAddr);
 
-    // Stage and relocate the full image in ordinary RW memory before locking into code memory.
-    std::vector<uint8_t> staged(totalSize, 0U);
-    if (!MaterializeAArch64ElfImage(fileBytes, layout, staged, error) ||
-        !ApplyAArch64ElfRelocations(layout, staged, loadBias, imports, error)) {
-        virtmemLock();
-        virtmemRemoveReservation(reservation);
-        virtmemUnlock();
-        releaseTlsSlot();
-        return false;
-    }
-
-    // Retain compact copies of dynsym/dynstr for FindSymbol queries.
-    std::vector<uint8_t> symCopy;
-    std::vector<uint8_t> strCopy;
-    if (layout.SymTabVaddr != 0U && layout.SymCount != 0U && layout.SymEnt >= sizeof(Elf64Sym) &&
-        layout.StrTabVaddr != 0U && layout.StrTabSize != 0U) {
-        const uint64_t symBytes = layout.SymCount * layout.SymEnt;
-        if (CheckSpanInRange(layout.SymTabVaddr, symBytes, staged.size()) &&
-            CheckSpanInRange(layout.StrTabVaddr, layout.StrTabSize, staged.size())) {
-            symCopy.assign(staged.begin() + static_cast<std::ptrdiff_t>(layout.SymTabVaddr),
-                           staged.begin() + static_cast<std::ptrdiff_t>(layout.SymTabVaddr + symBytes));
-            strCopy.assign(staged.begin() + static_cast<std::ptrdiff_t>(layout.StrTabVaddr),
-                           staged.begin() + static_cast<std::ptrdiff_t>(layout.StrTabVaddr + layout.StrTabSize));
-        }
-    }
-
     auto cleanupReservation = [&]() {
         virtmemLock();
         virtmemRemoveReservation(reservation);
@@ -988,13 +970,53 @@ bool SwitchElfModule::LoadFromBytes(std::span<const uint8_t> fileBytes,
         releaseTlsSlot();
     };
 
+    auto releaseRawFile = [&]() {
+        if (ownedFileBytes != nullptr) {
+            std::vector<uint8_t>().swap(*ownedFileBytes);
+            fileBytes = {};
+        }
+    };
+
+    auto copySymbolTables = [&](std::span<const uint8_t> image,
+                                std::vector<uint8_t>& symOut,
+                                std::vector<uint8_t>& strOut) {
+        if (layout.SymTabVaddr != 0U && layout.SymCount != 0U && layout.SymEnt >= sizeof(Elf64Sym) &&
+            layout.StrTabVaddr != 0U && layout.StrTabSize != 0U) {
+            const uint64_t symBytes = layout.SymCount * layout.SymEnt;
+            if (CheckSpanInRange(layout.SymTabVaddr, symBytes, image.size()) &&
+                CheckSpanInRange(layout.StrTabVaddr, layout.StrTabSize, image.size())) {
+                symOut.assign(image.begin() + static_cast<std::ptrdiff_t>(layout.SymTabVaddr),
+                              image.begin() + static_cast<std::ptrdiff_t>(layout.SymTabVaddr + symBytes));
+                strOut.assign(image.begin() + static_cast<std::ptrdiff_t>(layout.StrTabVaddr),
+                              image.begin() + static_cast<std::ptrdiff_t>(layout.StrTabVaddr + layout.StrTabSize));
+            }
+        }
+    };
+
+    std::vector<uint8_t> symCopy;
+    std::vector<uint8_t> strCopy;
+
     if (hasProcessCodeMem) {
+        // Materialize and relocate directly into the page-aligned backing buffer,
+        // avoiding a redundant full-image staging copy on Atmosphère hardware.
         void* backing = aligned_alloc(kPageSize, totalSize);
         if (backing == nullptr) {
             cleanupReservation();
             return SetError(error, "aligned_alloc failed for module backing");
         }
-        std::memcpy(backing, staged.data(), totalSize);
+        std::span<uint8_t> backingSpan(static_cast<uint8_t*>(backing), totalSize);
+        if (!MaterializeAArch64ElfImage(fileBytes, layout, backingSpan, error)) {
+            std::free(backing);
+            cleanupReservation();
+            return false;
+        }
+        releaseRawFile();
+        if (!ApplyAArch64ElfRelocations(layout, backingSpan, loadBias, imports, error)) {
+            std::free(backing);
+            cleanupReservation();
+            return false;
+        }
+        copySymbolTables(backingSpan, symCopy, strCopy);
         armDCacheFlush(backing, totalSize);
         const Handle ownProc = envGetOwnProcessHandle();
         Result rc = svcMapProcessCodeMemory(ownProc, static_cast<u64>(loadBias),
@@ -1033,6 +1055,20 @@ bool SwitchElfModule::LoadFromBytes(std::span<const uint8_t> fileBytes,
         mUsedProcessCodeMem = true;
         mMappingMode = "process-code-memory";
     } else {
+        // Stage and relocate in ordinary RW memory; free the raw file buffer before
+        // allocating CodeMemory backing pages to keep peak RAM bounded.
+        std::vector<uint8_t> staged(totalSize, 0U);
+        if (!MaterializeAArch64ElfImage(fileBytes, layout, staged, error)) {
+            cleanupReservation();
+            return false;
+        }
+        releaseRawFile();
+        if (!ApplyAArch64ElfRelocations(layout, staged, loadBias, imports, error)) {
+            cleanupReservation();
+            return false;
+        }
+        copySymbolTables(staged, symCopy, strCopy);
+
         const size_t rxSize = static_cast<size_t>(layout.RxSpan);
         const size_t rwSize = totalSize - rxSize;
         void* rxBacking = aligned_alloc(kPageSize, rxSize);
@@ -1123,10 +1159,8 @@ bool SwitchElfModule::LoadFromBytes(std::span<const uint8_t> fileBytes,
         mRwHandle = rwHandle;
         mUsedProcessCodeMem = false;
         mMappingMode = "code-memory-split";
+        std::vector<uint8_t>().swap(staged);
     }
-
-    // Release staging memory before registering unwind tables or running DT_INIT_ARRAY.
-    std::vector<uint8_t>().swap(staged);
 
     mLayout = std::move(layout);
     mBase = loadBias;
