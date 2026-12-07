@@ -102,10 +102,12 @@ if (-not (Test-Path -LiteralPath $Dump)) {
     [Console]::Error.WriteLine("No such file or folder: $Dump")
     Exit-Kit 2
 }
-$DumpPath = (Resolve-Path -LiteralPath $Dump).Path
+$DumpPath = (Resolve-Path -LiteralPath $Dump).ProviderPath
 
 # Quick host-side pre-flight check before downloading/building the 1 GB container image.
-if (Test-Path -LiteralPath $DumpPath -PathType Container) {
+$IsDumpDir = Test-Path -LiteralPath $DumpPath -PathType Container
+$Ext = if ($IsDumpDir) { "" } else { [System.IO.Path]::GetExtension($DumpPath).ToLowerInvariant() }
+if ($IsDumpDir) {
     foreach ($Req in @("code.bin", "exheader.bin", "romfs.bin")) {
         if (-not (Test-Path -LiteralPath (Join-Path $DumpPath $Req) -PathType Leaf)) {
             [Console]::Error.WriteLine("$DumpPath has no $Req")
@@ -117,134 +119,140 @@ if (Test-Path -LiteralPath $DumpPath -PathType Container) {
         Exit-Kit 2
     }
 } else {
-    $Ext = [System.IO.Path]::GetExtension($DumpPath).ToLowerInvariant()
     if ($Ext -in @(".zip", ".7z", ".rar", ".gz", ".tar", ".xz")) {
         [Console]::Error.WriteLine("$([System.IO.Path]::GetFileName($DumpPath)) is a compressed archive; extract it first (the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder).")
         Exit-Kit 2
     }
-    if ($env:SKIP_PREFLIGHT -ne "1") {
-        $PyExe = $null
-        $PyPrefix = @()
-        foreach ($Cand in @(
-            @{ Exe = "py"; Prefix = @("-3") },
-            @{ Exe = "python"; Prefix = @() }
-        )) {
-            $CmdInfo = Get-Command $Cand.Exe -ErrorAction SilentlyContinue
-            if ($null -eq $CmdInfo -or $CmdInfo.Source -like "*\WindowsApps\*") { continue }
-            $PrevEap = $ErrorActionPreference
-            $ErrorActionPreference = "Continue"
-            $ProbeArgs = $Cand.Prefix + @("-I", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)")
-            & $CmdInfo.Source @ProbeArgs *> $null
-            $ProbeOk = ($LASTEXITCODE -eq 0)
-            $ErrorActionPreference = $PrevEap
-            if ($ProbeOk) {
-                $PyExe = $CmdInfo.Source
-                $PyPrefix = $Cand.Prefix
-                break
-            }
+}
+if ($env:SKIP_PREFLIGHT -ne "1") {
+    $PyExe = $null
+    $PyPrefix = @()
+    foreach ($Cand in @(
+        @{ Exe = "py"; Prefix = @("-3") },
+        @{ Exe = "python"; Prefix = @() }
+    )) {
+        $CmdInfo = Get-Command $Cand.Exe -ErrorAction SilentlyContinue
+        if ($null -eq $CmdInfo -or $CmdInfo.Source -like "*\WindowsApps\*") { continue }
+        $PrevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $ProbeArgs = $Cand.Prefix + @("-I", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)")
+        & $CmdInfo.Source @ProbeArgs *> $null
+        $ProbeOk = ($LASTEXITCODE -eq 0)
+        $ErrorActionPreference = $PrevEap
+        if ($ProbeOk) {
+            $PyExe = $CmdInfo.Source
+            $PyPrefix = $Cand.Prefix
+            break
         }
-        if ($null -ne $PyExe) {
-            $PrevEap = $ErrorActionPreference
-            $ErrorActionPreference = "Continue"
-            $PyArgs = $PyPrefix + @("-I", (Join-Path $KitDir "extract_dump.py"), "--check-only", $DumpPath)
-            & $PyExe @PyArgs
-            $PyRc = $LASTEXITCODE
-            $ErrorActionPreference = $PrevEap
-            if ($PyRc -ne 0) {
-                Exit-Kit 2
-            }
-        } elseif ($Ext -eq ".cia") {
-            # Minimal pure-PowerShell CIA encryption check (no keys, no decryption).
+    }
+    if ($null -ne $PyExe) {
+        $PrevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $PyArgs = $PyPrefix + @("-I", (Join-Path $KitDir "extract_dump.py"), "--check-only", $DumpPath)
+        & $PyExe @PyArgs
+        $PyRc = $LASTEXITCODE
+        $ErrorActionPreference = $PrevEap
+        if ($PyRc -ne 0) {
+            Exit-Kit 2
+        }
+    } elseif ($Ext -eq ".cia") {
+        # Minimal pure-PowerShell CIA encryption check (no keys, no decryption).
+        try {
+            $Fs = [System.IO.File]::OpenRead($DumpPath)
             try {
-                $Fs = [System.IO.File]::OpenRead($DumpPath)
-                try {
-                    if ($Fs.Length -lt 0x20) {
-                        [Console]::Error.WriteLine("The .cia file is truncated (smaller than a CIA header).")
-                        Exit-Kit 2
+                if ($Fs.Length -lt 0x20) {
+                    [Console]::Error.WriteLine("The .cia file is truncated (smaller than a CIA header).")
+                    Exit-Kit 2
+                }
+                $Hdr = New-Object byte[] 0x20
+                [void]$Fs.Read($Hdr, 0, 0x20)
+                $HdrSize = [long][BitConverter]::ToUInt32($Hdr, 0)
+                $CertSize = [long][BitConverter]::ToUInt32($Hdr, 8)
+                $TicketSize = [long][BitConverter]::ToUInt32($Hdr, 12)
+                $Align64 = { param([long]$v) ($v + [long]63) -band (-bnot [long]63) }
+                $TmdOff = & $Align64 ((& $Align64 ((& $Align64 $HdrSize) + $CertSize)) + $TicketSize)
+                if ($TmdOff + 4 -le $Fs.Length) {
+                    [void]$Fs.Seek($TmdOff, [System.IO.SeekOrigin]::Begin)
+                    $SigBytes = New-Object byte[] 4
+                    [void]$Fs.Read($SigBytes, 0, 4)
+                    [Array]::Reverse($SigBytes)
+                    $SigType = [BitConverter]::ToUInt32($SigBytes, 0)
+                    $SigMap = @{
+                        [uint32]0x10000 = 0x23C
+                        [uint32]0x10001 = 0x13C
+                        [uint32]0x10002 = 0x7C
+                        [uint32]0x10003 = 0x23C
+                        [uint32]0x10004 = 0x13C
+                        [uint32]0x10005 = 0x7C
                     }
-                    $Hdr = New-Object byte[] 0x20
-                    [void]$Fs.Read($Hdr, 0, 0x20)
-                    $HdrSize = [BitConverter]::ToUInt32($Hdr, 0)
-                    $CertSize = [BitConverter]::ToUInt32($Hdr, 8)
-                    $TicketSize = [BitConverter]::ToUInt32($Hdr, 12)
-                    $Align64 = { param([long]$v) ($v + 63) -band (-bnot 63L) }
-                    $TmdOff = & $Align64 ((& $Align64 ((& $Align64 $HdrSize) + $CertSize)) + $TicketSize)
-                    if ($TmdOff + 4 -le $Fs.Length) {
-                        [void]$Fs.Seek($TmdOff, [System.IO.SeekOrigin]::Begin)
-                        $SigBytes = New-Object byte[] 4
-                        [void]$Fs.Read($SigBytes, 0, 4)
-                        [Array]::Reverse($SigBytes)
-                        $SigType = [BitConverter]::ToUInt32($SigBytes, 0)
-                        $SigMap = @{ 0x10000 = 0x23C; 0x10001 = 0x13C; 0x10002 = 0x7C; 0x10003 = 0x23C; 0x10004 = 0x13C; 0x10005 = 0x7C }
-                        if ($SigMap.ContainsKey([int]$SigType)) {
-                            $ChunkOff = $TmdOff + 4 + $SigMap[[int]$SigType] + 0xC4 + 64 * 0x24
-                            if ($ChunkOff + 8 -le $Fs.Length) {
-                                [void]$Fs.Seek($ChunkOff, [System.IO.SeekOrigin]::Begin)
-                                $Chunk = New-Object byte[] 8
-                                [void]$Fs.Read($Chunk, 0, 8)
-                                $ContentType = ([int]$Chunk[6] -shl 8) -bor [int]$Chunk[7]
-                                if (($ContentType -band 1) -ne 0) {
-                                    [Console]::Error.WriteLine("This .cia is encrypted; the kit needs a decrypted dump (see kit/README.md).")
+                    if ($SigMap.ContainsKey($SigType)) {
+                        $ChunkOff = $TmdOff + [long]4 + [long]$SigMap[$SigType] + [long]0xC4 + [long](64 * 0x24)
+                        if ($ChunkOff + 8 -le $Fs.Length) {
+                            [void]$Fs.Seek($ChunkOff, [System.IO.SeekOrigin]::Begin)
+                            $Chunk = New-Object byte[] 8
+                            [void]$Fs.Read($Chunk, 0, 8)
+                            $ContentType = ([int]$Chunk[6] -shl 8) -bor [int]$Chunk[7]
+                            if (($ContentType -band 1) -ne 0) {
+                                [Console]::Error.WriteLine("This .cia is encrypted; the kit needs a decrypted dump (see kit/README.md).")
+                                Exit-Kit 2
+                            }
+                        }
+                    }
+                }
+            } finally {
+                $Fs.Dispose()
+            }
+        } catch {}
+    } elseif ($Ext -in @(".3ds", ".cci", ".cxi")) {
+        # Minimal pure-PowerShell NCSD/NCCH encryption check (no keys, no decryption).
+        try {
+            $Fs = [System.IO.File]::OpenRead($DumpPath)
+            try {
+                if ($Fs.Length -lt 0x200) {
+                    [Console]::Error.WriteLine("The $Ext file is truncated (smaller than a header).")
+                    Exit-Kit 2
+                }
+                $Hdr = New-Object byte[] 0x200
+                [void]$Fs.Read($Hdr, 0, 0x200)
+                $Magic = [System.Text.Encoding]::ASCII.GetString($Hdr, 0x100, 4)
+                $NcchOff = [long]-1
+                if ($Magic -eq "NCSD") {
+                    $PartUnits = [BitConverter]::ToUInt32($Hdr, 0x120)
+                    $PartSizeUnits = [BitConverter]::ToUInt32($Hdr, 0x124)
+                    if ($PartSizeUnits -gt 0) { $NcchOff = [long]$PartUnits * [long]0x200 }
+                } elseif ($Magic -eq "NCCH") {
+                    $NcchOff = [long]0
+                } else {
+                    [Console]::Error.WriteLine("$([System.IO.Path]::GetFileName($DumpPath)) is not a recognised 3DS .3ds/.cci/.cxi image (see kit/README.md).")
+                    Exit-Kit 2
+                }
+                if ($NcchOff -ge 0 -and ($NcchOff + [long]0x200) -le $Fs.Length) {
+                    [void]$Fs.Seek($NcchOff, [System.IO.SeekOrigin]::Begin)
+                    $Ncch = New-Object byte[] 0x200
+                    [void]$Fs.Read($Ncch, 0, 0x200)
+                    if ([System.Text.Encoding]::ASCII.GetString($Ncch, 0x100, 4) -eq "NCCH") {
+                        # Match ctr_rom.py: check RomFS IVFC magic so plaintext dumps that retain
+                        # legacy crypto header flags are accepted while encrypted dumps fail fast.
+                        $RomfsUnits = [BitConverter]::ToUInt32($Ncch, 0x1B0)
+                        $RomfsSizeUnits = [BitConverter]::ToUInt32($Ncch, 0x1B4)
+                        if ($RomfsUnits -gt 0 -and $RomfsSizeUnits -gt 0) {
+                            $RomfsOff = $NcchOff + ([long]$RomfsUnits * [long]0x200)
+                            if (($RomfsOff + [long]4) -le $Fs.Length) {
+                                [void]$Fs.Seek($RomfsOff, [System.IO.SeekOrigin]::Begin)
+                                $Ivfc = New-Object byte[] 4
+                                [void]$Fs.Read($Ivfc, 0, 4)
+                                if ([System.Text.Encoding]::ASCII.GetString($Ivfc, 0, 4) -ne "IVFC") {
+                                    [Console]::Error.WriteLine("This $Ext dump is encrypted (RomFS is not decrypted); the kit needs a decrypted dump (see kit/README.md).")
                                     Exit-Kit 2
                                 }
                             }
                         }
                     }
-                } finally {
-                    $Fs.Dispose()
                 }
-            } catch {}
-        } elseif ($Ext -in @(".3ds", ".cci", ".cxi")) {
-            # Minimal pure-PowerShell NCSD/NCCH encryption check (no keys, no decryption).
-            try {
-                $Fs = [System.IO.File]::OpenRead($DumpPath)
-                try {
-                    if ($Fs.Length -lt 0x200) {
-                        [Console]::Error.WriteLine("The $Ext file is truncated (smaller than a header).")
-                        Exit-Kit 2
-                    }
-                    $Hdr = New-Object byte[] 0x200
-                    [void]$Fs.Read($Hdr, 0, 0x200)
-                    $Magic = [System.Text.Encoding]::ASCII.GetString($Hdr, 0x100, 4)
-                    $NcchOff = -1L
-                    if ($Magic -eq "NCSD") {
-                        $PartUnits = [BitConverter]::ToUInt32($Hdr, 0x120)
-                        $PartSizeUnits = [BitConverter]::ToUInt32($Hdr, 0x124)
-                        if ($PartSizeUnits -gt 0) { $NcchOff = [long]$PartUnits * 0x200L }
-                    } elseif ($Magic -eq "NCCH") {
-                        $NcchOff = 0L
-                    } else {
-                        [Console]::Error.WriteLine("$([System.IO.Path]::GetFileName($DumpPath)) is not a recognised 3DS .3ds/.cci/.cxi image (see kit/README.md).")
-                        Exit-Kit 2
-                    }
-                    if ($NcchOff -ge 0 -and ($NcchOff + 0x200) -le $Fs.Length) {
-                        [void]$Fs.Seek($NcchOff, [System.IO.SeekOrigin]::Begin)
-                        $Ncch = New-Object byte[] 0x200
-                        [void]$Fs.Read($Ncch, 0, 0x200)
-                        if ([System.Text.Encoding]::ASCII.GetString($Ncch, 0x100, 4) -eq "NCCH") {
-                            # Match ctr_rom.py: check RomFS IVFC magic so plaintext dumps that retain
-                            # legacy crypto header flags are accepted while encrypted dumps fail fast.
-                            $RomfsUnits = [BitConverter]::ToUInt32($Ncch, 0x1B0)
-                            $RomfsSizeUnits = [BitConverter]::ToUInt32($Ncch, 0x1B4)
-                            if ($RomfsUnits -gt 0 -and $RomfsSizeUnits -gt 0) {
-                                $RomfsOff = $NcchOff + ([long]$RomfsUnits * 0x200L)
-                                if (($RomfsOff + 4) -le $Fs.Length) {
-                                    [void]$Fs.Seek($RomfsOff, [System.IO.SeekOrigin]::Begin)
-                                    $Ivfc = New-Object byte[] 4
-                                    [void]$Fs.Read($Ivfc, 0, 4)
-                                    if ([System.Text.Encoding]::ASCII.GetString($Ivfc, 0, 4) -ne "IVFC") {
-                                        [Console]::Error.WriteLine("This $Ext dump is encrypted (RomFS is not decrypted); the kit needs a decrypted dump (see kit/README.md).")
-                                        Exit-Kit 2
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } finally {
-                    $Fs.Dispose()
-                }
-            } catch {}
-        }
+            } finally {
+                $Fs.Dispose()
+            }
+        } catch {}
     }
 }
 
@@ -423,7 +431,7 @@ if ($env:PREBUILT_DIR) {
         [Console]::Error.WriteLine("No such prebuilt runtime folder: $($env:PREBUILT_DIR)")
         Exit-Kit 2
     }
-    $PrebuiltFull = (Resolve-Path -LiteralPath $env:PREBUILT_DIR).Path
+    $PrebuiltFull = (Resolve-Path -LiteralPath $env:PREBUILT_DIR).ProviderPath
     $RunArgs += @("-v", "${PrebuiltFull}:/prebuilt:ro", "-e", "PREBUILT_DIR=/prebuilt")
 }
 
@@ -432,7 +440,7 @@ if ($env:PROFILE_DIR) {
         [Console]::Error.WriteLine("No such PGO profile folder: $($env:PROFILE_DIR)")
         Exit-Kit 2
     }
-    $ProfileDirFull = (Resolve-Path -LiteralPath $env:PROFILE_DIR).Path
+    $ProfileDirFull = (Resolve-Path -LiteralPath $env:PROFILE_DIR).ProviderPath
     $RunArgs += @("-v", "${ProfileDirFull}:/pgo-profile:ro", "-e", "PROFILE_DIR=/pgo-profile")
 }
 
@@ -441,7 +449,7 @@ if ($env:PROFILE_ARCHIVE) {
         [Console]::Error.WriteLine("No such PGO profile archive: $($env:PROFILE_ARCHIVE)")
         Exit-Kit 2
     }
-    $ProfileArchFull = (Resolve-Path -LiteralPath $env:PROFILE_ARCHIVE).Path
+    $ProfileArchFull = (Resolve-Path -LiteralPath $env:PROFILE_ARCHIVE).ProviderPath
     $RunArgs += @("-v", "${ProfileArchFull}:/pgo-profile.tar.zst:ro", "-e", "PROFILE_ARCHIVE=/pgo-profile.tar.zst")
 }
 

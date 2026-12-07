@@ -36,7 +36,15 @@ elif [ -t 0 ]; then
   case "$DUMP_ARG" in
     \"*\") DUMP_ARG=${DUMP_ARG#\"}; DUMP_ARG=${DUMP_ARG%\"} ;;
     \'*\') DUMP_ARG=${DUMP_ARG#\'}; DUMP_ARG=${DUMP_ARG%\'} ;;
-    *)     DUMP_ARG=$(printf '%s' "$DUMP_ARG" | sed 's/\\ / /g') ;;
+    *)
+      if [ ! -e "$DUMP_ARG" ]; then
+        _unesc=$(printf '%s' "$DUMP_ARG" | sed 's/\\\(.\)/\1/g')
+        [ -e "$_unesc" ] && DUMP_ARG=$_unesc
+      fi
+      ;;
+  esac
+  case "$DUMP_ARG" in
+    "~/"*) DUMP_ARG="$HOME/${DUMP_ARG#"~/"}" ;;
   esac
   [ -n "$DUMP_ARG" ] || { echo "usage: kit/build.sh DUMP [OUT_DIR]" >&2; exit 2; }
 else

@@ -757,6 +757,84 @@ class BuildShTests(unittest.TestCase):
             calls = log_file.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any(c.startswith("run ") for c in calls), calls)
 
+    def test_build_sh_interactive_drag_drop_escapes_and_tilde(self) -> None:
+        import os
+        import pty
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=0)
+            dump_dir = tmp / "Downloads"
+            dump_dir.mkdir()
+            nointro = dump_dir / "Super Mario 3D Land (Europe).3ds"
+            nointro.write_bytes(b"FAKE")
+            escaped = str(nointro).replace(" ", r"\ ").replace("(", r"\(").replace(")", r"\)")
+            out_dir = tmp / "out"
+
+            def run_tty(line: str) -> tuple[int, str]:
+                master_fd, slave_fd = pty.openpty()
+                try:
+                    proc = subprocess.Popen(
+                        ["bash", str(KIT_DIR / "build.sh")],
+                        stdin=slave_fd,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        cwd=str(tmp),
+                        env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0"},
+                        text=True,
+                    )
+                    os.close(slave_fd)
+                    slave_fd = -1
+                    os.write(master_fd, (line + "\n").encode("utf-8"))
+                    out, _ = proc.communicate(timeout=15)
+                    return proc.returncode, out
+                finally:
+                    if slave_fd >= 0:
+                        os.close(slave_fd)
+                    os.close(master_fd)
+
+            rc1, out1 = run_tty(escaped)
+            self.assertEqual(rc1, 0, out1)
+            calls1 = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(any("/dump/Super Mario 3D Land (Europe).3ds /out" in c for c in calls1), calls1)
+            self.assertTrue(out_dir.is_dir())
+
+            log_file.unlink()
+            rc2, out2 = run_tty("~/Downloads/Super Mario 3D Land (Europe).3ds")
+            self.assertEqual(rc2, 0, out2)
+            calls2 = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(any("/dump/Super Mario 3D Land (Europe).3ds /out" in c for c in calls2), calls2)
+
+
+class WindowsKitStaticTests(unittest.TestCase):
+    def test_windows_scripts_ascii_crlf_and_ps51_compatible(self) -> None:
+        import re
+
+        ps1_raw = (KIT_DIR / "build.ps1").read_bytes()
+        cmd_raw = (KIT_DIR / "build.cmd").read_bytes()
+        self.assertTrue(all(b < 128 for b in ps1_raw), "kit/build.ps1 must be pure ASCII for PowerShell 5.1")
+        self.assertTrue(all(b < 128 for b in cmd_raw), "kit/build.cmd must be pure ASCII")
+        self.assertIn(b"\r\n", cmd_raw, "kit/build.cmd must use CRLF line endings")
+
+        ps1_text = ps1_raw.decode("ascii")
+        # Strip block comments (<# ... #>), line comments (# ...), and quoted strings before token checks.
+        no_block = re.sub(r"<#.*?#>", "", ps1_text, flags=re.DOTALL)
+        code_lines = []
+        for line in no_block.splitlines():
+            stripped = re.sub(r'"(?:`.|[^"])*"|\'(?:\'\'|[^\'])*\'', '""', line)
+            stripped = re.sub(r"#.*$", "", stripped)
+            code_lines.append(stripped)
+        code = "\n".join(code_lines)
+
+        # Windows PowerShell 5.1 rejects PowerShell 7 numeric suffixes (63L, 0x200L, 1u, etc.)
+        # and PowerShell 7 pipeline/null-coalescing operators (&&, ||, ??, ?.).
+        bad_suffix = re.findall(r"(?<![A-Za-z0-9_$])(?:0[xX][0-9A-Fa-f]+|\d+)[lLuUnN]\b", code)
+        self.assertEqual(bad_suffix, [], f"PowerShell 7-only numeric suffixes break PS 5.1: {bad_suffix}")
+        for op in ("&&", "||", "??"):
+            self.assertNotIn(op, code, f"PowerShell 7-only operator {op!r} breaks PS 5.1")
+        self.assertEqual(code.count("{"), code.count("}"), "unbalanced braces in kit/build.ps1")
+        self.assertEqual(code.count("("), code.count(")"), "unbalanced parens in kit/build.ps1")
+
 
 class SwitchReleaseManifestTests(unittest.TestCase):
     @classmethod
