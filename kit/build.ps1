@@ -207,10 +207,21 @@ if (Test-Path -LiteralPath $DumpPath -PathType Container) {
                         $Ncch = New-Object byte[] 0x200
                         [void]$Fs.Read($Ncch, 0, 0x200)
                         if ([System.Text.Encoding]::ASCII.GetString($Ncch, 0x100, 4) -eq "NCCH") {
-                            # NCCH flag[7] bit 2 (0x04) = NoCrypto (decrypted).
-                            if (($Ncch[0x18F] -band 0x04) -eq 0) {
-                                [Console]::Error.WriteLine("This $Ext dump is encrypted; the kit needs a decrypted dump (see kit/README.md).")
-                                Exit-Kit 2
+                            # Match ctr_rom.py: check RomFS IVFC magic so plaintext dumps that retain
+                            # legacy crypto header flags are accepted while encrypted dumps fail fast.
+                            $RomfsUnits = [BitConverter]::ToUInt32($Ncch, 0x1B0)
+                            $RomfsSizeUnits = [BitConverter]::ToUInt32($Ncch, 0x1B4)
+                            if ($RomfsUnits -gt 0 -and $RomfsSizeUnits -gt 0) {
+                                $RomfsOff = $NcchOff + ([long]$RomfsUnits * 0x200L)
+                                if (($RomfsOff + 4) -le $Fs.Length) {
+                                    [void]$Fs.Seek($RomfsOff, [System.IO.SeekOrigin]::Begin)
+                                    $Ivfc = New-Object byte[] 4
+                                    [void]$Fs.Read($Ivfc, 0, 4)
+                                    if ([System.Text.Encoding]::ASCII.GetString($Ivfc, 0, 4) -ne "IVFC") {
+                                        [Console]::Error.WriteLine("This $Ext dump is encrypted (RomFS is not decrypted); the kit needs a decrypted dump (see kit/README.md).")
+                                        Exit-Kit 2
+                                    }
+                                }
                             }
                         }
                     }
