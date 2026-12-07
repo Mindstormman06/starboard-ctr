@@ -49,7 +49,8 @@ fi
 IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
 # Disk: the image (about 3 GB), the game files (about 0.6 GB) and the build (about 3 GB).
 free_gb=$(df -Pk "$OUT" | awk 'NR==2{print int($4/1048576)}')
-if [ "${free_gb:-0}" -lt 8 ]; then
+# KIT_MIN_FREE_GB: the kit's own tests lower it (their output folder is a small temporary one).
+if [ "${free_gb:-0}" -lt "${KIT_MIN_FREE_GB:-8}" ]; then
   echo "only ${free_gb} GB free where the output goes ($OUT); the kit needs about 8 GB" >&2; exit 2
 fi
 # Parallel jobs: one per thread, but at most one per 1.5 GB of available memory (the largest

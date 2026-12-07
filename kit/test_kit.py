@@ -431,6 +431,8 @@ class BuildShTests(unittest.TestCase):
                 "HOME": str(tmp),
                 "JOBS": "2",
                 "PROFILE_ARCHIVE": str(profile_arch),
+                # The temporary folder can be a small RAM disk; the build itself is mocked.
+                "KIT_MIN_FREE_GB": "0",
             }
             res = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(link_dump), str(out_dir)],
