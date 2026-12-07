@@ -117,6 +117,33 @@ Hold both sticks (L3 + R3) for half a second in the game. The rows:
 
 Rows marked as acting at the next start take effect when the game is started again.
 
+## Troubleshooting
+
+What the kit prints, and what to do:
+
+- **"the kit needs podman or docker"**: install one of them (Docker Desktop on Windows and macOS).
+- **"... is installed, but its daemon/machine is not running"**: start Docker Desktop, or run
+  `podman machine start` on macOS and Windows.
+- **"only N GB free where the output goes"**: free some space, or give a second argument with a
+  folder on another disk: `kit/build.sh "your game.3ds" /path/with/space`.
+- **"this .cia is encrypted"** or another "encrypted" message: the kit needs a decrypted dump;
+  dump the cartridge again with the decrypted option (see "What you need").
+- **"... is a compressed archive; extract it first"**: unpack the `.zip`/`.7z` and give the kit
+  the `.3ds`, `.cci`, `.cia` or `.cxi` inside.
+- **"this copy of the game is ..., which is not supported yet"**: only the release named in
+  `supported.json` works for now.
+- **"Could not download PGO profile archive"**: check the internet connection and run the same
+  command again; the kit keeps what it already did.
+- **"profile: made with GCC ..., but this toolchain has GCC ..."**: devkitPro updated its
+  compiler after this version of the repository; get the newest version of the repository. With
+  `KIT_ALLOW_NO_PROFILE=1` the build works, but the game code runs about half as fast.
+- **The build stops with "Killed" or "out of memory"**: run it again with fewer jobs, for example
+  `JOBS=2 kit/build.sh "your game.3ds"`. On macOS and Windows, also give the Docker or podman
+  virtual machine more memory (8 GB or more).
+- **On the Switch, the port closes or stops during its start**: start the Homebrew Menu through a
+  game's title override (hold R while starting a game), not from the album, which gives programs
+  less memory than the port needs.
+
 ## Known issues
 
 - **The first minutes of each new area:** objects can appear a moment late while the console
