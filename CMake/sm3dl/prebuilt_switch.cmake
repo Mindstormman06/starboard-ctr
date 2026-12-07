@@ -28,6 +28,10 @@ set(SM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES "2" CACHE STRING
     "Maximum concurrent whole-AOT shard compilations")
 set(SM3DL_WHOLE_AOT_GCSE_MEMORY_KB "" CACHE STRING
     "--param=max-gcse-memory for generated shards (GCC)")
+set(SM3DL_WHOLE_AOT_COLD_OPT_LEVEL "" CACHE STRING
+    "Fast compile tier for cold whole-AOT shards (empty/none, Og, O1, Os, O0)")
+set(SM3DL_WHOLE_AOT_COLD_SHARD_START "" CACHE STRING
+    "First cold shard index (empty: read hot_shards from whole_aot_cpp_manifest.json)")
 option(SM3DL_WHOLE_AOT_PCH
     "Use a precompiled header for generated whole-AOT C++ shards" OFF)
 set(SM3DL_WHOLE_AOT_EXTRA_FLAGS "" CACHE STRING
@@ -129,11 +133,150 @@ foreach(_sm3dl_shard_entry IN LISTS _sm3dl_shard_sized_entries)
     list(APPEND _sm3dl_whole_aot_generated_shards "${_sm3dl_shard_path}")
 endforeach()
 
+# Optional hot/cold shard split: hot shards (< cold_start) stay in
+# sm3dl_native_whole_aot with full -O3 + PGO (byte-identical to unsplit), while
+# cold shards (>= cold_start) compile in an OBJECT library at a fast tier with
+# its own PCH and without -fprofile-use.
+string(REGEX REPLACE "^-" "" _sm3dl_cold_opt "${SM3DL_WHOLE_AOT_COLD_OPT_LEVEL}")
+set(_sm3dl_cold_start 0)
+if (_sm3dl_cold_opt AND NOT _sm3dl_cold_opt STREQUAL "none")
+    if (NOT _sm3dl_cold_opt MATCHES "^(Og|O1|Os|O0)$")
+        message(FATAL_ERROR
+            "Unsupported SM3DL_WHOLE_AOT_COLD_OPT_LEVEL=${SM3DL_WHOLE_AOT_COLD_OPT_LEVEL} "
+            "(expected empty, none, Og, O1, Os, or O0)")
+    endif()
+    if (NOT SM3DL_WHOLE_AOT_COLD_SHARD_START STREQUAL "")
+        if (NOT SM3DL_WHOLE_AOT_COLD_SHARD_START MATCHES "^[0-9]+$")
+            message(FATAL_ERROR
+                "SM3DL_WHOLE_AOT_COLD_SHARD_START must be a non-negative integer")
+        endif()
+        set(_sm3dl_cold_start "${SM3DL_WHOLE_AOT_COLD_SHARD_START}")
+    elseif (EXISTS "${SM3DL_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json")
+        file(READ "${SM3DL_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json"
+            _sm3dl_aot_manifest_json)
+        string(JSON _sm3dl_manifest_hot_shards ERROR_VARIABLE _sm3dl_hot_shards_err
+            GET "${_sm3dl_aot_manifest_json}" hot_shards)
+        if (NOT _sm3dl_hot_shards_err AND _sm3dl_manifest_hot_shards MATCHES "^[0-9]+$")
+            set(_sm3dl_cold_start "${_sm3dl_manifest_hot_shards}")
+            string(JSON _sm3dl_manifest_hot_entries_len ERROR_VARIABLE _sm3dl_hot_entries_err
+                LENGTH "${_sm3dl_aot_manifest_json}" hot_shard_entries)
+            if (NOT _sm3dl_hot_entries_err AND _sm3dl_manifest_hot_entries_len GREATER 0 AND
+                _sm3dl_manifest_hot_entries_len LESS _sm3dl_cold_start)
+                set(_sm3dl_cold_start "${_sm3dl_manifest_hot_entries_len}")
+            endif()
+        endif()
+    endif()
+endif()
+
+set(_sm3dl_whole_aot_hot_shards)
+set(_sm3dl_whole_aot_cold_shards)
+if (_sm3dl_cold_opt AND NOT _sm3dl_cold_opt STREQUAL "none" AND _sm3dl_cold_start GREATER 0)
+    foreach(_sm3dl_shard_path IN LISTS _sm3dl_whole_aot_generated_shards)
+        get_filename_component(_sm3dl_shard_name "${_sm3dl_shard_path}" NAME)
+        if (_sm3dl_shard_name MATCHES "^sm3dl_whole_aot_shard_([0-9]+)\\.cpp$")
+            # Strip leading zeros before numeric comparison.
+            string(REGEX REPLACE "^0+([0-9])" "\\1" _sm3dl_shard_idx "${CMAKE_MATCH_1}")
+            if (_sm3dl_shard_idx LESS _sm3dl_cold_start)
+                list(APPEND _sm3dl_whole_aot_hot_shards "${_sm3dl_shard_path}")
+            else()
+                list(APPEND _sm3dl_whole_aot_cold_shards "${_sm3dl_shard_path}")
+            endif()
+        else()
+            list(APPEND _sm3dl_whole_aot_hot_shards "${_sm3dl_shard_path}")
+        endif()
+    endforeach()
+else()
+    set(_sm3dl_whole_aot_hot_shards ${_sm3dl_whole_aot_generated_shards})
+endif()
+
+set(_sm3dl_whole_aot_cold_objects)
+set(_sm3dl_whole_aot_internal_header
+    "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_generated_internal.h")
+if (_sm3dl_whole_aot_cold_shards)
+    list(LENGTH _sm3dl_whole_aot_hot_shards _sm3dl_hot_count)
+    list(LENGTH _sm3dl_whole_aot_cold_shards _sm3dl_cold_count)
+    message(STATUS
+        "Whole-AOT tiered compilation: ${_sm3dl_hot_count} hot shards (-O3/PGO), "
+        "${_sm3dl_cold_count} cold shards (-${_sm3dl_cold_opt}, non-forced-inline helpers)")
+    add_library(sm3dl_native_whole_aot_cold OBJECT EXCLUDE_FROM_ALL
+        ${_sm3dl_whole_aot_cold_shards})
+    target_include_directories(sm3dl_native_whole_aot_cold PRIVATE
+        "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
+        tools/sm3dl/native_game_runtime
+        "${SM3DL_PINNED_A32_ROOT}"
+        "${SM3DL_PINNED_A32_ROOT}/recomp"
+        tools/sm3dl/native_a32_runtime
+        tools/sm3dl/native_a32_runtime/mass_cpp
+        "${_sm3dl_prebuilt_inc}")
+    target_compile_options(sm3dl_native_whole_aot_cold PRIVATE
+        "${WARNING_OVERRIDE}"
+        -pipe
+        "-${_sm3dl_cold_opt}"
+        -fno-inline-functions
+        -fno-fast-math
+        -ffp-contract=off)
+    target_compile_definitions(sm3dl_native_whole_aot_cold PRIVATE
+        SM3DL_NATIVE_GENERATED_WHOLE_AOT=1
+        SM3DL_AOT_HOT=inline
+        SM3DL_AOT_COLD=)
+    if (SM3DL_WHOLE_AOT_LEAN_STATS)
+        target_compile_definitions(sm3dl_native_whole_aot_cold PRIVATE
+            SM3DL_WHOLE_AOT_LEAN_STATS=1)
+    endif()
+    if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+        target_compile_definitions(sm3dl_native_whole_aot_cold PRIVATE
+            SM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
+    endif()
+    if (SM3DL_WHOLE_AOT_PCH AND EXISTS "${_sm3dl_whole_aot_internal_header}")
+        target_precompile_headers(sm3dl_native_whole_aot_cold PRIVATE
+            "${_sm3dl_whole_aot_internal_header}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.h"
+            <atomic>)
+    endif()
+    set(_sm3dl_whole_aot_cold_objects $<TARGET_OBJECTS:sm3dl_native_whole_aot_cold>)
+endif()
+
+file(GLOB _sm3dl_whole_aot_asm_shards CONFIGURE_DEPENDS
+    "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_shard_*.S")
+set(_sm3dl_whole_aot_asm_objects)
+if (_sm3dl_whole_aot_asm_shards)
+    enable_language(ASM)
+    list(LENGTH _sm3dl_whole_aot_asm_shards _sm3dl_asm_count)
+    message(STATUS
+        "Whole-AOT direct AArch64 assembly: ${_sm3dl_asm_count} .S shard(s)")
+    add_library(sm3dl_native_whole_aot_asm OBJECT EXCLUDE_FROM_ALL
+        ${_sm3dl_whole_aot_asm_shards}
+        tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
+    target_include_directories(sm3dl_native_whole_aot_asm PRIVATE
+        "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
+        tools/sm3dl/native_game_runtime
+        "${SM3DL_PINNED_A32_ROOT}"
+        "${SM3DL_PINNED_A32_ROOT}/recomp"
+        tools/sm3dl/native_a32_runtime
+        tools/sm3dl/native_a32_runtime/mass_cpp
+        "${_sm3dl_prebuilt_inc}")
+    target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:${WARNING_OVERRIDE};-pipe;-O3;-fno-fast-math;-ffp-contract=off>)
+    target_compile_definitions(sm3dl_native_whole_aot_asm PRIVATE
+        SM3DL_NATIVE_GENERATED_WHOLE_AOT=1)
+    if (SM3DL_WHOLE_AOT_LEAN_STATS)
+        target_compile_definitions(sm3dl_native_whole_aot_asm PRIVATE
+            SM3DL_WHOLE_AOT_LEAN_STATS=1)
+    endif()
+    if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+        target_compile_definitions(sm3dl_native_whole_aot_asm PRIVATE
+            SM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
+    endif()
+    set(_sm3dl_whole_aot_asm_objects $<TARGET_OBJECTS:sm3dl_native_whole_aot_asm>)
+endif()
+
 add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
     ${_sm3dl_whole_aot_generated_header}
-    ${_sm3dl_whole_aot_generated_shards}
+    ${_sm3dl_whole_aot_hot_shards}
     ${_sm3dl_whole_aot_generated_source}
-    tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
+    tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
+    ${_sm3dl_whole_aot_cold_objects}
+    ${_sm3dl_whole_aot_asm_objects})
 target_include_directories(sm3dl_native_whole_aot PRIVATE
     "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
     tools/sm3dl/native_game_runtime
@@ -184,9 +327,8 @@ elseif (NOT SM3DL_WHOLE_AOT_PROFILE_MODE STREQUAL "none")
         "Unsupported SM3DL_WHOLE_AOT_PROFILE_MODE in prebuilt Switch build: "
         "${SM3DL_WHOLE_AOT_PROFILE_MODE} (expected none or use)")
 endif()
-set(_sm3dl_whole_aot_internal_header
-    "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_generated_internal.h")
-if (SM3DL_WHOLE_AOT_PCH AND EXISTS "${_sm3dl_whole_aot_internal_header}")
+if (SM3DL_WHOLE_AOT_PCH AND _sm3dl_whole_aot_hot_shards AND
+    EXISTS "${_sm3dl_whole_aot_internal_header}")
     target_precompile_headers(sm3dl_native_whole_aot PRIVATE
         "${_sm3dl_whole_aot_internal_header}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.h"
@@ -199,6 +341,14 @@ set_property(GLOBAL APPEND PROPERTY JOB_POOLS
     sm3dl_whole_aot_compile=${SM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES})
 set_property(TARGET sm3dl_native_whole_aot PROPERTY
     JOB_POOL_COMPILE sm3dl_whole_aot_compile)
+if (TARGET sm3dl_native_whole_aot_cold)
+    set_property(TARGET sm3dl_native_whole_aot_cold PROPERTY
+        JOB_POOL_COMPILE sm3dl_whole_aot_compile)
+endif()
+if (TARGET sm3dl_native_whole_aot_asm)
+    set_property(TARGET sm3dl_native_whole_aot_asm PROPERTY
+        JOB_POOL_COMPILE sm3dl_whole_aot_compile)
+endif()
 
 # Product build header (git hash / build flags).
 set(SM3DL_PRODUCT_PLUGIN 0)

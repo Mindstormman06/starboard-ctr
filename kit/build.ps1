@@ -436,7 +436,16 @@ foreach ($VarName in @(
     "PROFILE_SHA256",
     "KIT_ALLOW_NO_PROFILE",
     "WHOLE_AOT_EXTRA_FLAGS",
-    "WHOLE_AOT_PCH"
+    "WHOLE_AOT_PCH",
+    "WHOLE_AOT_GCSE_MEMORY_KB",
+    "WHOLE_AOT_COLD_OPT_LEVEL",
+    "WHOLE_AOT_COLD_SHARD_START",
+    "WHOLE_AOT_ASM_MODE",
+    "WHOLE_AOT_HOT_SHARDS",
+    "WHOLE_AOT_MAX_HOT_FUNCTIONS",
+    "PLUGIN_MODE",
+    "SWITCH_RELEASE_MANIFEST_URL",
+    "SWITCH_NRO_SHA256"
 )) {
     $Val = [Environment]::GetEnvironmentVariable($VarName)
     if ($null -ne $Val -and $Val -ne "") {
@@ -471,6 +480,24 @@ if ($env:PROFILE_ARCHIVE) {
     $RunArgs += @("-v", "${ProfileArchFull}:/pgo-profile.tar.zst:ro", "-e", "PROFILE_ARCHIVE=/pgo-profile.tar.zst")
 }
 
+if ($env:SWITCH_NRO) {
+    if (-not (Test-Path -LiteralPath $env:SWITCH_NRO -PathType Leaf)) {
+        [Console]::Error.WriteLine("No such Switch runtime NRO: $($env:SWITCH_NRO)")
+        Exit-Kit 2
+    }
+    $SwitchNroFull = (Resolve-Path -LiteralPath $env:SWITCH_NRO).ProviderPath
+    $RunArgs += @("-v", "${SwitchNroFull}:/switch-runtime.nro:ro", "-e", "SWITCH_NRO=/switch-runtime.nro")
+}
+
+if ($env:SWITCH_RELEASE_MANIFEST) {
+    if (-not (Test-Path -LiteralPath $env:SWITCH_RELEASE_MANIFEST -PathType Leaf)) {
+        [Console]::Error.WriteLine("No such Switch release manifest: $($env:SWITCH_RELEASE_MANIFEST)")
+        Exit-Kit 2
+    }
+    $SwitchManFull = (Resolve-Path -LiteralPath $env:SWITCH_RELEASE_MANIFEST).ProviderPath
+    $RunArgs += @("-v", "${SwitchManFull}:/switch-release.json:ro", "-e", "SWITCH_RELEASE_MANIFEST=/switch-release.json")
+}
+
 $RunArgs += @($Image, "bash", "/repo/kit/inside.sh", $ContainerDump, "/out")
 
 $PrevEap = $ErrorActionPreference
@@ -492,6 +519,10 @@ if ($BuildExit -eq 0 -and $env:SEND_TO) {
         Exit-Kit 2
     }
     $NxlinkRetries = if ($env:NXLINK_RETRIES -match '^\d+$') { $env:NXLINK_RETRIES } else { "10" }
+    if ($env:PLUGIN_MODE -eq "1") {
+        Write-Host "Note: SEND_TO transfers sm3dl.nro only. For a first-time PLUGIN_MODE=1 install, also copy"
+        Write-Host "      $(Join-Path $NroDir 'game\sm3dl_title_aot.so') to sdmc:/switch/sm3dl/game/ on your SD card."
+    }
     Write-Host "Sending $NroFile -> sdmc:/switch/$RemotePath via Homebrew Menu NetLoader (press Y)..."
     Write-Host "Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops (saves stay safe)."
     $SendArgs = @("run", "--rm") + $PlatArgs + @("--network", "host", "-v", "${NroDir}:/send:ro", $Image, "/opt/devkitpro/tools/bin/nxlink")

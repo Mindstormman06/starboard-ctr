@@ -191,6 +191,16 @@ if [ -n "${PROFILE_ARCHIVE:-}" ]; then
   PROFILE_ARCH_ABS=$(abs_existing "$PROFILE_ARCHIVE")
   EXTRA_ARGS+=(-v "$PROFILE_ARCH_ABS:/pgo-profile.tar.zst:ro" -e PROFILE_ARCHIVE=/pgo-profile.tar.zst)
 fi
+if [ -n "${SWITCH_NRO:-}" ]; then
+  [ -f "$SWITCH_NRO" ] || { echo "no such Switch runtime NRO: $SWITCH_NRO" >&2; exit 2; }
+  SWITCH_NRO_ABS=$(abs_existing "$SWITCH_NRO")
+  EXTRA_ARGS+=(-v "$SWITCH_NRO_ABS:/switch-runtime.nro:ro" -e SWITCH_NRO=/switch-runtime.nro)
+fi
+if [ -n "${SWITCH_RELEASE_MANIFEST:-}" ]; then
+  [ -f "$SWITCH_RELEASE_MANIFEST" ] || { echo "no such Switch release manifest: $SWITCH_RELEASE_MANIFEST" >&2; exit 2; }
+  SWITCH_MAN_ABS=$(abs_existing "$SWITCH_RELEASE_MANIFEST")
+  EXTRA_ARGS+=(-v "$SWITCH_MAN_ABS:/switch-release.json:ro" -e SWITCH_RELEASE_MANIFEST=/switch-release.json)
+fi
 RUN_CMD=(
   "$C" run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable
   -v "$REPO:/repo:ro" -v "$OUT:/out"
@@ -206,11 +216,24 @@ RUN_CMD=(
   -e KIT_ALLOW_NO_PROFILE="${KIT_ALLOW_NO_PROFILE:-}"
   -e WHOLE_AOT_EXTRA_FLAGS="${WHOLE_AOT_EXTRA_FLAGS:-}"
   -e WHOLE_AOT_PCH="${WHOLE_AOT_PCH:-}"
+  -e WHOLE_AOT_GCSE_MEMORY_KB="${WHOLE_AOT_GCSE_MEMORY_KB:-}"
+  -e WHOLE_AOT_COLD_OPT_LEVEL="${WHOLE_AOT_COLD_OPT_LEVEL:-}"
+  -e WHOLE_AOT_COLD_SHARD_START="${WHOLE_AOT_COLD_SHARD_START:-}"
+  -e WHOLE_AOT_ASM_MODE="${WHOLE_AOT_ASM_MODE:-}"
+  -e WHOLE_AOT_HOT_SHARDS="${WHOLE_AOT_HOT_SHARDS:-}"
+  -e WHOLE_AOT_MAX_HOT_FUNCTIONS="${WHOLE_AOT_MAX_HOT_FUNCTIONS:-}"
+  -e PLUGIN_MODE="${PLUGIN_MODE:-}"
+  -e SWITCH_RELEASE_MANIFEST_URL="${SWITCH_RELEASE_MANIFEST_URL:-}"
+  -e SWITCH_NRO_SHA256="${SWITCH_NRO_SHA256:-}"
   ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}
   "$IMAGE" bash /repo/kit/inside.sh "$CONTAINER_DUMP" /out
 )
 if [ -n "${SEND_TO:-}" ]; then
   "${RUN_CMD[@]}"
+  if [ "${PLUGIN_MODE:-0}" = "1" ]; then
+    echo "Note: SEND_TO transfers sm3dl.nro only. For a first-time PLUGIN_MODE=1 install, also copy"
+    echo "      $OUT/sd/switch/sm3dl/game/sm3dl_title_aot.so to sdmc:/switch/sm3dl/game/ on your SD card."
+  fi
   if [ "$SEND_TO" = "auto" ] || [ "$SEND_TO" = "1" ]; then
     exec bash "$KIT/send.sh" "$OUT"
   else

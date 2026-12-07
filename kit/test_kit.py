@@ -935,6 +935,19 @@ class WindowsKitStaticTests(unittest.TestCase):
         # Ensure paths containing square brackets (e.g. "[Decrypted]") are never treated as wildcards.
         self.assertNotRegex(code, r"\b(?:Test-Path|Resolve-Path)\b(?!\s+-LiteralPath\b)")
         self.assertNotIn("New-Item", code)
+        for var in (
+            "WHOLE_AOT_COLD_OPT_LEVEL",
+            "WHOLE_AOT_COLD_SHARD_START",
+            "WHOLE_AOT_ASM_MODE",
+            "WHOLE_AOT_HOT_SHARDS",
+            "WHOLE_AOT_MAX_HOT_FUNCTIONS",
+            "PLUGIN_MODE",
+            "SWITCH_NRO",
+            "SWITCH_NRO_SHA256",
+            "SWITCH_RELEASE_MANIFEST",
+            "SWITCH_RELEASE_MANIFEST_URL",
+        ):
+            self.assertIn(var, ps1_text, f"kit/build.ps1 must forward {var}")
 
 
 class SwitchReleaseManifestTests(unittest.TestCase):
@@ -1468,6 +1481,181 @@ esac
             self.assertEqual(len(runs), 2, runs)
             self.assertIn("bash /repo/kit/inside.sh", runs[0])
             self.assertIn("/opt/devkitpro/tools/bin/nxlink -a 192.168.1.77 -p sm3dl/sm3dl.nro", runs[1])
+
+
+class PluginModeTests(unittest.TestCase):
+    """Test dump-free switch-nro fetching and fast-build / plugin-mode env forwarding."""
+
+    def test_fetch_switch_nro_manifest_cache_and_rejections(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            srv_root = tmp / "srv"
+            srv_root.mkdir()
+            fake_repo = tmp / "repo"
+            (fake_repo / "kit").mkdir(parents=True)
+
+            good_nro_bytes = SwitchReleaseManifestTests._make_synthetic_nro(0x400, with_aset=True)
+            good_nro = srv_root / "sm3dl-0.2.0.nro"
+            good_nro.write_bytes(good_nro_bytes)
+            good_sha = hashlib.sha256(good_nro_bytes).hexdigest()
+
+            bad_aset_bytes = bytearray(good_nro_bytes)
+            bad_aset_bytes[0x400:0x404] = b"NOPE"
+            bad_aset_nro = srv_root / "sm3dl-bad-aset.nro"
+            bad_aset_nro.write_bytes(bytes(bad_aset_bytes))
+            bad_aset_sha = hashlib.sha256(bytes(bad_aset_bytes)).hexdigest()
+
+            server, thread, reqs = FetchReleaseFilesTests._start_http_server(srv_root)
+            try:
+                base_url = f"http://127.0.0.1:{server.server_address[1]}"
+
+                def write_manifest(name: str, overrides: dict[str, object] | None = None) -> Path:
+                    payload: dict[str, object] = {
+                        "schema_version": 1,
+                        "version": "0.2.0",
+                        "title_plugin_abi": 2,
+                        "memory_write_obs_abi": 3,
+                        "nro_url": f"{base_url}/sm3dl-0.2.0.nro",
+                        "nro_sha256": good_sha,
+                        "nro_size": len(good_nro_bytes),
+                    }
+                    if overrides:
+                        payload.update(overrides)
+                    p = srv_root / name
+                    p.write_text(json.dumps(payload), encoding="utf-8")
+                    return p
+
+                def run_fetch(w_dir: Path, res_file: Path, extra_env: dict[str, str]):
+                    env = {
+                        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                        "HOME": str(tmp),
+                        "KIT_CURL_RETRIES": "0",
+                        "KIT_CURL_CONNECT_TIMEOUT": "5",
+                        **extra_env,
+                    }
+                    return subprocess.run(
+                        ["bash", str(KIT_DIR / "fetch-release-files.sh"), "switch-nro", str(fake_repo), str(w_dir), str(res_file)],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+
+                # 1. Manifest URL happy path: downloads manifest + NRO, verifies NRO0/ASET/SHA-256.
+                write_manifest("release-ok.json")
+                w1 = tmp / "w1"
+                res1 = tmp / "res1.txt"
+                r1 = run_fetch(w1, res1, {"SWITCH_RELEASE_MANIFEST_URL": f"{base_url}/release-ok.json"})
+                self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+                self.assertIn("Verified dump-free Switch runtime NRO (0.2.0", r1.stdout)
+                cached = Path(res1.read_text(encoding="utf-8"))
+                self.assertEqual(cached, w1 / "switch-runtime" / "sm3dl.nro")
+                self.assertEqual(cached.read_bytes(), good_nro_bytes)
+                self.assertEqual((w1 / "switch-runtime" / ".nro-version").read_text(encoding="utf-8").strip(), "0.2.0")
+                self.assertEqual(reqs, ["/release-ok.json", "/sm3dl-0.2.0.nro"])
+
+                # 2. Second run with local manifest reuses cached NRO with zero HTTP requests.
+                reqs.clear()
+                local_man = srv_root / "release-ok.json"
+                r2 = run_fetch(w1, res1, {"SWITCH_RELEASE_MANIFEST": str(local_man)})
+                self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+                self.assertIn("Reusing cached dump-free Switch runtime NRO", r2.stdout)
+                self.assertEqual(reqs, [])
+
+                # 3. Local SWITCH_NRO override: valid passes, wrong SHA-256 or bad NRO0 magic fails.
+                r3_ok = run_fetch(tmp / "w3", res1, {"SWITCH_NRO": str(good_nro), "SWITCH_NRO_SHA256": good_sha})
+                self.assertEqual(r3_ok.returncode, 0, r3_ok.stdout + r3_ok.stderr)
+                self.assertEqual(res1.read_text(encoding="utf-8"), str(good_nro))
+                r3_bad_sha = run_fetch(tmp / "w3b", res1, {"SWITCH_NRO": str(good_nro), "SWITCH_NRO_SHA256": "0" * 64})
+                self.assertNotEqual(r3_bad_sha.returncode, 0)
+                not_nro = tmp / "junk.nro"
+                not_nro.write_bytes(b"JUNK" * 64)
+                r3_bad_magic = run_fetch(tmp / "w3c", res1, {"SWITCH_NRO": str(not_nro)})
+                self.assertNotEqual(r3_bad_magic.returncode, 0)
+
+                # 4. Incompatible title_plugin_abi / memory_write_obs_abi / schema_version rejected.
+                for tag, bad_fields in [
+                    ("bad-plugin-abi", {"title_plugin_abi": 99}),
+                    ("bad-obs-abi", {"memory_write_obs_abi": 2}),
+                    ("bad-schema", {"schema_version": 2}),
+                ]:
+                    man = write_manifest(f"{tag}.json", bad_fields)
+                    r_bad = run_fetch(tmp / f"w_{tag}", res1, {"SWITCH_RELEASE_MANIFEST": str(man)})
+                    self.assertNotEqual(r_bad.returncode, 0, f"{tag} should fail: {r_bad.stdout}{r_bad.stderr}")
+
+                # 5. SHA-256 mismatch and corrupt ASET magic leave no .part file behind.
+                man_sha = write_manifest("bad-sha.json", {"nro_sha256": "a" * 64})
+                w_sha = tmp / "w_sha"
+                r_sha = run_fetch(w_sha, res1, {"SWITCH_RELEASE_MANIFEST": str(man_sha)})
+                self.assertNotEqual(r_sha.returncode, 0)
+                self.assertFalse((w_sha / "switch-runtime" / "sm3dl.nro.part").exists())
+
+                man_aset = write_manifest(
+                    "bad-aset.json",
+                    {
+                        "nro_url": f"{base_url}/sm3dl-bad-aset.nro",
+                        "nro_sha256": bad_aset_sha,
+                        "nro_size": len(bad_aset_bytes),
+                    },
+                )
+                w_aset = tmp / "w_aset"
+                r_aset = run_fetch(w_aset, res1, {"SWITCH_RELEASE_MANIFEST": str(man_aset)})
+                self.assertNotEqual(r_aset.returncode, 0)
+                self.assertFalse((w_aset / "switch-runtime" / "sm3dl.nro.part").exists())
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_build_sh_forwards_fast_build_and_plugin_mode_env(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = SendShTests._make_mock_bin(tmp, inspect_rc=0)
+            dump = tmp / "game.3ds"
+            dump.write_bytes(b"FAKE")
+            nro = tmp / "runtime.nro"
+            nro.write_bytes(b"NRO0")
+            man = tmp / "release.json"
+            man.write_text("{}", encoding="utf-8")
+            out_dir = tmp / "out"
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(out_dir)],
+                env={
+                    "PATH": str(bin_dir),
+                    "HOME": str(tmp),
+                    "JOBS": "2",
+                    "KIT_MIN_FREE_GB": "0",
+                    "SKIP_PREFLIGHT": "1",
+                    "WHOLE_AOT_COLD_OPT_LEVEL": "Og",
+                    "WHOLE_AOT_COLD_SHARD_START": "100",
+                    "WHOLE_AOT_ASM_MODE": "all",
+                    "WHOLE_AOT_HOT_SHARDS": "40",
+                    "WHOLE_AOT_MAX_HOT_FUNCTIONS": "250",
+                    "PLUGIN_MODE": "1",
+                    "SWITCH_NRO": str(nro),
+                    "SWITCH_NRO_SHA256": "b" * 64,
+                    "SWITCH_RELEASE_MANIFEST": str(man),
+                    "SWITCH_RELEASE_MANIFEST_URL": "https://github.com/example/repo/releases/latest/download/sm3dl-switch-release.json",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            run_line = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
+            for expected in (
+                "-e WHOLE_AOT_COLD_OPT_LEVEL=Og",
+                "-e WHOLE_AOT_COLD_SHARD_START=100",
+                "-e WHOLE_AOT_ASM_MODE=all",
+                "-e WHOLE_AOT_HOT_SHARDS=40",
+                "-e WHOLE_AOT_MAX_HOT_FUNCTIONS=250",
+                "-e PLUGIN_MODE=1",
+                f"-v {nro.resolve()}:/switch-runtime.nro:ro -e SWITCH_NRO=/switch-runtime.nro",
+                f"-v {man.resolve()}:/switch-release.json:ro -e SWITCH_RELEASE_MANIFEST=/switch-release.json",
+                "-e SWITCH_NRO_SHA256=" + ("b" * 64),
+                "-e SWITCH_RELEASE_MANIFEST_URL=https://github.com/example/repo/releases/latest/download/sm3dl-switch-release.json",
+            ):
+                self.assertIn(expected, run_line)
 
 
 if __name__ == "__main__":

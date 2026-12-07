@@ -275,6 +275,206 @@ PY
   fi
 }
 
+verify_nro_file() {
+  local nro_path=$1 expected_sha=${2:-} expected_size=${3:-0}
+  python3 -I - "$nro_path" "$expected_sha" "$expected_size" <<'PY'
+import hashlib, struct, sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+exp_sha = sys.argv[2].strip().lower()
+exp_size = int(sys.argv[3] or 0)
+if not p.is_file():
+    print(f"NRO file not found: {p}", file=sys.stderr)
+    raise SystemExit(1)
+size = p.stat().st_size
+if size < 0x80 or size > 64 * 1024 * 1024:
+    print(f"NRO size {size} out of bounds", file=sys.stderr)
+    raise SystemExit(1)
+if exp_size > 0 and size != exp_size:
+    print(f"NRO size mismatch: got {size}, expected {exp_size}", file=sys.stderr)
+    raise SystemExit(1)
+with p.open("rb") as f:
+    head = f.read(0x20)
+    if len(head) < 0x20 or head[0x10:0x14] != b"NRO0":
+        print("missing Switch NRO0 magic at +0x10", file=sys.stderr)
+        raise SystemExit(1)
+    (hdr_size,) = struct.unpack_from("<I", head, 0x18)
+    if hdr_size < 0x80 or hdr_size > size:
+        print(f"invalid NRO0 header size {hdr_size} for file size {size}", file=sys.stderr)
+        raise SystemExit(1)
+    if hdr_size < size:
+        f.seek(hdr_size)
+        if f.read(4) != b"ASET":
+            print(f"missing ASET magic at +0x{hdr_size:x}", file=sys.stderr)
+            raise SystemExit(1)
+    if exp_sha:
+        f.seek(0)
+        h = hashlib.sha256()
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+        got = h.hexdigest()
+        if got != exp_sha:
+            print(f"NRO SHA-256 mismatch: got {got}, expected {exp_sha}", file=sys.stderr)
+            raise SystemExit(1)
+PY
+}
+
+fetch_switch_nro() {
+  local repo=$1 w=$2 result_file=${3:-}
+  mkdir -p "$w/switch-runtime"
+
+  # 1. Explicit local dump-free NRO file override (offline / developer builds).
+  if [ -n "${SWITCH_NRO:-}" ]; then
+    if ! verify_nro_file "$SWITCH_NRO" "${SWITCH_NRO_SHA256:-}" 0; then
+      echo "switch-nro: local SWITCH_NRO failed verification: $SWITCH_NRO" >&2
+      return 1
+    fi
+    echo "  Using verified local dump-free Switch runtime NRO: $SWITCH_NRO"
+    if [ -n "$result_file" ]; then
+      printf '%s' "$SWITCH_NRO" > "$result_file"
+    fi
+    return 0
+  fi
+
+  # 2. Manifest-based fetch (local SWITCH_RELEASE_MANIFEST, SWITCH_RELEASE_MANIFEST_URL,
+  #    or repository default kit/switch-release.json if configured).
+  local manifest_file=""
+  local manifest_url="${SWITCH_RELEASE_MANIFEST_URL:-}"
+  local allow_non_github=0
+  if [ -n "${SWITCH_RELEASE_MANIFEST:-}" ]; then
+    if [ ! -f "$SWITCH_RELEASE_MANIFEST" ]; then
+      echo "switch-nro: missing SWITCH_RELEASE_MANIFEST: $SWITCH_RELEASE_MANIFEST" >&2
+      return 1
+    fi
+    manifest_file="$SWITCH_RELEASE_MANIFEST"
+    allow_non_github=1
+  elif [ -n "$manifest_url" ]; then
+    allow_non_github=1
+    rm -f "$w/switch-runtime/release.json.part"
+    if ! curl -fsSL --retry "$CURL_RETRIES" --connect-timeout "$CURL_CONNECT_TIMEOUT" \
+         --max-filesize 65536 -o "$w/switch-runtime/release.json.part" "$manifest_url"; then
+      rm -f "$w/switch-runtime/release.json.part"
+      echo "switch-nro: could not download Switch release manifest from $manifest_url" >&2
+      return 1
+    fi
+    mv "$w/switch-runtime/release.json.part" "$w/switch-runtime/release.json"
+    manifest_file="$w/switch-runtime/release.json"
+  elif [ -f "$repo/kit/switch-release.json" ]; then
+    local cfg_url
+    cfg_url=$(python3 -I - "$repo/kit/switch-release.json" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    d = {}
+print(d.get("manifest_url", ""))
+PY
+    )
+    if [ -n "$cfg_url" ]; then
+      rm -f "$w/switch-runtime/release.json.part"
+      if ! curl -fsSL --retry "$CURL_RETRIES" --connect-timeout "$CURL_CONNECT_TIMEOUT" \
+           --max-filesize 65536 -o "$w/switch-runtime/release.json.part" "$cfg_url"; then
+        rm -f "$w/switch-runtime/release.json.part"
+        echo "switch-nro: could not download Switch release manifest from $cfg_url" >&2
+        return 1
+      fi
+      mv "$w/switch-runtime/release.json.part" "$w/switch-runtime/release.json"
+      manifest_file="$w/switch-runtime/release.json"
+    fi
+  fi
+
+  if [ -z "$manifest_file" ]; then
+    echo "switch-nro: PLUGIN_MODE=1 requires a dump-free sm3dl.nro." >&2
+    echo "Pass SWITCH_NRO=/path/to/sm3dl.nro, SWITCH_RELEASE_MANIFEST=/path/to/sm3dl-switch-release.json," >&2
+    echo "or SWITCH_RELEASE_MANIFEST_URL=https://.../sm3dl-switch-release.json." >&2
+    return 1
+  fi
+
+  local _nro_meta_out
+  if ! _nro_meta_out=$(python3 -I - "$manifest_file" "$allow_non_github" <<'PY'
+import json, re, sys
+from pathlib import Path
+
+allow_any = sys.argv[2] == "1"
+d = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+if d.get("schema_version") != 1:
+    print(f"unsupported switch release manifest schema_version: {d.get('schema_version')}", file=sys.stderr)
+    raise SystemExit(1)
+if d.get("title_plugin_abi") != 2:
+    print(f"incompatible title_plugin_abi: {d.get('title_plugin_abi')} (expected 2)", file=sys.stderr)
+    raise SystemExit(1)
+if d.get("memory_write_obs_abi") != 3:
+    print(f"incompatible memory_write_obs_abi: {d.get('memory_write_obs_abi')} (expected 3)", file=sys.stderr)
+    raise SystemExit(1)
+url = str(d.get("nro_url", ""))
+sha = str(d.get("nro_sha256", "")).lower()
+size = int(d.get("nro_size", 0) or 0)
+ver = str(d.get("version", ""))
+if not url or ".." in url:
+    print(f"invalid nro_url: {url!r}", file=sys.stderr)
+    raise SystemExit(1)
+allowed_gh = (
+    "https://github.com/",
+    "https://objects.githubusercontent.com/",
+    "https://release-assets.githubusercontent.com/",
+)
+allowed_local = ("http://127.0.0.1:", "http://localhost:", "https://")
+if not any(url.startswith(p) for p in (allowed_local if allow_any else allowed_gh)):
+    print(f"disallowed nro_url host/scheme: {url!r}", file=sys.stderr)
+    raise SystemExit(1)
+if not re.match(r"^[0-9a-f]{64}$", sha):
+    print(f"invalid nro_sha256: {sha!r}", file=sys.stderr)
+    raise SystemExit(1)
+if size < 0x80 or size > 64 * 1024 * 1024:
+    print(f"invalid nro_size: {size}", file=sys.stderr)
+    raise SystemExit(1)
+print(url)
+print(sha)
+print(size)
+print(ver)
+PY
+  ); then
+    return 1
+  fi
+  mapfile -t _nro_meta <<< "$_nro_meta_out"
+  local nro_url=${_nro_meta[0]:-}
+  local nro_sha=${_nro_meta[1]:-}
+  local nro_size=${_nro_meta[2]:-0}
+  local nro_ver=${_nro_meta[3]:-}
+  local cached_nro="$w/switch-runtime/sm3dl.nro"
+
+  if [ -f "$cached_nro" ] && [ "$(cat "$w/switch-runtime/.nro-sha256" 2>/dev/null || true)" = "$nro_sha" ] && \
+     verify_nro_file "$cached_nro" "$nro_sha" "$nro_size"; then
+    echo "  Reusing cached dump-free Switch runtime NRO (${nro_ver:-verified})."
+  else
+    echo "  Fetching dump-free Switch runtime NRO (${nro_ver:-latest})..."
+    rm -f "$cached_nro.part"
+    if ! curl -fsSL --retry "$CURL_RETRIES" --connect-timeout "$CURL_CONNECT_TIMEOUT" \
+         --max-filesize 67108864 -o "$cached_nro.part" "$nro_url"; then
+      rm -f "$cached_nro.part"
+      echo "switch-nro: could not download sm3dl.nro from $nro_url" >&2
+      return 1
+    fi
+    if ! verify_nro_file "$cached_nro.part" "$nro_sha" "$nro_size"; then
+      rm -f "$cached_nro.part"
+      echo "switch-nro: downloaded sm3dl.nro failed SHA-256 or NRO0/ASET verification" >&2
+      return 1
+    fi
+    mv "$cached_nro.part" "$cached_nro"
+    printf '%s\n' "$nro_sha" > "$w/switch-runtime/.nro-sha256"
+    [ -n "$nro_ver" ] && printf '%s\n' "$nro_ver" > "$w/switch-runtime/.nro-version"
+    echo "  Verified dump-free Switch runtime NRO (${nro_ver:-ok}, $nro_size bytes)."
+  fi
+
+  if [ -n "$result_file" ]; then
+    printf '%s' "$cached_nro" > "$result_file"
+  fi
+}
+
 case "${1:-}" in
   profile)
     shift
@@ -284,8 +484,12 @@ case "${1:-}" in
     shift
     fetch_prebuilt "$@"
     ;;
+  switch-nro)
+    shift
+    fetch_switch_nro "$@"
+    ;;
   *)
-    echo "usage: $0 {profile <REPO> <WORK_DIR> [RESULT_FILE] | prebuilt <REPO> <WORK_DIR> <EXPECTED_FP> <GXX_NOW> [RESULT_FILE]}" >&2
+    echo "usage: $0 {profile <REPO> <WORK_DIR> [RESULT_FILE] | prebuilt <REPO> <WORK_DIR> <EXPECTED_FP> <GXX_NOW> [RESULT_FILE] | switch-nro <REPO> <WORK_DIR> [RESULT_FILE]}" >&2
     exit 64
     ;;
 esac
