@@ -299,9 +299,11 @@ The DLSS module (`triaevum_dlss.dll`, `libtriaevum_dlss.so`; source in
 NVIDIA's public [DLSS SDK](https://github.com/NVIDIA/DLSS) and is distributed
 beside NVIDIA's DLSS runtime (`nvngx_dlss.dll`,
 `libnvidia-ngx-dlss.so.<version>`), both unmodified and from the same SDK
-release. They are NVIDIA's property and are distributed under the NVIDIA RTX
-SDKs licence reproduced in `LICENSES/NVIDIA-DLSS-SDK-LICENSE.txt`, not under
-TriAevum's GPL; the module's own integration code is MIT. See the module's
+release. They are NVIDIA's property, under the NVIDIA RTX SDKs licence (which
+desktop packages reproduce as `LICENSES/NVIDIA-DLSS-SDK-LICENSE.txt`), not under
+TriAevum's GPL. This repository holds neither NVIDIA's files nor that licence
+text: a desktop build downloads them from NVIDIA's SDK release, and the Switch
+build does not use them; the module's own integration code is MIT. See the module's
 licence (`LICENSES/dlss-LICENSE.md`) and this file. Without the module, DLSS is not offered.
 
 ## AMD FidelityFX SDK (FSR runtime)
