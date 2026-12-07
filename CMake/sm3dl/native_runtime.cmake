@@ -114,6 +114,8 @@ set(SM3DL_WHOLE_AOT_HOT_FUNCTIONS "" CACHE FILEPATH
     "Lista de funções quentes (whole_aot_hot_functions.py ou whole_aot_hot_from_gcda.py) que nunca perdem otimizações")
 set(SM3DL_WHOLE_AOT_GCSE_MEMORY_KB "" CACHE STRING
     "--param=max-gcse-memory para os shards (GCC); só funções gigantes pulam o PRE do RTL; vazio = padrão do GCC")
+option(SM3DL_WHOLE_AOT_PCH
+    "Use a precompiled header for generated whole-AOT C++ shards" OFF)
 option(SM3DL_WHOLE_AOT_THINLTO
     "Compile and link the whole-AOT archive with LLVM ThinLTO" OFF)
 set(SM3DL_WHOLE_AOT_PROFILE_MODE "none" CACHE STRING
@@ -286,26 +288,45 @@ if (NOT TARGET nlohmann_json::nlohmann_json)
     find_package(nlohmann_json REQUIRED)
 endif()
 
-add_library(sm3dl_native_a32_process STATIC EXCLUDE_FROM_ALL
+add_library(sm3dl_native_a32_process_core STATIC EXCLUDE_FROM_ALL
     tools/sm3dl/native_game_runtime/sm3dl_gameplay_time.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_process.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_a32_registry.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_owner_call_adapter.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_mass_aot.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_true_aot_blocks.cpp
     tools/sm3dl/native_game_runtime/sm3dl_native_whole_aot_runtime.cpp
+)
+target_include_directories(sm3dl_native_a32_process_core PUBLIC
+    tools/sm3dl/native_game_runtime
+)
+target_link_libraries(sm3dl_native_a32_process_core PUBLIC
+    nlohmann_json::nlohmann_json)
+target_compile_options(sm3dl_native_a32_process_core PRIVATE "${WARNING_OVERRIDE}")
+if (CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    target_compile_options(sm3dl_native_a32_process_core PRIVATE
+        $<$<CONFIG:RelWithDebInfo>:/Ob2>)
+    target_compile_definitions(sm3dl_native_a32_process_core PRIVATE NOMINMAX)
+    set_property(TARGET sm3dl_native_a32_process_core PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+set_property(TARGET sm3dl_native_a32_process_core PROPERTY FOLDER Tools)
+
+add_library(sm3dl_native_a32_process STATIC EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
 )
 target_include_directories(sm3dl_native_a32_process PUBLIC
     tools/sm3dl/native_game_runtime
 )
 target_link_libraries(sm3dl_native_a32_process PUBLIC
+    sm3dl_native_a32_process_core
     nlohmann_json::nlohmann_json)
 if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
     if(SM3DL_DIRECT_AOT_PLUGIN)
         target_sources(sm3dl_native_a32_process PRIVATE
             tools/sm3dl/native_game_runtime/sm3dl_native_direct_aot.cpp)
+        target_link_libraries(sm3dl_native_a32_process_core PUBLIC
+            sm3dl_native_a32_runtime ${CMAKE_DL_LIBS})
         target_link_libraries(sm3dl_native_a32_process PUBLIC
             sm3dl_native_a32_runtime ${CMAKE_DL_LIBS})
         target_compile_definitions(sm3dl_native_a32_process PRIVATE
@@ -315,18 +336,25 @@ if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
     else()
         target_sources(sm3dl_native_a32_process PRIVATE
             tools/sm3dl/native_game_runtime/sm3dl_memory_bus_abi.cpp)
+        target_link_libraries(sm3dl_native_a32_process_core PUBLIC
+            sm3dl_whole_aot_architecture_support)
         target_link_libraries(sm3dl_native_a32_process PUBLIC
             sm3dl_whole_aot_architecture_support)
     endif()
 else()
+    target_link_libraries(sm3dl_native_a32_process_core PUBLIC
+        sm3dl_native_a32_runtime)
     target_link_libraries(sm3dl_native_a32_process PUBLIC
         sm3dl_native_a32_runtime)
 endif()
 if (TARGET sm3dl_native_a32_aot)
-    target_include_directories(sm3dl_native_a32_process PRIVATE
-        ${SM3DL_A32_AOT_GENERATED_DIR})
-    target_compile_definitions(sm3dl_native_a32_process PRIVATE
-        SM3DL_NATIVE_GENERATED_TRUE_AOT=1)
+    foreach(_sm3dl_proc_tgt IN ITEMS sm3dl_native_a32_process_core sm3dl_native_a32_process)
+        target_include_directories(${_sm3dl_proc_tgt} PRIVATE
+            ${SM3DL_A32_AOT_GENERATED_DIR})
+        target_compile_definitions(${_sm3dl_proc_tgt} PRIVATE
+            SM3DL_NATIVE_GENERATED_TRUE_AOT=1)
+    endforeach()
+    unset(_sm3dl_proc_tgt)
 endif()
 set(_sm3dl_whole_aot_generated_header
     "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_generated.h")
@@ -373,13 +401,37 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
     if (SM3DL_REBUILD_WHOLE_AOT)
         file(GLOB _sm3dl_whole_aot_generated_shards CONFIGURE_DEPENDS
             "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_shard_*.cpp")
+        # Order generated shards largest-first so Ninja starts the heaviest
+        # translation units first and avoids straggler tail idle cores.
+        set(_sm3dl_shard_sized_entries)
+        foreach(_sm3dl_shard_path IN LISTS _sm3dl_whole_aot_generated_shards)
+            file(SIZE "${_sm3dl_shard_path}" _sm3dl_shard_bytes)
+            string(LENGTH "${_sm3dl_shard_bytes}" _sm3dl_shard_len)
+            math(EXPR _sm3dl_shard_pad "12 - ${_sm3dl_shard_len}")
+            string(REPEAT "0" ${_sm3dl_shard_pad} _sm3dl_shard_zeros)
+            list(APPEND _sm3dl_shard_sized_entries
+                "${_sm3dl_shard_zeros}${_sm3dl_shard_bytes}|${_sm3dl_shard_path}")
+        endforeach()
+        list(SORT _sm3dl_shard_sized_entries ORDER DESCENDING)
+        set(_sm3dl_whole_aot_generated_shards)
+        foreach(_sm3dl_shard_entry IN LISTS _sm3dl_shard_sized_entries)
+            string(REGEX REPLACE "^[0-9]+\\|" "" _sm3dl_shard_path "${_sm3dl_shard_entry}")
+            list(APPEND _sm3dl_whole_aot_generated_shards "${_sm3dl_shard_path}")
+        endforeach()
+        unset(_sm3dl_shard_sized_entries)
+        unset(_sm3dl_shard_path)
+        unset(_sm3dl_shard_bytes)
+        unset(_sm3dl_shard_len)
+        unset(_sm3dl_shard_pad)
+        unset(_sm3dl_shard_zeros)
+        unset(_sm3dl_shard_entry)
         # As substituições nativas escritas à mão (guest_overrides.json,
         # ligadas nos shards por apply_guest_overrides.py) ficam no mesmo
         # arquivo que os shards que as chamam.
         add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
             ${_sm3dl_whole_aot_generated_header}
-            ${_sm3dl_whole_aot_generated_source}
             ${_sm3dl_whole_aot_generated_shards}
+            ${_sm3dl_whole_aot_generated_source}
             tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
         target_include_directories(sm3dl_native_whole_aot PRIVATE
             ${SM3DL_WHOLE_AOT_GENERATED_DIR}
@@ -436,6 +488,17 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             # diverge from the reference tests). Gameplay code stays exact.
             target_compile_options(sm3dl_native_whole_aot PRIVATE
                 -fno-fast-math -ffp-contract=off)
+        endif()
+        set(_sm3dl_whole_aot_internal_header
+            "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_generated_internal.h")
+        if (SM3DL_WHOLE_AOT_PCH AND EXISTS "${_sm3dl_whole_aot_internal_header}")
+            target_precompile_headers(sm3dl_native_whole_aot PRIVATE
+                "${_sm3dl_whole_aot_internal_header}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.h"
+                <atomic>)
+            set_source_files_properties(
+                tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
+                PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
         endif()
         set(_sm3dl_whole_aot_gcc_profile OFF)
         if (SM3DL_WHOLE_AOT_THINLTO OR
@@ -711,11 +774,14 @@ if (EXISTS "${SM3DL_MASS_AOT_GENERATED_DIR}/sm3dl_mass_generated.h" AND
         INTERFACE_INCLUDE_DIRECTORIES "${SM3DL_MASS_AOT_GENERATED_DIR}")
     target_link_libraries(sm3dl_native_a32_process PUBLIC
         sm3dl_native_mass_aot)
-    target_include_directories(sm3dl_native_a32_process PRIVATE
-        ${SM3DL_MASS_AOT_GENERATED_DIR}
-        tools/sm3dl/native_a32_runtime/mass_cpp)
-    target_compile_definitions(sm3dl_native_a32_process PRIVATE
-        SM3DL_NATIVE_GENERATED_MASS_AOT=1)
+    foreach(_sm3dl_proc_tgt IN ITEMS sm3dl_native_a32_process_core sm3dl_native_a32_process)
+        target_include_directories(${_sm3dl_proc_tgt} PRIVATE
+            ${SM3DL_MASS_AOT_GENERATED_DIR}
+            tools/sm3dl/native_a32_runtime/mass_cpp)
+        target_compile_definitions(${_sm3dl_proc_tgt} PRIVATE
+            SM3DL_NATIVE_GENERATED_MASS_AOT=1)
+    endforeach()
+    unset(_sm3dl_proc_tgt)
     if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         execute_process(
             COMMAND "${CMAKE_CXX_COMPILER}" /clang:--print-resource-dir

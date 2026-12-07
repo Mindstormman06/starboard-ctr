@@ -5,22 +5,52 @@
 #   OUT_DIR  where the SD card folder goes (default: ./out); copy OUT_DIR/sd/switch to your card
 # Needs podman or docker. Everything happens on your computer; nothing is uploaded.
 set -euo pipefail
-KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(dirname "$KIT")
-DUMP=${1:?usage: kit/build.sh DUMP [OUT_DIR]}
-[ -e "$DUMP" ] || { echo "no such file or folder: $DUMP" >&2; exit 2; }
-# Absolute paths without GNU realpath (macOS has none with -m).
-DUMP=$(cd "$(dirname "$DUMP")" && pwd -P)/$(basename "$DUMP")
-OUT=${2:-$PWD/out}
-mkdir -p "$OUT"
-OUT=$(cd "$OUT" && pwd -P)
+# Portable absolute path helper (works on Linux, macOS BSD, and WSL2 without GNU realpath -m).
+abs_existing() {
+  local target=$1
+  while [ -L "$target" ]; do
+    local dir link
+    dir=$(cd -P "$(dirname "$target")" && pwd -P)
+    link=$(readlink "$target")
+    case "$link" in
+      /*) target=$link ;;
+      *)  target=$dir/$link ;;
+    esac
+  done
+  if [ -d "$target" ]; then
+    (cd -P "$target" && pwd -P)
+  else
+    printf '%s/%s\n' "$(cd -P "$(dirname "$target")" && pwd -P)" "$(basename "$target")"
+  fi
+}
+
+DUMP_ARG=${1:?usage: kit/build.sh DUMP [OUT_DIR]}
+[ -e "$DUMP_ARG" ] || { echo "no such file or folder: $DUMP_ARG" >&2; exit 2; }
+DUMP=$(abs_existing "$DUMP_ARG")
+OUT_ARG=${2:-$PWD/out}
+mkdir -p "$OUT_ARG"
+OUT=$(cd "$OUT_ARG" && pwd -P)
+
 if command -v podman > /dev/null; then C=podman; USERNS="--userns=keep-id"
 elif command -v docker > /dev/null; then C=docker; USERNS="--user $(id -u):$(id -g)"
 else echo "the kit needs podman or docker (see kit/README.md)" >&2; exit 2; fi
-IMAGE=sm3dl-kit:1
+if ! "$C" info > /dev/null 2>&1; then
+  echo "$C is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+  exit 2
+fi
+
+if command -v sha256sum > /dev/null; then
+  KIT_HASH=$(cat "$KIT/Containerfile" "$KIT/fetch-deps.sh" | sha256sum | cut -c1-12)
+else
+  KIT_HASH=$(cat "$KIT/Containerfile" "$KIT/fetch-deps.sh" | shasum -a 256 | cut -c1-12)
+fi
+IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
 # Disk: the image (about 3 GB), the game files (about 0.6 GB) and the build (about 3 GB).
 free_gb=$(df -Pk "$OUT" | awk 'NR==2{print int($4/1048576)}')
-if [ "${free_gb:-0}" -lt 8 ]; then
+# KIT_MIN_FREE_GB: the kit's own tests lower it (their output folder is a small temporary one).
+if [ "${free_gb:-0}" -lt "${KIT_MIN_FREE_GB:-8}" ]; then
   echo "only ${free_gb} GB free where the output goes ($OUT); the kit needs about 8 GB" >&2; exit 2
 fi
 # Parallel jobs: one per thread, but at most one per 1.5 GB of available memory (the largest
@@ -32,17 +62,58 @@ if [ -z "${JOBS:-}" ]; then
     # macOS: the build runs in podman's or Docker's virtual machine; count its memory and threads.
     vm=$($C info --format '{{.Host.MemTotal}} {{.Host.CPUs}}' 2>/dev/null \
       || $C info --format '{{.MemTotal}} {{.NCPU}}' 2>/dev/null || true)
-    if [ -n "$vm" ]; then mem_mb=$(( ${vm%% *} / 1048576 )); threads=${vm##* }
-    else mem_mb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1048576 )); fi
+    case "$vm" in
+      [0-9]*' '[0-9]*) mem_mb=$(( ${vm%% *} / 1048576 )); threads=${vm##* } ;;
+      *) mem_mb=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1048576 )) ;;
+    esac
   fi
   by_mem=$(( mem_mb / 1536 )); [ "$by_mem" -lt 1 ] && by_mem=1
   [ "${threads:-0}" -lt 1 ] && threads=1
   JOBS=$(( threads < by_mem ? threads : by_mem ))
   echo "Using $JOBS parallel jobs ($threads threads, $((mem_mb / 1024)) GB memory available; JOBS=N to change)."
 fi
-echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
-$C build -q -t "$IMAGE" "$KIT" > /dev/null
-DUMP_DIR=$(dirname "$DUMP")
+if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
+  echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
+  $C build -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
+fi
+
+EXTRA_ARGS=()
+if [ -d "$DUMP" ]; then
+  EXTRA_ARGS+=(-v "$DUMP:/dump:ro")
+  CONTAINER_DUMP="/dump"
+else
+  DUMP_DIR=$(dirname "$DUMP")
+  EXTRA_ARGS+=(-v "$DUMP_DIR:/dump:ro")
+  CONTAINER_DUMP="/dump/$(basename "$DUMP")"
+fi
+if [ -n "${PREBUILT_DIR:-}" ]; then
+  [ -d "$PREBUILT_DIR" ] || { echo "no such prebuilt runtime folder: $PREBUILT_DIR" >&2; exit 2; }
+  PREBUILT_ABS=$(abs_existing "$PREBUILT_DIR")
+  EXTRA_ARGS+=(-v "$PREBUILT_ABS:/prebuilt:ro" -e PREBUILT_DIR=/prebuilt)
+fi
+if [ -n "${PROFILE_DIR:-}" ]; then
+  [ -d "$PROFILE_DIR" ] || { echo "no such PGO profile folder: $PROFILE_DIR" >&2; exit 2; }
+  PROFILE_ABS=$(abs_existing "$PROFILE_DIR")
+  EXTRA_ARGS+=(-v "$PROFILE_ABS:/pgo-profile:ro" -e PROFILE_DIR=/pgo-profile)
+fi
+if [ -n "${PROFILE_ARCHIVE:-}" ]; then
+  [ -f "$PROFILE_ARCHIVE" ] || { echo "no such PGO profile archive: $PROFILE_ARCHIVE" >&2; exit 2; }
+  PROFILE_ARCH_ABS=$(abs_existing "$PROFILE_ARCHIVE")
+  EXTRA_ARGS+=(-v "$PROFILE_ARCH_ABS:/pgo-profile.tar.zst:ro" -e PROFILE_ARCHIVE=/pgo-profile.tar.zst)
+fi
 exec $C run --rm $USERNS --security-opt label=disable \
-  -v "$REPO:$REPO:ro" -v "$DUMP_DIR:$DUMP_DIR:ro" -v "$OUT:$OUT" -e HOME="$OUT/.work/home" \
-  -e JOBS="$JOBS" "$IMAGE" bash "$KIT/inside.sh" "$DUMP" "$OUT"
+  -v "$REPO:/repo:ro" -v "$OUT:/out" \
+  -e HOME="/out/.work/home" \
+  -e HOST_OUT_DISPLAY="$OUT" \
+  -e JOBS="$JOBS" \
+  -e NO_PREBUILT="${NO_PREBUILT:-}" \
+  -e PREBUILT_URL="${PREBUILT_URL:-}" \
+  -e PREBUILT_SHA256="${PREBUILT_SHA256:-}" \
+  -e PREBUILT_IGNORE_FINGERPRINT="${PREBUILT_IGNORE_FINGERPRINT:-}" \
+  -e PROFILE_URL="${PROFILE_URL:-}" \
+  -e PROFILE_SHA256="${PROFILE_SHA256:-}" \
+  -e KIT_ALLOW_NO_PROFILE="${KIT_ALLOW_NO_PROFILE:-}" \
+  -e WHOLE_AOT_EXTRA_FLAGS="${WHOLE_AOT_EXTRA_FLAGS:-}" \
+  -e WHOLE_AOT_PCH="${WHOLE_AOT_PCH:-}" \
+  "${EXTRA_ARGS[@]}" \
+  "$IMAGE" bash /repo/kit/inside.sh "$CONTAINER_DUMP" /out

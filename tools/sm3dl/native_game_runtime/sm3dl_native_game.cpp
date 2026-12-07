@@ -52,8 +52,18 @@ void WriteSwitchBootStatus(const char* status, const std::string& detail = {}) {
     if (!stream) {
         return;
     }
-    stream << "status=" << status << '\n'
-           << "whole_aot_functions=12419\n"
+    // The build's version, written by the kit next to the program (bug reports carry this file).
+    static const std::string version = [] {
+        std::ifstream file("sdmc:/switch/sm3dl/version.txt");
+        std::string line;
+        std::getline(file, line);
+        return line;
+    }();
+    stream << "status=" << status << '\n';
+    if (!version.empty()) {
+        stream << "version=" << version << '\n';
+    }
+    stream << "whole_aot_functions=12419\n"
            << "host_boundaries=3\n"
            << "residual_a32=0\n";
     if (!detail.empty()) {

@@ -51,15 +51,21 @@ if(INCLUDE_MPQ_SUPPORT)
 endif()
 
 #=================== STB ===================
+set(SM3DL_STB_IMAGE_HEADER "" CACHE FILEPATH "Optional local pinned stb_image.h for offline builds")
 set(STB_DIR ${CMAKE_BINARY_DIR}/_deps/stb)
 set(STB_IMAGE_HEADER ${STB_DIR}/stb_image.h)
 set(STB_IMPLEMENTATION_SOURCE ${STB_DIR}/stb_impl.c)
 if(NOT EXISTS "${STB_IMAGE_HEADER}")
-    file(DOWNLOAD
-        "https://github.com/nothings/stb/raw/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h"
-        "${STB_IMAGE_HEADER}"
-        EXPECTED_HASH SHA256=C54B15A689E6A1F32C75E2EC23AFA442E3E0E37E894B73C1974D08679B20DD5C
-    )
+    if(SM3DL_STB_IMAGE_HEADER AND EXISTS "${SM3DL_STB_IMAGE_HEADER}")
+        file(MAKE_DIRECTORY "${STB_DIR}")
+        file(COPY_FILE "${SM3DL_STB_IMAGE_HEADER}" "${STB_IMAGE_HEADER}")
+    else()
+        file(DOWNLOAD
+            "https://github.com/nothings/stb/raw/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h"
+            "${STB_IMAGE_HEADER}"
+            EXPECTED_HASH SHA256=C54B15A689E6A1F32C75E2EC23AFA442E3E0E37E894B73C1974D08679B20DD5C
+        )
+    endif()
 endif()
 set(STB_IMPLEMENTATION_CONTENT "#define STB_IMAGE_IMPLEMENTATION\n#include \"stb_image.h\"")
 set(STB_IMPLEMENTATION_CURRENT "")

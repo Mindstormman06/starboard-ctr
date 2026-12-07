@@ -1,0 +1,7 @@
+{
+  "comment": "Optional prebuilt dump-free Switch runtime archive published by .github/workflows/prebuilt-switch-runtime.yml (workflow_dispatch). When url, sha256, and runtime_fingerprint match this checkout, kit/inside.sh downloads and verifies it instead of compiling the port and third-party libraries from scratch. Leave url empty to build from source using the baked container dependencies.",
+  "tag": "",
+  "url": "",
+  "sha256": "",
+  "runtime_fingerprint": ""
+}

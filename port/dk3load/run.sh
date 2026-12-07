@@ -3,7 +3,7 @@
 # both font modes (built-in 8x8 bitmap fallback and imstb_truetype.h TTF via
 # config/menu_font.ttf), verifying CPU framebuffer animation + framebufferClose
 # + clean handoff to Fast::Deko3d::Device on nwindowGetDefault().
-#   BUILD=/home/user/build-switch-sm3dl port/dk3load/run.sh
+#   BUILD="$HOME/build-switch-sm3dl" port/dk3load/run.sh
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)

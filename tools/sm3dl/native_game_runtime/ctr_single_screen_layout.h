@@ -15,8 +15,8 @@
 //    a quarter turn. Target x runs along the screens' height, target y along
 //    their width.
 // The two functions that turn target or clip coordinates into screen pixels
-// (CtrLowerScreenPointFromNdc, CtrUpperScreenPointFromTarget) hold the
-// orientation assumptions listed in CLAUDE.md. They are consistent with each
+// (CtrLowerScreenPointFromNdc, CtrUpperScreenPointFromTarget) hold the 3DS
+// screen orientation assumptions. They are consistent with each
 // other and with the measured lower display transfer (it starts 80 lines into
 // the target), but they have not been compared with a screenshot.
 

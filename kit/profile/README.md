@@ -5,22 +5,38 @@ game code with GCC's profile-guided optimisation like the port's own builds. In 
 game code took about twice as long without the profile (World 3-2, 2026-12-03: 19.3 against 9.8 ms
 per frame).
 
-- `gcda/`: GCC's counter files of a training run (how often each branch of the generated C++ ran),
-  one per generated piece, under neutral names; `kit/inside.sh` gives them the names the kit's own
-  build folder expects (GCC names them after each object's path). They hold no game code or
-  assets.
-- `hot-functions.txt`: the functions that ran in that training run, by address, with their call
-  counts; the generator places them together (`--hot-functions`, `--hot-shards 100`).
-- `profile.json`: what the profile belongs to. The profile applies only to generated C++
-  identical to the training build's, so the kit checks `generated_sha256` after translating and
-  stops when it differs (a different game version, or a generator change since the profile was
-  made). `KIT_ALLOW_NO_PROFILE=1` builds without it (slower game code).
+To keep Git history lean and free of recurring binary blobs, the 10.4 MiB of `.gcda` counters and
+`hot-functions.txt` are distributed as a compressed GitHub Release archive (~624 KiB with `zstd`)
+rather than committed directly to Git. Only `profile.json` lives in the repository:
 
-When the generator's output changes, the laptop collects a new profile (`work/pgo-pipeline.sh`:
-an instrumented build, a training run in the emulator, the counters copied here) and updates
-`profile.json`. Its `generated_sha256` is taken from the training build's own generated folder and
-its `generator_options` are exactly the options that build was translated with: a kit run then
-reproduces that folder byte for byte. (On 2026-12-06 the first version listed one option the
-training build did not use, `--huge-function-instructions 7000`, and took the digest from a kit
-run; the check passed, but four pieces of the game code, among them the most-run one, were built
-without their counters. Fixed the same evening.)
+- **`profile.json`**: records `archive_url`, `archive_sha256`, `generated_sha256`, and the exact
+  `generator_options` used for the training build.
+- **Release archive (`sm3dl-pgo-profile-<tag>.tar.zst`)**: contains:
+  - `gcda/`: GCC's counter files of a training run (how often each branch of the generated C++ ran),
+    one per generated shard under neutral names; `kit/inside.sh` gives them the names the kit's
+    build folder expects. They hold no game code or assets.
+  - `hot-functions.txt`: the functions that ran in that training run, by address, with their call
+    counts; the generator places them together (`--hot-functions`, `--hot-shards 100`).
+
+During a build, `kit/inside.sh` downloads the archive from `archive_url` (reusing the cached copy
+in `out/.work/pgo-profile/` on later runs), checks `archive_sha256`, translates with
+`generator_options`, and checks `generated_sha256` before enabling `-fprofile-use`. If the digest
+differs or no profile is available, the kit stops rather than silently producing slower code.
+
+## Local overrides and updating
+
+- `PROFILE_DIR=/path/to/dir`: use a local unpacked folder containing `gcda/` and `hot-functions.txt`.
+- `PROFILE_ARCHIVE=/path/to/sm3dl-pgo-profile.tar.zst`: use a local packed profile archive.
+- `PROFILE_URL=...` (optional `PROFILE_SHA256=...`): fetch from a custom URL.
+- `KIT_ALLOW_NO_PROFILE=1`: build without PGO (slower game code).
+
+When the generator's output changes, collect a new profile (`work/pgo-pipeline.sh`: an instrumented
+build and training run in the emulator), pack it with `kit/pack-profile.sh <src_dir> <out_dir> <tag>`
+(inside `sm3dl-kit:2` or with `zstd`), upload the resulting `.tar.zst` to GitHub Releases, and
+update `archive_url`, `archive_sha256`, and the digests in `profile.json`. Its `generated_sha256`
+must always be taken from the **training build's own** generated folder and its `generator_options`
+must be exactly the options that build was translated with so a kit run reproduces that folder byte
+for byte. (On 2026-12-06 the first version listed one option the training build did not use,
+`--huge-function-instructions 7000`, and took the digest from a kit run; the check passed, but four
+pieces of the game code, among them the most-run one, were built without their counters. Fixed the
+same evening.)

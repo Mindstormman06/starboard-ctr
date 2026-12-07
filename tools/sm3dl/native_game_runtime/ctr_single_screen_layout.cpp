@@ -17,7 +17,7 @@ namespace {
 // origin at the top-left.
 //
 // The lower-screen regions of the in-level and pause screens come from another
-// project's published constants (CLAUDE.md, "Single-screen design"). The
+// project's published constants (single-screen layout design). The
 // upper-screen targets and scales are first guesses made without a screenshot
 // and are meant to be adjusted against one.
 // =============================================================================

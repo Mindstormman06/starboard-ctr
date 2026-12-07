@@ -1882,8 +1882,8 @@ bool ModelPlacePairingEnabled() {
 }
 constexpr size_t kPlacePairingMaxGroup = 64U;
 
-// config/interp_place_final (desktop SM3DL_INTERP_PLACE_FINAL; off unless it
-// starts with 1 while it is being checked): after every other tier, each draw
+// config/interp_place_final (desktop SM3DL_INTERP_PLACE_FINAL; on unless it
+// starts with 0, since the course sweeps sw84on/sw84off): after every other tier, each draw
 // still without a partner takes the closest free draw of the same structure
 // in the step before (BuildVisualDrawMatching). B48, World 6-1 on Linux (2026-12-06): 2600 of the 3886 draws left
 // unpaired in steady play had a free draw of the same structure in the step
@@ -1894,12 +1894,12 @@ bool PlaceFinalPairingEnabled() {
         if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_place_final", "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
-            return first == '1';
+            return first != '0';
         }
-        return false;
+        return true;
 #else
         const char* value = std::getenv("SM3DL_INTERP_PLACE_FINAL");
-        return value != nullptr && value[0] == '1';
+        return value == nullptr || value[0] != '0';
 #endif
     }();
     return enabled;

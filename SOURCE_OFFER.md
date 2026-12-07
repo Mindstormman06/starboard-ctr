@@ -6,6 +6,15 @@ distributed with it: the build kit (`kit/`) builds the Switch program on the pla
 from the player's own decrypted copy of the game, and the translated game code, the program and the
 SD card folder it makes stay on that computer.
 
+The release page carries two files that the kit downloads so a player's computer has less to do:
+the port's Switch runtime, compiled (static libraries of this repository's code and of the
+third-party libraries named in `LICENSES/README.md`, with the `LICENSES/` folder inside the
+archive; no game code), and the optimisation profile of the translated game code (branch counters,
+no code). The runtime archive's `manifest.json` names the commit it was built from (`git_commit`):
+that commit of this repository is its complete corresponding source, `kit/build-prebuilt-runtime.sh`
+builds the same archive from it, and `NO_PREBUILT=1 kit/build.sh ...` makes the kit compile the
+runtime itself instead of downloading it.
+
 The GPL grant covers this repository's code only. A program built with the kit also contains code
 translated from the player's game; no licence in this repository covers that part. Anyone who
 distributes a program built from this source must offer its corresponding source as section 6 of

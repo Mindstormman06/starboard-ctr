@@ -2,8 +2,8 @@
 // queue additions it uses, over a real Sm3dlNativePicaSubmissionQueue and a
 // synthetic memory image.
 //
-// The frame fed here has the shape measured on the real game (CLAUDE.md,
-// "Single-screen design"): memory fill, upper draws, 240x400 transfer; the
+// The frame fed here has the shape measured on the real game (single-screen
+// layout design): memory fill, upper draws, 240x400 transfer; the
 // same again for the right eye; memory fill, lower draws, 240x320 transfer
 // that reads 80 lines into the same target. The sprite rectangles follow the
 // sizes measured on the game (button rows 288x64, reserve ring about 155
