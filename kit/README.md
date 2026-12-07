@@ -92,7 +92,7 @@ Menu (see "Playing").
 - Start the Homebrew Menu from a game's title override (hold R while starting any game): the
   port needs full memory, which the album's applet mode does not provide.
 - After you choose the port, the screen stays black for a few seconds while the Homebrew Menu reads
-  the program (about 110 MB) from the SD card; the port's loading screen appears as soon as it
+  the program (about 100 MB) from the SD card; the port's loading screen appears as soon as it
   starts and shows each step.
 - The first time each shader is needed the console compiles it and keeps it on the card
   (`switch/sm3dl/shadercache/compiled/`); while it compiles (a fraction of a second) that object
