@@ -360,7 +360,12 @@ printf '%s\n' "$BUILD_MODE" > "$W/build/.sm3dl-build-mode"
 # which git archive fills in through export-subst (.gitattributes).
 COMMIT=$(git -c safe.directory='*' -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || true)
 if [ -z "$COMMIT" ]; then
-  COMMIT=$(head -c 40 "$REPO/kit/source-commit" 2>/dev/null | tr -cd '0-9a-f' | cut -c1-7)
+  # Filled in only in an archive made by git; otherwise it still reads $Format:%h$.
+  SOURCE_COMMIT=$(head -n 1 "$REPO/kit/source-commit" 2>/dev/null || true)
+  case "$SOURCE_COMMIT" in
+    *Format*) ;;
+    *) COMMIT=$(printf '%s' "$SOURCE_COMMIT" | tr -cd '0-9a-f' | cut -c1-7) ;;
+  esac
 fi
 VERSION="0.1.0-${COMMIT:-local}"
 COMMON_CMAKE=(
