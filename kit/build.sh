@@ -26,9 +26,50 @@ abs_existing() {
   fi
 }
 
-DUMP_ARG=${1:?usage: kit/build.sh DUMP [OUT_DIR]}
+if [ $# -ge 1 ]; then
+  DUMP_ARG=$1
+elif [ -t 0 ]; then
+  printf 'Drop your decrypted dump (.3ds, .cci, .cia, .cxi, or folder) here and press Enter: '
+  IFS= read -r DUMP_ARG || exit 2
+  # Trim surrounding whitespace and quotes/escapes added by terminal drag-and-drop.
+  DUMP_ARG=$(printf '%s' "$DUMP_ARG" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  case "$DUMP_ARG" in
+    \"*\") DUMP_ARG=${DUMP_ARG#\"}; DUMP_ARG=${DUMP_ARG%\"} ;;
+    \'*\') DUMP_ARG=${DUMP_ARG#\'}; DUMP_ARG=${DUMP_ARG%\'} ;;
+    *)     DUMP_ARG=$(printf '%s' "$DUMP_ARG" | sed 's/\\ / /g') ;;
+  esac
+  [ -n "$DUMP_ARG" ] || { echo "usage: kit/build.sh DUMP [OUT_DIR]" >&2; exit 2; }
+else
+  echo "usage: kit/build.sh DUMP [OUT_DIR]" >&2
+  exit 2
+fi
 [ -e "$DUMP_ARG" ] || { echo "no such file or folder: $DUMP_ARG" >&2; exit 2; }
 DUMP=$(abs_existing "$DUMP_ARG")
+
+# Quick host-side pre-flight check before downloading/building the 1 GB container image.
+if [ -f "$DUMP" ]; then
+  case "$DUMP" in
+    *.[zZ][iI][pP]|*.7[zZ]|*.[rR][aA][rR]|*.[gG][zZ]|*.[tT][aA][rR]|*.[xX][zZ])
+      echo "$(basename "$DUMP") is a compressed archive; extract it first (the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder)" >&2
+      exit 2 ;;
+  esac
+elif [ -d "$DUMP" ]; then
+  for _req in code.bin exheader.bin romfs.bin; do
+    if [ ! -f "$DUMP/$_req" ]; then
+      echo "$DUMP has no $_req" >&2
+      exit 2
+    fi
+  done
+  if [ ! -d "$DUMP/exefs" ]; then
+    echo "$DUMP has no exefs/ folder" >&2
+    exit 2
+  fi
+fi
+if [ "${SKIP_PREFLIGHT:-0}" != "1" ] && command -v python3 > /dev/null 2>&1 && \
+   python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' > /dev/null 2>&1; then
+  python3 -I "$KIT/extract_dump.py" --check-only "$DUMP" || exit 2
+fi
+
 OUT_ARG=${2:-$PWD/out}
 mkdir -p "$OUT_ARG"
 OUT=$(cd "$OUT_ARG" && pwd -P)

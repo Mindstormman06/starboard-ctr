@@ -8,6 +8,8 @@ code.bin, exheader.bin, romfs.bin, exefs/*, icon.jpg (the dump's own 48x48 icon 
 homebrew menu) and title.txt (the dump's English title), after checking the version against
 supported.json. There is no decryption here: an encrypted image is refused.
 """
+from __future__ import annotations
+
 import hashlib
 import json
 import shutil
@@ -135,7 +137,84 @@ def write_icon_and_title(out: Path) -> None:
     image.resize((256, 256), Image.LANCZOS).save(out / "icon.jpg", quality=92)
 
 
+def _verify_supported_hashes(code_hash: str, exheader_hash: str) -> dict:
+    supported = json.loads((HERE / "supported.json").read_text())["versions"]
+    match = [v for v in supported if v["code_sha256"] == code_hash and v["exheader_sha256"] == exheader_hash]
+    if not match:
+        raise SystemExit(f"this game version is not supported yet (code.bin sha256 {code_hash});\n"
+                         "supported: " + "; ".join(v["name"] for v in supported))
+    return match[0]
+
+
+def _check_icon_smdh(smdh: bytes) -> None:
+    if len(smdh) < 0x24C0 + 48 * 48 * 2 or smdh[:4] != b"SMDH":
+        raise SystemExit("the dump's icon has no valid SMDH header")
+
+
+def check_only(dump: Path) -> int:
+    """Fast stdlib-only pre-flight check (no Pillow, no disk writes): validates container,
+    decryption, icon SMDH header, and supported.json SHA-256 before downloading the container."""
+    if not dump.exists():
+        raise SystemExit(f"no such file or folder: {dump}")
+    if dump.is_file() and dump.suffix.lower() in {".zip", ".7z", ".rar", ".gz", ".tar", ".xz"}:
+        raise SystemExit(f"{dump.name} is a compressed archive; extract it first "
+                         "(the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder)")
+    if dump.is_dir():
+        for name in ("code.bin", "exheader.bin", "romfs.bin"):
+            if not (dump / name).is_file():
+                raise SystemExit(f"{dump} has no {name}")
+        if not (dump / "exefs").is_dir():
+            raise SystemExit(f"{dump} has no exefs/ folder")
+        icon_path = dump / "exefs" / "icon"
+        if not icon_path.is_file():
+            raise SystemExit("the dump has no ExeFS icon file (exefs/icon)")
+        _check_icon_smdh(icon_path.read_bytes())
+        code_hash = sha256(dump / "code.bin")
+        exheader_hash = sha256(dump / "exheader.bin")
+    else:
+        try:
+            with dump.open("rb") as raw_stream:
+                size = dump.stat().st_size
+                if dump.suffix.lower() == ".cia":
+                    base, length = cia_first_content(raw_stream, size)
+                    stream, stream_size = OffsetView(raw_stream, base, length), length
+                else:
+                    stream, stream_size = raw_stream, size
+                layout = ctr_rom._find_title_layout(stream, stream_size)
+                exheader_bytes = ctr_rom._read_exact(
+                    stream, layout.exheader_offset, ctr_rom.EXHEADER_SIZE, "ExHeader")
+                raw_code = ctr_rom._read_exact(
+                    stream, layout.code_offset, layout.code_size, "ExeFS .code")
+                code_bytes = ctr_rom.decompress_exefs_code(raw_code) if layout.compressed_code else raw_code
+                # Verify ExeFS contains a readable SMDH icon.
+                stream.seek(layout.partition_base)
+                ncch = stream.read(0x200)
+                exefs_offset = layout.partition_base + struct.unpack_from("<I", ncch, 0x1A0)[0] * MEDIA_UNIT
+                stream.seek(exefs_offset)
+                header = stream.read(0x200)
+                icon_bytes = None
+                for index in range(10):
+                    name, offset, length = struct.unpack_from("<8sII", header, index * 16)
+                    if name.rstrip(b"\0") == b"icon" and length > 0:
+                        stream.seek(exefs_offset + 0x200 + offset)
+                        icon_bytes = stream.read(length)
+                        break
+                if icon_bytes is None:
+                    raise SystemExit("the dump has no ExeFS icon file (exefs/icon)")
+                _check_icon_smdh(icon_bytes)
+                code_hash = hashlib.sha256(code_bytes).hexdigest()
+                exheader_hash = hashlib.sha256(exheader_bytes).hexdigest()
+        except ctr_rom.CtrRomError as error:
+            raise SystemExit(f"cannot read {dump}: {error}\n(the kit needs a decrypted .3ds, .cci, .cia "
+                             "or .cxi; see kit/README.md)")
+    match = _verify_supported_hashes(code_hash, exheader_hash)
+    print(f"dump check ok: {match['name']}")
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-only":
+        return check_only(Path(sys.argv[2]).expanduser())
     if len(sys.argv) != 3:
         print(__doc__)
         return 64
@@ -172,15 +251,14 @@ def main() -> int:
             shutil.rmtree(out, ignore_errors=True)
             raise SystemExit(f"cannot read {dump}: {error}\n(the kit needs a decrypted .3ds, .cci, .cia "
                              "or .cxi; see kit/README.md)")
-    supported = json.loads((HERE / "supported.json").read_text())["versions"]
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
-    match = [v for v in supported if v["code_sha256"] == code and v["exheader_sha256"] == exheader]
-    if not match:
+    try:
+        match = _verify_supported_hashes(code, exheader)
+    except SystemExit:
         shutil.rmtree(out, ignore_errors=True)
-        raise SystemExit(f"this game version is not supported yet (code.bin sha256 {code});\n"
-                         "supported: " + "; ".join(v["name"] for v in supported))
+        raise
     write_icon_and_title(out)
-    print(f"dump: {match[0]['name']}, title '{(out / 'title.txt').read_text()}'")
+    print(f"dump: {match['name']}, title '{(out / 'title.txt').read_text()}'")
     return 0
 
 

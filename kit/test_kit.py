@@ -419,6 +419,113 @@ class KitHelperTests(unittest.TestCase):
             )
             self.assertNotEqual(res.returncode, 0)
 
+    def test_extract_dump_check_only_without_pillow(self) -> None:
+        mod = _load_module("extract_dump_chk", KIT_DIR / "extract_dump.py")
+        code = b"\x00\x00\xA0\xE1" * 128
+        exheader = bytearray(0x800)
+        exheader[0:8] = b"TESTGAME"
+        romfs = b"IVFC" + (b"\x11" * 0x3FC)
+        icon = _make_smdh("CHECK ONLY TEST")
+        ncch = _build_synthetic_ncch(code, bytes(exheader), romfs, icon)
+        ncsd = _wrap_ncsd(ncch)
+        cia = _wrap_cia(ncch, encrypted=False)
+        enc_cia = _wrap_cia(ncch, encrypted=True)
+        fake_supported = json.dumps({
+            "versions": [{
+                "name": "Synthetic CheckOnly",
+                "code_sha256": hashlib.sha256(code).hexdigest(),
+                "exheader_sha256": hashlib.sha256(bytes(exheader)).hexdigest(),
+            }]
+        })
+        orig_read_text = Path.read_text
+
+        def patched_read_text(path_self: Path, *args, **kwargs):
+            if path_self == KIT_DIR / "supported.json":
+                return fake_supported
+            return orig_read_text(path_self, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            p_cxi = tmp / "g.cxi"; p_cxi.write_bytes(ncch)
+            p_3ds = tmp / "g.3ds"; p_3ds.write_bytes(ncsd)
+            p_cia = tmp / "g.cia"; p_cia.write_bytes(cia)
+            p_enc = tmp / "enc.cia"; p_enc.write_bytes(enc_cia)
+            p_dir = tmp / "dir"
+            (p_dir / "exefs").mkdir(parents=True)
+            (p_dir / "code.bin").write_bytes(code)
+            (p_dir / "exheader.bin").write_bytes(bytes(exheader))
+            (p_dir / "romfs.bin").write_bytes(romfs)
+            (p_dir / "exefs" / "icon").write_bytes(icon)
+
+            for path in (p_cxi, p_3ds, p_cia, p_dir):
+                with mock.patch.object(sys, "argv", ["extract_dump.py", "--check-only", str(path)]), \
+                     mock.patch.object(Path, "read_text", patched_read_text):
+                    self.assertEqual(mod.main(), 0)
+
+            with mock.patch.object(sys, "argv", ["extract_dump.py", "--check-only", str(p_enc)]), \
+                 mock.patch.object(Path, "read_text", patched_read_text):
+                with self.assertRaises(SystemExit) as ctx:
+                    mod.main()
+                self.assertIn("encrypted", str(ctx.exception).lower())
+
+    def test_ninja_progress_milestones_noop_and_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            # 1. Normal build progress + linking stage
+            log1 = tmp / "build1.log"
+            res1 = subprocess.run(
+                [
+                    sys.executable, "-I", str(KIT_DIR / "ninja_progress.py"), str(log1), "--",
+                    sys.executable, "-c",
+                    "print('[1/10] Building CXX object cmake_pch.hxx.gch')\n"
+                    "print('[5/10] Building CXX object shard_001.o')\n"
+                    "print('[9/10] Linking CXX executable sm3dl_native_game.elf')\n"
+                    "print('[10/10] Generating sm3dl_native_game.nro')\n",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res1.returncode, 0, res1.stderr)
+            self.assertIn("[ 1/10]", res1.stdout)
+            self.assertIn("building precompiled header", res1.stdout)
+            self.assertIn("linking sm3dl_native_game.elf", res1.stdout)
+            self.assertIn("packaging sm3dl.nro", res1.stdout)
+            self.assertIn("[10/10] 100%", res1.stdout)
+            self.assertIn("shard_001.o", log1.read_text(encoding="utf-8"))
+
+            # 2. Up-to-date no-op
+            log2 = tmp / "build2.log"
+            res2 = subprocess.run(
+                [
+                    sys.executable, "-I", str(KIT_DIR / "ninja_progress.py"), str(log2), "--",
+                    sys.executable, "-c", "print('ninja: no work to do.')",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res2.returncode, 0)
+            self.assertIn("Up to date", res2.stdout)
+
+            # 3. Failure excerpt + exit code propagation
+            log3 = tmp / "build3.log"
+            res3 = subprocess.run(
+                [
+                    sys.executable, "-I", str(KIT_DIR / "ninja_progress.py"), str(log3), "--",
+                    sys.executable, "-c",
+                    "import sys\n"
+                    "print('[1/2] Building CXX object foo.o')\n"
+                    "print('foo.cpp:12:5: error: undeclared identifier bar')\n"
+                    "sys.exit(1)\n",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res3.returncode, 1)
+            self.assertIn("error: undeclared identifier bar", res3.stderr)
+
 
 class BuildShTests(unittest.TestCase):
     def _make_mock_bin(self, root: Path, *, info_rc: int = 0, inspect_rc: int = 1) -> tuple[Path, Path]:
@@ -428,7 +535,7 @@ class BuildShTests(unittest.TestCase):
         # Provide a minimal clean PATH containing our mock docker and essential POSIX tools
         # without picking up any real podman on the host.
         for tool in ("bash", "dirname", "basename", "mkdir", "cat", "sha256sum", "shasum",
-                     "cut", "df", "awk", "getconf", "readlink", "id", "printf", "uname"):
+                     "cut", "df", "awk", "getconf", "readlink", "id", "printf", "uname", "sed"):
             found = shutil.which(tool)
             if found:
                 (bin_dir / tool).symlink_to(found)
@@ -543,6 +650,58 @@ class BuildShTests(unittest.TestCase):
             self.assertIn("--platform linux/amd64", build_calls[0])
             self.assertEqual(len(run_calls), 1, calls)
             self.assertIn("--platform linux/amd64", run_calls[0])
+
+    def test_build_sh_preflight_rejects_bad_dumps_before_docker(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=1)
+            # Symlink real python3 so host pre-flight runs extract_dump.py --check-only
+            (bin_dir / "python3").symlink_to(sys.executable)
+
+            # 1. Compressed archive rejected immediately without touching docker
+            z = tmp / "game.zip"
+            z.write_bytes(b"PK\x03\x04")
+            r1 = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(z), str(tmp / "o1")],
+                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r1.returncode, 2)
+            self.assertIn("extract it first", r1.stderr.lower())
+            self.assertFalse(log_file.exists())
+
+            # 2. Incomplete dump folder rejected immediately without touching docker
+            bad_dir = tmp / "incomplete"
+            bad_dir.mkdir()
+            (bad_dir / "code.bin").write_bytes(b"x")
+            r2 = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(bad_dir), str(tmp / "o2")],
+                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r2.returncode, 2)
+            self.assertIn("exheader.bin", r2.stderr)
+            self.assertFalse(log_file.exists())
+
+            # 3. Encrypted .cia rejected by --check-only before docker build
+            code = b"\x00\x00\xA0\xE1" * 16
+            exh = bytes(0x800)
+            enc_cia = tmp / "enc.cia"
+            enc_cia.write_bytes(_wrap_cia(_build_synthetic_ncch(code, exh, b"IVFC" + b"\x00" * 0x3FC, _make_smdh()), encrypted=True))
+            r3 = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(enc_cia), str(tmp / "o3")],
+                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r3.returncode, 2)
+            self.assertIn("encrypted", r3.stderr.lower())
+            self.assertFalse(log_file.exists())
 
 
 if __name__ == "__main__":

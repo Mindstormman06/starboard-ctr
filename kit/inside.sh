@@ -203,12 +203,13 @@ fi
 
 step "4/7 Preparing the Switch runtime"
 EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+HOST_CXX_VER=$(aarch64-none-elf-g++ -dumpversion 2>/dev/null || true)
 verify_prebuilt_dir() {
-  python3 -I - "$1" "$EXPECTED_FP" "${PREBUILT_IGNORE_FINGERPRINT:-0}" <<'PY'
-import json, sys
+  python3 -I - "$1" "$EXPECTED_FP" "${PREBUILT_IGNORE_FINGERPRINT:-0}" "$HOST_CXX_VER" <<'PY'
+import json, re, sys
 from pathlib import Path
 
-root, expected_fp, ignore_fp = Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "1"
+root, expected_fp, ignore_fp, host_ver = Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "1", sys.argv[4]
 manifest_path = root / "manifest.json"
 if not manifest_path.is_file():
     raise SystemExit(1)
@@ -220,6 +221,12 @@ if m.get("format") != "sm3dl_switch_prebuilt_runtime_v1":
     raise SystemExit(1)
 if not ignore_fp and m.get("runtime_fingerprint") != expected_fp:
     raise SystemExit(1)
+if not ignore_fp and host_ver:
+    man_ver_str = m.get("compiler_version", "")
+    mv = re.search(r"(\d+\.\d+)", man_ver_str)
+    hv = re.search(r"(\d+\.\d+)", host_ver)
+    if mv and hv and mv.group(1) != hv.group(1):
+        raise SystemExit(1)
 if not (root / m.get("unwind_obj", "")).is_file():
     raise SystemExit(1)
 libs = m.get("libraries", [])
@@ -405,8 +412,8 @@ else
 fi
 
 step "6/7 Compiling with $JOBS jobs (the longest step)"
-ninja -C "$W/build" -j"$JOBS" sm3dl_native_game_nro > "$W/build.log" 2>&1 \
-  || { grep -m5 -B2 -A10 "error" "$W/build.log" || tail -30 "$W/build.log"; exit 1; }
+python3 -I "$REPO/kit/ninja_progress.py" "$W/build.log" -- \
+  ninja -C "$W/build" -j"$JOBS" sm3dl_native_game_nro
 
 step "7/7 Making the SD card folder"
 D=$OUT/sd/switch/sm3dl

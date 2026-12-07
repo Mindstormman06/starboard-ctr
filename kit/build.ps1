@@ -23,8 +23,8 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true, Position = 0)]
-    [string]$Dump,
+    [Parameter(Position = 0)]
+    [string]$Dump = "",
 
     [Parameter(Position = 1)]
     [string]$OutDir = ""
@@ -35,11 +35,153 @@ $ErrorActionPreference = "Stop"
 $KitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoDir = Split-Path -Parent $KitDir
 
+# Detect launch via File Explorer double-click or drag-and-drop onto build.cmd
+# so the window stays open at the end instead of closing before the user can read output.
+function Test-LaunchedFromExplorer {
+    try {
+        $CurPid = $PID
+        for ($i = 0; $i -lt 3; $i++) {
+            $Proc = Get-CimInstance Win32_Process -Filter "ProcessId = $CurPid" -ErrorAction Stop
+            if (-not $Proc -or -not $Proc.ParentProcessId) { break }
+            $Parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($Proc.ParentProcessId)" -ErrorAction Stop
+            if (-not $Parent) { break }
+            if ($Parent.Name -ieq "explorer.exe") { return $true }
+            $CurPid = $Parent.ProcessId
+        }
+    } catch {}
+    return $false
+}
+
+$LaunchedFromExplorer = Test-LaunchedFromExplorer
+
+function Exit-Kit([int]$Code) {
+    if ($LaunchedFromExplorer) {
+        Write-Host ""
+        try { Read-Host "Press Enter to close" | Out-Null } catch {}
+    }
+    exit $Code
+}
+
+if ([string]::IsNullOrWhiteSpace($Dump)) {
+    if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+        try {
+            Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+            $Dialog = New-Object System.Windows.Forms.OpenFileDialog
+            $Dialog.Title = "Select your decrypted 3DS game dump (.3ds, .cci, .cia, or .cxi)"
+            $Dialog.Filter = "3DS game dumps (*.3ds;*.cci;*.cia;*.cxi)|*.3ds;*.cci;*.cia;*.cxi|All files (*.*)|*.*"
+            if ($Dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+                $Dump = $Dialog.FileName
+            }
+        } catch {}
+        if ([string]::IsNullOrWhiteSpace($Dump)) {
+            $Dump = (Read-Host "Path to your decrypted dump (.3ds, .cci, .cia, .cxi, or folder)").Trim().Trim('"')
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($Dump)) {
+        [Console]::Error.WriteLine("Usage: kit\build.cmd <path-to-decrypted-dump> [out-dir]")
+        Exit-Kit 2
+    }
+}
+
 if (-not (Test-Path -LiteralPath $Dump)) {
     [Console]::Error.WriteLine("No such file or folder: $Dump")
-    exit 2
+    Exit-Kit 2
 }
 $DumpPath = (Resolve-Path -LiteralPath $Dump).Path
+
+# Quick host-side pre-flight check before downloading/building the 1 GB container image.
+if (Test-Path -LiteralPath $DumpPath -PathType Container) {
+    foreach ($Req in @("code.bin", "exheader.bin", "romfs.bin")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $DumpPath $Req) -PathType Leaf)) {
+            [Console]::Error.WriteLine("$DumpPath has no $Req")
+            Exit-Kit 2
+        }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $DumpPath "exefs") -PathType Container)) {
+        [Console]::Error.WriteLine("$DumpPath has no exefs\ folder")
+        Exit-Kit 2
+    }
+} else {
+    $Ext = [System.IO.Path]::GetExtension($DumpPath).ToLowerInvariant()
+    if ($Ext -in @(".zip", ".7z", ".rar", ".gz", ".tar", ".xz")) {
+        [Console]::Error.WriteLine("$([System.IO.Path]::GetFileName($DumpPath)) is a compressed archive; extract it first (the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder).")
+        Exit-Kit 2
+    }
+    if ($env:SKIP_PREFLIGHT -ne "1") {
+        $PyExe = $null
+        $PyPrefix = @()
+        foreach ($Cand in @(
+            @{ Exe = "py"; Prefix = @("-3") },
+            @{ Exe = "python"; Prefix = @() }
+        )) {
+            $CmdInfo = Get-Command $Cand.Exe -ErrorAction SilentlyContinue
+            if ($null -eq $CmdInfo -or $CmdInfo.Source -like "*\WindowsApps\*") { continue }
+            $PrevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $ProbeArgs = $Cand.Prefix + @("-I", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 9) else 1)")
+            & $CmdInfo.Source @ProbeArgs *> $null
+            $ProbeOk = ($LASTEXITCODE -eq 0)
+            $ErrorActionPreference = $PrevEap
+            if ($ProbeOk) {
+                $PyExe = $CmdInfo.Source
+                $PyPrefix = $Cand.Prefix
+                break
+            }
+        }
+        if ($null -ne $PyExe) {
+            $PrevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $PyArgs = $PyPrefix + @("-I", (Join-Path $KitDir "extract_dump.py"), "--check-only", $DumpPath)
+            & $PyExe @PyArgs
+            $PyRc = $LASTEXITCODE
+            $ErrorActionPreference = $PrevEap
+            if ($PyRc -ne 0) {
+                Exit-Kit 2
+            }
+        } elseif ($Ext -eq ".cia") {
+            # Minimal pure-PowerShell CIA encryption check (no keys, no decryption).
+            try {
+                $Fs = [System.IO.File]::OpenRead($DumpPath)
+                try {
+                    if ($Fs.Length -lt 0x20) {
+                        [Console]::Error.WriteLine("The .cia file is truncated (smaller than a CIA header).")
+                        Exit-Kit 2
+                    }
+                    $Hdr = New-Object byte[] 0x20
+                    [void]$Fs.Read($Hdr, 0, 0x20)
+                    $HdrSize = [BitConverter]::ToUInt32($Hdr, 0)
+                    $CertSize = [BitConverter]::ToUInt32($Hdr, 8)
+                    $TicketSize = [BitConverter]::ToUInt32($Hdr, 12)
+                    $Align64 = { param([long]$v) ($v + 63) -band (-bnot 63L) }
+                    $TmdOff = & $Align64 ((& $Align64 ((& $Align64 $HdrSize) + $CertSize)) + $TicketSize)
+                    if ($TmdOff + 4 -le $Fs.Length) {
+                        [void]$Fs.Seek($TmdOff, [System.IO.SeekOrigin]::Begin)
+                        $SigBytes = New-Object byte[] 4
+                        [void]$Fs.Read($SigBytes, 0, 4)
+                        [Array]::Reverse($SigBytes)
+                        $SigType = [BitConverter]::ToUInt32($SigBytes, 0)
+                        $SigMap = @{ 0x10000 = 0x23C; 0x10001 = 0x13C; 0x10002 = 0x7C; 0x10003 = 0x23C; 0x10004 = 0x13C; 0x10005 = 0x7C }
+                        if ($SigMap.ContainsKey([int]$SigType)) {
+                            $ChunkOff = $TmdOff + 4 + $SigMap[[int]$SigType] + 0xC4 + 64 * 0x24
+                            if ($ChunkOff + 8 -le $Fs.Length) {
+                                [void]$Fs.Seek($ChunkOff, [System.IO.SeekOrigin]::Begin)
+                                $Chunk = New-Object byte[] 8
+                                [void]$Fs.Read($Chunk, 0, 8)
+                                $ContentType = ([int]$Chunk[6] -shl 8) -bor [int]$Chunk[7]
+                                if (($ContentType -band 1) -ne 0) {
+                                    [Console]::Error.WriteLine("This .cia is encrypted; the kit needs a decrypted dump (see kit/README.md).")
+                                    Exit-Kit 2
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    $Fs.Dispose()
+                }
+            } catch {}
+        }
+    }
+}
 
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutFull = Join-Path (Get-Location).Path "out"
@@ -57,7 +199,7 @@ try {
     $FreeGb = [int]([math]::Floor($DriveInfo.AvailableFreeSpace / 1GB))
     if ($FreeGb -lt 8) {
         [Console]::Error.WriteLine("Only $FreeGb GB free where the output goes ($OutFull); the kit needs about 8 GB.")
-        exit 2
+        Exit-Kit 2
     }
 } catch {
     # Skip free-space check on non-standard / UNC paths.
@@ -70,7 +212,7 @@ if (Get-Command docker -ErrorAction SilentlyContinue) {
     $Runtime = "podman"
 } else {
     [Console]::Error.WriteLine("This kit needs Docker Desktop (WSL2 backend) or Podman. See kit/README.md.")
-    exit 2
+    Exit-Kit 2
 }
 
 # Native container commands frequently write status or probe errors to stderr;
@@ -80,7 +222,7 @@ $ErrorActionPreference = "Continue"
 & $Runtime info *> $null
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("$Runtime is installed, but its engine is not running. Start Docker Desktop (or Podman) first.")
-    exit 2
+    Exit-Kit 2
 }
 
 # Parallel jobs: one per thread, capped at one per 1.5 GB of container VM memory
@@ -136,7 +278,7 @@ if ($NeedBuild) {
     $BuildArgs = @("build") + $PlatArgs + @("-q", "-f", (Join-Path $KitDir "Containerfile"), "-t", $Image, $KitDir)
     & $Runtime @BuildArgs | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
+        Exit-Kit $LASTEXITCODE
     }
 }
 
@@ -178,7 +320,7 @@ foreach ($VarName in @(
 if ($env:PREBUILT_DIR) {
     if (-not (Test-Path -LiteralPath $env:PREBUILT_DIR -PathType Container)) {
         [Console]::Error.WriteLine("No such prebuilt runtime folder: $($env:PREBUILT_DIR)")
-        exit 2
+        Exit-Kit 2
     }
     $PrebuiltFull = (Resolve-Path -LiteralPath $env:PREBUILT_DIR).Path
     $RunArgs += @("-v", "${PrebuiltFull}:/prebuilt:ro", "-e", "PREBUILT_DIR=/prebuilt")
@@ -187,7 +329,7 @@ if ($env:PREBUILT_DIR) {
 if ($env:PROFILE_DIR) {
     if (-not (Test-Path -LiteralPath $env:PROFILE_DIR -PathType Container)) {
         [Console]::Error.WriteLine("No such PGO profile folder: $($env:PROFILE_DIR)")
-        exit 2
+        Exit-Kit 2
     }
     $ProfileDirFull = (Resolve-Path -LiteralPath $env:PROFILE_DIR).Path
     $RunArgs += @("-v", "${ProfileDirFull}:/pgo-profile:ro", "-e", "PROFILE_DIR=/pgo-profile")
@@ -196,7 +338,7 @@ if ($env:PROFILE_DIR) {
 if ($env:PROFILE_ARCHIVE) {
     if (-not (Test-Path -LiteralPath $env:PROFILE_ARCHIVE -PathType Leaf)) {
         [Console]::Error.WriteLine("No such PGO profile archive: $($env:PROFILE_ARCHIVE)")
-        exit 2
+        Exit-Kit 2
     }
     $ProfileArchFull = (Resolve-Path -LiteralPath $env:PROFILE_ARCHIVE).Path
     $RunArgs += @("-v", "${ProfileArchFull}:/pgo-profile.tar.zst:ro", "-e", "PROFILE_ARCHIVE=/pgo-profile.tar.zst")
@@ -205,4 +347,4 @@ if ($env:PROFILE_ARCHIVE) {
 $RunArgs += @($Image, "bash", "/repo/kit/inside.sh", $ContainerDump, "/out")
 
 & $Runtime @RunArgs
-exit $LASTEXITCODE
+Exit-Kit $LASTEXITCODE

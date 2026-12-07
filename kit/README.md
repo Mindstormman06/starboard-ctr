@@ -29,16 +29,22 @@ build runs locally on your computer, inside a container with devkitPro's officia
 kit/build.sh "/path/to/your game.3ds"      # or .cci, .cia, .cxi, or a folder
 ```
 
-### Windows (Command Prompt or PowerShell with Docker Desktop)
+(Running `kit/build.sh` with no argument in a terminal lets you drag and drop your dump straight into
+the terminal window.)
 
-Open Command Prompt or PowerShell in the repository folder and run:
+### Windows (Docker Desktop)
+
+**Double-click `kit\build.cmd`** in File Explorer to pick your dump (or **drag and drop** your
+`.3ds`, `.cci`, `.cia`, `.cxi`, or extracted folder straight onto `kit\build.cmd`), or run it from
+Command Prompt or PowerShell:
 
 ```bat
 kit\build.cmd "C:\path\to\your game.3ds"
 ```
 
 (`kit\build.cmd` launches `kit\build.ps1` with `-ExecutionPolicy Bypass`, so it works out of the
-box on stock Windows even from a downloaded ZIP; you can also invoke `.\kit\build.ps1` directly.)
+box on stock Windows even from a downloaded ZIP, and keeps the window open when started from File
+Explorer; you can also invoke `.\kit\build.ps1` directly.)
 
 You can pass a custom output folder as a second argument (`kit\build.cmd "C:\game.3ds" "C:\out"`).
 To limit parallel compiler jobs, set `JOBS` before running (`JOBS=8 kit/build.sh ...` on Linux/macOS,
@@ -46,8 +52,9 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
 ## What the kit does
 
-The first run builds the local container image (downloading devkitPro's Switch toolchain and
-pinned open-source dependency sources, about 1 GB total) and then:
+The kit first checks that your dump is decrypted and supported before downloading anything, then on
+the first run builds the local container image (downloading devkitPro's Switch toolchain and pinned
+open-source dependency sources, about 1 GB total), and:
 
 1. reads your dump and checks its version;
 2. finds the game's functions in its executable;

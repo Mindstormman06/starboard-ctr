@@ -144,6 +144,7 @@ target_include_directories(sm3dl_native_whole_aot PRIVATE
     "${_sm3dl_prebuilt_inc}")
 target_compile_options(sm3dl_native_whole_aot PRIVATE
     "${WARNING_OVERRIDE}"
+    -pipe
     -finline-functions)
 if (SM3DL_WHOLE_AOT_EXTRA_FLAGS)
     target_compile_options(sm3dl_native_whole_aot PRIVATE
