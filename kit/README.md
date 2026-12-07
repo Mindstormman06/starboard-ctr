@@ -108,6 +108,26 @@ Hold both sticks (L3 + R3) for half a second in the game. The rows:
 
 Rows marked as acting at the next start take effect when the game is started again.
 
+## Troubleshooting
+
+- **"This dump is encrypted"** — The kit has no keys and cannot decrypt dumps. Re-dump your own
+  cartridge or installed title decrypted (for example GodMode9's *"Dump Cart (decrypted)"* or
+  *"Build CIA (decrypted)"*).
+- **"This game version is not supported yet"** — Check `kit/supported.json` for the currently
+  supported region(s) (the European release at first).
+- **Docker / Podman not running or Windows containers** — Start Docker Desktop (or
+  `podman machine start` on macOS) before running the kit. On Windows, Docker Desktop must be set
+  to **Linux containers** (right-click the Docker tray icon if it is in Windows containers mode).
+- **Compilation killed mid-build (out of memory)** — Give Docker Desktop / Podman at least 8 GB of
+  memory in its settings, or reduce parallel jobs (`JOBS=2 kit/build.sh ...` /
+  `$env:JOBS = "2"; kit\build.cmd ...`). Full compiler output is saved in `out/.work/build.log`.
+- **"Full memory mode required" on the Switch** — You opened the Homebrew Menu from the Album
+  (applet mode). Return to the HOME Menu, **hold R while starting any installed game**, and launch
+  the port from there.
+- **"Missing game files in `sdmc:/switch/sm3dl/`"** — Copy the entire `out/sd/switch` folder
+  (not only `sm3dl.nro`) onto your SD card so `sm3dl/game/` and `sm3dl/resources.o2r` are next to
+  `sm3dl/sm3dl.nro`.
+
 ## Reporting problems
 
 Open an issue with the bug report template: the version from the Homebrew Menu, docked or

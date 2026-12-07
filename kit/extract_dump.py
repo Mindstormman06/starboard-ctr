@@ -212,6 +212,66 @@ def check_only(dump: Path) -> int:
     return 0
 
 
+def _dump_fingerprint(dump: Path) -> dict:
+    """Fast fingerprint of the input dump (stat + sampled header/tail hash) for rebuild caching."""
+    if dump.is_dir():
+        entries = {}
+        for rel in ("code.bin", "exheader.bin", "romfs.bin"):
+            p = dump / rel
+            if not p.is_file():
+                return {"kind": "invalid"}
+            st = p.stat()
+            entries[rel] = [st.st_size, st.st_mtime_ns]
+        exefs_dir = dump / "exefs"
+        if not exefs_dir.is_dir():
+            return {"kind": "invalid"}
+        for child in sorted(exefs_dir.iterdir()):
+            if child.is_file():
+                st = child.stat()
+                entries[f"exefs/{child.name}"] = [st.st_size, st.st_mtime_ns]
+        if "exefs/icon" not in entries:
+            return {"kind": "invalid"}
+        return {"kind": "dir", "entries": entries}
+    st = dump.stat()
+    digest = hashlib.sha256()
+    with dump.open("rb") as stream:
+        digest.update(stream.read(65536))
+        if st.st_size > 65536:
+            stream.seek(max(0, st.st_size - 65536))
+            digest.update(stream.read(65536))
+    return {
+        "kind": "file",
+        "suffix": dump.suffix.lower(),
+        "size": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "sample_sha256": digest.hexdigest(),
+    }
+
+
+def _can_reuse_extraction(dump: Path, out: Path, fp: dict) -> dict | None:
+    stamp_path = out / ".extract-stamp.json"
+    if not stamp_path.is_file():
+        return None
+    for req in ("code.bin", "exheader.bin", "romfs.bin", "exefs/icon", "icon.jpg", "title.txt"):
+        if not (out / req).is_file():
+            return None
+    try:
+        stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if stamp.get("source") != fp:
+        return None
+    code_hash = stamp.get("code_sha256", "")
+    exheader_hash = stamp.get("exheader_sha256", "")
+    try:
+        match = _verify_supported_hashes(code_hash, exheader_hash)
+    except SystemExit:
+        return None
+    if sha256(out / "code.bin") != code_hash or sha256(out / "exheader.bin") != exheader_hash:
+        return None
+    return match
+
+
 def main() -> int:
     if len(sys.argv) == 3 and sys.argv[1] == "--check-only":
         return check_only(Path(sys.argv[2]).expanduser())
@@ -226,6 +286,11 @@ def main() -> int:
     if dump.is_file() and dump.suffix.lower() in {".zip", ".7z", ".rar", ".gz", ".tar", ".xz"}:
         raise SystemExit(f"{dump.name} is a compressed archive; extract it first "
                          "(the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder)")
+    fp = _dump_fingerprint(dump)
+    reused = _can_reuse_extraction(dump, out, fp)
+    if reused is not None:
+        print(f"dump: {reused['name']}, title '{(out / 'title.txt').read_text()}' (reused)")
+        return 0
     if out.exists():
         shutil.rmtree(out)
     if dump.is_dir():
@@ -258,6 +323,10 @@ def main() -> int:
         shutil.rmtree(out, ignore_errors=True)
         raise
     write_icon_and_title(out)
+    (out / ".extract-stamp.json").write_text(
+        json.dumps({"source": fp, "code_sha256": code, "exheader_sha256": exheader}, indent=1) + "\n",
+        encoding="utf-8",
+    )
     print(f"dump: {match['name']}, title '{(out / 'title.txt').read_text()}'")
     return 0
 

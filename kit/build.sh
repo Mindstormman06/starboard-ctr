@@ -89,9 +89,10 @@ else
 fi
 IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
 # Disk: the image (about 3 GB), the game files (about 0.6 GB) and the build (about 3 GB).
+MIN_FREE_GB=${KIT_MIN_FREE_GB:-8}
 free_gb=$(df -Pk "$OUT" | awk 'NR==2{print int($4/1048576)}')
-if [ "${free_gb:-0}" -lt 8 ]; then
-  echo "only ${free_gb} GB free where the output goes ($OUT); the kit needs about 8 GB" >&2; exit 2
+if [ "${free_gb:-0}" -lt "$MIN_FREE_GB" ]; then
+  echo "only ${free_gb} GB free where the output goes ($OUT); the kit needs about ${MIN_FREE_GB} GB" >&2; exit 2
 fi
 # Parallel jobs: one per thread, but at most one per 1.5 GB of available memory (the largest
 # translated pieces need about that much to compile).
@@ -111,6 +112,10 @@ if [ -z "${JOBS:-}" ]; then
   [ "${threads:-0}" -lt 1 ] && threads=1
   JOBS=$(( threads < by_mem ? threads : by_mem ))
   echo "Using $JOBS parallel jobs ($threads threads, $((mem_mb / 1024)) GB memory available; JOBS=N to change)."
+  if [ "${mem_mb:-0}" -lt 3584 ]; then
+    echo "Warning: only $((mem_mb / 1024)) GB of memory available; compiling the largest game pieces can run out of memory." >&2
+    echo "         Raise your Docker/Podman VM memory to at least 6-8 GB if the build is killed (see kit/README.md)." >&2
+  fi
 fi
 PLAT_ARGS=()
 case "$(uname -m 2>/dev/null || echo x86_64)" in
@@ -119,7 +124,11 @@ case "$(uname -m 2>/dev/null || echo x86_64)" in
 esac
 if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
   echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
-  $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
+  if [ "${KIT_QUIET_BUILD:-0}" = "1" ]; then
+    $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
+  else
+    $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} -f "$KIT/Containerfile" -t "$IMAGE" "$KIT"
+  fi
 fi
 
 EXTRA_ARGS=()

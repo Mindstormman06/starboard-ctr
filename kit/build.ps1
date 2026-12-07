@@ -179,12 +179,57 @@ if (Test-Path -LiteralPath $DumpPath -PathType Container) {
                     $Fs.Dispose()
                 }
             } catch {}
+        } elseif ($Ext -in @(".3ds", ".cci", ".cxi")) {
+            # Minimal pure-PowerShell NCSD/NCCH encryption check (no keys, no decryption).
+            try {
+                $Fs = [System.IO.File]::OpenRead($DumpPath)
+                try {
+                    if ($Fs.Length -lt 0x200) {
+                        [Console]::Error.WriteLine("The $Ext file is truncated (smaller than a header).")
+                        Exit-Kit 2
+                    }
+                    $Hdr = New-Object byte[] 0x200
+                    [void]$Fs.Read($Hdr, 0, 0x200)
+                    $Magic = [System.Text.Encoding]::ASCII.GetString($Hdr, 0x100, 4)
+                    $NcchOff = -1L
+                    if ($Magic -eq "NCSD") {
+                        $PartUnits = [BitConverter]::ToUInt32($Hdr, 0x120)
+                        $PartSizeUnits = [BitConverter]::ToUInt32($Hdr, 0x124)
+                        if ($PartSizeUnits -gt 0) { $NcchOff = [long]$PartUnits * 0x200L }
+                    } elseif ($Magic -eq "NCCH") {
+                        $NcchOff = 0L
+                    } else {
+                        [Console]::Error.WriteLine("$([System.IO.Path]::GetFileName($DumpPath)) is not a recognised 3DS .3ds/.cci/.cxi image (see kit/README.md).")
+                        Exit-Kit 2
+                    }
+                    if ($NcchOff -ge 0 -and ($NcchOff + 0x200) -le $Fs.Length) {
+                        [void]$Fs.Seek($NcchOff, [System.IO.SeekOrigin]::Begin)
+                        $Ncch = New-Object byte[] 0x200
+                        [void]$Fs.Read($Ncch, 0, 0x200)
+                        if ([System.Text.Encoding]::ASCII.GetString($Ncch, 0x100, 4) -eq "NCCH") {
+                            # NCCH flag[7] bit 2 (0x04) = NoCrypto (decrypted).
+                            if (($Ncch[0x18F] -band 0x04) -eq 0) {
+                                [Console]::Error.WriteLine("This $Ext dump is encrypted; the kit needs a decrypted dump (see kit/README.md).")
+                                Exit-Kit 2
+                            }
+                        }
+                    }
+                } finally {
+                    $Fs.Dispose()
+                }
+            } catch {}
         }
     }
 }
 
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
-    $OutFull = Join-Path (Get-Location).Path "out"
+    # Double-clicking or dragging onto kit\build.cmd from File Explorer may start in kit\ or
+    # System32; place default out\ in the repository root so README instructions always match.
+    if ($LaunchedFromExplorer) {
+        $OutFull = Join-Path $RepoDir "out"
+    } else {
+        $OutFull = Join-Path (Get-Location).Path "out"
+    }
 } elseif ([System.IO.Path]::IsPathRooted($OutDir)) {
     $OutFull = [System.IO.Path]::GetFullPath($OutDir)
 } else {
@@ -193,12 +238,13 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 New-Item -ItemType Directory -Force -Path $OutFull | Out-Null
 
 # Disk: the image (~3 GB), game files (~0.6 GB), and build (~3 GB).
+$MinFreeGb = if ($env:KIT_MIN_FREE_GB -match '^\d+$') { [int]$env:KIT_MIN_FREE_GB } else { 8 }
 try {
     $DriveRoot = [System.IO.Path]::GetPathRoot($OutFull)
     $DriveInfo = New-Object System.IO.DriveInfo($DriveRoot)
     $FreeGb = [int]([math]::Floor($DriveInfo.AvailableFreeSpace / 1GB))
-    if ($FreeGb -lt 8) {
-        [Console]::Error.WriteLine("Only $FreeGb GB free where the output goes ($OutFull); the kit needs about 8 GB.")
+    if ($FreeGb -lt $MinFreeGb) {
+        [Console]::Error.WriteLine("Only $FreeGb GB free where the output goes ($OutFull); the kit needs about $MinFreeGb GB.")
         Exit-Kit 2
     }
 } catch {
@@ -223,6 +269,13 @@ $ErrorActionPreference = "Continue"
 if ($LASTEXITCODE -ne 0) {
     [Console]::Error.WriteLine("$Runtime is installed, but its engine is not running. Start Docker Desktop (or Podman) first.")
     Exit-Kit 2
+}
+if ($Runtime -eq "docker") {
+    $DockerOs = (& $Runtime info --format "{{.OSType}}" 2>$null | Out-String).Trim().ToLowerInvariant()
+    if ($DockerOs -eq "windows") {
+        [Console]::Error.WriteLine("Docker Desktop is set to Windows containers. Right-click the Docker tray icon and select 'Switch to Linux containers...', then try again.")
+        Exit-Kit 2
+    }
 }
 
 # Parallel jobs: one per thread, capped at one per 1.5 GB of container VM memory
@@ -252,6 +305,10 @@ if ([string]::IsNullOrWhiteSpace($JobsVal)) {
     if ($ByMem -lt 1) { $ByMem = 1 }
     $JobsVal = [string]([math]::Min($Threads, $ByMem))
     Write-Host "Using $JobsVal parallel jobs ($Threads threads, $([int]([math]::Floor($MemMb / 1024))) GB memory available; set `$env:JOBS to change)."
+    if ($MemMb -lt 3584) {
+        [Console]::Error.WriteLine("Warning: only $([int]([math]::Floor($MemMb / 1024))) GB of container memory available; compiling the largest game pieces can run out of memory.")
+        [Console]::Error.WriteLine("         Raise your Docker Desktop / WSL2 memory limit to at least 6-8 GB if the build is killed (see kit/README.md).")
+    }
 }
 
 $Ms = New-Object System.IO.MemoryStream
@@ -275,8 +332,13 @@ if (-not $NeedBuild) {
 }
 if ($NeedBuild) {
     Write-Host "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
-    $BuildArgs = @("build") + $PlatArgs + @("-q", "-f", (Join-Path $KitDir "Containerfile"), "-t", $Image, $KitDir)
-    & $Runtime @BuildArgs | Out-Null
+    if ($env:KIT_QUIET_BUILD -eq "1") {
+        $BuildArgs = @("build") + $PlatArgs + @("-q", "-f", (Join-Path $KitDir "Containerfile"), "-t", $Image, $KitDir)
+        & $Runtime @BuildArgs | Out-Null
+    } else {
+        $BuildArgs = @("build") + $PlatArgs + @("-f", (Join-Path $KitDir "Containerfile"), "-t", $Image, $KitDir)
+        & $Runtime @BuildArgs
+    }
     if ($LASTEXITCODE -ne 0) {
         Exit-Kit $LASTEXITCODE
     }

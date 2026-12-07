@@ -310,6 +310,30 @@ class ExtractDumpTests(unittest.TestCase):
             self.assertFalse((tmp / "evil").exists())
             self.assertEqual(sorted(p.name for p in (o5 / "exefs").iterdir()), ["icon"])
 
+    def test_extract_dump_reuses_unchanged_and_reextracts_on_change(self) -> None:
+        if not self.has_pil:
+            self.skipTest("Pillow (PIL) not installed in host Python; run inside sm3dl-kit:2")
+        code, exheader, romfs, icon = self._make_inputs()
+        ncch = _build_synthetic_ncch(code, exheader, romfs, icon)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cxi_path = tmp / "game.cxi"
+            cxi_path.write_bytes(ncch)
+            out = tmp / "extracted"
+            self.assertEqual(self._run_extract_with_supported(cxi_path, out, code, exheader), 0)
+            self.assertTrue((out / ".extract-stamp.json").is_file())
+            # Plant a sentinel file inside out; a cache hit must leave it untouched.
+            sentinel = out / ".reuse-sentinel"
+            sentinel.write_text("kept", encoding="utf-8")
+            self.assertEqual(self._run_extract_with_supported(cxi_path, out, code, exheader), 0)
+            self.assertTrue(sentinel.is_file())
+            # Mutate the dump (same size, different romfs bytes) -> must re-extract and drop sentinel.
+            romfs2 = b"IVFC" + (b"\x22" * 0x3FC)
+            cxi_path.write_bytes(_build_synthetic_ncch(code, exheader, romfs2, icon))
+            self.assertEqual(self._run_extract_with_supported(cxi_path, out, code, exheader), 0)
+            self.assertFalse(sentinel.exists())
+            self.assertEqual((out / "romfs.bin").read_bytes(), romfs2)
+
 
 class KitHelperTests(unittest.TestCase):
     def test_generated_digest_ignores_non_cpp_h_files(self) -> None:
@@ -572,6 +596,7 @@ class BuildShTests(unittest.TestCase):
                 "PATH": str(bin_dir),
                 "HOME": str(tmp),
                 "JOBS": "2",
+                "KIT_MIN_FREE_GB": "0",
                 "PROFILE_ARCHIVE": str(profile_arch),
             }
             res = subprocess.run(
@@ -617,7 +642,7 @@ class BuildShTests(unittest.TestCase):
             dump.write_bytes(b"FAKE")
             res = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "KIT_MIN_FREE_GB": "0"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -637,7 +662,7 @@ class BuildShTests(unittest.TestCase):
             dump.write_bytes(b"FAKE")
             res = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2"},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -663,7 +688,7 @@ class BuildShTests(unittest.TestCase):
             z.write_bytes(b"PK\x03\x04")
             r1 = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(z), str(tmp / "o1")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "KIT_MIN_FREE_GB": "0"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -678,7 +703,7 @@ class BuildShTests(unittest.TestCase):
             (bad_dir / "code.bin").write_bytes(b"x")
             r2 = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(bad_dir), str(tmp / "o2")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "KIT_MIN_FREE_GB": "0"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -694,7 +719,7 @@ class BuildShTests(unittest.TestCase):
             enc_cia.write_bytes(_wrap_cia(_build_synthetic_ncch(code, exh, b"IVFC" + b"\x00" * 0x3FC, _make_smdh()), encrypted=True))
             r3 = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(enc_cia), str(tmp / "o3")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp)},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "KIT_MIN_FREE_GB": "0"},
                 capture_output=True,
                 text=True,
                 check=False,
