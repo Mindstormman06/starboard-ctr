@@ -859,6 +859,12 @@ class BuildShTests(unittest.TestCase):
             calls2 = log_file.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any("/dump/Super Mario 3D Land (Europe).3ds /out" in c for c in calls2), calls2)
 
+            log_file.unlink()
+            rc3, out3 = run_tty(r"~/Downloads/Super\ Mario\ 3D\ Land\ \(Europe\).3ds")
+            self.assertEqual(rc3, 0, out3)
+            calls3 = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(any("/dump/Super Mario 3D Land (Europe).3ds /out" in c for c in calls3), calls3)
+
 
 class WindowsKitStaticTests(unittest.TestCase):
     def test_windows_scripts_ascii_crlf_and_ps51_compatible(self) -> None:
@@ -1299,7 +1305,7 @@ esac
             encoding="utf-8",
         )
         docker_script.chmod(0o755)
-        for tool in ("bash", "cat", "cut", "dirname", "basename", "id", "mkdir", "pwd", "sha256sum", "shasum", "uname", "awk", "df", "nproc"):
+        for tool in ("bash", "cat", "cut", "dirname", "basename", "id", "mkdir", "pwd", "readlink", "sha256sum", "shasum", "uname", "awk", "df", "nproc"):
             found = shutil.which(tool)
             if found:
                 (bin_dir / tool).symlink_to(found)
@@ -1376,6 +1382,22 @@ esac
             run3b = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
             self.assertNotIn(" -a ", run3b)
             self.assertIn("/opt/devkitpro/tools/bin/nxlink -p sm3dl/sm3dl.nro -r 10 /send/sm3dl.nro", run3b)
+
+            # 3c. Symlinked direct .nro file resolves target directory for /send mount
+            nro_link = tmp / "latest.nro"
+            nro_link.symlink_to(nro_dir / "sm3dl.nro")
+            log_file.unlink()
+            r3c = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), str(nro_link), "192.168.1.55"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r3c.returncode, 0, r3c.stderr + r3c.stdout)
+            run3c = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
+            self.assertIn(f"-v {nro_dir.resolve()}:/send:ro", run3c)
+            self.assertIn("/opt/devkitpro/tools/bin/nxlink -a 192.168.1.55 -p sm3dl/sm3dl.nro -r 10 /send/sm3dl.nro", run3c)
 
             # 4. Path traversal rejected; missing NRO rejected
             r_bad_path = subprocess.run(

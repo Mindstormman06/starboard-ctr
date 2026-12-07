@@ -124,13 +124,20 @@ if [ "$SWITCH_IP" = "auto" ]; then
 fi
 
 abs_existing() {
-  if [ -d "$1" ]; then
-    (cd "$1" && pwd -P)
+  local target=$1
+  while [ -L "$target" ]; do
+    local dir link
+    dir=$(cd -P "$(dirname "$target")" && pwd -P)
+    link=$(readlink "$target")
+    case "$link" in
+      /*) target=$link ;;
+      *)  target=$dir/$link ;;
+    esac
+  done
+  if [ -d "$target" ]; then
+    (cd -P "$target" && pwd -P)
   else
-    local dir base
-    dir=$(cd "$(dirname "$1")" && pwd -P)
-    base=$(basename "$1")
-    printf '%s/%s\n' "$dir" "$base"
+    printf '%s/%s\n' "$(cd -P "$(dirname "$target")" && pwd -P)" "$(basename "$target")"
   fi
 }
 

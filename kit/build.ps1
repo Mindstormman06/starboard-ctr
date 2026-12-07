@@ -98,11 +98,19 @@ if ([string]::IsNullOrWhiteSpace($Dump)) {
     }
 }
 
+function Trim-NonRootTrailingSlash([string]$PathValue) {
+    $Root = [System.IO.Path]::GetPathRoot($PathValue)
+    if ($PathValue.Length -gt $Root.Length) {
+        return $PathValue.TrimEnd('\', '/')
+    }
+    return $PathValue
+}
+
 if (-not (Test-Path -LiteralPath $Dump)) {
     [Console]::Error.WriteLine("No such file or folder: $Dump")
     Exit-Kit 2
 }
-$DumpPath = (Resolve-Path -LiteralPath $Dump).ProviderPath
+$DumpPath = Trim-NonRootTrailingSlash ((Resolve-Path -LiteralPath $Dump).ProviderPath)
 
 # Quick host-side pre-flight check before downloading/building the 1 GB container image.
 $IsDumpDir = Test-Path -LiteralPath $DumpPath -PathType Container
@@ -270,6 +278,7 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 } else {
     $OutFull = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $OutDir))
 }
+$OutFull = Trim-NonRootTrailingSlash $OutFull
 New-Item -ItemType Directory -Force -Path $OutFull | Out-Null
 
 # Disk: the image (~3 GB), game files (~0.6 GB), and build (~3 GB).
@@ -440,7 +449,7 @@ if ($env:PREBUILT_DIR) {
         [Console]::Error.WriteLine("No such prebuilt runtime folder: $($env:PREBUILT_DIR)")
         Exit-Kit 2
     }
-    $PrebuiltFull = (Resolve-Path -LiteralPath $env:PREBUILT_DIR).ProviderPath
+    $PrebuiltFull = Trim-NonRootTrailingSlash ((Resolve-Path -LiteralPath $env:PREBUILT_DIR).ProviderPath)
     $RunArgs += @("-v", "${PrebuiltFull}:/prebuilt:ro", "-e", "PREBUILT_DIR=/prebuilt")
 }
 
@@ -449,7 +458,7 @@ if ($env:PROFILE_DIR) {
         [Console]::Error.WriteLine("No such PGO profile folder: $($env:PROFILE_DIR)")
         Exit-Kit 2
     }
-    $ProfileDirFull = (Resolve-Path -LiteralPath $env:PROFILE_DIR).ProviderPath
+    $ProfileDirFull = Trim-NonRootTrailingSlash ((Resolve-Path -LiteralPath $env:PROFILE_DIR).ProviderPath)
     $RunArgs += @("-v", "${ProfileDirFull}:/pgo-profile:ro", "-e", "PROFILE_DIR=/pgo-profile")
 }
 
@@ -482,6 +491,7 @@ if ($BuildExit -eq 0 -and $env:SEND_TO) {
         [Console]::Error.WriteLine("Invalid SEND_PATH (must stay under sdmc:/switch/ without '..'): $RemotePath")
         Exit-Kit 2
     }
+    $NxlinkRetries = if ($env:NXLINK_RETRIES -match '^\d+$') { $env:NXLINK_RETRIES } else { "10" }
     Write-Host "Sending $NroFile -> sdmc:/switch/$RemotePath via Homebrew Menu NetLoader (press Y)..."
     Write-Host "Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops (saves stay safe)."
     $SendArgs = @("run", "--rm") + $PlatArgs + @("--network", "host", "-v", "${NroDir}:/send:ro", $Image, "/opt/devkitpro/tools/bin/nxlink")
@@ -490,7 +500,7 @@ if ($BuildExit -eq 0 -and $env:SEND_TO) {
     } else {
         Write-Host "Note: UDP auto-discovery usually cannot cross Docker Desktop's VM; set `$env:SEND_TO = '192.168.x.x' if it times out."
     }
-    $SendArgs += @("-p", $RemotePath, "-r", "10", "/send/sm3dl.nro")
+    $SendArgs += @("-p", $RemotePath, "-r", $NxlinkRetries, "/send/sm3dl.nro")
     $PrevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     & $Runtime @SendArgs
