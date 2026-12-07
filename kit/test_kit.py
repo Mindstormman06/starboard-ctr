@@ -319,6 +319,26 @@ class ExtractDumpTests(unittest.TestCase):
             self.assertFalse((tmp / "evil").exists())
             self.assertEqual(sorted(p.name for p in (o5 / "exefs").iterdir()), ["icon"])
 
+            # 6. Out-of-bounds ExeFS section length is rejected cleanly without leaving partial output
+            oob_ncch = bytearray(_build_synthetic_ncch(code, exheader, romfs, icon))
+            struct.pack_into("<I", oob_ncch, exefs_off + 2 * 16 + 12, 0x7FFFFFFF)  # banner length OOB
+            oob_cxi = tmp / "oob_banner.cxi"
+            oob_cxi.write_bytes(bytes(oob_ncch))
+            o6 = tmp / "o6"
+            with self.assertRaises(SystemExit) as ctx_oob:
+                self._run_extract_with_supported(oob_cxi, o6, code, exheader)
+            self.assertIn("extends past the end of the image", str(ctx_oob.exception))
+            self.assertFalse(o6.exists())
+
+            oob_icon_ncch = bytearray(_build_synthetic_ncch(code, exheader, romfs, icon))
+            struct.pack_into("<I", oob_icon_ncch, exefs_off + 1 * 16 + 12, 0x7FFFFFFF)  # icon length OOB
+            oob_icon_cxi = tmp / "oob_icon.cxi"
+            oob_icon_cxi.write_bytes(bytes(oob_icon_ncch))
+            with mock.patch.object(sys, "argv", ["extract_dump.py", "--check-only", str(oob_icon_cxi)]):
+                with self.assertRaises(SystemExit) as ctx_oob_icon:
+                    self.mod.main()
+            self.assertIn("extends past the end of the image", str(ctx_oob_icon.exception))
+
     def test_extract_dump_reuses_unchanged_and_reextracts_on_change(self) -> None:
         if not self.has_pil:
             self.skipTest("Pillow (PIL) not installed in host Python; run inside sm3dl-kit:2")

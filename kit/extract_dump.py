@@ -107,6 +107,8 @@ def extract_from_stream(stream, size: int, out: Path) -> None:
         name = name.rstrip(b"\0").decode("ascii", "replace")
         if not name or length == 0 or name == ".code" or "/" in name or "\\" in name or name in {".", ".."}:
             continue
+        if exefs_offset + 0x200 + offset + length > size:
+            raise SystemExit(f"ExeFS section '{name}' extends past the end of the image")
         stream.seek(exefs_offset + 0x200 + offset)
         (out / "exefs" / name).write_bytes(stream.read(length))
 
@@ -222,6 +224,8 @@ def check_only(dump: Path) -> int:
                 for index in range(10):
                     name, offset, length = struct.unpack_from("<8sII", header, index * 16)
                     if name.rstrip(b"\0") == b"icon" and length > 0:
+                        if exefs_offset + 0x200 + offset + length > stream_size:
+                            raise SystemExit("ExeFS icon extends past the end of the image")
                         stream.seek(exefs_offset + 0x200 + offset)
                         icon_bytes = stream.read(length)
                         break
@@ -346,6 +350,9 @@ def main() -> int:
             shutil.rmtree(out, ignore_errors=True)
             raise SystemExit(f"cannot read {dump}: {error}\n(the kit needs a decrypted .3ds, .cci, .cia "
                              "or .cxi; see kit/README.md)")
+        except SystemExit:
+            shutil.rmtree(out, ignore_errors=True)
+            raise
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
     try:
         match = _verify_supported_hashes(code, exheader, release_regions(out))
