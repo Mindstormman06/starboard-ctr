@@ -582,6 +582,27 @@ class KitHelperTests(unittest.TestCase):
             )
             self.assertEqual(res3.returncode, 1)
             self.assertIn("error: undeclared identifier bar", res3.stderr)
+            self.assertNotIn("ran out of memory", res3.stderr)
+
+            # 4. OOM kill prints actionable JOBS / VM memory hint
+            log4 = tmp / "build4.log"
+            res4 = subprocess.run(
+                [
+                    sys.executable, "-I", str(KIT_DIR / "ninja_progress.py"), str(log4), "--",
+                    sys.executable, "-c",
+                    "import sys\n"
+                    "print('[1/2] Building CXX object shard_000.o')\n"
+                    "print('aarch64-none-elf-g++: fatal error: Killed signal terminated program cc1plus')\n"
+                    "sys.exit(1)\n",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res4.returncode, 1)
+            self.assertIn("Killed signal terminated program cc1plus", res4.stderr)
+            self.assertIn("ran out of memory", res4.stderr)
+            self.assertIn("JOBS=2", res4.stderr)
 
 
 class BuildShTests(unittest.TestCase):

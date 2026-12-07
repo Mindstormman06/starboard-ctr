@@ -39,22 +39,37 @@ def _stage_hint(desc: str) -> str:
     return ""
 
 
-def _print_failure_excerpt(log_path: Path) -> None:
+OOM_RE = re.compile(
+    r"(?:Killed signal terminated program|virtual memory exhausted|Cannot allocate memory|out of memory)",
+    re.IGNORECASE,
+)
+
+
+def _print_failure_excerpt(log_path: Path, rc: int) -> None:
     try:
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        text = log_path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return
+    lines = text.splitlines()
+    printed = False
     for idx, line in enumerate(lines):
         if ERROR_RE.search(line):
             start = max(0, idx - 2)
             end = min(len(lines), idx + 25)
             sys.stderr.write("\n".join(lines[start:end]) + "\n")
-            sys.stderr.flush()
-            return
-    tail = lines[-30:]
-    if tail:
-        sys.stderr.write("\n".join(tail) + "\n")
-        sys.stderr.flush()
+            printed = True
+            break
+    if not printed:
+        tail = lines[-30:]
+        if tail:
+            sys.stderr.write("\n".join(tail) + "\n")
+    if rc == 137 or OOM_RE.search(text):
+        sys.stderr.write(
+            "\nHint: the compiler ran out of memory. Re-run with fewer parallel jobs "
+            "(for example JOBS=2) or raise your Docker/Podman VM memory to 8 GB+ "
+            "(see kit/README.md). Previously compiled files are kept.\n"
+        )
+    sys.stderr.flush()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -149,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
 
     if rc != 0:
-        _print_failure_excerpt(log_path)
+        _print_failure_excerpt(log_path, rc)
     return rc
 
 
