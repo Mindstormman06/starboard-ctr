@@ -59,6 +59,19 @@ void WriteCompiled(uint64_t key, const std::vector<uint8_t>& dksh) {
     }
     std::error_code error;
     std::filesystem::rename(temporary, path, error);
+    // Horizon's FS cannot rename over an existing file (EEXIST). The file is
+    // there when the cached copy was refused (CompileOrQueue): replace it, or
+    // every boot compiles the stage again.
+    if (error == std::errc::file_exists) {
+        std::error_code removeError;
+        std::filesystem::remove(path, removeError);
+        error.clear();
+        std::filesystem::rename(temporary, path, error);
+    }
+    if (error) {
+        std::error_code removeError;
+        std::filesystem::remove(temporary, removeError);
+    }
 }
 
 void LoadPack(const char* path, ShaderPackIndex& pack) {
