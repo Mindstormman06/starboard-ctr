@@ -345,6 +345,8 @@ if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
         target_link_libraries(sm3dl_native_a32_process PUBLIC
             sm3dl_native_a32_runtime ${_sm3dl_plugin_dl_libs})
         unset(_sm3dl_plugin_dl_libs)
+        target_compile_definitions(sm3dl_native_a32_process_core PRIVATE
+            SM3DL_WHOLE_AOT_PRODUCT_MODE=1)
         target_compile_definitions(sm3dl_native_a32_process PRIVATE
             SM3DL_NATIVE_DIRECT_AOT_PLUGIN=1
             SM3DL_NATIVE_GENERATED_WHOLE_AOT=1
@@ -906,6 +908,8 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             endif()
             add_dependencies(sm3dl_native_a32_process
                 sm3dl_audit_whole_aot_product)
+            target_compile_definitions(sm3dl_native_a32_process_core PRIVATE
+                SM3DL_WHOLE_AOT_PRODUCT_MODE=1)
             target_compile_definitions(sm3dl_native_a32_process PRIVATE
                 SM3DL_WHOLE_AOT_PRODUCT_MODE=1)
         endif()
