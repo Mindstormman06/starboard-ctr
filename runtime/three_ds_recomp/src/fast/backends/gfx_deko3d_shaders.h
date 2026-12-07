@@ -15,7 +15,8 @@
 // Without the compiler, a stage missing from the pack makes the program
 // unavailable (the draw then uses the parametric uber fragment program, or
 // is skipped and counted), and its GLSL text is saved to
-// logs/deko3d_shaders/{vert,frag}_<key>.glsl to be packed offline.
+// shadercache/failed/{vert,frag}_<key>.glsl (also when a compile on the
+// console fails), outside logs/ because testers share logs/ publicly.
 
 #if defined(__SWITCH__)
 #include "fast/backends/gfx_deko3d_shader_pack.h"

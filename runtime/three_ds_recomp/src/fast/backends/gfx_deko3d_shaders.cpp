@@ -25,7 +25,9 @@ constexpr const char* kExactPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pa
 // are those of the fast texts, so the two packs are not interchangeable.
 constexpr const char* kFastPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack";
 constexpr const char* kFastSwitchPath = "sdmc:/switch/sm3dl/config/shader_fast";
-constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/logs/deko3d_shaders";
+// Outside logs/: testers attach logs/ to public bug reports, and these texts
+// are generated from the game's shader programs.
+constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/shadercache/failed";
 constexpr const char* kCompiledDirectory = "sdmc:/switch/sm3dl/shadercache/compiled";
 constexpr const char* kCompileSwitchPath = "sdmc:/switch/sm3dl/config/shader_compile";
 
