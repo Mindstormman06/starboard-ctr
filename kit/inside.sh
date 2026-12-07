@@ -437,6 +437,8 @@ step "7/7 Making the SD card folder"
 D=$OUT/sd/switch/sm3dl
 mkdir -p "$D/game/exefs" "$D/config" "$D/savedata" "$D/logs" "$D/shadercache"
 install -m 0644 "$W/build/sm3dl_native_game.nro" "$D/sm3dl.nro"
+# The version (also in the Homebrew Menu); the game writes it into boot-status.txt, which bug reports carry.
+printf '%s\n' "$VERSION" > "$D/version.txt"
 for f in code.bin exheader.bin romfs.bin; do
   cmp -s "$W/game/$f" "$D/game/$f" || install -m 0644 "$W/game/$f" "$D/game/$f"
 done
