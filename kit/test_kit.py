@@ -1657,6 +1657,29 @@ class PluginModeTests(unittest.TestCase):
             ):
                 self.assertIn(expected, run_line)
 
+    def test_inside_sh_validates_fast_build_options_early(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            out_dir = tmp / "out"
+            cases = [
+                ({"WHOLE_AOT_ASM_MODE": "bogus"}, "WHOLE_AOT_ASM_MODE"),
+                ({"WHOLE_AOT_HOT_SHARDS": "abc"}, "WHOLE_AOT_HOT_SHARDS"),
+                ({"WHOLE_AOT_MAX_HOT_FUNCTIONS": "-5"}, "WHOLE_AOT_MAX_HOT_FUNCTIONS"),
+                ({"WHOLE_AOT_COLD_OPT_LEVEL": "O9"}, "WHOLE_AOT_COLD_OPT_LEVEL"),
+                ({"WHOLE_AOT_COLD_SHARD_START": "xyz"}, "WHOLE_AOT_COLD_SHARD_START"),
+            ]
+            for extra_env, token in cases:
+                res = subprocess.run(
+                    ["bash", str(KIT_DIR / "inside.sh"), str(tmp / "nonexistent.3ds"), str(out_dir)],
+                    env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp), **extra_env},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 2, f"{extra_env}: {res.stdout}{res.stderr}")
+                self.assertIn(token, res.stderr)
+                self.assertFalse(out_dir.exists(), f"{extra_env} should fail before creating out dir")
+
 
 if __name__ == "__main__":
     unittest.main()

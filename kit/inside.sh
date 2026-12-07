@@ -6,6 +6,28 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DUMP=$1; OUT=${2%/}; OUT=${OUT:-/}; JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
+ASM_MODE=${WHOLE_AOT_ASM_MODE:-none}
+case "$ASM_MODE" in
+  none|cold|all) ;;
+  *) echo "unsupported WHOLE_AOT_ASM_MODE=$ASM_MODE (expected none, cold, or all)" >&2; exit 2 ;;
+esac
+HOT_SHARDS_OVERRIDE=${WHOLE_AOT_HOT_SHARDS:-}
+MAX_HOT_FNS_OVERRIDE=${WHOLE_AOT_MAX_HOT_FUNCTIONS:-}
+if [ -n "$HOT_SHARDS_OVERRIDE" ]; then
+  case "$HOT_SHARDS_OVERRIDE" in *[!0-9]*) echo "invalid WHOLE_AOT_HOT_SHARDS: $HOT_SHARDS_OVERRIDE" >&2; exit 2 ;; esac
+fi
+if [ -n "$MAX_HOT_FNS_OVERRIDE" ]; then
+  case "$MAX_HOT_FNS_OVERRIDE" in *[!0-9]*) echo "invalid WHOLE_AOT_MAX_HOT_FUNCTIONS: $MAX_HOT_FNS_OVERRIDE" >&2; exit 2 ;; esac
+fi
+COLD_OPT_CHECK=${WHOLE_AOT_COLD_OPT_LEVEL:-Og}
+case "$COLD_OPT_CHECK" in
+  none|Og|O1|Os|O0) ;;
+  *) echo "unsupported WHOLE_AOT_COLD_OPT_LEVEL=$COLD_OPT_CHECK (expected none, Og, O1, Os, or O0)" >&2; exit 2 ;;
+esac
+if [ -n "${WHOLE_AOT_COLD_SHARD_START:-}" ]; then
+  case "$WHOLE_AOT_COLD_SHARD_START" in *[!0-9]*) echo "invalid WHOLE_AOT_COLD_SHARD_START: $WHOLE_AOT_COLD_SHARD_START" >&2; exit 2 ;; esac
+fi
+
 W=$OUT/.work; mkdir -p "$W/home"
 A32=$REPO/tools/sm3dl/native_a32_runtime
 T0=$(date +%s)
@@ -22,20 +44,6 @@ step "2/7 Finding the game's functions"
 python3 -E -s "$A32/discover_functions.py" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
   --output "$W/inventory.csv" --profile title --program-output "$W/aot_program.json" \
   --selection-output "$W/functions.json" > "$W/discover.log"
-
-ASM_MODE=${WHOLE_AOT_ASM_MODE:-none}
-case "$ASM_MODE" in
-  none|cold|all) ;;
-  *) echo "unsupported WHOLE_AOT_ASM_MODE=$ASM_MODE (expected none, cold, or all)" >&2; exit 2 ;;
-esac
-HOT_SHARDS_OVERRIDE=${WHOLE_AOT_HOT_SHARDS:-}
-MAX_HOT_FNS_OVERRIDE=${WHOLE_AOT_MAX_HOT_FUNCTIONS:-}
-if [ -n "$HOT_SHARDS_OVERRIDE" ]; then
-  case "$HOT_SHARDS_OVERRIDE" in *[!0-9]*) echo "invalid WHOLE_AOT_HOT_SHARDS: $HOT_SHARDS_OVERRIDE" >&2; exit 2 ;; esac
-fi
-if [ -n "$MAX_HOT_FNS_OVERRIDE" ]; then
-  case "$MAX_HOT_FNS_OVERRIDE" in *[!0-9]*) echo "invalid WHOLE_AOT_MAX_HOT_FUNCTIONS: $MAX_HOT_FNS_OVERRIDE" >&2; exit 2 ;; esac
-fi
 
 if [ "$ASM_MODE" = "all" ]; then
   step "3/7 Translating the game's code to AArch64 assembly ($JOBS jobs)"

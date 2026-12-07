@@ -341,7 +341,7 @@ KEY_FILES=(
 BUILD_KEY=$(
   {
     "$CXX" --version | head -n 1
-    printf '%s\n' "${BASE_FLAGS[@]}" "${SHARD_EXTRA_FLAGS[@]}" "${COLD_FLAGS[@]}" "${ASM_FLAGS[@]}" "${PGO_FLAGS[@]}" "$RESOLVED_COLD_START" "$USE_PCH"
+    printf '%s\n' "${BASE_FLAGS[@]}" "${SHARD_EXTRA_FLAGS[@]}" "${COLD_FLAGS[@]}" "${ASM_FLAGS[@]}" "${PGO_FLAGS[@]}" "$RESOLVED_COLD_START" "$USE_PCH" "$HOT_COUNT" "$COLD_COUNT" "$ASM_COUNT"
     for kf in "${KEY_FILES[@]}"; do
       [ -f "$kf" ] && sha256sum "$kf"
     done
