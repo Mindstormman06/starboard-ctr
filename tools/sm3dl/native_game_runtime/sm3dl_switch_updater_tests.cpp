@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -449,6 +450,58 @@ int main() {
             Require(ResolveSwitchSelfNroPath("sdmc:/switch/bad\"quote/sm3dl.nro") ==
                         "sdmc:/switch/sm3dl/sm3dl.nro",
                     "reject embedded double quote in argv0");
+        }
+
+        // 8. Pre-download SD free-space checks & MiB progress formatting in UI snapshot.
+        {
+            constexpr uint64_t kMiB = 1024ULL * 1024ULL;
+            Require(HasSufficientUpdateSpace(12U * kMiB, 8U * kMiB, &err),
+                    "exact 8 MiB + 4 MiB headroom passes: " + err);
+            Require(HasSufficientUpdateSpace(64U * kMiB, 8U * kMiB, &err),
+                    "ample free space passes: " + err);
+            Require(!HasSufficientUpdateSpace(12U * kMiB - 1U, 8U * kMiB, &err),
+                    "1 byte short of headroom rejected");
+            Require(err.find("free space") != std::string::npos,
+                    "free-space error mentions free space");
+            Require(HasSufficientUpdateSpace(std::numeric_limits<uint64_t>::max(), 8U * kMiB, &err),
+                    "unknown filesystem space (-1) does not spuriously block");
+            Require(!HasSufficientUpdateSpace(16U * kMiB, std::numeric_limits<uint64_t>::max() - 1024U, &err),
+                    "overflowing required size rejected safely");
+
+            const auto spaceDir = std::filesystem::temp_directory_path() / "sm3dl_updater_space_test";
+            std::filesystem::remove_all(spaceDir);
+            std::filesystem::create_directories(spaceDir);
+            Require(!CheckSwitchUpdateFreeSpace("", 1024U, &err),
+                    "empty path rejected by CheckSwitchUpdateFreeSpace");
+            Require(CheckSwitchUpdateFreeSpace(spaceDir / "nested" / "sm3dl.nro", 1024U, &err),
+                    "CheckSwitchUpdateFreeSpace walks up to existing parent dir: " + err);
+            Require(!CheckSwitchUpdateFreeSpace(spaceDir / "sm3dl.nro",
+                                                std::numeric_limits<uint64_t>::max() - 1024U, &err),
+                    "CheckSwitchUpdateFreeSpace rejects impossible size");
+            std::filesystem::remove_all(spaceDir);
+
+            // Verify Downloading snapshot shows both % chip and downloaded/total MiB note.
+            SwitchUpdaterUiController ui({ "0.1.0", 2U, 3U },
+                                         "https://github.com/starboard-nx/sm3dl-switch/releases/latest/download/sm3dl-switch-release.json");
+            Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck, "activate -> check");
+            SwitchReleaseManifest m{};
+            m.SchemaVersion = 1U;
+            m.Version = "0.2.0";
+            m.TitlePluginAbi = 2U;
+            m.MemoryWriteObsAbi = 3U;
+            m.NroUrl = "https://github.com/starboard-nx/sm3dl-switch/releases/download/v0.2.0/sm3dl.nro";
+            m.NroSize = 8U * kMiB;
+            ui.OnCheckCompleted(true, m);
+            Require(ui.Activate() == SwitchUpdaterUiAction::StartDownloadAndInstall, "activate -> download");
+            ui.OnDownloadProgress(4U * kMiB, 8U * kMiB);
+            const auto dlSnap = ui.Snapshot();
+            Require(dlSnap.Phase == SwitchUpdaterUiPhase::Downloading && dlSnap.ChipText == "50%",
+                    "downloading chip shows 50%");
+            Require(dlSnap.NoteText.find("4.0 MB / 8.0 MB") != std::string::npos,
+                    "downloading note shows downloaded/total MB: " + dlSnap.NoteText);
+            ui.OnDownloadProgress(8U * kMiB, 8U * kMiB);
+            const auto verSnap = ui.Snapshot();
+            Require(verSnap.ChipText == "verifying", "100% chip shows verifying");
         }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';

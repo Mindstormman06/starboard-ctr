@@ -184,6 +184,18 @@ void CleanupStaleUpdaterArtifacts(const std::filesystem::path& targetNroPath) no
 // quoting paths that contain spaces so Homebrew Loader keeps argv[0] intact.
 [[nodiscard]] std::string FormatSwitchNextLoadArgv(std::string_view nroPath);
 
+// Checks whether availableBytes covers requiredNroSize plus 4 MiB safety headroom.
+// Returns true if availableBytes is static_cast<uint64_t>(-1) (filesystem space unknown).
+[[nodiscard]] bool HasSufficientUpdateSpace(uint64_t availableBytes,
+                                            uint64_t requiredNroSize,
+                                            std::string* error = nullptr);
+
+// Queries free space on the filesystem holding targetNroPath before downloading.
+// If the OS cannot report space, allows the download rather than spuriously failing.
+[[nodiscard]] bool CheckSwitchUpdateFreeSpace(const std::filesystem::path& targetNroPath,
+                                              uint64_t requiredNroSize,
+                                              std::string* error = nullptr);
+
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER_CURL)
 using SwitchUpdateProgressCallback = void (*)(uint64_t downloadedBytes,
                                               uint64_t totalBytes,

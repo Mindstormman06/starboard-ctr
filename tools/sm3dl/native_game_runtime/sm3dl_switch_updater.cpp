@@ -651,6 +651,52 @@ std::string FormatSwitchNextLoadArgv(std::string_view nroPath) {
     return quoted;
 }
 
+bool HasSufficientUpdateSpace(uint64_t availableBytes,
+                              uint64_t requiredNroSize,
+                              std::string* error) {
+    static constexpr uint64_t kUpdateFreeSpaceHeadroom = 4ULL * 1024ULL * 1024ULL;
+    if (availableBytes == std::numeric_limits<uint64_t>::max()) {
+        return true;
+    }
+    if (requiredNroSize > std::numeric_limits<uint64_t>::max() - kUpdateFreeSpaceHeadroom) {
+        return SetError(error, "not enough free space on SD card for update");
+    }
+    const uint64_t needed = requiredNroSize + kUpdateFreeSpaceHeadroom;
+    if (availableBytes < needed) {
+        return SetError(error, "not enough free space on SD card (need " +
+                                   FormatSizeMiB(needed) + ", " +
+                                   FormatSizeMiB(availableBytes) + " free)");
+    }
+    return true;
+}
+
+bool CheckSwitchUpdateFreeSpace(const std::filesystem::path& targetNroPath,
+                                uint64_t requiredNroSize,
+                                std::string* error) {
+    if (targetNroPath.empty()) {
+        return SetError(error, "empty target NRO path");
+    }
+    std::filesystem::path probe = targetNroPath.parent_path();
+    std::error_code ec;
+    while (!probe.empty() && !std::filesystem::exists(probe, ec)) {
+        const auto parent = probe.parent_path();
+        if (parent == probe) {
+            break;
+        }
+        probe = parent;
+        ec.clear();
+    }
+    if (probe.empty()) {
+        probe = std::filesystem::path(".");
+    }
+    ec.clear();
+    const auto info = std::filesystem::space(probe, ec);
+    if (ec) {
+        return true;
+    }
+    return HasSufficientUpdateSpace(static_cast<uint64_t>(info.available), requiredNroSize, error);
+}
+
 SwitchUpdaterUiController::SwitchUpdaterUiController(SwitchInstalledVersion installed,
                                                      std::string manifestUrl)
     : mInstalled(std::move(installed)), mManifestUrl(std::move(manifestUrl)) {}
@@ -814,8 +860,14 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
             snap.NoteText = "Verifying and installing " + mPendingManifest.Version + "...";
         } else {
             snap.ChipText = std::to_string(mProgressPercent) + "%";
-            snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
-                            std::to_string(mProgressPercent) + "%)...";
+            if (mTotalBytes > 0U) {
+                snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
+                                FormatSizeMiB(mDownloadedBytes) + " / " +
+                                FormatSizeMiB(mTotalBytes) + ")";
+            } else {
+                snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
+                                std::to_string(mProgressPercent) + "%)...";
+            }
         }
         break;
     case SwitchUpdaterUiPhase::InstalledReadyToRestart:
@@ -1256,6 +1308,9 @@ bool DownloadAndInstallSwitchUpdateHttps(const SwitchReleaseManifest& manifest,
     }
     if (manifest.NroSize < kMinNroSize || manifest.NroSize > kMaxNroSize) {
         return SetError(error, "manifest NRO size is out of bounds");
+    }
+    if (!CheckSwitchUpdateFreeSpace(targetNroPath, manifest.NroSize, error)) {
+        return false;
     }
     const std::filesystem::path partPath = targetNroPath.string() + ".part";
     if (!DownloadGitHubHttpsToFile(manifest.NroUrl, manifest.NroSize, partPath,
