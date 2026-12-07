@@ -6,16 +6,10 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SRC=$1; WORK=$2; OUT=$3
 rm -rf "$WORK"; mkdir -p "$WORK" "$OUT/include" "$OUT/lib"
-# Source and build paths recorded relative (assert messages), so the library holds no path of the
-# machine that built it (it goes into the published prebuilt runtime archive).
-MAP="'-ffile-prefix-map=$SRC=uam-src', '-ffile-prefix-map=$WORK=uam-build'"
-sed -e "s|^c_args = \[\(.*\)\]\$|c_args = [\1, $MAP]|" -e "s|^cpp_args = \[\(.*\)\]\$|cpp_args = [\1, $MAP]|" \
-  "$HERE/switch-cross.ini" > "$WORK/switch-cross.ini"
-meson setup --cross-file "$WORK/switch-cross.ini" "$WORK/build" "$SRC" > "$WORK/meson.log" 2>&1 || { tail -20 "$WORK/meson.log"; exit 1; }
+meson setup --cross-file "$HERE/switch-cross.ini" "$WORK/build" "$SRC" > "$WORK/meson.log" 2>&1 || { tail -20 "$WORK/meson.log"; exit 1; }
 ninja -C "$WORK/build" -j"$(nproc)" > "$WORK/ninja.log" 2>&1 || { grep -m5 -A5 error "$WORK/ninja.log"; exit 1; }
 B=/opt/devkitpro/devkitA64/bin/aarch64-none-elf
 $B-ld -r --whole-archive "$WORK/build/libuam.a" -o "$WORK/uam_all.o"
-$B-objcopy --strip-debug "$WORK/uam_all.o"
 # Every symbol UAM defines gets a prefix (the linker merges COMDAT groups - vtables, inline
 # functions - by name, local or not, and UAM is a mesa fork like the GL driver the port also
 # links), then all but the API are made local.
