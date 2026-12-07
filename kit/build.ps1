@@ -279,7 +279,7 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
     $OutFull = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $OutDir))
 }
 $OutFull = Trim-NonRootTrailingSlash $OutFull
-New-Item -ItemType Directory -Force -Path $OutFull | Out-Null
+[void][System.IO.Directory]::CreateDirectory($OutFull)
 
 # Disk: the image (~3 GB), game files (~0.6 GB), and build (~3 GB).
 $MinFreeGb = if ($env:KIT_MIN_FREE_GB -match '^\d+$') { [int]$env:KIT_MIN_FREE_GB } else { 8 }

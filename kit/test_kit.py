@@ -932,6 +932,9 @@ class WindowsKitStaticTests(unittest.TestCase):
                 )
         self.assertIn('Join-Path $OutFull "sd\\switch\\sm3dl"', ps1_text)
         self.assertNotIn('Join-Path $OutDir "sd\\switch\\sm3dl"', ps1_text)
+        # Ensure paths containing square brackets (e.g. "[Decrypted]") are never treated as wildcards.
+        self.assertNotRegex(code, r"\b(?:Test-Path|Resolve-Path)\b(?!\s+-LiteralPath\b)")
+        self.assertNotIn("New-Item", code)
 
 
 class SwitchReleaseManifestTests(unittest.TestCase):
