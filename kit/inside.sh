@@ -356,7 +356,13 @@ mkdir -p "$W/build/sem_registro_a32"
 printf '%s\n' "$BUILD_MODE" > "$W/build/.sm3dl-build-mode"
 
 # The homebrew menu shows this version: the source commit names the code a tester built.
-VERSION="0.1.0-$(git -c safe.directory='*' -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
+# The source commit: from git, or (a ZIP downloaded from GitHub has no .git) from kit/source-commit,
+# which git archive fills in through export-subst (.gitattributes).
+COMMIT=$(git -c safe.directory='*' -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || true)
+if [ -z "$COMMIT" ]; then
+  COMMIT=$(head -c 40 "$REPO/kit/source-commit" 2>/dev/null | tr -cd '0-9a-f' | cut -c1-7)
+fi
+VERSION="0.1.0-${COMMIT:-local}"
 COMMON_CMAKE=(
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake"
   -DCMAKE_BUILD_TYPE=Release
