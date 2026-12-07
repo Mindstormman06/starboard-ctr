@@ -317,7 +317,11 @@ std::vector<Row> MakeRows() {
         rows.push_back(std::move(row));
     }
     rows.push_back(OnOff("fps60", "60 pictures per second", Applies::NextStart,
-                         ReadSetting("fps60", nullptr).has_value(), 0U));
+                         [] {
+                             const auto text = ReadSetting("fps60", nullptr);
+                             return text.has_value() && (text->empty() || (*text)[0] != '0');
+                         }(),
+                         0U));
     // config/dynamic_resolution (off): the scene is drawn up to three steps
     // of 0.25 smaller while a pair of pictures runs over budget (World 3-2
     // docked: 16-18 ms of GPU per picture in the fourth run), and back at the

@@ -123,12 +123,14 @@ int main() {
         LogLine("notice_screen ok");
     }
 
-    // Now verify deko3d takes over nwindowGetDefault() and presents cleanly.
+    // Now verify deko3d takes over nwindowGetDefault() at docked 1920x1080 right after the
+    // 1280x720 libnx framebuffer (exposes any missing nwindowSetDimensions in Device::Create)
+    // and presents cleanly.
     Fast::Deko3d::Device device;
     std::string error;
     uint32_t dekoFrames = 0U;
-    if (!device.Create(1280U, 720U, &error)) {
-        LogLine("FAIL: Deko3d Device::Create after framebufferClose failed: %s", error.c_str());
+    if (!device.Create(1920U, 1080U, &error)) {
+        LogLine("FAIL: Deko3d Device::Create(1920x1080) after 720p framebufferClose failed: %s", error.c_str());
         ok = false;
     } else {
         constexpr uint32_t kDekoFrames = 12U;
@@ -145,12 +147,29 @@ int main() {
             ++dekoFrames;
         }
         const bool queueFailed = dkQueueIsInErrorState(device.Queue());
+        if (!device.Resize(1280U, 720U, &error)) {
+            LogLine("FAIL: deko3d Resize(1280, 720) failed: %s", error.c_str());
+            ok = false;
+        }
+        if (!device.Resize(1920U, 1080U, &error)) {
+            LogLine("FAIL: deko3d Resize(1920, 1080) failed: %s", error.c_str());
+            ok = false;
+        }
         device.Destroy();
         if (queueFailed) {
             LogLine("FAIL: deko3d queue entered error state after framebuffer handoff");
             ok = false;
         } else {
             LogLine("deko3d_handoff frames=%u ok", dekoFrames);
+        }
+        // Verify ShowSwitchStartupNotice resets NWindow dimensions cleanly after docked 1080p teardown.
+        if (!ShowSwitchStartupNotice("Post-deko3d notice self-test",
+                                     "Checking framebuffer re-acquire after 1080p deko3d teardown.",
+                                     "Continuing automatically", false)) {
+            LogLine("FAIL: ShowSwitchStartupNotice after 1080p deko3d teardown returned false");
+            ok = false;
+        } else {
+            LogLine("post_deko3d_notice_screen ok");
         }
     }
 

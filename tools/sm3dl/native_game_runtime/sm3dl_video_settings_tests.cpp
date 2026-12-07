@@ -55,6 +55,11 @@ int main() {
     Require(saved.Save(dir).empty(), "save without fps60");
     Require(!std::filesystem::exists(dir / "fps60"), "fps60 removed");
     Require(VideoSettings::Load(dir) == saved, "round trip without fps60");
+    WriteText(dir / "fps60", "0\n");
+    Require(!VideoSettings::Load(dir).Fps60, "fps60 containing 0 counts as off");
+    WriteText(dir / "fps60", "1\n");
+    Require(VideoSettings::Load(dir).Fps60, "fps60 containing 1 counts as on");
+    std::filesystem::remove(dir / "fps60");
 
     // Upscaler, sharpen and anisotropy: files only away from the default.
     saved.Upscaler = VideoSettings::Upscale::Linear;

@@ -771,8 +771,11 @@ bool ShowSwitchStartupNotice(std::string_view title, std::string_view body,
 
     constexpr uint32_t kWidth = 1280U;
     constexpr uint32_t kHeight = 720U;
+    NWindow* const win = nwindowGetDefault();
+    nwindowSetDimensions(win, kWidth, kHeight);
+    nwindowSetCrop(win, 0, 0, 0, 0);
     Framebuffer fb{};
-    Result rc = framebufferCreate(&fb, nwindowGetDefault(), kWidth, kHeight,
+    Result rc = framebufferCreate(&fb, win, kWidth, kHeight,
                                   PIXEL_FORMAT_RGBA_8888, 2U);
     if (R_FAILED(rc)) {
         std::fprintf(stderr, "SM3DL_NOTICE framebufferCreate failed rc=0x%x\n",
@@ -883,7 +886,10 @@ bool SwitchLoadingScreen::Start() {
 
     constexpr uint32_t kWidth = 1280U;
     constexpr uint32_t kHeight = 720U;
-    Result rc = framebufferCreate(&mFramebuffer, nwindowGetDefault(), kWidth, kHeight,
+    NWindow* const win = nwindowGetDefault();
+    nwindowSetDimensions(win, kWidth, kHeight);
+    nwindowSetCrop(win, 0, 0, 0, 0);
+    Result rc = framebufferCreate(&mFramebuffer, win, kWidth, kHeight,
                                   PIXEL_FORMAT_RGBA_8888, 2U);
     if (R_FAILED(rc)) {
         std::fprintf(stderr, "SM3DL_LOADING_SCREEN framebufferCreate failed rc=0x%x\n",

@@ -343,8 +343,11 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
         dkImageViewDefaults(&mSwapchainViews[index], &mSwapchainImages[index]);
         images[index] = &mSwapchainImages[index];
     }
+    NWindow* const win = nwindowGetDefault();
+    nwindowSetDimensions(win, width, height);
+    nwindowSetCrop(win, 0, 0, 0, 0);
     DkSwapchainMaker swapchainMaker;
-    dkSwapchainMakerDefaults(&swapchainMaker, mDevice, nwindowGetDefault(), images.data(), mSwapchainCount);
+    dkSwapchainMakerDefaults(&swapchainMaker, mDevice, win, images.data(), mSwapchainCount);
     mSwapchain = dkSwapchainCreate(&swapchainMaker);
     if (mSwapchain == nullptr) {
         return fail("dkSwapchainCreate");

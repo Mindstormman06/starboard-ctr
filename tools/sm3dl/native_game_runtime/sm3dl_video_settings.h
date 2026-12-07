@@ -57,7 +57,10 @@ struct VideoSettings {
                              ? ParseScale(docked, kMaxDockedScale)
                              : result.HandheldScale;
     std::error_code error;
-    result.Fps60 = std::filesystem::exists(config / "fps60", error);
+    if (std::filesystem::exists(config / "fps60", error)) {
+      std::string fps60Text;
+      result.Fps60 = !firstLine("fps60", fps60Text) || fps60Text.empty() || fps60Text[0] != '0';
+    }
     std::string upscaler, sharpen, anisotropy;
     if (firstLine("upscaler", upscaler) && upscaler.rfind("fsr", 0) != 0 &&
         upscaler.rfind("FSR", 0) != 0) {
