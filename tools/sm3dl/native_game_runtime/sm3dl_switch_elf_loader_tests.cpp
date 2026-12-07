@@ -1,0 +1,312 @@
+// Host tests for sm3dl_switch_elf_loader.{h,cpp}: AArch64 ELF64 ET_DYN
+// validation, materialization, relocation math, symbol lookup, and error paths.
+#include "sm3dl_switch_elf_loader.h"
+
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace Sm3dlNativeGame;
+
+int gChecks = 0;
+
+void Require(bool condition, const std::string& message) {
+    ++gChecks;
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+void WriteU16(std::vector<uint8_t>& buf, size_t off, uint16_t v) {
+    std::memcpy(buf.data() + off, &v, sizeof(v));
+}
+void WriteU32(std::vector<uint8_t>& buf, size_t off, uint32_t v) {
+    std::memcpy(buf.data() + off, &v, sizeof(v));
+}
+void WriteU64(std::vector<uint8_t>& buf, size_t off, uint64_t v) {
+    std::memcpy(buf.data() + off, &v, sizeof(v));
+}
+void WriteI64(std::vector<uint8_t>& buf, size_t off, int64_t v) {
+    std::memcpy(buf.data() + off, &v, sizeof(v));
+}
+uint64_t ReadU64(std::span<const uint8_t> buf, size_t off) {
+    uint64_t v = 0U;
+    std::memcpy(&v, buf.data() + off, sizeof(v));
+    return v;
+}
+
+// Builds a minimal valid 2-page AArch64 ET_DYN ELF64:
+//   Page 0 [0x0000..0x1000) R E : header, phdrs, dynsym, dynstr, rela.dyn, rela.plt, .eh_frame
+//   Page 1 [0x1000..0x2000) R W : .dynamic, .got, .data (+ 0x200 bytes .bss -> memsz 0x1200)
+//   File tail [0x1400..]        : shstrtab + 3 section headers (null, .dynsym, .eh_frame, .shstrtab)
+std::vector<uint8_t> BuildSyntheticAArch64Elf(bool overlappingPages = false,
+                                              bool wxSegment = false,
+                                              uint32_t badRelocType = 0U,
+                                              bool withTls = false,
+                                              uint64_t tlsFileSz = 8U,
+                                              uint64_t tlsMemSz = 240U,
+                                              uint64_t tlsAlign = 32U) {
+    std::vector<uint8_t> elf(0x1800, 0U);
+
+    // ELF64 header
+    elf[0] = 0x7FU; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+    elf[4] = 2U;  // ELFCLASS64
+    elf[5] = 1U;  // ELFDATA2LSB
+    elf[6] = 1U;  // EV_CURRENT
+    WriteU16(elf, 16, 3U);     // ET_DYN
+    WriteU16(elf, 18, 183U);   // EM_AARCH64
+    WriteU32(elf, 20, 1U);     // EV_CURRENT
+    WriteU64(elf, 32, 64U);    // e_phoff
+    WriteU64(elf, 40, 0x1500); // e_shoff
+    WriteU16(elf, 52, 64U);    // e_ehsize
+    WriteU16(elf, 54, 56U);    // e_phentsize
+    WriteU16(elf, 56, withTls ? 4U : 3U); // 2 PT_LOAD + 1 PT_DYNAMIC [+ 1 PT_TLS]
+    WriteU16(elf, 58, 64U);    // e_shentsize
+    WriteU16(elf, 60, 4U);     // e_shnum
+    WriteU16(elf, 62, 3U);     // e_shstrndx
+
+    // Program header 0: PT_LOAD RX [0x0000..0x0E00)
+    const size_t ph0 = 64U;
+    WriteU32(elf, ph0 + 0, 1U);                      // PT_LOAD
+    WriteU32(elf, ph0 + 4, wxSegment ? 7U : 5U);     // PF_R|PF_X (or W+X)
+    WriteU64(elf, ph0 + 8, 0U);                      // p_offset
+    WriteU64(elf, ph0 + 16, 0U);                     // p_vaddr
+    WriteU64(elf, ph0 + 24, 0U);                     // p_paddr
+    WriteU64(elf, ph0 + 32, 0x0E00U);                // p_filesz
+    WriteU64(elf, ph0 + 40, 0x0E00U);                // p_memsz
+    WriteU64(elf, ph0 + 48, 0x1000U);                // p_align
+
+    // Program header 1: PT_LOAD RW [0x1000..0x1400) (+ 0x400 BSS)
+    const uint64_t rwVaddr = overlappingPages ? 0x0E00U : 0x1000U;
+    const size_t ph1 = ph0 + 56U;
+    WriteU32(elf, ph1 + 0, 1U);                      // PT_LOAD
+    WriteU32(elf, ph1 + 4, 6U);                      // PF_R|PF_W
+    WriteU64(elf, ph1 + 8, 0x1000U);                 // p_offset
+    WriteU64(elf, ph1 + 16, rwVaddr);                // p_vaddr
+    WriteU64(elf, ph1 + 24, rwVaddr);                // p_paddr
+    WriteU64(elf, ph1 + 32, 0x0400U);                // p_filesz
+    WriteU64(elf, ph1 + 40, 0x0800U);                // p_memsz
+    WriteU64(elf, ph1 + 48, 0x1000U);                // p_align
+
+    // Program header 2: PT_DYNAMIC at 0x1000
+    const size_t ph2 = ph1 + 56U;
+    WriteU32(elf, ph2 + 0, 2U);                      // PT_DYNAMIC
+    WriteU32(elf, ph2 + 4, 6U);
+    WriteU64(elf, ph2 + 8, 0x1000U);
+    WriteU64(elf, ph2 + 16, rwVaddr);
+    WriteU64(elf, ph2 + 24, rwVaddr);
+    WriteU64(elf, ph2 + 32, 16U * 14U);
+    WriteU64(elf, ph2 + 40, 16U * 14U);
+    WriteU64(elf, ph2 + 48, 8U);
+
+    if (withTls) {
+        const size_t ph3 = ph2 + 56U;
+        WriteU32(elf, ph3 + 0, 7U);                  // PT_TLS
+        WriteU32(elf, ph3 + 4, 4U);                  // PF_R
+        WriteU64(elf, ph3 + 8, 0x1300U);             // p_offset
+        WriteU64(elf, ph3 + 16, 0x1300U);            // p_vaddr
+        WriteU64(elf, ph3 + 24, 0x1300U);            // p_paddr
+        WriteU64(elf, ph3 + 32, tlsFileSz);          // p_filesz
+        WriteU64(elf, ph3 + 40, tlsMemSz);           // p_memsz
+        WriteU64(elf, ph3 + 48, tlsAlign);           // p_align
+    }
+
+    // .dynstr at 0x200
+    const char dynstr[] = "\0sm3dl_title_whole_aot_query\0memcpy\0weak_opt\0";
+    std::memcpy(elf.data() + 0x200, dynstr, sizeof(dynstr));
+    const uint32_t offQuery = 1U;
+    const uint32_t offMemcpy = 29U;
+    const uint32_t offWeak = 36U;
+
+    // .dynsym at 0x300 (4 entries: null, query [defined @ 0x600], memcpy [undef global], weak_opt [undef weak])
+    const size_t symBase = 0x300U;
+    // sym 1: sm3dl_title_whole_aot_query (STB_GLOBAL=1, STT_FUNC=2, shndx=1, st_value=0x600)
+    WriteU32(elf, symBase + 24 * 1 + 0, offQuery);
+    elf[symBase + 24 * 1 + 4] = (1U << 4U) | 2U;
+    WriteU16(elf, symBase + 24 * 1 + 6, 1U);
+    WriteU64(elf, symBase + 24 * 1 + 8, 0x600U);
+    // sym 2: memcpy (STB_GLOBAL=1, shndx=0 UNDEF)
+    WriteU32(elf, symBase + 24 * 2 + 0, offMemcpy);
+    elf[symBase + 24 * 2 + 4] = (1U << 4U) | 2U;
+    WriteU16(elf, symBase + 24 * 2 + 6, 0U);
+    // sym 3: weak_opt (STB_WEAK=2, shndx=0 UNDEF)
+    WriteU32(elf, symBase + 24 * 3 + 0, offWeak);
+    elf[symBase + 24 * 3 + 4] = (2U << 4U) | 2U;
+    WriteU16(elf, symBase + 24 * 3 + 6, 0U);
+
+    // .rela.dyn at 0x400 (3 entries -> targets in RW at 0x1200, 0x1208, 0x1210)
+    const size_t relaBase = 0x400U;
+    // [0] R_AARCH64_RELATIVE (1027): *0x1200 = bias + 0x600
+    WriteU64(elf, relaBase + 24 * 0 + 0, rwVaddr + 0x200U);
+    WriteU64(elf, relaBase + 24 * 0 + 8, badRelocType != 0U ? badRelocType : 1027ULL);
+    WriteI64(elf, relaBase + 24 * 0 + 16, 0x600);
+    // [1] R_AARCH64_ABS64 (257) sym 1 + 0x10: *0x1208 = (bias + 0x600) + 0x10
+    WriteU64(elf, relaBase + 24 * 1 + 0, rwVaddr + 0x208U);
+    WriteU64(elf, relaBase + 24 * 1 + 8, (1ULL << 32U) | 257ULL);
+    WriteI64(elf, relaBase + 24 * 1 + 16, 0x10);
+    // [2] R_AARCH64_GLOB_DAT (1025) sym 3 (weak undef -> 0): *0x1210 = 0
+    WriteU64(elf, relaBase + 24 * 2 + 0, rwVaddr + 0x210U);
+    WriteU64(elf, relaBase + 24 * 2 + 8, (3ULL << 32U) | 1025ULL);
+    WriteI64(elf, relaBase + 24 * 2 + 16, 0);
+
+    // .rela.plt at 0x480 (1 entry -> target in RW at 0x1218)
+    const size_t pltBase = 0x480U;
+    // [0] R_AARCH64_JUMP_SLOT (1026) sym 2 (memcpy): *0x1218 = host memcpy
+    WriteU64(elf, pltBase + 0, rwVaddr + 0x218U);
+    WriteU64(elf, pltBase + 8, (2ULL << 32U) | 1026ULL);
+    WriteI64(elf, pltBase + 16, 0);
+
+    // .eh_frame at 0x700 (16 bytes zero-terminated)
+    WriteU32(elf, 0x700, 8U);
+
+    // .dynamic at 0x1000
+    const std::array<std::pair<int64_t, uint64_t>, 12> dyns{{
+        {5, 0x200U},         // DT_STRTAB
+        {10, sizeof(dynstr)},// DT_STRSZ
+        {6, 0x300U},         // DT_SYMTAB
+        {11, 24U},           // DT_SYMENT
+        {7, 0x400U},         // DT_RELA
+        {8, 24U * 3U},       // DT_RELASZ
+        {9, 24U},            // DT_RELAENT
+        {23, 0x480U},        // DT_JMPREL
+        {2, 24U},            // DT_PLTRELSZ
+        {20, 7U},            // DT_PLTREL = DT_RELA
+        {25, rwVaddr + 0x280U}, // DT_INIT_ARRAY
+        {0, 0U},             // DT_NULL
+    }};
+    for (size_t i = 0U; i < dyns.size(); ++i) {
+        WriteI64(elf, 0x1000U + i * 16U + 0U, dyns[i].first);
+        WriteU64(elf, 0x1000U + i * 16U + 8U, dyns[i].second);
+    }
+
+    // .shstrtab at 0x1400
+    const char shstr[] = "\0.dynsym\0.eh_frame\0.shstrtab\0";
+    std::memcpy(elf.data() + 0x1400U, shstr, sizeof(shstr));
+
+    // Section headers at 0x1500
+    const size_t shBase = 0x1500U;
+    // [1] .dynsym
+    WriteU32(elf, shBase + 64 * 1 + 0, 1U);      // sh_name
+    WriteU32(elf, shBase + 64 * 1 + 4, 11U);     // SHT_DYNSYM
+    WriteU64(elf, shBase + 64 * 1 + 16, 0x300U); // sh_addr
+    WriteU64(elf, shBase + 64 * 1 + 24, 0x300U); // sh_offset
+    WriteU64(elf, shBase + 64 * 1 + 32, 24U * 4U); // sh_size
+    WriteU64(elf, shBase + 64 * 1 + 56, 24U);    // sh_entsize
+    // [2] .eh_frame
+    WriteU32(elf, shBase + 64 * 2 + 0, 9U);      // sh_name
+    WriteU32(elf, shBase + 64 * 2 + 4, 1U);      // SHT_PROGBITS
+    WriteU64(elf, shBase + 64 * 2 + 16, 0x700U);
+    WriteU64(elf, shBase + 64 * 2 + 24, 0x700U);
+    WriteU64(elf, shBase + 64 * 2 + 32, 16U);
+    // [3] .shstrtab
+    WriteU32(elf, shBase + 64 * 3 + 0, 19U);
+    WriteU32(elf, shBase + 64 * 3 + 4, 3U);      // SHT_STRTAB
+    WriteU64(elf, shBase + 64 * 3 + 24, 0x1400U);
+    WriteU64(elf, shBase + 64 * 3 + 32, sizeof(shstr));
+
+    return elf;
+}
+
+} // namespace
+
+int main() {
+    try {
+        // 1. Valid synthetic AArch64 ET_DYN ELF: parse, materialize, relocate, export lookup.
+        const auto elf = BuildSyntheticAArch64Elf();
+        SwitchElfLayout layout{};
+        std::string error;
+        Require(ParseAArch64SharedElf(elf, layout, &error), "parse valid ELF: " + error);
+        Require(layout.Segments.size() == 2U, "expected 2 PT_LOAD segments");
+        Require(layout.TotalMemorySize == 0x2000U, "expected 2-page total size");
+        Require(layout.SplitRxRwValid && layout.RxSpan == 0x1000U, "expected clean RX/RW split at 0x1000");
+        Require(layout.SymCount == 4U, "expected 4 dynamic symbols");
+        Require(layout.EhFrameVaddr == 0x700U && layout.EhFrameSize == 16U, "expected .eh_frame discovery");
+
+        std::vector<uint8_t> image(static_cast<size_t>(layout.TotalMemorySize), 0xAAU);
+        Require(MaterializeAArch64ElfImage(elf, layout, image, &error), "materialize: " + error);
+        // Verify BSS zero-fill
+        Require(image[0x1500U] == 0U && image[0x17FFU] == 0U, "BSS must be zeroed");
+
+        constexpr uintptr_t kBias = 0x7100000000ULL;
+        constexpr uintptr_t kMockMemcpy = 0x7200001234ULL;
+        const std::array<SwitchElfImport, 1> imports{{{"memcpy", kMockMemcpy}}};
+        Require(ApplyAArch64ElfRelocations(layout, image, kBias, imports, &error),
+                "apply relocations: " + error);
+
+        Require(ReadU64(image, 0x1200U) == kBias + 0x600U, "R_AARCH64_RELATIVE mismatch");
+        Require(ReadU64(image, 0x1208U) == kBias + 0x610U, "R_AARCH64_ABS64 mismatch");
+        Require(ReadU64(image, 0x1210U) == 0U, "weak undefined R_AARCH64_GLOB_DAT should resolve to 0");
+        Require(ReadU64(image, 0x1218U) == kMockMemcpy, "R_AARCH64_JUMP_SLOT mismatch");
+
+        const uintptr_t queryAddr = LookupAArch64ElfExport(layout, image, kBias, "sm3dl_title_whole_aot_query");
+        Require(queryAddr == kBias + 0x600U, "export lookup failed");
+        Require(LookupAArch64ElfExport(layout, image, kBias, "memcpy") == 0U,
+                "undefined symbol must not resolve as export");
+        Require(LookupAArch64ElfExport(layout, image, kBias, "missing") == 0U,
+                "absent symbol must return 0");
+
+        // 2. Missing required import fails cleanly with symbol name.
+        std::vector<uint8_t> image2(static_cast<size_t>(layout.TotalMemorySize), 0U);
+        Require(MaterializeAArch64ElfImage(elf, layout, image2, &error), "materialize 2");
+        Require(!ApplyAArch64ElfRelocations(layout, image2, kBias, {}, &error),
+                "missing import must fail");
+        Require(error.find("memcpy") != std::string::npos, "error should name missing symbol: " + error);
+
+        // 3. Reject overlapping pages, W+X segment, unsupported reloc, truncated/bad magic.
+        SwitchElfLayout badLayout{};
+        Require(!ParseAArch64SharedElf(BuildSyntheticAArch64Elf(true, false, 0U), badLayout, &error),
+                "overlapping 4 KiB page segments must be rejected");
+        Require(!ParseAArch64SharedElf(BuildSyntheticAArch64Elf(false, true, 0U), badLayout, &error),
+                "W+X PT_LOAD segment must be rejected");
+        const auto badRelElf = BuildSyntheticAArch64Elf(false, false, 999U);
+        Require(ParseAArch64SharedElf(badRelElf, badLayout, &error), "parse badRelElf");
+        std::vector<uint8_t> image3(static_cast<size_t>(badLayout.TotalMemorySize), 0U);
+        Require(MaterializeAArch64ElfImage(badRelElf, badLayout, image3, &error), "materialize badRelElf");
+        Require(!ApplyAArch64ElfRelocations(badLayout, image3, kBias, imports, &error),
+                "unsupported relocation type must fail");
+
+        std::vector<uint8_t> truncated(32, 0U);
+        Require(!ParseAArch64SharedElf(truncated, badLayout, &error), "truncated header rejected");
+        auto badMagic = elf;
+        badMagic[0] = 0U;
+        Require(!ParseAArch64SharedElf(badMagic, badLayout, &error), "bad magic rejected");
+        auto wrongArch = elf;
+        WriteU16(wrongArch, 18, 62U); // EM_X86_64
+        Require(!ParseAArch64SharedElf(wrongArch, badLayout, &error), "non-AArch64 rejected");
+
+        // 4. PT_TLS parsing, Variant I offset alignment, and invalid PT_TLS rejection.
+        Require(!layout.HasTls, "baseline ELF should not report HasTls");
+        SwitchElfLayout tlsLayout{};
+        Require(ParseAArch64SharedElf(
+                    BuildSyntheticAArch64Elf(false, false, 0U, true, 8U, 240U, 8U),
+                    tlsLayout, &error),
+                "parse ELF with align-8 PT_TLS: " + error);
+        Require(tlsLayout.HasTls && tlsLayout.TlsFileSize == 8U && tlsLayout.TlsMemSize == 240U,
+                "PT_TLS sizes mismatch");
+        Require(tlsLayout.TlsDataOffset() == 16U, "align-8 Variant I TLS offset must be 16");
+        Require(ParseAArch64SharedElf(
+                    BuildSyntheticAArch64Elf(false, false, 0U, true, 8U, 240U, 32U),
+                    tlsLayout, &error),
+                "parse ELF with align-32 PT_TLS: " + error);
+        Require(tlsLayout.TlsDataOffset() == 32U, "align-32 Variant I TLS offset must be 32");
+        Require(!ParseAArch64SharedElf(
+                    BuildSyntheticAArch64Elf(false, false, 0U, true, 300U, 240U, 8U),
+                    badLayout, &error),
+                "PT_TLS with filesz > memsz must be rejected");
+        Require(!ParseAArch64SharedElf(
+                    BuildSyntheticAArch64Elf(false, false, 0U, true, 0U, 240U, 24U),
+                    badLayout, &error),
+                "PT_TLS with non-power-of-two alignment must be rejected");
+    } catch (const std::exception& ex) {
+        std::cerr << "FAIL: " << ex.what() << '\n';
+        return 1;
+    }
+    std::cout << "sm3dl_switch_elf_loader_tests: " << gChecks << " checks ok\n";
+    return 0;
+}

@@ -412,9 +412,14 @@ int main(int argc, char** argv) {
 
 #if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
         if (!Sm3dlNativeGame::Sm3dlWholeAotPluginV2Available()) {
-            throw std::runtime_error(
-                "the packaged whole-AOT ABI-v2 title module is missing or incompatible "
-                "(memory visibility ABI 2 required); install a matching runtime/title package");
+            const std::string& detail = Sm3dlNativeGame::SwitchTitlePluginLoadError();
+            std::string message =
+                "The title AOT module is missing or incompatible with this runtime "
+                "(ABI v2 / memory observation v3 required). Rebuild it with the PC build kit.";
+            if (!detail.empty()) {
+                message += "\n\nDetails: " + detail;
+            }
+            throw std::runtime_error(message);
         }
 #endif
 #if defined(__SWITCH__)

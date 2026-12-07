@@ -157,8 +157,13 @@ endif()
 set_property(TARGET sm3dl_pica_client_bridge PROPERTY FOLDER Tools)
 
 if (SM3DL_DIRECT_AOT_PLUGIN)
-    add_library(sm3dl_title_aot_stub SHARED EXCLUDE_FROM_ALL
-        tools/sm3dl/native_game_runtime/sm3dl_title_aot_stub.cpp)
+    if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+        add_library(sm3dl_title_aot_stub STATIC EXCLUDE_FROM_ALL
+            tools/sm3dl/native_game_runtime/sm3dl_title_aot_stub.cpp)
+    else()
+        add_library(sm3dl_title_aot_stub SHARED EXCLUDE_FROM_ALL
+            tools/sm3dl/native_game_runtime/sm3dl_title_aot_stub.cpp)
+    endif()
     target_include_directories(sm3dl_title_aot_stub PRIVATE
         tools/sm3dl/native_game_runtime
         tools/sm3dl/native_a32_runtime
@@ -182,7 +187,8 @@ if (SM3DL_DIRECT_AOT_PLUGIN)
 endif()
 
 if (SM3DL_WHOLE_AOT_PRODUCT_MODE AND
-    (TARGET sm3dl_native_whole_aot OR SM3DL_DIRECT_AOT_PLUGIN))
+    (TARGET sm3dl_native_whole_aot OR SM3DL_DIRECT_AOT_PLUGIN) AND
+    NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     add_library(sm3dl_game_module SHARED EXCLUDE_FROM_ALL
         tools/sm3dl/native_game_module/sm3dl_game_module_runtime.cpp
         tools/sm3dl/native_game_module/sm3dl_game_module_ui_profile.cpp

@@ -9,11 +9,14 @@
 #include <windows.h>
 #elif defined(__linux__)
 #include <dlfcn.h>
+#elif defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN)
+#include "sm3dl_switch_elf_loader.h"
 #endif
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <span>
 
@@ -22,7 +25,10 @@ namespace {
 
 namespace a32 = sm3dl::recomp::a32;
 
-#if defined(_WIN32) || defined(__linux__)
+std::string gSwitchPluginLoadError;
+
+#if defined(_WIN32) || defined(__linux__) || \
+    (defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN))
 std::filesystem::path SelectedPlugin;
 bool PluginQueried = false;
 
@@ -46,7 +52,7 @@ HMODULE TitleModule() noexcept {
   }();
   return module;
 }
-#else
+#elif defined(__linux__)
 void* TitleModule() noexcept {
   // ABI tables contain function pointers used for the entire process lifetime.
   static void* module = []() noexcept -> void* {
@@ -64,6 +70,46 @@ void* TitleModule() noexcept {
   }();
   return module;
 }
+#else
+SwitchElfModule* TitleModule() noexcept {
+  // Intentionally kept loaded for process lifetime (same as dlopen/LoadLibrary)
+  // so ABI function pointers remain valid through shutdown.
+  static SwitchElfModule* module = []() noexcept -> SwitchElfModule* {
+    PluginQueried = true;
+    try {
+      const std::string path = SelectedPlugin.empty()
+                                   ? std::string("sdmc:/switch/sm3dl/game/sm3dl_title_aot.so")
+                                   : SelectedPlugin.string();
+      auto* loaded = new (std::nothrow) SwitchElfModule();
+      if (loaded == nullptr) {
+        gSwitchPluginLoadError = "out of memory allocating SwitchElfModule";
+        return nullptr;
+      }
+      std::string err;
+      if (!loaded->LoadFromFile(path.c_str(), DefaultSwitchElfHostImports(), &err)) {
+        gSwitchPluginLoadError = err.empty() ? ("could not load " + path) : err;
+        std::fprintf(stderr, "SM3DL_SWITCH_PLUGIN load failed (%s): %s\n",
+                     path.c_str(), gSwitchPluginLoadError.c_str());
+        delete loaded;
+        return nullptr;
+      }
+      std::fprintf(stderr,
+                   "SM3DL_SWITCH_PLUGIN loaded %s (mode=%s base=0x%llx eh_frame=%d tls=%d)\n",
+                   path.c_str(), loaded->MappingMode(),
+                   static_cast<unsigned long long>(loaded->BaseAddress()),
+                   loaded->EhFrameRegistered() ? 1 : 0,
+                   loaded->HasIsolatedTls() ? 1 : 0);
+      return loaded;
+    } catch (const std::exception& ex) {
+      gSwitchPluginLoadError = ex.what();
+      return nullptr;
+    } catch (...) {
+      gSwitchPluginLoadError = "unknown error loading Switch title plugin";
+      return nullptr;
+    }
+  }();
+  return module;
+}
 #endif
 
 template <class Result>
@@ -73,8 +119,10 @@ const Result* QueryTitle(const char* name, uint32_t abi) noexcept {
   auto query = reinterpret_cast<const Result* (*)(uint32_t) noexcept>(
 #if defined(_WIN32)
       GetProcAddress(module, name));
-#else
+#elif defined(__linux__)
       dlsym(module, name));
+#else
+      module->FindSymbol(name));
 #endif
   return query ? query(abi) : nullptr;
 }
@@ -83,7 +131,8 @@ const Result* QueryTitle(const char* name, uint32_t abi) noexcept {
 const Sm3dlWholeAotProgramV2 *WholeAotProgram() noexcept {
   static const Sm3dlWholeAotProgramV2 *program = []() noexcept {
     const Sm3dlWholeAotProgramV2 *candidate =
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || \
+    (defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN))
         QueryTitle<Sm3dlWholeAotProgramV2>("sm3dl_title_whole_aot_query", kSm3dlWholeAotPluginAbiV2);
 #else
         sm3dl_title_whole_aot_query(kSm3dlWholeAotPluginAbiV2);
@@ -110,7 +159,8 @@ const Sm3dlWholeAotProgramV2 *WholeAotProgram() noexcept {
 const Sm3dlDirectAotProgramV1 *DirectAotProgram() noexcept {
   static const Sm3dlDirectAotProgramV1 *program = []() noexcept {
     const Sm3dlDirectAotProgramV1 *candidate =
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || \
+    (defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN))
         QueryTitle<Sm3dlDirectAotProgramV1>("sm3dl_title_aot_query", kSm3dlDirectAotPluginAbiV1);
 #else
         sm3dl_title_aot_query(kSm3dlDirectAotPluginAbiV1);
@@ -212,9 +262,18 @@ void ConfigureTitlePlugin(const std::filesystem::path& path) {
   SelectedPlugin = std::filesystem::absolute(path).lexically_normal();
   if (!std::filesystem::is_regular_file(SelectedPlugin))
     throw std::runtime_error("Selected title plugin is missing: " + SelectedPlugin.string());
+#elif defined(__SWITCH__) && defined(SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN)
+  if (PluginQueried) throw std::runtime_error("Title plugin was already queried");
+  SelectedPlugin = path;
+  if (SelectedPlugin.empty())
+    throw std::runtime_error("Selected title plugin path is empty");
 #else
   throw std::runtime_error("Explicit title plugins are not supported on this platform yet");
 #endif
+}
+
+const std::string& SwitchTitlePluginLoadError() noexcept {
+  return gSwitchPluginLoadError;
 }
 
 bool Sm3dlWholeAotPluginV2Available() noexcept {

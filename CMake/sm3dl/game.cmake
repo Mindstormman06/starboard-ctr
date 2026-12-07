@@ -159,6 +159,33 @@ target_link_libraries(sm3dl_switch_loading_screen_tests PRIVATE
 )
 sm3dl_target_defaults(sm3dl_switch_loading_screen_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
+# Switch dynamic AArch64 ELF title-plugin loader (host-testable ELF parser,
+# PT_LOAD/PT_TLS layout, relocations, and export lookup).
+add_executable(sm3dl_switch_elf_loader_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_switch_elf_loader.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_switch_elf_loader_tests.cpp
+)
+target_include_directories(sm3dl_switch_elf_loader_tests PRIVATE
+    tools/sm3dl/native_game_runtime
+)
+sm3dl_target_defaults(sm3dl_switch_elf_loader_tests NO_WARNING_OVERRIDE FOLDER Tests)
+
+# Switch in-console GitHub updater (manifest parsing, ABI gate, HTTPS URL
+# allowlist, NRO0/ASET + SHA-256 verification, atomic swap with rollback).
+add_executable(sm3dl_switch_updater_tests EXCLUDE_FROM_ALL
+    tools/sm3dl/native_game_runtime/sm3dl_switch_updater.cpp
+    tools/sm3dl/native_game_runtime/sm3dl_switch_updater_tests.cpp
+    runtime/sm3dl_module/src/sha256.cpp
+)
+target_include_directories(sm3dl_switch_updater_tests PRIVATE
+    tools/sm3dl/native_game_runtime
+    runtime/sm3dl_module/include
+)
+target_link_libraries(sm3dl_switch_updater_tests PRIVATE
+    nlohmann_json::nlohmann_json
+)
+sm3dl_target_defaults(sm3dl_switch_updater_tests NO_WARNING_OVERRIDE FOLDER Tests)
+
 if(ANDROID)
     add_library(sm3dl_native_game SHARED EXCLUDE_FROM_ALL)
 else()
@@ -186,7 +213,9 @@ endif()
 set(SM3DL_PRODUCT_PLUGIN 0)
 if(SM3DL_DIRECT_AOT_PLUGIN)
     set(SM3DL_PRODUCT_PLUGIN 1)
-    set_property(TARGET sm3dl_native_game PROPERTY OUTPUT_NAME Sm3dl)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+        set_property(TARGET sm3dl_native_game PROPERTY OUTPUT_NAME Sm3dl)
+    endif()
     add_custom_target(sm3dl_public_runtime
         DEPENDS sm3dl_native_game sm3dl_title_aot_stub)
     # The separately licensed iMMERSE module, a library of its own beside the
@@ -406,7 +435,9 @@ if (TARGET sm3dl_native_a32_aot)
     target_link_libraries(sm3dl_native_game_window PUBLIC sm3dl_native_a32_aot)
 endif()
 if (SM3DL_DIRECT_AOT_PLUGIN)
-    target_link_libraries(sm3dl_native_game_window PUBLIC sm3dl_title_aot_stub)
+    if (NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+        target_link_libraries(sm3dl_native_game_window PUBLIC sm3dl_title_aot_stub)
+    endif()
     target_compile_definitions(sm3dl_native_game_window PRIVATE
         SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2=1
         SM3DL_NATIVE_DIRECT_AOT_PLUGIN=1)

@@ -324,11 +324,23 @@ target_link_libraries(sm3dl_native_a32_process PUBLIC
 if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
     if(SM3DL_DIRECT_AOT_PLUGIN)
         target_sources(sm3dl_native_a32_process PRIVATE
-            tools/sm3dl/native_game_runtime/sm3dl_native_direct_aot.cpp)
+            tools/sm3dl/native_game_runtime/sm3dl_native_direct_aot.cpp
+            tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
+        if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+            target_sources(sm3dl_native_a32_process PRIVATE
+                tools/sm3dl/native_game_runtime/sm3dl_switch_elf_loader.cpp)
+            target_compile_definitions(sm3dl_native_a32_process PRIVATE
+                SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN=1)
+        endif()
+        set(_sm3dl_plugin_dl_libs ${CMAKE_DL_LIBS})
+        if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+            set(_sm3dl_plugin_dl_libs "")
+        endif()
         target_link_libraries(sm3dl_native_a32_process_core PUBLIC
-            sm3dl_native_a32_runtime ${CMAKE_DL_LIBS})
+            sm3dl_native_a32_runtime ${_sm3dl_plugin_dl_libs})
         target_link_libraries(sm3dl_native_a32_process PUBLIC
-            sm3dl_native_a32_runtime ${CMAKE_DL_LIBS})
+            sm3dl_native_a32_runtime ${_sm3dl_plugin_dl_libs})
+        unset(_sm3dl_plugin_dl_libs)
         target_compile_definitions(sm3dl_native_a32_process PRIVATE
             SM3DL_NATIVE_DIRECT_AOT_PLUGIN=1
             SM3DL_NATIVE_GENERATED_WHOLE_AOT=1

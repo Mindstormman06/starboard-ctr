@@ -1,0 +1,154 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Sm3dlNativeGame {
+
+// Host symbol provided to a dynamically loaded AArch64 title AOT module.
+struct SwitchElfImport {
+    const char* Name = nullptr;
+    uintptr_t Address = 0U;
+};
+
+struct SwitchElfSegment {
+    uint64_t FileOffset = 0U;
+    uint64_t VirtualAddress = 0U;
+    uint64_t FileSize = 0U;
+    uint64_t MemorySize = 0U;
+    uint64_t PageStart = 0U;
+    uint64_t PageEnd = 0U;
+    uint32_t Flags = 0U;  // PF_X=1, PF_W=2, PF_R=4
+};
+
+struct SwitchElfLayout {
+    static constexpr uint32_t kPfX = 1U;
+    static constexpr uint32_t kPfW = 2U;
+    static constexpr uint32_t kPfR = 4U;
+
+    std::vector<SwitchElfSegment> Segments;
+    uint64_t TotalMemorySize = 0U;
+    // Page-aligned boundary separating read/execute pages [0, RxSpan) from
+    // read/write pages [RxSpan, TotalMemorySize). Valid when SplitRxRwValid.
+    uint64_t RxSpan = 0U;
+    bool SplitRxRwValid = false;
+
+    uint64_t RelaVaddr = 0U;
+    uint64_t RelaSize = 0U;
+    uint64_t RelaEnt = 0U;
+
+    uint64_t JmpRelVaddr = 0U;
+    uint64_t JmpRelSize = 0U;
+    uint64_t PltRelType = 0U;
+
+    uint64_t SymTabVaddr = 0U;
+    uint64_t SymEnt = 0U;
+    uint64_t SymCount = 0U;
+
+    uint64_t StrTabVaddr = 0U;
+    uint64_t StrTabSize = 0U;
+
+    uint64_t InitArrayVaddr = 0U;
+    uint64_t InitArraySize = 0U;
+    uint64_t FiniArrayVaddr = 0U;
+    uint64_t FiniArraySize = 0U;
+
+    uint64_t EhFrameVaddr = 0U;
+    uint64_t EhFrameSize = 0U;
+
+    bool HasTls = false;
+    uint64_t TlsFileOffset = 0U;
+    uint64_t TlsFileSize = 0U;
+    uint64_t TlsMemSize = 0U;
+    uint64_t TlsAlign = 16U;
+
+    // AArch64 Variant I TLS data offset from TP (max(16, p_align)).
+    [[nodiscard]] uint64_t TlsDataOffset() const noexcept {
+        const uint64_t align = TlsAlign < 16U ? 16U : TlsAlign;
+        return (16U + align - 1U) & ~(align - 1U);
+    }
+};
+
+// Parses and validates a 64-bit little-endian AArch64 ET_DYN ELF image.
+[[nodiscard]] bool ParseAArch64SharedElf(std::span<const uint8_t> image,
+                                         SwitchElfLayout& out,
+                                         std::string* error = nullptr);
+
+// Copies PT_LOAD segments into a contiguous zero-initialized buffer of size
+// layout.TotalMemorySize.
+[[nodiscard]] bool MaterializeAArch64ElfImage(std::span<const uint8_t> fileImage,
+                                              const SwitchElfLayout& layout,
+                                              std::span<uint8_t> destImage,
+                                              std::string* error = nullptr);
+
+// Applies AArch64 dynamic relocations (RELATIVE, ABS64, GLOB_DAT, JUMP_SLOT)
+// directly into the materialized writable buffer using runtimeLoadBias.
+[[nodiscard]] bool ApplyAArch64ElfRelocations(const SwitchElfLayout& layout,
+                                              std::span<uint8_t> materializedImage,
+                                              uintptr_t runtimeLoadBias,
+                                              std::span<const SwitchElfImport> imports,
+                                              std::string* error = nullptr);
+
+// Looks up a defined exported dynamic symbol by name in a materialized image.
+// Returns 0 if the symbol is absent or undefined.
+[[nodiscard]] uintptr_t LookupAArch64ElfExport(const SwitchElfLayout& layout,
+                                               std::span<const uint8_t> materializedImage,
+                                               uintptr_t runtimeLoadBias,
+                                               std::string_view symbolName) noexcept;
+
+#if defined(__SWITCH__)
+// Default host C/C++ ABI import table for Switch AArch64 whole-AOT title plugins.
+[[nodiscard]] std::span<const SwitchElfImport> DefaultSwitchElfHostImports() noexcept;
+
+// Maps and manages a dynamically loaded AArch64 shared title module on Switch
+// using Horizon OS code memory (svcMapProcessCodeMemory or svcCreateCodeMemory).
+class SwitchElfModule final {
+  public:
+    SwitchElfModule() noexcept = default;
+    ~SwitchElfModule() noexcept;
+
+    SwitchElfModule(const SwitchElfModule&) = delete;
+    SwitchElfModule& operator=(const SwitchElfModule&) = delete;
+
+    [[nodiscard]] bool LoadFromFile(const char* path,
+                                    std::span<const SwitchElfImport> imports,
+                                    std::string* error = nullptr);
+    [[nodiscard]] bool LoadFromBytes(std::span<const uint8_t> fileBytes,
+                                     std::span<const SwitchElfImport> imports,
+                                     std::string* error = nullptr);
+    void Unload() noexcept;
+
+    [[nodiscard]] bool Loaded() const noexcept { return mBase != 0U; }
+    [[nodiscard]] uintptr_t BaseAddress() const noexcept { return mBase; }
+    [[nodiscard]] const char* MappingMode() const noexcept { return mMappingMode; }
+    [[nodiscard]] bool EhFrameRegistered() const noexcept { return mEhRegistered; }
+    [[nodiscard]] bool HasIsolatedTls() const noexcept { return mOwnsTlsSlot; }
+    [[nodiscard]] void* FindSymbol(std::string_view symbolName) const noexcept;
+
+  private:
+    SwitchElfLayout mLayout{};
+    uintptr_t mBase = 0U;
+    void* mReservation = nullptr;
+    void* mRxBacking = nullptr;
+    void* mRwBacking = nullptr;
+    uint64_t mRxSize = 0U;
+    uint64_t mRwSize = 0U;
+    uint32_t mRxHandle = 0U;
+    uint32_t mRwHandle = 0U;
+    bool mUsedProcessCodeMem = false;
+    bool mEhRegistered = false;
+    bool mOwnsTlsSlot = false;
+    const void* mEhFramePtr = nullptr;
+    alignas(16) uint8_t mEhObjectStorage[128]{};
+    const char* mMappingMode = "unloaded";
+    // Copy of the dynamic symbol and string tables for FindSymbol lookups after RX mapping.
+    std::vector<uint8_t> mSymTabCopy;
+    std::vector<uint8_t> mStrTabCopy;
+};
+#endif
+
+} // namespace Sm3dlNativeGame

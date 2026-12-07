@@ -70,6 +70,8 @@ NEIGHBOURS=(
   sm3dl_native_audio_mix_equivalence_tests
   sm3dl_startup_config_safety_tests
   sm3dl_switch_loading_screen_tests
+  sm3dl_switch_elf_loader_tests
+  sm3dl_switch_updater_tests
   sm3dl_pica_texture_predecode_tests
   sm3dl_pica_etc1_transcode_tests
 )

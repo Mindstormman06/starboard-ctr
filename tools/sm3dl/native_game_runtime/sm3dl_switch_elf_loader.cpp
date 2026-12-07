@@ -1,0 +1,1253 @@
+#include "sm3dl_switch_elf_loader.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cfenv>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <new>
+
+#if defined(__SWITCH__)
+#include <cxxabi.h>
+#include <switch.h>
+
+extern "C" {
+void __register_frame_info(const void* begin, void* ob) noexcept;
+void* __deregister_frame_info(const void* begin) noexcept;
+void __gxx_personality_v0();
+void _Unwind_Resume(void*);
+int __cxa_atexit(void (*func)(void*), void* arg, void* dso) noexcept;
+int __cxa_guard_acquire(uint64_t* guard) noexcept;
+void __cxa_guard_release(uint64_t* guard) noexcept;
+void __cxa_guard_abort(uint64_t* guard) noexcept;
+void* __cxa_allocate_exception(size_t thrown_size) noexcept;
+void __cxa_free_exception(void* thrown_exception) noexcept;
+[[noreturn]] void __cxa_throw(void* thrown_exception, void* tinfo, void (*dest)(void*));
+[[noreturn]] void __cxa_rethrow();
+void* __cxa_begin_catch(void* exc_obj_in) noexcept;
+void __cxa_end_catch();
+void __cxa_pure_virtual();
+void __cxa_throw_bad_array_new_length();
+void __assert_func(const char*, int, const char*, const char*);
+extern const void* _ZTVN10__cxxabiv117__class_type_infoE[];
+extern const void* _ZTVN10__cxxabiv120__si_class_type_infoE[];
+extern const void* _ZTVN10__cxxabiv121__vmi_class_type_infoE[];
+}
+
+namespace std {
+[[noreturn]] void __throw_bad_alloc();
+[[noreturn]] void __throw_bad_array_new_length();
+[[noreturn]] void __throw_bad_function_call();
+[[noreturn]] void __throw_length_error(const char*);
+[[noreturn]] void __throw_logic_error(const char*);
+[[noreturn]] void __throw_out_of_range(const char*);
+[[noreturn]] void __throw_out_of_range_fmt(const char*, ...);
+[[noreturn]] void __throw_runtime_error(const char*);
+[[noreturn]] void __throw_invalid_argument(const char*);
+} // namespace std
+#endif
+
+namespace Sm3dlNativeGame {
+namespace {
+
+constexpr uint64_t kPageSize = 0x1000U;
+constexpr uint64_t kMaxModuleBytes = 256ULL * 1024ULL * 1024ULL;
+constexpr uint64_t kMaxTlsBytes = 64ULL * 1024ULL;
+constexpr size_t kMaxLoadSegments = 8U;
+
+constexpr uint8_t kElfClass64 = 2U;
+constexpr uint8_t kElfData2Lsb = 1U;
+constexpr uint16_t kEtDyn = 3U;
+constexpr uint16_t kEmAArch64 = 183U;
+
+constexpr uint32_t kPtLoad = 1U;
+constexpr uint32_t kPtDynamic = 2U;
+constexpr uint32_t kPtTls = 7U;
+
+constexpr uint32_t kShtDynSym = 11U;
+
+constexpr uint64_t kDtNull = 0U;
+constexpr uint64_t kDtPltRelSz = 2U;
+constexpr uint64_t kDtStrTab = 5U;
+constexpr uint64_t kDtSymTab = 6U;
+constexpr uint64_t kDtRela = 7U;
+constexpr uint64_t kDtRelaSz = 8U;
+constexpr uint64_t kDtRelaEnt = 9U;
+constexpr uint64_t kDtStrSz = 10U;
+constexpr uint64_t kDtSymEnt = 11U;
+constexpr uint64_t kDtPltRel = 20U;
+constexpr uint64_t kDtJmpRel = 23U;
+constexpr uint64_t kDtInitArray = 25U;
+constexpr uint64_t kDtFiniArray = 26U;
+constexpr uint64_t kDtInitArraySz = 27U;
+constexpr uint64_t kDtFiniArraySz = 28U;
+
+constexpr uint32_t kRAArch64None = 0U;
+constexpr uint32_t kRAArch64Abs64 = 257U;
+constexpr uint32_t kRAArch64GlobDat = 1025U;
+constexpr uint32_t kRAArch64JumpSlot = 1026U;
+constexpr uint32_t kRAArch64Relative = 1027U;
+
+constexpr uint16_t kShnUndef = 0U;
+constexpr uint8_t kStbWeak = 2U;
+
+struct Elf64Ehdr {
+    uint8_t e_ident[16];
+    uint16_t e_type;
+    uint16_t e_machine;
+    uint32_t e_version;
+    uint64_t e_entry;
+    uint64_t e_phoff;
+    uint64_t e_shoff;
+    uint32_t e_flags;
+    uint16_t e_ehsize;
+    uint16_t e_phentsize;
+    uint16_t e_phnum;
+    uint16_t e_shentsize;
+    uint16_t e_shnum;
+    uint16_t e_shstrndx;
+};
+
+struct Elf64Phdr {
+    uint32_t p_type;
+    uint32_t p_flags;
+    uint64_t p_offset;
+    uint64_t p_vaddr;
+    uint64_t p_paddr;
+    uint64_t p_filesz;
+    uint64_t p_memsz;
+    uint64_t p_align;
+};
+
+struct Elf64Shdr {
+    uint32_t sh_name;
+    uint32_t sh_type;
+    uint64_t sh_flags;
+    uint64_t sh_addr;
+    uint64_t sh_offset;
+    uint64_t sh_size;
+    uint32_t sh_link;
+    uint32_t sh_info;
+    uint64_t sh_addralign;
+    uint64_t sh_entsize;
+};
+
+struct Elf64Dyn {
+    int64_t d_tag;
+    uint64_t d_val;
+};
+
+struct Elf64Sym {
+    uint32_t st_name;
+    uint8_t st_info;
+    uint8_t st_other;
+    uint16_t st_shndx;
+    uint64_t st_value;
+    uint64_t st_size;
+};
+
+struct Elf64Rela {
+    uint64_t r_offset;
+    uint64_t r_info;
+    int64_t r_addend;
+};
+
+static_assert(sizeof(Elf64Ehdr) == 64U);
+static_assert(sizeof(Elf64Phdr) == 56U);
+static_assert(sizeof(Elf64Shdr) == 64U);
+static_assert(sizeof(Elf64Dyn) == 16U);
+static_assert(sizeof(Elf64Sym) == 24U);
+static_assert(sizeof(Elf64Rela) == 24U);
+
+bool SetError(std::string* error, std::string_view message) {
+    if (error != nullptr) {
+        *error = std::string(message);
+    }
+    return false;
+}
+
+template <typename T>
+bool ReadStruct(std::span<const uint8_t> bytes, uint64_t offset, T& out) noexcept {
+    if (offset > bytes.size() || sizeof(T) > bytes.size() - offset) {
+        return false;
+    }
+    std::memcpy(&out, bytes.data() + offset, sizeof(T));
+    return true;
+}
+
+uint64_t AlignDownPage(uint64_t value) noexcept {
+    return value & ~(kPageSize - 1U);
+}
+
+bool AlignUpPage(uint64_t value, uint64_t& out) noexcept {
+    if (value > std::numeric_limits<uint64_t>::max() - (kPageSize - 1U)) {
+        return false;
+    }
+    out = (value + (kPageSize - 1U)) & ~(kPageSize - 1U);
+    return true;
+}
+
+bool CheckSpanInRange(uint64_t offset, uint64_t size, uint64_t limit) noexcept {
+    return offset <= limit && size <= limit - offset;
+}
+
+std::string_view ReadCString(std::span<const uint8_t> strTab, uint64_t offset) noexcept {
+    if (offset >= strTab.size()) {
+        return {};
+    }
+    const uint8_t* start = strTab.data() + offset;
+    const size_t maxLen = strTab.size() - static_cast<size_t>(offset);
+    const void* nul = std::memchr(start, '\0', maxLen);
+    if (nul == nullptr) {
+        return {};
+    }
+    return std::string_view(reinterpret_cast<const char*>(start),
+                            static_cast<size_t>(static_cast<const uint8_t*>(nul) - start));
+}
+
+bool ResolveSymbolAddress(const SwitchElfLayout& layout,
+                          std::span<const uint8_t> materializedImage,
+                          uintptr_t runtimeLoadBias,
+                          uint32_t symIndex,
+                          std::span<const SwitchElfImport> imports,
+                          uintptr_t& outAddr,
+                          std::string* error) {
+    if (layout.SymTabVaddr == 0U || layout.SymEnt < sizeof(Elf64Sym) ||
+        layout.StrTabVaddr == 0U || layout.StrTabSize == 0U) {
+        return SetError(error, "ELF relocation references symbol without valid DT_SYMTAB/DT_STRTAB");
+    }
+    if (layout.SymCount != 0U && symIndex >= layout.SymCount) {
+        return SetError(error, "ELF relocation symbol index out of range");
+    }
+    const uint64_t symOffset = layout.SymTabVaddr + static_cast<uint64_t>(symIndex) * layout.SymEnt;
+    Elf64Sym sym{};
+    if (!ReadStruct(materializedImage, symOffset, sym)) {
+        return SetError(error, "ELF relocation symbol entry out of bounds");
+    }
+    if (sym.st_shndx != kShnUndef) {
+        if (sym.st_value > layout.TotalMemorySize) {
+            return SetError(error, "ELF defined symbol value lies outside mapped image");
+        }
+        outAddr = runtimeLoadBias + static_cast<uintptr_t>(sym.st_value);
+        return true;
+    }
+    if (!CheckSpanInRange(layout.StrTabVaddr, layout.StrTabSize, materializedImage.size())) {
+        return SetError(error, "ELF DT_STRTAB lies outside mapped image");
+    }
+    const std::span<const uint8_t> strTab = materializedImage.subspan(
+        static_cast<size_t>(layout.StrTabVaddr), static_cast<size_t>(layout.StrTabSize));
+    const std::string_view name = ReadCString(strTab, sym.st_name);
+    if (name.empty()) {
+        return SetError(error, "ELF undefined symbol has invalid name");
+    }
+    for (const SwitchElfImport& imp : imports) {
+        if (imp.Name != nullptr && name == imp.Name) {
+            outAddr = imp.Address;
+            return true;
+        }
+    }
+    const uint8_t bind = static_cast<uint8_t>(sym.st_info >> 4U);
+    if (bind == kStbWeak) {
+        outAddr = 0U;
+        return true;
+    }
+    return SetError(error, "unresolved ELF import symbol: " + std::string(name));
+}
+
+bool ApplyRelaTable(const SwitchElfLayout& layout,
+                    std::span<uint8_t> materializedImage,
+                    uintptr_t runtimeLoadBias,
+                    uint64_t tableVaddr,
+                    uint64_t tableSize,
+                    uint64_t entrySize,
+                    std::span<const SwitchElfImport> imports,
+                    std::string* error) {
+    if (tableSize == 0U) {
+        return true;
+    }
+    if (entrySize < sizeof(Elf64Rela) || (tableSize % entrySize) != 0U) {
+        return SetError(error, "invalid ELF relocation table entry size");
+    }
+    if (!CheckSpanInRange(tableVaddr, tableSize, materializedImage.size())) {
+        return SetError(error, "ELF relocation table lies outside mapped image");
+    }
+    const uint64_t count = tableSize / entrySize;
+    for (uint64_t i = 0U; i < count; ++i) {
+        Elf64Rela rela{};
+        if (!ReadStruct(std::span<const uint8_t>(materializedImage.data(), materializedImage.size()),
+                        tableVaddr + i * entrySize, rela)) {
+            return SetError(error, "failed to read ELF relocation entry");
+        }
+        const uint32_t type = static_cast<uint32_t>(rela.r_info & 0xFFFFFFFFULL);
+        const uint32_t symIndex = static_cast<uint32_t>(rela.r_info >> 32U);
+        if (type == kRAArch64None) {
+            continue;
+        }
+        if (!CheckSpanInRange(rela.r_offset, sizeof(uint64_t), materializedImage.size())) {
+            return SetError(error, "ELF relocation target offset lies outside mapped image");
+        }
+        uint64_t value = 0U;
+        if (type == kRAArch64Relative) {
+            value = static_cast<uint64_t>(runtimeLoadBias) + static_cast<uint64_t>(rela.r_addend);
+        } else if (type == kRAArch64Abs64 || type == kRAArch64GlobDat || type == kRAArch64JumpSlot) {
+            uintptr_t symAddr = 0U;
+            if (!ResolveSymbolAddress(layout,
+                                      std::span<const uint8_t>(materializedImage.data(), materializedImage.size()),
+                                      runtimeLoadBias, symIndex, imports, symAddr, error)) {
+                return false;
+            }
+            value = static_cast<uint64_t>(symAddr) + static_cast<uint64_t>(rela.r_addend);
+        } else {
+            return SetError(error, "unsupported AArch64 ELF relocation type " + std::to_string(type));
+        }
+        std::memcpy(materializedImage.data() + rela.r_offset, &value, sizeof(value));
+    }
+    return true;
+}
+
+uintptr_t LookupExportFromTables(std::span<const uint8_t> symTab,
+                                 uint64_t symEnt,
+                                 std::span<const uint8_t> strTab,
+                                 uint64_t totalMemorySize,
+                                 uintptr_t runtimeLoadBias,
+                                 std::string_view symbolName) noexcept {
+    if (symTab.empty() || strTab.empty() || symEnt < sizeof(Elf64Sym) || symbolName.empty()) {
+        return 0U;
+    }
+    const size_t count = symTab.size() / static_cast<size_t>(symEnt);
+    for (size_t i = 0U; i < count; ++i) {
+        Elf64Sym sym{};
+        if (!ReadStruct(symTab, static_cast<uint64_t>(i) * symEnt, sym)) {
+            break;
+        }
+        if (sym.st_shndx == kShnUndef || sym.st_value > totalMemorySize) {
+            continue;
+        }
+        if (ReadCString(strTab, sym.st_name) == symbolName) {
+            return runtimeLoadBias + static_cast<uintptr_t>(sym.st_value);
+        }
+    }
+    return 0U;
+}
+
+} // namespace
+
+bool ParseAArch64SharedElf(std::span<const uint8_t> image,
+                           SwitchElfLayout& out,
+                           std::string* error) {
+    out = SwitchElfLayout{};
+    Elf64Ehdr ehdr{};
+    if (!ReadStruct(image, 0U, ehdr)) {
+        return SetError(error, "ELF image is smaller than ELF64 header");
+    }
+    if (ehdr.e_ident[0] != 0x7FU || ehdr.e_ident[1] != 'E' ||
+        ehdr.e_ident[2] != 'L' || ehdr.e_ident[3] != 'F') {
+        return SetError(error, "invalid ELF magic");
+    }
+    if (ehdr.e_ident[4] != kElfClass64 || ehdr.e_ident[5] != kElfData2Lsb) {
+        return SetError(error, "ELF is not 64-bit little-endian");
+    }
+    if (ehdr.e_type != kEtDyn || ehdr.e_machine != kEmAArch64) {
+        return SetError(error, "ELF is not an AArch64 ET_DYN shared object");
+    }
+    if (ehdr.e_phentsize < sizeof(Elf64Phdr) || ehdr.e_phnum == 0U) {
+        return SetError(error, "ELF has invalid program header table");
+    }
+    const uint64_t phTableSize = static_cast<uint64_t>(ehdr.e_phnum) * ehdr.e_phentsize;
+    if (!CheckSpanInRange(ehdr.e_phoff, phTableSize, image.size())) {
+        return SetError(error, "ELF program header table exceeds file size");
+    }
+
+    bool hasDynamic = false;
+    uint64_t dynOffset = 0U;
+    uint64_t dynFileSize = 0U;
+    uint64_t maxPageEnd = 0U;
+
+    for (uint16_t i = 0U; i < ehdr.e_phnum; ++i) {
+        Elf64Phdr phdr{};
+        if (!ReadStruct(image, ehdr.e_phoff + static_cast<uint64_t>(i) * ehdr.e_phentsize, phdr)) {
+            return SetError(error, "failed to read ELF program header");
+        }
+        if (phdr.p_type == kPtDynamic) {
+            hasDynamic = true;
+            dynOffset = phdr.p_offset;
+            dynFileSize = phdr.p_filesz;
+            continue;
+        }
+        if (phdr.p_type == kPtTls) {
+            if (out.HasTls) {
+                return SetError(error, "ELF contains multiple PT_TLS segments");
+            }
+            if (phdr.p_filesz > phdr.p_memsz) {
+                return SetError(error, "ELF PT_TLS segment has p_filesz > p_memsz");
+            }
+            if (phdr.p_memsz > kMaxTlsBytes) {
+                return SetError(error, "ELF PT_TLS segment exceeds maximum TLS size");
+            }
+            if (!CheckSpanInRange(phdr.p_offset, phdr.p_filesz, image.size())) {
+                return SetError(error, "ELF PT_TLS segment exceeds file size");
+            }
+            const uint64_t align = phdr.p_align == 0U ? 1U : phdr.p_align;
+            if ((align & (align - 1U)) != 0U || align > kPageSize) {
+                return SetError(error, "ELF PT_TLS segment has invalid alignment");
+            }
+            out.HasTls = true;
+            out.TlsFileOffset = phdr.p_offset;
+            out.TlsFileSize = phdr.p_filesz;
+            out.TlsMemSize = phdr.p_memsz;
+            out.TlsAlign = align;
+            continue;
+        }
+        if (phdr.p_type != kPtLoad || phdr.p_memsz == 0U) {
+            continue;
+        }
+        if (out.Segments.size() >= kMaxLoadSegments) {
+            return SetError(error, "ELF has too many PT_LOAD segments");
+        }
+        if (phdr.p_filesz > phdr.p_memsz) {
+            return SetError(error, "ELF PT_LOAD segment has p_filesz > p_memsz");
+        }
+        if (!CheckSpanInRange(phdr.p_offset, phdr.p_filesz, image.size())) {
+            return SetError(error, "ELF PT_LOAD segment exceeds file size");
+        }
+        if ((phdr.p_flags & (SwitchElfLayout::kPfX | SwitchElfLayout::kPfW)) ==
+            (SwitchElfLayout::kPfX | SwitchElfLayout::kPfW)) {
+            return SetError(error, "ELF PT_LOAD segment requests W+X permissions");
+        }
+        if (phdr.p_vaddr > kMaxModuleBytes || phdr.p_memsz > kMaxModuleBytes - phdr.p_vaddr) {
+            return SetError(error, "ELF PT_LOAD segment exceeds maximum module size");
+        }
+        const uint64_t pageStart = AlignDownPage(phdr.p_vaddr);
+        uint64_t pageEnd = 0U;
+        if (!AlignUpPage(phdr.p_vaddr + phdr.p_memsz, pageEnd) || pageEnd > kMaxModuleBytes) {
+            return SetError(error, "ELF PT_LOAD segment overflows page boundary");
+        }
+        for (const SwitchElfSegment& existing : out.Segments) {
+            if (pageStart < existing.PageEnd && existing.PageStart < pageEnd) {
+                return SetError(error, "ELF PT_LOAD segments overlap on the same 4 KiB page");
+            }
+        }
+        out.Segments.push_back(SwitchElfSegment{
+            phdr.p_offset, phdr.p_vaddr, phdr.p_filesz, phdr.p_memsz,
+            pageStart, pageEnd, phdr.p_flags});
+        maxPageEnd = std::max(maxPageEnd, pageEnd);
+    }
+
+    if (out.Segments.empty()) {
+        return SetError(error, "ELF has no PT_LOAD segments");
+    }
+    std::sort(out.Segments.begin(), out.Segments.end(),
+              [](const SwitchElfSegment& a, const SwitchElfSegment& b) {
+                  return a.PageStart < b.PageStart;
+              });
+    if (out.Segments.front().PageStart != 0U) {
+        return SetError(error, "ELF first PT_LOAD segment does not start at page 0");
+    }
+    out.TotalMemorySize = maxPageEnd;
+
+    // Check whether all non-writable (RX/R) pages form a contiguous prefix [0, RxSpan)
+    // followed by writable (RW) pages [RxSpan, TotalMemorySize) for dual-CodeMemory mapping.
+    uint64_t maxNonWritableEnd = 0U;
+    uint64_t minWritableStart = maxPageEnd;
+    bool hasExecutable = false;
+    for (const SwitchElfSegment& seg : out.Segments) {
+        if ((seg.Flags & SwitchElfLayout::kPfW) != 0U) {
+            minWritableStart = std::min(minWritableStart, seg.PageStart);
+        } else {
+            maxNonWritableEnd = std::max(maxNonWritableEnd, seg.PageEnd);
+            if ((seg.Flags & SwitchElfLayout::kPfX) != 0U) {
+                hasExecutable = true;
+            }
+        }
+    }
+    if (!hasExecutable) {
+        return SetError(error, "ELF has no executable PT_LOAD segment");
+    }
+    if (maxNonWritableEnd > 0U && maxNonWritableEnd <= minWritableStart) {
+        out.RxSpan = minWritableStart;
+        out.SplitRxRwValid = true;
+    }
+
+    if (hasDynamic) {
+        if (!CheckSpanInRange(dynOffset, dynFileSize, image.size()) || (dynFileSize % sizeof(Elf64Dyn)) != 0U) {
+            return SetError(error, "ELF PT_DYNAMIC segment is invalid");
+        }
+        const uint64_t dynCount = dynFileSize / sizeof(Elf64Dyn);
+        for (uint64_t i = 0U; i < dynCount; ++i) {
+            Elf64Dyn dyn{};
+            if (!ReadStruct(image, dynOffset + i * sizeof(Elf64Dyn), dyn)) {
+                return SetError(error, "failed to read ELF PT_DYNAMIC entry");
+            }
+            if (dyn.d_tag == static_cast<int64_t>(kDtNull)) {
+                break;
+            }
+            switch (static_cast<uint64_t>(dyn.d_tag)) {
+                case kDtRela: out.RelaVaddr = dyn.d_val; break;
+                case kDtRelaSz: out.RelaSize = dyn.d_val; break;
+                case kDtRelaEnt: out.RelaEnt = dyn.d_val; break;
+                case kDtJmpRel: out.JmpRelVaddr = dyn.d_val; break;
+                case kDtPltRelSz: out.JmpRelSize = dyn.d_val; break;
+                case kDtPltRel: out.PltRelType = dyn.d_val; break;
+                case kDtSymTab: out.SymTabVaddr = dyn.d_val; break;
+                case kDtSymEnt: out.SymEnt = dyn.d_val; break;
+                case kDtStrTab: out.StrTabVaddr = dyn.d_val; break;
+                case kDtStrSz: out.StrTabSize = dyn.d_val; break;
+                case kDtInitArray: out.InitArrayVaddr = dyn.d_val; break;
+                case kDtInitArraySz: out.InitArraySize = dyn.d_val; break;
+                case kDtFiniArray: out.FiniArrayVaddr = dyn.d_val; break;
+                case kDtFiniArraySz: out.FiniArraySize = dyn.d_val; break;
+                default: break;
+            }
+        }
+    }
+
+    // Optional section headers: locate SHT_DYNSYM exact count and .eh_frame range.
+    if (ehdr.e_shoff != 0U && ehdr.e_shnum != 0U && ehdr.e_shentsize >= sizeof(Elf64Shdr)) {
+        const uint64_t shTableSize = static_cast<uint64_t>(ehdr.e_shnum) * ehdr.e_shentsize;
+        if (CheckSpanInRange(ehdr.e_shoff, shTableSize, image.size())) {
+            std::span<const uint8_t> shStrTab;
+            if (ehdr.e_shstrndx < ehdr.e_shnum) {
+                Elf64Shdr shstr{};
+                if (ReadStruct(image, ehdr.e_shoff + static_cast<uint64_t>(ehdr.e_shstrndx) * ehdr.e_shentsize, shstr) &&
+                    CheckSpanInRange(shstr.sh_offset, shstr.sh_size, image.size())) {
+                    shStrTab = image.subspan(static_cast<size_t>(shstr.sh_offset),
+                                             static_cast<size_t>(shstr.sh_size));
+                }
+            }
+            for (uint16_t i = 0U; i < ehdr.e_shnum; ++i) {
+                Elf64Shdr shdr{};
+                if (!ReadStruct(image, ehdr.e_shoff + static_cast<uint64_t>(i) * ehdr.e_shentsize, shdr)) {
+                    break;
+                }
+                if (shdr.sh_type == kShtDynSym && shdr.sh_entsize >= sizeof(Elf64Sym)) {
+                    out.SymCount = shdr.sh_size / shdr.sh_entsize;
+                    if (out.SymTabVaddr == 0U) {
+                        out.SymTabVaddr = shdr.sh_addr;
+                        out.SymEnt = shdr.sh_entsize;
+                    }
+                }
+                if (!shStrTab.empty() && shdr.sh_size != 0U &&
+                    ReadCString(shStrTab, shdr.sh_name) == ".eh_frame" &&
+                    CheckSpanInRange(shdr.sh_addr, shdr.sh_size, out.TotalMemorySize)) {
+                    out.EhFrameVaddr = shdr.sh_addr;
+                    out.EhFrameSize = shdr.sh_size;
+                }
+            }
+        }
+    }
+
+    // Fallback dynamic symbol count when section headers are stripped: bound by DT_STRTAB.
+    if (out.SymCount == 0U && out.SymTabVaddr != 0U && out.SymEnt >= sizeof(Elf64Sym) &&
+        out.StrTabVaddr > out.SymTabVaddr) {
+        out.SymCount = (out.StrTabVaddr - out.SymTabVaddr) / out.SymEnt;
+    }
+
+    return true;
+}
+
+bool MaterializeAArch64ElfImage(std::span<const uint8_t> fileImage,
+                                const SwitchElfLayout& layout,
+                                std::span<uint8_t> destImage,
+                                std::string* error) {
+    if (layout.TotalMemorySize == 0U || destImage.size() < layout.TotalMemorySize) {
+        return SetError(error, "destination buffer is smaller than ELF image size");
+    }
+    std::memset(destImage.data(), 0, static_cast<size_t>(layout.TotalMemorySize));
+    for (const SwitchElfSegment& seg : layout.Segments) {
+        if (!CheckSpanInRange(seg.FileOffset, seg.FileSize, fileImage.size()) ||
+            !CheckSpanInRange(seg.VirtualAddress, seg.MemorySize, layout.TotalMemorySize)) {
+            return SetError(error, "ELF segment bounds check failed during materialization");
+        }
+        if (seg.FileSize != 0U) {
+            std::memcpy(destImage.data() + seg.VirtualAddress,
+                        fileImage.data() + seg.FileOffset,
+                        static_cast<size_t>(seg.FileSize));
+        }
+    }
+    return true;
+}
+
+bool ApplyAArch64ElfRelocations(const SwitchElfLayout& layout,
+                                std::span<uint8_t> materializedImage,
+                                uintptr_t runtimeLoadBias,
+                                std::span<const SwitchElfImport> imports,
+                                std::string* error) {
+    if (materializedImage.size() < layout.TotalMemorySize) {
+        return SetError(error, "materialized buffer is smaller than ELF TotalMemorySize");
+    }
+    const uint64_t relaEnt = layout.RelaEnt != 0U ? layout.RelaEnt : sizeof(Elf64Rela);
+    if (!ApplyRelaTable(layout, materializedImage, runtimeLoadBias,
+                        layout.RelaVaddr, layout.RelaSize, relaEnt, imports, error)) {
+        return false;
+    }
+    if (layout.JmpRelSize != 0U) {
+        if (layout.PltRelType != 0U && layout.PltRelType != kDtRela) {
+            return SetError(error, "unsupported PLT relocation table format (expected DT_RELA)");
+        }
+        if (!ApplyRelaTable(layout, materializedImage, runtimeLoadBias,
+                            layout.JmpRelVaddr, layout.JmpRelSize, sizeof(Elf64Rela), imports, error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+uintptr_t LookupAArch64ElfExport(const SwitchElfLayout& layout,
+                                 std::span<const uint8_t> materializedImage,
+                                 uintptr_t runtimeLoadBias,
+                                 std::string_view symbolName) noexcept {
+    if (layout.SymTabVaddr == 0U || layout.SymCount == 0U || layout.SymEnt < sizeof(Elf64Sym) ||
+        layout.StrTabVaddr == 0U || layout.StrTabSize == 0U) {
+        return 0U;
+    }
+    const uint64_t symBytes = layout.SymCount * layout.SymEnt;
+    if (!CheckSpanInRange(layout.SymTabVaddr, symBytes, materializedImage.size()) ||
+        !CheckSpanInRange(layout.StrTabVaddr, layout.StrTabSize, materializedImage.size())) {
+        return 0U;
+    }
+    return LookupExportFromTables(
+        materializedImage.subspan(static_cast<size_t>(layout.SymTabVaddr), static_cast<size_t>(symBytes)),
+        layout.SymEnt,
+        materializedImage.subspan(static_cast<size_t>(layout.StrTabVaddr), static_cast<size_t>(layout.StrTabSize)),
+        layout.TotalMemorySize, runtimeLoadBias, symbolName);
+}
+
+#if defined(__SWITCH__)
+namespace {
+
+template <typename Fn>
+uintptr_t FnAddr(Fn fn) noexcept {
+    return reinterpret_cast<uintptr_t>(fn);
+}
+
+void* HostOpNew(std::size_t n) { return ::operator new(n); }
+void HostOpDelete(void* p) noexcept { ::operator delete(p); }
+void HostOpDeleteSized(void* p, std::size_t n) noexcept { ::operator delete(p, n); }
+void* HostOpNewArr(std::size_t n) { return ::operator new[](n); }
+void HostOpDeleteArr(void* p) noexcept { ::operator delete[](p); }
+void HostOpDeleteArrSized(void* p, std::size_t n) noexcept { ::operator delete[](p, n); }
+
+struct PluginTlsDescriptor {
+    std::mutex Mutex;
+    bool Active = false;
+    uint64_t Generation = 0U;
+    uint64_t DataOffset = 16U;
+    uint64_t MemSize = 0U;
+    uint64_t Align = 16U;
+    std::vector<uint8_t> InitData;
+};
+
+PluginTlsDescriptor& ActivePluginTls() noexcept {
+    static PluginTlsDescriptor desc;
+    return desc;
+}
+
+std::atomic<uint64_t> gActivePluginTlsGen{0U};
+
+struct ThreadPluginTlsBlock {
+    static constexpr size_t kInlineCapacity = 4096U;
+    uint64_t Generation = 0U;
+    uint8_t* BasePtr = nullptr;
+    void* HeapAlloc = nullptr;
+    alignas(64) uint8_t InlineBuf[kInlineCapacity]{};
+
+    ~ThreadPluginTlsBlock() noexcept {
+        std::free(HeapAlloc);
+        HeapAlloc = nullptr;
+    }
+};
+
+void RefreshThreadPluginTls(ThreadPluginTlsBlock& slot, uint64_t gen) noexcept {
+    auto& desc = ActivePluginTls();
+    std::lock_guard<std::mutex> lock(desc.Mutex);
+    const size_t dataOffset = static_cast<size_t>(desc.DataOffset);
+    const size_t totalBytes = dataOffset + static_cast<size_t>(desc.MemSize);
+    const size_t align = std::max<size_t>(64U, static_cast<size_t>(desc.Align));
+    if (totalBytes <= ThreadPluginTlsBlock::kInlineCapacity && align <= 64U) {
+        if (slot.HeapAlloc != nullptr) {
+            std::free(slot.HeapAlloc);
+            slot.HeapAlloc = nullptr;
+        }
+        slot.BasePtr = slot.InlineBuf;
+    } else {
+        std::free(slot.HeapAlloc);
+        const size_t rounded = (totalBytes + align - 1U) & ~(align - 1U);
+        slot.HeapAlloc = aligned_alloc(align, rounded);
+        slot.BasePtr = slot.HeapAlloc != nullptr
+                           ? static_cast<uint8_t*>(slot.HeapAlloc)
+                           : slot.InlineBuf;
+    }
+    const size_t zeroBytes = slot.BasePtr == slot.InlineBuf
+                                 ? std::min(totalBytes, ThreadPluginTlsBlock::kInlineCapacity)
+                                 : totalBytes;
+    std::memset(slot.BasePtr, 0, zeroBytes);
+    if (!desc.InitData.empty() && dataOffset + desc.InitData.size() <= zeroBytes) {
+        std::memcpy(slot.BasePtr + dataOffset, desc.InitData.data(), desc.InitData.size());
+    }
+    slot.Generation = gen;
+}
+
+extern "C" __attribute__((used)) void* SwitchPluginReadTpImpl() noexcept {
+    thread_local ThreadPluginTlsBlock slot{};
+    const uint64_t gen = gActivePluginTlsGen.load(std::memory_order_acquire);
+    if (slot.Generation != gen || slot.BasePtr == nullptr) [[unlikely]] {
+        RefreshThreadPluginTls(slot, gen);
+    }
+    return slot.BasePtr;
+}
+
+extern "C" void* SwitchPluginReadTpThunk() noexcept;
+
+// GCC -mtp=soft treats __aarch64_read_tp as a special runtime helper that
+// preserves x1-x15, x18, NZCV, and all SIMD/FP registers (only x0, x16, x17,
+// and LR may be clobbered). Wrap the C++ helper in a full register-saving thunk.
+__asm__(
+    ".text\n"
+    ".align 2\n"
+    ".globl SwitchPluginReadTpThunk\n"
+    ".hidden SwitchPluginReadTpThunk\n"
+    ".type SwitchPluginReadTpThunk, %function\n"
+    "SwitchPluginReadTpThunk:\n"
+    "    sub sp, sp, #688\n"
+    "    stp x29, x30, [sp, #0]\n"
+    "    mov x29, sp\n"
+    "    stp x1,  x2,  [sp, #16]\n"
+    "    stp x3,  x4,  [sp, #32]\n"
+    "    stp x5,  x6,  [sp, #48]\n"
+    "    stp x7,  x8,  [sp, #64]\n"
+    "    stp x9,  x10, [sp, #80]\n"
+    "    stp x11, x12, [sp, #96]\n"
+    "    stp x13, x14, [sp, #112]\n"
+    "    stp x15, x18, [sp, #128]\n"
+    "    mrs x9, nzcv\n"
+    "    str x9, [sp, #144]\n"
+    "    stp q0,  q1,  [sp, #160]\n"
+    "    stp q2,  q3,  [sp, #192]\n"
+    "    stp q4,  q5,  [sp, #224]\n"
+    "    stp q6,  q7,  [sp, #256]\n"
+    "    stp q8,  q9,  [sp, #288]\n"
+    "    stp q10, q11, [sp, #320]\n"
+    "    stp q12, q13, [sp, #352]\n"
+    "    stp q14, q15, [sp, #384]\n"
+    "    stp q16, q17, [sp, #416]\n"
+    "    stp q18, q19, [sp, #448]\n"
+    "    stp q20, q21, [sp, #480]\n"
+    "    stp q22, q23, [sp, #512]\n"
+    "    stp q24, q25, [sp, #544]\n"
+    "    stp q26, q27, [sp, #576]\n"
+    "    stp q28, q29, [sp, #608]\n"
+    "    stp q30, q31, [sp, #640]\n"
+    "    bl SwitchPluginReadTpImpl\n"
+    "    ldp q30, q31, [sp, #640]\n"
+    "    ldp q28, q29, [sp, #608]\n"
+    "    ldp q26, q27, [sp, #576]\n"
+    "    ldp q24, q25, [sp, #544]\n"
+    "    ldp q22, q23, [sp, #512]\n"
+    "    ldp q20, q21, [sp, #480]\n"
+    "    ldp q18, q19, [sp, #448]\n"
+    "    ldp q16, q17, [sp, #416]\n"
+    "    ldp q14, q15, [sp, #384]\n"
+    "    ldp q12, q13, [sp, #352]\n"
+    "    ldp q10, q11, [sp, #320]\n"
+    "    ldp q8,  q9,  [sp, #288]\n"
+    "    ldp q6,  q7,  [sp, #256]\n"
+    "    ldp q4,  q5,  [sp, #224]\n"
+    "    ldp q2,  q3,  [sp, #192]\n"
+    "    ldp q0,  q1,  [sp, #160]\n"
+    "    ldr x9, [sp, #144]\n"
+    "    msr nzcv, x9\n"
+    "    ldp x15, x18, [sp, #128]\n"
+    "    ldp x13, x14, [sp, #112]\n"
+    "    ldp x11, x12, [sp, #96]\n"
+    "    ldp x9,  x10, [sp, #80]\n"
+    "    ldp x7,  x8,  [sp, #64]\n"
+    "    ldp x5,  x6,  [sp, #48]\n"
+    "    ldp x3,  x4,  [sp, #32]\n"
+    "    ldp x1,  x2,  [sp, #16]\n"
+    "    ldp x29, x30, [sp, #0]\n"
+    "    add sp, sp, #688\n"
+    "    ret\n"
+    ".size SwitchPluginReadTpThunk, .-SwitchPluginReadTpThunk\n");
+
+} // namespace
+
+std::span<const SwitchElfImport> DefaultSwitchElfHostImports() noexcept {
+    static const SwitchElfImport kImports[] = {
+        {"memcpy", FnAddr(&std::memcpy)},
+        {"memmove", FnAddr(&std::memmove)},
+        {"memset", FnAddr(&std::memset)},
+        {"memcmp", FnAddr(&std::memcmp)},
+        {"strlen", FnAddr(&std::strlen)},
+        {"strcmp", FnAddr(&std::strcmp)},
+        {"snprintf", FnAddr(&std::snprintf)},
+        {"vsnprintf", FnAddr(&std::vsnprintf)},
+        {"malloc", FnAddr(&std::malloc)},
+        {"calloc", FnAddr(&std::calloc)},
+        {"realloc", FnAddr(&std::realloc)},
+        {"free", FnAddr(&std::free)},
+        {"abort", FnAddr(&std::abort)},
+        {"__assert_func", FnAddr(&__assert_func)},
+        {"fegetround", FnAddr(&std::fegetround)},
+        {"fesetround", FnAddr(&std::fesetround)},
+        {"sqrt", FnAddr(static_cast<double (*)(double)>(&std::sqrt))},
+        {"sqrtf", FnAddr(static_cast<float (*)(float)>(&std::sqrt))},
+        {"fma", FnAddr(static_cast<double (*)(double, double, double)>(&std::fma))},
+        {"fmaf", FnAddr(static_cast<float (*)(float, float, float)>(&std::fma))},
+        {"fmod", FnAddr(static_cast<double (*)(double, double)>(&std::fmod))},
+        {"fmodf", FnAddr(static_cast<float (*)(float, float)>(&std::fmod))},
+        {"floor", FnAddr(static_cast<double (*)(double)>(&std::floor))},
+        {"floorf", FnAddr(static_cast<float (*)(float)>(&std::floor))},
+        {"ceil", FnAddr(static_cast<double (*)(double)>(&std::ceil))},
+        {"ceilf", FnAddr(static_cast<float (*)(float)>(&std::ceil))},
+        {"trunc", FnAddr(static_cast<double (*)(double)>(&std::trunc))},
+        {"truncf", FnAddr(static_cast<float (*)(float)>(&std::trunc))},
+        {"round", FnAddr(static_cast<double (*)(double)>(&std::round))},
+        {"roundf", FnAddr(static_cast<float (*)(float)>(&std::round))},
+        {"rint", FnAddr(static_cast<double (*)(double)>(&std::rint))},
+        {"rintf", FnAddr(static_cast<float (*)(float)>(&std::rint))},
+        {"nearbyint", FnAddr(static_cast<double (*)(double)>(&std::nearbyint))},
+        {"nearbyintf", FnAddr(static_cast<float (*)(float)>(&std::nearbyint))},
+        {"copysign", FnAddr(static_cast<double (*)(double, double)>(&std::copysign))},
+        {"copysignf", FnAddr(static_cast<float (*)(float, float)>(&std::copysign))},
+        {"ldexp", FnAddr(static_cast<double (*)(double, int)>(&std::ldexp))},
+        {"ldexpf", FnAddr(static_cast<float (*)(float, int)>(&std::ldexp))},
+        {"frexp", FnAddr(static_cast<double (*)(double, int*)>(&std::frexp))},
+        {"frexpf", FnAddr(static_cast<float (*)(float, int*)>(&std::frexp))},
+        // Route plugin -mtp=soft -ftls-model=local-exec TLS accesses into an
+        // isolated per-thread block instead of colliding with the host NRO TLS.
+        {"__aarch64_read_tp", FnAddr(&SwitchPluginReadTpThunk)},
+        {"_Znwm", FnAddr(&HostOpNew)},
+        {"_ZdlPv", FnAddr(&HostOpDelete)},
+        {"_ZdlPvm", FnAddr(&HostOpDeleteSized)},
+        {"_Znam", FnAddr(&HostOpNewArr)},
+        {"_ZdaPv", FnAddr(&HostOpDeleteArr)},
+        {"_ZdaPvm", FnAddr(&HostOpDeleteArrSized)},
+        {"_ZSt9terminatev", FnAddr(&std::terminate)},
+        {"_ZSt17__throw_bad_allocv", FnAddr(&std::__throw_bad_alloc)},
+        {"_ZSt28__throw_bad_array_new_lengthv", FnAddr(&std::__throw_bad_array_new_length)},
+        {"_ZSt25__throw_bad_function_callv", FnAddr(&std::__throw_bad_function_call)},
+        {"_ZSt20__throw_length_errorPKc", FnAddr(&std::__throw_length_error)},
+        {"_ZSt19__throw_logic_errorPKc", FnAddr(&std::__throw_logic_error)},
+        {"_ZSt20__throw_out_of_rangePKc", FnAddr(&std::__throw_out_of_range)},
+        {"_ZSt24__throw_out_of_range_fmtPKcz", FnAddr(&std::__throw_out_of_range_fmt)},
+        {"_ZSt21__throw_runtime_errorPKc", FnAddr(&std::__throw_runtime_error)},
+        {"_ZSt24__throw_invalid_argumentPKc", FnAddr(&std::__throw_invalid_argument)},
+        {"__cxa_allocate_exception", FnAddr(&__cxa_allocate_exception)},
+        {"__cxa_free_exception", FnAddr(&__cxa_free_exception)},
+        {"__cxa_throw", FnAddr(&__cxa_throw)},
+        {"__cxa_rethrow", FnAddr(&__cxa_rethrow)},
+        {"__cxa_begin_catch", FnAddr(&__cxa_begin_catch)},
+        {"__cxa_end_catch", FnAddr(&__cxa_end_catch)},
+        {"__cxa_guard_acquire", FnAddr(&__cxa_guard_acquire)},
+        {"__cxa_guard_release", FnAddr(&__cxa_guard_release)},
+        {"__cxa_guard_abort", FnAddr(&__cxa_guard_abort)},
+        {"__cxa_pure_virtual", FnAddr(&__cxa_pure_virtual)},
+        {"__cxa_throw_bad_array_new_length", FnAddr(&__cxa_throw_bad_array_new_length)},
+        {"__cxa_atexit", FnAddr(&__cxa_atexit)},
+        {"__gxx_personality_v0", FnAddr(&__gxx_personality_v0)},
+        {"_Unwind_Resume", FnAddr(&_Unwind_Resume)},
+        {"_ZTVN10__cxxabiv117__class_type_infoE", reinterpret_cast<uintptr_t>(_ZTVN10__cxxabiv117__class_type_infoE)},
+        {"_ZTVN10__cxxabiv120__si_class_type_infoE", reinterpret_cast<uintptr_t>(_ZTVN10__cxxabiv120__si_class_type_infoE)},
+        {"_ZTVN10__cxxabiv121__vmi_class_type_infoE", reinterpret_cast<uintptr_t>(_ZTVN10__cxxabiv121__vmi_class_type_infoE)},
+    };
+    return std::span<const SwitchElfImport>(kImports);
+}
+
+SwitchElfModule::~SwitchElfModule() noexcept {
+    Unload();
+}
+
+bool SwitchElfModule::LoadFromFile(const char* path,
+                                   std::span<const SwitchElfImport> imports,
+                                   std::string* error) {
+    if (path == nullptr || path[0] == '\0') {
+        return SetError(error, "empty module path");
+    }
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file) {
+        return SetError(error, std::string("could not open module: ") + path);
+    }
+    const std::streamoff size = file.tellg();
+    if (size <= 0 || static_cast<uint64_t>(size) > kMaxModuleBytes) {
+        return SetError(error, "module file is empty or exceeds size limit");
+    }
+    std::vector<uint8_t> bytes(static_cast<size_t>(size));
+    file.seekg(0, std::ios::beg);
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) {
+        return SetError(error, std::string("could not read module: ") + path);
+    }
+    return LoadFromBytes(bytes, imports, error);
+}
+
+bool SwitchElfModule::LoadFromBytes(std::span<const uint8_t> fileBytes,
+                                    std::span<const SwitchElfImport> imports,
+                                    std::string* error) {
+    Unload();
+    SwitchElfLayout layout{};
+    if (!ParseAArch64SharedElf(fileBytes, layout, error)) {
+        return false;
+    }
+
+    // Reserve the isolated plugin TLS slot before mapping if the module uses PT_TLS.
+    bool acquiredTlsSlot = false;
+    if (layout.HasTls) {
+        auto& desc = ActivePluginTls();
+        std::lock_guard<std::mutex> lock(desc.Mutex);
+        if (desc.Active) {
+            return SetError(error, "another SwitchElfModule already owns the isolated TLS slot");
+        }
+        desc.Active = true;
+        desc.DataOffset = layout.TlsDataOffset();
+        desc.MemSize = layout.TlsMemSize;
+        desc.Align = layout.TlsAlign;
+        desc.InitData.clear();
+        if (layout.TlsFileSize != 0U) {
+            desc.InitData.assign(
+                fileBytes.begin() + static_cast<std::ptrdiff_t>(layout.TlsFileOffset),
+                fileBytes.begin() + static_cast<std::ptrdiff_t>(layout.TlsFileOffset + layout.TlsFileSize));
+        }
+        ++desc.Generation;
+        gActivePluginTlsGen.store(desc.Generation, std::memory_order_release);
+        acquiredTlsSlot = true;
+    }
+    auto releaseTlsSlot = [&]() {
+        if (!acquiredTlsSlot) {
+            return;
+        }
+        auto& desc = ActivePluginTls();
+        std::lock_guard<std::mutex> lock(desc.Mutex);
+        desc.Active = false;
+        desc.InitData.clear();
+        ++desc.Generation;
+        gActivePluginTlsGen.store(desc.Generation, std::memory_order_release);
+        acquiredTlsSlot = false;
+    };
+
+    const size_t totalSize = static_cast<size_t>(layout.TotalMemorySize);
+    const bool hasProcessCodeMem =
+        envGetOwnProcessHandle() != INVALID_HANDLE &&
+        envIsSyscallHinted(0x73) && envIsSyscallHinted(0x77) && envIsSyscallHinted(0x78);
+    const bool hasCodeMemory =
+        envIsSyscallHinted(0x4B) && envIsSyscallHinted(0x4C) && layout.SplitRxRwValid;
+
+    if (!hasProcessCodeMem && !hasCodeMemory) {
+        releaseTlsSlot();
+        return SetError(error, "neither svcMapProcessCodeMemory nor svcCreateCodeMemory is available");
+    }
+
+    // Reserve one contiguous virtual address span in CodeMemory space so all
+    // PC-relative AArch64 ADRP/LDR offsets between .text and .data stay exact.
+    virtmemLock();
+    void* const reservedAddr = virtmemFindCodeMemory(totalSize, kPageSize);
+    VirtmemReservation* const reservation =
+        reservedAddr != nullptr ? virtmemAddReservation(reservedAddr, totalSize) : nullptr;
+    virtmemUnlock();
+    if (reservedAddr == nullptr || reservation == nullptr) {
+        releaseTlsSlot();
+        return SetError(error, "virtmemFindCodeMemory reservation failed");
+    }
+    const uintptr_t loadBias = reinterpret_cast<uintptr_t>(reservedAddr);
+
+    // Stage and relocate the full image in ordinary RW memory before locking into code memory.
+    std::vector<uint8_t> staged(totalSize, 0U);
+    if (!MaterializeAArch64ElfImage(fileBytes, layout, staged, error) ||
+        !ApplyAArch64ElfRelocations(layout, staged, loadBias, imports, error)) {
+        virtmemLock();
+        virtmemRemoveReservation(reservation);
+        virtmemUnlock();
+        releaseTlsSlot();
+        return false;
+    }
+
+    // Retain compact copies of dynsym/dynstr for FindSymbol queries.
+    std::vector<uint8_t> symCopy;
+    std::vector<uint8_t> strCopy;
+    if (layout.SymTabVaddr != 0U && layout.SymCount != 0U && layout.SymEnt >= sizeof(Elf64Sym) &&
+        layout.StrTabVaddr != 0U && layout.StrTabSize != 0U) {
+        const uint64_t symBytes = layout.SymCount * layout.SymEnt;
+        if (CheckSpanInRange(layout.SymTabVaddr, symBytes, staged.size()) &&
+            CheckSpanInRange(layout.StrTabVaddr, layout.StrTabSize, staged.size())) {
+            symCopy.assign(staged.begin() + static_cast<std::ptrdiff_t>(layout.SymTabVaddr),
+                           staged.begin() + static_cast<std::ptrdiff_t>(layout.SymTabVaddr + symBytes));
+            strCopy.assign(staged.begin() + static_cast<std::ptrdiff_t>(layout.StrTabVaddr),
+                           staged.begin() + static_cast<std::ptrdiff_t>(layout.StrTabVaddr + layout.StrTabSize));
+        }
+    }
+
+    auto cleanupReservation = [&]() {
+        virtmemLock();
+        virtmemRemoveReservation(reservation);
+        virtmemUnlock();
+        releaseTlsSlot();
+    };
+
+    if (hasProcessCodeMem) {
+        void* backing = aligned_alloc(kPageSize, totalSize);
+        if (backing == nullptr) {
+            cleanupReservation();
+            return SetError(error, "aligned_alloc failed for module backing");
+        }
+        std::memcpy(backing, staged.data(), totalSize);
+        armDCacheFlush(backing, totalSize);
+        const Handle ownProc = envGetOwnProcessHandle();
+        Result rc = svcMapProcessCodeMemory(ownProc, static_cast<u64>(loadBias),
+                                            reinterpret_cast<u64>(backing), totalSize);
+        if (R_FAILED(rc)) {
+            std::free(backing);
+            cleanupReservation();
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "svcMapProcessCodeMemory failed rc=0x%x", static_cast<unsigned>(rc));
+            return SetError(error, buf);
+        }
+        for (const SwitchElfSegment& seg : layout.Segments) {
+            u32 perm = Perm_R;
+            if ((seg.Flags & SwitchElfLayout::kPfX) != 0U) {
+                perm = Perm_Rx;
+            } else if ((seg.Flags & SwitchElfLayout::kPfW) != 0U) {
+                perm = Perm_Rw;
+            }
+            rc = svcSetProcessMemoryPermission(ownProc,
+                                               static_cast<u64>(loadBias + seg.PageStart),
+                                               seg.PageEnd - seg.PageStart, perm);
+            if (R_FAILED(rc)) {
+                svcUnmapProcessCodeMemory(ownProc, static_cast<u64>(loadBias),
+                                          reinterpret_cast<u64>(backing), totalSize);
+                std::free(backing);
+                cleanupReservation();
+                char buf[96];
+                std::snprintf(buf, sizeof(buf), "svcSetProcessMemoryPermission failed rc=0x%x",
+                              static_cast<unsigned>(rc));
+                return SetError(error, buf);
+            }
+        }
+        armICacheInvalidate(reservedAddr, totalSize);
+        mRxBacking = backing;
+        mRxSize = totalSize;
+        mUsedProcessCodeMem = true;
+        mMappingMode = "process-code-memory";
+    } else {
+        const size_t rxSize = static_cast<size_t>(layout.RxSpan);
+        const size_t rwSize = totalSize - rxSize;
+        void* rxBacking = aligned_alloc(kPageSize, rxSize);
+        void* rwBacking = rwSize > 0U ? aligned_alloc(kPageSize, rwSize) : nullptr;
+        if (rxBacking == nullptr || (rwSize > 0U && rwBacking == nullptr)) {
+            std::free(rxBacking);
+            std::free(rwBacking);
+            cleanupReservation();
+            return SetError(error, "aligned_alloc failed for split RX/RW code memory");
+        }
+        Handle rxHandle = INVALID_HANDLE;
+        Handle rwHandle = INVALID_HANDLE;
+        bool rxMappedSlave = false;
+        bool rwMappedOwner = false;
+        Result rc = svcCreateCodeMemory(&rxHandle, rxBacking, rxSize);
+        if (R_SUCCEEDED(rc)) {
+            // Horizon OS zeroes backing memory inside svcCreateCodeMemory; populate
+            // the RX CodeMemory through a temporary MapOwner alias before MapSlave.
+            virtmemLock();
+            void* const tempOwner = virtmemFindCodeMemory(rxSize, kPageSize);
+            VirtmemReservation* const tempRes =
+                tempOwner != nullptr ? virtmemAddReservation(tempOwner, rxSize) : nullptr;
+            virtmemUnlock();
+            if (tempOwner == nullptr || tempRes == nullptr) {
+                rc = MAKERESULT(Module_Libnx, LibnxError_OutOfMemory);
+            } else {
+                rc = svcControlCodeMemory(rxHandle, CodeMapOperation_MapOwner,
+                                          tempOwner, rxSize, Perm_Rw);
+                if (R_SUCCEEDED(rc)) {
+                    std::memcpy(tempOwner, staged.data(), rxSize);
+                    armDCacheFlush(tempOwner, rxSize);
+                    rc = svcControlCodeMemory(rxHandle, CodeMapOperation_UnmapOwner,
+                                              tempOwner, rxSize, 0);
+                }
+                virtmemLock();
+                virtmemRemoveReservation(tempRes);
+                virtmemUnlock();
+            }
+        }
+        if (R_SUCCEEDED(rc)) {
+            rc = svcControlCodeMemory(rxHandle, CodeMapOperation_MapSlave,
+                                      reservedAddr, rxSize, Perm_Rx);
+            if (R_SUCCEEDED(rc)) {
+                rxMappedSlave = true;
+            }
+        }
+        if (R_SUCCEEDED(rc) && rwSize > 0U) {
+            rc = svcCreateCodeMemory(&rwHandle, rwBacking, rwSize);
+            if (R_SUCCEEDED(rc)) {
+                void* const rwDest = static_cast<uint8_t*>(reservedAddr) + rxSize;
+                rc = svcControlCodeMemory(rwHandle, CodeMapOperation_MapOwner,
+                                          rwDest, rwSize, Perm_Rw);
+                if (R_SUCCEEDED(rc)) {
+                    rwMappedOwner = true;
+                    std::memcpy(rwDest, staged.data() + rxSize, rwSize);
+                }
+            }
+        }
+        if (R_FAILED(rc)) {
+            if (rwHandle != INVALID_HANDLE) {
+                if (rwMappedOwner) {
+                    svcControlCodeMemory(rwHandle, CodeMapOperation_UnmapOwner,
+                                         static_cast<uint8_t*>(reservedAddr) + rxSize, rwSize, 0);
+                }
+                svcCloseHandle(rwHandle);
+            }
+            if (rxHandle != INVALID_HANDLE) {
+                if (rxMappedSlave) {
+                    svcControlCodeMemory(rxHandle, CodeMapOperation_UnmapSlave,
+                                         reservedAddr, rxSize, 0);
+                }
+                svcCloseHandle(rxHandle);
+            }
+            std::free(rwBacking);
+            std::free(rxBacking);
+            cleanupReservation();
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "svcCreate/ControlCodeMemory failed rc=0x%x",
+                          static_cast<unsigned>(rc));
+            return SetError(error, buf);
+        }
+        armICacheInvalidate(reservedAddr, rxSize);
+        mRxBacking = rxBacking;
+        mRwBacking = rwBacking;
+        mRxSize = rxSize;
+        mRwSize = rwSize;
+        mRxHandle = rxHandle;
+        mRwHandle = rwHandle;
+        mUsedProcessCodeMem = false;
+        mMappingMode = "code-memory-split";
+    }
+
+    // Release staging memory before registering unwind tables or running DT_INIT_ARRAY.
+    std::vector<uint8_t>().swap(staged);
+
+    mLayout = std::move(layout);
+    mBase = loadBias;
+    mReservation = reservation;
+    mOwnsTlsSlot = acquiredTlsSlot;
+    acquiredTlsSlot = false;
+    mSymTabCopy = std::move(symCopy);
+    mStrTabCopy = std::move(strCopy);
+
+    // Register .eh_frame with libgcc's unwinder so C++ exceptions inside the
+    // loaded module unwind cleanly (using the host's patched unwind-dw2-nogcs.o).
+    // Require a 4-byte zero CIE terminator at the tail of .eh_frame so the
+    // unwinder never reads past the section boundary.
+    if (mLayout.EhFrameVaddr != 0U && mLayout.EhFrameSize >= 8U &&
+        CheckSpanInRange(mLayout.EhFrameVaddr, mLayout.EhFrameSize, mLayout.TotalMemorySize)) {
+        const auto* ehStart = reinterpret_cast<const uint8_t*>(
+            mBase + static_cast<uintptr_t>(mLayout.EhFrameVaddr));
+        uint32_t terminator = 1U;
+        std::memcpy(&terminator, ehStart + mLayout.EhFrameSize - sizeof(uint32_t), sizeof(uint32_t));
+        if (terminator == 0U) {
+            mEhFramePtr = ehStart;
+            std::memset(mEhObjectStorage, 0, sizeof(mEhObjectStorage));
+            __register_frame_info(mEhFramePtr, mEhObjectStorage);
+            mEhRegistered = true;
+        }
+    }
+
+    // Run static constructors (DT_INIT_ARRAY) if present.
+    if (mLayout.InitArrayVaddr != 0U && mLayout.InitArraySize != 0U &&
+        (mLayout.InitArraySize % sizeof(uintptr_t)) == 0U &&
+        CheckSpanInRange(mLayout.InitArrayVaddr, mLayout.InitArraySize, mLayout.TotalMemorySize)) {
+        const size_t count = static_cast<size_t>(mLayout.InitArraySize / sizeof(uintptr_t));
+        const auto* initArray = reinterpret_cast<const uintptr_t*>(
+            mBase + static_cast<uintptr_t>(mLayout.InitArrayVaddr));
+        for (size_t i = 0U; i < count; ++i) {
+            if (initArray[i] != 0U && initArray[i] != ~uintptr_t{0}) {
+                reinterpret_cast<void (*)()>(initArray[i])();
+            }
+        }
+    }
+
+    return true;
+}
+
+void SwitchElfModule::Unload() noexcept {
+    if (mBase == 0U) {
+        return;
+    }
+    if (mLayout.FiniArrayVaddr != 0U && mLayout.FiniArraySize != 0U &&
+        (mLayout.FiniArraySize % sizeof(uintptr_t)) == 0U &&
+        CheckSpanInRange(mLayout.FiniArrayVaddr, mLayout.FiniArraySize, mLayout.TotalMemorySize)) {
+        const size_t count = static_cast<size_t>(mLayout.FiniArraySize / sizeof(uintptr_t));
+        const auto* finiArray = reinterpret_cast<const uintptr_t*>(
+            mBase + static_cast<uintptr_t>(mLayout.FiniArrayVaddr));
+        for (size_t i = count; i > 0U; --i) {
+            const uintptr_t fn = finiArray[i - 1U];
+            if (fn != 0U && fn != ~uintptr_t{0}) {
+                reinterpret_cast<void (*)()>(fn)();
+            }
+        }
+    }
+    if (mEhRegistered && mEhFramePtr != nullptr) {
+        __deregister_frame_info(mEhFramePtr);
+        mEhRegistered = false;
+        mEhFramePtr = nullptr;
+    }
+    if (mUsedProcessCodeMem) {
+        svcUnmapProcessCodeMemory(envGetOwnProcessHandle(), static_cast<u64>(mBase),
+                                  reinterpret_cast<u64>(mRxBacking), mRxSize);
+        std::free(mRxBacking);
+    } else {
+        if (mRwHandle != 0U && mRwHandle != INVALID_HANDLE) {
+            svcControlCodeMemory(mRwHandle, CodeMapOperation_UnmapOwner,
+                                 reinterpret_cast<uint8_t*>(mBase) + mRxSize, mRwSize, 0);
+            svcCloseHandle(mRwHandle);
+        }
+        if (mRxHandle != 0U && mRxHandle != INVALID_HANDLE) {
+            svcControlCodeMemory(mRxHandle, CodeMapOperation_UnmapSlave,
+                                 reinterpret_cast<void*>(mBase), mRxSize, 0);
+            svcCloseHandle(mRxHandle);
+        }
+        std::free(mRwBacking);
+        std::free(mRxBacking);
+    }
+    if (mReservation != nullptr) {
+        virtmemLock();
+        virtmemRemoveReservation(static_cast<VirtmemReservation*>(mReservation));
+        virtmemUnlock();
+    }
+    if (mOwnsTlsSlot) {
+        auto& desc = ActivePluginTls();
+        std::lock_guard<std::mutex> lock(desc.Mutex);
+        desc.Active = false;
+        desc.InitData.clear();
+        ++desc.Generation;
+        gActivePluginTlsGen.store(desc.Generation, std::memory_order_release);
+        mOwnsTlsSlot = false;
+    }
+    mBase = 0U;
+    mReservation = nullptr;
+    mRxBacking = nullptr;
+    mRwBacking = nullptr;
+    mRxSize = 0U;
+    mRwSize = 0U;
+    mRxHandle = 0U;
+    mRwHandle = 0U;
+    mUsedProcessCodeMem = false;
+    mMappingMode = "unloaded";
+    mSymTabCopy.clear();
+    mStrTabCopy.clear();
+    mLayout = SwitchElfLayout{};
+}
+
+void* SwitchElfModule::FindSymbol(std::string_view symbolName) const noexcept {
+    if (mBase == 0U || mSymTabCopy.empty() || mStrTabCopy.empty()) {
+        return nullptr;
+    }
+    const uintptr_t addr = LookupExportFromTables(
+        mSymTabCopy, mLayout.SymEnt, mStrTabCopy, mLayout.TotalMemorySize, mBase, symbolName);
+    return reinterpret_cast<void*>(addr);
+}
+#endif
+
+} // namespace Sm3dlNativeGame
