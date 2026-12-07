@@ -139,11 +139,33 @@ def write_icon_and_title(out: Path) -> None:
     image.resize((256, 256), Image.LANCZOS).save(out / "icon.jpg", quality=92)
 
 
-def _verify_supported_hashes(code_hash: str, exheader_hash: str) -> dict:
+def release_regions_from_smdh(smdh: bytes) -> str:
+    """The regions the game's icon data (SMDH) names, for a clearer message about versions."""
+    if smdh[:4] != b"SMDH" or len(smdh) < 0x201C:
+        return ""
+    flags = int.from_bytes(smdh[0x2018:0x201C], "little")
+    if flags == 0x7FFFFFFF:
+        return "region free"
+    names = [name for bit, name in ((0, "Japan"), (1, "North America"), (2, "Europe"), (3, "Australia"),
+                                    (4, "China"), (5, "Korea"), (6, "Taiwan")) if flags & (1 << bit)]
+    return ", ".join(names)
+
+
+def release_regions(out: Path) -> str:
+    """The regions the game's icon data (SMDH) names, for a clearer message about versions."""
+    try:
+        return release_regions_from_smdh((out / "exefs" / "icon").read_bytes())
+    except OSError:
+        return ""
+
+
+def _verify_supported_hashes(code_hash: str, exheader_hash: str, regions: str = "") -> dict:
     supported = json.loads((HERE / "supported.json").read_text())["versions"]
     match = [v for v in supported if v["code_sha256"] == code_hash and v["exheader_sha256"] == exheader_hash]
     if not match:
-        raise SystemExit(f"this game version is not supported yet (code.bin sha256 {code_hash});\n"
+        which = f"the release for {regions}" if regions else "this release"
+        raise SystemExit(f"this copy of the game is {which}, which is not supported yet "
+                         f"(code.bin sha256 {code_hash});\n"
                          "supported: " + "; ".join(v["name"] for v in supported))
     return match[0]
 
@@ -170,7 +192,9 @@ def check_only(dump: Path) -> int:
         icon_path = dump / "exefs" / "icon"
         if not icon_path.is_file():
             raise SystemExit("the dump has no ExeFS icon file (exefs/icon)")
-        _check_icon_smdh(icon_path.read_bytes())
+        icon_bytes = icon_path.read_bytes()
+        _check_icon_smdh(icon_bytes)
+        regions = release_regions_from_smdh(icon_bytes)
         code_hash = sha256(dump / "code.bin")
         exheader_hash = sha256(dump / "exheader.bin")
     else:
@@ -204,12 +228,13 @@ def check_only(dump: Path) -> int:
                 if icon_bytes is None:
                     raise SystemExit("the dump has no ExeFS icon file (exefs/icon)")
                 _check_icon_smdh(icon_bytes)
+                regions = release_regions_from_smdh(icon_bytes)
                 code_hash = hashlib.sha256(code_bytes).hexdigest()
                 exheader_hash = hashlib.sha256(exheader_bytes).hexdigest()
         except ctr_rom.CtrRomError as error:
             raise SystemExit(f"cannot read {dump}: {error}\n(the kit needs a decrypted .3ds, .cci, .cia "
                              "or .cxi; see kit/README.md)")
-    match = _verify_supported_hashes(code_hash, exheader_hash)
+    match = _verify_supported_hashes(code_hash, exheader_hash, regions)
     print(f"dump check ok: {match['name']}")
     return 0
 
@@ -320,7 +345,7 @@ def main() -> int:
                              "or .cxi; see kit/README.md)")
     code, exheader = sha256(out / "code.bin"), sha256(out / "exheader.bin")
     try:
-        match = _verify_supported_hashes(code, exheader)
+        match = _verify_supported_hashes(code, exheader, release_regions(out))
     except SystemExit:
         shutil.rmtree(out, ignore_errors=True)
         raise

@@ -61,7 +61,20 @@ if [ -d "$DEPS/imgui" ]; then
   )
 fi
 
-cmake -S "$REPO" -B "$W/build" -G Ninja \
+# The archive is published: source paths in the objects (__FILE__ in asserts and logs) are
+# recorded relative to the repository, so no path of the machine that built it is in them.
+# They go in through CFLAGS/CXXFLAGS (CMake adds them to CMAKE_<LANG>_FLAGS on the first
+# configure): the top-level CMakeLists.txt sets the Switch build's CMAKE_<LANG>_FLAGS_RELEASE
+# itself, so flags given as -DCMAKE_<LANG>_FLAGS_RELEASE never reach a compile (the first try,
+# 7ca2f966, left 39 of this machine's paths in the archive). Only this build gets the mapping:
+# the kit's game build keeps its paths (its program never leaves the player's computer, and
+# -ffile-prefix-map also maps the profile's paths).
+PREFIX_MAP="-ffile-prefix-map=$REPO=src -ffile-prefix-map=$DEPS=deps -ffile-prefix-map=$W=build"
+# A work folder configured without the mapping keeps its cached flags: configure it from the start.
+if [ -f "$W/build/CMakeCache.txt" ] && ! grep "^CMAKE_CXX_FLAGS:" "$W/build/CMakeCache.txt" | grep -F -q -- "-ffile-prefix-map=$REPO=src"; then
+  rm -f "$W/build/CMakeCache.txt"
+fi
+CFLAGS="$PREFIX_MAP" CXXFLAGS="$PREFIX_MAP" cmake -S "$REPO" -B "$W/build" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \

@@ -50,6 +50,19 @@ You can pass a custom output folder as a second argument (`kit\build.cmd "C:\gam
 To limit parallel compiler jobs, set `JOBS` before running (`JOBS=8 kit/build.sh ...` on Linux/macOS,
 or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
+## How long it takes
+
+- **The first time only:** devkitPro's toolchain and the build container are downloaded and
+  prepared (about 1 GB; a few minutes on a fast connection).
+- **The build:** most of the time is compiling the translated game code, about 6,200 CPU-seconds
+  (measured on a laptop: 22 minutes with 5 parallel jobs): roughly 26 minutes with 4 jobs, 13 with
+  8, 7 with 16 and 4 with 32 (the longest single file takes about 2.5 minutes). The kit runs one job per CPU thread but at most one per 1.5 GB of memory, so a machine with
+  8 GB of memory runs about 4 to 5 jobs whatever its number of threads. The port's own part is
+  downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release has it) add about
+  a third.
+- **Updates:** the kit keeps its work folder (`out/.work`); a newer version of this repository
+  recompiles only what changed, often a few minutes.
+
 ## What the kit does
 
 The kit first checks that your dump is decrypted and supported before downloading anything, then on
@@ -85,6 +98,9 @@ Menu (see "Playing").
 
 - Start the Homebrew Menu from a game's title override (hold R while starting any game): the
   port needs full memory, which the album's applet mode does not provide.
+- After you choose the port, the screen stays black for a few seconds while the Homebrew Menu reads
+  the program (about 100 MB) from the SD card; the port's loading screen appears as soon as it
+  starts and shows each step.
 - The first time each shader is needed the console compiles it and keeps it on the card
   (`switch/sm3dl/shadercache/compiled/`); while it compiles (a fraction of a second) that object
   is not drawn yet. The first minutes of a new area can show this; later runs read the shaders
@@ -110,23 +126,43 @@ Rows marked as acting at the next start take effect when the game is started aga
 
 ## Troubleshooting
 
-- **"This dump is encrypted"** — The kit has no keys and cannot decrypt dumps. Re-dump your own
-  cartridge or installed title decrypted (for example GodMode9's *"Dump Cart (decrypted)"* or
-  *"Build CIA (decrypted)"*).
-- **"This game version is not supported yet"** — Check `kit/supported.json` for the currently
-  supported region(s) (the European release at first).
-- **Docker / Podman not running or Windows containers** — Start Docker Desktop (or
-  `podman machine start` on macOS) before running the kit. On Windows, Docker Desktop must be set
-  to **Linux containers** (right-click the Docker tray icon if it is in Windows containers mode).
-- **Compilation killed mid-build (out of memory)** — Give Docker Desktop / Podman at least 8 GB of
-  memory in its settings, or reduce parallel jobs (`JOBS=2 kit/build.sh ...` /
-  `$env:JOBS = "2"; kit\build.cmd ...`). Full compiler output is saved in `out/.work/build.log`.
-- **"Full memory mode required" on the Switch** — You opened the Homebrew Menu from the Album
-  (applet mode). Return to the HOME Menu, **hold R while starting any installed game**, and launch
-  the port from there.
-- **"Missing game files in `sdmc:/switch/sm3dl/`"** — Copy the entire `out/sd/switch` folder
-  (not only `sm3dl.nro`) onto your SD card so `sm3dl/game/` and `sm3dl/resources.o2r` are next to
-  `sm3dl/sm3dl.nro`.
+What the kit prints, and what to do:
+
+- **"the kit needs podman or docker"**: install one of them (Docker Desktop on Windows and macOS).
+- **"... is installed, but its daemon/machine is not running"**: start Docker Desktop, or run
+  `podman machine start` on macOS and Windows.
+- **"only N GB free where the output goes"**: free some space, or give a second argument with a
+  folder on another disk: `kit/build.sh "your game.3ds" /path/with/space`.
+- **"this .cia is encrypted"** or another "encrypted" message: the kit needs a decrypted dump;
+  dump the cartridge again with the decrypted option (see "What you need").
+- **"... is a compressed archive; extract it first"**: unpack the `.zip`/`.7z` and give the kit
+  the `.3ds`, `.cci`, `.cia` or `.cxi` inside.
+- **"this copy of the game is ..., which is not supported yet"**: only the release named in
+  `supported.json` works for now.
+- **"Could not download PGO profile archive"**: check the internet connection and run the same
+  command again; the kit keeps what it already did.
+- **"profile: made with GCC ..., but this toolchain has GCC ..."**: devkitPro updated its
+  compiler after this version of the repository; get the newest version of the repository. With
+  `KIT_ALLOW_NO_PROFILE=1` the build works, but the game code runs about half as fast.
+- **The build stops with "Killed" or "out of memory"**: run it again with fewer jobs, for example
+  `JOBS=2 kit/build.sh "your game.3ds"` (in PowerShell: `$env:JOBS = "2"; kit\build.cmd "your
+  game.3ds"`). On macOS and Windows, also give the Docker or podman virtual machine more memory
+  (8 GB or more).
+- **On the Switch, the port closes or stops during its start**: start the Homebrew Menu through a
+  game's title override (hold R while starting a game), not from the album, which gives programs
+  less memory than the port needs.
+
+## Known issues
+
+- **The first minutes of each new area:** objects can appear a moment late while the console
+  compiles their shaders for the first time; this happens once per shader (see "Playing").
+- **Only the European release** of the game is supported for now.
+- **Full memory is needed:** start the Homebrew Menu from a game's title override, not from the
+  album.
+- **One picture of a dark streak** (Mario's shadow running down a wall at some edges) is the
+  game's own and shows on the 3DS too.
+- The port has been tested in an emulator and on one console so far: please report anything that
+  looks, sounds or plays wrong, with the logs (below).
 
 ## Reporting problems
 

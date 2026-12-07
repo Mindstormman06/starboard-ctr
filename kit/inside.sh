@@ -31,7 +31,11 @@ valid_profile_bundle() {
   [ -d "$1/gcda" ] && [ -f "$1/hot-functions.txt" ] && compgen -G "$1/gcda/*.gcda" > /dev/null
 }
 
-PGO_URL="" PGO_SHA256="" PGO_GEN_SHA256=""
+PGO_URL="" PGO_SHA256="" PGO_GEN_SHA256="" PGO_GCC=""
+# The compiler the profile and the prebuilt runtime must have been made with: GCC's counter files
+# do not apply across compiler versions, and the toolchain image is brought up to date when built.
+GCC_NOW=$(aarch64-none-elf-gcc -dumpfullversion 2>/dev/null || true)
+GXX_NOW=$(aarch64-none-elf-g++ --version 2>/dev/null | head -n 1 || true)
 if [ -f "$REPO/kit/profile/profile.json" ]; then
   mapfile -t _pgo_meta < <(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
 import json, sys
@@ -39,11 +43,13 @@ d = json.load(open(sys.argv[1], encoding="utf-8"))
 print(d.get("archive_url", ""))
 print(d.get("archive_sha256", ""))
 print(d.get("generated_sha256", ""))
+print(d.get("gcc_version", ""))
 PY
   )
   PGO_URL=${_pgo_meta[0]:-}
   PGO_SHA256=${_pgo_meta[1]:-}
   PGO_GEN_SHA256=${_pgo_meta[2]:-}
+  PGO_GCC=${_pgo_meta[3]:-}
 fi
 
 PROFILE_BUNDLE=""
@@ -171,7 +177,9 @@ fi
 # The profile: only for generated C++ identical to the training build's.
 PROFILE_ARGS=(-DSM3DL_WHOLE_AOT_PROFILE_MODE=none)
 actual=$(python3 -I "$REPO/kit/generated_digest.py" "$W/cpp")
-if [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GEN_SHA256" = "$actual" ]; then
+PGO_GCC_OK=1
+[ -n "$PGO_GCC" ] && [ "$PGO_GCC" != "$GCC_NOW" ] && PGO_GCC_OK=0
+if [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GEN_SHA256" = "$actual" ] && [ "$PGO_GCC_OK" = 1 ]; then
   # GCC names each .gcda after its object's path in the build folder ('/' -> '#').
   rm -rf "$W/profile"; mkdir -p "$W/profile"
   prefix="CMakeFiles#sm3dl_native_whole_aot.dir#$(printf '%s' "${W#/}/cpp" | tr '/' '#')#"
@@ -194,6 +202,12 @@ elif [ "${KIT_ALLOW_NO_PROFILE:-0}" = "1" ]; then
   fi
   echo "none" > "$W/profile.sha256"
   echo "  profile: not applied (generated $actual); building without PGO (slower game code)"
+elif [ "$PGO_GCC_OK" = 0 ]; then
+  echo "profile: made with GCC $PGO_GCC, but this toolchain has GCC $GCC_NOW (devkitPro updated it)." >&2
+  echo "The profile does not apply to another compiler version, and the game code would be about" >&2
+  echo "twice as slow without it. Use a newer version of this repository (with a profile for this" >&2
+  echo "compiler), or set KIT_ALLOW_NO_PROFILE=1 to build without it." >&2
+  exit 1
 else
   echo "profile: does NOT match this translation (expected $PGO_GEN_SHA256, got $actual)." >&2
   echo "The game code would be about twice as slow without it. Use the supported game version and" >&2
@@ -203,13 +217,13 @@ fi
 
 step "4/7 Preparing the Switch runtime"
 EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
-HOST_CXX_VER=$(aarch64-none-elf-g++ -dumpversion 2>/dev/null || true)
 verify_prebuilt_dir() {
-  python3 -I - "$1" "$EXPECTED_FP" "${PREBUILT_IGNORE_FINGERPRINT:-0}" "$HOST_CXX_VER" <<'PY'
-import json, re, sys
+  python3 -I - "$1" "$EXPECTED_FP" "${PREBUILT_IGNORE_FINGERPRINT:-0}" "$GXX_NOW" <<'PY'
+import json, sys
 from pathlib import Path
 
-root, expected_fp, ignore_fp, host_ver = Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "1", sys.argv[4]
+root, expected_fp, ignore_fp = Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "1"
+compiler_now = sys.argv[4]
 manifest_path = root / "manifest.json"
 if not manifest_path.is_file():
     raise SystemExit(1)
@@ -221,12 +235,10 @@ if m.get("format") != "sm3dl_switch_prebuilt_runtime_v1":
     raise SystemExit(1)
 if not ignore_fp and m.get("runtime_fingerprint") != expected_fp:
     raise SystemExit(1)
-if not ignore_fp and host_ver:
-    man_ver_str = m.get("compiler_version", "")
-    mv = re.search(r"(\d+\.\d+)", man_ver_str)
-    hv = re.search(r"(\d+\.\d+)", host_ver)
-    if mv and hv and mv.group(1) != hv.group(1):
-        raise SystemExit(1)
+# Made with another compiler version (the toolchain image is brought up to date when built):
+# build the runtime from source instead of linking objects of two compilers.
+if m.get("compiler_version") and compiler_now and m["compiler_version"] != compiler_now:
+    raise SystemExit(1)
 if not (root / m.get("unwind_obj", "")).is_file():
     raise SystemExit(1)
 libs = m.get("libraries", [])
@@ -246,7 +258,7 @@ elif [ -n "${PREBUILT_DIR:-}" ]; then
     PREBUILT="$PREBUILT_DIR"
     echo "  Using local prebuilt Switch runtime: $PREBUILT"
   else
-    echo "  Local PREBUILT_DIR does not match this runtime revision; building from source."
+    echo "  Local PREBUILT_DIR does not match this runtime revision or compiler; building from source."
   fi
 else
   if verify_prebuilt_dir "$W/prebuilt"; then
@@ -344,7 +356,18 @@ mkdir -p "$W/build/sem_registro_a32"
 printf '%s\n' "$BUILD_MODE" > "$W/build/.sm3dl-build-mode"
 
 # The homebrew menu shows this version: the source commit names the code a tester built.
-VERSION="0.1.0-$(git -c safe.directory='*' -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
+# The source commit: from git, or (a ZIP downloaded from GitHub has no .git) from kit/source-commit,
+# which git archive fills in through export-subst (.gitattributes).
+COMMIT=$(git -c safe.directory='*' -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || true)
+if [ -z "$COMMIT" ]; then
+  # Filled in only in an archive made by git; otherwise it still reads $Format:%h$.
+  SOURCE_COMMIT=$(head -n 1 "$REPO/kit/source-commit" 2>/dev/null || true)
+  case "$SOURCE_COMMIT" in
+    *Format*) ;;
+    *) COMMIT=$(printf '%s' "$SOURCE_COMMIT" | tr -cd '0-9a-f' | cut -c1-7) ;;
+  esac
+fi
+VERSION="0.1.0-${COMMIT:-local}"
 COMMON_CMAKE=(
   -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake"
   -DCMAKE_BUILD_TYPE=Release
@@ -419,6 +442,8 @@ step "7/7 Making the SD card folder"
 D=$OUT/sd/switch/sm3dl
 mkdir -p "$D/game/exefs" "$D/config" "$D/savedata" "$D/logs" "$D/shadercache"
 install -m 0644 "$W/build/sm3dl_native_game.nro" "$D/sm3dl.nro"
+# The version (also in the Homebrew Menu); the game writes it into boot-status.txt, which bug reports carry.
+printf '%s\n' "$VERSION" > "$D/version.txt"
 for f in code.bin exheader.bin romfs.bin; do
   cmp -s "$W/game/$f" "$D/game/$f" || install -m 0644 "$W/game/$f" "$D/game/$f"
 done
