@@ -6,7 +6,23 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DUMP=$1; OUT=${2%/}; OUT=${OUT:-/}; JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
-ASM_MODE=${WHOLE_AOT_ASM_MODE:-none}
+ASM_MODE_ENV=${WHOLE_AOT_ASM_MODE:-}
+PGO_DEFAULT_ASM_MODE="none"
+if [ -f "$REPO/kit/profile/profile.json" ]; then
+  PGO_DEFAULT_ASM_MODE=$(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
+import json, sys
+opts = json.load(open(sys.argv[1], encoding="utf-8")).get("generator_options", [])
+mode = "none"
+for i, opt in enumerate(opts):
+    if opt == "--aarch64-asm-mode" and i + 1 < len(opts):
+        mode = str(opts[i + 1])
+    elif opt.startswith("--aarch64-asm-mode="):
+        mode = opt.split("=", 1)[1]
+print(mode)
+PY
+  )
+fi
+ASM_MODE=${ASM_MODE_ENV:-$PGO_DEFAULT_ASM_MODE}
 case "$ASM_MODE" in
   none|cold|all) ;;
   *) echo "unsupported WHOLE_AOT_ASM_MODE=$ASM_MODE (expected none, cold, or all)" >&2; exit 2 ;;
@@ -79,6 +95,10 @@ if [ "$ASM_MODE" != "all" ]; then
   PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
   rm -f "$W/.profile-bundle.path"
 fi
+if [ "$ASM_MODE" = "cold" ] && [ -z "$PROFILE_BUNDLE" ]; then
+  echo "  note: WHOLE_AOT_ASM_MODE=cold requires hot-functions.txt from the profile bundle; using C++ shards"
+  ASM_MODE="none"
+fi
 
 # The options of the training build the profile was made with (kit/profile/profile.json).
 mapfile -t GEN_OPTIONS < <(python3 -I - "$REPO/kit/profile/profile.json" "$PROFILE_BUNDLE" "$ASM_MODE" "$HOT_SHARDS_OVERRIDE" "$MAX_HOT_FNS_OVERRIDE" <<'PY'
@@ -89,12 +109,29 @@ out = []
 i = 0
 while i < len(opts):
     opt = opts[i]
-    if (not bundle or asm_mode == "all") and opt in ("--hot-functions", "--hot-shards"):
+    if opt == "--aarch64-asm-mode":
         i += 2
         continue
-    if opt == "--hot-shards" and hot_shards_ov:
-        out.extend(["--hot-shards", hot_shards_ov])
+    if opt.startswith("--aarch64-asm-mode="):
+        i += 1
+        continue
+    if (not bundle or asm_mode == "all") and opt in ("--hot-functions", "--hot-shards", "--max-hot-functions"):
         i += 2
+        continue
+    if (not bundle or asm_mode == "all") and opt.startswith(("--hot-functions=", "--hot-shards=", "--max-hot-functions=")):
+        i += 1
+        continue
+    if hot_shards_ov and opt == "--hot-shards":
+        i += 2
+        continue
+    if hot_shards_ov and opt.startswith("--hot-shards="):
+        i += 1
+        continue
+    if max_hot_ov and opt == "--max-hot-functions":
+        i += 2
+        continue
+    if max_hot_ov and opt.startswith("--max-hot-functions="):
+        i += 1
         continue
     if bundle and opt == "kit/profile/hot-functions.txt":
         out.append(f"{bundle}/hot-functions.txt")
@@ -103,6 +140,8 @@ while i < len(opts):
     i += 1
 if asm_mode != "none":
     out.extend(["--aarch64-asm-mode", asm_mode])
+if hot_shards_ov and bundle and asm_mode != "all":
+    out.extend(["--hot-shards", hot_shards_ov])
 if max_hot_ov and bundle and asm_mode != "all":
     out.extend(["--max-hot-functions", max_hot_ov])
 print("\n".join(out))
@@ -152,8 +191,15 @@ if [ "$ASM_MODE" = "all" ]; then
   fi
   echo "asm-all" > "$W/profile.sha256"
   echo "  mode: direct AArch64 assembly (all shards .S; PGO not used)"
-elif [ "$ASM_MODE" = "cold" ] && [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GCC_OK" = 1 ] && \
-     [ -z "$HOT_SHARDS_OVERRIDE" ] && [ -z "$MAX_HOT_FNS_OVERRIDE" ] && \
+elif [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GEN_SHA256" = "$actual" ] && [ "$PGO_GCC_OK" = 1 ]; then
+  stage_pgo_profile
+  if [ "$ASM_MODE" = "cold" ]; then
+    echo "  profile: matches this game version and hybrid generator ($(ls "$W/profile" | wc -l) files; cold shards .S)"
+  else
+    echo "  profile: matches this game version and generator ($(ls "$W/profile" | wc -l) files)"
+  fi
+elif [ "$ASM_MODE" = "cold" ] && [ "$PGO_DEFAULT_ASM_MODE" = "none" ] && [ -n "$PROFILE_BUNDLE" ] && \
+     [ "$PGO_GCC_OK" = 1 ] && [ -z "$HOT_SHARDS_OVERRIDE" ] && [ -z "$MAX_HOT_FNS_OVERRIDE" ] && \
      [ -n "$PGO_CODE_SHA256" ] && \
      [ "$(sha256sum "$W/game/code.bin" | awk '{print $1}')" = "$PGO_CODE_SHA256" ] && \
      [ "$(sha256sum "$W/aot_program.json" | awk '{print $1}')" = "$PGO_PROG_SHA256" ] && \
@@ -165,10 +211,7 @@ elif [ "$ASM_MODE" = "cold" ] && { [ -n "$HOT_SHARDS_OVERRIDE" ] || [ -n "$MAX_H
     touch "$W/cpp/"*
   fi
   echo "none" > "$W/profile.sha256"
-  echo "  mode: custom hot-shard sizing + direct AArch64 .S cold shards (building without s2 PGO)"
-elif [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GEN_SHA256" = "$actual" ] && [ "$PGO_GCC_OK" = 1 ]; then
-  stage_pgo_profile
-  echo "  profile: matches this game version and generator ($(ls "$W/profile" | wc -l) files)"
+  echo "  mode: custom hot-shard sizing + direct AArch64 .S cold shards (building without PGO)"
 elif [ "${KIT_ALLOW_NO_PROFILE:-0}" = "1" ]; then
   if [ -f "$W/profile.sha256" ] && [ "$(cat "$W/profile.sha256")" != "none" ]; then
     touch "$W/cpp/"*

@@ -1680,6 +1680,120 @@ class PluginModeTests(unittest.TestCase):
                 self.assertIn(token, res.stderr)
                 self.assertFalse(out_dir.exists(), f"{extra_env} should fail before creating out dir")
 
+    def test_inside_sh_profile_json_asm_mode_and_gen_options(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fake_repo = tmp / "repo"
+            (fake_repo / "kit" / "profile").mkdir(parents=True)
+            a32 = fake_repo / "tools" / "sm3dl" / "native_a32_runtime"
+            a32.mkdir(parents=True)
+            shutil.copy2(KIT_DIR / "inside.sh", fake_repo / "kit" / "inside.sh")
+            (fake_repo / "kit" / "inside.sh").chmod(0o755)
+
+            # 1. Invalid --aarch64-asm-mode inside profile.json is rejected early before OUT exists.
+            (fake_repo / "kit" / "profile" / "profile.json").write_text(
+                json.dumps({"generator_options": ["--shards", "256", "--aarch64-asm-mode", "bogus"]}),
+                encoding="utf-8",
+            )
+            bad_out = tmp / "out_bad"
+            r_bad = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(bad_out)],
+                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_bad.returncode, 2, r_bad.stdout + r_bad.stderr)
+            self.assertIn("WHOLE_AOT_ASM_MODE=bogus", r_bad.stderr)
+            self.assertFalse(bad_out.exists())
+
+            # 2. Stub pipeline up through generate_whole_aot_cpp.py to inspect resolved GEN_OPTIONS.
+            (fake_repo / "kit" / "extract_dump.py").write_text(
+                "import pathlib, sys\n"
+                "d = pathlib.Path(sys.argv[2]); d.mkdir(parents=True, exist_ok=True)\n"
+                "(d / 'code.bin').write_bytes(b'CODE'); (d / 'exheader.bin').write_bytes(b'EXH')\n",
+                encoding="utf-8",
+            )
+            (a32 / "discover_functions.py").write_text(
+                "import pathlib, sys\n"
+                "for i, a in enumerate(sys.argv):\n"
+                "    if a in ('--output', '--program-output', '--selection-output'):\n"
+                "        pathlib.Path(sys.argv[i + 1]).write_text('{}', encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            bundle_dir = tmp / "fake_bundle"
+            bundle_dir.mkdir()
+            (bundle_dir / "hot-functions.txt").write_text("0x00100000 100\n", encoding="utf-8")
+            (fake_repo / "kit" / "fetch-release-files.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "printf '%s' \"${FAKE_BUNDLE:-}\" > \"$4\"\n",
+                encoding="utf-8",
+            )
+            (fake_repo / "kit" / "fetch-release-files.sh").chmod(0o755)
+            args_log = tmp / "gen_args.json"
+            (a32 / "generate_whole_aot_cpp.py").write_text(
+                f"import json, sys\n"
+                f"open({str(args_log)!r}, 'w', encoding='utf-8').write(json.dumps(sys.argv[1:]))\n"
+                f"sys.exit(42)\n",
+                encoding="utf-8",
+            )
+            (fake_repo / "kit" / "profile" / "profile.json").write_text(
+                json.dumps({
+                    "generator_options": [
+                        "--shards", "256",
+                        "--hot-functions", "kit/profile/hot-functions.txt",
+                        "--hot-shards", "16",
+                        "--max-hot-functions", "500",
+                        "--aarch64-asm-mode", "cold",
+                    ]
+                }),
+                encoding="utf-8",
+            )
+
+            def run_gen(case_name: str, extra_env: dict[str, str]) -> list[str]:
+                args_log.unlink(missing_ok=True)
+                res = subprocess.run(
+                    ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(tmp / f"out_{case_name}")],
+                    env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp), "JOBS": "2", **extra_env},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 42, f"{case_name}: {res.stdout}{res.stderr}")
+                return json.loads(args_log.read_text(encoding="utf-8"))
+
+            # Default s3 profile with bundle: deduplicated --aarch64-asm-mode cold + rewritten hot-functions.
+            argv_default = run_gen("s3_default", {"FAKE_BUNDLE": str(bundle_dir)})
+            self.assertEqual(argv_default.count("--aarch64-asm-mode"), 1, argv_default)
+            self.assertEqual(argv_default[argv_default.index("--aarch64-asm-mode") + 1], "cold")
+            self.assertEqual(argv_default[argv_default.index("--hot-functions") + 1], f"{bundle_dir}/hot-functions.txt")
+            self.assertEqual(argv_default[argv_default.index("--hot-shards") + 1], "16")
+            self.assertEqual(argv_default[argv_default.index("--max-hot-functions") + 1], "500")
+
+            # Overrides replace without duplicating.
+            argv_ov = run_gen("s3_override", {
+                "FAKE_BUNDLE": str(bundle_dir),
+                "WHOLE_AOT_HOT_SHARDS": "8",
+                "WHOLE_AOT_MAX_HOT_FUNCTIONS": "200",
+            })
+            self.assertEqual(argv_ov.count("--hot-shards"), 1, argv_ov)
+            self.assertEqual(argv_ov[argv_ov.index("--hot-shards") + 1], "8")
+            self.assertEqual(argv_ov.count("--max-hot-functions"), 1, argv_ov)
+            self.assertEqual(argv_ov[argv_ov.index("--max-hot-functions") + 1], "200")
+
+            # WHOLE_AOT_ASM_MODE=all strips hot-function options and emits --aarch64-asm-mode all once.
+            argv_all = run_gen("s3_all", {"FAKE_BUNDLE": str(bundle_dir), "WHOLE_AOT_ASM_MODE": "all"})
+            self.assertEqual(argv_all.count("--aarch64-asm-mode"), 1, argv_all)
+            self.assertEqual(argv_all[argv_all.index("--aarch64-asm-mode") + 1], "all")
+            for stripped in ("--hot-functions", "--hot-shards", "--max-hot-functions"):
+                self.assertNotIn(stripped, argv_all)
+
+            # s3 profile without profile bundle gracefully falls back to all-C++ (no --aarch64-asm-mode cold).
+            argv_nobundle = run_gen("s3_nobundle", {"FAKE_BUNDLE": ""})
+            for stripped in ("--aarch64-asm-mode", "--hot-functions", "--hot-shards", "--max-hot-functions"):
+                self.assertNotIn(stripped, argv_nobundle)
+
 
 if __name__ == "__main__":
     unittest.main()
