@@ -84,7 +84,7 @@ PY
       echo "  Reusing unpacked local PGO profile archive."
     else
       rm -rf "$w/pgo-profile.tmp"; mkdir -p "$w/pgo-profile.tmp"
-      if zstd -d -c "$PROFILE_ARCHIVE" | tar -C "$w/pgo-profile.tmp" -xf - && valid_profile_bundle "$w/pgo-profile.tmp"; then
+      if zstd -d -c "$PROFILE_ARCHIVE" | tar -C "$w/pgo-profile.tmp" -m -xf - && valid_profile_bundle "$w/pgo-profile.tmp"; then
         printf '%s\n' "$arch_sha" > "$w/pgo-profile.tmp/.archive-sha256"
         rm -rf "$w/pgo-profile"; mv "$w/pgo-profile.tmp" "$w/pgo-profile"
         profile_bundle="$w/pgo-profile"
@@ -142,7 +142,7 @@ PY
       fi
       if [ "$pgo_fetch_ok" = "1" ]; then
         rm -rf "$w/pgo-profile.tmp"; mkdir -p "$w/pgo-profile.tmp"
-        if zstd -d -c "$w/pgo-profile.tar.zst" | tar -C "$w/pgo-profile.tmp" -xf - && \
+        if zstd -d -c "$w/pgo-profile.tar.zst" | tar -C "$w/pgo-profile.tmp" -m -xf - && \
            valid_profile_bundle "$w/pgo-profile.tmp"; then
           sha256sum "$w/pgo-profile.tar.zst" | awk '{print $1}' > "$w/pgo-profile.tmp/.archive-sha256"
           rm -rf "$w/pgo-profile"; mv "$w/pgo-profile.tmp" "$w/pgo-profile"
@@ -254,7 +254,7 @@ PY
       fi
       if [ "$fetch_ok" = "1" ]; then
         rm -rf "$w/prebuilt.tmp"; mkdir -p "$w/prebuilt.tmp"
-        if zstd -d -c "$w/prebuilt.tar.zst" | tar -C "$w/prebuilt.tmp" -xf - && \
+        if zstd -d -c "$w/prebuilt.tar.zst" | tar -C "$w/prebuilt.tmp" -m -xf - && \
            verify_prebuilt_dir "$w/prebuilt.tmp" "$expected_fp" "$gxx_now"; then
           sha256sum "$w/prebuilt.tar.zst" | awk '{print $1}' > "$w/prebuilt.tmp/.archive-sha256"
           rm -rf "$w/prebuilt"; mv "$w/prebuilt.tmp" "$w/prebuilt"

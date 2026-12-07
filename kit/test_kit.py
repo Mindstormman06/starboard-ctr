@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -341,6 +342,30 @@ class ExtractDumpTests(unittest.TestCase):
             self.assertEqual(self._run_extract_with_supported(cxi_path, out, code, exheader), 0)
             self.assertFalse(sentinel.exists())
             self.assertEqual((out / "romfs.bin").read_bytes(), romfs2)
+
+    def test_extract_dump_handles_read_only_source_directory(self) -> None:
+        if not self.has_pil:
+            self.skipTest("Pillow (PIL) not installed in host Python; run inside sm3dl-kit:2")
+        code, exheader, romfs, icon = self._make_inputs()
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            dump_dir = tmp / "ro_dump"
+            (dump_dir / "exefs").mkdir(parents=True)
+            (dump_dir / "code.bin").write_bytes(code)
+            (dump_dir / "exheader.bin").write_bytes(exheader)
+            (dump_dir / "romfs.bin").write_bytes(romfs)
+            (dump_dir / "exefs" / "icon").write_bytes(icon)
+            os.chmod(dump_dir / "exefs" / "icon", 0o444)
+            os.chmod(dump_dir / "exefs", 0o555)
+            out = tmp / "extracted"
+            try:
+                self.assertEqual(self._run_extract_with_supported(dump_dir, out, code, exheader), 0)
+                # Ensure extracted exefs/ stayed writable so a subsequent re-extraction can replace it.
+                (out / ".extract-stamp.json").unlink()
+                self.assertEqual(self._run_extract_with_supported(dump_dir, out, code, exheader), 0)
+            finally:
+                os.chmod(dump_dir / "exefs", 0o755)
+                os.chmod(dump_dir / "exefs" / "icon", 0o644)
 
 
 class KitHelperTests(unittest.TestCase):
@@ -1122,12 +1147,17 @@ class FetchReleaseFilesTests(unittest.TestCase):
             expected_fp = "a" * 64
             gxx_now = "aarch64-none-elf-g++ (devkitA64 release 30) 16.1.0"
 
-            def make_prebuilt_archive(name: str, marker: bytes, *, compiler: str = gxx_now) -> tuple[Path, str]:
+            def make_prebuilt_archive(
+                name: str, marker: bytes, *, compiler: str = gxx_now, old_mtime: int | None = None
+            ) -> tuple[Path, str]:
                 src = tmp / f"src_{name}"
                 (src / "obj").mkdir(parents=True)
                 (src / "lib").mkdir(parents=True)
                 (src / "obj" / "unwind-dw2-nogcs.o").write_bytes(b"OBJ")
-                (src / "lib" / "libtest.a").write_bytes(marker)
+                lib_path = src / "lib" / "libtest.a"
+                lib_path.write_bytes(marker)
+                if old_mtime is not None:
+                    os.utime(lib_path, (old_mtime, old_mtime))
                 manifest = {
                     "format": "sm3dl_switch_prebuilt_runtime_v1",
                     "runtime_fingerprint": expected_fp,
@@ -1140,7 +1170,7 @@ class FetchReleaseFilesTests(unittest.TestCase):
                 return arch, self._make_tar_zst(src, arch)
 
             _, sha1 = make_prebuilt_archive("prebuilt-v1.tar.zst", b"LIB_V1")
-            _, sha2 = make_prebuilt_archive("prebuilt-v2.tar.zst", b"LIB_V2")
+            _, sha2 = make_prebuilt_archive("prebuilt-v2.tar.zst", b"LIB_V2", old_mtime=1577836800)
             _, sha_old_gcc = make_prebuilt_archive(
                 "prebuilt-oldgcc.tar.zst",
                 b"LIB_OLD",
@@ -1178,13 +1208,17 @@ class FetchReleaseFilesTests(unittest.TestCase):
                 self.assertIn("Reusing cached prebuilt Switch runtime.", r2.stdout)
                 self.assertEqual(reqs, [], "second run must not re-download cached prebuilt runtime")
 
-                # 3. Changed sha256: triggers a fresh download and updates cached prebuilt runtime.
+                # 3. Changed sha256: triggers a fresh download, updates cached prebuilt runtime,
+                #    and refreshes unpacked mtimes (tar -m) so Ninja always relinks even if the
+                #    archive was built before the user's previous local build.
                 write_prebuilt_json(f"{base_url}/prebuilt-v2.tar.zst", sha2)
                 r3 = self._run_fetch(["prebuilt", str(fake_repo), str(w_ok), expected_fp, gxx_now, str(res_file)])
                 self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
                 self.assertIn("Verified prebuilt Switch runtime.", r3.stdout)
                 self.assertEqual(reqs, ["/prebuilt-v2.tar.zst"])
-                self.assertEqual((w_ok / "prebuilt" / "lib" / "libtest.a").read_bytes(), b"LIB_V2")
+                lib_v2 = w_ok / "prebuilt" / "lib" / "libtest.a"
+                self.assertEqual(lib_v2.read_bytes(), b"LIB_V2")
+                self.assertGreater(lib_v2.stat().st_mtime, 1700000000)
 
                 # 4. Wrong SHA-256: refused, falls back cleanly, nothing left behind.
                 w_bad = tmp / "w_bad"

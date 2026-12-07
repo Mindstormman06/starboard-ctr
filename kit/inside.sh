@@ -140,6 +140,16 @@ if [ -d "$W/build" ] && [ "$(cat "$W/build/.sm3dl-build-mode" 2>/dev/null || tru
 fi
 mkdir -p "$W/build/sem_registro_a32"
 printf '%s\n' "$BUILD_MODE" > "$W/build/.sm3dl-build-mode"
+if [ -n "$PREBUILT" ]; then
+  PREBUILT_ID=$(printf '%s\n' "$PREBUILT" | cat - "$PREBUILT/manifest.json" | sha256sum | awk '{print $1}')
+  if [ -f "$W/prebuilt.id" ] && [ "$(cat "$W/prebuilt.id" 2>/dev/null || true)" != "$PREBUILT_ID" ]; then
+    rm -rf "$W/build/CMakeFiles/sm3dl_native_game.dir" \
+      "$W/build/sm3dl_native_game.elf" "$W/build/sm3dl_native_game.nro"
+  fi
+  printf '%s\n' "$PREBUILT_ID" > "$W/prebuilt.id"
+else
+  rm -f "$W/prebuilt.id"
+fi
 
 # The homebrew menu shows this version: the source commit names the code a tester built.
 # The source commit: from git, or (a ZIP downloaded from GitHub has no .git) from kit/source-commit,

@@ -329,7 +329,10 @@ def main() -> int:
         out.mkdir(parents=True)
         for name in ("code.bin", "exheader.bin", "romfs.bin"):
             shutil.copyfile(dump / name, out / name)
-        shutil.copytree(dump / "exefs", out / "exefs")
+        (out / "exefs").mkdir()
+        for child in sorted((dump / "exefs").iterdir()):
+            if child.is_file():
+                shutil.copyfile(child, out / "exefs" / child.name)
     else:
         try:
             with dump.open("rb") as stream:
