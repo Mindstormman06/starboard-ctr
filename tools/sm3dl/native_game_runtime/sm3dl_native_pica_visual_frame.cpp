@@ -8613,16 +8613,23 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
             ++unmatched;
             const auto& draw = current.Draws[currentIndex];
             const bool mova = draw.VertexShader.TemporalProgram && draw.VertexShader.TemporalProgram->UsesAddressRegister;
+            // The camera carry's conditions (BuildVisualUnmatchedCarry): an unpaired draw is carried
+            // with the camera only with a known transform layout, on a world layer, into the
+            // upper picture; otherwise it moves 30 times a second (B48).
+            const bool carryLayout = CarryLayout(draw) != nullptr;
+            const bool carryWorld = CarryWorldLayer(draw);
+            const bool carryTop = draw.State.Framebuffer.ColorPhysicalAddress == current.TopTransfer.InputPhysicalAddress;
             std::fprintf(unmatchedDump,
                          "unmatched %llu cur=%zu layer=%d vkey=%016llx fkey=%016llx vertices=%u blend=%d "
-                         "mova=%d stencil=%d\n",
+                         "mova=%d stencil=%d carry_layout=%d carry_world=%d carry_top=%d\n",
                          static_cast<unsigned long long>(current.Sequence), currentIndex,
                          static_cast<int>(draw.Composition.Layer),
                          static_cast<unsigned long long>(draw.VertexShader.StateKey),
                          static_cast<unsigned long long>(draw.FragmentShader.StateKey),
                          static_cast<unsigned>(draw.VertexCount),
                          static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
-                         mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0);
+                         mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0,
+                         carryLayout ? 1 : 0, carryWorld ? 1 : 0, carryTop ? 1 : 0);
             // Draws of the previous frame with the same programs and vertex
             // count: what differs (the reason the tiers found no partner).
             size_t candidates = 0, sameStructure = 0, sameStructureFree = 0, samePipelineFree = 0;
