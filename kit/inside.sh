@@ -561,8 +561,15 @@ printf '%s\n' "$VERSION" > "$D/version.txt"
   echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if [ "${HOST_AOT_VALID:-0}" = "1" ]; then
     echo "game code: host-native Rust translator (sm3dl-aot-gen), object files; HOST_RUST_AOT=0 / WHOLE_AOT_RUST=0 builds the older path"
+    echo "translator: sm3dl-aot-gen run on the host, sha256 ${SM3DL_HOST_AOT_GEN_SHA256:-unknown}"
   elif [ -n "${RUST_AOT_GEN:-}" ]; then
     echo "game code: Rust translator (sm3dl-aot-gen), object files; WHOLE_AOT_RUST=0 builds the older path"
+    # which copy was used: a newer translator in the repository is not used while the prebuilt runtime bundles one
+    _gen_from="the repository"
+    case "$RUST_AOT_GEN" in /opt/*) _gen_from="the kit image" ;; esac
+    if [ -n "${PREBUILT:-}" ]; then case "$RUST_AOT_GEN" in "$PREBUILT"/*) _gen_from="the prebuilt runtime" ;; esac; fi
+    [ "$RUST_AOT_GEN" = "${SM3DL_AOT_GEN:-}" ] && _gen_from="SM3DL_AOT_GEN"
+    echo "translator: sm3dl-aot-gen from $_gen_from, sha256 $(sha256sum "$RUST_AOT_GEN" | awk '{print $1}')"
   else
     case "$ASM_MODE" in
       all) echo "game code: Python translator, AArch64 assembly (WHOLE_AOT_ASM_MODE=all$( [ "${ASM_DEBUG:-}" = 1 ] && echo ', ASM_DEBUG=1'))" ;;

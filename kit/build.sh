@@ -223,6 +223,7 @@ fi
 # emulation on Apple Silicon!) into $OUT/.work/cpp before invoking the container.
 # Set HOST_RUST_AOT=0 or WHOLE_AOT_RUST=0 to disable.
 HOST_AOT_CODE_SHA256=""
+HOST_AOT_GEN_SHA256=""
 if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
    [ "${ASM_DEBUG:-}" != "1" ] && [ -z "${SM3DL_AOT_SAMPLE_PROFILE:-}" ] && \
    { [ -z "${WHOLE_AOT_ASM_MODE:-}" ] || [ "${WHOLE_AOT_ASM_MODE}" = "all" ]; }; then
@@ -270,6 +271,8 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
       else
         HOST_AOT_CODE_SHA256=$(shasum -a 256 "$_host_code" | awk '{print $1}')
       fi
+      # which translator binary made these shards, for logs/build-info.txt
+      HOST_AOT_GEN_SHA256=$( { sha256sum "$_host_aot_bin" 2>/dev/null || shasum -a 256 "$_host_aot_bin"; } | awk '{print $1}')
     else
       echo "Note: host-native Rust AOT pre-pass failed; falling back to container step." >&2
     fi
@@ -299,6 +302,7 @@ RUN_CMD=(
   -e KIT_RUST_TOOLS="${KIT_RUST_TOOLS:-}"
   -e WHOLE_AOT_SHARDS="${WHOLE_AOT_SHARDS:-}"
   -e SM3DL_HOST_AOT_CODE_SHA256="${HOST_AOT_CODE_SHA256}"
+  -e SM3DL_HOST_AOT_GEN_SHA256="${HOST_AOT_GEN_SHA256}"
   -e ASM_DEBUG="${ASM_DEBUG:-}"
   -e WHOLE_AOT_HOT_SHARDS="${WHOLE_AOT_HOT_SHARDS:-}"
   -e WHOLE_AOT_MAX_HOT_FUNCTIONS="${WHOLE_AOT_MAX_HOT_FUNCTIONS:-}"
