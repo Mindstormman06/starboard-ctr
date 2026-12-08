@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cfenv>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <limits>
 #include <mutex>
 #include <new>
+#include <type_traits>
 
 #if defined(__SWITCH__)
 #include <cxxabi.h>
@@ -745,7 +747,31 @@ PluginTlsDescriptor& ActivePluginTls() noexcept {
     return desc;
 }
 
-std::atomic<uint64_t> gActivePluginTlsGen{0U};
+struct SwitchPluginTlsFastSlot {
+    uint64_t Generation;
+    uint8_t* BasePtr;
+};
+static_assert(std::is_trivially_constructible_v<SwitchPluginTlsFastSlot>);
+static_assert(std::is_trivially_destructible_v<SwitchPluginTlsFastSlot>);
+static_assert(offsetof(SwitchPluginTlsFastSlot, Generation) == 0U);
+static_assert(offsetof(SwitchPluginTlsFastSlot, BasePtr) == 8U);
+
+} // namespace
+
+extern "C" {
+void* __aarch64_read_tp() noexcept;
+
+__attribute__((used, visibility("hidden")))
+alignas(8) std::atomic<uint64_t> gSwitchPluginActiveTlsGen{0U};
+
+__attribute__((used, visibility("hidden")))
+thread_local SwitchPluginTlsFastSlot gSwitchPluginTlsFastSlot{0U, nullptr};
+}
+static_assert(sizeof(gSwitchPluginActiveTlsGen) == 8U);
+static_assert(alignof(gSwitchPluginActiveTlsGen) == 8U);
+static_assert(std::atomic<uint64_t>::is_always_lock_free);
+
+namespace {
 
 struct ThreadPluginTlsBlock {
     static constexpr size_t kInlineCapacity = 4096U;
@@ -792,9 +818,20 @@ void RefreshThreadPluginTls(ThreadPluginTlsBlock& slot, uint64_t gen) noexcept {
 
 extern "C" __attribute__((used)) void* SwitchPluginReadTpImpl() noexcept {
     thread_local ThreadPluginTlsBlock slot{};
-    const uint64_t gen = gActivePluginTlsGen.load(std::memory_order_acquire);
+    const uint64_t gen = gSwitchPluginActiveTlsGen.load(std::memory_order_acquire);
     if (slot.Generation != gen || slot.BasePtr == nullptr) [[unlikely]] {
         RefreshThreadPluginTls(slot, gen);
+    }
+    // Verify libnx's ThreadVars TLS-TP slot at tpidrro_el0 + 504 matches the
+    // host __aarch64_read_tp() before arming the zero-spill assembly fast path.
+    const auto* tlsRegion = static_cast<const uint8_t*>(armGetTls());
+    void* tlsSlotTp = nullptr;
+    if (tlsRegion != nullptr) {
+        std::memcpy(&tlsSlotTp, tlsRegion + 504U, sizeof(tlsSlotTp));
+    }
+    if (tlsSlotTp != nullptr && tlsSlotTp == __aarch64_read_tp()) {
+        gSwitchPluginTlsFastSlot.Generation = slot.Generation;
+        gSwitchPluginTlsFastSlot.BasePtr = slot.BasePtr;
     }
     return slot.BasePtr;
 }
@@ -803,7 +840,11 @@ extern "C" void* SwitchPluginReadTpThunk() noexcept;
 
 // GCC -mtp=soft treats __aarch64_read_tp as a special runtime helper that
 // preserves x1-x15, x18, NZCV, and all SIMD/FP registers (only x0, x16, x17,
-// and LR may be clobbered). Wrap the C++ helper in a full register-saving thunk.
+// and LR may be clobbered). Fast path loads this thread's cached plugin TLS
+// base from the host ThreadVars TLS-TP slot (tpidrro_el0 + 504) using only
+// x0/x16/x17 with zero stack traffic and zero NZCV modification (eor+cbnz);
+// cold path (once per thread per plugin load) saves all registers and calls
+// SwitchPluginReadTpImpl.
 __asm__(
     ".text\n"
     ".align 2\n"
@@ -811,6 +852,20 @@ __asm__(
     ".hidden SwitchPluginReadTpThunk\n"
     ".type SwitchPluginReadTpThunk, %function\n"
     "SwitchPluginReadTpThunk:\n"
+    "    mrs  x16, tpidrro_el0\n"
+    "    ldr  x16, [x16, #504]\n"
+    "    cbz  x16, .L_switch_plugin_tp_slow\n"
+    "    add  x16, x16, #:tprel_hi12:gSwitchPluginTlsFastSlot, lsl #12\n"
+    "    add  x16, x16, #:tprel_lo12_nc:gSwitchPluginTlsFastSlot\n"
+    "    ldp  x17, x0, [x16]\n"
+    "    cbz  x0, .L_switch_plugin_tp_slow\n"
+    "    adrp x16, gSwitchPluginActiveTlsGen\n"
+    "    add  x16, x16, :lo12:gSwitchPluginActiveTlsGen\n"
+    "    ldar x16, [x16]\n"
+    "    eor  x16, x16, x17\n"
+    "    cbnz x16, .L_switch_plugin_tp_slow\n"
+    "    ret\n"
+    ".L_switch_plugin_tp_slow:\n"
     "    sub sp, sp, #688\n"
     "    stp x29, x30, [sp, #0]\n"
     "    mov x29, sp\n"
@@ -1056,7 +1111,7 @@ bool SwitchElfModule::MapAndFinalizeModule(SwitchElfLayout&& layout,
         desc.Align = layout.TlsAlign;
         desc.InitData = std::move(tlsInitData);
         ++desc.Generation;
-        gActivePluginTlsGen.store(desc.Generation, std::memory_order_release);
+        gSwitchPluginActiveTlsGen.store(desc.Generation, std::memory_order_release);
         acquiredTlsSlot = true;
     }
     auto releaseTlsSlot = [&]() {
@@ -1068,7 +1123,7 @@ bool SwitchElfModule::MapAndFinalizeModule(SwitchElfLayout&& layout,
         desc.Active = false;
         desc.InitData.clear();
         ++desc.Generation;
-        gActivePluginTlsGen.store(desc.Generation, std::memory_order_release);
+        gSwitchPluginActiveTlsGen.store(desc.Generation, std::memory_order_release);
         acquiredTlsSlot = false;
     };
 
@@ -1382,7 +1437,7 @@ void SwitchElfModule::Unload() noexcept {
         desc.Active = false;
         desc.InitData.clear();
         ++desc.Generation;
-        gActivePluginTlsGen.store(desc.Generation, std::memory_order_release);
+        gSwitchPluginActiveTlsGen.store(desc.Generation, std::memory_order_release);
         mOwnsTlsSlot = false;
     }
     mBase = 0U;

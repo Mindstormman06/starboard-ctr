@@ -2168,6 +2168,274 @@ int main() {
             SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
             SetSm3dlPicaVisualCarryParticlesOverride(-1);
         }
+
+        // --- B48 (00:07 UTC laptop task): Unknown-layer title world particles vs HUD 3D icons ---
+        // Every draw on the title has Composition.Layer == Unknown and donors have NO Hooks.Transform
+        // layout (camera measured strictly from c86-c92 camera-row donors). The same particle program
+        // (feeding r0.wzyx to c0-c3, reading c6 via a0 and c32+0..2 plus c32+4) draws both world
+        // particles and HUD 3D icons (clock, Star Medals). MatchParticleSceneProjection must carry
+        // world particles whose c0-c3 equals the donor's c86-c89 up to component permutation, while
+        // leaving HUD 3D icons (exact dumped c3 = {289.706, -1, 0, 0} or mismatched HUD perspective)
+        // and screen-space 1/120 effects untouched.
+        {
+            const auto swizDescWzyxSrc2 = [](uint32_t mask) -> uint32_t {
+                return (mask & 0xFU) | (0x1BU << 5U) | (0xE4U << 14U) | (0x1BU << 23U);
+            };
+            // Camera-row donor program with NO Hooks.Transform layout (reads c86-c92 directly).
+            auto rowDonorWords = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5AU, 0U, 1U),
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5BU, 0U, 2U),
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5CU, 0U, 3U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x56U, 16U, 1U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x57U, 16U, 2U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x58U, 16U, 3U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x59U, 16U, 4U),
+                kOpEnd << 26U,
+            });
+            auto rowDonorSwiz = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                swizDesc(0xFU), swizDesc(0x8U), swizDesc(0x4U), swizDesc(0x2U), swizDesc(0x1U),
+            });
+            auto rowDonorProg = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+            rowDonorProg->UsesWorldProjectionRows = true;
+            rowDonorProg->ProgramWords = rowDonorWords;
+            rowDonorProg->SwizzleWords = rowDonorSwiz;
+
+            // Title-style particle/HUD program:
+            //   - OutputSemantics[3] = {0, 3} (o0.w is clip w)
+            //   - Reads c6[a0.x] (low indexed base 6 with index 0 for whole batch)
+            //   - Reads c32[a0.x]..c34[a0.x] (matrix) and c36[a0.x] (extra row, mask 0x17)
+            //   - Projects r0.wzyx against c0-c3 (reversed component permutation {3, 2, 1, 0})
+            auto titleParticleWords = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                f1Addr(kOpMova, 0U, 0U, 0U, 0U, 1U),            // a0.x = v0.x (0 for batch)
+                f1Addr(kOpMov, 17U, 1U, 32U + 6U, 0U, 0U),      // r1 = c6[a0.x] (constant low indexed read)
+                f1Addr(kOpDp4, 16U, 1U, 32U + 32U, 1U, 1U),     // r0.x = dot(c32[a0.x], v1)
+                f1Addr(kOpDp4, 16U, 1U, 32U + 33U, 1U, 2U),     // r0.y = dot(c33[a0.x], v1)
+                f1Addr(kOpDp4, 16U, 1U, 32U + 34U, 1U, 3U),     // r0.z = dot(c34[a0.x], v1)
+                f1Addr(kOpMov, 16U, 0U, 32U + 4U, 0U, 4U),      // r0.w = c4.w (= 1.0)
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0U, 16U, 5U),      // o0.x = dot(c0, r0.wzyx)
+                f1Addr(kOpDp4, 0U, 0U, 32U + 1U, 16U, 6U),      // o0.y = dot(c1, r0.wzyx)
+                f1Addr(kOpDp4, 0U, 0U, 32U + 2U, 16U, 7U),      // o0.z = dot(c2, r0.wzyx)
+                f1Addr(kOpDp4, 0U, 0U, 32U + 3U, 16U, 8U),      // o0.w = dot(c3, r0.wzyx)
+                f1Addr(kOpMov, 1U, 1U, 32U + 36U, 0U, 0U),      // o1 = c36[a0.x] (base+4 extra row -> mask 0x17)
+                kOpEnd << 26U,
+            });
+            auto titleParticleSwiz = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                swizDesc(0xFU),
+                swizDesc(0x8U),
+                swizDesc(0x4U),
+                swizDesc(0x2U),
+                swizDesc(0x1U),
+                swizDescWzyxSrc2(0x8U),
+                swizDescWzyxSrc2(0x4U),
+                swizDescWzyxSrc2(0x2U),
+                swizDescWzyxSrc2(0x1U),
+            });
+            auto titleParticleProg = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+            titleParticleProg->UsesWorldProjectionRows = false;
+            titleParticleProg->ProgramWords = titleParticleWords;
+            titleParticleProg->SwizzleWords = titleParticleSwiz;
+            titleParticleProg->OutputSemantics[0] = {0U, 0U};
+            titleParticleProg->OutputSemantics[1] = {0U, 1U};
+            titleParticleProg->OutputSemantics[2] = {0U, 2U};
+            titleParticleProg->OutputSemantics[3] = {0U, 3U};
+
+            using Proj4 = std::array<std::array<float, 4>, 4>;
+            // Scene camera projection in standard (x, y, z, w) order (slight FOV shift prev -> cur).
+            const Proj4 sceneProjPrev{{{0.0F, 2.200000F, 0.0F, 0.0F},
+                                       {-1.320000F, 0.0F, 0.0F, 0.0F},
+                                       {0.0F, 0.0F, -1.001001F, -10.01001F},
+                                       {0.0F, 0.0F, -1.0F, 0.0F}}};
+            const Proj4 sceneProjCur{{{0.0F, 2.400000F, 0.0F, 0.0F},
+                                      {-1.440000F, 0.0F, 0.0F, 0.0F},
+                                      {0.0F, 0.0F, -1.001001F, -10.01001F},
+                                      {0.0F, 0.0F, -1.0F, 0.0F}}};
+            const auto permuteWzyx = [](const Proj4& p) -> Proj4 {
+                Proj4 out{};
+                for (size_t r = 0; r < 4U; ++r) {
+                    out[r] = {p[r][3], p[r][2], p[r][1], p[r][0]};
+                }
+                return out;
+            };
+            // Exact HUD 3D icon projection dumped from World 6-1 (clock, Star Medals): fixed HUD
+            // layout camera at z=+289.706 with fov=45 deg in (w, z, y, x) component order.
+            const Proj4 hudFixedCameraProj{{{0.0F, 0.0F, 2.41421F, 0.0F},
+                                            {0.0F, 0.0F, -0.0F, -1.44853F},
+                                            {-144.853F, 2.44853F, 0.0F, 0.0F},
+                                            {289.706F, -1.0F, 0.0F, 0.0F}}};
+            // Alternate fixed HUD perspective camera with c3_w = 0 but different FOV/near-far than scene.
+            const Proj4 hudOtherPerspProj{{{0.0F, 0.0F, 1.73205F, 0.0F},
+                                           {0.0F, 0.0F, 0.0F, -1.03923F},
+                                           {-1.0F, -1.01F, 0.0F, 0.0F},
+                                           {0.0F, -1.0F, 0.0F, 0.0F}}};
+            // Screen-space 2D orthographic (1/120).
+            const Proj4 screenOrthoProj{{{0.0F, 0.0F, 0.0F, 1.0F / 120.0F},
+                                         {0.0F, 0.0F, 1.0F / 200.0F, 0.0F},
+                                         {0.0F, -1.0F, 0.0F, 0.0F},
+                                         {1.0F, 0.0F, 0.0F, 0.0F}}};
+
+            const auto makeUnknownRowDonor = [&](uint64_t subId, uint32_t pieceIdx, const Rows3& viewRows,
+                                                 const Proj4& proj) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = subId;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::Unknown;
+                plan.Composition.TemporalIdentity = {300U + pieceIdx, 0x3000U + pieceIdx, 0x4000U, 1U, 1U};
+                plan.VertexShader.StateKey = 0xB48E0001ULL;
+                plan.FragmentShader.StateKey = 0xB48E0002ULL;
+                plan.VertexShader.TemporalProgram = rowDonorProg;
+                plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+                plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+                plan.VertexCount = 24U + pieceIdx;
+                auto& f = plan.VertexShader.Uniforms.Floats;
+                for (size_t r = 0; r < 4U; ++r) f[0x56U + r] = proj[r];
+                writeRows3(f, 0x5AU, viewRows);
+                return plan;
+            };
+
+            const auto makeTitleParticleDraw = [&](uint64_t subId, uint64_t vkey, const Proj4& c0c3,
+                                                   const Rows3& m0) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = subId;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::Unknown;
+                plan.VertexShader.StateKey = vkey;
+                plan.FragmentShader.StateKey = 0xB48F0099ULL;
+                plan.VertexShader.TemporalProgram = titleParticleProg;
+                plan.State.Framebuffer.ColorPhysicalAddress = kTopColor;
+                plan.State.Framebuffer.DepthPhysicalAddress = kTopColor + 0x100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+
+                struct QuadVert {
+                    float a0Idx;
+                    float pos[3];
+                };
+                Sm3dlPicaVulkanVertexBinding vb;
+                vb.Binding = 0U;
+                vb.ByteStride = sizeof(QuadVert);
+                vb.InputRate = Sm3dlPicaVertexInputRate::PerVertex;
+                vb.Bytes.resize(6U * sizeof(QuadVert));
+                for (size_t i = 0; i < 6U; ++i) {
+                    QuadVert v{};
+                    v.a0Idx = 0.0F;
+                    v.pos[0] = (i % 2U == 0U) ? -0.5F : 0.5F;
+                    v.pos[1] = (i % 3U == 0U) ? -0.5F : 0.5F;
+                    v.pos[2] = 0.0F;
+                    std::memcpy(vb.Bytes.data() + i * sizeof(QuadVert), &v, sizeof(QuadVert));
+                }
+                plan.VertexBindings.push_back(std::move(vb));
+                plan.VertexAttributes.push_back({0U, 0U, Sm3dlPicaVertexFormat::Float, 1U, 0U});
+                plan.VertexAttributes.push_back({1U, 0U, Sm3dlPicaVertexFormat::Float, 3U, 4U});
+                plan.VertexCount = 6U;
+
+                auto& f = plan.VertexShader.Uniforms.Floats;
+                for (size_t r = 0; r < 4U; ++r) f[r] = c0c3[r];
+                f[4] = {0.0F, 0.0F, 0.0F, 1.0F};
+                f[6] = {1.0F, 1.0F, 1.0F, 1.0F};
+                writeRows3(f, 32U, m0);
+                f[36] = {0.2F, 0.4F, 0.6F, 0.8F};  // extra row at base+4 (mask 0x17; untouched)
+                return plan;
+            };
+
+            const Rows3 worldP{{{1.0F, 0.0F, 0.0F, 1.5F}, {0.0F, 1.0F, 0.0F, 0.5F}, {0.0F, 0.0F, 1.0F, -9.0F}}};
+            const Rows3 hudIconMat{{{1.0F, 0.0F, 0.0F, -140.0F}, {0.0F, 1.0F, 0.0F, 90.0F}, {0.0F, 0.0F, 1.0F, 0.0F}}};
+            const Rows3 worldPCur = mulAffine(viewCur, worldP);
+            const Rows3 worldPPrev = mulAffine(viewPrev, worldP);
+
+            Sm3dlPicaVisualFrame prev, cur;
+            prev.Sequence = 901U;
+            cur.Sequence = 902U;
+            prev.TopTransfer.InputPhysicalAddress = kTopColor;
+            prev.TopTransfer.OutputPhysicalAddress = 0x1F000000U;
+            cur.TopTransfer.InputPhysicalAddress = kTopColor;
+            cur.TopTransfer.OutputPhysicalAddress = 0x1F000000U;
+            for (uint32_t i = 0; i < 3U; ++i) {
+                prev.Draws.push_back(makeUnknownRowDonor(310U + i, i, viewPrev, sceneProjPrev));
+                cur.Draws.push_back(makeUnknownRowDonor(320U + i, i, viewCur, sceneProjCur));
+            }
+            // Current unpaired draws on Unknown layer (distinct vkeys so all 4 are genuinely unpaired):
+            //   400 = world particle (permuted scene projection) -> MUST BE CARRIED
+            //   401 = HUD 3D icon (exact World 6-1 HUD camera c3={289.706,-1,0,0}) -> MUST BE SKIPPED
+            //   402 = HUD 3D icon (different perspective FOV/frustum) -> MUST BE SKIPPED
+            //   403 = screen-space 1/120 effect -> MUST BE SKIPPED
+            cur.Draws.push_back(makeTitleParticleDraw(400U, 0x4F045738F1B3B5E0ULL, permuteWzyx(sceneProjCur), worldPCur));
+            cur.Draws.push_back(makeTitleParticleDraw(401U, 0x4F045738F1B3B5E1ULL, hudFixedCameraProj, hudIconMat));
+            cur.Draws.push_back(makeTitleParticleDraw(402U, 0xE610D159DC16CC79ULL, hudOtherPerspProj, hudIconMat));
+            cur.Draws.push_back(makeTitleParticleDraw(403U, 0xE610D159DC16CC7AULL, screenOrthoProj, hudIconMat));
+            // Previous unpaired draws on Unknown layer (distinct vkeys so both are genuinely unpaired):
+            //   404 = world particle (permuted prev scene projection) -> MUST BE INSERTED & CARRIED
+            //   405 = HUD 3D icon (exact World 6-1 HUD camera) -> MUST NOT BE INSERTED
+            prev.Draws.push_back(makeTitleParticleDraw(404U, 0x4F045738F1B3B5E2ULL, permuteWzyx(sceneProjPrev), worldPPrev));
+            prev.Draws.push_back(makeTitleParticleDraw(405U, 0x4F045738F1B3B5E3ULL, hudFixedCameraProj, hudIconMat));
+
+            SetSm3dlPicaVisualCarryCameraRowsOverride(0);
+            SetSm3dlPicaVisualCarryParticlesOverride(1);
+            {
+                const Sm3dlPicaVisualTransitionOptions opts{.ExactStep = true, .CarryUnmatched = true};
+                Sm3dlPicaPreparedVisualTransition tr;
+                tr.SetOptions(opts);
+                Check(tr.Prepare(prev, cur), "B48 Unknown-layer particle vs HUD: transition prepares");
+                Check(tr.UnmatchedStats().UnmatchedCurrent == 4U && tr.UnmatchedStats().UnmatchedPrevious == 2U,
+                      "B48 Unknown-layer particle vs HUD: all 4 current and 2 previous particle/HUD draws are unpaired");
+                Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().CarriedCurrent == 1U &&
+                          tr.UnmatchedStats().InsertedPrevious == 1U,
+                      "B48 Unknown-layer particle vs HUD: carries only world particles, rejects all HUD & ortho draws");
+                Sm3dlPicaVisualFrameViewSample sample;
+                Check(tr.Sample(prev, cur, 0.5F, sample) && sample.Draws.size() == cur.Draws.size() + 1U,
+                      "B48 Unknown-layer particle vs HUD: sample inserts only previous world particle");
+
+                const auto midOf = [](const Rows3& a, const Rows3& b) -> Rows3 {
+                    Rows3 out{};
+                    for (size_t r = 0; r < 3U; ++r)
+                        for (size_t c = 0; c < 4U; ++c) out[r][c] = 0.5F * (a[r][c] + b[r][c]);
+                    return out;
+                };
+                const Rows3 expectCur = midOf(mulAffine(deltaForward, worldPCur), worldPCur);
+                const Rows3 expectPrev = midOf(worldPPrev, mulAffine(deltaBackward, worldPPrev));
+
+                bool okWorldCur = false, okWorldPrev = false;
+                bool okHudFixed = false, okHudOther = false, okOrtho = false, okNoHudInsert = true;
+                for (const auto& d : sample.Draws) {
+                    if (d.BasePlan->SubmissionId == 400U && d.VertexUniforms.has_value()) {
+                        const auto& fl = d.VertexUniforms->Floats;
+                        // Permuted c0[2] (scene y-focal) interpolates 2.2 -> 2.4 => 2.3 at alpha=0.5.
+                        okWorldCur = rowsNear(readRows3(fl, 32U), expectCur) &&
+                                     std::abs(fl[0][2] - 2.300000F) < 1.0e-3F &&
+                                     std::abs(fl[1][3] - (-1.380000F)) < 1.0e-3F &&
+                                     fl[36] == std::array<float, 4>{0.2F, 0.4F, 0.6F, 0.8F};
+                    } else if (d.BasePlan->SubmissionId == 404U && d.VertexUniforms.has_value()) {
+                        const auto& fl = d.VertexUniforms->Floats;
+                        okWorldPrev = rowsNear(readRows3(fl, 32U), expectPrev) &&
+                                      std::abs(fl[0][2] - 2.300000F) < 1.0e-3F &&
+                                      std::abs(fl[1][3] - (-1.380000F)) < 1.0e-3F;
+                    } else if (d.BasePlan->SubmissionId == 401U) {
+                        okHudFixed = !d.VertexUniforms.has_value();
+                    } else if (d.BasePlan->SubmissionId == 402U) {
+                        okHudOther = !d.VertexUniforms.has_value();
+                    } else if (d.BasePlan->SubmissionId == 403U) {
+                        okOrtho = !d.VertexUniforms.has_value();
+                    } else if (d.BasePlan->SubmissionId == 405U) {
+                        okNoHudInsert = false;
+                    }
+                }
+                Check(okWorldCur, "B48 Unknown-layer particle vs HUD: current permuted world particle carried + FOV blended");
+                Check(okWorldPrev, "B48 Unknown-layer particle vs HUD: previous permuted world particle inserted + carried");
+                Check(okHudFixed, "B48 Unknown-layer particle vs HUD: fixed HUD camera (c3={289.706,-1,0,0}) untouched");
+                Check(okHudOther, "B48 Unknown-layer particle vs HUD: mismatched HUD perspective frustum untouched");
+                Check(okOrtho, "B48 Unknown-layer particle vs HUD: screen-space 1/120 orthographic draw untouched");
+                Check(okNoHudInsert, "B48 Unknown-layer particle vs HUD: previous HUD 3D icon not inserted");
+            }
+            SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
+            SetSm3dlPicaVisualCarryParticlesOverride(-1);
+        }
     }
 
     if (gFailures == 0) std::printf("sm3dl_native_pica_weak_pairs_tests: all passed\n");

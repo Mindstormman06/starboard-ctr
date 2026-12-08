@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -674,29 +675,45 @@ void Apply(State& state, const Change& change) {
             const std::string url = state.Updater->ManifestUrl();
             SwitchUpdaterUiController* controller = state.Updater.get();
             std::atomic<bool>* cancelFlag = &state.UpdaterCancel;
-            state.UpdaterThread = std::thread([controller, url, cancelFlag]() {
-                SwitchReleaseManifest fetched{};
-                std::string err;
-                const bool ok = FetchSwitchReleaseManifestHttps(url, fetched, &err, cancelFlag);
-                controller->OnCheckCompleted(ok, fetched, err);
-            });
-            state.LogLines.push_back("check_updates=checking");
+            try {
+                state.UpdaterThread = std::thread([controller, url, cancelFlag]() {
+                    SwitchReleaseManifest fetched{};
+                    std::string err;
+                    const bool ok = FetchSwitchReleaseManifestHttps(url, fetched, &err, cancelFlag);
+                    controller->OnCheckCompleted(ok, fetched, err);
+                });
+                state.LogLines.push_back("check_updates=checking");
+            } catch (const std::exception& ex) {
+                controller->OnCheckCompleted(false, {}, std::string("could not start update thread: ") + ex.what());
+                state.LogLines.push_back("check_updates=thread_error");
+            } catch (...) {
+                controller->OnCheckCompleted(false, {}, "could not start update thread");
+                state.LogLines.push_back("check_updates=thread_error");
+            }
         } else if (action == SwitchUpdaterUiAction::StartDownloadAndInstall) {
             JoinUpdaterThread(state);
             state.UpdaterCancel.store(false, std::memory_order_release);
             const std::string nroPath = state.SelfNroPath;
             SwitchUpdaterUiController* controller = state.Updater.get();
             std::atomic<bool>* cancelFlag = &state.UpdaterCancel;
-            state.UpdaterThread = std::thread([controller, toInstall, nroPath, cancelFlag]() {
-                const auto onProgress = [](uint64_t downloaded, uint64_t total, void* user) {
-                    static_cast<SwitchUpdaterUiController*>(user)->OnDownloadProgress(downloaded, total);
-                };
-                std::string err;
-                const bool ok =
-                    DownloadAndInstallSwitchUpdateHttps(toInstall, nroPath, onProgress, controller, &err, cancelFlag);
-                controller->OnInstallCompleted(ok, err);
-            });
-            state.LogLines.push_back("check_updates=downloading_" + toInstall.Version);
+            try {
+                state.UpdaterThread = std::thread([controller, toInstall, nroPath, cancelFlag]() {
+                    const auto onProgress = [](uint64_t downloaded, uint64_t total, void* user) {
+                        static_cast<SwitchUpdaterUiController*>(user)->OnDownloadProgress(downloaded, total);
+                    };
+                    std::string err;
+                    const bool ok =
+                        DownloadAndInstallSwitchUpdateHttps(toInstall, nroPath, onProgress, controller, &err, cancelFlag);
+                    controller->OnInstallCompleted(ok, err);
+                });
+                state.LogLines.push_back("check_updates=downloading_" + toInstall.Version);
+            } catch (const std::exception& ex) {
+                controller->OnInstallCompleted(false, std::string("could not start download thread: ") + ex.what());
+                state.LogLines.push_back("check_updates=thread_error");
+            } catch (...) {
+                controller->OnInstallCompleted(false, "could not start download thread");
+                state.LogLines.push_back("check_updates=thread_error");
+            }
         } else if (action == SwitchUpdaterUiAction::RestartApp) {
             JoinUpdaterThread(state);
             std::string err;
