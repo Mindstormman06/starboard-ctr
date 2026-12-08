@@ -8984,6 +8984,8 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             }
             std::sort(renderedTargets.begin(), renderedTargets.end());
             renderedTargets.erase(std::unique(renderedTargets.begin(), renderedTargets.end()), renderedTargets.end());
+            // Address 0 means "no target" (a draw without a depth buffer): never a match.
+            if (!renderedTargets.empty() && renderedTargets.front() == 0U) renderedTargets.erase(renderedTargets.begin());
         }
         for (const auto& texture : draw.State.Textures) {
             if (texture.Enabled &&
