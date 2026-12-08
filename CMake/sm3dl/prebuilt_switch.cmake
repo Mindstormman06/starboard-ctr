@@ -40,6 +40,8 @@ option(SM3DL_WHOLE_AOT_LEAN_STATS
     "Compile out whole-AOT per-call statistics (summary-only counters)" ON)
 option(SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS
     "Generated blocks test for a block-entry hook" OFF)
+option(SM3DL_WHOLE_AOT_ASM_DEBUG
+    "Keep DWARF line info in the generated .S shards (-g; off: -g0, about 40% less assembly time)" OFF)
 set(SM3DL_WHOLE_AOT_PROFILE_MODE "none" CACHE STRING
     "Whole-AOT profile mode (none or use)")
 set(SM3DL_WHOLE_AOT_PROFILE_FILE "" CACHE PATH
@@ -335,6 +337,12 @@ if (_sm3dl_whole_aot_asm_shards)
     if (_sm3dl_asm_no_cpp)
         target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
             $<$<COMPILE_LANGUAGE:ASM>:-x;assembler>)
+    endif()
+    # The toolchain's CMAKE_ASM_FLAGS carry -g; the shards' DWARF line tables cost about 40% of their
+    # assembly time and are not in the NRO. Function symbols (sm3dl_afast_<guest pc>) stay in the .elf.
+    if (NOT SM3DL_WHOLE_AOT_ASM_DEBUG)
+        target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
+            $<$<COMPILE_LANGUAGE:ASM>:-g0>)
     endif()
     target_compile_definitions(sm3dl_native_whole_aot_asm PRIVATE
         SM3DL_NATIVE_GENERATED_WHOLE_AOT=1)

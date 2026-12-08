@@ -201,7 +201,7 @@ if [ "$ASM_MODE" = "all" ]; then
     touch "$W/cpp/"*
   fi
   echo "asm-all" > "$W/profile.sha256"
-  echo "  mode: direct AArch64 assembly (all shards .S; PGO not used)"
+  echo "  mode: direct AArch64 assembly (all shards .S; PGO not used; shard debug info $( [ "${ASM_DEBUG:-}" = 1 ] && echo on || echo 'off, ASM_DEBUG=1 keeps it' ))"
 elif [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GEN_SHA256" = "$actual" ] && [ "$PGO_GCC_OK" = 1 ]; then
   stage_pgo_profile
   if [ "$ASM_MODE" = "cold" ]; then
@@ -329,6 +329,7 @@ else
     -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake"
     -DCMAKE_BUILD_TYPE=Release
     -DSM3DL_WHOLE_AOT_LEAN_STATS=ON
+    -DSM3DL_WHOLE_AOT_ASM_DEBUG="$( [ "${ASM_DEBUG:-}" = 1 ] && echo ON || echo OFF )"
     -DSM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS=OFF
     "${PROFILE_ARGS[@]}"
     -DSM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES="$JOBS"

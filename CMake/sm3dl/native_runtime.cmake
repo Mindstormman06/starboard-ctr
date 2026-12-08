@@ -145,6 +145,8 @@ option(SM3DL_WHOLE_AOT_LEAN_STATS
 option(SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS
     "Generated blocks test for a block-entry hook. OFF for a title that installs none (three instructions less per block); the window then refuses to start a run that needs one (guest profiler, block trace, SM3DL hooks)"
     ON)
+option(SM3DL_WHOLE_AOT_ASM_DEBUG
+    "Keep DWARF line info in the generated .S shards (-g; off: -g0, about 40% less assembly time)" OFF)
 option(SM3DL_WHOLE_AOT_NATIVE_VFP_AARCH64
     "Regenerate whole-AOT C++ with native AArch64 VFP (generate_whole_aot_cpp.py --native-vfp-aarch64)" OFF)
 set(SM3DL_WHOLE_AOT_ORDER_FILE "" CACHE FILEPATH
@@ -605,6 +607,12 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             if (_sm3dl_asm_no_cpp)
                 target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
                     $<$<COMPILE_LANGUAGE:ASM>:-x;assembler>)
+            endif()
+            # The toolchain's CMAKE_ASM_FLAGS carry -g; the shards' DWARF line tables cost about 40% of their
+            # assembly time and are not in the NRO. Function symbols (sm3dl_afast_<guest pc>) stay in the .elf.
+            if (NOT SM3DL_WHOLE_AOT_ASM_DEBUG)
+                target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
+                    $<$<COMPILE_LANGUAGE:ASM>:-g0>)
             endif()
             if (SM3DL_WHOLE_AOT_LEAN_STATS)
                 target_compile_definitions(sm3dl_native_whole_aot_asm PRIVATE
