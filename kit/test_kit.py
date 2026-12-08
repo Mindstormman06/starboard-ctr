@@ -2167,6 +2167,39 @@ class PrebuiltKitSupportTests(unittest.TestCase):
             self.assertEqual(r_pb.returncode, 43, f"{r_pb.stdout}{r_pb.stderr}")
             self.assertTrue(rust_log.exists(), "must auto-discover $PREBUILT/bin/sm3dl-aot-gen")
 
+            # SM3DL_AOT_SAMPLE_PROFILE=1: old sm3dl-aot-gen (without --aot-sample-profile in --help)
+            # gracefully falls back to Python, while a Rust binary advertising --aot-sample-profile runs Rust!
+            py_log.unlink(missing_ok=True)
+            rust_log.unlink(missing_ok=True)
+            r_sp_old = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(tmp / "out_sp_old")],
+                env={**base_env, "SM3DL_AOT_SAMPLE_PROFILE": "1"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_sp_old.returncode, 42, f"{r_sp_old.stdout}{r_sp_old.stderr}")
+            self.assertFalse(rust_log.exists(), "old sm3dl-aot-gen lacking --aot-sample-profile must fall back")
+
+            fake_rust.write_text(
+                "#!/usr/bin/env bash\n"
+                'if [ "${1:-}" = "--help" ]; then echo "  --aot-sample-profile"; exit 0; fi\n'
+                f'python3 -c "import json,sys; open({str(rust_log)!r}, \'w\').write(json.dumps(sys.argv[1:]))" "$@"\n'
+                "exit 43\n",
+                encoding="utf-8",
+            )
+            fake_rust.chmod(0o755)
+            r_sp_new = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(tmp / "out_sp_new")],
+                env={**base_env, "SM3DL_AOT_SAMPLE_PROFILE": "1"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_sp_new.returncode, 43, f"{r_sp_new.stdout}{r_sp_new.stderr}")
+            sp_argv = json.loads(rust_log.read_text(encoding="utf-8"))
+            self.assertIn("--aot-sample-profile", sp_argv)
+
         for cmake_rel in ("CMake/sm3dl/prebuilt_switch.cmake", "CMake/sm3dl/native_runtime.cmake"):
             text = (REPO_DIR / cmake_rel).read_text(encoding="utf-8")
             self.assertIn("_sm3dl_direct_link_obj_shards", text, cmake_rel)

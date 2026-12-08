@@ -125,10 +125,14 @@ NRO_ICON="$REPO/res/switch/icon.jpg"
 AOT_DIR="$OUT_DIR/aot"
 mkdir -p "$AOT_DIR"
 SHARDS="${WHOLE_AOT_SHARDS:-16}"
-AOT_STAMP="$(hash_file "$AOT_BIN"):$(hash_file "$GAME_DIR/code.bin"):${SHARDS}:${ANY_TITLE:-0}"
+SAMPLE_PROF=0
+case "${SM3DL_AOT_SAMPLE_PROFILE:-}" in
+  1|true|TRUE|yes|YES|on|ON) SAMPLE_PROF=1; AOT_EXTRA_ARGS+=(--aot-sample-profile) ;;
+esac
+AOT_STAMP="$(hash_file "$AOT_BIN"):$(hash_file "$GAME_DIR/code.bin"):${SHARDS}:${ANY_TITLE:-0}:${SAMPLE_PROF}"
 if [ "${FORCE_AOT:-0}" = "1" ] || [ ! -f "$AOT_DIR/sm3dl_whole_aot_generated.cpp" ] || \
    [ "$(cat "$AOT_DIR/.dev-stamp" 2>/dev/null || true)" != "$AOT_STAMP" ]; then
-  echo "[+$(elapsed)] Emitting ELF64 .o shards natively ($HOST_CPUS host threads, $SHARDS shards)..."
+  echo "[+$(elapsed)] Emitting ELF64 .o shards natively ($HOST_CPUS host threads, $SHARDS shards, sample_profile=$SAMPLE_PROF)..."
   "$AOT_BIN" --code "$GAME_DIR/code.bin" --exheader "$GAME_DIR/exheader.bin" \
     --profile title --write-program-dir "$OUT_DIR" \
     --shards "$SHARDS" --jobs "$HOST_CPUS" \
