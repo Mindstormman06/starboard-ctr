@@ -12,36 +12,12 @@ What remains:
 |---|---|
 | `sm3dl_demo_host_{context,io,screenshot,window_timing}.{h,cpp}`, `sm3dl_demo_host_types.h` | The application host the game links (`sm3dl_native_application_host`): window, renderer, audio, framebuffer capture, frame timing and the host launch arguments (`Args`). |
 | `lighting_tables/sm3dl_pica_lighting_semantics.json` | Lighting semantics read by the asset tool's playable pack (`sm3dl_asset_tool/playable_pack.py`). |
-| `sm3dl_pica_trace_import.py` | Normalizes an Azahar PICA command-list trace into JSON. |
-| `sm3dl_pica_command_list_watchlist.py` | Builds Azahar memory-watch ranges from a PICA frame JSONL dump. |
-| `sm3dl_pica_light_origin_probe.py` | Diagnostic probe that traces observed PICA lighting state. |
 
 ## Deterministic renderer parity
 
 The game accepts a test-only input timeline together with a fixed time step;
 interactive runs keep keyboard/controller input and wall-clock timing.
 
-## Azahar PICA writer trace
-
-For trace-backed provenance of vertex-shader uniform uploads, generate Azahar
-memory-watch ranges from a frame JSONL dump:
-
-```powershell
-python .\tools\sm3dl\native_demo_host\sm3dl_pica_command_list_watchlist.py `
-  --input I:\sm3dl\captures\azahar_pica\sm3dl_pica_frame_000000.jsonl `
-  --output I:\sm3dl\captures\azahar_pica\derived\watch_addresses.txt `
-  --summary-out I:\sm3dl\captures\azahar_pica\derived\watch_addresses.summary.json
-```
-
-Use the watchlist with the dedicated Azahar Dynarmic writer hook, not the
-generic memory watchpoints:
-
-```powershell
-$env:SM3DL_PICA_WRITER_TRACE='1'
-$env:SM3DL_PICA_WRITER_TRACE_WATCHLIST='I:\sm3dl\captures\azahar_pica\derived\watch_addresses.txt'
-$env:SM3DL_PICA_WRITER_TRACE_OUTPUT='I:\sm3dl\captures\azahar_pica\derived\sm3dl_pica_writer_trace.csv'
-$env:SM3DL_PICA_WRITER_TRACE_MAX_ROWS='50000'
-```
-
-The resulting CSV gives the guest PC/LR/SP/R0-R12 context of the CPU writes
-that touch those command-list words.
+The Azahar PICA trace scripts (`sm3dl_pica_trace_import.py`, `sm3dl_pica_command_list_watchlist.py`,
+`sm3dl_pica_light_origin_probe.py`) were removed on 2026-12-08 (commit 9bc9ccce): nothing in the
+build or the tests used them. They are in the git history before that commit.
