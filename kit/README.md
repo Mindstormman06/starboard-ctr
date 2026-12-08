@@ -106,10 +106,13 @@ Menu (see "Playing").
   used for cold (unprofiled) shards while keeping hot shards at `-O3` with PGO (defaults to `Og`;
   set `none` to compile all shards at `-O3`).
 - `WHOLE_AOT_ASM_MODE=all|cold|none` — how the game code is built. `all` (the default): every game
-  function as direct AArch64 assembly (`.S`), about a minute, no profile download. `cold`: the
+  function as direct AArch64 assembly (`.S`), about half a minute, no profile download. `cold`: the
   profile's hot functions as C++ at `-O3` with PGO, the rest as `.S` (about 10 minutes). `none`: all
   game code as C++ (12 to 20 minutes, see `WHOLE_AOT_COLD_OPT_LEVEL`). The default is always the
   fastest build that runs the game as fast as the full C++ build; the others stay for comparison.
+- `ASM_DEBUG=1` — keep DWARF line information in the assembled game code (`-g`); without it (the
+  default, `-g0`) assembling takes about 40% less time. The NRO is the same either way; the line
+  information only helps map a crash address to a line of the generated `.S` in the `.elf`.
 - `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
   Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
 
