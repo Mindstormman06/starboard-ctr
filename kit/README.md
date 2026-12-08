@@ -236,3 +236,16 @@ What the kit prints, and what to do:
 Open an issue with the bug report template: the version from the Homebrew Menu, docked or
 handheld, and the files in `sdmc:/switch/sm3dl/logs/` with `sdmc:/switch/sm3dl/boot-status.txt`.
 Never attach game files or anything made from your dump.
+
+If the program stopped or crashed: the port writes `logs/hang.txt`, and Atmosphère may write a file to
+`sdmc:/atmosphere/crash_reports/`. Their code addresses only mean something with the build's
+`out/.work/build/sm3dl_native_game.elf`, which holds code made from your dump, so do not attach it; name
+the addresses on your computer instead and attach the result (names and addresses only):
+
+```bash
+python3 port/hang-symbols.py /path/to/card/switch/sm3dl/logs/hang.txt out/.work/build/sm3dl_native_game.elf > hang-named.txt
+```
+
+The ELF must come from the same build as the `sm3dl.nro` that ran, so keep the `out` folder of the
+build you play. A crash report is read the same way (add `--module NAME` if its program module is not
+named with `sm3dl`).
