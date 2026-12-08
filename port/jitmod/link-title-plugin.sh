@@ -200,42 +200,54 @@ PY
 fi
 
 # Partition generated shards into hot .cpp (< RESOLVED_COLD_START), cold .cpp
-# (>= RESOLVED_COLD_START), and direct AArch64 assembly .S shards, ordering hot
-# largest-first ahead of cold and asm so workers finish evenly.
+# (>= RESOLVED_COLD_START), direct AArch64 assembly .S shards, and pre-emitted
+# ELF64 .o shards (from sm3dl-aot-gen), ordering hot largest-first ahead of cold
+# and asm so workers finish evenly.
 SHARD_LIST="$WORK_DIR/shards.txt"
 HOT_SHARD_LIST="$WORK_DIR/shards_hot.txt"
 COLD_SHARD_LIST="$WORK_DIR/shards_cold.txt"
 ASM_SHARD_LIST="$WORK_DIR/shards_asm.txt"
-python3 - "$GEN_DIR" "$RESOLVED_COLD_START" "$SHARD_LIST" "$HOT_SHARD_LIST" "$COLD_SHARD_LIST" "$ASM_SHARD_LIST" <<'PY'
+OBJ_SHARD_LIST="$WORK_DIR/shards_obj.txt"
+python3 - "$GEN_DIR" "$RESOLVED_COLD_START" "$SHARD_LIST" "$HOT_SHARD_LIST" "$COLD_SHARD_LIST" "$ASM_SHARD_LIST" "$OBJ_SHARD_LIST" <<'PY'
 import re, sys
 from pathlib import Path
 gen_dir = Path(sys.argv[1])
 cold_start = int(sys.argv[2])
-all_out, hot_out, cold_out, asm_out = (Path(sys.argv[i]) for i in range(3, 7))
+all_out, hot_out, cold_out, asm_out, obj_out = (Path(sys.argv[i]) for i in range(3, 8))
 pat = re.compile(r"^sm3dl_whole_aot_shard_([0-9]+)\.cpp$")
-hot, cold, asm = [], [], []
+hot, cold, asm, objs = [], [], [], []
+for p in gen_dir.glob("sm3dl_whole_aot_shard_*.o"):
+    objs.append(p)
+obj_stems = {p.stem for p in objs}
 for p in gen_dir.glob("*.cpp"):
+    if p.stem in obj_stems:
+        continue
     m = pat.match(p.name)
     if cold_start > 0 and m and int(m.group(1)) >= cold_start:
         cold.append(p)
     else:
         hot.append(p)
 for p in gen_dir.glob("sm3dl_whole_aot_shard_*.S"):
+    if p.stem in obj_stems:
+        continue
     asm.append(p)
 hot.sort(key=lambda p: (-p.stat().st_size, p.name))
 cold.sort(key=lambda p: (-p.stat().st_size, p.name))
 asm.sort(key=lambda p: (-p.stat().st_size, p.name))
+objs.sort(key=lambda p: p.name)
 hot_out.write_text("\n".join(str(p) for p in hot) + ("\n" if hot else ""), encoding="utf-8")
 cold_out.write_text("\n".join(str(p) for p in cold) + ("\n" if cold else ""), encoding="utf-8")
 asm_out.write_text("\n".join(str(p) for p in asm) + ("\n" if asm else ""), encoding="utf-8")
+obj_out.write_text("\n".join(str(p) for p in objs) + ("\n" if objs else ""), encoding="utf-8")
 all_items = [("hot", p) for p in hot] + [("cold", p) for p in cold] + [("asm", p) for p in asm]
 all_out.write_text("\n".join(f"{tier}|{p}" for tier, p in all_items) + ("\n" if all_items else ""), encoding="utf-8")
 PY
 HOT_COUNT=$(wc -l < "$HOT_SHARD_LIST")
 COLD_COUNT=$(wc -l < "$COLD_SHARD_LIST")
 ASM_COUNT=$(wc -l < "$ASM_SHARD_LIST")
-SHARD_COUNT=$((HOT_COUNT + COLD_COUNT + ASM_COUNT))
-[ "$SHARD_COUNT" -gt 0 ] || { echo "no generated .cpp or .S files in $GEN_DIR" >&2; exit 1; }
+OBJ_COUNT=$(wc -l < "$OBJ_SHARD_LIST")
+SHARD_COUNT=$((HOT_COUNT + COLD_COUNT + ASM_COUNT + OBJ_COUNT))
+[ "$SHARD_COUNT" -gt 0 ] || { echo "no generated .cpp, .S, or .o files in $GEN_DIR" >&2; exit 1; }
 
 PGO_FLAGS=()
 if [ -n "$PGO_USE" ] && [ "$HOT_COUNT" -gt 0 ]; then
@@ -300,7 +312,7 @@ SUPPORT_SRCS=(
   "$REPO/tools/sm3dl/native_a32_runtime/sm3dl_native_a32_vfp_ops.cpp"
   "$REPO/tools/sm3dl/native_a32_runtime/upstream/recomp/a32_vfp_transport.cpp"
 )
-if [ "$ASM_COUNT" -gt 0 ]; then
+if [ "$ASM_COUNT" -gt 0 ] || [ "$OBJ_COUNT" -gt 0 ]; then
   SUPPORT_SRCS+=("$REPO/tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp")
 fi
 
@@ -343,7 +355,7 @@ KEY_FILES=(
 BUILD_KEY=$(
   {
     "$CXX" --version | head -n 1
-    printf '%s\n' "${BASE_FLAGS[@]}" "${SHARD_EXTRA_FLAGS[@]}" "${COLD_FLAGS[@]}" "${ASM_FLAGS[@]}" "${PGO_FLAGS[@]}" "$RESOLVED_COLD_START" "$USE_PCH" "$HOT_COUNT" "$COLD_COUNT" "$ASM_COUNT"
+    printf '%s\n' "${BASE_FLAGS[@]}" "${SHARD_EXTRA_FLAGS[@]}" "${COLD_FLAGS[@]}" "${ASM_FLAGS[@]}" "${PGO_FLAGS[@]}" "$RESOLVED_COLD_START" "$USE_PCH" "$HOT_COUNT" "$COLD_COUNT" "$ASM_COUNT" "$OBJ_COUNT"
     for kf in "${KEY_FILES[@]}"; do
       [ -f "$kf" ] && sha256sum "$kf"
     done
@@ -474,12 +486,14 @@ SH_HEAD
   printf ' -c "$src" -o "${base}.o"\nfi\n'
 } > "$COMPILE_ONE"
 
-if [ "$ASM_COUNT" -gt 0 ] || [ "$COLD_COUNT" -gt 0 ]; then
-  echo "Building $SHARD_COUNT generated unit(s) ($HOT_COUNT hot -${OPT_LEVEL}, $COLD_COUNT cold -${COLD_OPT_LEVEL}, $ASM_COUNT asm .S, pch=$USE_PCH) with $JOBS worker(s)..."
+if [ "$OBJ_COUNT" -gt 0 ] || [ "$ASM_COUNT" -gt 0 ] || [ "$COLD_COUNT" -gt 0 ]; then
+  echo "Building $SHARD_COUNT generated unit(s) ($HOT_COUNT hot -${OPT_LEVEL}, $COLD_COUNT cold -${COLD_OPT_LEVEL}, $ASM_COUNT asm .S, $OBJ_COUNT pre-emitted .o, pch=$USE_PCH) with $JOBS worker(s)..."
 else
   echo "Compiling $SHARD_COUNT generated C++ unit(s) (largest-first, pch=$USE_PCH) with $JOBS worker(s)..."
 fi
-tr '\n' '\0' < "$SHARD_LIST" | xargs -0 -P "$JOBS" -n 1 bash "$COMPILE_ONE"
+if [ -s "$SHARD_LIST" ]; then
+  tr '\n' '\0' < "$SHARD_LIST" | xargs -0 -P "$JOBS" -n 1 bash "$COMPILE_ONE"
+fi
 
 GEN_OBJS=()
 while IFS= read -r entry; do
@@ -490,6 +504,10 @@ while IFS= read -r entry; do
   base=${base%.S}
   GEN_OBJS+=("$WORK_DIR/obj/${base}.o")
 done < "$SHARD_LIST"
+while IFS= read -r obj; do
+  [ -n "$obj" ] || continue
+  GEN_OBJS+=("$obj")
+done < "$OBJ_SHARD_LIST"
 
 # 3. 4-byte zero terminator at end of .eh_frame for __register_frame_info.
 cat > "$WORK_DIR/eh_end.S" <<'ASM'

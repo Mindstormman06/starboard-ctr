@@ -357,17 +357,33 @@ if (_sm3dl_whole_aot_asm_shards)
     set(_sm3dl_whole_aot_asm_objects $<TARGET_OBJECTS:sm3dl_native_whole_aot_asm>)
 endif()
 
+file(GLOB _sm3dl_whole_aot_obj_shards CONFIGURE_DEPENDS
+    "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_shard_*.o")
+list(SORT _sm3dl_whole_aot_obj_shards)
 set(_sm3dl_whole_aot_extra_cpp)
 if (NOT _sm3dl_kit_support_bundled)
     list(APPEND _sm3dl_whole_aot_extra_cpp
         tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
+endif()
+if (_sm3dl_whole_aot_obj_shards)
+    list(LENGTH _sm3dl_whole_aot_obj_shards _sm3dl_obj_count)
+    message(STATUS
+        "Whole-AOT pre-emitted ELF64 objects: ${_sm3dl_obj_count} .o shard(s)")
+    set_source_files_properties(${_sm3dl_whole_aot_obj_shards} PROPERTIES
+        EXTERNAL_OBJECT TRUE
+        GENERATED TRUE)
+    if (NOT _sm3dl_prebuilt_asm_helpers_lib AND NOT _sm3dl_whole_aot_asm_shards)
+        list(APPEND _sm3dl_whole_aot_extra_cpp
+            tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
+    endif()
 endif()
 add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
     ${_sm3dl_whole_aot_generated_header}
     ${_sm3dl_whole_aot_hot_shards}
     ${_sm3dl_whole_aot_generated_source}
     ${_sm3dl_whole_aot_extra_cpp}
-    ${_sm3dl_whole_aot_asm_objects})
+    ${_sm3dl_whole_aot_asm_objects}
+    ${_sm3dl_whole_aot_obj_shards})
 if (TARGET sm3dl_native_whole_aot_cold_lib)
     target_link_libraries(sm3dl_native_whole_aot INTERFACE sm3dl_native_whole_aot_cold_lib)
 endif()
@@ -430,6 +446,11 @@ if (SM3DL_WHOLE_AOT_PCH AND _sm3dl_whole_aot_hot_shards AND
     if (NOT _sm3dl_kit_support_bundled)
         set_source_files_properties(
             tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
+            PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
+    endif()
+    if (_sm3dl_whole_aot_obj_shards AND NOT _sm3dl_prebuilt_asm_helpers_lib AND NOT _sm3dl_whole_aot_asm_shards)
+        set_source_files_properties(
+            tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp
             PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
     endif()
 endif()
@@ -521,7 +542,7 @@ target_link_options(sm3dl_native_game PRIVATE
     -Wl,--wrap=_malloc_r -Wl,--wrap=_memalign_r -Wl,--wrap=_free_r -Wl,--wrap=_realloc_r
     -Wl,--wrap=_calloc_r -Wl,--wrap=_malloc_usable_size_r)
 set(_sm3dl_prebuilt_link_libs ${_sm3dl_prebuilt_libs})
-if (_sm3dl_prebuilt_asm_helpers_lib AND _sm3dl_whole_aot_asm_shards)
+if (_sm3dl_prebuilt_asm_helpers_lib AND (_sm3dl_whole_aot_asm_shards OR _sm3dl_whole_aot_obj_shards))
     list(APPEND _sm3dl_prebuilt_link_libs "${_sm3dl_prebuilt_asm_helpers_lib}")
 endif()
 target_link_libraries(sm3dl_native_game PRIVATE
