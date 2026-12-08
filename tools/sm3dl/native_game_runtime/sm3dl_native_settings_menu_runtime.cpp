@@ -293,7 +293,10 @@ std::vector<Row> MakeRows() {
         // RigidMatrixBlendConfigured (built in since 2026-12-06).
         const auto text = ReadSetting("interp_rigid", "SM3DL_INTERP_RIGID");
         const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
-        rows.push_back(OnOff("interp_rigid", "Face fix when turning", Applies::Now, on, Ab::kRigid));
+        // "off" writes 0: with the file deleted the fix is on (the default), so the row
+        // could not turn it off for the next start (2026-12-08 fix).
+        rows.push_back(OnOff("interp_rigid", "Face fix when turning", Applies::Now, on, Ab::kRigid,
+                             std::string("0")));
     }
     {
         // B42: the texture scroll of the in-between pictures unwrapped (the
