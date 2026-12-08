@@ -105,6 +105,7 @@ class ShaderStore {
         ShaderStage Stage = ShaderStage::Vertex;
         uint64_t Key = 0;
         std::string Text;
+        bool Blocking = false; // a lookup waits for it: always compiled first
     };
     static void CompileWorkerEntry(void* self);
     bool mCompileEnabled = false;
@@ -113,6 +114,12 @@ class ShaderStore {
     // anything else (default) = such a draw is skipped until it is ready.
     bool mCompileAlwaysBlocks = false;
     bool mPendingUsesUber = false;
+    // config/shader_compile_order = "awaited" (opt-in, B50, 2026-12-08 19:37): the worker takes
+    // the queued stage that the most skipped draws have asked for (mAwaited, counted in
+    // TakeCompiled), so large surfaces appear before rare effects; otherwise first in,
+    // first out. A blocking request is always taken first.
+    bool mCompileMostAwaitedFirst = false;
+    std::unordered_map<uint64_t, uint32_t> mAwaited; // guarded by mJobMutex
     std::unordered_set<uint64_t> mCachedKeys; // shadercache/compiled at start, plus what this run wrote
     std::mutex mUamMutex;                     // UAM is not reentrant
     std::mutex mJobMutex;

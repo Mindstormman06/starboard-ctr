@@ -30,6 +30,7 @@ constexpr const char* kFastSwitchPath = "sdmc:/switch/sm3dl/config/shader_fast";
 constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/shadercache/failed";
 constexpr const char* kCompiledDirectory = "sdmc:/switch/sm3dl/shadercache/compiled";
 constexpr const char* kCompileSwitchPath = "sdmc:/switch/sm3dl/config/shader_compile";
+constexpr const char* kCompileOrderPath = "sdmc:/switch/sm3dl/config/shader_compile_order";
 
 std::string CompiledPath(uint64_t key) {
     char name[40];
@@ -158,6 +159,12 @@ bool ShaderStore::Init(Device& device) {
         mCompileAlwaysBlocks = word == "block";
         mPendingUsesUber = word == "uber";
     }
+    if (std::ifstream order(kCompileOrderPath); order) {
+        std::string word;
+        order >> word;
+        mCompileMostAwaitedFirst = word == "awaited";
+    }
+    Log("shaders: compile order %s", mCompileMostAwaitedFirst ? "most awaited first" : "first in, first out");
     if (mCompileEnabled) {
         std::error_code error;
         std::filesystem::create_directories(kCompiledDirectory, error);
@@ -273,12 +280,13 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
             std::unique_lock lock(mJobMutex);
             if (mCompileFailed.count(key) == 0U && mCompiledDone.count(key) == 0U) {
                 if (mQueued.insert(key).second) {
-                    mJobs.push_front({stage, key, std::string(text)});
+                    mJobs.push_front({stage, key, std::string(text), true});
                 } else {
                     // Already queued by a non-blocking lookup: move it to the front.
                     for (auto it = mJobs.begin(); it != mJobs.end(); ++it) {
                         if (it->Key == key) {
                             CompileJob job = std::move(*it);
+                            job.Blocking = true;
                             mJobs.erase(it);
                             mJobs.push_front(std::move(job));
                             break;
@@ -328,7 +336,11 @@ const DkShader* ShaderStore::TakeCompiled(uint64_t key, bool* failed) {
             return nullptr;
         }
         const auto done = mCompiledDone.find(key);
-        if (done == mCompiledDone.end()) return nullptr;
+        if (done == mCompiledDone.end()) {
+            // Still compiling or queued: one more draw waits for it.
+            if (mCompileMostAwaitedFirst) ++mAwaited[key];
+            return nullptr;
+        }
         dksh = std::move(done->second);
         mCompiledDone.erase(done);
         mQueued.erase(key);
@@ -389,14 +401,32 @@ void ShaderStore::CompileWorker() {
             std::unique_lock lock(mJobMutex);
             mJobReady.wait(lock, [this] { return mStopWorker || !mJobs.empty(); });
             if (mStopWorker) return;
-            job = std::move(mJobs.front());
-            mJobs.pop_front();
+            auto pick = mJobs.begin();
+            if (mCompileMostAwaitedFirst && !pick->Blocking) {
+                uint32_t best = 0;
+                for (auto it = mJobs.begin(); it != mJobs.end(); ++it) {
+                    if (it->Blocking) {
+                        pick = it;
+                        break;
+                    }
+                    const auto found = mAwaited.find(it->Key);
+                    const uint32_t count = found != mAwaited.end() ? found->second : 0U;
+                    if (count > best) {
+                        best = count;
+                        pick = it;
+                    }
+                }
+            }
+            job = std::move(*pick);
+            mJobs.erase(pick);
+            mAwaited.erase(job.Key);
         }
         std::vector<uint8_t> dksh;
         const bool compiled = CompileNow(job.Stage, job.Key, job.Text, dksh);
         if (compiled) WriteCompiled(job.Key, dksh);
         {
             std::lock_guard lock(mJobMutex);
+            mAwaited.erase(job.Key); // counts added while it compiled
             if (compiled) {
                 mCompiledDone.emplace(job.Key, std::move(dksh));
             } else {
