@@ -58,8 +58,8 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
   then the port's own translator (`sm3dl-aot-gen`, which comes with the downloaded runtime) finds the
   game's functions and translates them straight to AArch64 object files, which are linked with
   everything of the port itself, precompiled in the downloaded runtime.
-  This is the default because it runs the game as fast as the slow full build (measured in the
-  emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
+  This is the default because it runs the game at least as fast as the slow full build (measured
+  in the emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
   port's own part is downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release
   has it) add the runtime's compile time (about a third of the old full build).
 - **Slower options (same game, compiled through GCC):** `WHOLE_AOT_ASM_MODE=cold` compiles the code
