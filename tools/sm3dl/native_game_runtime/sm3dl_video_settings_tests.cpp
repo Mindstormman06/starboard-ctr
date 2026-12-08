@@ -30,6 +30,11 @@ int main() {
 
     // No files: the boot default (2x in both modes, 30 FPS).
     Require(VideoSettings::Load(dir) == VideoSettings{}, "defaults without files");
+    Require(VideoSettings{}.Fps60, "B56: 60 pictures per second without the file");
+    {
+      const auto deko3d = VideoSettings::Load(dir, true);
+      Require(deko3d.HandheldScale == 3.0F && deko3d.DockedScale == 4.5F, "B56: deko3d scales without the files");
+    }
 
     // Without its own file the dock follows resolution_scale.
     WriteText(dir / "resolution_scale", "3\n");
@@ -46,14 +51,18 @@ int main() {
     Require(VideoSettings::ParseScale("x", 4.5F) == 1.0F, "unreadable is 1");
     Require(VideoSettings::ParseScale("6", 4.5F) == 4.5F, "docked clamped to 4.5");
 
-    // Save and load again: same values, fps60 created and removed.
+    // Save and load again: same values, fps60 written as 1 or 0.
     VideoSettings saved{.DockedScale = 4.5F, .HandheldScale = 2.0F, .Fps60 = true};
     Require(saved.Save(dir).empty(), "save");
     Require(VideoSettings::Load(dir) == saved, "round trip with fps60");
     saved.Fps60 = false;
     saved.DockedScale = 3.5F;
     Require(saved.Save(dir).empty(), "save without fps60");
-    Require(!std::filesystem::exists(dir / "fps60"), "fps60 removed");
+    {
+      std::ifstream off(dir / "fps60");
+      char first = 0;
+      Require(off && off.get(first) && first == '0', "fps60 off is written as 0 (B56: a missing file means on)");
+    }
     Require(VideoSettings::Load(dir) == saved, "round trip without fps60");
     WriteText(dir / "fps60", "0\n");
     Require(!VideoSettings::Load(dir).Fps60, "fps60 containing 0 counts as off");

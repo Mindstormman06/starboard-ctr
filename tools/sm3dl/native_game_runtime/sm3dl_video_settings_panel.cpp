@@ -1,5 +1,6 @@
 #include "sm3dl_video_settings_panel.h"
 #include "sm3dl_video_settings.h"
+#include "fast/backends/gfx_deko3d.h"
 #include <imgui.h>
 #include <array>
 #include <cstdio>
@@ -51,7 +52,7 @@ bool ScaleCombo(const char *label, float &value, std::span<const ScaleOption> op
 class VideoSettingsPanel final : public Fast::Sm3dl::GraphicsSettingsPanelTab {
 public:
   explicit VideoSettingsPanel(std::filesystem::path config)
-      : mConfig(std::move(config)), mBoot(VideoSettings::Load(mConfig)), mSettings(mBoot) {}
+      : mConfig(std::move(config)), mBoot(VideoSettings::Load(mConfig, Fast::Deko3dRendererSelected())), mSettings(mBoot) {}
   const char *Label() const noexcept override { return "Video"; }
   void Draw() override {
     bool changed = ScaleCombo("Resolucao no dock", mSettings.DockedScale, kDocked);

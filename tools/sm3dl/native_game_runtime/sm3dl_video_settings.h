@@ -28,7 +28,7 @@ struct VideoSettings {
 
   float DockedScale = kDefaultScale;
   float HandheldScale = kDefaultScale;
-  bool Fps60 = false;
+  bool Fps60 = true;  // on without the file since 2026-12-08 20:33 (B56, as sm3dl_native_game.cpp reads it)
   Upscale Upscaler = Upscale::FsrSharpen;
   bool Anisotropy = true;
 
@@ -43,19 +43,25 @@ struct VideoSettings {
     return std::clamp(std::round(value * 4.0F) / 4.0F, 1.0F, maxScale);
   }
 
-  static VideoSettings Load(const std::filesystem::path &config) {
+  // deko3d: without the scale files the program uses the kit's 3 in the hand and 4.5 docked
+  // (B56, gfx_opengl_pica_scale.h SelectDeko3dResolutionScale); OpenGL keeps kDefaultScale.
+  static VideoSettings Load(const std::filesystem::path &config, bool deko3d = false) {
     const auto firstLine = [&](const char *name, std::string &text) {
       std::ifstream file(config / name);
       return file && std::getline(file, text);
     };
     VideoSettings result;
     std::string common, docked;
-    if (firstLine("resolution_scale", common)) {
+    const bool hasCommon = firstLine("resolution_scale", common);
+    if (hasCommon) {
       result.HandheldScale = ParseScale(common, kMaxHandheldScale);
+    } else if (deko3d) {
+      result.HandheldScale = kMaxHandheldScale;
     }
     result.DockedScale = firstLine("resolution_scale_docked", docked)
                              ? ParseScale(docked, kMaxDockedScale)
-                             : result.HandheldScale;
+                         : (deko3d && !hasCommon) ? kMaxDockedScale
+                                                  : result.HandheldScale;
     std::error_code error;
     if (std::filesystem::exists(config / "fps60", error)) {
       std::string fps60Text;
@@ -100,7 +106,8 @@ struct VideoSettings {
       std::filesystem::remove(config / name, error);
       return !error;
     };
-    if (!present("fps60", Fps60, "")) return "fps60";
+    // Off writes 0: since B56 (2026-12-08) a missing file means on.
+    if (!present("fps60", true, Fps60 ? "1\n" : "0\n")) return "fps60";
     if (!present("upscaler", Upscaler == Upscale::Linear, "linear\n")) return "upscaler";
     if (!present("sharpen", Upscaler != Upscale::FsrSharpen, "0\n")) return "sharpen";
     if (!present("anisotropy", !Anisotropy, "1\n")) return "anisotropy";
