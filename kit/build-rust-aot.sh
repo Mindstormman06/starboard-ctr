@@ -46,6 +46,47 @@ if [ "$MUSL" -eq 1 ]; then
   TARGET_SUBDIR="$TARGET/release"
 fi
 
+# Strip host home/workspace paths from panic/debug locations so published
+# binaries never embed the builder's filesystem paths (native or --musl).
+# Later --remap-path-prefix flags take precedence in rustc, so list the broad
+# $HOME prefix first and the more specific rustup/cargo/repo prefixes last.
+REMAP_ARGS=()
+if [ -n "${HOME:-}" ]; then
+  REMAP_ARGS+=("--remap-path-prefix=${HOME}=/home")
+fi
+if [ -n "${RUSTUP_HOME:-}" ]; then
+  REMAP_ARGS+=("--remap-path-prefix=${RUSTUP_HOME}=/rustup")
+elif [ -n "${HOME:-}" ]; then
+  REMAP_ARGS+=("--remap-path-prefix=${HOME}/.rustup=/rustup")
+fi
+if [ -n "${CARGO_HOME:-}" ]; then
+  REMAP_ARGS+=("--remap-path-prefix=${CARGO_HOME}=/cargo")
+elif [ -n "${HOME:-}" ]; then
+  REMAP_ARGS+=("--remap-path-prefix=${HOME}/.cargo=/cargo")
+fi
+REMAP_ARGS+=("--remap-path-prefix=${REPO}=/src")
+
+if [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+  SEP=$'\x1f'
+  for flag in "${REMAP_ARGS[@]}"; do
+    CARGO_ENCODED_RUSTFLAGS+="${SEP}${flag}"
+  done
+  export CARGO_ENCODED_RUSTFLAGS
+elif [ -n "${RUSTFLAGS:-}" ]; then
+  export RUSTFLAGS="$RUSTFLAGS ${REMAP_ARGS[*]}"
+else
+  SEP=$'\x1f'
+  ENCODED=""
+  for flag in "${REMAP_ARGS[@]}"; do
+    if [ -n "$ENCODED" ]; then
+      ENCODED+="${SEP}${flag}"
+    else
+      ENCODED="${flag}"
+    fi
+  done
+  export CARGO_ENCODED_RUSTFLAGS="$ENCODED"
+fi
+
 echo "Building zero-dependency Rust AOT & kit toolchain (${TARGET_SUBDIR})..."
 cargo build "${BUILD_ARGS[@]}"
 
