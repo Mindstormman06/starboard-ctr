@@ -680,9 +680,8 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
         if (_sm3dl_direct_link_obj_shards)
             set(_sm3dl_archive_obj_shards)
         endif()
-        # As substituições nativas escritas à mão (guest_overrides.json,
-        # ligadas nos shards por apply_guest_overrides.py) ficam no mesmo
-        # arquivo que os shards que as chamam.
+        # Hand-written native guest overrides (sm3dl_native_guest_overrides.cpp)
+        # live in the same archive as the generated shards that call them.
         add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
             ${_sm3dl_whole_aot_generated_header}
             ${_sm3dl_whole_aot_hot_shards}

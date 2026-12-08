@@ -99,12 +99,31 @@ if [ "$STRIP" -eq 1 ] && command -v strip >/dev/null 2>&1; then
 fi
 
 if [ -n "$OUT_DIR" ]; then
-  mkdir -p "$OUT_DIR"
+  mkdir -p "$OUT_DIR" "$OUT_DIR/licenses"
   for b in "${BINS[@]}"; do
     install -m 0755 "$BIN_DIR/$b" "$OUT_DIR/$b"
   done
+  RUST_SYSROOT=$(rustc --print sysroot 2>/dev/null || true)
+  if [ -n "$RUST_SYSROOT" ] && [ -f "$RUST_SYSROOT/share/doc/rust/COPYRIGHT-library.html" ]; then
+    install -m 0644 "$RUST_SYSROOT/share/doc/rust/COPYRIGHT-library.html" "$OUT_DIR/licenses/rust-COPYRIGHT-library.html"
+  else
+    echo "warning: could not find rustc share/doc/rust/COPYRIGHT-library.html under ${RUST_SYSROOT:-<unknown>}" >&2
+  fi
+  if [ "$MUSL" -eq 1 ]; then
+    MUSL_COPY=""
+    if [ -n "$RUST_SYSROOT" ]; then
+      MUSL_COPY=$(find "$RUST_SYSROOT/lib/rustlib/x86_64-unknown-linux-musl" -maxdepth 3 -iname 'COPYRIGHT*' -type f 2>/dev/null | head -n 1 || true)
+    fi
+    if [ -n "$MUSL_COPY" ] && [ -f "$MUSL_COPY" ]; then
+      install -m 0644 "$MUSL_COPY" "$OUT_DIR/licenses/musl-COPYRIGHT.txt"
+    elif [ -f "$REPO/LICENSES/musl-COPYRIGHT.txt" ]; then
+      install -m 0644 "$REPO/LICENSES/musl-COPYRIGHT.txt" "$OUT_DIR/licenses/musl-COPYRIGHT.txt"
+    else
+      echo "warning: musl COPYRIGHT file not found for --musl release binaries" >&2
+    fi
+  fi
   echo "Installed Rust AOT & kit binaries to $OUT_DIR"
-  ls -lh "$OUT_DIR/sm3dl-aot-gen" "$OUT_DIR/starboard-kit-tools" "$OUT_DIR/starboard-ctr-discover" "$OUT_DIR/starboard-a64-as"
+  ls -lh "$OUT_DIR/sm3dl-aot-gen" "$OUT_DIR/starboard-kit-tools" "$OUT_DIR/starboard-ctr-discover" "$OUT_DIR/starboard-a64-as" "$OUT_DIR/licenses"
 else
   echo "Built Rust AOT & kit binaries in $BIN_DIR"
   ls -lh "$BIN_DIR/sm3dl-aot-gen" "$BIN_DIR/starboard-kit-tools" "$BIN_DIR/starboard-ctr-discover" "$BIN_DIR/starboard-a64-as"

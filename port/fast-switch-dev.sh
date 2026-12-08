@@ -207,20 +207,31 @@ else
   else
     KIT_HASH=$(cat "$KIT/Containerfile" "$KIT/fetch-deps.sh" | shasum -a 256 | cut -c1-12)
   fi
-  IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
-  if ! "$C" image inspect "$IMAGE" >/dev/null 2>&1; then
-    if "$C" image inspect sm3dl-kit:2 >/dev/null 2>&1; then
-      IMAGE=sm3dl-kit:2
-    else
-      echo "error: build the kit container once via kit/build.sh first (or install native devkitPro)" >&2
-      exit 1
-    fi
-  fi
+  HOST_ARCH=$(uname -m 2>/dev/null || echo x86_64)
   PLAT_ARGS=()
-  case "$(uname -m 2>/dev/null || echo x86_64)" in
-    x86_64|amd64) ;;
-    *) PLAT_ARGS=(--platform linux/amd64) ;;
-  esac
+  if [ "${KIT_NATIVE_ARM64:-0}" = "1" ] && { [ "$HOST_ARCH" = "arm64" ] || [ "$HOST_ARCH" = "aarch64" ]; }; then
+    IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH-arm64}
+    if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" >/dev/null 2>&1; then
+      echo "[+$(elapsed)] Building native ARM64 kit container $IMAGE (zero Rosetta)..."
+      "$C" build \
+        --build-arg "BASE_IMAGE=docker.io/devkitpro/devkita64@sha256:645416b7ca52cbeccec64423d8a536e7f856521eceb964d4e7feeff54c5001f4" \
+        -f "$KIT/Containerfile" -t "$IMAGE" "$KIT"
+    fi
+  else
+    IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
+    if ! "$C" image inspect "$IMAGE" >/dev/null 2>&1; then
+      if "$C" image inspect sm3dl-kit:2 >/dev/null 2>&1; then
+        IMAGE=sm3dl-kit:2
+      else
+        echo "error: build the kit container once via kit/build.sh first (or install native devkitPro)" >&2
+        exit 1
+      fi
+    fi
+    case "$HOST_ARCH" in
+      x86_64|amd64) ;;
+      *) PLAT_ARGS=(--platform linux/amd64) ;;
+    esac
+  fi
   CONTAINER_ICON="/repo/res/switch/icon.jpg"
   [ -f "$GAME_DIR/icon.jpg" ] && CONTAINER_ICON="/game/icon.jpg"
   echo "[+$(elapsed)] Building incrementally in $IMAGE ($JOBS jobs)..."

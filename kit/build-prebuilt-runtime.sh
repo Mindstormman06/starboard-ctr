@@ -131,6 +131,7 @@ COMPILER_VER=$(aarch64-none-elf-g++ --version | head -n 1)
 # bundled when runnable in this container so end users get direct ELF64 .o builds
 # and zero-Python kit tooling without adding rustup to Containerfile.
 AOT_GEN_STAGE_REL=""
+AOT_BIN_DIR=""
 for _cand in \
   "${SM3DL_AOT_GEN_BIN:-}" \
   /opt/sm3dl-aot/sm3dl-aot-gen \
@@ -140,6 +141,7 @@ for _cand in \
     mkdir -p "$STAGE/bin"
     install -m 0755 "$_cand" "$STAGE/bin/sm3dl-aot-gen"
     AOT_GEN_STAGE_REL="bin/sm3dl-aot-gen"
+    AOT_BIN_DIR=$(dirname "$_cand")
     echo "  bundled runnable Rust AOT compiler: $AOT_GEN_STAGE_REL ($(du -h "$STAGE/$AOT_GEN_STAGE_REL" | cut -f1))"
     break
   fi
@@ -150,16 +152,56 @@ if [ -n "$KIT_TOOLS_BIN" ]; then
   mkdir -p "$STAGE/bin"
   install -m 0755 "$KIT_TOOLS_BIN" "$STAGE/bin/starboard-kit-tools"
   KIT_TOOLS_STAGE_REL="bin/starboard-kit-tools"
+  [ -n "$AOT_BIN_DIR" ] || AOT_BIN_DIR=$(dirname "$KIT_TOOLS_BIN")
   echo "  bundled runnable Rust kit tools: $KIT_TOOLS_STAGE_REL ($(du -h "$STAGE/$KIT_TOOLS_STAGE_REL" | cut -f1))"
 fi
 
-python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" "$AOT_GEN_STAGE_REL" "$KIT_TOOLS_STAGE_REL" <<'PY'
+# Bundle GPL-3.0, source offer, project notices, and all statically linked third-party licenses,
+# including Rust stdlib + musl notices whenever Rust binaries are bundled in $STAGE/bin/.
+cp -a "$REPO/LICENSES" "$STAGE/LICENSES"
+[ -f "$REPO/SOURCE_OFFER.md" ] && cp -a "$REPO/SOURCE_OFFER.md" "$STAGE/SOURCE_OFFER.md"
+mkdir -p "$STAGE/LICENSES/third_party"
+RUST_BIN_LICENSES_CSV=""
+if [ -n "$AOT_GEN_STAGE_REL" ] || [ -n "$KIT_TOOLS_STAGE_REL" ]; then
+  for _lic_dir in \
+    "${SM3DL_AOT_LICENSES_DIR:-}" \
+    "${AOT_BIN_DIR:+$AOT_BIN_DIR/licenses}" \
+    /opt/sm3dl-aot/licenses; do
+    if [ -n "$_lic_dir" ] && [ -d "$_lic_dir" ]; then
+      for _lf in "$_lic_dir"/*; do
+        [ -f "$_lf" ] || continue
+        _bn=$(basename "$_lf")
+        [ -f "$STAGE/LICENSES/third_party/$_bn" ] || install -m 0644 "$_lf" "$STAGE/LICENSES/third_party/$_bn"
+      done
+    fi
+  done
+  if [ ! -f "$STAGE/LICENSES/third_party/rust-COPYRIGHT-library.html" ] && command -v rustc >/dev/null 2>&1; then
+    _rsys=$(rustc --print sysroot 2>/dev/null || true)
+    if [ -n "$_rsys" ] && [ -f "$_rsys/share/doc/rust/COPYRIGHT-library.html" ]; then
+      install -m 0644 "$_rsys/share/doc/rust/COPYRIGHT-library.html" "$STAGE/LICENSES/third_party/rust-COPYRIGHT-library.html"
+    fi
+  fi
+  _sample_bin="${AOT_GEN_STAGE_REL:+$STAGE/$AOT_GEN_STAGE_REL}"
+  [ -n "$_sample_bin" ] || _sample_bin="$STAGE/$KIT_TOOLS_STAGE_REL"
+  if [ ! -f "$STAGE/LICENSES/third_party/musl-COPYRIGHT.txt" ] && [ -f "$REPO/LICENSES/musl-COPYRIGHT.txt" ]; then
+    if command -v file >/dev/null 2>&1 && file "$_sample_bin" 2>/dev/null | grep -qi "statically linked"; then
+      install -m 0644 "$REPO/LICENSES/musl-COPYRIGHT.txt" "$STAGE/LICENSES/third_party/musl-COPYRIGHT.txt"
+    fi
+  fi
+  for _rn in rust-COPYRIGHT-library.html musl-COPYRIGHT.txt; do
+    if [ -f "$STAGE/LICENSES/third_party/$_rn" ]; then
+      RUST_BIN_LICENSES_CSV="${RUST_BIN_LICENSES_CSV:+${RUST_BIN_LICENSES_CSV},}LICENSES/third_party/${_rn}"
+    fi
+  done
+fi
+
+python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" "$AOT_GEN_STAGE_REL" "$KIT_TOOLS_STAGE_REL" "$RUST_BIN_LICENSES_CSV" <<'PY'
 import hashlib, json, shutil, sys
 from pathlib import Path
 
 meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 stage = Path(sys.argv[2])
-fingerprint, commit, compiler_ver, aot_gen_rel, kit_tools_rel = sys.argv[3:8]
+fingerprint, commit, compiler_ver, aot_gen_rel, kit_tools_rel, rust_lics_csv = sys.argv[3:9]
 
 libs_rel = []
 seen = set()
@@ -273,16 +315,14 @@ manifest = {
     "asm_helpers_lib": asm_helpers_rel,
     "aot_gen_bin": aot_gen_rel,
     "kit_tools_bin": kit_tools_rel,
+    "rust_bin_licenses": [x for x in rust_lics_csv.split(",") if x],
     "libraries": libs_rel,
 }
 (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 print(f"staged {len(libs_rel)} libraries + {len(extra_objs_rel)} entry objs + unwind-dw2-nogcs.o + headers -> {stage}")
 PY
 
-# Bundle GPL-3.0, source offer, project notices, and all statically linked third-party licenses.
-cp -a "$REPO/LICENSES" "$STAGE/LICENSES"
-[ -f "$REPO/SOURCE_OFFER.md" ] && cp -a "$REPO/SOURCE_OFFER.md" "$STAGE/SOURCE_OFFER.md"
-mkdir -p "$STAGE/LICENSES/third_party"
+# Copy remaining statically linked C/C++ third-party dependency licenses into LICENSES/third_party/.
 [ -f "$REPO/runtime/three_ds_recomp/LICENSE" ] && \
   cp -a "$REPO/runtime/three_ds_recomp/LICENSE" "$STAGE/LICENSES/third_party/libultraship-LICENSE.txt"
 if [ -d "$DEPS" ]; then

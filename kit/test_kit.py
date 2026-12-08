@@ -751,6 +751,44 @@ class BuildShTests(unittest.TestCase):
             self.assertEqual(len(run_calls), 1, calls)
             self.assertIn("--platform linux/amd64", run_calls[0])
 
+    def test_build_sh_native_arm64_container_opt_in(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=1)
+            (bin_dir / "uname").unlink()
+            (bin_dir / "uname").write_text("#!/usr/bin/env bash\necho arm64\n", encoding="utf-8")
+            (bin_dir / "uname").chmod(0o755)
+            dump = tmp / "g.3ds"
+            dump.write_bytes(b"FAKE")
+            res = subprocess.run(
+                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
+                env={
+                    "PATH": str(bin_dir),
+                    "HOME": str(tmp),
+                    "JOBS": "2",
+                    "KIT_MIN_FREE_GB": "0",
+                    "SKIP_PREFLIGHT": "1",
+                    "KIT_NATIVE_ARM64": "1",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            calls = log_file.read_text(encoding="utf-8").splitlines()
+            build_calls = [c for c in calls if c.startswith("build ")]
+            run_calls = [c for c in calls if c.startswith("run ")]
+            self.assertEqual(len(build_calls), 1, calls)
+            self.assertNotIn("--platform linux/amd64", build_calls[0])
+            self.assertIn(
+                "--build-arg BASE_IMAGE=docker.io/devkitpro/devkita64@sha256:645416b7ca52cbeccec64423d8a536e7f856521eceb964d4e7feeff54c5001f4",
+                build_calls[0],
+            )
+            self.assertIn("-arm64", build_calls[0])
+            self.assertEqual(len(run_calls), 1, calls)
+            self.assertNotIn("--platform linux/amd64", run_calls[0])
+            self.assertIn("-arm64", run_calls[0])
+
     def test_build_sh_preflight_rejects_bad_dumps_before_docker(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
