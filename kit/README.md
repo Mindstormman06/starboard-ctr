@@ -111,8 +111,9 @@ Menu (see "Playing").
   game code as C++ (12 to 20 minutes, see `WHOLE_AOT_COLD_OPT_LEVEL`). The default is always the
   fastest build that runs the game as fast as the full C++ build; the others stay for comparison.
 - `ASM_DEBUG=1` — keep DWARF line information in the assembled game code (`-g`); without it (the
-  default, `-g0`) assembling takes about 40% less time. The NRO is the same either way; the line
-  information only helps map a crash address to a line of the generated `.S` in the `.elf`.
+  default, `-g0`) assembling takes about 40% less time. The program's code and data are the same
+  either way (only the build ID in the file differs); the line information only helps map a crash
+  address to a line of the generated `.S` in the `.elf`.
 - `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
   Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
 
