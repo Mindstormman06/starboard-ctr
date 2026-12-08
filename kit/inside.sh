@@ -111,9 +111,13 @@ fi
 
 # Check whether the host (e.g., Apple Silicon Mac mini M4 Pro running native arm64 Rust)
 # already compiled direct ELF64 .o shards into $W/cpp for this exact code.bin.
+_want_sample_profile=0
+case "${SM3DL_AOT_SAMPLE_PROFILE:-}" in
+  1|true|TRUE|yes|YES|on|ON) _want_sample_profile=1 ;;
+esac
 HOST_AOT_VALID=0
 if [ -n "${SM3DL_HOST_AOT_CODE_SHA256:-}" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
-   [ "$ASM_MODE" = "all" ] && [ "${ASM_DEBUG:-}" != "1" ] && [ -z "${SM3DL_AOT_SAMPLE_PROFILE:-}" ] && \
+   [ "$ASM_MODE" = "all" ] && [ "${ASM_DEBUG:-}" != "1" ] && \
    [ -f "$W/cpp/sm3dl_whole_aot_generated.cpp" ] && [ -f "$W/cpp/sm3dl_whole_aot_shard_00.o" ]; then
   _code_sha=$(sha256sum "$W/game/code.bin" | awk '{print $1}')
   if [ "$_code_sha" = "$SM3DL_HOST_AOT_CODE_SHA256" ]; then
@@ -125,14 +129,17 @@ fi
 # Enabled by default when a runnable sm3dl-aot-gen binary is present and ASM_MODE=all
 # (WHOLE_AOT_RUST=0 or ASM_DEBUG=1 cleanly falls back to the Python .S path).
 RUST_AOT_GEN=""
-if [ "$HOST_AOT_VALID" = "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && [ "$ASM_MODE" = "all" ] && [ "${ASM_DEBUG:-}" != "1" ] && [ -z "${SM3DL_AOT_SAMPLE_PROFILE:-}" ]; then
+if [ "$HOST_AOT_VALID" = "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && [ "$ASM_MODE" = "all" ] && [ "${ASM_DEBUG:-}" != "1" ]; then
   for _cand in \
     "${SM3DL_AOT_GEN:-}" \
     /opt/sm3dl-aot/sm3dl-aot-gen \
     "${PREBUILT:+$PREBUILT/bin/sm3dl-aot-gen}" \
     "$A32/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen" \
     "$A32/rust_aot/target/release/sm3dl-aot-gen"; do
-    if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+    if [ -n "$_cand" ] && [ -x "$_cand" ] && _cand_help=$("$_cand" --help 2>&1); then
+      if [ "$_want_sample_profile" = "1" ] && ! printf '%s\n' "$_cand_help" | grep -Fq -- '--aot-sample-profile'; then
+        continue
+      fi
       RUST_AOT_GEN="$_cand"
       break
     fi
@@ -181,9 +188,12 @@ if [ "$HOST_AOT_VALID" = "1" ]; then
 elif [ -n "$RUST_AOT_GEN" ]; then
   step "3/7 Finding functions & compiling to AArch64 ELF64 .o ($JOBS jobs, Rust)"
   rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
+  _rust_aot_extra=()
+  [ "$_want_sample_profile" = "1" ] && _rust_aot_extra+=(--aot-sample-profile)
   "$RUST_AOT_GEN" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
     --profile title --write-program-dir "$W" \
     --shards "${WHOLE_AOT_SHARDS:-16}" --jobs "$JOBS" \
+    ${_rust_aot_extra[@]+"${_rust_aot_extra[@]}"} \
     --out-dir "$W/cpp.tmp" > "$W/generate.log" 2>&1
   cp "$W/generate.log" "$W/discover.log"
 else

@@ -237,14 +237,21 @@ fi
 # Set HOST_RUST_AOT=0 or WHOLE_AOT_RUST=0 to disable.
 HOST_AOT_CODE_SHA256=""
 HOST_AOT_GEN_SHA256=""
+_want_sample_profile=0
+case "${SM3DL_AOT_SAMPLE_PROFILE:-}" in
+  1|true|TRUE|yes|YES|on|ON) _want_sample_profile=1 ;;
+esac
 if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
-   [ "${ASM_DEBUG:-}" != "1" ] && [ -z "${SM3DL_AOT_SAMPLE_PROFILE:-}" ] && \
+   [ "${ASM_DEBUG:-}" != "1" ] && \
    { [ -z "${WHOLE_AOT_ASM_MODE:-}" ] || [ "${WHOLE_AOT_ASM_MODE}" = "all" ]; }; then
   _host_aot_bin=""
   for _cand in \
     "${HOST_SM3DL_AOT_GEN:-}" \
     "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"; do
-    if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+    if [ -n "$_cand" ] && [ -x "$_cand" ] && _cand_help=$("$_cand" --help 2>&1); then
+      if [ "$_want_sample_profile" = "1" ] && ! printf '%s\n' "$_cand_help" | grep -Fq -- '--aot-sample-profile'; then
+        continue
+      fi
       _host_aot_bin="$_cand"
       break
     fi
@@ -271,11 +278,14 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
   fi
   if [ -n "$_host_aot_bin" ] && [ -n "$_host_code" ]; then
     _host_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo "$JOBS")
+    _host_aot_extra=()
+    [ "$_want_sample_profile" = "1" ] && _host_aot_extra+=(--aot-sample-profile)
     mkdir -p "$OUT/.work/cpp"
     echo "Running host-native Rust AOT compiler ($_host_jobs native threads)..."
     if "$_host_aot_bin" --code "$_host_code" --exheader "$_host_exh" \
          --profile title --write-program-dir "$OUT/.work" \
          --shards "${WHOLE_AOT_SHARDS:-16}" --jobs "$_host_jobs" \
+         ${_host_aot_extra[@]+"${_host_aot_extra[@]}"} \
          --out-dir "$OUT/.work/cpp" > "$OUT/.work/generate.log" 2>&1; then
       cp "$OUT/.work/generate.log" "$OUT/.work/discover.log"
       cat "$OUT/.work/generate.log"
