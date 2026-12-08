@@ -2581,6 +2581,13 @@ int main() {
                 plan.State.Textures[2].PhysicalAddress = kBottomColor + 0x100000U;
                 prev.Draws.push_back(plan);
             }
+            // Case 9 (laptop 2026-12-08, sweep sw87rows 0x26/0x51/0x02): a previous-only stencil shadow volume (stencil
+            // on, no texture) -> MUST NOT insert (it would mark the stencil for the current step's darkening pass).
+            {
+                auto plan = makeCameraRowDraw(531U, 0xB48A8888ULL, 0xB48A3009ULL, 60U, kTopColor, viewPrev, 420U);
+                plan.State.OutputMerger.Stencil.Enabled = true;
+                prev.Draws.push_back(plan);
+            }
             // Case 6: the same with an ordinary texture (no draw renders into it) -> MUST insert.
             {
                 auto plan = makeCameraRowDraw(528U, 0xB48A5555ULL, 0xB48A3006ULL, 6U, kTopColor, viewPrev, 417U);
@@ -2597,7 +2604,7 @@ int main() {
                 tr.SetOptions(opts);
                 Check(tr.Prepare(prev, cur), "B48 replaced-batch rule: transition prepares");
                 Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().UnmatchedCurrent == 2U &&
-                          tr.UnmatchedStats().UnmatchedPrevious == 8U,
+                          tr.UnmatchedStats().UnmatchedPrevious == 9U,
                       "B48 replaced-batch rule: expected unpaired draw counts");
                 Check(tr.UnmatchedStats().CarriedCurrent == 1U && tr.UnmatchedStats().InsertedPrevious == 4U,
                       "B48 replaced-batch rule: carries current batch, skips replaced previous and the rendered-texture "
@@ -2618,7 +2625,7 @@ int main() {
                 bool sawReplacedPrev = false;
                 bool okReplacedCur = false, okRemovedMatchedProg = false, okRemovedDistinctProg = false;
                 bool okRemovedTopVsBottom = false, okBottomUntouched = false;
-                bool sawRenderedTexture = false, okOrdinaryTexture = false;
+                bool sawRenderedTexture = false, okOrdinaryTexture = false, sawStencilVolume = false;
                 for (const auto& d : sample.Draws) {
                     if (d.BasePlan->SubmissionId == 520U) {
                         sawReplacedPrev = true;
@@ -2635,6 +2642,8 @@ int main() {
                     } else if (d.BasePlan->SubmissionId == 526U || d.BasePlan->SubmissionId == 529U ||
                                d.BasePlan->SubmissionId == 530U) {
                         sawRenderedTexture = true;
+                    } else if (d.BasePlan->SubmissionId == 531U) {
+                        sawStencilVolume = true;
                     } else if (d.BasePlan->SubmissionId == 528U && d.VertexUniforms.has_value()) {
                         okOrdinaryTexture = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
                     }
@@ -2651,6 +2660,8 @@ int main() {
                       "B48 insert rule: previous-only draws sampling a colour target, depth buffer or texture copy of the frame are NOT inserted");
                 Check(okOrdinaryTexture,
                       "B48 insert rule: a previous-only draw with an ordinary texture IS inserted and carried");
+                Check(!sawStencilVolume,
+                      "B48 insert rule: a previous-only stencil shadow volume is NOT inserted");
             }
             SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
             SetSm3dlPicaVisualCarryParticlesOverride(-1);

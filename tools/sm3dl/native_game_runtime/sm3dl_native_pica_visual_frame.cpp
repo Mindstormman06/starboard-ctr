@@ -9008,6 +9008,24 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if ((!knownWorld && !CarryTitleUnknownLayer(draw)) || !sameTop ||
             draw.State.Framebuffer.ColorPhysicalAddress != topInput)
             continue;
+        // A previous-only draw that uses the stencil buffer is part of the previous step's stencil shadow (the
+        // game draws the shadow volume into the stencil buffer, then darkens where it is set). Moved into the
+        // in-between picture, its volume marks the stencil for the CURRENT step's darkening pass, which shades
+        // the wrong area: B48, laptop 2026-12-08, sweep sw87rows courses 0x26 (dark band on the grass), 0x51 and
+        // 0x02 (gray shapes), all from vertex program 0d139fdf36eb6d45 with stencil on (c26-diag dump). Such
+        // draws are not inserted.
+        if (draw.State.OutputMerger.Stencil.Enabled) {
+            if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+                std::fprintf(dump,
+                             "  skipped seq %llu prev=%zu vkey=%016llx fkey=%016llx vertices=%u (stencil: part of "
+                             "the previous step's shadow)\n",
+                             static_cast<unsigned long long>(current.Sequence), p,
+                             static_cast<unsigned long long>(draw.VertexShader.StateKey),
+                             static_cast<unsigned long long>(draw.FragmentShader.StateKey),
+                             static_cast<unsigned>(draw.VertexCount));
+            }
+            continue;
+        }
         if (samplesRenderedTarget(draw)) {
             if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
                 std::fprintf(dump,
