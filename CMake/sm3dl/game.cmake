@@ -663,8 +663,101 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         ICON ${SM3DL_SWITCH_NRO_ICON})
 
     # Prebuilt Switch runtime bundle: every dump-independent port and third-party
-    # static library plus the patched unwind object. Built without any game files
-    # (kit/build-prebuilt-runtime.sh) so end users compile only generated code.
+    # static library, the dump-free game/entry/helper units, plus the patched
+    # unwind object. Built without any game files (kit/build-prebuilt-runtime.sh)
+    # so end users compile only generated whole-AOT code and the 12-line heap size.
+    add_library(sm3dl_switch_kit_support STATIC EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_native_game_bootstrap.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_game_language.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_product_info.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_game_launch_profile.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_hang_watchdog.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_clocks.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_vsync_clock.cpp
+    )
+    target_include_directories(sm3dl_switch_kit_support PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/sm3dl-product"
+        tools/sm3dl/native_demo_host
+        tools/sm3dl/native_game_runtime
+        "${SM3DL_PINNED_A32_ROOT}"
+        "${SM3DL_PINNED_A32_ROOT}/recomp"
+        tools/sm3dl/native_a32_runtime
+        tools/sm3dl/native_a32_runtime/mass_cpp
+    )
+    target_link_libraries(sm3dl_switch_kit_support PRIVATE
+        sm3dl_native_game_window
+        sm3dl_native_a32_runtime
+        nlohmann_json::nlohmann_json
+    )
+    target_compile_definitions(sm3dl_switch_kit_support PRIVATE
+        SM3DL_NATIVE_A32_WINDOW_AVAILABLE=1
+        SM3DL_NATIVE_GENERATED_WHOLE_AOT=1
+        SM3DL_GUEST_OVERRIDES=1
+        SM3DL_WHOLE_AOT_USE_STATIC_DECL=1
+    )
+    if (SM3DL_WHOLE_AOT_LEAN_STATS)
+        target_compile_definitions(sm3dl_switch_kit_support PRIVATE
+            SM3DL_WHOLE_AOT_LEAN_STATS=1)
+    endif()
+    if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+        target_compile_definitions(sm3dl_switch_kit_support PRIVATE
+            SM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
+    endif()
+    target_compile_options(sm3dl_switch_kit_support PRIVATE "${WARNING_OVERRIDE}")
+    sm3dl_target_defaults(sm3dl_switch_kit_support NO_WARNING_OVERRIDE FOLDER Tools)
+
+    add_library(sm3dl_switch_asm_helpers STATIC EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp
+    )
+    target_include_directories(sm3dl_switch_asm_helpers PRIVATE
+        tools/sm3dl/native_game_runtime
+        "${SM3DL_PINNED_A32_ROOT}"
+        "${SM3DL_PINNED_A32_ROOT}/recomp"
+        tools/sm3dl/native_a32_runtime
+        tools/sm3dl/native_a32_runtime/mass_cpp
+    )
+    target_link_libraries(sm3dl_switch_asm_helpers PRIVATE
+        sm3dl_native_a32_runtime
+        nlohmann_json::nlohmann_json
+    )
+    target_compile_definitions(sm3dl_switch_asm_helpers PRIVATE
+        SM3DL_NATIVE_GENERATED_WHOLE_AOT=1
+    )
+    if (SM3DL_WHOLE_AOT_LEAN_STATS)
+        target_compile_definitions(sm3dl_switch_asm_helpers PRIVATE
+            SM3DL_WHOLE_AOT_LEAN_STATS=1)
+    endif()
+    if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+        target_compile_definitions(sm3dl_switch_asm_helpers PRIVATE
+            SM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
+    endif()
+    target_compile_options(sm3dl_switch_asm_helpers PRIVATE
+        "${WARNING_OVERRIDE}" -pipe -O3 -fno-fast-math -ffp-contract=off)
+    sm3dl_target_defaults(sm3dl_switch_asm_helpers NO_WARNING_OVERRIDE FOLDER Tools)
+
+    # Standalone entry & --wrap objects linked directly into the consumer ELF so
+    # main() and linker-wrapped pthread/malloc hooks are never dropped by archive order.
+    add_library(sm3dl_switch_kit_entry_objs OBJECT EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_native_game.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_threads.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_guard_alloc.cpp
+    )
+    target_include_directories(sm3dl_switch_kit_entry_objs PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/sm3dl-product"
+        tools/sm3dl/native_demo_host
+        tools/sm3dl/native_game_runtime
+    )
+    target_link_libraries(sm3dl_switch_kit_entry_objs PRIVATE
+        sm3dl_native_game_window
+    )
+    target_compile_definitions(sm3dl_switch_kit_entry_objs PRIVATE
+        SM3DL_NATIVE_A32_WINDOW_AVAILABLE=1
+    )
+    target_compile_options(sm3dl_switch_kit_entry_objs PRIVATE "${WARNING_OVERRIDE}")
+    sm3dl_target_defaults(sm3dl_switch_kit_entry_objs NO_WARNING_OVERRIDE FOLDER Tools)
+
     set(_sm3dl_switch_prebuilt_targets
         three_ds_recomp_runtime
         ImGui
@@ -700,9 +793,14 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         sm3dl_native_a32_ctr_host
         sm3dl_native_a32_savestate
         sm3dl_native_game_window
+        sm3dl_switch_kit_support
     )
     add_custom_target(sm3dl_switch_prebuilt_runtime
-        DEPENDS ${_sm3dl_switch_prebuilt_targets} "${_sm3dl_switch_unwind_obj}")
+        DEPENDS
+            ${_sm3dl_switch_prebuilt_targets}
+            sm3dl_switch_asm_helpers
+            sm3dl_switch_kit_entry_objs
+            "${_sm3dl_switch_unwind_obj}")
     set(_sm3dl_prebuilt_libs_json "")
     foreach(_sm3dl_ptgt IN LISTS _sm3dl_switch_prebuilt_targets)
         if(_sm3dl_prebuilt_libs_json)
@@ -722,6 +820,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     if(SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
         set(_sm3dl_prebuilt_beh "true")
     endif()
+    set(_sm3dl_prebuilt_lean "false")
+    if(SM3DL_WHOLE_AOT_LEAN_STATS)
+        set(_sm3dl_prebuilt_lean "true")
+    endif()
     include(FetchContent)
     FetchContent_GetProperties(ThreadPool SOURCE_DIR _sm3dl_threadpool_src_dir)
     if(NOT _sm3dl_threadpool_src_dir AND DEFINED FETCHCONTENT_SOURCE_DIR_THREADPOOL)
@@ -729,7 +831,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     endif()
     file(GENERATE
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sm3dl_switch_prebuilt_targets.json"
-        CONTENT "{\n  \"format\": \"sm3dl_switch_prebuilt_targets_v1\",\n  \"block_entry_hooks\": ${_sm3dl_prebuilt_beh},\n  \"has_uam\": ${_sm3dl_prebuilt_has_uam},\n  \"uam_library\": \"${_sm3dl_prebuilt_uam_lib}\",\n  \"uam_include_dir\": \"${_sm3dl_prebuilt_uam_inc}\",\n  \"unwind_obj\": \"${_sm3dl_switch_unwind_obj}\",\n  \"include_dirs\": {\n    \"nlohmann_json\": \"$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"spdlog\": \"$<TARGET_PROPERTY:spdlog::spdlog,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"imgui\": \"$<TARGET_PROPERTY:ImGui,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"tinyxml2\": \"$<TARGET_PROPERTY:tinyxml2::tinyxml2,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"stb\": \"$<TARGET_PROPERTY:stb,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"libzip\": \"$<TARGET_PROPERTY:libzip::zip,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"threadpool\": \"${_sm3dl_threadpool_src_dir}/include\"\n  },\n  \"libraries\": [\n${_sm3dl_prebuilt_libs_json}\n  ]\n}\n")
+        CONTENT "{\n  \"format\": \"sm3dl_switch_prebuilt_targets_v1\",\n  \"block_entry_hooks\": ${_sm3dl_prebuilt_beh},\n  \"lean_stats\": ${_sm3dl_prebuilt_lean},\n  \"kit_support_bundled\": true,\n  \"has_uam\": ${_sm3dl_prebuilt_has_uam},\n  \"uam_library\": \"${_sm3dl_prebuilt_uam_lib}\",\n  \"uam_include_dir\": \"${_sm3dl_prebuilt_uam_inc}\",\n  \"unwind_obj\": \"${_sm3dl_switch_unwind_obj}\",\n  \"asm_helpers_lib\": \"$<TARGET_FILE:sm3dl_switch_asm_helpers>\",\n  \"extra_objs\": [\"$<JOIN:$<TARGET_OBJECTS:sm3dl_switch_kit_entry_objs>,\", \">\"],\n  \"include_dirs\": {\n    \"nlohmann_json\": \"$<TARGET_PROPERTY:nlohmann_json::nlohmann_json,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"spdlog\": \"$<TARGET_PROPERTY:spdlog::spdlog,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"imgui\": \"$<TARGET_PROPERTY:ImGui,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"tinyxml2\": \"$<TARGET_PROPERTY:tinyxml2::tinyxml2,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"stb\": \"$<TARGET_PROPERTY:stb,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"libzip\": \"$<TARGET_PROPERTY:libzip::zip,INTERFACE_INCLUDE_DIRECTORIES>\",\n    \"threadpool\": \"${_sm3dl_threadpool_src_dir}/include\"\n  },\n  \"libraries\": [\n${_sm3dl_prebuilt_libs_json}\n  ]\n}\n")
     unset(_sm3dl_threadpool_src_dir)
     unset(_sm3dl_switch_prebuilt_targets)
     unset(_sm3dl_prebuilt_libs_json)
@@ -738,5 +840,6 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     unset(_sm3dl_prebuilt_uam_inc)
     unset(_sm3dl_prebuilt_has_uam)
     unset(_sm3dl_prebuilt_beh)
+    unset(_sm3dl_prebuilt_lean)
 endif()
 set_property(TARGET sm3dl_native_game PROPERTY FOLDER Tools)

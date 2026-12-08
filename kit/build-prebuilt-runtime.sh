@@ -135,6 +135,29 @@ if not unwind_src.is_file():
     raise SystemExit(f"missing unwind object: {unwind_src}")
 shutil.copy2(unwind_src, stage / "obj" / "unwind-dw2-nogcs.o")
 
+asm_helpers_rel = ""
+if meta.get("asm_helpers_lib"):
+    ah_src = Path(meta["asm_helpers_lib"])
+    if not ah_src.is_file():
+        raise SystemExit(f"missing asm_helpers_lib: {ah_src}")
+    shutil.copy2(ah_src, stage / "lib" / ah_src.name)
+    asm_helpers_rel = f"lib/{ah_src.name}"
+
+extra_objs_rel = []
+seen_objs = {"unwind-dw2-nogcs.o"}
+for obj_str in meta.get("extra_objs", []):
+    if not obj_str:
+        continue
+    obj_src = Path(obj_str)
+    if not obj_src.is_file():
+        raise SystemExit(f"missing extra object: {obj_src}")
+    name = obj_src.name
+    if name in seen_objs:
+        raise SystemExit(f"duplicate object basename: {name}")
+    seen_objs.add(name)
+    shutil.copy2(obj_src, stage / "obj" / name)
+    extra_objs_rel.append(f"obj/{name}")
+
 inc_root = stage / "include"
 
 def copy_headers(dirs_spec: str, dest_sub: str = "", glob_pat: str | None = None) -> None:
@@ -194,12 +217,16 @@ manifest = {
     "git_commit": commit,
     "compiler_version": compiler_ver,
     "block_entry_hooks": bool(meta["block_entry_hooks"]),
+    "lean_stats": bool(meta.get("lean_stats", True)),
+    "kit_support_bundled": bool(meta.get("kit_support_bundled", False)),
     "has_uam": bool(meta["has_uam"]),
     "unwind_obj": "obj/unwind-dw2-nogcs.o",
+    "extra_objs": extra_objs_rel,
+    "asm_helpers_lib": asm_helpers_rel,
     "libraries": libs_rel,
 }
 (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-print(f"staged {len(libs_rel)} libraries + unwind-dw2-nogcs.o + headers -> {stage}")
+print(f"staged {len(libs_rel)} libraries + {len(extra_objs_rel)} entry objs + unwind-dw2-nogcs.o + headers -> {stage}")
 PY
 
 # Bundle GPL-3.0, source offer, project notices, and all statically linked third-party licenses.
@@ -228,7 +255,7 @@ fi
 python3 -I "$REPO/port/patch-switch-libgcc-unwind.py" --check-elf "$STAGE/obj/unwind-dw2-nogcs.o"
 
 # Verify zero whole-AOT generated game symbols leaked into the prebuilt archive.
-if aarch64-none-elf-nm -g --defined-only "$STAGE"/lib/*.a 2>/dev/null | grep -q "ExecuteSm3dlWholeAotFunction"; then
+if aarch64-none-elf-nm -g --defined-only "$STAGE"/lib/*.a "$STAGE"/obj/*.o 2>/dev/null | grep -q "ExecuteSm3dlWholeAotFunction"; then
   echo "ERROR: generated whole-AOT symbol found in prebuilt archive!" >&2
   exit 1
 fi

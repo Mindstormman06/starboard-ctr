@@ -8,7 +8,11 @@
 #if defined(SM3DL_NATIVE_DIRECT_AOT_PLUGIN)
 #include "sm3dl_native_direct_aot.h"
 #elif defined(SM3DL_NATIVE_GENERATED_WHOLE_AOT)
+#if defined(SM3DL_WHOLE_AOT_USE_STATIC_DECL)
+#include "sm3dl_whole_aot_generated_decl.h"
+#else
 #include "sm3dl_whole_aot_generated.h"
+#endif
 #endif
 
 #if defined(SM3DL_GUEST_OVERRIDES)

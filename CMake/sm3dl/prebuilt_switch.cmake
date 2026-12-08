@@ -88,6 +88,54 @@ if (NOT EXISTS "${_sm3dl_switch_unwind_obj}")
     message(FATAL_ERROR "Missing prebuilt unwind object: ${_sm3dl_switch_unwind_obj}")
 endif()
 
+set(_sm3dl_kit_support_bundled OFF)
+string(JSON _sm3dl_kit_support_json ERROR_VARIABLE _sm3dl_ks_err
+    GET "${_sm3dl_prebuilt_json}" kit_support_bundled)
+if (NOT _sm3dl_ks_err AND _sm3dl_kit_support_json)
+    set(_sm3dl_kit_support_bundled ON)
+endif()
+
+set(_sm3dl_prebuilt_extra_objs)
+string(JSON _sm3dl_extra_obj_count ERROR_VARIABLE _sm3dl_eo_err
+    LENGTH "${_sm3dl_prebuilt_json}" extra_objs)
+if (NOT _sm3dl_eo_err AND _sm3dl_extra_obj_count GREATER 0)
+    math(EXPR _sm3dl_eo_last "${_sm3dl_extra_obj_count} - 1")
+    foreach(_sm3dl_idx RANGE 0 ${_sm3dl_eo_last})
+        string(JSON _sm3dl_obj_rel GET "${_sm3dl_prebuilt_json}" extra_objs ${_sm3dl_idx})
+        set(_sm3dl_obj_abs "${_sm3dl_prebuilt_dir}/${_sm3dl_obj_rel}")
+        if (NOT EXISTS "${_sm3dl_obj_abs}")
+            message(FATAL_ERROR "Missing prebuilt entry object: ${_sm3dl_obj_abs}")
+        endif()
+        list(APPEND _sm3dl_prebuilt_extra_objs "${_sm3dl_obj_abs}")
+    endforeach()
+endif()
+if (_sm3dl_kit_support_bundled AND NOT _sm3dl_prebuilt_extra_objs)
+    set(_sm3dl_kit_support_bundled OFF)
+endif()
+
+set(_sm3dl_prebuilt_asm_helpers_lib "")
+string(JSON _sm3dl_ah_rel ERROR_VARIABLE _sm3dl_ah_err
+    GET "${_sm3dl_prebuilt_json}" asm_helpers_lib)
+string(JSON _sm3dl_prebuilt_lean ERROR_VARIABLE _sm3dl_lean_err
+    GET "${_sm3dl_prebuilt_json}" lean_stats)
+if (NOT _sm3dl_ah_err AND _sm3dl_ah_rel)
+    set(_sm3dl_ah_abs "${_sm3dl_prebuilt_dir}/${_sm3dl_ah_rel}")
+    if (EXISTS "${_sm3dl_ah_abs}")
+        set(_sm3dl_ah_lean_match FALSE)
+        if (_sm3dl_lean_err)
+            if (SM3DL_WHOLE_AOT_LEAN_STATS)
+                set(_sm3dl_ah_lean_match TRUE)
+            endif()
+        elseif ((_sm3dl_prebuilt_lean AND SM3DL_WHOLE_AOT_LEAN_STATS) OR
+                (NOT _sm3dl_prebuilt_lean AND NOT SM3DL_WHOLE_AOT_LEAN_STATS))
+            set(_sm3dl_ah_lean_match TRUE)
+        endif()
+        if (_sm3dl_ah_lean_match)
+            set(_sm3dl_prebuilt_asm_helpers_lib "${_sm3dl_ah_abs}")
+        endif()
+    endif()
+endif()
+
 # Required devkitPro portlibs and libnx libraries (same as switch.cmake).
 find_package(SDL2 REQUIRED)
 find_package(ZLIB REQUIRED)
@@ -252,9 +300,13 @@ if (_sm3dl_whole_aot_asm_shards)
     list(LENGTH _sm3dl_whole_aot_asm_shards _sm3dl_asm_count)
     message(STATUS
         "Whole-AOT direct AArch64 assembly: ${_sm3dl_asm_count} .S shard(s)")
+    set(_sm3dl_asm_sources ${_sm3dl_whole_aot_asm_shards})
+    if (NOT _sm3dl_prebuilt_asm_helpers_lib)
+        list(APPEND _sm3dl_asm_sources
+            tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
+    endif()
     add_library(sm3dl_native_whole_aot_asm OBJECT EXCLUDE_FROM_ALL
-        ${_sm3dl_whole_aot_asm_shards}
-        tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
+        ${_sm3dl_asm_sources})
     target_include_directories(sm3dl_native_whole_aot_asm PRIVATE
         "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
         tools/sm3dl/native_game_runtime
@@ -265,6 +317,25 @@ if (_sm3dl_whole_aot_asm_shards)
         "${_sm3dl_prebuilt_inc}")
     target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:${WARNING_OVERRIDE};-pipe;-O3;-fno-fast-math;-ffp-contract=off>)
+    # Release .S shards generated with --asm-no-block-entry-hooks --asm-lean-stats
+    # contain zero C preprocessor directives; -x assembler bypasses cc1 completely.
+    set(_sm3dl_asm_no_cpp FALSE)
+    if (EXISTS "${SM3DL_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json")
+        file(READ "${SM3DL_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json"
+            _sm3dl_asm_manifest_json)
+        string(JSON _sm3dl_m_no_hooks ERROR_VARIABLE _sm3dl_mnh_err
+            GET "${_sm3dl_asm_manifest_json}" asm_no_block_entry_hooks)
+        string(JSON _sm3dl_m_lean ERROR_VARIABLE _sm3dl_mln_err
+            GET "${_sm3dl_asm_manifest_json}" asm_lean_stats)
+        if (NOT _sm3dl_mnh_err AND _sm3dl_m_no_hooks AND
+            NOT _sm3dl_mln_err AND _sm3dl_m_lean)
+            set(_sm3dl_asm_no_cpp TRUE)
+        endif()
+    endif()
+    if (_sm3dl_asm_no_cpp)
+        target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
+            $<$<COMPILE_LANGUAGE:ASM>:-x;assembler>)
+    endif()
     target_compile_definitions(sm3dl_native_whole_aot_asm PRIVATE
         SM3DL_NATIVE_GENERATED_WHOLE_AOT=1)
     if (SM3DL_WHOLE_AOT_LEAN_STATS)
@@ -278,11 +349,16 @@ if (_sm3dl_whole_aot_asm_shards)
     set(_sm3dl_whole_aot_asm_objects $<TARGET_OBJECTS:sm3dl_native_whole_aot_asm>)
 endif()
 
+set(_sm3dl_whole_aot_extra_cpp)
+if (NOT _sm3dl_kit_support_bundled)
+    list(APPEND _sm3dl_whole_aot_extra_cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
+endif()
 add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
     ${_sm3dl_whole_aot_generated_header}
     ${_sm3dl_whole_aot_hot_shards}
     ${_sm3dl_whole_aot_generated_source}
-    tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
+    ${_sm3dl_whole_aot_extra_cpp}
     ${_sm3dl_whole_aot_asm_objects})
 if (TARGET sm3dl_native_whole_aot_cold_lib)
     target_link_libraries(sm3dl_native_whole_aot INTERFACE sm3dl_native_whole_aot_cold_lib)
@@ -343,9 +419,11 @@ if (SM3DL_WHOLE_AOT_PCH AND _sm3dl_whole_aot_hot_shards AND
         "${_sm3dl_whole_aot_internal_header}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_game_runtime/sm3dl_native_a32_memory.h"
         <atomic>)
-    set_source_files_properties(
-        tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
-        PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
+    if (NOT _sm3dl_kit_support_bundled)
+        set_source_files_properties(
+            tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
+            PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
+    endif()
 endif()
 set_property(GLOBAL APPEND PROPERTY JOB_POOLS
     sm3dl_whole_aot_compile=${SM3DL_WHOLE_AOT_MAX_PARALLEL_COMPILES})
@@ -369,29 +447,41 @@ configure_file(
     tools/sm3dl/native_game_runtime/sm3dl_product_build.h.in
     "${CMAKE_CURRENT_BINARY_DIR}/sm3dl-product/sm3dl_product_build.h" @ONLY)
 
-# Thin Switch game executable: compiles only the compiled-function bridge and
-# the 11 core/Switch entry & allocator-wrapper sources.
-add_executable(sm3dl_native_game EXCLUDE_FROM_ALL
-    tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_game.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_product_info.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_game_bootstrap.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_native_game_launch_profile.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_hang_watchdog.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_game_language.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_switch_threads.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_switch_clocks.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_switch_vsync_clock.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_switch_guard_alloc.cpp
-    tools/sm3dl/native_game_runtime/sm3dl_switch_heap_size.cpp
-    "${_sm3dl_switch_unwind_obj}"
-)
+# Thin Switch game executable: when the prebuilt archive bundles kit_support +
+# entry objects, compile ONLY the 12-line heap-size unit; otherwise fall back
+# cleanly to compiling the core/Switch wrapper sources locally.
+if (_sm3dl_kit_support_bundled)
+    add_executable(sm3dl_native_game EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_switch_heap_size.cpp
+        ${_sm3dl_prebuilt_extra_objs}
+        "${_sm3dl_switch_unwind_obj}"
+    )
+    set_source_files_properties(${_sm3dl_prebuilt_extra_objs} PROPERTIES
+        EXTERNAL_OBJECT TRUE
+        GENERATED TRUE)
+else()
+    add_executable(sm3dl_native_game EXCLUDE_FROM_ALL
+        tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_game.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_product_info.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_game_bootstrap.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_native_game_launch_profile.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_hang_watchdog.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_game_language.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_threads.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_clocks.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_vsync_clock.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_guard_alloc.cpp
+        tools/sm3dl/native_game_runtime/sm3dl_switch_heap_size.cpp
+        "${_sm3dl_switch_unwind_obj}"
+    )
+    set_source_files_properties(
+        tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
+        PROPERTIES COMPILE_DEFINITIONS "SM3DL_NATIVE_GENERATED_WHOLE_AOT=1;SM3DL_GUEST_OVERRIDES=1")
+endif()
 set_source_files_properties("${_sm3dl_switch_unwind_obj}" PROPERTIES
     EXTERNAL_OBJECT TRUE
     GENERATED TRUE)
-set_source_files_properties(
-    tools/sm3dl/native_game_runtime/sm3dl_native_compiled_functions.cpp
-    PROPERTIES COMPILE_DEFINITIONS "SM3DL_NATIVE_GENERATED_WHOLE_AOT=1;SM3DL_GUEST_OVERRIDES=1")
 set_source_files_properties(
     tools/sm3dl/native_game_runtime/sm3dl_switch_heap_size.cpp
     PROPERTIES COMPILE_DEFINITIONS "SM3DL_SWITCH_HEAP_MB=${SM3DL_SWITCH_HEAP_MB}")
@@ -422,10 +512,14 @@ target_link_options(sm3dl_native_game PRIVATE
     -Wl,--wrap=SDL_SetThreadPriority
     -Wl,--wrap=_malloc_r -Wl,--wrap=_memalign_r -Wl,--wrap=_free_r -Wl,--wrap=_realloc_r
     -Wl,--wrap=_calloc_r -Wl,--wrap=_malloc_usable_size_r)
+set(_sm3dl_prebuilt_link_libs ${_sm3dl_prebuilt_libs})
+if (_sm3dl_prebuilt_asm_helpers_lib AND _sm3dl_whole_aot_asm_shards)
+    list(APPEND _sm3dl_prebuilt_link_libs "${_sm3dl_prebuilt_asm_helpers_lib}")
+endif()
 target_link_libraries(sm3dl_native_game PRIVATE
     -Wl,--start-group
     sm3dl_native_whole_aot
-    ${_sm3dl_prebuilt_libs}
+    ${_sm3dl_prebuilt_link_libs}
     -Wl,--end-group
     SDL2::SDL2
     ZLIB::ZLIB
@@ -453,4 +547,4 @@ nx_create_nro(sm3dl_native_game
     NACP sm3dl_native_game.nacp
     ICON ${SM3DL_SWITCH_NRO_ICON})
 
-message(STATUS "Using prebuilt Switch runtime from ${_sm3dl_prebuilt_dir} (${_sm3dl_prebuilt_lib_count} archives)")
+message(STATUS "Using prebuilt Switch runtime from ${_sm3dl_prebuilt_dir} (${_sm3dl_prebuilt_lib_count} archives, kit_support=${_sm3dl_kit_support_bundled})")

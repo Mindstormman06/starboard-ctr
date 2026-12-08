@@ -587,6 +587,25 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                 target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
                     $<$<COMPILE_LANGUAGE:CXX>:-fno-fast-math;-ffp-contract=off>)
             endif()
+            # Release .S shards generated with --asm-no-block-entry-hooks --asm-lean-stats
+            # contain zero C preprocessor directives; -x assembler bypasses cc1 completely.
+            set(_sm3dl_asm_no_cpp FALSE)
+            if (EXISTS "${SM3DL_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json")
+                file(READ "${SM3DL_WHOLE_AOT_GENERATED_DIR}/whole_aot_cpp_manifest.json"
+                    _sm3dl_asm_manifest_json)
+                string(JSON _sm3dl_m_no_hooks ERROR_VARIABLE _sm3dl_mnh_err
+                    GET "${_sm3dl_asm_manifest_json}" asm_no_block_entry_hooks)
+                string(JSON _sm3dl_m_lean ERROR_VARIABLE _sm3dl_mln_err
+                    GET "${_sm3dl_asm_manifest_json}" asm_lean_stats)
+                if (NOT _sm3dl_mnh_err AND _sm3dl_m_no_hooks AND
+                    NOT _sm3dl_mln_err AND _sm3dl_m_lean)
+                    set(_sm3dl_asm_no_cpp TRUE)
+                endif()
+            endif()
+            if (_sm3dl_asm_no_cpp)
+                target_compile_options(sm3dl_native_whole_aot_asm PRIVATE
+                    $<$<COMPILE_LANGUAGE:ASM>:-x;assembler>)
+            endif()
             if (SM3DL_WHOLE_AOT_LEAN_STATS)
                 target_compile_definitions(sm3dl_native_whole_aot_asm PRIVATE
                     SM3DL_WHOLE_AOT_LEAN_STATS=1)

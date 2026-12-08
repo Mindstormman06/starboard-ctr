@@ -47,6 +47,12 @@ if not libs:
 for rel in libs:
     if not (root / rel).is_file():
         raise SystemExit(1)
+for rel in m.get("extra_objs", []) or []:
+    if not (root / rel).is_file():
+        raise SystemExit(1)
+ah = m.get("asm_helpers_lib")
+if ah and not (root / ah).is_file():
+    raise SystemExit(1)
 PY
 }
 

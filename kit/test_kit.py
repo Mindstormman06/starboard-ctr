@@ -1892,5 +1892,87 @@ class PluginModeTests(unittest.TestCase):
             self.assertEqual(argv_none[argv_none.index("--hot-functions") + 1], f"{bundle_dir}/hot-functions.txt")
 
 
+class PrebuiltKitSupportTests(unittest.TestCase):
+    def test_static_whole_aot_decl_matches_generated_header(self) -> None:
+        a32_dir = REPO_DIR / "tools" / "sm3dl" / "native_a32_runtime"
+        decl_path = REPO_DIR / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_whole_aot_generated_decl.h"
+        self.assertTrue(decl_path.is_file(), f"missing {decl_path}")
+        added = False
+        if str(a32_dir) not in sys.path:
+            sys.path.insert(0, str(a32_dir))
+            added = True
+        try:
+            import whole_aot_cpp  # type: ignore[import-not-found]
+            expected = whole_aot_cpp._render_header()
+        finally:
+            if added:
+                sys.path.remove(str(a32_dir))
+        self.assertEqual(decl_path.read_text(encoding="utf-8"), expected)
+
+    def test_verify_prebuilt_dir_validates_extra_objs_and_asm_helpers(self) -> None:
+        fetch_script = KIT_DIR / "fetch-release-files.sh"
+        expected_fp = "b" * 64
+        gxx_now = "aarch64-none-elf-g++ (devkitA64 release 30) 16.1.0"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            pb = tmp / "prebuilt"
+            (pb / "lib").mkdir(parents=True)
+            (pb / "obj").mkdir(parents=True)
+            (pb / "lib" / "libtest.a").write_bytes(b"LIB")
+            (pb / "lib" / "libsm3dl_switch_asm_helpers.a").write_bytes(b"AH")
+            (pb / "obj" / "unwind-dw2-nogcs.o").write_bytes(b"UNW")
+            (pb / "obj" / "sm3dl_native_game.cpp.obj").write_bytes(b"MAIN")
+            manifest = {
+                "format": "sm3dl_switch_prebuilt_runtime_v1",
+                "runtime_fingerprint": expected_fp,
+                "compiler_version": gxx_now,
+                "block_entry_hooks": False,
+                "lean_stats": True,
+                "kit_support_bundled": True,
+                "unwind_obj": "obj/unwind-dw2-nogcs.o",
+                "extra_objs": ["obj/sm3dl_native_game.cpp.obj"],
+                "asm_helpers_lib": "lib/libsm3dl_switch_asm_helpers.a",
+                "libraries": ["lib/libtest.a"],
+            }
+            (pb / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            def check_local() -> str:
+                res_file = tmp / "res.txt"
+                res_file.unlink(missing_ok=True)
+                r = subprocess.run(
+                    ["bash", str(fetch_script), "prebuilt", str(tmp), str(tmp / "w"), expected_fp, gxx_now, str(res_file)],
+                    env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "PREBUILT_DIR": str(pb)},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                return res_file.read_text(encoding="utf-8")
+
+            self.assertEqual(check_local(), str(pb))
+
+            # Missing extra_objs file must fail verification and fall back.
+            (pb / "obj" / "sm3dl_native_game.cpp.obj").unlink()
+            self.assertEqual(check_local(), "")
+            (pb / "obj" / "sm3dl_native_game.cpp.obj").write_bytes(b"MAIN")
+            self.assertEqual(check_local(), str(pb))
+
+            # Missing asm_helpers_lib file must fail verification and fall back.
+            (pb / "lib" / "libsm3dl_switch_asm_helpers.a").unlink()
+            self.assertEqual(check_local(), "")
+
+    def test_runtime_fingerprint_covers_bundled_kit_support_and_cmake_asm_flag(self) -> None:
+        fp_mod = _load_module("runtime_fingerprint_cov", KIT_DIR / "runtime-fingerprint.py")
+        roots = set(fp_mod.ROOTS)
+        self.assertIn("CMake/sm3dl", roots)
+        self.assertIn("tools/sm3dl/native_game_runtime", roots)
+        self.assertIn("kit/build-prebuilt-runtime.sh", roots)
+        for cmake_rel in ("CMake/sm3dl/prebuilt_switch.cmake", "CMake/sm3dl/native_runtime.cmake"):
+            text = (REPO_DIR / cmake_rel).read_text(encoding="utf-8")
+            self.assertIn("$<$<COMPILE_LANGUAGE:ASM>:-x;assembler>", text, cmake_rel)
+            self.assertIn("asm_no_block_entry_hooks", text, cmake_rel)
+            self.assertIn("asm_lean_stats", text, cmake_rel)
+
+
 if __name__ == "__main__":
     unittest.main()
