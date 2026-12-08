@@ -133,6 +133,9 @@ struct State {
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     std::unique_ptr<SwitchUpdaterUiController> Updater;
     std::thread UpdaterThread;
+    // The updater's last status text written to the log (logs show what the menu showed: the end-to-end
+    // emulator test of 2026-12-08 could not read a failed check's reason from the pictures).
+    std::string UpdaterLoggedStatus;
     std::atomic<bool> UpdaterCancel{false};
     std::atomic<bool> UpdaterRestartRequested{false};
     std::string SelfNroPath = "sdmc:/switch/sm3dl/sm3dl.nro";
@@ -848,6 +851,14 @@ void DrawMenu(State& state, float width, float height) {
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     const std::optional<SwitchUpdaterUiSnapshot> updaterSnap =
         state.Updater != nullptr ? std::optional<SwitchUpdaterUiSnapshot>(state.Updater->Snapshot()) : std::nullopt;
+    if (updaterSnap.has_value()) {
+        std::string status = updaterSnap->ChipText;
+        if (!updaterSnap->NoteText.empty()) status += " | " + updaterSnap->NoteText;
+        if (status != state.UpdaterLoggedStatus) {
+            state.UpdaterLoggedStatus = status;
+            state.LogLines.push_back("check_updates_status=" + status);
+        }
+    }
 #endif
     float chipWidth = 0.0F;
     for (size_t index = 0; index < rows.size(); ++index) {
