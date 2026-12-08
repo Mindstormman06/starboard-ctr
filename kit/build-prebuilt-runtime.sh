@@ -61,6 +61,24 @@ if [ -d "$DEPS/imgui" ]; then
   )
 fi
 
+# Discover runnable Rust kit tools (starboard-kit-tools) early so CMake uses it
+# for libgcc unwind patching and we bundle it into the prebuilt archive alongside
+# sm3dl-aot-gen (giving end users a 100% zero-Python Switch build).
+KIT_TOOLS_BIN=""
+for _cand in \
+  "${SM3DL_KIT_TOOLS_BIN:-}" \
+  /opt/sm3dl-aot/starboard-kit-tools \
+  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/starboard-kit-tools" \
+  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"; do
+  if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+    KIT_TOOLS_BIN="$_cand"
+    break
+  fi
+done
+if [ -n "$KIT_TOOLS_BIN" ]; then
+  EXTRA_CMAKE+=(-DSM3DL_KIT_TOOLS_BIN="$KIT_TOOLS_BIN")
+fi
+
 # The archive is published: source paths in the objects (__FILE__ in asserts and logs) are
 # recorded relative to the repository, so no path of the machine that built it is in them.
 # They go in through CFLAGS/CXXFLAGS (CMake adds them to CMAKE_<LANG>_FLAGS on the first
@@ -101,13 +119,17 @@ step "4/4 Packaging archive and verifying contents"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/lib" "$STAGE/obj" "$STAGE/include"
 
-FINGERPRINT=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+if [ -n "$KIT_TOOLS_BIN" ]; then
+  FINGERPRINT=$("$KIT_TOOLS_BIN" runtime-fingerprint "$REPO")
+else
+  FINGERPRINT=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+fi
 COMMIT=$(git -c safe.directory='*' -C "$REPO" rev-parse HEAD 2>/dev/null || echo "unknown")
 COMPILER_VER=$(aarch64-none-elf-g++ --version | head -n 1)
 
-# Optional zero-dependency Rust AOT compiler binary (sm3dl-aot-gen, ~1 MB stripped):
-# bundled when SM3DL_AOT_GEN_BIN or the workspace release binary is runnable in this
-# container so end users get direct ELF64 .o builds without adding rustup to Containerfile.
+# Optional zero-dependency Rust AOT compiler & kit tools binaries (~2.5 MB total):
+# bundled when runnable in this container so end users get direct ELF64 .o builds
+# and zero-Python kit tooling without adding rustup to Containerfile.
 AOT_GEN_STAGE_REL=""
 for _cand in \
   "${SM3DL_AOT_GEN_BIN:-}" \
@@ -123,13 +145,21 @@ for _cand in \
   fi
 done
 
-python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" "$AOT_GEN_STAGE_REL" <<'PY'
+KIT_TOOLS_STAGE_REL=""
+if [ -n "$KIT_TOOLS_BIN" ]; then
+  mkdir -p "$STAGE/bin"
+  install -m 0755 "$KIT_TOOLS_BIN" "$STAGE/bin/starboard-kit-tools"
+  KIT_TOOLS_STAGE_REL="bin/starboard-kit-tools"
+  echo "  bundled runnable Rust kit tools: $KIT_TOOLS_STAGE_REL ($(du -h "$STAGE/$KIT_TOOLS_STAGE_REL" | cut -f1))"
+fi
+
+python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" "$AOT_GEN_STAGE_REL" "$KIT_TOOLS_STAGE_REL" <<'PY'
 import hashlib, json, shutil, sys
 from pathlib import Path
 
 meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 stage = Path(sys.argv[2])
-fingerprint, commit, compiler_ver, aot_gen_rel = sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+fingerprint, commit, compiler_ver, aot_gen_rel, kit_tools_rel = sys.argv[3:8]
 
 libs_rel = []
 seen = set()
@@ -242,6 +272,7 @@ manifest = {
     "extra_objs": extra_objs_rel,
     "asm_helpers_lib": asm_helpers_rel,
     "aot_gen_bin": aot_gen_rel,
+    "kit_tools_bin": kit_tools_rel,
     "libraries": libs_rel,
 }
 (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -271,7 +302,11 @@ if [ ! -f "$STAGE/LICENSES/third_party/uam-LICENSE" ] && [ -f "$W/uam-src/LICENS
 fi
 
 # Verify patched unwind object has zero FEAT_GCS instructions.
-python3 -I "$REPO/port/patch-switch-libgcc-unwind.py" --check-elf "$STAGE/obj/unwind-dw2-nogcs.o"
+if [ -n "$KIT_TOOLS_BIN" ]; then
+  "$KIT_TOOLS_BIN" check-elf "$STAGE/obj/unwind-dw2-nogcs.o"
+else
+  python3 -I "$REPO/port/patch-switch-libgcc-unwind.py" --check-elf "$STAGE/obj/unwind-dw2-nogcs.o"
+fi
 
 # Verify zero whole-AOT generated game symbols leaked into the prebuilt archive.
 if aarch64-none-elf-nm -g --defined-only "$STAGE"/lib/*.a "$STAGE"/obj/*.o 2>/dev/null | grep -q "ExecuteSm3dlWholeAotFunction"; then

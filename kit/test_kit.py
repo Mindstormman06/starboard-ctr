@@ -2197,6 +2197,14 @@ class PrebuiltKitSupportTests(unittest.TestCase):
             self.assertEqual((out_py / ".work" / ".seen_fp").read_text(encoding="utf-8").strip(), "py_fp")
             self.assertEqual((out_py / ".work" / "game" / "code.bin").read_bytes(), b"py_code")
 
+        self.assertIn('"kit_tools_bin": kit_tools_rel', (KIT_DIR / "build-prebuilt-runtime.sh").read_text(encoding="utf-8"))
+        for cmake_rel in ("CMake/sm3dl/prebuilt_switch.cmake", "CMake/sm3dl/game.cmake"):
+            text = (REPO_DIR / cmake_rel).read_text(encoding="utf-8")
+            self.assertIn("SM3DL_KIT_RUST_TOOLS", text, cmake_rel)
+            self.assertIn("SM3DL_KIT_TOOLS_BIN", text, cmake_rel)
+        nr_text = (REPO_DIR / "CMake/sm3dl/native_runtime.cmake").read_text(encoding="utf-8")
+        self.assertIn("SM3DL_WHOLE_AOT_RUST_CPP", nr_text)
+
 
 if __name__ == "__main__":
     unittest.main()

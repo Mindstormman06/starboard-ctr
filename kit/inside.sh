@@ -481,6 +481,8 @@ else
     -DSM3DL_SWITCH_NRO_AUTHOR="built with the sm3dl kit"
     -DSM3DL_SWITCH_NRO_ICON="$W/game/icon.jpg"
     -DSM3DL_SWITCH_NRO_VERSION="$VERSION"
+    -DSM3DL_KIT_RUST_TOOLS="$( [ "${KIT_RUST_TOOLS:-1}" != "0" ] && echo ON || echo OFF )"
+    -DSM3DL_KIT_TOOLS_BIN="$KIT_TOOLS"
   )
 
   if [ -n "$PREBUILT" ]; then

@@ -577,13 +577,59 @@ target_link_libraries(sm3dl_native_game PRIVATE
     m
 )
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-add_custom_command(TARGET sm3dl_native_game POST_BUILD
-    COMMAND ${Python3_EXECUTABLE}
-        "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
-        --check-elf "$<TARGET_FILE:sm3dl_native_game>"
-    COMMENT "Verifying sm3dl_native_game ELF has no FEAT_GCS unwind instructions"
-    VERBATIM)
+option(SM3DL_KIT_RUST_TOOLS
+    "Use Rust starboard-kit-tools for Switch ELF FEAT_GCS checks (OFF falls back to Python)" ON)
+set(SM3DL_KIT_TOOLS_BIN "" CACHE FILEPATH
+    "Optional explicit path to starboard-kit-tools binary")
+
+set(_sm3dl_kit_tools_exe "")
+if (SM3DL_KIT_RUST_TOOLS)
+    set(_sm3dl_kit_tools_candidates)
+    if (SM3DL_KIT_TOOLS_BIN)
+        list(APPEND _sm3dl_kit_tools_candidates "${SM3DL_KIT_TOOLS_BIN}")
+    endif()
+    string(JSON _sm3dl_kit_tools_rel ERROR_VARIABLE _sm3dl_kt_err
+        GET "${_sm3dl_prebuilt_json}" kit_tools_bin)
+    if (NOT _sm3dl_kt_err AND _sm3dl_kit_tools_rel)
+        list(APPEND _sm3dl_kit_tools_candidates "${_sm3dl_prebuilt_dir}/${_sm3dl_kit_tools_rel}")
+    endif()
+    list(APPEND _sm3dl_kit_tools_candidates
+        "${_sm3dl_prebuilt_dir}/bin/starboard-kit-tools"
+        "/opt/sm3dl-aot/starboard-kit-tools"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/starboard-kit-tools"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"
+    )
+    foreach(_sm3dl_kt_cand IN LISTS _sm3dl_kit_tools_candidates)
+        if (_sm3dl_kt_cand AND EXISTS "${_sm3dl_kt_cand}")
+            execute_process(
+                COMMAND "${_sm3dl_kt_cand}" --help
+                RESULT_VARIABLE _sm3dl_kt_rc
+                OUTPUT_QUIET ERROR_QUIET)
+            if (_sm3dl_kt_rc EQUAL 0)
+                set(_sm3dl_kit_tools_exe "${_sm3dl_kt_cand}")
+                break()
+            endif()
+        endif()
+    endforeach()
+endif()
+
+if (_sm3dl_kit_tools_exe)
+    add_custom_command(TARGET sm3dl_native_game POST_BUILD
+        COMMAND "${_sm3dl_kit_tools_exe}"
+            check-elf "$<TARGET_FILE:sm3dl_native_game>"
+        COMMENT "Verifying sm3dl_native_game ELF has no FEAT_GCS unwind instructions (Rust)"
+        VERBATIM)
+    set(_sm3dl_kit_check_mode "Rust (${_sm3dl_kit_tools_exe})")
+else()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_command(TARGET sm3dl_native_game POST_BUILD
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
+            --check-elf "$<TARGET_FILE:sm3dl_native_game>"
+        COMMENT "Verifying sm3dl_native_game ELF has no FEAT_GCS unwind instructions"
+        VERBATIM)
+    set(_sm3dl_kit_check_mode "Python fallback")
+endif()
 nx_generate_nacp(sm3dl_native_game.nacp
     NAME "${SM3DL_SWITCH_NRO_NAME}"
     AUTHOR "${SM3DL_SWITCH_NRO_AUTHOR}"
@@ -592,4 +638,4 @@ nx_create_nro(sm3dl_native_game
     NACP sm3dl_native_game.nacp
     ICON ${SM3DL_SWITCH_NRO_ICON})
 
-message(STATUS "Using prebuilt Switch runtime from ${_sm3dl_prebuilt_dir} (${_sm3dl_prebuilt_lib_count} archives, kit_support=${_sm3dl_kit_support_bundled})")
+message(STATUS "Using prebuilt Switch runtime from ${_sm3dl_prebuilt_dir} (${_sm3dl_prebuilt_lib_count} archives, kit_support=${_sm3dl_kit_support_bundled}, elf_check=${_sm3dl_kit_check_mode})")

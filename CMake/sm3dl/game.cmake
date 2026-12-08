@@ -630,30 +630,82 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     # untaken branch on the first C++ throw and aborts the emulator even when
     # the exception is caught. Link a patched unwind-dw2.o ahead of -lgcc and
     # verify the linked ELF contains zero FEAT_GCS unwind instructions.
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    option(SM3DL_KIT_RUST_TOOLS
+        "Use Rust starboard-kit-tools for Switch unwind patch and ELF checks (OFF falls back to Python)" ON)
+    set(SM3DL_KIT_TOOLS_BIN "" CACHE FILEPATH
+        "Optional explicit path to starboard-kit-tools binary")
+    set(_sm3dl_kit_tools_exe "")
+    if (SM3DL_KIT_RUST_TOOLS)
+        set(_sm3dl_kit_tools_candidates)
+        if (SM3DL_KIT_TOOLS_BIN)
+            list(APPEND _sm3dl_kit_tools_candidates "${SM3DL_KIT_TOOLS_BIN}")
+        endif()
+        list(APPEND _sm3dl_kit_tools_candidates
+            "/opt/sm3dl-aot/starboard-kit-tools"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/starboard-kit-tools"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"
+        )
+        foreach(_sm3dl_kt_cand IN LISTS _sm3dl_kit_tools_candidates)
+            if (_sm3dl_kt_cand AND EXISTS "${_sm3dl_kt_cand}")
+                execute_process(
+                    COMMAND "${_sm3dl_kt_cand}" --help
+                    RESULT_VARIABLE _sm3dl_kt_rc
+                    OUTPUT_QUIET ERROR_QUIET)
+                if (_sm3dl_kt_rc EQUAL 0)
+                    set(_sm3dl_kit_tools_exe "${_sm3dl_kt_cand}")
+                    break()
+                endif()
+            endif()
+        endforeach()
+    endif()
     set(_sm3dl_switch_unwind_obj "${CMAKE_CURRENT_BINARY_DIR}/unwind-dw2-nogcs.o")
-    add_custom_command(
-        OUTPUT "${_sm3dl_switch_unwind_obj}"
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
-            --compiler "${CMAKE_CXX_COMPILER}"
-            --ar "${CMAKE_AR}"
-            --output "${_sm3dl_switch_unwind_obj}"
-            -- -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
-        DEPENDS
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
-        COMMENT "Stripping unreachable FEAT_GCS instructions from libgcc unwind-dw2.o"
-        VERBATIM)
+    if (_sm3dl_kit_tools_exe)
+        message(STATUS "Switch libgcc unwind patch & ELF check: Rust (${_sm3dl_kit_tools_exe})")
+        add_custom_command(
+            OUTPUT "${_sm3dl_switch_unwind_obj}"
+            COMMAND "${_sm3dl_kit_tools_exe}"
+                patch-unwind
+                --compiler "${CMAKE_CXX_COMPILER}"
+                --ar "${CMAKE_AR}"
+                --output "${_sm3dl_switch_unwind_obj}"
+                -- -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+            DEPENDS "${_sm3dl_kit_tools_exe}"
+            COMMENT "Stripping unreachable FEAT_GCS instructions from libgcc unwind-dw2.o (Rust)"
+            VERBATIM)
+    else()
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        message(STATUS "Switch libgcc unwind patch & ELF check: Python fallback")
+        add_custom_command(
+            OUTPUT "${_sm3dl_switch_unwind_obj}"
+            COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
+                --compiler "${CMAKE_CXX_COMPILER}"
+                --ar "${CMAKE_AR}"
+                --output "${_sm3dl_switch_unwind_obj}"
+                -- -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+            DEPENDS
+                "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
+            COMMENT "Stripping unreachable FEAT_GCS instructions from libgcc unwind-dw2.o"
+            VERBATIM)
+    endif()
     set_source_files_properties("${_sm3dl_switch_unwind_obj}" PROPERTIES
         EXTERNAL_OBJECT TRUE
         GENERATED TRUE)
     target_sources(sm3dl_native_game PRIVATE "${_sm3dl_switch_unwind_obj}")
-    add_custom_command(TARGET sm3dl_native_game POST_BUILD
-        COMMAND ${Python3_EXECUTABLE}
-            "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
-            --check-elf "$<TARGET_FILE:sm3dl_native_game>"
-        COMMENT "Verifying sm3dl_native_game ELF has no FEAT_GCS unwind instructions"
-        VERBATIM)
+    if (_sm3dl_kit_tools_exe)
+        add_custom_command(TARGET sm3dl_native_game POST_BUILD
+            COMMAND "${_sm3dl_kit_tools_exe}"
+                check-elf "$<TARGET_FILE:sm3dl_native_game>"
+            COMMENT "Verifying sm3dl_native_game ELF has no FEAT_GCS unwind instructions (Rust)"
+            VERBATIM)
+    else()
+        add_custom_command(TARGET sm3dl_native_game POST_BUILD
+            COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_CURRENT_SOURCE_DIR}/port/patch-switch-libgcc-unwind.py"
+                --check-elf "$<TARGET_FILE:sm3dl_native_game>"
+            COMMENT "Verifying sm3dl_native_game ELF has no FEAT_GCS unwind instructions"
+            VERBATIM)
+    endif()
     nx_generate_nacp(sm3dl_native_game.nacp
         NAME "${SM3DL_SWITCH_NRO_NAME}"
         AUTHOR "${SM3DL_SWITCH_NRO_AUTHOR}"

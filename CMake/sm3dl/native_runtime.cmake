@@ -908,7 +908,34 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
         endif()
         if (SM3DL_REGENERATE_WHOLE_AOT)
-            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            option(SM3DL_WHOLE_AOT_RUST_CPP
+                "Use Rust sm3dl-aot-gen --emit-cpp for whole-AOT C++ shard regeneration" OFF)
+            set(SM3DL_AOT_GEN_BIN "" CACHE FILEPATH
+                "Optional explicit path to sm3dl-aot-gen binary")
+            set(_sm3dl_rust_aot_cpp_exe "")
+            if (SM3DL_WHOLE_AOT_RUST_CPP AND NOT SM3DL_WHOLE_AOT_HOT_FUNCTIONS)
+                set(_sm3dl_aot_gen_candidates)
+                if (SM3DL_AOT_GEN_BIN)
+                    list(APPEND _sm3dl_aot_gen_candidates "${SM3DL_AOT_GEN_BIN}")
+                endif()
+                list(APPEND _sm3dl_aot_gen_candidates
+                    "/opt/sm3dl-aot/sm3dl-aot-gen"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen"
+                )
+                foreach(_sm3dl_ag_cand IN LISTS _sm3dl_aot_gen_candidates)
+                    if (_sm3dl_ag_cand AND EXISTS "${_sm3dl_ag_cand}")
+                        execute_process(
+                            COMMAND "${_sm3dl_ag_cand}" --help
+                            RESULT_VARIABLE _sm3dl_ag_rc
+                            OUTPUT_QUIET ERROR_QUIET)
+                        if (_sm3dl_ag_rc EQUAL 0)
+                            set(_sm3dl_rust_aot_cpp_exe "${_sm3dl_ag_cand}")
+                            break()
+                        endif()
+                    endif()
+                endforeach()
+            endif()
             set(_sm3dl_whole_aot_code_arguments)
             set(_sm3dl_whole_aot_code_dependencies)
             if (SM3DL_WHOLE_AOT_CODE_BIN)
@@ -926,31 +953,57 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             endif()
             set(_sm3dl_whole_aot_generation_stamp
                 "${SM3DL_WHOLE_AOT_GENERATED_DIR}/generation.stamp")
-            add_custom_command(
-                OUTPUT "${_sm3dl_whole_aot_generation_stamp}"
-                COMMAND ${Python3_EXECUTABLE}
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot_cpp.py"
-                    --program "${SM3DL_WHOLE_AOT_PROGRAM}"
-                    --selection "${SM3DL_WHOLE_AOT_SELECTION}"
-                    ${_sm3dl_whole_aot_code_arguments}
-                    --output "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
-                    --shards "${SM3DL_WHOLE_AOT_SHARD_COUNT}"
-                    --shard-strategy "${SM3DL_WHOLE_AOT_SHARD_STRATEGY}"
-                    --giant-function-instructions "${SM3DL_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS}"
-                    ${_sm3dl_whole_aot_hot_arguments}
-                    $<$<BOOL:${SM3DL_WHOLE_AOT_NATIVE_VFP_AARCH64}>:--native-vfp-aarch64>
-                COMMAND ${CMAKE_COMMAND} -E touch
-                    "${_sm3dl_whole_aot_generation_stamp}"
-                DEPENDS
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot_cpp.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_aot.py"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_cpp.py"
-                    "${SM3DL_WHOLE_AOT_SELECTION}"
-                    "${SM3DL_WHOLE_AOT_PROGRAM}"
-                    ${_sm3dl_whole_aot_code_dependencies}
-                COMMENT "Regenerating ${SM3DL_WHOLE_AOT_SHARD_STRATEGY} whole-AOT C++ shards"
-                VERBATIM)
+            if (_sm3dl_rust_aot_cpp_exe)
+                message(STATUS "Whole-AOT C++ shard regeneration: Rust (${_sm3dl_rust_aot_cpp_exe} --emit-cpp)")
+                add_custom_command(
+                    OUTPUT "${_sm3dl_whole_aot_generation_stamp}"
+                    COMMAND "${_sm3dl_rust_aot_cpp_exe}"
+                        --emit-cpp
+                        --program "${SM3DL_WHOLE_AOT_PROGRAM}"
+                        --selection "${SM3DL_WHOLE_AOT_SELECTION}"
+                        ${_sm3dl_whole_aot_code_arguments}
+                        --out-dir "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
+                        --shards "${SM3DL_WHOLE_AOT_SHARD_COUNT}"
+                        --giant-function-instructions "${SM3DL_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS}"
+                        $<$<BOOL:${SM3DL_WHOLE_AOT_NATIVE_VFP_AARCH64}>:--native-vfp-aarch64>
+                        $<$<NOT:$<BOOL:${SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS}>>:--no-block-entry-hooks>
+                    COMMAND ${CMAKE_COMMAND} -E touch
+                        "${_sm3dl_whole_aot_generation_stamp}"
+                    DEPENDS
+                        "${_sm3dl_rust_aot_cpp_exe}"
+                        "${SM3DL_WHOLE_AOT_SELECTION}"
+                        "${SM3DL_WHOLE_AOT_PROGRAM}"
+                        ${_sm3dl_whole_aot_code_dependencies}
+                    COMMENT "Regenerating whole-AOT C++ shards with Rust sm3dl-aot-gen --emit-cpp"
+                    VERBATIM)
+            else()
+                find_package(Python3 REQUIRED COMPONENTS Interpreter)
+                add_custom_command(
+                    OUTPUT "${_sm3dl_whole_aot_generation_stamp}"
+                    COMMAND ${Python3_EXECUTABLE}
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot_cpp.py"
+                        --program "${SM3DL_WHOLE_AOT_PROGRAM}"
+                        --selection "${SM3DL_WHOLE_AOT_SELECTION}"
+                        ${_sm3dl_whole_aot_code_arguments}
+                        --output "${SM3DL_WHOLE_AOT_GENERATED_DIR}"
+                        --shards "${SM3DL_WHOLE_AOT_SHARD_COUNT}"
+                        --shard-strategy "${SM3DL_WHOLE_AOT_SHARD_STRATEGY}"
+                        --giant-function-instructions "${SM3DL_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS}"
+                        ${_sm3dl_whole_aot_hot_arguments}
+                        $<$<BOOL:${SM3DL_WHOLE_AOT_NATIVE_VFP_AARCH64}>:--native-vfp-aarch64>
+                    COMMAND ${CMAKE_COMMAND} -E touch
+                        "${_sm3dl_whole_aot_generation_stamp}"
+                    DEPENDS
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot_cpp.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_whole_aot.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/generate_aot.py"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/whole_aot_cpp.py"
+                        "${SM3DL_WHOLE_AOT_SELECTION}"
+                        "${SM3DL_WHOLE_AOT_PROGRAM}"
+                        ${_sm3dl_whole_aot_code_dependencies}
+                    COMMENT "Regenerating ${SM3DL_WHOLE_AOT_SHARD_STRATEGY} whole-AOT C++ shards"
+                    VERBATIM)
+            endif()
             add_custom_target(sm3dl_generate_whole_aot_cpp
                 DEPENDS "${_sm3dl_whole_aot_generation_stamp}")
             add_dependencies(sm3dl_native_whole_aot
