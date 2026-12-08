@@ -846,6 +846,42 @@ void TestMemoryFastBlockEquivalence() {
 // The inline typed reads use a table that mirrors the page table's read
 // pointers (mFlatRead). After every operation that changes a page's read
 // pointer the two must agree, and typed reads must give the bytes.
+// B54 part 3: the NativeA32Memory fields that the generated game code reads by offset (the .S generator's
+// _OFF_MEM_*, the Rust translator's OFF_MEM_*), checked without changing the hands-off header: a member pointer
+// named in an explicit instantiation's template argument is not access-checked, and the field's offset is then
+// measured on a real object. tools/sm3dl/native_a32_runtime/test_aot_abi_offsets.py reads the expected values from
+// the Expect lines of TestMemoryTranslatorOffsets: keep their form.
+template <typename Tag, auto Member>
+struct MemoryFieldProbe {
+    friend std::ptrdiff_t MemoryFieldOffset(Tag, const Sm3dlNativeGame::NativeA32Memory& memory) {
+        return reinterpret_cast<const char*>(&(memory.*Member)) - reinterpret_cast<const char*>(&memory);
+    }
+};
+#define SM3DL_MEMORY_FIELD_TAG(Tag)                                                                        \
+    struct Tag {                                                                                           \
+        friend std::ptrdiff_t MemoryFieldOffset(Tag, const Sm3dlNativeGame::NativeA32Memory& memory);      \
+    }
+SM3DL_MEMORY_FIELD_TAG(RangeGenerationField);
+SM3DL_MEMORY_FIELD_TAG(RangeGenerationBiasField);
+SM3DL_MEMORY_FIELD_TAG(RangeVersionsValidField);
+SM3DL_MEMORY_FIELD_TAG(FlatReadField);
+SM3DL_MEMORY_FIELD_TAG(FastPageGroupsField);
+#undef SM3DL_MEMORY_FIELD_TAG
+template struct MemoryFieldProbe<RangeGenerationField, &Sm3dlNativeGame::NativeA32Memory::mRangeGeneration>;
+template struct MemoryFieldProbe<RangeGenerationBiasField, &Sm3dlNativeGame::NativeA32Memory::mRangeGenerationBias>;
+template struct MemoryFieldProbe<RangeVersionsValidField, &Sm3dlNativeGame::NativeA32Memory::mRangeVersionsValid>;
+template struct MemoryFieldProbe<FlatReadField, &Sm3dlNativeGame::NativeA32Memory::mFlatRead>;
+template struct MemoryFieldProbe<FastPageGroupsField, &Sm3dlNativeGame::NativeA32Memory::mFastPageGroups>;
+
+void TestMemoryTranslatorOffsets() {
+    const Sm3dlNativeGame::NativeA32Memory memory;
+    Expect(MemoryFieldOffset(RangeGenerationField{}, memory) == 56, "MEM_RANGE_GEN: mRangeGeneration is not at 56");
+    Expect(MemoryFieldOffset(RangeGenerationBiasField{}, memory) == 64, "MEM_RANGE_GEN_BIAS: mRangeGenerationBias is not at 64");
+    Expect(MemoryFieldOffset(RangeVersionsValidField{}, memory) == 72, "MEM_VERSIONS_VALID: mRangeVersionsValid is not at 72");
+    Expect(MemoryFieldOffset(FlatReadField{}, memory) == 80, "MEM_FLAT_READ: mFlatRead is not at 80");
+    Expect(MemoryFieldOffset(FastPageGroupsField{}, memory) == 88, "MEM_FAST_GROUPS: mFastPageGroups is not at 88");
+}
+
 void TestMemoryFlatReadTable() {
     using Sm3dlNativeGame::NativeA32Memory;
     constexpr uint32_t kImage = 0x00100000U;
@@ -2098,6 +2134,7 @@ int main(int argc, char** argv) {
             TestMemoryFastBlockEquivalence();
             TestMemoryRangeGenerations();
             TestMemoryFlatReadTable();
+            TestMemoryTranslatorOffsets();
             std::cout << "sm3dl_native_a32_process_tests: memory ok\n";
             return 0;
         }
@@ -2110,6 +2147,7 @@ int main(int argc, char** argv) {
         TestMemoryFastBlockEquivalence();
         TestMemoryRangeGenerations();
         TestMemoryFlatReadTable();
+        TestMemoryTranslatorOffsets();
 #if defined(SM3DL_NATIVE_A32_AOT_TESTS)
         TestWholeAotShiftAndFlagSemantics();
 #if defined(SM3DL_NATIVE_WHOLE_AOT_TESTS)

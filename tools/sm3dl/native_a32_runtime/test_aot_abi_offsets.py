@@ -4,6 +4,8 @@
 C++ layout they describe, pinned by `static_assert(offsetof(...))` in sm3dl_whole_aot_asm_helpers.cpp. A drift between
 them makes the game code read or write the wrong field with no error (backlog B54). This test parses all three and
 checks that Python and Rust agree on every constant and that every constant with a C++ assert has the asserted value.
+The NativeA32Memory fields (private, in a header that is not edited) are measured by a host test instead
+(TestMemoryTranslatorOffsets in sm3dl_native_a32_process_tests.cpp); their expected values are read from it.
 Run: python3 tools/sm3dl/native_a32_runtime/test_aot_abi_offsets.py"""
 import ast
 import re
@@ -15,6 +17,7 @@ REPO = HERE.parents[2]
 PY_GEN = HERE / "whole_aot_aarch64_asm.py"
 RUST_ABI = HERE / "rust_aot" / "crates" / "starboard_arm32_to_a64" / "src" / "abi.rs"
 CPP_ASSERTS = REPO / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_whole_aot_asm_helpers.cpp"
+CPP_MEMORY_TEST = REPO / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_native_a32_process_tests.cpp"
 
 # Constant (without its prefix) -> the C++ assert that pins it: (type, member, offset added to the member's offset).
 CPP_MAP = {
@@ -39,11 +42,12 @@ CPP_MAP = {
     "GUEST_EXCL_SIZE": ("a32::GuestState", "exclusive_size", 0),
     "GUEST_EXCL_VALID": ("a32::GuestState", "exclusive_valid", 0),
 }
-# Constants with no C++ assert yet: a private member (STATE_PRESERVED_CPSR) and the NativeA32Memory fields, whose
-# header must not be edited without the owner's OK (B54 part 3). Python and Rust must still agree on them.
-UNPINNED = {"STATE_PRESERVED_CPSR", "MEM_RANGE_GEN", "MEM_RANGE_GEN_BIAS", "MEM_VERSIONS_VALID", "MEM_FLAT_READ",
-            "MEM_FAST_GROUPS", "MEM_REL_RANGE_GEN", "MEM_REL_RANGE_GEN_BIAS", "MEM_REL_VERSIONS_VALID",
-            "MEM_REL_FLAT_READ"}
+# The NativeA32Memory fields: pinned by the host test (B54 part 3); the MEM_REL_* ones are differences of them.
+MEMORY_TEST_PINNED = {"MEM_RANGE_GEN", "MEM_RANGE_GEN_BIAS", "MEM_VERSIONS_VALID", "MEM_FLAT_READ", "MEM_FAST_GROUPS"}
+# Constants with no C++ check: a private member (STATE_PRESERVED_CPSR) and the MEM_REL_* differences (each is
+# MEM_X - MEM_FAST_GROUPS in both generators, so it follows from the pinned ones). Python and Rust must still agree.
+UNPINNED = {"STATE_PRESERVED_CPSR", "MEM_REL_RANGE_GEN", "MEM_REL_RANGE_GEN_BIAS", "MEM_REL_VERSIONS_VALID",
+            "MEM_REL_FLAT_READ"} | MEMORY_TEST_PINNED
 
 
 def python_offsets():
@@ -78,6 +82,14 @@ def cpp_asserts():
     return asserts
 
 
+def memory_test_offsets():
+    """MEM_* -> the offset TestMemoryTranslatorOffsets expects (its Expect lines)."""
+    found = {}
+    for m in re.finditer(r'MemoryFieldOffset\(\w+\{\}, memory\) == (\d+), "(MEM_[A-Z_]+):', CPP_MEMORY_TEST.read_text()):
+        found[m.group(2)] = int(m.group(1))
+    return found
+
+
 class AotAbiOffsetsTest(unittest.TestCase):
     def test_python_and_rust_agree(self):
         py, rs = python_offsets(), rust_offsets()
@@ -95,6 +107,15 @@ class AotAbiOffsetsTest(unittest.TestCase):
             type_name, member, add = CPP_MAP[name]
             self.assertIn((type_name, member), asserts, f"no static_assert(offsetof({type_name}, {member})) in {CPP_ASSERTS.name}")
             self.assertEqual(value, asserts[(type_name, member)] + add, f"_OFF_{name}")
+
+
+    def test_memory_constants_match_the_host_test(self):
+        py, measured = python_offsets(), memory_test_offsets()
+        self.assertEqual(sorted(measured), sorted(MEMORY_TEST_PINNED), f"fields checked by {CPP_MEMORY_TEST.name}")
+        for name, value in measured.items():
+            self.assertEqual(py[name], value, f"_OFF_{name}: generators {py[name]}, host test expects {value}")
+        for name in ("MEM_RANGE_GEN", "MEM_RANGE_GEN_BIAS", "MEM_VERSIONS_VALID", "MEM_FLAT_READ"):
+            self.assertEqual(py["MEM_REL_" + name[len("MEM_"):]], py[name] - py["MEM_FAST_GROUPS"], f"MEM_REL_ of {name}")
 
 
 if __name__ == "__main__":
