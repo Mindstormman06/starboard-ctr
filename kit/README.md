@@ -80,7 +80,8 @@ open-source dependency sources, about 1 GB total), and:
 
 1. reads your dump and checks its version;
 2. finds the game's functions in its executable;
-3. translates them in parallel directly to AArch64 assembly (the default), or with
+3. translates them in parallel directly to AArch64 object files (the default, the port's Rust
+   translator; with `WHOLE_AOT_RUST=0` to assembly through the older Python translator), or with
    `WHOLE_AOT_ASM_MODE=cold`/`none` to C++, checking that the translation matches the verified
    profile-guided optimisation (PGO) archive referenced by `kit/profile/profile.json` (GCC branch
    counts and hot-function addresses from a training run; no game code or assets; the C++ builds
