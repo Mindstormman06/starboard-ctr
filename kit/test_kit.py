@@ -1972,6 +1972,90 @@ class PrebuiltKitSupportTests(unittest.TestCase):
             self.assertIn("$<$<COMPILE_LANGUAGE:ASM>:-x;assembler>", text, cmake_rel)
             self.assertIn("asm_no_block_entry_hooks", text, cmake_rel)
             self.assertIn("asm_lean_stats", text, cmake_rel)
+            self.assertIn("sm3dl_whole_aot_shard_*.o", text, cmake_rel)
+            self.assertIn("EXTERNAL_OBJECT TRUE", text, cmake_rel)
+
+        plugin_text = (REPO_DIR / "port" / "jitmod" / "link-title-plugin.sh").read_text(encoding="utf-8")
+        self.assertIn("sm3dl_whole_aot_shard_*.o", plugin_text)
+        self.assertIn("OBJ_SHARD_LIST", plugin_text)
+
+    def test_inside_sh_rust_aot_auto_detect_and_off_switch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fake_repo = tmp / "repo"
+            a32 = fake_repo / "tools" / "sm3dl" / "native_a32_runtime"
+            (fake_repo / "kit" / "profile").mkdir(parents=True)
+            a32.mkdir(parents=True)
+            (fake_repo / "kit" / "inside.sh").write_text(
+                (KIT_DIR / "inside.sh").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (fake_repo / "kit" / "extract_dump.py").write_text(
+                "import sys, pathlib\n"
+                "out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)\n"
+                "(out / 'code.bin').write_bytes(b'\\0' * 16)\n"
+                "(out / 'exheader.bin').write_bytes(b'\\0' * 64)\n",
+                encoding="utf-8",
+            )
+            (fake_repo / "kit" / "profile" / "profile.json").write_text(
+                json.dumps({"generator_options": ["--shards", "16"]}),
+                encoding="utf-8",
+            )
+            rust_log = tmp / "rust_args.json"
+            py_log = tmp / "py_args.json"
+            fake_rust = tmp / "fake_sm3dl_aot_gen.sh"
+            fake_rust.write_text(
+                "#!/usr/bin/env bash\n"
+                'if [ "${1:-}" = "--help" ]; then exit 0; fi\n'
+                f'python3 -c "import json,sys; open({str(rust_log)!r}, \'w\').write(json.dumps(sys.argv[1:]))" "$@"\n'
+                "exit 43\n",
+                encoding="utf-8",
+            )
+            fake_rust.chmod(0o755)
+            (a32 / "discover_functions.py").write_text(
+                "import sys\n"
+                "for flag in ('--output', '--program-output', '--selection-output'):\n"
+                "    p = sys.argv[sys.argv.index(flag) + 1]\n"
+                "    open(p, 'w').write('{}')\n",
+                encoding="utf-8",
+            )
+            (a32 / "generate_whole_aot_cpp.py").write_text(
+                f"import json, sys\nopen({str(py_log)!r}, 'w').write(json.dumps(sys.argv[1:]))\nsys.exit(42)\n",
+                encoding="utf-8",
+            )
+            (tmp / "dump.3ds").write_bytes(b"dump")
+
+            base_env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "HOME": str(tmp),
+                "JOBS": "2",
+                "SM3DL_AOT_GEN": str(fake_rust),
+            }
+            # Default ASM_MODE=all with runnable sm3dl-aot-gen selects Rust one-shot mode.
+            r_rust = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(tmp / "out_rust")],
+                env=base_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_rust.returncode, 43, f"{r_rust.stdout}{r_rust.stderr}")
+            r_argv = json.loads(rust_log.read_text(encoding="utf-8"))
+            self.assertIn("--write-program-dir", r_argv)
+            self.assertIn("--out-dir", r_argv)
+            self.assertIn("--shards", r_argv)
+
+            # WHOLE_AOT_RUST=0 cleanly falls back to Python .S generator.
+            r_py = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(tmp / "out_py")],
+                env={**base_env, "WHOLE_AOT_RUST": "0"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_py.returncode, 42, f"{r_py.stdout}{r_py.stderr}")
+            p_argv = json.loads(py_log.read_text(encoding="utf-8"))
+            self.assertIn("--aarch64-asm-mode", p_argv)
 
 
 if __name__ == "__main__":

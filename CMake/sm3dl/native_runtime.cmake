@@ -624,6 +624,22 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             endif()
             set(_sm3dl_whole_aot_asm_objects $<TARGET_OBJECTS:sm3dl_native_whole_aot_asm>)
         endif()
+        file(GLOB _sm3dl_whole_aot_obj_shards CONFIGURE_DEPENDS
+            "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_shard_*.o")
+        list(SORT _sm3dl_whole_aot_obj_shards)
+        set(_sm3dl_whole_aot_obj_helpers_cpp)
+        if (_sm3dl_whole_aot_obj_shards)
+            list(LENGTH _sm3dl_whole_aot_obj_shards _sm3dl_obj_count)
+            message(STATUS
+                "Whole-AOT pre-emitted ELF64 objects: ${_sm3dl_obj_count} .o shard(s)")
+            set_source_files_properties(${_sm3dl_whole_aot_obj_shards} PROPERTIES
+                EXTERNAL_OBJECT TRUE
+                GENERATED TRUE)
+            if (NOT _sm3dl_whole_aot_asm_shards)
+                set(_sm3dl_whole_aot_obj_helpers_cpp
+                    tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
+            endif()
+        endif()
         # As substituições nativas escritas à mão (guest_overrides.json,
         # ligadas nos shards por apply_guest_overrides.py) ficam no mesmo
         # arquivo que os shards que as chamam.
@@ -632,7 +648,9 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             ${_sm3dl_whole_aot_hot_shards}
             ${_sm3dl_whole_aot_generated_source}
             tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
-            ${_sm3dl_whole_aot_asm_objects})
+            ${_sm3dl_whole_aot_obj_helpers_cpp}
+            ${_sm3dl_whole_aot_asm_objects}
+            ${_sm3dl_whole_aot_obj_shards})
         if (TARGET sm3dl_native_whole_aot_cold_lib)
             target_link_libraries(sm3dl_native_whole_aot INTERFACE sm3dl_native_whole_aot_cold_lib)
         endif()
@@ -702,6 +720,7 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                 <atomic>)
             set_source_files_properties(
                 tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
+                ${_sm3dl_whole_aot_obj_helpers_cpp}
                 PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
         endif()
         set(_sm3dl_whole_aot_gcc_profile OFF)

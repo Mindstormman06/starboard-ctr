@@ -64,16 +64,35 @@ step() { printf '\n[%s, %s] %s\n' "$(date +%H:%M:%S)" "$(fmt_elapsed)" "$*"; }
 step "1/7 Reading your dump"
 python3 -I "$REPO/kit/extract_dump.py" "$DUMP" "$W/game"
 
-step "2/7 Finding the game's functions"
-python3 -E -s "$A32/discover_functions.py" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
-  --output "$W/inventory.csv" --profile title --program-output "$W/aot_program.json" \
-  --selection-output "$W/functions.json" > "$W/discover.log"
-
-if [ "$ASM_MODE" = "all" ]; then
-  step "3/7 Translating the game's code to AArch64 assembly ($JOBS jobs)"
-else
-  step "3/7 Translating the game's code to C++ ($JOBS jobs)"
+# Optional zero-dependency Rust AOT compiler (Crate 2 discover + Crate 3 direct ELF64 .o).
+# Enabled by default when a runnable sm3dl-aot-gen binary is present and ASM_MODE=all
+# (WHOLE_AOT_RUST=0 or ASM_DEBUG=1 cleanly falls back to the Python .S path).
+RUST_AOT_GEN=""
+if [ "${WHOLE_AOT_RUST:-1}" != "0" ] && [ "$ASM_MODE" = "all" ] && [ "${ASM_DEBUG:-}" != "1" ] && [ -z "${SM3DL_AOT_SAMPLE_PROFILE:-}" ]; then
+  for _cand in \
+    "${SM3DL_AOT_GEN:-}" \
+    /opt/sm3dl-aot/sm3dl-aot-gen \
+    "$A32/rust_aot/target/release/sm3dl-aot-gen"; do
+    if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+      RUST_AOT_GEN="$_cand"
+      break
+    fi
+  done
 fi
+
+RUST_DISCOVER=""
+if [ -z "$RUST_AOT_GEN" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ]; then
+  for _cand in \
+    "${STARBOARD_CTR_DISCOVER:-}" \
+    /opt/sm3dl-aot/starboard-ctr-discover \
+    "$A32/rust_aot/target/release/starboard-ctr-discover"; do
+    if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+      RUST_DISCOVER="$_cand"
+      break
+    fi
+  done
+fi
+
 PGO_GEN_SHA256="" PGO_GCC="" PGO_CODE_SHA256="" PGO_PROG_SHA256="" PGO_SEL_SHA256=""
 # The compiler the profile and the prebuilt runtime must have been made with: GCC's counter files
 # do not apply across compiler versions, and the toolchain image is brought up to date when built.
@@ -98,18 +117,45 @@ PY
 fi
 
 PROFILE_BUNDLE=""
-if [ "$ASM_MODE" != "all" ]; then
-  bash "$REPO/kit/fetch-release-files.sh" profile "$REPO" "$W" "$W/.profile-bundle.path"
-  PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
-  rm -f "$W/.profile-bundle.path"
-fi
-if [ "$ASM_MODE" = "cold" ] && [ -z "$PROFILE_BUNDLE" ]; then
-  echo "  note: WHOLE_AOT_ASM_MODE=cold requires hot-functions.txt from the profile bundle; using C++ shards"
-  ASM_MODE="none"
-fi
+if [ -n "$RUST_AOT_GEN" ]; then
+  step "2/7 Finding functions & compiling to AArch64 ELF64 .o ($JOBS jobs, Rust)"
+  rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
+  "$RUST_AOT_GEN" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
+    --profile title --write-program-dir "$W" \
+    --shards "${WHOLE_AOT_SHARDS:-16}" --jobs "$JOBS" \
+    --out-dir "$W/cpp.tmp" > "$W/generate.log" 2>&1
+  cp "$W/generate.log" "$W/discover.log"
+  step "3/7 Rust direct ELF64 .o shards ready (skipping Python/assembler)"
+else
+  step "2/7 Finding the game's functions"
+  if [ -n "$RUST_DISCOVER" ]; then
+    "$RUST_DISCOVER" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
+      --output "$W/inventory.csv" --profile title --program-output "$W/aot_program.json" \
+      --selection-output "$W/functions.json" > "$W/discover.log"
+  else
+    python3 -E -s "$A32/discover_functions.py" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
+      --output "$W/inventory.csv" --profile title --program-output "$W/aot_program.json" \
+      --selection-output "$W/functions.json" > "$W/discover.log"
+  fi
 
-# The options of the training build the profile was made with (kit/profile/profile.json).
-mapfile -t GEN_OPTIONS < <(python3 -I - "$REPO/kit/profile/profile.json" "$PROFILE_BUNDLE" "$ASM_MODE" "$HOT_SHARDS_OVERRIDE" "$MAX_HOT_FNS_OVERRIDE" <<'PY'
+  if [ "$ASM_MODE" = "all" ]; then
+    step "3/7 Translating the game's code to AArch64 assembly ($JOBS jobs)"
+  else
+    step "3/7 Translating the game's code to C++ ($JOBS jobs)"
+  fi
+
+  if [ "$ASM_MODE" != "all" ]; then
+    bash "$REPO/kit/fetch-release-files.sh" profile "$REPO" "$W" "$W/.profile-bundle.path"
+    PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
+    rm -f "$W/.profile-bundle.path"
+  fi
+  if [ "$ASM_MODE" = "cold" ] && [ -z "$PROFILE_BUNDLE" ]; then
+    echo "  note: WHOLE_AOT_ASM_MODE=cold requires hot-functions.txt from the profile bundle; using C++ shards"
+    ASM_MODE="none"
+  fi
+
+  # The options of the training build the profile was made with (kit/profile/profile.json).
+  mapfile -t GEN_OPTIONS < <(python3 -I - "$REPO/kit/profile/profile.json" "$PROFILE_BUNDLE" "$ASM_MODE" "$HOT_SHARDS_OVERRIDE" "$MAX_HOT_FNS_OVERRIDE" <<'PY'
 import json, sys
 opts = json.load(open(sys.argv[1], encoding="utf-8"))["generator_options"]
 bundle, asm_mode, hot_shards_ov, max_hot_ov = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
@@ -157,10 +203,11 @@ if max_hot_ov and bundle and asm_mode != "all":
     out.extend(["--max-hot-functions", max_hot_ov])
 print("\n".join(out))
 PY
-)
-rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
-python3 -E -s "$A32/generate_whole_aot_cpp.py" --program "$W/aot_program.json" --selection "$W/functions.json" \
-  --code "$W/game/code.bin" "${GEN_OPTIONS[@]}" --jobs "$JOBS" --output "$W/cpp.tmp" > "$W/generate.log"
+  )
+  rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
+  python3 -E -s "$A32/generate_whole_aot_cpp.py" --program "$W/aot_program.json" --selection "$W/functions.json" \
+    --code "$W/game/code.bin" "${GEN_OPTIONS[@]}" --jobs "$JOBS" --output "$W/cpp.tmp" > "$W/generate.log"
+fi
 # Only the files whose content changed are replaced (new time stamps), so a second run recompiles
 # only the pieces that changed (an unchanged run recompiles nothing).
 if [ -d "$W/cpp" ]; then
@@ -201,7 +248,11 @@ if [ "$ASM_MODE" = "all" ]; then
     touch "$W/cpp/"*
   fi
   echo "asm-all" > "$W/profile.sha256"
-  echo "  mode: direct AArch64 assembly (all shards .S; PGO not used; shard debug info $( [ "${ASM_DEBUG:-}" = 1 ] && echo on || echo 'off, ASM_DEBUG=1 keeps it' ))"
+  if [ -n "$RUST_AOT_GEN" ]; then
+    echo "  mode: direct Rust ARM32 -> AArch64 ELF64 .o (zero .S assembly; WHOLE_AOT_RUST=0 falls back to Python .S)"
+  else
+    echo "  mode: direct AArch64 assembly (all shards .S; PGO not used; shard debug info $( [ "${ASM_DEBUG:-}" = 1 ] && echo on || echo 'off, ASM_DEBUG=1 keeps it' ))"
+  fi
 elif [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GEN_SHA256" = "$actual" ] && [ "$PGO_GCC_OK" = 1 ]; then
   stage_pgo_profile
   if [ "$ASM_MODE" = "cold" ]; then
