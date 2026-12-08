@@ -1,6 +1,7 @@
 // Pure parts of the deko3d backend (docs/DEKO3D_PROGRESSO.md): what runs
 // without a GPU is tested here on the host.
 #include "fast/backends/gfx_deko3d.h"
+#include "fast/backends/gfx_deko3d_compile_order.h"
 #include "fast/backends/gfx_deko3d_pica_pipeline.h"
 #include "fast/backends/gfx_deko3d_pica_plan.h"
 #include "fast/backends/pica_ab_cycle.h"
@@ -10,6 +11,8 @@
 #include "fast/backends/gfx_deko3d_ui_plan.h"
 
 #include <array>
+#include <deque>
+#include <unordered_map>
 #include <cstring>
 #include <string_view>
 #include <vector>
@@ -24,6 +27,30 @@ void Require(bool condition, const char *message) {
     std::fprintf(stderr, "FAIL: %s\n", message);
     std::exit(1);
   }
+}
+
+void TestCompileOrder() {
+  // B50: which queued compile the console's compile thread takes next.
+  struct Job {
+    uint64_t Key = 0;
+    bool Blocking = false;
+  };
+  using Fast::Deko3d::PickCompileJob;
+  std::deque<Job> jobs{{1, false}, {2, false}, {3, false}};
+  std::unordered_map<uint64_t, uint32_t> awaited{{2, 5}, {3, 9}};
+  Require(PickCompileJob(jobs, awaited, false)->Key == 1, "compile order: first in, first out without the switch");
+  Require(PickCompileJob(jobs, awaited, true)->Key == 3, "compile order: the most awaited stage first");
+  awaited[2] = 9;
+  Require(PickCompileJob(jobs, awaited, true)->Key == 2, "compile order: the earliest on a tie");
+  jobs.push_front({7, true});
+  Require(PickCompileJob(jobs, awaited, true)->Key == 7, "compile order: a blocking request first");
+  jobs.pop_front();
+  jobs.push_back({8, true});
+  Require(PickCompileJob(jobs, awaited, true)->Key == 8, "compile order: a blocking request anywhere in the queue first");
+  std::deque<Job> unseen{{4, false}, {5, false}};
+  Require(PickCompileJob(unseen, {}, true)->Key == 4, "compile order: no counts yet: the first");
+  std::deque<Job> empty;
+  Require(PickCompileJob(empty, awaited, true) == empty.end(), "compile order: an empty queue");
 }
 
 void TestRendererConfigSelection() {
@@ -912,6 +939,7 @@ void TestCachesAbCycleVariant() {
 
 int main() {
   TestEarlySubmit();
+  TestCompileOrder();
   TestRendererConfigSelection();
   TestShaderPack();
   TestDkshScratch();

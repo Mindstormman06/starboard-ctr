@@ -1,6 +1,7 @@
 // deko3d shaders (Switch). See gfx_deko3d_shaders.h.
 #if defined(__SWITCH__)
 #include "gfx_deko3d_shaders.h"
+#include "fast/backends/gfx_deko3d_compile_order.h"
 #include "fast/backends/pica_ab_cycle.h"
 
 #include <cstdio>
@@ -401,22 +402,7 @@ void ShaderStore::CompileWorker() {
             std::unique_lock lock(mJobMutex);
             mJobReady.wait(lock, [this] { return mStopWorker || !mJobs.empty(); });
             if (mStopWorker) return;
-            auto pick = mJobs.begin();
-            if (mCompileMostAwaitedFirst && !pick->Blocking) {
-                uint32_t best = 0;
-                for (auto it = mJobs.begin(); it != mJobs.end(); ++it) {
-                    if (it->Blocking) {
-                        pick = it;
-                        break;
-                    }
-                    const auto found = mAwaited.find(it->Key);
-                    const uint32_t count = found != mAwaited.end() ? found->second : 0U;
-                    if (count > best) {
-                        best = count;
-                        pick = it;
-                    }
-                }
-            }
+            const auto pick = PickCompileJob(mJobs, mAwaited, mCompileMostAwaitedFirst);
             job = std::move(*pick);
             mJobs.erase(pick);
             mAwaited.erase(job.Key);
