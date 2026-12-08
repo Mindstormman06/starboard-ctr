@@ -2553,6 +2553,33 @@ int main() {
                 makeCameraRowDraw(524U, 0xB48A3333ULL, 0xB48A3003ULL, 36U, kTopColor, viewPrev, 414U));
             cur.Draws.push_back(
                 makeCameraRowDraw(525U, 0xB48A3333ULL, 0xB48A3004ULL, 48U, kBottomColor, viewCur, 415U));
+            // Case 5 (texture rendered during the frame, laptop 2026-12-08): a previous-only draw whose texture
+            // starts at a colour target a draw of the frame renders into (here the bottom target of 525) reads the
+            // newer step's contents in the in-between picture -> MUST NOT be inserted.
+            {
+                auto plan = makeCameraRowDraw(526U, 0xB48A4444ULL, 0xB48A3005ULL, 6U, kTopColor, viewPrev, 416U);
+                plan.State.Textures[0].Enabled = true;
+                plan.State.Textures[0].PhysicalAddress = kBottomColor;
+                prev.Draws.push_back(plan);
+            }
+            // Case 7: a texture that a display transfer (texture copy) of the current step writes -> MUST NOT insert.
+            {
+                auto plan = makeCameraRowDraw(529U, 0xB48A6666ULL, 0xB48A3007ULL, 6U, kTopColor, viewPrev, 418U);
+                plan.State.Textures[1].Enabled = true;
+                plan.State.Textures[1].PhysicalAddress = 0x18780000U;
+                prev.Draws.push_back(plan);
+                Sm3dlPicaDisplayTransferSubmission copy;
+                copy.InputPhysicalAddress = kTopColor;
+                copy.OutputPhysicalAddress = 0x18780000U;
+                cur.DisplayTransfers.push_back(copy);
+            }
+            // Case 6: the same with an ordinary texture (no draw renders into it) -> MUST insert.
+            {
+                auto plan = makeCameraRowDraw(528U, 0xB48A5555ULL, 0xB48A3006ULL, 6U, kTopColor, viewPrev, 417U);
+                plan.State.Textures[0].Enabled = true;
+                plan.State.Textures[0].PhysicalAddress = 0x20000000U;
+                prev.Draws.push_back(plan);
+            }
 
             SetSm3dlPicaVisualCarryCameraRowsOverride(1);
             SetSm3dlPicaVisualCarryParticlesOverride(0);
@@ -2562,13 +2589,14 @@ int main() {
                 tr.SetOptions(opts);
                 Check(tr.Prepare(prev, cur), "B48 replaced-batch rule: transition prepares");
                 Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().UnmatchedCurrent == 2U &&
-                          tr.UnmatchedStats().UnmatchedPrevious == 4U,
+                          tr.UnmatchedStats().UnmatchedPrevious == 7U,
                       "B48 replaced-batch rule: expected unpaired draw counts");
-                Check(tr.UnmatchedStats().CarriedCurrent == 1U && tr.UnmatchedStats().InsertedPrevious == 3U,
-                      "B48 replaced-batch rule: carries current batch, skips replaced previous, inserts 3 removed draws");
+                Check(tr.UnmatchedStats().CarriedCurrent == 1U && tr.UnmatchedStats().InsertedPrevious == 4U,
+                      "B48 replaced-batch rule: carries current batch, skips replaced previous and the rendered-texture "
+                      "draw, inserts 4 removed draws");
                 Sm3dlPicaVisualFrameViewSample sample;
-                Check(tr.Sample(prev, cur, 0.5F, sample) && sample.Draws.size() == cur.Draws.size() + 3U,
-                      "B48 replaced-batch rule: sample size reflects 3 inserts (no doubled batch)");
+                Check(tr.Sample(prev, cur, 0.5F, sample) && sample.Draws.size() == cur.Draws.size() + 4U,
+                      "B48 replaced-batch rule: sample size reflects 4 inserts (no doubled batch)");
 
                 const auto midOf = [](const Rows3& a, const Rows3& b) -> Rows3 {
                     Rows3 out{};
@@ -2582,6 +2610,7 @@ int main() {
                 bool sawReplacedPrev = false;
                 bool okReplacedCur = false, okRemovedMatchedProg = false, okRemovedDistinctProg = false;
                 bool okRemovedTopVsBottom = false, okBottomUntouched = false;
+                bool sawRenderedTexture = false, okOrdinaryTexture = false;
                 for (const auto& d : sample.Draws) {
                     if (d.BasePlan->SubmissionId == 520U) {
                         sawReplacedPrev = true;
@@ -2595,6 +2624,10 @@ int main() {
                         okRemovedTopVsBottom = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
                     } else if (d.BasePlan->SubmissionId == 525U) {
                         okBottomUntouched = !d.VertexUniforms.has_value();
+                    } else if (d.BasePlan->SubmissionId == 526U || d.BasePlan->SubmissionId == 529U) {
+                        sawRenderedTexture = true;
+                    } else if (d.BasePlan->SubmissionId == 528U && d.VertexUniforms.has_value()) {
+                        okOrdinaryTexture = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
                     }
                 }
                 Check(!sawReplacedPrev, "B48 replaced-batch rule: previous replaced batch is NOT inserted");
@@ -2605,6 +2638,10 @@ int main() {
                       "B48 replaced-batch rule: removed object of absent program IS inserted and carried");
                 Check(okRemovedTopVsBottom && okBottomUntouched,
                       "B48 replaced-batch rule: bottom-screen unpaired draw does not block top-screen insert");
+                Check(!sawRenderedTexture,
+                      "B48 insert rule: previous-only draws sampling a texture rendered or copied during the frame are NOT inserted");
+                Check(okOrdinaryTexture,
+                      "B48 insert rule: a previous-only draw with an ordinary texture IS inserted and carried");
             }
             SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
             SetSm3dlPicaVisualCarryParticlesOverride(-1);
