@@ -219,6 +219,9 @@ What the kit prints, and what to do:
 - **On the Switch, the port closes or stops during its start**: start the Homebrew Menu through a
   game's title override (hold R while starting a game), not from the album, which gives programs
   less memory than the port needs.
+- **On the Switch, the picture stays black or broken from the start on**: try the slower OpenGL
+  renderer: write `opengl` into `sdmc:/switch/sm3dl/config/renderer` (deko3d is the default, also
+  when that file is missing), and say in your report that OpenGL works.
 
 ## Known issues
 
