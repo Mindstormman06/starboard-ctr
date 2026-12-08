@@ -363,7 +363,7 @@ void NativeA32WindowSession::Setup() {
           std::string_view(overrides) != "0");
     }
 #endif
-    // As substituições de guest_overrides.json são PCs do SM3DL.
+    // Compiled C++ guest overrides (sm3dl_native_guest_overrides.cpp) target SM3DL PCs.
     if (!titleProfile.GuestOverrides)
       Sm3dlNativeGame::SetSm3dlGuestOverridesActive(false);
     // Perfil de pico (config/guest_spike_ms; desligado por padrão): liga o
