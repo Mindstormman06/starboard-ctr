@@ -9131,9 +9131,26 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
                 }
                 renderedTextures += rendered ? 1 : 0;
             }
+            // Its projection rows against the scene camera's (the donor's): a HUD piece drawn with its own fixed
+            // camera reads the same rows with other values (B48's leftover by the coin counter).
+            const auto* used = CarryLayoutUnpaired(draw);
+            int projMatch = -1;
+            float projDiag[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+            if (used != nullptr && particleBases == 0ULL) {
+                const auto proj = ReadProjection(*used, draw.VertexShader.Uniforms.Floats);
+                projMatch = 1;
+                for (size_t r = 0; r < 4U; ++r) {
+                    projDiag[r] = proj[r][r];
+                    for (size_t c = 0; c < 4U; ++c) {
+                        const float e = carry.ProjectionPrevious[r][c];
+                        if (!(std::abs(proj[r][c] - e) <= 1.0e-3F * std::max(1.0F, std::abs(e)))) projMatch = 0;
+                    }
+                }
+            }
             std::fprintf(dump,
                          "  inserted seq %llu prev=%zu after_cur=%lld vkey=%016llx fkey=%016llx vertices=%u layer=%d "
-                         "blend=%d stencil=%d depth_write=%d particle=%d tex=%08x,%08x,%08x rendered_tex=%d\n",
+                         "blend=%d stencil=%d depth_write=%d particle=%d tex=%08x,%08x,%08x rendered_tex=%d "
+                         "rows=%d proj_match=%d proj_diag=%g,%g,%g,%g\n",
                          static_cast<unsigned long long>(current.Sequence), p, static_cast<long long>(anchor),
                          static_cast<unsigned long long>(draw.VertexShader.StateKey),
                          static_cast<unsigned long long>(draw.FragmentShader.StateKey),
@@ -9141,7 +9158,8 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
                          static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
                          draw.State.OutputMerger.Stencil.Enabled ? 1 : 0,
                          draw.State.OutputMerger.Depth.WriteEnabled ? 1 : 0, particleBases != 0ULL ? 1 : 0,
-                         tex[0], tex[1], tex[2], renderedTextures);
+                         tex[0], tex[1], tex[2], renderedTextures, used == &CarryCameraRowsLayout() ? 1 : 0,
+                         projMatch, projDiag[0], projDiag[1], projDiag[2], projDiag[3]);
         }
     }
     std::stable_sort(carry.Inserts.begin(), carry.Inserts.end(),
