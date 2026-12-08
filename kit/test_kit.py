@@ -1049,6 +1049,70 @@ class SwitchReleaseManifestTests(unittest.TestCase):
             clean_elf.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"Sm3dlSwitchRuntimeOnly\x00")
             self.mod.audit_dump_free_elf(clean_elf)
 
+    def test_extracts_and_cross_checks_embedded_abi_against_elf_and_headers(self) -> None:
+        url = "https://github.com/example/sm3dl-switch/releases/download/v0.2.0/sm3dl.nro"
+        self.assertEqual(self.mod.read_repo_abi_versions(REPO_DIR), (2, 3))
+
+        def make_nro_with_marker(marker: bytes) -> bytes:
+            buf = bytearray(self._make_synthetic_nro(0x400, with_aset=True))
+            buf[0x100 : 0x100 + len(marker)] = marker
+            return bytes(buf)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            # 1. Auto-detects non-default ABI from embedded NRO marker (without repo_root).
+            nro_45 = tmp / "nro45.nro"
+            nro_45.write_bytes(make_nro_with_marker(b"ABI v4 / memory observation v5 required\x00"))
+            elf_45 = tmp / "elf45.elf"
+            elf_45.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"ABI v4 / memory observation v5 required\x00")
+            m45 = self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, check_elf=elf_45)
+            self.assertEqual(m45["title_plugin_abi"], 4)
+            self.assertEqual(m45["memory_write_obs_abi"], 5)
+
+            # 2. Refuses mismatch between NRO ABI and repo C++ headers (2/3 vs 4/5).
+            with self.assertRaisesRegex(ValueError, "repository C\\+\\+ headers"):
+                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, repo_root=REPO_DIR)
+
+            # 3. Refuses explicit CLI/arg ABI that contradicts embedded NRO ABI.
+            with self.assertRaisesRegex(ValueError, "embedded NRO ABI"):
+                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, title_plugin_abi=2)
+
+            # 4. Refuses NRO vs ELF ABI mismatch under --check-elf.
+            elf_23 = tmp / "elf23.elf"
+            elf_23.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"ABI v2 / memory observation v3 required\x00")
+            with self.assertRaisesRegex(ValueError, "ABI marker mismatch between NRO"):
+                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, check_elf=elf_23)
+
+            # 5. Refuses missing ABI marker in NRO or ELF under --check-elf.
+            bare_nro = tmp / "bare.nro"
+            bare_nro.write_bytes(self._make_synthetic_nro(0x400, with_aset=True))
+            bare_elf = tmp / "bare.elf"
+            bare_elf.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"NoMarker\x00")
+            with self.assertRaisesRegex(ValueError, "missing embedded"):
+                self.mod.build_manifest(bare_nro, version="0.3.0", nro_url=url, check_elf=elf_23)
+            with self.assertRaisesRegex(ValueError, "missing embedded"):
+                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, check_elf=bare_elf)
+
+            # 6. Refuses conflicting embedded ABI markers within a single binary.
+            conflict_nro = tmp / "conflict.nro"
+            conflict_nro.write_bytes(
+                make_nro_with_marker(
+                    b"SM3DL_SWITCH_ABI=2/3\x00ABI v2 / memory observation v4 required\x00"
+                )
+            )
+            with self.assertRaisesRegex(ValueError, "conflicting embedded ABI markers"):
+                self.mod.build_manifest(conflict_nro, version="0.3.0", nro_url=url)
+
+            # 7. --verify refuses manifest whose ABI contradicts the NRO's embedded ABI.
+            man_path = tmp / "release.json"
+            m45_bad = dict(m45, memory_write_obs_abi=3)
+            man_path.write_text(json.dumps(m45_bad), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "ABI mismatch"):
+                self.mod.verify_manifest_against_nro(man_path, nro_45)
+            man_path.write_text(json.dumps(m45), encoding="utf-8")
+            verified = self.mod.verify_manifest_against_nro(man_path, nro_45)
+            self.assertEqual((verified["title_plugin_abi"], verified["memory_write_obs_abi"]), (4, 5))
+
 
 class FetchReleaseFilesTests(unittest.TestCase):
     """Test kit/fetch-release-files.sh against a local http.server without a game dump."""
