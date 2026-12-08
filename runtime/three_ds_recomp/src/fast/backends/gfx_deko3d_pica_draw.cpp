@@ -217,6 +217,11 @@ void GfxRenderingAPIDeko3d::InitPica() {
     if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_scanout_barrier")) {
         mScanoutBarrier = barrier->find("fragments") != std::string::npos ? DkBarrier_Fragments : DkBarrier_Full;
     }
+    if (const auto vertexSkip = ReadFirstLine("sdmc:/switch/sm3dl/config/shader_compile_vertex")) {
+        mVertexCompileSkips = *vertexSkip == "skip";
+    }
+    Deko3d::Log("programs: vertex stages the console compiles: %s",
+                mVertexCompileSkips ? "in the background, draws skipped meanwhile" : "the picture waits");
     if (const auto drop = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_alpha_zero_drop")) {
         mAlphaZeroDrop = drop->empty() || (*drop)[0] != '0';
     }

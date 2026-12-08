@@ -368,6 +368,13 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI, public Renderer3ds::
     };
     std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PendingStage, Deko3d::PicaShaderIdentityHash>
         mPendingFragmentStages;
+    // config/shader_compile_vertex = "skip" (opt-in, B50, 2026-12-08 20:21): a vertex stage the console compiles
+    // goes to the worker like a fragment stage and its draws are skipped until it is ready (the draw's fragment
+    // stage is queued at the same time), instead of the picture waiting for the compile (one stop of 4.6 s in the
+    // emulator's first start). Off until a first-start run compares it.
+    bool mVertexCompileSkips = false;
+    std::unordered_map<Renderer3ds::PicaShaderSourceIdentity, PendingStage, Deko3d::PicaShaderIdentityHash>
+        mPendingVertexStages;
     uint64_t mTranslationFailures = 0;
     bool mDeviceReady = false;
     std::vector<Deko3dFramebuffer> mFramebuffers;

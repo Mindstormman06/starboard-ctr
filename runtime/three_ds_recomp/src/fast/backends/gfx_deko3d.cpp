@@ -506,10 +506,11 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
         identity = Renderer3ds::IdentifyPicaShaderSource(canonical);
     }
     auto& cache = stage == Deko3d::ShaderStage::Vertex ? mVertexStages : mFragmentStages;
-    // A fragment stage the console compiler is working on: taken when ready,
-    // pending (the caller draws with the uber program) until then.
-    if (!mPendingFragmentStages.empty() && stage == Deko3d::ShaderStage::Fragment) {
-        if (const auto pending = mPendingFragmentStages.find(identity); pending != mPendingFragmentStages.end()) {
+    // A stage the console compiler is working on: taken when ready, pending until
+    // then (a fragment stage always; a vertex stage with config/shader_compile_vertex).
+    auto& pendingStages = stage == Deko3d::ShaderStage::Vertex ? mPendingVertexStages : mPendingFragmentStages;
+    if (!pendingStages.empty()) {
+        if (const auto pending = pendingStages.find(identity); pending != pendingStages.end()) {
             bool failed = false;
             const DkShader* shader = mShaders.TakeCompiled(pending->second.Key, &failed);
             if (shader == nullptr && !failed) {
@@ -517,7 +518,7 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
             }
             const Deko3d::PicaStageEntry<DkShader> entry{shader, pending->second.UsedUniformBytes, false};
             cache.Insert(identity, entry);
-            mPendingFragmentStages.erase(pending);
+            pendingStages.erase(pending);
             return entry;
         }
     }
@@ -550,7 +551,7 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
                                      ? PicaGlUniformTrim::VertexUsedBytes(translated)
                                      : PicaGlUniformTrim::FragmentUsedBytes(translated);
         if (pending) {
-            mPendingFragmentStages.insert_or_assign(identity, PendingStage{key, usedBytes});
+            pendingStages.insert_or_assign(identity, PendingStage{key, usedBytes});
             return {nullptr, usedBytes, true};
         }
         return {shader, usedBytes};
@@ -560,7 +561,14 @@ Deko3d::PicaStageEntry<DkShader> GfxRenderingAPIDeko3d::ResolvePicaStage(
 GfxRenderingAPIDeko3d::PicaProgram GfxRenderingAPIDeko3d::ResolvePicaProgram(const GfxNativePicaDrawView& draw) {
     PicaProgram program;
     const auto vertex = ResolvePicaStage(Deko3d::ShaderStage::Vertex, draw.VertexShaderSource,
-                                         draw.VertexShaderSourceIdentity);
+                                         draw.VertexShaderSourceIdentity, !mVertexCompileSkips);
+    if (vertex.Pending && !draw.DepthOnly) {
+        // config/shader_compile_vertex: the vertex stage is compiling; the draw is skipped, and its
+        // fragment stage is looked up now so both compile in the same round.
+        (void)ResolvePicaStage(Deko3d::ShaderStage::Fragment, draw.FragmentShaderSource,
+                               draw.FragmentShaderSourceIdentity, false);
+        ++mCounters.PicaDrawsSkippedCompiling;
+    }
     program.Vertex = vertex.Shader;
     program.VertexUsedBytes = vertex.UsedUniformBytes;
     if (draw.DepthOnly) {
