@@ -514,6 +514,16 @@ static library) and marks the altered version as such.
 The notices of libnx, deko3d and UAM must accompany binary distributions of the
 Switch build and of the prebuilt Switch runtime archive.
 
+The prebuilt Switch runtime archive also carries the port's own host programs,
+`bin/sm3dl-aot-gen` (the game code translator) and `bin/starboard-kit-tools`,
+built from `tools/sm3dl/native_a32_runtime/rust_aot/` in this repository
+(GPL-3.0-or-later; the corresponding source is the commit the archive's
+`manifest.json` names). They link the Rust standard library statically
+(MIT OR Apache-2.0, the Rust Project Developers) and, in the static Linux build,
+musl libc (MIT, Rich Felker et al.); the Rust toolchain's
+`share/doc/rust/COPYRIGHT-library.html` and musl's `COPYRIGHT` must accompany
+the archive.
+
 `tools/sm3dl/native_game_runtime/sm3dl_switch_clocks.cpp` reads clocks through
 the IPC interface of [retronx-team/sys-clk](https://github.com/retronx-team/sys-clk)
 (Beer-Ware License, Revision 42, the sys-clk authors). Only the command numbers
