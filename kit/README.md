@@ -119,9 +119,10 @@ Menu (see "Playing").
   default, `-g0`) assembling takes about 40% less time. The program's code and data are the same
   either way (only the build ID in the file differs); the line information only helps map a crash
   address to a line of the generated `.S` in the `.elf`.
-- `KIT_NATIVE_ARM64=1` — on an ARM computer (Apple Silicon, ARM Linux) build the kit's container from
-  devkitPro's ARM64 image of the same toolchain version instead of running the x86-64 one emulated (the
-  default). Not yet compared with the default build; please report whether your program differs.
+- `KIT_NATIVE_ARM64=0` — on an ARM computer (Apple Silicon, ARM Linux) the kit's container is built from
+  devkitPro's ARM64 image of the same toolchain version and runs natively (the default since 2026-12-08;
+  quicker than emulation); `0` runs the x86-64 image emulated instead. `logs/build-info.txt` names the
+  container. Native and emulated builds have not been compared on hardware yet: please report a difference.
 - `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
   Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
 

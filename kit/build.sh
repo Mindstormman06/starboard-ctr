@@ -173,11 +173,12 @@ IMAGE_BUILD_ARGS=()
 case "$(uname -m 2>/dev/null || echo x86_64)" in
   x86_64|amd64) ;;
   *)
-    if [ "${KIT_NATIVE_ARM64:-0}" = "1" ]; then
-      # Opt-in (2026-12-08 19:47): devkitPro's ARM64 image of the same pinned tag (devkita64 20260219), so the
-      # compilers run without emulation; its own image name. To be compared with the AMD64 build on an ARM host
-      # before it becomes the default (docs/handoff/MAC_MINI_PLAN.md). The prebuilt runtime's x86-64 tools do
-      # not run in it: the host-native translator step or the Python fallbacks are used.
+    if [ "${KIT_NATIVE_ARM64:-1}" = "1" ]; then
+      # The default on ARM hosts since 2026-12-08 20:05 (the owner: native is quicker): devkitPro's ARM64 image of
+      # the same pinned tag (devkita64 20260219), so the compilers run without emulation; its own image name.
+      # KIT_NATIVE_ARM64=0 runs the AMD64 image emulated (the way before). First compared with the AMD64 build
+      # on the Mac mini (docs/handoff/MAC_MINI_PLAN.md). The prebuilt runtime's x86-64 tools do not run in it:
+      # the host-native translator step or the Python fallbacks are used. build-info.txt names the container.
       IMAGE_BUILD_ARGS=(--build-arg "BASE_IMAGE=docker.io/devkitpro/devkita64@sha256:645416b7ca52cbeccec64423d8a536e7f856521eceb964d4e7feeff54c5001f4")
       IMAGE="$IMAGE-arm64"
     else

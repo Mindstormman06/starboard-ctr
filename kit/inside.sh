@@ -578,6 +578,7 @@ printf '%s\n' "$VERSION" > "$D/version.txt"
     esac
   fi
   echo "plugin mode: ${PLUGIN_MODE:-0}"
+  echo "kit container: $(uname -m) Linux"
   echo "prebuilt runtime: ${PREBUILT_ID:-none (built locally)}"
 } > "$D/logs/build-info.txt"
 for f in code.bin exheader.bin romfs.bin; do
