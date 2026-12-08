@@ -8996,6 +8996,20 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         carry.Inserts.push_back(
             {static_cast<uint32_t>(anchor), static_cast<uint32_t>(p), particleBases, particleProjPerm});
         ++carry.Stats.InsertedPrevious;
+        // SM3DL_INTERP_CARRY_DUMP: every previous-only draw put into the in-between picture (B48; the dark band
+        // of course 0x26 in sweep sw87rows appears in in-between pictures only).
+        if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+            std::fprintf(dump,
+                         "  inserted seq %llu prev=%zu after_cur=%lld vkey=%016llx fkey=%016llx vertices=%u layer=%d "
+                         "blend=%d stencil=%d depth_write=%d particle=%d\n",
+                         static_cast<unsigned long long>(current.Sequence), p, static_cast<long long>(anchor),
+                         static_cast<unsigned long long>(draw.VertexShader.StateKey),
+                         static_cast<unsigned long long>(draw.FragmentShader.StateKey),
+                         static_cast<unsigned>(draw.VertexCount), static_cast<int>(draw.Composition.Layer),
+                         static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
+                         draw.State.OutputMerger.Stencil.Enabled ? 1 : 0,
+                         draw.State.OutputMerger.Depth.WriteEnabled ? 1 : 0, particleBases != 0ULL ? 1 : 0);
+        }
     }
     std::stable_sort(carry.Inserts.begin(), carry.Inserts.end(),
                      [](const auto& a, const auto& b) { return a.AfterCurrent < b.AfterCurrent; });
