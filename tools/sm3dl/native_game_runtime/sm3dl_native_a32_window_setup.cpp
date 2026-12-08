@@ -821,6 +821,22 @@ void NativeA32WindowSession::Setup() {
   }
   picaFrontend.SetInPlaceDrawPackets(offload.Capture);
   picaPresentationScheduler.SetMoveFreeFinish(offload.Plan);
+#if defined(__SWITCH__)
+  // B57 (2026-12-08): a --throughput-benchmark run is a repeatable check (the emulator's sound-hash gate compares two
+  // programs by it). Two Switch defaults make the guest's run depend on the host's timing: the graphics worker hands a
+  // request's interrupts back when the game thread finds it finished, and the load boost runs the loader threads for
+  // a wall-clock budget. Such a run turns both off, as the desktop does by default; config/throughput_timing with "1"
+  // inside keeps them as configured.
+  bool throughputRepeatable = false;
+  if (launch.Host.ThroughputBenchmark) {
+    std::string text;
+    std::ifstream keepTiming("sdmc:/switch/sm3dl/config/throughput_timing");
+    if (keepTiming) std::getline(keepTiming, text);
+    throughputRepeatable = text.empty() || text[0] != '1';
+    std::fprintf(stderr, "SM3DL_THROUGHPUT_REPEATABLE on=%d (graphics worker and load boost %s)\n",
+                 throughputRepeatable ? 1 : 0, throughputRepeatable ? "off" : "as configured");
+  }
+#endif
   {
     // GX requests off the game thread. Switch: config/gx_worker (a file;
     // "0" inside turns it off). Desktop: SM3DL_GX_WORKER=1. Not with the
@@ -836,6 +852,7 @@ void NativeA32WindowSession::Setup() {
         gxWorkerRequested = Sm3dlNativeGame::ParseOffloadSwitch(text);
       }
     }
+    if (throughputRepeatable) gxWorkerRequested = false;  // B57, above
 #else
     if (const char* value = std::getenv("SM3DL_GX_WORKER")) {
       gxWorkerRequested = Sm3dlNativeGame::ParseOffloadSwitch(value) && value[0] != '\0';
@@ -865,6 +882,7 @@ void NativeA32WindowSession::Setup() {
         loadBoostMilliseconds = Sm3dlNativeGame::ParseLoadBoostMilliseconds(text, loadBoostMilliseconds);
       }
     }
+    if (throughputRepeatable) loadBoostMilliseconds = 0.0;  // B57 (set above the graphics worker's block)
 #else
     if (const char* value = std::getenv("SM3DL_LOAD_BOOST_MS")) {
       loadBoostMilliseconds = Sm3dlNativeGame::ParseLoadBoostMilliseconds(
