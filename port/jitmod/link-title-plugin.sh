@@ -107,6 +107,7 @@ fi
 
 CXX="$D/devkitA64/bin/aarch64-none-elf-g++"
 CC="$D/devkitA64/bin/aarch64-none-elf-gcc"
+AS="$D/devkitA64/bin/aarch64-none-elf-as"
 READELF="$D/devkitA64/bin/aarch64-none-elf-readelf"
 [ -x "$CXX" ] || { echo "missing devkitA64 compiler: $CXX" >&2; exit 1; }
 
@@ -447,7 +448,22 @@ base=${base%.S}
 SH_HEAD
   printf 'cd %q\n' "$WORK_DIR/obj"
   printf 'if [ %q = "1" ] && [ -f "${base}.o" ] && [ "${base}.o" -nt "$src" ]; then exit 0; fi\n' "$KEY_VALID"
-  printf 'if [ "$tier" = "asm" ]; then\n  exec %q' "$CC"
+  printf 'if [ "$tier" = "asm" ]; then\n'
+  printf '  IFS= read -r first_line < "$src" || first_line=""\n'
+  printf '  if [ "$first_line" = "// whole-aot-asm: pure" ]; then\n'
+  if [ "$BLOCK_ENTRY_HOOKS" -eq 1 ]; then
+    printf '    echo "error: --block-entry-hooks requested, but $src was generated with --asm-no-block-entry-hooks" >&2\n'
+    printf '    exit 2\n'
+  elif [ -x "$AS" ]; then
+    printf '    exec %q -EL -march=armv8-a+crc+crypto -mabi=lp64 -o "${base}.o" "$src"\n' "$AS"
+  else
+    printf '    exec %q' "$CC"
+    for f in "${ASM_FLAGS[@]}"; do
+      printf ' %q' "$f"
+    done
+    printf ' -c "$src" -o "${base}.o"\n'
+  fi
+  printf '  fi\n  exec %q' "$CC"
   for f in "${ASM_FLAGS[@]}"; do
     printf ' %q' "$f"
   done

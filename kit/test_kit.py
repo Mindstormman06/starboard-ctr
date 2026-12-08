@@ -1767,6 +1767,8 @@ class PluginModeTests(unittest.TestCase):
             argv_default = run_gen("s3_default", {"FAKE_BUNDLE": str(bundle_dir)})
             self.assertEqual(argv_default.count("--aarch64-asm-mode"), 1, argv_default)
             self.assertEqual(argv_default[argv_default.index("--aarch64-asm-mode") + 1], "cold")
+            self.assertEqual(argv_default.count("--asm-no-block-entry-hooks"), 1, argv_default)
+            self.assertEqual(argv_default.count("--asm-lean-stats"), 1, argv_default)
             self.assertEqual(argv_default[argv_default.index("--hot-functions") + 1], f"{bundle_dir}/hot-functions.txt")
             self.assertEqual(argv_default[argv_default.index("--hot-shards") + 1], "16")
             self.assertEqual(argv_default[argv_default.index("--max-hot-functions") + 1], "500")
@@ -1786,12 +1788,17 @@ class PluginModeTests(unittest.TestCase):
             argv_all = run_gen("s3_all", {"FAKE_BUNDLE": str(bundle_dir), "WHOLE_AOT_ASM_MODE": "all"})
             self.assertEqual(argv_all.count("--aarch64-asm-mode"), 1, argv_all)
             self.assertEqual(argv_all[argv_all.index("--aarch64-asm-mode") + 1], "all")
+            self.assertEqual(argv_all.count("--asm-no-block-entry-hooks"), 1, argv_all)
+            self.assertEqual(argv_all.count("--asm-lean-stats"), 1, argv_all)
             for stripped in ("--hot-functions", "--hot-shards", "--max-hot-functions"):
                 self.assertNotIn(stripped, argv_all)
 
             # s3 profile without profile bundle gracefully falls back to all-C++ (no --aarch64-asm-mode cold).
             argv_nobundle = run_gen("s3_nobundle", {"FAKE_BUNDLE": ""})
-            for stripped in ("--aarch64-asm-mode", "--hot-functions", "--hot-shards", "--max-hot-functions"):
+            for stripped in (
+                "--aarch64-asm-mode", "--asm-no-block-entry-hooks", "--asm-lean-stats",
+                "--hot-functions", "--hot-shards", "--max-hot-functions",
+            ):
                 self.assertNotIn(stripped, argv_nobundle)
 
 
