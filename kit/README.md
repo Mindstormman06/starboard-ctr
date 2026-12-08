@@ -54,10 +54,14 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
 - **The first time only:** devkitPro's toolchain and the build container are downloaded and
   prepared (about 1 GB; a few minutes on a fast connection).
-- **The build:** most of the time is compiling the translated game code, about 6,200 CPU-seconds
-  (measured on a laptop: 22 minutes with 5 parallel jobs): roughly 26 minutes with 4 jobs, 13 with
-  8, 7 with 16 and 4 with 32 (the longest single file takes about 2.5 minutes). The kit runs one job per CPU thread but at most one per 1.5 GB of memory, so a machine with
-  8 GB of memory runs about 4 to 5 jobs whatever its number of threads. The port's own part is
+- **The build:** reading the dump, finding the game's functions and translating them take about
+  35 seconds; most of the rest is compiling the translated game code, about 3,300 CPU-seconds
+  (measured on a laptop: 12 minutes with 5 parallel jobs): roughly 15 minutes with 4 jobs, 8 with
+  8, 5 with 16 and 4 with 32 (the longest single file takes about 2.5 minutes). The code the
+  profile's training run never reached is compiled at a quicker optimisation level;
+  `WHOLE_AOT_COLD_OPT_LEVEL=none` compiles all of it fully (about 6,200 CPU-seconds: 20 minutes with
+  5 jobs). The kit runs one job per CPU thread but at most one per 1.5 GB of memory, so a machine
+  with 8 GB of memory runs about 4 to 5 jobs whatever its number of threads. The port's own part is
   downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release has it) add about
   a third.
 - **Updates:** the kit keeps its work folder (`out/.work`); a newer version of this repository
