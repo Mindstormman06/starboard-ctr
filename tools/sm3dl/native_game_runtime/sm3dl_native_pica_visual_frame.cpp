@@ -8999,16 +8999,37 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         // SM3DL_INTERP_CARRY_DUMP: every previous-only draw put into the in-between picture (B48; the dark band
         // of course 0x26 in sweep sw87rows appears in in-between pictures only).
         if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+            // Textures, and how many of them start at a colour target that a draw of either step renders into
+            // (a texture rendered during the frame: the in-between picture would sample the newer step's).
+            uint32_t tex[3] = {0U, 0U, 0U};
+            int renderedTextures = 0;
+            for (size_t t = 0; t < draw.State.Textures.size(); ++t) {
+                const auto& texture = draw.State.Textures[t];
+                if (!texture.Enabled) continue;
+                tex[t] = texture.PhysicalAddress;
+                bool rendered = false;
+                for (const auto* frame : {&previous, &current}) {
+                    for (const auto& other : frame->Draws) {
+                        if (other.State.Framebuffer.ColorPhysicalAddress == texture.PhysicalAddress) {
+                            rendered = true;
+                            break;
+                        }
+                    }
+                    if (rendered) break;
+                }
+                renderedTextures += rendered ? 1 : 0;
+            }
             std::fprintf(dump,
                          "  inserted seq %llu prev=%zu after_cur=%lld vkey=%016llx fkey=%016llx vertices=%u layer=%d "
-                         "blend=%d stencil=%d depth_write=%d particle=%d\n",
+                         "blend=%d stencil=%d depth_write=%d particle=%d tex=%08x,%08x,%08x rendered_tex=%d\n",
                          static_cast<unsigned long long>(current.Sequence), p, static_cast<long long>(anchor),
                          static_cast<unsigned long long>(draw.VertexShader.StateKey),
                          static_cast<unsigned long long>(draw.FragmentShader.StateKey),
                          static_cast<unsigned>(draw.VertexCount), static_cast<int>(draw.Composition.Layer),
                          static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
                          draw.State.OutputMerger.Stencil.Enabled ? 1 : 0,
-                         draw.State.OutputMerger.Depth.WriteEnabled ? 1 : 0, particleBases != 0ULL ? 1 : 0);
+                         draw.State.OutputMerger.Depth.WriteEnabled ? 1 : 0, particleBases != 0ULL ? 1 : 0,
+                         tex[0], tex[1], tex[2], renderedTextures);
         }
     }
     std::stable_sort(carry.Inserts.begin(), carry.Inserts.end(),
