@@ -1,7 +1,7 @@
 #pragma once
 
-// GX requests off the game thread (opt-in: config/gx_worker on the Switch,
-// SM3DL_GX_WORKER=1 on the desktop).
+// GX requests off the game thread (the Switch: on unless config/gx_worker says 0, since
+// 2026-12-08 also without the file (B56); the desktop: SM3DL_GX_WORKER=1).
 //
 // On the 3DS the GPU works through a command list while the game goes on, and
 // the game waits for the completion interrupt before it reuses the list or
