@@ -318,6 +318,7 @@ COLD_FLAGS=(
 )
 
 ASM_FLAGS=(
+  -pipe
   -march=armv8-a+crc+crypto
   -fPIC
   -D__SWITCH__
