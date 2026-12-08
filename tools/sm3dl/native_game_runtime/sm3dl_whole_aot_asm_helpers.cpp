@@ -40,6 +40,11 @@ static_assert(offsetof(Sm3dlAsmRead64Result, FaultAddress) == 12U);
 static_assert(offsetof(Sm3dlWholeAotContext, Memory) == 0U);
 static_assert(offsetof(Sm3dlWholeAotContext, Stats) == 16U);
 static_assert(offsetof(Sm3dlWholeAotStats, DirectCalls) == 8U);
+// The generated code also counts these (whole_aot_aarch64_asm.py _OFF_STATS_*, rust_aot abi.rs OFF_STATS_*;
+// tools/sm3dl/native_a32_runtime/test_aot_abi_offsets.py checks the three copies agree).
+static_assert(offsetof(Sm3dlWholeAotStats, SvcExits) == 40U);
+static_assert(offsetof(Sm3dlWholeAotStats, BlockLimitExits) == 48U);
+static_assert(offsetof(Sm3dlWholeAotStats, MemoryFaults) == 56U);
 static_assert(offsetof(Sm3dlWholeAotContext, BlocksRemaining) == 76U);
 static_assert(offsetof(Sm3dlWholeAotContext, BlockBudget) == 80U);
 static_assert(offsetof(Sm3dlWholeAotContext, BlockEntryGate) == 88U);

@@ -142,6 +142,12 @@ if python3 "$REPO/kit/test_kit.py" > "$BUILD/kit_tests.log" 2>&1; then
 else
   echo "  FAIL  kit/test_kit.py"; tail -10 "$BUILD/kit_tests.log" | sed 's/^/        /'; failed=1
 fi
+# The generated code's struct offsets: Python .S generator, Rust translator and C++ static_asserts agree (B54).
+if python3 "$REPO/tools/sm3dl/native_a32_runtime/test_aot_abi_offsets.py" > "$BUILD/aot_abi_offsets.log" 2>&1; then
+  echo "  ok    test_aot_abi_offsets.py"
+else
+  echo "  FAIL  test_aot_abi_offsets.py"; tail -10 "$BUILD/aot_abi_offsets.log" | sed 's/^/        /'; failed=1
+fi
 if command -v cargo >/dev/null 2>&1 && [ -f "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" ]; then
   if cargo test --manifest-path "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" > "$BUILD/rust_aot_tests.log" 2>&1; then
     echo "  ok    rust_aot (cargo test)"
