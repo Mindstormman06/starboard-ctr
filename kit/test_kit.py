@@ -725,31 +725,44 @@ class BuildShTests(unittest.TestCase):
             self.assertEqual(res.returncode, 2)
             self.assertIn("not running", res.stderr.lower())
 
-    def test_build_sh_passes_amd64_platform_on_arm64_host(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=1)
-            # Replace uname symlink with a mock reporting Apple Silicon arm64
-            (bin_dir / "uname").unlink()
-            (bin_dir / "uname").write_text("#!/usr/bin/env bash\necho arm64\n", encoding="utf-8")
-            (bin_dir / "uname").chmod(0o755)
-            dump = tmp / "g.3ds"
-            dump.write_bytes(b"FAKE")
-            res = subprocess.run(
-                ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0", "SKIP_PREFLIGHT": "1"},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-            calls = log_file.read_text(encoding="utf-8").splitlines()
-            build_calls = [c for c in calls if c.startswith("build ")]
-            run_calls = [c for c in calls if c.startswith("run ")]
-            self.assertEqual(len(build_calls), 1, calls)
-            self.assertIn("--platform linux/amd64", build_calls[0])
-            self.assertEqual(len(run_calls), 1, calls)
-            self.assertIn("--platform linux/amd64", run_calls[0])
+    def test_build_sh_platform_on_arm64_host(self) -> None:
+        # Since 2026-12-08 ARM hosts build the kit image from devkitPro's ARM64 image and run it natively;
+        # KIT_NATIVE_ARM64=0 runs the AMD64 image emulated (--platform linux/amd64), as before.
+        for native in ("", "0"):
+            with self.subTest(KIT_NATIVE_ARM64=native or "unset"), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                bin_dir, log_file = self._make_mock_bin(tmp, info_rc=0, inspect_rc=1)
+                # Replace uname symlink with a mock reporting Apple Silicon arm64
+                (bin_dir / "uname").unlink()
+                (bin_dir / "uname").write_text("#!/usr/bin/env bash\necho arm64\n", encoding="utf-8")
+                (bin_dir / "uname").chmod(0o755)
+                dump = tmp / "g.3ds"
+                dump.write_bytes(b"FAKE")
+                env = {"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0", "SKIP_PREFLIGHT": "1"}
+                if native:
+                    env["KIT_NATIVE_ARM64"] = native
+                res = subprocess.run(
+                    ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+                calls = log_file.read_text(encoding="utf-8").splitlines()
+                build_calls = [c for c in calls if c.startswith("build ")]
+                run_calls = [c for c in calls if c.startswith("run ")]
+                self.assertEqual(len(build_calls), 1, calls)
+                self.assertEqual(len(run_calls), 1, calls)
+                if native == "0":
+                    self.assertIn("--platform linux/amd64", build_calls[0])
+                    self.assertIn("--platform linux/amd64", run_calls[0])
+                    self.assertNotIn("BASE_IMAGE=", build_calls[0])
+                else:
+                    self.assertNotIn("--platform", build_calls[0])
+                    self.assertNotIn("--platform", run_calls[0])
+                    self.assertIn("BASE_IMAGE=docker.io/devkitpro/devkita64@sha256:645416b7", build_calls[0])
+                    self.assertIn("-arm64", build_calls[0])
 
     def test_build_sh_preflight_rejects_bad_dumps_before_docker(self) -> None:
         with tempfile.TemporaryDirectory() as td:
