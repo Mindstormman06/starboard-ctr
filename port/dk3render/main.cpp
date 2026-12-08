@@ -18,8 +18,8 @@
 // game's. The first run finds no pack entry for them: the renderer writes
 // their GL 4.3 texts to sdmc:/switch/sm3dl/logs/deko3d_shaders/ (and skips
 // the draws). port/dk3render/run.sh builds the pack from those files and
-// runs again. With config/shader_fast absent or "0" the renderer reads
-// shadercache/deko3d.pack.
+// runs again. With config/shader_fast "0" (run.sh writes it; fast arithmetic is the default since
+// 2026-12-08) the renderer reads shadercache/deko3d.pack.
 //
 // Report: sdmc:/switch/sm3dl/logs/dk3render.txt; the renderer's own log is
 // logs/deko3d.txt. Written 2026-12-01 in a cloud session and run there in

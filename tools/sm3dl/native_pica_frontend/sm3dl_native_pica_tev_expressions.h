@@ -19,14 +19,17 @@ inline constexpr const char* ByteRoundHelpers =
 inline constexpr const char* ByteRoundHelpersFast =
     "vec3 byteround3(vec3 value) { return value; }\n"
     "float byteround1(float value) { precise float scaled=value*255.0; precise float biased=scaled+0.5; return floor(biased)/255.0; }\n";
-// Switch: the file config/shader_fast (not starting with '0'); desktop:
-// SM3DL_SHADER_FAST=1. Read once; the deko3d backend reads the same file
-// to pick shadercache/deko3d-fast.pack.
+// Switch: on unless the file config/shader_fast starts with '0' (the default
+// since 2026-12-08 19:26: about 45% fewer fragment instructions, run in every
+// console session since 2026-11-28; the state is logged in deko3d.txt,
+// "shaders: fragment arithmetic fast|exact"); desktop: SM3DL_SHADER_FAST=1.
+// Read once; the deko3d backend reads the same file to pick
+// shadercache/deko3d-fast.pack.
 inline bool FragmentFastMathConfigured() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
         std::ifstream file("sdmc:/switch/sm3dl/config/shader_fast");
-        if (!file) return false;
+        if (!file) return true;
         char first = '1';
         file.get(first);
         return first != '0';

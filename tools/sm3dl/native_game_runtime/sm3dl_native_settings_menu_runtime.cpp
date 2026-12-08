@@ -214,7 +214,9 @@ std::vector<Row> MakeRows() {
         // read the first time the menu turns the mode (gfx_deko3d_shaders.cpp).
         const auto text = ReadSetting("shader_fast", "SM3DL_SHADER_FAST");
 #if defined(__SWITCH__)
-        const bool on = OnUnlessZero(text);
+        // On by default since 2026-12-08: no file = on, 0 = off (as the fragment
+        // emitter and the deko3d store read it).
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
 #else
         const bool on = text.has_value() && !text->empty() && (*text)[0] == '1';
 #endif

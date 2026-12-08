@@ -33,6 +33,9 @@ run() { # run NAME
 # runs handheld.
 rm -f "$SD/config/"*
 echo 4 > "$SD/config/deko3d_swapchain_images"
+# Exact fragment arithmetic: this test builds and reads shadercache/deko3d.pack (fast arithmetic is the
+# Switch default since 2026-12-08 19:26, which would read deko3d-fast.pack).
+echo 0 > "$SD/config/shader_fast"
 for item in ${CONFIG:-}; do
   case $item in *=*) echo "${item#*=}" > "$SD/config/${item%%=*}" ;; *) : > "$SD/config/$item" ;; esac
 done

@@ -126,7 +126,9 @@ bool ShaderStore::Init(Device& device) {
     if (mCode == nullptr) {
         return false;
     }
-    bool fast = false;
+    // On unless config/shader_fast starts with '0' (the default since 2026-12-08;
+    // TevExpressions::FragmentFastMathConfigured decides the same way).
+    bool fast = true;
     if (std::ifstream flag(kFastSwitchPath); flag) {
         char first = '1';
         flag.get(first);
