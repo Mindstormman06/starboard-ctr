@@ -143,6 +143,12 @@ bool ValidateSwitchReleaseUrl(std::string_view url) noexcept {
         "https://github.com/",
         "https://objects.githubusercontent.com/",
         "https://release-assets.githubusercontent.com/",
+#if defined(SM3DL_SWITCH_UPDATER_LOCAL_TEST)
+        // Test builds only (CMake SM3DL_SWITCH_UPDATER_LOCAL_TEST, never a release): a server on the
+        // test machine itself, so the whole update path can run in the emulator before a public release
+        // exists. Plain HTTP; everything but TLS is exercised.
+        "http://127.0.0.1:",
+#endif
     };
     bool prefixOk = false;
     for (std::string_view prefix : kAllowedPrefixes) {
@@ -1054,8 +1060,14 @@ void ConfigureGitHubCurl(CURL* curl,
     curl_easy_setopt(curl, CURLOPT_BUFFERSIZE, 65536L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
-    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS));
+    long protocols = static_cast<long>(CURLPROTO_HTTPS);
+#if defined(SM3DL_SWITCH_UPDATER_LOCAL_TEST)
+    if (urlStr.rfind("http://127.0.0.1:", 0) == 0) {
+        protocols = static_cast<long>(CURLPROTO_HTTP);
+    }
+#endif
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, protocols);
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, protocols);
     // Follow redirects manually so every hop is validated against the GitHub
     // allowlist BEFORE connecting and 302 HTML bodies can never mix into payloads.
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);

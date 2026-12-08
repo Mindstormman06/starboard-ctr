@@ -587,6 +587,9 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         OFF)
     set(SM3DL_SWITCH_UPDATE_MANIFEST_URL "" CACHE STRING
         "Default GitHub Releases manifest URL for the opt-in Switch updater (overrideable via config/update_url)")
+    option(SM3DL_SWITCH_UPDATER_LOCAL_TEST
+        "TEST BUILDS ONLY: the updater also accepts http://127.0.0.1:<port>/ (a server on the test machine)"
+        OFF)
     if (SM3DL_ENABLE_SWITCH_UPDATER)
         if (NOT SM3DL_DIRECT_AOT_PLUGIN)
             message(FATAL_ERROR "SM3DL_ENABLE_SWITCH_UPDATER requires SM3DL_DIRECT_AOT_PLUGIN=ON")
@@ -601,6 +604,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
             SM3DL_ENABLE_SWITCH_UPDATER_CURL=1
             "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\""
             "SM3DL_SWITCH_UPDATE_MANIFEST_URL=\"${SM3DL_SWITCH_UPDATE_MANIFEST_URL}\"")
+        if (SM3DL_SWITCH_UPDATER_LOCAL_TEST)
+            message(WARNING "SM3DL_SWITCH_UPDATER_LOCAL_TEST is ON: a test build, never a release")
+            target_compile_definitions(sm3dl_native_game_window PRIVATE SM3DL_SWITCH_UPDATER_LOCAL_TEST=1)
+        endif()
         target_compile_definitions(sm3dl_native_application_host PRIVATE
             "SM3DL_SWITCH_APP_VERSION=\"${SM3DL_SWITCH_NRO_VERSION}\"")
         target_compile_definitions(sm3dl_native_game PRIVATE
