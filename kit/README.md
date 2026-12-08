@@ -54,9 +54,10 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
 - **The first time only:** devkitPro's toolchain and the build container are downloaded and
   prepared (about 1 GB; a few minutes on a fast connection).
-- **The build:** about 30 seconds on a laptop (31 seconds with 5 parallel jobs): reading the dump,
-  finding the game's functions, translating them directly to AArch64 assembly and assembling them;
-  everything of the port itself comes precompiled with the downloaded runtime.
+- **The build:** under 10 seconds on a laptop (6-7 seconds with 5 parallel jobs): reading the dump,
+  then the port's own translator (`sm3dl-aot-gen`, which comes with the downloaded runtime) finds the
+  game's functions and translates them straight to AArch64 object files, which are linked with
+  everything of the port itself, precompiled in the downloaded runtime.
   This is the default because it runs the game as fast as the slow full build (measured in the
   emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
   port's own part is downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release
@@ -105,8 +106,11 @@ Menu (see "Playing").
 - `WHOLE_AOT_COLD_OPT_LEVEL=Og|O1|Os|O0|none` — with `WHOLE_AOT_ASM_MODE=none`: optimisation level
   used for cold (unprofiled) shards while keeping hot shards at `-O3` with PGO (defaults to `Og`;
   set `none` to compile all shards at `-O3`).
+- `WHOLE_AOT_RUST=0` — translate the game code with the older Python translator to AArch64 assembly
+  (`.S`) and assemble it instead (about half a minute); the default uses the port's Rust translator
+  when the downloaded runtime carries it. Both run the game equally fast in the emulator.
 - `WHOLE_AOT_ASM_MODE=all|cold|none` — how the game code is built. `all` (the default): every game
-  function as direct AArch64 assembly (`.S`), about half a minute, no profile download. `cold`: the
+  function translated straight to AArch64, no profile download. `cold`: the
   profile's hot functions as C++ at `-O3` with PGO, the rest as `.S` (about 10 minutes). `none`: all
   game code as C++ (12 to 20 minutes, see `WHOLE_AOT_COLD_OPT_LEVEL`). The default is always the
   fastest build that runs the game as fast as the full C++ build; the others stay for comparison.
