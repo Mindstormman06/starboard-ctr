@@ -559,7 +559,9 @@ printf '%s\n' "$VERSION" > "$D/version.txt"
 {
   echo "version: $VERSION"
   echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  if [ -n "${RUST_AOT_GEN:-}" ]; then
+  if [ "${HOST_AOT_VALID:-0}" = "1" ]; then
+    echo "game code: host-native Rust translator (sm3dl-aot-gen), object files; HOST_RUST_AOT=0 / WHOLE_AOT_RUST=0 builds the older path"
+  elif [ -n "${RUST_AOT_GEN:-}" ]; then
     echo "game code: Rust translator (sm3dl-aot-gen), object files; WHOLE_AOT_RUST=0 builds the older path"
   else
     case "$ASM_MODE" in
