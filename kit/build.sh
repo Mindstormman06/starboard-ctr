@@ -71,9 +71,24 @@ elif [ -d "$DUMP" ]; then
     exit 2
   fi
 fi
-if [ "${SKIP_PREFLIGHT:-0}" != "1" ] && command -v python3 > /dev/null 2>&1 && \
-   python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' > /dev/null 2>&1; then
-  python3 -I "$KIT/extract_dump.py" --check-only "$DUMP" || exit 2
+if [ "${SKIP_PREFLIGHT:-0}" != "1" ]; then
+  _host_kit_tools=""
+  if [ "${KIT_RUST_TOOLS:-1}" != "0" ]; then
+    for _cand in \
+      "${HOST_STARBOARD_KIT_TOOLS:-}" \
+      "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"; do
+      if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+        _host_kit_tools="$_cand"
+        break
+      fi
+    done
+  fi
+  if [ -n "$_host_kit_tools" ]; then
+    "$_host_kit_tools" extract-dump --check-only --supported "$KIT/supported.json" "$DUMP" || exit 2
+  elif command -v python3 > /dev/null 2>&1 && \
+     python3 -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' > /dev/null 2>&1; then
+    python3 -I "$KIT/extract_dump.py" --check-only "$DUMP" || exit 2
+  fi
 fi
 
 OUT_ARG=${2:-$PWD/out}
@@ -272,6 +287,7 @@ RUN_CMD=(
   -e WHOLE_AOT_COLD_SHARD_START="${WHOLE_AOT_COLD_SHARD_START:-}"
   -e WHOLE_AOT_ASM_MODE="${WHOLE_AOT_ASM_MODE:-}"
   -e WHOLE_AOT_RUST="${WHOLE_AOT_RUST:-}"
+  -e KIT_RUST_TOOLS="${KIT_RUST_TOOLS:-}"
   -e WHOLE_AOT_SHARDS="${WHOLE_AOT_SHARDS:-}"
   -e SM3DL_HOST_AOT_CODE_SHA256="${HOST_AOT_CODE_SHA256}"
   -e ASM_DEBUG="${ASM_DEBUG:-}"

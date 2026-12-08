@@ -671,6 +671,7 @@ class BuildShTests(unittest.TestCase):
                 "HOME": str(tmp),
                 "JOBS": "2",
                 "KIT_MIN_FREE_GB": "0",
+                "SKIP_PREFLIGHT": "1",
                 "PROFILE_ARCHIVE": str(profile_arch),
             }
             res = subprocess.run(
@@ -716,7 +717,7 @@ class BuildShTests(unittest.TestCase):
             dump.write_bytes(b"FAKE")
             res = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp), "KIT_MIN_FREE_GB": "0"},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "KIT_MIN_FREE_GB": "0", "SKIP_PREFLIGHT": "1"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -736,7 +737,7 @@ class BuildShTests(unittest.TestCase):
             dump.write_bytes(b"FAKE")
             res = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "out")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0"},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0", "SKIP_PREFLIGHT": "1"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -822,7 +823,7 @@ class BuildShTests(unittest.TestCase):
             dump.write_bytes(b"FAKE")
             res = subprocess.run(
                 ["bash", str(KIT_DIR / "build.sh"), str(dump), str(tmp / "my out")],
-                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "8"},
+                env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "8", "SKIP_PREFLIGHT": "1"},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -854,7 +855,7 @@ class BuildShTests(unittest.TestCase):
                         stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT,
                         cwd=str(tmp),
-                        env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0"},
+                        env={"PATH": str(bin_dir), "HOME": str(tmp), "JOBS": "2", "KIT_MIN_FREE_GB": "0", "SKIP_PREFLIGHT": "1"},
                         text=True,
                     )
                     os.close(slave_fd)
@@ -1534,6 +1535,7 @@ esac
                     "HOME": str(tmp),
                     "JOBS": "2",
                     "KIT_MIN_FREE_GB": "0",
+                    "SKIP_PREFLIGHT": "1",
                     "SEND_TO": "192.168.1.77",
                 },
                 capture_output=True,
@@ -2117,6 +2119,83 @@ class PrebuiltKitSupportTests(unittest.TestCase):
         for cmake_rel in ("CMake/sm3dl/prebuilt_switch.cmake", "CMake/sm3dl/native_runtime.cmake"):
             text = (REPO_DIR / cmake_rel).read_text(encoding="utf-8")
             self.assertIn("_sm3dl_direct_link_obj_shards", text, cmake_rel)
+
+    def test_inside_uses_starboard_kit_tools_when_present(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fake_repo = tmp / "repo"
+            (fake_repo / "kit").mkdir(parents=True)
+            shutil.copy2(KIT_DIR / "inside.sh", fake_repo / "kit" / "inside.sh")
+            (fake_repo / "kit" / "supported.json").write_text('{"versions":[]}\n', encoding="utf-8")
+            (fake_repo / "kit" / "runtime-fingerprint.py").write_text("print('py_fp')\n", encoding="utf-8")
+            (fake_repo / "kit" / "extract_dump.py").write_text(
+                "import pathlib, sys\n"
+                "out = pathlib.Path(sys.argv[2])\n"
+                "out.mkdir(parents=True, exist_ok=True)\n"
+                "(out / 'code.bin').write_bytes(b'py_code')\n"
+                "(out / 'exheader.bin').write_bytes(b'py_exh')\n",
+                encoding="utf-8",
+            )
+            (fake_repo / "kit" / "fetch-release-files.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "%s\\n" "$4" > "$3/.seen_fp"\n'
+                "exit 55\n",
+                encoding="utf-8",
+            )
+            (fake_repo / "kit" / "fetch-release-files.sh").chmod(0o755)
+
+            kt_log = tmp / "kt_calls.txt"
+            fake_kt = tmp / "starboard-kit-tools"
+            fake_kt.write_text(
+                "#!/usr/bin/env bash\n"
+                'if [ "${1:-}" = "--help" ]; then exit 0; fi\n'
+                f'printf "%s\\n" "$*" >> "{kt_log}"\n'
+                'case "$1" in\n'
+                '  extract-dump)\n'
+                '    out="${@: -1}"\n'
+                '    mkdir -p "$out"\n'
+                '    printf "rs_code" > "$out/code.bin"\n'
+                '    printf "rs_exh" > "$out/exheader.bin"\n'
+                '    ;;\n'
+                '  runtime-fingerprint) echo "rust_fp" ;;\n'
+                'esac\n',
+                encoding="utf-8",
+            )
+            fake_kt.chmod(0o755)
+            (tmp / "dump.3ds").write_bytes(b"fake")
+
+            base_env = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(tmp),
+                "STARBOARD_KIT_TOOLS": str(fake_kt),
+            }
+            out_rs = tmp / "out_rs"
+            r_rs = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(out_rs)],
+                env=base_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_rs.returncode, 55, f"{r_rs.stdout}{r_rs.stderr}")
+            self.assertEqual((out_rs / ".work" / ".seen_fp").read_text(encoding="utf-8").strip(), "rust_fp")
+            self.assertEqual((out_rs / ".work" / "game" / "code.bin").read_bytes(), b"rs_code")
+            calls = kt_log.read_text(encoding="utf-8")
+            self.assertIn("extract-dump --supported", calls)
+            self.assertIn("runtime-fingerprint", calls)
+
+            # KIT_RUST_TOOLS=0 cleanly falls back to Python.
+            out_py = tmp / "out_py"
+            r_py = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(out_py)],
+                env={**base_env, "KIT_RUST_TOOLS": "0"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_py.returncode, 55, f"{r_py.stdout}{r_py.stderr}")
+            self.assertEqual((out_py / ".work" / ".seen_fp").read_text(encoding="utf-8").strip(), "py_fp")
+            self.assertEqual((out_py / ".work" / "game" / "code.bin").read_bytes(), b"py_code")
 
 
 if __name__ == "__main__":

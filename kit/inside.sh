@@ -61,24 +61,52 @@ fmt_elapsed() {
 }
 step() { printf '\n[%s, %s] %s\n' "$(date +%H:%M:%S)" "$(fmt_elapsed)" "$*"; }
 
+KIT_TOOLS=""
+find_kit_tools() {
+  [ "${KIT_RUST_TOOLS:-1}" != "0" ] || { KIT_TOOLS=""; return 0; }
+  local _cand
+  for _cand in \
+    "${STARBOARD_KIT_TOOLS:-}" \
+    /opt/sm3dl-aot/starboard-kit-tools \
+    "${PREBUILT:+$PREBUILT/bin/starboard-kit-tools}" \
+    "$A32/rust_aot/target/x86_64-unknown-linux-musl/release/starboard-kit-tools" \
+    "$A32/rust_aot/target/release/starboard-kit-tools"; do
+    if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+      KIT_TOOLS="$_cand"
+      return 0
+    fi
+  done
+}
+PREBUILT=""
+find_kit_tools
+
 step "1/7 Reading your dump"
-python3 -I "$REPO/kit/extract_dump.py" "$DUMP" "$W/game"
+if [ -n "$KIT_TOOLS" ]; then
+  "$KIT_TOOLS" extract-dump --supported "$REPO/kit/supported.json" "$DUMP" "$W/game"
+else
+  python3 -I "$REPO/kit/extract_dump.py" "$DUMP" "$W/game"
+fi
 
 GCC_NOW=$(aarch64-none-elf-gcc -dumpfullversion 2>/dev/null || true)
 GXX_NOW=$(aarch64-none-elf-g++ --version 2>/dev/null | head -n 1 || true)
 
 # Pre-fetch the verified prebuilt Switch runtime archive before AOT codegen when
-# building a static NRO so any bundled Rust sm3dl-aot-gen binary ($PREBUILT/bin/sm3dl-aot-gen)
-# is discovered automatically without adding rustup to kit/Containerfile.
-PREBUILT=""
+# building a static NRO so any bundled Rust binaries ($PREBUILT/bin/sm3dl-aot-gen
+# and $PREBUILT/bin/starboard-kit-tools) are discovered automatically without
+# adding rustup to kit/Containerfile.
 PREBUILT_FETCHED=0
 if [ "${PLUGIN_MODE:-0}" != "1" ] && [ -f "$REPO/kit/fetch-release-files.sh" ] && [ -f "$REPO/kit/runtime-fingerprint.py" ]; then
   step "2/7 Preparing the Switch runtime"
-  EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+  if [ -n "$KIT_TOOLS" ]; then
+    EXPECTED_FP=$("$KIT_TOOLS" runtime-fingerprint "$REPO")
+  else
+    EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+  fi
   bash "$REPO/kit/fetch-release-files.sh" prebuilt "$REPO" "$W" "$EXPECTED_FP" "$GXX_NOW" "$W/.prebuilt.path"
   PREBUILT=$(cat "$W/.prebuilt.path")
   rm -f "$W/.prebuilt.path"
   PREBUILT_FETCHED=1
+  [ -n "$KIT_TOOLS" ] || find_kit_tools
 fi
 
 # Check whether the host (e.g., Apple Silicon Mac mini M4 Pro running native arm64 Rust)
@@ -266,7 +294,11 @@ fi
 # The profile: only for generated C++ identical to the training build's.
 PROFILE_ARGS=(-DSM3DL_WHOLE_AOT_PROFILE_MODE=none)
 PGO_STAGED_DIR=""
-actual=$(python3 -I "$REPO/kit/generated_digest.py" "$W/cpp")
+if [ -n "$KIT_TOOLS" ]; then
+  actual=$("$KIT_TOOLS" generated-digest "$W/cpp")
+else
+  actual=$(python3 -I "$REPO/kit/generated_digest.py" "$W/cpp")
+fi
 PGO_GCC_OK=1
 [ -n "$PGO_GCC" ] && [ "$PGO_GCC" != "$GCC_NOW" ] && PGO_GCC_OK=0
 
@@ -393,10 +425,15 @@ if [ "${PLUGIN_MODE:-0}" = "1" ]; then
 else
   if [ "$PREBUILT_FETCHED" != "1" ]; then
     step "4/7 Preparing the Switch runtime"
-    EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+    if [ -n "$KIT_TOOLS" ]; then
+      EXPECTED_FP=$("$KIT_TOOLS" runtime-fingerprint "$REPO")
+    else
+      EXPECTED_FP=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
+    fi
     bash "$REPO/kit/fetch-release-files.sh" prebuilt "$REPO" "$W" "$EXPECTED_FP" "$GXX_NOW" "$W/.prebuilt.path"
     PREBUILT=$(cat "$W/.prebuilt.path")
     rm -f "$W/.prebuilt.path"
+    [ -n "$KIT_TOOLS" ] || find_kit_tools
   fi
 
   if [ -z "$PREBUILT" ]; then
@@ -494,8 +531,13 @@ else
   fi
 
   step "6/7 Compiling with $JOBS jobs (the longest step)"
-  python3 -I "$REPO/kit/ninja_progress.py" "$W/build.log" -- \
-    ninja -C "$W/build" -j"$JOBS" sm3dl_native_game_nro
+  if [ -n "$KIT_TOOLS" ]; then
+    "$KIT_TOOLS" ninja-progress "$W/build.log" -- \
+      ninja -C "$W/build" -j"$JOBS" sm3dl_native_game_nro
+  else
+    python3 -I "$REPO/kit/ninja_progress.py" "$W/build.log" -- \
+      ninja -C "$W/build" -j"$JOBS" sm3dl_native_game_nro
+  fi
   BUILT_NRO="$W/build/sm3dl_native_game.nro"
   BUILT_PLUGIN=""
 fi
@@ -515,9 +557,14 @@ for f in code.bin exheader.bin romfs.bin; do
   cmp -s "$W/game/$f" "$D/game/$f" || install -m 0644 "$W/game/$f" "$D/game/$f"
 done
 cp -f "$W/game/exefs/"* "$D/game/exefs/"
-( cd "$D/game" && python3 -E -s "$A32/build_process_manifest.py" --exheader exheader.bin --code-bin code.bin \
-    --romfs-image romfs.bin --exefs-dir exefs --output sm3dl_native_process_manifest.json > /dev/null )
-python3 -I - "$D/game/sm3dl_native_process_manifest.json" <<'PY'
+if [ -n "$KIT_TOOLS" ]; then
+  ( cd "$D/game" && "$KIT_TOOLS" process-manifest --relative-paths \
+      --exheader exheader.bin --code-bin code.bin --romfs-image romfs.bin \
+      --exefs-dir exefs --output sm3dl_native_process_manifest.json > /dev/null )
+else
+  ( cd "$D/game" && python3 -E -s "$A32/build_process_manifest.py" --exheader exheader.bin --code-bin code.bin \
+      --romfs-image romfs.bin --exefs-dir exefs --output sm3dl_native_process_manifest.json > /dev/null )
+  python3 -I - "$D/game/sm3dl_native_process_manifest.json" <<'PY'
 import json, sys
 path = sys.argv[1]
 m = json.load(open(path)); s = m["source"]
@@ -525,6 +572,7 @@ s["code_bin_path"] = "code.bin"; s["exheader_path"] = "exheader.bin"; s["romfs_i
 if "exefs_directory" in s: s["exefs_directory"] = "exefs"
 json.dump(m, open(path, "w"), indent=1)
 PY
+fi
 R=$(mktemp -d); mkdir -p "$R/shaders/opengl"
 install -m 0644 "$REPO/runtime/three_ds_recomp/src/fast/shaders/opengl/default.shader.glsl" "$R/shaders/opengl/"
 ( cd "$R" && cmake -E tar cf resources.o2r --format=zip shaders ) && install -m 0644 "$R/resources.o2r" "$D/resources.o2r"

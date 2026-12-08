@@ -42,7 +42,7 @@ elapsed() { echo "$(( $(date +%s) - T0 ))s"; }
 RUST_WS="$REPO/tools/sm3dl/native_a32_runtime/rust_aot"
 AOT_BIN="$RUST_WS/target/release/sm3dl-aot-gen"
 if [ "${REBUILD_RUST:-1}" != "0" ] && command -v cargo >/dev/null 2>&1; then
-  cargo build --release --quiet --manifest-path "$RUST_WS/Cargo.toml" --bin sm3dl-aot-gen
+  cargo build --release --quiet --manifest-path "$RUST_WS/Cargo.toml" --bin sm3dl-aot-gen --bin starboard-kit-tools
 fi
 [ -x "$AOT_BIN" ] || {
   echo "error: missing $AOT_BIN (install cargo/rustc or run kit/build-rust-aot.sh)" >&2
