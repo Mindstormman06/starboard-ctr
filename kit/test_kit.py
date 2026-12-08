@@ -2057,6 +2057,67 @@ class PrebuiltKitSupportTests(unittest.TestCase):
             p_argv = json.loads(py_log.read_text(encoding="utf-8"))
             self.assertIn("--aarch64-asm-mode", p_argv)
 
+            # Host-native pre-compiled .o shards skip container codegen when SHA-256 matches,
+            # and fall back to container sm3dl-aot-gen when SHA-256 mismatches.
+            code_sha = hashlib.sha256(b"\0" * 16).hexdigest()
+            out_host = tmp / "out_host"
+            (out_host / ".work" / "cpp").mkdir(parents=True)
+            (out_host / ".work" / "cpp" / "sm3dl_whole_aot_generated.cpp").write_text("// ok\n", encoding="utf-8")
+            (out_host / ".work" / "cpp" / "sm3dl_whole_aot_shard_00.o").write_bytes(b"\x7fELF")
+            (fake_repo / "kit" / "generated_digest.py").write_text("print('0'*64)\n", encoding="utf-8")
+            (fake_repo / "kit" / "fetch-release-files.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                'if [ "$1" = "prebuilt" ]; then printf "%s" "$PREBUILT_DIR" > "$6"; exit 0; fi\n'
+                "exit 44\n",
+                encoding="utf-8",
+            )
+            (fake_repo / "kit" / "runtime-fingerprint.py").write_text("print('fp')\n", encoding="utf-8")
+            if rust_log.exists():
+                rust_log.unlink()
+            r_host_hit = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(out_host)],
+                env={**base_env, "SM3DL_HOST_AOT_CODE_SHA256": code_sha, "PLUGIN_MODE": "1"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_host_hit.returncode, 44, f"{r_host_hit.stdout}{r_host_hit.stderr}")
+            self.assertFalse(rust_log.exists(), "host-native SHA match must skip container sm3dl-aot-gen")
+            self.assertIn("host-native Rust", r_host_hit.stdout)
+
+            # Mismatched host SHA must NOT skip container sm3dl-aot-gen.
+            r_host_miss = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(out_host)],
+                env={**base_env, "SM3DL_HOST_AOT_CODE_SHA256": "deadbeef" * 8, "PLUGIN_MODE": "1"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_host_miss.returncode, 43, f"{r_host_miss.stdout}{r_host_miss.stderr}")
+            self.assertTrue(rust_log.exists(), "host SHA mismatch must re-run container sm3dl-aot-gen")
+
+            # Prebuilt-bundled $PREBUILT/bin/sm3dl-aot-gen is auto-discovered without SM3DL_AOT_GEN!
+            prebuilt_dir = tmp / "fake_prebuilt"
+            (prebuilt_dir / "bin").mkdir(parents=True)
+            shutil.copy2(fake_rust, prebuilt_dir / "bin" / "sm3dl-aot-gen")
+            (prebuilt_dir / "bin" / "sm3dl-aot-gen").chmod(0o755)
+            rust_log.unlink()
+            env_prebuilt = {k: v for k, v in base_env.items() if k != "SM3DL_AOT_GEN"}
+            env_prebuilt["PREBUILT_DIR"] = str(prebuilt_dir)
+            r_pb = subprocess.run(
+                ["bash", str(fake_repo / "kit" / "inside.sh"), str(tmp / "dump.3ds"), str(tmp / "out_pb")],
+                env=env_prebuilt,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_pb.returncode, 43, f"{r_pb.stdout}{r_pb.stderr}")
+            self.assertTrue(rust_log.exists(), "must auto-discover $PREBUILT/bin/sm3dl-aot-gen")
+
+        for cmake_rel in ("CMake/sm3dl/prebuilt_switch.cmake", "CMake/sm3dl/native_runtime.cmake"):
+            text = (REPO_DIR / cmake_rel).read_text(encoding="utf-8")
+            self.assertIn("_sm3dl_direct_link_obj_shards", text, cmake_rel)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# kit/build-rust-aot.sh: build the zero-dependency Rust AOT compiler (sm3dl-aot-gen)
+# for the native host (macOS Apple Silicon / Linux) or as a static Linux x86_64 musl
+# binary for embedding in the prebuilt Switch runtime archive.
+#
+# Usage:
+#   kit/build-rust-aot.sh [--musl] [--strip] [--out-dir <DIR>]
+set -euo pipefail
+
+KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+REPO=$(dirname "$KIT")
+MANIFEST="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml"
+
+MUSL=0
+STRIP=0
+OUT_DIR=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --musl) MUSL=1; shift ;;
+    --strip) STRIP=1; shift ;;
+    --out-dir) OUT_DIR=$2; shift 2 ;;
+    -h|--help)
+      sed -n '2,8p' "$0"
+      exit 0
+      ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+command -v cargo >/dev/null 2>&1 || {
+  echo "error: cargo/rustc not found on PATH (install via https://rustup.rs/)" >&2
+  exit 1
+}
+
+BUILD_ARGS=(--release --manifest-path "$MANIFEST" --bin sm3dl-aot-gen --bin starboard-ctr-discover --bin starboard-a64-as)
+TARGET_SUBDIR="release"
+if [ "$MUSL" -eq 1 ]; then
+  TARGET="x86_64-unknown-linux-musl"
+  if command -v rustup >/dev/null 2>&1; then
+    if ! rustup target list --installed | grep -qx "$TARGET"; then
+      echo "Installing Rust target $TARGET..."
+      rustup target add "$TARGET"
+    fi
+  fi
+  BUILD_ARGS+=(--target "$TARGET")
+  TARGET_SUBDIR="$TARGET/release"
+fi
+
+echo "Building zero-dependency Rust AOT toolchain (${TARGET_SUBDIR})..."
+cargo build "${BUILD_ARGS[@]}"
+
+BIN_DIR="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/$TARGET_SUBDIR"
+if [ "$STRIP" -eq 1 ] && command -v strip >/dev/null 2>&1; then
+  strip "$BIN_DIR/sm3dl-aot-gen" "$BIN_DIR/starboard-ctr-discover" "$BIN_DIR/starboard-a64-as" || true
+fi
+
+if [ -n "$OUT_DIR" ]; then
+  mkdir -p "$OUT_DIR"
+  install -m 0755 "$BIN_DIR/sm3dl-aot-gen" "$OUT_DIR/sm3dl-aot-gen"
+  install -m 0755 "$BIN_DIR/starboard-ctr-discover" "$OUT_DIR/starboard-ctr-discover"
+  install -m 0755 "$BIN_DIR/starboard-a64-as" "$OUT_DIR/starboard-a64-as"
+  echo "Installed Rust AOT binaries to $OUT_DIR"
+  ls -lh "$OUT_DIR/sm3dl-aot-gen" "$OUT_DIR/starboard-ctr-discover" "$OUT_DIR/starboard-a64-as"
+else
+  echo "Built Rust AOT binaries in $BIN_DIR"
+  ls -lh "$BIN_DIR/sm3dl-aot-gen" "$BIN_DIR/starboard-ctr-discover" "$BIN_DIR/starboard-a64-as"
+fi

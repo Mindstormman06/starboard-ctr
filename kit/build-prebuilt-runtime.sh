@@ -105,13 +105,31 @@ FINGERPRINT=$(python3 -I "$REPO/kit/runtime-fingerprint.py" "$REPO")
 COMMIT=$(git -c safe.directory='*' -C "$REPO" rev-parse HEAD 2>/dev/null || echo "unknown")
 COMPILER_VER=$(aarch64-none-elf-g++ --version | head -n 1)
 
-python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" <<'PY'
+# Optional zero-dependency Rust AOT compiler binary (sm3dl-aot-gen, ~1 MB stripped):
+# bundled when SM3DL_AOT_GEN_BIN or the workspace release binary is runnable in this
+# container so end users get direct ELF64 .o builds without adding rustup to Containerfile.
+AOT_GEN_STAGE_REL=""
+for _cand in \
+  "${SM3DL_AOT_GEN_BIN:-}" \
+  /opt/sm3dl-aot/sm3dl-aot-gen \
+  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen" \
+  "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"; do
+  if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+    mkdir -p "$STAGE/bin"
+    install -m 0755 "$_cand" "$STAGE/bin/sm3dl-aot-gen"
+    AOT_GEN_STAGE_REL="bin/sm3dl-aot-gen"
+    echo "  bundled runnable Rust AOT compiler: $AOT_GEN_STAGE_REL ($(du -h "$STAGE/$AOT_GEN_STAGE_REL" | cut -f1))"
+    break
+  fi
+done
+
+python3 -I - "$W/build/sm3dl_switch_prebuilt_targets.json" "$STAGE" "$FINGERPRINT" "$COMMIT" "$COMPILER_VER" "$AOT_GEN_STAGE_REL" <<'PY'
 import hashlib, json, shutil, sys
 from pathlib import Path
 
 meta = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 stage = Path(sys.argv[2])
-fingerprint, commit, compiler_ver = sys.argv[3], sys.argv[4], sys.argv[5]
+fingerprint, commit, compiler_ver, aot_gen_rel = sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
 
 libs_rel = []
 seen = set()
@@ -223,6 +241,7 @@ manifest = {
     "unwind_obj": "obj/unwind-dw2-nogcs.o",
     "extra_objs": extra_objs_rel,
     "asm_helpers_lib": asm_helpers_rel,
+    "aot_gen_bin": aot_gen_rel,
     "libraries": libs_rel,
 }
 (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

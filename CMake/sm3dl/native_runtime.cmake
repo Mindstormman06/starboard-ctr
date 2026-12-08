@@ -628,6 +628,7 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             "${SM3DL_WHOLE_AOT_GENERATED_DIR}/sm3dl_whole_aot_shard_*.o")
         list(SORT _sm3dl_whole_aot_obj_shards)
         set(_sm3dl_whole_aot_obj_helpers_cpp)
+        set(_sm3dl_direct_link_obj_shards OFF)
         if (_sm3dl_whole_aot_obj_shards)
             list(LENGTH _sm3dl_whole_aot_obj_shards _sm3dl_obj_count)
             message(STATUS
@@ -635,10 +636,49 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             set_source_files_properties(${_sm3dl_whole_aot_obj_shards} PROPERTIES
                 EXTERNAL_OBJECT TRUE
                 GENERATED TRUE)
-            if (NOT _sm3dl_whole_aot_asm_shards)
+            if (NOT _sm3dl_whole_aot_hot_shards AND NOT _sm3dl_whole_aot_cold_shards AND
+                NOT _sm3dl_whole_aot_asm_shards)
+                set(_sm3dl_direct_link_obj_shards ON)
+                add_library(sm3dl_native_whole_aot_obj_helpers STATIC EXCLUDE_FROM_ALL
+                    tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
+                target_include_directories(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                    ${SM3DL_WHOLE_AOT_GENERATED_DIR}
+                    tools/sm3dl/native_game_runtime
+                    ${SM3DL_PINNED_A32_ROOT}
+                    tools/sm3dl/native_a32_runtime)
+                if (SM3DL_WHOLE_AOT_PRODUCT_MODE)
+                    target_link_libraries(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                        sm3dl_whole_aot_architecture_support
+                        nlohmann_json::nlohmann_json)
+                else()
+                    target_link_libraries(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                        sm3dl_native_a32_runtime
+                        nlohmann_json::nlohmann_json)
+                endif()
+                target_compile_options(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                    "${WARNING_OVERRIDE}")
+                if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+                    target_compile_options(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                        -fno-fast-math -ffp-contract=off)
+                endif()
+                target_compile_definitions(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                    SM3DL_NATIVE_GENERATED_WHOLE_AOT=1)
+                if (SM3DL_WHOLE_AOT_LEAN_STATS)
+                    target_compile_definitions(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                        SM3DL_WHOLE_AOT_LEAN_STATS=1)
+                endif()
+                if (NOT SM3DL_WHOLE_AOT_BLOCK_ENTRY_HOOKS)
+                    target_compile_definitions(sm3dl_native_whole_aot_obj_helpers PRIVATE
+                        SM3DL_WHOLE_AOT_NO_BLOCK_ENTRY_HOOKS=1)
+                endif()
+            elseif (NOT _sm3dl_whole_aot_asm_shards)
                 set(_sm3dl_whole_aot_obj_helpers_cpp
                     tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
             endif()
+        endif()
+        set(_sm3dl_archive_obj_shards ${_sm3dl_whole_aot_obj_shards})
+        if (_sm3dl_direct_link_obj_shards)
+            set(_sm3dl_archive_obj_shards)
         endif()
         # As substituições nativas escritas à mão (guest_overrides.json,
         # ligadas nos shards por apply_guest_overrides.py) ficam no mesmo
@@ -650,7 +690,12 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp
             ${_sm3dl_whole_aot_obj_helpers_cpp}
             ${_sm3dl_whole_aot_asm_objects}
-            ${_sm3dl_whole_aot_obj_shards})
+            ${_sm3dl_archive_obj_shards})
+        if (_sm3dl_direct_link_obj_shards)
+            target_link_libraries(sm3dl_native_whole_aot INTERFACE
+                ${_sm3dl_whole_aot_obj_shards}
+                sm3dl_native_whole_aot_obj_helpers)
+        endif()
         if (TARGET sm3dl_native_whole_aot_cold_lib)
             target_link_libraries(sm3dl_native_whole_aot INTERFACE sm3dl_native_whole_aot_cold_lib)
         endif()

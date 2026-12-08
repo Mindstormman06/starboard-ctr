@@ -201,6 +201,57 @@ if [ -n "${SWITCH_RELEASE_MANIFEST:-}" ]; then
   SWITCH_MAN_ABS=$(abs_existing "$SWITCH_RELEASE_MANIFEST")
   EXTRA_ARGS+=(-v "$SWITCH_MAN_ABS:/switch-release.json:ro" -e SWITCH_RELEASE_MANIFEST=/switch-release.json)
 fi
+# Host-native Rust AOT acceleration (Mac mini M4 Pro arm64 / native Linux):
+# When a runnable native sm3dl-aot-gen binary is present on the host and code.bin +
+# exheader.bin are already on disk (either DUMP is a folder or a prior run extracted
+# them into $OUT/.work/game), compile directly on all native host cores (zero Rosetta 2
+# emulation on Apple Silicon!) into $OUT/.work/cpp before invoking the container.
+# Set HOST_RUST_AOT=0 or WHOLE_AOT_RUST=0 to disable.
+HOST_AOT_CODE_SHA256=""
+if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
+   [ "${ASM_DEBUG:-}" != "1" ] && [ -z "${SM3DL_AOT_SAMPLE_PROFILE:-}" ] && \
+   { [ -z "${WHOLE_AOT_ASM_MODE:-}" ] || [ "${WHOLE_AOT_ASM_MODE}" = "all" ]; }; then
+  _host_aot_bin=""
+  for _cand in \
+    "${HOST_SM3DL_AOT_GEN:-}" \
+    "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"; do
+    if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
+      _host_aot_bin="$_cand"
+      break
+    fi
+  done
+  _host_code=""
+  _host_exh=""
+  if [ -n "$_host_aot_bin" ]; then
+    if [ -d "$DUMP" ] && [ -f "$DUMP/code.bin" ] && [ -f "$DUMP/exheader.bin" ]; then
+      _host_code="$DUMP/code.bin"
+      _host_exh="$DUMP/exheader.bin"
+    elif [ -f "$OUT/.work/game/code.bin" ] && [ -f "$OUT/.work/game/exheader.bin" ]; then
+      _host_code="$OUT/.work/game/code.bin"
+      _host_exh="$OUT/.work/game/exheader.bin"
+    fi
+  fi
+  if [ -n "$_host_aot_bin" ] && [ -n "$_host_code" ]; then
+    _host_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo "$JOBS")
+    mkdir -p "$OUT/.work/cpp"
+    echo "Running host-native Rust AOT compiler ($_host_jobs native threads)..."
+    if "$_host_aot_bin" --code "$_host_code" --exheader "$_host_exh" \
+         --profile title --write-program-dir "$OUT/.work" \
+         --shards "${WHOLE_AOT_SHARDS:-16}" --jobs "$_host_jobs" \
+         --out-dir "$OUT/.work/cpp" > "$OUT/.work/generate.log" 2>&1; then
+      cp "$OUT/.work/generate.log" "$OUT/.work/discover.log"
+      cat "$OUT/.work/generate.log"
+      if command -v sha256sum >/dev/null 2>&1; then
+        HOST_AOT_CODE_SHA256=$(sha256sum "$_host_code" | awk '{print $1}')
+      else
+        HOST_AOT_CODE_SHA256=$(shasum -a 256 "$_host_code" | awk '{print $1}')
+      fi
+    else
+      echo "Note: host-native Rust AOT pre-pass failed; falling back to container step." >&2
+    fi
+  fi
+fi
+
 RUN_CMD=(
   "$C" run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable
   -v "$REPO:/repo:ro" -v "$OUT:/out"
@@ -222,6 +273,7 @@ RUN_CMD=(
   -e WHOLE_AOT_ASM_MODE="${WHOLE_AOT_ASM_MODE:-}"
   -e WHOLE_AOT_RUST="${WHOLE_AOT_RUST:-}"
   -e WHOLE_AOT_SHARDS="${WHOLE_AOT_SHARDS:-}"
+  -e SM3DL_HOST_AOT_CODE_SHA256="${HOST_AOT_CODE_SHA256}"
   -e ASM_DEBUG="${ASM_DEBUG:-}"
   -e WHOLE_AOT_HOT_SHARDS="${WHOLE_AOT_HOT_SHARDS:-}"
   -e WHOLE_AOT_MAX_HOT_FUNCTIONS="${WHOLE_AOT_MAX_HOT_FUNCTIONS:-}"

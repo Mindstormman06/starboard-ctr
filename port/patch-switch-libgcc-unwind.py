@@ -116,16 +116,30 @@ def patch_elf_gcs_instructions(data: bytes) -> tuple[bytes, int, int]:
     return bytes(buf), mrs_count, popm_count
 
 
+_NEEDLE_GCSPR_MRS = b"\x25\x3b\xd5"  # bytes [1:4] of 0xD53B2520 | Rt (little-endian)
+_NEEDLE_GCSPOPM = b"\x77\x2b\xd5"    # bytes [1:4] of 0xD52B7720 | Rt (little-endian)
+
+
+def _count_masked_insn(data: bytes, start: int, end: int, needle: bytes, low_masked: int) -> int:
+    count = 0
+    pos = start + 1
+    while True:
+        hit = data.find(needle, pos, end)
+        if hit < 0:
+            return count
+        word_off = hit - 1
+        if ((word_off - start) & 3) == 0 and (data[word_off] & 0xE0) == low_masked:
+            count += 1
+        pos = hit + 1
+
+
 def count_elf_gcs_instructions(data: bytes) -> tuple[int, int]:
     mrs_count = 0
     popm_count = 0
     for sh_offset, sh_size in iter_exec_sections(data):
-        for off in range(sh_offset, sh_offset + sh_size, 4):
-            word = struct.unpack_from("<I", data, off)[0]
-            if (word & MASK_GCSPR_MRS) == MATCH_GCSPR_MRS:
-                mrs_count += 1
-            elif (word & MASK_GCSPOPM) == MATCH_GCSPOPM:
-                popm_count += 1
+        end = sh_offset + sh_size
+        mrs_count += _count_masked_insn(data, sh_offset, end, _NEEDLE_GCSPR_MRS, 0x20)
+        popm_count += _count_masked_insn(data, sh_offset, end, _NEEDLE_GCSPOPM, 0x20)
     return mrs_count, popm_count
 
 
@@ -223,6 +237,19 @@ def run_self_test() -> int:
         pass
     else:
         raise AssertionError("expected ValueError on unguarded mrs gcspr_el0")
+
+    # 4. Needle scanner matches all 32 Rt encodings and ignores unaligned / wrong-low-nibble decoys.
+    decoy_words = [
+        0x3B252100, 0x000000D5,  # unaligned 21 25 3b d5 across word boundary
+        0xD53B2500,              # wrong low bits (0x00 instead of 0x20..0x3F)
+        0xD53B2540,              # wrong low bits (0x40)
+        0xD52B7700,              # wrong low bits for gcspopm
+        *[MATCH_GCSPR_MRS | rt for rt in range(32)],
+        *[MATCH_GCSPOPM | rt for rt in range(32)],
+    ]
+    decoy_elf = build_synthetic_elf(decoy_words, [0xD53B2521, 0xD52B773F])
+    d_mrs, d_popm = count_elf_gcs_instructions(decoy_elf)
+    assert d_mrs == 32 and d_popm == 32, (d_mrs, d_popm)
 
     print("patch-switch-libgcc-unwind: self-test ok")
     return 0

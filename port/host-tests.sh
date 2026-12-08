@@ -142,6 +142,13 @@ if python3 "$REPO/kit/test_kit.py" > "$BUILD/kit_tests.log" 2>&1; then
 else
   echo "  FAIL  kit/test_kit.py"; tail -10 "$BUILD/kit_tests.log" | sed 's/^/        /'; failed=1
 fi
+if command -v cargo >/dev/null 2>&1 && [ -f "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" ]; then
+  if cargo test --manifest-path "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" > "$BUILD/rust_aot_tests.log" 2>&1; then
+    echo "  ok    rust_aot (cargo test)"
+  else
+    echo "  FAIL  rust_aot (cargo test)"; tail -15 "$BUILD/rust_aot_tests.log" | sed 's/^/        /'; failed=1
+  fi
+fi
 
 if [ "$WIRING" = 1 ]; then
   # The compile command of a source that is always part of sm3dl_native_game.

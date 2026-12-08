@@ -365,6 +365,7 @@ if (NOT _sm3dl_kit_support_bundled)
     list(APPEND _sm3dl_whole_aot_extra_cpp
         tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
 endif()
+set(_sm3dl_direct_link_obj_shards OFF)
 if (_sm3dl_whole_aot_obj_shards)
     list(LENGTH _sm3dl_whole_aot_obj_shards _sm3dl_obj_count)
     message(STATUS
@@ -376,6 +377,19 @@ if (_sm3dl_whole_aot_obj_shards)
         list(APPEND _sm3dl_whole_aot_extra_cpp
             tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
     endif()
+    # When all generated shards are pre-emitted .o files, pass them directly to
+    # the executable link instead of spending ~1-2 s archiving 50-104 MB into a
+    # redundant libsm3dl_native_whole_aot.a copy on disk.
+    if (NOT _sm3dl_whole_aot_hot_shards AND NOT _sm3dl_whole_aot_cold_shards AND
+        NOT _sm3dl_whole_aot_asm_shards)
+        set(_sm3dl_direct_link_obj_shards ON)
+    endif()
+endif()
+set(_sm3dl_archive_obj_shards ${_sm3dl_whole_aot_obj_shards})
+set(_sm3dl_exec_obj_shards)
+if (_sm3dl_direct_link_obj_shards)
+    set(_sm3dl_archive_obj_shards)
+    set(_sm3dl_exec_obj_shards ${_sm3dl_whole_aot_obj_shards})
 endif()
 add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
     ${_sm3dl_whole_aot_generated_header}
@@ -383,7 +397,7 @@ add_library(sm3dl_native_whole_aot STATIC EXCLUDE_FROM_ALL
     ${_sm3dl_whole_aot_generated_source}
     ${_sm3dl_whole_aot_extra_cpp}
     ${_sm3dl_whole_aot_asm_objects}
-    ${_sm3dl_whole_aot_obj_shards})
+    ${_sm3dl_archive_obj_shards})
 if (TARGET sm3dl_native_whole_aot_cold_lib)
     target_link_libraries(sm3dl_native_whole_aot INTERFACE sm3dl_native_whole_aot_cold_lib)
 endif()
@@ -483,6 +497,7 @@ if (_sm3dl_kit_support_bundled)
     add_executable(sm3dl_native_game EXCLUDE_FROM_ALL
         tools/sm3dl/native_game_runtime/sm3dl_switch_heap_size.cpp
         ${_sm3dl_prebuilt_extra_objs}
+        ${_sm3dl_exec_obj_shards}
         "${_sm3dl_switch_unwind_obj}"
     )
     set_source_files_properties(${_sm3dl_prebuilt_extra_objs} PROPERTIES
@@ -502,6 +517,7 @@ else()
         tools/sm3dl/native_game_runtime/sm3dl_switch_vsync_clock.cpp
         tools/sm3dl/native_game_runtime/sm3dl_switch_guard_alloc.cpp
         tools/sm3dl/native_game_runtime/sm3dl_switch_heap_size.cpp
+        ${_sm3dl_exec_obj_shards}
         "${_sm3dl_switch_unwind_obj}"
     )
     set_source_files_properties(
