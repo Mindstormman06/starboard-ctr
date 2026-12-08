@@ -171,8 +171,9 @@ Notes (based on `nx-hbmenu`'s network loader; **not yet tested on console hardwa
   starts and shows each step.
 - The first time each shader is needed the console compiles it and keeps it on the card
   (`switch/sm3dl/shadercache/compiled/`); while it compiles (a fraction of a second) that object
-  is not drawn yet. The first minutes of a new area can show this; later runs read the shaders
-  back from the card and it does not happen again.
+  is not drawn yet, or, for some shaders, the picture holds until it is ready. The first minutes of
+  a new area can show this; later runs read the shaders back from the card and it does not happen
+  again.
 - Saves are kept in `sdmc:/switch/sm3dl/savedata/`. To update the port, build again with a newer
   version of this repository and copy `out/sd/switch` over the old folder: your saves, settings,
   and compiled shaders stay intact.
@@ -225,8 +226,9 @@ What the kit prints, and what to do:
 
 ## Known issues
 
-- **The first minutes of each new area:** objects can appear a moment late while the console
-  compiles their shaders for the first time; this happens once per shader (see "Playing").
+- **The first minutes of each new area:** objects can appear a moment late, and the picture can
+  hold for a moment, while the console compiles shaders for the first time; this happens once per
+  shader (see "Playing").
 - **Only the European release** of the game is supported for now.
 - **Full memory is needed:** start the Homebrew Menu from a game's title override, not from the
   album.
