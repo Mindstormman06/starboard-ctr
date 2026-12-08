@@ -2562,6 +2562,17 @@ int main() {
                 plan.State.Textures[0].PhysicalAddress = kBottomColor;
                 prev.Draws.push_back(plan);
             }
+            // Case 7: a texture that a display transfer (texture copy) of the current step writes -> MUST NOT insert.
+            {
+                auto plan = makeCameraRowDraw(529U, 0xB48A6666ULL, 0xB48A3007ULL, 6U, kTopColor, viewPrev, 418U);
+                plan.State.Textures[1].Enabled = true;
+                plan.State.Textures[1].PhysicalAddress = 0x18780000U;
+                prev.Draws.push_back(plan);
+                Sm3dlPicaDisplayTransferSubmission copy;
+                copy.InputPhysicalAddress = kTopColor;
+                copy.OutputPhysicalAddress = 0x18780000U;
+                cur.DisplayTransfers.push_back(copy);
+            }
             // Case 6: the same with an ordinary texture (no draw renders into it) -> MUST insert.
             {
                 auto plan = makeCameraRowDraw(528U, 0xB48A5555ULL, 0xB48A3006ULL, 6U, kTopColor, viewPrev, 417U);
@@ -2578,7 +2589,7 @@ int main() {
                 tr.SetOptions(opts);
                 Check(tr.Prepare(prev, cur), "B48 replaced-batch rule: transition prepares");
                 Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().UnmatchedCurrent == 2U &&
-                          tr.UnmatchedStats().UnmatchedPrevious == 6U,
+                          tr.UnmatchedStats().UnmatchedPrevious == 7U,
                       "B48 replaced-batch rule: expected unpaired draw counts");
                 Check(tr.UnmatchedStats().CarriedCurrent == 1U && tr.UnmatchedStats().InsertedPrevious == 4U,
                       "B48 replaced-batch rule: carries current batch, skips replaced previous and the rendered-texture "
@@ -2613,7 +2624,7 @@ int main() {
                         okRemovedTopVsBottom = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
                     } else if (d.BasePlan->SubmissionId == 525U) {
                         okBottomUntouched = !d.VertexUniforms.has_value();
-                    } else if (d.BasePlan->SubmissionId == 526U) {
+                    } else if (d.BasePlan->SubmissionId == 526U || d.BasePlan->SubmissionId == 529U) {
                         sawRenderedTexture = true;
                     } else if (d.BasePlan->SubmissionId == 528U && d.VertexUniforms.has_value()) {
                         okOrdinaryTexture = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
@@ -2628,7 +2639,7 @@ int main() {
                 Check(okRemovedTopVsBottom && okBottomUntouched,
                       "B48 replaced-batch rule: bottom-screen unpaired draw does not block top-screen insert");
                 Check(!sawRenderedTexture,
-                      "B48 insert rule: a previous-only draw sampling a texture rendered during the frame is NOT inserted");
+                      "B48 insert rule: previous-only draws sampling a texture rendered or copied during the frame are NOT inserted");
                 Check(okOrdinaryTexture,
                       "B48 insert rule: a previous-only draw with an ordinary texture IS inserted and carried");
             }

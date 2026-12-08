@@ -8957,8 +8957,8 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         }
     }
     std::sort(currentUnpairedPrograms.begin(), currentUnpairedPrograms.end());
-    // Colour targets that either step renders into (built on first use). A previous-only draw that samples one
-    // of them reads a texture rendered during the frame; when the in-between picture is drawn that texture holds
+    // Colour targets that either step renders or copies into (built on first use). A previous-only draw that
+    // samples one of them reads a texture rendered during the frame; when the in-between picture is drawn that texture holds
     // the NEWER step's contents (a shadow texture, a copy of the picture), so the inserted draw shows the wrong
     // thing: B48, sweep sw87rows, course 0x26's dark band on the grass and 0x51's puff drawn as a gray shape,
     // both in in-between pictures only. Such draws are not inserted.
@@ -8970,10 +8970,15 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if (!anyTexture) return false;
         if (!renderedTargetsBuilt) {
             renderedTargetsBuilt = true;
-            renderedTargets.reserve(previous.Draws.size() + current.Draws.size());
-            for (const auto* frame : {&previous, &current})
+            renderedTargets.reserve(previous.Draws.size() + current.Draws.size() + previous.DisplayTransfers.size() +
+                                    current.DisplayTransfers.size());
+            for (const auto* frame : {&previous, &current}) {
                 for (const auto& other : frame->Draws)
                     renderedTargets.push_back(other.State.Framebuffer.ColorPhysicalAddress);
+                // A copy of the picture (display transfer or texture copy) into texture memory.
+                for (const auto& transfer : frame->DisplayTransfers)
+                    renderedTargets.push_back(transfer.OutputPhysicalAddress);
+            }
             std::sort(renderedTargets.begin(), renderedTargets.end());
             renderedTargets.erase(std::unique(renderedTargets.begin(), renderedTargets.end()), renderedTargets.end());
         }
