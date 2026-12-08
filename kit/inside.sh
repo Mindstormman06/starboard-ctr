@@ -555,6 +555,22 @@ else
 fi
 # The version (also in the Homebrew Menu); the game writes it into boot-status.txt, which bug reports carry.
 printf '%s\n' "$VERSION" > "$D/version.txt"
+# How this program was built, in the logs folder that bug reports carry (a default's state is always logged).
+{
+  echo "version: $VERSION"
+  echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if [ -n "${RUST_AOT_GEN:-}" ]; then
+    echo "game code: Rust translator (sm3dl-aot-gen), object files; WHOLE_AOT_RUST=0 builds the older path"
+  else
+    case "$ASM_MODE" in
+      all) echo "game code: Python translator, AArch64 assembly (WHOLE_AOT_ASM_MODE=all$( [ "${ASM_DEBUG:-}" = 1 ] && echo ', ASM_DEBUG=1'))" ;;
+      cold) echo "game code: profiled code as C++ with PGO, the rest as assembly (WHOLE_AOT_ASM_MODE=cold)" ;;
+      *) echo "game code: C++ (WHOLE_AOT_ASM_MODE=$ASM_MODE)" ;;
+    esac
+  fi
+  echo "plugin mode: ${PLUGIN_MODE:-0}"
+  echo "prebuilt runtime: ${PREBUILT_ID:-none (built locally)}"
+} > "$D/logs/build-info.txt"
 for f in code.bin exheader.bin romfs.bin; do
   cmp -s "$W/game/$f" "$D/game/$f" || install -m 0644 "$W/game/$f" "$D/game/$f"
 done
