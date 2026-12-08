@@ -144,6 +144,12 @@ if python3 "$REPO/port/check-pica-shader-inventories.py" --self-test > "$BUILD/c
 else
   echo "  FAIL  check-pica-shader-inventories.py"; tail -10 "$BUILD/check_pica_shader_inventories.log" | sed 's/^/        /'; failed=1
 fi
+if python3 "$REPO/port/check-menu-defaults.py" --self-test > "$BUILD/check_menu_defaults.log" 2>&1 && \
+   python3 "$REPO/port/check-menu-defaults.py" >> "$BUILD/check_menu_defaults.log" 2>&1; then
+  echo "  ok    check-menu-defaults.py"
+else
+  echo "  FAIL  check-menu-defaults.py"; tail -5 "$BUILD/check_menu_defaults.log" | sed 's/^/        /'; failed=1
+fi
 if python3 "$REPO/kit/test_kit.py" > "$BUILD/kit_tests.log" 2>&1; then
   echo "  ok    kit/test_kit.py"
 else
