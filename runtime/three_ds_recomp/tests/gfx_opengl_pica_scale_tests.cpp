@@ -65,6 +65,19 @@ TEST(PicaGlScale, FractionalRectanglesTileWithoutGapsOrOverlap) {
     EXPECT_EQ(ScaledExtent(1U, scale), 3U); // never zero for a non-empty extent
 }
 
+TEST(PicaGlScale, Deko3dDefaultsAreTheKits) {
+    // B56 (2026-12-08): deko3d without the files uses the kit's values; a file still wins.
+    EXPECT_EQ(SelectDeko3dResolutionScale(nullptr, nullptr, true), 4.5F);
+    EXPECT_EQ(SelectDeko3dResolutionScale(nullptr, nullptr, false), 3.0F);
+    const std::string docked = "4";
+    const std::string common = "2";
+    EXPECT_EQ(SelectDeko3dResolutionScale(&docked, nullptr, false), 3.0F); // the docked file does not apply in the hand
+    EXPECT_EQ(SelectDeko3dResolutionScale(&docked, nullptr, true), 4.0F);
+    EXPECT_EQ(SelectDeko3dResolutionScale(nullptr, &common, true), 2.0F);  // the common file applies in both modes
+    EXPECT_EQ(SelectDeko3dResolutionScale(&docked, &common, false), 2.0F);
+    EXPECT_EQ(SelectResolutionScale(nullptr, nullptr, true), kDefaultResolutionScale); // OpenGL unchanged
+}
+
 TEST(PicaGlScale, DockedScaleWinsOnlyInTheDock) {
     const std::string docked = "4.5";
     const std::string common = "2";

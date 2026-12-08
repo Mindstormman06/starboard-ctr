@@ -164,8 +164,8 @@ void GfxRenderingAPIDeko3d::OnResize() {
         const auto dockedCfg = readLine("sdmc:/switch/sm3dl/config/resolution_scale_docked");
         const auto commonCfg = readLine("sdmc:/switch/sm3dl/config/resolution_scale");
         const float newScale = PicaGlScale::FitResolutionScale(
-            PicaGlScale::SelectResolutionScale(dockedCfg ? &*dockedCfg : nullptr, commonCfg ? &*commonCfg : nullptr,
-                                               docked),
+            PicaGlScale::SelectDeko3dResolutionScale(dockedCfg ? &*dockedCfg : nullptr,
+                                                     commonCfg ? &*commonCfg : nullptr, docked),
             16384);
         const float widescreen =
             Sm3dl::GlWidescreenEnabled() ? Sm3dl::GlWidescreenFactor(width, height) : 1.0F;

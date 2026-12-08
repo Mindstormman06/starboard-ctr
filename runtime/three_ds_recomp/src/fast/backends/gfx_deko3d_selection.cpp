@@ -13,7 +13,7 @@ bool Deko3dRendererSelected() {
     static const bool selected = [] {
         std::ifstream file("sdmc:/switch/sm3dl/config/renderer");
         if (!file) {
-            return false;
+            return true; // the default since 2026-12-08 (B56): "opengl" in the file selects OpenGL
         }
         const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         return Deko3dRendererConfigSelects(content);

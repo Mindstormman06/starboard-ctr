@@ -67,8 +67,9 @@ std::optional<std::string> ReadFirstLine(const char* path) {
 float ReadResolutionScale() {
     const auto docked = ReadFirstLine("sdmc:/switch/sm3dl/config/resolution_scale_docked");
     const auto common = ReadFirstLine("sdmc:/switch/sm3dl/config/resolution_scale");
-    const float scale = PicaGlScale::SelectResolutionScale(docked ? &*docked : nullptr, common ? &*common : nullptr,
-                                                           appletGetOperationMode() == AppletOperationMode_Console);
+    const float scale = PicaGlScale::SelectDeko3dResolutionScale(
+        docked ? &*docked : nullptr, common ? &*common : nullptr,
+        appletGetOperationMode() == AppletOperationMode_Console);
     return PicaGlScale::FitResolutionScale(scale, 16384);
 }
 

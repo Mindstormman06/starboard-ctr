@@ -806,6 +806,8 @@ void NativeA32WindowSession::Setup() {
     bool gpuRawCopies = launch.Host.Renderer == "vulkan" ||
                         launch.Host.Renderer == "nri";
 #if defined(__SWITCH__)
+    // Without the file: on with deko3d (B56, 2026-12-08: the kit's value), off with OpenGL.
+    gpuRawCopies = Fast::Deko3dRendererSelected();
     if (std::ifstream rawCopiesConfig("sdmc:/switch/sm3dl/config/gpu_raw_copies");
         rawCopiesConfig) {
       std::string text;
@@ -825,6 +827,7 @@ void NativeA32WindowSession::Setup() {
     // diagnostics that read the frontend or the queue between requests.
     bool gxWorkerRequested = false;
 #if defined(__SWITCH__)
+    gxWorkerRequested = true; // without the file: on (B56, 2026-12-08: the kit's value); "0" turns it off
     {
       std::ifstream gxWorkerConfig("sdmc:/switch/sm3dl/config/gx_worker");
       if (gxWorkerConfig) {

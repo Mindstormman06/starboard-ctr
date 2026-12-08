@@ -17,6 +17,9 @@ class GfxRenderingAPI;
 
 // Pure: the selection rule for the content of config/renderer (first line,
 // surrounding blanks ignored, case-insensitive). Unit-tested on the host.
+// Since 2026-12-08 20:00 (B56, the owner's choice) deko3d is the default: only
+// "opengl" or "gl" selects OpenGL; "deko3d", an empty file or anything else
+// selects deko3d (a missing file too: Deko3dRendererSelected).
 inline bool Deko3dRendererConfigSelects(std::string_view content) {
     const size_t newline = content.find_first_of("\r\n");
     if (newline != std::string_view::npos) {
@@ -28,16 +31,14 @@ inline bool Deko3dRendererConfigSelects(std::string_view content) {
     while (!content.empty() && std::isspace(static_cast<unsigned char>(content.back()))) {
         content.remove_suffix(1);
     }
-    constexpr std::string_view kName = "deko3d";
-    if (content.size() != kName.size()) {
-        return false;
-    }
-    for (size_t index = 0; index < kName.size(); ++index) {
-        if (std::tolower(static_cast<unsigned char>(content[index])) != kName[index]) {
-            return false;
+    const auto is = [&](std::string_view name) {
+        if (content.size() != name.size()) return false;
+        for (size_t index = 0; index < name.size(); ++index) {
+            if (std::tolower(static_cast<unsigned char>(content[index])) != name[index]) return false;
         }
-    }
-    return true;
+        return true;
+    };
+    return !is("opengl") && !is("gl");
 }
 
 // Build tag written at the top of logs/deko3d.txt: tells which NRO a log

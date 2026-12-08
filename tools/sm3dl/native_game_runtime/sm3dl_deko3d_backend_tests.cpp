@@ -55,15 +55,18 @@ void TestCompileOrder() {
 
 void TestRendererConfigSelection() {
   using Fast::Deko3dRendererConfigSelects;
-  Require(Deko3dRendererConfigSelects("deko3d"), "deko3d seleciona");
-  Require(Deko3dRendererConfigSelects("deko3d\n"), "com quebra de linha");
-  Require(Deko3dRendererConfigSelects("  DEKO3D \r\n"), "maiúsculas e espaços");
-  Require(Deko3dRendererConfigSelects("deko3d\ngl"), "só a primeira linha conta");
-  Require(!Deko3dRendererConfigSelects(""), "arquivo vazio = GL");
-  Require(!Deko3dRendererConfigSelects("gl"), "gl = GL");
-  Require(!Deko3dRendererConfigSelects("opengl"), "opengl = GL");
-  Require(!Deko3dRendererConfigSelects("deko3d2"), "nome com sufixo = GL");
-  Require(!Deko3dRendererConfigSelects("\ndeko3d"), "primeira linha vazia = GL");
+  // Since 2026-12-08 (B56) deko3d is the default: only "opengl" or "gl" selects OpenGL.
+  Require(Deko3dRendererConfigSelects("deko3d"), "deko3d selects deko3d");
+  Require(Deko3dRendererConfigSelects("deko3d\n"), "with a line break");
+  Require(Deko3dRendererConfigSelects("  DEKO3D \r\n"), "capitals and blanks");
+  Require(Deko3dRendererConfigSelects("deko3d\ngl"), "only the first line counts");
+  Require(Deko3dRendererConfigSelects(""), "an empty file = deko3d (the default)");
+  Require(!Deko3dRendererConfigSelects("gl"), "gl = OpenGL");
+  Require(!Deko3dRendererConfigSelects("opengl"), "opengl = OpenGL");
+  Require(!Deko3dRendererConfigSelects("  OpenGL\r\n"), "OpenGL in capitals with blanks");
+  Require(!Deko3dRendererConfigSelects("opengl\ndeko3d"), "only the first line counts (opengl)");
+  Require(Deko3dRendererConfigSelects("deko3d2"), "an unknown name = deko3d (the default)");
+  Require(Deko3dRendererConfigSelects("\nopengl"), "an empty first line = deko3d");
   // Fora do Switch nunca seleciona (o arquivo nem é lido).
   Require(!Fast::Deko3dRendererSelected(), "host: GL sempre");
 }

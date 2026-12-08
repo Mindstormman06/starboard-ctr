@@ -281,7 +281,7 @@ class Device {
     DkSwapchain mSwapchain = nullptr;
     std::array<DkImage, kMaxSwapchainImages> mSwapchainImages{};
     std::array<DkImageView, kMaxSwapchainImages> mSwapchainViews{};
-    uint32_t mSwapchainCount = kSwapchainImages;
+    uint32_t mSwapchainCount = kMaxSwapchainImages; // 4 without config/deko3d_swapchain_images (B56, 2026-12-08)
     std::array<FrameSlot, kFramesInFlight> mSlots{};
     uint32_t mWidth = 0;
     uint32_t mHeight = 0;

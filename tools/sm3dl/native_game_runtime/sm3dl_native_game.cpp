@@ -369,10 +369,15 @@ int main(int argc, char** argv) {
         // runtime interpolates an extra frame between steps (60 Hz output).
         // Doubles the GPU and render-thread work; pair it with a lower
         // config/resolution_scale.
+        // On without the file since 2026-12-08 (B56: the program's defaults are the kit's); 0 turns it off.
+        bool fps60 = true;
         if (std::ifstream fpsFile("sdmc:/switch/sm3dl/config/fps60"); fpsFile) {
             std::string fpsText;
             std::getline(fpsFile, fpsText);
-            if (fpsText.empty() || fpsText[0] != '0') {
+            fps60 = fpsText.empty() || fpsText[0] != '0';
+        }
+        {
+            if (fps60) {
                 homebrewArguments[14] = const_cast<char*>("native30_interpolated");
                 homebrewArguments[16] = const_cast<char*>("60");
             }

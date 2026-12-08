@@ -674,7 +674,7 @@ bool RightEyeSkipConfigured() {
 #if defined(__SWITCH__)
     std::ifstream file("sdmc:/switch/sm3dl/config/skip_right_eye");
     char first = '0';
-    if (!file) return false;
+    if (!file) return true;  // on without the file since 2026-12-08 (B56: the kit's value)
     if (!file.get(first)) return true;  // an empty file counts as on
     return first != '0';
 #else

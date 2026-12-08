@@ -72,6 +72,21 @@ inline constexpr float kDefaultResolutionScale = 2.0F;
     return kDefaultResolutionScale;
 }
 
+// deko3d (B56, 2026-12-08): the same files, and without them the kit's values,
+// 3 in the hand and 4.5 docked (OpenGL keeps kDefaultResolutionScale).
+inline constexpr float kDeko3dDefaultHandheldScale = 3.0F;
+inline constexpr float kDeko3dDefaultDockedScale = 4.5F;
+[[nodiscard]] inline float SelectDeko3dResolutionScale(const std::string* docked, const std::string* common,
+                                                       bool isDocked) noexcept {
+    if (isDocked && docked != nullptr) {
+        return ParseResolutionScale(*docked, kMaxDockedResolutionScale);
+    }
+    if (common != nullptr) {
+        return ParseResolutionScale(*common);
+    }
+    return isDocked ? kDeko3dDefaultDockedScale : kDeko3dDefaultHandheldScale;
+}
+
 [[nodiscard]] inline bool IsIntegerScale(float scale) noexcept {
     return scale == std::floor(scale);
 }

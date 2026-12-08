@@ -363,12 +363,12 @@ std::vector<Row> MakeRows() {
         row.Configured = row.Current = value;
         rows.push_back(std::move(row));
     }
-    rows.push_back(OnOff("fps60", "60 pictures per second", Applies::NextStart,
-                         [] {
-                             const auto text = ReadSetting("fps60", nullptr);
-                             return text.has_value() && (text->empty() || (*text)[0] != '0');
-                         }(),
-                         0U));
+    {
+        // On without the file since 2026-12-08 (B56, as sm3dl_native_game.cpp reads it); 0 = off.
+        const auto text = ReadSetting("fps60", nullptr);
+        const bool on = !text.has_value() || text->empty() || (*text)[0] != '0';
+        rows.push_back(OnOff("fps60", "60 pictures per second", Applies::NextStart, on, 0U, std::string("0")));
+    }
     // config/dynamic_resolution (off): the scene is drawn up to three steps
     // of 0.25 smaller while a pair of pictures runs over budget (World 3-2
     // docked: 16-18 ms of GPU per picture in the fourth run), and back at the
