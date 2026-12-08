@@ -163,7 +163,7 @@ bool ShaderStore::Init(Device& device) {
     if (std::ifstream order(kCompileOrderPath); order) {
         std::string word;
         order >> word;
-        mCompileMostAwaitedFirst = word == "awaited";
+        mCompileMostAwaitedFirst = !(word == "fifo" || word == "0");
     }
     Log("shaders: compile order %s", mCompileMostAwaitedFirst ? "most awaited first" : "first in, first out");
     if (mCompileEnabled) {
