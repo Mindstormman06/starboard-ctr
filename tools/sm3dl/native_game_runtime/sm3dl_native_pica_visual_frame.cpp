@@ -8957,6 +8957,33 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         }
     }
     std::sort(currentUnpairedPrograms.begin(), currentUnpairedPrograms.end());
+    // Colour targets that either step renders into (built on first use). A previous-only draw that samples one
+    // of them reads a texture rendered during the frame; when the in-between picture is drawn that texture holds
+    // the NEWER step's contents (a shadow texture, a copy of the picture), so the inserted draw shows the wrong
+    // thing: B48, sweep sw87rows, course 0x26's dark band on the grass and 0x51's puff drawn as a gray shape,
+    // both in in-between pictures only. Such draws are not inserted.
+    std::vector<uint32_t> renderedTargets;
+    bool renderedTargetsBuilt = false;
+    const auto samplesRenderedTarget = [&](const Sm3dlPicaVulkanDrawPlan& draw) {
+        bool anyTexture = false;
+        for (const auto& texture : draw.State.Textures) anyTexture = anyTexture || texture.Enabled;
+        if (!anyTexture) return false;
+        if (!renderedTargetsBuilt) {
+            renderedTargetsBuilt = true;
+            renderedTargets.reserve(previous.Draws.size() + current.Draws.size());
+            for (const auto* frame : {&previous, &current})
+                for (const auto& other : frame->Draws)
+                    renderedTargets.push_back(other.State.Framebuffer.ColorPhysicalAddress);
+            std::sort(renderedTargets.begin(), renderedTargets.end());
+            renderedTargets.erase(std::unique(renderedTargets.begin(), renderedTargets.end()), renderedTargets.end());
+        }
+        for (const auto& texture : draw.State.Textures) {
+            if (texture.Enabled &&
+                std::binary_search(renderedTargets.begin(), renderedTargets.end(), texture.PhysicalAddress))
+                return true;
+        }
+        return false;
+    };
     for (size_t p = 0; p < previous.Draws.size(); ++p) {
         if (carry.CurrentByPrevious[p] >= 0) {
             anchor = carry.CurrentByPrevious[p];
@@ -8971,6 +8998,21 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if ((!knownWorld && !CarryTitleUnknownLayer(draw)) || !sameTop ||
             draw.State.Framebuffer.ColorPhysicalAddress != topInput)
             continue;
+        if (samplesRenderedTarget(draw)) {
+            if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+                std::fprintf(dump,
+                             "  skipped seq %llu prev=%zu vkey=%016llx fkey=%016llx vertices=%u (samples a texture "
+                             "rendered during the frame: %08x,%08x,%08x)\n",
+                             static_cast<unsigned long long>(current.Sequence), p,
+                             static_cast<unsigned long long>(draw.VertexShader.StateKey),
+                             static_cast<unsigned long long>(draw.FragmentShader.StateKey),
+                             static_cast<unsigned>(draw.VertexCount),
+                             draw.State.Textures[0].Enabled ? draw.State.Textures[0].PhysicalAddress : 0U,
+                             draw.State.Textures[1].Enabled ? draw.State.Textures[1].PhysicalAddress : 0U,
+                             draw.State.Textures[2].Enabled ? draw.State.Textures[2].PhysicalAddress : 0U);
+            }
+            continue;
+        }
         uint64_t particleBases = 0ULL;
         std::array<uint8_t, 4> particleProjPerm{0U, 1U, 2U, 3U};
         if (CarryLayoutUnpaired(draw) == nullptr) {
