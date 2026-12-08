@@ -29,6 +29,14 @@
 #include "fast/sm3dl/graphics_settings_persistence.h"
 #include "fast/sm3dl/gl_widescreen_policy.h"
 
+#if defined(__SWITCH__)
+// libnx's copy of the program's arguments; argv[0] is the program file the Homebrew Menu's loader started.
+extern "C" {
+extern int __system_argc;
+extern char** __system_argv;
+}
+#endif
+
 namespace Sm3dlA32Window {
 
 namespace {
@@ -907,7 +915,14 @@ void NativeA32WindowSession::Setup() {
     perfWriter.emplace("sdmc:/switch/sm3dl/logs/perf.txt");
     // One open of the file per second at most (a line per late picture came to 9 opens a second on the console).
     hitchWriter.emplace("sdmc:/switch/sm3dl/logs/hitches.txt", 256U, 1000U);
-    (void)hitchWriter->Push("session_start\n");
+    // Each run's first line names the program file that was started, so a console comparison with two programs
+    // side by side in sdmc:/switch/sm3dl/ (the same version and logs folder) shows which run was which.
+    std::string sessionStart = "session_start";
+    if (__system_argc > 0 && __system_argv != nullptr && __system_argv[0] != nullptr) {
+      sessionStart += " program=";
+      sessionStart += __system_argv[0];
+    }
+    (void)hitchWriter->Push(sessionStart + "\n");
   }
 #endif
 
