@@ -11,6 +11,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cctype>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <utility>
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -8762,6 +8764,34 @@ std::FILE* CarryDumpFile() {
     return file;
 }
 
+// SM3DL_INTERP_CARRY_SKIP=<hex>[,<hex>...] (desktop, diagnostics): previous-only draws whose vertex-program key
+// starts with one of the given hex prefixes are not carried, to find which carried draw makes a fault (B48).
+bool CarrySkipDraw(uint64_t vertexKey) {
+    static const std::vector<std::string> prefixes = [] {
+        std::vector<std::string> list;
+        if (const char* text = std::getenv("SM3DL_INTERP_CARRY_SKIP"); text != nullptr) {
+            std::string item;
+            for (const char* c = text;; ++c) {
+                if (*c == ',' || *c == '\0') {
+                    if (!item.empty()) list.push_back(item);
+                    item.clear();
+                    if (*c == '\0') break;
+                } else {
+                    item.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*c))));
+                }
+            }
+        }
+        return list;
+    }();
+    if (prefixes.empty()) return false;
+    char hex[17];
+    std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(vertexKey));
+    for (const auto& prefix : prefixes) {
+        if (std::strncmp(hex, prefix.c_str(), prefix.size()) == 0) return true;
+    }
+    return false;
+}
+
 void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
                                const VisualDrawMatching& matching, VisualUnmatchedCarry& carry) {
     carry.Clear();
@@ -9064,6 +9094,15 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if (!carry.Camera || anchor < 0 ||
             !SameCarryTarget(draw, current.Draws[static_cast<size_t>(anchor)])) {
             ++carry.Stats.WithoutCamera;
+            continue;
+        }
+        if (CarrySkipDraw(draw.VertexShader.StateKey)) {
+            if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+                std::fprintf(dump, "  skipped seq %llu prev=%zu vkey=%016llx vertices=%u (SM3DL_INTERP_CARRY_SKIP)\n",
+                             static_cast<unsigned long long>(current.Sequence), p,
+                             static_cast<unsigned long long>(draw.VertexShader.StateKey),
+                             static_cast<unsigned>(draw.VertexCount));
+            }
             continue;
         }
         carry.Inserts.push_back(
