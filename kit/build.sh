@@ -169,16 +169,28 @@ if [ -z "${JOBS:-}" ]; then
   fi
 fi
 PLAT_ARGS=()
+IMAGE_BUILD_ARGS=()
 case "$(uname -m 2>/dev/null || echo x86_64)" in
   x86_64|amd64) ;;
-  *) PLAT_ARGS=(--platform linux/amd64) ;;
+  *)
+    if [ "${KIT_NATIVE_ARM64:-0}" = "1" ]; then
+      # Opt-in (2026-12-08 19:47): devkitPro's ARM64 image of the same pinned tag (devkita64 20260219), so the
+      # compilers run without emulation; its own image name. To be compared with the AMD64 build on an ARM host
+      # before it becomes the default (docs/handoff/MAC_MINI_PLAN.md). The prebuilt runtime's x86-64 tools do
+      # not run in it: the host-native translator step or the Python fallbacks are used.
+      IMAGE_BUILD_ARGS=(--build-arg "BASE_IMAGE=docker.io/devkitpro/devkita64@sha256:645416b7ca52cbeccec64423d8a536e7f856521eceb964d4e7feeff54c5001f4")
+      IMAGE="$IMAGE-arm64"
+    else
+      PLAT_ARGS=(--platform linux/amd64)
+    fi
+    ;;
 esac
 if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
   echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
   if [ "${KIT_QUIET_BUILD:-0}" = "1" ]; then
-    $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
+    $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} ${IMAGE_BUILD_ARGS[@]+"${IMAGE_BUILD_ARGS[@]}"} -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
   else
-    $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} -f "$KIT/Containerfile" -t "$IMAGE" "$KIT"
+    $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} ${IMAGE_BUILD_ARGS[@]+"${IMAGE_BUILD_ARGS[@]}"} -f "$KIT/Containerfile" -t "$IMAGE" "$KIT"
   fi
 fi
 

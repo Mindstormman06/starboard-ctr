@@ -119,6 +119,9 @@ Menu (see "Playing").
   default, `-g0`) assembling takes about 40% less time. The program's code and data are the same
   either way (only the build ID in the file differs); the line information only helps map a crash
   address to a line of the generated `.S` in the `.elf`.
+- `KIT_NATIVE_ARM64=1` — on an ARM computer (Apple Silicon, ARM Linux) build the kit's container from
+  devkitPro's ARM64 image of the same toolchain version instead of running the x86-64 one emulated (the
+  default). Not yet compared with the default build; please report whether your program differs.
 - `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
   Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
 
