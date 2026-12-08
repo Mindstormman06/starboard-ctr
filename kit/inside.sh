@@ -12,9 +12,9 @@ ASM_MODE_ENV=${WHOLE_AOT_ASM_MODE:-}
 # translation caches against the full -O3 + PGO build (docs/STATUS.md). none (full C++, ~20 min) and cold (the
 # profile's hot code as C++, ~10 min) stay available; a profile.json that names a mode still sets it.
 KIT_DEFAULT_ASM_MODE="all"
-PGO_DEFAULT_ASM_MODE=""
+PROFILE_ASM_MODE=""
 if [ -f "$REPO/kit/profile/profile.json" ]; then
-  PGO_DEFAULT_ASM_MODE=$(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
+  PROFILE_ASM_MODE=$(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
 import json, sys
 opts = json.load(open(sys.argv[1], encoding="utf-8")).get("generator_options", [])
 mode = ""
@@ -27,7 +27,10 @@ print(mode)
 PY
   )
 fi
-ASM_MODE=${ASM_MODE_ENV:-${PGO_DEFAULT_ASM_MODE:-$KIT_DEFAULT_ASM_MODE}}
+# PGO_DEFAULT_ASM_MODE is the mode of the profile's training build (none when profile.json names no mode); the
+# cold-mode profile check below depends on it. The build's own mode defaults to the kit default.
+PGO_DEFAULT_ASM_MODE=${PROFILE_ASM_MODE:-none}
+ASM_MODE=${ASM_MODE_ENV:-${PROFILE_ASM_MODE:-$KIT_DEFAULT_ASM_MODE}}
 case "$ASM_MODE" in
   none|cold|all) ;;
   *) echo "unsupported WHOLE_AOT_ASM_MODE=$ASM_MODE (expected none, cold, or all)" >&2; exit 2 ;;
