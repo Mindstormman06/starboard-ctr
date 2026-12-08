@@ -244,6 +244,15 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
     elif [ -f "$OUT/.work/game/code.bin" ] && [ -f "$OUT/.work/game/exheader.bin" ]; then
       _host_code="$OUT/.work/game/code.bin"
       _host_exh="$OUT/.work/game/exheader.bin"
+    elif [ -n "${_host_kit_tools:-}" ] && [ -f "$DUMP" ]; then
+      mkdir -p "$OUT/.work/game"
+      echo "Extracting dump natively on host via starboard-kit-tools..."
+      if "$_host_kit_tools" extract-dump --supported "$KIT/supported.json" "$DUMP" "$OUT/.work/game"; then
+        if [ -f "$OUT/.work/game/code.bin" ] && [ -f "$OUT/.work/game/exheader.bin" ]; then
+          _host_code="$OUT/.work/game/code.bin"
+          _host_exh="$OUT/.work/game/exheader.bin"
+        fi
+      fi
     fi
   fi
   if [ -n "$_host_aot_bin" ] && [ -n "$_host_code" ]; then

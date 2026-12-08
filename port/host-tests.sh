@@ -24,7 +24,7 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 BUILD=${BUILD:-$HOME/build-host}
-JOBS=${JOBS:-$(nproc)}
+JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}
 ALL=0 WIRING=0
 for arg in "$@"; do
   case "$arg" in
@@ -83,11 +83,18 @@ mkdir -p "$BUILD"
 # raw.githubusercontent.com. CMake skips its own download when the file exists.
 STB="$BUILD/_deps/stb/stb_image.h"
 STB_SHA256=c54b15a689e6a1f32c75e2ec23afa442e3e0e37e894b73c1974d08679b20dd5c
+check_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    echo "$1  $2" | sha256sum -c --quiet -
+  else
+    echo "$1  $2" | shasum -a 256 -c --quiet -
+  fi
+}
 if [ ! -f "$STB" ]; then
   mkdir -p "$(dirname "$STB")"
   if curl -fsS -o "$STB.part" \
       "https://raw.githubusercontent.com/nothings/stb/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h" &&
-     echo "$STB_SHA256  $STB.part" | sha256sum -c --quiet -; then
+     check_sha256 "$STB_SHA256" "$STB.part"; then
     mv "$STB.part" "$STB"
   else
     rm -f "$STB.part"   # let CMake try its own download

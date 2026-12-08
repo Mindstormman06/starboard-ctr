@@ -155,9 +155,16 @@ mkdir -p "$OUT"
 # Seções do ExeFS (ncch_extract.py: <extract>/exefs) para o archive SelfNCCH.
 EXEFS_ARGS=()
 [ -d "$(dirname "$ROMFS")/exefs" ] && EXEFS_ARGS=(--exefs-dir "$(dirname "$ROMFS")/exefs")
-python3 -I "$REPO/tools/sm3dl/native_a32_runtime/build_process_manifest.py" \
-  --exheader "$EXHEADER" --code-bin "$CODE_BIN" --romfs-image "$ROMFS" \
-  ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} --output "$OUT/process.json"
+KIT_TOOLS="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"
+if [ -x "$KIT_TOOLS" ] && [ "${KIT_RUST_TOOLS:-1}" != "0" ]; then
+  "$KIT_TOOLS" process-manifest \
+    --exheader "$EXHEADER" --code-bin "$CODE_BIN" --romfs-image "$ROMFS" \
+    ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} --output "$OUT/process.json"
+else
+  python3 -I "$REPO/tools/sm3dl/native_a32_runtime/build_process_manifest.py" \
+    --exheader "$EXHEADER" --code-bin "$CODE_BIN" --romfs-image "$ROMFS" \
+    ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} --output "$OUT/process.json"
+fi
 
 # --- 4. rodar -----------------------------------------------------------------
 if [ "$TARGET" != ctr_title_boot_probe ]; then

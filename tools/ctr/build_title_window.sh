@@ -77,10 +77,18 @@ MANIFEST=$BUILD/title/process.json
 mkdir -p "$BUILD/title"
 EXEFS_ARGS=()
 [ -d "$EXTRACT/exefs" ] && EXEFS_ARGS=(--exefs-dir "$EXTRACT/exefs")
-python3 -I "$REPO/tools/sm3dl/native_a32_runtime/build_process_manifest.py" \
-  --exheader "$EXTRACT/exheader.bin" --code-bin "$EXTRACT/code.bin" \
-  --romfs-image "$EXTRACT/romfs.bin" ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} \
-  --output "$MANIFEST" > /dev/null
+KIT_TOOLS="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"
+if [ -x "$KIT_TOOLS" ] && [ "${KIT_RUST_TOOLS:-1}" != "0" ]; then
+  "$KIT_TOOLS" process-manifest \
+    --exheader "$EXTRACT/exheader.bin" --code-bin "$EXTRACT/code.bin" \
+    --romfs-image "$EXTRACT/romfs.bin" ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} \
+    --output "$MANIFEST" > /dev/null
+else
+  python3 -I "$REPO/tools/sm3dl/native_a32_runtime/build_process_manifest.py" \
+    --exheader "$EXTRACT/exheader.bin" --code-bin "$EXTRACT/code.bin" \
+    --romfs-image "$EXTRACT/romfs.bin" ${EXEFS_ARGS[@]+"${EXEFS_ARGS[@]}"} \
+    --output "$MANIFEST" > /dev/null
+fi
 
 RUN_DIR=$WORK/window
 mkdir -p "$RUN_DIR/config" "$RUN_DIR/savedata" "$RUN_DIR/resources" "$SHOTS"

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -52,6 +53,15 @@ def run(step: str, command: list[str], **kwargs) -> None:
         sys.exit(f"{step}: falhou (código {result.returncode})")
 
 
+def find_rust_bin(name: str) -> Path | None:
+    if os.environ.get("CTR_CONVERT_RUST", "1") == "0":
+        return None
+    cand = A32 / "rust_aot" / "target" / "release" / name
+    if cand.is_file() and os.access(cand, os.X_OK):
+        return cand
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("rom", type=Path)
@@ -65,33 +75,58 @@ def main() -> int:
     parser.add_argument("--window", action="store_true")
     parser.add_argument("--window-seconds", type=int, default=20)
     args = parser.parse_args()
-    if importlib.util.find_spec("capstone") is None:
-        sys.exit("a descoberta precisa do capstone (pip install capstone==5.0.7)")
+
+    rust_aot = find_rust_bin("sm3dl-aot-gen")
+    rust_kit = find_rust_bin("starboard-kit-tools")
+    if rust_aot is None and importlib.util.find_spec("capstone") is None:
+        sys.exit(
+            "build Rust AOT (bash kit/build-rust-aot.sh) or install capstone==5.0.7"
+        )
 
     extract, cpp, build = args.work / "extract", args.work / "cpp", args.work / "build"
     rom_files = [extract / name for name in ("exheader.bin", "code.bin", "romfs.bin")]
     if args.force or not fresh(rom_files, [args.rom]):
-        print("== extract", flush=True)
-        try:
-            info = ncch_extract.extract(args.rom, extract)
-        except ncch_extract.ExtractError as error:
-            sys.exit(f"extract: {error}")
-        print(f"{info['product']} ({info['program_id']:016X}): code.bin {info['code_size']} bytes")
+        if rust_kit is not None:
+            run("extract (Rust)", [rust_kit, "extract-dump", "--allow-any", args.rom, extract])
+        else:
+            print("== extract", flush=True)
+            try:
+                info = ncch_extract.extract(args.rom, extract)
+            except ncch_extract.ExtractError as error:
+                sys.exit(f"extract: {error}")
+            print(f"{info['product']} ({info['program_id']:016X}): code.bin {info['code_size']} bytes")
     exheader, code, romfs = rom_files
 
     program, selection = extract / "aot_program.json", extract / "functions.json"
-    discovery_inputs = [code, exheader, A32 / "discover_functions.py", A32 / "whole_aot_program.py"]
-    if args.force or not fresh([program, selection], discovery_inputs):
-        run("discover", [sys.executable, "-E", "-s", A32 / "discover_functions.py",
-                         "--code", code, "--exheader", exheader,
-                         "--output", extract / "inventory.csv", "--profile", "title",
-                         "--program-output", program, "--selection-output", selection])
-
     manifest = cpp / "sm3dl_whole_aot_generated.cpp"
-    if args.force or not fresh([manifest], [program, selection, A32 / "whole_aot_cpp.py"]):
-        run("generate", [sys.executable, "-E", "-s", A32 / "generate_whole_aot_cpp.py",
-                         "--program", program, "--selection", selection, "--code", code,
-                         "--output", cpp, "--shards", "256"])
+    if rust_aot is not None:
+        if args.force or not fresh([program, selection, manifest], [code, exheader, rust_aot]):
+            run(
+                "discover + generate C++ (Rust one-shot)",
+                [
+                    rust_aot,
+                    "--emit-cpp",
+                    "--code", code,
+                    "--exheader", exheader,
+                    "--profile", "title",
+                    "--no-sm3dl-defaults",
+                    "--write-program-dir", extract,
+                    "--shards", "256",
+                    "--out-dir", cpp,
+                ],
+            )
+    else:
+        discovery_inputs = [code, exheader, A32 / "discover_functions.py", A32 / "whole_aot_program.py"]
+        if args.force or not fresh([program, selection], discovery_inputs):
+            run("discover", [sys.executable, "-E", "-s", A32 / "discover_functions.py",
+                             "--code", code, "--exheader", exheader,
+                             "--output", extract / "inventory.csv", "--profile", "title",
+                             "--program-output", program, "--selection-output", selection])
+
+        if args.force or not fresh([manifest], [program, selection, A32 / "whole_aot_cpp.py"]):
+            run("generate", [sys.executable, "-E", "-s", A32 / "generate_whole_aot_cpp.py",
+                             "--program", program, "--selection", selection, "--code", code,
+                             "--output", cpp, "--shards", "256"])
 
     if args.window:
         command = [REPO / "tools/ctr/build_title_window.sh", "--work", args.work,
