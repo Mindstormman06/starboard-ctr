@@ -4,6 +4,10 @@
 
 #include <nlohmann/json.hpp>
 
+#if defined(SM3DL_SWITCH_UPDATER_LOCAL_TEST) && !defined(SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX)
+#define SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX "http://127.0.0.1:"
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -144,10 +148,11 @@ bool ValidateSwitchReleaseUrl(std::string_view url) noexcept {
         "https://objects.githubusercontent.com/",
         "https://release-assets.githubusercontent.com/",
 #if defined(SM3DL_SWITCH_UPDATER_LOCAL_TEST)
-        // Test builds only (CMake SM3DL_SWITCH_UPDATER_LOCAL_TEST, never a release): a server on the
-        // test machine itself, so the whole update path can run in the emulator before a public release
-        // exists. Plain HTTP; everything but TLS is exercised.
-        "http://127.0.0.1:",
+        // Test builds only (CMake SM3DL_SWITCH_UPDATER_LOCAL_TEST, never a release): a test server, so the
+        // whole update path can run before a public release exists: 127.0.0.1 in the emulator, the test PC's
+        // LAN address for a console (CMake SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX, http://<IPv4>: only).
+        // Plain HTTP; everything but TLS is exercised.
+        SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX,
 #endif
     };
     bool prefixOk = false;
@@ -1062,7 +1067,7 @@ void ConfigureGitHubCurl(CURL* curl,
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
     long protocols = static_cast<long>(CURLPROTO_HTTPS);
 #if defined(SM3DL_SWITCH_UPDATER_LOCAL_TEST)
-    if (urlStr.rfind("http://127.0.0.1:", 0) == 0) {
+    if (urlStr.rfind(SM3DL_SWITCH_UPDATER_LOCAL_TEST_PREFIX, 0) == 0) {
         protocols = static_cast<long>(CURLPROTO_HTTP);
     }
 #endif
