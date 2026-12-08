@@ -8686,6 +8686,16 @@ struct VisualUnmatchedCarry {
     }
 };
 
+// SM3DL_INTERP_CARRY_DUMP=<file> (desktop): per transition with a measured camera, the chosen motion; per
+// carried unpaired draw (camera-rows path), its view rows before and after the move.
+std::FILE* CarryDumpFile() {
+    static std::FILE* file = [] {
+        const char* path = std::getenv("SM3DL_INTERP_CARRY_DUMP");
+        return path != nullptr ? std::fopen(path, "w") : nullptr;
+    }();
+    return file;
+}
+
 void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dlPicaVisualFrame& current,
                                const VisualDrawMatching& matching, VisualUnmatchedCarry& carry) {
     carry.Clear();
@@ -8818,6 +8828,13 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         }
     }
     carry.Stats.CameraMeasured = carry.Camera;
+    if (std::FILE* dump = CarryDumpFile(); dump != nullptr && carry.Camera) {
+        const auto& d = carry.Forward;
+        std::fprintf(dump, "carry seq %llu forward %g %g %g %g | %g %g %g %g | %g %g %g %g votes=%zu/%zu donor=%u\n",
+                     static_cast<unsigned long long>(current.Sequence), d[0][0], d[0][1], d[0][2], d[0][3], d[1][0],
+                     d[1][1], d[1][2], d[1][3], d[2][0], d[2][1], d[2][2], d[2][3], gCarryVoteBest, gCarryVoters,
+                     carry.Candidates[best].Current);
+    }
 
     const bool carryParticles = CarryParticlesEnabled();
     carry.CarryCurrent.assign(current.Draws.size(), 0U);
@@ -8861,9 +8878,21 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
     for (size_t p = 0; p < previous.Draws.size() && firstMatched < 0; ++p)
         firstMatched = carry.CurrentByPrevious[p];
     int64_t anchor = firstMatched;
+    // Programs of this step's unpaired draws: a previous-only draw of one of them was REPLACED (an effect's
+    // flames or smoke are new batches every step), not removed; inserted, the in-between picture showed both
+    // steps' batches (doubled smoke and flames, laptop 2026-12-08). Only draws whose program has no unpaired
+    // draw now are inserted.
+    std::vector<uint64_t> currentUnpairedPrograms;
+    for (size_t c = 0; c < current.Draws.size(); ++c)
+        if (!matching.PreviousByCurrent[c]) currentUnpairedPrograms.push_back(current.Draws[c].VertexShader.StateKey);
+    std::sort(currentUnpairedPrograms.begin(), currentUnpairedPrograms.end());
     for (size_t p = 0; p < previous.Draws.size(); ++p) {
         if (carry.CurrentByPrevious[p] >= 0) {
             anchor = carry.CurrentByPrevious[p];
+            continue;
+        }
+        if (std::binary_search(currentUnpairedPrograms.begin(), currentUnpairedPrograms.end(),
+                               previous.Draws[p].VertexShader.StateKey)) {
             continue;
         }
         const auto& draw = previous.Draws[p];
@@ -8954,8 +8983,18 @@ void ApplyVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if (kind == 2U) {
             CarryParticleUniforms(particleBases, carry.Forward, true, alpha, view.VertexUniforms->Floats);
         } else {
-            CarryVisualUniforms(*CarryLayoutUnpaired(draw), carry.Forward, true, carry.ProjectionCurrent,
+            const auto& layout = *CarryLayoutUnpaired(draw);
+            const auto before = ReadAffine(view.VertexUniforms->Floats, layout.ViewFirstUniform);
+            CarryVisualUniforms(layout, carry.Forward, true, carry.ProjectionCurrent,
                                 carry.ProjectionPrevious, alpha, view.VertexUniforms->Floats);
+            if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+                const auto after = ReadAffine(view.VertexUniforms->Floats, layout.ViewFirstUniform);
+                std::fprintf(dump, "  carried seq %llu cur=%zu vkey=%016llx vertices=%u alpha=%.3f own_t=(%g %g %g) after_t=(%g %g %g) own_r0=(%g %g %g)\n",
+                             static_cast<unsigned long long>(current.Sequence), c,
+                             static_cast<unsigned long long>(draw.VertexShader.StateKey),
+                             static_cast<unsigned>(draw.VertexCount), alpha, before[0][3], before[1][3], before[2][3],
+                             after[0][3], after[1][3], after[2][3], before[0][0], before[0][1], before[0][2]);
+            }
         }
         ++output.InterpolatedDraws;
     }
