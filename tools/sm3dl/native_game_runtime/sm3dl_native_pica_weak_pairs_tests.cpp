@@ -2436,6 +2436,179 @@ int main() {
             SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
             SetSm3dlPicaVisualCarryParticlesOverride(-1);
         }
+        // B48 replaced-batch vs removed-object insert rule (08c66fc8):
+        // A previous-only draw is inserted only when no current unpaired top-screen draw shares its
+        // VertexShader.StateKey (so per-step replaced flame/smoke batches are not doubled, while
+        // genuinely removed objects are still inserted and carried).
+        {
+            constexpr uint32_t kTopColor = 0x18500000U;
+            constexpr uint32_t kBottomColor = 0x18600000U;
+            using Rows3 = std::array<std::array<float, 4>, 3>;
+            using Proj4 = std::array<std::array<float, 4>, 4>;
+            const auto writeRows3 = [](std::array<std::array<float, 4>, 96>& f, uint32_t base, const Rows3& m) {
+                for (size_t r = 0; r < 3U; ++r) f[base + r] = m[r];
+            };
+            const auto readRows3 = [](const std::array<std::array<float, 4>, 96>& f, uint32_t base) -> Rows3 {
+                return {f[base], f[base + 1U], f[base + 2U]};
+            };
+            const auto mulAffine = [](const Rows3& a, const Rows3& b) -> Rows3 {
+                Rows3 out{};
+                for (size_t r = 0; r < 3U; ++r) {
+                    for (size_t c = 0; c < 4U; ++c) {
+                        float sum = c == 3U ? a[r][3] : 0.0F;
+                        for (size_t k = 0; k < 3U; ++k) sum += a[r][k] * b[k][c];
+                        out[r][c] = sum;
+                    }
+                }
+                return out;
+            };
+            const auto rowsNear = [](const Rows3& a, const Rows3& b) -> bool {
+                for (size_t r = 0; r < 3U; ++r)
+                    for (size_t c = 0; c < 4U; ++c)
+                        if (std::abs(a[r][c] - b[r][c]) > 1.0e-3F) return false;
+                return true;
+            };
+
+            auto rowWords = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5AU, 0U, 1U),
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5BU, 0U, 2U),
+                f1Addr(kOpDp4, 16U, 0U, 32U + 0x5CU, 0U, 3U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x56U, 16U, 1U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x57U, 16U, 2U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x58U, 16U, 3U),
+                f1Addr(kOpDp4, 0U, 0U, 32U + 0x59U, 16U, 4U),
+                kOpEnd << 26U,
+            });
+            auto rowSwiz = std::make_shared<std::vector<uint32_t>>(std::initializer_list<uint32_t>{
+                swizDesc(0xFU), swizDesc(0x8U), swizDesc(0x4U), swizDesc(0x2U), swizDesc(0x1U),
+            });
+            auto cameraRowProg = std::make_shared<Sm3dlPicaTemporalVertexProgram>();
+            cameraRowProg->UsesWorldProjectionRows = true;
+            cameraRowProg->ProgramWords = rowWords;
+            cameraRowProg->SwizzleWords = rowSwiz;
+
+            const Proj4 sceneProj{{{1.8F, 0.0F, 0.0F, 0.0F},
+                                   {0.0F, 1.1F, 0.0F, 0.0F},
+                                   {0.0F, 0.0F, -1.001F, -10.01F},
+                                   {0.0F, 0.0F, -1.0F, 0.0F}}};
+            const Rows3 viewPrev{{{1.0F, 0.0F, 0.0F, 1.0F}, {0.0F, 1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F, -12.0F}}};
+            const Rows3 viewCur{{{1.0F, 0.0F, 0.0F, 5.0F}, {0.0F, 1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F, -12.0F}}};
+            const Rows3 deltaForward{{{1.0F, 0.0F, 0.0F, -4.0F}, {0.0F, 1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F, 0.0F}}};
+            const Rows3 deltaBackward{{{1.0F, 0.0F, 0.0F, 4.0F}, {0.0F, 1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F, 0.0F}}};
+
+            const auto makeCameraRowDraw = [&](uint64_t subId, uint64_t vkey, uint64_t fkey, uint32_t vcount,
+                                               uint32_t fbColor, const Rows3& viewRows, uint32_t tid) {
+                Sm3dlPicaVulkanDrawPlan plan;
+                plan.SubmissionId = subId;
+                plan.CompositionDomain = Sm3dlPicaCompositionDomain::Scene;
+                plan.Composition.Layer = Sm3dlPicaCompositionLayer::Unknown;
+                plan.Composition.TemporalIdentity = {tid, 0x5000U + tid, 0x6000U, 1U, 1U};
+                plan.VertexShader.StateKey = vkey;
+                plan.FragmentShader.StateKey = fkey;
+                plan.VertexShader.TemporalProgram = cameraRowProg;
+                plan.State.Framebuffer.ColorPhysicalAddress = fbColor;
+                plan.State.Framebuffer.DepthPhysicalAddress = fbColor + 0x100000U;
+                plan.State.Framebuffer.Width = 240U;
+                plan.State.Framebuffer.Height = 400U;
+                plan.State.Viewport.HalfWidth = 120.0F;
+                plan.State.Viewport.HalfHeight = 200.0F;
+                plan.State.Viewport.DepthRange = 1.0F;
+                plan.VertexCount = vcount;
+                auto& f = plan.VertexShader.Uniforms.Floats;
+                for (size_t r = 0; r < 4U; ++r) f[0x56U + r] = sceneProj[r];
+                writeRows3(f, 0x5AU, viewRows);
+                return plan;
+            };
+
+            Sm3dlPicaVisualFrame prev, cur;
+            prev.Sequence = 950U;
+            cur.Sequence = 951U;
+            prev.TopTransfer.InputPhysicalAddress = kTopColor;
+            prev.TopTransfer.OutputPhysicalAddress = 0x1F000000U;
+            cur.TopTransfer.InputPhysicalAddress = kTopColor;
+            cur.TopTransfer.OutputPhysicalAddress = 0x1F000000U;
+
+            // 3 matched camera-row donors (vkey = 0xB48A0001ULL).
+            for (uint32_t i = 0; i < 3U; ++i) {
+                prev.Draws.push_back(makeCameraRowDraw(500U + i, 0xB48A0001ULL, 0xB48A0002ULL, 24U + i, kTopColor,
+                                                       viewPrev, 400U + i));
+                cur.Draws.push_back(makeCameraRowDraw(510U + i, 0xB48A0001ULL, 0xB48A0002ULL, 24U + i, kTopColor,
+                                                      viewCur, 400U + i));
+            }
+            // Case 1 (replaced batch): same vkey (0xB48A1111ULL) unpaired in both prev and cur on top screen.
+            // Previous batch (520) MUST NOT be inserted; current batch (521) MUST still be carried.
+            prev.Draws.push_back(
+                makeCameraRowDraw(520U, 0xB48A1111ULL, 0xB48A2001ULL, 12U, kTopColor, viewPrev, 410U));
+            cur.Draws.push_back(
+                makeCameraRowDraw(521U, 0xB48A1111ULL, 0xB48A2002ULL, 18U, kTopColor, viewCur, 411U));
+            // Case 2 (removed object, program has ONLY matched draws in cur): vkey = 0xB48A0001ULL -> MUST insert.
+            prev.Draws.push_back(
+                makeCameraRowDraw(522U, 0xB48A0001ULL, 0xB48A3001ULL, 42U, kTopColor, viewPrev, 412U));
+            // Case 3 (removed object, program absent from cur while cur has other unpaired programs) -> MUST insert.
+            prev.Draws.push_back(
+                makeCameraRowDraw(523U, 0xB48A2222ULL, 0xB48A3002ULL, 30U, kTopColor, viewPrev, 413U));
+            // Case 4 (bottom-screen isolation): cur has an unpaired bottom-screen draw with vkey 0xB48A3333ULL;
+            // it MUST NOT block inserting top-screen previous-only draw 524 with the same vkey.
+            prev.Draws.push_back(
+                makeCameraRowDraw(524U, 0xB48A3333ULL, 0xB48A3003ULL, 36U, kTopColor, viewPrev, 414U));
+            cur.Draws.push_back(
+                makeCameraRowDraw(525U, 0xB48A3333ULL, 0xB48A3004ULL, 48U, kBottomColor, viewCur, 415U));
+
+            SetSm3dlPicaVisualCarryCameraRowsOverride(1);
+            SetSm3dlPicaVisualCarryParticlesOverride(0);
+            {
+                const Sm3dlPicaVisualTransitionOptions opts{.ExactStep = true, .CarryUnmatched = true};
+                Sm3dlPicaPreparedVisualTransition tr;
+                tr.SetOptions(opts);
+                Check(tr.Prepare(prev, cur), "B48 replaced-batch rule: transition prepares");
+                Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().UnmatchedCurrent == 2U &&
+                          tr.UnmatchedStats().UnmatchedPrevious == 4U,
+                      "B48 replaced-batch rule: expected unpaired draw counts");
+                Check(tr.UnmatchedStats().CarriedCurrent == 1U && tr.UnmatchedStats().InsertedPrevious == 3U,
+                      "B48 replaced-batch rule: carries current batch, skips replaced previous, inserts 3 removed draws");
+                Sm3dlPicaVisualFrameViewSample sample;
+                Check(tr.Sample(prev, cur, 0.5F, sample) && sample.Draws.size() == cur.Draws.size() + 3U,
+                      "B48 replaced-batch rule: sample size reflects 3 inserts (no doubled batch)");
+
+                const auto midOf = [](const Rows3& a, const Rows3& b) -> Rows3 {
+                    Rows3 out{};
+                    for (size_t r = 0; r < 3U; ++r)
+                        for (size_t c = 0; c < 4U; ++c) out[r][c] = 0.5F * (a[r][c] + b[r][c]);
+                    return out;
+                };
+                const Rows3 expectCur = midOf(mulAffine(deltaForward, viewCur), viewCur);
+                const Rows3 expectPrev = midOf(viewPrev, mulAffine(deltaBackward, viewPrev));
+
+                bool sawReplacedPrev = false;
+                bool okReplacedCur = false, okRemovedMatchedProg = false, okRemovedDistinctProg = false;
+                bool okRemovedTopVsBottom = false, okBottomUntouched = false;
+                for (const auto& d : sample.Draws) {
+                    if (d.BasePlan->SubmissionId == 520U) {
+                        sawReplacedPrev = true;
+                    } else if (d.BasePlan->SubmissionId == 521U && d.VertexUniforms.has_value()) {
+                        okReplacedCur = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectCur);
+                    } else if (d.BasePlan->SubmissionId == 522U && d.VertexUniforms.has_value()) {
+                        okRemovedMatchedProg = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
+                    } else if (d.BasePlan->SubmissionId == 523U && d.VertexUniforms.has_value()) {
+                        okRemovedDistinctProg = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
+                    } else if (d.BasePlan->SubmissionId == 524U && d.VertexUniforms.has_value()) {
+                        okRemovedTopVsBottom = rowsNear(readRows3(d.VertexUniforms->Floats, 0x5AU), expectPrev);
+                    } else if (d.BasePlan->SubmissionId == 525U) {
+                        okBottomUntouched = !d.VertexUniforms.has_value();
+                    }
+                }
+                Check(!sawReplacedPrev, "B48 replaced-batch rule: previous replaced batch is NOT inserted");
+                Check(okReplacedCur, "B48 replaced-batch rule: current replaced batch IS still carried");
+                Check(okRemovedMatchedProg,
+                      "B48 replaced-batch rule: removed object of matched-only program IS inserted and carried");
+                Check(okRemovedDistinctProg,
+                      "B48 replaced-batch rule: removed object of absent program IS inserted and carried");
+                Check(okRemovedTopVsBottom && okBottomUntouched,
+                      "B48 replaced-batch rule: bottom-screen unpaired draw does not block top-screen insert");
+            }
+            SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
+            SetSm3dlPicaVisualCarryParticlesOverride(-1);
+        }
     }
 
     if (gFailures == 0) std::printf("sm3dl_native_pica_weak_pairs_tests: all passed\n");

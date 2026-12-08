@@ -8950,8 +8950,12 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
     // steps' batches (doubled smoke and flames, laptop 2026-12-08). Only draws whose program has no unpaired
     // draw now are inserted.
     std::vector<uint64_t> currentUnpairedPrograms;
-    for (size_t c = 0; c < current.Draws.size(); ++c)
-        if (!matching.PreviousByCurrent[c]) currentUnpairedPrograms.push_back(current.Draws[c].VertexShader.StateKey);
+    for (size_t c = 0; c < current.Draws.size(); ++c) {
+        if (!matching.PreviousByCurrent[c] &&
+            current.Draws[c].State.Framebuffer.ColorPhysicalAddress == topInput) {
+            currentUnpairedPrograms.push_back(current.Draws[c].VertexShader.StateKey);
+        }
+    }
     std::sort(currentUnpairedPrograms.begin(), currentUnpairedPrograms.end());
     for (size_t p = 0; p < previous.Draws.size(); ++p) {
         if (carry.CurrentByPrevious[p] >= 0) {
@@ -9065,10 +9069,12 @@ void ApplyVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
                                   carry.ProjectionPrevious, alpha, view.VertexUniforms->Floats);
         } else {
             const auto& layout = *CarryLayoutUnpaired(draw);
-            const auto before = ReadAffine(view.VertexUniforms->Floats, layout.ViewFirstUniform);
+            std::FILE* const dump = CarryDumpFile();
+            const VisualAffine before =
+                dump != nullptr ? ReadAffine(view.VertexUniforms->Floats, layout.ViewFirstUniform) : VisualAffine{};
             CarryVisualUniforms(layout, carry.Forward, true, carry.ProjectionCurrent,
                                 carry.ProjectionPrevious, alpha, view.VertexUniforms->Floats);
-            if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+            if (dump != nullptr) {
                 const auto after = ReadAffine(view.VertexUniforms->Floats, layout.ViewFirstUniform);
                 std::fprintf(dump, "  carried seq %llu cur=%zu vkey=%016llx vertices=%u alpha=%.3f own_t=(%g %g %g) after_t=(%g %g %g) own_r0=(%g %g %g)\n",
                              static_cast<unsigned long long>(current.Sequence), c,
