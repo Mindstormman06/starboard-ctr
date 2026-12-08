@@ -1,6 +1,6 @@
 {
  "comment": "Metadata for the translated game code's GCC PGO profile (gcda/*.gcda branch counts and hot-functions.txt), distributed as a verified zstd release archive (~624 KB) rather than binary blobs in Git. Holds no game code or assets. Applies only to generated C++ identical to the training build's: generated_sha256 is kit/generated_digest.py over the TRAINING build's own generated folder (never over a kit run's output), and the kit's translation must match it, which needs the same dump (code_sha256), the same generator, and exactly the training build's options below.",
- "collected": "2026-12-06/07, World 1-1 in the emulator (work/pgo-pipeline.sh on the laptop); shards 000 and 212-214 retrained for the O1 rule of --huge-function-instructions 7000 (work/pgo-retrain-o1.sh)",
+ "collected": "2026-12-06/07 in the emulator (work/pgo-pipeline.sh + work/pgo-broad.sh / pgo-collect5: World 1-1, World 3-2, World 6-1, and world-map L/R switching; 7,917 hot functions of 17,879); shards 000 and 212-214 retrained for the O1 rule of --huge-function-instructions 7000 (work/pgo-retrain-o1.sh)",
  "archive_url": "",
  "archive_sha256": "59058c29b295557c7436a46eec5fe23009d10f92554f3ed551935fba9558c8c0",
  "code_sha256": "e1d7e188ff88467df776c17cec45c44857fadf5b699944baa8cddcae7d939e64",
