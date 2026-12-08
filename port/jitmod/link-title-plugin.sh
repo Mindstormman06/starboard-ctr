@@ -455,13 +455,9 @@ SH_HEAD
     printf '    echo "error: --block-entry-hooks requested, but $src was generated with --asm-no-block-entry-hooks" >&2\n'
     printf '    exit 2\n'
   elif [ -x "$AS" ]; then
-    printf '    exec %q -EL -march=armv8-a+crc+crypto -mabi=lp64 -o "${base}.o" "$src"\n' "$AS"
-  else
-    printf '    exec %q' "$CC"
-    for f in "${ASM_FLAGS[@]}"; do
-      printf ' %q' "$f"
-    done
-    printf ' -c "$src" -o "${base}.o"\n'
+    printf '    if ! LC_ALL=C grep -qE '\''^[[:space:]]*#'\'' "$src"; then\n'
+    printf '      exec %q -EL -march=armv8-a+crc+crypto -mabi=lp64 -o "${base}.o" "$src"\n' "$AS"
+    printf '    fi\n'
   fi
   printf '  fi\n  exec %q' "$CC"
   for f in "${ASM_FLAGS[@]}"; do
