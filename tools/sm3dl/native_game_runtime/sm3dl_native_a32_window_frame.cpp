@@ -1830,6 +1830,7 @@ bool NativeA32WindowSession::RunFrame() {
                << " carry_unmatched=" << (options.CarryUnmatched ? 1 : 0)
                << " carry_rows=" << (Sm3dlNativeGame::Sm3dlPicaVisualCarryCameraRowsEnabled() ? 1 : 0)
                << " carry_particles=" << (Sm3dlNativeGame::Sm3dlPicaVisualCarryParticlesEnabled() ? 1 : 0)
+               << " carry_rows_proj=" << (Sm3dlNativeGame::Sm3dlPicaVisualCarryRowsProjectionEnabled() ? 1 : 0)
                << " transitions=" << transitions
                << " trans_unmatched=" << (now.WithUnmatched - before.WithUnmatched)
                << " unmatched_prev=" << perTransition(now.UnmatchedPrevious, before.UnmatchedPrevious)
@@ -1837,6 +1838,7 @@ bool NativeA32WindowSession::RunFrame() {
                << " carried_cur=" << perTransition(now.CarriedCurrent, before.CarriedCurrent)
                << " inserted_prev=" << perTransition(now.InsertedPrevious, before.InsertedPrevious)
                << " unmatched_no_camera=" << perTransition(now.WithoutCamera, before.WithoutCamera)
+               << " rows_proj_rejected=" << perTransition(now.RowsProjectionRejected, before.RowsProjectionRejected)
                << " camera_measured=" << (now.CameraMeasured - before.CameraMeasured)
                << " discontinuities=" << (now.Discontinuities - before.Discontinuities);
         }
@@ -4014,6 +4016,7 @@ void NativeA32WindowSession::PresentVisualFrame(
                   totals.CarriedCurrent += unmatched.CarriedCurrent;
                   totals.InsertedPrevious += unmatched.InsertedPrevious;
                   totals.WithoutCamera += unmatched.WithoutCamera;
+                  totals.RowsProjectionRejected += unmatched.RowsProjectionRejected;
                   totals.CameraMeasured += unmatched.CameraMeasured ? 1U : 0U;
                   totals.Discontinuities += continuousTransition ? 0U : 1U;
                 }

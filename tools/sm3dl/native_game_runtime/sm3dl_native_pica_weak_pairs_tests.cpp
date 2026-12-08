@@ -1973,6 +1973,44 @@ int main() {
                 Check(sawInsertedPrev, "B48 carry_rows on: previous unpaired c86-c92 draw inserted and carried");
                 Check(sawNonCamUntouched, "B48 carry_rows on: draw not reading c86-c92 is left alone");
             }
+            // A HUD piece drawn with the same camera-rows program and a fixed HUD camera (other projection
+            // rows): with the projection gate it is neither carried nor inserted (B48, World 1-1 coin counter).
+            {
+                Sm3dlPicaVisualFrame hudPrev, hudCur;
+                makeBaseFrames(hudPrev, hudCur);
+                auto hudCurDraw = makeUnpaired(110U, 0xB48C0011ULL, camRowProg, viewCur);
+                auto hudPrevDraw = makeUnpaired(112U, 0xB48C0013ULL, camRowProg, viewPrev);
+                for (auto* d : {&hudCurDraw, &hudPrevDraw}) {
+                    auto& f = d->VertexShader.Uniforms.Floats;
+                    f[0x56] = {0.0F, 0.0F, 0.0F, 0.0F};
+                    f[0x56][1] = 0.00345F;
+                    f[0x57] = {-0.0058F, 0.0F, 0.0F, 0.0F};
+                    f[0x58] = {0.0F, 0.0F, -0.001F, -1.0F};
+                    f[0x59] = {289.706F, -1.0F, 0.0F, 0.0F};
+                }
+                hudCur.Draws.push_back(hudCurDraw);
+                hudPrev.Draws.push_back(hudPrevDraw);
+                SetSm3dlPicaVisualCarryRowsProjectionOverride(1);
+                {
+                    Sm3dlPicaPreparedVisualTransition tr;
+                    tr.SetOptions(opts);
+                    Check(tr.Prepare(hudPrev, hudCur), "B48 rows projection gate: transition prepares");
+                    Check(tr.UnmatchedStats().CameraMeasured && tr.UnmatchedStats().CarriedCurrent == 0U &&
+                              tr.UnmatchedStats().InsertedPrevious == 0U &&
+                              tr.UnmatchedStats().RowsProjectionRejected == 2U,
+                          "B48 rows projection gate: HUD-camera draws are neither carried nor inserted");
+                }
+                SetSm3dlPicaVisualCarryRowsProjectionOverride(0);
+                {
+                    Sm3dlPicaPreparedVisualTransition tr;
+                    tr.SetOptions(opts);
+                    Check(tr.Prepare(hudPrev, hudCur), "B48 rows projection gate off: transition prepares");
+                    Check(tr.UnmatchedStats().CarriedCurrent == 1U && tr.UnmatchedStats().InsertedPrevious == 1U &&
+                              tr.UnmatchedStats().RowsProjectionRejected == 0U,
+                          "B48 rows projection gate off: the old behaviour carries them");
+                }
+                SetSm3dlPicaVisualCarryRowsProjectionOverride(-1);
+            }
             SetSm3dlPicaVisualCarryCameraRowsOverride(-1);
         }
 

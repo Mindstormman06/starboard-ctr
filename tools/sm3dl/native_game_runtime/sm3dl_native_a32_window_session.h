@@ -684,6 +684,7 @@ private:
     uint64_t CarriedCurrent = 0;
     uint64_t InsertedPrevious = 0;
     uint64_t WithoutCamera = 0;
+    uint64_t RowsProjectionRejected = 0;
     uint64_t CameraMeasured = 0;
     uint64_t Discontinuities = 0;
   };

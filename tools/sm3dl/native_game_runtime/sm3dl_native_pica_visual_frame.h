@@ -208,11 +208,13 @@ bool Sm3dlPicaVisualRigidMatrixBlendEnabled();
 // Override for host tests (-1 = configured value, 0 = off, 1 = on).
 void SetSm3dlPicaVisualRigidMatrixBlendOverride(int mode) noexcept;
 void SetSm3dlPicaVisualCarryCameraRowsOverride(int mode) noexcept;
+void SetSm3dlPicaVisualCarryRowsProjectionOverride(int mode) noexcept;  // tests: 0 off, 1 on, -1 config
 void SetSm3dlPicaVisualCarryParticlesOverride(int mode) noexcept;
 // B48 carry of unpaired draws (config/interp_carry_rows, config/interp_carry_particles; on by default, "0" turns each
 // off): the effective state, overrides included, for the perf log.
 bool Sm3dlPicaVisualCarryCameraRowsEnabled();
 bool Sm3dlPicaVisualCarryParticlesEnabled();
+bool Sm3dlPicaVisualCarryRowsProjectionEnabled();
 
 bool AreSm3dlPicaVisualDrawsCompatible(const Sm3dlPicaVulkanDrawPlan& previous,
                                        const Sm3dlPicaVulkanDrawPlan& current);
@@ -285,6 +287,7 @@ struct Sm3dlPicaVisualUnmatchedStats {
     size_t CarriedCurrent = 0;    // current-only draws moved by the camera
     size_t InsertedPrevious = 0;  // previous-only draws kept in the sample
     size_t WithoutCamera = 0;     // unmatched world draws left as before
+    size_t RowsProjectionRejected = 0;  // camera-rows draws without the scene camera's projection (HUD pieces)
     bool CameraMeasured = false;
 };
 

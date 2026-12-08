@@ -615,6 +615,7 @@ bool FlatPositionRows(const Sm3dlPicaVulkanDrawPlan& previous, const Sm3dlPicaVu
 // distort meshes (B37: Mario's face at the turns on the map).
 std::atomic<int> gRigidMatrixBlendOverride{-1};
 std::atomic<int> gCarryCameraRowsOverride{-1};
+std::atomic<int> gCarryRowsProjectionOverride{-1};
 std::atomic<int> gCarryParticlesOverride{-1};
 
 bool RigidMatrixBlendConfigured() {
@@ -665,6 +666,10 @@ bool Sm3dlPicaVisualRigidMatrixBlendEnabled() {
 
 void SetSm3dlPicaVisualRigidMatrixBlendOverride(int mode) noexcept {
     gRigidMatrixBlendOverride.store(mode == 0 || mode == 1 ? mode : -1, std::memory_order_relaxed);
+}
+
+void SetSm3dlPicaVisualCarryRowsProjectionOverride(int mode) noexcept {
+    gCarryRowsProjectionOverride.store(mode == 0 || mode == 1 ? mode : -1, std::memory_order_relaxed);
 }
 
 void SetSm3dlPicaVisualCarryCameraRowsOverride(int mode) noexcept {
@@ -8290,6 +8295,27 @@ bool CarryCameraRowsEnabled() {
     return CarryCameraRowsConfigured();
 }
 
+// config/interp_carry_rows_proj (desktop SM3DL_INTERP_CARRY_ROWS_PROJ; ON by default since 2026-12-08, "0" turns it
+// off): an unpaired draw carried with the camera rows must hold the scene camera's projection in those rows. The
+// title draws some HUD pieces with the same model program and a fixed HUD camera; moved by the world camera's motion
+// they stood beside the coin counter for one in-between picture (B48, World 1-1, laptop 2026-12-08).
+bool CarryRowsProjectionConfigured() {
+    static const bool enabled = [] {
+#if defined(__SWITCH__)
+        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_carry_rows_proj", "rb")) {
+            const int first = std::fgetc(file);
+            std::fclose(file);
+            return first != '0';
+        }
+        return true;
+#else
+        const char* value = std::getenv("SM3DL_INTERP_CARRY_ROWS_PROJ");
+        return value == nullptr || value[0] != '0';
+#endif
+    }();
+    return enabled;
+}
+
 // config/interp_carry_particles (desktop SM3DL_INTERP_CARRY_PARTICLES; ON by default since 2026-12-08, B48, with the
 // camera-row carry; "0" turns it off):
 // particle programs without the title's camera rows (c86-c92) store a perspective projection in
@@ -8716,6 +8742,21 @@ VisualProjectionRows ReadProjection(const Fast::Renderer3ds::PicaVertexTransform
     return rows;
 }
 
+// True unless the draw is carried with the camera rows and those rows do not hold the scene camera's projection.
+bool CarryRowsProjectionAccepts(const Sm3dlPicaVulkanDrawPlan& draw, const VisualProjectionRows& scene) {
+    const int overrideMode = gCarryRowsProjectionOverride.load(std::memory_order_relaxed);
+    const bool enabled = overrideMode >= 0 ? overrideMode != 0 : CarryRowsProjectionConfigured();
+    if (!enabled || CarryLayout(draw) != nullptr) return true;
+    const auto proj = ReadProjection(CarryCameraRowsLayout(), draw.VertexShader.Uniforms.Floats);
+    for (size_t r = 0; r < 4U; ++r) {
+        for (size_t c = 0; c < 4U; ++c) {
+            const float e = scene[r][c];
+            if (!(std::abs(proj[r][c] - e) <= 1.0e-3F * std::max(1.0F, std::abs(e)))) return false;
+        }
+    }
+    return true;
+}
+
 struct VisualUnmatchedCarry {
     bool Camera = false;
     // previous camera = Forward x current camera, for static world geometry
@@ -8951,6 +8992,10 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
                 ++carry.Stats.WithoutCamera;
                 continue;
             }
+            if (!CarryRowsProjectionAccepts(draw, carry.ProjectionCurrent)) {
+                ++carry.Stats.RowsProjectionRejected;
+                continue;
+            }
             carry.CarryCurrent[c] = 1U;
             ++carry.Stats.CarriedCurrent;
             continue;
@@ -9094,6 +9139,17 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         if (!carry.Camera || anchor < 0 ||
             !SameCarryTarget(draw, current.Draws[static_cast<size_t>(anchor)])) {
             ++carry.Stats.WithoutCamera;
+            continue;
+        }
+        if (particleBases == 0ULL && !CarryRowsProjectionAccepts(draw, carry.ProjectionPrevious)) {
+            ++carry.Stats.RowsProjectionRejected;
+            if (std::FILE* dump = CarryDumpFile(); dump != nullptr) {
+                std::fprintf(dump, "  skipped seq %llu prev=%zu vkey=%016llx vertices=%u (camera rows without the "
+                             "scene camera's projection)\n",
+                             static_cast<unsigned long long>(current.Sequence), p,
+                             static_cast<unsigned long long>(draw.VertexShader.StateKey),
+                             static_cast<unsigned>(draw.VertexCount));
+            }
             continue;
         }
         if (CarrySkipDraw(draw.VertexShader.StateKey)) {
@@ -10544,6 +10600,10 @@ bool Sm3dlPicaVisualContinuityTracker::RestoreState(
 // Effective state of the B48 carry switches (overrides included), for the perf log.
 bool Sm3dlPicaVisualCarryCameraRowsEnabled() {
     return CarryCameraRowsEnabled();
+}
+
+bool Sm3dlPicaVisualCarryRowsProjectionEnabled() {
+    return CarryRowsProjectionConfigured();
 }
 
 bool Sm3dlPicaVisualCarryParticlesEnabled() {
