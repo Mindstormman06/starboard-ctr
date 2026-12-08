@@ -8407,14 +8407,25 @@ bool DecodeParticleVertexAttribute(Sm3dlPicaVertexFormat format, std::span<const
 // Returns a bitmask of matrix base offsets relative to c32 (bit k => 3x4 matrix in rows
 // c[32 + k], c[33 + k], c[34 + k]) actually read by this draw's vertices, or 0 if not a
 // perspective per-particle matrix draw.
+// Why the last CollectParticleMatrixBases call returned 0 (its return site; 0 = it did not), for
+// SM3DL_INTERP_UNMATCHED_DUMP.
+thread_local int gParticleReject = 0;
+// The last camera vote of the unpaired carry (SM3DL_INTERP_UNMATCHED_DUMP).
+thread_local size_t gCarryVoteBest = 0;
+thread_local size_t gCarryVoters = 0;
+thread_local double gCarryDet = 0.0;
+thread_local double gCarryDelta0 = 0.0;
+thread_local uint64_t gParticleRejectReads = 0;
+
 uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
-    if (!CarryParticlesEnabled() || !gNw4cViewMatrixUniforms.load(std::memory_order_relaxed)) return 0ULL;
+    gParticleReject = 0;
+    if (!CarryParticlesEnabled() || !gNw4cViewMatrixUniforms.load(std::memory_order_relaxed)) { gParticleReject = 1; return 0ULL; }
     const auto& program = draw.VertexShader.TemporalProgram;
     if (!program || program->UsesWorldProjectionRows || !program->ProgramWords || program->ProgramWords->empty() ||
         !program->SwizzleWords || program->SwizzleWords->empty()) {
-        return 0ULL;
+        { gParticleReject = 2; return 0ULL; }
     }
-    if (draw.VertexCount == 0U || draw.VertexCount > 1536U || draw.VertexAttributes.empty()) return 0ULL;
+    if (draw.VertexCount == 0U || draw.VertexCount > 1536U || draw.VertexAttributes.empty()) { gParticleReject = 3; return 0ULL; }
 
     const DrawUniformReads reads = UniformReadsByDraw(draw);
     const uint64_t directOnly0 = reads.Direct[0] & ~reads.Indexed[0];
@@ -8423,9 +8434,22 @@ uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
     constexpr uint64_t kCameraRowMaskHigh = ((uint64_t{1} << 7U) - 1ULL) << (0x56U - 64U);
     if ((directOnly0 & 0xFULL) != 0xFULL || ((reads.Indexed[0] >> 32U) & 0x7ULL) != 0x7ULL ||
         (reads.Direct[1] & kCameraRowMaskHigh) != 0ULL) {
-        return 0ULL;
+        { gParticleReject = 4; return 0ULL; }
     }
-    if (!IsPerspectiveParticleProjection(draw.VertexShader.Uniforms.Floats)) return 0ULL;
+    // Perspective or not is decided from the evaluated clip w below, not from the pattern of c0-c3:
+    // the game's particle programs feed c0-c3 a vector with permuted components (World 6-1:
+    // c3 = {289.706, -1, 0, 0}), so the pattern test (c3 = {0, 0, +/-1, 0}) refused every particle
+    // draw of the game (laptop, 2026-12-07). Screen-space draws keep w = 1 and stay refused.
+    const auto& floats = draw.VertexShader.Uniforms.Floats;
+    for (size_t r = 0; r < 4U; ++r)
+        for (size_t c = 0; c < 4U; ++c)
+            if (!std::isfinite(floats[r][c])) { gParticleReject = 5; return 0ULL; }
+    // Clip w from the program's output map (semantic 3); a program without the map (synthetic tests)
+    // falls back to the pattern of c0-c3.
+    const auto positionW = program->OutputSemantics[3];
+    const bool clipWKnown = positionW[0] < 16U && positionW[1] < 4U;
+    if (!clipWKnown && !IsPerspectiveParticleProjection(floats)) { gParticleReject = 23; return 0ULL; }
+    bool perspective = !clipWKnown;
 
     struct ResolvedAttr {
         uint8_t Location = 0U;
@@ -8448,12 +8472,12 @@ uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
                 break;
             }
         }
-        if (matched == nullptr) return 0ULL;
+        if (matched == nullptr) { gParticleReject = 7; return 0ULL; }
         const auto bytes = matched->ResolvedBytes();
         if (matched->InputRate == Sm3dlPicaVertexInputRate::PerInstance) {
             if (!DecodeParticleVertexAttribute(attr.Format, bytes, attr.ByteOffset, attr.ComponentCount,
                                                baseAttrs[attr.Location])) {
-                return 0ULL;
+                { gParticleReject = 8; return 0ULL; }
             }
         } else if (perVertexCount < perVertexAttrs.size()) {
             perVertexAttrs[perVertexCount++] = {
@@ -8461,12 +8485,12 @@ uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
             };
         }
     }
-    if (perVertexCount == 0U) return 0ULL;
+    if (perVertexCount == 0U) { gParticleReject = 9; return 0ULL; }
 
     const auto indexBytes = draw.ResolvedIndexBytes();
     const size_t indexElemBytes = draw.IndicesAre16Bit ? 2U : 1U;
     if (draw.Indexed && indexBytes.size() < static_cast<size_t>(draw.VertexCount) * indexElemBytes) {
-        return 0ULL;
+        { gParticleReject = 10; return 0ULL; }
     }
 
     std::array<bool, 16> bools{};
@@ -8489,7 +8513,11 @@ uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
 
     const bool hasHighIndexed = reads.Indexed[1] != 0ULL;
     const unsigned maxRel = hasHighIndexed ? 32U : 64U;
+    const uint64_t lowAllowed = (reads.Direct[0] | reads.Indexed[0]) & 0xFFFFFFFFULL;
+    uint64_t firstLowReads = ~0ULL;
     uint64_t usedBases = 0ULL;
+    uint64_t matrixRows = 0ULL;
+    uint64_t extraRows = 0ULL;
     std::array<uint64_t, 24> seenVertices{};
     std::array<std::array<float, 4>, 16> attrs{};
 
@@ -8505,7 +8533,7 @@ uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
                 rawIndex = indexBytes[i];
             }
             const int64_t shifted = static_cast<int64_t>(rawIndex) + static_cast<int64_t>(draw.BaseVertex);
-            if (shifted < 0 || shifted > 0x7FFFFFFFLL) return 0ULL;
+            if (shifted < 0 || shifted > 0x7FFFFFFFLL) { gParticleReject = 11; return 0ULL; }
             vIndex = static_cast<uint32_t>(shifted);
             if (vIndex < 1536U) {
                 const uint64_t bit = uint64_t{1} << (vIndex & 63U);
@@ -8519,27 +8547,47 @@ uint64_t CollectParticleMatrixBases(const Sm3dlPicaVulkanDrawPlan& draw) {
             const size_t offset = static_cast<size_t>(vIndex) * attr.ByteStride + attr.ByteOffset;
             if (!DecodeParticleVertexAttribute(attr.Format, attr.Bytes, offset, attr.ComponentCount,
                                                attrs[attr.Location])) {
-                return 0ULL;
+                { gParticleReject = 12; return 0ULL; }
             }
         }
         std::array<uint64_t, 2> vertexReads{0ULL, 0ULL};
         cpuIn.FloatUniformReads = &vertexReads;
         const auto result = EvaluatePicaVertexProgramOnCpu(cpuIn, attrs);
-        if (!result.Completed) return 0ULL;
-        if ((vertexReads[0] & ~directOnly0 & 0xFFFFFFFFULL) != 0ULL) return 0ULL;
+        if (!result.Completed) { gParticleReject = 13; return 0ULL; }
+        if (clipWKnown) {
+            const float clipW = result.Outputs[positionW[0]][positionW[1]];
+            if (!std::isfinite(clipW)) { gParticleReject = 14; return 0ULL; }
+            if (std::abs(clipW - 1.0F) > 1.0e-3F) perspective = true;
+        }
+        // Rows below c32: only rows the program names (direct, or an indexed base such as the game's
+        // c6, read through an index that is 0 for the whole batch), and the same set for every vertex;
+        // a set that changes from vertex to vertex is per-particle data the carry would not move.
+        const uint64_t lowReads = vertexReads[0] & 0xFFFFFFFFULL;
+        if ((lowReads & ~lowAllowed) != 0ULL) { gParticleReject = 15; gParticleRejectReads = vertexReads[0]; return 0ULL; }
+        if (firstLowReads == ~0ULL) {
+            firstLowReads = lowReads;
+        } else if (lowReads != firstLowReads) {
+            gParticleReject = 21; gParticleRejectReads = vertexReads[0]; return 0ULL;
+        }
         const uint64_t dynLow = (vertexReads[0] & ~directOnly0) >> 32U;
         const uint64_t dynHigh = hasHighIndexed ? 0ULL : (vertexReads[1] & ~directOnly1);
         const uint64_t relMask = dynLow | (dynHigh << 32U);
-        if (relMask == 0ULL) return 0ULL;
+        if (relMask == 0ULL) { gParticleReject = 16; return 0ULL; }
         const unsigned relBase = static_cast<unsigned>(std::countr_zero(relMask));
-        if (relBase + 3U > maxRel) return 0ULL;
+        if (relBase + 3U > maxRel) { gParticleReject = 17; return 0ULL; }
         const uint64_t shiftedMask = relMask >> relBase;
-        if ((shiftedMask & 0x7ULL) != 0x7ULL || (shiftedMask & ~0xFULL) != 0ULL) return 0ULL;
+        // The three matrix rows from the base, and up to five more rows of the same particle (the
+        // game's particle programs read base+0..2 and base+4: mask 0x17); only the matrix is carried.
+        if ((shiftedMask & 0x7ULL) != 0x7ULL || (shiftedMask & ~0xFFULL) != 0ULL) { gParticleReject = 18; gParticleRejectReads = relMask; return 0ULL; }
         usedBases |= (uint64_t{1} << relBase);
+        matrixRows |= 0x7ULL << relBase;
+        extraRows |= relMask & ~(0x7ULL << relBase);
     }
-    if (usedBases == 0ULL) return 0ULL;
+    // Refuse when a row one particle reads beside its matrix is another particle's matrix row.
+    if ((matrixRows & extraRows) != 0ULL) { gParticleReject = 22; return 0ULL; }
+    if (usedBases == 0ULL || !perspective) { gParticleReject = 19; return 0ULL; }
     // Refuse if any two discovered 3-row matrices overlap.
-    if ((usedBases & (usedBases << 1U)) != 0ULL || (usedBases & (usedBases << 2U)) != 0ULL) return 0ULL;
+    if ((usedBases & (usedBases << 1U)) != 0ULL || (usedBases & (usedBases << 2U)) != 0ULL) { gParticleReject = 20; return 0ULL; }
     return usedBases;
 }
 
@@ -8569,6 +8617,14 @@ void CarryParticleUniforms(uint64_t basesMask, const VisualAffine& motion, bool 
 bool CarryWorldLayer(const Sm3dlPicaVulkanDrawPlan& draw) {
     return draw.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld ||
            draw.Composition.Layer == Sm3dlPicaCompositionLayer::TransparentWorld;
+}
+
+// The title of the generic profile (camera rows c86-c92 known) has no composition layers: every draw is
+// Unknown (laptop, 2026-12-07). There the unpaired carry takes Unknown draws as the world; each path still
+// needs its own proof (the camera rows read, or a perspective particle matrix), so 2D pieces stay out.
+bool CarryTitleUnknownLayer(const Sm3dlPicaVulkanDrawPlan& draw) {
+    return gNw4cViewMatrixUniforms.load(std::memory_order_relaxed) &&
+           draw.Composition.Layer == Sm3dlPicaCompositionLayer::Unknown;
 }
 
 bool CarrySkinned(const Sm3dlPicaVulkanDrawPlan& draw) {
@@ -8653,6 +8709,8 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         bool HasDelta = false;
         VisualAffine Delta{};
     } carryMemo;
+    const bool cameraFromRows = gNw4cViewMatrixUniforms.load(std::memory_order_relaxed) &&
+                                (CarryCameraRowsEnabled() || CarryParticlesEnabled());
     for (size_t c = 0; c < current.Draws.size(); ++c) {
         const auto& match = matching.PreviousByCurrent[c];
         if (!match) continue;
@@ -8661,6 +8719,23 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
         const auto& prev = previous.Draws[match->PreviousIndex];
         const auto* layout = CarryLayout(cur);
         const auto* previousLayout = CarryLayout(prev);
+        // No program of this title gets a detected transform layout (Hooks.Transform: op=0 for every
+        // program, laptop 2026-12-07), so there was never a camera candidate and the unpaired carry never
+        // ran. A pair whose programs read the title's camera rows (c86-c92) gives the camera's motion
+        // from its view rows alone: previous view times the inverse of the current view.
+        if (layout == nullptr && previousLayout == nullptr && cameraFromRows && ReadsCameraRows(cur) &&
+            ReadsCameraRows(prev) &&
+            (cur.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld || CarryTitleUnknownLayer(cur)) &&
+            (prev.Composition.Layer == Sm3dlPicaCompositionLayer::OpaqueWorld || CarryTitleUnknownLayer(prev)) &&
+            cur.State.Framebuffer.ColorPhysicalAddress == topInput) {
+            const auto viewNow = InvertAffine(ReadAffine(cur.VertexShader.Uniforms.Floats, 0x5AU));
+            if (viewNow) {
+                const VisualAffine delta =
+                    MultiplyAffine(ReadAffine(prev.VertexShader.Uniforms.Floats, 0x5AU), *viewNow);
+                if (FiniteAffine(delta)) carry.Candidates.push_back({delta, static_cast<uint32_t>(c)});
+            }
+            continue;
+        }
         if (layout == nullptr || previousLayout == nullptr || !(*layout == *previousLayout) ||
             cur.Composition.Layer != Sm3dlPicaCompositionLayer::OpaqueWorld ||
             prev.Composition.Layer != Sm3dlPicaCompositionLayer::OpaqueWorld || CarrySkinned(cur) ||
@@ -8719,6 +8794,14 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             best = i;
         }
     }
+    gCarryVoteBest = bestVotes;
+    gCarryVoters = voters;
+    if (!carry.Candidates.empty()) {
+        const auto& m = carry.Candidates[best].Delta;
+        gCarryDet = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                    m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        gCarryDelta0 = m[0][0];
+    }
     if (bestVotes >= 2U && bestVotes * 3U >= voters) {
         const auto backward = InvertAffine(carry.Candidates[best].Delta);
         if (backward) {
@@ -8728,7 +8811,8 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             const auto& donor = current.Draws[carry.Candidates[best].Current];
             const auto& donorPrevious =
                 previous.Draws[matching.PreviousByCurrent[carry.Candidates[best].Current]->PreviousIndex];
-            const auto& layout = *CarryLayout(donor);
+            const auto* donorLayout = CarryLayout(donor);
+            const auto& layout = donorLayout != nullptr ? *donorLayout : CarryCameraRowsLayout();
             carry.ProjectionCurrent = ReadProjection(layout, donor.VertexShader.Uniforms.Floats);
             carry.ProjectionPrevious = ReadProjection(layout, donorPrevious.VertexShader.Uniforms.Floats);
         }
@@ -8740,7 +8824,14 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
     for (size_t c = 0; c < current.Draws.size(); ++c) {
         if (matching.PreviousByCurrent[c]) continue;
         const auto& draw = current.Draws[c];
-        if (!CarryWorldLayer(draw) || draw.State.Framebuffer.ColorPhysicalAddress != topInput) continue;
+        // This title's draws are all on the Unknown layer: they take the camera-rows path only. The
+        // particle path keeps the known world layers: on this title the two "particle" programs
+        // (4f045738..., e610d159...) also draw the HUD's 3D icons (clock, Star Medals) with a fixed HUD
+        // camera, and carried with the world camera they were pulled across the picture (laptop,
+        // 2026-12-07). A test that tells world particles from HUD icons is still to be written.
+        const bool knownWorld = CarryWorldLayer(draw);
+        if ((!knownWorld && !CarryTitleUnknownLayer(draw)) || draw.State.Framebuffer.ColorPhysicalAddress != topInput)
+            continue;
         if (CarryLayoutUnpaired(draw) != nullptr) {
             if (!carry.Camera) {
                 ++carry.Stats.WithoutCamera;
@@ -8750,7 +8841,7 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             ++carry.Stats.CarriedCurrent;
             continue;
         }
-        if (carryParticles) {
+        if (carryParticles && knownWorld) {
             const uint64_t bases = CollectParticleMatrixBases(draw);
             if (bases != 0ULL) {
                 if (!carry.Camera) {
@@ -8776,10 +8867,13 @@ void BuildVisualUnmatchedCarry(const Sm3dlPicaVisualFrame& previous, const Sm3dl
             continue;
         }
         const auto& draw = previous.Draws[p];
-        if (!CarryWorldLayer(draw) || !sameTop || draw.State.Framebuffer.ColorPhysicalAddress != topInput) continue;
+        const bool knownWorld = CarryWorldLayer(draw);
+        if ((!knownWorld && !CarryTitleUnknownLayer(draw)) || !sameTop ||
+            draw.State.Framebuffer.ColorPhysicalAddress != topInput)
+            continue;
         uint64_t particleBases = 0ULL;
         if (CarryLayoutUnpaired(draw) == nullptr) {
-            if (!carryParticles) continue;
+            if (!carryParticles || !knownWorld) continue;
             particleBases = CollectParticleMatrixBases(draw);
             if (particleBases == 0ULL) continue;
         }
@@ -9014,6 +9108,35 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                          static_cast<int>(draw.State.OutputMerger.Blend.Enabled),
                          mova ? 1 : 0, draw.State.OutputMerger.Stencil.Enabled ? 1 : 0,
                          carryLayout ? 1 : 0, carryWorld ? 1 : 0, carryTop ? 1 : 0, carryRows ? 1 : 0);
+            if (!carryLayout && !carryRows && draw.VertexShader.TemporalProgram) {
+                // The particle carry's conditions (CollectParticleMatrixBases, B48), one by one: which
+                // of them an unpaired draw without camera rows fails.
+                const auto& program = *draw.VertexShader.TemporalProgram;
+                const DrawUniformReads reads = UniformReadsByDraw(draw);
+                const uint64_t directOnly0 = reads.Direct[0] & ~reads.Indexed[0];
+                constexpr uint64_t kCameraRowMaskHigh = ((uint64_t{1} << 7U) - 1ULL) << (0x56U - 64U);
+                const uint64_t particleBases = CollectParticleMatrixBases(draw);
+                const int particleReject = gParticleReject;
+                std::fprintf(unmatchedDump,
+                             "  particles enabled=%d world_projection=%d c0_c3_direct=%d c32_c34_indexed=%d "
+                             "camera_rows=%d c3_pattern=%d vertices_ok=%d bases=%llx reject=%d direct0=%016llx "
+                             "indexed0=%016llx vertex_reads0=%016llx\n",
+                             CarryParticlesEnabled() && gNw4cViewMatrixUniforms.load(std::memory_order_relaxed) ? 1 : 0,
+                             program.UsesWorldProjectionRows ? 1 : 0,
+                             (directOnly0 & 0xFULL) == 0xFULL ? 1 : 0,
+                             ((reads.Indexed[0] >> 32U) & 0x7ULL) == 0x7ULL ? 1 : 0,
+                             (reads.Direct[1] & kCameraRowMaskHigh) != 0ULL ? 1 : 0,
+                             IsPerspectiveParticleProjection(draw.VertexShader.Uniforms.Floats) ? 1 : 0,
+                             draw.VertexCount != 0U && draw.VertexCount <= 1536U && !draw.VertexAttributes.empty() ? 1 : 0,
+                             static_cast<unsigned long long>(particleBases), particleReject,
+                             static_cast<unsigned long long>(reads.Direct[0]),
+                             static_cast<unsigned long long>(reads.Indexed[0]),
+                             static_cast<unsigned long long>((particleReject == 15 || particleReject == 18 || particleReject == 21) ? gParticleRejectReads : 0ULL));
+                const auto& f = draw.VertexShader.Uniforms.Floats;
+                std::fprintf(unmatchedDump, "  c0-c3 %g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g\n",
+                             f[0][0], f[0][1], f[0][2], f[0][3], f[1][0], f[1][1], f[1][2], f[1][3],
+                             f[2][0], f[2][1], f[2][2], f[2][3], f[3][0], f[3][1], f[3][2], f[3][3]);
+            }
             if (!carryLayout && draw.VertexShader.TemporalProgram) {
                 // Which part of the transform layout is missing (the carry itself reads only the
                 // view and projection rows).
@@ -9122,9 +9245,11 @@ bool Sm3dlPicaPreparedVisualTransition::Prepare(
                                         "same_pipeline_free=%zu\n",
                          candidates, sameStructure, sameStructureFree, samePipelineFree);
         }
-        std::fprintf(unmatchedDump, "frame %llu draws=%zu unmatched=%zu previous_unmatched=%zu\n",
+        // camera/candidates: the unpaired-draw carry's camera measurement of the transition before.
+        std::fprintf(unmatchedDump, "frame %llu draws=%zu unmatched=%zu previous_unmatched=%zu camera=%d candidates=%zu votes=%zu/%zu det=%g d00=%g\n",
                      static_cast<unsigned long long>(current.Sequence), current.Draws.size(), unmatched,
-                     mImpl->Matching.UnmatchedPrevious);
+                     mImpl->Matching.UnmatchedPrevious, mImpl->Carry.Camera ? 1 : 0, mImpl->Carry.Candidates.size(),
+                     gCarryVoteBest, gCarryVoters, gCarryDet, gCarryDelta0);
         std::fflush(unmatchedDump);
     }
 
