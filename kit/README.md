@@ -224,6 +224,10 @@ What the kit prints, and what to do:
   album.
 - **One picture of a dark streak** (Mario's shadow running down a wall at some edges) is the
   game's own and shows on the 3DS too.
+- **The game code's translator is new** (December 2026; it makes the build take seconds): it has
+  played the same as the older path in the emulator but not yet on a console. If the game crashes
+  or behaves differently, build again with `WHOLE_AOT_RUST=0` (the older path, about half a minute)
+  and say in the report which of the two you used (the kit prints its "mode:" line).
 - The port has been tested in an emulator and on one console so far: please report anything that
   looks, sounds or plays wrong, with the logs (below).
 
