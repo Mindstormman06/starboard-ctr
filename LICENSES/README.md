@@ -521,8 +521,9 @@ built from `tools/sm3dl/native_a32_runtime/rust_aot/` in this repository
 `manifest.json` names). They link the Rust standard library statically
 (MIT OR Apache-2.0, the Rust Project Developers) and, in the static Linux build,
 musl libc (MIT, Rich Felker et al.); the Rust toolchain's
-`share/doc/rust/COPYRIGHT-library.html` and musl's `COPYRIGHT` must accompany
-the archive.
+`share/doc/rust/COPYRIGHT-library.html` and musl's `COPYRIGHT` (kept here as
+`LICENSES/musl-COPYRIGHT.txt`) accompany the archive in its `LICENSES/third_party/`
+(`kit/build-prebuilt-runtime.sh`, listed in its `manifest.json`).
 
 `tools/sm3dl/native_game_runtime/sm3dl_switch_clocks.cpp` reads clocks through
 the IPC interface of [retronx-team/sys-clk](https://github.com/retronx-team/sys-clk)
