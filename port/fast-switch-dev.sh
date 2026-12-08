@@ -209,7 +209,8 @@ else
   fi
   HOST_ARCH=$(uname -m 2>/dev/null || echo x86_64)
   PLAT_ARGS=()
-  if [ "${KIT_NATIVE_ARM64:-0}" = "1" ] && { [ "$HOST_ARCH" = "arm64" ] || [ "$HOST_ARCH" = "aarch64" ]; }; then
+  # Native ARM64 container by default on ARM hosts (as kit/build.sh since 2026-12-08); KIT_NATIVE_ARM64=0 for the AMD64 one.
+  if [ "${KIT_NATIVE_ARM64:-1}" = "1" ] && { [ "$HOST_ARCH" = "arm64" ] || [ "$HOST_ARCH" = "aarch64" ]; }; then
     IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH-arm64}
     if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" >/dev/null 2>&1; then
       echo "[+$(elapsed)] Building native ARM64 kit container $IMAGE (zero Rosetta)..."
