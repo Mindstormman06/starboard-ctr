@@ -133,13 +133,16 @@ while i < len(opts):
     if max_hot_ov and opt.startswith("--max-hot-functions="):
         i += 1
         continue
+    if opt in ("--asm-no-block-entry-hooks", "--asm-lean-stats"):
+        i += 1
+        continue
     if bundle and opt == "kit/profile/hot-functions.txt":
         out.append(f"{bundle}/hot-functions.txt")
     else:
         out.append(opt)
     i += 1
 if asm_mode != "none":
-    out.extend(["--aarch64-asm-mode", asm_mode])
+    out.extend(["--aarch64-asm-mode", asm_mode, "--asm-no-block-entry-hooks", "--asm-lean-stats"])
 if hot_shards_ov and bundle and asm_mode != "all":
     out.extend(["--hot-shards", hot_shards_ov])
 if max_hot_ov and bundle and asm_mode != "all":
