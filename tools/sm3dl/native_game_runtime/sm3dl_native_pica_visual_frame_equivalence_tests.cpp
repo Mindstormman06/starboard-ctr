@@ -702,6 +702,9 @@ int main(int argc, char** argv) {
     // Nor does it know the last pairing pass for draws left without a partner
     // (B48, on by default since the course sweeps sw84on/sw84off).
     setenv("SM3DL_INTERP_PLACE_FINAL", "0", 1);
+    // Nor the carry of unpaired draws with the camera rows or per particle (B48, on by default since 2026-12-08).
+    setenv("SM3DL_INTERP_CARRY_ROWS", "0", 1);
+    setenv("SM3DL_INTERP_CARRY_PARTICLES", "0", 1);
     if (argc > 1 && std::string_view(argv[1]) == "--bench") {
         const size_t frames = argc > 2 ? static_cast<size_t>(std::strtoul(argv[2], nullptr, 10)) : 300U;
         Bench(200, frames);

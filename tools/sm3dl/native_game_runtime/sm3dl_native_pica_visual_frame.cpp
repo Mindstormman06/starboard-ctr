@@ -8256,7 +8256,9 @@ const Fast::Renderer3ds::PicaVertexTransformLayout* CarryLayout(const Sm3dlPicaV
     return &program->Hooks.Transform;
 }
 
-// config/interp_carry_rows (desktop SM3DL_INTERP_CARRY_ROWS=1; off while it is checked, B48): an
+// config/interp_carry_rows (desktop SM3DL_INTERP_CARRY_ROWS; ON by default since 2026-12-08, B48: the combined sweep
+// of all 136 courses found no new kind of fault and its cost was not measurable; "0" in the file or the variable
+// turns it off): an
 // unpaired draw of the 3D scene whose program has no known model/view/projection layout (the effect
 // system's particle batches: 6 vertices a particle, so a batch's vertex count changes whenever a
 // particle starts or ends and it loses its partner; billboards without normals) is carried with the
@@ -8269,12 +8271,12 @@ bool CarryCameraRowsConfigured() {
         if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_carry_rows", "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
-            return first == '1';
+            return first != '0';
         }
-        return false;
+        return true;
 #else
         const char* value = std::getenv("SM3DL_INTERP_CARRY_ROWS");
-        return value != nullptr && value[0] == '1';
+        return value == nullptr || value[0] != '0';
 #endif
     }();
     return enabled;
@@ -8286,7 +8288,8 @@ bool CarryCameraRowsEnabled() {
     return CarryCameraRowsConfigured();
 }
 
-// config/interp_carry_particles (desktop SM3DL_INTERP_CARRY_PARTICLES=1; off by default, B48):
+// config/interp_carry_particles (desktop SM3DL_INTERP_CARRY_PARTICLES; ON by default since 2026-12-08, B48, with the
+// camera-row carry; "0" turns it off):
 // particle programs without the title's camera rows (c86-c92) store a perspective projection in
 // c0-c3 and per-particle view-space 3x4 matrices in c32+a0, c33+a0, c34+a0. Discover the exact
 // matrix bases reached by the batch's vertices via the CPU vertex evaluator and left-multiply
@@ -8297,12 +8300,12 @@ bool CarryParticlesConfigured() {
         if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_carry_particles", "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
-            return first == '1';
+            return first != '0';
         }
-        return false;
+        return true;
 #else
         const char* value = std::getenv("SM3DL_INTERP_CARRY_PARTICLES");
-        return value != nullptr && value[0] == '1';
+        return value == nullptr || value[0] != '0';
 #endif
     }();
     return enabled;
@@ -10479,6 +10482,15 @@ bool Sm3dlPicaVisualContinuityTracker::RestoreState(
     }
     mAcceptedDeltas = std::move(state.AcceptedDeltas);
     return true;
+}
+
+// Effective state of the B48 carry switches (overrides included), for the perf log.
+bool Sm3dlPicaVisualCarryCameraRowsEnabled() {
+    return CarryCameraRowsEnabled();
+}
+
+bool Sm3dlPicaVisualCarryParticlesEnabled() {
+    return CarryParticlesEnabled();
 }
 
 } // namespace Sm3dlNativeGame

@@ -209,6 +209,10 @@ bool Sm3dlPicaVisualRigidMatrixBlendEnabled();
 void SetSm3dlPicaVisualRigidMatrixBlendOverride(int mode) noexcept;
 void SetSm3dlPicaVisualCarryCameraRowsOverride(int mode) noexcept;
 void SetSm3dlPicaVisualCarryParticlesOverride(int mode) noexcept;
+// B48 carry of unpaired draws (config/interp_carry_rows, config/interp_carry_particles; on by default, "0" turns each
+// off): the effective state, overrides included, for the perf log.
+bool Sm3dlPicaVisualCarryCameraRowsEnabled();
+bool Sm3dlPicaVisualCarryParticlesEnabled();
 
 bool AreSm3dlPicaVisualDrawsCompatible(const Sm3dlPicaVulkanDrawPlan& previous,
                                        const Sm3dlPicaVulkanDrawPlan& current);
