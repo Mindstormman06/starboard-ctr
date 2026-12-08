@@ -7,12 +7,17 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 DUMP=$1; OUT=${2%/}; OUT=${OUT:-/}; JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
 ASM_MODE_ENV=${WHOLE_AOT_ASM_MODE:-}
-PGO_DEFAULT_ASM_MODE="none"
+# The default is the fastest build that keeps the full build's game speed (the owner's rule, 2026-12-08): all game
+# code as direct AArch64 assembly, about a minute, no profile download. Measured in the emulator with warm
+# translation caches against the full -O3 + PGO build (docs/STATUS.md). none (full C++, ~20 min) and cold (the
+# profile's hot code as C++, ~10 min) stay available; a profile.json that names a mode still sets it.
+KIT_DEFAULT_ASM_MODE="all"
+PGO_DEFAULT_ASM_MODE=""
 if [ -f "$REPO/kit/profile/profile.json" ]; then
   PGO_DEFAULT_ASM_MODE=$(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
 import json, sys
 opts = json.load(open(sys.argv[1], encoding="utf-8")).get("generator_options", [])
-mode = "none"
+mode = ""
 for i, opt in enumerate(opts):
     if opt == "--aarch64-asm-mode" and i + 1 < len(opts):
         mode = str(opts[i + 1])
@@ -22,7 +27,7 @@ print(mode)
 PY
   )
 fi
-ASM_MODE=${ASM_MODE_ENV:-$PGO_DEFAULT_ASM_MODE}
+ASM_MODE=${ASM_MODE_ENV:-${PGO_DEFAULT_ASM_MODE:-$KIT_DEFAULT_ASM_MODE}}
 case "$ASM_MODE" in
   none|cold|all) ;;
   *) echo "unsupported WHOLE_AOT_ASM_MODE=$ASM_MODE (expected none, cold, or all)" >&2; exit 2 ;;

@@ -54,16 +54,19 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
 - **The first time only:** devkitPro's toolchain and the build container are downloaded and
   prepared (about 1 GB; a few minutes on a fast connection).
-- **The build:** reading the dump, finding the game's functions and translating them take about
-  35 seconds; most of the rest is compiling the translated game code, about 3,300 CPU-seconds
-  (measured on a laptop: 12 minutes with 5 parallel jobs): roughly 15 minutes with 4 jobs, 8 with
-  8, 5 with 16 and 4 with 32 (the longest single file takes about 2.5 minutes). The code the
-  profile's training run never reached is compiled at a quicker optimisation level;
-  `WHOLE_AOT_COLD_OPT_LEVEL=none` compiles all of it fully (about 6,200 CPU-seconds: 20 minutes with
-  5 jobs). The kit runs one job per CPU thread but at most one per 1.5 GB of memory, so a machine
-  with 8 GB of memory runs about 4 to 5 jobs whatever its number of threads. The port's own part is
-  downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release has it) add about
-  a third.
+- **The build:** about one minute on a laptop (55 to 62 seconds with 5 parallel jobs): reading the dump,
+  finding the game's functions, translating them directly to AArch64 assembly and assembling them.
+  This is the default because it runs the game as fast as the slow full build (measured in the
+  emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
+  port's own part is downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release
+  has it) add the runtime's compile time (about a third of the old full build).
+- **Slower options (same game, compiled through GCC):** `WHOLE_AOT_ASM_MODE=cold` compiles the code
+  the profile's training run reached as C++ with profile-guided optimisation and assembles the rest
+  (about 10 minutes with 5 jobs on a laptop); `WHOLE_AOT_ASM_MODE=none` compiles all of it as C++
+  (about 3,300 CPU-seconds: 12 minutes with 5 jobs, roughly 15 with 4, 8 with 8, 5 with 16; with
+  `WHOLE_AOT_COLD_OPT_LEVEL=none` about 6,200 CPU-seconds, 20 minutes with 5 jobs). These two
+  download the profile archive. The kit runs one job per CPU thread but at most one per 1.5 GB of
+  memory, so a machine with 8 GB of memory runs about 4 to 5 jobs whatever its number of threads.
 - **Updates:** the kit keeps its work folder (`out/.work`); a newer version of this repository
   recompiles only what changed, often a few minutes.
 
@@ -75,15 +78,16 @@ open-source dependency sources, about 1 GB total), and:
 
 1. reads your dump and checks its version;
 2. finds the game's functions in its executable;
-3. translates them to C++ in parallel and checks that the translation matches the verified
+3. translates them in parallel directly to AArch64 assembly (the default), or with
+   `WHOLE_AOT_ASM_MODE=cold`/`none` to C++, checking that the translation matches the verified
    profile-guided optimisation (PGO) archive referenced by `kit/profile/profile.json` (GCC branch
-   counts and hot-function addresses from a training run; no game code or assets; without it the
-   game code runs roughly half as fast);
+   counts and hot-function addresses from a training run; no game code or assets; the C++ builds
+   without it run the game code roughly half as fast);
 4. fetches and verifies the prebuilt Switch runtime archive (`kit/prebuilt.json`, built without any
    game files) — or builds the runtime and shader compiler (UAM) from the baked dependency sources
    automatically if `NO_PREBUILT=1` is set or no matching release archive is available;
 5. configures and
-6. compiles the translated game code and links `sm3dl.nro`;
+6. assembles (or compiles) the translated game code and links `sm3dl.nro`;
 7. creates the SD card folder in `out/sd/switch/sm3dl/`.
 
 Copy `out/sd/switch` to your SD card's `switch` folder and start the game from the Homebrew
@@ -97,13 +101,14 @@ Menu (see "Playing").
   UAM from source inside the container (works offline once the container image is built).
 - `KIT_ALLOW_NO_PROFILE=1` — continue without the PGO profile if you are experimenting with an
   unmatched translation (game code will run significantly slower).
-- `WHOLE_AOT_COLD_OPT_LEVEL=Og|O1|Os|O0|none` — optimisation level used for cold (unprofiled)
-  shards while keeping hot shards at `-O3` with PGO (defaults to `Og`; set `none` to compile all
-  shards at `-O3`).
-- `WHOLE_AOT_ASM_MODE=none|cold|all` — experimental fast-build option that assembles cold shards
-  (`cold`, keeping profiled hot shards at `-O3` with PGO) or all shards (`all`) directly as
-  AArch64 assembly (`.S`) instead of compiling them through GCC (defaults to the profile's mode,
-  currently `none`; **not yet benchmarked on the full game on Switch hardware**).
+- `WHOLE_AOT_COLD_OPT_LEVEL=Og|O1|Os|O0|none` — with `WHOLE_AOT_ASM_MODE=none`: optimisation level
+  used for cold (unprofiled) shards while keeping hot shards at `-O3` with PGO (defaults to `Og`;
+  set `none` to compile all shards at `-O3`).
+- `WHOLE_AOT_ASM_MODE=all|cold|none` — how the game code is built. `all` (the default): every game
+  function as direct AArch64 assembly (`.S`), about a minute, no profile download. `cold`: the
+  profile's hot functions as C++ at `-O3` with PGO, the rest as `.S` (about 10 minutes). `none`: all
+  game code as C++ (12 to 20 minutes, see `WHOLE_AOT_COLD_OPT_LEVEL`). The default is always the
+  fastest build that runs the game as fast as the full C++ build; the others stay for comparison.
 - `SEND_TO=<SWITCH_IP>` — after a successful build, send `sm3dl.nro` directly to the Homebrew
   Menu's network loader over Wi-Fi (`SEND_TO=auto` on Linux uses UDP discovery; see below).
 
@@ -188,8 +193,8 @@ What the kit prints, and what to do:
   the `.3ds`, `.cci`, `.cia` or `.cxi` inside.
 - **"this copy of the game is ..., which is not supported yet"**: only the release named in
   `supported.json` works for now.
-- **"Could not download PGO profile archive"**: check the internet connection and run the same
-  command again; the kit keeps what it already did.
+- **"Could not download PGO profile archive"** (only with `WHOLE_AOT_ASM_MODE=cold` or `none`): check
+  the internet connection and run the same command again; the kit keeps what it already did.
 - **"profile: made with GCC ..., but this toolchain has GCC ..."**: devkitPro updated its
   compiler after this version of the repository; get the newest version of the repository. With
   `KIT_ALLOW_NO_PROFILE=1` the build works, but the game code runs about half as fast.

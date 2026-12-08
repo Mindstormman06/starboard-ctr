@@ -1865,6 +1865,32 @@ class PluginModeTests(unittest.TestCase):
             ):
                 self.assertNotIn(stripped, argv_nobundle)
 
+            # A profile.json that names no mode (the real one) gives the kit's default, all .S (the owner's rule of
+            # 2026-12-08: the fastest build that keeps the full build's game speed), and no profile fetch.
+            (fake_repo / "kit" / "profile" / "profile.json").write_text(
+                json.dumps({"generator_options": ["--shards", "256", "--hot-functions", "kit/profile/hot-functions.txt",
+                                                  "--hot-shards", "16"]}),
+                encoding="utf-8",
+            )
+            fetch_log = tmp / "fetch_called"
+            (fake_repo / "kit" / "fetch-release-files.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                f"echo \"$1\" >> {str(fetch_log)!r}\n"
+                "printf '%s' \"${FAKE_BUNDLE:-}\" > \"$4\"\n",
+                encoding="utf-8",
+            )
+            argv_kitdef = run_gen("kit_default", {"FAKE_BUNDLE": str(bundle_dir)})
+            self.assertEqual(argv_kitdef.count("--aarch64-asm-mode"), 1, argv_kitdef)
+            self.assertEqual(argv_kitdef[argv_kitdef.index("--aarch64-asm-mode") + 1], "all")
+            for stripped in ("--hot-functions", "--hot-shards", "--max-hot-functions"):
+                self.assertNotIn(stripped, argv_kitdef)
+            self.assertNotIn("profile", fetch_log.read_text(encoding="utf-8") if fetch_log.exists() else "")
+            # An explicit WHOLE_AOT_ASM_MODE=none still gives the full C++ build with the profile.
+            argv_none = run_gen("kit_none", {"FAKE_BUNDLE": str(bundle_dir), "WHOLE_AOT_ASM_MODE": "none"})
+            self.assertNotIn("--aarch64-asm-mode", argv_none)
+            self.assertEqual(argv_none[argv_none.index("--hot-functions") + 1], f"{bundle_dir}/hot-functions.txt")
+
 
 if __name__ == "__main__":
     unittest.main()
