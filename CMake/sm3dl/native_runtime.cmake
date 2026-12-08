@@ -105,13 +105,13 @@ set_property(CACHE SM3DL_WHOLE_AOT_SHARD_STRATEGY PROPERTY STRINGS
 # shards 003 e 007), então os .gcda valem com ou sem ele. No build
 # "generate" pode marcar todas as gigantes (não afeta o binário final). No
 # "use", -fprofile-partial-training otimiza para velocidade as funções que a
-# coleta não executou, então marque só as frias da coleta: gere a lista com
-# whole_aot_hot_from_gcda.py a partir dos .gcda e passe-a em
-# SM3DL_WHOLE_AOT_HOT_FUNCTIONS (as funções executadas saem byte a byte iguais).
+# coleta não executou, então marque só as frias da coleta: passe a lista de
+# funções quentes em SM3DL_WHOLE_AOT_HOT_FUNCTIONS (as funções executadas saem
+# byte a byte iguais).
 set(SM3DL_WHOLE_AOT_GIANT_FUNCTION_INSTRUCTIONS "0" CACHE STRING
     "Marca funções com >= N instruções guest (exceto as quentes) sem sched1/gcse-after-reload; 0 desliga")
 set(SM3DL_WHOLE_AOT_HOT_FUNCTIONS "" CACHE FILEPATH
-    "Lista de funções quentes (whole_aot_hot_functions.py ou whole_aot_hot_from_gcda.py) que nunca perdem otimizações")
+    "Lista opcional de funções quentes que nunca perdem otimizações")
 set(SM3DL_WHOLE_AOT_GCSE_MEMORY_KB "" CACHE STRING
     "--param=max-gcse-memory para os shards (GCC); só funções gigantes pulam o PRE do RTL; vazio = padrão do GCC")
 set(SM3DL_WHOLE_AOT_COLD_OPT_LEVEL "" CACHE STRING
@@ -908,7 +908,7 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
         endif()
         if (SM3DL_REGENERATE_WHOLE_AOT)
             option(SM3DL_WHOLE_AOT_RUST_CPP
-                "Use Rust sm3dl-aot-gen --emit-cpp for whole-AOT C++ shard regeneration" OFF)
+                "Use Rust sm3dl-aot-gen --emit-cpp for whole-AOT C++ shard regeneration" ON)
             set(SM3DL_AOT_GEN_BIN "" CACHE FILEPATH
                 "Optional explicit path to sm3dl-aot-gen binary")
             set(_sm3dl_rust_aot_cpp_exe "")
@@ -921,6 +921,7 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                     "/opt/sm3dl-aot/sm3dl-aot-gen"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/aarch64-unknown-linux-musl/release/sm3dl-aot-gen"
                 )
                 foreach(_sm3dl_ag_cand IN LISTS _sm3dl_aot_gen_candidates)
                     if (_sm3dl_ag_cand AND EXISTS "${_sm3dl_ag_cand}")
@@ -953,7 +954,7 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
             set(_sm3dl_whole_aot_generation_stamp
                 "${SM3DL_WHOLE_AOT_GENERATED_DIR}/generation.stamp")
             if (_sm3dl_rust_aot_cpp_exe)
-                message(STATUS "Whole-AOT C++ shard regeneration: Rust (${_sm3dl_rust_aot_cpp_exe} --emit-cpp)")
+                message(STATUS "Whole-AOT C++ shard regeneration: Rust (${_sm3dl_rust_aot_cpp_exe} --emit-cpp; pass -DSM3DL_WHOLE_AOT_RUST_CPP=OFF for Python fallback)")
                 add_custom_command(
                     OUTPUT "${_sm3dl_whole_aot_generation_stamp}"
                     COMMAND "${_sm3dl_rust_aot_cpp_exe}"
@@ -976,6 +977,7 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                     COMMENT "Regenerating whole-AOT C++ shards with Rust sm3dl-aot-gen --emit-cpp"
                     VERBATIM)
             else()
+                message(STATUS "Whole-AOT C++ shard regeneration: Python fallback (SM3DL_WHOLE_AOT_RUST_CPP=${SM3DL_WHOLE_AOT_RUST_CPP})")
                 find_package(Python3 REQUIRED COMPONENTS Interpreter)
                 add_custom_command(
                     OUTPUT "${_sm3dl_whole_aot_generation_stamp}"
