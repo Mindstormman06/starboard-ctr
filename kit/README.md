@@ -54,8 +54,9 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
 
 - **The first time only:** devkitPro's toolchain and the build container are downloaded and
   prepared (about 1 GB; a few minutes on a fast connection).
-- **The build:** about one minute on a laptop (55 to 62 seconds with 5 parallel jobs): reading the dump,
-  finding the game's functions, translating them directly to AArch64 assembly and assembling them.
+- **The build:** about 30 seconds on a laptop (31 seconds with 5 parallel jobs): reading the dump,
+  finding the game's functions, translating them directly to AArch64 assembly and assembling them;
+  everything of the port itself comes precompiled with the downloaded runtime.
   This is the default because it runs the game as fast as the slow full build (measured in the
   emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
   port's own part is downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release
