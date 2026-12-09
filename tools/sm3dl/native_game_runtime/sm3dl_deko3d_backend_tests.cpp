@@ -31,62 +31,26 @@ void Require(bool condition, const char *message) {
 
 void TestCompileOrder() {
   // B50: which queued compile the console's compile thread takes next.
-  using Fast::Deko3d::PickCompileJob;
-  using Fast::Deko3d::ShaderStage;
   struct Job {
     uint64_t Key = 0;
     bool Blocking = false;
-    ShaderStage Stage = ShaderStage::Fragment;
   };
-  std::deque<Job> jobs{{1, false, ShaderStage::Fragment},
-                       {2, false, ShaderStage::Fragment},
-                       {3, false, ShaderStage::Fragment}};
+  using Fast::Deko3d::PickCompileJob;
+  std::deque<Job> jobs{{1, false}, {2, false}, {3, false}};
   std::unordered_map<uint64_t, uint32_t> awaited{{2, 5}, {3, 9}};
   Require(PickCompileJob(jobs, awaited, false)->Key == 1, "compile order: first in, first out without the switch");
   Require(PickCompileJob(jobs, awaited, true)->Key == 3, "compile order: the most awaited stage first");
   awaited[2] = 9;
   Require(PickCompileJob(jobs, awaited, true)->Key == 2, "compile order: the earliest on a tie");
-  jobs.push_front({7, true, ShaderStage::Fragment});
+  jobs.push_front({7, true});
   Require(PickCompileJob(jobs, awaited, true)->Key == 7, "compile order: a blocking request first");
   jobs.pop_front();
-  jobs.push_back({8, true, ShaderStage::Fragment});
+  jobs.push_back({8, true});
   Require(PickCompileJob(jobs, awaited, true)->Key == 8, "compile order: a blocking request anywhere in the queue first");
-  std::deque<Job> unseen{{4, false, ShaderStage::Fragment}, {5, false, ShaderStage::Fragment}};
+  std::deque<Job> unseen{{4, false}, {5, false}};
   Require(PickCompileJob(unseen, {}, true)->Key == 4, "compile order: no counts yet: the first");
   std::deque<Job> empty;
   Require(PickCompileJob(empty, awaited, true) == empty.end(), "compile order: an empty queue");
-
-  // B50 step 2: vertexFirst (config/shader_compile_vertex=skip) compiles any pending
-  // vertex stage before any fragment stage regardless of awaited counts.
-  std::deque<Job> mixed{
-      {10, false, ShaderStage::Fragment},
-      {20, false, ShaderStage::Vertex},
-      {21, false, ShaderStage::Vertex},
-      {11, false, ShaderStage::Fragment},
-  };
-  std::unordered_map<uint64_t, uint32_t> mixedAwaited{{10, 500}, {11, 900}, {20, 0}, {21, 0}};
-  Require(PickCompileJob(mixed, mixedAwaited, true, false)->Key == 11,
-          "compile order: without vertexFirst, heavily awaited fragment still wins");
-  Require(PickCompileJob(mixed, mixedAwaited, true, true)->Key == 20,
-          "compile order: with vertexFirst, earliest vertex beats heavily awaited fragments even at 0 awaited");
-  mixedAwaited[21] = 4;
-  Require(PickCompileJob(mixed, mixedAwaited, true, true)->Key == 21,
-          "compile order: with vertexFirst + mostAwaited, most awaited vertex wins");
-  mixedAwaited[20] = 4;
-  Require(PickCompileJob(mixed, mixedAwaited, true, true)->Key == 20,
-          "compile order: with vertexFirst, earliest vertex wins on a tie");
-  Require(PickCompileJob(mixed, mixedAwaited, false, true)->Key == 20,
-          "compile order: with vertexFirst + fifo, earliest vertex still beats earlier fragment");
-  mixed.push_back({99, true, ShaderStage::Fragment});
-  Require(PickCompileJob(mixed, mixedAwaited, true, true)->Key == 99,
-          "compile order: blocking fragment still beats non-blocking vertex");
-  mixed.pop_back();
-  // When no vertex stages remain, falls back cleanly to most-awaited fragment.
-  std::deque<Job> fragsOnly{{10, false, ShaderStage::Fragment}, {11, false, ShaderStage::Fragment}};
-  Require(PickCompileJob(fragsOnly, mixedAwaited, true, true)->Key == 11,
-          "compile order: with vertexFirst and no pending vertices, most awaited fragment wins");
-  Require(PickCompileJob(empty, mixedAwaited, true, true) == empty.end(),
-          "compile order: empty queue with vertexFirst");
 }
 
 void TestRendererConfigSelection() {

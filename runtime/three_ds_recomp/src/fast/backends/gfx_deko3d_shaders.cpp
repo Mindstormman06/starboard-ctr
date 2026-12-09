@@ -32,7 +32,6 @@ constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/shadercache/failed
 constexpr const char* kCompiledDirectory = "sdmc:/switch/sm3dl/shadercache/compiled";
 constexpr const char* kCompileSwitchPath = "sdmc:/switch/sm3dl/config/shader_compile";
 constexpr const char* kCompileOrderPath = "sdmc:/switch/sm3dl/config/shader_compile_order";
-constexpr const char* kCompileVertexPath = "sdmc:/switch/sm3dl/config/shader_compile_vertex";
 
 std::string CompiledPath(uint64_t key) {
     char name[40];
@@ -166,13 +165,7 @@ bool ShaderStore::Init(Device& device) {
         order >> word;
         mCompileMostAwaitedFirst = !(word == "fifo" || word == "0");
     }
-    if (std::ifstream vertexMode(kCompileVertexPath); vertexMode) {
-        std::string word;
-        vertexMode >> word;
-        mCompileVertexFirst = (word == "skip");
-    }
-    Log("shaders: compile order %s%s", mCompileMostAwaitedFirst ? "most awaited first" : "first in, first out",
-        mCompileVertexFirst ? " (vertex stages first)" : "");
+    Log("shaders: compile order %s", mCompileMostAwaitedFirst ? "most awaited first" : "first in, first out");
     if (mCompileEnabled) {
         std::error_code error;
         std::filesystem::create_directories(kCompiledDirectory, error);
@@ -409,7 +402,7 @@ void ShaderStore::CompileWorker() {
             std::unique_lock lock(mJobMutex);
             mJobReady.wait(lock, [this] { return mStopWorker || !mJobs.empty(); });
             if (mStopWorker) return;
-            const auto pick = PickCompileJob(mJobs, mAwaited, mCompileMostAwaitedFirst, mCompileVertexFirst);
+            const auto pick = PickCompileJob(mJobs, mAwaited, mCompileMostAwaitedFirst);
             job = std::move(*pick);
             mJobs.erase(pick);
             mAwaited.erase(job.Key);
