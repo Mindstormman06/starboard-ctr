@@ -160,6 +160,37 @@ fi
 
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
+NRO_DIR=$(dirname "$NRO_PATH")
+NRO_NAME=$(basename "$NRO_PATH")
+NXLINK_ARGS=(-p "$REMOTE_PATH" -r "$RETRIES")
+if [ -n "$SWITCH_IP" ]; then
+  NXLINK_ARGS=(-a "$SWITCH_IP" "${NXLINK_ARGS[@]}")
+fi
+
+# Prefer native host nxlink if devkitPro is installed locally (zero container startup,
+# and UDP auto-discovery works natively on macOS/Linux without VM NAT issues).
+NATIVE_NXLINK=""
+if [ "${USE_CONTAINER:-0}" != "1" ]; then
+  for cand in \
+    "${DEVKITPRO:+${DEVKITPRO}/tools/bin/nxlink}" \
+    /opt/devkitpro/tools/bin/nxlink \
+    "$(command -v nxlink 2>/dev/null || true)"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+      NATIVE_NXLINK="$cand"
+      break
+    fi
+  done
+fi
+
+if [ -n "$NATIVE_NXLINK" ]; then
+  echo "Sending $NRO_PATH -> sdmc:/switch/$REMOTE_PATH (via native $NATIVE_NXLINK)"
+  echo "  Make sure Homebrew Menu NetLoader (press Y) is open on your Switch."
+  echo "  Note: sdmc:/switch/sm3dl/ must already exist on the SD card from an initial copy."
+  echo "  Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops"
+  echo "           (saves, settings, and compiled shaders stay safe; re-send or copy via SD card if interrupted)."
+  exec "$NATIVE_NXLINK" "${NXLINK_ARGS[@]}" "$NRO_PATH"
+fi
+
 C=""
 USERNS=""
 pick_engine() {
@@ -204,25 +235,37 @@ if command -v sha256sum > /dev/null; then
 else
   KIT_HASH=$(cat "$KIT/Containerfile" "$KIT/fetch-deps.sh" | shasum -a 256 | cut -c1-12)
 fi
-IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
+
+HOST_ARCH=$(uname -m 2>/dev/null || echo x86_64)
+PLAT_ARGS=()
+if [ -n "${IMAGE:-}" ]; then
+  case "$HOST_ARCH" in
+    x86_64|amd64) ;;
+    *)
+      case "$IMAGE" in
+        *-arm64) ;;
+        *) PLAT_ARGS=(--platform linux/amd64) ;;
+      esac
+      ;;
+  esac
+elif { [ "$HOST_ARCH" = "arm64" ] || [ "$HOST_ARCH" = "aarch64" ]; } && \
+     [ "${KIT_NATIVE_ARM64:-1}" = "1" ] && \
+     "$C" image inspect "sm3dl-kit:2-$KIT_HASH-arm64" > /dev/null 2>&1; then
+  IMAGE="sm3dl-kit:2-$KIT_HASH-arm64"
+else
+  IMAGE="sm3dl-kit:2-$KIT_HASH"
+  case "$HOST_ARCH" in
+    x86_64|amd64) ;;
+    *) PLAT_ARGS=(--platform linux/amd64) ;;
+  esac
+fi
 
 if ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
   echo "the kit container image ($IMAGE) is not built yet; run kit/build.sh first" >&2
   exit 2
 fi
 
-PLAT_ARGS=()
-case "$(uname -m 2>/dev/null || echo x86_64)" in
-  x86_64|amd64) ;;
-  *) PLAT_ARGS=(--platform linux/amd64) ;;
-esac
-
-NRO_DIR=$(dirname "$NRO_PATH")
-NRO_NAME=$(basename "$NRO_PATH")
-NXLINK_ARGS=(-p "$REMOTE_PATH" -r "$RETRIES")
-if [ -n "$SWITCH_IP" ]; then
-  NXLINK_ARGS=(-a "$SWITCH_IP" "${NXLINK_ARGS[@]}")
-elif [ "$(uname -s 2>/dev/null || echo Linux)" != "Linux" ]; then
+if [ -z "$SWITCH_IP" ] && [ "$(uname -s 2>/dev/null || echo Linux)" != "Linux" ]; then
   echo "Note: UDP auto-discovery often cannot cross Docker/Podman's VM on macOS/Windows;" >&2
   echo "      pass your Switch's IP from NetLoader if discovery times out (e.g. kit/send.sh out 192.168.1.50)." >&2
 fi

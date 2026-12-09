@@ -1570,6 +1570,59 @@ esac
             )
             self.assertNotEqual(r_missing.returncode, 0)
 
+    def test_send_sh_native_nxlink_and_arm64_image(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            bin_dir, log_file = self._make_mock_bin(tmp, inspect_rc=0)
+            out_dir = tmp / "out"
+            nro_dir = out_dir / "sd" / "switch" / "sm3dl"
+            nro_dir.mkdir(parents=True)
+            nro_path = nro_dir / "sm3dl.nro"
+            nro_path.write_bytes(b"NRO0")
+
+            # 1. Native host nxlink under DEVKITPRO runs directly without container
+            fake_dkp = tmp / "dkp"
+            (fake_dkp / "tools" / "bin").mkdir(parents=True)
+            nxlink_log = tmp / "nxlink.log"
+            nxlink_bin = fake_dkp / "tools" / "bin" / "nxlink"
+            nxlink_bin.write_text(f"#!/usr/bin/env bash\necho \"$*\" >> {nxlink_log}\n", encoding="utf-8")
+            nxlink_bin.chmod(0o755)
+            env_native = {"PATH": str(bin_dir), "HOME": str(tmp), "DEVKITPRO": str(fake_dkp)}
+            r_native = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), str(out_dir), "192.168.1.99"],
+                env=env_native,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_native.returncode, 0, r_native.stderr + r_native.stdout)
+            self.assertIn(f"-a 192.168.1.99 -p sm3dl/sm3dl.nro -r 10 {nro_path.resolve()}", nxlink_log.read_text(encoding="utf-8"))
+            self.assertFalse(log_file.exists(), "container should not be invoked when native nxlink is present")
+
+            # 2. On arm64 host (simulated via uname stub), USE_CONTAINER=1 picks sm3dl-kit:2-<hash>-arm64 without --platform
+            arm_bin = tmp / "arm_bin"
+            arm_bin.mkdir()
+            uname_stub = arm_bin / "uname"
+            uname_stub.write_text("#!/usr/bin/env bash\nif [ \"$1\" = \"-m\" ]; then echo arm64; else echo Darwin; fi\n", encoding="utf-8")
+            uname_stub.chmod(0o755)
+            env_arm = {
+                "PATH": f"{arm_bin}:{bin_dir}",
+                "HOME": str(tmp),
+                "DEVKITPRO": str(fake_dkp),
+                "USE_CONTAINER": "1",
+            }
+            r_arm = subprocess.run(
+                ["bash", str(KIT_DIR / "send.sh"), str(out_dir), "192.168.1.88"],
+                env=env_arm,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_arm.returncode, 0, r_arm.stderr + r_arm.stdout)
+            run_arm = [c for c in log_file.read_text(encoding="utf-8").splitlines() if c.startswith("run ")][-1]
+            self.assertIn("-arm64", run_arm)
+            self.assertNotIn("--platform linux/amd64", run_arm)
+
     def test_build_sh_send_to_triggers_send_sh_after_build(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
