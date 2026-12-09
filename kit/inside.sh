@@ -8,9 +8,8 @@ DUMP=$1; OUT=${2%/}; OUT=${OUT:-/}; JOBS=${JOBS:-$(nproc)}
 DEPS=${SM3DL_DEPS_DIR:-/opt/sm3dl-deps}
 ASM_MODE_ENV=${WHOLE_AOT_ASM_MODE:-}
 # The default is the fastest build that keeps the full build's game speed (the owner's rule, 2026-12-08): all game
-# code as direct AArch64 assembly, about a minute, no profile download. Measured in the emulator with warm
-# translation caches against the full -O3 + PGO build (docs/STATUS.md). none (full C++, ~20 min) and cold (the
-# profile's hot code as C++, ~10 min) stay available; a profile.json that names a mode still sets it.
+# code compiled directly to AArch64 ELF64 object files by the Rust translator (sm3dl-aot-gen), no profile download.
+# WHOLE_AOT_ASM_MODE=none emits portable C++ shards via sm3dl-aot-gen --emit-cpp.
 KIT_DEFAULT_ASM_MODE="all"
 PROFILE_ASM_MODE=""
 if [ -f "$REPO/kit/profile/profile.json" ]; then
@@ -27,13 +26,12 @@ print(mode)
 PY
   )
 fi
-# PGO_DEFAULT_ASM_MODE is the mode of the profile's training build (none when profile.json names no mode); the
-# cold-mode profile check below depends on it. The build's own mode defaults to the kit default.
+# PGO_DEFAULT_ASM_MODE is the mode of the profile's training build (none when profile.json names no mode).
 PGO_DEFAULT_ASM_MODE=${PROFILE_ASM_MODE:-none}
 ASM_MODE=${ASM_MODE_ENV:-${PROFILE_ASM_MODE:-$KIT_DEFAULT_ASM_MODE}}
 case "$ASM_MODE" in
-  none|cold|all) ;;
-  *) echo "unsupported WHOLE_AOT_ASM_MODE=$ASM_MODE (expected none, cold, or all)" >&2; exit 2 ;;
+  none|all) ;;
+  *) echo "unsupported WHOLE_AOT_ASM_MODE=$ASM_MODE (expected all or none)" >&2; exit 2 ;;
 esac
 HOT_SHARDS_OVERRIDE=${WHOLE_AOT_HOT_SHARDS:-}
 MAX_HOT_FNS_OVERRIDE=${WHOLE_AOT_MAX_HOT_FUNCTIONS:-}
@@ -116,8 +114,8 @@ case "${SM3DL_AOT_SAMPLE_PROFILE:-}" in
   1|true|TRUE|yes|YES|on|ON) _want_sample_profile=1 ;;
 esac
 HOST_AOT_VALID=0
-if [ -n "${SM3DL_HOST_AOT_CODE_SHA256:-}" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
-   [ "$ASM_MODE" = "all" ] && [ "${ASM_DEBUG:-}" != "1" ] && \
+if [ -n "${SM3DL_HOST_AOT_CODE_SHA256:-}" ] && \
+   [ "$ASM_MODE" = "all" ] && \
    [ -f "$W/cpp/sm3dl_whole_aot_generated.cpp" ] && [ -f "$W/cpp/sm3dl_whole_aot_shard_00.o" ]; then
   _code_sha=$(sha256sum "$W/game/code.bin" | awk '{print $1}')
   if [ "$_code_sha" = "$SM3DL_HOST_AOT_CODE_SHA256" ]; then
@@ -125,40 +123,35 @@ if [ -n "${SM3DL_HOST_AOT_CODE_SHA256:-}" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ]
   fi
 fi
 
-# Optional zero-dependency Rust AOT compiler (Crate 2 discover + Crate 3 direct ELF64 .o).
-# Enabled by default when a runnable sm3dl-aot-gen binary is present and ASM_MODE=all
-# (WHOLE_AOT_RUST=0 or ASM_DEBUG=1 cleanly falls back to the Python .S path).
+# Zero-dependency Rust AOT compiler (Crate 2 discover + Crate 3 direct ELF64 .o or --emit-cpp).
 RUST_AOT_GEN=""
-if [ "$HOST_AOT_VALID" = "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && [ "$ASM_MODE" = "all" ] && [ "${ASM_DEBUG:-}" != "1" ]; then
+if [ "$HOST_AOT_VALID" = "0" ]; then
   for _cand in \
     "${SM3DL_AOT_GEN:-}" \
     /opt/sm3dl-aot/sm3dl-aot-gen \
     "${PREBUILT:+$PREBUILT/bin/sm3dl-aot-gen}" \
     "$A32/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen" \
+    "$A32/rust_aot/target/aarch64-unknown-linux-musl/release/sm3dl-aot-gen" \
     "$A32/rust_aot/target/release/sm3dl-aot-gen"; do
     if [ -n "$_cand" ] && [ -x "$_cand" ] && _cand_help=$("$_cand" --help 2>&1); then
       if [ "$_want_sample_profile" = "1" ] && ! printf '%s\n' "$_cand_help" | grep -Fq -- '--aot-sample-profile'; then
+        continue
+      fi
+      if [ "$ASM_MODE" = "none" ] && ! printf '%s\n' "$_cand_help" | grep -Fq -- '--emit-cpp'; then
         continue
       fi
       RUST_AOT_GEN="$_cand"
       break
     fi
   done
-fi
-
-RUST_DISCOVER=""
-if [ "$HOST_AOT_VALID" = "0" ] && [ -z "$RUST_AOT_GEN" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ]; then
-  for _cand in \
-    "${STARBOARD_CTR_DISCOVER:-}" \
-    /opt/sm3dl-aot/starboard-ctr-discover \
-    "${PREBUILT:+$PREBUILT/bin/starboard-ctr-discover}" \
-    "$A32/rust_aot/target/x86_64-unknown-linux-musl/release/starboard-ctr-discover" \
-    "$A32/rust_aot/target/release/starboard-ctr-discover"; do
-    if [ -n "$_cand" ] && [ -x "$_cand" ] && "$_cand" --help >/dev/null 2>&1; then
-      RUST_DISCOVER="$_cand"
-      break
+  if [ -z "$RUST_AOT_GEN" ]; then
+    if [ "$_want_sample_profile" = "1" ]; then
+      echo "error: no sm3dl-aot-gen supporting --aot-sample-profile found; rebuild via 'bash kit/build-rust-aot.sh'" >&2
+    else
+      echo "error: sm3dl-aot-gen Rust translator not found; run 'bash kit/build-rust-aot.sh' or pass PREBUILT_DIR=..." >&2
     fi
-  done
+    exit 1
+  fi
 fi
 
 PGO_GEN_SHA256="" PGO_GCC="" PGO_CODE_SHA256="" PGO_PROG_SHA256="" PGO_SEL_SHA256=""
@@ -185,7 +178,7 @@ fi
 PROFILE_BUNDLE=""
 if [ "$HOST_AOT_VALID" = "1" ]; then
   step "3/7 Using host-native Rust direct ELF64 .o shards (verified code.bin SHA-256)"
-elif [ -n "$RUST_AOT_GEN" ]; then
+elif [ "$ASM_MODE" = "all" ]; then
   step "3/7 Finding functions & compiling to AArch64 ELF64 .o ($JOBS jobs, Rust)"
   rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
   _rust_aot_extra=()
@@ -197,86 +190,17 @@ elif [ -n "$RUST_AOT_GEN" ]; then
     --out-dir "$W/cpp.tmp" > "$W/generate.log" 2>&1
   cp "$W/generate.log" "$W/discover.log"
 else
-  step "2/7 Finding the game's functions"
-  if [ -n "$RUST_DISCOVER" ]; then
-    "$RUST_DISCOVER" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
-      --output "$W/inventory.csv" --profile title --program-output "$W/aot_program.json" \
-      --selection-output "$W/functions.json" > "$W/discover.log"
-  else
-    python3 -E -s "$A32/discover_functions.py" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
-      --output "$W/inventory.csv" --profile title --program-output "$W/aot_program.json" \
-      --selection-output "$W/functions.json" > "$W/discover.log"
-  fi
-
-  if [ "$ASM_MODE" = "all" ]; then
-    step "3/7 Translating the game's code to AArch64 assembly ($JOBS jobs)"
-  else
-    step "3/7 Translating the game's code to C++ ($JOBS jobs)"
-  fi
-
-  if [ "$ASM_MODE" != "all" ]; then
-    bash "$REPO/kit/fetch-release-files.sh" profile "$REPO" "$W" "$W/.profile-bundle.path"
-    PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
-    rm -f "$W/.profile-bundle.path"
-  fi
-  if [ "$ASM_MODE" = "cold" ] && [ -z "$PROFILE_BUNDLE" ]; then
-    echo "  note: WHOLE_AOT_ASM_MODE=cold requires hot-functions.txt from the profile bundle; using C++ shards"
-    ASM_MODE="none"
-  fi
-
-  # The options of the training build the profile was made with (kit/profile/profile.json).
-  mapfile -t GEN_OPTIONS < <(python3 -I - "$REPO/kit/profile/profile.json" "$PROFILE_BUNDLE" "$ASM_MODE" "$HOT_SHARDS_OVERRIDE" "$MAX_HOT_FNS_OVERRIDE" <<'PY'
-import json, sys
-opts = json.load(open(sys.argv[1], encoding="utf-8"))["generator_options"]
-bundle, asm_mode, hot_shards_ov, max_hot_ov = sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
-out = []
-i = 0
-while i < len(opts):
-    opt = opts[i]
-    if opt == "--aarch64-asm-mode":
-        i += 2
-        continue
-    if opt.startswith("--aarch64-asm-mode="):
-        i += 1
-        continue
-    if (not bundle or asm_mode == "all") and opt in ("--hot-functions", "--hot-shards", "--max-hot-functions"):
-        i += 2
-        continue
-    if (not bundle or asm_mode == "all") and opt.startswith(("--hot-functions=", "--hot-shards=", "--max-hot-functions=")):
-        i += 1
-        continue
-    if hot_shards_ov and opt == "--hot-shards":
-        i += 2
-        continue
-    if hot_shards_ov and opt.startswith("--hot-shards="):
-        i += 1
-        continue
-    if max_hot_ov and opt == "--max-hot-functions":
-        i += 2
-        continue
-    if max_hot_ov and opt.startswith("--max-hot-functions="):
-        i += 1
-        continue
-    if opt in ("--asm-no-block-entry-hooks", "--asm-lean-stats"):
-        i += 1
-        continue
-    if bundle and opt == "kit/profile/hot-functions.txt":
-        out.append(f"{bundle}/hot-functions.txt")
-    else:
-        out.append(opt)
-    i += 1
-if asm_mode != "none":
-    out.extend(["--aarch64-asm-mode", asm_mode, "--asm-no-block-entry-hooks", "--asm-lean-stats"])
-if hot_shards_ov and bundle and asm_mode != "all":
-    out.extend(["--hot-shards", hot_shards_ov])
-if max_hot_ov and bundle and asm_mode != "all":
-    out.extend(["--max-hot-functions", max_hot_ov])
-print("\n".join(out))
-PY
-  )
+  step "3/7 Finding functions & translating to C++ ($JOBS jobs, Rust --emit-cpp)"
+  bash "$REPO/kit/fetch-release-files.sh" profile "$REPO" "$W" "$W/.profile-bundle.path"
+  PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
+  rm -f "$W/.profile-bundle.path"
   rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
-  python3 -E -s "$A32/generate_whole_aot_cpp.py" --program "$W/aot_program.json" --selection "$W/functions.json" \
-    --code "$W/game/code.bin" "${GEN_OPTIONS[@]}" --jobs "$JOBS" --output "$W/cpp.tmp" > "$W/generate.log"
+  "$RUST_AOT_GEN" --emit-cpp --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
+    --profile title --write-program-dir "$W" \
+    --shards "${WHOLE_AOT_SHARDS:-256}" --jobs "$JOBS" \
+    --native-vfp-aarch64 --vfp-zero-aware --no-block-entry-hooks \
+    --out-dir "$W/cpp.tmp" > "$W/generate.log" 2>&1
+  cp "$W/generate.log" "$W/discover.log"
 fi
 # Only the files whose content changed are replaced (new time stamps), so a second run recompiles
 # only the pieces that changed (an unchanged run recompiles nothing). Use same-FS mv instead of cp
@@ -337,32 +261,12 @@ if [ "$ASM_MODE" = "all" ]; then
   echo "asm-all" > "$W/profile.sha256"
   if [ "$HOST_AOT_VALID" = "1" ]; then
     echo "  mode: host-native Rust ARM32 -> AArch64 ELF64 .o (zero Rosetta/emulation; HOST_RUST_AOT=0 disables)"
-  elif [ -n "$RUST_AOT_GEN" ]; then
-    echo "  mode: direct Rust ARM32 -> AArch64 ELF64 .o (zero .S assembly; WHOLE_AOT_RUST=0 falls back to Python .S)"
   else
-    echo "  mode: direct AArch64 assembly (all shards .S; PGO not used; shard debug info $( [ "${ASM_DEBUG:-}" = 1 ] && echo on || echo 'off, ASM_DEBUG=1 keeps it' ))"
+    echo "  mode: direct Rust ARM32 -> AArch64 ELF64 .o (zero .S assembly)"
   fi
 elif [ -n "$PROFILE_BUNDLE" ] && [ "$PGO_GEN_SHA256" = "$actual" ] && [ "$PGO_GCC_OK" = 1 ]; then
   stage_pgo_profile
-  if [ "$ASM_MODE" = "cold" ]; then
-    echo "  profile: matches this game version and hybrid generator ($(ls "$W/profile" | wc -l) files; cold shards .S)"
-  else
-    echo "  profile: matches this game version and generator ($(ls "$W/profile" | wc -l) files)"
-  fi
-elif [ "$ASM_MODE" = "cold" ] && [ "$PGO_DEFAULT_ASM_MODE" = "none" ] && [ -n "$PROFILE_BUNDLE" ] && \
-     [ "$PGO_GCC_OK" = 1 ] && [ -z "$HOT_SHARDS_OVERRIDE" ] && [ -z "$MAX_HOT_FNS_OVERRIDE" ] && \
-     [ -n "$PGO_CODE_SHA256" ] && \
-     [ "$(sha256sum "$W/game/code.bin" | awk '{print $1}')" = "$PGO_CODE_SHA256" ] && \
-     [ "$(sha256sum "$W/aot_program.json" | awk '{print $1}')" = "$PGO_PROG_SHA256" ] && \
-     [ "$(sha256sum "$W/functions.json" | awk '{print $1}')" = "$PGO_SEL_SHA256" ]; then
-  stage_pgo_profile
-  echo "  profile: matches hot shards ($(ls "$W/profile" | wc -l) files); cold shards use direct AArch64 .S"
-elif [ "$ASM_MODE" = "cold" ] && { [ -n "$HOT_SHARDS_OVERRIDE" ] || [ -n "$MAX_HOT_FNS_OVERRIDE" ]; }; then
-  if [ -f "$W/profile.sha256" ] && [ "$(cat "$W/profile.sha256")" != "none" ]; then
-    touch "$W/cpp/"*
-  fi
-  echo "none" > "$W/profile.sha256"
-  echo "  mode: custom hot-shard sizing + direct AArch64 .S cold shards (building without PGO)"
+  echo "  profile: matches this game version and generator ($(ls "$W/profile" | wc -l) files)"
 elif [ "${KIT_ALLOW_NO_PROFILE:-0}" = "1" ]; then
   if [ -f "$W/profile.sha256" ] && [ "$(cat "$W/profile.sha256")" != "none" ]; then
     touch "$W/cpp/"*
@@ -570,22 +474,20 @@ printf '%s\n' "$VERSION" > "$D/version.txt"
   echo "version: $VERSION"
   echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if [ "${HOST_AOT_VALID:-0}" = "1" ]; then
-    echo "game code: host-native Rust translator (sm3dl-aot-gen), object files; HOST_RUST_AOT=0 / WHOLE_AOT_RUST=0 builds the older path"
+    echo "game code: host-native Rust translator (sm3dl-aot-gen), object files; HOST_RUST_AOT=0 uses container binary"
     echo "translator: sm3dl-aot-gen run on the host, sha256 ${SM3DL_HOST_AOT_GEN_SHA256:-unknown}"
   elif [ -n "${RUST_AOT_GEN:-}" ]; then
-    echo "game code: Rust translator (sm3dl-aot-gen), object files; WHOLE_AOT_RUST=0 builds the older path"
+    if [ "$ASM_MODE" = "none" ]; then
+      echo "game code: Rust translator (sm3dl-aot-gen --emit-cpp), C++ (WHOLE_AOT_ASM_MODE=none)"
+    else
+      echo "game code: Rust translator (sm3dl-aot-gen), object files"
+    fi
     # which copy was used: a newer translator in the repository is not used while the prebuilt runtime bundles one
     _gen_from="the repository"
     case "$RUST_AOT_GEN" in /opt/*) _gen_from="the kit image" ;; esac
     if [ -n "${PREBUILT:-}" ]; then case "$RUST_AOT_GEN" in "$PREBUILT"/*) _gen_from="the prebuilt runtime" ;; esac; fi
     [ "$RUST_AOT_GEN" = "${SM3DL_AOT_GEN:-}" ] && _gen_from="SM3DL_AOT_GEN"
     echo "translator: sm3dl-aot-gen from $_gen_from, sha256 $(sha256sum "$RUST_AOT_GEN" | awk '{print $1}')"
-  else
-    case "$ASM_MODE" in
-      all) echo "game code: Python translator, AArch64 assembly (WHOLE_AOT_ASM_MODE=all$( [ "${ASM_DEBUG:-}" = 1 ] && echo ', ASM_DEBUG=1'))" ;;
-      cold) echo "game code: profiled code as C++ with PGO, the rest as assembly (WHOLE_AOT_ASM_MODE=cold)" ;;
-      *) echo "game code: C++ (WHOLE_AOT_ASM_MODE=$ASM_MODE)" ;;
-    esac
   fi
   echo "plugin mode: ${PLUGIN_MODE:-0}"
   echo "kit container: $(uname -m) Linux"

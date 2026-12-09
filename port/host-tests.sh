@@ -155,12 +155,11 @@ if python3 "$REPO/kit/test_kit.py" > "$BUILD/kit_tests.log" 2>&1; then
 else
   echo "  FAIL  kit/test_kit.py"; tail -10 "$BUILD/kit_tests.log" | sed 's/^/        /'; failed=1
 fi
-# The Python generators' tests (the Linux build's C++ generator, the .S fallback, discovery, the program model) and
-# the generated code's struct offsets (Python, Rust and the C++ static_asserts agree, B54): about 2 s.
+# The generated code's struct offsets (Rust abi.rs, C++ static_asserts, and TestMemoryTranslatorOffsets agree, B54).
 if (cd "$REPO/tools/sm3dl/native_a32_runtime" && python3 -m unittest discover -s . -p 'test_*.py') > "$BUILD/aot_python_tests.log" 2>&1; then
-  echo "  ok    native_a32_runtime Python tests ($(grep -o 'Ran [0-9]* tests' "$BUILD/aot_python_tests.log"))"
+  echo "  ok    native_a32_runtime ABI offset tests ($(grep -o 'Ran [0-9]* tests' "$BUILD/aot_python_tests.log"))"
 else
-  echo "  FAIL  native_a32_runtime Python tests"; tail -15 "$BUILD/aot_python_tests.log" | sed 's/^/        /'; failed=1
+  echo "  FAIL  native_a32_runtime ABI offset tests"; tail -15 "$BUILD/aot_python_tests.log" | sed 's/^/        /'; failed=1
 fi
 if command -v cargo >/dev/null 2>&1 && [ -f "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" ]; then
   if cargo test --manifest-path "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" > "$BUILD/rust_aot_tests.log" 2>&1; then

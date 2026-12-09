@@ -80,17 +80,14 @@ open-source dependency sources, about 1 GB total), and:
 
 1. reads your dump and checks its version;
 2. finds the game's functions in its executable;
-3. translates them in parallel directly to AArch64 object files (the default, the port's Rust
-   translator; with `WHOLE_AOT_RUST=0` to assembly through the older Python translator), or with
-   `WHOLE_AOT_ASM_MODE=cold`/`none` to C++, checking that the translation matches the verified
-   profile-guided optimisation (PGO) archive referenced by `kit/profile/profile.json` (GCC branch
-   counts and hot-function addresses from a training run; no game code or assets; the C++ builds
-   without it run the game code roughly half as fast);
+3. translates them in parallel directly to AArch64 object files using the port's zero-dependency Rust
+   translator (`sm3dl-aot-gen`, the default, no profile download), or with
+   `WHOLE_AOT_ASM_MODE=none` to portable C++ via `sm3dl-aot-gen --emit-cpp`;
 4. fetches and verifies the prebuilt Switch runtime archive (`kit/prebuilt.json`, built without any
    game files) — or builds the runtime and shader compiler (UAM) from the baked dependency sources
    automatically if `NO_PREBUILT=1` is set or no matching release archive is available;
 5. configures and
-6. assembles (or compiles) the translated game code and links `sm3dl.nro`;
+6. links the translated game code and runtime into `sm3dl.nro`;
 7. creates the SD card folder in `out/sd/switch/sm3dl/`.
 
 Copy `out/sd/switch` to your SD card's `switch` folder and start the game from the Homebrew
@@ -102,23 +99,14 @@ Menu (see "Playing").
   capped at one per 1.5 GB of available memory).
 - `NO_PREBUILT=1` — skip the prebuilt Switch runtime archive and compile the entire runtime and
   UAM from source inside the container (works offline once the container image is built).
-- `KIT_ALLOW_NO_PROFILE=1` — continue without the PGO profile if you are experimenting with an
-  unmatched translation (game code will run significantly slower).
+- `KIT_ALLOW_NO_PROFILE=1` — with `WHOLE_AOT_ASM_MODE=none`: continue compiling C++ shards without a
+  matching PGO profile.
 - `WHOLE_AOT_COLD_OPT_LEVEL=Og|O1|Os|O0|none` — with `WHOLE_AOT_ASM_MODE=none`: optimisation level
-  used for cold (unprofiled) shards while keeping hot shards at `-O3` with PGO (defaults to `Og`;
-  set `none` to compile all shards at `-O3`).
-- `WHOLE_AOT_RUST=0` — translate the game code with the older Python translator to AArch64 assembly
-  (`.S`) and assemble it instead (about half a minute); the default uses the port's Rust translator
-  when the downloaded runtime carries it. Both run the game equally fast in the emulator.
-- `WHOLE_AOT_ASM_MODE=all|cold|none` — how the game code is built. `all` (the default): every game
-  function translated straight to AArch64, no profile download. `cold`: the
-  profile's hot functions as C++ at `-O3` with PGO, the rest as `.S` (about 10 minutes). `none`: all
-  game code as C++ (12 to 20 minutes, see `WHOLE_AOT_COLD_OPT_LEVEL`). The default is always the
-  fastest build that runs the game as fast as the full C++ build; the others stay for comparison.
-- `ASM_DEBUG=1` — keep DWARF line information in the assembled game code (`-g`); without it (the
-  default, `-g0`) assembling takes about 40% less time. The program's code and data are the same
-  either way (only the build ID in the file differs); the line information only helps map a crash
-  address to a line of the generated `.S` in the `.elf`.
+  used for cold shards (defaults to `Og`; set `none` to compile all shards at `-O3`).
+- `WHOLE_AOT_ASM_MODE=all|none` — how the game code is built. `all` (the default): every game
+  function compiled straight to AArch64 ELF64 `.o` object files by the Rust translator (`sm3dl-aot-gen`,
+  seconds total, no profile download). `none`: all game code emitted as portable C++ via
+  `sm3dl-aot-gen --emit-cpp` (12 to 20 minutes, kept for comparison).
 - `KIT_NATIVE_ARM64=0` — on an ARM computer (Apple Silicon, ARM Linux) the kit's container is built from
   devkitPro's ARM64 image of the same toolchain version and runs natively (the default since 2026-12-08;
   quicker than emulation); `0` runs the x86-64 image emulated instead. `logs/build-info.txt` names the
@@ -234,10 +222,10 @@ What the kit prints, and what to do:
   album.
 - **One picture of a dark streak** (Mario's shadow running down a wall at some edges) is the
   game's own and shows on the 3DS too.
-- **The game code's translator is new** (December 2026; it makes the build take seconds): it has
-  played the same as the older path in the emulator but not yet on a console. If the game crashes
-  or behaves differently, build again with `WHOLE_AOT_RUST=0` (the older path, about half a minute)
-  and say in the report which of the two you used (the kit prints its "mode:" line).
+- **The game code's translator is new** (December 2026; it compiles directly to AArch64 object files
+  in seconds): if the game crashes or behaves differently, you can compare against portable C++ by
+  building with `WHOLE_AOT_ASM_MODE=none KIT_ALLOW_NO_PROFILE=1` and noting `logs/build-info.txt` in
+  your report.
 - The port has been tested in an emulator and on one console so far: please report anything that
   looks, sounds or plays wrong, with the logs (below).
 

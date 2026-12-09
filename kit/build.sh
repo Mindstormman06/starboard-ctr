@@ -230,24 +230,23 @@ if [ -n "${SWITCH_RELEASE_MANIFEST:-}" ]; then
   EXTRA_ARGS+=(-v "$SWITCH_MAN_ABS:/switch-release.json:ro" -e SWITCH_RELEASE_MANIFEST=/switch-release.json)
 fi
 # Host-native Rust AOT acceleration (Mac mini M4 Pro arm64 / native Linux):
-# When a runnable native sm3dl-aot-gen binary is present on the host and code.bin +
-# exheader.bin are already on disk (either DUMP is a folder or a prior run extracted
-# them into $OUT/.work/game), compile directly on all native host cores (zero Rosetta 2
+# When a runnable native sm3dl-aot-gen binary is present on the host (or cargo is installed
+# to build it once in ~12 s), compile directly on all native host cores (zero Rosetta 2
 # emulation on Apple Silicon!) into $OUT/.work/cpp before invoking the container.
-# Set HOST_RUST_AOT=0 or WHOLE_AOT_RUST=0 to disable.
+# Set HOST_RUST_AOT=0 to disable.
 HOST_AOT_CODE_SHA256=""
 HOST_AOT_GEN_SHA256=""
 _want_sample_profile=0
 case "${SM3DL_AOT_SAMPLE_PROFILE:-}" in
   1|true|TRUE|yes|YES|on|ON) _want_sample_profile=1 ;;
 esac
-if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
-   [ "${ASM_DEBUG:-}" != "1" ] && \
+if [ "${HOST_RUST_AOT:-1}" != "0" ] && \
    { [ -z "${WHOLE_AOT_ASM_MODE:-}" ] || [ "${WHOLE_AOT_ASM_MODE}" = "all" ]; }; then
   _host_aot_bin=""
+  _rust_ws="$REPO/tools/sm3dl/native_a32_runtime/rust_aot"
   for _cand in \
     "${HOST_SM3DL_AOT_GEN:-}" \
-    "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"; do
+    "$_rust_ws/target/release/sm3dl-aot-gen"; do
     if [ -n "$_cand" ] && [ -x "$_cand" ] && _cand_help=$("$_cand" --help 2>&1); then
       if [ "$_want_sample_profile" = "1" ] && ! printf '%s\n' "$_cand_help" | grep -Fq -- '--aot-sample-profile'; then
         continue
@@ -256,6 +255,15 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && [ "${WHOLE_AOT_RUST:-1}" != "0" ] && \
       break
     fi
   done
+  if [ -z "$_host_aot_bin" ] && [ -f "$_rust_ws/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+    echo "Building native Rust AOT compiler once on host (cargo build --release)..."
+    if cargo build --release --quiet --manifest-path "$_rust_ws/Cargo.toml" \
+         --bin sm3dl-aot-gen --bin starboard-kit-tools; then
+      [ -x "$_rust_ws/target/release/sm3dl-aot-gen" ] && _host_aot_bin="$_rust_ws/target/release/sm3dl-aot-gen"
+      [ -z "${_host_kit_tools:-}" ] && [ -x "$_rust_ws/target/release/starboard-kit-tools" ] && \
+        _host_kit_tools="$_rust_ws/target/release/starboard-kit-tools"
+    fi
+  fi
   _host_code=""
   _host_exh=""
   if [ -n "$_host_aot_bin" ]; then

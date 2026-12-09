@@ -2,8 +2,8 @@
 # Builds a dump-free Switch runtime/title-plugin proof-of-concept:
 #   1. Synthesizes a 3-function ARM32 code.bin + ExHeader (arithmetic + BL +
 #      memory store + VFP binary32 + SVC).
-#   2. Runs discover_functions.py and generate_whole_aot_cpp.py
-#      (--native-vfp-aarch64 --vfp-zero-aware --lean-stack --interprocedural-flags).
+#   2. Runs Rust sm3dl-aot-gen --emit-cpp (function discovery + whole-AOT C++
+#      with native VFP, lean-stack, and interprocedural flags).
 #   3. Compiles and links test_title_aot.so (AArch64 ET_DYN, -fPIC
 #      -ftls-model=local-exec -fvisibility=hidden -fno-semantic-interposition
 #      -nostdlib -shared -Wl,-Bsymbolic -Wl,-z,max-page-size=0x1000).
@@ -11,7 +11,7 @@
 #      + unwind-dw2-nogcs.o (NO generated AOT code statically linked!).
 #
 #   build.sh REPO BUILD [OUT_DIR]
-# Run inside the sm3dl-kit:2 container (devkitA64 + python3 + capstone).
+# Run inside the sm3dl-kit:2 container (devkitA64 + Rust sm3dl-aot-gen).
 set -euo pipefail
 REPO=$1; BUILD=$2; OUT=${3:-$PWD}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -99,24 +99,31 @@ with open(exh_path, "wb") as f:
     f.write(exh)
 PY
 
-# 2. Discover functions and generate whole-AOT C++ shards.
-python3 "$REPO/tools/sm3dl/native_a32_runtime/discover_functions.py" \
+# 2. Discover functions and generate whole-AOT C++ shards using Rust sm3dl-aot-gen --emit-cpp.
+AOT_BIN="${SM3DL_AOT_GEN:-}"
+if [ -z "$AOT_BIN" ]; then
+  for cand in \
+    /opt/sm3dl-aot/sm3dl-aot-gen \
+    "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen" \
+    "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/aarch64-unknown-linux-musl/release/sm3dl-aot-gen" \
+    "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"; do
+    if [ -x "$cand" ] && "$cand" --help >/dev/null 2>&1; then
+      AOT_BIN="$cand"
+      break
+    fi
+  done
+fi
+[ -n "$AOT_BIN" ] || { echo "missing sm3dl-aot-gen (run bash kit/build-rust-aot.sh first)" >&2; exit 1; }
+"$AOT_BIN" \
+  --emit-cpp \
   --code "$WORK/code.bin" \
   --exheader "$WORK/exheader.bin" \
-  --output "$WORK/inventory.json" \
-  --program-output "$WORK/program.json" \
-  --selection-output "$WORK/selection.json"
-
-python3 "$REPO/tools/sm3dl/native_a32_runtime/generate_whole_aot_cpp.py" \
-  --program "$WORK/program.json" \
-  --selection "$WORK/selection.json" \
-  --code "$WORK/code.bin" \
-  --output "$WORK/gen" \
+  --write-program-dir "$WORK" \
+  --out-dir "$WORK/gen" \
   --shards 2 \
   --native-vfp-aarch64 \
   --vfp-zero-aware \
-  --lean-stack \
-  --interprocedural-flags
+  --no-sm3dl-defaults
 
 # 3. Compile and link test_title_aot.so (AArch64 ET_DYN with isolated TLS + .eh_frame terminator).
 CXX="$D/devkitA64/bin/aarch64-none-elf-g++"

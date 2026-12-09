@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
-"""The struct offsets the generated AArch64 game code uses exist in three copies: the Python `.S` generator's
-`_OFF_*` constants (whole_aot_aarch64_asm.py), the Rust translator's `OFF_*` constants (rust_aot/.../abi.rs), and the
-C++ layout they describe, pinned by `static_assert(offsetof(...))` in sm3dl_whole_aot_asm_helpers.cpp. A drift between
-them makes the game code read or write the wrong field with no error (backlog B54). This test parses all three and
-checks that Python and Rust agree on every constant and that every constant with a C++ assert has the asserted value.
+"""The struct offsets the generated AArch64 game code uses live in the Rust translator's `OFF_*` constants
+(rust_aot/.../abi.rs) and the C++ layout they describe, pinned by `static_assert(offsetof(...))` in
+sm3dl_whole_aot_asm_helpers.cpp. A drift between them makes the game code read or write the wrong field with no error
+(backlog B54). This test parses both and checks that every constant with a C++ assert has the asserted value.
 The NativeA32Memory fields (private, in a header that is not edited) are measured by a host test instead
 (TestMemoryTranslatorOffsets in sm3dl_native_a32_process_tests.cpp); their expected values are read from it.
 Run: python3 tools/sm3dl/native_a32_runtime/test_aot_abi_offsets.py"""
-import ast
 import re
 import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-PY_GEN = HERE / "whole_aot_aarch64_asm.py"
 RUST_ABI = HERE / "rust_aot" / "crates" / "starboard_arm32_to_a64" / "src" / "abi.rs"
 CPP_ASSERTS = REPO / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_whole_aot_asm_helpers.cpp"
 CPP_MEMORY_TEST = REPO / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_native_a32_process_tests.cpp"
 
-# Constant (without its prefix) -> the C++ assert that pins it: (type, member, offset added to the member's offset).
+# Constant (without its OFF_ prefix) -> the C++ assert that pins it: (type, member, offset added to the member's offset).
 CPP_MAP = {
     "STATE_R": ("Sm3dlAotArchitecturalState", "R", 0),
     "STATE_FLAG_N": ("Sm3dlAotArchitecturalState", "Flags", 0),
@@ -44,23 +41,10 @@ CPP_MAP = {
 }
 # The NativeA32Memory fields: pinned by the host test (B54 part 3); the MEM_REL_* ones are differences of them.
 MEMORY_TEST_PINNED = {"MEM_RANGE_GEN", "MEM_RANGE_GEN_BIAS", "MEM_VERSIONS_VALID", "MEM_FLAT_READ", "MEM_FAST_GROUPS"}
-# Constants with no C++ check: a private member (STATE_PRESERVED_CPSR) and the MEM_REL_* differences (each is
-# MEM_X - MEM_FAST_GROUPS in both generators, so it follows from the pinned ones). Python and Rust must still agree.
+# Constants with no direct C++ static_assert: STATE_PRESERVED_CPSR (follows Flags[4] directly at offset 68) and the
+# MEM_REL_* differences (each checked below against MEM_X - MEM_FAST_GROUPS).
 UNPINNED = {"STATE_PRESERVED_CPSR", "MEM_REL_RANGE_GEN", "MEM_REL_RANGE_GEN_BIAS", "MEM_REL_VERSIONS_VALID",
             "MEM_REL_FLAT_READ"} | MEMORY_TEST_PINNED
-
-
-def python_offsets():
-    values = {}
-    for node in ast.parse(PY_GEN.read_text()).body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            name = node.targets[0].id
-            if name.startswith("_OFF_"):
-                expr = ast.unparse(node.value)
-                for known, value in values.items():
-                    expr = re.sub(rf"\b_OFF_{known}\b", str(value), expr)
-                values[name[len("_OFF_"):]] = int(eval(expr, {"__builtins__": {}}))  # literals and +/- of literals
-    return values
 
 
 def rust_offsets():
@@ -91,31 +75,27 @@ def memory_test_offsets():
 
 
 class AotAbiOffsetsTest(unittest.TestCase):
-    def test_python_and_rust_agree(self):
-        py, rs = python_offsets(), rust_offsets()
-        self.assertTrue(py and rs, "no constants parsed")
-        self.assertEqual(sorted(py), sorted(rs), "the two generators name different constants")
-        for name in py:
-            self.assertEqual(py[name], rs[name], f"OFF_{name}: Python {py[name]}, Rust {rs[name]}")
-
-    def test_constants_match_cpp_asserts(self):
-        py, asserts = python_offsets(), cpp_asserts()
-        for name, value in py.items():
+    def test_rust_constants_match_cpp_asserts(self):
+        rs, asserts = rust_offsets(), cpp_asserts()
+        self.assertTrue(rs, "no OFF_* constants parsed from Rust abi.rs")
+        for name, value in rs.items():
             if name in UNPINNED:
                 continue
-            self.assertIn(name, CPP_MAP, f"_OFF_{name} has no C++ assert mapping: add one to CPP_MAP (and a static_assert)")
+            self.assertIn(name, CPP_MAP, f"OFF_{name} has no C++ assert mapping: add one to CPP_MAP (and a static_assert)")
             type_name, member, add = CPP_MAP[name]
             self.assertIn((type_name, member), asserts, f"no static_assert(offsetof({type_name}, {member})) in {CPP_ASSERTS.name}")
-            self.assertEqual(value, asserts[(type_name, member)] + add, f"_OFF_{name}")
-
+            self.assertEqual(value, asserts[(type_name, member)] + add, f"OFF_{name}")
+        for name in CPP_MAP:
+            self.assertIn(name, rs, f"expected OFF_{name} in {RUST_ABI.name}")
+        self.assertEqual(rs["STATE_PRESERVED_CPSR"], 72, "OFF_STATE_PRESERVED_CPSR (after R[15], Flags[4], GuestState*)")
 
     def test_memory_constants_match_the_host_test(self):
-        py, measured = python_offsets(), memory_test_offsets()
+        rs, measured = rust_offsets(), memory_test_offsets()
         self.assertEqual(sorted(measured), sorted(MEMORY_TEST_PINNED), f"fields checked by {CPP_MEMORY_TEST.name}")
         for name, value in measured.items():
-            self.assertEqual(py[name], value, f"_OFF_{name}: generators {py[name]}, host test expects {value}")
+            self.assertEqual(rs[name], value, f"OFF_{name}: Rust {rs[name]}, host test expects {value}")
         for name in ("MEM_RANGE_GEN", "MEM_RANGE_GEN_BIAS", "MEM_VERSIONS_VALID", "MEM_FLAT_READ"):
-            self.assertEqual(py["MEM_REL_" + name[len("MEM_"):]], py[name] - py["MEM_FAST_GROUPS"], f"MEM_REL_ of {name}")
+            self.assertEqual(rs["MEM_REL_" + name[len("MEM_"):]], rs[name] - rs["MEM_FAST_GROUPS"], f"MEM_REL_ of {name}")
 
 
 if __name__ == "__main__":

@@ -7,9 +7,8 @@
 
 Etapas (cada uma pula se a saída já é mais nova que a entrada, salvo --force):
   1. extract   ncch_extract.py         -> <work>/extract/{exheader,code,romfs}.bin
-  2. discover  discover_functions.py   -> <work>/extract/{inventory.csv,aot_program.json,functions.json}
-  3. generate  generate_whole_aot_cpp.py -> <work>/cpp (256 shards)
-  4. build     build_title_boot_probe.sh -> <work>/build/ctr_title_boot_probe (-O0)
+  2. generate  sm3dl-aot-gen --emit-cpp -> <work>/extract/ + <work>/cpp (256 shards)
+  3. build     build_title_boot_probe.sh -> <work>/build/ctr_title_boot_probe (-O0)
      --run roda o probe: <work>/build/title/{report.json,stderr.log}
      --complete-gpu-work conclui o trabalho da GPU sem desenhar (o jogo não
                fica parado esperando a P3D do primeiro quadro)
@@ -21,8 +20,8 @@ Etapas (cada uma pula se a saída já é mais nova que a entrada, salvo --force)
                (<work>/shaders/regs.txt + .luz), quando o jogo usa CGFX.
 
 Nada é específico de um título: o perfil de título (ctr_title_profile.h) vem
-do program id do ExHeader. A descoberta precisa do capstone 5.0.7 no Python
-que roda este script.
+do program id do ExHeader. A descoberta e geração usam o binário Rust
+sm3dl-aot-gen (kit/build-rust-aot.sh).
 """
 from __future__ import annotations
 
@@ -78,9 +77,9 @@ def main() -> int:
 
     rust_aot = find_rust_bin("sm3dl-aot-gen")
     rust_kit = find_rust_bin("starboard-kit-tools")
-    if rust_aot is None and importlib.util.find_spec("capstone") is None:
+    if rust_aot is None:
         sys.exit(
-            "build Rust AOT (bash kit/build-rust-aot.sh) or install capstone==5.0.7"
+            "missing Rust AOT binary sm3dl-aot-gen: build it once with 'bash kit/build-rust-aot.sh'"
         )
 
     extract, cpp, build = args.work / "extract", args.work / "cpp", args.work / "build"
@@ -99,34 +98,21 @@ def main() -> int:
 
     program, selection = extract / "aot_program.json", extract / "functions.json"
     manifest = cpp / "sm3dl_whole_aot_generated.cpp"
-    if rust_aot is not None:
-        if args.force or not fresh([program, selection, manifest], [code, exheader, rust_aot]):
-            run(
-                "discover + generate C++ (Rust one-shot)",
-                [
-                    rust_aot,
-                    "--emit-cpp",
-                    "--code", code,
-                    "--exheader", exheader,
-                    "--profile", "title",
-                    "--no-sm3dl-defaults",
-                    "--write-program-dir", extract,
-                    "--shards", "256",
-                    "--out-dir", cpp,
-                ],
-            )
-    else:
-        discovery_inputs = [code, exheader, A32 / "discover_functions.py", A32 / "whole_aot_program.py"]
-        if args.force or not fresh([program, selection], discovery_inputs):
-            run("discover", [sys.executable, "-E", "-s", A32 / "discover_functions.py",
-                             "--code", code, "--exheader", exheader,
-                             "--output", extract / "inventory.csv", "--profile", "title",
-                             "--program-output", program, "--selection-output", selection])
-
-        if args.force or not fresh([manifest], [program, selection, A32 / "whole_aot_cpp.py"]):
-            run("generate", [sys.executable, "-E", "-s", A32 / "generate_whole_aot_cpp.py",
-                             "--program", program, "--selection", selection, "--code", code,
-                             "--output", cpp, "--shards", "256"])
+    if args.force or not fresh([program, selection, manifest], [code, exheader, rust_aot]):
+        run(
+            "discover + generate C++ (Rust one-shot)",
+            [
+                rust_aot,
+                "--emit-cpp",
+                "--code", code,
+                "--exheader", exheader,
+                "--profile", "title",
+                "--no-sm3dl-defaults",
+                "--write-program-dir", extract,
+                "--shards", "256",
+                "--out-dir", cpp,
+            ],
+        )
 
     if args.window:
         command = [REPO / "tools/ctr/build_title_window.sh", "--work", args.work,
