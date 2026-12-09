@@ -129,10 +129,18 @@ SAMPLE_PROF=0
 case "${SM3DL_AOT_SAMPLE_PROFILE:-}" in
   1|true|TRUE|yes|YES|on|ON) SAMPLE_PROF=1; AOT_EXTRA_ARGS+=(--aot-sample-profile) ;;
 esac
-AOT_STAMP="$(hash_file "$AOT_BIN"):$(hash_file "$GAME_DIR/code.bin"):${SHARDS}:${ANY_TITLE:-0}:${SAMPLE_PROF}"
+NO_WCACHE=0
+case "${SM3DL_AOT_NO_WCACHE:-}" in
+  1|true|TRUE|yes|YES|on|ON) NO_WCACHE=1; AOT_EXTRA_ARGS+=(--no-wcache) ;;
+esac
+NO_ZA_OUTLINE=0
+case "${SM3DL_AOT_NO_ZA_OUTLINE:-}" in
+  1|true|TRUE|yes|YES|on|ON) NO_ZA_OUTLINE=1; AOT_EXTRA_ARGS+=(--no-za-outline) ;;
+esac
+AOT_STAMP="$(hash_file "$AOT_BIN"):$(hash_file "$GAME_DIR/code.bin"):${SHARDS}:${ANY_TITLE:-0}:${SAMPLE_PROF}:${NO_WCACHE}:${NO_ZA_OUTLINE}"
 if [ "${FORCE_AOT:-0}" = "1" ] || [ ! -f "$AOT_DIR/sm3dl_whole_aot_generated.cpp" ] || \
    [ "$(cat "$AOT_DIR/.dev-stamp" 2>/dev/null || true)" != "$AOT_STAMP" ]; then
-  echo "[+$(elapsed)] Emitting ELF64 .o shards natively ($HOST_CPUS host threads, $SHARDS shards, sample_profile=$SAMPLE_PROF)..."
+  echo "[+$(elapsed)] Emitting ELF64 .o shards natively ($HOST_CPUS host threads, $SHARDS shards, sample_profile=$SAMPLE_PROF, wcache=$((1-NO_WCACHE)), za_outline=$((1-NO_ZA_OUTLINE)))..."
   "$AOT_BIN" --code "$GAME_DIR/code.bin" --exheader "$GAME_DIR/exheader.bin" \
     --profile title --write-program-dir "$OUT_DIR" \
     --shards "$SHARDS" --jobs "$HOST_CPUS" \
@@ -162,7 +170,8 @@ if [ "${USE_NATIVE_DEVKITPRO:-1}" != "0" ] && [ -n "$NATIVE_DKP" ] && \
   export DEVKITPRO="$NATIVE_DKP"
   export PATH="$DEVKITPRO/devkitA64/bin:$DEVKITPRO/tools/bin:$DEVKITPRO/portlibs/switch/bin:$PATH"
   echo "[+$(elapsed)] Using native DEVKITPRO=$DEVKITPRO ($JOBS jobs)..."
-  if [ ! -f "$BUILD_DIR/build.ninja" ]; then
+  CMAKE_CFG_STAMP="${HEAP_MB}:${SHARDS}"
+  if [ ! -f "$BUILD_DIR/build.ninja" ] || [ "$(cat "$BUILD_DIR/.cfg-stamp" 2>/dev/null || true)" != "$CMAKE_CFG_STAMP" ]; then
     [ -s "$OUT_DIR/uam/lib/libuam.a" ] || {
       bash "$REPO/tools/sm3dl/uam/fetch-uam.sh" "$OUT_DIR/uam-src"
       bash "$REPO/tools/sm3dl/uam/build-uam-inside.sh" "$OUT_DIR/uam-src" "$OUT_DIR/uam-build" "$OUT_DIR/uam"
@@ -189,6 +198,7 @@ if [ "${USE_NATIVE_DEVKITPRO:-1}" != "0" ] && [ -n "$NATIVE_DKP" ] && \
       -DSM3DL_SWITCH_NRO_ICON="$NRO_ICON" \
       -DSM3DL_SWITCH_NRO_VERSION="$VERSION" \
       "${KT_CMAKE_ARGS[@]}"
+    printf '%s\n' "$CMAKE_CFG_STAMP" > "$BUILD_DIR/.cfg-stamp"
   fi
   ninja -C "$BUILD_DIR" -j"$JOBS" sm3dl_native_game_nro
 else
@@ -242,7 +252,7 @@ else
   echo "[+$(elapsed)] Building incrementally in $IMAGE ($JOBS jobs)..."
   "$C" run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable \
     -v "$REPO:/repo:ro" -v "$GAME_DIR:/game:ro" -v "$OUT_DIR:/out" \
-    -e HOME=/out/.home -e JOBS="$JOBS" -e HEAP_MB="$HEAP_MB" -e VERSION="$VERSION" \
+    -e HOME=/out/.home -e JOBS="$JOBS" -e HEAP_MB="$HEAP_MB" -e SHARDS="$SHARDS" -e VERSION="$VERSION" \
     -e NRO_TITLE="$NRO_TITLE" -e CONTAINER_ICON="$CONTAINER_ICON" \
     "$IMAGE" bash -lc '
 set -euo pipefail
@@ -252,7 +262,8 @@ if [ ! -s /out/uam/lib/libuam.a ]; then
   UAM_SOURCE_DIR="$DEPS/uam" bash /repo/tools/sm3dl/uam/fetch-uam.sh /out/uam-src
   bash /repo/tools/sm3dl/uam/build-uam-inside.sh /out/uam-src /out/uam-build /out/uam
 fi
-if [ ! -f /out/build/build.ninja ]; then
+CMAKE_CFG_STAMP="${HEAP_MB}:${SHARDS}"
+if [ ! -f /out/build/build.ninja ] || [ "$(cat /out/build/.cfg-stamp 2>/dev/null || true)" != "$CMAKE_CFG_STAMP" ]; then
   EXTRA=()
   if [ -d "$DEPS/imgui" ]; then
     PATCH=/repo/runtime/three_ds_recomp/cmake/dependencies/patches/imgui-fixes-and-config.patch
@@ -298,6 +309,7 @@ if [ ! -f /out/build/build.ninja ]; then
     -DSM3DL_SWITCH_NRO_ICON="$CONTAINER_ICON" \
     -DSM3DL_SWITCH_NRO_VERSION="$VERSION" \
     "${EXTRA[@]}"
+  printf "%s\n" "$CMAKE_CFG_STAMP" > /out/build/.cfg-stamp
 fi
 ninja -C /out/build -j"$JOBS" sm3dl_native_game_nro
 '
