@@ -833,7 +833,7 @@ void NativeA32WindowSession::Setup() {
     std::ifstream keepTiming("sdmc:/switch/sm3dl/config/throughput_timing");
     if (keepTiming) std::getline(keepTiming, text);
     throughputRepeatable = text.empty() || text[0] != '1';
-    std::fprintf(stderr, "SM3DL_THROUGHPUT_REPEATABLE on=%d (graphics worker and load boost %s)\n",
+    std::fprintf(stderr, "SM3DL_THROUGHPUT_REPEATABLE on=%d (graphics worker, load boost and sound deferral %s)\n",
                  throughputRepeatable ? 1 : 0, throughputRepeatable ? "off" : "as configured");
   }
 #endif
@@ -1352,6 +1352,11 @@ void NativeA32WindowSession::Setup() {
     std::string text;
     if (present) std::getline(audioDeferredFile, text);
     deferDspAudio = !present || Sm3dlNativeGame::ParseOffloadSwitch(text);
+    // B57: a --throughput-benchmark run delivers each refresh's DSP frames at that refresh. Deferred, the frames of
+    // the first of a pass's two refreshes were delivered (running the guest's sound thread) before the second one
+    // when the render stream's frame slots happened to be full, which depends on host timing (window_frame.cpp,
+    // after RunGuestRefresh). config/throughput_timing with "1" keeps the deferral as configured.
+    if (throughputRepeatable) deferDspAudio = false;
   }
 #endif
   // config/pacer_vsync: the pacer follows the display's real vsync (phase
