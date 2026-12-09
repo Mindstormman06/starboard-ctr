@@ -121,6 +121,11 @@ class ShaderStore {
     // with it against 12,894 without (same build, same 112 shaders). A blocking request is
     // always taken first.
     bool mCompileMostAwaitedFirst = true;
+    // config/shader_compile_vertex = "skip" (B50 step 2): compile any queued
+    // vertex stage before any fragment stage regardless of awaited counts, so
+    // the small set of vertex stages finishes promptly instead of skipping every
+    // draw that depends on them.
+    bool mCompileVertexFirst = false;
     std::unordered_map<uint64_t, uint32_t> mAwaited; // guarded by mJobMutex
     std::unordered_set<uint64_t> mCachedKeys; // shadercache/compiled at start, plus what this run wrote
     std::mutex mUamMutex;                     // UAM is not reentrant
