@@ -133,14 +133,20 @@ NO_WCACHE=0
 case "${SM3DL_AOT_NO_WCACHE:-}" in
   1|true|TRUE|yes|YES|on|ON) NO_WCACHE=1; AOT_EXTRA_ARGS+=(--no-wcache) ;;
 esac
-NO_ZA_OUTLINE=0
-case "${SM3DL_AOT_NO_ZA_OUTLINE:-}" in
-  1|true|TRUE|yes|YES|on|ON) NO_ZA_OUTLINE=1; AOT_EXTRA_ARGS+=(--no-za-outline) ;;
+ZA_OUTLINE=0
+case "${SM3DL_AOT_ZA_OUTLINE:-}" in
+  1|true|TRUE|yes|YES|on|ON) ZA_OUTLINE=1 ;;
 esac
-AOT_STAMP="$(hash_file "$AOT_BIN"):$(hash_file "$GAME_DIR/code.bin"):${SHARDS}:${ANY_TITLE:-0}:${SAMPLE_PROF}:${NO_WCACHE}:${NO_ZA_OUTLINE}"
+case "${SM3DL_AOT_NO_ZA_OUTLINE:-}" in
+  1|true|TRUE|yes|YES|on|ON) ZA_OUTLINE=0 ;;
+esac
+if [ "$ZA_OUTLINE" = "1" ]; then
+  AOT_EXTRA_ARGS+=(--za-outline)
+fi
+AOT_STAMP="$(hash_file "$AOT_BIN"):$(hash_file "$GAME_DIR/code.bin"):${SHARDS}:${ANY_TITLE:-0}:${SAMPLE_PROF}:${NO_WCACHE}:za${ZA_OUTLINE}"
 if [ "${FORCE_AOT:-0}" = "1" ] || [ ! -f "$AOT_DIR/sm3dl_whole_aot_generated.cpp" ] || \
    [ "$(cat "$AOT_DIR/.dev-stamp" 2>/dev/null || true)" != "$AOT_STAMP" ]; then
-  echo "[+$(elapsed)] Emitting ELF64 .o shards natively ($HOST_CPUS host threads, $SHARDS shards, sample_profile=$SAMPLE_PROF, wcache=$((1-NO_WCACHE)), za_outline=$((1-NO_ZA_OUTLINE)))..."
+  echo "[+$(elapsed)] Emitting ELF64 .o shards natively ($HOST_CPUS host threads, $SHARDS shards, sample_profile=$SAMPLE_PROF, wcache=$((1-NO_WCACHE)), za_outline=$ZA_OUTLINE)..."
   "$AOT_BIN" --code "$GAME_DIR/code.bin" --exheader "$GAME_DIR/exheader.bin" \
     --profile title --write-program-dir "$OUT_DIR" \
     --shards "$SHARDS" --jobs "$HOST_CPUS" \
