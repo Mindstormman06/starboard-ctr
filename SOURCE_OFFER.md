@@ -1,25 +1,33 @@
 # Corresponding source
 
 This repository is the complete corresponding source of the port (GPL-3.0-or-later, full text in
-`LICENSES/GPL-3.0.txt`; third-party notices in `LICENSES/README.md`). No built program is
-distributed with it: the build kit (`kit/`) builds the Switch program on the player's own computer
-from the player's own decrypted copy of the game, and the translated game code, the program and the
-SD card folder it makes stay on that computer.
+`LICENSES/GPL-3.0.txt`; third-party notices in `LICENSES/README.md`). Zero game files, game code,
+game assets, or keys are distributed with it: all translated game code is built locally on the
+player's own computer from the player's own decrypted copy of the game and stays on that computer.
 
-The release page carries two files that the kit downloads so a player's computer has less to do:
-the port's Switch runtime, compiled (static libraries of this repository's code and of the
-third-party libraries named in `LICENSES/README.md`, with the `LICENSES/` folder inside the
-archive; no game code), and the optimisation profile of the translated game code (branch counters,
-no code). The runtime archive's `manifest.json` names the commit it was built from (`git_commit`):
-that commit of this repository is its complete corresponding source, `kit/build-prebuilt-runtime.sh`
-builds the same archive from it, and `NO_PREBUILT=1 kit/build.sh ...` makes the kit compile the
-runtime itself instead of downloading it.
+Release assets published alongside this repository contain **only** this repository's open-source
+runtime, tooling, and third-party libraries named in `LICENSES/README.md` (zero game code or
+assets):
 
-The GPL grant covers this repository's code only. A program built with the kit also contains code
-translated from the player's game; no licence in this repository covers that part. Anyone who
-distributes a program built from this source must offer its corresponding source as section 6 of
-the GPL requires; the commit a program was built from is part of its version (`0.1.0-<commit>`),
-which the Homebrew Menu shows.
+- **Dump-free Switch runtime executable (`sm3dl.nro`) & manifest (`sm3dl-switch-release.json`)**
+  for split-plugin setup (`sm3dl-switch-setup`) and opt-in in-game updates — audited at release
+  time (`starboard-kit-tools pack-switch-release-manifest --check-elf`) to contain zero generated
+  title code or assets.
+- **Standalone zero-dependency setup & AOT tools (`sm3dl-switch-setup`, `sm3dl-aot-gen`,
+  `starboard-kit-tools`)** — built from `tools/sm3dl/native_a32_runtime/rust_aot/` with
+  `kit/build-rust-aot.sh` (static Rust + musl notices in `LICENSES/third_party/`).
+- **Prebuilt Switch runtime archive (`kit/prebuilt.json`)** — static libraries of this repository's
+  code and third-party libraries (`LICENSES/` bundled inside), built from the commit named in its
+  `manifest.json` (`git_commit`) via `kit/build-prebuilt-runtime.sh`; `NO_PREBUILT=1 kit/build.sh`
+  compiles the runtime from source instead of downloading it.
+- **Optimisation profile (`kit/profile/profile.json`)** — optional GCC branch counters for
+  `WHOLE_AOT_ASM_MODE=none` source builds (no code or assets).
+
+The GPL grant covers this repository's code only. A title plugin (`sm3dl_title_aot.so`) or static
+build produced locally by the user also contains code translated from the player's game; no licence
+in this repository covers that part. Anyone who distributes a program built from this source must
+offer its corresponding source as section 6 of the GPL requires; the commit a program was built
+from is part of its version (`0.2.0-<commit>`), which the Homebrew Menu and Settings menu show.
 
 This code descends from TriAevum by coccofresco and Gustavo Henrique Rocha
 (https://github.com/coccofresco/TriAevum), whose history and credits are kept.

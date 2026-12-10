@@ -1,10 +1,33 @@
-# Building the Switch port from your own game
+# Setting up and building the Switch port from your own game
 
 This folder turns your own decrypted copy of the game into a folder for your Switch's SD card.
-Nothing from the game is included in this repository, and nothing is uploaded anywhere: the
-build runs locally on your computer, inside a container with devkitPro's official Switch toolchain.
+Nothing from the game is included in this repository, and nothing is uploaded anywhere.
 
-## What you need
+There are two ways to prepare your SD card folder:
+
+1. **Zero-dependency quick setup (`sm3dl-switch-setup`, ~1 second):** uses the standalone native
+   setup binary and dump-free Switch runtime (`sm3dl.nro`, zero game code/assets) to compile your
+   game's native AArch64 plugin (`sm3dl_title_aot.so`) locally without Docker, Podman, Python, or
+   any toolchain download.
+2. **Full container build kit (`kit/build.sh` / `kit\build.cmd`):** runs locally inside a container
+   with devkitPro's official Switch toolchain to build from source (static `.nro` or split plugin).
+
+## Quick setup (`sm3dl-switch-setup`, no dependencies)
+
+With a release bundle containing `sm3dl-switch-setup` and the dump-free `sm3dl.nro` (or after
+running `bash kit/build-rust-aot.sh --strip` locally):
+
+```bash
+sm3dl-switch-setup "/path/to/your game.3ds"    # or .cci, .cia, .cxi, or extracted folder
+```
+
+In about 1 second, it checks your dump locally, translates the game's executable directly to a
+native AArch64 Switch title plugin (`sm3dl_title_aot.so`), extracts `romfs.bin` and the Homebrew
+Menu icon, and writes `out/switch/sm3dl/` (pass `--out DIR` for a custom folder). Copy `out/switch`
+to the root of your Switch SD card (merging into `/switch/sm3dl/`) and launch from the Homebrew
+Menu using title override (hold **R** while starting a game).
+
+## What you need (container build kit)
 
 - A Nintendo Switch that runs homebrew (AtmosphÃ¨re and the Homebrew Menu).
 - Your own copy of the game, dumped from your own cartridge or console as a **decrypted** file:
@@ -178,6 +201,12 @@ Hold both sticks (L3 + R3) for half a second in the game. The rows:
   of skipping it when the GPU is short of time.
 - **Shorter input delay**: how soon the picture follows the controller (half is the default).
 - **Sound delay**: shorter values bring the sound closer to the picture, with a risk of crackle.
+- **Check for updates** (split-plugin builds): opt-in one-tap updater. The port makes **zero**
+  network connections at boot or during play; only when you select this row does it contact GitHub
+  Releases over HTTPS (allowlisted hosts only), check ABI compatibility with your on-card
+  `sm3dl_title_aot.so`, download and SHA-256-verify the new dump-free `sm3dl.nro` on SD storage,
+  swap it atomically, and relaunch automatically via the Homebrew Menu. Saves, settings, shaders,
+  and your locally compiled title plugin are never touched.
 
 Rows marked as acting at the next start take effect when the game is started again.
 
@@ -241,7 +270,7 @@ If the program stopped or crashed: the port writes `logs/hang.txt`, and AtmosphÃ
 the addresses on your computer instead and attach the result (names and addresses only):
 
 ```bash
-python3 port/hang-symbols.py /path/to/card/switch/sm3dl/logs/hang.txt out/.work/build/sm3dl_native_game.elf > hang-named.txt
+starboard-kit-tools hang-symbols /path/to/card/switch/sm3dl/logs/hang.txt out/.work/build/sm3dl_native_game.elf > hang-named.txt
 ```
 
 The ELF must come from the same build as the `sm3dl.nro` that ran, so keep the `out` folder of the

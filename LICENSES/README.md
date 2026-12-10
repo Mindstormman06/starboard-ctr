@@ -511,18 +511,18 @@ under the MIT License (copyright 1999-2007 Brian Paul); see UAM's `LICENSE`.
 `tools/sm3dl/uam/uam-switch-library.patch` is the alteration (a C interface and a
 static library) and marks the altered version as such.
 
-The notices of libnx, deko3d and UAM must accompany binary distributions of the
-Switch build and of the prebuilt Switch runtime archive.
+The notices of libnx, deko3d, and UAM (plus devkitPro's libcurl/mbedtls for the opt-in HTTPS
+updater) must accompany binary distributions of the Switch runtime (`sm3dl.nro`) and of the
+prebuilt Switch runtime archive.
 
-The prebuilt Switch runtime archive also carries the port's own host programs,
-`bin/sm3dl-aot-gen` (the game code translator) and `bin/starboard-kit-tools`,
-built from `tools/sm3dl/native_a32_runtime/rust_aot/` in this repository
-(GPL-3.0-or-later; the corresponding source is the commit the archive's
-`manifest.json` names). They link the Rust standard library statically
-(MIT OR Apache-2.0, the Rust Project Developers) and, in the static Linux build,
-musl libc (MIT, Rich Felker et al.); the Rust toolchain's
-`share/doc/rust/COPYRIGHT-library.html` and musl's `COPYRIGHT` (kept here as
-`LICENSES/musl-COPYRIGHT.txt`) accompany the archive in its `LICENSES/third_party/`
+The prebuilt Switch runtime archive and standalone setup bundles also carry the port's own host
+programs — `sm3dl-switch-setup`, `sm3dl-aot-gen` (the game code translator), and
+`starboard-kit-tools` — built from `tools/sm3dl/native_a32_runtime/rust_aot/` in this repository
+(GPL-3.0-or-later; the corresponding source is the commit named in the release / archive
+`manifest.json`). They link the Rust standard library statically (MIT OR Apache-2.0, the Rust
+Project Developers) and, in the static Linux build, musl libc (MIT, Rich Felker et al.); the Rust
+toolchain's `share/doc/rust/COPYRIGHT-library.html` and musl's `COPYRIGHT` (kept here as
+`LICENSES/musl-COPYRIGHT.txt`) accompany binary distributions in `LICENSES/third_party/`
 (`kit/build-prebuilt-runtime.sh`, listed in its `manifest.json`).
 
 `tools/sm3dl/native_game_runtime/sm3dl_switch_clocks.cpp` reads clocks through
