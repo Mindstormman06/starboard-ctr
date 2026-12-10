@@ -51,7 +51,8 @@ if [ ! -f "$WORK/deko3d.pack" ] || [ "${REPACK:-0}" = 1 ]; then
     cp "$SD/logs/deko3d_shaders/"*.glsl "$WORK/texts/" 2>/dev/null
     ls "$WORK/texts"
     echo "== 2.$round the pack"
-    docker run --rm -u "$(id -u):$(id -g)" -v "$REPO:$REPO:ro" -v "$WORK:$WORK" "$IMAGE" python3 "$REPO/tools/sm3dl/deko3d_shader_pack.py" \
+    KIT_TOOLS="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/release/starboard-kit-tools"
+    docker run --rm -u "$(id -u):$(id -g)" -v "$REPO:$REPO:ro" -v "$WORK:$WORK" "$IMAGE" "$KIT_TOOLS" deko3d-shader-pack \
       --glsl "$WORK/texts" -o "$WORK/deko3d.pack" --uam /opt/devkitpro/tools/bin/uam -j 2 2>&1 | tail -4
     [ -f "$WORK/deko3d.pack" ] || { echo "no pack"; exit 1; }
     cp "$WORK/deko3d.pack" "$SD/shadercache/deko3d.pack"
