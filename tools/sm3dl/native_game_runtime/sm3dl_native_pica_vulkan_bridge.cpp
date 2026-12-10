@@ -329,8 +329,7 @@ bool WithSm3dlPicaVulkanDrawView(
     const uint64_t slotKey = fragmentUniformState.ProgramRevision != 0U
                                  ? fragmentUniformState.ProgramRevision
                                  : fragmentUniformState.LightingRevision;
-    const size_t fragmentSlotMask =
-        Fast::PicaAbCycle::UseNewCaches() ? 15U : 3U;
+    constexpr size_t fragmentSlotMask = 7U;
     auto& fragmentSlot = scratch.FragmentSlots[slotKey & fragmentSlotMask];
     uint8_t* fragmentPtr = fragmentSlot.Bytes.data();
     if (fragmentState) {

@@ -3185,12 +3185,26 @@ void NativeA32WindowSession::RunGuestRefresh(
     }
     auto &drawList =
         deferredPlans != nullptr ? deferredPlans->Submissions : draws;
+    const bool batchPlanTimed =
+        deferredPlans != nullptr && offload.Plan && !drawList.empty();
+    std::chrono::steady_clock::time_point batchPlanStart{};
+    bool batchPlanSpanActive = false;
+    const auto pauseBatchPlanTimer = [&] {
+      if (batchPlanSpanActive) {
+        phaseTiming.PicaPlanSeconds += SecondsSince(batchPlanStart);
+        batchPlanSpanActive = false;
+      }
+    };
     for (size_t drawIndex = 0; drawIndex < drawList.size(); ++drawIndex) {
       auto &draw = drawList[drawIndex];
-      while (memoryFillIndex < memoryFills.size() &&
-             memoryFills[memoryFillIndex].BeforeDrawSubmissionId <=
-                 draw.Id) {
-        submitMemoryFill(memoryFills[memoryFillIndex++]);
+      if (memoryFillIndex < memoryFills.size() &&
+          memoryFills[memoryFillIndex].BeforeDrawSubmissionId <= draw.Id) {
+        pauseBatchPlanTimer();
+        do {
+          submitMemoryFill(memoryFills[memoryFillIndex++]);
+        } while (memoryFillIndex < memoryFills.size() &&
+                 memoryFills[memoryFillIndex].BeforeDrawSubmissionId <=
+                     draw.Id);
       }
       constexpr bool usesCommonBackground = false;
       constexpr bool isOpaqueTargetInitialization = false;
@@ -3198,13 +3212,17 @@ void NativeA32WindowSession::RunGuestRefresh(
       if (deferredPlans != nullptr && offload.Plan) {
         // config/offload_plan: the placeholder is written where the
         // accumulator keeps it; no plan is built, moved or copied here.
-        const auto placeholderStart = std::chrono::steady_clock::now();
+        // Batch the steady_clock read across contiguous placeholder draws
+        // instead of reading the clock twice per draw on Core 0.
+        if (!batchPlanSpanActive) {
+          batchPlanStart = std::chrono::steady_clock::now();
+          batchPlanSpanActive = true;
+        }
         if (!suppressNativeFrontendBackdropDraw) {
           picaPlanBuilder.FillDeferredPlan(
               deferredPlans, drawIndex,
               picaPresentationScheduler.CaptureInPlace());
         }
-        phaseTiming.PicaPlanSeconds += SecondsSince(placeholderStart);
         if (suppressNativeFrontendBackdropDraw) {
           picaStats.NativeMenuBackdropDrawOmissionCount +=
               usesCommonBackground ? 1U : 0U;
@@ -3428,19 +3446,30 @@ void NativeA32WindowSession::RunGuestRefresh(
         picaPresentationScheduler.Capture(std::move(plan));
       }
       }
-      while (completionIndex < completions.size() &&
-             completions[completionIndex].AfterDrawSubmissionId ==
-                 draw.Id) {
-        signalDrawCompletion(completions[completionIndex++]);
+      if (completionIndex < completions.size() &&
+          completions[completionIndex].AfterDrawSubmissionId == draw.Id) {
+        pauseBatchPlanTimer();
+        do {
+          signalDrawCompletion(completions[completionIndex++]);
+        } while (completionIndex < completions.size() &&
+                 completions[completionIndex].AfterDrawSubmissionId ==
+                     draw.Id);
       }
       lastSubmittedDrawId = draw.Id;
-      while (
-          displayTransferIndex < displayTransfers.size() &&
+      if (displayTransferIndex < displayTransfers.size() &&
           displayTransfers[displayTransferIndex].AfterDrawSubmissionId ==
               draw.Id) {
-        submitDisplayTransfer(displayTransfers[displayTransferIndex++]);
+        pauseBatchPlanTimer();
+        do {
+          submitDisplayTransfer(displayTransfers[displayTransferIndex++]);
+        } while (displayTransferIndex < displayTransfers.size() &&
+                 displayTransfers[displayTransferIndex].AfterDrawSubmissionId ==
+                     draw.Id);
       }
       ++picaStats.DrawCount;
+    }
+    if (batchPlanTimed) {
+      pauseBatchPlanTimer();
     }
     // From here on the submissions belong to the plan builder.
     picaPlanBuilder.Publish(std::move(deferredPlans));

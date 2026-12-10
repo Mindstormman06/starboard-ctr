@@ -79,9 +79,9 @@ bool Sm3dlPicaDeferredPlanBuilder::Build(Sm3dlPicaDrawSubmission& submission,
     return built;
 }
 
-// Pooled batches: more than the few alive at once (accumulator, frames in
-// flight, worker queue) would only pin memory.
-constexpr size_t kPooledBatches = 4U;
+// Pooled batches: covers the steady-state live batch working set across
+// frames in flight and worker queue (~7-8 live) without pinning extra memory.
+constexpr size_t kPooledBatches = 8U;
 
 void Sm3dlPicaDeferredPlanBuilder::BatchRecycler::operator()(
     Sm3dlPicaDeferredPlanBatch* batch) const noexcept {
@@ -156,20 +156,32 @@ void Sm3dlPicaDeferredPlanBuilder::FillDeferredPlan(
     auto& slot = batch->Slots[index];
     // The producers the built plan's textures will carry (the plan builder
     // takes exactly these, enabled slot by slot): the guest side pins them
-    // while the placeholder is pending.
-    slot.CopyReferences.clear();
-    for (size_t texture = 0; texture < submission.State.Textures.size();
-         ++texture) {
-        if (!submission.State.Textures[texture].Enabled) {
-            continue;
+    // while the placeholder is pending. Fast-path the 99.9% case where no
+    // resource carries derived copy references.
+    if (!slot.CopyReferences.empty()) {
+        slot.CopyReferences.clear();
+    }
+    bool hasCopyRefs = false;
+    for (const auto& resource : submission.Resources) {
+        if (!resource.CopyReferences.empty()) {
+            hasCopyRefs = true;
+            break;
         }
-        for (const auto& resource : submission.Resources) {
-            if (resource.Kind == Sm3dlPicaResourceKind::Texture &&
-                resource.Slot == texture) {
-                slot.CopyReferences.insert(slot.CopyReferences.end(),
-                                           resource.CopyReferences.begin(),
-                                           resource.CopyReferences.end());
-                break;
+    }
+    if (hasCopyRefs) [[unlikely]] {
+        for (size_t texture = 0; texture < submission.State.Textures.size();
+             ++texture) {
+            if (!submission.State.Textures[texture].Enabled) {
+                continue;
+            }
+            for (const auto& resource : submission.Resources) {
+                if (resource.Kind == Sm3dlPicaResourceKind::Texture &&
+                    resource.Slot == texture) {
+                    slot.CopyReferences.insert(slot.CopyReferences.end(),
+                                               resource.CopyReferences.begin(),
+                                               resource.CopyReferences.end());
+                    break;
+                }
             }
         }
     }
@@ -729,6 +741,50 @@ class DeferredPlanResolver {
         }
         return true;
     }
+
+    // Lockless resolution for a slot whose batch has already published
+    // `WorkerCompleted == true` (release-stored by WorkerLoop after every
+    // Pending slot finished and Submissions were swapped out, after which the
+    // worker never accesses batch slots/plans again). Returns false only if
+    // the slot unexpectedly still requires locking.
+    static bool TryResolveCompletedSlot(const Sm3dlPicaDeferredPlanSlot& slot,
+                                        Sm3dlPicaVulkanDrawPlan& plan,
+                                        std::string* error,
+                                        uint64_t* strictIdentityOut,
+                                        bool& okOut) {
+        using Status = Sm3dlPicaDeferredPlanBatch::SlotStatus;
+        auto& batch = *slot.Batch;
+        if (!batch.WorkerCompleted.load(std::memory_order_acquire)) {
+            return false;
+        }
+        const size_t index = slot.Index;
+        if (index >= batch.Status.size() || !batch.Published) {
+            SetError(error, "native PICA deferred plan was never published");
+            okOut = false;
+            return true;
+        }
+        switch (batch.Status[index]) {
+        case Status::Built:
+            plan.MoveResolvedPayloadFrom(std::move(batch.Plans[index]));
+            if (strictIdentityOut != nullptr) {
+                *strictIdentityOut = batch.StrictIdentities[index];
+            }
+            batch.Status[index] = Status::Taken;
+            okOut = true;
+            return true;
+        case Status::Failed:
+            SetError(error, "native PICA Vulkan plan failed: " +
+                                batch.Errors[index]);
+            okOut = false;
+            return true;
+        case Status::Pending:
+            return false;
+        default:
+            SetError(error, "native PICA deferred plan resolved twice");
+            okOut = false;
+            return true;
+        }
+    }
 };
 
 bool ResolveSm3dlPicaDeferredDrawPlan(Sm3dlPicaVulkanDrawPlan& plan,
@@ -738,6 +794,11 @@ bool ResolveSm3dlPicaDeferredDrawPlan(Sm3dlPicaVulkanDrawPlan& plan,
     }
     // Holds the batch alive past the assignment that drops plan.Deferred.
     const auto slot = std::move(plan.Deferred);
+    bool completedOk = false;
+    if (DeferredPlanResolver::TryResolveCompletedSlot(*slot, plan, error,
+                                                      nullptr, completedOk)) {
+        return completedOk;
+    }
     DeferredPlanResolver::Run run;
     run.Begin(slot);
     return run.Resolve(*slot, plan, error);
@@ -759,10 +820,9 @@ bool ResolveSm3dlPicaDeferredVisualFrame(Sm3dlPicaVisualFrame& frame,
     bool resolved = false;
     {
         // Consecutive placeholders of one batch share a lock acquisition
-        // (instead of a lock, an unlock and a batch reference per draw). A
-        // run ends at another batch, after kResolveRunLength draws, or right
-        // after a draw the worker had not built yet (built here): the worker
-        // then gets the mutex for the next slot, as with a lock per draw.
+        // (instead of a lock, an unlock and a batch reference per draw).
+        // Batches the worker has already completed resolve locklessly without
+        // contending with the worker building the next batch.
         DeferredPlanResolver::Run run;
         for (size_t i = 0; i < frame.Draws.size(); ++i) {
             auto& draw = frame.Draws[i];
@@ -781,16 +841,40 @@ bool ResolveSm3dlPicaDeferredVisualFrame(Sm3dlPicaVisualFrame& frame,
                 }
             }
             const auto slot = std::move(draw.Deferred);
+            uint64_t* identityOut =
+                needIdentities ? &frame.StrictDrawIdentities[i] : nullptr;
+            bool completedOk = false;
+            if (!run.Open() &&
+                DeferredPlanResolver::TryResolveCompletedSlot(
+                    *slot, draw, error, identityOut, completedOk)) {
+                if (!completedOk) {
+                    if (needIdentities) {
+                        frame.StrictDrawIdentities.clear();
+                    }
+                    return false;
+                }
+                resolved = true;
+                continue;
+            }
             if (run.Open() &&
                 (run.Batch() != slot->Batch ||
                  run.Resolved() >= kResolveRunLength || run.BuiltHere())) {
                 run.Close();
+                if (DeferredPlanResolver::TryResolveCompletedSlot(
+                        *slot, draw, error, identityOut, completedOk)) {
+                    if (!completedOk) {
+                        if (needIdentities) {
+                            frame.StrictDrawIdentities.clear();
+                        }
+                        return false;
+                    }
+                    resolved = true;
+                    continue;
+                }
             }
             if (!run.Open()) {
                 run.Begin(slot);
             }
-            uint64_t* identityOut =
-                needIdentities ? &frame.StrictDrawIdentities[i] : nullptr;
             if (!run.Resolve(*slot, draw, error, identityOut)) {
                 if (needIdentities) {
                     frame.StrictDrawIdentities.clear();

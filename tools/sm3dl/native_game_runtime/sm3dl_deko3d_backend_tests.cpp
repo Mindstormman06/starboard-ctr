@@ -920,6 +920,55 @@ void TestUniformDedupCache() {
   const auto hitB1 = cache.Find(4U, kInvalid, 512U, b, 256U, 256U, false);
   Require(hitB1.Found && hitB1.Address == 0x9000U,
           "1-slot mode hits B in slot 0");
+
+  // 16-slot hash-indexed cache: 16 distinct blocks hit in O(1) across alternating
+  // lookups, shorter-prefix reuse still succeeds, single-byte interior mismatch rejects,
+  // and frame advance invalidates all slots.
+  PicaUniformDedupCache<16U, 512U> hash16;
+  std::array<std::array<uint8_t, 512U>, 16U> blocks{};
+  for (size_t s = 0U; s < 16U; ++s) {
+    for (size_t i = 0U; i < 512U; ++i) {
+      blocks[s][i] = static_cast<uint8_t>((i * 5U + s * 17U + 3U) & 0xFFU);
+    }
+    hash16.Remember(10U, 0x10000U + s * 0x1000U, 512U, 512U, blocks[s], 512U, true);
+  }
+  for (size_t round = 0U; round < 3U; ++round) {
+    for (size_t s = 0U; s < 16U; ++s) {
+      const auto h = hash16.Find(10U, kInvalid, 512U, blocks[s], 512U, 512U, true);
+      Require(h.Found && h.Address == 0x10000U + s * 0x1000U && h.BoundSize == 512U,
+              "16-slot hash-indexed cache hit all 16 alternating entries");
+    }
+  }
+  const auto hash16Prefix = hash16.Find(10U, kInvalid, 512U, blocks[7], 128U, 256U, true);
+  Require(hash16Prefix.Found && hash16Prefix.Address == 0x17000U,
+          "16-slot hash-indexed cache supports shorter-prefix reuse");
+  // With allowPrefixScan=false, exact-size lookup still hits in O(1) without scanning all 16 slots.
+  const auto hash16ExactNoScan = hash16.Find(10U, kInvalid, 512U, blocks[3], 512U, 512U, true, false);
+  Require(hash16ExactNoScan.Found && hash16ExactNoScan.Address == 0x13000U,
+          "16-slot hash-indexed cache hits exact entry with allowPrefixScan=false");
+  auto diffInterior = blocks[5];
+  diffInterior[300] ^= 0x01U;
+  Require(!hash16.Find(10U, kInvalid, 512U, diffInterior, 512U, 512U, true).Found,
+          "16-slot hash-indexed cache rejects interior byte difference");
+  // Heavy eviction stress: 200 distinct blocks on the same frame exercise
+  // backward-shift hash deletion across all 16 slots without tombstones or
+  // broken probe chains; the most recent 15 distinct blocks must all still hit.
+  std::array<std::array<uint8_t, 512U>, 200U> churn{};
+  for (size_t k = 0U; k < churn.size(); ++k) {
+    for (size_t i = 0U; i < 512U; ++i) {
+      churn[k][i] = static_cast<uint8_t>((i * 11U + k * 29U + (k >> 3U)) & 0xFFU);
+    }
+    hash16.Remember(10U, 0x100000U + k * 0x200U, 512U, 512U, churn[k], 512U, true);
+  }
+  for (size_t k = churn.size() - 15U; k < churn.size(); ++k) {
+    const auto h = hash16.Find(10U, kInvalid, 512U, churn[k], 512U, 512U, true);
+    Require(h.Found && h.Address == 0x100000U + k * 0x200U,
+            "16-slot hash-indexed cache retained recent 15 entries after heavy eviction");
+  }
+  Require(!hash16.Find(10U, kInvalid, 512U, churn[0], 512U, 512U, true).Found,
+          "16-slot hash-indexed cache evicted oldest churn entry cleanly");
+  Require(!hash16.Find(11U, kInvalid, 512U, blocks[0], 512U, 512U, true).Found,
+          "16-slot hash-indexed cache invalidates on frame advance");
 }
 
 void TestCachesAbCycleVariant() {

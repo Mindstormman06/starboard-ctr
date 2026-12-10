@@ -1145,15 +1145,15 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
     const auto uniforms = [&]<size_t Slots, size_t MaxBytes, size_t OverflowMaxBytes>(
                               std::span<const uint8_t> bytes, size_t usedBytes,
                               PicaUniformDedupCache<Slots, MaxBytes, OverflowMaxBytes>& cache, DkGpuAddr& address,
-                              uint32_t& size) {
+                              uint32_t& size, bool multiSlot) {
         if (bytes.empty()) {
             return true;
         }
-        const bool multiSlot = PicaAbCycle::UseNewCaches();
         const size_t send = PicaGlUniformTrim::SendBytes(mUniformTrim, usedBytes, bytes.size());
         const uint32_t maxBind = PicaUniformBindBytes(bytes.size());
         size = std::min<uint32_t>(maxBind, PicaUniformBindBytes(std::max<size_t>(send, 1U)));
-        if (const auto hit = cache.Find(mFrame, DK_GPU_ADDR_INVALID, bytes.size(), bytes, send, size, multiSlot);
+        if (const auto hit = cache.Find(mFrame, DK_GPU_ADDR_INVALID, bytes.size(), bytes, send, size, multiSlot,
+                                        /*allowPrefixScan=*/false);
             hit.Found) {
             address = hit.Address;
             size = hit.BoundSize;
@@ -1176,9 +1176,9 @@ bool PicaResources::Prepare(const GfxNativePicaDrawView& draw, PicaDrawResources
         return true;
     };
     if (!uniforms(draw.VertexUniformBytes, vertexUsedBytes, mLastVertexUniforms, out.VertexUniforms,
-                  out.VertexUniformBytes) ||
+                  out.VertexUniformBytes, /*multiSlot=*/false) ||
         !uniforms(draw.FragmentUniformBytes, fragmentUsedBytes, mLastFragmentUniforms, out.FragmentUniforms,
-                  out.FragmentUniformBytes)) {
+                  out.FragmentUniformBytes, /*multiSlot=*/true)) {
         return fail("deko3d uniform stream memory");
     }
     return true;

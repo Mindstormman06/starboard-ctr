@@ -757,6 +757,69 @@ void TestWholeBatchSwapAndFallback() {
                 "split batch leaked");
     }
 
+    // 4. Multi-batch frame where all batches are WorkerCompleted resolves
+    // locklessly (zero ConsumerLocks) with identical plans and StrictDrawIdentities.
+    {
+        auto subsA = MakeSubmissions(1100U, 4U);
+        auto subsB = MakeSubmissions(1200U, 5U);
+        Sm3dlPicaVisualFrameAccumulator serialAcc;
+        Sm3dlPicaVulkanShaderSourceCache serialCache;
+        for (const auto& sub : subsA) {
+            Sm3dlPicaVulkanDrawPlan plan;
+            std::string error;
+            Require(BuildSm3dlPicaVulkanDrawPlan(sub, plan, &error, &serialCache), error);
+            serialAcc.Append(std::move(plan));
+        }
+        for (const auto& sub : subsB) {
+            Sm3dlPicaVulkanDrawPlan plan;
+            std::string error;
+            Require(BuildSm3dlPicaVulkanDrawPlan(sub, plan, &error, &serialCache), error);
+            serialAcc.Append(std::move(plan));
+        }
+        auto serialFrames = serialAcc.FinishFrames(top, {});
+        Require(serialFrames.size() == 1U, "expected one serial multi-batch frame");
+
+        Sm3dlPicaVisualFrameAccumulator deferredAcc;
+        auto batchA = builder.BeginBatch(subsA);
+        for (size_t i = 0; i < 4U; ++i) {
+            deferredAcc.Append(builder.MakeDeferredPlan(batchA, i));
+        }
+        builder.Publish(std::move(batchA));
+        auto batchB = builder.BeginBatch(subsB);
+        for (size_t i = 0; i < 5U; ++i) {
+            deferredAcc.Append(builder.MakeDeferredPlan(batchB, i));
+        }
+        builder.Publish(std::move(batchB));
+        totalWorkerBuilds += 9U;
+        waitForWorker(totalWorkerBuilds);
+        // Wait briefly for WorkerCompleted release store on the final batch.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (builder.Stats().QueuedBatches != 0U &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        auto deferredFrames = deferredAcc.FinishFrames(top, {});
+        Require(deferredFrames.size() == 1U, "expected one deferred multi-batch frame");
+        const uint64_t locksBefore = builder.Stats().ConsumerLocks;
+        std::string error;
+        Require(ResolveSm3dlPicaDeferredVisualFrame(deferredFrames[0], &error), error);
+        Require(builder.Stats().ConsumerLocks == locksBefore,
+                "multi-batch WorkerCompleted frame should resolve locklessly");
+        Require(deferredFrames[0].Draws.size() == 9U &&
+                    deferredFrames[0].StrictDrawIdentities.size() == 9U,
+                "multi-batch lockless resolve left wrong draw count");
+        for (size_t i = 0; i < 9U; ++i) {
+            RequireSamePlan(serialFrames[0].Draws[i], deferredFrames[0].Draws[i],
+                            "multi-batch lockless resolve");
+            Require(deferredFrames[0].StrictDrawIdentities[i] ==
+                        ComputeSm3dlPicaVisualDrawIdentity(deferredFrames[0].Draws[i]),
+                    "multi-batch lockless StrictDrawIdentity mismatch");
+        }
+        deferredFrames.clear();
+        Require(builder.Stats().LiveBatches == 0U,
+                "multi-batch lockless resolve leaked batch");
+    }
+
     builder.StopWorker();
 }
 

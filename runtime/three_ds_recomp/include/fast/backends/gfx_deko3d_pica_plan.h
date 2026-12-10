@@ -715,14 +715,16 @@ struct GpuSceneSplit {
 // Per-frame multi-slot uniform deduplication cache. Keeps 64-byte slot
 // metadata (including head, offset-80 probe, mid, and tail words) separate from
 // payload buffers so misses reject in metadata cache lines without touching
-// payload memory or calling memcmp. Checks the most recently hit slot first
-// and supports shorter-prefix reuse when SentBytes >= send and BoundSize >= size.
+// payload memory or calling memcmp. Checks the most recently hit slot first,
+// then a 2-way direct-mapped hash index for O(1) exact-size lookup across
+// larger rings (Slots > 4), and supports shorter-prefix reuse when
+// SentBytes >= send and BoundSize >= size.
 // Optional OverflowMaxBytes adds a single lazily allocated slot for rare larger
 // blocks (e.g., ProcTex fragment uniforms) without bloating the main ring.
 template <size_t Slots, size_t MaxBytes = 6144U, size_t OverflowMaxBytes = 0U>
 class PicaUniformDedupCache {
   public:
-    static_assert(Slots >= 1U && (Slots & (Slots - 1U)) == 0U);
+    static_assert(Slots >= 1U && Slots <= 128U && (Slots & (Slots - 1U)) == 0U);
     static_assert(OverflowMaxBytes == 0U || OverflowMaxBytes >= MaxBytes);
 
     struct Match {
@@ -730,6 +732,11 @@ class PicaUniformDedupCache {
         uint32_t BoundSize = 0U;
         bool Found = false;
     };
+
+    PicaUniformDedupCache() noexcept {
+        mHash.fill(kEmptyBucket);
+        mSlotPos.fill(kEmptyBucket);
+    }
 
     void Reset() noexcept {
         for (auto& meta : mMeta) {
@@ -742,20 +749,24 @@ class PicaUniformDedupCache {
             mOverflow->Meta.Address = UINT64_MAX;
             mOverflow->Meta.SentBytes = 0U;
         }
+        mHash.fill(kEmptyBucket);
+        mSlotPos.fill(kEmptyBucket);
+        mHashFrame = ~0ULL;
+        mFrameMaxSentBytes = 0U;
         mLastHit = 0U;
         mNext = 0U;
     }
 
     [[nodiscard]] Match Find(uint64_t frame, uint64_t invalidAddress, size_t blockBytes,
                              std::span<const uint8_t> bytes, size_t send, uint32_t size,
-                             bool multiSlot = true) noexcept {
+                             bool multiSlot = true, bool allowPrefixScan = true) noexcept {
         if (send > bytes.size()) {
             return {};
         }
-        const bool checkMain = send <= MaxBytes && mPayloads != nullptr;
+        const bool checkMain = send <= MaxBytes && mPayloads != nullptr && mHashFrame == frame;
         bool checkOverflow = false;
         if constexpr (OverflowMaxBytes > 0U) {
-            checkOverflow = send <= OverflowMaxBytes && mOverflow != nullptr;
+            checkOverflow = send <= OverflowMaxBytes && mOverflow != nullptr && mOverflow->Meta.Frame == frame;
         }
         if (!checkMain && !checkOverflow) {
             return {};
@@ -828,11 +839,35 @@ class PicaUniformDedupCache {
                 if (matches(mMeta[mLastHit], payloads[mLastHit].data())) {
                     return {mMeta[mLastHit].Address, mMeta[mLastHit].BoundSize, true};
                 }
-                for (size_t offset = 1U; offset < Slots; ++offset) {
-                    const size_t idx = (mLastHit + offset) & (Slots - 1U);
-                    if (matches(mMeta[idx], payloads[idx].data())) {
-                        mLastHit = idx;
-                        return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
+                if constexpr (Slots <= 4U) {
+                    for (size_t offset = 1U; offset < Slots; ++offset) {
+                        const size_t idx = (mLastHit + offset) & (Slots - 1U);
+                        if (matches(mMeta[idx], payloads[idx].data())) {
+                            mLastHit = idx;
+                            return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
+                        }
+                    }
+                } else {
+                    size_t pos = ExactBucket(blockBytes, send, headB, probeB, midB, tailB);
+                    while (true) {
+                        const uint8_t idx = mHash[pos];
+                        if (idx == kEmptyBucket) {
+                            break;
+                        }
+                        if (idx != mLastHit && matches(mMeta[idx], payloads[idx].data())) {
+                            mLastHit = idx;
+                            return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
+                        }
+                        pos = (pos + 1U) & (kHashBuckets - 1U);
+                    }
+                    if (allowPrefixScan && send < mFrameMaxSentBytes) {
+                        for (size_t idx = 0U; idx < Slots; ++idx) {
+                            if (idx != mLastHit && mMeta[idx].SentBytes > send &&
+                                matches(mMeta[idx], payloads[idx].data())) {
+                                mLastHit = idx;
+                                return {mMeta[idx].Address, mMeta[idx].BoundSize, true};
+                            }
+                        }
                     }
                 }
             }
@@ -882,6 +917,17 @@ class PicaUniformDedupCache {
             if (mPayloads == nullptr) [[unlikely]] {
                 mPayloads = std::make_unique<std::array<std::array<uint8_t, MaxBytes>, Slots>>();
             }
+            if (mHashFrame != frame) {
+                if constexpr (Slots > 4U) {
+                    mHash.fill(kEmptyBucket);
+                    mSlotPos.fill(kEmptyBucket);
+                }
+                mHashFrame = frame;
+                mFrameMaxSentBytes = 0U;
+            }
+            if (static_cast<uint32_t>(copy) > mFrameMaxSentBytes) {
+                mFrameMaxSentBytes = static_cast<uint32_t>(copy);
+            }
             size_t idx = 0U;
             if (multiSlot) {
                 idx = mNext & (Slots - 1U);
@@ -893,9 +939,41 @@ class PicaUniformDedupCache {
                 }
                 ++mNext;
             }
-            fillMeta(mMeta[idx]);
+            if constexpr (Slots > 4U) {
+                // Backward-shift remove the previous hash entry for `idx` (if live this frame)
+                // so the open-addressed table never accumulates tombstones.
+                if (mSlotPos[idx] != kEmptyBucket) {
+                    size_t hole = mSlotPos[idx];
+                    size_t scan = (hole + 1U) & (kHashBuckets - 1U);
+                    while (mHash[scan] != kEmptyBucket) {
+                        const uint8_t s = mHash[scan];
+                        const size_t nat = mSlotNaturalBucket[s];
+                        if (((hole - nat) & (kHashBuckets - 1U)) < ((scan - nat) & (kHashBuckets - 1U))) {
+                            mHash[hole] = s;
+                            mSlotPos[s] = static_cast<uint8_t>(hole);
+                            hole = scan;
+                        }
+                        scan = (scan + 1U) & (kHashBuckets - 1U);
+                    }
+                    mHash[hole] = kEmptyBucket;
+                    mSlotPos[idx] = kEmptyBucket;
+                }
+            }
+            SlotMeta& meta = mMeta[idx];
+            fillMeta(meta);
             if (copy != 0U) {
                 std::memcpy((*mPayloads)[idx].data(), bytes.data(), copy);
+            }
+            if constexpr (Slots > 4U) {
+                const size_t nat = ExactBucket(blockBytes, copy, meta.HeadWord, meta.ProbeWord,
+                                               meta.ExactMidWord, meta.ExactTailWord);
+                size_t pos = nat;
+                while (mHash[pos] != kEmptyBucket) {
+                    pos = (pos + 1U) & (kHashBuckets - 1U);
+                }
+                mHash[pos] = static_cast<uint8_t>(idx);
+                mSlotPos[idx] = static_cast<uint8_t>(pos);
+                mSlotNaturalBucket[idx] = static_cast<uint8_t>(nat);
             }
             mLastHit = idx;
             return;
@@ -912,6 +990,20 @@ class PicaUniformDedupCache {
     }
 
   private:
+    static constexpr size_t kHashBuckets = Slots > 4U ? (Slots * 4U) : 8U;
+    static constexpr uint8_t kEmptyBucket = 0xFFU;
+    static_assert(kHashBuckets <= 256U);
+
+    [[nodiscard]] static size_t ExactBucket(size_t blockBytes, size_t send, uint64_t headB, uint64_t probeB,
+                                            uint64_t midB, uint64_t tailB) noexcept {
+        uint64_t h = headB ^ std::rotl(tailB, 19) ^ std::rotl(midB, 37) ^ std::rotl(probeB, 51);
+        h ^= (static_cast<uint64_t>(blockBytes) << 16U) ^ static_cast<uint64_t>(send);
+        h ^= h >> 33U;
+        h *= 0xff51afd7ed558ccdULL;
+        h ^= h >> 33U;
+        return static_cast<size_t>(h) & (kHashBuckets - 1U);
+    }
+
     struct SlotMeta {
         uint64_t Frame = ~0ULL;
         uint64_t Address = UINT64_MAX;
@@ -931,8 +1023,13 @@ class PicaUniformDedupCache {
     };
 
     std::array<SlotMeta, Slots> mMeta{};
+    std::array<uint8_t, kHashBuckets> mHash{};
+    std::array<uint8_t, Slots> mSlotPos{};
+    std::array<uint8_t, Slots> mSlotNaturalBucket{};
     std::unique_ptr<std::array<std::array<uint8_t, MaxBytes>, Slots>> mPayloads;
     std::unique_ptr<OverflowSlot> mOverflow;
+    uint64_t mHashFrame = ~0ULL;
+    uint32_t mFrameMaxSentBytes = 0U;
     size_t mLastHit = 0U;
     size_t mNext = 0U;
 };
