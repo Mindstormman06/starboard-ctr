@@ -1004,9 +1004,25 @@ class WindowsKitStaticTests(unittest.TestCase):
 
 
 class SwitchReleaseManifestTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.mod = _load_module("pack_switch_release_manifest", KIT_DIR / "pack-switch-release-manifest.py")
+    @staticmethod
+    def _kit_tools_bin() -> Path | None:
+        cand = (
+            REPO_DIR
+            / "tools"
+            / "sm3dl"
+            / "native_a32_runtime"
+            / "rust_aot"
+            / "target"
+            / "release"
+            / "starboard-kit-tools"
+        )
+        if not (cand.is_file() and os.access(cand, os.X_OK)):
+            return None
+        try:
+            res = subprocess.run([str(cand), "--help"], capture_output=True, check=False)
+            return cand if res.returncode == 0 else None
+        except OSError:
+            return None
 
     @staticmethod
     def _make_synthetic_nro(body_size: int = 0x400, *, with_aset: bool = True) -> bytes:
@@ -1019,152 +1035,59 @@ class SwitchReleaseManifestTests(unittest.TestCase):
             buf.extend(aset)
         return bytes(buf)
 
-    def test_emit_and_verify_manifest_roundtrip(self) -> None:
-        nro_bytes = self._make_synthetic_nro(0x400, with_aset=True)
+    def test_rust_pack_switch_release_manifest_cli_roundtrip(self) -> None:
+        kt = self._kit_tools_bin()
+        if kt is None:
+            self.skipTest("starboard-kit-tools release binary not built (run kit/build-rust-aot.sh)")
+        nro_bytes = bytearray(self._make_synthetic_nro(0x400, with_aset=True))
+        marker = b"SM3DL_SWITCH_ABI=2/3\x00"
+        nro_bytes[0x100 : 0x100 + len(marker)] = marker
         url = "https://github.com/example/sm3dl-switch/releases/download/v0.2.0/sm3dl.nro"
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             nro_path = tmp / "sm3dl.nro"
             manifest_path = tmp / "sm3dl-switch-release.json"
-            nro_path.write_bytes(nro_bytes)
-            rc = self.mod.main([
-                "--nro", str(nro_path),
-                "--out", str(manifest_path),
-                "--version", "0.2.0",
-                "--nro-url", url,
-                "--notes", "Synthetic test release",
-                "--write-sha256",
-            ])
-            self.assertEqual(rc, 0)
+            nro_path.write_bytes(bytes(nro_bytes))
+            r_emit = subprocess.run(
+                [
+                    str(kt),
+                    "pack-switch-release-manifest",
+                    "--nro", str(nro_path),
+                    "--out", str(manifest_path),
+                    "--version", "0.2.0",
+                    "--nro-url", url,
+                    "--notes", "Synthetic CLI test",
+                    "--write-sha256",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_emit.returncode, 0, r_emit.stderr + r_emit.stdout)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             self.assertEqual(manifest["schema_version"], 1)
             self.assertEqual(manifest["version"], "0.2.0")
-            self.assertEqual(manifest["tag"], "v0.2.0")
-            self.assertEqual(manifest["title_plugin_abi"], 2)
-            self.assertEqual(manifest["memory_write_obs_abi"], 3)
-            self.assertEqual(manifest["nro_size"], len(nro_bytes))
+            self.assertEqual((manifest["title_plugin_abi"], manifest["memory_write_obs_abi"]), (2, 3))
             self.assertEqual(manifest["nro_sha256"], hashlib.sha256(nro_bytes).hexdigest())
-            sha_file = tmp / "sm3dl.nro.sha256"
-            self.assertTrue(sha_file.is_file())
-            self.assertIn(manifest["nro_sha256"], sha_file.read_text(encoding="utf-8"))
+            self.assertTrue((tmp / "sm3dl.nro.sha256").is_file())
 
-            rc_verify = self.mod.main(["--nro", str(nro_path), "--verify", str(manifest_path)])
-            self.assertEqual(rc_verify, 0)
-
-            # Mutating one byte must fail --verify
-            tampered = bytearray(nro_bytes)
-            tampered[-1] ^= 0xFF
-            nro_path.write_bytes(bytes(tampered))
-            rc_bad = self.mod.main(["--nro", str(nro_path), "--verify", str(manifest_path)])
-            self.assertEqual(rc_bad, 2)
-
-    def test_rejects_invalid_nro_urls_and_contaminated_elf(self) -> None:
-        valid_url = "https://github.com/example/sm3dl-switch/releases/download/v0.2.0/sm3dl.nro"
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            # Corrupt NRO magic
-            bad_magic = bytearray(self._make_synthetic_nro(0x200, with_aset=False))
-            bad_magic[0x10:0x14] = b"NOPE"
-            p_magic = tmp / "bad_magic.nro"
-            p_magic.write_bytes(bytes(bad_magic))
-            with self.assertRaises(ValueError):
-                self.mod.build_manifest(p_magic, version="0.2.0", nro_url=valid_url)
-
-            # Trailing bytes without ASET magic
-            bad_aset = bytearray(self._make_synthetic_nro(0x200, with_aset=True))
-            bad_aset[0x200:0x204] = b"XXXX"
-            p_aset = tmp / "bad_aset.nro"
-            p_aset.write_bytes(bytes(bad_aset))
-            with self.assertRaises(ValueError):
-                self.mod.build_manifest(p_aset, version="0.2.0", nro_url=valid_url)
-
-            # Disallowed URLs and invalid semver
-            good_nro = tmp / "good.nro"
-            good_nro.write_bytes(self._make_synthetic_nro(0x200, with_aset=False))
-            for bad_url in (
-                "http://github.com/example/repo/releases/download/v1/sm3dl.nro",
-                "https://evil.example.com/sm3dl.nro",
-                "https://github.com/example/repo/releases/download/../sm3dl.nro",
-                "https://github.com/example/repo/releases/download/v1/sm3dl .nro",
-            ):
-                with self.assertRaises(ValueError, msg=bad_url):
-                    self.mod.build_manifest(good_nro, version="0.2.0", nro_url=bad_url)
-            with self.assertRaises(ValueError):
-                self.mod.build_manifest(good_nro, version="not-a-semver", nro_url=valid_url)
-
-            # Contaminated ELF rejected; clean ELF accepted
-            dirty_elf = tmp / "dirty.elf"
-            dirty_elf.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"sm3dl_whole_aot_generated_foo\x00")
-            with self.assertRaises(ValueError):
-                self.mod.audit_dump_free_elf(dirty_elf)
-
-            clean_elf = tmp / "clean.elf"
-            clean_elf.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"Sm3dlSwitchRuntimeOnly\x00")
-            self.mod.audit_dump_free_elf(clean_elf)
-
-    def test_extracts_and_cross_checks_embedded_abi_against_elf_and_headers(self) -> None:
-        url = "https://github.com/example/sm3dl-switch/releases/download/v0.2.0/sm3dl.nro"
-        self.assertEqual(self.mod.read_repo_abi_versions(REPO_DIR), (2, 3))
-
-        def make_nro_with_marker(marker: bytes) -> bytes:
-            buf = bytearray(self._make_synthetic_nro(0x400, with_aset=True))
-            buf[0x100 : 0x100 + len(marker)] = marker
-            return bytes(buf)
-
-        with tempfile.TemporaryDirectory() as td:
-            tmp = Path(td)
-            # 1. Auto-detects non-default ABI from embedded NRO marker (without repo_root).
-            nro_45 = tmp / "nro45.nro"
-            nro_45.write_bytes(make_nro_with_marker(b"ABI v4 / memory observation v5 required\x00"))
-            elf_45 = tmp / "elf45.elf"
-            elf_45.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"ABI v4 / memory observation v5 required\x00")
-            m45 = self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, check_elf=elf_45)
-            self.assertEqual(m45["title_plugin_abi"], 4)
-            self.assertEqual(m45["memory_write_obs_abi"], 5)
-
-            # 2. Refuses mismatch between NRO ABI and repo C++ headers (2/3 vs 4/5).
-            with self.assertRaisesRegex(ValueError, "repository C\\+\\+ headers"):
-                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, repo_root=REPO_DIR)
-
-            # 3. Refuses explicit CLI/arg ABI that contradicts embedded NRO ABI.
-            with self.assertRaisesRegex(ValueError, "embedded NRO ABI"):
-                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, title_plugin_abi=2)
-
-            # 4. Refuses NRO vs ELF ABI mismatch under --check-elf.
-            elf_23 = tmp / "elf23.elf"
-            elf_23.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"ABI v2 / memory observation v3 required\x00")
-            with self.assertRaisesRegex(ValueError, "ABI marker mismatch between NRO"):
-                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, check_elf=elf_23)
-
-            # 5. Refuses missing ABI marker in NRO or ELF under --check-elf.
-            bare_nro = tmp / "bare.nro"
-            bare_nro.write_bytes(self._make_synthetic_nro(0x400, with_aset=True))
-            bare_elf = tmp / "bare.elf"
-            bare_elf.write_bytes(b"\x7fELF" + b"\x00" * 64 + b"NoMarker\x00")
-            with self.assertRaisesRegex(ValueError, "missing embedded"):
-                self.mod.build_manifest(bare_nro, version="0.3.0", nro_url=url, check_elf=elf_23)
-            with self.assertRaisesRegex(ValueError, "missing embedded"):
-                self.mod.build_manifest(nro_45, version="0.3.0", nro_url=url, check_elf=bare_elf)
-
-            # 6. Refuses conflicting embedded ABI markers within a single binary.
-            conflict_nro = tmp / "conflict.nro"
-            conflict_nro.write_bytes(
-                make_nro_with_marker(
-                    b"SM3DL_SWITCH_ABI=2/3\x00ABI v2 / memory observation v4 required\x00"
-                )
+            r_ok = subprocess.run(
+                [str(kt), "pack-switch-release-manifest", "--nro", str(nro_path), "--verify", str(manifest_path)],
+                capture_output=True,
+                text=True,
+                check=False,
             )
-            with self.assertRaisesRegex(ValueError, "conflicting embedded ABI markers"):
-                self.mod.build_manifest(conflict_nro, version="0.3.0", nro_url=url)
+            self.assertEqual(r_ok.returncode, 0, r_ok.stderr + r_ok.stdout)
 
-            # 7. --verify refuses manifest whose ABI contradicts the NRO's embedded ABI.
-            man_path = tmp / "release.json"
-            m45_bad = dict(m45, memory_write_obs_abi=3)
-            man_path.write_text(json.dumps(m45_bad), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "ABI mismatch"):
-                self.mod.verify_manifest_against_nro(man_path, nro_45)
-            man_path.write_text(json.dumps(m45), encoding="utf-8")
-            verified = self.mod.verify_manifest_against_nro(man_path, nro_45)
-            self.assertEqual((verified["title_plugin_abi"], verified["memory_write_obs_abi"]), (4, 5))
+            nro_bytes[-1] ^= 0xFF
+            nro_path.write_bytes(bytes(nro_bytes))
+            r_bad = subprocess.run(
+                [str(kt), "pack-switch-release-manifest", "--nro", str(nro_path), "--verify", str(manifest_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r_bad.returncode, 2)
 
 
 class FetchReleaseFilesTests(unittest.TestCase):

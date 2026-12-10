@@ -127,13 +127,6 @@ for test in "${TESTS[@]}"; do
     echo "  FAIL  $test"; tail -5 "$BUILD/$test.log" | sed 's/^/        /'; failed=1
   fi
 done
-if [ -f "$REPO/port/console_log_tools_tests.py" ]; then
-  if python3 "$REPO/port/console_log_tools_tests.py" > "$BUILD/console_log_tools_tests.log" 2>&1; then
-    echo "  ok    console_log_tools_tests.py"
-  else
-    echo "  FAIL  console_log_tools_tests.py"; tail -10 "$BUILD/console_log_tools_tests.log" | sed 's/^/        /'; failed=1
-  fi
-fi
 if [ -f "$REPO/port/mac-ab-bench.sh" ]; then
   if bash "$REPO/port/mac-ab-bench.sh" --self-test > "$BUILD/mac_ab_bench_tests.log" 2>&1; then
     echo "  ok    mac-ab-bench.sh --self-test"
@@ -145,17 +138,6 @@ if python3 "$REPO/port/patch-switch-libgcc-unwind.py" --self-test > "$BUILD/patc
   echo "  ok    patch-switch-libgcc-unwind.py --self-test"
 else
   echo "  FAIL  patch-switch-libgcc-unwind.py --self-test"; tail -10 "$BUILD/patch_switch_libgcc_unwind_tests.log" | sed 's/^/        /'; failed=1
-fi
-if python3 "$REPO/port/check-pica-shader-inventories.py" --self-test > "$BUILD/check_pica_shader_inventories.log" 2>&1; then
-  echo "  ok    check-pica-shader-inventories.py"
-else
-  echo "  FAIL  check-pica-shader-inventories.py"; tail -10 "$BUILD/check_pica_shader_inventories.log" | sed 's/^/        /'; failed=1
-fi
-if python3 "$REPO/port/check-menu-defaults.py" --self-test > "$BUILD/check_menu_defaults.log" 2>&1 && \
-   python3 "$REPO/port/check-menu-defaults.py" >> "$BUILD/check_menu_defaults.log" 2>&1; then
-  echo "  ok    check-menu-defaults.py"
-else
-  echo "  FAIL  check-menu-defaults.py"; tail -5 "$BUILD/check_menu_defaults.log" | sed 's/^/        /'; failed=1
 fi
 if python3 "$REPO/kit/test_kit.py" > "$BUILD/kit_tests.log" 2>&1; then
   echo "  ok    kit/test_kit.py"
@@ -170,7 +152,7 @@ else
 fi
 if command -v cargo >/dev/null 2>&1 && [ -f "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" ]; then
   if cargo test --manifest-path "$REPO/tools/sm3dl/native_a32_runtime/rust_aot/Cargo.toml" > "$BUILD/rust_aot_tests.log" 2>&1; then
-    echo "  ok    rust_aot (cargo test)"
+    echo "  ok    rust_aot & starboard_kit_tools (cargo test: menu defaults, PICA shaders, release manifest, console log tools)"
   else
     echo "  FAIL  rust_aot (cargo test)"; tail -15 "$BUILD/rust_aot_tests.log" | sed 's/^/        /'; failed=1
   fi
