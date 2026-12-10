@@ -85,10 +85,13 @@ struct SwitchUpdaterUiSnapshot {
 // joined worker thread and report completion through On* callbacks.
 class SwitchUpdaterUiController {
   public:
-    SwitchUpdaterUiController(SwitchInstalledVersion installed, std::string manifestUrl);
+    SwitchUpdaterUiController(SwitchInstalledVersion installed,
+                              std::string manifestUrl,
+                              bool oneTapAutoInstall = true);
 
     void SetManifestUrl(std::string manifestUrl);
     [[nodiscard]] std::string ManifestUrl() const;
+    [[nodiscard]] bool OneTapAutoInstall() const noexcept { return mOneTapAutoInstall; }
 
     // Triggered when the player presses A on the updater row.
     [[nodiscard]] SwitchUpdaterUiAction Activate(
@@ -96,8 +99,15 @@ class SwitchUpdaterUiController {
 
     void OnCheckCompleted(bool ok, const SwitchReleaseManifest& manifest,
                           std::string_view error = {});
+    // In one-tap mode, immediately transitions UpdateAvailable -> Downloading
+    // and returns the verified manifest for the same worker thread to download.
+    [[nodiscard]] bool TryStartPendingDownload(SwitchReleaseManifest* outManifest);
     void OnDownloadProgress(uint64_t downloadedBytes, uint64_t totalBytes);
     void OnInstallCompleted(bool ok, std::string_view error = {});
+    void OnCancelled();
+    // Returns true once after install completes in one-tap mode so the UI can
+    // automatically schedule envSetNextLoad and relaunch the updated NRO.
+    [[nodiscard]] bool ConsumeAutoRestart();
     void OnReloadUnavailable(std::string_view detail = {});
 
     [[nodiscard]] SwitchUpdaterUiSnapshot Snapshot() const;
@@ -106,10 +116,13 @@ class SwitchUpdaterUiController {
     mutable std::mutex mMutex;
     SwitchInstalledVersion mInstalled;
     std::string mManifestUrl;
+    bool mOneTapAutoInstall = true;
     SwitchUpdaterUiPhase mPhase = SwitchUpdaterUiPhase::Idle;
     SwitchReleaseManifest mPendingManifest;
     bool mHasPendingManifest = false;
+    bool mAutoRestartPending = false;
     bool mManualRelaunchNote = false;
+    bool mCancelledNote = false;
     uint64_t mDownloadedBytes = 0U;
     uint64_t mTotalBytes = 0U;
     uint8_t mProgressPercent = 0U;

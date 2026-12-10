@@ -138,6 +138,7 @@ struct State {
     std::string UpdaterLoggedStatus;
     std::atomic<bool> UpdaterCancel{false};
     std::atomic<bool> UpdaterRestartRequested{false};
+    std::optional<std::chrono::steady_clock::time_point> UpdaterAutoRestartAt;
     std::string SelfNroPath = "sdmc:/switch/sm3dl/sm3dl.nro";
 #endif
 };
@@ -410,9 +411,9 @@ std::vector<Row> MakeRows() {
     {
         Row row;
         row.Key = "check_updates";
-        row.Label = "Check for updates";
+        row.Label = "Update game";
         row.When = Applies::Now;
-        row.Values = {{"check", std::nullopt, 0U}};
+        row.Values = {{"update", std::nullopt, 0U}};
         rows.push_back(std::move(row));
     }
 #endif
@@ -680,15 +681,35 @@ void Apply(State& state, const Change& change) {
         if (action == SwitchUpdaterUiAction::StartCheck) {
             JoinUpdaterThread(state);
             state.UpdaterCancel.store(false, std::memory_order_release);
+            state.UpdaterAutoRestartAt.reset();
             const std::string url = state.Updater->ManifestUrl();
+            const std::string nroPath = state.SelfNroPath;
             SwitchUpdaterUiController* controller = state.Updater.get();
             std::atomic<bool>* cancelFlag = &state.UpdaterCancel;
             try {
-                state.UpdaterThread = std::thread([controller, url, cancelFlag]() {
+                state.UpdaterThread = std::thread([controller, url, nroPath, cancelFlag]() {
                     SwitchReleaseManifest fetched{};
                     std::string err;
                     const bool ok = FetchSwitchReleaseManifestHttps(url, fetched, &err, cancelFlag);
+                    if (cancelFlag->load(std::memory_order_acquire) && !ok) {
+                        controller->OnCancelled();
+                        return;
+                    }
                     controller->OnCheckCompleted(ok, fetched, err);
+                    SwitchReleaseManifest autoInstall{};
+                    if (controller->TryStartPendingDownload(&autoInstall)) {
+                        const auto onProgress = [](uint64_t downloaded, uint64_t total, void* user) {
+                            static_cast<SwitchUpdaterUiController*>(user)->OnDownloadProgress(downloaded, total);
+                        };
+                        std::string dlErr;
+                        const bool dlOk = DownloadAndInstallSwitchUpdateHttps(
+                            autoInstall, nroPath, onProgress, controller, &dlErr, cancelFlag);
+                        if (cancelFlag->load(std::memory_order_acquire) && !dlOk) {
+                            controller->OnCancelled();
+                            return;
+                        }
+                        controller->OnInstallCompleted(dlOk, dlErr);
+                    }
                 });
                 state.LogLines.push_back("check_updates=checking");
             } catch (const std::exception& ex) {
@@ -701,6 +722,7 @@ void Apply(State& state, const Change& change) {
         } else if (action == SwitchUpdaterUiAction::StartDownloadAndInstall) {
             JoinUpdaterThread(state);
             state.UpdaterCancel.store(false, std::memory_order_release);
+            state.UpdaterAutoRestartAt.reset();
             const std::string nroPath = state.SelfNroPath;
             SwitchUpdaterUiController* controller = state.Updater.get();
             std::atomic<bool>* cancelFlag = &state.UpdaterCancel;
@@ -712,6 +734,10 @@ void Apply(State& state, const Change& change) {
                     std::string err;
                     const bool ok =
                         DownloadAndInstallSwitchUpdateHttps(toInstall, nroPath, onProgress, controller, &err, cancelFlag);
+                    if (cancelFlag->load(std::memory_order_acquire) && !ok) {
+                        controller->OnCancelled();
+                        return;
+                    }
                     controller->OnInstallCompleted(ok, err);
                 });
                 state.LogLines.push_back("check_updates=downloading_" + toInstall.Version);
@@ -724,6 +750,7 @@ void Apply(State& state, const Change& change) {
             }
         } else if (action == SwitchUpdaterUiAction::RestartApp) {
             JoinUpdaterThread(state);
+            state.UpdaterAutoRestartAt.reset();
             std::string err;
             if (ScheduleSwitchNroReload(state.SelfNroPath.c_str(), &err)) {
                 state.UpdaterRestartRequested.store(true, std::memory_order_release);
@@ -874,7 +901,7 @@ void DrawMenu(State& state, float width, float height) {
     }
 #if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
     if (updaterSnap.has_value()) {
-        for (const char* label : {"verifying", "PC build", updaterSnap->ChipText.c_str()}) {
+        for (const char* label : {"relaunching", "installing", "PC setup", updaterSnap->ChipText.c_str()}) {
             chipWidth = std::max(chipWidth, TextWidth(BodyFont(fonts), textSize, label));
         }
     }
@@ -930,7 +957,24 @@ void DrawMenu(State& state, float width, float height) {
         const float inset = rowHeight * 0.14F;
         const ImVec2 chipMin(rowMax.x - inset - chipWidth, y + inset);
         const ImVec2 chipMax(rowMax.x - inset, y + rowHeight - inset);
-        list->AddRectFilled(chipMin, chipMax, chipColour, (chipMax.y - chipMin.y) * 0.5F);
+        const float chipRadius = (chipMax.y - chipMin.y) * 0.5F;
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+        if (row.Key == "check_updates" && updaterSnap.has_value() &&
+            updaterSnap->Phase == SwitchUpdaterUiPhase::Downloading) {
+            list->AddRectFilled(chipMin, chipMax, IM_COL32(76, 80, 88, 255), chipRadius);
+            const float frac = std::clamp(static_cast<float>(updaterSnap->ProgressPercent) / 100.0F, 0.0F, 1.0F);
+            const float fillW = (chipMax.x - chipMin.x) * frac;
+            if (fillW > 1.0F) {
+                list->PushClipRect(chipMin, ImVec2(chipMin.x + fillW, chipMax.y), true);
+                list->AddRectFilled(chipMin, chipMax, kOn, chipRadius);
+                list->PopClipRect();
+            }
+        } else {
+            list->AddRectFilled(chipMin, chipMax, chipColour, chipRadius);
+        }
+#else
+        list->AddRectFilled(chipMin, chipMax, chipColour, chipRadius);
+#endif
         const float valueWidth = TextWidth(BodyFont(fonts), textSize, chipText);
         DrawBodyText(list, fonts, textSize,
                      ImVec2(std::round((chipMin.x + chipMax.x - valueWidth) * 0.5F), textY), kWhite,
@@ -968,6 +1012,18 @@ void DrawMenu(State& state, float width, float height) {
     const float footerY = panelMax.y - footerBand + (footerBand - iconSize) * 0.5F;
     const char* change = "Change";
     const char* close = "Close";
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    if (const size_t selected = state.TheMenu.Selected();
+        selected < rows.size() && rows[selected].Key == "check_updates" && updaterSnap.has_value()) {
+        if (updaterSnap->Phase == SwitchUpdaterUiPhase::Checking ||
+            updaterSnap->Phase == SwitchUpdaterUiPhase::Downloading) {
+            change = "Updating...";
+            close = "Cancel";
+        } else {
+            change = "Update";
+        }
+    }
+#endif
     const float spacing = rowHeight * 0.3F;
     const float aWidth = fonts.Title != nullptr ? TextWidth(fonts.Title, iconSize, "$") : iconSize;
     const float footerWidth = aWidth + spacing + TextWidth(BodyFont(fonts), textSize, change) + rowHeight * 1.2F +
@@ -1098,6 +1154,17 @@ bool Sample(Buttons buttons) {
     const double seconds = std::chrono::duration<double>(now - state.LastSample).count();
     state.LastSample = now;
     const bool wasOpen = state.TheMenu.Open();
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    // Pressing B while an update check/download is active cancels it instead of closing the menu.
+    if (wasOpen && buttons.B && state.Updater != nullptr) {
+        const auto phase = state.Updater->Snapshot().Phase;
+        if (phase == SwitchUpdaterUiPhase::Checking || phase == SwitchUpdaterUiPhase::Downloading) {
+            state.UpdaterCancel.store(true, std::memory_order_release);
+            state.LogLines.push_back("check_updates=cancel_requested");
+            buttons.B = false;
+        }
+    }
+#endif
     if (const auto change = state.TheMenu.Update(buttons, std::min(seconds, 0.25)); change.has_value()) {
         // The menu must never end the game: a failure is logged and ignored.
         try {
@@ -1106,6 +1173,34 @@ bool Sample(Buttons buttons) {
             std::fprintf(stderr, "SM3DL_SETTINGS_MENU change failed: %s\n", error.what());
         }
     }
+#if defined(__SWITCH__) && defined(SM3DL_ENABLE_SWITCH_UPDATER)
+    // One-tap auto-relaunch: after verified install completes, briefly show
+    // "Updated to vX.Y.Z - relaunching game..." and then automatically trigger
+    // envSetNextLoad + clean exit so Homebrew Loader relaunches the new version.
+    if (state.Updater != nullptr && !state.UpdaterRestartRequested.load(std::memory_order_acquire)) {
+        const auto snap = state.Updater->Snapshot();
+        if (snap.Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart &&
+            snap.ChipText == "relaunching") {
+            if (!state.UpdaterAutoRestartAt.has_value()) {
+                state.UpdaterAutoRestartAt = now + std::chrono::milliseconds(750);
+            } else if (now >= *state.UpdaterAutoRestartAt && state.Updater->ConsumeAutoRestart()) {
+                state.UpdaterAutoRestartAt.reset();
+                JoinUpdaterThread(state);
+                std::string err;
+                if (ScheduleSwitchNroReload(state.SelfNroPath.c_str(), &err)) {
+                    state.UpdaterRestartRequested.store(true, std::memory_order_release);
+                    state.TheMenu.SetOpen(false);
+                    state.LogLines.push_back("check_updates=auto_restart");
+                } else {
+                    state.Updater->OnReloadUnavailable(err);
+                    state.LogLines.push_back("check_updates=manual_relaunch");
+                }
+            }
+        } else {
+            state.UpdaterAutoRestartAt.reset();
+        }
+    }
+#endif
     if (wasOpen != state.TheMenu.Open()) {
         state.LogLines.push_back(std::string("open=") + (state.TheMenu.Open() ? "1" : "0"));
     }

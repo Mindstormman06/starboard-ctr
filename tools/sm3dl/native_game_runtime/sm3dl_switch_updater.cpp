@@ -709,8 +709,11 @@ bool CheckSwitchUpdateFreeSpace(const std::filesystem::path& targetNroPath,
 }
 
 SwitchUpdaterUiController::SwitchUpdaterUiController(SwitchInstalledVersion installed,
-                                                     std::string manifestUrl)
-    : mInstalled(std::move(installed)), mManifestUrl(std::move(manifestUrl)) {}
+                                                     std::string manifestUrl,
+                                                     bool oneTapAutoInstall)
+    : mInstalled(std::move(installed)),
+      mManifestUrl(std::move(manifestUrl)),
+      mOneTapAutoInstall(oneTapAutoInstall) {}
 
 void SwitchUpdaterUiController::SetManifestUrl(std::string manifestUrl) {
     std::lock_guard<std::mutex> lock(mMutex);
@@ -730,6 +733,7 @@ SwitchUpdaterUiAction SwitchUpdaterUiController::Activate(
         return SwitchUpdaterUiAction::None;
     }
     if (mPhase == SwitchUpdaterUiPhase::InstalledReadyToRestart) {
+        mAutoRestartPending = false;
         return SwitchUpdaterUiAction::RestartApp;
     }
     if (mPhase == SwitchUpdaterUiPhase::UpdateAvailable && mHasPendingManifest) {
@@ -739,6 +743,7 @@ SwitchUpdaterUiAction SwitchUpdaterUiController::Activate(
         mProgressPercent = 0U;
         mErrorMessage.clear();
         mManualRelaunchNote = false;
+        mCancelledNote = false;
         if (outManifestToInstall != nullptr) {
             *outManifestToInstall = mPendingManifest;
         }
@@ -747,6 +752,7 @@ SwitchUpdaterUiAction SwitchUpdaterUiController::Activate(
     if (!ValidateSwitchReleaseUrl(mManifestUrl)) {
         mPhase = SwitchUpdaterUiPhase::Error;
         mHasPendingManifest = false;
+        mCancelledNote = false;
         mErrorMessage = mManifestUrl.empty()
                             ? "No update URL configured (config/update_url)"
                             : "Update URL is not an allowed GitHub HTTPS URL";
@@ -754,7 +760,9 @@ SwitchUpdaterUiAction SwitchUpdaterUiController::Activate(
     }
     mPhase = SwitchUpdaterUiPhase::Checking;
     mHasPendingManifest = false;
+    mAutoRestartPending = false;
     mManualRelaunchNote = false;
+    mCancelledNote = false;
     mErrorMessage.clear();
     return SwitchUpdaterUiAction::StartCheck;
 }
@@ -763,6 +771,9 @@ void SwitchUpdaterUiController::OnCheckCompleted(bool ok,
                                                  const SwitchReleaseManifest& manifest,
                                                  std::string_view error) {
     std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase != SwitchUpdaterUiPhase::Checking) {
+        return;
+    }
     if (!ok) {
         mPhase = SwitchUpdaterUiPhase::Error;
         mHasPendingManifest = false;
@@ -797,6 +808,25 @@ void SwitchUpdaterUiController::OnCheckCompleted(bool ok,
     }
 }
 
+bool SwitchUpdaterUiController::TryStartPendingDownload(SwitchReleaseManifest* outManifest) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (!mOneTapAutoInstall || mPhase != SwitchUpdaterUiPhase::UpdateAvailable ||
+        !mHasPendingManifest) {
+        return false;
+    }
+    mPhase = SwitchUpdaterUiPhase::Downloading;
+    mDownloadedBytes = 0U;
+    mTotalBytes = mPendingManifest.NroSize;
+    mProgressPercent = 0U;
+    mErrorMessage.clear();
+    mManualRelaunchNote = false;
+    mCancelledNote = false;
+    if (outManifest != nullptr) {
+        *outManifest = mPendingManifest;
+    }
+    return true;
+}
+
 void SwitchUpdaterUiController::OnDownloadProgress(uint64_t downloadedBytes,
                                                    uint64_t totalBytes) {
     std::lock_guard<std::mutex> lock(mMutex);
@@ -814,16 +844,47 @@ void SwitchUpdaterUiController::OnDownloadProgress(uint64_t downloadedBytes,
 
 void SwitchUpdaterUiController::OnInstallCompleted(bool ok, std::string_view error) {
     std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase != SwitchUpdaterUiPhase::Downloading) {
+        return;
+    }
     if (!ok) {
         mPhase = SwitchUpdaterUiPhase::Error;
+        mAutoRestartPending = false;
         mErrorMessage = error.empty() ? "Update install failed" : std::string(error);
         return;
     }
     mInstalled.Version = mPendingManifest.Version;
     mPhase = SwitchUpdaterUiPhase::InstalledReadyToRestart;
     mProgressPercent = 100U;
+    mAutoRestartPending = mOneTapAutoInstall;
     mManualRelaunchNote = false;
+    mCancelledNote = false;
     mErrorMessage.clear();
+}
+
+void SwitchUpdaterUiController::OnCancelled() {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase != SwitchUpdaterUiPhase::Checking &&
+        mPhase != SwitchUpdaterUiPhase::Downloading) {
+        return;
+    }
+    mPhase = SwitchUpdaterUiPhase::Idle;
+    mHasPendingManifest = false;
+    mAutoRestartPending = false;
+    mProgressPercent = 0U;
+    mDownloadedBytes = 0U;
+    mTotalBytes = 0U;
+    mCancelledNote = true;
+    mErrorMessage.clear();
+}
+
+bool SwitchUpdaterUiController::ConsumeAutoRestart() {
+    std::lock_guard<std::mutex> lock(mMutex);
+    if (mPhase != SwitchUpdaterUiPhase::InstalledReadyToRestart || !mAutoRestartPending) {
+        return false;
+    }
+    mAutoRestartPending = false;
+    return true;
 }
 
 void SwitchUpdaterUiController::OnReloadUnavailable(std::string_view detail) {
@@ -831,6 +892,7 @@ void SwitchUpdaterUiController::OnReloadUnavailable(std::string_view detail) {
     if (mPhase != SwitchUpdaterUiPhase::InstalledReadyToRestart) {
         return;
     }
+    mAutoRestartPending = false;
     mManualRelaunchNote = true;
     mErrorMessage = std::string(detail);
 }
@@ -844,12 +906,18 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
     snap.PendingManifest = mPendingManifest;
     switch (mPhase) {
     case SwitchUpdaterUiPhase::Idle:
-        snap.ChipText = "check";
-        snap.NoteText = "Current " + mInstalled.Version + " - press A to check GitHub Releases";
+        snap.ChipText = mOneTapAutoInstall ? "update" : "check";
+        if (mCancelledNote) {
+            snap.NoteText = "Update cancelled - press A to try again";
+        } else {
+            snap.NoteText = mOneTapAutoInstall
+                                ? "Current " + mInstalled.Version + " - press A to update automatically"
+                                : "Current " + mInstalled.Version + " - press A to check GitHub Releases";
+        }
         break;
     case SwitchUpdaterUiPhase::Checking:
         snap.ChipText = "checking";
-        snap.NoteText = "Checking GitHub Releases...";
+        snap.NoteText = "Checking for updates...";
         break;
     case SwitchUpdaterUiPhase::UpToDate:
         snap.ChipText = "current";
@@ -861,32 +929,38 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
                         FormatSizeMiB(mPendingManifest.NroSize) + ") - press A to install";
         break;
     case SwitchUpdaterUiPhase::RequiresPcRebuild:
-        snap.ChipText = "PC build";
+        snap.ChipText = "PC setup";
         snap.NoteText =
-            "Version " + mPendingManifest.Version + " needs a PC rebuild of sm3dl_title_aot.so";
+            "Version " + mPendingManifest.Version + " needs sm3dl-switch-setup on PC (~2s)";
         break;
     case SwitchUpdaterUiPhase::Downloading:
         if (mProgressPercent >= 100U) {
-            snap.ChipText = "verifying";
+            snap.ChipText = "installing";
             snap.NoteText = "Verifying and installing " + mPendingManifest.Version + "...";
         } else {
             snap.ChipText = std::to_string(mProgressPercent) + "%";
             if (mTotalBytes > 0U) {
                 snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
                                 FormatSizeMiB(mDownloadedBytes) + " / " +
-                                FormatSizeMiB(mTotalBytes) + ")";
+                                FormatSizeMiB(mTotalBytes) + ") - B to cancel";
             } else {
                 snap.NoteText = "Downloading " + mPendingManifest.Version + " (" +
-                                std::to_string(mProgressPercent) + "%)...";
+                                std::to_string(mProgressPercent) + "%) - B to cancel";
             }
         }
         break;
     case SwitchUpdaterUiPhase::InstalledReadyToRestart:
-        snap.ChipText = "restart";
-        snap.NoteText = mManualRelaunchNote
-                            ? "Updated to " + mInstalled.Version +
-                                  " - close and reopen from Homebrew Menu"
-                            : "Updated to " + mInstalled.Version + " - press A to restart now";
+        if (mManualRelaunchNote) {
+            snap.ChipText = "updated";
+            snap.NoteText = "Updated to " + mInstalled.Version +
+                            " - close and reopen from Homebrew Menu";
+        } else if (mAutoRestartPending) {
+            snap.ChipText = "relaunching";
+            snap.NoteText = "Updated to " + mInstalled.Version + " - relaunching game...";
+        } else {
+            snap.ChipText = "restart";
+            snap.NoteText = "Updated to " + mInstalled.Version + " - press A to restart now";
+        }
         break;
     case SwitchUpdaterUiPhase::Error:
         snap.ChipText = "retry";

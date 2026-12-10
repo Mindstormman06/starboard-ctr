@@ -246,7 +246,7 @@ int main() {
                     "empty manifest URL sets Error with guidance");
         }
         {
-            SwitchUpdaterUiController ui({"0.2.0", 2U, 3U}, manifestUrl);
+            SwitchUpdaterUiController ui({"0.2.0", 2U, 3U}, manifestUrl, /*oneTapAutoInstall=*/false);
             Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::Idle &&
                         ui.Snapshot().ChipText == "check",
                     "initial Idle snapshot");
@@ -281,7 +281,7 @@ int main() {
             abiManifest.MemoryWriteObsAbi = 4U;
             ui.OnCheckCompleted(true, abiManifest);
             Require(ui.Snapshot().Phase == SwitchUpdaterUiPhase::RequiresPcRebuild &&
-                        ui.Snapshot().ChipText == "PC build",
+                        ui.Snapshot().ChipText == "PC setup",
                     "ABI bump transitions to RequiresPcRebuild");
             Require(ui.Activate() == SwitchUpdaterUiAction::StartCheck,
                     "activating RequiresPcRebuild only re-checks, never downloads");
@@ -323,8 +323,44 @@ int main() {
             ui.OnReloadUnavailable("envSetNextLoad unsupported");
             const auto manualSnap = ui.Snapshot();
             Require(manualSnap.Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart &&
+                        manualSnap.ChipText == "updated" &&
                         manualSnap.NoteText.find("Homebrew Menu") != std::string::npos,
                     "OnReloadUnavailable shows manual relaunch note");
+        }
+        {
+            // Default one-tap mode: single Activate -> Check -> TryStartPendingDownload -> Install -> Auto-relaunch.
+            SwitchUpdaterUiController oneTap({"0.2.0", 2U, 3U}, manifestUrl);
+            Require(oneTap.OneTapAutoInstall(), "one-tap mode is enabled by default");
+            Require(oneTap.Snapshot().Phase == SwitchUpdaterUiPhase::Idle &&
+                        oneTap.Snapshot().ChipText == "update",
+                    "one-tap initial Idle chip is update");
+            Require(oneTap.Activate() == SwitchUpdaterUiAction::StartCheck,
+                    "one-tap Activate starts check");
+            // Cancel while checking returns cleanly to Idle.
+            oneTap.OnCancelled();
+            Require(oneTap.Snapshot().Phase == SwitchUpdaterUiPhase::Idle &&
+                        oneTap.Snapshot().NoteText.find("cancelled") != std::string::npos,
+                    "cancel during Checking resets cleanly to Idle");
+            // Second tap: full one-tap check -> auto-download -> install -> auto-relaunch.
+            Require(oneTap.Activate() == SwitchUpdaterUiAction::StartCheck,
+                    "restart check after cancel");
+            oneTap.OnCheckCompleted(true, manifest);
+            SwitchReleaseManifest autoDl{};
+            Require(oneTap.TryStartPendingDownload(&autoDl) && autoDl.Version == "0.3.0",
+                    "one-tap TryStartPendingDownload transitions directly to Downloading");
+            Require(oneTap.Snapshot().Phase == SwitchUpdaterUiPhase::Downloading,
+                    "one-tap phase is Downloading");
+            oneTap.OnDownloadProgress(50U * 1024U, 100U * 1024U);
+            Require(oneTap.Snapshot().ChipText == "50%", "one-tap progress shows 50%");
+            oneTap.OnDownloadProgress(100U * 1024U, 100U * 1024U);
+            Require(oneTap.Snapshot().ChipText == "installing", "one-tap 100% shows installing");
+            oneTap.OnInstallCompleted(true);
+            const auto relaunchSnap = oneTap.Snapshot();
+            Require(relaunchSnap.Phase == SwitchUpdaterUiPhase::InstalledReadyToRestart &&
+                        relaunchSnap.ChipText == "relaunching",
+                    "one-tap install transitions to relaunching");
+            Require(oneTap.ConsumeAutoRestart(), "ConsumeAutoRestart fires once");
+            Require(!oneTap.ConsumeAutoRestart(), "ConsumeAutoRestart does not fire twice");
         }
 
         // 8. Multi-chunk streaming disk verification (including ASET magic
@@ -501,7 +537,7 @@ int main() {
                     "downloading note shows downloaded/total MB: " + dlSnap.NoteText);
             ui.OnDownloadProgress(8U * kMiB, 8U * kMiB);
             const auto verSnap = ui.Snapshot();
-            Require(verSnap.ChipText == "verifying", "100% chip shows verifying");
+            Require(verSnap.ChipText == "installing", "100% chip shows installing");
         }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';
