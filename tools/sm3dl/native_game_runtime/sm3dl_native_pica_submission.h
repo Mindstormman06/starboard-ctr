@@ -85,6 +85,8 @@ class Sm3dlPicaPhysicalMemoryView {
         uint32_t physicalAddress, size_t size) const;
     std::optional<uint64_t> RangeWriteGeneration(uint32_t physicalAddress,
                                                  size_t size) const;
+    uint64_t GlobalWriteCertificate() const noexcept;
+    uint64_t GlobalWriteCertificateAcquire() const noexcept;
     bool Read(uint32_t physicalAddress, std::span<uint8_t> output) const;
     bool ReadGuest(uint32_t guestAddress,
                    std::span<uint8_t> output) const;
@@ -769,6 +771,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
       uint32_t IndexMaximum = 0;
       uint64_t ContentVersion = 0;
       uint64_t SourceWriteGeneration = 0;
+      uint64_t LastVerifiedGlobalCert = 0;
       uint64_t LastUsedSequence = 0;
     };
 
@@ -824,6 +827,7 @@ class Sm3dlNativePicaSubmissionQueue final : public Sm3dlPicaPacketSink {
         uint64_t ContentHash = 0;
         uint64_t BaseLevelContentHash = 0;
         uint64_t SourceWriteGeneration = 0;
+        uint64_t LastVerifiedGlobalCert = 0;
     };
 
     // Ordered raw-copy producer: the physical destination subranges it still

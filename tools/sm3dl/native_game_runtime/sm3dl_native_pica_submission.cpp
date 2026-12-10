@@ -483,10 +483,6 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
                                ? (kSnapshotL1Sets - 1U)
                                : (kSnapshotL1LegacySets - 1U);
   const size_t l1Set = GeometrySnapshotKeyHash{}(key) & l1SetMask;
-  const auto sourceWriteGeneration =
-      (byteCount > 0U && !mMemory.HasPhysicalAliases())
-          ? mMemory.RangeWriteGeneration(physicalAddress, byteCount)
-          : SnapshotWriteGeneration(physicalAddress, byteCount);
   GeometrySnapshotCacheMap::value_type* cachedNode =
       mGeometrySnapshotL1.Find(l1Set, key);
   if (cachedNode == nullptr) {
@@ -496,11 +492,38 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
       mGeometrySnapshotL1.Insert(l1Set, cachedNode);
     }
   }
+  const uint64_t globalCert =
+      byteCount > 0U ? mMemory.GlobalWriteCertificate() : 0U;
+  if (globalCert != 0U && cachedNode != nullptr &&
+      cachedNode->second.Bytes != nullptr &&
+      cachedNode->second.Bytes->size() == byteCount &&
+      cachedNode->second.LastVerifiedGlobalCert == globalCert) [[likely]] {
+    if (mRuntimeProfilingEnabled) {
+      ++mRuntimeProfile.GeometrySnapshotVersionHits;
+      ++mRuntimeProfile.GeometrySnapshotCacheHits;
+    }
+    cachedNode->second.LastUsedSequence = ++mGeometrySnapshotSequence;
+    if (entryOut != nullptr) *entryOut = &cachedNode->second;
+
+    resources.emplace_back(kind, slot, physicalAddress, firstElement,
+                           cachedNode->second.Bytes,
+                           cachedNode->second.ContentVersion);
+    return true;
+  }
+  const uint64_t certBefore =
+      byteCount > 0U ? mMemory.GlobalWriteCertificateAcquire() : 0U;
+  const auto sourceWriteGeneration =
+      (byteCount > 0U && !mMemory.HasPhysicalAliases())
+          ? mMemory.RangeWriteGeneration(physicalAddress, byteCount)
+          : SnapshotWriteGeneration(physicalAddress, byteCount);
   if (mMemory.HasNativeMemory() && byteCount > 0U &&
       cachedNode != nullptr && cachedNode->second.Bytes != nullptr &&
       cachedNode->second.Bytes->size() == byteCount &&
       sourceWriteGeneration.has_value() &&
       cachedNode->second.SourceWriteGeneration == *sourceWriteGeneration) {
+    if (certBefore != 0U && mMemory.GlobalWriteCertificateAcquire() == certBefore) {
+      cachedNode->second.LastVerifiedGlobalCert = certBefore;
+    }
     if (mRuntimeProfilingEnabled) {
       ++mRuntimeProfile.GeometrySnapshotVersionHits;
       ++mRuntimeProfile.GeometrySnapshotCacheHits;
@@ -583,6 +606,11 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
     }
     entry.ContentVersion = mNextGeometryContentVersion++;
     entry.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
+    entry.LastVerifiedGlobalCert =
+        (certBefore != 0U && sourceWriteGeneration.has_value() &&
+         mMemory.GlobalWriteCertificateAcquire() == certBefore)
+            ? certBefore
+            : 0U;
     if (mNextGeometryContentVersion == 0U) {
       mNextGeometryContentVersion = 1U;
     }
@@ -602,6 +630,11 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureGeometryResource(
       mCounters.CopiedBytes += source->size();
     }
     cachedNode->second.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
+    cachedNode->second.LastVerifiedGlobalCert =
+        (certBefore != 0U && sourceWriteGeneration.has_value() &&
+         mMemory.GlobalWriteCertificateAcquire() == certBefore)
+            ? certBefore
+            : 0U;
   }
   cachedNode->second.LastUsedSequence = ++mGeometrySnapshotSequence;
   if (entryOut != nullptr) *entryOut = &cachedNode->second;
@@ -794,8 +827,14 @@ bool Sm3dlNativePicaSubmissionQueue::ObservePhysicalWriteSpan(
 }
 
 void Sm3dlNativePicaSubmissionQueue::ResetSnapshotObservation() {
-    for (auto& [key, entry] : mGeometrySnapshotCache) entry.SourceWriteGeneration = 0;
-    for (auto& [key, entry] : mTextureSnapshotCache) entry.SourceWriteGeneration = 0;
+    for (auto& [key, entry] : mGeometrySnapshotCache) {
+        entry.SourceWriteGeneration = 0;
+        entry.LastVerifiedGlobalCert = 0;
+    }
+    for (auto& [key, entry] : mTextureSnapshotCache) {
+        entry.SourceWriteGeneration = 0;
+        entry.LastVerifiedGlobalCert = 0;
+    }
 }
 
 std::optional<uint64_t> Sm3dlNativePicaSubmissionQueue::SnapshotWriteGeneration(
@@ -999,15 +1038,32 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
                 const size_t cachedByteCount =
                     cachedNode->second.SourceBytes->size();
                 if (cachedByteCount > 0U) {
-                    const auto sourceWriteGeneration =
-                        !mMemory.HasPhysicalAliases()
-                            ? mMemory.RangeWriteGeneration(
-                                  texture.PhysicalAddress, cachedByteCount)
-                            : SnapshotWriteGeneration(
-                                  texture.PhysicalAddress, cachedByteCount);
-                    if (sourceWriteGeneration.has_value() &&
-                        cachedNode->second.SourceWriteGeneration ==
-                            *sourceWriteGeneration) {
+                    const uint64_t globalCert = mMemory.GlobalWriteCertificate();
+                    bool verified =
+                        globalCert != 0U &&
+                        cachedNode->second.LastVerifiedGlobalCert == globalCert;
+                    if (!verified) {
+                        const uint64_t certBefore =
+                            mMemory.GlobalWriteCertificateAcquire();
+                        const auto sourceWriteGeneration =
+                            !mMemory.HasPhysicalAliases()
+                                ? mMemory.RangeWriteGeneration(
+                                      texture.PhysicalAddress, cachedByteCount)
+                                : SnapshotWriteGeneration(
+                                      texture.PhysicalAddress, cachedByteCount);
+                        if (sourceWriteGeneration.has_value() &&
+                            cachedNode->second.SourceWriteGeneration ==
+                                *sourceWriteGeneration) {
+                            verified = true;
+                            if (certBefore != 0U &&
+                                mMemory.GlobalWriteCertificateAcquire() ==
+                                    certBefore) {
+                                cachedNode->second.LastVerifiedGlobalCert =
+                                    certBefore;
+                            }
+                        }
+                    }
+                    if (verified) {
                         if (mRuntimeProfilingEnabled) {
                             ++mRuntimeProfile.TextureSnapshotCacheHits;
                         }
@@ -1077,6 +1133,8 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
             submission.Resources.push_back(std::move(resource));
             continue;
         }
+        const uint64_t globalCertAfter =
+            (*byteCount > 0U) ? mMemory.GlobalWriteCertificateAcquire() : 0U;
         const auto sourceWriteGeneration =
             (*byteCount > 0U && !mMemory.HasPhysicalAliases())
                 ? mMemory.RangeWriteGeneration(resource.PhysicalAddress,
@@ -1209,6 +1267,11 @@ bool Sm3dlNativePicaSubmissionQueue::CaptureTextureResources(
             }
         }
         cachedNode->second.SourceWriteGeneration = sourceWriteGeneration.value_or(0U);
+        cachedNode->second.LastVerifiedGlobalCert =
+            (globalCertAfter != 0U && sourceWriteGeneration.has_value() &&
+             mMemory.GlobalWriteCertificateAcquire() == globalCertAfter)
+                ? globalCertAfter
+                : 0U;
         resource.SharedBytes = cachedNode->second.ResolvedBytes;
         resource.ContentHash = cachedNode->second.ContentHash;
         resource.ContentHashAvailable = true;

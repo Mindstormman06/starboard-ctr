@@ -1402,20 +1402,27 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
                 if (!defaultsMatch) continue;
             }
             if (memo.ReadUniformCount != 0U && !readUniformsMatch(memo)) continue;
-            if (input.Indexed) {
-                const auto curIdxGen = mMemory.RangeWriteGeneration(input.IndexPhysicalAddress, indexBytes);
-                if (!curIdxGen.has_value() || *curIdxGen != memo.VersionIndexGen) continue;
-            }
-            bool gensMatch = true;
-            for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
-                const auto curGen = mMemory.RangeWriteGeneration(
-                    memo.VersionLoaders[k].SpanStart, memo.VersionLoaders[k].SpanBytes);
-                if (!curGen.has_value() || *curGen != memo.VersionLoaders[k].WriteGen) {
-                    gensMatch = false;
-                    break;
+            const uint64_t globalCert = mMemory.GlobalWriteCertificate();
+            if (globalCert == 0U || memo.LastVerifiedGlobalCert != globalCert) {
+                const uint64_t certBefore = mMemory.GlobalWriteCertificateAcquire();
+                if (input.Indexed) {
+                    const auto curIdxGen = mMemory.RangeWriteGeneration(input.IndexPhysicalAddress, indexBytes);
+                    if (!curIdxGen.has_value() || *curIdxGen != memo.VersionIndexGen) continue;
+                }
+                bool gensMatch = true;
+                for (uint8_t k = 0U; k < activeLoaderCount; ++k) {
+                    const auto curGen = mMemory.RangeWriteGeneration(
+                        memo.VersionLoaders[k].SpanStart, memo.VersionLoaders[k].SpanBytes);
+                    if (!curGen.has_value() || *curGen != memo.VersionLoaders[k].WriteGen) {
+                        gensMatch = false;
+                        break;
+                    }
+                }
+                if (!gensMatch) continue;
+                if (certBefore != 0U && mMemory.GlobalWriteCertificateAcquire() == certBefore) {
+                    memo.LastVerifiedGlobalCert = certBefore;
                 }
             }
-            if (!gensMatch) continue;
             if (memo.FrameState != hitStamp) {
                 memo.FrameState = hitStamp;
             }
@@ -1431,6 +1438,8 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
     // prepare batched views, then sample vertex loader write generations before
     // reading vertex bytes so any concurrent CPU write strictly advances the
     // generation above the certified snapshot.
+    const uint64_t sampledGlobalCert =
+        versionEligible ? mMemory.GlobalWriteCertificateAcquire() : 0U;
     std::optional<uint64_t> sampledIndexGen;
     if (versionEligible && input.Indexed) {
         sampledIndexGen = mMemory.RangeWriteGeneration(input.IndexPhysicalAddress, indexBytes);
@@ -1518,6 +1527,10 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdc(
         m.VersionIndexOrOffset = indexOrOffset;
         m.VersionIndexBytes = indexBytes;
         m.VersionIndexGen = input.Indexed ? *sampledIndexGen : 0U;
+        m.LastVerifiedGlobalCert =
+            (sampledGlobalCert != 0U && mMemory.GlobalWriteCertificateAcquire() == sampledGlobalCert)
+                ? sampledGlobalCert
+                : 0U;
         m.DefaultAttrMask = defaultAttrMask;
         m.VersionLoaderCount = activeLoaderCount;
         for (uint8_t k = 0U; k < activeLoaderCount; ++k) {

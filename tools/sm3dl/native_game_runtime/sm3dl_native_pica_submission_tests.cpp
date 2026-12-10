@@ -965,6 +965,10 @@ int main() {
             [&mem](uint32_t addr, size_t sz) { return mem.IsMapped(addr, sz); });
         const auto directGen1 = directView.RangeWriteGeneration(0x20000100U, 64U);
         const auto cbGen1 = callbackView.RangeWriteGeneration(0x20000100U, 64U);
+        const uint64_t cert1 = directView.GlobalWriteCertificate();
+        Require(cert1 != 0U && aliasedView.GlobalWriteCertificate() == 0U &&
+                    callbackView.GlobalWriteCertificate() == 0U,
+                "GlobalWriteCertificate fast/aliased/callback check failed");
         // Unequal generations across the two aliases must return nullopt.
         Require(directGen1.has_value() &&
                     cbGen1.has_value() && *cbGen1 == 42U &&
@@ -975,8 +979,10 @@ int main() {
         const std::array<uint8_t, 4> touch{0xAAU, 0xBBU, 0xCCU, 0xDDU};
         Require(mem.WriteBytes(0x14000100U, touch), "write direct page");
         const auto directGen2 = directView.RangeWriteGeneration(0x20000100U, 64U);
-        Require(directGen2.has_value() && *directGen2 != *directGen1,
-                "RangeWriteGeneration fast path missed guest write");
+        const uint64_t cert2 = directView.GlobalWriteCertificate();
+        Require(directGen2.has_value() && *directGen2 != *directGen1 &&
+                    cert2 != 0U && cert2 != cert1,
+                "RangeWriteGeneration / GlobalWriteCertificate missed guest write");
         callbackToken = 0U;
         Require(!callbackView.RangeWriteGeneration(0x20000100U, 64U).has_value(),
                 "RangeWriteGeneration slow path accepted zero token");

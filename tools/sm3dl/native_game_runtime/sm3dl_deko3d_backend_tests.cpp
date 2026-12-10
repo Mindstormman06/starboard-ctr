@@ -51,6 +51,33 @@ void TestCompileOrder() {
   Require(PickCompileJob(unseen, {}, true)->Key == 4, "compile order: no counts yet: the first");
   std::deque<Job> empty;
   Require(PickCompileJob(empty, awaited, true) == empty.end(), "compile order: an empty queue");
+
+  // B50: vertex stages precede fragment stages (each vertex stage unlocks many fragments),
+  // while blocking requests still precede non-blocking vertex stages.
+  struct StageJob {
+    uint64_t Key = 0;
+    bool Blocking = false;
+    bool PriorityVertex = false;
+  };
+  std::deque<StageJob> staged{{10, false, false}, {11, false, true}, {12, false, true}};
+  std::unordered_map<uint64_t, uint32_t> stageAwaited{{10, 500}, {11, 1}, {12, 4}};
+  Require(PickCompileJob(staged, stageAwaited, true)->Key == 12,
+          "compile order: most awaited vertex stage beats heavily awaited fragment stage");
+  Require(PickCompileJob(staged, stageAwaited, false)->Key == 10,
+          "compile order: fifo mode still picks earliest non-blocking stage");
+  staged.push_back({13, true, false});
+  Require(PickCompileJob(staged, stageAwaited, true)->Key == 13,
+          "compile order: blocking request still beats priority vertex stages");
+
+  // B50: deferred disk-write drain rules.
+  using Fast::Deko3d::ShouldDrainShaderDiskWrite;
+  Require(!ShouldDrainShaderDiskWrite(0, 0, 0, false, false), "disk drain: nothing pending");
+  Require(ShouldDrainShaderDiskWrite(0, 1, 0, false, false), "disk drain: idle worker drains writes");
+  Require(!ShouldDrainShaderDiskWrite(2, 5, 0, false, false), "disk drain: compile jobs preempt small write backlog");
+  Require(ShouldDrainShaderDiskWrite(2, 64, 0, false, false), "disk drain: capped write backlog drains when unblocked");
+  Require(!ShouldDrainShaderDiskWrite(0, 64, 1, false, false), "disk drain: blocking waiter suppresses disk I/O");
+  Require(!ShouldDrainShaderDiskWrite(1, 64, 0, true, false), "disk drain: queued blocking job suppresses disk I/O");
+  Require(ShouldDrainShaderDiskWrite(5, 3, 1, true, true), "disk drain: shutdown flushes all remaining writes");
 }
 
 void TestRendererConfigSelection() {

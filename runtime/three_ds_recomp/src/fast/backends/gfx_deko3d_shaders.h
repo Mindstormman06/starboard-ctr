@@ -47,6 +47,8 @@ struct ShaderStoreStats {
     uint64_t CompileFailures = 0;
     uint64_t CompileNanoseconds = 0;
     uint64_t BlockingCompiles = 0;
+    uint64_t BlockingWaitNanoseconds = 0;
+    uint64_t BlockingWaitMaxNanoseconds = 0;
     uint64_t CachedLoads = 0;    // read from shadercache/compiled
 };
 
@@ -70,7 +72,11 @@ class ShaderStore {
     // worker compiled it; nullptr while it is compiling, and *failed set
     // when it could not be compiled.
     const DkShader* TakeCompiled(uint64_t key, bool* failed);
+    // Like TakeCompiled, but promotes the stage to Blocking, boosts the worker
+    // priority while waiting, and blocks until the stage finishes compiling.
+    const DkShader* WaitCompiled(uint64_t key, bool* failed);
     [[nodiscard]] bool PendingUsesUber() const noexcept { return mPendingUsesUber; }
+    [[nodiscard]] bool CompileAlwaysBlocks() const noexcept { return mCompileAlwaysBlocks; }
 
     // A DKSH built into the binary (the scanout), loaded once under `key`.
     const DkShader* Embedded(uint64_t key, std::span<const uint8_t> dksh);
@@ -105,8 +111,14 @@ class ShaderStore {
         ShaderStage Stage = ShaderStage::Vertex;
         uint64_t Key = 0;
         std::string Text;
-        bool Blocking = false; // a lookup waits for it: always compiled first
+        bool Blocking = false;        // a lookup waits for it: always compiled first
+        bool PriorityVertex = false;  // vertex stages unlock many fragment stages
     };
+    struct PendingDiskWrite {
+        uint64_t Key = 0;
+        std::vector<uint8_t> Dksh;
+    };
+    void BoostWorkerForWaitLocked(bool boost) noexcept;
     static void CompileWorkerEntry(void* self);
     bool mCompileEnabled = false;
     // config/shader_compile: "block" = every compile blocks the draw; "uber" =
@@ -127,9 +139,11 @@ class ShaderStore {
     std::mutex mJobMutex;
     std::condition_variable mJobReady;
     std::deque<CompileJob> mJobs;
+    std::deque<PendingDiskWrite> mPendingDiskWrites;
     std::unordered_map<uint64_t, std::vector<uint8_t>> mCompiledDone;
     std::unordered_set<uint64_t> mQueued;
     std::unordered_set<uint64_t> mCompileFailed;
+    uint32_t mBlockingWaiters = 0;
     bool mStopWorker = false;
     // Every compile runs on this one thread: its 4 MiB stack (mesa's GLSL
     // compiler recurses deeply; libnx gives std::thread a small stack), a

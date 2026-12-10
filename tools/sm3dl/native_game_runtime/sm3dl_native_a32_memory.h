@@ -157,6 +157,31 @@ class NativeA32Memory final : public sm3dl::recomp::a32::MemoryBus {
     bool IsExecutable(uint32_t address, size_t size) const;
     size_t RegionCount() const;
     uint64_t WriteGeneration() const;
+    // Fast global snapshot certificate: returns non-zero mRangeGeneration when
+    // per-page write versions are valid and no writable pointers have escaped.
+    // Two equal non-zero tokens prove zero writes occurred anywhere in guest RAM
+    // between the two samples, so previously verified RangeWriteGeneration values
+    // are guaranteed unchanged without walking page tables.
+    uint64_t GlobalWriteCertificate() const noexcept {
+        if (!mRangeVersionsValid || !mEscapedWritePointers.empty()) [[unlikely]] {
+            return 0U;
+        }
+#if defined(__GNUC__) || defined(__clang__)
+        return __atomic_load_n(&mRangeGeneration, __ATOMIC_RELAXED);
+#else
+        return mRangeGeneration;
+#endif
+    }
+    uint64_t GlobalWriteCertificateAcquire() const noexcept {
+        if (!mRangeVersionsValid || !mEscapedWritePointers.empty()) [[unlikely]] {
+            return 0U;
+        }
+#if defined(__GNUC__) || defined(__clang__)
+        return __atomic_load_n(&mRangeGeneration, __ATOMIC_ACQUIRE);
+#else
+        return mRangeGeneration;
+#endif
+    }
     std::optional<uint64_t> RangeWriteGeneration(uint32_t address,
                                                  size_t size) const noexcept;
     void EnableWriteTraceFingerprint(bool enabled) noexcept;

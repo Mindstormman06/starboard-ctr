@@ -34,6 +34,20 @@ Sm3dlPicaPhysicalMemoryView::NativeRangeWriteGeneration(
     return mNativeMemory->RangeWriteGeneration(guestAddress, size);
 }
 
+uint64_t Sm3dlPicaPhysicalMemoryView::GlobalWriteCertificate() const noexcept {
+    if (mNativeMemory == nullptr || mHasPhysicalAliases) {
+        return 0U;
+    }
+    return mNativeMemory->GlobalWriteCertificate();
+}
+
+uint64_t Sm3dlPicaPhysicalMemoryView::GlobalWriteCertificateAcquire() const noexcept {
+    if (mNativeMemory == nullptr || mHasPhysicalAliases) {
+        return 0U;
+    }
+    return mNativeMemory->GlobalWriteCertificateAcquire();
+}
+
 namespace {
 
 [[gnu::noinline]] std::optional<uint64_t> RangeWriteGenerationSlow(

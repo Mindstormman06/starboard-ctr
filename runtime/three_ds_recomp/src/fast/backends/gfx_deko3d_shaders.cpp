@@ -4,6 +4,7 @@
 #include "fast/backends/gfx_deko3d_compile_order.h"
 #include "fast/backends/pica_ab_cycle.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -198,6 +199,19 @@ bool ShaderStore::Init(Device& device) {
     return true;
 }
 
+void ShaderStore::BoostWorkerForWaitLocked(bool boost) noexcept {
+#if defined(SM3DL_HAVE_UAM)
+    if (mWorkerThread == nullptr) return;
+    auto* thread = static_cast<Thread*>(mWorkerThread);
+    // Horizon does not time-slice across priorities: when the render thread
+    // (0x2C) waits on a blocking shader compile, boost the worker from 0x3B to
+    // 0x2C so game/plan/audio threads cannot starve the blocking compile (B50).
+    (void)svcSetThreadPriority(thread->handle, boost ? 0x2C : 0x3B);
+#else
+    (void)boost;
+#endif
+}
+
 void ShaderStore::Shutdown() noexcept {
 #if defined(SM3DL_HAVE_UAM)
     if (mWorkerStarted) {
@@ -206,6 +220,7 @@ void ShaderStore::Shutdown() noexcept {
             mStopWorker = true;
         }
         mJobReady.notify_all();
+        mJobFinished.notify_all();
         auto* thread = static_cast<Thread*>(mWorkerThread);
         threadWaitForExit(thread);
         threadClose(thread);
@@ -275,13 +290,16 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
     }
     if (block) {
         // On the worker (its stack), at the front of the queue; this thread
-        // waits for it.
+        // waits for it with worker priority boosted (B50).
         std::vector<uint8_t> dksh;
+        bool waited = false;
+        const auto waitStart = std::chrono::steady_clock::now();
         {
             std::unique_lock lock(mJobMutex);
-            if (mCompileFailed.count(key) == 0U && mCompiledDone.count(key) == 0U) {
+            const bool alreadyReady = mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
+            if (!alreadyReady) {
                 if (mQueued.insert(key).second) {
-                    mJobs.push_front({stage, key, std::string(text), true});
+                    mJobs.push_front({stage, key, std::string(text), true, stage == ShaderStage::Vertex});
                 } else {
                     // Already queued by a non-blocking lookup: move it to the front.
                     for (auto it = mJobs.begin(); it != mJobs.end(); ++it) {
@@ -294,24 +312,45 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
                         }
                     }
                 }
+                if (mBlockingWaiters++ == 0U) {
+                    BoostWorkerForWaitLocked(true);
+                }
                 mJobReady.notify_one();
+                waited = true;
+                mJobFinished.wait(lock, [&] {
+                    return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
+                });
+                if (--mBlockingWaiters == 0U) {
+                    BoostWorkerForWaitLocked(false);
+                }
             }
-            mJobFinished.wait(lock, [&] {
-                return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
-            });
             if (const auto done = mCompiledDone.find(key); done != mCompiledDone.end()) {
                 dksh = std::move(done->second);
                 mCompiledDone.erase(done);
                 mQueued.erase(key);
             }
         }
+        if (waited) {
+            const auto waitedNs = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - waitStart)
+                    .count());
+            mStats.BlockingWaitNanoseconds += waitedNs;
+            if (waitedNs > mStats.BlockingWaitMaxNanoseconds) {
+                mStats.BlockingWaitMaxNanoseconds = waitedNs;
+            }
+        }
         if (dksh.empty()) {
             RecordMissing(stage, key, text);
             return nullptr;
         }
-        ++mStats.BlockingCompiles;
-        mCachedKeys.insert(key);
-        return Load(key, dksh);
+        if (waited) {
+            ++mStats.BlockingCompiles;
+        }
+        const DkShader* shader = Load(key, dksh);
+        if (shader != nullptr) {
+            mCachedKeys.insert(key);
+        }
+        return shader;
     }
     std::lock_guard lock(mJobMutex);
     if (mCompileFailed.count(key) != 0U) {
@@ -319,7 +358,7 @@ const DkShader* ShaderStore::CompileOrQueue(ShaderStage stage, uint64_t key, std
         return nullptr;
     }
     if (mQueued.insert(key).second) {
-        mJobs.push_back({stage, key, std::string(text)});
+        mJobs.push_back({stage, key, std::string(text), false, stage == ShaderStage::Vertex});
         mJobReady.notify_one();
     }
     if (pending != nullptr) *pending = true;
@@ -346,9 +385,73 @@ const DkShader* ShaderStore::TakeCompiled(uint64_t key, bool* failed) {
         mCompiledDone.erase(done);
         mQueued.erase(key);
     }
-    mCachedKeys.insert(key);
     const DkShader* shader = Load(key, dksh);
-    if (shader == nullptr && failed != nullptr) *failed = true;
+    if (shader != nullptr) {
+        mCachedKeys.insert(key);
+    } else if (failed != nullptr) {
+        *failed = true;
+    }
+    return shader;
+}
+
+const DkShader* ShaderStore::WaitCompiled(uint64_t key, bool* failed) {
+    if (failed != nullptr) *failed = false;
+    if (const auto found = mLoaded.find(key); found != mLoaded.end()) return found->second.get();
+    std::vector<uint8_t> dksh;
+    bool waited = false;
+    const auto waitStart = std::chrono::steady_clock::now();
+    {
+        std::unique_lock lock(mJobMutex);
+        if (mCompileFailed.count(key) == 0U && mCompiledDone.count(key) == 0U && mQueued.count(key) != 0U) {
+            for (auto it = mJobs.begin(); it != mJobs.end(); ++it) {
+                if (it->Key == key) {
+                    CompileJob job = std::move(*it);
+                    job.Blocking = true;
+                    mJobs.erase(it);
+                    mJobs.push_front(std::move(job));
+                    break;
+                }
+            }
+            if (mBlockingWaiters++ == 0U) {
+                BoostWorkerForWaitLocked(true);
+            }
+            mJobReady.notify_one();
+            waited = true;
+            mJobFinished.wait(lock, [&] {
+                return mStopWorker || mCompileFailed.count(key) != 0U || mCompiledDone.count(key) != 0U;
+            });
+            if (--mBlockingWaiters == 0U) {
+                BoostWorkerForWaitLocked(false);
+            }
+        }
+        if (mCompileFailed.count(key) != 0U) {
+            if (failed != nullptr) *failed = true;
+            return nullptr;
+        }
+        const auto done = mCompiledDone.find(key);
+        if (done == mCompiledDone.end()) {
+            if (failed != nullptr) *failed = true;
+            return nullptr;
+        }
+        dksh = std::move(done->second);
+        mCompiledDone.erase(done);
+        mQueued.erase(key);
+    }
+    if (waited) {
+        const auto waitedNs = static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - waitStart).count());
+        mStats.BlockingWaitNanoseconds += waitedNs;
+        if (waitedNs > mStats.BlockingWaitMaxNanoseconds) {
+            mStats.BlockingWaitMaxNanoseconds = waitedNs;
+        }
+        ++mStats.BlockingCompiles;
+    }
+    const DkShader* shader = Load(key, dksh);
+    if (shader != nullptr) {
+        mCachedKeys.insert(key);
+    } else if (failed != nullptr) {
+        *failed = true;
+    }
     return shader;
 }
 
@@ -398,22 +501,43 @@ void ShaderStore::CompileWorkerEntry(void* self) {
 void ShaderStore::CompileWorker() {
     for (;;) {
         CompileJob job;
+        PendingDiskWrite diskWrite;
+        bool doDiskWrite = false;
         {
             std::unique_lock lock(mJobMutex);
-            mJobReady.wait(lock, [this] { return mStopWorker || !mJobs.empty(); });
-            if (mStopWorker) return;
-            const auto pick = PickCompileJob(mJobs, mAwaited, mCompileMostAwaitedFirst);
-            job = std::move(*pick);
-            mJobs.erase(pick);
-            mAwaited.erase(job.Key);
+            mJobReady.wait(lock, [this] { return mStopWorker || !mJobs.empty() || !mPendingDiskWrites.empty(); });
+            const bool hasBlockingJob =
+                std::any_of(mJobs.begin(), mJobs.end(), [](const CompileJob& j) { return j.Blocking; });
+            if (mStopWorker) {
+                if (mPendingDiskWrites.empty()) return;
+                diskWrite = std::move(mPendingDiskWrites.front());
+                mPendingDiskWrites.pop_front();
+                doDiskWrite = true;
+            } else if (ShouldDrainShaderDiskWrite(mJobs.size(), mPendingDiskWrites.size(), mBlockingWaiters,
+                                                  hasBlockingJob, false)) {
+                diskWrite = std::move(mPendingDiskWrites.front());
+                mPendingDiskWrites.pop_front();
+                doDiskWrite = true;
+            } else {
+                const auto pick = PickCompileJob(mJobs, mAwaited, mCompileMostAwaitedFirst);
+                job = std::move(*pick);
+                mJobs.erase(pick);
+                mAwaited.erase(job.Key);
+            }
+        }
+        if (doDiskWrite) {
+            WriteCompiled(diskWrite.Key, diskWrite.Dksh);
+            continue;
         }
         std::vector<uint8_t> dksh;
         const bool compiled = CompileNow(job.Stage, job.Key, job.Text, dksh);
-        if (compiled) WriteCompiled(job.Key, dksh);
         {
             std::lock_guard lock(mJobMutex);
             mAwaited.erase(job.Key); // counts added while it compiled
             if (compiled) {
+                // B50: Publish compiled DKSH to the render thread immediately;
+                // defer FAT32 SD-card persistence until no blocking compile is active.
+                mPendingDiskWrites.push_back({job.Key, dksh});
                 mCompiledDone.emplace(job.Key, std::move(dksh));
             } else {
                 mCompileFailed.insert(job.Key);

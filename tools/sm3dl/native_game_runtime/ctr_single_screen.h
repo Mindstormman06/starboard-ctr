@@ -483,6 +483,7 @@ class CtrSingleScreenComposer final : public Sm3dlPicaPacketSink {
         std::array<std::array<uint8_t, 4>, 4> IntegerUniforms{};
         std::array<bool, 16> BooleanUniforms{};
         uint64_t VersionIndexGen = 0;
+        uint64_t LastVerifiedGlobalCert = 0;
         uint32_t VersionIndexOrOffset = 0;
         uint32_t VersionIndexBytes = 0;
         uint32_t ReadUniformOffset = 0;
