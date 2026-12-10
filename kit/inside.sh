@@ -158,7 +158,10 @@ PGO_GEN_SHA256="" PGO_GCC="" PGO_CODE_SHA256="" PGO_PROG_SHA256="" PGO_SEL_SHA25
 # The compiler the profile and the prebuilt runtime must have been made with: GCC's counter files
 # do not apply across compiler versions, and the toolchain image is brought up to date when built.
 if [ -f "$REPO/kit/profile/profile.json" ]; then
-  mapfile -t _pgo_meta < <(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
+  _pgo_meta=()
+  while IFS= read -r _line; do
+    _pgo_meta+=("$_line")
+  done < <(python3 -I - "$REPO/kit/profile/profile.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 print(d.get("generated_sha256", ""))

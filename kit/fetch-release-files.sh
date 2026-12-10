@@ -63,7 +63,10 @@ fetch_profile() {
   local pgo_url="" pgo_sha256=""
   local profile_json=${PROFILE_JSON:-$repo/kit/profile/profile.json}
   if [ -f "$profile_json" ]; then
-    mapfile -t _pgo_meta < <(python3 -I - "$profile_json" <<'PY'
+    local _pgo_meta=() _line=""
+    while IFS= read -r _line; do
+      _pgo_meta+=("$_line")
+    done < <(python3 -I - "$profile_json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 print(d.get("archive_url", ""))
@@ -193,7 +196,10 @@ fetch_prebuilt() {
     local cfg_url="" cfg_sha256="" cfg_fp=""
     local prebuilt_json=${PREBUILT_JSON:-$repo/kit/prebuilt.json}
     if [ -f "$prebuilt_json" ]; then
-      mapfile -t _cfg_meta < <(python3 -I - "$prebuilt_json" <<'PY'
+      local _cfg_meta=() _line=""
+      while IFS= read -r _line; do
+        _cfg_meta+=("$_line")
+      done < <(python3 -I - "$prebuilt_json" <<'PY'
 import json, sys
 try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -446,7 +452,10 @@ PY
   ); then
     return 1
   fi
-  mapfile -t _nro_meta <<< "$_nro_meta_out"
+  local _nro_meta=() _line=""
+  while IFS= read -r _line; do
+    _nro_meta+=("$_line")
+  done <<< "$_nro_meta_out"
   local nro_url=${_nro_meta[0]:-}
   local nro_sha=${_nro_meta[1]:-}
   local nro_size=${_nro_meta[2]:-0}

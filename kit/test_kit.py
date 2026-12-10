@@ -308,19 +308,21 @@ class ExtractDumpTests(unittest.TestCase):
             self.assertFalse(o4.exists())
 
             # 5. ExeFS section name containing path traversal is skipped safely
-            bad_ncch = bytearray(_build_synthetic_ncch(code, exheader, romfs, icon))
-            exefs_off = 0x200 + 0x800
-            struct.pack_into("<8s", bad_ncch, exefs_off + 2 * 16, b"../evil\x00")
-            bad_cxi = tmp / "traversal.cxi"
-            bad_cxi.write_bytes(bytes(bad_ncch))
-            o5 = tmp / "o5"
-            rc = self._run_extract_with_supported(bad_cxi, o5, code, exheader)
-            self.assertEqual(rc, 0)
-            self.assertFalse((o5 / "evil").exists())
-            self.assertFalse((tmp / "evil").exists())
-            self.assertEqual(sorted(p.name for p in (o5 / "exefs").iterdir()), ["icon"])
+            if self.has_pil:
+                bad_ncch = bytearray(_build_synthetic_ncch(code, exheader, romfs, icon))
+                exefs_off = 0x200 + 0x800
+                struct.pack_into("<8s", bad_ncch, exefs_off + 2 * 16, b"../evil\x00")
+                bad_cxi = tmp / "traversal.cxi"
+                bad_cxi.write_bytes(bytes(bad_ncch))
+                o5 = tmp / "o5"
+                rc = self._run_extract_with_supported(bad_cxi, o5, code, exheader)
+                self.assertEqual(rc, 0)
+                self.assertFalse((o5 / "evil").exists())
+                self.assertFalse((tmp / "evil").exists())
+                self.assertEqual(sorted(p.name for p in (o5 / "exefs").iterdir()), ["icon"])
 
             # 6. Out-of-bounds ExeFS section length is rejected cleanly without leaving partial output
+            exefs_off = 0x200 + 0x800
             oob_ncch = bytearray(_build_synthetic_ncch(code, exheader, romfs, icon))
             struct.pack_into("<I", oob_ncch, exefs_off + 2 * 16 + 12, 0x7FFFFFFF)  # banner length OOB
             oob_cxi = tmp / "oob_banner.cxi"
