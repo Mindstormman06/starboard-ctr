@@ -17,10 +17,12 @@
 #include <type_traits>
 
 #if defined(__SWITCH__)
+#include "sm3dl_whole_aot_asm_helpers.h"
 #include <cxxabi.h>
 #include <switch.h>
 
 extern "C" {
+const void* Sm3dlHostRustAotFindEntry(uint32_t pc) noexcept;
 void __register_frame_info(const void* begin, void* ob) noexcept;
 void* __deregister_frame_info(const void* begin) noexcept;
 void __gxx_personality_v0();
@@ -1007,6 +1009,26 @@ std::span<const SwitchElfImport> DefaultSwitchElfHostImports() noexcept {
         {"_ZTVN10__cxxabiv117__class_type_infoE", reinterpret_cast<uintptr_t>(_ZTVN10__cxxabiv117__class_type_infoE)},
         {"_ZTVN10__cxxabiv120__si_class_type_infoE", reinterpret_cast<uintptr_t>(_ZTVN10__cxxabiv120__si_class_type_infoE)},
         {"_ZTVN10__cxxabiv121__vmi_class_type_infoE", reinterpret_cast<uintptr_t>(_ZTVN10__cxxabiv121__vmi_class_type_infoE)},
+        // Pure-Rust ET_DYN AOT title plugin host helpers (zero C++ runtime in plugin).
+        {"sm3dl_afast_find_entry", FnAddr(&Sm3dlHostRustAotFindEntry)},
+        {"sm3dl_asm_read8", FnAddr(&sm3dl_asm_read8)},
+        {"sm3dl_asm_read16", FnAddr(&sm3dl_asm_read16)},
+        {"sm3dl_asm_read32", FnAddr(&sm3dl_asm_read32)},
+        {"sm3dl_asm_read64", FnAddr(&sm3dl_asm_read64)},
+        {"sm3dl_asm_write8", FnAddr(&sm3dl_asm_write8)},
+        {"sm3dl_asm_write16", FnAddr(&sm3dl_asm_write16)},
+        {"sm3dl_asm_write32", FnAddr(&sm3dl_asm_write32)},
+        {"sm3dl_asm_write64", FnAddr(&sm3dl_asm_write64)},
+        {"sm3dl_asm_ldm", FnAddr(&sm3dl_asm_ldm)},
+        {"sm3dl_asm_stm", FnAddr(&sm3dl_asm_stm)},
+        {"sm3dl_asm_shift_reg", FnAddr(&sm3dl_asm_shift_reg)},
+        {"sm3dl_asm_block_limit", FnAddr(&sm3dl_asm_block_limit)},
+        {"sm3dl_asm_memory_fault", FnAddr(&sm3dl_asm_memory_fault)},
+        {"sm3dl_asm_svc", FnAddr(&sm3dl_asm_svc)},
+        {"sm3dl_asm_call_external", FnAddr(&sm3dl_asm_call_external)},
+        {"sm3dl_asm_run_block_hook", FnAddr(&sm3dl_asm_run_block_hook)},
+        {"sm3dl_asm_exec_vfp", FnAddr(&sm3dl_asm_exec_vfp)},
+        {"sm3dl_asm_exec_misc", FnAddr(&sm3dl_asm_exec_misc)},
     };
     return std::span<const SwitchElfImport>(kImports);
 }

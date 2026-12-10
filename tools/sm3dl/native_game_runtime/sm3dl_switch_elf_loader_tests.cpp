@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -216,7 +217,7 @@ std::vector<uint8_t> BuildSyntheticAArch64Elf(bool overlappingPages = false,
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
         // 1. Valid synthetic AArch64 ET_DYN ELF: parse, materialize, relocate, export lookup.
         const auto elf = BuildSyntheticAArch64Elf();
@@ -367,6 +368,52 @@ int main() {
             auto overlapStream = makeStream(overlapElf);
             Require(!ParseAArch64SharedElfStream(overlapStream, overlapElf.size(), badLayout, &error),
                     "stream overlapping pages rejected");
+        }
+
+        // 6. Optional end-to-end validation of a real pure-Rust ET_DYN Switch title plugin.
+        if (argc >= 2 && argv[1] != nullptr && argv[1][0] != '\0') {
+            std::ifstream f(argv[1], std::ios::binary | std::ios::ate);
+            Require(static_cast<bool>(f), std::string("open plugin failed: ") + argv[1]);
+            const auto fsz = static_cast<uint64_t>(f.tellg());
+            SwitchElfLayout pLayout{};
+            Require(ParseAArch64SharedElfStream(f, fsz, pLayout, &error),
+                    "parse real Rust plugin failed: " + error);
+            Require(pLayout.SplitRxRwValid && pLayout.RxSpan > 0U, "real plugin RX/RW split invalid");
+            Require(!pLayout.HasTls, "real Rust plugin must have zero PT_TLS");
+            Require(pLayout.EhFrameVaddr != 0U && pLayout.EhFrameSize >= 8U, "real plugin missing .eh_frame");
+            std::vector<uint8_t> pImg(static_cast<size_t>(pLayout.TotalMemorySize), 0U);
+            Require(MaterializeAArch64ElfFromStream(f, fsz, pLayout, pImg, &error),
+                    "materialize real plugin failed: " + error);
+            uint32_t ehTerm = 1U;
+            std::memcpy(&ehTerm, pImg.data() + pLayout.EhFrameVaddr + pLayout.EhFrameSize - 4U, 4U);
+            Require(ehTerm == 0U, "real plugin .eh_frame missing 4-byte zero terminator");
+            const std::array<SwitchElfImport, 19> mockHostImports{{
+                {"sm3dl_afast_find_entry", 0x7200001000ULL},
+                {"sm3dl_asm_read8", 0x7200001010ULL},
+                {"sm3dl_asm_read16", 0x7200001020ULL},
+                {"sm3dl_asm_read32", 0x7200001030ULL},
+                {"sm3dl_asm_read64", 0x7200001040ULL},
+                {"sm3dl_asm_write8", 0x7200001050ULL},
+                {"sm3dl_asm_write16", 0x7200001060ULL},
+                {"sm3dl_asm_write32", 0x7200001070ULL},
+                {"sm3dl_asm_write64", 0x7200001080ULL},
+                {"sm3dl_asm_ldm", 0x7200001090ULL},
+                {"sm3dl_asm_stm", 0x72000010A0ULL},
+                {"sm3dl_asm_shift_reg", 0x72000010B0ULL},
+                {"sm3dl_asm_block_limit", 0x72000010C0ULL},
+                {"sm3dl_asm_memory_fault", 0x72000010D0ULL},
+                {"sm3dl_asm_svc", 0x72000010E0ULL},
+                {"sm3dl_asm_call_external", 0x72000010F0ULL},
+                {"sm3dl_asm_run_block_hook", 0x7200001100ULL},
+                {"sm3dl_asm_exec_vfp", 0x7200001110ULL},
+                {"sm3dl_asm_exec_misc", 0x7200001120ULL},
+            }};
+            Require(ApplyAArch64ElfRelocations(pLayout, pImg, kBias, mockHostImports, &error),
+                    "relocate real Rust plugin failed: " + error);
+            const uintptr_t rustQuery =
+                LookupAArch64ElfExport(pLayout, pImg, kBias, "sm3dl_title_rust_aot_query");
+            Require(rustQuery >= kBias && rustQuery < kBias + pLayout.RxSpan,
+                    "sm3dl_title_rust_aot_query export lookup failed on real plugin");
         }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';

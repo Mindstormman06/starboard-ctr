@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#if !defined(SM3DL_NATIVE_DIRECT_AOT_PLUGIN)
 namespace Sm3dlNativeGame::GeneratedWholeAot {
 
 Sm3dlWholeAotFlow ExecuteSm3dlWholeAotIndirect(
@@ -13,6 +14,7 @@ Sm3dlWholeAotFlow ExecuteSm3dlWholeAotIndirect(
     Sm3dlWholeAotContext& context, Sm3dlAotArchitecturalState& state);
 
 } // namespace Sm3dlNativeGame::GeneratedWholeAot
+#endif
 
 namespace Sm3dlNativeGame {
 namespace a32 = sm3dl::recomp::a32;
@@ -265,6 +267,7 @@ Sm3dlWholeAotFlow sm3dl_asm_call_external(Sm3dlWholeAotContext* context,
     return Sm3dlAotCallExternal(*context, target, *frame, *state);
 }
 
+#if !defined(SM3DL_NATIVE_DIRECT_AOT_PLUGIN)
 Sm3dlWholeAotFlow sm3dl_asm_call_indirect(uint32_t target,
                                           Sm3dlWholeAotFrame* frame,
                                           Sm3dlWholeAotContext* context,
@@ -272,6 +275,7 @@ Sm3dlWholeAotFlow sm3dl_asm_call_indirect(uint32_t target,
     SM3DL_AOT_STAT(context->Stats.IndirectCalls);
     return GeneratedWholeAot::ExecuteSm3dlWholeAotIndirect(target, *frame, *context, *state);
 }
+#endif
 
 void sm3dl_asm_run_block_hook(Sm3dlWholeAotContext* context,
                               Sm3dlWholeAotFrame* frame,

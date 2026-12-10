@@ -47,4 +47,73 @@ static_assert(sizeof(Sm3dlWholeAotProgramV2) == 56U);
 extern "C" const Sm3dlWholeAotProgramV2 *
 sm3dl_title_whole_aot_query(uint32_t requestedAbi) noexcept;
 
+// Zero-dependency pure-Rust AArch64 ET_DYN Switch title plugin descriptor.
+// Emitted directly by `sm3dl-aot-gen --emit-switch-plugin` with zero C++
+// runtime dependencies, zero PT_TLS, and compact 12-byte RO dispatch entries
+// resolved relative to `PluginBase`.
+inline constexpr uint32_t kSm3dlRustAotPluginAbiV1 = 1U;
+inline constexpr uint32_t kSm3dlRustAotFlagNativeVfp = 1U << 0U;
+inline constexpr uint32_t kSm3dlRustAotFlagSampleProfile = 1U << 1U;
+
+struct Sm3dlRustAotDispatchEntryV1 final {
+  uint32_t Pc = 0U;
+  uint32_t OwnerEntry = 0U;
+  uint32_t ExecuteOffset = 0U; // byte offset from Sm3dlRustAotPluginV1::PluginBase
+};
+static_assert(sizeof(Sm3dlRustAotDispatchEntryV1) == 12U);
+static_assert(offsetof(Sm3dlRustAotDispatchEntryV1, Pc) == 0U);
+static_assert(offsetof(Sm3dlRustAotDispatchEntryV1, OwnerEntry) == 4U);
+static_assert(offsetof(Sm3dlRustAotDispatchEntryV1, ExecuteOffset) == 8U);
+
+struct Sm3dlRustAotSampleFnV1 final {
+  uint32_t Entry = 0U;
+  uint32_t NameOffset = 0U;
+};
+static_assert(sizeof(Sm3dlRustAotSampleFnV1) == 8U);
+
+using Sm3dlRustAotRunLoopFn = Sm3dlWholeAotFlow (*)(
+    Sm3dlWholeAotFrame *frame, Sm3dlWholeAotContext *context,
+    Sm3dlAotArchitecturalState *state, uint32_t pc, uint32_t stopPc,
+    const void *initialEntry);
+
+using Sm3dlRustAotCallOneFn = Sm3dlWholeAotFlow (*)(
+    Sm3dlWholeAotFrame *frame, Sm3dlWholeAotContext *context,
+    Sm3dlAotArchitecturalState *state, uint32_t pc, const void *entry);
+
+struct Sm3dlRustAotPluginV1 final {
+  uint32_t AbiVersion = 0U;
+  uint32_t StructSize = 0U;
+  uint32_t WholeAotAbiVersion = 0U;
+  uint32_t MemoryWriteObservationVersion = 0U;
+  uint32_t Flags = 0U;
+  uint32_t DispatchPageShift = 0U;
+  uint32_t DispatchBasePage = 0U;
+  uint32_t DispatchLastPage = 0U;
+  const uint8_t *PluginBase = nullptr;
+  const uint32_t *EntryPoints = nullptr;
+  size_t EntryPointCount = 0U;
+  const Sm3dlRustAotDispatchEntryV1 *DispatchEntries = nullptr;
+  const uint32_t *DispatchPageOffsets = nullptr;
+  size_t DispatchPageOffsetCount = 0U;
+  Sm3dlRustAotRunLoopFn RunLoop = nullptr;
+  Sm3dlRustAotCallOneFn CallOne = nullptr;
+  void *FastEntryCache = nullptr;
+  volatile uint32_t *SamplePc = nullptr;
+  uint64_t *HelperCounts = nullptr;
+  void *FnSlow = nullptr;
+  const Sm3dlRustAotSampleFnV1 *SampleFns = nullptr;
+  size_t SampleFnCount = 0U;
+  const char *SampleFnNames = nullptr;
+  size_t SampleFnNamesSize = 0U;
+};
+static_assert(offsetof(Sm3dlRustAotPluginV1, PluginBase) == 32U);
+static_assert(offsetof(Sm3dlRustAotPluginV1, EntryPoints) == 40U);
+static_assert(offsetof(Sm3dlRustAotPluginV1, RunLoop) == 80U);
+static_assert(offsetof(Sm3dlRustAotPluginV1, FastEntryCache) == 96U);
+static_assert(offsetof(Sm3dlRustAotPluginV1, SamplePc) == 104U);
+static_assert(sizeof(Sm3dlRustAotPluginV1) == 160U);
+
+extern "C" const Sm3dlRustAotPluginV1 *
+sm3dl_title_rust_aot_query(uint32_t requestedAbi) noexcept;
+
 } // namespace Sm3dlNativeGame

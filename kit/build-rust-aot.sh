@@ -32,7 +32,7 @@ command -v cargo >/dev/null 2>&1 || {
   exit 1
 }
 
-BUILD_ARGS=(--release --manifest-path "$MANIFEST" --bin sm3dl-aot-gen --bin starboard-kit-tools --bin starboard-ctr-discover --bin starboard-a64-as)
+BUILD_ARGS=(--release --manifest-path "$MANIFEST" --bin sm3dl-aot-gen --bin starboard-kit-tools --bin sm3dl-switch-setup --bin starboard-ctr-discover --bin starboard-a64-as)
 TARGET_SUBDIR="release"
 if [ "$MUSL" -eq 1 ]; then
   TARGET="x86_64-unknown-linux-musl"
@@ -91,7 +91,7 @@ echo "Building zero-dependency Rust AOT & kit toolchain (${TARGET_SUBDIR})..."
 cargo build "${BUILD_ARGS[@]}"
 
 BIN_DIR="$REPO/tools/sm3dl/native_a32_runtime/rust_aot/target/$TARGET_SUBDIR"
-BINS=(sm3dl-aot-gen starboard-kit-tools starboard-ctr-discover starboard-a64-as)
+BINS=(sm3dl-aot-gen starboard-kit-tools sm3dl-switch-setup starboard-ctr-discover starboard-a64-as)
 if [ "$STRIP" -eq 1 ] && command -v strip >/dev/null 2>&1; then
   for b in "${BINS[@]}"; do
     strip "$BIN_DIR/$b" || true
@@ -123,8 +123,8 @@ if [ -n "$OUT_DIR" ]; then
     fi
   fi
   echo "Installed Rust AOT & kit binaries to $OUT_DIR"
-  ls -lh "$OUT_DIR/sm3dl-aot-gen" "$OUT_DIR/starboard-kit-tools" "$OUT_DIR/starboard-ctr-discover" "$OUT_DIR/starboard-a64-as" "$OUT_DIR/licenses"
+  ls -lh "$OUT_DIR/sm3dl-aot-gen" "$OUT_DIR/starboard-kit-tools" "$OUT_DIR/sm3dl-switch-setup" "$OUT_DIR/starboard-ctr-discover" "$OUT_DIR/starboard-a64-as" "$OUT_DIR/licenses"
 else
   echo "Built Rust AOT & kit binaries in $BIN_DIR"
-  ls -lh "$BIN_DIR/sm3dl-aot-gen" "$BIN_DIR/starboard-kit-tools" "$BIN_DIR/starboard-ctr-discover" "$BIN_DIR/starboard-a64-as"
+  ls -lh "$BIN_DIR/sm3dl-aot-gen" "$BIN_DIR/starboard-kit-tools" "$BIN_DIR/sm3dl-switch-setup" "$BIN_DIR/starboard-ctr-discover" "$BIN_DIR/starboard-a64-as"
 fi

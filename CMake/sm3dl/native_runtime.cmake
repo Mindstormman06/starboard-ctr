@@ -334,7 +334,13 @@ if(SM3DL_WHOLE_AOT_PRODUCT_MODE)
             tools/sm3dl/native_game_runtime/sm3dl_native_guest_overrides.cpp)
         if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
             target_sources(sm3dl_native_a32_process PRIVATE
-                tools/sm3dl/native_game_runtime/sm3dl_switch_elf_loader.cpp)
+                tools/sm3dl/native_game_runtime/sm3dl_switch_elf_loader.cpp
+                tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp)
+            target_include_directories(sm3dl_native_a32_process PRIVATE
+                tools/sm3dl/native_a32_runtime)
+            set_source_files_properties(
+                tools/sm3dl/native_game_runtime/sm3dl_whole_aot_asm_helpers.cpp
+                PROPERTIES COMPILE_OPTIONS "-O3;-fno-fast-math;-ffp-contract=off")
             target_compile_definitions(sm3dl_native_a32_process PRIVATE
                 SM3DL_SWITCH_DYNAMIC_TITLE_PLUGIN=1)
         endif()
