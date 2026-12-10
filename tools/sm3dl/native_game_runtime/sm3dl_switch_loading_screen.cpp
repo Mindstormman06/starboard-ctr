@@ -1,4 +1,5 @@
 #include "sm3dl_switch_loading_screen.h"
+#include "starboard_title_hooks.h"
 
 #include <algorithm>
 #include <array>
@@ -485,7 +486,8 @@ void LoadingScreenSoftwareRenderer::LoadPlatformFont() {
     // Mirror sm3dl_native_settings_menu_runtime.cpp: config/menu_system_font
     // starting with '0' skips pl:u (needed on Ryujinx without console firmware).
     bool systemFontWanted = true;
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/menu_system_font", "rb")) {
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+    if (std::FILE* file = std::fopen(titleId.SwitchConfigPath("menu_system_font").c_str(), "rb")) {
         systemFontWanted = std::fgetc(file) != '0';
         std::fclose(file);
     }
@@ -500,7 +502,7 @@ void LoadingScreenSoftwareRenderer::LoadPlatformFont() {
         plExit();
     }
     if (!mImpl->HasTtf) {
-        LoadTtfFromFile("sdmc:/switch/sm3dl/config/menu_font.ttf");
+        LoadTtfFromFile(titleId.SwitchConfigPath("menu_font.ttf"));
     }
 #endif
 }

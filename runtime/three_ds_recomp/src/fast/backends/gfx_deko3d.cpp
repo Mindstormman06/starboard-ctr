@@ -66,7 +66,7 @@ struct DockTest {
 const DockTest& ConfiguredDockTest() {
     static const DockTest test = [] {
         DockTest read;
-        std::ifstream file("sdmc:/switch/sm3dl/config/deko3d_dock_test");
+        std::ifstream file(Deko3d::SwitchPath("config/deko3d_dock_test"));
         unsigned long long from = 0;
         unsigned long long to = 0;
         char separator = ' ';
@@ -155,14 +155,14 @@ void GfxRenderingAPIDeko3d::OnResize() {
             mFramebuffers[0].Width = width;
             mFramebuffers[0].Height = height;
         }
-        const auto readLine = [](const char* path) -> std::optional<std::string> {
+        const auto readLine = [](const std::string& path) -> std::optional<std::string> {
             std::ifstream f(path);
             std::string line;
             if (!f || !std::getline(f, line)) return std::nullopt;
             return line;
         };
-        const auto dockedCfg = readLine("sdmc:/switch/sm3dl/config/resolution_scale_docked");
-        const auto commonCfg = readLine("sdmc:/switch/sm3dl/config/resolution_scale");
+        const auto dockedCfg = readLine(Deko3d::SwitchPath("config/resolution_scale_docked"));
+        const auto commonCfg = readLine(Deko3d::SwitchPath("config/resolution_scale"));
         const float newScale = PicaGlScale::FitResolutionScale(
             PicaGlScale::SelectDeko3dResolutionScale(dockedCfg ? &*dockedCfg : nullptr,
                                                      commonCfg ? &*commonCfg : nullptr, docked),

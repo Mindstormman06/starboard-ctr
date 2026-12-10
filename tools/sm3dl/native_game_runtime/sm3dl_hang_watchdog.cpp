@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "sm3dl_switch_threads.h"
+#include "starboard_title_hooks.h"
 #endif
 
 namespace Sm3dlNativeGame::HangWatch {
@@ -159,8 +160,6 @@ void ReportEvent(const char*, const char*) noexcept {}
 
 namespace {
 
-constexpr const char* kDisablePath = "sdmc:/switch/sm3dl/config/no_hang_watchdog";
-constexpr const char* kHangPath = "/switch/sm3dl/logs/hang.txt";  // no sdmc
 constexpr uint32_t kMaximumReports = 8U;
 constexpr size_t kMaximumThreads = 48U;
 
@@ -389,15 +388,29 @@ void AppendHeader(Text& text, const char* title) {
     text.Str("uptime_ms=").Dec(UptimeMilliseconds()).Str(" relatorio=")
         .Dec(gReports.load(std::memory_order_relaxed) + 1U).Str(" nro_text=").Hex(gTextBegin)
         .Str("..").Hex(gTextEnd)
-        .Str(" (names: python3 port/hang-symbols.py hang.txt out/.work/build/sm3dl_native_game.elf)\n");
+        .Str(" (names: starboard-kit-tools hang-symbols hang.txt out/.work/build/sm3dl_native_game.elf)\n");
 }
 
 bool AppendToFile(const char* data, size_t size) noexcept {
     if (gSdmc == nullptr || size == 0U) return false;
     char path[FS_MAX_PATH] = {};
-    for (size_t index = 0; kHangPath[index] != '\0' && index + 1U < sizeof(path); ++index) {
-        path[index] = kHangPath[index];
+    // Build "/switch/<slug>/logs/hang.txt" on the stack with zero heap allocations
+    // so ReportFault can safely run even during a heap-corruption crash.
+    std::string_view root = StarboardCtr::GetTitleHooks().Identity.SwitchRootDir;
+    if (root.starts_with("sdmc:")) {
+        root.remove_prefix(5U);
     }
+    constexpr std::string_view kSuffix = "/logs/hang.txt";
+    size_t pos = 0U;
+    for (char ch : root) {
+        if (pos + 1U >= sizeof(path)) break;
+        path[pos++] = ch;
+    }
+    for (char ch : kSuffix) {
+        if (pos + 1U >= sizeof(path)) break;
+        path[pos++] = ch;
+    }
+    path[pos] = '\0';
     fsFsCreateFile(gSdmc, path, 0, 0);  // já existe: erro ignorado
     FsFile file;
     if (R_FAILED(fsFsOpenFile(gSdmc, path, FsOpenMode_Write | FsOpenMode_Append, &file))) {
@@ -492,7 +505,9 @@ void WatchdogLoop() {
 }
 
 bool DisabledByConfig() noexcept {
-    if (FILE* file = std::fopen(kDisablePath, "rb")) {
+    const std::string disablePath =
+        StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("no_hang_watchdog");
+    if (FILE* file = std::fopen(disablePath.c_str(), "rb")) {
         std::fclose(file);
         return true;
     }

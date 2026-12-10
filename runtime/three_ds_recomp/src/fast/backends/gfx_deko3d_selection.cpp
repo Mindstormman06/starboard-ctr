@@ -11,7 +11,7 @@ namespace Fast {
 bool Deko3dRendererSelected() {
 #if defined(__SWITCH__)
     static const bool selected = [] {
-        std::ifstream file("sdmc:/switch/sm3dl/config/renderer");
+        std::ifstream file(Deko3d::SwitchPath("config/renderer"));
         if (!file) {
             return true; // the default since 2026-12-08 (B56): "opengl" in the file selects OpenGL
         }

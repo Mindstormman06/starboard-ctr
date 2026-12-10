@@ -46,6 +46,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d.h"
+#endif
 
 namespace Fast::PicaAbCycle {
 
@@ -150,7 +153,7 @@ inline Config ParseConfig(const std::string& text) {
 inline const Config& GetConfig() {
     static const Config config = [] {
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/ab_cycle");
+        std::ifstream file(Fast::Deko3d::SwitchPath("config/ab_cycle"));
         if (!file) return Config{};
         std::stringstream text;
         text << file.rdbuf();

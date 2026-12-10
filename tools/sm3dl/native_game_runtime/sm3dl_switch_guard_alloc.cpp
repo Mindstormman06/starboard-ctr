@@ -92,7 +92,11 @@ extern char* fake_heap_end;
 namespace Sm3dlNativeGame::GuardAlloc {
 namespace {
 
-constexpr const char* kConfigPath = "sdmc:/switch/sm3dl/config/guard_alloc";
+#ifndef STARBOARD_SWITCH_ROOT_DIR
+#define STARBOARD_SWITCH_ROOT_DIR "sdmc:/switch/sm3dl"
+#endif
+
+constexpr const char* kConfigPath = STARBOARD_SWITCH_ROOT_DIR "/config/guard_alloc";
 
 Config gConfig;
 std::atomic<bool> gConfigured{false};  // config/guard_alloc lido

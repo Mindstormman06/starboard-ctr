@@ -6,6 +6,7 @@
 #include "sm3dl_native_settings_menu_runtime.h"
 #include "sm3dl_switch_guard_alloc.h"
 #include "sm3dl_switch_loading_screen.h"
+#include "starboard_title_hooks.h"
 #include "fast/backends/gfx_deko3d.h"
 
 #include <algorithm>
@@ -43,13 +44,14 @@ void WriteSwitchBootStage(const char* stage) {
     std::fprintf(stderr, "SM3DL_BOOT stage=%s ms=%llu\n", stage,
                  static_cast<unsigned long long>(milliseconds));
   }
-  std::ofstream stream("sdmc:/switch/sm3dl/boot-status.txt",
+  const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+  std::ofstream stream(titleId.SwitchPath("boot-status.txt"),
                        std::ios::trunc);
   if (!stream) {
     return;
   }
-  static const std::string version = [] {
-    std::ifstream file("sdmc:/switch/sm3dl/version.txt");
+  static const std::string version = [&titleId] {
+    std::ifstream file(titleId.SwitchPath("version.txt"));
     std::string line;
     std::getline(file, line);
     while (!line.empty() && line.back() == '\r') {

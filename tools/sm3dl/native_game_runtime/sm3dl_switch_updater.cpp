@@ -1,4 +1,5 @@
 #include "sm3dl_switch_updater.h"
+#include "starboard_title_hooks.h"
 
 #include "sm3dl/sha256.h"
 
@@ -605,16 +606,17 @@ bool EndsWithNroInsensitive(std::string_view text) noexcept {
 } // namespace
 
 std::string ResolveSwitchSelfNroPath(std::string_view argv0) {
-    static constexpr const char* kDefaultNroPath = "sdmc:/switch/sm3dl/sm3dl.nro";
+    const std::string defaultNroPath =
+        StarboardCtr::GetTitleHooks().Identity.SwitchDefaultNroPath();
     if (argv0.empty() || argv0.size() > 512U || !EndsWithNroInsensitive(argv0)) {
-        return kDefaultNroPath;
+        return defaultNroPath;
     }
     if (argv0.find("..") != std::string_view::npos) {
-        return kDefaultNroPath;
+        return defaultNroPath;
     }
     for (unsigned char c : argv0) {
         if (c <= 0x1FU || c >= 0x7FU || c == '\\' || c == '"') {
-            return kDefaultNroPath;
+            return defaultNroPath;
         }
     }
     if (argv0.starts_with("sdmc:/") && argv0.size() > 10U) {
@@ -623,7 +625,7 @@ std::string ResolveSwitchSelfNroPath(std::string_view argv0) {
     if (argv0.starts_with("/") && argv0.size() > 5U) {
         return std::string("sdmc:") + std::string(argv0);
     }
-    return kDefaultNroPath;
+    return defaultNroPath;
 }
 
 bool IsSwitchHttpsRedirectStatus(long httpStatus) noexcept {
@@ -931,7 +933,9 @@ SwitchUpdaterUiSnapshot SwitchUpdaterUiController::Snapshot() const {
     case SwitchUpdaterUiPhase::RequiresPcRebuild:
         snap.ChipText = "PC setup";
         snap.NoteText =
-            "Version " + mPendingManifest.Version + " needs sm3dl-switch-setup on PC (~2s)";
+            "Version " + mPendingManifest.Version + " needs " +
+            std::string(StarboardCtr::GetTitleHooks().Identity.PcSetupToolName) +
+            " on PC (~1s)";
         break;
     case SwitchUpdaterUiPhase::Downloading:
         if (mProgressPercent >= 100U) {

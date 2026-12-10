@@ -10,6 +10,7 @@
 #include "sm3dl_native_pica_visual_frame.h"
 #include "sm3dl_native_pica_presentation_scheduler.h"
 #include "sm3dl_host_audio_stream.h"
+#include "starboard_title_hooks.h"
 
 #include <imgui.h>
 
@@ -45,14 +46,14 @@ namespace {
 using namespace SettingsMenu;
 namespace Ab = Fast::PicaAbCycle;
 
-constexpr const char* kConfigDirectory = "sdmc:/switch/sm3dl/config/";
-
 // What a switch's file (console) or environment variable (desktop) says:
 // the first line, or nullopt when there is none.
 std::optional<std::string> ReadSetting(const char* file, const char* env) {
 #if defined(__SWITCH__)
     (void)env;
-    std::ifstream in(std::string(kConfigDirectory) + file, std::ios::binary);
+    std::ifstream in(
+        StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath(file),
+        std::ios::binary);
     if (!in) return std::nullopt;
     std::string text;
     std::getline(in, text);
@@ -139,7 +140,8 @@ struct State {
     std::atomic<bool> UpdaterCancel{false};
     std::atomic<bool> UpdaterRestartRequested{false};
     std::optional<std::chrono::steady_clock::time_point> UpdaterAutoRestartAt;
-    std::string SelfNroPath = "sdmc:/switch/sm3dl/sm3dl.nro";
+    std::string SelfNroPath =
+        StarboardCtr::GetTitleHooks().Identity.SwitchDefaultNroPath();
 #endif
 };
 
@@ -555,7 +557,8 @@ ImFont* AddSystemBodyFont() {
     // test runs set it: Ryujinx without the console's firmware ends at the
     // shared font request).
     bool wanted = true;
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/menu_system_font", "rb")) {
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+    if (std::FILE* file = std::fopen(titleId.SwitchConfigPath("menu_system_font").c_str(), "rb")) {
         wanted = std::fgetc(file) != '0';
         std::fclose(file);
     }
@@ -572,7 +575,7 @@ ImFont* AddSystemBodyFont() {
     // Without the system font: a TTF file on the card, config/menu_font.ttf
     // (how the emulator's runs check this path; the console has the system font).
     if (data.empty()) {
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/menu_font.ttf", "rb")) {
+        if (std::FILE* file = std::fopen(titleId.SwitchConfigPath("menu_font.ttf").c_str(), "rb")) {
             unsigned char buffer[16384];
             size_t got = 0;
             while ((got = std::fread(buffer, 1, sizeof(buffer), file)) > 0) data.insert(data.end(), buffer, buffer + got);
@@ -617,18 +620,31 @@ ImFont* AddSystemBodyFont() {
 }
 
 void LoadFonts(const std::filesystem::path& image, uint64_t offset, uint64_t size) {
-    // European English layout fonts (the language the port gives the game).
-    static constexpr const char* kArchive = "LocalizedData/EuEnglish/LayoutData/Font.szs";
-    std::string error;
-    const auto title = LoadCtrGameFont(image, offset, size, kArchive, "MarioFont32.bcfnt", &error);
-    if (!title.has_value()) {
-        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font MarioFont32 not loaded: %s\n", error.c_str());
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+    if (titleId.GameFontArchive.empty() || titleId.TitleFontName.empty() || titleId.TextFontName.empty()) {
+        ImGuiIO& io = ImGui::GetIO();
+        if (!io.Fonts->Locked) {
+            Get().Fonts.Body = AddSystemBodyFont();
+            io.Fonts->Build();
+        }
         return;
     }
-    const auto text = LoadCtrGameFont(image, offset, size, kArchive, "MessageFont18.bcfnt", &error);
-    const auto small = LoadCtrGameFont(image, offset, size, kArchive, "MessageFont14.bcfnt", &error);
+    const std::string archive(titleId.GameFontArchive);
+    const std::string titleFontName(titleId.TitleFontName);
+    const std::string textFontName(titleId.TextFontName);
+    const std::string smallFontName(titleId.SmallFontName);
+    std::string error;
+    const auto title = LoadCtrGameFont(image, offset, size, archive, titleFontName, &error);
+    if (!title.has_value()) {
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font %s not loaded: %s\n", titleFontName.c_str(), error.c_str());
+        return;
+    }
+    const auto text = LoadCtrGameFont(image, offset, size, archive, textFontName, &error);
+    const auto small = smallFontName.empty()
+                           ? std::optional<CtrFont>{}
+                           : LoadCtrGameFont(image, offset, size, archive, smallFontName, &error);
     if (!text.has_value()) {
-        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font MessageFont18 not loaded: %s\n", error.c_str());
+        std::fprintf(stderr, "SM3DL_SETTINGS_MENU font %s not loaded: %s\n", textFontName.c_str(), error.c_str());
         return;
     }
     ImGuiIO& io = ImGui::GetIO();
@@ -1072,10 +1088,11 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
     // the exact shaders are used instead, as if the row had been turned off
     // (the file stays as it is; the deko3d store reads the exact pack when
     // the mode turns).
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
     if (const Row* row = state.TheMenu.Find("shader_fast"); row != nullptr && row->Configured == 1) {
         // With the console compiler (Fast::Deko3d::ShaderCompilerOnConsole)
         // the fast texts are compiled when missing, so no pack is needed.
-        std::FILE* pack = std::fopen("sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack", "rb");
+        std::FILE* pack = std::fopen(titleId.SwitchPath("shadercache/deko3d-fast.pack").c_str(), "rb");
         if (pack != nullptr) {
             std::fclose(pack);
         } else if (Fast::Deko3d::ShaderCompilerOnConsole()) {
@@ -1086,8 +1103,8 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
             std::fprintf(stderr, "SM3DL_SETTINGS_MENU shader_fast is on but deko3d-fast.pack is missing: exact shaders\n");
         }
     }
-    state.ConfigDirectory = kConfigDirectory;
-    if (std::ifstream script("sdmc:/switch/sm3dl/config/settings_menu_script"); script) {
+    state.ConfigDirectory = titleId.SwitchConfigDir();
+    if (std::ifstream script(titleId.SwitchConfigPath("settings_menu_script")); script) {
         std::stringstream text;
         text << script.rdbuf();
         state.Script = ParseScript(text.str());
@@ -1103,6 +1120,9 @@ void Init(const std::filesystem::path& romfsImage, uint64_t romfsOffset, uint64_
             manifestUrl = SM3DL_SWITCH_UPDATE_MANIFEST_URL;
         }
 #endif
+        if (manifestUrl.empty() && !titleId.DefaultUpdaterManifestUrl.empty()) {
+            manifestUrl = std::string(titleId.DefaultUpdaterManifestUrl);
+        }
         const std::string appVersion =
 #if defined(SM3DL_SWITCH_APP_VERSION)
             SM3DL_SWITCH_APP_VERSION;

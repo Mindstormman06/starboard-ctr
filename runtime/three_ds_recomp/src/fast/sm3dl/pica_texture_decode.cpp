@@ -1,4 +1,7 @@
 #include "sm3dl/renderer/pica_texture_decode.h"
+#if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -788,7 +791,8 @@ bool DecodeFastInto(uint8_t nativeFormat, uint32_t width, uint32_t height,
 bool FastDecodeEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/texture_decode_fast", "rb")) {
+        const std::string fastPath = Fast::Deko3d::SwitchPath("config/texture_decode_fast");
+        if (std::FILE* file = std::fopen(fastPath.c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first != '0';

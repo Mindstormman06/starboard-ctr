@@ -54,7 +54,7 @@ constexpr uint64_t kScanoutVertexKey = 0xDE0C3D5CA0000001ULL;
 constexpr uint64_t kScanoutFragmentKey = 0xDE0C3D5CA0000002ULL;
 constexpr uint64_t kDepthOnlyFragmentKey = 0xDE0C3D5CA0000003ULL;
 
-std::optional<std::string> ReadFirstLine(const char* path) {
+std::optional<std::string> ReadFirstLine(const std::string& path) {
     std::ifstream file(path);
     std::string text;
     if (!file || !std::getline(file, text)) {
@@ -65,8 +65,8 @@ std::optional<std::string> ReadFirstLine(const char* path) {
 
 // Same files and limits as the GL backend's ReadPicaGlResolutionScale.
 float ReadResolutionScale() {
-    const auto docked = ReadFirstLine("sdmc:/switch/sm3dl/config/resolution_scale_docked");
-    const auto common = ReadFirstLine("sdmc:/switch/sm3dl/config/resolution_scale");
+    const auto docked = ReadFirstLine(SwitchPath("config/resolution_scale_docked"));
+    const auto common = ReadFirstLine(SwitchPath("config/resolution_scale"));
     const float scale = PicaGlScale::SelectDeko3dResolutionScale(
         docked ? &*docked : nullptr, common ? &*common : nullptr,
         appletGetOperationMode() == AppletOperationMode_Console);
@@ -190,47 +190,48 @@ void GfxRenderingAPIDeko3d::InitPica() {
     }
     mTargets.Init(mDevice, mResources, ReadResolutionScale(), widescreen);
     mTargets.SetDocked(appletGetOperationMode() == AppletOperationMode_Console);
-    if (const auto lean = ReadFirstLine("sdmc:/switch/sm3dl/config/gl_lean")) {
+    if (const auto lean = ReadFirstLine(SwitchPath("config/gl_lean"))) {
         mPicaLean = PicaGlScale::ParseLeanSetting(*lean, true);
     }
-    if (const auto invert = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_cull_invert")) {
+    if (const auto invert = ReadFirstLine(SwitchPath("config/deko3d_cull_invert"))) {
         mCullInvert = invert->empty() || (*invert)[0] != '0';
     }
-    if (const auto flip = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_flip_y")) {
+    if (const auto flip = ReadFirstLine(SwitchPath("config/deko3d_flip_y"))) {
         mFlipY = flip->empty() || (*flip)[0] != '0';
     }
-    if (const auto dock = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_dynamic_dock")) {
+    if (const auto dock = ReadFirstLine(SwitchPath("config/deko3d_dynamic_dock"))) {
         mDynamicDock = dock->empty() || (*dock)[0] != '0';
     }
-    if (const auto leanBar = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_lean_barriers")) {
+    if (const auto leanBar = ReadFirstLine(SwitchPath("config/deko3d_lean_barriers"))) {
         mLeanBarriers = leanBar->empty() || (*leanBar)[0] != '0';
     }
-    if (const auto blitBar = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_blit_barrier")) {
+    if (const auto blitBar = ReadFirstLine(SwitchPath("config/deko3d_blit_barrier"))) {
         mBlitBarrier = blitBar->empty() || (*blitBar)[0] != '0';
     }
-    if (const auto direct = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_direct_scanout")) {
+    if (const auto direct = ReadFirstLine(SwitchPath("config/deko3d_direct_scanout"))) {
         mDirectScanout = direct->empty() || (*direct)[0] != '0';
     }
-    if (const auto dedupe = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_depth_fill_dedupe")) {
+    if (const auto dedupe = ReadFirstLine(SwitchPath("config/deko3d_depth_fill_dedupe"))) {
         mDepthFillDedupe = dedupe->empty() || (*dedupe)[0] != '0';
     }
-    if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_scanout_barrier")) {
+    if (const auto barrier = ReadFirstLine(SwitchPath("config/deko3d_scanout_barrier"))) {
         mScanoutBarrier = barrier->find("fragments") != std::string::npos ? DkBarrier_Fragments : DkBarrier_Full;
     }
-    if (const auto vertexSkip = ReadFirstLine("sdmc:/switch/sm3dl/config/shader_compile_vertex")) {
+    if (const auto vertexSkip = ReadFirstLine(SwitchPath("config/shader_compile_vertex"))) {
         mVertexCompileSkips = *vertexSkip == "skip";
     }
     Deko3d::Log("programs: vertex stages the console compiles: %s",
                 mVertexCompileSkips ? "in the background, draws skipped meanwhile" : "the picture waits");
-    if (const auto drop = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_alpha_zero_drop")) {
+    if (const auto drop = ReadFirstLine(SwitchPath("config/deko3d_alpha_zero_drop"))) {
         mAlphaZeroDrop = drop->empty() || (*drop)[0] != '0';
     }
     {
         // ReadFirstLine gives nothing for an empty file (the switches above
         // need content; port/stage-switch.sh writes "1"). This one counts an
         // empty file as on, as the guide says of it.
-        const bool present = std::ifstream("sdmc:/switch/sm3dl/config/deko3d_early_submit").good();
-        const auto early = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_early_submit");
+        const std::string earlyPath = SwitchPath("config/deko3d_early_submit");
+        const bool present = std::ifstream(earlyPath).good();
+        const auto early = ReadFirstLine(earlyPath);
         mEarlySubmitDraws = Deko3d::ParseEarlySubmitDraws(present, early.has_value() ? *early : std::string());
         Deko3d::Log("pica: early submit %u draws per part (0: the scene goes to the GPU in one piece)",
                     mEarlySubmitDraws);
@@ -238,7 +239,7 @@ void GfxRenderingAPIDeko3d::InitPica() {
     Deko3d::Log("pica: direct scanout %d (barrier %d), depth fill dedupe %d, alpha zero drop %d",
                 mDirectScanout ? 1 : 0, static_cast<int>(mScanoutBarrier), mDepthFillDedupe ? 1 : 0,
                 mAlphaZeroDrop ? 1 : 0);
-    if (const auto barrier = ReadFirstLine("sdmc:/switch/sm3dl/config/deko3d_barrier")) {
+    if (const auto barrier = ReadFirstLine(SwitchPath("config/deko3d_barrier"))) {
         mImageBarrierMode = DkBarrier_None;
         mImageBarrierFlags = 0U;
         const auto has = [&](const char* word) { return barrier->find(word) != std::string::npos; };
@@ -418,15 +419,15 @@ void LogFailedPicaDraw(const GfxNativePicaDrawView& draw, const Deko3d::PicaDraw
             Deko3d::ShaderTextKey(Deko3d::ShaderStage::Fragment, draw.FragmentShaderSource)));
     // Keep shader texts out of logs/ (testers attach logs/ to public bug reports).
     std::error_code dirError;
-    std::filesystem::create_directories("sdmc:/switch/sm3dl/shadercache/failed", dirError);
-    const auto save = [](const char* path, std::string_view text) {
-        if (std::FILE* file = std::fopen(path, "wb")) {
+    std::filesystem::create_directories(Deko3d::SwitchPath("shadercache/failed"), dirError);
+    const auto save = [](const std::string& path, std::string_view text) {
+        if (std::FILE* file = std::fopen(path.c_str(), "wb")) {
             std::fwrite(text.data(), 1, text.size(), file);
             std::fclose(file);
         }
     };
-    save("sdmc:/switch/sm3dl/shadercache/failed/deko3d_failed_draw.vert", draw.VertexShaderSource);
-    save("sdmc:/switch/sm3dl/shadercache/failed/deko3d_failed_draw.frag", draw.FragmentShaderSource);
+    save(Deko3d::SwitchPath("shadercache/failed/deko3d_failed_draw.vert"), draw.VertexShaderSource);
+    save(Deko3d::SwitchPath("shadercache/failed/deko3d_failed_draw.frag"), draw.FragmentShaderSource);
     Log("failed draw: vs %016llx fs %016llx topology %u indexed %d (16-bit %d, %u index bytes, base %d) vertices %u",
         static_cast<unsigned long long>(draw.VertexShaderKey), static_cast<unsigned long long>(draw.FragmentShaderKey),
         static_cast<unsigned>(draw.Topology), draw.Indexed ? 1 : 0, draw.IndicesAre16Bit ? 1 : 0, res.IndexBytes,

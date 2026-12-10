@@ -977,7 +977,7 @@ bool TakeSwitchGlOutOfMemory() {
 }
 
 bool StartSwitchMesaGlThread() {
-    FILE* config = fopen("sdmc:/switch/sm3dl/config/gl_thread", "r");
+    FILE* config = fopen(Deko3d::SwitchPath("config/gl_thread").c_str(), "r");
     if (config == nullptr) {
         return false;
     }
@@ -986,7 +986,7 @@ bool StartSwitchMesaGlThread() {
     const bool running = mesa_switch_glthread_start != nullptr &&
                          mesa_switch_glthread_start(&SetSwitchGlThreadPlacement);
     gSwitchMesaGlThread = running;
-    if (FILE* log = fopen("sdmc:/switch/sm3dl/logs/glthread.txt", "a")) {
+    if (FILE* log = fopen(Deko3d::SwitchPath("logs/glthread.txt").c_str(), "a")) {
         fprintf(log, "gl_thread=%d (mesa_switch_glthread_start %s) priority=0x%X\n", running ? 1 : 0,
                 mesa_switch_glthread_start != nullptr ? "linked" : "missing",
                 static_cast<unsigned>(gGlThreadPriority));

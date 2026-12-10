@@ -2,6 +2,7 @@
 #include "fast/backends/pica_ab_cycle.h"
 #include "sm3dl_cpu_phase_probe.h"
 #include "sm3dl_native_pica_transfer.h"
+#include "starboard_title_hooks.h"
 #include "fast/renderer3ds/pica_framebuffer_encode.h"
 
 #include <algorithm>
@@ -1597,7 +1598,7 @@ bool Sm3dlNativePicaSubmissionQueue::SubmitDrawLocked(
             // show their glyphs in a small part of it.
             static const int clipMode = [] {
 #if defined(__SWITCH__)
-                std::ifstream file("sdmc:/switch/sm3dl/config/single_screen_clip");
+                std::ifstream file(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("single_screen_clip"));
                 if (!file) return 1;
                 char first = '1';
                 file.get(first);

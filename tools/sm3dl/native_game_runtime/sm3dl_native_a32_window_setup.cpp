@@ -26,6 +26,7 @@
 #include <string_view>
 #include "sm3dl_native_direct_aot.h"
 #include "sm3dl_title_grass_rules.h"
+#include "starboard_title_hooks.h"
 #include "fast/sm3dl/graphics_settings_persistence.h"
 #include "fast/sm3dl/gl_widescreen_policy.h"
 
@@ -56,12 +57,6 @@ BuildPicaMemoryRegions(
 }
 
 #if defined(__SWITCH__)
-constexpr const char *kSwitchAudioSampleRatePath =
-    "sdmc:/switch/sm3dl/config/audio_sample_rate";
-constexpr const char *kSwitchAudioDumpFlagPath =
-    "sdmc:/switch/sm3dl/config/audio_dump";
-constexpr const char *kSwitchAudioDumpPath =
-    "sdmc:/switch/sm3dl/logs/audio_dump.wav";
 constexpr uint32_t kSwitchAudioDumpSeconds = 60U;
 // Horizon's renderer runs at 48 kHz: handing it 48 kHz PCM leaves no rate
 // conversion outside the game's own resampler.
@@ -81,14 +76,15 @@ constexpr uint32_t kSwitchAudioDeviceFrames = 1024U;
 // config/audio_sample_rate: a number in Hz (8000-192000); absent or invalid
 // selects 48000. "32728" restores the former output at the DSP's own rate.
 uint32_t ReadSwitchAudioSampleRate() {
-  std::ifstream input(kSwitchAudioSampleRatePath);
+  const std::string path =
+      StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("audio_sample_rate");
+  std::ifstream input(path);
   if (!input) {
     return kSwitchDefaultAudioSampleRate;
   }
   long long value = 0;
   if (!(input >> value) || value < 8000 || value > 192000) {
-    std::fprintf(stderr, "audio: ignoring invalid %s\n",
-                 kSwitchAudioSampleRatePath);
+    std::fprintf(stderr, "audio: ignoring invalid %s\n", path.c_str());
     return kSwitchDefaultAudioSampleRate;
   }
   return static_cast<uint32_t>(value);
@@ -98,7 +94,8 @@ uint32_t ReadSwitchAudioSampleRate() {
 // audren backend keeps only two such buffers, so this is the slack the SDL
 // audio thread has before the voice runs dry.
 uint32_t ReadSwitchAudioDeviceFrames() {
-  std::ifstream input("sdmc:/switch/sm3dl/config/audio_device_frames");
+  std::ifstream input(
+      StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("audio_device_frames"));
   long long value = 0;
   if (!input || !(input >> value) || value < 256 || value > 4096) {
     return kSwitchAudioDeviceFrames;
@@ -114,7 +111,8 @@ uint32_t ReadSwitchAudioDeviceFrames() {
 // (crackle) when the game delivers its audio in bursts.
 std::optional<int32_t> ReadAudioTargetFrames() {
 #if defined(__SWITCH__)
-  std::ifstream input("sdmc:/switch/sm3dl/config/audio_target_frames");
+  std::ifstream input(
+      StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("audio_target_frames"));
   long long value = 0;
   if (!input || !(input >> value) || value < 512 || value > 16384) return std::nullopt;
   return static_cast<int32_t>(value);
@@ -133,7 +131,8 @@ std::optional<int32_t> ReadAudioTargetFrames() {
 bool ReadHostAudioSwitch(const char *configName, const char *environmentName) {
 #if defined(__SWITCH__)
   (void)environmentName;
-  std::ifstream input(std::string("sdmc:/switch/sm3dl/config/") + configName);
+  std::ifstream input(
+      StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath(configName));
   if (!input) {
     return true;
   }
@@ -152,7 +151,12 @@ bool ReadHostAudioSwitch(const char *configName, const char *environmentName) {
 void NativeA32WindowSession::Setup() {
   // Before any settings load: configurations older than schema 15 take the
   // title's shipped grass source and mask rules.
-  Fast::Sm3dl::InstallTitleGrassRuleDefaults(Sm3dlNativeGame::Sm3dlTitleGrassRuleDefaults());
+  const auto& titleHooks = StarboardCtr::GetTitleHooks();
+  if (titleHooks.InstallGraphicsDefaults != nullptr) {
+    titleHooks.InstallGraphicsDefaults();
+  } else {
+    Fast::Sm3dl::InstallTitleGrassRuleDefaults(Sm3dlNativeGame::Sm3dlTitleGrassRuleDefaults());
+  }
   if (launch.Host.Renderer != "opengl" &&
       launch.Host.Renderer != "nri" &&
       launch.Host.Renderer != "vulkan") {
@@ -186,7 +190,9 @@ void NativeA32WindowSession::Setup() {
 #else
   Sm3dlNativeGame::SwitchLoadingScreen::Instance().SetStage("manifest_loaded");
 #endif
-  titleProfile = Sm3dlNativeGame::SelectCtrTitleProfile(manifest->TitleId);
+  titleProfile = titleHooks.SelectProfile != nullptr
+                     ? titleHooks.SelectProfile(manifest->TitleId)
+                     : Sm3dlNativeGame::SelectCtrTitleProfile(manifest->TitleId);
   genericTitle = !titleProfile.LegacyGuestHooks;
   std::fprintf(stderr,
                "SM3DL_TITLE_PROFILE title_id=%016llx profile=%s\n",
@@ -344,14 +350,14 @@ void NativeA32WindowSession::Setup() {
     // Os dois só leem arquivos de configuração; sem eles nada muda.
     std::filesystem::path guestProfileConfig;
 #if defined(__SWITCH__)
-    guestProfileConfig = "sdmc:/switch/sm3dl/config/guest_profile";
+    guestProfileConfig = titleHooks.Identity.SwitchConfigPath("guest_profile");
     const std::filesystem::path guestProfileOutput =
-        "sdmc:/switch/sm3dl/logs/guest_profile.txt";
+        titleHooks.Identity.SwitchLogPath("guest_profile.txt");
     const std::filesystem::path guestFunctionMap =
-        "sdmc:/switch/sm3dl/config/guest_functions.txt";
+        titleHooks.Identity.SwitchConfigPath("guest_functions.txt");
     std::error_code overridesError;
     Sm3dlNativeGame::SetSm3dlGuestOverridesActive(!std::filesystem::exists(
-        "sdmc:/switch/sm3dl/config/guest_overrides_off", overridesError));
+        titleHooks.Identity.SwitchConfigPath("guest_overrides_off"), overridesError));
 #else
     if (const char *path = std::getenv("SM3DL_GUEST_PROFILE")) {
       guestProfileConfig = path;
@@ -372,11 +378,11 @@ void NativeA32WindowSession::Setup() {
     // logs/guest_spikes_summary.txt (sm3dl_guest_spike_profile.h).
     std::filesystem::path guestSpikeConfig;
 #if defined(__SWITCH__)
-    guestSpikeConfig = "sdmc:/switch/sm3dl/config/guest_spike_ms";
+    guestSpikeConfig = titleHooks.Identity.SwitchConfigPath("guest_spike_ms");
     const std::filesystem::path guestSpikeLog =
-        "sdmc:/switch/sm3dl/logs/guest_spikes.txt";
+        titleHooks.Identity.SwitchLogPath("guest_spikes.txt");
     const std::filesystem::path guestSpikeSummary =
-        "sdmc:/switch/sm3dl/logs/guest_spikes_summary.txt";
+        titleHooks.Identity.SwitchLogPath("guest_spikes_summary.txt");
 #else
     if (const char *path = std::getenv("SM3DL_GUEST_SPIKE_MS"))
       guestSpikeConfig = path;
@@ -536,8 +542,9 @@ void NativeA32WindowSession::Setup() {
 #endif
   if (genericTitle) {
     blockEntryHooks.assign(frameBoundaryHooks.begin(), frameBoundaryHooks.end());
-    // Frame interpolation: this title's view matrix is in c90-c92.
-    Sm3dlNativeGame::SetSm3dlPicaVisualNw4cViewMatrixUniforms(true);
+    // Frame interpolation: NW4C model shaders keep view matrix in c90-c92.
+    Sm3dlNativeGame::SetSm3dlPicaVisualNw4cViewMatrixUniforms(
+        titleHooks.UseNw4cViewMatrixUniforms);
     std::sort(blockEntryHooks.begin(), blockEntryHooks.end());
     picaCompositionHooks = {};
     wholeAotObservableExitBlocks.clear();
@@ -642,8 +649,8 @@ void NativeA32WindowSession::Setup() {
   // Guest time per guest thread in logs/perf.txt (config/gpu_timing or
   // config/thread_timing): which thread the audio chain runs on and its cost.
   process.SetThreadTimingEnabled(
-      std::ifstream("sdmc:/switch/sm3dl/config/gpu_timing").good() ||
-      std::ifstream("sdmc:/switch/sm3dl/config/thread_timing").good());
+      std::ifstream(titleHooks.Identity.SwitchConfigPath("gpu_timing")).good() ||
+      std::ifstream(titleHooks.Identity.SwitchConfigPath("thread_timing")).good());
 #if !defined(SM3DL_WHOLE_AOT_PRODUCT_MODE)
   // Native candidates are experimental reconstruction aids.  The product
   // executes the audited whole-AOT graph and never substitutes source-native
@@ -710,9 +717,9 @@ void NativeA32WindowSession::Setup() {
     bool singleScreenDebugUpper = false;
     bool dropRightEye = true;
 #if defined(__SWITCH__)
-    if (std::ifstream("sdmc:/switch/sm3dl/config/single_screen_off")) singleScreen = false;
-    singleScreenDebug = static_cast<bool>(std::ifstream("sdmc:/switch/sm3dl/config/single_screen_debug"));
-    if (std::ifstream("sdmc:/switch/sm3dl/config/keep_right_eye")) dropRightEye = false;
+    if (std::ifstream(titleHooks.Identity.SwitchConfigPath("single_screen_off"))) singleScreen = false;
+    singleScreenDebug = static_cast<bool>(std::ifstream(titleHooks.Identity.SwitchConfigPath("single_screen_debug")));
+    if (std::ifstream(titleHooks.Identity.SwitchConfigPath("keep_right_eye"))) dropRightEye = false;
 #else
     if (const char* value = std::getenv("SM3DL_SINGLE_SCREEN")) singleScreen = singleScreen && value[0] != '0';
     if (const char* value = std::getenv("SM3DL_SINGLE_SCREEN_DEBUG")) {
@@ -727,7 +734,7 @@ void NativeA32WindowSession::Setup() {
     // map is only reachable this way until it has a signature.
     std::string forcedSceneName;
 #if defined(__SWITCH__)
-    if (std::ifstream sceneFile("sdmc:/switch/sm3dl/config/single_screen_scene"); sceneFile) {
+    if (std::ifstream sceneFile(titleHooks.Identity.SwitchConfigPath("single_screen_scene")); sceneFile) {
       sceneFile >> forcedSceneName;
     }
 #else
@@ -808,7 +815,7 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
     // Without the file: on with deko3d (B56, 2026-12-08: the kit's value), off with OpenGL.
     gpuRawCopies = Fast::Deko3dRendererSelected();
-    if (std::ifstream rawCopiesConfig("sdmc:/switch/sm3dl/config/gpu_raw_copies");
+    if (std::ifstream rawCopiesConfig(titleHooks.Identity.SwitchConfigPath("gpu_raw_copies"));
         rawCopiesConfig) {
       std::string text;
       std::getline(rawCopiesConfig, text);
@@ -830,7 +837,7 @@ void NativeA32WindowSession::Setup() {
   bool throughputRepeatable = false;
   if (launch.Host.ThroughputBenchmark) {
     std::string text;
-    std::ifstream keepTiming("sdmc:/switch/sm3dl/config/throughput_timing");
+    std::ifstream keepTiming(titleHooks.Identity.SwitchConfigPath("throughput_timing"));
     if (keepTiming) std::getline(keepTiming, text);
     throughputRepeatable = text.empty() || text[0] != '1';
     std::fprintf(stderr, "SM3DL_THROUGHPUT_REPEATABLE on=%d (graphics worker, load boost and sound deferral %s)\n",
@@ -845,7 +852,7 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
     gxWorkerRequested = true; // without the file: on (B56, 2026-12-08: the kit's value); "0" turns it off
     {
-      std::ifstream gxWorkerConfig("sdmc:/switch/sm3dl/config/gx_worker");
+      std::ifstream gxWorkerConfig(titleHooks.Identity.SwitchConfigPath("gx_worker"));
       if (gxWorkerConfig) {
         std::string text;
         std::getline(gxWorkerConfig, text);
@@ -875,7 +882,7 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
     loadBoostMilliseconds = Sm3dlNativeGame::NativeLoadBoost::kDefaultBudgetMilliseconds;
     {
-      std::ifstream loadBoostConfig("sdmc:/switch/sm3dl/config/load_boost_ms");
+      std::ifstream loadBoostConfig(titleHooks.Identity.SwitchConfigPath("load_boost_ms"));
       if (loadBoostConfig) {
         std::string text;
         std::getline(loadBoostConfig, text);
@@ -896,7 +903,7 @@ void NativeA32WindowSession::Setup() {
       // (uses load_boost_ms).
       double drawBudgetMilliseconds = -1.0;
 #if defined(__SWITCH__)
-      std::ifstream drawBoostConfig("sdmc:/switch/sm3dl/config/load_boost_draw_ms");
+      std::ifstream drawBoostConfig(titleHooks.Identity.SwitchConfigPath("load_boost_draw_ms"));
       if (drawBoostConfig) {
         std::string text;
         std::getline(drawBoostConfig, text);
@@ -917,7 +924,7 @@ void NativeA32WindowSession::Setup() {
       // system's fast-load mode during loads. Opt-in: it cannot be tried in
       // an emulator, and it lowers the GPU clock while it is on.
       bool cpuBoostLoad = false;
-      std::ifstream cpuBoostConfig("sdmc:/switch/sm3dl/config/cpu_boost_load");
+      std::ifstream cpuBoostConfig(titleHooks.Identity.SwitchConfigPath("cpu_boost_load"));
       if (cpuBoostConfig) {
         std::string text;
         std::getline(cpuBoostConfig, text);
@@ -933,9 +940,9 @@ void NativeA32WindowSession::Setup() {
   }
 #if defined(__SWITCH__)
   if (offload.Perf) {
-    perfWriter.emplace("sdmc:/switch/sm3dl/logs/perf.txt");
+    perfWriter.emplace(titleHooks.Identity.SwitchLogPath("perf.txt"));
     // One open of the file per second at most (a line per late picture came to 9 opens a second on the console).
-    hitchWriter.emplace("sdmc:/switch/sm3dl/logs/hitches.txt", 256U, 1000U);
+    hitchWriter.emplace(titleHooks.Identity.SwitchLogPath("hitches.txt"), 256U, 1000U);
     // Each run's first line names the program file that was started, so a console comparison with two programs
     // side by side in sdmc:/switch/sm3dl/ (the same version and logs folder) shows which run was which.
     std::string sessionStart = "session_start";
@@ -967,7 +974,7 @@ void NativeA32WindowSession::Setup() {
   {
     // A/B switch for the hand-written guest functions (no rebuild needed).
     std::error_code overridesError;
-    if (std::filesystem::exists("sdmc:/switch/sm3dl/config/no_guest_overrides", overridesError)) {
+    if (std::filesystem::exists(titleHooks.Identity.SwitchConfigPath("no_guest_overrides"), overridesError)) {
       Sm3dlNativeGame::SetSm3dlGuestOverridesEnabled(false);
     }
   }
@@ -999,7 +1006,7 @@ void NativeA32WindowSession::Setup() {
   applicationSettingsTabs.push_back(Sm3dlNativeGame::CreateGameLanguagePanel(languageSettings));
 #if defined(__SWITCH__)
   applicationSettingsTabs.push_back(
-      Sm3dlNativeGame::CreateVideoSettingsPanel("sdmc:/switch/sm3dl/config"));
+      Sm3dlNativeGame::CreateVideoSettingsPanel(titleHooks.Identity.SwitchConfigDirNoSlash()));
 #endif
   Fast::Sm3dl::InstallGraphicsSettingsPanelTabs(
       std::move(applicationSettingsTabs));
@@ -1198,8 +1205,9 @@ void NativeA32WindowSession::Setup() {
     std::error_code dumpError;
     auto *sdlPlayer = dynamic_cast<Ship::SDLAudioPlayer *>(audioPlayer.get());
     if (sdlPlayer != nullptr && audioPlayer->IsInitialized() &&
-        std::filesystem::exists(kSwitchAudioDumpFlagPath, dumpError)) {
-      sdlPlayer->StartPcmCapture(kSwitchAudioDumpPath, kSwitchAudioDumpSeconds);
+        std::filesystem::exists(titleHooks.Identity.SwitchConfigPath("audio_dump"), dumpError)) {
+      sdlPlayer->StartPcmCapture(titleHooks.Identity.SwitchLogPath("audio_dump.wav"),
+                                 kSwitchAudioDumpSeconds);
     }
   }
 #endif
@@ -1347,7 +1355,7 @@ void NativeA32WindowSession::Setup() {
   // config/audio_deferred: absent = on, "0" = DSP frames before the guest
   // refresh as before (A/B).
   {
-    std::ifstream audioDeferredFile("sdmc:/switch/sm3dl/config/audio_deferred");
+    std::ifstream audioDeferredFile(titleHooks.Identity.SwitchConfigPath("audio_deferred"));
     const bool present = audioDeferredFile.good();
     std::string text;
     if (present) std::getline(audioDeferredFile, text);
@@ -1365,9 +1373,9 @@ void NativeA32WindowSession::Setup() {
   // 1). Off by default in this first version (A/B).
   {
     frameSpikesEnabled =
-        std::ifstream("sdmc:/switch/sm3dl/config/frame_spikes").good() ||
-        std::ifstream("sdmc:/switch/sm3dl/config/gpu_timing").good();
-    std::ifstream pacerVsyncFile("sdmc:/switch/sm3dl/config/pacer_vsync");
+        std::ifstream(titleHooks.Identity.SwitchConfigPath("frame_spikes")).good() ||
+        std::ifstream(titleHooks.Identity.SwitchConfigPath("gpu_timing")).good();
+    std::ifstream pacerVsyncFile(titleHooks.Identity.SwitchConfigPath("pacer_vsync"));
     pacerVsyncConfigured = pacerVsyncFile.good();
     double offsetMs = 1.0;
     if (pacerVsyncConfigured && (pacerVsyncFile >> offsetMs) &&
@@ -1397,7 +1405,7 @@ void NativeA32WindowSession::Setup() {
               static_cast<int64_t>(pacerVsyncOffsetMs * 1.0e6)));
     }
     if (frameSpikesEnabled) {
-      spikeWriter.emplace("sdmc:/switch/sm3dl/logs/spikes.txt", 256U, 1000U);
+      spikeWriter.emplace(titleHooks.Identity.SwitchLogPath("spikes.txt"), 256U, 1000U);
       char header[256];
       std::snprintf(header, sizeof(header),
                     "session_start vsync_clock=%d vsync_source=%s vsync_rc=0x%X "
@@ -1535,7 +1543,8 @@ void NativeA32WindowSession::Setup() {
     // On by default since it moved ~10 ms of GL work off the game thread on
     // the console; config/serial_presentation turns it off.
     openGlWorker = parallelPresentation &&
-        !std::filesystem::exists("sdmc:/switch/sm3dl/config/serial_presentation", optInError);
+        !std::filesystem::exists(titleHooks.Identity.SwitchConfigPath("serial_presentation"),
+                                 optInError);
 #endif
     parallelPresentation = openGlWorker;
   }
@@ -1553,7 +1562,8 @@ void NativeA32WindowSession::Setup() {
       SDL_Window* glWindow = SDL_GL_GetCurrentWindow();
       SDL_GLContext glContext = SDL_GL_GetCurrentContext();
 #if defined(__SWITCH__)
-      std::ofstream glTrace("sdmc:/switch/sm3dl/logs/glthread.txt", std::ios::trunc);
+      const std::string glThreadLogPath = titleHooks.Identity.SwitchLogPath("glthread.txt");
+      std::ofstream glTrace(glThreadLogPath, std::ios::trunc);
       glTrace << "main thread=" << threadGetCurHandle() << " sdl_window=" << glWindow
               << " sdl_ctx=" << glContext << " egl_ctx=" << eglGetCurrentContext()
               << " egl_draw=" << eglGetCurrentSurface(EGL_DRAW)
@@ -1572,7 +1582,9 @@ void NativeA32WindowSession::Setup() {
       renderStream.Submit([glWindow, glContext] {
         const int result = SDL_GL_MakeCurrent(glWindow, glContext);
 #if defined(__SWITCH__)
-        std::ofstream trace("sdmc:/switch/sm3dl/logs/glthread.txt", std::ios::app);
+        std::ofstream trace(
+            StarboardCtr::GetTitleHooks().Identity.SwitchLogPath("glthread.txt"),
+            std::ios::app);
         trace << "worker thread=" << threadGetCurHandle() << " make_current=" << result
               << " err=" << SDL_GetError() << " egl_error=" << eglGetError()
               << " egl_ctx=" << eglGetCurrentContext() << " sdl_ctx=" << SDL_GL_GetCurrentContext()
@@ -1597,7 +1609,7 @@ void NativeA32WindowSession::Setup() {
     // it (SetMaxFramesInFlight, tested); the session does not yet.
     {
       std::error_code framesInFlightError;
-      if (std::filesystem::exists("sdmc:/switch/sm3dl/config/frames_in_flight",
+      if (std::filesystem::exists(titleHooks.Identity.SwitchConfigPath("frames_in_flight"),
                                   framesInFlightError)) {
         std::fprintf(stderr, "SM3DL frames_in_flight ignorado (1 quadro em voo)\n");
       }
@@ -1608,7 +1620,7 @@ void NativeA32WindowSession::Setup() {
     {
       std::ifstream earlySlotFile(
 #if defined(__SWITCH__)
-          "sdmc:/switch/sm3dl/config/early_frame_slot"
+          titleHooks.Identity.SwitchConfigPath("early_frame_slot")
 #else
           "config/early_frame_slot"
 #endif
@@ -1646,9 +1658,9 @@ void NativeA32WindowSession::Setup() {
 #if defined(__SWITCH__)
     std::error_code picaPlanError;
     deferredPicaPlans = !std::filesystem::exists(
-        "sdmc:/switch/sm3dl/config/serial_pica", picaPlanError);
+        titleHooks.Identity.SwitchConfigPath("serial_pica"), picaPlanError);
     picaPlanWorker = !std::filesystem::exists(
-        "sdmc:/switch/sm3dl/config/pica_plan_render_thread", picaPlanError);
+        titleHooks.Identity.SwitchConfigPath("pica_plan_render_thread"), picaPlanError);
 #else
     const char* deferredPicaPlanEnvironment =
         std::getenv("SM3DL_DEFERRED_PICA_PLAN");
@@ -1667,7 +1679,7 @@ void NativeA32WindowSession::Setup() {
 #ifdef __SWITCH__
     predecodeTextures = predecodeTextures &&
         !std::filesystem::exists(
-            "sdmc:/switch/sm3dl/config/no_texture_predecode", picaPlanError);
+            titleHooks.Identity.SwitchConfigPath("no_texture_predecode"), picaPlanError);
 #endif
     picaPlanBuilder.SetPredecodeTextures(predecodeTextures);
     picaPlanBuilder.Configure(deferredPicaPlans && parallelPresentation,
@@ -1688,7 +1700,8 @@ void NativeA32WindowSession::Setup() {
         -> std::optional<std::string> {
 #if defined(__SWITCH__)
       (void)environment;
-      std::ifstream input(std::string("sdmc:/switch/sm3dl/config/") + file);
+      std::ifstream input(
+          StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath(file));
       if (!input) return std::nullopt;
       std::string text;
       std::getline(input, text);

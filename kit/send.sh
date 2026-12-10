@@ -30,7 +30,13 @@ Tip: to keep your previous sm3dl.nro safe during an update, send to a second nam
 EOF
 }
 
-REMOTE_PATH=${SEND_PATH:-sm3dl/sm3dl.nro}
+STARBOARD_TITLE_NAME=${STARBOARD_TITLE_NAME:-Super Mario 3D Land}
+STARBOARD_TITLE_SLUG=${STARBOARD_TITLE_SLUG:-sm3dl}
+STARBOARD_SD_DIR=${STARBOARD_SD_DIR:-switch/$STARBOARD_TITLE_SLUG}
+STARBOARD_NRO_NAME=${STARBOARD_NRO_NAME:-$STARBOARD_TITLE_SLUG.nro}
+STARBOARD_SD_SUBDIR=${STARBOARD_SD_DIR#switch/}
+
+REMOTE_PATH=${SEND_PATH:-$STARBOARD_SD_SUBDIR/$STARBOARD_NRO_NAME}
 RETRIES=${NXLINK_RETRIES:-10}
 POSITIONAL=()
 
@@ -145,20 +151,24 @@ if [ -f "$OUT_ARG" ]; then
   NRO_PATH=$(abs_existing "$OUT_ARG")
 elif [ -d "$OUT_ARG" ]; then
   OUT_ABS=$(abs_existing "$OUT_ARG")
-  NRO_PATH="$OUT_ABS/sd/switch/sm3dl/sm3dl.nro"
+  NRO_PATH="$OUT_ABS/sd/$STARBOARD_SD_DIR/$STARBOARD_NRO_NAME"
 else
   echo "no such build output folder or .nro file: $OUT_ARG" >&2
-  echo "run kit/build.sh first, or pass the output folder containing sd/switch/sm3dl/sm3dl.nro" >&2
+  echo "run kit/build.sh first, or pass the output folder containing sd/$STARBOARD_SD_DIR/$STARBOARD_NRO_NAME" >&2
   exit 2
 fi
 
 if [ ! -f "$NRO_PATH" ]; then
   echo "built program not found: $NRO_PATH" >&2
-  echo "run kit/build.sh first so sd/switch/sm3dl/sm3dl.nro exists" >&2
+  echo "run kit/build.sh first so sd/$STARBOARD_SD_DIR/$STARBOARD_NRO_NAME exists" >&2
   exit 2
 fi
 
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+if [ -f "$KIT/ui.sh" ]; then
+  # shellcheck source=kit/ui.sh
+  . "$KIT/ui.sh"
+fi
 
 NRO_DIR=$(dirname "$NRO_PATH")
 NRO_NAME=$(basename "$NRO_PATH")
@@ -183,11 +193,21 @@ if [ "${USE_CONTAINER:-0}" != "1" ]; then
 fi
 
 if [ -n "$NATIVE_NXLINK" ]; then
-  echo "Sending $NRO_PATH -> sdmc:/switch/$REMOTE_PATH (via native $NATIVE_NXLINK)"
-  echo "  Make sure Homebrew Menu NetLoader (press Y) is open on your Switch."
-  echo "  Note: sdmc:/switch/sm3dl/ must already exist on the SD card from an initial copy."
-  echo "  Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops"
-  echo "           (saves, settings, and compiled shaders stay safe; re-send or copy via SD card if interrupted)."
+  if type sb_banner >/dev/null 2>&1; then
+    sb_banner "$STARBOARD_TITLE_NAME" "Wi-Fi Switch Transfer (native nxlink)"
+    sb_kv_accent "Source" "$NRO_PATH"
+    sb_kv_accent "Target" "sdmc:/switch/$REMOTE_PATH"
+    sb_kv "Tool" "$NATIVE_NXLINK"
+    sb_info "Make sure Homebrew Menu NetLoader (press Y) is open on your Switch."
+    sb_info "Note: sdmc:/$STARBOARD_SD_DIR/ must already exist on the SD card from an initial copy."
+    sb_warn "nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops (saves, settings, and compiled shaders stay safe; re-send or copy via SD card if interrupted)."
+  else
+    echo "Sending $NRO_PATH -> sdmc:/switch/$REMOTE_PATH (via native $NATIVE_NXLINK)"
+    echo "  Make sure Homebrew Menu NetLoader (press Y) is open on your Switch."
+    echo "  Note: sdmc:/$STARBOARD_SD_DIR/ must already exist on the SD card from an initial copy."
+    echo "  Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops"
+    echo "           (saves, settings, and compiled shaders stay safe; re-send or copy via SD card if interrupted)."
+  fi
   exec "$NATIVE_NXLINK" "${NXLINK_ARGS[@]}" "$NRO_PATH"
 fi
 
@@ -266,15 +286,28 @@ if ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
 fi
 
 if [ -z "$SWITCH_IP" ] && [ "$(uname -s 2>/dev/null || echo Linux)" != "Linux" ]; then
-  echo "Note: UDP auto-discovery often cannot cross Docker/Podman's VM on macOS/Windows;" >&2
-  echo "      pass your Switch's IP from NetLoader if discovery times out (e.g. kit/send.sh out 192.168.1.50)." >&2
+  if type sb_note >/dev/null 2>&1; then
+    sb_note "UDP auto-discovery often cannot cross Docker/Podman's VM on macOS/Windows; pass your Switch's IP from NetLoader if discovery times out (e.g. kit/send.sh out 192.168.1.50)."
+  else
+    echo "Note: UDP auto-discovery often cannot cross Docker/Podman's VM on macOS/Windows;" >&2
+    echo "      pass your Switch's IP from NetLoader if discovery times out (e.g. kit/send.sh out 192.168.1.50)." >&2
+  fi
 fi
 
-echo "Sending $NRO_PATH -> sdmc:/switch/$REMOTE_PATH"
-echo "  Make sure Homebrew Menu NetLoader (press Y) is open on your Switch."
-echo "  Note: sdmc:/switch/sm3dl/ must already exist on the SD card from an initial copy."
-echo "  Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops"
-echo "           (saves, settings, and compiled shaders stay safe; re-send or copy via SD card if interrupted)."
+if type sb_banner >/dev/null 2>&1; then
+  sb_banner "$STARBOARD_TITLE_NAME" "Wi-Fi Switch Transfer (nxlink)"
+  sb_kv_accent "Source" "$NRO_PATH"
+  sb_kv_accent "Target" "sdmc:/switch/$REMOTE_PATH"
+  sb_info "Make sure Homebrew Menu NetLoader (press Y) is open on your Switch."
+  sb_info "Note: sdmc:/$STARBOARD_SD_DIR/ must already exist on the SD card from an initial copy."
+  sb_warn "nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops (saves, settings, and compiled shaders stay safe; re-send or copy via SD card if interrupted)."
+else
+  echo "Sending $NRO_PATH -> sdmc:/switch/$REMOTE_PATH"
+  echo "  Make sure Homebrew Menu NetLoader (press Y) is open on your Switch."
+  echo "  Note: sdmc:/$STARBOARD_SD_DIR/ must already exist on the SD card from an initial copy."
+  echo "  Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops"
+  echo "           (saves, settings, and compiled shaders stay safe; re-send or copy via SD card if interrupted)."
+fi
 
 exec "$C" run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable \
   --network host \

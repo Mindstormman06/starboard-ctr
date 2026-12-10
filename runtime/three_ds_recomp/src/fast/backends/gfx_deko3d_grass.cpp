@@ -60,7 +60,7 @@ void Deko3dConfigureGrass(std::string_view graphicsJson) {
     if (gGrass.load(std::memory_order_acquire) != nullptr) {
         return;
     }
-    std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/grass", "rb");
+    std::FILE* file = std::fopen(Deko3d::SwitchPath("config/grass").c_str(), "rb");
     if (file == nullptr) {
         return;
     }

@@ -54,9 +54,47 @@ PY
 
 mkdir -p "$OUT"
 ARCHIVE="$OUT/sm3dl-pgo-profile-${TAG}.tar.zst"
-tar --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner \
-  -C "$SRC" -cf - gcda hot-functions.txt | zstd -19 -q -f -o "$ARCHIVE"
-( cd "$OUT" && sha256sum "$(basename "$ARCHIVE")" > "$(basename "$ARCHIVE").sha256" )
+TAR_BIN=""
+if tar --version 2>/dev/null | grep -qi 'GNU tar'; then
+  TAR_BIN=tar
+elif command -v gtar > /dev/null 2>&1; then
+  TAR_BIN=gtar
+fi
+if [ -n "$TAR_BIN" ]; then
+  "$TAR_BIN" --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner \
+    -C "$SRC" -cf - gcda hot-functions.txt | zstd -19 -q -f -o "$ARCHIVE"
+else
+  # BSD tar (macOS) lacks --sort/--mtime/--numeric-owner; stream deterministic POSIX tar via stdlib tarfile.
+  python3 -I - "$SRC" <<'PY' | zstd -19 -q -f -o "$ARCHIVE"
+import os, sys, tarfile
+from pathlib import Path
+
+src = Path(sys.argv[1])
+FIXED_MTIME = 1767225600  # 2026-01-01T00:00:00Z
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as tf:
+    entries = []
+    for root_name in ("gcda", "hot-functions.txt"):
+        p = src / root_name
+        entries.append((root_name, p))
+        if p.is_dir():
+            for child in sorted(p.rglob("*")):
+                entries.append((child.relative_to(src).as_posix(), child))
+    entries.sort(key=lambda item: item[0])
+    for arcname, path in entries:
+        info = tf.gettarinfo(str(path), arcname=arcname)
+        info.uid = 0
+        info.gid = 0
+        info.uname = ""
+        info.gname = ""
+        info.mtime = FIXED_MTIME
+        if path.is_file():
+            with path.open("rb") as fh:
+                tf.addfile(info, fh)
+        else:
+            tf.addfile(info)
+PY
+fi
+( cd "$OUT" && { sha256sum "$(basename "$ARCHIVE")" 2>/dev/null || shasum -a 256 "$(basename "$ARCHIVE")"; } > "$(basename "$ARCHIVE").sha256" )
 
 SHA256=$(awk '{print $1}' "${ARCHIVE}.sha256")
 SIZE=$(du -h "$ARCHIVE" | cut -f1)

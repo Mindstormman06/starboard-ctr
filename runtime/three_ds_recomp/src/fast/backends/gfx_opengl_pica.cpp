@@ -2,6 +2,7 @@
 
 #include "fast/backends/gfx_opengl.h"
 #if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d.h"
 #include "fast/backends/gfx_sdl.h"
 #endif
 
@@ -103,14 +104,14 @@ float ReadPicaGlResolutionScale() {
 #if defined(__SWITCH__)
         // Chosen at boot like the window size (gfx_sdl2.cpp): docking later
         // keeps the boot mode's scale and 1280x720 window.
-        const auto readFirstLine = [](const char* path) -> std::optional<std::string> {
+        const auto readFirstLine = [](const std::string& path) -> std::optional<std::string> {
             std::ifstream file(path);
             std::string text;
             if (!file || !std::getline(file, text)) return std::nullopt;
             return text;
         };
-        const auto docked = readFirstLine("sdmc:/switch/sm3dl/config/resolution_scale_docked");
-        const auto common = readFirstLine("sdmc:/switch/sm3dl/config/resolution_scale");
+        const auto docked = readFirstLine(Deko3d::SwitchPath("config/resolution_scale_docked"));
+        const auto common = readFirstLine(Deko3d::SwitchPath("config/resolution_scale"));
         return PicaGlScale::SelectResolutionScale(
             docked ? &*docked : nullptr, common ? &*common : nullptr,
             appletGetOperationMode() == AppletOperationMode_Console);
@@ -127,7 +128,7 @@ float ReadPicaGlResolutionScale() {
 bool ReadPicaGlLean() {
     static const bool lean = [] {
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/gl_lean");
+        std::ifstream file(Deko3d::SwitchPath("config/gl_lean"));
         std::string text;
         if (!file || !std::getline(file, text)) {
             return true;
@@ -152,7 +153,7 @@ static_assert(PicaGlGpuLean::kGlKeep == GL_KEEP);
 bool ReadPicaGlGpuLean() {
     static const bool lean = [] {
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/gl_gpu_lean");
+        std::ifstream file(Deko3d::SwitchPath("config/gl_gpu_lean"));
         std::string text;
         if (!file || !std::getline(file, text)) {
             return true;
@@ -171,7 +172,7 @@ uint64_t ReadPicaGlTextureBudget() {
     static const uint64_t budget = [] {
         const uint64_t fallback = PicaGlResidency::Policy{}.BudgetBytes;
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/gl_texture_budget_mb");
+        std::ifstream file(Deko3d::SwitchPath("config/gl_texture_budget_mb"));
         std::string text;
         if (!file || !std::getline(file, text)) {
             return fallback;
@@ -196,7 +197,7 @@ std::optional<std::string> ReadPicaGlConfigText(const char* file,
                                                 const char* environment) {
 #if defined(__SWITCH__)
     (void)environment;
-    std::ifstream stream(std::string("sdmc:/switch/sm3dl/config/") + file);
+    std::ifstream stream(Deko3d::SwitchPath(std::string("config/") + file));
     std::string text;
     if (!stream || !std::getline(stream, text)) {
         return std::nullopt;
@@ -209,7 +210,7 @@ std::optional<std::string> ReadPicaGlConfigText(const char* file,
 #endif
 }
 
-// On/off switches read once: on the Switch from sdmc:/switch/sm3dl/config/
+// On/off switches read once: on the Switch from <SwitchRootDir>/config/
 // <file> (missing: `absent`; present: PicaGlStateCache::ParseSwitch with an
 // empty file meaning `empty`), elsewhere from the environment variable.
 //   gl_state_cache  SM3DL_GL_STATE_CACHE  on unless "0"
@@ -218,7 +219,7 @@ bool ReadPicaGlSwitch(const char* file, const char* environment, bool absent,
                       bool empty) {
 #if defined(__SWITCH__)
     (void)environment;
-    std::ifstream stream(std::string("sdmc:/switch/sm3dl/config/") + file);
+    std::ifstream stream(Deko3d::SwitchPath(std::string("config/") + file));
     if (!stream) {
         return absent;
     }
@@ -819,7 +820,7 @@ constexpr GLbitfield kPicaGlMapCoherent = 0x0080U;
 
 PicaGlBufferStorageProc PicaGlPersistentStreamStorage() {
     std::error_code error;
-    if (!std::filesystem::exists("sdmc:/switch/sm3dl/config/gl_thread", error)) {
+    if (!std::filesystem::exists(Fast::Deko3d::SwitchPath("config/gl_thread"), error)) {
         return nullptr;
     }
     GLint count = 0;
@@ -1020,7 +1021,9 @@ GLuint LinkPicaGlProgram(std::string_view vertexSource, std::string_view fragmen
 // game links records its translated sources on the SD card, and the next
 // launch links them all before the first draw (StartPicaGlWarmup) instead of
 // stalling for ~0.1-0.4 s at each first use during play.
-constexpr const char* kPicaGlProgramCacheDirectory = "sdmc:/switch/sm3dl/shadercache";
+std::string PicaGlProgramCacheDirectory() {
+    return Fast::Deko3d::SwitchPath("shadercache");
+}
 constexpr uint32_t kPicaGlProgramSourceMagic = 0x31534750U; // "PGS1"
 
 struct PicaGlWarmup {
@@ -1051,7 +1054,7 @@ uint64_t HashPicaGlProgramKey(std::string_view vertex, std::string_view fragment
 std::string PicaGlProgramSourcePath(uint64_t key) {
     char name[32];
     std::snprintf(name, sizeof(name), "/%016llx.src", static_cast<unsigned long long>(key));
-    return std::string(kPicaGlProgramCacheDirectory) + name;
+    return PicaGlProgramCacheDirectory() + name;
 }
 
 void RecordPicaGlProgramSource(uint64_t key, std::string_view vertex, std::string_view fragment) {
@@ -1060,7 +1063,7 @@ void RecordPicaGlProgramSource(uint64_t key, std::string_view vertex, std::strin
     if (std::filesystem::exists(path, error)) {
         return;
     }
-    std::filesystem::create_directories(kPicaGlProgramCacheDirectory, error);
+    std::filesystem::create_directories(PicaGlProgramCacheDirectory(), error);
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     const uint32_t header[3] = {kPicaGlProgramSourceMagic, static_cast<uint32_t>(vertex.size()),
                                 static_cast<uint32_t>(fragment.size())};
@@ -1102,7 +1105,7 @@ void StartPicaGlWarmup() {
     size_t failed = 0U;
     size_t skipped = 0U;
     const auto started = std::chrono::steady_clock::now();
-    for (const auto& entry : std::filesystem::directory_iterator(kPicaGlProgramCacheDirectory, error)) {
+    for (const auto& entry : std::filesystem::directory_iterator(PicaGlProgramCacheDirectory(), error)) {
         if (entry.path().extension() != ".src") {
             continue;
         }
@@ -1136,10 +1139,10 @@ void StartPicaGlWarmup() {
     }
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-    std::filesystem::create_directories(kPicaGlProgramCacheDirectory, error);
+    std::filesystem::create_directories(PicaGlProgramCacheDirectory(), error);
     GLint binaryFormats = 0;
     glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &binaryFormats);
-    std::ofstream(std::string(kPicaGlProgramCacheDirectory) + "/status.txt", std::ios::trunc)
+    std::ofstream(PicaGlProgramCacheDirectory() + "/status.txt", std::ios::trunc)
         << "binary_formats=" << binaryFormats << "\nwarmup_sources=" << sources << "\nwarmup_linked=" << linked
         << "\nwarmup_failed=" << failed << "\nwarmup_skipped=" << skipped << "\nwarmup_seconds=" << seconds << '\n';
 }
@@ -1210,7 +1213,7 @@ PicaGlProgram BuildPicaGlProgram(const GfxNativePicaDrawView& draw) {
         glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &binaryFormats);
         std::error_code error;
         if (binaryFormats > 0 ||
-            std::filesystem::exists("sdmc:/switch/sm3dl/config/shader_warmup", error)) {
+            std::filesystem::exists(Fast::Deko3d::SwitchPath("config/shader_warmup"), error)) {
             StartPicaGlWarmup();
         }
         return true;
@@ -2345,7 +2348,7 @@ void GfxRenderingAPIOGL::InitNativePica() {
 #if defined(__SWITCH__)
         // Own file: logs/glthread.txt is rewritten after this, when the
         // context moves to the render thread.
-        if (FILE* log = std::fopen("sdmc:/switch/sm3dl/logs/gl_streams.txt", "w")) {
+        if (FILE* log = std::fopen(Fast::Deko3d::SwitchPath("logs/gl_streams.txt").c_str(), "w")) {
             std::fprintf(log, "persistent_streams=%d\n",
                          state.UniformRing.Persistent && state.VertexRing.Persistent &&
                                  state.IndexRing.Persistent ? 1 : 0);

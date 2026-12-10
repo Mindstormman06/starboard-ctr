@@ -2,6 +2,7 @@
 // validation, manifest JSON parsing, ABI compatibility gating, NRO0 + SHA-256
 // verification, and atomic SD-card file swap.
 #include "sm3dl_switch_updater.h"
+#include "starboard_title_hooks.h"
 
 #include <cstdint>
 #include <cstring>
@@ -538,6 +539,30 @@ int main() {
             ui.OnDownloadProgress(8U * kMiB, 8U * kMiB);
             const auto verSnap = ui.Snapshot();
             Require(verSnap.ChipText == "installing", "100% chip shows installing");
+        }
+
+        // 9. StarboardCtr::TitleHooks customization (proves generic multi-title reuse).
+        {
+            const auto saved = StarboardCtr::GetTitleHooks();
+            StarboardCtr::TitleHooks custom = saved;
+            custom.Identity.Slug = "demo3ds";
+            custom.Identity.SwitchRootDir = "sdmc:/switch/demo3ds";
+            custom.Identity.NroFilename = "demo3ds.nro";
+            custom.Identity.PcSetupToolName = "demo3ds-switch-setup";
+            StarboardCtr::SetTitleHooks(custom);
+            Require(ResolveSwitchSelfNroPath("") == "sdmc:/switch/demo3ds/demo3ds.nro",
+                    "custom TitleHooks overrides default self NRO path");
+            SwitchUpdaterUiController customUi(
+                {"0.1.0", 2U, 2U},
+                "https://github.com/starboard-nx/demo3ds/releases/latest/download/release.json");
+            Require(customUi.Activate() == SwitchUpdaterUiAction::StartCheck,
+                    "custom title check starts");
+            customUi.OnCheckCompleted(true, manifest);
+            const auto pcSnap = customUi.Snapshot();
+            Require(pcSnap.Phase == SwitchUpdaterUiPhase::RequiresPcRebuild &&
+                        pcSnap.NoteText.find("demo3ds-switch-setup") != std::string::npos,
+                    "custom TitleHooks overrides PC setup tool hint: " + pcSnap.NoteText);
+            StarboardCtr::SetTitleHooks(saved);
         }
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: " << ex.what() << '\n';

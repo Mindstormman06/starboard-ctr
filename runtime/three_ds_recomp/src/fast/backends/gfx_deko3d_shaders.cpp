@@ -1,6 +1,7 @@
 // deko3d shaders (Switch). See gfx_deko3d_shaders.h.
 #if defined(__SWITCH__)
 #include "gfx_deko3d_shaders.h"
+#include "fast/backends/gfx_deko3d.h"
 #include "fast/backends/gfx_deko3d_compile_order.h"
 #include "fast/backends/pica_ab_cycle.h"
 
@@ -21,23 +22,23 @@
 
 namespace Fast::Deko3d {
 namespace {
-constexpr const char* kExactPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d.pack";
+std::string ExactPackPath() { return SwitchPath("shadercache/deko3d.pack"); }
 // The pack of the fast fragment arithmetic (config/shader_fast, read the same
 // way by the fragment emitter: TevExpressions::FragmentFastMath). Its keys
 // are those of the fast texts, so the two packs are not interchangeable.
-constexpr const char* kFastPackPath = "sdmc:/switch/sm3dl/shadercache/deko3d-fast.pack";
-constexpr const char* kFastSwitchPath = "sdmc:/switch/sm3dl/config/shader_fast";
+std::string FastPackPath() { return SwitchPath("shadercache/deko3d-fast.pack"); }
+std::string FastSwitchPath() { return SwitchPath("config/shader_fast"); }
 // Outside logs/: testers attach logs/ to public bug reports, and these texts
 // are generated from the game's shader programs.
-constexpr const char* kMissingDirectory = "sdmc:/switch/sm3dl/shadercache/failed";
-constexpr const char* kCompiledDirectory = "sdmc:/switch/sm3dl/shadercache/compiled";
-constexpr const char* kCompileSwitchPath = "sdmc:/switch/sm3dl/config/shader_compile";
-constexpr const char* kCompileOrderPath = "sdmc:/switch/sm3dl/config/shader_compile_order";
+std::string MissingDirectory() { return SwitchPath("shadercache/failed"); }
+std::string CompiledDirectory() { return SwitchPath("shadercache/compiled"); }
+std::string CompileSwitchPath() { return SwitchPath("config/shader_compile"); }
+std::string CompileOrderPath() { return SwitchPath("config/shader_compile_order"); }
 
 std::string CompiledPath(uint64_t key) {
     char name[40];
     std::snprintf(name, sizeof(name), "/%016llx.dksh", static_cast<unsigned long long>(key));
-    return std::string(kCompiledDirectory) + name;
+    return CompiledDirectory() + name;
 }
 
 std::vector<uint8_t> ReadWholeFile(const std::string& path) {
@@ -109,7 +110,8 @@ void LoadPack(const char* path, ShaderPackIndex& pack) {
 bool ShaderCompilerOnConsole() noexcept {
 #if defined(SM3DL_HAVE_UAM)
     static const bool enabled = [] {
-        if (std::FILE* flag = std::fopen(kCompileSwitchPath, "rb")) {
+        const std::string path = CompileSwitchPath();
+        if (std::FILE* flag = std::fopen(path.c_str(), "rb")) {
             const int first = std::fgetc(flag);
             std::fclose(flag);
             return first != '0';
@@ -132,45 +134,46 @@ bool ShaderStore::Init(Device& device) {
     // On unless config/shader_fast starts with '0' (the default since 2026-12-08;
     // TevExpressions::FragmentFastMathConfigured decides the same way).
     bool fast = true;
-    if (std::ifstream flag(kFastSwitchPath); flag) {
+    if (std::ifstream flag(FastSwitchPath()); flag) {
         char first = '1';
         flag.get(first);
         fast = first != '0';
     }
     mFastConfigured = fast;
-    const char* const kPackPath = fast ? kFastPackPath : kExactPackPath;
-    Log("shaders: fragment arithmetic %s, pack %s", fast ? "fast" : "exact", kPackPath);
-    LoadPack(kPackPath, mPack);
+    const std::string packPath = fast ? FastPackPath() : ExactPackPath();
+    Log("shaders: fragment arithmetic %s, pack %s", fast ? "fast" : "exact", packPath.c_str());
+    LoadPack(packPath.c_str(), mPack);
     // The comparison cycle (pica_ab_cycle.h) generates texts of the other
     // arithmetic mode while its "shader" variant is active: their stages
     // come from the other pack (the keys of the two packs do not overlap,
     // a key is the hash of the text).
     if (PicaAbCycle::GetConfig().Enabled && PicaAbCycle::GetConfig().UsesShader) {
-        const char* const kOtherPath = fast ? kExactPackPath : kFastPackPath;
-        LoadPack(kOtherPath, mPackOther);
-        Log("shaders: comparison cycle, second pack %s with %zu stages", kOtherPath, mPackOther.Count());
+        const std::string otherPath = fast ? ExactPackPath() : FastPackPath();
+        LoadPack(otherPath.c_str(), mPackOther);
+        Log("shaders: comparison cycle, second pack %s with %zu stages", otherPath.c_str(), mPackOther.Count());
         mPackOtherTried = true;
     }
     mStats.PackEntries = mPack.Count();
     Log("shaders: %zu precompiled stages in the pack", mPack.Count());
 #if defined(SM3DL_HAVE_UAM)
     mCompileEnabled = ShaderCompilerOnConsole();
-    if (std::ifstream flag(kCompileSwitchPath); flag) {
+    if (std::ifstream flag(CompileSwitchPath()); flag) {
         std::string word;
         flag >> word;
         mCompileAlwaysBlocks = word == "block";
         mPendingUsesUber = word == "uber";
     }
-    if (std::ifstream order(kCompileOrderPath); order) {
+    if (std::ifstream order(CompileOrderPath()); order) {
         std::string word;
         order >> word;
         mCompileMostAwaitedFirst = !(word == "fifo" || word == "0");
     }
     Log("shaders: compile order %s", mCompileMostAwaitedFirst ? "most awaited first" : "first in, first out");
     if (mCompileEnabled) {
+        const std::string compiledDir = CompiledDirectory();
         std::error_code error;
-        std::filesystem::create_directories(kCompiledDirectory, error);
-        for (const auto& entry : std::filesystem::directory_iterator(kCompiledDirectory, error)) {
+        std::filesystem::create_directories(compiledDir, error);
+        for (const auto& entry : std::filesystem::directory_iterator(compiledDir, error)) {
             const std::string name = entry.path().filename().string();
             if (name.size() != 21U || name.substr(16) != ".dksh") continue;
             mCachedKeys.insert(std::strtoull(name.substr(0, 16).c_str(), nullptr, 16));
@@ -191,7 +194,7 @@ bool ShaderStore::Init(Device& device) {
             Log("shaders: the compile thread could not start; console compiler off");
         }
         Log("shaders: compiled on the console when missing (%zu already in %s)", mCachedKeys.size(),
-            kCompiledDirectory);
+            compiledDir.c_str());
     } else {
         Log("shaders: console compiler off (config/shader_compile)");
     }
@@ -258,9 +261,9 @@ const DkShader* ShaderStore::FindKey(ShaderStage stage, uint64_t key, std::strin
         // other mode come from the other pack, read once now (a pause of
         // about a second while the SD card is read).
         mPackOtherTried = true;
-        const char* const otherPath = mFastConfigured ? kExactPackPath : kFastPackPath;
-        LoadPack(otherPath, mPackOther);
-        Log("shaders: settings menu, second pack %s with %zu stages", otherPath, mPackOther.Count());
+        const std::string otherPath = mFastConfigured ? ExactPackPath() : FastPackPath();
+        LoadPack(otherPath.c_str(), mPackOther);
+        Log("shaders: settings menu, second pack %s with %zu stages", otherPath.c_str(), mPackOther.Count());
     }
     if (dksh.empty() && mPackOther.Count() != 0U) {
         dksh = mPackOther.Find(key, &packedStage);
@@ -602,12 +605,13 @@ void ShaderStore::RecordMissing(ShaderStage stage, uint64_t key, std::string_vie
     if (text.empty()) {
         return;
     }
+    const std::string missingDir = MissingDirectory();
     std::error_code error;
-    std::filesystem::create_directories(kMissingDirectory, error);
+    std::filesystem::create_directories(missingDir, error);
     char name[64];
     std::snprintf(name, sizeof(name), "/%s_%016llx.glsl", stage == ShaderStage::Vertex ? "vert" : "frag",
                   static_cast<unsigned long long>(key));
-    const std::string path = std::string(kMissingDirectory) + name;
+    const std::string path = missingDir + name;
     if (std::filesystem::exists(path, error)) {
         return;
     }

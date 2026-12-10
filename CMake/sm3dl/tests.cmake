@@ -27,6 +27,6 @@ function(sm3dl_register_test_executables)
 endfunction()
 
 sm3dl_register_test_executables(
-    "${CMAKE_SOURCE_DIR}"
-    "${CMAKE_SOURCE_DIR}/runtime/sm3dl_module"
-    "${CMAKE_SOURCE_DIR}/tools/sm3dl_release/tests")
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/runtime/sm3dl_module"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl_release/tests")

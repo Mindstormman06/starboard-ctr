@@ -3,6 +3,7 @@
 #include "fast/sm3dl/gl_widescreen_menu_policy.h"
 #include "sm3dl_native_settings_menu_runtime.h"
 #include "sm3dl_native_controller_tap_latch.h"
+#include "starboard_title_hooks.h"
 #if defined(__SWITCH__)
 #include "fast/sm3dl/debug_menu.h"
 #endif
@@ -94,7 +95,7 @@ namespace {
 bool ControllerTapLatchEnabled() {
   static const bool enabled = [] {
 #if defined(__SWITCH__)
-    std::ifstream file("sdmc:/switch/sm3dl/config/input_tap_latch");
+    std::ifstream file(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("input_tap_latch"));
     if (!file) return false;
     char first = '1';
     file.get(first);
@@ -152,7 +153,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   // off; desktop: SM3DL_INPUT_DIRECT_POLL=0.
   static const bool directPoll = [] {
 #if defined(__SWITCH__)
-    std::ifstream file("sdmc:/switch/sm3dl/config/input_direct_poll");
+    std::ifstream file(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("input_direct_poll"));
     char first = '1';
     if (file) file.get(first);
     return first != '0';

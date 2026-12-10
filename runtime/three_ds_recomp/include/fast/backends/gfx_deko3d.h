@@ -15,6 +15,38 @@ struct ImDrawData;
 namespace Fast {
 class GfxRenderingAPI;
 
+namespace Deko3d {
+namespace detail {
+inline std::string& MutableSwitchRootDir() {
+    static std::string root = "sdmc:/switch/sm3dl";
+    return root;
+}
+} // namespace detail
+
+// Switch SD root directory (e.g. "sdmc:/switch/sm3dl"). Set once at startup
+// from StarboardCtr::GetTitleHooks().Identity.SwitchRootDir so the shared
+// deko3d backend has zero hardcoded title folder names.
+inline void SetSwitchRootDir(std::string_view rootDir) {
+    if (!rootDir.empty()) {
+        detail::MutableSwitchRootDir().assign(rootDir.data(), rootDir.size());
+    }
+}
+
+[[nodiscard]] inline std::string_view SwitchRootDir() noexcept {
+    return detail::MutableSwitchRootDir();
+}
+
+[[nodiscard]] inline std::string SwitchPath(std::string_view rel) {
+    const std::string_view root = SwitchRootDir();
+    std::string out;
+    out.reserve(root.size() + 1U + rel.size());
+    out.append(root);
+    out.push_back('/');
+    out.append(rel);
+    return out;
+}
+} // namespace Deko3d
+
 // Pure: the selection rule for the content of config/renderer (first line,
 // surrounding blanks ignored, case-insensitive). Unit-tested on the host.
 // Since 2026-12-08 20:00 (B56, the owner's choice) deko3d is the default: only

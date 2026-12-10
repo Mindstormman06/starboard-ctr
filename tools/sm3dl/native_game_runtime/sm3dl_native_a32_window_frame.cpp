@@ -19,6 +19,7 @@
 #include "sm3dl_switch_guard_alloc.h"
 #include "sm3dl_fps_counter.h"
 #include "sm3dl_native_settings_menu_runtime.h"
+#include "starboard_title_hooks.h"
 #include "fast/backends/pica_ab_cycle.h"
 #if defined(__SWITCH__)
 #include "fast/sm3dl/debug_menu.h"
@@ -264,14 +265,15 @@ void NativeA32WindowSession::EnsureInterpolationPacing() {
 #if defined(__SWITCH__)
     // The window acquire's idle gap is not GPU work (gpu_frame_timer.h);
     // config/interp_count_acquire_wait counts it as before.
+    const auto &titleId = StarboardCtr::GetTitleHooks().Identity;
     const bool countAcquireWait =
-        std::ifstream("sdmc:/switch/sm3dl/config/interp_count_acquire_wait")
+        std::ifstream(titleId.SwitchConfigPath("interp_count_acquire_wait"))
             .good();
     gCountRenderWait =
-        !std::ifstream("sdmc:/switch/sm3dl/config/interp_cpu_exclude_wait")
+        !std::ifstream(titleId.SwitchConfigPath("interp_cpu_exclude_wait"))
              .good();
     gFlushBeforePacing =
-        std::ifstream("sdmc:/switch/sm3dl/config/gl_pacing_flush").good();
+        std::ifstream(titleId.SwitchConfigPath("gl_pacing_flush")).good();
     GpuFrameTimer().SetExcludeAcquireWait(!countAcquireWait);
     // The hook also times the render thread's wait (perf rt_wait_ms_*).
     Fast::SetWindowAcquireHook(&MarkGpuFrameAcquire);
@@ -672,7 +674,8 @@ namespace {
 bool RightEyeSkipConfigured() {
   static const bool configured = [] {
 #if defined(__SWITCH__)
-    std::ifstream file("sdmc:/switch/sm3dl/config/skip_right_eye");
+    std::ifstream file(
+        StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("skip_right_eye"));
     char first = '0';
     if (!file) return true;  // on without the file since 2026-12-08 (B56: the kit's value)
     if (!file.get(first)) return true;  // an empty file counts as on
@@ -687,6 +690,9 @@ bool RightEyeSkipConfigured() {
 }  // namespace
 
 void NativeA32WindowSession::UpdateRightEyeSkip(Sm3dlNativeGame::NativeA32Memory &memory, uint64_t frame) {
+  if (!StarboardCtr::GetTitleHooks().EnableRightEyeSkip) {
+    return;
+  }
   const bool titleSway = singleScreenComposerStorage.has_value() &&
                          singleScreenComposerStorage->TitleParallaxActive();
   const bool wanted =
@@ -1001,7 +1007,9 @@ bool NativeA32WindowSession::RunFrame() {
   // "framedelay" and the settings menu turn it.
   static const bool inputFrameDelayConfigured = [] {
 #if defined(__SWITCH__)
-    if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/input_frame_delay", "rb")) {
+    const std::string delayPath =
+        StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("input_frame_delay");
+    if (std::FILE *file = std::fopen(delayPath.c_str(), "rb")) {
       const int first = std::fgetc(file);
       std::fclose(file);
       return first != '0';
@@ -2052,9 +2060,11 @@ bool NativeA32WindowSession::RunFrame() {
         // (a corrupted heap crashes there): opt-in only, with
         // config/heap_stats or config/gpu_timing, every 20th window.
         static uint32_t heapWindows = 0U;
-        static const bool heapStats =
-            std::ifstream("sdmc:/switch/sm3dl/config/heap_stats").good() ||
-            std::ifstream("sdmc:/switch/sm3dl/config/gpu_timing").good();
+        static const bool heapStats = [] {
+          const auto &id = StarboardCtr::GetTitleHooks().Identity;
+          return std::ifstream(id.SwitchConfigPath("heap_stats")).good() ||
+                 std::ifstream(id.SwitchConfigPath("gpu_timing")).good();
+        }();
         if (&__malloc_current_mallinfo != nullptr) {
           const volatile size_t& arena = __malloc_current_mallinfo.arena;
           perf << " heap_arena_mb=" << (static_cast<double>(arena) / kMb);
@@ -2069,7 +2079,8 @@ bool NativeA32WindowSession::RunFrame() {
         // config/gpu_timing. Absent: never (mallinfo holds the malloc lock and
         // is what trips over a damaged heap).
         static const uint32_t heapCheckWindows = [] {
-          std::ifstream input("sdmc:/switch/sm3dl/config/heap_check_windows");
+          std::ifstream input(
+              StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("heap_check_windows"));
           long long value = 0;
           return input && (input >> value) && value >= 1 && value <= 1000
                      ? static_cast<uint32_t>(value)
@@ -2321,7 +2332,9 @@ bool NativeA32WindowSession::RunFrame() {
       } else {
         // The SD write (open, write, close) as before, on this thread.
         Sm3dlNativeGame::HangWatch::Mark(Sm3dlNativeGame::HangWatch::Stage::PerfFileClose);
-        std::ofstream file("sdmc:/switch/sm3dl/logs/perf.txt", std::ios::app);
+        std::ofstream file(
+            StarboardCtr::GetTitleHooks().Identity.SwitchLogPath("perf.txt"),
+            std::ios::app);
         file << perf.str();
       }
       perfLineGameMs = SecondsSince(perfLineStart) * 1000.0;
@@ -2493,7 +2506,9 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   // SM3DL_ZLZR_AS_LR=0.
   static const bool zlZrAsShoulders = [] {
 #if defined(__SWITCH__)
-    if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/zlzr_as_lr", "rb")) {
+    const std::string zlzrPath =
+        StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("zlzr_as_lr");
+    if (std::FILE *file = std::fopen(zlzrPath.c_str(), "rb")) {
       const int first = std::fgetc(file);
       std::fclose(file);
       return first != '0';
@@ -2569,7 +2584,9 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   // containing 0 turns it off; desktop: SM3DL_RSTICK_CAMERA=0.
   static const bool rightStickCamera = [] {
 #if defined(__SWITCH__)
-    if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/rstick_camera", "rb")) {
+    const std::string rstickPath =
+        StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("rstick_camera");
+    if (std::FILE *file = std::fopen(rstickPath.c_str(), "rb")) {
       const int first = std::fgetc(file);
       std::fclose(file);
       return first != '0';
@@ -2593,7 +2610,9 @@ bool NativeA32WindowSession::SampleGuestRefreshInput(
   // SM3DL_CROUCH_JUMP_BUFFER=0.
   static const bool crouchJumpBuffer = [] {
 #if defined(__SWITCH__)
-    if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/crouch_jump_buffer", "rb")) {
+    const std::string cjbPath =
+        StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("crouch_jump_buffer");
+    if (std::FILE *file = std::fopen(cjbPath.c_str(), "rb")) {
       const int first = std::fgetc(file);
       std::fclose(file);
       return first != '0';
@@ -2866,7 +2885,9 @@ void NativeA32WindowSession::RunGuestRefresh(
     // a read of a deferred range instead of 240 (NativePicaGxWorker).
     static const bool gxHoldEarlyConfigured = [] {
 #if defined(__SWITCH__)
-      if (std::FILE *file = std::fopen("sdmc:/switch/sm3dl/config/gx_hold_early", "rb")) {
+      const std::string gxHoldPath =
+          StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("gx_hold_early");
+      if (std::FILE *file = std::fopen(gxHoldPath.c_str(), "rb")) {
         const int first = std::fgetc(file);
         std::fclose(file);
         return first != '0';

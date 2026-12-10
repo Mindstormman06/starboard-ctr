@@ -1,6 +1,7 @@
 // deko3d PICA resources (Switch). See gfx_deko3d_pica_resources.h.
 #if defined(__SWITCH__)
 #include "gfx_deko3d_pica_resources.h"
+#include "fast/backends/gfx_deko3d.h"
 
 #include "fast/sm3dl/pica_etc1_transcode.h"
 #include "fast/sm3dl/pica_texture_predecode.h"
@@ -20,10 +21,6 @@ namespace Fast::Deko3d {
 namespace {
 constexpr uint32_t kDescriptorBytes = 32U;
 constexpr uint32_t kStagingAlignment = 256U;
-constexpr const char* kBudgetPath = "sdmc:/switch/sm3dl/config/gl_texture_budget_mb";
-// Present = load the Azahar-style texture pack (tex1_WxH_HASH_fmt_mip0.png). First line: its folder.
-constexpr const char* kTexturePackPath = "sdmc:/switch/sm3dl/config/texture_pack";
-constexpr const char* kTexturePackDefaultFolder = "sdmc:/switch/sm3dl/textures";
 // Pack images are big (4x a native one); more than this per frame waits for the next frames.
 constexpr uint64_t kReplacementBytesPerFrame = 16ULL << 20;
 
@@ -119,10 +116,10 @@ bool PicaResources::Init(Device& device) {
         return false;
     }
 
-    std::ifstream budget(kBudgetPath);
+    std::ifstream budget(SwitchPath("config/gl_texture_budget_mb"));
     const std::string text((std::istreambuf_iterator<char>(budget)), std::istreambuf_iterator<char>());
     mBudgetBytes = PicaGlResidency::ParseBudgetBytes(text, PicaGlResidency::Policy{}.BudgetBytes);
-    if (std::ifstream pack(kTexturePackPath); pack) {
+    if (std::ifstream pack(SwitchPath("config/texture_pack")); pack) {
         std::string folder;
         std::getline(pack, folder);
         while (!folder.empty() && (folder.back() == '\r' || folder.back() == ' ')) {
@@ -130,18 +127,18 @@ bool PicaResources::Init(Device& device) {
         }
         ::Sm3dl::Renderer::AzaharTexturePackConfiguration configuration;
         configuration.LoadCustomTextures = true;
-        configuration.LoadDirectory = folder.empty() ? kTexturePackDefaultFolder : folder;
+        configuration.LoadDirectory = folder.empty() ? SwitchPath("textures") : folder;
         ::Sm3dl::Renderer::AzaharTexturePackRuntime::Instance().Configure(configuration);
         mTexturePack = true;
         Log("resources: texture pack from %s", configuration.LoadDirectory.string().c_str());
     }
-    if (std::ifstream trim("sdmc:/switch/sm3dl/config/gl_uniform_trim"); trim) {
+    if (std::ifstream trim(SwitchPath("config/gl_uniform_trim")); trim) {
         std::string line;
         if (std::getline(trim, line) && !line.empty() && line[0] == '0') {
             mUniformTrim = false;
         }
     }
-    if (std::FILE* aniso = std::fopen("sdmc:/switch/sm3dl/config/deko3d_aniso", "rb")) {
+    if (std::FILE* aniso = std::fopen(SwitchPath("config/deko3d_aniso").c_str(), "rb")) {
         const int first = std::fgetc(aniso);
         std::fclose(aniso);
         mAnisotropic = first != '0';

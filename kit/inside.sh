@@ -52,12 +52,38 @@ fi
 
 W=$OUT/.work; mkdir -p "$W/home"
 A32=$REPO/tools/sm3dl/native_a32_runtime
+STARBOARD_TITLE_NAME=${STARBOARD_TITLE_NAME:-Super Mario 3D Land}
+STARBOARD_TITLE_SLUG=${STARBOARD_TITLE_SLUG:-sm3dl}
+STARBOARD_SD_DIR=${STARBOARD_SD_DIR:-switch/$STARBOARD_TITLE_SLUG}
+STARBOARD_NRO_NAME=${STARBOARD_NRO_NAME:-$STARBOARD_TITLE_SLUG.nro}
+STARBOARD_PLUGIN_NAME=${STARBOARD_PLUGIN_NAME:-${STARBOARD_TITLE_SLUG}_title_aot.so}
+STARBOARD_MANIFEST_NAME=${STARBOARD_MANIFEST_NAME:-${STARBOARD_TITLE_SLUG}_native_process_manifest.json}
+if [ -f "$REPO/kit/ui.sh" ]; then
+  # shellcheck source=kit/ui.sh
+  . "$REPO/kit/ui.sh"
+fi
+if [ "${STARBOARD_BANNER_SHOWN:-0}" != "1" ] && type sb_banner >/dev/null 2>&1; then
+  sb_banner "$STARBOARD_TITLE_NAME" "Switch Build Kit"
+fi
 T0=$(date +%s)
 fmt_elapsed() {
   local dt=$(( $(date +%s) - T0 ))
   printf '%dm %02ds' $(( dt / 60 )) $(( dt % 60 ))
 }
-step() { printf '\n[%s, %s] %s\n' "$(date +%H:%M:%S)" "$(fmt_elapsed)" "$*"; }
+step() {
+  local msg=$*
+  if type sb_step >/dev/null 2>&1; then
+    case "$msg" in
+      [0-9]/*\ *)
+        sb_step "${msg%% *}" "${msg#* }" "$(date +%H:%M:%S), $(fmt_elapsed)"
+        return
+        ;;
+    esac
+    sb_step ">>" "$msg" "$(date +%H:%M:%S), $(fmt_elapsed)"
+  else
+    printf '\n[%s, %s] %s\n' "$(date +%H:%M:%S)" "$(fmt_elapsed)" "$msg"
+  fi
+}
 
 KIT_TOOLS=""
 find_kit_tools() {
@@ -79,8 +105,11 @@ PREBUILT=""
 find_kit_tools
 
 step "1/7 Reading your dump"
+SUPPORTED_JSON=${STARBOARD_SUPPORTED_JSON:-$REPO/kit/supported.json}
 if [ -n "$KIT_TOOLS" ]; then
-  "$KIT_TOOLS" extract-dump --supported "$REPO/kit/supported.json" "$DUMP" "$W/game"
+  "$KIT_TOOLS" extract-dump --supported "$SUPPORTED_JSON" "$DUMP" "$W/game"
+elif [ -n "${STARBOARD_SUPPORTED_JSON:-}" ]; then
+  python3 -I "$REPO/kit/extract_dump.py" --supported "$SUPPORTED_JSON" "$DUMP" "$W/game"
 else
   python3 -I "$REPO/kit/extract_dump.py" "$DUMP" "$W/game"
 fi
@@ -186,6 +215,9 @@ elif [ "$ASM_MODE" = "all" ]; then
   rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
   _rust_aot_extra=()
   [ "$_want_sample_profile" = "1" ] && _rust_aot_extra+=(--aot-sample-profile)
+  if [ -n "${STARBOARD_GAME_CONFIG:-}" ] && [ -f "$STARBOARD_GAME_CONFIG" ]; then
+    _rust_aot_extra+=(--game-config "$STARBOARD_GAME_CONFIG")
+  fi
   "$RUST_AOT_GEN" --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
     --profile title --write-program-dir "$W" \
     --shards "${WHOLE_AOT_SHARDS:-16}" --jobs "$JOBS" \
@@ -198,10 +230,15 @@ else
   PROFILE_BUNDLE=$(cat "$W/.profile-bundle.path")
   rm -f "$W/.profile-bundle.path"
   rm -rf "$W/cpp.tmp"; mkdir -p "$W/cpp.tmp"
+  _rust_cpp_extra=()
+  if [ -n "${STARBOARD_GAME_CONFIG:-}" ] && [ -f "$STARBOARD_GAME_CONFIG" ]; then
+    _rust_cpp_extra+=(--game-config "$STARBOARD_GAME_CONFIG")
+  fi
   "$RUST_AOT_GEN" --emit-cpp --code "$W/game/code.bin" --exheader "$W/game/exheader.bin" \
     --profile title --write-program-dir "$W" \
     --shards "${WHOLE_AOT_SHARDS:-256}" --jobs "$JOBS" \
     --native-vfp-aarch64 --vfp-zero-aware --no-block-entry-hooks \
+    ${_rust_cpp_extra[@]+"${_rust_cpp_extra[@]}"} \
     --out-dir "$W/cpp.tmp" > "$W/generate.log" 2>&1
   cp "$W/generate.log" "$W/discover.log"
 fi
@@ -312,12 +349,12 @@ if [ "${PLUGIN_MODE:-0}" = "1" ]; then
     VERSION=$(cat "$W/switch-runtime/.nro-version")
   fi
 
-  step "5/7 Skipping CMake configure (building sm3dl_title_aot.so plugin directly)"
+  step "5/7 Skipping CMake configure (building $STARBOARD_PLUGIN_NAME plugin directly)"
 
-  step "6/7 Building sm3dl_title_aot.so with $JOBS jobs"
+  step "6/7 Building $STARBOARD_PLUGIN_NAME with $JOBS jobs"
   PLUGIN_ARGS=(
     --generated-dir "$W/cpp"
-    --out "$W/sm3dl_title_aot.so"
+    --out "$W/$STARBOARD_PLUGIN_NAME"
     --jobs "$JOBS"
     --no-block-entry-hooks
     --gcse-memory-kb "${WHOLE_AOT_GCSE_MEMORY_KB:-32768}"
@@ -338,7 +375,7 @@ if [ "${PLUGIN_MODE:-0}" = "1" ]; then
   fi
   bash "$REPO/port/jitmod/link-title-plugin.sh" "${PLUGIN_ARGS[@]}"
   BUILT_NRO="$RUNTIME_NRO"
-  BUILT_PLUGIN="$W/sm3dl_title_aot.so"
+  BUILT_PLUGIN="$W/$STARBOARD_PLUGIN_NAME"
 else
   if [ "$PREBUILT_FETCHED" != "1" ]; then
     step "4/7 Preparing the Switch runtime"
@@ -462,13 +499,13 @@ else
 fi
 
 step "7/7 Making the SD card folder"
-D=$OUT/sd/switch/sm3dl
+D=$OUT/sd/$STARBOARD_SD_DIR
 mkdir -p "$D/game/exefs" "$D/config" "$D/savedata" "$D/logs" "$D/shadercache"
-install -m 0644 "$BUILT_NRO" "$D/sm3dl.nro"
+install -m 0644 "$BUILT_NRO" "$D/$STARBOARD_NRO_NAME"
 if [ -n "$BUILT_PLUGIN" ]; then
-  install -m 0644 "$BUILT_PLUGIN" "$D/game/sm3dl_title_aot.so"
+  install -m 0644 "$BUILT_PLUGIN" "$D/game/$STARBOARD_PLUGIN_NAME"
 else
-  rm -f "$D/game/sm3dl_title_aot.so"
+  rm -f "$D/game/$STARBOARD_PLUGIN_NAME"
 fi
 # The version (also in the Homebrew Menu); the game writes it into boot-status.txt, which bug reports carry.
 printf '%s\n' "$VERSION" > "$D/version.txt"
@@ -503,11 +540,11 @@ cp -f "$W/game/exefs/"* "$D/game/exefs/"
 if [ -n "$KIT_TOOLS" ]; then
   ( cd "$D/game" && "$KIT_TOOLS" process-manifest --relative-paths \
       --exheader exheader.bin --code-bin code.bin --romfs-image romfs.bin \
-      --exefs-dir exefs --output sm3dl_native_process_manifest.json > /dev/null )
+      --exefs-dir exefs --output "$STARBOARD_MANIFEST_NAME" > /dev/null )
 else
   ( cd "$D/game" && python3 -E -s "$A32/build_process_manifest.py" --exheader exheader.bin --code-bin code.bin \
-      --romfs-image romfs.bin --exefs-dir exefs --output sm3dl_native_process_manifest.json > /dev/null )
-  python3 -I - "$D/game/sm3dl_native_process_manifest.json" <<'PY'
+      --romfs-image romfs.bin --exefs-dir exefs --output "$STARBOARD_MANIFEST_NAME" > /dev/null )
+  python3 -I - "$D/game/$STARBOARD_MANIFEST_NAME" <<'PY'
 import json, sys
 path = sys.argv[1]
 m = json.load(open(path)); s = m["source"]
@@ -521,8 +558,14 @@ install -m 0644 "$REPO/runtime/three_ds_recomp/src/fast/shaders/opengl/default.s
 ( cd "$R" && cmake -E tar cf resources.o2r --format=zip shaders ) && install -m 0644 "$R/resources.o2r" "$D/resources.o2r"
 rm -rf "$R"
 # Default settings, only where the card has none (a second build keeps the player's choices).
-for f in "$REPO/kit/config-defaults/"*; do
+CONFIG_DEFAULTS_DIR=${STARBOARD_CONFIG_DEFAULTS_DIR:-$REPO/kit/config-defaults}
+for f in "$CONFIG_DEFAULTS_DIR/"*; do
+  [ -e "$f" ] || continue
   [ -e "$D/config/$(basename "$f")" ] || install -m 0644 "$f" "$D/config/"
 done
 OUT_DISPLAY=${HOST_OUT_DISPLAY:-$OUT}
-step "Done in $(fmt_elapsed): copy $OUT_DISPLAY/sd/switch to your SD card's switch folder"
+if type sb_ok >/dev/null 2>&1; then
+  sb_ok "Done in $(fmt_elapsed)" "Copy $OUT_DISPLAY/sd/switch to your SD card's switch folder"
+else
+  step "Done in $(fmt_elapsed): copy $OUT_DISPLAY/sd/switch to your SD card's switch folder"
+fi

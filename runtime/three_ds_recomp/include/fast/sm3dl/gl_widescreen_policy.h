@@ -1,6 +1,9 @@
 #pragma once
 
 #include "fast/sm3dl/scene_presentation_policy.h"
+#if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -42,7 +45,7 @@ namespace Fast::Sm3dl {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
         constexpr bool kConsoleDefault = true;
-        std::ifstream file("sdmc:/switch/sm3dl/config/widescreen");
+        std::ifstream file(Fast::Deko3d::SwitchPath("config/widescreen"));
         std::string text;
         if (!file || !std::getline(file, text))
             return kConsoleDefault;

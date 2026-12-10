@@ -8,6 +8,10 @@
 #include <string>
 #include <vector>
 
+#if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d.h"
+#endif
+
 namespace Fast::Sm3dl {
 
 // PICA ETC1 (format 12) and ETC1A4 (format 13) re-laid as standard ETC1
@@ -88,7 +92,7 @@ inline bool TranscodePicaEtc1ToEtc2(std::span<const uint8_t> bytes,
 inline bool PicaEtc2UploadEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/gl_etc2");
+        std::ifstream file(Fast::Deko3d::SwitchPath("config/gl_etc2"));
         std::string text;
         if (!file || !std::getline(file, text)) {
             return false;

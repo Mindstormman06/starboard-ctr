@@ -27,6 +27,8 @@
 #include "sm3dl_product_info.h"
 #include "sm3dl_native_a32_window.h"
 #include "sm3dl_switch_loading_screen.h"
+#include "sm3dl_title_hooks.h"
+#include "fast/backends/gfx_deko3d.h"
 #if defined(SM3DL_REQUIRE_WHOLE_AOT_PLUGIN_V2)
 #include "sm3dl_native_direct_aot.h"
 #include "sm3dl_title_plugin_loader.h"
@@ -47,17 +49,15 @@ void PlaceSwitchMainThread(); // sm3dl_switch_threads.cpp
 namespace {
 
 #if defined(__SWITCH__)
-constexpr const char* kSwitchBootStatusPath =
-    "sdmc:/switch/sm3dl/boot-status.txt";
-
 void WriteSwitchBootStatus(const char* status, const std::string& detail = {}) {
-    std::ofstream stream(kSwitchBootStatusPath, std::ios::trunc);
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+    std::ofstream stream(titleId.SwitchPath("boot-status.txt"), std::ios::trunc);
     if (!stream) {
         return;
     }
     // The build's version, written by the kit next to the program (bug reports carry this file).
-    static const std::string version = [] {
-        std::ifstream file("sdmc:/switch/sm3dl/version.txt");
+    static const std::string version = [&titleId] {
+        std::ifstream file(titleId.SwitchPath("version.txt"));
         std::string line;
         std::getline(file, line);
         while (!line.empty() && line.back() == '\r') {
@@ -174,9 +174,12 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+    Sm3dlNativeGame::RegisterSm3dlTitleHooks();
+    Fast::Deko3d::SetSwitchRootDir(StarboardCtr::GetTitleHooks().Identity.SwitchRootDir);
 #if defined(__SWITCH__)
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
     const bool switchInteractiveLaunch =
-        argc <= 1 && !std::ifstream("sdmc:/switch/sm3dl/config/extra_args.txt").good();
+        argc <= 1 && !std::ifstream(titleId.SwitchConfigPath("extra_args.txt")).good();
 #endif
     try {
 #if defined(__ANDROID__)
@@ -208,20 +211,19 @@ int main(int argc, char** argv) {
 #if defined(SM3DL_ENABLE_SWITCH_UPDATER)
         Sm3dlNativeGame::SettingsMenuRuntime::SetSelfNroPath(argc > 0 ? argv[0] : nullptr);
 #endif
-        for (const char* dir : {"sdmc:/switch/sm3dl/logs", "sdmc:/switch/sm3dl/config",
-                                "sdmc:/switch/sm3dl/savedata", "sdmc:/switch/sm3dl/shadercache"}) {
+        for (const char* sub : {"logs", "config", "savedata", "shadercache"}) {
             std::error_code dirError;
-            std::filesystem::create_directories(dir, dirError);
+            std::filesystem::create_directories(titleId.SwitchPath(sub), dirError);
         }
         // The logs that every run appends to stay bounded on the card: one
         // over 8 MiB becomes NAME.old.txt (the previous old one is removed),
         // so each takes at most about twice that (public testers play for
         // weeks; the owner's card had a 14 MB perf.txt after ten runs).
         for (const char* name : {"perf", "hitches", "spikes", "guest_spikes"}) {
-            const std::string path = std::string("sdmc:/switch/sm3dl/logs/") + name + ".txt";
+            const std::string path = titleId.SwitchLogPath(std::string(name) + ".txt");
             struct stat info{};
             if (stat(path.c_str(), &info) == 0 && info.st_size > (8 << 20)) {
-                const std::string old = std::string("sdmc:/switch/sm3dl/logs/") + name + ".old.txt";
+                const std::string old = titleId.SwitchLogPath(std::string(name) + ".old.txt");
                 std::remove(old.c_str());
                 std::rename(path.c_str(), old.c_str());
             }
@@ -232,8 +234,9 @@ int main(int argc, char** argv) {
         // Open with O_SYNC so libnx's fsdev_write calls fsFileFlush after every
         // write(): without O_SYNC, lines written after the last periodic fsync
         // are lost when the process aborts or is closed from the HOME menu.
-        if (std::ifstream("sdmc:/switch/sm3dl/config/stderr_log")) {
-            const int logFd = open("sdmc:/switch/sm3dl/logs/stderr.log",
+        if (std::ifstream(titleId.SwitchConfigPath("stderr_log"))) {
+            const std::string stderrLogPath = titleId.SwitchLogPath("stderr.log");
+            const int logFd = open(stderrLogPath.c_str(),
                                    O_WRONLY | O_CREAT | O_TRUNC | O_SYNC, 0644);
             if (logFd >= 0) {
                 std::fflush(stderr);
@@ -260,7 +263,7 @@ int main(int argc, char** argv) {
         // Refuse low-memory Album applet mode with an on-screen explanation
         // instead of crashing out of memory mid-boot. Title override (hold R
         // while launching any game) and emulators report Application mode.
-        if (!std::ifstream("sdmc:/switch/sm3dl/config/allow_applet_mode").good() &&
+        if (!std::ifstream(titleId.SwitchConfigPath("allow_applet_mode")).good() &&
             Sm3dlNativeGame::IsSwitchAppletMode()) {
             std::fprintf(stderr, "SM3DL_APPLET_MODE refused (type=%d); title override required\n",
                          static_cast<int>(appletGetAppletType()));
@@ -278,7 +281,7 @@ int main(int argc, char** argv) {
         // config/exception_selftest (B46, off by default): throw and catch
         // once on the main thread and once on a worker thread and log one line
         // to stderr so the Switch build's unwinding can be verified on demand.
-        if (std::ifstream("sdmc:/switch/sm3dl/config/exception_selftest")) {
+        if (std::ifstream(titleId.SwitchConfigPath("exception_selftest"))) {
             const auto selfTest = Sm3dlNativeGame::RunExceptionSelfTest();
             std::fprintf(stderr,
                          "SM3DL_EXCEPTION_SELFTEST %s main=%d(dtors=%d) thread=%d(dtors=%d)\n",
@@ -294,7 +297,7 @@ int main(int argc, char** argv) {
         // default (less battery use and heat).
         {
             bool raise = true;
-            if (std::ifstream file("sdmc:/switch/sm3dl/config/apm_perf"); file) {
+            if (std::ifstream file(titleId.SwitchConfigPath("apm_perf")); file) {
                 std::string text;
                 std::getline(file, text);
                 raise = text.empty() || text[0] != '0';
@@ -321,7 +324,7 @@ int main(int argc, char** argv) {
             const Result query = appletIsGamePlayRecordingSupported(&supported);
             Result init = 0;
             Result state = 0;
-            const bool wanted = std::ifstream("sdmc:/switch/sm3dl/config/video_capture").good();
+            const bool wanted = std::ifstream(titleId.SwitchConfigPath("video_capture")).good();
             if (wanted) {
                 init = appletInitializeGamePlayRecording();
                 if (R_SUCCEEDED(init)) {
@@ -336,7 +339,8 @@ int main(int argc, char** argv) {
         Sm3dlNativeGame::Sm3dlWholeAotGcovInitialize();
         // A Mesa built with its Horizon disk cache (see docs) stores compiled
         // GLSL and nvc0 code here; the stock devkitPro Mesa ignores these.
-        setenv("MESA_SHADER_CACHE_DIR", "sdmc:/switch/sm3dl/mesacache", 0);
+        const std::string mesaCacheDir = titleId.SwitchPath("mesacache");
+        setenv("MESA_SHADER_CACHE_DIR", mesaCacheDir.c_str(), 0);
         setenv("MESA_GLSL_CACHE_MAX_SIZE", "128M", 0);
         // SDL's positional face-button convention is useful for portable PC
         // layouts, but the Switch build should follow the labels printed on
@@ -344,22 +348,26 @@ int main(int argc, char** argv) {
         SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "1");
         launch.ControlConfig = Sm3dlNativeGame::NativeControlPreset(
             Sm3dlNativeGame::NativeControlProfile::Controller);
+        std::string defaultProcessManifest = titleId.SwitchProcessManifestPath();
+        std::string defaultResourceRoot = titleId.SwitchPath("resources.o2r");
+        std::string defaultSaveData = titleId.SwitchPath("savedata");
+        std::string defaultUiProfile(titleId.UiProfile);
+        std::string defaultControlsConfig =
+            titleId.SwitchConfigPath(titleId.ControlsConfigFilename);
         std::array<char*, 17> homebrewArguments{
             argc > 0 ? argv[0] : const_cast<char*>("sm3dl_native_game.nro"),
             const_cast<char*>("--a32-process-manifest"),
-            const_cast<char*>(
-                "sdmc:/switch/sm3dl/game/sm3dl_native_process_manifest.json"),
+            defaultProcessManifest.data(),
             const_cast<char*>("--resource-root"),
-            const_cast<char*>("sdmc:/switch/sm3dl/resources.o2r"),
+            defaultResourceRoot.data(),
             const_cast<char*>("--renderer"),
             const_cast<char*>("opengl"),
             const_cast<char*>("--save-data"),
-            const_cast<char*>("sdmc:/switch/sm3dl/savedata"),
+            defaultSaveData.data(),
             const_cast<char*>("--ui-profile"),
-            const_cast<char*>("sm3dl"),
+            defaultUiProfile.data(),
             const_cast<char*>("--controls-config"),
-            const_cast<char*>(
-                "sdmc:/switch/sm3dl/config/sm3dl_controls.json"),
+            defaultControlsConfig.data(),
             const_cast<char*>("--gameplay-timing"),
             const_cast<char*>("native30_no_interpolation"),
             const_cast<char*>("--presentation-rate"),
@@ -371,7 +379,7 @@ int main(int argc, char** argv) {
         // config/resolution_scale.
         // On without the file since 2026-12-08 (B56: the program's defaults are the kit's); 0 turns it off.
         bool fps60 = true;
-        if (std::ifstream fpsFile("sdmc:/switch/sm3dl/config/fps60"); fpsFile) {
+        if (std::ifstream fpsFile(titleId.SwitchConfigPath("fps60")); fpsFile) {
             std::string fpsText;
             std::getline(fpsFile, fpsText);
             fps60 = fpsText.empty() || fpsText[0] != '0';
@@ -390,14 +398,14 @@ int main(int argc, char** argv) {
         if (argc <= 1) {
             // Friendly early check for the most common SD card copy mistake.
             if (switchInteractiveLaunch &&
-                (!std::ifstream("sdmc:/switch/sm3dl/game/sm3dl_native_process_manifest.json").good() ||
-                 !std::ifstream("sdmc:/switch/sm3dl/resources.o2r").good())) {
+                (!std::ifstream(defaultProcessManifest).good() ||
+                 !std::ifstream(defaultResourceRoot).good())) {
                 throw std::runtime_error(
-                    "Missing game files in sdmc:/switch/sm3dl/. Copy the entire out/sd/switch "
-                    "folder from the build kit onto your SD card.");
+                    std::string("Missing game files in ") + std::string(titleId.SwitchRootDir) +
+                    "/. Copy the entire out/sd/switch folder from the build kit onto your SD card.");
             }
             extendedArguments.assign(homebrewArguments.begin(), homebrewArguments.end());
-            if (std::ifstream extra("sdmc:/switch/sm3dl/config/extra_args.txt"); extra) {
+            if (std::ifstream extra(titleId.SwitchConfigPath("extra_args.txt")); extra) {
                 std::string line;
                 while (std::getline(extra, line)) {
                     while (!line.empty() && (line.back() == '\r' || line.back() == ' '))

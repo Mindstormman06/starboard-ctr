@@ -96,6 +96,16 @@ void TestRendererConfigSelection() {
   Require(Deko3dRendererConfigSelects("\nopengl"), "an empty first line = deko3d");
   // Fora do Switch nunca seleciona (o arquivo nem é lido).
   Require(!Fast::Deko3dRendererSelected(), "host: GL sempre");
+
+  // Multi-title Switch root directory hook (starboard-ctr).
+  const std::string savedRoot(Fast::Deko3d::SwitchRootDir());
+  Require(savedRoot == "sdmc:/switch/sm3dl", "default Switch root is sm3dl");
+  Require(Fast::Deko3d::SwitchPath("logs/deko3d.txt") == "sdmc:/switch/sm3dl/logs/deko3d.txt",
+          "SwitchPath joins default root");
+  Fast::Deko3d::SetSwitchRootDir("sdmc:/switch/demo3ds");
+  Require(Fast::Deko3d::SwitchPath("config/renderer") == "sdmc:/switch/demo3ds/config/renderer",
+          "SetSwitchRootDir updates SwitchPath");
+  Fast::Deko3d::SetSwitchRootDir(savedRoot);
 }
 
 void Put32(std::vector<uint8_t> &bytes, size_t at, uint32_t value) {

@@ -7,6 +7,16 @@
 set -euo pipefail
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(dirname "$KIT")
+STARBOARD_TITLE_NAME=${STARBOARD_TITLE_NAME:-Super Mario 3D Land}
+STARBOARD_TITLE_SLUG=${STARBOARD_TITLE_SLUG:-sm3dl}
+STARBOARD_SD_DIR=${STARBOARD_SD_DIR:-switch/$STARBOARD_TITLE_SLUG}
+STARBOARD_NRO_NAME=${STARBOARD_NRO_NAME:-$STARBOARD_TITLE_SLUG.nro}
+STARBOARD_PLUGIN_NAME=${STARBOARD_PLUGIN_NAME:-${STARBOARD_TITLE_SLUG}_title_aot.so}
+STARBOARD_MANIFEST_NAME=${STARBOARD_MANIFEST_NAME:-${STARBOARD_TITLE_SLUG}_native_process_manifest.json}
+if [ -f "$KIT/ui.sh" ]; then
+  # shellcheck source=kit/ui.sh
+  . "$KIT/ui.sh"
+fi
 # Portable absolute path helper (works on Linux, macOS BSD, and WSL2 without GNU realpath -m).
 abs_existing() {
   local target=$1
@@ -29,7 +39,10 @@ abs_existing() {
 if [ $# -ge 1 ]; then
   DUMP_ARG=$1
 elif [ -t 0 ]; then
-  printf 'Drop your decrypted dump (.3ds, .cci, .cia, .cxi, or folder) here and press Enter: '
+  if type sb_banner >/dev/null 2>&1; then
+    sb_banner "$STARBOARD_TITLE_NAME" "Switch Build Kit (runs locally; nothing is uploaded)"
+  fi
+  printf '\n  Drop your decrypted dump (.3ds, .cci, .cia, .cxi, or folder) here and press Enter: '
   IFS= read -r DUMP_ARG || exit 2
   # Trim surrounding whitespace and quotes/escapes added by terminal drag-and-drop.
   DUMP_ARG=$(printf '%s' "$DUMP_ARG" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
@@ -49,25 +62,28 @@ else
   echo "usage: kit/build.sh DUMP [OUT_DIR]" >&2
   exit 2
 fi
-[ -e "$DUMP_ARG" ] || { echo "no such file or folder: $DUMP_ARG" >&2; exit 2; }
+[ -e "$DUMP_ARG" ] || { sb_err "no such file or folder: $DUMP_ARG"; exit 2; }
 DUMP=$(abs_existing "$DUMP_ARG")
+if [ $# -ge 1 ] && type sb_banner >/dev/null 2>&1; then
+  sb_banner "$STARBOARD_TITLE_NAME" "Switch Build Kit (runs locally; nothing is uploaded)"
+fi
 
 # Quick host-side pre-flight check before downloading/building the 1 GB container image.
 if [ -f "$DUMP" ]; then
   case "$DUMP" in
     *.[zZ][iI][pP]|*.7[zZ]|*.[rR][aA][rR]|*.[gG][zZ]|*.[tT][aA][rR]|*.[xX][zZ])
-      echo "$(basename "$DUMP") is a compressed archive; extract it first (the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder)" >&2
+      sb_err "$(basename "$DUMP") is a compressed archive; extract it first (the kit needs a decrypted .3ds, .cci, .cia, .cxi, or folder)"
       exit 2 ;;
   esac
 elif [ -d "$DUMP" ]; then
   for _req in code.bin exheader.bin romfs.bin; do
     if [ ! -f "$DUMP/$_req" ]; then
-      echo "$DUMP has no $_req" >&2
+      sb_err "$DUMP has no $_req"
       exit 2
     fi
   done
   if [ ! -d "$DUMP/exefs" ]; then
-    echo "$DUMP has no exefs/ folder" >&2
+    sb_err "$DUMP has no exefs/ folder"
     exit 2
   fi
 fi
@@ -111,23 +127,23 @@ pick_engine() {
 }
 if [ -n "${CONTAINER_ENGINE:-}" ]; then
   if ! command -v "$CONTAINER_ENGINE" > /dev/null 2>&1; then
-    echo "CONTAINER_ENGINE=$CONTAINER_ENGINE is not installed" >&2
+    sb_err "CONTAINER_ENGINE=$CONTAINER_ENGINE is not installed"
     exit 2
   fi
   if ! pick_engine "$CONTAINER_ENGINE"; then
-    echo "$CONTAINER_ENGINE is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+    sb_err "$CONTAINER_ENGINE is installed, but its daemon/machine is not running; start it first (see kit/README.md)"
     exit 2
   fi
 else
   if ! pick_engine podman && ! pick_engine docker; then
     if command -v podman > /dev/null 2>&1; then
-      echo "podman is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+      sb_err "podman is installed, but its daemon/machine is not running; start it first (see kit/README.md)"
       exit 2
     elif command -v docker > /dev/null 2>&1; then
-      echo "docker is installed, but its daemon/machine is not running; start it first (see kit/README.md)" >&2
+      sb_err "docker is installed, but its daemon/machine is not running; start it first (see kit/README.md)"
       exit 2
     else
-      echo "the kit needs podman or docker (see kit/README.md)" >&2
+      sb_err "the kit needs podman or docker (see kit/README.md)"
       exit 2
     fi
   fi
@@ -143,7 +159,7 @@ IMAGE=${IMAGE:-sm3dl-kit:2-$KIT_HASH}
 MIN_FREE_GB=${KIT_MIN_FREE_GB:-8}
 free_gb=$(df -Pk "$OUT" | awk 'NR==2{for(i=1;i<=NF;i++)if($i~/%$/){print int($(i-1)/1048576);exit}}')
 if [ "${free_gb:-0}" -lt "$MIN_FREE_GB" ]; then
-  echo "only ${free_gb} GB free where the output goes ($OUT); the kit needs about ${MIN_FREE_GB} GB" >&2; exit 2
+  sb_err "only ${free_gb} GB free where the output goes ($OUT); the kit needs about ${MIN_FREE_GB} GB"; exit 2
 fi
 # Parallel jobs: one per thread, but at most one per 1.5 GB of available memory (the largest
 # translated pieces need about that much to compile).
@@ -162,10 +178,10 @@ if [ -z "${JOBS:-}" ]; then
   by_mem=$(( mem_mb / 1536 )); [ "$by_mem" -lt 1 ] && by_mem=1
   [ "${threads:-0}" -lt 1 ] && threads=1
   JOBS=$(( threads < by_mem ? threads : by_mem ))
-  echo "Using $JOBS parallel jobs ($threads threads, $((mem_mb / 1024)) GB memory available; JOBS=N to change)."
+  sb_info "Using $JOBS parallel jobs ($threads threads, $((mem_mb / 1024)) GB memory available; JOBS=N to change)."
   if [ "${mem_mb:-0}" -lt 3584 ]; then
-    echo "Warning: only $((mem_mb / 1024)) GB of memory available; compiling the largest game pieces can run out of memory." >&2
-    echo "         Raise your Docker/Podman VM memory to at least 6-8 GB if the build is killed (see kit/README.md)." >&2
+    sb_warn "only $((mem_mb / 1024)) GB of memory available; compiling the largest game pieces can run out of memory."
+    sb_warn "Raise your Docker/Podman VM memory to at least 6-8 GB if the build is killed (see kit/README.md)."
   fi
 fi
 PLAT_ARGS=()
@@ -187,7 +203,7 @@ case "$(uname -m 2>/dev/null || echo x86_64)" in
     ;;
 esac
 if [ "${REBUILD_IMAGE:-0}" = "1" ] || ! "$C" image inspect "$IMAGE" > /dev/null 2>&1; then
-  echo "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
+  sb_info "Preparing the build container (the first time this downloads devkitPro's toolchain, about 1 GB)..."
   if [ "${KIT_QUIET_BUILD:-0}" = "1" ]; then
     $C build ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} ${IMAGE_BUILD_ARGS[@]+"${IMAGE_BUILD_ARGS[@]}"} -q -f "$KIT/Containerfile" -t "$IMAGE" "$KIT" > /dev/null
   else
@@ -229,6 +245,41 @@ if [ -n "${SWITCH_RELEASE_MANIFEST:-}" ]; then
   SWITCH_MAN_ABS=$(abs_existing "$SWITCH_RELEASE_MANIFEST")
   EXTRA_ARGS+=(-v "$SWITCH_MAN_ABS:/switch-release.json:ro" -e SWITCH_RELEASE_MANIFEST=/switch-release.json)
 fi
+HOST_GAME_CONFIG=""
+if [ -n "${STARBOARD_GAME_CONFIG:-}" ]; then
+  [ -f "$STARBOARD_GAME_CONFIG" ] || { sb_err "no such game config file: $STARBOARD_GAME_CONFIG"; exit 2; }
+  HOST_GAME_CONFIG=$(abs_existing "$STARBOARD_GAME_CONFIG")
+  EXTRA_ARGS+=(-v "$HOST_GAME_CONFIG:/game-config.json:ro" -e STARBOARD_GAME_CONFIG=/game-config.json)
+fi
+HOST_SUPPORTED_JSON="$KIT/supported.json"
+if [ -n "${STARBOARD_SUPPORTED_JSON:-}" ]; then
+  [ -f "$STARBOARD_SUPPORTED_JSON" ] || { sb_err "no such supported.json file: $STARBOARD_SUPPORTED_JSON"; exit 2; }
+  HOST_SUPPORTED_JSON=$(abs_existing "$STARBOARD_SUPPORTED_JSON")
+  EXTRA_ARGS+=(-v "$HOST_SUPPORTED_JSON:/supported.json:ro" -e STARBOARD_SUPPORTED_JSON=/supported.json)
+fi
+if [ -n "${STARBOARD_CONFIG_DEFAULTS_DIR:-}" ]; then
+  [ -d "$STARBOARD_CONFIG_DEFAULTS_DIR" ] || { sb_err "no such config-defaults folder: $STARBOARD_CONFIG_DEFAULTS_DIR"; exit 2; }
+  HOST_CFG_DEFAULTS=$(abs_existing "$STARBOARD_CONFIG_DEFAULTS_DIR")
+  EXTRA_ARGS+=(-v "$HOST_CFG_DEFAULTS:/config-defaults:ro" -e STARBOARD_CONFIG_DEFAULTS_DIR=/config-defaults)
+fi
+if [ "$STARBOARD_TITLE_NAME" != "Super Mario 3D Land" ]; then
+  EXTRA_ARGS+=(-e "STARBOARD_TITLE_NAME=$STARBOARD_TITLE_NAME")
+fi
+if [ "$STARBOARD_TITLE_SLUG" != "sm3dl" ]; then
+  EXTRA_ARGS+=(-e "STARBOARD_TITLE_SLUG=$STARBOARD_TITLE_SLUG")
+fi
+if [ "$STARBOARD_SD_DIR" != "switch/sm3dl" ]; then
+  EXTRA_ARGS+=(-e "STARBOARD_SD_DIR=$STARBOARD_SD_DIR")
+fi
+if [ "$STARBOARD_NRO_NAME" != "sm3dl.nro" ]; then
+  EXTRA_ARGS+=(-e "STARBOARD_NRO_NAME=$STARBOARD_NRO_NAME")
+fi
+if [ "$STARBOARD_PLUGIN_NAME" != "sm3dl_title_aot.so" ]; then
+  EXTRA_ARGS+=(-e "STARBOARD_PLUGIN_NAME=$STARBOARD_PLUGIN_NAME")
+fi
+if [ "$STARBOARD_MANIFEST_NAME" != "sm3dl_native_process_manifest.json" ]; then
+  EXTRA_ARGS+=(-e "STARBOARD_MANIFEST_NAME=$STARBOARD_MANIFEST_NAME")
+fi
 # Host-native Rust AOT acceleration (Mac mini M4 Pro arm64 / native Linux):
 # When a runnable native sm3dl-aot-gen binary is present on the host (or cargo is installed
 # to build it once in ~12 s), compile directly on all native host cores (zero Rosetta 2
@@ -256,7 +307,7 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && \
     fi
   done
   if [ -z "$_host_aot_bin" ] && [ -f "$_rust_ws/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
-    echo "Building native Rust AOT compiler once on host (cargo build --release)..."
+    sb_info "Building native Rust AOT compiler once on host (cargo build --release)..."
     if cargo build --release --quiet --manifest-path "$_rust_ws/Cargo.toml" \
          --bin sm3dl-aot-gen --bin starboard-kit-tools; then
       [ -x "$_rust_ws/target/release/sm3dl-aot-gen" ] && _host_aot_bin="$_rust_ws/target/release/sm3dl-aot-gen"
@@ -275,8 +326,8 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && \
       _host_exh="$OUT/.work/game/exheader.bin"
     elif [ -n "${_host_kit_tools:-}" ] && [ -f "$DUMP" ]; then
       mkdir -p "$OUT/.work/game"
-      echo "Extracting dump natively on host via starboard-kit-tools..."
-      if "$_host_kit_tools" extract-dump --supported "$KIT/supported.json" "$DUMP" "$OUT/.work/game"; then
+      sb_info "Extracting dump natively on host via starboard-kit-tools..."
+      if "$_host_kit_tools" extract-dump --supported "$HOST_SUPPORTED_JSON" "$DUMP" "$OUT/.work/game"; then
         if [ -f "$OUT/.work/game/code.bin" ] && [ -f "$OUT/.work/game/exheader.bin" ]; then
           _host_code="$OUT/.work/game/code.bin"
           _host_exh="$OUT/.work/game/exheader.bin"
@@ -288,8 +339,9 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && \
     _host_jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo "$JOBS")
     _host_aot_extra=()
     [ "$_want_sample_profile" = "1" ] && _host_aot_extra+=(--aot-sample-profile)
+    [ -n "$HOST_GAME_CONFIG" ] && _host_aot_extra+=(--game-config "$HOST_GAME_CONFIG")
     mkdir -p "$OUT/.work/cpp"
-    echo "Running host-native Rust AOT compiler ($_host_jobs native threads)..."
+    sb_info "Running host-native Rust AOT compiler ($_host_jobs native threads)..."
     if "$_host_aot_bin" --code "$_host_code" --exheader "$_host_exh" \
          --profile title --write-program-dir "$OUT/.work" \
          --shards "${WHOLE_AOT_SHARDS:-16}" --jobs "$_host_jobs" \
@@ -305,14 +357,25 @@ if [ "${HOST_RUST_AOT:-1}" != "0" ] && \
       # which translator binary made these shards, for logs/build-info.txt
       HOST_AOT_GEN_SHA256=$( { sha256sum "$_host_aot_bin" 2>/dev/null || shasum -a 256 "$_host_aot_bin"; } | awk '{print $1}')
     else
-      echo "Note: host-native Rust AOT pre-pass failed; falling back to container step." >&2
+      sb_note "host-native Rust AOT pre-pass failed; falling back to container step."
     fi
   fi
+fi
+
+COLOR_ARGS=(-e STARBOARD_BANNER_SHOWN=1)
+if [ -n "${NO_COLOR:-}" ]; then
+  COLOR_ARGS+=(-e "NO_COLOR=${NO_COLOR}")
+elif type sb_color_enabled_stdout >/dev/null 2>&1 && sb_color_enabled_stdout; then
+  COLOR_ARGS+=(-e FORCE_COLOR=1)
+  if [ -n "${COLORTERM:-}" ]; then COLOR_ARGS+=(-e "COLORTERM=${COLORTERM}"); fi
+  if [ -n "${TERM_PROGRAM:-}" ]; then COLOR_ARGS+=(-e "TERM_PROGRAM=${TERM_PROGRAM}"); fi
+  if [ -n "${LANG:-}" ]; then COLOR_ARGS+=(-e "LANG=${LANG}"); fi
 fi
 
 RUN_CMD=(
   "$C" run --rm ${PLAT_ARGS[@]+"${PLAT_ARGS[@]}"} $USERNS --security-opt label=disable
   -v "$REPO:/repo:ro" -v "$OUT:/out"
+  "${COLOR_ARGS[@]}"
   -e HOME="/out/.work/home"
   -e HOST_OUT_DISPLAY="$OUT"
   -e JOBS="$JOBS"
@@ -350,8 +413,7 @@ RUN_CMD=(
 if [ -n "${SEND_TO:-}" ]; then
   "${RUN_CMD[@]}"
   if [ "${PLUGIN_MODE:-0}" = "1" ]; then
-    echo "Note: SEND_TO transfers sm3dl.nro only. For a first-time PLUGIN_MODE=1 install, also copy"
-    echo "      $OUT/sd/switch/sm3dl/game/sm3dl_title_aot.so to sdmc:/switch/sm3dl/game/ on your SD card."
+    sb_note "SEND_TO transfers $STARBOARD_NRO_NAME only. For a first-time PLUGIN_MODE=1 install, also copy $OUT/sd/$STARBOARD_SD_DIR/game/$STARBOARD_PLUGIN_NAME to sdmc:/$STARBOARD_SD_DIR/game/ on your SD card."
   fi
   if [ "$SEND_TO" = "auto" ] || [ "$SEND_TO" = "1" ]; then
     exec bash "$KIT/send.sh" "$OUT"

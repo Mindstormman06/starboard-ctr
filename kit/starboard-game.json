@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "slug": "sm3dl",
+  "display_name": "Super Mario 3D Land",
+  "sd_dir": "switch/sm3dl",
+  "nro_name": "sm3dl.nro",
+  "plugin_name": "sm3dl_title_aot.so",
+  "process_manifest_name": "sm3dl_native_process_manifest.json",
+  "updater_manifest_url": "https://github.com/starboard-nx/sm3dl-switch/releases/latest/download/sm3dl-switch-release.json",
+  "supported_versions": [
+    {
+      "name": "Europe, v0 (CTR-P-AREP, title 0004000000053F00)",
+      "code_sha256": "e1d7e188ff88467df776c17cec45c44857fadf5b699944baa8cddcae7d939e64",
+      "exheader_sha256": "f5268dc8ded67760359a9290d835daa0b7b2ae07c318dfd3f7076a781083b229"
+    }
+  ],
+  "external_access": [
+    {
+      "name": "PicaCommandWriterWriteRegisterRange",
+      "address": "0x00307BD8",
+      "in_gpr_mask": "0x600F",
+      "out_gpr_mask": "0x0000",
+      "in_flags": false,
+      "out_flags": false,
+      "touches_vfp": false
+    },
+    {
+      "name": "Mtx3x4Multiply",
+      "address": "0x0036C174",
+      "in_gpr_mask": "0x4007",
+      "out_gpr_mask": "0x0006",
+      "in_flags": false,
+      "out_flags": false,
+      "touches_vfp": false
+    },
+    {
+      "name": "Mtx3x4CopyIfDistinct",
+      "address": "0x00372224",
+      "in_gpr_mask": "0x4003",
+      "out_gpr_mask": "0x0000",
+      "in_flags": false,
+      "out_flags": false,
+      "touches_vfp": false
+    },
+    {
+      "name": "AeabiF2ulz",
+      "address": "0x003A0D38",
+      "in_gpr_mask": "0x4001",
+      "out_gpr_mask": "0x0003",
+      "in_flags": false,
+      "out_flags": false,
+      "touches_vfp": false
+    }
+  ],
+  "excluded_literal_ranges": [
+    { "start": "0x003CC430", "len": 4 },
+    { "start": "0x004673BC", "len": 4 },
+    { "start": "0x00467688", "len": 4 },
+    { "start": "0x002F0404", "len": 4 },
+    { "start": "0x002F0410", "len": 4 },
+    { "start": "0x0044262C", "len": 4 },
+    { "start": "0x0044264C", "len": 4 },
+    { "start": "0x0042D9F0", "len": 4 }
+  ],
+  "default_config": {
+    "deko3d_swapchain_images": "4\n",
+    "fps60": "1\n",
+    "gpu_raw_copies": "1\n",
+    "gx_worker": "1\n",
+    "renderer": "deko3d\n",
+    "resolution_scale": "3\n",
+    "resolution_scale_docked": "4.5\n",
+    "shader_fast": "1\n",
+    "skip_right_eye": "1\n",
+    "video_capture": ""
+  }
+}

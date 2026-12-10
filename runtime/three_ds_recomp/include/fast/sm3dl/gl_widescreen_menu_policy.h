@@ -2,6 +2,9 @@
 
 #include "fast/sm3dl/gl_widescreen_policy.h"
 #include "fast/sm3dl/scene_presentation_policy.h"
+#if defined(__SWITCH__)
+#include "fast/backends/gfx_deko3d.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -48,7 +51,7 @@ namespace Fast::Sm3dl {
     static const bool enabled = [] {
         constexpr bool kDefault = true;
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/widescreen_menus");
+        std::ifstream file(Fast::Deko3d::SwitchPath("config/widescreen_menus"));
         std::string text;
         if (!file || !std::getline(file, text))
             return kDefault;
@@ -243,7 +246,7 @@ inline constexpr float kGlWidescreenAnisotropyTolerance = 0.03F;
     static const bool enabled = [] {
         constexpr bool kDefault = true;
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/widescreen_menu_corners");
+        std::ifstream file(Fast::Deko3d::SwitchPath("config/widescreen_menu_corners"));
         std::string text;
         if (!file || !std::getline(file, text))
             return kDefault;
@@ -334,7 +337,7 @@ inline constexpr std::int32_t kGlWidescreenCornerHeight = 40; // linhas
     static const bool enabled = [] {
         constexpr bool kDefault = true;
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/menu_nearest");
+        std::ifstream file(Fast::Deko3d::SwitchPath("config/menu_nearest"));
         std::string text;
         if (!file || !std::getline(file, text))
             return kDefault;
@@ -666,14 +669,14 @@ struct GlWidescreenDrawLogFacts {
 [[nodiscard]] inline const std::string& GlWidescreenMenusLogPath() {
     static const std::string path = []() -> std::string {
 #if defined(__SWITCH__)
-        std::ifstream file("sdmc:/switch/sm3dl/config/widescreen_menus_log");
+        std::ifstream file(Fast::Deko3d::SwitchPath("config/widescreen_menus_log"));
         if (!file)
             return {};
         std::string text;
         std::getline(file, text);
         if (!ParseGlWidescreenSetting(text, true))
             return {};
-        return "sdmc:/switch/sm3dl/logs/widescreen_menus.txt";
+        return Fast::Deko3d::SwitchPath("logs/widescreen_menus.txt");
 #else
         const char* value = std::getenv("SM3DL_GL_WIDESCREEN_MENUS_LOG");
         return value == nullptr ? std::string{} : std::string(value);

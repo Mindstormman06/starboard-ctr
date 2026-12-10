@@ -3,6 +3,7 @@
 #include "sm3dl_native_pica_draw_state.h"
 #include "pica_vertex_program_cpu.h"
 #include "fast/backends/pica_ab_cycle.h"
+#include "starboard_title_hooks.h"
 
 #include <algorithm>
 #include <bit>
@@ -727,7 +728,7 @@ namespace {
 bool FadeCaptureConfigured() {
     static const bool configured = [] {
 #if defined(__SWITCH__)
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/fade_capture", "rb")) {
+        if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("fade_capture").c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first != '0';
@@ -747,7 +748,7 @@ bool FadeCaptureConfigured() {
 bool FlatRowsConfigured() {
     static const bool configured = [] {
 #if defined(__SWITCH__)
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/interp_flat", "rb")) {
+        if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("interp_flat").c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first != '0';
@@ -768,7 +769,7 @@ namespace {
 // unset: off, so the picture gates keep the title as it was).
 float TitleParallaxConfigured() {
 #if defined(__SWITCH__)
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/title_parallax", "rb")) {
+    if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("title_parallax").c_str(), "rb")) {
         char text[16] = {};
         const size_t length = std::fread(text, 1U, sizeof(text) - 1U, file);
         std::fclose(file);
@@ -1180,7 +1181,7 @@ bool CtrSingleScreenComposer::SubmitDrawPacketSource(const Sm3dlPicaDrawPacketSo
 static bool FarSamplingEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/far_sampling", "rb")) {
+        if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("far_sampling").c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first != '0';
@@ -2615,7 +2616,7 @@ CtrSingleScreenComposer::NdcBounds CtrSingleScreenComposer::MeasureNdcUncached(
 static bool LowerFadeEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/lower_fade", "rb")) {
+        if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("lower_fade").c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first != '0';
@@ -2633,7 +2634,7 @@ static bool LowerFadeEnabled() {
 static bool MapFadeEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/map_fade", "rb")) {
+        if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("map_fade").c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first != '0';
@@ -2651,7 +2652,7 @@ static bool MapFadeEnabled() {
 static bool LowerIrisEnabled() {
     static const bool enabled = [] {
 #if defined(__SWITCH__)
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/lower_iris", "rb")) {
+        if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("lower_iris").c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first != '0';
@@ -2787,7 +2788,7 @@ float CtrSingleScreenComposer::LowerFadeFor(const CtrLowerScreenElement& element
 static bool FadeMemoEnabled() {
 #if defined(__SWITCH__)
     static const bool enabled = [] {
-        if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/fade_memo", "rb")) {
+        if (std::FILE* file = std::fopen(StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath("fade_memo").c_str(), "rb")) {
             const int first = std::fgetc(file);
             std::fclose(file);
             return first == EOF || first != '0';

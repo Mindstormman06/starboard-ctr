@@ -27,8 +27,12 @@ namespace Sm3dlNativeGame {
 
 #if defined(SM3DL_WHOLE_AOT_GCOV_GENERATE)
 
+#ifndef STARBOARD_SWITCH_ROOT_DIR
+#define STARBOARD_SWITCH_ROOT_DIR "sdmc:/switch/sm3dl"
+#endif
+
 #ifndef SM3DL_WHOLE_AOT_GCOV_DIR
-#define SM3DL_WHOLE_AOT_GCOV_DIR "sdmc:/switch/sm3dl/pgo"
+#define SM3DL_WHOLE_AOT_GCOV_DIR STARBOARD_SWITCH_ROOT_DIR "/pgo"
 #endif
 
 // Host frames between flushes (3 to 6 minutes of play); each flush stalls

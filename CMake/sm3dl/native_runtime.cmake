@@ -923,6 +923,13 @@ if (EXISTS "${_sm3dl_whole_aot_generated_header}" AND
                 if (SM3DL_AOT_GEN_BIN)
                     list(APPEND _sm3dl_aot_gen_candidates "${SM3DL_AOT_GEN_BIN}")
                 endif()
+                if (DEFINED STARBOARD_RECOMP_DIR AND STARBOARD_RECOMP_DIR)
+                    list(APPEND _sm3dl_aot_gen_candidates
+                        "${STARBOARD_RECOMP_DIR}/target/release/sm3dl-aot-gen"
+                        "${STARBOARD_RECOMP_DIR}/target/x86_64-unknown-linux-musl/release/sm3dl-aot-gen"
+                        "${STARBOARD_RECOMP_DIR}/target/aarch64-unknown-linux-musl/release/sm3dl-aot-gen"
+                    )
+                endif()
                 list(APPEND _sm3dl_aot_gen_candidates
                     "/opt/sm3dl-aot/sm3dl-aot-gen"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tools/sm3dl/native_a32_runtime/rust_aot/target/release/sm3dl-aot-gen"

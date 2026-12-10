@@ -23,7 +23,7 @@ sm3dl-switch-setup "/path/to/your game.3ds"    # or .cci, .cia, .cxi, or extract
 
 In about 1 second, it checks your dump locally, translates the game's executable directly to a
 native AArch64 Switch title plugin (`sm3dl_title_aot.so`), extracts `romfs.bin` and the Homebrew
-Menu icon, and writes `out/switch/sm3dl/` (pass `--out DIR` for a custom folder). Copy `out/switch`
+Menu icon, and writes `sd/switch/sm3dl/` (pass `--out DIR` for a custom folder). Copy `sd/switch`
 to the root of your Switch SD card (merging into `/switch/sm3dl/`) and launch from the Homebrew
 Menu using title override (hold **R** while starting a game).
 
@@ -85,12 +85,10 @@ or `$env:JOBS = "8"; kit\build.cmd ...` in PowerShell).
   in the emulator in World 3-2, the busiest level tested, on 2026-12-08; not yet on Switch hardware). The
   port's own part is downloaded already compiled; without it (`NO_PREBUILT=1`, or before a release
   has it) add the runtime's compile time (about a third of the old full build).
-- **Slower options (same game, compiled through GCC):** `WHOLE_AOT_ASM_MODE=cold` compiles the code
-  the profile's training run reached as C++ with profile-guided optimisation and assembles the rest
-  (about 10 minutes with 5 jobs on a laptop); `WHOLE_AOT_ASM_MODE=none` compiles all of it as C++
+- **Slower option (same game, compiled through GCC):** `WHOLE_AOT_ASM_MODE=none` compiles all of it as C++
   (about 3,300 CPU-seconds: 12 minutes with 5 jobs, roughly 15 with 4, 8 with 8, 5 with 16; with
-  `WHOLE_AOT_COLD_OPT_LEVEL=none` about 6,200 CPU-seconds, 20 minutes with 5 jobs). These two
-  download the profile archive. The kit runs one job per CPU thread but at most one per 1.5 GB of
+  `WHOLE_AOT_COLD_OPT_LEVEL=none` about 6,200 CPU-seconds, 20 minutes with 5 jobs). This option
+  downloads the profile archive. The kit runs one job per CPU thread but at most one per 1.5 GB of
   memory, so a machine with 8 GB of memory runs about 4 to 5 jobs whatever its number of threads.
 - **Updates:** the kit keeps its work folder (`out/.work`); a newer version of this repository
   recompiles only what changed, often a few minutes.
@@ -225,7 +223,7 @@ What the kit prints, and what to do:
   the `.3ds`, `.cci`, `.cia` or `.cxi` inside.
 - **"this copy of the game is ..., which is not supported yet"**: only the release named in
   `supported.json` works for now.
-- **"Could not download PGO profile archive"** (only with `WHOLE_AOT_ASM_MODE=cold` or `none`): check
+- **"Could not download PGO profile archive"** (only with `WHOLE_AOT_ASM_MODE=none`): check
   the internet connection and run the same command again; the kit keeps what it already did.
 - **"profile: made with GCC ..., but this toolchain has GCC ..."**: devkitPro updated its
   compiler after this version of the repository; get the newest version of the repository. With

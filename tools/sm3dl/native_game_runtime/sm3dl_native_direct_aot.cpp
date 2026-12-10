@@ -4,6 +4,7 @@
 #include "recomp/a32_runtime.h"
 #include "sm3dl_title_whole_aot_abi.h"
 #include "sm3dl_title_plugin_loader.h"
+#include "starboard_title_hooks.h"
 #include <stdexcept>
 #if defined(_WIN32)
 #include <windows.h>
@@ -51,7 +52,9 @@ HMODULE TitleModule() noexcept {
         wchar_t executable[32768];
         const DWORD length = GetModuleFileNameW(nullptr, executable, 32768);
         if (length == 0 || length == 32768) return nullptr;
-        path = std::filesystem::path(executable).parent_path() / L"sm3dl_title_aot.dll";
+        const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+        path = std::filesystem::path(executable).parent_path() /
+               std::string(titleId.WindowsPluginFilename);
       }
       return LoadLibraryExW(path.c_str(), nullptr,
           LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
@@ -69,8 +72,9 @@ void* TitleModule() noexcept {
     try {
       auto path = SelectedPlugin;
       if (path.empty()) {
+        const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
         path = std::filesystem::read_symlink("/proc/self/exe").parent_path() /
-               "sm3dl_title_aot.so";
+               std::string(titleId.PluginFilename);
       }
       return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     } catch (...) {
@@ -86,9 +90,10 @@ SwitchElfModule* TitleModule() noexcept {
   static SwitchElfModule* module = []() noexcept -> SwitchElfModule* {
     PluginQueried = true;
     try {
-      const std::string path = SelectedPlugin.empty()
-                                   ? std::string("sdmc:/switch/sm3dl/game/sm3dl_title_aot.so")
-                                   : SelectedPlugin.string();
+      const std::string path =
+          SelectedPlugin.empty()
+              ? StarboardCtr::GetTitleHooks().Identity.SwitchDefaultPluginPath()
+              : SelectedPlugin.string();
       auto* loaded = new (std::nothrow) SwitchElfModule();
       if (loaded == nullptr) {
         gSwitchPluginLoadError = "out of memory allocating SwitchElfModule";
@@ -180,7 +185,9 @@ const char *RustSampleLogPath() noexcept {
     return env;
   }
 #if defined(__SWITCH__)
-  return "sdmc:/switch/sm3dl/logs/aot_sample_profile.txt";
+  static const std::string path =
+      StarboardCtr::GetTitleHooks().Identity.SwitchLogPath("aot_sample_profile.txt");
+  return path.c_str();
 #else
   return "aot_sample_profile.txt";
 #endif

@@ -13,6 +13,7 @@
 #include "ship/Context.h"
 
 #include "sm3dl_native_frame_rate.h"
+#include "starboard_title_hooks.h"
 
 namespace {
 
@@ -108,10 +109,11 @@ void PrintSm3dlNativeGameUsage() {
 }
 
 bool ParseSm3dlNativeGameArgs(int argc, char** argv, Sm3dlNativeGameLaunch& launch) {
-    // Default window title (UTF-8).
-    launch.Host.ApplicationName = "Super Mario 3D Land";
-    launch.Host.ApplicationId = "sm3dl_native_game";
-    launch.Host.ConfigurationPath = "sm3dl_native_game.json";
+    // Default window title and identity from registered Starboard title hooks.
+    const auto& titleId = StarboardCtr::GetTitleHooks().Identity;
+    launch.Host.ApplicationName = std::string(titleId.DisplayName);
+    launch.Host.ApplicationId = std::string(titleId.AppId);
+    launch.Host.ConfigurationPath = std::string(titleId.ConfigFilename);
     launch.Host.BackendId = 2;
     bool gameplayTimingExplicit = false;
     bool simulationRateExplicit = false;

@@ -593,6 +593,13 @@ if (SM3DL_KIT_RUST_TOOLS)
     if (NOT _sm3dl_kt_err AND _sm3dl_kit_tools_rel)
         list(APPEND _sm3dl_kit_tools_candidates "${_sm3dl_prebuilt_dir}/${_sm3dl_kit_tools_rel}")
     endif()
+    if (DEFINED STARBOARD_RECOMP_DIR AND STARBOARD_RECOMP_DIR)
+        list(APPEND _sm3dl_kit_tools_candidates
+            "${STARBOARD_RECOMP_DIR}/target/x86_64-unknown-linux-musl/release/starboard-kit-tools"
+            "${STARBOARD_RECOMP_DIR}/target/aarch64-unknown-linux-musl/release/starboard-kit-tools"
+            "${STARBOARD_RECOMP_DIR}/target/release/starboard-kit-tools"
+        )
+    endif()
     list(APPEND _sm3dl_kit_tools_candidates
         "${_sm3dl_prebuilt_dir}/bin/starboard-kit-tools"
         "/opt/sm3dl-aot/starboard-kit-tools"

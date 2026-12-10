@@ -43,6 +43,53 @@ $env:KIT_ARG2 = $null
 
 $KitDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoDir = Split-Path -Parent $KitDir
+$TitleName = if ($env:STARBOARD_TITLE_NAME) { $env:STARBOARD_TITLE_NAME } else { "Super Mario 3D Land" }
+$TitleSlug = if ($env:STARBOARD_TITLE_SLUG) { $env:STARBOARD_TITLE_SLUG } else { "sm3dl" }
+$SdDirPosix = if ($env:STARBOARD_SD_DIR) { $env:STARBOARD_SD_DIR.Replace("\", "/").Trim("/") } else { "switch/$TitleSlug" }
+$SdDirRel = $SdDirPosix.Replace("/", "\")
+$NroName = if ($env:STARBOARD_NRO_NAME) { $env:STARBOARD_NRO_NAME } else { "$TitleSlug.nro" }
+$PluginName = if ($env:STARBOARD_PLUGIN_NAME) { $env:STARBOARD_PLUGIN_NAME } else { "${TitleSlug}_title_aot.so" }
+$SdSubdirPosix = if ($SdDirPosix.StartsWith("switch/")) { $SdDirPosix.Substring(7) } else { $SdDirPosix }
+
+# Starboard NX terminal theme (pure ASCII, PowerShell 5.1 compatible).
+function Write-StarboardRule {
+    if ($env:NO_COLOR -or [Console]::IsOutputRedirected) {
+        Write-Host "  --------------------------------------------------"
+        return
+    }
+    Write-Host "  " -NoNewline
+    Write-Host "------------------" -ForegroundColor Red -NoNewline
+    Write-Host "--------------" -ForegroundColor White -NoNewline
+    Write-Host "------------------" -ForegroundColor Cyan
+}
+
+function Write-StarboardBanner([string]$Product, [string]$Subtitle) {
+    if ($env:NO_COLOR -or [Console]::IsOutputRedirected) {
+        Write-Host ""
+        Write-Host "  *  STARBOARD [NX]  -  $Product"
+        Write-StarboardRule
+        if (-not [string]::IsNullOrWhiteSpace($Subtitle)) {
+            Write-Host "  $Subtitle"
+        }
+        return
+    }
+    Write-Host ""
+    Write-Host "  " -NoNewline
+    Write-Host "*" -ForegroundColor Yellow -NoNewline
+    Write-Host "  " -NoNewline
+    Write-Host "STARBOARD" -ForegroundColor White -NoNewline
+    Write-Host " [" -ForegroundColor DarkGray -NoNewline
+    Write-Host "N" -ForegroundColor Cyan -NoNewline
+    Write-Host "X" -ForegroundColor Red -NoNewline
+    Write-Host "]  -  " -ForegroundColor DarkGray -NoNewline
+    Write-Host $Product -ForegroundColor Cyan
+    Write-StarboardRule
+    if (-not [string]::IsNullOrWhiteSpace($Subtitle)) {
+        Write-Host "  $Subtitle" -ForegroundColor DarkGray
+    }
+}
+
+Write-StarboardBanner $TitleName "Switch Build Kit (runs locally; nothing is uploaded)"
 
 # Detect launch via File Explorer double-click or drag-and-drop onto build.cmd
 # so the window stays open at the end instead of closing before the user can read output.
@@ -412,10 +459,16 @@ if ($NeedBuild) {
 $RunArgs = @("run", "--rm") + $PlatArgs + @(
     "-v", "${RepoDir}:/repo:ro",
     "-v", "${OutFull}:/out",
+    "-e", "STARBOARD_BANNER_SHOWN=1",
     "-e", "HOME=/out/.work/home",
     "-e", "HOST_OUT_DISPLAY=$OutFull",
     "-e", "JOBS=$JobsVal"
 )
+if (-not [string]::IsNullOrEmpty($env:NO_COLOR)) {
+    $RunArgs += @("-e", "NO_COLOR=$($env:NO_COLOR)")
+} elseif (-not [Console]::IsOutputRedirected) {
+    $RunArgs += @("-e", "FORCE_COLOR=1")
+}
 
 if (Test-Path -LiteralPath $DumpPath -PathType Container) {
     $RunArgs += @("-v", "${DumpPath}:/dump:ro")
@@ -445,7 +498,13 @@ foreach ($VarName in @(
     "WHOLE_AOT_MAX_HOT_FUNCTIONS",
     "PLUGIN_MODE",
     "SWITCH_RELEASE_MANIFEST_URL",
-    "SWITCH_NRO_SHA256"
+    "SWITCH_NRO_SHA256",
+    "STARBOARD_TITLE_NAME",
+    "STARBOARD_TITLE_SLUG",
+    "STARBOARD_SD_DIR",
+    "STARBOARD_NRO_NAME",
+    "STARBOARD_PLUGIN_NAME",
+    "STARBOARD_MANIFEST_NAME"
 )) {
     $Val = [Environment]::GetEnvironmentVariable($VarName)
     if ($null -ne $Val -and $Val -ne "") {
@@ -498,6 +557,33 @@ if ($env:SWITCH_RELEASE_MANIFEST) {
     $RunArgs += @("-v", "${SwitchManFull}:/switch-release.json:ro", "-e", "SWITCH_RELEASE_MANIFEST=/switch-release.json")
 }
 
+if ($env:STARBOARD_GAME_CONFIG) {
+    if (-not (Test-Path -LiteralPath $env:STARBOARD_GAME_CONFIG -PathType Leaf)) {
+        [Console]::Error.WriteLine("No such game config file: $($env:STARBOARD_GAME_CONFIG)")
+        Exit-Kit 2
+    }
+    $GameCfgFull = (Resolve-Path -LiteralPath $env:STARBOARD_GAME_CONFIG).ProviderPath
+    $RunArgs += @("-v", "${GameCfgFull}:/game-config.json:ro", "-e", "STARBOARD_GAME_CONFIG=/game-config.json")
+}
+
+if ($env:STARBOARD_SUPPORTED_JSON) {
+    if (-not (Test-Path -LiteralPath $env:STARBOARD_SUPPORTED_JSON -PathType Leaf)) {
+        [Console]::Error.WriteLine("No such supported.json file: $($env:STARBOARD_SUPPORTED_JSON)")
+        Exit-Kit 2
+    }
+    $SupportedFull = (Resolve-Path -LiteralPath $env:STARBOARD_SUPPORTED_JSON).ProviderPath
+    $RunArgs += @("-v", "${SupportedFull}:/supported.json:ro", "-e", "STARBOARD_SUPPORTED_JSON=/supported.json")
+}
+
+if ($env:STARBOARD_CONFIG_DEFAULTS_DIR) {
+    if (-not (Test-Path -LiteralPath $env:STARBOARD_CONFIG_DEFAULTS_DIR -PathType Container)) {
+        [Console]::Error.WriteLine("No such config-defaults folder: $($env:STARBOARD_CONFIG_DEFAULTS_DIR)")
+        Exit-Kit 2
+    }
+    $CfgDefaultsFull = Trim-NonRootTrailingSlash ((Resolve-Path -LiteralPath $env:STARBOARD_CONFIG_DEFAULTS_DIR).ProviderPath)
+    $RunArgs += @("-v", "${CfgDefaultsFull}:/config-defaults:ro", "-e", "STARBOARD_CONFIG_DEFAULTS_DIR=/config-defaults")
+}
+
 $RunArgs += @($Image, "bash", "/repo/kit/inside.sh", $ContainerDump, "/out")
 
 $PrevEap = $ErrorActionPreference
@@ -507,21 +593,21 @@ $BuildExit = $LASTEXITCODE
 $ErrorActionPreference = $PrevEap
 
 if ($BuildExit -eq 0 -and $env:SEND_TO) {
-    $NroDir = Join-Path $OutFull "sd\switch\sm3dl"
-    $NroFile = Join-Path $NroDir "sm3dl.nro"
+    $NroDir = if ($SdDirRel -eq "switch\sm3dl") { Join-Path $OutFull "sd\switch\sm3dl" } else { Join-Path $OutFull "sd\$SdDirRel" }
+    $NroFile = Join-Path $NroDir $NroName
     if (-not (Test-Path -LiteralPath $NroFile -PathType Leaf)) {
         [Console]::Error.WriteLine("Built program not found for SEND_TO: $NroFile")
         Exit-Kit 2
     }
-    $RemotePath = if ($env:SEND_PATH) { $env:SEND_PATH.Replace("\", "/").TrimStart("/") } else { "sm3dl/sm3dl.nro" }
+    $RemotePath = if ($env:SEND_PATH) { $env:SEND_PATH.Replace("\", "/").TrimStart("/") } else { "$SdSubdirPosix/$NroName" }
     if ([string]::IsNullOrWhiteSpace($RemotePath) -or ("/$RemotePath/" -like "*/../*")) {
         [Console]::Error.WriteLine("Invalid SEND_PATH (must stay under sdmc:/switch/ without '..'): $RemotePath")
         Exit-Kit 2
     }
     $NxlinkRetries = if ($env:NXLINK_RETRIES -match '^\d+$') { $env:NXLINK_RETRIES } else { "10" }
     if ($env:PLUGIN_MODE -eq "1") {
-        Write-Host "Note: SEND_TO transfers sm3dl.nro only. For a first-time PLUGIN_MODE=1 install, also copy"
-        Write-Host "      $(Join-Path $NroDir 'game\sm3dl_title_aot.so') to sdmc:/switch/sm3dl/game/ on your SD card."
+        Write-Host "Note: SEND_TO transfers $NroName only. For a first-time PLUGIN_MODE=1 install, also copy"
+        Write-Host "      $(Join-Path $NroDir "game\$PluginName") to sdmc:/$SdDirPosix/game/ on your SD card."
     }
     Write-Host "Sending $NroFile -> sdmc:/switch/$RemotePath via Homebrew Menu NetLoader (press Y)..."
     Write-Host "Warning: nx-hbmenu overwrites the target file in place and deletes it if Wi-Fi drops (saves stay safe)."
@@ -531,7 +617,7 @@ if ($BuildExit -eq 0 -and $env:SEND_TO) {
     } else {
         Write-Host "Note: UDP auto-discovery usually cannot cross Docker Desktop's VM; set `$env:SEND_TO = '192.168.x.x' if it times out."
     }
-    $SendArgs += @("-p", $RemotePath, "-r", $NxlinkRetries, "/send/sm3dl.nro")
+    $SendArgs += @("-p", $RemotePath, "-r", $NxlinkRetries, "/send/$NroName")
     $PrevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     & $Runtime @SendArgs

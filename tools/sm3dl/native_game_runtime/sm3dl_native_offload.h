@@ -35,6 +35,8 @@
 #include <string_view>
 #include <thread>
 
+#include "starboard_title_hooks.h"
+
 namespace Sm3dlNativeGame {
 
 struct NativeOffloadOptions {
@@ -63,7 +65,9 @@ inline NativeOffloadOptions ReadNativeOffloadOptions() {
     NativeOffloadOptions options;
 #if defined(__SWITCH__)
     const auto part = [](const char* name) {
-        std::ifstream input(std::string("sdmc:/switch/sm3dl/config/offload_") + name);
+        std::ifstream input(
+            StarboardCtr::GetTitleHooks().Identity.SwitchConfigPath(
+                std::string("offload_") + name));
         if (!input) return true;
         std::string text;
         std::getline(input, text);

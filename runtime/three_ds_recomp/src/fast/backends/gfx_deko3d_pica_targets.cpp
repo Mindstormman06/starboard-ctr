@@ -2,6 +2,7 @@
 // gfx_deko3d_pica_targets.h.
 #if defined(__SWITCH__)
 #include "gfx_deko3d_pica_targets.h"
+#include "fast/backends/gfx_deko3d.h"
 #include "fast/backends/pica_ab_cycle.h"
 
 #include "fast/backends/gl_pica_dynamic_scale.h"
@@ -63,7 +64,7 @@ bool PicaTargets::Init(Device& device, PicaResources& resources, float scale, fl
     mDevice = &device;
     mResources = &resources;
     mRenderFlags = kDefaultRenderFlags;
-    if (std::FILE* comp = std::fopen("sdmc:/switch/sm3dl/config/deko3d_fb_compression", "rb")) {
+    if (std::FILE* comp = std::fopen(SwitchPath("config/deko3d_fb_compression").c_str(), "rb")) {
         const int first = std::fgetc(comp);
         std::fclose(comp);
         mCompressionFile = first != '0' ? 1 : 0;
@@ -71,7 +72,7 @@ bool PicaTargets::Init(Device& device, PicaResources& resources, float scale, fl
             mRenderFlags |= DkImageFlags_HwCompression;
         }
     }
-    if (std::FILE* blitBar = std::fopen("sdmc:/switch/sm3dl/config/deko3d_blit_barrier", "rb")) {
+    if (std::FILE* blitBar = std::fopen(SwitchPath("config/deko3d_blit_barrier").c_str(), "rb")) {
         const int first = std::fgetc(blitBar);
         std::fclose(blitBar);
         mBlitBarrier = first != '0';

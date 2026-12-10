@@ -35,10 +35,10 @@ std::deque<std::string> gLogQueue;
 std::thread gLogThread;
 bool gLogStop = false;
 bool gLogTruncated = false;  // writer thread (or FlushLog with it stopped)
-constexpr const char* kLogPath = "sdmc:/switch/sm3dl/logs/deko3d.txt";
 
 void WriteLogLines(std::deque<std::string>& lines) {
-    FILE* file = std::fopen(kLogPath, gLogTruncated ? "a" : "w");
+    const std::string logPath = SwitchPath("logs/deko3d.txt");
+    FILE* file = std::fopen(logPath.c_str(), gLogTruncated ? "a" : "w");
     gLogTruncated = true;
     if (file == nullptr) {
         lines.clear();
@@ -272,7 +272,7 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     if (mDevice == nullptr) {
         return fail("dkDeviceCreate");
     }
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_log_sync", "rb")) {
+    if (std::FILE* file = std::fopen(SwitchPath("config/deko3d_log_sync").c_str(), "rb")) {
         std::fclose(file);
         mLogAlwaysDirect = true;
     }
@@ -281,15 +281,15 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     // Window images: render target + present, compressed (not on the
     // present thread: dkQueuePresentImage decompresses them, nwindow alone
     // does not).
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_present_thread", "rb")) {
+    if (std::FILE* file = std::fopen(SwitchPath("config/deko3d_present_thread").c_str(), "rb")) {
         std::fclose(file);
         mPresentThreaded = true;
-        if (std::FILE* mailbox = std::fopen("sdmc:/switch/sm3dl/config/deko3d_present_mailbox", "rb")) {
+        if (std::FILE* mailbox = std::fopen(SwitchPath("config/deko3d_present_mailbox").c_str(), "rb")) {
             std::fclose(mailbox);
             mMailbox = true;
         }
     }
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_swapchain_images", "rb")) {
+    if (std::FILE* file = std::fopen(SwitchPath("config/deko3d_swapchain_images").c_str(), "rb")) {
         unsigned count = 0;
         if (std::fscanf(file, "%u", &count) == 1 && count >= 2U && count <= kMaxSwapchainImages) {
             mSwapchainCount = count;
@@ -303,14 +303,14 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     // so that pass is in no GPU time of perf.txt. The scanout writes every
     // pixel once, so compression saves it little. Off = as with the present
     // thread, whose images were never compressed.
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_window_compression", "rb")) {
+    if (std::FILE* file = std::fopen(SwitchPath("config/deko3d_window_compression").c_str(), "rb")) {
         if (std::fgetc(file) == '0') {
             mWindowCompression = false;
         }
         std::fclose(file);
     }
     // config/deko3d_early_tail (any content but 0): see SubmitTail.
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_early_tail", "rb")) {
+    if (std::FILE* file = std::fopen(SwitchPath("config/deko3d_early_tail").c_str(), "rb")) {
         mEarlyTail = std::fgetc(file) != '0';
         std::fclose(file);
     }
@@ -358,7 +358,7 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     // One queue; zcull off by default (it lost tiles of decals in Aurora's
     // renderer; config/deko3d_zcull opts in on console).
     bool enableZcull = false;
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_zcull", "rb")) {
+    if (std::FILE* file = std::fopen(SwitchPath("config/deko3d_zcull").c_str(), "rb")) {
         const int first = std::fgetc(file);
         std::fclose(file);
         enableZcull = first != '0';
@@ -394,7 +394,7 @@ bool Device::Create(uint32_t width, uint32_t height, std::string* error) {
     mTimestamps = MakeBlock(DK_MEMBLOCK_ALIGNMENT, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached,
                             "timestamps");
     mTimestampsGpu = mTimestamps != nullptr ? dkMemBlockGetGpuAddr(mTimestamps) : DK_GPU_ADDR_INVALID;
-    if (std::FILE* file = std::fopen("sdmc:/switch/sm3dl/config/deko3d_sync_check", "rb")) {
+    if (std::FILE* file = std::fopen(SwitchPath("config/deko3d_sync_check").c_str(), "rb")) {
         char word[64];
         while (std::fscanf(file, "%63s", word) == 1) {
             if (std::strcmp(word, "nowait") == 0) {
@@ -976,7 +976,7 @@ void Device::QueuePresent(int windowSlot) {
 bool Device::CreateMailbox(const DkImageLayoutMaker& windowLayout) {
     DkImageLayoutMaker maker = windowLayout;
     maker.flags = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
-    if (std::FILE* comp = std::fopen("sdmc:/switch/sm3dl/config/deko3d_fb_compression", "rb")) {
+    if (std::FILE* comp = std::fopen(SwitchPath("config/deko3d_fb_compression").c_str(), "rb")) {
         const int first = std::fgetc(comp);
         std::fclose(comp);
         if (first != '0') {

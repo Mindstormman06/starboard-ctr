@@ -58,7 +58,7 @@ add_executable(sm3dl_native_dynamic_resolution_tests EXCLUDE_FROM_ALL
 )
 target_compile_features(sm3dl_native_dynamic_resolution_tests PRIVATE cxx_std_20)
 target_include_directories(sm3dl_native_dynamic_resolution_tests PRIVATE
-    ${CMAKE_SOURCE_DIR}/runtime/three_ds_recomp/include)
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/three_ds_recomp/include)
 sm3dl_target_defaults(sm3dl_native_dynamic_resolution_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 # deko3d backend, pure parts (config/renderer selection; header-only).
@@ -67,7 +67,7 @@ add_executable(sm3dl_deko3d_backend_tests EXCLUDE_FROM_ALL
 )
 target_compile_features(sm3dl_deko3d_backend_tests PRIVATE cxx_std_20)
 target_include_directories(sm3dl_deko3d_backend_tests PRIVATE
-    ${CMAKE_SOURCE_DIR}/runtime/three_ds_recomp/include)
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/three_ds_recomp/include)
 sm3dl_target_defaults(sm3dl_deko3d_backend_tests NO_WARNING_OVERRIDE FOLDER Tests)
 
 # Raw render-target texture copies for OpenGL and deko3d (header-only rules).
@@ -76,7 +76,7 @@ add_executable(sm3dl_pica_raw_texture_copy_tests EXCLUDE_FROM_ALL
 )
 target_compile_features(sm3dl_pica_raw_texture_copy_tests PRIVATE cxx_std_20)
 target_include_directories(sm3dl_pica_raw_texture_copy_tests PRIVATE
-    ${CMAKE_SOURCE_DIR}/runtime/three_ds_recomp/include)
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/three_ds_recomp/include)
 target_link_libraries(sm3dl_pica_raw_texture_copy_tests PRIVATE
     sm3dl_renderer_texture_decode)
 sm3dl_target_defaults(sm3dl_pica_raw_texture_copy_tests NO_WARNING_OVERRIDE FOLDER Tests)
@@ -641,6 +641,13 @@ if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
         set(_sm3dl_kit_tools_candidates)
         if (SM3DL_KIT_TOOLS_BIN)
             list(APPEND _sm3dl_kit_tools_candidates "${SM3DL_KIT_TOOLS_BIN}")
+        endif()
+        if (DEFINED STARBOARD_RECOMP_DIR AND STARBOARD_RECOMP_DIR)
+            list(APPEND _sm3dl_kit_tools_candidates
+                "${STARBOARD_RECOMP_DIR}/target/x86_64-unknown-linux-musl/release/starboard-kit-tools"
+                "${STARBOARD_RECOMP_DIR}/target/aarch64-unknown-linux-musl/release/starboard-kit-tools"
+                "${STARBOARD_RECOMP_DIR}/target/release/starboard-kit-tools"
+            )
         endif()
         list(APPEND _sm3dl_kit_tools_candidates
             "/opt/sm3dl-aot/starboard-kit-tools"
