@@ -1884,7 +1884,7 @@ class PrebuiltKitSupportTests(unittest.TestCase):
     def test_static_whole_aot_decl_matches_generated_header(self) -> None:
         decl_path = REPO_DIR / "tools" / "sm3dl" / "native_game_runtime" / "sm3dl_whole_aot_generated_decl.h"
         self.assertTrue(decl_path.is_file(), f"missing {decl_path}")
-        registry_rs = (
+        registry_candidates = [
             REPO_DIR
             / "tools"
             / "sm3dl"
@@ -1893,8 +1893,23 @@ class PrebuiltKitSupportTests(unittest.TestCase):
             / "crates"
             / "starboard_arm32_to_a64"
             / "src"
-            / "registry.rs"
-        )
+            / "registry.rs",
+            REPO_DIR.parent
+            / "starboard-recomp"
+            / "crates"
+            / "starboard_arm32_to_a64"
+            / "src"
+            / "registry.rs",
+        ]
+        recomp_env = os.environ.get("STARBOARD_RECOMP_DIR")
+        if recomp_env:
+            registry_candidates.insert(
+                0,
+                Path(recomp_env) / "crates" / "starboard_arm32_to_a64" / "src" / "registry.rs",
+            )
+        registry_rs = next((p for p in registry_candidates if p.is_file()), None)
+        if registry_rs is None:
+            self.skipTest("standalone starboard-ctr checkout without sibling starboard-recomp")
         m = re.search(
             r'pub fn render_header\(\) -> String \{\s*r#"(.*?)"#\s*\.to_string\(\)\s*\}',
             registry_rs.read_text(encoding="utf-8"),
